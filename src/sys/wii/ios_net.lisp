@@ -1,4 +1,4 @@
-;;;; ios_net.lisp - Wii IOS offline network and config devices (/dev/net/ncd/manage, /dev/net/kd/request, /dev/net/ip/top, /dev/net/ssl).
+;;;; ios_net.lisp - Wii IOS offline network and config devices (/dev/net/ncd/manage, /dev/net/kd/request, /dev/net/ip/top, /dev/net/ssl, /dev/net/wd/command).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Loaded after ios_fs.lisp and before hollywood.lisp (package :sys.gc).
@@ -11,8 +11,10 @@
 ;;;;     SO_GETINTERFACEOPT (zeroed), other socket ops returning SO_ENETDOWN (-51)
 ;;;;   - /dev/net/ssl: 8-slot context table, cert/CA setup returning 0,
 ;;;;     connect/handshake/read/write returning SSL_ERR_FAILED (-1) offline
+;;;;   - /dev/net/wd/command: offline wireless driver queries (mode, link/radio
+;;;;     level 0, empty scan, synthetic info with NCD MAC/US/channels)
 ;;;;
-;;;; Live Wii game behavior: UNVERIFIED (covered by unit tests wii_net_crypto, wii_ssl).
+;;;; Live Wii game behavior: UNVERIFIED (covered by unit tests wii_net_crypto, wii_ssl, wii_wd).
 
 (in-package :sys.gc)
 
@@ -22,18 +24,20 @@
 (defconstant +ssl-err-id+ #xFFFFFFFB)          ; -5 (SSL_ERR_ID)
 (defconstant +ssl-err-no-free-ctx+ #xFFFFFFFA) ; -6 (SSL_ERR_NO_FREE_CTX)
 
-(declaim (type u32 *ios-net-said* *ios-ncd-lock-id*))
+(declaim (type u32 *ios-net-said* *ios-ncd-lock-id* *wd-mode* *wd-channel*))
 (declaim (type (simple-array u8 (8)) *ssl-ctx-used*))
 (declaim (type (simple-array u32 (8)) *ssl-ctx-opt*))
 
 (defparameter *ios-net-said* 0)
 (defparameter *ios-ncd-lock-id* 0)
+(defparameter *wd-mode* 1)
+(defparameter *wd-channel* 1)
 (defparameter *ssl-ctx-used* (make-array 8 :element-type 'u8 :initial-element 0))
 (defparameter *ssl-ctx-opt* (make-array 8 :element-type 'u32 :initial-element 0))
 
 (defun ios-net-reset ()
   "reset Wii IOS network/config device state"
-  (setq *ios-net-said* 0 *ios-ncd-lock-id* 0)
+  (setq *ios-net-said* 0 *ios-ncd-lock-id* 0 *wd-mode* 1 *wd-channel* 1)
   (dotimes (i +ssl-max-ctx+)
     (setf (aref *ssl-ctx-used* i) 0
           (aref *ssl-ctx-opt* i) 0))
@@ -215,3 +219,75 @@
          (setq *ios-net-said* (logior *ios-net-said* 4))
          (say 1 "wii: /dev/net/ssl IOS_IOCTLV " (hex ioctl 4) " is not implemented"))
        +ipc-einval+))))
+
+;;; ---- /dev/net/wd/command ---------------------------------------------------------------------
+
+(defun wd-zero-buf (pa len)
+  "zero LEN bytes at guest physical address PA when non-zero"
+  (declare (type u32 pa len))
+  (when (and (/= pa 0) (> len 0))
+    (dotimes (i len)
+      (gc-write8 (+ pa i) 0)))
+  nil)
+
+(defun wd-dispatch (ioctl in-pa in-len out-pa out-len)
+  "shared offline handler for /dev/net/wd/command IOCTL/IOCTLV (live games UNVERIFIED)"
+  (declare (type u32 ioctl in-pa in-len out-pa out-len))
+  (case ioctl
+    (#x1001                             ; WD_GetMode
+     (when (and (/= out-pa 0) (>= out-len 4))
+       (gc-write32 out-pa *wd-mode*))
+     +ipc-ok+)
+    (#x1002                             ; WD_GetLinkLevel (0 = offline)
+     (when (and (/= out-pa 0) (>= out-len 4))
+       (gc-write32 out-pa 0))
+     +ipc-ok+)
+    (#x1003                             ; WD_Scan (no APs found offline)
+     (wd-zero-buf out-pa out-len)
+     +ipc-ok+)
+    (#x1005                             ; WD_SetConfig
+     (when (and (/= in-pa 0) (>= in-len 4))
+       (let ((cfg (gc-read32 in-pa)))
+         (declare (type u32 cfg))
+         (setq *wd-mode* cfg)
+         (let ((ch (logand cfg #xFFFF)))
+           (declare (type u32 ch))
+           (when (and (>= ch 1) (<= ch 14))
+             (setq *wd-channel* ch)))))
+     +ipc-ok+)
+    (#x100B                             ; WD_GetRadioLevel (0 = offline)
+     (when (and (/= out-pa 0) (>= out-len 4))
+       (gc-write32 out-pa 0))
+     +ipc-ok+)
+    (#x100E                             ; WD_GetInfo
+     (when (and (/= out-pa 0) (> out-len 0))
+       (wd-zero-buf out-pa (min out-len #x90))
+       (when (>= out-len 6)
+         (ncd-write-mac out-pa))
+       (when (>= out-len 8)
+         (gc-write8 (+ out-pa 6) #x55)  ; 'U'
+         (gc-write8 (+ out-pa 7) #x53)) ; 'S'
+       (when (>= out-len 10)
+         (gc-write8 (+ out-pa 8) #x07)  ; enabled channels #x07FF BE
+         (gc-write8 (+ out-pa 9) #xFF)))
+     +ipc-ok+)
+    (t
+     (when (= (logand *ios-net-said* 8) 0)
+       (setq *ios-net-said* (logior *ios-net-said* 8))
+       (say 1 "wii: /dev/net/wd/command command " (hex ioctl 4) " stubbed offline"))
+     +ipc-ok+)))
+
+(defun ios-wd-ioctl (ioctl in-pa in-len out-pa out-len)
+  "IOS_IOCTL handler for /dev/net/wd/command"
+  (declare (type u32 ioctl in-pa in-len out-pa out-len))
+  (wd-dispatch ioctl in-pa in-len out-pa out-len))
+
+(defun ios-wd-ioctlv (ioctl in-cnt out-cnt vec-pa)
+  "IOS_IOCTLV handler for /dev/net/wd/command"
+  (declare (type u32 ioctl in-cnt out-cnt vec-pa))
+  (let ((in0-pa (if (> in-cnt 0) (ipc-vec-ptr vec-pa 0) 0))
+        (in0-len (if (> in-cnt 0) (ipc-vec-len vec-pa 0) 0))
+        (out0-pa (if (> out-cnt 0) (ipc-vec-ptr vec-pa in-cnt) 0))
+        (out0-len (if (> out-cnt 0) (ipc-vec-len vec-pa in-cnt) 0)))
+    (declare (type u32 in0-pa in0-len out0-pa out0-len))
+    (wd-dispatch ioctl in0-pa in0-len out0-pa out0-len)))
