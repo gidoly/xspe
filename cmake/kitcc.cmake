@@ -14,9 +14,9 @@
 #   cmake -DXSPE_KIT_CC=... | -DXSPE_TOOLS_CC=... [-DXSPE_BUILD_XCC=ON] -DPROCESSOR=x86_64 -DXSPE_PLATFORM=unix
 #         [-DWIN32=1] -DCOMPILER=<path> -P cmake/kitcc.cmake
 # xspe_kit_cc_aot(OUT PROCESSOR PLATFORM WIN32): OUT true where tools/cbcaot/CMakeLists.txt builds it,
-# x86-64, AArch64, or RISC-V 64 with the unix resolute
+# x86-64, AArch64, or RISC-V 64 with the unix resolute, or x86-64/AArch64 on Windows
 function(xspe_kit_cc_aot out processor platform win32)
-    if(processor MATCHES "^(x86_64|AMD64|amd64|aarch64|arm64|ARM64|riscv64)$" AND platform STREQUAL "unix" AND NOT win32)
+    if((processor MATCHES "^(x86_64|AMD64|amd64|aarch64|arm64|ARM64|riscv64)$" AND platform STREQUAL "unix" AND NOT win32) OR (processor MATCHES "^(x86_64|AMD64|amd64|aarch64|arm64|ARM64)$" AND (win32 OR platform STREQUAL "win32")))
         set(${out} ON PARENT_SCOPE)
     else()
         set(${out} OFF PARENT_SCOPE)
@@ -66,7 +66,7 @@ function(xspe_cc_check option cc build_xcc processor platform win32 compiler)
         if(win32)
             set(on ", on Windows")
         endif()
-        message(FATAL_ERROR "${option}=xcc needs tools/cbcaot, which builds on x86-64, AArch64, or RISC-V 64 with the unix resolute; "
+        message(FATAL_ERROR "${option}=xcc needs tools/cbcaot, which builds on x86-64, AArch64, or RISC-V 64 with the unix resolute or x86-64/AArch64 on Windows; "
             "this build is ${processor}, XSPE_PLATFORM=${platform}${on}")
     endif()
 endfunction()
@@ -109,11 +109,16 @@ function(xspe_kit_cc_hosts_check kit_cc compiler_id gpu audio window input media
 endfunction()
 
 if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
+    if(XSPE_PLATFORM STREQUAL "unix")
+        set(_script_win32 0)
+    else()
+        set(_script_win32 "${WIN32}")
+    endif()
     if(DEFINED CHECK_OBJ_FORMAT)
-        xspe_kit_cc_obj_format(fmt "${XSPE_PLATFORM}" "${APPLE}" "${WIN32}")
+        xspe_kit_cc_obj_format(fmt "${XSPE_PLATFORM}" "${APPLE}" "${_script_win32}")
         if(NOT fmt STREQUAL "${CHECK_OBJ_FORMAT}")
             message(FATAL_ERROR "xspe_kit_cc_obj_format gave ${fmt}, expected ${CHECK_OBJ_FORMAT} "
-                "(XSPE_PLATFORM=${XSPE_PLATFORM}, APPLE=${APPLE}, WIN32=${WIN32})")
+                "(XSPE_PLATFORM=${XSPE_PLATFORM}, APPLE=${APPLE}, WIN32=${_script_win32})")
         endif()
         message(STATUS "obj_format=${fmt}: ok")
     endif()
@@ -125,7 +130,7 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
     endif()
     foreach(option XSPE_KIT_CC XSPE_TOOLS_CC)
         if(DEFINED ${option})
-            xspe_cc_check(${option} "${${option}}" "${XSPE_BUILD_XCC}" "${PROCESSOR}" "${XSPE_PLATFORM}" "${WIN32}"
+            xspe_cc_check(${option} "${${option}}" "${XSPE_BUILD_XCC}" "${PROCESSOR}" "${XSPE_PLATFORM}" "${_script_win32}"
                 "${COMPILER}")
             message(STATUS "${option}=${${option}}: taken")
         endif()

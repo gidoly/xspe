@@ -30,6 +30,10 @@ foreach(o KIT TOOLS)
         COMMAND ${kitcc_run} "-DARGS=-DXSPE_${o}_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=aarch64|-DXSPE_PLATFORM=unix|-DCOMPILER=/usr/bin/cc" ${kitcc_check})
     add_test(NAME ${n}_taken_rv64
         COMMAND ${kitcc_run} "-DARGS=-DXSPE_${o}_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=riscv64|-DXSPE_PLATFORM=unix|-DCOMPILER=/usr/bin/cc" ${kitcc_check})
+    add_test(NAME ${n}_taken_win64
+        COMMAND ${kitcc_run} "-DARGS=-DXSPE_${o}_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=AMD64|-DXSPE_PLATFORM=win32|-DWIN32=1|-DCOMPILER=clang" ${kitcc_check})
+    add_test(NAME ${n}_taken_win_arm64
+        COMMAND ${kitcc_run} "-DARGS=-DXSPE_${o}_CC=xcc|-DXSPE_BUILD_XCC=ON|-DPROCESSOR=ARM64|-DXSPE_PLATFORM=win32|-DWIN32=1|-DCOMPILER=clang" ${kitcc_check})
 endforeach()
 add_test(NAME kit_cc_format_elf
     COMMAND ${CMAKE_COMMAND} -DXSPE_PLATFORM=unix -DAPPLE=0 -DWIN32=0 -DCHECK_OBJ_FORMAT=elf -P ${PROJECT_SOURCE_DIR}/cmake/kitcc.cmake)

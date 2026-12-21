@@ -928,7 +928,11 @@ uint32_t CTIL_N(host_aot_block)(uint64_t pc)
 
 uint32_t CTIL_N(host_aot_run)(uint32_t off, void *cpu)
 {
+#if defined(_WIN32) && defined(__x86_64__)
+	uint32_t (__attribute__((sysv_abi)) *fn)(void *, uint8_t *);
+#else
 	uint32_t (*fn)(void *, uint8_t *);
+#endif
 	const uint8_t *p = cbc_aot_text + off;
 
 	memcpy(&fn, &p, sizeof fn);

@@ -642,7 +642,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:${xspe_cbcaot_host_target}> -DKITC=${kit_c}
                 -DIMAGE=${CMAKE_BINARY_DIR}/${XSPE_PREFIX}.img -DOUT=${kit_aot}
                 "-DDEFS=$<JOIN:$<TARGET_PROPERTY:${XSPE_PREFIX},COMPILE_DEFINITIONS>,|>"
-                "-DINCS=$<JOIN:$<TARGET_PROPERTY:${XSPE_PREFIX},INCLUDE_DIRECTORIES>,|>"
+                "-DINCS=$<JOIN:$<TARGET_PROPERTY:${XSPE_PREFIX},INCLUDE_DIRECTORIES>,|>" -DFMT=${xspe_cbcaot_obj_format}
                 -P ${PROJECT_SOURCE_DIR}/cmake/kitcc-aot.cmake
             DEPENDS xcc ${xspe_cbcaot_host_target} ${kit_c} ${kit_rt_headers} ${PROJECT_SOURCE_DIR}/cmake/kitcc-aot.cmake
             COMMENT "xcc and ${xspe_cbcaot_host_target}: the ${XSPE_MACHINE} machine's C to an object"

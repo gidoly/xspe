@@ -2081,14 +2081,14 @@
       (when (or (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1)) (return-from run 0))
       (when (= (mn link-mode) 1)
         (when (> nmember 0) (link-select-members npath nmember))
-        (setf (lw tg) (mn tg) (lw base) (mn base))
+        (setf (lw tg) (mn tg) (lw base) (if (and (or (= (mn tg) +tg-x86-64-win64+) (= (mn host-os) 3)) (= (mn base) #x10000)) #x10000000 (mn base)))
         (return-from run
           (if (and (= (code) 0) (= (shared-check) 1)
                    (= (cc-link-exec (mn exe-file) (mn link-out) (if (= (tg-x86 (mn tg)) 0) 1 0)) 1))
               0
               1)))
       (when (/= (mn want-code) 0)
-        (setf (lw tg) (mn tg) (lw base) (mn base))
+        (setf (lw tg) (mn tg) (lw base) (if (and (= (mn native-memory) 1) (or (= (mn tg) +tg-x86-64-win64+) (= (mn host-os) 3)) (= (mn base) #x10000)) #x10000000 (mn base)))
         (return-from run (code))))
     ;; not what the built-in headers declare: the first unit's
     (let ((k 0))

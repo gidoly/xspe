@@ -25,7 +25,11 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
         message("${XCC} --native --exe ${OUT}.img said:\n${out}${err}")
     endif()
     # the object under another name until it is whole: a failed run leaves no object a build would take
-    execute_process(COMMAND ${CBCAOT} ${OUT}.img OUTPUT_FILE ${OUT}.o.part ERROR_VARIABLE err RESULT_VARIABLE rc)
+    set(cbcaot_args)
+    if(DEFINED FMT AND NOT FMT STREQUAL "")
+        list(APPEND cbcaot_args "--format=${FMT}")
+    endif()
+    execute_process(COMMAND ${CBCAOT} ${cbcaot_args} ${OUT}.img OUTPUT_FILE ${OUT}.o.part ERROR_VARIABLE err RESULT_VARIABLE rc)
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "${CBCAOT} ended with ${rc} on ${OUT}.img:\n${err}")
     endif()
@@ -56,7 +60,7 @@ function(xspe_tools_cc_program name xcc)
     endif()
     add_custom_command(OUTPUT ${out}.o
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:${xcc}> -DCBCAOT=$<TARGET_FILE:${_tcc_cbcaot}> "-DDEFS=${defs}"
-            "-DINCS=${tcc_INCS}" "-DSRCS=${tcc_SRCS};${libc}" -DOUT=${out} -P ${PROJECT_SOURCE_DIR}/cmake/toolscc.cmake
+            "-DINCS=${tcc_INCS}" "-DSRCS=${tcc_SRCS};${libc}" -DOUT=${out} -DFMT=${xspe_cbcaot_obj_format} -P ${PROJECT_SOURCE_DIR}/cmake/toolscc.cmake
         DEPENDS ${xcc} ${_tcc_cbcaot} ${tcc_SRCS} ${libc} ${PROJECT_SOURCE_DIR}/cmake/toolscc.cmake
         COMMENT "${name}: its C and the library by xcc (${xcc}), then ${_tcc_cbcaot}"
         VERBATIM)

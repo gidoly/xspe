@@ -185,7 +185,7 @@ else()
         if(MSVC)
             target_link_options(cbcaot_exe PRIVATE /BASE:0x70000000)
         else()
-            target_link_options(cbcaot_exe PRIVATE -Wl,--image-base,0x70000000 -Wl,-s)
+            target_link_options(cbcaot_exe PRIVATE -Wl,--image-base,0x70000000 -Wl,--export-all-symbols -Wl,-s)
         endif()
     elseif(APPLE)
         # macOS has no static libSystem and Apple ld64 does not take -Ttext-segment: build cbcaot_exe as a dynamic

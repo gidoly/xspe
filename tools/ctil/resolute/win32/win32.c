@@ -184,6 +184,12 @@ void CTIL_N(host_console_error)(uint8_t on)
 void CTIL_N(host_write_bytes)(uint32_t ea, uint32_t len)
 {
 	uint32_t i;
+	static int stdout_binary = 0;
+	if (!console_error && !stdout_binary) {
+		fflush(stdout);
+		_setmode(_fileno(stdout), _O_BINARY);
+		stdout_binary = 1;
+	}
 	/* the console's stream, as host_write_string's: an error's text (host_console_error) goes to stderr */
 	for (i = 0; i < len; i++)
 		putc(*CTIL_N(mem_at)((uint32_t)(ea + i)), CONSOLE);
@@ -1965,11 +1971,13 @@ int32_t CTIL_N(host_file_mkdir)(uint32_t path, uint32_t len)
  * buffer here. A result is a value or minus one of the bitcode's error numbers (tools/xcc's <errno.h>, Linux's),
  * which the runtime's <errno.h> names map to. */
 
+#ifndef CTIL_NO_MAIN
 /* the C runtime's errno, for a program xcc made with --native (unix.h) */
 int *__xcc_errno(void)
 {
 	return &errno;
 }
+#endif
 
 static int64_t cbc_err(int e)
 {
@@ -4851,6 +4859,7 @@ int32_t CTIL_N(host_stop_requested)(void)
 	return 0;
 }
 
+#ifndef CTIL_NO_MAIN
 /* the entry the description defines with (define-entry ... "main" ...) */
 void CTIL_N(main)(void);
 
@@ -4873,6 +4882,7 @@ int main(int argc, char **argv)
 	fflush(stdout);
 	return exit_status;
 }
+#endif
 
 /* ---- independent loops' workers (unix.h: host_par_for / host_par_worker) ---- */
 static SRWLOCK par_lock = SRWLOCK_INIT;

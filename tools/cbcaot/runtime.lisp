@@ -77,6 +77,9 @@
 (defun aot-thread (slot)
   "SLOT's stack, TLS block and halt, once -> 1, or 0 after saying why"
   (declare (type u32 slot))
+  ;; Reference entry-address of the runtime entries called from AOT x86-64 blocks so ctil marks them CTIL_SYSV_ABI on Win64.
+  (when (= (logior (entry-address rec-step) (entry-address isa.cbc::cbc-sys) (entry-address isa.cbc::cbc-hcall)) 0)
+    (return-from aot-thread 0))
   (when (/= (aref *aot-halt* slot) 0)
     (return-from aot-thread 1))
   (let* ((tls-size (host-aot-desc 5)) (tls-init (host-aot-desc 6)) (tls-init-size (host-aot-desc 7))
