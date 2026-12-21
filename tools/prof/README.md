@@ -104,37 +104,6 @@ python3 tools/prof/compare_runs.py base.log cand.log --format json \
     --max-frame-regression-pct 3.0 --max-slow-delta 1 --max-skip-regression-pct 5.0
 ```
 
-### 6. `gap_report.py`
-
-Unified bottleneck diagnosis CLI combining `gpuprof_gap.h`
-(`xspe_gpuprof_stats_dump`) GPU idle-gap logs and `prof_sampler.h`
-(`xspe_prof_sampler_dump`) CPU sampler profiles, with optional ELF symbolization
-via `symbols.py`. Classifies runs as `gpu-bound`, `cpu-starved`, `queue-bound`,
-or `mixed` and flags command-buffer fill-time splitting opportunities across
-all consoles and GPU backends (`vk`, `dx12`, `mtl`, `sw`).
-
-```sh
-# Text bottleneck diagnosis report
-python3 tools/prof/gap_report.py --gpu-log gpuprof.txt --cpu-log profile.txt
-
-# Symbolize hot PCs and emit JSON
-python3 tools/prof/gap_report.py --gpu-log gpuprof.txt --cpu-log profile.txt \
-    --elf guest.elf --base 0x00400000 --top 10 --json
-```
-
-## Host CPU Sampler Header
-
-For C host runtimes, `tools/ctil/resolute/common/prof_sampler.h` provides a
-console-neutral, GPU-neutral, header-only C99/C11 CPU sampling profiler with
-idle-thread cycle filtering, open-addressed PC and caller-pair tables, and
-deterministic `profile.txt`-style dumps (plus an optional `#ifdef _WIN32`
-live thread-sampling helper).
-
-## GPU Timestamp & Gap Profiler Header
-
-- `tools/ctil/resolute/common/gpuprof_gap.h`: header-only, backend-neutral C99/C11 utility (Vulkan, DX12, Metal, SW) providing `valid_bits` timestamp wraparound math (`xspe_gpuprof_ticks`, `xspe_gpuprof_ns`), 3-way queue idle-gap decomposition (`before`/`queued`/`fill` via `xspe_gpuprof_gap`), and `XspeGpuProfStats` accumulation/dump helpers.
-- `tools/ctil/resolute/common/gpuprof_setting.h`: header-only, backend-neutral C99/C11 capability gate (`xspe_gpuprof_effective` with software, missing-timestamp, and portability-driver checks across Vulkan, DX12, Metal, and SW) and declarative host-setting parser (`xspe_gpuprof_parse_setting`).
-
 ## Running the Unit Tests
 
 ```sh
