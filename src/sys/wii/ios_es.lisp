@@ -8,6 +8,11 @@
 ;;;;   - ES_GETVIEWCNT, ES_GETVIEWS (216-byte tikview), ES_GETTITLEDIR,
 ;;;;     ES_GETTITLEID, ES_GETSTOREDTMDSIZE, ES_GETSTOREDTMD,
 ;;;;     ES_GETSHAREDCONTENTCNT, ES_GETSHAREDCONTENTS
+;;;;   - Extended IOCTLV stubs (UNVERIFIED against live commercial titles):
+;;;;     ES_LAUNCHTITLE, ES_GETTITLESCNT/ES_GETTITLES,
+;;;;     ES_GETTITLECONTENTSCNT/ES_GETTITLECONTENTS,
+;;;;     ES_GETOWNEDTITLESCNT/ES_GETOWNEDTITLES, ES_GETCONSUMPTION,
+;;;;     ES_GETDEVICE_CERT
 
 (in-package :sys.gc)
 
@@ -15,6 +20,7 @@
 (defconstant +es-tmd-size+ 520)
 (defconstant +es-tikview-size+ 216)
 (defconstant +es-content-size+ 256)
+(defconstant +es-cert-size+ 384)
 
 (declaim (type u32 *es-device-id* *es-title-id-hi* *es-title-id-lo*)
          (type (simple-array u8 (520)) *es-tmd*)
@@ -134,10 +140,14 @@
        (if (and (> out-cnt 0) (>= out0-len 4))
            (progn (gc-write32 out0-pa *es-device-id*) 0)
            +ipc-einval+))
-      ((= ioctl #x08)                   ; ES_GETNUMSHAREDCONTENTS (legacy alias)
-       (if (and (> out-cnt 0) (>= out0-len 4))
-           (progn (gc-write32 out0-pa 0) 0)
-           +ipc-einval+))
+      ((= ioctl #x08)                   ; ES_LAUNCHTITLE (UNVERIFIED)
+       (when (and (> in-cnt 0) (>= (ipc-vec-len vec-pa 0) 8))
+         (let ((in0-pa (ipc-vec-ptr vec-pa 0)))
+           (declare (type u32 in0-pa))
+           (setq *es-title-id-hi* (gc-read32 in0-pa)
+                 *es-title-id-lo* (gc-read32 (+ in0-pa 4)))
+           (ios-es-build-tmd)))
+       0)
       ((= ioctl #x09)                   ; ES_OPENCONTENT
        (if (< in-cnt 1)
            +ipc-einval+
@@ -176,6 +186,25 @@
              (if (and (< cfd +es-max-contents+) (/= (aref *es-cfd-open* cfd) 0))
                  (progn (setf (aref *es-cfd-open* cfd) 0) 0)
                  +ipc-einval+))))
+      ((= ioctl #x0E)                   ; ES_GETTITLESCNT (UNVERIFIED)
+       (if (and (> out-cnt 0) (>= out0-len 4))
+           (progn (gc-write32 out0-pa 1) 0)
+           +ipc-einval+))
+      ((= ioctl #x0F)                   ; ES_GETTITLES (UNVERIFIED)
+       (if (and (> out-cnt 0) (>= out0-len 8))
+           (progn
+             (gc-write32 out0-pa *es-title-id-hi*)
+             (gc-write32 (+ out0-pa 4) *es-title-id-lo*)
+             0)
+           +ipc-einval+))
+      ((= ioctl #x10)                   ; ES_GETTITLECONTENTSCNT (UNVERIFIED)
+       (if (and (> out-cnt 0) (>= out0-len 4))
+           (progn (gc-write32 out0-pa 1) 0)
+           +ipc-einval+))
+      ((= ioctl #x11)                   ; ES_GETTITLECONTENTS (UNVERIFIED)
+       (if (and (> out-cnt 0) (>= out0-len 4))
+           (progn (gc-write32 out0-pa 0) 0)
+           +ipc-einval+))
       ((= ioctl #x12)                   ; ES_GETVIEWCNT
        (if (and (> out-cnt 0) (>= out0-len 4))
            (progn (gc-write32 out0-pa 1) 0)
@@ -191,6 +220,21 @@
              (gc-write32 (+ out0-pa #xD4) #x0000FFFF)
              0)
            +ipc-einval+))
+      ((= ioctl #x14)                   ; ES_GETOWNEDTITLESCNT (UNVERIFIED)
+       (if (and (> out-cnt 0) (>= out0-len 4))
+           (progn (gc-write32 out0-pa 1) 0)
+           +ipc-einval+))
+      ((= ioctl #x15)                   ; ES_GETOWNEDTITLES (UNVERIFIED)
+       (if (and (> out-cnt 0) (>= out0-len 8))
+           (progn
+             (gc-write32 out0-pa *es-title-id-hi*)
+             (gc-write32 (+ out0-pa 4) *es-title-id-lo*)
+             0)
+           +ipc-einval+))
+      ((= ioctl #x18)                   ; ES_GETCONSUMPTION (UNVERIFIED)
+       (if (and (> out-cnt 0) (>= out0-len 4))
+           (progn (gc-write32 out0-pa 0) 0)
+           +ipc-einval+))
       ((= ioctl #x1D)                   ; ES_GETTITLEDIR -> "/title/HHHHHHHH/LLLLLLLL/data"
        (if (and (> out-cnt 0) (>= out0-len 30))
            (let ((tid-hi (if (> in-cnt 0) (gc-read32 (ipc-vec-ptr vec-pa 0)) *es-title-id-hi*))
@@ -203,6 +247,18 @@
              (es-write-ascii (+ out0-pa 24) "/data")
              (gc-write8 (+ out0-pa 29) 0)
              0)
+           +ipc-einval+))
+      ((= ioctl #x1E)                   ; ES_GETDEVICE_CERT (UNVERIFIED)
+       (if (> out-cnt 0)
+           (if (>= out0-len +es-cert-size+)
+               (progn
+                 (dotimes (i +es-cert-size+) (gc-write8 (+ out0-pa i) 0))
+                 (gc-write32 out0-pa #x00010001)
+                 (es-write-ascii (+ out0-pa #x104) "Root-CA00000001-MS00000002")
+                 0)
+               (progn
+                 (dotimes (i out0-len) (gc-write8 (+ out0-pa i) 0))
+                 0))
            +ipc-einval+))
       ((= ioctl #x20)                   ; ES_GETTITLEID
        (if (and (> out-cnt 0) (>= out0-len 8))
