@@ -70,6 +70,20 @@
     (setf *prng-state* x)
     x))
 
+(defun cfg11-wram-byte-read (idx)
+  (declare (type u32 idx))
+  (cond
+    ((< idx 8) (aref *cfg11-wram-code* idx))
+    ((< idx 16) (aref *cfg11-wram-data* (- idx 8)))
+    (t 0)))
+
+(defun cfg11-wram-byte-write (idx b)
+  (declare (type u32 idx) (type u8 b))
+  (cond
+    ((< idx 8) (setf (aref *cfg11-wram-code* idx) b))
+    ((< idx 16) (setf (aref *cfg11-wram-data* (- idx 8)) b)))
+  nil)
+
 (defun cfg-read (arm9-p addr width)
   "Read a CFG register. Returns u32."
   (declare (type u8 arm9-p)
@@ -97,12 +111,15 @@
       ;; PRNG: #x10011000 .. #x1001100C
       ((and (= arm9-p 1) (= (logand addr #xFFFFFFF0) #x10011000))
        (setf val (prng-next)))
-      ;; Code WRAM cfg: #x10140000 .. #x10140007
-      ((and (= arm9-p 0) (>= addr #x10140000) (< addr #x10140008))
-       (setf val (aref *cfg11-wram-code* (- addr #x10140000))))
-      ;; Data WRAM cfg: #x10140008 .. #x1014000F
-      ((and (= arm9-p 0) (>= addr #x10140008) (< addr #x10140010))
-       (setf val (aref *cfg11-wram-data* (- addr #x10140008))))
+      ;; Shared WRAM 32K bank cfg: #x10140000 .. #x10140007 (code), #x10140008 .. #x1014000F (data)
+      ((and (= arm9-p 0) (>= addr #x10140000) (< addr #x10140010))
+       (let ((base (- addr #x10140000))
+             (n (if (= width 4) 4 (if (= width 2) 2 1)))
+             (acc 0))
+         (declare (type u32 base n acc))
+         (dotimes (i n)
+           (setf acc (logior acc (ash (cfg11-wram-byte-read (+ base i)) (* i 8)))))
+         (setf val acc)))
       ;; BRK overlay: #x10140420 / #x10140424
       ((and (= arm9-p 0) (= addr #x10140420))
        (setf val *cfg11-br-ovl-cnt*))
@@ -148,7 +165,7 @@
     ((and (= arm9-p 1) (= addr #x10000010))
      (setf *cfg9-cardpower* (logand val #xFFFF)))
     ((and (= arm9-p 1) (= addr #x10000200))
-     (setf *cfg9-extmemcnt9* val))
+     (setf *cfg9-extmemcnt9* (logand val #xFF)))
     ;; ARM11 writes
     ((and (= arm9-p 0) (= addr #x10000FFC))
      (setf *cfg11-socinfo* (logand val #xFF)))
@@ -156,15 +173,17 @@
      (setf *cfg9-bootenv* val))
     ((and (= arm9-p 1) (= addr #x10010010))
      (setf *cfg9-unitinfo* val))
-    ;; Code WRAM cfg
-    ((and (= arm9-p 0) (>= addr #x10140000) (< addr #x10140008))
-     (setf (aref *cfg11-wram-code* (- addr #x10140000)) (logand val #xFF)))
-    ;; Data WRAM cfg
-    ((and (= arm9-p 0) (>= addr #x10140008) (< addr #x10140010))
-     (setf (aref *cfg11-wram-data* (- addr #x10140008)) (logand val #xFF)))
+    ;; Shared WRAM 32K bank cfg: #x10140000 .. #x10140007 (code), #x10140008 .. #x1014000F (data)
+    ((and (= arm9-p 0) (>= addr #x10140000) (< addr #x10140010))
+     (let ((base (- addr #x10140000))
+           (n (if (= width 4) 4 (if (= width 2) 2 1))))
+       (declare (type u32 base n))
+       (dotimes (i n)
+         (cfg11-wram-byte-write (+ base i)
+                                (logand (ash val (- (* i 8))) #xFF)))))
     ;; BRK overlay
     ((and (= arm9-p 0) (= addr #x10140420))
-     (setf *cfg11-br-ovl-cnt* val))
+     (setf *cfg11-br-ovl-cnt* (logand val #xFF)))
     ((and (= arm9-p 0) (= addr #x10140424))
      (setf *cfg11-br-ovl-val* val))
     ;; SOCINFO mirror

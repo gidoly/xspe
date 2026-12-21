@@ -12,7 +12,7 @@
 (defconstant +otp+           #x01040000) ; OTP fuse memory, 256 B
 (defconstant +dsp-data+      #x01050000) ; DSP shared DRAM, 256 KiB
 (defconstant +crypto-buf+    #x01090000) ; Crypto scratch buffer, 4 KiB
-(defconstant +arm9-wram+     #x08000000) ; ARM9 WRAM, 1 MiB
+(defconstant +arm9-wram+     #x08000000) ; ARM9 WRAM, 1 MiB + 512 KiB New3DS ext (#x08000000..#x0817FFFF)
 (defconstant +axi-wram+      #x1FF80000) ; AXI bus WRAM, 512 KiB
 
 ;;;; 2. Declaimed global state variables

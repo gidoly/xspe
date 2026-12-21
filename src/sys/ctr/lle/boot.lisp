@@ -9,7 +9,7 @@
   (lle-zero-range +arm9-itcm+ #x8000)
   (lle-zero-range +arm9-dtcm+ #x4000)
   (lle-zero-range +dsp-data+ #x40000)
-  (lle-zero-range +arm9-wram+ #x100000)
+  (lle-zero-range +arm9-wram+ #x180000)
   (lle-zero-range +axi-wram+ #x80000)
   (lle-zero-range +fcram-phys+ #x10000)
   (setq *linear-base* +fcram-phys+)
