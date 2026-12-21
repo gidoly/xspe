@@ -384,7 +384,7 @@
     (when (= *gcm-boot* 1)
       (dotimes (i 32) (mem-write 8 i (aref *gcm-hdr* i)))
       (mem-write 32 #x24 1)
-      (mem-write 32 #x30 *gcm-arena-lo*)
+      (mem-write 32 #x30 0) ; OS_ARENA_LO left 0 so OSInit uses _stack_addr ([DOLPHIN] Boot_BS2Emu.cpp)
       (mem-write 32 #x34 *gcm-arena-hi*)
       (mem-write 32 #x38 *gcm-fst-addr*)
       (mem-write 32 #x3C *gcm-fst-size*)
