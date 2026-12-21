@@ -1,0 +1,7 @@
+exact-df: 1
+width-608-in-640: 1
+int-bfbl-same-2x: 1
+int-bfbl-zero-1x: 1
+prog-1x: 1
+reject: top=0 lines=0 w=0 stride=0 bot=0
+[exit 0]
