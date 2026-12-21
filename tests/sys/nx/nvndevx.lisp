@@ -93,4 +93,22 @@
            '(t #x3000 t #x3000))
   (nvn-event-initialize e eb)
   (t-check "event: pool, offset" (list (= (nvn "EventGetMemoryPool" e) mp) (nvn "EventGetMemoryOffset" e))
-           '(t #x3000)))
+           '(t #x3000))
+
+  ;; null-pointer guards
+  (t-check "null counter timestamp returns 0" (nvn "DeviceGetTimestampInNanoseconds" dev 0) 0)
+  (nw64 outs 0) (nw64 (+ outs 8) 0) (nw64 (+ outs 16) 0)
+  (nvn "DeviceCalculateAccelerationStructureMemoryRequirements" dev 0 outs 0 (+ outs 16))
+  (t-check "partial-null accel sizes write only non-null outputs"
+           (list (nr64 outs) (nr64 (+ outs 8)) (nr64 (+ outs 16)))
+           '(#x10000 0 #x10000))
+  (nvn "DeviceCommandBufferSetDefaults" 0)
+  (nvn "DeviceMessageBufferSetDefaults" 0)
+  (t-check "event builder/event null getters return 0"
+           (list (nvn "EventBuilderGetMemoryPool" 0)
+                 (nvn "EventBuilderGetMemoryOffset" 0)
+                 (nvn "EventBuilderGetStorage" 0 off)
+                 (= (nvn "EventBuilderGetStorage" eb 0) mp)
+                 (nvn "EventGetMemoryPool" 0)
+                 (nvn "EventGetMemoryOffset" 0))
+           '(0 0 0 t 0 0)))
