@@ -29,13 +29,13 @@
             rp-pre tok-pre (rd-cp32 #x0C000038) (rd-cp32 #x0C000030) (gc-read16 #x0C00100E)))
   (gc-write16 #x0C000002 #x0000)
 
-  ;; 2. VI_BFBL honors its own POFF bit 28 (independent of VI_TFBL)
+  ;; 2. VI_TFBL POFF bit 28 applies to both top and bottom fields (matching hardware & gc_vi_pi)
   (gc-write16 #x0C00201C #x0010) (gc-write16 #x0C00201E #x0000) ; TFBL: POFF=0, FBB=00100000
-  (gc-write16 #x0C002024 #x1000) (gc-write16 #x0C002026 #x8000) ; BFBL: POFF=1, FBB=00008000 -> 00100000
+  (gc-write16 #x0C002024 #x0020) (gc-write16 #x0C002026 #x0000) ; BFBL: FBB=00200000 -> 00200000
   (let ((t1 (vi-xfb-address 0))
         (b1 (vi-xfb-address 1)))
     (gc-write16 #x0C00201C #x1001) (gc-write16 #x0C00201E #x0000) ; TFBL: POFF=1, FBB=00010000 -> 00200000
-    (gc-write16 #x0C002024 #x0020) (gc-write16 #x0C002026 #x0000) ; BFBL: POFF=0, FBB=00200000 -> 00200000
+    (gc-write16 #x0C002024 #x0000) (gc-write16 #x0C002026 #x8000) ; BFBL: FBB=00008000 -> 00100000 (via TFBL POFF=1)
     (format t "vi-poff: c1=~8,'0X/~8,'0X c2=~8,'0X/~8,'0X~%"
             t1 b1 (vi-xfb-address 0) (vi-xfb-address 1)))
 

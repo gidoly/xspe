@@ -1,5 +1,5 @@
 cp-linked-drain: pre=00100000/0000 post=00100020/00000000/ABCD
-vi-poff: c1=00100000/00100000 c2=00200000/00200000
+vi-poff: c1=00100000/00200000 c2=00200000/00100000
 copy-zero-filter: xfb=EB80EB80
 err: unmapped=0 unknown=0
 [exit 0]
