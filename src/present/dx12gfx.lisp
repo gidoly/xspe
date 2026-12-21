@@ -57,7 +57,7 @@
     (when (/= h 0) (present-register-shader h len nil)) h))
 
 (defun present-dx12gfx-store-prog (b a stage key hash handle bank-mask extra)
-  (declare (type u64 b a hash handle extra) (type u8 stage) (type u32 key bank-mask))
+  (declare (type u64 b a key hash handle extra) (type u8 stage) (type u32 bank-mask))
   (let ((idx (progs-store b a stage key hash 0 0 handle bank-mask extra)))
     (declare (type u32 idx))
     (when (and (/= *progs-evicted* 0) (/= *progs-evicted* handle))

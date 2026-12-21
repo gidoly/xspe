@@ -251,7 +251,8 @@
          (type u64 *gd-tex-types*)
          (type u32 *grvdxil-why* *grvdxil-why-kind* *gd-stage* *gd-float* *gd-approx*
                *gd-int64* *gd-cbv* *gd-cbv-used* *gd-slot-n* *gd-bytes*
-               *gd-use-iface* *gd-in-attr-types* *gd-out-rt-types* *gd-relaxed* *gd-cbank-range*))
+               *gd-use-iface* *gd-in-attr-types* *gd-out-rt-types* *gd-relaxed* *gd-cbank-range*
+               *gd-flip-y* *gd-pos-slot*))
 (defvar *gd-m* (isa.dxil:make-dxil-module))
 (defvar *gd-iface* (make-shade-iface))
 (defvar *gd-id* (make-array 65536 :element-type 'u32 :initial-element +gd-unset+))
@@ -278,19 +279,11 @@
 (defparameter *grvdxil-why* 0 "0 on success, else refusal reason (1..5 matching *grvspv-why*)")
 (defparameter *grvdxil-why-kind* 0)
 (defparameter *gd-stage* isa.dxil:+dxil-stage-cs+)
-(defparameter *gd-float* 0)
-(defparameter *gd-approx* 0)
-(defparameter *gd-int64* 0)
-(defparameter *gd-cbv* 0)
-(defparameter *gd-cbv-used* 0)
-(defparameter *gd-slot-n* 0)
-(defparameter *gd-bytes* 0)
-(defparameter *gd-use-iface* 0)
-(defparameter *gd-in-attr-types* 0)
-(defparameter *gd-out-rt-types* 0)
-(defparameter *gd-tex-types* 0)
-(defparameter *gd-relaxed* 0)
-(defparameter *gd-cbank-range* 65536)
+(defparameter *gd-float* 0) (defparameter *gd-approx* 0) (defparameter *gd-int64* 0)
+(defparameter *gd-cbv* 0) (defparameter *gd-cbv-used* 0) (defparameter *gd-slot-n* 0) (defparameter *gd-bytes* 0)
+(defparameter *gd-use-iface* 0) (defparameter *gd-in-attr-types* 0) (defparameter *gd-out-rt-types* 0)
+(defparameter *gd-tex-types* 0) (defparameter *gd-relaxed* 0) (defparameter *gd-cbank-range* 65536)
+(defparameter *gd-flip-y* 0) (defparameter *gd-pos-slot* +gd-unset+)
 
 (defun gd-refuse (why kind)
   (declare (type u32 why kind))
@@ -854,6 +847,7 @@
                          (setq n-extra (+ n-extra 1)))
                         ((= k (gfx-code shade-slot depth)) nil)
                         (t (when (> (the s32 idx) max-var) (setq max-var idx)))))))
+            (setq *gd-pos-slot* (if (>= pos 0) pos +gd-unset+))
             (let* ((n-vars (if (>= max-var 0) (+ max-var 1) 0)) (need (+ 1 n-vars n-extra)))
               (declare (type u32 n-vars need))
               (cond ((and (= pos -1) (= max-var -1) (= n-extra 0)) nil)
@@ -1225,9 +1219,11 @@
                  (gd-refuse 2 k)
                  (if (/= (aref *gd-out-sig-i32* slot) 0)
                      (isa.dxil:dxil-emit-store-output-i32 m (aref *gd-out-sig* slot) 0 comp (gd-val (grv-arg-of x 1)))
-                     (isa.dxil:dxil-emit-store-output
-                      m (aref *gd-out-sig* slot) 0 comp
-                      (gd-bitcast isa.dxil:+ty-f32+ (gd-val (grv-arg-of x 1))))))))
+                     (let ((v (gd-val (grv-arg-of x 1))))
+                       (declare (type u32 v))
+                       (when (and (= *gd-flip-y* 1) (= *gd-stage* isa.dxil:+dxil-stage-vs+) (= comp 1) (= slot *gd-pos-slot*))
+                         (setq v (isa.dxil:dxil-emit-binop m (gd-inst-code "xor") isa.dxil:+ty-i32+ v (isa.dxil:dxil-const-i32 m #x80000000))))
+                       (isa.dxil:dxil-emit-store-output m (aref *gd-out-sig* slot) 0 comp (gd-bitcast isa.dxil:+ty-f32+ v)))))))
           ((= k (grv-kind "cbank")) (gd-cbank x))
           ((= k (grv-kind "kill"))
            (if (/= *gd-stage* isa.dxil:+dxil-stage-ps+)
@@ -1312,7 +1308,8 @@
             (aref *gd-in-sig* i) 0 (aref *gd-out-sig* i) 0
             (aref *gd-in-sig-i32* i) 0 (aref *gd-out-sig-i32* i) 0))
     (dotimes (x *grv-n*) (setf (aref *gd-id* x) +gd-unset+ (aref *gd-slot-base* x) +gd-unset+))
-    (setq *gd-float* 0 *gd-approx* 0 *gd-int64* 0 *gd-cbv* 0 *gd-cbv-used* 0 *gd-slot-n* 0)
+    (setq *gd-float* 0 *gd-approx* 0 *gd-int64* 0 *gd-cbv* 0 *gd-cbv-used* 0 *gd-slot-n* 0
+          *gd-pos-slot* (if (and (= *gd-use-iface* 0) (= stage isa.dxil:+dxil-stage-vs+)) 0 +gd-unset+))
     ;; Pre-scan used UAV/CBV/SRV/Sampler bindings, signatures, and gamma/theta slots so handles & allocas live in entry block 0
     (dotimes (x *grv-n*)
       (when (and (grv-live-p x) (= (aref *grv-p-absorbed* x) 0))
@@ -1499,20 +1496,20 @@
             (aref (sif-sampler-flags dst) i) (aref (sif-sampler-flags f) i))))
   nil)
 
-(defun grvdxil-compile-iface (stage f in-attr-types out-rt-types tex-types relaxed cbank-range)
+(defun grvdxil-compile-iface (stage f in-attr-types out-rt-types tex-types relaxed cbank-range &optional (flip-y 0))
   "Compile the active grv graph for DXIL STAGE using SHADE-IFACE F and type/policy knobs -> bytes, or 0."
-  (declare (type u32 stage in-attr-types out-rt-types relaxed cbank-range) (type u64 tex-types) (type shade-iface f))
+  (declare (type u32 stage in-attr-types out-rt-types relaxed cbank-range flip-y) (type u64 tex-types) (type shade-iface f))
   (grvdxil-copy-iface f)
   (setq *gd-use-iface* 1 *gd-in-attr-types* in-attr-types *gd-out-rt-types* out-rt-types
-        *gd-tex-types* tex-types *gd-relaxed* relaxed *gd-cbank-range* cbank-range)
+        *gd-tex-types* tex-types *gd-relaxed* relaxed *gd-cbank-range* cbank-range *gd-flip-y* flip-y)
   (let ((n (grvdxil-compile-stage stage)))
     (declare (type u32 n))
     (setq *gd-use-iface* 0 *gd-in-attr-types* 0 *gd-out-rt-types* 0 *gd-tex-types* 0
-          *gd-relaxed* 0 *gd-cbank-range* 65536)
+          *gd-relaxed* 0 *gd-cbank-range* 65536 *gd-flip-y* 0)
     n))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(grvdxil-compile-stage grvdxil-compile grvdxil-compile-vs grvdxil-compile-ps
             grvdxil-copy-iface grvdxil-compile-iface
-            *gd-m* *gd-iface* *gd-bytes* *grvdxil-why* *grvdxil-why-kind* *gd-relaxed*
+            *gd-m* *gd-iface* *gd-bytes* *grvdxil-why* *grvdxil-why-kind* *gd-relaxed* *gd-flip-y*
             grv-reset grv grv-root)))

@@ -43,7 +43,7 @@
     #:gfx-draw-indirect #:gfx-clear #:gfx-clear-masked #:gfx-descriptor #:gfx-dispatch #:gfx-dispatch-indirect #:gfx-collect-writes #:*gfx-fields* #:*gfx-enums* #:gfx-enum-names #:gfx-enum-code
     #:gfx-find-field
     #:define-gfx-copy-fn #:gfx-copy-state #:gfx-finite-f32 #:gfx-clamp01 #:gfx-clamp-rect
-    #:gfx-normalize-viewports #:gfx-clamp-scissor #:gfx-clamp-scissors #:gfx-init-overlay-gfx #:gfx-init-clear-gfx
+    #:gfx-normalize-viewports #:gfx-viewport-y-up-flip-p #:gfx-clamp-scissor #:gfx-clamp-scissors #:gfx-init-overlay-gfx #:gfx-init-clear-gfx
     #:gfx-align-up-span #:gfx-vertex-buffer-bytes #:gfx-overlay-ndc-rect #:gfx-overlay-uv-rect
     #:gfx-index-bytes #:gfx-topology-direct-p #:gfx-tex-levels #:gfx-bl-level-bh #:gfx-bl-level-bd
     #:+gfx-fnv-offset+ #:+gfx-fnv-prime+ #:gfx-mix #:gfx-clamp-va-span

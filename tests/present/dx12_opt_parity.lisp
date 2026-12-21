@@ -195,6 +195,27 @@
     (progs-reset)
     (check "progs refusal reset why=253" (aref (pgc-why-counts *progs*) 253) 0)
 
+    ;; 4b. core:gfx Y-up flip predicate + 64-bit progs key preservation (bit 40 flip-y)
+    (let ((vg (make-gfx)))
+      (setf (gfx-ref vg viewport count) 1
+            (gfx-ref vg viewport 0 x) 0.0 (gfx-ref vg viewport 0 y) 0.0
+            (gfx-ref vg viewport 0 width) 64.0 (gfx-ref vg viewport 0 height) 64.0)
+      (check "gfx-viewport-y-up-flip-p positive height = 1" (gfx-viewport-y-up-flip-p vg) 1)
+      (setf (gfx-ref vg viewport 0 y) 64.0 (gfx-ref vg viewport 0 height) -64.0)
+      (check "gfx-viewport-y-up-flip-p negative height = 0" (gfx-viewport-y-up-flip-p vg) 0)
+      (gfx-normalize-viewports vg)
+      (check "gfx-normalize-viewports negative height y = 0.0" (= (gfx-ref vg viewport 0 y) 0.0) t)
+      (check "gfx-normalize-viewports negative height h = 64.0" (= (gfx-ref vg viewport 0 height) 64.0) t))
+    (progs-reset)
+    (let* ((k0 #x0000000000000001)
+           (k1 (logior k0 (ash 1 40)))
+           (i0 (present-dx12gfx-store-prog #x300000 0 0 k0 #x1111 101 0 0))
+           (i1 (present-dx12gfx-store-prog #x300000 0 0 k1 #x2222 202 0 0)))
+      (check "dx12 progs u64 key separates flip-y bit 40" (/= i0 i1) t)
+      (check "dx12 progs find flip-y=0 handle" (progs-handle (progs-find #x300000 0 0 k0)) 101)
+      (check "dx12 progs find flip-y=1 handle" (progs-handle (progs-find #x300000 0 0 k1)) 202))
+    (progs-reset)
+
     ;; 5. NULL PSO guard: failed CreateGraphicsPipelineState skips draw and never binds NULL PSO
     (let ((pso-bind-calls 0)
           (draw-calls 0)

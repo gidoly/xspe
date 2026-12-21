@@ -354,6 +354,26 @@
     ;; Shared constant-buffer word reader for DX12 SM53 BRX jump-table resolution
     (assert (/= (dev.gpu.nvgpu:mx-vk-const-word (core:gfx-code shade-stage vertex) 1 0) #xFFFFFFFFFFFFFFFF))
     (assert (= (dev.gpu.nvgpu:mx-vk-const-word (core:gfx-code shade-stage vertex) 17 0) #xFFFFFFFFFFFFFFFF))
+    ;; Viewport Y-up flip helper + distinct VS program cache entries for positive vs negative viewport height
+    (let ((g (core:make-gfx)))
+      (setf (core:gfx-ref g viewport count) 1
+            (core:gfx-ref g viewport 0 x) 0.0 (core:gfx-ref g viewport 0 y) 0.0
+            (core:gfx-ref g viewport 0 width) 64.0 (core:gfx-ref g viewport 0 height) 64.0)
+      (assert (= (core:gfx-viewport-y-up-flip-p g) 1))
+      (setf (core:gfx-ref g viewport 0 y) 64.0 (core:gfx-ref g viewport 0 height) -64.0)
+      (assert (= (core:gfx-viewport-y-up-flip-p g) 0)))
+    (mxm (mxi set-viewport-scale-offset) 1)
+    (mxm (mxi set-viewport-scale-x 0) (f32-bits 32.0))
+    (mxm (mxi set-viewport-offset-x 0) (f32-bits 32.0))
+    (mxm (mxi set-viewport-offset-y 0) (f32-bits 32.0))
+    (mxm (mxi set-viewport-scale-y 0) (f32-bits 32.0))
+    (mxdx12-set-programs #xFFFFFFFF 0 #x400)
+    (mxdx12-draw-direct)
+    (let ((vs-pos (core:gfx-ref mxdx12::*mx-dx12-gfx* program 0 identity)))
+      (mxm (mxi set-viewport-scale-y 0) (f32-bits -32.0))
+      (mxdx12-draw-direct)
+      (let ((vs-neg (core:gfx-ref mxdx12::*mx-dx12-gfx* program 0 identity)))
+        (assert (and (/= vs-pos 0) (/= vs-neg 0) (/= vs-pos vs-neg)))))
     (present:present-close)
     (assert (= mxdx12:*mx-dx12-root-sig* 0))
     (assert (= present:*present-dx12-shader-double-freed* 0))

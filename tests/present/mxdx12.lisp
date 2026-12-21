@@ -317,7 +317,7 @@
   (mxm (mxi set-viewport-scale-offset) 1)
   (mxm (mxi set-viewport-z-clip) (mxv :3d set-viewport-z-clip range zero-to-positive-w))
   (mxm (mxi set-viewport-scale-x 0) (f32-bits 32.0)) (mxm (mxi set-viewport-offset-x 0) (f32-bits 32.0))
-  (mxm (mxi set-viewport-scale-y 0) (f32-bits 32.0)) (mxm (mxi set-viewport-offset-y 0) (f32-bits 32.0))
+  (mxm (mxi set-viewport-scale-y 0) (f32-bits -32.0)) (mxm (mxi set-viewport-offset-y 0) (f32-bits 32.0))
   (mxm (mxi set-viewport-scale-z 0) (f32-bits 0.5)) (mxm (mxi set-viewport-offset-z 0) (f32-bits 0.5))
   ;; scissor 0: 64 x 64
   (mxm (mxi set-scissor-enable 0) 1)

@@ -951,6 +951,11 @@
               (gfx-ref pg viewport i height) (- 0.0 vh)))))
   nil)
 
+(defun gfx-viewport-y-up-flip-p (g)
+  "Return 1 when viewport 0 of G (Vulkan Y-down NDC convention) requires clip-space Y negation on a Y-up NDC host (D3D12/Metal), else 0."
+  (declare (type gfx g))
+  (if (< (gfx-finite-f32 (gfx-ref g viewport 0 height) 0.0) 0.0) 0 1))
+
 (defun gfx-clamp-scissor (dst src idx pw ph)
   "Clamp scissor IDX from SRC into DST within pass bounds PW x PH."
   (declare (type gfx dst src) (type u32 idx pw ph))
