@@ -13,14 +13,14 @@
 
 (defipc-command "nn::migration::detail::IAsyncContext" 0 "GetSystemEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (sysmisc-event out-handle0 1))
 
 (defipc-command "nn::migration::detail::IAsyncContext" 1 "Cancel"
-  rc-ok)
+  (setf (aref *obj-data* self) 1) rc-ok)
 
 (defipc-command "nn::migration::detail::IAsyncContext" 2 "HasDone"
   :outs ((out-raw (bytes #x1 1)))
-  (sysh-zero-out out-raw 1) rc-ok)
+  (out-put out-raw 1 (if (= (aref *obj-data* self) 0) 1 0)) rc-ok)
 
 (defipc-command "nn::migration::detail::IAsyncContext" 3 "GetResult"
   rc-ok)

@@ -155,6 +155,19 @@ ncm MemReport: 0
 ok: ncm GetMemoryReport
 wlan:p CreateWirelessCommunicationService: 0 handles 14001A
 ok: wlan:p CreateWirelessCommunicationService
+migratio HasDone 1: 0 00000001
+migratio Cancel: 0
+migratio HasDone 2: 0 00000000
+migratio GetSystemEvent: 0 handles 16001D
+ok: migratio IAsyncContext HasDone/Cancel/GetSystemEvent
+cec RegisterCallback: 0 handles 16801D
+cec TriggerSystemEvent: 0
+cec OnSystemEvent: 0 00000007 00000000
+ok: cec RegisterCallback/TriggerSystemEvent/OnSystemEvent
+nim GetProgress 1: 0 00000064 00000000 00000064 00000000
+nim Cancel: 0
+nim GetProgress 2: 0 00000000 00000000 00000000 00000000
+ok: nim IAsyncProgressResult GetProgress/Cancel
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown

@@ -19,7 +19,7 @@
   rc-ok)
 
 (defipc-command "nn::nim::detail::IAsyncData" 1 "Cancel"
-  rc-ok)
+  (setf (aref *obj-data* self) 1) rc-ok)
 
 (defipc-command "nn::nim::detail::IAsyncData" 2 "GetSize"
   :outs ((out-raw (bytes #x8 8)))
@@ -43,11 +43,15 @@
   rc-ok)
 
 (defipc-command "nn::nim::detail::IAsyncProgressResult" 1 "Cancel"
-  rc-ok)
+  (setf (aref *obj-data* self) 1) rc-ok)
 
 (defipc-command "nn::nim::detail::IAsyncProgressResult" 2 "GetProgress"
   :outs ((out-raw (bytes #x10 8)))
-  (sysh-zero-out out-raw 16) rc-ok)
+  (let ((v (if (= (aref *obj-data* self) 0) 100 0)))
+    (declare (type (unsigned-byte 64) v))
+    (out-put out-raw 8 v)
+    (out-put (+ out-raw 8) 8 v))
+  rc-ok)
 
 (defipc-command "nn::nim::detail::IAsyncProgressResult" 3 "GetErrorContext"
   :buffers ((buf0 #x16))

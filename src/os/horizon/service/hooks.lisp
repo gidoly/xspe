@@ -114,6 +114,7 @@
   (eth-reset)
   (xcd-reset)
   (dp2hdmi-reset)
+  (cec-reset)
   nil)
 
 (defun services-timers (now)
