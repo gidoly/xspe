@@ -264,3 +264,131 @@
   (cond ((= xy-frac 4) val)
         ((< xy-frac 4) (ash val (- 4 xy-frac)))
         (t (ash val (- 4 xy-frac)))))
+
+;;; ---- Shared GRVSM89 compute-shader presenter bridge (d3dkmt_nv + nvrm) ------------------------------
+
+(defmacro define-nv-grv-presenter (&key prefix label dst-type kern-slot arg-clear arg-set32 write-chunk)
+  "Generate the shared GRVSM89 compile/upload/dispatch presenter bridge for an NVIDIA raw host transport."
+  (let* ((p (string-upcase (string prefix)))
+         (code-var (intern (format nil "*~A-GRV-CODE*" p) :present))
+         (bytes-var (intern (format nil "*~A-GRV-BYTES*" p) :present))
+         (gprs-var (intern (format nil "*~A-GRV-GPRS*" p) :present))
+         (why-var (intern (format nil "*~A-GRV-WHY*" p) :present))
+         (said-var (intern (format nil "*~A-GRV-SAID*" p) :present))
+         (upload-fn (intern (format nil "~A-GRV-UPLOAD" p) :present))
+         (runs-fn (intern (format nil "~A-GRV-RUNS-HERE" p) :present))
+         (compiler-mac (intern (format nil "DEFINE-~A-GRV-COMPILER" p) :present)))
+    `(progn
+       (eval-when (:compile-toplevel :load-toplevel :execute)
+         (export '(present-nv-compile-grv present-nv-compile-grv-at present-nv-dispatch-grv
+                   present-nv-grv-bytes present-nv-grv-gprs present-nv-grv-why
+                   present-nv-upload-grv-bytes present-nv-dispatch-grv-bytes)))
+
+       (declaim (type (simple-array u8 (3072)) ,code-var)
+                (type u32 ,bytes-var ,gprs-var ,why-var ,said-var))
+       (defvar ,code-var (make-array 3072 :element-type 'u8 :initial-element 0))
+       (defparameter ,bytes-var 0)
+       (defparameter ,gprs-var 0)
+       (defparameter ,why-var 0)
+       (defparameter ,said-var 0)
+
+       (defun ,upload-fn (dst bytes)
+         (declare (type ,dst-type dst) (type u32 bytes))
+         (let ((off 0))
+           (declare (type u32 off))
+           (loop while (< off bytes) do
+             (let* ((rem (wrap 32 (- bytes off)))
+                    (chunk (if (< rem 256) rem 256))
+                    (nw (ash (+ chunk 3) -2))
+                    (w 0))
+               (declare (type u32 rem chunk nw w))
+               (,arg-clear)
+               (loop while (< w nw) do
+                 (let ((b0 (wrap 32 (+ off (* w 4)))) (dw 0) (k 0))
+                   (declare (type u32 b0 dw k))
+                   (loop while (< k 4) do
+                     (when (< (+ b0 k) bytes)
+                       (setq dw (logior dw (ash (aref ,code-var (+ b0 k)) (* 8 k)))))
+                     (incf k))
+                   (,arg-set32 (* 4 w) dw))
+                 (incf w))
+               (,write-chunk dst off chunk)
+               (setq off (wrap 32 (+ off chunk))))))
+         bytes)
+
+       (defun ,runs-fn (bytes)
+         (declare (type u32 bytes))
+         (let ((i 0))
+           (declare (type u32 i))
+           (loop while (< (+ i 16) (+ bytes 1)) do
+             (let ((op (logior (aref ,code-var i) (ash (logand (aref ,code-var (+ i 1)) #xF) 8))))
+               (declare (type u32 op))
+               (when (= (hostisa.nvrm:nvrm-sass-sm89-op-runs-p hostisa.nvrm:*nvrm-sass-sm* op) 0)
+                 (when (= ,said-var 0)
+                   (setq ,said-var 1)
+                   (host-write-string ,(format nil "present: ~A: GRVSM89 kernel refused on " label))
+                   (hostisa.nvrm:nvrm-say-sm hostisa.nvrm:*nvrm-sass-sm*)
+                   (host-write-string ": its global atomic (opcode ")
+                   (host-write-hex op 3)
+                   (host-write-string ") has memory order [80:77] 0, .WEAK on SM89 but .CONSTANT before SM80")
+                   (host-newline))
+                 (return-from ,runs-fn 0)))
+             (incf i 16)))
+         1)
+
+       (defun present-nv-upload-grv-bytes (bytes gprs)
+         (declare (type u32 bytes gprs))
+         (when (and (> bytes 0) (<= bytes 3072) (= (,runs-fn bytes) 0))
+           (setq ,bytes-var 0 ,gprs-var 0 ,why-var 3)
+           (return-from present-nv-upload-grv-bytes 0))
+         (if (and (= (present-nv-gpu) 1) (/= ,kern-slot 0) (> bytes 0) (<= bytes 3072))
+             (progn
+               (,upload-fn ,kern-slot bytes)
+               (setq ,bytes-var bytes ,gprs-var gprs ,why-var 0)
+               bytes)
+             (progn
+               (setq ,bytes-var 0 ,gprs-var 0 ,why-var 2)
+               0)))
+
+       (defun present-nv-dispatch-grv-bytes (bytes gprs gx gy gz bx by bz cb0-bytes &optional (shared 0))
+         (declare (type u32 bytes gprs gx gy gz bx by bz cb0-bytes shared))
+         (let ((up (present-nv-upload-grv-bytes bytes gprs)))
+           (declare (type u32 up))
+           (if (= up 0) 0 (present-nv-compute gx gy gz bx by bz cb0-bytes gprs shared))))
+
+       (defmacro ,compiler-mac ()
+         (let* ((pkg (find-package :isel))
+                (compile-fn (and pkg (find-symbol "GRVSM89-COMPILE-BYTES" pkg)))
+                (gpr-fn (and pkg (find-symbol "GRVSM89-GPR-COUNT" pkg))))
+           (when (and compile-fn gpr-fn)
+             `(progn
+                (defun present-nv-compile-grv-at (dst max-bytes)
+                  (declare (type ,',dst-type dst) (type u32 max-bytes))
+                  (let ((bytes (,compile-fn ,',code-var 0)))
+                    (declare (type u32 bytes))
+                    (cond
+                      ((= bytes 0)
+                       (setq ,',bytes-var 0 ,',gprs-var 0 ,',why-var 1) 0)
+                      ((or (= (present-nv-gpu) 0) (= dst 0) (> bytes max-bytes))
+                       (setq ,',bytes-var 0 ,',gprs-var 0 ,',why-var 2) 0)
+                      ((= (,',runs-fn bytes) 0)
+                       (setq ,',bytes-var 0 ,',gprs-var 0 ,',why-var 3) 0)
+                      (t
+                       (,',upload-fn dst bytes)
+                       (setq ,',bytes-var bytes ,',gprs-var (wrap 32 (,gpr-fn)) ,',why-var 0)
+                       bytes))))
+
+                (defun present-nv-compile-grv ()
+                  (present-nv-compile-grv-at ,',kern-slot 3072))
+
+                (defun present-nv-dispatch-grv (gx gy gz bx by bz cb0-bytes &optional (shared 0))
+                  (declare (type u32 gx gy gz bx by bz cb0-bytes shared))
+                  (let ((bytes (present-nv-compile-grv)))
+                    (declare (type u32 bytes))
+                    (if (= bytes 0) 0 (present-nv-compute gx gy gz bx by bz cb0-bytes ,',gprs-var shared))))))))
+
+       (,compiler-mac)
+
+       (defun present-nv-grv-bytes () ,bytes-var)
+       (defun present-nv-grv-gprs () ,gprs-var)
+       (defun present-nv-grv-why () ,why-var))))

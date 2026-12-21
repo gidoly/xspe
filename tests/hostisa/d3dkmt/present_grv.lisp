@@ -59,6 +59,18 @@
       (chk "dispatch" (present-nv-dispatch-grv 1 1 1 8 1 1 256 0) 1)
       (dotimes (tid 8)
         (chk "out-word" (host-d3dkmt-read-u32 (+ out-cpu (* tid 4))) (+ #x1000 (* tid #x10)))))
+    ;; Verify shared SM75 global-atomic guard (from nvcommon.lisp define-nv-grv-presenter)
+    (let ((saved-sm hostisa.nvrm:*nvrm-sass-sm*)
+          (b0 (aref present::*d3dkmt-grv-code* 0))
+          (b1 (aref present::*d3dkmt-grv-code* 1)))
+      (setf hostisa.nvrm:*nvrm-sass-sm* 75
+            (aref present::*d3dkmt-grv-code* 0) #xA8
+            (aref present::*d3dkmt-grv-code* 1) #x09)
+      (chk "sm75-atomg-refuse" (present-nv-upload-grv-bytes 16 4) 0)
+      (chk "sm75-atomg-why" (present-nv-grv-why) 3)
+      (setf hostisa.nvrm:*nvrm-sass-sm* saved-sm
+            (aref present::*d3dkmt-grv-code* 0) b0
+            (aref present::*d3dkmt-grv-code* 1) b1))
     (present-close)
     (chk "closed" (present-nv-gpu) 0)
     (format t "d3dkmt_nv_present_grv: ~A~%" (if (= ok 1) "PASS" "FAIL"))))
