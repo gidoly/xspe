@@ -452,6 +452,8 @@
 (check "set-list-languages null buffer returns 0"
        (os.horizon.service::set-list-languages 0 144 18) 0)
 (os.horizon.service::set-firmware-version 0 256)
+(check "spl-random-bytes null buffer with size > 0 -> InvalidArgument"
+       (os.horizon.service::spl-random-bytes 0 16) #xCA1A)
 
 ;; pctl persistent event handles
 (let ((h1 (ask-h *pctl* 1207 '() "pctl GetPinCodeChangedEvent"))

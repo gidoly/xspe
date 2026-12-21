@@ -367,5 +367,6 @@ pctl GetPlayTimerEventToRequestSuspension: 0 handles 26804C
 pctl GetExtendedPlayTimerEvent: 0 handles 27004D
 pctl GetErrorContextChangedEvent: 0 handles 27804E
 ok: pctl event handles non-zero
+ok: spl-random-bytes null buffer with size > 0 -> InvalidArgument
 requests with no body here: 0, to undeclared commands: 0
 [exit 0]

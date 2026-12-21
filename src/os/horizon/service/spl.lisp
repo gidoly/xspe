@@ -51,13 +51,16 @@
 (defun spl-random-bytes (a size)
   "SIZE random bytes at A"
   (declare (type (unsigned-byte 64) a size))
-  (let ((w 0))
-    (declare (type (unsigned-byte 64) w))
-    (dotimes (i size)
-      (when (= (logand i 7) 0) (setq w (rand64)))
-      (ww8 (+ a i) (logand w #xFF))
-      (setq w (ash w -8))))
-  rc-ok)
+  (if (and (= a 0) (> size 0))
+      rc-spl-invalid-argument
+      (progn
+        (let ((w 0))
+          (declare (type (unsigned-byte 64) w))
+          (dotimes (i size)
+            (when (= (logand i 7) 0) (setq w (rand64)))
+            (ww8 (+ a i) (logand w #xFF))
+            (setq w (ash w -8))))
+        rc-ok)))
 
 (defun spl-config-value (item)
   "ConfigItem answer for ITEM across SPL interfaces (UNVERIFIED hardware values on Switch 2)"
@@ -268,7 +271,7 @@
                   (x (+ buf 64))
                   (m (+ buf 80))
                   (complete (and (> src-size 0) (= (mod src-size 16) 0)))
-                  (blocks (if (= src-size 0) 1 (floor (+ src-size 15) 16))))
+                  (blocks (if (= src-size 0) 1 (+ (floor (- src-size 1) 16) 1))))
              (declare (type (unsigned-byte 32) top buf l k1 k2 x m) (type (unsigned-byte 64) blocks))
              (dotimes (i 16)
                (mem-write 8 (+ buf i) (aref *spl-slot-keys* (+ (* 16 slot) i)))
