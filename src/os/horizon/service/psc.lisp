@@ -20,7 +20,7 @@
         *psc-init-ev* event-max *psc-lock-upd-ev* event-max)
   nil)
 
-(defmacro psc-give-event (slot-var)
+(defmacro psc-give-event (slot-var out-handle)
   (let ((h (gensym "H")))
     `(progn
        (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
@@ -28,14 +28,12 @@
            rc-out-of-handles
            (let ((,h (event-new-handle ,slot-var)))
              (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles ,h))))))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
 
 (defipc-command "nn::psc::sf::IPmControl" 0 "Initialize"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (psc-give-event *psc-init-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (psc-give-event *psc-init-ev* out-handle0))
 
 (defipc-command "nn::psc::sf::IPmControl" 1 "DispatchRequest"
   :args ((in-raw (bytes #xC 4)))
@@ -66,9 +64,7 @@
 (defipc-command "nn::psc::sf::IPmControl" 10 "GetStateLockUpdateEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (psc-give-event *psc-lock-upd-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (psc-give-event *psc-lock-upd-ev* out-handle0))
 
 (defipc-command "nn::psc::sf::IPmControl" 11 "IsStateLocked"
   :args ((in-raw (bytes #x4 4)))

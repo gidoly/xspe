@@ -21,7 +21,7 @@
         *regulato-tbl-ev* event-max)
   nil)
 
-(defmacro regulato-give-event (slot-var)
+(defmacro regulato-give-event (slot-var out-handle)
   (let ((h (gensym "H")))
     `(progn
        (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
@@ -29,7 +29,7 @@
            rc-out-of-handles
            (let ((,h (event-new-handle ,slot-var)))
              (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles ,h))))))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
 
 (defipc-command "nn::regulator::IRegulatorManager" 0 "OpenSession_2"
   :args ((in-raw (bytes #x4 4)))
@@ -47,9 +47,7 @@
 (defipc-command "nn::regulator::IRegulatorManager" 2 "GetRegulatorStateTableUpdateEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (regulato-give-event *regulato-tbl-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (regulato-give-event *regulato-tbl-ev* out-handle0))
 
 (defipc-command "nn::regulator::IRegulatorManager" 3 "GetRegulatorStateTableCount"
   :outs ((out-raw (bytes #x4 4)))

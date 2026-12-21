@@ -352,6 +352,12 @@ pcie GetIrqEvent: 0 handles 8A8008
 powctl GetAlertEvent: 0 handles 8B0009
 profiler GetSystemEvent: 0 handles 8B800A
 ok: nv/olsc/pcie/powctl/profiler give-event non-zero
+psc Initialize: 0 handles 8E8006
+psm GetBatteryChargeCalibratedEvent: 0 handles 8F0007
+regulato GetRegulatorStateTableUpdateEvent: 0 handles 8F8008
+spsm EnterSleep: 0 handles 900009
+srepo GetPushEventReadableHandle: 0 handles 90800A
+ok: psc/psm/regulato/spsm/srepo give-event non-zero
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown

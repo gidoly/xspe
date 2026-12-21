@@ -22,7 +22,7 @@
         *spsm-sleep-ev* event-max)
   nil)
 
-(defmacro spsm-give-event (slot-var)
+(defmacro spsm-give-event (slot-var out-handle)
   (let ((h (gensym "H")))
     `(progn
        (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
@@ -30,14 +30,12 @@
            rc-out-of-handles
            (let ((,h (event-new-handle ,slot-var)))
              (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles ,h))))))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
 
 (defipc-command "nn::spsm::detail::IPowerStateInterface" 1 "EnterSleep"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (spsm-give-event *spsm-sleep-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (spsm-give-event *spsm-sleep-ev* out-handle0))
 
 (defipc-command "nn::spsm::detail::IPowerStateInterface" 2 "GetLastWakeReason"
   :outs ((out-raw (bytes #x4 4)))

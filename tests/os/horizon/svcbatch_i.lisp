@@ -834,6 +834,22 @@
     (close-all h-nv h-olsc h-pcie h-pow h-prof))
   (close-all nvgem olsc-nh pcie-s pow-s prof))
 
+(let ((psc-c (open-iface "nn::psc::sf::IPmControl"))
+      (psm-s (open-iface "nn::psm::IPsmServer"))
+      (reg-m (open-iface "nn::regulator::IRegulatorManager"))
+      (spsm-i (open-iface "nn::spsm::detail::IPowerStateInterface"))
+      (srp (open-iface "nn::srepo::detail::ipc::ISrepoService")))
+  (let ((h-psc (ask-h psc-c 0 '() "psc Initialize"))
+        (h-psm (ask-h psm-s 18 '() "psm GetBatteryChargeCalibratedEvent"))
+        (h-reg (ask-h reg-m 2 '() "regulato GetRegulatorStateTableUpdateEvent"))
+        (h-spsm (ask-h spsm-i 1 '() "spsm EnterSleep"))
+        (h-srp (ask-h srp 20200 '() "srepo GetPushEventReadableHandle")))
+    (check "psc/psm/regulato/spsm/srepo give-event non-zero"
+           (list (/= h-psc 0) (/= h-psm 0) (/= h-reg 0) (/= h-spsm 0) (/= h-srp 0))
+           '(t t t t t))
+    (close-all h-psc h-psm h-reg h-spsm h-srp))
+  (close-all psc-c psm-s reg-m spsm-i srp))
+
 (request 4 4 '(0 0) :pid t)
 (check "sm DetachClient" (ask *sm* "sm DetachClient" 0) 0)
 
