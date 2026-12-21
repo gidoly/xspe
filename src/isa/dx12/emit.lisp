@@ -146,7 +146,8 @@
     (host-dx12-cmd-ia-set-index-buffer cmd v)))
 
 (defun dx12-emit-bind-pipeline (cmd pso)
-  (host-dx12-cmd-set-pipeline-state cmd pso))
+  (when (/= pso 0)
+    (host-dx12-cmd-set-pipeline-state cmd pso)))
 
 (defun dx12-emit-bind-root-signature (cmd root-sig)
   (host-dx12-cmd-set-graphics-root-signature cmd root-sig))
@@ -223,20 +224,26 @@
          (st-wmask (logand (gfx-ref g stencil-face 0 write-mask) #xFF)))
     (dotimes (i 16)
       (when (/= (gfx-ref g vertex-attribute i enable) 0)
-        (let ((slot (gfx-ref g vertex-attribute i binding)))
-          (when (< slot 16)
-            (dx12-set a "Dx12InputElementDesc" (dx12-elt "Dx12InputElementDesc" elems nelems)
-                      :semantic-name 0
-                      :semantic-index i
-                      :format (gfx-ref g vertex-attribute i format)
-                      :input-slot slot
-                      :aligned-byte-offset (gfx-ref g vertex-attribute i offset)
-                      :input-slot-class (gfx->dx12 input-rate (gfx-ref g vertex-binding slot input-rate))
-                      :instance-data-step-rate
-                      (if (= (gfx-ref g vertex-binding slot input-rate) (gfx-code input-rate instance))
-                          (gfx-ref g vertex-binding slot divisor)
-                          0))
-            (incf nelems)))))
+        (let* ((slot (gfx-ref g vertex-attribute i binding))
+               (fmt (gfx-ref g vertex-attribute i format))
+               (align (dx12-vertex-format-align fmt)))
+          (when (and (< slot 16) (> align 0))
+            (let* ((raw-off (gfx-ref g vertex-attribute i offset))
+                   (off (if (= raw-off #xFFFFFFFF)
+                            raw-off
+                            (- raw-off (logand raw-off (1- align))))))
+              (dx12-set a "Dx12InputElementDesc" (dx12-elt "Dx12InputElementDesc" elems nelems)
+                        :semantic-name 0
+                        :semantic-index i
+                        :format fmt
+                        :input-slot slot
+                        :aligned-byte-offset off
+                        :input-slot-class (gfx->dx12 input-rate (gfx-ref g vertex-binding slot input-rate))
+                        :instance-data-step-rate
+                        (if (= (gfx-ref g vertex-binding slot input-rate) (gfx-code input-rate instance))
+                            (gfx-ref g vertex-binding slot divisor)
+                            0))
+              (incf nelems))))))
     (dx12-set a "Dx12GraphicsPipelineDesc" desc
               :root-signature root-sig
               :vs-bytecode (gfx-ref g program 0 identity)

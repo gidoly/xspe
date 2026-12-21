@@ -346,6 +346,17 @@
       t)
      (otherwise nil)))
 
+(defmacro dx12-vertex-format-align (dxgiformat)
+  "D3D12 Input Assembler byte alignment (1, 2, or 4) for DXGI vertex format DXGIFORMAT, or 0 if not a valid IA vertex format."
+  `(case ,dxgiformat
+     ,@(loop for f in (reverse *texfmts*)
+             for nm = (string (tf-name f))
+             when (and (tf-host f)
+                       (>= (length nm) 12) (string= nm "DXGI_FORMAT_" :end1 12)
+                       (member :vertex (getf (tf-props f) :features)))
+               collect `(,(tf-code f) ,(min 4 (max 1 (texfmt-block-bytes f)))))
+     (otherwise 0)))
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun dx12-format-report (&optional (stream *standard-output*))
     "every guest format's DXGI plan per use: host, transform, cost, view swizzle"

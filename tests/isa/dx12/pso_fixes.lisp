@@ -117,4 +117,111 @@
           (error "dx12_pso_fixes: topology ~D -> d3d-topo=~D, d3d-type=~D (expected ~D)"
                  topo d3d-topo d3d-type expected-type))))))
 
-(format t "dx12_pso_fixes: alpha blend sanitization, topology resolution, and bounds checks ok~%")
+;; ---- 3. Input layout format validation & alignment (CreateInputLayout id=61 guard) ----
+
+(let ((align-pairs (list
+                    (cons 0 0)
+                    (cons (dx12-value "DXGI_FORMAT_D32_FLOAT") 0)
+                    (cons (dx12-value "DXGI_FORMAT_BC1_UNORM") 0)
+                    (cons (dx12-value "DXGI_FORMAT_R8_UNORM") 1)
+                    (cons (dx12-value "DXGI_FORMAT_R16_FLOAT") 2)
+                    (cons (dx12-value "DXGI_FORMAT_R8G8_UNORM") 2)
+                    (cons (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM") 4)
+                    (cons (dx12-value "DXGI_FORMAT_R16G16_FLOAT") 4)
+                    (cons (dx12-value "DXGI_FORMAT_R16G16B16A16_FLOAT") 4)
+                    (cons (dx12-value "DXGI_FORMAT_R32G32B32_FLOAT") 4)
+                    (cons (dx12-value "DXGI_FORMAT_R10G10B10A2_UNORM") 4))))
+  (dolist (p align-pairs)
+    (let ((got (dx12-vertex-format-align (car p))))
+      (unless (= got (cdr p))
+        (error "dx12_pso_fixes: vertex format ~D align=~D, expected ~D"
+               (car p) got (cdr p))))))
+
+(let ((a (make-dx12-arena))
+      (g (make-gfx))
+      (captured-nelems 0)
+      (captured-elems nil))
+  (dx12a-init a)
+  (let ((gfx g))
+    (setf (gs color-target count) 1
+          (gs color-target 0 format) (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM")
+          (gs primitive topology) (gfx-code topology triangle-list)
+          ;; Attr 0: format=0 (DXGI_FORMAT_UNKNOWN) -> must be skipped
+          (gs vertex-attribute 0 enable) 1
+          (gs vertex-attribute 0 binding) 0
+          (gs vertex-attribute 0 format) 0
+          (gs vertex-attribute 0 offset) 2
+          ;; Attr 1: non-vertex depth format -> must be skipped
+          (gs vertex-attribute 1 enable) 1
+          (gs vertex-attribute 1 binding) 0
+          (gs vertex-attribute 1 format) (dx12-value "DXGI_FORMAT_D32_FLOAT")
+          (gs vertex-attribute 1 offset) 0
+          ;; Attr 2: R32G32B32_FLOAT at misaligned offset 2 -> aligned to 0
+          (gs vertex-attribute 2 enable) 1
+          (gs vertex-attribute 2 binding) 0
+          (gs vertex-attribute 2 format) (dx12-value "DXGI_FORMAT_R32G32B32_FLOAT")
+          (gs vertex-attribute 2 offset) 2
+          ;; Attr 3: R8G8B8A8_UNORM at misaligned offset 14 -> aligned to 12
+          (gs vertex-attribute 3 enable) 1
+          (gs vertex-attribute 3 binding) 0
+          (gs vertex-attribute 3 format) (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM")
+          (gs vertex-attribute 3 offset) 14
+          ;; Attr 4: R16_FLOAT at misaligned offset 13 -> aligned to 12
+          (gs vertex-attribute 4 enable) 1
+          (gs vertex-attribute 4 binding) 0
+          (gs vertex-attribute 4 format) (dx12-value "DXGI_FORMAT_R16_FLOAT")
+          (gs vertex-attribute 4 offset) 13
+          ;; Attr 5: R8_UNORM at offset 13 -> stays 13 (1-byte aligned)
+          (gs vertex-attribute 5 enable) 1
+          (gs vertex-attribute 5 binding) 0
+          (gs vertex-attribute 5 format) (dx12-value "DXGI_FORMAT_R8_UNORM")
+          (gs vertex-attribute 5 offset) 13
+          ;; Attr 6: D3D12_APPEND_ALIGNED_ELEMENT (#xFFFFFFFF) -> preserved
+          (gs vertex-attribute 6 enable) 1
+          (gs vertex-attribute 6 binding) 0
+          (gs vertex-attribute 6 format) (dx12-value "DXGI_FORMAT_R32G32_FLOAT")
+          (gs vertex-attribute 6 offset) #xFFFFFFFF))
+  (let ((*dx12-reference-model* nil))
+    (let ((orig (symbol-function 'host-dx12-create-graphics-pipeline-state)))
+      (unwind-protect
+           (progn
+             (setf (symbol-function 'host-dx12-create-graphics-pipeline-state)
+                   (lambda (dev desc)
+                     (declare (ignore dev))
+                     (let ((n (dx12-read a "Dx12GraphicsPipelineDesc" desc :num-input-elements))
+                           (ep (dx12-read a "Dx12GraphicsPipelineDesc" desc :input-elements)))
+                       (setq captured-nelems n
+                             captured-elems
+                             (loop for idx below n
+                                   for e = (dx12-elt "Dx12InputElementDesc" ep idx)
+                                   collect (list (dx12-read a "Dx12InputElementDesc" e :semantic-index)
+                                                 (dx12-read a "Dx12InputElementDesc" e :aligned-byte-offset)))))
+                     1))
+             (dx12-emit-graphics-pipeline a 1 2 g 64 64))
+        (setf (symbol-function 'host-dx12-create-graphics-pipeline-state) orig))))
+  (unless (= captured-nelems 5)
+    (error "dx12_pso_fixes: expected 5 sanitized input elements, got ~D (~S)"
+           captured-nelems captured-elems))
+  (let ((want '((2 0) (3 12) (4 12) (5 13) (6 #xFFFFFFFF))))
+    (unless (equal captured-elems want)
+      (error "dx12_pso_fixes: sanitized input elements ~S, expected ~S"
+             captured-elems want))))
+
+;; ---- 4. NULL PSO bind guard (never call SetPipelineState with 0) ----
+
+(let ((bind-calls nil))
+  (let ((*dx12-reference-model* nil))
+    (let ((orig (symbol-function 'host-dx12-cmd-set-pipeline-state)))
+      (unwind-protect
+           (progn
+             (setf (symbol-function 'host-dx12-cmd-set-pipeline-state)
+                   (lambda (cmd pso)
+                     (push (cons cmd pso) bind-calls)
+                     nil))
+             (dx12-emit-bind-pipeline 100 0)
+             (dx12-emit-bind-pipeline 100 42))
+        (setf (symbol-function 'host-dx12-cmd-set-pipeline-state) orig))))
+  (unless (equal bind-calls '((100 . 42)))
+    (error "dx12_pso_fixes: bind-pipeline calls ~S, expected ((100 . 42))" bind-calls)))
+
+(format t "dx12_pso_fixes: alpha blend sanitization, topology resolution, input layout alignment, and PSO guards ok~%")

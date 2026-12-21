@@ -48,5 +48,11 @@ ok dx12 18-bank inline-only bind ok
 ok dx12 18-bank inline-only skips cbv table
 ok progs refusal count why=253
 ok progs refusal reset why=253
+ok dx12 null-pso present-pipeline returns 0
+ok dx12 null-pso skips draw-call
+ok dx12 null-pso never calls SetPipelineState
+ok dx12 null-pso never calls DrawInstanced
+ok dx12 null-pso increments skipped counter
+ok dx12 null-pso does not increment draws
 PASS: dx12_opt_parity
 [exit 0]

@@ -1262,7 +1262,7 @@ void CTIL_N(host_dx12_release)(uint64_t obj)
 void CTIL_N(host_dx12_cmd_set_pipeline_state)(uint64_t cmd_list, uint64_t pso)
 {
 	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
-	if (cl)
+	if (cl && pso)
 		ID3D12GraphicsCommandList_SetPipelineState(cl, (ID3D12PipelineState *)(uintptr_t)pso);
 }
 

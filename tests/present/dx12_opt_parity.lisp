@@ -195,6 +195,36 @@
     (progs-reset)
     (check "progs refusal reset why=253" (aref (pgc-why-counts *progs*) 253) 0)
 
+    ;; 5. NULL PSO guard: failed CreateGraphicsPipelineState skips draw and never binds NULL PSO
+    (let ((pso-bind-calls 0)
+          (draw-calls 0)
+          (skips-before (pr-skipped p))
+          (draws-before (pr-draws p))
+          (orig-create (symbol-function 'host-dx12-create-graphics-pipeline-state))
+          (orig-bind (symbol-function 'host-dx12-cmd-set-pipeline-state))
+          (orig-draw (symbol-function 'host-dx12-cmd-draw-instanced)))
+      (setf (pr-pipeline p) 0)
+      (setf (gfx-ref g color-target count) 1
+            (gfx-ref g color-target 0 format) (dx12-value "DXGI_FORMAT_R16G16B16A16_FLOAT")
+            (gfx-ref g primitive topology) (gfx-code topology triangle-list))
+      (unwind-protect
+           (progn
+             (setf (symbol-function 'host-dx12-create-graphics-pipeline-state)
+                   (lambda (dev desc) (declare (ignore dev desc)) 0)
+                   (symbol-function 'host-dx12-cmd-set-pipeline-state)
+                   (lambda (cmd pso) (declare (ignore cmd pso)) (incf pso-bind-calls) nil)
+                   (symbol-function 'host-dx12-cmd-draw-instanced)
+                   (lambda (cmd vc ic fv bi) (declare (ignore cmd vc ic fv bi)) (incf draw-calls) nil))
+             (check "dx12 null-pso present-pipeline returns 0" (present-pipeline g) 0)
+             (check "dx12 null-pso skips draw-call" (present-draw-call g 3 1 0 0 0 0 0 0) 0))
+        (setf (symbol-function 'host-dx12-create-graphics-pipeline-state) orig-create
+              (symbol-function 'host-dx12-cmd-set-pipeline-state) orig-bind
+              (symbol-function 'host-dx12-cmd-draw-instanced) orig-draw))
+      (check "dx12 null-pso never calls SetPipelineState" pso-bind-calls 0)
+      (check "dx12 null-pso never calls DrawInstanced" draw-calls 0)
+      (check "dx12 null-pso increments skipped counter" (> (pr-skipped p) skips-before) t)
+      (check "dx12 null-pso does not increment draws" (pr-draws p) draws-before))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 
