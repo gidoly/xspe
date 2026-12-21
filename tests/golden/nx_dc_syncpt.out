@@ -1,0 +1,9 @@
+ok window A activation self-clears STATE_CONTROL and sets active WIN_ENABLE
+ok GENERAL_INCR_SYNCPT IMMEDIATE increments syncpt 3 immediately
+ok GENERAL_INCR_SYNCPT FRAME_DONE defers syncpt 4 before frame
+ok frame end increments syncpt 4, sets INT_STATUS, and asserts GIC SPI 73 + LIC bank 2 bit 9
+ok INT_STATUS W1C deasserts GIC SPI 73 and LIC bank 2 bit 9
+ok CONT_SYNCPT_VSYNC increments syncpt 5 on frame end
+ok SYNCPT_SOFT_RESET self-clears
+ok SYNCPT_SOFT_RESET drops queued FRAME_DONE syncpt 6
+[exit 0]

@@ -410,7 +410,8 @@
   `(let ((l (if (/= 0 ,level) 1 0)))
      (unless (= l (ldb (byte 1 ,bit) *soc-lines*))
        (setq *soc-lines* (logxor *soc-lines* ,(ash 1 bit)))
-       (gic-spi *gic* ,(+ 32 spi) l))))
+       (gic-spi *gic* ,(+ 32 spi) l)
+       (lic-set-irq ,spi l))))
 
 (declaim (type u32 *soc-pd-alert*))
 (defparameter *soc-pd-alert* 1)
