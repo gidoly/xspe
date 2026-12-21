@@ -155,7 +155,8 @@
     (declare (type u32 cr rw))
     (if (logbitp 1 cr)
         ;; DMA: LENGTH bytes between memory at MAR and the device
-        (let ((mar (logand (exi-reg ch 1) #x03FFFFE0)) (len (logand (exi-reg ch 2) #x03FFFFE0)))
+        (let ((mar (logand (exi-reg ch 1) (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0)))
+              (len (logand (exi-reg ch 2) #x03FFFFE0)))
           (declare (type u32 mar len))
           (dotimes (i len)
             (if (= rw 0)
