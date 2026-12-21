@@ -154,6 +154,7 @@
                      (incf pos (+ 1 cnt))))))
     (copy-rdna-to-bo c-m c-h c-va c-sz)
     (copy-rdna-to-bo z-m z-h z-va z-sz)
+    (copy-rdna-to-map t-m t-va 0 t-sz)
     (copy-rdna-to-map rb-m rb-va 0 rb-sz))
   nil)
 
