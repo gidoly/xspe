@@ -183,6 +183,25 @@
          (setf (pr-pipe-retired-count p) 0)))
   nil)
 
+(defmacro maybe-prof-wait (caller &optional (form nil form-p))
+  (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
+        (fn (and (find-package :lib) (find-symbol "PROF-RECORD-WAIT" :lib))))
+    (cond
+      ((and en fn form-p)
+       `(if (/= ,en 0)
+            (let ((prof-t0 (host-dev-now-ns)))
+              (declare (type u64 prof-t0))
+              ,form
+              (let ((prof-t1 (host-dev-now-ns)))
+                (declare (type u64 prof-t1))
+                (,fn (logand ,caller 15) (if (>= prof-t1 prof-t0) (- prof-t1 prof-t0) 0))))
+            ,form))
+      ((and en fn)
+       `(when (/= ,en 0)
+          (,fn (logand ,caller 15) 0)))
+      (form-p form)
+      (t nil))))
+
 (defun present-close ()
   "End any active pass/frame, wait for the GPU, release Metal objects, and close the device"
   (let ((p *present*))
@@ -195,7 +214,7 @@
       (present-end-pass p)
       (unless (= (pr-cb p) 0)
         (host-mtlp-frame-end 0))
-      (host-mtlp-wait)
+      (maybe-prof-wait 2 (host-mtlp-wait))
       (dotimes (i (pr-pipe-count p))
         (host-mtlp-release (aref (pr-pipe-handle p) i)))
       (dotimes (k 3) (declare (ignore k)) (present-destroy-retired p))

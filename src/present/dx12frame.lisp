@@ -390,6 +390,25 @@
            (,fn (logand ,reason 7)))
         nil)))
 
+(defmacro maybe-prof-wait (caller &optional (form nil form-p))
+  (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
+        (fn (and (find-package :lib) (find-symbol "PROF-RECORD-WAIT" :lib))))
+    (cond
+      ((and en fn form-p)
+       `(if (/= ,en 0)
+            (let ((prof-t0 (host-dev-now-ns)))
+              (declare (type u64 prof-t0))
+              ,form
+              (let ((prof-t1 (host-dev-now-ns)))
+                (declare (type u64 prof-t1))
+                (,fn (logand ,caller 15) (if (>= prof-t1 prof-t0) (- prof-t1 prof-t0) 0))))
+            ,form))
+      ((and en fn)
+       `(when (/= ,en 0)
+          (,fn (logand ,caller 15) 0)))
+      (form-p form)
+      (t nil))))
+
 (defun present-frame-end (p image)
   (declare (type present p) (type u32 image))
   (let ((rc (maybe-prof-finish-rc 1 (host-dx12p-frame-end image))))
@@ -399,7 +418,7 @@
     (maybe-prof-present 0)
     rc))
 
-(defun present-wait () (host-dx12p-wait))
+(defun present-wait () (maybe-prof-wait 1 (host-dx12p-wait)))
 (defun present-flush (p)
   (declare (type present p))
   (unless (= (pr-cmd p) 0)

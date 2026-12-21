@@ -12,16 +12,22 @@
   (maybe-prof-dispatch)
   (maybe-prof-dispatch-skip 1)
   (maybe-prof-dispatch-skip 9)
+  (maybe-prof-wait 0)
+  (maybe-prof-wait 1)
+  (maybe-prof-wait 17)
   (maybe-prof-present 0)
-  (format t "disabled: frames=~D finishes=~D uploads=~D bytes=~D dispatches=~D skips1=~D~%"
+  (format t "disabled: frames=~D finishes=~D uploads=~D bytes=~D dispatches=~D skips1=~D waits=~D wait1=~D~%"
           lib:*prof-frames* lib:*prof-finishes* lib:*prof-uploads* lib:*prof-upload-bytes*
-          lib:*prof-dispatches* (aref lib:*prof-dispatch-skipped* 1))
+          lib:*prof-dispatches* (aref lib:*prof-dispatch-skipped* 1)
+          lib:*prof-waits* (aref lib:*prof-wait-caller-n* 1))
 
   ;; 2. Enable periodic report every 2 frames
   (lib:prof-enable 2)
   (maybe-prof-finish-void 0 nil)
   (maybe-prof-dispatch)
   (maybe-prof-dispatch-skip 2)
+  (maybe-prof-wait 0)
+  (maybe-prof-wait 1)
   (maybe-prof-present 0)
   (maybe-prof-finish-void 0 nil)
   (maybe-prof-upload 4096)
@@ -29,10 +35,13 @@
   (maybe-prof-dispatch)
   (maybe-prof-dispatch-skip 9)
   (maybe-prof-dispatch-skip 2)
+  (maybe-prof-wait 2)
+  (maybe-prof-wait 3)
+  (maybe-prof-wait 17)
   (maybe-prof-present 0)
-  (format t "after-report: total=~D win=~D finishes=~D uploads=~D dispatches=~D~%"
+  (format t "after-report: total=~D win=~D finishes=~D uploads=~D dispatches=~D waits=~D~%"
           lib:*prof-frames* lib:*prof-win-frames* lib:*prof-finishes* lib:*prof-uploads*
-          lib:*prof-dispatches*)
+          lib:*prof-dispatches* lib:*prof-waits*)
 
   ;; 3. Disable again: no output, counters unchanged
   (lib:prof-enable 0)
@@ -40,10 +49,13 @@
   (maybe-prof-upload 1024)
   (maybe-prof-dispatch)
   (maybe-prof-dispatch-skip 1)
+  (maybe-prof-wait 0)
+  (maybe-prof-wait 17)
   (maybe-prof-present 0)
-  (format t "after-disable: total=~D finishes=~D uploads=~D dispatches=~D skips1=~D~%"
+  (format t "after-disable: total=~D finishes=~D uploads=~D dispatches=~D skips1=~D waits=~D wait1=~D~%"
           lib:*prof-frames* lib:*prof-finishes* lib:*prof-uploads*
-          lib:*prof-dispatches* (aref lib:*prof-dispatch-skipped* 1))
+          lib:*prof-dispatches* (aref lib:*prof-dispatch-skipped* 1)
+          lib:*prof-waits* (aref lib:*prof-wait-caller-n* 1))
   nil)
 
 (prof-test-main)
