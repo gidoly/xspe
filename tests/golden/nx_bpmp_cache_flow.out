@@ -1,0 +1,22 @@
+ok BPMP_CACHE reset defaults
+ok BPMP_CACHE CFG R/W and byte-lane mask
+ok BPMP_CACHE MAINT_REQ latches INT_RAW_EVENT.MAINT_DONE
+ok BPMP_CACHE MAINT_DONE stays latched when MAINT_REQ cleared
+ok BPMP_CACHE INT_CLEAR respects zero mask
+ok BPMP_CACHE INT_CLEAR W1C clears MAINT_DONE
+ok soc-reset clears BPMP_CACHE state
+ok BPMP_CACHE zero unmapped accesses
+ok FLOW_CTLR reset defaults
+ok FLOW_CTLR CPU event, CSR, and cluster control R/W
+ok FLOW_CTLR HALT_COP_EVENTS mode 0 does not halt BPMP
+ok FLOW_CTLR HALT_COP_EVENTS nonzero mode halts BPMP
+ok flow-cop-wake clears halt latch preserving register
+ok FLOW_CTLR HALT_COP_EVENTS masked mode write re-halts BPMP
+ok FLOW_CTLR HALT_COP_EVENTS masked mode clear unhalts BPMP
+ok FLOW_CTLR RAM_REPAIR stays 0 without REQ
+ok FLOW_CTLR RAM_REPAIR REQ sets STS bit 1
+ok FLOW_CTLR RAM_REPAIR clears when written 0
+ok soc-reset clears FLOW_CTLR state and COP halt latch
+ok FLOW_CTLR zero unmapped accesses
+nx_bpmp_cache_flow: all passed
+[exit 0]
