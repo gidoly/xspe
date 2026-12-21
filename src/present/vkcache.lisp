@@ -416,20 +416,20 @@
         (when (/= fixed-data 0)
           (host-vkp-put32 (+ at (* 4 308)) ps-bits)
           (host-vkp-put32 (+ at (* 4 309)) aref-bits))
-        ;; groups 1, 2, 3 (entries 18..71) are always inactive: zero in one call
-        (host-vkp-zero (+ at (* 8 18)) (* 8 54))
+        ;; zero the full 90-entry header table in one call; only active non-empty banks write entries
+        (host-vkp-zero at (* 8 90))
         (dotimes (g 2)
           (let ((base (if (= g 0) 0 72))
                 (mask (if (= g 0) mask0 mask1)))
             (declare (type u32 base) (type u64 mask))
             (dotimes (bank 18)
-              (let* ((e (+ base bank))
-                     (address (gfx-ref gfx constant-buffer e address))
-                     (size (gfx-clamp-va-span address (min (gfx-ref gfx constant-buffer e size) max-cbuf-bytes) va-limit))
-                     (sz32 (wrap 32 size)))
-                (declare (type u32 e sz32) (type u64 address size))
-                (if (or (= (logand (ash mask (- bank)) 1) 0) (= size 0))
-                    (progn (host-vkp-put32 (+ at (* 8 e)) 0) (host-vkp-put32 (+ at (* 8 e) 4) 0))
+              (when (/= (logand (ash mask (- bank)) 1) 0)
+                (let* ((e (+ base bank))
+                       (address (gfx-ref gfx constant-buffer e address))
+                       (size (gfx-clamp-va-span address (min (gfx-ref gfx constant-buffer e size) max-cbuf-bytes) va-limit))
+                       (sz32 (wrap 32 size)))
+                  (declare (type u32 e sz32) (type u64 address size))
+                  (when (> size 0)
                     (let ((found-word #xFFFFFFFF))
                       (declare (type u32 found-word))
                       (dotimes (j seen-n)
@@ -446,10 +446,7 @@
                                (aref (pcb-bank-addr cc) bank-n) address
                                (aref (pcb-bank-size cc) bank-n) sz32
                                bank-n (+ bank-n 1)))
-                        ((> (* 4 (+ next (ash sz32 -2))) bytes)
-                         (host-vkp-put32 (+ at (* 8 e)) 0)
-                         (host-vkp-put32 (+ at (* 8 e) 4) 0))
-                        (t
+                        ((<= (* 4 (+ next (ash sz32 -2))) bytes)
                          (present-guest-put (+ at (* 4 next)) address sz32)
                          (host-vkp-put32 (+ at (* 8 e)) next)
                          (host-vkp-put32 (+ at (* 8 e) 4) (ash sz32 -2))
@@ -461,7 +458,7 @@
                                (aref (pcb-bank-addr cc) bank-n) address
                                (aref (pcb-bank-size cc) bank-n) sz32
                                bank-n (+ bank-n 1)
-                               next (+ next (ash (+ sz32 3) -2)))))))))))
+                               next (+ next (ash (+ sz32 3) -2))))))))))))
         (when (/= win-used 0)
           (let ((written 0))
             (declare (type u32 written))

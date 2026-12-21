@@ -170,6 +170,7 @@ static struct {
 	uint64_t wb_staging_cap;
 	uint8_t *wb_ptr;
 	int wb_pending;
+	uint64_t wb_fence_val;
 	uint32_t wb_off;
 	uint32_t wb_w;
 	uint32_t wb_h;
@@ -413,6 +414,8 @@ static void finish_pending_wb(void)
 	uint32_t row_bytes;
 	if (!P.wb_pending || !P.wb_staging || !P.wb_ptr)
 		return;
+	if (P.wb_fence_val > 0 && P.fence && ID3D12Fence_GetCompletedValue(P.fence) < P.wb_fence_val)
+		return;
 	row_bytes = P.wb_w * P.wb_texel_bytes;
 	rr.Begin = 0;
 	rr.End = (SIZE_T)P.wb_total_bytes;
@@ -427,6 +430,7 @@ static void finish_pending_wb(void)
 		ID3D12Resource_Unmap(P.wb_staging, 0, &empty_wr);
 	}
 	P.wb_pending = 0;
+	P.wb_fence_val = 0;
 }
 
 static void transition_target(struct dx12p_target *t, D3D12_RESOURCE_STATES want)
@@ -1699,6 +1703,8 @@ static void materialize_headless_readback(void)
 		return;
 	}
 	P.slot_fence_val[s] = val;
+	if (P.wb_pending && P.wb_fence_val == 0)
+		P.wb_fence_val = val;
 	P.slot = (s + 1u) % DX12P_IN_FLIGHT;
 	wait_fence_value(val);
 	P.slot_fence_val[s] = 0;
@@ -2327,6 +2333,22 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 
 	if (!P.open)
 		return -1;
+	if (!P.window && !P.recording && !src && !P.wb_pending) {
+		const char *dump_dir = CTIL_N(setting)("PRESENT_DUMP");
+		if (!(dump_dir && dump_dir[0])) {
+			s = P.slot;
+			if (P.slot_fence_val[s] > 0 && P.fence &&
+			    ID3D12Fence_GetCompletedValue(P.fence) >= P.slot_fence_val[s]) {
+				P.slot_fence_val[s] = 0;
+				drain_retire(s);
+			}
+			P.slot = (s + 1u) % DX12P_IN_FLIGHT;
+			P.last_shown_img = image;
+			P.read_stale = 0;
+			P.frames++;
+			return 0;
+		}
+	}
 	if (!P.recording)
 		CTIL_N(host_dx12p_frame_begin)();
 	s = P.slot;
@@ -2466,6 +2488,8 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 			return -1;
 		}
 		P.slot_fence_val[s] = val;
+		if (P.wb_pending && P.wb_fence_val == 0)
+			P.wb_fence_val = val;
 		P.sc_buf_fence[bb] = val;
 		P.slot = (s + 1u) % DX12P_IN_FLIGHT;
 
@@ -2521,6 +2545,8 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 				return -1;
 			}
 			P.slot_fence_val[s] = val;
+			if (P.wb_pending && P.wb_fence_val == 0)
+				P.wb_fence_val = val;
 			P.slot = (s + 1u) % DX12P_IN_FLIGHT;
 			if (P.wb_pending) {
 				wait_fence_value(val);
@@ -2574,6 +2600,8 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 		return -1;
 	}
 	P.slot_fence_val[s] = val;
+	if (P.wb_pending && P.wb_fence_val == 0)
+		P.wb_fence_val = val;
 	P.slot = (s + 1u) % DX12P_IN_FLIGHT;
 
 	wait_fence_value(val);
@@ -2626,7 +2654,8 @@ void CTIL_N(host_dx12p_flush)(void)
 	if (!P.open)
 		return;
 	if (!P.recording) {
-		CTIL_N(host_dx12p_wait)();
+		if (P.wb_pending)
+			CTIL_N(host_dx12p_wait)();
 		return;
 	}
 	s = P.slot;
@@ -2637,8 +2666,11 @@ void CTIL_N(host_dx12p_flush)(void)
 	lists[0] = (ID3D12CommandList *)P.cl;
 	ID3D12CommandQueue_ExecuteCommandLists(P.queue, 1, lists);
 	val = ++P.next_fence_val;
-	if (SUCCEEDED(ID3D12CommandQueue_Signal(P.queue, P.fence, val)))
+	if (SUCCEEDED(ID3D12CommandQueue_Signal(P.queue, P.fence, val))) {
 		P.slot_fence_val[s] = val;
+		if (P.wb_pending && P.wb_fence_val == 0)
+			P.wb_fence_val = val;
+	}
 	P.slot = (s + 1u) % DX12P_IN_FLIGHT;
 }
 

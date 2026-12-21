@@ -162,6 +162,27 @@
                                          0 0 7 2 1 0 0 1 1.0 0.5 0.25 1.0)
              +present-dyn-all+))
 
+    ;; 7. present-reserve-upload: detile accounts only CPU source bytes (bytes-a), not GPU output scratch (bytes-b)
+    (let ((en-sym (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
+          (bytes-sym (and (find-package :lib) (find-symbol "*PROF-UPLOAD-BYTES*" :lib)))
+          (ups-sym (and (find-package :lib) (find-symbol "*PROF-UPLOADS*" :lib))))
+      (when (and en-sym bytes-sym ups-sym)
+        (let ((saved-en (symbol-value en-sym))
+              (saved-bytes (symbol-value bytes-sym))
+              (saved-ups (symbol-value ups-sym)))
+          (setf (symbol-value en-sym) 1
+                (symbol-value bytes-sym) 0
+                (symbol-value ups-sym) 0)
+          (let ((at-det (present-reserve-upload p 0 1 1024 4096 0))
+                (at-lin (present-reserve-upload p 0 0 512 2048 0)))
+            (check "reserve-upload detile allocates" (not (= at-det #xFFFFFFFF)) t)
+            (check "reserve-upload linear allocates" (not (= at-lin #xFFFFFFFF)) t)
+            (check "reserve-upload accounts bytes-a only" (symbol-value bytes-sym) 1536)
+            (check "reserve-upload count" (symbol-value ups-sym) 2))
+          (setf (symbol-value en-sym) saved-en
+                (symbol-value bytes-sym) saved-bytes
+                (symbol-value ups-sym) saved-ups))))
+
     (format t "bufcache_draw tests passed~%")))
 
 (bufcache-draw-main)

@@ -1672,7 +1672,7 @@
                    (detile-reserve p bytes-a bytes-b)
                    (present-upload-block p bytes-a))))
     (unless (= at #xFFFFFFFF)
-      (maybe-prof-upload (wrap 64 (+ (the u64 bytes-a) (the u64 bytes-b)))))
+      (maybe-prof-upload (the u64 bytes-a)))
     at))
 
 (defmacro present-with-image-upload ((p at image level layer w h bytes) &body body)

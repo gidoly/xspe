@@ -2012,6 +2012,9 @@ void CTIL_N(host_vkp_read_barrier)(uint64_t command_buffer)
 #define FP_BANK_BYTES (256 * 16)
 #define GCN_DATA_BYTES (16u << 20)
 static uint32_t prog_offsets[3];
+static int prog_bound_valid;
+static uint32_t prog_bound_chunk;
+static uint32_t prog_bound_offsets[3];
 
 /* set 1 at OFFSETS (offsets of the upload space), in CHUNK's set: a machine uses bindings 0
    and 1 or binding 2, and those of the other keep what they were, in range of any chunk */
@@ -2031,6 +2034,17 @@ static void bind_program_set(VkCommandBuffer cb, VkPipelineBindPoint point, VkPi
 		local[1] = 0;
 	if ((uint64_t)local[2] + gcn_range > P.up_chunk)
 		local[2] = 0;
+	if (point == VK_PIPELINE_BIND_POINT_GRAPHICS) {
+		if (prog_bound_valid && prog_bound_chunk == chunk &&
+		    prog_bound_offsets[0] == local[0] && prog_bound_offsets[1] == local[1] &&
+		    prog_bound_offsets[2] == local[2])
+			return;
+		prog_bound_valid = 1;
+		prog_bound_chunk = chunk;
+		prog_bound_offsets[0] = local[0];
+		prog_bound_offsets[1] = local[1];
+		prog_bound_offsets[2] = local[2];
+	}
 	vkCmdBindDescriptorSets(cb, point, layout, 1, 1, &P.prog_set[chunk], 3, local);
 }
 static int make_program_set(void)
@@ -2179,6 +2193,7 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 		return 0;
 	memset(&P, 0, sizeof P);
 	memset(prog_offsets, 0, sizeof prog_offsets);
+	prog_bound_valid = 0;
 	P.width = width;
 	P.height = height;
 	P.fullscreen = (mode & 4) != 0;
@@ -2928,6 +2943,7 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 	bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 	bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 	vkBeginCommandBuffer(P.cb[s], &bi);
+	prog_bound_valid = 0;
 	if (P.qpool[s]) {
 		if (P.q_used[s] > 0) {
 			P.q_used[s] = 0;
