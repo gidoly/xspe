@@ -341,16 +341,16 @@
         (aref h 4) #xFFC00B31 (aref h 5) #x68581511 (aref h 6) #x64F98FA7 (aref h 7) #xBEFA4FA4)
   nil)
 
-(defun sha1-init (h)
+(defun tse-sha1-init (h)
   "initialize H[0..4] with the FIPS 180-4 5.3.1 SHA-1 initial hash values (UNVERIFIED on Tegra hardware)"
   (declare (type (simple-array (unsigned-byte 32) (8)) h))
   (setf (aref h 0) #x67452301 (aref h 1) #xEFCDAB89 (aref h 2) #x98BADCFE (aref h 3) #x10325476
         (aref h 4) #xC3D2E1F0 (aref h 5) 0 (aref h 6) 0 (aref h 7) 0)
   nil)
 
-(defmacro sha1-rotl (x k) `(wrap 32 (logior (ash ,x ,k) (ash ,x (- ,k 32)))))
+(defmacro tse-sha1-rotl (x k) `(wrap 32 (logior (ash ,x ,k) (ash ,x (- ,k 32)))))
 
-(defun sha1-block (s h ea)
+(defun tse-sha1-block (s h ea)
   "compress the 64-byte block at flat EA into SHA-1 state H[0..4] (FIPS 180-4, UNVERIFIED on Tegra)"
   (declare (type tegra-se s) (type (simple-array (unsigned-byte 32) (8)) h) (type u32 ea))
   (let ((w (tse-sha1-w s)))
@@ -358,7 +358,7 @@
       (setf (aref w i) (logior (ash (mem-read 8 (+ ea (* 4 i))) 24) (ash (mem-read 8 (+ ea (* 4 i) 1)) 16)
                                (ash (mem-read 8 (+ ea (* 4 i) 2)) 8) (mem-read 8 (+ ea (* 4 i) 3)))))
     (loop for i from 16 below 80 do
-      (setf (aref w i) (sha1-rotl (logxor (aref w (- i 3)) (aref w (- i 8))
+      (setf (aref w i) (tse-sha1-rotl (logxor (aref w (- i 3)) (aref w (- i 8))
                                           (aref w (- i 14)) (aref w (- i 16)))
                                   1)))
     (let ((a (aref h 0)) (b (aref h 1)) (c (aref h 2)) (d (aref h 3)) (e (aref h 4)))
@@ -370,8 +370,8 @@
                 ((< i 40) (setq f (logxor b c d) k #x6ED9EBA1))
                 ((< i 60) (setq f (logior (logand b c) (logand b d) (logand c d)) k #x8F1BBCDC))
                 (t (setq f (logxor b c d) k #xCA62C1D6)))
-          (let ((tmp (wrap 32 (+ (sha1-rotl a 5) f e k (aref w i)))))
-            (setq e d d c c (sha1-rotl b 30) b a a tmp))))
+          (let ((tmp (wrap 32 (+ (tse-sha1-rotl a 5) f e k (aref w i)))))
+            (setq e d d c c (tse-sha1-rotl b 30) b a a tmp))))
       (setf (aref h 0) (wrap 32 (+ (aref h 0) a)) (aref h 1) (wrap 32 (+ (aref h 1) b))
             (aref h 2) (wrap 32 (+ (aref h 2) c)) (aref h 3) (wrap 32 (+ (aref h 3) d))
             (aref h 4) (wrap 32 (+ (aref h 4) e)))))
@@ -507,7 +507,7 @@
 (defun tse-sha-compress (s mode buf)
   "compress one 64-byte block at flat BUF for SE SHA mode MODE (0=SHA-1, 4=SHA-224, 5=SHA-256)"
   (declare (type tegra-se s) (type u32 mode buf))
-  (if (= mode 0) (sha1-block s (tse-hash s) buf) (sha256-block (tse-hash s) buf))
+  (if (= mode 0) (tse-sha1-block s (tse-hash s) buf) (sha256-block (tse-hash s) buf))
   nil)
 
 (defun tse-sha (s)
@@ -526,7 +526,7 @@
                   (last (<= left (* 8 n))) (buf (tse-stage s)) (k 0))
              (when (logbitp 0 (tse-r s #x200))
                (case mode
-                 (0 (sha1-init (tse-hash s)))
+                 (0 (tse-sha1-init (tse-hash s)))
                  (4 (sha224-init (tse-hash s)))
                  (t (sha256-init (tse-hash s))))
                (setf (tse-sha-tail-n s) 0))

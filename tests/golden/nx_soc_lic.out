@@ -1,0 +1,12 @@
+ok FIR_SET sets FIR and ISR
+ok CPU/COP VIRQ routing before IEP_CLASS
+ok CPU_IEP_CLASS routes bit 5 to VFIQ_CPU
+ok COP_IEP_CLASS routes bit 7 to VFIQ_COP
+ok FIR_CLR and CPU_IER_CLR clear pending and enable
+ok ICTLR1 FIR independent from ICTLR0
+ok TMR1 before expiry: LIC ISR bit 0 clear
+ok TMR1 expiry asserts LIC ISR bit 0, VIRQ_CPU, VIRQ_COP
+ok TMR1 W1C clears LIC ISR bit 0, VIRQ_CPU, VIRQ_COP
+ok zero unmapped accesses
+nx_soc_lic: all passed
+[exit 0]

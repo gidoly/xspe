@@ -10,8 +10,9 @@
 ;;;;   7C01_0000h  TZRAM, 64 KiB (the secure monitor's; [AMS]
 ;;;;               secmon_memory_layout.hpp MemoryRegionPhysicalTzram)
 ;;;;   5420_0000h  DC (display A)            5430_0000h  DSI
-;;;;   5450_0000h  TSEC                      6000_5000h  TMR
-;;;;   6000_6000h  CAR (clocks and resets)   6000_D000h  GPIO
+;;;;   5450_0000h  TSEC                      6000_4000h  LIC/ICTLR (6x 256 B)
+;;;;   6000_5000h  TMR                       6000_6000h  CAR (clocks and resets)
+;;;;   6000_D000h  GPIO
 ;;;;   6002_0000h  APB DMA (its channels at +1000h, 40h each; [T210TRM]
 ;;;;               21.2.6, [FREEBSDDT] 6002_0000h, 1400h bytes)
 ;;;;   7000_0000h  APB_MISC                  7000_3000h  PINMUX
@@ -194,10 +195,25 @@
 
 ;; T210 TMR0..TMR9 (PTV/PCR) + SHARED_INTR_STATUS (1A0h), UNVERIFIED beyond TIMERUS_CNTR_1US (10h)
 (declaim (type (simple-array (unsigned-byte 32) (10)) *tmr-ptv* *tmr-cnt*)
-         (type u32 *tmr-irq*))
+         (type u32 *tmr-irq* *soc-tmr-lines*))
 (defparameter *tmr-ptv* (make-array 10 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *tmr-cnt* (make-array 10 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *tmr-irq* 0)
+(defparameter *soc-tmr-lines* 0)
+
+;; T210 LIC/ICTLR (6 controllers at 6000_4000h-6000_45FFh, 256 bytes each), UNVERIFIED live boot
+(declaim (type (simple-array (unsigned-byte 32) (6))
+               *lic-virq-cpu* *lic-vfiq-cpu* *lic-isr* *lic-fir*
+               *lic-ier* *lic-iep-class* *lic-cop-iep-class* *lic-cpu-ier* *lic-cop-ier*))
+(defparameter *lic-virq-cpu* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *lic-vfiq-cpu* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *lic-isr* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *lic-fir* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *lic-ier* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *lic-iep-class* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *lic-cop-iep-class* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *lic-cpu-ier* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *lic-cop-ier* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defconstant +port-h+ 7)
 (defconstant +port-k+ 10)
@@ -282,8 +298,14 @@
   ;; PLLX_HW_CTRL_CFG (548h) SWCTL (0) set; CLK_SOURCE_DVFS_REF and _SOC (62Ch, 630h) D000_0000h
   (setf (dev-reg *car* #x2F4) 1 (dev-reg *car* #x518) 8 (dev-reg *car* #x548) 1
         (dev-reg *car* #x62C) #xD0000000 (dev-reg *car* #x630) #xD0000000)
-  (setf *soc-us* 0 *soc-next-frame* +frame-us+ *soc-unmapped* 0 *soc-last-unmapped* 0 *tmr-irq* 0)
+  (setf *soc-us* 0 *soc-next-frame* +frame-us+ *soc-unmapped* 0 *soc-last-unmapped* 0
+        *tmr-irq* 0 *soc-tmr-lines* 0)
   (dotimes (i 10) (setf (aref *tmr-ptv* i) 0 (aref *tmr-cnt* i) 0))
+  (dotimes (i 6)
+    (setf (aref *lic-virq-cpu* i) 0 (aref *lic-vfiq-cpu* i) 0
+          (aref *lic-isr* i) 0 (aref *lic-fir* i) 0 (aref *lic-ier* i) 0
+          (aref *lic-iep-class* i) 0 (aref *lic-cop-iep-class* i) 0
+          (aref *lic-cpu-ier* i) 0 (aref *lic-cop-ier* i) 0))
   (dotimes (i 6144) (setf (aref *soc-pages-said* i) 0))
   nil)
 
@@ -352,6 +374,126 @@
       (tgpio-drive *gpio* +port-k+ #x10 v)))
   nil)
 
+(defun lic-sync-idx (idx)
+  (declare (type u32 idx))
+  (let ((pending (logior (aref *lic-isr* idx) (aref *lic-fir* idx)))
+        (cpu-ier (aref *lic-cpu-ier* idx))
+        (cpu-cls (aref *lic-iep-class* idx)))
+    (declare (type u32 pending cpu-ier cpu-cls))
+    (setf (aref *lic-virq-cpu* idx) (logand pending cpu-ier (wrap 32 (lognot cpu-cls)))
+          (aref *lic-vfiq-cpu* idx) (logand pending cpu-ier cpu-cls)))
+  nil)
+
+(defun lic-set-irq (irq level)
+  "set or clear T210 LIC/ICTLR ISR bit for IRQ (0..191) (UNVERIFIED live boot)"
+  (declare (type u32 irq level))
+  (when (< irq 192)
+    (let* ((idx (ash irq -5))
+           (bit (ash 1 (logand irq 31)))
+           (old (aref *lic-isr* idx))
+           (new (if (/= level 0)
+                    (logior old bit)
+                    (logand old (wrap 32 (lognot bit))))))
+      (declare (type u32 idx bit old new))
+      (setf (aref *lic-isr* idx) new)
+      (lic-sync-idx idx)))
+  nil)
+
+(defun lic-cop-irq-pending-p ()
+  "1 if any T210 LIC/ICTLR controller has a pending VIRQ_COP, else 0 (UNVERIFIED live boot)"
+  (let ((any 0))
+    (declare (type u32 any))
+    (dotimes (i 6)
+      (when (/= (logand (logior (aref *lic-isr* i) (aref *lic-fir* i))
+                        (aref *lic-cop-ier* i)
+                        (wrap 32 (lognot (aref *lic-cop-iep-class* i))))
+                0)
+        (setq any 1)))
+    any))
+
+(defun lic-cop-fiq-pending-p ()
+  "1 if any T210 LIC/ICTLR controller has a pending VFIQ_COP, else 0 (UNVERIFIED live boot)"
+  (let ((any 0))
+    (declare (type u32 any))
+    (dotimes (i 6)
+      (when (/= (logand (logior (aref *lic-isr* i) (aref *lic-fir* i))
+                        (aref *lic-cop-ier* i)
+                        (aref *lic-cop-iep-class* i))
+                0)
+        (setq any 1)))
+    any))
+
+(defun lic-read (off)
+  "read a T210 LIC/ICTLR register at byte offset OFF within 6000_4000h-6000_45FFh (UNVERIFIED live boot)"
+  (declare (type u32 off))
+  (let ((idx (ash off -8))
+        (reg (logand off #xFF)))
+    (declare (type u32 idx reg))
+    (if (>= idx 6)
+        0
+        (let ((pending (logior (aref *lic-isr* idx) (aref *lic-fir* idx))))
+          (declare (type u32 pending))
+          (cond ((= reg #x00) (logand pending (aref *lic-cpu-ier* idx) (wrap 32 (lognot (aref *lic-iep-class* idx)))))
+                ((= reg #x04) (logand pending (aref *lic-cop-ier* idx) (wrap 32 (lognot (aref *lic-cop-iep-class* idx)))))
+                ((= reg #x08) (logand pending (aref *lic-cpu-ier* idx) (aref *lic-iep-class* idx)))
+                ((= reg #x0C) (logand pending (aref *lic-cop-ier* idx) (aref *lic-cop-iep-class* idx)))
+                ((= reg #x10) pending)
+                ((= reg #x14) (aref *lic-fir* idx))
+                ((= reg #x20) (aref *lic-cpu-ier* idx))
+                ((= reg #x2C) (aref *lic-iep-class* idx))
+                ((= reg #x30) (aref *lic-cop-ier* idx))
+                ((= reg #x3C) (aref *lic-cop-iep-class* idx))
+                (t 0))))))
+
+(defun lic-write (off v mask)
+  "write a T210 LIC/ICTLR register at byte offset OFF within 6000_4000h-6000_45FFh (UNVERIFIED live boot)"
+  (declare (type u32 off v mask))
+  (let ((idx (ash off -8))
+        (reg (logand off #xFF))
+        (bits (logand v mask)))
+    (declare (type u32 idx reg bits))
+    (when (< idx 6)
+      (cond ((= reg #x18) (setf (aref *lic-fir* idx) (logior (aref *lic-fir* idx) bits)))
+            ((= reg #x1C) (setf (aref *lic-fir* idx) (logand (aref *lic-fir* idx) (wrap 32 (lognot bits)))))
+            ((= reg #x24) (setf (aref *lic-cpu-ier* idx) (logior (aref *lic-cpu-ier* idx) bits)))
+            ((= reg #x28) (setf (aref *lic-cpu-ier* idx) (logand (aref *lic-cpu-ier* idx) (wrap 32 (lognot bits)))))
+            ((= reg #x2C) (setf (aref *lic-iep-class* idx) (dev-merge (aref *lic-iep-class* idx) v mask)))
+            ((= reg #x34) (setf (aref *lic-cop-ier* idx) (logior (aref *lic-cop-ier* idx) bits)))
+            ((= reg #x38) (setf (aref *lic-cop-ier* idx) (logand (aref *lic-cop-ier* idx) (wrap 32 (lognot bits)))))
+            ((= reg #x3C) (setf (aref *lic-cop-iep-class* idx) (dev-merge (aref *lic-cop-iep-class* idx) v mask))))
+      (lic-sync-idx idx)))
+  nil)
+
+(defun tmr-irq-num (i)
+  "T210 TMR index 0..9 (TMR1..TMR9, TMR0) -> LIC IRQ / GIC SPI number (UNVERIFIED live boot)"
+  (declare (type u32 i))
+  (cond ((= i 0) 0)
+        ((= i 1) 1)
+        ((= i 2) 41)
+        ((= i 3) 42)
+        ((= i 4) 121)
+        ((= i 5) 122)
+        ((= i 6) 123)
+        ((= i 7) 124)
+        ((= i 8) 125)
+        (t 156)))
+
+(defun soc-sync-tmr-irqs ()
+  "reflect *tmr-irq* bits 0..9 into T210 LIC/ICTLR and GIC SPIs (UNVERIFIED live boot)"
+  (let ((v *tmr-irq*))
+    (declare (type u32 v))
+    (unless (= v *soc-tmr-lines*)
+      (dotimes (i 10)
+        (let ((l (ldb (byte 1 i) v)))
+          (declare (type u32 l))
+          (unless (= l (ldb (byte 1 i) *soc-tmr-lines*))
+            (let ((irq (tmr-irq-num i)))
+              (declare (type u32 irq))
+              (lic-set-irq irq l)
+              (gic-spi *gic* (+ 32 irq) l)))))
+      (setq *soc-tmr-lines* v)))
+  nil)
+
 (defun soc-irqs ()
   (soc-pd-alert)
   (soc-line 0 14 (dev-irq *sdmmc1*))
@@ -379,6 +521,7 @@
   (soc-line 26 46 (dev-irq *uartc*))
   (soc-line 27 90 (dev-irq *uartd*))
   (soc-dma-lines)
+  (soc-sync-tmr-irqs)
   nil)
 
 (defun soc-advance (us)
@@ -495,6 +638,7 @@
                         (setf (aref *tmr-cnt* i) (- reload (mod rem period))))
                       (setf (aref *tmr-ptv* i) (logand ptv #x7FFFFFFF)
                             (aref *tmr-cnt* i) 0)))))))))
+  (soc-sync-tmr-irqs)
   nil)
 
 (defun tmr-read (off)
@@ -520,7 +664,8 @@
                    (aref *tmr-cnt* i) (ldb (byte 29 0) n))))
           (t
            (when (logbitp 30 (logand v mask))
-             (setq *tmr-irq* (logand *tmr-irq* (wrap 32 (lognot (ash 1 i)))))))))
+             (setq *tmr-irq* (logand *tmr-irq* (wrap 32 (lognot (ash 1 i)))))
+             (soc-sync-tmr-irqs)))))
   nil)
 
 (defun flow-write (off v mask)
@@ -804,6 +949,7 @@
           ((and (>= w #x54500000) (< w #x54540000)) (ttsec-read *tsec* (logand w #x3FFFF)))
           ;; KFUSE_STATE: the HDCP key fuses read, their CRC passed (DONE 16, CRCPASS 17)
           ((= w #x7000FC80) #x30000)
+          ((and (>= w #x60004000) (< w #x60004600)) (lic-read (logand w #xFFF)))
           ((and (>= w #x60005000) (< w #x60006000)) (tmr-read (logand w #xFFF)))
           ((and (>= w #x60006000) (< w #x60007000)) (car-read (logand w #xFFF)))
           ((and (>= w #x60007000) (< w #x60008000)) (dev-read *flow* (logand w #xFFF)))
@@ -857,6 +1003,7 @@
            (let ((n (ttsec-answered *tsec*)))
              (ttsec-write *tsec* (logand w #x3FFFF) v mask)
              (unless (= n (ttsec-answered *tsec*)) (soc-tsec-keys))))
+          ((and (>= w #x60004000) (< w #x60004600)) (lic-write (logand w #xFFF) v mask))
           ((and (>= w #x60005000) (< w #x60006000)) (tmr-write (logand w #xFFF) v mask))
           ((and (>= w #x60006000) (< w #x60007000)) (car-write (logand w #xFFF) v mask))
           ((and (>= w #x60007000) (< w #x60008000)) (flow-write (logand w #xFFF) v mask))
