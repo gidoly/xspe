@@ -266,6 +266,20 @@ am GetGraphicsInterfaceForNxCompat: 0 handles 5F801A
 am GetVsyncEvent: 0 handles 60001B
 am IStorageChannel GetPopEventHandle: 0 handles 60801C
 ok: am persistent events
+bluetoot drv InitializeBluetooth: 0 handles 620003
+bluetoot drv InitializeHid: 0 handles 628004
+bluetoot drv RegisterHidReportEvent: 0 handles 630005
+bluetoot drv GetHidReportEventInfo: 0 handles 638006
+bluetoot drv InitializeBle: 0 handles 640007
+bluetoot drv RegisterBleHidEvent: 0 handles 648008
+bluetoot drv AcquireAudioEvent: 0 handles 650009
+bluetoot drv AcquireAudioOutStateChangedEvent: 0 handles 65800A
+bluetoot drv AcquireAudioOutBufferAvailableEvent: 0 handles 66000B
+bluetoot drv AcquireAudioControlInputStateChangedEvent: 0 handles 66800C
+bluetoot drv AcquireAudioSinkVolumeLocallyChangedEvent: 0 handles 67000D
+bluetoot drv AcquireAudioSinkVolumeUpdateRequestCompletedEvent: 0 handles 67800E
+bluetoot user RegisterBleEvent: 0 handles 68000F
+ok: bluetoot persistent events
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown

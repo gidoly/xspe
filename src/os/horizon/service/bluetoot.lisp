@@ -5,15 +5,65 @@
 (in-package :os.horizon.service)
 
 (declaim
-  (type (unsigned-byte 32) *bt-enabled*)
+  (type (unsigned-byte 32)
+        *bt-enabled*
+        *bluetoot-init-ev*
+        *bluetoot-hid-init-ev*
+        *bluetoot-hid-report-ev*
+        *bluetoot-hid-report-info-ev*
+        *bluetoot-ble-init-ev*
+        *bluetoot-ble-hid-ev*
+        *bluetoot-audio-ev*
+        *bluetoot-audio-out-state-ev*
+        *bluetoot-audio-out-buf-ev*
+        *bluetoot-audio-ctrl-state-ev*
+        *bluetoot-audio-vol-local-ev*
+        *bluetoot-audio-vol-upd-ev*
+        *bluetoot-user-ble-ev*)
 )
 
 (defparameter *bt-enabled* 0)
+(defparameter *bluetoot-init-ev* event-max)
+(defparameter *bluetoot-hid-init-ev* event-max)
+(defparameter *bluetoot-hid-report-ev* event-max)
+(defparameter *bluetoot-hid-report-info-ev* event-max)
+(defparameter *bluetoot-ble-init-ev* event-max)
+(defparameter *bluetoot-ble-hid-ev* event-max)
+(defparameter *bluetoot-audio-ev* event-max)
+(defparameter *bluetoot-audio-out-state-ev* event-max)
+(defparameter *bluetoot-audio-out-buf-ev* event-max)
+(defparameter *bluetoot-audio-ctrl-state-ev* event-max)
+(defparameter *bluetoot-audio-vol-local-ev* event-max)
+(defparameter *bluetoot-audio-vol-upd-ev* event-max)
+(defparameter *bluetoot-user-ble-ev* event-max)
 
 (defun bluetoot-reset ()
   "reset bluetoot batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *bt-enabled* 0)
+  (setq *bt-enabled* 0
+        *bluetoot-init-ev* event-max
+        *bluetoot-hid-init-ev* event-max
+        *bluetoot-hid-report-ev* event-max
+        *bluetoot-hid-report-info-ev* event-max
+        *bluetoot-ble-init-ev* event-max
+        *bluetoot-ble-hid-ev* event-max
+        *bluetoot-audio-ev* event-max
+        *bluetoot-audio-out-state-ev* event-max
+        *bluetoot-audio-out-buf-ev* event-max
+        *bluetoot-audio-ctrl-state-ev* event-max
+        *bluetoot-audio-vol-local-ev* event-max
+        *bluetoot-audio-vol-upd-ev* event-max
+        *bluetoot-user-ble-ev* event-max)
   nil)
+
+(defmacro bluetoot-give-event (out-handle slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
 
 (defipc-interface "nn::bluetooth::IBluetoothUser" :prefix "si-bluet-ibluetooth" :fallback "stub_ok")
 
@@ -22,7 +72,7 @@
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 1 "InitializeBluetooth"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (bluetoot-give-event out-handle0 *bluetoot-init-ev*))
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 2 "EnableBluetooth"
   (setq *bt-enabled* 1) rc-ok)
@@ -81,7 +131,7 @@
 (defipc-command "nn::bluetooth::IBluetoothDriver" 16 "InitializeHid"
   :args ((in-raw (bytes #x2 2)))
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (bluetoot-give-event out-handle0 *bluetoot-hid-init-ev*))
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 17 "OpenHidConnection"
   :args ((in-raw (bytes #x6 2)))
@@ -168,11 +218,11 @@
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 37 "RegisterHidReportEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (bluetoot-give-event out-handle0 *bluetoot-hid-report-ev*))
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 38 "GetHidReportEventInfo"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (bluetoot-give-event out-handle0 *bluetoot-hid-report-info-ev*))
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 39 "GetLatestPlr"
   :buffers ((buf0 #xa))
@@ -205,7 +255,7 @@
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 46 "InitializeBle"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (bluetoot-give-event out-handle0 *bluetoot-ble-init-ev*))
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 47 "EnableBle"
   rc-ok)
@@ -410,7 +460,7 @@
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 97 "RegisterBleHidEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (bluetoot-give-event out-handle0 *bluetoot-ble-hid-ev*))
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 98 "SetBleScanParameter"
   :args ((in-raw (bytes #x4 4)))
@@ -432,7 +482,7 @@
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 128 "AcquireAudioEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (bluetoot-give-event out-handle0 *bluetoot-audio-ev*))
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 129 "GetAudioEventInfo"
   :buffers ((buf0 #xa))
@@ -459,7 +509,7 @@
 (defipc-command "nn::bluetooth::IBluetoothDriver" 134 "AcquireAudioOutStateChangedEvent"
   :args ((in-raw (bytes #x4 4)))
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (bluetoot-give-event out-handle0 *bluetoot-audio-out-state-ev*))
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 135 "StartAudioOut"
   :args ((in-raw (bytes #x18 8)))
@@ -488,7 +538,7 @@
 (defipc-command "nn::bluetooth::IBluetoothDriver" 140 "AcquireAudioOutBufferAvailableEvent"
   :args ((in-raw (bytes #x4 4)))
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (bluetoot-give-event out-handle0 *bluetoot-audio-out-buf-ev*))
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 141 "SendAudioData"
   :args ((in-raw (bytes #x4 4)))
@@ -498,7 +548,7 @@
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 142 "AcquireAudioControlInputStateChangedEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (bluetoot-give-event out-handle0 *bluetoot-audio-ctrl-state-ev*))
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 143 "GetAudioControlInputState"
   :buffers ((buf0 #xa))
@@ -524,12 +574,12 @@
 (defipc-command "nn::bluetooth::IBluetoothDriver" 150 "AcquireAudioSinkVolumeLocallyChangedEvent"
   :args ((in-raw (bytes #x4 4)))
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (bluetoot-give-event out-handle0 *bluetoot-audio-vol-local-ev*))
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 151 "AcquireAudioSinkVolumeUpdateRequestCompletedEvent"
   :args ((in-raw (bytes #x4 4)))
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (bluetoot-give-event out-handle0 *bluetoot-audio-vol-upd-ev*))
 
 (defipc-command "nn::bluetooth::IBluetoothDriver" 152 "GetAudioSinkVolume"
   :args ((in-raw (bytes #x4 4)))
@@ -608,4 +658,4 @@
 (defipc-command "nn::bluetooth::IBluetoothUser" 9 "RegisterBleEvent"
   :args ((pid pid))
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (bluetoot-give-event out-handle0 *bluetoot-user-ble-ev*))
