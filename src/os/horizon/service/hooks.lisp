@@ -60,6 +60,7 @@
   (dauth-reset)
   (erpt-reset)
   (fan-reset)
+  (fatalsrv-reset)
   (gpio-reset)
   (hdcp-reset)
   (hshl-reset)

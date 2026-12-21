@@ -5,15 +5,26 @@
 (in-package :os.horizon.service)
 
 (declaim
-  (type (unsigned-byte 32) *dauth-elic-unused*)
+  (type (unsigned-byte 32) *dauth-elic-unused* *dauth-elic-ev*)
 )
 
 (defparameter *dauth-elic-unused* 0)
+(defparameter *dauth-elic-ev* event-max)
 
 (defun dauth-reset ()
   "reset dauth batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *dauth-elic-unused* 0)
+  (setq *dauth-elic-unused* 0 *dauth-elic-ev* event-max)
   nil)
+
+(defmacro dauth-give-event (out-handle slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
 
 (defipc-command "nn::dauth::detail::IAsyncResult" 0 "GetResult"
   rc-ok)
@@ -89,9 +100,10 @@
   :args ((in-raw (bytes #x18 8)))
   rc-ok)
 
+;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::dauth::detail::IService" 1000 "GetInactiveElicenseUsedEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (dauth-give-event out-handle0 *dauth-elic-ev*))
 
 (defipc-command "nn::dauth::detail::IService" 22 "LoadApplicationNetworkServiceClientConfigCache"
   :args ((in-raw (bytes #x18 8)))

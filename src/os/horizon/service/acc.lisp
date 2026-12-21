@@ -56,7 +56,7 @@
 (defconstant +acc-picture-max+ #x20000)
 
 (declaim (type (unsigned-byte 8) *acc-context-stored*)
-         (type (unsigned-byte 32) *acc-user-count* *acc-selected*)
+         (type (unsigned-byte 32) *acc-user-count* *acc-selected* *acc-baas-online-ev* *acc-notifier-ev*)
          (type (unsigned-byte 64) *acc-app-pid*)
          (type (simple-array (unsigned-byte 64) (8)) *acc-uids0* *acc-uids1* *acc-baas-prog-pid*)
          (type (simple-array (unsigned-byte 8) (8))
@@ -86,6 +86,8 @@
 (defparameter *acc-pic-data* (make-array 1048576 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *acc-obj-uid0* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *acc-obj-uid1* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *acc-baas-online-ev* event-max)
+(defparameter *acc-notifier-ev* event-max)
 
 (defun acc-init-slot0 ()
   "initialize slot 0 as ScarletNX's default Player user"
@@ -104,7 +106,9 @@
   (setq *acc-context-stored* 0
         *acc-user-count* 1
         *acc-selected* 0
-        *acc-app-pid* 0)
+        *acc-app-pid* 0
+        *acc-baas-online-ev* event-max
+        *acc-notifier-ev* event-max)
   (dotimes (i +acc-users-max+)
     (setf (aref *acc-uids0* i) 0
           (aref *acc-uids1* i) 0
@@ -2297,9 +2301,20 @@
   :outs ((out-raw (bytes #x8 8)))
   (sysh-zero-out out-raw 8) rc-ok)
 
+(defmacro acc-give-event (out-handle slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
+
+;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::account::baas::IAsyncContextForLoginForOnlinePlay" 0 "GetSystemEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (acc-give-event out-handle0 *acc-baas-online-ev*))
 
 (defipc-command "nn::account::baas::IAsyncContextForLoginForOnlinePlay" 1 "Cancel"
   rc-ok)
@@ -2409,9 +2424,10 @@
   :out-objects ((out-obj0 "nn::account::baas::IAsyncContextForLoginForOnlinePlay"))
   (sysmisc-give out-obj0 "nn::account::baas::IAsyncContextForLoginForOnlinePlay"))
 
+;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::account::detail::INotifier" 0 "GetSystemEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (acc-give-event out-handle0 *acc-notifier-ev*))
 
 (defipc-command "nn::account::detail::ISessionObject" 999 "Dummy"
   rc-ok)

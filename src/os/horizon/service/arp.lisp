@@ -6,6 +6,7 @@
 
 (declaim
   (type (unsigned-byte 64) *arp-last-id* *arp-launch-0* *arp-launch-1* *arp-next-id* *arp-proc-0* *arp-proc-1*)
+  (type (unsigned-byte 32) *arp-unreg-ev*)
 )
 
 (defparameter *arp-last-id* 0)
@@ -14,11 +15,23 @@
 (defparameter *arp-next-id* 0)
 (defparameter *arp-proc-0* 0)
 (defparameter *arp-proc-1* 0)
+(defparameter *arp-unreg-ev* event-max)
 
 (defun arp-reset ()
   "reset arp batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *arp-last-id* 0 *arp-launch-0* 0 *arp-launch-1* 0 *arp-next-id* 0 *arp-proc-0* 0 *arp-proc-1* 0)
+  (setq *arp-last-id* 0 *arp-launch-0* 0 *arp-launch-1* 0 *arp-next-id* 0 *arp-proc-0* 0 *arp-proc-1* 0
+        *arp-unreg-ev* event-max)
   nil)
+
+(defmacro arp-give-event (out-handle slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
 
 (defipc-command "nn::arp::detail::IWriter" 0 "AcquireRegistrar"
   :out-objects ((out-obj0 "nn::arp::detail::IRegistrar"))
@@ -56,9 +69,10 @@
   :buffers ((buf0 #x15))
   rc-ok)
 
+;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::arp::detail::IUnregistrationNotifier" 0 "GetReadableHandle"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (arp-give-event out-handle0 *arp-unreg-ev*))
 
 (defipc-command "nn::arp::detail::IReader" 0 "GetApplicationLaunchProperty"
   :args ((in-raw (bytes #x8 8)))

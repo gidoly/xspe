@@ -186,6 +186,15 @@ psc GetStateLockUpdateEvent: 0 handles 200026
 capmtp GetUpdatedErrorEvent: 0 handles 208027
 capmtp IsEnabled: 0 handles 210028
 ok: bpc/pm/psc/capmtp persistent events
+acc baas GetSystemEvent: 0 handles 258009
+acc notifier GetSystemEvent: 0 handles 26000A
+apm GetPerformanceEvent: 0 handles 26800B
+arp GetReadableHandle: 0 handles 27000C
+clkrst mgr GetClkrstStateTableUpdateEvent: 0 handles 27800D
+clkrst imm GetClkrstStateTableUpdateEvent: 0 handles 28000E
+dauth GetInactiveElicenseUsedEvent: 0 handles 28800F
+fatalsrv GetFatalEvent: 0 handles 290010
+ok: acc/apm/arp/clkrst/dauth/fatalsrv persistent events
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown

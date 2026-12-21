@@ -8,6 +8,7 @@
 (declaim (type (simple-array (unsigned-byte 32) (128))
                *clkrst-rates* *clkrst-min-volt* *clkrst-parent* *clkrst-module*))
 (declaim (type (simple-array (unsigned-byte 8) (128)) *clkrst-enabled* *clkrst-reset* *clkrst-power*))
+(declaim (type (unsigned-byte 32) *clkrst-mgr-tbl-ev* *clkrst-imm-tbl-ev*))
 
 (defparameter *clkrst-rates* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *clkrst-min-volt* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -16,6 +17,8 @@
 (defparameter *clkrst-enabled* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 1))
 (defparameter *clkrst-reset* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *clkrst-power* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 1))
+(defparameter *clkrst-mgr-tbl-ev* event-max)
+(defparameter *clkrst-imm-tbl-ev* event-max)
 
 (defun clkrst-reset ()
   "reset clkrst rate/enable/reset/power/parent/module tables at boot (services-reset, hooks.lisp)"
@@ -23,7 +26,18 @@
     (setf (aref *clkrst-rates* i) 0 (aref *clkrst-min-volt* i) 0
           (aref *clkrst-parent* i) 0 (aref *clkrst-module* i) 0
           (aref *clkrst-enabled* i) 1 (aref *clkrst-reset* i) 0 (aref *clkrst-power* i) 1))
+  (setq *clkrst-mgr-tbl-ev* event-max *clkrst-imm-tbl-ev* event-max)
   nil)
+
+(defmacro clkrst-give-event (out-handle slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
 
 (defipc-command "nn::clkrst::IArbitrationManager" 0 "ReleaseControl_2"
   :args ((in-raw (bytes #x4 4)))
@@ -45,9 +59,10 @@
   :outs ((out-raw (bytes #x4 4)))
   (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
 
+;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::clkrst::IClkrstManager" 4 "GetClkrstStateTableUpdateEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (clkrst-give-event out-handle0 *clkrst-mgr-tbl-ev*))
 
 (defipc-command "nn::clkrst::IClkrstManager" 5 "GetClkrstStateTableCount"
   :outs ((out-raw (bytes #x4 4)))
@@ -203,9 +218,10 @@
   :outs ((out-raw (bytes #x4 4)))
   (sysmisc-zero-buf buf0 buf0-size) (sysh-zero-out out-raw 4) rc-ok)
 
+;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::clkrst::IImmediateManager" 4 "GetClkrstStateTableUpdateEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (clkrst-give-event out-handle0 *clkrst-imm-tbl-ev*))
 
 (defipc-command "nn::clkrst::IImmediateManager" 5 "GetClkrstStateTableCount"
   :outs ((out-raw (bytes #x4 4)))

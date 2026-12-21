@@ -6,6 +6,27 @@
 
 (in-package :os.horizon.service)
 
+(declaim
+  (type (unsigned-byte 32) *fatalsrv-ev*)
+)
+
+(defparameter *fatalsrv-ev* event-max)
+
+(defun fatalsrv-reset ()
+  "reset fatalsrv HLE state at boot (services-reset, hooks.lisp)"
+  (setq *fatalsrv-ev* event-max)
+  nil)
+
+(defmacro fatalsrv-give-event (out-handle slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
+
 (defun fatal-log (result policy)
   "format and log a Horizon fatal result as 2000+module-desc"
   (declare (type (unsigned-byte 32) result policy))
@@ -14,9 +35,10 @@
            " (result 0x" (hex result 8) ", policy " (udec policy) ")")
   nil)
 
+;; UNVERIFIED: persistent event shared across repeated calls
 (defipc-command "nn::fatalsrv::IPrivateService" 0 "GetFatalEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (fatalsrv-give-event out-handle0 *fatalsrv-ev*))
 
 (defipc-command "nn::fatalsrv::IPrivateService" 10 "GetFatalContext"
   :buffers ((buf0 #x16))
