@@ -12,6 +12,7 @@ nsd inplace="a.lp1.lp1.z"
 prepo bad-id=A81
 prepo save=0 used=3 map=DE0000
 prepo send ctx=(0 0) status=0
+prepo null=(A81 0)
 wide class=(1 1 1) case=0 cmp=-1 len=3
 wide cat="AbCabc" tol=a tou=Z
 wide wcstol=-42 rem=!

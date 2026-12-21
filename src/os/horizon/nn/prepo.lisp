@@ -33,6 +33,7 @@
 (defun prepo-event-id-ok-p (report)
   "event id at REPORT: 1..31 characters of 0-9, a-z, '_'"
   (declare (type (unsigned-byte 64) report))
+  (when (= report 0) (return-from prepo-event-id-ok-p nil))
   (let ((n 0) (ok 1))
     (declare (type (unsigned-byte 32) n ok))
     (loop while (and (< n +prepo-event-id+) (= ok 1)) do
@@ -135,14 +136,16 @@
   (let ((out (aref (a64-x cpu) 8)))
     (declare (type (unsigned-byte 64) out))
     (cond ((prepo-over-ring 1)
-           (ww64 (+ out (field nn-prepo-async-context object)) 0)
-           (ww32 (+ out (field nn-prepo-async-context result)) +rc-prepo-send-limit+))
+           (when (/= out 0)
+             (ww64 (+ out (field nn-prepo-async-context object)) 0)
+             (ww32 (+ out (field nn-prepo-async-context result)) +rc-prepo-send-limit+)))
           ((not (prepo-event-id-ok-p report))
            (hook-original cpu))
           (t
            (ww64 (+ report (field nn-prepo-play-report buffer)) 0)
-           (ww64 (+ out (field nn-prepo-async-context object)) 0)
-           (ww32 (+ out (field nn-prepo-async-context result)) 0))))
+           (when (/= out 0)
+             (ww64 (+ out (field nn-prepo-async-context object)) 0)
+             (ww32 (+ out (field nn-prepo-async-context result)) 0)))))
   nil)
 
 (defhook nnprepo-add-session-id "_ZN2nn5prepo12AddSessionIdEPNS0_10PlayReportEPKc"
@@ -168,7 +171,7 @@
 
 (defhook nnprepo-get-transmission-status "_ZN2nn5prepo21GetTransmissionStatusEPNS0_18TransmissionStatusE"
   :family nn-prepo :ret :u32 :args ((status :addr))
-  (ww32 status 0)
+  (when (/= status 0) (ww32 status 0))
   0)
 
 (defhook nnprepo-ipc-initialize "_ZN2nn5prepo6detail3ipc10InitializeEv"

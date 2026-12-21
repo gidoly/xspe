@@ -101,7 +101,13 @@
   (ww64 (+ rep #x28) buf) (ww64 (+ rep #x30) 16) (ww64 (+ rep #x38) 8)
   (hk/nnprepo-send/nn-prepo-play-report-1/nn-prepo-async-context-0 *cpu* rep 0)
   (hk/nnprepo-get-transmission-status *cpu* st)
-  (format t "prepo send ctx=(~D ~D) status=~D~%" (wr64 ctx) (wr32 (+ ctx 8)) (wr32 st)))
+  (format t "prepo send ctx=(~D ~D) status=~D~%" (wr64 ctx) (wr32 (+ ctx 8)) (wr32 st))
+  ;; Null-pointer guards
+  (setf (aref (a64-x *cpu*) 8) 0)
+  (hk/nnprepo-send/nn-prepo-play-report-1/nn-prepo-async-context-0 *cpu* rep 0)
+  (format t "prepo null=(~X ~D)~%"
+          (hk/nnprepo-save/nn-prepo-play-report-0 *cpu* 0)
+          (hk/nnprepo-get-transmission-status *cpu* 0)))
 
 ;; 4. nn::libcwide
 (let ((wa (+ +base+ #xE00))
