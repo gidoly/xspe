@@ -50,3 +50,25 @@
 (prof-record-finish 2 2000000)
 (prof-present 1051500000)
 (prof-report)
+
+;; 5. Per-phase count/max accumulation, reset, and with-prof-phase macro
+(prof-reset)
+(prof-enable 0)
+(let ((v0 (with-prof-phase (2) (+ 20 22))))
+  (format t "with-prof-phase-off: v=~D count=~D max=~D~%"
+          v0 (aref *prof-phase-count* 2) (aref *prof-phase-max-ns* 2)))
+(prof-enable 1)
+(prof-record-phase 2 300000)
+(prof-record-phase 2 900000)
+(prof-record-phase 2 500000)
+(format t "phase-accum: count=~D n=~D max=~D sum=~D~%"
+        (aref *prof-phase-count* 2)
+        (aref *prof-phase-n* 2)
+        (aref *prof-phase-max-ns* 2)
+        (aref *prof-phase-ns* 2))
+(let ((v1 (with-prof-phase (2) (* 6 7))))
+  (format t "with-prof-phase-on: v=~D count=~D~%"
+          v1 (aref *prof-phase-count* 2)))
+(prof-reset)
+(format t "phase-after-reset: count=~D max=~D~%"
+        (aref *prof-phase-count* 2) (aref *prof-phase-max-ns* 2))

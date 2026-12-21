@@ -33,10 +33,11 @@
     #:*prof-dispatches* #:*prof-dispatch-batches* #:*prof-dispatch-wait-ns* #:*prof-dispatch-skipped*
     #:*prof-uploads* #:*prof-upload-bytes*
     #:*prof-waits* #:*prof-wait-ns* #:*prof-wait-caller-n* #:*prof-wait-caller-ns*
-    #:*prof-phase-n* #:*prof-phase-ns*
+    #:*prof-phase-n* #:*prof-phase-ns* #:*prof-phase-count* #:*prof-phase-max-ns*
     #:prof-reset-window #:prof-reset #:prof-enable #:prof-init
     #:prof-record-finish #:prof-record-dispatch #:prof-record-dispatch-skip
     #:prof-record-upload #:prof-record-wait #:prof-record-phase
+    #:with-prof-phase
     #:prof-write-ms #:prof-report #:prof-present
     ;; structs in guest memory (gstruct.lisp)
     #:define-guest-struct #:guest-sizeof #:guest-offset #:guest-ref #:guest-set

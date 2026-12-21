@@ -8,7 +8,7 @@
 ;;;;   - dispatches (count, batches, wait ns, skipped buckets 0..7)
 ;;;;   - texture / buffer uploads (count + total bytes)
 ;;;;   - waits (count + total ns, attributed by caller slot 0..15)
-;;;;   - generic phase timers (count + total ns, slots 0..15)
+;;;;   - generic phase timers (count + total ns + peak ns, slots 0..15)
 
 (in-package :lib)
 
@@ -35,7 +35,8 @@
          (type (simple-array (unsigned-byte 64) (16))
                *prof-finish-site-n* *prof-finish-site-ns*
                *prof-wait-caller-n* *prof-wait-caller-ns*
-               *prof-phase-n* *prof-phase-ns*)
+               *prof-phase-n* *prof-phase-ns*
+               *prof-phase-count* *prof-phase-max-ns*)
          (type (simple-array (unsigned-byte 64) (8))
                *prof-dispatch-skipped*))
 
@@ -81,6 +82,10 @@
   (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *prof-phase-ns*
   (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *prof-phase-count*
+  (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *prof-phase-max-ns*
+  (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 
 (defun prof-reset-window ()
   "Zero per-window counters while preserving total frame count, last timestamp, and settings."
@@ -109,7 +114,9 @@
           (aref *prof-wait-caller-ns* i) 0))
   (dotimes (i +prof-max-phases+)
     (setf (aref *prof-phase-n* i) 0
-          (aref *prof-phase-ns* i) 0))
+          (aref *prof-phase-ns* i) 0
+          (aref *prof-phase-count* i) 0
+          (aref *prof-phase-max-ns* i) 0))
   nil)
 
 (defun prof-reset ()
@@ -209,8 +216,30 @@
     (setf (aref *prof-phase-n* slot)
           (wrap 64 (+ (aref *prof-phase-n* slot) 1)))
     (setf (aref *prof-phase-ns* slot)
-          (wrap 64 (+ (aref *prof-phase-ns* slot) ns))))
+          (wrap 64 (+ (aref *prof-phase-ns* slot) ns)))
+    (setf (aref *prof-phase-count* slot)
+          (wrap 64 (+ (aref *prof-phase-count* slot) 1)))
+    (when (> ns (aref *prof-phase-max-ns* slot))
+      (setf (aref *prof-phase-max-ns* slot) ns)))
   nil)
+
+(defmacro with-prof-phase ((phase-id) &body body)
+  "Execute BODY, recording elapsed monotonic time in PHASE-ID when profiling is enabled.
+Zero clock calls and zero consing when *PROF-ENABLED* is 0."
+  (let ((id (gensym "PHASE-ID-"))
+        (t0 (gensym "T0-"))
+        (t1 (gensym "T1-"))
+        (res (gensym "RES-")))
+    `(if (= *prof-enabled* 0)
+         (progn ,@body)
+         (let* ((,id ,phase-id)
+                (,t0 (host-dev-now-ns))
+                (,res (progn ,@body))
+                (,t1 (host-dev-now-ns)))
+           (declare (type u32 ,id) (type u64 ,t0 ,t1))
+           (when (>= ,t1 ,t0)
+             (prof-record-phase ,id (wrap 64 (- ,t1 ,t0))))
+           ,res))))
 
 (defun prof-write-ms (ns)
   "Write NS nanoseconds as integer.HH ms using integer arithmetic only."
@@ -327,6 +356,8 @@
           (host-write-udec n)
           (host-write-string " (")
           (prof-write-ms (aref *prof-phase-ns* i))
+          (host-write-string " ms, max ")
+          (prof-write-ms (aref *prof-phase-max-ns* i))
           (host-write-string " ms)")
           (host-newline)))))
   nil)
