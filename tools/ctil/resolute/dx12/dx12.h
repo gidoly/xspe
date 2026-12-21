@@ -571,6 +571,11 @@ uint64_t CTIL_N(host_dx12p_upload_buffer)(uint32_t k);
 uint64_t CTIL_N(host_dx12p_upload_gpu_va)(uint32_t offset);
 uint32_t CTIL_N(host_dx12p_upload_size)(void);
 uint32_t CTIL_N(host_dx12p_upload_chunk)(void);
+/* external host-memory import (ID3D12Device3::OpenExistingHeapFromAddress) */
+uint32_t CTIL_N(host_dx12p_host_import_align)(void);
+uint32_t CTIL_N(host_dx12p_host_import_make)(uint64_t host_ptr, uint32_t bytes);
+uint64_t CTIL_N(host_dx12p_host_import_gpu_va)(uint32_t id);
+void CTIL_N(host_dx12p_host_import_free)(uint32_t id);
 uint32_t CTIL_N(host_dx12p_in_flight)(void);
 void CTIL_N(host_dx12p_put8)(uint32_t offset, uint32_t value);
 void CTIL_N(host_dx12p_put16)(uint32_t offset, uint32_t value);

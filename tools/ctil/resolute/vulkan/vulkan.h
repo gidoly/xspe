@@ -96,6 +96,11 @@ uint64_t CTIL_N(host_vkp_upload_buffer)(uint32_t k);
 uint32_t CTIL_N(host_vkp_upload_chunk)(void);
 uint32_t CTIL_N(host_vkp_upload_cached)(void);
 uint32_t CTIL_N(host_vkp_vram_visible)(void);
+/* external host-memory import (VK_EXT_external_memory_host) */
+uint32_t CTIL_N(host_vkp_host_import_align)(void);
+uint32_t CTIL_N(host_vkp_host_import_make)(uint64_t host_ptr, uint32_t bytes);
+uint64_t CTIL_N(host_vkp_host_import_buffer)(uint32_t id);
+void CTIL_N(host_vkp_host_import_free)(uint32_t id);
 uint32_t CTIL_N(host_vkp_present_direct)(void);
 void CTIL_N(host_vkp_set_present_direct)(uint32_t on);
 uint32_t CTIL_N(host_vkp_frame_dump)(void);

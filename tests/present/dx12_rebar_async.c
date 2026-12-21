@@ -6,6 +6,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 #include "dx12.h"
 #include "setting.h"
 
@@ -209,6 +214,44 @@ static int run_cycle(const char *label, uint32_t mode)
 	CTIL_N(host_dx12p_image_free)(img_def);
 	CTIL_N(host_dx12p_image_free)(img_g);
 	CTIL_N(host_dx12p_image_free)(img_r);
+
+#ifdef _WIN32
+	/* True UMA zero-copy host-memory import (ID3D12Device3::OpenExistingHeapFromAddress) */
+	{
+		uint32_t align = CTIL_N(host_dx12p_host_import_align)();
+		if (align != 0u) {
+			void *mem = VirtualAlloc(NULL, 65536u, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+			uint32_t imp_id;
+			uint64_t gpu_va;
+			if (!mem) {
+				fprintf(stderr, "FAIL: %s VirtualAlloc(65536) failed\n", label);
+				CTIL_N(host_dx12p_close)();
+				return 1;
+			}
+			imp_id = CTIL_N(host_dx12p_host_import_make)((uint64_t)(uintptr_t)mem, 65536u);
+			if (imp_id != 0u) {
+				gpu_va = CTIL_N(host_dx12p_host_import_gpu_va)(imp_id);
+				if (gpu_va == 0ull) {
+					fprintf(stderr, "FAIL: %s host_import_gpu_va returned 0 for id=%u\n", label,
+						imp_id);
+					CTIL_N(host_dx12p_host_import_free)(imp_id);
+					VirtualFree(mem, 0, MEM_RELEASE);
+					CTIL_N(host_dx12p_close)();
+					return 1;
+				}
+				CTIL_N(host_dx12p_host_import_free)(imp_id);
+				printf("  host_import %s: align=%u id=%u gpu_va=0x%llx\n", label, align, imp_id,
+					(unsigned long long)gpu_va);
+			} else {
+				printf("  host_import %s: align=%u declined by driver (id=0)\n", label, align);
+			}
+			VirtualFree(mem, 0, MEM_RELEASE);
+		} else {
+			printf("  host_import %s: align=0 (unsupported/disabled)\n", label);
+		}
+	}
+#endif
+
 	errs = CTIL_N(host_dx12p_debug_errors)();
 	CTIL_N(host_dx12p_close)();
 	if (errs != 0) {

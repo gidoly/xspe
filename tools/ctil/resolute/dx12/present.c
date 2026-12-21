@@ -82,6 +82,7 @@
 #define DX12P_SRV_CACHE_SIZE 256u
 #define DX12P_SRV_CACHE_MASK (DX12P_SRV_CACHE_SIZE - 1u)
 #define DX12P_MAX_SHADERS 2048u
+#define DX12P_MAX_HOST_IMPORTS 64u
 #define DX12P_UPLOAD_DEFAULT (256u * 1024u * 1024u)
 #define DX12P_UPLOAD_MIN (1u * 1024u * 1024u)
 #define DX12P_TEX_STAGE_SIZE (64u * 1024u * 1024u)
@@ -112,6 +113,13 @@ static struct {
 	IDXGIAdapter1 *adapter;
 	char adapter_name[256];
 	ID3D12Device *dev;
+	ID3D12Device3 *dev3;
+	struct {
+		ID3D12Heap *heap;
+		ID3D12Resource *res;
+		uint64_t gpu_va;
+		uint32_t bytes;
+	} host_imports[DX12P_MAX_HOST_IMPORTS];
 	ID3D12CommandQueue *queue;
 	ID3D12CommandAllocator *alloc[DX12P_IN_FLIGHT];
 	ID3D12GraphicsCommandList *cl;
@@ -628,6 +636,11 @@ static int make_default_root_signature(void)
 	return P.root_sig ? 0 : -1;
 }
 
+/* {81dadc15-2bad-4392-93c5-101345c4aa98} verified against d3d12.h */
+static const GUID dx12p_IID_ID3D12Device3 = {
+	0x81dadc15u, 0x2badu, 0x4392u, { 0x93u, 0xc5u, 0x10u, 0x13u, 0x45u, 0xc4u, 0xaau, 0x98u }
+};
+
 #if DX12P_WINDOW
 static const GUID dx12p_IID_IDXGIFactory5 = {
 	0x7632e1f5u, 0xee65u, 0x4dcau, { 0x87u, 0xfdu, 0x84u, 0xcdu, 0x75u, 0xf8u, 0x83u, 0x8du }
@@ -894,6 +907,13 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 		return -1;
 	}
 	CTIL_N(dx12_device) = P.dev;
+	{
+		const char *uma_import = CTIL_N(setting)("DX12_UMA_IMPORT");
+		if (!uma_import || strcmp(uma_import, "0") != 0) {
+			if (FAILED(ID3D12Device_QueryInterface(P.dev, &dx12p_IID_ID3D12Device3, (void **)&P.dev3)))
+				P.dev3 = NULL;
+		}
+	}
 	if (CTIL_N(dx12_attach_info_queue)(P.dev) != 0) {
 		CTIL_N(host_dx12p_close)();
 		return -1;
@@ -1113,6 +1133,18 @@ void CTIL_N(host_dx12p_close)(void)
 		P.upload_buf = NULL;
 		P.upload_ptr = NULL;
 	}
+	for (i = 0; i < DX12P_MAX_HOST_IMPORTS; i++) {
+		if (P.host_imports[i].res) {
+			ID3D12Resource_Release(P.host_imports[i].res);
+			P.host_imports[i].res = NULL;
+		}
+		if (P.host_imports[i].heap) {
+			ID3D12Heap_Release(P.host_imports[i].heap);
+			P.host_imports[i].heap = NULL;
+		}
+		P.host_imports[i].gpu_va = 0;
+		P.host_imports[i].bytes = 0;
+	}
 	for (i = 0; i < P.nshaders; i++) {
 		free(P.shaders[i]);
 		P.shaders[i] = NULL;
@@ -1165,6 +1197,10 @@ void CTIL_N(host_dx12p_close)(void)
 		P.queue = NULL;
 	}
 	CTIL_N(dx12_detach_info_queue)();
+	if (P.dev3) {
+		ID3D12Device3_Release(P.dev3);
+		P.dev3 = NULL;
+	}
 	if (P.dev) {
 		ID3D12Device_Release(P.dev);
 		P.dev = NULL;
@@ -2196,6 +2232,96 @@ uint64_t CTIL_N(host_dx12p_upload_gpu_va)(uint32_t offset)
 }
 
 uint32_t CTIL_N(host_dx12p_upload_size)(void) { return P.upload_size; }
+
+/* ---- external host-memory import (ID3D12Device3::OpenExistingHeapFromAddress) --------------- */
+
+uint32_t CTIL_N(host_dx12p_host_import_align)(void)
+{
+	return (P.open && P.dev3) ? 65536u : 0u;
+}
+
+uint32_t CTIL_N(host_dx12p_host_import_make)(uint64_t host_ptr, uint32_t bytes)
+{
+	uint32_t i;
+	ID3D12Heap *heap = NULL;
+	ID3D12Resource *res = NULL;
+	D3D12_RESOURCE_DESC rd;
+	HRESULT hr;
+
+	if (!P.open || !P.dev3 || !host_ptr || !bytes)
+		return 0u;
+	if ((host_ptr & 65535ull) != 0ull || (bytes & 65535u) != 0u)
+		return 0u;
+	for (i = 0; i < DX12P_MAX_HOST_IMPORTS; i++)
+		if (!P.host_imports[i].res && !P.host_imports[i].heap)
+			break;
+	if (i == DX12P_MAX_HOST_IMPORTS)
+		return 0u;
+
+	hr = ID3D12Device3_OpenExistingHeapFromAddress(P.dev3, (const void *)(uintptr_t)host_ptr,
+		&IID_ID3D12Heap, (void **)&heap);
+	if (FAILED(hr) || !heap)
+		return 0u;
+
+	{
+		D3D12_HEAP_DESC hd = ID3D12Heap_GetDesc(heap);
+		memset(&rd, 0, sizeof rd);
+		rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+		rd.Alignment = 0;
+		rd.Width = (UINT64)bytes;
+		rd.Height = 1;
+		rd.DepthOrArraySize = 1;
+		rd.MipLevels = 1;
+		rd.Format = DXGI_FORMAT_UNKNOWN;
+		rd.SampleDesc.Count = 1;
+		rd.SampleDesc.Quality = 0;
+		rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+		rd.Flags = (hd.Flags & D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER)
+			? D3D12_RESOURCE_FLAG_ALLOW_CROSS_ADAPTER
+			: D3D12_RESOURCE_FLAG_NONE;
+	}
+
+	hr = ID3D12Device_CreatePlacedResource(P.dev, heap, 0, &rd,
+		D3D12_RESOURCE_STATE_GENERIC_READ, NULL, &IID_ID3D12Resource, (void **)&res);
+	if (FAILED(hr) || !res) {
+		ID3D12Heap_Release(heap);
+		return 0u;
+	}
+
+	P.host_imports[i].heap = heap;
+	P.host_imports[i].res = res;
+	P.host_imports[i].gpu_va = ID3D12Resource_GetGPUVirtualAddress(res);
+	P.host_imports[i].bytes = bytes;
+	return i + 1u;
+}
+
+uint64_t CTIL_N(host_dx12p_host_import_gpu_va)(uint32_t id)
+{
+	if (!P.open || id < 1u || id > DX12P_MAX_HOST_IMPORTS)
+		return 0u;
+	return P.host_imports[id - 1u].gpu_va;
+}
+
+void CTIL_N(host_dx12p_host_import_free)(uint32_t id)
+{
+	uint32_t idx;
+	if (!P.open || id < 1u || id > DX12P_MAX_HOST_IMPORTS)
+		return;
+	idx = id - 1u;
+	if (!P.host_imports[idx].res && !P.host_imports[idx].heap)
+		return;
+	CTIL_N(host_dx12p_wait)();
+	if (P.host_imports[idx].res) {
+		ID3D12Resource_Release(P.host_imports[idx].res);
+		P.host_imports[idx].res = NULL;
+	}
+	if (P.host_imports[idx].heap) {
+		ID3D12Heap_Release(P.host_imports[idx].heap);
+		P.host_imports[idx].heap = NULL;
+	}
+	P.host_imports[idx].gpu_va = 0;
+	P.host_imports[idx].bytes = 0;
+}
 uint32_t CTIL_N(host_dx12p_upload_chunk)(void) { return P.upload_chunk; }
 uint32_t CTIL_N(host_dx12p_in_flight)(void) { return DX12P_IN_FLIGHT; }
 

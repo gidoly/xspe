@@ -195,6 +195,8 @@ struct swin {
 	int stale;                     /* the display's thread found the swapchain out of date (under queue_lock) */
 };
 
+#define MAX_HOST_IMPORTS 64u
+
 static struct {
 	int open, window;
 	VkInstance inst;
@@ -301,6 +303,17 @@ static struct {
 	uint32_t up_want_local;           /* host_vkp_open's mode 16: the description never reads it back */
 	uint32_t up_local;                /* 1: it is DEVICE_LOCAL memory the host writes (never reads) */
 	uint32_t up_cached;               /* 1: the upload memory type has VK_MEMORY_PROPERTY_HOST_CACHED_BIT */
+	/* VK_EXT_external_memory_host: imported host-pointer buffers */
+	uint32_t host_import_align;
+#ifdef VK_EXT_external_memory_host
+	PFN_vkGetMemoryHostPointerPropertiesEXT get_host_ptr_props;
+#endif
+	struct {
+		VkBuffer buf;
+		VkDeviceMemory mem;
+		uint64_t host_ptr;
+		uint32_t bytes;
+	} host_imports[MAX_HOST_IMPORTS];
 	VkPipelineLayout layout;
 	PFN_vkCmdBindVertexBuffers2 cmd_bind_vb2;
 	/* translated programs: set 1 = the constant banks (dynamic offsets into
@@ -1128,7 +1141,7 @@ static const char *const known_extensions[] = {
 	"VK_EXT_depth_clip_enable", "VK_EXT_provoking_vertex", "VK_EXT_color_write_enable",
 	"VK_KHR_line_rasterization", "VK_EXT_line_rasterization", "VK_KHR_swapchain", "VK_KHR_push_descriptor",
 	"VK_EXT_custom_border_color", "VK_EXT_depth_clip_control", "VK_EXT_depth_range_unrestricted",
-	"VK_KHR_dynamic_rendering_local_read", "VK_KHR_shader_fma",
+	"VK_KHR_dynamic_rendering_local_read", "VK_KHR_shader_fma", "VK_EXT_external_memory_host",
 };
 
 #ifdef KIT_VK_DYNAMIC
@@ -1321,6 +1334,28 @@ static int make_device(void)
 	P.fma = KIT_VK_FEATURE_SHADER_FMA_FLOAT32 && has_fma.shaderFmaFloat32 &&
 		want_extension(ext, next_n, "VK_KHR_shader_fma", names, &next);
 #endif
+	P.host_import_align = 0;
+#ifdef VK_EXT_external_memory_host
+	P.get_host_ptr_props = NULL;
+	{
+		const char *uma_import = CTIL_N(setting)("VK_UMA_IMPORT");
+		if ((!uma_import || strcmp(uma_import, "0") != 0) &&
+		    has_extension(ext, next_n, "VK_EXT_external_memory_host")) {
+			VkPhysicalDeviceExternalMemoryHostPropertiesEXT hp;
+			VkPhysicalDeviceProperties2 pp2;
+			memset(&hp, 0, sizeof hp);
+			memset(&pp2, 0, sizeof pp2);
+			hp.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_MEMORY_HOST_PROPERTIES_EXT;
+			pp2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+			pp2.pNext = &hp;
+			vkGetPhysicalDeviceProperties2(P.pd, &pp2);
+			if (hp.minImportedHostPointerAlignment > 0 &&
+			    hp.minImportedHostPointerAlignment <= UINT32_MAX &&
+			    want_extension(ext, next_n, "VK_EXT_external_memory_host", names, &next))
+				P.host_import_align = (uint32_t)hp.minImportedHostPointerAlignment;
+		}
+	}
+#endif
 	/* the depth transform in the viewport (src/isel/gxmvk.lisp's form 1): clip z in [-w, w], any depth range */
 	memset(&dcc, 0, sizeof dcc);
 	dcc.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT;
@@ -1499,6 +1534,14 @@ static int make_device(void)
 			P.cmd_bind_vb2 = (PFN_vkCmdBindVertexBuffers2)vkGetDeviceProcAddr(P.dev,
 				"vkCmdBindVertexBuffers2EXT");
 	}
+#ifdef VK_EXT_external_memory_host
+	if (P.host_import_align) {
+		P.get_host_ptr_props = (PFN_vkGetMemoryHostPointerPropertiesEXT)vkGetDeviceProcAddr(
+			P.dev, "vkGetMemoryHostPointerPropertiesEXT");
+		if (!P.get_host_ptr_props)
+			P.host_import_align = 0;
+	}
+#endif
 	return 0;
 }
 
@@ -2093,6 +2136,22 @@ void CTIL_N(host_vkp_close)(void)
 		vkFreeMemory(P.dev, P.up_mem[i], NULL);
 	}
 	P.up_n = 0;
+	for (i = 0; i < MAX_HOST_IMPORTS; i++) {
+		if (P.host_imports[i].buf) {
+			vkDestroyBuffer(P.dev, P.host_imports[i].buf, NULL);
+			P.host_imports[i].buf = VK_NULL_HANDLE;
+		}
+		if (P.host_imports[i].mem) {
+			vkFreeMemory(P.dev, P.host_imports[i].mem, NULL);
+			P.host_imports[i].mem = VK_NULL_HANDLE;
+		}
+		P.host_imports[i].host_ptr = 0;
+		P.host_imports[i].bytes = 0;
+	}
+	P.host_import_align = 0;
+#ifdef VK_EXT_external_memory_host
+	P.get_host_ptr_props = NULL;
+#endif
 	vkDestroyBuffer(P.dev, P.wb_buf, NULL);
 	vkFreeMemory(P.dev, P.wb_mem, NULL);
 	if (P.recs_buf) {
@@ -2439,6 +2498,133 @@ uint32_t CTIL_N(host_vkp_upload_cached)(void)
 uint32_t CTIL_N(host_vkp_vram_visible)(void)
 {
 	return P.open ? P.vram_visible : 0u;
+}
+
+/* ---- external host-memory import (VK_EXT_external_memory_host) ---------------------------- */
+
+uint32_t CTIL_N(host_vkp_host_import_align)(void)
+{
+	return P.open ? P.host_import_align : 0u;
+}
+
+uint32_t CTIL_N(host_vkp_host_import_make)(uint64_t host_ptr, uint32_t bytes)
+{
+#ifdef VK_EXT_external_memory_host
+	uint32_t i, align = P.host_import_align;
+	VkExternalMemoryBufferCreateInfo ext_bi;
+	VkBufferCreateInfo bi;
+	VkBuffer buf = VK_NULL_HANDLE;
+	VkDeviceMemory mem = VK_NULL_HANDLE;
+	VkMemoryRequirements req;
+	VkMemoryHostPointerPropertiesEXT hpp;
+	VkImportMemoryHostPointerInfoEXT imp;
+	VkMemoryAllocateInfo ai;
+	int32_t t;
+	VkResult r;
+
+	if (!P.open || !align || !P.get_host_ptr_props || !host_ptr || !bytes)
+		return 0u;
+	if ((host_ptr % (uint64_t)align) != 0u || (bytes % align) != 0u)
+		return 0u;
+	for (i = 0; i < MAX_HOST_IMPORTS; i++)
+		if (!P.host_imports[i].buf)
+			break;
+	if (i == MAX_HOST_IMPORTS)
+		return 0u;
+
+	memset(&ext_bi, 0, sizeof ext_bi);
+	ext_bi.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO;
+	ext_bi.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT;
+
+	memset(&bi, 0, sizeof bi);
+	bi.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+	bi.pNext = &ext_bi;
+	bi.size = (VkDeviceSize)bytes;
+	bi.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+		VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+		VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+	bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+	r = vkCreateBuffer(P.dev, &bi, NULL, &buf);
+	if (r != VK_SUCCESS)
+		return 0u;
+
+	vkGetBufferMemoryRequirements(P.dev, buf, &req);
+	memset(&hpp, 0, sizeof hpp);
+	hpp.sType = VK_STRUCTURE_TYPE_MEMORY_HOST_POINTER_PROPERTIES_EXT;
+	r = P.get_host_ptr_props(P.dev, VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT,
+		(const void *)(uintptr_t)host_ptr, &hpp);
+	if (r != VK_SUCCESS) {
+		vkDestroyBuffer(P.dev, buf, NULL);
+		return 0u;
+	}
+	t = memory_type(req.memoryTypeBits & hpp.memoryTypeBits, 0);
+	if (t < 0) {
+		vkDestroyBuffer(P.dev, buf, NULL);
+		return 0u;
+	}
+
+	memset(&imp, 0, sizeof imp);
+	imp.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_HOST_POINTER_INFO_EXT;
+	imp.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT;
+	imp.pHostPointer = (void *)(uintptr_t)host_ptr;
+
+	memset(&ai, 0, sizeof ai);
+	ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+	ai.pNext = &imp;
+	ai.allocationSize = (VkDeviceSize)bytes;
+	ai.memoryTypeIndex = (uint32_t)t;
+
+	r = vkAllocateMemory(P.dev, &ai, NULL, &mem);
+	if (r != VK_SUCCESS) {
+		vkDestroyBuffer(P.dev, buf, NULL);
+		return 0u;
+	}
+	r = vkBindBufferMemory(P.dev, buf, mem, 0);
+	if (r != VK_SUCCESS) {
+		vkFreeMemory(P.dev, mem, NULL);
+		vkDestroyBuffer(P.dev, buf, NULL);
+		return 0u;
+	}
+
+	P.host_imports[i].buf = buf;
+	P.host_imports[i].mem = mem;
+	P.host_imports[i].host_ptr = host_ptr;
+	P.host_imports[i].bytes = bytes;
+	return i + 1u;
+#else
+	(void)host_ptr;
+	(void)bytes;
+	return 0u;
+#endif
+}
+
+uint64_t CTIL_N(host_vkp_host_import_buffer)(uint32_t id)
+{
+	if (!P.open || id < 1u || id > MAX_HOST_IMPORTS)
+		return 0u;
+	return (uint64_t)(uintptr_t)P.host_imports[id - 1u].buf;
+}
+
+void CTIL_N(host_vkp_host_import_free)(uint32_t id)
+{
+	uint32_t idx;
+	if (!P.open || id < 1u || id > MAX_HOST_IMPORTS)
+		return;
+	idx = id - 1u;
+	if (!P.host_imports[idx].buf && !P.host_imports[idx].mem)
+		return;
+	device_wait_idle();
+	if (P.host_imports[idx].buf) {
+		vkDestroyBuffer(P.dev, P.host_imports[idx].buf, NULL);
+		P.host_imports[idx].buf = VK_NULL_HANDLE;
+	}
+	if (P.host_imports[idx].mem) {
+		vkFreeMemory(P.dev, P.host_imports[idx].mem, NULL);
+		P.host_imports[idx].mem = VK_NULL_HANDLE;
+	}
+	P.host_imports[idx].host_ptr = 0;
+	P.host_imports[idx].bytes = 0;
 }
 
 uint32_t CTIL_N(host_vkp_present_direct)(void)
