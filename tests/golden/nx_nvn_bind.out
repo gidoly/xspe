@@ -38,4 +38,6 @@ ok null array bind hook-traps emit nothing: 235
 ok null colors SetRenderTargets emits only CT/ZT unbind: 3
 ok deferred binds untouched before submit: (34 0 0)
 ok deferred binds observe post-record guest updates at submit: (2449 2450 135266304 128 136314880)
+ok deferred compute UBO reads post-record range and writes bank 0: (138412032 1024 138412032 1024)
+ok coverage modulation table writes TIR coeffs and toggles linear/table: (1 1090486272 0)
 [exit 0]

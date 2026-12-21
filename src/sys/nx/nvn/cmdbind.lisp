@@ -35,13 +35,6 @@
           (say 0 "nvn: a bind to shader stage " (udec (wrap 32 stage)) ", which is not 0 to 5: not written"))
         0)))
 
-(defun nvn-bind-said (stage deferred)
-  "say once that a deferred bind reads its handles as recorded"
-  (declare (type (signed-byte 32) stage) (type (unsigned-byte 32) deferred) (ignore stage))
-  (when (and (= deferred 1) (nvn-say-once 41))
-    (say 0 "nvn: a deferred bind reads its handles or buffer ranges as it is recorded, not as the GPU runs it"))
-  nil)
-
 (defun nvn-handles-fit (base first n)
   "how many of N handles starting at FIRST fit inside bank 2 from byte offset BASE; refuses 43 if truncated"
   (declare (type (unsigned-byte 32) base n) (type (signed-byte 32) first))
@@ -94,7 +87,6 @@
   "bind one HANDLE to SLOT of the table at BASE in bank 2 of STAGE"
   (declare (type (unsigned-byte 64) cb handle) (type (signed-byte 32) stage slot) (type (unsigned-byte 32) base))
   (when (= (nvn-bind-stage-ok stage) 1)
-    (nvn-bind-said stage 0)
     (let ((at (+ base (* 8 slot))))
       (declare (type (signed-byte 64) at))
       (if (or (< slot 0) (> (+ at 8) +bank2-bytes+))
@@ -111,7 +103,6 @@
   "write storage buffer INDEX's descriptor {ADDRESS, SIZE} into bank 0 of STAGE"
   (declare (type (unsigned-byte 64) cb address size) (type (signed-byte 32) stage index))
   (when (and (= (nvn-bind-stage-ok stage) 1) (>= index 0) (< index 16))
-    (nvn-bind-said stage 0)
     (nvn-emit-bank-select cb (wrap 32 stage) 0 (wrap 32 (+ (nvn-bank-ssbo (wrap 32 stage)) (* 16 index))))
     (nvn-emit-inc cb +nvn-sub-3d+ (mxr :3d load-constant-buffer 0) 3)
     (nvn-emit-word cb (ldb (byte 32 0) address))
@@ -130,16 +121,14 @@
   nil)
 
 (defun nvn-cmd-bind-uniform-buffers (cb stage first n ranges deferred)
-  "bind N NVNbufferRanges from RANGES as uniform buffers FIRST..; deferred graphics binds read at submit time"
+  "bind N NVNbufferRanges from RANGES as uniform buffers FIRST..; deferred binds read at submit time"
   (declare (type (unsigned-byte 64) cb ranges) (type (signed-byte 32) stage first n) (type (unsigned-byte 32) deferred))
   (when (and (>= first 0) (> n 0) (/= ranges 0) (= (nvn-bind-stage-ok stage) 1))
-    (if (and (= deferred 1) (/= stage +nvn-stage-compute+))
-        (nvn-ctl-write-ind cb +nvn-ind-bind-ubo+ (wrap 32 stage) 0 ranges 0 0 (wrap 32 n) (wrap 32 first))
-        (progn
-          (when (= deferred 1) (nvn-bind-said stage 1))
-          (dotimes (i n)
-            (nvn-cmd-bind-uniform-buffer cb (wrap 32 stage) (wrap 32 (+ first i))
-                                         (nr64 (+ ranges (* 16 i))) (nr64 (+ ranges (* 16 i) 8)))))))
+    (if (= deferred 1)
+        (nvn-ctl-write-ind cb +nvn-ind-bind-ubo+ (wrap 32 stage) 0 ranges cb 0 (wrap 32 n) (wrap 32 first))
+        (dotimes (i n)
+          (nvn-cmd-bind-uniform-buffer cb (wrap 32 stage) (wrap 32 (+ first i))
+                                       (nr64 (+ ranges (* 16 i))) (nr64 (+ ranges (* 16 i) 8))))))
   nil)
 
 (defun nvn-cmd-bind-vertex-buffers (cb first n ranges)

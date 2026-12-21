@@ -37,4 +37,6 @@ ok ounce 0xC9 compute 0x58 u32 with byte 3 set does not set early-z: (1 0 524304
 ok ounce 0xC9 compute 0x58 u32 + fragment 0x5B early-z coexist: (1 1 524304)
 ok ounce storage pool gva equals cpu address: 68720525312
 ok ounce virtual pool gva past 39-bit space: T
+ok ounce GA10F conservative raster dilate + VRS state: (2 1 2097216 47205 1 0)
+ok ounce GA10F mesh shader direct+indirect draws: (1 3 7)
 [exit 0]

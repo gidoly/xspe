@@ -497,30 +497,68 @@
 (defhook nvn-command-buffer-draw-transform-feedback "nvnCommandBufferDrawTransformFeedback"
   :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (control :u64))
   (nvn-cmd-draw-transform-feedback cb (wrap 32 prim) control))
+(defun nvn-cmd-draw-mesh-tasks (cb first count)
+  "launch COUNT mesh/task workgroups starting at FIRST on GA10F (UNVERIFIED on retail hardware)"
+  (declare (type (unsigned-byte 64) cb) (type (signed-byte 32) first count))
+  (mx-model-case
+   (:ga10f
+    (when (and (/= cb 0) (>= first 0) (> count 0))
+      (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-mesh-control) 1)
+      (nvn-emit-2 cb +nvn-sub-3d+ (mxr :3d draw-vertex-array-begin-end-a) (wrap 32 first) (wrap 32 count))))
+   (t (nvn-cmd-not-run 59 2)))
+  nil)
+
+(defun nvn-cmd-draw-mesh-tasks-3d (cb x y z)
+  "launch X*Y*Z 3D mesh/task workgroups on GA10F (UNVERIFIED on retail hardware)"
+  (declare (type (unsigned-byte 64) cb) (type (signed-byte 32) x y z))
+  (mx-model-case
+   (:ga10f
+    (when (and (/= cb 0) (> x 0) (> y 0) (> z 0))
+      (let* ((prod (* (the (unsigned-byte 64) (wrap 32 x)) (wrap 32 y) (wrap 32 z)))
+             (cnt (if (> prod #x7FFFFFFF) #x7FFFFFFF (wrap 32 prod))))
+        (declare (type (unsigned-byte 64) prod) (type (unsigned-byte 32) cnt))
+        (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-mesh-control) 1)
+        (nvn-emit-2 cb +nvn-sub-3d+ (mxr :3d draw-vertex-array-begin-end-a) 0 cnt))))
+   (t (nvn-cmd-not-run 59 2)))
+  nil)
+
+(defun nvn-cmd-draw-mesh-tasks-indirect (cb is-3d ind count-gva max-count stride)
+  "record an indirect/multi-indirect GA10F mesh task draw for submit-time expansion (UNVERIFIED on retail hardware)"
+  (declare (type (unsigned-byte 64) cb ind count-gva) (type (unsigned-byte 32) is-3d)
+           (type (signed-byte 32) max-count) (type (signed-byte 64) stride))
+  (mx-model-case
+   (:ga10f
+    (when (and (/= cb 0) (/= ind 0) (> max-count 0))
+      (let ((step (if (and (> stride 0) (<= stride #x7FFFFFFF)) (wrap 32 stride) 0)))
+        (declare (type (unsigned-byte 32) step))
+        (nvn-ctl-write-ind cb +nvn-ind-mesh+ is-3d 0 ind 0 count-gva (wrap 32 max-count) step))))
+   (t (nvn-cmd-not-run 59 2)))
+  nil)
+
 (defhook nvn-command-buffer-draw-mesh-tasks "nvnCommandBufferDrawMeshTasks"
   :family command-buffer :ret :void :args ((cb :addr) (first :i32) (count :i32))
-  (nvn-cmd-not-run 59 2))
+  (nvn-cmd-draw-mesh-tasks cb first count))
 (defhook nvn-command-buffer-draw-mesh-tasks3-d "nvnCommandBufferDrawMeshTasks3D"
   :family command-buffer :ret :void :args ((cb :addr) (x :i32) (y :i32) (z :i32))
-  (nvn-cmd-not-run 59 2))
+  (nvn-cmd-draw-mesh-tasks-3d cb x y z))
 (defhook nvn-command-buffer-draw-mesh-tasks-indirect "nvnCommandBufferDrawMeshTasksIndirect"
   :family command-buffer :ret :void :args ((cb :addr) (ind :u64))
-  (nvn-cmd-not-run 59 2))
+  (nvn-cmd-draw-mesh-tasks-indirect cb 0 ind 0 1 8))
 (defhook nvn-command-buffer-draw-mesh-tasks3-dindirect "nvnCommandBufferDrawMeshTasks3DIndirect"
   :family command-buffer :ret :void :args ((cb :addr) (ind :u64))
-  (nvn-cmd-not-run 59 2))
+  (nvn-cmd-draw-mesh-tasks-indirect cb 1 ind 0 1 12))
 (defhook nvn-command-buffer-multi-draw-mesh-tasks-indirect "nvnCommandBufferMultiDrawMeshTasksIndirect"
   :family command-buffer :ret :void :args ((cb :addr) (ind :u64) (n :i32) (stride :i64))
-  (nvn-cmd-not-run 59 2))
+  (nvn-cmd-draw-mesh-tasks-indirect cb 0 ind 0 n stride))
 (defhook nvn-command-buffer-multi-draw-mesh-tasks3-dindirect "nvnCommandBufferMultiDrawMeshTasks3DIndirect"
   :family command-buffer :ret :void :args ((cb :addr) (ind :u64) (n :i32) (stride :i64))
-  (nvn-cmd-not-run 59 2))
+  (nvn-cmd-draw-mesh-tasks-indirect cb 1 ind 0 n stride))
 (defhook nvn-command-buffer-multi-draw-mesh-tasks-indirect-count "nvnCommandBufferMultiDrawMeshTasksIndirectCount"
   :family command-buffer :ret :void :args ((cb :addr) (ind :u64) (count :u64) (mx :i32) (stride :i64))
-  (nvn-cmd-not-run 59 2))
+  (nvn-cmd-draw-mesh-tasks-indirect cb 0 ind count mx stride))
 (defhook nvn-command-buffer-multi-draw-mesh-tasks3-dindirect-count "nvnCommandBufferMultiDrawMeshTasks3DIndirectCount"
   :family command-buffer :ret :void :args ((cb :addr) (ind :u64) (count :u64) (mx :i32) (stride :i64))
-  (nvn-cmd-not-run 59 2))
+  (nvn-cmd-draw-mesh-tasks-indirect cb 1 ind count mx stride))
 (defun nvn-cmd-push-constants (cb sub table off bytes data)
   "emit GA10F root-table selector and inline words for PushGraphicsConstants/PushComputeConstants"
   (declare (type (unsigned-byte 64) cb data) (type (unsigned-byte 32) sub)

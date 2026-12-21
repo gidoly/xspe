@@ -306,6 +306,109 @@
               (setq entry (+ entry 1))))))))
   nil)
 
+(defun nvn-f32-u8 (bits)
+  "quantize IEEE f32 BITS clamped to [0, 1] into an 8-bit unsigned integer 0..255"
+  (declare (type (unsigned-byte 32) bits))
+  (let ((v (bits-f32 bits)))
+    (declare (type single-float v))
+    (cond ((or (not (= v v)) (<= v 0.0)) 0)
+          ((>= v 1.0) 255)
+          (t (min 255 (max 0 (truncate (+ (* v 255.0) 0.5))))))))
+
+(defun nvn-cmd-bind-coverage-modulation-table (cb entries)
+  "bind 16 float coverage modulation weights into Maxwell/Ampere TIR coefficient table (or linear when ENTRIES=0)"
+  (declare (type (unsigned-byte 64) cb entries))
+  (if (= entries 0)
+      (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-tir-modulation-function)
+                    (mxv :3d set-tir-modulation-function select linear))
+      (progn
+        (nvn-emit-inc cb +nvn-sub-3d+ (mxr :3d set-tir-modulation-coefficient-table 0) 4)
+        (dotimes (w 4)
+          (let* ((base (+ entries (* 16 w)))
+                 (b0 (nvn-f32-u8 (nr32 base)))
+                 (b1 (nvn-f32-u8 (nr32 (+ base 4))))
+                 (b2 (nvn-f32-u8 (nr32 (+ base 8))))
+                 (b3 (nvn-f32-u8 (nr32 (+ base 12)))))
+            (declare (type (unsigned-byte 64) base) (type (unsigned-byte 32) b0 b1 b2 b3))
+            (nvn-emit-word cb (logior b0 (ash b1 8) (ash b2 16) (ash b3 24)))))
+        (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-tir-modulation-function)
+                      (mxv :3d set-tir-modulation-function select table))))
+  nil)
+
+(defun nvn-cmd-set-conservative-raster-dilate (cb dilate)
+  "set conservative rasterization dilation on GA10F (SET_CONSERVATIVE_RASTER_CONTROL); GM20B has no method"
+  (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) dilate))
+  (mx-model-case
+   (:ga10f
+    (let* ((v (bits-f32 dilate))
+           (bloat (cond ((or (not (= v v)) (<= v 0.0)) 0)
+                        ((<= v 0.25) 1)
+                        ((<= v 0.50) 2)
+                        (t 3))))
+      (declare (type single-float v) (type (unsigned-byte 32) bloat))
+      (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-conservative-raster-control) bloat)))
+   (t (nvn-cmd-no-method 48 0)))
+  nil)
+
+(defun nvn-cmd-bind-shading-rate-image (cb tex view)
+  "bind (or unbind when TEX=0) a variable-rate shading index surface on GA10F; GM20B has no method"
+  (declare (type (unsigned-byte 64) cb tex view))
+  (mx-model-case
+   (:ga10f
+    (if (= tex 0)
+        (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-variable-pixel-rate-shading-control 0) 0)
+        (let* ((vs (if (= view 0) 0 (nr8 view)))
+               (gva (nr64 (+ tex +tex-gpu+)))
+               (w (max 1 (nr32 (+ tex +tex-width+))))
+               (h (max 1 (nr32 (+ tex +tex-height+))))
+               (d (max 1 (nr32 (+ tex +tex-depth+))))
+               (base-layer (if (logbitp 1 vs) (nr16 (+ view 6)) 0))
+               (bits (nr8 (+ tex +tex-bits+)))
+               (lbh (nvn-tex-bh bits h)))
+          (declare (type (unsigned-byte 8) vs) (type (unsigned-byte 64) gva)
+                   (type (unsigned-byte 32) w h d base-layer bits lbh))
+          (nvn-emit-inc cb +nvn-sub-3d+ (mxr :3d set-shading-rate-index-surface-address-a 0) 8)
+          (nvn-emit-word cb (ldb (byte 8 32) gva))
+          (nvn-emit-word cb (ldb (byte 32 0) gva))
+          (nvn-emit-word cb (logior (logand w #xFFF) (ash (logand h #xFFF) 16)))
+          (nvn-emit-word cb (logand d #xFFF))
+          (nvn-emit-word cb (logand base-layer #xFFF))
+          (nvn-emit-word cb 0)
+          (nvn-emit-word cb (ash (logand lbh #xF) 4))
+          (nvn-emit-word cb (logand w #xFFF))
+          (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-variable-pixel-rate-shading-control 0) 1))))
+   (t (nvn-cmd-no-method 50 2)))
+  nil)
+
+(defun nvn-cmd-shading-rate-image-palette (cb vp n rates)
+  "program GA10F variable-rate shading palette (up to 16 4-bit entries) for viewport VP; GM20B has no method"
+  (declare (type (unsigned-byte 64) cb rates) (type (signed-byte 32) vp n))
+  (mx-model-case
+   (:ga10f
+    (when (and (>= vp 0) (< vp 16) (> n 0) (/= rates 0))
+      (let ((cnt (min (wrap 32 n) 16))
+            (lo 0)
+            (hi 0))
+        (declare (type (unsigned-byte 32) cnt lo hi))
+        (dotimes (i cnt)
+          (let ((r (logand (nr32 (+ rates (* 4 i))) #xF)))
+            (declare (type (unsigned-byte 32) r))
+            (if (< i 8)
+                (setq lo (logior lo (ash r (* 4 i))))
+                (setq hi (logior hi (ash r (* 4 (- i 8))))))))
+        (nvn-emit-2 cb +nvn-sub-3d+ (mxr :3d set-variable-pixel-rate-shading-index-to-rate-a (wrap 32 vp)) lo hi))))
+   (t (nvn-cmd-no-method 51 3)))
+  nil)
+
+(defun nvn-cmd-set-shading-rate-palette-mode (cb mode)
+  "select GA10F VRS palette index source; GM20B has no method"
+  (declare (type (unsigned-byte 64) cb) (type (signed-byte 32) mode))
+  (mx-model-case
+   (:ga10f
+    (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-variable-pixel-rate-shading-table-select) (logand (wrap 32 mode) 3)))
+   (t (nvn-cmd-no-method 52 4)))
+  nil)
+
 (defun nvn-cmd-no-method (bit what)
   "say once that GM20B's class has no method for WHAT"
   (declare (type (unsigned-byte 8) bit) (type (unsigned-byte 32) what))
@@ -382,22 +485,22 @@
   (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-conservative-raster) (if (/= on 0) 1 0)))
 (defhook nvn-command-buffer-set-conservative-raster-dilate "nvnCommandBufferSetConservativeRasterDilate"
   :family command-buffer :ret :void :args ((cb :addr) (dilate :f32))
-  (nvn-cmd-no-method 48 0))
+  (nvn-cmd-set-conservative-raster-dilate cb dilate))
 (defhook nvn-command-buffer-set-subpixel-precision-bias "nvnCommandBufferSetSubpixelPrecisionBias"
   :family command-buffer :ret :void :args ((cb :addr) (x :i32) (y :i32))
   (nvn-cmd-set-subpixel-precision-bias cb x y))
 (defhook nvn-command-buffer-bind-coverage-modulation-table "nvnCommandBufferBindCoverageModulationTable"
   :family command-buffer :ret :void :args ((cb :addr) (entries :addr))
-  (nvn-cmd-no-method 49 1))
+  (nvn-cmd-bind-coverage-modulation-table cb entries))
 (defhook nvn-command-buffer-bind-shading-rate-image "nvnCommandBufferBindShadingRateImage"
   :family command-buffer :ret :void :args ((cb :addr) (tex :addr) (view :addr))
-  (nvn-cmd-no-method 50 2))
+  (nvn-cmd-bind-shading-rate-image cb tex view))
 (defhook nvn-command-buffer-shading-rate-image-palette "nvnCommandBufferShadingRateImagePalette"
   :family command-buffer :ret :void :args ((cb :addr) (vp :i32) (n :i32) (rates :addr))
-  (nvn-cmd-no-method 51 3))
+  (nvn-cmd-shading-rate-image-palette cb vp n rates))
 (defhook nvn-command-buffer-set-shading-rate-palette-mode "nvnCommandBufferSetShadingRatePaletteMode"
   :family command-buffer :ret :void :args ((cb :addr) (mode :i32))
-  (nvn-cmd-no-method 52 4))
+  (nvn-cmd-set-shading-rate-palette-mode cb mode))
 (defhook nvn-command-buffer-set-program-subroutines "nvnCommandBufferSetProgramSubroutines"
   :family command-buffer :ret :void :args ((cb :addr) (prog :addr) (stage :i32) (first :i32) (n :i32) (values :addr))
   (nvn-cmd-set-program-subroutines cb prog stage first n values))

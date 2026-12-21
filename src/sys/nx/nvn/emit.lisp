@@ -33,6 +33,7 @@
 (defconstant +nvn-ind-bind-handles+ 7)
 (defconstant +nvn-ind-bind-ssbo+ 8)
 (defconstant +nvn-ind-bind-ubo+ 9)
+(defconstant +nvn-ind-mesh+ 10)
 
 (defconstant +nvn-mem-event-cmd+ 0)
 (defconstant +nvn-mem-event-ctl+ 1)
