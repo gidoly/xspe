@@ -237,6 +237,10 @@ usbpm GetPowerEvent: 0 handles 2C0009
 usbpm GetDataEvent: 0 handles 2C800A
 usbob GetTopologyChangeEvent: 0 handles 2D000B
 ok: es/pctl/usb persistent events
+ndrm la Cmd37: 0 handles 2E8003
+ndrm la Cmd45: 0 handles 2F0004
+ndrm lu Cmd1000: 0 handles 2F8005
+ok: ndrm persistent events
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and 1 expected unknown

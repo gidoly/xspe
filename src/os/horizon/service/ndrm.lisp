@@ -16,7 +16,7 @@
   (setq *ndrm-la-cmd37-ev* event-max *ndrm-la-cmd45-ev* event-max *ndrm-lu-cmd1000-ev* event-max)
   nil)
 
-(defmacro ndrm-give-event (slot-var)
+(defmacro ndrm-give-event (slot-var out-handle)
   (let ((h (gensym "H")))
     `(progn
        (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
@@ -24,7 +24,7 @@
            rc-out-of-handles
            (let ((,h (event-new-handle ,slot-var)))
              (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles ,h))))))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
 
 (defipc-interface "nn::ndrm::low::detail::INdrmLowAdminInterface" :prefix "si-ndrm-indrmlowad" :services ("ndrm:la") :fallback "stub_ok")
 (defipc-interface "nn::ndrm::low::detail::INdrmLowUserInterface" :prefix "si-ndrm-indrmlowus" :services ("ndrm:lu") :fallback "stub_ok")
@@ -213,9 +213,7 @@
   :args ((in-raw (bytes #x8 8)))
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (ndrm-give-event *ndrm-la-cmd37-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (ndrm-give-event *ndrm-la-cmd37-ev* out-handle0))
 
 (defipc-command "nn::ndrm::low::detail::INdrmLowAdminInterface" 38 "Cmd38"
   :args ((in-raw (bytes #x8 8)))
@@ -257,9 +255,7 @@
   :args ((in-raw (bytes #x8 8)))
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (ndrm-give-event *ndrm-la-cmd45-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (ndrm-give-event *ndrm-la-cmd45-ev* out-handle0))
 
 (defipc-command "nn::ndrm::low::detail::INdrmLowAdminInterface" 46 "Cmd46"
   :args ((in-raw (bytes #x8 8)))
@@ -325,9 +321,7 @@
   :args ((in-raw (bytes #x8 8)))
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (ndrm-give-event *ndrm-lu-cmd1000-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (ndrm-give-event *ndrm-lu-cmd1000-ev* out-handle0))
 
 (defipc-command "nn::ndrm::low::detail::INdrmLowUserInterface" 8000 "Cmd8000"
   rc-ok)

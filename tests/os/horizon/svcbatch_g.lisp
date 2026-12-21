@@ -436,6 +436,17 @@
     (close-all e1 e2 e3 e4 e5 e6 e7))
   (close-all es-s pctl-s usb-pm usb-ob))
 
+(let ((ndrm-a (open-iface "nn::ndrm::low::detail::INdrmLowAdminInterface"))
+      (ndrm-u (open-iface "nn::ndrm::low::detail::INdrmLowUserInterface")))
+  (let ((e1 (ask-h ndrm-a 37 '(0 0) "ndrm la Cmd37"))
+        (e2 (ask-h ndrm-a 45 '(0 0) "ndrm la Cmd45"))
+        (e3 (ask-h ndrm-u 1000 '(0 0) "ndrm lu Cmd1000")))
+    (check "ndrm persistent events"
+           (list (/= e1 0) (/= e2 0) (/= e3 0))
+           '(t t t))
+    (close-all e1 e2 e3))
+  (close-all ndrm-a ndrm-u))
+
 (request 4 4 '(0 0) :pid t)
 (check "sm DetachClient" (ask *sm* "sm DetachClient" 0) 0)
 
