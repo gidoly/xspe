@@ -87,6 +87,13 @@
           (if (= (wr64 (+ info 8)) nrr) 1 0))
   (hk/nnro-unregister-module-info *cpu* info)
   (format t "ro nrr after-unreg state=~D~%" (wr32 info))
+  (format t "ro invalid-addr=(~X ~X ~X ~X ~X ~X)~%"
+          (hk/nnro-register-module-info *cpu* 0 nrr)
+          (hk/nnro-register-module-info *cpu* info 0)
+          (hk/nnro-register-module-info *cpu* info (+ nrr 4))
+          (hk/nnro-load-module *cpu* 0 nro bss #x1000 0)
+          (hk/nnro-load-module *cpu* mod1 0 bss #x1000 0)
+          (hk/nnro-load-module *cpu* mod1 nro 0 #x1000 0))
 
   ;; GetBufferSize & invalid NRO magic
   (build-test-nro nro :sym-name "ro_sym" :sym-val #x200)

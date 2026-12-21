@@ -1,6 +1,7 @@
 ro kind=1
 ro nrr bad=C16 ok=0 state=1 same-nrr=1
 ro nrr after-unreg state=0
+ro invalid-addr=(80216 80216 80216 80216 80216 80216)
 ro bufsz=1000 bad-nro=816
 ro load=(0 0) state=(1 1) sym=(0 1 0 1 0 1 miss=A16)
 ro after-unload state=(0 0)

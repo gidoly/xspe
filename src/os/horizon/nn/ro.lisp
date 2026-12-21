@@ -73,22 +73,23 @@
 (defun nnro-register-impl (info nrr)
   "validate NRR magic/size, reserve a slot, and initialize guest RegistrationInfo -> result"
   (declare (type (unsigned-byte 64) info nrr))
-  (if (/= (wr32 nrr) +ro-nrr-magic+)
-      +ro-not-nrr+
-      (let ((size (wr32 (+ nrr +nrr-size-at+)))
-            (slot (dotimes (i +ro-nrr-max+ +ro-nrr-max+)
-                    (when (= (aref *nnro-nrr-src* i) 0) (return i)))))
-        (declare (type (unsigned-byte 64) size) (type (unsigned-byte 32) slot))
-        (cond ((or (= size 0) (/= (logand size #xFFF) 0)) +ro-invalid-size+)
-              ((= slot +ro-nrr-max+) +ro-max-registration+)
-              (t
-               (setf (aref *nnro-nrr-src* slot) nrr
-                     (aref *nnro-nrr-size* slot) size)
-               (ww32 (+ info +ro-info-state+) 1)
-               (ww64 (+ info +ro-info-nrr+) nrr)
-               (ww64 (+ info +ro-info-node+) (+ info +ro-info-node+))
-               (ww64 (+ info (+ +ro-info-node+ 8)) (+ info +ro-info-node+))
-               0)))))
+  (cond ((or (= info 0) (= nrr 0) (/= (logand nrr #xFFF) 0)) +ro-invalid-address+)
+        ((/= (wr32 nrr) +ro-nrr-magic+) +ro-not-nrr+)
+        (t
+         (let ((size (wr32 (+ nrr +nrr-size-at+)))
+               (slot (dotimes (i +ro-nrr-max+ +ro-nrr-max+)
+                       (when (= (aref *nnro-nrr-src* i) 0) (return i)))))
+           (declare (type (unsigned-byte 64) size) (type (unsigned-byte 32) slot))
+           (cond ((or (= size 0) (/= (logand size #xFFF) 0)) +ro-invalid-size+)
+                 ((= slot +ro-nrr-max+) +ro-max-registration+)
+                 (t
+                  (setf (aref *nnro-nrr-src* slot) nrr
+                        (aref *nnro-nrr-size* slot) size)
+                  (ww32 (+ info +ro-info-state+) 1)
+                  (ww64 (+ info +ro-info-nrr+) nrr)
+                  (ww64 (+ info +ro-info-node+) (+ info +ro-info-node+))
+                  (ww64 (+ info (+ +ro-info-node+ 8)) (+ info +ro-info-node+))
+                  0))))))
 
 (defun nnro-unmap-views (base src size bss bss-size)
   "unmap NRO image and BSS code views, restoring source permissions -> result"
@@ -101,9 +102,9 @@
 (defun nnro-load-impl (module image buffer size)
   "validate NRO at IMAGE, map image+BUFFER as code views, populate Module, register + relocate -> result"
   (declare (type (unsigned-byte 64) module image buffer size))
-  (cond ((/= (logand image #xFFF) 0) +ro-invalid-address+)
+  (cond ((or (= module 0) (= image 0) (/= (logand image #xFFF) 0)) +ro-invalid-address+)
         ((/= (logand size #xFFF) 0) +ro-invalid-size+)
-        ((and (/= size 0) (/= (logand buffer #xFFF) 0)) +ro-invalid-address+)
+        ((and (/= size 0) (or (= buffer 0) (/= (logand buffer #xFFF) 0))) +ro-invalid-address+)
         ((/= (wr32 (+ image +ro-nro-magic-off+)) +ro-nro-magic+) +ro-not-nro+)
         (t
          (let ((nro-size (wr32 (+ image +ro-nro-size+)))
