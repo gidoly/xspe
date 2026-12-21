@@ -1,0 +1,32 @@
+ok AMISC reset values (04/08/0C/10/14/50/54)
+ok ADSP_STATUS is RO
+ok AMC reset value at 08h is Fh
+ok AGIC empty mailbox SPIs 36..39 raised at reset
+ok reset unmapped count is 0
+ok MBOX0 read preserves TAG and payload
+ok MBOX0 TAG=1 sets full SPI 32 and CCPLEX SPI 102
+ok MBOX0..3 all full sets SPIs 32..35 and clears empty SPIs 36..39
+ok clearing MBOX0 keeps CCPLEX SPI 102 asserted while MBOX1..3 full
+ok clearing all mailboxes restores empty SPIs and clears CCPLEX SPI 102
+ok ADSP write to MBOX2 sets full SPI 34 and raises CCPLEX SPI 102
+ok mailboxes unmapped count is 0
+ok SHRD_SMP_STA reset is 0
+ok SHRD_SMP_SET sets bits and reads 0
+ok SHRD_SMP_SET masks to 8 bits
+ok SHRD_SMP_CLR clears bits and reads 0
+ok arbitrated sema: partial grant and contention queueing
+ok arbitrated sema: CPU request queued on ADSP-held bit 1
+ok arbitrated sema: status and request regs are RO
+ok arbitrated sema: CPU PUT hands bit 0 to waiting ADSP and frees bit 2
+ok arbitrated sema: ADSP PUT hands bit 1 to waiting CPU and frees bit 0
+ok semaphores unmapped count is 0
+ok TSC latch holds snapshot across counter advance
+ok TSC and TSC_DEBUG are RO
+ok TSC unmapped count is 0
+ok ARAM aperture byte-lane write matches direct ARAM read
+ok ARAM aperture window switch isolates banks
+ok ARAM aperture switch back preserves first window
+ok soc-reset clears mailboxes, semaphores, TSC latch, and ARAM
+ok ARAM/reset unmapped count is 0
+nx_ape_mbox: all passed
+[exit 0]
