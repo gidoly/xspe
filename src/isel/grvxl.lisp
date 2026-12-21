@@ -1310,7 +1310,7 @@
 
                    (defun ,(s "WINDOW-LOAD64") (x lo-ref hi-ref off-ref)
                      (declare (type ,(s "XL") x) (type u32 lo-ref hi-ref off-ref) (ignorable lo-ref hi-ref off-ref))
-                     ,(if spv-p
+                     ,(if (or spv-p (eq backend :dxil))
                           `(if (= (,(s "DRY") x) 1)
                                (progn (setf (,(s "WIN-USED") x) 1) 1)
                                (+ 1 (grvxl-window-load64 (- lo-ref 1) (- hi-ref 1) (- off-ref 1))))
@@ -1332,7 +1332,7 @@
 
                    (defun ,(s "WINDOW-STORE64") (x lo-ref hi-ref off-ref val-ref)
                      (declare (type ,(s "XL") x) (type u32 lo-ref hi-ref off-ref val-ref) (ignorable lo-ref hi-ref off-ref val-ref))
-                     ,(if spv-p
+                     ,(if (or spv-p (eq backend :dxil))
                           `(if (= (,(s "DRY") x) 1)
                                (progn (setf (,(s "WIN-USED") x) 1) 1)
                                (progn

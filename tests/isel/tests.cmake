@@ -1285,6 +1285,9 @@ add_test(NAME isel_sm53dxil_xl
         -P ${CMAKE_CURRENT_LIST_DIR}/sm53dxilval.cmake)
 xspe_ctil_opts(TESTS isel_sm53dxil_xl OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm53dxil_xl PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_eval_test(isel_dxil_refusals ${sm53dxil_lisp} ${grvdxil_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/dxil_refusals.lisp)
+xspe_ctil_opts(TESTS isel_dxil_refusals OPTS --workers ${XSPE_CTIL_WORKERS})
+set_tests_properties(isel_dxil_refusals PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 # the ROCm host's generated translator (src/isel/grvxl.lisp -> core:grv -> src/isel/grvrdna.lisp)
 # lowered to C: its kernels' sizes and hashes and what it refuses (sm53rx.lisp, sm53rxlow.lisp)
 set(sm53rx_lisp ${sm53rdna_lisp} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp
