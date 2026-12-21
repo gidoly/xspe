@@ -300,6 +300,7 @@
   (gic-reset *gic*)
   (th1x-reset *host1x*)
   (tdc-frame-syncpt-done *dc*)
+  (tdsi-reset *dsi*)
   (tdfll-reset *dfll*)
   (txusb-reset *xusb*)
   (ape-reset)

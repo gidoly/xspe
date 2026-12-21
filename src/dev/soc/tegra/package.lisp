@@ -26,7 +26,7 @@
     #:tegra-dc #:make-tegra-dc #:tdc-read #:tdc-write #:tdc-frame #:tdc-fetch #:tdc-hash
     #:tdc-general-syncpt #:tdc-frame-syncpt #:tdc-frame-syncpt-done #:tdc-spt-n #:+dc-no-syncpt+
     ;; DSI (dsi.lisp)
-    #:tegra-dsi #:make-tegra-dsi #:tdsi-read #:tdsi-write
+    #:tegra-dsi #:make-tegra-dsi #:tdsi-reset #:tdsi-read #:tdsi-write
     ;; SE (se.lisp)
     #:tegra-se #:make-tegra-se #:tse-attach #:tse-reset #:tse-read #:tse-write #:tse-keys #:tse-iova
     ;; TSEC (tsec.lisp)

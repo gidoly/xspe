@@ -1,0 +1,14 @@
+ok DSI reset defaults: HOST_CONTROL, TRIGGER, STATUS, empty RD_DATA
+ok DSI TRIGGER and IMM_BTA self-clear and STATUS reports 3 RX words
+ok DSI GET_DISPLAY_ID reply words match panel 10h 00h 09h and drain RX FIFO
+ok DSI DCS power, mode, format, address, brightness, and long-write CTRLD readback
+ok DSI PERIPH_RESET self-clears, keeps other HOST_CONTROL bits, resets panel state
+ok HOST1X threshold armed below target does not assert status or IRQ
+ok first DC immediate incr advances syncpt 7 to 1 without tripping threshold 2
+ok second DC immediate incr hits threshold 2 and sets status, alias, and INTSTATUS
+ok HOST1X SYNCPT_INTMASK=0 suppresses IRQ while latched status remains
+ok HOST1X SYNCPT_INTMASK=1 reasserts INTSTATUS
+ok HOST1X W1C ack and INT_DISABLE clear status, IRQ, and enable mask
+ok soc-reset restores DSI and HOST1X state
+ok zero unmapped accesses
+[exit 0]
