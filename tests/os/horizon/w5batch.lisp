@@ -632,9 +632,16 @@
   (w5-check "friend GetPlayHistoryStatistics -> 1" (list (ask fr "friend PHStats" 4) (reply32 0)) '(0 1))
   (request 4 2 '())
   (w5-check "friend INotificationService Pop -> #x1E7C" (ask fn "friend Notif Pop" 4) #x1E7C)
+  (request 4 10610 '(0 0 1 0 2 0) :pid t :x (list (list 0 0 0)))
+  (w5-check "friend UpdateUserPresence null buf0 -> ok, len=0"
+            (list (ask fr "friend UpdateUserPresence null" 0) os.horizon.service::*friend-presence-len*)
+            '(0 0))
   (os.horizon.kernel:handle-close fn)
   (os.horizon.kernel:handle-close fr)
-  (os.horizon.kernel:handle-close fcreator))
+  (os.horizon.kernel:handle-close fcreator)
+  (setf (aref os.horizon.service::*friend-ev* 0) 99)
+  (os.horizon.service::friends-reset)
+  (w5-check "friends-reset clears *friend-ev*" (aref os.horizon.service::*friend-ev* 0) 0))
 
 (let* ((wcreator (open-service "wlan:p"))
        (w (ask-h wcreator 0 '() "wlan CreateWirelessCommunicationService"))

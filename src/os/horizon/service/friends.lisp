@@ -50,6 +50,8 @@
           (aref *friend-ph-nsa* i) 0
           (aref *friend-ph-app* i) 0
           (aref *friend-ph-ts* i) 0))
+  (dotimes (i obj-max)
+    (setf (aref *friend-ev* i) 0 (aref *friend-notif-ev* i) 0))
   nil)
 
 (defun friend-blocked-find (nsa-id)
@@ -172,7 +174,7 @@
 (defipc-command "nn::friends::detail::ipc::IFriendService" 10610 "UpdateUserPresence"
   :args ((pid pid) (in-raw (bytes #x10 8)))
   :buffers ((buf0 #x19 u8 769))
-  (let ((n (min buf0-size friend-presence-bytes)))
+  (let ((n (if (= buf0 0) 0 (min buf0-size friend-presence-bytes))))
     (declare (type (unsigned-byte 32) n))
     (setq *friend-presence-active* 1 *friend-presence-len* n)
     (dotimes (i n)
@@ -182,7 +184,7 @@
 (defipc-command "nn::friends::detail::ipc::IFriendService" 10702 "AddPlayHistory"
   :args ((pid pid) (in-raw (bytes #x10 8)))
   :buffers ((buf0 #x19 u8 769) (buf1 #x19 u8 769) (buf2 #x19 u8 769))
-  (friend-ph-add (if (>= buf0-size 8) (wr64 buf0) 0) 0)
+  (friend-ph-add (if (and (/= buf0 0) (>= buf0-size 8)) (wr64 buf0) 0) 0)
   (friend-done self) rc-ok)
 
 (defipc-command "nn::friends::detail::ipc::IFriendService" 11000 "GetProfileImageUrl"

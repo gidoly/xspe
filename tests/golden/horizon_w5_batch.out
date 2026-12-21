@@ -350,6 +350,9 @@ friend PHStats: 0 00000001 00000000 00000000 00000000
 ok: friend GetPlayHistoryStatistics -> 1
 friend Notif Pop: 1E7C
 ok: friend INotificationService Pop -> #x1E7C
+friend UpdateUserPresence null: 0
+ok: friend UpdateUserPresence null buf0 -> ok, len=0
+ok: friends-reset clears *friend-ev*
 sm GetServiceHandle wlan:p: 0
 wlan CreateWirelessCommunicationService: 0 handles 228022
 wlan CreatePrivateWirelessCommunicationService: 0 handles 230023
