@@ -471,6 +471,7 @@ xspe_eval_test(core_fltwide ${XSPE_CORE} ${xspe_tests}/core/fltwide.lisp ${xspe_
 # the i486's 32-bit paging as a guest's table in both forms
 xspe_eval_test(core_pt ${XSPE_CORE} ${xspe_tests}/core/pt.lisp ${xspe_tests}/core/run.lisp)
 xspe_eval_test(core_pt486 ${XSPE_CORE} ${xspe_tests}/core/pt486.lisp ${xspe_tests}/core/run.lisp)
+xspe_eval_test(core_pt_sparse_tlb ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_tlb.lisp ${xspe_tests}/core/run.lisp)
 # BC1, BC2 and BC3 blocks decoded, against the Khronos Data Format spec's equations (src/core/codec/bc.lisp)
 xspe_eval_test(core_bc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/codec/bc.lisp ${xspe_tests}/core/bc.lisp)
 # BC4, BC5, BC6H, BC7 and E5B9G9R9 blocks decoded (src/core/codec/bc.lisp), cross-checked against ScarletNX bcn.c
@@ -1475,6 +1476,7 @@ if(WIN32)
 endif()
 xspe_lower_test(pt ${XSPE_CORE} ${xspe_tests}/core/pt.lisp)
 xspe_lower_test(pt486 ${XSPE_CORE} ${xspe_tests}/core/pt486.lisp)
+xspe_lower_test(pt_sparse_tlb ${XSPE_CORE} ${xspe_tests}/core/pt_sparse_tlb.lisp)
 xspe_lower_test(sextw ${XSPE_CORE} ${xspe_tests}/core/sextw.lisp)
 xspe_lower_test(audrs ${XSPE_CORE} ${xspe_tests}/core/audrs.lisp)
 xspe_lower_test(codec_block ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/codec/bc.lisp ${PROJECT_SOURCE_DIR}/src/core/codec/astc.lisp ${xspe_tests}/core/codec_block.lisp)

@@ -1,0 +1,43 @@
+ok initial tlb empty: 00000000
+ok map page: 00000001
+ok tlb empty before lookup: 00000000
+ok miss populates tlb: 02000123
+ok tlb key populated: 00000101
+ok tlb hit same page: 02000456
+ok tlb hit kind: 00000007
+ok map colliding page: 00000001
+ok map flushed tlb: 00000000
+ok lookup page A: 02000010
+ok lookup colliding page B: 03000020
+ok slot 0 holds B: 00000141
+ok refill page A: 02000030
+ok slot 0 holds A: 00000101
+ok put cleared slot 0: 00000000
+ok after put translate: 04000040
+ok after put kind: 00000005
+ok drop cleared slot 0: 00000000
+ok after drop miss: 0000BEEF
+ok remap page: 00000001
+ok warm before protect: 00000002
+ok protect flushed tlb: 00000000
+ok after protect kind: 0000000B
+ok unmap flushed tlb: 00000000
+ok after unmap miss: 0000BEEF
+ok map 2 pages: 00000001
+ok warm page 1: 06000000
+ok warm page 2: 06001000
+ok tlb has 2 entries: 00000002
+ok reset flushed tlb: 00000000
+ok after reset miss: 0000BEEF
+ok bus fill page 0x20: 00080010
+ok bus warm tlb 0x20: 00080020
+ok bus tlb slot 32: 00000021
+ok bus cached before inv: 00080030
+ok bus single inv cleared slot: 00000000
+ok bus after single inv: 00090030
+ok bus fill page 0x21: 00081000
+ok bus warm tlb 0x21: 00081004
+ok bus tlb slot 33: 00000022
+ok bus full inv flushed tlb: 00000000
+ok bus after full inv: 00091004
+[exit 0]
