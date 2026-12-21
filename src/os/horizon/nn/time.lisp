@@ -254,15 +254,24 @@
 
 (defun nntime-s8 (a) (declare (type (unsigned-byte 64) a)) (sext 8 (wr8 a)))
 
+(defun nntime-days-in-month (y m)
+  "days in Gregorian month M (1..12) of year Y"
+  (declare (type (signed-byte 64) y m))
+  (case m
+    (2 (if (and (= (mod y 4) 0) (or (/= (mod y 100) 0) (= (mod y 400) 0))) 29 28))
+    ((4 6 9 11) 30)
+    (otherwise 31)))
+
 (defun nntime-to-posix-impl (count out max cal offset)
   (declare (type (unsigned-byte 64) count out cal) (type (signed-byte 32) max) (type (signed-byte 64) offset))
-  (if (< max 1)
+  (if (or (= count 0) (= out 0) (= cal 0) (< max 1))
       +nntime-invalid-pointer+
       (let ((y (sext 16 (wr16 cal)))
             (m (nntime-s8 (+ cal 2))) (d (nntime-s8 (+ cal 3)))
             (h (nntime-s8 (+ cal 4))) (mi (nntime-s8 (+ cal 5))) (s (nntime-s8 (+ cal 6))))
         (declare (type (signed-byte 64) y m d h mi s))
-        (if (or (< m 1) (> m 12) (< d 1) (> d 31) (< h 0) (> h 23) (< mi 0) (> mi 59) (< s 0) (> s 59))
+        (if (or (< m 1) (> m 12) (< d 1) (> d (nntime-days-in-month y m))
+                (< h 0) (> h 23) (< mi 0) (> mi 59) (< s 0) (> s 59))
             +nntime-invalid-pointer+
             (let ((tm (- (+ (* (nntime-days-from-civil y m d) 86400) (* h 3600) (* mi 60) s) offset)))
               (declare (type (signed-byte 64) tm))

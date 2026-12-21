@@ -13,4 +13,5 @@ time +10s out=1767225610 steady=10 ts=(1767225610,0) sts=(10,0) ctx-eq-pt=1 set=
 time adj-now=1767225615 std-now=1767225615 span-ok=1 span-ns=5000000000 diff=0
 time tz ver="2021a" dev="UTC" list=(3 "UTC" "Etc/GMT+12" "Etc/GMT+11") rule=(0 7BA74)
 time cal utc=(0 2026-01-01 00 dow=4 doy=0) tz=(0 2025-12-31 19 off=-18000) posix=(0 1767225600 eq=1)
+time posix-val=(70A74 70A74 70A74 70A74 0 0 null=70A74)
 [exit 0]

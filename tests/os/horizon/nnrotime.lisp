@@ -221,4 +221,13 @@
                 (format t "time cal utc=(~X ~D-~2,'0D-~2,'0D ~2,'0D dow=~D doy=~D) tz=(~X ~D-~2,'0D-~2,'0D ~2,'0D off=~D) posix=(~X ~D eq=~D)~%"
                         c-utc u-y u-m u-d u-h u-dow u-doy
                         c-tz t-y t-m t-d t-h t-off
-                        p-tz (wr64 pout) (if (= (wr64 pout) +epoch+) 1 0))))))))))
+                        p-tz (wr64 pout) (if (= (wr64 pout) +epoch+) 1 0))
+                ;; Calendar per-month/leap validation and null-pointer guards in ToPosixTime
+                (flet ((try-date (y m d)
+                         (ww64 cal (logior (ldb (byte 16 0) y) (ash m 16) (ash d 24)))
+                         (hk/nntime-to-posix-time-rule *cpu* cnt pout 1 cal rule)))
+                  (format t "time posix-val=(~X ~X ~X ~X ~X ~X null=~X)~%"
+                          (try-date 2023 2 29) (try-date 1900 2 29)
+                          (try-date 2024 2 30) (try-date 2024 4 31)
+                          (try-date 2024 2 29) (try-date 2000 2 29)
+                          (hk/nntime-to-posix-time-rule *cpu* 0 pout 1 cal rule)))))))))))
