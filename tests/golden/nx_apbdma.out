@@ -1,0 +1,11 @@
+ok APB DMA COMMAND and STATUS zero at reset
+ok ONCE channel 0 starts busy and active
+ok ONCE EOC clears BSY/ENB, sets ISE_EOC, asserts GIC SPI 104 and LIC bank 3 bit 8
+ok W1C clears ISE_EOC, IRQ_STA_CPU, GIC SPI 104, and LIC bank 3 bit 8
+ok ONCE test unmapped count is 0
+ok continuous channel 0 starts busy with PING_PONG_STA=0
+ok first block flips PING_PONG_STA 0 -> 1 and stays busy
+ok second block flips PING_PONG_STA 1 -> 0 and stays busy
+ok ping-pong test unmapped count is 0
+nx_apbdma: all passed
+[exit 0]

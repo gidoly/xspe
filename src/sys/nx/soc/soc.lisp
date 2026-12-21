@@ -389,22 +389,13 @@
 (defparameter *soc-lines* 0)
 
 ;; the APB DMA's 32 channel lines at SPI 104 + n ([FREEBSDDT] tegra210.dtsi, apbdma's interrupts), told to the
-;; GIC when they change
+;; GIC and LIC when they change
 (declaim (type u32 *soc-dma-lines*))
 (defparameter *soc-dma-lines* 0)
 
 ;; T210 HOST1X_SYNCPT_CPU0 IRQ: SPI 65 (GIC IRQ 32 + 65 = 97, UNVERIFIED live boot)
 (declaim (type u8 *soc-host1x-irq*))
 (defparameter *soc-host1x-irq* 0)
-
-(defun soc-dma-lines ()
-  (let ((v (dev-irq *apbdma*)))
-    (unless (= v *soc-dma-lines*)
-      (dotimes (ch 32)
-        (unless (= (ldb (byte 1 ch) v) (ldb (byte 1 ch) *soc-dma-lines*))
-          (gic-spi *gic* (+ 32 104 ch) (ldb (byte 1 ch) v))))
-      (setq *soc-dma-lines* v))
-    nil))
 
 (defmacro soc-line (bit spi level)
   `(let ((l (if (/= 0 ,level) 1 0)))
@@ -549,6 +540,19 @@
 (declaim (type u32 *soc-mc-line* *soc-emc-line*))
 (defparameter *soc-mc-line* 0)
 (defparameter *soc-emc-line* 0)
+
+(defun soc-dma-lines ()
+  "reflect APB DMA channel interrupts (SPI 104..135) to both GIC and T210 LIC/ICTLR (UNVERIFIED live boot)"
+  (let ((v (dev-irq *apbdma*)))
+    (unless (= v *soc-dma-lines*)
+      (dotimes (ch 32)
+        (let ((l (ldb (byte 1 ch) v)))
+          (declare (type u32 l))
+          (unless (= l (ldb (byte 1 ch) *soc-dma-lines*))
+            (lic-set-irq (+ 104 ch) l)
+            (gic-spi *gic* (+ 32 104 ch) l))))
+      (setq *soc-dma-lines* v))
+    nil))
 
 (defun soc-irqs ()
   (soc-pd-alert)
