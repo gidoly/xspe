@@ -300,7 +300,7 @@
         (host-write-string " at ") (host-write-dec x) (host-write-string ",") (host-write-dec y)
         (host-write-string " ")
         (host-write-hex (present:present-sw-surface-pixel (gs attachment 0 address) (wrap 32 (max 0 x)) (wrap 32 (max 0 y))) 8)
-        (unless (= present::*sw-dslot* 16)
+        (unless (= present::*sw-dslot* present::+sw-surfaces+)
           (host-write-string " stored ")
           (host-write-hex (aref present::*sw-depth* (+ (aref present::*sw-sf-base* present::*sw-dslot*)
                                                        (* (wrap 32 (max 0 y)) present::*sw-dwidth*) (wrap 32 (max 0 x)))) 1)

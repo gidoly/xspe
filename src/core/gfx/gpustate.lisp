@@ -910,7 +910,7 @@
 
 ;;; ---- Fast-Clear & Compression Metadata State Machine (Data-Oriented, C99-lowerable) -----------------------
 
-(defconstant +gm-max-surfaces+ 64)
+(defconstant +gm-max-surfaces+ 130)
 (defconstant +gm-max-zbc+ 16)
 
 ;; Surface metadata state codes (0 = invalid/empty slot)
@@ -975,22 +975,22 @@
    :type (simple-array (unsigned-byte 32) (10))))
 
 (defstruct (gpumeta-table (:conc-name gmt-))
-  (state (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (64)))
-  (flags (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (64)))
-  (clear-r (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (64)))
-  (clear-g (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (64)))
-  (clear-b (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (64)))
-  (clear-a (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (64)))
-  (clear-dirty (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (64)))
-  (zbc-idx (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (64)))
+  (state (make-array 130 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (130)))
+  (flags (make-array 130 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (130)))
+  (clear-r (make-array 130 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (130)))
+  (clear-g (make-array 130 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (130)))
+  (clear-b (make-array 130 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (130)))
+  (clear-a (make-array 130 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (130)))
+  (clear-dirty (make-array 130 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (130)))
+  (zbc-idx (make-array 130 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (130)))
   ;; Global ZBC clear table (16 color entries + 16 depth entries)
   (zbc-count 0 :type u32)
   (zbc-r (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -1030,7 +1030,7 @@
         (gmt-zbc-misses tbl) 0
         (gmt-cost-emitted tbl) 0
         (gmt-cost-saved tbl) 0)
-  (dotimes (i 64)
+  (dotimes (i +gm-max-surfaces+)
     (setf (aref (gmt-state tbl) i) +gm-state-invalid+
           (aref (gmt-flags tbl) i) 0
           (aref (gmt-clear-r tbl) i) 0

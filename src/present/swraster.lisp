@@ -64,7 +64,7 @@
 (defconstant +sw-vrec+ 68 "a vertex record: the clip position, 16 varyings")
 (defconstant +sw-color-words+ 67108864 "the colour surfaces' memory: floats, 4 a pixel")
 (defconstant +sw-depth-words+ 8388608 "the depth surfaces' memory: a word a pixel")
-(defconstant +sw-surfaces+ 16)
+(defconstant +sw-surfaces+ 64)
 
 ;;; ---- the formats a target holds --------------------------------------------------------------------
 ;;; Channel c (r g b a) of a colour format: its field's bits and kind, or the constant the format says
@@ -134,8 +134,8 @@
 (defmacro define-sw-surface-slots (&rest specs)
   `(progn
      ,@(loop for (name type) in specs
-             nconc `((declaim (type (simple-array ,type (16)) ,name))
-                     (defvar ,name (make-array 16 :element-type ',type :initial-element 0))))))
+             nconc `((declaim (type (simple-array ,type (,+sw-surfaces+)) ,name))
+                     (defvar ,name (make-array ,+sw-surfaces+ :element-type ',type :initial-element 0))))))
 
 (define-sw-surface-slots
   (*sw-sf-address* u64) (*sw-sf-width* u32) (*sw-sf-height* u32) (*sw-sf-format* u32) (*sw-sf-depth* u8)
@@ -163,20 +163,20 @@
   nil)
 
 (defun sw-surface-find (address width height format depth)
-  "slot holding (ADDRESS, WIDTH, HEIGHT, FORMAT, DEPTH), or 16 when not resident"
+  "slot holding (ADDRESS, WIDTH, HEIGHT, FORMAT, DEPTH), or +SW-SURFACES+ when not resident"
   (declare (type u64 address) (type u32 width height format) (type u8 depth))
-  (dotimes (i 16)
+  (dotimes (i +sw-surfaces+)
     (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-address* i) address) (= (aref *sw-sf-depth* i) depth)
                (= (aref *sw-sf-width* i) width) (= (aref *sw-sf-height* i) height) (= (aref *sw-sf-format* i) format))
       (return-from sw-surface-find i)))
-  16)
+  +sw-surfaces+)
 
 (defun sw-surfaces-forget ()
   "write back every dirty surface and drop all slots so the surface pool is reused from its start"
-  (dotimes (i 16)
+  (dotimes (i +sw-surfaces+)
     (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-dirty* i) 1))
       (sw-write-back-slot i)))
-  (dotimes (i 16)
+  (dotimes (i +sw-surfaces+)
     (when (= (aref *sw-sf-used* i) 1)
       (present-sw-gpu-forget-slot i)
       (setf (aref *sw-sf-used* i) 0 (aref *sw-sf-dirty* i) 0))
@@ -187,13 +187,13 @@
 (defun sw-surface (address width height format depth)
   "the surface of guest ADDRESS, WIDTH x HEIGHT, FORMAT (DEPTH 1: a depth surface) -> its slot, made (its
    pixels 0, or reloaded from guest memory when aliasing an opposite-kind surface at ADDRESS) when there
-   is none of these; 16 when the memory has no room even when emptied"
+   is none of these; +SW-SURFACES+ when the memory has no room even when emptied"
   (declare (type u64 address) (type u32 width height format) (type u8 depth))
   ;; If an opposite-kind surface (colour <-> depth) is resident at ADDRESS, write it back and drop it so
   ;; unified guest VRAM aliasing (e.g. resolving depth+stencil via a colour pass) sees the fresh bytes.
   (let ((aliased 0) (alias-stride 0))
     (declare (type u8 aliased) (type u32 alias-stride))
-    (dotimes (i 16)
+    (dotimes (i +sw-surfaces+)
       (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-address* i) address) (/= (aref *sw-sf-depth* i) depth))
         (setq alias-stride (aref *sw-sf-pitch* i) aliased 1)
         (when (= (aref *sw-sf-dirty* i) 1) (sw-write-back-slot i))
@@ -201,7 +201,7 @@
         (setf (aref *sw-sf-used* i) 0 (aref *sw-sf-dirty* i) 0)))
     (let ((hit (sw-surface-find address width height format depth)))
       (declare (type u8 hit))
-      (when (< hit 16)
+      (when (< hit +sw-surfaces+)
         (when (= aliased 1)
           (present-sw-gpu-forget-slot hit)
           (sw-load-surface-from-guest hit alias-stride))
@@ -210,26 +210,26 @@
         (return-from sw-surface hit)))
     (let ((words (* width height (if (= depth 1) 1 4))) (limit (if (= depth 1) +sw-depth-words+ +sw-color-words+)))
       (declare (type u64 words limit))
-      (when (> words limit) (return-from sw-surface 16))
+      (when (> words limit) (return-from sw-surface +sw-surfaces+))
       ;; the same address in another size or format: write back if dirty and drop
-      (dotimes (i 16)
+      (dotimes (i +sw-surfaces+)
         (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-address* i) address) (= (aref *sw-sf-depth* i) depth))
           (when (= (aref *sw-sf-dirty* i) 1) (sw-write-back-slot i))
           (present-sw-gpu-forget-slot i)
           (setf (aref *sw-sf-used* i) 0 (aref *sw-sf-dirty* i) 0)))
       ;; pick a free slot (preferring one whose existing pool slice fits WORDS) or evict the LRU slot
-      (let ((slot 16) (fit 16))
+      (let ((slot +sw-surfaces+) (fit +sw-surfaces+))
         (declare (type u8 slot fit))
-        (dotimes (i 16)
+        (dotimes (i +sw-surfaces+)
           (when (= (aref *sw-sf-used* i) 0)
-            (when (= slot 16) (setq slot i))
-            (when (and (= fit 16) (= (aref *sw-sf-depth* i) depth) (>= (aref *sw-sf-cap* i) words))
+            (when (= slot +sw-surfaces+) (setq slot i))
+            (when (and (= fit +sw-surfaces+) (= (aref *sw-sf-depth* i) depth) (>= (aref *sw-sf-cap* i) words))
               (setq fit i))))
-        (when (< fit 16) (setq slot fit))
-        (when (= slot 16)
+        (when (< fit +sw-surfaces+) (setq slot fit))
+        (when (= slot +sw-surfaces+)
           (let ((best 0) (best-stamp (aref *sw-sf-stamp* 0)))
             (declare (type u8 best) (type u32 best-stamp))
-            (do ((i 1 (+ i 1))) ((>= i 16))
+            (do ((i 1 (+ i 1))) ((>= i +sw-surfaces+))
               (declare (type u8 i))
               (when (< (aref *sw-sf-stamp* i) best-stamp)
                 (setq best i best-stamp (aref *sw-sf-stamp* i))))
@@ -283,7 +283,7 @@
 (defvar *sw-blend* (make-array 24 :element-type 'u8 :initial-element 0)) ; target t: src-c dst-c op-c src-a dst-a op-a
 (defvar *sw-wmask* (make-array 4 :element-type 'u8 :initial-element 15))
 (defvar *sw-bconst* (make-array 4 :element-type 'single-float :initial-element 0.0))
-(defparameter *sw-dslot* 16)
+(defparameter *sw-dslot* +sw-surfaces+)
 (defparameter *sw-dbits* 0)
 (defparameter *sw-dfloat* 0)
 (defparameter *sw-has-stencil* 0)
@@ -709,7 +709,7 @@
 (defun sw-depth-pass (z front px)
   "the depth and stencil tests of a fragment of depth Z at pixel index PX, their writes -> 1 passed"
   (declare (type single-float z) (type u8 front) (type u32 px))
-  (when (= *sw-dslot* 16) (return-from sw-depth-pass 1))
+  (when (= *sw-dslot* +sw-surfaces+) (return-from sw-depth-pass 1))
   (let* ((at (+ (aref *sw-sf-base* *sw-dslot*) px)) (stored (aref *sw-depth* at)) (q (sw-depth-word z))
          (pass (if (= *sw-depth-test* 0) t
                    (if (= *sw-dfloat* 1)
@@ -993,7 +993,7 @@
         (when (and (/= fmt 0) (/= addr 0))
           (let ((hit (sw-surface-find addr w h fmt 0)))
             (declare (type u8 hit))
-            (if (< hit 16)
+            (if (< hit +sw-surfaces+)
                 (progn (setq *sw-sf-tick* (wrap 32 (+ *sw-sf-tick* 1)))
                        (setf (aref *sw-sf-stamp* hit) *sw-sf-tick*))
                 (setq need-c (+ need-c (* (wrap 64 w) (wrap 64 h) 4))))))))
@@ -1002,7 +1002,7 @@
       (when (and (/= fmt 0) (/= addr 0))
         (let ((hit (sw-surface-find addr w h fmt 1)))
           (declare (type u8 hit))
-          (if (< hit 16)
+          (if (< hit +sw-surfaces+)
               (progn (setq *sw-sf-tick* (wrap 32 (+ *sw-sf-tick* 1)))
                      (setf (aref *sw-sf-stamp* hit) *sw-sf-tick*))
               (setq need-d (+ need-d (* (wrap 64 w) (wrap 64 h))))))))
@@ -1018,7 +1018,7 @@
             (return-from sw-targets 0))
           (let ((slot (sw-surface addr w h fmt 0)))
             (declare (type u8 slot))
-            (when (= slot 16) (sw-refuse +sw-r-size+) (return-from sw-targets 0))
+            (when (= slot +sw-surfaces+) (sw-refuse +sw-r-size+) (return-from sw-targets 0))
             (setf (aref *sw-cslot* n) slot (aref *sw-sf-dirty* slot) 1 (aref *sw-sf-pitch* slot) (gs attachment i pitch))
             (dotimes (c 4) (setf (aref *sw-cchan* (+ (* 4 n) c)) (sw-color-chan fmt c)))
             (setf (aref *sw-blend-on* n) (gs blend i enable) (aref *sw-wmask* n) (gs blend i write-mask)
@@ -1029,7 +1029,7 @@
             (when (and (= (gs blend i enable) 1) (or (> (gs blend i color-op) 4) (> (gs blend i alpha-op) 4)))
               (sw-refuse +sw-r-blend-op+))
             (setq n (+ n 1))))))
-    (setq *sw-ncolor* n *sw-dslot* 16)
+    (setq *sw-ncolor* n *sw-dslot* +sw-surfaces+)
     (let ((fmt (gs depth-target format)) (addr (gs depth-attachment address)))
       (declare (type u32 fmt) (type u64 addr))
       (when (and (/= fmt 0) (/= addr 0))
@@ -1038,7 +1038,7 @@
           (when (= d #xFFFF) (sw-refuse +sw-r-target+) (return-from sw-targets 0))
           (let ((slot (sw-surface addr w h fmt 1)))
             (declare (type u8 slot))
-            (when (= slot 16) (sw-refuse +sw-r-size+) (return-from sw-targets 0))
+            (when (= slot +sw-surfaces+) (sw-refuse +sw-r-size+) (return-from sw-targets 0))
             (setf (aref *sw-sf-pitch* slot) (gs depth-attachment pitch))
             (when (or (= (gs depth write) 1) (= (gs stencil test) 1))
               (setf (aref *sw-sf-dirty* slot) 1))
@@ -1074,7 +1074,7 @@
   "the state's clear event: its rectangle of the colour attachment (its channels) and of the depth and stencil"
   (declare (type gfx gfx))
   (when (or (= (sw-targets gfx) 0) (/= (gs clear layer) 0)) (return-from present-sw-clear nil))
-  (when (and (/= *sw-dslot* 16) (logtest (gs clear aspects) 6))
+  (when (and (/= *sw-dslot* +sw-surfaces+) (logtest (gs clear aspects) 6))
     (setf (aref *sw-sf-dirty* *sw-dslot*) 1))
   (when (= (present-sw-gpu-clear gfx) 1)
     (setq *sw-clears* (wrap 32 (+ *sw-clears* 1)))
@@ -1085,7 +1085,7 @@
     ;; Sync only the active clear target slot(s), leaving unrelated GPU-resident surfaces untouched
     (when (and (logbitp 0 aspects) (< (gs clear attachment) *sw-ncolor*))
       (present-sw-gpu-sync-slot (aref *sw-cslot* (gs clear attachment)) 0))
-    (when (and (/= *sw-dslot* 16) (logtest aspects 6))
+    (when (and (/= *sw-dslot* +sw-surfaces+) (logtest aspects 6))
       (present-sw-gpu-sync-slot *sw-dslot* 1))
     (let ((x1 (min (wrap 32 *sw-dwidth*) (+ x0 (gs clear width))))
           (y1 (min (+ (max 0 (gs pass y)) (gs pass height)) (+ y0 (gs clear height)))))
@@ -1121,7 +1121,7 @@
                         (when (logbitp 1 mask) (setf (aref *sw-color* (+ at 1)) v1))
                         (when (logbitp 2 mask) (setf (aref *sw-color* (+ at 2)) v2))
                         (when (logbitp 3 mask) (setf (aref *sw-color* (+ at 3)) v3))))))))))
-      (when (and (/= *sw-dslot* 16) (logtest aspects 6))
+      (when (and (/= *sw-dslot* +sw-surfaces+) (logtest aspects 6))
         (let ((q (sw-depth-word (gs clear depth))) (s (logand (gs clear stencil) #xFF)) (b (aref *sw-sf-base* *sw-dslot*)))
           (declare (type u32 q b) (type u8 s))
           (do ((y y0 (+ y 1))) ((>= y y1))
@@ -1332,7 +1332,7 @@
 (defun present-sw-surface-pixel (address x y)
   "pixel X Y of the colour surface at guest ADDRESS as #xAABBGGRR (8 bits a channel), 0 for none"
   (declare (type u64 address) (type u32 x y))
-  (dotimes (i 16)
+  (dotimes (i +sw-surfaces+)
     (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-depth* i) 0) (= (aref *sw-sf-address* i) address)
                (< x (aref *sw-sf-width* i)) (< y (aref *sw-sf-height* i)))
       (present-sw-gpu-sync-slot i 0)
@@ -1481,7 +1481,7 @@
 (defun sw-write-back-slot (i)
   "write back dirty surface slot I (colour or depth) to guest memory at its pitch -> 1 written, 0 clean"
   (declare (type u32 i))
-  (when (and (< i 16) (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-dirty* i) 1))
+  (when (and (< i +sw-surfaces+) (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-dirty* i) 1))
     (let ((depth (aref *sw-sf-depth* i)))
       (declare (type u8 depth))
       (when (= depth 0)
@@ -1523,7 +1523,7 @@
   (when (= (present-sw-gpu-write-back address) 1)
     (setq *sw-written-back* (wrap 32 (+ *sw-written-back* 1)))
     (return-from present-sw-write-back 1))
-  (dotimes (i 16)
+  (dotimes (i +sw-surfaces+)
     (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-dirty* i) 1)
                (>= address (aref *sw-sf-address* i))
                (< address (+ (aref *sw-sf-address* i)
@@ -1544,7 +1544,7 @@
   (when (= (present-sw-gpu-flip address width height) 1)
     (setq *sw-flips* (wrap 32 (+ *sw-flips* 1)))
     (return-from present-sw-flip 1))
-  (dotimes (i 16)
+  (dotimes (i +sw-surfaces+)
     (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-depth* i) 0) (= (aref *sw-sf-address* i) address))
       (present-sw-gpu-sync-slot i 0)
       (let ((w (min width (aref *sw-sf-width* i))) (h (min height (aref *sw-sf-height* i)))
