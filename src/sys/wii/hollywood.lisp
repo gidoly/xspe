@@ -60,6 +60,7 @@
 (defconstant +ios-dev-oh0+ 15)
 (defconstant +ios-dev-ssl+ 16)
 (defconstant +ios-dev-wd+ 17)
+(defconstant +ios-dev-kbd+ 18)
 
 (declaim (type u32 *ipc-ppcmsg* *ipc-ppcctrl* *ipc-armmsg* *ipc-armctrl*
                *hw-timer-off* *hw-alarm* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
@@ -178,6 +179,7 @@
         ((ios-path-eq pa "/dev/usb/ven") +ios-dev-usbv5+)
         ((ios-path-eq pa "/dev/usb/hid") +ios-dev-usbv5+)
         ((ios-path-eq pa "/dev/usb/oh0") +ios-dev-oh0+)
+        ((ios-path-eq pa "/dev/usb/kbd") +ios-dev-kbd+)
         (t +ios-dev-none+)))
 
 (defun ios-alloc-fd (kind slot mode)
@@ -368,6 +370,8 @@
      (ios-usb-oh0-ioctl ioctl out-pa out-len))
     (17                                 ; /dev/net/wd/command
      (ios-wd-ioctl ioctl in-pa in-len out-pa out-len))
+    (18                                 ; /dev/usb/kbd
+     (ios-kbd-ioctl ioctl in-pa in-len out-pa out-len))
     (t
      (when (= (logand *ios-said* 2) 0)
        (setq *ios-said* (logior *ios-said* 2))
@@ -460,6 +464,8 @@
            (when (< n #x80000000)
              (setf (aref *ios-fd-pos* fd) (+ (aref *ios-fd-pos* fd) n)))
            n))
+        ((= kind +ios-dev-kbd+)
+         (ios-kbd-read buf len))
         ((/= kind +ios-dev-none+) 0)
         (t +ipc-einval+)))
 

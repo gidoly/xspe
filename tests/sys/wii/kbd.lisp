@@ -1,0 +1,105 @@
+;;;; kbd.lisp - Wii Slice 16 tests: /dev/usb/kbd IOS HLE ring buffer and LED ioctls.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; Status: UNVERIFIED against live Wii titles.
+
+(in-package :sys.gc)
+
+(defun w32 (pa v) (gc-write32 pa v))
+(defun r32 (pa) (gc-read32 pa))
+(defun w8 (pa v) (gc-write8 pa v))
+(defun r8 (pa) (gc-read8 pa))
+
+(defun write-cstr (pa s)
+  (dotimes (i (length s))
+    (w8 (+ pa i) (char-code (char s i))))
+  (w8 (+ pa (length s)) 0))
+
+(defun ipc-ack ()
+  (w32 #x0D000004 #x16)
+  (w32 #x0D000030 +hw-irq-ipc+))
+
+(defun ipc-send (req-pa)
+  (w32 #x0D000000 req-pa)
+  (w32 #x0D000004 #x11))
+
+(defun ipc-sync (req-pa)
+  (ipc-send req-pa)
+  (let ((res (r32 (+ req-pa 4))))
+    (ipc-ack)
+    res))
+
+(defun ipc-open (req-pa path-pa path mode)
+  (write-cstr path-pa path)
+  (w32 req-pa 1)
+  (w32 (+ req-pa 4) #xFFFFFFFF)
+  (w32 (+ req-pa 8) 0)
+  (w32 (+ req-pa 12) path-pa)
+  (w32 (+ req-pa 16) mode)
+  (ipc-sync req-pa))
+
+(defun ipc-close (req-pa fd)
+  (w32 req-pa 2)
+  (w32 (+ req-pa 4) #xFFFFFFFF)
+  (w32 (+ req-pa 8) fd)
+  (ipc-sync req-pa))
+
+(defun ipc-read (req-pa fd buf-pa len)
+  (w32 req-pa 3)
+  (w32 (+ req-pa 4) #xFFFFFFFF)
+  (w32 (+ req-pa 8) fd)
+  (w32 (+ req-pa 12) buf-pa)
+  (w32 (+ req-pa 16) len)
+  (ipc-sync req-pa))
+
+(defun ipc-ioctl (req-pa fd ioctl in-pa in-len out-pa out-len)
+  (w32 req-pa 6)
+  (w32 (+ req-pa 4) #xFFFFFFFF)
+  (w32 (+ req-pa 8) fd)
+  (w32 (+ req-pa 12) ioctl)
+  (w32 (+ req-pa 16) in-pa)
+  (w32 (+ req-pa 20) in-len)
+  (w32 (+ req-pa 24) out-pa)
+  (w32 (+ req-pa 28) out-len)
+  (ipc-sync req-pa))
+
+(gc-reset)
+(dol-boot)
+(w32 #x0D000034 +hw-irq-ipc+)
+(w32 #x0D000004 #x10)
+
+(let ((req #x10001000)
+      (path #x10001100)
+      (inbuf #x10001200)
+      (outbuf #x10001300))
+  (let ((fd (ipc-open req path "/dev/usb/kbd" 0)))
+    (format t "kbd-open: fd ~D~%" fd)
+    ;; Empty non-blocking read zeroes 16 bytes and returns 0
+    (dotimes (i 16) (w8 (+ outbuf i) #xAA))
+    (let ((r-empty (ipc-read req fd outbuf 16))
+          (b0 (r8 outbuf)))
+      (format t "kbd-empty: ret ~D b0 ~D~%" r-empty b0))
+    ;; Short read (< 16 bytes) returns IPC_EINVAL
+    (let ((r-short (ipc-read req fd outbuf 8)))
+      (format t "kbd-short: ret ~8,'0X~%" r-short))
+    ;; Push attach, Shift+A+B press, A release
+    (let ((p0 (ios-kbd-push-event 0 0 0 0))
+          (p1 (ios-kbd-push-event 2 #x02 #x04 #x05))
+          (p2 (ios-kbd-push-event 3 0 #x04 0)))
+      (format t "kbd-push: ~D/~D/~D~%" p0 p1 p2))
+    ;; Dequeue and decode all 3 16-byte events
+    (dotimes (idx 3)
+      (let ((n (ipc-read req fd outbuf 16)))
+        (format t "kbd-msg~D: ret ~D type ~D id ~D mods ~D keys ~D/~D/~D~%"
+                idx n (r32 outbuf) (r32 (+ outbuf 4))
+                (r8 (+ outbuf 8)) (r8 (+ outbuf 10))
+                (r8 (+ outbuf 11)) (r8 (+ outbuf 12)))))
+    ;; Set / get LEDs ioctls (0x00 / 0x01)
+    (w8 inbuf #x05)
+    (w8 outbuf #xFF)
+    (let* ((r-set (ipc-ioctl req fd #x00 inbuf 1 0 0))
+           (r-get (ipc-ioctl req fd #x01 0 0 outbuf 1))
+           (leds (r8 outbuf)))
+      (format t "kbd-led: set ~D get ~D val ~D~%" r-set r-get leds))
+    (format t "kbd-close: ~D~%" (ipc-close req fd))))
+
+(format t "kbd-done: unknown ~D unmapped ~D~%" *io-unknown-count* *gc-unmapped*)

@@ -1,0 +1,11 @@
+kbd-open: fd 0
+kbd-empty: ret 0 b0 0
+kbd-short: ret FFFFFC07
+kbd-push: 1/1/1
+kbd-msg0: ret 16 type 0 id 0 mods 0 keys 0/0/0
+kbd-msg1: ret 16 type 2 id 0 mods 2 keys 4/5/0
+kbd-msg2: ret 16 type 3 id 0 mods 0 keys 4/0/0
+kbd-led: set 0 get 0 val 5
+kbd-close: 0
+kbd-done: unknown 0 unmapped 0
+[exit 0]

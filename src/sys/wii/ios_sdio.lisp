@@ -10,6 +10,7 @@
 ;;;;   - /dev/usb/ven and /dev/usb/hid minimal USBv5 stubs (GETVERSION = 00050001h,
 ;;;;     GETDEVICECHANGE deferred via +IPC-PENDING+, SHUTDOWN = 0)
 ;;;;   - /dev/usb/oh0 minimal USBv0 hub stub (GETDEVLIST = 0 devices, GETRHPORTSTATUS = 0)
+;;;;   - /dev/usb/kbd 16-slot ring buffer of 16-byte keyboard_event messages (UNVERIFIED live)
 
 (in-package :sys.gc)
 
@@ -17,17 +18,28 @@
 (defconstant +sdio-status-no-card+ #x00000002)  ; SDIO_STATUS_CARD_NOT_INSERTED (bit 1 = no card, bit 0 = 0)
 (defconstant +usbv5-version+ #x00050001)        ; IOS58 USBv5 version
 
-(declaim (type (simple-array u8 (256)) *sdio-hcreg*)
-         (type u32 *sdio-clk* *sdio-bus-width*))
+(declaim (type (simple-array u8 (256)) *sdio-hcreg* *kbd-q*)
+         (type u32 *sdio-clk* *sdio-bus-width*
+               *kbd-q-head* *kbd-q-tail* *kbd-q-count*)
+         (type u8 *kbd-leds*))
 
 (defparameter *sdio-hcreg* (make-array 256 :element-type 'u8 :initial-element 0))
 (defparameter *sdio-clk* 0)
 (defparameter *sdio-bus-width* 0)
+(defparameter *kbd-q* (make-array 256 :element-type 'u8 :initial-element 0))
+(defparameter *kbd-q-head* 0)
+(defparameter *kbd-q-tail* 0)
+(defparameter *kbd-q-count* 0)
+(defparameter *kbd-leds* 0)
 
 (defun ios-sdio-reset ()
-  "reset SDHC host controller registers and clock/bus-width state"
-  (dotimes (i 256) (setf (aref *sdio-hcreg* i) 0))
-  (setq *sdio-clk* 0 *sdio-bus-width* 0)
+  "reset SDHC host controller registers, clock/bus-width state, and /dev/usb/kbd queue"
+  (dotimes (i 256)
+    (setf (aref *sdio-hcreg* i) 0
+          (aref *kbd-q* i) 0))
+  (setq *sdio-clk* 0 *sdio-bus-width* 0
+        *kbd-q-head* 0 *kbd-q-tail* 0 *kbd-q-count* 0
+        *kbd-leds* 0)
   nil)
 
 (defun sdio-hcreg-write (reg width val)
@@ -170,3 +182,71 @@
                     ((>= out1-len 1) (gc-write8 out1-pa 0))))))
         +ipc-ok+)
       +ipc-einval+))
+
+;;; /dev/usb/kbd HLE (16-slot ring buffer of 16-byte keyboard_event messages; UNVERIFIED live).
+;;; Message layout (16 bytes BE):
+;;;   [0..3]  msg_type (0=attach, 1=detach, 2=key press, 3=key release)
+;;;   [4..7]  kbd_id / unknown (0)
+;;;   [8]     modifiers (u8)
+;;;   [9]     reserved (0)
+;;;   [10..15] up to 6 USB HID keycodes (u8 each)
+
+(defun ios-kbd-push-event (msg-type mods k0 k1)
+  "push a 16-byte /dev/usb/kbd message into *KBD-Q*; returns 1 if queued, 0 if full"
+  (declare (type u32 msg-type) (type u8 mods k0 k1))
+  (if (< *kbd-q-count* 16)
+      (let ((base (ash *kbd-q-tail* 4)))
+        (declare (type u32 base))
+        (setf (aref *kbd-q* base) (logand (ash msg-type -24) #xFF)
+              (aref *kbd-q* (+ base 1)) (logand (ash msg-type -16) #xFF)
+              (aref *kbd-q* (+ base 2)) (logand (ash msg-type -8) #xFF)
+              (aref *kbd-q* (+ base 3)) (logand msg-type #xFF)
+              (aref *kbd-q* (+ base 4)) 0
+              (aref *kbd-q* (+ base 5)) 0
+              (aref *kbd-q* (+ base 6)) 0
+              (aref *kbd-q* (+ base 7)) 0
+              (aref *kbd-q* (+ base 8)) (logand mods #xFF)
+              (aref *kbd-q* (+ base 9)) 0
+              (aref *kbd-q* (+ base 10)) (logand k0 #xFF)
+              (aref *kbd-q* (+ base 11)) (logand k1 #xFF)
+              (aref *kbd-q* (+ base 12)) 0
+              (aref *kbd-q* (+ base 13)) 0
+              (aref *kbd-q* (+ base 14)) 0
+              (aref *kbd-q* (+ base 15)) 0)
+        (setq *kbd-q-tail* (logand (+ *kbd-q-tail* 1) 15)
+              *kbd-q-count* (+ *kbd-q-count* 1))
+        1)
+      0))
+
+(defun ios-kbd-read (buf-pa len)
+  "IOS_Read handler for /dev/usb/kbd (16-byte non-blocking event dequeue)"
+  (declare (type u32 buf-pa len))
+  (cond ((< len 16) +ipc-einval+)
+        ((> *kbd-q-count* 0)
+         (let ((base (ash *kbd-q-head* 4)))
+           (declare (type u32 base))
+           (when (/= buf-pa 0)
+             (dotimes (i 16)
+               (gc-write8 (+ buf-pa i) (aref *kbd-q* (+ base i)))))
+           (setq *kbd-q-head* (logand (+ *kbd-q-head* 1) 15)
+                 *kbd-q-count* (- *kbd-q-count* 1))
+           16))
+        (t
+         (when (/= buf-pa 0)
+           (dotimes (i 16)
+             (gc-write8 (+ buf-pa i) 0)))
+         0)))
+
+(defun ios-kbd-ioctl (cmd in-pa in-len out-pa out-len)
+  "IOS_Ioctl handler for /dev/usb/kbd (0x00 set LEDs, 0x01 get LEDs)"
+  (declare (type u32 cmd in-pa in-len out-pa out-len))
+  (case cmd
+    (#x00                               ; set LEDs
+     (when (and (/= in-pa 0) (>= in-len 1))
+       (setq *kbd-leds* (logand (gc-read8 in-pa) #xFF)))
+     0)
+    (#x01                               ; get LEDs
+     (when (and (/= out-pa 0) (>= out-len 1))
+       (gc-write8 out-pa *kbd-leds*))
+     0)
+    (t 0)))
