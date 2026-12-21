@@ -1,0 +1,8 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok core 0 dropped from EL3 to EL1 via ERET
+ok core 0 enabled EL1 stage-1 MMU with TTBR0_EL1=0x80000000
+ok DRAM write/read via identity VA and aliased VA succeeded
+ok no unmapped SoC accesses
+nx_ccplex_el1_mmu: all passed
+[exit 0]
