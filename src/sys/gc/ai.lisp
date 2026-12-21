@@ -75,7 +75,7 @@
        (ai-schedule)
        (ai-update-interrupts)))
     (#x04 (setq *aivr* v))
-    (#x08 (setq *aiscnt* v *ai-start* *now*) (ai-schedule))
+    (#x08 nil)
     (#x0C (setq *aiit* v) (ai-schedule))
     (t (io-unknown +dev-ai+ off 32 1 v)))
   nil)

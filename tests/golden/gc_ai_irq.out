@@ -1,0 +1,7 @@
+ai-rst: cr=00000000 vr=00000000 sc=00000000 it=00000000 pi=0
+ai-rw: vr=00003456 it=000012C0 cr=00000056 sc-ro=0
+ai-vld: cr=00000017 sc=4800 pi=0
+ai-irq: cr0=00000003 sc0=0 cr1=0000000B sc1=4800 pi=0/1/0 cr2=0000000F cr3=00000007
+ai-32k: cr=00000041 sc=3200 stop=3200
+err: unmapped=0 unknown=0
+[exit 0]
