@@ -37,6 +37,7 @@
 (defconstant +hw-irq-ipc+ #x40000000)   ; bit 30 of HW_PPCIRQFLAG/MASK: IPC interrupt
 (defconstant +hw-timer-div+ 384)        ; 729 MHz / 384 = 243 MHz / 128 (~1.8984375 MHz)
 (defconstant +ios-max-fds+ 32)
+(defconstant +ipc-reply-q-size+ 16)
 
 ;; IOS device kinds held in *IOS-FD-KIND* (0 = closed)
 (defconstant +ios-dev-none+ 0)
@@ -46,18 +47,18 @@
 (defconstant +ios-dev-di+ 4)
 (defconstant +ios-dev-sha+ 5)
 (defconstant +ios-dev-aes+ 6)
-
-;; IOS status codes (signed 32-bit values in u32)
-(defconstant +ipc-enoent+ #xFFFFFFFA)   ; -6
-(defconstant +ipc-einval+ #xFFFFFC07)   ; -1017
-(defconstant +fs-enoent+ #xFFFFFF96)    ; -106
+(defconstant +ios-dev-nand-file+ 7)
+(defconstant +ios-dev-bt-usb+ 8)
+(defconstant +ios-dev-stm-ev+ 9)
 
 (declaim (type u32 *ipc-ppcmsg* *ipc-ppcctrl* *ipc-armmsg* *ipc-armctrl*
                *hw-alarm* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
                *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-ahbprot* *hw-resets*
-               *ipc-requests* *ios-said*)
-         (type (simple-array u32 (16)) *hw-gpio*)
-         (type (simple-array u8 (32)) *ios-fd-kind*))
+               *ipc-requests* *ios-said*
+               *ipc-reply-head* *ipc-reply-tail* *ipc-reply-count*)
+         (type (simple-array u32 (16)) *hw-gpio* *ipc-reply-q*)
+         (type (simple-array u8 (32)) *ios-fd-kind* *ios-fd-mode*)
+         (type (simple-array u32 (32)) *ios-fd-slot* *ios-fd-pos*))
 
 (defparameter *ipc-ppcmsg* 0)
 (defparameter *ipc-ppcctrl* 0)
@@ -72,8 +73,15 @@
 (defparameter *hw-resets* #xFFFFFFFF)
 (defparameter *ipc-requests* 0)
 (defparameter *ios-said* 0)
+(defparameter *ipc-reply-head* 0)
+(defparameter *ipc-reply-tail* 0)
+(defparameter *ipc-reply-count* 0)
 (defparameter *hw-gpio* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *ipc-reply-q* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *ios-fd-kind* (make-array 32 :element-type 'u8 :initial-element 0))
+(defparameter *ios-fd-mode* (make-array 32 :element-type 'u8 :initial-element 0))
+(defparameter *ios-fd-slot* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *ios-fd-pos* (make-array 32 :element-type 'u32 :initial-element 0))
 
 (defun hw-update-irqs ()
   "drive PI +INT-ACR+ from HW_PPCIRQFLAG & HW_PPCIRQMASK"
@@ -81,14 +89,24 @@
   nil)
 
 (defun hw-reset ()
-  "power-on state of Hollywood registers and IOS file descriptors"
+  "power-on state of Hollywood registers, IPC reply queue and IOS modules"
   (setq *ipc-ppcmsg* 0 *ipc-ppcctrl* 0 *ipc-armmsg* 0 *ipc-armctrl* 0
         *hw-alarm* 0 *hw-ppc-irq-flag* 0 *hw-ppc-irq-mask* 0
         *hw-arm-irq-flag* 0 *hw-arm-irq-mask* 0
         *hw-ahbprot* #xFFFFFFFF *hw-resets* #xFFFFFFFF
-        *ipc-requests* 0 *ios-said* 0)
-  (dotimes (i 16) (setf (aref *hw-gpio* i) 0))
-  (dotimes (i +ios-max-fds+) (setf (aref *ios-fd-kind* i) +ios-dev-none+))
+        *ipc-requests* 0 *ios-said* 0
+        *ipc-reply-head* 0 *ipc-reply-tail* 0 *ipc-reply-count* 0)
+  (dotimes (i 16)
+    (setf (aref *hw-gpio* i) 0
+          (aref *ipc-reply-q* i) 0))
+  (dotimes (i +ios-max-fds+)
+    (setf (aref *ios-fd-kind* i) +ios-dev-none+
+          (aref *ios-fd-mode* i) 0
+          (aref *ios-fd-slot* i) 0
+          (aref *ios-fd-pos* i) 0))
+  (ios-fs-reset)
+  (ios-es-reset)
+  (ios-bt-reset)
   (hw-update-irqs)
   nil)
 
@@ -103,41 +121,73 @@
                     collect `(= (gc-read8 (+ ,a ,i)) ,(char-code (char s i))))
             (= (gc-read8 (+ ,a ,(length s))) 0)))))
 
+(defun ios-path-dev-p (pa)
+  "1 if NUL-terminated path at PA begins with \"/dev/\", else 0"
+  (declare (type u32 pa))
+  (if (and (= (gc-read8 pa) 47)
+           (= (gc-read8 (+ pa 1)) 100)
+           (= (gc-read8 (+ pa 2)) 101)
+           (= (gc-read8 (+ pa 3)) 118)
+           (= (gc-read8 (+ pa 4)) 47))
+      1
+      0))
+
 (defun ios-classify-path (pa)
-  "IOS device kind for the NUL-terminated path at physical PA, or +IOS-DEV-NONE+"
+  "IOS device kind for the NUL-terminated /dev/* path at physical PA, or +IOS-DEV-NONE+"
   (declare (type u32 pa))
   (cond ((ios-path-eq pa "/dev/es") +ios-dev-es+)
         ((ios-path-eq pa "/dev/stm/immediate") +ios-dev-stm+)
-        ((ios-path-eq pa "/dev/stm/eventhook") +ios-dev-stm+)
+        ((ios-path-eq pa "/dev/stm/eventhook") +ios-dev-stm-ev+)
         ((ios-path-eq pa "/dev/fs") +ios-dev-fs+)
         ((ios-path-eq pa "/dev/di") +ios-dev-di+)
         ((ios-path-eq pa "/dev/sha") +ios-dev-sha+)
         ((ios-path-eq pa "/dev/aes") +ios-dev-aes+)
+        ((ios-path-eq pa "/dev/usb/oh1/57e/305") +ios-dev-bt-usb+)
         (t +ios-dev-none+)))
 
-(defun ios-open (path-pa)
-  "allocate an IOS file descriptor for PATH-PA -> fd (>= 0) or +IPC-ENOENT+"
-  (declare (type u32 path-pa))
-  (let ((kind (ios-classify-path path-pa)))
-    (declare (type u8 kind))
-    (if (= kind +ios-dev-none+)
-        (progn
-          (when (= (logand *ios-said* 1) 0)
-            (setq *ios-said* (logior *ios-said* 1))
-            (say 1 "wii: IOS_OPEN for an unimplemented device at " (hex path-pa 8) " returns IPC_ENOENT (-6)"))
-          +ipc-enoent+)
-        (let ((found #xFFFFFFFF))
-          (declare (type u32 found))
-          (dotimes (i +ios-max-fds+)
-            (when (and (= found #xFFFFFFFF) (= (aref *ios-fd-kind* i) +ios-dev-none+))
-              (setf (aref *ios-fd-kind* i) kind)
-              (setq found i)))
-          (if (= found #xFFFFFFFF) +ipc-enoent+ found)))))
+(defun ios-alloc-fd (kind slot mode)
+  (declare (type u8 kind mode) (type u32 slot))
+  (let ((found #xFFFFFFFF))
+    (declare (type u32 found))
+    (dotimes (i +ios-max-fds+)
+      (when (and (= found #xFFFFFFFF) (= (aref *ios-fd-kind* i) +ios-dev-none+))
+        (setf (aref *ios-fd-kind* i) kind
+              (aref *ios-fd-slot* i) slot
+              (aref *ios-fd-pos* i) 0
+              (aref *ios-fd-mode* i) mode)
+        (setq found i)))
+    (if (= found #xFFFFFFFF) +ipc-enoent+ found)))
+
+(defun ios-open (path-pa mode)
+  "allocate an IOS file descriptor for PATH-PA -> fd (>= 0), +FS-ENOENT+ or +IPC-ENOENT+"
+  (declare (type u32 path-pa mode))
+  (if (= (ios-path-dev-p path-pa) 1)
+      (let ((kind (ios-classify-path path-pa)))
+        (declare (type u8 kind))
+        (if (= kind +ios-dev-none+)
+            (progn
+              (when (= (logand *ios-said* 1) 0)
+                (setq *ios-said* (logior *ios-said* 1))
+                (say 1 "wii: IOS_OPEN for an unimplemented device at " (hex path-pa 8) " returns IPC_ENOENT (-6)"))
+              +ipc-enoent+)
+            (ios-alloc-fd kind 0 (logand mode #xFF))))
+      (if (= (gc-read8 path-pa) 47)
+          (let ((slot (ios-fs-open-file path-pa)))
+            (declare (type u32 slot))
+            (if (= slot #xFFFFFFFF)
+                +fs-enoent+
+                (ios-alloc-fd +ios-dev-nand-file+ slot (logand mode #xFF))))
+          +ipc-enoent+)))
 
 (defun ios-close (fd)
   (declare (type u32 fd))
   (if (and (< fd +ios-max-fds+) (/= (aref *ios-fd-kind* fd) +ios-dev-none+))
-      (progn (setf (aref *ios-fd-kind* fd) +ios-dev-none+) 0)
+      (progn
+        (setf (aref *ios-fd-kind* fd) +ios-dev-none+
+              (aref *ios-fd-slot* fd) 0
+              (aref *ios-fd-pos* fd) 0
+              (aref *ios-fd-mode* fd) 0)
+        0)
       +ipc-einval+))
 
 (defun ios-handle-di-ioctl (ioctl in-pa in-len out-pa out-len)
@@ -217,93 +267,82 @@
        (say 1 "wii: /dev/di IOS_IOCTL " (hex ioctl 4) " is not implemented"))
      +ipc-einval+)))
 
-(defun ios-handle-ioctl (kind ioctl in-pa in-len out-pa out-len)
-  "minimal IOS_IOCTL handler for device KIND"
-  (declare (type u8 kind) (type u32 ioctl in-pa in-len out-pa out-len))
+(defun ios-handle-ioctl (fd kind ioctl in-pa in-len out-pa out-len)
+  "IOS_IOCTL handler for device KIND"
+  (declare (type u32 fd ioctl in-pa in-len out-pa out-len) (type u8 kind))
   (case kind
-    (2                                  ; /dev/stm/*
+    (2                                  ; /dev/stm/immediate
      (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
      0)
     (3                                  ; /dev/fs
-     +fs-enoent+)
+     (ios-fs-ioctl ioctl in-pa in-len out-pa out-len))
     (4                                  ; /dev/di
      (ios-handle-di-ioctl ioctl in-pa in-len out-pa out-len))
+    (7                                  ; virtual NAND file FD
+     (ios-fs-file-ioctl (aref *ios-fd-slot* fd) (aref *ios-fd-pos* fd) ioctl out-pa out-len))
+    (9                                  ; /dev/stm/eventhook
+     (if (= ioctl #x1000)
+         +ipc-pending+
+         (progn
+           (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+           0)))
     (t
      (when (= (logand *ios-said* 2) 0)
        (setq *ios-said* (logior *ios-said* 2))
        (say 1 "wii: IOS_IOCTL " (hex ioctl 4) " on device kind " (udec kind) " is not implemented"))
      +ipc-einval+)))
 
-(defun ios-handle-ioctlv (kind ioctl in-cnt out-cnt vec-pa)
-  "minimal IOS_IOCTLV handler for device KIND"
-  (declare (type u8 kind) (type u32 ioctl in-cnt out-cnt vec-pa))
-  (let* ((out0-off (* 8 in-cnt))
-         (out0-pa (if (> out-cnt 0) (gc-read32 (+ vec-pa out0-off)) 0))
-         (out0-len (if (> out-cnt 0) (gc-read32 (+ vec-pa out0-off 4)) 0)))
-    (declare (type u32 out0-off out0-pa out0-len))
-    (case kind
-      (1                                ; /dev/es
-       (cond ((= ioctl #x07)            ; ES_GETDEVICEID
-              (if (and (> out-cnt 0) (>= out0-len 4))
-                  (progn (gc-write32 out0-pa #x04000001) 0)
-                  +ipc-einval+))
-             ((= ioctl #x08)            ; ES_GETNUMSHAREDCONTENTS
-              (if (and (> out-cnt 0) (>= out0-len 4))
-                  (progn (gc-write32 out0-pa 0) 0)
-                  +ipc-einval+))
-             ((= ioctl #x12)            ; ES_GETNUMTICKETVIEWS
-              (if (and (> out-cnt 0) (>= out0-len 4))
-                  (progn (gc-write32 out0-pa 0) 0)
-                  +ipc-einval+))
-             ((= ioctl #x20)            ; ES_GETTITLEID
-              (if (and (> out-cnt 0) (>= out0-len 8))
-                  (progn (gc-write32 out0-pa *wii-title-id-hi*)
-                         (gc-write32 (+ out0-pa 4) *wii-title-id-lo*)
-                         0)
-                  +ipc-einval+))
-             (t
-              (when (= (logand *ios-said* 4) 0)
-                (setq *ios-said* (logior *ios-said* 4))
-                (say 1 "wii: /dev/es IOS_IOCTLV " (hex ioctl 4) " is not implemented"))
-              +ipc-einval+)))
-      (3 +fs-enoent+)
-      (4                                ; /dev/di
-       (if (and (= ioctl #x8B) (> in-cnt 0))  ; DVDLowOpenPartition
-           (let* ((in0-pa (gc-read32 vec-pa))
-                  (in0-len (gc-read32 (+ vec-pa 4))))
-             (declare (type u32 in0-pa in0-len))
-             (if (and (/= in0-pa 0) (>= in0-len 8))
-                 (let ((part-off (ash (the u64 (gc-read32 (+ in0-pa 4))) 2)))
-                   (declare (type u64 part-off))
-                   (if (= (wii-open-partition part-off) 0)
-                       (progn
-                         (when (and (> out-cnt 0) (/= out0-pa 0) (> out0-len 0) (> *wii-part-tmd-size* 0))
-                           (let ((n (min out0-len *wii-part-tmd-size*)))
-                             (declare (type u32 n))
-                             (di-dma-read *wii-part-tmd-off* out0-pa n)))
-                         (when (> out-cnt 1)
-                           (let* ((out1-off (* 8 (+ in-cnt 1)))
-                                  (out1-pa (gc-read32 (+ vec-pa out1-off)))
-                                  (out1-len (gc-read32 (+ vec-pa out1-off 4))))
-                             (declare (type u32 out1-off out1-pa out1-len))
-                             (when (and (/= out1-pa 0) (>= out1-len 4))
-                               (gc-write32 out1-pa 0))))
-                         (setq *di-error* +di-err-none+)
-                         1)
-                       (progn
-                         (setq *di-error* +di-err-out-of-range+)
-                         2)))
-                 +ipc-einval+))
-           (progn
-             (when (= (logand *ios-said* 4) 0)
-               (setq *ios-said* (logior *ios-said* 4))
-               (say 1 "wii: /dev/di IOS_IOCTLV " (hex ioctl 4) " is not implemented"))
-             +ipc-einval+)))
-      (t
-       (when (= (logand *ios-said* 4) 0)
-         (setq *ios-said* (logior *ios-said* 4))
-         (say 1 "wii: IOS_IOCTLV " (hex ioctl 4) " on device kind " (udec kind) " is not implemented"))
-       +ipc-einval+))))
+(defun ios-handle-di-ioctlv (ioctl in-cnt out-cnt vec-pa)
+  "IOS_IOCTLV handler for /dev/di (DVDLowOpenPartition)"
+  (declare (type u32 ioctl in-cnt out-cnt vec-pa))
+  (if (and (= ioctl #x8B) (> in-cnt 0))  ; DVDLowOpenPartition
+      (let* ((in0-pa (gc-read32 vec-pa))
+             (in0-len (gc-read32 (+ vec-pa 4)))
+             (out0-off (* 8 in-cnt))
+             (out0-pa (if (> out-cnt 0) (gc-read32 (+ vec-pa out0-off)) 0))
+             (out0-len (if (> out-cnt 0) (gc-read32 (+ vec-pa out0-off 4)) 0)))
+        (declare (type u32 in0-pa in0-len out0-off out0-pa out0-len))
+        (if (and (/= in0-pa 0) (>= in0-len 8))
+            (let ((part-off (ash (the u64 (gc-read32 (+ in0-pa 4))) 2)))
+              (declare (type u64 part-off))
+              (if (= (wii-open-partition part-off) 0)
+                  (progn
+                    (when (and (> out-cnt 0) (/= out0-pa 0) (> out0-len 0) (> *wii-part-tmd-size* 0))
+                      (let ((n (min out0-len *wii-part-tmd-size*)))
+                        (declare (type u32 n))
+                        (di-dma-read *wii-part-tmd-off* out0-pa n)))
+                    (when (> out-cnt 1)
+                      (let* ((out1-off (* 8 (+ in-cnt 1)))
+                             (out1-pa (gc-read32 (+ vec-pa out1-off)))
+                             (out1-len (gc-read32 (+ vec-pa out1-off 4))))
+                        (declare (type u32 out1-off out1-pa out1-len))
+                        (when (and (/= out1-pa 0) (>= out1-len 4))
+                          (gc-write32 out1-pa 0))))
+                    (setq *di-error* +di-err-none+)
+                    1)
+                  (progn
+                    (setq *di-error* +di-err-out-of-range+)
+                    2)))
+            +ipc-einval+))
+      (progn
+        (when (= (logand *ios-said* 4) 0)
+          (setq *ios-said* (logior *ios-said* 4))
+          (say 1 "wii: /dev/di IOS_IOCTLV " (hex ioctl 4) " is not implemented"))
+        +ipc-einval+)))
+
+(defun ios-handle-ioctlv (req-pa kind ioctl in-cnt out-cnt vec-pa)
+  "IOS_IOCTLV handler for device KIND"
+  (declare (type u8 kind) (type u32 req-pa ioctl in-cnt out-cnt vec-pa))
+  (case kind
+    (1 (ios-es-ioctlv ioctl in-cnt out-cnt vec-pa))
+    (3 (ios-fs-ioctlv ioctl in-cnt out-cnt vec-pa))
+    (4 (ios-handle-di-ioctlv ioctl in-cnt out-cnt vec-pa))
+    (8 (ios-bt-ioctlv req-pa ioctl in-cnt out-cnt vec-pa))
+    (t
+     (when (= (logand *ios-said* 4) 0)
+       (setq *ios-said* (logior *ios-said* 4))
+       (say 1 "wii: IOS_IOCTLV " (hex ioctl 4) " on device kind " (udec kind) " is not implemented"))
+     +ipc-einval+)))
 
 (define-swi-hook-macro defwii-ios
   :abi :ppc32-eabi
@@ -318,28 +357,49 @@
   :return-value t
   :reg-form (lambda (idx) `(gc-read32 (+ req-pa ,(+ 12 (* 4 idx))))))
 
-(defwii-ios 1 "IOS_Open" :ret :i32 :args ((path-pa :addr))
-  (ios-open path-pa))
+(defwii-ios 1 "IOS_Open" :ret :i32 :args ((path-pa :addr) (mode :u32))
+  (ios-open path-pa mode))
 
 (defwii-ios 2 "IOS_Close" :ret :i32 :args ()
   (ios-close fd))
 
-(defwii-ios 3 "IOS_Read" :ret :i32 :args ()
-  (if (/= kind +ios-dev-none+) 0 +ipc-einval+))
+(defwii-ios 3 "IOS_Read" :ret :i32 :args ((buf :addr) (len :u32))
+  (cond ((= kind +ios-dev-nand-file+)
+         (let ((n (ios-fs-read (aref *ios-fd-slot* fd) (aref *ios-fd-pos* fd) buf len)))
+           (declare (type u32 n))
+           (when (< n #x80000000)
+             (setf (aref *ios-fd-pos* fd) (+ (aref *ios-fd-pos* fd) n)))
+           n))
+        ((/= kind +ios-dev-none+) 0)
+        (t +ipc-einval+)))
 
 (defwii-ios 4 "IOS_Write" :ret :i32 :args ((buf :addr) (len :u32))
-  (if (/= kind +ios-dev-none+) len +ipc-einval+))
+  (cond ((= kind +ios-dev-nand-file+)
+         (let ((n (ios-fs-write (aref *ios-fd-slot* fd) (aref *ios-fd-pos* fd) buf len)))
+           (declare (type u32 n))
+           (when (< n #x80000000)
+             (setf (aref *ios-fd-pos* fd) (+ (aref *ios-fd-pos* fd) n)))
+           n))
+        ((/= kind +ios-dev-none+) len)
+        (t +ipc-einval+)))
 
-(defwii-ios 5 "IOS_Seek" :ret :i32 :args ()
-  (if (/= kind +ios-dev-none+) 0 +ipc-einval+))
+(defwii-ios 5 "IOS_Seek" :ret :i32 :args ((where :u32) (whence :u32))
+  (cond ((= kind +ios-dev-nand-file+)
+         (let ((r (ios-fs-seek (aref *ios-fd-slot* fd) (aref *ios-fd-pos* fd) where whence)))
+           (declare (type u32 r))
+           (when (< r #x80000000)
+             (setf (aref *ios-fd-pos* fd) r))
+           r))
+        ((/= kind +ios-dev-none+) 0)
+        (t +ipc-einval+)))
 
 (defwii-ios 6 "IOS_Ioctl" :ret :i32
   :args ((ioctl :u32) (in-pa :addr) (in-len :u32) (out-pa :addr) (out-len :u32))
-  (if (/= kind +ios-dev-none+) (ios-handle-ioctl kind ioctl in-pa in-len out-pa out-len) +ipc-einval+))
+  (if (/= kind +ios-dev-none+) (ios-handle-ioctl fd kind ioctl in-pa in-len out-pa out-len) +ipc-einval+))
 
 (defwii-ios 7 "IOS_Ioctlv" :ret :i32
   :args ((ioctl :u32) (in-cnt :u32) (out-cnt :u32) (vec-pa :addr))
-  (if (/= kind +ios-dev-none+) (ios-handle-ioctlv kind ioctl in-cnt out-cnt vec-pa) +ipc-einval+))
+  (if (/= kind +ios-dev-none+) (ios-handle-ioctlv req-pa kind ioctl in-cnt out-cnt vec-pa) +ipc-einval+))
 
 (define-swi-dispatch wii-ios-dispatch
   :abi :ppc32-eabi
@@ -354,14 +414,41 @@
   :otherwise (+ipc-einval+))
 
 (defun ios-dispatch (req-pa)
-  "process the 32-byte IOS IPC command block at physical REQ-PA and store its result"
+  "process the 32-byte IOS IPC command block at physical REQ-PA and return its result (or +IPC-PENDING+)"
   (declare (type u32 req-pa))
   (setq *ipc-requests* (+ *ipc-requests* 1))
   (let* ((cmd (gc-read32 req-pa))
          (fd (gc-read32 (+ req-pa 8)))
          (kind (if (< fd +ios-max-fds+) (aref *ios-fd-kind* fd) +ios-dev-none+)))
     (declare (type u32 cmd fd) (type u8 kind))
-    (gc-write32 (+ req-pa 4) (wii-ios-dispatch cmd req-pa fd kind)))
+    (wii-ios-dispatch cmd req-pa fd kind)))
+
+(defun ipc-push-reply (req-pa)
+  "deliver reply REQ-PA immediately when Y1=0, or enqueue in *IPC-REPLY-Q* when Y1=1"
+  (declare (type u32 req-pa))
+  (if (= (logand *ipc-ppcctrl* #x04) 0)
+      (progn
+        (setq *ipc-armmsg* req-pa
+              *ipc-ppcctrl* (logior *ipc-ppcctrl* #x04))
+        (when (/= (logand *ipc-ppcctrl* #x10) 0)
+          (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+))))
+      (when (< *ipc-reply-count* +ipc-reply-q-size+)
+        (setf (aref *ipc-reply-q* *ipc-reply-tail*) req-pa)
+        (setq *ipc-reply-tail* (logand (+ *ipc-reply-tail* 1) 15)
+              *ipc-reply-count* (+ *ipc-reply-count* 1))))
+  nil)
+
+(defun ipc-pop-next-reply ()
+  "deliver the next queued IPC reply if Y1=0 and *IPC-REPLY-Q* is non-empty"
+  (when (and (= (logand *ipc-ppcctrl* #x04) 0) (> *ipc-reply-count* 0))
+    (let ((next-pa (aref *ipc-reply-q* *ipc-reply-head*)))
+      (declare (type u32 next-pa))
+      (setq *ipc-reply-head* (logand (+ *ipc-reply-head* 1) 15)
+            *ipc-reply-count* (- *ipc-reply-count* 1)
+            *ipc-armmsg* next-pa
+            *ipc-ppcctrl* (logior *ipc-ppcctrl* #x04))
+      (when (/= (logand *ipc-ppcctrl* #x10) 0)
+        (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+)))))
   nil)
 
 ;;; ---- Hollywood MMIO registers (0D000000h / 0D800000h) ----------------------------------------
@@ -397,12 +484,23 @@
            (setq *ipc-ppcctrl* ctrl)
            ;; X1 (bit 0): Broadway submits a request in HW_IPC_PPCMSG
            (when (= (logand v 1) 1)
-             (ios-dispatch *ipc-ppcmsg*)
-             (setq *ipc-armmsg* *ipc-ppcmsg*
-                   *ipc-ppcctrl* (logior *ipc-ppcctrl* #x06))    ; Y2 (ack) + Y1 (reply ready)
-             (when (or (/= (logand *ipc-ppcctrl* #x10) 0)
-                       (/= (logand *ipc-ppcctrl* #x20) 0))
-               (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+))))
+             (let* ((req-pa *ipc-ppcmsg*)
+                    (res (ios-dispatch req-pa)))
+               (declare (type u32 req-pa res))
+               ;; Always acknowledge request (Y2)
+               (setq *ipc-ppcctrl* (logior *ipc-ppcctrl* #x02))
+               (when (/= (logand *ipc-ppcctrl* #x20) 0)
+                 (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+)))
+               ;; Synchronous reply (anything other than +IPC-PENDING+)
+               (when (/= res +ipc-pending+)
+                 (gc-write32 (+ req-pa 4) res)
+                 (ipc-push-reply req-pa))
+               ;; Deliver deferred Bluetooth INTRMSG if an HCI event is now queued
+               (when (= (ios-bt-has-ready-intr) 1)
+                 (ipc-push-reply (ios-bt-complete-intr-req)))))
+           ;; When Y1 is cleared (W1C bit 2) or X2 (bit 3) is set, pop next queued reply
+           (when (or (/= (logand v #x04) 0) (/= (logand v #x08) 0))
+             (ipc-pop-next-reply))
            (hw-update-irqs)))
         ((= off #x008) (setq *ipc-armmsg* v))
         ((= off #x00C) (setq *ipc-armctrl* v))

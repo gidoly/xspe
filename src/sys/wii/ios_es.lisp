@@ -1,0 +1,238 @@
+;;;; ios_es.lisp - Wii IOS /dev/es ETicket Services HLE.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Loaded after ios_fs.lisp and before hollywood.lisp (package :sys.gc).
+;;;; Provides:
+;;;;   - Active Title ID, Device ID (#x04000001) and synthetic 520-byte TMD
+;;;;   - 16-slot content handle table (ES_OPENCONTENT / READ / SEEK / CLOSE)
+;;;;   - ES_GETVIEWCNT, ES_GETVIEWS (216-byte tikview), ES_GETTITLEDIR,
+;;;;     ES_GETTITLEID, ES_GETSTOREDTMDSIZE, ES_GETSTOREDTMD,
+;;;;     ES_GETSHAREDCONTENTCNT, ES_GETSHAREDCONTENTS
+
+(in-package :sys.gc)
+
+(defconstant +es-max-contents+ 16)
+(defconstant +es-tmd-size+ 520)
+(defconstant +es-tikview-size+ 216)
+(defconstant +es-content-size+ 256)
+
+(declaim (type u32 *es-device-id* *es-title-id-hi* *es-title-id-lo*)
+         (type (simple-array u8 (520)) *es-tmd*)
+         (type (simple-array u8 (256)) *es-content-data*)
+         (type (simple-array u8 (16)) *es-cfd-open*)
+         (type (simple-array u32 (16)) *es-cfd-pos* *es-cfd-size* *es-cfd-idx*))
+
+(defparameter *es-device-id* #x04000001)
+(defparameter *es-title-id-hi* #x00010000)
+(defparameter *es-title-id-lo* #x00000000)
+(defparameter *es-tmd* (make-array 520 :element-type 'u8 :initial-element 0))
+(defparameter *es-content-data* (make-array 256 :element-type 'u8 :initial-element 0))
+(defparameter *es-cfd-open* (make-array 16 :element-type 'u8 :initial-element 0))
+(defparameter *es-cfd-pos* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *es-cfd-size* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *es-cfd-idx* (make-array 16 :element-type 'u32 :initial-element 0))
+
+(defun es-tmd-put16 (off v)
+  (declare (type u32 off) (type u16 v))
+  (setf (aref *es-tmd* off) (logand (ash v -8) #xFF)
+        (aref *es-tmd* (+ off 1)) (logand v #xFF))
+  nil)
+
+(defun es-tmd-put32 (off v)
+  (declare (type u32 off v))
+  (setf (aref *es-tmd* off) (logand (ash v -24) #xFF)
+        (aref *es-tmd* (+ off 1)) (logand (ash v -16) #xFF)
+        (aref *es-tmd* (+ off 2)) (logand (ash v -8) #xFF)
+        (aref *es-tmd* (+ off 3)) (logand v #xFF))
+  nil)
+
+(defun ios-es-build-tmd ()
+  "populate synthetic 520-byte big-endian Wii TMD for the active Title ID"
+  (dotimes (i +es-tmd-size+) (setf (aref *es-tmd* i) 0))
+  (es-tmd-put32 #x000 #x00010001)       ; RSA-2048 signature type
+  (es-tmd-put32 #x184 #x00000001)       ; IOS title ID hi
+  (es-tmd-put32 #x188 #x0000003A)       ; IOS58
+  (es-tmd-put32 #x18C *es-title-id-hi*) ; Title ID hi
+  (es-tmd-put32 #x190 *es-title-id-lo*) ; Title ID lo
+  (es-tmd-put32 #x194 #x00000001)       ; Title type
+  (es-tmd-put16 #x198 #x3031)           ; Group ID "01"
+  (es-tmd-put16 #x1DE 1)                ; num_contents = 1
+  (es-tmd-put16 #x1E0 0)                ; boot_index = 0
+  ;; Content record 0 at #x1E4 (36 bytes -> ends at 520)
+  (es-tmd-put32 #x1E4 0)                ; content ID = 0
+  (es-tmd-put16 #x1E8 0)                ; index = 0
+  (es-tmd-put16 #x1EA 1)                ; type = normal
+  (es-tmd-put32 #x1EC 0)                ; size hi = 0
+  (es-tmd-put32 #x1F0 +es-content-size+) ; size lo = 256
+  nil)
+
+(defun ios-es-reset ()
+  "reset /dev/es state, active Title ID, TMD and content handle table"
+  (setq *es-device-id* #x04000001
+        *es-title-id-hi* #x00010000
+        *es-title-id-lo* #x00000000)
+  (ios-es-build-tmd)
+  (dotimes (i +es-content-size+)
+    (setf (aref *es-content-data* i) (logand (+ #x40 i) #xFF)))
+  (dotimes (i +es-max-contents+)
+    (setf (aref *es-cfd-open* i) 0
+          (aref *es-cfd-pos* i) 0
+          (aref *es-cfd-size* i) 0
+          (aref *es-cfd-idx* i) 0))
+  nil)
+
+(defun es-hex-digit (nib)
+  (declare (type u8 nib))
+  (if (< nib 10) (+ 48 nib) (+ 87 nib)))
+
+(defun es-write-hex8 (pa v)
+  "write 8 lowercase hex ASCII characters for V into guest RAM at PA"
+  (declare (type u32 pa v))
+  (dotimes (i 8)
+    (let ((sh (* (- 7 i) 4)))
+      (declare (type u32 sh))
+      (gc-write8 (+ pa i) (es-hex-digit (logand (ash v (- 0 sh)) #xF)))))
+  nil)
+
+(defmacro es-write-ascii (pa s)
+  (let ((a (gensym "PA")))
+    `(let ((,a ,pa))
+       (declare (type u32 ,a))
+       ,@(loop for i from 0 below (length s)
+               collect `(gc-write8 (+ ,a ,i) ,(char-code (char s i)))))))
+
+(defun es-seek-content (cfd where whence)
+  (declare (type u32 cfd where whence))
+  (if (or (>= cfd +es-max-contents+) (= (aref *es-cfd-open* cfd) 0))
+      +ipc-einval+
+      (let ((pos (aref *es-cfd-pos* cfd))
+            (sz (aref *es-cfd-size* cfd))
+            (base 0)
+            (valid 1))
+        (declare (type u32 pos sz base) (type u8 valid))
+        (cond ((= whence 0) (setq base 0))
+              ((= whence 1) (setq base pos))
+              ((= whence 2) (setq base sz))
+              (t (setq valid 0)))
+        (if (= valid 0)
+            +ipc-einval+
+            (let ((new-pos (logand (+ base where) #xFFFFFFFF)))
+              (declare (type u32 new-pos))
+              (cond ((and (>= where #x80000000) (> new-pos base)) +ipc-einval+)
+                    ((and (< where #x80000000) (< new-pos base)) +ipc-einval+)
+                    ((> new-pos sz) +ipc-einval+)
+                    (t (setf (aref *es-cfd-pos* cfd) new-pos) new-pos)))))))
+
+(defun ios-es-ioctlv (ioctl in-cnt out-cnt vec-pa)
+  "handle IOS_Ioctlv on /dev/es"
+  (declare (type u32 ioctl in-cnt out-cnt vec-pa))
+  (let* ((out0-pa (if (> out-cnt 0) (ipc-vec-ptr vec-pa in-cnt) 0))
+         (out0-len (if (> out-cnt 0) (ipc-vec-len vec-pa in-cnt) 0)))
+    (declare (type u32 out0-pa out0-len))
+    (cond
+      ((= ioctl #x07)                   ; ES_GETDEVICEID
+       (if (and (> out-cnt 0) (>= out0-len 4))
+           (progn (gc-write32 out0-pa *es-device-id*) 0)
+           +ipc-einval+))
+      ((= ioctl #x08)                   ; ES_GETNUMSHAREDCONTENTS (legacy alias)
+       (if (and (> out-cnt 0) (>= out0-len 4))
+           (progn (gc-write32 out0-pa 0) 0)
+           +ipc-einval+))
+      ((= ioctl #x09)                   ; ES_OPENCONTENT
+       (if (< in-cnt 1)
+           +ipc-einval+
+           (let ((idx (gc-read32 (ipc-vec-ptr vec-pa 0)))
+                 (found #xFFFFFFFF))
+             (declare (type u32 idx found))
+             (dotimes (i +es-max-contents+)
+               (when (and (= found #xFFFFFFFF) (= (aref *es-cfd-open* i) 0))
+                 (setf (aref *es-cfd-open* i) 1
+                       (aref *es-cfd-pos* i) 0
+                       (aref *es-cfd-size* i) +es-content-size+
+                       (aref *es-cfd-idx* i) idx)
+                 (setq found i)))
+             (if (= found #xFFFFFFFF) +ipc-einval+ found))))
+      ((= ioctl #x0A)                   ; ES_READCONTENT
+       (if (or (< in-cnt 1) (< out-cnt 1))
+           +ipc-einval+
+           (let ((cfd (gc-read32 (ipc-vec-ptr vec-pa 0))))
+             (declare (type u32 cfd))
+             (if (or (>= cfd +es-max-contents+) (= (aref *es-cfd-open* cfd) 0))
+                 +ipc-einval+
+                 (let* ((pos (aref *es-cfd-pos* cfd))
+                        (sz (aref *es-cfd-size* cfd))
+                        (avail (if (< pos sz) (- sz pos) 0))
+                        (n (if (< out0-len avail) out0-len avail)))
+                   (declare (type u32 pos sz avail n))
+                   (dotimes (i n)
+                     (gc-write8 (+ out0-pa i) (aref *es-content-data* (+ pos i))))
+                   (setf (aref *es-cfd-pos* cfd) (+ pos n))
+                   n)))))
+      ((= ioctl #x0B)                   ; ES_CLOSECONTENT
+       (if (< in-cnt 1)
+           +ipc-einval+
+           (let ((cfd (gc-read32 (ipc-vec-ptr vec-pa 0))))
+             (declare (type u32 cfd))
+             (if (and (< cfd +es-max-contents+) (/= (aref *es-cfd-open* cfd) 0))
+                 (progn (setf (aref *es-cfd-open* cfd) 0) 0)
+                 +ipc-einval+))))
+      ((= ioctl #x12)                   ; ES_GETVIEWCNT
+       (if (and (> out-cnt 0) (>= out0-len 4))
+           (progn (gc-write32 out0-pa 1) 0)
+           +ipc-einval+))
+      ((= ioctl #x13)                   ; ES_GETVIEWS (216-byte tikview)
+       (if (and (> out-cnt 0) (>= out0-len +es-tikview-size+))
+           (let ((tid-hi (if (> in-cnt 0) (gc-read32 (ipc-vec-ptr vec-pa 0)) *es-title-id-hi*))
+                 (tid-lo (if (> in-cnt 0) (gc-read32 (+ (ipc-vec-ptr vec-pa 0) 4)) *es-title-id-lo*)))
+             (declare (type u32 tid-hi tid-lo))
+             (dotimes (i +es-tikview-size+) (gc-write8 (+ out0-pa i) 0))
+             (gc-write32 (+ out0-pa #x10) tid-hi)
+             (gc-write32 (+ out0-pa #x14) tid-lo)
+             (gc-write32 (+ out0-pa #xD4) #x0000FFFF)
+             0)
+           +ipc-einval+))
+      ((= ioctl #x1D)                   ; ES_GETTITLEDIR -> "/title/HHHHHHHH/LLLLLLLL/data"
+       (if (and (> out-cnt 0) (>= out0-len 30))
+           (let ((tid-hi (if (> in-cnt 0) (gc-read32 (ipc-vec-ptr vec-pa 0)) *es-title-id-hi*))
+                 (tid-lo (if (> in-cnt 0) (gc-read32 (+ (ipc-vec-ptr vec-pa 0) 4)) *es-title-id-lo*)))
+             (declare (type u32 tid-hi tid-lo))
+             (es-write-ascii out0-pa "/title/")
+             (es-write-hex8 (+ out0-pa 7) tid-hi)
+             (gc-write8 (+ out0-pa 15) 47) ; '/'
+             (es-write-hex8 (+ out0-pa 16) tid-lo)
+             (es-write-ascii (+ out0-pa 24) "/data")
+             (gc-write8 (+ out0-pa 29) 0)
+             0)
+           +ipc-einval+))
+      ((= ioctl #x20)                   ; ES_GETTITLEID
+       (if (and (> out-cnt 0) (>= out0-len 8))
+           (progn
+             (gc-write32 out0-pa (if (= *wii-part-open* 1) *wii-title-id-hi* *es-title-id-hi*))
+             (gc-write32 (+ out0-pa 4) (if (= *wii-part-open* 1) *wii-title-id-lo* *es-title-id-lo*))
+             0)
+           +ipc-einval+))
+      ((= ioctl #x23)                   ; ES_SEEKCONTENT
+       (if (< in-cnt 3)
+           +ipc-einval+
+           (es-seek-content (gc-read32 (ipc-vec-ptr vec-pa 0))
+                            (gc-read32 (ipc-vec-ptr vec-pa 1))
+                            (gc-read32 (ipc-vec-ptr vec-pa 2)))))
+      ((= ioctl #x2C)                   ; ES_GETSTOREDTMDSIZE
+       (if (and (> out-cnt 0) (>= out0-len 4))
+           (progn (gc-write32 out0-pa +es-tmd-size+) 0)
+           +ipc-einval+))
+      ((= ioctl #x2D)                   ; ES_GETSTOREDTMD
+       (if (> out-cnt 0)
+           (let ((n (if (< out0-len +es-tmd-size+) out0-len +es-tmd-size+)))
+             (declare (type u32 n))
+             (dotimes (i n)
+               (gc-write8 (+ out0-pa i) (aref *es-tmd* i)))
+             0)
+           +ipc-einval+))
+      ((= ioctl #x2E)                   ; ES_GETSHAREDCONTENTCNT
+       (if (and (> out-cnt 0) (>= out0-len 4))
+           (progn (gc-write32 out0-pa 0) 0)
+           +ipc-einval+))
+      ((= ioctl #x2F)                   ; ES_GETSHAREDCONTENTS
+       0)
+      (t +ipc-einval+))))

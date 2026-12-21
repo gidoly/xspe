@@ -4,4 +4,7 @@
 # Broadway's high-BAT and low-memory boot setup (hollywood.lisp), which define again the hooks left in
 # src/sys/gc.
 list(APPEND XSPE_LISP
+    ${CMAKE_CURRENT_LIST_DIR}/ios_fs.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ios_es.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/ios_bt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hollywood.lisp)
