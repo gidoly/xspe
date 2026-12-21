@@ -434,15 +434,27 @@
 (declaim
   (type (unsigned-byte 64) *ldr-arg-size*)
   (type (unsigned-byte 8) *ldrpm-verify*)
+  (type (unsigned-byte 32) *ldr-create-proc-ev*)
 )
 
 (defparameter *ldr-arg-size* 0)
 (defparameter *ldrpm-verify* 1)
+(defparameter *ldr-create-proc-ev* event-max)
 
 (defun ldr-extra-reset ()
   "reset ldr batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *ldr-arg-size* 0 *ldrpm-verify* 1)
+  (setq *ldr-arg-size* 0 *ldrpm-verify* 1 *ldr-create-proc-ev* event-max)
   nil)
+
+(defmacro ldr-give-event (slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles ,h))))))
 
 (defipc-command "nn::ldr::detail::IDebugMonitorInterface" 0 "SetProgramArgument2"
   :args ((in-raw (bytes #x8 8)))
@@ -483,7 +495,10 @@
   :args ((in-raw (bytes #x10 8)))
   :handles ((handle0 copy))
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (ldr-give-event *ldr-create-proc-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::ldr::detail::IProcessManagerInterface" 1 "GetProgramInfo"
   :args ((in-raw (bytes #x18 8)))

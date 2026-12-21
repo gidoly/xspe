@@ -8,13 +8,14 @@
 (defconstant +hidbus-slots+ 16)
 
 (declaim
-  (type (unsigned-byte 32) *hidbus-shm* *hidbus-status-mgr*)
+  (type (unsigned-byte 32) *hidbus-shm* *hidbus-status-mgr* *hidbus-fallback-ev*)
   (type (simple-array (unsigned-byte 64) (16)) *hidbus-key*)
   (type (simple-array (unsigned-byte 8) (16)) *hidbus-init* *hidbus-en* *hidbus-poll*)
   (type (simple-array (unsigned-byte 32) (16)) *hidbus-dev-id* *hidbus-ev*))
 
 (defparameter *hidbus-shm* shm-max)
 (defparameter *hidbus-status-mgr* 0)
+(defparameter *hidbus-fallback-ev* event-max)
 (defparameter *hidbus-key* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *hidbus-init* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *hidbus-en* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -24,7 +25,7 @@
 
 (defun hidbus-reset ()
   "reset hidbus HLE state at boot (services-reset, hooks.lisp)"
-  (setq *hidbus-shm* shm-max *hidbus-status-mgr* 0)
+  (setq *hidbus-shm* shm-max *hidbus-status-mgr* 0 *hidbus-fallback-ev* event-max)
   (dotimes (i +hidbus-slots+)
     (setf (aref *hidbus-key* i) 0
           (aref *hidbus-init* i) 0
@@ -33,6 +34,16 @@
           (aref *hidbus-dev-id* i) 0
           (aref *hidbus-ev* i) event-max))
   nil)
+
+(defmacro hidbus-give-event (slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles ,h))))))
 
 (defun hidbus-alloc-handle (key)
   "return 1-based bus handle for KEY (allocating a slot if needed, else 1)"
@@ -139,7 +150,10 @@
               (let ((h (event-new-handle (aref *hidbus-ev* s))))
                 (declare (type (unsigned-byte 32) h))
                 (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
-        (sysmisc-event out-handle0 0))))
+        ;; UNVERIFIED: persistent event handle
+        (let ((h (hidbus-give-event *hidbus-fallback-ev*)))
+          (declare (type (unsigned-byte 32) h))
+          (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))))
 
 (defipc-command "nn::hidbus::IHidbusServer" 10 "GetSharedMemoryHandle"
   :out-handles ((out-handle0 copy))

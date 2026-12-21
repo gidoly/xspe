@@ -6,7 +6,7 @@
 
 (declaim
   (type (unsigned-byte 64) *si-gpio-wake-flags*)
-  (type (unsigned-byte 32) *si-gpio-dir* *si-gpio-int-status* *si-kv-10* *si-kv-12* *si-kv-13*)
+  (type (unsigned-byte 32) *si-gpio-dir* *si-gpio-int-status* *si-kv-10* *si-kv-12* *si-kv-13* *gpio-bind-ev*)
   (type (unsigned-byte 8) *si-kv-11* *si-kv-9*)
 )
 
@@ -18,11 +18,23 @@
 (defparameter *si-kv-12* 0)
 (defparameter *si-kv-13* 0)
 (defparameter *si-kv-9* 0)
+(defparameter *gpio-bind-ev* event-max)
 
 (defun gpio-reset ()
   "reset gpio batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *si-gpio-dir* 0 *si-gpio-int-status* 0 *si-gpio-wake-flags* 0 *si-kv-10* 0 *si-kv-11* 0 *si-kv-12* 0 *si-kv-13* 0 *si-kv-9* 0)
+  (setq *si-gpio-dir* 0 *si-gpio-int-status* 0 *si-gpio-wake-flags* 0 *si-kv-10* 0 *si-kv-11* 0 *si-kv-12* 0 *si-kv-13* 0 *si-kv-9* 0
+        *gpio-bind-ev* event-max)
   nil)
+
+(defmacro gpio-give-event (slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles ,h))))))
 
 (defipc-interface "nn::gpio::IManager" :prefix "si-gpio-imanager" :fallback "stub_ok")
 (defipc-interface "nn::gpio::IPadSession" :prefix "si-gpio-ipadsessio" :fallback "stub_ok")
@@ -98,7 +110,10 @@
 
 (defipc-command "nn::gpio::IPadSession" 10 "BindInterrupt"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (gpio-give-event *gpio-bind-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::gpio::IPadSession" 11 "UnbindInterrupt"
   rc-ok)

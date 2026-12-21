@@ -64,6 +64,8 @@
   (gpio-reset)
   (hdcp-reset)
   (hshl-reset)
+  (idle-reset)
+  (ins-reset)
   (irsensor-reset)
   (lbl-reset)
   (led-reset)

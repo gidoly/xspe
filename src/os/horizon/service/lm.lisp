@@ -67,17 +67,28 @@
   nil)
 
 (declaim
-  (type (unsigned-byte 32) *si-lm-dest*)
+  (type (unsigned-byte 32) *si-lm-dest* *lm-dev-notify-ev*)
   (type (unsigned-byte 8) *si-lm-logging*)
 )
 
 (defparameter *si-lm-dest* 0)
 (defparameter *si-lm-logging* 0)
+(defparameter *lm-dev-notify-ev* event-max)
 
 (defun lm-reset ()
   "reset lm batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *si-lm-dest* 0 *si-lm-logging* 0)
+  (setq *si-lm-dest* 0 *si-lm-logging* 0 *lm-dev-notify-ev* event-max)
   nil)
+
+(defmacro lm-give-event (slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles ,h))))))
 
 (defipc-interface "nn::lm::IDevNotificationReceiver" :prefix "si-lm-devnotify" :fallback "stub_ok")
 (defipc-interface "nn::lm::ILogGetter" :services ("lm:get") :prefix "si-lm-loggetter" :fallback "stub_ok")
@@ -110,7 +121,10 @@
 
 (defipc-command "nn::lm::IDevNotificationReceiver" 0 "GetReceiveEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (lm-give-event *lm-dev-notify-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::lm::IDevNotificationReceiver" 1 "Receive"
   rc-ok)

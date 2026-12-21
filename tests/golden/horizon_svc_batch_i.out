@@ -186,14 +186,24 @@ psc GetStateLockUpdateEvent: 0 handles 200026
 capmtp GetUpdatedErrorEvent: 0 handles 208027
 capmtp IsEnabled: 0 handles 210028
 ok: bpc/pm/psc/capmtp persistent events
-acc baas GetSystemEvent: 0 handles 258009
-acc notifier GetSystemEvent: 0 handles 26000A
-apm GetPerformanceEvent: 0 handles 26800B
-arp GetReadableHandle: 0 handles 27000C
-clkrst mgr GetClkrstStateTableUpdateEvent: 0 handles 27800D
-clkrst imm GetClkrstStateTableUpdateEvent: 0 handles 28000E
-dauth GetInactiveElicenseUsedEvent: 0 handles 28800F
-fatalsrv GetFatalEvent: 0 handles 290010
+fsp GetAccessFailureDetectionEvent: 0 handles 258022
+gpio BindInterrupt: 0 handles 260023
+hdcp GetHdcpStateTransitionEvent: 0 handles 268024
+hidbus SetEventForSendCommandAsycResult: 0 handles 270025
+idle GetAutoPowerDownEvent: 0 handles 278026
+ins GetTriggerTargetEvent: 0 handles 280027
+ins GetNotifyEvent: 0 handles 288028
+ldr CreateProcess: 0 handles 290029
+lm GetReceiveEvent: 0 handles 29802A
+ok: fsp/gpio/hdcp/hidbus/idle/ins/ldr/lm persistent events
+acc baas GetSystemEvent: 0 handles 2E0009
+acc notifier GetSystemEvent: 0 handles 2E800A
+apm GetPerformanceEvent: 0 handles 2F000B
+arp GetReadableHandle: 0 handles 2F800C
+clkrst mgr GetClkrstStateTableUpdateEvent: 0 handles 30000D
+clkrst imm GetClkrstStateTableUpdateEvent: 0 handles 30800E
+dauth GetInactiveElicenseUsedEvent: 0 handles 31000F
+fatalsrv GetFatalEvent: 0 handles 318010
 ok: acc/apm/arp/clkrst/dauth/fatalsrv persistent events
 sm DetachClient: 0
 ok: sm DetachClient
