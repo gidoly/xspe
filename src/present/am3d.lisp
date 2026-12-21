@@ -1713,6 +1713,7 @@
   "drop GPU residency and pending clears when software surface SLOT is evicted or reused"
   (declare (type u32 slot))
   (when (and (= *am3d-state* 1) (< slot 16))
+    (am3d-tex-invalidate-slot slot)
     (when (or (= (aref *am3d-sf-gpu* slot) 1) (= (aref *am3d-zf-gpu* slot) 1)
               (= (aref *am3d-sf-cclear* slot) 1) (= (aref *am3d-zf-zclear* slot) 1)
               (= (aref *am3d-zf-sclear* slot) 1))
