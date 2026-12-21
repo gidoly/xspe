@@ -123,6 +123,20 @@
           1)
         0)))
 
+(defun bpmp-handle-exception (cpu)
+  "dispatch SWI/UND through T210 EVP_COP_*_VECTOR when non-zero; otherwise stop with diagnostics (UNVERIFIED live boot)"
+  (declare (type arm cpu))
+  (let* ((e (arm-exc cpu))
+         (kind (cond ((= e +exc-illegal+) 1)
+                     ((= e +exc-syscall+) 2)
+                     (t 0))))
+    (if (and (/= kind 0) (/= (evp-cop-vector kind) 0))
+        (progn
+          (arm-take-exception cpu)
+          (bpmp-evp-dispatch cpu kind))
+        (bpmp-stop-exception)))
+  nil)
+
 (defun bpmp-stop-exception ()
   (let* ((c *bpmp*) (pc (arm-pc c)) (e (arm-exc c)))
     (say 0 "bpmp: exception " (udec e) " (1 undefined, 2 unpredictable, 3 svc, 4 bkpt, 5 alignment) at "
@@ -202,7 +216,7 @@
       (when (>= *bpmp-tick* +insns-per-us+)
         (setq *bpmp-tick* 0)
         (soc-advance 1))
-      (unless (= (arm-exc c) 0) (bpmp-stop-exception))
+      (unless (= (arm-exc c) 0) (bpmp-handle-exception c))
       (when (and (/= limit 0) (>= *bpmp-insns* limit)) (setq *bpmp-stop* 1))))
   (if (>= *soc-us* *bpmp-next-frame*)
       (progn (setq *bpmp-next-frame* (+ *bpmp-next-frame* +frame-us+)) (bpmp-show) 1)

@@ -1,0 +1,20 @@
+bpmp: exception 3 (1 undefined, 2 unpredictable, 3 svc, 4 bkpt, 5 alignment) at 40010000: EF000000 after 1 instructions
+bpmp: r0=00000000 r1=00000000 r2=00000000 r3=00000000 r4=00000000 r5=00000000 r6=00000000 r7=00000000 r8=00000000 r9=00000000 r10=00000000 r11=00000000 r12=00000000 r13=00000000 r14=00000000 cpsr=000001D3
+ok bpmp swi: zero EVP vector stops with exc=syscall
+ok bpmp swi: EVP dispatch saves SPSR/LR and enters SVC
+ok bpmp swi: EVP handler executes R4=0x11
+bpmp: exception 1 (1 undefined, 2 unpredictable, 3 svc, 4 bkpt, 5 alignment) at 40010000: E7F000F0 after 1 instructions
+bpmp: r0=00000000 r1=00000000 r2=00000000 r3=00000000 r4=00000011 r5=00000000 r6=00000000 r7=00000000 r8=00000000 r9=00000000 r10=00000000 r11=00000000 r12=00000000 r13=00000000 r14=00000000 cpsr=000001D3
+ok bpmp und: zero EVP vector stops with exc=illegal
+ok bpmp und: EVP dispatch saves SPSR/LR and enters UND
+ok bpmp und: EVP handler executes R5=0x22
+ok bpmp flow: stays halted with no COP IRQ
+ok bpmp irq: wake with I=1 clears FLOW halt without vectoring
+ok bpmp irq: unmasking I=0 vectors via EVP_COP_IRQ_VECTOR
+ok bpmp irq: handler executes R6=0x33
+ok bpmp fiq: COP_IEP_CLASS FIQ wakes FLOW halt and vectors via EVP
+ok bpmp fiq: handler executes R7=0x44
+ok bpmp reset: restores PC, SVC mode, CPSR, and clears lines
+ok bpmp irq wake: zero unmapped accesses
+nx_bpmp_irq_wake: all passed
+[exit 0]
