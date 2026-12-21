@@ -20,6 +20,7 @@
 ;;;;   7000_0000h  APB_MISC                  7000_3000h  PINMUX
 ;;;;   7000_6000h  UART-A to E (+0, +40h, +200h, +300h, +400h; [T210TRM] 2.1
 ;;;;               Table 1)
+;;;;   7000_A000h  PWM (4 channels, stride 10h; UNVERIFIED live boot)
 ;;;;   7000_C000h  I2C1-6 (at +0, +400h, +500h, +700h, +1000h, +1100h)
 ;;;;   7000_D400h  SPI1-4 (+200h each; [T210TRM] 2.1 Table 1, "SPI 2B-1" to
 ;;;;               "SPI 2B-4")
@@ -256,6 +257,10 @@
 (defparameter *flow-cop-halt-reg* 0)
 (defparameter *flow-cop-halted* 0)
 
+;; T210 PWM controller (7000_A000h): 4 channels PWM_CSR_0..3 at stride 10h (+00h..+30h), UNVERIFIED live boot.
+(declaim (type (simple-array (unsigned-byte 32) (4)) *pwm-csr*))
+(defparameter *pwm-csr* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+
 ;; T210 Falcon media engines: 0=VIC (5434_0000h), 1=NVJPG (5438_0000h),
 ;; 2=NVDEC (5448_0000h), 3=NVENC (544C_0000h). Minimal host regs, UNVERIFIED live boot.
 (declaim (type (simple-array (unsigned-byte 32) (4))
@@ -373,7 +378,8 @@
   (dotimes (i 256) (setf (aref *evp-regs* i) 0))
   (setq *flow-cop-halt-reg* 0 *flow-cop-halted* 0)
   (dotimes (i 4)
-    (setf (aref *media-irqstat* i) 0 (aref *media-irqmask* i) 0
+    (setf (aref *pwm-csr* i) 0
+          (aref *media-irqstat* i) 0 (aref *media-irqmask* i) 0
           (aref *media-cpuctl* i) 0 (aref *media-bootvec* i) 0
           (aref *media-dmactl* i) 0 (aref *media-mailbox0* i) 0
           (aref *media-mailbox1* i) 0 (aref *media-scratch* i) 0))
@@ -959,6 +965,21 @@
   (tuart-pump *uartd*)
   (soc-serial))
 
+(defun pwm-read (o)
+  "read T210 PWM controller register at offset O (7000_A000h-7000_A0FFh): PWM_CSR_0..3 at 00h/10h/20h/30h"
+  (declare (type u32 o))
+  (if (and (< o #x40) (= (logand o #xF) 0))
+      (aref *pwm-csr* (ash o -4))
+      0))
+
+(defun pwm-write (o v mask)
+  "write T210 PWM controller register at offset O (7000_A000h-7000_A0FFh): PWM_CSR_0..3 at 00h/10h/20h/30h"
+  (declare (type u32 o v mask))
+  (when (and (< o #x40) (= (logand o #xF) 0))
+    (let ((ch (ash o -4)))
+      (setf (aref *pwm-csr* ch) (dev-merge (aref *pwm-csr* ch) v mask))))
+  nil)
+
 (defun soc-uart-read (o)
   "UART-A (+0, 64 bytes), B (+40h, 64 bytes), C, D and E (+200h, +300h, +400h, 256 bytes each) ([T210TRM] 2.1)"
   (declare (type u32 o))
@@ -1413,6 +1434,7 @@
           ((and (>= w #x60020000) (< w #x60021400)) (tapb-read *apbdma* (- w #x60020000)))
           ((and (>= w #x70000000) (< w #x70001000)) (dev-read *misc* (logand w #xFFF)))
           ((and (>= w #x70006000) (< w #x70006500)) (soc-uart-read (logand w #xFFF)))
+          ((and (>= w #x7000A000) (< w #x7000A100)) (pwm-read (logand w #xFF)))
           ((and (>= w #x70003000) (< w #x70004000)) (dev-read *pinmux* (logand w #xFFF)))
           ((and (>= w #x7000C000) (< w #x7000D200)) (soc-i2c-read w))
           ((and (>= w #x7000D400) (< w #x7000DC00)) (soc-spi-read w))
@@ -1481,6 +1503,7 @@
           ((and (>= w #x70000000) (< w #x70001000)) (misc-write (logand w #xFFF) v mask))
           ((and (>= w #x70003000) (< w #x70004000)) (pinmux-write (logand w #xFFF) v mask))
           ((and (>= w #x70006000) (< w #x70006500)) (soc-uart-write (logand w #xFFF) v mask))
+          ((and (>= w #x7000A000) (< w #x7000A100)) (pwm-write (logand w #xFF) v mask))
           ((and (>= w #x7000C000) (< w #x7000D200)) (soc-i2c-write w v mask))
           ((and (>= w #x7000D400) (< w #x7000DC00)) (soc-spi-write w v mask))
           ((and (>= w #x7000E000) (< w #x7000E400)) (rtc-write (logand w #x3FF) v mask))

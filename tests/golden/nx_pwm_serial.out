@@ -1,0 +1,16 @@
+ok PWM channels 0..3 reset to 0
+ok PWM channels 0..3 retain distinct values
+ok PWM channel 0 byte-masked write preserves other bytes and channels
+ok PWM channels 0..3 clear on soc-reset
+ok UART-A..D LSR reset TX-ready flags
+ok UART-A..D IER independence
+ok UART-A..D LCR independence
+ok UART-A..D SCR independence
+ok UART-A..D LSR TX-ready flags after config
+ok SPI1..4 reset COMMAND1
+ok SPI1..4 reset FIFO_STATUS TX-empty/RX-empty
+ok SPI1..4 COMMAND1 independence
+ok SPI1..4 DMA_BLK_SIZE independence
+ok SPI1..4 FIFO_STATUS stays TX-empty/RX-empty
+ok zero unmapped accesses
+[exit 0]
