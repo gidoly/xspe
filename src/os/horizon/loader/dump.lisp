@@ -49,6 +49,7 @@
 (defconstant dump-none 0)
 (defconstant dump-nsp 1)
 (defconstant dump-xci 2)
+(defconstant comp-lru-slots 8)        ; LRU cache for decompressed LZ4 blocks in comp-read
 
 (declaim (type (simple-array (signed-byte 32) (2)) *dump-h*)
          (type (simple-array u32 (2)) *dump-kind* *dump-table* *dump-path* *dump-path-len*)
@@ -58,6 +59,10 @@
                *dump-update-len* *dump-staged-size*
                *exefs-comp* *exefs-comp-n* *romfs-comp* *romfs-comp-n* *comp-cache* *comp-cache-cap*
                *comp-cache-tbl* *comp-cache-idx*)
+         (type (simple-array u32 (8)) *comp-lru-buf* *comp-lru-cap* *comp-lru-k* *comp-lru-sec*
+               *comp-lru-tbl* *comp-lru-idx*)
+         (type (simple-array u64 (8)) *comp-lru-used*)
+         (type u64 *comp-lru-clock* *comp-lru-hits* *comp-lru-misses*)
          (type (signed-byte 32) *dump-error*)
          (type u64 *exefs-at* *dump-romfs-at* *dump-romfs-size* *bk-end* *bk-data-end* *bk-sub-end* *dump-xci-at*
                *exefs-comp-end* *romfs-comp-end*))
@@ -104,6 +109,16 @@
 (defparameter *comp-cache-cap* 0)
 (defparameter *comp-cache-tbl* 0)
 (defparameter *comp-cache-idx* 0)
+(defparameter *comp-lru-buf* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *comp-lru-cap* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *comp-lru-k* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *comp-lru-sec* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *comp-lru-tbl* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *comp-lru-idx* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *comp-lru-used* (make-array 8 :element-type 'u64 :initial-element 0))
+(defparameter *comp-lru-clock* 0)
+(defparameter *comp-lru-hits* 0)
+(defparameter *comp-lru-misses* 0)
 (declaim (type (signed-byte 32) *sp-error*))
 (defparameter *sp-error* 0)           ; the FMT-E- code of the first sparse section refused (0: none)
 
@@ -124,7 +139,13 @@
         *dump-romfs-size* 0 *bk-reloc* 0 *bk-reloc-n* 0 *bk-end* 0 *bk-sub* 0 *bk-sub-n* 0 *bk-data-end* 0
         *bk-sub-end* 0 *exefs-comp* 0 *exefs-comp-n* 0 *exefs-comp-end* 0
         *romfs-comp* 0 *romfs-comp-n* 0 *romfs-comp-end* 0
-        *comp-cache* 0 *comp-cache-cap* 0 *comp-cache-tbl* 0 *comp-cache-idx* 0 *sp-error* 0 *dump-nacp-size* 0)
+        *comp-cache* 0 *comp-cache-cap* 0 *comp-cache-tbl* 0 *comp-cache-idx* 0 *sp-error* 0 *dump-nacp-size* 0
+        *comp-lru-clock* 0 *comp-lru-hits* 0 *comp-lru-misses* 0)
+  (dotimes (s comp-lru-slots)
+    (setf (aref *comp-lru-buf* s) 0 (aref *comp-lru-cap* s) 0
+          (aref *comp-lru-k* s) 0 (aref *comp-lru-sec* s) 0
+          (aref *comp-lru-tbl* s) 0 (aref *comp-lru-idx* s) 0
+          (aref *comp-lru-used* s) 0))
   (nca-reset)
   (keys-reset))
 
@@ -459,10 +480,20 @@
             ((< c 0) (return 4))))))
 
 (defun comp-cache-sync ()
-  "invalidate *COMP-CACHE* if *STAGE-TOP* was rewound into or below it"
+  "invalidate compressed block LRU slots if *STAGE-TOP* was rewound into or below them"
   (when (and (/= *comp-cache* 0)
              (or (< *comp-cache* stage-base) (> (+ *comp-cache* *comp-cache-cap*) *stage-top*)))
     (setq *comp-cache* 0 *comp-cache-cap* 0 *comp-cache-tbl* 0 *comp-cache-idx* 0))
+  (dotimes (s comp-lru-slots)
+    (let ((buf (aref *comp-lru-buf* s))
+          (cap (aref *comp-lru-cap* s)))
+      (declare (type u32 buf cap))
+      (when (and (/= buf 0)
+                 (or (< buf stage-base) (> (+ buf cap) *stage-top*)))
+        (setf (aref *comp-lru-buf* s) 0 (aref *comp-lru-cap* s) 0
+              (aref *comp-lru-k* s) 0 (aref *comp-lru-sec* s) 0
+              (aref *comp-lru-tbl* s) 0 (aref *comp-lru-idx* s) 0
+              (aref *comp-lru-used* s) 0))))
   nil)
 
 (defun dump-stage-comp (k sec base exefs-p)
@@ -506,7 +537,13 @@
                           (say 0 "dump: staging area full for compressed block")
                           (return-from dump-stage-comp fmt-e-space))
                         (setq *comp-cache* buf *comp-cache-cap* (wrap 32 max-blk)
-                              *comp-cache-tbl* 0 *comp-cache-idx* 0)))
+                              *comp-cache-tbl* 0 *comp-cache-idx* 0)
+                        (when (= (aref *comp-lru-buf* 0) 0)
+                          (setf (aref *comp-lru-buf* 0) buf
+                                (aref *comp-lru-cap* 0) (wrap 32 max-blk)
+                                (aref *comp-lru-tbl* 0) 0
+                                (aref *comp-lru-idx* 0) 0
+                                (aref *comp-lru-used* 0) 0))))
                     (if (= exefs-p 1)
                         (setq *exefs-comp* tbl *exefs-comp-n* cnt *exefs-comp-end* end)
                         (setq *romfs-comp* tbl *romfs-comp-n* cnt *romfs-comp-end* end))
@@ -540,27 +577,90 @@
           ((= ctype 1)
            (guest-zero (+ ea done) m))
           ((= ctype 3)
-           (unless (and (= *comp-cache-tbl* tbl) (= *comp-cache-idx* i))
-             (when (or (= blk-sz 0) (> blk-sz ncz-block-max))
-               (say-on 0 "dump: ") (say-nca k) (say 0 ": compressed block too large: " (udec blk-sz))
-               (setq r -1))
-             (when (and (= r 0) (> blk-sz *comp-cache-cap*))
-               (let ((buf (stage-alloc (wrap 32 blk-sz))))
-                 (declare (type u32 buf))
-                 (if (= buf 0)
-                     (progn (say 0 "dump: staging area full for compressed block") (setq r -1))
-                     (setq *comp-cache* buf *comp-cache-cap* (wrap 32 blk-sz) *comp-cache-tbl* 0))))
-             (when (= r 0)
-               (let* ((top *stage-top*) (in (stage-alloc psize)))
-                 (declare (type u32 top in))
-                 (cond ((= in 0) (setq r -1))
-                       ((/= (dump-sec-read k sec (+ base phys) in psize) 0) (setq r -1))
-                       ((/= (lz4-decode-flat in psize *comp-cache* (wrap 32 blk-sz)) (wrap 32 blk-sz))
-                        (say-on 0 "dump: ") (say-nca k) (say 0 ": corrupt LZ4 block " (udec i))
-                        (setq r -1))
-                       (t (setq *comp-cache-tbl* tbl *comp-cache-idx* i)))
-                 (setq *stage-top* top))))
-           (when (= r 0) (guest-move (+ ea done) (+ *comp-cache* within) m)))
+           (let ((hit #xFFFFFFFF)
+                 (victim 0)
+                 (victim-used #xFFFFFFFFFFFFFFFF)
+                 (dst 0))
+             (declare (type u32 hit victim dst) (type u64 victim-used))
+             (dotimes (s comp-lru-slots)
+               (let ((buf (aref *comp-lru-buf* s))
+                     (stbl (aref *comp-lru-tbl* s)))
+                 (declare (type u32 buf stbl))
+                 (if (and (/= buf 0) (/= stbl 0)
+                          (= (aref *comp-lru-k* s) k)
+                          (= (aref *comp-lru-sec* s) sec)
+                          (= stbl tbl)
+                          (= (aref *comp-lru-idx* s) i))
+                     (setq hit s)
+                     (when (and (= hit #xFFFFFFFF)
+                                (or (= buf 0) (= stbl 0)
+                                    (< (aref *comp-lru-used* s) victim-used)))
+                       (setq victim s
+                             victim-used (if (or (= buf 0) (= stbl 0))
+                                             0
+                                             (aref *comp-lru-used* s)))))))
+             (if (/= hit #xFFFFFFFF)
+                 (progn
+                   (setq *comp-lru-clock* (+ *comp-lru-clock* 1)
+                         *comp-lru-hits* (+ *comp-lru-hits* 1)
+                         dst (aref *comp-lru-buf* hit))
+                   (setf (aref *comp-lru-used* hit) *comp-lru-clock*))
+                 (progn
+                   (setq *comp-lru-misses* (+ *comp-lru-misses* 1))
+                   (when (or (= blk-sz 0) (> blk-sz ncz-block-max))
+                     (say-on 0 "dump: ") (say-nca k) (say 0 ": compressed block too large: " (udec blk-sz))
+                     (setq r -1))
+                   (when (= r 0)
+                     (let ((need (wrap 32 blk-sz)))
+                       (declare (type u32 need))
+                       (when (< (aref *comp-lru-cap* victim) need)
+                         ;; Reuse an existing LRU slot already large enough before allocating
+                         (let ((alt #xFFFFFFFF) (alt-used #xFFFFFFFFFFFFFFFF))
+                           (declare (type u32 alt) (type u64 alt-used))
+                           (dotimes (s comp-lru-slots)
+                             (when (and (>= (aref *comp-lru-cap* s) need)
+                                        (= (aref *comp-lru-tbl* s) 0)
+                                        (< (aref *comp-lru-used* s) alt-used))
+                               (setq alt s alt-used (aref *comp-lru-used* s))))
+                           (if (/= alt #xFFFFFFFF)
+                               (setq victim alt)
+                               (let ((buf (stage-alloc need)))
+                                 (declare (type u32 buf))
+                                 (if (/= buf 0)
+                                     (setf (aref *comp-lru-buf* victim) buf
+                                           (aref *comp-lru-cap* victim) need)
+                                     (progn
+                                       ;; Staging tight: evict the oldest allocated slot with cap >= need
+                                       (dotimes (s comp-lru-slots)
+                                         (when (and (>= (aref *comp-lru-cap* s) need)
+                                                    (< (aref *comp-lru-used* s) alt-used))
+                                           (setq alt s alt-used (aref *comp-lru-used* s))))
+                                       (if (/= alt #xFFFFFFFF)
+                                           (setq victim alt)
+                                           (progn
+                                             (say 0 "dump: staging area full for compressed block")
+                                             (setq r -1)))))))))
+                       (when (= r 0)
+                         (setq dst (aref *comp-lru-buf* victim)))))
+                   (when (= r 0)
+                     (let* ((top *stage-top*) (in (stage-alloc psize)))
+                       (declare (type u32 top in))
+                       (cond ((= in 0) (setq r -1))
+                             ((/= (dump-sec-read k sec (+ base phys) in psize) 0) (setq r -1))
+                             ((/= (lz4-decode-flat in psize dst (wrap 32 blk-sz)) (wrap 32 blk-sz))
+                              (say-on 0 "dump: ") (say-nca k) (say 0 ": corrupt LZ4 block " (udec i))
+                              (setq r -1))
+                             (t
+                              (setq *comp-lru-clock* (+ *comp-lru-clock* 1))
+                              (setf (aref *comp-lru-k* victim) k
+                                    (aref *comp-lru-sec* victim) sec
+                                    (aref *comp-lru-tbl* victim) tbl
+                                    (aref *comp-lru-idx* victim) i
+                                    (aref *comp-lru-used* victim) *comp-lru-clock*)))
+                       (when (/= r 0)
+                         (setf (aref *comp-lru-tbl* victim) 0))
+                       (setq *stage-top* top)))))
+             (when (= r 0) (guest-move (+ ea done) (+ dst within) m))))
           (t (say-on 0 "dump: ") (say-nca k) (say 0 ": unknown compression type " (udec ctype)) (setq r -1)))
         (setq done (+ done m))))
     r))
