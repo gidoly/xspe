@@ -81,4 +81,4 @@
 
 (defipc-command "nn::ngc::t::detail::IService" 1 "Filter"
   :buffers ((buf0 #xa) (buf1 #x9))
-  (sysmisc-zero-buf buf0 buf0-size) rc-ok)
+  (ngc-copy buf1 buf1-size buf0 buf0-size))

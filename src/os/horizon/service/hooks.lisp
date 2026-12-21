@@ -99,6 +99,9 @@
   (hidbus-reset)
   (aocsrv-reset)
   (jitsrv-reset)
+  (lp2p-reset)
+  (grcsrv-reset)
+  (chat-reset)
   nil)
 
 (defun services-timers (now)

@@ -172,6 +172,23 @@ ok: gsv UserSession 314 SetDisplayLayer
 ipc: [unknown] nn::gsv::UserSession cmd 999 -> UnknownMethodId
 gsv UserSession 999: 1BA0A
 ok: gsv UserSession 999 UnknownMethodId
+sm GetServiceHandle grc:d: 0
+lp2p CreateGroup: 0
+lp2p SetAdvertiseData: 0
+lp2p GetRole: 0 00000001
+lp2p GetLinkLevel: 0 00000003
+lp2p GetAdvertiseData: 0 00000004
+lp2p DestroyGroup: 0
+lp2p GetRole: 0 00000000
+ok: lp2p stateful group/adv/role/link
+ngc::t Filter: 0
+ok: ngc::t Filter copies text
+grc:d Initialize: 0
+grc:d Cmd3: 0 00000001
+ok: grc:d Initialize + Cmd3
+chat GetChattingEvent 1: 0 handles 240006
+chat GetChattingEvent 2: 0 handles 248007
+ok: chat GetChattingEvent persistent
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and 1 expected unknown
