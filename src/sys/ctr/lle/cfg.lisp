@@ -93,12 +93,12 @@
       ;; ARM11 CFG/IO registers
       ((and (= arm9-p 0) (= addr #x10000FFC))
        (setf val (logand *cfg11-socinfo* #xFF)))
-      ((and (= arm9-p 0) (= addr #x10010000))
+      ((and (= arm9-p 1) (= addr #x10010000))
        (setf val *cfg9-bootenv*))
-      ((and (= arm9-p 0) (= addr #x10010010))
+      ((and (= arm9-p 1) (= addr #x10010010))
        (setf val *cfg9-unitinfo*))
       ;; PRNG: #x10011000 .. #x1001100C
-      ((and (= arm9-p 0) (= (logand addr #xFFFFFFF0) #x10011000))
+      ((and (= arm9-p 1) (= (logand addr #xFFFFFFF0) #x10011000))
        (setf val (prng-next)))
       ;; Code WRAM cfg: #x10140000 .. #x10140007
       ((and (= arm9-p 0) (>= addr #x10140000) (< addr #x10140008))
@@ -143,9 +143,9 @@
   (cond
     ;; ARM9 writes
     ((and (= arm9-p 1) (= addr #x10000000))
-     (setf *cfg9-sysprot9* (logand val #xFF)))
+     (setf *cfg9-sysprot9* (logand (logior *cfg9-sysprot9* val) #xFF)))
     ((and (= arm9-p 1) (= addr #x10000001))
-     (setf *cfg9-sysprot11* (logand val #xFF)))
+     (setf *cfg9-sysprot11* (logand (logior *cfg9-sysprot11* val) #xFF)))
     ((and (= arm9-p 1) (= addr #x10000010))
      (setf *cfg9-cardpower* (logand val #xFFFF)))
     ((and (= arm9-p 1) (= addr #x10000200))
@@ -153,9 +153,9 @@
     ;; ARM11 writes
     ((and (= arm9-p 0) (= addr #x10000FFC))
      (setf *cfg11-socinfo* (logand val #xFF)))
-    ((and (= arm9-p 0) (= addr #x10010000))
+    ((and (= arm9-p 1) (= addr #x10010000))
      (setf *cfg9-bootenv* val))
-    ((and (= arm9-p 0) (= addr #x10010010))
+    ((and (= arm9-p 1) (= addr #x10010010))
      (setf *cfg9-unitinfo* val))
     ;; Code WRAM cfg
     ((and (= arm9-p 0) (>= addr #x10140000) (< addr #x10140008))

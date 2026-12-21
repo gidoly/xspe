@@ -15,11 +15,11 @@
 
 (defun test-cfg-and-prng ()
   (check-eq 1 (lle-read16 0 #x10140FFC) 7)
-  (check-eq 2 (lle-read32 0 #x10010000) 1)
+  (check-eq 2 (lle-read32 1 #x10010000) 1)
   (lle-write8 1 #x10000000 1)
   (check-eq 3 (lle-read8 1 #x10000000) 1)
-  (let ((r1 (lle-read32 0 #x10011000))
-        (r2 (lle-read32 0 #x10011000)))
+  (let ((r1 (lle-read32 1 #x10011000))
+        (r2 (lle-read32 1 #x10011000)))
     (declare (type u32 r1 r2))
     (when (= r1 r2)
       (say 0 "FAIL prng constant")
@@ -77,7 +77,7 @@
     (setq *fail* (+ *fail* 1)))
   ;; AES-128 ECB encrypt -> decrypt roundtrip via ARM9 FIFO
   (lle-write8 1 #x10009010 4)           ; slot 4
-  (dotimes (i 4) (lle-write32 1 (+ #x10009100 (* i 4)) (+ #x11223344 i)))
+  (dotimes (i 4) (lle-write32 1 #x10009100 (+ #x11223344 i)))
   (lle-write32 1 #x10009000 #x38000000) ; mode 7 = ECB encrypt
   (lle-write32 1 #x10009008 #x01020304)
   (lle-write32 1 #x10009008 #x05060708)
