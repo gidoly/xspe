@@ -1991,3 +1991,181 @@
           (when (= (aref (pr-target-address p) t0) key) (pair-forget-views pc p (aref (pr-target-image p) t0))))
         (present-target-forget p key))))
   nil)
+
+;;; ---- backend-neutral presenter replay facade (present-replay-*) ---------------------------------
+;;; Keeps guest presenter bridges (such as src/sys/ps3/present.lisp) decoupled from Vulkan's
+;;; vkgfx context struct and present-vkgfx-* symbols.
+
+(defun present-replay-pc ()
+  "active replay backend's pair-cache"
+  (vgx-pc *vkgfx*))
+
+(defun present-replay-stage-cache (frag-p)
+  "active replay backend's shader stage cache (0 = vertex, 1 = fragment)"
+  (declare (type u1 frag-p))
+  (if (= frag-p 1) (vgx-fs-cache *vkgfx*) (vgx-vs-cache *vkgfx*)))
+
+(defun present-replay-stage-inputs (frag-p slot)
+  "input attribute bitmask stored for stage FRAG-P at SLOT"
+  (declare (type u1 frag-p) (type u32 slot))
+  (aref (sc-inputs (present-replay-stage-cache frag-p)) slot))
+
+(defun present-replay-stage-samplers (frag-p slot)
+  "sampler unit bitmask stored for stage FRAG-P at SLOT"
+  (declare (type u1 frag-p) (type u32 slot))
+  (aref (sc-samplers (present-replay-stage-cache frag-p)) slot))
+
+(defun present-replay-stage-aux (frag-p slot)
+  "auxiliary metadata stored for stage FRAG-P at SLOT"
+  (declare (type u1 frag-p) (type u32 slot))
+  (aref (sc-aux (present-replay-stage-cache frag-p)) slot))
+
+(defun present-replay-made () (vgx-made *vkgfx*))
+(defun present-replay-failed () (vgx-failed *vkgfx*))
+(defun present-replay-untranslated () (vgx-untranslated *vkgfx*))
+(defun present-replay-no-format () (vgx-no-format *vkgfx*))
+(defun present-replay-tex-decoded () (vgx-tex-decoded *vkgfx*))
+
+(defun present-replay-add-untranslated (n)
+  (declare (type u32 n))
+  (setf (vgx-untranslated *vkgfx*) (+ (vgx-untranslated *vkgfx*) n)))
+
+(defun present-replay-inc-failed ()
+  (setf (vgx-failed *vkgfx*) (+ (vgx-failed *vkgfx*) 1)))
+
+(defun present-replay-vp-up () (vgx-vp-up *vkgfx*))
+(defun present-replay-vp-off () (vgx-vp-off *vkgfx*))
+(defun present-replay-fp-up () (vgx-fp-up *vkgfx*))
+(defun present-replay-fp-off () (vgx-fp-off *vkgfx*))
+
+(defun present-replay-set-vp-cache (up off)
+  (declare (type u32 up off))
+  (setf (vgx-vp-up *vkgfx*) up (vgx-vp-off *vkgfx*) off))
+
+(defun present-replay-set-fp-cache (up off)
+  (declare (type u32 up off))
+  (setf (vgx-fp-up *vkgfx*) up (vgx-fp-off *vkgfx*) off))
+
+(defun present-replay-set-vb-count (n)
+  (declare (type u32 n))
+  (setf (pc-vb-count (vgx-pc *vkgfx*)) n))
+
+(defun present-replay-tex-image (slot)
+  (declare (type u32 slot))
+  (aref (pc-tex-image (vgx-pc *vkgfx*)) slot))
+
+(defun present-replay-srgb-by-view (code srgb)
+  (declare (type u32 code) (type u4 srgb))
+  (present-vkgfx-srgb-by-view code srgb))
+
+(defun present-replay-depth-target-at-p (p address want-w want-h)
+  (declare (type present p) (type u64 address) (type u32 want-w want-h))
+  (present-vkgfx-depth-target-at-p p address want-w want-h))
+
+(defun present-replay-shade-debug ()
+  (present-vkgfx-shade-debug))
+
+(defun present-replay-stage-cache-load (p sc frag-p hash state-key guest-hash guest-bytes allow-fpow)
+  (declare (type present p) (type stage-cache sc)
+           (type u1 frag-p allow-fpow) (type u64 hash state-key guest-hash guest-bytes))
+  (present-vkgfx-stage-cache-load *vkgfx* p sc frag-p hash state-key guest-hash guest-bytes allow-fpow))
+
+(defun present-replay-compile-stage-cache (p sc frag-p hash aux allow-fpow
+                                           &optional (state-key 0) (guest-hash 0) (guest-bytes 0))
+  (declare (type present p) (type stage-cache sc)
+           (type u1 frag-p allow-fpow) (type u64 hash state-key guest-hash guest-bytes) (type u32 aux))
+  (present-vkgfx-compile-stage-cache *vkgfx* p sc frag-p hash aux allow-fpow state-key guest-hash guest-bytes))
+
+(defmacro present-replay-put-constants (vp arr bytes)
+  `(present-vkgfx-put-constants ,vp ,arr ,bytes))
+
+(defun present-replay-put32 (at val)
+  (declare (type u32 at val))
+  (present-vkgfx-put32 at val))
+
+(defun present-replay-viewport-params (g at)
+  (declare (type gfx g) (type u32 at))
+  (present-vkgfx-viewport-params g at))
+
+(defun present-replay-bind-programs (up vp fp)
+  (declare (type u32 up vp fp))
+  (present-vkgfx-bind-programs *vkgfx* up vp fp))
+
+(defmacro present-replay-upload-gfx-texture
+    ((p g u use image &key face-bytes-form level-blocks-fn level-extent-fn level-offset-fn texel-offset-fn format-bytes-fn))
+  `(present-vkgfx-upload-gfx-texture
+     (*vkgfx* ,p ,g ,u ,use ,image
+      :face-bytes-form ,face-bytes-form
+      :level-blocks-fn ,level-blocks-fn
+      :level-extent-fn ,level-extent-fn
+      :level-offset-fn ,level-offset-fn
+      :texel-offset-fn ,texel-offset-fn
+      :format-bytes-fn ,format-bytes-fn)))
+
+(defmacro present-replay-ensure-gfx-texture ((p g u use bytes-form upload-fn))
+  `(present-vkgfx-ensure-gfx-texture (*vkgfx* ,p ,g ,u ,use ,bytes-form ,upload-fn)))
+
+(defmacro present-replay-prepare-gfx-unit
+    ((p g u ch-var &key depth-fmt-form rtt-channel-form ensure-tex-form))
+  `(present-vkgfx-prepare-gfx-unit
+     (*vkgfx* ,p ,g ,u ,ch-var
+      :depth-fmt-form ,depth-fmt-form
+      :rtt-channel-form ,rtt-channel-form
+      :ensure-tex-form ,ensure-tex-form)))
+
+(defun present-replay-texture-faces (g u)
+  (declare (type gfx g) (type u8 u))
+  (present-vkgfx-texture-faces g u))
+
+(defun present-replay-texture-shadow-p (g u)
+  (declare (type gfx g) (type u8 u))
+  (present-vkgfx-texture-shadow-p g u))
+
+(defun present-replay-host-block-bytes (code use)
+  (declare (type u32 code) (type u8 use))
+  (present-vkgfx-host-block-bytes code use))
+
+(defun present-replay-convert-be (use code src dst n gbytes hbytes)
+  (declare (type u8 use) (type u32 code src dst n gbytes hbytes))
+  (present-vkgfx-convert-be use code src dst n gbytes hbytes))
+
+(defun present-replay-upload-const4 (p w0 w1 w2 w3)
+  (declare (type present p) (type u32 w0 w1 w2 w3))
+  (present-vkgfx-upload-const4 p w0 w1 w2 w3))
+
+(defun present-replay-vertex-format-ok-p (code)
+  (declare (type u32 code))
+  (present-vkgfx-vertex-format-ok-p code))
+
+(defmacro present-replay-upload-imm4 ((p arr count attr-idx))
+  `(present-vkgfx-upload-imm4 (,p ,arr ,count ,attr-idx)))
+
+(defun present-replay-bind-vertex-attr (pg loc nbind code on imm-p stride at)
+  (declare (type gfx pg) (type u8 loc) (type u32 nbind code stride at))
+  (present-vkgfx-bind-vertex-attr *vkgfx* pg loc nbind code on imm-p stride at))
+
+(defun present-replay-topology (topology)
+  (declare (type u8 topology))
+  (present-vkgfx-topology topology))
+
+(defmacro present-replay-upload-indices ((p g topology indexed count first k-var) guest-index-form)
+  `(present-vkgfx-upload-indices (,p ,g ,topology ,indexed ,count ,first ,k-var) ,guest-index-form))
+
+(defun present-replay-commit-draw (p g pg topology indexed listed indices index-count count first-sub vertex-offset tex-mask)
+  (declare (type present p) (type gfx g pg) (type u8 topology listed)
+           (type u32 indices index-count count first-sub vertex-offset tex-mask))
+  (present-vkgfx-commit-draw *vkgfx* p g pg topology indexed listed indices index-count count first-sub vertex-offset tex-mask))
+
+(defmacro present-replay-note-main-targets ((p g local-base code-var) format-bytes-form)
+  `(present-vkgfx-note-main-targets (*vkgfx* ,p ,g ,local-base ,code-var) ,format-bytes-form))
+
+(defmacro present-replay-target-containing ((p address code-var) format-bytes-form)
+  `(present-vkgfx-target-containing (,p ,address ,code-var) ,format-bytes-form))
+
+(defun present-replay-target-at-for (p address want-depth &optional (want-w 0) (want-h 0))
+  (declare (type present p) (type u64 address) (type u1 want-depth) (type u32 want-w want-h))
+  (present-vkgfx-target-at-for p address want-depth want-w want-h))
+
+(defun present-replay-record-readback (p slot bpp write-back)
+  (declare (type present p) (type u32 slot bpp) (type u8 write-back))
+  (present-vkgfx-record-readback p slot bpp write-back))

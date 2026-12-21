@@ -1,10 +1,11 @@
-;;;; present.lisp - the PS3's RSX events and presenter bridge over guest-agnostic src/present/vkgfx.lisp.
+;;;; present.lisp - the PS3's RSX events and presenter bridge over the backend-neutral :present replay API.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; The RSX (src/isa/rsx/state.lisp) calls (rsx-event rsx kind) after each
-;;;; clear, draw, flip, and sync; this thin Vulkan-free bridge routes RSX state,
-;;;; core:grv shaders (rsxgrv.lisp), and textures through src/present/vkgfx.lisp,
-;;;; and provides draw tracing (--trace) and program dumping (--dump-programs).
+;;;; clear, draw, flip, and sync; this thin backend-neutral bridge routes RSX state,
+;;;; core:grv shaders (rsxgrv.lisp), and textures through src/present/'s replay API
+;;;; (present-replay-*), and provides draw tracing (--trace) and program dumping
+;;;; (--dump-programs).
 
 (defpackage :sys.ps3.present
   (:use :cl :core :isa.rsx :present)
@@ -12,7 +13,7 @@
 
 (in-package :sys.ps3.present)
 
-;;; ---- RSX shader key, constant banks & program compilation (over vkgfx stage-cache) --------------
+;;; ---- RSX shader key, constant banks & program compilation (over present-replay stage-cache) ----
 
 (defmacro rsx-fp-constants () 252)
 
@@ -40,11 +41,11 @@
 (defun rsx-texture-control (rsx u)
   (declare (type rsx rsx) (type u8 u))
   (let* ((g (rsx-gfx rsx)) (code (gfx-ref g texture u format)) (srgb (gfx-ref g texture u srgb))
-         (by-view (present-vkgfx-srgb-by-view code srgb))
+         (by-view (present-replay-srgb-by-view code srgb))
          (dc (let ((bits (rsx-rtt-depth-color-bits code)))
                (if (and (= (gfx-ref g texture u enable) 1) (/= bits 0)
-                        (present-vkgfx-depth-target-at-p *present* (gfx-ref g texture u address)
-                                                         (gfx-ref g texture u width) (gfx-ref g texture u height)))
+                        (present-replay-depth-target-at-p *present* (gfx-ref g texture u address)
+                                                          (gfx-ref g texture u width) (gfx-ref g texture u height)))
                    bits 0))))
     (declare (type u32 code) (type u16 dc))
     (logior (gfx-ref g texture u control) (ash (logand srgb (lognot by-view)) 8) dc)))
@@ -70,7 +71,7 @@
           (isel:rsk-alpha-func key) (gfx-ref g alpha-test compare)
           (isel:rsk-window-origin key) (min 1 (ldb (byte 4 12) (mreg NV4097_SET_SHADER_WINDOW)))
           (isel:rsk-srgb-output key) (rsx-srgb-output-p rsx)
-          (isel:rsk-debug key) (present-vkgfx-shade-debug))
+          (isel:rsk-debug key) (present-replay-shade-debug))
     (dotimes (i 10) (setf (aref (isel:rsk-texcoord-control key) i) (mreg NV4097_SET_TEX_COORD_CONTROL i)))
     (dotimes (i 16)
       (setf (aref (isel:rsk-tex-kind key) i) (rsx-texture-kind rsx i)
@@ -96,7 +97,7 @@
 
 (defun rsx-vertex-module (p ps rsx)
   (declare (type present p) (type rsx-shaders ps) (type rsx rsx))
-  (let* ((vx *vkgfx*) (key (rsh-key ps)) (sc (vgx-vs-cache vx)) (start (mreg NV4097_SET_TRANSFORM_PROGRAM_START))
+  (let* ((key (rsh-key ps)) (sc (present-replay-stage-cache 0)) (start (mreg NV4097_SET_TRANSFORM_PROGRAM_START))
          (code-hash (isel:rsxgrv-vp-hash (rsx-program rsx) start 65536))
          (state-hash (isel:rsx-shade-key-hash key 0 (isel:rsx-vp-units (rsx-program rsx) start)))
          (h (isel:rsx-mix code-hash state-hash))
@@ -105,23 +106,23 @@
     (unless (= hit 0)
       (setf (rsh-vs ps) (aref (sc-handle sc) (- hit 1)) (rsh-vs-entry ps) (- hit 1))
       (return-from rsx-vertex-module 1))
-    (let ((dhit (present-vkgfx-stage-cache-load vx p sc 0 h state-hash code-hash 8704 1)))
+    (let ((dhit (present-replay-stage-cache-load p sc 0 h state-hash code-hash 8704 1)))
       (declare (type u32 dhit))
       (unless (= dhit 0)
         (setf (rsh-vs ps) (aref (sc-handle sc) (- dhit 1)) (rsh-vs-entry ps) (- dhit 1))
         (return-from rsx-vertex-module 1)))
     (let ((ok (isel:rsxgrv-vp-stage-graph (rsx-program rsx) start 65536 key isel:*gs-iface* 0)))
       (declare (type u32 ok))
-      (setf (vgx-untranslated vx) (+ (vgx-untranslated vx) isel:*rsxgrv-untranslated*))
-      (when (= ok 0) (setf (vgx-failed vx) (+ (vgx-failed vx) 1)) (return-from rsx-vertex-module 0))
-      (let ((slot1 (present-vkgfx-compile-stage-cache vx p sc 0 h 0 1 state-hash code-hash 8704)))
+      (present-replay-add-untranslated isel:*rsxgrv-untranslated*)
+      (when (= ok 0) (present-replay-inc-failed) (return-from rsx-vertex-module 0))
+      (let ((slot1 (present-replay-compile-stage-cache p sc 0 h 0 1 state-hash code-hash 8704)))
         (when (= slot1 0) (return-from rsx-vertex-module 0))
         (setf (rsh-vs ps) (aref (sc-handle sc) (- slot1 1)) (rsh-vs-entry ps) (- slot1 1))
         1))))
 
 (defun rsx-fragment-module (p ps rsx)
   (declare (type present p) (type rsx-shaders ps) (type rsx rsx))
-  (let* ((vx *vkgfx*) (key (rsh-key ps)) (sc (vgx-fs-cache vx))
+  (let* ((key (rsh-key ps)) (sc (present-replay-stage-cache 1))
          (address (wrap 32 (gfx-ref (rsx-gfx rsx) program (gfx-code shade-stage fragment) identity))))
     (when (= address 0) (return-from rsx-fragment-module 0))
     (let* ((code-hash (isel:rsxgrv-fp-hash address (isel:rsk-shader-control key)))
@@ -133,7 +134,7 @@
         (setf (rsh-fs ps) (aref (sc-handle sc) (- hit 1)) (rsh-fs-entry ps) (- hit 1))
         (return-from rsx-fragment-module 1))
       (let* ((fp-bytes (* 16 (isa.rsx:fp-length address 4096)))
-             (dhit (present-vkgfx-stage-cache-load vx p sc 1 h state-hash code-hash fp-bytes 1)))
+             (dhit (present-replay-stage-cache-load p sc 1 h state-hash code-hash fp-bytes 1)))
         (declare (type u32 fp-bytes dhit))
         (unless (= dhit 0)
           (let* ((slot (- dhit 1))
@@ -145,10 +146,10 @@
             (return-from rsx-fragment-module 1)))
         (let ((nc (isel:rsxgrv-fp-stage-graph address key isel:*gs-iface* (rsh-const-slot ps))))
           (declare (type u32 nc))
-          (setf (vgx-untranslated vx) (+ (vgx-untranslated vx) isel:*rsxgrv-untranslated*))
-          (when (= nc #xFFFFFFFF) (setf (vgx-failed vx) (+ (vgx-failed vx) 1)) (return-from rsx-fragment-module 0))
+          (present-replay-add-untranslated isel:*rsxgrv-untranslated*)
+          (when (= nc #xFFFFFFFF) (present-replay-inc-failed) (return-from rsx-fragment-module 0))
           (let* ((n (min nc (rsx-fp-constants)))
-                 (slot1 (present-vkgfx-compile-stage-cache vx p sc 1 h n 1 state-hash code-hash fp-bytes)))
+                 (slot1 (present-replay-compile-stage-cache p sc 1 h n 1 state-hash code-hash fp-bytes)))
             (when (= slot1 0) (return-from rsx-fragment-module 0))
             (let ((slot (- slot1 1)))
               (setf (rsh-fs ps) (aref (sc-handle sc) slot) (rsh-fs-entry ps) slot)
@@ -158,65 +159,67 @@
 
 (defun rsx-program-data (p ps rsx)
   (declare (type present p) (type rsx-shaders ps) (type rsx rsx))
-  (let* ((vx *vkgfx*) (g (rsx-gfx rsx)) (up (pr-uploads p)) (cur-buf (pr-upload-buffer p)) (cgen (rsx-const-gen rsx))
+  (let* ((g (rsx-gfx rsx)) (up (pr-uploads p)) (cur-buf (pr-upload-buffer p)) (cgen (rsx-const-gen rsx))
          (ptsize (f32-bits (gfx-ref g raster point-size))) (branch (mreg NV4097_SET_TRANSFORM_BRANCH_BITS))
          (pw (gfx-ref g pass width)) (ph (gfx-ref g pass height))
          (vpx (f32-bits (gfx-ref g viewport 0 x))) (vpy (f32-bits (gfx-ref g viewport 0 y)))
          (vpw (f32-bits (gfx-ref g viewport 0 width))) (vph (f32-bits (gfx-ref g viewport 0 height)))
-         (vp-hit (and (/= up 0) (= (vgx-vp-up vx) up) (= (present-upload-buffer-of p (vgx-vp-off vx)) cur-buf)
+         (vp-hit (and (/= up 0) (= (present-replay-vp-up) up) (= (present-upload-buffer-of p (present-replay-vp-off)) cur-buf)
                       (= (rsh-vp-const-gen ps) cgen) (= (rsh-vp-ptsize ps) ptsize) (= (rsh-vp-branch ps) branch)
                       (= (rsh-vp-pw ps) pw) (= (rsh-vp-ph ps) ph) (= (rsh-vp-vx ps) vpx) (= (rsh-vp-vy ps) vpy)
                       (= (rsh-vp-vw ps) vpw) (= (rsh-vp-vh ps) vph)))
-         (e (rsh-fs-entry ps)) (nconst (aref (sc-aux (vgx-fs-cache vx)) e))
+         (e (rsh-fs-entry ps)) (nconst (present-replay-stage-aux 1 e))
          (address (wrap 32 (gfx-ref g program (gfx-code shade-stage fragment) identity)))
          (aref-bits (f32-bits (gfx-ref g alpha-test reference))) (win (ldb (byte 12 0) (mreg NV4097_SET_SHADER_WINDOW)))
          (run (rsx-runs rsx)) (writes (wrap 32 (+ (rsx-transfers rsx) (rsx-blits rsx))))
-         (fp-hit (and (/= up 0) (= (vgx-fp-up vx) up) (= (present-upload-buffer-of p (vgx-fp-off vx)) cur-buf)
+         (fp-hit (and (/= up 0) (= (present-replay-fp-up) up) (= (present-upload-buffer-of p (present-replay-fp-off)) cur-buf)
                       (= (rsh-fp-aref ps) aref-bits) (= (rsh-fp-win ps) win)
                       (if (= nconst 0) (= (rsh-fp-has-const ps) 0)
                           (and (= (rsh-fp-has-const ps) 1) (= (rsh-fp-entry ps) e) (= (rsh-fp-addr ps) address)
                                (= (rsh-fp-run ps) run) (= (rsh-fp-writes ps) writes)))))
-         (vp (if vp-hit (vgx-vp-off vx) (present-ubo-alloc p (* 16 (+ isel:+rsx-vp-params+ 4)))))
-         (fp (if fp-hit (vgx-fp-off vx) (present-ubo-alloc p (* 16 (+ isel:+rsx-fp-params+ (rsx-fp-constants)))))))
+         (vp (if vp-hit (present-replay-vp-off) (present-ubo-alloc p (* 16 (+ isel:+rsx-vp-params+ 4)))))
+         (fp (if fp-hit (present-replay-fp-off) (present-ubo-alloc p (* 16 (+ isel:+rsx-fp-params+ (rsx-fp-constants)))))))
     (declare (type u32 up cgen ptsize branch pw ph vpx vpy vpw vph e nconst address aref-bits win run writes vp fp))
     (when (or (= vp #xFFFFFFFF) (= fp #xFFFFFFFF)) (return-from rsx-program-data 0))
     (unless vp-hit
-      (present-vkgfx-put-constants vp (rsx-constants rsx) (* 16 isel:+rsx-vp-params+))
+      (present-replay-put-constants vp (rsx-constants rsx) (* 16 isel:+rsx-vp-params+))
       (let ((at (+ vp (* 16 isel:+rsx-vp-params+))))
-        (present-vkgfx-put32 at ptsize) (present-vkgfx-put32 (+ at 4) branch)
-        (present-vkgfx-put32 (+ at 8) 0) (present-vkgfx-put32 (+ at 12) 0) (present-vkgfx-viewport-params g (+ at 16)))
-      (setf (vgx-vp-up vx) up (vgx-vp-off vx) vp (rsh-vp-const-gen ps) cgen (rsh-vp-ptsize ps) ptsize
+        (present-replay-put32 at ptsize) (present-replay-put32 (+ at 4) branch)
+        (present-replay-put32 (+ at 8) 0) (present-replay-put32 (+ at 12) 0) (present-replay-viewport-params g (+ at 16)))
+      (present-replay-set-vp-cache up vp)
+      (setf (rsh-vp-const-gen ps) cgen (rsh-vp-ptsize ps) ptsize
             (rsh-vp-branch ps) branch (rsh-vp-pw ps) pw (rsh-vp-ph ps) ph
             (rsh-vp-vx ps) vpx (rsh-vp-vy ps) vpy (rsh-vp-vw ps) vpw (rsh-vp-vh ps) vph))
     (unless fp-hit
-      (present-vkgfx-put32 fp aref-bits) (present-vkgfx-put32 (+ fp 4) (f32-bits (float win 1.0)))
-      (loop for i from 2 below (* 4 isel:+rsx-fp-params+) do (present-vkgfx-put32 (+ fp (* 4 i)) 0))
+      (present-replay-put32 fp aref-bits) (present-replay-put32 (+ fp 4) (f32-bits (float win 1.0)))
+      (loop for i from 2 below (* 4 isel:+rsx-fp-params+) do (present-replay-put32 (+ fp (* 4 i)) 0))
       (dotimes (i nconst)
         (let ((slot (aref (rsh-fs-slots ps) (+ (* e (rsx-fp-constants)) i)))
               (at (+ fp (* 16 (+ isel:+rsx-fp-params+ i)))))
-          (dotimes (k 4) (present-vkgfx-put32 (+ at (* 4 k)) (fp-fetch-word (wrap 32 (+ address (* 16 slot) (* 4 k))))))))
-      (setf (vgx-fp-up vx) up (vgx-fp-off vx) fp (rsh-fp-entry ps) e (rsh-fp-addr ps) address
+          (dotimes (k 4) (present-replay-put32 (+ at (* 4 k)) (fp-fetch-word (wrap 32 (+ address (* 16 slot) (* 4 k))))))))
+      (present-replay-set-fp-cache up fp)
+      (setf (rsh-fp-entry ps) e (rsh-fp-addr ps) address
             (rsh-fp-aref ps) aref-bits (rsh-fp-win ps) win (rsh-fp-run ps) run (rsh-fp-writes ps) writes
             (rsh-fp-has-const ps) (if (= nconst 0) 0 1)))
-    (present-vkgfx-bind-programs vx up vp fp)
+    (present-replay-bind-programs up vp fp)
     1))
 
 (defun rsx-programs (p rsx)
   (declare (type present p) (type rsx rsx))
-  (let ((ps *rsx-shaders*) (vx *vkgfx*))
+  (let ((ps *rsx-shaders*))
     (rsx-present-key (rsh-key ps) rsx)
     (if (and (= (rsx-vertex-module p ps rsx) 1) (= (rsx-fragment-module p ps rsx) 1) (= (rsx-program-data p ps rsx) 1))
-        (progn (setf (rsh-mask ps) (logior (aref (sc-samplers (vgx-vs-cache vx)) (rsh-vs-entry ps))
-                                           (aref (sc-samplers (vgx-fs-cache vx)) (rsh-fs-entry ps))))
+        (progn (setf (rsh-mask ps) (logior (present-replay-stage-samplers 0 (rsh-vs-entry ps))
+                                           (present-replay-stage-samplers 1 (rsh-fs-entry ps))))
                1)
         0)))
 
-;;; ---- textures & vertex input (over vkgfx) -------------------------------------------------------
+;;; ---- textures & vertex input (over present-replay) ----------------------------------------------
 
 (defun rsx-texture-upload (p g u use image)
   (declare (type present p) (type gfx g) (type u8 u use) (type u32 image))
-  (present-vkgfx-upload-gfx-texture
-    (*vkgfx* p g u use image
+  (present-replay-upload-gfx-texture
+    (p g u use image
      :face-bytes-form (rsx-texture-face-bytes (gfx-ref g texture u format) (gfx-ref g texture u layout)
                                               (gfx-ref g texture u width) (gfx-ref g texture u height)
                                               (gfx-ref g texture u depth) (gfx-ref g texture u pitch)
@@ -226,9 +229,9 @@
 
 (defun present-texture-image (p g u use)
   (declare (type present p) (type gfx g) (type u8 u use))
-  (present-vkgfx-ensure-gfx-texture
-    (*vkgfx* p g u use
-     (* (present-vkgfx-texture-faces g u)
+  (present-replay-ensure-gfx-texture
+    (p g u use
+     (* (present-replay-texture-faces g u)
         (rsx-texture-face-bytes (gfx-ref g texture u format) (gfx-ref g texture u layout) (gfx-ref g texture u width)
                                 (gfx-ref g texture u height) (gfx-ref g texture u depth) (gfx-ref g texture u pitch)
                                 (gfx-ref g texture u border) (gfx-ref g texture u levels)))
@@ -239,11 +242,11 @@
   (let ((g (rsx-gfx rsx)))
     (dotimes (u 20)
       (when (logbitp u mask)
-        (present-vkgfx-prepare-gfx-unit
-          (*vkgfx* p g u ch
+        (present-replay-prepare-gfx-unit
+          (p g u ch
            :depth-fmt-form (rsx-depth-texture-format-p (gfx-ref g texture u format))
            :rtt-channel-form (rsx-rtt-channel (gfx-ref g texture u format) ch)
-           :ensure-tex-form (present-texture-image p g u (if (present-vkgfx-texture-shadow-p g u) 1 0)))))))
+           :ensure-tex-form (present-texture-image p g u (if (present-replay-texture-shadow-p g u) 1 0)))))))
   nil)
 
 (defun rsx-vertex-element (g i v)
@@ -256,44 +259,45 @@
   (let* ((code (gfx-ref g vertex-attribute i format)) (stride (gfx-ref g vertex-binding i stride))
          (raw-address (wrap 32 (gfx-ref g vertex-buffer i address)))
          (address (if (or (= stride 0) (= first-base 0)) raw-address (wrap 32 (+ raw-address (* stride first-base)))))
-         (gbytes (rsx-format-bytes code)) (hbytes (present-vkgfx-host-block-bytes code 3))
+         (gbytes (rsx-format-bytes code)) (hbytes (present-replay-host-block-bytes code 3))
          (count (if (= stride 0) 1 (- (+ last 1) first-base)))
          (freq (gfx-ref g vertex-buffer i frequency))
          (fmt (logior code (ash freq 8) (ash (gfx-ref g vertex-buffer i modulo) 31))))
     (declare (type u32 code stride raw-address address gbytes hbytes count freq fmt))
     (pair-upload-vertex-stream
-      ((vgx-pc *vkgfx*) p code address count stride gbytes hbytes :freq freq :key-fmt fmt
+      ((present-replay-pc) p code address count stride gbytes hbytes :freq freq :key-fmt fmt
        :run (rsx-runs rsx) :writes (wrap 32 (+ (rsx-transfers rsx) (rsx-blits rsx))) :cache-p t :v-var v :at-var at)
-      :packed-form (present-vkgfx-convert-be 3 code address at count gbytes hbytes)
-      :element-form (present-vkgfx-convert-be 3 code (wrap 32 (+ raw-address (* stride (rsx-vertex-element g i (+ first-base v)))))
-                                              (+ at (* v hbytes)) 1 gbytes hbytes))))
+      :packed-form (present-replay-convert-be 3 code address at count gbytes hbytes)
+      :element-form (present-replay-convert-be 3 code (wrap 32 (+ raw-address (* stride (rsx-vertex-element g i (+ first-base v)))))
+                                               (+ at (* v hbytes)) 1 gbytes hbytes))))
 
 (defun rsx-vertex-constant (p rsx i)
   (declare (type present p) (type rsx rsx) (type u8 i))
   (let* ((base (+ (ash #x1C00 -2) (* 4 i))) (regs (rsx-regs rsx))
          (w0 (aref regs base)) (w1 (aref regs (+ base 1))) (w2 (aref regs (+ base 2))) (w3 (aref regs (+ base 3))))
     (if (and (= i 3) (= w0 0) (= w1 0) (= w2 0) (= w3 0))
-        (present-vkgfx-upload-const4 p #x3F800000 #x3F800000 #x3F800000 #x3F800000)
-        (present-vkgfx-upload-const4 p w0 w1 w2 w3))))
+        (present-replay-upload-const4 p #x3F800000 #x3F800000 #x3F800000 #x3F800000)
+        (present-replay-upload-const4 p w0 w1 w2 w3))))
 
 (defun rsx-vertex-input (p rsx pg first-base last)
   (declare (type present p) (type rsx rsx) (type gfx pg) (type u32 first-base last))
-  (let* ((vx *vkgfx*) (g (rsx-gfx rsx)) (immediate (rsx-immediate-count rsx))
-         (used (aref (sc-inputs (vgx-vs-cache vx)) (rsh-vs-entry *rsx-shaders*))) (nbind 0))
+  (let* ((g (rsx-gfx rsx)) (immediate (rsx-immediate-count rsx))
+         (used (present-replay-stage-inputs 0 (rsh-vs-entry *rsx-shaders*))) (nbind 0))
     (declare (type u32 immediate used nbind))
     (present-reset-vertex-input pg)
     (dotimes (i 16)
       (when (logbitp i used)
         (let* ((code (gfx-ref g vertex-attribute i format))
                (on (and (= immediate 0) (= (gfx-ref g vertex-attribute i enable) 1) (/= code 0))))
-          (when (and on (not (present-vkgfx-vertex-format-ok-p code))) (return-from rsx-vertex-input 1))
-          (let ((at (cond ((/= immediate 0) (present-vkgfx-upload-imm4 (p (rsx-immediate rsx) immediate i)))
+          (when (and on (not (present-replay-vertex-format-ok-p code))) (return-from rsx-vertex-input 1))
+          (let ((at (cond ((/= immediate 0) (present-replay-upload-imm4 (p (rsx-immediate rsx) immediate i)))
                           (on (rsx-upload-vertices p rsx g i first-base last))
                           (t (rsx-vertex-constant p rsx i)))))
             (when (= at #xFFFFFFFF) (return-from rsx-vertex-input 1))
-            (present-vkgfx-bind-vertex-attr vx pg i nbind code on (/= immediate 0) (gfx-ref g vertex-binding i stride) at)
+            (present-replay-bind-vertex-attr pg i nbind code on (/= immediate 0) (gfx-ref g vertex-binding i stride) at)
             (setq nbind (+ nbind 1))))))
-    (setf (gfx-ref pg vertex-binding count) nbind (pc-vb-count (vgx-pc vx)) nbind)
+    (setf (gfx-ref pg vertex-binding count) nbind)
+    (present-replay-set-vb-count nbind)
     0))
 
 ;;; ---- draws, write-back, sync & flips ------------------------------------------------------------
@@ -301,8 +305,8 @@
 (defun rsx-present-draw (p rsx)
   (declare (type present p) (type rsx rsx))
   (present-frame p)
-  (let* ((vx *vkgfx*) (ps *rsx-shaders*) (g (rsx-gfx rsx)) (pg *present-gfx*)
-         (guest (gfx-ref g primitive topology)) (topology (present-vkgfx-topology guest))
+  (let* ((ps *rsx-shaders*) (g (rsx-gfx rsx)) (pg *present-gfx*)
+         (guest (gfx-ref g primitive topology)) (topology (present-replay-topology guest))
          (listed (gfx-rewrite-indexed guest)) (indexed (= (gfx-ref g draw kind) (gfx-code draw-kind indexed)))
          (count (gfx-ref g draw count)) (first (gfx-ref g draw first))
          (vertex-offset (max 0 (gfx-ref g draw vertex-offset)))
@@ -319,7 +323,7 @@
       (setf (pr-want-read p) 0)
       (when (= pass-ok 0) (return-from rsx-present-draw (present-skip p 1))))
     (when (and (not indexed) (= (rsx-immediate-count rsx) 0) (> first 0))
-      (let ((ok 1) (used (aref (sc-inputs (vgx-vs-cache vx)) (rsh-vs-entry ps))))
+      (let ((ok 1) (used (present-replay-stage-inputs 0 (rsh-vs-entry ps))))
         (declare (type u1 ok) (type u32 used))
         (dotimes (i 16)
           (when (and (logbitp i used) (= (gfx-ref g vertex-attribute i enable) 1)
@@ -329,7 +333,7 @@
     (if (or indexed (= listed 1))
         (progn
           (setq indices (present-align p))
-          (let ((largest (present-vkgfx-upload-indices (p g guest (if indexed 1 0) count (- first first-base) k)
+          (let ((largest (present-replay-upload-indices (p g guest (if indexed 1 0) count (- first first-base) k)
                            (rsx-guest-index rsx k))))
             (when (= largest #xFFFFFFFF) (return-from rsx-present-draw (present-skip p 2)))
             (setq last (+ first-base largest (if indexed vertex-offset 0))
@@ -337,11 +341,11 @@
         (setq last (+ first count -1)))
     (present-prepare-pipeline-gfx p pg g (rsh-vs ps) (rsh-fs ps))
     (unless (= (rsx-vertex-input p rsx pg first-base last) 0) (return-from rsx-present-draw (present-skip p 3)))
-    (when (= (present-vkgfx-commit-draw vx p g pg topology indexed listed indices index-count count
-                                        (- first first-base) vertex-offset (rsh-mask ps))
+    (when (= (present-replay-commit-draw p g pg topology indexed listed indices index-count count
+                                         (- first first-base) vertex-offset (rsh-mask ps))
              0)
       (return-from rsx-present-draw (present-skip p 4)))
-    (present-vkgfx-note-main-targets (vx p g (rsx-local-base rsx) c) (rsx-format-bytes c)))
+    (present-replay-note-main-targets (p g (rsx-local-base rsx) c) (rsx-format-bytes c)))
   nil)
 
 (defun rsx-display-target (p rsx)
@@ -361,7 +365,7 @@
           (gfx-ref g texture 0 width) w (gfx-ref g texture 0 height) h (gfx-ref g texture 0 depth) 1
           (gfx-ref g texture 0 levels) 1 (gfx-ref g texture 0 border) 0)
     (let ((entry (present-texture-image p g 0 2)))
-      (if (= entry 0) 0 (aref (pc-tex-image (vgx-pc *vkgfx*)) (- entry 1))))))
+      (if (= entry 0) 0 (present-replay-tex-image (- entry 1))))))
 
 (defun rsx-write-back-slot (p rsx slot pitch)
   (declare (type present p) (type rsx rsx) (type u32 slot pitch))
@@ -374,7 +378,7 @@
 
 (defun rsx-present-sync (p rsx)
   (declare (type present p) (type rsx rsx))
-  (let* ((pc (vgx-pc *vkgfx*)) (req (rsx-sync-addr rsx)) (g (rsx-gfx rsx)) (c0 (gfx-ref g attachment 0 address))
+  (let* ((pc (present-replay-pc)) (req (rsx-sync-addr rsx)) (g (rsx-gfx rsx)) (c0 (gfx-ref g attachment 0 address))
          (main-c0 (if (and (= req 0) (/= c0 0) (< c0 (rsx-local-base rsx))) 1 0)))
     (declare (type u32 req) (type u64 c0) (type u1 main-c0))
     (when (or (= *present-write-back* 0) (= (pr-draws p) (pc-sync-draws pc))
@@ -382,8 +386,8 @@
       (return-from rsx-present-sync nil))
     (let ((address (if (/= req 0) req c0)) (pitch (if (/= req 0) 0 (gfx-ref g attachment 0 pitch))))
       (when (= address 0) (return-from rsx-present-sync nil))
-      (let ((slot (if (/= req 0) (present-vkgfx-target-containing (p address c) (rsx-format-bytes c))
-                      (present-vkgfx-target-at-for p address 0))))
+      (let ((slot (if (/= req 0) (present-replay-target-containing (p address c) (rsx-format-bytes c))
+                      (present-replay-target-at-for p address 0))))
         (when (and (/= slot 0) (= (rsx-write-back-slot p rsx slot pitch) 1))
           (let ((base (aref (pr-target-address p) (- slot 1))))
             (setf (pc-sync-draws pc) (pr-draws p))
@@ -394,20 +398,20 @@
 (defun rsx-present-flip (p rsx)
   (declare (type present p) (type rsx rsx))
   (present-frame p)
-  (let* ((pc (vgx-pc *vkgfx*)) (n (pc-main-count pc)))
+  (let* ((pc (present-replay-pc)) (n (pc-main-count pc)))
     (declare (type u32 n))
     (setf (pc-main-count pc) 0)
     (unless (or (= *present-write-back* 0) (= n 0))
       (dotimes (k n)
-        (let ((slot (present-vkgfx-target-at-for p (aref (pc-main-addrs pc) k) 0)))
+        (let ((slot (present-replay-target-at-for p (aref (pc-main-addrs pc) k) 0)))
           (unless (= slot 0) (rsx-write-back-slot p rsx slot (aref (pc-main-pitches pc) k)))))))
   (let* ((slot (rsx-display-target p rsx)) (sync (present-writeback-sync-p *present-write-back*)))
     (declare (type u32 slot) (type u1 sync))
     (when (or (= slot 0) (= sync 1)) (present-end-pass p))
     (let* ((image (if (= slot 0) (rsx-cpu-display-image p rsx) (aref (pr-target-image p) (- slot 1))))
            (written (if (and (= sync 1) (/= slot 0))
-                        (present-vkgfx-record-readback p slot (rsx-format-bytes (aref (pr-target-format p) (- slot 1)))
-                                                       *present-write-back*)
+                        (present-replay-record-readback p slot (rsx-format-bytes (aref (pr-target-format p) (- slot 1)))
+                                                        *present-write-back*)
                         0))
            (wb-slot (if (/= written 0) written slot)))
       (present-frame-end p image)
@@ -675,7 +679,7 @@
 
 (defun ps3-present-status ()
   "the presenter's part of the control mode's status line: draws, those skipped and why, the shaders, the textures"
-  (let ((p *present*) (vx *vkgfx*) (pc (vgx-pc *vkgfx*)))
+  (let ((p *present*) (pc (present-replay-pc)))
     (lib:say-on 0 " draws " (udec (pr-draws p))
                 " skipped " (udec (pr-skipped p))
                 " (programs " (udec (aref (pr-skip-why p) 0))
@@ -683,12 +687,12 @@
                 " indices " (udec (aref (pr-skip-why p) 2))
                 " vertices " (udec (aref (pr-skip-why p) 3))
                 " pipeline " (udec (aref (pr-skip-why p) 4)) ")"
-                " modules " (udec (vgx-made vx))
-                " failed " (udec (vgx-failed vx))
-                " untranslated " (udec (vgx-untranslated vx))
+                " modules " (udec (present-replay-made))
+                " failed " (udec (present-replay-failed))
+                " untranslated " (udec (present-replay-untranslated))
                 " textures " (udec (pc-tex-uploads pc))
-                " without a format " (udec (vgx-no-format vx))
-                " decoded " (udec (vgx-tex-decoded vx))
+                " without a format " (udec (present-replay-no-format))
+                " decoded " (udec (present-replay-tex-decoded))
                 " full " (udec (pc-tex-full pc)))))
 
 (defun ps3-present-forget-uploads ()
