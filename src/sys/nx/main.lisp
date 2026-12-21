@@ -152,7 +152,7 @@
                  ((/= (nx-boot-irom rom romn sd (max sdn 0) ks (max ksn 0) em (max emn 0) fs (max fsn 0)) 0) fmt-e-io)
                  (t (nx-cpu-direct-reset) fmt-ok)))
           ((<= n 0) fmt-e-io)
-          ((/= (nx-boot-direct p n sd (max sdn 0) ks (max ksn 0) em (max emn 0)) 0) fmt-e-io)
+          ((/= (nx-boot-direct p n sd (max sdn 0) ks (max ksn 0) em (max emn 0) fs (max fsn 0)) 0) fmt-e-io)
           (t (nx-cpu-direct-reset) fmt-ok))))
 
 (defun machine-boot ()

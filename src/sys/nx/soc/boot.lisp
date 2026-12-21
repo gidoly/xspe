@@ -35,17 +35,19 @@
           (say 0 "nx: the eMMC's image cannot be opened: no eMMC")))
   nil)
 
-(defun nx-boot-direct (p n sd sdn keys keysn em emn)
+(defun nx-boot-direct (p n sd sdn keys keysn em emn fuse fusen)
   "the payload named by the N bytes at flat P into IRAM at 4001_0000h, the SoC at reset, the SD card's image
    named by the SDN bytes at flat SD (none when SDN is 0), the eMMC as the EMN bytes at EM give it (NX-EMMC;
-   none when 0), the keys file named by the KEYSN bytes at KEYS (none when 0: NX-LOAD-KEYS) -> 0, or -1 (said)
+   none when 0), the keys file named by the KEYSN bytes at KEYS (none when 0: NX-LOAD-KEYS), the fuse file
+   named by the FUSEN bytes at FUSE (none when 0: NX-LOAD-FUSES) -> 0, or -1 (said)
    when the payload cannot be read"
-  (declare (type u32 p n sd sdn keys keysn em emn))
+  (declare (type u32 p n sd sdn keys keysn em emn fuse fusen))
   (soc-reset)
   (when (and (> sdn 0) (= (soc-insert-sd sd sdn) 0))
     (say 0 "nx: the SD card's image cannot be opened: no card in the slot"))
   (when (> emn 0) (nx-emmc em emn))
   (when (> keysn 0) (nx-load-keys keys keysn))
+  (when (> fusen 0) (nx-load-fuses fuse fusen))
   (let ((h (host-file-open p n)))
     (if (< h 0)
         (progn (say 0 "nx: the payload cannot be opened") -1)

@@ -317,6 +317,15 @@
                       *car* *tmr* *rtc* *pmc* *misc* *pinmux* *fuse* *bpcache* *mselect*
                       *sor1* *dpaux1* *soctherm* *mipi-cal* *res-sema* *arb-sema* *ipatch* *usb1* *actmon* *qspi* *flow* *sb* *sysctr*))))
 
+(defun soc-init-evp-defaults ()
+  "initialize T210 EVP_CPU_*_VECTOR (100h..11Ch) and EVP_COP_*_VECTOR (200h..21Ch) to iROM hardware defaults 0010_0000h..0010_001Ch"
+  (dotimes (i 8)
+    (let ((vec (+ +irom+ (ash i 2))))
+      (declare (type u32 vec))
+      (setf (aref *evp-regs* (+ #x40 i)) vec
+            (aref *evp-regs* (+ #x80 i)) vec)))
+  nil)
+
 (defun soc-reset-core ()
   "reset SoC devices, buses, and timers without clearing the loaded iROM image"
   (soc-reset-devices)
@@ -421,6 +430,7 @@
           (aref *lic-iep-class* i) 0 (aref *lic-cop-iep-class* i) 0
           (aref *lic-cpu-ier* i) 0 (aref *lic-cop-ier* i) 0))
   (dotimes (i 256) (setf (aref *evp-regs* i) 0))
+  (when (= *soc-irom-loaded* 1) (soc-init-evp-defaults))
   (setq *flow-cop-halt-reg* 0 *flow-cop-halted* 0
         *flow-cpu-halted* 0 *flow-cpu-pwrgated* 0)
   (dotimes (i 4)
@@ -435,10 +445,10 @@
 (defun soc-reset ()
   "the SoC and the board as the boot ROM leaves them for a payload: devices at reset, the board's chips on
    their buses, the time at 0"
+  (setq *soc-irom-loaded* 0)
   (soc-reset-core)
   ;; clear loaded iROM image on coldboot reset
   (dotimes (i +irom-size+) (setf (aref *soc-irom* i) 0))
-  (setq *soc-irom-loaded* 0)
   nil)
 
 (defun soc-insert-sd (path len)
@@ -1477,7 +1487,7 @@
 (defun fuse-read (off)
   "read a T210 FUSE register at OFF (0..3FFh; UNVERIFIED live boot)"
   (declare (type u32 off))
-  (cond ((and (>= off #x1A4) (<= off #x1B0) (logbitp 0 (dev-reg *fuse* #x028)))
+  (cond ((and (>= off #x1A4) (<= off #x1B4) (logbitp 0 (dev-reg *fuse* #x028)))
          #xFFFFFFFF)
         ((= off #x000) #x00040000)
         ((= off #x030)
@@ -1881,7 +1891,7 @@
                        (ash (aref *soc-irom* (+ off 3)) 24)))
             (sel (dev-reg *ipatch* #x00)))
         (declare (type u32 w sel))
-        (when (and (< off #x10000) (/= sel 0))
+        (when (and (< off +irom-size+) (/= sel 0))
           (let ((hw0 (wrap 32 (ash off -1)))
                 (hw1 (wrap 32 (ash (+ off 2) -1))))
             (declare (type u32 hw0 hw1))
@@ -1908,6 +1918,7 @@
         (loop for i from len below +irom-size+ do
           (setf (aref *soc-irom* i) 0))
         (setq *soc-irom-loaded* 1)
+        (soc-init-evp-defaults)
         1)))
 
 (defun soc-load-fuse-word (off val)

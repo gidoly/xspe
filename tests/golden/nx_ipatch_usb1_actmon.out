@@ -3,7 +3,7 @@ ok IPATCH disabled slot does not patch iROM
 ok IPATCH enabled slot 0 patches low halfword of iROM word
 ok IPATCH slot 11 patches high halfword and IPATCH_SELECT masks to bits 11:0
 ok IPATCH patches boot vector alias at 0000_0000h
-ok IPATCH does not patch iROM offsets >= 10000h
+ok IPATCH patches upper 32 KiB iROM offsets (10000h and 12004h)
 ok IPATCH clearing IPATCH_SELECT restores unpatched iROM
 ok soc-reset clears IPATCH state
 ok USB1 reset defaults: USBCMD=0, ENDPTSTAT=0, USB_SUSP_CTRL bit 7 set

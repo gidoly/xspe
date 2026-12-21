@@ -9,10 +9,19 @@
 (defconstant +all+ #xFFFFFFFF)
 (defconstant +sb-csr+ #x6000C200)
 (defconstant +car-osc-ctrl+ #x60006050)
+(defconstant +evp+ #x6000F000)
 (defconstant +fuse+ #x7000F800)
 
 (defun w32 (pa v) (soc-write32 pa v +all+))
 (defun r32 (pa) (soc-read32 pa))
+
+(defun stage-str (s)
+  (let* ((n (length s))
+         (p (stage-alloc (+ n 1))))
+    (dotimes (i n)
+      (mem-write 8 (+ p i) (char-code (char s i))))
+    (mem-write 8 (+ p n) 0)
+    p))
 
 (defun check (label got want)
   (if (equal got want)
@@ -55,6 +64,15 @@
   ;; Load synthetic iROM
   (check "soc-load-irom returns 1" (load-synth-irom) 1)
   (check "iROM loaded flag set" *soc-irom-loaded* 1)
+  ;; EVP CPU and COP vectors initialize to T210 hardware iROM defaults 0010_0000h..0010_001Ch
+  (check "EVP CPU/COP reset vectors default to 0010_0000h..0010_001Ch"
+         (list (r32 (+ +evp+ #x100))
+               (r32 (+ +evp+ #x11C))
+               (r32 (+ +evp+ #x200))
+               (r32 (+ +evp+ #x20C))
+               (r32 (+ +evp+ #x210))
+               (r32 (+ +evp+ #x21C)))
+         (list #x00100000 #x0010001C #x00100000 #x0010000C #x00100010 #x0010001C))
   ;; Readback at 0010_0000h and ARM vector alias at 0000_0000h
   (check "iROM 32-bit readback and 0000_0000h vector alias"
          (list (r32 +irom+)
@@ -85,6 +103,35 @@
                (r32 #x40010004)
                (arm-pc *bpmp*))
          (list #x40010000 #x84 #x2A #x5A #x84 (+ +irom+ #x1C)))
+  ;; Prefetch abort (EVP kind 3) dispatches via EVP_COP_PREFETCH_ABORT_VECTOR (default 0010_000Ch)
+  (setq *bpmp-stop* 0)
+  (setf (arm-pc *bpmp*) (+ +irom+ #x20)
+        (arm-exc *bpmp*) +exc-breakpoint+)
+  (sys.nx.bpmp::bpmp-handle-exception *bpmp*)
+  (check "BPMP prefetch abort dispatches via EVP kind 3 default 0010_000Ch"
+         (list *bpmp-stop* (arm-mode *bpmp*) (aref (arm-r *bpmp*) 14) (arm-pc *bpmp*) (arm-exc *bpmp*))
+         (list 0 +mode-abt+ (+ +irom+ #x24) #x0010000C 0))
+  ;; Data/alignment abort (EVP kind 4) dispatches via custom EVP_COP_DATA_ABORT_VECTOR
+  (w32 (+ +evp+ #x210) #x40010200)
+  (setf (arm-pc *bpmp*) (+ +irom+ #x40)
+        (arm-exc *bpmp*) +exc-alignment+)
+  (sys.nx.bpmp::bpmp-handle-exception *bpmp*)
+  (check "BPMP data abort dispatches via EVP kind 4 custom vector"
+         (list *bpmp-stop* (arm-mode *bpmp*) (aref (arm-r *bpmp*) 14) (arm-pc *bpmp*) (arm-exc *bpmp*))
+         (list 0 +mode-abt+ (+ +irom+ #x48) #x40010200 0))
+  ;; Zero EVP vectors with iROM loaded fall back to hardware low vectors 0000_000Ch / 0000_0010h
+  (w32 (+ +evp+ #x20C) 0)
+  (w32 (+ +evp+ #x210) 0)
+  (setf (arm-pc *bpmp*) (+ +irom+ #x60)
+        (arm-exc *bpmp*) +exc-breakpoint+)
+  (sys.nx.bpmp::bpmp-handle-exception *bpmp*)
+  (let ((pabt-pc (arm-pc *bpmp*)))
+    (setf (arm-pc *bpmp*) (+ +irom+ #x80)
+          (arm-exc *bpmp*) +exc-alignment+)
+    (sys.nx.bpmp::bpmp-handle-exception *bpmp*)
+    (check "BPMP zero EVP vectors fall back to low vectors 0Ch/10h when iROM loaded"
+           (list *bpmp-stop* pabt-pc (arm-pc *bpmp*))
+           (list 0 #x0000000C #x00000010)))
   ;; SB_CSR.PIROM_DISABLE (bit 4) gates both 0010_0000h and 0000_0000h to 0
   (w32 +sb-csr+ #x10)
   (check "SB_CSR.PIROM_DISABLE gates iROM and vector alias to 0"
@@ -98,19 +145,46 @@
   (soc-load-fuse-word #x180 #xAABBCCDD)  ; PUBLIC_KEY7
   (soc-load-fuse-word #x1A4 #x01020304)  ; PRIVATE_KEY0 (SBK word 0)
   (soc-load-fuse-word #x1B0 #x0D0E0F10)  ; PRIVATE_KEY3 (SBK word 3)
+  (soc-load-fuse-word #x1B4 #x11121314)  ; PRIVATE_KEY4 (Device Key)
   (check "FUSE coldboot readback before PRIVATEKEYDISABLE"
          (list (r32 (+ +fuse+ #x100))
                (r32 (+ +fuse+ #x1A0))
                (r32 (+ +fuse+ #x164))
                (r32 (+ +fuse+ #x180))
                (r32 (+ +fuse+ #x1A4))
-               (r32 (+ +fuse+ #x1B0)))
-         (list 1 1 #x11223344 #xAABBCCDD #x01020304 #x0D0E0F10))
-  ;; Existing PRIVATEKEYDISABLE (bit 0) masks FUSE_PRIVATE_KEY0..3 to 0xFFFFFFFF
+               (r32 (+ +fuse+ #x1B0))
+               (r32 (+ +fuse+ #x1B4)))
+         (list 1 1 #x11223344 #xAABBCCDD #x01020304 #x0D0E0F10 #x11121314))
+  ;; Existing PRIVATEKEYDISABLE (bit 0) masks FUSE_PRIVATE_KEY0..4 to 0xFFFFFFFF
   (w32 (+ +fuse+ #x028) 1)
   (check "FUSE_PRIVATEKEYDISABLE masks private key readback"
-         (list (r32 (+ +fuse+ #x1A4)) (r32 (+ +fuse+ #x1B0)))
-         (list #xFFFFFFFF #xFFFFFFFF))
+         (list (r32 (+ +fuse+ #x1A4)) (r32 (+ +fuse+ #x1B0)) (r32 (+ +fuse+ #x1B4)))
+         (list #xFFFFFFFF #xFFFFFFFF #xFFFFFFFF))
+  ;; nx-boot-direct loads --fuse alongside payload
+  (stage-reset)
+  (let* ((p-name "nx-direct-payload.bin")
+         (f-name "nx-direct-fuses.txt")
+         (p-path (stage-str p-name))
+         (f-path (stage-str f-name))
+         (p-buf (stage-alloc 4))
+         (f-text (format nil "production_mode = 00000001~%private_key4 = 55667788~%"))
+         (f-buf (stage-str f-text))
+         (hp (host-file-create p-path (length p-name)))
+         (hf (host-file-create f-path (length f-name))))
+    (mem-write 32 p-buf #xEAFFFFFE :le)
+    (host-file-write hp 0 p-buf 4)
+    (host-file-close hp)
+    (host-file-write hf 0 f-buf (length f-text))
+    (host-file-close hf)
+    (let ((rc (nx-boot-direct p-path (length p-name) 0 0 0 0 0 0 f-path (length f-name))))
+      (check "nx-boot-direct loads payload and --fuse"
+             (list rc
+                   (r32 #x40010000)
+                   (r32 (+ +fuse+ #x100))
+                   (r32 (+ +fuse+ #x1B4)))
+             (list 0 #xEAFFFFFE 1 #x55667788)))
+    (host-file-remove p-path (length p-name))
+    (host-file-remove f-path (length f-name)))
   ;; soc-reset clears loaded iROM
   (soc-reset)
   (check "soc-reset clears *soc-irom-loaded*" *soc-irom-loaded* 0)

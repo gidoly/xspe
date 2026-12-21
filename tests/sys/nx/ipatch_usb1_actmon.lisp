@@ -30,6 +30,7 @@
   (irom-put32 #x0000 #x11223344)
   (irom-put32 #x0100 #xAABBCCDD)
   (irom-put32 #x10000 #x55667788)
+  (irom-put32 #x12004 #x13579BDF)
   (check "IPATCH reset defaults are 0 and iROM reads unpatched"
          (list (r32 (+ +ipatch+ #x00))
                (r32 (+ +ipatch+ #x04))
@@ -58,12 +59,13 @@
   (check "IPATCH patches boot vector alias at 0000_0000h"
          (r32 #x00000000)
          #x1122DEAD)
-  ;; Upper 32 KiB of iROM (>= 10000h) is not patched
+  ;; Upper 32 KiB of iROM (10000h..17FFFh) is patched across full +irom-size+
   (w32 (+ +ipatch+ #x0C) (logior (ash #x8000 16) #xBEEF))
-  (w32 (+ +ipatch+ #x00) #x00000807)
-  (check "IPATCH does not patch iROM offsets >= 10000h"
-         (r32 (+ +irom+ #x10000))
-         #x55667788)
+  (w32 (+ +ipatch+ #x10) (logior (ash #x9003 16) #xCAFE))
+  (w32 (+ +ipatch+ #x00) #x0000080F)
+  (check "IPATCH patches upper 32 KiB iROM offsets (10000h and 12004h)"
+         (list (r32 (+ +irom+ #x10000)) (r32 (+ +irom+ #x12004)))
+         '(#x5566BEEF #xCAFE9BDF))
   ;; Disabling IPATCH_SELECT restores unpatched iROM reads
   (w32 (+ +ipatch+ #x00) 0)
   (check "IPATCH clearing IPATCH_SELECT restores unpatched iROM"

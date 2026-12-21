@@ -60,19 +60,22 @@
   (w32 (+ +fuse+ #x024) 1)
   (w32 (+ +fuse+ #x1A4) #x11223344)
   (w32 (+ +fuse+ #x1B0) #x55667788)
+  (w32 (+ +fuse+ #x1B4) #x99AABBCC)
   (w32 (+ +fuse+ #x024) 0)
   (check "FUSE private key readable before PRIVATEKEYDISABLE"
          (list (soc-read32 (+ +fuse+ #x1A4))
-               (soc-read32 (+ +fuse+ #x1B0)))
-         '(#x11223344 #x55667788))
-  ;; PRIVATEKEYDISABLE is sticky-1 and masks FUSE_PRIVATE_KEY0..3
+               (soc-read32 (+ +fuse+ #x1B0))
+               (soc-read32 (+ +fuse+ #x1B4)))
+         '(#x11223344 #x55667788 #x99AABBCC))
+  ;; PRIVATEKEYDISABLE is sticky-1 and masks FUSE_PRIVATE_KEY0..4
   (w32 (+ +fuse+ #x028) 1)
   (w32 (+ +fuse+ #x028) 0)
   (check "PRIVATEKEYDISABLE sticky-1 and masks private keys"
          (list (soc-read32 (+ +fuse+ #x028))
                (soc-read32 (+ +fuse+ #x1A4))
-               (soc-read32 (+ +fuse+ #x1B0)))
-         '(1 #xFFFFFFFF #xFFFFFFFF))
+               (soc-read32 (+ +fuse+ #x1B0))
+               (soc-read32 (+ +fuse+ #x1B4)))
+         '(1 #xFFFFFFFF #xFFFFFFFF #xFFFFFFFF))
   ;; FUSE_WRITE_ACCESS_SW sticky-1 bit 0 sets status bit 16 and blocks writes
   (w32 (+ +fuse+ #x024) 1)
   (w32 (+ +fuse+ #x030) 1)

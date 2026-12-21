@@ -113,10 +113,13 @@
     (host-newline)))
 
 (defun bpmp-evp-dispatch (cpu vec-kind)
-  "if T210 EVP_COP_*_VECTOR[VEC-KIND] is non-zero, wake from FLOW halt and vector CPU there (UNVERIFIED live boot)"
+  "if T210 EVP_COP_*_VECTOR[VEC-KIND] is non-zero (or iROM is loaded, falling back to low vector VEC-KIND*4),
+   wake from FLOW halt and vector CPU there (UNVERIFIED live boot)"
   (declare (type arm cpu) (type u32 vec-kind))
-  (let ((vec (evp-cop-vector vec-kind)))
-    (if (/= vec 0)
+  (let* ((evp (evp-cop-vector vec-kind))
+         (vec (if (/= evp 0) evp (if (= *soc-irom-loaded* 1) (ash vec-kind 2) 0))))
+    (declare (type u32 evp vec))
+    (if (or (/= evp 0) (= *soc-irom-loaded* 1))
         (progn
           (flow-cop-wake)
           (setf (arm-pc cpu) vec (arm-exc cpu) 0)
@@ -124,13 +127,15 @@
         0)))
 
 (defun bpmp-handle-exception (cpu)
-  "dispatch SWI/UND through T210 EVP_COP_*_VECTOR when non-zero; otherwise stop with diagnostics (UNVERIFIED live boot)"
+  "dispatch UND/SWI/PABT/DABT through T210 EVP_COP_*_VECTOR (or low vector when iROM is loaded); otherwise stop with diagnostics (UNVERIFIED live boot)"
   (declare (type arm cpu))
   (let* ((e (arm-exc cpu))
          (kind (cond ((= e +exc-illegal+) 1)
                      ((= e +exc-syscall+) 2)
+                     ((= e +exc-breakpoint+) 3)
+                     ((= e +exc-alignment+) 4)
                      (t 0))))
-    (if (and (/= kind 0) (/= (evp-cop-vector kind) 0))
+    (if (and (/= kind 0) (or (/= (evp-cop-vector kind) 0) (= *soc-irom-loaded* 1)))
         (progn
           (arm-take-exception cpu)
           (bpmp-evp-dispatch cpu kind))
@@ -204,7 +209,7 @@
                 (setq a (- a 4))))
             (bpmp-say-words from)
             (bpmp-say-words (aref (arm-r c) 14)))
-          (when (and (= *bpmp-wild-said* 0) (< (arm-pc c) #x1000) (>= from #x1000))
+          (when (and (= *bpmp-wild-said* 0) (= *soc-irom-loaded* 0) (< (arm-pc c) #x1000) (>= from #x1000))
             (setq *bpmp-wild-said* 1)
             (say 0 "bpmp: a jump from " (hex from 8) " to " (hex (arm-pc c) 8) " after " (udec *bpmp-insns*)
                  " instructions")

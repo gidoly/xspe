@@ -2,13 +2,20 @@ ok CAR OSC_CTRL reset value is 0x50000000
 ok PP_STRAPPING_OPT_A default 0 and RO
 ok soc-load-irom returns 1
 ok iROM loaded flag set
+ok EVP CPU/COP reset vectors default to 0010_0000h..0010_001Ch
 ok iROM 32-bit readback and 0000_0000h vector alias
 ok iROM and vector alias are read-only
 ok nx-cpu-direct-reset starts BPMP at iROM 0010_0000h
 ok BPMP executes iROM code into IRAM
+ok BPMP prefetch abort dispatches via EVP kind 3 default 0010_000Ch
+ok BPMP data abort dispatches via EVP kind 4 custom vector
+ok BPMP zero EVP vectors fall back to low vectors 0Ch/10h when iROM loaded
 ok SB_CSR.PIROM_DISABLE gates iROM and vector alias to 0
 ok FUSE coldboot readback before PRIVATEKEYDISABLE
 ok FUSE_PRIVATEKEYDISABLE masks private key readback
+nx: fuses: loaded 2 fuse word(s)
+nx: payload of 4 bytes at 40010000, T210 at reset, no SD card
+ok nx-boot-direct loads payload and --fuse
 ok soc-reset clears *soc-irom-loaded*
 ok nx_irom_boot: zero unmapped accesses
 nx_irom_boot: all passed
