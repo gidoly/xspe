@@ -22,6 +22,22 @@
   (arm-reset *arm11-0*)
   (arm-reset *arm11-1*)
   (arm-reset *arm9*)
+  (dotimes (i 32)
+    (setf (aref (arm-cp15 *arm11-0*) i) 0
+          (aref (arm-cp15 *arm11-1*) i) 0
+          (aref (arm-cp15 *arm9*) i) 0))
+  (setf (arm-halted *arm11-0*) 0
+        (arm-halted *arm11-1*) 0
+        (arm-halted *arm9*) 0
+        (arm-vbase *arm11-0*) 0
+        (arm-vbase *arm11-1*) 0
+        (arm-vbase *arm9*) 0
+        (aref (arm-cp15 *arm11-0*) +cp15-mpidr+) 0
+        (aref (arm-cp15 *arm11-1*) +cp15-mpidr+) 1
+        ;; ARM946E-S reset TCM defaults: ITCM [0, 128 MiB) and DTCM [#xFFF00000, 16 KiB)
+        (aref (arm-cp15 *arm9*) +cp15-control+) #x00050000
+        (aref (arm-cp15 *arm9*) +cp15-itcm+) #x00000024
+        (aref (arm-cp15 *arm9*) +cp15-dtcm+) #xFFF0000A)
   (setq *bus-master* 0 *arm11-1-awake* 0 *lle-stop* 0 *lle-fault* 0
         *lle-insns* 0 *lle-arm9-insns* 0 *lle-dsp-insns* 0
         *cpu-insns* 0 *ticks* 0 *vblanks* 0
@@ -32,8 +48,10 @@
 
 (defmacro lle-set-hivecs (cpu)
   (if (a32-has :cp15)
-      `(setf (aref (arm-cp15 ,cpu) +cp15-control+)
-             (logior (aref (arm-cp15 ,cpu) +cp15-control+) #x2000))
+      `(progn
+         (setf (aref (arm-cp15 ,cpu) +cp15-control+)
+               (logior (aref (arm-cp15 ,cpu) +cp15-control+) #x2000))
+         (setf (arm-vbase ,cpu) #xFFFF0000))
       'nil))
 
 (defun lle-coldboot-reset ()
