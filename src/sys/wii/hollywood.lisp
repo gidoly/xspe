@@ -22,7 +22,8 @@
 ;;;;       030  HW_PPCIRQFLAG   Hollywood IRQ flags to Broadway (W1C; bit 30 IPC)
 ;;;;       034  HW_PPCIRQMASK   Hollywood IRQ mask; raises PI +INT-ACR+ (bit 14)
 ;;;;       038  HW_ARMIRQFLAG, 03C HW_ARMIRQMASK (kept as written)
-;;;;       060  HW_AHBPROT      AHB access protection (default FFFFFFFFh)
+;;;;       060  HW_AHBPROT / HW_SRNPROT (default FFFFFFFFh)
+;;;;       070  HW_AIPPROT      IOP/AHB protection (kept as written; UNVERIFIED)
 ;;;;       0C0-0DF  HW_GPIOB_* (PPC-accessible GPIO: OUT, DIR, IN, INTLVL,
 ;;;;                INTFLAG W1C, INTMASK, STRAPS, OWNER; IRQ bit 10; UNVERIFIED live)
 ;;;;       0E0-0FC  HW_GPIO_* (Starlet GPIO; kept as written, IN masks OUT by DIR)
@@ -71,7 +72,7 @@
 
 (declaim (type u32 *ipc-ppcmsg* *ipc-ppcctrl* *ipc-armmsg* *ipc-armctrl*
                *hw-timer-off* *hw-alarm* *hw-alarm-armed* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
-               *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-ahbprot* *hw-gpiob-ext-in*
+               *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-ahbprot* *hw-aipprot* *hw-gpiob-ext-in*
                *hw-clocks* *hw-resets* *hw-compat*
                *hw-aes-ctrl* *hw-aes-src* *hw-aes-dst*
                *hw-aes-key-pos* *hw-aes-iv-pos*
@@ -98,6 +99,7 @@
 (defparameter *hw-arm-irq-flag* 0)
 (defparameter *hw-arm-irq-mask* 0)
 (defparameter *hw-ahbprot* #xFFFFFFFF)
+(defparameter *hw-aipprot* 0)
 (defparameter *hw-gpiob-ext-in* 0)
 (defparameter *hw-clocks* 0)
 (defparameter *hw-resets* #xFFFFFFFF)
@@ -184,7 +186,7 @@
   (setq *ipc-ppcmsg* 0 *ipc-ppcctrl* 0 *ipc-armmsg* 0 *ipc-armctrl* 0
         *hw-timer-off* 0 *hw-alarm* 0 *hw-alarm-armed* 0 *hw-ppc-irq-flag* 0 *hw-ppc-irq-mask* 0
         *hw-arm-irq-flag* 0 *hw-arm-irq-mask* 0
-        *hw-ahbprot* #xFFFFFFFF *hw-gpiob-ext-in* 0
+        *hw-ahbprot* #xFFFFFFFF *hw-aipprot* 0 *hw-gpiob-ext-in* 0
         *hw-clocks* 0 *hw-resets* #xFFFFFFFF *hw-compat* 0
         *hw-aes-ctrl* 0 *hw-aes-src* 0 *hw-aes-dst* 0
         *hw-aes-key-pos* 0 *hw-aes-iv-pos* 0
@@ -659,6 +661,7 @@
         ((= off #x038) *hw-arm-irq-flag*)
         ((= off #x03C) *hw-arm-irq-mask*)
         ((= off #x060) *hw-ahbprot*)
+        ((= off #x070) *hw-aipprot*)
         ((and (>= off #x0C0) (< off #x100))
          (let ((i (ash (- off #x0C0) -2)))
            (declare (type u32 i))
@@ -746,6 +749,7 @@
         ((= off #x038) (setq *hw-arm-irq-flag* (logandc2 *hw-arm-irq-flag* v)))
         ((= off #x03C) (setq *hw-arm-irq-mask* v))
         ((= off #x060) (setq *hw-ahbprot* v))
+        ((= off #x070) (setq *hw-aipprot* v))
         ((and (>= off #x0C0) (< off #x100))
          (let ((i (ash (- off #x0C0) -2)))
            (declare (type u32 i))
