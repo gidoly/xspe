@@ -217,6 +217,64 @@
   (sc-check (and (= (ccrt-nclusters *sched-conc-table*) 8) (= (ccrt-total-cores *sched-conc-table*) 9)) 533)
   (sc-check (= (aref *sched-conc-cl-mask-lo* 7) #x101) 534)
 
+  ;; 6. Waiting-thread bitmap (*thr-waiting-bits*) & virtual-core fast-keep helpers
+  (sched-threads-reset)
+  (sched-reset)
+  (sc-check (not (sched-waiting-p)) 601)
+  (sc-check (= (sched-waiters 4 #x1234) 0) 602)
+  (sc-check (= (sched-waiter 4 #x1234 1) thread-max) 603)
+  (sc-check (= (sched-next-deadline) no-deadline) 604)
+  (sc-check (and (= (aref *thr-waiting-bits* 0) 0) (= (aref *thr-waiting-bits* 1) 0)
+                 (= (aref *thr-waiting-bits* 2) 0) (= (aref *thr-waiting-bits* 3) 0)) 605)
+
+  ;; Block slots across words 0, 1, and 3 on the same sync object; verify FIFO and deadline tracking
+  (sched-block 1 4 #x1234 5000)
+  (sched-block 65 4 #x1234 2000)
+  (sched-block 195 4 #x1234 0)
+  (sc-check (sched-waiting-p) 610)
+  (sc-check (= (sched-waiters 4 #x1234) 3) 611)
+  (sc-check (= (sched-waiter 4 #x1234 1) 1) 612)
+  (sc-check (= (sched-next-deadline) (aref *thr-deadline* 65)) 613)
+
+  ;; Stale bit on slot 1 (direct exit without sched-wake) is lazily cleared without losing slot 65 or 195
+  (setf (aref *thr-state* 1) thread-zombie)
+  (sc-check (= (sched-waiters 4 #x1234) 2) 614)
+  (sc-check (= (logand (aref *thr-waiting-bits* 0) (ash 1 1)) 0) 615)
+  (sc-check (= (sched-waiter 4 #x1234 1) 65) 616)
+
+  ;; Wake slot 65 and resume slot 195 -> bitmap returns to all zero
+  (sched-wake 65 0)
+  (sc-check (= (sched-waiters 4 #x1234) 1) 617)
+  (sc-check (= (aref *thr-waiting-bits* 1) 0) 618)
+  (sched-resume 195)
+  (sc-check (not (sched-waiting-p)) 619)
+  (sc-check (= (aref *thr-waiting-bits* 3) 0) 620)
+
+  ;; sched-kill-all clears all waiting bits
+  (sched-block 2 4 #x5678 0)
+  (sched-block 130 4 #x5678 0)
+  (sched-kill-all)
+  (sc-check (and (= (aref *thr-waiting-bits* 0) 0) (= (aref *thr-waiting-bits* 1) 0)
+                 (= (aref *thr-waiting-bits* 2) 0) (= (aref *thr-waiting-bits* 3) 0)) 621)
+
+  ;; Virtual-core fast-keep: allowed only when ready, running, no world-stop, and no parked core waiters
+  (setq *sched-stop* sched-stop-running *sched-world-stop* 0)
+  (setf (aref *thr-state* 0) thread-ready)
+  (sc-check (not (sched-host-core-waiters-p)) 630)
+  (sc-check (sched-host-core-keep-p 0 0) 631)
+  (sc-check (not (sched-host-core-keep-p 0 -1)) 632)
+  (setf (aref *thr-core-wait* 2) (ash 1 5))
+  (sc-check (sched-host-core-waiters-p) 633)
+  (sc-check (not (sched-host-core-keep-p 0 0)) 634)
+  (setf (aref *thr-core-wait* 2) 0)
+  (setq *sched-world-stop* 1)
+  (sc-check (not (sched-host-core-keep-p 0 0)) 635)
+  (setq *sched-world-stop* 0 *sched-stop* sched-stop-exit)
+  (sc-check (not (sched-host-core-keep-p 0 0)) 636)
+  (setq *sched-stop* sched-stop-running)
+  (setf (aref *thr-state* 0) thread-waiting)
+  (sc-check (not (sched-host-core-keep-p 0 0)) 637)
+
   (host-write-string "lower_sched_conc: PASS")
   (host-newline)
   nil)

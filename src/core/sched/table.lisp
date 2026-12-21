@@ -72,7 +72,7 @@
 ;; one host thread alone (sched-stop-world, the host mode)
 (declaim (type (unsigned-byte 8) *sched-world-stop*) (type (unsigned-byte 32) *sched-world-who* *sched-unlocked* *sched-spawn-pending*)
          (type (unsigned-byte 64) *sched-core-busy* *sched-core-turn*)
-         (type (simple-array (unsigned-byte 64) (4)) *thr-core-wait*)
+         (type (simple-array (unsigned-byte 64) (4)) *thr-core-wait* *thr-waiting-bits*)
          (type (simple-array (signed-byte 32) (256)) *thr-held-core*))
 (defparameter *sched-world-stop* 0 "1: one host thread runs alone; the others park at their safe points")
 (defparameter *sched-world-who* 0 "that thread's who")
@@ -82,6 +82,8 @@
 (defparameter *sched-core-turn* 0 "monotonic turn counter for per-core host scheduling fairness")
 (defparameter *thr-core-wait* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
   "One bit per thread slot parked for a virtual core, protected by the host scheduler lock.")
+(defparameter *thr-waiting-bits* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
+  "Conservative bitmask of thread slots in THREAD-WAITING (stale bits cleared on scan).")
 (defparameter *thr-held-core* (make-array 256 :element-type '(signed-byte 32) :initial-element -1)
   "Virtual guest core currently held by each slot in host mode (-1 when none).")
 
@@ -215,7 +217,9 @@
 
 (defun sched-threads-reset ()
   "every slot free, no thread running"
-  (dotimes (i (length *thr-core-wait*)) (setf (aref *thr-core-wait* i) 0))
+  (dotimes (i (length *thr-core-wait*))
+    (setf (aref *thr-core-wait* i) 0
+          (aref *thr-waiting-bits* i) 0))
   (dotimes (i thread-max)
     (setf (aref *thr-state* i) thread-free (aref *thr-fresh* i) 0 (aref *thr-wait* i) wait-none
           (aref *thr-mark* i) 0 (aref *thr-wobj* i) 0 (aref *thr-deadline* i) no-deadline

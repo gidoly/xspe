@@ -16,7 +16,7 @@
     #:wait-none #:no-deadline
     #:*thr-state* #:*thr-fresh* #:*thr-wait* #:*thr-mark* #:*thr-wobj* #:*thr-deadline* #:*thr-seq*
     #:*thr-stamp* #:*thr-warg0* #:*thr-warg1* #:*thr-warg2* #:*thr-prio* #:*thr-core* #:*thr-mask*
-    #:*thr-host* #:*thr-current* #:*sched-seq* #:*sched-switch* #:sched-threads-reset
+    #:*thr-host* #:*thr-current* #:*thr-waiting-bits* #:*sched-seq* #:*sched-switch* #:sched-threads-reset
     #:unit-max #:*unit-host* #:*unit-running* #:*unit-parked*
     ;; the clock (table.lisp)
     #:*sched-steps* #:*clock-skip-steps* #:*clock-ipus* #:clock-steps #:clock-now #:clock-now-up #:clock-ticks
@@ -28,7 +28,7 @@
     #:os-idle-run #:os-stall-dump #:*sched-dump* #:os-units-dispatch #:os-unit-ready-p #:os-unit-recheck #:os-unit-begin #:os-unit-run
     #:os-unit-end #:os-host-core-limit
     ;; blocking and waking (wait.lisp)
-    #:sched-block #:sched-signal #:sched-resume #:sched-requeue #:sched-wake #:sched-earlier #:sched-waiter
+    #:sched-block #:sched-wait-bit-set #:sched-wait-bit-clear #:sched-signal #:sched-resume #:sched-requeue #:sched-wake #:sched-earlier #:sched-waiter
     #:sched-waiters #:sched-clear-marks #:sched-kill-all #:sched-runs-before #:sched-waiting-p
     ;; the run (run.lisp, host.lisp)
     #:sched-stop-max-steps #:sched-stop-exception #:sched-stop-hle-todo #:sched-stop-hle-unknown
@@ -37,7 +37,7 @@
     #:*sched-quantum* #:*sched-stop* #:*sched-ran* #:*sched-stamp* #:*sched-last* #:*sched-idle*
     #:*sched-until* #:sched-stop-thread #:sched-reset #:sched-expire #:sched-next-deadline #:sched-budget #:sched-slice
     #:sched-loop #:sched-host-mode-p #:*sched-host* #:sched-unit-wake #:sched-unit-locked #:sched-stop-world
-    #:sched-resume-world #:*thr-held-core* #:sched-host-quantum #:sched-host-spawn
+    #:sched-resume-world #:*thr-held-core* #:sched-host-core-waiters-p #:sched-host-core-keep-p #:sched-host-quantum #:sched-host-spawn
     #:*sched-spawn-pending* #:sched-spawn-arm
     #:sched-host-need-yield-p #:sched-host-unlock-step #:sched-host-relock-step #:sched-host-yield-wait
     ;; the host's threads (hosts.lisp)
