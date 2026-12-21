@@ -16,7 +16,7 @@
   (setq *ins-recv-trig-ev* event-max *ins-send-notify-ev* event-max)
   nil)
 
-(defmacro ins-give-event (slot-var)
+(defmacro ins-give-event (slot-var out-handle)
   (let ((h (gensym "H")))
     `(progn
        (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
@@ -24,7 +24,7 @@
            rc-out-of-handles
            (let ((,h (event-new-handle ,slot-var)))
              (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles ,h))))))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
 
 (defipc-command "nn::ins::IReceiverManager" 0 "GetInputSourceState"
   :args ((in-raw (bytes #x4 4)))
@@ -35,14 +35,10 @@
   :args ((in-raw (bytes #x10 8)))
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (ins-give-event *ins-recv-trig-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (ins-give-event *ins-recv-trig-ev* out-handle0))
 
 (defipc-command "nn::ins::ISenderManager" 0 "GetNotifyEvent"
   :args ((in-raw (bytes #x10 8)))
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (ins-give-event *ins-send-notify-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (ins-give-event *ins-send-notify-ev* out-handle0))

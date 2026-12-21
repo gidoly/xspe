@@ -447,6 +447,19 @@
     (close-all e1 e2 e3))
   (close-all ndrm-a ndrm-u))
 
+(let ((cap (open-iface "nn::capmtp::ICapmtpInterface"))
+      (ins-r (open-iface "nn::ins::IReceiverManager"))
+      (ins-s (open-iface "nn::ins::ISenderManager")))
+  (let ((e1 (ask-h cap 7 '() "capmtp GetUpdatedErrorEvent"))
+        (e2 (ask-h cap 5 '() "capmtp IsEnabled"))
+        (e3 (ask-h ins-r 1 '(0 0 0 0) "ins GetTriggerTargetEvent"))
+        (e4 (ask-h ins-s 0 '(0 0 0 0) "ins GetNotifyEvent")))
+    (check "capmtp/ins persistent events"
+           (list (/= e1 0) (/= e2 0) (/= e3 0) (/= e4 0))
+           '(t t t t))
+    (close-all e1 e2 e3 e4))
+  (close-all cap ins-r ins-s))
+
 (request 4 4 '(0 0) :pid t)
 (check "sm DetachClient" (ask *sm* "sm DetachClient" 0) 0)
 

@@ -241,6 +241,11 @@ ndrm la Cmd37: 0 handles 2E8003
 ndrm la Cmd45: 0 handles 2F0004
 ndrm lu Cmd1000: 0 handles 2F8005
 ok: ndrm persistent events
+capmtp GetUpdatedErrorEvent: 0 handles 318004
+capmtp IsEnabled: 0 handles 320005
+ins GetTriggerTargetEvent: 0 handles 328006
+ins GetNotifyEvent: 0 handles 330007
+ok: capmtp/ins persistent events
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and 1 expected unknown
