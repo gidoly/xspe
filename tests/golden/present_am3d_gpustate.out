@@ -144,4 +144,14 @@ vram-wrap hash 24FABEA5, nonblack 80, pixels apart 0 of 768, cpu frags 0
 present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 1 (in place 0)
 present: RSX on the CPU: flips 30, shown from guest memory 0
 present: amdgpu 3D: 48 draws, 43 clears, 118 dispatches, 32 submissions; programs 20 compiled, 0 refused; CPU: off 33
+present: on the amdgpu (its render node): device 13C0, family 149, 8 CUs; the RSX's clears filled by the GPU, its draws not yet
+present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 1 (in place 0)
+present: sw: draws 82, skipped 0, clears 78, triangles 607, fragments 3432, flips 31, written back 53
+present: RSX on the CPU: flips 31, shown from guest memory 0
+present: amdgpu 3D: 49 draws, 44 clears, 121 dispatches, 33 submissions; programs 21 compiled, 0 refused; CPU: off 33
+present: on the amdgpu (its render node): device 13C0, family 149, 8 CUs; the RSX's clears filled by the GPU, its draws not yet
+cube+3d hash 93513F49, nonblack 146, dim-refuse 0, pixels apart 0 of 768, cpu frags 0
+present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 1 (in place 0)
+present: RSX on the CPU: flips 32, shown from guest memory 0
+present: amdgpu 3D: 49 draws, 44 clears, 121 dispatches, 33 submissions; programs 21 compiled, 0 refused; CPU: off 34
 [exit 0]
