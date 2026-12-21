@@ -67,6 +67,7 @@
     #:texcache-hash #:texcache-set-hash #:texcache-check-serial #:texcache-set-check-serial
     #:texcache-invalidate #:texcache-recheck-hash
     #:texcache-dirty-lo #:texcache-dirty-hi #:texcache-clear-dirty #:texcache-mark-dirty
+    #:texcache-dirty-row-band
     #:texcache-pitch-find #:texcache-pitch-alloc #:texcache-pitch-drop
     #:texcache-pitch-nbands #:texcache-pitch-hash #:texcache-set-pitch-hash
     #:texcache-mark-dirty-range #:texcache-sync-gen

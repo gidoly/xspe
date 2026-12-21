@@ -201,10 +201,12 @@
                   (/= (present:texcache-image ,iv) 0)
                   (>= (present:texcache-dirty-lo ,iv) (present:texcache-dirty-hi ,iv)))
          (if (<= ,sz (* 4 1024 1024))
-             (when (= ,hash-form (present:texcache-hash ,iv))
-               (present:texcache-uploaded ,iv)
-               (present:texcache-set-check-serial ,iv ,sg)
-               (setq present:*texcache-fresh* 0))
+             (if (= ,hash-form (present:texcache-hash ,iv))
+                 (progn
+                   (present:texcache-uploaded ,iv)
+                   (present:texcache-set-check-serial ,iv ,sg)
+                   (setq present:*texcache-fresh* 0))
+                 (present:texcache-mark-dirty ,iv 0 #xFFFFFFFFFFFFFFFF))
              (progn
                (present:texcache-uploaded ,iv)
                (present:texcache-set-check-serial ,iv ,sg)

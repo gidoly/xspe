@@ -50,6 +50,8 @@ add_test(NAME present_unorm_check
 xspe_eval_test(present_fit ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/fit.lisp)
 # unread page buckets skipped on writes while asked buckets invalidate readers (texcache.lisp, progs.lisp)
 xspe_eval_test(present_texcache_unread ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/texcache_unread.lisp)
+# dirty byte-range to 2D Y-row band conversion, clamping, and full-upload fallback (texcache.lisp)
+xspe_eval_test(present_texcache_dirty_band ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/texcache_dirty_band.lisp)
 # rtcache-occupied-p counter transitions and do-rtcache-overlapping empty fast path lowered to C
 xspe_lower_test(rtcache_occupied ${XSPE_CORE} ${present_t}/rtcache_occupied.lisp)
 # present-paged-put-wmem contiguous page coalescing and unmapped hole zeroing (vkcache.lisp)
