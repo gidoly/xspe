@@ -97,6 +97,9 @@ if(XSPE_SOC)
     xspe_eval_test(nx_se_tz_ctxsav ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${XSPE_HORIZON} ${nx_t_machine}
         ${XSPE_DEV} ${XSPE_GIC} ${XSPE_I2C} ${XSPE_SPI} ${XSPE_SERIAL} ${XSPE_BT} ${XSPE_GPIO} ${XSPE_FB} ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_TEGRA}
         ${XSPE_SOC} ${CMAKE_CURRENT_LIST_DIR}/se_tz_ctxsav.lisp)
+    xspe_eval_test(nx_pmc_sec_clamp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${XSPE_HORIZON} ${nx_t_machine}
+        ${XSPE_DEV} ${XSPE_GIC} ${XSPE_I2C} ${XSPE_SPI} ${XSPE_SERIAL} ${XSPE_BT} ${XSPE_GPIO} ${XSPE_FB} ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_TEGRA}
+        ${XSPE_SOC} ${CMAKE_CURRENT_LIST_DIR}/pmc_sec_clamp.lisp)
 endif()
 # The CCPLEX (src/sys/nx/ccplex): the a57 model's cores on that bus, their
 # release and warm reset, the exclusive monitors' events.

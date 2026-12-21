@@ -1,0 +1,69 @@
+ok SS8 (SEC_DISABLE2) R/W before lock
+ok SS8 (SEC_DISABLE2) write-lock sticky-1
+ok SS8 (SEC_DISABLE2) write-locked and sibling independent
+ok SS8 (SEC_DISABLE2) read-lock sticky-1
+ok SS8 (SEC_DISABLE2) read-locked returns 0, sibling intact
+ok SS14 (SEC_DISABLE2) R/W before lock
+ok SS14 (SEC_DISABLE2) write-lock sticky-1
+ok SS14 (SEC_DISABLE2) write-locked and sibling independent
+ok SS14 (SEC_DISABLE2) read-lock sticky-1
+ok SS14 (SEC_DISABLE2) read-locked returns 0, sibling intact
+ok SS21 (SEC_DISABLE3) R/W before lock
+ok SS21 (SEC_DISABLE3) write-lock sticky-1
+ok SS21 (SEC_DISABLE3) write-locked and sibling independent
+ok SS21 (SEC_DISABLE3) read-lock sticky-1
+ok SS21 (SEC_DISABLE3) read-locked returns 0, sibling intact
+ok SS32 (SEC_DISABLE4) R/W before lock
+ok SS32 (SEC_DISABLE4) write-lock sticky-1
+ok SS32 (SEC_DISABLE4) write-locked and sibling independent
+ok SS32 (SEC_DISABLE4) read-lock sticky-1
+ok SS32 (SEC_DISABLE4) read-locked returns 0, sibling intact
+ok SS48 (SEC_DISABLE5) R/W before lock
+ok SS48 (SEC_DISABLE5) write-lock sticky-1
+ok SS48 (SEC_DISABLE5) write-locked and sibling independent
+ok SS48 (SEC_DISABLE5) read-lock sticky-1
+ok SS48 (SEC_DISABLE5) read-locked returns 0, sibling intact
+ok SS64 (SEC_DISABLE6) R/W before lock
+ok SS64 (SEC_DISABLE6) write-lock sticky-1
+ok SS64 (SEC_DISABLE6) write-locked and sibling independent
+ok SS64 (SEC_DISABLE6) read-lock sticky-1
+ok SS64 (SEC_DISABLE6) read-locked returns 0, sibling intact
+ok SS74 (SEC_DISABLE6) R/W before lock
+ok SS74 (SEC_DISABLE6) write-lock sticky-1
+ok SS74 (SEC_DISABLE6) write-locked and sibling independent
+ok SS74 (SEC_DISABLE6) read-lock sticky-1
+ok SS74 (SEC_DISABLE6) read-locked returns 0, sibling intact
+ok SS80 (SEC_DISABLE7) R/W before lock
+ok SS80 (SEC_DISABLE7) write-lock sticky-1
+ok SS80 (SEC_DISABLE7) write-locked and sibling independent
+ok SS80 (SEC_DISABLE7) read-lock sticky-1
+ok SS80 (SEC_DISABLE7) read-locked returns 0, sibling intact
+ok SS111 (SEC_DISABLE8) R/W before lock
+ok SS111 (SEC_DISABLE8) write-lock sticky-1
+ok SS111 (SEC_DISABLE8) write-locked and sibling independent
+ok SS111 (SEC_DISABLE8) read-lock sticky-1
+ok SS111 (SEC_DISABLE8) read-locked returns 0, sibling intact
+ok sec_disable test unmapped count is 0
+ok PMC_CLAMP_STATUS zero at reset
+ok PMC_CLAMP_STATUS is RO
+ok PWRGATE_TOGGLE ON sets status, leaves clamp 0
+ok PWRGATE_TOGGLE OFF clears status and asserts clamp
+ok PWRGATE_TOGGLE ON keeps clamp until REMOVE_CLAMPING_CMD
+ok both PARTID 0 and 14 clamped
+ok REMOVE_CLAMPING_CMD clears only PARTID 14 clamp and self-clears
+ok REMOVE_CLAMPING_CMD clears PARTID 0 clamp
+ok clamp test unmapped count is 0
+ok IO_DPD_STATUS and IO_DPD2_STATUS zero at reset
+ok IO_DPD_STATUS and IO_DPD2_STATUS are RO
+ok IO_DPD_REQ DPD_ON sets pads and clears DPD_CODE
+ok IO_DPD_REQ code=3 leaves status unchanged
+ok IO_DPD_REQ DPD_OFF clears masked pads and clears DPD_CODE
+ok IO_DPD2_REQ DPD_ON sets pads and clears DPD_CODE
+ok IO_DPD2_REQ DPD_OFF clears masked pads and clears DPD_CODE
+ok io_dpd test unmapped count is 0
+ok PMC_CRYPTO_OP SE_DISABLE set
+ok SE_OPERATION ignored while PMC_CRYPTO_OP SE_DISABLE=1
+ok SE_OPERATION succeeds with OP_DONE=1 after clearing SE_DISABLE
+ok crypto_op test unmapped count is 0
+nx_pmc_sec_clamp: all passed
+[exit 0]
