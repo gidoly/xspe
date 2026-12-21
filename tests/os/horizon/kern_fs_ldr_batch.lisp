@@ -508,7 +508,27 @@
     (setq *stage-top* top)
     (b-check "nro-assets rejects wrapping NACP/RomFS bounds"
              (list *nro-nacp-size* *nro-romfs-size*)
-             (list 0 0))))
+             (list 0 0)))
+
+  ;; Test nso-load rolls back *mod-count* and *mod-next* on SHA-256 mismatch
+  (let* ((top *stage-top*)
+         (f (stage-alloc #x110))
+         (cnt0 *mod-count*)
+         (nxt0 *mod-next*))
+    (dotimes (i #x110) (mem-write 8 (+ f i) 0))
+    (mem-write 8 (+ f 0) (char-code #\N))
+    (mem-write 8 (+ f 1) (char-code #\S))
+    (mem-write 8 (+ f 2) (char-code #\O))
+    (mem-write 8 (+ f 3) (char-code #\0))
+    (mem-write 32 (+ f #x0C) (bswap 32 #x08)) ; bit 3 = text hash check
+    (mem-write 32 (+ f #x10) (bswap 32 #x100)) ; text foff
+    (mem-write 32 (+ f #x14) (bswap 32 0))     ; text moff
+    (mem-write 32 (+ f #x18) (bswap 32 #x10))  ; text size
+    (let ((rc (nso-load f #x110 0 0)))
+      (setq *stage-top* top)
+      (b-check "nso-load bad hash rolls back module slot"
+               (list rc (= *mod-count* cnt0) (= *mod-next* nxt0))
+               (list fmt-e-format t t)))))
 
 ;;; ---- 3. Filesystem batch (fss-save-path SaveDataAttribute + negative host-fs-read) ----
 (in-package :os.horizon.fs)
