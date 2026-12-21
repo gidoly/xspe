@@ -1111,6 +1111,8 @@
       (mem-write 32 #x3120 #x93400000)                           ; MEM2 arena end (below IOS)
       (mem-write 32 #x3124 #x90000800)                           ; MEM2 arena start
       (mem-write 32 #x3128 #x933E0000)                           ; MEM2 usable end
+      (mem-write 32 #x3130 #x933E0000)                           ; IPC buffer start (128 KiB below IOS)
+      (mem-write 32 #x3134 #x93400000)                           ; IPC buffer end
       (mem-write 32 #x3140 #x003A1920)                           ; IOS58 v6432
       (when (= *gcm-boot* 1)
         (mem-write 32 #x3180 (mem-read 32 0))                    ; GameID word

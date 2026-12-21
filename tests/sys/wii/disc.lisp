@@ -222,9 +222,9 @@
   (dol-boot)
   (format t "boot: rc ~D entry ~8,'0X id ~8,'0X magic ~8,'0X bss ~8,'0X~%"
           rc *dol-entry* (r32 #x00) (r32 #x18) (r32 #x5000))
-  (format t "lowmem: arenaLo ~8,'0X arenaHi ~8,'0X fst ~8,'0X/~X bi2 ~8,'0X wii3108 ~8,'0X wii3180 ~8,'0X ~8,'0X~%"
+  (format t "lowmem: arenaLo ~8,'0X arenaHi ~8,'0X fst ~8,'0X/~X bi2 ~8,'0X wii3108 ~8,'0X wii3180 ~8,'0X ~8,'0X ipc ~8,'0X-~8,'0X~%"
           (r32 #x30) (r32 #x34) (r32 #x38) (r32 #x3C) (r32 #xF4)
-          (r32 #x3108) (r32 #x3180) (r32 #x3184))
+          (r32 #x3108) (r32 #x3180) (r32 #x3184) (r32 #x3130) (r32 #x3134))
   (let ((fst-pa (logand (r32 #x38) #x3FFFFFFF))
         (bi2-pa (logand (r32 #xF4) #x3FFFFFFF)))
     (format t "tables: fst ~8,'0X ~8,'0X, bi2 sim ~8,'0X country ~D~%"
