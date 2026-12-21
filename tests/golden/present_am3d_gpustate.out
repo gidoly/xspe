@@ -129,9 +129,9 @@ present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by
 present: RSX on the CPU: flips 26, shown from guest memory 0
 present: amdgpu 3D: 41 draws, 34 clears, 93 dispatches, 25 submissions; programs 16 compiled, 0 refused; CPU: off 30
 present: on the amdgpu (its render node): device 13C0, family 149, 8 CUs; the RSX's clears filled by the GPU, its draws not yet
-rtt-hybrid wb 1, cpu frags 0
-present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 1 (in place 0)
-present: sw: draws 73, skipped 0, clears 65, triangles 591, fragments 3192, flips 27, written back 45
-present: RSX on the CPU: flips 27, shown from guest memory 0
-present: amdgpu 3D: 43 draws, 36 clears, 100 dispatches, 28 submissions; programs 18 compiled, 0 refused; CPU: off 30
+rtt-hybrid wb 1, cpu frags 0, tex-reuse 1
+present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 2 (in place 0)
+present: sw: draws 75, skipped 0, clears 67, triangles 593, fragments 3192, flips 28, written back 45
+present: RSX on the CPU: flips 28, shown from guest memory 0
+present: amdgpu 3D: 45 draws, 38 clears, 106 dispatches, 28 submissions; programs 18 compiled, 0 refused; CPU: off 30
 [exit 0]

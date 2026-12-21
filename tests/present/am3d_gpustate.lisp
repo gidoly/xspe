@@ -1042,10 +1042,16 @@
             (wb-before present::*sw-written-back*))
         (run-scene hybrid-rtt-src)
         (let ((hfrags (- present::*sw-frag-total* frags-before))
-              (hwb (- present::*sw-written-back* wb-before)))
-          (format t "rtt-hybrid wb ~D, cpu frags ~D~%" hwb hfrags)
-          (unless (and (= hwb 1) (= hfrags 0))
-            (error "present_am3d_gpustate: rtt-hybrid bounced tiny RTT draw to CPU (wb=~D frags=~D)" hwb hfrags)))
+              (hwb (- present::*sw-written-back* wb-before))
+              (tex-after-1 present::*am3d-tex-next*))
+          ;; Re-run hybrid-rtt-src in the same session: in-place RTT slice reuse must not grow *am3d-tex-next*!
+          (run-scene hybrid-rtt-src)
+          (let ((tex-after-2 present::*am3d-tex-next*))
+            (format t "rtt-hybrid wb ~D, cpu frags ~D, tex-reuse ~D~%"
+                    hwb hfrags (if (= tex-after-2 tex-after-1) 1 0))
+            (unless (and (= hwb 1) (= hfrags 0) (= tex-after-2 tex-after-1))
+              (error "present_am3d_gpustate: rtt-hybrid mismatch wb=~D frags=~D tex1=~D tex2=~D"
+                     hwb hfrags tex-after-1 tex-after-2))))
         (present-close)
         (setq present::*am3d-dispatch-mode* 1))))
   nil)
