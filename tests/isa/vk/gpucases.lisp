@@ -14,6 +14,7 @@
 (gpu-case #x10de #x1c91 "NVIDIA GeForce GTX 1050" gp107 "deviceID 10de:1c91 -> model gp107, measured on this device")
 (gpu-case #x1002 #x7590 "AMD Radeon RX 9060 XT (RADV GFX1200)" navi44 "deviceID 1002:7590 -> model navi44, measured on this device")
 (gpu-case #x1002 #x13c0 "AMD Ryzen 9 9950X3D 16-Core Processor (RADV RAPHAEL_MENDOCINO)" raphael "deviceID 1002:13c0 -> model raphael, measured on this device")
+(gpu-case #x1002 #x13c0 "AMD Radeon(TM) Graphics" raphael "deviceID 1002:13c0 -> model raphael, measured on this device")
 (gpu-case #x1002 #x15d8 "AMD Radeon Vega 8 Graphics (RADV RAVEN)" raven "deviceID 1002:15d8 -> model raven, measured on this device")
 (gpu-case #x1002 #x15bf "AMD Radeon 780M Graphics (RADV PHOENIX)" phoenix "deviceID 1002:15bf -> model phoenix, measured on this device")
 (gpu-case #x1002 #x744c "AMD Radeon RX 7900 XT (RADV NAVI31)" navi31 "deviceID 1002:744c -> model navi31, measured on this device")

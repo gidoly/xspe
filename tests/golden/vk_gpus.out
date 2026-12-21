@@ -22,6 +22,7 @@ ok ad102: deviceID 10de:2684 -> model ad102, measured on this device
 ok gp107: deviceID 10de:1c91 -> model gp107, measured on this device
 ok navi44: deviceID 1002:7590 -> model navi44, measured on this device
 ok raphael: deviceID 1002:13c0 -> model raphael, measured on this device
+ok raphael: deviceID 1002:13c0 -> model raphael, measured on this device
 ok raven: deviceID 1002:15d8 -> model raven, measured on this device
 ok phoenix: deviceID 1002:15bf -> model phoenix, measured on this device
 ok navi31: deviceID 1002:744c -> model navi31, measured on this device

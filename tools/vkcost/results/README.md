@@ -34,6 +34,7 @@ results being apart already.
 | amd | RDNA2 | NAVI22 | AMD Radeon RX 6700 XT | 1002:73df:c5 | 1 | 2026-12-05 | radv Mesa 26.2.6 | `amd/rdna2/navi22/73df-c5/radv/v1` | `reference`, `cold` | |
 | amd | RDNA2 | NAVI22 | AMD Radeon RX 6700 XT | 1002:73df:c5 | 2 | 2026-12-20 | radv Mesa 26.2.6 | `amd/rdna2/navi22/73df-c5/radv/v2` | `reference`, `dispatch-barrier` (2026-12-05) | `navi22` |
 | amd | RDNA2 | RAPHAEL_MENDOCINO | AMD Radeon 610M (Ryzen 9 9950X3D) | 1002:13c0:c9 | 2 | 2026-12-11 | radv Mesa 26.3.1 | `amd/rdna2/raphael_mendocino/13c0-c9/radv/v2` | `reference` | `raphael` |
+| amd | RDNA2 | RAPHAEL_MENDOCINO | AMD Radeon(TM) Graphics (Granite Ridge) | 1002:13c0:cb | 2 | 2026-12-21 | AMD proprietary driver 26.12.1 | `amd/rdna2/raphael_mendocino/13c0-cb/amd/v2` | `reference` | |
 | amd | RDNA2 | VANGOGH | AMD Custom GPU 0932 (Steam Deck) | 1002:1435:ae | 2 | 2026-12-20 | radv Mesa 26.2.0-devel | `amd/rdna2/vangogh/1435-ae/radv/v2` | `reference` | `vangogh` |
 | amd | RDNA3 | NAVI31 | AMD Radeon RX 7900 XT | 1002:744c:cc | 2 | 2026-12-21 | radv Mesa 26.3.1 | `amd/rdna3/navi31/744c-cc/radv/v2` | `reference` | `navi31` |
 | amd | RDNA3 | NAVI32 | AMD Radeon RX 7800 XT | 1002:747e:c8 | 2 | 2026-12-20 | radv Mesa 26.3.1 | `amd/rdna3/navi32/747e-c8/radv/v2` | `reference` | `navi32` |
