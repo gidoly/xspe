@@ -19,7 +19,9 @@
    #:pxi-read #:pxi-write #:*pxi-sync9* #:*pxi-sync11*
    #:sha-read #:sha-write #:aes-read #:aes-write #:rsa-read #:rsa-write
    #:dsp-read #:dsp-write #:dsp-step-tick #:*dsp-pcfg* #:*dsp-psts*
+   #:dsp-raise-sem #:dsp-post-reply #:csnd-step-channels
    #:io-read #:io-write #:*hid-pad* #:ndma-trigger #:ndma-pump
+   #:mic-push-sample
    #:*codec-touch-x* #:*codec-touch-y* #:*codec-touch-down*
    #:*codec-cpad-x* #:*codec-cpad-y* #:gpio-set-input
    #:tmio-reset #:tmio-read #:tmio-write #:tmio-nand-clear #:tmio-nand-write-byte
