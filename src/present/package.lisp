@@ -85,6 +85,15 @@
     #:progs-extra #:progs-corner #:progs-set-corner #:progs-start #:progs-bytes #:progs-unit #:progs-set-unit
     #:progs-unit-bindless #:progs-set-unit-bindless #:progs-note-refusal #:progs-say
     #:pgc-why-counts
+    #:+progs-disk-cap+ #:+progs-disk-payload-cap+ #:+progs-disk-hdr-bytes+ #:+progs-disk-hdr-version+
+    #:*progs-disk-buf* #:*progs-disk-payload* #:*progs-disk-meta*
+    #:progs-disk-meta #:make-progs-disk-meta
+    #:pdk-mask #:pdk-extra #:pdk-corner #:pdk-nunits #:pdk-blob-len
+    #:pdk-units #:pdk-unit-bindless #:pdk-hits #:pdk-misses #:pdk-saves
+    #:host-blobcache-get #:host-blobcache-put
+    #:progs-disk-reset #:progs-disk-key-lo #:progs-disk-key-hi
+    #:progs-disk-pack #:progs-disk-unpack #:progs-disk-load #:progs-disk-save
+    #:progs-disk-apply-meta #:progs-disk-save-entry
     ;; a pair's caches (paircache.lisp)
     #:pair-cache #:make-pair-cache #:pair-cache-open #:pair-cache-close #:pair-module-find #:pair-module-store
     #:pair-module-at #:define-pair-module #:pair-sampler #:pair-sampler-key #:pair-cs-pipeline

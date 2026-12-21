@@ -52,6 +52,8 @@ xspe_eval_test(present_fit ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT}
 xspe_eval_test(present_prof ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/prof.lisp)
 # unread page buckets skipped on writes while asked buckets invalidate readers (texcache.lisp, progs.lisp)
 xspe_eval_test(present_texcache_unread ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/texcache_unread.lisp)
+# persistent progs disk shader cache keys, pack/unpack round-trip, and corruption rejection (progs.lisp)
+xspe_eval_test(present_progs_disk_cache ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/progs_disk_cache.lisp)
 # dirty byte-range to 2D Y-row band conversion, clamping, and full-upload fallback (texcache.lisp)
 xspe_eval_test(present_texcache_dirty_band ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/texcache_dirty_band.lisp)
 # Vulkan present-tex-cache-sync partial dirty-band upload parity (texup.lisp)

@@ -69,6 +69,7 @@
 #include "cpuidrt.h"   /* host_cpuid, host_auxv/a64 features (src/lib/hosts.lisp) */
 #include "cputoport.h" /* host_cputopo_* runtime sysfs cluster probe */
 #include "unix.h"
+#include "blobcache.h" /* host_blobcache_* shared persistent blob cache */
 #include "setting.h" /* the settings the run was given: CTIL_N(setting)("FS_ROOT") */
 #include "../dirent_cache.h"
 #if !defined(CTIL_AUDIO_HOST) && defined(CTIL_HAVE_SDL3)

@@ -80,6 +80,9 @@ uint64_t CTIL_N(host_crypto_mask)(uint32_t kind);
 uint32_t CTIL_N(host_cputopo_probe)(void);
 uint32_t CTIL_N(host_cputopo_count)(void);
 uint64_t CTIL_N(host_cputopo_field)(uint32_t idx, uint32_t field);
+/* shared persistent host blob cache (tools/ctil/resolute/common/blobcache.h, src/core/gfx/progs.lisp) */
+int32_t CTIL_N(host_blobcache_get)(uint64_t key_lo, uint64_t key_hi, uint8_t *dst, uint32_t cap);
+int32_t CTIL_N(host_blobcache_put)(uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len);
 int32_t CTIL_N(host_disc_key)(uint32_t ea);
 int32_t CTIL_N(host_npdrm_license)(uint32_t cid, uint32_t ea);
 /* the Switch's keys files (src/os/horizon/loader/keys.lisp) */

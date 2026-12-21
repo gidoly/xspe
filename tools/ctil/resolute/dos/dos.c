@@ -24,6 +24,7 @@
 #include "cpuidrt.h"   /* host_cpuid, host_auxv/a64 features (src/lib/hosts.lisp) */
 #include "cputoport.h" /* host_cputopo_* runtime cluster probe */
 #include "dos.h"
+#include "blobcache.h" /* host_blobcache_* freestanding no-op stubs */
 #include "setting.h"   /* the settings the command line gave: CTIL_N(setting), over the table below */
 
 uint8_t *CTIL_N(mem);

@@ -1,0 +1,32 @@
+ok disk key deterministic
+ok disk key varies with backend-id
+ok disk key varies with limits-hash
+ok disk key varies with stage
+ok disk key varies with state-key
+ok disk key varies with guest-hash
+ok disk key varies with guest-bytes
+ok pack total length
+ok unpack payload length
+ok unpack mask
+ok unpack extra
+ok unpack corner
+ok unpack nunits
+ok unpack units & bindless round-trip
+ok unpack payload byte-for-byte
+ok apply-meta corner
+ok apply-meta unit 0
+ok apply-meta unit 4
+ok apply-meta bindless 4
+ok unpack rejects truncated header
+ok unpack rejects truncated payload
+ok unpack rejects trailing garbage
+ok unpack rejects too-small dst-cap
+ok unpack rejects bad version
+ok unpack rejects nunits > 20
+ok pack rejects nunits > 20
+ok pack rejects zero payload
+ok pack rejects cap too small
+ok disk-load reference miss
+ok disk-save reference no-op
+ok disk miss counter incremented
+[exit 0]
