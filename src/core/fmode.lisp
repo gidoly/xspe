@@ -394,6 +394,30 @@
          (list `(if (= (logand ,v ,(if f64 #x7FF0000000000000 #x7F800000)) 0)
                     (logand ,v ,(if f64 #x8000000000000000 #x80000000))
                     ,v))))
+      ;; 128-bit equality against 0 or (ones 128) lowered to 64-bit lo/hi reduction
+      ((and (consp expr) (eq (car expr) 'b2i) (= (length expr) 2)
+            (consp (second expr)) (eq (car (second expr)) '=) (= (length (second expr)) 3))
+       (let ((lhs (second (second expr))) (rhs (third (second expr))))
+         (cond ((eql rhs #xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF)
+                (list `(b2i (= (logand (wrap 64 ,lhs) (wrap 64 (ash ,lhs -64))) #xFFFFFFFFFFFFFFFF))))
+               ((and (eql rhs 0) (consp lhs) (member (car lhs) '(vmap vsplat set-lane-le)))
+                (list `(b2i (= (logior (wrap 64 ,lhs) (wrap 64 (ash ,lhs -64))) 0)))))))
+      ((and (consp expr) (eq (car expr) 'if) (= (length expr) 4)
+            (consp (second expr)) (eq (car (second expr)) '=) (= (length (second expr)) 3))
+       (let ((lhs (second (second expr))) (rhs (third (second expr))))
+         (cond ((eql rhs #xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF)
+                (list `(if (= (logand (wrap 64 ,lhs) (wrap 64 (ash ,lhs -64))) #xFFFFFFFFFFFFFFFF)
+                           ,(third expr) ,(fourth expr))))
+               ((and (eql rhs 0) (consp lhs) (member (car lhs) '(vmap vsplat set-lane-le)))
+                (list `(if (= (logior (wrap 64 ,lhs) (wrap 64 (ash ,lhs -64))) 0)
+                           ,(third expr) ,(fourth expr)))))))
+      ;; Variable-index lane extraction from 128-bit vector -> 64-bit half select + single shift
+      ((and (consp expr) (eq (car expr) 'lane-le) (= (length expr) 4)
+            (member (second expr) '(8 16 32)) (not (integerp (fourth expr))))
+       (let* ((w (second expr)) (vec (third expr)) (idx (fourth expr))
+              (half (/ 64 w)) (sh (ecase w (8 3) (16 4) (32 5))))
+         (list `(wrap ,w (ash (if (< ,idx ,half) (wrap 64 ,vec) (wrap 64 (ash ,vec -64)))
+                              (- (logand (ash ,idx ,sh) 63)))))))
       ((and (consp expr) (eq (car expr) 'rotr) (= (length expr) 4)
             (member (second expr) '(8 16 32 64)) (integerp (fourth expr))
             (consp (third expr))
@@ -559,9 +583,66 @@
           (list (if (= nchunks 1) (first chunks) (reduce (lambda (a b) `(logior ,a ,b)) chunks)))))))
 
   (defun byte-table-lookup-form (expr lane-w)
-    "Arch-neutral 16-byte chunked table lookup for 8-bit lanes:
-     1. Nested (if (< X 16) (lane-le 8 T0 (logand X 15)) ... FALLBACK) -> saturating-add + 16-byte lookups.
-     2. Constant byte table (aref TBL X) or (wrap 8 (aref TBL X)) -> 16-byte chunked lookups."
+    "Arch-neutral lane decompositions:
+     1. Variable-count lane rotate (rotl W X Y) -> shift-left OR shift-right (branchless, exact at y=0).
+     2. 8-bit variable arithmetic right shift -> sign-biased logical right shifts.
+     3. 32-bit NaN-guarded lane fmax/fmin -> ordered float min/max or comparisons with signed-zero tie-break.
+     4. Nested 16-byte lane-le lookups / constant byte tables (aref TBL X) -> saturating-add chunked lookups."
+    (when (consp expr)
+      (let* ((wr (and (eq (car expr) 'wrap) (= (length expr) 3) (eql (second expr) lane-w)))
+             (uw (if wr (third expr) expr)))
+        ;; Variable-count lane rotate
+        (when (and (member lane-w '(8 16 32 64)) (consp uw) (eq (car uw) 'rotl) (= (length uw) 4)
+                   (eql (second uw) lane-w) (not (integerp (fourth uw))))
+          (let* ((w lane-w) (x (third uw)) (y (fourth uw)) (m (1- w))
+                 (k `(logand ,y ,m))
+                 (r `(logand (wrap ,w (- ,w ,k)) ,m)))
+            (return-from byte-table-lookup-form
+              (list `(logior (wrap ,w (ash ,x ,k)) (ash ,x (- ,r)))))))
+        ;; 8-bit variable arithmetic right shift: floor((u - 128) / 2^n) = floor(u / 2^n) - (128 / 2^n)
+        (when (and (eql lane-w 8) (consp uw) (eq (car uw) 'ash) (= (length uw) 3)
+                   (consp (second uw)) (eq (car (second uw)) 'sext) (eql (second (second uw)) 8)
+                   (consp (third uw)) (eq (car (third uw)) '-) (= (length (third uw)) 2)
+                   (not (integerp (second (third uw)))))
+          (let ((x (third (second uw))) (n (second (third uw))))
+            (when (and (consp n)
+                       (or (and (eq (car n) 'bit-field) (eql (third n) 0) (eql (fourth n) 3))
+                           (and (eq (car n) 'logand) (eql (third n) 7))))
+              (return-from byte-table-lookup-form
+                (list `(wrap 8 (- (ash (logxor ,x 128) (- ,n)) (ash 128 (- ,n)))))))))
+        ;; 32-bit shifted negated float comparison bit: (ash (- 1 (fle/flt/feq/funord :f32 a b)) k) -> masked select
+        (when (and (eql lane-w 32) (consp uw) (eq (car uw) 'ash) (= (length uw) 3)
+                   (integerp (third uw)) (<= 0 (third uw) 31)
+                   (consp (second uw)) (eq (car (second uw)) '-) (= (length (second uw)) 3)
+                   (eql (second (second uw)) 1)
+                   (consp (third (second uw))) (member (car (third (second uw))) '(fle flt feq funord))
+                   (= (length (third (second uw))) 4) (eq (second (third (second uw))) :f32))
+          (let ((cmp (third (second uw))) (k (third uw)))
+            (return-from byte-table-lookup-form
+              (list `(logand (if (= ,cmp 1) 0 #xFFFFFFFF) ,(ash 1 k))))))
+        ;; 32-bit NaN-guarded lane fmax / fmin
+        (when (and (eql lane-w 32) (eq (car expr) 'if) (= (length expr) 4)
+                   (consp (second expr)) (eq (car (second expr)) 'or) (= (length (second expr)) 3))
+          (let* ((tail (fourth expr))
+                 (tail (if (and (consp tail) (eq (car tail) 'wrap) (eql (second tail) 32)) (third tail) tail))
+                 (flush (and (consp tail) (eq (car tail) 'fftz) (eq (second tail) :f32)))
+                 (op (if flush (third tail) tail)))
+            (when (and (consp op) (member (car op) '(fmax fmin)) (= (length op) 4) (eq (second op) :f32))
+              (let* ((a (third op)) (b (fourth op))
+                     (is-max (eq (car op) 'fmax))
+                     (comb (if is-max 'logand 'logior))
+                     (test-rw (fp-bit-class-rewrite (second expr) :f32 32))
+                     (nan-rw (fp-bit-class-rewrite (third expr) :f32 32))
+                     (core1 (if is-max
+                                `(logand (if (= (flt :f32 ,b ,a) 1) ,a ,b) (if (= (flt :f32 ,a ,b) 1) ,b ,a))
+                                `(logior (if (= (flt :f32 ,a ,b) 1) ,a ,b) (if (= (flt :f32 ,b ,a) 1) ,b ,a))))
+                     (core2 (if is-max
+                                `(if (= (flt :f32 ,b ,a) 1) ,a (if (= (flt :f32 ,a ,b) 1) ,b (,comb ,a ,b)))
+                                `(if (= (flt :f32 ,a ,b) 1) ,a (if (= (flt :f32 ,b ,a) 1) ,b (,comb ,a ,b))))))
+                (flet ((wrap-flush (v) (if flush `(fftz :f32 ,v) v)))
+                  (return-from byte-table-lookup-form
+                    (list `(if ,test-rw ,nan-rw ,(wrap-flush core1))
+                          `(if ,test-rw ,nan-rw ,(wrap-flush core2)))))))))))
     (when (and (eql lane-w 8) (consp expr))
       (let* ((uw (if (and (eq (car expr) 'wrap) (= (length expr) 3) (eql (second expr) 8)) (third expr) expr)))
         (when (and (consp uw) (eq (car uw) 'aref) (= (length uw) 3)
@@ -625,6 +706,43 @@
            (e (if w64 (third expr) expr)))
       (flet ((wrap-out (r) (if w64 `(wrap 64 ,r) r)))
         (cond
+          ;; Variable-index lane insertion (set-lane-le W VEC IDX VAL) -> masked lane-index blend
+          ((and (consp e) (eq (car e) 'set-lane-le) (= (length e) 5)
+                (member (second e) '(8 16 32)) (not (integerp (fourth e))))
+           (let* ((w (second e)) (vec (third e)) (idx (fourth e)) (val (fifth e))
+                  (n (/ 128 w)) (kconst 0) (ov (gensym "O")) (kv (gensym "K")))
+             (dotimes (i n) (setq kconst (logior kconst (ash i (* i w)))))
+             (list (wrap-out `(vmap ,w (lambda (,ov ,kv) (if (= ,kv ,idx) ,val ,ov)) ,vec ,kconst)))))
+          ;; 8-bit variable-count lane rotate -> byte shift-left OR byte shift-right
+          ((and (consp e) (eq (car e) 'vmap) (= (length e) 5) (eql (second e) 8)
+                (consp (third e)) (eq (car (third e)) 'lambda) (= (length (second (third e))) 2)
+                (let* ((ps (second (third e))) (b (third (third e)))
+                       (b (if (and (consp b) (eq (car b) 'wrap) (eql (second b) 8)) (third b) b)))
+                  (and (consp b) (eq (car b) 'rotl) (= (length b) 4) (eql (second b) 8)
+                       (eq (third b) (first ps)) (eq (fourth b) (second ps)))))
+           (let ((a (fourth e)) (b (fifth e)) (x (gensym "X")) (y (gensym "Y")))
+             (list (wrap-out
+                    `(logior (vmap 8 (lambda (,x ,y) (wrap 8 (ash ,x (bit-field ,y 0 3)))) ,a ,b)
+                             (vmap 8 (lambda (,x ,y) (ash ,x (- (bit-field ,y 0 3))))
+                                   ,a (vmap 8 (lambda (,y) (wrap 8 (- 8 (bit-field ,y 0 3)))) ,b)))))))
+          ;; 8-bit variable-count arithmetic right shift -> sign-biased logical right shifts
+          ((and (consp e) (eq (car e) 'vmap) (= (length e) 5) (eql (second e) 8)
+                (consp (third e)) (eq (car (third e)) 'lambda) (= (length (second (third e))) 2)
+                (let* ((ps (second (third e))) (b (third (third e)))
+                       (b (if (and (consp b) (eq (car b) 'wrap) (eql (second b) 8)) (third b) b)))
+                  (and (consp b) (eq (car b) 'ash) (= (length b) 3)
+                       (equal (second b) `(sext 8 ,(first ps)))
+                       (equal (third b) `(- (bit-field ,(second ps) 0 3))))))
+           (let ((a (fourth e)) (b (fifth e)) (x (gensym "X")) (y (gensym "Y")) (u (gensym "U")) (v (gensym "V")))
+             (list (wrap-out
+                    `(vmap 8 (lambda (,u ,v) (wrap 8 (- ,u ,v)))
+                           (vmap 8 (lambda (,x ,y) (ash ,x (- (bit-field ,y 0 3))))
+                                 (vmap 8 (lambda (,x) (logxor ,x 128)) ,a) ,b)
+                           (vmap 8 (lambda (,y)
+                                     (if (= (logand (logand ,y 7) 128) 128)
+                                         0
+                                         (lane-le 8 #x0102040810204080 (logand (logand ,y 7) 15))))
+                                 ,b))))))
           ;; 8-bit index-driven vmap: ShiftRows+S-box or MixColumns
           ((and (consp e) (eq (car e) 'vmap) (= (length e) 4) (eql (second e) 8)
                 (consp (third e)) (eq (car (third e)) 'lambda)
@@ -730,6 +848,51 @@
                                                            23))))
                                     ,src ,lo0-v ,lo1-v))))))))))))))
 
+  (defun fp-lane-fma-rule-form (expr w host-fn)
+    "Arch-neutral 32-bit lane FMA / negated-FMA rule (first NaN of A, B, C quieted, default NaN #x7FC00000
+     on invalid, optional fftz) lowered via HOST-FN (op fmt mode args -> (values host-x ind)).
+     Handles both (ffma :f32 M A C B) and (if (fnan-p :f32 R) R (logxor R #x80000000)) where
+     R = (ffma :f32 M A C (logxor B #x80000000))."
+    (when (and (= w 32) (consp expr) (eq (car expr) 'if) (= (length expr) 4))
+      (destructuring-bind (test nan rest) (cdr expr)
+        (let* ((tail (if (and (consp rest) (eq (car rest) 'wrap) (eql (second rest) 32)) (third rest) rest))
+               (flush (and (consp tail) (eq (car tail) 'fftz) (eq (second tail) :f32)))
+               (body (if flush (third tail) tail))
+               (negated nil)
+               (op-form body))
+          ;; Negated FMA: (if (fnan-p :f32 R) R (logxor R #x80000000))
+          (when (and (consp body) (eq (car body) 'if) (= (length body) 4)
+                     (consp (second body)) (eq (car (second body)) 'fnan-p) (eq (second (second body)) :f32)
+                     (equal (third body) (third (second body)))
+                     (consp (fourth body)) (eq (car (fourth body)) 'logxor) (= (length (fourth body)) 3)
+                     (or (and (equal (second (fourth body)) (third body)) (eql (third (fourth body)) #x80000000))
+                         (and (equal (third (fourth body)) (third body)) (eql (second (fourth body)) #x80000000))))
+            (setq negated t op-form (third body)))
+          (when (and (consp op-form) (eq (car op-form) 'ffma) (= (length op-form) 6)
+                     (eq (second op-form) :f32) (keywordp (third op-form)))
+            (destructuring-bind (fmt mode a c raw-b) (cdr op-form)
+              (declare (ignore fmt))
+              (let ((b (if (and negated (consp raw-b) (eq (car raw-b) 'logxor) (= (length raw-b) 3))
+                           (cond ((eql (third raw-b) #x80000000) (second raw-b))
+                                 ((eql (second raw-b) #x80000000) (third raw-b))
+                                 (t raw-b))
+                           raw-b)))
+                (when (and (equal test `(or (fnan-p :f32 ,a) (fnan-p :f32 ,b) (fnan-p :f32 ,c)))
+                           (equal nan `(fquiet :f32 (if (fnan-p :f32 ,a) ,a (if (fnan-p :f32 ,b) ,b ,c)))))
+                  (multiple-value-bind (x ind) (funcall host-fn 'ffma :f32 mode (list a c raw-b))
+                    (when x
+                      (let* ((nanp (lambda (v) `(> (logand ,v #x7FFFFFFF) #x7F800000)))
+                             (out0 (if flush `(if (= (logand ,x #x7F800000) 0) (logand ,x #x80000000) ,x) x))
+                             (out (if negated `(logxor ,out0 #x80000000) out0)))
+                        (if negated
+                            (list `(if ,(funcall nanp a) (logior ,a #x00400000)
+                                       (if ,(funcall nanp b) (logior ,b #x00400000)
+                                           (if ,(funcall nanp c) (logior ,c #x00400000)
+                                               (if (= ,x ,ind) #x7FC00000 ,out)))))
+                            (let ((x1 `(if (= ,x ,ind) (if (= ,a ,ind) ,x (if (= ,c ,ind) ,x (if (= ,b ,ind) ,x #x7FC00000))) ,out)))
+                              (list `(if ,(funcall nanp a) ,x1
+                                         (if ,(funcall nanp b) (if ,(funcall nanp c) (logior ,b #x00400000) ,x1) ,x1))))))))))))))))
+
   (defun fp-directed-fadd64-p (x)
     "Does expression DAG X contain a direct (fadd :f64 :rup/:rtz ...)?"
     (let ((seen (make-hash-table :test 'eq)))
@@ -748,5 +911,6 @@
             fp-fma-qnan-addend-inf0-p fp-snan-first-repair-form fp-unwrap-abs-if
             fp-round-away-form fp-cvt-rna-form fp-bit-class-rewrite fp-guarded-nan-tree
             fp-fcvt-overflow-test fp-fcvt-tiny-before-test fp-fcvt-alternatives fp-scalar-table-alternatives
-            byte-table-lookup-form byte-table-chunks vec-crypto-table-alternatives fp-directed-fadd64-p)
+            byte-table-lookup-form byte-table-chunks vec-crypto-table-alternatives
+            fp-lane-fma-rule-form fp-directed-fadd64-p)
           :core))

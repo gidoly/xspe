@@ -1,0 +1,30 @@
+ppu gaps: 28/28 planned, 0 refusals
+  fcmpu: 1
+  fcmpo: 1
+  vmaxfp: 1
+  vminfp: 1
+  vnmsubfp: 1
+  vrlb: 1
+  vrlh: 1
+  vrlw: 1
+  vsrab: 1
+  vcmpequb: 2
+  vcmpequh: 2
+  vcmpequw: 2
+  vcmpgtub: 2
+  vcmpgtuh: 2
+  vcmpgtuw: 2
+  vcmpgtsb: 2
+  vcmpgtsh: 2
+  vcmpgtsw: 2
+  vcmpeqfp: 2
+  vcmpgefp: 2
+  vcmpgtfp: 2
+  vcmpbfp: 2
+  lvebx: 2
+  lvehx: 2
+  lvewx: 2
+  stvebx: 2
+  stvehx: 2
+  stvewx: 2
+[exit 0]

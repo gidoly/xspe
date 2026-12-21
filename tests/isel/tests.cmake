@@ -703,6 +703,10 @@ add_test(NAME isel_searchcache
 xspe_eval_test(isel_x86tileof ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/x86tileof.lisp)
 # RDTSC implicit-pair tiles and SAT-proved MFTB -> RDTSC solver lowering
 xspe_eval_test(isel_x86rdtsc ${isel_ppcx86_lisp} ${PROJECT_SOURCE_DIR}/src/sys/ps3/start.lisp ${CMAKE_CURRENT_LIST_DIR}/x86rdtsc.lisp)
+# SAT-proved x86-64 plans for PPU fcmp, VMX float, rotate, shift, CR6 compare and element load/store
+xspe_eval_test(isel_ppugaps ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/ppugaps.lisp)
+set_tests_properties(isel_ppugaps PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_ppugaps OPTS --workers ${XSPE_CTIL_WORKERS})
 # the price of a value in a lane of a wider x86 register: the forms proved for it, the build's costs
 xspe_eval_test(isel_lanes ${isel_ppcx86_lisp} ${CMAKE_CURRENT_LIST_DIR}/lanes.lisp)
 # a host's vector slots as regclass's file model (src/isel/slotmodel.lisp), and fixed placements solved on it

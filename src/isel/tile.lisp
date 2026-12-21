@@ -3779,9 +3779,9 @@
     (let* ((neq (and (eq (car expr) '-) (= (length expr) 3) (eql (second expr) 1)
                      (consp (third expr)) (eq (car (third expr)) 'feq)))
            (c (if neq (third expr) expr)))
-      (when (and (consp c) (member (car c) '(flt fle feq)) (= (length c) 4) (member (second c) '(:f32 :f64)))
+      (when (and (consp c) (member (car c) '(flt fle feq funord)) (= (length c) 4) (member (second c) '(:f32 :f64)))
         (destructuring-bind (op fmt x y) c
-          (let ((nibble (if neq #b1011 (ecase op (flt #b0010) (fle #b0110) (feq #b0100)))))
+          (let ((nibble (if neq #b1011 (ecase op (flt #b0010) (fle #b0110) (feq #b0100) (funord #b0001)))))
             (loop for entry in (host-fp-cmp-tiles)
                   when (eq (first entry) fmt)
                     append (destructuring-bind (efmt table bits a aw b bw imm body) entry

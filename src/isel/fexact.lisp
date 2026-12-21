@@ -1651,28 +1651,8 @@
             (list `(if (= (logand ,v ,exponent) 0) (logand ,v ,sign) ,v))))))
 
   (defun fp-lane-fma-rule-alternatives (expr w)
-    "a guest's binary32 lane A*C + B (VMX's vmaddfp: (ffma A C B), the first NaN of A, B, C quieted, the
-     primitive's invalid NaN #x7FC00000, the result flushed or not) as the host's exact fused A*C + B X, whose
-     NaN rule tests A, C, B: X where A is a NaN or B is none, B quieted where B and C are NaNs and A is none,
-     and #x7FC00000 where X is the host's invalid NaN IND and no operand is"
-    (when (and (= w 32) (eq (car expr) 'if) (= (length expr) 4))
-      (destructuring-bind (test nan rest) (cdr expr)
-        (let* ((tail (if (and (consp rest) (eq (car rest) 'wrap) (eql (second rest) 32)) (third rest) rest))
-               (flush (and (consp tail) (eq (car tail) 'fftz)))
-               (op-form (if flush (third tail) tail)))
-          (when (and (consp op-form) (eq (car op-form) 'ffma) (= (length op-form) 6)
-                     (eq (second op-form) :f32) (keywordp (third op-form)))
-            (destructuring-bind (fmt mode a c b) (cdr op-form)
-              (declare (ignore fmt))
-              (when (and (equal test `(or (fnan-p :f32 ,a) (fnan-p :f32 ,b) (fnan-p :f32 ,c)))
-                         (equal nan `(fquiet :f32 (if (fnan-p :f32 ,a) ,a (if (fnan-p :f32 ,b) ,b ,c)))))
-                (multiple-value-bind (x ind) (host-exact-lane-inst 'ffma :f32 mode (list a c b))
-                  (when x
-                    (let* ((nanp (lambda (v) `(> (logand ,v #x7FFFFFFF) #x7F800000)))
-                           (out (if flush `(if (= (logand ,x #x7F800000) 0) (logand ,x #x80000000) ,x) x))
-                           (x1 `(if (= ,x ,ind) (if (= ,a ,ind) ,x (if (= ,c ,ind) ,x (if (= ,b ,ind) ,x #x7FC00000))) ,out)))
-                      (list `(if ,(funcall nanp a) ,x1
-                                 (if ,(funcall nanp b) (if ,(funcall nanp c) (logior ,b #x00400000) ,x1) ,x1)))))))))))))
+    "a guest's binary32 lane FMA or negated FMA (VMX's vmaddfp, vnmsubfp) via CORE:FP-LANE-FMA-RULE-FORM"
+    (fp-lane-fma-rule-form expr w #'host-exact-lane-inst))
 
   (defun fp-lane-nan-rule-alternatives (expr w)
     "a guest's binary32 lane OP of A and B with VMX's NaN rule (the first NaN quieted, else the primitive,

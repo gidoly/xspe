@@ -90,14 +90,14 @@ fabs: the pair takes it: (:rf isel::fpr frt)
 fnabs: the pair takes it: (:rf isel::fpr frt)
   with FPSCR[RN] = 0: covered
   its variant: or.r/m64.r64, proved
-ppu -> x86-64 in an hle build (the FPSCR's flags left out), under the seed: 29 of the 33 scalar float instructions have native code
+ppu -> x86-64 in an hle build (the FPSCR's flags left out), under the seed: 31 of the 33 scalar float instructions have native code
 fadds' plan with its sum toward zero rounded to nearest even (wrong): unknown
 vaddfp: the pair takes it under its seed: (:rf isel::vr vd); a plan, proved
 vsubfp: the pair takes it under its seed: (:rf isel::vr vd); a plan, proved
 vmaddfp: the pair takes it under its seed: (:rf isel::vr vd); a plan, proved
-vnmsubfp: the pair takes it under its seed: (:rf isel::vr vd); no plan
-vmaxfp: the pair takes it under its seed: (:rf isel::vr vd); no plan
-vminfp: the pair takes it under its seed: (:rf isel::vr vd); no plan
+vnmsubfp: the pair takes it under its seed: (:rf isel::vr vd); a plan, proved
+vmaxfp: the pair takes it under its seed: (:rf isel::vr vd); a plan, proved
+vminfp: the pair takes it under its seed: (:rf isel::vr vd); a plan, proved
 vcmpgtfp: the pair takes it under its seed: (:rf isel::vr vd); a plan, proved
 vcmpeqfp: the pair takes it under its seed: (:rf isel::vr vd); a plan, proved
 vcmpgefp: the pair takes it under its seed: (:rf isel::vr vd); a plan, proved
