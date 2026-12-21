@@ -467,8 +467,29 @@
                       (ash crc -1)))))
     (logxor crc #xFFFFFFFF)))
 
+(defun dsp-iram-has-word16 (target)
+  "return 1 if aligned 16-bit big-endian word TARGET appears in IRAM at *dsp-iram-mm* (clamped to MEM1)"
+  (declare (type u16 target))
+  (let* ((addr (logand *dsp-iram-mm* (if (= +gc-wii+ 1) #x1FFFFFFF #x03FFFFFF)))
+         (avail (if (< addr #x01800000) (- #x01800000 addr) 0))
+         (n (ash (min (min *dsp-iram-len* 8192) avail) -1))
+         (found 0))
+    (declare (type u32 addr avail n) (type u8 found))
+    (dotimes (i n)
+      (let* ((p (+ addr (ash i 1)))
+             (hi (gc-read8 p))
+             (lo (gc-read8 (+ p 1))))
+        (declare (type u32 p) (type u16 hi lo))
+        (when (= (logior (ash hi 8) lo) target)
+          (setq found 1))))
+    found))
+
+(defun dsp-zelda-init-mail ()
+  "choose Zelda/JAudio boot-ready mail by scanning IRAM for #xF355 vs #x8888 protocol"
+  (if (/= (dsp-iram-has-word16 #xF355) 0) #xF3551111 #x88881111))
+
 (defun dsp-identify-ucode ()
-  "classify the DSP ucode being booted from INIT loader parameters (CRC32 + size fallback)"
+  "classify the DSP ucode being booted from INIT loader parameters (CRC32 + size/signature fallback)"
   (if (= *dsp-iram-len* 0)
       0
       (let ((crc (dsp-iram-crc32 *dsp-iram-mm* *dsp-iram-len*)))
@@ -485,6 +506,9 @@
                (= crc #x86840740)) 1)                    ; AX / AXWii
           ((and (= *dsp-dram-len* 0) (<= *dsp-iram-len* #x0140)) 3)
           ((and (= *dsp-dram-len* 0) (<= *dsp-iram-len* #x0300)) 4)
+          ((and (= *dsp-dram-len* 0) (>= *dsp-iram-len* #x1000)
+                (or (/= (dsp-iram-has-word16 #x8888) 0)
+                    (/= (dsp-iram-has-word16 #xF355) 0))) 2)
           (t 0)))))
 
 (defun dsp-read16 (off)
@@ -536,10 +560,20 @@
                (say 2 "dsp: cpu->dsp mail " (hex m 8)))
              (cond
                ((= *dsp-mail-state* 1)
-                (setq *dsp-mail-state* 0
-                      *dsp-zelda-left* 0
-                      *dsp-ucode-kind* (dsp-identify-ucode))
-                (dsp-send-mail #xDCD10000))
+                (let ((crc (if (= *dsp-iram-len* 0) 0 (dsp-iram-crc32 *dsp-iram-mm* *dsp-iram-len*))))
+                  (declare (type u32 crc))
+                  (setq *dsp-mail-state* 0
+                        *dsp-zelda-left* 0
+                        *dsp-ucode-kind* (dsp-identify-ucode))
+                  (say 2 "dsp: boot ucode kind=" (udec *dsp-ucode-kind*)
+                       " crc=" (hex crc 8)
+                       " iram=" (hex *dsp-iram-len* 4)
+                       " dram=" (hex *dsp-dram-len* 4))
+                  (dsp-send-mail #xDCD10000)
+                  (when (= *dsp-ucode-kind* 2)
+                    (dsp-mail-push (dsp-zelda-init-mail)))
+                  (setq *dsp-iram-mm* 0 *dsp-iram-len* 0 *dsp-iram-dst* 0
+                        *dsp-dram-mm* 0 *dsp-dram-len* 0 *dsp-dram-dst* 0)))
                ((= *dsp-mail-state* 2)
                 (setq *dsp-mail-state* 0)
                 (dsp-send-mail #xDCD10002))
@@ -577,13 +611,13 @@
                 (dsp-send-mail #xDCD10001))
                ((= m #x80F3A001)
                 (setq *dsp-mail-state* 3 *dsp-init-slot* 1))
-               ((= m #x80F3C002)
-                (setq *dsp-mail-state* 3 *dsp-init-slot* 2))
-               ((= m #x80F3B002)
-                (setq *dsp-mail-state* 3 *dsp-init-slot* 3))
                ((= m #x80F3A002)
-                (setq *dsp-mail-state* 3 *dsp-init-slot* 4))
+                (setq *dsp-mail-state* 3 *dsp-init-slot* 2))
+               ((= m #x80F3C002)
+                (setq *dsp-mail-state* 3 *dsp-init-slot* 3))
                ((= m #x80F3C001)
+                (setq *dsp-mail-state* 3 *dsp-init-slot* 4))
+               ((= m #x80F3B002)
                 (setq *dsp-mail-state* 3 *dsp-init-slot* 5))
                ((= m #x80F3B001)
                 (setq *dsp-mail-state* 3 *dsp-init-slot* 6))
