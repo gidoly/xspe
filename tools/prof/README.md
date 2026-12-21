@@ -63,6 +63,14 @@ python3 tools/prof/debug_inspect.py nvn-audit .
 python3 tools/prof/debug_inspect.py nvn-audit . --json
 ```
 
+## Host CPU Sampler Header
+
+For C host runtimes, `tools/ctil/resolute/common/prof_sampler.h` provides a
+console-neutral, GPU-neutral, header-only C99/C11 CPU sampling profiler with
+idle-thread cycle filtering, open-addressed PC and caller-pair tables, and
+deterministic `profile.txt`-style dumps (plus an optional `#ifdef _WIN32`
+live thread-sampling helper).
+
 ## Running the Unit Tests
 
 ```sh
