@@ -69,6 +69,13 @@
 (let ((v1 (with-prof-phase (2) (* 6 7))))
   (format t "with-prof-phase-on: v=~D count=~D~%"
           v1 (aref *prof-phase-count* 2)))
+(let ((vv (with-prof-phase-void (2) (values))))
+  (format t "with-prof-phase-void-on: v=~S count=~D~%"
+          vv (aref *prof-phase-count* 2)))
 (prof-reset)
+(prof-enable 0)
+(let ((vv0 (with-prof-phase-void (2) (values))))
+  (format t "with-prof-phase-void-off: v=~S count=~D max=~D~%"
+          vv0 (aref *prof-phase-count* 2) (aref *prof-phase-max-ns* 2)))
 (format t "phase-after-reset: count=~D max=~D~%"
         (aref *prof-phase-count* 2) (aref *prof-phase-max-ns* 2))

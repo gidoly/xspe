@@ -19,5 +19,7 @@ prof:   finish site 2: 1 (2.00 ms)
 with-prof-phase-off: v=42 count=0 max=0
 phase-accum: count=3 n=3 max=900000 sum=1700000
 with-prof-phase-on: v=42 count=4
+with-prof-phase-void-on: v=NIL count=5
+with-prof-phase-void-off: v=NIL count=0 max=0
 phase-after-reset: count=0 max=0
 [exit 0]

@@ -1,3 +1,4 @@
+init-via-present: inited=1 enabled=0
 disabled: frames=0 finishes=0 uploads=0 bytes=0 dispatches=0 skips1=0 waits=0 wait1=0 phase0=0 phase-ret=42
 prof: 2 frames (avg 3.00 ms, min 3.00 ms, max 3.00 ms, 0 slow >20ms)
 prof: 2 finishes (2.00 ms) | 2 dispatches in 2 batches (0.00 ms wait, 3 skipped)

@@ -341,7 +341,7 @@
                                     (if direct 0 (gfx-draw-vertex-offset src-gfx)))
                  0)
               (maybe-prof-dispatch-skip 3)
-              (maybe-prof-dispatch))))))
+              (maybe-prof-dispatch)))))
     0))
 
 (defmacro present-dx12gfx-define-bridge (fmt-fn copy-fn step-fn guest-fmt-prefix)

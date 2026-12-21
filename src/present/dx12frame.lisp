@@ -311,6 +311,12 @@
         `(,wp ((logand ,phase-id 15)) ,@body)
         `(progn ,@body))))
 
+(defmacro maybe-prof-phase-void (phase-id &body body)
+  (let ((wp (and (find-package :lib) (find-symbol "WITH-PROF-PHASE-VOID" :lib))))
+    (if wp
+        `(,wp ((logand ,phase-id 15)) ,@body)
+        `(progn ,@body nil))))
+
 (defun present-frame (p)
   (declare (type present p))
   (when (= (pr-cmd p) 0)
@@ -337,12 +343,16 @@
   nil)
 
 (defmacro maybe-prof-present (now-ns)
-  (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
+  (let ((in (and (find-package :lib) (find-symbol "*PROF-INITED*" :lib)))
+        (en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
         (fn (and (find-package :lib) (find-symbol "PROF-PRESENT" :lib))))
-    (if (and en fn)
-        `(when (/= ,en 0)
+    (if (and in en fn)
+        `(when (or (= ,in 0) (/= ,en 0))
            (,fn ,now-ns))
-        nil)))
+        (if (and en fn)
+            `(when (/= ,en 0)
+               (,fn ,now-ns))
+            nil))))
 
 (defmacro maybe-prof-finish-void (site form)
   (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
@@ -428,7 +438,7 @@
 (defun present-flush (p)
   (declare (type present p))
   (unless (= (pr-cmd p) 0)
-    (maybe-prof-phase 2 (maybe-prof-finish-void 1 (host-dx12p-flush)))
+    (maybe-prof-phase-void 2 (maybe-prof-finish-void 1 (host-dx12p-flush)))
     (present-end-cmd p))
   nil)
 
@@ -584,6 +594,20 @@
                               (logand aspects dmask))))
     cimg))
 
+(declaim (type u32 *dx12-refused-fmt-logged*))
+(defparameter *dx12-refused-fmt-logged* 0)
+
+(defun dx12-log-refused-format (fmt depth-p)
+  (declare (type u32 fmt depth-p))
+  (when (= *dx12-refused-fmt-logged* 0)
+    (setq *dx12-refused-fmt-logged* 1)
+    (host-write-string "dx12: refused render target format=")
+    (host-write-udec fmt)
+    (host-write-string " depth=")
+    (host-write-udec depth-p)
+    (host-newline))
+  nil)
+
 (defun present-pass-targets (p g)
   "the targets of the state G found or made by their guest addresses (PRESENT-TARGET-OF; colour ones written,
    depth when G tests or writes it, written when it writes depth or tests stencil): G's attachment views and
@@ -604,7 +628,9 @@
             (when (and (< c n) (/= addr 0) (/= fmt 0))
               (let ((dxf (present-target-format fmt 0)))
                 (declare (type u32 dxf))
-                (when (= dxf 0) (return-from present-pass-targets (values 2 0)))
+                (when (= dxf 0)
+                  (dx12-log-refused-format fmt 0)
+                  (return-from present-pass-targets (values 2 0)))
                 (let ((img (present-target-of p addr w h fmt 0 (gfx-ref g attachment c layout)
                                               (gfx-ref g attachment c pitch) (gfx-ref g attachment c tile-mode) 1)))
                   (declare (type u32 img))
@@ -617,7 +643,9 @@
         (when depth-on
           (let ((dxf (present-target-format dfmt 1)))
             (declare (type u32 dxf))
-            (when (= dxf 0) (return-from present-pass-targets (values 2 first)))
+            (when (= dxf 0)
+              (dx12-log-refused-format dfmt 1)
+              (return-from present-pass-targets (values 2 first)))
             (let ((img (present-target-of p (gfx-ref g depth-attachment address) w h dfmt 1
                                           (gfx-ref g depth-attachment layout) (gfx-ref g depth-attachment pitch)
                                           (gfx-ref g depth-attachment tile-mode) (if depth-dirty 1 0))))

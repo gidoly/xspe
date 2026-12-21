@@ -272,6 +272,12 @@
         `(,wp ((logand ,phase-id 15)) ,@body)
         `(progn ,@body))))
 
+(defmacro maybe-prof-phase-void (phase-id &body body)
+  (let ((wp (and (find-package :lib) (find-symbol "WITH-PROF-PHASE-VOID" :lib))))
+    (if wp
+        `(,wp ((logand ,phase-id 15)) ,@body)
+        `(progn ,@body nil))))
+
 (defun present-frame (p)
   "Begin a Metal 4 command buffer if none is currently recording"
   (declare (type present p))
@@ -316,12 +322,16 @@
   nil)
 
 (defmacro maybe-prof-present (now-ns)
-  (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
+  (let ((in (and (find-package :lib) (find-symbol "*PROF-INITED*" :lib)))
+        (en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
         (fn (and (find-package :lib) (find-symbol "PROF-PRESENT" :lib))))
-    (if (and en fn)
-        `(when (/= ,en 0)
+    (if (and in en fn)
+        `(when (or (= ,in 0) (/= ,en 0))
            (,fn ,now-ns))
-        nil)))
+        (if (and en fn)
+            `(when (/= ,en 0)
+               (,fn ,now-ns))
+            nil))))
 
 (defmacro maybe-prof-finish-void (site form)
   (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
@@ -367,7 +377,7 @@
   (present-frame p)
   (present-end-pass p)
   (present-place p)
-  (maybe-prof-phase 2 (maybe-prof-finish-void 2 (host-mtlp-frame-end image)))
+  (maybe-prof-phase-void 2 (maybe-prof-finish-void 2 (host-mtlp-frame-end image)))
   (let ((inf (max 1 (pr-in-flight p))))
     (setf (pr-slot p) (mod (+ (pr-slot p) 1) inf)))
   (setf (pr-cb p) 0 (pr-enc p) 0 (pr-pipeline p) 0 (pr-depth-stencil p) 0 (pr-depth-clip p) 0
@@ -381,7 +391,7 @@
   (declare (type present p))
   (present-end-pass p)
   (unless (= (pr-cb p) 0)
-    (maybe-prof-phase 2 (maybe-prof-finish-void 2 (host-mtlp-flush)))
+    (maybe-prof-phase-void 2 (maybe-prof-finish-void 2 (host-mtlp-flush)))
     (let ((inf (max 1 (pr-in-flight p))))
       (setf (pr-slot p) (mod (+ (pr-slot p) 1) inf))))
   (setf (pr-cb p) 0 (pr-enc p) 0 (pr-pipeline p) 0 (pr-depth-stencil p) 0 (pr-depth-clip p) 0)

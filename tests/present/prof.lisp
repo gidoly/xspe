@@ -4,9 +4,12 @@
 (in-package :present)
 
 (defun prof-test-main ()
-  ;; 1. Disabled by default: hooks are no-ops and emit zero output
+  ;; 1. Disabled by default: hooks are no-ops and emit zero output; first maybe-prof-present initializes *prof-inited*
   (lib:prof-reset)
+  (maybe-prof-present 0)
+  (format t "init-via-present: inited=~D enabled=~D~%" lib:*prof-inited* lib:*prof-enabled*)
   (lib:prof-enable 0)
+  (maybe-prof-phase-void 2 (maybe-prof-finish-void 0 nil))
   (maybe-prof-finish-void 0 nil)
   (maybe-prof-upload 8192)
   (maybe-prof-dispatch)

@@ -74,12 +74,16 @@
   nil)
 
 (defmacro maybe-prof-present (now-ns)
-  (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
+  (let ((in (and (find-package :lib) (find-symbol "*PROF-INITED*" :lib)))
+        (en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
         (fn (and (find-package :lib) (find-symbol "PROF-PRESENT" :lib))))
-    (if (and en fn)
-        `(when (/= ,en 0)
+    (if (and in en fn)
+        `(when (or (= ,in 0) (/= ,en 0))
            (,fn ,now-ns))
-        nil)))
+        (if (and en fn)
+            `(when (/= ,en 0)
+               (,fn ,now-ns))
+            nil))))
 
 (defmacro maybe-prof-finish-void (site form)
   (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
@@ -136,12 +140,18 @@
         `(,wp ((logand ,phase-id 15)) ,@body)
         `(progn ,@body))))
 
+(defmacro maybe-prof-phase-void (phase-id &body body)
+  (let ((wp (and (find-package :lib) (find-symbol "WITH-PROF-PHASE-VOID" :lib))))
+    (if wp
+        `(,wp ((logand ,phase-id 15)) ,@body)
+        `(progn ,@body nil))))
+
 (defun sw-screen-show (w h)
   (declare (type u32 w h))
   (setq *sw-shown-w* w *sw-shown-h* h *sw-frames* (+ *sw-frames* 1))
   (setf (pr-frames *present*) *sw-frames*)
   (when (= *sw-screen* 1)
-    (maybe-prof-phase 2 (maybe-prof-finish-void 3 (host-scr-show w h))))
+    (maybe-prof-phase-void 2 (maybe-prof-finish-void 3 (host-scr-show w h))))
   (maybe-prof-present 0)
   nil)
 

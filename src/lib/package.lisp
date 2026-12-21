@@ -37,7 +37,7 @@
     #:prof-reset-window #:prof-reset #:prof-enable #:prof-init
     #:prof-record-finish #:prof-record-dispatch #:prof-record-dispatch-skip
     #:prof-record-upload #:prof-record-wait #:prof-record-phase
-    #:with-prof-phase
+    #:with-prof-phase #:with-prof-phase-void
     #:prof-write-ms #:prof-report #:prof-present
     ;; structs in guest memory (gstruct.lisp)
     #:define-guest-struct #:guest-sizeof #:guest-offset #:guest-ref #:guest-set

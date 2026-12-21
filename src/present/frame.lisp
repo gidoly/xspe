@@ -260,6 +260,12 @@
         `(,wp ((logand ,phase-id 15)) ,@body)
         `(progn ,@body))))
 
+(defmacro maybe-prof-phase-void (phase-id &body body)
+  (let ((wp (and (find-package :lib) (find-symbol "WITH-PROF-PHASE-VOID" :lib))))
+    (if wp
+        `(,wp ((logand ,phase-id 15)) ,@body)
+        `(progn ,@body nil))))
+
 (declaim (notinline present-close))
 (defun present-close ()
   "End the frame being recorded and close the device"
@@ -445,12 +451,16 @@
   nil)
 
 (defmacro maybe-prof-present (now-ns)
-  (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
+  (let ((in (and (find-package :lib) (find-symbol "*PROF-INITED*" :lib)))
+        (en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
         (fn (and (find-package :lib) (find-symbol "PROF-PRESENT" :lib))))
-    (if (and en fn)
-        `(when (/= ,en 0)
+    (if (and in en fn)
+        `(when (or (= ,in 0) (/= ,en 0))
            (,fn ,now-ns))
-        nil)))
+        (if (and en fn)
+            `(when (/= ,en 0)
+               (,fn ,now-ns))
+            nil))))
 
 (defmacro maybe-prof-finish-void (site form)
   (let ((en (and (find-package :lib) (find-symbol "*PROF-ENABLED*" :lib)))
@@ -498,7 +508,7 @@
   (present-end-pass-raw p 0)
   (present-place p)
   (present-vk-sync-plan)
-  (maybe-prof-phase 2 (maybe-prof-finish-void 0 (host-vkp-frame-end image)))
+  (maybe-prof-phase-void 2 (maybe-prof-finish-void 0 (host-vkp-frame-end image)))
   (when (= (pr-in-flight p) 2)
     (setf (pr-slot p) (logxor (pr-slot p) 1)))
   (setf (pr-cb p) 0 (pr-pipeline p) 0 (pr-pass-cached p) 0 (pr-frames p) (+ (pr-frames p) 1))
@@ -514,7 +524,7 @@
   (unless (= (pr-cb p) 0)
     (present-materialize-clears p 0)
     (present-end-pass-raw p 0)
-    (maybe-prof-phase 2 (maybe-prof-finish-void 0 (host-vkp-flush)))
+    (maybe-prof-phase-void 2 (maybe-prof-finish-void 0 (host-vkp-flush)))
     (when (= (pr-in-flight p) 2)
       (setf (pr-slot p) (logxor (pr-slot p) 1))))
   (setf (pr-cb p) 0 (pr-pipeline p) 0 (pr-pass-cached p) 0 (pr-pclear-valid p) 0)

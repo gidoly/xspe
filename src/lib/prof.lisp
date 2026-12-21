@@ -241,6 +241,25 @@ Zero clock calls and zero consing when *PROF-ENABLED* is 0."
              (prof-record-phase ,id (wrap 64 (- ,t1 ,t0))))
            ,res))))
 
+(defmacro with-prof-phase-void ((phase-id) &body body)
+  "Execute BODY for effect, recording elapsed monotonic time in PHASE-ID when profiling is enabled.
+Zero clock calls and zero consing when *PROF-ENABLED* is 0; does not bind BODY's return value."
+  (let ((id (gensym "PHASE-ID-"))
+        (t0 (gensym "T0-"))
+        (t1 (gensym "T1-")))
+    `(progn
+       (if (= *prof-enabled* 0)
+           (progn ,@body)
+           (let ((,id ,phase-id)
+                 (,t0 (host-dev-now-ns)))
+             (declare (type u32 ,id) (type u64 ,t0))
+             (progn ,@body)
+             (let ((,t1 (host-dev-now-ns)))
+               (declare (type u64 ,t1))
+               (when (>= ,t1 ,t0)
+                 (prof-record-phase ,id (wrap 64 (- ,t1 ,t0)))))))
+       nil)))
+
 (defun prof-write-ms (ns)
   "Write NS nanoseconds as integer.HH ms using integer arithmetic only."
   (declare (type u64 ns))
