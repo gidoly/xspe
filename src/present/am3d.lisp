@@ -1619,6 +1619,8 @@
                  (or (= (aref *am3d-sf-gpu* i) 1) (= (aref *am3d-sf-cclear* i) 1)))
         (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (+ 1 i) +gm-use-scanout+)
         (when (= (am3d-readback-slot i) 1)
+          ;; GPU is idle after readback flush: reset per-frame texture cache so CPU/DMA updates are seen next frame
+          (setq *am3d-ntex-cache* 0 *am3d-tex-next* 256)
           (let* ((sw (aref *sw-sf-width* i))
                  (sh (aref *sw-sf-height* i))
                  (pitch-px (if (> (aref *am3d-sf-pitch-px* i) 0) (aref *am3d-sf-pitch-px* i) sw))
@@ -1880,6 +1882,7 @@
                      (or (= do-z 0) (= zfull 1))
                      (or (= do-s 0) (= sfull 1)))
             (when (= do-c 1)
+              (am3d-tex-invalidate-slot cslot)
               (when (and (= (aref *am3d-sf-cclear* cslot) 1)
                          (= (aref *am3d-sf-cval0* cslot) cr-bits) (= (aref *am3d-sf-cval1* cslot) cg-bits)
                          (= (aref *am3d-sf-cval2* cslot) cb-bits) (= (aref *am3d-sf-cval3* cslot) ca-bits)
@@ -1896,6 +1899,7 @@
                     (aref *am3d-sf-cval2* cslot) cb-bits (aref *am3d-sf-cval3* cslot) ca-bits
                     (aref *am3d-sf-gpu* cslot) 1))
             (when (= do-z 1)
+              (am3d-tex-invalidate-slot zslot)
               (when (and (= (aref *am3d-zf-zclear* zslot) 1)
                          (= (aref *am3d-zf-zval* zslot) dz)
                          (= (gpumeta-state *am3d-gm-tbl* (+ 17 zslot)) +gm-state-fast-cleared+))
@@ -1929,6 +1933,7 @@
           (when (= (am3d-flush-pending-clears do-c cslot do-z zslot (if (and (= do-s 1) (= sfull 0)) 1 0)) 0)
             (return-from present-sw-gpu-clear 0))
           (when (= do-c 1)
+            (am3d-tex-invalidate-slot cslot)
             (gpumeta-on-clear *am3d-gm-tbl* *am3d-gm-prof* (+ 1 cslot)
                               cr-bits cg-bits cb-bits ca-bits 0)
             (when (and (= *am3d-rb-valid* 1) (= *am3d-rb-slot* cslot))
@@ -1937,6 +1942,7 @@
               (when (= (am3d-upload-color cslot) 0) (return-from present-sw-gpu-clear 0)))
             (setq cva (+ (aref (amdgpu-bo-va *am*) *am3d-bo-color*) (aref *am3d-sf-at* cslot))))
           (when (or (= do-z 1) (= do-s 1))
+            (am3d-tex-invalidate-slot zslot)
             (when (= do-z 1)
               (gpumeta-on-clear *am3d-gm-tbl* *am3d-gm-prof* (+ 17 zslot)
                                 dz-bits 0 0 0 0)
@@ -3336,19 +3342,53 @@
 
 ;;; ---- texture decoding & per-frame cache ----------------------------------------------------------
 
+(defun am3d-tex-invalidate-range (sa sz)
+  "invalidate any decoded texture cache entries overlapping guest range [SA, SA+SZ)"
+  (declare (type u64 sa) (type u32 sz))
+  (when (and (> *am3d-ntex-cache* 0) (> sz 0))
+    (let ((ea (+ sa sz)))
+      (declare (type u64 ea))
+      (dotimes (c *am3d-ntex-cache*)
+        (let ((ta (aref *am3d-tc-addr* c)))
+          (declare (type u64 ta))
+          (when (/= ta #xFFFFFFFFFFFFFFFF)
+            (let* ((tp (aref *am3d-tc-pitch* c))
+                   (ts (* (if (> tp 0) tp (* 4 (aref *am3d-tc-w* c))) (aref *am3d-tc-h* c))))
+              (declare (type u32 tp ts))
+              (when (and (< ta ea) (> (+ ta ts) sa))
+                (setf (aref *am3d-tc-addr* c) #xFFFFFFFFFFFFFFFF))))))))
+  nil)
+
+(defun am3d-tex-invalidate-slot (slot)
+  "invalidate any decoded texture cache entries overlapping surface SLOT"
+  (declare (type u32 slot))
+  (when (and (< slot 16) (= (aref *sw-sf-used* slot) 1))
+    (let* ((sa (aref *sw-sf-address* slot))
+           (fmt (aref *sw-sf-format* slot))
+           (pitch (aref *sw-sf-pitch* slot))
+           (stride (if (> pitch 0) pitch (* (aref *sw-sf-width* slot) (max 1 (texfmt-texel-bytes fmt)))))
+           (sz (* stride (aref *sw-sf-height* slot))))
+      (declare (type u64 sa) (type u32 fmt pitch stride sz))
+      (am3d-tex-invalidate-range sa sz)))
+  nil)
+
 (defun am3d-tex-check-rtt (addr)
-  "if texture guest ADDR overlaps a GPU-dirty colour surface, sync & write it back first (render-to-texture)"
+  "if texture guest ADDR overlaps a dirty colour or depth render target, write it back and invalidate
+   any cached decoded copy so render-to-texture sees fresh pixels"
   (declare (type u64 addr))
   (dotimes (i 16)
-    (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-depth* i) 0) (= (aref *am3d-sf-gpu* i) 1))
-      (let* ((sa (aref *sw-sf-address* i))
-             (pitch (if (= (aref *sw-sf-pitch* i) 0) (* 4 (aref *sw-sf-width* i)) (aref *sw-sf-pitch* i)))
-             (sz (* pitch (aref *sw-sf-height* i))))
-        (declare (type u64 sa) (type u32 pitch sz))
+    (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-dirty* i) 1))
+      (let* ((depth (aref *sw-sf-depth* i))
+             (sa (aref *sw-sf-address* i))
+             (fmt (aref *sw-sf-format* i))
+             (pitch (aref *sw-sf-pitch* i))
+             (stride (if (> pitch 0) pitch (* (aref *sw-sf-width* i) (max 1 (texfmt-texel-bytes fmt)))))
+             (sz (* stride (aref *sw-sf-height* i))))
+        (declare (type u8 depth) (type u64 sa) (type u32 fmt pitch stride sz))
         (when (and (>= addr sa) (< addr (+ sa sz)))
-          (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (+ 1 i) +gm-use-texture-sample+)
-          (present-sw-gpu-sync-slot i 0)
+          (gpumeta-on-use *am3d-gm-tbl* *am3d-gm-prof* (+ (if (= depth 0) 1 17) i) +gm-use-texture-sample+)
           (present-sw-write-back sa)
+          (am3d-tex-invalidate-range sa sz)
           (return)))))
   nil)
 
@@ -3428,15 +3468,20 @@
                           (setq *am3d-tex-next* (+ at bytes))
                           (setf (aref *am3d-draw-tex-off* u) at
                                 (aref *am3d-draw-tex-pitch* u) want-pitch)
-                          (when (< *am3d-ntex-cache* +am3d-tex-cache-max+)
-                            (let ((c *am3d-ntex-cache*))
-                              (declare (type u32 c))
+                          (let ((c *am3d-ntex-cache*))
+                            (declare (type u32 c))
+                            (dotimes (j *am3d-ntex-cache*)
+                              (when (= (aref *am3d-tc-addr* j) #xFFFFFFFFFFFFFFFF)
+                                (setq c j)
+                                (return)))
+                            (when (< c +am3d-tex-cache-max+)
                               (setf (aref *am3d-tc-addr* c) addr (aref *am3d-tc-fmt* c) fmt
                                     (aref *am3d-tc-w* c) w (aref *am3d-tc-h* c) h
                                     (aref *am3d-tc-pitch* c) pitch (aref *am3d-tc-layout* c) layout
                                     (aref *am3d-tc-swiz* c) swiz (aref *am3d-tc-remap* c) remap
                                     (aref *am3d-tc-off* c) at (aref *am3d-tc-pitch-px* c) want-pitch)
-                              (setq *am3d-ntex-cache* (+ c 1)))))))))))))))
+                              (when (= c *am3d-ntex-cache*)
+                                (setq *am3d-ntex-cache* (+ c 1))))))))))))))))
   1)
 
 ;;; ---- draw eligibility & main PRESENT-SW-GPU-DRAW entry point -------------------------------------
@@ -5398,9 +5443,14 @@
               (declare (type u32 cs))
               (when (and (= *am3d-rb-valid* 1) (= *am3d-rb-slot* cs))
                 (setq *am3d-rb-valid* 0))
-              (setf (aref *am3d-sf-gpu* cs) 1)))
-          (when (and (= zon 1) (= *sw-depth-write* 1)) (setf (aref *am3d-zf-gpu* zslot) 1))
-          (when (= son 1) (setf (aref *am3d-zf-sgpu* zslot) 1))
+              (setf (aref *am3d-sf-gpu* cs) 1)
+              (am3d-tex-invalidate-slot cs)))
+          (when (and (= zon 1) (= *sw-depth-write* 1))
+            (setf (aref *am3d-zf-gpu* zslot) 1)
+            (am3d-tex-invalidate-slot zslot))
+          (when (= son 1)
+            (setf (aref *am3d-zf-sgpu* zslot) 1)
+            (am3d-tex-invalidate-slot zslot))
           (setq *am3d-draws* (+ *am3d-draws* 1))
           1)))))
 
