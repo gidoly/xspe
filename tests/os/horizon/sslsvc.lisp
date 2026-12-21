@@ -286,4 +286,18 @@
   (request 4 1 '())
   (check "GetContextCount after closing CreateContextForSystem: 0" (list (ask *ssls* "GetContextCount sys0" 1) (reply32 0)) '(0 0)))
 
+(check "ssl-obj-freed resets *ssl-conn-fd* to -1"
+       (list (aref os.horizon.service::*ssl-conn-fd* 0)
+             (aref os.horizon.service::*ssl-conn-fd* 1))
+       '(-1 -1))
+(setf (aref os.horizon.service::*ssl-conn-verify* 0) 0
+      (aref os.horizon.service::*ssl-conn-io-mode* 0) 2
+      (aref os.horizon.service::*ssl-conn-reneg* 0) 0)
+(os.horizon.service::ssl-reset)
+(check "ssl-reset restores default verify/io-mode/reneg"
+       (list (aref os.horizon.service::*ssl-conn-verify* 0)
+             (aref os.horizon.service::*ssl-conn-io-mode* 0)
+             (aref os.horizon.service::*ssl-conn-reneg* 0))
+       '(3 1 1))
+
 (format t "requests with no body here: ~D, to undeclared commands: ~D~%" *ipc-todo* *ipc-unknown*)

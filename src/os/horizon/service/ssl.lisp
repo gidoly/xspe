@@ -113,7 +113,11 @@
   (dotimes (i ssl-conn-max)
     (setf (aref *ssl-conn-used* i) 0 (aref *ssl-conn-fd* i) -1
           (aref *ssl-conn-opts* i) 0 (aref *ssl-conn-host-len* i) 0
-          (aref *ssl-conn-io-timeout* i) 0 (aref *ssl-conn-priv-opt* i) 0))
+          (aref *ssl-conn-io-timeout* i) 0 (aref *ssl-conn-priv-opt* i) 0
+          (aref *ssl-conn-ctx* i) 0 (aref *ssl-conn-verify* i) ssl-verify-default
+          (aref *ssl-conn-io-mode* i) ssl-io-blocking
+          (aref *ssl-conn-cache-mode* i) 0 (aref *ssl-conn-reneg* i) ssl-reneg-secure
+          (aref *ssl-conn-verify-err* i) 0))
   (setq *ssl-contexts* 0 *ssl-said* 0 *ssl-iface-version* 0)
   nil)
 
@@ -134,7 +138,7 @@
                (when (and (< ctx ssl-ctx-max) (/= (aref *ssl-ctx-used* ctx) 0)
                           (> (aref *ssl-ctx-conns* ctx) 0))
                  (setf (aref *ssl-ctx-conns* ctx) (- (aref *ssl-ctx-conns* ctx) 1))))
-             (setf (aref *ssl-conn-used* slot) 0)))))
+             (setf (aref *ssl-conn-used* slot) 0 (aref *ssl-conn-fd* slot) -1)))))
   nil)
 
 (defun ssl-say-once (bit)

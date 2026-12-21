@@ -189,5 +189,7 @@ ImportClientPki after remove: 0 00000002 00000000
 ok: ImportClientPki after RemoveClientPki -> 0
 GetContextCount sys0: 0 00000000
 ok: GetContextCount after closing CreateContextForSystem: 0
+ok: ssl-obj-freed resets *ssl-conn-fd* to -1
+ok: ssl-reset restores default verify/io-mode/reneg
 requests with no body here: 0, to undeclared commands: 0
 [exit 0]
