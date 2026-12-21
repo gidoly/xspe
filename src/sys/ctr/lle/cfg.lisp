@@ -4,20 +4,35 @@
 
 ;; --- Globals ---
 
-(declaim (type u8 *cfg9-sysprot9* *cfg9-sysprot11*))
+(declaim (type u8 *cfg9-sysprot9* *cfg9-sysprot11* *cfg9-twlunitinfo*
+                  *cfg11-wificnt* *pdn-vram-cnt* *pdn-lcd-cnt*
+                  *pdn-i2s-cnt* *pdn-camera-cnt* *pdn-dsp-cnt*))
 (defparameter *cfg9-sysprot9* 0)
 (defparameter *cfg9-sysprot11* 0)
+(defparameter *cfg9-twlunitinfo* 0)
+(defparameter *cfg11-wificnt* 0)
+(defparameter *pdn-vram-cnt* 1)
+(defparameter *pdn-lcd-cnt* 1)
+(defparameter *pdn-i2s-cnt* 0)
+(defparameter *pdn-camera-cnt* 0)
+(defparameter *pdn-dsp-cnt* 0)
 
-(declaim (type u16 *cfg9-cardpower* *cfg11-socinfo*))
+(declaim (type u16 *cfg9-cardpower* *cfg11-socinfo* *pdn-sleep-cnt* *pdn-fcram-cnt*))
 (defparameter *cfg9-cardpower* 0)
 (defparameter *cfg11-socinfo* 7)
+(defparameter *pdn-sleep-cnt* 0)
+(defparameter *pdn-fcram-cnt* 3)
 
 (declaim (type u32 *cfg9-extmemcnt9* *cfg9-bootenv* *cfg9-unitinfo*
+                   *cfg11-cdma-periph* *pdn-wake-enable* *pdn-wake-reason*
                    *cfg11-mp-clkcnt* *cfg11-mp-cnt* *cfg11-gpu-cnt*
                    *cfg11-br-ovl-cnt* *cfg11-br-ovl-val* *prng-state*))
 (defparameter *cfg9-extmemcnt9* 0)
 (defparameter *cfg9-bootenv* 1)
 (defparameter *cfg9-unitinfo* 0)
+(defparameter *cfg11-cdma-periph* 0)
+(defparameter *pdn-wake-enable* 0)
+(defparameter *pdn-wake-reason* 0)
 (defparameter *cfg11-mp-clkcnt* 0)
 (defparameter *cfg11-mp-cnt* 0)
 (defparameter *cfg11-gpu-cnt* 0)
@@ -38,11 +53,23 @@
   "Reset all CFG registers to defaults."
   (setf *cfg9-sysprot9* 0)
   (setf *cfg9-sysprot11* 0)
+  (setf *cfg9-twlunitinfo* 0)
+  (setf *cfg11-wificnt* 0)
+  (setf *pdn-vram-cnt* 1)
+  (setf *pdn-lcd-cnt* 1)
+  (setf *pdn-i2s-cnt* 0)
+  (setf *pdn-camera-cnt* 0)
+  (setf *pdn-dsp-cnt* 0)
   (setf *cfg9-cardpower* 0)
   (setf *cfg11-socinfo* 7)
+  (setf *pdn-sleep-cnt* 0)
+  (setf *pdn-fcram-cnt* 3)
   (setf *cfg9-extmemcnt9* 0)
   (setf *cfg9-bootenv* 1)
   (setf *cfg9-unitinfo* 0)
+  (setf *cfg11-cdma-periph* 0)
+  (setf *pdn-wake-enable* 0)
+  (setf *pdn-wake-reason* 0)
   (setf *cfg11-mp-clkcnt* 0)
   (setf *cfg11-mp-cnt* 0)
   (setf *cfg11-gpu-cnt* 0)
@@ -108,6 +135,8 @@
        (setf val *cfg9-bootenv*))
       ((and (= arm9-p 1) (= addr #x10010010))
        (setf val *cfg9-unitinfo*))
+      ((and (= arm9-p 1) (= addr #x10010014))
+       (setf val (logand *cfg9-twlunitinfo* #xFF)))
       ;; PRNG: #x10011000 .. #x1001100C
       ((and (= arm9-p 1) (= (logand addr #xFFFFFFF0) #x10011000))
        (setf val (prng-next)))
@@ -120,6 +149,11 @@
          (dotimes (i n)
            (setf acc (logior acc (ash (cfg11-wram-byte-read (+ base i)) (* i 8)))))
          (setf val acc)))
+      ;; CFG11 WIFI / CDMA peripherals
+      ((and (= arm9-p 0) (= addr #x10140180))
+       (setf val (logand *cfg11-wificnt* #xFF)))
+      ((and (= arm9-p 0) (= addr #x10140200))
+       (setf val *cfg11-cdma-periph*))
       ;; BRK overlay: #x10140420 / #x10140424
       ((and (= arm9-p 0) (= addr #x10140420))
        (setf val *cfg11-br-ovl-cnt*))
@@ -128,9 +162,28 @@
       ;; SOCINFO mirror: #x10140FFC
       ((and (= arm9-p 0) (= addr #x10140FFC))
        (setf val (logand *cfg11-socinfo* #xFF)))
+      ;; PDN: #x10141000 .. #x10141230
+      ((and (= arm9-p 0) (= addr #x10141000))
+       (setf val (logand *pdn-sleep-cnt* #xFFFF)))
+      ((and (= arm9-p 0) (= addr #x10141008))
+       (setf val *pdn-wake-enable*))
+      ((and (= arm9-p 0) (= addr #x1014100C))
+       (setf val *pdn-wake-reason*))
       ;; GPU CNT: #x10141200
       ((and (= arm9-p 0) (= addr #x10141200))
        (setf val *cfg11-gpu-cnt*))
+      ((and (= arm9-p 0) (= addr #x10141204))
+       (setf val (logand *pdn-vram-cnt* #xFF)))
+      ((and (= arm9-p 0) (= addr #x10141208))
+       (setf val (logand *pdn-lcd-cnt* #xFF)))
+      ((and (= arm9-p 0) (= addr #x10141210))
+       (setf val (logand *pdn-fcram-cnt* #xFFFF)))
+      ((and (= arm9-p 0) (= addr #x10141220))
+       (setf val (logand *pdn-i2s-cnt* #xFF)))
+      ((and (= arm9-p 0) (= addr #x10141224))
+       (setf val (logand *pdn-camera-cnt* #xFF)))
+      ((= addr #x10141230)
+       (setf val (logand *pdn-dsp-cnt* #xFF)))
       ;; MP CLKCNT: #x10141300
       ((and (= arm9-p 0) (= addr #x10141300))
        (setf val *cfg11-mp-clkcnt*))
@@ -173,6 +226,8 @@
      (setf *cfg9-bootenv* val))
     ((and (= arm9-p 1) (= addr #x10010010))
      (setf *cfg9-unitinfo* val))
+    ((and (= arm9-p 1) (= addr #x10010014))
+     (setf *cfg9-twlunitinfo* (logand val #xFF)))
     ;; Shared WRAM 32K bank cfg: #x10140000 .. #x10140007 (code), #x10140008 .. #x1014000F (data)
     ((and (= arm9-p 0) (>= addr #x10140000) (< addr #x10140010))
      (let ((base (- addr #x10140000))
@@ -181,6 +236,11 @@
        (dotimes (i n)
          (cfg11-wram-byte-write (+ base i)
                                 (logand (ash val (- (* i 8))) #xFF)))))
+    ;; CFG11 WIFI / CDMA peripherals
+    ((and (= arm9-p 0) (= addr #x10140180))
+     (setf *cfg11-wificnt* (logand val #xFF)))
+    ((and (= arm9-p 0) (= addr #x10140200))
+     (setf *cfg11-cdma-periph* val))
     ;; BRK overlay
     ((and (= arm9-p 0) (= addr #x10140420))
      (setf *cfg11-br-ovl-cnt* (logand val #xFF)))
@@ -189,9 +249,28 @@
     ;; SOCINFO mirror
     ((and (= arm9-p 0) (= addr #x10140FFC))
      (setf *cfg11-socinfo* (logand val #xFF)))
+    ;; PDN: #x10141000 .. #x10141230
+    ((and (= arm9-p 0) (= addr #x10141000))
+     (setf *pdn-sleep-cnt* (logand val #xFFFF)))
+    ((and (= arm9-p 0) (= addr #x10141008))
+     (setf *pdn-wake-enable* val))
+    ((and (= arm9-p 0) (= addr #x1014100C))
+     (setf *pdn-wake-reason* val))
     ;; GPU CNT
     ((and (= arm9-p 0) (= addr #x10141200))
      (setf *cfg11-gpu-cnt* val))
+    ((and (= arm9-p 0) (= addr #x10141204))
+     (setf *pdn-vram-cnt* (logand val #xFF)))
+    ((and (= arm9-p 0) (= addr #x10141208))
+     (setf *pdn-lcd-cnt* (logand val #xFF)))
+    ((and (= arm9-p 0) (= addr #x10141210))
+     (setf *pdn-fcram-cnt* (if (logbitp 0 val) 3 0)))
+    ((and (= arm9-p 0) (= addr #x10141220))
+     (setf *pdn-i2s-cnt* (logand val #xFF)))
+    ((and (= arm9-p 0) (= addr #x10141224))
+     (setf *pdn-camera-cnt* (logand val #xFF)))
+    ((= addr #x10141230)
+     (setf *pdn-dsp-cnt* (logand val #xFF)))
     ;; MP CLKCNT
     ((and (= arm9-p 0) (= addr #x10141300))
      (setf *cfg11-mp-clkcnt* val))

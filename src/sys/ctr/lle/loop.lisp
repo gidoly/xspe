@@ -59,7 +59,7 @@
                (setq *lle-frames* (+ *lle-frames* 1)
                      *vblanks* *lle-frames*
                      *lle-next-vblank* (+ *lle-next-vblank* +frame-ticks+))
-               (lle-irq11 #x2A 1)
+               (pdc-on-vblank)
                (ctr-gpu-vblank)))
     (cond
       ((= *lle-fault* 1) 1)
