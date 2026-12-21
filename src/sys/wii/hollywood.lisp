@@ -116,6 +116,7 @@
          (type (simple-array u32 (5)) *hw-sha-h*)
          (type (simple-array u32 (16)) *hw-gpio* *ipc-reply-q* *ipc-reply-cmd-q* *ipc-reply-res-q*)
          (type (simple-array u32 (32)) *hw-sdhc* *hw-otp*)
+         (type (simple-array u32 (256)) *hw-mem-ddr*)
          (type (simple-array u8 (32)) *ios-fd-kind* *ios-fd-mode*)
          (type (simple-array u32 (32)) *ios-fd-slot* *ios-fd-pos*)
          (type (simple-array u8 (131072)) *hw-nand-data*)
@@ -195,6 +196,7 @@
 (defparameter *hw-gpio* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *hw-sdhc* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *hw-otp* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *hw-mem-ddr* (make-array 256 :element-type 'u32 :initial-element 0))
 (defparameter *ipc-reply-q* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *ipc-reply-cmd-q* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *ipc-reply-res-q* (make-array 16 :element-type 'u32 :initial-element 0))
@@ -479,6 +481,12 @@
   (dotimes (i 32)
     (setf (aref *hw-sdhc* i) 0
           (aref *hw-otp* i) (if (= i 9) #x04030201 (wrap 32 (+ #x57494900 i)))))
+  ;; Hollywood MEM2/DDR controller (0D8B4000h-0D8B43FFh; UNVERIFIED live):
+  ;; clear all 256 words and mark DDR init/calibration ready at 0D8B4220h & 0D8B4288h.
+  (dotimes (i 256)
+    (setf (aref *hw-mem-ddr* i) 0))
+  (setf (aref *hw-mem-ddr* #x88) 1       ; 0D8B4220h MEM_DDR_INIT ready
+        (aref *hw-mem-ddr* #xA2) 1)      ; 0D8B4288h DDR PHY status ready
   (dotimes (i +ios-max-fds+)
     (setf (aref *ios-fd-kind* i) +ios-dev-none+
           (aref *ios-fd-mode* i) 0
@@ -1085,6 +1093,9 @@
         ;; SDHC0 (0D070000h) / SDHC1 (0D080000h) MMIO windows (UNVERIFIED live)
         ((and (>= off #x70000) (< off #x71000)) (hw-sdhc-read32 0 (logand off #xFFC)))
         ((and (>= off #x80000) (< off #x81000)) (hw-sdhc-read32 1 (logand off #xFFC)))
+        ;; Hollywood MEM2/DDR controller (0D8B4000h-0D8B43FFh; UNVERIFIED live)
+        ((and (>= off #xB4000) (< off #xB4400))
+         (aref *hw-mem-ddr* (ash (- off #xB4000) -2)))
         (t (io-unknown +dev-hw+ off 32 0 0) 0)))
 
 (defun hw-write32 (off v)
@@ -1367,6 +1378,15 @@
         ;; SDHC0 (0D070000h) / SDHC1 (0D080000h) MMIO windows (UNVERIFIED live)
         ((and (>= off #x70000) (< off #x71000)) (hw-sdhc-write32 0 (logand off #xFFC) v))
         ((and (>= off #x80000) (< off #x81000)) (hw-sdhc-write32 1 (logand off #xFFC) v))
+        ;; Hollywood MEM2/DDR controller (0D8B4000h-0D8B43FFh; UNVERIFIED live)
+        ;; 0D8B4220h (MEM_DDR_INIT) & 0D8B4288h (DDR PHY status) retain bit 0 ready.
+        ((and (>= off #xB4000) (< off #xB4400))
+         (let ((idx (ash (- off #xB4000) -2)))
+           (declare (type u32 idx))
+           (setf (aref *hw-mem-ddr* idx)
+                 (if (or (= idx #x88) (= idx #xA2))
+                     (logior v 1)
+                     v))))
         (t (io-unknown +dev-hw+ off 32 1 v)))
   nil)
 

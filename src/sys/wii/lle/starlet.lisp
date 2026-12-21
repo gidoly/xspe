@@ -25,12 +25,13 @@
 (declaim (type arm *starlet*)
          (type (simple-array u8 (#x18000)) *starlet-sram*)
          (type (simple-array u8 (#x01000)) *starlet-boot0*)
-         (type u64 *starlet-insns* *starlet-unmapped*)
-         (type u8 *starlet-ppc-was-reset*))
+         (type u8 *starlet-fetch-pending* *starlet-ppc-was-reset*)
+         (type u64 *starlet-insns* *starlet-unmapped*))
 
 (defparameter *starlet* (make-arm))
 (defparameter *starlet-sram* (make-array #x18000 :element-type 'u8 :initial-element 0))
 (defparameter *starlet-boot0* (make-array #x01000 :element-type 'u8 :initial-element 0))
+(defparameter *starlet-fetch-pending* 0)
 (defparameter *starlet-insns* 0)
 (defparameter *starlet-unmapped* 0)
 (defparameter *starlet-ppc-was-reset* 0)
@@ -251,7 +252,7 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
       (t (sys.gc::hw-write32 off val))))
   nil)
 
-(defun starlet-read8 (addr)
+(defun starlet-phys-read8 (addr)
   (declare (type u32 addr))
   (cond
     ((< addr +mem1-size+)
@@ -271,7 +272,7 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
        (logand (ash (starlet-mmio-read32 (logand addr #xFFFFFFFC)) (- shift)) #xFF)))
     (t (setq *starlet-unmapped* (+ *starlet-unmapped* 1)) 0)))
 
-(defun starlet-write8 (addr val)
+(defun starlet-phys-write8 (addr val)
   (declare (type u32 addr) (type u8 val))
   (cond
     ((< addr +mem1-size+)
@@ -295,7 +296,7 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
     (t (setq *starlet-unmapped* (+ *starlet-unmapped* 1))))
   nil)
 
-(defun starlet-read16 (addr)
+(defun starlet-phys-read16 (addr)
   (declare (type u32 addr))
   (let ((a (logand addr #xFFFFFFFE)))
     (declare (type u32 a))
@@ -311,12 +312,12 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
          (declare (type u32 shift))
          (logand (ash (starlet-mmio-read32 (logand a #xFFFFFFFC)) (- shift)) #xFFFF)))
       (t
-       (let ((h (logior (starlet-read8 a)
-                        (ash (starlet-read8 (wrap 32 (+ a 1))) 8))))
+       (let ((h (logior (starlet-phys-read8 a)
+                        (ash (starlet-phys-read8 (wrap 32 (+ a 1))) 8))))
          (declare (type u16 h))
          (if (= (starlet-be-p) 1) (starlet-bswap16 h) h))))))
 
-(defun starlet-write16 (addr val)
+(defun starlet-phys-write16 (addr val)
   (declare (type u32 addr) (type u16 val))
   (let ((a (logand addr #xFFFFFFFE)))
     (declare (type u32 a))
@@ -338,11 +339,11 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
       (t
        (let ((h (if (= (starlet-be-p) 1) (starlet-bswap16 val) val)))
          (declare (type u16 h))
-         (starlet-write8 a (logand h #xFF))
-         (starlet-write8 (wrap 32 (+ a 1)) (logand (ash h -8) #xFF))))))
+         (starlet-phys-write8 a (logand h #xFF))
+         (starlet-phys-write8 (wrap 32 (+ a 1)) (logand (ash h -8) #xFF))))))
   nil)
 
-(defun starlet-read32 (addr)
+(defun starlet-phys-read32 (addr)
   (declare (type u32 addr))
   (let ((a (logand addr #xFFFFFFFC)))
     (declare (type u32 a))
@@ -372,7 +373,7 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
          (if (= (starlet-be-p) 1) (starlet-bswap32 w) w)))
       (t (setq *starlet-unmapped* (+ *starlet-unmapped* 1)) 0))))
 
-(defun starlet-write32 (addr val)
+(defun starlet-phys-write32 (addr val)
   (declare (type u32 addr val))
   (let ((a (logand addr #xFFFFFFFC)))
     (declare (type u32 a))
@@ -396,6 +397,56 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
       (t (setq *starlet-unmapped* (+ *starlet-unmapped* 1)))))
   nil)
 
+(defun starlet-read8 (addr)
+  (declare (type u32 addr))
+  (let ((pa (starlet-mmu-translate *starlet* *starlet-sram* addr 0)))
+    (declare (type s64 pa))
+    (if (< pa 0) 0 (starlet-phys-read8 (wrap 32 pa)))))
+
+(defun starlet-write8 (addr val)
+  (declare (type u32 addr) (type u8 val))
+  (let ((pa (starlet-mmu-translate *starlet* *starlet-sram* addr 0)))
+    (declare (type s64 pa))
+    (when (>= pa 0)
+      (starlet-phys-write8 (wrap 32 pa) val)))
+  nil)
+
+(defun starlet-read16 (addr)
+  (declare (type u32 addr))
+  (let* ((fetch-p *starlet-fetch-pending*)
+         (pa (progn (setq *starlet-fetch-pending* 0)
+                    (starlet-mmu-translate *starlet* *starlet-sram* addr fetch-p))))
+    (declare (type u8 fetch-p) (type s64 pa))
+    (if (< pa 0)
+        (if (= fetch-p 1) #x46C0 0)
+        (starlet-phys-read16 (wrap 32 pa)))))
+
+(defun starlet-write16 (addr val)
+  (declare (type u32 addr) (type u16 val))
+  (let ((pa (starlet-mmu-translate *starlet* *starlet-sram* addr 0)))
+    (declare (type s64 pa))
+    (when (>= pa 0)
+      (starlet-phys-write16 (wrap 32 pa) val)))
+  nil)
+
+(defun starlet-read32 (addr)
+  (declare (type u32 addr))
+  (let* ((fetch-p *starlet-fetch-pending*)
+         (pa (progn (setq *starlet-fetch-pending* 0)
+                    (starlet-mmu-translate *starlet* *starlet-sram* addr fetch-p))))
+    (declare (type u8 fetch-p) (type s64 pa))
+    (if (< pa 0)
+        (if (= fetch-p 1) #xE1A00000 0)
+        (starlet-phys-read32 (wrap 32 pa)))))
+
+(defun starlet-write32 (addr val)
+  (declare (type u32 addr val))
+  (let ((pa (starlet-mmu-translate *starlet* *starlet-sram* addr 0)))
+    (declare (type s64 pa))
+    (when (>= pa 0)
+      (starlet-phys-write32 (wrap 32 pa) val)))
+  nil)
+
 (defun starlet-reset ()
   "Reset Starlet ARM926EJ-S, clear internal SRAM/boot0, and start at high vector FFFF0000h."
   (dotimes (i +starlet-sram-size+)
@@ -411,7 +462,10 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
   (setq *starlet-insns* 0
         *starlet-unmapped* 0
         *starlet-ppc-was-reset* 0
+        *starlet-mmu-faults* 0
+        *starlet-fetch-pending* 0
         sys.gc::*starlet-ipc-lle* 0)
+  (starlet-tlb-flush)
   (starlet-update-irqs)
   nil)
 
@@ -427,7 +481,9 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
   (dotimes (i n)
     (sys.gc::hw-check-alarm)
     (starlet-update-irqs)
+    (setq *starlet-fetch-pending* 1)
     (arm-step-of arm926ej *starlet*)
+    (setq *starlet-fetch-pending* 0)
     (when (/= (arm-exc *starlet*) 0)
       (arm-take-exception *starlet*))
     (setq *starlet-insns* (+ *starlet-insns* 1)))
@@ -470,8 +526,8 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
 
 (defun arm-bus-read64 (addr)
   (declare (type u32 addr))
-  (let ((lo (starlet-read32 addr))
-        (hi (starlet-read32 (wrap 32 (+ addr 4)))))
+  (let* ((lo (starlet-read32 addr))
+         (hi (if (= (arm-exc *starlet*) 0) (starlet-read32 (wrap 32 (+ addr 4))) 0)))
     (declare (type u32 lo hi))
     (logior lo (ash hi 32))))
 
@@ -493,9 +549,15 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
 (defun arm-bus-write64 (addr val)
   (declare (type u32 addr) (type u64 val))
   (starlet-write32 addr (logand val #xFFFFFFFF))
-  (starlet-write32 (wrap 32 (+ addr 4)) (logand (ash val -32) #xFFFFFFFF))
+  (when (= (arm-exc *starlet*) 0)
+    (starlet-write32 (wrap 32 (+ addr 4)) (logand (ash val -32) #xFFFFFFFF)))
   nil)
 
 (defun arm-cp15-written (c key v)
-  (declare (type arm c) (type u32 key v) (ignore c key v))
+  (declare (type arm c) (type u32 key v) (ignore c v))
+  (when (or (= key #x0100) ; SCTLR
+            (= key #x0200) ; TTBR0
+            (= key #x0300) ; DACR
+            (= (logand key #x0F00) #x0800)) ; c8 TLB invalidate operations
+    (starlet-tlb-flush))
   nil)
