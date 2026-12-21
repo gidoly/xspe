@@ -1017,6 +1017,14 @@
   :out-handles ((event copy))
   (gsv-event event 0))
 
+;; UNVERIFIED: Switch 2 MLE stub
+(defipc-command "nn::gsv::ChatSession" 103 "Cmd103"
+  rc-ok)
+
+;; UNVERIFIED: Switch 2 MLE stub
+(defipc-command "nn::gsv::ChatSession" 121 "Cmd121"
+  rc-ok)
+
 (defipc-command "nn::gsv::SyncptSession" 0 "Ping"
   :args ((tick u64))
   :outs ((echoed-tick u64))

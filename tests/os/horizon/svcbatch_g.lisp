@@ -484,6 +484,17 @@
     (close-all e1 e2 e3 e4))
   (close-all gpio-p hdcp-c idle-p notif-e))
 
+(let ((gsv-c (open-iface "nn::gsv::ChatSession"))
+      (chat-u (open-iface "nn::chat::IUserService"))
+      (chat-s (open-iface "nn::chat::IUserShimScopedObject")))
+  (check "ounce gsv/chat declared cmds return ok"
+         (list (progn (request 4 103 '()) (ask gsv-c "gsv ChatSession Cmd103" 0))
+               (progn (request 4 121 '()) (ask gsv-c "gsv ChatSession Cmd121" 0))
+               (progn (request 4 3 '()) (ask chat-u "chat IUserService Cmd3" 0))
+               (progn (request 4 2 '()) (ask chat-s "chat IUserShimScopedObject Cmd2" 0)))
+         '(0 0 0 0))
+  (close-all gsv-c chat-u chat-s))
+
 (request 4 4 '(0 0) :pid t)
 (check "sm DetachClient" (ask *sm* "sm DetachClient" 0) 0)
 

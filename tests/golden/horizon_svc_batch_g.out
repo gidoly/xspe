@@ -254,6 +254,11 @@ hdcp GetHdcpStateTransitionEvent: 0 handles 380006
 idle GetAutoPowerDownEvent: 0 handles 388007
 notifica GetSystemEvent: 0 handles 390008
 ok: gpio/hdcp/idle/notifica persistent events
+gsv ChatSession Cmd103: 0
+gsv ChatSession Cmd121: 0
+chat IUserService Cmd3: 0
+chat IUserShimScopedObject Cmd2: 0
+ok: ounce gsv/chat declared cmds return ok
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and 1 expected unknown

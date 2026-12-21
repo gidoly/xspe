@@ -50,3 +50,11 @@
       (let ((h (event-new-handle *chat-ev*)))
         (declare (type (unsigned-byte 32) h))
         (if (= h 0) rc-out-of-handles (progn (setq event h) rc-ok)))))
+
+;; UNVERIFIED: Switch 2 MLE stub
+(defipc-command "nn::chat::IUserService" 3 "Cmd3"
+  rc-ok)
+
+;; UNVERIFIED: Switch 2 MLE stub
+(defipc-command "nn::chat::IUserShimScopedObject" 2 "Cmd2"
+  rc-ok)
