@@ -57,11 +57,12 @@
 
 (in-package :dev.gpu.nvgpu)
 
-(defconstant +mme2-fifo-words+ 1024)    ; SET_MME_DATA_FIFO_CONFIG SIZE_4KB, NVK's
+(defconstant +mme2-fifo-words+ 4096)    ; SET_MME_DATA_FIFO_CONFIG SIZE_16KB
 
 (declaim (type isa.nvmme:mme2 *mx-mme2*)
-         (type (unsigned-byte 32) *mx-mme2-ch* *mx-mme2-next* *mx-mme2-n* *mx-mme2-fifo-idx* *mx-mme2-fifo-n*)
-         (type (simple-array (unsigned-byte 32) (1024)) *mx-mme2-fifo*)
+         (type (unsigned-byte 32) *mx-mme2-ch* *mx-mme2-next* *mx-mme2-n* *mx-mme2-fifo-idx* *mx-mme2-fifo-n*
+               *mx-mme2-fifo-qn*)
+         (type (simple-array (unsigned-byte 32) (4096)) *mx-mme2-fifo* *mx-mme2-fifo-q*)
          (type (simple-array (unsigned-byte 32) (393216)) *mx-mme2-dram*))
 (defparameter *mx-mme2* (isa.nvmme:make-mme2)) ; the unit: one call runs at a time
 (defparameter *mx-mme2-ch* 0)           ; the channel of the call that runs
@@ -69,7 +70,9 @@
 (defparameter *mx-mme2-n* 0)            ; its parameters
 (defparameter *mx-mme2-fifo-idx* 0)     ; next word to drain from *mx-mme2-fifo*
 (defparameter *mx-mme2-fifo-n* 0)       ; the barrier's words
-(defparameter *mx-mme2-fifo* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-mme2-fifo-qn* 0)      ; words queued by MME_DMA_READ_FIFOED before the barrier
+(defparameter *mx-mme2-fifo* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-mme2-fifo-q* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-mme2-dram* (make-array 393216 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defmacro mx-mme2-dram (ch i) `(aref *mx-mme2-dram* (+ (* ,ch isa.nvmme:+mme2-dram-words+) ,i)))
@@ -141,20 +144,29 @@
   nil)
 
 (defun isa.nvmme:mme2-barrier ()
-  (let ((n (if (= *mx-mme2-comp* 1)
-               (reg-comp *mx-mme2-ch* mme-dma-read-fifoed)
-               (reg-3d *mx-mme2-ch* mme-dma-read-fifoed)))
-        (a (mx-mme2-mem-address *mx-mme2-ch* *mx-mme2-comp*)))
-    (declare (type (unsigned-byte 32) n) (type (unsigned-byte 64) a))
-    (when (> n 0)
-      (if (= *mx-mme2-comp* 1)
-          (setf (reg-comp *mx-mme2-ch* mme-dma-read-fifoed) 0)
-          (setf (reg-3d *mx-mme2-ch* mme-dma-read-fifoed) 0))
-      (when (> n +mme2-fifo-words+)
-        (mx-mme2-skip 22)
-        (setq n +mme2-fifo-words+))
-      (dotimes (i n) (setf (aref *mx-mme2-fifo* i) (mx-read32 (+ a (* i 4)))))
-      (setq *mx-mme2-fifo-idx* 0 *mx-mme2-fifo-n* n)))
+  (let ((qn *mx-mme2-fifo-qn*))
+    (declare (type (unsigned-byte 32) qn))
+    (if (> qn 0)
+        (progn
+          (if (= *mx-mme2-comp* 1)
+              (setf (reg-comp *mx-mme2-ch* mme-dma-read-fifoed) 0)
+              (setf (reg-3d *mx-mme2-ch* mme-dma-read-fifoed) 0))
+          (dotimes (i qn) (setf (aref *mx-mme2-fifo* i) (aref *mx-mme2-fifo-q* i)))
+          (setq *mx-mme2-fifo-idx* 0 *mx-mme2-fifo-n* qn *mx-mme2-fifo-qn* 0))
+        (let ((n (if (= *mx-mme2-comp* 1)
+                     (reg-comp *mx-mme2-ch* mme-dma-read-fifoed)
+                     (reg-3d *mx-mme2-ch* mme-dma-read-fifoed)))
+              (a (mx-mme2-mem-address *mx-mme2-ch* *mx-mme2-comp*)))
+          (declare (type (unsigned-byte 32) n) (type (unsigned-byte 64) a))
+          (when (> n 0)
+            (if (= *mx-mme2-comp* 1)
+                (setf (reg-comp *mx-mme2-ch* mme-dma-read-fifoed) 0)
+                (setf (reg-3d *mx-mme2-ch* mme-dma-read-fifoed) 0))
+            (when (> n +mme2-fifo-words+)
+              (mx-mme2-skip 22)
+              (setq n +mme2-fifo-words+))
+            (dotimes (i n) (setf (aref *mx-mme2-fifo* i) (mx-read32 (+ a (* i 4)))))
+            (setq *mx-mme2-fifo-idx* 0 *mx-mme2-fifo-n* n)))))
   nil)
 
 ;;; ---- the data RAM's methods -------------------------------------------------------------------------------------
@@ -168,6 +180,23 @@
         (progn (mx-mme2-skip 21) (return))))
   nil)
 
+(defun mx-mme2-dma-read-fifoed (ch comp v)
+  "append V words from SET_MME_MEM_ADDRESS of channel CH on engine COMP into the queued FIFO buffer"
+  (declare (type (unsigned-byte 32) ch v) (type (unsigned-byte 8) comp))
+  (when (> v 0)
+    (let* ((a (mx-mme2-mem-address ch comp))
+           (q *mx-mme2-fifo-qn*)
+           (room (- +mme2-fifo-words+ q))
+           (n v))
+      (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) q room n))
+      (when (> n room)
+        (mx-mme2-skip 22)
+        (setq n room))
+      (dotimes (i n)
+        (setf (aref *mx-mme2-fifo-q* (+ q i)) (mx-read32 (+ a (* i 4)))))
+      (setq *mx-mme2-fifo-qn* (+ q n))))
+  nil)
+
 (defun mx-mme2-dma-sync (ch w v)
   "write sentinel V to channel CH's data RAM at word W"
   (declare (type (unsigned-byte 32) ch w v))
@@ -179,6 +208,9 @@
 (defmethod-mx :3d mme-dma-read (ch v i last)
   (mx-mme2-dma-read ch (reg-3d ch set-mme-data-ram-address) (mx-mme2-mem-address ch 0) v))
 
+(defmethod-mx :3d mme-dma-read-fifoed (ch v i last)
+  (mx-mme2-dma-read-fifoed ch 0 v))
+
 (defmethod-mx :3d mme-dma-sync (ch v i last)
   (mx-mme2-dma-sync ch (reg-3d ch set-mme-data-ram-address) v))
 
@@ -186,6 +218,9 @@
 
 (defmethod-mx :compute mme-dma-read (ch v i last)
   (mx-mme2-dma-read ch (reg-comp ch set-mme-data-ram-address) (mx-mme2-mem-address ch 1) v))
+
+(defmethod-mx :compute mme-dma-read-fifoed (ch v i last)
+  (mx-mme2-dma-read-fifoed ch 1 v))
 
 (defmethod-mx :compute mme-dma-sync (ch v i last)
   (mx-mme2-dma-sync ch (reg-comp ch set-mme-data-ram-address) v))
@@ -196,12 +231,7 @@
 (defmethod-mx :compute load-mme-start-address-ram (ch v i last) (mx-mme-load-start ch v))
 
 (defmethod-mx :compute (call-mme-macro 512) (ch v i last)
-  (mx-mme-collect-param ch v i)
-  (when (= last 1)
-    (setf (aref *mx-mme-collecting* ch) 0)
-    (setq *mx-in-macro* 1)
-    (mx-macro-run-in ch (aref *mx-mme-index* ch) (aref *mx-mme-np* ch) 1)
-    (setq *mx-in-macro* 0)))
+  (mx-mme-collect-param ch v i 1))
 
 (define-mx-unrun :compute mme-dma-write mme-dma-reduction)
 
@@ -225,10 +255,12 @@
 (defun mx-macro-channel-reset (ch)
   "channel CH's data RAM: 0"
   (declare (type (unsigned-byte 32) ch))
+  (setq *mx-mme2-fifo-qn* 0)
   (dotimes (i isa.nvmme:+mme2-dram-words+) (setf (mx-mme2-dram ch i) 0))
   nil)
 
 (defun mx-macro-counts-reset ()
   "the unit's counts as at power on"
+  (setq *mx-mme2-fifo-qn* 0)
   (isa.nvmme:mme2-counts-reset)
   nil)

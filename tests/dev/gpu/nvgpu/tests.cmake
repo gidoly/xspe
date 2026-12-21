@@ -107,6 +107,9 @@ xspe_eval_test(maxwell_macro2 ${XSPE_CORE} ${nvgpu_t}/hlebuild.lisp ${nvgpu_ga10
 # (0x6C/0x77..0x79), MME2 16K-word IRAM (> #x2000/3) + barrier FIFO draining into call params, and QMD v3.0 null guard
 xspe_eval_test(nvgpu_ga10f_sync ${XSPE_CORE} ${nvgpu_t}/hlebuild.lisp ${nvgpu_ga10f}
     ${PROJECT_SOURCE_DIR}/tests/isa/nvmme/mme2_asm.lisp ${nvgpu_t}/ga10f_sync.lisp)
+# MME2 256-slot start table, multi-call MME_DMA_READ_FIFOED queue, split-packet CALL_MME_MACRO+DATA, and mme2-insn fixes
+xspe_eval_test(nvgpu_mme2_fixes ${XSPE_CORE} ${nvgpu_t}/hlebuild.lisp ${nvgpu_ga10f}
+    ${PROJECT_SOURCE_DIR}/tests/isa/nvmme/mme2_asm.lisp ${nvgpu_t}/mme2_fixes.lisp)
 # the compute launch (compute.lisp, gen/qmd.lisp): a QMD and the registers, the launch as an event; cxref.c runs
 # ScarletNX's mx_dispatch_state on the same words (with a checkout), which must give the lines of maxwell_launch.out
 # before "kit:"

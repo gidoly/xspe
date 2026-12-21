@@ -141,25 +141,67 @@
                v)
   (setf (reg-3d ch load-constant-buffer-offset) (wrap 32 (+ (reg-3d ch load-constant-buffer-offset) 4))))
 
-(defun mx-mme-collect-param (ch v i)
-  "collect one parameter V of a macro call on method offset I of channel CH"
-  (declare (type (unsigned-byte 32) ch v i))
-  (when (= (aref *mx-mme-collecting* ch) 0)
-    (setf (aref *mx-mme-collecting* ch) 1 (aref *mx-mme-index* ch) (ash i -1) (aref *mx-mme-np* ch) 0))
-  (if (< (aref *mx-mme-np* ch) +mme-params+)
-      (setf (mx-mme-param ch (aref *mx-mme-np* ch)) v (aref *mx-mme-np* ch) (+ (aref *mx-mme-np* ch) 1))
-      (progn (setq *mx-skipped* (+ *mx-skipped* 1))
-             (when (mx-say-once 10)
-               (say 0 "maxwell: a macro call's parameters past " (udec +mme-params+) " are dropped"))))
+(defun mx-mme-flush (ch)
+  "if channel CH has a pending macro call collecting parameters, execute it now"
+  (declare (type (unsigned-byte 32) ch))
+  (when (/= (aref *mx-mme-collecting* ch) 0)
+    (let ((idx (aref *mx-mme-index* ch))
+          (np (aref *mx-mme-np* ch))
+          (comp (aref *mx-mme-comp* ch)))
+      (declare (type (unsigned-byte 32) idx np) (type (unsigned-byte 8) comp))
+      (setf (aref *mx-mme-collecting* ch) 0)
+      (setq *mx-in-macro* 1)
+      (if (= comp 1)
+          (mx-model-case (:ga10f (mx-macro-run-in ch idx np 1))
+                         (t (mx-macro-run ch idx np)))
+          (mx-macro-run ch idx np))
+      (setq *mx-in-macro* 0)))
+  nil)
+
+(defun mx-mme-before-method (ch cls m)
+  "flush any pending macro call on channel CH unless (CLS, M) is a matching CALL_MME_DATA continuation"
+  (declare (type (unsigned-byte 32) ch cls m))
+  (when (/= (aref *mx-mme-collecting* ch) 0)
+    (let ((eng (logand cls #xFF))
+          (base (mxr :3d call-mme-macro)))
+      (declare (type (unsigned-byte 32) eng base))
+      (unless (and (if (= (aref *mx-mme-comp* ch) 1) (= eng #xC0) (= eng #x97))
+                   (>= m base)
+                   (< m (+ base 512))
+                   (= (logand (- m base) 1) 1)
+                   (= (ash (- m base) -1) (aref *mx-mme-index* ch)))
+        (mx-mme-flush ch))))
+  nil)
+
+(defun mx-mme-collect-param (ch v i comp)
+  "collect one parameter V of a macro call on method offset I of channel CH on engine COMP (0 :3d, 1 :compute)"
+  (declare (type (unsigned-byte 32) ch v i) (type (unsigned-byte 8) comp))
+  (let ((idx (ash i -1))
+        (is-data (= (logand i 1) 1)))
+    (declare (type (unsigned-byte 32) idx))
+    (if is-data
+        (unless (and (/= (aref *mx-mme-collecting* ch) 0)
+                     (= (aref *mx-mme-index* ch) idx)
+                     (= (aref *mx-mme-comp* ch) comp))
+          (mx-mme-flush ch)
+          (return-from mx-mme-collect-param nil))
+        (progn
+          (when (/= (aref *mx-mme-collecting* ch) 0)
+            (mx-mme-flush ch))
+          (setf (aref *mx-mme-collecting* ch) 1
+                (aref *mx-mme-index* ch) idx
+                (aref *mx-mme-comp* ch) comp
+                (aref *mx-mme-np* ch) 0)))
+    (if (< (aref *mx-mme-np* ch) +mme-params+)
+        (setf (mx-mme-param ch (aref *mx-mme-np* ch)) v
+              (aref *mx-mme-np* ch) (+ (aref *mx-mme-np* ch) 1))
+        (progn (setq *mx-skipped* (+ *mx-skipped* 1))
+               (when (mx-say-once 10)
+                 (say 0 "maxwell: a macro call's parameters past " (udec +mme-params+) " are dropped")))))
   nil)
 
 (defmethod-mx :3d (call-mme-macro 512) (ch v i last)
-  (mx-mme-collect-param ch v i)
-  (when (= last 1)
-    (setf (aref *mx-mme-collecting* ch) 0)
-    (setq *mx-in-macro* 1)
-    (mx-macro-run ch (aref *mx-mme-index* ch) (aref *mx-mme-np* ch))
-    (setq *mx-in-macro* 0)))
+  (mx-mme-collect-param ch v i 0))
 
 ;; Methods that MAXWELL_B's header leaves as holes, which Eden's Maxwell3D::Regs and ScarletNX's
 ;; maxwell_3d_regs.h ([SCARLETNX]) name: DRAW_TEXTURE's 12 registers (the destination's x, y, width and height

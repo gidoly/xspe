@@ -552,8 +552,12 @@
     (when call
       (setq *mx-methods* (+ *mx-methods* 1))
       (if (< m +puller-methods+)
-          (mx-puller-method ch sub m v now)
-          (maxwell-method ch sub (mx-sub-class ch sub) m v last))))
+          (progn (mx-mme-flush ch)
+                 (mx-puller-method ch sub m v now))
+          (let ((cls (mx-sub-class ch sub)))
+            (declare (type (unsigned-byte 32) cls))
+            (mx-mme-before-method ch cls m)
+            (maxwell-method ch sub cls m v last)))))
   nil)
 
 ;;; ---- the queue ---------------------------------------------------------------------------------------------------
@@ -639,7 +643,9 @@
   (let ((ch (aref *job-chan* k)))
     (declare (type (unsigned-byte 32) ch))
     (loop
-      (when (>= (aref *job-entry* k) (aref *job-n* k)) (return-from mx-run-entries t))
+      (when (>= (aref *job-entry* k) (aref *job-n* k))
+        (mx-mme-flush ch)
+        (return-from mx-run-entries t))
       (let* ((ei (+ (aref *job-first* k) (aref *job-entry* k)))
              (e (aref *mx-ent* ei))
              (off (aref *mx-ent-off* ei))

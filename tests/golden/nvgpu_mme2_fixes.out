@@ -1,0 +1,8 @@
+ok slots-256: (1365 5509 32767 48 96 144)
+ok split-packet-call: (1 17 34 51 68 0)
+ok multi-fifo-barrier: (101 102 201 202 0)
+ok backward-jal: (10 7)
+ok loop-end-branch-and-endnext: (3 0 0 2)
+ok pred-uuuu-load0: (42 99 0)
+ok chained-addc-subb-carry: (0 0 1 4294967295 4294967295 4)
+[exit 0]
