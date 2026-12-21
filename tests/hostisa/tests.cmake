@@ -49,6 +49,12 @@ elseif(WIN32)
     add_test(NAME hostisa_framewait_win32 COMMAND hostisa_framewait_win32)
     set_tests_properties(hostisa_framewait_win32 PROPERTIES TIMEOUT 60)
 
+    add_executable(hostisa_win32_unicode ${CMAKE_CURRENT_LIST_DIR}/win32_unicode.c)
+    target_compile_options(hostisa_win32_unicode PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    target_include_directories(hostisa_win32_unicode PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32)
+    add_test(NAME hostisa_win32_unicode COMMAND hostisa_win32_unicode)
+    set_tests_properties(hostisa_win32_unicode PROPERTIES TIMEOUT 30)
+
     add_test(NAME hostisa_dx12_present
         COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DPREFIX=${XSPE_PREFIX}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${CMAKE_CURRENT_LIST_DIR}

@@ -35,6 +35,7 @@
 #include "cpuidrt.h"   /* host_cpuid, host_auxv/a64 features (src/lib/hosts.lisp) */
 #include "cputoport.h" /* host_cputopo_* runtime cluster probe */
 #include "win32.h"
+#include "utf8argv.h"
 #include "setting.h"   /* the settings the run was given: CTIL_N(setting)("FS_ROOT") */
 #include "../dirent_cache.h"
 #ifdef CTIL_HAVE_SDL3
@@ -549,6 +550,36 @@ static BOOL win32_delete_file(const char *p)
 	ok = DeleteFileW(wp);
 	free(hb);
 	return ok;
+}
+
+static DWORD win32_module_file_name(char *out, size_t cap)
+{
+#ifdef CTIL_WIN32_9X
+	return GetModuleFileNameA(NULL, out, (DWORD)cap);
+#else
+	wchar_t wbuf[4096];
+	DWORD wlen = GetModuleFileNameW(NULL, wbuf, (DWORD)(sizeof wbuf / sizeof wbuf[0]));
+	int n;
+	if (wlen == 0 || wlen >= (DWORD)(sizeof wbuf / sizeof wbuf[0]))
+		return 0;
+	n = WideCharToMultiByte(CP_UTF8, 0, wbuf, -1, out, (int)cap, NULL, NULL);
+	return n > 1 ? (DWORD)(n - 1) : 0;
+#endif
+}
+
+static DWORD win32_temp_path(char *out, size_t cap)
+{
+#ifdef CTIL_WIN32_9X
+	return GetTempPathA((DWORD)cap, out);
+#else
+	wchar_t wbuf[4096];
+	DWORD wlen = GetTempPathW((DWORD)(sizeof wbuf / sizeof wbuf[0]), wbuf);
+	int n;
+	if (wlen == 0 || wlen >= (DWORD)(sizeof wbuf / sizeof wbuf[0]))
+		return 0;
+	n = WideCharToMultiByte(CP_UTF8, 0, wbuf, -1, out, (int)cap, NULL, NULL);
+	return n > 1 ? (DWORD)(n - 1) : 0;
+#endif
 }
 
 static BOOL win32_remove_directory(const char *p)
@@ -1756,7 +1787,7 @@ int32_t CTIL_N(host_asset_path)(uint32_t rel, uint32_t rlen, uint32_t ea, uint32
 	int k;
 	if (rlen == 0 || !guest_string(rel, rlen, name, sizeof name))
 		return -1;
-	elen = GetModuleFileNameA(NULL, exe, (DWORD)sizeof exe);
+	elen = win32_module_file_name(exe, sizeof exe);
 	if (elen == 0 || elen >= sizeof exe)
 		exe[0] = 0;
 	else {
@@ -4557,7 +4588,7 @@ int32_t CTIL_N(host_program)(uint32_t ea, uint32_t max)
 int32_t CTIL_N(host_self_dir)(uint32_t ea, uint32_t max)
 {
 	char exe[4096];
-	DWORD elen = GetModuleFileNameA(NULL, exe, (DWORD)sizeof exe);
+	DWORD elen = win32_module_file_name(exe, sizeof exe);
 	char *s1, *s2, *s;
 	size_t n;
 	if (elen == 0 || elen >= sizeof exe)
@@ -4824,7 +4855,7 @@ int32_t CTIL_N(host_setting_fresh_dir)(const char *name)
 	unsigned k;
 	if (fresh_dir[0])
 		return -1;
-	n = GetTempPathA((DWORD)sizeof tmp, tmp);
+	n = win32_temp_path(tmp, sizeof tmp);
 	if (n == 0 || n >= sizeof tmp)
 		snprintf(tmp, sizeof tmp, ".");
 	while (n > 0 && (tmp[n - 1] == '\\' || tmp[n - 1] == '/'))
@@ -4870,6 +4901,7 @@ int main(int argc, char **argv)
 			(unsigned long)GetLastError());
 		return 1;
 	}
+	win32_utf8_argv(&argc, &argv);
 	CTIL_N(argc) = argc;
 	CTIL_N(argv) = argv;
 #ifdef CTIL_WIN32_9X
