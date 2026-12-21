@@ -897,7 +897,7 @@
   :args ((in-raw (bytes #x8 8)))
   :buffers ((buf0 #x6))
   :outs ((out-raw (bytes #x8 8)))
-  (let ((n (min 2 (floor buf0-size 16))))
+  (let ((n (if (= buf0 0) 0 (min 2 (floor buf0-size 16)))))
     (declare (type (unsigned-byte 32) n))
     (when (>= n 1)
       (ww32 buf0 1920) (ww32 (+ buf0 4) 1080) (ww32 (+ buf0 8) vi-refresh-60) (ww32 (+ buf0 12) 0))

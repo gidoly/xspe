@@ -92,6 +92,8 @@ Sys SetLayerVisibility 0: 0
 ok: ISystemDisplayService SetLayerVisibility 0
 ListDisplayModes: 0 00000002 00000000
 ok: ListDisplayModes
+ListDisplayModesNull: 0 00000000 00000000
+ok: ListDisplayModes null buf0 -> 0
 SetDisplayUnderscan 5: 0
 GetDisplayUnderscan: 0 00000005 00000000
 ok: GetDisplayUnderscan 5

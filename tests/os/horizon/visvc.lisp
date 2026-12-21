@@ -176,6 +176,8 @@
   (request 4 3000 '(0 0) :b (list (list +buf+ 32)))
   (check "ListDisplayModes" (list (ask sys "ListDisplayModes" 2) (reply64 0) (wr32 +buf+) (wr32 (+ +buf+ 16)))
          '(0 2 1920 1280))
+  (request 4 3000 '(0 0) :b (list (list 0 0)))
+  (check "ListDisplayModes null buf0 -> 0" (list (ask sys "ListDisplayModesNull" 2) (reply64 0)) '(0 0))
   (request 4 3203 '(0 0 5 0))
   (ask sys "SetDisplayUnderscan 5" 0)
   (request 4 3202 '(0 0))
