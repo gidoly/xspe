@@ -1,0 +1,17 @@
+ok ptmr prescaler: counts down after prescaler+1 ticks
+ok ptmr auto-reload: sets status, reloads counter, raises PPI 29
+ok ptmr W1C: clears status and deasserts PPI 29
+ok ptmr one-shot: disables timer and masks PPI 29 when IRQ disabled
+ok wdog timer mode: sets status, raises PPI 30, leaves reset status clear
+ok wdog W1C: clears status and deasserts PPI 30
+ok wdog mode: sets reset status and auto-reloads
+ok wdog disable: broken sequence keeps watchdog mode bit 3
+ok wdog disable: 0x12345678 then 0x87654321 clears mode bit 3
+ok pl310: ID and cache type reset values
+ok pl310: ID/type read-only, ctrl writable
+ok pl310: maintenance and sync read 0
+ok mmu ap: AFE=0 kernel and user permissions
+ok mmu ap: AFE=1 access flag fault when AP[0]=0
+ok mmu translate: AP=010 allows kernel write and user read, faults user write
+ok mmu translate: AP=101 allows kernel read, faults user read and kernel write
+[exit 0]

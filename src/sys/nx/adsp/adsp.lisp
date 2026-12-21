@@ -180,7 +180,10 @@
   (cond ((< a #x40) (ape-write32 (+ #x702EF700 a) v mask))
         ((< a #xC00000) (aram-write32 a v mask))
         ((< a #xC02000) (adsp-periph-write (logand a #x1FFC) v mask))
-        ((< a #xC03000) (dev-store *pl310* (logand a #xFFC) v mask))
+        ((< a #xC03000)
+         (let ((off (logand a #xFFC)))
+           (unless (or (= off #x000) (= off #x004))
+             (dev-store *pl310* off v mask))))
         ((and (>= a #x702C0000) (< a #x70300000)) (ape-write32 a v mask)))
   nil)
 
