@@ -20,7 +20,7 @@
    #:sha-read #:sha-write #:aes-read #:aes-write #:rsa-read #:rsa-write
    #:dsp-read #:dsp-write #:dsp-step-tick #:*dsp-pcfg* #:*dsp-psts*
    #:dsp-raise-sem #:dsp-post-reply #:csnd-step-channels
-   #:io-read #:io-write #:*hid-pad* #:ndma-trigger #:ndma-pump
+   #:io-read #:io-write #:*hid-pad* #:hid-set-buttons #:hid-clear-buttons #:ndma-trigger #:ndma-pump
    #:lle-poll-gpu-irq #:*gpu-irq-latch*
    #:card-reset #:card-load-rom #:card-eject #:card-set-chip-id
    #:*card-rom* #:*card-rom-len* #:*card-inserted* #:*card-chip-id* #:*card-is-ctr*

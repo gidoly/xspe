@@ -11,6 +11,18 @@
 (declaim (type u16 *hid-pad*))
 (defparameter *hid-pad* #x0FFF)
 
+(defun hid-set-buttons (mask)
+  "Press active-low HID_PAD button bits in MASK (1 bit = pressed -> cleared in *HID-PAD*)."
+  (declare (type u32 mask))
+  (setq *hid-pad* (logand (logandc2 *hid-pad* (logand mask #x0FFF)) #x0FFF))
+  nil)
+
+(defun hid-clear-buttons (mask)
+  "Release active-low HID_PAD button bits in MASK (1 bit = released -> set in *HID-PAD*)."
+  (declare (type u32 mask))
+  (setq *hid-pad* (logand (logior *hid-pad* (logand mask #x0FFF)) #x0FFF))
+  nil)
+
 ;;; ---- GPIO (#x10147000..#x1014703F) -----------------------------------------------------
 
 (declaim (type (simple-array u16 (12)) *gpio-regs*))
