@@ -95,6 +95,7 @@ static HANDLE win_job;
 static HANDLE win_proc[CTIL_MAX_WORKERS];
 static HANDLE win_in[CTIL_MAX_WORKERS];
 static int workers;
+static int win_share = 1;           /* in a worker: how many were started with it (pool.c's size) */
 static char win_hist_path[MAX_PATH];
 static char win_cache_path[MAX_PATH];
 static char win_notes_path[MAX_PATH];
@@ -105,9 +106,10 @@ static int win_atexit_set;
 #endif
 
 /* A Win32 worker is ctil started again with its state first, before the mode: --win-worker
- * SEQ,ID,JOBS,OUT,PARENT,PPID (the map's step, the worker's number, the handles of the items' pipe, of
- * its own pipe and of ctil, ctil's process id), then --win-worker-hist, --win-worker-cache and
- * --win-worker-notes PATH (each may be empty). worker_boot takes them out of ARGV */
+ * SEQ,ID,JOBS,OUT,PARENT,PPID,SHARE (the map's step, the worker's number, the handles of the items'
+ * pipe, of its own pipe and of ctil, ctil's process id, and how many workers share the CPUs), then
+ * --win-worker-hist, --win-worker-cache and --win-worker-notes PATH (each may be empty). worker_boot
+ * takes them out of ARGV */
 #ifdef CTIL_HAVE_WIN32
 static const char *win_boot_arg(int *argc, char **argv, const char *name)
 {
@@ -133,7 +135,7 @@ void worker_boot(int *argc, char **argv)
 	const char *cpath = win_boot_arg(argc, argv, "--win-worker-cache");
 	const char *npath = win_boot_arg(argc, argv, "--win-worker-notes");
 	unsigned long long jobs = 0, out = 0, parent = 0;
-	long seq = 0, id = 0, ppid = 0;
+	long seq = 0, id = 0, ppid = 0, share = 0;
 	int nul;
 	{
 		char **copy = malloc((size_t)(*argc + 1) * sizeof *copy);
@@ -148,8 +150,9 @@ void worker_boot(int *argc, char **argv)
 	}
 	if (!state)
 		return;
-	if (sscanf(state, "%ld,%ld,%llu,%llu,%llu,%ld", &seq, &id, &jobs, &out, &parent, &ppid) != 6 || seq <= 0) {
-		fprintf(stderr, "ctil: --win-worker %s is not SEQ,ID,JOBS,OUT,PARENT,PPID\n", state);
+	if (sscanf(state, "%ld,%ld,%llu,%llu,%llu,%ld,%ld", &seq, &id, &jobs, &out, &parent, &ppid, &share) != 7 ||
+	    seq <= 0 || share < 1 || share > CTIL_MAX_WORKERS) {
+		fprintf(stderr, "ctil: --win-worker %s is not SEQ,ID,JOBS,OUT,PARENT,PPID,SHARE\n", state);
 		_exit(2);
 	}
 	win_target_seq = seq;
@@ -158,6 +161,7 @@ void worker_boot(int *argc, char **argv)
 	win_out_h = (HANDLE)(uintptr_t)out;
 	win_parent_h = (HANDLE)(uintptr_t)parent;
 	win_parent_pid = ppid;
+	win_share = (int)share;
 	if (hist && *hist && win_target_seq > 1) {
 		win_hist_f = fopen(hist, "rb");
 		if (!win_hist_f) {
@@ -281,6 +285,9 @@ int ctil_worker_share(void)
 #ifdef CTIL_HAVE_FORK
 	if (worker_fd >= 0)
 		return worker_share;
+#elif defined(CTIL_HAVE_WIN32)
+	if (win_target_seq > 0)
+		return win_share;
 #endif
 	return 1;
 }
@@ -918,9 +925,9 @@ DEF(p_worker_fork)
 		}
 		{
 			const char *pre[8];
-			snprintf(buf, sizeof buf, "%ld,%d,%llu,%llu,%llu,%ld", win_seq, k,
+			snprintf(buf, sizeof buf, "%ld,%d,%llu,%llu,%llu,%ld,%d", win_seq, k,
 				 (unsigned long long)(uintptr_t)jobs_r, (unsigned long long)(uintptr_t)p_w,
-				 (unsigned long long)(uintptr_t)parent_h, (long)_getpid());
+				 (unsigned long long)(uintptr_t)parent_h, (long)_getpid(), n);
 			pre[0] = "--win-worker", pre[1] = buf;
 			pre[2] = "--win-worker-hist", pre[3] = win_hist_path;
 			pre[4] = "--win-worker-cache", pre[5] = win_cache_log ? win_cache_path : "";

@@ -38,6 +38,11 @@
 (format t "~S~%" (worker-map (lambda (i) (list (worker-count) (worker-map (lambda (j) (* i j)) '(1 2 3))))
                              '(1 2 3 4)))
 
+;; reduced worker share: *workers* 2 under --workers 3
+(let ((*workers* 2))
+  (format t "workers: ~D~%" (worker-count))
+  (format t "~S~%" (worker-map (lambda (i) (* i 100)) '(1 2 3 4))))
+
 ;; *workers* 1: a MAPCAR in ctil
 (let ((*workers* 1))
   (format t "workers: ~D~%" (worker-count))
