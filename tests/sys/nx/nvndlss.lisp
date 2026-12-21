@@ -109,6 +109,20 @@
            (list (words (+ n #x21C) 4) (words (+ n #x230) 8))
            '((742 418 1280 720) (640 360 1280 720 1280 720 1920 1080)))
   (t-check "resize past the largest" (list (nvn "NetworkResize" n 2000 720) (words (+ n #x240) 2)) '(0 (1280 720)))
+  (t-check "resize rejects non-positive or null"
+           (list (nvn "NetworkResize" n 0 720) (nvn "NetworkResize" n 1280 #xFFFFFFFF)
+                 (nvn "NetworkResize" 0 640 360) (words (+ n #x240) 2))
+           '(0 0 0 (1280 720)))
+  (t-check "null init and optimal settings refused"
+           (list (nvn "NetworkInitialize" 0 b) (nvn "NetworkInitialize" n 0)
+                 (nvn "NetworkBuilderGetOptimalSettings" 0 outs (+ outs 4) 0 0 0 0))
+           '(0 0 0))
+  (nw64 outs 0)
+  (nvn "NetworkBuilderGetOutputResolution" b outs 0)
+  (t-check "partial-null pair getter writes only non-null output" (words outs 2) '(1920 0))
+  (nvn "NetworkBuilderSetTextureIDs" b #x7770 0)
+  (nvn "NetworkBuilderGetTextureIDs" b 0)
+  (t-check "SetTextureIDs with null ids still updates pool" (nvn "NetworkBuilderGetTexturePool" b) #x7770)
   (nvn "NetworkFinalize" n)
   (t-check "finalized" (loop for i below #x258 by 8 sum (nr64 (+ n i))) 0)
 
