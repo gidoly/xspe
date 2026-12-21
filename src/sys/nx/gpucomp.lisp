@@ -782,9 +782,17 @@
   (declare (type (unsigned-byte 64) va))
   (if (and (/= va 0) (= (ash va -40) 0)) 1 0))
 
-(defmacro mx-rtcache-target-for-cpu (cpu-addr width height)
-  (let ((sym (find-symbol "RTCACHE-FIND-FOR-CPU" :present)))
-    (if sym `(,sym ,cpu-addr ,width ,height mx-valid-gva-p gmmu-translate) '0)))
+(defmacro mx-rtcache-present-cpu (p cpu-addr width height &body fallback)
+  "Present a matching GPU render target when PRESENT defines RTCACHE-FIND-FOR-CPU and PRESENT-FRAME-END; else run FALLBACK."
+  (let ((rt-sym (find-symbol "RTCACHE-FIND-FOR-CPU" :present))
+        (end-sym (find-symbol "PRESENT-FRAME-END" :present)))
+    (if (and rt-sym (fboundp rt-sym) end-sym (fboundp end-sym))
+        `(let ((image (,rt-sym ,cpu-addr ,width ,height mx-valid-gva-p gmmu-translate)))
+           (declare (type (unsigned-byte 32) image))
+           (if (/= image 0)
+               (progn (,end-sym ,p image) 1)
+               (progn ,@fallback)))
+        `(progn ,@fallback))))
 
 (defun mx-show-buffer (cpu-addr width height pitch layout block-height-log2 format
                        crop-l crop-t crop-r crop-b transform cpu-bytes)
@@ -795,10 +803,6 @@
   (let ((p present:*present*))
     (when (or (= (present:pr-open p) 0) (= cpu-addr 0))
       (return-from mx-show-buffer 0))
-    (let ((image (mx-rtcache-target-for-cpu cpu-addr width height)))
-      (declare (type (unsigned-byte 32) image))
-      (when (/= image 0)
-        (present:present-frame-end p image)
-        (return-from mx-show-buffer 1)))
-    (mx-show-cpu-buffer cpu-addr width height pitch layout block-height-log2 format
-                        crop-l crop-t crop-r crop-b transform cpu-bytes)))
+    (mx-rtcache-present-cpu p cpu-addr width height
+      (mx-show-cpu-buffer cpu-addr width height pitch layout block-height-log2 format
+                          crop-l crop-t crop-r crop-b transform cpu-bytes))))
