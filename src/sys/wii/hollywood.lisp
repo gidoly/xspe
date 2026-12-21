@@ -46,8 +46,11 @@
 (defconstant +hw-irq-ehci+  #x00000010) ; bit 4 of HW_PPCIRQFLAG/MASK: USB EHCI (UNVERIFIED live)
 (defconstant +hw-irq-ohci0+ #x00000020) ; bit 5 of HW_PPCIRQFLAG/MASK: USB OHCI0 (UNVERIFIED live)
 (defconstant +hw-irq-ohci1+ #x00000040) ; bit 6 of HW_PPCIRQFLAG/MASK: USB OHCI1 (UNVERIFIED live)
+(defconstant +hw-irq-sd0+   #x00000080) ; bit 7 of HW_PPCIRQFLAG/MASK: SDHC0 interrupt (UNVERIFIED live)
+(defconstant +hw-irq-sd1+   #x00000100) ; bit 8 of HW_PPCIRQFLAG/MASK: SDHC1/Wi-Fi interrupt (UNVERIFIED live)
 (defconstant +hw-irq-gpio+  #x00000400) ; bit 10 of HW_PPCIRQFLAG/MASK: GPIOB interrupt (UNVERIFIED live)
 (defconstant +hw-irq-ipc+   #x40000000) ; bit 30 of HW_PPCIRQFLAG/MASK: IPC interrupt
+(defconstant +sdhc-caps+    #x010032B2) ; SDHC v1.0 capabilities (UNVERIFIED live)
 (defconstant +hw-timer-div+ 384)        ; 729 MHz / 384 = 243 MHz / 128 (~1.8984375 MHz)
 (defconstant +ios-max-fds+ 32)
 (defconstant +ipc-reply-q-size+ 16)
@@ -93,6 +96,7 @@
                *hw-ohci-intsts* *hw-ohci-intena* *hw-ohci-hcca*)
          (type (simple-array u32 (5)) *hw-sha-h*)
          (type (simple-array u32 (16)) *hw-gpio* *ipc-reply-q*)
+         (type (simple-array u32 (32)) *hw-sdhc*)
          (type (simple-array u8 (32)) *ios-fd-kind* *ios-fd-mode*)
          (type (simple-array u32 (32)) *ios-fd-slot* *ios-fd-pos*))
 
@@ -149,6 +153,7 @@
 (defparameter *stm-eh-pending* 0)
 (defparameter *stm-eh-req* 0)
 (defparameter *hw-gpio* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *hw-sdhc* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *ipc-reply-q* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *ios-fd-kind* (make-array 32 :element-type 'u8 :initial-element 0))
 (defparameter *ios-fd-mode* (make-array 32 :element-type 'u8 :initial-element 0))
@@ -181,6 +186,77 @@
         (setq *hw-ppc-irq-flag* (logandc2 *hw-ppc-irq-flag* bit)
               *hw-arm-irq-flag* (logandc2 *hw-arm-irq-flag* bit))))
   (hw-update-irqs)
+  nil)
+
+(defun hw-sdhc-update-irq (ch)
+  "drive +HW-IRQ-SD0+ (bit 7) or +HW-IRQ-SD1+ (bit 8) from INT_STATUS & INT_SIGNAL_EN (UNVERIFIED live)"
+  (declare (type u32 ch))
+  (let* ((base (if (= ch 0) 0 16))
+         (bit (if (= ch 0) +hw-irq-sd0+ +hw-irq-sd1+))
+         (active (logand (aref *hw-sdhc* (+ base 11)) (aref *hw-sdhc* (+ base 13)))))
+    (declare (type u32 base bit active))
+    (if (/= active 0)
+        (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* bit))
+        (setq *hw-ppc-irq-flag* (logandc2 *hw-ppc-irq-flag* bit)))
+    (hw-update-irqs))
+  nil)
+
+(defun hw-sdhc-read32 (ch reg)
+  "read 32-bit SDHC0/SDHC1 register REG (000h-FFCh; UNVERIFIED live)"
+  (declare (type u32 ch reg))
+  (let ((base (if (= ch 0) 0 16)))
+    (declare (type u32 base))
+    (cond ((= reg #x00) (aref *hw-sdhc* (+ base 0)))
+          ((= reg #x04) (aref *hw-sdhc* (+ base 1)))
+          ((= reg #x08) (aref *hw-sdhc* (+ base 2)))
+          ((= reg #x0C) (aref *hw-sdhc* (+ base 3)))
+          ((= reg #x10) (aref *hw-sdhc* (+ base 4)))
+          ((= reg #x14) (aref *hw-sdhc* (+ base 5)))
+          ((= reg #x18) (aref *hw-sdhc* (+ base 6)))
+          ((= reg #x1C) (aref *hw-sdhc* (+ base 7)))
+          ((= reg #x24) (aref *hw-sdhc* (+ base 8)))
+          ((= reg #x28) (aref *hw-sdhc* (+ base 9)))
+          ((= reg #x2C) (aref *hw-sdhc* (+ base 10)))
+          ((= reg #x30) (aref *hw-sdhc* (+ base 11)))
+          ((= reg #x34) (aref *hw-sdhc* (+ base 12)))
+          ((= reg #x38) (aref *hw-sdhc* (+ base 13)))
+          ((= reg #x40) +sdhc-caps+)
+          ((= reg #xFC) 0)
+          (t (io-unknown +dev-hw+ (logior (if (= ch 0) #x70000 #x80000) reg) 32 0 0) 0))))
+
+(defun hw-sdhc-write32 (ch reg v)
+  "write 32-bit SDHC0/SDHC1 register REG (000h-FFCh; UNVERIFIED live)"
+  (declare (type u32 ch reg v))
+  (let ((base (if (= ch 0) 0 16)))
+    (declare (type u32 base))
+    (cond ((= reg #x00) (setf (aref *hw-sdhc* (+ base 0)) v))
+          ((= reg #x04) (setf (aref *hw-sdhc* (+ base 1)) v))
+          ((= reg #x08) (setf (aref *hw-sdhc* (+ base 2)) v))
+          ((= reg #x0C) (setf (aref *hw-sdhc* (+ base 3)) v))
+          ((and (>= reg #x10) (<= reg #x1C)) nil)  ; RESP0..3 are read-only
+          ((= reg #x24) nil)                       ; PRESENT_STATE is read-only
+          ((= reg #x28) (setf (aref *hw-sdhc* (+ base 9)) v))
+          ((= reg #x2C)
+           (if (/= (logand v #x01000000) 0)
+               (progn
+                 (dotimes (i 16) (setf (aref *hw-sdhc* (+ base i)) 0))
+                 (hw-sdhc-update-irq ch))
+               (let ((nv (logandc2 v #x07000000)))
+                 (declare (type u32 nv))
+                 (setq nv (if (/= (logand nv #x01) 0)
+                              (logior nv #x02)
+                              (logandc2 nv #x02)))
+                 (setf (aref *hw-sdhc* (+ base 10)) nv))))
+          ((= reg #x30)
+           (setf (aref *hw-sdhc* (+ base 11)) (logandc2 (aref *hw-sdhc* (+ base 11)) v))
+           (hw-sdhc-update-irq ch))
+          ((= reg #x34) (setf (aref *hw-sdhc* (+ base 12)) v))
+          ((= reg #x38)
+           (setf (aref *hw-sdhc* (+ base 13)) v)
+           (hw-sdhc-update-irq ch))
+          ((= reg #x40) nil)                       ; CAPABILITIES is read-only
+          ((= reg #xFC) nil)                       ; HOST_VER is read-only
+          (t (io-unknown +dev-hw+ (logior (if (= ch 0) #x70000 #x80000) reg) 32 1 v))))
   nil)
 
 (defun hw-gpiob-in ()
@@ -258,6 +334,8 @@
           (aref *hw-ohci-intsts* i) 0
           (aref *hw-ohci-intena* i) 0
           (aref *hw-ohci-hcca* i) 0))
+  (dotimes (i 32)
+    (setf (aref *hw-sdhc* i) 0))
   (dotimes (i +ios-max-fds+)
     (setf (aref *ios-fd-kind* i) +ios-dev-none+
           (aref *ios-fd-mode* i) 0
@@ -322,7 +400,9 @@
   (declare (type u8 kind mode) (type u32 slot))
   (let ((found #xFFFFFFFF))
     (declare (type u32 found))
-    (dotimes (i +ios-max-fds+)
+    (dotimes (i 32)
+    (setf (aref *hw-sdhc* i) 0))
+  (dotimes (i +ios-max-fds+)
       (when (and (= found #xFFFFFFFF) (= (aref *ios-fd-kind* i) +ios-dev-none+))
         (setf (aref *ios-fd-kind* i) kind
               (aref *ios-fd-slot* i) slot
@@ -715,7 +795,7 @@
   nil)
 
 (defun hw-read32 (off)
-  "read 32-bit Hollywood register at offset OFF (00000h-00FFCh, 10000h NAND, 20000h AES, 30000h SHA, 40000h EHCI, 50000h/60000h OHCI0/1)"
+  "read 32-bit Hollywood register at offset OFF (00000h-00FFCh, 10000h NAND, 20000h AES, 30000h SHA, 40000h EHCI, 50000h/60000h OHCI0/1, 70000h/80000h SDHC)"
   (declare (type u32 off))
   (cond ((= off #x000) *ipc-ppcmsg*)
         ((= off #x004) *ipc-ppcctrl*)
@@ -785,6 +865,9 @@
                  ((or (= r #x10) (= r #x14)) (aref *hw-ohci-intena* i))
                  ((= r #x18) (aref *hw-ohci-hcca* i))
                  (t (io-unknown +dev-hw+ off 32 0 0) 0))))
+        ;; SDHC0 (0D070000h) / SDHC1 (0D080000h) MMIO windows (UNVERIFIED live)
+        ((and (>= off #x70000) (< off #x71000)) (hw-sdhc-read32 0 (logand off #xFFC)))
+        ((and (>= off #x80000) (< off #x81000)) (hw-sdhc-read32 1 (logand off #xFFC)))
         (t (io-unknown +dev-hw+ off 32 0 0) 0)))
 
 (defun hw-write32 (off v)
@@ -964,6 +1047,9 @@
                   (hw-ohci-update-irq i))
                  ((= r #x18) (setf (aref *hw-ohci-hcca* i) v))
                  (t (io-unknown +dev-hw+ off 32 1 v)))))
+        ;; SDHC0 (0D070000h) / SDHC1 (0D080000h) MMIO windows (UNVERIFIED live)
+        ((and (>= off #x70000) (< off #x71000)) (hw-sdhc-write32 0 (logand off #xFFC) v))
+        ((and (>= off #x80000) (< off #x81000)) (hw-sdhc-write32 1 (logand off #xFFC) v))
         (t (io-unknown +dev-hw+ off 32 1 v)))
   nil)
 

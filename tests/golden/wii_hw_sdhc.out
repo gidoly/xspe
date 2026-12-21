@@ -1,0 +1,8 @@
+sdhc-ro: cap 010032B2/010032B2 ver 0/0
+sdhc-clk: en 000E0103/000E0203 dis 000E0100/000E0200
+sdhc-rw: s0 01234560/11223344 s1 10400000/AABBCCDD
+sdhc-rst: cmd 00000103/11223344 all 00000000/00000000 s1 AABBCCDD
+sdhc-irq: both 180/14000 sd1 100 post 0/10000
+sdhc-hw-rst: s0 0/0 s1 0/0
+hw-sdhc-done: unknown 0 unmapped 0
+[exit 0]
