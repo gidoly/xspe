@@ -50,6 +50,13 @@ UpdateLatest: 67E
 ok: UpdateLatest of the database's own: NotUpdated
 GetIndex of another: 87E
 ok: GetIndex of another: NotFound
+FindIndex of the second: 0 00000001
+ok: FindIndex at 1
+FindIndex special: 87E
+ok: FindIndex special: NotFound
+FindIndex unknown: 87E
+ok: FindIndex unknown: NotFound
+ok: mii-give null buffer: BufferTooSmall
 
 ---- StoreData
 Get3 Database: 0 0000000B

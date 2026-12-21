@@ -68,6 +68,14 @@
 (check "UpdateLatest of the database's own: NotUpdated" (ask *db* "UpdateLatest" 0) #x67E)
 (request 4 21 (make-list 22 :initial-element 7))
 (check "GetIndex of another: NotFound" (ask *db* "GetIndex of another" 0) #x87E)
+(request 4 11 (append (loop for i below 4 collect (wr32 (+ +buf+ 88 (* 4 i)))) '(0)))
+(ask *db* "FindIndex of the second" 1)
+(check "FindIndex at 1" (reply32 0) 1)
+(request 4 11 (append (loop for i below 4 collect (wr32 (+ +buf+ 88 (* 4 i)))) '(1)))
+(check "FindIndex special: NotFound" (ask *db* "FindIndex special" 0) #x87E)
+(request 4 11 (list 7 7 7 7 0))
+(check "FindIndex unknown: NotFound" (ask *db* "FindIndex unknown" 0) #x87E)
+(check "mii-give null buffer: BufferTooSmall" (logand (os.horizon.service::mii-give 1 0 92 1 0) #xFFFFFFFF) #x47E)
 
 (format t "~%---- StoreData~%")
 ;; CRC-16/XMODEM over N bytes at A from CRC, a bit at a time (a StoreData's checksums: each over what it covers and

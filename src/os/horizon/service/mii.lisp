@@ -277,7 +277,7 @@
       (let ((default (if (>= i mii-db-count) 1 0)))
         (declare (type (unsigned-byte 32) default))
         (when (and (= r rc-ok) (/= (logand flag (if (= default 1) mii-source-default mii-source-database)) 0))
-          (if (< size (* (+ n 1) stride))
+          (if (or (= a 0) (< size (* (+ n 1) stride)))
               (setq r rc-mii-buffer-too-small)
               (let ((at (+ a (* n stride))))
                 (declare (type (unsigned-byte 64) at))
@@ -414,7 +414,11 @@
 (defipc-command "nn::mii::detail::IDatabaseService" 11 "FindIndex"
   :args ((in-raw (bytes #x11 1)))
   :outs ((out-raw (bytes #x4 4)))
-  (sysh-zero-out out-raw 4) rc-ok)
+  (let ((special (wr8 (+ in-raw 16))) (d (mii-find in-raw)))
+    (declare (type (unsigned-byte 32) special d))
+    (if (or (/= special 0) (= d mii-db-count))
+        (progn (out-put out-raw 4 #xFFFFFFFF) rc-mii-not-found)
+        (progn (out-put out-raw 4 d) rc-ok))))
 
 (defipc-command "nn::mii::detail::IDatabaseService" 12 "Move"
   :args ((in-raw (bytes #x14 4)))
