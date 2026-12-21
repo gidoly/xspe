@@ -152,4 +152,8 @@ INetworkProfile Persist: 0 00000002 00000000 00000001 54454D50
 EnumeratePersisted: 0 00000001
 ok: persisted profile enumerated -> 1
 RemovePersisted: 0
+CreateRequest reused preset 4: 0 handles F800B
+GetRequirement reused: 0 00000000 00000000 00000004
+ok: reused request starts clean with preset 4
+ok: nifm-reset clears prof-seq, def-ip-len, telem-ev
 [exit 0]

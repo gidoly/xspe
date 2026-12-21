@@ -191,3 +191,16 @@
     (request 4 10 (list pu0 pu1 pu2 pu3))
     (ask *gen* "RemovePersisted" 0))
   (os.horizon.kernel::handle-close tprof))
+
+;; Reused request slot clears stale fields and preserves CreateRequest preset; nifm-reset clears profiles/ip/telem
+(let ((req4 (ask-h *gen* 4 '(4) "CreateRequest reused preset 4")))
+  (request 4 19 '())
+  (check "reused request starts clean with preset 4"
+         (list (ask req4 "GetRequirement reused" 3) (reply32 0) (logand (reply32 1) #xFFFF) (reply32 2))
+         '(0 0 0 4))
+  (os.horizon.kernel::handle-close req4))
+(os.horizon.service::nifm-reset)
+(check "nifm-reset clears prof-seq, def-ip-len, telem-ev"
+       (list os.horizon.service::*nifm-prof-seq* os.horizon.service::*nifm-def-ip-len*
+             os.horizon.service::*nifm-telem-ev*)
+       '(1 0 0))

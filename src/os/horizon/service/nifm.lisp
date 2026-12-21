@@ -89,7 +89,11 @@
           (aref *nifm-req-prio* s) 0 (aref *nifm-req-flags* s) 0
           (aref *nifm-req-sustain* s) 0 (aref *nifm-req-rev* s) 0
           (aref *nifm-req-socks* s) 0))
-  (setq *nifm-wifi-req* 1 *nifm-eth-req* 1 *nifm-bg-enabled* 1)
+  (dotimes (p nifm-prof-max)
+    (setf (aref *nifm-prof-used* p) 0 (aref *nifm-prof-temp* p) 0
+          (aref *nifm-prof-id-lo* p) 0 (aref *nifm-prof-id-hi* p) 0))
+  (setq *nifm-wifi-req* 1 *nifm-eth-req* 1 *nifm-bg-enabled* 1
+        *nifm-prof-seq* 1 *nifm-def-ip-len* 0 *nifm-telem-ev* 0)
   nil)
 
 ;; the last reference to object O went: a request's slot and its two events, or a temp network profile
@@ -167,10 +171,10 @@
         (setf (aref *nifm-buf* #x139) 1))))                                  ; is_secured
   nil)
 
-(defun nifm-request-new (name)
+(defun nifm-request-new (name preset)
   "a request object with its two events (the state event signaled already when offline) -> its index + 1,
    or 0"
-  (declare (type (unsigned-byte 64) name))
+  (declare (type (unsigned-byte 64) name) (type (signed-byte 32) preset))
   (let ((s (dotimes (i nifm-max nifm-max) (when (= (aref *nifm-used* i) 0) (return i)))))
     (declare (type (unsigned-byte 32) s))
     (if (= s nifm-max)
@@ -189,6 +193,10 @@
                           (progn (event-unref e0) (event-unref e1) 0)
                           (progn (setf (aref *obj-data* o) s (aref *nifm-used* s) 1
                                        (aref *nifm-state* s) nifm-req-invalid
+                                       (aref *nifm-req-preset* s) preset (aref *nifm-confirm-opt* s) 0
+                                       (aref *nifm-req-prio* s) 0 (aref *nifm-req-flags* s) 0
+                                       (aref *nifm-req-sustain* s) 0 (aref *nifm-req-rev* s) 0
+                                       (aref *nifm-req-socks* s) 0
                                        (aref *nifm-ev* (* 2 s)) e0 (aref *nifm-ev* (+ (* 2 s) 1)) e1)
                                  (+ o 1)))))))))))
 
@@ -220,7 +228,7 @@
 (defipc-command "nn::nifm::detail::IGeneralService" 4 "CreateRequest"
   :args ((requirement-preset i32))
   :out-objects ((request "nn::nifm::detail::IRequest"))
-  (progn (setq request (nifm-request-new (aref *obj-name* self)))
+  (progn (setq request (nifm-request-new (aref *obj-name* self) requirement-preset))
          (if (= request 0) rc-out-of-handles rc-ok)))
 
 (defipc-command "nn::nifm::detail::IGeneralService" 5 "GetCurrentNetworkProfile"
