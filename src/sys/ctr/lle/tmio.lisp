@@ -3,15 +3,18 @@
 
 (in-package :sys.ctr.lle)
 
-(declaim (notinline lle-load-file))
-
 (defconstant +tmio-nand-max+ #x100000) ; 1 MiB static backing buffer (2048 x 512B sectors)
 (defconstant +tmio-sd-max+   #x100000) ; 1 MiB static SD card backing buffer
 
 (declaim (type (simple-array u8 (#x100000)) *tmio-nand-buf* *tmio-sd-buf*)
          (type u32 *tmio-nand-len* *tmio-sd-len*)
-         (type u8 *tmio-sd-inserted*)
+         (type s32 *tmio-nand-fh* *tmio-sd-fh*)
+         (type u8 *tmio-nand-rw* *tmio-sd-rw* *tmio-sd-inserted*)
+         (type u64 *tmio-nand-size* *tmio-sd-size*)
          (type (simple-array u8 (512)) *tmio-aux-buf*)
+         (type (simple-array u8 (1024)) *tmio-sec-buf*)
+         (type (simple-array u64 (2)) *tmio-data-pos* *tmio-sec-lba*)
+         (type (simple-array u8 (2)) *tmio-sec-valid* *tmio-sec-dirty* *tmio-sec-port*)
          (type (simple-array u16 (2)) *tmio-cmd* *tmio-portsel* *tmio-arg0* *tmio-arg1*
                *tmio-stop* *tmio-blkcnt* *tmio-stat0* *tmio-stat1*
                *tmio-mask0* *tmio-mask1* *tmio-clkctl* *tmio-blklen* *tmio-option*
@@ -20,15 +23,26 @@
          (type (simple-array u8 (4)) *tmio-port-hc*)
          (type (simple-array u16 (16)) *tmio-resp*)
          (type (simple-array u32 (2)) *tmio-d32-ctl* *tmio-d32-blklen* *tmio-d32-blkcnt*
-               *tmio-data-pos* *tmio-data-rem*)
+               *tmio-data-rem*)
          (type (simple-array u8 (2)) *tmio-data-mode* *tmio-data-src* *tmio-app-cmd*))
 
 (defparameter *tmio-nand-buf*     (make-array #x100000 :element-type 'u8 :initial-element 0))
 (defparameter *tmio-nand-len*     0)
+(defparameter *tmio-nand-fh*      -1)
+(defparameter *tmio-nand-rw*      0)
+(defparameter *tmio-nand-size*    0)
 (defparameter *tmio-sd-buf*       (make-array #x100000 :element-type 'u8 :initial-element 0))
 (defparameter *tmio-sd-len*       0)
+(defparameter *tmio-sd-fh*        -1)
+(defparameter *tmio-sd-rw*        0)
+(defparameter *tmio-sd-size*      0)
 (defparameter *tmio-sd-inserted*  1)
 (defparameter *tmio-aux-buf*      (make-array 512 :element-type 'u8 :initial-element 0))
+(defparameter *tmio-sec-buf*      (make-array 1024 :element-type 'u8 :initial-element 0))
+(defparameter *tmio-sec-lba*      (make-array 2 :element-type 'u64 :initial-element 0))
+(defparameter *tmio-sec-valid*    (make-array 2 :element-type 'u8  :initial-element 0))
+(defparameter *tmio-sec-dirty*    (make-array 2 :element-type 'u8  :initial-element 0))
+(defparameter *tmio-sec-port*     (make-array 2 :element-type 'u8  :initial-element 0))
 (defparameter *tmio-cmd*          (make-array 2 :element-type 'u16 :initial-element 0))
 (defparameter *tmio-portsel*      (make-array 2 :element-type 'u16 :initial-element 0))
 (defparameter *tmio-arg0*         (make-array 2 :element-type 'u16 :initial-element 0))
@@ -49,11 +63,121 @@
 (defparameter *tmio-d32-ctl*      (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *tmio-d32-blklen*   (make-array 2 :element-type 'u32 :initial-element 512))
 (defparameter *tmio-d32-blkcnt*   (make-array 2 :element-type 'u32 :initial-element 1))
-(defparameter *tmio-data-pos*     (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *tmio-data-pos*     (make-array 2 :element-type 'u64 :initial-element 0))
 (defparameter *tmio-data-rem*     (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *tmio-data-mode*    (make-array 2 :element-type 'u8  :initial-element 0))
 (defparameter *tmio-data-src*     (make-array 2 :element-type 'u8  :initial-element 0))
 (defparameter *tmio-app-cmd*      (make-array 2 :element-type 'u8  :initial-element 0))
+
+(defun tmio-read-sector (idx port lba)
+  "Load 512-byte sector LBA for PORT (0=SD, 1=eMMC) into controller IDX's sector cache."
+  (declare (type u8 idx port) (type u64 lba))
+  (let ((base (* idx 512))
+        (byte-off (ash lba 9))
+        (fh (if (= port 0) *tmio-sd-fh* *tmio-nand-fh*)))
+    (declare (type u32 base) (type u64 byte-off) (type s32 fh))
+    (if (>= fh 0)
+        (let* ((rd (host-file-read (wrap 32 fh) byte-off +tmio-buf+ 512))
+               (got (if (> rd 0) (if (< rd 512) (wrap 32 rd) 512) 0)))
+          (declare (type s64 rd) (type u32 got))
+          (dotimes (i 512)
+            (setf (aref *tmio-sec-buf* (+ base i))
+                  (if (< i got) (mem-read 8 (+ +tmio-buf+ i)) 0))))
+        (let ((limit (if (= port 0) +tmio-sd-max+ +tmio-nand-max+)))
+          (declare (type u32 limit))
+          (if (>= byte-off limit)
+              (dotimes (i 512)
+                (setf (aref *tmio-sec-buf* (+ base i)) 0))
+              (let ((off32 (wrap 32 byte-off)))
+                (declare (type u32 off32))
+                (dotimes (i 512)
+                  (let ((p (+ off32 i)))
+                    (declare (type u32 p))
+                    (setf (aref *tmio-sec-buf* (+ base i))
+                          (if (< p limit)
+                              (if (= port 0) (aref *tmio-sd-buf* p) (aref *tmio-nand-buf* p))
+                              0))))))))
+    (setf (aref *tmio-sec-lba* idx) lba
+          (aref *tmio-sec-port* idx) port
+          (aref *tmio-sec-valid* idx) 1
+          (aref *tmio-sec-dirty* idx) 0))
+  nil)
+
+(defun tmio-write-sector (idx port lba)
+  "Flush controller IDX's 512-byte sector cache to PORT (0=SD, 1=eMMC) at sector LBA."
+  (declare (type u8 idx port) (type u64 lba))
+  (let ((base (* idx 512))
+        (byte-off (ash lba 9))
+        (fh (if (= port 0) *tmio-sd-fh* *tmio-nand-fh*))
+        (rw (if (= port 0) *tmio-sd-rw* *tmio-nand-rw*)))
+    (declare (type u32 base) (type u64 byte-off) (type s32 fh) (type u8 rw))
+    (if (>= fh 0)
+        (when (= rw 1)
+          (dotimes (i 512)
+            (mem-write 8 (+ +tmio-buf+ i) (aref *tmio-sec-buf* (+ base i))))
+          (let ((wr (host-file-write (wrap 32 fh) byte-off +tmio-buf+ 512)))
+            (declare (type s64 wr))
+            (when (> wr 0)
+              (let ((end (+ byte-off (wrap 64 wr))))
+                (declare (type u64 end))
+                (if (= port 0)
+                    (when (> end *tmio-sd-size*) (setq *tmio-sd-size* end))
+                    (when (> end *tmio-nand-size*) (setq *tmio-nand-size* end)))))))
+        (let ((limit (if (= port 0) +tmio-sd-max+ +tmio-nand-max+)))
+          (declare (type u32 limit))
+          (when (< byte-off limit)
+            (let ((off32 (wrap 32 byte-off)))
+              (declare (type u32 off32))
+              (dotimes (i 512)
+                (let ((p (+ off32 i)))
+                  (declare (type u32 p))
+                  (when (< p limit)
+                    (if (= port 0)
+                        (progn
+                          (setf (aref *tmio-sd-buf* p) (aref *tmio-sec-buf* (+ base i)))
+                          (when (>= p *tmio-sd-len*)
+                            (setq *tmio-sd-len* (+ p 1))
+                            (when (> *tmio-sd-len* *tmio-sd-size*)
+                              (setq *tmio-sd-size* *tmio-sd-len*))))
+                        (progn
+                          (setf (aref *tmio-nand-buf* p) (aref *tmio-sec-buf* (+ base i)))
+                          (when (>= p *tmio-nand-len*)
+                            (setq *tmio-nand-len* (+ p 1))
+                            (when (> *tmio-nand-len* *tmio-nand-size*)
+                              (setq *tmio-nand-size* *tmio-nand-len*))))))))))))
+    (setf (aref *tmio-sec-dirty* idx) 0))
+  nil)
+
+(defun tmio-cache-flush (idx)
+  (declare (type u8 idx))
+  (when (and (= (aref *tmio-sec-valid* idx) 1)
+             (= (aref *tmio-sec-dirty* idx) 1))
+    (tmio-write-sector idx (aref *tmio-sec-port* idx) (aref *tmio-sec-lba* idx)))
+  nil)
+
+(defun tmio-cache-invalidate ()
+  (dotimes (i 2)
+    (setf (aref *tmio-sec-valid* i) 0
+          (aref *tmio-sec-dirty* i) 0))
+  nil)
+
+(defun tmio-close-nand ()
+  "Close any host-file handle backing the TMIO eMMC NAND slot."
+  (tmio-cache-invalidate)
+  (when (>= *tmio-nand-fh* 0)
+    (host-file-close (wrap 32 *tmio-nand-fh*))
+    (setq *tmio-nand-fh* -1
+          *tmio-nand-rw* 0))
+  nil)
+
+(defun tmio-close-sd ()
+  "Close any host-file handle backing the TMIO SD card slot."
+  (tmio-cache-invalidate)
+  (when (>= *tmio-sd-fh* 0)
+    (host-file-close (wrap 32 *tmio-sd-fh*))
+    (setq *tmio-sd-fh* -1
+          *tmio-sd-rw* 0))
+  nil)
 
 (defun tmio-refresh-live-stat0 (idx)
   (declare (type u8 idx))
@@ -67,6 +191,8 @@
 
 (defun tmio-reset ()
   "Reset both TMIO controllers (preserving any loaded NAND and SD images)."
+  (dotimes (i 2) (tmio-cache-flush i))
+  (tmio-cache-invalidate)
   (setq *tmio-sd-inserted* 1)
   (dotimes (i 2)
     (setf (aref *tmio-cmd* i) 0
@@ -99,88 +225,6 @@
   (dotimes (i 512) (setf (aref *tmio-aux-buf* i) 0))
   nil)
 
-(defun tmio-nand-clear ()
-  "Clear the backed eMMC NAND image buffer."
-  (dotimes (i *tmio-nand-len*)
-    (setf (aref *tmio-nand-buf* i) 0))
-  (setq *tmio-nand-len* 0)
-  nil)
-
-(defun tmio-nand-write-byte (off val)
-  "Write a single byte into the backed eMMC NAND image buffer."
-  (declare (type u32 off) (type u8 val))
-  (when (< off +tmio-nand-max+)
-    (setf (aref *tmio-nand-buf* off) val)
-    (when (>= off *tmio-nand-len*)
-      (setq *tmio-nand-len* (+ off 1))))
-  nil)
-
-(defun tmio-load-nand (src len)
-  "Copy LEN bytes from flat memory address SRC into the TMIO eMMC NAND buffer."
-  (declare (type u32 src len))
-  (let ((n (if (> len +tmio-nand-max+) +tmio-nand-max+ len)))
-    (declare (type u32 n))
-    (dotimes (i n)
-      (setf (aref *tmio-nand-buf* i) (mem-read 8 (wrap 32 (+ src i)))))
-    (setq *tmio-nand-len* n)
-    n))
-
-(defun tmio-load-nand-file (path len)
-  "Load an eMMC NAND image file PATH (length LEN) into the TMIO NAND buffer; -> bytes or < 0."
-  (declare (type u32 path len))
-  (let ((stage #x27000000))
-    (declare (type u32 stage))
-    (let ((rd (lle-load-file path len stage +tmio-nand-max+)))
-      (declare (type s64 rd))
-      (if (< rd 0)
-          rd
-          (let ((n (wrap 32 rd)))
-            (declare (type u32 n))
-            (tmio-load-nand stage n)
-            (lle-zero-range stage n)
-            rd)))))
-
-(defun tmio-sd-clear ()
-  "Clear the backed SD card image buffer."
-  (dotimes (i *tmio-sd-len*)
-    (setf (aref *tmio-sd-buf* i) 0))
-  (setq *tmio-sd-len* 0)
-  nil)
-
-(defun tmio-sd-write-byte (off val)
-  "Write a single byte into the backed SD card image buffer."
-  (declare (type u32 off) (type u8 val))
-  (when (< off +tmio-sd-max+)
-    (setf (aref *tmio-sd-buf* off) val)
-    (when (>= off *tmio-sd-len*)
-      (setq *tmio-sd-len* (+ off 1))))
-  nil)
-
-(defun tmio-load-sd (src len)
-  "Copy LEN bytes from flat memory address SRC into the TMIO SD card buffer."
-  (declare (type u32 src len))
-  (let ((n (if (> len +tmio-sd-max+) +tmio-sd-max+ len)))
-    (declare (type u32 n))
-    (dotimes (i n)
-      (setf (aref *tmio-sd-buf* i) (mem-read 8 (wrap 32 (+ src i)))))
-    (setq *tmio-sd-len* n)
-    n))
-
-(defun tmio-load-sd-file (path len)
-  "Load an SD card image file PATH (length LEN) into the TMIO SD buffer; -> bytes or < 0."
-  (declare (type u32 path len))
-  (let ((stage #x27000000))
-    (declare (type u32 stage))
-    (let ((rd (lle-load-file path len stage +tmio-sd-max+)))
-      (declare (type s64 rd))
-      (if (< rd 0)
-          rd
-          (let ((n (wrap 32 rd)))
-            (declare (type u32 n))
-            (tmio-load-sd stage n)
-            (lle-zero-range stage n)
-            rd)))))
-
 (defun tmio-update-irq (idx)
   (declare (type u8 idx))
   (let ((en0 (logandc1 (aref *tmio-mask0* idx) #xFFFF))
@@ -189,6 +233,13 @@
     (when (or (/= (logand (aref *tmio-stat0* idx) en0) 0)
               (/= (logand (aref *tmio-stat1* idx) en1) 0))
       (lle-irq9 (if (= idx 0) 16 18))))
+  nil)
+
+(defun tmio-sd-set-absent-quiet ()
+  "Mark SD slot empty on cold reset without firing a hotplug CARD_REMOVE IRQ."
+  (setq *tmio-sd-inserted* 0)
+  (setf (aref *tmio-stat0* 0) (logandc2 (aref *tmio-stat0* 0) #x0018))
+  (tmio-refresh-live-stat0 0)
   nil)
 
 (defun tmio-sd-set-inserted (inserted)
@@ -217,6 +268,124 @@
        (tmio-update-irq 0))
       (t (tmio-refresh-live-stat0 0))))
   nil)
+
+(defun tmio-nand-clear ()
+  "Clear the backed eMMC NAND image buffer and close any host-file backing."
+  (tmio-close-nand)
+  (dotimes (i *tmio-nand-len*)
+    (setf (aref *tmio-nand-buf* i) 0))
+  (setq *tmio-nand-len* 0
+        *tmio-nand-size* 0)
+  nil)
+
+(defun tmio-nand-write-byte (off val)
+  "Write a single byte into the backed eMMC NAND image buffer."
+  (declare (type u32 off) (type u8 val))
+  (when (< off +tmio-nand-max+)
+    (tmio-cache-invalidate)
+    (setf (aref *tmio-nand-buf* off) val)
+    (when (>= off *tmio-nand-len*)
+      (setq *tmio-nand-len* (+ off 1))
+      (when (> *tmio-nand-len* *tmio-nand-size*)
+        (setq *tmio-nand-size* *tmio-nand-len*))))
+  nil)
+
+(defun tmio-load-nand (src len)
+  "Copy LEN bytes from flat memory address SRC into the TMIO eMMC NAND buffer."
+  (declare (type u32 src len))
+  (tmio-close-nand)
+  (let ((n (if (> len +tmio-nand-max+) +tmio-nand-max+ len)))
+    (declare (type u32 n))
+    (dotimes (i n)
+      (setf (aref *tmio-nand-buf* i) (mem-read 8 (wrap 32 (+ src i)))))
+    (setq *tmio-nand-len* n
+          *tmio-nand-size* n)
+    n))
+
+(defun tmio-load-nand-file (path len)
+  "Attach host file PATH (length LEN) directly to TMIO eMMC NAND (supports >= 2 GiB); -> size or < 0."
+  (declare (type u32 path len))
+  (let ((fh (host-file-open-rw path len))
+        (rw 1))
+    (declare (type s32 fh) (type u8 rw))
+    (when (< fh 0)
+      (setq fh (host-file-open path len)
+            rw 0))
+    (if (< fh 0)
+        fh
+        (let ((fsz (host-file-size (wrap 32 fh))))
+          (declare (type s64 fsz))
+          (if (< fsz 0)
+              (progn
+                (host-file-close (wrap 32 fh))
+                fsz)
+              (progn
+                (tmio-close-nand)
+                (setq *tmio-nand-fh* fh
+                      *tmio-nand-rw* rw
+                      *tmio-nand-size* (wrap 64 fsz)
+                      *tmio-nand-len* (if (> fsz +tmio-nand-max+) +tmio-nand-max+ (wrap 32 fsz)))
+                fsz))))))
+
+(defun tmio-sd-clear ()
+  "Clear the backed SD card image buffer and close any host-file backing."
+  (tmio-close-sd)
+  (dotimes (i *tmio-sd-len*)
+    (setf (aref *tmio-sd-buf* i) 0))
+  (setq *tmio-sd-len* 0
+        *tmio-sd-size* 0)
+  nil)
+
+(defun tmio-sd-write-byte (off val)
+  "Write a single byte into the backed SD card image buffer."
+  (declare (type u32 off) (type u8 val))
+  (when (< off +tmio-sd-max+)
+    (tmio-cache-invalidate)
+    (setf (aref *tmio-sd-buf* off) val)
+    (when (>= off *tmio-sd-len*)
+      (setq *tmio-sd-len* (+ off 1))
+      (when (> *tmio-sd-len* *tmio-sd-size*)
+        (setq *tmio-sd-size* *tmio-sd-len*))))
+  nil)
+
+(defun tmio-load-sd (src len)
+  "Copy LEN bytes from flat memory address SRC into the TMIO SD card buffer."
+  (declare (type u32 src len))
+  (tmio-close-sd)
+  (let ((n (if (> len +tmio-sd-max+) +tmio-sd-max+ len)))
+    (declare (type u32 n))
+    (dotimes (i n)
+      (setf (aref *tmio-sd-buf* i) (mem-read 8 (wrap 32 (+ src i)))))
+    (setq *tmio-sd-len* n
+          *tmio-sd-size* n)
+    (tmio-sd-set-inserted 1)
+    n))
+
+(defun tmio-load-sd-file (path len)
+  "Attach host file PATH (length LEN) directly to TMIO SD slot (supports >= 2 GiB); -> size or < 0."
+  (declare (type u32 path len))
+  (let ((fh (host-file-open-rw path len))
+        (rw 1))
+    (declare (type s32 fh) (type u8 rw))
+    (when (< fh 0)
+      (setq fh (host-file-open path len)
+            rw 0))
+    (if (< fh 0)
+        fh
+        (let ((fsz (host-file-size (wrap 32 fh))))
+          (declare (type s64 fsz))
+          (if (< fsz 0)
+              (progn
+                (host-file-close (wrap 32 fh))
+                fsz)
+              (progn
+                (tmio-close-sd)
+                (setq *tmio-sd-fh* fh
+                      *tmio-sd-rw* rw
+                      *tmio-sd-size* (wrap 64 fsz)
+                      *tmio-sd-len* (if (> fsz +tmio-sd-max+) +tmio-sd-max+ (wrap 32 fsz)))
+                (tmio-sd-set-inserted 1)
+                fsz))))))
 
 (defun tmio-set-resp32 (idx r0 r1 r2 r3)
   (declare (type u8 idx) (type u32 r0 r1 r2 r3))
@@ -257,7 +426,8 @@
   (let* ((port  (logand (aref *tmio-portsel* idx) 1))
          (slot  (+ (* idx 2) port))
          (hc    (aref *tmio-port-hc* slot))
-         (addr  (if (= hc 1) (wrap 32 (* arg 512)) arg))
+         (arg64 arg)
+         (addr  (if (= hc 1) (ash arg64 9) arg64))
          (d32-p (logbitp 1 (aref *tmio-d32-ctl* idx)))
          (blen  (if d32-p (aref *tmio-d32-blklen* idx) (aref *tmio-blklen* idx)))
          (bcnt  (if (= multi-p 1)
@@ -266,7 +436,7 @@
                         (if (> (aref *tmio-blkcnt* idx) 0) (aref *tmio-blkcnt* idx) 1))
                     1))
          (total (wrap 32 (* blen bcnt))))
-    (declare (type u32 port slot addr blen bcnt total) (type u8 hc))
+    (declare (type u32 port slot blen bcnt total) (type u64 arg64 addr) (type u8 hc))
     (setf (aref *tmio-data-mode* idx) mode
           (aref *tmio-data-src* idx) 0
           (aref *tmio-data-pos* idx) addr
@@ -328,9 +498,9 @@
     (7  (tmio-set-resp32 idx #x00000900 0 0 0))
     (8  (if (= port 0)
             (tmio-set-resp32 idx (logand arg #xFFF) 0 0 0)
-            (let* ((nsec (ash (+ *tmio-nand-len* 511) -9))
-                   (scnt (if (> nsec 2048) nsec 2048)))
-              (declare (type u32 nsec scnt))
+            (let* ((nsec (ash (+ *tmio-nand-size* 511) -9))
+                   (scnt (if (> nsec 2048) (wrap 32 nsec) 2048)))
+              (declare (type u64 nsec) (type u32 scnt))
               (tmio-set-resp32 idx #x00000900 0 0 0)
               (dotimes (i 512) (setf (aref *tmio-aux-buf* i) 0))
               (setf (aref *tmio-aux-buf* 192) 5
@@ -342,14 +512,15 @@
               (tmio-start-aux-read idx 512))))
     (9  (if (= port 1)
             (tmio-set-resp32 idx #x005F0000 #x01234567 #x89ABCDEF #x00000000)
-            (let* ((nsec (ash (+ *tmio-sd-len* 511) -9))
+            (let* ((nsec (ash (+ *tmio-sd-size* 511) -9))
                    (sectors (if (> nsec 2048) nsec 2048))
                    (raw-csize (- (ash sectors -10) 1))
-                   (csize (if (> raw-csize 1) raw-csize 1))
+                   (csize (if (> raw-csize 1) (wrap 32 raw-csize) 1))
                    (r1 (logior (ash (logand csize #x3FFFFF) 8) #x7F)))
-              (declare (type u32 nsec sectors raw-csize csize r1))
+              (declare (type u64 nsec sectors raw-csize) (type u32 csize r1))
               (tmio-set-resp32 idx #x0A400000 r1 #x325B5900 #x00400E00))))
-    (12 (setf (aref *tmio-data-mode* idx) 0
+    (12 (tmio-cache-flush idx)
+        (setf (aref *tmio-data-mode* idx) 0
               (aref *tmio-data-rem* idx) 0
               (aref *tmio-data-src* idx) 0
               (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0300)
@@ -399,12 +570,20 @@
            (> (aref *tmio-data-rem* idx) 0))
       (let* ((pos  (aref *tmio-data-pos* idx))
              (src  (aref *tmio-data-src* idx))
-             (port (logand (aref *tmio-portsel* idx) 1))
-             (b    (cond
-                     ((= src 1)  (if (< pos 512) (aref *tmio-aux-buf* pos) 0))
-                     ((= port 0) (if (< pos +tmio-sd-max+) (aref *tmio-sd-buf* pos) 0))
-                     (t          (if (< pos +tmio-nand-max+) (aref *tmio-nand-buf* pos) 0)))))
-        (declare (type u32 pos port) (type u8 src b))
+             (port (wrap 8 (logand (aref *tmio-portsel* idx) 1)))
+             (b    0))
+        (declare (type u64 pos) (type u8 src port b))
+        (if (= src 1)
+            (setq b (if (< pos 512) (aref *tmio-aux-buf* (wrap 32 pos)) 0))
+            (let ((lba  (ash pos -9))
+                  (boff (logand (wrap 32 pos) 511)))
+              (declare (type u64 lba) (type u32 boff))
+              (when (or (/= (aref *tmio-sec-valid* idx) 1)
+                        (/= (aref *tmio-sec-port* idx) port)
+                        (/= (aref *tmio-sec-lba* idx) lba))
+                (tmio-cache-flush idx)
+                (tmio-read-sector idx port lba))
+              (setq b (aref *tmio-sec-buf* (+ (* idx 512) boff)))))
         (setf (aref *tmio-data-pos* idx) (+ pos 1)
               (aref *tmio-data-rem* idx) (- (aref *tmio-data-rem* idx) 1))
         (when (= (aref *tmio-data-rem* idx) 0)
@@ -420,26 +599,31 @@
   (declare (type u8 idx b))
   (when (and (= (aref *tmio-data-mode* idx) 2)
              (> (aref *tmio-data-rem* idx) 0))
-    (let ((pos  (aref *tmio-data-pos* idx))
-          (port (logand (aref *tmio-portsel* idx) 1)))
-      (declare (type u32 pos port))
-      (if (= port 0)
-          (when (< pos +tmio-sd-max+)
-            (setf (aref *tmio-sd-buf* pos) b)
-            (when (>= pos *tmio-sd-len*)
-              (setq *tmio-sd-len* (+ pos 1))))
-          (when (< pos +tmio-nand-max+)
-            (setf (aref *tmio-nand-buf* pos) b)
-            (when (>= pos *tmio-nand-len*)
-              (setq *tmio-nand-len* (+ pos 1)))))
-      (setf (aref *tmio-data-pos* idx) (+ pos 1)
-            (aref *tmio-data-rem* idx) (- (aref *tmio-data-rem* idx) 1))
-      (when (= (aref *tmio-data-rem* idx) 0)
-        (setf (aref *tmio-data-mode* idx) 0
-              (aref *tmio-data-src* idx) 0
-              (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0200)
-              (aref *tmio-stat0* idx) (logior (aref *tmio-stat0* idx) #x0004))
-        (tmio-update-irq idx))))
+    (let* ((pos  (aref *tmio-data-pos* idx))
+           (port (wrap 8 (logand (aref *tmio-portsel* idx) 1)))
+           (lba  (ash pos -9))
+           (boff (logand (wrap 32 pos) 511)))
+      (declare (type u64 pos lba) (type u8 port) (type u32 boff))
+      (when (or (/= (aref *tmio-sec-valid* idx) 1)
+                (/= (aref *tmio-sec-port* idx) port)
+                (/= (aref *tmio-sec-lba* idx) lba))
+        (tmio-cache-flush idx)
+        (tmio-read-sector idx port lba))
+      (setf (aref *tmio-sec-buf* (+ (* idx 512) boff)) b
+            (aref *tmio-sec-dirty* idx) 1)
+      (let ((next-pos (+ pos 1))
+            (next-rem (- (aref *tmio-data-rem* idx) 1)))
+        (declare (type u64 next-pos) (type u32 next-rem))
+        (setf (aref *tmio-data-pos* idx) next-pos
+              (aref *tmio-data-rem* idx) next-rem)
+        (when (or (= (logand (wrap 32 next-pos) 511) 0) (= next-rem 0))
+          (tmio-write-sector idx port lba))
+        (when (= next-rem 0)
+          (setf (aref *tmio-data-mode* idx) 0
+                (aref *tmio-data-src* idx) 0
+                (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0200)
+                (aref *tmio-stat0* idx) (logior (aref *tmio-stat0* idx) #x0004))
+          (tmio-update-irq idx)))))
   nil)
 
 (defun tmio-read16 (idx off)
@@ -487,6 +671,7 @@
       ((= off #x08)
        (setf (aref *tmio-stop* idx) (logand v #x0100))
        (when (and (logbitp 0 v) (/= (aref *tmio-data-mode* idx) 0))
+         (tmio-cache-flush idx)
          (setf (aref *tmio-data-mode* idx) 0
                (aref *tmio-data-rem* idx) 0
                (aref *tmio-data-src* idx) 0
@@ -509,6 +694,7 @@
       ((= off #xE0)
        (setf (aref *tmio-swrst* idx) v)
        (when (= (logand v 1) 0)
+         (tmio-cache-flush idx)
          (setf (aref *tmio-data-mode* idx) 0
                (aref *tmio-data-rem* idx) 0
                (aref *tmio-data-src* idx) 0

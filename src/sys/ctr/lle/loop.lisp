@@ -87,6 +87,10 @@
   (declare (type u32 path len))
   (if (or (= len 0) (>= (tmio-load-nand-file path len) 0)) 0 fmt-e-io))
 
+(defun sys.ctr::ctr-lle-load-sd (path len)
+  (declare (type u32 path len))
+  (if (or (= len 0) (>= (tmio-load-sd-file path len) 0)) 0 fmt-e-io))
+
 (defun sys.ctr::ctr-lle-load-otp (path len)
   (declare (type u32 path len))
   (if (or (= len 0) (>= (lle-load-file path len +otp+ #x100) 0)) 0 fmt-e-io))

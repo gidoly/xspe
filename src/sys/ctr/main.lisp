@@ -13,7 +13,7 @@
 
 (in-package :sys.ctr.main)
 
-(declaim (type u64 *opt-state-hash*) (type u32 *opt-keys* *opt-update* *opt-dlc* *opt-boot9* *opt-boot11* *opt-nand* *opt-otp*))
+(declaim (type u64 *opt-state-hash*) (type u32 *opt-keys* *opt-update* *opt-dlc* *opt-boot9* *opt-boot11* *opt-nand* *opt-sd* *opt-otp*))
 (defparameter *opt-state-hash* 0)
 (defparameter *opt-keys* arg-none)
 (defparameter *opt-update* arg-none)
@@ -21,6 +21,7 @@
 (defparameter *opt-boot9* arg-none)
 (defparameter *opt-boot11* arg-none)
 (defparameter *opt-nand* arg-none)
+(defparameter *opt-sd* arg-none)
 (defparameter *opt-otp* arg-none)
 
 (define-machine-options "IMAGE: a 3DS application: .cia, .3ds/.cci, .cxi (decrypted, or encrypted with the keys) or .3dsx (or .firm in LLE)"
@@ -30,6 +31,7 @@
   (:path "--boot9" *opt-boot9* "FILE" "ARM9 boot ROM (64 KiB, LLE mode only)")
   (:path "--boot11" *opt-boot11* "FILE" "ARM11 boot ROM (64 KiB, LLE mode only)")
   (:path "--nand" *opt-nand* "FILE" "eMMC NAND image (LLE mode only)")
+  (:path "--sd" *opt-sd* "FILE" "3DS SD card image (raw) attached to TMIO SD slot")
   (:path "--otp" *opt-otp* "FILE" "OTP fuse memory (256 B, LLE mode only)")
   (:setting "--swkbd-text" "SWKBD_TEXT" "TEXT" "the text the software keyboard answers in the player's place, UTF-8 (default: none: the game's own text, else the user name)")
   (:flag "--state-hash" *opt-state-hash* "at the end: a hash of the CPU's registers and of the code and heap"))
@@ -81,10 +83,12 @@
         (let* ((b9 (stage-path-arg *opt-boot9*)) (b9n *path-arg-len*)
                (b11 (stage-path-arg *opt-boot11*)) (b11n *path-arg-len*)
                (nd (stage-path-arg *opt-nand*)) (ndn *path-arg-len*)
+               (sd (stage-path-arg *opt-sd*)) (sdn *path-arg-len*)
                (ot (stage-path-arg *opt-otp*)) (otn *path-arg-len*)
                (rc (ctr-lle-boot p (if (> n 0) (wrap 32 n) 0) b9 b9n b11 b11n)))
-          (declare (type u32 b9 b9n b11 b11n nd ndn ot otn rc))
+          (declare (type u32 b9 b9n b11 b11n nd ndn sd sdn ot otn rc))
           (when (and (= rc 0) (> ndn 0)) (setq rc (ctr-lle-load-nand nd ndn)))
+          (when (and (= rc 0) (> sdn 0)) (setq rc (ctr-lle-load-sd sd sdn)))
           (when (and (= rc 0) (> otn 0)) (setq rc (ctr-lle-load-otp ot otn)))
           rc)
         (if (<= n 0)

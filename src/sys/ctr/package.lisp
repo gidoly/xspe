@@ -41,7 +41,7 @@
     #:say-trail #:say-regs #:ctr-svc #:hle-tick #:*event-at* #:gr #:hle-boot #:hle-vblank #:hle-say-summary
     #:cpu-set-tpidruro
     ;; LLE hooks (sys/ctr/lle defines them again when XSPE_MODE=lle)
-    #:*lle-active* #:ctr-lle-boot #:ctr-lle-load-nand #:ctr-lle-load-otp
+    #:*lle-active* #:ctr-lle-boot #:ctr-lle-load-nand #:ctr-lle-load-sd #:ctr-lle-load-otp
     #:ctr-lle-run #:ctr-lle-peek #:ctr-lle-summary
     ;; the PICA200's functions (gpu.lisp, gpulcd.lisp)
     #:ctr-gpu-io-read #:ctr-gpu-io-write #:ctr-gpu-reset #:ctr-gx-run #:ctr-lcd-set-fb #:ctr-gpu-vblank

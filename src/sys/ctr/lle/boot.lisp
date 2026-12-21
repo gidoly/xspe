@@ -70,6 +70,8 @@
   (lle-set-hivecs *arm11-0*)
   (lle-set-hivecs *arm11-1*)
   (lle-set-hivecs *arm9*)
+  (when (and (< *tmio-sd-fh* 0) (= *tmio-sd-size* 0))
+    (tmio-sd-set-absent-quiet))
   (setq *bus-master* 0 *arm11-1-awake* 1)
   nil)
 

@@ -8,7 +8,7 @@
   (:export
    ;; Memory window constants & processor/device state (state.lisp)
    #:+dsp-code+ #:+arm9-itcm+ #:+arm9-dtcm+ #:+boot9+ #:+boot11+ #:+otp+
-   #:+dsp-data+ #:+crypto-buf+ #:+arm9-wram+ #:+axi-wram+
+   #:+dsp-data+ #:+crypto-buf+ #:+tmio-buf+ #:+arm9-wram+ #:+axi-wram+
    #:*arm11-0* #:*arm11-1* #:*arm9* #:*dsp* #:*bus-master* #:*arm11-1-awake*
    #:*gic* #:*i2c0* #:*i2c1* #:*i2c2* #:*sdmmc* #:*rtc*
    #:*lle-insns* #:*lle-arm9-insns* #:*lle-dsp-insns*
@@ -28,9 +28,12 @@
    #:*codec-touch-x* #:*codec-touch-y* #:*codec-touch-down*
    #:*codec-cpad-x* #:*codec-cpad-y* #:gpio-set-input
    #:tmio-reset #:tmio-read #:tmio-write #:tmio-nand-clear #:tmio-nand-write-byte
-   #:tmio-load-nand #:tmio-load-nand-file #:*tmio-nand-len*
-   #:tmio-sd-clear #:tmio-sd-write-byte #:tmio-load-sd #:tmio-load-sd-file
-   #:tmio-sd-set-inserted #:*tmio-sd-len* #:*tmio-sd-inserted*
+   #:tmio-load-nand #:tmio-load-nand-file #:tmio-close-nand
+   #:*tmio-nand-len* #:*tmio-nand-fh* #:*tmio-nand-size*
+   #:tmio-sd-clear #:tmio-sd-write-byte #:tmio-load-sd #:tmio-load-sd-file #:tmio-close-sd
+   #:tmio-sd-set-inserted #:tmio-sd-set-absent-quiet
+   #:*tmio-sd-len* #:*tmio-sd-fh* #:*tmio-sd-size* #:*tmio-sd-inserted*
+   #:tmio-read-sector #:tmio-write-sector
    #:lle-io-read #:lle-io-write #:lle-read8 #:lle-read16 #:lle-read32
    #:lle-write8 #:lle-write16 #:lle-write32
    ;; Boot & Execution Loop
