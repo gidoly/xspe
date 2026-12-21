@@ -40,7 +40,8 @@
 (defconstant +aram-size+ #x01000000)
 
 (declaim (type (simple-array u32 (16)) *dsp-mail-fifo*)
-         (type u32 *dsp-cpu-mail* *dsp-mail-latched* *dsp-mails-sent* *dsp-said*)
+         (type u32 *dsp-cpu-mail* *dsp-mail-latched* *dsp-mails-sent* *dsp-said*
+                   *dsp-init-iram-addr* *dsp-init-dram-addr* *dsp-init-iram-len*)
          (type u16 *dspcr* *ar-info* *ar-mode* *ar-refresh* *aid-control* *aid-left*)
          (type u32 *ar-mm* *ar-ar* *ar-cnt* *aid-start*)
          (type u8 *dsp-mail-head* *dsp-mail-count* *dsp-init-mail* *dsp-mail-state* *dsp-ucode-kind*)
@@ -51,8 +52,11 @@
 (defparameter *dsp-cpu-mail* 0)        ; the CPU's mailbox
 (defparameter *dsp-mail-latched* 0)     ; last DSP->CPU mail word (low 16 bits read at #x06)
 (defparameter *dsp-init-mail* 0)       ; 1: the init microcode's mail waits for HALT clear
-(defparameter *dsp-mail-state* 0)      ; 1: INIT boot PC after #x80F3D001; 2: AX cmdlist addr after #xBABExxxx
+(defparameter *dsp-mail-state* 0)      ; 1: INIT PC, 2: AX cmdlist, 3: INIT iram_addr, 4: INIT dram_addr, 5: INIT iram_len
 (defparameter *dsp-ucode-kind* 0)      ; 0: unknown/INIT, 1: AX, 2: Zelda/JAudio
+(defparameter *dsp-init-iram-addr* 0)
+(defparameter *dsp-init-dram-addr* 0)
+(defparameter *dsp-init-iram-len* 0)
 (defparameter *dsp-mails-sent* 0)
 (defparameter *dsp-said* 0)
 (defparameter *dspcr* 0)
@@ -72,6 +76,7 @@
   (dotimes (i 16) (setf (aref *dsp-mail-fifo* i) 0))
   (setq *dsp-cpu-mail* 0 *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0
         *dsp-init-mail* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0 *dsp-mails-sent* 0 *dsp-said* 0
+        *dsp-init-iram-addr* 0 *dsp-init-dram-addr* 0 *dsp-init-iram-len* 0
         *dspcr* (logior #x4 #x800) *dsp-initcode-until* 0 *ar-info* 0 *ar-mode* 0 *ar-refresh* 0
         *ar-mm* 0 *ar-ar* 0 *ar-cnt* 0 *aid-start* 0 *aid-control* 0 *aid-left* 0)
   (sched-cancel ev-aid)
@@ -124,6 +129,20 @@
     (dsp-mail-push #x80544348))
   nil)
 
+(defun dsp-detect-zelda-mail ()
+  "scan loaded IRAM in MEM1 for Zelda/JAudio mail signature (#xF355 vs default #x8888)"
+  (let ((addr (logand *dsp-init-iram-addr* #x1FFFFFFF))
+        (len (min *dsp-init-iram-len* #x4000))
+        (sig #x88881111))
+    (declare (type u32 addr len sig))
+    (when (and (< addr +mem1-size+) (> len 1))
+      (let ((words (ash (min len (- +mem1-size+ addr)) -1)))
+        (declare (type u32 words))
+        (dotimes (i words)
+          (when (and (= sig #x88881111) (= (gc-read16 (+ addr (ash i 1))) #xF355))
+            (setq sig #xF3551111)))))
+    sig))
+
 (defun dsp-control-read ()
   (when (and (logbitp 10 *dspcr*) (>= (ppu-timebase) *dsp-initcode-until*))
     (setq *dspcr* (logandc2 *dspcr* #x400)))
@@ -140,6 +159,7 @@
                     (logand old #x200)))
     (when (logbitp 0 v)
       (setq *aid-control* 0 *aid-left* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0
+            *dsp-init-iram-addr* 0 *dsp-init-dram-addr* 0 *dsp-init-iram-len* 0
             *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0)
       (sched-cancel ev-aid))
     (when (or (logbitp 0 v) (and (logbitp 11 old) (not (logbitp 11 v))))
@@ -230,10 +250,26 @@
        (cond
          ((= *dsp-mail-state* 1)
           (setq *dsp-mail-state* 0)
-          (dsp-send-mail #xDCD10000))
+          (dsp-send-mail #xDCD10000)
+          (when (and (= *dsp-init-dram-addr* 0) (> *dsp-init-iram-len* 0))
+            (setq *dsp-ucode-kind* 2)
+            (dsp-mail-push (dsp-detect-zelda-mail)))
+          (setq *dsp-init-iram-addr* 0 *dsp-init-dram-addr* 0 *dsp-init-iram-len* 0))
          ((= *dsp-mail-state* 2)
           (setq *dsp-mail-state* 0)
           (dsp-send-mail #xDCD10002))
+         ((= *dsp-mail-state* 3)
+          (setq *dsp-mail-state* 0 *dsp-init-iram-addr* m))
+         ((= *dsp-mail-state* 4)
+          (setq *dsp-mail-state* 0 *dsp-init-dram-addr* m))
+         ((= *dsp-mail-state* 5)
+          (setq *dsp-mail-state* 0 *dsp-init-iram-len* m))
+         ((= m #x80F3A001)
+          (setq *dsp-mail-state* 3))
+         ((= m #x80F3C002)
+          (setq *dsp-mail-state* 4))
+         ((= m #x80F3A002)
+          (setq *dsp-mail-state* 5))
          ((= m #x80F3D001)
           (setq *dsp-mail-state* 1))
          ((= m #xCDD10001)
