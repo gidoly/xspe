@@ -1,0 +1,24 @@
+ok SYSCTR1 reset defaults are 0
+ok SYSCTR1 mirrors SYSCTR0 counter
+ok SYSCTR1 tracks advancing SYSCTR0 when enabled
+ok SYSCTR1 writes are ignored (RO) and other offsets read 0
+ok SYSCTR1 zero unmapped accesses
+ok QSPI reset defaults: COMMAND1, TRANS_STATUS, FIFO_STATUS
+ok QSPI COMMAND1 PIO GO self-clears and sets TRANS_STATUS RDY
+ok QSPI TRANS_STATUS bit 30 is W1C and bits 31 & 29:0 are RO
+ok QSPI DMA_CTL GO self-clears and sets TRANS_STATUS RDY
+ok QSPI FIFO_STATUS flush self-clears, #xC00001F0 W1C, #x00400005 preserved
+ok QSPI TX/RX_FIFO read 0 and other regs are R/W
+ok soc-reset restores QSPI defaults
+ok QSPI zero unmapped accesses
+ok ADMA reset defaults are 0
+ok ADMA CH_CMD R/W and CH_STATUS mirrors bit 0 (RO)
+ok ADMA per-channel CH_INT_SET/CLEAR sync with GLOBAL_INT_STATUS
+ok ADMA CH_SOFT_RESET clears CH_CMD bit 0 and interrupt status
+ok ADMA CH_TC_STATUS is RO and other per-channel regs are R/W
+ok ADMA GLOBAL_INT_SET/CLEAR sync 22-bit mask with per-channel status
+ok ADMA global R/W regs, GLOBAL_STATUS RO=0, and GLOBAL_SOFT_RESET
+ok soc-reset clears ADMA state
+ok ADMA zero unmapped accesses
+nx_sysctr1_qspi_adma: all passed
+[exit 0]

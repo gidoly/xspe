@@ -135,7 +135,7 @@
          (type tegra-spi *spi1* *spi2* *spi3* *spi4*)
          (type tegra-sdmmc *sdmmc1* *sdmmc2* *sdmmc3* *sdmmc4*)
          (type dev *car* *tmr* *rtc* *pmc* *misc* *pinmux* *fuse* *bpcache* *mselect*
-               *sor1* *dpaux1* *soctherm* *mipi-cal* *res-sema* *arb-sema* *ipatch* *usb1* *actmon* *flow* *sb* *sysctr*)
+               *sor1* *dpaux1* *soctherm* *mipi-cal* *res-sema* *arb-sema* *ipatch* *usb1* *actmon* *qspi* *flow* *sb* *sysctr*)
          (type tegra-uart *uarta* *uartb* *uartc* *uartd* *uarte*)
          (type serial-console *cona* *conb* *conc* *cone*) (type bt-hci *bt*) (type tegra-apbdma *apbdma*)
          (type gic *gic*) (type u32 *cpug-rst* *soc-cpu* *soc-ns* *soc-tzram-denied* *soc-tzdram-denied*
@@ -194,6 +194,7 @@
 (defparameter *ipatch* (make-dev))      ; T210 IPATCH (6001_DC00h..6001_DFFFh)
 (defparameter *usb1* (make-dev))        ; T210 USB1/USBD (7D00_0000h..7D00_3FFFh)
 (defparameter *actmon* (make-dev))      ; T210 ACTMON (6000_C800h..6000_CBFFh)
+(defparameter *qspi* (make-dev))        ; T210 QSPI (7041_0000h..7041_0FFFh)
 (defparameter *gic* (make-gic))
 ;; the master of an access to the APE's window (ape.lisp): 0 the CCPLEX, 1 the ADSP (sys/nx/adsp sets it)
 (declaim (type u32 *ape-master*))
@@ -314,7 +315,7 @@
   `(progn ,@(mapcar (lambda (d) `(dev-reset ,d))
                     '(*mc* *emc0* *emc1* *dc* *dcb* *dsi* *tsec*
                       *car* *tmr* *rtc* *pmc* *misc* *pinmux* *fuse* *bpcache* *mselect*
-                      *sor1* *dpaux1* *soctherm* *mipi-cal* *res-sema* *arb-sema* *ipatch* *usb1* *actmon* *flow* *sb* *sysctr*))))
+                      *sor1* *dpaux1* *soctherm* *mipi-cal* *res-sema* *arb-sema* *ipatch* *usb1* *actmon* *qspi* *flow* *sb* *sysctr*))))
 
 (defun soc-reset-core ()
   "reset SoC devices, buses, and timers without clearing the loaded iROM image"
@@ -406,6 +407,10 @@
   ;; SOCTHERM (700E_2000h): SENSOR_TEMP1 (088h) and SENSOR_TEMP2 (08Ch) reset to 0460_0460h (UNVERIFIED live boot)
   (setf (dev-reg *soctherm* #x088) #x04600460
         (dev-reg *soctherm* #x08C) #x04600460)
+  ;; QSPI (7041_0000h): COMMAND1 (000h), TRANS_STATUS (010h), FIFO_STATUS (014h) reset defaults (UNVERIFIED live boot)
+  (setf (dev-reg *qspi* #x000) #x43C00000
+        (dev-reg *qspi* #x010) #x00FF0000
+        (dev-reg *qspi* #x014) #x00400005)
   (setf *soc-us* 0 *soc-next-frame* +frame-us+ *soc-unmapped* 0 *soc-last-unmapped* 0
         *tmr-irq* 0 *soc-tmr-lines* 0)
   (dotimes (i 10) (setf (aref *tmr-ptv* i) 0 (aref *tmr-cnt* i) 0))
@@ -1355,6 +1360,13 @@
         ((= off #x0C) (ldb (byte 32 32) (soc-counter)))
         (t (dev-read *sysctr* off))))
 
+(defun sysctr1-read (off)
+  "T210 SYSCTR1 (7010_0000h..7010_0FFFh): read-only view of the system counter (UNVERIFIED live boot)"
+  (declare (type u32 off))
+  (cond ((= off #x00) (ldb (byte 32 0) (soc-counter)))
+        ((= off #x04) (ldb (byte 32 32) (soc-counter)))
+        (t 0)))
+
 (defun sysctr-write (off v mask)
   (declare (type u32 off v mask))
   (unless (= off #x04)
@@ -1769,6 +1781,42 @@
         (t (dev-store *actmon* off v mask)))
   nil)
 
+(defun qspi-read (off)
+  "T210 QSPI (7041_0000h..7041_0FFFh): FIFO_STATUS preserves #x00400005, TX/RX_FIFO read 0 (UNVERIFIED live boot)"
+  (declare (type u32 off))
+  (cond ((= off #x014) (logior (dev-read *qspi* #x014) #x00400005))
+        ((or (= off #x108) (= off #x188)) 0)
+        (t (dev-read *qspi* off))))
+
+(defun qspi-write (off v mask)
+  "T210 QSPI write: COMMAND1/DMA_CTL GO self-clears & sets RDY, TRANS_STATUS bit 30 W1C, FIFO_STATUS flush/W1C (UNVERIFIED live boot)"
+  (declare (type u32 off v mask))
+  (cond ((= off #x000)
+         (let ((nv (dev-merge (dev-reg *qspi* #x000) v mask)))
+           (declare (type u32 nv))
+           (when (logbitp 31 nv)
+             (dev-set-bits *qspi* #x010 #x40000000))
+           (setf (dev-reg *qspi* #x000) (logand nv #x7FFFFFFF))))
+        ((= off #x010)
+         (when (logbitp 30 (logand v mask))
+           (dev-clear-bits *qspi* #x010 #x40000000)))
+        ((= off #x014)
+         (let* ((old (dev-reg *qspi* #x014))
+                (clr (logand (logand v mask) #xC00001F0)))
+           (declare (type u32 old clr))
+           (setf (dev-reg *qspi* #x014)
+                 (logior (logand old (wrap 32 (lognot (logior clr #x0000C000))))
+                         #x00400005))))
+        ((= off #x020)
+         (let ((nv (dev-merge (dev-reg *qspi* #x020) v mask)))
+           (declare (type u32 nv))
+           (when (logbitp 31 nv)
+             (dev-set-bits *qspi* #x010 #x40000000))
+           (setf (dev-reg *qspi* #x020) (logand nv #x7FFFFFFF))))
+        ((or (= off #x108) (= off #x188)) nil)
+        (t (dev-store *qspi* off v mask)))
+  nil)
+
 ;; the last 64 device accesses (a repeat of the last one not counted): physical address, value, 1 a write;
 ;; for the reports of a payload gone wrong (SOC-SAY-ACCESSES)
 (declaim (type (simple-array (unsigned-byte 32) (192)) *soc-ring*) (type u32 *soc-ring-n*))
@@ -2010,6 +2058,8 @@
           ((and (>= w #x700E2000) (< w #x700E3000)) (soctherm-read (logand w #xFFF)))
           ((and (>= w #x700E3000) (< w #x700E4000)) (mipi-cal-read (logand w #xFFF)))
           ((and (>= w #x700F0000) (< w #x700F1000)) (sysctr-read (logand w #xFFF)))
+          ((and (>= w #x70100000) (< w #x70101000)) (sysctr1-read (logand w #xFFF)))
+          ((and (>= w #x70410000) (< w #x70411000)) (qspi-read (logand w #xFFF)))
           ((and (>= w #x7000F800) (< w #x7000FC00)) (fuse-read (logand w #x3FF)))
           ((and (>= w #x7000FC00) (< w #x70010000)) (kfuse-read (logand w #x3FF)))
           ((and (>= w #x70012000) (< w #x70014000)) (tse-read-ns *se* (logand w #x1FFF) *soc-ns*))
@@ -2099,6 +2149,8 @@
           ((and (>= w #x700E2000) (< w #x700E3000)) (soctherm-write (logand w #xFFF) v mask))
           ((and (>= w #x700E3000) (< w #x700E4000)) (mipi-cal-write (logand w #xFFF) v mask))
           ((and (>= w #x700F0000) (< w #x700F1000)) (sysctr-write (logand w #xFFF) v mask))
+          ((and (>= w #x70100000) (< w #x70101000)) nil)
+          ((and (>= w #x70410000) (< w #x70411000)) (qspi-write (logand w #xFFF) v mask))
           ((and (>= w #x7000F800) (< w #x7000FC00)) (fuse-write (logand w #x3FF) v mask))
           ((and (>= w #x7000FC00) (< w #x70010000)) (kfuse-write (logand w #x3FF) v mask))
           ((and (>= w #x70012000) (< w #x70014000))
