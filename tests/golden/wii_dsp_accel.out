@@ -1,0 +1,7 @@
+rom: steps=5 pc=8008 halt=1 ref=0 dram=1234,5678 z=0000,0000
+pcm: aw=28 d2=7F80,1234@28 p8=7F00,8000@24 p16=7F80,1234@28
+adpcm: 3800 7000 7FFF 7FFE pds=1C neg=8000 yn=8000,8000 acca=15
+wrap: acca=40 pre=10 s1=1 pc=0008 halt=1 ints=00 ref=0
+res: c0=0000 fmt=0000 sa=0000 ea=0000 ca=0000 pds=0000 yn=0000,0000
+err: unmapped=0 unknown=0
+[exit 0]

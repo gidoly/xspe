@@ -40,10 +40,13 @@
 (defconstant +aram-size+ #x01000000)
 
 (declaim (type (simple-array u32 (16)) *dsp-mail-fifo*)
+         (type (simple-array u16 (16)) *dsp-ac-coef*)
          (type gcdsp *dsp*)
-         (type u32 *dsp-cpu-mail* *dsp-mail-latched* *dsp-mails-sent* *dsp-said*)
+         (type u32 *dsp-cpu-mail* *dsp-mail-latched* *dsp-mails-sent* *dsp-said*
+               *dsp-acsa* *dsp-acea* *dsp-acca*)
          (type u16 *dspcr* *ar-info* *ar-mode* *ar-refresh* *aid-control* *aid-left*
-               *dsp-out-hi* *dsp-dscr* *dsp-dspa* *dsp-dsmah* *dsp-dsmal* *dsp-dsbl*)
+               *dsp-out-hi* *dsp-dscr* *dsp-dspa* *dsp-dsmah* *dsp-dsmal* *dsp-dsbl*
+               *dsp-acfmt* *dsp-acpds* *dsp-acyn1* *dsp-acyn2*)
          (type u32 *ar-mm* *ar-ar* *ar-cnt* *aid-start*)
          (type u8 *dsp-mail-head* *dsp-mail-count* *dsp-init-mail* *dsp-mail-state* *dsp-ucode-kind*
                *dsp-lle-active*)
@@ -56,6 +59,14 @@
 (defparameter *dsp-dsmah* 0)            ; IFX #xFFCE: main memory physical address high 16 bits
 (defparameter *dsp-dsmal* 0)            ; IFX #xFFCF: main memory physical address low 16 bits
 (defparameter *dsp-dsbl* 0)             ; IFX #xFFCB: DMA byte length (write starts transfer)
+(defparameter *dsp-ac-coef* (make-array 16 :element-type 'u16 :initial-element 0)) ; IFX #xFFA0..#xFFAF
+(defparameter *dsp-acfmt* 0)            ; IFX #xFFD1: ARAM accelerator sample format
+(defparameter *dsp-acsa* 0)             ; IFX #xFFD4/D5: ARAM accelerator start nibble address
+(defparameter *dsp-acea* 0)             ; IFX #xFFD6/D7: ARAM accelerator end nibble address
+(defparameter *dsp-acca* 0)             ; IFX #xFFD8/D9: ARAM accelerator current nibble address
+(defparameter *dsp-acpds* 0)            ; IFX #xFFDA: ADPCM predictor/scale byte
+(defparameter *dsp-acyn1* 0)            ; IFX #xFFDB: ADPCM previous sample (n-1)
+(defparameter *dsp-acyn2* 0)            ; IFX #xFFDC: ADPCM previous sample (n-2)
 (defparameter *dsp-mail-fifo* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *dsp-mail-head* 0)
 (defparameter *dsp-mail-count* 0)
@@ -81,10 +92,13 @@
 (defun dsp-reset ()
   "the interface after power on: the DSP halted, DSPInit set ([DOLPHIN] DSPHLE::Initialize)"
   (dotimes (i 16) (setf (aref *dsp-mail-fifo* i) 0))
+  (dotimes (i 16) (setf (aref *dsp-ac-coef* i) 0))
   (setq *dsp-cpu-mail* 0 *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0
         *dsp-init-mail* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0 *dsp-mails-sent* 0 *dsp-said* 0
         *dsp-lle-active* 0 *dsp-out-hi* 0
         *dsp-dscr* 0 *dsp-dspa* 0 *dsp-dsmah* 0 *dsp-dsmal* 0 *dsp-dsbl* 0
+        *dsp-acfmt* 0 *dsp-acsa* 0 *dsp-acea* 0 *dsp-acca* 0
+        *dsp-acpds* 0 *dsp-acyn1* 0 *dsp-acyn2* 0
         *dspcr* (logior #x4 #x800) *dsp-initcode-until* 0 *ar-info* 0 *ar-mode* 0 *ar-refresh* 0
         *ar-mm* 0 *ar-ar* 0 *ar-cnt* 0 *aid-start* 0 *aid-control* 0 *aid-left* 0)
   (gcdsp-reset *dsp*)
@@ -153,9 +167,12 @@
                     (logandc2 (logand old (logior #x8 #x20 #x80)) (logand v (logior #x8 #x20 #x80)))
                     (logand old #x200)))
     (when (logbitp 0 v)
+      (dotimes (i 16) (setf (aref *dsp-ac-coef* i) 0))
       (setq *aid-control* 0 *aid-left* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0
             *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0
-            *dsp-out-hi* 0 *dsp-dscr* 0 *dsp-dspa* 0 *dsp-dsmah* 0 *dsp-dsmal* 0 *dsp-dsbl* 0)
+            *dsp-out-hi* 0 *dsp-dscr* 0 *dsp-dspa* 0 *dsp-dsmah* 0 *dsp-dsmal* 0 *dsp-dsbl* 0
+            *dsp-acfmt* 0 *dsp-acsa* 0 *dsp-acea* 0 *dsp-acca* 0
+            *dsp-acpds* 0 *dsp-acyn1* 0 *dsp-acyn2* 0)
       (gcdsp-reset *dsp*)
       (sched-cancel ev-aid))
     (when (or (logbitp 0 v) (and (logbitp 11 old) (not (logbitp 11 v))))
@@ -195,39 +212,182 @@
               (setf (aref mem wi) (logior (ash hi 8) lo)))))))
   nil)
 
+(defun dsp-aram-read8 (byte-addr)
+  "read one byte from ARAM, wrapping at +aram-size+"
+  (declare (type u32 byte-addr))
+  (mem-read 8 (+ +aram-base+ (logand byte-addr (- +aram-size+ 1)))))
+
+(defun dsp-aram-write8 (byte-addr v)
+  "write one byte to ARAM, wrapping at +aram-size+"
+  (declare (type u32 byte-addr) (type u8 v))
+  (mem-write 8 (+ +aram-base+ (logand byte-addr (- +aram-size+ 1))) v)
+  nil)
+
+(defun dsp-ac-advance (nibbles)
+  "advance the 28-bit ARAM accelerator nibble address; wrap to ACSA and raise level-4 exception if past ACEA"
+  (declare (type u32 nibbles))
+  (setq *dsp-acca* (logand (+ *dsp-acca* nibbles) #x0FFFFFFF))
+  (when (> *dsp-acca* *dsp-acea*)
+    (setq *dsp-acca* *dsp-acsa*)
+    (gcdsp-request *dsp* 4))
+  nil)
+
+(defun dsp-ac-read-dat2 ()
+  "raw 16-bit big-endian read from ARAM at ACCA (IFX #xFFCA ACDAT2)"
+  (let* ((ba (ash *dsp-acca* -1))
+         (hi (dsp-aram-read8 ba))
+         (lo (dsp-aram-read8 (+ ba 1))))
+    (declare (type u32 ba) (type u16 hi lo))
+    (dsp-ac-advance 4)
+    (logior (ash hi 8) lo)))
+
+(defun dsp-ac-read-dat ()
+  "decode and return the next 16-bit sample from ARAM via ACFMT (IFX #xFFDD ACDAT)"
+  (case *dsp-acfmt*
+    (#x0000
+     (when (= (logand *dsp-acca* #xF) 0)
+       (setq *dsp-acpds* (dsp-aram-read8 (ash *dsp-acca* -1)))
+       (dsp-ac-advance 2))
+     (let* ((b (dsp-aram-read8 (ash *dsp-acca* -1)))
+            (nib (if (logbitp 0 *dsp-acca*) (logand b #xF) (ash b -4)))
+            (nib-s (sext 4 nib)))
+       (declare (type u8 b nib) (type s64 nib-s))
+       (dsp-ac-advance 1)
+       (let* ((pds (logand *dsp-acpds* #xFF))
+              (scale (logand pds #xF))
+              (pred (ldb (byte 3 4) pds))
+              (c0 (sext 16 (aref *dsp-ac-coef* (* pred 2))))
+              (c1 (sext 16 (aref *dsp-ac-coef* (+ (* pred 2) 1))))
+              (yn1 (sext 16 *dsp-acyn1*))
+              (yn2 (sext 16 *dsp-acyn2*))
+              (raw (+ (ash nib-s scale)
+                      (ash (+ (* c0 yn1) (* c1 yn2) 1024) -11)))
+              (clamped (if (< raw -32768) -32768 (if (> raw 32767) 32767 raw)))
+              (out (wrap 16 clamped)))
+         (declare (type u16 pds scale pred out)
+                  (type s64 c0 c1 yn1 yn2 raw clamped))
+         (setq *dsp-acyn2* *dsp-acyn1*
+               *dsp-acyn1* out)
+         out)))
+    ((#x0005 #x0019)
+     (let ((b (dsp-aram-read8 (ash *dsp-acca* -1))))
+       (declare (type u8 b))
+       (dsp-ac-advance 2)
+       (wrap 16 (ash (sext 8 b) 8))))
+    ((#x0006 #x000A)
+     (let* ((ba (ash *dsp-acca* -1))
+            (hi (dsp-aram-read8 ba))
+            (lo (dsp-aram-read8 (+ ba 1))))
+       (declare (type u32 ba) (type u16 hi lo))
+       (dsp-ac-advance 4)
+       (logior (ash hi 8) lo)))
+    (t (dsp-ac-read-dat2))))
+
+(defun dsp-ac-write-dat (v)
+  "write a big-endian 16-bit word to ARAM at ACCA and advance by 4 nibbles (ACDAT / ACDAT2)"
+  (declare (type u16 v))
+  (let ((ba (ash *dsp-acca* -1)))
+    (declare (type u32 ba))
+    (dsp-aram-write8 ba (logand (ash v -8) #xFF))
+    (dsp-aram-write8 (+ ba 1) (logand v #xFF))
+    (dsp-ac-advance 4))
+  nil)
+
+(defun dsp-load-irom (buf bytes)
+  "copy up to 4096 big-endian 16-bit words from flat guest address BUF into DSP IROM, zero-filling the rest"
+  (declare (type u32 buf bytes))
+  (let ((n (min (ash bytes -1) 4096))
+        (irom (gcdsp-irom *dsp*)))
+    (declare (type u32 n)
+             (type (simple-array (unsigned-byte 16) (4096)) irom))
+    (dotimes (i 4096)
+      (if (< i n)
+          (let* ((a (+ buf (ash i 1)))
+                 (hi (mem-read 8 a))
+                 (lo (mem-read 8 (+ a 1))))
+            (declare (type u32 a) (type u16 hi lo))
+            (setf (aref irom i) (logior (ash hi 8) lo)))
+          (setf (aref irom i) 0))))
+  nil)
+
+(defun dsp-load-coef (buf bytes)
+  "copy up to 2048 big-endian 16-bit words from flat guest address BUF into DSP COEF, zero-filling the rest"
+  (declare (type u32 buf bytes))
+  (let ((n (min (ash bytes -1) 2048))
+        (coef (gcdsp-coef *dsp*)))
+    (declare (type u32 n)
+             (type (simple-array (unsigned-byte 16) (2048)) coef))
+    (dotimes (i 2048)
+      (if (< i n)
+          (let* ((a (+ buf (ash i 1)))
+                 (hi (mem-read 8 a))
+                 (lo (mem-read 8 (+ a 1))))
+            (declare (type u32 a) (type u16 hi lo))
+            (setf (aref coef i) (logior (ash hi 8) lo)))
+          (setf (aref coef i) 0))))
+  nil)
+
 (defun gcdsp-ifx-read (cpu a)
-  "DSP hardware register read at #xFxxx (mailboxes and DMA registers)"
+  "DSP hardware register read at #xFxxx (accelerator, mailboxes, and DMA registers)"
   (declare (type gcdsp cpu) (type (unsigned-byte 16) a) (ignore cpu))
-  (case a
-    (#xFFC9 *dsp-dscr*)
-    (#xFFCB *dsp-dsbl*)
-    (#xFFCD *dsp-dspa*)
-    (#xFFCE *dsp-dsmah*)
-    (#xFFCF *dsp-dsmal*)
-    (#xFFFC (if (> *dsp-mail-count* 0) #x8000 0))
-    (#xFFFD 0)
-    (#xFFFE (logand (ash *dsp-cpu-mail* -16) #xFFFF))
-    (#xFFFF
-     (let ((lo (logand *dsp-cpu-mail* #xFFFF)))
-       (setq *dsp-cpu-mail* (logand *dsp-cpu-mail* #x7FFFFFFF))
-       lo))
-    (t 0)))
+  (if (and (>= a #xFFA0) (<= a #xFFAF))
+      (aref *dsp-ac-coef* (- a #xFFA0))
+      (case a
+        (#xFFCA (dsp-ac-read-dat2))
+        (#xFFC9 *dsp-dscr*)
+        (#xFFCB *dsp-dsbl*)
+        (#xFFCD *dsp-dspa*)
+        (#xFFCE *dsp-dsmah*)
+        (#xFFCF *dsp-dsmal*)
+        (#xFFD1 *dsp-acfmt*)
+        (#xFFD4 (logand (ash *dsp-acsa* -16) #xFFFF))
+        (#xFFD5 (logand *dsp-acsa* #xFFFF))
+        (#xFFD6 (logand (ash *dsp-acea* -16) #xFFFF))
+        (#xFFD7 (logand *dsp-acea* #xFFFF))
+        (#xFFD8 (logand (ash *dsp-acca* -16) #xFFFF))
+        (#xFFD9 (logand *dsp-acca* #xFFFF))
+        (#xFFDA *dsp-acpds*)
+        (#xFFDB *dsp-acyn1*)
+        (#xFFDC *dsp-acyn2*)
+        (#xFFDD (dsp-ac-read-dat))
+        (#xFFFC (if (> *dsp-mail-count* 0) #x8000 0))
+        (#xFFFD 0)
+        (#xFFFE (logand (ash *dsp-cpu-mail* -16) #xFFFF))
+        (#xFFFF
+         (let ((lo (logand *dsp-cpu-mail* #xFFFF)))
+           (setq *dsp-cpu-mail* (logand *dsp-cpu-mail* #x7FFFFFFF))
+           lo))
+        (t 0))))
 
 (defun gcdsp-ifx-write (cpu a v)
-  "DSP hardware register write at #xFxxx (mailboxes, DIRQ, and DMA registers)"
+  "DSP hardware register write at #xFxxx (accelerator, mailboxes, DIRQ, and DMA registers)"
   (declare (type gcdsp cpu) (type (unsigned-byte 16) a v) (ignore cpu))
-  (case a
-    (#xFFC9 (setq *dsp-dscr* v))
-    (#xFFCB (setq *dsp-dsbl* v) (dsp-ifx-dma v))
-    (#xFFCD (setq *dsp-dspa* v))
-    (#xFFCE (setq *dsp-dsmah* v))
-    (#xFFCF (setq *dsp-dsmal* v))
-    (#xFFFB
-     (when (logbitp 0 v)
-       (setq *dspcr* (logior *dspcr* #x80))
-       (dsp-update-interrupts)))
-    (#xFFFC (setq *dsp-out-hi* v))
-    (#xFFFD (dsp-mail-push (logior (ash (the u32 *dsp-out-hi*) 16) (the u32 v)))))
+  (if (and (>= a #xFFA0) (<= a #xFFAF))
+      (setf (aref *dsp-ac-coef* (- a #xFFA0)) v)
+      (case a
+        (#xFFCA (dsp-ac-write-dat v))
+        (#xFFC9 (setq *dsp-dscr* v))
+        (#xFFCB (setq *dsp-dsbl* v) (dsp-ifx-dma v))
+        (#xFFCD (setq *dsp-dspa* v))
+        (#xFFCE (setq *dsp-dsmah* v))
+        (#xFFCF (setq *dsp-dsmal* v))
+        (#xFFD1 (setq *dsp-acfmt* v))
+        (#xFFD4 (setq *dsp-acsa* (logand (logior (ash (the u32 v) 16) (logand *dsp-acsa* #xFFFF)) #x0FFFFFFF)))
+        (#xFFD5 (setq *dsp-acsa* (logand (logior (logandc2 *dsp-acsa* #xFFFF) (the u32 v)) #x0FFFFFFF)))
+        (#xFFD6 (setq *dsp-acea* (logand (logior (ash (the u32 v) 16) (logand *dsp-acea* #xFFFF)) #x0FFFFFFF)))
+        (#xFFD7 (setq *dsp-acea* (logand (logior (logandc2 *dsp-acea* #xFFFF) (the u32 v)) #x0FFFFFFF)))
+        (#xFFD8 (setq *dsp-acca* (logand (logior (ash (the u32 v) 16) (logand *dsp-acca* #xFFFF)) #x0FFFFFFF)))
+        (#xFFD9 (setq *dsp-acca* (logand (logior (logandc2 *dsp-acca* #xFFFF) (the u32 v)) #x0FFFFFFF)))
+        (#xFFDA (setq *dsp-acpds* v))
+        (#xFFDB (setq *dsp-acyn1* v))
+        (#xFFDC (setq *dsp-acyn2* v))
+        (#xFFDD (dsp-ac-write-dat v))
+        (#xFFFB
+         (when (logbitp 0 v)
+           (setq *dspcr* (logior *dspcr* #x80))
+           (dsp-update-interrupts)))
+        (#xFFFC (setq *dsp-out-hi* v))
+        (#xFFFD (dsp-mail-push (logior (ash (the u32 *dsp-out-hi*) 16) (the u32 v))))))
   nil)
 
 (defun dsp-lle-step (budget)
