@@ -453,4 +453,19 @@
        (os.horizon.service::set-list-languages 0 144 18) 0)
 (os.horizon.service::set-firmware-version 0 256)
 
+;; pctl persistent event handles
+(let ((h1 (ask-h *pctl* 1207 '() "pctl GetPinCodeChangedEvent"))
+      (h2 (ask-h *pctl* 1432 '() "pctl GetSynchronizationEvent"))
+      (h3 (ask-h *pctl* 1457 '() "pctl GetPlayTimerEventToRequestSuspension"))
+      (h4 (ask-h *pctl* 1475 '() "pctl GetExtendedPlayTimerEvent"))
+      (h5 (ask-h *pctl* 3001 '() "pctl GetErrorContextChangedEvent")))
+  (check "pctl event handles non-zero"
+         (list (/= h1 0) (/= h2 0) (/= h3 0) (/= h4 0) (/= h5 0))
+         '(t t t t t))
+  (os.horizon.kernel:handle-close h1)
+  (os.horizon.kernel:handle-close h2)
+  (os.horizon.kernel:handle-close h3)
+  (os.horizon.kernel:handle-close h4)
+  (os.horizon.kernel:handle-close h5))
+
 (format t "requests with no body here: ~D, to undeclared commands: ~D~%" *ipc-todo* *ipc-unknown*)

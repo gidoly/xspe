@@ -114,7 +114,7 @@
            (dotimes (i *pctl-pin-len* t)
              (when (/= (wr8 (+ buf i)) (aref *pctl-pin* i)) (return nil))))))
 
-(defmacro pctl-give-event (slot-var)
+(defmacro pctl-give-event (slot-var out-handle)
   (let ((h (gensym "H")))
     `(progn
        (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
@@ -122,7 +122,7 @@
            rc-out-of-handles
            (let ((,h (event-new-handle ,slot-var)))
              (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles ,h))))))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1005 "ConfirmSystemSettingsPermission"
   rc-ok)
@@ -283,9 +283,7 @@
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1207 "GetPinCodeChangedEvent"
   :out-handles ((out-handle0 copy))
-  (let ((h (pctl-give-event *pctl-pin-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (pctl-give-event *pctl-pin-ev* out-handle0))
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1208 "GetPinCode"
   :buffers ((buf0 #xa))
@@ -367,9 +365,7 @@
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1475 "GetExtendedPlayTimerEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (pctl-give-event *pctl-ext-timer-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (pctl-give-event *pctl-ext-timer-ev* out-handle0))
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1501 "SetTimerEventEnabled"
   :args ((in-raw (bytes #x1 1)))
@@ -606,9 +602,7 @@
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 3001 "GetErrorContextChangedEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (pctl-give-event *pctl-err-ctx-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (pctl-give-event *pctl-err-ctx-ev* out-handle0))
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 9401 "GetEvents"
   :args ((in-raw (bytes #x2 2)))
@@ -760,9 +754,7 @@
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1432 "GetSynchronizationEvent"
   :out-handles ((event copy))
-  (let ((h (pctl-give-event *pctl-sync-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq event h) rc-ok))))
+  (pctl-give-event *pctl-sync-ev* event))
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1453 "IsPlayTimerEnabled"
   :outs ((enabled b8))
@@ -771,9 +763,7 @@
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1457 "GetPlayTimerEventToRequestSuspension"
   :out-handles ((event copy))
-  (let ((h (pctl-give-event *pctl-timer-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq event h) rc-ok))))
+  (pctl-give-event *pctl-timer-ev* event))
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1459 "GetPlayTimerRemainingTimeDisplayInfo"
   :outs ((info "nn::pctl::PlayTimerRemainingTimeDisplayInfo"))
