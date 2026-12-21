@@ -51,19 +51,20 @@
 (defun nvn-keep-device (b bytes dev-off)
   "zero the BYTES of B, but keep its device at DEV-OFF"
   (declare (type (unsigned-byte 64) b bytes dev-off))
-  (let ((d (nr64 (+ b dev-off))))
-    (declare (type (unsigned-byte 64) d))
-    (nvn-zero b bytes)
-    (nw64 (+ b dev-off) d))
+  (when (/= b 0)
+    (let ((d (nr64 (+ b dev-off))))
+      (declare (type (unsigned-byte 64) d))
+      (nvn-zero b bytes)
+      (nw64 (+ b dev-off) d)))
   nil)
 
 (defun nvn-acceleration-sizes (size scratch update)
   (declare (type (unsigned-byte 64) size scratch update))
   (when (nvn-say-once 63)
     (say 0 "nvn: an acceleration structure's sizes asked for, and made up: no ray tracing"))
-  (nw64 size #x10000)
-  (nw64 scratch #x10000)
-  (nw64 update #x10000)
+  (when (/= size 0) (nw64 size #x10000))
+  (when (/= scratch 0) (nw64 scratch #x10000))
+  (when (/= update 0) (nw64 update #x10000))
   nil)
 
 ;;; ---- the hooks ------------------------------------------------------------------------------------------------
@@ -76,7 +77,7 @@
   (nvn-uniform-buffer-handle address size))
 (defhook nvn-device-get-timestamp-in-nanoseconds "nvnDeviceGetTimestampInNanoseconds"
   :family device :ret :u64 :args ((d :addr) (counter :addr))
-  (nvn-ns-of-ticks (nr64 (+ counter 8))))
+  (if (= counter 0) 0 (nvn-ns-of-ticks (nr64 (+ counter 8)))))
 (defhook nvn-device-register-fast-clear-color "nvnDeviceRegisterFastClearColor"
   :family device :ret :bool :args ((d :addr) (color :addr) (format :i32))
   1)
@@ -141,17 +142,21 @@
 
 (defhook nvn-event-builder-get-memory-pool "nvnEventBuilderGetMemoryPool"
   :family event :ret :addr :args ((b :addr))
-  (nr64 (+ b +evtb-pool+)))
+  (if (= b 0) 0 (nr64 (+ b +evtb-pool+))))
 (defhook nvn-event-builder-get-memory-offset "nvnEventBuilderGetMemoryOffset"
   :family event :ret :isize :args ((b :addr))
-  (nr64 (+ b +evtb-offset+)))
+  (if (= b 0) 0 (nr64 (+ b +evtb-offset+))))
 (defhook nvn-event-builder-get-storage "nvnEventBuilderGetStorage"
   :family event :ret :addr :args ((b :addr) (offset :addr))
-  (nw64 offset (nr64 (+ b +evtb-offset+)))
-  (nr64 (+ b +evtb-pool+)))
+  (if (= b 0)
+      0
+      (progn
+        (when (/= offset 0)
+          (nw64 offset (nr64 (+ b +evtb-offset+))))
+        (nr64 (+ b +evtb-pool+)))))
 (defhook nvn-event-get-memory-pool "nvnEventGetMemoryPool"
   :family event :ret :addr :args ((e :addr))
-  (nr64 (+ e +evt-pool+)))
+  (if (= e 0) 0 (nr64 (+ e +evt-pool+))))
 (defhook nvn-event-get-memory-offset "nvnEventGetMemoryOffset"
   :family event :ret :isize :args ((e :addr))
-  (nr64 (+ e +evt-offset+)))
+  (if (= e 0) 0 (nr64 (+ e +evt-offset+))))

@@ -11,4 +11,7 @@ ok device message buffer fields: (68719542528 4294967292 256 7)
 ok device message buffer ended: (0 0)
 ok event builder: pool, offset, storage: (T 12288 T 12288)
 ok event: pool, offset: (T 12288)
+ok null counter timestamp returns 0: 0
+ok partial-null accel sizes write only non-null outputs: (65536 0 65536)
+ok event builder/event null getters return 0: (0 0 0 T 0 0)
 [exit 0]
