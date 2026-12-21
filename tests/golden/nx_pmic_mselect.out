@@ -1,0 +1,14 @@
+ok MSELECT_CONFIG_0 reset default is 0
+ok MSELECT_CONFIG_0 R/W preserves configured bits
+ok MSELECT_ERROR_STATUS_0 W1C clears written bits only
+ok soc-reset clears MSELECT_CONFIG_0 and MSELECT_ERROR_STATUS_0
+ok MAX77620 CID4 = 35h with NOACK=0
+ok MAX77620 LDO1 CNFG1/CNFG2 updates POK bit 3
+ok MAX77620 SD0/SD1 writes update STATSD and read back
+ok MAX77620 IRQTOP read-to-clear returns latched bits then 0
+ok MAX77620 ONOFFCNFG1 SFT_RST self-clears and PWR_OFF latches
+ok MAX77621 CPU/GPU CHIPID1=21h CHIPID2=01h with NOACK=0
+ok MAX77621 CPU/GPU VOUT_REG independent R/W
+ok zero unmapped accesses
+nx_pmic_mselect: all passed
+[exit 0]

@@ -182,6 +182,7 @@
 (defparameter *kfuse-keys* (make-array 144 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *fuse* (make-dev))
 (defparameter *bpcache* (make-dev))     ; the BPMP's cache controller
+(defparameter *mselect* (make-dev))     ; T210 MSELECT (5006_0000h..5006_0FFFh)
 (defparameter *gic* (make-gic))
 ;; the master of an access to the APE's window (ape.lisp): 0 the CCPLEX, 1 the ADSP (sys/nx/adsp sets it)
 (declaim (type u32 *ape-master*))
@@ -301,7 +302,7 @@
 (defmacro soc-reset-devices ()
   `(progn ,@(mapcar (lambda (d) `(dev-reset ,d))
                     '(*mc* *emc0* *emc1* *dc* *dsi* *tsec*
-                      *car* *tmr* *rtc* *pmc* *misc* *pinmux* *fuse* *bpcache* *flow* *sb* *sysctr*))))
+                      *car* *tmr* *rtc* *pmc* *misc* *pinmux* *fuse* *bpcache* *mselect* *flow* *sb* *sysctr*))))
 
 (defun soc-reset-core ()
   "reset SoC devices, buses, and timers without clearing the loaded iROM image"
@@ -1550,6 +1551,18 @@
         (t (dev-store *bpcache* off v mask)))
   nil)
 
+(defun mselect-read (off)
+  "T210 MSELECT (5006_0000h..5006_0FFFh): MSELECT_CONFIG_0 (+00h) and MSELECT_ERROR_STATUS_0 (+5Ch) (UNVERIFIED live boot)"
+  (declare (type u32 off))
+  (dev-read *mselect* off))
+
+(defun mselect-write (off v mask)
+  "T210 MSELECT write: MSELECT_ERROR_STATUS_0 (+5Ch) is W1C; MSELECT_CONFIG_0 (+00h) and other offsets are R/W (UNVERIFIED live boot)"
+  (declare (type u32 off v mask))
+  (cond ((= off #x5C) (dev-clear-bits *mselect* #x5C (logand v mask)))
+        (t (dev-store *mselect* off v mask)))
+  nil)
+
 ;; the last 64 device accesses (a repeat of the last one not counted): physical address, value, 1 a write;
 ;; for the reports of a payload gone wrong (SOC-SAY-ACCESSES)
 (declaim (type (simple-array (unsigned-byte 32) (192)) *soc-ring*) (type u32 *soc-ring-n*))
@@ -1740,6 +1753,7 @@
           ((and (>= w #x50040000) (< w #x50041000)) (dev-read *bpcache* (logand w #xFFF)))
           ((and (>= w #x50041000) (< w #x50042000)) (gic-dist-read *gic* *soc-cpu* *soc-ns* (logand w #xFFF)))
           ((and (>= w #x50042000) (< w #x50044000)) (gic-cpu-read *gic* *soc-cpu* *soc-ns* (logand w #x1FFF)))
+          ((and (>= w #x50060000) (< w #x50061000)) (mselect-read (logand w #xFFF)))
           ((and (>= w #x54200000) (< w #x54240000)) (tdc-read *dc* (logand w #x3FFFF)))
           ((and (>= w #x54300000) (< w #x54340000)) (tdsi-read *dsi* (logand w #x3FFFF)))
           ((and (>= w #x54340000) (< w #x54350000)) (soc-media-read 0 (logand w #xFFFF)))
@@ -1802,6 +1816,7 @@
           ((and (>= w #x50040000) (< w #x50041000)) (bpcache-write (logand w #xFFF) v mask))
           ((and (>= w #x50041000) (< w #x50042000)) (gic-dist-write *gic* *soc-cpu* *soc-ns* (logand w #xFFF) v mask))
           ((and (>= w #x50042000) (< w #x50044000)) (gic-cpu-write *gic* *soc-cpu* *soc-ns* (logand w #x1FFF) v mask))
+          ((and (>= w #x50060000) (< w #x50061000)) (mselect-write (logand w #xFFF) v mask))
           ((and (>= w #x54200000) (< w #x54240000))
            (tdc-write *dc* (logand w #x3FFFF) v mask)
            ;; DC_CMD_GENERAL_INCR_SYNCPT: its sync point now, or at a frame (dc.lisp, [T210TRM] 24.5.6)

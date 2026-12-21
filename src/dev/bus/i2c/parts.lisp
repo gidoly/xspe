@@ -19,16 +19,66 @@
 ;;; is; CID4 (5Ch) is the OTP version, 35h on the original Switch's part
 ;;; (max7762x.c checks it before it sets its defaults).
 
+(defconstant +max77620-irqtop+ #x05)
 (defconstant +max77620-statsd+ #x14)
+(defconstant +max77620-sd0+ #x16)
+(defconstant +max77620-sd3+ #x19)
+(defconstant +max77620-ldo0-cfg1+ #x23)
 (defconstant +max77620-ldo0-cfg2+ #x24)
+(defconstant +max77620-ldo8-cfg2+ #x34)
+(defconstant +max77620-onoffcnfg1+ #x41)
 (defconstant +max77620-cid4+ #x5C)
+
+;; Observable MAX77620 ONOFFCNFG1 latches: SFT_RST (bit 7) and PWR_OFF (bit 1) (UNVERIFIED live boot)
+(declaim (type u32 *max77620-sft-rst* *max77620-pwr-off*))
+(defparameter *max77620-sft-rst* 0)
+(defparameter *max77620-pwr-off* 0)
 
 (defun max77620-reset (bus i)
   (declare (type i2c-bus bus) (type u32 i))
+  (setq *max77620-sft-rst* 0 *max77620-pwr-off* 0)
+  (setf (i2c-reg8 bus i +max77620-irqtop+) 0)
   (setf (i2c-reg8 bus i +max77620-statsd+) 0)
   (dotimes (n 9)                                  ; LDO0-LDO8: in regulation
     (setf (i2c-reg8 bus i (+ +max77620-ldo0-cfg2+ (* 2 n))) #x08))
   (setf (i2c-reg8 bus i +max77620-cid4+) #x35)
+  nil)
+
+(defun max77620-written (bus i reg)
+  (declare (type i2c-bus bus) (type u32 i reg))
+  (let ((v (i2c-reg8 bus i reg)))
+    (cond
+      ;; SD0..3 (16h..19h): non-zero voltage clears STATSD bit n (in regulation); 0 sets bit n
+      ((and (>= reg +max77620-sd0+) (<= reg +max77620-sd3+))
+       (let ((bit (ash 1 (- reg +max77620-sd0+)))
+             (st (i2c-reg8 bus i +max77620-statsd+)))
+         (setf (i2c-reg8 bus i +max77620-statsd+)
+               (if (= v 0) (logior st bit) (logand st (lognot bit))))))
+      ;; CNFG1_LDO0..8 (23h + 2n) / CNFG2_LDO0..8 (24h + 2n): update POK (bit 3 in CFG2)
+      ((and (>= reg +max77620-ldo0-cfg1+) (<= reg +max77620-ldo8-cfg2+))
+       (if (= (logand (- reg +max77620-ldo0-cfg1+) 1) 0)
+           (let ((cfg2-reg (+ reg 1))
+                 (cfg2 (i2c-reg8 bus i (+ reg 1))))
+             (setf (i2c-reg8 bus i cfg2-reg)
+                   (if (/= (logand v #xC0) 0)
+                       (logior cfg2 #x08)
+                       (logand cfg2 (lognot #x08)))))
+           (when (/= (logand (i2c-reg8 bus i (- reg 1)) #xC0) 0)
+             (setf (i2c-reg8 bus i reg) (logior v #x08)))))
+      ;; ONOFFCNFG1 (41h): bit 7 SFT_RST (latched & self-clearing), bit 1 PWR_OFF (latched)
+      ((= reg +max77620-onoffcnfg1+)
+       (when (logbitp 7 v)
+         (setq *max77620-sft-rst* 1)
+         (setf (i2c-reg8 bus i +max77620-onoffcnfg1+) (logand v #x7F)))
+       (when (logbitp 1 v)
+         (setq *max77620-pwr-off* 1)))))
+  nil)
+
+(defun max77620-read (bus i reg)
+  (declare (type i2c-bus bus) (type u32 i reg))
+  ;; IRQTOP (05h): read-to-clear
+  (when (= reg +max77620-irqtop+)
+    (setf (i2c-reg8 bus i +max77620-irqtop+) 0))
   nil)
 
 ;;; ---- MAX77620's real-time clock, at its own address --------------------------------------------
@@ -69,11 +119,19 @@
   nil)
 
 ;;; ---- MAX77621: a CPU or GPU regulator ----------------------------------------------------------
-;;; MAX77621: CHIPID1 and CHIPID2 at 04h and 05h ([HEKATE] max7762x.h): no
-;;; driver this model serves checks them, so they read 0.
+;;; MAX77621 registers: VOUT_REG (00h), VOUT_DVS_REG (01h), CONTROL1_REG (02h),
+;;; CONTROL2_REG (03h), CONFIG_REG (04h), CHIPID1_REG (05h = 21h), CHIPID2_REG (06h = 01h)
+;;; (UNVERIFIED live boot).
 
 (defun max77621-reset (bus i)
-  (declare (type i2c-bus bus) (type u32 i) (ignorable bus i))
+  (declare (type i2c-bus bus) (type u32 i))
+  (setf (i2c-reg8 bus i #x00) #xB7                ; VOUT_REG: enabled, default rail voltage
+        (i2c-reg8 bus i #x01) #xB7                ; VOUT_DVS_REG
+        (i2c-reg8 bus i #x02) #x00                ; CONTROL1_REG
+        (i2c-reg8 bus i #x03) #x00                ; CONTROL2_REG
+        (i2c-reg8 bus i #x04) #x00                ; CONFIG_REG
+        (i2c-reg8 bus i #x05) #x21                ; CHIPID1_REG
+        (i2c-reg8 bus i #x06) #x01)               ; CHIPID2_REG
   nil)
 
 ;;; ---- BQ24193: the charger ----------------------------------------------------------------------

@@ -182,6 +182,7 @@
                 b)
               (let ((b (i2c-reg8 bus i reg)))
                 (setf (aref (i2c-ptr bus) i) (ldb (byte 8 0) (+ reg 1)))
+                (i2c-slave-read bus i kind reg)
                 b))))))
 
 (defun i2c-stop (bus)
@@ -193,12 +194,14 @@
 (defun i2c-slave-written (bus i kind reg)
   "register REG of slave I, of KIND, was written: what the part does then"
   (declare (type i2c-bus bus) (type u32 i kind reg))
+  (when (= kind +max77620+) (max77620-written bus i reg))
   (when (= kind +max77620-rtc+) (max77620-rtc-written bus i reg))
   (when (= kind +bm92t36+) (bm92t36-written bus i reg))
   nil)
 
 (defun i2c-slave-read (bus i kind reg)
-  "a wide part's register REG of slave I, of KIND, was read whole: what the part does then"
+  "register REG of slave I, of KIND, was read: what the part does then"
   (declare (type i2c-bus bus) (type u32 i kind reg))
+  (when (= kind +max77620+) (max77620-read bus i reg))
   (when (= kind +bm92t36+) (bm92t36-read bus i reg))
   nil)
