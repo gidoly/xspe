@@ -186,3 +186,22 @@
          '(1 2 2 1))
   (cmd s 201 "CloseAccessPoint")
   (done s))
+
+;; Reused slot must clear per-slot restriction/protocol/policy/filter-count; ldn-reset clears adv-size/reason/found
+(let ((s2 (ldn-new *creator*)))
+  (let ((idx (aref os.horizon.service::*obj-data* (os.horizon.kernel:handle-object s2 os.horizon.kernel:handle-session))))
+    (check "reused ldn slot starts clean"
+           (list (aref os.horizon.service::*ldn-ctrl-restrict* idx)
+                 (aref os.horizon.service::*ldn-protocol* idx)
+                 (aref os.horizon.service::*ldn-accept-policy* idx)
+                 (aref os.horizon.service::*ldn-filter-count* idx))
+           '(0 0 0 0))
+    (setf (aref os.horizon.service::*ldn-adv-size* idx) 16
+          (aref os.horizon.service::*ldn-reason* idx) 3
+          os.horizon.service::*ldn-found* 2)
+    (os.horizon.service::ldn-reset)
+    (check "ldn-reset clears adv-size, reason, found"
+           (list (aref os.horizon.service::*ldn-adv-size* idx)
+                 (aref os.horizon.service::*ldn-reason* idx)
+                 os.horizon.service::*ldn-found*)
+           '(0 0 0))))

@@ -143,4 +143,7 @@ ok: AddAcceptFilterEntry
 ok: tracked restriction, protocol, policy, filter count
 CloseAccessPoint: 0
 Finalize: 0
+CreateUserLocalCommunicationService: 0 handles 58003
+ok: reused ldn slot starts clean
+ok: ldn-reset clears adv-size, reason, found
 [exit 0]

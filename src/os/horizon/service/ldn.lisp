@@ -121,8 +121,9 @@
     (ldn-forget s)
     (setf (aref *ldn-used* s) 0 (aref *ldn-state* s) ldn-none (aref *ldn-host* s) 0 (aref *ldn-connecting* s) 0
           (aref *ldn-accept-policy* s) 0 (aref *ldn-filter-count* s) 0
-          (aref *ldn-ctrl-restrict* s) 0 (aref *ldn-protocol* s) 0))
-  (setq *ldn-said-connect* 0 *ldn-proc-pid* 0)
+          (aref *ldn-ctrl-restrict* s) 0 (aref *ldn-protocol* s) 0
+          (aref *ldn-adv-size* s) 0 (aref *ldn-reason* s) 0))
+  (setq *ldn-said-connect* 0 *ldn-proc-pid* 0 *ldn-found* 0)
   nil)
 
 (defun ldn-teardown (s)
@@ -414,7 +415,9 @@
                     (progn (event-unref e) rc-out-of-handles)
                     (progn (setf (aref *obj-data* o) s (aref *ldn-used* s) 1 (aref *ldn-state* s) ldn-none
                                  (aref *ldn-host* s) 0 (aref *ldn-ev* s) e (aref *ldn-reason* s) 0
-                                 (aref *ldn-adv-size* s) 0)
+                                 (aref *ldn-adv-size* s) 0 (aref *ldn-connecting* s) 0
+                                 (aref *ldn-accept-policy* s) 0 (aref *ldn-filter-count* s) 0
+                                 (aref *ldn-ctrl-restrict* s) 0 (aref *ldn-protocol* s) 0)
                            (dotimes (i ldn-advertise-max) (setf (aref *ldn-adv* (+ (* s ldn-advertise-max) i)) 0))
                            (setq service (+ o 1))
                            rc-ok))))))))
@@ -565,16 +568,18 @@
     (declare (type (unsigned-byte 32) s))
     (cond ((> data-size ldn-advertise-max) rc-ldn-advertise-too-large)
           ((= (aref *ldn-state* s) ldn-none) rc-ldn-invalid-state)
-          (t (dotimes (i ldn-advertise-max)
-               (setf (aref *ldn-adv* (+ (* s ldn-advertise-max) i))
-                     (if (and (/= data 0) (< i data-size)) (wr8 (+ data i)) 0)))
-             (setf (aref *ldn-adv-size* s) data-size)
-             (when (= (aref *ldn-host* s) 1)
+          (t (let ((sz (if (= data 0) 0 (ldb (byte 32 0) data-size))))
+               (declare (type (unsigned-byte 32) sz))
                (dotimes (i ldn-advertise-max)
-                 (ldn-net-put s (+ ldn-i-advertise i) 1 (aref *ldn-adv* (+ (* s ldn-advertise-max) i))))
-               (ldn-net-put s ldn-i-advertise-size 2 data-size)
-               (ldn-lan-sync s))
-             rc-ok))))
+                 (setf (aref *ldn-adv* (+ (* s ldn-advertise-max) i))
+                       (if (< i sz) (wr8 (+ data i)) 0)))
+               (setf (aref *ldn-adv-size* s) sz)
+               (when (= (aref *ldn-host* s) 1)
+                 (dotimes (i ldn-advertise-max)
+                   (ldn-net-put s (+ ldn-i-advertise i) 1 (aref *ldn-adv* (+ (* s ldn-advertise-max) i))))
+                 (ldn-net-put s ldn-i-advertise-size 2 sz)
+                 (ldn-lan-sync s))
+               rc-ok)))))
 
 (defipc-command "nn::ldn::detail::IUserLocalCommunicationService" 207 "SetStationAcceptPolicy"
   :args ((policy u8))
