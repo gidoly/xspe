@@ -75,7 +75,6 @@
                *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-ahbprot* *hw-aipprot* *hw-gpiob-ext-in*
                *hw-clocks* *hw-resets* *hw-compat*
                *hw-aes-ctrl* *hw-aes-src* *hw-aes-dst*
-               *hw-aes-key-pos* *hw-aes-iv-pos*
                *hw-sha-ctrl* *hw-sha-src*
                *ipc-requests* *ios-said*
                *ipc-reply-head* *ipc-reply-tail* *ipc-reply-count*
@@ -107,8 +106,6 @@
 (defparameter *hw-aes-ctrl* 0)
 (defparameter *hw-aes-src* 0)
 (defparameter *hw-aes-dst* 0)
-(defparameter *hw-aes-key-pos* 0)
-(defparameter *hw-aes-iv-pos* 0)
 (defparameter *hw-sha-ctrl* 0)
 (defparameter *hw-sha-src* 0)
 (defparameter *hw-aes-key* (make-array 16 :element-type 'u8 :initial-element 0))
@@ -189,7 +186,6 @@
         *hw-ahbprot* #xFFFFFFFF *hw-aipprot* 0 *hw-gpiob-ext-in* 0
         *hw-clocks* 0 *hw-resets* #xFFFFFFFF *hw-compat* 0
         *hw-aes-ctrl* 0 *hw-aes-src* 0 *hw-aes-dst* 0
-        *hw-aes-key-pos* 0 *hw-aes-iv-pos* 0
         *hw-sha-ctrl* 0 *hw-sha-src* 0
         *ipc-requests* 0 *ios-said* 0
         *ipc-reply-head* 0 *ipc-reply-tail* 0 *ipc-reply-count* 0
@@ -647,6 +643,17 @@
 
 ;;; ---- Hollywood MMIO registers (0D000000h / 0D800000h) ----------------------------------------
 
+(defun hw-aes-fifo-push (arr v)
+  "shift 16-byte AES KEY/IV FIFO left by 4 bytes and append big-endian u32 V"
+  (declare (type (simple-array u8 (16)) arr) (type u32 v))
+  (dotimes (i 12)
+    (setf (aref arr i) (aref arr (+ i 4))))
+  (setf (aref arr 12) (logand (ash v -24) #xFF)
+        (aref arr 13) (logand (ash v -16) #xFF)
+        (aref arr 14) (logand (ash v -8) #xFF)
+        (aref arr 15) (logand v #xFF))
+  nil)
+
 (defun hw-read32 (off)
   "read 32-bit Hollywood register at offset OFF (00000h-00FFCh, 20000h-20FFCh AES, 30000h-30FFCh SHA)"
   (declare (type u32 off))
@@ -783,22 +790,8 @@
              (hw-update-irqs))))
         ((= off #x20004) (setq *hw-aes-src* v))
         ((= off #x20008) (setq *hw-aes-dst* v))
-        ((= off #x2000C)
-         (let ((base (ash *hw-aes-key-pos* 2)))
-           (declare (type u32 base))
-           (setf (aref *hw-aes-key* base) (logand (ash v -24) #xFF)
-                 (aref *hw-aes-key* (+ base 1)) (logand (ash v -16) #xFF)
-                 (aref *hw-aes-key* (+ base 2)) (logand (ash v -8) #xFF)
-                 (aref *hw-aes-key* (+ base 3)) (logand v #xFF))
-           (setq *hw-aes-key-pos* (logand (+ *hw-aes-key-pos* 1) 3))))
-        ((= off #x20010)
-         (let ((base (ash *hw-aes-iv-pos* 2)))
-           (declare (type u32 base))
-           (setf (aref *hw-aes-iv* base) (logand (ash v -24) #xFF)
-                 (aref *hw-aes-iv* (+ base 1)) (logand (ash v -16) #xFF)
-                 (aref *hw-aes-iv* (+ base 2)) (logand (ash v -8) #xFF)
-                 (aref *hw-aes-iv* (+ base 3)) (logand v #xFF))
-           (setq *hw-aes-iv-pos* (logand (+ *hw-aes-iv-pos* 1) 3))))
+        ((= off #x2000C) (hw-aes-fifo-push *hw-aes-key* v))
+        ((= off #x20010) (hw-aes-fifo-push *hw-aes-iv* v))
         ((and (>= off #x20014) (<= off #x2001C)) nil)
         ;; Minimal SHA MMIO window (0D030000h-0D03001Ch; UNVERIFIED live)
         ((= off #x30000)
