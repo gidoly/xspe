@@ -1,0 +1,22 @@
+init: csr=0804 in=00000000 out=00000000 pi=00010000 dsp=0
+mb-in-hi: 80540000 sent=0
+dsp: the mail 00544348 goes to no microcode (the DSP's are not run): taken at once, each counted
+mb-in-lo: 00544348 sent=1
+mb-in-2: 4DD10000 sent=2
+mb-out-halt: csr=0404 out=00000000
+mb-out-hi: 8054 8054 lo=4348 after=00544348
+ar-busy: pre=0200 kept=0200 dsp=0
+ar-masked: csr=0020 pi=00010000 dsp=0
+ar-en: csr=0060 pi=00010040 dsp=1
+ar-clr: csr=0040 pi=00010000 dsp=0
+ar-back: data=DEADBEEF csr=0060 dsp=1
+dspint-masked: csr=0080 dsp=0
+dspint-en: csr=0180 dsp=1
+w1c-aid: csr=01A0 dsp=1
+w1c-dsp: csr=0120 dsp=0
+ar-reen: csr=0060 dsp=1
+ar-reclr: csr=0040 dsp=0
+aid-gate: off=0 on=1 latched=0008 off2=0 clr=0000 dsp=0
+res: csr=0000 dsp=0
+err: unmapped=0 unknown=0
+[exit 0]

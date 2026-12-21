@@ -1,0 +1,110 @@
+;;;; dsp_mb.lisp - Shared GC/Wii DSP mailboxes (IN/OUT hi/lo) and DSP_CSR ARINT/DSPINT/AIDINT W1C & PI IRQ gating.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; UNVERIFIED against live games.
+
+(in-package :sys.gc)
+
+(defun r16 (pa) (gc-read16 pa))
+(defun w16 (pa v) (gc-write16 pa v))
+(defun r32 (pa) (gc-read32 pa))
+(defun w32 (pa v) (gc-write32 pa v))
+(defun pass (cycles) (setq *now* (+ *now* cycles)) (run-events))
+(defun pi-dsp () (ldb (byte 1 6) (r32 #x0C003000)))
+
+(gc-reset)
+(w32 #x0C003000 #xFFFFFFFF)
+
+;; Reset state: DSPCR has HALT (bit 2) and DSPInit (bit 11); mailboxes empty; PI DSP line low
+(format t "init: csr=~4,'0X in=~4,'0X~4,'0X out=~4,'0X~4,'0X pi=~8,'0X dsp=~D~%"
+        (r16 #x0C00500A) (r16 #x0C005000) (r16 #x0C005002)
+        (r16 #x0C005004) (r16 #x0C005006) (r32 #x0C003000) (pi-dsp))
+
+;; CPU -> DSP mailbox (00 hi / 02 lo): hi write latches bit 15; lo write sends mail and clears bit 15
+(w16 #x0C005000 #x8054)
+(format t "mb-in-hi: ~4,'0X~4,'0X sent=~D~%"
+        (r16 #x0C005000) (r16 #x0C005002) *dsp-mails-sent*)
+(w16 #x0C005002 #x4348)
+(format t "mb-in-lo: ~4,'0X~4,'0X sent=~D~%"
+        (r16 #x0C005000) (r16 #x0C005002) *dsp-mails-sent*)
+
+;; Second CPU -> DSP mail is counted without repeating the diagnostic message
+(w16 #x0C005000 #xCDD1)
+(w16 #x0C005002 #x0000)
+(format t "mb-in-2: ~4,'0X~4,'0X sent=~D~%"
+        (r16 #x0C005000) (r16 #x0C005002) *dsp-mails-sent*)
+
+;; DSP -> CPU mailbox (04 hi / 06 lo): DSPInit 1->0 while HALT=1 sets DSPInitCode and holds mail
+(w16 #x0C00500A #x0004)
+(format t "mb-out-halt: csr=~4,'0X out=~4,'0X~4,'0X~%"
+        (r16 #x0C00500A) (r16 #x0C005004) (r16 #x0C005006))
+
+;; Clearing HALT delivers #x80544348; hi read preserves bit 15; lo read clears bit 15
+(w16 #x0C00500A #x0000)
+(format t "mb-out-hi: ~4,'0X ~4,'0X lo=~4,'0X after=~4,'0X~4,'0X~%"
+        (r16 #x0C005004) (r16 #x0C005004) (r16 #x0C005006)
+        (r16 #x0C005004) (r16 #x0C005006))
+
+;; ARDMA completion raises ARINT (bit 5), busy bit 9 is read-only, ARINTMSK (bit 6) gates PI +int-dsp+
+(mem-write 32 #x1000 #xDEADBEEF)
+(w32 #x0C005020 #x1000)
+(w32 #x0C005024 #x0200)
+(w32 #x0C005028 32)
+(let ((busy-pre (r16 #x0C00500A)))
+  (w16 #x0C00500A #x0000)
+  (format t "ar-busy: pre=~4,'0X kept=~4,'0X dsp=~D~%"
+          busy-pre (r16 #x0C00500A) (pi-dsp)))
+(pass 32)
+(format t "ar-masked: csr=~4,'0X pi=~8,'0X dsp=~D~%"
+        (r16 #x0C00500A) (r32 #x0C003000) (pi-dsp))
+(w16 #x0C00500A #x0040)
+(format t "ar-en: csr=~4,'0X pi=~8,'0X dsp=~D~%"
+        (r16 #x0C00500A) (r32 #x0C003000) (pi-dsp))
+(w16 #x0C00500A #x0060)
+(format t "ar-clr: csr=~4,'0X pi=~8,'0X dsp=~D~%"
+        (r16 #x0C00500A) (r32 #x0C003000) (pi-dsp))
+
+;; Reverse ARDMA (ARAM -> MEM1) round-trips data and raises ARINT with ARINTMSK still enabled
+(w32 #x0C005020 #x1040)
+(w32 #x0C005024 #x0200)
+(w32 #x0C005028 (logior #x80000000 32))
+(pass 32)
+(format t "ar-back: data=~8,'0X csr=~4,'0X dsp=~D~%"
+        (mem-read 32 #x1040) (r16 #x0C00500A) (pi-dsp))
+(w16 #x0C00500A #x0020)
+
+;; Independent W1C & mask gating for DSPINT (7/8), ARINT (5/6), and AIDINT (3/4)
+(setq *dspcr* (logior *dspcr* #x0080))
+(dsp-update-interrupts)
+(format t "dspint-masked: csr=~4,'0X dsp=~D~%" (r16 #x0C00500A) (pi-dsp))
+(w16 #x0C00500A #x0100)
+(format t "dspint-en: csr=~4,'0X dsp=~D~%" (r16 #x0C00500A) (pi-dsp))
+(setq *dspcr* (logior *dspcr* #x0028))
+(dsp-update-interrupts)
+(w16 #x0C00500A #x0108)
+(format t "w1c-aid: csr=~4,'0X dsp=~D~%" (r16 #x0C00500A) (pi-dsp))
+(w16 #x0C00500A #x0180)
+(format t "w1c-dsp: csr=~4,'0X dsp=~D~%" (r16 #x0C00500A) (pi-dsp))
+(w16 #x0C00500A #x0040)
+(format t "ar-reen: csr=~4,'0X dsp=~D~%" (r16 #x0C00500A) (pi-dsp))
+(w16 #x0C00500A #x0060)
+(format t "ar-reclr: csr=~4,'0X dsp=~D~%" (r16 #x0C00500A) (pi-dsp))
+
+;; AIDINT (3/4) gating and RES (bit 0) self-clear
+(setq *dspcr* (logior *dspcr* #x0008))
+(dsp-update-interrupts)
+(w16 #x0C00500A #x0000)
+(let ((m-off (pi-dsp)))
+  (w16 #x0C00500A #x0010)
+  (let ((m-on (pi-dsp)))
+    (w16 #x0C00500A #x0000)
+    (let ((latched (r16 #x0C00500A))
+          (m-off2 (pi-dsp)))
+      (w16 #x0C00500A #x0008)
+      (format t "aid-gate: off=~D on=~D latched=~4,'0X off2=~D clr=~4,'0X dsp=~D~%"
+              m-off m-on latched m-off2 (r16 #x0C00500A) (pi-dsp)))))
+
+(w16 #x0C00500A #x0001)
+(format t "res: csr=~4,'0X dsp=~D~%" (r16 #x0C00500A) (pi-dsp))
+
+;; Verify no unmapped or unknown I/O accesses
+(format t "err: unmapped=~D unknown=~D~%" *gc-unmapped* *io-unknown-count*)
