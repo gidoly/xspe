@@ -22,6 +22,8 @@
    #:io-read #:io-write #:*hid-pad*
    #:tmio-reset #:tmio-read #:tmio-write #:tmio-nand-clear #:tmio-nand-write-byte
    #:tmio-load-nand #:tmio-load-nand-file #:*tmio-nand-len*
+   #:tmio-sd-clear #:tmio-sd-write-byte #:tmio-load-sd #:tmio-load-sd-file
+   #:tmio-sd-set-inserted #:*tmio-sd-len* #:*tmio-sd-inserted*
    #:lle-io-read #:lle-io-write #:lle-read8 #:lle-read16 #:lle-read32
    #:lle-write8 #:lle-write16 #:lle-write32
    ;; Boot & Execution Loop
