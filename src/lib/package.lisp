@@ -23,6 +23,21 @@
     ;; a machine's event slots (sched.lisp), its picture's hash and show (picture.lisp)
     #:define-event-slots #:run-until-frame-end #:run-frames #:run-slice #:define-picture-hash #:define-picture-show #:picture-frame-end
     #:picture-hash-rgba8-span #:picture-blit-rgba8 #:picture-blit-rgb565-rgba8 #:picture-blit-rgba5551-rgba8
+    ;; arch-neutral periodic runtime profiling counters (prof.lisp)
+    #:+prof-max-sites+ #:+prof-max-skip-reasons+ #:+prof-max-wait-callers+ #:+prof-max-phases+
+    #:+prof-default-interval+ #:+prof-default-slow-ns+
+    #:*prof-enabled* #:*prof-frames* #:*prof-win-frames* #:*prof-frame-ns-n*
+    #:*prof-frame-ns-sum* #:*prof-frame-ns-min* #:*prof-frame-ns-max*
+    #:*prof-slow-frames* #:*prof-slow-thresh-ns* #:*prof-last-present-ns*
+    #:*prof-finishes* #:*prof-finish-ns* #:*prof-finish-site-n* #:*prof-finish-site-ns*
+    #:*prof-dispatches* #:*prof-dispatch-batches* #:*prof-dispatch-wait-ns* #:*prof-dispatch-skipped*
+    #:*prof-uploads* #:*prof-upload-bytes*
+    #:*prof-waits* #:*prof-wait-ns* #:*prof-wait-caller-n* #:*prof-wait-caller-ns*
+    #:*prof-phase-n* #:*prof-phase-ns*
+    #:prof-reset-window #:prof-reset #:prof-enable
+    #:prof-record-finish #:prof-record-dispatch #:prof-record-dispatch-skip
+    #:prof-record-upload #:prof-record-wait #:prof-record-phase
+    #:prof-write-ms #:prof-report #:prof-present
     ;; structs in guest memory (gstruct.lisp)
     #:define-guest-struct #:guest-sizeof #:guest-offset #:guest-ref #:guest-set
     ;; host files, the console, the command line (hosts.lisp)

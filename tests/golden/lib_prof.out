@@ -1,0 +1,18 @@
+disabled: frames=0 finishes=0 dispatches=0 uploads=0 waits=0
+prof: 3 frames (avg 20.50 ms, min 16.00 ms, max 25.00 ms, 1 slow >20ms)
+prof: 3 finishes (5.25 ms) | 10 dispatches in 2 batches (0.50 ms wait, 3 skipped)
+prof: 2 uploads (81920 bytes) | 2 waits (2.50 ms)
+prof:   finish site 0: 2 (2.00 ms)
+prof:   finish site 2: 1 (3.25 ms)
+prof:   dispatch skip 1: 2
+prof:   dispatch skip 5: 1
+prof:   wait caller 1: 1 (2.00 ms)
+prof:   wait caller 3: 1 (0.50 ms)
+prof:   phase 0: 1 (1.20 ms)
+prof:   phase 4: 1 (0.85 ms)
+after-reset: total=3 win=0 finishes=0 uploads=0 waits=0
+prof: 1 frames (avg 10.50 ms, min 10.50 ms, max 10.50 ms, 0 slow >20ms)
+prof: 1 finishes (2.00 ms) | 0 dispatches in 0 batches (0.00 ms wait, 0 skipped)
+prof: 0 uploads (0 bytes) | 0 waits (0.00 ms)
+prof:   finish site 2: 1 (2.00 ms)
+[exit 0]
