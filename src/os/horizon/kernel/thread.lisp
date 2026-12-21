@@ -519,6 +519,7 @@
   "SLOT runs: its registers are set when it first does"
   (declare (type (unsigned-byte 32) slot))
   (setf (aref *thr-state* slot) thread-ready (aref *thr-fresh* slot) 1)
+  (sched-spawn-arm)
   (when (< (aref *thr-prio* slot) (aref *thr-prio* *thr-current*))
     (setq *sched-switch* 1)))
 

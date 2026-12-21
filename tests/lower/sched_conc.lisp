@@ -35,9 +35,27 @@
   (sc-check (> (ccrt-spin-turn-ns *sched-conc-table*) 0) 101)
   (sc-check (> (ccrt-mwait-turn-ns *sched-conc-table*) 0) 102)
   (sc-check (= *sched-conc-lock-mode* +cc-lock-weak-cas+) 103)
-  (sc-check (= (sched-conc-try-weak-p) 1) 104)
+  (sc-check (= (sched-conc-try-weak-p 0) 1) 104)
+  (sc-check (= (sched-conc-lock-mode 0) +cc-lock-weak-cas+) 106)
   (sched-conc-calibrate)
   (sc-check (= *sched-conc-calibrated* 1) 105)
+
+  ;; 1b. O(1) *sched-spawn-pending*: starts armed, clears on sched-host-spawn, re-arms on sched-spawn-arm/sched-resume
+  (host-sched-lock)
+  (sc-check (= *sched-spawn-pending* 1) 110)
+  (sched-host-spawn)
+  (sc-check (= *sched-spawn-pending* 0) 111)
+  (sched-spawn-arm)
+  (sc-check (= *sched-spawn-pending* 1) 112)
+  (sched-host-spawn)
+  (sc-check (= *sched-spawn-pending* 0) 113)
+  (setf (aref *thr-state* 0) thread-waiting (aref *thr-host* 0) 0)
+  (sched-resume 0)
+  (sc-check (= *sched-spawn-pending* 1) 114)
+  (setf (aref *thr-state* 0) thread-free)
+  (sched-host-spawn)
+  (sc-check (= *sched-spawn-pending* 0) 115)
+  (host-sched-unlock)
 
   ;; Pin deterministic desktop-like kernel/handoff prices after calibration check so policy assertions
   ;; are host-jitter-independent across machines
@@ -100,34 +118,37 @@
     (sc-check (> (sched-conc-sync-spin-budget 3) 0) 209)
     (setf (ccrt-mwait-turn-ns *sched-conc-table*) saved-mwait))
 
-  ;; 3. Adaptive weak-CAS -> strong-futex under heavy contention + periodic re-probe + recovery
+  ;; 3. Adaptive weak-CAS -> strong-futex under heavy contention + periodic re-probe + recovery + per-slot isolation
   (dotimes (_ 6)
-    (sched-conc-observe-lock-turn 4 0 2))
-  (sc-check (= *sched-conc-lock-mode* +cc-lock-weak-cas+) 301)
+    (sched-conc-observe-lock-turn 0 4 0 2))
+  (sc-check (= (sched-conc-lock-mode 0) +cc-lock-weak-cas+) 301)
   (sc-check (= *sched-conc-weak-hits* 24) 302)
 
-  ;; Heavy contention storm (32 waiters upgrading every turn) flips solver to strong-futex
+  ;; Heavy contention storm on slot 0 (32 waiters upgrading every turn) flips slot 0 to strong-futex
+  ;; while uncontended slot 1 stays on weak-CAS
   (dotimes (_ 16)
-    (sched-conc-observe-lock-turn 0 1 32))
-  (sc-check (= *sched-conc-lock-mode* +cc-lock-futex-strong+) 303)
+    (sched-conc-observe-lock-turn 0 0 1 32))
+  (sc-check (= (sched-conc-lock-mode 0) +cc-lock-futex-strong+) 303)
   (sc-check (= *sched-conc-weak-upgrades* 16) 304)
+  (sc-check (= (sched-conc-lock-mode 1) +cc-lock-weak-cas+) 310)
+  (sc-check (= (sched-conc-try-weak-p 1) 1) 311)
 
-  ;; Under strong-futex, 63 turns bypass weak-CAS directly to the lock, 64th turn re-probes
+  ;; Under strong-futex, slot 0 bypasses 63 turns directly to the lock, 64th turn re-probes
   (let ((bypasses 0) (reprobed 0))
     (declare (type (unsigned-byte 32) bypasses reprobed))
     (dotimes (_ 64)
-      (if (= (sched-conc-try-weak-p) 0)
+      (if (= (sched-conc-try-weak-p 0) 0)
           (setq bypasses (+ bypasses 1))
           (setq reprobed (+ reprobed 1))))
     (sc-check (= bypasses 63) 305)
     (sc-check (= reprobed 1) 306)
     (sc-check (= *sched-conc-weak-bypasses* 63) 307))
 
-  ;; Contention subsides -> re-probe observes uncontended weak hits and recovers back to weak-CAS
+  ;; Contention subsides on slot 0 -> re-probe observes uncontended weak hits and recovers back to weak-CAS
   (dotimes (_ 24)
-    (sched-conc-observe-lock-turn 4 0 2))
-  (sc-check (= *sched-conc-lock-mode* +cc-lock-weak-cas+) 308)
-  (sc-check (= (sched-conc-try-weak-p) 1) 309)
+    (sched-conc-observe-lock-turn 0 4 0 2))
+  (sc-check (= (sched-conc-lock-mode 0) +cc-lock-weak-cas+) 308)
+  (sc-check (= (sched-conc-try-weak-p 0) 1) 309)
 
   ;; 4. Heterogeneous 3-tier cluster placement & M:N hybrid execution resolution + deterministic invariant
   (setf (ccrt-nclusters *sched-conc-table*) 0

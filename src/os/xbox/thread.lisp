@@ -140,6 +140,7 @@
   (dotimes (i thread-max) (xs-tls-reset i))
   (setf (aref *thr-state* 0) thread-ready (aref *thr-fresh* 0) 0 (aref *thr-mask* 0) 1
         (aref *xt-id* 0) +main-thread-id+ (aref *xt-teb* 0) +teb-base+)
+  (sched-spawn-arm)
   nil)
 
 (defun xbox-run (max)
@@ -305,6 +306,7 @@
                          (aref *thr-wait* slot) wait-none (aref *thr-prio* slot) 0 (aref *thr-core* slot) 0
                          (aref *thr-mask* slot) 1 (aref *thr-stamp* slot) 0 (aref *thr-mark* slot) 0
                          (aref *thr-wobj* slot) 0 (aref *thr-deadline* slot) no-deadline)
+                   (sched-spawn-arm)
                    (when (/= tid 0) (mem-write 32 tid id :le))
                    h)))))))
 

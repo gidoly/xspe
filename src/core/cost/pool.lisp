@@ -54,7 +54,11 @@
     ;; AMD Ryzen 5 7500F (Zen 4, 6 cores / 12 threads), Linux 6.18.60, clang 23.1.6, 2026-12-14:
     ;; idle, clock 5.20 cycles/ns (median of 3x9 runs: start 51746, item 44.3, call 6.0)
     ("ZNVER4" :threads 12 :start 51746 :item 44 :call 6
-     :machine "Ryzen 5 7500F, Linux 6.18.60, clang 23.1.6, tools/ctil/tests/poolbench.c 2026-12-14"))
+     :machine "Ryzen 5 7500F, Linux 6.18.60, clang 23.1.6, tools/ctil/tests/poolbench.c 2026-12-14")
+    ;; Generic CPU cost model (src/core/cost/generic.lisp): independent medians across the
+    ;; 7 measured entries above (:threads 12, :start 69296, :item 44, :call 5).
+    ("GENERIC-CPU" :threads 12 :start 69296 :item 44 :call 5
+     :machine "median of measured entries in *pool-costs* (generic.lisp methodology)"))
   "(model :threads W :start S :item I :call C :machine TEXT) for each cost model measured; the
    file's header says what each is and how it was measured")
 

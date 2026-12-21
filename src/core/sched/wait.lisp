@@ -53,6 +53,8 @@
   (setf (aref *thr-state* slot) thread-ready
         (aref *thr-wait* slot) wait-none
         (aref *thr-deadline* slot) no-deadline)
+  (when (= (aref *thr-host* slot) 0)
+    (setq *sched-spawn-pending* 1))
   (sched-signal slot)
   nil)
 
@@ -82,6 +84,8 @@
   (setf (aref *thr-state* slot) thread-ready
         (aref *thr-wait* slot) wait-none
         (aref *thr-deadline* slot) no-deadline)
+  (when (= (aref *thr-host* slot) 0)
+    (setq *sched-spawn-pending* 1))
   ;; a woken thread of higher priority preempts the running one
   (when (< (aref *thr-prio* slot) (aref *thr-prio* *thr-current*))
     (setq *sched-switch* 1))

@@ -96,15 +96,25 @@
         (setq least (min least mismatch))))
     (= least 0)))
 
+(defun sched-spawn-arm ()
+  "Mark that a thread became ready and may need a host thread started."
+  (setq *sched-spawn-pending* 1)
+  nil)
+
 (defun sched-host-spawn ()
   "start a host thread for each ready thread and unit that has none (the lock held)"
-  ;; Most calls leave all runnable threads on their existing hosts. Keep
-  ;; the ordered start loop for new threads and retries after a failed start.
-  (when (sched-host-start-needed-p)
-    (dotimes (i thread-max)
-      (when (and (= (aref *thr-host* i) 0) (= (aref *thr-state* i) thread-ready))
-        (when (>= (host-sched-start i) 0)
-          (setf (aref *thr-host* i) 1)))))
+  ;; Most calls leave all runnable threads on their existing hosts. Fast-skip the
+  ;; 256-slot scan unless a thread became ready or a prior start failed.
+  (when (/= *sched-spawn-pending* 0)
+    (let ((still 0))
+      (declare (type (unsigned-byte 32) still))
+      (when (sched-host-start-needed-p)
+        (dotimes (i thread-max)
+          (when (and (= (aref *thr-host* i) 0) (= (aref *thr-state* i) thread-ready))
+            (if (>= (host-sched-start i) 0)
+                (setf (aref *thr-host* i) 1)
+                (setq still 1)))))
+      (setq *sched-spawn-pending* still)))
   (os-units-dispatch)
   (dotimes (u unit-max)
     (when (and (= (aref *unit-host* u) 0) (os-unit-ready-p u))
@@ -543,7 +553,7 @@
                    (setf (aref *thr-fresh* slot) 0)
                    (os-setup slot))
                  (setf (aref *thr-weak-ok* slot) 0
-                       (aref *thr-conc-weak* slot) (sched-conc-try-weak-p))
+                       (aref *thr-conc-weak* slot) (sched-conc-try-weak-p slot))
                  (setq *sched-unlocked* (+ *sched-unlocked* 1))
                  (host-sched-unlock)
                  (let ((n (sched-host-run slot)))
@@ -558,7 +568,7 @@
                    (declare (type (unsigned-byte 32) wok wup))
                    (when (or (> wok 0) (/= wup 0))
                      (setf (aref *thr-weak-ok* slot) 0)
-                     (sched-conc-observe-lock-turn wok wup (max 1 (+ *sched-unlocked* 1)))))
+                     (sched-conc-observe-lock-turn slot wok wup (max 1 (+ *sched-unlocked* 1)))))
                  (cond ((sched-weak-held-p slot)
                         ;; that call is done (sched-host-weak counted it): what follows any call
                         (setf (aref *thr-weak* slot) 0)
@@ -601,7 +611,8 @@
   ;; Calibrate OS sleep lateness once outside the machine lock so worker threads never stall on it.
   (sched-conc-calibrate)
   (host-sched-lock)
-  (setq *sched-stop* sched-stop-running *sched-stop-slot* 0 *sched-ran* 0 *sched-idle* 0)
+  (setq *sched-stop* sched-stop-running *sched-stop-slot* 0 *sched-ran* 0 *sched-idle* 0
+        *sched-spawn-pending* 1)
   (host-sched-broadcast)                  ; the threads a previous stop put to sleep go on
   (loop
     (when (os-exit-p)

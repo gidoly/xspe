@@ -189,6 +189,7 @@
   (setf (aref *thr-state* 0) thread-ready (aref *thr-entry* 0) entry
         (aref *thr-stack* 0) stack (aref *thr-stack-size* 0) stack-size
         (aref *thr-prio* 0) prio (aref *thr-join* 0) join-detached)
+  (sched-spawn-arm)
   (setq *thr-created* 1 *sched-adopt* 1)
   (ppu-thread-current-id))
 
@@ -362,6 +363,7 @@
           (t
            ;; the scheduler sets the registers up when it first runs it
            (setf (aref *thr-state* slot) thread-ready (aref *thr-fresh* slot) 1)
+           (sched-spawn-arm)
            (thread-log slot "started")
            (when (< (aref *thr-prio* slot) (aref *thr-prio* *thr-current*))
              (setq *sched-switch* 1))

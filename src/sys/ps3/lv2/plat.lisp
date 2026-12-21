@@ -92,6 +92,7 @@
                       (aref *thr-stack-size* slot) handler-stack-size
                       (aref *thr-exit* slot) 0
                       (aref *thr-stamp* slot) 0)
+                (sched-spawn-arm)
                 (thread-log slot "handler starts")
                 slot))))))
 

@@ -38,6 +38,7 @@
     #:*sched-until* #:sched-stop-thread #:sched-reset #:sched-expire #:sched-next-deadline #:sched-budget #:sched-slice
     #:sched-loop #:sched-host-mode-p #:*sched-host* #:sched-unit-wake #:sched-unit-locked #:sched-stop-world
     #:sched-resume-world #:*thr-held-core* #:sched-host-quantum #:sched-host-spawn
+    #:*sched-spawn-pending* #:sched-spawn-arm
     #:sched-host-need-yield-p #:sched-host-unlock-step #:sched-host-relock-step #:sched-host-yield-wait
     ;; the host's threads (hosts.lisp)
     #:host-sched-usec #:host-sched-lock #:host-sched-unlock #:host-sched-self #:host-sched-held
@@ -47,6 +48,7 @@
     #:+sched-conc-kinds-max+ #:+sched-conc-lock-slot+
     #:*sched-conc-table* #:*sched-conc-state* #:*sched-conc-calibrated*
     #:*sched-conc-exec-packed* #:*sched-conc-lock-mode*
+    #:*sched-conc-slot-lock-mode* #:*sched-conc-slot-weak-probe*
     #:*sched-conc-spin-hits* #:*sched-conc-futex-sleeps*
     #:*sched-conc-weak-hits* #:*sched-conc-weak-upgrades* #:*sched-conc-weak-bypasses* #:*sched-conc-pinned*
     #:sched-conc-reset #:sched-conc-calibrate #:sched-conc-set-kind-hint #:sched-conc-set-cluster
@@ -54,4 +56,5 @@
     #:sched-conc-select-exec #:sched-conc-host-threads #:sched-conc-role-first #:sched-conc-role-end
     #:sched-conc-pin-thread
     #:sched-conc-observe-wait #:sched-conc-pick-sync-way #:sched-conc-sync-spin-budget
+    #:sched-conc-lock-slot #:sched-conc-lock-mode
     #:sched-conc-try-weak-p #:sched-conc-observe-lock-turn))

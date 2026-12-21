@@ -30,6 +30,7 @@
                *sched-conc-weak-hits* *sched-conc-weak-upgrades* *sched-conc-weak-bypasses* *sched-conc-pinned*)
          (type (simple-array (unsigned-byte 32) (16)) *sched-conc-kind-lw*)
          (type (simple-array (unsigned-byte 8) (16)) *sched-conc-kind-mux*)
+         (type (simple-array (unsigned-byte 32) (64)) *sched-conc-slot-lock-mode* *sched-conc-slot-weak-probe*)
          (type (simple-array (unsigned-byte 64) (8)) *sched-conc-cl-mask-lo* *sched-conc-cl-mask-hi*))
 
 (defparameter *sched-conc-table* (make-conc-rt-table))
@@ -46,6 +47,8 @@
 (defparameter *sched-conc-pinned* 0)
 (defparameter *sched-conc-kind-lw* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 1))
 (defparameter *sched-conc-kind-mux* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *sched-conc-slot-lock-mode* (make-array 64 :element-type '(unsigned-byte 32) :initial-element +cc-lock-none+))
+(defparameter *sched-conc-slot-weak-probe* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *sched-conc-cl-mask-lo* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *sched-conc-cl-mask-hi* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
 
@@ -162,18 +165,23 @@
   (dotimes (i +sched-conc-kinds-max+)
     (setf (aref *sched-conc-kind-lw* i) 1
           (aref *sched-conc-kind-mux* i) 0))
-  (setq *sched-conc-calibrated* 0
-        *sched-conc-exec-packed* (cc-rt-pack-exec (if (sched-host-mode-p) +cc-exec-thread+ +cc-exec-fiber+) 1 1)
-        *sched-conc-lock-mode* (cond ((not (sched-host-mode-p)) +cc-lock-none+)
-                                     ((build-has :weak-locks) +cc-lock-weak-cas+)
-                                     (t +cc-lock-futex-strong+))
-        *sched-conc-weak-probe* 0
-        *sched-conc-spin-hits* 0
-        *sched-conc-futex-sleeps* 0
-        *sched-conc-weak-hits* 0
-        *sched-conc-weak-upgrades* 0
-        *sched-conc-weak-bypasses* 0
-        *sched-conc-pinned* 0)
+  (let ((init-lock (cond ((not (sched-host-mode-p)) +cc-lock-none+)
+                         ((build-has :weak-locks) +cc-lock-weak-cas+)
+                         (t +cc-lock-futex-strong+))))
+    (declare (type (unsigned-byte 32) init-lock))
+    (dotimes (i +cc-max-slots+)
+      (setf (aref *sched-conc-slot-lock-mode* i) init-lock
+            (aref *sched-conc-slot-weak-probe* i) 0))
+    (setq *sched-conc-calibrated* 0
+          *sched-conc-exec-packed* (cc-rt-pack-exec (if (sched-host-mode-p) +cc-exec-thread+ +cc-exec-fiber+) 1 1)
+          *sched-conc-lock-mode* init-lock
+          *sched-conc-weak-probe* 0
+          *sched-conc-spin-hits* 0
+          *sched-conc-futex-sleeps* 0
+          *sched-conc-weak-hits* 0
+          *sched-conc-weak-upgrades* 0
+          *sched-conc-weak-bypasses* 0
+          *sched-conc-pinned* 0))
   nil)
 
 (defun sched-conc-set-cluster (idx cl-id cores speed mask-lo mask-hi)
@@ -277,8 +285,14 @@
   (declare (type (unsigned-byte 32) ntasks switches deterministic-p)
            (type (unsigned-byte 64) work-ns))
   (let ((det (if (or (/= deterministic-p 0) (not (sched-host-mode-p))) 1 0))
-        (contend (aref (ccrs-ewma-contend *sched-conc-state*) +sched-conc-lock-slot+)))
+        (contend 0))
     (declare (type (unsigned-byte 32) det contend))
+    (let ((i +sched-conc-kinds-max+))
+      (declare (type (unsigned-byte 32) i))
+      (loop
+        (when (>= i +cc-max-slots+) (return))
+        (setq contend (max contend (aref (ccrs-ewma-contend *sched-conc-state*) i))
+              i (+ i 1))))
     (let ((packed (cc-rt-pick-exec *sched-conc-table* (max 1 ntasks) work-ns switches contend det)))
       (declare (type (unsigned-byte 32) packed))
       (setq *sched-conc-exec-packed* packed)
@@ -379,31 +393,52 @@
 
 ;;; ---- Adaptive weak-CAS vs strong-futex lock-strategy control (machine lock held) ------------------------
 
-(defun sched-conc-try-weak-p ()
-  "Called under the machine lock before an unlocked turn: -> 1 to try weak-CAS, 0 to take the lock directly."
-  (cond ((not (build-has :weak-locks)) 0)
-        ((= *sched-conc-lock-mode* +cc-lock-weak-cas+) 1)
-        (t
-         ;; Periodic re-probe under strong-futex mode so contention drops recover back to weak-CAS
-         (setq *sched-conc-weak-probe* (+ *sched-conc-weak-probe* 1))
-         (if (>= *sched-conc-weak-probe* +sched-conc-reprobe-turns+)
-             (progn (setq *sched-conc-weak-probe* 0) 1)
-             (progn (setq *sched-conc-weak-bypasses* (+ *sched-conc-weak-bypasses* 1)) 0)))))
+(defun sched-conc-lock-slot (slot)
+  "Map guest thread SLOT into the lock-observation slice (16..63) of *SCHED-CONC-STATE*,
+   keeping lock EWMA/sample slots disjoint from syncpoint wait kinds (0..15)."
+  (declare (type (unsigned-byte 32) slot))
+  (+ +sched-conc-kinds-max+ (mod slot (- +cc-max-slots+ +sched-conc-kinds-max+))))
 
-(defun sched-conc-observe-lock-turn (weak-ok upgraded-p waiters)
-  "Called under the machine lock after an unlocked turn: feed weak-CAS hits vs strong upgrades into CONCPLAN."
-  (declare (type (unsigned-byte 32) weak-ok upgraded-p waiters))
-  (when (> weak-ok 0)
-    (setq *sched-conc-weak-hits* (+ *sched-conc-weak-hits* weak-ok)))
-  (when (/= upgraded-p 0)
-    (setq *sched-conc-weak-upgrades* (+ *sched-conc-weak-upgrades* 1)))
-  (when (and (sched-host-mode-p) (or (> weak-ok 0) (/= upgraded-p 0)))
-    (let ((nw (max 1 waiters)))
-      (declare (type (unsigned-byte 32) nw))
-      (when (> weak-ok 0)
-        (setq *sched-conc-lock-mode*
-              (cc-rt-observe-lock *sched-conc-table* *sched-conc-state* +sched-conc-lock-slot+ 0 nw 0)))
-      (when (/= upgraded-p 0)
-        (setq *sched-conc-lock-mode*
-              (cc-rt-observe-lock *sched-conc-table* *sched-conc-state* +sched-conc-lock-slot+ 1 nw 0)))))
-  *sched-conc-lock-mode*)
+(defun sched-conc-lock-mode (slot)
+  "Current CONCPLAN lock mode (+CC-LOCK-*+) for guest thread SLOT."
+  (declare (type (unsigned-byte 32) slot))
+  (aref *sched-conc-slot-lock-mode* (sched-conc-lock-slot slot)))
+
+(defun sched-conc-try-weak-p (slot)
+  "Called under the machine lock before an unlocked turn for SLOT: -> 1 to try weak-CAS, 0 to take the lock directly."
+  (declare (type (unsigned-byte 32) slot) (ignorable slot))
+  (if (not (build-has :weak-locks))
+      0
+      (let ((s (sched-conc-lock-slot slot)))
+        (declare (type (unsigned-byte 32) s))
+        (if (= (aref *sched-conc-slot-lock-mode* s) +cc-lock-weak-cas+)
+            1
+            (let ((p (+ (aref *sched-conc-slot-weak-probe* s) 1)))
+              (declare (type (unsigned-byte 32) p))
+              ;; Periodic re-probe under strong-futex mode so contention drops recover back to weak-CAS
+              (if (>= p +sched-conc-reprobe-turns+)
+                  (progn (setf (aref *sched-conc-slot-weak-probe* s) 0) 1)
+                  (progn (setf (aref *sched-conc-slot-weak-probe* s) p)
+                         (setq *sched-conc-weak-bypasses* (+ *sched-conc-weak-bypasses* 1))
+                         0)))))))
+
+(defun sched-conc-observe-lock-turn (slot weak-ok upgraded-p waiters)
+  "Called under the machine lock after an unlocked turn for SLOT: feed weak-CAS hits vs strong upgrades into CONCPLAN."
+  (declare (type (unsigned-byte 32) slot weak-ok upgraded-p waiters))
+  (let* ((s (sched-conc-lock-slot slot))
+         (mode (aref *sched-conc-slot-lock-mode* s)))
+    (declare (type (unsigned-byte 32) s mode))
+    (when (> weak-ok 0)
+      (setq *sched-conc-weak-hits* (+ *sched-conc-weak-hits* weak-ok)))
+    (when (/= upgraded-p 0)
+      (setq *sched-conc-weak-upgrades* (+ *sched-conc-weak-upgrades* 1)))
+    (when (and (sched-host-mode-p) (or (> weak-ok 0) (/= upgraded-p 0)))
+      (let ((nw (max 1 waiters)))
+        (declare (type (unsigned-byte 32) nw))
+        (when (> weak-ok 0)
+          (setq mode (cc-rt-observe-lock *sched-conc-table* *sched-conc-state* s 0 nw 0)))
+        (when (/= upgraded-p 0)
+          (setq mode (cc-rt-observe-lock *sched-conc-table* *sched-conc-state* s 1 nw 0)))
+        (setf (aref *sched-conc-slot-lock-mode* s) mode)
+        (setq *sched-conc-lock-mode* mode)))
+    mode))

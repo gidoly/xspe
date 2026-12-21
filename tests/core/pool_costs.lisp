@@ -43,7 +43,24 @@
                   (= (getf z2-16 :threads) 16)
                   (= (getf z2-16 :start) 78808)))
         (chk "2-arg committed ZNVER2 14T tie prefers fewer (12T)"
-             (and z2-14 (= (getf z2-14 :threads) 12)))))
+             (and z2-14 (= (getf z2-14 :threads) 12))))
+      (let ((g0 (pool-costs "GENERIC-CPU"))
+            (g8 (pool-costs "GENERIC-CPU" 8))
+            (gs (pool-costs 'generic-cpu 16)))
+        (chk "1-arg GENERIC-CPU found"
+             (and g0
+                  (= (getf g0 :threads) 12)
+                  (= (getf g0 :start) 69296)
+                  (= (getf g0 :item) 44)
+                  (= (getf g0 :call) 5)))
+        (chk "2-arg GENERIC-CPU 8T valid"
+             (and g8
+                  (> (getf g8 :threads) 0)
+                  (> (getf g8 :start) 0)
+                  (> (getf g8 :item) 0)
+                  (> (getf g8 :call) 0)))
+        (chk "2-arg generic-cpu symbol valid"
+             (and gs (= (getf gs :start) 69296)))))
 
     ;; 2. Multi-SKU (model, threads) lookup: exact match, nearest match, conservative tie-break
     (let ((*pool-costs*
