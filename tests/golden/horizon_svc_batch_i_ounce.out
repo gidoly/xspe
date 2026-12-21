@@ -346,6 +346,12 @@ hid edge PermitVibration 1: 0
 hid edge SetNpadJoyAssignmentModeDual invalid: 1589CA
 nifm edge IRequest Cancel: 0
 ok: hid/audio/nifm edge cases
+nv GetEventHandle: 0 handles 898006
+olsc GetNativeHandle: 0 handles 8A0007
+pcie GetIrqEvent: 0 handles 8A8008
+powctl GetAlertEvent: 0 handles 8B0009
+profiler GetSystemEvent: 0 handles 8B800A
+ok: nv/olsc/pcie/powctl/profiler give-event non-zero
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown

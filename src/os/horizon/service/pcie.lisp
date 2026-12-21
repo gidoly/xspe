@@ -28,7 +28,7 @@
           (aref *pcie-cfg-val* i) 0))
   nil)
 
-(defmacro pcie-give-event (slot-var)
+(defmacro pcie-give-event (slot-var out-handle)
   (let ((h (gensym "H")))
     `(progn
        (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
@@ -36,7 +36,7 @@
            rc-out-of-handles
            (let ((,h (event-new-handle ,slot-var)))
              (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles ,h))))))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
 
 (defun pcie-cfg-key (func off)
   (declare (type (unsigned-byte 32) func off))
@@ -203,9 +203,7 @@
   :args ((in-raw (bytes #x8 8)))
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (pcie-give-event *pcie-irq-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (pcie-give-event *pcie-irq-ev* out-handle0))
 
 (defipc-command "nn::pcie::detail::ISession" 21 "SetAspmEnable"
   :args ((in-raw (bytes #x8 8)))

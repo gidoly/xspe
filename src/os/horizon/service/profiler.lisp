@@ -14,7 +14,7 @@
   (setq *profiler-sys-ev* event-max)
   nil)
 
-(defmacro profiler-give-event (slot-var)
+(defmacro profiler-give-event (slot-var out-handle)
   (let ((h (gensym "H")))
     `(progn
        (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
@@ -22,14 +22,12 @@
            rc-out-of-handles
            (let ((,h (event-new-handle ,slot-var)))
              (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles ,h))))))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
 
 (defipc-command "nn::profiler::IProfiler" 0 "GetSystemEvent"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (profiler-give-event *profiler-sys-ev*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (profiler-give-event *profiler-sys-ev* out-handle0))
 
 (defipc-command "nn::profiler::IProfiler" 1 "StartSignalingEvent"
   rc-ok)

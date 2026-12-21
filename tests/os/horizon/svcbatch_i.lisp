@@ -818,6 +818,22 @@
     (close-h req))
   (close-h hid))
 
+(let ((nvgem (open-iface "nv::gemcontrol::INvGemControl"))
+      (olsc-nh (open-iface "nn::olsc::srv::INativeHandleHolder"))
+      (pcie-s (open-iface "nn::pcie::detail::ISession"))
+      (pow-s (open-iface "nn::powctl::IPowctlSession"))
+      (prof (open-iface "nn::profiler::IProfiler")))
+  (let ((h-nv (ask-h nvgem 1 '() "nv GetEventHandle"))
+        (h-olsc (ask-h olsc-nh 0 '() "olsc GetNativeHandle"))
+        (h-pcie (ask-h pcie-s 20 '(0 0) "pcie GetIrqEvent"))
+        (h-pow (ask-h pow-s 0 '() "powctl GetAlertEvent"))
+        (h-prof (ask-h prof 0 '() "profiler GetSystemEvent")))
+    (check "nv/olsc/pcie/powctl/profiler give-event non-zero"
+           (list (/= h-nv 0) (/= h-olsc 0) (/= h-pcie 0) (/= h-pow 0) (/= h-prof 0))
+           '(t t t t t))
+    (close-all h-nv h-olsc h-pcie h-pow h-prof))
+  (close-all nvgem olsc-nh pcie-s pow-s prof))
+
 (request 4 4 '(0 0) :pid t)
 (check "sm DetachClient" (ask *sm* "sm DetachClient" 0) 0)
 
