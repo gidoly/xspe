@@ -433,6 +433,13 @@
           (check "touch gone: count 0" (first (touch-snap)) 0)))
     (setf (fdefinition 'lib:host-pointer) orig-ptr)))
 
+(request 4 102 '(0 0) :pid t :x (list (list 0 0 0)))
+(check "SetSupportedNpadIdType null ids -> ok" (ask *hid* "SetSupportedNpadIdType null" 0) 0)
+(request 4 206 '(0 0) :x (list (list 0 0 0) (list 0 0 1)))
+(check "SendVibrationValues null -> ok" (ask *hid* "SendVibrationValues null" 0) 0)
+(request 4 214 '(0 0 0 0) :x (list (list 0 0 0) (list 0 0 1)))
+(check "SendVibrationValuesWithMode null -> ok" (ask *hid* "SendVibrationValuesWithMode null" 0) 0)
+
 (format t "samples: ~D; requests with no body here: ~D, to undeclared commands: ~D~%"
         os.horizon.service::*hid-samples* *ipc-todo* *ipc-unknown*)
 

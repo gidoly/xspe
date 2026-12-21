@@ -1394,10 +1394,11 @@
   :buffers ((ids #x9 (bytes 4)))
   (let ((mask 0))
     (declare (type (unsigned-byte 32) mask))
-    (dotimes (i (floor ids-size 4))
-      (let ((e (hid-entry (wr32 (+ ids (* 4 i))))))
-        (declare (type (unsigned-byte 32) e))
-        (when (< e hid-entries) (setq mask (logior mask (ash 1 e))))))
+    (when (/= ids 0)
+      (dotimes (i (floor ids-size 4))
+        (let ((e (hid-entry (wr32 (+ ids (* 4 i))))))
+          (declare (type (unsigned-byte 32) e))
+          (when (< e hid-entries) (setq mask (logior mask (ash 1 e)))))))
     (setq *hid-ids* mask))
   (hid-layout)
   rc-ok)
@@ -1609,8 +1610,9 @@
 (defipc-command "nn::hid::IHidServer" 206 "SendVibrationValues"
   :args ((aruid "nn::applet::AppletResourceUserId"))
   :buffers ((handles #x9 (bytes 4)) (values #x9 (bytes #x10)))
-  (dotimes (i (min (floor handles-size 4) (floor values-size 16)))
-    (hid-vibrate (wr32 (+ handles (* 4 i))) (+ values (* 16 i))))
+  (when (and (/= handles 0) (/= values 0))
+    (dotimes (i (min (floor handles-size 4) (floor values-size 16)))
+      (hid-vibrate (wr32 (+ handles (* 4 i))) (+ values (* 16 i)))))
   rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 207 "SendVibrationGcErmCommand"
@@ -1647,8 +1649,9 @@
 (defipc-command "nn::hid::IHidServer" 214 "SendVibrationValuesWithMode"
   :args ((mode u16) (aruid "nn::applet::AppletResourceUserId"))
   :buffers ((handles #x9 (bytes 4)) (values #x9 (bytes #x10)))
-  (dotimes (i (min (floor handles-size 4) (floor values-size 16)))
-    (hid-vibrate (wr32 (+ handles (* 4 i))) (+ values (* 16 i))))
+  (when (and (/= handles 0) (/= values 0))
+    (dotimes (i (min (floor handles-size 4) (floor values-size 16)))
+      (hid-vibrate (wr32 (+ handles (* 4 i))) (+ values (* 16 i)))))
   rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 300 "ActivateConsoleSixAxisSensor"

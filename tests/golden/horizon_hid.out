@@ -156,6 +156,12 @@ ok: touch hold: Started cleared at (640, 180)
 ok: touch move: Held at (960, 360)
 ok: touch lift: Ended at (960, 360)
 ok: touch gone: count 0
+SetSupportedNpadIdType null: 0
+ok: SetSupportedNpadIdType null ids -> ok
+SendVibrationValues null: 0
+ok: SendVibrationValues null -> ok
+SendVibrationValuesWithMode null: 0
+ok: SendVibrationValuesWithMode null -> ok
 samples: 39; requests with no body here: 0, to undeclared commands: 0
 ok: the hotplug list: npad, 9; hid's entries: 10
 [exit 0]
