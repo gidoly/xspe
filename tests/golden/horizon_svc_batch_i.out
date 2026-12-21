@@ -230,6 +230,25 @@ tcap GetContinuousHighSkinTemperatureEvent: 0 handles 450013
 uart BindPortEvent: 0 handles 458014
 vi appletdraw Cmd10: 0 handles 460015
 ok: regulato/set/spsm/srepo/tc/tcap/uart/vi persistent events
+time mgr GetStandardLocalClockOperationEvent: 0 handles 4A0008
+time mgr GetStandardNetworkClockOperationEventForServiceManager: 0 handles 4A8009
+time mgr GetEphemeralNetworkClockOperationEventForServiceManager: 0 handles 4B000A
+time mgr GetStandardUserSystemClockAutomaticCorrectionUpdatedEvent: 0 handles 4B800B
+time mgr GetClosestAlarmUpdatedEvent: 0 handles 4C000C
+time alarm GetAlarmEvent: 0 handles 4C800D
+time pwr GetPowerStateRequestEventReadableHandle: 0 handles 4D000E
+npns sys GetReceiveEvent: 0 handles 4D800F
+npns sys GetStateChangeEvent: 0 handles 4E0010
+npns sys GetNetworkServiceAccountIdTokenRequestEvent: 0 handles 4E8011
+npns sys GetPlayReportRequestEvent: 0 handles 4F0012
+npns sys GetStateChangeEventWithHandover: 0 handles 4F8013
+npns sys GetDropEventWithHandover: 0 handles 500014
+npns sys GetRequestChangeStateCancelEvent: 0 handles 508015
+npns usr GetStateChangeEventWithHandover: 0 handles 510016
+npns usr GetDropEventWithHandover: 0 handles 518017
+npns future Cmd1: 0 handles 520018
+npns sub Cmd2: 0 handles 528019
+ok: time/npns persistent events
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown
