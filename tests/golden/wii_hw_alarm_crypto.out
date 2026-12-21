@@ -1,0 +1,5 @@
+hw-alarm: pre 0/10000/1010 fire 1/14000/1010 post 0/10000
+hw-aes: enc 50000001/4/14000 dec 58000001/4/14000 diff 1 match 1 post 0
+hw-sha: ctrl 40000000 src 10003000 h0 67452301 h4 C3D2E1F0 irq 8/14000 post 0
+hw-alarm-crypto-done: unknown 0 unmapped 0
+[exit 0]

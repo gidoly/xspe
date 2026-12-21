@@ -50,6 +50,31 @@
 
 ;;; ---- /dev/aes (AES-128-CBC) ------------------------------------------------------------------
 
+(defun ios-aes-run (encrypt-p src-pa dst-pa byte-len)
+  "run AES-128-CBC using *IOS-AES-KEY* and *IOS-AES-IV* over BYTE-LEN bytes from SRC-PA to DST-PA;
+updates *IOS-AES-IV* with final chaining IV (*AES-IV*)"
+  (declare (type u32 encrypt-p src-pa dst-pa byte-len))
+  (when (= *ios-crypto-buf* 0)
+    (setq *ios-crypto-buf* (stage-alloc +ios-crypto-buf-size+)))
+  (aes-set-key-table *ios-aes-key* 0 128)
+  (aes-set-iv-table *ios-aes-iv* 0)
+  (let ((done 0))
+    (declare (type u32 done))
+    (loop while (< done byte-len) do
+      (let ((chunk (min (- byte-len done) +ios-crypto-buf-size+)))
+        (declare (type u32 chunk))
+        (dotimes (i chunk)
+          (mem-write 8 (+ *ios-crypto-buf* i) (gc-read8 (+ src-pa done i))))
+        (if (/= encrypt-p 0)
+            (aes-cbc-encrypt *ios-crypto-buf* chunk)
+            (aes-cbc-decrypt *ios-crypto-buf* chunk))
+        (dotimes (i chunk)
+          (gc-write8 (+ dst-pa done i) (mem-read 8 (+ *ios-crypto-buf* i))))
+        (setq done (+ done chunk)))))
+  (dotimes (i 16)
+    (setf (aref *ios-aes-iv* i) (aref *aes-iv* i)))
+  nil)
+
 (defun ios-aes-ioctlv (ioctl in-cnt out-cnt vec-pa)
   "IOS_IOCTLV handler for /dev/aes (#x02 encrypt, #x03 decrypt)"
   (declare (type u32 ioctl in-cnt out-cnt vec-pa))
@@ -74,29 +99,13 @@
               (/= (logand src-len 15) 0)
               (and (> src-len 0) (or (= src-pa 0) (= dst-pa 0) (< dst-len src-len))))
       (return-from ios-aes-ioctlv +ipc-einval+))
-    (when (= *ios-crypto-buf* 0)
-      (setq *ios-crypto-buf* (stage-alloc +ios-crypto-buf-size+)))
     (dotimes (i 16)
       (setf (aref *ios-aes-key* i) (gc-read8 (+ key-pa i))
             (aref *ios-aes-iv* i) (gc-read8 (+ iv-pa i))))
-    (aes-set-key-table *ios-aes-key* 0 128)
-    (aes-set-iv-table *ios-aes-iv* 0)
-    (let ((done 0))
-      (declare (type u32 done))
-      (loop while (< done src-len) do
-        (let ((chunk (min (- src-len done) +ios-crypto-buf-size+)))
-          (declare (type u32 chunk))
-          (dotimes (i chunk)
-            (mem-write 8 (+ *ios-crypto-buf* i) (gc-read8 (+ src-pa done i))))
-          (if (= ioctl +aes-ioctlv-encrypt+)
-              (aes-cbc-encrypt *ios-crypto-buf* chunk)
-              (aes-cbc-decrypt *ios-crypto-buf* chunk))
-          (dotimes (i chunk)
-            (gc-write8 (+ dst-pa done i) (mem-read 8 (+ *ios-crypto-buf* i))))
-          (setq done (+ done chunk)))))
+    (ios-aes-run (if (= ioctl +aes-ioctlv-encrypt+) 1 0) src-pa dst-pa src-len)
     ;; Write back the updated chaining IV (final ciphertext block) into out1
     (dotimes (i 16)
-      (gc-write8 (+ iv-pa i) (aref *aes-iv* i)))
+      (gc-write8 (+ iv-pa i) (aref *ios-aes-iv* i)))
     +ipc-ok+))
 
 ;;; ---- /dev/sha (streaming SHA-1) --------------------------------------------------------------

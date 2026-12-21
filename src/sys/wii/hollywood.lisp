@@ -36,7 +36,10 @@
 
 (in-package :sys.gc)
 
-(defconstant +hw-irq-ipc+ #x40000000)   ; bit 30 of HW_PPCIRQFLAG/MASK: IPC interrupt
+(defconstant +hw-irq-timer+ #x00000001) ; bit 0 of HW_PPCIRQFLAG/MASK: timer alarm (UNVERIFIED live)
+(defconstant +hw-irq-aes+   #x00000004) ; bit 2 of HW_PPCIRQFLAG/MASK: AES complete (UNVERIFIED live)
+(defconstant +hw-irq-sha+   #x00000008) ; bit 3 of HW_PPCIRQFLAG/MASK: SHA complete (UNVERIFIED live)
+(defconstant +hw-irq-ipc+   #x40000000) ; bit 30 of HW_PPCIRQFLAG/MASK: IPC interrupt
 (defconstant +hw-timer-div+ 384)        ; 729 MHz / 384 = 243 MHz / 128 (~1.8984375 MHz)
 (defconstant +ios-max-fds+ 32)
 (defconstant +ipc-reply-q-size+ 16)
@@ -64,13 +67,18 @@
 (defconstant +ios-dev-kd-time+ 19)
 
 (declaim (type u32 *ipc-ppcmsg* *ipc-ppcctrl* *ipc-armmsg* *ipc-armctrl*
-               *hw-timer-off* *hw-alarm* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
+               *hw-timer-off* *hw-alarm* *hw-alarm-armed* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
                *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-ahbprot*
                *hw-clocks* *hw-resets* *hw-compat*
+               *hw-aes-ctrl* *hw-aes-src* *hw-aes-dst*
+               *hw-aes-key-pos* *hw-aes-iv-pos*
+               *hw-sha-ctrl* *hw-sha-src*
                *ipc-requests* *ios-said*
                *ipc-reply-head* *ipc-reply-tail* *ipc-reply-count*
                *stm-led-mode* *stm-led-flash* *stm-vi-dim*
                *stm-eh-pending* *stm-eh-req*)
+         (type (simple-array u8 (16)) *hw-aes-key* *hw-aes-iv*)
+         (type (simple-array u32 (5)) *hw-sha-h*)
          (type (simple-array u32 (16)) *hw-gpio* *ipc-reply-q*)
          (type (simple-array u8 (32)) *ios-fd-kind* *ios-fd-mode*)
          (type (simple-array u32 (32)) *ios-fd-slot* *ios-fd-pos*))
@@ -81,6 +89,7 @@
 (defparameter *ipc-armctrl* 0)
 (defparameter *hw-timer-off* 0)
 (defparameter *hw-alarm* 0)
+(defparameter *hw-alarm-armed* 0)
 (defparameter *hw-ppc-irq-flag* 0)
 (defparameter *hw-ppc-irq-mask* 0)
 (defparameter *hw-arm-irq-flag* 0)
@@ -89,6 +98,16 @@
 (defparameter *hw-clocks* 0)
 (defparameter *hw-resets* #xFFFFFFFF)
 (defparameter *hw-compat* 0)
+(defparameter *hw-aes-ctrl* 0)
+(defparameter *hw-aes-src* 0)
+(defparameter *hw-aes-dst* 0)
+(defparameter *hw-aes-key-pos* 0)
+(defparameter *hw-aes-iv-pos* 0)
+(defparameter *hw-sha-ctrl* 0)
+(defparameter *hw-sha-src* 0)
+(defparameter *hw-aes-key* (make-array 16 :element-type 'u8 :initial-element 0))
+(defparameter *hw-aes-iv* (make-array 16 :element-type 'u8 :initial-element 0))
+(defparameter *hw-sha-h* (make-array 5 :element-type 'u32 :initial-element 0))
 (defparameter *ipc-requests* 0)
 (defparameter *ios-said* 0)
 (defparameter *ipc-reply-head* 0)
@@ -111,19 +130,39 @@
   (pi-set +int-acr+ (if (/= (logand *hw-ppc-irq-flag* *hw-ppc-irq-mask*) 0) 1 0))
   nil)
 
+(defun hw-timer-now ()
+  "current 32-bit HW_TIMER value (~1.8984375 MHz)"
+  (wrap 32 (+ *hw-timer-off* (ash (ppu-timebase) -5))))
+
+(defun hw-check-alarm ()
+  "if *HW-ALARM-ARMED* is set and HW_TIMER reached or passed *HW-ALARM* (unsigned), fire +HW-IRQ-TIMER+ once"
+  (when (and (/= *hw-alarm-armed* 0)
+             (< (wrap 32 (- (hw-timer-now) *hw-alarm*)) #x80000000))
+    (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-timer+)
+          *hw-alarm-armed* 0)
+    (hw-update-irqs))
+  nil)
+
 (defun hw-reset ()
   "power-on state of Hollywood registers, IPC reply queue and IOS modules"
   (setq *ipc-ppcmsg* 0 *ipc-ppcctrl* 0 *ipc-armmsg* 0 *ipc-armctrl* 0
-        *hw-timer-off* 0 *hw-alarm* 0 *hw-ppc-irq-flag* 0 *hw-ppc-irq-mask* 0
+        *hw-timer-off* 0 *hw-alarm* 0 *hw-alarm-armed* 0 *hw-ppc-irq-flag* 0 *hw-ppc-irq-mask* 0
         *hw-arm-irq-flag* 0 *hw-arm-irq-mask* 0
         *hw-ahbprot* #xFFFFFFFF *hw-clocks* 0 *hw-resets* #xFFFFFFFF *hw-compat* 0
+        *hw-aes-ctrl* 0 *hw-aes-src* 0 *hw-aes-dst* 0
+        *hw-aes-key-pos* 0 *hw-aes-iv-pos* 0
+        *hw-sha-ctrl* 0 *hw-sha-src* 0
         *ipc-requests* 0 *ios-said* 0
         *ipc-reply-head* 0 *ipc-reply-tail* 0 *ipc-reply-count* 0
         *stm-led-mode* 0 *stm-led-flash* 0 *stm-vi-dim* 0
         *stm-eh-pending* 0 *stm-eh-req* 0)
   (dotimes (i 16)
     (setf (aref *hw-gpio* i) 0
-          (aref *ipc-reply-q* i) 0))
+          (aref *ipc-reply-q* i) 0
+          (aref *hw-aes-key* i) 0
+          (aref *hw-aes-iv* i) 0))
+  (dotimes (i 5)
+    (setf (aref *hw-sha-h* i) 0))
   (dotimes (i +ios-max-fds+)
     (setf (aref *ios-fd-kind* i) +ios-dev-none+
           (aref *ios-fd-mode* i) 0
@@ -570,15 +609,15 @@
 ;;; ---- Hollywood MMIO registers (0D000000h / 0D800000h) ----------------------------------------
 
 (defun hw-read32 (off)
-  "read 32-bit Hollywood register at offset OFF (000h-FFCh)"
+  "read 32-bit Hollywood register at offset OFF (00000h-00FFCh, 20000h-20FFCh AES, 30000h-30FFCh SHA)"
   (declare (type u32 off))
   (cond ((= off #x000) *ipc-ppcmsg*)
         ((= off #x004) *ipc-ppcctrl*)
         ((= off #x008) *ipc-armmsg*)
         ((= off #x00C) *ipc-armctrl*)
-        ((= off #x010) (wrap 32 (+ *hw-timer-off* (ash (ppu-timebase) -5))))
+        ((= off #x010) (hw-check-alarm) (hw-timer-now))
         ((= off #x014) *hw-alarm*)
-        ((= off #x030) *hw-ppc-irq-flag*)
+        ((= off #x030) (hw-check-alarm) *hw-ppc-irq-flag*)
         ((= off #x034) *hw-ppc-irq-mask*)
         ((= off #x038) *hw-arm-irq-flag*)
         ((= off #x03C) *hw-arm-irq-mask*)
@@ -588,6 +627,17 @@
         ((= off #x194) *hw-resets*)
         ((= off #x198) *hw-compat*)
         ((= off #x214) #x00000021)      ; Hollywood revision 2.1
+        ;; Minimal AES MMIO window (0D020000h-0D02001Ch; UNVERIFIED live)
+        ((= off #x20000) *hw-aes-ctrl*)
+        ((= off #x20004) *hw-aes-src*)
+        ((= off #x20008) *hw-aes-dst*)
+        ((and (>= off #x2000C) (<= off #x2001C)) 0)
+        ;; Minimal SHA MMIO window (0D030000h-0D03001Ch; UNVERIFIED live)
+        ((= off #x30000) *hw-sha-ctrl*)
+        ((= off #x30004) *hw-sha-src*)
+        ((and (>= off #x30008) (<= off #x30018))
+         (aref *hw-sha-h* (ash (- off #x30008) -2)))
+        ((= off #x3001C) 0)
         (t (io-unknown +dev-hw+ off 32 0 0) 0)))
 
 (defun hw-write32 (off v)
@@ -637,7 +687,10 @@
         ((= off #x008) (setq *ipc-armmsg* v))
         ((= off #x00C) (setq *ipc-armctrl* v))
         ((= off #x010) (setq *hw-timer-off* (wrap 32 (- v (ash (ppu-timebase) -5)))))
-        ((= off #x014) (setq *hw-alarm* v))
+        ((= off #x014)
+         (setq *hw-alarm* v
+               *hw-alarm-armed* (if (/= v 0) 1 0))
+         (hw-check-alarm))
         ((= off #x030)
          (setq *hw-ppc-irq-flag* (logandc2 *hw-ppc-irq-flag* v))
          (hw-update-irqs))
@@ -651,6 +704,53 @@
         ((= off #x190) (setq *hw-clocks* v))
         ((= off #x194) (setq *hw-resets* v))
         ((= off #x198) (setq *hw-compat* v))
+        ;; Minimal AES MMIO window (0D020000h-0D02001Ch; UNVERIFIED live)
+        ((= off #x20000)
+         (setq *hw-aes-ctrl* (logandc2 v #x80000000))
+         (when (/= (logand v #x80000000) 0)
+           (when (/= (logand v #x10000000) 0)
+             (dotimes (i 16)
+               (setf (aref *ios-aes-key* i) (aref *hw-aes-key* i)))
+             (when (= (logand v #x04000000) 0)
+               (dotimes (i 16)
+                 (setf (aref *ios-aes-iv* i) (aref *hw-aes-iv* i))))
+             (ios-aes-run (if (= (logand v #x08000000) 0) 1 0)
+                          *hw-aes-src*
+                          *hw-aes-dst*
+                          (ash (+ 1 (logand v #xFFF)) 4)))
+           (when (/= (logand v #x40000000) 0)
+             (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-aes+))
+             (hw-update-irqs))))
+        ((= off #x20004) (setq *hw-aes-src* v))
+        ((= off #x20008) (setq *hw-aes-dst* v))
+        ((= off #x2000C)
+         (let ((base (ash *hw-aes-key-pos* 2)))
+           (declare (type u32 base))
+           (setf (aref *hw-aes-key* base) (logand (ash v -24) #xFF)
+                 (aref *hw-aes-key* (+ base 1)) (logand (ash v -16) #xFF)
+                 (aref *hw-aes-key* (+ base 2)) (logand (ash v -8) #xFF)
+                 (aref *hw-aes-key* (+ base 3)) (logand v #xFF))
+           (setq *hw-aes-key-pos* (logand (+ *hw-aes-key-pos* 1) 3))))
+        ((= off #x20010)
+         (let ((base (ash *hw-aes-iv-pos* 2)))
+           (declare (type u32 base))
+           (setf (aref *hw-aes-iv* base) (logand (ash v -24) #xFF)
+                 (aref *hw-aes-iv* (+ base 1)) (logand (ash v -16) #xFF)
+                 (aref *hw-aes-iv* (+ base 2)) (logand (ash v -8) #xFF)
+                 (aref *hw-aes-iv* (+ base 3)) (logand v #xFF))
+           (setq *hw-aes-iv-pos* (logand (+ *hw-aes-iv-pos* 1) 3))))
+        ((and (>= off #x20014) (<= off #x2001C)) nil)
+        ;; Minimal SHA MMIO window (0D030000h-0D03001Ch; UNVERIFIED live)
+        ((= off #x30000)
+         (setq *hw-sha-ctrl* (logandc2 v #x80000000))
+         (when (and (/= (logand v #x80000000) 0)
+                    (/= (logand v #x40000000) 0))
+           (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-sha+))
+           (hw-update-irqs)))
+        ((= off #x30004) (setq *hw-sha-src* v))
+        ((and (>= off #x30008) (<= off #x30018))
+         (setf (aref *hw-sha-h* (ash (- off #x30008) -2)) v))
+        ((= off #x3001C) nil)
         (t (io-unknown +dev-hw+ off 32 1 v)))
   nil)
 
