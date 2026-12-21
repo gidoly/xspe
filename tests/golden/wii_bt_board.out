@@ -1,0 +1,8 @@
+bb-attach: n 16 rpt 20 flags 02 bat C8
+bb-id: n 31 rpt 21 se 50 id 00/00/A4/20/04/02
+bb-cal: n 31 rpt 21 se 70 data 08/00/08/00/08/00/08/00
+bb-32: n 20 rpt 32 btns 0000 ext 09/01/0A/02/0B/03/0C/04
+rumble: on 1 off 0
+spk: en 1 mute 0 n 31 reg0 42 bytes 20
+bt-board-done: close 0 unknown 0 unmapped 0
+[exit 0]

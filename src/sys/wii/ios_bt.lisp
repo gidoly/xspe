@@ -28,16 +28,19 @@
 (declaim (type (simple-array u8 (1024)) *bt-evt-buf* *bt-acl-q*)
          (type (simple-array u8 (16)) *bt-evt-len* *bt-acl-len*)
          (type (simple-array u8 (64)) *bt-tmp* *bt-acl-tmp* *wm-ir-regs*)
+         (type (simple-array u8 (10)) *wm-spk-regs*)
          (type (simple-array u8 (6144)) *wm-eeprom*)
          (type u32 *bt-evt-head* *bt-evt-tail* *bt-evt-count*
                *bt-intr-req-pa* *bt-intr-out-pa* *bt-intr-out-len*
                *bt-acl-head* *bt-acl-tail* *bt-acl-count*
-               *bt-acl-pend-req* *bt-acl-pend-pa* *bt-acl-pend-max*)
+               *bt-acl-pend-req* *bt-acl-pend-pa* *bt-acl-pend-max*
+               *wm-spk-bytes*)
          (type u16 *bt-ctrl-scid* *bt-intr-scid* *wm-buttons* *wm-cc-btns*
-               *wm-mp-yaw* *wm-mp-roll* *wm-mp-pitch*)
+               *wm-mp-yaw* *wm-mp-roll* *wm-mp-pitch*
+               *wm-bb-tr* *wm-bb-br* *wm-bb-tl* *wm-bb-bl*)
          (type u8 *bt-intr-pending* *bt-acl-pending* *bt-connected*
                *bt-l2cap-ident* *wm-rumble* *wm-leds* *wm-cont*
-               *wm-mode* *wm-ir-en* *wm-spk-en*
+               *wm-mode* *wm-ir-en* *wm-spk-en* *wm-spk-mute*
                *wm-ext-type* *wm-ext-init* *wm-ext-sx* *wm-ext-sy* *wm-ext-cz*
                *wm-cc-lx* *wm-cc-ly* *wm-cc-rx* *wm-cc-ry* *wm-cc-lt* *wm-cc-rt*
                *wm-mp-active*))
@@ -73,6 +76,9 @@
 (defparameter *wm-mode* #x30)
 (defparameter *wm-ir-en* 0)
 (defparameter *wm-spk-en* 0)
+(defparameter *wm-spk-mute* 1)
+(defparameter *wm-spk-bytes* 0)
+(defparameter *wm-spk-regs* (make-array 10 :element-type 'u8 :initial-element 0))
 (defparameter *wm-buttons* 0)
 (defparameter *wm-ext-type* 0)
 (defparameter *wm-ext-init* 0)
@@ -90,6 +96,10 @@
 (defparameter *wm-mp-yaw* #x1F7F)
 (defparameter *wm-mp-roll* #x1F7F)
 (defparameter *wm-mp-pitch* #x1F7F)
+(defparameter *wm-bb-tr* #x0800)
+(defparameter *wm-bb-br* #x0800)
+(defparameter *wm-bb-tl* #x0800)
+(defparameter *wm-bb-bl* #x0800)
 (defparameter *wm-ir-regs* (make-array 64 :element-type 'u8 :initial-element 0))
 
 (defun bt-init-wm-eeprom ()
@@ -116,8 +126,8 @@
   "reset L2CAP channels and Wiimote HID session state"
   (setq *bt-ctrl-scid* 0 *bt-intr-scid* 0 *bt-l2cap-ident* 1
         *wm-rumble* 0 *wm-leds* 0 *wm-cont* 0 *wm-mode* #x30
-        *wm-ir-en* 0 *wm-spk-en* 0 *wm-buttons* 0
-        *wm-ext-init* 0 *wm-mp-active* 0)
+        *wm-ir-en* 0 *wm-spk-en* 0 *wm-spk-mute* 1 *wm-spk-bytes* 0
+        *wm-buttons* 0 *wm-ext-init* 0 *wm-mp-active* 0)
   nil)
 
 (defun ios-bt-reset ()
@@ -131,8 +141,11 @@
         *wm-ext-sx* #x80 *wm-ext-sy* #x80 *wm-ext-cz* #x03
         *wm-cc-lx* #x20 *wm-cc-ly* #x20 *wm-cc-rx* #x10 *wm-cc-ry* #x10
         *wm-cc-lt* 0 *wm-cc-rt* 0 *wm-cc-btns* #xFFFF
-        *wm-mp-active* 0 *wm-mp-yaw* #x1F7F *wm-mp-roll* #x1F7F *wm-mp-pitch* #x1F7F)
+        *wm-mp-active* 0 *wm-mp-yaw* #x1F7F *wm-mp-roll* #x1F7F *wm-mp-pitch* #x1F7F
+        *wm-bb-tr* #x0800 *wm-bb-br* #x0800 *wm-bb-tl* #x0800 *wm-bb-bl* #x0800)
   (bt-reset-wm-link)
+  (dotimes (i 10)
+    (setf (aref *wm-spk-regs* i) 0))
   (dotimes (i 64)
     (setf (aref *wm-ir-regs* i) 0))
   (dotimes (i 16)
@@ -489,7 +502,7 @@
   nil)
 
 (defun ios-bt-set-extension (ext-type)
-  "attach/detach Wiimote extension (0=none, 1=Nunchuk, 2=Classic Controller, 3=MotionPlus) and emit 0x20 status report"
+  "attach/detach Wiimote extension (0=none, 1=Nunchuk, 2=Classic Controller, 3=MotionPlus, 4=Balance Board) and emit 0x20 status report"
   (declare (type u8 ext-type))
   (setq *wm-ext-type* ext-type
         *wm-ext-init* 0
@@ -610,6 +623,48 @@
     ((= roff #xFF) #x05)
     (t 0)))
 
+(defun ios-bt-set-balance-board (tr br tl bl)
+  "set virtual Balance Board 16-bit sensor values (TR, BR, TL, BL)"
+  (declare (type u16 tr br tl bl))
+  (setq *wm-bb-tr* tr
+        *wm-bb-br* br
+        *wm-bb-tl* tl
+        *wm-bb-bl* bl)
+  nil)
+
+(defun bt-write-balance-board-ext (off avail)
+  "write up to AVAIL (max 8) big-endian Balance Board sensor bytes (TR, BR, TL, BL) into *BT-ACL-TMP* at OFF (UNVERIFIED live)"
+  (declare (type u32 off avail))
+  (let ((n (if (> avail 8) 8 avail)))
+    (declare (type u32 n))
+    (when (>= n 1) (setf (aref *bt-acl-tmp* (+ off 0)) (logand (ash *wm-bb-tr* -8) #xFF)))
+    (when (>= n 2) (setf (aref *bt-acl-tmp* (+ off 1)) (logand *wm-bb-tr* #xFF)))
+    (when (>= n 3) (setf (aref *bt-acl-tmp* (+ off 2)) (logand (ash *wm-bb-br* -8) #xFF)))
+    (when (>= n 4) (setf (aref *bt-acl-tmp* (+ off 3)) (logand *wm-bb-br* #xFF)))
+    (when (>= n 5) (setf (aref *bt-acl-tmp* (+ off 4)) (logand (ash *wm-bb-tl* -8) #xFF)))
+    (when (>= n 6) (setf (aref *bt-acl-tmp* (+ off 5)) (logand *wm-bb-tl* #xFF)))
+    (when (>= n 7) (setf (aref *bt-acl-tmp* (+ off 6)) (logand (ash *wm-bb-bl* -8) #xFF)))
+    (when (>= n 8) (setf (aref *bt-acl-tmp* (+ off 7)) (logand *wm-bb-bl* #xFF))))
+  nil)
+
+(defun bt-balance-board-reg-read (roff)
+  "read one byte from Balance Board register offset ROFF (0x00..0xFF; synthetic calibration, UNVERIFIED live)"
+  (declare (type u8 roff))
+  (cond
+    ((= roff #xFA) #x00) ((= roff #xFB) #x00)
+    ((= roff #xFC) #xA4) ((= roff #xFD) #x20)
+    ((= roff #xFE) #x04) ((= roff #xFF) #x02)
+    ;; Calibration block 0x24..0x3B: 0kg=0x0800, 17kg=0x1800, 34kg=0x2800 (TR/BR/TL/BL BE u16)
+    ((and (>= roff #x24) (<= roff #x3B))
+     (let ((rel (- roff #x24)))
+       (declare (type u8 rel))
+       (if (/= (logand rel 1) 0)
+           0
+           (cond ((< rel 8) #x08)
+                 ((< rel 16) #x18)
+                 (t #x28)))))
+    (t 0)))
+
 (defun bt-push-input-report-raw (buttons)
   "enqueue a Wiimote HID input report for the active *WM-MODE* with core BUTTONS"
   (declare (type u16 buttons))
@@ -634,7 +689,8 @@
          (cond ((= *wm-ext-type* 1) (bt-write-nunchuk-ext 12))
                ((= *wm-ext-type* 2) (bt-write-classic-ext 12))
                ((and (= *wm-ext-type* 3) (= *wm-mp-active* 1))
-                (bt-write-motionplus-ext 12)))
+                (bt-write-motionplus-ext 12))
+               ((= *wm-ext-type* 4) (bt-write-balance-board-ext 12 8)))
          (setq plen 12))
         ((= mode #x33)
          (setf (aref *bt-acl-tmp* 12) #x80 (aref *bt-acl-tmp* 13) #x80 (aref *bt-acl-tmp* 14) #x9A)
@@ -646,7 +702,8 @@
          (cond ((= *wm-ext-type* 1) (bt-write-nunchuk-ext 15))
                ((= *wm-ext-type* 2) (bt-write-classic-ext 15))
                ((and (= *wm-ext-type* 3) (= *wm-mp-active* 1))
-                (bt-write-motionplus-ext 15)))
+                (bt-write-motionplus-ext 15))
+               ((= *wm-ext-type* 4) (bt-write-balance-board-ext 15 8)))
          (setq plen 23))
         ((= mode #x36)
          (dotimes (i 10) (setf (aref *bt-acl-tmp* (+ 12 i)) #xFF))
@@ -657,7 +714,8 @@
          (cond ((= *wm-ext-type* 1) (bt-write-nunchuk-ext 25))
                ((= *wm-ext-type* 2) (bt-write-classic-ext 25))
                ((and (= *wm-ext-type* 3) (= *wm-mp-active* 1))
-                (bt-write-motionplus-ext 25)))
+                (bt-write-motionplus-ext 25))
+               ((= *wm-ext-type* 4) (bt-write-balance-board-ext 25 6)))
          (setq plen 23))
         (t (setq plen 4)))
       (bt-acl-send-l2cap cid plen)))
@@ -717,6 +775,8 @@
                           (cond
                             ((and (= is-reg 0) (< off +wm-eeprom-size+))
                              (aref *wm-eeprom* off))
+                            ((and (= is-reg 1) (>= off #xA20000) (< off #xA2000A))
+                             (aref *wm-spk-regs* (- off #xA20000)))
                             ((and (= is-reg 1) (>= off #xB00000) (< off #xB00040))
                              (aref *wm-ir-regs* (- off #xB00000)))
                             ((and (= is-reg 1) (>= off #xA40000) (< off #xA50000)
@@ -731,6 +791,9 @@
                             ((and (= is-reg 1) (>= off #xA40000) (< off #xA40100)
                                   (= *wm-ext-type* 3) (= *wm-mp-active* 1))
                              (bt-motionplus-reg-read (logand off #xFF) 1))
+                            ((and (= is-reg 1) (>= off #xA40000) (< off #xA40100)
+                                  (= *wm-ext-type* 4))
+                             (bt-balance-board-reg-read (logand off #xFF)))
                             (t 0)))))
                 (bt-acl-send-l2cap cid 23)
                 (setq cur (+ cur chunk)
@@ -763,9 +826,13 @@
              (setq *wm-ir-en* (if (/= (logand b2 #x04) 0) 1 0))
              (bt-send-ack rpt 0))
             ((or (= rpt #x14) (= rpt #x19)) ; Speaker Enable / Mute
-             (when (= rpt #x14)
-               (setq *wm-spk-en* (if (/= (logand b2 #x04) 0) 1 0)))
+             (if (= rpt #x14)
+                 (setq *wm-spk-en* (if (/= (logand b2 #x04) 0) 1 0))
+                 (setq *wm-spk-mute* (if (/= (logand b2 #x04) 0) 1 0)))
              (bt-send-ack rpt 0))
+            ((= rpt #x18)               ; Speaker Data
+             (setq *wm-spk-bytes*
+                   (logand (+ *wm-spk-bytes* (logand (ash b2 -3) #x1F)) #xFFFFFFFF)))
             ((= rpt #x15)               ; Status Information Request
              (bt-send-status))
             ((= rpt #x16)               ; Write Memory / Registers
@@ -803,6 +870,8 @@
                                            (= *wm-ext-type* 3)
                                            (or (= val #x04) (= val #x05) (= val #x07)))
                                   (setq *wm-mp-active* 1)))
+                               ((and (>= off #xA20000) (< off #xA2000A))
+                                (setf (aref *wm-spk-regs* (- off #xA20000)) val))
                                ((and (>= off #xB00000) (< off #xB00040))
                                 (setf (aref *wm-ir-regs* (- off #xB00000)) val))
                                (t nil)))))))))
