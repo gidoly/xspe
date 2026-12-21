@@ -1,0 +1,29 @@
+a_mnt=0 mk=0 openw=0
+a_wr=0
+a_com=0
+a_reopen=0 openr=0
+a_rd=0 n=5 txt="HELLO"
+b_mk=0 openw=0
+b_reopen=0 dirty_miss=202 openr=0
+b_rd=0 txt="HELLO"
+c_com_openw=327202
+c_com_openr=0
+ro_mnt=0 ro_wr=307602
+ro_rd=0 txt="HELLO"
+crash_recovered_sz=2
+d_mnt0=0 mnt1=0
+d_com0=0 com1=0
+d_sz0=(0 4 4) sz1=(0 8 8)
+d_c0="ZERO" d_c1="ONE_DATA"
+d_del0=0 after0=(0 0) after1=(8 8)
+e_exist before=(0 0 0) after=(1 0 1) del=0 gone=(0 0 0)
+custom_root:
+  saves/
+  saves/0100cafe00001000/
+  saves/0100cafe00001000/device/
+  saves/0100cafe00001000/device/.journaled  0 bytes
+  saves/0100cafe00001000/device/0/
+  saves/0100cafe00001000/device/0/owner.txt  2 bytes 00 00
+  saves/0100cafe00001000/device/1/
+  saves/0100cafe00001000/device/1/owner.txt  2 bytes 00 00
+[exit 0]

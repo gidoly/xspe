@@ -509,6 +509,21 @@
     (ww64 (+ +nnfs-scratch-attr+ 16) (wr64 (+ uid 8))))
   +nnfs-scratch-attr+)
 
+(defun nnfs-cache-attr (index)
+  "populate +NNFS-SCRATCH-ATTR+ with cache storage SaveDataAttribute for INDEX -> attr addr"
+  (declare (type (unsigned-byte 16) index))
+  (dotimes (i #x40) (ww8 (+ +nnfs-scratch-attr+ i) 0))
+  (ww8 (+ +nnfs-scratch-attr+ #x20) +nnfs-save-cache+)
+  (ww16 (+ +nnfs-scratch-attr+ #x22) index)
+  +nnfs-scratch-attr+)
+
+(defun nnfs-commit-mount (m)
+  "commit native mount M if it is backed by a file system -> a result"
+  (declare (type (unsigned-byte 32) m))
+  (if (= (aref *nnfs-mnt-kind* m) +nnfs-kind-fss+)
+      (fss-commit (aref *nnfs-mnt-fss* m))
+      0))
+
 (defun nnfs-mount-sd-impl (name)
   (declare (type (unsigned-byte 64) name))
   (let ((rc (nnfs-check-mount-name name 0)))
@@ -649,11 +664,11 @@
 
 (defhook nnfs-mount-save-data "_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE"
   :family nn-fs :ret :u32 :args ((name :addr) (uid :addr))
-  (nnfs-mount-save-impl name +nnfs-save-account+ (nnfs-uid-to-attr uid *npdm-title*) 0))
+  (nnfs-mount-save-impl name +nnfs-save-account+ (nnfs-uid-to-attr uid 0) 0))
 
 (defhook nnfs-mount-device-save-data "_ZN2nn2fs19MountDeviceSaveDataEPKc"
   :family nn-fs :ret :u32 :args ((name :addr))
-  (nnfs-mount-save-impl name +nnfs-save-device+ (nnfs-uid-to-attr 0 *npdm-title*) 0))
+  (nnfs-mount-save-impl name +nnfs-save-device+ (nnfs-uid-to-attr 0 0) 0))
 
 (defhook nnfs-mount-save-data-read-only "_ZN2nn2fs21MountSaveDataReadOnlyEPKcNS_13ApplicationIdERKNS_7account3UidE"
   :family nn-fs :ret :u32 :args ((name :addr) (application :u64) (uid :addr))
@@ -669,37 +684,37 @@
 
 (defhook nnfs-is-save-data-existing "_ZN2nn2fs18IsSaveDataExistingENS_13ApplicationIdERKNS_7account3UidE"
   :family nn-fs :ret :bool :args ((application :u64) (uid :addr))
-  (declare (ignore application uid))
-  1)
+  (fss-save-exists-p +nnfs-save-account+ (nnfs-uid-to-attr uid application) 0))
 
 (defhook nnfs-is-own-save-data-existing "_ZN2nn2fs18IsSaveDataExistingERKNS_7account3UidE"
   :family nn-fs :ret :bool :args ((uid :addr))
-  (declare (ignore uid))
-  1)
+  (fss-save-exists-p +nnfs-save-account+ (nnfs-uid-to-attr uid 0) 0))
 
 (defhook nnfs-is-save-data-existing-result "_ZN2nn2fs18IsSaveDataExistingEPbNS_13ApplicationIdERKNS_7account3UidE"
   :family nn-fs :ret :u32 :args ((out :addr) (application :u64) (uid :addr))
-  (declare (ignore application uid))
-  (if (= out 0) +rc-nnfs-null-argument+ (progn (ww8 out 1) 0)))
+  (if (= out 0)
+      +rc-nnfs-null-argument+
+      (progn (ww8 out (fss-save-exists-p +nnfs-save-account+ (nnfs-uid-to-attr uid application) 0)) 0)))
 
 (defhook nnfs-is-own-save-data-existing-result "_ZN2nn2fs18IsSaveDataExistingEPbRKNS_7account3UidE"
   :family nn-fs :ret :u32 :args ((out :addr) (uid :addr))
-  (declare (ignore uid))
-  (if (= out 0) +rc-nnfs-null-argument+ (progn (ww8 out 1) 0)))
+  (if (= out 0)
+      +rc-nnfs-null-argument+
+      (progn (ww8 out (fss-save-exists-p +nnfs-save-account+ (nnfs-uid-to-attr uid 0) 0)) 0)))
 
 (defhook nnfs-mount-cache-storage "_ZN2nn2fs17MountCacheStorageEPKc"
   :family nn-fs :ret :u32 :args ((name :addr))
-  (nnfs-mount-save-impl name +nnfs-save-cache+ (nnfs-uid-to-attr 0 *npdm-title*) 0))
+  (nnfs-mount-save-impl name +nnfs-save-cache+ (nnfs-cache-attr 0) 0))
 
 (defhook nnfs-mount-cache-storage-index "_ZN2nn2fs17MountCacheStorageEPKci"
   :family nn-fs :ret :u32 :args ((name :addr) (index :i32))
   (if (< index 0)
       +rc-nnfs-negative-count+
-      (nnfs-mount-save-impl name +nnfs-save-cache+ (nnfs-uid-to-attr 0 (+ *npdm-title* (wrap 32 index))) 0)))
+      (nnfs-mount-save-impl name +nnfs-save-cache+ (nnfs-cache-attr (wrap 16 index)) 0)))
 
 (defhook nnfs-mount-temporary-storage "_ZN2nn2fs21MountTemporaryStorageEPKc"
   :family nn-fs :ret :u32 :args ((name :addr))
-  (nnfs-mount-save-impl name +nnfs-save-temporary+ (nnfs-uid-to-attr 0 *npdm-title*) 0))
+  (nnfs-mount-save-impl name +nnfs-save-temporary+ (nnfs-uid-to-attr 0 0) 0))
 
 (defhook nnfs-unmount "_ZN2nn2fs7UnmountEPKc"
   :family nn-fs :ret :void :args ((name :addr))
@@ -1256,16 +1271,20 @@
 
 (defhook nnfs-commit "_ZN2nn2fs6CommitEPKc"
   :family nn-fs :ret :u32 :args ((name :addr))
-  (if (= (nnfs-find-mount name) +nnfs-mounts+)
-      (progn (when (> *hook-depth* 0) (hook-original cpu)) 0)
-      0))
+  (let ((m (nnfs-find-mount name)))
+    (declare (type (unsigned-byte 32) m))
+    (if (= m +nnfs-mounts+)
+        (progn (when (> *hook-depth* 0) (hook-original cpu)) 0)
+        (nnfs-commit-mount m))))
 
 (defhook nnfs-commit-option "_ZN2nn2fs6CommitEPKcRKNS0_12CommitOptionE"
   :family nn-fs :ret :u32 :args ((name :addr) (option :addr))
   (declare (ignore option))
-  (if (= (nnfs-find-mount name) +nnfs-mounts+)
-      (progn (when (> *hook-depth* 0) (hook-original cpu)) 0)
-      0))
+  (let ((m (nnfs-find-mount name)))
+    (declare (type (unsigned-byte 32) m))
+    (if (= m +nnfs-mounts+)
+        (progn (when (> *hook-depth* 0) (hook-original cpu)) 0)
+        (nnfs-commit-mount m))))
 
 (defhook nnfs-commit-names "_ZN2nn2fs6CommitEPKPKci"
   :family nn-fs :ret :u32 :args ((names :addr) (count :i32))
@@ -1278,13 +1297,22 @@
            (dotimes (i count)
              (when (= (nnfs-find-mount (wr64 (+ names (* 8 i)))) +nnfs-mounts+)
                (setq all-native 0)))
-           (if (= all-native 1) 0 (progn (when (> *hook-depth* 0) (hook-original cpu)) 0))))))
+           (if (= all-native 0)
+               (progn (when (> *hook-depth* 0) (hook-original cpu)) 0)
+               (let ((r 0))
+                 (declare (type (unsigned-byte 32) r))
+                 (dotimes (i count)
+                   (when (= r 0)
+                     (setq r (nnfs-commit-mount (nnfs-find-mount (wr64 (+ names (* 8 i))))))))
+                 r))))))
 
 (defhook nnfs-commit-save-data "_ZN2nn2fs14CommitSaveDataEPKc"
   :family nn-fs :ret :u32 :args ((name :addr))
-  (if (= (nnfs-find-mount name) +nnfs-mounts+)
-      (progn (when (> *hook-depth* 0) (hook-original cpu)) 0)
-      0))
+  (let ((m (nnfs-find-mount name)))
+    (declare (type (unsigned-byte 32) m))
+    (if (= m +nnfs-mounts+)
+        (progn (when (> *hook-depth* 0) (hook-original cpu)) 0)
+        (nnfs-commit-mount m))))
 
 (defhook nnfs-mount-add-on-content "_ZN2nn2fs17MountAddOnContentEPKciPvm"
   :family nn-fs :ret :u32 :args ((name :addr) (index :i32) (cache :addr) (cache-size :u64))
@@ -1308,7 +1336,13 @@
 
 (defhook nnfs-ensure-save-data "_ZN2nn2fs14EnsureSaveDataERKNS_7account3UidE"
   :family nn-fs :ret :u32 :args ((uid :addr))
-  (if (= uid 0) +rc-nnfs-null-argument+ 0))
+  (if (= uid 0)
+      +rc-nnfs-null-argument+
+      (let ((s (fss-open-save +nnfs-save-account+ (nnfs-uid-to-attr uid 0))))
+        (declare (type (unsigned-byte 32) s))
+        (if (= s fs-none)
+            rc-out-of-handles
+            (progn (fss-close s) 0)))))
 
 (defhook nnfs-extend-save-data "_ZN2nn2fs14ExtendSaveDataERKNS_7account3UidEll"
   :family nn-fs :ret :u32 :args ((uid :addr) (size :i64) (journal-size :i64))
@@ -1332,17 +1366,29 @@
 (defhook nnfs-create-cache-storage "_ZN2nn2fs18CreateCacheStorageEill"
   :family nn-fs :ret :u32 :args ((index :i32) (size :i64) (journal-size :i64))
   (declare (ignore size journal-size))
-  (if (< index 0) +rc-nnfs-negative-count+ 0))
+  (if (< index 0)
+      +rc-nnfs-negative-count+
+      (let ((s (fss-open-save +nnfs-save-cache+ (nnfs-cache-attr (wrap 16 index)))))
+        (declare (type (unsigned-byte 32) s))
+        (if (= s fs-none)
+            rc-out-of-handles
+            (progn (fss-close s) 0)))))
 
 (defhook nnfs-delete-cache-storage "_ZN2nn2fs18DeleteCacheStorageEi"
   :family nn-fs :ret :u32 :args ((index :i32))
-  (if (< index 0) +rc-nnfs-negative-count+ 0))
+  (if (< index 0)
+      +rc-nnfs-negative-count+
+      (fss-delete-save +nnfs-save-cache+ 0 (wrap 16 index))))
 
 (defhook nnfs-get-cache-storage-size "_ZN2nn2fs19GetCacheStorageSizeEPlS1_i"
   :family nn-fs :ret :u32 :args ((size :addr) (journal-size :addr) (index :i32))
   (cond ((< index 0) +rc-nnfs-negative-count+)
         ((or (= size 0) (= journal-size 0)) +rc-nnfs-null-argument+)
-        (t (ww64 size 0) (ww64 journal-size 0) 0)))
+        (t (let ((idx (wrap 16 index)))
+             (declare (type (unsigned-byte 16) idx))
+             (ww64 size (fss-save-size +nnfs-save-cache+ 0 idx 0))
+             (ww64 journal-size (fss-save-size +nnfs-save-cache+ 0 idx 1))
+             0))))
 
 (defhook nnfs-open-cache-storage-list "_ZN2nn2fs20OpenCacheStorageListEPNS0_22CacheStorageListHandleE"
   :family nn-fs :ret :u32 :args ((handle :addr))

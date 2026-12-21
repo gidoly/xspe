@@ -453,16 +453,28 @@ the platform's file system:
   nx/save/01000000/
   nx/save/01000000/000ab000/
   nx/save/01000000/000ab000/system/
+  nx/save/01000000/000ab000/system/.journaled  0 bytes
+  nx/save/01000000/000ab000/system/0/
+  nx/save/01000000/000ab000/system/1/
   nx/save/01000000/000ab000/user/
   nx/save/01000000/000ab000/user/01234567/
   nx/save/01000000/000ab000/user/01234567/89abcdef/
   nx/save/01000000/000ab000/user/01234567/89abcdef/0fedcba9/
   nx/save/01000000/000ab000/user/01234567/89abcdef/0fedcba9/87654321/
-  nx/save/01000000/000ab000/user/01234567/89abcdef/0fedcba9/87654321/save.dat  2 bytes 00 00
+  nx/save/01000000/000ab000/user/01234567/89abcdef/0fedcba9/87654321/.journaled  0 bytes
+  nx/save/01000000/000ab000/user/01234567/89abcdef/0fedcba9/87654321/0/
+  nx/save/01000000/000ab000/user/01234567/89abcdef/0fedcba9/87654321/1/
+  nx/save/01000000/000ab000/user/01234567/89abcdef/0fedcba9/87654321/1/save.dat  2 bytes 00 00
   nx/save/01000000000ab000/
   nx/save/01000000000ab000/device/
+  nx/save/01000000000ab000/device/.journaled  0 bytes
+  nx/save/01000000000ab000/device/0/
+  nx/save/01000000000ab000/device/1/
   nx/save/01000000000ab000/system/
-  nx/save/01000000000ab000/system/s  1 bytes 00
+  nx/save/01000000000ab000/system/.journaled  0 bytes
+  nx/save/01000000000ab000/system/0/
+  nx/save/01000000000ab000/system/1/
+  nx/save/01000000000ab000/system/1/s  1 bytes 00
   nx/save/01000000000ab000/temp/
   nx/save/01000000000ab000/user.0123456789abcdef0fedcba987654321/
   nx/save/01000000000ab000/user.0123456789abcdef0fedcba987654321/save.dat  19 bytes 6C 65 76 65 6C 20 37 2C 20 31 32 33 34 20 63 6F

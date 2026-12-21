@@ -268,7 +268,7 @@
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 25 "DeleteSaveDataFileSystemBySaveDataSpaceId"
   :args ((space-id "nn::fs::SaveDataSpaceId") (save-data-id u64))
-  rc-ok)
+  (fss-delete-save-by-id save-data-id))
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 26 "FormatSdCardDryRun"
   rc-ok)
@@ -280,7 +280,7 @@
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 28 "DeleteSaveDataFileSystemBySaveDataAttribute"
   :args ((space-id "nn::fs::SaveDataSpaceId") (attribute "nn::fs::SaveDataAttribute"))
-  rc-ok)
+  (fss-delete-save (wr8 (+ attribute #x20)) attribute (wr16 (+ attribute #x22))))
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 30 "OpenGameCardStorage"
   :args ((handle u32) (partition u32))
@@ -298,13 +298,13 @@
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 33 "DeleteCacheStorage"
   :args ((index u16))
-  rc-ok)
+  (fss-delete-save 5 0 index))
 
-;; UNVERIFIED: offline HLE reports 0 size for uncreated cache storage
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 34 "GetCacheStorageSize"
   :args ((index u16))
   :outs ((size i64) (journal-size i64))
-  (setq size 0 journal-size 0)
+  (setq size (fss-save-size 5 0 index 0)
+        journal-size (fss-save-size 5 0 index 1))
   rc-ok)
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 35 "CreateSaveDataFileSystemWithHashSalt"
@@ -624,7 +624,7 @@
       (if (/= r rc-ok) r (fsp-give directory "nn::fssrv::sf::IDirectory" (wrap 32 *fs-out*) dir-close)))))
 
 (defipc-command "nn::fssrv::sf::IFileSystem" 10 "Commit"
-  rc-ok)
+  (fss-commit (aref *obj-data* self)))
 
 (defipc-command "nn::fssrv::sf::IFileSystem" 11 "GetFreeSpaceSize"
   :buffers ((path #x19 (bytes #x301)))
@@ -732,12 +732,14 @@
 
 (defipc-command "nn::fssrv::sf::IMultiCommitManager" 2 "Commit"
   (let ((added (aref *obj-data* self))
-        (missing 0))
-    (declare (type u32 added missing))
+        (r rc-ok))
+    (declare (type u32 added r))
     (dotimes (i fss-max)
-      (when (and (/= (logand added (ash 1 i)) 0) (= (aref *fss-used* i) 0))
-        (setq missing 1)))
-    (if (/= missing 0) rc-fs-path-not-found rc-ok)))
+      (when (and (= r rc-ok) (/= (logand added (ash 1 i)) 0))
+        (if (= (aref *fss-used* i) 0)
+            (setq r rc-fs-path-not-found)
+            (setq r (fss-commit i)))))
+    r))
 
 ;;; the commands with no body here
 
@@ -1115,7 +1117,7 @@
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 21 "DeleteSaveDataFileSystem"
   :args ((in-raw (bytes #x8 8)))
-  rc-ok)
+  (fss-delete-save-by-id (wr64 in-raw)))
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 24 "RegisterSaveDataFileSystemAtomicDeletion"
   :buffers ((buf0 #x5))

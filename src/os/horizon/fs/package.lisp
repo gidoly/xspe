@@ -16,7 +16,7 @@
     #:rc-fs-too-long-path #:rc-fs-directory-unobtainable #:rc-fs-directory-undeletable
     #:rc-fs-directory-unrenamable #:rc-fs-invalid-offset #:rc-fs-invalid-size #:rc-fs-invalid-mode-for-file-open
     #:rc-fs-file-extension-without-open-mode-allow-append #:rc-fs-read-unpermitted #:rc-fs-write-unpermitted
-    #:rc-fs-unsupported-operation
+    #:rc-fs-unsupported-operation #:rc-fs-write-mode-file-not-closed
     ;; a guest path (path.lisp)
     #:fs-path-read #:*fs-norm* #:*fs-norm-len*
     ;; the RomFS (romfs.lisp)
@@ -26,7 +26,9 @@
     ;; the system data by its id (sysdata.lisp)
     #:sysdata-open #:sysdata-size #:sysdata-read #:sysdata-reset #:+sd-none+ #:+sd-miimodel+ #:+sd-empty+ #:+sd-ngword2+
     ;; the file systems of folders, their files and directories (files.lisp)
-    #:fss-max #:file-max #:dir-max #:fs-none #:fss-open-save #:fss-open-save-ro #:fss-open-sd #:fss-close #:fs-create #:fs-remove
+    #:fss-max #:file-max #:dir-max #:fs-none #:fss-open-save #:fss-open-save-ro #:fss-open-sd #:fss-close
+    #:fss-commit #:fss-delete-save #:fss-delete-save-by-id #:fss-save-exists-p #:fss-save-size #:fs-set-save-root
+    #:fs-create #:fs-remove
     #:fs-rename #:fs-entry-type #:fs-file-open #:fs-dir-open #:fs-time-stamp #:*fs-out* #:file-read #:file-write
     #:file-flush #:file-set-size #:file-size #:file-close #:dir-read #:dir-count #:dir-close #:fs-files-reset
     #:fs-free-space #:fs-total-space #:*fss-used* #:*file-used* #:*dir-used*

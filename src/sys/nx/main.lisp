@@ -46,10 +46,11 @@
 (declaim (type u32 *opt-bootrom* *opt-fuse*))
 (defparameter *opt-bootrom* arg-none)
 (defparameter *opt-fuse* arg-none)
-(declaim (type u32 *opt-title-keys* *opt-update* *opt-mod*))
+(declaim (type u32 *opt-title-keys* *opt-update* *opt-mod* *opt-save*))
 (defparameter *opt-title-keys* arg-none)
 (defparameter *opt-update* arg-none)
 (defparameter *opt-mod* arg-none)
+(defparameter *opt-save* arg-none)
 (declaim (type u64 *opt-watch* *opt-watch-pa*))
 (defparameter *opt-watch* 0)
 (defparameter *opt-watch-pa* 0)
@@ -71,6 +72,7 @@
        (:path "--title-keys" *opt-title-keys* "FILE" "title.keys, for an NCA whose ticket the dump lacks (default: found as prod.keys is)")
        (:path "--update" *opt-update* "FILE" "an update's NSP or XCI, laid over the game's (default: the one IMAGE holds, if any)")
        (:path "--mod" *opt-mod* "DIR" "a mod folder (exefs/, romfs/) laid over the game's ExeFS and extracted RomFS")
+       (:path "--save" *opt-save* "DIR" "save data root directory (default: /nx/save)")
        (:word "--ldn-addr" *opt-ldn-addr* "WHERE" "the address of local play (ldn) on --net lan and host: iface, the host's interface's (127.0.0.N when it has none); loop, 127.0.0.N, the first N that no other console on this host has, for several consoles on one host (default iface)" ("iface" "loop")))))
 
 ;; ldn's address to the services (src/os/horizon/service/ldn.lisp), in a build with them: ldn's variable is
@@ -78,6 +80,10 @@
 (defmacro nx-apply-ldn ()
   (when (build-has :services)
     `(setq ,(find-symbol "*LDN-ADDR-LOOP*" "OS.HORIZON.SERVICE") (if (= *opt-ldn-addr* 1) 1 0))))
+
+(defmacro nx-apply-save (s sn)
+  (when (build-has :services)
+    `(,(find-symbol "FS-SET-SAVE-ROOT" "OS.HORIZON.FS") ,s ,sn)))
 
 ;; the save state: with the kernel, the thread machinery's too (sched's define-machine-state); sched is loaded
 ;; with the kernel only, so its macro is found when this expands, not named where a build without it reads it
@@ -170,11 +176,13 @@
         fmt-e-io
         (let* ((u (stage-path-arg *opt-update*)) (un *path-arg-len*)
                (m (stage-path-arg *opt-mod*)) (mn *path-arg-len*)
+               (sv (stage-path-arg *opt-save*)) (svn *path-arg-len*)
                (k (stage-path-arg *opt-keys*)) (kn *path-arg-len*)
                (tk (stage-path-arg *opt-title-keys*)) (tn *path-arg-len*))
-          (declare (type u32 u un m mn k kn tk tn))
+          (declare (type u32 u un m mn sv svn k kn tk tn))
           (dump-options u un k kn tk tn)
           (program-set-mod m mn)
+          (when (> svn 0) (nx-apply-save sv svn))
           (let ((r (program-load-image p n)))
             (declare (type (signed-byte 32) r))
             (when (= r fmt-ok)

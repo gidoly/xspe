@@ -43,6 +43,7 @@
 (defconstant rc-fs-read-unpermitted #x307402)                             ; 2-6202 ReadUnpermitted
 (defconstant rc-fs-write-unpermitted #x307602)                            ; 2-6203 WriteUnpermitted
 (defconstant rc-fs-unsupported-operation #x313802)                        ; 2-6300 UnsupportedOperation
+(defconstant rc-fs-write-mode-file-not-closed #x327202)                   ; 2-6457 WriteModeFileNotClosed
 
 (defconstant path-max #x301)       ; nn::fssrv::sf::Path: 0x300 bytes and a NUL
 

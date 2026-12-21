@@ -64,36 +64,59 @@
 (defconstant file-max 32)
 (defconstant dir-max 16)
 (defconstant fs-none #xFFFFFFFF)          ; no slot
-(defconstant root-max 96)                 ; a root's path
-(defconstant dir-path-max 880)            ; a root, "/" and a path
+(defconstant root-max 256)                ; a root's path
+(defconstant dir-path-max 1040)           ; a root, "/" and a path
 (defconstant fs-chunk #x10000)            ; a read or a write's piece, through the staging area
 (defconstant dir-entry-size #x310)        ; nn::fs::DirectoryEntry
 (defconstant fs-free-space #x100000000)
 (defconstant fs-total-space #x200000000)
+(defconstant save-root-max 160)           ; custom --save root prefix max length
+(defconstant copy-depth-max 32)           ; iterative directory copy/size stack depth
 
-(declaim (type (simple-array u8 (1536)) *fss-root*)
-         (type (simple-array u32 (16)) *fss-root-len* *dir-path-len* *dir-mode* *dir-next*)
-         (type (simple-array u8 (16)) *fss-used* *fss-readonly* *dir-used*)
+(declaim (type (simple-array u8 (4096)) *fss-root* *fss-base*)
+         (type (simple-array u32 (16)) *fss-root-len* *fss-base-len* *dir-path-len* *dir-mode* *dir-next*)
+         (type (simple-array u8 (16)) *fss-used* *fss-readonly* *fss-journaled* *dir-used*)
          (type (simple-array u8 (32)) *file-used* *file-is-host*)
-         (type (simple-array u32 (32)) *file-h* *file-mode*)
-         (type (simple-array u8 (14080)) *dir-path*)
-         (type u64 *fs-out*) (type u32 *fs-path-len* *fs-full*))
-(defparameter *fss-root* (make-array 1536 :element-type 'u8 :initial-element 0))
+         (type (simple-array u32 (32)) *file-h* *file-mode* *file-fss* *copy-idx*)
+         (type (simple-array u8 (16640)) *dir-path*)
+         (type (simple-array u8 (256)) *fs-save-root*)
+         (type u64 *fs-out*) (type u32 *fs-path-len* *fs-full* *fs-save-root-len*))
+(defparameter *fss-root* (make-array 4096 :element-type 'u8 :initial-element 0))
 (defparameter *fss-root-len* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *fss-base* (make-array 4096 :element-type 'u8 :initial-element 0))
+(defparameter *fss-base-len* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *fss-used* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *fss-readonly* (make-array 16 :element-type 'u8 :initial-element 0))
+(defparameter *fss-journaled* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *file-used* (make-array 32 :element-type 'u8 :initial-element 0))
 (defparameter *file-is-host* (make-array 32 :element-type 'u8 :initial-element 0))
 (defparameter *file-h* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *file-mode* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *file-fss* (make-array 32 :element-type 'u32 :initial-element fs-none))
+(defparameter *copy-idx* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *dir-used* (make-array 16 :element-type 'u8 :initial-element 0))
-(defparameter *dir-path* (make-array 14080 :element-type 'u8 :initial-element 0))
+(defparameter *dir-path* (make-array 16640 :element-type 'u8 :initial-element 0))
 (defparameter *dir-path-len* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *dir-mode* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *dir-next* (make-array 16 :element-type 'u32 :initial-element 0))  ; the host entry to look at next
+(defparameter *fs-save-root* (make-array 256 :element-type 'u8 :initial-element 0))
+(defparameter *fs-save-root-len* 0)       ; 0 = default "/nx/save"
 (defparameter *fs-out* 0)                 ; an operation's second answer (a type, a slot, a count)
 (defparameter *fs-path-len* 0)            ; FS-STAGE-PATH's length
 (defparameter *fs-full* 0)                ; the tables that were full, said once: bit 0 fss, 1 files, 2 dirs
+
+(defun fs-set-save-root (buf len)
+  "override the save data root prefix from LEN bytes at flat BUF (0 resets to /nx/save)"
+  (declare (type u32 buf len))
+  (let ((n (min len save-root-max)))
+    (declare (type u32 n))
+    (loop while (and (> n 1)
+                     (let ((c (mem-read 8 (+ buf (- n 1)))))
+                       (or (= c 47) (= c 92))))
+          do (setq n (- n 1)))
+    (dotimes (i n) (setf (aref *fs-save-root* i) (mem-read 8 (+ buf i))))
+    (setq *fs-save-root-len* n))
+  nil)
 
 (defun fs-files-reset ()
   "every table empty, the files and directories closed"
@@ -102,8 +125,10 @@
       (if (= (aref *file-is-host* i) 1)
           (host-file-close (aref *file-h* i))
           (host-fs-close (aref *file-h* i))))
-    (setf (aref *file-used* i) 0 (aref *file-is-host* i) 0))
-  (dotimes (i fss-max) (setf (aref *fss-used* i) 0 (aref *fss-readonly* i) 0))
+    (setf (aref *file-used* i) 0 (aref *file-is-host* i) 0 (aref *file-fss* i) fs-none))
+  (dotimes (i fss-max)
+    (setf (aref *fss-used* i) 0 (aref *fss-readonly* i) 0
+          (aref *fss-journaled* i) 0 (aref *fss-base-len* i) 0))
   (dotimes (i dir-max) (setf (aref *dir-used* i) 0))
   (setq *fs-full* 0)
   nil)
@@ -171,7 +196,10 @@
     (declare (type u32 r))
     (dotimes (i fss-max)
       (when (and (= r fs-none) (= (aref *fss-used* i) 0)) (setq r i)))
-    (if (= r fs-none) (fs-say-full 1 0 fss-max) (setf (aref *fss-used* r) 1 (aref *fss-readonly* r) 0))
+    (if (= r fs-none)
+        (fs-say-full 1 0 fss-max)
+        (setf (aref *fss-used* r) 1 (aref *fss-readonly* r) 0
+              (aref *fss-journaled* r) 0 (aref *fss-base-len* r) 0))
     r))
 
 (defun fss-root-literal (k ea)
@@ -206,56 +234,77 @@
              (put-hex (+ ea 9) (ldb (byte 32 0) v) 8)
              17)))
 
-(defun fss-save-path (p kind attr short)
+(defun put-udec (ea v)
+  "unsigned 32-bit V as ASCII decimal digits at flat EA -> bytes written"
+  (declare (type u32 ea v))
+  (if (= v 0)
+      (progn (mem-write 8 ea 48) 1)
+      (let ((n 0) (x v))
+        (declare (type u32 n x))
+        (loop while (> x 0) do
+          (mem-write 8 (+ ea n) (+ 48 (mod x 10)))
+          (setq x (truncate x 10) n (+ n 1)))
+        (let ((i 0) (j (- n 1)))
+          (declare (type u32 i j))
+          (loop while (< i j) do
+            (let ((a (mem-read 8 (+ ea i))) (b (mem-read 8 (+ ea j))))
+              (mem-write 8 (+ ea i) b)
+              (mem-write 8 (+ ea j) a))
+            (setq i (+ i 1) j (- j 1))))
+        n)))
+
+(defun put-save-root (ea)
+  "write the save root prefix plus trailing '/' at flat EA -> bytes written"
+  (declare (type u32 ea))
+  (if (= *fs-save-root-len* 0)
+      (put-literal ea "/nx/save/")
+      (progn
+        (dotimes (i *fs-save-root-len*) (mem-write 8 (+ ea i) (aref *fs-save-root* i)))
+        (mem-write 8 (+ ea *fs-save-root-len*) 47)
+        (+ *fs-save-root-len* 1))))
+
+(defun fss-save-path-idx (p kind attr index short)
   "the host path of the save of nn::fs::SaveDataType KIND at flat P (room
    for ROOT-MAX bytes), its SaveDataAttribute at wide ATTR (program id at
-   0, user id at 8 and 16, system save id at 24); SHORT 1 on a host with
-   8.3 names (see FSS-OPEN-SAVE) -> its length"
-  (declare (type u32 p kind short) (type u64 attr))
-  (let ((len (put-literal p "/nx/save/"))
-        (tid (cond ((and (/= attr 0) (/= (wr64 attr) 0)) (wr64 attr))
-                   ((and (= kind 0) (/= attr 0) (/= (wr64 (+ attr #x18)) 0)) (wr64 (+ attr #x18)))
-                   (t *npdm-title*))))
-    (declare (type u32 len) (type u64 tid))
+   0, user id at 8 and 16, system save id at 24, index at 0x22), cache
+   index INDEX; SHORT 1 on a host with 8.3 names -> its length"
+  (declare (type u32 p kind index short) (type u64 attr))
+  (let* ((len (put-save-root p))
+         (owner (nacp-u64 #x3078))
+         (tid (cond ((and (/= attr 0) (/= (wr64 attr) 0)) (wr64 attr))
+                    ((and (= kind 0) (/= attr 0) (/= (wr64 (+ attr #x18)) 0)) (wr64 (+ attr #x18)))
+                    ((/= owner 0) owner)
+                    (t *npdm-title*))))
+    (declare (type u32 len) (type u64 owner tid))
     (setq len (+ len (put-id (+ p len) tid short)))
     (mem-write 8 (+ p len) 47)
     (setq len (+ len 1))
     (if (= kind 1)
-        (progn (setq len (+ len (if (= short 1) (put-literal (+ p len) "user/") (put-literal (+ p len) "user."))))
-               (setq len (+ len (put-id (+ p len) (wr64 (+ attr 8)) short)))
-               (when (= short 1)
-                 (mem-write 8 (+ p len) 47)
-                 (setq len (+ len 1)))
-               (setq len (+ len (put-id (+ p len) (wr64 (+ attr 16)) short))))
-        (setq len (+ len (fss-root-literal (if (> kind 6) 6 kind) (+ p len)))))
+        (let ((ulo (if (/= attr 0) (wr64 (+ attr 8)) 0))
+              (uhi (if (/= attr 0) (wr64 (+ attr 16)) 0)))
+          (declare (type u64 ulo uhi))
+          (setq len (+ len (if (= short 1) (put-literal (+ p len) "user/") (put-literal (+ p len) "user."))))
+          (setq len (+ len (put-id (+ p len) ulo short)))
+          (when (= short 1)
+            (mem-write 8 (+ p len) 47)
+            (setq len (+ len 1)))
+          (setq len (+ len (put-id (+ p len) uhi short))))
+        (progn
+          (setq len (+ len (fss-root-literal (if (> kind 6) 6 kind) (+ p len))))
+          (when (= kind 5)
+            (mem-write 8 (+ p len) 47)
+            (setq len (+ len 1))
+            (setq len (+ len (put-udec (+ p len) index))))))
     len))
+
+(defun fss-save-path (p kind attr short)
+  "the host path of the save of nn::fs::SaveDataType KIND at flat P -> its length"
+  (declare (type u32 p kind short) (type u64 attr))
+  (fss-save-path-idx p kind attr (if (and (= kind 5) (/= attr 0)) (wr16 (+ attr #x22)) 0) short))
 
 (defun save-short ()
   "1 on a host whose names are shorter than SAVE-NAME-LONG bytes (MS-DOS's 8.3), else 0"
   (if (< (host-fs-name-max) save-name-long) 1 0))
-
-(defun fss-open-save (kind attr)
-  "the save of nn::fs::SaveDataType KIND, its SaveDataAttribute at wide
-   ATTR (the user id at 8 and 16) -> a file system, or FS-NONE. On a host
-   whose names are shorter than SAVE-NAME-LONG bytes (MS-DOS's 8.3), each
-   16-digit id is two folders of 8 digits, and a user's save is the folder
-   user, then the id's four folders"
-  (declare (type u32 kind) (type u64 attr))
-  (let ((r (fss-new)))
-    (declare (type u32 r))
-    (when (/= r fs-none)
-      (let* ((top *stage-top*) (p (stage-alloc root-max)))
-        (fss-finish r p (fss-save-path p kind attr (save-short)))
-        (setq *stage-top* top)))
-    r))
-
-(defun fss-open-save-ro (kind attr)
-  "a read-only save of nn::fs::SaveDataType KIND -> a file system that refuses writes, or FS-NONE"
-  (declare (type u32 kind) (type u64 attr))
-  (let ((r (fss-open-save kind attr)))
-    (declare (type u32 r))
-    (when (/= r fs-none) (setf (aref *fss-readonly* r) 1))
-    r))
 
 (defun fss-open-sd ()
   "the SD card -> a file system, or FS-NONE"
@@ -269,7 +318,9 @@
 
 (defun fss-close (r)
   (declare (type u32 r))
-  (when (< r fss-max) (setf (aref *fss-used* r) 0 (aref *fss-readonly* r) 0))
+  (when (< r fss-max)
+    (setf (aref *fss-used* r) 0 (aref *fss-readonly* r) 0
+          (aref *fss-journaled* r) 0 (aref *fss-base-len* r) 0))
   nil)
 
 ;;; ---- entries ------------------------------------------------------------------------------
@@ -344,6 +395,370 @@
                    (setq r (fs-rc u) done 1)
                    (setq cur (fs-parent-len p cur))))))))
     r))
+
+;;; ---- journaled saves, deletion, existence, size -------------------------------------------
+
+(defun fs-path-sub (dst base blen which)
+  "write <base>/<sub-name> into flat DST -> length; WHICH: 0='0', 1='1', 2='syncing', 3='.journaled'"
+  (declare (type u32 dst base blen which))
+  (dotimes (i blen) (mem-write 8 (+ dst i) (mem-read 8 (+ base i))))
+  (mem-write 8 (+ dst blen) 47)
+  (+ blen 1
+     (case which
+       (0 (put-literal (+ dst blen 1) "0"))
+       (1 (put-literal (+ dst blen 1) "1"))
+       (2 (put-literal (+ dst blen 1) "syncing"))
+       (t (put-literal (+ dst blen 1) ".journaled")))))
+
+(defun fs-copy-file (src slen dst dlen)
+  "copy file SRC (SLEN bytes) into newly created file DST (DLEN bytes) -> a result"
+  (declare (type u32 src slen dst dlen))
+  (let ((in (host-fs-open src slen 0))
+        (r rc-ok))
+    (declare (type (signed-byte 32) in) (type u32 r))
+    (if (< in 0)
+        (setq r (fs-rc in))
+        (let ((out (host-fs-open dst dlen (logior host-fs-o-rdwr host-fs-o-creat host-fs-o-excl))))
+          (declare (type (signed-byte 32) out))
+          (if (< out 0)
+              (setq r (fs-rc out))
+              (let* ((top *stage-top*) (buf (stage-alloc fs-chunk)) (more 1))
+                (declare (type u32 top buf more))
+                (loop while (and (= more 1) (= r rc-ok)) do
+                  (let ((got (host-fs-read in buf fs-chunk)))
+                    (declare (type (signed-byte 64) got))
+                    (cond ((< got 0) (setq r rc-fs-usable-space-not-enough more 0))
+                          ((= got 0) (setq more 0))
+                          ((/= (host-fs-write out buf (wrap 64 got)) got)
+                           (setq r rc-fs-usable-space-not-enough more 0)))))
+                (setq *stage-top* top)
+                (host-fs-close out)))
+          (host-fs-close in)))
+    r))
+
+(defun fs-copy-tree (src slen dst dlen)
+  "iteratively copy all files and folders from directory SRC into existing empty directory DST -> a result"
+  (declare (type u32 src slen dst dlen))
+  (let ((depth 0) (cur-s slen) (cur-d dlen) (r rc-ok) (done 0))
+    (declare (type u32 depth cur-s cur-d r done))
+    (setf (aref *copy-idx* 0) 0)
+    (loop while (= done 0) do
+      (let* ((idx (aref *copy-idx* depth))
+             (e (if (< (+ cur-s 1) dir-path-max)
+                    (host-fs-dirent src cur-s idx (+ src cur-s 1) (- dir-path-max cur-s 1))
+                    host-fs-einval)))
+        (declare (type u32 idx) (type (signed-byte 32) e))
+        (cond
+          ((>= e 0)
+           (setf (aref *copy-idx* depth) (+ idx 1))
+           (let ((nlen (logand e #xFFFF)))
+             (declare (type u32 nlen))
+             (if (or (>= (+ cur-s 1 nlen) dir-path-max) (>= (+ cur-d 1 nlen) dir-path-max))
+                 (setq r rc-fs-too-long-path done 1)
+                 (let ((ns (+ cur-s 1 nlen)) (nd (+ cur-d 1 nlen)))
+                   (declare (type u32 ns nd))
+                   (mem-write 8 (+ src cur-s) 47)
+                   (mem-write 8 (+ dst cur-d) 47)
+                   (dotimes (i nlen) (mem-write 8 (+ dst cur-d 1 i) (mem-read 8 (+ src cur-s 1 i))))
+                   (if (/= (logand e host-fs-dirent-dir) 0)
+                       (let ((mk (host-fs-mkdir dst nd)))
+                         (declare (type (signed-byte 32) mk))
+                         (cond ((< mk 0) (setq r (fs-rc mk) done 1))
+                               ((>= (+ depth 1) copy-depth-max) (setq r rc-fs-too-long-path done 1))
+                               (t (setq depth (+ depth 1) cur-s ns cur-d nd)
+                                  (setf (aref *copy-idx* depth) 0))))
+                       (let ((cr (fs-copy-file src ns dst nd)))
+                         (declare (type u32 cr))
+                         (when (/= cr rc-ok) (setq r cr done 1))))))))
+          ((= e host-fs-enoent)
+           (if (= depth 0)
+               (setq done 1)
+               (setq depth (- depth 1)
+                     cur-s (fs-parent-len src cur-s)
+                     cur-d (fs-parent-len dst cur-d))))
+          (t (setq r (fs-rc e) done 1)))))
+    r))
+
+(defun fs-sync-sub (base blen dst-which src-which)
+  "make <base>/<dst-which> an exact copy of <base>/<src-which> -> a result"
+  (declare (type u32 base blen dst-which src-which))
+  (let* ((top *stage-top*)
+         (src (stage-alloc dir-path-max))
+         (slen (fs-path-sub src base blen src-which))
+         (dst (stage-alloc dir-path-max))
+         (dlen (fs-path-sub dst base blen dst-which))
+         (r rc-ok))
+    (declare (type u32 top src slen dst dlen r))
+    (if (/= (fs-kind src slen) 2)
+        (setq r rc-fs-path-not-found)
+        (progn
+          (if (= (fs-kind dst dlen) 2)
+              (setq r (fs-remove-tree dst dlen 1))
+              (let ((e (host-fs-mkdir dst dlen)))
+                (declare (type (signed-byte 32) e))
+                (when (< e 0) (setq r (fs-rc e)))))
+          (when (= r rc-ok)
+            (setq r (fs-copy-tree src slen dst dlen)))))
+    (setq *stage-top* top)
+    r))
+
+(defun fs-dir-bytes (p len)
+  "total file bytes recursively under directory P (LEN bytes, room for DIR-PATH-MAX) -> u64"
+  (declare (type u32 p len))
+  (if (/= (fs-kind p len) 2)
+      0
+      (let ((depth 0) (cur len) (total 0) (done 0))
+        (declare (type u32 depth cur done) (type u64 total))
+        (setf (aref *copy-idx* 0) 0)
+        (loop while (= done 0) do
+          (let* ((idx (aref *copy-idx* depth))
+                 (e (if (< (+ cur 1) dir-path-max)
+                        (host-fs-dirent p cur idx (+ p cur 1) (- dir-path-max cur 1))
+                        host-fs-einval)))
+            (declare (type u32 idx) (type (signed-byte 32) e))
+            (cond
+              ((>= e 0)
+               (setf (aref *copy-idx* depth) (+ idx 1))
+               (let ((nlen (logand e #xFFFF)))
+                 (declare (type u32 nlen))
+                 (when (< (+ cur 1 nlen) dir-path-max)
+                   (let ((np (+ cur 1 nlen)))
+                     (declare (type u32 np))
+                     (mem-write 8 (+ p cur) 47)
+                     (if (/= (logand e host-fs-dirent-dir) 0)
+                         (when (< (+ depth 1) copy-depth-max)
+                           (setq depth (+ depth 1) cur np)
+                           (setf (aref *copy-idx* depth) 0))
+                         (let ((sz (host-fs-stat p np)))
+                           (declare (type (signed-byte 64) sz))
+                           (when (> sz 0) (setq total (+ total (wrap 64 sz))))))))))
+              ((= e host-fs-enoent)
+               (if (= depth 0)
+                   (setq done 1)
+                   (setq depth (- depth 1) cur (fs-parent-len p cur))))
+              (t (setq done 1)))))
+        total)))
+
+(defun fss-same-base-p (a b)
+  "T when both file system slots A and B are open, journaled, and share the same save base"
+  (declare (type u32 a b))
+  (and (< a fss-max) (< b fss-max)
+       (= (aref *fss-used* a) 1) (= (aref *fss-used* b) 1)
+       (= (aref *fss-journaled* a) 1) (= (aref *fss-journaled* b) 1)
+       (= (aref *fss-base-len* a) (aref *fss-base-len* b))
+       (let ((len (aref *fss-base-len* a)) (same 1))
+         (declare (type u32 len same))
+         (dotimes (i len)
+           (when (/= (aref *fss-base* (+ (* a root-max) i))
+                     (aref *fss-base* (+ (* b root-max) i)))
+             (setq same 0)))
+         (= same 1))))
+
+(defun fss-base-open-rw-p (skip base blen)
+  "T when another open journaled RW file system slot (not SKIP) has save base BASE/BLEN"
+  (declare (type u32 skip base blen))
+  (let ((found 0))
+    (declare (type u32 found))
+    (dotimes (i fss-max)
+      (when (and (= found 0) (/= i skip) (= (aref *fss-used* i) 1)
+                 (= (aref *fss-journaled* i) 1) (= (aref *fss-readonly* i) 0)
+                 (= (aref *fss-base-len* i) blen))
+        (let ((same 1))
+          (declare (type u32 same))
+          (dotimes (k blen)
+            (when (/= (aref *fss-base* (+ (* i root-max) k)) (mem-read 8 (+ base k)))
+              (setq same 0)))
+          (when (= same 1) (setq found 1)))))
+    (= found 1)))
+
+(defun fss-has-open-write-file-p (fss)
+  "T when any open file handle on FSS (or a sibling mount of the same save) has write mode"
+  (declare (type u32 fss))
+  (let ((found 0))
+    (declare (type u32 found))
+    (dotimes (i file-max)
+      (when (and (= found 0) (= (aref *file-used* i) 1)
+                 (/= (logand (aref *file-mode* i) 2) 0))
+        (let ((owner (aref *file-fss* i)))
+          (declare (type u32 owner))
+          (when (or (= owner fss) (fss-same-base-p owner fss))
+            (setq found 1)))))
+    (= found 1)))
+
+(defun fss-open-save-impl (kind attr ro)
+  "open save of KIND with SaveDataAttribute ATTR (RO=1 read-only) -> fss slot or FS-NONE.
+   Non-temp saves (KIND /= 4) use journaled 0/ (committed) + 1/ (working) + .journaled
+   unless legacy flat files already exist without .journaled."
+  (declare (type u32 kind ro) (type u64 attr))
+  (let ((r (fss-new)))
+    (declare (type u32 r))
+    (when (/= r fs-none)
+      (let* ((top *stage-top*)
+             (base (stage-alloc root-max))
+             (blen (fss-save-path base kind attr (save-short)))
+             (tmp (stage-alloc dir-path-max))
+             (mark-len 0)
+             (journaled 0))
+        (declare (type u32 top base blen tmp mark-len journaled))
+        (fs-mkdirs base blen)
+        (when (/= kind 4)
+          (setq mark-len (fs-path-sub tmp base blen 3))
+          (if (= (fs-kind tmp mark-len) 1)
+              (setq journaled 1)
+              (when (< (host-fs-dirent base blen 0 tmp 256) 0)
+                (setq journaled 1))))
+        (if (= journaled 0)
+            (progn
+              (fss-finish r base blen)
+              (setf (aref *fss-readonly* r) ro))
+            (let ((p0 (stage-alloc dir-path-max))
+                  (len0 0)
+                  (p1 (stage-alloc dir-path-max))
+                  (len1 0)
+                  (ps (stage-alloc dir-path-max))
+                  (lens 0))
+              (declare (type u32 p0 len0 p1 len1 ps lens))
+              (dotimes (i blen) (setf (aref *fss-base* (+ (* r root-max) i)) (mem-read 8 (+ base i))))
+              (setf (aref *fss-base-len* r) blen
+                    (aref *fss-journaled* r) 1
+                    (aref *fss-readonly* r) ro)
+              ;; create .journaled marker if absent
+              (setq mark-len (fs-path-sub tmp base blen 3))
+              (when (= (fs-kind tmp mark-len) 0)
+                (let ((mh (host-fs-open tmp mark-len (logior host-fs-o-rdwr host-fs-o-creat))))
+                  (declare (type (signed-byte 32) mh))
+                  (when (>= mh 0) (host-fs-close mh))))
+              (setq len0 (fs-path-sub p0 base blen 0)
+                    len1 (fs-path-sub p1 base blen 1)
+                    lens (fs-path-sub ps base blen 2))
+              (let ((has0 (= (fs-kind p0 len0) 2))
+                    (has1 (= (fs-kind p1 len1) 2)))
+                (cond
+                  ((and (not has0) (not has1))
+                   (host-fs-mkdir p0 len0)
+                   (host-fs-mkdir p1 len1))
+                  ((and (not has0) has1)
+                   ;; crash recovery: promote 1/ -> syncing/ -> 0/
+                   (when (= (fs-sync-sub base blen 2 1) rc-ok)
+                     (host-fs-rename ps lens p0 len0)))
+                  (t
+                   ;; 0/ exists: clean any stray syncing/, and for RW mirror 0/ -> 1/
+                   (when (= (fs-kind ps lens) 2)
+                     (fs-remove-tree ps lens 0))
+                   (when (and (= ro 0) (not (fss-base-open-rw-p r base blen)))
+                     (fs-sync-sub base blen 1 0)))))
+              (if (= ro 1)
+                  (fss-finish r p0 len0)
+                  (fss-finish r p1 len1))))
+        (setq *stage-top* top)))
+    r))
+
+(defun fss-open-save (kind attr)
+  "the save of nn::fs::SaveDataType KIND, its SaveDataAttribute at wide
+   ATTR (the user id at 8 and 16) -> a file system, or FS-NONE."
+  (declare (type u32 kind) (type u64 attr))
+  (fss-open-save-impl kind attr 0))
+
+(defun fss-open-save-ro (kind attr)
+  "a read-only save of nn::fs::SaveDataType KIND -> a file system that refuses writes, or FS-NONE"
+  (declare (type u32 kind) (type u64 attr))
+  (fss-open-save-impl kind attr 1))
+
+(defun fss-commit (fss)
+  "commit journaled save FSS: refuse if any write-mode file is open, else
+   mirror 1/ -> syncing/, remove old 0/, rename syncing/ -> 0/ -> a result"
+  (declare (type u32 fss))
+  (cond
+    ((or (>= fss fss-max) (= (aref *fss-used* fss) 0)) rc-fs-path-not-found)
+    ((= (aref *fss-readonly* fss) 1) rc-fs-write-unpermitted)
+    ((= (aref *fss-journaled* fss) 0) rc-ok)
+    ((fss-has-open-write-file-p fss) rc-fs-write-mode-file-not-closed)
+    (t (let* ((top *stage-top*)
+              (blen (aref *fss-base-len* fss))
+              (base (stage-alloc root-max))
+              (p0 (stage-alloc dir-path-max))
+              (ps (stage-alloc dir-path-max))
+              (r rc-ok))
+         (declare (type u32 top blen base p0 ps r))
+         (dotimes (i blen) (mem-write 8 (+ base i) (aref *fss-base* (+ (* fss root-max) i))))
+         (setq r (fs-sync-sub base blen 2 1))
+         (when (= r rc-ok)
+           (let ((len0 (fs-path-sub p0 base blen 0))
+                 (lens (fs-path-sub ps base blen 2)))
+             (declare (type u32 len0 lens))
+             (when (= (fs-kind p0 len0) 2)
+               (setq r (fs-remove-tree p0 len0 0)))
+             (when (= r rc-ok)
+               (let ((e (host-fs-rename ps lens p0 len0)))
+                 (declare (type (signed-byte 32) e))
+                 (when (< e 0) (setq r (fs-rc e)))))))
+         (setq *stage-top* top)
+         r))))
+
+(defun fss-delete-save (kind attr index)
+  "recursively delete save directory for KIND, ATTR, cache INDEX -> rc-ok (idempotent)"
+  (declare (type u32 kind index) (type u64 attr))
+  (let* ((top *stage-top*)
+         (p (stage-alloc dir-path-max))
+         (len (fss-save-path-idx p kind attr index (save-short)))
+         (r rc-ok))
+    (declare (type u32 top p len r))
+    (when (= (fs-kind p len) 2)
+      (setq r (fs-remove-tree p len 0)))
+    (setq *stage-top* top)
+    r))
+
+(defun fss-delete-save-by-id (save-id)
+  "recursively delete system save directory for SAVE-ID -> rc-ok (idempotent)"
+  (declare (type u64 save-id))
+  (let* ((top *stage-top*)
+         (p (stage-alloc dir-path-max))
+         (short (save-short))
+         (len (put-save-root p))
+         (tid (if (/= save-id 0) save-id *npdm-title*))
+         (r rc-ok))
+    (declare (type u32 top p short len r) (type u64 tid))
+    (setq len (+ len (put-id (+ p len) tid short)))
+    (mem-write 8 (+ p len) 47)
+    (setq len (+ len 1))
+    (setq len (+ len (put-literal (+ p len) "system")))
+    (when (= (fs-kind p len) 2)
+      (setq r (fs-remove-tree p len 0)))
+    (setq *stage-top* top)
+    r))
+
+(defun fss-save-exists-p (kind attr index)
+  "1 when the save directory for KIND, ATTR, cache INDEX exists on host, else 0"
+  (declare (type u32 kind index) (type u64 attr))
+  (let* ((top *stage-top*)
+         (p (stage-alloc root-max))
+         (len (fss-save-path-idx p kind attr index (save-short)))
+         (exists (if (= (fs-kind p len) 2) 1 0)))
+    (declare (type u32 top p len exists))
+    (setq *stage-top* top)
+    exists))
+
+(defun fss-save-size (kind attr index which)
+  "total bytes of files in save KIND/ATTR/INDEX (WHICH 0=committed 0/, 1=working 1/) -> u64"
+  (declare (type u32 kind index which) (type u64 attr))
+  (let* ((top *stage-top*)
+         (base (stage-alloc root-max))
+         (blen (fss-save-path-idx base kind attr index (save-short)))
+         (sub (stage-alloc dir-path-max))
+         (total 0))
+    (declare (type u32 top base blen sub) (type u64 total))
+    (when (= (fs-kind base blen) 2)
+      (let ((mlen (fs-path-sub sub base blen 3)))
+        (declare (type u32 mlen))
+        (if (= (fs-kind sub mlen) 1)
+            (let ((slen (fs-path-sub sub base blen (if (= which 0) 0 1))))
+              (declare (type u32 slen))
+              (setq total (fs-dir-bytes sub slen)))
+            (when (= which 0)
+              (dotimes (i blen) (mem-write 8 (+ sub i) (mem-read 8 (+ base i))))
+              (setq total (fs-dir-bytes sub blen))))))
+    (setq *stage-top* top)
+    total))
 
 (defun fs-remove (fss how)
   "path slot 0 removed: HOW 0 a file, 1 an empty folder, 2 a folder with
@@ -465,13 +880,13 @@
                 (if (< h 0)
                     (setq r rc-fs-path-not-found)
                     (setf (aref *file-used* f) 1 (aref *file-h* f) h
-                          (aref *file-mode* f) mode (aref *file-is-host* f) 1)))))
+                          (aref *file-mode* f) mode (aref *file-is-host* f) 1 (aref *file-fss* f) fss)))))
            (t (let ((h (host-fs-open p len (if (/= (logand mode 2) 0) host-fs-o-rdwr 0))))
                 (declare (type (signed-byte 32) h))
                 (if (< h 0)
                     (setq r (fs-rc h))
                     (setf (aref *file-used* f) 1 (aref *file-h* f) h
-                          (aref *file-mode* f) mode (aref *file-is-host* f) 0)))))
+                          (aref *file-mode* f) mode (aref *file-is-host* f) 0 (aref *file-fss* f) fss)))))
          (setq *stage-top* top)
          (setq *fs-out* f)
          r))))
@@ -554,7 +969,7 @@
     (if (= (aref *file-is-host* f) 1)
         (host-file-close (aref *file-h* f))
         (host-fs-close (aref *file-h* f)))
-    (setf (aref *file-used* f) 0 (aref *file-is-host* f) 0))
+    (setf (aref *file-used* f) 0 (aref *file-is-host* f) 0 (aref *file-fss* f) fs-none))
   nil)
 
 ;;; ---- directories --------------------------------------------------------------------------
