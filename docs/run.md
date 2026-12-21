@@ -797,7 +797,7 @@ system shows them is fixed when the binary is built: `XSPE_WINDOW_HOST`
 (default `auto`).
 - On native builds, `auto` chooses the most raw and lightweight back end that
   builds for the host and GPU (`x11_raw` on Unix/BSD, `wayland_raw` on a pure
-  Wayland session with a compatible raw/software GPU, `win_raw` on Windows,
+  Wayland session with a compatible raw/software GPU, `sdl3` on Windows (with `win_raw` for `dx12` or when SDL 3 is absent),
   `sdl3` on macOS, `android` on Android, `none` on MS-DOS), falling back
   cleanly to `none` when no window system is available;
 - On non-native/CI builds (`XSPE_BUILD_MODEL` or `XSPE_WINDOW_MODEL` not
