@@ -1,0 +1,14 @@
+ok TMR9 + WDT4 countdown decrements CURRENT_COUNT
+ok WDT4 1st expiry sets exp=1, LOCAL_INT_STATUS, reloads count
+ok WDT4 kick via START_COUNTER resets exp/flags and reloads count
+ok WDT4 2nd expiry sets exp=2 and LOCAL_FIQ_STATUS
+ok WDT4 3rd expiry sets exp=3 without reset yet
+ok WDT4 4th expiry latches watchdog reset request
+ok soc-pmc-reboot after WDT sets PMC_RST_STATUS=1 and preserves PMC_SCRATCH0
+ok PMC_CNTRL.MAIN_RST latches SW_MAIN reset source
+ok soc-pmc-reboot after MAIN_RST sets PMC_RST_STATUS=3 and preserves PMC_SCRATCH0
+ok WDT0 period=0 treated as 1 on START_COUNTER
+ok TMR0 + WDT0 without reset enables stays at exp=3 with reset-req=0
+ok zero unmapped accesses
+nx_wdt_expiry: all passed
+[exit 0]

@@ -137,7 +137,8 @@
          (type dev *car* *tmr* *rtc* *pmc* *misc* *pinmux* *fuse* *bpcache* *flow* *sb* *sysctr*)
          (type tegra-uart *uarta* *uartb* *uartc* *uartd* *uarte*)
          (type serial-console *cona* *conb* *conc* *cone*) (type bt-hci *bt*) (type tegra-apbdma *apbdma*)
-         (type gic *gic*) (type u32 *cpug-rst* *soc-cpu* *soc-ns* *soc-tzram-denied* *soc-tzdram-denied* *soc-pmc-reset-req*)
+         (type gic *gic*) (type u32 *cpug-rst* *soc-cpu* *soc-ns* *soc-tzram-denied* *soc-tzdram-denied*
+               *soc-pmc-reset-req* *soc-pmc-reset-src*)
          (type u32 *rtc-sec-off* *rtc-shadow-sec* *rtc-sec-alarm0* *rtc-alarm1* *rtc-ms-alarm0*
                *rtc-armed* *rtc-intr-mask* *rtc-intr-status* *soc-rtc-line*)
          (type u64 *ctr-base* *ctr-us*)
@@ -203,7 +204,8 @@
 (defparameter *soc-ns* 0)               ; its security: 1 non-secure
 (defparameter *soc-tzram-denied* 0)     ; denied NS accesses to TZRAM (UNVERIFIED live boot)
 (defparameter *soc-tzdram-denied* 0)    ; denied NS accesses to TZDRAM/carveouts (UNVERIFIED live boot)
-(defparameter *soc-pmc-reset-req* 0)    ; PMC_CNTRL MAIN_RST latch (UNVERIFIED live boot)
+(defparameter *soc-pmc-reset-req* 0)    ; PMC_CNTRL MAIN_RST / WDT reset latch (UNVERIFIED live boot)
+(defparameter *soc-pmc-reset-src* 0)    ; PMC_RST_STATUS source: 0=POR, 1=WATCHDOG, 3=SW_MAIN (UNVERIFIED live boot)
 (defparameter *pmc-reboot-save* (make-array 768 :element-type '(unsigned-byte 32) :initial-element 0))
 (declaim (type (simple-array (unsigned-byte 32) (768)) *pmc-reboot-save*))
 (defparameter *fuse-reboot-save* (make-array +dev-words+ :element-type '(unsigned-byte 32) :initial-element 0))
@@ -319,7 +321,8 @@
   (txusb-reset *xusb*)
   (tgm20b-reset)
   (ape-reset)
-  (setq *cpug-rst* #xFFFFFFFF *soc-cpu* 0 *soc-ns* 0 *soc-tzram-denied* 0 *soc-tzdram-denied* 0 *soc-pmc-reset-req* 0
+  (setq *cpug-rst* #xFFFFFFFF *soc-cpu* 0 *soc-ns* 0 *soc-tzram-denied* 0 *soc-tzdram-denied* 0
+        *soc-pmc-reset-req* 0 *soc-pmc-reset-src* 0
         *rtc-sec-off* 0 *rtc-shadow-sec* 0 *rtc-sec-alarm0* 0 *rtc-alarm1* 0 *rtc-ms-alarm0* 0
         *rtc-armed* 0 *rtc-intr-mask* 0 *rtc-intr-status* 0 *soc-rtc-line* 0
         *ctr-base* 0 *ctr-us* 0 *soc-lines* 0)
@@ -812,26 +815,30 @@
            (and (>= off #x500) (<= off #x7FC))))) ; SECURE_SCRATCH64..255
 
 (defun soc-pmc-reboot ()
-  "perform a T210 PMC software main reset (SW_MAIN): reset SoC peripherals while preserving
+  "perform a T210 PMC main/watchdog reset: reset SoC peripherals while preserving
    PMC_SCRATCH* / PMC_SECURE_SCRATCH*, loaded fuses, and loaded iROM, set PMC_RST_STATUS (1B4h)
-   to 3 (SW_MAIN), and clear *SOC-PMC-RESET-REQ* (UNVERIFIED live boot)"
-  (dotimes (i 768)
-    (let ((off (ash i 2)))
-      (setf (aref *pmc-reboot-save* i)
-            (if (pmc-reboot-preserve-p off) (dev-reg *pmc* off) 0))))
-  (dotimes (i +dev-words+)
-    (setf (aref *fuse-reboot-save* i) (aref (dev-regs *fuse*) i)))
-  (soc-reset-core)
-  (dotimes (i +dev-words+)
-    (setf (aref (dev-regs *fuse*) i) (aref *fuse-reboot-save* i)))
-  (setf (dev-reg *fuse* #x000) #x00040000)
-  (dotimes (i 768)
-    (let ((off (ash i 2)))
-      (when (pmc-reboot-preserve-p off)
-        (setf (dev-reg *pmc* off) (aref *pmc-reboot-save* i)))))
-  (setf (dev-reg *pmc* #x1B4) 3)
-  (setq *soc-pmc-reset-req* 0)
-  nil)
+   from *SOC-PMC-RESET-SRC* (defaulting to 3 SW_MAIN; 1 WATCHDOG), and clear reset latches
+   (UNVERIFIED live boot)"
+  (let ((src (if (= *soc-pmc-reset-src* 0) 3 *soc-pmc-reset-src*)))
+    (declare (type u32 src))
+    (dotimes (i 768)
+      (let ((off (ash i 2)))
+        (setf (aref *pmc-reboot-save* i)
+              (if (pmc-reboot-preserve-p off) (dev-reg *pmc* off) 0))))
+    (dotimes (i +dev-words+)
+      (setf (aref *fuse-reboot-save* i) (aref (dev-regs *fuse*) i)))
+    (soc-reset-core)
+    (dotimes (i +dev-words+)
+      (setf (aref (dev-regs *fuse*) i) (aref *fuse-reboot-save* i)))
+    (setf (dev-reg *fuse* #x000) #x00040000)
+    (dotimes (i 768)
+      (let ((off (ash i 2)))
+        (when (pmc-reboot-preserve-p off)
+          (setf (dev-reg *pmc* off) (aref *pmc-reboot-save* i)))))
+    (setf (dev-reg *pmc* #x1B4) src)
+    (setq *soc-pmc-reset-req* 0
+          *soc-pmc-reset-src* 0)
+    nil))
 
 (defun misc-write (off v mask)
   "APB_MISC write: GP_HIDREV (804h) and PP_STRAPPING_OPT_A (008h) are read-only."
@@ -860,7 +867,8 @@
     (t
      (dev-store *pmc* off v mask)
      (when (and (= off #x00) (logbitp 4 (dev-reg *pmc* off)))
-       (setq *soc-pmc-reset-req* 1))
+       (setq *soc-pmc-reset-req* 1
+             *soc-pmc-reset-src* 3))
      (when (and (= off #x30) (logbitp 8 (dev-reg *pmc* off)))
        (let* ((partid (ldb (byte 5 0) (dev-reg *pmc* off)))
               (b (ash 1 partid))
@@ -892,6 +900,52 @@
           ((and (>= w #x50) (< w #x90)) (+ 2 (ash (- w #x50) -3)))
           (t 10))))
 
+(defun wdt-tmr-src-index (src)
+  "map T210 WDT_CFG.TMR_SRC (0..15) to *tmr-ptv* index (0..9), or 10 if none (UNVERIFIED live boot)"
+  (declare (type u32 src))
+  (cond ((= src 0) 9)
+        ((<= src 9) (- src 1))
+        (t 10)))
+
+(defun wdt-tmr-expired (tmr-idx)
+  "advance enabled T210 WDT0..4 sourced from timer TMR-IDX on timer expiry (UNVERIFIED live boot)"
+  (declare (type u32 tmr-idx))
+  (dotimes (i 5)
+    (let ((st (aref *wdt-status* i)))
+      (declare (type u32 st))
+      (when (logbitp 0 st)
+        (let ((cfg (aref *wdt-cfg* i)))
+          (declare (type u32 cfg))
+          (when (= (wdt-tmr-src-index (ldb (byte 4 0) cfg)) tmr-idx)
+            (let ((cnt (ldb (byte 8 4) st))
+                  (exp (ldb (byte 2 12) st))
+                  (flags (logand st #xC001)))
+              (declare (type u32 cnt exp flags))
+              (if (> cnt 1)
+                  (setf (aref *wdt-status* i)
+                        (logior flags (ash exp 12) (ash (- cnt 1) 4)))
+                  (let* ((raw-per (ldb (byte 8 4) cfg))
+                         (per (if (= raw-per 0) 1 raw-per)))
+                    (declare (type u32 raw-per per))
+                    (cond ((= exp 0)
+                           (setq exp 1)
+                           (when (logbitp 12 cfg)
+                             (setq flags (logior flags (ash 1 14)))))
+                          ((= exp 1)
+                           (setq exp 2)
+                           (when (logbitp 13 cfg)
+                             (setq flags (logior flags (ash 1 15)))))
+                          ((= exp 2)
+                           (setq exp 3))
+                          (t
+                           (setq exp 3)
+                           (when (or (logbitp 14 cfg) (logbitp 15 cfg))
+                             (setq *soc-pmc-reset-req* 1
+                                   *soc-pmc-reset-src* 1))))
+                    (setf (aref *wdt-status* i)
+                          (logior flags (ash exp 12) (ash per 4)))))))))))
+  nil)
+
 (defun tmr-tick (us)
   "advance enabled TMR0..TMR9 countdowns by US microseconds (ptv + 1 period per alula/tegra_slopemu, UNVERIFIED)"
   (declare (type u64 us))
@@ -909,11 +963,18 @@
                 (progn
                   (setq *tmr-irq* (logior *tmr-irq* (ash 1 i)))
                   (if (logbitp 30 ptv)
-                      (let ((rem (- step cnt 1))
-                            (period (+ reload 1)))
-                        (setf (aref *tmr-cnt* i) (- reload (mod rem period))))
-                      (setf (aref *tmr-ptv* i) (logand ptv #x7FFFFFFF)
-                            (aref *tmr-cnt* i) 0)))))))))
+                      (let* ((rem (- step cnt 1))
+                             (period (+ reload 1))
+                             (fires (min 1024 (+ 1 (floor rem period)))))
+                        (declare (type u32 rem period fires))
+                        (setf (aref *tmr-cnt* i) (- reload (mod rem period)))
+                        (dotimes (k fires)
+                          (declare (ignore k))
+                          (wdt-tmr-expired i)))
+                      (progn
+                        (setf (aref *tmr-ptv* i) (logand ptv #x7FFFFFFF)
+                              (aref *tmr-cnt* i) 0)
+                        (wdt-tmr-expired i))))))))))
   (soc-sync-tmr-irqs)
   nil)
 
@@ -940,9 +1001,12 @@
           ((= reg #x04) nil)
           ((= reg #x08)
            (when (logbitp 0 bits)
-             (setf (aref *wdt-status* idx) (logior (aref *wdt-status* idx) 1)))
+             (let* ((raw-per (ldb (byte 8 4) (aref *wdt-cfg* idx)))
+                    (per (if (= raw-per 0) 1 raw-per)))
+               (declare (type u32 raw-per per))
+               (setf (aref *wdt-status* idx) (logior 1 (ash per 4)))))
            (when (and (logbitp 1 bits) (/= (aref *wdt-unlocked* idx) 0))
-             (setf (aref *wdt-status* idx) (logand (aref *wdt-status* idx) #xFFFFFFFE)
+             (setf (aref *wdt-status* idx) 0
                    (aref *wdt-unlocked* idx) 0)))
           ((= reg #x0C)
            (setf (aref *wdt-unlocked* idx) (if (= bits #xC45A) 1 0)))

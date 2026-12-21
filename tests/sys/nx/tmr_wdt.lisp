@@ -99,23 +99,23 @@
                (soc-read32 (+ +tmr+ #x108))
                (soc-read32 (+ +tmr+ #x10C)))
          '(#x00001052 #x00002031 0 0 0))
-  ;; Start WDT0 (COMMAND bit 0 = START_COUNTER) and verify STATUS RO
+  ;; Start WDT0 (COMMAND bit 0 = START_COUNTER) and verify STATUS loads CURRENT_COUNT and is RO
   (w32 (+ +tmr+ #x108) 1)
   (w32 (+ +tmr+ #x104) 0)
   (check "WDT0 START sets STATUS bit 0 and STATUS is RO"
          (soc-read32 (+ +tmr+ #x104))
-         1)
+         #x51)
   ;; DISABLE without unlock is ignored
   (w32 (+ +tmr+ #x108) 2)
   (check "WDT0 DISABLE ignored while locked"
          (soc-read32 (+ +tmr+ #x104))
-         1)
+         #x51)
   ;; Wrong unlock pattern does not unlock
   (w32 (+ +tmr+ #x10C) #x1234)
   (w32 (+ +tmr+ #x108) 2)
   (check "WDT0 DISABLE ignored after wrong unlock pattern"
          (soc-read32 (+ +tmr+ #x104))
-         1)
+         #x51)
   ;; Start WDT4 to check independence
   (w32 (+ +tmr+ #x188) 1)
   ;; Valid unlock pattern #xC45A allows DISABLE and clears unlock latch
@@ -124,13 +124,13 @@
   (check "WDT0 DISABLE succeeds with #xC45A without affecting WDT4"
          (list (soc-read32 (+ +tmr+ #x104))
                (soc-read32 (+ +tmr+ #x184)))
-         '(0 1))
+         '(0 #x31))
   ;; Re-start WDT0 and confirm unlock latch was consumed
   (w32 (+ +tmr+ #x108) 1)
   (w32 (+ +tmr+ #x108) 2)
   (check "WDT0 unlock latch consumed after disable"
          (soc-read32 (+ +tmr+ #x104))
-         1)
+         #x51)
   (check "zero unmapped accesses" *soc-unmapped* 0))
 
 (test-tmrus)
