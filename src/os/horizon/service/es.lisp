@@ -85,7 +85,7 @@
     (out-put out-raw 4 written))
   rc-ok)
 
-(defmacro es-give-event (slot-var)
+(defmacro es-give-event (slot-var out-handle)
   (let ((h (gensym "H")))
     `(progn
        (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
@@ -93,7 +93,7 @@
            rc-out-of-handles
            (let ((,h (event-new-handle ,slot-var)))
              (declare (type (unsigned-byte 32) ,h))
-             (if (= ,h 0) rc-out-of-handles ,h))))))
+             (if (= ,h 0) rc-out-of-handles (progn (setq ,out-handle ,h) rc-ok)))))))
 
 (defipc-interface "nn::es::IActiveRightsContext" :prefix "si-es-iactiverig" :fallback "stub_ok")
 (defipc-interface "nn::es::detail::IAsyncValue" :prefix "si-es-iasyncvalu" :fallback "stub_ok")
@@ -225,9 +225,7 @@
 (defipc-command "nn::es::IActiveRightsContext" 202 "Cmd202"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (es-give-event *es-ev-202*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (es-give-event *es-ev-202* out-handle0))
 
 (defipc-command "nn::es::IActiveRightsContext" 203 "Cmd203"
   :outs ((out-raw (bytes #x28 8)))
@@ -236,9 +234,7 @@
 (defipc-command "nn::es::IActiveRightsContext" 210 "Cmd210"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (es-give-event *es-ev-210*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (es-give-event *es-ev-210* out-handle0))
 
 (defipc-command "nn::es::IActiveRightsContext" 211 "Cmd211"
   :outs ((out-raw (bytes #x8 8)))
@@ -247,16 +243,12 @@
 (defipc-command "nn::es::IActiveRightsContext" 213 "Cmd213"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (es-give-event *es-ev-213*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (es-give-event *es-ev-213* out-handle0))
 
 (defipc-command "nn::es::IActiveRightsContext" 214 "Cmd214"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (es-give-event *es-ev-214*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (es-give-event *es-ev-214* out-handle0))
 
 (defipc-command "nn::es::IActiveRightsContext" 215 "Cmd215"
   rc-ok)
@@ -264,9 +256,7 @@
 (defipc-command "nn::es::IActiveRightsContext" 216 "Cmd216"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (es-give-event *es-ev-216*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (es-give-event *es-ev-216* out-handle0))
 
 (defipc-command "nn::es::IActiveRightsContext" 300 "Cmd300"
   :outs ((out-raw (bytes #x8 8)))
@@ -641,9 +631,7 @@
 (defipc-command "nn::es::IETicketService" 1014 "Cmd1014"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (es-give-event *es-ev-1014*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (es-give-event *es-ev-1014* out-handle0))
 
 (defipc-command "nn::es::IETicketService" 1015 "Cmd1015"
   :args ((in-raw (bytes #x8 8)))
@@ -833,9 +821,7 @@
 (defipc-command "nn::es::IETicketService" 2502 "Cmd2502"
   :out-handles ((out-handle0 copy))
   ;; UNVERIFIED: persistent event handle
-  (let ((h (es-give-event *es-ev-2502*)))
-    (declare (type (unsigned-byte 32) h))
-    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
+  (es-give-event *es-ev-2502* out-handle0))
 
 (defipc-command "nn::es::IETicketService" 2601 "Cmd2601"
   :args ((in-raw (bytes #x8 8)))

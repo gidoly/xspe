@@ -408,6 +408,11 @@
   (ask et "es DeleteTicket" 0)
   (request 4 9 '())
   (w5-check "es CountCommonTicket after DeleteTicket" (list (ask et "es CountCommon0" 1) (reply32 0)) '(0 0))
+  (let ((h1014 (ask-h et 1014 '() "es Cmd1014"))
+        (h2502 (ask-h et 2502 '() "es Cmd2502")))
+    (w5-check "es event handles non-zero" (list (/= h1014 0) (/= h2502 0)) '(t t))
+    (os.horizon.kernel:handle-close h1014)
+    (os.horizon.kernel:handle-close h2502))
   (os.horizon.kernel:handle-close et))
 
 (let ((pntfy (open-service "pdm:ntfy"))

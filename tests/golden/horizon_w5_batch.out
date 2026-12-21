@@ -230,6 +230,9 @@ ok: es GetCommonTicketSize
 es DeleteTicket: 0
 es CountCommon0: 0 00000000
 ok: es CountCommonTicket after DeleteTicket
+es Cmd1014: 0 handles 158022
+es Cmd2502: 0 handles 160023
+ok: es event handles non-zero
 sm GetServiceHandle pdm:ntfy: 0
 sm GetServiceHandle pdm:qry: 0
 pdm NotifyAppletEvent: 0
@@ -238,7 +241,7 @@ ok: pdm GetAvailablePlayEventRange
 pdm PlayStats: 0 00001000 0200BBBB 00000000 00000000 00000000 00000000 00000001 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
 ok: pdm QueryPlayStatisticsByApplicationId launches=1
 sm GetServiceHandle usb:ds: 0
-usb:ds CreateDsService: 0 handles 170022
+usb:ds CreateDsService: 0 handles 180022
 sm GetServiceHandle usb:qdb: 0
 usb:ds EnableDevice: 0
 usb:ds GetSpeed: 0 00000004
@@ -249,24 +252,24 @@ usb:qdb ImportQuirkDevices: 0
 usb:qdb HasQuirk: 0 00000001
 ok: usb:qdb HasQuirk -> 1
 sm GetServiceHandle bcat:u: 0
-bcat:u CreateBcatService: 0 handles 188022
+bcat:u CreateBcatService: 0 handles 198022
 bcat RegisterDeliveryTask: 0
 bcat TaskList: 0 00000001
 ok: bcat GetDeliveryTaskList
 bcat TaskList null: 0 00000000
 ok: bcat GetDeliveryTaskList null buf -> 0 written
 sm GetServiceHandle ns:su: 0
-ns OpenSystemUpdateControl: 0 handles 198022
-ns RequestDownloadLatestUpdate: 0 handles 1A0023 1A8024
+ns OpenSystemUpdateControl: 0 handles 1A8022
+ns RequestDownloadLatestUpdate: 0 handles 1B0023 1B8024
 ns HasDownloaded: 0 00000001
 ok: ns HasDownloaded -> 1
 ns ApplyDownloadedUpdate: 0
 ns HasDownloaded0: 0 00000000
 ok: ns HasDownloaded after Apply -> 0
 sm GetServiceHandle psm: 0
-psm GetBatteryChargeInfoEvent: 0 handles 1B8022
-psm OpenSession: 0 handles 1C0023
-psm BindStateChangeEvent: 0 handles 1C8024
+psm GetBatteryChargeInfoEvent: 0 handles 1C8022
+psm OpenSession: 0 handles 1D0023
+psm BindStateChangeEvent: 0 handles 1D8024
 psm SetChargerTypeChangeEventEnabled: 0
 psm DisableBatteryCharging: 0
 psm IsBatteryChargingEnabled 0: 0 00000000
@@ -283,7 +286,7 @@ ok: psm ReleaseControllerPowerSupply
 psm Unbind: 0
 ok: psm UnbindStateChangeEvent
 sm GetServiceHandle pctl:a: 0
-pctl CreateService: 0 handles 1D8022
+pctl CreateService: 0 handles 1E8022
 pctl SetPinCode 1234: 0
 pctl Unlock wrong: CA8E
 ok: pctl wrong PIN refused (#xCA8E)
@@ -333,11 +336,11 @@ pdm QueryRecentApps: 0 00000001
 ok: pdm QueryRecentlyPlayedApplication -> #x0200BBBB00001000
 pdm SysStats: 0 00000001
 ok: pdm QueryApplicationPlayStatisticsForSystem launches=1
-pdm GetRecentlyPlayedApplicationUpdateEvent: 0 handles 200023
+pdm GetRecentlyPlayedApplicationUpdateEvent: 0 handles 210023
 ok: pdm GetRecentlyPlayedApplicationUpdateEvent non-zero
 sm GetServiceHandle friend:u: 0
-friend CreateFriendService: 0 handles 210022
-friend CreateNotificationService: 0 handles 218023
+friend CreateFriendService: 0 handles 220022
+friend CreateNotificationService: 0 handles 228023
 friend ChangePresencePermission=3: 0
 friend LoadUserSettingV2: 0
 ok: friend LoadUserSettingV2 presence=3
@@ -356,8 +359,8 @@ friend UpdateUserPresence null: 0
 ok: friend UpdateUserPresence null buf0 -> ok, len=0
 ok: friends-reset clears *friend-ev*
 sm GetServiceHandle wlan:p: 0
-wlan CreateWirelessCommunicationService: 0 handles 228022
-wlan CreatePrivateWirelessCommunicationService: 0 handles 230023
+wlan CreateWirelessCommunicationService: 0 handles 238022
+wlan CreatePrivateWirelessCommunicationService: 0 handles 240023
 wlan OpenCommunication: 0
 wlan GetState 1: 0 00000001
 ok: wlan GetState open -> 1
