@@ -277,6 +277,7 @@
       (when (/= (pr-pic-image p) 0)
         (host-dx12p-image-free (pr-pic-image p))
         (setf (pr-pic-image p) 0))
+      (present-rtpool-drain-all)
       (host-dx12p-close)
       (setf (pr-open p) 0
             (pr-cmd p) 0))
@@ -327,8 +328,10 @@
             (pr-pipeline p) 0)
       (present-invalidate-dyn-state p)
       (present-cbuf-reset-bound)
+      (bind-dedup-invalidate *present-unit-dedup*)
       (when (/= cmd 0)
         (present-destroy-retired p)
+        (present-rtpool-step p)
         (host-dx12-cmd-set-graphics-root-signature cmd (pr-root-sig p)))))
   (pr-cmd p))
 
@@ -340,6 +343,7 @@
         (pr-slot p) (logand (mod (+ (pr-slot p) 1) (max 1 (host-dx12p-in-flight))) #xFF))
   (present-invalidate-dyn-state p)
   (present-cbuf-reset-bound)
+  (bind-dedup-invalidate *present-unit-dedup*)
   nil)
 
 (defmacro maybe-prof-present (now-ns)
@@ -528,6 +532,68 @@
             dxf 0))
       (if (= (dx12-format-transform format :color) 1) 0 (dx12-format-of format :color))))
 
+(declaim (type core:rtpool *rtpool-retire-cur* *rtpool-retire-prev*))
+(defparameter *rtpool-retire-cur* (core:make-rtpool))
+(defparameter *rtpool-retire-prev* (core:make-rtpool))
+
+(defun present-rtpool-promote (pool)
+  "Move all GPU-finished entries from POOL into *RTPOOL*, freeing any pool overflow."
+  (declare (type core:rtpool pool))
+  (let ((n (core:rtp-count pool)))
+    (declare (type u32 n))
+    (dotimes (i n)
+      (let ((ev (core:rtpool-release (aref (core:rtp-image pool) i)
+                                     (aref (core:rtp-width pool) i)
+                                     (aref (core:rtp-height pool) i)
+                                     (aref (core:rtp-host-fmt pool) i)
+                                     (aref (core:rtp-depth-p pool) i))))
+        (declare (type u32 ev))
+        (unless (= ev 0) (present-target-free ev)))))
+  (core:rtpool-reset-of pool)
+  nil)
+
+(defun present-rtpool-step (p)
+  "Advance deferred RT retirement on frame begin once the retiring frame slot's GPU fence has completed."
+  (declare (type present p))
+  (if (>= (max 1 (host-dx12p-in-flight)) 2)
+      (progn
+        (present-rtpool-promote *rtpool-retire-prev*)
+        (let ((cur *rtpool-retire-cur*) (prev *rtpool-retire-prev*)
+              (n (core:rtp-count *rtpool-retire-cur*)))
+          (declare (type u32 n))
+          (dotimes (i n)
+            (setf (aref (core:rtp-width prev) i) (aref (core:rtp-width cur) i)
+                  (aref (core:rtp-height prev) i) (aref (core:rtp-height cur) i)
+                  (aref (core:rtp-host-fmt prev) i) (aref (core:rtp-host-fmt cur) i)
+                  (aref (core:rtp-image prev) i) (aref (core:rtp-image cur) i)
+                  (aref (core:rtp-depth-p prev) i) (aref (core:rtp-depth-p cur) i)))
+          (setf (core:rtp-count prev) n)
+          (core:rtpool-reset-of cur)))
+      (present-rtpool-promote *rtpool-retire-cur*))
+  nil)
+
+(defun present-rtpool-retire (p img width height host-fmt depth-p)
+  "Defer IMG until its in-flight command list completes before returning it to *RTPOOL*."
+  (declare (type present p) (type u32 img width height host-fmt) (type u8 depth-p))
+  (unless (= img 0)
+    (when (>= (core:rtp-count *rtpool-retire-cur*) (core:+rtpool-entries+))
+      (when (/= (pr-cmd p) 0) (present-flush p))
+      (present-wait)
+      (present-rtpool-promote *rtpool-retire-prev*)
+      (present-rtpool-promote *rtpool-retire-cur*))
+    (core:rtpool-release-of *rtpool-retire-cur* img width height host-fmt depth-p))
+  nil)
+
+(defun present-rtpool-drain-all ()
+  "Free all deferred and pooled render-target images (caller has waited for GPU idle)."
+  (core:do-rtpool-drain (img *rtpool-retire-prev*) (present-target-free img))
+  (core:rtpool-reset-of *rtpool-retire-prev*)
+  (core:do-rtpool-drain (img *rtpool-retire-cur*) (present-target-free img))
+  (core:rtpool-reset-of *rtpool-retire-cur*)
+  (core:do-rtpool-drain (img) (present-target-free img))
+  (core:rtpool-reset)
+  nil)
+
 (defun present-target-of (p address width height format depth-p layout pitch tile-mode dirty)
   "the image of the surface at ADDRESS (FORMAT, a depth one when DEPTH-P) in the shared render-target cache, made
    when missing, used for writing and marked written when DIRTY -> its number, 0 when it cannot be made"
@@ -543,7 +609,10 @@
            (img (if (< hit (+rtcache-entries+))
                     (rtcache-record hit (aref (rtc-image rc) hit) 0 address width height dxf format layout pitch
                                     tile-mode span depth-p)
-                    (let ((new (present-target width height dxf)) (slot (rtcache-pick-slot address)))
+                    (let ((new (let ((pooled (rtpool-acquire width height dxf depth-p)))
+                                 (declare (type u32 pooled))
+                                 (if (/= pooled 0) pooled (present-target width height dxf))))
+                          (slot (rtcache-pick-slot address)))
                       (declare (type u32 new slot))
                       (if (= new 0)
                           0
@@ -551,7 +620,8 @@
                             (declare (type u32 old))
                             (unless (= old 0)
                               (present-target-evicted p slot address)
-                              (present-target-free old))
+                              (present-rtpool-retire p old (aref (rtc-width rc) slot) (aref (rtc-height rc) slot)
+                                                     (aref (rtc-host-fmt rc) slot) (aref (rtc-depth-p rc) slot)))
                             (rtcache-record slot new 1 address width height dxf format layout pitch tile-mode
                                             span depth-p)))))))
       (declare (type (unsigned-byte 64) span) (type u32 hit img))
@@ -933,8 +1003,10 @@
   (unit-srvs (make-array 20 :element-type 'u32 :initial-element 0) :type (simple-array u32 (20)))
   (unit-smps (make-array 20 :element-type 'u32 :initial-element 0) :type (simple-array u32 (20)))
   (unit-mask 0 :type u32))
-(declaim (type present-units *present-units*))
+(declaim (type present-units *present-units*)
+         (type bind-dedup *present-unit-dedup*))
 (defparameter *present-units* (make-present-units))
+(defparameter *present-unit-dedup* (make-bind-dedup))
 
 (defun present-units-reset ()
   "the cached views and samplers freed, and the units unbound"
@@ -945,6 +1017,7 @@
                      ((aref (pu-smp-key c) i) (aref (pu-smp-id c) i)))
     (setf (pu-srv-next c) 0 (pu-smp-next c) 0 (pu-unit-mask c) 0)
     (gfx-zero-table i 20 ((aref (pu-unit-srvs c) i) (aref (pu-unit-smps c) i))))
+  (bind-dedup-reset *present-unit-dedup*)
   nil)
 
 (defun present-srvs-drop (image)
@@ -953,6 +1026,7 @@
   (let ((c *present-units*))
     (gfx-drop-matching i (+present-srvs+) (pu-srv-image c) image (pu-srv-id c) host-dx12p-srv-free
                        (pu-srv-image c) (pu-srv-key c)))
+  (bind-dedup-invalidate *present-unit-dedup*)
   nil)
 
 (defun present-srv (image format view-type mapping levels)
@@ -1067,7 +1141,9 @@
       (let ((rs (host-dx12-create-root-signature (pr-device p) desc)))
         (declare (type u64 rs))
         (dx12a-reset ar)
-        (unless (= rs 0) (setf (pr-root-sig p) rs))
+        (unless (= rs 0)
+          (setf (pr-root-sig p) rs)
+          (bind-dedup-invalidate *present-unit-dedup*))
         (host-dx12p-texture-slots (* 2 cb-banks) (+ (* 2 cb-banks) 1))
         (values rs saved)))))
 
@@ -1083,6 +1159,7 @@
   (let ((tc *rtcache*))
     (gfx-clear-table i (+rtcache-entries+) (aref (rtc-image tc) i) present-target-free))
   (rtcache-reset)
+  (present-rtpool-drain-all)
   (host-dx12p-texture-slots 2 3)
   (unless (= custom-rs 0)
     (setf (pr-root-sig p) saved-rs)
@@ -1098,16 +1175,33 @@
             (pu-unit-mask c) (if (= srv 0) (logand (pu-unit-mask c) (lognot (ash 1 u))) (logior (pu-unit-mask c) (ash 1 u))))))
   nil)
 
+(defun present-unit-bind-key (cmd root-sig mask srvs smps)
+  "FNV-1a hash of the active command list CMD, ROOT-SIG, unit bitmask MASK, and bound (SRV, SMP) pairs."
+  (declare (type u64 cmd root-sig) (type u32 mask) (type (simple-array u32 (20)) srvs smps))
+  (let ((h #xCBF29CE484222325))
+    (declare (type u64 h))
+    (setq h (present-mix h cmd)
+          h (present-mix h root-sig)
+          h (present-mix h mask))
+    (dotimes (u 20 h)
+      (when (logbitp u mask)
+        (setq h (present-mix h (logior (aref srvs u)
+                                       (ash (the u64 (aref smps u)) 32))))))))
+
 (defun present-bind-units ()
-  "the bound texture units recorded for the draw"
-  (let ((c *present-units*))
+  "the bound texture units recorded for the draw, skipping identical consecutive binds"
+  (let ((c *present-units*) (p *present*))
     (unless (= (pu-unit-mask c) 0)
-      (host-dx12p-bind-textures (pu-unit-mask c) (pu-unit-srvs c) (pu-unit-smps c))))
+      (let ((key (present-unit-bind-key (pr-cmd p) (pr-root-sig p) (pu-unit-mask c) (pu-unit-srvs c) (pu-unit-smps c))))
+        (declare (type u64 key))
+        (when (= (bind-dedup-check *present-unit-dedup* key) 0)
+          (host-dx12p-bind-textures (pu-unit-mask c) (pu-unit-srvs c) (pu-unit-smps c))))))
   nil)
 
 (defun present-units-unbind ()
   "every texture unit of the next draw unbound"
   (setf (pu-unit-mask *present-units*) 0)
+  (bind-dedup-invalidate *present-unit-dedup*)
   nil)
 
 ;;; ---- a texture's upload: its levels' texels staged in batches and copied into its image ------------------------
@@ -1744,6 +1838,7 @@
                 (host-dx12-cmd-copy-buffer-region cmd uav 0 (host-dx12p-upload-buffer 0) uoff 256)
                 (tr "D3D12_RESOURCE_STATE_COPY_DEST" "D3D12_RESOURCE_STATE_UNORDERED_ACCESS")
                 (host-dx12-cmd-set-compute-root-signature cmd rs)
+                (bind-dedup-invalidate *present-unit-dedup*)
                 (host-dx12-cmd-set-pipeline-state cmd pso)
                 (host-dx12-cmd-set-compute-root-unordered-access-view cmd 0 (host-dx12-resource-gpu-virtual-address uav))
                 (host-dx12-cmd-dispatch cmd 1 1 1)

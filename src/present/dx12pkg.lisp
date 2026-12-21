@@ -56,6 +56,7 @@
     #:present-clear #:present-clear-images #:present-clear-masked #:present-pass #:present-pass-targets #:present-pass-views #:present-pipeline #:present-draw #:present-draw-call #:present-stage-inputs #:present-bind-constants
     #:present-units-reset #:present-srvs-drop #:present-srv #:present-sampler #:present-stencil-srv-format
     #:present-unit-bind #:present-units-unbind #:*present-units* #:pu-unit-mask
+    #:*present-unit-dedup* #:present-unit-bind-key
     #:present-texture-upload #:present-reserve-tex-upload #:present-tex-slice-fits-p
     #:present-invalidate-targets #:present-dx12-tex-swizzle
     #:bind-dedup #:make-bind-dedup #:bdd-key #:bdd-valid #:bdd-hits #:bdd-misses
