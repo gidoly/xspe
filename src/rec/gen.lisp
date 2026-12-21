@@ -703,6 +703,42 @@
             (let ((n (gethash kk counts 0)))
               (when (> n 0) (push (cons (gethash kk reps) n) out))))))))
 
+  (defvar *variant-share-base-memo* nil "Optional EQ hash table (writes -> (pwrites kinds uses nvalues loads) or NIL) memoizing operand-order-invariant VARIANT-SHARE-NEED analysis.")
+
+  (defun variant-share-base (writes)
+    "Operand-order-invariant base analysis for VARIANT-SHARE-NEED: -> (pwrites kinds uses nvalues loads) or nil when a guard fails. Memoized by EQ on WRITES in *VARIANT-SHARE-BASE-MEMO* when non-nil."
+    (when *variant-share-base-memo*
+      (multiple-value-bind (hit found) (gethash writes *variant-share-base-memo*)
+        (when found (return-from variant-share-base hit))))
+    (let* ((pwrites (writes-pool-operands writes))
+           (kinds (mapcar (lambda (w) (cons (car w) (plan-kind (car w) (cdr w)))) pwrites))
+           (uses (path-uses pwrites (lambda (target) (cdr (assoc target kinds :test #'equal))))))
+      (let ((result
+              (and (some (lambda (e) (> (cdr e) 1)) uses)
+                   ;; a write left out under a static test (PLAN-SAME): what it computes is not always there
+                   (notany (lambda (w)
+                             (and (not (eq (car (car w)) :store))
+                                  (let ((same (plan-same (cdr w) (car w)))) (and same (not (eq same t))))))
+                           pwrites)
+                   (notany (lambda (w) (> (plan-count (cdr w) (lambda (p kind)
+                                                                (declare (ignore kind))
+                                                                (and (eq (car p) :op) (implicit-result-p (second p)))))
+                                          0))
+                           pwrites)
+                   (let ((values nil) (loads 0))
+                     ;; the pool's values it reads: a read each time a form that is emitted has one
+                     (isel::walk-shared pwrites (lambda (target) (cdr (assoc target kinds :test #'equal)))
+                                        (lambda (p kind first args)
+                                          (declare (ignore first args))
+                                          (when (pool-leaf-p p kind)
+                                            (incf loads)
+                                            (pushnew (pool-leaf-value p) values :test #'equal))
+                                          nil))
+                     (list pwrites kinds uses (length values) loads)))))
+        (when *variant-share-base-memo*
+          (setf (gethash writes *variant-share-base-memo*) result))
+        result)))
+
   (defun variant-share-need (writes)
     "the subplans WRITES' plans repeat, for GEN-PLAN to compute each once
      ((:share :uses ((key . occurrences) ...) :defs nil :temps n :vtemps n
@@ -711,32 +747,11 @@
      of them), or nil: nothing repeats, or a plan has a result in an implicit register
      (GEN-STEPS takes its operands' registers), or a write is left out
      under a static test"
-    (let* ((writes (writes-pool-operands writes))
-           (kinds (mapcar (lambda (w) (cons (car w) (plan-kind (car w) (cdr w)))) writes))
-           (uses (path-uses writes (lambda (target) (cdr (assoc target kinds :test #'equal))))))
-      (and (some (lambda (e) (> (cdr e) 1)) uses)
-           ;; a write left out under a static test (PLAN-SAME): what it computes is not always there
-           (notany (lambda (w)
-                     (and (not (eq (car (car w)) :store))
-                          (let ((same (plan-same (cdr w) (car w)))) (and same (not (eq same t))))))
-                   writes)
-           (notany (lambda (w) (> (plan-count (cdr w) (lambda (p kind)
-                                                        (declare (ignore kind))
-                                                        (and (eq (car p) :op) (implicit-result-p (second p)))))
-                                  0))
-                   writes)
-           (let ((temps (shared-temps writes kinds uses :i64)) (vtemps (shared-temps writes kinds uses :v128))
-                 (values nil) (loads 0))
-             ;; the pool's values it reads: a read each time a form that is emitted has one
-             (isel::walk-shared writes (lambda (target) (cdr (assoc target kinds :test #'equal)))
-                                (lambda (p kind first args)
-                                  (declare (ignore first args))
-                                  (when (pool-leaf-p p kind)
-                                    (incf loads)
-                                    (pushnew (pool-leaf-value p) values :test #'equal))
-                                  nil))
-             (list :share :uses uses :defs nil :temps temps :vtemps vtemps
-                         :values (length values) :loads loads)))))
+    (let ((base (variant-share-base writes)))
+      (when base
+        (destructuring-bind (pwrites kinds uses nvalues loads) base
+          (list :share :uses uses :defs nil :temps (shared-temps pwrites kinds uses :i64) :vtemps (shared-temps pwrites kinds uses :v128)
+                      :values nvalues :loads loads)))))
 
   (defun variant-share (writes)
     "VARIANT-SHARE-NEED of WRITES when the plans so shared fit the scratch
@@ -1668,13 +1683,14 @@
     "the host operations the emitter of WRITES' plans writes, in order (in
      WRITES-ORDER's orders): a repeated subplan's once where VARIANT-SHARE
      shares (what a test of the emitted code expects)"
-    (multiple-value-bind (order ordered) (writes-order writes)
-      (with-operand-order (order) (variant-ops-1 ordered))))
+    (multiple-value-bind (order ordered fits plan) (writes-order writes)
+      (declare (ignore fits))
+      (with-operand-order (order) (variant-ops-1 ordered plan))))
 
-  (defun variant-ops-1 (writes)
+  (defun variant-ops-1 (writes &optional (plan :compute))
     "VARIANT-OPS in the operand order bound, with :WHEN emitted between its
      condition and its conditional effect (matching GEN-PLAN's REC-COND-SKIP)"
-    (let ((plan (writes-plan writes))
+    (let ((plan (if (eq plan :compute) (writes-plan writes) plan))
           (pw (writes-pool-operands writes)))
       (if (member plan '(nil :none))
           (labels ((ops (p)
@@ -1952,10 +1968,11 @@
      WRITES-ORDER's order. A (:gpr-then n) write (a VR4300's high half from
      its new low half: src/isel/mipsi386.lisp) is planned and committed
      after the others' commits"
-    (multiple-value-bind (order ordered) (writes-order writes)
-      (with-operand-order (order) (gen-variant-1 ordered))))
+    (multiple-value-bind (order ordered fits plan) (writes-order writes)
+      (declare (ignore fits))
+      (with-operand-order (order) (gen-variant-1 ordered plan))))
 
-  (defun gen-variant-1 (writes)
+  (defun gen-variant-1 (writes &optional (plan :compute))
     "GEN-VARIANT in the operand order bound"
     (let* ((writes (writes-pool-operands writes))
            (calls (remove-if-not (lambda (w) (eq (caar w) :call)) writes))
@@ -1971,7 +1988,7 @@
            (order (append (remove :store main :key #'caar) (remove-if-not (lambda (w) (eq (caar w) :store)) main)
                           (remove-if-not #'then-write-p rest-writes)))
            (stores (loop for w in writes sum (plan-count (cdr w) #'space-store-p)))
-           (share (let ((plan (writes-plan writes))) (if (eq plan :none) nil (share-ensure-index plan writes))))
+           (share (let ((plan (if (eq plan :compute) (writes-plan writes) plan))) (if (eq plan :none) nil (share-ensure-index plan writes))))
            ;; a trap condition (isel's (:trap) write): its value's register once its plan ran,
            ;; and where its test's jump to the interpreter's way is
            (trap (and (find :trap writes :key #'caar) t)) (trap-root nil) (trap-tested nil)
@@ -2264,15 +2281,17 @@
 
   (defun writes-order-1 (writes)
     (let ((orders (write-orders writes)))
-      (dolist (spill '(nil t) (values nil writes nil))
+      (dolist (spill '(nil t) (values nil writes nil :none))
         (dolist (ws orders)
           (dolist (o *operand-orders*)
-            (when (with-operand-order (o)
-                    (let ((*plan-temps-memo* (make-hash-table :test 'eq)))
-                      (if spill
-                          (variant-spill ws)
-                          (or (variant-share ws) (writes-trees-fit-p ws)))))
-              (return-from writes-order-1 (values o ws t))))))))
+            (with-operand-order (o)
+              (let ((*plan-temps-memo* (make-hash-table :test 'eq)))
+                (if spill
+                    (let ((sp (variant-spill ws)))
+                      (when sp (return-from writes-order-1 (values o ws t sp))))
+                    (let ((sh (variant-share ws)))
+                      (cond (sh (return-from writes-order-1 (values o ws t sh)))
+                            ((writes-trees-fit-p ws) (return-from writes-order-1 (values o ws t nil)))))))))))))
 
   (defun writes-order (writes)
     "-> the first operand order of *OPERAND-ORDERS* and write order of
@@ -2283,11 +2302,11 @@
      earlier one that does: what fits so is emitted as before the spill"
     (when *writes-order-memo*
       (multiple-value-bind (hit found) (gethash writes *writes-order-memo*)
-        (when found (return-from writes-order (values (first hit) (second hit) (third hit))))))
-    (multiple-value-bind (o ws fits) (writes-order-1 writes)
+        (when found (return-from writes-order (values (first hit) (second hit) (third hit) (fourth hit))))))
+    (multiple-value-bind (o ws fits plan) (writes-order-1 writes)
       (when *writes-order-memo*
-        (setf (gethash writes *writes-order-memo*) (list o ws fits)))
-      (values o ws fits)))
+        (setf (gethash writes *writes-order-memo*) (list o ws fits plan)))
+      (values o ws fits plan)))
 
   (defun plans-static-tests (writes)
     "the tests of WRITES' plans' static choices ((:static test then else), a test of the instruction's
