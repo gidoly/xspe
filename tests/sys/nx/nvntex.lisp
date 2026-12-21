@@ -264,6 +264,22 @@
 (show "1D_ARRAY layer 2 view TIC: delta addr, bh=0"
       (- (nr32 (+ +mem+ #x1024)) (nr32 (+ +mem+ #x1004)))
       (ldb (byte 3 3) (nr32 (+ +mem+ #x102C))))
+;; 1D_ARRAY WriteTexels / ReadTexels: region (y=1, h=2) writes/reads layers 1 and 2, leaving layer 0 untouched
+(let ((reg (+ +v+ #x200)) (buf (+ +v+ #x240)))
+  (nvn-zero (+ +mem+ #x2000) #x2000)
+  (nw32 (+ reg 0) 0) (nw32 (+ reg 4) 1) (nw32 (+ reg 8) 0)
+  (nw32 (+ reg 12) 2) (nw32 (+ reg 16) 2) (nw32 (+ reg 20) 1)
+  (nw32 (+ buf 0) #x11110001) (nw32 (+ buf 4) #x11110002)
+  (nw32 (+ buf 8) #x22220001) (nw32 (+ buf 12) #x22220002)
+  (trap "nvnTextureWriteTexels" (+ +tx+ #x300) 0 reg buf)
+  (nvn-zero (+ buf #x40) 16)
+  (trap "nvnTextureReadTexels" (+ +tx+ #x300) 0 reg (+ buf #x40))
+  (show "1D_ARRAY WriteTexels/ReadTexels layers [1..2] and layer 0 untouched"
+        (nr32 (+ +mem+ #x2000))
+        (nr32 (+ +mem+ #x2800))
+        (nr32 (+ +mem+ #x3000))
+        (nr32 (+ buf #x40))
+        (nr32 (+ buf #x48))))
 (trap "nvnTextureBuilderSetTarget" +b+ 8)
 (trap "nvnTextureBuilderSetSize2D" +b+ 16 16)
 (show "CUBEMAP 16x16 RGBA8 storage size" (trap "nvnTextureBuilderGetStorageSize" +b+))
