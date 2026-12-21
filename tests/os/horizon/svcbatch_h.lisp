@@ -134,6 +134,15 @@
   (let ((ev (ask-h pmshell 9 '() "pm:shell GetBootFinishedEventHandle")))
     (check "pm:shell boot event handle" (/= ev 0) t)
     (close-h ev))
+  (let ((ev (ask-h pmdmnt 3 '(0 0) "pm:dmnt HookToCreateProcess")))
+    (check "pm:dmnt HookToCreateProcess handle" (/= ev 0) t)
+    (close-h ev))
+  (let ((ev (ask-h pmdmnt 5 '() "pm:dmnt HookToCreateApplicationProcess")))
+    (check "pm:dmnt HookToCreateApplicationProcess handle" (/= ev 0) t)
+    (close-h ev))
+  (let ((ev (ask-h pmshell 3 '() "pm:shell GetProcessEventHandle")))
+    (check "pm:shell GetProcessEventHandle handle" (/= ev 0) t)
+    (close-h ev))
 
   ;; bsdsocke / socket
   (request 4 3 '(0 0) :pid t :a (list (list (+ +buf+ #x400) #x20)))

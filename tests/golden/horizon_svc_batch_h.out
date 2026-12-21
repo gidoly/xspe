@@ -84,6 +84,12 @@ pm:dmnt GetProcessId: 0 00000002 00000000
 ok: pm:dmnt GetProcessId
 pm:shell GetBootFinishedEventHandle: 0 handles D0019
 ok: pm:shell boot event handle
+pm:dmnt HookToCreateProcess: 0 handles D8019
+ok: pm:dmnt HookToCreateProcess handle
+pm:dmnt HookToCreateApplicationProcess: 0 handles E0019
+ok: pm:dmnt HookToCreateApplicationProcess handle
+pm:shell GetProcessEventHandle: 0 handles E8019
+ok: pm:shell GetProcessEventHandle handle
 bsdcfg SetIfDown: 0
 ok: bsdcfg SetIfDown
 bsdcfg DhcpRenew: 0 00000000
@@ -95,57 +101,57 @@ bsd:u GetThreadCoreMask: 0 0000000F 00000000
 ok: bsd:u GetThreadCoreMask
 lr SetEnabled: 0
 ok: lr SetEnabled
-lr OpenLocationResolver: 0 handles D8019
+lr OpenLocationResolver: 0 handles F0019
 lr ResolveProgramPath: 0
 ok: lr ResolveProgramPath
-mii:u GetDatabaseService: 0 handles E0019
+mii:u GetDatabaseService: 0 handles F8019
 mii IsBrokenDb: 0 00000000
 ok: mii IsBrokenDatabaseWithClearFlag
-nfc:sys CreateSystemInterface: 0 handles E8019
+nfc:sys CreateSystemInterface: 0 handles 100019
 nfc:sys Initialize: 0
 nfc:sys GetState: 0 00000001
 ok: nfc:sys GetState
 nfc:sys SetNfcEnabled: 0
 nfc:sys IsNfcEnabled: 0 00000001
 ok: nfc:sys IsNfcEnabled
-nfc:mf:u CreateUserInterface: 0 handles F0019
+nfc:mf:u CreateUserInterface: 0 handles 108019
 nfc:mf:u Initialize: 0
 nfc:mf:u GetState: 0 00000001
 ok: nfc:mf:u GetState
-ldn:s CreateSystemLocalCommunicationService: 0 handles F8019
+ldn:s CreateSystemLocalCommunicationService: 0 handles 110019
 ldn:s Initialize_2: 0
 ldn:s OpenAccessPoint: 0
 ldn:s GetState_2: 0 00000002
 ok: ldn:s GetState_2
-nifm:u CreateGeneralService: 0 handles 100019
+nifm:u CreateGeneralService: 0 handles 118019
 nifm SetAcceptableNetworkTypeFlag: 0
 nifm GetNetFlag: 0 00000003
 ok: nifm GetAcceptableNetworkTypeFlag
-nifm CreateRequest: 0 handles 10801A
+nifm CreateRequest: 0 handles 12001A
 nifm IRequest SetPriority: 0
 ok: nifm IRequest SetPriority
-ssl:s CreateContextForSystem: 0 handles 110019
+ssl:s CreateContextForSystem: 0 handles 128019
 ssl:s SetOption: 0
 ssl:s GetOption: 0 00000000
 ok: ssl:s GetOption
 ssl:s SetThreadCoreMask: 0
 ssl:s GetThreadCoreMask: 0 00000005 00000000
 ok: ssl:s GetThreadCoreMask
-spbg:sp OpenBgAgentController: 0 handles 118019
+spbg:sp OpenBgAgentController: 0 handles 130019
 sprofile ReqDownload: 0
 ok: sprofile RequestDefaultProfileDownload
-eth:nd CreateDriverService: 0 handles 120019
+eth:nd CreateDriverService: 0 handles 138019
 anif GetDriverInfo: 0 00000000 00000000
 ok: anif GetDriverInfo
-anif OpenNetworkInterface: 0 handles 12801A
+anif OpenNetworkInterface: 0 handles 14001A
 anif SetMtu: 0
 ok: anif SetMtu
-anif GetRxQueue: 0 00000000 handles 13001B 13801C 14001D
+anif GetRxQueue: 0 00000000 handles 14801B 15001C 15801D
 ok: anif GetRxQueue
-bsd:nu CreateUserService: 0 handles 148019
-anif Assign: 0 handles 15001A
+bsd:nu CreateUserService: 0 handles 160019
+anif Assign: 0 handles 16801A
 ok: anif Assign
-hshl:set OpenChargeSession: 0 handles 158019
+hshl:set OpenChargeSession: 0 handles 170019
 hshl SetBatteryPct: 0
 ok: hshl SetBatteryPercentage
 hshl GetBatteryPct: 0 00000057
@@ -155,8 +161,8 @@ hshl GetClockRate: 0 000F9060 00000000
 ok: hshl:sys GetClockRate
 pcie:log GetLoggedState: 0 00000000
 ok: pcie:log GetLoggedState
-pcie:log GetLoggedStateEvent 1: 0 handles 160019
-pcie:log GetLoggedStateEvent 2: 0 handles 16801A
+pcie:log GetLoggedStateEvent 1: 0 handles 178019
+pcie:log GetLoggedStateEvent 2: 0 handles 18001A
 ok: pcie:log GetLoggedStateEvent persistent
 
 ---- Batch H: Direct interface checks ----
@@ -164,20 +170,20 @@ imgdb Init: 0 00000001
 ok: mii IImageDatabaseService Initialize
 imgdb IsEmpty: 0 00000001
 ok: mii IImageDatabaseService IsEmpty
-nfc:am CreateAmInterface: 0 handles 1A8008
+nfc:am CreateAmInterface: 0 handles 1C0008
 nfc IAm Init: 0
 ok: nfc IAm Initialize
-ns OpenSystemUpdateControl: 0 handles 1B0008
+ns OpenSystemUpdateControl: 0 handles 1C8008
 ns HasDownloaded: 0 00000000
 ok: ns HasDownloaded
-ns ReqCheck: 0 handles 1B8009 1C000A
+ns ReqCheck: 0 handles 1D0009 1D800A
 ok: ns RequestCheckLatestUpdate
-pcie RegDriver: 0 handles 1C8008 1D0009
+pcie RegDriver: 0 handles 1E0008 1E8009
 ok: pcie RegisterClassDriver
 pcie WriteConfig: 0
 pcie ReadConfig: 0 CAFEBABE
 ok: pcie WriteConfig/ReadConfig
-powctl OpenSession_3: 0 handles 1D8008
+powctl OpenSession_3: 0 handles 1F0008
 powctl SetChargeVolt: 0
 powctl GetChargeVolt: 0 000010FE
 ok: powctl GetChargeVolt
@@ -187,25 +193,25 @@ sf ConvDomain: 0 00000001
 ok: sf IHipcManager ConvertCurrentObjectToDomain
 sf QueryPtrBuf: 0 00001000
 ok: sf IHipcManager QueryPointerBufferSize
-sf CloneCurrentObject: 0 handles 1E0008
+sf CloneCurrentObject: 0 handles 1F8008
 ok: sf CloneCurrentObject handle
-sprofile OpenProfileReader: 0 handles 1E8008
-sprofile OpenProfileUpdateObserver: 0 handles 1F0009
+sprofile OpenProfileReader: 0 handles 200008
+sprofile OpenProfileUpdateObserver: 0 handles 208009
 sprof GetU64: 0 00000000 00000000
 ok: sprofile IProfileReader GetUnsigned64
-sprofile GetEvent: 0 handles 20000B
+sprofile GetEvent: 0 handles 21800B
 sprof Commit: 0
 ok: sprofile GetEvent + Commit signals
-nfp AttachAvailabilityChangeEvent 1: 0 handles 210009
-nfp AttachAvailabilityChangeEvent 2: 0 handles 21800A
+nfp AttachAvailabilityChangeEvent 1: 0 handles 228009
+nfp AttachAvailabilityChangeEvent 2: 0 handles 23000A
 ok: nfp AttachAvailabilityChangeEvent persistent
-bcat Susp GetEvent: 0 handles 23800B
-bcat Notif GetEvent: 0 handles 24000C
-npns GetReceiveEvent: 0 handles 24800D
-npns GetStateChangeEvent: 0 handles 25000E
+bcat Susp GetEvent: 0 handles 25000B
+bcat Notif GetEvent: 0 handles 25800C
+npns GetReceiveEvent: 0 handles 26000D
+npns GetStateChangeEvent: 0 handles 26800E
 ok: bcat/npns persistent events
-ns GetSystemUpdateNotificationEvent 1: 0 handles 258008
-ns GetSystemUpdateNotificationEvent 2: 0 handles 260009
+ns GetSystemUpdateNotificationEvent 1: 0 handles 270008
+ns GetSystemUpdateNotificationEvent 2: 0 handles 278009
 ok: ns notification event persistent
 sm GetServiceHandle prepo:u: 0
 prepo SaveReport: 0
@@ -213,32 +219,32 @@ prepo SaveSystemReport: 0
 prepo RequestImmediateTransmission: 0
 prepo GetApplicationUploadSummary: 0 00000001 00000000 00000050 00000000
 ok: prepo report/sys/tx counters
-anif drv GetStateChangedEvent: 0 handles 2C8013
-anif drv GetNetworkInterfaceListUpdatedEvent: 0 handles 2D0014
-anif drv IoctlGetHandle: 0 handles 2D8015
-anif netif GetStateChangedEvent: 0 handles 2E0016
-anif netif IoctlGetHandle: 0 handles 2E8017
-anif usr GetStateChangedEvent: 0 handles 2F0018
+anif drv GetStateChangedEvent: 0 handles 2E0013
+anif drv GetNetworkInterfaceListUpdatedEvent: 0 handles 2E8014
+anif drv IoctlGetHandle: 0 handles 2F0015
+anif netif GetStateChangedEvent: 0 handles 2F8016
+anif netif IoctlGetHandle: 0 handles 300017
+anif usr GetStateChangedEvent: 0 handles 308018
 ok: anif persistent events
-audctl IsTargetConnected: 0 handles 2F8013
-audctl AcquireTargetNotification: 0 handles 300014
-audctl BindAudioVolumeUpdateEventForPlayReport: 0 handles 308015
-audctl BindAudioOutputChannelCountUpdateEventForPlayReport: 0 handles 310016
-audctl BindAudioOutputTargetUpdateEventForPlayReport: 0 handles 318017
-audctl BindAudioOutputChannelCountUpdateEventForPlayReport_10105: 0 handles 320018
+audctl IsTargetConnected: 0 handles 310013
+audctl AcquireTargetNotification: 0 handles 318014
+audctl BindAudioVolumeUpdateEventForPlayReport: 0 handles 320015
+audctl BindAudioOutputChannelCountUpdateEventForPlayReport: 0 handles 328016
+audctl BindAudioOutputTargetUpdateEventForPlayReport: 0 handles 330017
+audctl BindAudioOutputChannelCountUpdateEventForPlayReport_10105: 0 handles 338018
 ok: audioctr persistent events
-omm fw GetUpdateDeviceStatusChangeEvent: 0 handles 328013
-omm GetDefaultDisplayResolutionChangeEvent: 0 handles 330014
-omm GetHdcpAuthenticationFailedEvent: 0 handles 338015
-omm GetHdcpStateChangeEvent: 0 handles 340016
-omm GetAppletFullAwakingSystemEvent: 0 handles 348017
-omm GetCradleStatusChangeEvent: 0 handles 350018
+omm fw GetUpdateDeviceStatusChangeEvent: 0 handles 340013
+omm GetDefaultDisplayResolutionChangeEvent: 0 handles 348014
+omm GetHdcpAuthenticationFailedEvent: 0 handles 350015
+omm GetHdcpStateChangeEvent: 0 handles 358016
+omm GetAppletFullAwakingSystemEvent: 0 handles 360017
+omm GetCradleStatusChangeEvent: 0 handles 368018
 ok: omm persistent events
-hshl br GetStateChangeEvent: 0 handles 358013
-hshl chg GetStateChangeEvent: 0 handles 360014
-hshl clk GetStateChangeEvent: 0 handles 368015
-hshl thm GetAbnormalTemperatureEvent: 0 handles 370016
-hshl vsys GetStateChangeEvent: 0 handles 378017
+hshl br GetStateChangeEvent: 0 handles 370013
+hshl chg GetStateChangeEvent: 0 handles 378014
+hshl clk GetStateChangeEvent: 0 handles 380015
+hshl thm GetAbnormalTemperatureEvent: 0 handles 388016
+hshl vsys GetStateChangeEvent: 0 handles 390017
 ok: hshl persistent events
 sm DetachClient: 0
 ok: sm DetachClient
