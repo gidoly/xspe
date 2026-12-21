@@ -249,6 +249,23 @@ npns usr GetDropEventWithHandover: 0 handles 518017
 npns future Cmd1: 0 handles 520018
 npns sub Cmd2: 0 handles 528019
 ok: time/npns persistent events
+am IAppletAccessor GetAppletStateChangedEvent: 0 handles 59000D
+am IApplicationAccessor GetAppletStateChangedEvent: 0 handles 59800E
+am StartContinuousRecordingFlushForDebug: 0 handles 5A000F
+am IApplicationObserver Cmd1: 0 handles 5A8010
+am ICommonStateGetter Cmd15: 0 handles 5B0011
+am GetUpdateProgress: 0 handles 5B8012
+am GetHdcpAuthenticationFailedEvent: 0 handles 5C0013
+am GetPopFromGeneralChannelEvent: 0 handles 5C8014
+am GetPopInDataEvent: 0 handles 5D0015
+am GetPopInteractiveInDataEvent: 0 handles 5D8016
+am GetPopExtraStorageEvent: 0 handles 5E0017
+am GetGpuErrorDetectedSystemEvent: 0 handles 5E8018
+am INotificationReceiver GetEvent: 0 handles 5F0019
+am GetGraphicsInterfaceForNxCompat: 0 handles 5F801A
+am GetVsyncEvent: 0 handles 60001B
+am IStorageChannel GetPopEventHandle: 0 handles 60801C
+ok: am persistent events
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown
