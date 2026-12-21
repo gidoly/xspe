@@ -70,7 +70,9 @@
     (gc-write32 #x0C008000 #x47002468)
     (dotimes (i 27) (gc-write8 #x0C008000 0))
     (let ((pi-wp2 (gc-read32 #x0C003014)))
-      (gc-write16 #x0C000030 #x0020)
+      ;; Update CP_FIFO_WPTR (LO then HI) to wrapped address without writing RW_DIST -> drains burst 2
+      (gc-write16 #x0C000034 #x0000)
+      (gc-write16 #x0C000036 #x1002)
       (format t "fifo-decoupled: pre=~8,'0X/~8,'0X/~4,'0X drain1=~4,'0X/~8,'0X/~8,'0X wrap=~8,'0X drain2=~4,'0X/~8,'0X/~8,'0X~%"
               pi-wp1 ram-w0 tok0
               tok1 rp1 d1
