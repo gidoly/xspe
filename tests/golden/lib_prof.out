@@ -1,3 +1,4 @@
+init-unset: inited=1 enabled=0
 disabled: frames=0 finishes=0 dispatches=0 uploads=0 waits=0
 prof: 3 frames (avg 20.50 ms, min 16.00 ms, max 25.00 ms, 1 slow >20ms)
 prof: 3 finishes (5.25 ms) | 10 dispatches in 2 batches (0.50 ms wait, 3 skipped)

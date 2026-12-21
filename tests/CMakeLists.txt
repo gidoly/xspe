@@ -2031,6 +2031,10 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME ci_check_pr_contract COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-check-pr-contract.py)
     # one-command host cost measurement driver (tools/measure-host.py: --dry-run, flag/parser/summary unit tests)
     add_test(NAME measure_host_dryrun COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/test-measure-host.py)
+    # cross-console/cross-GPU profiling CLI tools (tools/prof/: analyze_stats, profile_run, debug_inspect)
+    add_test(NAME tools_prof COMMAND ${Python3_EXECUTABLE} -m unittest discover
+        -s ${PROJECT_SOURCE_DIR}/tests/tools -p "test_prof_*.py")
+    set_tests_properties(tools_prof PROPERTIES LABELS tools)
     # tools/vkcost's scripts: aggregate.py joins runs of one case set, device and driver and refuses the rest;
     # fit.py and summarize.py take a partial run
     add_test(NAME vkcost_scripts COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/vkcost/test_scripts.py)

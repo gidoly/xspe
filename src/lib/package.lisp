@@ -26,7 +26,7 @@
     ;; arch-neutral periodic runtime profiling counters (prof.lisp)
     #:+prof-max-sites+ #:+prof-max-skip-reasons+ #:+prof-max-wait-callers+ #:+prof-max-phases+
     #:+prof-default-interval+ #:+prof-default-slow-ns+
-    #:*prof-enabled* #:*prof-frames* #:*prof-win-frames* #:*prof-frame-ns-n*
+    #:*prof-enabled* #:*prof-inited* #:*prof-frames* #:*prof-win-frames* #:*prof-frame-ns-n*
     #:*prof-frame-ns-sum* #:*prof-frame-ns-min* #:*prof-frame-ns-max*
     #:*prof-slow-frames* #:*prof-slow-thresh-ns* #:*prof-last-present-ns*
     #:*prof-finishes* #:*prof-finish-ns* #:*prof-finish-site-n* #:*prof-finish-site-ns*
@@ -34,7 +34,7 @@
     #:*prof-uploads* #:*prof-upload-bytes*
     #:*prof-waits* #:*prof-wait-ns* #:*prof-wait-caller-n* #:*prof-wait-caller-ns*
     #:*prof-phase-n* #:*prof-phase-ns*
-    #:prof-reset-window #:prof-reset #:prof-enable
+    #:prof-reset-window #:prof-reset #:prof-enable #:prof-init
     #:prof-record-finish #:prof-record-dispatch #:prof-record-dispatch-skip
     #:prof-record-upload #:prof-record-wait #:prof-record-phase
     #:prof-write-ms #:prof-report #:prof-present

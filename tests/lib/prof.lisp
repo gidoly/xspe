@@ -3,8 +3,10 @@
 
 (in-package :lib)
 
-;; 1. Disabled by default: all recording calls and prof-present are no-ops
+;; 1. Disabled by default: prof-init with STATS unset leaves profiling off and marks inited
 (prof-reset)
+(prof-init)
+(format t "init-unset: inited=~D enabled=~D~%" *prof-inited* *prof-enabled*)
 (prof-enable 0)
 (prof-record-finish 0 5000000)
 (prof-record-dispatch 4 2 1000000)

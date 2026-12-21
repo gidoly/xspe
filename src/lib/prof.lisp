@@ -24,7 +24,7 @@
 
 (defconstant +prof-u64-max+ #xFFFFFFFFFFFFFFFF)
 
-(declaim (type u32 *prof-enabled*)
+(declaim (type u32 *prof-enabled* *prof-inited*)
          (type u64 *prof-frames* *prof-win-frames* *prof-frame-ns-n*
                *prof-frame-ns-sum* *prof-frame-ns-min* *prof-frame-ns-max*
                *prof-slow-frames* *prof-slow-thresh-ns* *prof-last-present-ns*
@@ -41,6 +41,8 @@
 
 (defparameter *prof-enabled* 0
   "0 = disabled; >0 = emit periodic report every N presented frames.")
+(defparameter *prof-inited* 0
+  "0 = STATS setting not yet read; 1 = initialized or explicitly configured.")
 
 (defparameter *prof-frames* 0)
 (defparameter *prof-win-frames* 0)
@@ -111,15 +113,42 @@
   nil)
 
 (defun prof-reset ()
-  "Zero all profiling counters and reset window state."
+  "Zero all profiling counters and reset window and init state."
   (setq *prof-frames* 0
-        *prof-last-present-ns* 0)
+        *prof-last-present-ns* 0
+        *prof-inited* 0)
   (prof-reset-window))
 
 (defun prof-enable (interval)
   "Set periodic reporting interval in presents (0 disables profiling)."
   (declare (type u32 interval))
-  (setq *prof-enabled* interval)
+  (setq *prof-inited* 1
+        *prof-enabled* interval)
+  nil)
+
+(defun prof-init ()
+  "Read the declarative STATS host setting once and enable periodic reporting if > 0."
+  (when (= *prof-inited* 0)
+    (setq *prof-inited* 1)
+    (when (/= (host-setting-given "STATS") 0)
+      (let ((val 0)
+            (k 0)
+            (digits 0))
+        (declare (type u32 val k digits))
+        (loop
+          (let ((b (host-setting-byte "STATS" k)))
+            (declare (type s32 b))
+            (when (or (< b 48) (> b 57))
+              (return))
+            (let ((d (logand (wrap 32 (- b 48)) 15)))
+              (declare (type u32 d))
+              (setq val (wrap 32 (+ (wrap 32 (* val 10)) d))
+                    digits (wrap 32 (+ digits 1))
+                    k (wrap 32 (+ k 1))))
+            (when (>= k 10)
+              (return))))
+        (when (and (> digits 0) (> val 0))
+          (prof-enable val)))))
   nil)
 
 (defun prof-record-finish (site ns)
@@ -306,6 +335,8 @@
   "Record a presented frame at monotonic timestamp NOW-NS (0 = query host-dev-now-ns).
 Emits a periodic report and resets window counters every *PROF-ENABLED* frames."
   (declare (type u64 now-ns))
+  (when (= *prof-inited* 0)
+    (prof-init))
   (when (/= *prof-enabled* 0)
     (let ((ts (if (= now-ns 0) (host-dev-now-ns) now-ns)))
       (declare (type u64 ts))
