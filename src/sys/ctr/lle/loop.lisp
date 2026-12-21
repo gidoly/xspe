@@ -13,6 +13,10 @@
         *cpu-insns* *lle-insns*
         *lle-ticks* (+ *lle-ticks* +lle-cpi+)
         *ticks* *lle-ticks*)
+  (when (= *arm11-1-awake* 1)
+    (setq *bus-master* 1)
+    (arm-step *arm11-1*)
+    (lle-priv-timer-tick +lle-cpi+))
   (when (= (logand *lle-insns* 1) 0)
     (setq *bus-master* 2)
     (arm-step-of arm946e *arm9*)
@@ -21,7 +25,9 @@
   (setq *bus-master* 0)
   (lle-priv-timer-tick +lle-cpi+)
   (dsp-step-tick 1)
-  (when (or (/= (arm-exc *arm11-0*) 0) (/= (arm-exc *arm9*) 0))
+  (when (or (/= (arm-exc *arm11-0*) 0)
+            (and (= *arm11-1-awake* 1) (/= (arm-exc *arm11-1*) 0))
+            (/= (arm-exc *arm9*) 0))
     (setq *lle-fault* 1 *lle-stop* 1))
   nil)
 

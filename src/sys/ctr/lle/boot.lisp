@@ -22,7 +22,7 @@
   (arm-reset *arm11-0*)
   (arm-reset *arm11-1*)
   (arm-reset *arm9*)
-  (setq *bus-master* 0 *lle-stop* 0 *lle-fault* 0
+  (setq *bus-master* 0 *arm11-1-awake* 0 *lle-stop* 0 *lle-fault* 0
         *lle-insns* 0 *lle-arm9-insns* 0 *lle-dsp-insns* 0
         *cpu-insns* 0 *ticks* 0 *vblanks* 0
         *lle-ticks* 0 *lle-next-vblank* +frame-ticks+

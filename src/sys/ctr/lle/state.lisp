@@ -28,10 +28,11 @@
 (defparameter *dsp* (make-ceva))
 
 ;; --- u8 flags ---
-(declaim (type u8 *bus-master* *lle-stop* *lle-fault*))
-(defparameter *bus-master* 0)
-(defparameter *lle-stop*   0)
-(defparameter *lle-fault*  0)
+(declaim (type u8 *bus-master* *arm11-1-awake* *lle-stop* *lle-fault*))
+(defparameter *bus-master*    0)
+(defparameter *arm11-1-awake* 0)
+(defparameter *lle-stop*      0)
+(defparameter *lle-fault*     0)
 
 ;; --- u64 counters ---
 (declaim (type u64 *lle-insns* *lle-arm9-insns* *lle-dsp-insns*
