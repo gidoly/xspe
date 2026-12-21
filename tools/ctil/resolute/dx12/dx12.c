@@ -335,6 +335,20 @@ int CTIL_N(dx12_attach_info_queue)(ID3D12Device *dev)
 	ID3D12InfoQueue_SetBreakOnSeverity(g_info_queue, D3D12_MESSAGE_SEVERITY_CORRUPTION, FALSE);
 	ID3D12InfoQueue_SetBreakOnSeverity(g_info_queue, D3D12_MESSAGE_SEVERITY_ERROR, FALSE);
 	ID3D12InfoQueue_SetBreakOnSeverity(g_info_queue, D3D12_MESSAGE_SEVERITY_WARNING, FALSE);
+	{
+		/* Suppress clear-value mismatch noise (id=820/821): console games clear
+		 * the same render target to varying colors/depths across passes, while
+		 * keeping a default pOptimizedClearValue enables hardware fast-clear. */
+		D3D12_MESSAGE_ID deny_ids[] = {
+			D3D12_MESSAGE_ID_CLEARRENDERTARGETVIEW_MISMATCHINGCLEARVALUE,
+			D3D12_MESSAGE_ID_CLEARDEPTHSTENCILVIEW_MISMATCHINGCLEARVALUE
+		};
+		D3D12_INFO_QUEUE_FILTER filter;
+		memset(&filter, 0, sizeof filter);
+		filter.DenyList.NumIDs = (UINT)(sizeof deny_ids / sizeof deny_ids[0]);
+		filter.DenyList.pIDList = deny_ids;
+		ID3D12InfoQueue_PushStorageFilter(g_info_queue, &filter);
+	}
 	ID3D12InfoQueue_ClearStoredMessages(g_info_queue);
 	g_debug_errors = 0;
 	return 0;

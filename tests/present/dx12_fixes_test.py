@@ -12,6 +12,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 FRAME_LISP = ROOT / "src" / "present" / "dx12frame.lisp"
 GFX_LISP = ROOT / "src" / "present" / "dx12gfx.lisp"
 PRESENT_C = ROOT / "tools" / "ctil" / "resolute" / "dx12" / "present.c"
+DX12_C = ROOT / "tools" / "ctil" / "resolute" / "dx12" / "dx12.c"
 
 
 def extract_defun(text: str, name: str) -> str:
@@ -120,12 +121,18 @@ def test_present_c_contracts() -> None:
     assert "!t->is_depth && format != 0 && fmt != t->fmt && !is_typeless_format(t->fmt)" in srv
     assert "fmt = t->fmt;" in srv
 
-    # dx12p_image_create_ex must pass NULL clear value when clear_val == NULL
+    # dx12p_image_create_ex must always pass &cv (fast-clear enabled)
     img = extract_c_func(text, "dx12p_image_create_ex")
-    assert "const D3D12_CLEAR_VALUE *pcv = NULL;" in img
-    assert "pcv = &cv;" in img
-    assert "CreateCommittedResource(P.dev, &hp, heap_flags, &rd, init_state, pcv," in img
-    assert "CreateCommittedResource(P.dev, &hp, heap_flags, &rd, init_state, &cv," not in img
+    assert "CreateCommittedResource(P.dev, &hp, heap_flags, &rd, init_state, &cv," in img
+    assert "cv.DepthStencil.Depth = clear_val ? clear_val->depth : 1.0f;" in img
+    assert "cv.Color[3] = 1.0f;" in img
+
+    # dx12_attach_info_queue must suppress only id=820/821 mismatching clear value warnings
+    dx12_text = DX12_C.read_text(encoding="utf-8")
+    aiq = extract_c_func(dx12_text, "dx12_attach_info_queue")
+    assert "D3D12_MESSAGE_ID_CLEARRENDERTARGETVIEW_MISMATCHINGCLEARVALUE" in aiq
+    assert "D3D12_MESSAGE_ID_CLEARDEPTHSTENCILVIEW_MISMATCHINGCLEARVALUE" in aiq
+    assert "ID3D12InfoQueue_PushStorageFilter(g_info_queue, &filter);" in aiq
 
 
 def test_present_c_syntax_check() -> None:
@@ -151,10 +158,10 @@ def test_present_c_syntax_check() -> None:
         f"-I{rt / 'unix'}",
         f"-I{rt / 'dx12'}",
         "-fsyntax-only",
-        str(PRESENT_C),
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True)
-    assert res.returncode == 0, f"{cc} syntax check failed:\n{res.stderr}"
+    for src in (DX12_C, PRESENT_C):
+        res = subprocess.run(cmd + [str(src)], capture_output=True, text=True)
+        assert res.returncode == 0, f"{cc} syntax check failed for {src.name}:\n{res.stderr}"
 
 
 def main() -> int:

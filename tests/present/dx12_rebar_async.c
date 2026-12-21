@@ -41,7 +41,7 @@ static uint32_t make_clear_target(float r, float g, float b, float a)
 static int run_cycle(const char *label, uint32_t mode)
 {
 	uint32_t up_sz;
-	uint32_t img_r, img_g, img_b;
+	uint32_t img_r, img_g, img_b, img_def;
 	uint64_t cl;
 	uint32_t px;
 	int32_t rc;
@@ -62,7 +62,8 @@ static int run_cycle(const char *label, uint32_t mode)
 	img_r = make_clear_target(1.0f, 0.0f, 0.0f, 1.0f);
 	img_g = make_clear_target(0.0f, 1.0f, 0.0f, 1.0f);
 	img_b = make_clear_target(0.0f, 0.0f, 1.0f, 1.0f);
-	if (!img_r || !img_g || !img_b) {
+	img_def = CTIL_N(host_dx12p_image)(64u, 64u, DX12_FORMAT_R8G8B8A8_UNORM);
+	if (!img_r || !img_g || !img_b || !img_def) {
 		fprintf(stderr, "FAIL: %s host_dx12p_image_clear failed\n", label);
 		CTIL_N(host_dx12p_close)();
 		return 1;
@@ -106,6 +107,21 @@ static int run_cycle(const char *label, uint32_t mode)
 		return 1;
 	}
 
+	/* Frame 4: clear default-optimized-clear-value RT to a non-default color (id=820 check) */
+	cl = CTIL_N(host_dx12p_frame_begin)();
+	if (!cl)
+		fail("frame_begin 4");
+	clear_target_rgba(cl, img_def, 1.0f, 0.0f, 1.0f, 1.0f);
+	if (CTIL_N(host_dx12p_frame_end)(img_def) != 0)
+		fail("frame_end 4");
+	px = CTIL_N(host_dx12p_pixel)(16u, 16u);
+	if (px != 0xFF00FFFFu) {
+		fprintf(stderr, "FAIL: %s frame 4 expected 0xFF00FFFF got 0x%08X\n", label, px);
+		CTIL_N(host_dx12p_close)();
+		return 1;
+	}
+
+	CTIL_N(host_dx12p_image_free)(img_def);
 	CTIL_N(host_dx12p_image_free)(img_g);
 	CTIL_N(host_dx12p_image_free)(img_r);
 	errs = CTIL_N(host_dx12p_debug_errors)();

@@ -1336,7 +1336,6 @@ static uint32_t dx12p_image_create_ex(uint32_t width, uint32_t height, uint32_t 
 	D3D12_HEAP_PROPERTIES hp;
 	D3D12_RESOURCE_DESC rd;
 	D3D12_CLEAR_VALUE cv;
-	const D3D12_CLEAR_VALUE *pcv = NULL;
 	D3D12_RESOURCE_STATES init_state;
 	D3D12_HEAP_FLAGS heap_flags;
 	DXGI_FORMAT fmt = (DXGI_FORMAT)format;
@@ -1372,19 +1371,22 @@ static uint32_t dx12p_image_create_ex(uint32_t width, uint32_t height, uint32_t 
 			 : (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |
 			    (shared ? D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS : D3D12_RESOURCE_FLAG_NONE));
 
-	if (clear_val) {
-		memset(&cv, 0, sizeof cv);
-		cv.Format = fmt;
-		if (depth) {
-			cv.DepthStencil.Depth = clear_val->depth;
-			cv.DepthStencil.Stencil = clear_val->stencil;
-		} else {
-			memcpy(cv.Color, clear_val->color, sizeof cv.Color);
-		}
-		pcv = &cv;
+	/* Always provide pOptimizedClearValue to preserve hardware fast-clear (DCC/Z-compression). */
+	memset(&cv, 0, sizeof cv);
+	cv.Format = fmt;
+	if (depth) {
+		cv.DepthStencil.Depth = clear_val ? clear_val->depth : 1.0f;
+		cv.DepthStencil.Stencil = clear_val ? clear_val->stencil : 0;
+	} else if (clear_val) {
+		memcpy(cv.Color, clear_val->color, sizeof cv.Color);
+	} else {
+		cv.Color[0] = 0.0f;
+		cv.Color[1] = 0.0f;
+		cv.Color[2] = 0.0f;
+		cv.Color[3] = 1.0f;
 	}
 
-	hr = ID3D12Device_CreateCommittedResource(P.dev, &hp, heap_flags, &rd, init_state, pcv,
+	hr = ID3D12Device_CreateCommittedResource(P.dev, &hp, heap_flags, &rd, init_state, &cv,
 						  &IID_ID3D12Resource, (void **)&res);
 	CTIL_N(dx12_poll_debug_messages)(shared ? "host_dx12p_image_shared" : "host_dx12p_image");
 	if (FAILED(hr) || !res)
