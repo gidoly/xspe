@@ -64,12 +64,24 @@
 
 ;;; ---- ARM11 MPCore Private Region (#x17E00000..#x17E01FFF) via :dev.irq.gic --------------
 
-(declaim (type u32 *priv-load* *priv-cnt* *priv-ctl* *priv-isr* *priv-sub*))
-(defparameter *priv-load* 0)
-(defparameter *priv-cnt*  0)
-(defparameter *priv-ctl*  0)
-(defparameter *priv-isr*  0)
-(defparameter *priv-sub*  0)
+(declaim (type u32 *scu-ctrl* *scu-pwr*
+               *priv-load* *priv-cnt* *priv-ctl* *priv-isr* *priv-sub*
+               *wdt-load* *wdt-cnt* *wdt-ctl* *wdt-isr* *wdt-rst* *wdt-sub*)
+         (type u8 *wdt-dis-step*))
+(defparameter *scu-ctrl*     0)
+(defparameter *scu-pwr*      0)
+(defparameter *priv-load*    0)
+(defparameter *priv-cnt*     0)
+(defparameter *priv-ctl*     0)
+(defparameter *priv-isr*     0)
+(defparameter *priv-sub*     0)
+(defparameter *wdt-load*     0)
+(defparameter *wdt-cnt*      0)
+(defparameter *wdt-ctl*      0)
+(defparameter *wdt-isr*      0)
+(defparameter *wdt-rst*      0)
+(defparameter *wdt-sub*      0)
+(defparameter *wdt-dis-step* 0)
 
 (defun gic-sync-arm11 ()
   (setf (arm-irq-line *arm11-0*) (gic-irq *gic* 0)
@@ -101,10 +113,33 @@
                 (gic-ppi *gic* 0 29 1)
                 (gic-sync-arm11)))
             (setq *priv-cnt* (- *priv-cnt* dec))))))
+  (when (logbitp 0 *wdt-ctl*)
+    (let* ((pre (+ 1 (ldb (byte 8 8) *wdt-ctl*)))
+           (s (+ *wdt-sub* cycles))
+           (dec (floor s pre)))
+      (declare (type u32 pre s dec))
+      (setq *wdt-sub* (mod s pre))
+      (when (> dec 0)
+        (if (> dec *wdt-cnt*)
+            (if (logbitp 3 *wdt-ctl*)
+                (setq *wdt-rst* 1
+                      *wdt-cnt* 0
+                      *wdt-ctl* (logandc2 *wdt-ctl* 1))
+                (progn
+                  (setq *wdt-isr* 1)
+                  (setq *wdt-cnt* (if (logbitp 1 *wdt-ctl*) *wdt-load* 0))
+                  (when (logbitp 2 *wdt-ctl*)
+                    (gic-ppi *gic* 0 30 1)
+                    (gic-sync-arm11))))
+            (setq *wdt-cnt* (- *wdt-cnt* dec))))))
   nil)
 
 (defun irq-reset ()
-  (setq *irq9-ie* 0 *irq9-if* 0 *priv-load* 0 *priv-cnt* 0 *priv-ctl* 0 *priv-isr* 0 *priv-sub* 0)
+  (setq *irq9-ie* 0 *irq9-if* 0
+        *scu-ctrl* 0 *scu-pwr* 0
+        *priv-load* 0 *priv-cnt* 0 *priv-ctl* 0 *priv-isr* 0 *priv-sub* 0
+        *wdt-load* 0 *wdt-cnt* 0 *wdt-ctl* 0 *wdt-isr* 0 *wdt-rst* 0 *wdt-sub* 0
+        *wdt-dis-step* 0)
   (dotimes (i 4)
     (setf (aref *tm9-val* i) 0 (aref *tm9-reload* i) 0 (aref *tm9-cnt* i) 0 (aref *tm9-sub* i) 0))
   (gic-reset *gic*)
@@ -162,11 +197,20 @@
   (let ((off (logand addr #x1FFF)))
     (declare (type u32 off))
     (cond
-      ((< off #x100) (if (= off #x04) #x00000001 0))
+      ((< off #x100)
+       (case off
+         (#x00 *scu-ctrl*)
+         (#x04 #x00000001)
+         (#x08 *scu-pwr*)
+         (t 0)))
       ((< off #x200) (gic-cpu-read *gic* 0 0 (- off #x100)))
       ((and (>= off #x600) (< off #x610))
        (case (- off #x600)
          (#x0 *priv-load*) (#x4 *priv-cnt*) (#x8 *priv-ctl*) (#xC *priv-isr*) (t 0)))
+      ((and (>= off #x620) (< off #x638))
+       (case (- off #x600)
+         (#x20 *wdt-load*) (#x24 *wdt-cnt*) (#x28 *wdt-ctl*)
+         (#x2C *wdt-isr*)  (#x30 *wdt-rst*) (t 0)))
       ((>= off #x1000) (gic-dist-read *gic* 0 0 (- off #x1000)))
       (t 0))))
 
@@ -175,6 +219,11 @@
   (let ((off (logand addr #x1FFF)))
     (declare (type u32 off))
     (cond
+      ((< off #x100)
+       (case off
+         (#x00 (setq *scu-ctrl* (logand val #x1F)))
+         (#x08 (setq *scu-pwr* val))
+         (#x0C nil)))
       ((and (>= off #x100) (< off #x200))
        (gic-cpu-write *gic* 0 0 (- off #x100) val #xFFFFFFFF)
        (gic-sync-arm11))
@@ -189,6 +238,24 @@
                 (setq *priv-isr* 0)
                 (gic-ppi *gic* 0 29 0))))
        (gic-sync-arm11))
+      ((and (>= off #x620) (< off #x638))
+       (case (- off #x600)
+         (#x20 (setq *wdt-load* val))
+         (#x24 (setq *wdt-cnt* val))
+         (#x28 (when (and (not (logbitp 0 *wdt-ctl*)) (logbitp 0 val))
+                 (setq *wdt-cnt* *wdt-load* *wdt-sub* 0))
+               (setq *wdt-ctl* (logior (logand val #xFF0F) (logand *wdt-ctl* 8))))
+         (#x2C (when (/= (logand val 1) 0)
+                 (setq *wdt-isr* 0)
+                 (gic-ppi *gic* 0 30 0)
+                 (gic-sync-arm11)))
+         (#x30 (when (logbitp 0 val)
+                 (setq *wdt-rst* 0)))
+         (#x34 (cond
+                 ((= val #x12345678) (setq *wdt-dis-step* 1))
+                 ((and (= *wdt-dis-step* 1) (= val #x87654321))
+                  (setq *wdt-ctl* (logandc2 *wdt-ctl* 8) *wdt-dis-step* 0))
+                 (t (setq *wdt-dis-step* 0))))))
       ((>= off #x1000)
        (gic-dist-write *gic* 0 0 (- off #x1000) val #xFFFFFFFF)
        (gic-sync-arm11))))
