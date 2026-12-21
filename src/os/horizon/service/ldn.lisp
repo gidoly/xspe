@@ -306,7 +306,7 @@
    second for the answers, and gives the kept networks that FILTER takes and whose node 0 has a name"
   (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) filter networks networks-size))
   (setq *ldn-found* 0)
-  (cond ((< networks-size ldn-info) rc-ldn-invalid-argument)
+  (cond ((or (= networks 0) (< networks-size ldn-info)) rc-ldn-invalid-argument)
         ((= (aref *ldn-state* s) ldn-none) rc-ldn-invalid-state)
         ((= (aref *ldn-lan* s) 0) rc-ok)               ; no LAN: nothing found
         ((= (aref *ldn-scanning* s) 0)

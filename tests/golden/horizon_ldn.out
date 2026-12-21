@@ -146,4 +146,5 @@ Finalize: 0
 CreateUserLocalCommunicationService: 0 handles 58003
 ok: reused ldn slot starts clean
 ok: ldn-reset clears adv-size, reason, found
+ok: ldn-scan-cmd null networks -> InvalidArgument
 [exit 0]

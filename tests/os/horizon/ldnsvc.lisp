@@ -205,3 +205,5 @@
                  (aref os.horizon.service::*ldn-reason* idx)
                  os.horizon.service::*ldn-found*)
            '(0 0 0))))
+(check "ldn-scan-cmd null networks -> InvalidArgument"
+       (os.horizon.service::ldn-scan-cmd 0 0 0 os.horizon.service::ldn-info) #xC0CB)
