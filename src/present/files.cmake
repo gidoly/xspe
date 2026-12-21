@@ -8,7 +8,7 @@
 # by bake.lisp, as the PICA's is. The texture cache
 # (texcache.lisp) names no GPU and no host: both lists load it.
 if(NOT DEFINED XSPE_CORE_CODEC)
-    include(${CMAKE_CURRENT_LIST_DIR}/../core/codec/files.cmake)
+    include(${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/files.cmake)
 endif()
 if(NOT DEFINED XSPE_TEXDEC_SPV_LISP)
     set(XSPE_TEXDEC_SPV_LISP ${XSPE_GEN_DIR}/texdecspv.lisp)
@@ -83,9 +83,9 @@ set(XSPE_PRESENT_DX12
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texcache.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/progs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texdeck.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/../core/codec/bc.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/../core/codec/astc.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/../core/codec/etc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/astc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/etc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12shader.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12frame.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12gfx.lisp)
@@ -99,13 +99,13 @@ set(XSPE_PRESENT_I9
     ${CMAKE_CURRENT_LIST_DIR}/i9pkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/i9frame.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/../core/codec/bc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp
     ${CMAKE_CURRENT_LIST_DIR}/i9clear.lisp)
 # on an AMD GPU (XSPE_GPU=amdgpu): the GPU's fills and compute rasterizer on the compute ring through
 # Linux's amdgpu driver (amframe.lisp, amraster.lisp, am3d.lisp), shared 4 KiB page/range tracker and
-# N-in-flight ring (../core/gfx/gputrack.lisp), software vertex/setup front-end (core/codec/bc.lisp, swshade.lisp, swraster.lisp),
+# N-in-flight ring (../core/gfx/gputrack.lisp), software vertex/setup front-end (lib/texfmt/bc.lisp, swshade.lisp, swraster.lisp),
 # pictures to the platform's screen (vdhosts.lisp's); the picture's flow to the screen derived by core's zero-copy
 # solver (../core/gfx/bufplan.lisp, the facts in amraster.lisp)
 set(XSPE_PRESENT_AM
@@ -114,7 +114,7 @@ set(XSPE_PRESENT_AM
     ${CMAKE_CURRENT_LIST_DIR}/ampkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/amframe.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/../core/codec/bc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp)
 # on an Adreno (XSPE_GPU=adreno): the software rasterizer's vertices and triangles, drawn by the Adreno where it takes
@@ -126,19 +126,19 @@ set(XSPE_PRESENT_A8
     ${CMAKE_CURRENT_LIST_DIR}/swpkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a8hosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swframe.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/../core/codec/bc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp
     ${CMAKE_CURRENT_LIST_DIR}/a8raster.lisp)
 # on the CPU (XSPE_GPU=sw): the software rasterizer over the abstract state (swraster.lisp), shared 4 KiB page/range
 # tracker and N-in-flight ring (../core/gfx/gputrack.lisp), the machine's programs on core's shading machine (swshade.lisp),
-# block-compressed texels by core's decoders (core/codec/bc.lisp), pictures to the platform's screen (vdhosts.lisp's)
+# block-compressed texels by core's decoders (lib/texfmt/bc.lisp), pictures to the platform's screen (vdhosts.lisp's)
 set(XSPE_PRESENT_SW
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gputrack.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swpkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swframe.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/../core/codec/bc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swshade.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swraster.lisp)
 # a machine's programs as the CPU's vector code on the software rasterizer's lanes (swlanes.lisp): its pair appends it

@@ -21,7 +21,7 @@
 ;;;; texture units, a snapshot of the state's TEXTURE and SAMPLER groups taken when the draw begins
 ;;;; (SW-TEXTURES-TAKE), so a worker reads no state that changes. A texel is read through its
 ;;;; format (core's TEXFMT-TEXEL: its canonical value; a BC1, BC2 or BC3 block through core's
-;;;; decoders, codec/bc.lisp), at its place in the guest's layout:
+;;;; decoders, lib/texfmt/bc.lisp), at its place in the guest's layout:
 ;;;;
 ;;;;   (present-sw-texel-offset format layout width height pitch border level x y) -> the bytes from
 ;;;;       the texture's address to texel (or block) X Y of LEVEL, for a texture of the base level's
@@ -313,7 +313,7 @@
   (*sw-tx-hash* u64)
   (*sw-tx-lod-bias* single-float) (*sw-tx-min-lod* single-float) (*sw-tx-max-lod* single-float))
 
-;; the block codecs sampled here (core's codec/bc.lisp): 1 BC1, 2 BC2, 3 BC3
+;; the block codecs sampled here (lib/texfmt/bc.lisp): 1 BC1, 2 BC2, 3 BC3
 (defmacro sw-codec-of (code)
   "the codec of guest texture format CODE (from *TEXFMTS*): 1 BC1, 2 BC2, 3 BC3, else 0"
   `(case ,code

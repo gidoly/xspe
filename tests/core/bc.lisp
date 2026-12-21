@@ -1,4 +1,4 @@
-;; BC1, BC2 and BC3 blocks decoded (src/core/codec/bc.lisp) against values worked
+;; BC1, BC2 and BC3 blocks decoded (src/lib/texfmt/bc.lisp) against values worked
 ;; out from the Khronos Data Format Specification's equations by hand: the
 ;; four-colour and three-colour modes (its transparent index), a 6-bit green
 ;; interpolation, BC2's explicit alpha, and BC3's eight- and six-alpha modes

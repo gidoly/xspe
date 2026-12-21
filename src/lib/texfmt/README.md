@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# src/core/codec: compressed texture block decoders
+# src/lib/texfmt: compressed texture block decoders
 
-Block-compressed texture decoders in package `CORE` (defined with `DEFCODEC-FN`, `DEFCODEC-TABLE`, and `DEFCODEC-CONST` from [texfmt.lisp](../texfmt.lisp)):
+Block-compressed texture decoders in package `CORE` (defined with `DEFCODEC-FN`, `DEFCODEC-TABLE`, and `DEFCODEC-CONST` from [texfmt.lisp](../../core/texfmt.lisp)):
 
 | File | Role |
 |---|---|

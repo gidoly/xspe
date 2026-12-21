@@ -222,7 +222,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/kmd.lisp)
 set(XSPE_CORE ${XSPE_LISP})
 # Compressed texture block decoders (package CORE, not loaded into XSPE_CORE directly; XSPE_CORE_CODEC):
-include(${CMAKE_CURRENT_LIST_DIR}/core/codec/files.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/lib/texfmt/files.cmake)
 # Arch-neutral run-time RVSDG (grv) IR core, expansions, shared passes, and solver-derived peephole hook
 # (package CORE, re-exported into ISEL when loaded; XSPE_CORE_GRV, not loaded into XSPE_CORE directly
 # because XSPE_FLOAT_MODEL / fmodel<model>.lisp selects build-time exact vs unsafe float contraction):

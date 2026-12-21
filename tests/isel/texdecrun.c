@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* texdecrun: execute texdecg -> grvspv compute SPIR-V decoders on a Vulkan
  * device (lavapipe or hardware GPU) and verify decoded texels against the
- * core/codec reference with exact bit diffs, max abs diff, PSNR, SSIM, and
+ * lib/texfmt reference with exact bit diffs, max abs diff, PSNR, SSIM, and
  * CIE76 delta-E metrics.
  *
  * Usage: texdecrun DIR

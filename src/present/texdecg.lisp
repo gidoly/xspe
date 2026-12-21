@@ -1,7 +1,7 @@
 ;;;; texdecg.lisp - the compressed texture decoders as grv: texdec.lisp's shaders where SX's sink is grv (sxgrv.lisp).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The same decoders as texdec.lisp's SPIR-V (core/codec/bc.lisp and core/codec/astc.lisp through sxgcd.lisp's builders),
+;;;; The same decoders as texdec.lisp's SPIR-V (lib/texfmt/bc.lisp and lib/texfmt/astc.lisp through sxgcd.lisp's builders),
 ;;;; the same parameter block (texdec.lisp's header: words 0 to 9) at binding 1 (sxgrv.lisp), two words
 ;;;; more for the codecs' tables (sxgcd.lisp):
 ;;;;   10  the constant pool's byte offset (*SXG-CD-POOL-DATA*)

@@ -564,14 +564,14 @@ they belong to.
   Compressed Texture Image Formats" (BC6H, BC7) and "ASTC Compressed Texture
   Image Formats" (LDR profile, every 2D footprint 4x4 to 12x12, BISE, partition
   selection, colour endpoint modes, weight infill and sRGB decode mode):
-  src/core/codec/bc.lisp, src/core/codec/astc.lisp, src/core/texfmt.lisp,
+  src/lib/texfmt/bc.lisp, src/lib/texfmt/astc.lisp, src/core/texfmt.lisp,
   src/present/texdec.lisp.
 - **[ASTC]** Arm Limited. *Adaptive Scalable Texture Compression (ASTC)
   Specification* (KHR_texture_compression_astc_ldr, revision 25, 2016;
   https://registry.khronos.org/OpenGL/extensions/KHR/KHR_texture_compression_astc_ldr.txt):
   the 14 2D footprints (4x4 to 12x12), void-extent validation, LDR profile
   error colour (opaque magenta `#xFFFF00FF`) and HDR partition error handling
-  in src/core/codec/astc.lisp.
+  in src/lib/texfmt/astc.lisp.
 - **[FLOATCTL]** The Khronos Group. *SPV_KHR_float_controls*, SPIR-V
   extension, revision 4 (the revision the GT 1030's driver reports, [GT1030]).
   The SignedZeroInfNanPreserve execution mode translated RSX programs declare.

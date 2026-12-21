@@ -1,7 +1,7 @@
 ;;;; sxgcd.lisp - core's codecs (DEFCODEC-FN) built as grv nodes: SX's codec sink where the GPU host is not Vulkan.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; sx.lisp's DEFINE-SX-CODECS writes each codec function of core (codec/bc.lisp, codec/astc.lisp, codec/etc.lisp) as a SPIR-V
+;;;; sx.lisp's DEFINE-SX-CODECS writes each codec function of core (lib/texfmt/bc.lisp, lib/texfmt/astc.lisp, lib/texfmt/etc.lisp) as a SPIR-V
 ;;;; function; DEFINE-SXG-CODECS, here, writes each as a builder: (defun SXG-CD-<NAME> (args) ...) makes the
 ;;;; function's nodes in the graph being built (sxgrv.lisp) and gives its value's node. The body is the same
 ;;;; one, normalized by sxcd.lisp (SX-CD-ALPHA); what SPIR-V has and grv has not is made of grv's own:

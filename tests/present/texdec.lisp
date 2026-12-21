@@ -1,5 +1,5 @@
 ;; GPU compute decode shaders (src/present/texdec.lisp): build SPIR-V modules
-;; for BC1..BC7, E5B9G9R9, and ASTC via SX from core/codec/bc.lisp and core/codec/astc.lisp,
+;; for BC1..BC7, E5B9G9R9, and ASTC via SX from lib/texfmt/bc.lisp and lib/texfmt/astc.lisp,
 ;; checking magic word, overflow-free word count, and writing .spv binaries
 ;; when *TEXDEC-OUT* is bound for spirv-val: tests/present/texdec.cmake defines
 ;; it, the only definition (a name has one: ctil refuses a second, 55b69c579),

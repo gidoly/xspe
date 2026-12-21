@@ -1,5 +1,5 @@
 ;;;; grvspvtd.lisp - texdecg.lisp's 19 compressed texture decoders (+ float outputs) compiled through core:grv -> grvspv.lisp,
-;;;; with core/codec/{bc,astc,etc}.lisp reference images for spirv-val and texdecrun.c metrics (exact diffs, max abs, PSNR, SSIM, dE).
+;;;; with lib/texfmt/{bc,astc,etc}.lisp reference images for spirv-val and texdecrun.c metrics (exact diffs, max abs, PSNR, SSIM, dE).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :present)
@@ -116,7 +116,7 @@
           (with-open-file (s (format nil "~A/~A.buf" dir name)
                              :direction :output :element-type '(unsigned-byte 8) :if-exists :supersede)
             (dotimes (i buf-words) (gtd-write-u32 s (aref buf i)))))
-        ;; .want (reference output from core/codec/{bc,astc,etc}.lisp)
+        ;; .want (reference output from lib/texfmt/{bc,astc,etc}.lisp)
         (with-open-file (s (format nil "~A/~A.want" dir name)
                            :direction :output :element-type '(unsigned-byte 8) :if-exists :supersede)
           (dotimes (y h)

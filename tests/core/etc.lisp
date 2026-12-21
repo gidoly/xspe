@@ -1,4 +1,4 @@
-;; ETC2 and EAC blocks decoded against Khronos DF 1.3 and ScarletNX tests/etc2_decode.c (src/core/codec/etc.lisp)
+;; ETC2 and EAC blocks decoded against Khronos DF 1.3 and ScarletNX tests/etc2_decode.c (src/lib/texfmt/etc.lisp)
 (in-package :core)
 
 (defun etc-be-w (u32)

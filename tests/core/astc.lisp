@@ -1,4 +1,4 @@
-;; ASTC LDR blocks decoded across all 14 2D footprints (src/core/codec/astc.lisp), printed as texels so
+;; ASTC LDR blocks decoded across all 14 2D footprints (src/lib/texfmt/astc.lisp), printed as texels so
 ;; core_astc_scarletnx cross-checks them bit-for-bit against ScarletNX's tests/support/astc.c.
 (in-package :core)
 
