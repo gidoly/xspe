@@ -86,6 +86,10 @@
 #define DX12P_UPLOAD_MIN (1u * 1024u * 1024u)
 #define DX12P_TEX_STAGE_SIZE (64u * 1024u * 1024u)
 #define DX12P_WRITEBACK_SIZE (16u * 1024u * 1024u)
+#define DX12P_MIRROR_GRANULE (2u << 20)
+#define DX12P_MIRROR_TILE_BYTES 65536u
+#define DX12P_MIRROR_TILES_PER_GRANULE (DX12P_MIRROR_GRANULE / DX12P_MIRROR_TILE_BYTES)
+#define DX12P_MIRROR_MAX_GRANULES 128u
 
 struct dx12p_target {
 	ID3D12Resource *res;
@@ -155,6 +159,12 @@ static struct {
 	uint32_t upload_chunk;
 	int up_want_local;
 	int up_local;
+	/* Sparse / reserved GPU mirror buffer (ScarletNX mirror.c primitive) */
+	int mirror_supported;
+	ID3D12Resource *mirror_buf;
+	uint64_t mirror_size;
+	uint64_t mirror_gpu_va;
+	ID3D12Heap *mirror_grans[DX12P_MIRROR_MAX_GRANULES];
 	/* Aligned texture upload staging buffer */
 	ID3D12Resource *tex_stage_buf;
 	uint8_t *tex_stage_ptr;
@@ -894,6 +904,15 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 		return -1;
 	}
 	CTIL_N(dx12_device) = P.dev;
+	{
+		const char *sm = CTIL_N(setting)("DX12_SPARSE_MIRROR");
+		int sm_off = (sm && sm[0] && strcmp(sm, "0") == 0);
+		D3D12_FEATURE_DATA_D3D12_OPTIONS opts;
+		memset(&opts, 0, sizeof opts);
+		P.mirror_supported = (!sm_off &&
+			SUCCEEDED(ID3D12Device_CheckFeatureSupport(P.dev, D3D12_FEATURE_D3D12_OPTIONS, &opts, sizeof opts)) &&
+			opts.TiledResourcesTier >= D3D12_TILED_RESOURCES_TIER_1) ? 1 : 0;
+	}
 	if (CTIL_N(dx12_attach_info_queue)(P.dev) != 0) {
 		CTIL_N(host_dx12p_close)();
 		return -1;
@@ -1077,6 +1096,7 @@ void CTIL_N(host_dx12p_close)(void)
 #endif
 	for (i = 0; i < DX12P_IN_FLIGHT; i++)
 		drain_retire(i);
+	CTIL_N(host_dx12p_mirror_close)();
 	for (i = 0; i < P.nimg; i++) {
 		if (P.img[i].res) {
 			ID3D12Resource_Release(P.img[i].res);
@@ -1184,6 +1204,7 @@ void CTIL_N(host_dx12p_close)(void)
 	P.read_stale = 0;
 	P.up_local = 0;
 	P.up_want_local = 0;
+	P.mirror_supported = 0;
 	P.open = 0;
 }
 
@@ -2197,6 +2218,121 @@ uint64_t CTIL_N(host_dx12p_upload_gpu_va)(uint32_t offset)
 
 uint32_t CTIL_N(host_dx12p_upload_size)(void) { return P.upload_size; }
 uint32_t CTIL_N(host_dx12p_upload_chunk)(void) { return P.upload_chunk; }
+
+uint32_t CTIL_N(host_dx12p_mirror_granule)(void)
+{
+	return (P.open && P.mirror_supported) ? DX12P_MIRROR_GRANULE : 0u;
+}
+
+void CTIL_N(host_dx12p_mirror_close)(void)
+{
+	uint32_t i;
+	if (!P.mirror_buf && !P.mirror_size)
+		return;
+	if (P.fence)
+		CTIL_N(host_dx12p_wait)();
+	if (P.mirror_buf) {
+		ID3D12Resource_Release(P.mirror_buf);
+		P.mirror_buf = NULL;
+	}
+	for (i = 0; i < DX12P_MIRROR_MAX_GRANULES; i++) {
+		if (P.mirror_grans[i]) {
+			ID3D12Heap_Release(P.mirror_grans[i]);
+			P.mirror_grans[i] = NULL;
+		}
+	}
+	P.mirror_size = 0;
+	P.mirror_gpu_va = 0;
+}
+
+int32_t CTIL_N(host_dx12p_mirror_open)(uint64_t virtual_size)
+{
+	D3D12_RESOURCE_DESC rd;
+	uint64_t size;
+	HRESULT hr;
+	if (!P.open || !P.mirror_supported || !P.dev || virtual_size == 0)
+		return -1;
+	CTIL_N(host_dx12p_mirror_close)();
+	size = virtual_size & ~((uint64_t)DX12P_MIRROR_GRANULE - 1ull);
+	if (size == 0)
+		return -1;
+	memset(&rd, 0, sizeof rd);
+	rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+	rd.Alignment = 0;
+	rd.Width = size;
+	rd.Height = 1;
+	rd.DepthOrArraySize = 1;
+	rd.MipLevels = 1;
+	rd.Format = DXGI_FORMAT_UNKNOWN;
+	rd.SampleDesc.Count = 1;
+	rd.SampleDesc.Quality = 0;
+	rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+	rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+	hr = ID3D12Device_CreateReservedResource(P.dev, &rd, D3D12_RESOURCE_STATE_COMMON, NULL,
+						 &IID_ID3D12Resource, (void **)&P.mirror_buf);
+	if (FAILED(hr) || !P.mirror_buf) {
+		P.mirror_buf = NULL;
+		return -1;
+	}
+	P.mirror_size = size;
+	P.mirror_gpu_va = ID3D12Resource_GetGPUVirtualAddress(P.mirror_buf);
+	return 0;
+}
+
+uint64_t CTIL_N(host_dx12p_mirror_gpu_va)(void)
+{
+	return P.mirror_gpu_va;
+}
+
+int32_t CTIL_N(host_dx12p_mirror_bind)(uint64_t offset)
+{
+	uint64_t idx;
+	D3D12_HEAP_DESC hd;
+	ID3D12Heap *heap = NULL;
+	D3D12_TILED_RESOURCE_COORDINATE coord;
+	D3D12_TILE_REGION_SIZE size;
+	D3D12_TILE_RANGE_FLAGS range_flags;
+	UINT heap_offset;
+	UINT range_tiles;
+	HRESULT hr;
+	if (!P.open || !P.mirror_buf || !P.dev || !P.queue)
+		return -1;
+	if ((offset & ((uint64_t)DX12P_MIRROR_GRANULE - 1ull)) != 0)
+		return -1;
+	if (offset + DX12P_MIRROR_GRANULE > P.mirror_size)
+		return -1;
+	idx = offset / DX12P_MIRROR_GRANULE;
+	if (idx >= DX12P_MIRROR_MAX_GRANULES)
+		return -1;
+	if (P.mirror_grans[idx])
+		return 0;
+	memset(&hd, 0, sizeof hd);
+	hd.SizeInBytes = DX12P_MIRROR_GRANULE;
+	hd.Properties.Type = D3D12_HEAP_TYPE_DEFAULT;
+	hd.Properties.CreationNodeMask = 1;
+	hd.Properties.VisibleNodeMask = 1;
+	hd.Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+	hd.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
+	hr = ID3D12Device_CreateHeap(P.dev, &hd, &IID_ID3D12Heap, (void **)&heap);
+	if (FAILED(hr) || !heap)
+		return -1;
+	memset(&coord, 0, sizeof coord);
+	coord.X = (UINT)(offset / DX12P_MIRROR_TILE_BYTES);
+	coord.Y = 0;
+	coord.Z = 0;
+	coord.Subresource = 0;
+	memset(&size, 0, sizeof size);
+	size.NumTiles = DX12P_MIRROR_TILES_PER_GRANULE;
+	size.UseBox = FALSE;
+	range_flags = D3D12_TILE_RANGE_FLAG_NONE;
+	heap_offset = 0;
+	range_tiles = DX12P_MIRROR_TILES_PER_GRANULE;
+	ID3D12CommandQueue_UpdateTileMappings(P.queue, P.mirror_buf, 1, &coord, &size, heap, 1,
+					      &range_flags, &heap_offset, &range_tiles,
+					      D3D12_TILE_MAPPING_FLAG_NONE);
+	P.mirror_grans[idx] = heap;
+	return 0;
+}
 uint32_t CTIL_N(host_dx12p_in_flight)(void) { return DX12P_IN_FLIGHT; }
 
 void CTIL_N(host_dx12p_put8)(uint32_t offset, uint32_t value)

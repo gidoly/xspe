@@ -96,6 +96,12 @@ uint64_t CTIL_N(host_vkp_upload_buffer)(uint32_t k);
 uint32_t CTIL_N(host_vkp_upload_chunk)(void);
 uint32_t CTIL_N(host_vkp_upload_cached)(void);
 uint32_t CTIL_N(host_vkp_vram_visible)(void);
+/* sparse GPU mirror buffer (2 MiB granules mapped on demand) */
+uint32_t CTIL_N(host_vkp_mirror_granule)(void);
+int32_t CTIL_N(host_vkp_mirror_open)(uint64_t virtual_size);
+uint64_t CTIL_N(host_vkp_mirror_buffer)(void);
+int32_t CTIL_N(host_vkp_mirror_bind)(uint64_t offset);
+void CTIL_N(host_vkp_mirror_close)(void);
 uint32_t CTIL_N(host_vkp_present_direct)(void);
 void CTIL_N(host_vkp_set_present_direct)(uint32_t on);
 uint32_t CTIL_N(host_vkp_frame_dump)(void);

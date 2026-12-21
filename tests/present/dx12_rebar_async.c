@@ -209,6 +209,35 @@ static int run_cycle(const char *label, uint32_t mode)
 	CTIL_N(host_dx12p_image_free)(img_def);
 	CTIL_N(host_dx12p_image_free)(img_g);
 	CTIL_N(host_dx12p_image_free)(img_r);
+
+	/* Sparse / reserved GPU mirror buffer check (2 MiB granules, 64 MiB virtual) */
+	if (CTIL_N(host_dx12p_mirror_granule)() != (2u << 20)) {
+		fprintf(stderr, "FAIL: %s mirror_granule=%u (expected %u)\n", label,
+			CTIL_N(host_dx12p_mirror_granule)(), (2u << 20));
+		CTIL_N(host_dx12p_close)();
+		return 1;
+	}
+	if (CTIL_N(host_dx12p_mirror_open)(64u << 20) != 0) {
+		fprintf(stderr, "FAIL: %s mirror_open(64 MiB) failed\n", label);
+		CTIL_N(host_dx12p_close)();
+		return 1;
+	}
+	if (CTIL_N(host_dx12p_mirror_gpu_va)() == 0) {
+		fprintf(stderr, "FAIL: %s mirror_gpu_va returned 0\n", label);
+		CTIL_N(host_dx12p_mirror_close)();
+		CTIL_N(host_dx12p_close)();
+		return 1;
+	}
+	if (CTIL_N(host_dx12p_mirror_bind)(0u) != 0 ||
+	    CTIL_N(host_dx12p_mirror_bind)(16u << 20) != 0 ||
+	    CTIL_N(host_dx12p_mirror_bind)(0u) != 0) {
+		fprintf(stderr, "FAIL: %s mirror_bind failed\n", label);
+		CTIL_N(host_dx12p_mirror_close)();
+		CTIL_N(host_dx12p_close)();
+		return 1;
+	}
+	CTIL_N(host_dx12p_mirror_close)();
+
 	errs = CTIL_N(host_dx12p_debug_errors)();
 	CTIL_N(host_dx12p_close)();
 	if (errs != 0) {

@@ -141,6 +141,8 @@ extern void (*CTIL_N(vk_retire_image_view_fn))(VkDevice dev, VkImageView v, cons
 #define MAX_IMAGES 2048
 #define UPLOAD_SIZE (256u << 20)    /* the upload space */
 #define UPLOAD_CHUNKS 8               /* its allocations at most: chunks of 32 MB or more */
+#define MIRROR_GRANULE (2u << 20)     /* sparse mirror granule: 2 MiB */
+#define MIRROR_MAX_GRANULES 128u      /* sparse mirror cap: 256 MiB committed */
 #define WRITEBACK_SIZE (16u << 20)
 /* a picture copied at its frame's end to be hashed once the frame has run (host_vkp_hash_later): slot S's area of the
    write-back buffer, the upper half (a read back, the GS's pages included, uses the lower), 4 MiB each */
@@ -301,6 +303,11 @@ static struct {
 	uint32_t up_want_local;           /* host_vkp_open's mode 16: the description never reads it back */
 	uint32_t up_local;                /* 1: it is DEVICE_LOCAL memory the host writes (never reads) */
 	uint32_t up_cached;               /* 1: the upload memory type has VK_MEMORY_PROPERTY_HOST_CACHED_BIT */
+	/* sparse GPU mirror buffer (ScarletNX mirror.c primitive) */
+	uint32_t mirror_supported;
+	VkBuffer mirror_buf;
+	uint64_t mirror_size;
+	VkDeviceMemory mirror_grans[MIRROR_MAX_GRANULES];
 	VkPipelineLayout layout;
 	PFN_vkCmdBindVertexBuffers2 cmd_bind_vb2;
 	/* translated programs: set 1 = the constant banks (dynamic offsets into
@@ -1404,6 +1411,16 @@ static int make_device(void)
 	f2.features.shaderFloat64 = has.shaderFloat64;
 	P.float64 = has.shaderFloat64 == VK_TRUE;
 	f2.features.fragmentStoresAndAtomics = has.fragmentStoresAndAtomics;
+	{
+		const char *sm = CTIL_N(setting)("VK_SPARSE_MIRROR");
+		int sm_off = (sm && sm[0] && strcmp(sm, "0") == 0);
+		VkPhysicalDeviceProperties mp_props;
+		vkGetPhysicalDeviceProperties(P.pd, &mp_props);
+		P.mirror_supported = (!sm_off && has.sparseBinding && has.sparseResidencyBuffer &&
+			mp_props.limits.sparseAddressSpaceSize >= 2ull * MIRROR_GRANULE) ? 1u : 0u;
+		f2.features.sparseBinding = P.mirror_supported ? VK_TRUE : VK_FALSE;
+		f2.features.sparseResidencyBuffer = P.mirror_supported ? VK_TRUE : VK_FALSE;
+	}
 #if defined(KIT_VK_FORMAT_PICK) && !defined(KIT_VK_DYNAMIC)
 	/* a spec or profile build samples the compressed formats the device has (present-pick-formats): enable them */
 	f2.features.textureCompressionBC = !key_off("textureCompressionBC") ? has.textureCompressionBC : VK_FALSE;
@@ -2070,6 +2087,7 @@ void CTIL_N(host_vkp_close)(void)
 	show_stop();
 #endif
 	device_wait_idle();
+	CTIL_N(host_vkp_mirror_close)();
 	CTIL_N(vk_retire_sampler_fn) = NULL;
 	CTIL_N(vk_retire_image_view_fn) = NULL;
 	for (i = 0; i < FRAMES_IN_FLIGHT; i++) {
@@ -2439,6 +2457,142 @@ uint32_t CTIL_N(host_vkp_upload_cached)(void)
 uint32_t CTIL_N(host_vkp_vram_visible)(void)
 {
 	return P.open ? P.vram_visible : 0u;
+}
+
+uint32_t CTIL_N(host_vkp_mirror_granule)(void)
+{
+	return (P.open && P.mirror_supported) ? MIRROR_GRANULE : 0u;
+}
+
+void CTIL_N(host_vkp_mirror_close)(void)
+{
+	uint32_t i;
+	if (!P.dev)
+		return;
+	if (!P.mirror_buf && !P.mirror_size)
+		return;
+	device_wait_idle();
+	if (P.mirror_buf) {
+		vkDestroyBuffer(P.dev, P.mirror_buf, NULL);
+		P.mirror_buf = VK_NULL_HANDLE;
+	}
+	for (i = 0; i < MIRROR_MAX_GRANULES; i++) {
+		if (P.mirror_grans[i]) {
+			vkFreeMemory(P.dev, P.mirror_grans[i], NULL);
+			P.mirror_grans[i] = VK_NULL_HANDLE;
+		}
+	}
+	P.mirror_size = 0;
+}
+
+int32_t CTIL_N(host_vkp_mirror_open)(uint64_t virtual_size)
+{
+	VkPhysicalDeviceProperties props;
+	VkBufferCreateInfo bci;
+	uint64_t max_buf, cap, size;
+	VkResult r;
+	if (!P.open || !P.mirror_supported || virtual_size == 0)
+		return -1;
+	CTIL_N(host_vkp_mirror_close)();
+	vkGetPhysicalDeviceProperties(P.pd, &props);
+	cap = props.limits.sparseAddressSpaceSize / 2ull;
+	max_buf = props.limits.maxStorageBufferRange;
+#ifdef VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES
+	{
+		VkPhysicalDeviceVulkan13Properties p13;
+		VkPhysicalDeviceProperties2 p2;
+		memset(&p13, 0, sizeof p13);
+		p13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES;
+		memset(&p2, 0, sizeof p2);
+		p2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+		p2.pNext = &p13;
+		vkGetPhysicalDeviceProperties2(P.pd, &p2);
+		if (p13.maxBufferSize > max_buf)
+			max_buf = p13.maxBufferSize;
+	}
+#endif
+	if (max_buf < cap)
+		cap = max_buf;
+	size = virtual_size < cap ? virtual_size : cap;
+	size &= ~((uint64_t)MIRROR_GRANULE - 1ull);
+	if (size == 0)
+		return -1;
+	memset(&bci, 0, sizeof bci);
+	bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+	bci.flags = VK_BUFFER_CREATE_SPARSE_BINDING_BIT | VK_BUFFER_CREATE_SPARSE_RESIDENCY_BIT;
+	bci.size = size;
+	bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+		VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
+		VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+		VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+	bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	r = vkCreateBuffer(P.dev, &bci, NULL, &P.mirror_buf);
+	if (r != VK_SUCCESS) {
+		P.mirror_buf = VK_NULL_HANDLE;
+		return -1;
+	}
+	P.mirror_size = size;
+	return 0;
+}
+
+uint64_t CTIL_N(host_vkp_mirror_buffer)(void)
+{
+	return (uint64_t)(uintptr_t)P.mirror_buf;
+}
+
+int32_t CTIL_N(host_vkp_mirror_bind)(uint64_t offset)
+{
+	uint64_t idx;
+	VkMemoryRequirements req;
+	VkMemoryAllocateInfo ai;
+	int32_t t;
+	VkDeviceMemory mem = VK_NULL_HANDLE;
+	VkSparseMemoryBind bind;
+	VkSparseBufferMemoryBindInfo bbi;
+	VkBindSparseInfo bsi;
+	VkResult r;
+	if (!P.open || !P.mirror_buf)
+		return -1;
+	if ((offset & ((uint64_t)MIRROR_GRANULE - 1ull)) != 0)
+		return -1;
+	if (offset + MIRROR_GRANULE > P.mirror_size)
+		return -1;
+	idx = offset / MIRROR_GRANULE;
+	if (idx >= MIRROR_MAX_GRANULES)
+		return -1;
+	if (P.mirror_grans[idx] != VK_NULL_HANDLE)
+		return 0;
+	vkGetBufferMemoryRequirements(P.dev, P.mirror_buf, &req);
+	t = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+	if (t < 0)
+		return -1;
+	memset(&ai, 0, sizeof ai);
+	ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+	ai.allocationSize = MIRROR_GRANULE;
+	ai.memoryTypeIndex = (uint32_t)t;
+	r = vkAllocateMemory(P.dev, &ai, NULL, &mem);
+	if (r != VK_SUCCESS || mem == VK_NULL_HANDLE)
+		return -1;
+	memset(&bind, 0, sizeof bind);
+	bind.resourceOffset = offset;
+	bind.size = MIRROR_GRANULE;
+	bind.memory = mem;
+	bind.memoryOffset = 0;
+	memset(&bbi, 0, sizeof bbi);
+	bbi.buffer = P.mirror_buf;
+	bbi.bindCount = 1;
+	bbi.pBinds = &bind;
+	memset(&bsi, 0, sizeof bsi);
+	bsi.sType = VK_STRUCTURE_TYPE_BIND_SPARSE_INFO;
+	bsi.bufferBindCount = 1;
+	bsi.pBufferBinds = &bbi;
+	r = vkQueueBindSparse(P.queue, 1, &bsi, VK_NULL_HANDLE);
+	if (r != VK_SUCCESS) {
+		vkFreeMemory(P.dev, mem, NULL);
+		return -1;
+	}
+	P.mirror_grans[idx] = mem;
+	return 0;
 }
 
 uint32_t CTIL_N(host_vkp_present_direct)(void)
