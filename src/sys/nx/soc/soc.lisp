@@ -215,6 +215,16 @@
 (defparameter *lic-cpu-ier* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *lic-cop-ier* (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0))
 
+;; T210 EVP (Exception Vectors, 6000_F000h-6000_F3FFh, 256 u32 registers) + FLOW_CTLR_HALT_COP_EVENTS
+;; (6000_7004h). Standard COP vector offsets (#x200..#x21C): RESET, UNDEF, SWI, PREFETCH_ABORT,
+;; DATA_ABORT, RSVD, IRQ, FIQ. UNVERIFIED live boot.
+(declaim (type (simple-array (unsigned-byte 32) (256)) *evp-regs*)
+         (type u32 *flow-cop-halt-reg*)
+         (type (unsigned-byte 8) *flow-cop-halted*))
+(defparameter *evp-regs* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *flow-cop-halt-reg* 0)
+(defparameter *flow-cop-halted* 0)
+
 (defconstant +port-h+ 7)
 (defconstant +port-k+ 10)
 (defconstant +port-x+ 23)
@@ -306,6 +316,8 @@
           (aref *lic-isr* i) 0 (aref *lic-fir* i) 0 (aref *lic-ier* i) 0
           (aref *lic-iep-class* i) 0 (aref *lic-cop-iep-class* i) 0
           (aref *lic-cpu-ier* i) 0 (aref *lic-cop-ier* i) 0))
+  (dotimes (i 256) (setf (aref *evp-regs* i) 0))
+  (setq *flow-cop-halt-reg* 0 *flow-cop-halted* 0)
   (dotimes (i 6144) (setf (aref *soc-pages-said* i) 0))
   nil)
 
@@ -668,11 +680,39 @@
              (soc-sync-tmr-irqs)))))
   nil)
 
+(defun evp-read (off)
+  (declare (type u32 off))
+  (aref *evp-regs* (logand (ash off -2) #xFF)))
+
+(defun evp-write (off v mask)
+  (declare (type u32 off v mask))
+  (let ((idx (logand (ash off -2) #xFF)))
+    (setf (aref *evp-regs* idx) (dev-merge (aref *evp-regs* idx) v mask)))
+  nil)
+
+(defun evp-cop-vector (kind)
+  "read T210 EVP_COP_*_VECTOR (kind 0..7 -> 6000_F200h + kind*4, UNVERIFIED live boot)"
+  (declare (type u32 kind))
+  (aref *evp-regs* (+ #x80 (logand kind 7))))
+
+(defun flow-cop-halted-p ()
+  "1 when FLOW_CTLR_HALT_COP_EVENTS mode bits (31:29) hold the BPMP halted, else 0"
+  *flow-cop-halted*)
+
+(defun flow-cop-wake ()
+  "clear FLOW_CTLR COP halt latch when an event or IRQ wakes the BPMP"
+  (setq *flow-cop-halted* 0)
+  nil)
+
 (defun flow-write (off v mask)
   (declare (type u32 off v mask))
   (dev-store *flow* off v mask)
   (when (and (= off #x40) (logbitp 0 (dev-reg *flow* off)))
     (dev-set-bits *flow* off 2))
+  (when (= off #x04)
+    (let ((nv (dev-reg *flow* off)))
+      (setq *flow-cop-halt-reg* nv
+            *flow-cop-halted* (if (/= (ash nv -29) 0) 1 0))))
   nil)
 
 ;; The UARTs (dev/soc/tegra/uart.lisp) and what is on their lines: the debug consoles, said a line at a time, and
@@ -955,6 +995,7 @@
           ((and (>= w #x60007000) (< w #x60008000)) (dev-read *flow* (logand w #xFFF)))
           ((and (>= w #x6000C000) (< w #x6000D000)) (dev-read *sb* (logand w #xFFF)))
           ((and (>= w #x6000D000) (< w #x6000E000)) (tgpio-read *gpio* (logand w #xFFF)))
+          ((and (>= w #x6000F000) (< w #x6000F400)) (evp-read (logand w #x3FF)))
           ((and (>= w #x60020000) (< w #x60021400)) (tapb-read *apbdma* (- w #x60020000)))
           ((and (>= w #x70000000) (< w #x70001000)) (dev-read *misc* (logand w #xFFF)))
           ((and (>= w #x70006000) (< w #x70006500)) (soc-uart-read (logand w #xFFF)))
@@ -1011,6 +1052,7 @@
           ((and (>= w #x6000D000) (< w #x6000E000))
            (tgpio-write *gpio* (logand w #xFFF) v mask)
            (soc-bt-reset-line))
+          ((and (>= w #x6000F000) (< w #x6000F400)) (evp-write (logand w #x3FF) v mask))
           ((and (>= w #x60020000) (< w #x60021400))
            (tapb-write *apbdma* (- w #x60020000) v mask)
            (soc-apbdma-run))

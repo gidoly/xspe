@@ -1,0 +1,12 @@
+ok EVP COP vectors zero at reset
+ok EVP COP RESET/SWI/IRQ read back via MMIO
+ok evp-cop-vector matches kinds 0, 2, 6
+ok EVP unmapped count is 0
+ok FLOW COP not halted at reset
+ok FLOW_CTLR_HALT_COP_EVENTS STOP mode halts COP
+ok flow-cop-wake clears COP halt latch
+ok FLOW_CTLR_HALT_COP_EVENTS re-halts COP
+ok writing 0 to FLOW_CTLR_HALT_COP_EVENTS wakes COP
+ok FLOW halt/wake unmapped count is 0
+nx_bpmp_evp: all passed
+[exit 0]
