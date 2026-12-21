@@ -253,6 +253,8 @@ bcat:u CreateBcatService: 0 handles 188022
 bcat RegisterDeliveryTask: 0
 bcat TaskList: 0 00000001
 ok: bcat GetDeliveryTaskList
+bcat TaskList null: 0 00000000
+ok: bcat GetDeliveryTaskList null buf -> 0 written
 sm GetServiceHandle ns:su: 0
 ns OpenSystemUpdateControl: 0 handles 198022
 ns RequestDownloadLatestUpdate: 0 handles 1A0023 1A8024

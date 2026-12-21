@@ -450,6 +450,10 @@
   (w5-check "bcat GetDeliveryTaskList"
             (list (ask bcat "bcat TaskList" 1) (reply32 0) (wr64 (+ +buf+ #xC40)))
             '(0 1 #x0200CCCC00001000))
+  (request 4 90100 '() :b (list (list 0 0)))
+  (w5-check "bcat GetDeliveryTaskList null buf -> 0 written"
+            (list (ask bcat "bcat TaskList null" 1) (reply32 0))
+            '(0 0))
   (os.horizon.kernel:handle-close bcat)
   (os.horizon.kernel:handle-close bcat-sc))
 

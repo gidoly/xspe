@@ -80,11 +80,14 @@
   (let ((slot (bcat-find-task tid sys)))
     (if (= slot bcat-tasks-max)
         rc-bcat-not-found
-        (progn (setf (aref *bcat-task-used* slot) 0 (aref *bcat-task-blocked* slot) 0) rc-ok))))
+        (progn (setf (aref *bcat-task-used* slot) 0 (aref *bcat-task-blocked* slot) 0
+                     (aref *bcat-task-pass* slot) 0 (aref *bcat-task-tid* slot) 0
+                     (aref *bcat-task-timer* slot) 0)
+               rc-ok))))
 
 (defun bcat-list-tasks (sys buf buf-size out-raw)
   (declare (type (unsigned-byte 8) sys) (type (unsigned-byte 64) buf buf-size) (type (unsigned-byte 32) out-raw))
-  (let ((cap (floor buf-size 8)) (written 0))
+  (let ((cap (if (= buf 0) 0 (min (floor buf-size 8) bcat-tasks-max))) (written 0))
     (declare (type (unsigned-byte 32) cap written))
     (sysmisc-zero-buf buf buf-size)
     (dotimes (i bcat-tasks-max)
