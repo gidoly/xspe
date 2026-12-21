@@ -1491,6 +1491,61 @@
                     (values keys (first n) (second n) t)
                     (spill-select writes kinds uses roots ncap vcap order all))))))))
 
+  (defun variant-spill-prep (writes)
+    "shared invariant analysis for VARIANT-SPILL-NEED across spill levels 0, 1, and 2"
+    (let* ((writes (writes-pool-operands writes))
+           (kinds (spill-kinds writes))
+           (uses (spill-uses writes kinds))
+           (roots (spill-roots writes kinds))
+           (reads (spill-pool-reads writes kinds))
+           (total-reads (loop for (nil . n) in reads sum n))
+           ;; Copy repeated pool constants into the spill area only when direct pool reads would
+           ;; overflow an instruction's pool-fixup share; otherwise read [rip+pool] directly and
+           ;; save the runtime copy prologue (rec-spill-const) and spill slots.
+           (consts (when (> total-reads +rec-pool-insn-loads+)
+                     (loop for (v . n) in reads when (> n 1) collect v)))
+           (loads (if consts (length reads) total-reads))
+           (shared (count-if (lambda (e) (and (> (cdr e) 1) (spill-key-p (car e) roots))) uses))
+           (opbase (+ (length consts) shared))
+           (ktemps (shared-temps writes kinds uses :k64)))
+      (values writes kinds uses roots reads consts loads shared opbase ktemps)))
+
+  (defun variant-spill-need-1 (level writes kinds uses roots reads consts loads shared opbase ktemps)
+    (when (= level 0)
+      ;; the shared plans as VARIANT-SHARE-NEED holds them, every repeated subplan in its register,
+      ;; only the pool's values copied: what keeps them from fitting is the pool's reads alone
+      (return-from variant-spill-need-1
+        (let ((sh (and consts (variant-share-need writes))))
+          (and sh
+               (list :share :uses (getf (cdr sh) :uses) :defs nil :spill 0 :roots roots :consts consts
+                     :next (length consts) :opbase (length consts) :opnext (length consts)
+                     :temps (getf (cdr sh) :temps) :vtemps (max (getf (cdr sh) :vtemps) (if consts 1 0))
+                     :ktemps ktemps
+                     :values (length reads) :loads loads :slots (length consts))))))
+    (when (= level 1)
+      ;; only as many repeated subplans as the registers need kept in the spill area, the others
+      ;; held in their registers as the shared plans hold them
+      (return-from variant-spill-need-1
+        (multiple-value-bind (keys temps vtemps fit) (spill-choose writes kinds uses roots)
+          (let ((n (+ (length consts) (length keys))))
+            (list :share :uses uses :defs nil :spill 1 :spill-keys keys :roots roots :consts consts
+                  :next (length consts) :opbase n :opnext n
+                  :temps temps :vtemps (max vtemps (if consts 1 0))
+                  :ktemps ktemps
+                  :values (length reads) :loads loads
+                  ;; none of them is enough: its needs are those with all of them kept there
+                  :slots (if fit n (+ (length consts) shared)))))))
+    (multiple-value-bind (temps deep) (spill-temps writes kinds roots :i64 level)
+      (multiple-value-bind (vtemps vdeep) (spill-temps writes kinds roots :v128 level)
+        (declare (ignore vdeep))
+        (list :share :uses uses :defs nil :spill level :roots roots :consts consts :next (length consts)
+              :opbase opbase :opnext opbase
+              :temps (+ temps (if (find :field writes :key #'caar) 1 0))
+              ;; a copy of a pool value goes through an XMM register before any plan holds one
+              :vtemps (max vtemps (if consts 1 0))
+              :ktemps ktemps
+              :values (length reads) :loads loads :slots (+ opbase deep)))))
+
   (defun variant-spill-need (writes &optional (level 1))
     "what WRITES' plans need kept in the guest state's spill area (vec.lisp) under the spill at LEVEL:
      every static 128-bit value they read twice or more copied there first, so the pool is read once for
@@ -1503,54 +1558,9 @@
      result in an implicit register or a division (they take their operands' registers, as in
      VARIANT-SHARE-NEED)"
     (when (spill-applies-p writes)
-      (let* ((writes (writes-pool-operands writes))
-             (kinds (spill-kinds writes))
-             (uses (spill-uses writes kinds))
-             (roots (spill-roots writes kinds))
-             (reads (spill-pool-reads writes kinds))
-             (total-reads (loop for (nil . n) in reads sum n))
-             ;; Copy repeated pool constants into the spill area only when direct pool reads would
-             ;; overflow an instruction's pool-fixup share; otherwise read [rip+pool] directly and
-             ;; save the runtime copy prologue (rec-spill-const) and spill slots.
-             (consts (when (> total-reads +rec-pool-insn-loads+)
-                       (loop for (v . n) in reads when (> n 1) collect v)))
-             (loads (if consts (length reads) total-reads))
-             (shared (count-if (lambda (e) (and (> (cdr e) 1) (spill-key-p (car e) roots))) uses))
-             (opbase (+ (length consts) shared)))
-        (when (= level 0)
-          ;; the shared plans as VARIANT-SHARE-NEED holds them, every repeated subplan in its register,
-          ;; only the pool's values copied: what keeps them from fitting is the pool's reads alone
-          (return-from variant-spill-need
-            (let ((sh (and consts (variant-share-need writes))))
-              (and sh
-                   (list :share :uses (getf (cdr sh) :uses) :defs nil :spill 0 :roots roots :consts consts
-                         :next (length consts) :opbase (length consts) :opnext (length consts)
-                         :temps (getf (cdr sh) :temps) :vtemps (max (getf (cdr sh) :vtemps) (if consts 1 0))
-                         :ktemps (shared-temps writes kinds uses :k64)
-                         :values (length reads) :loads loads :slots (length consts))))))
-        (when (= level 1)
-          ;; only as many repeated subplans as the registers need kept in the spill area, the others
-          ;; held in their registers as the shared plans hold them
-          (return-from variant-spill-need
-            (multiple-value-bind (keys temps vtemps fit) (spill-choose writes kinds uses roots)
-              (let ((n (+ (length consts) (length keys))))
-                (list :share :uses uses :defs nil :spill 1 :spill-keys keys :roots roots :consts consts
-                      :next (length consts) :opbase n :opnext n
-                      :temps temps :vtemps (max vtemps (if consts 1 0))
-                      :ktemps (shared-temps writes kinds uses :k64)
-                      :values (length reads) :loads loads
-                      ;; none of them is enough: its needs are those with all of them kept there
-                      :slots (if fit n (+ (length consts) shared)))))))
-        (multiple-value-bind (temps deep) (spill-temps writes kinds roots :i64 level)
-          (multiple-value-bind (vtemps vdeep) (spill-temps writes kinds roots :v128 level)
-            (declare (ignore vdeep))
-            (list :share :uses uses :defs nil :spill level :roots roots :consts consts :next (length consts)
-                  :opbase opbase :opnext opbase
-                  :temps (+ temps (if (find :field writes :key #'caar) 1 0))
-                  ;; a copy of a pool value goes through an XMM register before any plan holds one
-                  :vtemps (max vtemps (if consts 1 0))
-                  :ktemps (shared-temps writes kinds uses :k64)
-                  :values (length reads) :loads loads :slots (+ opbase deep)))))))
+      (multiple-value-bind (pwrites kinds uses roots reads consts loads shared opbase ktemps)
+          (variant-spill-prep writes)
+        (variant-spill-need-1 level pwrites kinds uses roots reads consts loads shared opbase ktemps))))
 
   (defun spill-fits-p (sp)
     "do the needs of spill SP fit the scratch registers, an instruction's share of the pool and the
@@ -1566,9 +1576,12 @@
      registers with the pool's values copied; 1, as few of the subplans read again as fit kept in the
      spill area too; 2, all of them and a form's operands too; else nil. Each level moves more to memory, and memory costs cycles: the
      least that fits is taken"
-    (dolist (level '(0 1 2) nil)
-      (let ((sp (variant-spill-need writes level)))
-        (when (spill-fits-p sp) (return sp)))))
+    (when (spill-applies-p writes)
+      (multiple-value-bind (pwrites kinds uses roots reads consts loads shared opbase ktemps)
+          (variant-spill-prep writes)
+        (dolist (level '(0 1 2) nil)
+          (let ((sp (variant-spill-need-1 level pwrites kinds uses roots reads consts loads shared opbase ktemps)))
+            (when (spill-fits-p sp) (return sp)))))))
 
   (defun needs-bounds ()
     "what the map, the pool and the state give a variant, in the order of a need list (VARIANT-NEEDS)"
@@ -2243,19 +2256,23 @@
           (let ((rev (append (reverse (remove-if #'last-p writes)) (remove-if-not #'last-p writes))))
             (if (equal rev writes) (list writes) (list writes rev))))))
 
+  (defvar *writes-pool-memo* nil
+    "Optional EQ hash table (writes -> writes-pool-operands) memoizing WRITES-POOL-OPERANDS within REC-GUEST-EMITTERS.")
+
   (defvar *writes-order-memo* nil
     "Optional EQ hash table (writes -> (order ws fits)) memoizing WRITES-ORDER within REC-GUEST-EMITTERS.")
 
   (defun writes-order-1 (writes)
-    (dolist (spill '(nil t) (values nil writes nil))
-      (dolist (ws (write-orders writes))
-        (dolist (o *operand-orders*)
-          (when (with-operand-order (o)
-                  (let ((*plan-temps-memo* (make-hash-table :test 'eq)))
-                    (if spill
-                        (variant-spill ws)
-                        (or (variant-share ws) (writes-trees-fit-p ws)))))
-            (return-from writes-order-1 (values o ws t)))))))
+    (let ((orders (write-orders writes)))
+      (dolist (spill '(nil t) (values nil writes nil))
+        (dolist (ws orders)
+          (dolist (o *operand-orders*)
+            (when (with-operand-order (o)
+                    (let ((*plan-temps-memo* (make-hash-table :test 'eq)))
+                      (if spill
+                          (variant-spill ws)
+                          (or (variant-share ws) (writes-trees-fit-p ws)))))
+              (return-from writes-order-1 (values o ws t))))))))
 
   (defun writes-order (writes)
     "-> the first operand order of *OPERAND-ORDERS* and write order of

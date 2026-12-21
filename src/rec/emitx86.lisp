@@ -83,17 +83,21 @@
     "the name of the host's form for glue GOAL on WIDTH-bit values (the host's word at most; nil: the word)"
     (let ((key (list goal width)))
       (or (gethash key *rec-glue-forms*)
-          (let* ((w (if (rec-i386-p) 32 64))
-                 (host (isel::isel-host (if (rec-i386-p) :i386 :x86))))
-            (setf (gethash key *rec-glue-forms*)
-                  (case (second (assoc goal isel:*glue-goals*))
-                    ;; a jump, a call, a return, a push or a pop: the form whose effects are the goal's
-                    ;; (glue.lisp, GLUE-CONTROL-FORM), from the host's description and its ABI
-                    (:control (isel:glue-control-form goal host w))
-                    ;; the float status word loaded or stored (glue.lisp, GLUE-STATUS-FORM)
-                    (:status (isel:glue-status-form goal host w))
-                    (t (let ((op (second (isel:proved-glue-form goal host w :width (if width (min width w) w)))))
-                         (if (consp op) (second op) op))))))))))
+          (setf (gethash key *rec-glue-forms*)
+                (core:cached-search-eval
+                 "rec-glue"
+                 (list :v1 goal width (if (rec-i386-p) :i386 :x86) (core::build-features))
+                 (lambda ()
+                   (let* ((w (if (rec-i386-p) 32 64))
+                          (host (isel::isel-host (if (rec-i386-p) :i386 :x86))))
+                     (case (second (assoc goal isel:*glue-goals*))
+                       ;; a jump, a call, a return, a push or a pop: the form whose effects are the goal's
+                       ;; (glue.lisp, GLUE-CONTROL-FORM), from the host's description and its ABI
+                       (:control (isel:glue-control-form goal host w))
+                       ;; the float status word loaded or stored (glue.lisp, GLUE-STATUS-FORM)
+                       (:status (isel:glue-status-form goal host w))
+                       (t (let ((op (second (isel:proved-glue-form goal host w :width (if width (min width w) w)))))
+                            (if (consp op) (second op) op))))))))))))
 
 (defmacro rec-glue (goal &optional width)
   "the index of the host's form for glue GOAL (src/isel/glue.lisp) on WIDTH-bit values, the host's word at

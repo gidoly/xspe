@@ -2054,7 +2054,6 @@
         (format t "(setq ~S '" var-name)
         (prin1 tilings)
         (format t ")~%")
-        (format t "(setq isel::*x86-plan-tiles* '")
-        (prin1 (x86-plan-tiles (loop for x in tilings
-                                     append (loop for v in (cdr x) append (mapcar #'cdr (third v))))))
-        (format t ")~%")))))
+        (format t "(setq isel::*x86-plan-tiles* (nconc '")
+        (prin1 (x86-plan-tiles (loop for x in tilings append (loop for v in (cdr x) append (mapcar #'cdr (third v))))))
+        (format t " isel::*x86-plan-tiles*))~%")))))

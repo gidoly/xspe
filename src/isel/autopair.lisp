@@ -389,23 +389,18 @@
                             (dolist (g ',isa-list)
                               (when (gethash g core::*isas*)
                                 (let* ((w (format nil "~(~A~) -> ~(~A~), every instruction" g ,host))
-                                       (one (auto-pair-plans w g (isel-host ,host)
-                                                             :part part :parts parts :strategy ,strategy
-                                                             :limit (or ,limit *auto-pair-limit*)
-                                                             :slots ,slots :files ,files
-                                                             :extra-readers ,extra-readers
-                                                             :fpr-compat ,fpr-compat
-                                                             :addr-slots ,addr-slots
-                                                             :narrow-scalar ,narrow-scalar)))
+                                       (one (auto-pair-plans w g (isel-host ,host) :part part :parts parts :strategy ,strategy
+                                                             :limit (or ,limit *auto-pair-limit*) :slots ,slots :files ,files
+                                                             :extra-readers ,extra-readers :fpr-compat ,fpr-compat
+                                                             :addr-slots ,addr-slots :narrow-scalar ,narrow-scalar)))
                                   (dolist (e (car one)) (push (list* (first e) g (cdr e)) pls))
                                   (dolist (e (cdr one)) (push (list (first e) g (second e)) refs)))))
                             (cons (nreverse pls) (nreverse refs)))
                          `(if (gethash ',guest core::*isas*)
                               (auto-pair-plans ,what ',guest (isel-host ,host) :part part :parts parts :strategy ,strategy
-                                               :limit (or ,limit *auto-pair-limit*)
-                                               :slots ,slots :files ,files :extra-readers ,extra-readers
-                                               :fpr-compat ,fpr-compat :addr-slots ,addr-slots
-                                               :narrow-scalar ,narrow-scalar)
+                                               :limit (or ,limit *auto-pair-limit*) :slots ,slots :files ,files
+                                               :extra-readers ,extra-readers :fpr-compat ,fpr-compat
+                                               :addr-slots ,addr-slots :narrow-scalar ,narrow-scalar)
                               (cons nil nil))))
                  (*print-pretty* nil))
              (format t ";;;; ~(~A~)pl~D.lisp - the ~A plans of this build, part ~D of ~D (cmake/isplans.cmake). GENERATED.~%"
@@ -415,6 +410,10 @@
                (format t "(let ((p '")
                (prin1 r)
                (format t ")) (setq ~S (cons (append (car ~S) (car p)) (append (cdr ~S) (cdr p)))))~%"
-                       ',var ',var ',var)))
+                       ',var ',var ',var)
+               (when (and (eq ,host :x86) (fboundp 'x86-plan-tiles))
+                 (format t "(setq isel::*x86-plan-tiles* (nconc '")
+                 (prin1 (x86-plan-tiles (loop for x in (car r) append (loop for v in ,(if multi '(cddr x) '(cdr x)) append (mapcar #'cdr (third v))))))
+                 (format t " isel::*x86-plan-tiles*))~%"))))
            nil)
          (define-pair-plans ,name ,dump :parts ,parts)))))

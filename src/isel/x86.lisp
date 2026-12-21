@@ -485,30 +485,25 @@
          (find op (x86-div-tiles) :key (lambda (tl) (getf tl :op)) :test #'equal)))
 
   (defun x86-tile-of-op (op)
-    "the first tile of X86-ALL-TILES whose operation is OP (EQUAL), else the division tile (X86-DIV-TILES),
-     nil when none"
-    (or (values (gethash op (cdddr (x86-all-tiles-memo))))
-        (x86-div-tile-of op)))
+    "the first tile of *X86-PLAN-TILES* or X86-ALL-TILES whose operation is OP (EQUAL), else X86-DIV-TILES"
+    (let ((hit (assoc op *x86-plan-tiles* :test #'equal)))
+      (if hit (cdr hit) (or (values (gethash op (cdddr (x86-all-tiles-memo)))) (x86-div-tile-of op)))))
 
   (defun x86-operand-value (kind x) (x86-mode-operand-value 64 kind x))
 
-  ;; The tiles a build's plans use, saved with the plans (the pair's dump,
-  ;; cmake/isplans.cmake): the kit's emitters read a tile's operands from
-  ;; here instead of making every tile again (the flag pairs' sampling).
+  ;; The tiles a build's plans use, saved with the plans (cmake/isplans.cmake).
   (defvar *x86-plan-tiles* nil "((op . tile) ...) of the plans of this build")
-
-  (defvar *x86-scalar-tiles-by-op* nil
-    "(tiles . table): the tiles of the list X86-SCALAR-TILES last gave X86-TILE-OF, by operation")
-  (defvar *x86-tiles-by-op* nil
-    "(tiles . table): the tiles of the list X86-TILES last gave X86-TILE-OF, by operation")
+  (defvar *x86-scalar-tiles-by-op* nil "(tiles . table) of X86-SCALAR-TILES by op")
+  (defvar *x86-tiles-by-op* nil "(tiles . table) of X86-TILES by op")
 
   (defun x86-tile-of (op)
-    "the tile named OP (a form name, (:mem name), (:cc producer consumer)): the first of
-     *X86-PLAN-TILES*, X86-SCALAR-TILES, then X86-TILES whose operation is OP (EQUAL), from a
-     table per list (the search and the emitters ask it at every node)"
-    (or (cdr (assoc op *x86-plan-tiles* :test #'equal))
-        (values (gethash op (cdr (setq *x86-scalar-tiles-by-op*
-                                       (tiles-by-op (x86-scalar-tiles) *x86-scalar-tiles-by-op*)))))
+    "the tile named OP: *X86-PLAN-TILES*, single-form X86-TILE, X86-SCALAR-TILES, then X86-TILES (EQUAL)"
+    (let ((hit (assoc op *x86-plan-tiles* :test #'equal))) (when hit (return-from x86-tile-of (cdr hit))))
+    (let* ((fn (cond ((symbolp op) op) ((and (consp op) (member (car op) '(:mem :smem :xmm :fpflags)) (symbolp (second op))) (second op))))
+           (f (and fn (isa.x86:find-x86-form fn)))
+           (tl (and f (find op (x86-tile f) :key (lambda (ti) (getf ti :op)) :test #'equal))))
+      (when tl (push (cons op tl) *x86-plan-tiles*) (return-from x86-tile-of tl)))
+    (or (values (gethash op (cdr (setq *x86-scalar-tiles-by-op* (tiles-by-op (x86-scalar-tiles) *x86-scalar-tiles-by-op*)))))
         (values (gethash op (cdr (setq *x86-tiles-by-op* (tiles-by-op (x86-tiles) *x86-tiles-by-op*)))))
         (x86-div-tile-of op)))
 
