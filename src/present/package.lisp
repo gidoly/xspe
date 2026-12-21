@@ -80,10 +80,11 @@
     #:present-vk-tex-commit #:present-tex-rt-lookup #:present-vk-tex-find #:present-vk-tex-finish
     #:present-upload-region-body #:present-tex-cache-sync
     ;; program cache (progs.lisp)
-    #:+progs-entries+ #:*progs* #:*progs-evicted*
+    #:+progs-entries+ #:*progs* #:*progs-evicted* #:*progs-verbose*
     #:progs-reset #:progs-find #:progs-check #:progs-store #:progs-gen #:progs-handle #:progs-mask
     #:progs-extra #:progs-corner #:progs-set-corner #:progs-start #:progs-bytes #:progs-unit #:progs-set-unit
-    #:progs-unit-bindless #:progs-set-unit-bindless #:progs-say
+    #:progs-unit-bindless #:progs-set-unit-bindless #:progs-note-refusal #:progs-say
+    #:pgc-why-counts
     ;; a pair's caches (paircache.lisp)
     #:pair-cache #:make-pair-cache #:pair-cache-open #:pair-cache-close #:pair-module-find #:pair-module-store
     #:pair-module-at #:define-pair-module #:pair-sampler #:pair-sampler-key #:pair-cs-pipeline

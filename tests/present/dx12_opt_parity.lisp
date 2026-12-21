@@ -153,6 +153,48 @@
       (check "dx12 dyn-emitted = 7" (pr-dyn-emitted p) 7)
       (check "dx12 dyn-skipped = 13" (pr-dyn-skipped p) 13))
 
+    ;; 4. Hybrid 18-bank CBV root signature + CBV descriptor table + progs refusal tracking
+    (present-dx12-trace-reset t)
+    (multiple-value-bind (rs saved) (present-dx12-build-gfx-root-sig p 18 20)
+      (check "dx12 18-bank root sig built" (/= rs 0) t)
+      (check "dx12 18-bank texture slots = 28 29"
+             (not (null (member '("texture-slots" 28 29) *present-dx12-trace* :test #'equal))) t)
+      (setf (gfx-ref g constant-buffer 0 address) #x600000
+            (gfx-ref g constant-buffer 0 size) 256
+            (gfx-ref g constant-buffer 14 address) #x601000
+            (gfx-ref g constant-buffer 14 size) 512
+            (gfx-ref g constant-buffer 17 address) #x602000
+            (gfx-ref g constant-buffer 17 size) 128
+            (gfx-ref g constant-buffer 87 address) #x603000
+            (gfx-ref g constant-buffer 87 size) 256)
+      (present-dx12-trace-reset t)
+      (check "dx12 18-bank vs bind ok"
+             (present-bind-constants p g 0 18 (logior 1 (ash 1 14) (ash 1 17)) 0) 1)
+      (check "dx12 18-bank vs cbv table slot 31"
+             (not (null (member '("bind-cbv-table" 31 0 4) *present-dx12-trace* :test #'equal))) t)
+      (check "dx12 18-bank vs cbv table bank 14 size = 512" (aref *present-cbv-tbl-sz* 0) 512)
+      (check "dx12 18-bank vs cbv table bank 15 zero size = 256" (aref *present-cbv-tbl-sz* 1) 256)
+      (check "dx12 18-bank vs cbv table bank 17 aligned size = 256" (aref *present-cbv-tbl-sz* 3) 256)
+      (present-dx12-trace-reset t)
+      (check "dx12 18-bank ps bind ok"
+             (present-bind-constants p g 72 18 (ash 1 15) 18) 1)
+      (check "dx12 18-bank ps cbv table slot 32"
+             (not (null (member '("bind-cbv-table" 32 1 4) *present-dx12-trace* :test #'equal))) t)
+      (present-dx12-trace-reset t)
+      (check "dx12 18-bank inline-only bind ok"
+             (present-bind-constants p g 0 18 1 0) 1)
+      (check "dx12 18-bank inline-only skips cbv table"
+             (null (find-if (lambda (e) (and (consp e) (equal (car e) "bind-cbv-table"))) *present-dx12-trace*)) t)
+      (setf (pr-root-sig p) saved)
+      (host-dx12-release rs))
+
+    (progs-reset)
+    (let ((*progs-verbose* 0))
+      (progs-note-refusal #x1000 0 0 253 #x30000))
+    (check "progs refusal count why=253" (aref (pgc-why-counts *progs*) 253) 1)
+    (progs-reset)
+    (check "progs refusal reset why=253" (aref (pgc-why-counts *progs*) 253) 0)
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

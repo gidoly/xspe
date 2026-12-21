@@ -197,6 +197,16 @@
   (dx12p-trace "texture-slots" srv-slot smp-slot)
   nil)
 
+(defhost host-dx12p-bind-cbv-table ((root-slot u32)
+                                    (stage u32)
+                                    (count u32)
+                                    (offsets (simple-array (unsigned-byte 32) (18)))
+                                    (sizes (simple-array (unsigned-byte 32) (18))))
+    nil
+  (declare (ignore offsets sizes))
+  (dx12p-trace "bind-cbv-table" root-slot stage count)
+  nil)
+
 (defhost host-dx12p-bind-textures ((mask u32)
                                    (srv-ids (simple-array (unsigned-byte 32) (20)))
                                    (smp-ids (simple-array (unsigned-byte 32) (20))))

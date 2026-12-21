@@ -86,7 +86,10 @@
 
 (defun present::present-gpu-open (p)
   (declare (type present:present p))
-  (setq *mx-dx12-last-image* 0 *mx-dx12-root-sig* (present:present-dx12gfx-open-root-sig p 15 20)) nil)
+  (setq present:*progs-verbose* (if (>= lib:*fmt-verbose* 1) 1 0)
+        *mx-dx12-last-image* 0
+        *mx-dx12-root-sig* (present:present-dx12gfx-open-root-sig p 18 20))
+  nil)
 
 (defun present::present-gpu-close (p)
   (declare (type present:present p))
@@ -124,7 +127,7 @@
         (let ((len (isel::mxdxil-translate-parts x 0)))
           (declare (type (unsigned-byte 32) len))
           (when (> len 0)
-            (if (/= (logand (isel::mxdxil-bank-mask x) #xFFFF8000) 0)
+            (if (/= (logand (isel::mxdxil-bank-mask x) #xFFFC0000) 0)
                 (setf (isel::mxdxil-why x) 253)
                 (when (= (setq h (present:present-dx12gfx-make-shader (isel::mxdxil-words x) len)) 0)
                   (setf (isel::mxdxil-why x) 254))))))
@@ -551,7 +554,7 @@
         (dotimes (k bytes 1) (setf (aref s k) (mxgfx-read8 (wrap 64 (+ address k)))))) 0))
 (defun present::present-draw-bind (p g)
   (declare (type present:present p) (type gfx g))
-  (present:present-dx12gfx-bind-constants p g 90 15 (aref *mx-dx12-mask* 0) (aref *mx-dx12-mask* 1)
+  (present:present-dx12gfx-bind-constants p g 90 18 (aref *mx-dx12-mask* 0) (aref *mx-dx12-mask* 1)
                                           (* 18 4) mx-dx12-valid-va-p mxgfx-clamp-span))
 
 (defun mx-dx12-draw (p ch)

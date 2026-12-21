@@ -63,11 +63,13 @@
   (hits 0 :type u32) (made 0 :type u32) (failed 0 :type u32) (written 0 :type u32) (evicted 0 :type u32)
   (last (make-array 6 :element-type 'u32 :initial-element 512) :type (simple-array u32 (6)))
   (ht (make-array 1024 :element-type 'u32 :initial-element 512) :type (simple-array u32 (1024)))
+  (why-counts (make-array 256 :element-type 'u32 :initial-element 0) :type (simple-array u32 (256)))
   (gen 1 :type u64))
 
-(declaim (type progs *progs*) (type u64 *progs-evicted*))
+(declaim (type progs *progs*) (type u64 *progs-evicted*) (type u32 *progs-verbose*))
 (defparameter *progs* (make-progs))
 (defparameter *progs-evicted* 0)        ; the handle of the entry PROGS-STORE took over, 0 for none
+(defparameter *progs-verbose* 0)        ; non-zero: log shader translation refusals in PROGS-NOTE-REFUSAL
 
 (defun progs-hash-bucket (address prefix k)
   "0..1023 open-addressed hash bucket for (ADDRESS, PREFIX, KEY^STAGE)"
@@ -132,6 +134,7 @@
     (dotimes (i (+progs-entries+)) (setf (aref (pgc-handle c) i) 0))
     (dotimes (b (+progs-ht-cap+)) (setf (aref (pgc-ht c) b) (+progs-entries+)))
     (dotimes (s 6) (setf (aref (pgc-last c) s) (+progs-entries+)))
+    (dotimes (w 256) (setf (aref (pgc-why-counts c) w) 0))
     (setf (pgc-count c) 0 (pgc-next c) 0 (pgc-hits c) 0 (pgc-made c) 0 (pgc-failed c) 0 (pgc-written c) 0
           (pgc-evicted c) 0 (pgc-gen c) (+ (pgc-gen c) 1)))
   nil)
@@ -186,9 +189,28 @@
        (setf (pgc-written c) (+ (pgc-written c) 1))
        0))))
 
+(defun progs-note-refusal (address prefix stage why mask)
+  "Record shader translation refusal WHY in *PROGS* and, when *PROGS-VERBOSE* /= 0, log the refusal."
+  (declare (type u64 address prefix mask) (type u8 stage) (type u32 why))
+  (let* ((c *progs*)
+         (w (logand why #xFF))
+         (n (+ (aref (pgc-why-counts c) w) 1)))
+    (declare (type u32 w n))
+    (setf (aref (pgc-why-counts c) w) n)
+    (when (and (/= *progs-verbose* 0) (or (<= n 8) (= (logand n (- n 1)) 0)))
+      (host-write-string "progs: refused stage=") (host-write-udec stage)
+      (host-write-string " addr=#x") (host-write-hex address 16)
+      (when (/= prefix 0)
+        (host-write-string " prefix=#x") (host-write-hex prefix 16))
+      (host-write-string " why=") (host-write-udec why)
+      (host-write-string " mask=#x") (host-write-hex mask 8)
+      (host-write-string " count=") (host-write-udec n)
+      (host-newline)))
+  nil)
+
 (defmacro progs-resolve (b a stage key hash-fn translate-expr mask-arr entry-arr why-expr unshaded-fn)
   "Look up or translate program B (prefix A) of STAGE with KEY in *PROGS*, updating MASK-ARR/ENTRY-ARR and UNSHADED-FN."
-  (let ((slot (gensym "SLOT")) (i (gensym "I")) (hit (gensym "HIT")) (j (gensym "J")) (h (gensym "H")))
+  (let ((slot (gensym "SLOT")) (i (gensym "I")) (hit (gensym "HIT")) (j (gensym "J")) (h (gensym "H")) (w (gensym "W")))
     `(if (= ,b 0)
          (progn (,unshaded-fn 0) 0)
          (let* ((,slot (if (= ,stage (gfx-code shade-stage vertex)) 0 1))
@@ -203,7 +225,12 @@
            (setf (aref ,mask-arr ,slot) (progs-mask ,j)
                  (aref ,entry-arr ,slot) ,j)
            (when (= ,h 0)
-             (,unshaded-fn (if ,hit 2 (case ,why-expr (255 1) (254 3) (otherwise 2)))))
+             (if ,hit
+                 (,unshaded-fn 2)
+                 (let ((,w ,why-expr))
+                   (declare (type u32 ,w))
+                   (progs-note-refusal ,b ,a ,stage ,w (progs-mask ,j))
+                   (,unshaded-fn (case ,w (255 1) (254 3) (otherwise 2))))))
            ,h))))
 
 (defun progs-store (address prefix stage key hash start bytes handle mask extra)

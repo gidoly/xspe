@@ -35,5 +35,18 @@ ok dx12 dyn draw 4 blend only
 ok dx12 dyn-draws = 4
 ok dx12 dyn-emitted = 7
 ok dx12 dyn-skipped = 13
+ok dx12 18-bank root sig built
+ok dx12 18-bank texture slots = 28 29
+ok dx12 18-bank vs bind ok
+ok dx12 18-bank vs cbv table slot 31
+ok dx12 18-bank vs cbv table bank 14 size = 512
+ok dx12 18-bank vs cbv table bank 15 zero size = 256
+ok dx12 18-bank vs cbv table bank 17 aligned size = 256
+ok dx12 18-bank ps bind ok
+ok dx12 18-bank ps cbv table slot 32
+ok dx12 18-bank inline-only bind ok
+ok dx12 18-bank inline-only skips cbv table
+ok progs refusal count why=253
+ok progs refusal reset why=253
 PASS: dx12_opt_parity
 [exit 0]
