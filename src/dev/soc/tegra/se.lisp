@@ -114,7 +114,7 @@
   (when (= (tse-rsa-buf s) 0) (setf (tse-rsa-buf s) (stage-alloc 256)))
   (setf (tse-r s #x000) #x10005 (tse-r s #x004) 1 (tse-r s #x280) #xFFFF (tse-r s #x40C) 3
         (tse-r s #x410) 7 (tse-r s #x414) 7)
-  (dotimes (k 16) (setf (aref (tse-keys s) k) 0))
+  (dotimes (k 256) (setf (aref (tse-keys s) k) 0))
   (dotimes (k 16) (setf (tse-r s (+ #x284 (* 4 k))) #x7F))
   nil)
 
