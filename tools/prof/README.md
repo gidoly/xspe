@@ -104,6 +104,24 @@ python3 tools/prof/compare_runs.py base.log cand.log --format json \
     --max-frame-regression-pct 3.0 --max-slow-delta 1 --max-skip-regression-pct 5.0
 ```
 
+### 6. `gap_report.py`
+
+Unified bottleneck diagnosis CLI combining `gpuprof_gap.h`
+(`xspe_gpuprof_stats_dump`) GPU idle-gap logs and `prof_sampler.h`
+(`xspe_prof_sampler_dump`) CPU sampler profiles, with optional ELF symbolization
+via `symbols.py`. Classifies runs as `gpu-bound`, `cpu-starved`, `queue-bound`,
+or `mixed` and flags command-buffer fill-time splitting opportunities across
+all consoles and GPU backends (`vk`, `dx12`, `mtl`, `sw`).
+
+```sh
+# Text bottleneck diagnosis report
+python3 tools/prof/gap_report.py --gpu-log gpuprof.txt --cpu-log profile.txt
+
+# Symbolize hot PCs and emit JSON
+python3 tools/prof/gap_report.py --gpu-log gpuprof.txt --cpu-log profile.txt \
+    --elf guest.elf --base 0x00400000 --top 10 --json
+```
+
 ## Host CPU Sampler Header
 
 For C host runtimes, `tools/ctil/resolute/common/prof_sampler.h` provides a
