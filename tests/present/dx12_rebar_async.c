@@ -1,0 +1,138 @@
+/* dx12_rebar_async.c - live GPU test for DX12 256 MiB ReBAR/UMA upload ring
+ * and 2-in-flight async headless pipelining with lazy readback.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "dx12.h"
+#include "setting.h"
+
+static void fail(const char *msg)
+{
+	fprintf(stderr, "FAIL: %s\n", msg);
+	exit(1);
+}
+
+static void clear_target_rgba(uint64_t cl, uint32_t img, float r, float g, float b, float a)
+{
+	float rgba[4];
+	uint64_t rtv = CTIL_N(host_dx12p_image_view)(img);
+	rgba[0] = r;
+	rgba[1] = g;
+	rgba[2] = b;
+	rgba[3] = a;
+	CTIL_N(host_dx12p_image_use)(img, 0u);
+	CTIL_N(host_dx12_cmd_clear_render_target_view)(cl, rtv, (uint64_t)(uintptr_t)rgba, 0u, 0u);
+}
+
+static uint32_t make_clear_target(float r, float g, float b, float a)
+{
+	Dx12ClearValue cv;
+	cv.format = DX12_FORMAT_R8G8B8A8_UNORM;
+	cv.color[0] = r;
+	cv.color[1] = g;
+	cv.color[2] = b;
+	cv.color[3] = a;
+	return CTIL_N(host_dx12p_image_clear)(64u, 64u, DX12_FORMAT_R8G8B8A8_UNORM, &cv);
+}
+
+static int run_cycle(const char *label, uint32_t mode)
+{
+	uint32_t up_sz;
+	uint32_t img_r, img_g, img_b;
+	uint64_t cl;
+	uint32_t px;
+	int32_t rc;
+	int32_t errs;
+
+	rc = CTIL_N(host_dx12p_open)(64u, 64u, mode);
+	if (rc < 0) {
+		fprintf(stderr, "FAIL: %s host_dx12p_open returned %d\n", label, (int)rc);
+		return 1;
+	}
+	up_sz = CTIL_N(host_dx12p_upload_size)();
+	if (up_sz < (1u * 1024u * 1024u) || up_sz > (256u * 1024u * 1024u)) {
+		fprintf(stderr, "FAIL: %s unexpected upload_size=%u\n", label, up_sz);
+		CTIL_N(host_dx12p_close)();
+		return 1;
+	}
+
+	img_r = make_clear_target(1.0f, 0.0f, 0.0f, 1.0f);
+	img_g = make_clear_target(0.0f, 1.0f, 0.0f, 1.0f);
+	img_b = make_clear_target(0.0f, 0.0f, 1.0f, 1.0f);
+	if (!img_r || !img_g || !img_b) {
+		fprintf(stderr, "FAIL: %s host_dx12p_image_clear failed\n", label);
+		CTIL_N(host_dx12p_close)();
+		return 1;
+	}
+
+	/* Frame 1: clear red, end frame without PRESENT_DUMP (async), then lazy pixel readback */
+	cl = CTIL_N(host_dx12p_frame_begin)();
+	if (!cl)
+		fail("frame_begin 1");
+	clear_target_rgba(cl, img_r, 1.0f, 0.0f, 0.0f, 1.0f);
+	if (CTIL_N(host_dx12p_frame_end)(img_r) != 0)
+		fail("frame_end 1");
+	px = CTIL_N(host_dx12p_pixel)(16u, 16u);
+	if (px != 0xFF0000FFu) {
+		fprintf(stderr, "FAIL: %s frame 1 expected 0xFF0000FF got 0x%08X\n", label, px);
+		CTIL_N(host_dx12p_close)();
+		return 1;
+	}
+
+	/* Frames 2 & 3: two consecutive async frame_end calls with no pixel() between them */
+	cl = CTIL_N(host_dx12p_frame_begin)();
+	if (!cl)
+		fail("frame_begin 2");
+	clear_target_rgba(cl, img_g, 0.0f, 1.0f, 0.0f, 1.0f);
+	if (CTIL_N(host_dx12p_frame_end)(img_g) != 0)
+		fail("frame_end 2");
+
+	cl = CTIL_N(host_dx12p_frame_begin)();
+	if (!cl)
+		fail("frame_begin 3");
+	clear_target_rgba(cl, img_b, 0.0f, 0.0f, 1.0f, 1.0f);
+	if (CTIL_N(host_dx12p_frame_end)(img_b) != 0)
+		fail("frame_end 3");
+
+	/* Free while read_stale is set: must materialize last frame before releasing */
+	CTIL_N(host_dx12p_image_free)(img_b);
+	px = CTIL_N(host_dx12p_pixel)(8u, 8u);
+	if (px != 0x0000FFFFu) {
+		fprintf(stderr, "FAIL: %s post-free expected 0x0000FFFF got 0x%08X\n", label, px);
+		CTIL_N(host_dx12p_close)();
+		return 1;
+	}
+
+	CTIL_N(host_dx12p_image_free)(img_g);
+	CTIL_N(host_dx12p_image_free)(img_r);
+	errs = CTIL_N(host_dx12p_debug_errors)();
+	CTIL_N(host_dx12p_close)();
+	if (errs != 0) {
+		fprintf(stderr, "FAIL: %s debug_errors=%d\n", label, (int)errs);
+		return 1;
+	}
+	printf("OK %s upload_mib=%u errs=%d\n", label, up_sz / (1024u * 1024u), (int)errs);
+	return 0;
+}
+
+const struct ctil_state_var CTIL_N(state)[] = { { NULL, NULL, 0 } };
+
+int64_t CTIL_N(main)(void)
+{
+	/* 1) Headless + mode 16 (ReBAR / UMA upload ring enabled) */
+	if (CTIL_N(setting_put)("DX12_UPLOAD_HOST", NULL, "0") != 0)
+		fail("setting_put DX12_UPLOAD_HOST=0");
+	if (run_cycle("rebar", 2u | 16u) != 0)
+		return 1;
+
+	/* 2) Headless + mode 16 with DX12_UPLOAD_HOST=1 kill-switch (forces standard UPLOAD heap) */
+	if (CTIL_N(setting_put)("DX12_UPLOAD_HOST", NULL, "1") != 0)
+		fail("setting_put DX12_UPLOAD_HOST=1");
+	if (run_cycle("host_fallback", 2u | 16u) != 0)
+		return 1;
+
+	return 0;
+}
