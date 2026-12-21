@@ -1,0 +1,33 @@
+ok secure PERKEY latches clear slot 14 AES and slot 0 RSA
+ok NS writes to SE_SECURITY/TZRAM_SECURITY/PERKEY ignored
+ok NS read of secure AES slot 14 KEYTABLE_ACCESS returns 0
+ok NS read of secure AES slot 14 key word returns 0
+ok NS AES encrypt using secure slot 14 fails
+ok NS AES encrypt to secure keyslot 14 fails
+ok NS AES encrypt to SRK fails
+ok NS AES encrypt using NS-permitted slot 0 succeeds
+ok NS read of secure RSA slot 0 KEYTABLE_ACCESS returns 0
+ok NS read of secure RSA slot 0 modulus returns 0
+ok NS RSA modexp using secure slot 0 fails
+ok NS writes to secure AES slot 14 and access word ignored
+ok NS writes to secure RSA slot 0 and access word ignored
+ok TZRAM denied when SE_TZRAM_SECURITY bit 0 is 1
+ok TZRAM denied counter incremented to 2
+ok SE_TZRAM_SECURITY bit 0 cleared by secure write
+ok TZRAM readable in NS after SE_TZRAM_SECURITY cleared
+ok TZRAM writable in NS after SE_TZRAM_SECURITY cleared
+ok TZRAM denied counter unchanged after unlock
+ok SE_SECURITY.ENG_DIS blocks SE_OPERATION = 1
+ok clearing ENG_DIS allows SE_OPERATION = 1
+ok SRK RNG load succeeds
+ok CTX_SAVE AES_KEYTABLE succeeds
+ok CTX_SAVE AES_KEYTABLE produces non-zero ciphertext
+ok CTX_SAVE AES_KEYTABLE is deterministic
+ok CTX_SAVE AES_KEYTABLE changes when slot data changes
+ok CTX_SAVE STICKY_BITS succeeds
+ok CTX_SAVE STICKY_BITS produces non-zero ciphertext
+ok CTX_SAVE STICKY_BITS changes when SRK changes
+ok CTX_SAVE fails when *soc-ns* = 1
+ok SE TZ/CTX_SAVE unmapped count is 0
+nx_se_tz_ctxsav: all passed
+[exit 0]

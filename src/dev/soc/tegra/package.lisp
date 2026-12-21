@@ -28,7 +28,8 @@
     ;; DSI (dsi.lisp)
     #:tegra-dsi #:make-tegra-dsi #:tdsi-reset #:tdsi-read #:tdsi-write
     ;; SE (se.lisp)
-    #:tegra-se #:make-tegra-se #:tse-attach #:tse-reset #:tse-read #:tse-write #:tse-keys #:tse-iova
+    #:tegra-se #:make-tegra-se #:tse-attach #:tse-reset #:tse-read #:tse-write
+    #:tse-read-ns #:tse-write-ns #:tse-keys #:tse-iova
     ;; TSEC (tsec.lisp)
     #:tegra-tsec #:make-tegra-tsec #:ttsec-reset #:ttsec-read #:ttsec-write #:ttsec-imem #:ttsec-dmem
     #:ttsec-irqstat #:ttsec-irqmask #:ttsec-answer #:ttsec-answered
