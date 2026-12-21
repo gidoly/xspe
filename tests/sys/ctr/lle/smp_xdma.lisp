@@ -79,6 +79,10 @@
   (lle-wake-arm11-1 #x1FF80300)
   (check-eq 14 *arm11-1-awake* 1)
   (check-eq 15 (arm-pc *arm11-1*) #x1FF80300)
+  ;; Verify lle-coldboot-reset initializes Core 1 too
+  (lle-coldboot-reset)
+  (check-eq 16 (arm-pc *arm11-1*) #xFFFF0000)
+  (check-eq 17 (arm-cpsr *arm11-1*) #xD3)
   nil)
 
 (defun pl330-emit (addr val)
@@ -135,6 +139,8 @@
     (setq p (pl330-emit p #x00)))
   ;; PrimeCell PL330 ID check on XDMA (#x1000C000)
   (check-eq 20 (lle-read32 1 #x1000CFE0) #x30)
+  ;; Enable XDMA event 0 interrupt in INTEN before launching
+  (lle-write32 1 #x1000C020 1)
   ;; Launch channel 0 with DMAGO (#xA0) via DBGINST0/DBGINST1/DBGCMD
   (lle-write32 1 #x1000CD08 #x00A00000)
   (lle-write32 1 #x1000CD0C #x08000200)

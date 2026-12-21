@@ -45,7 +45,7 @@
   ;;    KeyX = 0123456789ABCDEF0011223344556677
   ;;    KeyY = FEDCBA9876543210FFEEDDCCBBAA9988
   ;;    KeyNormal = 6F0428BB6F0D25CC588B7C84DA80F7F3
-  (lle-write8 1 #x10009010 #x2C) ; slot 0x2C
+  (lle-write8 1 #x10009011 #x2C) ; AES_KEYCNT = slot 0x2C
   (lle-write32 1 #x10009104 #x01234567)
   (lle-write32 1 #x10009104 #x89ABCDEF)
   (lle-write32 1 #x10009104 #x00112233)
@@ -55,7 +55,7 @@
   (lle-write32 1 #x10009108 #xFFEEDDCC)
   (lle-write32 1 #x10009108 #xBBAA9988)
   ;; Load expected KeyNormal directly into slot 0x2D and verify identical ECB ciphertext.
-  (lle-write8 1 #x10009010 #x2D)
+  (lle-write8 1 #x10009011 #x2D)
   (lle-write32 1 #x10009100 #x6F0428BB)
   (lle-write32 1 #x10009100 #x6F0D25CC)
   (lle-write32 1 #x10009100 #x588B7C84)
@@ -90,7 +90,7 @@
   (lle-write32 1 #x10009024 #x00000000)
   (lle-write32 1 #x10009028 #x00000000)
   (lle-write32 1 #x1000902C #xFFFFFFFF) ; will carry into word 2 on block 1!
-  (lle-write32 1 #x10009004 2)          ; BLKCNT = 2 blocks
+  (lle-write32 1 #x10009004 (ash 2 16)) ; BLKCNT = 2 AES blocks (bits 16..31)
   (lle-write32 1 #x10009000 #x50000000) ; mode 2 (CTR) + IRQ enable (bit 30)
   ;; Block 0: all zeros
   (dotimes (i 4) (lle-write32 1 #x10009008 0))
@@ -248,6 +248,31 @@
   (check-eq 86 (lle-read32 1 (+ #x1000B800 (* 62 4))) #xF0123456)
   (check-eq 87 (lle-read32 1 (+ #x1000B800 (* 63 4))) #x789ABF30)
   (lle-write32 1 #x10001004 (ash 1 22))
+  ;; Regression: AES_KEYCNT selects keyslot for KEYFIFO without altering AES_KEYSEL
+  (lle-write8 1 #x10009010 #x2C)
+  (lle-write8 1 #x10009011 #x2E)
+  (lle-write32 1 #x10009100 #x00000000)
+  (lle-write32 1 #x10009100 #x00000000)
+  (lle-write32 1 #x10009100 #x00000000)
+  (lle-write32 1 #x10009100 #x00000000)
+  (check-eq 88 (lle-read8 1 #x10009010) #x2C)
+  (check-eq 89 (lle-read8 1 #x10009011) #x2E)
+  ;; Regression: RSA mod = 3 with large 2048-bit TXT terminates quickly via binary long division
+  (dotimes (i 64)
+    (lle-write32 1 (+ #x1000B400 (* i 4)) 0)
+    (lle-write32 1 (+ #x1000B800 (* i 4)) #xFFFFFFFF))
+  (lle-write32 1 #x1000B4FC 3) ; mod = 3
+  (lle-write32 1 #x1000B0F0 1) ; exp = 1
+  (lle-write32 1 #x1000B000 #x00000001) ; START
+  ;; (2^2048 - 1) mod 3 = (4^1024 - 1) mod 3 = (1 - 1) mod 3 = 0
+  (check-eq 90 (lle-read32 1 #x1000B8FC) 0)
+  ;; Regression: RSA mod = 1 with large TXT yields 0 cleanly
+  (dotimes (i 64)
+    (lle-write32 1 (+ #x1000B800 (* i 4)) #xFFFFFFFF))
+  (lle-write32 1 #x1000B4FC 1) ; mod = 1
+  (lle-write32 1 #x1000B0F0 1) ; exp = 1
+  (lle-write32 1 #x1000B000 #x00000001) ; START
+  (check-eq 91 (lle-read32 1 #x1000B8FC) 0)
   nil)
 
 (defun run-crypto-hw-tests ()

@@ -21,9 +21,15 @@
   ;; Read-only: write via lle-write32 is ignored
   (lle-write32 1 #x10012000 #xDEADBEEF)
   (check-eq 2 (lle-read32 1 #x10012000) #x11223344)
-  ;; Lock via CFG9_SYSPROT9 bit 0 (#x10000000)
-  (lle-write8 1 #x10000000 1)
-  (check-eq 3 (lle-read32 1 #x10012000) 0)
+  ;; Lock via CFG9_SYSPROT9 bit 1 (#x02 at #x10000000); bit 0 is Boot9 lock only
+  (lle-write8 1 #x10000000 #x01)
+  (check-eq 3 (lle-read32 1 #x10012000) #x11223344)
+  (lle-write8 1 #x10000000 #x02)
+  (check-eq 4 (lle-read32 1 #x10012000) 0)
+  ;; 16-bit write to #x10000000 updates both SYSPROT9 (byte 0) and SYSPROT11 (byte 1)
+  (lle-write16 1 #x10000000 #x0500)
+  (check-eq 5 (lle-read8 1 #x10000000) #x03)
+  (check-eq 6 (lle-read8 1 #x10000001) #x05)
   nil)
 
 (defun test-nspi-nvram ()

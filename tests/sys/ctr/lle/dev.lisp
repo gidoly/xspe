@@ -76,7 +76,8 @@
     (say 0 "FAIL sha0 did not compress")
     (setq *fail* (+ *fail* 1)))
   ;; AES-128 ECB encrypt -> decrypt roundtrip via ARM9 FIFO
-  (lle-write8 1 #x10009010 4)           ; slot 4
+  (lle-write8 1 #x10009011 4)           ; AES_KEYCNT = slot 4 for KEYFIFO
+  (lle-write8 1 #x10009010 4)           ; AES_KEYSEL = slot 4 for cipher
   (dotimes (i 4) (lle-write32 1 #x10009100 (+ #x11223344 i)))
   (lle-write32 1 #x10009000 #x38000000) ; mode 7 = ECB encrypt
   (lle-write32 1 #x10009008 #x01020304)

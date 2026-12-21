@@ -36,7 +36,6 @@
 
 (defun cfg-reset ()
   "Reset all CFG registers to defaults."
-  (declare (ignorable nil))
   (setf *cfg9-sysprot9* 0)
   (setf *cfg9-sysprot11* 0)
   (setf *cfg9-cardpower* 0)
@@ -63,21 +62,19 @@
 
 (defun prng-next ()
   "Xorshift32 PRNG, returns u32."
-  (declare (ignorable nil))
   (let ((x *prng-state*))
     (declare (type u32 x))
-    (setf x (logxor x (ash x 13)))
-    (setf x (logxor x (ash x -17)))
-    (setf x (logxor x (ash x 5)))
-    (setf *prng-state* (wrap 32 x))
-    (wrap 32 x)))
+    (setf x (logand (logxor x (ash x 13)) #xFFFFFFFF))
+    (setf x (logand (logxor x (ash x -17)) #xFFFFFFFF))
+    (setf x (logand (logxor x (ash x 5)) #xFFFFFFFF))
+    (setf *prng-state* x)
+    x))
 
 (defun cfg-read (arm9-p addr width)
   "Read a CFG register. Returns u32."
   (declare (type u8 arm9-p)
            (type u32 addr)
-           (type u8 width)
-           (ignorable nil))
+           (type u8 width))
   (let ((val 0))
     (declare (type u32 val))
     (cond
@@ -143,7 +140,9 @@
   (cond
     ;; ARM9 writes
     ((and (= arm9-p 1) (= addr #x10000000))
-     (setf *cfg9-sysprot9* (logand (logior *cfg9-sysprot9* val) #xFF)))
+     (setf *cfg9-sysprot9* (logand (logior *cfg9-sysprot9* val) #xFF))
+     (when (>= width 2)
+       (setf *cfg9-sysprot11* (logand (logior *cfg9-sysprot11* (ldb (byte 8 8) val)) #xFF))))
     ((and (= arm9-p 1) (= addr #x10000001))
      (setf *cfg9-sysprot11* (logand (logior *cfg9-sysprot11* val) #xFF)))
     ((and (= arm9-p 1) (= addr #x10000010))

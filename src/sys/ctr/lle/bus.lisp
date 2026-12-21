@@ -77,7 +77,7 @@
     ((and (= arm9-p 1) (>= addr #xFFF00000) (< addr #xFFF04000))
      (+ +arm9-dtcm+ (logand addr #x3FFF)))
     ((and (= arm9-p 1) (>= addr #x10012000) (< addr #x10012100))
-     (if (and (= write-p 0) (= (logand *cfg9-sysprot9* 1) 0))
+     (if (and (= write-p 0) (= (logand *cfg9-sysprot9* 2) 0))
          (+ +otp+ (- addr #x10012000))
          -1))
     ((and (= arm9-p 1) (>= addr #xFFFF0000))

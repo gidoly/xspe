@@ -40,9 +40,12 @@
   "Initialize ARM9/ARM11 reset vectors to #xFFFF0000 (SVC mode, IRQ+FIQ masked, CP15 HIVECS)."
   (setf (arm-pc *arm11-0*) #xFFFF0000
         (arm-cpsr *arm11-0*) #xD3
+        (arm-pc *arm11-1*) #xFFFF0000
+        (arm-cpsr *arm11-1*) #xD3
         (arm-pc *arm9*) #xFFFF0000
         (arm-cpsr *arm9*) #xD3)
   (lle-set-hivecs *arm11-0*)
+  (lle-set-hivecs *arm11-1*)
   (lle-set-hivecs *arm9*)
   (setq *bus-master* 0)
   nil)

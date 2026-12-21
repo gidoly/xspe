@@ -103,8 +103,10 @@
       (declare (type s64 rd))
       (if (< rd 0)
           rd
-          (progn
-            (tmio-load-nand stage (wrap 32 rd))
+          (let ((n (wrap 32 rd)))
+            (declare (type u32 n))
+            (tmio-load-nand stage n)
+            (lle-zero-range stage n)
             rd)))))
 
 (defun tmio-update-irq (idx)
@@ -114,7 +116,7 @@
     (declare (type u32 en0 en1))
     (when (or (/= (logand (aref *tmio-stat0* idx) en0) 0)
               (/= (logand (aref *tmio-stat1* idx) en1) 0))
-      (lle-irq9 16)))
+      (lle-irq9 (if (= idx 0) 16 18))))
   nil)
 
 (defun tmio-set-resp32 (idx r0 r1 r2 r3)
