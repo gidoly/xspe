@@ -35,11 +35,13 @@
 
 (declaim (type u64 *opt-tv-resolution*))
 (defparameter *opt-tv-resolution* 0)          ; 0 1080, 1 2160
-(declaim (type u32 *opt-keys* *opt-title-keys* *opt-update* *opt-mod*))
+(declaim (type u32 *opt-keys* *opt-title-keys* *opt-update* *opt-mod* *opt-mods-dir* *opt-save*))
 (defparameter *opt-keys* arg-none)
 (defparameter *opt-title-keys* arg-none)
 (defparameter *opt-update* arg-none)
 (defparameter *opt-mod* arg-none)
+(defparameter *opt-mods-dir* arg-none)
+(defparameter *opt-save* arg-none)
 (declaim (type u64 *opt-ldn-addr*))
 (defparameter *opt-ldn-addr* 0)               ; 0 iface, 1 loop
 
@@ -47,7 +49,9 @@
   (:path "--keys" *opt-keys* "FILE" "prod.keys, read in place (default: ScarletNX's, in its data folder, else ~/.switch's)")
   (:path "--title-keys" *opt-title-keys* "FILE" "title.keys, for an NCA whose ticket the dump lacks (default: found as prod.keys is)")
   (:path "--update" *opt-update* "FILE" "an update's NSP or XCI, laid over the game's (default: the one IMAGE holds, if any)")
-  (:path "--mod" *opt-mod* "DIR" "a mod folder (exefs/, romfs/) laid over the game's ExeFS and extracted RomFS")
+  (:path "--mod" *opt-mod* "DIR" "a mod folder (exefs/, romfs/) laid over the game's ExeFS and extracted RomFS; repeatable, later wins")
+  (:path "--mods-dir" *opt-mods-dir* "DIR" "a parent folder of mod subdirectories (ScarletNX mods/ layout), applied in sorted order")
+  (:path "--save" *opt-save* "DIR" "save data root directory (default: /nx/save)")
   (:word "--tv-resolution" *opt-tv-resolution* "R" "the picture am tells the game the TV in the dock shows: 1080 (1920x1080) or 2160 (3840x2160) (default 1080)" ("1080" "2160"))
   (:word "--ldn-addr" *opt-ldn-addr* "WHERE" "the address of local play (ldn) on --net lan and host: iface, the host's interface's (127.0.0.N when it has none); loop, 127.0.0.N, the first N that no other console on this host has, for several consoles on one host (default iface)" ("iface" "loop")))
 
@@ -57,6 +61,10 @@
   (when (build-has :services)
     `(progn (setq ,(find-symbol "*AM-TV-2160*" "OS.HORIZON.SERVICE") (if (= *opt-tv-resolution* 1) 1 0))
             (setq ,(find-symbol "*LDN-ADDR-LOOP*" "OS.HORIZON.SERVICE") (if (= *opt-ldn-addr* 1) 1 0)))))
+
+(defmacro ounce-apply-save (s sn)
+  (when (build-has :services)
+    `(,(find-symbol "FS-SET-SAVE-ROOT" "OS.HORIZON.FS") ,s ,sn)))
 
 ;; the save state: with the kernel, the thread machinery's too (sched's define-machine-state); sched is loaded
 ;; with the kernel only, so its macro is found when this expands, not named where a build without it reads it
@@ -103,6 +111,29 @@
     (setq *path-arg-len* (if (= i arg-none) 0 (wrap 32 (max 0 (host-arg i p 4096)))))
     p))
 
+(defun ounce-apply-mod-options ()
+  "register all --mod and --mods-dir command-line arguments in order (later wins)"
+  (program-set-mod 0 0)
+  (when (or (/= *opt-mod* arg-none) (/= *opt-mods-dir* arg-none))
+    (let* ((top *stage-top*) (buf (stage-alloc 4096)) (i 0))
+      (declare (type u32 top buf i))
+      (when (/= buf 0)
+        (loop
+          (when (= (host-arg-byte i 0) -2) (return))
+          (cond ((and (arg-is i "--mod") (/= (host-arg-byte (+ i 1) 0) -2))
+                 (let ((n (host-arg (+ i 1) buf 4096)))
+                   (declare (type (signed-byte 32) n))
+                   (when (> n 0) (program-add-mod buf (wrap 32 n))))
+                 (setq i (+ i 2)))
+                ((and (arg-is i "--mods-dir") (/= (host-arg-byte (+ i 1) 0) -2))
+                 (let ((n (host-arg (+ i 1) buf 4096)))
+                   (declare (type (signed-byte 32) n))
+                   (when (> n 0) (program-add-mods-dir buf (wrap 32 n))))
+                 (setq i (+ i 2)))
+                (t (setq i (+ i 1))))))
+      (setq *stage-top* top)))
+  nil)
+
 (defun machine-boot ()
   (apply-options)
   (host-wmem-reserve +aspace-bits+)
@@ -111,12 +142,13 @@
     (if (<= n 0)
         fmt-e-io
         (let* ((u (stage-path-arg *opt-update*)) (un *path-arg-len*)
-               (m (stage-path-arg *opt-mod*)) (mn *path-arg-len*)
+               (sv (stage-path-arg *opt-save*)) (svn *path-arg-len*)
                (k (stage-path-arg *opt-keys*)) (kn *path-arg-len*)
                (tk (stage-path-arg *opt-title-keys*)) (tn *path-arg-len*))
-          (declare (type u32 u un m mn k kn tk tn))
+          (declare (type u32 u un sv svn k kn tk tn))
           (dump-options u un k kn tk tn)
-          (program-set-mod m mn)
+          (ounce-apply-mod-options)
+          (when (> svn 0) (ounce-apply-save sv svn))
           (let ((r (program-load-image p n)))
             (declare (type (signed-byte 32) r))
             (when (= r fmt-ok)
