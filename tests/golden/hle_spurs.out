@@ -97,6 +97,7 @@ ok zero sizeOut and sizeScratch pass NULL oBuffer and sBuffer
 ok chain waits on guard before SPU notify
 ok guard zeroed in memory wakes chain and resets guard
 ok readyCount raised in memory wakes idle chain and clears readyCount
+ok job gets instance-local SPU id honouring priorities despite pool slot >= nspus
 ok sys_spu_initialize, 6 raw SPUs
 ok sys_spu_initialize, 1 raw SPU
 ok spu printf callbacks kept

@@ -494,6 +494,31 @@
       (spurs-log "spurs: SPU " (udec k) " of instance " (hex spurs 8) " is SPU " (udec slot) " of the pool"))
     slot))
 
+(defun spurs-spu-free (s k)
+  "release instance-local SPU K of SPURS instance S"
+  (declare (type (unsigned-byte 32) s k))
+  (when (< k 8)
+    (setf (aref *sp-spu-busy* s) (logand (aref *sp-spu-busy* s) (lognot (ash 1 k))))))
+
+(defun spurs-spu-claim (s wid pref)
+  "claim a free instance-local SPU k in 0..nspus-1 of SPURS instance S on
+   which workload WID has non-zero priority, preferring PREF (< 8) when free
+   and eligible -> k, or 8 when none is free"
+  (declare (type (unsigned-byte 32) s wid pref))
+  (let* ((spurs (aref *sp-ea* s)) (n (aref *sp-nspu* s)) (busy (aref *sp-spu-busy* s))
+         (pbase (+ (wkl-info spurs wid) cs-info-priority))
+         (chosen 8))
+    (declare (type (unsigned-byte 32) chosen))
+    (when (and (< pref n) (not (logbitp pref busy)) (> (mem-read 8 (+ pbase pref)) 0))
+      (setq chosen pref))
+    (when (= chosen 8)
+      (dotimes (k n)
+        (when (and (= chosen 8) (not (logbitp k busy)) (> (mem-read 8 (+ pbase k)) 0))
+          (setq chosen k))))
+    (when (< chosen 8)
+      (setf (aref *sp-spu-busy* s) (logior busy (ash 1 chosen))))
+    chosen))
+
 (defun ks-enter (s k slot r)
   "the kernel of SPU K of instance S enters the workload it selected (R, of
    ks-select), or parks the SPU when that is none"
@@ -504,9 +529,11 @@
   (let* ((spurs (aref *sp-ea* s)) (wid (ash r -8)))
     (cond
       ((= wid spurs-sys-service)
+       (spurs-spu-free s k)
        (setf (aref *ks-state* (+ (* 8 s) k)) ks-idle)
        (spu-park slot))
       (t
+       (setf (aref *sp-spu-busy* s) (logior (aref *sp-spu-busy* s) (ash 1 k)))
        (let* ((info (wkl-info spurs wid)) (pm (wrap 32 (mem-read 64 info))))
          (spu-ls-from-mem slot ks-ls-info info 32)
          (dotimes (i spurs-max-workload)
@@ -548,6 +575,7 @@
       (dotimes (k (aref *sp-nspu* s))
         (let ((state (aref *ks-state* (+ (* 8 s) k))))
           (when (and (or (= state ks-none) (= state ks-idle))
+                     (not (logbitp k (aref *sp-spu-busy* s)))
                      (/= (ash (wkl-pick s k 0) -8) spurs-sys-service))
             (let ((slot (if (= state ks-none) (ks-start s k) (aref *ks-slot* (+ (* 8 s) k)))))
               (unless (= slot spu-max)
@@ -571,6 +599,7 @@
                 (hex (aref *sp-ea* s) 8) " stopped on SPU " (udec k) " at " (hex pc 5) ", stop code "
                 (hex (isa.spu:spu-stop-code cpu) 4) ", halted " (udec halted)
                 "; the SPU stays stopped (no exception handler is called)")
+       (spurs-spu-free s k)
        (setf (aref *ks-state* (+ (* 8 s) k)) ks-stopped)))))
 
 (defun wkl-instance-end (s)
@@ -581,7 +610,7 @@
       (spu-release (aref *ks-slot* (+ (* 8 s) k)))
       (setf (aref *ks-state* (+ (* 8 s) k)) ks-none)))
   (dotimes (w spurs-max-workload) (setf (aref *wkl-kind* (+ (* 16 s) w)) wkl-kind-none))
-  (setf (aref *sp-game-wkl* s) 0)
+  (setf (aref *sp-game-wkl* s) 0 (aref *sp-spu-busy* s) 0)
   nil)
 
 ;;; ---- the PPU's functions ----------------------------------------------------------------------
