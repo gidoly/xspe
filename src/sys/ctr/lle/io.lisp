@@ -1661,6 +1661,8 @@
   (card-reset)
   (ctr-gpu-reset)
   (setq *gpu-irq-latch* 0)
+  (lle-irq11 #x2A 0)
+  (lle-irq11 #x2B 0)
   (lle-irq11 #x2C 0)
   (lle-irq11 #x2D 0)
   (lle-irq11 #x2E 0)
