@@ -643,6 +643,11 @@ static uint64_t guest_clock_ns(void)
 	return mono_ns() + (uint64_t)guest_clock_shift_ns;
 }
 
+uint64_t CTIL_N(host_dev_now_ns)(void)
+{
+	return mono_ns();
+}
+
 static uint64_t epoch_usec(void)
 {
 	FILETIME ft;
