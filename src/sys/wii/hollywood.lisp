@@ -114,7 +114,7 @@
                *hw-nand-databuf* *hw-nand-eccbuf*
                *hw-aes-ctrl* *hw-aes-src* *hw-aes-dst*
                *hw-sha-ctrl* *hw-sha-src*
-               *hw-ehci-cmd* *hw-ehci-sts* *hw-ehci-intr*
+               *hw-ehci-cmd* *hw-ehci-sts* *hw-ehci-intr* *hw-ehci-frindex*
                *hw-ehci-pbase* *hw-ehci-abase* *hw-ehci-cfgflag*
                *ipc-requests* *ios-said*
                *ipc-reply-head* *ipc-reply-tail* *ipc-reply-count*
@@ -123,7 +123,9 @@
          (type (simple-array u8 (16)) *hw-aes-key* *hw-aes-iv*
                *hw-aes-cur-iv* *hw-aes-save-key* *hw-aes-save-iv*)
          (type (simple-array u32 (2)) *hw-ohci-ctrl* *hw-ohci-cmdsts*
-               *hw-ohci-intsts* *hw-ohci-intena* *hw-ohci-hcca*)
+               *hw-ohci-intsts* *hw-ohci-intena* *hw-ohci-hcca*
+               *hw-ohci-fminterval* *hw-ohci-rhstatus*)
+         (type (simple-array u32 (4)) *hw-ehci-portsc* *hw-ohci-rhport*)
          (type (simple-array u32 (5)) *hw-sha-h*)
          (type (simple-array u32 (16)) *hw-gpio* *ipc-reply-q* *ipc-reply-cmd-q* *ipc-reply-res-q*)
          (type (simple-array u32 (32)) *hw-sdhc* *hw-otp*)
@@ -189,14 +191,19 @@
 (defparameter *hw-ehci-cmd* 0)
 (defparameter *hw-ehci-sts* 0)
 (defparameter *hw-ehci-intr* 0)
+(defparameter *hw-ehci-frindex* 0)
 (defparameter *hw-ehci-pbase* 0)
 (defparameter *hw-ehci-abase* 0)
 (defparameter *hw-ehci-cfgflag* 0)
+(defparameter *hw-ehci-portsc* (make-array 4 :element-type 'u32 :initial-element 0))
 (defparameter *hw-ohci-ctrl* (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *hw-ohci-cmdsts* (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *hw-ohci-intsts* (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *hw-ohci-intena* (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *hw-ohci-hcca* (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *hw-ohci-fminterval* (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *hw-ohci-rhstatus* (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *hw-ohci-rhport* (make-array 4 :element-type 'u32 :initial-element 0))
 (defparameter *hw-aes-key* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *hw-aes-iv* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *hw-aes-cur-iv* (make-array 16 :element-type 'u8 :initial-element 0))
@@ -592,7 +599,7 @@
         *hw-nand-databuf* 0 *hw-nand-eccbuf* 0
         *hw-aes-ctrl* 0 *hw-aes-src* 0 *hw-aes-dst* 0
         *hw-sha-ctrl* 0 *hw-sha-src* 0
-        *hw-ehci-cmd* 0 *hw-ehci-sts* 0 *hw-ehci-intr* 0
+        *hw-ehci-cmd* 0 *hw-ehci-sts* 0 *hw-ehci-intr* 0 *hw-ehci-frindex* 0
         *hw-ehci-pbase* 0 *hw-ehci-abase* 0 *hw-ehci-cfgflag* 0
         *ipc-requests* 0 *ios-said* 0
         *ipc-reply-head* 0 *ipc-reply-tail* 0 *ipc-reply-count* 0
@@ -613,7 +620,12 @@
           (aref *hw-ohci-cmdsts* i) 0
           (aref *hw-ohci-intsts* i) 0
           (aref *hw-ohci-intena* i) 0
-          (aref *hw-ohci-hcca* i) 0))
+          (aref *hw-ohci-hcca* i) 0
+          (aref *hw-ohci-fminterval* i) 0
+          (aref *hw-ohci-rhstatus* i) 0))
+  (dotimes (i 4)
+    (setf (aref *hw-ehci-portsc* i) 0
+          (aref *hw-ohci-rhport* i) 0))
   ;; Deterministic stub OTP contents (word 9 = NG ID #x04030201; UNVERIFIED live)
   (dotimes (i 32)
     (setf (aref *hw-sdhc* i) 0
@@ -1219,9 +1231,12 @@
          (logior (logand *hw-ehci-sts* #x3F)
                  (if (= (logand *hw-ehci-cmd* 1) 0) #x1000 0))) ; HCHalted when RS=0
         ((= off #x40018) *hw-ehci-intr*)
+        ((= off #x4001C) *hw-ehci-frindex*)
         ((= off #x40024) *hw-ehci-pbase*)
         ((= off #x40028) *hw-ehci-abase*)
         ((= off #x40050) *hw-ehci-cfgflag*)
+        ((and (>= off #x40054) (<= off #x40060) (= (logand off 3) 0))
+         (aref *hw-ehci-portsc* (ash (- off #x40054) -2)))
         ;; Minimal USB OHCI0/OHCI1 MMIO windows (0D050000h/0D060000h; UNVERIFIED live)
         ((and (>= off #x50000) (< off #x70000))
          (let ((i (if (< off #x60000) 0 1))
@@ -1233,6 +1248,11 @@
                  ((= r #x0C) (aref *hw-ohci-intsts* i))
                  ((or (= r #x10) (= r #x14)) (aref *hw-ohci-intena* i))
                  ((= r #x18) (aref *hw-ohci-hcca* i))
+                 ((= r #x34) (aref *hw-ohci-fminterval* i))
+                 ((= r #x48) #x00000002) ; HcRhDescriptorA (2 ports)
+                 ((= r #x50) (aref *hw-ohci-rhstatus* i))
+                 ((or (= r #x54) (= r #x58))
+                  (aref *hw-ohci-rhport* (+ (ash i 1) (ash (- r #x54) -2))))
                  (t (io-unknown +dev-hw+ off 32 0 0) 0))))
         ;; Hollywood DI MMIO window (0D806000h-0D80603Fh / 0D006000h-0D00603Fh)
         ((and (>= off #x6000) (< off #x6040)) (di-write32 (- off #x6000) v))
@@ -1490,8 +1510,10 @@
         ((or (= off #x40000) (= off #x40004) (= off #x40008)) nil) ; RO capability registers
         ((= off #x40010)
          (cond ((/= (logand v 2) 0)     ; HCRESET self-clears and resets operational state
-                (setq *hw-ehci-cmd* 0 *hw-ehci-sts* 0 *hw-ehci-intr* 0
+                (setq *hw-ehci-cmd* 0 *hw-ehci-sts* 0 *hw-ehci-intr* 0 *hw-ehci-frindex* 0
                       *hw-ehci-pbase* 0 *hw-ehci-abase* 0 *hw-ehci-cfgflag* 0)
+                (dotimes (p 4)
+                  (setf (aref *hw-ehci-portsc* p) 0))
                 (hw-ehci-update-irq))
                (t (setq *hw-ehci-cmd* v))))
         ((= off #x40014)                ; USBSTS bits 0..5 are W1C
@@ -1500,9 +1522,12 @@
         ((= off #x40018)
          (setq *hw-ehci-intr* v)
          (hw-ehci-update-irq))
+        ((= off #x4001C) (setq *hw-ehci-frindex* (logand v #x3FFF)))
         ((= off #x40024) (setq *hw-ehci-pbase* v))
         ((= off #x40028) (setq *hw-ehci-abase* v))
         ((= off #x40050) (setq *hw-ehci-cfgflag* v))
+        ((and (>= off #x40054) (<= off #x40060) (= (logand off 3) 0))
+         (setf (aref *hw-ehci-portsc* (ash (- off #x40054) -2)) v))
         ;; Minimal USB OHCI0/OHCI1 MMIO windows (0D050000h/0D060000h; UNVERIFIED live)
         ((and (>= off #x50000) (< off #x70000))
          (let ((i (if (< off #x60000) 0 1))
@@ -1516,7 +1541,11 @@
                                (aref *hw-ohci-cmdsts* i) 0
                                (aref *hw-ohci-intsts* i) 0
                                (aref *hw-ohci-intena* i) 0
-                               (aref *hw-ohci-hcca* i) 0)
+                               (aref *hw-ohci-hcca* i) 0
+                               (aref *hw-ohci-fminterval* i) 0
+                               (aref *hw-ohci-rhstatus* i) 0
+                               (aref *hw-ohci-rhport* (ash i 1)) 0
+                               (aref *hw-ohci-rhport* (+ (ash i 1) 1)) 0)
                          (hw-ohci-update-irq i))
                         (t (setf (aref *hw-ohci-cmdsts* i) v))))
                  ((= r #x0C)            ; HcInterruptStatus is W1C
@@ -1529,6 +1558,11 @@
                   (setf (aref *hw-ohci-intena* i) (logandc2 (aref *hw-ohci-intena* i) v))
                   (hw-ohci-update-irq i))
                  ((= r #x18) (setf (aref *hw-ohci-hcca* i) v))
+                 ((= r #x34) (setf (aref *hw-ohci-fminterval* i) v))
+                 ((= r #x48) nil)       ; HcRhDescriptorA is read-only
+                 ((= r #x50) (setf (aref *hw-ohci-rhstatus* i) v))
+                 ((or (= r #x54) (= r #x58))
+                  (setf (aref *hw-ohci-rhport* (+ (ash i 1) (ash (- r #x54) -2))) v))
                  (t (io-unknown +dev-hw+ off 32 1 v)))))
         ;; Hollywood DI MMIO window (0D806000h-0D80603Fh / 0D006000h-0D00603Fh)
         ((and (>= off #x6000) (< off #x6040)) (di-write32 (- off #x6000) v))
