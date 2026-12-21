@@ -1,0 +1,31 @@
+ok GICD_TYPER matches T210 GIC-400 (224 IDs, 4 CPUs, SecExtn)
+ok GICD_CTLR and GICC_CTLR reset to 0
+ok GICC_IAR returns spurious 1023 when idle and disabled
+ok CPU 0 IRQ and FIQ deasserted at reset
+ok GICD_CTLR, GICC_CTLR, and GICC_PMR accept enables and mask
+ok GICC_IAR returns spurious 1023 when enabled but idle
+ok GICD_CTLR and GICC_CTLR disable cleanly
+ok GICD_ISENABLER1 enables SPI 34
+ok GICD_ISPENDR1 pends SPI 34
+ok SPI 34 masked when priority equals GICC_PMR
+ok SPI 34 signalled once priority is below GICC_PMR
+ok GICC_IAR acknowledges SPI 34
+ok IAR transitions SPI 34 pending -> active and drops IRQ
+ok GICC_EOIR clears SPI 34 active state
+ok GICD_ICENABLER1 disables SPI 34
+ok GICD_ICPENDR1 clears pending SPI 34
+ok GICD_ISACTIVER1 and GICD_ICACTIVER1 set and clear active SPI 34
+ok SGIR filter 0 does not target sender CPU 0
+ok SGIR filter 0 delivers SGI 5 to CPU 1
+ok CPU 1 IAR reports SGI 5 from source CPU 0
+ok CPU 1 EOIR completes SGI 5
+ok SGIR filter 2 delivers SGI 7 to self (CPU 1)
+ok CPU 1 IAR reports SGI 7 from source CPU 1
+ok CPU 1 EOIR completes self SGI 7
+ok SGIR filter 1 delivers SGI 3 to CPUs 0, 1, 3 only
+ok CPU 0 IAR reports SGI 3 from source CPU 2
+ok CPU 1 IAR reports SGI 3 from source CPU 2
+ok CPU 3 IAR reports SGI 3 from source CPU 2
+ok All other CPUs complete SGI 3 and no unmapped accesses
+nx_gic_irq: all passed
+[exit 0]
