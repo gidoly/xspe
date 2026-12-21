@@ -2,9 +2,9 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Loaded right after state.lisp (before any DEFA32 body expands) when the
-;;;; build's machine sets XSPE_A32_WIDE (src/isa/a32/files.cmake). Only active
+;;;; build's machine sets XSPE_A32_WIDE (src/isa/arm/files.cmake). Only active
 ;;;; when the build carries :services (a Horizon kit or test that loads
-;;;; build.lisp), so standalone ISA tests in tests/isa/a32/ stay on flat memory.
+;;;; build.lisp), so standalone ISA tests in tests/isa/arm/a32/ stay on flat memory.
 
 (in-package :isa.a32)
 
