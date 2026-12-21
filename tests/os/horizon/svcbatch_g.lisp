@@ -460,6 +460,16 @@
     (close-all e1 e2 e3 e4))
   (close-all cap ins-r ins-s))
 
+(let ((fsp (open-iface "nn::fssrv::sf::IFileSystemProxy"))
+      (lm-r (open-iface "nn::lm::IDevNotificationReceiver")))
+  (let ((e1 (ask-h fsp 701 '() "fsp GetAccessFailureDetectionEvent"))
+        (e2 (ask-h lm-r 0 '() "lm GetReceiveEvent")))
+    (check "fsp/lm persistent events"
+           (list (/= e1 0) (/= e2 0))
+           '(t t))
+    (close-all e1 e2))
+  (close-all fsp lm-r))
+
 (request 4 4 '(0 0) :pid t)
 (check "sm DetachClient" (ask *sm* "sm DetachClient" 0) 0)
 

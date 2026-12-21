@@ -246,6 +246,9 @@ capmtp IsEnabled: 0 handles 320005
 ins GetTriggerTargetEvent: 0 handles 328006
 ins GetNotifyEvent: 0 handles 330007
 ok: capmtp/ins persistent events
+fsp GetAccessFailureDetectionEvent: 0 handles 348003
+lm GetReceiveEvent: 0 handles 350004
+ok: fsp/lm persistent events
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and 1 expected unknown
