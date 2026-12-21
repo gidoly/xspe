@@ -1,5 +1,6 @@
 init: cp-sr=000C cp-cr=0000 pi=00010000 cp=0
 fifo: base=00101000 end=0011FFE0 hi=0001C000 lo=00004000 dist=00000080 wp=00101080 rp=00101000 bp=00101040
+sr-ro: sr=000C cr=0000 pi=00010000 cp=0
 ovf-masked: sr=000D cr=0000 pi=00010000 cp=0
 ovf-en: sr=000D cr=0004 pi=00010800 cp=1
 ovf-clr: sr=000C cr=0004 pi=00010000 cp=0

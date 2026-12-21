@@ -74,11 +74,16 @@
         ((< off #x80) (aref *cp-regs* (ash off -1)))
         (t (io-unknown +dev-cp+ off 16 0 0) 0)))
 
+(defun cp-set-status (v)
+  "internal helper to set CP_SR status bits and update the PI CP interrupt line"
+  (declare (type u16 v))
+  (setf (aref *cp-regs* 0) v)
+  (cp-lines)
+  nil)
+
 (defun cp-write16 (off v)
   (declare (type u32 off) (type u16 v))
-  (cond ((= off #x00)
-         (setf (aref *cp-regs* 0) v)
-         (cp-lines))
+  (cond ((= off #x00) nil) ; CP_SR is read-only on hardware
         ((= off #x02)
          (setf (aref *cp-regs* 1) v)
          (cp-lines))

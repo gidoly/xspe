@@ -35,8 +35,7 @@
          (type (simple-array (unsigned-byte 64) (16))
                *prof-finish-site-n* *prof-finish-site-ns*
                *prof-wait-caller-n* *prof-wait-caller-ns*
-               *prof-phase-n* *prof-phase-ns*
-               *prof-phase-count* *prof-phase-max-ns*)
+               *prof-phase-n* *prof-phase-ns* *prof-phase-max-ns*)
          (type (simple-array (unsigned-byte 64) (8))
                *prof-dispatch-skipped*))
 
@@ -82,8 +81,6 @@
   (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *prof-phase-ns*
   (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *prof-phase-count*
-  (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *prof-phase-max-ns*
   (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 
@@ -115,7 +112,6 @@
   (dotimes (i +prof-max-phases+)
     (setf (aref *prof-phase-n* i) 0
           (aref *prof-phase-ns* i) 0
-          (aref *prof-phase-count* i) 0
           (aref *prof-phase-max-ns* i) 0))
   nil)
 
@@ -217,8 +213,6 @@
           (wrap 64 (+ (aref *prof-phase-n* slot) 1)))
     (setf (aref *prof-phase-ns* slot)
           (wrap 64 (+ (aref *prof-phase-ns* slot) ns)))
-    (setf (aref *prof-phase-count* slot)
-          (wrap 64 (+ (aref *prof-phase-count* slot) 1)))
     (when (> ns (aref *prof-phase-max-ns* slot))
       (setf (aref *prof-phase-max-ns* slot) ns)))
   nil)

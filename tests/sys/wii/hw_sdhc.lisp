@@ -52,6 +52,8 @@
 (w32 #x0D000034 (logior +hw-irq-sd0+ +hw-irq-sd1+))
 (setf (aref *hw-sdhc* 11) #x01)
 (setf (aref *hw-sdhc* 27) #x02)
+(w32 #x0D070034 #x01)
+(w32 #x0D080034 #x02)
 (w32 #x0D070038 #x01)
 (w32 #x0D080038 #x02)
 (let ((f-both (r32 #x0D000030))

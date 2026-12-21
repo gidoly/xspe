@@ -37,8 +37,14 @@
           (rd32 #x0C000020) (rd32 #x0C000024) (rd32 #x0C000028) (rd32 #x0C00002C)
           (rd32 #x0C000030) (rd32 #x0C000034) (rd32 #x0C000038) (rd32 #x0C00003C)))
 
+;; Guest writes to CP_SR (0C000000h) are ignored (read-only on hardware)
+(gc-write16 #x0C000000 #x0003)
+(format t "sr-ro: sr=~4,'0X cr=~4,'0X pi=~8,'0X cp=~D~%"
+        (gc-read16 #x0C000000) (gc-read16 #x0C000002) (gc-read32 #x0C003000)
+        (if (/= (logand *pi-cause* +int-cp+) 0) 1 0))
+
 ;; Overflow flag (CP_SR bit 0) with IRQ disabled does not raise +int-cp+
-(gc-write16 #x0C000000 #x0001)
+(cp-set-status #x0001)
 (format t "ovf-masked: sr=~4,'0X cr=~4,'0X pi=~8,'0X cp=~D~%"
         (gc-read16 #x0C000000) (gc-read16 #x0C000002) (gc-read32 #x0C003000)
         (if (/= (logand *pi-cause* +int-cp+) 0) 1 0))
@@ -56,7 +62,7 @@
         (if (/= (logand *pi-cause* +int-cp+) 0) 1 0))
 
 ;; Underflow flag (CP_SR bit 1) with only overflow IRQ enabled stays masked
-(gc-write16 #x0C000000 #x0002)
+(cp-set-status #x0002)
 (format t "udf-masked: sr=~4,'0X cr=~4,'0X pi=~8,'0X cp=~D~%"
         (gc-read16 #x0C000000) (gc-read16 #x0C000002) (gc-read32 #x0C003000)
         (if (/= (logand *pi-cause* +int-cp+) 0) 1 0))
@@ -68,7 +74,7 @@
         (if (/= (logand *pi-cause* +int-cp+) 0) 1 0))
 
 ;; Both overflow and underflow set; clearing only bit 0 keeps +int-cp+ asserted
-(gc-write16 #x0C000000 #x0003)
+(cp-set-status #x0003)
 (gc-write16 #x0C000004 #x0001)
 (format t "both-clr0: sr=~4,'0X cr=~4,'0X pi=~8,'0X cp=~D~%"
         (gc-read16 #x0C000000) (gc-read16 #x0C000002) (gc-read32 #x0C003000)
@@ -81,7 +87,7 @@
         (if (/= (logand *pi-cause* +int-cp+) 0) 1 0))
 
 ;; Masking off CP_CR with status set drops +int-cp+
-(gc-write16 #x0C000000 #x0003)
+(cp-set-status #x0003)
 (gc-write16 #x0C000002 #x0000)
 (format t "cr-mask-off: sr=~4,'0X cr=~4,'0X pi=~8,'0X cp=~D~%"
         (gc-read16 #x0C000000) (gc-read16 #x0C000002) (gc-read32 #x0C003000)

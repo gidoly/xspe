@@ -108,7 +108,8 @@
                *ipc-reply-head* *ipc-reply-tail* *ipc-reply-count*
                *stm-led-mode* *stm-led-flash* *stm-vi-dim*
                *stm-eh-pending* *stm-eh-req*)
-         (type (simple-array u8 (16)) *hw-aes-key* *hw-aes-iv*)
+         (type (simple-array u8 (16)) *hw-aes-key* *hw-aes-iv*
+               *hw-aes-cur-iv* *hw-aes-save-key* *hw-aes-save-iv*)
          (type (simple-array u32 (2)) *hw-ohci-ctrl* *hw-ohci-cmdsts*
                *hw-ohci-intsts* *hw-ohci-intena* *hw-ohci-hcca*)
          (type (simple-array u32 (5)) *hw-sha-h*)
@@ -174,6 +175,9 @@
 (defparameter *hw-ohci-hcca* (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *hw-aes-key* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *hw-aes-iv* (make-array 16 :element-type 'u8 :initial-element 0))
+(defparameter *hw-aes-cur-iv* (make-array 16 :element-type 'u8 :initial-element 0))
+(defparameter *hw-aes-save-key* (make-array 16 :element-type 'u8 :initial-element 0))
+(defparameter *hw-aes-save-iv* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *hw-sha-h* (make-array 5 :element-type 'u32 :initial-element 0))
 (defparameter *ipc-requests* 0)
 (defparameter *ios-said* 0)
@@ -210,11 +214,13 @@
   nil)
 
 (defun hw-ohci-update-irq (i)
-  "drive +HW-IRQ-OHCI0+/+HW-IRQ-OHCI1+ from OHCI HcInterruptStatus & HcInterruptEnable (UNVERIFIED live)"
+  "drive +HW-IRQ-OHCI0+/+HW-IRQ-OHCI1+ from OHCI HcInterruptStatus & HcInterruptEnable (gated by MIE bit 31; UNVERIFIED live)"
   (declare (type u32 i))
-  (let ((bit (if (= i 0) +hw-irq-ohci0+ +hw-irq-ohci1+)))
-    (declare (type u32 bit))
-    (if (/= (logand (aref *hw-ohci-intsts* i) (aref *hw-ohci-intena* i)) 0)
+  (let ((bit (if (= i 0) +hw-irq-ohci0+ +hw-irq-ohci1+))
+        (sts (aref *hw-ohci-intsts* i))
+        (ena (aref *hw-ohci-intena* i)))
+    (declare (type u32 bit sts ena))
+    (if (and (logbitp 31 ena) (/= (logand sts ena #x7FFFFFFF) 0))
         (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* bit)
               *hw-arm-irq-flag* (logior *hw-arm-irq-flag* bit))
         (setq *hw-ppc-irq-flag* (logandc2 *hw-ppc-irq-flag* bit)
@@ -223,11 +229,13 @@
   nil)
 
 (defun hw-sdhc-update-irq (ch)
-  "drive +HW-IRQ-SD0+ (bit 7) or +HW-IRQ-SD1+ (bit 8) from INT_STATUS & INT_SIGNAL_EN (UNVERIFIED live)"
+  "drive +HW-IRQ-SD0+ (bit 7) or +HW-IRQ-SD1+ (bit 8) from INT_STATUS & INT_STATUS_EN & INT_SIGNAL_EN (UNVERIFIED live)"
   (declare (type u32 ch))
   (let* ((base (if (= ch 0) 0 16))
          (bit (if (= ch 0) +hw-irq-sd0+ +hw-irq-sd1+))
-         (active (logand (aref *hw-sdhc* (+ base 11)) (aref *hw-sdhc* (+ base 13)))))
+         (active (logand (aref *hw-sdhc* (+ base 11))
+                         (aref *hw-sdhc* (+ base 12))
+                         (aref *hw-sdhc* (+ base 13)))))
     (declare (type u32 base bit active))
     (if (/= active 0)
         (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* bit)
@@ -286,7 +294,9 @@
           ((= reg #x30)
            (setf (aref *hw-sdhc* (+ base 11)) (logandc2 (aref *hw-sdhc* (+ base 11)) v))
            (hw-sdhc-update-irq ch))
-          ((= reg #x34) (setf (aref *hw-sdhc* (+ base 12)) v))
+          ((= reg #x34)
+           (setf (aref *hw-sdhc* (+ base 12)) v)
+           (hw-sdhc-update-irq ch))
           ((= reg #x38)
            (setf (aref *hw-sdhc* (+ base 13)) v)
            (hw-sdhc-update-irq ch))
@@ -443,7 +453,8 @@
     (setf (aref *hw-gpio* i) 0
           (aref *ipc-reply-q* i) 0
           (aref *hw-aes-key* i) 0
-          (aref *hw-aes-iv* i) 0))
+          (aref *hw-aes-iv* i) 0
+          (aref *hw-aes-cur-iv* i) 0))
   (dotimes (i 5)
     (setf (aref *hw-sha-h* i) 0))
   (dotimes (i 2)
@@ -1146,16 +1157,29 @@
         ((= off #x20000)
          (setq *hw-aes-ctrl* (logandc2 v #x80000000))
          (when (/= (logand v #x80000000) 0)
-           (when (/= (logand v #x10000000) 0)
-             (dotimes (i 16)
-               (setf (aref *ios-aes-key* i) (aref *hw-aes-key* i)))
-             (when (= (logand v #x04000000) 0)
-               (dotimes (i 16)
-                 (setf (aref *ios-aes-iv* i) (aref *hw-aes-iv* i))))
-             (ios-aes-run (if (= (logand v #x08000000) 0) 1 0)
-                          *hw-aes-src*
-                          *hw-aes-dst*
-                          (ash (+ 1 (logand v #xFFF)) 4)))
+           (let ((nbytes (ash (+ 1 (logand v #xFFF)) 4)))
+             (declare (type u32 nbytes))
+             (if (/= (logand v #x10000000) 0)
+                 (progn
+                   (let ((iv-src (if (= (logand v #x04000000) 0) *hw-aes-iv* *hw-aes-cur-iv*)))
+                     (dotimes (i 16)
+                       (setf (aref *hw-aes-save-key* i) (aref *ios-aes-key* i)
+                             (aref *hw-aes-save-iv* i) (aref *ios-aes-iv* i)
+                             (aref *ios-aes-key* i) (aref *hw-aes-key* i)
+                             (aref *ios-aes-iv* i) (aref iv-src i))))
+                   (ios-aes-run (if (= (logand v #x08000000) 0) 1 0)
+                                *hw-aes-src*
+                                *hw-aes-dst*
+                                nbytes)
+                   (dotimes (i 16)
+                     (setf (aref *hw-aes-cur-iv* i) (aref *ios-aes-iv* i)
+                           (aref *ios-aes-key* i) (aref *hw-aes-save-key* i)
+                           (aref *ios-aes-iv* i) (aref *hw-aes-save-iv* i))))
+                 (dotimes (i nbytes)
+                   (gc-write8 (wrap 32 (+ *hw-aes-dst* i))
+                              (gc-read8 (wrap 32 (+ *hw-aes-src* i))))))
+             (setq *hw-aes-src* (wrap 32 (+ *hw-aes-src* nbytes))
+                   *hw-aes-dst* (wrap 32 (+ *hw-aes-dst* nbytes))))
            (when (/= (logand v #x40000000) 0)
              (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-aes+)
                    *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-aes+))

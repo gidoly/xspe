@@ -61,7 +61,7 @@
         (h0 (r32 #x0D050018)))
     (w32 #x0D000034 +hw-irq-ohci0+)
     (setf (aref *hw-ohci-intsts* 0) #x00000004)
-    (w32 #x0D050010 #x00000004) ; refresh IRQ
+    (w32 #x0D050010 #x80000004) ; set MIE (bit 31) and refresh IRQ
     (let ((pf (r32 #x0D000030))
           (pi0 (r32 #x0C003000)))
       (w32 #x0D050008 #x00000001) ; HCR self-clear resets OHCI0 & clears IRQ
@@ -71,7 +71,7 @@
 
 ;; 5. OHCI1 (0D060000h / 0D860000h) regs, IRQ (+hw-irq-ohci1+ = 0x40), and W1C HcInterruptStatus
 (let ((rev1 (r32 #x0D060000)))
-  (w32 #x0D060010 #x00000040) ; W1S bit 6
+  (w32 #x0D060010 #x80000040) ; W1S MIE (bit 31) + bit 6
   (w32 #x0D860018 #x10004000)
   (w32 #x0D000034 +hw-irq-ohci1+)
   (setf (aref *hw-ohci-intsts* 1) #x00000040)

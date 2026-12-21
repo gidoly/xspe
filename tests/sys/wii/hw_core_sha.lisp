@@ -85,6 +85,7 @@
   (let ((af-tmr (r32 #x0D000038)))
     (w32 #x0D000030 #xFFFFFFFF)
     (w32 #x0D000038 #xFFFFFFFF)
+    (w32 #x0D070034 #x00000001)         ; SDHC0 INT_STATUS_EN
     (w32 #x0D070038 #x00000001)         ; SDHC0 INT_SIGNAL_EN
     (setf (aref *hw-sdhc* 11) #x00000001)
     (hw-sdhc-update-irq 0)

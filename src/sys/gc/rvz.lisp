@@ -159,16 +159,16 @@
       (mem-write 32 (rvz-word i) (logxor (mem-read 32 (rvz-word i)) (mem-read 32 (rvz-word j))))))
   nil)
 
-(defun rvz-junk (seed dst n offset)
-  "Expand a 17-word seed at the run's position within its 32 KiB sector."
-  (declare (type u32 seed dst n offset))
+(defun rvz-junk (seed dst n offset sector-size)
+  "Expand a 17-word seed at the run's position within its sector."
+  (declare (type u32 seed dst n offset sector-size))
   (guest-move (rvz-word 0) seed 68)
   (loop for i from 17 below 521 do
     (mem-write 32 (rvz-word i)
                (wrap 32 (logxor (ash (mem-read 32 (rvz-word (- i 17))) 23)
                                 (ash (mem-read 32 (rvz-word (- i 16))) -9)
                                 (mem-read 32 (rvz-word (- i 1)))))))
-  (let ((pos (logand offset #x7FFF)))
+  (let ((pos (mod offset sector-size)))
     (declare (type u32 pos))
     (dotimes (i (+ 4 (floor pos 2084))) (rvz-advance))
     (setq pos (mod pos 2084))
@@ -180,8 +180,8 @@
       (setq pos (+ pos 1))))
   nil)
 
-(defun rvz-unpack (src size dst n)
-  (declare (type u32 src size dst n))
+(defun rvz-unpack (src size dst n sector-size)
+  (declare (type u32 src size dst n sector-size))
   (let ((at 0) (done 0))
     (declare (type u32 at done))
     (loop while (< at size) do
@@ -193,7 +193,7 @@
         (unless (and (> len 0) (<= len (- n done)) (<= bytes (- size at)))
           (return-from rvz-unpack nil))
         (if (logbitp 31 tag)
-            (rvz-junk (+ src at) (+ dst done) len done)
+            (rvz-junk (+ src at) (+ dst done) len done sector-size)
             (guest-move (+ dst done) (+ src at) len))
         (setq at (+ at bytes) done (+ done len))))
     (= done n)))
@@ -212,7 +212,7 @@
            (unless (rvz-block h off size (rvz-data) n method) (return-from rvz-fetch nil)))
           ((or (> packed +rvz-buffer+)
                (not (rvz-block h off size (rvz-packed) packed method))
-               (not (rvz-unpack (rvz-packed) packed (rvz-data) n)))
+               (not (rvz-unpack (rvz-packed) packed (rvz-data) n #x8000)))
            (return-from rvz-fetch nil)))
     (setq *rvz-cache* index)
     t))
@@ -258,7 +258,7 @@
                   (progn
                     (unless (= rem plain-len) (return-from rvz-fetch-part nil))
                     (guest-move (rvz-input) (+ (rvz-packed) data-at) plain-len))
-                  (unless (rvz-unpack (+ (rvz-packed) data-at) rem (rvz-input) plain-len)
+                  (unless (rvz-unpack (+ (rvz-packed) data-at) rem (rvz-input) plain-len #x7C00)
                     (return-from rvz-fetch-part nil)))))))
     (dotimes (s n-sec)
       (let ((sec-dst (+ (rvz-data) (* s #x8000)))

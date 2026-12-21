@@ -323,6 +323,6 @@
                  (= (rvz-apply-exceptions f 24 iso #x3FF) 0))
       (say 0 "exception error"))
     (mem-write 32 f #x80000010)
-    (when (or (rvz-unpack f 71 iso 16) (rvz-unpack f 72 iso 15))
+    (when (or (rvz-unpack f 71 iso 16 #x8000) (rvz-unpack f 72 iso 15 #x8000))
       (say 0 "accepted malformed junk")))
   (say 0 "disc comparisons complete"))
