@@ -864,6 +864,14 @@
     (close-all h-tc h-tcap h-uart h-set))
   (close-all tc-m tcap-m uart-s set-s))
 
+(let ((tm (open-iface "nn::timesrv::detail::service::ITimeServiceManager"))
+      (ta (open-iface "nn::timesrv::detail::service::ISteadyClockAlarm")))
+  (let ((h-loc (ask-h tm 50 '() "time GetStandardLocalClockOperationEvent"))
+        (h-al (ask-h ta 0 '() "time GetAlarmEvent")))
+    (check "time give-event non-zero" (list (/= h-loc 0) (/= h-al 0)) '(t t))
+    (close-all h-loc h-al))
+  (close-all tm ta))
+
 (request 4 4 '(0 0) :pid t)
 (check "sm DetachClient" (ask *sm* "sm DetachClient" 0) 0)
 

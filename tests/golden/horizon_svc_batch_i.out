@@ -363,6 +363,9 @@ tcap GetContinuousHighSkinTemperatureEvent: 0 handles 938006
 uart BindPortEvent: 0 handles 940007
 set AcquireTelemetryDirtyFlagEventHandle: 0 handles 948008
 ok: tc/tcap/uart/set give-event non-zero
+time GetStandardLocalClockOperationEvent: 0 handles 960003
+time GetAlarmEvent: 0 handles 968004
+ok: time give-event non-zero
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown
