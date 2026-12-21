@@ -209,6 +209,7 @@
                          (,cvfn ,linear-addr-form ,row ,wbv)))))
                (host-vkp-texture-copy ,iv 0 0 ,wv ,hv ,dv ,at)
                (host-vkp-image-use ,iv 1)
+               (maybe-prof-upload (wrap 64 (* (the u64 ,wbv) ,hbv ,dv ,hb2)))
                ,@(when cache `((setf (pc-tex-uploads ,cache) (+ (pc-tex-uploads ,cache) 1))))
                1))))))
 

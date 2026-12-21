@@ -48,6 +48,8 @@ add_test(NAME present_unorm_check
         -P ${present_t}/unorm_check.cmake)
 # a picture's place for the console's mode: the largest of its aspect, centred; told to the device layer once
 xspe_eval_test(present_fit ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/fit.lisp)
+# presenter profiling hooks (lib:prof-present, prof-record-finish, prof-record-upload) with zero-overhead disabled path
+xspe_eval_test(present_prof ${XSPE_CORE} ${XSPE_LIB} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/prof.lisp)
 # unread page buckets skipped on writes while asked buckets invalidate readers (texcache.lisp, progs.lisp)
 xspe_eval_test(present_texcache_unread ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/texcache_unread.lisp)
 # dirty byte-range to 2D Y-row band conversion, clamping, and full-upload fallback (texcache.lisp)
