@@ -402,9 +402,12 @@
 
 ;;; ---- PDC (#x10400400..#x104005FF) & PICA200 (#x10400000..#x10401FFF) -------------------
 
-(declaim (type (simple-array u32 (2)) *pdc-lt0* *pdc-lt1* *pdc-fmt* *pdc-int* *pdc-sel* *pdc-step*))
+(declaim (type (simple-array u32 (2)) *pdc-lt0* *pdc-lt1* *pdc-rt0* *pdc-rt1*
+               *pdc-fmt* *pdc-int* *pdc-sel* *pdc-step*))
 (defparameter *pdc-lt0*  (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *pdc-lt1*  (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *pdc-rt0*  (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *pdc-rt1*  (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *pdc-fmt*  (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *pdc-int*  (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *pdc-sel*  (make-array 2 :element-type 'u32 :initial-element 0))
@@ -412,8 +415,10 @@
 
 (defun pdc-match-p (off)
   (declare (type u32 off))
-  (or (= off #x468) (= off #x46C) (= off #x470) (= off #x474) (= off #x478) (= off #x490)
-      (= off #x568) (= off #x56C) (= off #x570) (= off #x574) (= off #x578) (= off #x590)))
+  (or (= off #x468) (= off #x46C) (= off #x470) (= off #x474) (= off #x478)
+      (= off #x490) (= off #x494) (= off #x498)
+      (= off #x568) (= off #x56C) (= off #x570) (= off #x574) (= off #x578)
+      (= off #x590) (= off #x594) (= off #x598)))
 
 (defun pdc-read (off)
   (declare (type u32 off))
@@ -427,7 +432,20 @@
       (#x74 (aref *pdc-int* s))
       (#x78 (aref *pdc-sel* s))
       (#x90 (aref *pdc-step* s))
+      (#x94 (aref *pdc-rt0* s))
+      (#x98 (aref *pdc-rt1* s))
       (t 0))))
+
+(defun pdc-refresh-lcd (s)
+  (declare (type u8 s))
+  (let ((sel (logand (aref *pdc-sel* s) 1)))
+    (declare (type u8 sel))
+    (ctr-lcd-set-fb s
+                    (if (= sel 0) (aref *pdc-lt0* s) (aref *pdc-lt1* s))
+                    (if (= sel 0) (aref *pdc-rt0* s) (aref *pdc-rt1* s))
+                    (aref *pdc-step* s)
+                    (aref *pdc-fmt* s)))
+  nil)
 
 (defun pdc-write (off val)
   (declare (type u32 off val))
@@ -435,14 +453,14 @@
         (r (logand off #xFF)))
     (declare (type u8 s) (type u32 r))
     (case r
-      (#x68 (setf (aref *pdc-lt0* s) val))
-      (#x6C (setf (aref *pdc-lt1* s) val))
-      (#x70 (setf (aref *pdc-fmt* s) val))
+      (#x68 (setf (aref *pdc-lt0* s) val) (pdc-refresh-lcd s))
+      (#x6C (setf (aref *pdc-lt1* s) val) (pdc-refresh-lcd s))
+      (#x70 (setf (aref *pdc-fmt* s) val) (pdc-refresh-lcd s))
       (#x74 (setf (aref *pdc-int* s) val))
-      (#x78 (setf (aref *pdc-sel* s) val)
-            (ctr-lcd-set-fb s (aref *pdc-lt0* s) (aref *pdc-lt1* s)
-                            (aref *pdc-step* s) (aref *pdc-fmt* s)))
-      (#x90 (setf (aref *pdc-step* s) val))))
+      (#x78 (setf (aref *pdc-sel* s) val) (pdc-refresh-lcd s))
+      (#x90 (setf (aref *pdc-step* s) val) (pdc-refresh-lcd s))
+      (#x94 (setf (aref *pdc-rt0* s) val) (pdc-refresh-lcd s))
+      (#x98 (setf (aref *pdc-rt1* s) val) (pdc-refresh-lcd s))))
   nil)
 
 ;;; ---- CDMA / XDMA PL330 (#x10200000 CDMA0, #x10206000 CDMA1, #x1000C000 XDMA) -----------
@@ -574,7 +592,13 @@
   (case (logand off #xFFF)
     (#x020 (setf (aref *cdma-inten* idx) val))
     (#x02C (setf (aref *cdma-int-ris* idx)
-                 (logandc2 (aref *cdma-int-ris* idx) val)))
+                 (logandc2 (aref *cdma-int-ris* idx) val))
+           (when (< idx 2)
+             (let ((base-irq (if (= idx 0) #x40 #x48)))
+               (declare (type u32 base-irq))
+               (dotimes (ev 8)
+                 (when (logbitp ev val)
+                   (lle-irq11 (+ base-irq ev) 0))))))
     (#xD04 (let* ((inst0 (aref *cdma-dbginst0* idx))
                   (op    (logand (ash inst0 -16) #xFF))
                   (ch    (logand (ash inst0 -24) #xFF)))
@@ -672,8 +696,8 @@
           (aref *cdma-dbginst0* i) 0 (aref *cdma-dbginst1* i) 0
           (aref *cdma-dpc* i) 0))
   (dotimes (i 2)
-    (setf (aref *pdc-lt0* i) 0 (aref *pdc-lt1* i) 0 (aref *pdc-fmt* i) 0
-          (aref *pdc-int* i) 0 (aref *pdc-sel* i) 0 (aref *pdc-step* i) 0))
+    (setf (aref *pdc-lt0* i) 0 (aref *pdc-lt1* i) 0 (aref *pdc-rt0* i) 0 (aref *pdc-rt1* i) 0
+          (aref *pdc-fmt* i) 0 (aref *pdc-int* i) 0 (aref *pdc-sel* i) 0 (aref *pdc-step* i) 0))
   (sdhci-reset *sdmmc* 1)
   (tmio-reset)
   (rtc-reset *rtc*)
