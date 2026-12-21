@@ -448,4 +448,9 @@
        (list (ask *clk-ses* "GetModuleState" 3) (logand (reply32 0) #xFFFFFF))
        '(0 #x010001))
 
+;; set null-buffer guards
+(check "set-list-languages null buffer returns 0"
+       (os.horizon.service::set-list-languages 0 144 18) 0)
+(os.horizon.service::set-firmware-version 0 256)
+
 (format t "requests with no body here: ~D, to undeclared commands: ~D~%" *ipc-todo* *ipc-unknown*)

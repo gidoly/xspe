@@ -360,5 +360,6 @@ DeassertReset: 0
 EnablePower: 0
 GetModuleState: 0 00010001 0C28CB00 00B71B00
 ok: clkrst GetModuleState restored
+ok: set-list-languages null buffer returns 0
 requests with no body here: 0, to undeclared commands: 0
 [exit 0]

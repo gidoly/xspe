@@ -131,10 +131,12 @@
 (defun set-list-languages (a size max)
   "up to MAX codes into the buffer of SIZE bytes at A, as many as fit -> how many"
   (declare (type (unsigned-byte 64) a size) (type (unsigned-byte 32) max))
-  (let ((n (min max (ash size -3))))
-    (declare (type (unsigned-byte 32) n))
-    (dotimes (i n) (ww64 (+ a (* 8 i)) (aref *set-code* i)))
-    n))
+  (if (= a 0)
+      0
+      (let ((n (min max (ash size -3))))
+        (declare (type (unsigned-byte 32) n))
+        (dotimes (i n) (ww64 (+ a (* 8 i)) (aref *set-code* i)))
+        n)))
 
 ;; nn::settings::system::FirmwareVersion, 0x100 bytes as the SystemVersion
 ;; archive holds them: major, minor and micro at 0..2, the revision's major
@@ -157,7 +159,8 @@
 
 (defun set-firmware-version (a size)
   (declare (type (unsigned-byte 64) a size))
-  (dotimes (i (min size 256)) (ww8 (+ a i) (set-firmware-byte i)))
+  (when (/= a 0)
+    (dotimes (i (min size 256)) (ww8 (+ a i) (set-firmware-byte i))))
   nil)
 
 (defconstant +nickname+ #x65707378)   ; "xspe"
