@@ -280,6 +280,33 @@
              '(0 100 0 0)))
     (close-all mctx cecm nimpr))
 
+  ;; fgm IRequest init/cancel state + capsrv/ldn persistent events
+  (let* ((fgm-obj (os.horizon.service::obj-new (os.horizon.service::iface-of "nn::fgm::sf::IRequest") 0))
+         (fgm-req (os.horizon.service::session-new fgm-obj)))
+    (request 4 0 '())
+    (let ((rc-i (ask fgm-req "fgm Initialize_2" 0))
+          (s1 (aref os.horizon.service::*obj-data* fgm-obj)))
+      (request 4 3 '())
+      (let ((rc-c (ask fgm-req "fgm Cancel" 0))
+            (s2 (aref os.horizon.service::*obj-data* fgm-obj)))
+        (check "fgm IRequest Initialize_2/Cancel"
+               (list rc-i s1 rc-c s2)
+               '(0 1 0 0))))
+    (close-h fgm-req))
+  (let ((caps (open-iface "nn::capsrv::sf::IAlbumAccessorService"))
+        (ldnsys (open-iface "nn::ldn::detail::ISystemLocalCommunicationService")))
+    (let ((e1 (ask-h caps 140 '() "capsrv GetAlbumFileCreatedEvent"))
+          (e2 (ask-h caps 170 '() "capsrv Cmd170"))
+          (e3 (ask-h ldnsys 100 '() "ldn Sys GetStateChangeEvent")))
+      (check "capsrv/ldn persistent events"
+             (list (/= e1 0) (/= e2 0) (/= e3 0)
+                   (/= os.horizon.service::*capsrv-album-ev* os.horizon.kernel::event-max)
+                   (/= os.horizon.service::*capsrv-cmd170-ev* os.horizon.kernel::event-max)
+                   (/= os.horizon.service::*ldn-sys-state-ev* os.horizon.kernel::event-max))
+             '(t t t t t t))
+      (close-all e1 e2 e3))
+    (close-all caps ldnsys))
+
   (close-all ncm eticket srepo plres gpiomgr erptmgr wlanp prepo clkrst usbpd btmsys
              olscs nimshp pctl sples spl acce setsys fsp omm audctl bpc bgtc-t bgtc-sc psm))
 

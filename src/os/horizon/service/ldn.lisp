@@ -650,7 +650,7 @@
 
 (declaim
   (type (unsigned-byte 16) *sh-ldn-chan* *sh-ldn-txpwr*)
-  (type (unsigned-byte 32) *sh-ldn-opmode* *sh-ldn-proto* *sh-ldn-state*)
+  (type (unsigned-byte 32) *sh-ldn-opmode* *sh-ldn-proto* *sh-ldn-state* *ldn-sys-state-ev*)
   (type (unsigned-byte 8) *ldnm-init*)
 )
 
@@ -660,10 +660,12 @@
 (defparameter *sh-ldn-proto* 0)
 (defparameter *sh-ldn-state* 0)
 (defparameter *sh-ldn-txpwr* 0)
+(defparameter *ldn-sys-state-ev* event-max)
 
 (defun ldn-extra-reset ()
   "reset ldn batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *ldnm-init* 0 *sh-ldn-chan* 6 *sh-ldn-opmode* 0 *sh-ldn-proto* 0 *sh-ldn-state* 0 *sh-ldn-txpwr* 0)
+  (setq *ldnm-init* 0 *sh-ldn-chan* 6 *sh-ldn-opmode* 0 *sh-ldn-proto* 0 *sh-ldn-state* 0 *sh-ldn-txpwr* 0
+        *ldn-sys-state-ev* event-max)
   nil)
 
 (defipc-interface "nn::ldn::detail::ISystemLocalCommunicationService" :prefix "ldn-syssvc" :fallback "stub_ok")
@@ -732,7 +734,12 @@
 
 (defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 100 "GetStateChangeEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *ldn-sys-state-ev* event-max) (setq *ldn-sys-state-ev* (event-new 0)))
+  (if (= *ldn-sys-state-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *ldn-sys-state-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 (defipc-command "nn::ldn::detail::ISystemLocalCommunicationService" 101 "GetNetworkInfoAndHistory"
   :buffers ((buf0 #x1A) (buf1 #xA))

@@ -115,6 +115,7 @@
   (xcd-reset)
   (dp2hdmi-reset)
   (cec-reset)
+  (fgm-reset)
   nil)
 
 (defun services-timers (now)

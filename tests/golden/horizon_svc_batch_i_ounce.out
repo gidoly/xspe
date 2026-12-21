@@ -168,6 +168,13 @@ nim GetProgress 1: 0 00000064 00000000 00000064 00000000
 nim Cancel: 0
 nim GetProgress 2: 0 00000000 00000000 00000000 00000000
 ok: nim IAsyncProgressResult GetProgress/Cancel
+fgm Initialize_2: 0
+fgm Cancel: 0
+ok: fgm IRequest Initialize_2/Cancel
+capsrv GetAlbumFileCreatedEvent: 0 handles 18801C
+capsrv Cmd170: 0 handles 19001D
+ldn Sys GetStateChangeEvent: 0 handles 19801E
+ok: capsrv/ldn persistent events
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown

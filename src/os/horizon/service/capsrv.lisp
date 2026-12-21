@@ -24,14 +24,16 @@
         rc-ok)))
 
 (declaim
-  (type (unsigned-byte 32) *si-kv-5*)
+  (type (unsigned-byte 32) *si-kv-5* *capsrv-album-ev* *capsrv-cmd170-ev*)
 )
 
 (defparameter *si-kv-5* 0)
+(defparameter *capsrv-album-ev* event-max)
+(defparameter *capsrv-cmd170-ev* event-max)
 
 (defun capsrv-reset ()
   "reset capsrv batch HLE state at boot (services-reset, hooks.lisp)"
-  (setq *si-kv-5* 0)
+  (setq *si-kv-5* 0 *capsrv-album-ev* event-max *capsrv-cmd170-ev* event-max)
   nil)
 
 ;; UNVERIFIED: route caps:a to IAlbumAccessorService for album accessor calls
@@ -226,7 +228,12 @@
 
 (defipc-command "nn::capsrv::sf::IAlbumAccessorService" 140 "GetAlbumFileCreatedEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *capsrv-album-ev* event-max) (setq *capsrv-album-ev* (event-new 0)))
+  (if (= *capsrv-album-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *capsrv-album-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 (defipc-command "nn::capsrv::sf::IAlbumAccessorService" 141 "Cmd141"
   :buffers ((buf0 #x6))
@@ -252,7 +259,12 @@
 
 (defipc-command "nn::capsrv::sf::IAlbumAccessorService" 170 "Cmd170"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *capsrv-cmd170-ev* event-max) (setq *capsrv-cmd170-ev* (event-new 0)))
+  (if (= *capsrv-cmd170-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *capsrv-cmd170-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 (defipc-command "nn::capsrv::sf::IAlbumAccessorService" 171 "Cmd171"
   rc-ok)
