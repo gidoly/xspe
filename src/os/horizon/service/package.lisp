@@ -17,6 +17,8 @@
     #:nv-syncpt-alloc #:nv-syncpt-free
     ;; a frame the GPU drew, shown (vi.lisp)
     #:vi-show-gpu #:vi-show-gpu-cpu
+    ;; Switch 2 gsv native image lookup for NVN native-handle memory pools (gsv.lisp)
+    #:gsv-native-image-cpu #:gsv-native-image-size
     ;; audio renderer backend for native nn::audio hooks (audio.lisp)
     #:audren-revision #:audren-work-size #:audren-open #:audren-close #:audren-update
     #:audren-started #:audren-stopped #:*ar-made* #:*ar-open* #:*ar-state* #:*ar-manual*

@@ -512,6 +512,38 @@
     (let ((f (aref *gsv-pool-first* i)))
       (when (and (/= f 0) (>= image f) (< (- image f) (aref *gsv-pool-count* i))) (return i)))))
 
+(defun gsv-native-image-cpu (image)
+  "guest CPU address of native image IMAGE (video pool or CreateNativeImage), or 0 if unknown"
+  (declare (type (unsigned-byte 32) image))
+  (let ((p (gsv-pool-of image)))
+    (declare (type (unsigned-byte 32) p))
+    (cond ((< p gsv-pools)
+           (let ((bytes (gsv-video-image-bytes (aref *gsv-pool-kind* p) (aref *gsv-pool-extent* p))))
+             (declare (type (unsigned-byte 64) bytes))
+             (+ (aref *gsv-pool-cpu* p) (* (- image (aref *gsv-pool-first* p)) bytes))))
+          ((and (> image 0) (< image gsv-handles))
+           (let ((m (aref *gsv-img-mem* image)))
+             (declare (type (unsigned-byte 32) m))
+             (if (and (/= m 0) (< m gsv-handles))
+                 (aref *gsv-mem-cpu* m)
+                 0)))
+          (t 0))))
+
+(defun gsv-native-image-size (image)
+  "byte size of native image IMAGE (video pool or CreateNativeImage), or 0 if unknown"
+  (declare (type (unsigned-byte 32) image))
+  (let ((p (gsv-pool-of image)))
+    (declare (type (unsigned-byte 32) p))
+    (cond ((< p gsv-pools)
+           (gsv-video-image-bytes (aref *gsv-pool-kind* p) (aref *gsv-pool-extent* p)))
+          ((and (> image 0) (< image gsv-handles))
+           (let ((m (aref *gsv-img-mem* image)))
+             (declare (type (unsigned-byte 32) m))
+             (if (and (/= m 0) (< m gsv-handles))
+                 (aref *gsv-mem-size* m)
+                 0)))
+          (t 0))))
+
 (defmacro gsv-requirements (size alignment preference count)
   `(if (not (gsv-video-preference-p ,preference ,count))
        rc-codec-bad-argument

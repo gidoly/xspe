@@ -96,6 +96,8 @@ endif()
 # the GA10F's compute launch (compute.lisp, model/ga10f.lisp, gen/qmd3.lisp): the model's classes, a QMD 3.0 with
 # the values of maxwell_launch's, SEND_SIGNALING_PCAS2_B's scheduling actions, NOP and the dependence counter down and up
 xspe_eval_test(maxwell_qmd3 ${XSPE_CORE} ${nvgpu_t}/hlebuild.lisp ${nvgpu_ga10f} ${nvgpu_t}/qmd3.lisp)
+# GA10F root-table push constants (0x141/0x142 on 3D and compute) and Ounce 0xC9 compute packed c[0] (kind 1)
+xspe_eval_test(maxwell_root_c0 ${XSPE_CORE} ${nvgpu_t}/hlebuild.lisp ${nvgpu_ga10f} ${nvgpu_t}/root_c0.lisp)
 # the GA10F's 3D engine with the Turing macro unit (macro-mme2.lisp, src/isa/nvmme): the upload, the calls, the
 # data RAM and its DMA methods, the barrier of MME_DMA_READ_FIFOED, the sends past 0xFFF and the parameters past the
 # last, each result worked out by hand (Mesa's state simulator's rules, [MESAMME])

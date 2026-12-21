@@ -1,6 +1,7 @@
 pool builder: device, memory is +mem+, size, flags: D0 1 10000 9
-nvn: memory pool initialize refused: it is over NvRm native image handle 7, and xspe has no native images
-native handle 7: memory, size, then Initialize: 0 0 0
+native handle 7: memory, size, then Initialize, pool size, has gpu: 0 0 1 1000 1
+nvn: memory pool initialize refused: size 0 given, need at least 4096
+non-native size 0 Initialize: 0
 SetStorage again: the size, the native handle: 10000 0
 negative isize offset flush/invalidate guarded cleanly: 1
 buffer builder: device, pool is +mp+, offset, size; buffer: pool is +mp+, offset: D0 1 300 80 1 300

@@ -70,6 +70,13 @@
 
 (mx-model-case
  (:ga10f
+  ;; GA10F compute root-table push constants: clc7c0.h names 0x141/0x142 SET_FALCON01/02 while Ounce NVN
+  ;; PushComputeConstants emits SET_ROOT_TABLE_SELECTOR (0x141) and LOAD_ROOT_TABLE (0x142) on compute
+  ;; (UNVERIFIED on retail hardware).
+  (defmethod-mx :compute set-falcon01 (ch v i last)
+    (mx-root-select ch 1 v))
+  (defmethod-mx :compute set-falcon02 (ch v i last)
+    (mx-root-load ch 1 v))
   (defmethod-mx :compute report-semaphore-execute (ch v i last)
     (mx-sem-exec ch
                  (reg-comp ch set-report-semaphore-address-upper)
@@ -92,20 +99,32 @@
 ;;; ---- the launch ---------------------------------------------------------------------------------------------------
 
 (defconstant +mx-qmd-waits+ 256)
+;; Ounce 0xC9 compute packed c[0] (kind 1, control section +0xA8..+0xBB; UNVERIFIED on retail hardware,
+;; derived from ScarletNX docs/platforms/nx/ounce.md and src/nx/gpu/nvn/nvn_draw.c c0_packed).
+(defconstant +mx-c0-rec-bytes+ 20)
+(defconstant +mx-c0-max-bytes+ #x870)
+(defconstant +mx-c0-max-words+ 540)
 (declaim (type (simple-array (unsigned-byte 32) (64)) *mx-qmd*)
          (type (simple-array (unsigned-byte 32) (3)) *mx-launch-grid* *mx-launch-block*)
          (type (simple-array (unsigned-byte 64) (8)) *mx-launch-cb-addr*)
          (type (simple-array (unsigned-byte 32) (8)) *mx-launch-cb-size*)
          (type (simple-array (unsigned-byte 32) (256)) *mx-qmd-wait-ch*)
          (type (simple-array (unsigned-byte 64) (256)) *mx-qmd-wait-at*)
+         (type (simple-array (unsigned-byte 8) (2560)) *mx-c0-rec*)
+         (type (simple-array (unsigned-byte 64) (128)) *mx-c0-dst*)
+         (type (simple-array (unsigned-byte 32) (540)) *mx-launch-c0*)
          (type (unsigned-byte 64) *mx-launch-code* *mx-launch-tex-pool* *mx-launch-smp-pool* *mx-launches*
                *mx-launch-unscheduled*)
          (type (unsigned-byte 32) *mx-launch-shared* *mx-launch-cb-on* *mx-launch-tex-max* *mx-launch-smp-max*
-               *mx-launch-smp-mode* *mx-launch-tex-bank* *mx-qmd-wait-n*))
+               *mx-launch-smp-mode* *mx-launch-tex-bank* *mx-qmd-wait-n* *mx-launch-c0-size*))
 (defparameter *mx-qmd* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)) ; QMD 1.7, 3.0: 256 bytes
 (defparameter *mx-qmd-wait-n* 0)
 (defparameter *mx-qmd-wait-ch* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-qmd-wait-at* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-c0-rec* (make-array 2560 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *mx-c0-dst* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-launch-c0* (make-array 540 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-launch-c0-size* 0)
 (defparameter *mx-launch-code* 0)       ; the program's GPU address
 (defparameter *mx-launch-grid* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0))  ; blocks
 (defparameter *mx-launch-block* (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0)) ; threads
@@ -154,9 +173,115 @@
     (setq *mx-qmd-wait-n* (+ *mx-qmd-wait-n* 1)))
   nil)
 
-(defun mx-launch-channel-reset (ch)
-  "drop any pending QMDs belonging to channel CH (mx-channel-reset)"
+(defun mx-compute-clear-c0rec (ch)
+  "clear channel CH's Ounce 0xC9 compute c[0] record and packed destination address"
   (declare (type (unsigned-byte 32) ch))
+  (when (< ch +channels+)
+    (let ((base (* ch +mx-c0-rec-bytes+)))
+      (declare (type (unsigned-byte 32) base))
+      (dotimes (i +mx-c0-rec-bytes+)
+        (setf (aref *mx-c0-rec* (+ base i)) 0)))
+    (setf (aref *mx-c0-dst* ch) 0))
+  nil)
+
+(defun mx-compute-set-c0rec-byte (ch idx val)
+  "set byte IDX (0..19) of channel CH's Ounce 0xC9 compute c[0] record (+0xA8..+0xBB)"
+  (declare (type (unsigned-byte 32) ch idx) (type (unsigned-byte 8) val))
+  (when (and (< ch +channels+) (< idx +mx-c0-rec-bytes+))
+    (setf (aref *mx-c0-rec* (+ (* ch +mx-c0-rec-bytes+) idx)) val))
+  nil)
+
+(defun mx-compute-c0rec-byte (ch idx)
+  "read byte IDX (0..19) of channel CH's Ounce 0xC9 compute c[0] record (+0xA8..+0xBB)"
+  (declare (type (unsigned-byte 32) ch idx))
+  (if (and (< ch +channels+) (< idx +mx-c0-rec-bytes+))
+      (aref *mx-c0-rec* (+ (* ch +mx-c0-rec-bytes+) idx))
+      0))
+
+(defun mx-compute-set-c0-dst (ch dst)
+  "set optional GPU destination address DST for channel CH's packed c[0] buffer (0 = staging array only)"
+  (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) dst))
+  (when (< ch +channels+)
+    (setf (aref *mx-c0-dst* ch) dst))
+  nil)
+
+(defun mx-launch-c0-word (idx)
+  "read u32 word IDX (0..539) of the latest launch's packed c[0] buffer"
+  (declare (type (unsigned-byte 32) idx))
+  (if (< idx +mx-c0-max-words+)
+      (aref *mx-launch-c0* idx)
+      0))
+
+(defun mx-pack-c0 (ch gx gy gz bank0-gpu bank2-gpu dst-gpu)
+  "pack Ounce 0xC9 kind-1 compute c[0] (+0xA8..+0xBB) for channel CH into *MX-LAUNCH-C0* (and DST-GPU when non-zero) -> bytes (UNVERIFIED)"
+  (declare (type (unsigned-byte 32) ch gx gy gz)
+           (type (unsigned-byte 64) bank0-gpu bank2-gpu dst-gpu))
+  (when (/= (mx-compute-c0rec-byte ch 0) 1)
+    (return-from mx-pack-c0 0))
+  (dotimes (i +mx-c0-max-words+)
+    (setf (aref *mx-launch-c0* i) 0))
+  (let* ((lo (the (unsigned-byte 32) (mx-compute-c0rec-byte ch 18)))
+         (hi (the (unsigned-byte 32) (mx-compute-c0rec-byte ch 19)))
+         (raw-sz (logior lo (ash hi 8)))
+         (total (logand (+ raw-sz 15) (lognot 15)))
+         (at #x10))
+    (declare (type (unsigned-byte 32) lo hi raw-sz total at))
+    ;; header: 16-byte-rounded size + grid dimensions (gx, gy, gz)
+    (setf (aref *mx-launch-c0* 0) total
+          (aref *mx-launch-c0* 1) gx
+          (aref *mx-launch-c0* 2) gy
+          (aref *mx-launch-c0* 3) gz)
+    ;; 8 compute root tables (push constants), each padded to 16 bytes
+    (dotimes (k +mx-root-tables+)
+      (let ((n (the (unsigned-byte 32) (mx-compute-c0rec-byte ch (+ 1 k)))))
+        (declare (type (unsigned-byte 32) n))
+        (dotimes (w (min n +mx-root-words+))
+          (let ((off (+ at (ash w 2))))
+            (declare (type (unsigned-byte 32) off))
+            (when (<= (+ off 4) +mx-c0-max-bytes+)
+              (setf (aref *mx-launch-c0* (ash off -2)) (mx-root-word ch 1 k w)))))
+        (setq at (+ at (logand (+ (ash n 2) 15) (lognot 15))))))
+    ;; uniform buffers (bank 0 +0x210), then storage buffers (bank 0 +0x310): {lo, hi, size, 0}
+    (dotimes (kind 2)
+      (let ((cnt (min (logand (the (unsigned-byte 32) (mx-compute-c0rec-byte ch (+ 9 kind))) #x3F) 16))
+            (base (if (= kind 0) #x210 #x310)))
+        (declare (type (unsigned-byte 32) cnt base))
+        (dotimes (i cnt)
+          (when (<= (+ at 16) +mx-c0-max-bytes+)
+            (when (/= bank0-gpu 0)
+              (let ((src (+ bank0-gpu base (ash i 4)))
+                    (wi (ash at -2)))
+                (declare (type (unsigned-byte 64) src) (type (unsigned-byte 32) wi))
+                (setf (aref *mx-launch-c0* wi) (mx-read32 src)
+                      (aref *mx-launch-c0* (+ wi 1)) (mx-read32 (+ src 4))
+                      (aref *mx-launch-c0* (+ wi 2)) (mx-read32 (+ src 8))
+                      (aref *mx-launch-c0* (+ wi 3)) 0))))
+          (setq at (+ at 16)))))
+    ;; 5 handle lists: combined tex (#x20), sep tex (#x168), sep samp (#x568), image (#x120), addr (0)
+    (dotimes (l 5)
+      (let ((cnt (the (unsigned-byte 32) (mx-compute-c0rec-byte ch (+ 11 l))))
+            (hbase (case l (0 #x20) (1 #x168) (2 #x568) (3 #x120) (otherwise 0))))
+        (declare (type (unsigned-byte 32) cnt hbase))
+        (dotimes (i cnt)
+          (when (<= (+ at 8) +mx-c0-max-bytes+)
+            (when (and (/= hbase 0) (/= bank2-gpu 0) (<= (+ hbase (ash i 3) 4) #xA00))
+              (let ((wi (ash at -2)))
+                (declare (type (unsigned-byte 32) wi))
+                (setf (aref *mx-launch-c0* wi) (mx-read32 (+ bank2-gpu hbase (ash i 3)))
+                      (aref *mx-launch-c0* (+ wi 1)) 0))))
+          (setq at (+ at 8)))))
+    (let* ((bytes (min (max total at) +mx-c0-max-bytes+))
+           (words (ash (+ bytes 3) -2)))
+      (declare (type (unsigned-byte 32) bytes words))
+      (when (/= dst-gpu 0)
+        (dotimes (w words)
+          (mx-write32 (+ dst-gpu (ash w 2)) (aref *mx-launch-c0* w))))
+      bytes)))
+
+(defun mx-launch-channel-reset (ch)
+  "drop any pending QMDs and Ounce packed c[0] state belonging to channel CH (mx-channel-reset)"
+  (declare (type (unsigned-byte 32) ch))
+  (mx-compute-clear-c0rec ch)
   (let ((i 0))
     (declare (type (unsigned-byte 32) i))
     (loop
@@ -243,7 +368,22 @@
                                                    (mx-model-case (:ga10f (ash (mxq q constant-buffer-size-shifted4 i) 4))
                                                                   (t (mxq q constant-buffer-size i)))
                                                    0))))
-    (setq *mx-launches* (+ *mx-launches* 1))
+    (setq *mx-launches* (+ *mx-launches* 1)
+          *mx-launch-c0-size* 0)
+    (mx-model-case
+     (:ga10f
+      (when (= (mx-compute-c0rec-byte ch 0) 1)
+        (let* ((b0 (if (logbitp 0 *mx-launch-cb-on*) (aref *mx-launch-cb-addr* 0) 0))
+               (b2 (if (logbitp 2 *mx-launch-cb-on*) (aref *mx-launch-cb-addr* 2) 0))
+               (dst (if (< ch +channels+) (aref *mx-c0-dst* ch) 0))
+               (packed (mx-pack-c0 ch (aref *mx-launch-grid* 0) (aref *mx-launch-grid* 1)
+                                   (aref *mx-launch-grid* 2) b0 b2 dst)))
+          (declare (type (unsigned-byte 64) b0 b2 dst) (type (unsigned-byte 32) packed))
+          (setq *mx-launch-c0-size* packed)
+          (when (and (/= dst 0) (> packed 0))
+            (setq *mx-launch-cb-on* (logior *mx-launch-cb-on* 1))
+            (setf (aref *mx-launch-cb-addr* 0) dst
+                  (aref *mx-launch-cb-size* 0) packed))))))
     (let* ((gx (aref *mx-launch-grid* 0))
            (gy (aref *mx-launch-grid* 1))
            (gz (aref *mx-launch-grid* 2))
@@ -332,7 +472,8 @@
 
 (defun mx-launch-reset ()
   "the launches' counts as at power on (maxwell-reset)"
-  (setq *mx-launches* 0 *mx-launch-unscheduled* 0 *mx-pcas-unrun* 0 *mx-dep-refused* 0 *mx-qmd-wait-n* 0)
+  (setq *mx-launches* 0 *mx-launch-unscheduled* 0 *mx-pcas-unrun* 0 *mx-dep-refused* 0
+        *mx-qmd-wait-n* 0 *mx-launch-c0-size* 0)
   nil)
 
 (defmethod-mx :i2m launch-dma (ch v i last)

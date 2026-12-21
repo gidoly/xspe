@@ -38,15 +38,23 @@
   (declare (type (unsigned-byte 64) pool builder))
   (let ((mem (nr64 (+ builder +mpb-memory+)))
         (size (nr64 (+ builder +mpb-size+)))
-        (flags (nr32 (+ builder +mpb-flags+))))
-    (declare (type (unsigned-byte 64) mem size) (type (unsigned-byte 32) flags))
+        (flags (nr32 (+ builder +mpb-flags+)))
+        (native (nr32 (+ builder +mpb-native+))))
+    (declare (type (unsigned-byte 64) mem size) (type (unsigned-byte 32) flags native))
+    ;; NvRm native-image memory pool (nvnMemoryPoolBuilderSetNativeHandleNVX, used by GameChat / native video):
+    ;; SetNativeHandleNVX clears storage/size to 0. Resolve backing memory/size from gsv when available, else
+    ;; reserve a page-aligned GPU VA span (+gmmu-page+) so Initialize succeeds (UNVERIFIED on retail hardware).
+    (when (and (= size 0) (/= native 0))
+      (let ((ncpu (gsv-native-image-cpu native))
+            (nsz (gsv-native-image-size native)))
+        (declare (type (unsigned-byte 64) ncpu nsz))
+        (if (> nsz 0)
+            (setq mem ncpu size nsz)
+            (setq size +gmmu-page+))))
     (if (= size 0)
         (progn
           (when (nvn-refuse 5)
-            (if (/= (nr32 (+ builder +mpb-native+)) 0)
-                (say 0 "nvn: memory pool initialize refused: it is over NvRm native image handle "
-                     (udec (nr32 (+ builder +mpb-native+))) ", and xspe has no native images")
-                (say 0 "nvn: memory pool initialize refused: size 0 given, need at least " (udec +gmmu-page+))))
+            (say 0 "nvn: memory pool initialize refused: size 0 given, need at least " (udec +gmmu-page+)))
           0)
         (let* ((lead (logand mem #xFFF))
                (page-mem (- mem lead))

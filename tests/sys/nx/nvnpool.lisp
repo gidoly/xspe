@@ -2,8 +2,8 @@
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ;; The values to check by hand:
 ;;  - each builder getter gives back what its setter stored: device #xD0, memory, size #x10000, flags 9;
-;;  - SetNativeHandleNVX clears the memory and the size, and Initialize then refuses the pool (0, said once);
-;;    SetStorage after it makes the pool whole again;
+;;  - SetNativeHandleNVX clears the memory and the size, and Initialize succeeds with a GPU VA and +gmmu-page+
+;;    fallback size; a non-native pool with size 0 is still refused (0); SetStorage makes the pool whole again;
 ;;  - the buffer's builder and buffer give the pool, the offset #x300 and the size #x80;
 ;;  - a virtual pool of #x3000 bytes: the request maps page 1 of it to the physical pool's offset #x1000, so its
 ;;    GPU address there translates to the storage + #x1000; an unmap request makes the page 0 again; a request past
@@ -52,8 +52,14 @@
       (trap "nvnMemoryPoolBuilderGetFlags" +mpb+))
 (nvn-memory-pool-initialize +mp+ +mpb+)
 (trap "nvnMemoryPoolBuilderSetNativeHandleNVX" +mpb+ 7)
-(show "native handle 7: memory, size, then Initialize" (trap "nvnMemoryPoolBuilderGetMemory" +mpb+)
-      (trap "nvnMemoryPoolBuilderGetSize" +mpb+) (nvn-memory-pool-initialize +np+ +mpb+))
+(show "native handle 7: memory, size, then Initialize, pool size, has gpu"
+      (trap "nvnMemoryPoolBuilderGetMemory" +mpb+)
+      (trap "nvnMemoryPoolBuilderGetSize" +mpb+)
+      (nvn-memory-pool-initialize +np+ +mpb+)
+      (nvn-memory-pool-get-size +np+)
+      (if (/= (nvn-memory-pool-get-buffer-address +np+) 0) 1 0))
+(nvn-memory-pool-builder-set-storage +mpb+ 0 0)
+(show "non-native size 0 Initialize" (nvn-memory-pool-initialize +np+ +mpb+))
 (nvn-memory-pool-builder-set-storage +mpb+ +mem+ #x10000)
 (show "SetStorage again: the size, the native handle" (trap "nvnMemoryPoolBuilderGetSize" +mpb+)
       (nr32 (+ +mpb+ +mpb-native+)))

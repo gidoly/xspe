@@ -377,24 +377,32 @@
                                       ; for one give (sampler.lisp)
 (defconstant +nvn-comp-ubo-slots+ 5)
 (defconstant +nvn-comp-ubo-cbs+ 128)
+(defconstant +nvn-c0-rec-bytes+ 20)
 (declaim (type (simple-array (unsigned-byte 64) (128)) *nvn-comp-ubo-cbs* *nvn-comp-cb-addr* *nvn-comp-cb-size*)
          (type (simple-array (unsigned-byte 64) (640)) *nvn-comp-ubo-addr* *nvn-comp-ubo-size*)
-         (type (unsigned-byte 32) *nvn-comp-ubo-next* *nvn-win-hdr-used*))
+         (type (simple-array (unsigned-byte 8) (2560)) *nvn-comp-c0-rec*)
+         (type (unsigned-byte 32) *nvn-comp-ubo-next* *nvn-win-hdr-used* *nvn-c0-active*))
 (defparameter *nvn-comp-ubo-cbs* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *nvn-comp-cb-addr* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *nvn-comp-cb-size* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *nvn-comp-ubo-addr* (make-array 640 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *nvn-comp-ubo-size* (make-array 640 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nvn-comp-c0-rec* (make-array 2560 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *nvn-comp-ubo-next* 0)
 (defparameter *nvn-win-hdr-used* 0)    ; 1 once API 231 window color-space/HDR hooks touched metadata past 0x2c/0x148
+(defparameter *nvn-c0-active* 0)       ; 1 once a GA10F Ounce 0xC9 kind-1 compute c[0] record was emitted
 
 (defconstant +nvn-sub-progs+ 64)
-(declaim (type (simple-array (unsigned-byte 64) (64)) *nvn-sub-prog*)
+(declaim (type (simple-array (unsigned-byte 64) (64)) *nvn-sub-prog* *nvn-c0-prog*)
          (type (simple-array (unsigned-byte 64) (384)) *nvn-sub-map*)
-         (type (unsigned-byte 32) *nvn-sub-next*))
+         (type (simple-array (unsigned-byte 8) (1280)) *nvn-c0-rec*)
+         (type (unsigned-byte 32) *nvn-sub-next* *nvn-c0-next*))
 (defparameter *nvn-sub-prog* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *nvn-sub-map* (make-array 384 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *nvn-sub-next* 0)
+(defparameter *nvn-c0-prog* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nvn-c0-rec* (make-array 1280 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nvn-c0-next* 0)
 
 (defconstant +nvn-q-stats+ 16)
 (declaim (type (simple-array (unsigned-byte 64) (16)) *nvn-q-stat-q* *nvn-q-cmd-used* *nvn-q-ctl-used* *nvn-q-comp-used*)
@@ -482,11 +490,14 @@
     (setf (aref *nvn-comp-ubo-cbs* slot) cb
           (aref *nvn-comp-cb-addr* slot) 0
           (aref *nvn-comp-cb-size* slot) 0)
-    (let ((base (* slot +nvn-comp-ubo-slots+)))
-      (declare (type (unsigned-byte 32) base))
+    (let ((base (* slot +nvn-comp-ubo-slots+))
+          (cbase (* slot +nvn-c0-rec-bytes+)))
+      (declare (type (unsigned-byte 32) base cbase))
       (dotimes (k +nvn-comp-ubo-slots+)
         (setf (aref *nvn-comp-ubo-addr* (+ base k)) 0
-              (aref *nvn-comp-ubo-size* (+ base k)) 0)))
+              (aref *nvn-comp-ubo-size* (+ base k)) 0))
+      (dotimes (k +nvn-c0-rec-bytes+)
+        (setf (aref *nvn-comp-c0-rec* (+ cbase k)) 0)))
     slot))
 
 (defun nvn-comp-ubo-clear (cb)
@@ -498,11 +509,14 @@
       (setf (aref *nvn-comp-ubo-cbs* slot) 0
             (aref *nvn-comp-cb-addr* slot) 0
             (aref *nvn-comp-cb-size* slot) 0)
-      (let ((base (* slot +nvn-comp-ubo-slots+)))
-        (declare (type (unsigned-byte 32) base))
+      (let ((base (* slot +nvn-comp-ubo-slots+))
+            (cbase (* slot +nvn-c0-rec-bytes+)))
+        (declare (type (unsigned-byte 32) base cbase))
         (dotimes (k +nvn-comp-ubo-slots+)
           (setf (aref *nvn-comp-ubo-addr* (+ base k)) 0
-                (aref *nvn-comp-ubo-size* (+ base k)) 0)))))
+                (aref *nvn-comp-ubo-size* (+ base k)) 0))
+        (dotimes (k +nvn-c0-rec-bytes+)
+          (setf (aref *nvn-comp-c0-rec* (+ cbase k)) 0)))))
   nil)
 
 (defun nvn-comp-ubo-set (cb index addr size)
@@ -557,6 +571,37 @@
     (declare (type (unsigned-byte 32) slot))
     (if (< slot +nvn-comp-ubo-cbs+) (aref *nvn-comp-cb-size* slot) 0)))
 
+(defun nvn-comp-c0-clear (cb)
+  "clear CB's Ounce 0xC9 compute c[0] record"
+  (declare (type (unsigned-byte 64) cb))
+  (let ((slot (nvn-comp-ubo-find cb 0)))
+    (declare (type (unsigned-byte 32) slot))
+    (when (< slot +nvn-comp-ubo-cbs+)
+      (let ((base (* slot +nvn-c0-rec-bytes+)))
+        (declare (type (unsigned-byte 32) base))
+        (dotimes (k +nvn-c0-rec-bytes+)
+          (setf (aref *nvn-comp-c0-rec* (+ base k)) 0)))))
+  nil)
+
+(defun nvn-comp-c0-set-byte (cb idx val)
+  "set byte IDX (0..19) of CB's Ounce 0xC9 compute c[0] record"
+  (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) idx) (type (unsigned-byte 8) val))
+  (when (and (/= cb 0) (< idx +nvn-c0-rec-bytes+))
+    (let ((slot (nvn-comp-ubo-find cb 1)))
+      (declare (type (unsigned-byte 32) slot))
+      (when (< slot +nvn-comp-ubo-cbs+)
+        (setf (aref *nvn-comp-c0-rec* (+ (* slot +nvn-c0-rec-bytes+) idx)) val))))
+  nil)
+
+(defun nvn-comp-c0-byte (cb idx)
+  "read byte IDX (0..19) of CB's Ounce 0xC9 compute c[0] record"
+  (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) idx))
+  (let ((slot (nvn-comp-ubo-find cb 0)))
+    (declare (type (unsigned-byte 32) slot))
+    (if (and (< slot +nvn-comp-ubo-cbs+) (< idx +nvn-c0-rec-bytes+))
+        (aref *nvn-comp-c0-rec* (+ (* slot +nvn-c0-rec-bytes+) idx))
+        0)))
+
 (defun nvn-say-once (bit)
   "t the first time for BIT (0 to 127), nil after it"
   (declare (type (unsigned-byte 8) bit))
@@ -595,7 +640,8 @@
   (setq *nvn-gva-next* +nvn-gva-base+ *nvn-scratch-next* 0 *nvn-scratch-mapped* 0
         *nvn-refused* 0 *nvn-words-written* 0 *nvn-submits* 0 *nvn-said* 0 *nvn-said-hi* 0 *nvn-now* 0
         *nvn-device* 0 *nvn-debug-domain* 0 *nvn-banks-started* 0
-        *nvn-comp-ubo-next* 0 *nvn-win-hdr-used* 0 *nvn-sub-next* 0 *nvn-q-stat-next* 0)
+        *nvn-comp-ubo-next* 0 *nvn-win-hdr-used* 0 *nvn-sub-next* 0 *nvn-q-stat-next* 0
+        *nvn-c0-next* 0 *nvn-c0-active* 0)
   (dotimes (i +nvn-comp-ubo-cbs+)
     (setf (aref *nvn-comp-ubo-cbs* i) 0
           (aref *nvn-comp-cb-addr* i) 0
@@ -603,10 +649,15 @@
   (dotimes (i (* +nvn-comp-ubo-cbs+ +nvn-comp-ubo-slots+))
     (setf (aref *nvn-comp-ubo-addr* i) 0
           (aref *nvn-comp-ubo-size* i) 0))
+  (dotimes (i (* +nvn-comp-ubo-cbs+ +nvn-c0-rec-bytes+))
+    (setf (aref *nvn-comp-c0-rec* i) 0))
   (dotimes (i +nvn-sub-progs+)
-    (setf (aref *nvn-sub-prog* i) 0))
+    (setf (aref *nvn-sub-prog* i) 0
+          (aref *nvn-c0-prog* i) 0))
   (dotimes (i (* +nvn-sub-progs+ 6))
     (setf (aref *nvn-sub-map* i) 0))
+  (dotimes (i (* +nvn-sub-progs+ +nvn-c0-rec-bytes+))
+    (setf (aref *nvn-c0-rec* i) 0))
   (dotimes (i +nvn-q-stats+)
     (setf (aref *nvn-q-stat-q* i) 0
           (aref *nvn-q-cmd-used* i) 0

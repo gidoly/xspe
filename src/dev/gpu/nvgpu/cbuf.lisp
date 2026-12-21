@@ -20,17 +20,87 @@
 
 (defconstant +mx-cb-groups+ 5)
 (defconstant +mx-cb-slots+ 18)
+;; GA10F root-table push constants (0x141 SET_ROOT_TABLE_SELECTOR, 0x142 LOAD_ROOT_TABLE;
+;; 8 tables x 256 bytes = 64 u32 words per table, per channel, for 3D and compute engines;
+;; Ounce UNVERIFIED on retail hardware, derived from ScarletNX docs/platforms/nx/ounce.md).
+(defconstant +mx-root-tables+ 8)
+(defconstant +mx-root-words+ 64)
+(defconstant +mx-root-stride+ 512)
 
 (declaim (type (simple-array (unsigned-byte 64) (11520)) *mx-cb-addr*)
-         (type (simple-array (unsigned-byte 32) (11520)) *mx-cb-size*))
+         (type (simple-array (unsigned-byte 32) (11520)) *mx-cb-size*)
+         (type (simple-array (unsigned-byte 32) (65536)) *mx-root-3d* *mx-root-comp*)
+         (type (simple-array (unsigned-byte 32) (128)) *mx-root-tbl-3d* *mx-root-off-3d*
+               *mx-root-tbl-comp* *mx-root-off-comp*))
 (defparameter *mx-cb-addr* (make-array 11520 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-cb-size* (make-array 11520 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-root-3d* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-root-comp* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-root-tbl-3d* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-root-off-3d* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-root-tbl-comp* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-root-off-comp* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defmacro mx-cb-at (ch s k) `(+ (* ,ch 90) (* ,s 18) ,k))
+
+(defun mx-root-reset (ch)
+  "zero channel CH's 3D and compute root-table push constants and selectors"
+  (declare (type (unsigned-byte 32) ch))
+  (let ((base (* ch +mx-root-stride+)))
+    (declare (type (unsigned-byte 32) base))
+    (dotimes (i +mx-root-stride+)
+      (setf (aref *mx-root-3d* (+ base i)) 0
+            (aref *mx-root-comp* (+ base i)) 0)))
+  (setf (aref *mx-root-tbl-3d* ch) 0
+        (aref *mx-root-off-3d* ch) 0
+        (aref *mx-root-tbl-comp* ch) 0
+        (aref *mx-root-off-comp* ch) 0)
+  nil)
+
+(defun mx-root-select (ch compute-p v)
+  "SET_ROOT_TABLE_SELECTOR (0x141): select root table (bits 2:0) and byte offset (bits 15:8) on channel CH"
+  (declare (type (unsigned-byte 32) ch compute-p v))
+  (let ((tbl (ldb (byte 3 0) v))
+        (off (logand (ldb (byte 8 8) v) #xFC)))
+    (declare (type (unsigned-byte 32) tbl off))
+    (if (= compute-p 0)
+        (setf (aref *mx-root-tbl-3d* ch) tbl
+              (aref *mx-root-off-3d* ch) off)
+        (setf (aref *mx-root-tbl-comp* ch) tbl
+              (aref *mx-root-off-comp* ch) off)))
+  nil)
+
+(defun mx-root-load (ch compute-p v)
+  "LOAD_ROOT_TABLE (0x142): write u32 word V at the selected root table and byte offset, advancing by 4"
+  (declare (type (unsigned-byte 32) ch compute-p v))
+  (let ((tbl (if (= compute-p 0) (aref *mx-root-tbl-3d* ch) (aref *mx-root-tbl-comp* ch)))
+        (off (if (= compute-p 0) (aref *mx-root-off-3d* ch) (aref *mx-root-off-comp* ch))))
+    (declare (type (unsigned-byte 32) tbl off))
+    (when (and (< tbl +mx-root-tables+) (< off 256))
+      (let ((idx (+ (* ch +mx-root-stride+) (* tbl +mx-root-words+) (ash off -2))))
+        (declare (type (unsigned-byte 32) idx))
+        (if (= compute-p 0)
+            (setf (aref *mx-root-3d* idx) v
+                  (aref *mx-root-off-3d* ch) (+ off 4))
+            (setf (aref *mx-root-comp* idx) v
+                  (aref *mx-root-off-comp* ch) (+ off 4))))))
+  nil)
+
+(defun mx-root-word (ch compute-p table word)
+  "read u32 push-constant WORD (0..63) of root TABLE (0..7) on channel CH (COMPUTE-P: 0=3D, 1=compute)"
+  (declare (type (unsigned-byte 32) ch compute-p table word))
+  (if (and (< ch +channels+) (< table +mx-root-tables+) (< word +mx-root-words+))
+      (let ((idx (+ (* ch +mx-root-stride+) (* table +mx-root-words+) word)))
+        (declare (type (unsigned-byte 32) idx))
+        (if (= compute-p 0)
+            (aref *mx-root-3d* idx)
+            (aref *mx-root-comp* idx)))
+      0))
 
 (defun mx-cb-reset (ch)
   (declare (type (unsigned-byte 32) ch))
   (dotimes (i 90) (setf (aref *mx-cb-addr* (+ (* ch 90) i)) 0 (aref *mx-cb-size* (+ (* ch 90) i)) 0))
+  (mx-root-reset ch)
   nil)
 
 (defun mx-cb-bind (ch s v)
@@ -56,6 +126,15 @@
              collect `(defmethod-mx :3d (bind-group-constant-buffer 1 ,s) (ch v i last)
                         (mx-cb-bind ch ,s v)))))
 (define-mx-cb-binds)
+
+(mx-model-case
+ (:ga10f
+  ;; GA10F 3D root-table push constants (0x141 SET_ROOT_TABLE_SELECTOR, 0x142 LOAD_ROOT_TABLE;
+  ;; Ounce UNVERIFIED on retail hardware).
+  (defmethod-mx :3d set-root-table-selector (ch v i last)
+    (mx-root-select ch 0 v))
+  (defmethod-mx :3d load-root-table (ch v i last)
+    (mx-root-load ch 0 v))))
 
 (defun mx-derive-constants (ch gfx)
   "the abstract state's constant buffers from channel CH's bindings"

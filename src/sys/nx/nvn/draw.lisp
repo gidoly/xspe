@@ -239,6 +239,30 @@
           (dotimes (k 4) (nvn-emit-word cb 0)))))
   nil)
 
+(defun nvn-emit-comp-c0-rec (cb)
+  "on GA10F, emit a +NVN-IND-C0-REC+ control record when CB has an Ounce 0xC9 kind-1 c[0] record (UNVERIFIED)"
+  (declare (type (unsigned-byte 64) cb) (ignorable cb))
+  (mx-model-case
+   (:ga10f
+    (if (= (nvn-comp-c0-byte cb 0) 1)
+        (let ((rec-gpu (nvn-scratch-alloc 256))
+              (dst-gpu (nvn-scratch-alloc #x900)))
+          (declare (type (unsigned-byte 64) rec-gpu dst-gpu))
+          (dotimes (w 5)
+            (let* ((b0 (the (unsigned-byte 32) (nvn-comp-c0-byte cb (+ (* 4 w) 0))))
+                   (b1 (the (unsigned-byte 32) (nvn-comp-c0-byte cb (+ (* 4 w) 1))))
+                   (b2 (the (unsigned-byte 32) (nvn-comp-c0-byte cb (+ (* 4 w) 2))))
+                   (b3 (the (unsigned-byte 32) (nvn-comp-c0-byte cb (+ (* 4 w) 3)))))
+              (declare (type (unsigned-byte 32) b0 b1 b2 b3))
+              (mx-write32 (+ rec-gpu (* 4 w))
+                          (logior b0 (ash b1 8) (ash b2 16) (ash b3 24)))))
+          (setq *nvn-c0-active* 1)
+          (nvn-ctl-write-ind cb +nvn-ind-c0-rec+ 1 0 rec-gpu dst-gpu 0 0 0))
+        (when (= *nvn-c0-active* 1)
+          (nvn-ctl-write-ind cb +nvn-ind-c0-rec+ 0 0 0 0 0 0 0))))
+   (t nil))
+  nil)
+
 (defun nvn-cmd-dispatch-compute (cb gx gy gz)
   "build a Maxwell/Ampere compute QMD in scratch memory, update bank 0 grid/UBOs, and emit SEND_PCAS_A + SCHEDULE"
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) gx gy gz))
@@ -258,6 +282,7 @@
             (nvn-emit-word cb gz)
             (nvn-emit-word cb 0)
             (nvn-emit-comp-ubo-words cb)
+            (nvn-emit-comp-c0-rec cb)
             (mx-model-case
              (:ga10f nil)
              (t
@@ -289,5 +314,6 @@
             (nvn-emit-bank-select cb +nvn-stage-compute+ 0 #x210)
             (nvn-emit-inc cb +nvn-sub-3d+ (mxr :3d load-constant-buffer 0) 20)
             (nvn-emit-comp-ubo-words cb)
+            (nvn-emit-comp-c0-rec cb)
             (nvn-ctl-write-ind cb +nvn-ind-compute+ 0 0 ind qmd code 1 0)))))
   nil)

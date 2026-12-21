@@ -203,6 +203,7 @@
   (declare (type (unsigned-byte 32) m))
   (and (>= m #x80) (< m (mxr :3d call-mme-macro)) (/= m (mxr :3d draw-inline-index4x8))
        (/= m (mxr :3d draw-inline-index)) (/= m (mxr :3d draw-inline-index2x16))
+       (mx-model-case (:ga10f (/= m (mxr :3d load-root-table))) (t t))
        (not (and (>= m (mxr :3d load-constant-buffer 0)) (<= m (mxr :3d load-constant-buffer 15))))))
 
 (defun mx-3d-method (ch m v last)
