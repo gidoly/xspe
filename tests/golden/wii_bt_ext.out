@@ -1,0 +1,6 @@
+ext-attach: n 16 rpt 20 flags 02 bat C8
+ext-id: init 3 n 31 rpt 21 se 50 id 00/00/A4/20/00/00
+ir-reg: n 31 rpt 21 se 00 val 08
+nunchuk-37: n 31 rpt 37 btns 0800 ext C0/40/80/80/B3/01
+bt-ext-done: close 0 unknown 0 unmapped 0
+[exit 0]

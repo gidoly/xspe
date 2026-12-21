@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Loaded after ios_fs.lisp and before hollywood.lisp (package :sys.gc).
-;;;; Status: UNVERIFIED against live Wii titles (exercised by tests/sys/wii/bt.lisp).
+;;;; Status: UNVERIFIED against live Wii titles (exercised by tests/sys/wii/bt.lisp, bt_ext.lisp).
 ;;;; Provides:
 ;;;;   - USBV0 ioctlv 0 (CTRLMSG -> HCI command), 1 (BLKMSG EP 0x02 OUT / 0x82 IN ACL),
 ;;;;     2 (INTRMSG EP 0x81 -> HCI event ring or deferred +IPC-PENDING+)
@@ -27,7 +27,7 @@
 
 (declaim (type (simple-array u8 (1024)) *bt-evt-buf* *bt-acl-q*)
          (type (simple-array u8 (16)) *bt-evt-len* *bt-acl-len*)
-         (type (simple-array u8 (64)) *bt-tmp* *bt-acl-tmp*)
+         (type (simple-array u8 (64)) *bt-tmp* *bt-acl-tmp* *wm-ir-regs*)
          (type (simple-array u8 (6144)) *wm-eeprom*)
          (type u32 *bt-evt-head* *bt-evt-tail* *bt-evt-count*
                *bt-intr-req-pa* *bt-intr-out-pa* *bt-intr-out-len*
@@ -36,7 +36,8 @@
          (type u16 *bt-ctrl-scid* *bt-intr-scid* *wm-buttons*)
          (type u8 *bt-intr-pending* *bt-acl-pending* *bt-connected*
                *bt-l2cap-ident* *wm-rumble* *wm-leds* *wm-cont*
-               *wm-mode* *wm-ir-en* *wm-spk-en*))
+               *wm-mode* *wm-ir-en* *wm-spk-en*
+               *wm-ext-type* *wm-ext-init* *wm-ext-sx* *wm-ext-sy* *wm-ext-cz*))
 
 (defparameter *bt-evt-buf* (make-array 1024 :element-type 'u8 :initial-element 0))
 (defparameter *bt-evt-len* (make-array 16 :element-type 'u8 :initial-element 0))
@@ -70,6 +71,12 @@
 (defparameter *wm-ir-en* 0)
 (defparameter *wm-spk-en* 0)
 (defparameter *wm-buttons* 0)
+(defparameter *wm-ext-type* 0)
+(defparameter *wm-ext-init* 0)
+(defparameter *wm-ext-sx* #x80)
+(defparameter *wm-ext-sy* #x80)
+(defparameter *wm-ext-cz* #x03)
+(defparameter *wm-ir-regs* (make-array 64 :element-type 'u8 :initial-element 0))
 
 (defun bt-init-wm-eeprom ()
   "populate virtual Wiimote EEPROM with valid accel calibration blocks at 0x0016 and 0x0020"
@@ -95,7 +102,8 @@
   "reset L2CAP channels and Wiimote HID session state"
   (setq *bt-ctrl-scid* 0 *bt-intr-scid* 0 *bt-l2cap-ident* 1
         *wm-rumble* 0 *wm-leds* 0 *wm-cont* 0 *wm-mode* #x30
-        *wm-ir-en* 0 *wm-spk-en* 0 *wm-buttons* 0)
+        *wm-ir-en* 0 *wm-spk-en* 0 *wm-buttons* 0
+        *wm-ext-init* 0)
   nil)
 
 (defun ios-bt-reset ()
@@ -104,8 +112,12 @@
         *bt-intr-pending* 0 *bt-intr-req-pa* 0 *bt-intr-out-pa* 0 *bt-intr-out-len* 0
         *bt-acl-head* 0 *bt-acl-tail* 0 *bt-acl-count* 0
         *bt-acl-pending* 0 *bt-acl-pend-req* 0 *bt-acl-pend-pa* 0 *bt-acl-pend-max* 0
-        *bt-connected* 0)
+        *bt-connected* 0
+        *wm-ext-type* 0 *wm-ext-init* 0
+        *wm-ext-sx* #x80 *wm-ext-sy* #x80 *wm-ext-cz* #x03)
   (bt-reset-wm-link)
+  (dotimes (i 64)
+    (setf (aref *wm-ir-regs* i) 0))
   (dotimes (i 16)
     (setf (aref *bt-evt-len* i) 0
           (aref *bt-acl-len* i) 0))
@@ -442,7 +454,7 @@
   nil)
 
 (defun bt-send-status ()
-  "enqueue Wiimote 0x20 Status Information Report (LEDs, battery 0xC8)"
+  "enqueue Wiimote 0x20 Status Information Report (LEDs, speaker, ext flag, battery 0xC8)"
   (let ((cid (bt-wm-intr-cid)))
     (declare (type u16 cid))
     (when (/= cid 0)
@@ -451,12 +463,56 @@
             (aref *bt-acl-tmp* 10) (logand (ash *wm-buttons* -8) #xFF)
             (aref *bt-acl-tmp* 11) (logand *wm-buttons* #xFF)
             (aref *bt-acl-tmp* 12) (logior (logand *wm-leds* #xF0)
-                                           (if (/= *wm-spk-en* 0) #x04 0))
+                                           (if (/= *wm-spk-en* 0) #x04 0)
+                                           (if (/= *wm-ext-type* 0) #x02 0))
             (aref *bt-acl-tmp* 13) 0
             (aref *bt-acl-tmp* 14) 0
             (aref *bt-acl-tmp* 15) #xC8)
       (bt-acl-send-l2cap cid 8)))
   nil)
+
+(defun ios-bt-set-extension (ext-type)
+  "attach/detach Wiimote extension (0=none, 1=Nunchuk) and emit 0x20 status report"
+  (declare (type u8 ext-type))
+  (setq *wm-ext-type* ext-type
+        *wm-ext-init* 0)
+  (bt-send-status)
+  (ios-bt-notify-acl)
+  nil)
+
+(defun ios-bt-set-nunchuk (sx sy cz)
+  "set virtual Nunchuk analog stick (SX, SY) and active-low buttons (CZ: bit0=Z, bit1=C)"
+  (declare (type u8 sx sy cz))
+  (setq *wm-ext-sx* sx
+        *wm-ext-sy* sy
+        *wm-ext-cz* (logand cz #x03))
+  nil)
+
+(defun bt-write-nunchuk-ext (off)
+  "write 6-byte unencrypted Nunchuk payload into *BT-ACL-TMP* at OFF"
+  (declare (type u32 off))
+  (setf (aref *bt-acl-tmp* (+ off 0)) *wm-ext-sx*
+        (aref *bt-acl-tmp* (+ off 1)) *wm-ext-sy*
+        (aref *bt-acl-tmp* (+ off 2)) #x80
+        (aref *bt-acl-tmp* (+ off 3)) #x80
+        (aref *bt-acl-tmp* (+ off 4)) #xB3
+        (aref *bt-acl-tmp* (+ off 5)) (logand *wm-ext-cz* #x03))
+  nil)
+
+(defun bt-nunchuk-reg-read (roff)
+  "read one byte from Nunchuk register offset ROFF (0x00..0xFF)"
+  (declare (type u8 roff))
+  (cond
+    ((= roff #xFA) #x00) ((= roff #xFB) #x00)
+    ((= roff #xFC) #xA4) ((= roff #xFD) #x20)
+    ((= roff #xFE) #x00) ((= roff #xFF) #x00)
+    ;; Calibration block 0x20..0x2F: 0G=(80,80,80,00) 1G=(B3,B3,B3,00) stick=(E0,20,80,E0,20,80)
+    ((= roff #x20) #x80) ((= roff #x21) #x80) ((= roff #x22) #x80) ((= roff #x23) #x00)
+    ((= roff #x24) #xB3) ((= roff #x25) #xB3) ((= roff #x26) #xB3) ((= roff #x27) #x00)
+    ((= roff #x28) #xE0) ((= roff #x29) #x20) ((= roff #x2A) #x80)
+    ((= roff #x2B) #xE0) ((= roff #x2C) #x20) ((= roff #x2D) #x80)
+    ((= roff #x2E) #xEE) ((= roff #x2F) #x43)
+    (t 0)))
 
 (defun bt-push-input-report-raw (buttons)
   "enqueue a Wiimote HID input report for the active *WM-MODE* with core BUTTONS"
@@ -478,7 +534,9 @@
         ((= mode #x31)
          (setf (aref *bt-acl-tmp* 12) #x80 (aref *bt-acl-tmp* 13) #x80 (aref *bt-acl-tmp* 14) #x9A)
          (setq plen 7))
-        ((= mode #x32) (setq plen 12))
+        ((= mode #x32)
+         (when (= *wm-ext-type* 1) (bt-write-nunchuk-ext 12))
+         (setq plen 12))
         ((= mode #x33)
          (setf (aref *bt-acl-tmp* 12) #x80 (aref *bt-acl-tmp* 13) #x80 (aref *bt-acl-tmp* 14) #x9A)
          (dotimes (i 12) (setf (aref *bt-acl-tmp* (+ 15 i)) #xFF))
@@ -486,6 +544,7 @@
         ((= mode #x34) (setq plen 23))
         ((= mode #x35)
          (setf (aref *bt-acl-tmp* 12) #x80 (aref *bt-acl-tmp* 13) #x80 (aref *bt-acl-tmp* 14) #x9A)
+         (when (= *wm-ext-type* 1) (bt-write-nunchuk-ext 15))
          (setq plen 23))
         ((= mode #x36)
          (dotimes (i 10) (setf (aref *bt-acl-tmp* (+ 12 i)) #xFF))
@@ -493,6 +552,7 @@
         ((= mode #x37)
          (setf (aref *bt-acl-tmp* 12) #x80 (aref *bt-acl-tmp* 13) #x80 (aref *bt-acl-tmp* 14) #x9A)
          (dotimes (i 10) (setf (aref *bt-acl-tmp* (+ 15 i)) #xFF))
+         (when (= *wm-ext-type* 1) (bt-write-nunchuk-ext 25))
          (setq plen 23))
         (t (setq plen 4)))
       (bt-acl-send-l2cap cid plen)))
@@ -514,7 +574,7 @@
         (rem size))
     (declare (type u16 cid) (type u8 is-reg) (type u32 cur rem))
     (when (and (/= cid 0) (> rem 0))
-      (if (and (= is-reg 1) (>= addr #xA40000) (< addr #xA50000))
+      (if (and (= is-reg 1) (>= addr #xA40000) (< addr #xA50000) (= *wm-ext-type* 0))
           ;; Unattached extension registers: return 0xFF with error 7
           (let ((chunk (if (> rem 16) 16 rem)))
             (declare (type u32 chunk))
@@ -529,7 +589,7 @@
             (dotimes (i chunk)
               (setf (aref *bt-acl-tmp* (+ 15 i)) #xFF))
             (bt-acl-send-l2cap cid 23))
-          ;; EEPROM or speaker/IR registers: chunked 16-byte 0x21 replies
+          ;; EEPROM or speaker/IR/extension registers: chunked 16-byte 0x21 replies
           (dotimes (iter 16)
             (declare (ignore iter))
             (when (and (> rem 0) (< *bt-acl-count* +bt-acl-slots+))
@@ -547,9 +607,15 @@
                   (let ((off (+ cur i)))
                     (declare (type u32 off))
                     (setf (aref *bt-acl-tmp* (+ 15 i))
-                          (if (and (= is-reg 0) (< off +wm-eeprom-size+))
-                              (aref *wm-eeprom* off)
-                              0))))
+                          (cond
+                            ((and (= is-reg 0) (< off +wm-eeprom-size+))
+                             (aref *wm-eeprom* off))
+                            ((and (= is-reg 1) (>= off #xB00000) (< off #xB00040))
+                             (aref *wm-ir-regs* (- off #xB00000)))
+                            ((and (= is-reg 1) (>= off #xA40000) (< off #xA50000)
+                                  (= *wm-ext-type* 1))
+                             (bt-nunchuk-reg-read (logand off #xFF)))
+                            (t 0)))))
                 (bt-acl-send-l2cap cid 23)
                 (setq cur (+ cur chunk)
                       rem (- rem chunk))))))))
@@ -593,14 +659,30 @@
                                    (gc-read8 (+ pay-pa 5))))
                      (sz (gc-read8 (+ pay-pa 6))))
                  (declare (type u32 addr) (type u8 sz))
-                 (when (= (logand b2 #x04) 0)
-                   (let ((n (if (> sz 16) 16 sz)))
-                     (declare (type u32 n))
-                     (dotimes (i n)
-                       (when (and (< (+ addr i) +wm-eeprom-size+)
-                                  (< (+ 7 i) pay-len))
-                         (setf (aref *wm-eeprom* (+ addr i))
-                               (gc-read8 (+ pay-pa 7 i)))))))))
+                 (let ((n (if (> sz 16) 16 sz)))
+                   (declare (type u32 n))
+                   (if (= (logand b2 #x04) 0)
+                       (dotimes (i n)
+                         (when (and (< (+ addr i) +wm-eeprom-size+)
+                                    (< (+ 7 i) pay-len))
+                           (setf (aref *wm-eeprom* (+ addr i))
+                                 (gc-read8 (+ pay-pa 7 i)))))
+                       (dotimes (i n)
+                         (when (< (+ 7 i) pay-len)
+                           (let ((off (+ addr i))
+                                 (val (gc-read8 (+ pay-pa 7 i))))
+                             (declare (type u32 off) (type u8 val))
+                             (cond
+                               ((and (>= off #xA40000) (< off #xA50000))
+                                (let ((roff (logand off #xFF)))
+                                  (declare (type u8 roff))
+                                  (when (and (= roff #xF0) (= val #x55))
+                                    (setq *wm-ext-init* (logior *wm-ext-init* 1)))
+                                  (when (and (= roff #xFB) (= val #x00))
+                                    (setq *wm-ext-init* (logior *wm-ext-init* 2)))))
+                               ((and (>= off #xB00000) (< off #xB00040))
+                                (setf (aref *wm-ir-regs* (- off #xB00000)) val))
+                               (t nil)))))))))
              (bt-send-ack #x16 0))
             ((= rpt #x17)               ; Read Memory / Registers
              (when (>= pay-len 8)
