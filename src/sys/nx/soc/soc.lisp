@@ -114,10 +114,19 @@
 (defconstant +iram+ #x40000000)
 (defconstant +iram-size+ #x40000)
 (defconstant +dram+ #x80000000)
+(defconstant +irom+ #x00100000)
+(defconstant +irom-size+ #x18000)
+(defconstant +irom-vec-size+ #x40)
 (defconstant +tzram+ #x7C010000)
 (defconstant +tzram-size+ #x10000)
 (defconstant +frame-us+ 16667)
 (defconstant +sd-overlay-base+ #x4000000000)   ; the SD card's write overlay in the wide space
+
+(declaim (type (simple-array (unsigned-byte 8) (98304)) *soc-irom*)
+         (type u32 *soc-irom-loaded* *soc-strap-opt-a*))
+(defparameter *soc-irom* (make-array 98304 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *soc-irom-loaded* 0)
+(defparameter *soc-strap-opt-a* 0)
 
 (declaim (type tegra-mc *mc*) (type tegra-emc *emc0* *emc1*) (type tegra-dc *dc*) (type tegra-dsi *dsi*)
          (type tegra-se *se*) (type tegra-tsec *tsec*) (type tegra-gpio *gpio*) (type tegra-host1x *host1x*)
@@ -348,6 +357,11 @@
   ;; 12.6.178, 12.4.8)
   (setf (dev-reg *pmc* #x2D4) 1)
   (setf (dev-reg *misc* #x804) (logior (ash 2 16) (ash #x21 8) (ash 1 4)))
+  ;; APB_MISC PP_STRAPPING_OPT_A (008h): read-only hardware strapping value (default 0)
+  (setf (dev-reg *misc* #x008) *soc-strap-opt-a*)
+  ;; clear loaded iROM image on coldboot reset
+  (dotimes (i +irom-size+) (setf (aref *soc-irom* i) 0))
+  (setq *soc-irom-loaded* 0)
   ;; the fuses: FUSE_FUSECTRL starts in STATE_IDLE (4 << 16); SKU_INFO (110h) 83h, the Switch's T210 (ODIN):
   ;; Minerva checks it ([HEKATE] modules/hekate_libsys_minerva, mtc_mc_emc_regs.h SKU_ODIN)
   (setf (dev-reg *fuse* #x000) #x00040000)
@@ -357,6 +371,8 @@
   (setf (dev-reg *fuse* #x1D8) #x204)
   (setq *kfuse-keyaddr* 0 *kfuse-curaddr* 0)
   (dotimes (i 144) (setf (aref *kfuse-keys* i) 0))
+  ;; CAR OSC_CTRL (050h): 5000_0000h (5 << 28), 38.4 MHz Switch T210 crystal
+  (setf (dev-reg *car* #x050) #x50000000)
   ;; the USB clocks the boot ROM leaves (its RCM speaks USB): PLLU_BASE (C0h) enabled, DIVP 1, DIVN 25, DIVM 2
   ;; (480 MHz from 38.4 MHz), and UTMIP_PLL_CFG0 (480h) DIVN 25 (23:16), DIVM 1 (15:8). Horizon's boot
   ;; checks these values and reboots when they differ ([AMS] boot_check_clock.cpp); that the boot ROM sets
@@ -1336,11 +1352,59 @@
           (aref (tse-keys *se*) (+ (* 16 13) i)) (aref *tsec-keys* (+ 4 i))))
   nil)
 
+(defun soc-irom-disabled-p ()
+  "true when SB_CSR.PIROM_DISABLE (6000_C200h bit 4) locks out the internal boot ROM"
+  (logbitp 4 (dev-reg *sb* #x200)))
+
+(defun soc-irom-read32 (off)
+  "read a little-endian word from the loaded T210 iROM at byte offset OFF; 0 when unloaded or disabled"
+  (declare (type u64 off))
+  (if (or (= *soc-irom-loaded* 0) (soc-irom-disabled-p) (> (+ off 3) (- +irom-size+ 1)))
+      0
+      (logior (aref *soc-irom* off)
+              (ash (aref *soc-irom* (+ off 1)) 8)
+              (ash (aref *soc-irom* (+ off 2)) 16)
+              (ash (aref *soc-irom* (+ off 3)) 24))))
+
+(defun soc-load-irom (buf len)
+  "load LEN bytes (1..+IROM-SIZE+) from flat guest/stage address BUF into *SOC-IROM* -> 1 on success, 0 on bad LEN"
+  (declare (type u32 buf len))
+  (if (or (= len 0) (> len +irom-size+))
+      0
+      (progn
+        (dotimes (i len)
+          (setf (aref *soc-irom* i) (mem-read 8 (+ buf i))))
+        (loop for i from len below +irom-size+ do
+          (setf (aref *soc-irom* i) 0))
+        (setq *soc-irom-loaded* 1)
+        1)))
+
+(defun soc-load-fuse-word (off val)
+  "populate cached T210 FUSE register at OFF (100h..3FCh) directly at coldboot, bypassing FUSEBYPASS"
+  (declare (type u32 off val))
+  (when (and (>= off #x100) (< off #x400))
+    (setf (dev-reg *fuse* (logand off #x3FC)) val))
+  nil)
+
+(defun soc-load-fuses (buf len)
+  "load a raw 1024-byte T210 FUSE register image from flat BUF (words 100h..3FCh) -> 1 on success, 0 otherwise"
+  (declare (type u32 buf len))
+  (if (/= len #x400)
+      0
+      (progn
+        (loop for off from #x100 below #x400 by 4 do
+          (setf (dev-reg *fuse* off) (mem-read 32 (+ buf off) :le)))
+        1)))
+
 (defun soc-sbk ()
   "the SE's key slot 14 as the boot ROM leaves it: the SBK, *TSEC-KEYS* words 8-11 (zeros when --keys has no
-   secure_boot_key: a console of its own, whose device and BIS keys tools/emummc derives the same way)"
+   secure_boot_key: a console of its own, whose device and BIS keys tools/emummc derives the same way).
+   Also mirrors the SBK into FUSE_PRIVATE_KEY0..3 (1A4h..1B0h)."
   (dotimes (i 8) (setf (aref (tse-keys *se*) (+ (* 16 14) i)) 0))
-  (dotimes (i 4) (setf (aref (tse-keys *se*) (+ (* 16 14) i)) (aref *tsec-keys* (+ 8 i))))
+  (dotimes (i 4)
+    (let ((w (aref *tsec-keys* (+ 8 i))))
+      (setf (aref (tse-keys *se*) (+ (* 16 14) i)) w
+            (dev-reg *fuse* (+ #x1A4 (* 4 i))) w)))
   nil)
 
 ;; The XUSB complex's windows ([T210TRM] 2.1, Table 1: XUSB_HOST 7009_0000h-7009_9FFFh, XUSB_PADCTL
@@ -1410,7 +1474,15 @@
   (declare (type u64 pa))
   (unless (or (< pa #x50000000) (>= pa #x80000000)) (setq *soc-last-read* pa))
   (let ((w (logand pa (lognot 3))))
-    (cond ((and (>= w +iram+) (< w (+ +iram+ +iram-size+))) (dev-dma-read32 w))
+    (cond ((and (>= w +irom+) (< w (+ +irom+ +irom-size+)))
+           (if (or (= *soc-irom-loaded* 0) (soc-irom-disabled-p))
+               0
+               (soc-irom-read32 (- w +irom+))))
+          ((and (< w +irom-vec-size+) (= *soc-irom-loaded* 1))
+           (if (soc-irom-disabled-p)
+               0
+               (soc-irom-read32 w)))
+          ((and (>= w +iram+) (< w (+ +iram+ +iram-size+))) (dev-dma-read32 w))
           ((and (>= w +tzram+) (< w (+ +tzram+ +tzram-size+)))
            (if (= *soc-ns* 1)
                (progn (setq *soc-tzram-denied* (wrap 32 (+ *soc-tzram-denied* 1))) 0)
@@ -1466,7 +1538,9 @@
   (declare (type u64 pa) (type u32 v mask))
   (soc-note pa v 1)
   (let ((w (logand pa (lognot 3))))
-    (cond ((or (and (>= w +iram+) (< w (+ +iram+ +iram-size+))) (and (>= w +dram+) (< w (+ +dram+ *dram-size*))))
+    (cond ((and (>= w +irom+) (< w (+ +irom+ +irom-size+))) nil)
+          ((and (< w +irom-vec-size+) (= *soc-irom-loaded* 1)) nil)
+          ((or (and (>= w +iram+) (< w (+ +iram+ +iram-size+))) (and (>= w +dram+) (< w (+ +dram+ *dram-size*))))
            (dev-dma-write32 w (dev-merge (dev-dma-read32 w) v mask)))
           ((and (>= w +tzram+) (< w (+ +tzram+ +tzram-size+)))
            (if (= *soc-ns* 1)

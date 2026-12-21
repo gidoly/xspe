@@ -255,7 +255,8 @@
 
 ;;; ---- the machine's boot-direct hooks (src/sys/nx/main.lisp) -----------------------------------------
 
-(defun nx-cpu-direct-reset () (bpmp-reset #x40010000))
+(defun nx-cpu-direct-reset ()
+  (bpmp-reset (if (= *soc-irom-loaded* 1) +irom+ #x40010000)))
 
 (defun nx-run-direct (limit)
   "a frame of the BPMP -> 0 go on, 1 a limit reached, 3 an exception"

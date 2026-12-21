@@ -1,0 +1,15 @@
+ok CAR OSC_CTRL reset value is 0x50000000
+ok PP_STRAPPING_OPT_A default 0 and RO
+ok soc-load-irom returns 1
+ok iROM loaded flag set
+ok iROM 32-bit readback and 0000_0000h vector alias
+ok iROM and vector alias are read-only
+ok nx-cpu-direct-reset starts BPMP at iROM 0010_0000h
+ok BPMP executes iROM code into IRAM
+ok SB_CSR.PIROM_DISABLE gates iROM and vector alias to 0
+ok FUSE coldboot readback before PRIVATEKEYDISABLE
+ok FUSE_PRIVATEKEYDISABLE masks private key readback
+ok soc-reset clears *soc-irom-loaded*
+ok nx_irom_boot: zero unmapped accesses
+nx_irom_boot: all passed
+[exit 0]

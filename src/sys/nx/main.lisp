@@ -43,6 +43,9 @@
 (defparameter *opt-keys* arg-none)
 (declaim (type u32 *opt-emmc*))
 (defparameter *opt-emmc* arg-none)
+(declaim (type u32 *opt-bootrom* *opt-fuse*))
+(defparameter *opt-bootrom* arg-none)
+(defparameter *opt-fuse* arg-none)
 (declaim (type u32 *opt-title-keys* *opt-update* *opt-mod*))
 (defparameter *opt-title-keys* arg-none)
 (defparameter *opt-update* arg-none)
@@ -59,6 +62,8 @@
      (:path "--sd" *opt-sd* "FILE" "the SD card's backing image, raw or Android sparse (img2simg), in SDMMC1's slot; writes last the run")
      (:path "--emmc" *opt-emmc* "FILE|@SECTOR" "the eMMC in SDMMC4: an image laid out as an emuMMC (BOOT0, BOOT1, the user area; its writes refused), or @SECTOR: the SD card's image from that sector (an emuMMC there; writes as the card's)")
      (:path "--keys" *opt-keys* "FILE" "a keys file (name = hex): with tsec_key and tsec_root_key_0N the TSEC answers its keygen firmware (HLE, an open issue)")
+     (:path "--bootrom" *opt-bootrom* "FILE" "T210 internal boot ROM (iROM, up to 96 KiB) mapped at 0010_0000h with vector alias at 0; starts BPMP at 0010_0000h")
+     (:path "--fuse" *opt-fuse* "FILE" "T210 fuse dump (raw 1024-byte image or name = hex text) loaded at coldboot")
      (:number "--watch" *opt-watch* "VA" "say each CPU write to the 64 bytes from virtual VA (#x hex), any process's, with its pc (--log 1; default 0: none)")
      (:number "--watch-pa" *opt-watch-pa* "PA" "say each CPU write to the 64 bytes from physical PA, at any EL (default 0: none)")))
   (t (define-machine-options "IMAGE: a Switch program: an NRO, an NSP or XCI (read in place, with the keys), or an ExeFS folder (main.npdm, main, subsdk*)"
@@ -106,6 +111,9 @@
 ;; the upload buffer may be device memory (ReBAR / UMA).
 (defun machine-upload-write-only-p () t)
 
+(defun machine-image-optional-p ()
+  (build-case (:boot-direct (/= *opt-bootrom* arg-none)) (t nil)))
+
 (defun machine-title-id ()
   (build-case (:boot-direct nil) (t (title-hex *npdm-title* 16))))
 
@@ -124,12 +132,18 @@
    physical addresses"
   (host-wmem-reserve +aspace-bits+)
   (stage-reset)
-  (let* ((p (stage-alloc 4096)) (n (host-arg *opt-image* p 4096))
+  (let* ((p (stage-alloc 4096)) (n (if (= *opt-image* arg-none) 0 (host-arg *opt-image* p 4096)))
          (sd (stage-alloc 4096)) (sdn (if (= *opt-sd* arg-none) 0 (host-arg *opt-sd* sd 4096)))
          (ks (stage-alloc 4096)) (ksn (if (= *opt-keys* arg-none) 0 (host-arg *opt-keys* ks 4096)))
-         (em (stage-alloc 4096)) (emn (if (= *opt-emmc* arg-none) 0 (host-arg *opt-emmc* em 4096))))
-    (declare (type (signed-byte 32) n sdn ksn emn))
-    (cond ((<= n 0) fmt-e-io)
+         (em (stage-alloc 4096)) (emn (if (= *opt-emmc* arg-none) 0 (host-arg *opt-emmc* em 4096)))
+         (rom (stage-alloc 4096)) (romn (if (= *opt-bootrom* arg-none) 0 (host-arg *opt-bootrom* rom 4096)))
+         (fs (stage-alloc 4096)) (fsn (if (= *opt-fuse* arg-none) 0 (host-arg *opt-fuse* fs 4096))))
+    (declare (type (signed-byte 32) n sdn ksn emn romn fsn))
+    (cond ((/= *opt-bootrom* arg-none)
+           (cond ((<= romn 0) fmt-e-io)
+                 ((/= (nx-boot-irom rom romn sd (max sdn 0) ks (max ksn 0) em (max emn 0) fs (max fsn 0)) 0) fmt-e-io)
+                 (t (nx-cpu-direct-reset) fmt-ok)))
+          ((<= n 0) fmt-e-io)
           ((/= (nx-boot-direct p n sd (max sdn 0) ks (max ksn 0) em (max emn 0)) 0) fmt-e-io)
           (t (nx-cpu-direct-reset) fmt-ok))))
 

@@ -4,7 +4,10 @@
 (defpackage :sys.nx.soc
   (:use :cl :core :lib :dev :dev.bus.i2c :dev.bus.spi :dev.io.serial :dev.net.bt :dev.storage.sdcard :dev.storage.sdhci :dev.video.fb :dev.soc.tegra :dev.irq.gic :sys.nx)
   (:export
-    #:+iram+ #:+iram-size+ #:+dram+ #:*soc-us* #:*soc-unmapped* #:*soc-last-unmapped* #:*soc-last-read* #:soc-say-accesses
+    #:+iram+ #:+iram-size+ #:+dram+ #:+irom+ #:+irom-size+ #:+irom-vec-size+
+    #:*soc-irom* #:*soc-irom-loaded* #:*soc-strap-opt-a*
+    #:soc-irom-disabled-p #:soc-load-irom #:soc-load-fuse-word #:soc-load-fuses #:soc-sbk
+    #:*soc-us* #:*soc-unmapped* #:*soc-last-unmapped* #:*soc-last-read* #:soc-say-accesses
     #:*mc* #:*emc0* #:*emc1* #:*dc* #:*dsi* #:*se* #:*tsec* #:*gpio* #:*i2c1* #:*i2c5* #:*spi4* #:*sdmmc1*
     #:*car* #:*tmr* #:*rtc* #:*pmc* #:*misc* #:*gic* #:*flow* #:*sb* #:*sysctr* #:*soc-cpu* #:*soc-ns*
     #:*evp-regs* #:evp-read #:evp-write #:evp-cop-vector
