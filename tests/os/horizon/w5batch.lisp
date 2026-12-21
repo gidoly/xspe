@@ -458,6 +458,8 @@
   (ask qdb "usb:qdb ImportQuirkDevices" 0)
   (request 4 1 '(#x057E2009 0) :a (list (list (+ +buf+ #xC00) 4)))
   (w5-check "usb:qdb HasQuirk -> 1" (list (ask qdb "usb:qdb HasQuirk" 1) (logand (reply32 0) 1)) '(0 1))
+  (request 4 0 '() :a (list (list 0 0)))
+  (w5-check "usb:qdb ImportQuirkDevices null buf0 -> ok" (ask qdb "usb:qdb ImportNull" 0) 0)
   (os.horizon.kernel:handle-close qdb)
   (os.horizon.kernel:handle-close usbd)
   (os.horizon.kernel:handle-close usbds-root))

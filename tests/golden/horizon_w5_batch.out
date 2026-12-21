@@ -261,6 +261,8 @@ ok: usb:ds GetState Configured
 usb:qdb ImportQuirkDevices: 0
 usb:qdb HasQuirk: 0 00000001
 ok: usb:qdb HasQuirk -> 1
+usb:qdb ImportNull: 0
+ok: usb:qdb ImportQuirkDevices null buf0 -> ok
 sm GetServiceHandle bcat:u: 0
 bcat:u CreateBcatService: 0 handles 198022
 bcat RegisterDeliveryTask: 0

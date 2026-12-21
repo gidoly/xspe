@@ -571,7 +571,8 @@
 
 (defipc-command "nn::usb::qdb::IQdbManager" 0 "ImportQuirkDevices"
   :buffers ((buf0 #x5))
-  (let ((n (min (floor buf0-size 4) usb-qdb-max)))
+  (let ((n (if (= buf0 0) 0 (min (floor buf0-size 4) usb-qdb-max))))
+    (declare (type (unsigned-byte 32) n))
     (setq *usb-qdb-count* n)
     (dotimes (i n) (setf (aref *usb-qdb-vidpid* i) (wr32 (+ buf0 (* i 4))))))
   rc-ok)
