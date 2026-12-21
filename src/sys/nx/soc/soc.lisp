@@ -134,7 +134,7 @@
          (type tegra-i2c *i2c1* *i2c2* *i2c3* *i2c4* *i2c5* *i2c6*)
          (type tegra-spi *spi1* *spi2* *spi3* *spi4*)
          (type tegra-sdmmc *sdmmc1* *sdmmc2* *sdmmc3* *sdmmc4*)
-         (type dev *car* *tmr* *rtc* *pmc* *misc* *pinmux* *fuse* *bpcache* *flow* *sb* *sysctr*)
+         (type dev *car* *tmr* *rtc* *pmc* *misc* *pinmux* *fuse* *bpcache* *mselect* *sor1* *dpaux1* *soctherm* *flow* *sb* *sysctr*)
          (type tegra-uart *uarta* *uartb* *uartc* *uartd* *uarte*)
          (type serial-console *cona* *conb* *conc* *cone*) (type bt-hci *bt*) (type tegra-apbdma *apbdma*)
          (type gic *gic*) (type u32 *cpug-rst* *soc-cpu* *soc-ns* *soc-tzram-denied* *soc-tzdram-denied*
@@ -183,6 +183,9 @@
 (defparameter *fuse* (make-dev))
 (defparameter *bpcache* (make-dev))     ; the BPMP's cache controller
 (defparameter *mselect* (make-dev))     ; T210 MSELECT (5006_0000h..5006_0FFFh)
+(defparameter *sor1* (make-dev))        ; T210 SOR1 (5458_0000h..545B_FFFFh)
+(defparameter *dpaux1* (make-dev))      ; T210 DPAUX1 (545C_0000h..545F_FFFFh)
+(defparameter *soctherm* (make-dev))    ; T210 SOCTHERM (700E_2000h..700E_2FFFh)
 (defparameter *gic* (make-gic))
 ;; the master of an access to the APE's window (ape.lisp): 0 the CCPLEX, 1 the ADSP (sys/nx/adsp sets it)
 (declaim (type u32 *ape-master*))
@@ -302,7 +305,7 @@
 (defmacro soc-reset-devices ()
   `(progn ,@(mapcar (lambda (d) `(dev-reset ,d))
                     '(*mc* *emc0* *emc1* *dc* *dsi* *tsec*
-                      *car* *tmr* *rtc* *pmc* *misc* *pinmux* *fuse* *bpcache* *mselect* *flow* *sb* *sysctr*))))
+                      *car* *tmr* *rtc* *pmc* *misc* *pinmux* *fuse* *bpcache* *mselect* *sor1* *dpaux1* *soctherm* *flow* *sb* *sysctr*))))
 
 (defun soc-reset-core ()
   "reset SoC devices, buses, and timers without clearing the loaded iROM image"
@@ -390,6 +393,9 @@
   ;; PLLX_HW_CTRL_CFG (548h) SWCTL (0) set; CLK_SOURCE_DVFS_REF and _SOC (62Ch, 630h) D000_0000h
   (setf (dev-reg *car* #x2F4) 1 (dev-reg *car* #x518) 8 (dev-reg *car* #x548) 1
         (dev-reg *car* #x62C) #xD0000000 (dev-reg *car* #x630) #xD0000000)
+  ;; SOCTHERM (700E_2000h): SENSOR_TEMP1 (088h) and SENSOR_TEMP2 (08Ch) reset to 0460_0460h (UNVERIFIED live boot)
+  (setf (dev-reg *soctherm* #x088) #x04600460
+        (dev-reg *soctherm* #x08C) #x04600460)
   (setf *soc-us* 0 *soc-next-frame* +frame-us+ *soc-unmapped* 0 *soc-last-unmapped* 0
         *tmr-irq* 0 *soc-tmr-lines* 0)
   (dotimes (i 10) (setf (aref *tmr-ptv* i) 0 (aref *tmr-cnt* i) 0))
@@ -692,12 +698,12 @@
 (defun car-read (off)
   "a PLL's BASE with its LOCK while it is enabled; a SET or CLR register reads as the register it acts on"
   (declare (type u32 off))
-  (if (or (= off #x450) (= off #x454))
+  (if (or (= off #x340) (= off #x344) (= off #x450) (= off #x454))
       *cpug-rst*
       (let* ((sc (car-set-clr off))
              (v (dev-read *car* (if (= sc #xFFFF) off (ldb (byte 16 0) sc)))))
         (cond ((and (or (= off #x80) (= off #x90) (= off #xA0) (= off #xB0) (= off #xC0) (= off #xD0) (= off #xE0) (= off #xE8)
-                        (= off #x5A4) (= off #x5E8))
+                        (= off #x4B8) (= off #x4E8) (= off #x4FC) (= off #x590) (= off #x5A4) (= off #x5E8) (= off #x67C))
                     (logbitp 30 v))
                (logior v (ash 1 27)))
               ;; PLLE_MISC (ECh) bit 11 is PLLE_LOCK when PLLE_BASE (E8h) is enabled ([T210TRM] 5.2.35)
@@ -713,6 +719,7 @@
         ((= off #x328) #x10014) ((= off #x32C) #x0014) ((= off #x330) #x10018) ((= off #x334) #x0018)
         ((= off #x430) #x10358) ((= off #x434) #x0358) ((= off #x438) #x1035C) ((= off #x43C) #x035C)
         ((= off #x440) #x10360) ((= off #x444) #x0360) ((= off #x448) #x10364) ((= off #x44C) #x0364)
+        ((= off #x470) #x1004C) ((= off #x474) #x004C)
         ((= off #x284) #x10280) ((= off #x288) #x0280) ((= off #x290) #x1028C) ((= off #x294) #x028C)
         ((= off #x29C) #x10298) ((= off #x2A0) #x0298) ((= off #x2A8) #x102A4) ((= off #x2AC) #x02A4)
         (t #xFFFF)))
@@ -720,8 +727,17 @@
 (defun car-write (off v mask)
   (declare (type u32 off v mask))
   (let ((sc (car-set-clr off)))
-    (cond ((= off #x450) (setq *cpug-rst* (logior *cpug-rst* (logand v mask))))
-          ((= off #x454)
+    (cond ((= off #x058)
+           (let ((w (dev-merge (dev-reg *car* #x058) v mask)))
+             (if (logbitp 31 w)
+                 (let ((win (logand w #xF)))
+                   (setf (dev-reg *car* #x05C) (logand (ash (* 38400000 (+ win 1)) -15) #xFFFF)
+                         (dev-reg *car* #x058) (logand w #x7FFFFFFF)))
+                 (setf (dev-reg *car* #x058) w))))
+          ((= off #x05C) nil)
+          ((or (= off #x340) (= off #x450))
+           (setq *cpug-rst* (logior *cpug-rst* (logand v mask))))
+          ((or (= off #x344) (= off #x454))
            (let ((was (logior (soc-cpu-running 0) (ash (soc-cpu-running 1) 1) (ash (soc-cpu-running 2) 2)
                               (ash (soc-cpu-running 3) 3))))
              (setq *cpug-rst* (logand *cpug-rst* (wrap 32 (lognot (logand v mask)))))
@@ -1563,6 +1579,61 @@
         (t (dev-store *mselect* off v mask)))
   nil)
 
+(defun sor1-read (off)
+  "T210 SOR1 (5458_0000h..545B_FFFFh): display serial output resource 1 (UNVERIFIED live boot)"
+  (declare (type u32 off))
+  (dev-read *sor1* off))
+
+(defun sor1-write (off v mask)
+  "T210 SOR1 write: SOR_PWR (550h) and SOR_LANE_SEQ_CTL (554h) self-clear SETTING_NEW (bit 31); HDCP BKSV (7A0h/7A4h/870h/874h) and DP_SPARE0 (590h) R/W (UNVERIFIED live boot)"
+  (declare (type u32 off v mask))
+  (cond ((or (= off #x550) (= off #x554))
+         (setf (dev-reg *sor1* off) (logand (dev-merge (dev-reg *sor1* off) v mask) #x7FFFFFFF)))
+        (t (dev-store *sor1* off v mask)))
+  nil)
+
+(defun dpaux1-read (off)
+  "T210 DPAUX1 (545C_0000h..545F_FFFFh): DP_AUXSTAT (03Ch) reports idle 0 (UNVERIFIED live boot)"
+  (declare (type u32 off))
+  (if (= off #x03C) 0 (dev-read *dpaux1* off)))
+
+(defun dpaux1-write (off v mask)
+  "T210 DPAUX1 write: DP_AUXCTL (038h) self-clears TRANSACTREQ (bit 8); DP_AUXSTAT (03Ch) RO; INTR_AUX (058h) W1C (UNVERIFIED live boot)"
+  (declare (type u32 off v mask))
+  (cond ((= off #x038)
+         (setf (dev-reg *dpaux1* #x038) (logand (dev-merge (dev-reg *dpaux1* #x038) v mask) #xFFFFFEFF)))
+        ((= off #x03C) nil)
+        ((= off #x058) (dev-w1c *dpaux1* #x058 v mask))
+        (t (dev-store *dpaux1* off v mask)))
+  nil)
+
+(defun soctherm-status-p (off)
+  "true if OFF is one of TSENSOR_STATUS0/1 (00Ch/010h, 02Ch/030h, 04Ch/050h, 06Ch/070h)"
+  (declare (type u32 off))
+  (or (= off #x00C) (= off #x010)
+      (= off #x02C) (= off #x030)
+      (= off #x04C) (= off #x050)
+      (= off #x06C) (= off #x070)))
+
+(defun soctherm-read (off)
+  "T210 SOCTHERM (700E_2000h..700E_2FFFh): TSENSOR_STATUS0/1 VALID (bit 31) when CONFIG0.STOP (bit 0) is 0 (UNVERIFIED live boot)"
+  (declare (type u32 off))
+  (if (soctherm-status-p off)
+      (let ((v (dev-read *soctherm* off))
+            (cfg (dev-read *soctherm* (logand off #x60))))
+        (if (logbitp 0 cfg)
+            (logand v #x7FFFFFFF)
+            (logior v #x80000000)))
+      (dev-read *soctherm* off)))
+
+(defun soctherm-write (off v mask)
+  "T210 SOCTHERM write: SENSOR_TEMP1/2 (088h/08Ch) and TSENSOR_STATUS0/1 RO; THERMCTL_INTR_STATUS (0E0h) W1C; THERMCTL_INTR_ENABLE (0E4h) R/W (UNVERIFIED live boot)"
+  (declare (type u32 off v mask))
+  (cond ((or (= off #x088) (= off #x08C) (soctherm-status-p off)) nil)
+        ((= off #x0E0) (dev-w1c *soctherm* #x0E0 v mask))
+        (t (dev-store *soctherm* off v mask)))
+  nil)
+
 ;; the last 64 device accesses (a repeat of the last one not counted): physical address, value, 1 a write;
 ;; for the reports of a payload gone wrong (SOC-SAY-ACCESSES)
 (declaim (type (simple-array (unsigned-byte 32) (192)) *soc-ring*) (type u32 *soc-ring-n*))
@@ -1761,6 +1832,8 @@
           ((and (>= w #x54480000) (< w #x54490000)) (soc-media-read 2 (logand w #xFFFF)))
           ((and (>= w #x544C0000) (< w #x544D0000)) (soc-media-read 3 (logand w #xFFFF)))
           ((and (>= w #x54500000) (< w #x54540000)) (ttsec-read *tsec* (logand w #x3FFFF)))
+          ((and (>= w #x54580000) (< w #x545C0000)) (sor1-read (logand w #x3FFFF)))
+          ((and (>= w #x545C0000) (< w #x54600000)) (dpaux1-read (logand w #x3FFFF)))
           ((and (>= w #x60004000) (< w #x60004600)) (lic-read (logand w #xFFF)))
           ((and (>= w #x60005000) (< w #x60006000)) (tmr-read (logand w #xFFF)))
           ((and (>= w #x60006000) (< w #x60007000)) (car-read (logand w #xFFF)))
@@ -1777,6 +1850,7 @@
           ((and (>= w #x7000D400) (< w #x7000DC00)) (soc-spi-read w))
           ((and (>= w #x7000E000) (< w #x7000E400)) (rtc-read (logand w #x3FF)))
           ((and (>= w #x7000E400) (< w #x7000F000)) (pmc-read (- w #x7000E400)))
+          ((and (>= w #x700E2000) (< w #x700E3000)) (soctherm-read (logand w #xFFF)))
           ((and (>= w #x700F0000) (< w #x700F1000)) (sysctr-read (logand w #xFFF)))
           ((and (>= w #x7000F800) (< w #x7000FC00)) (fuse-read (logand w #x3FF)))
           ((and (>= w #x7000FC00) (< w #x70010000)) (kfuse-read (logand w #x3FF)))
@@ -1832,6 +1906,8 @@
            (let ((n (ttsec-answered *tsec*)))
              (ttsec-write *tsec* (logand w #x3FFFF) v mask)
              (unless (= n (ttsec-answered *tsec*)) (soc-tsec-keys))))
+          ((and (>= w #x54580000) (< w #x545C0000)) (sor1-write (logand w #x3FFFF) v mask))
+          ((and (>= w #x545C0000) (< w #x54600000)) (dpaux1-write (logand w #x3FFFF) v mask))
           ((and (>= w #x60004000) (< w #x60004600)) (lic-write (logand w #xFFF) v mask))
           ((and (>= w #x60005000) (< w #x60006000)) (tmr-write (logand w #xFFF) v mask))
           ((and (>= w #x60006000) (< w #x60007000)) (car-write (logand w #xFFF) v mask))
@@ -1852,6 +1928,7 @@
           ((and (>= w #x7000D400) (< w #x7000DC00)) (soc-spi-write w v mask))
           ((and (>= w #x7000E000) (< w #x7000E400)) (rtc-write (logand w #x3FF) v mask))
           ((and (>= w #x7000E400) (< w #x7000F000)) (pmc-write (- w #x7000E400) v mask))
+          ((and (>= w #x700E2000) (< w #x700E3000)) (soctherm-write (logand w #xFFF) v mask))
           ((and (>= w #x700F0000) (< w #x700F1000)) (sysctr-write (logand w #xFFF) v mask))
           ((and (>= w #x7000F800) (< w #x7000FC00)) (fuse-write (logand w #x3FF) v mask))
           ((and (>= w #x7000FC00) (< w #x70010000)) (kfuse-write (logand w #x3FF) v mask))

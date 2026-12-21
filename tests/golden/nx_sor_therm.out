@@ -1,0 +1,22 @@
+ok CAR OSC_FREQ_DET win=0 self-clears TRIG and computes status #x0493
+ok CAR OSC_FREQ_DET win=1 self-clears TRIG and computes status #x0927
+ok CAR OSC_FREQ_DET non-trig write and STATUS RO
+ok CAR PLLD2_BASE LOCK follows ENABLE
+ok CAR PLLC2_BASE LOCK follows ENABLE
+ok CAR PLLC3_BASE LOCK follows ENABLE
+ok CAR PLLDP_BASE LOCK follows ENABLE
+ok CAR PLLA1_BASE LOCK follows ENABLE
+ok CAR RST_CPU_CMPLX_SET/CLR legacy alias matches RST_CPUG_CMPLX
+ok CAR CLK_CPUG_CMPLX_SET/CLR mirror targets CLK_CPU_CMPLX
+ok SOR1 SOR_PWR and SOR_LANE_SEQ_CTL self-clear SETTING_NEW
+ok SOR1 DP_SPARE0 and HDCP BKSV registers R/W
+ok DPAUX1 DP_AUXCTL self-clears TRANSACTREQ bit 8
+ok DPAUX1 DP_AUXSTAT reports idle 0
+ok DPAUX1 INTR_AUX is W1C
+ok SOCTHERM SENSOR_TEMP1/2 reset to #x04600460 and ignore writes
+ok SOCTHERM TSENSOR_STATUS0/1 VALID=1 at reset and RO
+ok SOCTHERM TSENSOR_STATUS0/1 VALID clears on CONFIG0.STOP=1 and restores on 0
+ok SOCTHERM THERMCTL_INTR_STATUS W1C and THERMCTL_INTR_ENABLE R/W
+ok Slice 10 unmapped count is 0
+nx_sor_therm: all passed
+[exit 0]
