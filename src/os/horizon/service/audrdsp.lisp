@@ -134,6 +134,7 @@
 (defconstant ard-param-updating 1)
 (defconstant ard-param-updated 2)
 (defconstant ard-fx-bq #x4000)           ; the first biquad state of the effects, past the voice channels' (#x2000 * 2)
+(defconstant ard-dest-bq #x7000)         ; the first biquad state of the splitter destinations, past the effects' (#x4000 + #x3000)
 (defconstant ard-look-max #x100000)      ; the light limiters' look-ahead samples, all renderers together
 (defconstant ard-lines-max #x200000)     ; the delays' and the reverbs' line samples, all renderers together
 
@@ -181,9 +182,10 @@
 (ard-table u16 8192 *ac-adpcm-header*)
 (ard-table s16 8192 *ac-yn0* *ac-yn1*)
 (ard-table s16 65536 *ac-history*)
-;; then the biquad filter effects' states, from ARD-FX-BQ by effect * 6 + channel
-(ard-table double-float 28672 *ac-bq-x1* *ac-bq-x2* *ac-bq-y1* *ac-bq-y2*)
-(ard-table s64 28672 *ac-bq-s0* *ac-bq-s1*)
+;; then the biquad filter effects' states, from ARD-FX-BQ by effect * 6 + channel, and the splitter destinations'
+;; biquad states, from ARD-DEST-BQ by destination * 2 + filter
+(ard-table double-float 61440 *ac-bq-x1* *ac-bq-x2* *ac-bq-y1* *ac-bq-y2*)
+(ard-table s64 61440 *ac-bq-s0* *ac-bq-s1*)
 ;; each mix, by slot * 0x101 + its id: in use, volume, buffers, destination mix and splitter, its distance from
 ;; the final mix this frame (-1: not mixed), its first buffer, and its matrix (by mix * 576 + buffer * 24 + out)
 (ard-table u8 2056 *am-in-use*)
@@ -304,10 +306,13 @@
 (ard-table u32 16384 *ad-mix*)
 (ard-table s32 16384 *ad-next*)
 (ard-table u8 16384 *ad-in-use* *ad-need*)
-;; a frame's work: the mix buffers, then one for each channel of the voice it plays ((0x400 + 6) x 1024), the
-;; decoded samples of a voice channel, the mixes in their order, the mix sort's search and each mix's state in it,
-;; then the edges of the one it searches
-(ard-table single-float 1054720 *ard-buf*)
+(ard-table u8 32768 *ad-bq-on* *ad-bq-was-on*)  ; its two biquads (REV12+), by destination * 2 + filter
+(ard-table single-float 98304 *ad-bq-b*)        ; their b, by destination * 6 + filter * 3, and a, by destination * 4
+(ard-table single-float 65536 *ad-bq-a*)        ; + filter * 2: the feedback ones added, Q14 over 16384 before REV15
+;; a frame's work: the mix buffers, then one for each channel of the voice it plays plus one scratch buffer for a
+;; splitter destination's biquads ((0x400 + 6 + 1) x 1024), the decoded samples of a voice channel, the mixes in their
+;; order, the mix sort's search and each mix's state in it, then the edges of the one it searches
+(ard-table single-float 1055744 *ard-buf*)
 (ard-table s16 16392 *ard-temp*)
 (ard-table u32 257 *ard-order*)
 (ard-table u32 66306 *ard-stack*)
@@ -392,8 +397,22 @@
           (declare (type u32 d))
           (setf (aref *ad-mix* d) ard-unused-mix (aref *ad-next* d) -1 (aref *ad-in-use* d) 0 (aref *ad-need* d) 0)
           (dotimes (j ard-outs)
-            (setf (aref *ad-vol* (+ (* d ard-outs) j)) 0.0 (aref *ad-prev* (+ (* d ard-outs) j)) 0.0)))))
+            (setf (aref *ad-vol* (+ (* d ard-outs) j)) 0.0 (aref *ad-prev* (+ (* d ard-outs) j)) 0.0))
+          (ard-dest-bq-zero d))))
     k))
+
+(defun ard-dest-bq-zero (d)
+  "the biquad parameters and states of destination D zero"
+  (declare (type u32 d))
+  (dotimes (f 2)
+    (let ((b (+ ard-dest-bq (* d 2) f)))
+      (declare (type u32 b))
+      (setf (aref *ad-bq-on* (+ (* d 2) f)) 0 (aref *ad-bq-was-on* (+ (* d 2) f)) 0
+            (aref *ac-bq-x1* b) 0d0 (aref *ac-bq-x2* b) 0d0 (aref *ac-bq-y1* b) 0d0 (aref *ac-bq-y2* b) 0d0
+            (aref *ac-bq-s0* b) 0 (aref *ac-bq-s1* b) 0))
+    (dotimes (j 3) (setf (aref *ad-bq-b* (+ (* d 6) (* f 3) j)) 0.0))
+    (dotimes (j 2) (setf (aref *ad-bq-a* (+ (* d 4) (* f 2) j)) 0.0)))
+  nil)
 
 (defun ard-effect-zero (e)
   "effect E (an index) as a new renderer has it: no type, its state zero"
@@ -598,9 +617,26 @@
                   (setf (aref *ad-mix* d) (wr32 (+ p off #x68)))
                   (dotimes (j ard-outs)
                     (setf (aref *ad-vol* (+ (* d ard-outs) j)) (bits-f32 (wr32 (+ p off 8 (* j 4))))))
+                  (if (>= revn 12)
+                      (let ((v2 (if (>= revn 15) 1 0)))
+                        (declare (type u32 v2))
+                        (dotimes (f 2)
+                          (let ((bq (+ p off #x6C (* f (if (= v2 1) #x18 #xC)))))
+                            (declare (type u64 bq))
+                            (setf (aref *ad-bq-on* (+ (* d 2) f)) (wr8 bq))
+                            (dotimes (j 3)
+                              (setf (aref *ad-bq-b* (+ (* d 6) (* f 3) j))
+                                    (if (= v2 1) (bits-f32 (wr32 (+ bq 4 (* j 4))))
+                                        (/ (float (sext 16 (ard-r16 (+ bq 2 (* j 2)))) 1.0) 16384.0))))
+                            (dotimes (j 2)
+                              (setf (aref *ad-bq-a* (+ (* d 4) (* f 2) j))
+                                    (if (= v2 1) (bits-f32 (wr32 (+ bq #x10 (* j 4))))
+                                        (/ (float (sext 16 (ard-r16 (+ bq 8 (* j 2)))) 1.0) 16384.0)))))))
+                      (dotimes (f 2) (setf (aref *ad-bq-on* (+ (* d 2) f)) 0)))
                   (when (and (= (aref *ad-in-use* d) 0) (/= on 0)) ; newly in use: no ramp
                     (dotimes (j ard-outs)
                       (setf (aref *ad-prev* (+ (* d ard-outs) j)) (aref *ad-vol* (+ (* d ard-outs) j))))
+                    (dotimes (f 2) (setf (aref *ad-bq-was-on* (+ (* d 2) f)) 0))
                     (setf (aref *ad-need* d) 0))
                   (setf (aref *ad-in-use* d) on)))
               (setq off (+ off dsize))))))))
@@ -1138,6 +1174,32 @@
   (declare (type u32 k))
   (and (/= (aref *ard-nsplit* k) 0) (>= (ard-rev-number (aref *ard-rev* k)) 2)))
 
+(defun ard-dest-filter (k d src)
+  "the frame at SRC through splitter destination D's enabled biquads (REV12+), in the destination scratch buffer so
+   SRC is not mutated -> the buffer offset to send from (SRC itself when neither biquad is on)"
+  (declare (type u32 k d src))
+  (if (and (= (aref *ad-bq-on* (* d 2)) 0) (= (aref *ad-bq-on* (+ (* d 2) 1)) 0))
+      (progn
+        (setf (aref *ad-bq-was-on* (* d 2)) 0 (aref *ad-bq-was-on* (+ (* d 2) 1)) 0)
+        src)
+      (let* ((n (aref *ard-frame* k))
+             (dtmp (* (+ (aref *ard-buffers* k) ard-chans) n)))
+        (declare (type u32 n dtmp))
+        (dotimes (i n) (setf (aref *ard-buf* (+ dtmp i)) (aref *ard-buf* (+ src i))))
+        (dotimes (f 2)
+          (if (/= (aref *ad-bq-on* (+ (* d 2) f)) 0)
+              (let ((b (+ ard-dest-bq (* d 2) f)))
+                (declare (type u32 b))
+                (when (= (aref *ad-bq-was-on* (+ (* d 2) f)) 0)
+                  (setf (aref *ac-bq-x1* b) 0d0 (aref *ac-bq-x2* b) 0d0 (aref *ac-bq-y1* b) 0d0
+                        (aref *ac-bq-y2* b) 0d0 (aref *ac-bq-s0* b) 0 (aref *ac-bq-s1* b) 0))
+                (ard-biquad dtmp n (aref *ad-bq-b* (+ (* d 6) (* f 3))) (aref *ad-bq-b* (+ (* d 6) (* f 3) 1))
+                            (aref *ad-bq-b* (+ (* d 6) (* f 3) 2)) (aref *ad-bq-a* (+ (* d 4) (* f 2)))
+                            (aref *ad-bq-a* (+ (* d 4) (* f 2) 1)) b 1)
+                (setf (aref *ad-bq-was-on* (+ (* d 2) f)) 1))
+              (setf (aref *ad-bq-was-on* (+ (* d 2) f)) 0)))
+        dtmp)))
+
 (defun ard-send (k m tmp prev vol prev-tab)
   "the voice channel's frame at TMP into mix M's buffers, each send ramped from its last frame's volume to its new
    one: those at PREV and VOL of the channels' tables (PREV-TAB 0) or the destinations' (1)"
@@ -1194,8 +1256,10 @@
                   (let ((dm (ard-dest-mix k d)))
                     (declare (type s32 dm))
                     (when (>= dm 0)
-                      (ard-send k dm tmp (* d ard-outs) (* d ard-outs) 1)
-                      (setf (aref *ad-need* d) 1))))
+                      (let ((dsrc (ard-dest-filter k d tmp)))
+                        (declare (type u32 dsrc))
+                        (ard-send k dm dsrc (* d ard-outs) (* d ard-outs) 1)
+                        (setf (aref *ad-need* d) 1)))))
                 (progn
                   (ard-send k m tmp (* c ard-outs) (* c ard-outs) 0)
                   (dotimes (j ard-outs)
@@ -2305,7 +2369,7 @@
         (let ((dm (ard-dest-mix k d)))
           (declare (type s32 dm))
           (when (>= dm 0)
-            (let ((src (* (+ (aref *am-offset* m) (mod j nb)) n)))
+            (let ((src (ard-dest-filter k d (* (+ (aref *am-offset* m) (mod j nb)) n))))
               (declare (type u32 src))
               (dotimes (b (aref *am-buffers* dm))
                 (let ((g (* (aref *am-volume* m) (aref *ad-vol* (+ (* d ard-outs) b))))

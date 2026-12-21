@@ -1,0 +1,35 @@
+ConnectToNamedPort "sm:": 0, handle 8000
+sm GetServiceHandle audren:u: 0
+
+---- Test 1: REV12 Q14 splitter destination biquad
+ok: OpenAudioRenderer
+ok: Start
+ok: REV12 RequestUpdate
+ok: REV12 d0 filtered 0.5x on L, d1 unfiltered on R
+ok: Stop
+
+---- Test 2: REV15 float V2 IIR splitter destination biquad
+ok: OpenAudioRenderer
+ok: Start
+ok: REV15 RequestUpdate
+ok: REV15 IIR impulse response [8192 8192 4096 2048]
+ok: Stop
+
+---- Test 3: submix-to-splitter biquad + state reset
+ok: OpenAudioRenderer
+ok: Start
+ok: Submix RequestUpdate frame 1 (bq on)
+ok: Submix frame 1 IIR ramp and steady state
+ok: Submix RequestUpdate frame 2 (bq off)
+ok: Submix frame 2 disabled on silence
+ok: Submix RequestUpdate frame 3 (bq re-enabled)
+ok: Submix frame 3 re-enabled with no stale y1 ring-over
+ok: Stop
+
+---- Test 4: REV8 (< 12) splitter regression
+ok: OpenAudioRenderer
+ok: Start
+ok: REV8 RequestUpdate
+ok: REV8 unfiltered splitter audio
+ok: Stop
+[exit 0]
