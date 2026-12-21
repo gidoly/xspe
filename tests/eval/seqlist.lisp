@@ -34,3 +34,28 @@
                                                                    ; ((1 0 0 4 5) (7 7 7) #(1 2 0))
 (show (map-into (list 0 0 0 0) #'+ '(1 2 3) (vector 10 20 30 40))) ; (11 22 33 0)
 (show (map-into (make-array 3 :initial-element 0) #'1+ '(4 5 6 7))) ; #(5 6 7)
+
+;; hoisted :test/:key fast paths (symbol and function designators) and fast_entry 3/4 optional calls
+(let ((al '((a . 1) (b . 2) ("c" . 3)))
+      (lst '(a b "c" 4)))
+  (assert (eql (cdr (assoc 'b al :test 'eq)) 2))
+  (assert (eql (cdr (assoc 'b al :test #'eq :key #'identity)) 2))
+  (assert (eql (cdr (assoc "c" al :test 'equal)) 3))
+  (assert (eql (cdr (assoc "c" al :test #'equal :key 'identity)) 3))
+  (assert (equal (member 'b lst :test 'eq) '(b "c" 4)))
+  (assert (equal (member "c" lst :test 'equal) '("c" 4)))
+  (assert (equal (find "c" lst :test 'equal) "c"))
+  (assert (eql (position "c" lst :test #'equal) 2))
+  (assert (eql (position 'b lst :test 'eq) 1)))
+
+(defun opt-fast-check (a &optional (b 10) (c 20))
+  (+ a b c))
+
+(let ((base 100))
+  (let ((cl (lambda (a &optional (b 5) (c 7)) (+ base a b c))))
+    (assert (eql (opt-fast-check 1) 31))
+    (assert (eql (opt-fast-check 1 2) 23))
+    (assert (eql (opt-fast-check 1 2 3) 6))
+    (assert (eql (funcall cl 1) 113))
+    (assert (eql (funcall cl 1 2) 110))
+    (assert (eql (funcall cl 1 2 3) 106))))

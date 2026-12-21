@@ -1128,27 +1128,67 @@ static L call1(L fn, L a) { return apply_fn1(fn, a); }
 
 static L call2(L fn, L a, L b) { return apply_fn2(fn, a, b); }
 
+enum { NT_EQL = 0, NT_EQ = 1, NT_EQUAL = 2, NT_GENERAL = 3 };
+
+static inline int native_eq_val(L a, L b)
+{
+	return a == b || (INTP(a) && INTP(b) && iv_eq(INT_IV(a), INT_IV(b))) ||
+	       (KIND(a) == K_CHR && KIND(b) == K_CHR && CHR_CODE(a) == CHR_CODE(b));
+}
+
+static inline int native_test_kind(L test, L test_not)
+{
+	L tf;
+	if (test_not != NIL)
+		return NT_GENERAL;
+	if (test == NIL)
+		return NT_EQL;
+	tf = test;
+	if (SYMBOLP(tf) && (SYM_FLAGS(tf) & SF_FBOUND) && !(SYM_FLAGS(tf) & SF_MACRO))
+		tf = SYM_FN(tf);
+	if (KIND(tf) == K_PRIM) {
+		if (PRIM_FN(tf) == p_eql)
+			return NT_EQL;
+		if (PRIM_FN(tf) == p_eq)
+			return NT_EQ;
+		if (PRIM_FN(tf) == p_equal)
+			return NT_EQUAL;
+	}
+	return NT_GENERAL;
+}
+
+static inline int native_is_id_key(L key)
+{
+	L kf;
+	if (key == NIL)
+		return 1;
+	kf = key;
+	if (SYMBOLP(kf) && (SYM_FLAGS(kf) & SF_FBOUND) && !(SYM_FLAGS(kf) & SF_MACRO))
+		kf = SYM_FN(kf);
+	return KIND(kf) == K_PRIM && PRIM_FN(kf) == p_identity;
+}
+
 /* the test of TEST and TEST-NOT (the prelude's %TEST-FN) applied to A and B */
 static int native_test(L test, L test_not, L a, L b)
 {
-	if (test_not != NIL)
-		return call2(test_not, a, b) == NIL;
-	if (test == NIL)
+	switch (native_test_kind(test, test_not)) {
+	case NT_EQL:
 		return eql(a, b);
-	if (KIND(test) == K_PRIM && PRIM_FN(test) == p_eql)
-		return eql(a, b);
-	if (KIND(test) == K_PRIM && PRIM_FN(test) == p_eq)
-		return a == b || (INTP(a) && INTP(b) && iv_eq(INT_IV(a), INT_IV(b))) ||
-		       (KIND(a) == K_CHR && KIND(b) == K_CHR && CHR_CODE(a) == CHR_CODE(b));
-	if (KIND(test) == K_PRIM && PRIM_FN(test) == p_equal)
+	case NT_EQ:
+		return native_eq_val(a, b);
+	case NT_EQUAL:
 		return equal(a, b);
-	return call2(test, a, b) != NIL;
+	default:
+		if (test_not != NIL)
+			return call2(test_not, a, b) == NIL;
+		return call2(test, a, b) != NIL;
+	}
 }
 
 /* KEY (the prelude's %KEY-FN) applied to X */
 static L native_key(L key, L x)
 {
-	if (key == NIL || (KIND(key) == K_PRIM && PRIM_FN(key) == p_identity))
+	if (native_is_id_key(key))
 		return x;
 	return call1(key, x);
 }
@@ -1185,9 +1225,21 @@ static L native_member(L fn, L args, L form)
 	if (!native_keys_syms(CDR(CDR(args)), kws, kv, 3))
 		return apply_lisp(fn, args);
 	item = CAR(args);
-	for (l = CAR(CDR(args)); CONSP(l); l = CDR(l))
-		if (native_test(kv[1], kv[2], item, native_key(kv[0], CAR(l))))
-			return l;
+	{
+		int tk = native_test_kind(kv[1], kv[2]);
+		int no_key = native_is_id_key(kv[0]);
+		if (no_key && tk != NT_GENERAL) {
+			for (l = CAR(CDR(args)); CONSP(l); l = CDR(l)) {
+				L el = CAR(l);
+				if ((tk == NT_EQL && eql(item, el)) || (tk == NT_EQ && native_eq_val(item, el)) || (tk == NT_EQUAL && equal(item, el)))
+					return l;
+			}
+			return l == NIL ? NIL : native_not_list(l);
+		}
+		for (l = CAR(CDR(args)); CONSP(l); l = CDR(l))
+			if (native_test(kv[1], kv[2], item, native_key(kv[0], CAR(l))))
+				return l;
+	}
 	return l == NIL ? NIL : native_not_list(l);
 }
 
@@ -1204,7 +1256,7 @@ static L native_assoc(L fn, L args, L form)
 			L p = CAR(l);
 			if (p == NIL)
 				continue;
-			if (eql(item, car(p)))
+			if (eql(item, (CONSP(p) ? CAR(p) : car(p))))
 				return p;
 		}
 		return l == NIL ? NIL : native_not_list(l);
@@ -1212,12 +1264,29 @@ static L native_assoc(L fn, L args, L form)
 	if (!native_keys_syms(CDR(CDR(args)), kws, kv, 3))
 		return apply_lisp(fn, args);
 	item = CAR(args);
-	for (l = CAR(CDR(args)); CONSP(l); l = CDR(l)) {
-		L p = CAR(l);
-		if (p == NIL)
-			continue;
-		if (native_test(kv[1], kv[2], item, native_key(kv[0], car(p))))
-			return p;
+	{
+		int tk = native_test_kind(kv[1], kv[2]);
+		int no_key = native_is_id_key(kv[0]);
+		if (no_key && tk != NT_GENERAL) {
+			for (l = CAR(CDR(args)); CONSP(l); l = CDR(l)) {
+				L p = CAR(l);
+				if (p == NIL)
+					continue;
+				{
+					L el = CONSP(p) ? CAR(p) : car(p);
+					if ((tk == NT_EQL && eql(item, el)) || (tk == NT_EQ && native_eq_val(item, el)) || (tk == NT_EQUAL && equal(item, el)))
+						return p;
+				}
+			}
+			return l == NIL ? NIL : native_not_list(l);
+		}
+		for (l = CAR(CDR(args)); CONSP(l); l = CDR(l)) {
+			L p = CAR(l);
+			if (p == NIL)
+				continue;
+			if (native_test(kv[1], kv[2], item, native_key(kv[0], car(p))))
+				return p;
+		}
 	}
 	return l == NIL ? NIL : native_not_list(l);
 }
@@ -1479,9 +1548,21 @@ static L native_position(L fn, L args, L form)
 	}
 	if (LISTP(seq)) {
 		size_t i = 0;
-		for (; CONSP(seq); seq = CDR(seq), i++)
-			if (native_test(kv[1], kv[2], item, native_key(kv[0], CAR(seq))))
-				return mk_int64((int64_t)i);
+		{
+			int tk = native_test_kind(kv[1], kv[2]);
+			int no_key = native_is_id_key(kv[0]);
+			if (no_key && tk != NT_GENERAL) {
+				for (; CONSP(seq); seq = CDR(seq), i++) {
+					L el = CAR(seq);
+					if ((tk == NT_EQL && eql(item, el)) || (tk == NT_EQ && native_eq_val(item, el)) || (tk == NT_EQUAL && equal(item, el)))
+						return mk_int64((int64_t)i);
+				}
+				return seq == NIL ? NIL : native_not_list(seq);
+			}
+			for (; CONSP(seq); seq = CDR(seq), i++)
+				if (native_test(kv[1], kv[2], item, native_key(kv[0], CAR(seq))))
+					return mk_int64((int64_t)i);
+		}
 		return seq == NIL ? NIL : native_not_list(seq);
 	}
 	return apply_lisp(fn, args);
@@ -1512,10 +1593,22 @@ static L native_find(L fn, L args, L form)
 		return NIL;
 	}
 	if (LISTP(seq)) {
-		for (; CONSP(seq); seq = CDR(seq)) {
-			L el = CAR(seq);
-			if (native_test(kv[1], kv[2], item, native_key(kv[0], el)))
-				return el;
+		{
+			int tk = native_test_kind(kv[1], kv[2]);
+			int no_key = native_is_id_key(kv[0]);
+			if (no_key && tk != NT_GENERAL) {
+				for (; CONSP(seq); seq = CDR(seq)) {
+					L el = CAR(seq);
+					if ((tk == NT_EQL && eql(item, el)) || (tk == NT_EQ && native_eq_val(item, el)) || (tk == NT_EQUAL && equal(item, el)))
+						return el;
+				}
+				return seq == NIL ? NIL : native_not_list(seq);
+			}
+			for (; CONSP(seq); seq = CDR(seq)) {
+				L el = CAR(seq);
+				if (native_test(kv[1], kv[2], item, native_key(kv[0], el)))
+					return el;
+			}
 		}
 		return seq == NIL ? NIL : native_not_list(seq);
 	}

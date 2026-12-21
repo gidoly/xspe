@@ -2252,8 +2252,8 @@ static uint32_t bc_compile_fn_proto(bc_comp *cp, L name, L params, L body, L env
 			memcpy(pr->upval_syms, c.upval_syms, c.nupvals * sizeof(L));
 		}
 		{
-			int all_const_optkey = (!has_rest && !has_special_param && !any_boxed_param && c.nupvals == 0 &&
-						c.ntchecks == 0);
+			int all_const_optkey = (!has_rest && !has_special_param && !any_boxed_param &&
+						!c.upval_from_alist && c.ntchecks == 0);
 			if (all_const_optkey) {
 				for (i = 0; i < c.npdesc; i++) {
 					if (c.pdesc[i].kind == BCP_REQ)
@@ -2274,7 +2274,7 @@ static uint32_t bc_compile_fn_proto(bc_comp *cp, L name, L params, L body, L env
 				else
 					pr->fast_entry = 0;
 			} else if (all_const_optkey) {
-				pr->fast_entry = 3;
+				pr->fast_entry = (c.nupvals == 0) ? 3 : 4;
 			} else {
 				pr->fast_entry = 0;
 			}
@@ -2980,14 +2980,15 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 		}                                                                                                      \
 		for (_z = _argc; _z < _np->nframeslots; _z++)                                                          \
 			vm_stk[_arg_base + _z] = NIL;                                                                  \
-		if (_np->fast_entry == 2) {                                                                            \
+		if (_np->fast_entry == 2 || _np->fast_entry == 4) {                                                    \
 			L _e = FN_ENV(_fn);                                                                            \
 			uint32_t _u;                                                                                   \
 			for (_u = 0; _u < _np->nupvals; _u++, _e = CDR(_e))                                            \
 				vm_stk[_arg_base + _np->upval_base + _u] = CAR(_e);                                    \
-		} else if (_np->fast_entry == 3) {                                                                     \
+		}                                                                                                      \
+		if (_np->fast_entry == 3 || _np->fast_entry == 4) {                                                    \
 			uint32_t _u;                                                                                   \
-			for (_u = _np->nreq; _u < _np->nparams; _u++)                                                  \
+			for (_u = _argc; _u < _np->nparams; _u++)                                                      \
 				vm_stk[_arg_base + _np->params[_u].slot] = _np->params[_u].init_const;                 \
 		}                                                                                                      \
 		vm_vsp = _arg_base + _np->nframeslots;                                                                 \
@@ -3039,8 +3040,11 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 				if (_pid != 0 && _pid != BC_UNCOMPILABLE && bc_protos[_pid].epoch == g_eval_epoch) {   \
 					bc_proto *_np = &bc_protos[_pid];                                              \
 					if ((_np->fast_entry == 1 || _np->fast_entry == 2) ||                          \
-					    (_np->fast_entry == 3 && _argc == _np->nreq)) {                            \
-						if (_argc != _np->nreq)                                                \
+					    ((_np->fast_entry == 3 || _np->fast_entry == 4) &&                         \
+					     (_argc == _np->nreq ||                                                    \
+					      (!_np->has_key && _argc > _np->nreq && _argc <= _np->nparams)))) {       \
+						if ((_np->fast_entry == 1 || _np->fast_entry == 2) &&                  \
+						    _argc != _np->nreq)                                                \
 							ctil_error(_cform != ABSENT ? _cform : _fn,                    \
 								   _argc < _np->nreq ? "too few arguments"             \
 										     : "too many arguments");          \
@@ -3059,8 +3063,11 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 				if (_pid != BC_UNCOMPILABLE) {                                                         \
 					bc_proto *_np = &bc_protos[_pid];                                              \
 					if ((_np->fast_entry == 1 || _np->fast_entry == 2) ||                          \
-					    (_np->fast_entry == 3 && _argc == _np->nreq)) {                            \
-						if (_argc != _np->nreq)                                                \
+					    ((_np->fast_entry == 3 || _np->fast_entry == 4) &&                         \
+					     (_argc == _np->nreq ||                                                    \
+					      (!_np->has_key && _argc > _np->nreq && _argc <= _np->nparams)))) {       \
+						if ((_np->fast_entry == 1 || _np->fast_entry == 2) &&                  \
+						    _argc != _np->nreq)                                                \
 							ctil_error(_cform != ABSENT ? _cform : _fn,                    \
 								   _argc < _np->nreq ? "too few arguments"             \
 										     : "too many arguments");          \
@@ -3336,10 +3343,13 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 						if (pid != 0 && pid != BC_UNCOMPILABLE &&
 						    bc_protos[pid].epoch == g_eval_epoch) {
 							bc_proto *np = &bc_protos[pid];
-							if (((np->fast_entry == 1 || np->fast_entry == 2) ||
-							     (np->fast_entry == 3 && argc == np->nreq)) &&
-							    argc == np->nreq &&
-							    fr->fp + np->nframeslots + 256 < BC_STK_SIZE) {
+							if (((np->fast_entry == 1 || np->fast_entry == 2) &&
+							     argc == np->nreq) ||
+							    ((np->fast_entry == 3 || np->fast_entry == 4) &&
+							     (argc == np->nreq ||
+							      (!np->has_key && argc > np->nreq &&
+							       argc <= np->nparams)))) {
+							    if (fr->fp + np->nframeslots + 256 < BC_STK_SIZE) {
 								uint32_t base = fr->fp, src = vsp - argc, z;
 								if (src != base) {
 									for (z = 0; z < argc; z++)
@@ -3347,14 +3357,15 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 								}
 								for (z = argc; z < np->nframeslots; z++)
 									vm_stk[base + z] = NIL;
-								if (np->fast_entry == 2) {
+								if (np->fast_entry == 2 || np->fast_entry == 4) {
 									L e = FN_ENV(fn);
 									uint32_t u;
 									for (u = 0; u < np->nupvals; u++, e = CDR(e))
 										vm_stk[base + np->upval_base + u] = CAR(e);
-								} else if (np->fast_entry == 3) {
+								}
+								if (np->fast_entry == 3 || np->fast_entry == 4) {
 									uint32_t u;
-									for (u = np->nreq; u < np->nparams; u++)
+									for (u = argc; u < np->nparams; u++)
 										vm_stk[base + np->params[u].slot] =
 										    np->params[u].init_const;
 								}
@@ -3365,6 +3376,7 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 								vm_vsp = base + np->nframeslots;
 								VM_LOAD_FRAME();
 								VM_DISPATCH();
+							    }
 							}
 						}
 					}
@@ -4402,10 +4414,12 @@ static int bc_apply_lisp(L fn, L args, L call_form, L *out_r)
 	if (a != NIL)
 		return 0; /* dotted arg list: let tree-walk error */
 	vm_vsp = arg_base + argc;
-	if (p->fast_entry == 1 || p->fast_entry == 2 || (p->fast_entry == 3 && argc == p->nreq)) {
+	if (p->fast_entry == 1 || p->fast_entry == 2 ||
+	    ((p->fast_entry == 3 || p->fast_entry == 4) &&
+	     (argc == p->nreq || (!p->has_key && argc > p->nreq && argc <= p->nparams)))) {
 		bc_frame *nfr;
 		uint32_t z;
-		if (argc != p->nreq) {
+		if ((p->fast_entry == 1 || p->fast_entry == 2) && argc != p->nreq) {
 			vm_vsp = arg_base;
 			ctil_error(call_form, argc < p->nreq ? "too few arguments" : "too many arguments");
 		}
@@ -4426,14 +4440,15 @@ static int bc_apply_lisp(L fn, L args, L call_form, L *out_r)
 		code_pkg = FN_PKG(fn);
 		for (z = argc; z < p->nframeslots; z++)
 			vm_stk[arg_base + z] = NIL;
-		if (p->fast_entry == 2) {
+		if (p->fast_entry == 2 || p->fast_entry == 4) {
 			L e = FN_ENV(fn);
 			uint32_t u;
 			for (u = 0; u < p->nupvals; u++, e = CDR(e))
 				vm_stk[arg_base + p->upval_base + u] = CAR(e);
-		} else if (p->fast_entry == 3) {
+		}
+		if (p->fast_entry == 3 || p->fast_entry == 4) {
 			uint32_t u;
-			for (u = p->nreq; u < p->nparams; u++)
+			for (u = argc; u < p->nparams; u++)
 				vm_stk[arg_base + p->params[u].slot] = p->params[u].init_const;
 		}
 		vm_vsp = arg_base + p->nframeslots;
@@ -4458,10 +4473,12 @@ static int bc_call_vec(L fn, uint32_t argc, const L *argv, L call_form, L *out_r
 	for (i = 0; i < argc; i++)
 		vm_stk[arg_base + i] = argv[i];
 	vm_vsp = arg_base + argc;
-	if (p->fast_entry == 1 || p->fast_entry == 2 || (p->fast_entry == 3 && argc == p->nreq)) {
+	if (p->fast_entry == 1 || p->fast_entry == 2 ||
+	    ((p->fast_entry == 3 || p->fast_entry == 4) &&
+	     (argc == p->nreq || (!p->has_key && argc > p->nreq && argc <= p->nparams)))) {
 		bc_frame *nfr;
 		uint32_t z;
-		if (argc != p->nreq) {
+		if ((p->fast_entry == 1 || p->fast_entry == 2) && argc != p->nreq) {
 			vm_vsp = arg_base;
 			ctil_error(call_form, argc < p->nreq ? "too few arguments" : "too many arguments");
 		}
@@ -4482,14 +4499,15 @@ static int bc_call_vec(L fn, uint32_t argc, const L *argv, L call_form, L *out_r
 		code_pkg = FN_PKG(fn);
 		for (z = argc; z < p->nframeslots; z++)
 			vm_stk[arg_base + z] = NIL;
-		if (p->fast_entry == 2) {
+		if (p->fast_entry == 2 || p->fast_entry == 4) {
 			L e = FN_ENV(fn);
 			uint32_t u;
 			for (u = 0; u < p->nupvals; u++, e = CDR(e))
 				vm_stk[arg_base + p->upval_base + u] = CAR(e);
-		} else if (p->fast_entry == 3) {
+		}
+		if (p->fast_entry == 3 || p->fast_entry == 4) {
 			uint32_t u;
-			for (u = p->nreq; u < p->nparams; u++)
+			for (u = argc; u < p->nparams; u++)
 				vm_stk[arg_base + p->params[u].slot] = p->params[u].init_const;
 		}
 		vm_vsp = arg_base + p->nframeslots;

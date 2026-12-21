@@ -19,7 +19,7 @@
  * last one (Liz, 2026-12-04, option (a)), or once a container used half the room the last one left it:
  * a container is full only if one call, between two returns, takes the other half ---- */
 #ifndef CTIL_PHASE_OBJECTS
-#define CTIL_PHASE_OBJECTS (1u << 24)
+#define CTIL_PHASE_OBJECTS (1u << 25)
 #endif
 
 /* ---- the containers' bounds: the objects of each kind alive at once (between two collections, what
