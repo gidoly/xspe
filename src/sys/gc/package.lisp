@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :sys.gc
-  (:use :cl :core :lib :isa.ppc)
+  (:use :cl :core :lib :isa.ppc :isa.gcdsp)
   (:export
     ;; model (model.lisp)
     #:+gc-wii+

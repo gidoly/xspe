@@ -9,7 +9,7 @@
 set(XSPE_MACHINE_NAME "Nintendo GameCube")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND home)
-set(XSPE_GUESTS ppc gx)
+set(XSPE_GUESTS ppc gx gcdsp)
 # the guest whose recompiler runs the Gekko (cmake/switch.cmake): the PowerPC's (src/rec/ppc<host>.lisp), its
 # plans searched for the build's model
 set(XSPE_MACHINE_REC ppc)

@@ -1,0 +1,10 @@
+dma-iram: 1122 3344 5566 7788
+dma-ram: 1122ABCD 55667788 regs=0001,0008,0040,0000,1100
+poll-empty: steps=7 pc=0011 halt=0 ref=0
+mb-pending: in=92345678
+run: steps=14 pc=002B halt=1 ref=0 in=12345678 dram=9234,5678
+reply: dmbh=8000 out=CAFEBABE csr=0580 dsp=1
+res: active=1 pc=0000 halt=0 dscr=0000 dsbl=0000
+piint: pre=80 s1=1 s2=0 pc=000E halt=1 ints=00 ref=0
+err: unmapped=0 unknown=0
+[exit 0]

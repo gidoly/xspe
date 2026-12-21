@@ -9,7 +9,7 @@
 set(XSPE_MACHINE_NAME "Nintendo Wii")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND home)
-set(XSPE_GUESTS ppc gx)
+set(XSPE_GUESTS ppc gx gcdsp)
 set(XSPE_MACHINE_REC ppc)
 if(NOT DEFINED CACHE{XSPE_PPC_MODEL})
     set(XSPE_PPC_MODEL broadway CACHE STRING "PowerPC CPU model: src/isa/ppc/model/<model>.lisp")

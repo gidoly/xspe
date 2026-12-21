@@ -7,10 +7,11 @@
 # - wii_rec / wii_rec_same: an assembled .dol run by the wii binary (interpreted and recompiled).
 if(XSPE_MACHINE STREQUAL "wii")
     set(wii_t ${CMAKE_CURRENT_LIST_DIR})
-    set(wii_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_GX} ${XSPE_GC} ${XSPE_WII})
+    set(wii_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_GX} ${XSPE_GCDSP} ${XSPE_GC} ${XSPE_WII})
     xspe_eval_test(wii_dev ${wii_lisp} ${wii_t}/dev.lisp)
     xspe_eval_test(wii_dsp_aidma ${wii_lisp} ${wii_t}/dsp_aidma.lisp)
     xspe_eval_test(wii_dsp_mb ${wii_lisp} ${wii_t}/../gc/dsp_mb.lisp)
+    xspe_eval_test(wii_dsp_lle ${wii_lisp} ${wii_t}/../gc/dsp_lle.lisp)
     xspe_eval_test(wii_aram_dma ${wii_lisp} ${wii_t}/../gc/aram_dma.lisp)
     xspe_eval_test(wii_si_exi ${wii_lisp} ${wii_t}/si_exi.lisp)
     xspe_eval_test(wii_si_poll ${wii_lisp} ${wii_t}/../gc/si_poll.lisp)
@@ -60,7 +61,7 @@ if(XSPE_MACHINE STREQUAL "wii")
     xspe_eval_test(wii_low ${wii_lisp} ${wii_t}/low.lisp ${wii_t}/run.lisp)
     xspe_lower_test(wii_low ${wii_lisp} ${wii_t}/low.lisp)
     if(XSPE_MODE STREQUAL "lle")
-        set(wii_lle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_A32} ${XSPE_GX} ${XSPE_GC} ${XSPE_WII}
+        set(wii_lle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_A32} ${XSPE_GX} ${XSPE_GCDSP} ${XSPE_GC} ${XSPE_WII}
             ${PROJECT_SOURCE_DIR}/src/sys/wii/lle/package.lisp
             ${PROJECT_SOURCE_DIR}/src/sys/wii/lle/starlet.lisp)
         xspe_eval_test(wii_lle_starlet ${wii_lle_lisp} ${wii_t}/starlet_lle.lisp)

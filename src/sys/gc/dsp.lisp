@@ -40,11 +40,22 @@
 (defconstant +aram-size+ #x01000000)
 
 (declaim (type (simple-array u32 (16)) *dsp-mail-fifo*)
+         (type gcdsp *dsp*)
          (type u32 *dsp-cpu-mail* *dsp-mail-latched* *dsp-mails-sent* *dsp-said*)
-         (type u16 *dspcr* *ar-info* *ar-mode* *ar-refresh* *aid-control* *aid-left*)
+         (type u16 *dspcr* *ar-info* *ar-mode* *ar-refresh* *aid-control* *aid-left*
+               *dsp-out-hi* *dsp-dscr* *dsp-dspa* *dsp-dsmah* *dsp-dsmal* *dsp-dsbl*)
          (type u32 *ar-mm* *ar-ar* *ar-cnt* *aid-start*)
-         (type u8 *dsp-mail-head* *dsp-mail-count* *dsp-init-mail* *dsp-mail-state* *dsp-ucode-kind*)
+         (type u8 *dsp-mail-head* *dsp-mail-count* *dsp-init-mail* *dsp-mail-state* *dsp-ucode-kind*
+               *dsp-lle-active*)
          (type u64 *dsp-initcode-until*))
+(defparameter *dsp* (make-gcdsp))
+(defparameter *dsp-lle-active* 0)       ; 1: run isa.gcdsp guest instructions via dsp-lle-step
+(defparameter *dsp-out-hi* 0)           ; DMBH latch before DMBL write pushes 32-bit mail
+(defparameter *dsp-dscr* 0)             ; IFX #xFFC9: DMA control (bit 0: 1=DSP->RAM, bit 1: 1=IRAM)
+(defparameter *dsp-dspa* 0)             ; IFX #xFFCD: DSP memory word address
+(defparameter *dsp-dsmah* 0)            ; IFX #xFFCE: main memory physical address high 16 bits
+(defparameter *dsp-dsmal* 0)            ; IFX #xFFCF: main memory physical address low 16 bits
+(defparameter *dsp-dsbl* 0)             ; IFX #xFFCB: DMA byte length (write starts transfer)
 (defparameter *dsp-mail-fifo* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *dsp-mail-head* 0)
 (defparameter *dsp-mail-count* 0)
@@ -72,8 +83,11 @@
   (dotimes (i 16) (setf (aref *dsp-mail-fifo* i) 0))
   (setq *dsp-cpu-mail* 0 *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0
         *dsp-init-mail* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0 *dsp-mails-sent* 0 *dsp-said* 0
+        *dsp-lle-active* 0 *dsp-out-hi* 0
+        *dsp-dscr* 0 *dsp-dspa* 0 *dsp-dsmah* 0 *dsp-dsmal* 0 *dsp-dsbl* 0
         *dspcr* (logior #x4 #x800) *dsp-initcode-until* 0 *ar-info* 0 *ar-mode* 0 *ar-refresh* 0
         *ar-mm* 0 *ar-ar* 0 *ar-cnt* 0 *aid-start* 0 *aid-control* 0 *aid-left* 0)
+  (gcdsp-reset *dsp*)
   (sched-cancel ev-aid)
   nil)
 
@@ -140,14 +154,88 @@
                     (logand old #x200)))
     (when (logbitp 0 v)
       (setq *aid-control* 0 *aid-left* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0
-            *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0)
+            *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0
+            *dsp-out-hi* 0 *dsp-dscr* 0 *dsp-dspa* 0 *dsp-dsmah* 0 *dsp-dsmal* 0 *dsp-dsbl* 0)
+      (gcdsp-reset *dsp*)
       (sched-cancel ev-aid))
     (when (or (logbitp 0 v) (and (logbitp 11 old) (not (logbitp 11 v))))
-      (setq n (logior n #x400) *dsp-initcode-until* (+ (ppu-timebase) 130) *dsp-init-mail* 1))
+      (setq n (logior n #x400) *dsp-initcode-until* (+ (ppu-timebase) 130))
+      (when (= *dsp-lle-active* 0)
+        (setq *dsp-init-mail* 1)))
     (setq *dspcr* n)
-    (dsp-deliver-init-mail)
+    (when (and (logbitp 1 v) (/= *dsp-lle-active* 0))
+      (gcdsp-request *dsp* 7))
+    (when (= *dsp-lle-active* 0)
+      (dsp-deliver-init-mail))
     (dsp-update-interrupts))
   nil)
+
+(defun dsp-ifx-dma (len)
+  "execute a DSP IFX DMA transfer of LEN bytes between guest RAM and IRAM/DRAM"
+  (declare (type u16 len))
+  (let* ((n (ash len -1))
+         (mm (logior (ash (the u32 *dsp-dsmah*) 16) (the u32 *dsp-dsmal*)))
+         (dspa (logand *dsp-dspa* #x0FFF))
+         (to-ram (logbitp 0 *dsp-dscr*))
+         (mem (if (logbitp 1 *dsp-dscr*) (gcdsp-iram *dsp*) (gcdsp-dram *dsp*))))
+    (declare (type u32 mm) (type u16 n dspa)
+             (type (simple-array (unsigned-byte 16) (4096)) mem))
+    (dotimes (i n)
+      (let ((wi (logand (+ dspa i) #x0FFF))
+            (ma (+ mm (ash i 1))))
+        (declare (type u16 wi) (type u32 ma))
+        (if to-ram
+            (let ((w (aref mem wi)))
+              (declare (type u16 w))
+              (gc-write8 ma (logand (ash w -8) #xFF))
+              (gc-write8 (+ ma 1) (logand w #xFF)))
+            (let ((hi (gc-read8 ma))
+                  (lo (gc-read8 (+ ma 1))))
+              (declare (type u16 hi lo))
+              (setf (aref mem wi) (logior (ash hi 8) lo)))))))
+  nil)
+
+(defun gcdsp-ifx-read (cpu a)
+  "DSP hardware register read at #xFxxx (mailboxes and DMA registers)"
+  (declare (type gcdsp cpu) (type (unsigned-byte 16) a) (ignore cpu))
+  (case a
+    (#xFFC9 *dsp-dscr*)
+    (#xFFCB *dsp-dsbl*)
+    (#xFFCD *dsp-dspa*)
+    (#xFFCE *dsp-dsmah*)
+    (#xFFCF *dsp-dsmal*)
+    (#xFFFC (if (> *dsp-mail-count* 0) #x8000 0))
+    (#xFFFD 0)
+    (#xFFFE (logand (ash *dsp-cpu-mail* -16) #xFFFF))
+    (#xFFFF
+     (let ((lo (logand *dsp-cpu-mail* #xFFFF)))
+       (setq *dsp-cpu-mail* (logand *dsp-cpu-mail* #x7FFFFFFF))
+       lo))
+    (t 0)))
+
+(defun gcdsp-ifx-write (cpu a v)
+  "DSP hardware register write at #xFxxx (mailboxes, DIRQ, and DMA registers)"
+  (declare (type gcdsp cpu) (type (unsigned-byte 16) a v) (ignore cpu))
+  (case a
+    (#xFFC9 (setq *dsp-dscr* v))
+    (#xFFCB (setq *dsp-dsbl* v) (dsp-ifx-dma v))
+    (#xFFCD (setq *dsp-dspa* v))
+    (#xFFCE (setq *dsp-dsmah* v))
+    (#xFFCF (setq *dsp-dsmal* v))
+    (#xFFFB
+     (when (logbitp 0 v)
+       (setq *dspcr* (logior *dspcr* #x80))
+       (dsp-update-interrupts)))
+    (#xFFFC (setq *dsp-out-hi* v))
+    (#xFFFD (dsp-mail-push (logior (ash (the u32 *dsp-out-hi*) 16) (the u32 v)))))
+  nil)
+
+(defun dsp-lle-step (budget)
+  "run the DSP guest for up to BUDGET instructions when LLE is active and HALT is clear"
+  (declare (type u32 budget))
+  (if (and (/= *dsp-lle-active* 0) (= (logand *dspcr* #x04) 0))
+      (gcdsp-run *dsp* budget)
+      0))
 
 (defun aram-dma ()
   "the DMA the count's write starts: at once, its end (ARINT) a cycle per byte later"
@@ -216,40 +304,43 @@
   (case off
     (#x00 (setq *dsp-cpu-mail* (logior (ash v 16) (logand *dsp-cpu-mail* #xFFFF))))
     (#x02
-     ;; the mail sent: latch full 32-bit word before clearing bit 31
+     ;; the mail sent: latch full 32-bit word; in LLE mode keep bit 31 set until DSP reads CMBL
      (let ((m (logior (logandc2 *dsp-cpu-mail* #xFFFF) v)))
        (declare (type u32 m))
-       (setq *dsp-cpu-mail* (logand m #x7FFFFFFF)
-             *dsp-mails-sent* (+ *dsp-mails-sent* 1))
-       (when (= (logand *dsp-said* 1) 0)
-         (setq *dsp-said* (logior *dsp-said* 1))
-         (say 1 "dsp: the mail " (hex *dsp-cpu-mail* 8)
-              " goes to no microcode (the DSP's are not run): taken at once, each counted"))
-       (when (< *dsp-mails-sent* 32)
-         (say 2 "dsp: cpu->dsp mail " (hex m 8)))
-       (cond
-         ((= *dsp-mail-state* 1)
-          (setq *dsp-mail-state* 0)
-          (dsp-send-mail #xDCD10000))
-         ((= *dsp-mail-state* 2)
-          (setq *dsp-mail-state* 0)
-          (dsp-send-mail #xDCD10002))
-         ((= m #x80F3D001)
-          (setq *dsp-mail-state* 1))
-         ((= m #xCDD10001)
-          (dsp-send-mail #xDCD10002))
-         ((= m #xCDD10002)
-          (dsp-send-mail #xDCD10003))
-         ((= m #xCDD10003)
-          (dsp-send-mail #xDCD10004))
-         ((= (logand m #xFFFF0000) #xBABE0000)
-          (setq *dsp-mail-state* 2 *dsp-ucode-kind* 1))
-         ((= (logand m #xFFFF0000) #xF3550000)
-          (setq *dsp-ucode-kind* 2)
-          (dsp-send-mail #xF3551111))
-         ((= (logand m #xFFFF0000) #x88880000)
-          (setq *dsp-ucode-kind* 2)
-          (dsp-send-mail #x88881111)))))
+       (setq *dsp-mails-sent* (+ *dsp-mails-sent* 1))
+       (if (/= *dsp-lle-active* 0)
+           (setq *dsp-cpu-mail* (logior m #x80000000))
+           (progn
+             (setq *dsp-cpu-mail* (logand m #x7FFFFFFF))
+             (when (= (logand *dsp-said* 1) 0)
+               (setq *dsp-said* (logior *dsp-said* 1))
+               (say 1 "dsp: the mail " (hex *dsp-cpu-mail* 8)
+                    " goes to no microcode (the DSP's are not run): taken at once, each counted"))
+             (when (< *dsp-mails-sent* 32)
+               (say 2 "dsp: cpu->dsp mail " (hex m 8)))
+             (cond
+               ((= *dsp-mail-state* 1)
+                (setq *dsp-mail-state* 0)
+                (dsp-send-mail #xDCD10000))
+               ((= *dsp-mail-state* 2)
+                (setq *dsp-mail-state* 0)
+                (dsp-send-mail #xDCD10002))
+               ((= m #x80F3D001)
+                (setq *dsp-mail-state* 1))
+               ((= m #xCDD10001)
+                (dsp-send-mail #xDCD10002))
+               ((= m #xCDD10002)
+                (dsp-send-mail #xDCD10003))
+               ((= m #xCDD10003)
+                (dsp-send-mail #xDCD10004))
+               ((= (logand m #xFFFF0000) #xBABE0000)
+                (setq *dsp-mail-state* 2 *dsp-ucode-kind* 1))
+               ((= (logand m #xFFFF0000) #xF3550000)
+                (setq *dsp-ucode-kind* 2)
+                (dsp-send-mail #xF3551111))
+               ((= (logand m #xFFFF0000) #x88880000)
+                (setq *dsp-ucode-kind* 2)
+                (dsp-send-mail #x88881111)))))))
     (#x0A (dsp-control-write v))
     (#x12 (setq *ar-info* (logand v #x7F)))
     (#x16 (setq *ar-mode* v))
