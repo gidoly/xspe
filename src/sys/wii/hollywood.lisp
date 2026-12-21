@@ -43,6 +43,9 @@
 (defconstant +hw-irq-nand+  #x00000002) ; bit 1 of HW_PPCIRQFLAG/MASK: NAND complete (UNVERIFIED live)
 (defconstant +hw-irq-aes+   #x00000004) ; bit 2 of HW_PPCIRQFLAG/MASK: AES complete (UNVERIFIED live)
 (defconstant +hw-irq-sha+   #x00000008) ; bit 3 of HW_PPCIRQFLAG/MASK: SHA complete (UNVERIFIED live)
+(defconstant +hw-irq-ehci+  #x00000010) ; bit 4 of HW_PPCIRQFLAG/MASK: USB EHCI (UNVERIFIED live)
+(defconstant +hw-irq-ohci0+ #x00000020) ; bit 5 of HW_PPCIRQFLAG/MASK: USB OHCI0 (UNVERIFIED live)
+(defconstant +hw-irq-ohci1+ #x00000040) ; bit 6 of HW_PPCIRQFLAG/MASK: USB OHCI1 (UNVERIFIED live)
 (defconstant +hw-irq-gpio+  #x00000400) ; bit 10 of HW_PPCIRQFLAG/MASK: GPIOB interrupt (UNVERIFIED live)
 (defconstant +hw-irq-ipc+   #x40000000) ; bit 30 of HW_PPCIRQFLAG/MASK: IPC interrupt
 (defconstant +hw-timer-div+ 384)        ; 729 MHz / 384 = 243 MHz / 128 (~1.8984375 MHz)
@@ -79,11 +82,15 @@
                *hw-nand-databuf* *hw-nand-eccbuf*
                *hw-aes-ctrl* *hw-aes-src* *hw-aes-dst*
                *hw-sha-ctrl* *hw-sha-src*
+               *hw-ehci-cmd* *hw-ehci-sts* *hw-ehci-intr*
+               *hw-ehci-pbase* *hw-ehci-abase* *hw-ehci-cfgflag*
                *ipc-requests* *ios-said*
                *ipc-reply-head* *ipc-reply-tail* *ipc-reply-count*
                *stm-led-mode* *stm-led-flash* *stm-vi-dim*
                *stm-eh-pending* *stm-eh-req*)
          (type (simple-array u8 (16)) *hw-aes-key* *hw-aes-iv*)
+         (type (simple-array u32 (2)) *hw-ohci-ctrl* *hw-ohci-cmdsts*
+               *hw-ohci-intsts* *hw-ohci-intena* *hw-ohci-hcca*)
          (type (simple-array u32 (5)) *hw-sha-h*)
          (type (simple-array u32 (16)) *hw-gpio* *ipc-reply-q*)
          (type (simple-array u8 (32)) *ios-fd-kind* *ios-fd-mode*)
@@ -117,6 +124,17 @@
 (defparameter *hw-aes-dst* 0)
 (defparameter *hw-sha-ctrl* 0)
 (defparameter *hw-sha-src* 0)
+(defparameter *hw-ehci-cmd* 0)
+(defparameter *hw-ehci-sts* 0)
+(defparameter *hw-ehci-intr* 0)
+(defparameter *hw-ehci-pbase* 0)
+(defparameter *hw-ehci-abase* 0)
+(defparameter *hw-ehci-cfgflag* 0)
+(defparameter *hw-ohci-ctrl* (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *hw-ohci-cmdsts* (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *hw-ohci-intsts* (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *hw-ohci-intena* (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *hw-ohci-hcca* (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *hw-aes-key* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *hw-aes-iv* (make-array 16 :element-type 'u8 :initial-element 0))
 (defparameter *hw-sha-h* (make-array 5 :element-type 'u32 :initial-element 0))
@@ -140,6 +158,29 @@
 (defun hw-update-irqs ()
   "drive PI +INT-ACR+ from HW_PPCIRQFLAG & HW_PPCIRQMASK"
   (pi-set +int-acr+ (if (/= (logand *hw-ppc-irq-flag* *hw-ppc-irq-mask*) 0) 1 0))
+  nil)
+
+(defun hw-ehci-update-irq ()
+  "drive +HW-IRQ-EHCI+ (bit 4) from EHCI USBSTS & USBINTR (UNVERIFIED live)"
+  (if (/= (logand (logand *hw-ehci-sts* #x3F) *hw-ehci-intr*) 0)
+      (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ehci+)
+            *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-ehci+))
+      (setq *hw-ppc-irq-flag* (logandc2 *hw-ppc-irq-flag* +hw-irq-ehci+)
+            *hw-arm-irq-flag* (logandc2 *hw-arm-irq-flag* +hw-irq-ehci+)))
+  (hw-update-irqs)
+  nil)
+
+(defun hw-ohci-update-irq (i)
+  "drive +HW-IRQ-OHCI0+/+HW-IRQ-OHCI1+ from OHCI HcInterruptStatus & HcInterruptEnable (UNVERIFIED live)"
+  (declare (type u32 i))
+  (let ((bit (if (= i 0) +hw-irq-ohci0+ +hw-irq-ohci1+)))
+    (declare (type u32 bit))
+    (if (/= (logand (aref *hw-ohci-intsts* i) (aref *hw-ohci-intena* i)) 0)
+        (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* bit)
+              *hw-arm-irq-flag* (logior *hw-arm-irq-flag* bit))
+        (setq *hw-ppc-irq-flag* (logandc2 *hw-ppc-irq-flag* bit)
+              *hw-arm-irq-flag* (logandc2 *hw-arm-irq-flag* bit))))
+  (hw-update-irqs)
   nil)
 
 (defun hw-gpiob-in ()
@@ -198,6 +239,8 @@
         *hw-nand-databuf* 0 *hw-nand-eccbuf* 0
         *hw-aes-ctrl* 0 *hw-aes-src* 0 *hw-aes-dst* 0
         *hw-sha-ctrl* 0 *hw-sha-src* 0
+        *hw-ehci-cmd* 0 *hw-ehci-sts* 0 *hw-ehci-intr* 0
+        *hw-ehci-pbase* 0 *hw-ehci-abase* 0 *hw-ehci-cfgflag* 0
         *ipc-requests* 0 *ios-said* 0
         *ipc-reply-head* 0 *ipc-reply-tail* 0 *ipc-reply-count* 0
         *stm-led-mode* 0 *stm-led-flash* 0 *stm-vi-dim* 0
@@ -209,6 +252,12 @@
           (aref *hw-aes-iv* i) 0))
   (dotimes (i 5)
     (setf (aref *hw-sha-h* i) 0))
+  (dotimes (i 2)
+    (setf (aref *hw-ohci-ctrl* i) 0
+          (aref *hw-ohci-cmdsts* i) 0
+          (aref *hw-ohci-intsts* i) 0
+          (aref *hw-ohci-intena* i) 0
+          (aref *hw-ohci-hcca* i) 0))
   (dotimes (i +ios-max-fds+)
     (setf (aref *ios-fd-kind* i) +ios-dev-none+
           (aref *ios-fd-mode* i) 0
@@ -666,7 +715,7 @@
   nil)
 
 (defun hw-read32 (off)
-  "read 32-bit Hollywood register at offset OFF (00000h-00FFCh, 10000h-10FFCh NAND, 20000h-20FFCh AES, 30000h-30FFCh SHA)"
+  "read 32-bit Hollywood register at offset OFF (00000h-00FFCh, 10000h NAND, 20000h AES, 30000h SHA, 40000h EHCI, 50000h/60000h OHCI0/1)"
   (declare (type u32 off))
   (cond ((= off #x000) *ipc-ppcmsg*)
         ((= off #x004) *ipc-ppcctrl*)
@@ -712,6 +761,30 @@
         ((and (>= off #x30008) (<= off #x30018))
          (aref *hw-sha-h* (ash (- off #x30008) -2)))
         ((= off #x3001C) 0)
+        ;; Minimal USB EHCI MMIO window (0D040000h-0D040050h; UNVERIFIED live)
+        ((= off #x40000) #x01000010)    ; CAPLENGTH (0x10) / HCIVERSION (0x0100)
+        ((= off #x40004) #x00001114)    ; HCSPARAMS (4 ports)
+        ((= off #x40008) #x00000006)    ; HCCPARAMS
+        ((= off #x40010) *hw-ehci-cmd*)
+        ((= off #x40014)
+         (logior (logand *hw-ehci-sts* #x3F)
+                 (if (= (logand *hw-ehci-cmd* 1) 0) #x1000 0))) ; HCHalted when RS=0
+        ((= off #x40018) *hw-ehci-intr*)
+        ((= off #x40024) *hw-ehci-pbase*)
+        ((= off #x40028) *hw-ehci-abase*)
+        ((= off #x40050) *hw-ehci-cfgflag*)
+        ;; Minimal USB OHCI0/OHCI1 MMIO windows (0D050000h/0D060000h; UNVERIFIED live)
+        ((and (>= off #x50000) (< off #x70000))
+         (let ((i (if (< off #x60000) 0 1))
+               (r (logand off #xFFFF)))
+           (declare (type u32 i r))
+           (cond ((= r #x00) #x00000010) ; HcRevision 1.0
+                 ((= r #x04) (aref *hw-ohci-ctrl* i))
+                 ((= r #x08) (aref *hw-ohci-cmdsts* i))
+                 ((= r #x0C) (aref *hw-ohci-intsts* i))
+                 ((or (= r #x10) (= r #x14)) (aref *hw-ohci-intena* i))
+                 ((= r #x18) (aref *hw-ohci-hcca* i))
+                 (t (io-unknown +dev-hw+ off 32 0 0) 0))))
         (t (io-unknown +dev-hw+ off 32 0 0) 0)))
 
 (defun hw-write32 (off v)
@@ -847,6 +920,50 @@
         ((and (>= off #x30008) (<= off #x30018))
          (setf (aref *hw-sha-h* (ash (- off #x30008) -2)) v))
         ((= off #x3001C) nil)
+        ;; Minimal USB EHCI MMIO window (0D040000h-0D040050h; UNVERIFIED live)
+        ((or (= off #x40000) (= off #x40004) (= off #x40008)) nil) ; RO capability registers
+        ((= off #x40010)
+         (cond ((/= (logand v 2) 0)     ; HCRESET self-clears and resets operational state
+                (setq *hw-ehci-cmd* 0 *hw-ehci-sts* 0 *hw-ehci-intr* 0
+                      *hw-ehci-pbase* 0 *hw-ehci-abase* 0 *hw-ehci-cfgflag* 0)
+                (hw-ehci-update-irq))
+               (t (setq *hw-ehci-cmd* v))))
+        ((= off #x40014)                ; USBSTS bits 0..5 are W1C
+         (setq *hw-ehci-sts* (logandc2 *hw-ehci-sts* (logand v #x3F)))
+         (hw-ehci-update-irq))
+        ((= off #x40018)
+         (setq *hw-ehci-intr* v)
+         (hw-ehci-update-irq))
+        ((= off #x40024) (setq *hw-ehci-pbase* v))
+        ((= off #x40028) (setq *hw-ehci-abase* v))
+        ((= off #x40050) (setq *hw-ehci-cfgflag* v))
+        ;; Minimal USB OHCI0/OHCI1 MMIO windows (0D050000h/0D060000h; UNVERIFIED live)
+        ((and (>= off #x50000) (< off #x70000))
+         (let ((i (if (< off #x60000) 0 1))
+               (r (logand off #xFFFF)))
+           (declare (type u32 i r))
+           (cond ((= r #x00) nil)       ; HcRevision is read-only
+                 ((= r #x04) (setf (aref *hw-ohci-ctrl* i) v))
+                 ((= r #x08)
+                  (cond ((/= (logand v 1) 0) ; HCR self-clears and resets controller state
+                         (setf (aref *hw-ohci-ctrl* i) 0
+                               (aref *hw-ohci-cmdsts* i) 0
+                               (aref *hw-ohci-intsts* i) 0
+                               (aref *hw-ohci-intena* i) 0
+                               (aref *hw-ohci-hcca* i) 0)
+                         (hw-ohci-update-irq i))
+                        (t (setf (aref *hw-ohci-cmdsts* i) v))))
+                 ((= r #x0C)            ; HcInterruptStatus is W1C
+                  (setf (aref *hw-ohci-intsts* i) (logandc2 (aref *hw-ohci-intsts* i) v))
+                  (hw-ohci-update-irq i))
+                 ((= r #x10)            ; HcInterruptEnable is W1S
+                  (setf (aref *hw-ohci-intena* i) (logior (aref *hw-ohci-intena* i) v))
+                  (hw-ohci-update-irq i))
+                 ((= r #x14)            ; HcInterruptDisable is W1C on enable mask
+                  (setf (aref *hw-ohci-intena* i) (logandc2 (aref *hw-ohci-intena* i) v))
+                  (hw-ohci-update-irq i))
+                 ((= r #x18) (setf (aref *hw-ohci-hcca* i) v))
+                 (t (io-unknown +dev-hw+ off 32 1 v)))))
         (t (io-unknown +dev-hw+ off 32 1 v)))
   nil)
 

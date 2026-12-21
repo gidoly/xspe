@@ -1,0 +1,8 @@
+ehci-cap: cap 01000010 hcs 00001114 hcc 00000006 ro 01000010/00001114/00000006
+ehci-op: s0 1000 s1 0 pb 10001000 ab 10002000 cf 1 rst 0/1000/0
+ehci-irq: ppc 10 arm 10 pi 14000 post 0/0/10000
+ohci0: rev 00000010/00000010 c 80 h 10003000 e 4 irq 20/14000 post 0/0/0
+ohci1: rev 00000010 h 10004000 irq 40/40/14000 post 0/0
+hw-usb-reset: ehci 0/1000/0 ohci 0/0
+hw-usb-done: unknown 0 unmapped 0
+[exit 0]
