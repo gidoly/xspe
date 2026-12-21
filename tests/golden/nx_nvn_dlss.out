@@ -14,6 +14,10 @@ ok the rest cleared: (0 0 0)
 ok resize to 1280x720: 1
 ok resized: render, size, smallest, largest, output, its largest: ((742 418 1280 720) (640 360 1280 720 1280 720 1920 1080))
 ok resize past the largest: (0 (1280 720))
+ok resize rejects non-positive or null: (0 0 0 (1280 720))
+ok null init and optimal settings refused: (0 0 0)
+ok partial-null pair getter writes only non-null output: (1920 0)
+ok SetTextureIDs with null ids still updates pool: 30576
 ok finalized: 0
 ok parameters defaults: motion scale, pre-exposure, overlays, the rest: ((1065353216 1065353216) 1065353216 (4294967295 4294967295 4294967295 4294967295) 0)
 ok floats: jitter, motion scale, pre-exposure: ((1048576000 3204448256) (1073741824 3225419776) 1069547520)
