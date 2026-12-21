@@ -118,8 +118,8 @@
       ("DXGI_FORMAT_BC4_SNORM" "BC4_SNORM" (4 4 8) (r 0 0 1))
       ("DXGI_FORMAT_BC5_UNORM" "BC5" (4 4 16) (r g 0 1))
       ("DXGI_FORMAT_BC5_SNORM" "BC5_SNORM" (4 4 16) (r g 0 1))
-      ("DXGI_FORMAT_BC6H_UF16" "BC6H_UF" (4 4 16) (r g b 1))
-      ("DXGI_FORMAT_BC6H_SF16" "BC6H_SF" (4 4 16) (r g b 1))
+      ("DXGI_FORMAT_BC6H_UF16" "BC6H_UF16" (4 4 16) (r g b 1))
+      ("DXGI_FORMAT_BC6H_SF16" "BC6H_SF16" (4 4 16) (r g b 1))
       ("DXGI_FORMAT_BC7_UNORM" "BC7" (4 4 16) (r g b a))
       ("DXGI_FORMAT_BC7_UNORM_SRGB" "BC7" (4 4 16) (r g b a))))
 
@@ -184,6 +184,26 @@
             (setf (gethash key *dx12-plans*) (or best :none))
             best))))
 
+  (defun dx12-decode-plan (guest use)
+    "when GUEST is a codec format with no native DXGI plan, the cheapest DXGI plan for its decoded texels, or nil"
+    (let ((dec (and (null (dx12-plan guest use)) (texfmt-decode-texfmt guest))))
+      (when dec
+        (let ((hosts (remove-if (lambda (h)
+                                  (and (not (texfmt-field dec 'd))
+                                       (find "D" (texfmt-fields h) :key (lambda (fl) (symbol-name (first fl)))
+                                                                   :test #'string=)))
+                                (dx12-host-formats (cdr (assoc use *dx12-use-features*)))))
+              (swizzle (member use '(:texture :shadow :depth)))
+              (best nil) (best-cost 0))
+          (dolist (h hosts best)
+            (let ((plan (or (texfmt-plan dec h :swizzle nil)
+                            (and swizzle (texfmt-plan dec h :swizzle t)))))
+              (when plan
+                (let ((c (+ (texfmt-cost plan)
+                            (if (and (eq use :texture) (not (member :filter (getf (tf-props h) :features)))) 128 0))))
+                  (when (or (null best) (< c best-cost))
+                    (setq best plan best-cost c))))))))))
+
   (defun dx12-guest-formats (use)
     "the guest formats that declare USE"
     (remove-if-not (lambda (f) (and (not (tf-host f)) (member use (tf-usage f))))
@@ -213,6 +233,29 @@
 (defmacro dx12-format-of (code use)
   "the DXGI_FORMAT that guest format CODE becomes for USE, 0 when none"
   `(dx12-plan-case ,code ,use ,(lambda (g p) (declare (ignore g)) (tf-code (getf p :host)))))
+
+(defmacro dx12-decode-plan-case (code use fn &optional (otherwise 0))
+  "a CASE over guest codec formats lacking a native DXGI plan that have a decoded fallback plan"
+  `(case ,code
+     ,@(loop for g in (dx12-guest-formats use)
+             for p = (dx12-decode-plan g use)
+             when p collect `(,(tf-code g) ,(funcall fn g p)))
+     (otherwise ,otherwise)))
+
+(defmacro dx12-decode-format-of (code use)
+  "the decoded fallback DXGI_FORMAT for codec guest format CODE lacking a native DXGI plan, 0 when none"
+  `(dx12-decode-plan-case ,code ,use ,(lambda (g p) (declare (ignore g)) (tf-code (getf p :host)))))
+
+(defmacro dx12-decode-host-bytes (code use)
+  "the decoded texel bytes for codec guest format CODE lacking a native DXGI plan, 0 when none"
+  `(dx12-decode-plan-case ,code ,use ,(lambda (g p) (declare (ignore g)) (texfmt-block-bytes (getf p :host)))))
+
+(defmacro dx12-decode-channel (code c)
+  "the canonical component swizzle of a decoded fallback DX12 SRV reading channel C (0..3 = r g b a)"
+  `(dx12-decode-plan-case ,code :texture
+                          ,(lambda (g p)
+                             (let ((s (mapcar #'dx12-swizzle-code (texfmt-swizzle (texfmt-decode-texfmt g) p))))
+                               `(case ,c (0 ,(first s)) (1 ,(second s)) (2 ,(third s)) (otherwise ,(fourth s)))))))
 
 ;; [WINE1123] libs/vkd3d/libs/vkd3d/device.c, d3d12_device_CheckFeatureSupport, D3D12_FEATURE_FORMAT_SUPPORT: the
 ;; D3D12_FORMAT_SUPPORT1 and SUPPORT2 bits (include/d3d12.idl) of a DXGI format from its features in the table above, as

@@ -712,7 +712,10 @@
     (declare (type u8 c0 c1 c2 c3 rc))
     (flet ((ch (s)
              (declare (type u8 s))
-             (if (< s rc) s (dx12-texture-channel code (- s rc)))))
+             (if (< s rc) s
+                 (let ((m (dx12-texture-channel code (- s rc))))
+                   (declare (type u8 m))
+                   (if (/= m 0) m (dx12-decode-channel code (- s rc)))))))
       (dx12-shader-component-mapping (ch c0) (ch c1) (ch c2) (ch c3)))))
 
 (defun present-invalidate-targets (gva bytes)

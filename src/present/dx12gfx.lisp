@@ -82,10 +82,66 @@
   (let* ((dxf0 (case depth-kind
                  (1 (dx12-value "DXGI_FORMAT_D24_UNORM_S8_UINT")) (2 (dx12-value "DXGI_FORMAT_D32_FLOAT"))
                  (3 (dx12-value "DXGI_FORMAT_D32_FLOAT_S8X24_UINT")) (4 (dx12-value "DXGI_FORMAT_D16_UNORM"))
-                 (otherwise (dx12-format-of code :texture))))
+                 (otherwise (let ((nat (dx12-format-of code :texture)))
+                              (declare (type u32 nat))
+                              (if (/= nat 0) nat (dx12-decode-format-of code :texture))))))
          (sdxf (if (/= srgb 0) (dx12-srgb-format dxf0) 0)))
     (declare (type u32 dxf0 sdxf))
     (if (/= sdxf 0) sdxf dxf0)))
+
+(defmacro present-dx12gfx-tex-decode-kind (code)
+  "the +TEXDEC-*+ decoder kind when guest texture format CODE uses decoded DX12 upload, else 0"
+  `(case ,code
+     ,@(loop for f in (dx12-guest-formats :texture)
+             for p = (dx12-decode-plan f :texture)
+             for k = (and p (tf-codec f) (texdec-kind-of-codec (tf-codec f)))
+             when (and k (/= k 0)) collect `(,(tf-code f) ,k))
+     (otherwise 0)))
+
+(defmacro present-dx12gfx-tex-decode-bytes (code)
+  "decoded texel byte size for guest texture format CODE lacking a native DXGI format, else 0"
+  `(dx12-decode-host-bytes ,code :texture))
+
+(defmacro present-dx12gfx-tex-block-w (code)
+  "compressed block width in texels for decoded guest format CODE, else 1"
+  `(case ,code
+     ,@(loop for f in (dx12-guest-formats :texture)
+             when (dx12-decode-plan f :texture) collect `(,(tf-code f) ,(first (tf-block f))))
+     (otherwise 1)))
+
+(defmacro present-dx12gfx-tex-block-h (code)
+  "compressed block height in texels for decoded guest format CODE, else 1"
+  `(case ,code
+     ,@(loop for f in (dx12-guest-formats :texture)
+             when (dx12-decode-plan f :texture) collect `(,(tf-code f) ,(second (tf-block f))))
+     (otherwise 1)))
+
+(defmacro present-dx12gfx-tex-block-bytes (code)
+  "compressed block size in bytes for decoded guest format CODE, else 0"
+  `(case ,code
+     ,@(loop for f in (dx12-guest-formats :texture)
+             when (dx12-decode-plan f :texture) collect `(,(tf-code f) ,(third (tf-block f))))
+     (otherwise 0)))
+
+(defun present-dx12gfx-decode-texel (kind bw bh srgb uoff w0 w1 w2 w3 lx ly)
+  "Decode one texel (LX, LY) from compressed block W0..W3 of KIND (BW x BH, SRGB) into upload buffer at UOFF."
+  (declare (type u32 kind bw bh uoff w0 w1 w2 w3 lx ly) (type u8 srgb))
+  (case kind
+    (#.+texdec-astc+ (present-put32 uoff (astc-texel w0 w1 w2 w3 bw bh lx ly srgb)))
+    (#.+texdec-etc2-rgb+ (present-put32 uoff (etc2-rgb-texel w0 w1 lx ly)))
+    (#.+texdec-etc2-rgb-a1+ (present-put32 uoff (etc2-rgb-a1-texel w0 w1 lx ly)))
+    (#.+texdec-etc2-rgba+ (present-put32 uoff (etc2-rgba-texel w0 w1 w2 w3 lx ly)))
+    (#.+texdec-eac-unorm+ (present-put16 uoff (eac-r11-unorm-texel w0 w1 lx ly)))
+    (#.+texdec-eac-snorm+ (present-put16 uoff (eac-r11-snorm-texel w0 w1 lx ly)))
+    (#.+texdec-eacx2-unorm+ (present-put32 uoff (eac-rg11-unorm-texel w0 w1 w2 w3 lx ly)))
+    (#.+texdec-eacx2-snorm+ (present-put32 uoff (eac-rg11-snorm-texel w0 w1 w2 w3 lx ly)))
+    (#.+texdec-e5b9g9r9+
+     (let ((p64 (e5b9g9r9-texel w0)))
+       (declare (type u64 p64))
+       (present-put32 uoff (ldb (byte 32 0) p64))
+       (present-put32 (wrap 32 (+ uoff 4)) (ldb (byte 32 32) p64))))
+    (otherwise (present-put32 uoff 0)))
+  nil)
 
 (defun present-dx12gfx-tex-format-info (image host-dxf)
   (declare (type u32 image host-dxf))

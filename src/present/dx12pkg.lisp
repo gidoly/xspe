@@ -29,6 +29,9 @@
     #:present-dx12gfx-make-shader #:present-dx12gfx-store-prog
     #:present-dx12gfx-color-bytes #:present-dx12gfx-tex-bytes
     #:present-dx12gfx-color-xfm #:present-dx12gfx-tex-xfm
+    #:present-dx12gfx-tex-decode-kind #:present-dx12gfx-tex-decode-bytes
+    #:present-dx12gfx-tex-block-w #:present-dx12gfx-tex-block-h #:present-dx12gfx-tex-block-bytes
+    #:present-dx12gfx-decode-texel
     #:present-dx12gfx-d24s8-p #:present-dx12gfx-d32s8-p
     #:present-dx12gfx-tex-dxf #:present-dx12gfx-tex-format-info #:present-dx12gfx-swizzle-mapping
     #:present-dx12gfx-bind-sampled-unit #:present-dx12gfx-wb-read #:present-dx12gfx-wb-get

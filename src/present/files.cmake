@@ -82,6 +82,10 @@ set(XSPE_PRESENT_DX12
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/common.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texcache.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/progs.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/texdeck.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/codec/bc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/codec/astc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/codec/etc.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12shader.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12frame.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12gfx.lisp)
