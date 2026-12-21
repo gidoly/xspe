@@ -3999,14 +3999,95 @@ static struct CTIL_N(rec_counts) *rec_counts_all;
 static uint64_t rec_counts_gone[REC_COUNTS];
 static SRWLOCK rec_counts_lock = SRWLOCK_INIT;
 
+#ifndef CTIL_WIN32_9X
+typedef VOID (WINAPI *rec_fls_cb_fn)(PVOID);
+typedef DWORD (WINAPI *rec_fls_alloc_fn)(rec_fls_cb_fn);
+typedef BOOL (WINAPI *rec_fls_set_fn)(DWORD, PVOID);
+#define REC_FLS_NONE ((DWORD)0xFFFFFFFFu)
+static INIT_ONCE rec_counts_fls_once = INIT_ONCE_STATIC_INIT;
+static DWORD rec_counts_fls = REC_FLS_NONE;
+static rec_fls_set_fn rec_counts_fls_set;
+#endif
+
+/* a thread that counted ends: fold its counts into rec_counts_gone and unlink it
+ * before Windows frees its TLS block */
+static void rec_counts_leave(struct CTIL_N(rec_counts) *c)
+{
+	struct CTIL_N(rec_counts) **q;
+	int k;
+	if (!c)
+		return;
+	AcquireSRWLockExclusive(&rec_counts_lock);
+	if (c->joined) {
+		for (k = 0; k < REC_COUNTS; k++) {
+			rec_counts_gone[k] += __atomic_load_n(&c->n[k], __ATOMIC_RELAXED);
+			c->n[k] = 0;
+		}
+		for (q = &rec_counts_all; *q; q = &(*q)->next)
+			if (*q == c) {
+				*q = c->next;
+				break;
+			}
+		c->next = NULL;
+		c->joined = 0;
+	}
+	ReleaseSRWLockExclusive(&rec_counts_lock);
+}
+
+#ifndef CTIL_WIN32_9X
+static VOID WINAPI rec_counts_leave_fls(PVOID p)
+{
+	if (p)
+		rec_counts_leave((struct CTIL_N(rec_counts) *)p);
+}
+
+static BOOL CALLBACK rec_counts_fls_init_cb(PINIT_ONCE once, PVOID param, PVOID *ctx)
+{
+	HMODULE k32;
+	rec_fls_alloc_fn p_alloc;
+	rec_fls_set_fn p_set;
+	DWORD idx;
+	(void)once;
+	(void)param;
+	(void)ctx;
+	k32 = GetModuleHandleA("kernel32.dll");
+	if (!k32)
+		return TRUE;
+	p_alloc = (rec_fls_alloc_fn)(void *)GetProcAddress(k32, "FlsAlloc");
+	p_set = (rec_fls_set_fn)(void *)GetProcAddress(k32, "FlsSetValue");
+	if (!p_alloc || !p_set)
+		return TRUE;
+	idx = p_alloc(rec_counts_leave_fls);
+	if (idx != REC_FLS_NONE) {
+		rec_counts_fls = idx;
+		rec_counts_fls_set = p_set;
+	}
+	return TRUE;
+}
+#endif
+
 void CTIL_N(rec_counts_join)(void)
 {
 	struct CTIL_N(rec_counts) *c = &CTIL_N(rec_counts_mine);
+	int joined_now = 0;
+#ifndef CTIL_WIN32_9X
+	InitOnceExecuteOnce(&rec_counts_fls_once, rec_counts_fls_init_cb, NULL, NULL);
+#endif
 	AcquireSRWLockExclusive(&rec_counts_lock);
-	c->next = rec_counts_all;
-	rec_counts_all = c;
-	c->joined = 1;
+	if (!c->joined) {
+		c->next = rec_counts_all;
+		rec_counts_all = c;
+		c->joined = 1;
+		joined_now = 1;
+	}
 	ReleaseSRWLockExclusive(&rec_counts_lock);
+#ifndef CTIL_WIN32_9X
+	if (joined_now && rec_counts_fls != REC_FLS_NONE && rec_counts_fls_set)
+		if (!rec_counts_fls_set(rec_counts_fls, c))
+			CTIL_N(trap)("FlsSetValue for the rec counters failed", "CTIL_N(rec_counts_join)");
+#else
+	(void)joined_now;
+#endif
 }
 
 struct CTIL_N(rec_counts) *CTIL_N(rec_counts_here)(void)
@@ -4397,6 +4478,11 @@ static DWORD WINAPI sched_main(LPVOID arg)
 	sched_self_1 = slot + 1u;
 	CTIL_N(fpu_init)();
 	CTIL_N(sched_thread)(slot);
+	rec_counts_leave(&CTIL_N(rec_counts_mine));
+#ifndef CTIL_WIN32_9X
+	if (rec_counts_fls != REC_FLS_NONE && rec_counts_fls_set)
+		rec_counts_fls_set(rec_counts_fls, NULL);
+#endif
 	return 0;
 }
 
