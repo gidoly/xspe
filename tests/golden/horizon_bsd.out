@@ -174,4 +174,5 @@ EventFd: 0 FFFFFFFF 0000005F 00000000
 ok: EventFd -> -1 / EOPNOTSUPP
 RegisterResourceStatisticsName: 0 00000000 00000000 00000000
 ok: RegisterResourceStatisticsName -> 0
+ok: bsd-send/bsd-recv null buf with size > 0 -> -EFAULT
 [exit 0]

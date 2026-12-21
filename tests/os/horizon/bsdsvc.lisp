@@ -255,3 +255,10 @@
 (check "RegisterResourceStatisticsName -> 0"
        (bsd *bsd* "RegisterResourceStatisticsName" 32 '(0 0) :pid t :a (list (list +in+ 4)) :x (list (list 0 0 0)))
        '(0 0))
+(let ((slot (dotimes (i os.horizon.service::bsd-slots 0)
+              (when (/= (aref os.horizon.service::*bsd-owner* i) 0)
+                (return i)))))
+  (check "bsd-send/bsd-recv null buf with size > 0 -> -EFAULT"
+         (list (os.horizon.service::bsd-send slot 0 16 0 0 0)
+               (os.horizon.service::bsd-recv slot 0 16 0 0 0))
+         '(-14 -14)))

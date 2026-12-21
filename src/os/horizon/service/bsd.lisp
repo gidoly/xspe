@@ -321,21 +321,23 @@
   "Send (A 0), SendTo or Write of the SIZE bytes at MSG on slot S -> the count, or -errno; a send that would
    block a blocking socket waits (SO_SNDTIMEO)"
   (declare (type (unsigned-byte 32) s flags) (type (unsigned-byte 64) msg size a n))
-  (let ((id (aref *bsd-sock* s)) (r (if (= a 0) 0 (bsd-addr-in a n))))
-    (declare (type (unsigned-byte 32) id) (type (signed-byte 32) r))
-    (when (= r 0)
-      (let* ((top *stage-top*) (m (wrap 32 (min size bsd-chunk))) (flat (stage-alloc bsd-chunk)))
-        (declare (type (unsigned-byte 32) top m flat))
-        (if (= flat 0)
-            (setq r (- bsd-enobufs))
-            (progn
-              (bsd-to-flat flat msg m)
-              ;; a datagram longer than the chunk keeps its size: the state refuses it (EMSGSIZE, past 65507
-              ;; bytes) before a byte moves
-              (setq r (bsd-net (net-send id flat (if (= (net-type id) +net-stream+) m (wrap 32 (min size #xFFFFFFFF)))
-                                         0 (if (= a 0) 0 1))))))
-        (setq *stage-top* top)))
-    (bsd-wait r id (logbitp 7 flags) (net-sndtimeo id))))
+  (if (and (= msg 0) (> size 0))
+      (- bsd-efault)
+      (let ((id (aref *bsd-sock* s)) (r (if (= a 0) 0 (bsd-addr-in a n))))
+        (declare (type (unsigned-byte 32) id) (type (signed-byte 32) r))
+        (when (= r 0)
+          (let* ((top *stage-top*) (m (wrap 32 (min size bsd-chunk))) (flat (stage-alloc bsd-chunk)))
+            (declare (type (unsigned-byte 32) top m flat))
+            (if (= flat 0)
+                (setq r (- bsd-enobufs))
+                (progn
+                  (bsd-to-flat flat msg m)
+                  ;; a datagram longer than the chunk keeps its size: the state refuses it (EMSGSIZE, past 65507
+                  ;; bytes) before a byte moves
+                  (setq r (bsd-net (net-send id flat (if (= (net-type id) +net-stream+) m (wrap 32 (min size #xFFFFFFFF)))
+                                             0 (if (= a 0) 0 1))))))
+            (setq *stage-top* top)))
+        (bsd-wait r id (logbitp 7 flags) (net-sndtimeo id)))))
 
 (defun bsd-recv (s msg size flags a cap)
   "Recv, RecvFrom (the sender to A of CAP bytes, A 0: none) or Read into the SIZE bytes at MSG on slot S -> the
@@ -343,17 +345,20 @@
    length"
   (declare (type (unsigned-byte 32) s flags) (type (unsigned-byte 64) msg size a cap))
   (setq *bsd-addr-len* 0)
-  (when (and (logbitp 6 flags) (bsd-say-once 0))
-    (ipc-say 1 "bsd: MSG_WAITALL: a recv answers with what came"))
-  (let* ((id (aref *bsd-sock* s)) (top *stage-top*) (m (wrap 32 (min size bsd-chunk))) (flat (stage-alloc bsd-chunk))
-         (v (if (= flat 0) +net-fail+ (net-recv id flat m (if (logbitp 1 flags) +net-msg-peek+ 0))))
-         (r (if (= flat 0) (- bsd-enobufs) (bsd-net v))))
-    (declare (type (unsigned-byte 32) id top m flat v) (type (signed-byte 32) r))
-    (when (>= r 0)
-      (bsd-from-flat msg flat (wrap 32 r))
-      (unless (or (= a 0) (= (net-type id) +net-stream+)) (setq *bsd-addr-len* (bsd-addr-out a cap))))
-    (setq *stage-top* top)
-    (bsd-wait r id (logbitp 7 flags) (net-rcvtimeo id))))
+  (if (and (= msg 0) (> size 0))
+      (- bsd-efault)
+      (progn
+        (when (and (logbitp 6 flags) (bsd-say-once 0))
+          (ipc-say 1 "bsd: MSG_WAITALL: a recv answers with what came"))
+        (let* ((id (aref *bsd-sock* s)) (top *stage-top*) (m (wrap 32 (min size bsd-chunk))) (flat (stage-alloc bsd-chunk))
+               (v (if (= flat 0) +net-fail+ (net-recv id flat m (if (logbitp 1 flags) +net-msg-peek+ 0))))
+               (r (if (= flat 0) (- bsd-enobufs) (bsd-net v))))
+          (declare (type (unsigned-byte 32) id top m flat v) (type (signed-byte 32) r))
+          (when (>= r 0)
+            (bsd-from-flat msg flat (wrap 32 r))
+            (unless (or (= a 0) (= (net-type id) +net-stream+)) (setq *bsd-addr-len* (bsd-addr-out a cap))))
+          (setq *stage-top* top)
+          (bsd-wait r id (logbitp 7 flags) (net-rcvtimeo id))))))
 
 ;;; ---- the options ----------------------------------------------------------------------------------
 
