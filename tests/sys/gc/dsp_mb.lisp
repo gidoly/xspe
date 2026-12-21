@@ -106,5 +106,25 @@
 (w16 #x0C00500A #x0001)
 (format t "res: csr=~4,'0X dsp=~D~%" (r16 #x0C00500A) (pi-dsp))
 
+;; INIT boot task (#x80F3D001 + PC -> #xDCD10000) and AX/Zelda resume (#xCDD10001 -> #xDCD10002) handshake
+(w16 #x0C00500A #x0100)
+(w16 #x0C005000 #x80F3)
+(w16 #x0C005002 #xD001)
+(w16 #x0C005000 #x0000)
+(w16 #x0C005002 #x0010)
+(let ((hi (r16 #x0C005004))
+      (lo (r16 #x0C005006))
+      (csr (r16 #x0C00500A))
+      (dsp (pi-dsp)))
+  (w16 #x0C00500A #x0180)
+  (w16 #x0C005000 #xCDD1)
+  (w16 #x0C005002 #x0001)
+  (let ((rhi (r16 #x0C005004))
+        (rlo (r16 #x0C005006))
+        (rcsr (r16 #x0C00500A))
+        (rdsp (pi-dsp)))
+    (format t "init-boot: ~4,'0X~4,'0X csr=~4,'0X dsp=~D resume=~4,'0X~4,'0X rcsr=~4,'0X rdsp=~D~%"
+            hi lo csr dsp rhi rlo rcsr rdsp)))
+
 ;; Verify no unmapped or unknown I/O accesses
 (format t "err: unmapped=~D unknown=~D~%" *gc-unmapped* *io-unknown-count*)

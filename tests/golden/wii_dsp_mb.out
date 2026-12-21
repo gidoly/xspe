@@ -18,5 +18,6 @@ ar-reen: csr=0060 dsp=1
 ar-reclr: csr=0040 dsp=0
 aid-gate: off=0 on=1 latched=0008 off2=0 clr=0000 dsp=0
 res: csr=0000 dsp=0
+init-boot: DCD10000 csr=0180 dsp=1 resume=DCD10002 rcsr=0180 rdsp=1
 err: unmapped=0 unknown=0
 [exit 0]
