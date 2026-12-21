@@ -1,0 +1,16 @@
+ok TZRAM denied counter zero at reset
+ok secure TZRAM write/read succeeds
+ok non-secure TZRAM read returns 0 (RAZ)
+ok non-secure TZRAM accesses increment denied counter by 2
+ok non-secure TZRAM write ignored (original value preserved)
+ok TZRAM test unmapped count is 0
+ok RTC registers zero at reset
+ok RTC before alarm: sec=4, ms=500, no IRQ
+ok RTC alarm fires: INTR_STATUS, LIC bank 0 bit 2, GIC IRQ 34
+ok RTC W1C clears INTR_STATUS, LIC bank 0 bit 2, GIC IRQ 34
+ok RTC test unmapped count is 0
+ok PMC reset request latch zero at reset
+ok PMC_CNTRL bit 4 (MAIN_RST) sets reset request latch
+ok PMC test unmapped count is 0
+nx_ccplex_tz: all passed
+[exit 0]
