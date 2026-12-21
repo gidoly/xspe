@@ -10,6 +10,7 @@ Supports:
   - Single-log summary (frame-time percentiles, slow-frame %, phase totals, top sites)
   - A/B comparison mode (``--compare baseline.log candidate.log``) with ms & % deltas
   - Machine-readable JSON output (``--json``)
+  - Perfetto / Chrome Trace JSON export (``--chrome-trace <path>``)
 """
 
 from __future__ import annotations
@@ -41,6 +42,10 @@ _CONSOLE_HINT_RE = re.compile(r"\b(?:console|target|sys|machine)\s*[=:]\s*([a-zA
 _BACKEND_HINT_RE = re.compile(r"\b(?:gpu|backend|renderer)\s*[=:]\s*([a-zA-Z0-9_-]+)", re.IGNORECASE)
 # Named site/phase marker on a line
 _SITE_RE = re.compile(r"\b(?:site|phase|pass|hook)\s*=\s*([a-zA-Z0-9_.:/-]+)")
+# Indexed phase timing, e.g. "phase[0]=1.25" or "phase[2]: 0.4ms"
+_PHASE_IDX_RE = re.compile(r"\bphase\[(\d+)\]\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)\s*(ms|us)?\b", re.IGNORECASE)
+# Key=value numeric counters (fps, dispatches, uploads, slow_frames, finish_total, wait_total)
+_KV_NUM_RE = re.compile(r"\b([a-zA-Z][a-zA-Z0-9_.-]*)\s*=\s*([0-9]+(?:\.[0-9]+)?)\b")
 
 
 def _normalize_backend(raw: str | None) -> str | None:
@@ -367,6 +372,292 @@ def format_compare(diff: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def build_chrome_trace(
+    text: str,
+    *,
+    label: str = "<input>",
+    slow_ms: float = 16.67,
+    console: str | None = None,
+    gpu: str | None = None,
+    report: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a Chrome Trace Event Format (Perfetto) JSON dict from runtime log text."""
+    lines = text.splitlines()
+    detected_console, detected_gpu = _detect_metadata(lines, console, gpu)
+    if report is None:
+        report = analyze_text(text, label=label, slow_ms=slow_ms, console=console, gpu=gpu)
+
+    pid = 1
+    tid_frames = 1
+    tid_phases = 2
+    tid_counters = 3
+
+    events: list[dict[str, Any]] = [
+        {"name": "process_name", "ph": "M", "pid": pid, "tid": 0, "args": {"name": "xspe"}},
+        {"name": "thread_name", "ph": "M", "pid": pid, "tid": tid_frames, "args": {"name": "Frames"}},
+        {"name": "thread_name", "ph": "M", "pid": pid, "tid": tid_phases, "args": {"name": "Phases"}},
+        {"name": "thread_name", "ph": "M", "pid": pid, "tid": tid_counters, "args": {"name": "Counters"}},
+    ]
+
+    ts_us = 0.0
+    emitted_windows = 0
+    running_finish = 0.0
+    running_wait = 0.0
+    running_slow = 0.0
+
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        low = stripped.lower()
+        is_relevant = (
+            low.startswith("prof:")
+            or low.startswith("stats:")
+            or "prof:" in low
+            or "stats:" in low
+            or "frame_ms=" in low
+            or "dt=" in low
+            or "phase[" in low
+            or bool(_LOG_FRAME_RE.search(stripped))
+        )
+        if not is_relevant:
+            continue
+
+        frame_avg_ms: float | None = None
+        frame_max_ms: float | None = None
+        frame_single_ms: float | None = None
+        phases_ms: list[tuple[str, float]] = []
+        counters: dict[str, float] = {}
+
+        # Indexed phase[i] timings
+        for pm in _PHASE_IDX_RE.finditer(stripped):
+            idx = pm.group(1)
+            val = float(pm.group(2))
+            unit = (pm.group(3) or "ms").lower()
+            val_ms = val / 1000.0 if unit == "us" else val
+            phases_ms.append((f"phase[{idx}]", val_ms))
+
+        # Positional "prof: <name> <val>ms"
+        prof_pair = _PROF_PAIR_RE.search(stripped)
+        if prof_pair:
+            name = prof_pair.group(1)
+            val = float(prof_pair.group(2))
+            if name.lower() in ("frame", "dt", "frame_time"):
+                frame_single_ms = val
+            else:
+                phases_ms.append((name, val))
+
+        # Key=value timings in ms
+        for m in _KV_MS_RE.finditer(stripped):
+            raw_key = m.group(1).lower()
+            raw_val = float(m.group(2))
+            unit = m.group(3)
+            if raw_key in ("frame_avg_ms", "avg_ms", "frame_avg"):
+                frame_avg_ms = raw_val
+            elif raw_key in ("frame_max_ms", "max_ms", "frame_max"):
+                frame_max_ms = raw_val
+            elif raw_key in ("frame_ms", "framems", "frame_time_ms") or raw_key == "dt":
+                frame_single_ms = raw_val
+            elif raw_key in ("finish_ms", "finish_total"):
+                running_finish += raw_val if raw_key == "finish_ms" else 0.0
+                counters["finish_total"] = raw_val if raw_key == "finish_total" else running_finish
+                phases_ms.append(("finish", raw_val))
+            elif raw_key in ("wait_ms", "wait_total"):
+                running_wait += raw_val if raw_key == "wait_ms" else 0.0
+                counters["wait_total"] = raw_val if raw_key == "wait_total" else running_wait
+                phases_ms.append(("wait", raw_val))
+            elif raw_key.endswith("_ms"):
+                phases_ms.append((raw_key[:-3], raw_val))
+            elif unit == "ms":
+                phases_ms.append((raw_key, raw_val))
+
+        # Key=value timings in us
+        for m in _KV_US_RE.finditer(stripped):
+            raw_key = m.group(1).lower()
+            raw_val_ms = float(m.group(2)) / 1000.0
+            if raw_key in ("frame", "frame_time", "dt"):
+                frame_single_ms = raw_val_ms
+            else:
+                phases_ms.append((raw_key, raw_val_ms))
+
+        # Numeric counters
+        for m in _KV_NUM_RE.finditer(stripped):
+            k = m.group(1).lower()
+            v = float(m.group(2))
+            if k == "fps":
+                counters["fps"] = v
+            elif k in ("dispatches", "dispatch_count"):
+                counters["dispatches"] = v
+            elif k in ("uploads", "upload_count"):
+                counters["uploads"] = v
+            elif k in ("slow_frames", "slow_count", "slow"):
+                running_slow = v
+                counters["slow_frames"] = v
+            elif k == "finish_total":
+                running_finish = v
+                counters["finish_total"] = v
+            elif k == "wait_total":
+                running_wait = v
+                counters["wait_total"] = v
+
+        # Fallback --log frame line
+        if frame_single_ms is None and frame_avg_ms is None and frame_max_ms is None:
+            lm = _LOG_FRAME_RE.search(stripped)
+            if lm:
+                frame_single_ms = float(lm.group(2))
+
+        if frame_single_ms is not None and frame_avg_ms is None:
+            frame_avg_ms = frame_single_ms
+            if frame_single_ms > slow_ms:
+                running_slow += 1.0
+
+        if frame_avg_ms is None and frame_max_ms is None and not phases_ms and not counters:
+            continue
+
+        emitted_windows += 1
+        window_dur_us = 0.0
+
+        # Frame duration X events
+        if frame_avg_ms is not None:
+            dur_us = max(frame_avg_ms * 1000.0, 0.0)
+            window_dur_us = max(window_dur_us, dur_us)
+            events.append({
+                "name": "frame_avg",
+                "cat": "frame",
+                "ph": "X",
+                "pid": pid,
+                "tid": tid_frames,
+                "ts": round(ts_us, 3),
+                "dur": round(dur_us, 3),
+                "args": {"ms": round(frame_avg_ms, 4)},
+            })
+        if frame_max_ms is not None:
+            dur_us = max(frame_max_ms * 1000.0, 0.0)
+            window_dur_us = max(window_dur_us, dur_us)
+            events.append({
+                "name": "frame_max",
+                "cat": "frame",
+                "ph": "X",
+                "pid": pid,
+                "tid": tid_frames,
+                "ts": round(ts_us, 3),
+                "dur": round(dur_us, 3),
+                "args": {"ms": round(frame_max_ms, 4)},
+            })
+
+        # Phase duration X events laid out sequentially inside the window
+        phase_ts_us = ts_us
+        for pname, pms in phases_ms:
+            pdur_us = max(pms * 1000.0, 0.0)
+            events.append({
+                "name": pname,
+                "cat": "phase",
+                "ph": "X",
+                "pid": pid,
+                "tid": tid_phases,
+                "ts": round(phase_ts_us, 3),
+                "dur": round(pdur_us, 3),
+                "args": {"ms": round(pms, 4)},
+            })
+            phase_ts_us += pdur_us
+        window_dur_us = max(window_dur_us, phase_ts_us - ts_us)
+
+        # Ensure canonical counter keys are emitted for every window
+        if "fps" not in counters and frame_avg_ms and frame_avg_ms > 0.0:
+            counters["fps"] = round(1000.0 / frame_avg_ms, 2)
+        counters.setdefault("fps", 0.0)
+        counters.setdefault("dispatches", 0.0)
+        counters.setdefault("uploads", 0.0)
+        counters.setdefault("slow_frames", running_slow)
+        counters.setdefault("finish_total", running_finish)
+        counters.setdefault("wait_total", running_wait)
+
+        for cname in ("fps", "dispatches", "uploads", "slow_frames", "finish_total", "wait_total"):
+            events.append({
+                "name": cname,
+                "cat": "counter",
+                "ph": "C",
+                "pid": pid,
+                "tid": tid_counters,
+                "ts": round(ts_us, 3),
+                "args": {cname: round(counters[cname], 4)},
+            })
+
+        ts_us += max(window_dur_us, 1.0)
+
+    # Synthesize a single summary window if no per-line windows matched
+    if emitted_windows == 0:
+        f = report["frames"]
+        pt = report["phase_totals_ms"]
+        avg_ms = float(f["avg_ms"])
+        max_ms = float(f["max_ms"])
+        events.append({
+            "name": "frame_avg",
+            "cat": "frame",
+            "ph": "X",
+            "pid": pid,
+            "tid": tid_frames,
+            "ts": 0.0,
+            "dur": round(max(avg_ms * 1000.0, 0.0), 3),
+            "args": {"ms": round(avg_ms, 4)},
+        })
+        events.append({
+            "name": "frame_max",
+            "cat": "frame",
+            "ph": "X",
+            "pid": pid,
+            "tid": tid_frames,
+            "ts": 0.0,
+            "dur": round(max(max_ms * 1000.0, 0.0), 3),
+            "args": {"ms": round(max_ms, 4)},
+        })
+        phase_ts_us = 0.0
+        for pk, pv in pt.items():
+            if float(pv) <= 0.0:
+                continue
+            pdur_us = float(pv) * 1000.0
+            events.append({
+                "name": pk.removesuffix("_ms"),
+                "cat": "phase",
+                "ph": "X",
+                "pid": pid,
+                "tid": tid_phases,
+                "ts": round(phase_ts_us, 3),
+                "dur": round(pdur_us, 3),
+                "args": {"ms": round(float(pv), 4)},
+            })
+            phase_ts_us += pdur_us
+        summary_counters = {
+            "fps": round(1000.0 / avg_ms, 2) if avg_ms > 0.0 else 0.0,
+            "dispatches": 0.0,
+            "uploads": 0.0,
+            "slow_frames": float(f["slow_count"]),
+            "finish_total": float(pt.get("finish_ms", 0.0)),
+            "wait_total": float(pt.get("wait_ms", 0.0)),
+        }
+        for cname, cval in summary_counters.items():
+            events.append({
+                "name": cname,
+                "cat": "counter",
+                "ph": "C",
+                "pid": pid,
+                "tid": tid_counters,
+                "ts": 0.0,
+                "args": {cname: round(cval, 4)},
+            })
+
+    return {
+        "traceEvents": events,
+        "displayTimeUnit": "ms",
+        "metadata": {
+            "label": label,
+            "console": detected_console,
+            "gpu": detected_gpu,
+            "slow_threshold_ms": slow_ms,
+        },
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Analyze xspe runtime stats logs across consoles and GPU backends.")
     p.add_argument("log", nargs="?", help="Path to runtime log file (omit when using --compare)")
@@ -376,6 +667,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--console", help="Override detected console/target name (e.g. nx, wii, gc, ps3)")
     p.add_argument("--gpu", help="Override detected GPU backend (e.g. vk, dx12, mtl, sw)")
     p.add_argument("--json", action="store_true", help="Emit JSON output")
+    p.add_argument("--chrome-trace", metavar="PATH", help="Write Perfetto / Chrome Trace JSON to PATH")
     return p
 
 
@@ -407,14 +699,27 @@ def main(argv: list[str] | None = None) -> int:
         build_parser().error("Provide a log path or --compare BASELINE CANDIDATE")
 
     log_path = Path(args.log)
+    raw_text = log_path.read_text(encoding="utf-8", errors="replace")
     report = analyze_text(
-        log_path.read_text(encoding="utf-8", errors="replace"),
+        raw_text,
         label=str(log_path),
         slow_ms=args.slow_ms,
         top_n=args.top,
         console=args.console,
         gpu=args.gpu,
     )
+    if args.chrome_trace:
+        trace = build_chrome_trace(
+            raw_text,
+            label=str(log_path),
+            slow_ms=args.slow_ms,
+            console=args.console,
+            gpu=args.gpu,
+            report=report,
+        )
+        out_path = Path(args.chrome_trace)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(trace, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(json.dumps(report, indent=2) if args.json else format_report(report))
     return 0
 

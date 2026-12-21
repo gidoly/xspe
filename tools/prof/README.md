@@ -23,6 +23,9 @@ python3 tools/prof/analyze_stats.py run.log --console nx --gpu vk --json
 # A/B comparison across any backend or target
 python3 tools/prof/analyze_stats.py --compare baseline.log candidate.log
 python3 tools/prof/analyze_stats.py --compare wii_vk.log wii_dx12.log --slow-ms 16.67 --json
+
+# Export Perfetto / Chrome Trace (chrome://tracing) JSON timeline
+python3 tools/prof/analyze_stats.py run.log --chrome-trace trace.json
 ```
 
 ### 2. `profile_run.py`
@@ -63,6 +66,24 @@ python3 tools/prof/debug_inspect.py nvn-audit .
 python3 tools/prof/debug_inspect.py nvn-audit . --json
 ```
 
+### 4. `symbols.py`
+
+Cross-arch pure-Python ELF symbol resolver for 32/64-bit LE/BE guest binaries
+(ARM64/NX, ARM32, PPC32/64 GC/Wii/PS3, MIPS N64/PS1/PSP, x86/x86-64, RISC-V, SH4).
+Reads `.symtab` and falls back to `.dynsym` when stripped.
+
+```sh
+# Resolve raw PC addresses (exact or nearest symbol+0xoffset)
+python3 tools/prof/symbols.py lookup guest.elf 0x00401000 0x00401028 --base 0x00400000
+python3 tools/prof/symbols.py lookup guest.elf 0x00401028 --json
+
+# Annotate hex addresses inside profile.txt or watch logs
+python3 tools/prof/symbols.py annotate guest.elf profile.txt --base 0x00400000
+
+# List symbols with optional substring filter and limit
+python3 tools/prof/symbols.py list guest.elf --filter render --limit 20 --json
+```
+
 ## Host CPU Sampler Header
 
 For C host runtimes, `tools/ctil/resolute/common/prof_sampler.h` provides a
@@ -74,5 +95,5 @@ live thread-sampling helper).
 ## Running the Unit Tests
 
 ```sh
-python3 -m unittest discover -s tools/prof -p 'test_*.py'
+python3 -m unittest discover -s tests/tools -p 'test_prof*.py' -v
 ```
