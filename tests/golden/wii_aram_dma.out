@@ -1,0 +1,9 @@
+rst: csr=0804 sz=0000 mode=0001 ref=0000 mm=00000000 ar=00000000 cnt=00000000 dsp=0
+ar-cfg: mask=007F/0001/07FF val=0063/0015/015C
+ar-addr-mask: mm=03FFFFE0 ar=03FFFFE0
+dma-wr: cnt=00000000 busy=1/1/0 arint=0/0/1 dsp=0/0/1/0
+dma-rd: cnt=80000000 busy=1/0 arint=1 dsp=1 bad=0 w0=A500005A w15=A5000F55
+w1c-all: 09F8/1 -> 09F0/1 -> 09D0/1 -> 0950/0
+dsp-rst: csr=0804 sz=0000 mode=0001 ref=0000 mm=00000000 ar=00000000 cnt=00000000 dsp=0
+err: unmapped=0 unknown=0
+[exit 0]
