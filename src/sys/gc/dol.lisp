@@ -91,6 +91,17 @@
       (return-from dol-load-from-handle fmt-e-io)))
   (let ((d *di-hdr-buf*) (bad 0) (max-end 0))
     (declare (type u32 d max-end) (type u8 bad))
+    ;; Zero BSS before copying sections: Metrowerks DOL BSS spans .bss through
+    ;; .sbss2 overlapping initialized .sdata/.sdata2 (matching IPL/apploader and Dolphin DolReader.cpp).
+    (let* ((bss (dol-word #xD8)) (bss-size (dol-word #xDC)) (bpa (dol-phys bss)))
+      (declare (type u32 bss bss-size bpa))
+      (if (not (dol-ram-ok bpa bss-size))
+          (progn (say 0 "dol: the BSS (" (hex bss 8) ", " (udec bss-size) " bytes) is outside RAM")
+                 (setq bad 1))
+          (progn
+            (dotimes (k bss-size) (gc-write8 (+ bpa k) 0))
+            (when (and (> bss-size 0) (< bpa +mem1-size+) (> (+ bpa bss-size) max-end))
+              (setq max-end (+ bpa bss-size))))))
     (dotimes (i 18)
       (let* ((off (dol-word (* 4 i))) (addr (dol-word (+ #x48 (* 4 i)))) (sz (dol-word (+ #x90 (* 4 i))))
              (pa (dol-phys addr)))
@@ -103,15 +114,6 @@
               (say 0 "dol: section " (udec i) " (offset " (hex off 8) ", address " (hex addr 8) ", "
                    (udec sz) " bytes) is outside the disc or RAM")
               (setq bad 1)))))
-    (let* ((bss (dol-word #xD8)) (bss-size (dol-word #xDC)) (bpa (dol-phys bss)))
-      (declare (type u32 bss bss-size bpa))
-      (if (not (dol-ram-ok bpa bss-size))
-          (progn (say 0 "dol: the BSS (" (hex bss 8) ", " (udec bss-size) " bytes) is outside RAM")
-                 (setq bad 1))
-          (progn
-            (dotimes (k bss-size) (gc-write8 (+ bpa k) 0))
-            (when (and (> bss-size 0) (< bpa +mem1-size+) (> (+ bpa bss-size) max-end))
-              (setq max-end (+ bpa bss-size))))))
     (setq *dol-entry* (dol-word #xE0)
           *gcm-arena-lo* (logior #x80000000 (min +mem1-size+ (logand (+ max-end 31) #xFFFFFFE0))))
     (if (= bad 1) fmt-e-format 0)))
@@ -192,6 +194,17 @@
     (return-from wii-dol-load fmt-e-io))
   (let ((d *di-hdr-buf*) (bad 0) (max-end 0))
     (declare (type u32 d max-end) (type u8 bad))
+    ;; Zero BSS before copying sections: Metrowerks DOL BSS spans .bss through
+    ;; .sbss2 overlapping initialized .sdata/.sdata2 (matching IPL/apploader and Dolphin DolReader.cpp).
+    (let* ((bss (dol-word #xD8)) (bss-size (dol-word #xDC)) (bpa (dol-phys bss)))
+      (declare (type u32 bss bss-size bpa))
+      (if (not (dol-ram-ok bpa bss-size))
+          (progn (say 0 "wii: the BSS (" (hex bss 8) ", " (udec bss-size) " bytes) is outside RAM")
+                 (setq bad 1))
+          (progn
+            (dotimes (k bss-size) (gc-write8 (+ bpa k) 0))
+            (when (and (> bss-size 0) (< bpa +mem1-size+) (> (+ bpa bss-size) max-end))
+              (setq max-end (+ bpa bss-size))))))
     (dotimes (i 18)
       (let* ((off (dol-word (* 4 i))) (addr (dol-word (+ #x48 (* 4 i)))) (sz (dol-word (+ #x90 (* 4 i))))
              (pa (dol-phys addr)))
@@ -204,15 +217,6 @@
               (say 0 "wii: DOL section " (udec i) " (offset " (hex off 8) ", address " (hex addr 8) ", "
                    (udec sz) " bytes) is outside RAM")
               (setq bad 1)))))
-    (let* ((bss (dol-word #xD8)) (bss-size (dol-word #xDC)) (bpa (dol-phys bss)))
-      (declare (type u32 bss bss-size bpa))
-      (if (not (dol-ram-ok bpa bss-size))
-          (progn (say 0 "wii: the BSS (" (hex bss 8) ", " (udec bss-size) " bytes) is outside RAM")
-                 (setq bad 1))
-          (progn
-            (dotimes (k bss-size) (gc-write8 (+ bpa k) 0))
-            (when (and (> bss-size 0) (< bpa +mem1-size+) (> (+ bpa bss-size) max-end))
-              (setq max-end (+ bpa bss-size))))))
     (setq *dol-entry* (dol-word #xE0)
           *gcm-arena-lo* (logior #x80000000 (min +mem1-size+ (logand (+ max-end 31) #xFFFFFFE0))))
     (if (= bad 1) fmt-e-format 0)))
@@ -345,6 +349,14 @@
   (let ((d *dol-ea*) (bad 0))
     (declare (type u32 d) (type u8 bad))
     (progn
+      ;; Zero BSS before copying sections: Metrowerks DOL BSS spans .bss through
+      ;; .sbss2 overlapping initialized .sdata/.sdata2 (matching IPL/apploader and Dolphin DolReader.cpp).
+      (let ((bss (dol-word #xD8)) (bss-size (dol-word #xDC)))
+        (declare (type u32 bss bss-size))
+        (if (not (dol-ram-ok (dol-phys bss) bss-size))
+            (progn (say 0 "dol: the BSS (" (hex bss 8) ", " (udec bss-size) " bytes) is outside RAM")
+                   (setq bad 1))
+            (dotimes (k bss-size) (mem-write 8 (+ (dol-phys bss) k) 0))))
       (dotimes (i 18)
         (let ((off (dol-word (* 4 i))) (addr (dol-word (+ #x48 (* 4 i)))) (sz (dol-word (+ #x90 (* 4 i)))))
           (declare (type u32 off addr sz))
@@ -354,12 +366,6 @@
                 (say 0 "dol: section " (udec i) " (offset " (hex off 8) ", address " (hex addr 8) ", "
                      (udec sz) " bytes) is outside the file or MEM1")
                 (setq bad 1)))))
-      (let ((bss (dol-word #xD8)) (bss-size (dol-word #xDC)))
-        (declare (type u32 bss bss-size))
-        (if (not (dol-ram-ok (dol-phys bss) bss-size))
-            (progn (say 0 "dol: the BSS (" (hex bss 8) ", " (udec bss-size) " bytes) is outside RAM")
-                   (setq bad 1))
-            (dotimes (k bss-size) (mem-write 8 (+ (dol-phys bss) k) 0))))
       (setq *dol-entry* (dol-word #xE0)))
     (if (= bad 1)
         fmt-e-format

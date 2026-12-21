@@ -57,16 +57,22 @@
     ;; 0440h: bi2.bin (simulated MEM1 size = 24 MiB at 0444h, country = 1 at 0458h)
     (put-be32 img #x0444 #x01800000)
     (put-be32 img #x0458 1)
-    ;; 2800h: DOL header + text section 0 at DOL+100h -> 80004000h, BSS at 80005000h (32 bytes)
+    ;; 2800h: DOL header + text section 0 at DOL+100h -> 80004000h,
+    ;;        data section 0 (index 7) at DOL+200h -> 80005010h (4 bytes, inside BSS),
+    ;;        BSS at 80005000h (32 bytes)
     (let ((n (length *guest-code*)))
       (put-be32 img (+ #x2800 #x00) #x0100)
       (put-be32 img (+ #x2800 #x48) #x80004000)
       (put-be32 img (+ #x2800 #x90) (* 4 n))
+      (put-be32 img (+ #x2800 #x1C) #x0200)
+      (put-be32 img (+ #x2800 #x64) #x80005010)
+      (put-be32 img (+ #x2800 #xAC) 4)
       (put-be32 img (+ #x2800 #xD8) #x80005000)
       (put-be32 img (+ #x2800 #xDC) #x20)
       (put-be32 img (+ #x2800 #xE0) #x80004000)
       (dotimes (i n)
-        (put-be32 img (+ #x2900 (* 4 i)) (nth i *guest-code*))))
+        (put-be32 img (+ #x2900 (* 4 i)) (nth i *guest-code*)))
+      (put-be32 img (+ #x2800 #x200) #x12345678))
     ;; 3800h: minimal FST root entry (type 1 = dir, 1 total entry)
     (put-be32 img #x3800 #x01000000)
     (put-be32 img #x3804 0)
@@ -87,8 +93,8 @@
 
 (let ((rc (dol-load 0)))
   (dol-boot)
-  (format t "boot: rc ~D entry ~8,'0X magic ~8,'0X id ~8,'0X cover ~8,'0X bss ~8,'0X ~8,'0X~%"
-          rc *dol-entry* (r32 #x1C) (r32 #x00) (r32 #x0C006004) (r32 #x5000) (r32 #x501C))
+  (format t "boot: rc ~D entry ~8,'0X magic ~8,'0X id ~8,'0X cover ~8,'0X bss ~8,'0X ~8,'0X sdata ~8,'0X~%"
+          rc *dol-entry* (r32 #x1C) (r32 #x00) (r32 #x0C006004) (r32 #x5000) (r32 #x501C) (r32 #x5010))
   (format t "lowmem: arenaLo ~8,'0X arenaHi ~8,'0X fst ~8,'0X/~X bi2 ~8,'0X sim ~8,'0X~%"
           (r32 #x30) (r32 #x34) (r32 #x38) (r32 #x3C) (r32 #xF4) (r32 #xF0))
   (let ((fst-pa (logand (r32 #x38) #x3FFFFFFF))
