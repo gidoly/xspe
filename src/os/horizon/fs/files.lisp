@@ -488,8 +488,8 @@
     (declare (type u64 end))
     (cond
       ((= (logand (aref *file-mode* f) 1) 0) rc-fs-read-unpermitted)
-      ((> off end) rc-fs-out-of-range)
       ((= size 0) rc-ok)
+      ((> off end) rc-fs-out-of-range)
       (t (let ((n (min size (- end off))) (done 0) (top *stage-top*) (buf (stage-alloc fs-chunk))
                (h (aref *file-h* f)) (is-host (aref *file-is-host* f)) (r rc-ok))
            (declare (type u64 n done) (type u32 h r) (type u8 is-host))

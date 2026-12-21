@@ -751,7 +751,7 @@
   (setf (aref os.horizon.fs::*file-mode* 0) 2)
   (let ((r-unperm (os.horizon.fs::file-read 0 0 0 0)))
     (setf (aref os.horizon.fs::*file-mode* 0) 1)
-    (let ((r-oor (os.horizon.fs::file-read 0 1 0 0))
+    (let ((r-oor (os.horizon.fs::file-read 0 1 0 1))
           (w-unperm (os.horizon.fs::file-write 0 0 0 0)))
       (setf (aref os.horizon.fs::*file-mode* 0) 2)
       (let ((w-ovf (os.horizon.fs::file-write 0 #xFFFFFFFFFFFFFFF0 0 #x20)))
