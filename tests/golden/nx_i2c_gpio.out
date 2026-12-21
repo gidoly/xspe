@@ -1,0 +1,15 @@
+ok GPIO rising edge sets INT_STA, GIC SPI 32, and LIC bank 1 bit 0
+ok GPIO INT_CLR deasserts INT_STA, GIC SPI 32, and LIC bank 1 bit 0
+ok GPIO output mode OUT/IN readback
+ok I2C5 packet read MAX77620 CID4 = 35h with NOACK=0
+ok I2C5 packet complete asserts INT_STATUS, GIC SPI 53, and LIC bank 1 bit 21
+ok I2C5 INT_STATUS W1C deasserts GIC SPI 53 and LIC bank 1 bit 21
+ok I2C5 write/readback MAX77620 LDO0_CFG2 = 5Ah with NOACK=0
+ok UART-A SPR readback and LSR idle flags
+ok UART-A IE_THR asserts GIC SPI 36 and LIC bank 1 bit 4
+ok UART-A IIR read clears THRE and deasserts GIC SPI 36 and LIC bank 1 bit 4
+ok SPI1 reset COMMAND and TIMING_REG2
+ok SPI1 RX_FIFO_UNR asserts GIC SPI 59 and LIC bank 1 bit 27
+ok SPI1 FIFO_STATUS W1C deasserts GIC SPI 59 and LIC bank 1 bit 27
+ok zero unmapped accesses
+[exit 0]
