@@ -85,4 +85,16 @@
                         '(if c (le-mem 32 x) (le-mem 16 y)))
                  (equal (core::hoist-mem-read-if '(if c (mem-read 32 x :le) (mem-read 32 y :be)) mrp)
                         '(if c (mem-read 32 x :le) (mem-read 32 y :be))))
-      (error "hoist-mem-read-if mismatch"))))
+      (error "hoist-mem-read-if mismatch")))
+  ;; regression: core::prove-small-field-split splits <=2-bit selector fields and folds IFs
+  (let ((seen nil))
+    (unless (and (equal (core::find-small-split-field '(if (= s 0) x y) '((s . 2) (big . 5))) '(s . 2))
+                 (null (core::find-small-split-field '(if (= big 0) x y) '((s . 2) (big . 5))))
+                 (equal (core::subst-field-fold '(if (= s 1) a b) 's 1 #'simp) 'a)
+                 (equal (core::prove-small-field-split '(if (= s 0) a b) '(if (= s 0) a b) '((s . 1)) nil #'simp
+                          (lambda (as2 rf) (declare (ignore as2 rf)) nil)
+                          (lambda (a2 b2 rf as2) (declare (ignore rf as2)) (push (cons a2 b2) seen) '(:proved))
+                          (lambda (r1 r2) (declare (ignore r2)) r1))
+                        '(:proved))
+                 (equal seen '((b . b) (a . a))))
+      (error "prove-small-field-split mismatch"))))

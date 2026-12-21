@@ -2650,14 +2650,9 @@
     (let ((mrp (lambda (s) (when (symbolp s) (let ((n (symbol-name s))) (or (host-space-read-bits n) (member n '("MEM-READ" "LE-MEM" "WMEM-READ" "SMEM-READ") :test #'string=)))))))
       (setq a (core::hoist-mem-read-if a mrp) b (core::hoist-mem-read-if b mrp)))
     (when (and *prove-abstract-common* fields)
-      (multiple-value-bind (a2 b2 assume2 n)
-          (core::abstract-common-field-exprs a b assume fields #'simp
-                                             (and (fboundp 'field-immediate-range)
-                                                  (lambda (e fs) (let ((*field-widths* fs)) (field-immediate-range e)))))
-        (when (> n 0)
-          (let* ((*prove-abstract-common* nil)
-                 (r (prove-same a2 b2 :fields fields :reg-width reg-width :slots slots :assume assume2 :isa isa)))
-            (when (eq (car r) :proved) (return-from prove-same r))))))
+      (multiple-value-bind (a2 b2 assume2 n) (core::abstract-common-field-exprs a b assume fields #'simp (and (fboundp 'field-immediate-range) (lambda (e fs) (let ((*field-widths* fs)) (field-immediate-range e)))))
+        (when (> n 0) (let* ((*prove-abstract-common* nil) (r (prove-same a2 b2 :fields fields :reg-width reg-width :slots slots :assume assume2 :isa isa))) (when (eq (car r) :proved) (return-from prove-same r))))))
+    (let ((sr (core::prove-small-field-split a b fields assume #'simp (lambda (as2 rf) (static-pre-unsat-p as2 rf reg-width slots isa)) (lambda (a2 b2 rf as2) (prove-same a2 b2 :fields rf :reg-width reg-width :slots slots :assume as2 :isa isa)) #'static-sides-proved))) (when sr (return-from prove-same sr)))
     (labels ((miter-result (context)
              (let ((lemma (host-float-lemma context))
                    (failed (and *prove-exact*

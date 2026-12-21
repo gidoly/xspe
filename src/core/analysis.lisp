@@ -476,6 +476,65 @@
          (not (expr-has-float-or-unknown-p b))
          (or (equal a b) (equal (funcall simp-fn a) (funcall simp-fn b)))))
 
+  (defvar *prove-small-split* t "when non-nil, PROVE-SMALL-FIELD-SPLIT splits <=2-bit IF selector fields")
+
+  (defun find-small-split-field (x fields)
+    "First <=2-bit field entry (sym . w) in FIELDS appearing in (= sym k) inside an IF test of X."
+    (let ((seen (make-hash-table :test 'eq)))
+      (labels ((in-cond (c)
+                 (cond ((atom c) nil)
+                       ((and (eq (car c) '=) (consp (cdr c)) (consp (cddr c)) (null (cdddr c))
+                             (symbolp (second c)) (integerp (third c))
+                             (let ((fe (assoc (second c) fields))) (and fe (<= (cdr fe) 2))))
+                        (assoc (second c) fields))
+                       (t (or (in-cond (car c)) (in-cond (cdr c))))))
+               (walk (y)
+                 (when (and (consp y) (not (eq (car y) 'quote)) (not (gethash y seen)))
+                   (setf (gethash y seen) t)
+                   (cond ((and (eq (car y) 'if) (consp (cdr y)) (consp (cddr y)) (consp (cdddr y)) (null (cddddr y)))
+                          (or (in-cond (second y)) (walk (third y)) (walk (fourth y))))
+                         ((member (car y) '(let let*))
+                          (or (some (lambda (b) (and (consp b) (walk (second b)))) (second y)) (some #'walk (cddr y))))
+                         (t (some #'walk (cdr y)))))))
+        (walk x))))
+
+  (defun subst-field-fold (x f k simp-fn)
+    "Substitute integer K for symbol F in DAG X, folding constant IF conditions via SIMP-FN."
+    (let ((memo (make-hash-table :test 'eq)))
+      (labels ((w (y)
+                 (cond ((eq y f) k)
+                       ((or (atom y) (eq (car y) 'quote)) y)
+                       (t (multiple-value-bind (h ok) (gethash y memo)
+                            (when ok (return-from w h))
+                            (let ((r (cond
+                                       ((and (eq (car y) 'if) (consp (cdr y)) (consp (cddr y)) (consp (cdddr y)) (null (cddddr y)))
+                                        (let ((c (funcall simp-fn (w (second y)))))
+                                          (cond ((or (eq c t) (eql c 1)) (w (third y)))
+                                                ((or (null c) (eql c 0)) (w (fourth y)))
+                                                (t (list 'if c (w (third y)) (w (fourth y)))))))
+                                       ((member (car y) '(let let*))
+                                        (list* (car y)
+                                               (mapcar (lambda (b) (if (consp b) (list (first b) (w (second b))) b)) (second y))
+                                               (mapcar #'w (cddr y))))
+                                       (t (cons (car y) (mapcar #'w (cdr y)))))))
+                              (setf (gethash y memo) r)))))))
+        (w x))))
+
+  (defun prove-small-field-split (a b fields assume simp-fn unsat-fn prove-fn merge-fn)
+    "If A or B branches on a <=2-bit field in FIELDS, prove each value k in 0..2^w-1 via PROVE-FN.
+     Returns the merged (:proved ...) result when every satisfiable arm is proved, else NIL."
+    (let ((sf (and *prove-small-split* fields (or (find-small-split-field a fields) (find-small-split-field b fields)))))
+      (when sf
+        (let* ((f (car sf)) (n (ash 1 (cdr sf))) (rf (remove f fields :key #'car)) (res '(:proved)))
+          (let ((*prove-small-split* nil))
+            (dotimes (k n res)
+              (let ((as2 (and assume (subst-field-fold assume f k simp-fn))))
+                (unless (and as2 (funcall unsat-fn as2 rf))
+                  (let ((r (funcall prove-fn (subst-field-fold a f k simp-fn) (subst-field-fold b f k simp-fn) rf as2)))
+                    (if (eq (car r) :proved)
+                        (setq res (funcall merge-fn res r))
+                        (return nil)))))))))))
+
   (defun hoist-mem-read-if (x mem-read-p)
     "Hoist pure memory reads (satisfying MEM-READ-P on head symbol) out of IF trees in O(DAG) time:
      (if c (m w a ...) (m w b ...)) -> (m w (if c a b) ...) when op, width, and trailing args match."
