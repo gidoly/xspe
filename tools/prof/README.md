@@ -84,6 +84,26 @@ python3 tools/prof/symbols.py annotate guest.elf profile.txt --base 0x00400000
 python3 tools/prof/symbols.py list guest.elf --filter render --limit 20 --json
 ```
 
+### 5. `compare_runs.py`
+
+Cross-console, cross-GPU A/B regression gate and scorecard CLI. Reuses
+`analyze_stats.py` directly to compare baseline vs candidate `--stats` logs and
+flags regressions in average frame time, slow frames, or skipped dispatches.
+Exits `0` on `PASS`, `1` on `REGRESSION`, and `2` on invalid input or empty
+logs.
+
+```sh
+# Text scorecard (default thresholds: +5% frame time, +0 slow frames, +10% dispatch skips)
+python3 tools/prof/compare_runs.py baseline.log candidate.log
+
+# GitHub-ready markdown table for PR comments
+python3 tools/prof/compare_runs.py base.log cand.log --format markdown --label "nx/vk"
+
+# Structured JSON with custom thresholds
+python3 tools/prof/compare_runs.py base.log cand.log --format json \
+    --max-frame-regression-pct 3.0 --max-slow-delta 1 --max-skip-regression-pct 5.0
+```
+
 ## Host CPU Sampler Header
 
 For C host runtimes, `tools/ctil/resolute/common/prof_sampler.h` provides a
@@ -95,7 +115,6 @@ live thread-sampling helper).
 ## GPU Timestamp & Gap Profiler Header
 
 - `tools/ctil/resolute/common/gpuprof_gap.h`: header-only, backend-neutral C99/C11 utility (Vulkan, DX12, Metal, SW) providing `valid_bits` timestamp wraparound math (`xspe_gpuprof_ticks`, `xspe_gpuprof_ns`), 3-way queue idle-gap decomposition (`before`/`queued`/`fill` via `xspe_gpuprof_gap`), and `XspeGpuProfStats` accumulation/dump helpers.
-
 ## Running the Unit Tests
 
 ```sh
