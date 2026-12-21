@@ -1,0 +1,5 @@
+hw-boot-def: 00000000/00000000/00000000
+hw-boot-rw: 00000100/04B0FFCE/12345678 mir 00000100/04B0FFCE/12345678
+hw-boot-rst: 00000000/00000000/00000000
+hw-boot-regs-done: unknown 0 unmapped 0
+[exit 0]
