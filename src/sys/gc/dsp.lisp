@@ -149,7 +149,7 @@
   "the init microcode's mail, once the DSP runs (HALT clear)"
   (when (and (= *dsp-init-mail* 1) (not (logbitp 2 *dspcr*)))
     (setq *dsp-init-mail* 0)
-    (dsp-mail-push #x80544348))
+    (dsp-send-mail #x80544348))
   nil)
 
 (defun dsp-control-read ()
@@ -161,9 +161,9 @@
   (declare (type u16 v))
   (let ((old *dspcr*) (n 0))
     (declare (type u16 old n))
-    ;; PIINT, HALT, DSPInitCode, DSPInit and the masks as written; RES done at once; the
-    ;; interrupts written 1 cleared; the DMA's busy bit the machine's
-    (setq n (logior (logand v (logior #x2 #x4 #x10 #x40 #x100 #x400 #x800))
+    ;; PIINT (bit 1) auto-clears once handled; HALT, DSPInitCode, DSPInit and the masks as
+    ;; written; RES done at once; the interrupts written 1 cleared; the DMA's busy bit the machine's
+    (setq n (logior (logand v (logior #x4 #x10 #x40 #x100 #x400 #x800))
                     (logandc2 (logand old (logior #x8 #x20 #x80)) (logand v (logior #x8 #x20 #x80)))
                     (logand old #x200)))
     (when (logbitp 0 v)
@@ -488,7 +488,8 @@
                ((= m #x80F3D001)
                 (setq *dsp-mail-state* 1))
                ((= m #xCDD10001)
-                (dsp-send-mail #xDCD10002))
+                ;; MAIL_RESUME: acknowledge silently; replying #xDCD10002 causes an infinite DSPINT storm
+                nil)
                ((= m #xCDD10002)
                 (dsp-send-mail #xDCD10003))
                ((= m #xCDD10003)

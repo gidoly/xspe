@@ -378,9 +378,14 @@
 (defun gx-host-pages-mark (g dest span delta)
   "increment (DELTA 1) or decrement (0) FL-HOST-PAGES refcounts across [DEST, DEST+SPAN)"
   (declare (type flipper g) (type u32 dest span) (type (unsigned-byte 1) delta))
-  (let ((pages (fl-host-pages g)))
-    (loop for k from (ash dest -12) to (ash (+ dest span -1) -12)
-          do (setf (aref pages k) (if (= delta 1) (min 255 (+ (aref pages k) 1)) (max 0 (- (aref pages k) 1))))))
+  (when (> span 0)
+    (let ((pages (fl-host-pages g))
+          (lo (gx-page-idx dest))
+          (hi (gx-page-idx (+ dest span -1))))
+      (declare (type u32 lo hi))
+      (when (and (< lo +host-pages+) (< hi +host-pages+) (<= lo hi))
+        (loop for k of-type u32 from lo to hi
+              do (setf (aref pages k) (if (= delta 1) (min 255 (+ (aref pages k) 1)) (max 0 (- (aref pages k) 1))))))))
   nil)
 
 (defun gx-wrap-mode (w)

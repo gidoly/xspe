@@ -12,7 +12,8 @@
     #:gx-triangle #:gx-line #:gx-point
     #:gx-host-triangle #:gx-host-sync #:gx-host-clear #:gx-host-flush #:gx-host-clock #:fl-vertices #:fl-xform-usec
     #:gx-host-copy #:gx-host-sync-depth #:gx-host-poked #:gx-host-write-back #:gx-copied #:gx-touch #:fl-host-pages
-    #:+efb-width+ #:+efb-height+ #:+mem-size+ #:+host-pages+
+    #:+efb-width+ #:+efb-height+ #:+mem-size+ #:+mem2-base+ #:+mem2-size+ #:+host-pages+
+    #:fl-mem2-en #:gx-mem-valid-p
     #:gx-gap-count #:+gap-opcode+ #:+gap-lighting+ #:+gap-primitive+ #:+gap-clip+ #:+gap-indirect+
     #:+gap-fog+ #:+gap-format+ #:+gap-copy+ #:+gap-memory+ #:+gap-call+
     ;; the FIFO (cmd.lisp)

@@ -56,7 +56,7 @@
     (declare (type u32 field line) (type u64 a))
     (if (or (<= (+ a 4) +mem1-size+)
             (and (= +gc-wii+ 1) (>= a +mem2-base+) (<= (+ a 4) (+ +mem2-base+ +mem2-size+))))
-        (let ((w (progn (when (<= (+ a 4) +mem1-size+) (isa.gx:gx-touch *gx* (wrap 32 a) 4))
+        (let ((w (progn (isa.gx:gx-touch *gx* (wrap 32 a) 4)
                         (mem-read 32 a))))
           (declare (type u32 w))
           (isa.gx:xfb-rgb (if (= (logand x 1) 0) (ldb (byte 8 24) w) (ldb (byte 8 8) w))

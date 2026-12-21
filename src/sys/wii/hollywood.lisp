@@ -1107,6 +1107,10 @@
                ;; When Y1 is cleared (W1C bit 2) or X2 (bit 3) is set, pop next queued reply
                (when (or (/= (logand v #x04) 0) (/= (logand v #x08) 0))
                  (ipc-pop-next-reply))
+               ;; Level-enable check: assert IPC IRQ if (Y1 & IY1) or (Y2 & IY2) is non-zero
+               (when (or (and (/= (logand *ipc-ppcctrl* #x04) 0) (/= (logand *ipc-ppcctrl* #x10) 0))
+                         (and (/= (logand *ipc-ppcctrl* #x02) 0) (/= (logand *ipc-ppcctrl* #x20) 0)))
+                 (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+)))
                (hw-update-irqs))))
         ((= off #x008) (setq *ipc-armmsg* v))
         ((= off #x00C)

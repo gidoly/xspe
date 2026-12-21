@@ -107,7 +107,7 @@
 (format t "res: csr=~4,'0X dsp=~D mail=~4,'0X~4,'0X~%"
         (r16 #x0C00500A) (pi-dsp) (r16 #x0C005004) (r16 #x0C005006))
 
-;; INIT boot task (#x80F3D001 + PC -> #xDCD10000) and AX/Zelda resume (#xCDD10001 -> #xDCD10002) handshake
+;; INIT boot task (#x80F3D001 + PC -> #xDCD10000) and AX resume (#xCDD10001 -> no-op, no DSPINT storm)
 (w16 #x0C00500A #x0100)
 (w16 #x0C005000 #x80F3)
 (w16 #x0C005002 #xD001)

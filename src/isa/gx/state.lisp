@@ -40,12 +40,15 @@
 (defconstant +efb-width+ 640)
 (defconstant +efb-height+ 528)
 (defconstant +efb-pixels+ (* 640 528))
-(defconstant +mem-size+ #x01800000)    ; the memory GX reads and writes: MEM1's 24 MiB
+(defconstant +mem-size+ #x01800000)    ; MEM1's 24 MiB
+(defconstant +mem2-base+ #x10000000)   ; Wii MEM2 base (64 MiB)
+(defconstant +mem2-size+ #x04000000)
 (defconstant +xf-words+ #x800)
 (defconstant +xr-count+ #x58)
 (defconstant +tmem-size+ #x80000)
 (defconstant +vertex-bytes+ 256)       ; the most a vertex takes in the stream (about 140)
-(defconstant +host-pages+ 6144)        ; MEM1's 4 KiB pages
+(defconstant +mem1-pages+ 6144)        ; MEM1's 4 KiB pages
+(defconstant +host-pages+ 22528)       ; MEM1 (6144) + Wii MEM2 (16384) 4 KiB pages
 
 ;;; ---- gaps: what the description does not do, counted and said one time ------------------------
 ;;;   +gap-opcode+     a command byte that is no command: skipped (Dolphin stops on one)
@@ -130,10 +133,11 @@
    :type (simple-array (unsigned-byte 32) (337920)))
   (tmem (make-array +tmem-size+ :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (#x80000)))
-  ;; per 4 KiB page of MEM1, the copies a host keeps there in images of its own, memory behind them
-  ;; (GX-TOUCH)
+  ;; per 4 KiB page of MEM1 (0..6143) and Wii MEM2 (6144..22527), the copies a host keeps there
+  ;; in images of its own, memory behind them (GX-TOUCH)
   (host-pages (make-array +host-pages+ :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (6144)))
+   :type (simple-array (unsigned-byte 8) (22528)))
+  (mem2-en 0 :type u8)                   ; 1 when Wii MEM2 (10000000h-13FFFFFFh) is present
   ;; the pixel engine's signals for the machine: draw-dones since it last looked, the last token,
   ;; tokens with an interrupt since it last looked
   (finish 0 :type u32)
@@ -220,29 +224,53 @@
   (declare (type flipper g) (type u32 pa bytes) (ignorable g pa bytes))
   nil)
 
+(defmacro gx-page-idx (pa)
+  "4 KiB page index into FL-HOST-PAGES for MEM1 or Wii MEM2, or +HOST-PAGES+ if out of range"
+  (let ((a (gensym "A")))
+    `(let ((,a ,pa))
+       (cond ((< ,a +mem-size+) (ash ,a -12))
+             ((and (>= ,a +mem2-base+) (< ,a (+ +mem2-base+ +mem2-size+)))
+              (+ +mem1-pages+ (ash (- ,a +mem2-base+) -12)))
+             (t +host-pages+)))))
+
 (defmacro gx-touch (g pa n)
-  "before an access of N (1-8, a constant) bytes of MEM1 at PA: the host's copies there written back"
-  (let ((pages (gensym "PAGES")) (a (gensym "PA")))
-    `(let ((,pages (fl-host-pages ,g)) (,a ,pa))
-       (unless (= (logior (aref ,pages (ash ,a -12)) ,@(if (> n 1) `((aref ,pages (ash (+ ,a ,(- n 1)) -12))) '()))
-                  0)
-         (gx-host-write-back ,g ,a ,n)))))
+  "before an access of N (1-8, a constant) bytes of MEM1 or MEM2 at PA: the host's copies there written back"
+  (let ((pages (gensym "PAGES")) (a (gensym "PA")) (i0 (gensym "I0")) (i1 (gensym "I1")))
+    (if (> n 1)
+        `(let* ((,pages (fl-host-pages ,g)) (,a ,pa)
+                (,i0 (gx-page-idx ,a)) (,i1 (gx-page-idx (+ ,a ,(- n 1)))))
+           (when (and (< ,i0 +host-pages+) (< ,i1 +host-pages+)
+                      (/= (logior (aref ,pages ,i0) (aref ,pages ,i1)) 0))
+             (gx-host-write-back ,g ,a ,n)))
+        `(let* ((,pages (fl-host-pages ,g)) (,a ,pa) (,i0 (gx-page-idx ,a)))
+           (when (and (< ,i0 +host-pages+) (/= (aref ,pages ,i0) 0))
+             (gx-host-write-back ,g ,a ,n))))))
+
+(defun gx-mem-valid-p (g a n)
+  "true when [A, A+N) lies within MEM1, or Wii MEM2 when FL-MEM2-EN is 1"
+  (declare (type flipper g) (type u32 a n))
+  (let ((end (+ (the u64 a) n)))
+    (declare (type u64 end))
+    (or (<= end +mem-size+)
+        (and (= (fl-mem2-en g) 1)
+             (>= a +mem2-base+)
+             (<= end (+ +mem2-base+ +mem2-size+))))))
 
 (defun gx-read8 (g a)
   (declare (type flipper g) (type u32 a))
-  (if (< a +mem-size+) (progn (gx-touch g a 1) (mem-read 8 a)) (progn (gx-gap g +gap-memory+) 0)))
+  (if (gx-mem-valid-p g a 1) (progn (gx-touch g a 1) (mem-read 8 a)) (progn (gx-gap g +gap-memory+) 0)))
 
 (defun gx-read16 (g a)
   (declare (type flipper g) (type u32 a))
-  (if (<= (+ a 2) +mem-size+) (progn (gx-touch g a 2) (mem-read 16 a)) (progn (gx-gap g +gap-memory+) 0)))
+  (if (gx-mem-valid-p g a 2) (progn (gx-touch g a 2) (mem-read 16 a)) (progn (gx-gap g +gap-memory+) 0)))
 
 (defun gx-read32 (g a)
   (declare (type flipper g) (type u32 a))
-  (if (<= (+ a 4) +mem-size+) (progn (gx-touch g a 4) (mem-read 32 a)) (progn (gx-gap g +gap-memory+) 0)))
+  (if (gx-mem-valid-p g a 4) (progn (gx-touch g a 4) (mem-read 32 a)) (progn (gx-gap g +gap-memory+) 0)))
 
 (defun gx-write8 (g a v)
   (declare (type flipper g) (type u32 a) (type u8 v))
-  (if (< a +mem-size+) (progn (gx-touch g a 1) (mem-write 8 a v)) (gx-gap g +gap-memory+))
+  (if (gx-mem-valid-p g a 1) (progn (gx-touch g a 1) (mem-write 8 a v)) (gx-gap g +gap-memory+))
   nil)
 
 ;;; ---- register fields ---------------------------------------------------------------------------

@@ -8,7 +8,7 @@
 
 ;; CP_SR (0C000000h): ReadIdle (bit 2) and CommandIdle (bit 3) always read 1; CP_CLEAR (0C000004h) clears bits 0..1
 (let ((cp-init (gc-read16 #x0C000000)))
-  (gc-write16 #x0C000000 #x0003)
+  (cp-set-status #x0003)
   (let ((cp-set (gc-read16 #x0C000000)))
     (gc-write16 #x0C000004 #x0001)
     (let ((cp-clr0 (gc-read16 #x0C000000)))

@@ -400,7 +400,7 @@
              (ow (if (= half 1) (ash w -1) w)) (oh (if (= half 1) (ash h -1) h))
              (span (if (and (> ow 0) (> oh 0)) (isa.gx:gx-copy-span mode ow oh stride) 0)))
         (declare (type u32 ow oh span))
-        (when (> (+ dest span) isa.gx:+mem-size+) (return-from present-gx-copy (gv-cpu-copy 3)))
+        (unless (isa.gx:gx-mem-valid-p g dest span) (return-from present-gx-copy (gv-cpu-copy 3)))
         (present-gx-flush g)
         (let ((images (gv-efb-images p)))
           (declare (type u64 images))

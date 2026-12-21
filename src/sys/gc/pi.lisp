@@ -51,6 +51,7 @@
 (defun pi-reset ()
   (setq *pi-cause* (logior +rsw-up+ +int-vi+) *pi-mask* 0 *pi-fifo-base* 0 *pi-fifo-end* 0 *pi-fifo-wptr* 0
         *pi-reset-code* 0 *pi-error-cause* 0 *pi-unknown* #x1FF *pi-bus-strength* #x02492492)
+  (gx-wgp-reset)
   nil)
 
 (defun pi-set (bits on)
@@ -84,7 +85,8 @@
     (#x04 (setq *pi-mask* v))
     (#x0C (setq *pi-fifo-base* (logand v (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0))))
     (#x10 (setq *pi-fifo-end* (logand v (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0))))
-    (#x14 (setq *pi-fifo-wptr* (logand v (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0))))
+    (#x14 (setq *pi-fifo-wptr* (logand v (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0)))
+          (gx-wgp-reset))
     (#x18 (when (= (logand v 1) 1) (gx-fifo-reset)))
     (#x1C (setq *pi-error-cause* (logand v 7)))
     (#x24 (setq *pi-reset-code* v))

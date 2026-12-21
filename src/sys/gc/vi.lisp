@@ -168,7 +168,9 @@
 (defun vi-xfb-address (bottom)
   "the top (BOTTOM 0) or bottom field's XFB, a physical address"
   (declare (type u8 bottom))
-  (let* ((top (vi-reg32 #x1C)) (r (if (= bottom 1) (vi-reg32 #x24) top)) (fbb (logand r #xFFFFFF)))
+  (let* ((top (vi-reg32 #x1C))
+         (r (if (= bottom 1) (vi-reg32 #x24) top))
+         (fbb (logand r #xFFFFFF)))
     (if (logbitp 28 top) (ash fbb 5) fbb)))
 
 (defun vi-width () (* 16 (logand (ash (vi-reg #x48) -8) #x7F)))
