@@ -635,3 +635,114 @@
               (type (unsigned-byte 64) ,gva))
      (when (and (/= ,img 0) (> ,w 0) (> ,h 0))
        ,@body)))
+
+;;; ---- host-agnostic render-target pool free-list ------------------------------------------------
+
+(defmacro +rtpool-entries+ () 64)
+
+(defstruct (rtpool (:conc-name rtp-))
+  (width (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (64)))
+  (height (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (64)))
+  (host-fmt (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (64)))
+  (image (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (64)))
+  (depth-p (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (64)))
+  (count 0 :type (unsigned-byte 32))
+  (hits 0 :type (unsigned-byte 64))
+  (misses 0 :type (unsigned-byte 64)))
+
+(declaim (type rtpool *rtpool*))
+(defparameter *rtpool* (make-rtpool))
+
+(defun rtpool-reset-of (pool)
+  "Clear pooled entries and counters on POOL (caller frees host images first)."
+  (declare (type rtpool pool))
+  (setf (rtp-count pool) 0
+        (rtp-hits pool) 0
+        (rtp-misses pool) 0)
+  nil)
+
+(defun rtpool-reset ()
+  "Clear pooled entries and counters on *RTPOOL*."
+  (rtpool-reset-of *rtpool*))
+
+(defun rtpool-acquire-of (pool width height host-fmt depth-p)
+  "Pop a reusable host render-target image matching (WIDTH, HEIGHT, HOST-FMT, DEPTH-P) from POOL, or 0."
+  (declare (type rtpool pool)
+           (type (unsigned-byte 32) width height host-fmt)
+           (type (unsigned-byte 8) depth-p))
+  (let ((n (rtp-count pool)))
+    (declare (type (unsigned-byte 32) n))
+    (dotimes (i n)
+      (when (and (= (aref (rtp-width pool) i) width)
+                 (= (aref (rtp-height pool) i) height)
+                 (= (aref (rtp-host-fmt pool) i) host-fmt)
+                 (= (aref (rtp-depth-p pool) i) depth-p))
+        (let ((img (aref (rtp-image pool) i))
+              (last (- n 1)))
+          (declare (type (unsigned-byte 32) img last))
+          (unless (= i last)
+            (setf (aref (rtp-width pool) i) (aref (rtp-width pool) last)
+                  (aref (rtp-height pool) i) (aref (rtp-height pool) last)
+                  (aref (rtp-host-fmt pool) i) (aref (rtp-host-fmt pool) last)
+                  (aref (rtp-image pool) i) (aref (rtp-image pool) last)
+                  (aref (rtp-depth-p pool) i) (aref (rtp-depth-p pool) last)))
+          (setf (rtp-count pool) last
+                (rtp-hits pool) (+ (rtp-hits pool) 1))
+          (return-from rtpool-acquire-of img)))))
+  (setf (rtp-misses pool) (+ (rtp-misses pool) 1))
+  0)
+
+(defun rtpool-acquire (width height host-fmt depth-p)
+  "Pop a reusable host render-target image from *RTPOOL*, or 0."
+  (declare (type (unsigned-byte 32) width height host-fmt) (type (unsigned-byte 8) depth-p))
+  (rtpool-acquire-of *rtpool* width height host-fmt depth-p))
+
+(defun rtpool-release-of (pool image width height host-fmt depth-p)
+  "Return host image IMAGE to POOL for reuse; returns 0 if stored without eviction, or an evicted image handle."
+  (declare (type rtpool pool)
+           (type (unsigned-byte 32) image width height host-fmt)
+           (type (unsigned-byte 8) depth-p))
+  (if (= image 0)
+      0
+      (let ((n (rtp-count pool)))
+        (declare (type (unsigned-byte 32) n))
+        (if (< n (+rtpool-entries+))
+            (progn
+              (setf (aref (rtp-width pool) n) width
+                    (aref (rtp-height pool) n) height
+                    (aref (rtp-host-fmt pool) n) host-fmt
+                    (aref (rtp-image pool) n) image
+                    (aref (rtp-depth-p pool) n) depth-p
+                    (rtp-count pool) (+ n 1))
+              0)
+            (let ((i (- (+rtpool-entries+) 1))
+                  (evicted (aref (rtp-image pool) (- (+rtpool-entries+) 1))))
+              (declare (type (unsigned-byte 32) i evicted))
+              (setf (aref (rtp-width pool) i) width
+                    (aref (rtp-height pool) i) height
+                    (aref (rtp-host-fmt pool) i) host-fmt
+                    (aref (rtp-image pool) i) image
+                    (aref (rtp-depth-p pool) i) depth-p)
+              evicted)))))
+
+(defun rtpool-release (image width height host-fmt depth-p)
+  "Return host image IMAGE to *RTPOOL* for reuse; returns 0 or an evicted image handle."
+  (declare (type (unsigned-byte 32) image width height host-fmt) (type (unsigned-byte 8) depth-p))
+  (rtpool-release-of *rtpool* image width height host-fmt depth-p))
+
+(defmacro do-rtpool-drain ((img &optional (pool '*rtpool*)) &body body)
+  "Execute BODY with IMG bound to each pooled image in POOL, then clear POOL's count."
+  (let ((pv (gensym "POOL")) (nv (gensym "N")) (iv (gensym "I")))
+    `(let* ((,pv ,pool) (,nv (rtp-count ,pv)))
+       (declare (type rtpool ,pv) (type (unsigned-byte 32) ,nv))
+       (dotimes (,iv ,nv)
+         (let ((,img (aref (rtp-image ,pv) ,iv)))
+           (declare (type (unsigned-byte 32) ,img))
+           (unless (= ,img 0) ,@body)))
+       (setf (rtp-count ,pv) 0)
+       nil)))
