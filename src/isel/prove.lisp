@@ -2655,82 +2655,6 @@
     "When non-nil, PROVE-SAME first tries abstracting large common pure field expressions
      (e.g. bitmask/immediate decoders identical on guest and host) to bounded fresh inputs.")
 
-  (defun prove-common-bounds (ea eb fields a b assume)
-    "Exact sound input tag (:abs-common-u or :abs-common-s) and bit width for pure field expr EA/EB, or nil."
-    (cond
-      ((and (consp ea) (eq (car ea) 'wrap) (integerp (second ea)) (<= 1 (second ea) 128))
-       (values :abs-common-u (second ea)))
-      ((and (consp eb) (eq (car eb) 'wrap) (integerp (second eb)) (<= 1 (second eb) 128))
-       (values :abs-common-u (second eb)))
-      (t
-       (let ((wa (core::expr-obs-width ea a))
-             (wb (core::expr-obs-width eb b))
-             (wp (if assume (max (if (integerp (core::expr-obs-width ea assume)) (core::expr-obs-width ea assume) 999)
-                                 (if (integerp (core::expr-obs-width eb assume)) (core::expr-obs-width eb assume) 999))
-                     0)))
-         (if (and (integerp wa) (integerp wb) (integerp wp) (<= wp 128))
-             (let ((w (max wa wb wp)))
-               (if (<= 1 w 128) (values :abs-common-u w) (values nil nil)))
-             (if (fboundp 'field-immediate-range)
-                 (let ((*field-widths* fields))
-                   (multiple-value-bind (lo hi) (field-immediate-range ea)
-                     (cond ((null lo) (values nil nil))
-                           ((>= lo 0)
-                            (let ((w (max 1 (integer-length hi))))
-                              (if (<= w 128) (values :abs-common-u w) (values nil nil))))
-                           (t
-                            (let ((w (1+ (max (integer-length lo) (integer-length hi)))))
-                              (if (<= w 128) (values :abs-common-s w) (values nil nil)))))))
-                 (values nil nil)))))))
-
-  (defun prove-abstract-common-exprs (a b assume fields)
-    "Replace large pure field subexpressions common to both A and B (up to SIMP) with sound bounded fresh inputs.
-     Returns (values a' b' assume' count)."
-    (when (null fields) (return-from prove-abstract-common-exprs (values a b assume 0)))
-    (let ((in-a (make-hash-table :test 'equal))
-          (repl (make-hash-table :test 'equal))
-          (next 0))
-      (labels ((collect-a (e)
-                 (when (consp e)
-                   (if (symbolp (car e))
-                       (multiple-value-bind (ok sz) (core::pure-field-expr-p e fields)
-                         (if (and ok (>= sz 16))
-                             (setf (gethash (simp e) in-a) e)
-                             (unless (eq (car e) 'quote)
-                               (dolist (c (cdr e)) (collect-a c)))))
-                       (progn (collect-a (car e)) (collect-a (cdr e))))))
-               (find-b (e)
-                 (when (consp e)
-                   (if (symbolp (car e))
-                       (multiple-value-bind (ok sz) (core::pure-field-expr-p e fields)
-                         (let ((ea (and ok (>= sz 16) (gethash (simp e) in-a))))
-                           (if (and ea (not (gethash e repl)))
-                               (let ((existing (gethash ea repl)))
-                                 (if existing
-                                     (setf (gethash e repl) existing)
-                                     (multiple-value-bind (tag w) (prove-common-bounds ea e fields a b assume)
-                                       (when tag
-                                         (let ((tok (list tag (incf next) w)))
-                                           (setf (gethash ea repl) tok
-                                                 (gethash e repl) tok))))))
-                               (unless (eq (car e) 'quote)
-                                 (dolist (c (cdr e)) (find-b c))))))
-                       (progn (find-b (car e)) (find-b (cdr e))))))
-               (subst-e (e)
-                 (cond ((atom e) e)
-                       ((gethash e repl))
-                       ((eq (car e) 'quote) e)
-                       (t (let ((na (subst-e (car e)))
-                                (nd (subst-e (cdr e))))
-                            (if (and (eq na (car e)) (eq nd (cdr e))) e (cons na nd)))))))
-        (collect-a a)
-        (when (zerop (hash-table-count in-a))
-          (return-from prove-abstract-common-exprs (values a b assume 0)))
-        (find-b b)
-        (if (zerop next)
-            (values a b assume 0)
-            (values (subst-e a) (subst-e b) (subst-e assume) next)))))
-
   (defun prove-same (a b &key fields (reg-width 64) slots assume (isa *prove-isa*))
     "-> (:proved), (:refuted counterexample [:values (a b)] [:fed forms]
      [:other t] [:sampled t] [:unpaired counts] [:not-run why]), (:unknown [why]) or
@@ -2746,7 +2670,11 @@
     (when (prove-trivial-same-p a b)
       (return-from prove-same '(:proved)))
     (when (and *prove-abstract-common* fields)
-      (multiple-value-bind (a2 b2 assume2 n) (prove-abstract-common-exprs a b assume fields)
+      (multiple-value-bind (a2 b2 assume2 n)
+          (core::abstract-common-field-exprs
+           a b assume fields #'simp
+           (and (fboundp 'field-immediate-range)
+                (lambda (e fs) (let ((*field-widths* fs)) (field-immediate-range e)))))
         (when (> n 0)
           (let* ((*prove-abstract-common* nil)
                  (r (prove-same a2 b2 :fields fields :reg-width reg-width :slots slots

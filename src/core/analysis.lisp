@@ -305,43 +305,6 @@
                      h (logand (* h prime) mask))
             finally (return h))))
 
-  (defun search-item-cache-path (prefix key-str)
-    "flat path in the build's search cache for PREFIX and KEY-STR, or nil when caching is off"
-    (declare (ignorable prefix key-str))
-    #+ctil
-    (let ((dir (%setting "search-cache")))
-      (when (and dir (plusp (length dir)))
-        (format nil "~A/~A-~16,'0X.lisp" dir prefix (fnv1a-64 key-str))))
-    #-ctil nil)
-
-  (defun search-item-cache-read (prefix key-obj)
-    "read cached result for (PREFIX KEY-OBJ) from the search cache -> (values val hit-p)"
-    (declare (ignorable prefix key-obj))
-    #+ctil
-    (let* ((key-str (worker-print key-obj))
-           (path (search-item-cache-path prefix key-str)))
-      (if (not path)
-          (values nil nil)
-          (let ((raw (%cache-read path)))
-            (if (null raw)
-                (values nil nil)
-                (let ((kept (worker-read raw)))
-                  (if (and (consp kept) (stringp (car kept)) (string= (car kept) key-str))
-                      (values (cdr kept) t)
-                      (values nil nil)))))))
-    #-ctil (values nil nil))
-
-  (defun search-item-cache-write (prefix key-obj val)
-    "store VAL under (PREFIX KEY-OBJ) in the search cache"
-    (declare (ignorable prefix key-obj val))
-    #+ctil
-    (unless (eq val :past-budget)
-      (let* ((key-str (worker-print key-obj))
-             (path (search-item-cache-path prefix key-str)))
-        (when path
-          (%cache-write path (worker-print (cons key-str val))))))
-    #-ctil nil)
-
   (defun pure-field-expr-p (x fields)
     "True iff X is a pure integer expression referencing only FIELDS and integer literals,
      returning (values ok size)."
@@ -425,4 +388,76 @@
                         (when (eq r :unbounded) (return-from walk :unbounded))
                         (when (> r res) (setq res r)))))))))
       (walk root nil)))
+
+  (defun abstract-common-field-exprs (a b assume fields simp-fn range-fn)
+    "Replace large pure field subexpressions common to A and B (up to SIMP-FN) with sound bounded
+     fresh input tags (:abs-common-u id w) / (:abs-common-s id w). Returns (values a' b' assume' count)."
+    (when (null fields) (return-from abstract-common-field-exprs (values a b assume 0)))
+    (let ((in-a (make-hash-table :test 'equal))
+          (repl (make-hash-table :test 'equal))
+          (next 0))
+      (labels ((bounds-of (ea eb)
+                 (cond
+                   ((and (consp ea) (eq (car ea) 'wrap) (integerp (second ea)) (<= 1 (second ea) 128))
+                    (values :abs-common-u (second ea)))
+                   ((and (consp eb) (eq (car eb) 'wrap) (integerp (second eb)) (<= 1 (second eb) 128))
+                    (values :abs-common-u (second eb)))
+                   (t
+                    (let* ((wa (expr-obs-width ea a))
+                           (wb (expr-obs-width eb b))
+                           (wpa (if assume (expr-obs-width ea assume) 0))
+                           (wpb (if assume (expr-obs-width eb assume) 0)))
+                      (if (and (integerp wa) (integerp wb) (integerp wpa) (integerp wpb))
+                          (let ((w (max wa wb wpa wpb)))
+                            (if (<= 1 w 128) (values :abs-common-u w) (values nil nil)))
+                          (if range-fn
+                              (multiple-value-bind (lo hi) (funcall range-fn ea fields)
+                                (cond ((null lo) (values nil nil))
+                                      ((>= lo 0)
+                                       (let ((w (max 1 (integer-length hi))))
+                                         (if (<= w 128) (values :abs-common-u w) (values nil nil))))
+                                      (t
+                                       (let ((w (1+ (max (integer-length lo) (integer-length hi)))))
+                                         (if (<= w 128) (values :abs-common-s w) (values nil nil))))))
+                              (values nil nil)))))))
+               (collect-a (e)
+                 (when (consp e)
+                   (if (symbolp (car e))
+                       (multiple-value-bind (ok sz) (pure-field-expr-p e fields)
+                         (if (and ok (>= sz 16))
+                             (setf (gethash (funcall simp-fn e) in-a) e)
+                             (unless (eq (car e) 'quote)
+                               (dolist (c (cdr e)) (collect-a c)))))
+                       (progn (collect-a (car e)) (collect-a (cdr e))))))
+               (find-b (e)
+                 (when (consp e)
+                   (if (symbolp (car e))
+                       (multiple-value-bind (ok sz) (pure-field-expr-p e fields)
+                         (let ((ea (and ok (>= sz 16) (gethash (funcall simp-fn e) in-a))))
+                           (if (and ea (not (gethash e repl)))
+                               (let ((existing (gethash ea repl)))
+                                 (if existing
+                                     (setf (gethash e repl) existing)
+                                     (multiple-value-bind (tag w) (bounds-of ea e)
+                                       (when tag
+                                         (let ((tok (list tag (incf next) w)))
+                                           (setf (gethash ea repl) tok
+                                                 (gethash e repl) tok))))))
+                               (unless (eq (car e) 'quote)
+                                 (dolist (c (cdr e)) (find-b c))))))
+                       (progn (find-b (car e)) (find-b (cdr e))))))
+               (subst-e (e)
+                 (cond ((atom e) e)
+                       ((gethash e repl))
+                       ((eq (car e) 'quote) e)
+                       (t (let ((na (subst-e (car e)))
+                                (nd (subst-e (cdr e))))
+                            (if (and (eq na (car e)) (eq nd (cdr e))) e (cons na nd)))))))
+        (collect-a a)
+        (when (zerop (hash-table-count in-a))
+          (return-from abstract-common-field-exprs (values a b assume 0)))
+        (find-b b)
+        (if (zerop next)
+            (values a b assume 0)
+            (values (subst-e a) (subst-e b) (subst-e assume) next)))))
 )

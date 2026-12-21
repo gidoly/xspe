@@ -177,39 +177,6 @@
             (if r (push r why) (push v kept))))
         (list name (nreverse kept) (nreverse why) unsampled))))
 
-  (defun auto-pair-checks (isa planned check &optional check-sig)
-    "check each instruction's variants under one effort budget, as in the search;
-     schedules longest-processing-time-first (most variants first) and caches per instruction"
-    (let* ((indexed (loop for e in planned for pos from 0 collect (cons pos e)))
-           (ordered (sort (copy-list indexed) #'> :key (lambda (p) (length (cddr p)))))
-           (raw-out
-             (worker-map (lambda (p)
-                           (destructuring-bind (pos . e) p
-                             (let* ((cache-key
-                                      (and check-sig
-                                           (list :v1 (first e)
-                                                 (insn-body (find-insn isa (first e)))
-                                                 e check-sig)))
-                                    (res
-                                      (multiple-value-bind (cached hit)
-                                          (if cache-key (insn-cache-read "chk" cache-key) (values nil nil))
-                                        (if hit
-                                            cached
-                                            (let ((r (with-effort (*auto-pair-budget*) (funcall check e))))
-                                              (if (eq r :past-budget)
-                                                  (list (first e) nil (list (format nil "past the effort budget of ~D check steps"
-                                                                                    *auto-pair-budget*)) nil)
-                                                  (progn
-                                                    (when cache-key (insn-cache-write "chk" cache-key r))
-                                                    r)))))))
-                               (cons pos res))))
-                         ordered :what (format nil "the ~(~A~) plans' checks" (core::isa-key isa))
-                         :name (lambda (p) (first (cdr p))) :limit *auto-pair-limit*
-                         :failed (lambda (p message)
-                                   (cons (car p)
-                                         (list (first (cdr p)) nil (list (auto-pair-reason (first (cdr p)) message)) nil))))))
-      (mapcar #'cdr (sort raw-out #'< :key #'car))))
-
   (defun auto-pair-trivial-p (variant)
     "does VARIANT (cost guards writes assume) write nothing? The variant of a case whose destination is a
      zero register (RISC-V's x0, A64's XZR, MIPS's r0) is so: correct, of cost 0, but no plan of the
@@ -238,15 +205,6 @@
            ;; (front.lisp, *TRAP-GUESTS*; docs/norm.md, "Trap conditions in isel")
            (*trap-guests* (adjoin isa *trap-guests*))
            (todo (insn-part-names isa part parts names))
-           (check-sig
-             #+ctil
-             (when (let ((d (%setting "search-cache"))) (and d (plusp (length d))))
-               (core::fnv1a-64
-                (format nil "~S"
-                 (list :c1 (guest-tiles-sig (funcall (host-entry host :tiles)))
-                       *auto-pair-samples* *auto-pair-budget* slots files extra-readers
-                       fpr-compat addr-slots (guest-write-contract isa)))))
-             #-ctil nil)
            (combined
              (guest-search isa host :names todo :why t :seeds seeds :strategy strategy
                            :slots slots :files files :extra-readers extra-readers
@@ -256,28 +214,21 @@
                            :failed (lambda (name message)
                                      (list :refused name (auto-pair-reason name message)))
                            :post-fn (lambda (insn found-entry)
+                                      (declare (ignore insn))
                                       (if (eq (second found-entry) :refused)
                                           (list :refused (first found-entry) (third found-entry))
                                           (let* ((uncov (and (eq (second found-entry) :uncovered) (third found-entry)))
                                                  (e (if uncov (cons (first found-entry) (cdddr found-entry)) found-entry))
-                                                 (cache-key (and check-sig
-                                                                 (list :v1 (first e) (insn-body insn) e check-sig)))
-                                                 (res (multiple-value-bind (cached hit)
-                                                          (if cache-key (core::search-item-cache-read "chk" cache-key) (values nil nil))
-                                                        (if hit
-                                                            cached
-                                                            (let ((r (with-effort (*auto-pair-budget*)
-                                                                       (auto-pair-check isa host e :slots slots :files files
-                                                                                        :extra-readers extra-readers
-                                                                                        :fpr-compat fpr-compat
-                                                                                        :addr-slots addr-slots))))
-                                                              (if (eq r :past-budget)
-                                                                  (list (first e) nil
-                                                                        (list (format nil "past the effort budget of ~D check steps"
-                                                                                      *auto-pair-budget*)) nil)
-                                                                  (progn
-                                                                    (when cache-key (core::search-item-cache-write "chk" cache-key r))
-                                                                    r)))))))
+                                                 (r (with-effort (*auto-pair-budget*)
+                                                      (auto-pair-check isa host e :slots slots :files files
+                                                                       :extra-readers extra-readers
+                                                                       :fpr-compat fpr-compat
+                                                                       :addr-slots addr-slots)))
+                                                 (res (if (eq r :past-budget)
+                                                          (list (first e) nil
+                                                                (list (format nil "past the effort budget of ~D check steps"
+                                                                              *auto-pair-budget*)) nil)
+                                                          r)))
                                             (list :checked res uncov))))))
            (refused nil)
            (plans nil))

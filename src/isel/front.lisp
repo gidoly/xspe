@@ -1471,15 +1471,6 @@
                 (%cache-write file text)))
             plans))))
 
-  (defun guest-tiles-sig (tiles)
-    "64-bit content digest of a host tile list (op, body, cost, okinds, traps)"
-    (core::fnv1a-64
-     (core::worker-print
-      (mapcar (lambda (tl)
-                (list (getf tl :op) (getf tl :body) (getf tl :cost)
-                      (getf tl :okinds) (getf tl :traps)))
-              tiles))))
-
   (defun guest-insn-complexity (insn)
     "heuristic complexity of INSN for longest-processing-time-first worker scheduling"
     (labels ((tree-weight (x)
@@ -1737,16 +1728,6 @@
                  ;; sort longest-processing-time-first so heavy instructions start at t=0
                  (indexed (loop for insn in todo for pos from 0 collect (cons pos insn)))
                  (ordered (sort (copy-list indexed) #'> :key (lambda (p) (guest-insn-complexity (cdr p)))))
-                 (search-sig
-                   #+ctil
-                   (when (let ((d (%setting "search-cache"))) (and d (plusp (length d))))
-                     (core::fnv1a-64
-                      (format nil "~S"
-                       (list :s1 (guest-tiles-sig (funcall pair-source))
-                             (and narrow-source (guest-tiles-sig (funcall narrow-source)))
-                             (and trap-source (guest-tiles-sig (funcall trap-source)))
-                             strategy (isel-superopt-enabled-p) budget why cover-slots hw *write-contract*))))
-                   #-ctil nil)
                  ;; each instruction with its place in ORDERED: the instructions before it were begun
                  (raw-out
                    (worker-map (lambda (x)
@@ -1771,65 +1752,51 @@
                                           ;; those the front drops (a write wider than the host's, frontwide.lisp)
                                           (uncovered (and why (not (eq strategy :best)) (list nil)))
                                           (items (let ((*search-uncovered* uncovered)) (funcall front insn)))
-                                          (port-memo *port-cover-memo*)
-                                          (cache-key
-                                            (and search-sig
-                                                 (list :v1 (insn-name insn) search-sig (car uncovered)
-                                                       (mapcar (lambda (it)
-                                                                 (list (first it) (second it)
-                                                                       (if (functionp (third it)) (funcall (third it)) (third it))
-                                                                       (fourth it)))
-                                                               items)))))
-                                     (multiple-value-bind (cached hit)
-                                         (if cache-key (core::search-item-cache-read "insn" cache-key) (values nil nil))
-                                       (if hit
-                                           cached
-                                           (flet ((search-with (source memo-table port &optional (cases items))
-                                                    ;; a cover's memos hold what one tile set found; CASES the front's
-                                                    ;; (ITEMS), or those with their divisors guarded
-                                                    (let ((*tile-source* source) (*port-cover-memo* port)
-                                                          (*synth-cache* (make-hash-table :test 'equal))
-                                                          (*search-uncovered* uncovered))
-                                                      (if (eq strategy :best)
-                                                          (best-search-variants
-                                                           insn cases (cover-strategy (guest-memo isa insn memo-table) cover-slots hw) sl isa
-                                                           (lambda (v)
-                                                             (prove-guest-variant isa host (insn-name insn) v
-                                                                                  :slots sl :files fl :extra-readers extra-readers
-                                                                                  :fpr-compat fpr-compat :addr-slots addr-slots
-                                                                                  :write-contract *write-contract*)))
-                                                          (search-variants insn (lambda (i) (declare (ignore i)) cases)
-                                                                           (ecase strategy
-                                                                             (:cover (cover-strategy (guest-memo isa insn memo-table) cover-slots hw))
-                                                                             (:egraph (egraph-strategy))
-                                                                             (:synth (synth-strategy :slots sl :isa isa))))))))
-                                             (let ((res (guest-search-entry
-                                                         (insn-name insn) why items
-                                                         ;; each set with memos of its own: one holds what that set's cover found
-                                                         (cond ((and trap-source
-                                                                     (some (lambda (it) (assoc *guest-trap-place* (second it) :test #'equal))
-                                                                           items))
-                                                                (search-with trap-source trap-memos trap-port-memo))
-                                                               ;; a division total where the host's traps (A64's UDIV, SDIV): the
-                                                               ;; host's divisions, each divisor as its choices leave it
-                                                               ;; (GUARD-DIVISORS); the prover holds their traps to 0
-                                                               ((and trap-source
-                                                                     (some (lambda (it) (some (lambda (e) (division-by-state-p (cdr e)))
-                                                                                              (second it)))
-                                                                           items))
-                                                                (let ((items (mapcar (lambda (it)
-                                                                                       (list* (first it)
-                                                                                              (mapcar (lambda (e) (cons (car e) (guard-divisors (cdr e))))
-                                                                                                      (second it))
-                                                                                              (cddr it)))
-                                                                                     items)))
-                                                                  (search-with trap-source trap-memos trap-port-memo items)))
-                                                               ((or (null narrow-source) (guest-wide-state-p isa items sl fl))
-                                                                (search-with pair-source memos port-memo))
-                                                               (t (search-with narrow-source narrow-memos narrow-port-memo)))
-                                                         (car uncovered))))
-                                               (when cache-key (core::search-item-cache-write "insn" cache-key res))
-                                               res))))))))
+                                          (port-memo *port-cover-memo*))
+                                     (flet ((search-with (source memo-table port &optional (cases items))
+                                              ;; a cover's memos hold what one tile set found; CASES the front's
+                                              ;; (ITEMS), or those with their divisors guarded
+                                              (let ((*tile-source* source) (*port-cover-memo* port)
+                                                    (*synth-cache* (make-hash-table :test 'equal))
+                                                    (*search-uncovered* uncovered))
+                                                (if (eq strategy :best)
+                                                    (best-search-variants
+                                                     insn cases (cover-strategy (guest-memo isa insn memo-table) cover-slots hw) sl isa
+                                                     (lambda (v)
+                                                       (prove-guest-variant isa host (insn-name insn) v
+                                                                            :slots sl :files fl :extra-readers extra-readers
+                                                                            :fpr-compat fpr-compat :addr-slots addr-slots
+                                                                            :write-contract *write-contract*)))
+                                                    (search-variants insn (lambda (i) (declare (ignore i)) cases)
+                                                                     (ecase strategy
+                                                                       (:cover (cover-strategy (guest-memo isa insn memo-table) cover-slots hw))
+                                                                       (:egraph (egraph-strategy))
+                                                                       (:synth (synth-strategy :slots sl :isa isa))))))))
+                                       (guest-search-entry
+                                        (insn-name insn) why items
+                                        ;; each set with memos of its own: one holds what that set's cover found
+                                        (cond ((and trap-source
+                                                    (some (lambda (it) (assoc *guest-trap-place* (second it) :test #'equal))
+                                                          items))
+                                               (search-with trap-source trap-memos trap-port-memo))
+                                              ;; a division total where the host's traps (A64's UDIV, SDIV): the
+                                              ;; host's divisions, each divisor as its choices leave it
+                                              ;; (GUARD-DIVISORS); the prover holds their traps to 0
+                                              ((and trap-source
+                                                    (some (lambda (it) (some (lambda (e) (division-by-state-p (cdr e)))
+                                                                             (second it)))
+                                                          items))
+                                               (let ((items (mapcar (lambda (it)
+                                                                      (list* (first it)
+                                                                             (mapcar (lambda (e) (cons (car e) (guard-divisors (cdr e))))
+                                                                                     (second it))
+                                                                             (cddr it)))
+                                                                    items)))
+                                                 (search-with trap-source trap-memos trap-port-memo items)))
+                                              ((or (null narrow-source) (guest-wide-state-p isa items sl fl))
+                                               (search-with pair-source memos port-memo))
+                                              (t (search-with narrow-source narrow-memos narrow-port-memo)))
+                                        (car uncovered)))))))
                                      (when *guest-search-effort-log*
                                        (format t "effort ~(~A~) ~D~%" (insn-name insn) (- *effort-used* start)))
                                      (let ((entry (cond ((not (eq r :past-budget)) r)
