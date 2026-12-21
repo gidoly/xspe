@@ -24,7 +24,8 @@
 
 (declaim
   (type (unsigned-byte 32) *si-kv-18* *pctl-pin-len* *pctl-free-comm-n* *pctl-safety-level*
-        *pctl-exempt-n* *pctl-post-interval* *pctl-pin-ev* *pctl-sync-ev* *pctl-timer-ev*)
+        *pctl-exempt-n* *pctl-post-interval* *pctl-pin-ev* *pctl-sync-ev* *pctl-timer-ev*
+        *pctl-ext-timer-ev* *pctl-err-ctx-ev*)
   (type (unsigned-byte 8) *si-kv-19* *pctl-play-timer-on* *pctl-features-disabled* *pctl-restricted*
         *pctl-temp-unlocked* *pctl-sys-entered* *pctl-stereo-confirmed* *pctl-alarm-disabled*)
   (type (simple-array (unsigned-byte 8) (8)) *pctl-pin*)
@@ -42,6 +43,8 @@
 (defparameter *pctl-pin-ev* event-max)
 (defparameter *pctl-sync-ev* event-max)
 (defparameter *pctl-timer-ev* event-max)
+(defparameter *pctl-ext-timer-ev* event-max)
+(defparameter *pctl-err-ctx-ev* event-max)
 (defparameter *pctl-play-timer-on* 0)
 (defparameter *pctl-features-disabled* 0)
 (defparameter *pctl-restricted* 0)
@@ -60,6 +63,7 @@
   (setq *si-kv-18* 0 *si-kv-19* 0 *pctl-pin-len* 0 *pctl-free-comm-n* 0 *pctl-safety-level* 0
         *pctl-exempt-n* 0 *pctl-post-interval* 0
         *pctl-pin-ev* event-max *pctl-sync-ev* event-max *pctl-timer-ev* event-max
+        *pctl-ext-timer-ev* event-max *pctl-err-ctx-ev* event-max
         *pctl-play-timer-on* 0 *pctl-features-disabled* 0 *pctl-restricted* 0
         *pctl-temp-unlocked* 0 *pctl-sys-entered* 0 *pctl-stereo-confirmed* 0 *pctl-alarm-disabled* 0)
   (dotimes (i 8) (setf (aref *pctl-pin* i) 0))
@@ -362,7 +366,10 @@
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1475 "GetExtendedPlayTimerEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (pctl-give-event *pctl-ext-timer-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 1501 "SetTimerEventEnabled"
   :args ((in-raw (bytes #x1 1)))
@@ -598,7 +605,10 @@
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 3001 "GetErrorContextChangedEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (pctl-give-event *pctl-err-ctx-ev*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::pctl::detail::ipc::IParentalControlService" 9401 "GetEvents"
   :args ((in-raw (bytes #x2 2)))

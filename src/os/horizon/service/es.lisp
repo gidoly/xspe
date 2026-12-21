@@ -15,7 +15,9 @@
          (type (simple-array (unsigned-byte 8) (256)) *es-tkt-rights* *es-pp-rights*)
          (type (simple-array (unsigned-byte 32) (16)) *es-tkt-size* *es-tkt-cert-size*)
          (type (simple-array (unsigned-byte 8) (12288)) *es-tkt-data*)
-         (type (simple-array (unsigned-byte 64) (16)) *es-pp-naid*))
+         (type (simple-array (unsigned-byte 64) (16)) *es-pp-naid*)
+         (type (unsigned-byte 32) *es-ev-202* *es-ev-210* *es-ev-213* *es-ev-214*
+               *es-ev-216* *es-ev-1014* *es-ev-2502*))
 (defparameter *es-tkt-used* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *es-tkt-pers* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *es-tkt-rights* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -25,9 +27,19 @@
 (defparameter *es-pp-used* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *es-pp-rights* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *es-pp-naid* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *es-ev-202* event-max)
+(defparameter *es-ev-210* event-max)
+(defparameter *es-ev-213* event-max)
+(defparameter *es-ev-214* event-max)
+(defparameter *es-ev-216* event-max)
+(defparameter *es-ev-1014* event-max)
+(defparameter *es-ev-2502* event-max)
 
 (defun es-reset ()
   "reset es ticket and prepurchase record state at boot (services-reset, hooks.lisp)"
+  (setq *es-ev-202* event-max *es-ev-210* event-max *es-ev-213* event-max
+        *es-ev-214* event-max *es-ev-216* event-max
+        *es-ev-1014* event-max *es-ev-2502* event-max)
   (dotimes (i es-tkt-max)
     (setf (aref *es-tkt-used* i) 0 (aref *es-tkt-pers* i) 0
           (aref *es-tkt-size* i) 0 (aref *es-tkt-cert-size* i) 0
@@ -72,6 +84,16 @@
         (setq written (+ written 1))))
     (out-put out-raw 4 written))
   rc-ok)
+
+(defmacro es-give-event (slot-var)
+  (let ((h (gensym "H")))
+    `(progn
+       (when (= ,slot-var event-max) (setq ,slot-var (event-new 0)))
+       (if (= ,slot-var event-max)
+           rc-out-of-handles
+           (let ((,h (event-new-handle ,slot-var)))
+             (declare (type (unsigned-byte 32) ,h))
+             (if (= ,h 0) rc-out-of-handles ,h))))))
 
 (defipc-interface "nn::es::IActiveRightsContext" :prefix "si-es-iactiverig" :fallback "stub_ok")
 (defipc-interface "nn::es::detail::IAsyncValue" :prefix "si-es-iasyncvalu" :fallback "stub_ok")
@@ -202,7 +224,10 @@
 
 (defipc-command "nn::es::IActiveRightsContext" 202 "Cmd202"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (es-give-event *es-ev-202*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::es::IActiveRightsContext" 203 "Cmd203"
   :outs ((out-raw (bytes #x28 8)))
@@ -210,7 +235,10 @@
 
 (defipc-command "nn::es::IActiveRightsContext" 210 "Cmd210"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (es-give-event *es-ev-210*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::es::IActiveRightsContext" 211 "Cmd211"
   :outs ((out-raw (bytes #x8 8)))
@@ -218,18 +246,27 @@
 
 (defipc-command "nn::es::IActiveRightsContext" 213 "Cmd213"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (es-give-event *es-ev-213*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::es::IActiveRightsContext" 214 "Cmd214"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (es-give-event *es-ev-214*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::es::IActiveRightsContext" 215 "Cmd215"
   rc-ok)
 
 (defipc-command "nn::es::IActiveRightsContext" 216 "Cmd216"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (es-give-event *es-ev-216*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::es::IActiveRightsContext" 300 "Cmd300"
   :outs ((out-raw (bytes #x8 8)))
@@ -603,7 +640,10 @@
 
 (defipc-command "nn::es::IETicketService" 1014 "Cmd1014"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (es-give-event *es-ev-1014*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::es::IETicketService" 1015 "Cmd1015"
   :args ((in-raw (bytes #x8 8)))
@@ -792,7 +832,10 @@
 
 (defipc-command "nn::es::IETicketService" 2502 "Cmd2502"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  ;; UNVERIFIED: persistent event handle
+  (let ((h (es-give-event *es-ev-2502*)))
+    (declare (type (unsigned-byte 32) h))
+    (if (= h rc-out-of-handles) h (progn (setq out-handle0 h) rc-ok))))
 
 (defipc-command "nn::es::IETicketService" 2601 "Cmd2601"
   :args ((in-raw (bytes #x8 8)))

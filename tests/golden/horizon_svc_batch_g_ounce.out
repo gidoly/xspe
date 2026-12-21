@@ -232,6 +232,14 @@ ok: grc:d Initialize + Cmd3
 chat GetChattingEvent 1: 0 handles 278006
 chat GetChattingEvent 2: 0 handles 280007
 ok: chat GetChattingEvent persistent
+es Cmd1014: 0 handles 2A8005
+es Cmd2502: 0 handles 2B0006
+pctl GetExtendedPlayTimerEvent: 0 handles 2B8007
+pctl GetErrorContextChangedEvent: 0 handles 2C0008
+usbpm GetPowerEvent: 0 handles 2C8009
+usbpm GetDataEvent: 0 handles 2D000A
+usbob GetTopologyChangeEvent: 0 handles 2D800B
+ok: es/pctl/usb persistent events
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and 1 expected unknown
