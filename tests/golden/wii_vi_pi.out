@@ -1,0 +1,12 @@
+vi-clk: 54=11583 27=23166 x2
+vi-init: vct=1 hct=1 vi=0
+hl1: vct=1 hct=430 di2=1002 di3=1002 vi=0
+hl2: vct=2 hct=1 di2=9002 di3=1002 vi=1
+di2-clr: di2=1002 vi=0
+hl3: vct=2 hct=430 di2=1002 di3=9002 vi=1
+dcr-rst: dcr=0001 di-sum=0 vi=0
+xfb: poff0=00001234 poff1-top=00024680 poff1-bot=00040000
+pi-rev: 246500B1
+pi-irq: pre=00010008 off=0 rsw=0 on=1 post=00010000 pend=0
+pi-fifo: 1FFFFFE0 1FFFFFE0 1FFFFFE0
+[exit 0]
