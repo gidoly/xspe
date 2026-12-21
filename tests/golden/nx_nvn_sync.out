@@ -65,4 +65,12 @@ ok QueueFlush synced maxwell-ticks to clock: 430080
 ok SyncWait max timeout outside kcpu expires: 2
 ok resumed SyncWait at exact 2s boundary expires without unparking: (2 0)
 ok SyncWait satisfied after signal: 0
+ok event negative offset refused: 0
+ok failed event init clears stale magic: 0
+ok event unaligned offset refused: 0
+ok event offset near pool end refused: 0
+ok event offset at pool size refused: 0
+ok event last valid 4-byte slot accepted: 1
+ok event null builder clears stale magic: (0 0)
+ok event on CPU-only pool (gpu=0) keeps evt-gpu 0: (1 0)
 [exit 0]

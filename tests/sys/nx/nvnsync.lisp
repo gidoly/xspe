@@ -251,6 +251,28 @@
   (t-check "SyncWait satisfied after signal"
            (nvn-sync-wait snc #xffffffffffffffff) +nvn-sync-already-signaled+)
 
+  ;; 6. NVNevent storage bounds, alignment, stale-magic clear, and CPU-only pool (gpu=0)
+  (let ((psize (nr64 (+ mp +mp-size+))))
+    (nvn-event-builder-set-storage evb mp #xFFFFFFFFFFFFFFFC)
+    (t-check "event negative offset refused" (nvn-event-initialize ev evb) 0)
+    (t-check "failed event init clears stale magic" (nr32 (+ ev +evt-magic+)) 0)
+    (nvn-event-builder-set-storage evb mp 2)
+    (t-check "event unaligned offset refused" (nvn-event-initialize ev evb) 0)
+    (nvn-event-builder-set-storage evb mp (- psize 2))
+    (t-check "event offset near pool end refused" (nvn-event-initialize ev evb) 0)
+    (nvn-event-builder-set-storage evb mp psize)
+    (t-check "event offset at pool size refused" (nvn-event-initialize ev evb) 0)
+    (nvn-event-builder-set-storage evb mp (- psize 4))
+    (t-check "event last valid 4-byte slot accepted" (nvn-event-initialize ev evb) 1)
+    (t-check "event null builder clears stale magic"
+             (list (nvn-event-initialize ev 0) (nr32 (+ ev +evt-magic+))) '(0 0))
+    (let ((pgpu (nr64 (+ mp +mp-gpu+))))
+      (nw64 (+ mp +mp-gpu+) 0)
+      (nvn-event-builder-set-storage evb mp 8)
+      (t-check "event on CPU-only pool (gpu=0) keeps evt-gpu 0"
+               (list (nvn-event-initialize ev evb) (nr64 (+ ev +evt-gpu+))) '(1 0))
+      (nw64 (+ mp +mp-gpu+) pgpu)))
+
   (nvn-event-finalize ev)
   (nvn-sync-finalize snc)
   (nvn-cmd-finalize cb)
