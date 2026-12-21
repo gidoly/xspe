@@ -8,9 +8,10 @@
     #:*soc-irom* #:*soc-irom-loaded* #:*soc-strap-opt-a*
     #:soc-irom-disabled-p #:soc-load-irom #:soc-load-fuse-word #:soc-load-fuses #:soc-sbk
     #:*soc-us* #:*soc-unmapped* #:*soc-last-unmapped* #:*soc-last-read* #:soc-say-accesses
-    #:*mc* #:*emc0* #:*emc1* #:*dc* #:*dsi* #:*se* #:*tsec* #:*gpio* #:*i2c1* #:*i2c5* #:*spi4* #:*sdmmc1*
+    #:*mc* #:*emc0* #:*emc1* #:*dc* #:*dcb* #:*dsi* #:*se* #:*tsec* #:*gpio* #:*i2c1* #:*i2c5* #:*spi4* #:*sdmmc1*
     #:*car* #:*tmr* #:*rtc* #:*pmc* #:*misc* #:*gic* #:*mselect* #:mselect-read #:mselect-write
     #:*sor1* #:*dpaux1* #:*soctherm*
+    #:*mipi-cal* #:*res-sema* #:*arb-sema*
     #:*flow* #:*sb* #:*sysctr* #:*soc-cpu* #:*soc-ns*
     #:*evp-regs* #:evp-read #:evp-write #:evp-cop-vector
     #:*flow-cop-halt-reg* #:*flow-cop-halted* #:flow-cop-halted-p #:flow-cop-wake

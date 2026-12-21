@@ -1,0 +1,23 @@
+ok MIPI_CAL reset defaults are 0
+ok MIPI_CAL_CTRL without STARTCAL preserves bits and leaves STATUS 0
+ok MIPI_CAL STARTCAL self-clears and sets CAL_DONE with CAL_ACTIVE=0
+ok MIPI_CAL_STATUS is RO
+ok MIPI_CAL other offsets are R/W
+ok soc-reset clears MIPI_CAL state
+ok DC_B DISPLAY_COMMAND is independent of DC_A
+ok DC_B GENERAL_INCR_SYNCPT IMMEDIATE increments syncpt 10
+ok DC_B FRAME_DONE and CONT_SYNCPT_VSYNC defer before frame
+ok DC_B soc-advance drains FRAME_DONE syncpt 11 and increments VSYNC syncpt 12
+ok soc-reset clears DC_B queued syncpts
+ok RES_SEMA SHRD_SMP_STA is RO
+ok RES_SEMA SHRD_SMP_SET W1S sets bits and +04h/+08h mirror +00h
+ok RES_SEMA SHRD_SMP_CLR W1C clears written bits only
+ok RES_SEMA INBOX and OUTBOX are R/W
+ok soc-reset clears RES_SEMA state
+ok ARB_SEMA SMP_GNT_ST and SMP_REQ_ST are RO
+ok ARB_SEMA SMP_GET W1S sets bits and +04h/+08h mirror +00h
+ok ARB_SEMA SMP_PUT W1C clears written bits only
+ok soc-reset clears ARB_SEMA state
+ok zero unmapped accesses
+nx_mipi_dcb_sema: all passed
+[exit 0]

@@ -128,13 +128,14 @@
 (defparameter *soc-irom-loaded* 0)
 (defparameter *soc-strap-opt-a* 0)
 
-(declaim (type tegra-mc *mc*) (type tegra-emc *emc0* *emc1*) (type tegra-dc *dc*) (type tegra-dsi *dsi*)
+(declaim (type tegra-mc *mc*) (type tegra-emc *emc0* *emc1*) (type tegra-dc *dc* *dcb*) (type tegra-dsi *dsi*)
          (type tegra-se *se*) (type tegra-tsec *tsec*) (type tegra-gpio *gpio*) (type tegra-host1x *host1x*)
          (type tegra-dfll *dfll*) (type tegra-xusb *xusb*)
          (type tegra-i2c *i2c1* *i2c2* *i2c3* *i2c4* *i2c5* *i2c6*)
          (type tegra-spi *spi1* *spi2* *spi3* *spi4*)
          (type tegra-sdmmc *sdmmc1* *sdmmc2* *sdmmc3* *sdmmc4*)
-         (type dev *car* *tmr* *rtc* *pmc* *misc* *pinmux* *fuse* *bpcache* *mselect* *sor1* *dpaux1* *soctherm* *flow* *sb* *sysctr*)
+         (type dev *car* *tmr* *rtc* *pmc* *misc* *pinmux* *fuse* *bpcache* *mselect*
+               *sor1* *dpaux1* *soctherm* *mipi-cal* *res-sema* *arb-sema* *flow* *sb* *sysctr*)
          (type tegra-uart *uarta* *uartb* *uartc* *uartd* *uarte*)
          (type serial-console *cona* *conb* *conc* *cone*) (type bt-hci *bt*) (type tegra-apbdma *apbdma*)
          (type gic *gic*) (type u32 *cpug-rst* *soc-cpu* *soc-ns* *soc-tzram-denied* *soc-tzdram-denied*
@@ -148,6 +149,7 @@
 (defparameter *emc0* (make-tegra-emc))
 (defparameter *emc1* (make-tegra-emc))
 (defparameter *dc* (make-tegra-dc))
+(defparameter *dcb* (make-tegra-dc))
 (defparameter *dsi* (make-tegra-dsi))
 (defparameter *se* (make-tegra-se))
 (defparameter *tsec* (make-tegra-tsec))
@@ -186,6 +188,9 @@
 (defparameter *sor1* (make-dev))        ; T210 SOR1 (5458_0000h..545B_FFFFh)
 (defparameter *dpaux1* (make-dev))      ; T210 DPAUX1 (545C_0000h..545F_FFFFh)
 (defparameter *soctherm* (make-dev))    ; T210 SOCTHERM (700E_2000h..700E_2FFFh)
+(defparameter *mipi-cal* (make-dev))    ; T210 MIPI_CAL (700E_3000h..700E_3FFFh)
+(defparameter *res-sema* (make-dev))    ; T210 RES_SEMA (6000_1000h..6000_1FFFh)
+(defparameter *arb-sema* (make-dev))    ; T210 ARB_SEMA (6000_2000h..6000_2FFFh)
 (defparameter *gic* (make-gic))
 ;; the master of an access to the APE's window (ape.lisp): 0 the CCPLEX, 1 the ADSP (sys/nx/adsp sets it)
 (declaim (type u32 *ape-master*))
@@ -304,8 +309,9 @@
 
 (defmacro soc-reset-devices ()
   `(progn ,@(mapcar (lambda (d) `(dev-reset ,d))
-                    '(*mc* *emc0* *emc1* *dc* *dsi* *tsec*
-                      *car* *tmr* *rtc* *pmc* *misc* *pinmux* *fuse* *bpcache* *mselect* *sor1* *dpaux1* *soctherm* *flow* *sb* *sysctr*))))
+                    '(*mc* *emc0* *emc1* *dc* *dcb* *dsi* *tsec*
+                      *car* *tmr* *rtc* *pmc* *misc* *pinmux* *fuse* *bpcache* *mselect*
+                      *sor1* *dpaux1* *soctherm* *mipi-cal* *res-sema* *arb-sema* *flow* *sb* *sysctr*))))
 
 (defun soc-reset-core ()
   "reset SoC devices, buses, and timers without clearing the loaded iROM image"
@@ -320,6 +326,7 @@
   (gic-reset *gic*)
   (th1x-reset *host1x*)
   (tdc-frame-syncpt-done *dc*)
+  (tdc-frame-syncpt-done *dcb*)
   (tdsi-reset *dsi*)
   (tdfll-reset *dfll*)
   (txusb-reset *xusb*)
@@ -672,6 +679,20 @@
       (gic-spi *gic* (+ 32 78) emc)))
   nil)
 
+(defun soc-dc-frame (dc)
+  "advance one display controller by one frame: drain queued syncpts and fire CONT_SYNCPT_VSYNC"
+  (declare (type tegra-dc dc))
+  (tdc-frame dc)
+  ;; the GENERAL increments that wait for this frame's end or the next one's start (FRAME_DONE, FRAME_START)
+  (when (/= (ldb (byte 2 5) (dev-reg dc (* 4 #x32))) 0)
+    (dotimes (k (tdc-spt-n dc)) (th1x-incr *host1x* (tdc-frame-syncpt dc k)))
+    (tdc-frame-syncpt-done dc))
+  ;; the frame's sync point: DC_CMD_CONT_SYNCPT_VSYNC (28h) ENABLE (8), its index (7:0), while the display runs
+  (let ((v (dev-reg dc (* 4 #x28))))
+    (when (and (logbitp 8 v) (/= (ldb (byte 2 5) (dev-reg dc (* 4 #x32))) 0))
+      (th1x-incr *host1x* (ldb (byte 8 0) v))))
+  nil)
+
 (defun soc-advance (us)
   "US microseconds pass: the display's frames that end in them; the devices' lines to the GIC"
   (declare (type u64 us))
@@ -681,15 +702,8 @@
   (setq *soc-us* (+ *soc-us* us))
   (rtc-check-alarm)
   (loop while (>= *soc-us* *soc-next-frame*) do
-    (tdc-frame *dc*)
-    ;; the GENERAL increments that wait for this frame's end or the next one's start (FRAME_DONE, FRAME_START)
-    (when (/= (ldb (byte 2 5) (dev-reg *dc* (* 4 #x32))) 0)
-      (dotimes (k (tdc-spt-n *dc*)) (th1x-incr *host1x* (tdc-frame-syncpt *dc* k)))
-      (tdc-frame-syncpt-done *dc*))
-    ;; the frame's sync point: DC_CMD_CONT_SYNCPT_VSYNC (28h) ENABLE (8), its index (7:0), while the display runs
-    (let ((v (dev-reg *dc* (* 4 #x28))))
-      (when (and (logbitp 8 v) (/= (ldb (byte 2 5) (dev-reg *dc* (* 4 #x32))) 0))
-        (th1x-incr *host1x* (ldb (byte 8 0) v))))
+    (soc-dc-frame *dc*)
+    (soc-dc-frame *dcb*)
     (setq *soc-next-frame* (+ *soc-next-frame* +frame-us+)))
   nil)
 
@@ -1634,6 +1648,54 @@
         (t (dev-store *soctherm* off v mask)))
   nil)
 
+(defun mipi-cal-read (off)
+  "T210 MIPI_CAL (700E_3000h..700E_3FFFh): MIPI_CAL_CTRL (+00h), MIPI_CAL_STATUS (+08h, RO, CAL_ACTIVE=0) (UNVERIFIED live boot)"
+  (declare (type u32 off))
+  (dev-read *mipi-cal* off))
+
+(defun mipi-cal-write (off v mask)
+  "T210 MIPI_CAL write: +00h STARTCAL (bit 0) self-clears and sets CAL_DONE (bit 0) in RO +08h (UNVERIFIED live boot)"
+  (declare (type u32 off v mask))
+  (cond ((= off #x00)
+         (dev-store *mipi-cal* #x00 v mask)
+         (when (logbitp 0 (logand v mask))
+           (dev-clear-bits *mipi-cal* #x00 1)
+           (dev-set-bits *mipi-cal* #x08 1)))
+        ((= off #x08) nil)
+        (t (dev-store *mipi-cal* off v mask)))
+  nil)
+
+(defun res-sema-read (off)
+  "T210 RES_SEMA (6000_1000h..6000_1FFFh): SHRD_SMP_STA/SET/CLR (+00h/+04h/+08h), INBOX/OUTBOX (+10h/+20h) (UNVERIFIED live boot)"
+  (declare (type u32 off))
+  (cond ((or (= off #x04) (= off #x08)) (dev-read *res-sema* #x00))
+        (t (dev-read *res-sema* off))))
+
+(defun res-sema-write (off v mask)
+  "T210 RES_SEMA write: +00h RO, +04h W1S into +00h, +08h W1C into +00h, +10h/+20h and others R/W (UNVERIFIED live boot)"
+  (declare (type u32 off v mask))
+  (cond ((= off #x00) nil)
+        ((= off #x04) (dev-set-bits *res-sema* #x00 (logand v mask)))
+        ((= off #x08) (dev-clear-bits *res-sema* #x00 (logand v mask)))
+        (t (dev-store *res-sema* off v mask)))
+  nil)
+
+(defun arb-sema-read (off)
+  "T210 ARB_SEMA (6000_2000h..6000_2FFFh): SMP_GNT_ST/GET/PUT/REQ_ST (+00h..+0Ch) (UNVERIFIED live boot)"
+  (declare (type u32 off))
+  (cond ((or (= off #x04) (= off #x08)) (dev-read *arb-sema* #x00))
+        ((= off #x0C) 0)
+        (t (dev-read *arb-sema* off))))
+
+(defun arb-sema-write (off v mask)
+  "T210 ARB_SEMA write: +00h/+0Ch RO, +04h W1S into +00h, +08h W1C into +00h (UNVERIFIED live boot)"
+  (declare (type u32 off v mask))
+  (cond ((or (= off #x00) (= off #x0C)) nil)
+        ((= off #x04) (dev-set-bits *arb-sema* #x00 (logand v mask)))
+        ((= off #x08) (dev-clear-bits *arb-sema* #x00 (logand v mask)))
+        (t (dev-store *arb-sema* off v mask)))
+  nil)
+
 ;; the last 64 device accesses (a repeat of the last one not counted): physical address, value, 1 a write;
 ;; for the reports of a payload gone wrong (SOC-SAY-ACCESSES)
 (declaim (type (simple-array (unsigned-byte 32) (192)) *soc-ring*) (type u32 *soc-ring-n*))
@@ -1826,6 +1888,7 @@
           ((and (>= w #x50042000) (< w #x50044000)) (gic-cpu-read *gic* *soc-cpu* *soc-ns* (logand w #x1FFF)))
           ((and (>= w #x50060000) (< w #x50061000)) (mselect-read (logand w #xFFF)))
           ((and (>= w #x54200000) (< w #x54240000)) (tdc-read *dc* (logand w #x3FFFF)))
+          ((and (>= w #x54240000) (< w #x54280000)) (tdc-read *dcb* (logand w #x3FFFF)))
           ((and (>= w #x54300000) (< w #x54340000)) (tdsi-read *dsi* (logand w #x3FFFF)))
           ((and (>= w #x54340000) (< w #x54350000)) (soc-media-read 0 (logand w #xFFFF)))
           ((and (>= w #x54380000) (< w #x54390000)) (soc-media-read 1 (logand w #xFFFF)))
@@ -1834,6 +1897,8 @@
           ((and (>= w #x54500000) (< w #x54540000)) (ttsec-read *tsec* (logand w #x3FFFF)))
           ((and (>= w #x54580000) (< w #x545C0000)) (sor1-read (logand w #x3FFFF)))
           ((and (>= w #x545C0000) (< w #x54600000)) (dpaux1-read (logand w #x3FFFF)))
+          ((and (>= w #x60001000) (< w #x60002000)) (res-sema-read (logand w #xFFF)))
+          ((and (>= w #x60002000) (< w #x60003000)) (arb-sema-read (logand w #xFFF)))
           ((and (>= w #x60004000) (< w #x60004600)) (lic-read (logand w #xFFF)))
           ((and (>= w #x60005000) (< w #x60006000)) (tmr-read (logand w #xFFF)))
           ((and (>= w #x60006000) (< w #x60007000)) (car-read (logand w #xFFF)))
@@ -1851,6 +1916,7 @@
           ((and (>= w #x7000E000) (< w #x7000E400)) (rtc-read (logand w #x3FF)))
           ((and (>= w #x7000E400) (< w #x7000F000)) (pmc-read (- w #x7000E400)))
           ((and (>= w #x700E2000) (< w #x700E3000)) (soctherm-read (logand w #xFFF)))
+          ((and (>= w #x700E3000) (< w #x700E4000)) (mipi-cal-read (logand w #xFFF)))
           ((and (>= w #x700F0000) (< w #x700F1000)) (sysctr-read (logand w #xFFF)))
           ((and (>= w #x7000F800) (< w #x7000FC00)) (fuse-read (logand w #x3FF)))
           ((and (>= w #x7000FC00) (< w #x70010000)) (kfuse-read (logand w #x3FF)))
@@ -1897,6 +1963,11 @@
            (when (and (= (logand w #x3FFFF) 0) (logbitp 0 mask))
              (let ((i (tdc-general-syncpt *dc* v)))
                (unless (= i +dc-no-syncpt+) (th1x-incr *host1x* i)))))
+          ((and (>= w #x54240000) (< w #x54280000))
+           (tdc-write *dcb* (logand w #x3FFFF) v mask)
+           (when (and (= (logand w #x3FFFF) 0) (logbitp 0 mask))
+             (let ((i (tdc-general-syncpt *dcb* v)))
+               (unless (= i +dc-no-syncpt+) (th1x-incr *host1x* i)))))
           ((and (>= w #x54300000) (< w #x54340000)) (tdsi-write *dsi* (logand w #x3FFFF) v mask))
           ((and (>= w #x54340000) (< w #x54350000)) (soc-media-write 0 (logand w #xFFFF) v mask))
           ((and (>= w #x54380000) (< w #x54390000)) (soc-media-write 1 (logand w #xFFFF) v mask))
@@ -1908,6 +1979,8 @@
              (unless (= n (ttsec-answered *tsec*)) (soc-tsec-keys))))
           ((and (>= w #x54580000) (< w #x545C0000)) (sor1-write (logand w #x3FFFF) v mask))
           ((and (>= w #x545C0000) (< w #x54600000)) (dpaux1-write (logand w #x3FFFF) v mask))
+          ((and (>= w #x60001000) (< w #x60002000)) (res-sema-write (logand w #xFFF) v mask))
+          ((and (>= w #x60002000) (< w #x60003000)) (arb-sema-write (logand w #xFFF) v mask))
           ((and (>= w #x60004000) (< w #x60004600)) (lic-write (logand w #xFFF) v mask))
           ((and (>= w #x60005000) (< w #x60006000)) (tmr-write (logand w #xFFF) v mask))
           ((and (>= w #x60006000) (< w #x60007000)) (car-write (logand w #xFFF) v mask))
@@ -1929,6 +2002,7 @@
           ((and (>= w #x7000E000) (< w #x7000E400)) (rtc-write (logand w #x3FF) v mask))
           ((and (>= w #x7000E400) (< w #x7000F000)) (pmc-write (- w #x7000E400) v mask))
           ((and (>= w #x700E2000) (< w #x700E3000)) (soctherm-write (logand w #xFFF) v mask))
+          ((and (>= w #x700E3000) (< w #x700E4000)) (mipi-cal-write (logand w #xFFF) v mask))
           ((and (>= w #x700F0000) (< w #x700F1000)) (sysctr-write (logand w #xFFF) v mask))
           ((and (>= w #x7000F800) (< w #x7000FC00)) (fuse-write (logand w #x3FF) v mask))
           ((and (>= w #x7000FC00) (< w #x70010000)) (kfuse-write (logand w #x3FF) v mask))
