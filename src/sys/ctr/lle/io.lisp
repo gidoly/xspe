@@ -1,5 +1,5 @@
-;;;; io.lisp - HID, I2C + MCU/RTC (:dev.bus.i2c / :dev.timer.rtc), SDMMC (:dev.storage.sdhci),
-;;;;           NDMA, and PDC/GPU forwarding to ctr-lcd-set-fb / ctr-gpu-io-*.
+;;;; io.lisp - HID, GPIO, MIC, I2C + MCU/RTC (:dev.bus.i2c / :dev.timer.rtc), SDMMC (:dev.storage.sdhci),
+;;;;           NTRCARD/CTRCARD, NDMA, and PDC/GPU forwarding to ctr-lcd-set-fb / ctr-gpu-io-*.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.ctr.lle)
@@ -10,6 +10,134 @@
 
 (declaim (type u16 *hid-pad*))
 (defparameter *hid-pad* #x0FFF)
+
+;;; ---- GPIO (#x10147000..#x1014703F) -----------------------------------------------------
+
+(declaim (type (simple-array u16 (12)) *gpio-regs*))
+(defparameter *gpio-regs* (make-array 12 :element-type 'u16 :initial-element 0))
+
+(defun gpio-read (off)
+  (declare (type u32 off))
+  (case (logand off #x3F)
+    (#x00 (aref *gpio-regs* 0))
+    (#x02 (aref *gpio-regs* 1))
+    (#x04 (aref *gpio-regs* 2))
+    (#x06 (aref *gpio-regs* 3))
+    (#x10 (aref *gpio-regs* 4))
+    (#x12 (aref *gpio-regs* 5))
+    (#x14 (aref *gpio-regs* 6))
+    (#x16 (aref *gpio-regs* 7))
+    (#x20 (aref *gpio-regs* 8))
+    (#x22 (aref *gpio-regs* 9))
+    (#x24 (aref *gpio-regs* 10))
+    (#x26 (aref *gpio-regs* 11))
+    (t 0)))
+
+(defun gpio-write (off val)
+  (declare (type u32 off val))
+  (let ((v (logand val #xFFFF)))
+    (declare (type u16 v))
+    (case (logand off #x3F)
+      (#x00 (setf (aref *gpio-regs* 0) v))
+      (#x02 (setf (aref *gpio-regs* 1) v))
+      (#x04 (setf (aref *gpio-regs* 2) v))
+      (#x06 (setf (aref *gpio-regs* 3) v))
+      (#x10 (setf (aref *gpio-regs* 4) v))
+      (#x12 (setf (aref *gpio-regs* 5) v))
+      (#x14 (setf (aref *gpio-regs* 6) v))
+      (#x16 (setf (aref *gpio-regs* 7) v))
+      (#x20 (setf (aref *gpio-regs* 8) v))
+      (#x22 (setf (aref *gpio-regs* 9) v))
+      (#x24 (setf (aref *gpio-regs* 10) v))
+      (#x26 (setf (aref *gpio-regs* 11) v))))
+  nil)
+
+;;; ---- MIC (#x10145000..#x1014500F) ------------------------------------------------------
+
+(declaim (type u16 *mic-cnt*))
+(defparameter *mic-cnt* 0)
+
+(defun mic-read (off)
+  (declare (type u32 off))
+  (case (logand off #xF)
+    (#x00 (logior *mic-cnt* #x4000))
+    (#x04 0)
+    (t 0)))
+
+(defun mic-write (off val)
+  (declare (type u32 off val))
+  (case (logand off #xF)
+    (#x00 (setq *mic-cnt* (logand val #xFFFF))))
+  nil)
+
+;;; ---- Gamecard NTRCARD (#x10004000..#x1000401F) & CTRCARD (#x10164000..#x1016403F) ------
+
+(declaim (type u16 *ntr-auxspicnt*)
+         (type u32 *ntr-romctrl* *ntr-cmd-lo* *ntr-cmd-hi*
+               *ctr-cardcnt* *ctr-cardsecctrl* *ctr-cardsecseed*
+               *ctr-cmd-lo* *ctr-cmd-hi*))
+(defparameter *ntr-auxspicnt*   0)
+(defparameter *ntr-romctrl*     0)
+(defparameter *ntr-cmd-lo*      0)
+(defparameter *ntr-cmd-hi*      0)
+(defparameter *ctr-cardcnt*     0)
+(defparameter *ctr-cardsecctrl* 0)
+(defparameter *ctr-cardsecseed* 0)
+(defparameter *ctr-cmd-lo*      0)
+(defparameter *ctr-cmd-hi*      0)
+
+(defun ntrcard-read (off)
+  (declare (type u32 off))
+  (case (logand off #x1F)
+    (#x00 *ntr-auxspicnt*)
+    (#x02 0)
+    (#x04 *ntr-romctrl*)
+    (#x08 *ntr-cmd-lo*)
+    (#x0C *ntr-cmd-hi*)
+    (#x10 #xFFFFFFFF)
+    (t 0)))
+
+(defun ntrcard-write (off val)
+  (declare (type u32 off val))
+  (case (logand off #x1F)
+    (#x00 (setq *ntr-auxspicnt* (logand val #xFFFF)))
+    (#x02 nil)
+    (#x04 (if (logbitp 31 val)
+              (let ((cmd0 (logand *ntr-cmd-lo* #xFF))
+                    (base (logandc2 val #x80800000)))
+                (declare (type u32 cmd0 base))
+                (setq *ntr-romctrl*
+                      (if (or (= cmd0 #x90) (= cmd0 #xB8))
+                          (logior base #x00800000)
+                          base)))
+              (setq *ntr-romctrl* val)))
+    (#x08 (setq *ntr-cmd-lo* val))
+    (#x0C (setq *ntr-cmd-hi* val)))
+  nil)
+
+(defun ctrcard-read (off)
+  (declare (type u32 off))
+  (case (logand off #x3F)
+    (#x00 *ctr-cardcnt*)
+    (#x04 *ctr-cardsecctrl*)
+    (#x08 *ctr-cardsecseed*)
+    (#x10 *ctr-cmd-lo*)
+    (#x14 *ctr-cmd-hi*)
+    (#x18 #xFFFFFFFF)
+    (t 0)))
+
+(defun ctrcard-write (off val)
+  (declare (type u32 off val))
+  (case (logand off #x3F)
+    (#x00 (setq *ctr-cardcnt*
+                (if (logbitp 31 val)
+                    (logandc2 val #x88000000)
+                    val)))
+    (#x04 (setq *ctr-cardsecctrl* val))
+    (#x08 (setq *ctr-cardsecseed* val))
+    (#x10 (setq *ctr-cmd-lo* val))
+    (#x14 (setq *ctr-cmd-hi* val)))
+  nil)
 
 ;;; ---- I2C (#x10161000 bus 0, #x10144000 bus 1, #x10148000 bus 2) ------------------------
 
@@ -308,7 +436,13 @@
 ;;; ---- Combined IO Dispatch --------------------------------------------------------------
 
 (defun io-reset ()
-  (setq *hid-pad* #x0FFF *ndma-gcnt* 0 *i2c1-target* 0 *mcu-reg* 0 *mcu-idx* 0)
+  (setq *hid-pad* #x0FFF *mic-cnt* 0
+        *ntr-auxspicnt* 0 *ntr-romctrl* 0 *ntr-cmd-lo* 0 *ntr-cmd-hi* 0
+        *ctr-cardcnt* 0 *ctr-cardsecctrl* 0 *ctr-cardsecseed* 0
+        *ctr-cmd-lo* 0 *ctr-cmd-hi* 0
+        *ndma-gcnt* 0 *i2c1-target* 0 *mcu-reg* 0 *mcu-idx* 0)
+  (dotimes (i 12) (setf (aref *gpio-regs* i) 0))
+  (setf (aref *gpio-regs* 0) 1)
   (dotimes (i 3)
     (setf (aref *i2c-data* i) 0 (aref *i2c-cnt* i) 0
           (aref *nspi-cnt* i) 0 (aref *nspi-blklen* i) 0
@@ -331,6 +465,12 @@
   (declare (type u8 arm9-p width) (type u32 addr) (ignorable width))
   (cond
     ((= addr #x10146000) *hid-pad*)
+    ((and (>= addr #x10147000) (< addr #x10147040)) (gpio-read (logand addr #x3F)))
+    ((and (>= addr #x10145000) (< addr #x10145010)) (mic-read (logand addr #xF)))
+    ((and (= arm9-p 1) (>= addr #x10004000) (< addr #x10004020))
+     (ntrcard-read (logand addr #x1F)))
+    ((and (>= addr #x10164000) (< addr #x10164040))
+     (ctrcard-read (logand addr #x3F)))
     ((and (>= addr #x10160000) (< addr #x10160020)) (nspi-read 0 (logand addr #x1F)))
     ((and (>= addr #x10142000) (< addr #x10142020)) (nspi-read 1 (logand addr #x1F)))
     ((and (>= addr #x10143000) (< addr #x10143020)) (nspi-read 2 (logand addr #x1F)))
@@ -352,6 +492,12 @@
 (defun io-write (arm9-p addr val width)
   (declare (type u8 arm9-p width) (type u32 addr val) (ignorable width))
   (cond
+    ((and (>= addr #x10147000) (< addr #x10147040)) (gpio-write (logand addr #x3F) val))
+    ((and (>= addr #x10145000) (< addr #x10145010)) (mic-write (logand addr #xF) val))
+    ((and (= arm9-p 1) (>= addr #x10004000) (< addr #x10004020))
+     (ntrcard-write (logand addr #x1F) val))
+    ((and (>= addr #x10164000) (< addr #x10164040))
+     (ctrcard-write (logand addr #x3F) val))
     ((and (>= addr #x10160000) (< addr #x10160020)) (nspi-write 0 (logand addr #x1F) val))
     ((and (>= addr #x10142000) (< addr #x10142020)) (nspi-write 1 (logand addr #x1F) val))
     ((and (>= addr #x10143000) (< addr #x10143020)) (nspi-write 2 (logand addr #x1F) val))
