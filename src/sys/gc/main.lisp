@@ -25,7 +25,7 @@
 (defparameter *opt-cpi* 1)
 (defparameter *opt-raster-check* 0)
 
-(define-machine-options "IMAGE: a DOL or GameCube disc image (.iso, .gcm, .rvz, .wia)"
+(define-machine-options "IMAGE: a DOL or GameCube/Wii disc image (.iso, .gcm, .rvz, .wia, .wbfs)"
   (:number "--frame-hash" *opt-hash* "N" "print a hash of the VI's picture every N frames (default 0: never)")
   (:number "--cpi" *opt-cpi* "N" "core cycles an instruction takes, 1 to 64 (default 1)" :range (1 64))
   (:number "--raster-check" *opt-raster-check* "N" "every N-th EFB copy or CPU read of the EFB after a draw, the GPU's EFB against the reference rasterizer's (default 0: never)"))

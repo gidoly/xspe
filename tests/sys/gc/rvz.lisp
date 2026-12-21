@@ -179,6 +179,128 @@
     (di-unmount)
     (host-file-remove name 10)))
 
+(defun test-wii-rvz (name f)
+  "Mount a synthetic Wii RVZ (d_type=2, n_part=1, raw header + encrypted pd[0] and pd[1]) and verify round-trip."
+  (declare (type u32 name f))
+  (let* ((d (+ f #x48)) (pt (+ f #x180)) (r (+ f #x200)) (g (+ f #x240))
+         (raw0 (+ f #x300)) (exc (+ f #x8300)) (plain (+ f #x8318))
+         (size #xFF18) (iso-sz #x20000) (out #x20000)
+         (key-ea (+ pt 0)) (h 0))
+    (declare (type u32 d pt r g raw0 exc plain size iso-sz out key-ea) (type s32 h))
+    (host-mem-zero f size)
+    (mem-write 32 f +rvz-magic+)
+    (mem-write 32 (+ f 4) #x01000000)
+    (mem-write 32 (+ f 8) #x01000000)
+    (mem-write 32 (+ f 12) #xDC)
+    (mem-write 64 (+ f #x24) iso-sz)
+    (mem-write 64 (+ f #x2C) size)
+    (mem-write 32 d 2)
+    (mem-write 32 (+ d 4) 0)
+    (mem-write 32 (+ d 12) #x8000)
+    (mem-write 32 (+ d 16) #x57494944) ; dhead magic
+    (mem-write 32 (+ d #x90) 1)       ; n_part = 1
+    (mem-write 32 (+ d #x94) 48)      ; part_t_size = 48
+    (mem-write 64 (+ d #x98) #x180)   ; part_off
+    (mem-write 32 (+ d #xB4) 1)       ; n_raw_data = 1
+    (mem-write 64 (+ d #xB8) #x200)   ; raw_data_off
+    (mem-write 32 (+ d #xC0) 24)      ; raw_data_size
+    (mem-write 32 (+ d #xC4) 3)       ; n_groups = 3
+    (mem-write 64 (+ d #xC8) #x240)   ; groups_off
+    (mem-write 32 (+ d #xD0) 36)      ; groups_size
+    ;; Raw region 0: unencrypted partition header/ticket/TMD/H3 at sector 1
+    (mem-write 64 r #x8000)
+    (mem-write 64 (+ r 8) #x8000)
+    (mem-write 32 (+ r 16) 0)
+    (mem-write 32 (+ r 20) 1)
+    ;; Partition 0: AES-128 key + encrypted pd[0] at sector 2 + encrypted pd[1] at sector 3
+    (mem-write 32 key-ea #x01234567)
+    (mem-write 32 (+ key-ea 4) #x89ABCDEF)
+    (mem-write 32 (+ key-ea 8) #xFEDCBA98)
+    (mem-write 32 (+ key-ea 12) #x76543210)
+    (mem-write 32 (+ pt 16) 2)        ; pd[0] first_sec
+    (mem-write 32 (+ pt 20) 1)        ; pd[0] n_sec
+    (mem-write 32 (+ pt 24) 1)        ; pd[0] group
+    (mem-write 32 (+ pt 28) 1)        ; pd[0] n_groups
+    (mem-write 32 (+ pt 32) 3)        ; pd[1] first_sec
+    (mem-write 32 (+ pt 36) 1)        ; pd[1] n_sec
+    (mem-write 32 (+ pt 40) 2)        ; pd[1] group
+    (mem-write 32 (+ pt 44) 1)        ; pd[1] n_groups
+    (sha1-start) (sha1-guest pt 48) (sha1-finish-guest (+ d #xA0))
+    ;; Group table: g[0] raw, g[1] pd[0] encrypted, g[2] pd[1] zero encrypted
+    (mem-write 32 g (ash #x300 -2))
+    (mem-write 32 (+ g 4) #x8000)
+    (mem-write 32 (+ g 12) (ash #x8300 -2))
+    (mem-write 32 (+ g 16) (+ 24 #x7C00))
+    ;; raw_data sector 1
+    (mem-write 32 raw0 #x57494930)
+    (mem-write 32 (+ raw0 #x7FFC) #xCAFEBABE)
+    ;; pd[0] exception list (1 entry at hash offset #x3EC) + plaintext
+    (mem-write 16 exc 1)
+    (mem-write 16 (+ exc 2) #x3EC)
+    (mem-write 32 (+ exc 20) #x11223344)
+    (dotimes (i #x1F00)
+      (mem-write 32 (+ plain (* i 4)) (wrap 32 (+ #xA0000000 i))))
+    (sha1-start) (sha1-guest d #xDC) (sha1-finish-guest (+ f 16))
+    (sha1-start) (sha1-guest f #x34) (sha1-finish-guest (+ f #x34))
+    (setq h (host-file-create name 10))
+    (unless (and (>= h 0)
+                 (= (host-file-write (wrap 32 h) 0 f size) size)
+                 (= (rvz-open (wrap 32 h) size) iso-sz)
+                 (= (rvz-read (wrap 32 h) 0 out 4) 4)
+                 (= (mem-read 32 out) #x57494944)
+                 (= (rvz-read (wrap 32 h) #x80 out 8) 8)
+                 (= (mem-read 64 out) 0)
+                 (= (rvz-read (wrap 32 h) #x8000 out #x8000) #x8000)
+                 (= (mem-read 32 out) #x57494930)
+                 (= (mem-read 32 (+ out #x7FFC)) #xCAFEBABE)
+                 (= (rvz-read (wrap 32 h) #x10000 out #x8000) #x8000))
+      (say 0 "wii rvz read failed"))
+    (aes-set-key key-ea 128)
+    (aes-set-iv (+ out #x3D0))
+    (aes-cbc-decrypt (+ out #x400) #x7C00)
+    (aes-set-iv-zero)
+    (aes-cbc-decrypt out #x400)
+    (unless (= (mem-read 32 (+ out #x3FC)) #x11223344)
+      (say 0 "wii rvz exception mismatch"))
+    (dotimes (i #x1F00)
+      (unless (= (mem-read 32 (+ out #x400 (* i 4))) (wrap 32 (+ #xA0000000 i)))
+        (say 0 "wii rvz payload mismatch at " (hex (* i 4) 4)) (return)))
+    ;; Verify pd[1] (group 2, size=0) also decrypts cleanly as all-zero plaintext
+    (unless (= (rvz-read (wrap 32 h) #x18000 out #x8000) #x8000)
+      (say 0 "wii rvz pd1 read failed"))
+    (aes-set-key key-ea 128)
+    (aes-set-iv (+ out #x3D0))
+    (aes-cbc-decrypt (+ out #x400) #x7C00)
+    (dotimes (i #x1F00)
+      (unless (= (mem-read 32 (+ out #x400 (* i 4))) 0)
+        (say 0 "wii rvz pd1 non-zero at " (hex (* i 4) 4)) (return)))
+    (when (>= h 0) (host-file-close (wrap 32 h)))
+    (host-file-remove name 10)
+    ;; Also verify unaligned 0-exception RVZ group (chunk < 2 MiB: 2-byte prefix, no padding)
+    (let ((u-plain (+ f #x8302)) (u-size #xFF02))
+      (declare (type u32 u-plain u-size))
+      (mem-write 64 (+ f #x2C) u-size)
+      (mem-write 32 (+ g 16) (+ 2 #x7C00))
+      (mem-write 16 exc 0)
+      (dotimes (i #x1F00)
+        (mem-write 32 (+ u-plain (* i 4)) (wrap 32 (+ #xB0000000 i))))
+      (sha1-start) (sha1-guest d #xDC) (sha1-finish-guest (+ f 16))
+      (sha1-start) (sha1-guest f #x34) (sha1-finish-guest (+ f #x34))
+      (setq h (host-file-create name 10))
+      (unless (and (>= h 0)
+                   (= (host-file-write (wrap 32 h) 0 f u-size) u-size)
+                   (= (rvz-open (wrap 32 h) u-size) iso-sz)
+                   (= (rvz-read (wrap 32 h) #x10000 out #x8000) #x8000))
+        (say 0 "wii rvz unaligned read failed"))
+      (aes-set-key key-ea 128)
+      (aes-set-iv (+ out #x3D0))
+      (aes-cbc-decrypt (+ out #x400) #x7C00)
+      (dotimes (i #x1F00)
+        (unless (= (mem-read 32 (+ out #x400 (* i 4))) (wrap 32 (+ #xB0000000 i)))
+          (say 0 "wii rvz unaligned mismatch at " (hex (* i 4) 4)) (return)))
+      (when (>= h 0) (host-file-close (wrap 32 h)))
+      (host-file-remove name 10))))
+
 (define-entry main "main" ()
   (gc-reset)
   (let ((name (stage-alloc 16)) (iso (stage-alloc #x10020)) (f (stage-alloc #x10400)))
@@ -188,6 +310,7 @@
     (dotimes (i 3) (test-mount name f (test-container f iso i) iso))
     (test-invalid name f iso)
     (test-large-rvz name f iso)
+    (test-wii-rvz name f)
     (test-mount name iso #x10020 iso)
     ;; Only partition groups carry a hash exception list. Check its bounds
     ;; independently so no such prefix is ever consumed from raw GC data.
