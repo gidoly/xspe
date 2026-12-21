@@ -44,7 +44,8 @@
 (defconstant ev-dec 1)                 ; the decrementer passes 0
 (defconstant ev-aram 2)                ; an ARAM DMA ends (dsp.lisp)
 (defconstant ev-ai 3)                  ; the AI's sample counter reaches AIIT (ai.lisp)
-(define-event-slots ev-count 4 run-event)
+(defconstant ev-aid 4)                 ; an audio DMA block completes (dsp.lisp)
+(define-event-slots ev-count 5 run-event)
 
 ;;; ---- the time base and the decrementer --------------------------------------------------------
 

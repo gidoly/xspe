@@ -66,6 +66,22 @@
   (setq *dsp-cpu-mail* 0 *dsp-mail* 0 *dsp-mail-full* 0 *dsp-init-mail* 0 *dsp-mails-sent* 0 *dsp-said* 0
         *dspcr* (logior #x4 #x800) *dsp-initcode-until* 0 *ar-info* 0 *ar-mode* 0 *ar-refresh* 0
         *ar-mm* 0 *ar-ar* 0 *ar-cnt* 0 *aid-start* 0 *aid-control* 0 *aid-left* 0)
+  (sched-cancel ev-aid)
+  nil)
+
+(defun aid-rate ()
+  "the DSP audio DMA sample rate in Hz: AICR bit 6 (AIDFR) 1 = 32 kHz, 0 = 48 kHz"
+  (if (logbitp 6 *aicr*) 32000 48000))
+
+(defun aid-block-cycles ()
+  "core cycles for one 32-byte audio DMA block (8 stereo 16-bit samples; UNVERIFIED against live games)"
+  (max 1 (floor (* 8 +cpu-hz+) (aid-rate))))
+
+(defun aid-schedule ()
+  "schedule the next audio DMA block completion tick (UNVERIFIED against live games)"
+  (if (and (logbitp 15 *aid-control*) (> *aid-left* 0))
+      (sched-in ev-aid (aid-block-cycles))
+      (sched-cancel ev-aid))
   nil)
 
 (defun dsp-update-interrupts ()
@@ -96,7 +112,9 @@
     (setq n (logior (logand v (logior #x2 #x4 #x10 #x40 #x100 #x400 #x800))
                     (logandc2 (logand old (logior #x8 #x20 #x80)) (logand v (logior #x8 #x20 #x80)))
                     (logand old #x200)))
-    (when (logbitp 0 v) (setq *aid-control* 0))
+    (when (logbitp 0 v)
+      (setq *aid-control* 0 *aid-left* 0)
+      (sched-cancel ev-aid))
     (when (and (logbitp 11 old) (not (logbitp 11 v)))
       (setq n (logior n #x400) *dsp-initcode-until* (+ (ppu-timebase) 130) *dsp-init-mail* 1))
     (setq *dspcr* n)
@@ -122,6 +140,20 @@
 (defun aram-dma-event ()
   (setq *dspcr* (logior (logandc2 *dspcr* #x200) #x20))
   (dsp-update-interrupts)
+  nil)
+
+(defun aid-dma-event ()
+  "one 32-byte audio DMA block finished; raise AIDINT when *aid-left* hits 0 and re-arm while enabled
+   (UNVERIFIED against live games)"
+  (when (logbitp 15 *aid-control*)
+    (when (> *aid-left* 0)
+      (setq *aid-left* (- *aid-left* 1)))
+    (when (= *aid-left* 0)
+      (setq *dspcr* (logior *dspcr* #x8))
+      (dsp-update-interrupts)
+      (setq *aid-left* (logand *aid-control* #x7FFF)))
+    (when (> *aid-left* 0)
+      (sched-in ev-aid (aid-block-cycles))))
   nil)
 
 (defun dsp-read16 (off)
@@ -164,10 +196,22 @@
     (#x2A (setq *ar-cnt* (logior (logandc2 *ar-cnt* #xFFFF) (logand v #xFFE0))) (aram-dma))
     (#x30 (setq *aid-start* (logior (ash (logand v (if (= +gc-wii+ 1) #x1FFF #x3FF)) 16) (logand *aid-start* #xFFFF))))
     (#x32 (setq *aid-start* (logior (logandc2 *aid-start* #xFFFF) (logand v #xFFE0))))
-    (#x36 (setq *aid-control* v)
-     (when (and (logbitp 15 v) (= (logand *dsp-said* 2) 0))
-       (setq *dsp-said* (logior *dsp-said* 2))
-       (say 1 "dsp: the audio DMA (" (udec (* 32 (logand v #x7FFF))) " bytes from " (hex *aid-start* 8)
-            ") is not described: no audio goes out and no block is read")))
+    (#x36
+     (let ((was-en (logbitp 15 *aid-control*))
+           (en (logbitp 15 v))
+           (len (logand v #x7FFF)))
+       (declare (type u16 len))
+       (setq *aid-control* v)
+       (if en
+           (progn
+             (when (or (not was-en) (= *aid-left* 0))
+               (setq *aid-left* len))
+             (when (and (> *aid-left* 0) (or (not was-en) (= (aref *ev-at* ev-aid) ev-never)))
+               (aid-schedule))
+             (when (= (logand *dsp-said* 2) 0)
+               (setq *dsp-said* (logior *dsp-said* 2))
+               (say 1 "dsp: the audio DMA (" (udec (* 32 len)) " bytes from " (hex *aid-start* 8)
+                    ") is not described: no audio goes out and no block is read")))
+           (sched-cancel ev-aid))))
     (t (io-unknown +dev-dsp+ off 16 1 v)))
   nil)

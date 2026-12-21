@@ -61,7 +61,8 @@
     (0 (vi-half-line-event))
     (1 (dec-event))
     (2 (aram-dma-event))
-    (t (ai-event)))
+    (3 (ai-event))
+    (t (aid-dma-event)))
   nil)
 
 (defun take-interrupt (cpu)
