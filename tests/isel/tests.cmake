@@ -1790,3 +1790,6 @@ xspe_eval_test(isel_flagfuse ${XSPE_CORE} ${XSPE_X86} ${isel_m65_l} ${isel_c60_6
     ${CMAKE_CURRENT_LIST_DIR}/flagfuse.lisp)
 # 1-bit field bit-test splitting in core::prove-small-field-split (src/core/analysis.lisp)
 xspe_eval_test(isel_provesplit ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LIST_DIR}/provesplit.lisp)
+# DXIL VS ISG1 live-mask filtering (gd-setup-gfx-sigs-iface) and :dxil-float-*any relax-ffma parity
+xspe_eval_test(isel_grvdxil_isg1 ${XSPE_CORE} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL}
+    ${grvdxil_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/grvdxil_isg1.lisp)
