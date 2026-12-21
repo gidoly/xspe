@@ -3,6 +3,7 @@ ngc mask utf8=0 count=0
 ngc mask bad-utf8=A92
 ngc mask bad-utf16=A92
 ngc check=0 out0=0
+ngc edge=(A92 A92 word0=692 self=692)
 ngc after-fin=292
 pctl init=0 perm=1 rest=0 disp=7,0
 nsd resolve=0 fqdn="accounts.lp1.ndas.srv.nintendo.net" env-type=1

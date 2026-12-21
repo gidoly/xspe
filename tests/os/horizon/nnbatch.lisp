@@ -47,6 +47,17 @@
   (ww64 wptrs txt)
   (ww32 out 5)
   (format t "ngc check=~X out0=~D~%" (hk/nnngc-check *cpu* obj out 0 wptrs 1) (wr32 out))
+  ;; Overlong UTF-8 lead (0xC0 0x80), >U+10FFFF lead (0xF5), null word element, and null self
+  (ww8 txt #xC0) (ww8 (+ txt 1) #x80) (ww8 (+ txt 2) 0)
+  (let ((r-c0 (hk/nnngc-mask *cpu* obj cnt txt 0)))
+    (ww8 txt #xF5) (ww8 (+ txt 1) #x80) (ww8 (+ txt 2) #x80) (ww8 (+ txt 3) #x80) (ww8 (+ txt 4) 0)
+    (let ((r-f5 (hk/nnngc-mask *cpu* obj cnt txt 0)))
+      (ww64 wptrs 0)
+      (format t "ngc edge=(~X ~X word0=~X self=~X)~%"
+              r-c0 r-f5
+              (hk/nnngc-check *cpu* obj out 0 wptrs 1)
+              (hk/nnngc-initialize *cpu* 0 work #x20000 0))))
+  (hk/nnngc-finalize *cpu* 0)
   (hk/nnngc-finalize *cpu* obj)
   (format t "ngc after-fin=~X~%" (hk/nnngc-mask *cpu* obj cnt txt 0)))
 

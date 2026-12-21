@@ -32,9 +32,9 @@
         (setq p (+ p 1))
         (when (= b 0) (return t))
         (let ((more (cond ((< b #x80) 0)
-                          ((= (logand b #xE0) #xC0) 1)
-                          ((= (logand b #xF0) #xE0) 2)
-                          ((= (logand b #xF8) #xF0) 3)
+                          ((and (>= b #xC2) (<= b #xDF)) 1)
+                          ((and (>= b #xE0) (<= b #xEF)) 2)
+                          ((and (>= b #xF0) (<= b #xF4)) 3)
                           (t -1))))
           (declare (type (signed-byte 32) more))
           (when (< more 0) (return nil))
@@ -68,7 +68,8 @@
 
 (defun ngc-mask-impl (self count text utf16-p)
   (declare (type (unsigned-byte 64) self count text) (type (unsigned-byte 8) utf16-p))
-  (cond ((= (wr8 (+ self +ngc-initialized+)) 0) +rc-ngc-not-initialized+)
+  (cond ((= self 0) +rc-ngc-null+)
+        ((= (wr8 (+ self +ngc-initialized+)) 0) +rc-ngc-not-initialized+)
         ((= text 0) +rc-ngc-null+)
         ((not (if (/= utf16-p 0) (ngc-utf16-ok-p text) (ngc-utf8-ok-p text))) +rc-ngc-encoding+)
         (t (when (/= count 0) (ww32 count 0))
@@ -76,13 +77,15 @@
 
 (defun ngc-check-impl (self out words n utf16-p)
   (declare (type (unsigned-byte 64) self out words n) (type (unsigned-byte 8) utf16-p))
-  (cond ((= (wr8 (+ self +ngc-initialized+)) 0) +rc-ngc-not-initialized+)
+  (cond ((= self 0) +rc-ngc-null+)
+        ((= (wr8 (+ self +ngc-initialized+)) 0) +rc-ngc-not-initialized+)
         ((or (= out 0) (= words 0)) +rc-ngc-null+)
         ((> n +ngc-words-max+) +rc-ngc-size+)
         (t (dotimes (i n)
              (let ((w (wr64 (+ words (* i 8)))))
                (declare (type (unsigned-byte 64) w))
-               (when (or (= w 0) (not (if (/= utf16-p 0) (ngc-utf16-ok-p w) (ngc-utf8-ok-p w))))
+               (when (= w 0) (return-from ngc-check-impl +rc-ngc-null+))
+               (unless (if (/= utf16-p 0) (ngc-utf16-ok-p w) (ngc-utf8-ok-p w))
                  (return-from ngc-check-impl +rc-ngc-encoding+))))
            (dotimes (i n) (ww32 (+ out (* i 4)) 0))
            0)))
@@ -90,7 +93,7 @@
 (defhook nnngc-initialize "_ZN2nn3ngc15ProfanityFilter10InitializeEPvmb"
   :family nn-ngc :ret :u32 :args ((self :addr) (work :addr) (size :u64) (language :bool))
   :key :sdk :lo #x100000 :hi #xFFFFFFFF
-  (cond ((= work 0) +rc-ngc-null+)
+  (cond ((or (= self 0) (= work 0)) +rc-ngc-null+)
         ((< size +ngc-work-min+) +rc-ngc-size+)
         ((/= (wr8 (+ self +ngc-initialized+)) 0) +rc-ngc-already-initialized+)
         (t (dotimes (i (- +ngc-work+ +ngc-modes+)) (ww8 (+ self +ngc-modes+ i) 0))
@@ -104,7 +107,7 @@
 (defhook nnngc-finalize "_ZN2nn3ngc15ProfanityFilter8FinalizeEv"
   :family nn-ngc :ret :void :args ((self :addr))
   :key :sdk :lo #x100000 :hi #xFFFFFFFF
-  (when (/= (wr8 (+ self +ngc-initialized+)) 0)
+  (when (and (/= self 0) (/= (wr8 (+ self +ngc-initialized+)) 0))
     (ww64 (+ self +ngc-heap+) 0)
     (ww8 (+ self +ngc-initialized+) 0))
   nil)
