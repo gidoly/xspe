@@ -31,6 +31,11 @@
 
 ;;; ---- constants & configurable BO budgets (tests may shrink before first use) ---------------------
 
+(defconstant +am3d-rdna-gfx+ (isa.rdna:rdna-gfx) "build-time RDNA GFX major version (9, 10, 11, or 12)")
+(defconstant +am3d-attr-ring-bytes+ (* 6 1024 1024) "GFX11 attribute ring VRAM size (768 KiB/SE, up to 8 SEs)")
+(defmacro am3d-if-gfx11 (then else)
+  (if (= (isa.rdna:rdna-gfx) 11) then else))
+
 (defconstant +am3d-ka-stride+ 128 "kernarg block stride (64-byte bindings + 32-byte params + pad)")
 (defconstant +am3d-float-mode+ #xF0 "COMPUTE_PGM_RSRC1 FLOAT_MODE: RNE, f32 & f64 denormals preserved")
 (defconstant +am3d-ib-reserve+ 256 "IB dwords reserved for flush, acquire, and padding")
@@ -388,7 +393,7 @@
 
 (declaim (type u8 *am3d-state* *am3d-icache-dirty* *am3d-vram-dirty* *am3d-dispatch-mode* *am3d-rb-valid*)
          (type s32 *am3d-bo-ib* *am3d-bo-sh* *am3d-bo-ka* *am3d-bo-up*
-               *am3d-bo-color* *am3d-bo-depth* *am3d-bo-tex* *am3d-bo-rb*)
+               *am3d-bo-color* *am3d-bo-depth* *am3d-bo-tex* *am3d-bo-rb* *am3d-bo-attr*)
          (type u32 *am3d-sh-next* *am3d-ka-pos* *am3d-up-pos* *am3d-pending*
                *am3d-color-next* *am3d-depth-next* *am3d-tex-next*
                *am3d-nprogs* *am3d-ntex-cache*
@@ -438,8 +443,8 @@
          (type u32 *am3d-gfx-draws* *am3d-gfx-clears* *am3d-gfx-submits* *am3d-gfx-progs-compiled*
                *am3d-gfx-fence-val* *am3d-gfx-cvs-vgprs* *am3d-gfx-cps-vgprs* *am3d-gfx-cps32-vgprs*
                *am3d-ring-cur* *am3d-ring-ib-slot* *am3d-ring-up-slot* *am3d-ring-ka-slot*
-               *am3d-gp-n*)
-         (type u64 *am3d-gfx-cvs-va* *am3d-gfx-cps-va* *am3d-gfx-cps32-va*)
+               *am3d-gp-n* *am3d-gfx-last-attr-nv*)
+         (type u64 *am3d-gfx-cvs-va* *am3d-gfx-cps-va* *am3d-gfx-cps32-va* *am3d-attr-va*)
          (type (simple-array u64 (3)) *am3d-ring-seq*)
          (type (simple-array u64 (16)) *am3d-gfx-vs-va*)
          (type (simple-array u32 (16)) *am3d-gfx-vs-vgprs*)
@@ -450,7 +455,7 @@
          (type (simple-array u32 (32)) *am3d-vtx-attr-var*)
          (type (simple-array u64 (256)) *am3d-gp-hash* *am3d-gp-key2* *am3d-gp-va*)
          (type (simple-array u32 (256)) *am3d-gp-vgprs* *am3d-gp-usgpr* *am3d-gp-ena*
-               *am3d-gp-nv* *am3d-gp-texmask* *am3d-gp-cbmax* *am3d-gp-flags*)
+               *am3d-gp-nv* *am3d-gp-texmask* *am3d-gp-cbmax* *am3d-gp-flags* *am3d-gp-tdim*)
          (type (simple-array u8 (4096)) *am3d-gp-attr*)
          (type (simple-array (unsigned-byte 32) (262144)) *am3d-vtx-buf*))
 
@@ -470,6 +475,9 @@
 (defparameter *am3d-bo-depth* -1)
 (defparameter *am3d-bo-tex*   -1)
 (defparameter *am3d-bo-rb*    -1)
+(defparameter *am3d-bo-attr*  -1)
+(defparameter *am3d-attr-va*  0)
+(defparameter *am3d-gfx-last-attr-nv* #xFFFFFFFF)
 (defparameter *am3d-sh-next* 0)
 (defparameter *am3d-ka-pos* 0)
 (defparameter *am3d-up-pos* 0)
@@ -574,6 +582,7 @@
 (defvar *am3d-gp-texmask* (make-array 256 :element-type 'u32 :initial-element 0))
 (defvar *am3d-gp-cbmax* (make-array 256 :element-type 'u32 :initial-element 0))
 (defvar *am3d-gp-flags* (make-array 256 :element-type 'u32 :initial-element 0))
+(defvar *am3d-gp-tdim* (make-array 256 :element-type 'u32 :initial-element 0))
 (defvar *am3d-gp-attr* (make-array 4096 :element-type 'u8 :initial-element 0))
 (defvar *am3d-vtx-buf* (make-array 262144 :element-type '(unsigned-byte 32) :initial-element 0)
   "CPU staging buffer for bulk vertex upload via host-amdgpu-map-put-span")
@@ -1096,6 +1105,8 @@
   (when (>= *am3d-bo-depth* 0) (amdgpu-bo-free *am* *am3d-bo-depth*) (setq *am3d-bo-depth* -1))
   (when (>= *am3d-bo-tex*   0) (amdgpu-bo-free *am* *am3d-bo-tex*)   (setq *am3d-bo-tex*   -1))
   (when (>= *am3d-bo-rb*    0) (amdgpu-bo-free *am* *am3d-bo-rb*)    (setq *am3d-bo-rb*    -1))
+  (when (>= *am3d-bo-attr*  0) (amdgpu-bo-free *am* *am3d-bo-attr*)  (setq *am3d-bo-attr*  -1))
+  (setq *am3d-attr-va* 0 *am3d-gfx-last-attr-nv* #xFFFFFFFF)
   (dotimes (i +sw-surfaces+)
     (setf (aref *am3d-sf-gpu* i) 0 (aref *am3d-sf-size* i) 0 (aref *am3d-sf-cap* i) 0
           (aref *am3d-sf-kind* i) 1 (aref *am3d-sf-bpp* i) 4
@@ -1163,18 +1174,29 @@
             (= (am3d-build-copy-kernel) 0) (= (am3d-build-rtt2tex-kernel) 0))
     (am3d-bo-free-all)
     (return-from am3d-open (am3d-off "utility kernel compilation failed")))
-  ;; Enable native GFX10.3 hardware 3D pipeline when running on real GFX10 hardware (or GPU-free GFX test mode)
+  ;; Enable native GFX10.3 / GFX11 hardware 3D pipeline when running on matching RDNA hardware (or GPU-free GFX test mode)
   (when (and (/= *am3d-gfx-enable* 0)
+             (or (= +am3d-rdna-gfx+ 10) (= +am3d-rdna-gfx+ 11))
              (or (/= *am3d-gfx-force-emit* 0)
                  (and (= (host-amdgpu-is-ref) 0)
-                      (= (amdgpu-gc-major *am*) 10)
+                      (= (amdgpu-gc-major *am*) +am3d-rdna-gfx+)
                       (= (amdgpu-query-gfx-info *am*) 1)
                       (/= (amdgpu-gfx-rings *am*) 0))))
-    (when (= (am3d-gfx-init-shaders) 1)
-      (setq *am3d-gfx-on* 1
-            *am3d-ring-ib-slot* (logand (floor *am3d-ib-bytes* +am3d-ring-n+) #xFFFFFF00)
-            *am3d-ring-up-slot* (logand (floor *am3d-up-bytes* +am3d-ring-n+) #xFFFFFF00)
-            *am3d-ring-ka-slot* (logand (floor *am3d-ka-bytes* +am3d-ring-n+) #xFFFFFF00))))
+    (let ((attr-ok 1))
+      (declare (type u8 attr-ok))
+      (am3d-if-gfx11
+       (progn
+         (setq *am3d-bo-attr* (am-vram-bo (+ +am3d-attr-ring-bytes+ #x10000)))
+         (if (>= *am3d-bo-attr* 0)
+             (setq *am3d-attr-va* (logand (+ (aref (amdgpu-bo-va *am*) *am3d-bo-attr*) #xFFFF) #xFFFFFFFFFFFF0000))
+             (setq attr-ok 0)))
+       nil)
+      (when (and (= attr-ok 1) (= (am3d-gfx-init-shaders) 1))
+        (setq *am3d-gfx-on* 1
+              *am3d-gfx-last-attr-nv* #xFFFFFFFF
+              *am3d-ring-ib-slot* (logand (floor *am3d-ib-bytes* +am3d-ring-n+) #xFFFFFF00)
+              *am3d-ring-up-slot* (logand (floor *am3d-up-bytes* +am3d-ring-n+) #xFFFFFF00)
+              *am3d-ring-ka-slot* (logand (floor *am3d-ka-bytes* +am3d-ring-n+) #xFFFFFF00)))))
   (rdna-ib-reset *am3d-ib* (aref (amdgpu-bo-map *am*) *am3d-bo-ib*))
   (setq *am3d-state* 1)
   1)
@@ -2346,13 +2368,13 @@
           (aref *am3d-fp-rg-res* r)   (aref isel::*grv-rg-res* r)
           (aref *am3d-fp-rg-args* r)  (aref isel::*grv-rg-args* r)
           (aref *am3d-fp-rg-nres* r)  (aref isel::*grv-rg-nres* r)))
-  ;; Scan live nodes for unsupported kinds, active input attributes, textures (16 compute / 8 GFX), cbank
+  ;; Scan live nodes for unsupported kinds, active input attributes, textures (16 units), cbank
   (let ((k-in (isel::grv-kind "input"))
         (k-out (isel::grv-kind "output"))
         (k-cb (isel::grv-kind "cbank"))
         (k-smp (isel::grv-kind "sample"))
         (k-const (isel::grv-kind "const"))
-        (max-tex (if (= *am3d-gfx-on* 1) 8 16))
+        (max-tex 16)
         (nsmp 0))
     (declare (type u32 k-in k-out k-cb k-smp k-const max-tex nsmp))
     (dotimes (i *am3d-fp-n*)
@@ -3889,12 +3911,12 @@
           (return)))))
   nil)
 
-(defun am3d-prepare-textures (texmask)
-  "ensure decoded RGBA8 textures in *AM3D-BO-TEX* for all units set in TEXMASK -> 1 ok, 0 refuse.
-   When GFX10.3 hardware TMU is active, aligns base to 256 bytes and row pitch to 64 pixels (256 bytes)."
-  (declare (type u32 texmask))
-  (let ((use-tmu (if (and (= *am3d-gfx-on* 1) (= *am3d-gfx-use-tmu* 1)) 1 0))
-        (max-tex (if (= *am3d-gfx-on* 1) 8 16)))
+(defun am3d-prepare-textures (texmask &optional (force-sw 0))
+  "ensure decoded RGBA8/RGBA32F textures in *AM3D-BO-TEX* for all units set in TEXMASK -> 1 ok, 0 refuse.
+   When hardware TMU is active (FORCE-SW = 0), aligns base to 256 bytes and row pitch to 64 pixels (256 bytes)."
+  (declare (type u32 texmask) (type u8 force-sw))
+  (let ((use-tmu (if (and (= *am3d-gfx-on* 1) (= *am3d-gfx-use-tmu* 1) (= force-sw 0)) 1 0))
+        (max-tex (if (and (= *am3d-gfx-on* 1) (= *am3d-gfx-use-tmu* 1) (= force-sw 0)) 8 16)))
     (declare (type u8 use-tmu) (type u32 max-tex))
     (dotimes (u max-tex)
       (setf (aref *am3d-draw-tex-off* u) 0
@@ -3947,8 +3969,8 @@
                (let ((is-f32 (if (and (= use-tmu 0) (= (am3d-tex-float-p fmt) 1)) 1 0))
                      (rtt-slot +sw-surfaces+) (rtt-depth 0) (rtt-map #xFFFFFFFF))
                  (declare (type u8 is-f32 rtt-depth) (type u32 rtt-slot rtt-map))
-                 ;; Zero-readback GPU-direct RTT->texture fast path for matching linear 2D GPU-resident surfaces
-                 (when (and (= use-tmu 0) (= tkind 0) (= layout (gfx-code texture-layout linear)))
+                 ;; Zero-readback GPU-direct RTT->texture fast path for matching linear 2D GPU-resident surfaces (compute ring)
+                 (when (and (= *am3d-gfx-on* 0) (= use-tmu 0) (= tkind 0) (= layout (gfx-code texture-layout linear)))
                    (dotimes (i +sw-surfaces+)
                      (when (and (= (aref *sw-sf-used* i) 1) (= (aref *sw-sf-address* i) addr)
                                 (= (aref *sw-sf-width* i) w) (= (aref *sw-sf-height* i) h)
@@ -4643,12 +4665,14 @@
               (setq *am3d-pp-barriers-elided* (+ *am3d-pp-barriers-elided* (- batch-tiles 1)))))))))
   1)
 
-;;; ---- Native RDNA GFX10.3 Hardware 3D Pipeline (AMDGPU_HW_IP_GFX + 3-slot async ring) ------------
+;;; ---- Native RDNA GFX10.3 / GFX11 Hardware 3D Pipeline (AMDGPU_HW_IP_GFX + 3-slot async ring) ----
 
 (defun am3d-gfx-rsrc1-vs (nvgpr)
-  "GFX10.3 wave32 SPI_SHADER_PGM_RSRC1_VS (VGPRs in blocks of 8, FLOAT_MODE=0xC0, DX10_CLAMP, MEM_ORDERED, FWD_PROGRESS)"
+  "wave32 SPI_SHADER_PGM_RSRC1_VS (GFX10) or SPI_SHADER_PGM_RSRC1_GS (GFX11 NGG HW_GS):
+   VGPRs in blocks of 8, FLOAT_MODE=0xC0, DX10_CLAMP, MEM_ORDERED, FWD_PROGRESS (+ WGP_MODE on GFX11)"
   (declare (type u32 nvgpr))
-  (logior (logand (ash (- (max nvgpr 1) 1) -3) #x3F) #x182C0000))
+  (logior (logand (ash (- (max nvgpr 1) 1) -3) #x3F)
+          (am3d-if-gfx11 #x0E2C0000 #x182C0000)))
 
 (defun am3d-gfx-rsrc1-ps (nvgpr)
   "GFX10.3 wave32 SPI_SHADER_PGM_RSRC1_PS (VGPRs in blocks of 8, FLOAT_MODE=0xC0, DX10_CLAMP, MEM_ORDERED, FWD_PROGRESS)"
@@ -4687,14 +4711,21 @@
   (case mode (0 0) (1 1) (2 2) (3 6) (4 3) (5 2) (6 7) (7 3) (otherwise 2)))
 
 (defun am3d-gfx-cb-info (kind)
-  "GFX10.3 CB_COLORn_INFO register value for RT KIND (1 UNORM8, 2 sRGB8, 3 FP16, 4 FP32)"
+  "GFX10.3 / GFX11 CB_COLORn_INFO register value for RT KIND (1 UNORM8, 2 sRGB8, 3 FP16, 4 FP32)"
   (declare (type u32 kind))
-  (case kind
-    (1 #x00028028) ; COLOR_8_8_8_8 | UNORM | BLEND_CLAMP | SIMPLE_FLOAT
-    (2 #x00028628) ; COLOR_8_8_8_8 | SRGB  | BLEND_CLAMP | SIMPLE_FLOAT
-    (3 #x00060730) ; COLOR_16_16_16_16 | FLOAT | SIMPLE_FLOAT | ROUND_MODE(1)
-    (4 #x00060738) ; COLOR_32_32_32_32 | FLOAT | SIMPLE_FLOAT | ROUND_MODE(1)
-    (otherwise 0)))
+  (am3d-if-gfx11
+   (case kind
+     (1 #x0002800A) ; GFX11 FORMAT[4:0]=COLOR_8_8_8_8(10) | UNORM | BLEND_CLAMP | SIMPLE_FLOAT
+     (2 #x0002860A) ; GFX11 COLOR_8_8_8_8 | SRGB  | BLEND_CLAMP | SIMPLE_FLOAT
+     (3 #x0006070C) ; GFX11 COLOR_16_16_16_16(12) | FLOAT | SIMPLE_FLOAT | ROUND_MODE(1)
+     (4 #x0006070E) ; GFX11 COLOR_32_32_32_32(14) | FLOAT | SIMPLE_FLOAT | ROUND_MODE(1)
+     (otherwise 0))
+   (case kind
+     (1 #x00028028) ; COLOR_8_8_8_8 | UNORM | BLEND_CLAMP | SIMPLE_FLOAT
+     (2 #x00028628) ; COLOR_8_8_8_8 | SRGB  | BLEND_CLAMP | SIMPLE_FLOAT
+     (3 #x00060730) ; COLOR_16_16_16_16 | FLOAT | SIMPLE_FLOAT | ROUND_MODE(1)
+     (4 #x00060738) ; COLOR_32_32_32_32 | FLOAT | SIMPLE_FLOAT | ROUND_MODE(1)
+     (otherwise 0))))
 
 (defun am3d-gfx-col-fmt (kind)
   "GFX10.3 SPI_SHADER_COL_FORMAT nibble for RT KIND (4 FP16_ABGR, 9 32_ABGR)"
@@ -4817,6 +4848,7 @@
               *am3d-gfx-preamble-done* 0
               *am3d-gfx-cur-prim* 4
               *am3d-gfx-max-mrt* 1
+              *am3d-gfx-last-attr-nv* #xFFFFFFFF
               *am3d-ka-pos* 0
               *am3d-up-pos* 0
               *am3d-last-tex-at* #xFFFFFFFF
@@ -4844,7 +4876,7 @@
     1))
 
 (defun am3d-gfx-emit-preamble ()
-  "emit Mesa-verified GFX10.3 graphics preamble once per IB (static SH/UCONFIG/CONTEXT baseline)"
+  "emit Mesa-verified GFX10.3 / GFX11 graphics preamble once per IB (static SH/UCONFIG/CONTEXT baseline)"
   (when (/= *am3d-gfx-preamble-done* 0)
     (when (/= *am3d-icache-dirty* 0)
       (rdna-ib-gfx-acquire-mem *am3d-ib* +am3d-gcr-shader+)
@@ -4852,75 +4884,106 @@
     (return-from am3d-gfx-emit-preamble nil))
   (let ((ib *am3d-ib*))
     (rdna-ib-context-control ib)
-    (rdna-ib-clear-state ib)
+    (am3d-if-gfx11 nil (rdna-ib-clear-state ib))
     (rdna-ib-gfx-event ib +gfx10-event-vgt-flush+)
-    ;; SH baseline (match Mesa ac_cmdbuf.c gfx10_init_graphics_preamble_state)
-    (rdna-ib-set-gfx-sh ib +reg-spi-pgm-rsrc3-ps+ #x003FFFFF)
+    ;; SH baseline (match Mesa 26.3.1 ac_cmdbuf.c gfx10_init_graphics_preamble_state [MESADEV])
+    (rdna-ib-set-gfx-sh ib +reg-spi-pgm-rsrc3-ps+ (am3d-if-gfx11 #x007FFFFF #x003FFFFF)) ; +LDS_GROUP_SIZE_GFX11(1)
     (rdna-ib-set-gfx-sh ib +reg-spi-pgm-rsrc4-ps+ #x0000FFFF)
     (rdna-ib-set-gfx-sh ib +reg-spi-req-ctrl-ps+ (logior (ash 3 12) (ash 1 24)))
     (rdna-ib-set-gfx-sh4 ib +reg-spi-user-accum-ps-0+ 0 0 0 0)
-    (rdna-ib-set-gfx-sh ib +reg-spi-pgm-rsrc3-vs+ #x003FFFFF)
-    (rdna-ib-set-gfx-sh ib +reg-spi-late-alloc-vs+ 0)
-    (rdna-ib-set-gfx-sh ib +reg-spi-pgm-rsrc4-vs+ #x0000FFFF)
-    (rdna-ib-set-gfx-sh ib +reg-spi-req-ctrl-vs+ 0)
-    (rdna-ib-set-gfx-sh4 ib +reg-spi-user-accum-vs-0+ 0 0 0 0)
-    (rdna-ib-set-gfx-sh ib #x0B204 #x0000FFFF) ; SPI_SHADER_PGM_RSRC4_GS
-    (rdna-ib-set-gfx-sh ib #x0B21C #x003FFFFF) ; SPI_SHADER_PGM_RSRC3_GS
-    (rdna-ib-set-gfx-sh ib #x0B224 0) ; SPI_SHADER_PGM_HI_GS
-    (rdna-ib-set-gfx-sh4 ib #x0B2C8 0 0 0 0) ; SPI_SHADER_USER_ACCUM_ESGS_0..3
-    (rdna-ib-set-gfx-sh ib #x0B324 0) ; SPI_SHADER_PGM_HI_ES
-    (rdna-ib-set-gfx-sh ib #x0B404 #x0000FFFF) ; SPI_SHADER_PGM_RSRC4_HS
-    (rdna-ib-set-gfx-sh ib #x0B41C #x003FFFFF) ; SPI_SHADER_PGM_RSRC3_HS
-    (rdna-ib-set-gfx-sh ib #x0B424 0) ; SPI_SHADER_PGM_HI_HS
-    (rdna-ib-set-gfx-sh4 ib #x0B4C8 0 0 0 0) ; SPI_SHADER_USER_ACCUM_LSHS_0..3
-    (rdna-ib-set-gfx-sh ib #x0B524 0) ; SPI_SHADER_PGM_HI_LS
-    ;; UCONFIG baseline (broadcast GRBM + VGT/GE defaults for cold GFXOFF wake-up)
+    (am3d-if-gfx11
+     (progn
+       (rdna-ib-set-gfx-sh ib +reg-spi-pgm-rsrc4-gs+ #x00000001) ; CU_EN_GFX11(1)
+       (rdna-ib-set-gfx-sh ib +reg-spi-pgm-rsrc3-gs+ #x003FFFFF)
+       (rdna-ib-set-gfx-sh ib #x0B224 0) ; SPI_SHADER_PGM_HI_GS
+       (rdna-ib-set-gfx-sh4 ib #x0B2C8 0 0 0 0) ; SPI_SHADER_USER_ACCUM_ESGS_0..3
+       (rdna-ib-set-gfx-sh ib +reg-spi-pgm-hi-es+ 0)
+       (rdna-ib-set-gfx-sh ib #x0B41C #x003FFFFF) ; SPI_SHADER_PGM_RSRC3_HS
+       (rdna-ib-set-gfx-sh ib #x0B424 0) ; SPI_SHADER_PGM_HI_HS
+       (rdna-ib-set-gfx-sh4 ib #x0B4C8 0 0 0 0) ; SPI_SHADER_USER_ACCUM_LSHS_0..3
+       (rdna-ib-set-gfx-sh ib #x0B524 0)) ; SPI_SHADER_PGM_HI_LS
+     (progn
+       (rdna-ib-set-gfx-sh ib +reg-spi-pgm-rsrc3-vs+ #x003FFFFF)
+       (rdna-ib-set-gfx-sh ib +reg-spi-late-alloc-vs+ 0)
+       (rdna-ib-set-gfx-sh ib +reg-spi-pgm-rsrc4-vs+ #x0000FFFF)
+       (rdna-ib-set-gfx-sh ib +reg-spi-req-ctrl-vs+ 0)
+       (rdna-ib-set-gfx-sh4 ib +reg-spi-user-accum-vs-0+ 0 0 0 0)
+       (rdna-ib-set-gfx-sh ib #x0B204 #x0000FFFF) ; SPI_SHADER_PGM_RSRC4_GS
+       (rdna-ib-set-gfx-sh ib #x0B21C #x003FFFFF) ; SPI_SHADER_PGM_RSRC3_GS
+       (rdna-ib-set-gfx-sh ib #x0B224 0) ; SPI_SHADER_PGM_HI_GS
+       (rdna-ib-set-gfx-sh4 ib #x0B2C8 0 0 0 0) ; SPI_SHADER_USER_ACCUM_ESGS_0..3
+       (rdna-ib-set-gfx-sh ib #x0B324 0) ; SPI_SHADER_PGM_HI_ES
+       (rdna-ib-set-gfx-sh ib #x0B404 #x0000FFFF) ; SPI_SHADER_PGM_RSRC4_HS
+       (rdna-ib-set-gfx-sh ib #x0B41C #x003FFFFF) ; SPI_SHADER_PGM_RSRC3_HS
+       (rdna-ib-set-gfx-sh ib #x0B424 0) ; SPI_SHADER_PGM_HI_HS
+       (rdna-ib-set-gfx-sh4 ib #x0B4C8 0 0 0 0) ; SPI_SHADER_USER_ACCUM_LSHS_0..3
+       (rdna-ib-set-gfx-sh ib #x0B524 0))) ; SPI_SHADER_PGM_HI_LS
+    ;; UCONFIG baseline (broadcast GRBM + VGT/GE defaults + GFX11 attribute ring)
     (rdna-ib-set-ucfg ib #x30800 #xE0000000) ; GRBM_GFX_INDEX = broadcast all
-    (rdna-ib-set-ucfg ib #x300FC 0) ; CP_STRMOUT_CNTL
-    (rdna-ib-set-ucfg ib #x30900 0) ; VGT_ESGS_RING_SIZE
-    (rdna-ib-set-ucfg ib #x30904 0) ; VGT_GSVS_RING_SIZE
+    (am3d-if-gfx11 nil (rdna-ib-set-ucfg ib #x300FC 0)) ; CP_STRMOUT_CNTL
+    (am3d-if-gfx11 nil (rdna-ib-set-ucfg ib #x30900 0)) ; VGT_ESGS_RING_SIZE
+    (am3d-if-gfx11 nil (rdna-ib-set-ucfg ib #x30904 0)) ; VGT_GSVS_RING_SIZE
     (rdna-ib-set-ucfg ib #x3090C 0) ; VGT_INDEX_TYPE
     (rdna-ib-set-ucfg ib +reg-ge-min-vtx-indx+ 0)
     (rdna-ib-set-ucfg ib +reg-ge-indx-offset+ 0)
-    (rdna-ib-set-ucfg ib #x3092C 0) ; GE_MULTI_PRIM_IB_RESET_EN
+    (rdna-ib-set-ucfg ib #x3092C (am3d-if-gfx11 4 0)) ; GE_MULTI_PRIM_IB_RESET_EN (DISABLE_FOR_AUTO_INDEX on GFX11)
     (rdna-ib-set-ucfg ib +reg-ge-max-vtx-indx+ #xFFFFFFFF)
     (rdna-ib-set-ucfg ib +reg-vgt-instance-base+ 0)
-    (rdna-ib-set-ucfg ib +reg-ge-cntl+ #x00020080)
+    (rdna-ib-set-ucfg ib +reg-ge-cntl+ (am3d-if-gfx11 #x1F810080 #x00020080)) ; GFX11: PRIMS=128, VERTS=128, PG_SIZE=252
     (rdna-ib-set-ucfg ib +reg-ge-stereo-cntl+ 0)
     (rdna-ib-set-ucfg ib +reg-ge-pc-alloc+ 0)
     (rdna-ib-set-ucfg ib +reg-ge-user-vgpr-en+ 0)
     (rdna-ib-set-ucfg ib +reg-pa-su-line-stipple+ 0)
     (rdna-ib-set-ucfg ib #x30A04 0) ; PA_SC_LINE_STIPPLE_STATE
+    (am3d-if-gfx11
+     (progn
+       (rdna-ib-set-ucfg4 ib +reg-spi-gs-throttle-1+
+                          #x12355123 #x0001544D
+                          (wrap 32 (ash *am3d-attr-va* -16))
+                          (logior 11 (ash 1 17))) ; 768 KiB/SE (12*64K - 1), L1_POLICY=1
+       (rdna-ib-set-ucfg ib +reg-vgt-gs-out-prim-gfx11+ 2)) ; TRISTRIP
+     nil)
     (rdna-ib-set-ucfg-idx ib +reg-vgt-primitive-type+ 1 4) ; DI_PT_TRILIST
-    (setq *am3d-gfx-cur-prim* 4 *am3d-gfx-max-mrt* 1)
+    (setq *am3d-gfx-cur-prim* 4 *am3d-gfx-max-mrt* 1 *am3d-gfx-last-attr-nv* #xFFFFFFFF)
     (rdna-ib-num-instances ib 1)
     ;; Static CONTEXT baseline
     (rdna-ib-set-ctx ib +reg-db-render-control+ #x00000060) ; DEPTH/STENCIL_COMPRESS_DISABLE
-    (rdna-ib-set-ctx ib +reg-db-count-control+ 0)
+    (rdna-ib-set-ctx ib +reg-db-count-control+ (am3d-if-gfx11 4 0)) ; DISABLE_CONSERVATIVE_ZPASS_COUNTS=1 on GFX11
     (rdna-ib-set-ctx ib +reg-db-depth-view+ 0)
     (rdna-ib-set-ctx ib +reg-db-render-override+ 0)
     (rdna-ib-set-ctx ib +reg-db-render-override2+ 0)
-    (rdna-ib-set-ctx ib +reg-db-dfsm-control+ 0)
+    (am3d-if-gfx11 nil (rdna-ib-set-ctx ib +reg-db-dfsm-control+ 0))
     (rdna-ib-set-ctx ib +reg-db-eqaa+ 0)
     (rdna-ib-set-ctx ib +reg-db-alpha-to-mask+ #x0000AA00)
     (rdna-ib-set-ctx ib isa.rdna::+reg-db-stencil-control+ 0)
     (rdna-ib-set-ctx2 ib #x28020 0 #x3F800000) ; DB_DEPTH_BOUNDS_MIN / MAX
     (rdna-ib-set-ctx ib isa.rdna::+reg-db-stencil-clear+ 0)
     (rdna-ib-set-ctx ib +reg-db-depth-clear+ #x3F800000)
-    (rdna-ib-set-ctx ib #x28064 0) ; DB_VRS_OVERRIDE_CNTL
+    (am3d-if-gfx11 nil (rdna-ib-set-ctx ib #x28064 0)) ; DB_VRS_OVERRIDE_CNTL
     (rdna-ib-set-ctx ib +reg-db-htile-data-base+ 0)
-    (rdna-ib-set-ctx ib +reg-db-rmi-l2-cache-ctl+ #x00150055) ; STREAM wr / NOA rd
+    (rdna-ib-set-ctx ib +reg-db-rmi-l2-cache-ctl+ (am3d-if-gfx11 #x002A0055 #x00150055)) ; STREAM wr / NOA rd
     (rdna-ib-set-ctx2 ib #x28080 0 0) ; TA_BC_BASE_ADDR / HI
     (rdna-ib-set-ctx ib #x28358 0) ; PA_SC_SCREEN_EXTENT_CONTROL
     (rdna-ib-set-ctx ib #x2835C 0) ; PA_SC_TILE_STEERING_OVERRIDE
+    (am3d-if-gfx11
+     (progn
+       (rdna-ib-set-ctx ib +reg-pa-sc-vrs-rate-cache+ 0)
+       (rdna-ib-set-ctx4 ib +reg-pa-cl-point-x-rad+ 0 0 0 0)
+       (rdna-ib-set-ctx ib +reg-vgt-hos-min-tess+ 0)
+       (rdna-ib-set-ctx ib +reg-pa-sc-binner-cntl-2+ 0))
+     nil)
     (rdna-ib-set-ctx ib #x2840C 0) ; VGT_MULTI_PRIM_IB_RESET_INDX
-    (rdna-ib-set-ctx ib +reg-cb-rmi-gl2-cache-ctl+ #x00550055) ; STREAM wr / NOA rd
+    (rdna-ib-set-ctx ib +reg-cb-rmi-gl2-cache-ctl+ (am3d-if-gfx11 #x00A00005 #x00550055)) ; STREAM wr / NOA rd
     (rdna-ib-set-ctx ib #x28428 0) ; CB_COVERAGE_OUT_CONTROL
     (rdna-ib-set-ctx2 ib isa.rdna::+reg-db-stencilrefmask+ #x01000000 #x01000000) ; STENCILOPVAL=1
     (rdna-ib-set-ctx ib #x286DC 0) ; SPI_BARYC_SSAA_CNTL
-    (rdna-ib-set-ctx ib +reg-spi-tmpring-size+ 0)
-    (rdna-ib-set-ctx ib #x28708 0) ; SPI_SHADER_IDX_FORMAT
-    (rdna-ib-set-ctx ib #x287FC 0) ; GE_MAX_OUTPUT_PER_SUBGROUP
+    (am3d-if-gfx11
+     (progn
+       (rdna-ib-set-ctx-seq-hdr ib +reg-spi-tmpring-size+ 3)
+       (rdna-ib-emit ib 0) (rdna-ib-emit ib 0) (rdna-ib-emit ib 0))
+     (rdna-ib-set-ctx ib +reg-spi-tmpring-size+ 0))
+    (rdna-ib-set-ctx ib #x28708 (am3d-if-gfx11 1 0)) ; SPI_SHADER_IDX_FORMAT (1COMP for GFX11 NGG)
+    (rdna-ib-set-ctx ib #x287FC (am3d-if-gfx11 128 0)) ; GE_MAX_OUTPUT_PER_SUBGROUP
     (rdna-ib-set-ctx ib #x28820 0) ; PA_CL_NANINF_CNTL
     (rdna-ib-set-ctx ib #x28824 0) ; PA_SU_LINE_STIPPLE_CNTL
     (rdna-ib-set-ctx ib #x28828 #x3F800000) ; PA_SU_LINE_STIPPLE_SCALE
@@ -4933,20 +4996,20 @@
     (rdna-ib-set-ctx ib isa.rdna::+reg-pa-su-line-cntl+ #x0008) ; 1.0px line width
     (rdna-ib-set-ctx ib isa.rdna::+reg-pa-sc-line-stipple+ 0)
     (rdna-ib-set-ctx ib #x28A18 #x42800000) ; VGT_HOS_MAX_TESS_LEVEL = 64.0
-    (rdna-ib-set-ctx ib #x28A44 0) ; VGT_GS_ONCHIP_CNTL
+    (am3d-if-gfx11 nil (rdna-ib-set-ctx ib #x28A44 0)) ; VGT_GS_ONCHIP_CNTL (GFX10 only)
     (rdna-ib-set-ctx ib #x28A50 0) ; VGT_ENHANCE
     (rdna-ib-set-ctx ib #x28A8C 0) ; VGT_PRIMITIVEID_RESET
-    (rdna-ib-set-ctx ib +reg-vgt-multi-prim-reset+ 0)
-    (rdna-ib-set-ctx2 ib #x28AA0 0 0) ; VGT_INSTANCE_STEP_RATE_0/1
+    (am3d-if-gfx11 nil (rdna-ib-set-ctx ib +reg-vgt-multi-prim-reset+ 0))
+    (am3d-if-gfx11 nil (rdna-ib-set-ctx2 ib #x28AA0 0 0)) ; VGT_INSTANCE_STEP_RATE_0/1
     (rdna-ib-set-ctx ib #x28AAC 1) ; VGT_ESGS_RING_ITEMSIZE
-    (rdna-ib-set-ctx ib #x28AB0 0) ; VGT_GSVS_RING_ITEMSIZE
-    (rdna-ib-set-ctx ib #x28AB8 0) ; VGT_VTX_CNT_EN
-    (rdna-ib-set-ctx ib #x28B4C 0) ; GE_NGG_SUBGRP_CNTL
+    (am3d-if-gfx11 nil (rdna-ib-set-ctx ib #x28AB0 0)) ; VGT_GSVS_RING_ITEMSIZE
+    (am3d-if-gfx11 nil (rdna-ib-set-ctx ib #x28AB8 0)) ; VGT_VTX_CNT_EN
+    (rdna-ib-set-ctx ib #x28B4C (am3d-if-gfx11 1 0)) ; GE_NGG_SUBGRP_CNTL (PRIM_AMP_FACTOR=1 on GFX11)
     (rdna-ib-set-ctx ib #x28B50 #x061860F0) ; VGT_TESS_DISTRIBUTION
     (rdna-ib-set-ctx ib #x28B58 0) ; VGT_LS_HS_CONFIG
     (rdna-ib-set-ctx ib #x28B6C 0) ; VGT_TF_PARAM
-    (rdna-ib-set-ctx ib #x28B90 0) ; VGT_GS_INSTANCE_CNT
-    (rdna-ib-set-ctx2 ib #x28B94 0 0) ; VGT_STRMOUT_CONFIG / BUFFER_CONFIG
+    (rdna-ib-set-ctx ib #x28B90 (am3d-if-gfx11 4 0)) ; VGT_GS_INSTANCE_CNT (CNT=1 on GFX11 NGG)
+    (am3d-if-gfx11 nil (rdna-ib-set-ctx2 ib #x28B94 0 0)) ; VGT_STRMOUT_CONFIG / BUFFER_CONFIG
     (rdna-ib-set-ctx ib +reg-pa-su-hw-screen-off+ 0)
     (rdna-ib-set-ctx2 ib +reg-pa-sc-centroid-prio-0+ 0 0)
     (rdna-ib-set-ctx4 ib +reg-pa-sc-aa-locs-x0y0+ 0 0 0 0)
@@ -4962,8 +5025,8 @@
         (rdna-ib-set-ctx ib (+ +reg-cb-color0-view+ off) 0)
         (rdna-ib-set-ctx ib (+ +reg-cb-color0-attrib+ off) 0)
         (rdna-ib-set-ctx ib (+ +reg-cb-color0-dcc-ctl+ off) 0)
-        (rdna-ib-set-ctx ib (+ #x28C7C off) 0) ; CB_COLORm_CMASK
-        (rdna-ib-set-ctx ib (+ #x28C84 off) 0) ; CB_COLORm_FMASK
+        (am3d-if-gfx11 nil (rdna-ib-set-ctx ib (+ #x28C7C off) 0)) ; CB_COLORm_CMASK
+        (am3d-if-gfx11 nil (rdna-ib-set-ctx ib (+ #x28C84 off) 0)) ; CB_COLORm_FMASK
         (rdna-ib-set-ctx ib (+ +reg-cb-color0-dcc-base+ off) 0)))
     (rdna-ib-set-ctx ib +reg-sx-ps-downconv-ctl+ #x000000FF)
     (rdna-ib-set-ctx ib +reg-sx-ps-downconvert+ 5) ; SX_RT_EXPORT_8_8_8_8 (RB+ 2x pixel rate)
@@ -4971,13 +5034,13 @@
     (rdna-ib-set-ctx ib +reg-sx-blend-opt-control+ 0)
     (rdna-ib-set-ctx4 ib isa.rdna::+reg-sx-mrt0-blend-opt+ #x06000600 #x06000600 #x06000600 #x06000600)
     (rdna-ib-set-ctx4 ib +reg-cb-blend0-control+ 0 0 0 0)
-    (rdna-ib-set-ctx ib +reg-vgt-shader-stages-en+ #x00810000) ; MAX_PRIMGRP_IN_WAVE(2) | VS_W32_EN(1)
-    (rdna-ib-set-ctx ib #x28A40 0) ; VGT_GS_MODE
-    (rdna-ib-set-ctx ib isa.rdna::+reg-vgt-gs-out-prim-type+ 2) ; TRISTRIP
+    (rdna-ib-set-ctx ib +reg-vgt-shader-stages-en+ (am3d-if-gfx11 #x06412010 #x00810000))
+    (am3d-if-gfx11 nil (rdna-ib-set-ctx ib #x28A40 0)) ; VGT_GS_MODE
+    (am3d-if-gfx11 nil (rdna-ib-set-ctx ib isa.rdna::+reg-vgt-gs-out-prim-type+ 2)) ; TRISTRIP
     (rdna-ib-set-ctx ib #x28A84 0) ; VGT_PRIMITIVEID_EN
     (rdna-ib-set-ctx ib #x28AB4 0) ; VGT_REUSE_OFF
-    (rdna-ib-set-ctx ib +reg-vgt-vtx-reuse-cntl+ 14)
-    (rdna-ib-set-ctx ib #x28C5C 16) ; VGT_OUT_DEALLOC_CNTL
+    (am3d-if-gfx11 nil (rdna-ib-set-ctx ib +reg-vgt-vtx-reuse-cntl+ 14))
+    (am3d-if-gfx11 nil (rdna-ib-set-ctx ib #x28C5C 16)) ; VGT_OUT_DEALLOC_CNTL
     (rdna-ib-set-ctx ib +reg-pa-cl-vte-cntl+ #x0000043F)
     (rdna-ib-set-ctx ib +reg-pa-cl-vs-out-cntl+ 0)
     (rdna-ib-set-ctx4 ib +reg-pa-cl-gb-vert-clip+ #x3F800000 #x3F800000 #x3F800000 #x3F800000)
@@ -4989,9 +5052,9 @@
     (rdna-ib-set-ctx ib +reg-pa-sc-mode-cntl-0+ 2) ; VPORT_SCISSOR_ENABLE
     (rdna-ib-set-ctx ib +reg-pa-sc-mode-cntl-1+ #x76020184)
     (rdna-ib-set-ctx ib +reg-pa-sc-binner-cntl-0+ #x10000003) ; DISABLE_BINNING_USE_LEGACY_SC
-    (rdna-ib-set-ctx ib +reg-pa-sc-binner-cntl-1+ #x03FF007F)
+    (rdna-ib-set-ctx ib +reg-pa-sc-binner-cntl-1+ (am3d-if-gfx11 #x03FF0080 #x03FF007F))
     (rdna-ib-set-ctx ib #x28C4C #x00100000) ; PA_SC_CONSERVATIVE_RASTERIZATION_CNTL
-    (rdna-ib-set-ctx ib +reg-pa-sc-ngg-mode-cntl+ 512)
+    (rdna-ib-set-ctx ib +reg-pa-sc-ngg-mode-cntl+ (am3d-if-gfx11 16 512))
     (rdna-ib-set-ctx ib +reg-pa-sc-shader-control+ 0)
     (rdna-ib-set-ctx ib +reg-pa-sc-edgerule+ #xAAAAAAAA)
     (rdna-ib-set-ctx ib +reg-pa-sc-window-offset+ 0)
@@ -5001,6 +5064,7 @@
     (rdna-ib-set-ctx ib +reg-spi-baryc-cntl+ 0)
     (rdna-ib-set-ctx ib +reg-spi-shader-pos-fmt+ 4) ; SPI_SHADER_4COMP
     (rdna-ib-set-ctx ib +reg-spi-shader-col-fmt+ 4) ; SPI_SHADER_FP16_ABGR (RB+ 2x fill rate)
+    (am3d-if-gfx11 (rdna-ib-gfx11-pixel-pipe-stat ib #xFFFFFFFF) nil)
     (rdna-ib-gfx-acquire-mem ib +gcr-all-inv+)
     (setq *am3d-gfx-preamble-done* 1 *am3d-icache-dirty* 0))
   nil)
@@ -5036,7 +5100,7 @@
             (rdna-ib-set-ctx ib (+ +reg-cb-color0-base-ext+ m4) (wrap 32 (ash cva -40)))
             (rdna-ib-set-ctx ib (+ +reg-cb-color0-info+ off) (am3d-gfx-cb-info kind))
             (rdna-ib-set-ctx ib (+ +reg-cb-color0-attrib2+ m4) (logior (- sh 1) (ash (- spitch 1) 14)))
-            (rdna-ib-set-ctx ib (+ +reg-cb-color0-attrib3+ m4) (logior 1 (ash 1 24) (ash 1 27))))))
+            (rdna-ib-set-ctx ib (+ +reg-cb-color0-attrib3+ m4) (am3d-if-gfx11 (logior 1 (ash 1 24)) (logior 1 (ash 1 24) (ash 1 27)))))))
     ;; Zero CB_COLORm_INFO on unused MRTs after an MRT pass so RB+ dual-quad stays at full 2x fill rate
     (when (> *am3d-gfx-max-mrt* (max 1 nmrt))
       (do ((m (max 1 nmrt) (+ m 1))) ((>= m *am3d-gfx-max-mrt*))
@@ -5062,10 +5126,16 @@
     (if (or (= has-z 1) (= has-s 1))
         (progn
           (rdna-ib-set-ctx ib +reg-db-depth-size-xy+ (logior (- zw 1) (ash (- zh 1) 16)))
-          (rdna-ib-set-ctx-seq-hdr ib +reg-db-depth-info+ 7)
-          (rdna-ib-emit ib #x10000000) ; DB_DEPTH_INFO: RESOURCE_LEVEL(1) at bit 28
-          (rdna-ib-emit ib (if (= has-z 1) (logior 3 (ash 24 4) #x80000000) 0)) ; DB_Z_INFO: Z_32_FLOAT | SW_64KB_Z_X | ZRANGE_PRECISION
-          (rdna-ib-emit ib (if (= has-s 1) (logior 1 (ash 24 4)) 0)) ; DB_STENCIL_INFO: STENCIL_8 | SW_64KB_Z_X
+          (am3d-if-gfx11
+           (progn
+             (rdna-ib-set-ctx-seq-hdr ib +reg-db-z-info+ 6)
+             (rdna-ib-emit ib (if (= has-z 1) (logior 3 (ash 24 4) #x00100000 #x80000000) 0)) ; Z_32F | SW_64KB_Z_X | ITERATE_256 | ZRANGE_PRECISION
+             (rdna-ib-emit ib (if (= has-s 1) (logior 1 (ash 24 4) #x00100000) 0))) ; STENCIL_8 | SW_64KB_Z_X | ITERATE_256
+           (progn
+             (rdna-ib-set-ctx-seq-hdr ib +reg-db-depth-info+ 7)
+             (rdna-ib-emit ib #x10000000) ; DB_DEPTH_INFO: RESOURCE_LEVEL(1) at bit 28
+             (rdna-ib-emit ib (if (= has-z 1) (logior 3 (ash 24 4) #x80000000) 0)) ; DB_Z_INFO: Z_32_FLOAT | SW_64KB_Z_X | ZRANGE_PRECISION
+             (rdna-ib-emit ib (if (= has-s 1) (logior 1 (ash 24 4)) 0)))) ; DB_STENCIL_INFO: STENCIL_8 | SW_64KB_Z_X
           (rdna-ib-emit ib (if (= has-z 1) (wrap 32 (ash zva -8)) 0)) ; DB_Z_READ_BASE
           (rdna-ib-emit ib (if (= has-s 1) (wrap 32 (ash sva -8)) 0)) ; DB_STENCIL_READ_BASE
           (rdna-ib-emit ib (if (= has-z 1) (wrap 32 (ash zva -8)) 0)) ; DB_Z_WRITE_BASE
@@ -5158,7 +5228,9 @@
       (when (logbitp +am3d-gs-raster+ dirty)
         (rdna-ib-set-ctx ib +reg-pa-cl-clip-cntl+ #x00080000)
         (rdna-ib-set-ctx ib +reg-pa-su-sc-mode-cntl+ 4) ; FACE=1 (CW front)
-        (rdna-ib-set-ctx ib isa.rdna::+reg-vgt-gs-out-prim-type+ 2) ; TRISTRIP
+        (am3d-if-gfx11
+         (rdna-ib-set-ucfg ib +reg-vgt-gs-out-prim-gfx11+ 2)
+         (rdna-ib-set-ctx ib isa.rdna::+reg-vgt-gs-out-prim-type+ 2)) ; TRISTRIP
         (rdna-ib-set-ctx ib +reg-pa-sc-mode-cntl-0+ 2) ; VPORT_SCISSOR_ENABLE
         (rdna-ib-set-ctx ib +reg-db-shader-control+ #x00000810)
         (rdna-ib-set-ctx ib +reg-spi-shader-z-fmt+ 0)
@@ -5174,10 +5246,14 @@
       (when (logbitp +am3d-gs-scissor+ dirty)
         (rdna-ib-set-ctx2 ib +reg-pa-sc-vport-scis-0-tl+ scis-tl scis-br))
       (when (logbitp +am3d-gs-vs+ dirty)
-        (rdna-ib-set-gfx-sh4 ib +reg-spi-pgm-lo-vs+ vs-lo vs-hi vs-r1 vs-r2))
+        (am3d-if-gfx11
+         (progn
+           (rdna-ib-set-gfx-sh2 ib +reg-spi-pgm-lo-es+ vs-lo vs-hi)
+           (rdna-ib-set-gfx-sh2 ib +reg-spi-pgm-rsrc1-gs+ vs-r1 vs-r2))
+         (rdna-ib-set-gfx-sh4 ib +reg-spi-pgm-lo-vs+ vs-lo vs-hi vs-r1 vs-r2)))
       (when (logbitp +am3d-gs-ps+ dirty)
         (rdna-ib-set-gfx-sh4 ib +reg-spi-pgm-lo-ps+ ps-lo ps-hi ps-r1 ps-r2)))
-    (rdna-ib-set-gfx-sh ib +reg-spi-user-data-vs-0+ zfloat)
+    (rdna-ib-set-gfx-sh ib (am3d-if-gfx11 +reg-spi-user-data-gs-0+ +reg-spi-user-data-vs-0+) zfloat)
     (rdna-ib-set-gfx-sh4 ib +reg-spi-user-data-ps-0+ r-bits g-bits b-bits a-bits)
     ;; Invalidate PS bindings shadow since clear PS overwrote USER_DATA_PS_0..3
     (gpustate-set-group2 *am3d-gs-sh* *am3d-gs-prof* +am3d-gs-bindings+ #xFFFFFFFF #xFFFFFFFF)
@@ -5187,10 +5263,24 @@
           *am3d-vram-dirty* 1))
   1)
 
-(defun am3d-gfx-build-ps (flat-mask nopersp-mask nmrt exp32-mask amode-packed atest acmp)
-  "splice snapshotted FP into a hardware GFX10.3 grv PS (MRT0..3, FP16/FP32, native TMU image_sample_lz)
-   and compile via GRVRDNA-COMPILE-PS -> dword count, or 0"
-  (declare (type u32 flat-mask nopersp-mask nmrt exp32-mask amode-packed atest acmp))
+(defun am3d-gfx-texmask-can-tmu (texmask)
+  "return 1 when every active texture unit in TEXMASK is 2D UNORM8 on units 0..7 (eligible for HW TMU)"
+  (declare (type u32 texmask))
+  (when (or (= *am3d-gfx-use-tmu* 0) (/= (logand texmask #xFF00) 0))
+    (return-from am3d-gfx-texmask-can-tmu 0))
+  (dotimes (u 8)
+    (when (and (logbitp u texmask) (= (aref *sw-tx-on* u) 1))
+      (let ((k (aref *sw-tx-kind* u)))
+        (declare (type u8 k))
+        (when (or (not (or (= k (gfx-code texture-kind d2)) (= k (gfx-code texture-kind d2-shadow))))
+                  (= (am3d-tex-float-p (aref *sw-tx-format* u)) 1))
+          (return-from am3d-gfx-texmask-can-tmu 0)))))
+  1)
+
+(defun am3d-gfx-build-ps (flat-mask nopersp-mask nmrt exp32-mask amode-packed atest acmp use-tmu tdim)
+  "splice snapshotted FP into a hardware GFX10.3 / GFX11 grv PS (MRT0..3, FP16/FP32, native TMU image_sample_lz
+   for 2D UNORM8 or generic 2D/cube/3D/f32 software fetch) and compile via GRVRDNA-COMPILE-PS -> dword count, or 0"
+  (declare (type u32 flat-mask nopersp-mask nmrt exp32-mask amode-packed atest acmp tdim) (type u8 use-tmu))
   (isel::grv-reset)
   (let* ((s0 (isel::grv "state0" :imm 0))
          (s2 (isel::grv "state0" :imm 2))
@@ -5204,7 +5294,8 @@
     (setq *am3d-sp-cb-byte* cb-byte *am3d-sp-tex-desc* tex-desc
           *am3d-sp-s2* s2 *am3d-sp-s3* s3 *am3d-sp-s4* s4
           *am3d-sp-nsmp* 0 *am3d-sp-killed* 0
-          *am3d-sp-tmu-mode* *am3d-gfx-use-tmu*)
+          *am3d-sp-tdim* tdim
+          *am3d-sp-tmu-mode* use-tmu)
     (dotimes (i 64) (setf (aref *am3d-sp-in* i) (am3d-c 0)))
     (dotimes (m 4)
       (setf (aref *am3d-sp-out* (+ (* 4 m) 0)) (am3d-fc 0.0)
@@ -5273,11 +5364,12 @@
   (isel::grvrdna-compile-ps *am3d-fp-nv* flat-mask nopersp-mask nmrt exp32-mask))
 
 (defun am3d-gfx-program (gfx nmrt exp32-mask amode-packed atest acmp)
-  "find or compile cached GFX10.3 hardware PS for current draw -> index in *AM3D-GP-*, or #xFFFFFFFF"
+  "find or compile cached GFX10.3 / GFX11 hardware PS for current draw -> index in *AM3D-GP-*, or #xFFFFFFFF"
   (declare (type gfx gfx) (type u32 nmrt exp32-mask amode-packed atest acmp) (ignorable gfx))
   (let ((h (present-grv-fp-hash))
-        (n-rt (max 1 (min 4 nmrt))))
-    (declare (type u64 h) (type u32 n-rt))
+        (n-rt (max 1 (min 4 nmrt)))
+        (raw-tdim (am3d-draw-tdim-key)))
+    (declare (type u64 h) (type u32 n-rt raw-tdim))
     (when (= h 0) (return-from am3d-gfx-program #xFFFFFFFF))
     ;; Fast path: find any existing entry with hash H to read attr-list & compute exact key2
     (let ((base-idx #xFFFFFFFF) (flat-m 0) (nop-m 0) (key2 0))
@@ -5287,8 +5379,11 @@
           (setq base-idx i)
           (return)))
       (if (/= base-idx #xFFFFFFFF)
-          (let ((nv (aref *am3d-gp-nv* base-idx)))
-            (declare (type u32 nv))
+          (let* ((nv (aref *am3d-gp-nv* base-idx))
+                 (tmask (aref *am3d-gp-texmask* base-idx))
+                 (want-tmu (am3d-gfx-texmask-can-tmu tmask))
+                 (tdim (if (= want-tmu 1) 0 (am3d-tdim-mask raw-tdim tmask))))
+            (declare (type u32 nv tmask tdim) (type u8 want-tmu))
             (dotimes (s nv)
               (let* ((attr (aref *am3d-gp-attr* (+ (* 16 base-idx) s)))
                      (v (present-grv-fp-input attr 0)))
@@ -5305,9 +5400,10 @@
                                (ash (logand acmp 7) 39)
                                (ash (logand n-rt 7) 42)
                                (ash (logand exp32-mask 15) 45)
-                               (ash (logand *am3d-gfx-use-tmu* 1) 49)))
+                               (ash (logand want-tmu 1) 49)))
             (dotimes (i *am3d-gp-n*)
-              (when (and (= (aref *am3d-gp-hash* i) h) (= (aref *am3d-gp-key2* i) key2))
+              (when (and (= (aref *am3d-gp-hash* i) h) (= (aref *am3d-gp-key2* i) key2)
+                         (= (aref *am3d-gp-tdim* i) tdim))
                 (return-from am3d-gfx-program i))))
           nil)
       ;; Cache miss: build & snapshot FP graph, compute exact key2, compile PS
@@ -5324,41 +5420,45 @@
               (declare (type u8 m))
               (when (= m (gfx-code shade-interp flat)) (setq flat-m (logior flat-m (ash 1 s))))
               (when (= m (gfx-code shade-interp noperspective)) (setq nop-m (logior nop-m (ash 1 s))))))))
-      (setq key2 (logior (logand flat-m #x7FFF)
-                         (ash (logand nop-m #x7FFF) 15)
-                         (ash (logand amode-packed #xFF) 30)
-                         (ash (logand atest 1) 38)
-                         (ash (logand acmp 7) 39)
-                         (ash (logand n-rt 7) 42)
-                         (ash (logand exp32-mask 15) 45)
-                         (ash (logand *am3d-gfx-use-tmu* 1) 49)))
-      (let ((ndw (am3d-gfx-build-ps flat-m nop-m n-rt exp32-mask amode-packed atest acmp)))
-        (declare (type u32 ndw))
-        (when (= ndw 0)
-          (setq *am3d-progs-refused* (+ *am3d-progs-refused* 1))
-          (return-from am3d-gfx-program #xFFFFFFFF))
-        (let ((va (am3d-upload-shader ndw))
-              (idx *am3d-gp-n*))
-          (declare (type u64 va) (type u32 idx))
-          (when (= va 0) (return-from am3d-gfx-program #xFFFFFFFF))
-          (setf (aref *am3d-gp-hash* idx) h
-                (aref *am3d-gp-key2* idx) key2
-                (aref *am3d-gp-va* idx) va
-                (aref *am3d-gp-vgprs* idx) isel::*grvrdna-vgprs*
-                (aref *am3d-gp-usgpr* idx) isel::*grvrdna-ps-user-sgprs*
-                (aref *am3d-gp-ena* idx) isel::*grvrdna-ps-input-ena*
-                (aref *am3d-gp-nv* idx) *am3d-fp-nv*
-                (aref *am3d-gp-texmask* idx) *am3d-fp-texmask*
-                (aref *am3d-gp-cbmax* idx) *am3d-fp-cbmax*
-                (aref *am3d-gp-flags* idx) (logior (logand isel::*grvrdna-ps-has-kill* 1)
-                                                   (ash (logand isel::*grvrdna-ps-writes-z* 1) 1)
-                                                   (ash (logand isel::*grvrdna-ps-uses-tmu* 1) 2)))
-          (dotimes (s *am3d-fp-nv*)
-            (setf (aref *am3d-gp-attr* (+ (* 16 idx) s)) (aref *am3d-fp-attr-list* s)))
-          (setq *am3d-gp-n* (+ idx 1)
-                *am3d-progs-compiled* (+ *am3d-progs-compiled* 1)
-                *am3d-gfx-progs-compiled* (+ *am3d-gfx-progs-compiled* 1))
-          idx)))))
+      (let* ((want-tmu (am3d-gfx-texmask-can-tmu *am3d-fp-texmask*))
+             (tdim (if (= want-tmu 1) 0 (am3d-tdim-mask raw-tdim *am3d-fp-texmask*))))
+        (declare (type u8 want-tmu) (type u32 tdim))
+        (setq key2 (logior (logand flat-m #x7FFF)
+                           (ash (logand nop-m #x7FFF) 15)
+                           (ash (logand amode-packed #xFF) 30)
+                           (ash (logand atest 1) 38)
+                           (ash (logand acmp 7) 39)
+                           (ash (logand n-rt 7) 42)
+                           (ash (logand exp32-mask 15) 45)
+                           (ash (logand want-tmu 1) 49)))
+        (let ((ndw (am3d-gfx-build-ps flat-m nop-m n-rt exp32-mask amode-packed atest acmp want-tmu tdim)))
+          (declare (type u32 ndw))
+          (when (= ndw 0)
+            (setq *am3d-progs-refused* (+ *am3d-progs-refused* 1))
+            (return-from am3d-gfx-program #xFFFFFFFF))
+          (let ((va (am3d-upload-shader ndw))
+                (idx *am3d-gp-n*))
+            (declare (type u64 va) (type u32 idx))
+            (when (= va 0) (return-from am3d-gfx-program #xFFFFFFFF))
+            (setf (aref *am3d-gp-hash* idx) h
+                  (aref *am3d-gp-key2* idx) key2
+                  (aref *am3d-gp-tdim* idx) tdim
+                  (aref *am3d-gp-va* idx) va
+                  (aref *am3d-gp-vgprs* idx) isel::*grvrdna-vgprs*
+                  (aref *am3d-gp-usgpr* idx) isel::*grvrdna-ps-user-sgprs*
+                  (aref *am3d-gp-ena* idx) isel::*grvrdna-ps-input-ena*
+                  (aref *am3d-gp-nv* idx) *am3d-fp-nv*
+                  (aref *am3d-gp-texmask* idx) *am3d-fp-texmask*
+                  (aref *am3d-gp-cbmax* idx) *am3d-fp-cbmax*
+                  (aref *am3d-gp-flags* idx) (logior (logand isel::*grvrdna-ps-has-kill* 1)
+                                                     (ash (logand isel::*grvrdna-ps-writes-z* 1) 1)
+                                                     (ash (logand isel::*grvrdna-ps-uses-tmu* 1) 2)))
+            (dotimes (s *am3d-fp-nv*)
+              (setf (aref *am3d-gp-attr* (+ (* 16 idx) s)) (aref *am3d-fp-attr-list* s)))
+            (setq *am3d-gp-n* (+ idx 1)
+                  *am3d-progs-compiled* (+ *am3d-progs-compiled* 1)
+                  *am3d-gfx-progs-compiled* (+ *am3d-gfx-progs-compiled* 1))
+            idx))))))
 
 (defun am3d-gfx-draw (gfx nmrt zon son zslot)
   "execute assembled primitives (triangles, points, lines) directly on RDNA GFX10.3 hardware 3D pipeline
@@ -5410,10 +5510,10 @@
         (when (= nverts 0) (return-from am3d-gfx-draw 1))
         (let* ((vtx-words (* nverts (* 4 (+ 1 nv))))
                (vtx-bytes (* vtx-words 4))
-               (tex-desc-bytes (if (/= tmask 0) (if (= uses-tmu 1) 512 256) 0))
+               (tex-desc-bytes (if (/= tmask 0) 512 0))
                (max-up (am3d-align (+ vtx-bytes tex-desc-bytes (* 4 cbmax) 128) 64)))
           (declare (type u32 vtx-words vtx-bytes tex-desc-bytes max-up))
-          (when (= (am3d-prepare-textures tmask) 0) (return-from am3d-gfx-draw 0))
+          (when (= (am3d-prepare-textures tmask (if (= uses-tmu 1) 0 1)) 0) (return-from am3d-gfx-draw 0))
           (dotimes (m nmrt)
             (when (= (am3d-surface (aref *sw-cslot* m) 0) 0) (return-from am3d-gfx-draw 0)))
           (when (> nmrt 1)
@@ -5456,12 +5556,13 @@
                  (flat-m (wrap 32 (logand (aref *am3d-gp-key2* prog) #x7FFF))))
             (declare (type u32 up-m slot-up-base cur tex-at cb-at vtx-at flat-m)
                      (type u64 up-va-base tex-va-base))
-            ;; Texture descriptors (deduplicated within current IB)
+            ;; Texture descriptors (deduplicated within current IB; 8x64B TMU T#/S# or 16x32B software)
             (when (/= tmask 0)
-              (let ((same (if (/= *am3d-last-tex-at* #xFFFFFFFF) 1 0)))
-                (declare (type u8 same))
+              (let ((same (if (/= *am3d-last-tex-at* #xFFFFFFFF) 1 0))
+                    (ntex-u (if (= uses-tmu 1) 8 16)))
+                (declare (type u8 same) (type u32 ntex-u))
                 (when (= same 1)
-                  (dotimes (u 8)
+                  (dotimes (u ntex-u)
                     (let* ((on (aref *sw-tx-on* u))
                            (w0 (aref *am3d-draw-tex-off* u))
                            (w1 (if (= on 1) (max 1 (aref *sw-tx-width* u)) 1))
@@ -5470,16 +5571,21 @@
                            (w4 (if (= on 1) (aref *sw-tx-addr-v* u) 2))
                            (lin (if (and (= on 1) (/= (aref *sw-tx-mag* u) (gfx-code filter nearest))) 1 0))
                            (unn (if (and (= on 1) (or (= (aref *sw-tx-unnorm* u) 1) (logbitp 12 (aref *sw-tx-control* u)))) 1 0))
+                           (is-f32 (aref *am3d-draw-tex-f32* u))
                            (tpitch (aref *am3d-draw-tex-pitch* u))
-                           (w5 (logior lin (ash unn 1) (ash uses-tmu 2) (ash tpitch 3)))
-                           (b (* 6 u)))
-                      (declare (type u32 on w0 w1 w2 w3 w4 lin unn tpitch w5 b))
+                           (w5 (logior lin (ash unn 1) (ash is-f32 2) (ash uses-tmu 3) (ash tpitch 4)))
+                           (w6 (if (= on 1) (max 1 (aref *sw-tx-depth* u)) 1))
+                           (w7 (if (= on 1) (aref *sw-tx-addr-w* u) 2))
+                           (b (* 8 u)))
+                      (declare (type u32 on w0 w1 w2 w3 w4 lin unn is-f32 tpitch w5 w6 w7 b))
                       (when (or (/= w0 (aref *am3d-last-tex-words* (+ b 0)))
                                 (/= w1 (aref *am3d-last-tex-words* (+ b 1)))
                                 (/= w2 (aref *am3d-last-tex-words* (+ b 2)))
                                 (/= w3 (aref *am3d-last-tex-words* (+ b 3)))
                                 (/= w4 (aref *am3d-last-tex-words* (+ b 4)))
-                                (/= w5 (aref *am3d-last-tex-words* (+ b 5))))
+                                (/= w5 (aref *am3d-last-tex-words* (+ b 5)))
+                                (/= w6 (aref *am3d-last-tex-words* (+ b 6)))
+                                (/= w7 (aref *am3d-last-tex-words* (+ b 7))))
                         (setq same 0)
                         (return)))))
                 (if (= same 1)
@@ -5489,7 +5595,7 @@
                       (setq cur (am3d-align cur 64)
                             tex-at (+ slot-up-base cur)
                             cur (+ cur tex-desc-bytes))
-                      (dotimes (u 8)
+                      (dotimes (u ntex-u)
                         (let* ((on (aref *sw-tx-on* u))
                                (w0 (aref *am3d-draw-tex-off* u))
                                (tw (if (= on 1) (max 1 (aref *sw-tx-width* u)) 1))
@@ -5498,21 +5604,24 @@
                                (av (if (= on 1) (aref *sw-tx-addr-v* u) 2))
                                (lin (if (and (= on 1) (/= (aref *sw-tx-mag* u) (gfx-code filter nearest))) 1 0))
                                (unn (if (and (= on 1) (or (= (aref *sw-tx-unnorm* u) 1) (logbitp 12 (aref *sw-tx-control* u)))) 1 0))
+                               (is-f32 (aref *am3d-draw-tex-f32* u))
                                (tpitch (if (= on 1) (max 64 (aref *am3d-draw-tex-pitch* u)) 64))
-                               (w5 (logior lin (ash unn 1) (ash uses-tmu 2) (ash (aref *am3d-draw-tex-pitch* u) 3)))
-                               (b (* 6 u)))
-                          (declare (type u32 on w0 tw th au av lin unn tpitch w5 b))
+                               (w5 (logior lin (ash unn 1) (ash is-f32 2) (ash uses-tmu 3) (ash (aref *am3d-draw-tex-pitch* u) 4)))
+                               (td (if (= on 1) (max 1 (aref *sw-tx-depth* u)) 1))
+                               (aw (if (= on 1) (aref *sw-tx-addr-w* u) 2))
+                               (b (* 8 u)))
+                          (declare (type u32 on w0 tw th au av lin unn is-f32 tpitch w5 td aw b))
                           (if (= uses-tmu 1)
-                              ;; GFX10.3 hardware TMU descriptors: 8-dword SQ_IMG_RSRC (T#) + 4-dword SQ_IMG_SAMP (S#)
+                              ;; GFX10.3 / GFX11 hardware TMU descriptors: 8-dword SQ_IMG_RSRC (T#) + 4-dword SQ_IMG_SAMP (S#)
                               (let* ((d (+ tex-at (* 64 u)))
                                      (tva (+ tex-va-base w0))
                                      (r0 (wrap 32 (ash tva -8)))
                                      (r1 (logior (logand (wrap 32 (ash tva -40)) #xFF)
-                                                 (ash 56 20) ; GFX10_FORMAT_8_8_8_8_UNORM
+                                                 (ash (am3d-if-gfx11 42 56) 20) ; GFX11/GFX10 FORMAT_8_8_8_8_UNORM
                                                  (ash (logand (- tw 1) 3) 30)))
                                      (r2 (logior (logand (ash (- tw 1) -2) #xFFF)
                                                  (ash (logand (- th 1) #x3FFF) 14)
-                                                 #x80000000)) ; RESOURCE_LEVEL=1
+                                                 (am3d-if-gfx11 0 #x80000000))) ; RESOURCE_LEVEL=1 on GFX10 only
                                      (r3 (logior 4 (ash 5 3) (ash 6 6) (ash 7 9) (ash 9 28))) ; XYZW | LINEAR | 2D
                                      (r4 (logand (- tpitch 1) #x3FFF))
                                      (r5 (ash 4 20)) ; PERF_MOD=4
@@ -5547,15 +5656,17 @@
                                 (host-amdgpu-map-write32 up-m (+ d 8)  th)
                                 (host-amdgpu-map-write32 up-m (+ d 12) au)
                                 (host-amdgpu-map-write32 up-m (+ d 16) av)
-                                (host-amdgpu-map-write32 up-m (+ d 20) (logior lin (ash unn 1)))
-                                (host-amdgpu-map-write32 up-m (+ d 24) 0)
-                                (host-amdgpu-map-write32 up-m (+ d 28) 0)))
+                                (host-amdgpu-map-write32 up-m (+ d 20) (logior lin (ash unn 1) (ash is-f32 2)))
+                                (host-amdgpu-map-write32 up-m (+ d 24) td)
+                                (host-amdgpu-map-write32 up-m (+ d 28) aw)))
                           (setf (aref *am3d-last-tex-words* (+ b 0)) w0
                                 (aref *am3d-last-tex-words* (+ b 1)) tw
                                 (aref *am3d-last-tex-words* (+ b 2)) th
                                 (aref *am3d-last-tex-words* (+ b 3)) au
                                 (aref *am3d-last-tex-words* (+ b 4)) av
-                                (aref *am3d-last-tex-words* (+ b 5)) w5)))
+                                (aref *am3d-last-tex-words* (+ b 5)) w5
+                                (aref *am3d-last-tex-words* (+ b 6)) td
+                                (aref *am3d-last-tex-words* (+ b 7)) aw)))
                       (setq *am3d-last-tex-at* tex-at)))))
             ;; FP constants (deduplicated within current IB)
             (when (> cbmax 0)
@@ -5755,7 +5866,7 @@
                      (vs-lo (wrap 32 (ash vs-va -8)))
                      (vs-hi (wrap 32 (ash vs-va -40)))
                      (vs-r1 (am3d-gfx-rsrc1-vs (aref *am3d-gfx-vs-vgprs* nv)))
-                     (vs-r2 (ash 2 1)) ; USER_SGPR = 2 (vertex buffer VA)
+                     (vs-r2 (ash (am3d-if-gfx11 (if (> nv 0) 8 2) 2) 1)) ; USER_SGPR = 2 (+ attr V# at s[12:15] on GFX11)
                      (ps-va (aref *am3d-gp-va* prog))
                      (ps-lo (wrap 32 (ash ps-va -8)))
                      (ps-hi (wrap 32 (ash ps-va -40)))
@@ -5795,6 +5906,11 @@
                       (1 (setq bl-r1 reg bo-1 opt))
                       (2 (setq bl-r2 reg bo-2 opt))
                       (t (setq bl-r3 reg bo-3 opt)))))
+                ;; GFX11 has_export_conflict_bug workaround (Mesa si_state.c: override intrinsic rate when blending 1x MSAA)
+                (am3d-if-gfx11
+                 (when (= any-bl 1)
+                   (setq db-sh-ctrl (logior db-sh-ctrl #x0A000000)))
+                 nil)
                 ;; Stage all GFX state groups into core:gpustate (:rdna) shadow (strictly within slot bounds!)
                 (let ((p0 (if (> nmrt 0) (aref *am3d-sf-pitch-px* cslot0) w))
                       (k0 (if (> nmrt 0) (aref *am3d-sf-kind* cslot0) 1))
@@ -5863,7 +5979,9 @@
                       (progn
                         (rdna-ib-set-ctx ib +reg-pa-cl-clip-cntl+ clip-cntl)
                         (rdna-ib-set-ctx ib +reg-pa-su-sc-mode-cntl+ 4) ; FACE=1 (CW front matches sw-tfront)
-                        (rdna-ib-set-ctx ib isa.rdna::+reg-vgt-gs-out-prim-type+ out-prim)
+                        (am3d-if-gfx11
+                         (rdna-ib-set-ucfg ib +reg-vgt-gs-out-prim-gfx11+ out-prim)
+                         (rdna-ib-set-ctx ib isa.rdna::+reg-vgt-gs-out-prim-type+ out-prim))
                         (rdna-ib-set-ctx ib +reg-pa-sc-mode-cntl-0+ (if (= stip-on 1) 6 2))
                         (when (= first-tk 1)
                           (rdna-ib-set-ctx ib +reg-pa-su-point-size+ pt-reg))
@@ -5893,8 +6011,25 @@
                       (rdna-ib-set-ctx2 ib +reg-pa-sc-vport-scis-0-tl+ scis-tl scis-br)
                       (setq *am3d-gs-pm4-dw-saved* (+ *am3d-gs-pm4-dw-saved* 4)))
                   (if (logbitp +am3d-gs-vs+ dirty)
-                      (rdna-ib-set-gfx-sh4 ib +reg-spi-pgm-lo-vs+ vs-lo vs-hi vs-r1 vs-r2)
+                      (am3d-if-gfx11
+                       (progn
+                         (rdna-ib-set-gfx-sh2 ib +reg-spi-pgm-lo-es+ vs-lo vs-hi)
+                         (rdna-ib-set-gfx-sh2 ib +reg-spi-pgm-rsrc1-gs+ vs-r1 vs-r2))
+                       (rdna-ib-set-gfx-sh4 ib +reg-spi-pgm-lo-vs+ vs-lo vs-hi vs-r1 vs-r2))
                       (setq *am3d-gs-pm4-dw-saved* (+ *am3d-gs-pm4-dw-saved* 6)))
+                  ;; On GFX11, bind 4-dword Attribute Ring V# descriptor in USER_DATA_GS_4..7 (s[12:15]) when nv > 0
+                  (am3d-if-gfx11
+                   (when (and (> nv 0) (/= nv *am3d-gfx-last-attr-nv*))
+                     (let ((ar0 (wrap 32 *am3d-attr-va*))
+                           (ar1 (logior (logand (wrap 32 (ash *am3d-attr-va* -32)) #xFFFF)
+                                        (ash (* 16 nv) 16)
+                                        (ash 3 30))) ; SWIZZLE_ENABLE_GFX11 = 3 (16B)
+                           (ar2 +am3d-attr-ring-bytes+)
+                           (ar3 #x0043FFAC)) ; XYZW | GFX11_FORMAT_32_32_32_32_FLOAT(63) | INDEX_STRIDE(2=32) | OOB(0)
+                       (declare (type u32 ar0 ar1 ar2 ar3))
+                       (rdna-ib-set-gfx-sh4 ib +reg-spi-user-data-gs-4+ ar0 ar1 ar2 ar3)
+                       (setq *am3d-gfx-last-attr-nv* nv)))
+                   nil)
                   (if (logbitp +am3d-gs-ps+ dirty)
                       (rdna-ib-set-gfx-sh4 ib +reg-spi-pgm-lo-ps+ ps-lo ps-hi ps-r1 ps-r2)
                       (setq *am3d-gs-pm4-dw-saved* (+ *am3d-gs-pm4-dw-saved* 6)))
@@ -5920,7 +6055,9 @@
                         (let ((rop (cond ((= rk 1) 0) ((= rk 2) 1) (t 2)))
                               (rst (if (and (= rk 2) (= *sw-stipple* 1)) 1 0)))
                           (declare (type u32 rop rst))
-                          (rdna-ib-set-ctx ib isa.rdna::+reg-vgt-gs-out-prim-type+ rop)
+                          (am3d-if-gfx11
+                           (rdna-ib-set-ucfg ib +reg-vgt-gs-out-prim-gfx11+ rop)
+                           (rdna-ib-set-ctx ib isa.rdna::+reg-vgt-gs-out-prim-type+ rop))
                           (rdna-ib-set-ctx ib +reg-pa-sc-mode-cntl-0+ (if (= rst 1) 6 2))
                           (when (= rk 1) (rdna-ib-set-ctx ib +reg-pa-su-point-size+ pt-reg))
                           (when (= rk 2)
@@ -5930,7 +6067,8 @@
                           (gpustate-set-slot *am3d-gs-sh* *am3d-gs-prof* +am3d-gs-raster+ 3 #xFFFFFFFF)))
                       (let ((rva (+ vtx-va (* rv-off vstride-b))))
                         (declare (type u64 rva))
-                        (rdna-ib-set-gfx-sh2 ib +reg-spi-user-data-vs-0+ (wrap 32 rva) (wrap 32 (ash rva -32)))
+                        (rdna-ib-set-gfx-sh2 ib (am3d-if-gfx11 +reg-spi-user-data-gs-0+ +reg-spi-user-data-vs-0+)
+                                             (wrap 32 rva) (wrap 32 (ash rva -32)))
                         (rdna-ib-draw-index-auto ib run-verts))
                       (setq rv-off (+ rv-off run-verts)))))
                 (setq *am3d-pending* (+ *am3d-pending* 1)

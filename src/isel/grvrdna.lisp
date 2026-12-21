@@ -172,6 +172,7 @@
 (defconstant +rd-s-m0+ isa.rdna:+src-m0+ "M0 register (124 on GFX10, 125 on GFX11/12)")
 (defconstant +rd-s-null+ isa.rdna:+src-null+ "null / zero soffset (125 on GFX10, 124 on GFX11/12)")
 (defconstant +rd-s-lit+ 255 "32-bit inline literal marker")
+(defconstant +rd-gfx+ (isa.rdna:rdna-gfx) "build-time RDNA GFX major generation (9, 10, 11, or 12)")
 (defconstant +rd-exp-mrt0+ 0 "EXP target MRT0")
 (defconstant +rd-exp-mrtz+ 8 "EXP target MRTZ (depth)")
 (defconstant +rd-exp-null+ 9 "EXP target NULL (dead wave)")
@@ -339,41 +340,44 @@
   nil)
 
 (defun rd-emit-exp (target en compr done vm v0 v1 v2 v3)
-  "emit GFX10 64-bit EXP instruction (encoding 0x3E << 26)"
+  "emit GFX10/GFX11 64-bit EXP instruction"
   (declare (type u32 target en compr done vm v0 v1 v2 v3))
-  (rd-put32 (logior #xF8000000
-                    (ash (logand vm 1) 12)
-                    (ash (logand done 1) 11)
-                    (ash (logand compr 1) 10)
-                    (ash (logand target #x3F) 4)
-                    (logand en #xF)))
-  (rd-put32 (logior (ash (logand v3 #xFF) 24)
-                    (ash (logand v2 #xFF) 16)
-                    (ash (logand v1 #xFF) 8)
-                    (logand v0 #xFF)))
+  (rd-put32 (isa.rdna:rdna-gfx-exp-w0 target en compr done vm))
+  (rd-put32 (isa.rdna:rdna-gfx-exp-w1 v0 v1 v2 v3))
   nil)
 
-(defun rd-emit-vintrp (op vdst attr chan vsrc)
-  "emit GFX10 32-bit VINTRP instruction (encoding 0x32 << 26):
-   op=0 v_interp_p1_f32, op=1 v_interp_p2_f32, op=2 v_interp_mov_f32 (vsrc=2 for P0)"
-  (declare (type u32 op vdst attr chan vsrc))
-  (rd-put32 (logior #xC8000000
-                    (ash (logand vdst #xFF) 18)
-                    (ash (logand op 3) 16)
-                    (ash (logand attr #x3F) 10)
-                    (ash (logand chan 3) 8)
-                    (logand vsrc #xFF)))
-  nil)
+(defmacro rd-emit-ps-interp (mode d attr chan vi)
+  "emit GFX10 VINTRP or GFX11 LDSDIR+VINTERP attribute interpolation (mode: 0 flat, 1 smooth/nopersp)"
+  (if (>= (isa.rdna:rdna-gfx) 11)
+      `(progn
+         ;; GFX11 lds_param_load populates p0/p10/p20 across lanes 0..2 of each 2x2 quad in WQM [MESADEV]
+         (rd-note-s-bool +rd-s-tmp0+)
+         (rd-emit-sop1 (rd-op-sop1 isa.rdna::s_mov_b32) +rd-s-tmp0+ +rd-s-exec+)
+         (rd-emit-sop1 (rd-op-sop1 isa.rdna::s_wqm_b32) +rd-s-exec+ +rd-s-exec+)
+         (rd-put32 (isa.rdna:rdna-gfx11-lds-param +rd-v-tmp0+ ,attr ,chan))
+         (if (= ,mode 0)
+             (progn
+               (rd-emit-sopp (rd-op-sopp isa.rdna::s_waitcnt) #xFFF0)
+               (rd-put32 (isa.rdna:rdna-gfx11-vmov-dpp-quad0-w0 ,d))
+               (rd-put32 (isa.rdna:rdna-gfx11-vmov-dpp-quad0-w1 +rd-v-tmp0+)))
+             (progn
+               (rd-put32 (isa.rdna:rdna-gfx11-vinterp-w0 0 0 ,d))
+               (rd-put32 (isa.rdna:rdna-gfx11-vinterp-w1 (+ 256 +rd-v-tmp0+) (+ 256 ,vi) (+ 256 +rd-v-tmp0+)))
+               (rd-put32 (isa.rdna:rdna-gfx11-vinterp-w0 1 7 ,d))
+               (rd-put32 (isa.rdna:rdna-gfx11-vinterp-w1 (+ 256 +rd-v-tmp0+) (+ 256 ,vi 1) (+ 256 ,d)))))
+         (rd-emit-sop1 (rd-op-sop1 isa.rdna::s_mov_b32) +rd-s-exec+ +rd-s-tmp0+)
+         (rd-note-v +rd-v-tmp0+))
+      `(if (= ,mode 0)
+           (rd-put32 (isa.rdna:rdna-gfx10-vintrp 2 ,d ,attr ,chan 2))
+           (progn
+             (rd-put32 (isa.rdna:rdna-gfx10-vintrp 0 ,d ,attr ,chan ,vi))
+             (rd-put32 (isa.rdna:rdna-gfx10-vintrp 1 ,d ,attr ,chan (+ ,vi 1)))))))
 
 (defun rd-emit-mimg-sample-2d (vdst vaddr srsrc ssamp)
-  "emit GFX10.3 64-bit MIMG image_sample_lz v[VDST:VDST+3], v[VADDR:VADDR+1], s[4*SRSRC..+7], s[4*SSAMP..+3]
-   dmask:0xf dim:SQ_RSRC_IMG_2D (verified against llvm-mc -mcpu=gfx1031: word0=#xF09C0F08)"
+  "emit GFX10/GFX11 64-bit MIMG image_sample_lz dmask:0xf dim:SQ_RSRC_IMG_2D"
   (declare (type u32 vdst vaddr srsrc ssamp))
-  (rd-put32 #xF09C0F08)
-  (rd-put32 (logior (logand vaddr #xFF)
-                    (ash (logand vdst #xFF) 8)
-                    (ash (logand srsrc #x1F) 16)
-                    (ash (logand ssamp #x1F) 21)))
+  (rd-put32 (isa.rdna:rdna-gfx-mimg-sample-2d-w0))
+  (rd-put32 (isa.rdna:rdna-gfx-mimg-sample-2d-w1 vdst vaddr srsrc ssamp))
   nil)
 
 (defmacro rd-define-gen-emitters ()
@@ -1489,14 +1493,11 @@
                       (declare (type u32 attr chan))
                       (cond
                         ((/= (logand *rd-ps-flat-mask* (ash 1 attr)) 0)
-                         ;; P0 provoking vertex constant (vsrc=2)
-                         (rd-emit-vintrp 2 d attr chan 2))
+                         (rd-emit-ps-interp 0 d attr chan 0))
                         ((/= (logand *rd-ps-nopersp-mask* (ash 1 attr)) 0)
-                         (rd-emit-vintrp 0 d attr chan *rd-ps-v-lin-i*)
-                         (rd-emit-vintrp 1 d attr chan (+ *rd-ps-v-lin-i* 1)))
+                         (rd-emit-ps-interp 1 d attr chan *rd-ps-v-lin-i*))
                         (t
-                         (rd-emit-vintrp 0 d attr chan 0)
-                         (rd-emit-vintrp 1 d attr chan 1)))))
+                         (rd-emit-ps-interp 1 d attr chan 0)))))
                    ((and (>= imm 64) (< imm 68))
                     (rd-mov-v-src d (+ 256 *rd-ps-v-px* (- imm 64))))
                    ((= imm 68)
@@ -1682,97 +1683,40 @@
         *grvrdna-sgprs* *rd-maxs*)
   (if (= *rd-why* 0) *rd-pc* 0))
 
-;;; ---- GFX10.3 hardware graphics shaders (Legacy VS, full-screen clear VS/PS, grv PS) --------------
+;;; ---- GFX10 / GFX11 hardware graphics shaders (delegated to isa.rdna/gfx.lisp) --------------------
 
 (defun grvrdna-build-gfx-vs (nvary)
-  "build a GFX10.3 wave32 Legacy VS fetching clip POS0 + NVARY vec4 varyings (0..15) from s[0:1]
-   indexed by VertexID v0 (stride = (1 + nvary) * 16 bytes) -> dword count in *RD-CODE*"
   (declare (type u32 nvary))
-  (when (> nvary 15) (return-from grvrdna-build-gfx-vs 0))
-  (setq *rd-mode* 1 *rd-pc* 0 *rd-why* 0 *rd-vm-pending* 0 *rd-vs-pending* 0)
-  (let ((stride (* (+ 1 nvary) 16))
-        (maxv (+ 4 (* 4 (+ 1 nvary)))))
-    (declare (type u32 stride maxv))
-    ;; v1 = v0 * stride (byte offset into interleaved vertex buffer at s[0:1])
-    (rd-mov-v-imm 2 stride)
-    (rd-emit-vop3-raw (rd-op-vop3 isa.rdna::v_mul_lo_u32) 1 (+ 256 0) (+ 256 2) 128 0)
-    ;; Load pos0 into v[4:7] and param0..nvary-1 into v[8:11] .. v[4+4*nvary : 7+4*nvary]
-    (dotimes (k (+ 1 nvary))
-      (rd-emit-global-raw (rd-op-global isa.rdna::global_load_dwordx4)
-                          (+ 4 (* 4 k)) 1 0 0 0 (* 16 k)))
-    ;; Wait for all global loads
-    (setq *rd-vm-pending* 1)
-    (rd-wait-vmcnt)
-    ;; Export POS0 with DONE=1 (GFX10 Legacy VS always marks last POS export DONE=1; PARAM exports DONE=0)
-    (rd-emit-exp +rd-exp-pos0+ 15 0 1 0 4 5 6 7)
-    (dotimes (k nvary)
-      (let ((vb (+ 8 (* 4 k))))
-        (declare (type u32 vb))
-        (rd-emit-exp (+ +rd-exp-param0+ k) 15 0 0 0 vb (+ vb 1) (+ vb 2) (+ vb 3))))
-    (rd-emit-sopp (rd-op-sopp isa.rdna::s_endpgm) 0)
-    (setq *grvrdna-why* *rd-why*
-          *grvrdna-vgprs* maxv
-          *grvrdna-sgprs* 8)
-    (if (= *rd-why* 0) *rd-pc* 0)))
+  (let ((n (isa.rdna:rdna-build-gfx-vs *rd-code* nvary)))
+    (declare (type u32 n))
+    (setq *grvrdna-why* (if (> n 0) 0 5)
+          *grvrdna-vgprs* isa.rdna:*rdna-gfx-last-vgprs*
+          *grvrdna-sgprs* isa.rdna:*rdna-gfx-last-sgprs*)
+    n))
 
 (defun grvrdna-build-gfx-clear-vs ()
-  "build a GFX10.3 wave32 1-triangle full-screen clear Legacy VS:
-   v0=VertexID (0..2) -> (-1,-1), (3,-1), (-1,3); s0=z_clear (f32) -> dword count in *RD-CODE*"
-  (setq *rd-mode* 1 *rd-pc* 0 *rd-why* 0)
-  ;; v3 = 3.0f
-  (rd-mov-v-imm 3 #x40400000)
-  ;; v1 = (v0 == 1) ? 3.0f : -1.0f
-  (rd-emit-vop3-raw (rd-op-vop3 isa.rdna::v_cmp_eq_u32) 4 (+ 256 0) (+ 128 1) 128 0)
-  (rd-emit-vop3-raw (rd-op-vop3 isa.rdna::v_cndmask_b32) 1 243 (+ 256 3) 4 0)
-  ;; v2 = (v0 == 2) ? 3.0f : -1.0f
-  (rd-emit-vop3-raw (rd-op-vop3 isa.rdna::v_cmp_eq_u32) 4 (+ 256 0) (+ 128 2) 128 0)
-  (rd-emit-vop3-raw (rd-op-vop3 isa.rdna::v_cndmask_b32) 2 243 (+ 256 3) 4 0)
-  ;; v3 = s0 (z_clear), v4 = 1.0f
-  (rd-emit-vop1-raw (rd-op-vop1 isa.rdna::v_mov_b32) 3 0)
-  (rd-emit-vop1-raw (rd-op-vop1 isa.rdna::v_mov_b32) 4 242)
-  ;; exp pos0, v1, v2, v3, v4 done
-  (rd-emit-exp +rd-exp-pos0+ 15 0 1 0 1 2 3 4)
-  (rd-emit-sopp (rd-op-sopp isa.rdna::s_endpgm) 0)
-  (setq *grvrdna-why* *rd-why*
-        *grvrdna-vgprs* 5
-        *grvrdna-sgprs* 8)
-  (if (= *rd-why* 0) *rd-pc* 0))
+  (let ((n (isa.rdna:rdna-build-gfx-clear-vs *rd-code*)))
+    (declare (type u32 n))
+    (setq *grvrdna-why* (if (> n 0) 0 5)
+          *grvrdna-vgprs* isa.rdna:*rdna-gfx-last-vgprs*
+          *grvrdna-sgprs* isa.rdna:*rdna-gfx-last-sgprs*)
+    n))
 
 (defun grvrdna-build-gfx-clear-ps ()
-  "build a GFX10.3 wave32 clear Pixel Shader exporting constant s[0:3] RGBA (f32 -> FP16_ABGR compr) to MRT0 -> dword count"
-  (setq *rd-mode* 1 *rd-pc* 0 *rd-why* 0)
-  (rd-emit-vop1-raw (rd-op-vop1 isa.rdna::v_mov_b32) 1 1)
-  (rd-emit-vop1-raw (rd-op-vop1 isa.rdna::v_mov_b32) 3 3)
-  (rd-emit-vop2-raw (rd-op-vop2 isa.rdna::v_cvt_pkrtz_f16_f32) 0 0 1)
-  (rd-emit-vop2-raw (rd-op-vop2 isa.rdna::v_cvt_pkrtz_f16_f32) 1 2 3)
-  (rd-emit-exp +rd-exp-mrt0+ 15 1 1 1 0 1 0 0)
-  (rd-emit-sopp (rd-op-sopp isa.rdna::s_endpgm) 0)
-  (setq *grvrdna-why* *rd-why*
-        *grvrdna-vgprs* 4
-        *grvrdna-sgprs* 8
-        *grvrdna-ps-user-sgprs* 4
-        *grvrdna-ps-input-ena* 2
-        *grvrdna-ps-has-kill* 0
-        *grvrdna-ps-writes-z* 0)
-  (if (= *rd-why* 0) *rd-pc* 0))
+  (let ((n (isa.rdna:rdna-build-gfx-clear-ps *rd-code*)))
+    (declare (type u32 n))
+    (setq *grvrdna-why* (if (> n 0) 0 5) *grvrdna-vgprs* isa.rdna:*rdna-gfx-last-vgprs*
+          *grvrdna-sgprs* isa.rdna:*rdna-gfx-last-sgprs* *grvrdna-ps-user-sgprs* 4
+          *grvrdna-ps-input-ena* 2 *grvrdna-ps-has-kill* 0 *grvrdna-ps-writes-z* 0)
+    n))
 
 (defun grvrdna-build-gfx-clear-ps32 ()
-  "build a GFX10.3 wave32 clear Pixel Shader exporting uncompressed f32 s[0:3] RGBA (32_ABGR) to MRT0 -> dword count"
-  (setq *rd-mode* 1 *rd-pc* 0 *rd-why* 0)
-  (rd-emit-vop1-raw (rd-op-vop1 isa.rdna::v_mov_b32) 0 0)
-  (rd-emit-vop1-raw (rd-op-vop1 isa.rdna::v_mov_b32) 1 1)
-  (rd-emit-vop1-raw (rd-op-vop1 isa.rdna::v_mov_b32) 2 2)
-  (rd-emit-vop1-raw (rd-op-vop1 isa.rdna::v_mov_b32) 3 3)
-  (rd-emit-exp +rd-exp-mrt0+ 15 0 1 1 0 1 2 3)
-  (rd-emit-sopp (rd-op-sopp isa.rdna::s_endpgm) 0)
-  (setq *grvrdna-why* *rd-why*
-        *grvrdna-vgprs* 4
-        *grvrdna-sgprs* 8
-        *grvrdna-ps-user-sgprs* 4
-        *grvrdna-ps-input-ena* 2
-        *grvrdna-ps-has-kill* 0
-        *grvrdna-ps-writes-z* 0)
-  (if (= *rd-why* 0) *rd-pc* 0))
+  (let ((n (isa.rdna:rdna-build-gfx-clear-ps32 *rd-code*)))
+    (declare (type u32 n))
+    (setq *grvrdna-why* (if (> n 0) 0 5) *grvrdna-vgprs* isa.rdna:*rdna-gfx-last-vgprs*
+          *grvrdna-sgprs* isa.rdna:*rdna-gfx-last-sgprs* *grvrdna-ps-user-sgprs* 4
+          *grvrdna-ps-input-ena* 2 *grvrdna-ps-has-kill* 0 *grvrdna-ps-writes-z* 0)
+    n))
 
 (defun grvrdna-compile-ps (nvary flat-mask nopersp-mask &optional (nmrt 1) (exp32-mask 0))
   "lower the grv pixel shader graph (with input/output/kill/sample + optional load/cbank nodes)
@@ -1925,11 +1869,11 @@
                   (rd-note-v +rd-v-tmp2+) (rd-note-v (+ +rd-v-tmp2+ 1))
                   (rd-emit-vop2-raw (rd-op-vop2 isa.rdna::v_cvt_pkrtz_f16_f32) +rd-v-tmp2+ (+ 256 vr) vg)
                   (rd-emit-vop2-raw (rd-op-vop2 isa.rdna::v_cvt_pkrtz_f16_f32) (+ +rd-v-tmp2+ 1) (+ 256 vb) va)
-                  (rd-emit-exp (+ +rd-exp-mrt0+ m) 15 1 done 1 +rd-v-tmp2+ (+ +rd-v-tmp2+ 1) 0 0)))))
+                  (rd-emit-exp (+ +rd-exp-mrt0+ m) (if (>= +rd-gfx+ 11) 3 15) 1 done 1 +rd-v-tmp2+ (+ +rd-v-tmp2+ 1) 0 0)))))
         (rd-emit-sopp (rd-op-sopp isa.rdna::s_endpgm) 0)
         (when (/= *rd-ps-has-kill* 0)
           (rd-patch br-dead *rd-pc*)
-          (rd-emit-exp +rd-exp-null+ 0 0 1 1 0 0 0 0)
+          (rd-emit-exp (if (>= +rd-gfx+ 11) +rd-exp-mrt0+ +rd-exp-null+) 0 0 1 1 0 0 0 0)
           (rd-emit-sopp (rd-op-sopp isa.rdna::s_endpgm) 0)))
       (setq *rd-ps-mode* 0
             *grvrdna-why* *rd-why*

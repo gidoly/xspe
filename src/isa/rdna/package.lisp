@@ -66,8 +66,13 @@
     #:rdna-ib-dispatch-w32 #:rdna-ib-dispatch-w32-mode #:rdna-ib-dispatch-w32-2d #:rdna-ib-dispatch-w32-2d-nosync
     #:rdna-ib-dispatch-w64 #:rdna-ib-dispatch-w64-mode #:rdna-ib-dispatch-w64-2d #:rdna-ib-dispatch-w64-2d-nosync
     #:rdna-pm4-gfx-hdr #:rdna-ib-set-ctx #:rdna-ib-set-ctx2 #:rdna-ib-set-ctx4 #:rdna-ib-set-ctx-seq-hdr
-    #:rdna-ib-set-gfx-sh #:rdna-ib-set-gfx-sh2 #:rdna-ib-set-gfx-sh4 #:rdna-ib-set-ucfg #:rdna-ib-set-ucfg-idx
-    #:rdna-ib-context-control #:rdna-ib-clear-state #:rdna-ib-gfx-event
+    #:rdna-ib-set-gfx-sh #:rdna-ib-set-gfx-sh2 #:rdna-ib-set-gfx-sh4 #:rdna-ib-set-ucfg #:rdna-ib-set-ucfg4 #:rdna-ib-set-ucfg-idx
+    #:rdna-ib-context-control #:rdna-ib-clear-state #:rdna-ib-gfx-event #:rdna-ib-gfx11-pixel-pipe-stat
+    #:rdna-gfx-exp-w0 #:rdna-gfx-exp-w1 #:rdna-gfx10-vintrp
+    #:rdna-gfx11-lds-param #:rdna-gfx11-vinterp-w0 #:rdna-gfx11-vinterp-w1 #:rdna-gfx11-vmov-dpp-quad0-w0 #:rdna-gfx11-vmov-dpp-quad0-w1
+    #:rdna-gfx-mimg-sample-2d-w0 #:rdna-gfx-mimg-sample-2d-w1
+    #:*rdna-gfx-last-vgprs* #:*rdna-gfx-last-sgprs*
+    #:rdna-build-gfx-clear-vs #:rdna-build-gfx-clear-ps #:rdna-build-gfx-clear-ps32 #:rdna-build-gfx-vs
     #:rdna-ib-gfx-acquire-mem #:rdna-ib-gfx-acquire-mem-range #:rdna-ib-gfx-flush-cb-db-wait
     #:rdna-ib-dma-copy #:rdna-ib-dma-fill
     #:rdna-ib-num-instances #:rdna-ib-draw-index-auto
@@ -79,6 +84,10 @@
     #:+reg-spi-pgm-rsrc4-vs+ #:+reg-spi-pgm-rsrc3-vs+ #:+reg-spi-late-alloc-vs+
     #:+reg-spi-pgm-lo-vs+ #:+reg-spi-pgm-hi-vs+ #:+reg-spi-pgm-rsrc1-vs+ #:+reg-spi-pgm-rsrc2-vs+
     #:+reg-spi-user-data-vs-0+ #:+reg-spi-req-ctrl-vs+ #:+reg-spi-user-accum-vs-0+
+    #:+reg-spi-pgm-lo-es+ #:+reg-spi-pgm-hi-es+ #:+reg-spi-pgm-rsrc1-gs+ #:+reg-spi-pgm-rsrc2-gs+
+    #:+reg-spi-pgm-rsrc3-gs+ #:+reg-spi-pgm-rsrc4-gs+ #:+reg-spi-user-data-gs-0+ #:+reg-spi-user-data-gs-4+
+    #:+reg-spi-gs-throttle-1+ #:+reg-spi-attr-ring-base+ #:+reg-spi-attr-ring-size+ #:+reg-vgt-gs-out-prim-gfx11+
+    #:+reg-pa-sc-binner-cntl-2+ #:+reg-pa-sc-vrs-rate-cache+ #:+reg-pa-cl-point-x-rad+ #:+reg-vgt-hos-min-tess+
     #:+reg-vgt-primitive-type+ #:+reg-ge-min-vtx-indx+ #:+reg-ge-indx-offset+ #:+reg-ge-max-vtx-indx+
     #:+reg-vgt-instance-base+ #:+reg-ge-cntl+ #:+reg-ge-stereo-cntl+ #:+reg-ge-pc-alloc+
     #:+reg-ge-user-vgpr-en+ #:+reg-pa-su-line-stipple+

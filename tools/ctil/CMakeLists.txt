@@ -394,7 +394,8 @@ set(kernplan_rdna_rt
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/gen/fmt-rdna2.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/formats.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/gen/rdna2.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/rdna/encode.lisp)
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/encode.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/gfx.lisp)
 set(kernplan_rdna_plans ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp)
 set(kernplan_rdna_extra
     ${kernplan_rdna_rt}
@@ -533,7 +534,8 @@ set(kernplan_gfx9_rt
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/gen/fmt-gfx9.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/formats.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/rdna/gen/gfx9.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/rdna/encode.lisp)
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/encode.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/rdna/gfx.lisp)
 set(ctil_engine_lisp_kerngfx9
     ${kernplan_lisp_base}
     ${kernplan_gfx9_rt}
