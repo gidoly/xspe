@@ -545,4 +545,9 @@
   (check "ReturnFromException(0) restores after BRK"
          (list (x 0) (x 31) (a64-pc c) (aref *k-in-exc* 0) *k-exit*)
          (list #x33 sp0 #x08000410 0 0)))
+(let* ((rcp (call #'svc-create-io-pool 0 0))
+       (ph (wrap 32 (x 1)))
+       (rcw (call #'svc-create-io-region 0 ph #xFFFFFFFFFFFFF000 #x2000 0 perm-rw)))
+  (check "CreateIoRegion rejects physical-address+size wrap" (list rcp rcw) (list rc-ok rc-invalid-memory-region))
+  (handle-close ph))
 (format t "~D wrong~%" *fails*)

@@ -265,5 +265,6 @@ emulator refusal not delivered directly: 0 5 8000408 7FF1008 0
 os-step preserves emulator refusal as fault: 5 T 8000408 7FF1008 0
 BRK exception delivery via os-step: 0 NIL 105 7FF0F80 7FF0F80 8000000 1 8000410
 ReturnFromException(0) restores after BRK: 33 7FF1008 8000410 0 0
+CreateIoRegion rejects physical-address+size wrap: 0 DC01
 0 wrong
 [exit 0]
