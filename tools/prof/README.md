@@ -92,6 +92,10 @@ idle-thread cycle filtering, open-addressed PC and caller-pair tables, and
 deterministic `profile.txt`-style dumps (plus an optional `#ifdef _WIN32`
 live thread-sampling helper).
 
+## GPU Timestamp & Gap Profiler Header
+
+- `tools/ctil/resolute/common/gpuprof_gap.h`: header-only, backend-neutral C99/C11 utility (Vulkan, DX12, Metal, SW) providing `valid_bits` timestamp wraparound math (`xspe_gpuprof_ticks`, `xspe_gpuprof_ns`), 3-way queue idle-gap decomposition (`before`/`queued`/`fill` via `xspe_gpuprof_gap`), and `XspeGpuProfStats` accumulation/dump helpers.
+
 ## Running the Unit Tests
 
 ```sh
