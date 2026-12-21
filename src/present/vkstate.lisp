@@ -48,6 +48,7 @@
   (dyn-dtest 0 :type u1) (dyn-dwrite 0 :type u1) (dyn-dcmp 0 :type u8)
   (dyn-cull 0 :type u8) (dyn-face 0 :type u8) (dyn-ref0 0 :type u32) (dyn-ref1 0 :type u32)
   (dyn-bc-r 0 :type u32) (dyn-bc-g 0 :type u32) (dyn-bc-b 0 :type u32) (dyn-bc-a 0 :type u32)
+  (dyn-draws 0 :type u64) (dyn-emitted 0 :type u64) (dyn-skipped 0 :type u64)
   (vb-valid 0 :type u32)
   (vb-buf (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (16)))

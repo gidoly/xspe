@@ -168,9 +168,11 @@
   `(/= (isel:mxgfx-valid-va-p ,addr) 0))
 
 (defun mx-wrote (gva bytes)
-  "an engine's or CPU flush's write: invalidate textures and any cached render target over [GVA, GVA + BYTES)"
+  "an engine's or CPU flush's write: invalidate textures, staged buffers, constant blocks, and any cached render target over [GVA, GVA + BYTES)"
   (declare (type (unsigned-byte 64) gva bytes))
   (present:texcache-mark-dirty-range gva bytes gmmu-translate)
+  (present:present-stage-invalidate-range gva bytes)
+  (present:present-cbuf-invalidate-range gva bytes)
   (present:present-invalidate-targets present:*present* gva bytes present:present-tex-views-drop)
   nil)
 
@@ -543,7 +545,11 @@
                   (isel:mxgfx-wb-depth-texel zcode dst (present:present-readback-get (* d-hbpp idx) d-hbpp) d32f))
                 (when (> s-hbpp 0)
                   (isel:mxgfx-wb-stencil-texel zcode dst (present:present-readback-get (+ cs-off idx) 1))))))
-          (present:texcache-mark-dirty-range gva (aref (present:rtc-span-bytes rc) slot) gmmu-translate))))
+          (let ((span (aref (present:rtc-span-bytes rc) slot)))
+            (declare (type (unsigned-byte 64) span))
+            (present:texcache-mark-dirty-range gva span gmmu-translate)
+            (present:present-stage-invalidate-range gva span)
+            (present:present-cbuf-invalidate-range gva span)))))
     (present:rtcache-finish-writeback slot gva))
   nil)
 
@@ -617,7 +623,11 @@
                   (isel:mxgfx-do-wb-pixels (tile-w tile-h img w h host-bpp 0 gva bpp wb bh bd linear-p dst idx
                                             noop read-c noop noop)
                     (mx-vk-writeback-pixel fmt (* host-bpp idx) dst bpp host-bpp transform)))))
-          (present:texcache-mark-dirty-range gva (aref (present:rtc-span-bytes rc) slot) gmmu-translate)))
+          (let ((span (aref (present:rtc-span-bytes rc) slot)))
+            (declare (type (unsigned-byte 64) span))
+            (present:texcache-mark-dirty-range gva span gmmu-translate)
+            (present:present-stage-invalidate-range gva span)
+            (present:present-cbuf-invalidate-range gva span))))
       (present:rtcache-finish-writeback slot gva)))
   nil)
 

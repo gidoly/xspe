@@ -19,6 +19,9 @@
     #:present-reserve-gcn-data #:present-prepare-pipeline-gfx
     #:present-reserve-upload #:present-upload-block #:present-with-image-upload
     #:present-emit-dynamic-state #:present-emit-vertex-buffer #:present-emit-upload-vb
+    #:+present-dyn-vp+ #:+present-dyn-sc+ #:+present-dyn-depth+ #:+present-dyn-raster+
+    #:+present-dyn-stencil+ #:+present-dyn-blend+ #:+present-dyn-all+
+    #:pr-dyn-draws #:pr-dyn-emitted #:pr-dyn-skipped
     #:present-ubo-align #:present-ubo-alloc #:present-nan-preserve
     #:present-sample-image #:present-quad-vertices #:present-init-quad-gfx #:present-draw-texture-quad
     #:present-target-at #:present-color-target-at #:present-color-target-image #:present-has-target-image-p
@@ -61,6 +64,10 @@
     #:present-target-crop #:present-vkcache-set-unit
     #:present-vkcache-stage-alive-p #:present-vkcache-bind #:present-tex-caches-close
     #:present-stage-cbufs #:present-win-reset #:present-win-add #:present-reset-caches #:present-close-progs
+    #:*present-input-hits* #:*present-bufcache* #:pbc-active #:pbc-hits #:pbc-misses #:pbc-invalidated #:pbc-evicts
+    #:present-stage-invalidate #:present-stage-invalidate-range
+    #:*present-cbufcache* #:pcb-valid #:pcb-hits #:pcb-misses #:pcb-dedups #:pcb-invalidated
+    #:present-cbuf-invalidate #:present-cbuf-invalidate-range
     #:present-paged-put #:present-paged-put-wmem #:present-paged-get #:present-texpart-resolve
     #:*present-texpart* #:ptp-stage-entry #:ptp-stage-key #:ptp-stage-mask
     #:present-texpart-invalidate #:present-texpart-env-ok-p #:present-texpart-miss-why #:present-texpart-commit

@@ -64,7 +64,8 @@
   (setf (pr-pass-serial p) 0 (pr-pass-cached p) 0 (pr-pass-daddr p) 0 (pr-pass-dfmt p) 0
         (pr-pass-layers p) 1 (pr-pass-hits p) 0
         (pr-kept-valid p) 0 (pr-kept-key p) 0 (pr-kept-pipeline p) 0 (pr-kept-vs p) 0 (pr-kept-fs p) 0
-        (pr-kept-pass-serial p) 0 (pr-cont-taken p) 0 (pr-dyn-valid p) 0 (pr-vb-valid p) 0
+        (pr-kept-pass-serial p) 0 (pr-cont-taken p) 0 (pr-dyn-valid p) 0
+        (pr-dyn-draws p) 0 (pr-dyn-emitted p) 0 (pr-dyn-skipped p) 0 (pr-vb-valid p) 0
         (pr-ib-cb p) 0 (pr-ib-buf p) 0 (pr-ib-off p) 0 (pr-ib-type p) 0 (pr-ib-binds p) 0 (pr-ib-kept p) 0
         (pr-zpass-count p) 0
         (pr-pclear-valid p) 0 (pr-pclear-cmask p) 0 (pr-pclear-dmask p) 0 (pr-pclear-count p) 0
@@ -89,10 +90,19 @@
   (setf (pr-kept-valid p) 0 (pr-dyn-valid p) 0 (pr-vb-valid p) 0 (pr-ib-cb p) 0)
   nil)
 
+(defconstant +present-dyn-vp+ 1)
+(defconstant +present-dyn-sc+ 2)
+(defconstant +present-dyn-depth+ 4)
+(defconstant +present-dyn-raster+ 8)
+(defconstant +present-dyn-stencil+ 16)
+(defconstant +present-dyn-blend+ 32)
+(defconstant +present-dyn-all+ 63)
+
 (defun present-emit-dynamic-state (p a cb vpx vpy vpw vph vpmin vpmax scx scy scw sch
                                    dtest dwrite dcmp cull face ref0 ref1 same-ref bcr bcg bcb bca)
   "emit only the dynamic states that differ from what is already set on CB; SAME-REF=1 emits both
-   stencil faces together (mask 3) when REF0 changes, else front (1) and back (2) independently"
+   stencil faces together (mask 3) when REF0 changes, else front (1) and back (2) independently.
+   Returns the 6-bit dirty-group bitmask (+PRESENT-DYN-*) that was emitted."
   (declare (type present p) (type vk-arena a) (type u64 cb)
            (type single-float vpx vpy vpw vph vpmin vpmax bcr bcg bcb bca)
            (type (signed-byte 32) scx scy)
@@ -101,41 +111,58 @@
   (let ((vpxb (f32-bits vpx)) (vpyb (f32-bits vpy)) (vpwb (f32-bits vpw)) (vphb (f32-bits vph))
         (vpminb (f32-bits vpmin)) (vpmaxb (f32-bits vpmax))
         (bcrb (f32-bits bcr)) (bcgb (f32-bits bcg)) (bcbb (f32-bits bcb)) (bcab (f32-bits bca))
-        (dv (pr-dyn-valid p)))
-    (declare (type u32 vpxb vpyb vpwb vphb vpminb vpmaxb bcrb bcgb bcbb bcab) (type u1 dv))
+        (dv (pr-dyn-valid p))
+        (dirty 0)
+        (emitted 0))
+    (declare (type u32 vpxb vpyb vpwb vphb vpminb vpmaxb bcrb bcgb bcbb bcab dirty emitted) (type u1 dv))
     (when (or (= dv 0) (/= (pr-dyn-vp-x p) vpxb) (/= (pr-dyn-vp-y p) vpyb)
               (/= (pr-dyn-vp-w p) vpwb) (/= (pr-dyn-vp-h p) vphb)
               (/= (pr-dyn-vp-min p) vpminb) (/= (pr-dyn-vp-max p) vpmaxb))
       (vk-emit-viewport a cb 0 vpx vpy vpw vph vpmin vpmax)
       (setf (pr-dyn-vp-x p) vpxb (pr-dyn-vp-y p) vpyb (pr-dyn-vp-w p) vpwb (pr-dyn-vp-h p) vphb
-            (pr-dyn-vp-min p) vpminb (pr-dyn-vp-max p) vpmaxb))
+            (pr-dyn-vp-min p) vpminb (pr-dyn-vp-max p) vpmaxb)
+      (setq dirty (logior dirty +present-dyn-vp+) emitted (+ emitted 1)))
     (when (or (= dv 0) (/= (pr-dyn-sc-x p) scx) (/= (pr-dyn-sc-y p) scy)
               (/= (pr-dyn-sc-w p) scw) (/= (pr-dyn-sc-h p) sch))
       (vk-emit-scissor a cb 0 scx scy scw sch)
-      (setf (pr-dyn-sc-x p) scx (pr-dyn-sc-y p) scy (pr-dyn-sc-w p) scw (pr-dyn-sc-h p) sch))
+      (setf (pr-dyn-sc-x p) scx (pr-dyn-sc-y p) scy (pr-dyn-sc-w p) scw (pr-dyn-sc-h p) sch)
+      (setq dirty (logior dirty +present-dyn-sc+) emitted (+ emitted 1)))
     (when (or (= dv 0) (/= (pr-dyn-dtest p) dtest) (/= (pr-dyn-dwrite p) dwrite) (/= (pr-dyn-dcmp p) dcmp))
       (vk-emit-depth a cb dtest dwrite dcmp)
-      (setf (pr-dyn-dtest p) dtest (pr-dyn-dwrite p) dwrite (pr-dyn-dcmp p) dcmp))
+      (setf (pr-dyn-dtest p) dtest (pr-dyn-dwrite p) dwrite (pr-dyn-dcmp p) dcmp)
+      (setq dirty (logior dirty +present-dyn-depth+) emitted (+ emitted 1)))
     (when (or (= dv 0) (/= (pr-dyn-cull p) cull) (/= (pr-dyn-face p) face))
       (vk-emit-raster a cb cull face)
-      (setf (pr-dyn-cull p) cull (pr-dyn-face p) face))
-    (if (= same-ref 1)
-        (when (or (= dv 0) (/= (pr-dyn-ref0 p) ref0) (/= (pr-dyn-ref1 p) ref0))
-          (vk-emit-stencil-reference a cb 3 ref0)
-          (setf (pr-dyn-ref0 p) ref0 (pr-dyn-ref1 p) ref0))
-        (progn
-          (when (or (= dv 0) (/= (pr-dyn-ref0 p) ref0))
-            (vk-emit-stencil-reference a cb 1 ref0)
-            (setf (pr-dyn-ref0 p) ref0))
-          (when (or (= dv 0) (/= (pr-dyn-ref1 p) ref1))
-            (vk-emit-stencil-reference a cb 2 ref1)
-            (setf (pr-dyn-ref1 p) ref1))))
+      (setf (pr-dyn-cull p) cull (pr-dyn-face p) face)
+      (setq dirty (logior dirty +present-dyn-raster+) emitted (+ emitted 1)))
+    (let ((st-dirty 0))
+      (declare (type u1 st-dirty))
+      (if (= same-ref 1)
+          (when (or (= dv 0) (/= (pr-dyn-ref0 p) ref0) (/= (pr-dyn-ref1 p) ref0))
+            (vk-emit-stencil-reference a cb 3 ref0)
+            (setf (pr-dyn-ref0 p) ref0 (pr-dyn-ref1 p) ref0)
+            (setq st-dirty 1))
+          (progn
+            (when (or (= dv 0) (/= (pr-dyn-ref0 p) ref0))
+              (vk-emit-stencil-reference a cb 1 ref0)
+              (setf (pr-dyn-ref0 p) ref0)
+              (setq st-dirty 1))
+            (when (or (= dv 0) (/= (pr-dyn-ref1 p) ref1))
+              (vk-emit-stencil-reference a cb 2 ref1)
+              (setf (pr-dyn-ref1 p) ref1)
+              (setq st-dirty 1))))
+      (when (= st-dirty 1)
+        (setq dirty (logior dirty +present-dyn-stencil+) emitted (+ emitted 1))))
     (when (or (= dv 0) (/= (pr-dyn-bc-r p) bcrb) (/= (pr-dyn-bc-g p) bcgb)
               (/= (pr-dyn-bc-b p) bcbb) (/= (pr-dyn-bc-a p) bcab))
       (vk-emit-blend-constants a cb bcr bcg bcb bca)
-      (setf (pr-dyn-bc-r p) bcrb (pr-dyn-bc-g p) bcgb (pr-dyn-bc-b p) bcbb (pr-dyn-bc-a p) bcab))
-    (setf (pr-dyn-valid p) 1))
-  nil)
+      (setf (pr-dyn-bc-r p) bcrb (pr-dyn-bc-g p) bcgb (pr-dyn-bc-b p) bcbb (pr-dyn-bc-a p) bcab)
+      (setq dirty (logior dirty +present-dyn-blend+) emitted (+ emitted 1)))
+    (setf (pr-dyn-valid p) 1
+          (pr-dyn-draws p) (+ (pr-dyn-draws p) 1)
+          (pr-dyn-emitted p) (+ (pr-dyn-emitted p) emitted)
+          (pr-dyn-skipped p) (+ (pr-dyn-skipped p) (- 6 emitted)))
+    dirty))
 
 (defhost host-vkp-bind-vertex-buffer ((command-buffer u64) (binding u32) (buffer u64) (offset u64) (size u64)) nil
   (present-ref-trace "bind-vertex-buffer" binding buffer offset size)

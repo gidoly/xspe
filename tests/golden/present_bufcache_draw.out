@@ -1,0 +1,51 @@
+ok stage miss allocates
+ok stage hit returns identical offset
+ok stage hit does not advance upload cursor
+ok stage hit skips guest copy
+ok stage hit counter incremented
+ok bufcache active count
+ok second buffer staged
+ok two active entries
+ok non-overlapping write keeps both active
+ok high-address clamp keeps low entries
+ok overlapping write invalidates only first entry
+ok invalidated counter incremented
+ok unaffected second buffer still hits
+ok second buffer hit did zero copies
+ok invalidated first buffer re-staged
+ok invalidated first buffer copied once
+ok upload epoch change triggers re-stage
+ok upload epoch change copied once
+ok stage-vertices draw 1
+ok stage-vertices draw 1 copied 2
+ok stage-vertices draw 2
+ok stage-vertices draw 2 copied 0
+ok stage-vertices vb0 buffer eq
+ok stage-vertices vb0 offset eq
+ok stage-vertices vb1 buffer eq
+ok stage-vertices vb1 offset eq
+ok cbuf draw 1 ok
+ok cbuf intra-draw dedup saved 1 copy
+ok cbuf dedup counter
+ok cbuf draw 2 ok
+ok cbuf draw 2 reuses offset
+ok cbuf draw 2 zero upload growth
+ok cbuf draw 2 zero guest copies
+ok cbuf continuation hit counter
+ok cbuf non-overlapping write keeps valid
+ok cbuf overlapping write invalidates
+ok cbuf invalidated counter
+ok cbuf draw 3 ok after invalidate
+ok cbuf draw 3 allocated fresh offset
+ok cbuf draw 3 copied 2 unique banks
+ok dyn first draw emits all 6 groups
+ok dyn identical draw emits 0 groups
+ok dyn scissor-only change emits +present-dyn-sc+
+ok dyn blend-only change emits +present-dyn-blend+
+ok dyn depth+raster change emits depth|raster
+ok dyn total draws
+ok dyn total emitted groups
+ok dyn total skipped groups
+ok dyn after cb-invalidate emits all 6 groups
+bufcache_draw tests passed
+[exit 0]
