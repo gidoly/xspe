@@ -91,6 +91,15 @@
         ((or (= off #x34) (= off #x9B8))
          (dev-store m off v mask)
          (setf (tmc-ptc-flushes m) (wrap 32 (+ (tmc-ptc-flushes m) 1))))
+        ;; Security carveouts: REG_CTRL bit 0 (WRITE_ACCESS_DISABLED) is sticky-1 until reset (UNVERIFIED).
+        ((or (= off #x648) (= off #x64C) (= off #x650))
+         (unless (logbitp 0 (dev-reg m #x650)) (dev-store m off v mask)))
+        ((or (= off #x65C) (= off #x660) (= off #x664))
+         (unless (logbitp 0 (dev-reg m #x664)) (dev-store m off v mask)))
+        ((or (= off #x670) (= off #x674) (= off #x678))
+         (unless (logbitp 0 (dev-reg m #x678)) (dev-store m off v mask)))
+        ((or (= off #x9A0) (= off #x9A4) (= off #x9A8))
+         (unless (logbitp 0 (dev-reg m #x9A8)) (dev-store m off v mask)))
         (t (dev-store m off v mask)))
   nil)
 
