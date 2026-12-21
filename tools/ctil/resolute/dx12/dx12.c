@@ -36,6 +36,8 @@ DX12_CASSERT(res_flag_simul,
 		     (unsigned)D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS);
 
 ID3D12Device *CTIL_N(dx12_device) = NULL;
+ID3D12PipelineLibrary *CTIL_N(dx12_pso_lib) = NULL;
+int CTIL_N(dx12_pso_lib_dirty) = 0;
 
 static ID3D12Debug *g_debug = NULL;
 static ID3D12InfoQueue *g_info_queue = NULL;
@@ -1167,6 +1169,58 @@ uint64_t CTIL_N(host_dx12_create_root_signature)(uint64_t device, uint64_t p_des
 	return SUCCEEDED(hr) ? (uint64_t)(uintptr_t)rs : 0;
 }
 
+static uint64_t dx12_fnv1a(uint64_t h, const void *data, size_t n)
+{
+	const uint8_t *p = (const uint8_t *)data;
+	size_t i;
+	for (i = 0; i < n; i++)
+		h = (h ^ (uint64_t)p[i]) * 0x100000001B3ull;
+	return h;
+}
+
+static void dx12_pso_key_from_desc(const D3D12_GRAPHICS_PIPELINE_STATE_DESC *d, wchar_t out[24])
+{
+	uint64_t h = 0xCBF29CE484222325ull;
+	uint32_t i;
+	char buf[24];
+	int len;
+	h = dx12_fnv1a(h, &d->BlendState, sizeof d->BlendState);
+	h = dx12_fnv1a(h, &d->SampleMask, sizeof d->SampleMask);
+	h = dx12_fnv1a(h, &d->RasterizerState, sizeof d->RasterizerState);
+	h = dx12_fnv1a(h, &d->DepthStencilState, sizeof d->DepthStencilState);
+	h = dx12_fnv1a(h, &d->PrimitiveTopologyType, sizeof d->PrimitiveTopologyType);
+	h = dx12_fnv1a(h, &d->NumRenderTargets, sizeof d->NumRenderTargets);
+	h = dx12_fnv1a(h, d->RTVFormats, sizeof d->RTVFormats);
+	h = dx12_fnv1a(h, &d->DSVFormat, sizeof d->DSVFormat);
+	h = dx12_fnv1a(h, &d->SampleDesc, sizeof d->SampleDesc);
+	h = dx12_fnv1a(h, &d->InputLayout.NumElements, sizeof d->InputLayout.NumElements);
+	for (i = 0; i < d->InputLayout.NumElements; i++) {
+		const D3D12_INPUT_ELEMENT_DESC *el = &d->InputLayout.pInputElementDescs[i];
+		if (el->SemanticName)
+			h = dx12_fnv1a(h, el->SemanticName, strlen(el->SemanticName) + 1);
+		h = dx12_fnv1a(h, &el->SemanticIndex, sizeof el->SemanticIndex);
+		h = dx12_fnv1a(h, &el->Format, sizeof el->Format);
+		h = dx12_fnv1a(h, &el->InputSlot, sizeof el->InputSlot);
+		h = dx12_fnv1a(h, &el->AlignedByteOffset, sizeof el->AlignedByteOffset);
+		h = dx12_fnv1a(h, &el->InputSlotClass, sizeof el->InputSlotClass);
+		h = dx12_fnv1a(h, &el->InstanceDataStepRate, sizeof el->InstanceDataStepRate);
+	}
+	h = dx12_fnv1a(h, &d->VS.BytecodeLength, sizeof d->VS.BytecodeLength);
+	if (d->VS.pShaderBytecode && d->VS.BytecodeLength > 0)
+		h = dx12_fnv1a(h, d->VS.pShaderBytecode, (size_t)d->VS.BytecodeLength);
+	h = dx12_fnv1a(h, &d->PS.BytecodeLength, sizeof d->PS.BytecodeLength);
+	if (d->PS.pShaderBytecode && d->PS.BytecodeLength > 0)
+		h = dx12_fnv1a(h, d->PS.pShaderBytecode, (size_t)d->PS.BytecodeLength);
+	len = snprintf(buf, sizeof buf, "g%016llx", (unsigned long long)h);
+	if (len < 0)
+		len = 0;
+	if (len > 23)
+		len = 23;
+	for (i = 0; i < (uint32_t)len; i++)
+		out[i] = (wchar_t)(unsigned char)buf[i];
+	out[len] = L'\0';
+}
+
 uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint64_t p_desc)
 {
 	ID3D12Device *dev = (ID3D12Device *)(uintptr_t)device;
@@ -1274,7 +1328,24 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 	pso_desc.SampleDesc.Count = d->sample_count ? d->sample_count : 1u;
 	pso_desc.SampleDesc.Quality = 0;
 
-	hr = ID3D12Device_CreateGraphicsPipelineState(dev, &pso_desc, &IID_ID3D12PipelineState, (void **)&pso);
+	{
+		ID3D12PipelineLibrary *lib = (dev == CTIL_N(dx12_device)) ? CTIL_N(dx12_pso_lib) : NULL;
+		wchar_t pso_key[24];
+		hr = E_FAIL;
+		if (lib) {
+			dx12_pso_key_from_desc(&pso_desc, pso_key);
+			hr = ID3D12PipelineLibrary_LoadGraphicsPipeline(
+				lib, pso_key, &pso_desc, &IID_ID3D12PipelineState, (void **)&pso);
+		}
+		if (FAILED(hr) || !pso) {
+			hr = ID3D12Device_CreateGraphicsPipelineState(
+				dev, &pso_desc, &IID_ID3D12PipelineState, (void **)&pso);
+			if (lib && SUCCEEDED(hr) && pso) {
+				if (SUCCEEDED(ID3D12PipelineLibrary_StorePipeline(lib, pso_key, pso)))
+					CTIL_N(dx12_pso_lib_dirty) = 1;
+			}
+		}
+	}
 	free(owned_vs);
 	free(owned_ps);
 	CTIL_N(dx12_poll_debug_messages)("CreateGraphicsPipelineState");

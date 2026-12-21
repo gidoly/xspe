@@ -112,6 +112,10 @@ static struct {
 	IDXGIAdapter1 *adapter;
 	char adapter_name[256];
 	ID3D12Device *dev;
+	ID3D12Device1 *dev1;
+	ID3D12PipelineLibrary *pso_lib;
+	uint64_t pso_lib_key_lo;
+	uint64_t pso_lib_key_hi;
 	ID3D12CommandQueue *queue;
 	ID3D12CommandAllocator *alloc[DX12P_IN_FLIGHT];
 	ID3D12GraphicsCommandList *cl;
@@ -838,6 +842,126 @@ static DXGI_FORMAT compatible_swapchain_format(DXGI_FORMAT fmt)
 }
 #endif
 
+#define DX12P_PSO_LIB_MAX_BYTES (32u << 20) /* 32 MiB cap for persisted ID3D12PipelineLibrary blobs */
+
+static uint64_t pso_lib_fnv1a(uint64_t h, const uint8_t *data, size_t n)
+{
+	size_t i;
+	for (i = 0; i < n; i++)
+		h = (h ^ (uint64_t)data[i]) * 0x100000001B3ull;
+	return h;
+}
+
+static void pso_lib_put_u32(uint8_t *p, uint32_t v)
+{
+	p[0] = (uint8_t)(v & 0xFFu);
+	p[1] = (uint8_t)((v >> 8) & 0xFFu);
+	p[2] = (uint8_t)((v >> 16) & 0xFFu);
+	p[3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+/* deterministic 128-bit blobcache key for this adapter's ID3D12PipelineLibrary:
+ * FNV-1a over domain tag "dx12-pso-v1" and VendorId/DeviceId/SubSysId/Revision. */
+static void pso_lib_key(const DXGI_ADAPTER_DESC1 *desc, uint64_t *lo, uint64_t *hi)
+{
+	static const uint8_t tag[11] = { 'd', 'x', '1', '2', '-', 'p', 's', 'o', '-', 'v', '1' };
+	static const uint8_t tag_lo[2] = { 'l', 'o' };
+	static const uint8_t tag_hi[2] = { 'h', 'i' };
+	uint8_t buf[16];
+	pso_lib_put_u32(buf + 0, (uint32_t)desc->VendorId);
+	pso_lib_put_u32(buf + 4, (uint32_t)desc->DeviceId);
+	pso_lib_put_u32(buf + 8, (uint32_t)desc->SubSysId);
+	pso_lib_put_u32(buf + 12, (uint32_t)desc->Revision);
+	*lo = pso_lib_fnv1a(pso_lib_fnv1a(pso_lib_fnv1a(0xCBF29CE484222325ull, tag, sizeof tag),
+					  tag_lo, sizeof tag_lo),
+			    buf, sizeof buf);
+	*hi = pso_lib_fnv1a(pso_lib_fnv1a(pso_lib_fnv1a(0x84222325CBF29CE4ull, tag, sizeof tag),
+					  tag_hi, sizeof tag_hi),
+			    buf, sizeof buf);
+}
+
+static void pso_lib_open(void)
+{
+	DXGI_ADAPTER_DESC1 desc;
+	uint8_t *buf = NULL;
+	uint32_t cap = DX12P_PSO_LIB_MAX_BYTES;
+	int32_t got = 0;
+	HRESULT hr;
+
+	P.dev1 = NULL;
+	P.pso_lib = NULL;
+	CTIL_N(dx12_pso_lib) = NULL;
+	CTIL_N(dx12_pso_lib_dirty) = 0;
+
+	if (!P.dev || !P.adapter)
+		return;
+	if (FAILED(IDXGIAdapter1_GetDesc1(P.adapter, &desc)))
+		return;
+	hr = ID3D12Device_QueryInterface(P.dev, &IID_ID3D12Device1, (void **)&P.dev1);
+	if (FAILED(hr) || !P.dev1) {
+		P.dev1 = NULL;
+		return;
+	}
+
+	pso_lib_key(&desc, &P.pso_lib_key_lo, &P.pso_lib_key_hi);
+	while (cap >= (2u << 20)) {
+		buf = (uint8_t *)malloc(cap);
+		if (buf)
+			break;
+		cap >>= 1;
+	}
+	if (buf) {
+		got = CTIL_N(host_blobcache_get)(P.pso_lib_key_lo, P.pso_lib_key_hi, buf, cap);
+		if (got <= 0)
+			got = 0;
+	}
+
+	hr = E_FAIL;
+	if (got > 0)
+		hr = ID3D12Device1_CreatePipelineLibrary(
+			P.dev1, buf, (SIZE_T)got, &IID_ID3D12PipelineLibrary, (void **)&P.pso_lib);
+	if (FAILED(hr) || !P.pso_lib) {
+		P.pso_lib = NULL;
+		hr = ID3D12Device1_CreatePipelineLibrary(
+			P.dev1, NULL, 0, &IID_ID3D12PipelineLibrary, (void **)&P.pso_lib);
+	}
+	free(buf);
+
+	if (SUCCEEDED(hr) && P.pso_lib) {
+		CTIL_N(dx12_pso_lib) = P.pso_lib;
+	} else {
+		P.pso_lib = NULL;
+		ID3D12Device1_Release(P.dev1);
+		P.dev1 = NULL;
+	}
+}
+
+static void pso_lib_close(void)
+{
+	if (P.pso_lib) {
+		if (CTIL_N(dx12_pso_lib_dirty)) {
+			SIZE_T sz = ID3D12PipelineLibrary_GetSerializedSize(P.pso_lib);
+			if (sz > 0 && sz <= DX12P_PSO_LIB_MAX_BYTES) {
+				uint8_t *buf = (uint8_t *)malloc(sz);
+				if (buf) {
+					if (SUCCEEDED(ID3D12PipelineLibrary_Serialize(P.pso_lib, buf, sz)))
+						CTIL_N(host_blobcache_put)(P.pso_lib_key_lo, P.pso_lib_key_hi,
+									   buf, (uint32_t)sz);
+					free(buf);
+				}
+			}
+		}
+		ID3D12PipelineLibrary_Release(P.pso_lib);
+		P.pso_lib = NULL;
+	}
+	CTIL_N(dx12_pso_lib) = NULL;
+	CTIL_N(dx12_pso_lib_dirty) = 0;
+	if (P.dev1) {
+		ID3D12Device1_Release(P.dev1);
+		P.dev1 = NULL;
+	}
+}
+
 int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 {
 	D3D12_COMMAND_QUEUE_DESC qd;
@@ -908,6 +1032,7 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 		CTIL_N(host_dx12p_close)();
 		return -1;
 	}
+	pso_lib_open();
 	fprintf(stderr, CTIL_NAME ": D3D12 adapter \"%s\" (debug layer: %s)\n", P.adapter_name,
 		CTIL_N(host_dx12_debug_active)() ? "active" : "off");
 
@@ -1172,6 +1297,7 @@ void CTIL_N(host_dx12p_close)(void)
 		ID3D12CommandQueue_Release(P.queue);
 		P.queue = NULL;
 	}
+	pso_lib_close();
 	CTIL_N(dx12_detach_info_queue)();
 	if (P.dev) {
 		ID3D12Device_Release(P.dev);

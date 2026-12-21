@@ -27,6 +27,11 @@
 #include "dx12.h"
 
 extern ID3D12Device *CTIL_N(dx12_device);
+extern ID3D12PipelineLibrary *CTIL_N(dx12_pso_lib);
+extern int CTIL_N(dx12_pso_lib_dirty);
+
+extern int32_t CTIL_N(host_blobcache_get)(uint64_t key_lo, uint64_t key_hi, uint8_t *dst, uint32_t cap);
+extern int32_t CTIL_N(host_blobcache_put)(uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len);
 
 int CTIL_N(dx12_enable_debug_layer)(void);
 int CTIL_N(dx12_attach_info_queue)(ID3D12Device *dev);
