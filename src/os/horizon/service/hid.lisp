@@ -226,7 +226,7 @@
          (type (signed-byte 32) *hid-npad-rev* *hid-touch-res-w* *hid-touch-res-h*)
          (type (unsigned-byte 64) *hid-capture-buttons* *hid-gc-erm-cmd* *hid-nmouse-btn-l* *hid-nmouse-btn-r*)
          (type (unsigned-byte 8) *hid-lr-assign* *hid-center-clamp* *hid-vib-permitted* *hid-vib-perm-sess*)
-         (type (simple-array (unsigned-byte 32) (16)) *hid-six-fusion-p0* *hid-six-fusion-p1*
+         (type (simple-array (unsigned-byte 32) (20)) *hid-six-fusion-p0* *hid-six-fusion-p1*
                *hid-six-accel-p0* *hid-six-accel-p1* *hid-six-play-mode* *hid-six-drift-mode*))
 (defparameter *hid-active-mask* 0)
 (defparameter *hid-kbd-lock-events* 0)
@@ -249,19 +249,19 @@
 (defparameter *hid-nmouse-btn-l* 0)
 (defparameter *hid-nmouse-btn-r* 0)
 (defparameter *hid-nmouse-src-types* 0)
-(defparameter *hid-six-fusion-p0* (make-array 16 :element-type '(unsigned-byte 32) :initial-element #x3CF5C28F))
-(defparameter *hid-six-fusion-p1* (make-array 16 :element-type '(unsigned-byte 32) :initial-element #x3ECCCCCD))
-(defparameter *hid-six-accel-p0* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *hid-six-accel-p1* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *hid-six-play-mode* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *hid-six-drift-mode* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hid-six-fusion-p0* (make-array 20 :element-type '(unsigned-byte 32) :initial-element #x3CF5C28F))
+(defparameter *hid-six-fusion-p1* (make-array 20 :element-type '(unsigned-byte 32) :initial-element #x3ECCCCCD))
+(defparameter *hid-six-accel-p0* (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hid-six-accel-p1* (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hid-six-play-mode* (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hid-six-drift-mode* (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0))
 
 (defun hid-six-slot (handle)
-  "slot 0..15 for a SixAxisSensorHandle"
+  "slot 0..19 for a SixAxisSensorHandle, or 20 for an invalid handle"
   (declare (type (unsigned-byte 32) handle))
   (let ((e (hid-entry (ldb (byte 8 8) handle))))
     (declare (type (unsigned-byte 32) e))
-    (if (>= e hid-entries) 0 (logand (+ (* e 2) (ldb (byte 1 16) handle)) 15))))
+    (if (>= e hid-entries) 20 (+ (* e 2) (ldb (byte 1 16) handle)))))
 
 (defun hid-entry (id)
   "the entry of Npad id ID: No1 to No8 0 to 7, Handheld 8, Other 9; HID-ENTRIES for none"
@@ -1016,7 +1016,7 @@
         *hid-six-active* 0 *hid-six-running* 0 *hid-six-fusion* #xFFFFFFFF *hid-seven-strength* #x3F000000
         *hid-touch-res-w* 1280 *hid-touch-res-h* 720 *hid-touch-cfg* 0
         *hid-nmouse-btn-l* 0 *hid-nmouse-btn-r* 0 *hid-nmouse-src-types* 0)
-  (dotimes (i 16)
+  (dotimes (i 20)
     (setf (aref *hid-six-fusion-p0* i) #x3CF5C28F (aref *hid-six-fusion-p1* i) #x3ECCCCCD
           (aref *hid-six-accel-p0* i) 0 (aref *hid-six-accel-p1* i) 0
           (aref *hid-six-play-mode* i) 0 (aref *hid-six-drift-mode* i) 0))
@@ -1082,7 +1082,7 @@
 (defun hid-vibrate (handle value)
   "the VibrationValue at guest address VALUE for HANDLE's player and motor, plus peak hold ([SCARLETNX] 1657fde82)"
   (declare (type (unsigned-byte 32) handle) (type (unsigned-byte 64) value))
-  (when (/= (hid-handle-device handle) 0)
+  (when (and (/= *hid-vib-permitted* 0) (/= (hid-handle-device handle) 0))
     (let* ((p *hid-dev-p*) (m *hid-dev-m*)
            (base (* (+ (* p 2) m) 4))
            (mi (+ (* p 2) m))
@@ -1236,30 +1236,43 @@
 
 (defipc-command "nn::hid::IHidServer" 66 "StartSixAxisSensor"
   :args ((handle "nn::hid::SixAxisSensorHandle") (aruid aruid))
-  (setq *hid-six-running* (logior *hid-six-running* (ash 1 (hid-six-slot handle)))) rc-ok)
+  (let ((s (hid-six-slot handle)))
+    (declare (type (unsigned-byte 32) s))
+    (when (< s 20) (setq *hid-six-running* (logior *hid-six-running* (ash 1 s)))))
+  rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 67 "StopSixAxisSensor"
   :args ((handle "nn::hid::SixAxisSensorHandle") (aruid aruid))
-  (setq *hid-six-running* (logand *hid-six-running* (lognot (ash 1 (hid-six-slot handle))))) rc-ok)
+  (let ((s (hid-six-slot handle)))
+    (declare (type (unsigned-byte 32) s))
+    (when (< s 20) (setq *hid-six-running* (logand *hid-six-running* (lognot (ash 1 s))))))
+  rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 68 "IsSixAxisSensorFusionEnabled"
   :args ((handle "nn::hid::SixAxisSensorHandle") (aruid aruid))
   :outs ((enabled b8))
-  (setq enabled (if (logbitp (hid-six-slot handle) *hid-six-fusion*) 1 0)) rc-ok)
+  (let ((s (hid-six-slot handle)))
+    (declare (type (unsigned-byte 32) s))
+    (setq enabled (if (and (< s 20) (logbitp s *hid-six-fusion*)) 1 0)))
+  rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 69 "EnableSixAxisSensorFusion"
   :args ((enabled b8) (handle "nn::hid::SixAxisSensorHandle") (aruid aruid))
-  (let ((bit (ash 1 (hid-six-slot handle))))
-    (declare (type (unsigned-byte 32) bit))
-    (setq *hid-six-fusion* (if (/= enabled 0) (logior *hid-six-fusion* bit) (logand *hid-six-fusion* (lognot bit)))))
+  (let ((s (hid-six-slot handle)))
+    (declare (type (unsigned-byte 32) s))
+    (when (< s 20)
+      (let ((bit (ash 1 s)))
+        (declare (type (unsigned-byte 32) bit))
+        (setq *hid-six-fusion* (if (/= enabled 0) (logior *hid-six-fusion* bit) (logand *hid-six-fusion* (lognot bit)))))))
   rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 70 "SetSixAxisSensorFusionParameters"
   :args ((handle "nn::hid::SixAxisSensorHandle") (parameters "nn::hid::SixAxisSensorFusionParameters") (aruid aruid))
   (let ((s (hid-six-slot handle)))
     (declare (type (unsigned-byte 32) s))
-    (setf (aref *hid-six-fusion-p0* s) (wr32 parameters)
-          (aref *hid-six-fusion-p1* s) (wr32 (+ parameters 4))))
+    (when (< s 20)
+      (setf (aref *hid-six-fusion-p0* s) (wr32 parameters)
+            (aref *hid-six-fusion-p1* s) (wr32 (+ parameters 4)))))
   rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 71 "GetSixAxisSensorFusionParameters"
@@ -1267,24 +1280,27 @@
   :outs ((parameters "nn::hid::SixAxisSensorFusionParameters"))
   (let ((s (hid-six-slot handle)))
     (declare (type (unsigned-byte 32) s))
-    (out-put parameters 4 (aref *hid-six-fusion-p0* s))
-    (out-put (+ parameters 4) 4 (aref *hid-six-fusion-p1* s)))
+    (when (< s 20)
+      (out-put parameters 4 (aref *hid-six-fusion-p0* s))
+      (out-put (+ parameters 4) 4 (aref *hid-six-fusion-p1* s))))
   rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 72 "ResetSixAxisSensorFusionParameters"
   :args ((handle "nn::hid::SixAxisSensorHandle") (aruid aruid))
   (let ((s (hid-six-slot handle)))
     (declare (type (unsigned-byte 32) s))
-    (setf (aref *hid-six-fusion-p0* s) #x3CF5C28F
-          (aref *hid-six-fusion-p1* s) #x3ECCCCCD))
+    (when (< s 20)
+      (setf (aref *hid-six-fusion-p0* s) #x3CF5C28F
+            (aref *hid-six-fusion-p1* s) #x3ECCCCCD)))
   rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 73 "SetAccelerometerParameters"
   :args ((handle "nn::hid::SixAxisSensorHandle") (parameters "nn::hid::AccelerometerParameters") (aruid aruid))
   (let ((s (hid-six-slot handle)))
     (declare (type (unsigned-byte 32) s))
-    (setf (aref *hid-six-accel-p0* s) (wr32 parameters)
-          (aref *hid-six-accel-p1* s) (wr32 (+ parameters 4))))
+    (when (< s 20)
+      (setf (aref *hid-six-accel-p0* s) (wr32 parameters)
+            (aref *hid-six-accel-p1* s) (wr32 (+ parameters 4)))))
   rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 74 "GetAccelerometerParameters"
@@ -1292,42 +1308,62 @@
   :outs ((parameters "nn::hid::AccelerometerParameters"))
   (let ((s (hid-six-slot handle)))
     (declare (type (unsigned-byte 32) s))
-    (out-put parameters 4 (aref *hid-six-accel-p0* s))
-    (out-put (+ parameters 4) 4 (aref *hid-six-accel-p1* s)))
+    (when (< s 20)
+      (out-put parameters 4 (aref *hid-six-accel-p0* s))
+      (out-put (+ parameters 4) 4 (aref *hid-six-accel-p1* s))))
   rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 75 "ResetAccelerometerParameters"
   :args ((handle "nn::hid::SixAxisSensorHandle") (aruid aruid))
   (let ((s (hid-six-slot handle)))
     (declare (type (unsigned-byte 32) s))
-    (setf (aref *hid-six-accel-p0* s) 0 (aref *hid-six-accel-p1* s) 0))
+    (when (< s 20)
+      (setf (aref *hid-six-accel-p0* s) 0 (aref *hid-six-accel-p1* s) 0)))
   rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 76 "SetAccelerometerPlayMode"
   :args ((handle "nn::hid::SixAxisSensorHandle") (mode u32) (aruid aruid))
-  (setf (aref *hid-six-play-mode* (hid-six-slot handle)) mode) rc-ok)
+  (let ((s (hid-six-slot handle)))
+    (declare (type (unsigned-byte 32) s))
+    (when (< s 20) (setf (aref *hid-six-play-mode* s) mode)))
+  rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 77 "GetAccelerometerPlayMode"
   :args ((handle "nn::hid::SixAxisSensorHandle") (aruid aruid))
   :outs ((mode u32))
-  (setq mode (aref *hid-six-play-mode* (hid-six-slot handle))) rc-ok)
+  (let ((s (hid-six-slot handle)))
+    (declare (type (unsigned-byte 32) s))
+    (setq mode (if (< s 20) (aref *hid-six-play-mode* s) 0)))
+  rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 78 "ResetAccelerometerPlayMode"
   :args ((handle "nn::hid::SixAxisSensorHandle") (aruid aruid))
-  (setf (aref *hid-six-play-mode* (hid-six-slot handle)) 0) rc-ok)
+  (let ((s (hid-six-slot handle)))
+    (declare (type (unsigned-byte 32) s))
+    (when (< s 20) (setf (aref *hid-six-play-mode* s) 0)))
+  rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 79 "SetGyroscopeZeroDriftMode"
   :args ((handle "nn::hid::SixAxisSensorHandle") (mode u32) (aruid aruid))
-  (setf (aref *hid-six-drift-mode* (hid-six-slot handle)) mode) rc-ok)
+  (let ((s (hid-six-slot handle)))
+    (declare (type (unsigned-byte 32) s))
+    (when (< s 20) (setf (aref *hid-six-drift-mode* s) mode)))
+  rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 80 "GetGyroscopeZeroDriftMode"
   :args ((handle "nn::hid::SixAxisSensorHandle") (aruid aruid))
   :outs ((mode u32))
-  (setq mode (aref *hid-six-drift-mode* (hid-six-slot handle))) rc-ok)
+  (let ((s (hid-six-slot handle)))
+    (declare (type (unsigned-byte 32) s))
+    (setq mode (if (< s 20) (aref *hid-six-drift-mode* s) 0)))
+  rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 81 "ResetGyroscopeZeroDriftMode"
   :args ((handle "nn::hid::SixAxisSensorHandle") (aruid aruid))
-  (setf (aref *hid-six-drift-mode* (hid-six-slot handle)) 0) rc-ok)
+  (let ((s (hid-six-slot handle)))
+    (declare (type (unsigned-byte 32) s))
+    (when (< s 20) (setf (aref *hid-six-drift-mode* s) 0)))
+  rc-ok)
 
 (defipc-command "nn::hid::IHidServer" 82 "IsSixAxisSensorAtRest"
   :args ((handle "nn::hid::SixAxisSensorHandle") (aruid aruid))
@@ -1411,25 +1447,35 @@
 
 (defipc-command "nn::hid::IHidServer" 122 "SetNpadJoyAssignmentModeSingleByDefault"
   :args ((id "nn::hid::NpadIdType") (aruid aruid))
-  (hid-assign-single (hid-entry id) 0) (hid-layout) rc-ok)
+  (let ((e (hid-entry id)))
+    (declare (type (unsigned-byte 32) e))
+    (if (>= e hid-entries)
+        rc-hid-invalid-npad-id
+        (progn (hid-assign-single e 0) (hid-layout) rc-ok))))
 
 (defipc-command "nn::hid::IHidServer" 123 "SetNpadJoyAssignmentModeSingle"
   :args ((id "nn::hid::NpadIdType") (aruid aruid) (type "nn::hid::NpadJoyDeviceType"))
-  (hid-assign-single (hid-entry id) (if (= type 1) 1 0)) (hid-layout) rc-ok)
+  (let ((e (hid-entry id)))
+    (declare (type (unsigned-byte 32) e))
+    (if (>= e hid-entries)
+        rc-hid-invalid-npad-id
+        (progn (hid-assign-single e (if (= type 1) 1 0)) (hid-layout) rc-ok))))
 
 (defipc-command "nn::hid::IHidServer" 124 "SetNpadJoyAssignmentModeDual"
   :args ((id "nn::hid::NpadIdType") (aruid aruid))
   (let ((e (hid-entry id)))
     (declare (type (unsigned-byte 32) e))
-    (hid-sources)
-    (when (< e hid-entries)
-      (let ((sk (aref *hid-src-kind* e))
-            (p (aref *hid-src-p* e)))
-        (declare (type (unsigned-byte 8) sk p))
-        (when (or (= sk hid-src-left-half) (= sk hid-src-right-half))
-          (setf (aref *hid-split* p) 0)))))
-  (hid-layout)
-  rc-ok)
+    (if (>= e hid-entries)
+        rc-hid-invalid-npad-id
+        (progn
+          (hid-sources)
+          (let ((sk (aref *hid-src-kind* e))
+                (p (aref *hid-src-p* e)))
+            (declare (type (unsigned-byte 8) sk p))
+            (when (or (= sk hid-src-left-half) (= sk hid-src-right-half))
+              (setf (aref *hid-split* p) 0)))
+          (hid-layout)
+          rc-ok))))
 
 (defun hid-unpair (p)
   (declare (type (unsigned-byte 32) p))
@@ -1590,7 +1636,7 @@
 
 (defipc-command "nn::hid::IHidServer" 212 "SendVibrationValueInBool"
   :args ((value b8) (handle "nn::hid::VibrationDeviceHandle") (aruid aruid))
-  (when (/= (hid-handle-device handle) 0)
+  (when (and (/= *hid-vib-permitted* 0) (/= (hid-handle-device handle) 0))
     (let ((base (* (+ (* *hid-dev-p* 2) *hid-dev-m*) 4))
           (amp (if (/= value 0) #x3F800000 0)))
       (declare (type (unsigned-byte 32) base amp))

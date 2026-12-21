@@ -320,7 +320,13 @@
     (if (or (= state-event 0) (= other-event 0)) rc-out-of-handles rc-ok)))
 
 (defipc-command "nn::nifm::detail::IRequest" 3 "Cancel"
-  (setf (aref *nifm-state* (aref *obj-data* self)) nifm-req-invalid) rc-ok)
+  (let ((s (aref *obj-data* self)))
+    (declare (type (unsigned-byte 32) s))
+    (when (/= (aref *nifm-state* s) nifm-req-invalid)
+      (setf (aref *nifm-state* s) nifm-req-invalid)
+      (when (/= (aref *nifm-ev* (* 2 s)) event-max)
+        (event-signal (aref *nifm-ev* (* 2 s)))))
+    rc-ok))
 
 ;; the host is connected already, so it is accepted at once; offline it is refused at once. The state event
 ;; says so either way

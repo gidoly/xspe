@@ -329,6 +329,16 @@ nim Cmd157: 0 handles 840003 848004
 nim:shp ReqRegNotifToken: 0 handles 850003 858004
 ok: nim persistent events
 ok: fsp/fs rw edge cases
+sm GetServiceHandle hid: 0
+hid edge StartSixAxisSensor handheld: 0
+hid edge EnableSixAxisSensorFusion handheld off: 0
+hid edge StopSixAxisSensor handheld: 0
+hid edge EnableSixAxisSensorFusion handheld on: 0
+hid edge PermitVibration 0: 0
+hid edge PermitVibration 1: 0
+hid edge SetNpadJoyAssignmentModeDual invalid: 1589CA
+nifm edge IRequest Cancel: 0
+ok: hid/audio/nifm edge cases
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown
