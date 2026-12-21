@@ -45,7 +45,8 @@
 (defconstant ev-aram 2)                ; an ARAM DMA ends (dsp.lisp)
 (defconstant ev-ai 3)                  ; the AI's sample counter reaches AIIT (ai.lisp)
 (defconstant ev-aid 4)                 ; an audio DMA block completes (dsp.lisp)
-(define-event-slots ev-count 5 run-event)
+(defconstant ev-dsp-mail 5)            ; deferred DSP->CPU mail / DSPINT delivery (dsp.lisp)
+(define-event-slots ev-count 6 run-event)
 
 ;;; ---- the time base and the decrementer --------------------------------------------------------
 

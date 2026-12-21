@@ -15,6 +15,7 @@
   (w16 #x0C005000 (logand (ash m -16) #xFFFF))
   (w16 #x0C005002 (logand m #xFFFF)))
 (defun pi-bit (b) (ldb (byte 1 b) (r32 #x0C003000)))
+(defun pass (cycles) (setq *now* (+ *now* cycles)) (run-events))
 (defun rd-cp32 (lo) (logior (ash (r16 (+ lo 2)) 16) (r16 lo)))
 
 (gc-reset)
@@ -57,8 +58,8 @@
     (format t "gba: kind=~D boot=~4,'0X~4,'0X reply=~4,'0X~4,'0X dsp=~D kind2=~D~%"
             k1 bh bl rh rl gdsp k2)))
 
-;; 2b. INIT loader boots Zelda/JAudio ucode -> #xDCD10000 followed by ready mail (#x88881111 or #xF3551111),
-;;     and popping #xDCD10000 re-raises DSPINT for the queued ready mail
+;; 2b. INIT loader boots Zelda/JAudio ucode -> #xDCD10000; ready mail (#x88881111 or #xF3551111)
+;;     stays hidden until #xDCD10000 is popped and ev-dsp-mail fires 4000 cycles later
 (gc-write8 #x00040010 #x88) (gc-write8 #x00040011 #x88)
 (w16 #x0C00500A #x0180)
 (send-mail #x80F3A001) (send-mail #x00040000)
@@ -68,21 +69,27 @@
 (send-mail #x80F3D001) (send-mail #x00000010)
 (let ((k1 *dsp-ucode-kind*))
   (w16 #x0C00500A #x0180)
-  (let ((b1h (r16 #x0C005004)) (b1l (r16 #x0C005006)) (d1 (pi-bit 6)))
-    (w16 #x0C00500A #x0180)
-    (let ((r1h (r16 #x0C005004)) (r1l (r16 #x0C005006)) (d1e (pi-bit 6)))
-      (gc-write8 #x00042020 #xF3) (gc-write8 #x00042021 #x55)
-      (send-mail #x80F3A001) (send-mail #x00042000)
-      (send-mail #x80F3A002) (send-mail #x00001CE0)
-      (send-mail #x80F3B002) (send-mail #x00000000)
-      (send-mail #x80F3D001) (send-mail #x00000010)
-      (let ((k2 *dsp-ucode-kind*))
-        (w16 #x0C00500A #x0180)
-        (let ((b2h (r16 #x0C005004)) (b2l (r16 #x0C005006)) (d2 (pi-bit 6)))
+  (let ((b1h (r16 #x0C005004)) (b1l (r16 #x0C005006))
+        (m1 (ldb (byte 1 15) (r16 #x0C005004))) (d1p (pi-bit 6)))
+    (pass 4000)
+    (let ((d1 (pi-bit 6)) (r1h (r16 #x0C005004)) (r1l (r16 #x0C005006)))
+      (w16 #x0C00500A #x0180)
+      (let ((d1e (pi-bit 6)))
+        (gc-write8 #x00042020 #xF3) (gc-write8 #x00042021 #x55)
+        (send-mail #x80F3A001) (send-mail #x00042000)
+        (send-mail #x80F3A002) (send-mail #x00001CE0)
+        (send-mail #x80F3B002) (send-mail #x00000000)
+        (send-mail #x80F3D001) (send-mail #x00000010)
+        (let ((k2 *dsp-ucode-kind*))
           (w16 #x0C00500A #x0180)
-          (let ((r2h (r16 #x0C005004)) (r2l (r16 #x0C005006)) (d2e (pi-bit 6)))
-            (format t "zelda-boot: k1=~D b1=~4,'0X~4,'0X dsp1=~D r1=~4,'0X~4,'0X/~D k2=~D b2=~4,'0X~4,'0X dsp2=~D r2=~4,'0X~4,'0X/~D~%"
-                    k1 b1h b1l d1 r1h r1l d1e k2 b2h b2l d2 r2h r2l d2e)))))))
+          (let ((b2h (r16 #x0C005004)) (b2l (r16 #x0C005006))
+                (m2 (ldb (byte 1 15) (r16 #x0C005004))) (d2p (pi-bit 6)))
+            (pass 4000)
+            (let ((d2 (pi-bit 6)) (r2h (r16 #x0C005004)) (r2l (r16 #x0C005006)))
+              (w16 #x0C00500A #x0180)
+              (let ((d2e (pi-bit 6)))
+                (format t "zelda-boot: k1=~D b1=~4,'0X~4,'0X pre1=~D/~D dsp1=~D r1=~4,'0X~4,'0X/~D k2=~D b2=~4,'0X~4,'0X pre2=~D/~D dsp2=~D r2=~4,'0X~4,'0X/~D~%"
+                        k1 b1h b1l m1 d1p d1 r1h r1l d1e k2 b2h b2l m2 d2p d2 r2h r2l d2e)))))))))
 
 ;; 3. Zelda/JAudio HLE mail sequences: #xF355xxxx, #x8888xxxx, 2-word #x8000xxxx, 4-word ARAM-DMA
 (w16 #x0C00500A #x0180)

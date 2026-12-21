@@ -42,7 +42,7 @@
 (declaim (type (simple-array u32 (16)) *dsp-mail-fifo*)
          (type (simple-array u16 (16)) *dsp-ac-coef*)
          (type gcdsp *dsp*)
-         (type u32 *dsp-cpu-mail* *dsp-mail-latched* *dsp-mails-sent* *dsp-said*
+         (type u32 *dsp-cpu-mail* *dsp-mail-latched* *dsp-pending-mail* *dsp-mails-sent* *dsp-said*
                *dsp-acsa* *dsp-acea* *dsp-acca*)
          (type u16 *dspcr* *ar-info* *ar-mode* *ar-refresh* *aid-control* *aid-left*
                *dsp-out-hi* *dsp-dscr* *dsp-dspa* *dsp-dsmah* *dsp-dsmal* *dsp-dsbl*
@@ -75,6 +75,7 @@
 (defparameter *dsp-mail-count* 0)
 (defparameter *dsp-cpu-mail* 0)        ; the CPU's mailbox
 (defparameter *dsp-mail-latched* 0)     ; last DSP->CPU mail word (low 16 bits read at #x06)
+(defparameter *dsp-pending-mail* 0)     ; deferred DSP->CPU mail word delivered on ev-dsp-mail
 (defparameter *dsp-init-mail* 0)       ; 1: the init microcode's mail waits for HALT clear
 (defparameter *dsp-mail-state* 0)      ; 1: INIT PC; 2: AX cmdlist; 3: INIT param; 4: Zelda ARAM-DMA; 5: Zelda 1-param
 (defparameter *dsp-ucode-kind* 0)      ; 0: unknown/INIT, 1: AX, 2: Zelda/JAudio, 3: CARD, 4: GBA
@@ -107,6 +108,7 @@
   (dotimes (i 16) (setf (aref *dsp-mail-fifo* i) 0))
   (dotimes (i 16) (setf (aref *dsp-ac-coef* i) 0))
   (setq *dsp-cpu-mail* 0 *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0
+        *dsp-pending-mail* 0
         *dsp-init-mail* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0 *dsp-init-slot* 0 *dsp-zelda-left* 0
         *dsp-iram-mm* 0 *dsp-iram-len* 0 *dsp-iram-dst* 0
         *dsp-dram-mm* 0 *dsp-dram-len* 0 *dsp-dram-dst* 0
@@ -120,6 +122,7 @@
         *ar-mm* 0 *ar-ar* 0 *ar-cnt* 0 *aid-start* 0 *aid-control* 0 *aid-left* 0)
   (gcdsp-reset *dsp*)
   (sched-cancel ev-aid)
+  (sched-cancel ev-dsp-mail)
   nil)
 
 (defun aid-rate ()
@@ -162,6 +165,19 @@
   (dsp-update-interrupts)
   nil)
 
+(defun dsp-mail-event ()
+  "deliver deferred DSP->CPU mail or re-raise DSPINT for remaining queued mail"
+  (cond
+    ((/= *dsp-pending-mail* 0)
+     (let ((m *dsp-pending-mail*))
+       (declare (type u32 m))
+       (setq *dsp-pending-mail* 0)
+       (dsp-send-mail m)))
+    ((> *dsp-mail-count* 0)
+     (setq *dspcr* (logior *dspcr* #x80))
+     (dsp-update-interrupts)))
+  nil)
+
 (defun dsp-deliver-init-mail ()
   "the init microcode's mail, once the DSP runs (HALT clear)"
   (when (and (= *dsp-init-mail* 1) (not (logbitp 2 *dspcr*)))
@@ -190,12 +206,13 @@
             *dsp-iram-mm* 0 *dsp-iram-len* 0 *dsp-iram-dst* 0
             *dsp-dram-mm* 0 *dsp-dram-len* 0 *dsp-dram-dst* 0
             *dsp-zelda-mm* 0 *dsp-zelda-ar* 0
-            *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0
+            *dsp-mail-head* 0 *dsp-mail-count* 0 *dsp-mail-latched* 0 *dsp-pending-mail* 0
             *dsp-out-hi* 0 *dsp-dscr* 0 *dsp-dspa* 0 *dsp-dsmah* 0 *dsp-dsmal* 0 *dsp-dsbl* 0
             *dsp-acfmt* 0 *dsp-acsa* 0 *dsp-acea* 0 *dsp-acca* 0
             *dsp-acpds* 0 *dsp-acyn1* 0 *dsp-acyn2* 0)
       (gcdsp-reset *dsp*)
-      (sched-cancel ev-aid))
+      (sched-cancel ev-aid)
+      (sched-cancel ev-dsp-mail))
     (when (or (logbitp 0 v) (and (logbitp 11 old) (not (logbitp 11 v))))
       (setq n (logior n #x400) *dsp-initcode-until* (+ (ppu-timebase) 130))
       (when (= *dsp-lle-active* 0)
@@ -525,9 +542,8 @@
                 (setq *dsp-mail-latched* w
                       *dsp-mail-head* (logand (+ *dsp-mail-head* 1) 15)
                       *dsp-mail-count* (- *dsp-mail-count* 1))
-                (when (> *dsp-mail-count* 0)
-                  (setq *dspcr* (logior *dspcr* #x80))
-                  (dsp-update-interrupts))
+                (when (or (> *dsp-mail-count* 0) (/= *dsp-pending-mail* 0))
+                  (sched-in ev-dsp-mail 4000))
                 (logand w #xFFFF))
               (logand *dsp-mail-latched* #xFFFF)))
     (#x0A (dsp-control-read))
@@ -571,7 +587,7 @@
                        " dram=" (hex *dsp-dram-len* 4))
                   (dsp-send-mail #xDCD10000)
                   (when (= *dsp-ucode-kind* 2)
-                    (dsp-mail-push (dsp-zelda-init-mail)))
+                    (setq *dsp-pending-mail* (dsp-zelda-init-mail)))
                   (setq *dsp-iram-mm* 0 *dsp-iram-len* 0 *dsp-iram-dst* 0
                         *dsp-dram-mm* 0 *dsp-dram-len* 0 *dsp-dram-dst* 0)))
                ((= *dsp-mail-state* 2)

@@ -62,7 +62,8 @@
     (1 (dec-event))
     (2 (aram-dma-event))
     (3 (ai-event))
-    (t (aid-dma-event)))
+    (4 (aid-dma-event))
+    (t (dsp-mail-event)))
   nil)
 
 (defun take-interrupt (cpu)
