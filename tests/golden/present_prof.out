@@ -1,4 +1,4 @@
-disabled: frames=0 finishes=0 uploads=0 bytes=0 dispatches=0 skips1=0 waits=0 wait1=0
+disabled: frames=0 finishes=0 uploads=0 bytes=0 dispatches=0 skips1=0 waits=0 wait1=0 phase0=0 phase-ret=42
 prof: 2 frames (avg 3.00 ms, min 3.00 ms, max 3.00 ms, 0 slow >20ms)
 prof: 2 finishes (2.00 ms) | 2 dispatches in 2 batches (0.00 ms wait, 3 skipped)
 prof: 2 uploads (6144 bytes) | 5 waits (0.00 ms)
@@ -9,6 +9,9 @@ prof:   wait caller 0: 1 (0.00 ms)
 prof:   wait caller 1: 2 (0.00 ms)
 prof:   wait caller 2: 1 (0.00 ms)
 prof:   wait caller 3: 1 (0.00 ms)
-after-report: total=2 win=0 finishes=0 uploads=0 dispatches=0 waits=0
-after-disable: total=2 finishes=0 uploads=0 dispatches=0 skips1=0 waits=0 wait1=0
+prof:   phase 0: 1 (1.00 ms, max 1.00 ms)
+prof:   phase 1: 1 (1.00 ms, max 1.00 ms)
+prof:   phase 2: 2 (2.00 ms, max 1.00 ms)
+after-report: total=2 win=0 finishes=0 uploads=0 dispatches=0 waits=0 phase0=0 phase2=0
+after-disable: total=2 finishes=0 uploads=0 dispatches=0 skips1=0 waits=0 wait1=0 phase2=0 phase-ret=99
 [exit 0]

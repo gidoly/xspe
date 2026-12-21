@@ -266,6 +266,12 @@
 
 ;;; ---- frames, placement, render targets, and passes -----------------------------------------------
 
+(defmacro maybe-prof-phase (phase-id &body body)
+  (let ((wp (and (find-package :lib) (find-symbol "WITH-PROF-PHASE" :lib))))
+    (if wp
+        `(,wp ((logand ,phase-id 15)) ,@body)
+        `(progn ,@body))))
+
 (defun present-frame (p)
   "Begin a Metal 4 command buffer if none is currently recording"
   (declare (type present p))
@@ -274,7 +280,7 @@
            (slice (ash (ash (floor (pr-upload-total p) inf) -8) 8))
            (base (* (pr-slot p) slice))
            (lim (if (= (pr-slot p) (- inf 1)) (pr-upload-total p) (+ base slice))))
-      (setf (pr-cb p) (host-mtlp-frame-begin)
+      (setf (pr-cb p) (maybe-prof-phase 0 (host-mtlp-frame-begin))
             (pr-enc p) 0
             (pr-pipeline p) 0
             (pr-depth-stencil p) 0
@@ -361,7 +367,7 @@
   (present-frame p)
   (present-end-pass p)
   (present-place p)
-  (maybe-prof-finish-void 2 (host-mtlp-frame-end image))
+  (maybe-prof-phase 2 (maybe-prof-finish-void 2 (host-mtlp-frame-end image)))
   (let ((inf (max 1 (pr-in-flight p))))
     (setf (pr-slot p) (mod (+ (pr-slot p) 1) inf)))
   (setf (pr-cb p) 0 (pr-enc p) 0 (pr-pipeline p) 0 (pr-depth-stencil p) 0 (pr-depth-clip p) 0
@@ -375,7 +381,7 @@
   (declare (type present p))
   (present-end-pass p)
   (unless (= (pr-cb p) 0)
-    (maybe-prof-finish-void 2 (host-mtlp-flush))
+    (maybe-prof-phase 2 (maybe-prof-finish-void 2 (host-mtlp-flush)))
     (let ((inf (max 1 (pr-in-flight p))))
       (setf (pr-slot p) (mod (+ (pr-slot p) 1) inf))))
   (setf (pr-cb p) 0 (pr-enc p) 0 (pr-pipeline p) 0 (pr-depth-stencil p) 0 (pr-depth-clip p) 0)

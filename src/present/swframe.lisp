@@ -130,12 +130,18 @@
       (form-p form)
       (t nil))))
 
+(defmacro maybe-prof-phase (phase-id &body body)
+  (let ((wp (and (find-package :lib) (find-symbol "WITH-PROF-PHASE" :lib))))
+    (if wp
+        `(,wp ((logand ,phase-id 15)) ,@body)
+        `(progn ,@body))))
+
 (defun sw-screen-show (w h)
   (declare (type u32 w h))
   (setq *sw-shown-w* w *sw-shown-h* h *sw-frames* (+ *sw-frames* 1))
   (setf (pr-frames *present*) *sw-frames*)
   (when (= *sw-screen* 1)
-    (maybe-prof-finish-void 3 (host-scr-show w h)))
+    (maybe-prof-phase 2 (maybe-prof-finish-void 3 (host-scr-show w h))))
   (maybe-prof-present 0)
   nil)
 

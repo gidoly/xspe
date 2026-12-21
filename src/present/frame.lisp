@@ -254,6 +254,12 @@
       (form-p form)
       (t nil))))
 
+(defmacro maybe-prof-phase (phase-id &body body)
+  (let ((wp (and (find-package :lib) (find-symbol "WITH-PROF-PHASE" :lib))))
+    (if wp
+        `(,wp ((logand ,phase-id 15)) ,@body)
+        `(progn ,@body))))
+
 (declaim (notinline present-close))
 (defun present-close ()
   "End the frame being recorded and close the device"
@@ -347,7 +353,7 @@
     (let* ((half (if (= (pr-in-flight p) 2) (ash (pr-upload-total p) -1) (pr-upload-total p)))
            (base (if (and (= (pr-in-flight p) 2) (= (pr-slot p) 1)) half 0))
            (lim  (if (and (= (pr-in-flight p) 2) (= (pr-slot p) 0)) half (pr-upload-total p))))
-      (setf (pr-cb p) (host-vkp-frame-begin)
+      (setf (pr-cb p) (maybe-prof-phase 0 (host-vkp-frame-begin))
             (pr-pipeline p) 0 (pr-pass-open p) 0 (pr-pass-cached p) 0 (pr-uploads p) (wrap 32 (+ (pr-uploads p) 1))
             (pr-upload-limit p) lim)
       (present-cb-invalidate p)
@@ -492,7 +498,7 @@
   (present-end-pass-raw p 0)
   (present-place p)
   (present-vk-sync-plan)
-  (maybe-prof-finish-void 0 (host-vkp-frame-end image))
+  (maybe-prof-phase 2 (maybe-prof-finish-void 0 (host-vkp-frame-end image)))
   (when (= (pr-in-flight p) 2)
     (setf (pr-slot p) (logxor (pr-slot p) 1)))
   (setf (pr-cb p) 0 (pr-pipeline p) 0 (pr-pass-cached p) 0 (pr-frames p) (+ (pr-frames p) 1))
@@ -508,7 +514,7 @@
   (unless (= (pr-cb p) 0)
     (present-materialize-clears p 0)
     (present-end-pass-raw p 0)
-    (maybe-prof-finish-void 0 (host-vkp-flush))
+    (maybe-prof-phase 2 (maybe-prof-finish-void 0 (host-vkp-flush)))
     (when (= (pr-in-flight p) 2)
       (setf (pr-slot p) (logxor (pr-slot p) 1))))
   (setf (pr-cb p) 0 (pr-pipeline p) 0 (pr-pass-cached p) 0 (pr-pclear-valid p) 0)

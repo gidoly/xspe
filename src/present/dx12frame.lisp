@@ -305,11 +305,17 @@
                                   (ldb (byte 16 32) rect) (ldb (byte 16 48) rect)))))
     0))
 
+(defmacro maybe-prof-phase (phase-id &body body)
+  (let ((wp (and (find-package :lib) (find-symbol "WITH-PROF-PHASE" :lib))))
+    (if wp
+        `(,wp ((logand ,phase-id 15)) ,@body)
+        `(progn ,@body))))
+
 (defun present-frame (p)
   (declare (type present p))
   (when (= (pr-cmd p) 0)
     (present-reset-upload p)
-    (let ((cmd (host-dx12p-frame-begin)))
+    (let ((cmd (maybe-prof-phase 0 (host-dx12p-frame-begin))))
       (declare (type u64 cmd))
       (setf (pr-cmd p) cmd
             (pr-pipeline p) 0)
@@ -411,7 +417,7 @@
 
 (defun present-frame-end (p image)
   (declare (type present p) (type u32 image))
-  (let ((rc (maybe-prof-finish-rc 1 (host-dx12p-frame-end image))))
+  (let ((rc (maybe-prof-phase 2 (maybe-prof-finish-rc 1 (host-dx12p-frame-end image)))))
     (declare (type s32 rc))
     (setf (pr-frames p) (wrap 32 (+ (pr-frames p) 1)))
     (present-end-cmd p)
@@ -422,7 +428,7 @@
 (defun present-flush (p)
   (declare (type present p))
   (unless (= (pr-cmd p) 0)
-    (maybe-prof-finish-void 1 (host-dx12p-flush))
+    (maybe-prof-phase 2 (maybe-prof-finish-void 1 (host-dx12p-flush)))
     (present-end-cmd p))
   nil)
 
