@@ -50,7 +50,7 @@
       (nvn-queue-flush q)
       (t-check "WAIT_FOR_IDLE emitted" (not (null (t-find-method 0 (mxr :3d wait-for-idle)))) t)
       (t-check "INVALIDATE_SHADER_CACHES_NO_WFI"
-               (fourth (t-find-method 0 (mxr :3d invalidate-shader-caches-no-wfi))) 1)
+               (fourth (t-find-method 0 (mxr :3d invalidate-shader-caches-no-wfi))) #x1011)
       (t-check "INVALIDATE_TEXTURE_DATA_CACHE_NO_WFI"
                (not (null (t-find-method 0 (mxr :3d invalidate-texture-data-cache-no-wfi)))) t)
       (t-check "INVALIDATE_ZCULL from 2nd segment"
@@ -92,6 +92,15 @@
       (t-check "queue memory usage counters track and reset"
                (list (> cmd-u 0) (> ctl-u 0) (nvn-q-stat-get q 0) (nvn-q-stat-get q 1))
                '(t t 0 0))))
+
+  ;; Null cb/pool guards on cmdbuf lifecycle and barrier helpers emit nothing
+  (let ((w0 *nvn-words-written*))
+    (nvn-cmd-add-command-memory 0 mp 0 #x1000)
+    (nvn-cmd-add-command-memory cb 0 0 #x1000)
+    (nvn-cmd-add-control-memory 0 #x1000 #x1000)
+    (nvn-cmd-call-commands 0 1 handles)
+    (nvn-cmd-barrier 0 (logior +nvn-barrier-inv-shader+ +nvn-barrier-inv-zcull+))
+    (t-check "cmdbuf null guards emit nothing" (- *nvn-words-written* w0) 0))
 
   (nvn-cmd-finalize cb)
   (nvn-queue-finalize q)
