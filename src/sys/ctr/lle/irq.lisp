@@ -3,6 +3,8 @@
 
 (in-package :sys.ctr.lle)
 
+(declaim (notinline ndma-trigger))
+
 ;;; ---- ARM9 IRQ Controller (#x10001000) ---------------------------------------------------
 
 (declaim (type u32 *irq9-ie* *irq9-if*))
@@ -55,7 +57,8 @@
                       (setf (aref *tm9-val* i) (aref *tm9-reload* i))
                       (setq ovf 1)
                       (when (logbitp 6 cnt)
-                        (lle-irq9 (+ 8 i))))
+                        (lle-irq9 (+ 8 i)))
+                      (ndma-trigger (logand i 3)))
                     (progn
                       (setf (aref *tm9-val* i) (logand next #xFFFF))
                       (setq ovf 0)))))

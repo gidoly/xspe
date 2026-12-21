@@ -19,7 +19,7 @@
    #:pxi-read #:pxi-write #:*pxi-sync9* #:*pxi-sync11*
    #:sha-read #:sha-write #:aes-read #:aes-write #:rsa-read #:rsa-write
    #:dsp-read #:dsp-write #:dsp-step-tick #:*dsp-pcfg* #:*dsp-psts*
-   #:io-read #:io-write #:*hid-pad*
+   #:io-read #:io-write #:*hid-pad* #:ndma-trigger #:ndma-pump
    #:tmio-reset #:tmio-read #:tmio-write #:tmio-nand-clear #:tmio-nand-write-byte
    #:tmio-load-nand #:tmio-load-nand-file #:*tmio-nand-len*
    #:tmio-sd-clear #:tmio-sd-write-byte #:tmio-load-sd #:tmio-load-sd-file

@@ -3,6 +3,8 @@
 
 (in-package :sys.ctr.lle)
 
+(declaim (notinline ndma-pump))
+
 ;;; ---- SHA0 (#x10101000) & SHA1 (#x1000A000) ---------------------------------------------
 
 (declaim (type (simple-array u32 (8)) *sha0-h* *sha1-h*)
@@ -119,7 +121,9 @@
            (sha-init-eng eng mode))
          (setf (aref *sha-cnt* eng) (logandc2 val 3))
          (when (logbitp 1 val)
-           (sha-finalize-eng eng mode))))
+           (sha-finalize-eng eng mode))
+         (when (and (= eng 1) (logbitp 0 val))
+           (ndma-pump))))
       ((= off #x04)
        (setf (aref *sha-blkcnt* eng) val))
       ((and (>= off #x80) (< off #xC0))
@@ -289,6 +293,7 @@
       (setq *aes-blkcnt* (- *aes-blkcnt* 1)))
     (when (and (= *aes-blkcnt* 0) (logbitp 30 *aes-cnt*))
       (lle-irq9 15)))
+  (ndma-pump)
   nil)
 
 (defun aes-read (addr width)
@@ -306,6 +311,8 @@
                           (declare (type u32 v))
                           (setq *aes-rpos* (logand (+ *aes-rpos* 1) 3)
                                 *aes-rcnt* (- *aes-rcnt* 1))
+                          (when (= *aes-rcnt* 0)
+                            (ndma-pump))
                           v)
                         0))
       ((= off #x10) *aes-keysel*)
