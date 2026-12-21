@@ -72,6 +72,16 @@
   (es-tmd-put32 #x1F0 +es-content-size+) ; size lo = 256
   nil)
 
+(defun ios-es-sync-disc-title ()
+  "sync active /dev/es Title ID and synthetic TMD from the active Wii disc Title ID when non-zero"
+  (when (and (or (/= *wii-title-id-hi* 0) (/= *wii-title-id-lo* 0))
+             (or (/= *es-title-id-hi* *wii-title-id-hi*)
+                 (/= *es-title-id-lo* *wii-title-id-lo*)))
+    (setq *es-title-id-hi* *wii-title-id-hi*
+          *es-title-id-lo* *wii-title-id-lo*)
+    (ios-es-build-tmd))
+  nil)
+
 (defun ios-es-reset ()
   "reset /dev/es state, active Title ID, TMD and content handle table"
   (setq *es-device-id* #x04000001
@@ -248,16 +258,18 @@
            +ipc-einval+))
       ((= ioctl #x1D)                   ; ES_GETTITLEDIR -> "/title/HHHHHHHH/LLLLLLLL/data"
        (if (and (> out-cnt 0) (>= out0-len 30))
-           (let ((tid-hi (if (> in-cnt 0) (gc-read32 (ipc-vec-ptr vec-pa 0)) *es-title-id-hi*))
-                 (tid-lo (if (> in-cnt 0) (gc-read32 (+ (ipc-vec-ptr vec-pa 0) 4)) *es-title-id-lo*)))
-             (declare (type u32 tid-hi tid-lo))
-             (es-write-ascii out0-pa "/title/")
-             (es-write-hex8 (+ out0-pa 7) tid-hi)
-             (gc-write8 (+ out0-pa 15) 47) ; '/'
-             (es-write-hex8 (+ out0-pa 16) tid-lo)
-             (es-write-ascii (+ out0-pa 24) "/data")
-             (gc-write8 (+ out0-pa 29) 0)
-             0)
+           (progn
+             (ios-es-sync-disc-title)
+             (let ((tid-hi (if (> in-cnt 0) (gc-read32 (ipc-vec-ptr vec-pa 0)) *es-title-id-hi*))
+                   (tid-lo (if (> in-cnt 0) (gc-read32 (+ (ipc-vec-ptr vec-pa 0) 4)) *es-title-id-lo*)))
+               (declare (type u32 tid-hi tid-lo))
+               (es-write-ascii out0-pa "/title/")
+               (es-write-hex8 (+ out0-pa 7) tid-hi)
+               (gc-write8 (+ out0-pa 15) 47) ; '/'
+               (es-write-hex8 (+ out0-pa 16) tid-lo)
+               (es-write-ascii (+ out0-pa 24) "/data")
+               (gc-write8 (+ out0-pa 29) 0)
+               0))
            +ipc-einval+))
       ((= ioctl #x1E)                   ; ES_GETDEVICE_CERT (UNVERIFIED)
        (if (> out-cnt 0)
@@ -274,6 +286,7 @@
       ((= ioctl #x20)                   ; ES_GETTITLEID
        (if (and (> out-cnt 0) (>= out0-len 8))
            (progn
+             (ios-es-sync-disc-title)
              (gc-write32 out0-pa (if (= *wii-part-open* 1) *wii-title-id-hi* *es-title-id-hi*))
              (gc-write32 (+ out0-pa 4) (if (= *wii-part-open* 1) *wii-title-id-lo* *es-title-id-lo*))
              0)
@@ -286,15 +299,20 @@
                             (gc-read32 (ipc-vec-ptr vec-pa 2)))))
       ((= ioctl #x2C)                   ; ES_GETSTOREDTMDSIZE
        (if (and (> out-cnt 0) (>= out0-len 4))
-           (progn (gc-write32 out0-pa +es-tmd-size+) 0)
+           (progn
+             (ios-es-sync-disc-title)
+             (gc-write32 out0-pa +es-tmd-size+)
+             0)
            +ipc-einval+))
       ((= ioctl #x2D)                   ; ES_GETSTOREDTMD
        (if (> out-cnt 0)
-           (let ((n (if (< out0-len +es-tmd-size+) out0-len +es-tmd-size+)))
-             (declare (type u32 n))
-             (dotimes (i n)
-               (gc-write8 (+ out0-pa i) (aref *es-tmd* i)))
-             0)
+           (progn
+             (ios-es-sync-disc-title)
+             (let ((n (if (< out0-len +es-tmd-size+) out0-len +es-tmd-size+)))
+               (declare (type u32 n))
+               (dotimes (i n)
+                 (gc-write8 (+ out0-pa i) (aref *es-tmd* i)))
+               0))
            +ipc-einval+))
       ((= ioctl #x2E)                   ; ES_GETSHAREDCONTENTCNT
        (if (and (> out-cnt 0) (>= out0-len 4))

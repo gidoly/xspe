@@ -24,7 +24,7 @@
              collect `(defparameter ,name (make-array ,len :element-type ',ty :initial-element 0)))))
 
 (gv-defarrs (*gk-dest* u32 32) (*gk-span* u32 32) (*gk-ctl* u32 32) (*gk-stride* u32 32) (*gk-w* u32 32)
-            (*gk-h* u32 32) (*gk-mode* u32 32) (*gk-cimg* u32 32) (*gk-simg* u32 32) (*gk-age* u32 32)
+            (*gk-h* u32 32) (*gk-xfb-h* u32 32) (*gk-mode* u32 32) (*gk-cimg* u32 32) (*gk-simg* u32 32) (*gk-age* u32 32)
             (*gv-cpu-copies* u32 6))
 (declaim (type u32 *gv-syncs* *gv-loads* *gv-zsyncs* *gv-zloads* *gv-check-every* *gv-sync-number* *gv-checks*
                *gv-kept* *gv-copy-number* *gv-writebacks* *gv-xfb-shown* *gv-reused* *gv-lost*)
@@ -398,8 +398,11 @@
       (when (>= mode #xFFFFFF00) (return-from present-gx-copy (gv-cpu-copy (- mode #xFFFFFF00))))
       (let* ((half (if (logbitp 6 mode) 0 (ldb (byte 1 5) mode)))
              (ow (if (= half 1) (ash w -1) w)) (oh (if (= half 1) (ash h -1) h))
+             (ys (ldb (byte 9 0) (aref bp #x4E)))
+             (yscale (if (= ys 0) 256 ys))
+             (xfb-h (if (logbitp 6 mode) (max 1 (floor (* oh 256) yscale)) oh))
              (span (if (and (> ow 0) (> oh 0)) (isa.gx:gx-copy-span mode ow oh stride) 0)))
-        (declare (type u32 ow oh span))
+        (declare (type u32 ow oh ys yscale xfb-h span))
         (unless (isa.gx:gx-mem-valid-p g dest span) (return-from present-gx-copy (gv-cpu-copy 3)))
         (present-gx-flush g)
         (let ((images (gv-efb-images p)))
@@ -423,7 +426,8 @@
                            ") could not be drawn on the GPU: it and those like it are made on the CPU's side"))
                 (return-from present-gx-copy (gv-cpu-copy 5)))
               (setf (aref *gk-dest* slot) dest (aref *gk-span* slot) span (aref *gk-ctl* slot) ctl
-                    (aref *gk-stride* slot) stride (aref *gk-w* slot) ow (aref *gk-h* slot) oh (aref *gk-mode* slot) mode
+                    (aref *gk-stride* slot) stride (aref *gk-w* slot) ow (aref *gk-h* slot) oh
+                    (aref *gk-xfb-h* slot) xfb-h (aref *gk-mode* slot) mode
                     (aref *gk-cimg* slot) cimg (aref *gk-simg* slot) simg (aref *gk-age* slot) *gv-copy-number*
                     (aref (vgx-kept-used vx) slot) 1)
               (when fresh (isa.gx:gx-host-pages-mark g dest span 1))
@@ -455,7 +459,8 @@
       (let ((lines (* 32 (aref *gk-stride* i))))
         (declare (type u32 lines))
         (when (and (= (aref used i) 1) (logbitp 6 (aref *gk-mode* i)) (= (aref *gk-dest* i) top)
-                   (= (aref *gk-w* i) w) (> (aref *gk-h* i) 0) (<= (aref *gk-h* i) h)
+                   (> (aref *gk-w* i) 0) (<= (aref *gk-w* i) w) (>= (+ (aref *gk-w* i) 15) w)
+                   (> (aref *gk-xfb-h* i) 0) (<= (aref *gk-xfb-h* i) (+ h 16))
                    (if (= interlaced 1)
                        (or (and (= bottom (+ top lines)) (= stride (* 2 lines)))
                            (and (= bottom top) (= stride lines)))

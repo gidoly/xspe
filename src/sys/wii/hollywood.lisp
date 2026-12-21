@@ -768,6 +768,7 @@
               (declare (type u64 part-off))
               (if (= (wii-open-partition part-off) 0)
                   (progn
+                    (ios-es-sync-disc-title)
                     (when (and (> out-cnt 0) (/= out0-pa 0) (> out0-len 0) (> *wii-part-tmd-size* 0))
                       (let ((n (min out0-len *wii-part-tmd-size*)))
                         (declare (type u32 n))
