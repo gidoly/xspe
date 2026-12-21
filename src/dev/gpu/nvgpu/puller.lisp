@@ -451,11 +451,66 @@
        (when (mx-say-once 5) (say 0 "maxwell: semaphore operation 0x" (hex v 8) " is unknown")))))
   nil)
 
+(mx-model-case
+ (:ga10f
+  (defun mx-sem-execute (ch v now)
+    "NVC76F SEM_EXECUTE (0x1B): Ampere host semaphore op V on SEM_ADDR_HI/LO with SEM_PAYLOAD_HI/LO"
+    (declare (type (unsigned-byte 32) ch v) (type (unsigned-byte 64) now))
+    (let ((a (logior (ash (logand (mx-puller ch +p-sem-addr-hi+) #xFF) 32)
+                     (logand (mx-puller ch +p-sem-addr-lo+) #xFFFFFFFC)))
+          (lo (mx-puller ch +p-sem-payload-lo+))
+          (hi (mx-puller ch +p-sem-payload-hi+))
+          (op (ldb (byte 3 0) v))
+          (p64 (ldb (byte 1 24) v))
+          (ts (ldb (byte 1 25) v)))
+      (declare (type (unsigned-byte 64) a) (type (unsigned-byte 32) lo hi op p64 ts))
+      (case op
+        (0                                                      ; ACQUIRE
+         (mx-stream-note-wait +mx-q-sync+ (mx-stream-sync-id-gva a) lo)
+         (mx-park ch +park-semaphore+ a lo 0 now))
+        (1                                                      ; RELEASE
+         (mx-i2m-flush-all)
+         (mx-flush-targets)
+         (mx-write32 a lo)
+         (when (or (/= p64 0) (/= ts 0))
+           (mx-write32 (+ a 4) hi))
+         (when (/= ts 0)
+           (mx-write32 (+ a 8) (ldb (byte 32 0) *maxwell-ticks*))
+           (mx-write32 (+ a 12) (ldb (byte 32 32) *maxwell-ticks*)))
+         (mx-stream-note-signal +mx-q-3d+ (mx-stream-sync-id-gva a) lo))
+        ((2 3)                                                  ; ACQ_STRICT_GEQ / ACQ_CIRC_GEQ
+         (mx-stream-note-wait +mx-q-sync+ (mx-stream-sync-id-gva a) lo)
+         (mx-park ch +park-semaphore+ a lo 1 now))
+        (6                                                      ; REDUCTION
+         (mx-i2m-flush-all)
+         (mx-flush-targets)
+         (let* ((old (mx-read32 a))
+                (rop (ldb (byte 4 27) v))
+                (signed (logbitp 31 v))
+                (res (case rop
+                       (0 (if signed (if (< (sext 32 old) (sext 32 lo)) old lo) (min old lo)))
+                       (1 (if signed (if (> (sext 32 old) (sext 32 lo)) old lo) (max old lo)))
+                       (2 (logxor old lo))
+                       (3 (logand old lo))
+                       (4 (logior old lo))
+                       (5 (wrap 32 (+ old lo)))
+                       (6 (if (>= old lo) 0 (wrap 32 (+ old 1))))
+                       (7 (if (or (= old 0) (> old lo)) lo (- old 1)))
+                       (otherwise lo))))
+           (declare (type (unsigned-byte 32) old rop res))
+           (mx-write32 a res)
+           (mx-stream-note-signal +mx-q-3d+ (mx-stream-sync-id-gva a) res)))
+        (otherwise
+         (setq *mx-skipped* (+ *mx-skipped* 1))
+         (when (mx-say-once 5) (say 0 "maxwell: semaphore operation 0x" (hex v 8) " is unknown")))))
+    nil)))
+
 (defun mx-puller-method (ch sub m v now)
   (declare (type (unsigned-byte 32) ch sub m v) (type (unsigned-byte 64) now))
   (setf (mx-puller ch m) v)
   (cond ((= m +p-bind-object+) (setf (mx-sub-class ch sub) (logand v #xFFFF)))
         ((= m +p-semaphore-d+) (mx-semaphore ch v now))
+        ((= m +p-sem-execute+) (mx-model-case (:ga10f (mx-sem-execute ch v now))))
         ((= m +p-syncpoint-b+)
          (let ((sid (syncpointb-id v)))
            (declare (type (unsigned-byte 32) sid))

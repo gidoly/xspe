@@ -60,15 +60,14 @@
 (defconstant +mme2-fifo-words+ 1024)    ; SET_MME_DATA_FIFO_CONFIG SIZE_4KB, NVK's
 
 (declaim (type isa.nvmme:mme2 *mx-mme2*)
-         (type (unsigned-byte 32) *mx-mme2-ch* *mx-mme2-next* *mx-mme2-n* *mx-mme2-fifo-n*)
-         (type (unsigned-byte 8) *mx-mme2-from-fifo*)
+         (type (unsigned-byte 32) *mx-mme2-ch* *mx-mme2-next* *mx-mme2-n* *mx-mme2-fifo-idx* *mx-mme2-fifo-n*)
          (type (simple-array (unsigned-byte 32) (1024)) *mx-mme2-fifo*)
          (type (simple-array (unsigned-byte 32) (393216)) *mx-mme2-dram*))
 (defparameter *mx-mme2* (isa.nvmme:make-mme2)) ; the unit: one call runs at a time
 (defparameter *mx-mme2-ch* 0)           ; the channel of the call that runs
 (defparameter *mx-mme2-next* 0)         ; its next parameter
 (defparameter *mx-mme2-n* 0)            ; its parameters
-(defparameter *mx-mme2-from-fifo* 0)    ; 1: the barrier gave the parameters (*mx-mme2-fifo*)
+(defparameter *mx-mme2-fifo-idx* 0)     ; next word to drain from *mx-mme2-fifo*
 (defparameter *mx-mme2-fifo-n* 0)       ; the barrier's words
 (defparameter *mx-mme2-fifo* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-mme2-dram* (make-array 393216 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -105,9 +104,10 @@
   (mx-mme-code *mx-mme2-ch* word))
 
 (defun isa.nvmme:mme2-param ()
-  (cond ((and (= *mx-mme2-from-fifo* 1) (< *mx-mme2-next* *mx-mme2-fifo-n*))
-         (prog1 (aref *mx-mme2-fifo* *mx-mme2-next*) (setq *mx-mme2-next* (+ *mx-mme2-next* 1))))
-        ((and (= *mx-mme2-from-fifo* 0) (< *mx-mme2-next* *mx-mme2-n*))
+  (cond ((< *mx-mme2-fifo-idx* *mx-mme2-fifo-n*)
+         (prog1 (aref *mx-mme2-fifo* *mx-mme2-fifo-idx*)
+           (setq *mx-mme2-fifo-idx* (+ *mx-mme2-fifo-idx* 1))))
+        ((< *mx-mme2-next* *mx-mme2-n*)
          (prog1 (mx-mme-param *mx-mme2-ch* *mx-mme2-next*) (setq *mx-mme2-next* (+ *mx-mme2-next* 1))))
         (t (setq isa.nvmme:*mme2-past-params* (+ isa.nvmme:*mme2-past-params* 1))
            (when (mx-say-once 23)
@@ -147,11 +147,14 @@
         (a (mx-mme2-mem-address *mx-mme2-ch* *mx-mme2-comp*)))
     (declare (type (unsigned-byte 32) n) (type (unsigned-byte 64) a))
     (when (> n 0)
+      (if (= *mx-mme2-comp* 1)
+          (setf (reg-comp *mx-mme2-ch* mme-dma-read-fifoed) 0)
+          (setf (reg-3d *mx-mme2-ch* mme-dma-read-fifoed) 0))
       (when (> n +mme2-fifo-words+)
         (mx-mme2-skip 22)
         (setq n +mme2-fifo-words+))
       (dotimes (i n) (setf (aref *mx-mme2-fifo* i) (mx-read32 (+ a (* i 4)))))
-      (setq *mx-mme2-from-fifo* 1 *mx-mme2-fifo-n* n *mx-mme2-next* 0)))
+      (setq *mx-mme2-fifo-idx* 0 *mx-mme2-fifo-n* n)))
   nil)
 
 ;;; ---- the data RAM's methods -------------------------------------------------------------------------------------
@@ -207,7 +210,7 @@
 (defun mx-macro-run-in (ch index n comp)
   "macro INDEX of channel CH over its N parameters on engine COMP (0 3D, 1 compute)"
   (declare (type (unsigned-byte 32) ch index n) (type (unsigned-byte 8) comp))
-  (setq *mx-mme2-ch* ch *mx-mme2-comp* comp *mx-mme2-next* 0 *mx-mme2-n* n *mx-mme2-from-fifo* 0 *mx-mme2-fifo-n* 0
+  (setq *mx-mme2-ch* ch *mx-mme2-comp* comp *mx-mme2-next* 0 *mx-mme2-n* n *mx-mme2-fifo-idx* 0 *mx-mme2-fifo-n* 0
         *mx-macros* (+ *mx-macros* 1))
   (isa.nvmme:mme2-start *mx-mme2* (mx-mme-start ch index))
   (isa.nvmme:mme2-run *mx-mme2*)

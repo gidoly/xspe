@@ -44,7 +44,8 @@
 (defconstant +twod-regs+ #x400)
 (defconstant +dma-regs+ #x200)
 (defconstant +i2m-regs+ #x80)
-(defconstant +mme-code-words+ #x2000)
+(defconstant +mme-code-words+ (mx-model-case (:ga10f #x4000) (t #x2000)))
+(defconstant +mme-code-mask+ (- +mme-code-words+ 1))
 (defconstant +mme-starts+ #x80)
 (defconstant +mme-params+ #x1FFF)       ; a command header's count: 13 bits
 (defconstant +mme-params-room+ #x2000)  ; the stride of a channel's parameters
@@ -54,20 +55,28 @@
          (type (simple-array (unsigned-byte 32) (131072)) *mx-r2d*)
          (type (simple-array (unsigned-byte 32) (65536)) *mx-rdma*)
          (type (simple-array (unsigned-byte 32) (16384)) *mx-ri2m* *mx-mme-start*)
-         (type (simple-array (unsigned-byte 32) (1048576)) *mx-mme-code* *mx-mme-params*)
+         (type (simple-array (unsigned-byte 32) (1048576)) *mx-mme-params*)
          (type (simple-array (unsigned-byte 32) (128)) *mx-mme-upload* *mx-mme-start-ptr* *mx-mme-np*
                *mx-mme-index* *mx-mme-group* *mx-i2m-len* *mx-i2m-pitch* *mx-i2m-size* *mx-i2m-off*
-               *mx-i2m-x* *mx-i2m-y* *mx-i2m-layer* *mx-i2m-width* *mx-i2m-height* *mx-i2m-blk*)
-         (type (simple-array (unsigned-byte 64) (128)) *mx-i2m-addr* *mx-i2m-wlo* *mx-i2m-whi*)
-         (type (simple-array (unsigned-byte 8) (128)) *mx-shadow-mode* *mx-mme-collecting* *mx-i2m-linear* *mx-i2m-wact*)
+               *mx-i2m-x* *mx-i2m-y* *mx-i2m-layer* *mx-i2m-width* *mx-i2m-height* *mx-i2m-blk*
+               *mx-i2m-sem-val*)
+         (type (simple-array (unsigned-byte 64) (128)) *mx-i2m-addr* *mx-i2m-wlo* *mx-i2m-whi* *mx-i2m-sem-addr*)
+         (type (simple-array (unsigned-byte 8) (128)) *mx-shadow-mode* *mx-mme-collecting* *mx-i2m-linear*
+               *mx-i2m-wact* *mx-i2m-sem-act* *mx-i2m-sem-one*)
          (type (unsigned-byte 32) *mx-i2m-pending*))
+(mx-model-case
+ (:ga10f
+  (declaim (type (simple-array (unsigned-byte 32) (2097152)) *mx-mme-code*))
+  (defparameter *mx-mme-code* (make-array 2097152 :element-type '(unsigned-byte 32) :initial-element 0)))
+ (t
+  (declaim (type (simple-array (unsigned-byte 32) (1048576)) *mx-mme-code*))
+  (defparameter *mx-mme-code* (make-array 1048576 :element-type '(unsigned-byte 32) :initial-element 0))))
 (defparameter *mx-r3d* (make-array 524288 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-r3d-shadow* (make-array 458752 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-rcomp* (make-array 524288 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-r2d* (make-array 131072 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-rdma* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-ri2m* (make-array 16384 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *mx-mme-code* (make-array 1048576 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-mme-start* (make-array 16384 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-mme-params* (make-array 1048576 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-mme-upload* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -94,6 +103,10 @@
 (defparameter *mx-i2m-wlo* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-i2m-whi* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-i2m-wact* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *mx-i2m-sem-addr* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-i2m-sem-val* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-i2m-sem-act* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *mx-i2m-sem-one* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *mx-i2m-pending* 0)
 
 ;; a register of channel CH: (mx-r3d ch m) and its kin, places for SETF
@@ -107,7 +120,7 @@
   `(let ((g (aref *mx-mme-group* ,ch)))
      (declare (type (unsigned-byte 32) g))
      (if (= g 0) ,ch (- g 1))))
-(defmacro mx-mme-code (ch pc) `(aref *mx-mme-code* (+ (* (mx-mme-group ,ch) #x2000) (logand ,pc #x1FFF))))
+(defmacro mx-mme-code (ch pc) `(aref *mx-mme-code* (+ (* (mx-mme-group ,ch) +mme-code-words+) (logand ,pc +mme-code-mask+))))
 (defmacro mx-mme-start (ch i) `(aref *mx-mme-start* (+ (* (mx-mme-group ,ch) #x80) (logand ,i #x7F))))
 (defmacro mx-mme-param (ch i) `(aref *mx-mme-params* (+ (* ,ch #x2000) ,i)))
 
@@ -145,5 +158,7 @@
         (aref *mx-i2m-addr* ch) 0 (aref *mx-i2m-len* ch) 0 (aref *mx-i2m-pitch* ch) 0 (aref *mx-i2m-size* ch) 0
         (aref *mx-i2m-off* ch) 0 (aref *mx-i2m-linear* ch) 0 (aref *mx-i2m-x* ch) 0 (aref *mx-i2m-y* ch) 0
         (aref *mx-i2m-layer* ch) 0 (aref *mx-i2m-width* ch) 0 (aref *mx-i2m-height* ch) 0 (aref *mx-i2m-blk* ch) 0
-        (aref *mx-i2m-wlo* ch) 0 (aref *mx-i2m-whi* ch) 0)
+        (aref *mx-i2m-wlo* ch) 0 (aref *mx-i2m-whi* ch) 0
+        (aref *mx-i2m-sem-addr* ch) 0 (aref *mx-i2m-sem-val* ch) 0
+        (aref *mx-i2m-sem-act* ch) 0 (aref *mx-i2m-sem-one* ch) 0)
   nil)

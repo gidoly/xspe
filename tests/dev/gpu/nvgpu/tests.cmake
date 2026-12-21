@@ -101,6 +101,10 @@ xspe_eval_test(maxwell_qmd3 ${XSPE_CORE} ${nvgpu_t}/hlebuild.lisp ${nvgpu_ga10f}
 # last, each result worked out by hand (Mesa's state simulator's rules, [MESAMME])
 xspe_eval_test(maxwell_macro2 ${XSPE_CORE} ${nvgpu_t}/hlebuild.lisp ${nvgpu_ga10f}
     ${PROJECT_SOURCE_DIR}/tests/isa/nvmme/mme2_asm.lisp ${nvgpu_t}/macro2.lisp)
+# GA10F synchronization & boot blockers: NVC76F host semaphores (0x17..0x1B), I2M completion semaphore release
+# (0x6C/0x77..0x79), MME2 16K-word IRAM (> #x2000/3) + barrier FIFO draining into call params, and QMD v3.0 null guard
+xspe_eval_test(nvgpu_ga10f_sync ${XSPE_CORE} ${nvgpu_t}/hlebuild.lisp ${nvgpu_ga10f}
+    ${PROJECT_SOURCE_DIR}/tests/isa/nvmme/mme2_asm.lisp ${nvgpu_t}/ga10f_sync.lisp)
 # the compute launch (compute.lisp, gen/qmd.lisp): a QMD and the registers, the launch as an event; cxref.c runs
 # ScarletNX's mx_dispatch_state on the same words (with a checkout), which must give the lines of maxwell_launch.out
 # before "kit:"

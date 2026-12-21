@@ -61,6 +61,11 @@
 (defconstant +p-semaphore-b+ #x5)                       ; its bits 31:0
 (defconstant +p-semaphore-c+ #x6)                       ; the payload released or compared with
 (defconstant +p-semaphore-d+ #x7)                       ; the operation, on the three before
+(defconstant +p-sem-addr-lo+ #x17)                      ; NVC76F SEM_ADDR_LO
+(defconstant +p-sem-addr-hi+ #x18)                      ; NVC76F SEM_ADDR_HI
+(defconstant +p-sem-payload-lo+ #x19)                   ; NVC76F SEM_PAYLOAD_LO
+(defconstant +p-sem-payload-hi+ #x1A)                   ; NVC76F SEM_PAYLOAD_HI
+(defconstant +p-sem-execute+ #x1B)                      ; NVC76F SEM_EXECUTE
 (defconstant +p-syncpoint-a+ #x1C)                      ; the threshold a syncpoint wait waits for
 (defconstant +p-syncpoint-b+ #x1D)                      ; a syncpoint's increment or wait
 

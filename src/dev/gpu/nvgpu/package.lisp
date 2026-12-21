@@ -13,6 +13,7 @@
     #:+pb-increasing+ #:+pb-non-increasing+ #:+pb-inline+ #:+pb-increase-once+
     #:+subchannels+ #:+puller-methods+
     #:+p-bind-object+ #:+p-semaphore-a+ #:+p-semaphore-b+ #:+p-semaphore-c+ #:+p-semaphore-d+
+    #:+p-sem-addr-lo+ #:+p-sem-addr-hi+ #:+p-sem-payload-lo+ #:+p-sem-payload-hi+ #:+p-sem-execute+
     #:+p-syncpoint-a+ #:+p-syncpoint-b+
     #:+sem-acquire-equal+ #:+sem-release+ #:+sem-acquire-gequal+ #:+sem-acquire-mask+ #:+sem-reduction+
     #:syncpointb-increment-p #:syncpointb-id
