@@ -58,6 +58,7 @@
 (defconstant +ios-dev-sdio+ 13)
 (defconstant +ios-dev-usbv5+ 14)
 (defconstant +ios-dev-oh0+ 15)
+(defconstant +ios-dev-ssl+ 16)
 
 (declaim (type u32 *ipc-ppcmsg* *ipc-ppcctrl* *ipc-armmsg* *ipc-armctrl*
                *hw-timer-off* *hw-alarm* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
@@ -170,6 +171,7 @@
         ((ios-path-eq pa "/dev/net/ncd/manage") +ios-dev-ncd+)
         ((ios-path-eq pa "/dev/net/kd/request") +ios-dev-kd+)
         ((ios-path-eq pa "/dev/net/ip/top") +ios-dev-so+)
+        ((ios-path-eq pa "/dev/net/ssl") +ios-dev-ssl+)
         ((ios-path-eq pa "/dev/sdio/slot0") +ios-dev-sdio+)
         ((ios-path-eq pa "/dev/usb/ven") +ios-dev-usbv5+)
         ((ios-path-eq pa "/dev/usb/hid") +ios-dev-usbv5+)
@@ -420,6 +422,7 @@
     (12 (ios-so-ioctlv ioctl in-cnt out-cnt vec-pa))
     (13 (ios-sdio-ioctlv ioctl))
     (15 (ios-usb-oh0-ioctlv ioctl in-cnt out-cnt vec-pa))
+    (16 (ios-ssl-ioctlv ioctl in-cnt out-cnt vec-pa))
     (t
      (when (= (logand *ios-said* 4) 0)
        (setq *ios-said* (logior *ios-said* 4))
