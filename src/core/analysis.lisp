@@ -477,6 +477,57 @@
          (or (equal a b) (equal (funcall simp-fn a) (funcall simp-fn b)))))
 
   (defvar *prove-small-split* t "when non-nil, PROVE-SMALL-FIELD-SPLIT splits <=2-bit IF selector fields")
+  (defvar *prove-bit-split-depth* 3 "max remaining recursive 1-bit field splits in PROVE-SMALL-FIELD-SPLIT")
+
+  (defun bit-split-test-p (c fields)
+    "True when C is (= (bit-at f bit) k) with symbol F in FIELDS, integer BIT >= 0, and K in {0, 1}."
+    (and (consp c) (eq (car c) '=) (consp (cdr c)) (consp (cddr c)) (null (cdddr c))
+         (let ((lhs (second c)) (k (third c)))
+           (and (or (eql k 0) (eql k 1))
+                (consp lhs) (eq (car lhs) 'bit-at)
+                (consp (cdr lhs)) (consp (cddr lhs)) (null (cdddr lhs))
+                (symbolp (second lhs))
+                (assoc (second lhs) fields)
+                (integerp (third lhs)) (>= (third lhs) 0)))))
+
+  (defun find-bit-split-test (x fields)
+    "First 1-bit field test (= (bit-at f bit) k) for a symbol F in FIELDS inside an IF test of X."
+    (let ((seen (make-hash-table :test 'eq)))
+      (labels ((in-cond (c)
+                 (cond ((atom c) nil)
+                       ((bit-split-test-p c fields) c)
+                       (t (or (in-cond (car c)) (in-cond (cdr c))))))
+               (walk (y)
+                 (when (and (consp y) (not (eq (car y) 'quote)) (not (gethash y seen)))
+                   (setf (gethash y seen) t)
+                   (cond ((and (eq (car y) 'if) (consp (cdr y)) (consp (cddr y)) (consp (cdddr y)) (null (cddddr y)))
+                          (or (in-cond (second y)) (walk (third y)) (walk (fourth y))))
+                         ((member (car y) '(let let*))
+                          (or (some (lambda (b) (and (consp b) (walk (second b)))) (second y)) (some #'walk (cddr y))))
+                         (t (some #'walk (cdr y)))))))
+        (walk x))))
+
+  (defun subst-test-fold (x test val simp-fn)
+    "Substitute boolean VAL (T or NIL) for subexpressions EQUAL to TEST in DAG X, folding constant IFs via SIMP-FN."
+    (let ((memo (make-hash-table :test 'eq)))
+      (labels ((w (y)
+                 (cond ((and (consp y) (eq (car y) (car test)) (equal y test)) val)
+                       ((or (atom y) (eq (car y) 'quote)) y)
+                       (t (multiple-value-bind (h ok) (gethash y memo)
+                            (when ok (return-from w h))
+                            (let ((r (cond
+                                       ((and (eq (car y) 'if) (consp (cdr y)) (consp (cddr y)) (consp (cdddr y)) (null (cddddr y)))
+                                        (let ((c (funcall simp-fn (w (second y)))))
+                                          (cond ((or (eq c t) (eql c 1)) (w (third y)))
+                                                ((or (null c) (eql c 0)) (w (fourth y)))
+                                                (t (list 'if c (w (third y)) (w (fourth y)))))))
+                                       ((member (car y) '(let let*))
+                                        (list* (car y)
+                                               (mapcar (lambda (b) (if (consp b) (list (first b) (w (second b))) b)) (second y))
+                                               (mapcar #'w (cddr y))))
+                                       (t (cons (car y) (mapcar #'w (cdr y)))))))
+                              (setf (gethash y memo) r)))))))
+        (w x))))
 
   (defun find-small-split-field (x fields)
     "First <=2-bit field entry (sym . w) in FIELDS appearing in (= sym k) inside an IF test of X."
@@ -522,18 +573,38 @@
 
   (defun prove-small-field-split (a b fields assume simp-fn unsat-fn prove-fn merge-fn)
     "If A or B branches on a <=2-bit field in FIELDS, prove each value k in 0..2^w-1 via PROVE-FN.
+     Otherwise, if *PROVE-BIT-SPLIT-DEPTH* > 0 and A or B branches on a 1-bit (= (bit-at f bit) k)
+     test on a field in FIELDS, split into the test-true and test-false arms.
      Returns the merged (:proved ...) result when every satisfiable arm is proved, else NIL."
     (let ((sf (and *prove-small-split* fields (or (find-small-split-field a fields) (find-small-split-field b fields)))))
-      (when sf
-        (let* ((f (car sf)) (n (ash 1 (cdr sf))) (rf (remove f fields :key #'car)) (res '(:proved)))
-          (let ((*prove-small-split* nil))
-            (dotimes (k n res)
-              (let ((as2 (and assume (subst-field-fold assume f k simp-fn))))
-                (unless (and as2 (funcall unsat-fn as2 rf))
-                  (let ((r (funcall prove-fn (subst-field-fold a f k simp-fn) (subst-field-fold b f k simp-fn) rf as2)))
-                    (if (eq (car r) :proved)
-                        (setq res (funcall merge-fn res r))
-                        (return nil)))))))))))
+      (cond
+        (sf
+         (let* ((f (car sf)) (n (ash 1 (cdr sf))) (rf (remove f fields :key #'car)) (res '(:proved)))
+           (let ((*prove-small-split* nil))
+             (dotimes (k n res)
+               (let ((as2 (and assume (subst-field-fold assume f k simp-fn))))
+                 (unless (and as2 (funcall unsat-fn as2 rf))
+                   (let ((r (funcall prove-fn (subst-field-fold a f k simp-fn) (subst-field-fold b f k simp-fn) rf as2)))
+                     (if (eq (car r) :proved)
+                         (setq res (funcall merge-fn res r))
+                         (return nil)))))))))
+        ((and *prove-small-split* (> *prove-bit-split-depth* 0) fields)
+         (let ((bt (or (find-bit-split-test a fields) (find-bit-split-test b fields))))
+           (when bt
+             (let ((res '(:proved))
+                   (*prove-bit-split-depth* (1- *prove-bit-split-depth*)))
+               (dolist (arm (list (cons t bt) (cons nil (list 'not bt))) res)
+                 (let* ((val (car arm))
+                        (guard (cdr arm))
+                        (as2 (if assume (list 'and assume guard) guard)))
+                   (unless (funcall unsat-fn as2 fields)
+                     (let ((r (funcall prove-fn
+                                       (subst-test-fold a bt val simp-fn)
+                                       (subst-test-fold b bt val simp-fn)
+                                       fields as2)))
+                       (if (eq (car r) :proved)
+                           (setq res (funcall merge-fn res r))
+                           (return nil)))))))))))))
 
   (defun hoist-mem-read-if (x mem-read-p)
     "Hoist pure memory reads (satisfying MEM-READ-P on head symbol) out of IF trees in O(DAG) time:
