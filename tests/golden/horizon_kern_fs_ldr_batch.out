@@ -52,6 +52,8 @@ st_other STV_HIDDEN visibility across vs inside module: (0 T T T)
 relocate-all ABS32 + weak undefined: (2 0 0 T)
 bootstrap-no-rtld ok: 0
 bootstrap-no-rtld ran init_array[0..1], fini_array[0], svc #7: (17 34 51 2)
+nx: the NRO's RomFS, 8192 bytes at 18446744073709547520 of its assets, passes its file (256 bytes): no RomFS
+nro-assets rejects wrapping NACP/RomFS bounds: (0 0)
 
 ---- Filesystem Batch (SaveDataAttribute program_id / system_save_data_id) ----
 fss-save-path system_save_data_id: "/nx/save/8000000000000120/system"

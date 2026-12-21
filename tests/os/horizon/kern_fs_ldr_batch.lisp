@@ -485,7 +485,30 @@
                    (wr32 (+ base #x4804))
                    (wr32 (+ base #x4808))
                    (a64-exc cpu))
-             (list #x11 #x22 #x33 +exc-syscall+))))
+             (list #x11 #x22 #x33 +exc-syscall+)))
+
+  ;; Test nro-assets rejects 64-bit wrap in NACP/RomFS offset+size
+  (let* ((top *stage-top*)
+         (f (stage-alloc #x100)))
+    (dotimes (i #x100) (mem-write 8 (+ f i) 0))
+    ;; NRO image size = #x80 at #x18; ASET magic at #x80
+    (mem-write 32 (+ f #x18) (bswap 32 #x80))
+    (mem-write 8 (+ f #x80) (char-code #\A))
+    (mem-write 8 (+ f #x81) (char-code #\S))
+    (mem-write 8 (+ f #x82) (char-code #\E))
+    (mem-write 8 (+ f #x83) (char-code #\T))
+    ;; NACP off = #xFFFFFFFFFFFFF000, len = #x2000; RomFS off = #xFFFFFFFFFFFFF000, len = #x2000
+    (mem-write 32 (+ f #x80 #x18) (bswap 32 #xFFFFF000))
+    (mem-write 32 (+ f #x80 #x1C) (bswap 32 #xFFFFFFFF))
+    (mem-write 32 (+ f #x80 #x20) (bswap 32 #x2000))
+    (mem-write 32 (+ f #x80 #x28) (bswap 32 #xFFFFF000))
+    (mem-write 32 (+ f #x80 #x2C) (bswap 32 #xFFFFFFFF))
+    (mem-write 32 (+ f #x80 #x30) (bswap 32 #x2000))
+    (nro-assets f #x100 0 0)
+    (setq *stage-top* top)
+    (b-check "nro-assets rejects wrapping NACP/RomFS bounds"
+             (list *nro-nacp-size* *nro-romfs-size*)
+             (list 0 0))))
 
 ;;; ---- 3. Filesystem batch (fss-save-path SaveDataAttribute + negative host-fs-read) ----
 (in-package :os.horizon.fs)
