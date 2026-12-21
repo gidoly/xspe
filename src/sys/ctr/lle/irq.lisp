@@ -83,6 +83,21 @@
 (defparameter *wdt-sub*      0)
 (defparameter *wdt-dis-step* 0)
 
+;;; ---- New3DS L2C-310 / PL310 L2 Cache Controller (#x17E10000..#x17E10FFF) ---------------
+
+(declaim (type u32 *ctr-l2c-ctrl* *ctr-l2c-aux* *ctr-l2c-tag-lat* *ctr-l2c-data-lat*
+               *ctr-l2c-int-mask* *ctr-l2c-int-raw* *ctr-l2c-debug*
+               *ctr-l2c-prefetch* *ctr-l2c-pwr*))
+(defparameter *ctr-l2c-ctrl*     0)
+(defparameter *ctr-l2c-aux*      #x02020000)
+(defparameter *ctr-l2c-tag-lat*  0)
+(defparameter *ctr-l2c-data-lat* 0)
+(defparameter *ctr-l2c-int-mask* 0)
+(defparameter *ctr-l2c-int-raw*  0)
+(defparameter *ctr-l2c-debug*    0)
+(defparameter *ctr-l2c-prefetch* 0)
+(defparameter *ctr-l2c-pwr*      0)
+
 (defun gic-sync-arm11 ()
   (setf (arm-irq-line *arm11-0*) (gic-irq *gic* 0)
         (arm-fiq-line *arm11-0*) (gic-fiq *gic* 0)
@@ -139,7 +154,11 @@
         *scu-ctrl* 0 *scu-pwr* 0
         *priv-load* 0 *priv-cnt* 0 *priv-ctl* 0 *priv-isr* 0 *priv-sub* 0
         *wdt-load* 0 *wdt-cnt* 0 *wdt-ctl* 0 *wdt-isr* 0 *wdt-rst* 0 *wdt-sub* 0
-        *wdt-dis-step* 0)
+        *wdt-dis-step* 0
+        *ctr-l2c-ctrl* 0 *ctr-l2c-aux* #x02020000
+        *ctr-l2c-tag-lat* 0 *ctr-l2c-data-lat* 0
+        *ctr-l2c-int-mask* 0 *ctr-l2c-int-raw* 0
+        *ctr-l2c-debug* 0 *ctr-l2c-prefetch* 0 *ctr-l2c-pwr* 0)
   (dotimes (i 4)
     (setf (aref *tm9-val* i) 0 (aref *tm9-reload* i) 0 (aref *tm9-cnt* i) 0 (aref *tm9-sub* i) 0))
   (gic-reset *gic*)
@@ -259,4 +278,51 @@
       ((>= off #x1000)
        (gic-dist-write *gic* 0 0 (- off #x1000) val #xFFFFFFFF)
        (gic-sync-arm11))))
+  nil)
+
+(defun l2c-read (addr width)
+  (declare (type u32 addr) (type u8 width) (ignorable width))
+  (let ((off (logand addr #xFFF)))
+    (declare (type u32 off))
+    (case off
+      (#x000 #x410000C8)
+      (#x004 #x1C100100)
+      (#x100 *ctr-l2c-ctrl*)
+      (#x104 *ctr-l2c-aux*)
+      (#x108 *ctr-l2c-tag-lat*)
+      (#x10C *ctr-l2c-data-lat*)
+      (#x214 *ctr-l2c-int-mask*)
+      (#x218 (logand *ctr-l2c-int-mask* *ctr-l2c-int-raw*))
+      (#x21C *ctr-l2c-int-raw*)
+      (#x730 0)
+      (#x77C 0)
+      (#x7BC 0)
+      (#x7FC 0)
+      (#xF40 *ctr-l2c-debug*)
+      (#xF60 *ctr-l2c-prefetch*)
+      (#xF80 *ctr-l2c-pwr*)
+      (t 0))))
+
+(defun l2c-write (addr val width)
+  (declare (type u32 addr val) (type u8 width) (ignorable width))
+  (let ((off (logand addr #xFFF)))
+    (declare (type u32 off))
+    (case off
+      (#x100 (setq *ctr-l2c-ctrl* (logand val 1)))
+      (#x104 (setq *ctr-l2c-aux* val))
+      (#x108 (setq *ctr-l2c-tag-lat* val))
+      (#x10C (setq *ctr-l2c-data-lat* val))
+      (#x214 (setq *ctr-l2c-int-mask* (logand val #x1FF)))
+      (#x220 (setq *ctr-l2c-int-raw* (logandc2 *ctr-l2c-int-raw* val)))
+      (#x730 nil)
+      (#x770 nil)
+      (#x77C nil)
+      (#x7B0 nil)
+      (#x7BC nil)
+      (#x7F0 nil)
+      (#x7FC nil)
+      (#xF40 (setq *ctr-l2c-debug* (logand val 7)))
+      (#xF60 (setq *ctr-l2c-prefetch* val))
+      (#xF80 (setq *ctr-l2c-pwr* (logand val 3)))
+      (t nil)))
   nil)

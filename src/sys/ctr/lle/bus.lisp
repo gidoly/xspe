@@ -8,6 +8,8 @@
   (cond
     ((and (= arm9-p 0) (>= addr #x17E00000) (< addr #x17E02000))
      (mpcore-read addr width))
+    ((and (= arm9-p 0) (>= addr #x17E10000) (< addr #x17E11000))
+     (l2c-read addr width))
     ((or (and (>= addr #x10000000) (< addr #x10001000))
          (and (>= addr #x10010000) (< addr #x10012000))
          (and (>= addr #x10140000) (< addr #x10142000)))
@@ -37,6 +39,8 @@
   (cond
     ((and (= arm9-p 0) (>= addr #x17E00000) (< addr #x17E02000))
      (mpcore-write addr val width))
+    ((and (= arm9-p 0) (>= addr #x17E10000) (< addr #x17E11000))
+     (l2c-write addr val width))
     ((or (and (>= addr #x10000000) (< addr #x10001000))
          (and (>= addr #x10010000) (< addr #x10012000))
          (and (>= addr #x10140000) (< addr #x10142000)))
