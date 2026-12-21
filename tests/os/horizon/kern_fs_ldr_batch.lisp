@@ -195,15 +195,16 @@
        (list (call-on *t0* #'svc-set-unsafe-limit #x123)
              (call-on *t0* #'svc-set-unsafe-limit #x2000))
        (list rc-invalid-size rc-ok))
-(check "MapPhysicalMemoryUnsafe heap overlap + limit + map + QueryProcessMemory + unmap"
+(check "MapPhysicalMemoryUnsafe heap/stack overlap + limit + map + QueryProcessMemory + unmap"
        (list (call-on *t0* #'svc-map-physical-memory-unsafe #x1100000000 #x1000)
+             (call-on *t0* #'svc-map-physical-memory-unsafe (aspace-stack-base) #x1000)
              (call-on *t0* #'svc-map-physical-memory-unsafe +unsafe0+ #x4000)
              (call-on *t0* #'svc-map-physical-memory-unsafe +unsafe0+ #x2000)
              (call-on *t0* #'svc-query-process-memory +meminfo+ 0 #xFFFF8001 +unsafe0+)
              (wr64 +meminfo+) (wr64 (+ +meminfo+ 8)) (wr32 (+ +meminfo+ 16)) (wr32 (+ +meminfo+ 24))
              (call-on *t0* #'svc-unmap-physical-memory-unsafe +unsafe0+ #x2000)
              *phys-unsafe-mapped*)
-       (list rc-invalid-memory-region rc-limit-reached rc-ok
+       (list rc-invalid-memory-region rc-invalid-memory-region rc-limit-reached rc-ok
              rc-ok +unsafe0+ #x2000 (logand ms-normal #xFF) perm-rw
              rc-ok 0))
 (check "MapInsecureMemory + UnmapInsecureMemory"
@@ -295,8 +296,9 @@
        (list (call-on *t0* #'svc-get-process-list 0 +meminfo+ 4)
              (xreg *t0* 1)
              (wr64 +meminfo+)
-             (call-on *t0* #'svc-get-process-list 0 +meminfo+ -1))
-       (list rc-ok 1 #x51 rc-out-of-range))
+             (call-on *t0* #'svc-get-process-list 0 +meminfo+ -1)
+             (call-on *t0* #'svc-get-process-list 0 +meminfo+ #x10001))
+       (list rc-ok 1 #x51 rc-out-of-range rc-out-of-range))
 
 (check "CallSecureMonitor smcGetConfig + smcGetRandomBytes + unknown"
        (list (progn (set-xreg *t0* 0 #xC3000002) (set-xreg *t0* 1 65000)

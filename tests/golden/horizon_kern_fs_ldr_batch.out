@@ -27,7 +27,7 @@ CreateSharedMemory + MapSharedMemory + UnmapSharedMemory: (0 T 0 3405648436 0)
 
 ---- Unsafe Physical Memory, Insecure Memory & QueryProcessMemory ----
 SetUnsafeLimit alignment + set: (51713 0)
-MapPhysicalMemoryUnsafe heap overlap + limit + map + QueryProcessMemory + unmap: (56321 67585 0 0 536870912 8192 5 3 0 0)
+MapPhysicalMemoryUnsafe heap/stack overlap + limit + map + QueryProcessMemory + unmap: (56321 56321 67585 0 0 536870912 8192 5 3 0 0)
 MapInsecureMemory + UnmapInsecureMemory: (56321 0 0 5 0 54273)
 
 ---- Light Sessions, Named Ports & SendAsyncRequestWithUserBuffer ----
@@ -41,7 +41,7 @@ SendAsyncRequestWithUserBuffer ok & valid event: (0 T 0)
 QueryPhysicalAddress mapped + unmapped refusal: (0 T 101711872 12288 54273)
 CreateDeviceAddressSpace + Attach/Detach: (0 T 0 62465 0 61953)
 MapDeviceAddressSpaceAligned + overlap + Force + Unmap: (0 56321 0 54273 0 0 54273)
-GetProcessList returns PID 0x51: (0 1 81 60929)
+GetProcessList returns PID 0x51: (0 1 81 60929 60929)
 CallSecureMonitor smcGetConfig + smcGetRandomBytes + unknown: ((0 17367040) (0 T T 0) 1)
 
 ---- Loader Batch (NSO overlap, MOD0 arrays, ABS32, symbol visibility/weak) ----

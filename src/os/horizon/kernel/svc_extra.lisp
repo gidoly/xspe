@@ -58,7 +58,8 @@
         ((or (<= (wrap 64 (+ address size)) address) (not (vm-in-space address size))) rc-invalid-current-memory)
         ((or (not (vm-in-region address size (aspace-aslr-base) (aspace-aslr-size)))
              (vm-overlaps address size (aspace-heap-base) (aspace-heap-size))
-             (vm-overlaps address size (aspace-alias-base) (aspace-alias-size)))
+             (vm-overlaps address size (aspace-alias-base) (aspace-alias-size))
+             (and (/= (aspace-stack-size) 0) (vm-overlaps address size (aspace-stack-base) (aspace-stack-size))))
          rc-invalid-memory-region)
         (t rc-ok)))
 
@@ -394,7 +395,7 @@
 
 ;; svcGetProcessList (0x65, UNVERIFIED single-process HLE list)
 (defsvc get-process-list
-  (cond ((< max-out-count 0) rc-out-of-range)
+  (cond ((or (< max-out-count 0) (> max-out-count #x10000)) rc-out-of-range)
         ((= max-out-count 0) (setq out-num-processes 1) rc-ok)
         ((not (vm-writable out-process-ids (* 8 max-out-count))) rc-invalid-pointer)
         (t (ww64 out-process-ids #x51)
