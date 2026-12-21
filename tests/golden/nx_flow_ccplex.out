@@ -1,0 +1,29 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok all 4 cores released and executed one instruction
+ok HALT_CPU1_EVENTS halts core 1 only
+ok core 0 keeps stepping while core 1 is halted
+ok GIC SPI 34 asserts IRQ on core 1
+ok SPI wakes core 1, latches INTR_FLAG, clears halt mode
+ok CPU1_CSR.INTR_FLAG clears via W1C
+ok HALT_CPU2_EVENTS halts core 2
+ok core 2 stays halted before SEV
+ok SEV from core 0 sets core 2 event register
+ok SEV wakes core 2, latches EVENT_FLAG, clears halt mode
+ok CPU2_CSR.EVENT_FLAG clears via W1C preserving EVENT_ENABLE
+ok no unmapped SoC accesses in halt/wake test
+nx soc: CCPLEX core 3 out of reset at 007C010080
+nx ccplex: core 3 starts at EL3 at 007C010080
+ok core 3 WFI clears PMC_PWRGATE_STATUS.CE3 and enters powergate
+ok GIC SGI 5 asserts IRQ on core 3
+nx ccplex: core 3 starts at EL3 at 007C010100
+ok SGI wakes core 3 from powergate to updated reset vector
+ok no unmapped SoC accesses in powergate test
+ok reset clears FLOW_CTLR per-core halt and powergate masks
+[exit 0]

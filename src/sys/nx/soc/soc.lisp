@@ -264,11 +264,13 @@
 ;; (6000_7004h). Standard COP vector offsets (#x200..#x21C): RESET, UNDEF, SWI, PREFETCH_ABORT,
 ;; DATA_ABORT, RSVD, IRQ, FIQ. UNVERIFIED live boot.
 (declaim (type (simple-array (unsigned-byte 32) (256)) *evp-regs*)
-         (type u32 *flow-cop-halt-reg*)
+         (type u32 *flow-cop-halt-reg* *flow-cpu-halted* *flow-cpu-pwrgated*)
          (type (unsigned-byte 8) *flow-cop-halted*))
 (defparameter *evp-regs* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *flow-cop-halt-reg* 0)
 (defparameter *flow-cop-halted* 0)
+(defparameter *flow-cpu-halted* 0)
+(defparameter *flow-cpu-pwrgated* 0)
 
 ;; T210 PWM controller (7000_A000h): 4 channels PWM_CSR_0..3 at stride 10h (+00h..+30h), UNVERIFIED live boot.
 (declaim (type (simple-array (unsigned-byte 32) (4)) *pwm-csr*))
@@ -394,7 +396,8 @@
           (aref *lic-iep-class* i) 0 (aref *lic-cop-iep-class* i) 0
           (aref *lic-cpu-ier* i) 0 (aref *lic-cop-ier* i) 0))
   (dotimes (i 256) (setf (aref *evp-regs* i) 0))
-  (setq *flow-cop-halt-reg* 0 *flow-cop-halted* 0)
+  (setq *flow-cop-halt-reg* 0 *flow-cop-halted* 0
+        *flow-cpu-halted* 0 *flow-cpu-pwrgated* 0)
   (dotimes (i 4)
     (setf (aref *pwm-csr* i) 0
           (aref *media-irqstat* i) 0 (aref *media-irqmask* i) 0
@@ -956,16 +959,97 @@
   (setq *flow-cop-halted* 0)
   nil)
 
+(defun flow-cpu-halt-off (n)
+  "byte offset of FLOW_CTLR_HALT_CPU<N>_EVENTS (00h, 14h, 1Ch, 24h)"
+  (declare (type u32 n))
+  (if (= n 0) #x00 (+ #x0C (* n 8))))
+
+(defun flow-cpu-csr-off (n)
+  "byte offset of FLOW_CTLR_CPU<N>_CSR (08h, 18h, 20h, 28h)"
+  (declare (type u32 n))
+  (if (= n 0) #x08 (+ #x10 (* n 8))))
+
+(defun flow-cpu-halted-p (n)
+  "1 when FLOW_CTLR holds CCPLEX core N halted, else 0"
+  (declare (type u32 n))
+  (ldb (byte 1 n) *flow-cpu-halted*))
+
+(defun flow-read (off)
+  "read a T210 FLOW_CTLR register at byte offset OFF within 6000_7000h-6000_7FFFh"
+  (declare (type u32 off))
+  (dev-read *flow* off))
+
 (defun flow-write (off v mask)
   (declare (type u32 off v mask))
-  (dev-store *flow* off v mask)
-  (when (and (= off #x40) (logbitp 0 (dev-reg *flow* off)))
-    (dev-set-bits *flow* off 2))
-  (when (= off #x04)
-    (let ((nv (dev-reg *flow* off)))
-      (setq *flow-cop-halt-reg* nv
-            *flow-cop-halted* (if (/= (ash nv -29) 0) 1 0))))
+  (let ((csr-n (case off (#x08 0) (#x18 1) (#x20 2) (#x28 3) (t nil))))
+    (if csr-n
+        ;; CPU<n>_CSR: bits 14 (EVENT_FLAG) and 15 (INTR_FLAG) are W1C; retain other R/W bits.
+        (let* ((cur (dev-reg *flow* off))
+               (w1c (logand #xC000 v mask))
+               (rw-mask (logand mask (lognot #xC000)))
+               (nv (logior (logand cur (lognot rw-mask) (lognot w1c))
+                           (logand v rw-mask))))
+          (setf (dev-reg *flow* off) nv))
+        (progn
+          (dev-store *flow* off v mask)
+          (when (and (= off #x40) (logbitp 0 (dev-reg *flow* off)))
+            (dev-set-bits *flow* off 2))
+          (when (= off #x04)
+            (let ((nv (dev-reg *flow* off)))
+              (setq *flow-cop-halt-reg* nv
+                    *flow-cop-halted* (if (/= (ash nv -29) 0) 1 0))))
+          (let ((halt-n (case off (#x00 0) (#x14 1) (#x1C 2) (#x24 3) (t nil))))
+            (when halt-n
+              (let ((mode (ash (dev-reg *flow* off) -29))
+                    (bit (ash 1 halt-n)))
+                (if (= mode 0)
+                    (setq *flow-cpu-halted* (logand *flow-cpu-halted* (lognot bit)))
+                    (setq *flow-cpu-halted* (logior *flow-cpu-halted* bit)))))))))
   nil)
+
+(defun flow-cpu-sync (n irq fiq event wait-state)
+  "sync FLOW_CTLR halt/powergate state for core N (0-3) with pending IRQ/FIQ/EVENT/WAIT-STATE;
+   returns 1 if core N just woke from powergate, else 0"
+  (declare (type u32 n irq fiq event wait-state))
+  (let* ((halt-off (flow-cpu-halt-off n))
+         (csr-off (flow-cpu-csr-off n))
+         (ce (case n (0 14) (1 9) (2 10) (t 11)))
+         (bit (ash 1 n))
+         (csr (dev-reg *flow* csr-off))
+         (woken 0))
+    ;; WFI/WFE powergate entry when CPU<n>_CSR.ENABLE (bit 0) is set
+    (when (and (/= wait-state 0)
+               (not (logbitp n *flow-cpu-pwrgated*))
+               (logbitp 0 csr)
+               (let ((wfi-bmp (ldb (byte 4 8) csr)))
+                 (or (= wfi-bmp 0) (logbitp n wfi-bmp))))
+      (setq *flow-cpu-pwrgated* (logior *flow-cpu-pwrgated* bit)
+            *flow-cpu-halted* (logior *flow-cpu-halted* bit))
+      (dev-clear-bits *pmc* #x38 (ash 1 ce)))
+    ;; Wakeup when halted or powergated
+    (when (or (logbitp n *flow-cpu-halted*) (logbitp n *flow-cpu-pwrgated*))
+      (let* ((halt-reg (dev-reg *flow* halt-off))
+             (mode (ash halt-reg -29))
+             (pwrgated (logbitp n *flow-cpu-pwrgated*))
+             (irq-wake (and (/= irq 0)
+                            (or (logbitp 10 halt-reg) (= mode 4) (= mode 5) (= mode 6) pwrgated)))
+             (fiq-wake (and (/= fiq 0)
+                            (or (logbitp 11 halt-reg) (= mode 4) (= mode 5) (= mode 6) pwrgated)))
+             (evt-wake (and (/= event 0)
+                            (or (logbitp 1 csr) (= mode 2) (= mode 3) (= mode 6)))))
+        (when (or irq-wake fiq-wake evt-wake)
+          (when (or irq-wake fiq-wake)
+            (dev-set-bits *flow* csr-off #x8000))
+          (when evt-wake
+            (dev-set-bits *flow* csr-off #x4000))
+          (setq *flow-cpu-halted* (logand *flow-cpu-halted* (lognot bit)))
+          (when (/= mode 0)
+            (dev-clear-bits *flow* halt-off #xE0000000))
+          (when pwrgated
+            (dev-set-bits *pmc* #x38 (ash 1 ce))
+            (setq *flow-cpu-pwrgated* (logand *flow-cpu-pwrgated* (lognot bit))
+                  woken 1)))))
+    woken))
 
 ;; The UARTs (dev/soc/tegra/uart.lisp) and what is on their lines: the debug consoles, said a line at a time, and
 ;; the Bluetooth controller, answered at each access and each tick.
@@ -1103,12 +1187,13 @@
   (logior (ash (dev-reg *sb* #x234) 32) (logand (dev-reg *sb* #x230) (lognot 3))))
 
 (defun soc-cpu-running (n)
-  "1 when core N (0-3) of the CCPLEX is out of reset and powered: CPURESETn, CORERESETn and NONCPURESET clear;
-   the partitions CRAIL, C0NC and the core's CEn on"
+  "1 when core N (0-3) of the CCPLEX is out of reset, powered, and not halted by FLOW_CTLR:
+   CPURESETn, CORERESETn and NONCPURESET clear; the partitions CRAIL, C0NC and the core's CEn on"
   (declare (type u32 n))
   (let ((ce (cond ((= n 0) 14) ((= n 1) 9) ((= n 2) 10) (t 11)))
         (pg (dev-reg *pmc* #x38)))
     (if (and (not (logbitp n *cpug-rst*)) (not (logbitp (+ 16 n) *cpug-rst*)) (not (logbitp 29 *cpug-rst*))
+             (not (logbitp n *flow-cpu-halted*))
              (logbitp 0 pg) (logbitp 15 pg) (logbitp ce pg))
         1 0)))
 
@@ -1558,7 +1643,7 @@
           ((and (>= w #x60004000) (< w #x60004600)) (lic-read (logand w #xFFF)))
           ((and (>= w #x60005000) (< w #x60006000)) (tmr-read (logand w #xFFF)))
           ((and (>= w #x60006000) (< w #x60007000)) (car-read (logand w #xFFF)))
-          ((and (>= w #x60007000) (< w #x60008000)) (dev-read *flow* (logand w #xFFF)))
+          ((and (>= w #x60007000) (< w #x60008000)) (flow-read (logand w #xFFF)))
           ((and (>= w #x6000C000) (< w #x6000D000)) (dev-read *sb* (logand w #xFFF)))
           ((and (>= w #x6000D000) (< w #x6000E000)) (tgpio-read *gpio* (logand w #xFFF)))
           ((and (>= w #x6000F000) (< w #x6000F400)) (evp-read (logand w #x3FF)))
