@@ -16,6 +16,9 @@
   (format t "~D operations; the tile the search finds, found for a copy of each: ~D~%"
           (length ops) (count-if (lambda (op) (eq (x86-tile-of (copy-tree op)) (search-tile op))) ops))
   (format t "an operation no tile has: ~S~%" (x86-tile-of '(:out no-such-form)))
+  ;; LEA computes an effective address without accessing memory, so it must never become a :mem tile
+  (when (or (x86-tile-of '(:mem isa.x86::lea.r32.m)) (x86-tile-of '(:mem isa.x86::lea.r64.m)))
+    (error "LEA must not produce a :mem tile"))
   (let ((a (cdr *x86-tiles-by-op*)))
     (x86-tile-of '(:out no-such-form))
     (format t "the same list again, the same table: ~:[no~;yes~]~%" (eq a (cdr *x86-tiles-by-op*))))

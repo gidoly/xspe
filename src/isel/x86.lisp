@@ -136,8 +136,8 @@
                                        collect (first o)))))))
             (when (and e (not (eq e :unknown)) (not (mentions-p e '(:unknown)))
                        (not (free-flags-p e))
-                       ;; a store's old memory value must not matter
-                       (not (and store (mentions-p e (list (first mem))))))
+                       ;; a store's old memory value must not matter; :mem must access memory (not LEA)
+                       (not (and store (mentions-p e (list (first mem))))) (or (not mem) (mentions-p e '(le-mem le-store))))
               (let ((params (remove-if-not (lambda (o) (mentions-p e (list (first o)))) regs)))
                 (list* :op (if mem (list :mem (isa.x86:x86f-name f)) (isa.x86:x86f-name f))
                        :rkind (if store :effect dkind)
