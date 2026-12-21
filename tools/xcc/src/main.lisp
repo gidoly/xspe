@@ -39,7 +39,7 @@
 (defstore mn *mn*
   (tg) (to) (want-tree) (want-code) (dry-run) (want-q) (want-help-target) (base nil (unsigned-byte 64))
   (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (link-mode) (link-out)
-  (cbcaot) (cbcaot-a64) (libc-given) (nuser) (self-dir) (host-os)
+  (cbcaot) (cbcaot-a64) (libc-given) (nuser) (self-dir) (host-os) (os-given)
   (want-c) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (no-libc)
   (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (no-opt) (tune-model) (standalone) (static-link))
 (defaccess mn *mn*)
@@ -1600,7 +1600,7 @@
                           (say "xcc: unknown OS " (:st (if eqp (st-sub v 5 (st-length v)) v))
                                ": expected linux, macos, darwin, apple, windows, win32, or none")
                           (return-from opts 2))
-                        (setf (mn host-os) os)))
+                        (setf (mn host-os) os (mn os-given) 1)))
                      ((st-is h "-MD") (setf (mn want-deps) 1))
                      ((st-is h "-MMD")
                       ;; -MMD leaves out built-in and -isystem headers
@@ -1856,7 +1856,7 @@
 #define __unix__ 1
 #define __unix 1
 "))
-            ((= (mn host-os) 3)
+            ((and (= (mn host-os) 3) (or (= (mn os-given) 1) (= (tg-elf (mn tg)) 0)))
              (cd-lit "#define _WIN32 1
 ")
              (when (= (tg-size-ptr (mn tg)) 8)
@@ -2109,6 +2109,7 @@
   (setf (mn tg) +host-target+ (mn base) #x10000 (cw on) +cw-default+ (cw err) 0 (cw noerr) 0 (cw werror) 0
         (cw inhibit) 0 (mn self-dir) (self-dir-read)
         (mn host-os) (cond ((= +host-linux+ 1) 1) ((= +host-apple+ 1) 2) ((= +host-win32+ 1) 3) (t 0))
+        (mn os-given) 0
         (mn want-m) 0 (mn want-mp) 0 (mn no-opt) 0)
   (setf (ag nso) 0 (ag nneeded) 0 (mn static-link) 0
         (ag npath) 0 (ag nincdir) 0 (ag nsysdir) 0 (ag nqdir) 0 (ag nlibdir) 0 (ag nlib) 0 (ag narchive) 0

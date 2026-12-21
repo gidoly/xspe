@@ -2227,7 +2227,10 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		const char *v;
 
 		if (k == 12) {
-			v = a0 + 1 < (uint64_t)CTIL_N(argc) ? CTIL_N(argv)[a0 + 1] : NULL;
+			/* 0xFFFFFFFE (sys.lisp's +cbc-arg-self+): the binary's own name, an ahead-of-time
+			 * program's argument 0 */
+			v = a0 == 0xFFFFFFFEu ? CTIL_N(argv)[0]
+			    : a0 + 1 < (uint64_t)CTIL_N(argc) ? CTIL_N(argv)[a0 + 1] : NULL;
 		} else {
 			if (!CTIL_N(cbc_path)(a0, p0, sizeof p0))
 				return cbc_err(ENAMETOOLONG);

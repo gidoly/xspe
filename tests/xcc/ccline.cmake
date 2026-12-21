@@ -136,7 +136,7 @@ endif()
 # -g: the object says so, a word of its head, and the link says once that it has no debug information (cclink)
 execute_process(COMMAND ${XCC} -g -I ${t}/inc -c ${t}/ccline.c -o ${OUT}/g.o ERROR_VARIABLE e RESULT_VARIABLE rc)
 file(STRINGS ${OUT}/g.o h LIMIT_COUNT 1)
-if(NOT rc EQUAL 0 OR e OR NOT h STREQUAL "#pragma xcc object 1 x86_64-sysv march=x86-64 g")
+if(NOT rc EQUAL 0 OR e OR NOT h MATCHES "^#pragma xcc object 1 x86_64-(sysv|win64) march=x86-64 g$")
     string(APPEND bad "-g gave ${rc}, the head '${h}':\n${e}\n")
 endif()
 # -include: the file read first, after -D, as #include "FILE" (and in -MD's list); -isystem: a directory of
@@ -155,7 +155,7 @@ endif()
 # ARGS|WORDS: refused, by a message with WORDS
 file(WRITE ${OUT}/native.o "ELF, not an object of xcc")
 foreach(c
-        "-t;mipsel-o32;--bitcode;${OUT}/ccline.o|is an object for the target x86_64-sysv, and this run's target is mipsel-o32"
+        "-t;mipsel-o32;--bitcode;${OUT}/ccline.o|is an object for the target x86_64-"
         "--native;--bitcode;${OUT}/ccline.o|is an object of xcc -c without --native, and this run is with it"
         "--bitcode;${OUT}/native.o|native.o is not taken: an object that xcc -c did not write"
         "-c;${OUT}/ccline.o|an object of xcc: there is nothing to compile"
@@ -235,19 +235,19 @@ endif()
 # C3: host/target OS predefined macros (--os=macos, --os=windows, --os=linux, --os=none)
 file(WRITE ${OUT}/c3_os.c
     "apple=__APPLE__ mach=__MACH__ win32=_WIN32 win64=_WIN64 linux=__linux__ unix=__unix__ elf=__ELF__\n")
-execute_process(COMMAND ${XCC} --os=macos -E ${OUT}/c3_os.c OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+execute_process(COMMAND ${XCC} -t x86_64-sysv --os=macos -E ${OUT}/c3_os.c OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0 OR NOT o MATCHES "apple= *1 mach= *1 win32= *_WIN32 win64= *_WIN64 linux= *__linux__ unix= *1 elf= *__ELF__")
     string(APPEND bad "C3 --os=macos gave ${rc}:\n${o}${e}\n")
 endif()
-execute_process(COMMAND ${XCC} --os=windows -E ${OUT}/c3_os.c OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+execute_process(COMMAND ${XCC} -t x86_64-sysv --os=windows -E ${OUT}/c3_os.c OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0 OR NOT o MATCHES "apple= *__APPLE__ mach= *__MACH__ win32= *1 win64= *1 linux= *__linux__ unix= *__unix__ elf= *__ELF__")
     string(APPEND bad "C3 --os=windows (64-bit) gave ${rc}:\n${o}${e}\n")
 endif()
-execute_process(COMMAND ${XCC} --os=windows -m32 -E ${OUT}/c3_os.c OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+execute_process(COMMAND ${XCC} -t x86_64-sysv --os=windows -m32 -E ${OUT}/c3_os.c OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0 OR NOT o MATCHES "win32= *1 win64= *_WIN64 linux= *__linux__")
     string(APPEND bad "C3 --os=windows -m32 gave ${rc}:\n${o}${e}\n")
 endif()
-execute_process(COMMAND ${XCC} --os=none -E ${OUT}/c3_os.c OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+execute_process(COMMAND ${XCC} -t x86_64-sysv --os=none -E ${OUT}/c3_os.c OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0 OR NOT o MATCHES "apple= *__APPLE__ mach= *__MACH__ win32= *_WIN32 win64= *_WIN64 linux= *__linux__ unix= *__unix__ elf= *__ELF__")
     string(APPEND bad "C3 --os=none gave ${rc}:\n${o}${e}\n")
 endif()

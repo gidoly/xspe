@@ -13,9 +13,11 @@ foreach(f start.c stdio.c sys.c malloc.c string.c ctype.c stdlib.c)
 endforeach()
 
 if(WIN32)
-    set(link_libs ws2_32 winmm)
+    set(link_libs -lws2_32 -lwinmm)
+    set(cbcaot_fmt --format=coff)
 else()
     set(link_libs -lm -pthread)
+    set(cbcaot_fmt)
 endif()
 
 # 1. cbcaot_rt (AOT-linked standalone executable using runtime.c + resolute main)
@@ -25,7 +27,7 @@ execute_process(COMMAND ${XCC} -I ${inc} -DRUNTIME_DISPATCH_STANDALONE --native 
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc (cbcaot_rt) failed (${rc}):\n${out}${err}")
 endif()
-execute_process(COMMAND ${CBCAOT} ${OUT}_rt.exe OUTPUT_FILE ${OUT}_rt.o
+execute_process(COMMAND ${CBCAOT} ${cbcaot_fmt} ${OUT}_rt.exe OUTPUT_FILE ${OUT}_rt.o
     ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "cbcaot (cbcaot_rt) failed (${rc}):\n${err}")
@@ -42,7 +44,7 @@ execute_process(COMMAND ${XCC} -I ${inc} --native --exe ${OUT}_lib.exe ${test_sr
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "xcc (cbcaot_lib) failed (${rc}):\n${out}${err}")
 endif()
-execute_process(COMMAND ${CBCAOT} ${OUT}_lib.exe OUTPUT_FILE ${OUT}_lib.o
+execute_process(COMMAND ${CBCAOT} ${cbcaot_fmt} ${OUT}_lib.exe OUTPUT_FILE ${OUT}_lib.o
     ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "cbcaot (cbcaot_lib) failed (${rc}):\n${err}")

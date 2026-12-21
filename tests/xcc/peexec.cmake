@@ -211,10 +211,13 @@ if(NOT rc EQUAL 2 OR NOT e MATCHES "--format=coff")
     string(APPEND bad "expected MZ template without --format=coff to exit 2 with hint, got rc=${rc}: ${e}\n")
 endif()
 
-execute_process(COMMAND "${CBCAOT}" --format=coff --runtime "${CBCAOT}" --exec "${OUT}/bad2.exe" "${img_x64}"
+# A non-MZ file (ELF header) must be refused by --format=coff with a message mentioning MZ header
+set(fake_elf "${OUT}/fake_elf.bin")
+file(WRITE "${fake_elf}" "not-mz-header-placeholder")
+execute_process(COMMAND "${CBCAOT}" --format=coff --runtime "${fake_elf}" --exec "${OUT}/bad2.exe" "${img_x64}"
     OUTPUT_QUIET ERROR_VARIABLE e RESULT_VARIABLE rc)
 if(NOT rc EQUAL 2 OR NOT e MATCHES "MZ header")
-    string(APPEND bad "expected ELF template with --format=coff to exit 2 mentioning MZ header, got rc=${rc}: ${e}\n")
+    string(APPEND bad "expected non-MZ template with --format=coff to exit 2 mentioning MZ header, got rc=${rc}: ${e}\n")
 endif()
 
 if(CBCAOT_A64 AND EXISTS "${CBCAOT_A64}")

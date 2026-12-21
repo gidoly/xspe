@@ -1905,6 +1905,7 @@ CBCAOT_EXPORT uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs)
 	uint32_t slot, ni = 0;
 #if defined(_WIN32) && defined(__x86_64__)
 	const uint32_t max_int_args = 4;
+	uint64_t packed[14];
 #else
 	const uint32_t max_int_args = 6;
 #endif
@@ -1927,6 +1928,20 @@ CBCAOT_EXPORT uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs)
 	slot = CTIL_N(host_aot_slot)();
 	if (slot >= CBC_AOT_THREADS)
 		exit(3);
+#if defined(_WIN32) && defined(__x86_64__)
+	{
+		/* Win64 x64 ABI uses shared positional slots (RCX/XMM0 .. R9/XMM3); repack into SysV order for aot_call. */
+		uint32_t pi = 0, pf = 0, pos = 0;
+		memset(packed, 0, sizeof packed);
+		for (c = sig + 2; *c && pos < 4; c++, pos++) {
+			if (*c == 'i')
+				packed[pi++] = regs[pos];
+			else if (*c == 'd' || *c == 'f')
+				packed[6 + pf++] = regs[6 + pos];
+		}
+		regs = packed;
+	}
+#endif
 	r = CTIL_N(aot_call)(slot, pc, (uint64_t)(uintptr_t)(desc + 8), (uint64_t)(uintptr_t)regs,
 			     (uint64_t)(uintptr_t)&fault);
 	call_end(fault);

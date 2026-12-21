@@ -252,11 +252,11 @@ def verify_pe(pe_path, want_machine, expect_dynbase, expect_veneers=False):
     for label, p in [("image", p_image), ("desc", p_desc), ("table", p_table), ("home", p_home), ("fns", p_fns)]:
         assert d_lo <= p < d_hi, f"cbc_aot_{label} 0x{p:x} outside .aotdat [0x{d_lo:x}, 0x{d_hi:x})"
 
-    # Verify cbc_aot_desc sanity (base == 0x10000, words > 0, ncode > 0)
+    # Verify cbc_aot_desc sanity (base == 0x10000 or 0x10000000 on Win64, words > 0, ncode > 0)
     desc_f = rva_to_file(secs, p_desc - img_base)
     assert desc_f is not None
     d_base, d_entry, d_words, d_ncode = struct.unpack_from("<4Q", data, desc_f)
-    assert d_base == 0x10000 and d_words > 0 and d_ncode > 0, f"bad desc: {d_base:#x}, {d_entry:#x}, {d_words}, {d_ncode}"
+    assert d_base in (0x10000, 0x10000000) and d_words > 0 and d_ncode > 0, f"bad desc: {d_base:#x}, {d_entry:#x}, {d_words}, {d_ncode}"
 
     # Verify .aotrel base relocations when DYNAMIC_BASE is set
     rel_dir_rva, rel_dir_sz = struct.unpack_from("<II", data, opt + 112 + 8 * 5) if ndirs >= 6 else (0, 0)

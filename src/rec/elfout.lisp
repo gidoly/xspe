@@ -242,7 +242,10 @@
 ;;; symbols are written in that order, an index map turning the caller's into the file's.
 
 (defmacro elf-put (n ea v)
-  `(dotimes (i ,n) (mem-write 8 (+ ,ea i) (ldb (byte 8 (* 8 i)) ,v))))
+  (let ((g-ea (gensym "EA")) (g-v (gensym "V")))
+    `(let ((,g-ea ,ea) (,g-v ,v))
+       (declare (type u64 ,g-ea ,g-v))
+       (dotimes (i ,n) (mem-write 8 (+ ,g-ea i) (ldb (byte 8 (* 8 i)) ,g-v))))))
 
 ;; the section names, each | a zero byte: .text at 1, .data 7, .bss 13, .symtab 18, .strtab 26, .rela.text 34,
 ;; .rela.data 45, .shstrtab 56, .note.GNU-stack 66

@@ -18,7 +18,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xspe_cc_test(xcc_refuse --tree refuse.c)
     xspe_cc_test(xcc_options "-D WIDTH=3 -DFLAG -I ${cc_t}/inc --tree" options.c)
     # the POSIX declarations of ctil's unix path: each call a name no file defines
-    xspe_cc_test(xcc_posix "-k --bitcode" posix.c)
+    xspe_cc_test(xcc_posix "-t x86_64-sysv -k --bitcode" posix.c)
     add_test(NAME xcc_posix_resolute
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_posix_resolute -P ${cc_t}/posix_resolute.cmake)
@@ -34,7 +34,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     # refuses; and lower.c run by the C bitcode's interpreter for each target,
     # from the image xcc writes at build time (the values are those a C
     # compiler gives for the same file)
-    xspe_cc_test(xcc_bitcode --bitcode small.c)
+    xspe_cc_test(xcc_bitcode "-t x86_64-sysv --bitcode" small.c)
     xspe_cc_test(xcc_lower_refuse --bitcode nolower.c)
     # -k: every refusal and every name no file defines, then the count;
     # one file given twice is two that define the same names
@@ -164,12 +164,20 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     # an image the host enters through its thunks (tools/cbcaot): aotlib.c with aothost.c, a resolute whose
     # main calls the image's kit_main, as a kit's C would be
     if(TARGET cbcaot)
-        add_library(xcc_aot_resolute STATIC ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/unix.c
-            ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/media.c ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/oss.c)
+        if(WIN32 OR XSPE_PLATFORM STREQUAL "win32")
+            add_library(xcc_aot_resolute STATIC ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32/win32.c
+                ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/media.c)
+            target_include_directories(xcc_aot_resolute PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+                ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32 ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix
+                ${XSPE_GEN_DIR})
+        else()
+            add_library(xcc_aot_resolute STATIC ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/unix.c
+                ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/media.c ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix/oss.c)
+            target_include_directories(xcc_aot_resolute PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+                ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix ${XSPE_GEN_DIR})
+        endif()
         target_compile_definitions(xcc_aot_resolute PRIVATE CTIL_PREFIX=${XSPE_PREFIX}
             "CTIL_ENV_PREFIX=\"${xspe_env_prefix}_\"")
-        target_include_directories(xcc_aot_resolute PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
-            ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix ${XSPE_GEN_DIR})
         add_test(NAME xcc_aotlib
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
                 -DLIB=$<TARGET_FILE:cbcaot_lib> -DRESOLUTE=$<TARGET_FILE:xcc_aot_resolute> -DCC=${CMAKE_C_COMPILER}
@@ -181,7 +189,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
                 -DLIB=$<TARGET_FILE:cbcaot_lib> -DRESOLUTE=$<TARGET_FILE:xcc_aot_resolute> -DCC=${CMAKE_C_COMPILER}
                 -DSRC=${cc_t} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_aotlib_noway -DDEFINE=AOT_NO_WAY -DSTATUS=3
-                "-DMATCH=pointer to one word 2\ncbcaot: the host called aot_sum7 at 0x[0-9a-f]+, whose signature i:iiiiiii passes the seventh of its 7 integer arguments on the stack, which no way in reads\n$"
+                "-DMATCH=pointer to one word 2\ncbcaot: the host called aot_sum7 at 0x[0-9a-f]+, whose signature [iw]:iiiiiii passes the seventh of its 7 integer arguments on the stack, which no way in reads\n$"
                 -P ${cc_t}/aotlib.cmake)
         set_tests_properties(xcc_aotlib_noway PROPERTIES LABELS golden TIMEOUT 300)
         # the unix resolute's header built by xcc, its image entered by the resolute's own main: the host's

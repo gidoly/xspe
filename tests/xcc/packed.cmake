@@ -10,7 +10,11 @@ set(t ${SRC}/tests/xcc)
 set(bad)
 
 # 1. Host C compiler (Clang/GCC) reference check: _Static_assert layout + unaligned runtime execution
-execute_process(COMMAND ${CC} -std=c23 -DPACKED_MAIN -O1 -w ${t}/packed.c -o ${OUT}/packed_cc
+set(packed_cc_flags)
+if(WIN32)
+    list(APPEND packed_cc_flags -mno-ms-bitfields)
+endif()
+execute_process(COMMAND ${CC} -std=c23 -DPACKED_MAIN -O1 -w ${packed_cc_flags} ${t}/packed.c -o ${OUT}/packed_cc
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
 if(NOT rc EQUAL 0)
     string(APPEND bad "host cc packed.c failed (${rc}):\n${o}${e}\n")
