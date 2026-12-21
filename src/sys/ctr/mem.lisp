@@ -297,6 +297,7 @@
   (cond ((and (>= paddr +vram-phys+) (< paddr (+ +vram-phys+ +vram-size+))) (+ +vram-base+ (- paddr +vram-phys+)))
         ((and (>= paddr +dspram-base+) (< paddr (+ +dspram-base+ +dspram-size+))) paddr)
         ((and (>= paddr +fcram-phys+) (< paddr (+ +fcram-phys+ +fcram-size+))) (+ *linear-base* (- paddr +fcram-phys+)))
+        ((and (= *linear-base* +fcram-phys+) (>= paddr #x28000000) (< paddr #x30000000)) paddr)
         (t 0)))
 
 (defun ctr-vaddr->paddr (va)

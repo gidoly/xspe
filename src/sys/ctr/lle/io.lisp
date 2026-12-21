@@ -146,19 +146,139 @@
 
 ;;; ---- Gamecard NTRCARD (#x10004000..#x1000401F) & CTRCARD (#x10164000..#x1016403F) ------
 
+(defconstant +card-rom-max+ #x10000)
+
 (declaim (type u16 *ntr-auxspicnt*)
          (type u32 *ntr-romctrl* *ntr-cmd-lo* *ntr-cmd-hi*
+               *ntr-xfer-mode* *ntr-xfer-off* *ntr-xfer-rem*
                *ctr-cardcnt* *ctr-cardsecctrl* *ctr-cardsecseed*
-               *ctr-cmd-lo* *ctr-cmd-hi*))
+               *ctr-cmd-lo* *ctr-cmd-hi*
+               *ctr-xfer-mode* *ctr-xfer-off* *ctr-xfer-rem*
+               *card-rom-len* *card-chip-id* *gpu-irq-latch*)
+         (type u8 *card-inserted* *card-is-ctr*)
+         (type (simple-array u8 (#x10000)) *card-rom*)
+         (type (simple-array u32 (4)) *ctr-cmd*))
 (defparameter *ntr-auxspicnt*   0)
 (defparameter *ntr-romctrl*     0)
 (defparameter *ntr-cmd-lo*      0)
 (defparameter *ntr-cmd-hi*      0)
+(defparameter *ntr-xfer-mode*   0) ; 0=idle, 1=chip-id, 2=rom
+(defparameter *ntr-xfer-off*    0)
+(defparameter *ntr-xfer-rem*    0)
 (defparameter *ctr-cardcnt*     0)
 (defparameter *ctr-cardsecctrl* 0)
 (defparameter *ctr-cardsecseed* 0)
 (defparameter *ctr-cmd-lo*      0)
 (defparameter *ctr-cmd-hi*      0)
+(defparameter *ctr-xfer-mode*   0) ; 0=idle, 1=chip-id, 2=rom
+(defparameter *ctr-xfer-off*    0)
+(defparameter *ctr-xfer-rem*    0)
+(defparameter *ctr-cmd*         (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *card-rom*        (make-array #x10000 :element-type 'u8 :initial-element 0))
+(defparameter *card-rom-len*    0)
+(defparameter *card-inserted*   0)
+(defparameter *card-chip-id*    #xC2000090)
+(defparameter *card-is-ctr*     0)
+(defparameter *gpu-irq-latch*   0)
+
+(defun lle-poll-gpu-irq ()
+  "Forward pending GPU external/PICA register IRQs to GIC SPIs #x2C..#x2F (PSC0, PSC1, PPF, P3D)."
+  (let ((m (ctr-gpu-take-irq)))
+    (declare (type u32 m))
+    (when (/= m 0)
+      (when (logbitp 0 m)
+        (setq *gpu-irq-latch* (logior *gpu-irq-latch* #x01))
+        (lle-irq11 #x2C 1))
+      (when (logbitp 1 m)
+        (setq *gpu-irq-latch* (logior *gpu-irq-latch* #x02))
+        (lle-irq11 #x2D 1))
+      (when (logbitp 4 m)
+        (setq *gpu-irq-latch* (logior *gpu-irq-latch* #x10))
+        (lle-irq11 #x2E 1))
+      (when (logbitp 5 m)
+        (setq *gpu-irq-latch* (logior *gpu-irq-latch* #x20))
+        (lle-irq11 #x2F 1))))
+  nil)
+
+(defun card-reset ()
+  "Reset NTRCARD/CTRCARD registers, backing ROM buffer, and card IRQ state."
+  (dotimes (i *card-rom-len*)
+    (setf (aref *card-rom* i) 0))
+  (setq *card-rom-len* 0 *card-inserted* 0 *card-is-ctr* 0 *card-chip-id* #xC2000090
+        *ntr-auxspicnt* 0 *ntr-romctrl* 0 *ntr-cmd-lo* 0 *ntr-cmd-hi* 0
+        *ntr-xfer-mode* 0 *ntr-xfer-off* 0 *ntr-xfer-rem* 0
+        *ctr-cardcnt* 0 *ctr-cardsecctrl* 0 *ctr-cardsecseed* 0
+        *ctr-cmd-lo* 0 *ctr-cmd-hi* 0
+        *ctr-xfer-mode* 0 *ctr-xfer-off* 0 *ctr-xfer-rem* 0)
+  (dotimes (i 4) (setf (aref *ctr-cmd* i) 0))
+  (lle-irq11 #x4E 0)
+  nil)
+
+(defun card-load-rom (src len is-ctr)
+  "Copy LEN bytes from flat address SRC into the 64 KiB backing gamecard ROM and mark inserted."
+  (declare (type u32 src len) (type u8 is-ctr))
+  (let ((n (if (> len +card-rom-max+) +card-rom-max+ len)))
+    (declare (type u32 n))
+    (dotimes (i *card-rom-len*)
+      (setf (aref *card-rom* i) 0))
+    (dotimes (i n)
+      (setf (aref *card-rom* i) (mem-read 8 (wrap 32 (+ src i)))))
+    (setq *card-rom-len* n
+          *card-inserted* 1
+          *card-is-ctr* (if (= is-ctr 0) 0 1)
+          *ntr-xfer-mode* 0 *ntr-xfer-off* 0 *ntr-xfer-rem* 0
+          *ctr-xfer-mode* 0 *ctr-xfer-off* 0 *ctr-xfer-rem* 0)
+    n))
+
+(defun card-eject ()
+  "Eject the gamecard and clear any active NTRCARD/CTRCARD transfer."
+  (setq *card-inserted* 0 *card-is-ctr* 0
+        *ntr-xfer-mode* 0 *ntr-xfer-off* 0 *ntr-xfer-rem* 0
+        *ctr-xfer-mode* 0 *ctr-xfer-off* 0 *ctr-xfer-rem* 0
+        *ntr-romctrl* (logandc2 *ntr-romctrl* #x00800000)
+        *ctr-cardcnt* (logandc2 *ctr-cardcnt* #x08000000))
+  (lle-irq11 #x4E 0)
+  nil)
+
+(defun card-set-chip-id (chip-id)
+  "Set the 32-bit gamecard chip ID returned by NTRCARD #x90/#xB8 and CTRCARD #x82/#x90."
+  (declare (type u32 chip-id))
+  (setq *card-chip-id* chip-id)
+  nil)
+
+(defun card-rom-word (off)
+  (declare (type u32 off))
+  (let ((b0 (if (< off *card-rom-len*) (aref *card-rom* off) 0))
+        (b1 (if (< (+ off 1) *card-rom-len*) (aref *card-rom* (+ off 1)) 0))
+        (b2 (if (< (+ off 2) *card-rom-len*) (aref *card-rom* (+ off 2)) 0))
+        (b3 (if (< (+ off 3) *card-rom-len*) (aref *card-rom* (+ off 3)) 0)))
+    (declare (type u8 b0 b1 b2 b3))
+    (logior b0 (ash b1 8) (ash b2 16) (ash b3 24))))
+
+(defun ntr-block-words (romctrl)
+  (declare (type u32 romctrl))
+  (let ((code (ldb (byte 3 24) romctrl)))
+    (declare (type u8 code))
+    (cond
+      ((= code 0) 0)
+      ((= code 7) 1)
+      (t (ash 128 (- code 1))))))
+
+(defun ntrcard-pump-ndma ()
+  (let ((prev (+ *ntr-xfer-rem* 1)))
+    (declare (type u32 prev))
+    (loop while (and (> *ntr-xfer-rem* 0) (< *ntr-xfer-rem* prev))
+          do (setq prev *ntr-xfer-rem*)
+             (ndma-trigger 4)))
+  nil)
+
+(defun ctrcard-pump-ndma ()
+  (let ((prev (+ *ctr-xfer-rem* 1)))
+    (declare (type u32 prev))
+    (loop while (and (> *ctr-xfer-rem* 0) (< *ctr-xfer-rem* prev))
+          do (setq prev *ctr-xfer-rem*)
+             (ndma-trigger 5)))
+  nil)
 
 (defun ntrcard-read (off)
   (declare (type u32 off))
@@ -168,7 +288,21 @@
     (#x04 *ntr-romctrl*)
     (#x08 *ntr-cmd-lo*)
     (#x0C *ntr-cmd-hi*)
-    (#x10 #xFFFFFFFF)
+    (#x10 (if (and (= *card-inserted* 1) (> *ntr-xfer-rem* 0))
+              (let ((w (if (= *ntr-xfer-mode* 1)
+                           *card-chip-id*
+                           (card-rom-word *ntr-xfer-off*))))
+                (declare (type u32 w))
+                (when (= *ntr-xfer-mode* 2)
+                  (setq *ntr-xfer-off* (wrap 32 (+ *ntr-xfer-off* 4))))
+                (setq *ntr-xfer-rem* (- *ntr-xfer-rem* 1))
+                (when (= *ntr-xfer-rem* 0)
+                  (setq *ntr-xfer-mode* 0
+                        *ntr-romctrl* (logandc2 *ntr-romctrl* #x00800000))
+                  (when (logbitp 14 *ntr-auxspicnt*)
+                    (lle-irq9 23)))
+                w)
+              #xFFFFFFFF))
     (t 0)))
 
 (defun ntrcard-write (off val)
@@ -180,14 +314,55 @@
               (let ((cmd0 (logand *ntr-cmd-lo* #xFF))
                     (base (logandc2 val #x80800000)))
                 (declare (type u32 cmd0 base))
-                (setq *ntr-romctrl*
-                      (if (or (= cmd0 #x90) (= cmd0 #xB8))
-                          (logior base #x00800000)
-                          base)))
+                (if (= *card-inserted* 0)
+                    (setq *ntr-romctrl*
+                          (if (or (= cmd0 #x90) (= cmd0 #xB8))
+                              (logior base #x00800000)
+                              base))
+                    (cond
+                      ((or (= cmd0 #x90) (= cmd0 #xB8))
+                       (setq *ntr-xfer-mode* 1 *ntr-xfer-off* 0 *ntr-xfer-rem* 1
+                             *ntr-romctrl* (logior base #x00800000))
+                       (ntrcard-pump-ndma))
+                      ((or (= cmd0 #x00) (= cmd0 #xB7))
+                       (let* ((words (ntr-block-words val))
+                              (addr (if (= cmd0 #x00)
+                                        0
+                                        (logior (ash (ldb (byte 8 8) *ntr-cmd-lo*) 24)
+                                                (ash (ldb (byte 8 16) *ntr-cmd-lo*) 16)
+                                                (ash (ldb (byte 8 24) *ntr-cmd-lo*) 8)
+                                                (ldb (byte 8 0) *ntr-cmd-hi*)))))
+                         (declare (type u32 words addr))
+                         (if (> words 0)
+                             (progn
+                               (setq *ntr-xfer-mode* 2 *ntr-xfer-off* addr *ntr-xfer-rem* words
+                                     *ntr-romctrl* (logior base #x00800000))
+                               (ntrcard-pump-ndma))
+                             (setq *ntr-xfer-mode* 0 *ntr-xfer-rem* 0
+                                   *ntr-romctrl* base))))
+                      (t
+                       (setq *ntr-xfer-mode* 0 *ntr-xfer-rem* 0
+                             *ntr-romctrl* base)))))
               (setq *ntr-romctrl* val)))
     (#x08 (setq *ntr-cmd-lo* val))
     (#x0C (setq *ntr-cmd-hi* val)))
   nil)
+
+(defun ctrcard-read-fifo ()
+  (if (and (= *card-inserted* 1) (> *ctr-xfer-rem* 0))
+      (let ((w (if (= *ctr-xfer-mode* 1)
+                   *card-chip-id*
+                   (card-rom-word *ctr-xfer-off*))))
+        (declare (type u32 w))
+        (when (= *ctr-xfer-mode* 2)
+          (setq *ctr-xfer-off* (wrap 32 (+ *ctr-xfer-off* 4))))
+        (setq *ctr-xfer-rem* (- *ctr-xfer-rem* 1))
+        (when (= *ctr-xfer-rem* 0)
+          (setq *ctr-xfer-mode* 0
+                *ctr-cardcnt* (logandc2 *ctr-cardcnt* #x08000000))
+          (lle-irq11 #x4E 0))
+        w)
+      #xFFFFFFFF))
 
 (defun ctrcard-read (off)
   (declare (type u32 off))
@@ -197,20 +372,65 @@
     (#x08 *ctr-cardsecseed*)
     (#x10 *ctr-cmd-lo*)
     (#x14 *ctr-cmd-hi*)
-    (#x18 #xFFFFFFFF)
+    (#x18 (ctrcard-read-fifo))
+    (#x20 (aref *ctr-cmd* 0))
+    (#x24 (aref *ctr-cmd* 1))
+    (#x28 (aref *ctr-cmd* 2))
+    (#x2C (aref *ctr-cmd* 3))
+    (#x30 (ctrcard-read-fifo))
     (t 0)))
 
 (defun ctrcard-write (off val)
   (declare (type u32 off val))
   (case (logand off #x3F)
-    (#x00 (setq *ctr-cardcnt*
-                (if (logbitp 31 val)
-                    (logandc2 val #x88000000)
-                    val)))
+    (#x00 (if (logbitp 31 val)
+              (let ((base (logandc2 val #x88000000)))
+                (declare (type u32 base))
+                (if (= *card-inserted* 0)
+                    (setq *ctr-cardcnt* base)
+                    (let* ((w0 (aref *ctr-cmd* 0))
+                           (w1 (aref *ctr-cmd* 1))
+                           (op-hi (ldb (byte 8 24) w0))
+                           (op-lo (ldb (byte 8 0) w0)))
+                      (declare (type u32 w0 w1) (type u8 op-hi op-lo))
+                      (cond
+                        ((or (= op-hi #x82) (= op-hi #x90)
+                             (and (= op-hi 0) (or (= op-lo #x82) (= op-lo #x90))))
+                         (setq *ctr-xfer-mode* 1 *ctr-xfer-off* 0 *ctr-xfer-rem* 1
+                               *ctr-cardcnt* (logior base #x08000000))
+                         (when (logbitp 30 val)
+                           (lle-irq11 #x4E 1)
+                           (lle-irq9 23))
+                         (ctrcard-pump-ndma))
+                        ((or (= op-hi #xBF) (and (= op-hi 0) (= op-lo #xBF)))
+                         (let ((addr (if (= op-hi #xBF)
+                                         (logior (ash (ldb (byte 8 16) w0) 24)
+                                                 (ash (ldb (byte 8 8) w0) 16)
+                                                 (ash (ldb (byte 8 0) w0) 8)
+                                                 (ldb (byte 8 24) w1))
+                                         (logior (ash (ldb (byte 8 8) w0) 24)
+                                                 (ash (ldb (byte 8 16) w0) 16)
+                                                 (ash (ldb (byte 8 24) w0) 8)
+                                                 (ldb (byte 8 0) w1)))))
+                           (declare (type u32 addr))
+                           (setq *ctr-xfer-mode* 2 *ctr-xfer-off* addr *ctr-xfer-rem* 128
+                                 *ctr-cardcnt* (logior base #x08000000))
+                           (when (logbitp 30 val)
+                             (lle-irq11 #x4E 1)
+                             (lle-irq9 23))
+                           (ctrcard-pump-ndma)))
+                        (t
+                         (setq *ctr-xfer-mode* 0 *ctr-xfer-rem* 0
+                               *ctr-cardcnt* base))))))
+              (setq *ctr-cardcnt* val)))
     (#x04 (setq *ctr-cardsecctrl* val))
     (#x08 (setq *ctr-cardsecseed* val))
-    (#x10 (setq *ctr-cmd-lo* val))
-    (#x14 (setq *ctr-cmd-hi* val)))
+    (#x10 (setq *ctr-cmd-lo* val) (setf (aref *ctr-cmd* 0) val))
+    (#x14 (setq *ctr-cmd-hi* val) (setf (aref *ctr-cmd* 1) val))
+    (#x20 (setf (aref *ctr-cmd* 0) val) (setq *ctr-cmd-lo* val))
+    (#x24 (setf (aref *ctr-cmd* 1) val) (setq *ctr-cmd-hi* val))
+    (#x28 (setf (aref *ctr-cmd* 2) val))
+    (#x2C (setf (aref *ctr-cmd* 3) val)))
   nil)
 
 ;;; ---- I2C (#x10161000 bus 0, #x10144000 bus 1, #x10148000 bus 2) ------------------------
@@ -1426,6 +1646,13 @@
   (dotimes (i 512) (setf (aref *pdc-lut* i) 0))
   (sdhci-reset *sdmmc* 1)
   (tmio-reset)
+  (card-reset)
+  (ctr-gpu-reset)
+  (setq *gpu-irq-latch* 0)
+  (lle-irq11 #x2C 0)
+  (lle-irq11 #x2D 0)
+  (lle-irq11 #x2E 0)
+  (lle-irq11 #x2F 0)
   (rtc-reset *rtc*)
   (i2c-attach *i2c1* #x4A +i2c-generic+)
   nil)
@@ -1524,5 +1751,20 @@
        (declare (type u32 off))
        (if (pdc-match-p off)
            (pdc-write off val)
-           (ctr-gpu-io-write (+ #x1EF00000 off) val)))))
+           (progn
+             (ctr-gpu-io-write (+ #x1EF00000 off) val)
+             (cond
+               ((and (= off #x001C) (not (logbitp 0 val)) (not (logbitp 1 val)))
+                (setq *gpu-irq-latch* (logandc2 *gpu-irq-latch* #x01))
+                (lle-irq11 #x2C 0))
+               ((and (= off #x002C) (not (logbitp 0 val)) (not (logbitp 1 val)))
+                (setq *gpu-irq-latch* (logandc2 *gpu-irq-latch* #x02))
+                (lle-irq11 #x2D 0))
+               ((and (= off #x0C18) (= val 0))
+                (setq *gpu-irq-latch* (logandc2 *gpu-irq-latch* #x10))
+                (lle-irq11 #x2E 0))
+               ((= off #x1044)
+                (setq *gpu-irq-latch* (logandc2 *gpu-irq-latch* #x20))
+                (lle-irq11 #x2F 0)))
+             (lle-poll-gpu-irq))))))
   nil)

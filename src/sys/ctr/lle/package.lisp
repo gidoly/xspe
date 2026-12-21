@@ -21,6 +21,9 @@
    #:dsp-read #:dsp-write #:dsp-step-tick #:*dsp-pcfg* #:*dsp-psts*
    #:dsp-raise-sem #:dsp-post-reply #:csnd-step-channels
    #:io-read #:io-write #:*hid-pad* #:ndma-trigger #:ndma-pump
+   #:lle-poll-gpu-irq #:*gpu-irq-latch*
+   #:card-reset #:card-load-rom #:card-eject #:card-set-chip-id
+   #:*card-rom* #:*card-rom-len* #:*card-inserted* #:*card-chip-id* #:*card-is-ctr*
    #:mic-push-sample
    #:*codec-touch-x* #:*codec-touch-y* #:*codec-touch-down*
    #:*codec-cpad-x* #:*codec-cpad-y* #:gpio-set-input

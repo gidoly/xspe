@@ -5,17 +5,6 @@
 
 (defconstant +lle-cpi+ 64)
 
-(defun lle-poll-gpu-irq ()
-  "Forward pending GPU external/PICA register IRQs to GIC SPIs #x2C..#x2F (PSC0, PSC1, PPF, P3D)."
-  (let ((m (ctr-gpu-take-irq)))
-    (declare (type u32 m))
-    (when (/= m 0)
-      (when (logbitp 0 m) (lle-irq11 #x2C 1))
-      (when (logbitp 1 m) (lle-irq11 #x2D 1))
-      (when (logbitp 4 m) (lle-irq11 #x2E 1))
-      (when (logbitp 5 m) (lle-irq11 #x2F 1))))
-  nil)
-
 (defun lle-step ()
   "Run one ARM11 instruction step, paired ARM9 at 1:2 ratio, timers, and Teak DSP."
   (setq *bus-master* 0)

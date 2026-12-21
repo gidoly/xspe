@@ -260,9 +260,15 @@
   (declare (type u32 i))
   (cond
     ((or (= i 7) (= i 11))
-     (let* ((b (- i 3)) (control (aref *gpu-ext* i)))
-       (gpu-fill (ctr-paddr->vaddr (* 8 (aref *gpu-ext* b))) (ctr-paddr->vaddr (* 8 (aref *gpu-ext* (+ b 1))))
-                 (aref *gpu-ext* (+ b 2)) control)
+     (let* ((b (- i 3)) (control (aref *gpu-ext* i))
+            (start-pa (wrap 32 (* 8 (aref *gpu-ext* b))))
+            (end-pa (wrap 32 (* 8 (aref *gpu-ext* (+ b 1)))))
+            (start-va (ctr-paddr->vaddr start-pa))
+            (end-va (if (and (/= start-va 0) (> end-pa start-pa))
+                        (wrap 32 (+ start-va (- end-pa start-pa)))
+                        (ctr-paddr->vaddr end-pa))))
+       (declare (type u32 b control start-pa end-pa start-va end-va))
+       (gpu-fill start-va end-va (aref *gpu-ext* (+ b 2)) control)
        (when (logbitp 0 control)
          (setf (aref *gpu-ext* i) (logior (logand control (lognot 1)) 2)) ; finished
          (setq *gpu-io-irq* (logior *gpu-io-irq* (if (= i 7) 1 2))))))
@@ -284,7 +290,10 @@
   (cond ((and (>= addr +gpu-pica-io+) (< addr (+ +gpu-pica-io+ (* 4 #x300))))
          (let* ((g (gpu)) (id (ash (- addr +gpu-pica-io+) -2)))
            (declare (type u32 id))
+           (setf (isa.pica:pg-irq g) 0)
            (isa.pica:pica-reg-write g id value 15)
+           (when (/= (isa.pica:pg-irq g) 0)
+             (setq *gpu-io-irq* (logior *gpu-io-irq* (isa.pica:pg-irq g))))
            ;; a trigger outside a list runs its channel's list
            (when (or (= id #x23C) (= id #x23D))
              (let ((ch (- id #x23C)))
@@ -296,6 +305,12 @@
          (let ((i (ash (- addr +gpu-io+) -2)))
            (setf (aref *gpu-ext* i) value)
            (gpu-ext-act i))))
+  nil)
+
+(defun ctr-gpu-reset ()
+  "reset external GPU registers, pending IRQ mask, and mark PICA for re-initialization"
+  (dotimes (i 1024) (setf (aref *gpu-ext* i) 0))
+  (setq *gpu-io-irq* 0 *gpu-ready* 0)
   nil)
 
 (defun ctr-gpu-take-irq ()
