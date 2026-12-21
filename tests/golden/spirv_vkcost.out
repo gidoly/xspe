@@ -25,6 +25,12 @@ navi22 vkCmdCopyBuffer 4 MiB host-visible gpu: 61122.3
 navi22 vkCmdDispatch 1024 groups trivial gpu: 651.5
 navi22's shader rows are vangogh's: T
 vangogh: 199 command fits
+navi31: 199 command fits, 14 groups of vkCmdDraw
+navi31 vkQueueSubmit 1 command buffer cpu: 3205.8
+navi31 vkQueueSubmit 64 command buffers cpu: 14330.8
+navi31 vkCmdCopyBuffer 4 MiB host-visible gpu: 355.5
+navi31 vkCmdDispatch 1024 groups trivial gpu: 265.3
+navi31's shader rows are phoenix's: T
 navi32: 199 command fits, 14 groups of vkCmdDraw
 navi32 vkQueueSubmit 1 command buffer cpu: 11176.3
 navi32 vkQueueSubmit 64 command buffers cpu: 53522.3

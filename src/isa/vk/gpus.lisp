@@ -217,7 +217,7 @@
 (defgpuchip "NAVI24" "RDNA2" nil)
 (defgpuchip "REMBRANDT" "RDNA2" nil)
 (defgpuchip "RAPHAEL_MENDOCINO" "RDNA2" raphael)
-(defgpuchip "NAVI31" "RDNA3" nil)
+(defgpuchip "NAVI31" "RDNA3" navi31)
 (defgpuchip "NAVI32" "RDNA3" navi32)
 (defgpuchip "NAVI33" "RDNA3" nil)
 (defgpuchip "PHOENIX" "RDNA3" phoenix)
@@ -321,7 +321,8 @@
 ;;; raven on 1002:15d8 and renoir on 1002:15e7 (the PCI ids of ucas's tests/gp107, tests/gfx902 and tests/gfx90c
 ;;; READMEs; 15d8 is Picasso's and Raven 2's, which Mesa tells apart by revision: both take raven here), raphael on
 ;;; 1002:13c0 and navi44's latencies on 1002:7590 (lspci on the machine of ucas's tests/raphael and
-;;; tests/rx9060xt/results/2026-12-11-xspe), navi32 on 1002:747e (tools/vkcost/results/amd/rdna3/navi32/747e-c8/radv/v2)
+;;; tests/rx9060xt/results/2026-12-11-xspe), navi32 on 1002:747e (tools/vkcost/results/amd/rdna3/navi32/747e-c8/radv/v2),
+;;; navi31 on 1002:744c (tools/vkcost/results/amd/rdna3/navi31/744c-cc/radv/v2)
 (defgpudevice #x1002 #x13c0 "RAPHAEL_MENDOCINO" raphael "Granite Ridge [Radeon 610M]")
 (defgpudevice #x1002 #x1435 "VANGOGH" vangogh "Sephiroth [AMD Custom GPU 0405]")
 (defgpudevice #x1002 #x1506 "RAPHAEL_MENDOCINO" nil "Mendocino [Radeon 610M]")
@@ -402,6 +403,7 @@
 (defgpudevice #x1002 #x7423 "NAVI24" nil "Navi 24 [Radeon PRO W6300/W6300M]")
 (defgpudevice #x1002 #x7424 "NAVI24" nil "Navi 24 [Radeon RX 6300]")
 (defgpudevice #x1002 #x743f "NAVI24" nil "Navi 24 [Radeon RX 6400/6500 XT/6500M]")
+(defgpudevice #x1002 #x744c "NAVI31" navi31 "Navi 31 [Radeon RX 7900 XT/7900 XTX/7900 GRE/7900M]")
 (defgpudevice #x1002 #x747e "NAVI32" navi32 "Navi 32 [Radeon RX 7700 XT / 7800 XT]")
 (defgpudevice #x1002 #x7550 "GFX1201" nil "Navi 48 [Radeon RX 9070/9070 XT/9070 GRE]")
 (defgpudevice #x1002 #x7590 "GFX1200" navi44 "Navi 44 [Radeon RX 9050 / 9060 XT]")

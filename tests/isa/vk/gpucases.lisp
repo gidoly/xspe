@@ -16,6 +16,7 @@
 (gpu-case #x1002 #x13c0 "AMD Ryzen 9 9950X3D 16-Core Processor (RADV RAPHAEL_MENDOCINO)" raphael "deviceID 1002:13c0 -> model raphael, measured on this device")
 (gpu-case #x1002 #x15d8 "AMD Radeon Vega 8 Graphics (RADV RAVEN)" raven "deviceID 1002:15d8 -> model raven, measured on this device")
 (gpu-case #x1002 #x15bf "AMD Radeon 780M Graphics (RADV PHOENIX)" phoenix "deviceID 1002:15bf -> model phoenix, measured on this device")
+(gpu-case #x1002 #x744c "AMD Radeon RX 7900 XT (RADV NAVI31)" navi31 "deviceID 1002:744c -> model navi31, measured on this device")
 (gpu-case #x1002 #x747e "AMD Radeon RX 7800 XT (RADV NAVI32)" navi32 "deviceID 1002:747e -> model navi32, measured on this device")
 (gpu-case #x1002 #x15e7 "AMD Radeon Graphics (RADV RENOIR)" renoir "deviceID 1002:15e7 -> model renoir, measured on this device")
 ;; the chip's model
@@ -42,7 +43,8 @@
 ;; a device the table lacks: its chip from its driver's name, or a name of the table's
 (gpu-case #x1002 #x7fff "AMD Radeon RX 6900 XTXH (RADV NAVI21)" navi22 "deviceID 1002:7fff is not in src/isa/vk/gpus.lisp; name \"AMD Radeon RX 6900 XTXH (RADV NAVI21)\" -> chip NAVI21 (no model) -> family RDNA2 -> model navi22")
 (gpu-case #x1002 #x7fff "AMD Radeon RX 6700 XT (RADV NAVI22 (LLVM 19.1.7))" navi22 "deviceID 1002:7fff is not in src/isa/vk/gpus.lisp; name \"AMD Radeon RX 6700 XT (RADV NAVI22 (LLVM 19.1.7))\" -> chip NAVI22 -> model navi22")
-(gpu-case #x1002 #x744c "AMD Radeon RX 7900 XTX (RADV NAVI31)" navi32 "deviceID 1002:744c is not in src/isa/vk/gpus.lisp; name \"AMD Radeon RX 7900 XTX (RADV NAVI31)\" -> chip NAVI31 (no model) -> family RDNA3 -> model navi32")
+(gpu-case #x1002 #x7480 "AMD Radeon RX 7600 (RADV NAVI33)" navi32 "deviceID 1002:7480 is not in src/isa/vk/gpus.lisp; name \"AMD Radeon RX 7600 (RADV NAVI33)\" -> chip NAVI33 (no model) -> family RDNA3 -> model navi32")
+(gpu-case #x1002 #x7448 "AMD Radeon PRO W7900 (RADV NAVI31)" navi31 "deviceID 1002:7448 is not in src/isa/vk/gpus.lisp; name \"AMD Radeon PRO W7900 (RADV NAVI31)\" -> chip NAVI31 -> model navi31")
 (gpu-case #x1002 #x7470 "AMD Radeon PRO W7700 (RADV NAVI32)" navi32 "deviceID 1002:7470 is not in src/isa/vk/gpus.lisp; name \"AMD Radeon PRO W7700 (RADV NAVI32)\" -> chip NAVI32 -> model navi32")
 (gpu-case #x1002 #x15c8 "AMD Radeon 780M (RADV PHOENIX)" phoenix "deviceID 1002:15c8 is not in src/isa/vk/gpus.lisp; name \"AMD Radeon 780M (RADV PHOENIX)\" -> chip PHOENIX -> model phoenix")
 (gpu-case #x10de #x2c05 "NVIDIA GeForce RTX 5070 Ti (NVK GB203)" generic "deviceID 10de:2c05 is not in src/isa/vk/gpus.lisp; name \"NVIDIA GeForce RTX 5070 Ti (NVK GB203)\" -> chip GB203 (no model) -> family Blackwell (no model) -> generic")

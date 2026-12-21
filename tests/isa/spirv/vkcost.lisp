@@ -85,6 +85,25 @@
                  (union (cost-model-classes m) (cost-model-classes v))))
   (format t "vangogh: ~a command fits~%" (length (costm-commands v))))
 
+;; navi31: its own command prices; its shader rows are phoenix's
+(let ((m (find-cost-model 'navi31)) (p (find-cost-model 'phoenix)))
+  (format t "navi31: ~a command fits, ~a groups of vkCmdDraw~%"
+          (length (costm-commands m)) (length (cost-command-groups m "vkCmdDraw")))
+  (vkcost-show "navi31 vkQueueSubmit 1 command buffer cpu"
+               (cost-command-price m "vkQueueSubmit" :group "empty" :counts '(:command-buffers 1) :metric :cpu))
+  (vkcost-show "navi31 vkQueueSubmit 64 command buffers cpu"
+               (cost-command-price m "vkQueueSubmit" :group "empty" :counts '(:command-buffers 64) :metric :cpu))
+  (vkcost-show "navi31 vkCmdCopyBuffer 4 MiB host-visible gpu"
+               (cost-command-price m "vkCmdCopyBuffer" :group "src host-visible" :counts '(:bytes 4194304)))
+  (vkcost-show "navi31 vkCmdDispatch 1024 groups trivial gpu"
+               (cost-command-price m "vkCmdDispatch" :group "trivial" :counts '(:groups-of-64 1024)))
+  (format t "navi31's shader rows are phoenix's: ~a~%"
+          (every (lambda (class)
+                   (let ((a (cost-class-entry m class)) (b (cost-class-entry p class)))
+                     (and a b (equal (cost-lat a) (cost-lat b)) (equal (cost-rtp a) (cost-rtp b))
+                          (eq (cost-src a) (cost-src b)))))
+                 (union (cost-model-classes m) (cost-model-classes p)))))
+
 ;; navi32: its own command prices; its shader rows are phoenix's
 (let ((m (find-cost-model 'navi32)) (p (find-cost-model 'phoenix)))
   (format t "navi32: ~a command fits, ~a groups of vkCmdDraw~%"

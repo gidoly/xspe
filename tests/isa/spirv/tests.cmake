@@ -43,7 +43,8 @@ xspe_eval_test(spirv_vkcost ${XSPE_CORE} ${XSPE_SPIRV} ${spv_cost}/nvidia/pascal
     ${spv_cost}/nvidia/ampere/ga104.lisp ${spv_cost}/nvidia/ada/ad102.lisp
     ${spv_cost}/amd/gcn5/raven.lisp
     ${spv_cost}/amd/rdna2/vangogh.lisp ${spv_cost}/amd/rdna2/navi22.lisp
-    ${spv_cost}/amd/rdna3/phoenix.lisp ${spv_cost}/amd/rdna3/navi32.lisp ${spv_dir}/vkcost.lisp)
+    ${spv_cost}/amd/rdna3/phoenix.lisp ${spv_cost}/amd/rdna3/navi31.lisp
+    ${spv_cost}/amd/rdna3/navi32.lisp ${spv_dir}/vkcost.lisp)
 
 # post-emission SPIR-V peepholes (ScarletNX#3174): eval tests, C99 lowering, SAT equivalence proofs, and spirv-val
 add_test(NAME spirv_opt COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/spirv_opt.rsp --eval ${xspe_ctil_cache_args} ${XSPE_CORE} ${XSPE_SPIRV} ${spv_dir}/opt.lisp)

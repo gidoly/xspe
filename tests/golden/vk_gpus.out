@@ -1,4 +1,4 @@
-2 drivers, 21 families, 69 chips, 511 devices, 12 names
+2 drivers, 21 families, 69 chips, 512 devices, 12 names
 model ad102: a committed SPIR-V model
 model g715: a committed SPIR-V model
 model ga104: a committed SPIR-V model
@@ -6,6 +6,7 @@ model gp107: a committed SPIR-V model
 model gp108: a committed SPIR-V model
 model m5: a committed SPIR-V model
 model navi22: a committed SPIR-V model
+model navi31: a committed SPIR-V model
 model navi32: a committed SPIR-V model
 model navi44: a committed SPIR-V model
 model phoenix: a committed SPIR-V model
@@ -23,6 +24,7 @@ ok navi44: deviceID 1002:7590 -> model navi44, measured on this device
 ok raphael: deviceID 1002:13c0 -> model raphael, measured on this device
 ok raven: deviceID 1002:15d8 -> model raven, measured on this device
 ok phoenix: deviceID 1002:15bf -> model phoenix, measured on this device
+ok navi31: deviceID 1002:744c -> model navi31, measured on this device
 ok navi32: deviceID 1002:747e -> model navi32, measured on this device
 ok renoir: deviceID 1002:15e7 -> model renoir, measured on this device
 ok navi22: deviceID 1002:73c3 -> chip NAVI22 -> model navi22
@@ -45,7 +47,8 @@ ok ga104: deviceID 10de:2503 -> chip GA106 (no model) -> family Ampere -> model 
 ok ad102: deviceID 10de:2757 -> chip AD103 (no model) -> family Ada -> model ad102
 ok navi22: deviceID 1002:7fff is not in src/isa/vk/gpus.lisp; name "AMD Radeon RX 6900 XTXH (RADV NAVI21)" -> chip NAVI21 (no model) -> family RDNA2 -> model navi22
 ok navi22: deviceID 1002:7fff is not in src/isa/vk/gpus.lisp; name "AMD Radeon RX 6700 XT (RADV NAVI22 (LLVM 19.1.7))" -> chip NAVI22 -> model navi22
-ok navi32: deviceID 1002:744c is not in src/isa/vk/gpus.lisp; name "AMD Radeon RX 7900 XTX (RADV NAVI31)" -> chip NAVI31 (no model) -> family RDNA3 -> model navi32
+ok navi32: deviceID 1002:7480 is not in src/isa/vk/gpus.lisp; name "AMD Radeon RX 7600 (RADV NAVI33)" -> chip NAVI33 (no model) -> family RDNA3 -> model navi32
+ok navi31: deviceID 1002:7448 is not in src/isa/vk/gpus.lisp; name "AMD Radeon PRO W7900 (RADV NAVI31)" -> chip NAVI31 -> model navi31
 ok navi32: deviceID 1002:7470 is not in src/isa/vk/gpus.lisp; name "AMD Radeon PRO W7700 (RADV NAVI32)" -> chip NAVI32 -> model navi32
 ok phoenix: deviceID 1002:15c8 is not in src/isa/vk/gpus.lisp; name "AMD Radeon 780M (RADV PHOENIX)" -> chip PHOENIX -> model phoenix
 ok generic: deviceID 10de:2c05 is not in src/isa/vk/gpus.lisp; name "NVIDIA GeForce RTX 5070 Ti (NVK GB203)" -> chip GB203 (no model) -> family Blackwell (no model) -> generic

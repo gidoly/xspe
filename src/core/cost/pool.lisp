@@ -31,6 +31,10 @@
     ;; idle, clock 3.85 cycles/ns
     ("SKL" :threads 6 :start 22400 :item 72 :call 6
      :machine "i5-9400, FreeBSD 15.0, tools/ctil/tests/poolbench.c 2026-12-10")
+    ;; Intel Core i7-14700K (Raptor Lake, 8P+12E = 20 cores / 28 threads), Linux 7.2.15-tkg-eevdf-gentoo-llvm22-raptorlake, 2026-12-21:
+    ;; clock 5.587 cycles/ns (start 102214, item 65.0, call 4.0)
+    ("RPL" :threads 28 :start 102214 :item 65 :call 4
+     :machine "Intel Core i7-14700K (16+12), Linux 7.2.15-tkg-eevdf-gentoo-llvm22-raptorlake, tools/ctil/tests/poolbench.c 2026-12-21")
     ;; AMD Ryzen 5 3550H with Radeon Vega Mobile Gfx (8 threads), Linux 7.3.9-1-cachyos, clang 23.1.7, 2026-12-20:
     ;; clock 3.64 cycles/ns (start 69296, item 55.2, call 5.8)
     ("ZNVER1" :threads 8 :start 69296 :item 55 :call 6
