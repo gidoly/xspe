@@ -68,11 +68,17 @@
 ;; NIL. One host compare-and-swap in the host mode, where guest code runs
 ;; beside the kernel; a compare and a store in the deterministic mode.
 (defmacro word-cas (a old new)
-  (if (sched-host-mode-p)
-      `(= (wmem-cas 32 (ldb (byte +aspace-bits+ 0) ,a) ,old ,new) 1)
-      (let ((g (gensym "A")))
-        `(let ((,g ,a))
-           (when (= (word ,g) ,old) (ww32 ,g ,new) t)))))
+  (let ((g-a (gensym "A"))
+        (g-old (gensym "OLD"))
+        (g-new (gensym "NEW")))
+    `(let ((,g-a ,a)
+           (,g-old ,old)
+           (,g-new ,new))
+       (declare (type (unsigned-byte 64) ,g-a)
+                (type (unsigned-byte 32) ,g-old ,g-new))
+       (if (sched-host-mode-p)
+           (= (wmem-cas 32 (ldb (byte +aspace-bits+ 0) ,g-a) ,g-old ,g-new) 1)
+           (when (= (word ,g-a) ,g-old) (ww32 ,g-a ,g-new) t)))))
 
 (defun check-word (a)
   "a word's address: in the space, then 4-aligned -> 0, or the result. The space first, as ScarletNX's
