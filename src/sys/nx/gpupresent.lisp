@@ -38,13 +38,14 @@
       `(progn
          (define-handle-tracker mxdx12::mx-dx12-track-handle
            :isa isa.nvsass::sm53 :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard
-           :skip isa.nvsass::sm53-sched-p :arrays ((isa.nvsass::*sm53-cb* 16384)))
+           :skip isa.nvsass::sm53-sched-p :code-words 8192 :arrays ((isa.nvsass::*sm53-cb* 16384)))
          (define-grv-translator mxdxil :isa isa.nvsass::sm53 :hosts (:dxil-float-flush-any :dxil-float-any)
            :backend :dxil :uniform-range 8256
            :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
            :combine isa.nvsass::*sm53-modifier-sets* :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
            :track-handle mxdx12::mx-dx12-track-handle :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 15))
            :const-read dev.gpu.nvgpu:mx-vk-const-word
+           :code-words 8192
            :names ,isa.nvsass:*sm53-xl-names*))
       '(define-sm86-translator mxdxil :ir :dxil)))
 
@@ -110,7 +111,7 @@
 
 (defun mx-dx12-translate (stage a b base-key tex-types)
   (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 64) a b tex-types) (type (unsigned-byte 32) base-key))
-  (let* ((x *mx-dx12-xl*) (half (if (= a 0) 4096 2048)) (h 0))
+  (let* ((x *mx-dx12-xl*) (half (isel::mx-dx12-sm53 (if (= a 0) 8192 4096) (if (= a 0) 4096 2048))) (h 0))
     (declare (type (unsigned-byte 32) half) (type (unsigned-byte 64) h))
     (multiple-value-bind (ubase ucount) (mxgfx-stage-unit-range stage)
       (declare (type (unsigned-byte 32) ubase ucount))

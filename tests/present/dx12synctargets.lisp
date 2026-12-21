@@ -27,6 +27,8 @@
   nil)
 
 (defun run-dx12-sync-targets-test ()
+  ;; Verify SM53 DXIL translator code buffer matches Vulkan's 8192-word capacity
+  (assert (= (length (isel::mxdxil-code mxdx12::*mx-dx12-xl*)) (isel::mx-dx12-sm53 8192 4096)))
   (let ((p present:*present*)
         (res-addr #x10000000)
         (nonres-addr #x20000000)
