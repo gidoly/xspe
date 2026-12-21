@@ -1,0 +1,9 @@
+cp: init=000C set=000F clr0=000E clr1=000C
+pe-en: pe=0003 tok=0 fin=0
+tok-set: reg=1234 pe=0007 tok=1 fin=0
+tok-clr: pe=0003 tok=0 fin=0
+fin-set: pe=000B tok=0 fin=1
+fin-clr: pe=0003 tok=0 fin=0
+efb: a0=00223344 a1=FF223344 a2=FF223344
+err: unmapped=0 unknown=0
+[exit 0]
