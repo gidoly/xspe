@@ -423,6 +423,26 @@
     (say 0 " has no method in GM20B's class: no effect"))
   nil)
 
+(defun nvn-cmd-set-zcull-zf32-compression-enable (cb on)
+  "toggle Maxwell/Ampere Z compression and ZCull ZF32 format"
+  (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) on))
+  (when (/= cb 0)
+    (let ((en (if (/= on 0) 1 0)))
+      (declare (type (unsigned-byte 32) en))
+      (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-z-compression) en)
+      (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-zcull-dir-format) (ash (if (/= en 0) 3 1) 16))))
+  nil)
+
+(defun nvn-cmd-override-subtile-size (cb on size)
+  "program Maxwell/Ampere subtiling performance knobs A/B when ON /= 0 (reset to 0 when ON = 0)"
+  (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) on) (type (signed-byte 32) size))
+  (when (/= cb 0)
+    (let* ((k (if (and (/= on 0) (> size 0)) (min (wrap 32 size) 255) 0))
+           (ka (logior k (ash k 8) (ash k 16) (ash k 24))))
+      (declare (type (unsigned-byte 32) k ka))
+      (nvn-emit-2 cb +nvn-sub-3d+ (mxr :3d set-subtiling-perf-knob-a) ka k)))
+  nil)
+
 (defun nvn-cmd-set-geometry-processing-mode (mode)
   (declare (type (signed-byte 32) mode))
   (when (and (/= mode 0) (nvn-say-once 54))
@@ -514,15 +534,19 @@
   0)
 (defhook nvn-command-buffer-set-color-reduction-thresholds "nvnCommandBufferSetColorReductionThresholds"
   :family command-buffer :ret :void :args ((cb :addr) (fc :i32) (cons :i32) (aggr :i32))
+  (when (/= cb 0)
+    (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-compression-threshold) (logand (wrap 32 cons) #xF)))
   0)
 (defhook nvn-command-buffer-set-zcull-zf32-compression-enable "nvnCommandBufferSetZCullZF32CompressionEnable"
   :family command-buffer :ret :void :args ((cb :addr) (on :bool))
-  0)
+  (nvn-cmd-set-zcull-zf32-compression-enable cb on))
 (defhook nvn-command-buffer-override-subtile-size "nvnCommandBufferOverrideSubtileSize"
   :family command-buffer :ret :void :args ((cb :addr) (on :bool) (size :i32))
-  0)
+  (nvn-cmd-override-subtile-size cb on size))
 (defhook nvn-command-buffer-resolve-depth-buffer "nvnCommandBufferResolveDepthBuffer"
   :family command-buffer :ret :void :args ((cb :addr))
+  (when (/= cb 0)
+    (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d decompress-zeta-surface) #x11))
   0)
 (defhook nvn-command-buffer-set-stencil-cull-criteria "nvnCommandBufferSetStencilCullCriteria"
   :family command-buffer :ret :void :args ((cb :addr) (fn :i32) (ref :i32) (mask :i32))
@@ -553,6 +577,8 @@
   0)
 (defhook nvn-command-buffer-discard-color "nvnCommandBufferDiscardColor"
   :family command-buffer :ret :void :args ((cb :addr) (index :i32))
+  (when (and (/= cb 0) (>= index 0) (< index 8))
+    (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d decompress-surface) (wrap 32 index)))
   0)
 (defhook nvn-command-buffer-discard-depth-stencil "nvnCommandBufferDiscardDepthStencil"
   :family command-buffer :ret :void :args ((cb :addr))

@@ -68,8 +68,6 @@
 
 (defun nvn-multisample-state-set-coverage-truncation-enable (s on)
   (declare (type (unsigned-byte 64) s) (type (unsigned-byte 32) on))
-  (when (and (/= on 0) (nvn-say-once 65))
-    (say 0 "nvn: coverage truncation is kept, and not drawn: the Maxwell 3D class does not have it"))
   (nvn-ms-flag-set s +nvn-ms-cov-trunc+ on)
   nil)
 
