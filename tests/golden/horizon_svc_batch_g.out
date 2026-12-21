@@ -152,11 +152,20 @@ capmtp GetConnState: 0 00000000
 ok: capmtp GetConnectionStateChangeEvent
 ovln Receive: 0 00000000 00000000 00000000 00000000
 ok: ovln IReceiver Receive
+hidbus GetSharedMemoryHandle: 0 handles 1E8013
+ok: hidbus GetSharedMemoryHandle allocates shmem
+hidbus EnableExternalDevice: 0
+hidbus IsExternalDeviceConnected: 0 00000001
+hidbus GetExternalDeviceId: 0 00000020
+ok: hidbus EnableExternalDevice + GetExternalDeviceId
+hidbus SetEventForSendCommandAsycResult: 0 handles 1F0013
+hidbus SendCommandAsync: 0
+ok: hidbus SendCommandAsync signals event
 
 ---- Batch G: gsv UserSession 314 (ounce) / refusal (nx)
 sm GetServiceHandle appletOE: 0
-OpenApplicationProxy: 0 handles 1F0002
-GetSelfController: 0 handles 1F8003
+OpenApplicationProxy: 0 handles 200002
+GetSelfController: 0 handles 208003
 am: refused: ISelfController cmd 2000 (GetGraphicsSupervisor): the Switch has no such command (the Switch 2's): XSPE_MACHINE=ounce answers it -> UnknownMethodId
 am GetGraphicsSupervisor: 1BA0A
 ok: nx am GetGraphicsSupervisor UnknownMethodId

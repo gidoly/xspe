@@ -33,6 +33,13 @@ aoc GetRegAocPath: 0
 ok: aoc GetRegisteredAddOnContentPath
 aoc UpdateCachedList: 0
 ok: aoc UpdateCachedList
+aoc NotifyMountAddOnContent: 0
+aoc IsAddOnContentMountedForDebug: 0 00000001
+aoc CountAddOnContent: 0 00000001
+aoc ListAddOnContent: 0 00000001
+aoc NotifyUnmountAddOnContent: 0
+aoc CountAddOnContent: 0 00000000
+ok: aoc mount/list/unmount round-trip
 lbl EnableDimming: 0
 lbl SetAmbientLightSensorValue: 0
 lbl GetALS: 0 42C80000 00000000

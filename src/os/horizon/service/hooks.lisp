@@ -96,6 +96,9 @@
   (bcat-reset)
   (ns-reset)
   (friends-reset)
+  (hidbus-reset)
+  (aocsrv-reset)
+  (jitsrv-reset)
   nil)
 
 (defun services-timers (now)

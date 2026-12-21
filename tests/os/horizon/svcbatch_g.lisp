@@ -214,6 +214,23 @@
   (check "capmtp GetConnectionStateChangeEvent" (ask capmtp "capmtp GetConnState" 1) 0)
   (request 4 3 '())
   (check "ovln IReceiver Receive" (ask ovlnr "ovln Receive" 4) 0)
+  (let ((hshm (ask-h hidbus 10 '() "hidbus GetSharedMemoryHandle")))
+    (check "hidbus GetSharedMemoryHandle allocates shmem"
+           (list (/= hshm 0) (/= os.horizon.service::*hidbus-shm* os.horizon.kernel::shm-max)) '(t t))
+    (close-h hshm))
+  (request 4 5 '(1 #x20 1 0 0 0 0 0))
+  (ask hidbus "hidbus EnableExternalDevice" 0)
+  (request 4 2 '(1 0))
+  (let ((rc-c (ask hidbus "hidbus IsExternalDeviceConnected" 1))
+        (conn (logand (reply32 0) 1)))
+    (request 4 6 '(1 0))
+    (check "hidbus EnableExternalDevice + GetExternalDeviceId"
+           (list rc-c conn (ask hidbus "hidbus GetExternalDeviceId" 1) (reply32 0)) '(0 1 0 #x20)))
+  (let ((hev (ask-h hidbus 9 '(1 0) "hidbus SetEventForSendCommandAsycResult")))
+    (request 4 7 '(1 0) :a (list (list (+ +buf+ #x1500) #x10)) :x (list (list 0 0)))
+    (check "hidbus SendCommandAsync signals event"
+           (list (/= hev 0) (ask hidbus "hidbus SendCommandAsync" 0)) '(t 0))
+    (close-h hev))
   (close-all ovlnr capmtp news cec sasbus pcm tcap prof imf avm dp2hdmi hdcp hidbus uart led reg pinmux pwm))
 
 (format t "~%---- Batch G: gsv UserSession 314 (ounce) / refusal (nx)~%")
