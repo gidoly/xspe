@@ -6,23 +6,29 @@
 
 (in-package :isel)
 
-;; 1. SAT proof of all SM53 LDG, STG, and TMML variants onto :grv-gpu-spv
+;; 1. SAT proof of SM53 LDG, STG, TMML, and TXD variants onto :grv-gpu-spv
 (let* ((isa 'isa.nvsass::sm53)
        (host (isel-host :grv-gpu-spv))
-       (tilings (guest-search isa host :names '(isa.nvsass::ldg isa.nvsass::stg isa.nvsass::tmml isa.nvsass::tmml-b)
+       (tilings (guest-search isa host
+                              :names '(isa.nvsass::ldg isa.nvsass::stg isa.nvsass::tmml isa.nvsass::tmml-b
+                                       isa.nvsass::txd isa.nvsass::txd-b)
                               :combine isa.nvsass::*sm53-modifier-sets*))
        (rows (prove-guest-tilings isa host tilings)))
   (dolist (row rows)
     (format t "prove ~A: ~A~%" (first row) (car (second row)))))
 
-(define-spv-translator sm53ldg :isa isa.nvsass::sm53 :hosts (:spv-float)
+(define-spv-translator sm53ldg :isa isa.nvsass::sm53 :hosts (:spv-float-any)
   :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
   :combine isa.nvsass::*sm53-modifier-sets*
   :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
   :names (isa.nvsass::exit
           isa.nvsass::mov32i isa.nvsass::mov-r
-          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::tmml isa.nvsass::tmml-b))
+          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::tmml isa.nvsass::tmml-b
+          isa.nvsass::txd isa.nvsass::txd-b
+          isa.nvsass::hadd2-r isa.nvsass::hmul2-r isa.nvsass::hfma2-r
+          isa.nvsass::vadd isa.nvsass::vmnmx isa.nvsass::vmad
+          isa.nvsass::vshl isa.nvsass::vshr))
 
 (let ((x (make-sm53ldg-xl)))
   (flet ((run-case (name items &optional (stage 0) (harness 1))
@@ -80,5 +86,41 @@
               1 0)
     (run-case "tmml-2d"
               '((tmml :rd 4 :ra 0 :rb 0 :offset 1 :mask 3 :ttype 1 :array 0)
+                (exit))
+              1 0)
+    (run-case "txd-2d"
+              '((txd :rd 4 :ra 0 :rb 2 :offset 1 :mask 15 :ttype 1 :array 0)
+                (exit))
+              1 0)
+    (run-case "hadd2-r"
+              '((hadd2-r :rd 4 :ra 1 :rb 2)
+                (exit))
+              1 0)
+    (run-case "hmul2-r"
+              '((hmul2-r :rd 4 :ra 1 :rb 2)
+                (exit))
+              1 0)
+    (run-case "hfma2-r"
+              '((hfma2-r :rd 4 :ra 1 :rb 2 :rc 3)
+                (exit))
+              1 0)
+    (run-case "vadd"
+              '((vadd :rd 4 :ra 1 :rb 2 :rc 3)
+                (exit))
+              1 0)
+    (run-case "vmnmx"
+              '((vmnmx :rd 4 :ra 1 :rb 2 :rc 3)
+                (exit))
+              1 0)
+    (run-case "vmad"
+              '((vmad :rd 4 :ra 1 :rb 2 :rc 3)
+                (exit))
+              1 0)
+    (run-case "vshl"
+              '((vshl :rd 4 :ra 1 :rb 2 :rc 3)
+                (exit))
+              1 0)
+    (run-case "vshr"
+              '((vshr :rd 4 :ra 1 :rb 2 :rc 3)
                 (exit))
               1 0)))

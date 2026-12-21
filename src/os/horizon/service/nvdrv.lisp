@@ -466,7 +466,7 @@
   (declare (type u32 fd) (type u8 async))
   (let ((id (d32 0)) (thresh (d32 4)) (slot (logand (d32 12) 63)) (timeout (d32 8)))
     (declare (type u32 id thresh slot timeout))
-    (when (and (/= timeout 0) (not (maxwell-syncpt-reached-p id thresh))) (nv-gpu-run))
+    (when (not (maxwell-syncpt-reached-p id thresh)) (nv-gpu-run))
     (let ((r (cond ((maxwell-syncpt-reached-p id thresh) (sd32 12 (maxwell-syncpt-read id)) nv-ok)
                    ((= timeout 0) nv-timeout)
                    ((= async 0) (nv-blocking-wait id thresh timeout))
@@ -497,7 +497,7 @@
           (#x14 (sd32 4 (maxwell-syncpt-read id)) nv-ok)                    ; SYNCPT_READ
           (#x15 (when (maxwell-syncpt-incr id) (nv-events-check) (nv-gpu-kick)) nv-ok)    ; SYNCPT_INCR
           ((#x16 #x19)                                                      ; SYNCPT_WAIT, WAITEX
-           (when (and (/= (d32 8) 0) (not (maxwell-syncpt-reached-p id (d32 4)))) (nv-gpu-run))
+           (when (not (maxwell-syncpt-reached-p id (d32 4))) (nv-gpu-run))
            (let ((r (cond ((maxwell-syncpt-reached-p id (d32 4)) nv-ok)
                           ((= (d32 8) 0) nv-timeout)
                           (t (nv-blocking-wait id (d32 4) (d32 8))))))

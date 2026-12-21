@@ -3,6 +3,39 @@ prove ldg/2: PROVED
 prove ldg/3: PROVED
 prove STG: PROVED
 prove stg/2: PROVED
+prove TXD: UNSUPPORTED
+prove txd/2: UNSUPPORTED
+prove txd/3: UNSUPPORTED
+prove txd/4: UNSUPPORTED
+prove txd/5: PROVED
+prove txd/6: UNSUPPORTED
+prove txd/7: UNSUPPORTED
+prove txd/8: UNSUPPORTED
+prove txd/9: UNSUPPORTED
+prove txd/10: UNSUPPORTED
+prove txd/11: UNSUPPORTED
+prove txd/12: UNSUPPORTED
+prove txd/13: PROVED
+prove txd/14: PROVED
+prove txd/15: PROVED
+prove txd/16: PROVED
+prove TXD-B: UNSUPPORTED
+prove txd-b/2: UNSUPPORTED
+prove txd-b/3: UNSUPPORTED
+prove txd-b/4: UNSUPPORTED
+prove txd-b/5: PROVED
+prove txd-b/6: UNSUPPORTED
+prove txd-b/7: UNSUPPORTED
+prove txd-b/8: UNSUPPORTED
+prove txd-b/9: UNSUPPORTED
+prove txd-b/10: UNSUPPORTED
+prove txd-b/11: UNSUPPORTED
+prove txd-b/12: UNSUPPORTED
+prove txd-b/13: UNSUPPORTED
+prove txd-b/14: PROVED
+prove txd-b/15: PROVED
+prove txd-b/16: PROVED
+prove txd-b/17: PROVED
 prove TMML: UNSUPPORTED
 prove tmml/2: UNSUPPORTED
 prove tmml/3: UNSUPPORTED
@@ -42,4 +75,13 @@ stg-e-32: ok=1 why=0 win=1 words>0=1
 stg-32: ok=1 why=0 win=1 words>0=1
 stg-frag-e-32: ok=1 why=0 win=1 words>0=1
 tmml-2d: ok=1 why=0 win=0 words>0=1
+txd-2d: ok=1 why=0 win=0 words>0=1
+hadd2-r: ok=1 why=0 win=0 words>0=1
+hmul2-r: ok=1 why=0 win=0 words>0=1
+hfma2-r: ok=1 why=0 win=0 words>0=1
+vadd: ok=1 why=0 win=0 words>0=1
+vmnmx: ok=1 why=0 win=0 words>0=1
+vmad: ok=1 why=0 win=0 words>0=1
+vshl: ok=1 why=0 win=0 words>0=1
+vshr: ok=1 why=0 win=0 words>0=1
 [exit 0]
