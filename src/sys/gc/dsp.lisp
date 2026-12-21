@@ -162,7 +162,7 @@
     (#x26 (setq *ar-ar* (logior (logandc2 *ar-ar* #xFFFF) (logand v #xFFE0))))
     (#x28 (setq *ar-cnt* (logior (ash (logand v #x83FF) 16) (logand *ar-cnt* #xFFFF))))
     (#x2A (setq *ar-cnt* (logior (logandc2 *ar-cnt* #xFFFF) (logand v #xFFE0))) (aram-dma))
-    (#x30 (setq *aid-start* (logior (ash (logand v #x3FF) 16) (logand *aid-start* #xFFFF))))
+    (#x30 (setq *aid-start* (logior (ash (logand v (if (= +gc-wii+ 1) #x1FFF #x3FF)) 16) (logand *aid-start* #xFFFF))))
     (#x32 (setq *aid-start* (logior (logandc2 *aid-start* #xFFFF) (logand v #xFFE0))))
     (#x36 (setq *aid-control* v)
      (when (and (logbitp 15 v) (= (logand *dsp-said* 2) 0))

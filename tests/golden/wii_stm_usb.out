@@ -1,0 +1,6 @@
+stm-eh: fds 0/1 pre 12/DEADBEEF/1 rel 0 post 10001040/14/0/0/0
+stm-imm: lm 0/1/0 0/2 vd 0/1 lf 0/1 ver 0/0 pwr 0/0/0/0 cl 0/0
+usb-oh0: fd 0 dl 0/0 rh 0/0 dlv 0/0/0 bad FFFFFC07 cl 0
+wii-mem2: pi 10040000/10080000/10040020 aid 11234560
+stm-usb-done: unknown 0 unmapped 0
+[exit 0]

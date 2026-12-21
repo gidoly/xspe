@@ -1,14 +1,15 @@
-;;;; ios_sdio.lisp - Wii IOS /dev/sdio/slot0 SDHC HLE and /dev/usb/ven & /dev/usb/hid USBv5 stubs.
+;;;; ios_sdio.lisp - Wii IOS /dev/sdio/slot0 SDHC HLE, /dev/usb/ven & /dev/usb/hid USBv5 and /dev/usb/oh0 stubs.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Loaded after ios_fs.lisp and before hollywood.lisp (package :sys.gc).
-;;;; Status: UNVERIFIED against live Wii titles (exercised by tests/sys/wii/sdio.lisp).
+;;;; Status: UNVERIFIED against live Wii titles (exercised by tests/sys/wii/sdio.lisp and stm_usb.lisp).
 ;;;; Provides:
 ;;;;   - /dev/sdio/slot0 front SDHC slot HLE (no card inserted: PRESENT_STATE bit 16 = 0,
 ;;;;     CLOCK_CONTROL bit 1 = 1 internal clock stable, GETSTATUS = 00000002h,
 ;;;;     SENDCMD / IOCTLV SENDCMD = -2 / FFFFFFFEh)
 ;;;;   - /dev/usb/ven and /dev/usb/hid minimal USBv5 stubs (GETVERSION = 00050001h,
 ;;;;     GETDEVICECHANGE deferred via +IPC-PENDING+, SHUTDOWN = 0)
+;;;;   - /dev/usb/oh0 minimal USBv0 hub stub (GETDEVLIST = 0 devices, GETRHPORTSTATUS = 0)
 
 (in-package :sys.gc)
 
@@ -130,3 +131,42 @@
     (#x02                               ; USBV5_SHUTDOWN
      +ipc-ok+)
     (t +ipc-einval+)))
+
+(defun ios-usb-oh0-ioctl (ioctl out-pa out-len)
+  "IOS_IOCTL handler for /dev/usb/oh0 (USBv0 minimal hub stub)"
+  (declare (type u32 ioctl out-pa out-len))
+  (case ioctl
+    (#x00                               ; USBV0_GETDEVLIST
+     (when (/= out-pa 0)
+       (cond ((>= out-len 4) (gc-write32 out-pa 0))
+             ((>= out-len 1) (gc-write8 out-pa 0))))
+     +ipc-ok+)
+    (#x01                               ; USBV0_GETRHPORTSTATUS
+     (when (and (/= out-pa 0) (>= out-len 4))
+       (gc-write32 out-pa 0))
+     +ipc-ok+)
+    (t +ipc-einval+)))
+
+(defun ios-usb-oh0-ioctlv (ioctl in-cnt out-cnt vec-pa)
+  "IOS_IOCTLV handler for /dev/usb/oh0 (USBv0 minimal hub stub)"
+  (declare (type u32 ioctl in-cnt out-cnt vec-pa))
+  (if (= ioctl #x00)                    ; USBV0_GETDEVLIST
+      (progn
+        (when (> out-cnt 0)
+          (let* ((out0-off (* 8 in-cnt))
+                 (out0-pa (gc-read32 (+ vec-pa out0-off)))
+                 (out0-len (gc-read32 (+ vec-pa out0-off 4))))
+            (declare (type u32 out0-off out0-pa out0-len))
+            (when (/= out0-pa 0)
+              (cond ((>= out0-len 4) (gc-write32 out0-pa 0))
+                    ((>= out0-len 1) (gc-write8 out0-pa 0))))))
+        (when (> out-cnt 1)
+          (let* ((out1-off (* 8 (+ in-cnt 1)))
+                 (out1-pa (gc-read32 (+ vec-pa out1-off)))
+                 (out1-len (gc-read32 (+ vec-pa out1-off 4))))
+            (declare (type u32 out1-off out1-pa out1-len))
+            (when (/= out1-pa 0)
+              (cond ((>= out1-len 4) (gc-write32 out1-pa 0))
+                    ((>= out1-len 1) (gc-write8 out1-pa 0))))))
+        +ipc-ok+)
+      +ipc-einval+))

@@ -81,9 +81,9 @@
   (case off
     (#x00 (setq *pi-cause* (logior (logandc2 *pi-cause* v) +rsw-up+)))
     (#x04 (setq *pi-mask* v))
-    (#x0C (setq *pi-fifo-base* (logand v #x03FFFFE0)))
-    (#x10 (setq *pi-fifo-end* (logand v #x03FFFFE0)))
-    (#x14 (setq *pi-fifo-wptr* (logand v #x03FFFFE0)))
+    (#x0C (setq *pi-fifo-base* (logand v (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0))))
+    (#x10 (setq *pi-fifo-end* (logand v (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0))))
+    (#x14 (setq *pi-fifo-wptr* (logand v (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0))))
     (#x18 (when (= (logand v 1) 1) (gx-fifo-reset)))
     (#x1C (setq *pi-error-cause* (logand v 7)))
     (#x24 (setq *pi-reset-code* v))

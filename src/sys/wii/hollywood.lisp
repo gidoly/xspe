@@ -55,12 +55,15 @@
 (defconstant +ios-dev-so+ 12)
 (defconstant +ios-dev-sdio+ 13)
 (defconstant +ios-dev-usbv5+ 14)
+(defconstant +ios-dev-oh0+ 15)
 
 (declaim (type u32 *ipc-ppcmsg* *ipc-ppcctrl* *ipc-armmsg* *ipc-armctrl*
                *hw-alarm* *hw-ppc-irq-flag* *hw-ppc-irq-mask*
                *hw-arm-irq-flag* *hw-arm-irq-mask* *hw-ahbprot* *hw-resets*
                *ipc-requests* *ios-said*
-               *ipc-reply-head* *ipc-reply-tail* *ipc-reply-count*)
+               *ipc-reply-head* *ipc-reply-tail* *ipc-reply-count*
+               *stm-led-mode* *stm-led-flash* *stm-vi-dim*
+               *stm-eh-pending* *stm-eh-req*)
          (type (simple-array u32 (16)) *hw-gpio* *ipc-reply-q*)
          (type (simple-array u8 (32)) *ios-fd-kind* *ios-fd-mode*)
          (type (simple-array u32 (32)) *ios-fd-slot* *ios-fd-pos*))
@@ -81,6 +84,11 @@
 (defparameter *ipc-reply-head* 0)
 (defparameter *ipc-reply-tail* 0)
 (defparameter *ipc-reply-count* 0)
+(defparameter *stm-led-mode* 0)
+(defparameter *stm-led-flash* 0)
+(defparameter *stm-vi-dim* 0)
+(defparameter *stm-eh-pending* 0)
+(defparameter *stm-eh-req* 0)
 (defparameter *hw-gpio* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *ipc-reply-q* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *ios-fd-kind* (make-array 32 :element-type 'u8 :initial-element 0))
@@ -100,7 +108,9 @@
         *hw-arm-irq-flag* 0 *hw-arm-irq-mask* 0
         *hw-ahbprot* #xFFFFFFFF *hw-resets* #xFFFFFFFF
         *ipc-requests* 0 *ios-said* 0
-        *ipc-reply-head* 0 *ipc-reply-tail* 0 *ipc-reply-count* 0)
+        *ipc-reply-head* 0 *ipc-reply-tail* 0 *ipc-reply-count* 0
+        *stm-led-mode* 0 *stm-led-flash* 0 *stm-vi-dim* 0
+        *stm-eh-pending* 0 *stm-eh-req* 0)
   (dotimes (i 16)
     (setf (aref *hw-gpio* i) 0
           (aref *ipc-reply-q* i) 0))
@@ -157,6 +167,7 @@
         ((ios-path-eq pa "/dev/sdio/slot0") +ios-dev-sdio+)
         ((ios-path-eq pa "/dev/usb/ven") +ios-dev-usbv5+)
         ((ios-path-eq pa "/dev/usb/hid") +ios-dev-usbv5+)
+        ((ios-path-eq pa "/dev/usb/oh0") +ios-dev-oh0+)
         (t +ios-dev-none+)))
 
 (defun ios-alloc-fd (kind slot mode)
@@ -281,13 +292,46 @@
        (say 1 "wii: /dev/di IOS_IOCTL " (hex ioctl 4) " is not implemented"))
      +ipc-einval+)))
 
-(defun ios-handle-ioctl (fd kind ioctl in-pa in-len out-pa out-len)
-  "IOS_IOCTL handler for device KIND"
-  (declare (type u32 fd ioctl in-pa in-len out-pa out-len) (type u8 kind))
-  (case kind
-    (2                                  ; /dev/stm/immediate
+(defun ios-stm-ioctl (ioctl in-pa in-len out-pa out-len)
+  "IOS_IOCTL handler for /dev/stm/immediate (power, LED, VI dimming, eventhook release; UNVERIFIED)"
+  (declare (type u32 ioctl in-pa in-len out-pa out-len))
+  (case ioctl
+    ((#x2001 #x2002 #x2003 #x2004)      ; HOTRESET, HOTRESET_FOR_SHUTDOWN, SHUTDOWN_TO_SBY/IDL
      (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
      0)
+    ((#x2005 #x6002)                    ; IOCTL_STM_SET_LEDMODE / IOCTL_STM_LEDMODE
+     (when (and (/= in-pa 0) (>= in-len 4))
+       (setq *stm-led-mode* (gc-read32 in-pa)))
+     (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+     0)
+    (#x3002                             ; IOCTL_STM_RELEASE_EH
+     (when (= *stm-eh-pending* 1)
+       (setq *stm-eh-pending* 2))
+     (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+     0)
+    (#x5001                             ; IOCTL_STM_VIDIMMING
+     (when (and (/= in-pa 0) (>= in-len 4))
+       (setq *stm-vi-dim* (gc-read32 in-pa)))
+     (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+     0)
+    (#x6001                             ; IOCTL_STM_LEDFLASH
+     (when (and (/= in-pa 0) (>= in-len 4))
+       (setq *stm-led-flash* (gc-read32 in-pa)))
+     (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+     0)
+    (#x7001                             ; IOCTL_STM_READVER
+     (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+     0)
+    (t
+     (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+     0)))
+
+(defun ios-handle-ioctl (req-pa fd kind ioctl in-pa in-len out-pa out-len)
+  "IOS_IOCTL handler for device KIND"
+  (declare (type u32 req-pa fd ioctl in-pa in-len out-pa out-len) (type u8 kind))
+  (case kind
+    (2                                  ; /dev/stm/immediate
+     (ios-stm-ioctl ioctl in-pa in-len out-pa out-len))
     (3                                  ; /dev/fs
      (ios-fs-ioctl ioctl in-pa in-len out-pa out-len))
     (4                                  ; /dev/di
@@ -296,7 +340,9 @@
      (ios-fs-file-ioctl (aref *ios-fd-slot* fd) (aref *ios-fd-pos* fd) ioctl out-pa out-len))
     (9                                  ; /dev/stm/eventhook
      (if (= ioctl #x1000)
-         +ipc-pending+
+         (progn
+           (setq *stm-eh-pending* 1 *stm-eh-req* req-pa)
+           +ipc-pending+)
          (progn
            (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
            0)))
@@ -308,6 +354,8 @@
      (ios-sdio-ioctl ioctl in-pa in-len out-pa out-len))
     (14                                 ; /dev/usb/ven, /dev/usb/hid
      (ios-usbv5-ioctl ioctl out-pa out-len))
+    (15                                 ; /dev/usb/oh0
+     (ios-usb-oh0-ioctl ioctl out-pa out-len))
     (t
      (when (= (logand *ios-said* 2) 0)
        (setq *ios-said* (logior *ios-said* 2))
@@ -365,6 +413,7 @@
     (10 (ios-ncd-ioctlv ioctl in-cnt out-cnt vec-pa))
     (12 (ios-so-ioctlv ioctl in-cnt out-cnt vec-pa))
     (13 (ios-sdio-ioctlv ioctl))
+    (15 (ios-usb-oh0-ioctlv ioctl in-cnt out-cnt vec-pa))
     (t
      (when (= (logand *ios-said* 4) 0)
        (setq *ios-said* (logior *ios-said* 4))
@@ -422,7 +471,7 @@
 
 (defwii-ios 6 "IOS_Ioctl" :ret :i32
   :args ((ioctl :u32) (in-pa :addr) (in-len :u32) (out-pa :addr) (out-len :u32))
-  (if (/= kind +ios-dev-none+) (ios-handle-ioctl fd kind ioctl in-pa in-len out-pa out-len) +ipc-einval+))
+  (if (/= kind +ios-dev-none+) (ios-handle-ioctl req-pa fd kind ioctl in-pa in-len out-pa out-len) +ipc-einval+))
 
 (defwii-ios 7 "IOS_Ioctlv" :ret :i32
   :args ((ioctl :u32) (in-cnt :u32) (out-cnt :u32) (vec-pa :addr))
@@ -529,6 +578,17 @@
                (when (/= res +ipc-pending+)
                  (gc-write32 (+ req-pa 4) res)
                  (ipc-push-reply req-pa))
+               ;; Deliver released /dev/stm/eventhook reply if IOCTL_STM_RELEASE_EH fired
+               (when (= *stm-eh-pending* 2)
+                 (let* ((eh-req *stm-eh-req*)
+                        (eh-out (gc-read32 (+ eh-req 24)))
+                        (eh-olen (gc-read32 (+ eh-req 28))))
+                   (declare (type u32 eh-req eh-out eh-olen))
+                   (setq *stm-eh-pending* 0 *stm-eh-req* 0)
+                   (when (and (/= eh-out 0) (>= eh-olen 4))
+                     (gc-write32 eh-out 0))
+                   (gc-write32 (+ eh-req 4) 0)
+                   (ipc-push-reply eh-req)))
                ;; Deliver deferred Bluetooth INTRMSG if an HCI event is now queued
                (when (= (ios-bt-has-ready-intr) 1)
                  (ipc-push-reply (ios-bt-complete-intr-req)))
