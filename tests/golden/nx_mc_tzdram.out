@@ -1,0 +1,10 @@
+ok default reset allows NS DRAM
+ok TZDRAM configured under Secure
+ok NS TZDRAM RAZ/WI and outside RW
+ok Secure TZDRAM retains sentinel
+ok NS locked MC_SEC_CARVEOUT RAZ/WI
+ok Secure MC_SEC_CARVEOUT retains sentinel
+ok MC_SECURITY_CFG3 sticky-1 lock
+ok zero unmapped accesses
+nx_mc_tzdram: all passed
+[exit 0]

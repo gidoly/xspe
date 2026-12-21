@@ -137,7 +137,7 @@
          (type dev *car* *tmr* *rtc* *pmc* *misc* *pinmux* *fuse* *bpcache* *flow* *sb* *sysctr*)
          (type tegra-uart *uarta* *uartb* *uartc* *uartd* *uarte*)
          (type serial-console *cona* *conb* *conc* *cone*) (type bt-hci *bt*) (type tegra-apbdma *apbdma*)
-         (type gic *gic*) (type u32 *cpug-rst* *soc-cpu* *soc-ns* *soc-tzram-denied* *soc-pmc-reset-req*)
+         (type gic *gic*) (type u32 *cpug-rst* *soc-cpu* *soc-ns* *soc-tzram-denied* *soc-tzdram-denied* *soc-pmc-reset-req*)
          (type u32 *rtc-sec-off* *rtc-shadow-sec* *rtc-sec-alarm0* *rtc-alarm1* *rtc-ms-alarm0*
                *rtc-armed* *rtc-intr-mask* *rtc-intr-status* *soc-rtc-line*)
          (type u64 *ctr-base* *ctr-us*)
@@ -202,6 +202,7 @@
 (defparameter *soc-cpu* 0)              ; the CPU of the access the bus makes (for the GIC's banks)
 (defparameter *soc-ns* 0)               ; its security: 1 non-secure
 (defparameter *soc-tzram-denied* 0)     ; denied NS accesses to TZRAM (UNVERIFIED live boot)
+(defparameter *soc-tzdram-denied* 0)    ; denied NS accesses to TZDRAM/carveouts (UNVERIFIED live boot)
 (defparameter *soc-pmc-reset-req* 0)    ; PMC_CNTRL MAIN_RST latch (UNVERIFIED live boot)
 (defparameter *pmc-reboot-save* (make-array 768 :element-type '(unsigned-byte 32) :initial-element 0))
 (declaim (type (simple-array (unsigned-byte 32) (768)) *pmc-reboot-save*))
@@ -316,7 +317,7 @@
   (txusb-reset *xusb*)
   (tgm20b-reset)
   (ape-reset)
-  (setq *cpug-rst* #xFFFFFFFF *soc-cpu* 0 *soc-ns* 0 *soc-tzram-denied* 0 *soc-pmc-reset-req* 0
+  (setq *cpug-rst* #xFFFFFFFF *soc-cpu* 0 *soc-ns* 0 *soc-tzram-denied* 0 *soc-tzdram-denied* 0 *soc-pmc-reset-req* 0
         *rtc-sec-off* 0 *rtc-shadow-sec* 0 *rtc-sec-alarm0* 0 *rtc-alarm1* 0 *rtc-ms-alarm0* 0
         *rtc-armed* 0 *rtc-intr-mask* 0 *rtc-intr-status* 0 *soc-rtc-line* 0
         *ctr-base* 0 *ctr-us* 0 *soc-lines* 0)
@@ -1539,7 +1540,10 @@
            (if (= *soc-ns* 1)
                (progn (setq *soc-tzram-denied* (wrap 32 (+ *soc-tzram-denied* 1))) 0)
                (dev-dma-read32 w)))
-          ((and (>= w +dram+) (< w (+ +dram+ *dram-size*))) (dev-dma-read32 w))
+          ((and (>= w +dram+) (< w (+ +dram+ *dram-size*)))
+           (if (and (/= *soc-ns* 0) (tmc-dram-denied-p *mc* w *soc-ns*))
+               (progn (setq *soc-tzdram-denied* (wrap 32 (+ *soc-tzdram-denied* 1))) 0)
+               (dev-dma-read32 w)))
           ((and (>= w #x50000000) (< w #x50004000)) (th1x-read *host1x* (logand w #x3FFF)))
           ((and (>= w #x50040000) (< w #x50041000)) (dev-read *bpcache* (logand w #xFFF)))
           ((and (>= w #x50041000) (< w #x50042000)) (gic-dist-read *gic* *soc-cpu* *soc-ns* (logand w #xFFF)))
@@ -1592,8 +1596,12 @@
   (let ((w (logand pa (lognot 3))))
     (cond ((and (>= w +irom+) (< w (+ +irom+ +irom-size+))) nil)
           ((and (< w +irom-vec-size+) (= *soc-irom-loaded* 1)) nil)
-          ((or (and (>= w +iram+) (< w (+ +iram+ +iram-size+))) (and (>= w +dram+) (< w (+ +dram+ *dram-size*))))
+          ((and (>= w +iram+) (< w (+ +iram+ +iram-size+)))
            (dev-dma-write32 w (dev-merge (dev-dma-read32 w) v mask)))
+          ((and (>= w +dram+) (< w (+ +dram+ *dram-size*)))
+           (if (and (/= *soc-ns* 0) (tmc-dram-denied-p *mc* w *soc-ns*))
+               (setq *soc-tzdram-denied* (wrap 32 (+ *soc-tzdram-denied* 1)))
+               (dev-dma-write32 w (dev-merge (dev-dma-read32 w) v mask))))
           ((and (>= w +tzram+) (< w (+ +tzram+ +tzram-size+)))
            (if (= *soc-ns* 1)
                (setq *soc-tzram-denied* (wrap 32 (+ *soc-tzram-denied* 1)))
@@ -1642,7 +1650,7 @@
           ((and (>= w #x7000FC00) (< w #x70010000)) (kfuse-write (logand w #x3FF) v mask))
           ((and (>= w #x70012000) (< w #x70014000)) (tse-write *se* (logand w #x1FFF) v mask))
           ((or (and (>= w #x70019000) (< w #x7001A000)) (and (>= w #x7001C000) (< w #x7001E000)))
-           (tmc-write *mc* (logand w #xFFF) v mask))
+           (tmc-write-ns *mc* (logand w #xFFF) v mask *soc-ns*))
           ;; EMC's broadcast window writes both channels
           ((and (>= w #x7001B000) (< w #x7001C000))
            (temc-write *emc0* (logand w #xFFF) v mask) (temc-write *emc1* (logand w #xFFF) v mask))

@@ -79,8 +79,8 @@
         ((= off #xAAC) (logior (dev-read m off) #x80000000))
         (t (dev-read m off))))
 
-(defun tmc-write (m off v mask)
-  (declare (type tegra-mc m) (type u32 off v mask))
+(defun tmc-write-ns (m off v mask ns)
+  (declare (type tegra-mc m) (type u32 off v mask ns))
   (cond ((= off #x00) (dev-w1c m off v mask) (tmc-update-irq m))
         ((= off #x04) (dev-store m off v mask) (tmc-update-irq m))
         ((or (= off #x08) (= off #x0C)) nil)
@@ -91,6 +91,9 @@
         ((or (= off #x34) (= off #x9B8))
          (dev-store m off v mask)
          (setf (tmc-ptc-flushes m) (wrap 32 (+ (tmc-ptc-flushes m) 1))))
+        ;; MC_SECURITY_CFG0/1/3 (TZDRAM): block non-secure writes; CFG3 bit 0 is sticky-1 lock until reset (UNVERIFIED).
+        ((or (= off #x070) (= off #x074) (= off #x9BC))
+         (unless (or (/= ns 0) (logbitp 0 (dev-reg m #x9BC))) (dev-store m off v mask)))
         ;; Security carveouts: REG_CTRL bit 0 (WRITE_ACCESS_DISABLED) is sticky-1 until reset (UNVERIFIED).
         ((or (= off #x648) (= off #x64C) (= off #x650) (= off #x978))
          (unless (logbitp 0 (dev-reg m #x650)) (dev-store m off v mask)))
@@ -102,6 +105,28 @@
          (unless (logbitp 0 (dev-reg m #x9A8)) (dev-store m off v mask)))
         (t (dev-store m off v mask)))
   nil)
+
+(defun tmc-write (m off v mask)
+  (declare (type tegra-mc m) (type u32 off v mask))
+  (tmc-write-ns m off v mask 0))
+
+(defun tmc-dram-region-hit-p (pa base size-mb)
+  (declare (type u64 pa) (type u32 base size-mb))
+  (let ((mb (ldb (byte 12 0) size-mb)))
+    (and (> mb 0)
+         (let ((start (logand base #xFFF00000)))
+           (and (>= pa start)
+                (< (- pa start) (ash mb 20)))))))
+
+(defun tmc-dram-denied-p (m pa ns)
+  "true if non-secure access (NS /= 0) to physical DRAM address PA falls in TZDRAM or a locked carveout (UNVERIFIED)"
+  (declare (type tegra-mc m) (type u64 pa) (type u32 ns))
+  (and (/= ns 0)
+       (or (tmc-dram-region-hit-p pa (dev-reg m #x070) (dev-reg m #x074))
+           (and (logbitp 0 (dev-reg m #x678))
+                (tmc-dram-region-hit-p pa (dev-reg m #x670) (dev-reg m #x674)))
+           (and (logbitp 0 (dev-reg m #x9A8))
+                (tmc-dram-region-hit-p pa (dev-reg m #x9A0) (dev-reg m #x9A4))))))
 
 ;;; ---- the SMMU ([AMS] libmesosphere kern_k_device_page_table.cpp, the way
 ;;; Horizon's kernel builds its tables; the T210 TRM "SMMU" not read:
