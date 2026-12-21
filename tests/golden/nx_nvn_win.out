@@ -86,6 +86,10 @@ ok WindowBuilder HDR display 11-arg roundtrip: (1059984507 1051226800 1028443341
 nvn: window 1000012600: 0 textures, the first 0x0 format 00, present interval 1
 ok WindowInitialize copies HDR display :stack words: (1059984507 1028443341 1148846080)
 ok Window HDR display 11-arg roundtrip: (1059313418 1051226800 1036831949 1137180672)
+ok WindowGetHdrContentMetadata skips null max-fall: (1150681088 0)
+ok SetTextures with null array sets count 0: 0
+ok WindowInitialize rejects null window/builder: (0 0)
+ok null window/queue present leaves presents unchanged: 4
 ok window syncpoint freed: 0
 ok window magic cleared: 0
 [exit 0]

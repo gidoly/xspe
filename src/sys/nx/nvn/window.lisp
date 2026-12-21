@@ -110,12 +110,13 @@
 (defun nvn-window-builder-set-textures (b n textures)
   "the first N of the texture pointers at TEXTURES; NVN keeps 4 at most (said once)"
   (declare (type (unsigned-byte 64) b textures) (type (signed-byte 32) n))
-  (let ((k (if (< n 0) 0 (if (> n +win-textures-max+) +win-textures-max+ n))))
-    (declare (type (unsigned-byte 32) k))
-    (when (and (/= k n) (nvn-say-once 13))
-      (say 0 "nvn: a window of " (dec n) " textures: NVN keeps " (udec k)))
-    (nw16 (+ b +winb-count+) (wrap 16 k))
-    (dotimes (i k) (nw64 (+ b +winb-texture+ (* 8 i)) (nr64 (+ textures (* 8 i))))))
+  (when (/= b 0)
+    (let ((k (if (= textures 0) 0 (if (< n 0) 0 (if (> n +win-textures-max+) +win-textures-max+ n)))))
+      (declare (type (unsigned-byte 32) k))
+      (when (and (/= textures 0) (/= k n) (nvn-say-once 13))
+        (say 0 "nvn: a window of " (dec n) " textures: NVN keeps " (udec k)))
+      (nw16 (+ b +winb-count+) (wrap 16 k))
+      (dotimes (i k) (nw64 (+ b +winb-texture+ (* 8 i)) (nr64 (+ textures (* 8 i)))))))
   nil)
 
 (defun nvn-window-builder-get-texture (b i)
@@ -152,6 +153,8 @@
 (defun nvn-window-initialize (w b)
   "the builder's textures, counts and interval, the last native window, the presents' sync -> 1"
   (declare (type (unsigned-byte 64) w b))
+  (when (or (= w 0) (= b 0))
+    (return-from nvn-window-initialize 0))
   (nvn-zero w (+ +win-wait+ #x20))
   (nw32 (+ w +win-magic+) +nvn-magic-win+)
   (nw32 (+ w +win-count+) (nr16 (+ b +winb-count+)))
@@ -174,7 +177,7 @@
 (defun nvn-window-finalize (w)
   "the presents' syncpoint back to nvdrv"
   (declare (type (unsigned-byte 64) w))
-  (when (= (nr32 (+ w +win-magic+)) +nvn-magic-win+)
+  (when (and (/= w 0) (= (nr32 (+ w +win-magic+)) +nvn-magic-win+))
     (nvn-sync-finalize (+ w +win-sync+))
     (nw32 (+ w +win-magic+) 0))
   nil)
@@ -224,7 +227,8 @@
 (defun nvn-window-get-crop (w rect)
   "into an NVNrectangle at RECT: x, y, width, height"
   (declare (type (unsigned-byte 64) w rect))
-  (dotimes (i 4) (nw32 (+ rect (* 4 i)) (nr32 (+ w +win-crop+ (* 4 i)))))
+  (when (and (/= w 0) (/= rect 0))
+    (dotimes (i 4) (nw32 (+ rect (* 4 i)) (nr32 (+ w +win-crop+ (* 4 i))))))
   nil)
 
 ;;; ---- the acquire -------------------------------------------------------------------------------------------
@@ -256,6 +260,7 @@
 (defun nvn-window-acquire-texture (w sync index)
   "the next texture in turn at once, and SYNC fenced on the point where it is free -> NVN's SUCCESS (0)"
   (declare (type (unsigned-byte 64) w sync index))
+  (when (= w 0) (return-from nvn-window-acquire-texture 0))
   (let ((i (nvn-window-next w index)))
     (declare (type (unsigned-byte 32) i))
     (unless (= sync 0)
@@ -276,6 +281,7 @@
 (defun nvn-queue-acquire-texture (q w index)
   "the next texture in turn, and Q's later work held until it is free -> NVN's SUCCESS (0)"
   (declare (type (unsigned-byte 64) q w index))
+  (when (or (= q 0) (= w 0)) (return-from nvn-queue-acquire-texture 0))
   (let ((i (nvn-window-next w index)))
     (declare (type (unsigned-byte 32) i))
     (unless (nvn-window-free-p w i)
@@ -338,6 +344,7 @@
   "texture INDEX of window W shown after Q's work before it: the window's sync fenced on Q, the textures it takes
    off the display free at that point, the queue run, then vi shows the texture"
   (declare (type (unsigned-byte 64) q w) (type (signed-byte 32) index))
+  (when (or (= q 0) (= w 0)) (return-from nvn-queue-present-texture nil))
   (let* ((s (+ w +win-sync+))
          (listed (and (>= index 0) (< index +win-textures-max+) (< index (nr32 (+ w +win-count+)))))
          (tex (if listed (nr64 (+ w +win-texture+ (* 8 index))) 0)))
@@ -450,7 +457,8 @@
   (nw32 (+ b +winb-hdr+ 40) max-cll) (nw32 (+ b +winb-hdr+ 44) max-fall) 0)
 (defhook nvn-window-builder-get-hdr-content-metadata "nvnWindowBuilderGetHdrContentMetadata"
   :family window :ret :void :args ((b :addr) (max-cll :addr) (max-fall :addr))
-  (nw32 max-cll (nr32 (+ b +winb-hdr+ 40))) (nw32 max-fall (nr32 (+ b +winb-hdr+ 44))) 0)
+  (when (and (/= b 0) (/= max-cll 0)) (nw32 max-cll (nr32 (+ b +winb-hdr+ 40))))
+  (when (and (/= b 0) (/= max-fall 0)) (nw32 max-fall (nr32 (+ b +winb-hdr+ 44)))) 0)
 
 (defhook nvn-window-initialize "nvnWindowInitialize"
   :family window :ret :bool :args ((w :addr) (b :addr))
@@ -510,7 +518,8 @@
   (nw32 (+ w +win-hdr+ 40) max-cll) (nw32 (+ w +win-hdr+ 44) max-fall) 0)
 (defhook nvn-window-get-hdr-content-metadata "nvnWindowGetHdrContentMetadata"
   :family window :ret :void :args ((w :addr) (max-cll :addr) (max-fall :addr))
-  (nw32 max-cll (nr32 (+ w +win-hdr+ 40))) (nw32 max-fall (nr32 (+ w +win-hdr+ 44))) 0)
+  (when (and (/= w 0) (/= max-cll 0)) (nw32 max-cll (nr32 (+ w +win-hdr+ 40))))
+  (when (and (/= w 0) (/= max-fall 0)) (nw32 max-fall (nr32 (+ w +win-hdr+ 44)))) 0)
 (defhook nvn-window-acquire-texture "nvnWindowAcquireTexture"
   :family window :ret :i32 :args ((w :addr) (sync :addr) (index :addr))
   (nvn-window-acquire-texture w sync index))
