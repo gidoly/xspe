@@ -1,0 +1,16 @@
+ok GPU_ASID bit 31 hardwired 0
+ok GPUB_ASID bit 31 hardwired 1
+ok SMMU 4 MiB section translation
+ok SMMU 4 KiB page translation
+tegra mc: an SMMU fault: client 240 ASID 01 device address 080801234 (said once)
+ok SMMU unmapped fault returns VA
+ok MC fault latches ERR_ADR, ERR_STATUS, INTSTATUS
+ok MC fault asserts GIC SPI 77 and LIC bank 2 bit 13
+ok MC W1C clears GIC SPI 77 and LIC bank 2 bit 13
+ok EMC MRR MR5
+ok EMC MRR MR6
+ok EMC MRR MR8
+ok EMC IRQ asserts GIC SPI 78 and LIC bank 2 bit 14
+ok EMC W1C clears GIC SPI 78 and LIC bank 2 bit 14
+nx_mc_smmu: all passed
+[exit 0]
