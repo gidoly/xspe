@@ -1,0 +1,19 @@
+ok SE AES-128 ECB encrypt differs from plaintext
+ok SE AES-128 ECB decrypt matches plaintext
+ok SE AES-128 CBC encrypt differs from plaintext
+ok SE AES-128 CBC decrypt matches plaintext
+ok KEYTABLE_ACCESS[2] resets to #x7F
+ok slot 2 key word 0 readable while KEYREAD set
+ok KEYTABLE_ACCESS[2] cleared bits 0..1
+ok slot 2 key word 0 reads 0 after KEYREAD cleared
+ok slot 2 key write ignored while KEYUPDATE cleared
+ok KEYTABLE_ACCESS[2] bits 0..1 remain sticky cleared
+ok slot 2 key word 0 still reads 0 after sticky re-set attempt
+ok SE SHA-256("abc") matches FIPS 180-4
+ok SE RNG produces non-zero output
+ok SE RNG output is deterministic after reset
+ok SE OP_DONE sets INT_STATUS bit 4 and GIC SPI 58 (IRQ 90)
+ok SE W1C clears INT_STATUS bit 4 and deasserts GIC SPI 58 (IRQ 90)
+ok SE crypto tests unmapped count is 0
+nx_se_crypto: all passed
+[exit 0]
