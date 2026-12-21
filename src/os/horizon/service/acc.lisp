@@ -122,6 +122,10 @@
           (aref *acc-pic-size* i) 0))
   (dotimes (i obj-max)
     (setf (aref *acc-obj-uid0* i) 0 (aref *acc-obj-uid1* i) 0))
+  (dotimes (i (* +acc-users-max+ +acc-nick-max+))
+    (setf (aref *acc-nick* i) 0))
+  (dotimes (i (* +acc-users-max+ +acc-user-data-size+))
+    (setf (aref *acc-user-data* i) 0))
   (acc-init-slot0)
   nil)
 
@@ -147,6 +151,7 @@
 (defun acc-list (buf size mode)
   "write users into BUF of SIZE bytes then zeros: MODE 0 none, 1 all users, 2 open (selected) user"
   (declare (type (unsigned-byte 64) buf size) (type (unsigned-byte 32) mode))
+  (when (= buf 0) (return-from acc-list nil))
   (dotimes (i size) (ww8 (+ buf i) 0))
   (let ((max-fit (ash size -4)))
     (declare (type (unsigned-byte 64) max-fit))

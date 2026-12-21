@@ -134,5 +134,6 @@ ok: NACP acc:e IAccountEntityServiceForApplication IsUserAccountSwitchLocked -> 
 sm GetServiceHandle acc:e:u1: 0
 acc:e:u1 GetUserCount: 0 00000001
 ok: acc:e:u1 GetUserCount
+ok: acc-reset clears secondary nick and user-data slots
 requests with no body here: 0, to undeclared commands: 1
 [exit 0]

@@ -242,4 +242,13 @@
 (defparameter *acceu1* (open-service "acc:e:u1"))
 (request 4 0 '())
 (check "acc:e:u1 GetUserCount" (list (ask *acceu1* "acc:e:u1 GetUserCount" 1) (reply32 0)) '(0 1))
+;; acc-list null buffer guard and acc-reset clearing secondary user nick/user-data slots
+(os.horizon.service::acc-list 0 32 1)
+(setf (aref os.horizon.service::*acc-nick* 32) 65
+      (aref os.horizon.service::*acc-user-data* #x80) 99)
+(os.horizon.service::acc-reset)
+(check "acc-reset clears secondary nick and user-data slots"
+       (list (aref os.horizon.service::*acc-nick* 32)
+             (aref os.horizon.service::*acc-user-data* #x80))
+       '(0 0))
 (format t "requests with no body here: ~D, to undeclared commands: ~D~%" *ipc-todo* *ipc-unknown*)
