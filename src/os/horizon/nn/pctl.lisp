@@ -72,6 +72,7 @@
 
 (defhook nnpctl-play-timer-display-info "_ZN2nn4pctl36GetPlayTimerRemainingTimeDisplayInfoEPNS0_33PlayTimerRemainingTimeDisplayInfoE"
   :family nn-pctl :ret :void :args ((info :addr))
-  (dotimes (i #x18) (ww8 (+ info i) 0))
-  (ww8 info 7)
+  (when (/= info 0)
+    (dotimes (i #x18) (ww8 (+ info i) 0))
+    (ww8 info 7))
   nil)

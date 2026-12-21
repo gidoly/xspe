@@ -68,6 +68,7 @@
       (env (+ +base+ #xC40)))
   (dotimes (i #x18) (ww8 (+ info i) #xAA))
   (hk/nnpctl-play-timer-display-info *cpu* info)
+  (hk/nnpctl-play-timer-display-info *cpu* 0)
   (format t "pctl init=~D perm=~D rest=~D disp=~D,~D~%"
           (hk/nnpctl-initialize *cpu*) (hk/nnpctl-permitted *cpu* 1)
           (hk/nnpctl-no *cpu*) (wr8 info) (wr8 (+ info 1)))
