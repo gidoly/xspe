@@ -187,8 +187,12 @@ sprofile OpenProfileReader: 0 handles 1D8008
 sprofile OpenProfileUpdateObserver: 0 handles 1E0009
 sprof GetU64: 0 00000000 00000000
 ok: sprofile IProfileReader GetUnsigned64
-sprofile GetEvent: 0 handles 1E800A
-ok: sprofile GetEvent handle
+sprofile GetEvent: 0 handles 1F000B
+sprof Commit: 0
+ok: sprofile GetEvent + Commit signals
+nfp AttachAvailabilityChangeEvent 1: 0 handles 200009
+nfp AttachAvailabilityChangeEvent 2: 0 handles 20800A
+ok: nfp AttachAvailabilityChangeEvent persistent
 sm DetachClient: 0
 ok: sm DetachClient
 ok: no todo and no unexpected unknown

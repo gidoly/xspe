@@ -4,6 +4,14 @@
 
 (in-package :os.horizon.service)
 
+(declaim (type (unsigned-byte 32) *sprof-ev*))
+(defparameter *sprof-ev* event-max)
+
+(defun sprofile-reset ()
+  "reset sprofile HLE state at boot (services-reset, hooks.lisp)"
+  (setq *sprof-ev* event-max)
+  nil)
+
 (defipc-interface "nn::sprofile::srv::IBgAgentContoller" :prefix "sprof-bga" :fallback "stub_ok")
 (defipc-interface "nn::sprofile::srv::IProfileControllerForDebug" :prefix "sprof-dbg" :fallback "stub_ok")
 (defipc-interface "nn::sprofile::srv::IProfileImporter" :prefix "sprof-imp" :fallback "stub_ok")
@@ -29,6 +37,7 @@
   rc-ok)
 
 (defipc-command "nn::sprofile::srv::IProfileImporter" 1 "Commit"
+  (when (< *sprof-ev* event-max) (event-signal *sprof-ev*))
   rc-ok)
 
 (defipc-command "nn::sprofile::srv::IProfileImporter" 2 "ImportMetadata"
@@ -70,7 +79,12 @@
 
 (defipc-command "nn::sprofile::srv::IProfileUpdateObserver" 2 "GetEvent"
   :out-handles ((out-handle0 copy))
-  (sysmisc-event out-handle0 0))
+  (when (= *sprof-ev* event-max) (setq *sprof-ev* (event-new 0)))
+  (if (= *sprof-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *sprof-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq out-handle0 h) rc-ok)))))
 
 (defipc-command "nn::sprofile::srv::ISProfileBgAgentForSystemProcess" 100 "OpenBgAgentController"
   :out-objects ((out-obj0 "nn::sprofile::srv::IBgAgentContoller"))

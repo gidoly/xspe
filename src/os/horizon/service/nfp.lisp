@@ -13,6 +13,14 @@
 
 (defconstant rc-nfp-nfc-disabled #xA073)
 
+(declaim (type (unsigned-byte 32) *nfp-avail-ev*))
+(defparameter *nfp-avail-ev* event-max)
+
+(defun nfp-reset ()
+  "reset nfp persistent availability event at boot (services-reset, hooks.lisp)"
+  (setq *nfp-avail-ev* event-max)
+  nil)
+
 (defun nfp-device (self)
   "what an nfp command on a device answers: there is none"
   (declare (type (unsigned-byte 32) self))
@@ -462,7 +470,12 @@
 
 (defipc-command "nn::nfp::detail::IUser" 23 "AttachAvailabilityChangeEvent"
   :out-handles ((event copy))
-  (misc-event event))
+  (when (= *nfp-avail-ev* event-max) (setq *nfp-avail-ev* (event-new 0)))
+  (if (= *nfp-avail-ev* event-max)
+      rc-out-of-handles
+      (let ((h (event-new-handle *nfp-avail-ev*)))
+        (declare (type (unsigned-byte 32) h))
+        (if (= h 0) rc-out-of-handles (progn (setq event h) rc-ok)))))
 
 (defipc-command "nn::nfp::detail::IUser" 24 "RecreateApplicationArea"
   :args ((device-handle "nn::nfc::DeviceHandle") (access-id u32))

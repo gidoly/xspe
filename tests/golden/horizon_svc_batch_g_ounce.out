@@ -132,6 +132,13 @@ ok: dp2hdmi GetFirmwareVersion
 avm GetVersionListImporter: 0 handles 1C0013
 avm Flush: 0
 ok: avm Flush
+avm PushLaunchVersion: 0
+avm UpgradeLaunchRequiredVersion lower: 0
+avm GetLaunchRequiredVersion 1: 0 00000002
+avm UpgradeLaunchRequiredVersion higher: 0
+avm GetLaunchRequiredVersion 2: 0 00000005
+avm ListVersionList: 0 00000001
+ok: avm Push/Upgrade/Get/ListVersionList
 imf CreateSession: 0 handles 1C8013
 imf TerminateComposition: 0
 ok: imf TerminateComposition
@@ -148,6 +155,12 @@ cec GetHdcpServiceObject: 0 handles 1D8013
 ok: cec GetHdcpServiceObject
 news Cmd30500: 0 handles 1E0013
 ok: news Cmd30500 stub obj
+news SetSubscriptionStatus: 0
+news GetSubscriptionStatus: 0 00000002
+news GetTopicList: 0 00000001
+news ClearSubscriptionStatusAll: 0
+news GetSubscriptionStatus after clear: 0 00000000
+ok: news Set/Get/List/ClearSubscriptionStatus
 capmtp GetConnState: 0 00000000
 ok: capmtp GetConnectionStateChangeEvent
 ovln Receive: 0 00000000 00000000 00000000 00000000

@@ -304,13 +304,28 @@
     (close-h cloned))
 
   (let ((rdr (ask-h sprof 100 '() "sprofile OpenProfileReader"))
-        (obs (ask-h sprof 101 '() "sprofile OpenProfileUpdateObserver")))
+        (obs (ask-h sprof 101 '() "sprofile OpenProfileUpdateObserver"))
+        (imp (open-iface "nn::sprofile::srv::IProfileImporter")))
     (request 4 1 '(0 0 0 0))
     (check "sprofile IProfileReader GetUnsigned64" (list (ask rdr "sprof GetU64" 2) (reply64 0)) '(0 0))
     (let ((ev (ask-h obs 2 '() "sprofile GetEvent")))
-      (check "sprofile GetEvent handle" (/= ev 0) t)
+      (request 4 1 '())
+      (check "sprofile GetEvent + Commit signals"
+             (list (/= ev 0) (ask imp "sprof Commit" 0)
+                   (not (null (os.horizon.kernel::event-signaled-p os.horizon.service::*sprof-ev*))))
+             '(t 0 t))
       (close-h ev))
-    (close-all rdr obs))
+    (close-all rdr obs imp))
+
+  (let ((nfpu (open-iface "nn::nfp::detail::IUser")))
+    (let ((ev1 (ask-h nfpu 23 '() "nfp AttachAvailabilityChangeEvent 1"))
+          (ev2 (ask-h nfpu 23 '() "nfp AttachAvailabilityChangeEvent 2")))
+      (check "nfp AttachAvailabilityChangeEvent persistent"
+             (list (/= ev1 0) (/= ev2 0)
+                   (/= os.horizon.service::*nfp-avail-ev* os.horizon.kernel::event-max))
+             '(t t t))
+      (close-all ev1 ev2))
+    (close-h nfpu))
 
   (close-all sprof hipc powmgr pciemgr nsui nfcam imgdb))
 

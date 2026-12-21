@@ -102,6 +102,10 @@
   (lp2p-reset)
   (grcsrv-reset)
   (chat-reset)
+  (news-reset)
+  (avm-reset)
+  (sprofile-reset)
+  (nfp-reset)
   nil)
 
 (defun services-timers (now)
