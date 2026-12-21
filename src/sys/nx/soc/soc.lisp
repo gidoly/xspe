@@ -279,6 +279,7 @@
   (tuart-reset *uarta*) (tuart-reset *uartb*) (tuart-reset *uartc*) (tuart-reset *uartd*) (tuart-reset *uarte*)
   (tapb-reset *apbdma*)
   (setq *soc-dma-lines* 0)
+  (setq *soc-host1x-irq* 0)
   (serial-console-clear *cona*) (serial-console-clear *conb*) (serial-console-clear *conc*)
   (serial-console-clear *cone*)
   (bt-attach *bt* +bcm4356a3+)
@@ -378,6 +379,10 @@
 ;; GIC when they change
 (declaim (type u32 *soc-dma-lines*))
 (defparameter *soc-dma-lines* 0)
+
+;; T210 HOST1X_SYNCPT_CPU0 IRQ: SPI 65 (GIC IRQ 32 + 65 = 97, UNVERIFIED live boot)
+(declaim (type u8 *soc-host1x-irq*))
+(defparameter *soc-host1x-irq* 0)
 
 (defun soc-dma-lines ()
   (let ((v (dev-irq *apbdma*)))
@@ -553,6 +558,10 @@
   (soc-line 25 37 (dev-irq *uartb*))
   (soc-line 26 46 (dev-irq *uartc*))
   (soc-line 27 90 (dev-irq *uartd*))
+  (let ((l (if (/= (dev-irq *host1x*) 0) 1 0)))
+    (unless (= l *soc-host1x-irq*)
+      (setq *soc-host1x-irq* l)
+      (gic-spi *gic* (+ 32 65) l)))
   (soc-dma-lines)
   (soc-sync-tmr-irqs)
   nil)

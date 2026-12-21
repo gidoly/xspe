@@ -1,0 +1,6 @@
+ok initial syncpt 0 and host1x irq are 0
+ok CDMA IMM + NONINCR advances syncpt 0 to 2 and asserts host1x irq
+ok soc-irqs asserts GIC SPI 65 (IRQ 97) in ISPENDR3
+ok raising threshold to 5 clears host1x dev-irq
+ok soc-irqs deasserts GIC SPI 65 (IRQ 97) in ISPENDR3
+[exit 0]

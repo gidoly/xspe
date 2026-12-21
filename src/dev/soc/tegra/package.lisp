@@ -34,7 +34,7 @@
     #:ttsec-irqstat #:ttsec-irqmask #:ttsec-answer #:ttsec-answered
     ;; host1x (host1x.lisp)
     #:tegra-host1x #:make-tegra-host1x #:th1x-reset #:th1x-incr #:th1x-read #:th1x-write
-    #:th1x-reached-p #:th1x-thresh-enable #:th1x-thresh-ack
+    #:th1x-reached-p #:th1x-thresh-enable #:th1x-thresh-ack #:th1x-exec-pushbuf
     ;; DFLL (dfll.lisp)
     #:tegra-dfll #:make-tegra-dfll #:tdfll-reset #:tdfll-read #:tdfll-write
     ;; GM20B (gm20b.lisp)
