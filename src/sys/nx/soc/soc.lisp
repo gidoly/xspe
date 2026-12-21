@@ -11,6 +11,8 @@
 ;;;;               secmon_memory_layout.hpp MemoryRegionPhysicalTzram)
 ;;;;   5420_0000h  DC (display A)            5430_0000h  DSI
 ;;;;   5450_0000h  TSEC                      6000_4000h  LIC/ICTLR (6x 256 B)
+;;;;   5434_0000h  VIC, 5438_0000h NVJPG, 5448_0000h NVDEC, 544C_0000h NVENC
+;;;;               (64 KiB each, minimal Falcon host regs, UNVERIFIED live boot)
 ;;;;   6000_5000h  TMR                       6000_6000h  CAR (clocks and resets)
 ;;;;   6000_D000h  GPIO
 ;;;;   6002_0000h  APB DMA (its channels at +1000h, 40h each; [T210TRM]
@@ -225,6 +227,20 @@
 (defparameter *flow-cop-halt-reg* 0)
 (defparameter *flow-cop-halted* 0)
 
+;; T210 Falcon media engines: 0=VIC (5434_0000h), 1=NVJPG (5438_0000h),
+;; 2=NVDEC (5448_0000h), 3=NVENC (544C_0000h). Minimal host regs, UNVERIFIED live boot.
+(declaim (type (simple-array (unsigned-byte 32) (4))
+               *media-irqstat* *media-irqmask* *media-cpuctl* *media-bootvec*
+               *media-dmactl* *media-mailbox0* *media-mailbox1* *media-scratch*))
+(defparameter *media-irqstat* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *media-irqmask* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *media-cpuctl* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *media-bootvec* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *media-dmactl* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *media-mailbox0* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *media-mailbox1* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *media-scratch* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+
 (defconstant +port-h+ 7)
 (defconstant +port-k+ 10)
 (defconstant +port-x+ 23)
@@ -318,6 +334,11 @@
           (aref *lic-cpu-ier* i) 0 (aref *lic-cop-ier* i) 0))
   (dotimes (i 256) (setf (aref *evp-regs* i) 0))
   (setq *flow-cop-halt-reg* 0 *flow-cop-halted* 0)
+  (dotimes (i 4)
+    (setf (aref *media-irqstat* i) 0 (aref *media-irqmask* i) 0
+          (aref *media-cpuctl* i) 0 (aref *media-bootvec* i) 0
+          (aref *media-dmactl* i) 0 (aref *media-mailbox0* i) 0
+          (aref *media-mailbox1* i) 0 (aref *media-scratch* i) 0))
   (dotimes (i 6144) (setf (aref *soc-pages-said* i) 0))
   nil)
 
@@ -966,6 +987,43 @@
   (declare (type u64 w))
   (if (or (< w #x70098000) (and (>= w #x700D0000) (< w #x700D8000))) (logand w #x3FFF) (logand w #xFFF)))
 
+;; Minimal T210 Falcon media engine MMIO model (UNVERIFIED live boot):
+;; 0=VIC 5434_0000h, 1=NVJPG 5438_0000h, 2=NVDEC 5448_0000h, 3=NVENC 544C_0000h.
+(defun soc-media-read (eng off)
+  (declare (type u32 eng off))
+  (cond ((= off #x1008) (aref *media-irqstat* eng))
+        ((= off #x1018) (aref *media-irqmask* eng))
+        ((= off #x1040) (aref *media-mailbox0* eng))
+        ((= off #x1044) (aref *media-mailbox1* eng))
+        ((= off #x1048) (aref *media-scratch* eng))
+        ((= off #x104C) 0)                                  ; FALCON_IDLESTATE: idle
+        ((= off #x1100) (aref *media-cpuctl* eng))
+        ((= off #x1104) (aref *media-bootvec* eng))
+        ((= off #x1108) #x00000404)                         ; FALCON_HWCFG: minimal IMEM/DMEM config
+        ((= off #x110C) (aref *media-dmactl* eng))
+        (t 0)))
+
+(defun soc-media-write (eng off v mask)
+  (declare (type u32 eng off v mask))
+  (let ((w (logand v mask)))
+    (declare (type u32 w))
+    (cond ((= off #x1000) (setf (aref *media-irqstat* eng) (logior (aref *media-irqstat* eng) w)))
+          ((= off #x1004) (setf (aref *media-irqstat* eng) (logand (aref *media-irqstat* eng) (wrap 32 (lognot w)))))
+          ((= off #x1010) (setf (aref *media-irqmask* eng) (logior (aref *media-irqmask* eng) w)))
+          ((= off #x1014) (setf (aref *media-irqmask* eng) (logand (aref *media-irqmask* eng) (wrap 32 (lognot w)))))
+          ((= off #x1040) (setf (aref *media-mailbox0* eng) (dev-merge (aref *media-mailbox0* eng) v mask)))
+          ((= off #x1044) (setf (aref *media-mailbox1* eng) (dev-merge (aref *media-mailbox1* eng) v mask)))
+          ((= off #x1048) (setf (aref *media-scratch* eng) (dev-merge (aref *media-scratch* eng) v mask)))
+          ((= off #x1100)
+           (let ((nv (dev-merge (aref *media-cpuctl* eng) v mask)))
+             ;; Writing STARTCPU (bit 1) sets HALTED (bit 4) at once so boot-wait loops do not hang.
+             (setf (aref *media-cpuctl* eng)
+                   (if (logbitp 1 nv) (logior (logand nv (lognot 2)) #x10) nv))))
+          ((= off #x1104) (setf (aref *media-bootvec* eng) (dev-merge (aref *media-bootvec* eng) v mask)))
+          ((= off #x110C) (setf (aref *media-dmactl* eng) (dev-merge (aref *media-dmactl* eng) v mask)))
+          (t nil)))
+  nil)
+
 (defun soc-read32 (pa)
   "the aligned word at physical PA"
   (declare (type u64 pa))
@@ -986,6 +1044,10 @@
           ((and (>= w #x50042000) (< w #x50044000)) (gic-cpu-read *gic* *soc-cpu* *soc-ns* (logand w #x1FFF)))
           ((and (>= w #x54200000) (< w #x54240000)) (tdc-read *dc* (logand w #x3FFFF)))
           ((and (>= w #x54300000) (< w #x54340000)) (tdsi-read *dsi* (logand w #x3FFFF)))
+          ((and (>= w #x54340000) (< w #x54350000)) (soc-media-read 0 (logand w #xFFFF)))
+          ((and (>= w #x54380000) (< w #x54390000)) (soc-media-read 1 (logand w #xFFFF)))
+          ((and (>= w #x54480000) (< w #x54490000)) (soc-media-read 2 (logand w #xFFFF)))
+          ((and (>= w #x544C0000) (< w #x544D0000)) (soc-media-read 3 (logand w #xFFFF)))
           ((and (>= w #x54500000) (< w #x54540000)) (ttsec-read *tsec* (logand w #x3FFFF)))
           ;; KFUSE_STATE: the HDCP key fuses read, their CRC passed (DONE 16, CRCPASS 17)
           ((= w #x7000FC80) #x30000)
@@ -1040,6 +1102,10 @@
              (let ((i (tdc-general-syncpt *dc* v)))
                (unless (= i +dc-no-syncpt+) (th1x-incr *host1x* i)))))
           ((and (>= w #x54300000) (< w #x54340000)) (tdsi-write *dsi* (logand w #x3FFFF) v mask))
+          ((and (>= w #x54340000) (< w #x54350000)) (soc-media-write 0 (logand w #xFFFF) v mask))
+          ((and (>= w #x54380000) (< w #x54390000)) (soc-media-write 1 (logand w #xFFFF) v mask))
+          ((and (>= w #x54480000) (< w #x54490000)) (soc-media-write 2 (logand w #xFFFF) v mask))
+          ((and (>= w #x544C0000) (< w #x544D0000)) (soc-media-write 3 (logand w #xFFFF) v mask))
           ((and (>= w #x54500000) (< w #x54540000))
            (let ((n (ttsec-answered *tsec*)))
              (ttsec-write *tsec* (logand w #x3FFFF) v mask)

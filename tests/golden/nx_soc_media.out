@@ -1,0 +1,21 @@
+ok VIC MAILBOX0/1 and ITFEN RW
+ok VIC IRQSTAT/IRQMASK set and clear
+ok VIC BOOTVEC/DMACTL, CPUCTL start->halted, IDLESTATE, HWCFG
+ok VIC unmodeled offset reads 0
+ok NVJPG MAILBOX0/1 and ITFEN RW
+ok NVJPG IRQSTAT/IRQMASK set and clear
+ok NVJPG BOOTVEC/DMACTL, CPUCTL start->halted, IDLESTATE, HWCFG
+ok NVJPG unmodeled offset reads 0
+ok NVDEC MAILBOX0/1 and ITFEN RW
+ok NVDEC IRQSTAT/IRQMASK set and clear
+ok NVDEC BOOTVEC/DMACTL, CPUCTL start->halted, IDLESTATE, HWCFG
+ok NVDEC unmodeled offset reads 0
+ok NVENC MAILBOX0/1 and ITFEN RW
+ok NVENC IRQSTAT/IRQMASK set and clear
+ok NVENC BOOTVEC/DMACTL, CPUCTL start->halted, IDLESTATE, HWCFG
+ok NVENC unmodeled offset reads 0
+ok media windows are distinct across engines
+ok media windows produce 0 unmapped accesses
+ok soc-reset clears media registers
+nx_soc_media: all passed
+[exit 0]
