@@ -32,10 +32,12 @@
 (defconstant +ssl-err-no-free-ctx+ #xFFFFFFFA) ; -6 (SSL_ERR_NO_FREE_CTX)
 
 (declaim (type u32 *ios-net-said* *ios-ncd-lock-id* *wd-mode* *wd-channel*
-               *so-dns1* *so-dns2*))
+               *so-dns1* *so-dns2*
+               *kd-rtc-counter* *kd-utc-off-hi* *kd-utc-off-lo* *kd-time-enabled*))
 (declaim (type (simple-array u8 (16)) *so-used*))
 (declaim (type (simple-array u32 (16)) *so-domain* *so-type* *so-proto* *so-flags*))
 (declaim (type (simple-array u16 (16)) *so-port*))
+(declaim (type (simple-array u8 (256)) *ncd-cfg*))
 (declaim (type (simple-array u8 (8)) *ssl-ctx-used*))
 (declaim (type (simple-array u32 (8)) *ssl-ctx-opt*))
 
@@ -51,13 +53,20 @@
 (defparameter *so-proto* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *so-flags* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *so-port* (make-array 16 :element-type 'u16 :initial-element 0))
+(defparameter *kd-rtc-counter* #x20000000)
+(defparameter *kd-utc-off-hi* 0)
+(defparameter *kd-utc-off-lo* 0)
+(defparameter *kd-time-enabled* 1)
+(defparameter *ncd-cfg* (make-array 256 :element-type 'u8 :initial-element 0))
 (defparameter *ssl-ctx-used* (make-array 8 :element-type 'u8 :initial-element 0))
 (defparameter *ssl-ctx-opt* (make-array 8 :element-type 'u32 :initial-element 0))
 
 (defun ios-net-reset ()
   "reset Wii IOS network/config device state"
   (setq *ios-net-said* 0 *ios-ncd-lock-id* 0 *wd-mode* 1 *wd-channel* 1
-        *so-dns1* 0 *so-dns2* 0)
+        *so-dns1* 0 *so-dns2* 0
+        *kd-rtc-counter* #x20000000 *kd-utc-off-hi* 0 *kd-utc-off-lo* 0
+        *kd-time-enabled* 1)
   (dotimes (i +so-max-fd+)
     (setf (aref *so-used* i) 0
           (aref *so-domain* i) 0
@@ -65,6 +74,8 @@
           (aref *so-proto* i) 0
           (aref *so-flags* i) 0
           (aref *so-port* i) 0))
+  (dotimes (i 256)
+    (setf (aref *ncd-cfg* i) 0))
   (dotimes (i +ssl-max-ctx+)
     (setf (aref *ssl-ctx-used* i) 0
           (aref *ssl-ctx-opt* i) 0))
@@ -101,9 +112,40 @@
          (gc-write32 out0-pa 0))
        +ipc-ok+)
       (#x03                             ; NCD_READ_CONFIG
-       (when (and (/= out0-pa 0) (> out0-len 0))
-         (dotimes (i out0-len)
-           (gc-write8 (+ out0-pa i) 0)))
+       (cond ((> out-cnt 1)
+              (when (and (/= out0-pa 0) (>= out0-len 4))
+                (gc-write32 out0-pa 0))
+              (let ((out1-pa (ipc-vec-ptr vec-pa (+ in-cnt 1)))
+                    (out1-len (ipc-vec-len vec-pa (+ in-cnt 1))))
+                (declare (type u32 out1-pa out1-len))
+                (when (and (/= out1-pa 0) (> out1-len 0))
+                  (dotimes (i out1-len)
+                    (gc-write8 (+ out1-pa i) 0))
+                  (let ((n (if (< out1-len 256) out1-len 256)))
+                    (declare (type u32 n))
+                    (dotimes (i n)
+                      (gc-write8 (+ out1-pa i) (aref *ncd-cfg* i)))))))
+             (t
+              (when (and (/= out0-pa 0) (> out0-len 0))
+                (dotimes (i out0-len)
+                  (gc-write8 (+ out0-pa i) 0))
+                (let ((n (if (< out0-len 256) out0-len 256)))
+                  (declare (type u32 n))
+                  (dotimes (i n)
+                    (gc-write8 (+ out0-pa i) (aref *ncd-cfg* i)))))))
+       +ipc-ok+)
+      (#x04                             ; NCD_WRITE_CONFIG
+       (when (> in-cnt 0)
+         (let ((in0-pa (ipc-vec-ptr vec-pa 0))
+               (in0-len (ipc-vec-len vec-pa 0)))
+           (declare (type u32 in0-pa in0-len))
+           (when (and (/= in0-pa 0) (> in0-len 0))
+             (let ((n (if (< in0-len 256) in0-len 256)))
+               (declare (type u32 n))
+               (dotimes (i n)
+                 (setf (aref *ncd-cfg* i) (gc-read8 (+ in0-pa i))))))))
+       (when (and (/= out0-pa 0) (>= out0-len 4))
+         (gc-write32 out0-pa 0))
        +ipc-ok+)
       (#x05                             ; NCD_GET_LINK_STATUS (0 = offline)
        (when (and (/= out0-pa 0) (>= out0-len 4))
@@ -144,6 +186,47 @@
        (setq *ios-net-said* (logior *ios-net-said* 2))
        (say 1 "wii: /dev/net/kd/request IOS_IOCTL " (hex ioctl 4) " is not implemented"))
      +ipc-einval+)))
+
+;;; ---- /dev/net/kd/time ------------------------------------------------------------------------
+
+(defun ios-kd-time-ioctl (ioctl in-pa in-len out-pa out-len)
+  "IOS_IOCTL handler for /dev/net/kd/time (NWC24 RTC/UTC time; live behavior UNVERIFIED)"
+  (declare (type u32 ioctl in-pa in-len out-pa out-len))
+  (case ioctl
+    (#x14                               ; KD_GET_UTC_OFFSET
+     (when (and (/= out-pa 0) (>= out-len 12))
+       (gc-write32 out-pa 0)
+       (gc-write32 (+ out-pa 4) *kd-utc-off-hi*)
+       (gc-write32 (+ out-pa 8) *kd-utc-off-lo*))
+     +ipc-ok+)
+    (#x15                               ; KD_GET_UTC_TIME
+     (when (and (/= out-pa 0) (>= out-len 12))
+       (gc-write32 out-pa 0)
+       (gc-write32 (+ out-pa 4) 0)
+       (gc-write32 (+ out-pa 8) *kd-rtc-counter*))
+     +ipc-ok+)
+    (#x17                               ; KD_SET_RTC_COUNTER
+     (when (and (/= in-pa 0) (>= in-len 4))
+       (setq *kd-rtc-counter* (gc-read32 in-pa)))
+     (when (and (/= out-pa 0) (>= out-len 4))
+       (gc-write32 out-pa 0))
+     +ipc-ok+)
+    (#x18                               ; KD_SET_UTC_OFFSET
+     (when (and (/= in-pa 0) (>= in-len 8))
+       (setq *kd-utc-off-hi* (gc-read32 in-pa)
+             *kd-utc-off-lo* (gc-read32 (+ in-pa 4))))
+     (when (and (/= out-pa 0) (>= out-len 4))
+       (gc-write32 out-pa 0))
+     +ipc-ok+)
+    (#x19                               ; KD_GET_TIME_ENABLED
+     (when (and (/= out-pa 0) (>= out-len 8))
+       (gc-write32 out-pa 0)
+       (gc-write32 (+ out-pa 4) *kd-time-enabled*))
+     +ipc-ok+)
+    (t
+     (when (and (/= out-pa 0) (>= out-len 4))
+       (gc-write32 out-pa 0))
+     +ipc-ok+)))
 
 ;;; ---- /dev/net/ip/top -------------------------------------------------------------------------
 
