@@ -46,9 +46,11 @@
 (in-package :sys.gc)
 
 (declaim (type (simple-array (unsigned-byte 32) (12)) *si-chan*)
+         (type (simple-array (unsigned-byte 32) (4)) *si-out-shadow*)
          (type (simple-array (unsigned-byte 8) (128)) *si-buffer*)
          (type u32 *si-poll* *si-csr* *si-sr* *si-exilk* *si-said*))
 (defparameter *si-chan* (make-array 12 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *si-out-shadow* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *si-buffer* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *si-poll* 0)
 (defparameter *si-csr* 0)
@@ -58,6 +60,7 @@
 
 (defun si-reset ()
   (dotimes (i 12) (setf (aref *si-chan* i) 0))
+  (dotimes (i 4) (setf (aref *si-out-shadow* i) 0))
   (dotimes (i 128) (setf (aref *si-buffer* i) 0))
   (setq *si-poll* 0 *si-csr* 0 *si-sr* 0 *si-exilk* 0 *si-said* 0)
   nil)
@@ -165,7 +168,12 @@
   nil)
 
 (defun si-poll-field ()
-  "the poll at a field's end: each enabled channel's controller read"
+  "the poll at a field's end: commit pending WRST output buffers to shadow, then each enabled channel read"
+  ;; UNVERIFIED against live games: commit pending WRST output buffers on vblank poll
+  (dotimes (n 4)
+    (when (/= (logand *si-sr* (si-sr-bit n 4)) 0)
+      (setf (aref *si-out-shadow* n) (aref *si-chan* (* 3 n)))
+      (setq *si-sr* (logandc2 *si-sr* (si-sr-bit n 4)))))
   (dotimes (n 4)
     (when (logbitp (- 7 n) *si-poll*)
       ;; the latest the console reads the controller: its slot sampled here
@@ -202,7 +210,12 @@
 
 (defun si-write32 (off v)
   (declare (type u32 off v))
-  (cond ((< off #x30) (setf (aref *si-chan* (+ (* 3 (floor off #x0C)) (floor (mod off #x0C) 4))) v))
+  (cond ((< off #x30)
+         (let ((n (floor off #x0C)) (r (floor (mod off #x0C) 4)))
+           (declare (type u32 n r))
+           (setf (aref *si-chan* (+ (* 3 n) r)) v)
+           (when (= r 0)
+             (setq *si-sr* (logior *si-sr* (si-sr-bit n 4))))))
         ((= off #x30) (setq *si-poll* v))
         ((= off #x34)
          ;; CHANNEL, the lengths and the masks as written; RDSTINT and TCINT written 1 cleared
@@ -212,11 +225,16 @@
          (when (logbitp 0 v) (setq *si-csr* (logior *si-csr* 1)) (si-transfer))
          (si-update-interrupts))
         ((= off #x38)
-         ;; the error bits written 1 cleared; WR: each channel's output buffer sent at once, WRST 0
+         ;; the error bits written 1 cleared; WR (bit 31): copy each channel's output buffer to shadow, WRST 0
+         ;; (UNVERIFIED against live games)
          (dotimes (n 4)
            (setq *si-sr* (logandc2 *si-sr* (logand v (* (si-sr-bit n 0) #xF)))))
-         (setq *si-sr* (logandc2 *si-sr* (logior (ash 1 31) (si-sr-bit 0 4) (si-sr-bit 1 4) (si-sr-bit 2 4)
-                                                 (si-sr-bit 3 4)))))
+         (when (logbitp 31 v)
+           (dotimes (n 4)
+             (setf (aref *si-out-shadow* n) (aref *si-chan* (* 3 n))))
+           (setq *si-sr* (logandc2 *si-sr* (logior (si-sr-bit 0 4) (si-sr-bit 1 4) (si-sr-bit 2 4)
+                                                   (si-sr-bit 3 4)))))
+         (setq *si-sr* (logandc2 *si-sr* (ash 1 31))))
         ((= off #x3C) (setq *si-exilk* v))
         ((and (>= off #x80) (< off #x100))
          (let ((i (- off #x80)))

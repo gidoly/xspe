@@ -1,0 +1,12 @@
+si-wrst0: sr 10000000 out0 00400300 sh0 00000000
+si-wr: sr 00000000 sh0 00400300
+si-poll-wr: before 00100000 after 00000000 sh1 00400102
+si-poll-en0: sr 20000000 rdstint 1
+si-poll-clr: sr 00000000 rdstint 0
+si-xfer: csr E0010302 sr 00080000 pi 1
+si-w1c: csr 60010302 sr 00000000 pi 0
+exi-sram-imm: hdr 002CFFD0 tcint 1 pi 1
+exi-w1c: csr 00000004 pi 0
+exi-sram-dma: hdr 002CFFD0 flags 2C tcint 1 pi 1
+exi-rtc: t0 0 t1 5
+[exit 0]
