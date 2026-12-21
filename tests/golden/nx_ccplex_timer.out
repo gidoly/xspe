@@ -1,0 +1,26 @@
+ok FLOW_CTLR_RAM_REPAIR sets done bit
+ok SB_AA64_RESET_LOW/HIGH form aligned reset vector
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok all 4 cores released with MPIDR 0..3 and RVBAR
+ok cores 0 and 1 keep stepping while cores 2 and 3 are held
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok core 0 armed CNTP/CNTV and entered WFI
+ok core 0 stays in WFI before CNTP expires
+ok CNTP timer line asserts at 10 us while CNTV stays low
+ok CNTP asserts PPI 30 on core 0 only and wakes WFI
+ok GICC_IAR reports CNTP PPI 30
+ok after CNTP mask and EOIR, PPI 30 clears and core 0 enters WFI for CNTV
+ok CNTV timer line asserts at 30 us
+ok CNTV asserts PPI 27 on core 0 only and wakes WFI
+ok GICC_IAR reports CNTV PPI 27
+ok after CNTV disable and EOIR, PPI 27 clears and no unmapped accesses
+nx_ccplex_timer: all passed
+[exit 0]
