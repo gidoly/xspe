@@ -252,7 +252,7 @@
   "the native window of BINDER into the buffer OUT of SIZE bytes -> the result; its size is always 0x3C"
   (declare (type (unsigned-byte 64) out size) (type (unsigned-byte 32) binder))
   (cond ((= binder 0) rc-vi-operation-failed)
-        ((< size #x3C)
+        ((or (= out 0) (< size #x3C))
          (when (ipc-say-once #x56490002)
            (ipc-say 1 "vi: the native window's buffer has " (hex size 4) " bytes, 0x3C are needed"))
          rc-ok)
@@ -267,7 +267,7 @@
 (defun parcel-open (at size)
   "the request's parcel at AT of SIZE bytes: past its header and its interface token"
   (declare (type (unsigned-byte 64) at size))
-  (let ((n (min size #x10000)))
+  (let ((n (if (= at 0) 0 (min size #x10000))))
     (declare (type (unsigned-byte 32) n))
     (setq *vi-in* at *vi-in-size* n *vi-out-n* 0)
     (let ((off (if (>= n 16) (wr32 (+ at 4)) 0)))
@@ -291,10 +291,12 @@
 (defun parcel-skip (n)
   "N bytes, then on to a multiple of 4 -> the guest address of the first, or 0 when they run past the end"
   (declare (type (unsigned-byte 32) n))
-  (let ((a (if (<= (+ *vi-in-pos* n) *vi-in-size*) (+ *vi-in* *vi-in-pos*) 0)))
-    (declare (type (unsigned-byte 64) a))
-    (setq *vi-in-pos* (logand (+ *vi-in-pos* n 3) (lognot 3)))
-    a))
+  (if (and (<= *vi-in-pos* *vi-in-size*) (<= n (- *vi-in-size* *vi-in-pos*)))
+      (let ((a (+ *vi-in* *vi-in-pos*)))
+        (declare (type (unsigned-byte 64) a))
+        (setq *vi-in-pos* (min *vi-in-size* (logand (+ *vi-in-pos* n 3) (lognot 3))))
+        a)
+      (progn (setq *vi-in-pos* *vi-in-size*) 0)))
 
 (defun parcel-w8 (v)
   (declare (type (unsigned-byte 32) v))
@@ -311,7 +313,7 @@
   (declare (type (unsigned-byte 64) at size))
   (let ((n (+ 16 *vi-out-n*)))
     (declare (type (unsigned-byte 32) n))
-    (if (> n size)
+    (if (or (= at 0) (> n size))
         (when (ipc-say-once #x56490003)
           (ipc-say 1 "vi: a binder reply of " (hex n 4) " bytes does not fit the program's " (hex size 4)))
         (progn (ww32 at *vi-out-n*) (ww32 (+ at 4) 16) (ww32 (+ at 8) 0) (ww32 (+ at 12) n)
@@ -667,7 +669,7 @@
 (defipc-command "nn::visrv::sf::IApplicationDisplayService" 1000 "ListDisplays"
   :buffers ((displays #x6 (bytes #x60)))
   :outs ((count i64))
-  (when (>= displays-size #x60)
+  (when (and (/= displays 0) (>= displays-size #x60))
     (dotimes (i #x60) (ww8 (+ displays i) 0))
     (ww64 displays #x00746C7561666544)
     (ww8 (+ displays #x40) 1)                  ; has_limited_layers

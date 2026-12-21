@@ -163,4 +163,14 @@ ok: GetIndirectLayerImageCropMap 0x4 rejected
 
 ---- deterministic vsync wait
 ok: a wait on GetDisplayVsyncEvent with no deadline jumps to vsync, signals and wakes thread 0
+
+---- parcel & null-buffer guards
+ok: parcel-open null buffer yields size 0 and parcel-skip 0
+ok: parcel-skip u32 wrap-around returns 0 and clamps pos
+vi: the native window's buffer has 003C bytes, 0x3C are needed
+ok: vi-native-window null buffer does not fault
+vi: a binder reply of 0010 bytes does not fit the program's 0040
+ok: parcel-reply null buffer does not fault
+ListDisplays null buf: 0 00000000 00000000
+ok: ListDisplays null buffer returns count 0
 [exit 0]

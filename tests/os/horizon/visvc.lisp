@@ -293,3 +293,21 @@
                  (aref sched:*thr-state* 0)
                  (aref (isa.a64:a64-x (cpu0)) 0) (aref (isa.a64:a64-x (cpu0)) 1))
            (list (+ t0 16667) 1 sched:sched-stop-max-steps 16667 sched:thread-ready 0 0))))
+
+(format t "~%---- parcel & null-buffer guards~%")
+(os.horizon.service::parcel-open 0 #x100)
+(check "parcel-open null buffer yields size 0 and parcel-skip 0"
+       (list os.horizon.service::*vi-in-size* (os.horizon.service::parcel-skip 4)) '(0 0))
+(bfill +buf+ 32 0)
+(os.horizon.service::parcel-open +buf+ 32)
+(check "parcel-skip u32 wrap-around returns 0 and clamps pos"
+       (list (os.horizon.service::parcel-skip #xFFFFFFFC)
+             (= os.horizon.service::*vi-in-pos* os.horizon.service::*vi-in-size*))
+       '(0 t))
+(check "vi-native-window null buffer does not fault"
+       (os.horizon.service::vi-native-window 0 #x3C 1) 0)
+(check "parcel-reply null buffer does not fault"
+       (os.horizon.service::parcel-reply 0 #x40) nil)
+(request 4 1000 '() :b '((0 0)))
+(check "ListDisplays null buffer returns count 0"
+       (list (ask *disp* "ListDisplays null buf" 2) (reply64 0)) '(0 0))
