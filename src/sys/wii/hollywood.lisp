@@ -358,10 +358,14 @@
     (hw-update-irqs))
   nil)
 
+(defun hw-ppc-in-reset-p ()
+  "true if Broadway is held in reset via HW_RESETS active-low RSTB_CPU (bit 4) or SRSTB_CPU (bit 5)"
+  (/= (logand *hw-resets* #x30) #x30))
+
 (defun hw-nand-ram-p (pa)
-  "true if PA points to MEM1 or MEM2 guest RAM"
+  "true if PA points to DMA-accessible guest RAM"
   (declare (type u32 pa))
-  (or (mem1-p pa 8) (mem2-p pa 8)))
+  (hw-dma-ram-p pa))
 
 (defun hw-nand-erase-all ()
   "erase the 64-page NAND backing block (data and spare) to 0xFF"
@@ -387,12 +391,12 @@
       (dotimes (i dlen)
         (let ((pa (wrap 32 (+ *hw-nand-databuf* i))))
           (when (hw-nand-ram-p pa)
-            (gc-write8 pa (aref *hw-nand-data* (+ dbase i))))))
+            (hw-dma-write8 pa (aref *hw-nand-data* (+ dbase i))))))
       (when (> slen 0)
         (dotimes (i slen)
           (let ((pa (wrap 32 (+ *hw-nand-databuf* +hw-nand-page-size+ i))))
             (when (hw-nand-ram-p pa)
-              (gc-write8 pa (aref *hw-nand-spare* (+ sbase i))))))))
+              (hw-dma-write8 pa (aref *hw-nand-spare* (+ sbase i))))))))
     (when (and (or (/= ecc-p 0) (> slen 0))
                (/= *hw-nand-eccbuf* 0)
                (hw-nand-ram-p *hw-nand-eccbuf*))
@@ -401,7 +405,7 @@
         (dotimes (i elen)
           (let ((pa (wrap 32 (+ *hw-nand-eccbuf* i))))
             (when (hw-nand-ram-p pa)
-              (gc-write8 pa (aref *hw-nand-spare* (+ sbase i)))))))))
+              (hw-dma-write8 pa (aref *hw-nand-spare* (+ sbase i)))))))))
   nil)
 
 (defun hw-nand-program-page (page len)
@@ -422,14 +426,14 @@
           (when (hw-nand-ram-p pa)
             (let ((off (+ dbase i)))
               (setf (aref *hw-nand-data* off)
-                    (logand (aref *hw-nand-data* off) (gc-read8 pa)))))))
+                    (logand (aref *hw-nand-data* off) (hw-dma-read8 pa)))))))
       (when (> slen 0)
         (dotimes (i slen)
           (let ((pa (wrap 32 (+ *hw-nand-databuf* +hw-nand-page-size+ i))))
             (when (hw-nand-ram-p pa)
               (let ((off (+ sbase i)))
                 (setf (aref *hw-nand-spare* off)
-                      (logand (aref *hw-nand-spare* off) (gc-read8 pa))))))))))
+                      (logand (aref *hw-nand-spare* off) (hw-dma-read8 pa))))))))))
   nil)
 
 (defun hw-reset ()
@@ -1212,17 +1216,17 @@
                ((= cmd #x90) ; Read ID
                 (when (and (/= (logand v #x10000000) 0)
                            (>= len 4)
-                           (or (mem1-p *hw-nand-databuf* 32)
-                               (mem2-p *hw-nand-databuf* 32)))
-                  (gc-write8 *hw-nand-databuf* #xEC)
-                  (gc-write8 (wrap 32 (+ *hw-nand-databuf* 1)) #xDC)
-                  (gc-write8 (wrap 32 (+ *hw-nand-databuf* 2)) #x10)
-                  (gc-write8 (wrap 32 (+ *hw-nand-databuf* 3)) #x95)))
+                           (hw-dma-ram-p *hw-nand-databuf*)
+                           (hw-dma-ram-p (wrap 32 (+ *hw-nand-databuf* 3))))
+                  (hw-dma-write8 *hw-nand-databuf* #xEC)
+                  (hw-dma-write8 (wrap 32 (+ *hw-nand-databuf* 1)) #xDC)
+                  (hw-dma-write8 (wrap 32 (+ *hw-nand-databuf* 2)) #x10)
+                  (hw-dma-write8 (wrap 32 (+ *hw-nand-databuf* 3)) #x95)))
                ((= cmd #xFF) ; Reset
                 nil)
                ((= cmd #x70) ; Read Status (ready, not write-protected, no error)
                 (when (and (> len 0) (hw-nand-ram-p *hw-nand-databuf*))
-                  (gc-write8 *hw-nand-databuf* #xE0)))
+                  (hw-dma-write8 *hw-nand-databuf* #xE0)))
                ((or (= cmd #x30) (and (= cmd #x00) (/= (logand v #x10000000) 0))) ; Page Read
                 (when (and (/= (logand v #x10000000) 0) (> len 0))
                   (hw-nand-read-page *hw-nand-addr1* len (if (/= (logand v #x20000000) 0) 1 0))))
@@ -1269,8 +1273,8 @@
                            (aref *ios-aes-key* i) (aref *hw-aes-save-key* i)
                            (aref *ios-aes-iv* i) (aref *hw-aes-save-iv* i))))
                  (dotimes (i nbytes)
-                   (gc-write8 (wrap 32 (+ *hw-aes-dst* i))
-                              (gc-read8 (wrap 32 (+ *hw-aes-src* i))))))
+                   (hw-dma-write8 (wrap 32 (+ *hw-aes-dst* i))
+                                  (hw-dma-read8 (wrap 32 (+ *hw-aes-src* i))))))
              (setq *hw-aes-src* (wrap 32 (+ *hw-aes-src* nbytes))
                    *hw-aes-dst* (wrap 32 (+ *hw-aes-dst* nbytes))))
            (when (/= (logand v #x40000000) 0)

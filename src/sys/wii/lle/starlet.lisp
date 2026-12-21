@@ -25,13 +25,15 @@
 (declaim (type arm *starlet*)
          (type (simple-array u8 (#x18000)) *starlet-sram*)
          (type (simple-array u8 (#x01000)) *starlet-boot0*)
-         (type u64 *starlet-insns* *starlet-unmapped*))
+         (type u64 *starlet-insns* *starlet-unmapped*)
+         (type u8 *starlet-ppc-was-reset*))
 
 (defparameter *starlet* (make-arm))
 (defparameter *starlet-sram* (make-array #x18000 :element-type 'u8 :initial-element 0))
 (defparameter *starlet-boot0* (make-array #x01000 :element-type 'u8 :initial-element 0))
 (defparameter *starlet-insns* 0)
 (defparameter *starlet-unmapped* 0)
+(defparameter *starlet-ppc-was-reset* 0)
 
 (defun starlet-boot0-active-p ()
   "1 if HW_BOOT0 bit 12 (boot0 disable) is clear, else 0."
@@ -145,6 +147,61 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
     (declare (type u32 n))
     (dotimes (i n)
       (setf (aref *starlet-boot0* i) (mem-read 8 (wrap 32 (+ src i))))))
+  nil)
+
+(defun starlet-set-otp-word (idx val)
+  "Write 32-bit word VAL into Hollywood OTP slot IDX (0..31)."
+  (declare (type u32 idx val))
+  (when (< idx 32)
+    (setf (aref sys.gc::*hw-otp* idx) val))
+  nil)
+
+(defun starlet-nand-poke8 (page off val)
+  "Write byte VAL into Hollywood NAND backing PAGE (mod 64) at byte offset OFF (0..2047)."
+  (declare (type u32 page off) (type u8 val))
+  (when (< off sys.gc::+hw-nand-page-size+)
+    (setf (aref sys.gc::*hw-nand-data* (+ (ash (logand page 63) 11) off)) val))
+  nil)
+
+;;; ---- SRAM-Capable Hollywood DMA Hooks (NAND / AES / SHA) --------------------------------
+
+(defun starlet-sram-addr-p (pa)
+  "true if PA points to Starlet internal SRAM (0D400000h-0D417FFFh or FFFF0000h-FFFF7FFFh mirror)."
+  (declare (type u32 pa))
+  (or (and (>= pa +starlet-sram-base+) (< pa (+ +starlet-sram-base+ +starlet-sram-size+)))
+      (and (>= pa +starlet-high-base+) (< pa (+ +starlet-high-base+ #x8000)))))
+
+(defun sys.gc::hw-dma-ram-p (pa)
+  "true if PA points to MEM1, MEM2, or Starlet internal SRAM."
+  (declare (type u32 pa))
+  (or (sys.gc::mem1-p pa 8)
+      (sys.gc::mem2-p pa 8)
+      (starlet-sram-addr-p pa)))
+
+(defun sys.gc::hw-dma-read8 (pa)
+  "read 1 byte from MEM1, MEM2, or Starlet internal SRAM for Hollywood DMA engines."
+  (declare (type u32 pa))
+  (cond
+    ((and (>= pa +starlet-sram-base+) (< pa (+ +starlet-sram-base+ +starlet-sram-size+)))
+     (starlet-sram-read8 (- pa +starlet-sram-base+)))
+    ((and (>= pa +starlet-high-base+) (< pa (+ +starlet-high-base+ #x8000)))
+     (if (and (< pa (+ +starlet-high-base+ +starlet-boot0-size+))
+              (= (starlet-boot0-active-p) 1))
+         (starlet-boot0-read8 (- pa +starlet-high-base+))
+         (starlet-sram-read8 (starlet-high-sram-offset pa))))
+    (t (sys.gc::gc-read8 pa))))
+
+(defun sys.gc::hw-dma-write8 (pa val)
+  "write 1 byte VAL to MEM1, MEM2, or Starlet internal SRAM for Hollywood DMA engines."
+  (declare (type u32 pa) (type u8 val))
+  (cond
+    ((and (>= pa +starlet-sram-base+) (< pa (+ +starlet-sram-base+ +starlet-sram-size+)))
+     (starlet-sram-write8 (- pa +starlet-sram-base+) val))
+    ((and (>= pa +starlet-high-base+) (< pa (+ +starlet-high-base+ #x8000)))
+     (unless (and (< pa (+ +starlet-high-base+ +starlet-boot0-size+))
+                  (= (starlet-boot0-active-p) 1))
+       (starlet-sram-write8 (starlet-high-sram-offset pa) val)))
+    (t (sys.gc::gc-write8 pa val)))
   nil)
 
 (defun starlet-mmio-read32 (addr)
@@ -353,6 +410,7 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
         (logior (aref (arm-cp15 *starlet*) +cp15-control+) #x2000))
   (setq *starlet-insns* 0
         *starlet-unmapped* 0
+        *starlet-ppc-was-reset* 0
         sys.gc::*starlet-ipc-lle* 0)
   (starlet-update-irqs)
   nil)
@@ -382,9 +440,15 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
         (cpi sys.gc::*cpi*))
     (declare (type u32 cpi))
     (dotimes (i ppc-steps)
-      (if (= (sys.gc::take-interrupt cpu) 0)
-          (sys.gc::gc-step-one cpu cpi)
-          (setq sys.gc::*now* (+ sys.gc::*now* cpi)))
+      (if (sys.gc::hw-ppc-in-reset-p)
+          (setq *starlet-ppc-was-reset* 1
+                sys.gc::*now* (+ sys.gc::*now* cpi))
+          (progn
+            (when (/= *starlet-ppc-was-reset* 0)
+              (setq *starlet-ppc-was-reset* 0))
+            (if (= (sys.gc::take-interrupt cpu) 0)
+                (sys.gc::gc-step-one cpu cpi)
+                (setq sys.gc::*now* (+ sys.gc::*now* cpi)))))
       (when (>= sys.gc::*now* sys.gc::*next-event*)
         (sys.gc::run-events))
       (starlet-step arm-per-ppc)))

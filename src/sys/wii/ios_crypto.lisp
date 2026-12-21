@@ -48,6 +48,26 @@
     (setq *ios-crypto-buf* (stage-alloc +ios-crypto-buf-size+)))
   nil)
 
+;;; ---- Hollywood DMA memory hooks (MEM1/MEM2 default; overridden in LLE for Starlet SRAM) ------
+
+(declaim (notinline hw-dma-ram-p hw-dma-read8 hw-dma-write8))
+
+(defun hw-dma-ram-p (pa)
+  "true if PA points to DMA-accessible RAM (MEM1 or MEM2 by default)"
+  (declare (type u32 pa))
+  (or (mem1-p pa 8) (mem2-p pa 8)))
+
+(defun hw-dma-read8 (pa)
+  "read 1 byte from DMA-accessible physical address PA"
+  (declare (type u32 pa))
+  (gc-read8 pa))
+
+(defun hw-dma-write8 (pa val)
+  "write 1 byte VAL to DMA-accessible physical address PA"
+  (declare (type u32 pa) (type u8 val))
+  (gc-write8 pa val)
+  nil)
+
 ;;; ---- /dev/aes (AES-128-CBC) ------------------------------------------------------------------
 
 (defun ios-aes-run (encrypt-p src-pa dst-pa byte-len)
@@ -64,12 +84,12 @@ updates *IOS-AES-IV* with final chaining IV (*AES-IV*)"
       (let ((chunk (min (- byte-len done) +ios-crypto-buf-size+)))
         (declare (type u32 chunk))
         (dotimes (i chunk)
-          (mem-write 8 (+ *ios-crypto-buf* i) (gc-read8 (+ src-pa done i))))
+          (mem-write 8 (+ *ios-crypto-buf* i) (hw-dma-read8 (wrap 32 (+ src-pa done i)))))
         (if (/= encrypt-p 0)
             (aes-cbc-encrypt *ios-crypto-buf* chunk)
             (aes-cbc-decrypt *ios-crypto-buf* chunk))
         (dotimes (i chunk)
-          (gc-write8 (+ dst-pa done i) (mem-read 8 (+ *ios-crypto-buf* i))))
+          (hw-dma-write8 (wrap 32 (+ dst-pa done i)) (mem-read 8 (+ *ios-crypto-buf* i))))
         (setq done (+ done chunk)))))
   (dotimes (i 16)
     (setf (aref *ios-aes-iv* i) (aref *aes-iv* i)))
@@ -138,7 +158,7 @@ updates *IOS-AES-IV* with final chaining IV (*AES-IV*)"
       (let ((chunk (min (- nbytes done) +ios-crypto-buf-size+)))
         (declare (type u32 chunk))
         (dotimes (i chunk)
-          (mem-write 8 (+ *ios-crypto-buf* i) (gc-read8 (+ src-pa done i))))
+          (mem-write 8 (+ *ios-crypto-buf* i) (hw-dma-read8 (wrap 32 (+ src-pa done i)))))
         (sha1-blocks *ios-sha-h* *ios-crypto-buf* (ash chunk -6))
         (setq done (+ done chunk)))))
   nil)
