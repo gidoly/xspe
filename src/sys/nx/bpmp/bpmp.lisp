@@ -82,12 +82,24 @@
 
 ;;; ---- reset and the run loop ------------------------------------------------------------------------
 
+(defun bpmp-sync-lines ()
+  "sync T210 LIC COP IRQ/FIQ lines into ARM7TDMI and wake FLOW_CTLR COP halt on pending interrupt (UNVERIFIED live boot)"
+  (let ((c *bpmp*)
+        (irq (lic-cop-irq-pending-p))
+        (fiq (lic-cop-fiq-pending-p)))
+    (setf (arm-irq-line c) irq
+          (arm-fiq-line c) fiq)
+    (when (and (= (flow-cop-halted-p) 1) (/= (logior irq fiq) 0))
+      (flow-cop-wake)))
+  nil)
+
 (defun bpmp-reset (pc)
   "the CPU at reset, its pc at PC"
   (declare (type u32 pc))
   (let ((c *bpmp*))
     (arm-reset c)
     (setf (arm-pc c) pc (arm-exc c) 0))
+  (bpmp-sync-lines)
   (setq *bpmp-insns* 0 *bpmp-next-frame* +frame-us+ *bpmp-stop* 0 *bpmp-tick* 0)
   (ccplex-reset)
   (adsp-power-reset)
@@ -142,9 +154,15 @@
   (declare (type u64 limit))
   (let ((c *bpmp*))
     (loop while (and (= *bpmp-stop* 0) (< *soc-us* *bpmp-next-frame*)) do
+      (bpmp-sync-lines)
       (when (= (flow-cop-halted-p) 0)
-        (let ((from (arm-pc c)) (sp0 (aref (arm-r c) 13)))
+        (let ((from (arm-pc c))
+              (sp0 (aref (arm-r c) 13))
+              (fiq-take (and (= (arm-fiq-line c) 1) (= (logand (arm-cpsr c) #x40) 0)))
+              (irq-take (and (= (arm-irq-line c) 1) (= (logand (arm-cpsr c) #x80) 0))))
           (arm-step-of arm7tdmi c)
+          (cond ((and fiq-take (= (arm-pc c) #x1C)) (bpmp-evp-dispatch c 7))
+                ((and (not fiq-take) irq-take (= (arm-pc c) #x18)) (bpmp-evp-dispatch c 6)))
           ;; the stack pointer set outright (moved over 4 KiB): the last 8 places, for the reports below
           (let ((sp1 (aref (arm-r c) 13)))
             (when (> (if (> sp1 sp0) (- sp1 sp0) (- sp0 sp1)) #x1000)

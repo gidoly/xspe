@@ -9,6 +9,7 @@
     #:*car* #:*tmr* #:*rtc* #:*pmc* #:*misc* #:*gic* #:*flow* #:*sb* #:*sysctr* #:*soc-cpu* #:*soc-ns*
     #:*evp-regs* #:evp-read #:evp-write #:evp-cop-vector
     #:*flow-cop-halt-reg* #:*flow-cop-halted* #:flow-cop-halted-p #:flow-cop-wake
+    #:lic-cop-irq-pending-p #:lic-cop-fiq-pending-p
     #:soc-cpu-reset-vector #:soc-cpu-running #:soc-counter
     #:*ape-master* #:*amisc* #:*amc* #:*agic* #:*adsp-gic* #:*adsp-scu* #:*pl310* #:*aram*
     #:ape-lines #:ape-adsp-wfi #:ape-read32 #:ape-read32-lines #:ape-write32 #:aram-read32 #:aram-write32 #:*xusb*

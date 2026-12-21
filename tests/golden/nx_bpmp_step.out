@@ -1,0 +1,8 @@
+ok bpmp exec: 3 IRAM instructions produce R0=50 R1=5
+ok bpmp flow: stays halted without pending COP IRQ
+ok bpmp irq: LIC COP IRQ wakes FLOW halt and vectors via EVP
+ok bpmp irq: handler instruction executes R3=99
+ok bpmp irq: FIR_CLR drops arm-irq-line
+ok bpmp step: zero unmapped accesses
+nx_bpmp_step: all passed
+[exit 0]
