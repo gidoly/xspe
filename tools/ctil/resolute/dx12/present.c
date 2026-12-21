@@ -79,6 +79,8 @@
 #define DX12P_MAX_SAMPLERS 2048u
 #define DX12P_SMP_TABLES_PER_SLOT 44u
 #define DX12P_SRV_TABLES_PER_SLOT 819u
+#define DX12P_SRV_CACHE_SIZE 256u
+#define DX12P_SRV_CACHE_MASK (DX12P_SRV_CACHE_SIZE - 1u)
 #define DX12P_MAX_SHADERS 2048u
 #define DX12P_UPLOAD_DEFAULT (256u * 1024u * 1024u)
 #define DX12P_UPLOAD_MIN (1u * 1024u * 1024u)
@@ -134,9 +136,9 @@ static struct {
 	uint8_t srv_view_used[DX12P_MAX_SRV_VIEWS];
 	uint8_t smp_def_used[DX12P_MAX_SAMPLER_DEFS];
 	uint32_t srv_tbl_used[DX12P_IN_FLIGHT];
-	uint32_t srv_last_keys[DX12P_IN_FLIGHT][20];
-	uint64_t srv_last_gpu[DX12P_IN_FLIGHT];
-	int srv_last_valid[DX12P_IN_FLIGHT];
+	uint32_t srv_cache_keys[DX12P_IN_FLIGHT][DX12P_SRV_CACHE_SIZE][20];
+	uint64_t srv_cache_gpu[DX12P_IN_FLIGHT][DX12P_SRV_CACHE_SIZE];
+	uint8_t srv_cache_valid[DX12P_IN_FLIGHT][DX12P_SRV_CACHE_SIZE];
 	uint32_t smp_tbl_count[DX12P_IN_FLIGHT];
 	uint32_t smp_tbl_keys[DX12P_IN_FLIGHT][DX12P_SMP_TABLES_PER_SLOT][20];
 	int heaps_bound;
@@ -156,7 +158,7 @@ static struct {
 	/* Aligned texture upload staging buffer */
 	ID3D12Resource *tex_stage_buf;
 	uint8_t *tex_stage_ptr;
-	uint32_t tex_stage_used;
+	uint32_t tex_stage_used[DX12P_IN_FLIGHT];
 	/* Writeback staging + host mirror */
 	ID3D12Resource *wb_staging;
 	uint64_t wb_staging_cap;
@@ -1054,6 +1056,8 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 	}
 #endif
 
+	memset(P.srv_cache_valid, 0, sizeof P.srv_cache_valid);
+	memset(P.tex_stage_used, 0, sizeof P.tex_stage_used);
 	CTIL_N(dx12_poll_debug_messages)("open");
 	P.open = 1;
 	return 0;
@@ -1174,6 +1178,8 @@ void CTIL_N(host_dx12p_close)(void)
 		IDXGIFactory4_Release(P.factory);
 		P.factory = NULL;
 	}
+	memset(P.srv_cache_valid, 0, sizeof P.srv_cache_valid);
+	memset(P.tex_stage_used, 0, sizeof P.tex_stage_used);
 	P.last_shown_img = 0;
 	P.read_stale = 0;
 	P.up_local = 0;
@@ -1708,7 +1714,9 @@ void CTIL_N(host_dx12p_image_free)(uint32_t image)
 	if (image == P.last_shown_img) {
 		if (P.read_stale)
 			materialize_headless_readback();
-		P.last_shown_img = 0;
+		memset(P.srv_cache_valid, 0, sizeof P.srv_cache_valid);
+	memset(P.tex_stage_used, 0, sizeof P.tex_stage_used);
+	P.last_shown_img = 0;
 	}
 	t = &P.img[image - 1u];
 	if (P.recording || P.slot_fence_val[0] > 0 || P.slot_fence_val[1] > 0) {
@@ -1767,7 +1775,7 @@ void CTIL_N(host_dx12p_image_use)(uint32_t image, uint32_t use)
 
 uint32_t CTIL_N(host_dx12p_tex_stage_used)(void)
 {
-	return P.tex_stage_used;
+	return P.tex_stage_used[P.slot];
 }
 
 void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_t layer, uint32_t x, uint32_t y,
@@ -1777,11 +1785,11 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 	D3D12_TEXTURE_COPY_LOCATION dst, src;
 	D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp;
 	DXGI_FORMAT copy_fmt;
-	uint32_t bw, bh, bbytes, row_blocks, row_count, d, src_row_bytes, dst_row_pitch, total_bytes, staged_off;
-	uint32_t zi, yi, plane_stride, fp_w, fp_h;
-	const uint8_t *src_base;
+	ID3D12Resource *src_res;
+	uint32_t bw, bh, bbytes, row_blocks, row_count, d, src_row_bytes, dst_row_pitch, total_bytes, src_off;
+	uint32_t plane_stride, fp_w, fp_h;
 
-	if (!P.open || !P.upload_ptr || !P.tex_stage_ptr || image == 0 || image > P.nimg ||
+	if (!P.open || !P.upload_ptr || image == 0 || image > P.nimg ||
 	    !P.img[image - 1u].res || width == 0 || height == 0)
 		return;
 	t = &P.img[image - 1u];
@@ -1821,20 +1829,35 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 	if (!P.recording)
 		CTIL_N(host_dx12p_frame_begin)();
 
-	staged_off = (P.tex_stage_used + 511u) & ~511u;
-	if (staged_off + total_bytes > DX12P_TEX_STAGE_SIZE) {
-		fprintf(stderr, CTIL_NAME ": dx12p texture staging buffer exhausted\n");
-		return;
-	}
-	src_base = P.upload_ptr + offset;
-	for (zi = 0; zi < d; zi++) {
-		for (yi = 0; yi < row_count; yi++) {
-			const uint8_t *srow = src_base + ((size_t)zi * row_count + yi) * src_row_bytes;
-			uint8_t *drow = P.tex_stage_ptr + staged_off + ((size_t)zi * row_count + yi) * dst_row_pitch;
-			memcpy(drow, srow, src_row_bytes);
+	if (P.upload_buf && (offset & 511u) == 0u && src_row_bytes == dst_row_pitch &&
+	    (uint64_t)offset + total_bytes <= P.upload_size) {
+		src_res = P.upload_buf;
+		src_off = offset;
+	} else {
+		uint32_t slot_cap = DX12P_TEX_STAGE_SIZE / DX12P_IN_FLIGHT;
+		uint32_t slot_base = P.slot * slot_cap;
+		uint32_t staged_off, zi, yi;
+		const uint8_t *src_base;
+		if (!P.tex_stage_ptr)
+			return;
+		staged_off = (P.tex_stage_used[P.slot] + 511u) & ~511u;
+		if ((uint64_t)staged_off + total_bytes > slot_cap) {
+			fprintf(stderr, CTIL_NAME ": dx12p texture staging buffer exhausted\n");
+			return;
 		}
+		src_base = P.upload_ptr + offset;
+		for (zi = 0; zi < d; zi++) {
+			for (yi = 0; yi < row_count; yi++) {
+				const uint8_t *srow = src_base + ((size_t)zi * row_count + yi) * src_row_bytes;
+				uint8_t *drow =
+					P.tex_stage_ptr + slot_base + staged_off + ((size_t)zi * row_count + yi) * dst_row_pitch;
+				memcpy(drow, srow, src_row_bytes);
+			}
+		}
+		P.tex_stage_used[P.slot] = staged_off + total_bytes;
+		src_res = P.tex_stage_buf;
+		src_off = slot_base + staged_off;
 	}
-	P.tex_stage_used = staged_off + total_bytes;
 
 	CTIL_N(host_dx12p_image_use)(image, 3);
 	plane_stride = t->levels * ((t->flags & 2u) || t->d > 1u ? 1u : t->layers);
@@ -1844,9 +1867,9 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 	dst.SubresourceIndex = (aspect ? 1u : 0u) * plane_stride + level + layer * t->levels;
 
 	memset(&src, 0, sizeof src);
-	src.pResource = P.tex_stage_buf;
+	src.pResource = src_res;
 	src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-	src.PlacedFootprint.Offset = staged_off;
+	src.PlacedFootprint.Offset = src_off;
 	src.PlacedFootprint.Footprint.Format = copy_fmt;
 	src.PlacedFootprint.Footprint.Width = fp_w;
 	src.PlacedFootprint.Footprint.Height = fp_h;
@@ -2007,6 +2030,17 @@ void CTIL_N(host_dx12p_texture_slots)(uint32_t srv_slot, uint32_t smp_slot)
 	P.smp_root_slot = smp_slot;
 }
 
+static uint32_t srv_cache_hash(const uint32_t keys[20])
+{
+	uint32_t h = 2166136261u;
+	uint32_t i;
+	for (i = 0; i < 20u; i++) {
+		h ^= keys[i];
+		h *= 16777619u;
+	}
+	return h;
+}
+
 void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, const uint32_t *smp_ids)
 {
 	uint32_t eff_srv[20], eff_smp[20], u, s, tbl_idx;
@@ -2035,26 +2069,43 @@ void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, co
 		eff_smp[u] = (sp >= 1u && sp <= DX12P_MAX_SAMPLER_DEFS) ? sp : 0u;
 	}
 
-	if (P.srv_last_valid[s] && memcmp(P.srv_last_keys[s], eff_srv, sizeof eff_srv) == 0) {
-		srv_gpu.ptr = P.srv_last_gpu[s];
-	} else {
-		if (P.srv_tbl_used[s] >= DX12P_SRV_TABLES_PER_SLOT) {
-			/* Overflow safety: wrap inside half-heap */
-			srv_gpu = heap_gpu_at(P.srv_heap, P.srv_inc, DX12P_MAX_IMAGES + s * (DX12P_MAX_EXTRA_SRV / 2u));
-		} else {
-			srv_base = DX12P_MAX_IMAGES + s * (DX12P_MAX_EXTRA_SRV / 2u) + P.srv_tbl_used[s] * 20u;
-			for (u = 0; u < 20u; u++) {
-				D3D12_CPU_DESCRIPTOR_HANDLE src_h =
-					eff_srv[u] ? heap_cpu_at(P.srv_cpu_heap, P.srv_inc, eff_srv[u] - 1u) : null_srv;
-				D3D12_CPU_DESCRIPTOR_HANDLE dst_h = heap_cpu_at(P.srv_heap, P.srv_inc, srv_base + u);
-				ID3D12Device_CopyDescriptorsSimple(
-					P.dev, 1, dst_h, src_h, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+	{
+		uint32_t home = srv_cache_hash(eff_srv) & DX12P_SRV_CACHE_MASK;
+		uint32_t probe, hit = 0, ins = home;
+		for (probe = 0; probe < 8u; probe++) {
+			uint32_t ci = (home + probe) & DX12P_SRV_CACHE_MASK;
+			if (!P.srv_cache_valid[s][ci]) {
+				ins = ci;
+				break;
 			}
-			P.srv_tbl_used[s]++;
-			srv_gpu = heap_gpu_at(P.srv_heap, P.srv_inc, srv_base);
-			memcpy(P.srv_last_keys[s], eff_srv, sizeof eff_srv);
-			P.srv_last_gpu[s] = srv_gpu.ptr;
-			P.srv_last_valid[s] = 1;
+			if (memcmp(P.srv_cache_keys[s][ci], eff_srv, sizeof eff_srv) == 0) {
+				srv_gpu.ptr = P.srv_cache_gpu[s][ci];
+				hit = 1;
+				break;
+			}
+		}
+		if (!hit) {
+			if (P.srv_tbl_used[s] >= DX12P_SRV_TABLES_PER_SLOT) {
+				/* Overflow safety: wrap inside half-heap */
+				srv_gpu = heap_gpu_at(P.srv_heap, P.srv_inc,
+						      DX12P_MAX_IMAGES + s * (DX12P_MAX_EXTRA_SRV / 2u));
+			} else {
+				srv_base = DX12P_MAX_IMAGES + s * (DX12P_MAX_EXTRA_SRV / 2u) + P.srv_tbl_used[s] * 20u;
+				for (u = 0; u < 20u; u++) {
+					D3D12_CPU_DESCRIPTOR_HANDLE src_h =
+						eff_srv[u] ? heap_cpu_at(P.srv_cpu_heap, P.srv_inc, eff_srv[u] - 1u)
+							   : null_srv;
+					D3D12_CPU_DESCRIPTOR_HANDLE dst_h =
+						heap_cpu_at(P.srv_heap, P.srv_inc, srv_base + u);
+					ID3D12Device_CopyDescriptorsSimple(
+						P.dev, 1, dst_h, src_h, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+				}
+				P.srv_tbl_used[s]++;
+				srv_gpu = heap_gpu_at(P.srv_heap, P.srv_inc, srv_base);
+				memcpy(P.srv_cache_keys[s][ins], eff_srv, sizeof eff_srv);
+				P.srv_cache_gpu[s][ins] = srv_gpu.ptr;
+				P.srv_cache_valid[s][ins] = 1u;
+			}
 		}
 	}
 
@@ -2204,10 +2255,10 @@ uint64_t CTIL_N(host_dx12p_frame_begin)(void)
 		drain_retire(P.slot);
 	}
 	finish_pending_wb();
-	P.tex_stage_used = 0;
+	P.tex_stage_used[P.slot] = 0;
 	P.heaps_bound = 0;
 	P.srv_tbl_used[P.slot] = 0;
-	P.srv_last_valid[P.slot] = 0;
+	memset(P.srv_cache_valid[P.slot], 0, sizeof P.srv_cache_valid[P.slot]);
 	P.smp_tbl_count[P.slot] = 0;
 
 	hr = ID3D12CommandAllocator_Reset(P.alloc[P.slot]);

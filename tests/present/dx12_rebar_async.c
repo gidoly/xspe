@@ -121,6 +121,91 @@ static int run_cycle(const char *label, uint32_t mode)
 		return 1;
 	}
 
+	/* Frame 5: aligned 64x64 RGBA8 (src_row_bytes=256, offset=0) -> zero-copy direct CopyTextureRegion */
+	{
+		uint32_t tex64 = CTIL_N(host_dx12p_image)(64u, 64u, DX12_FORMAT_R8G8B8A8_UNORM);
+		uint32_t tex16 = CTIL_N(host_dx12p_image)(16u, 16u, DX12_FORMAT_R8G8B8A8_UNORM);
+		uint32_t pixels64[64u * 64u];
+		uint32_t pixels16[16u * 16u];
+		uint32_t i, used_after_aligned, used_f6, used_f7, used_f8;
+		if (!tex64 || !tex16) {
+			fprintf(stderr, "FAIL: %s texture alloc failed\n", label);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		for (i = 0; i < 64u * 64u; i++)
+			pixels64[i] = 0xFF336699u;
+		for (i = 0; i < 16u * 16u; i++)
+			pixels16[i] = 0xFF112233u;
+
+		CTIL_N(host_dx12p_put_bytes)(0u, pixels64, (uint32_t)sizeof pixels64);
+		cl = CTIL_N(host_dx12p_frame_begin)();
+		if (!cl)
+			fail("frame_begin 5");
+		CTIL_N(host_dx12p_texture_copy)(tex64, 0u, 0u, 64u, 64u, 1u, 0u);
+		used_after_aligned = CTIL_N(host_dx12p_tex_stage_used)();
+		if (used_after_aligned != 0u) {
+			fprintf(stderr, "FAIL: %s aligned 64x64 used tex_stage=%u (expected 0)\n", label,
+				used_after_aligned);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		if (CTIL_N(host_dx12p_frame_end)(tex64) != 0)
+			fail("frame_end 5");
+		px = CTIL_N(host_dx12p_pixel)(16u, 16u);
+		if (px != 0x996633FFu) {
+			fprintf(stderr, "FAIL: %s frame 5 zero-copy expected 0x996633FF got 0x%08X\n", label, px);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+
+		/* Frames 6 & 7: unaligned 16x16 RGBA8 (src_row_bytes=64 != 256) across 2 async frames */
+		CTIL_N(host_dx12p_put_bytes)(0u, pixels16, (uint32_t)sizeof pixels16);
+		cl = CTIL_N(host_dx12p_frame_begin)();
+		if (!cl)
+			fail("frame_begin 6");
+		CTIL_N(host_dx12p_texture_copy)(tex16, 0u, 0u, 16u, 16u, 1u, 0u);
+		used_f6 = CTIL_N(host_dx12p_tex_stage_used)();
+		if (used_f6 == 0u) {
+			fprintf(stderr, "FAIL: %s frame 6 unaligned 16x16 did not stage\n", label);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		if (CTIL_N(host_dx12p_frame_end)(img_r) != 0)
+			fail("frame_end 6");
+
+		cl = CTIL_N(host_dx12p_frame_begin)();
+		if (!cl)
+			fail("frame_begin 7");
+		CTIL_N(host_dx12p_texture_copy)(tex16, 0u, 0u, 16u, 16u, 1u, 0u);
+		used_f7 = CTIL_N(host_dx12p_tex_stage_used)();
+		if (used_f7 == 0u) {
+			fprintf(stderr, "FAIL: %s frame 7 unaligned 16x16 did not stage\n", label);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		if (CTIL_N(host_dx12p_frame_end)(img_g) != 0)
+			fail("frame_end 7");
+
+		/* Frame 8: wraps back to frame 6's slot -> per-slot tex_stage_used must reset to 0 */
+		cl = CTIL_N(host_dx12p_frame_begin)();
+		if (!cl)
+			fail("frame_begin 8");
+		used_f8 = CTIL_N(host_dx12p_tex_stage_used)();
+		if (used_f8 != 0u) {
+			fprintf(stderr, "FAIL: %s frame 8 slot wrap expected tex_stage_used=0 got %u\n", label,
+				used_f8);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		CTIL_N(host_dx12p_texture_copy)(tex16, 0u, 0u, 16u, 16u, 1u, 0u);
+		if (CTIL_N(host_dx12p_frame_end)(img_g) != 0)
+			fail("frame_end 8");
+
+		CTIL_N(host_dx12p_image_free)(tex16);
+		CTIL_N(host_dx12p_image_free)(tex64);
+	}
+
 	CTIL_N(host_dx12p_image_free)(img_def);
 	CTIL_N(host_dx12p_image_free)(img_g);
 	CTIL_N(host_dx12p_image_free)(img_r);
