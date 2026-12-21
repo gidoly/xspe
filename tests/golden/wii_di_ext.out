@@ -1,0 +1,6 @@
+di-inq: rc 1 00000002 20080714 00000000
+di-cvr: rc 1 00000001
+di-bca: rc 1 00000000 00000001 1 00000000
+di-misc: vid 1 sr 1/00000000 cr 1/00000000 aud 1
+di-ext-done: cl 0 unknown 0 unmapped 0
+[exit 0]

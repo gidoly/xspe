@@ -255,6 +255,11 @@
      (when (and (/= out-pa 0) (>= out-len 4))
        (gc-write32 out-pa (aref *di-regs* 1)))
      1)
+    (#x7E                               ; DVDLowReadBCA (UNVERIFIED)
+     (when (and (/= out-pa 0) (>= out-len 64))
+       (dotimes (i 16) (gc-write32 (+ out-pa (* 4 i)) 0))
+       (gc-write8 (+ out-pa 55) 1))
+     1)
     (#x86                               ; DVDLowClearCoverInterrupt
      (setf (aref *di-regs* 1) (logandc2 (aref *di-regs* 1) +di-cvr-int+))
      (di-update-irq)
@@ -278,6 +283,8 @@
                (progn (setq *di-error* +di-err-none+) 1)
                (progn (setq *di-error* +di-err-out-of-range+) 2)))
          +ipc-einval+))
+    (#x8E                               ; DVDLowEnableDVDVideo (no-op; UNVERIFIED)
+     1)
     (#x95                               ; DVDLowGetStatusRegister
      (when (and (/= out-pa 0) (>= out-len 4))
        (gc-write32 out-pa (aref *di-regs* 0)))
@@ -297,6 +304,8 @@
      (setq *di-error* +di-err-none+)
      1)
     (#xE3                               ; DVDLowStopMotor
+     1)
+    (#xE4                               ; DVDLowAudioBufferConfig (no-op; UNVERIFIED)
      1)
     (t
      (when (= (logand *ios-said* 2) 0)
