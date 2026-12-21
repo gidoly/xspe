@@ -1,0 +1,29 @@
+ok IPATCH reset defaults are 0 and iROM reads unpatched
+ok IPATCH disabled slot does not patch iROM
+ok IPATCH enabled slot 0 patches low halfword of iROM word
+ok IPATCH slot 11 patches high halfword and IPATCH_SELECT masks to bits 11:0
+ok IPATCH patches boot vector alias at 0000_0000h
+ok IPATCH does not patch iROM offsets >= 10000h
+ok IPATCH clearing IPATCH_SELECT restores unpatched iROM
+ok soc-reset clears IPATCH state
+ok USB1 reset defaults: USBCMD=0, ENDPTSTAT=0, USB_SUSP_CTRL bit 7 set
+ok USB1 USBCMD self-clears RST (bit 1)
+ok USB1 USBSTS is W1C
+ok USB1 PORTSC1 W1C #x2A and self-clears PR (bit 8)
+ok USB1 ENDPTSETUPSTAT and ENDPTCOMPLETE are W1C
+ok USB1 ENDPTPRIME/ENDPTFLUSH self-clear to 0 and ENDPTSTAT is RO=0
+ok USB1 USB_SUSP_CTRL bit 7 clears when UTMIP_RESET (bit 11) is 1
+ok USB1 USB_SUSP_CTRL bit 7 sets when UTMIP_RESET (bit 11) is 0
+ok USB1 other offsets are R/W across 0..3FFFh
+ok soc-reset clears USB1 state
+ok ACTMON GLB_STATUS is RO and GLB_PERIOD_CTRL is R/W
+ok ACTMON DEV_COUNT and DEV_AVG_COUNT are RO
+ok ACTMON DEV_AVG_COUNT is 0 while DEV_CTRL.ENB is 0
+ok ACTMON dev 0 DEV_AVG_COUNT returns DEV_INIT_AVG when ENB is set
+ok ACTMON dev 6 DEV_AVG_COUNT returns DEV_INIT_AVG when ENB is set
+ok ACTMON DEV_INTR_STATUS is W1C
+ok ACTMON other offsets are R/W and SB remains independent
+ok soc-reset clears ACTMON state
+ok zero unmapped accesses
+nx_ipatch_usb1_actmon: all passed
+[exit 0]
