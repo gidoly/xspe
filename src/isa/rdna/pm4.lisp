@@ -403,6 +403,8 @@
 (defconstant +pm4-clear-state+      #x12)
 (defconstant +pm4-cond-exec+        #x22)
 (defconstant +pm4-context-control+  #x28)
+(defconstant +pm4-draw-index-2+     #x27)
+(defconstant +pm4-index-type+       #x2A)
 (defconstant +pm4-draw-index-auto+  #x2D)
 (defconstant +pm4-num-instances+    #x2F)
 (defconstant +pm4-wait-reg-mem+     #x3C)
@@ -839,4 +841,22 @@
   (rdna-ib-emit ib (rdna-pm4-gfx-hdr +pm4-draw-index-auto+ 2))
   (rdna-ib-emit ib vertex-count)
   (rdna-ib-emit ib 2)
+  nil)
+
+(defun rdna-ib-index-type (ib index-type)
+  "PKT3_INDEX_TYPE (0 = VGT_INDEX_16, 1 = VGT_INDEX_32)"
+  (declare (type rdna-ib ib) (type u32 index-type))
+  (rdna-ib-emit ib (rdna-pm4-gfx-hdr +pm4-index-type+ 1))
+  (rdna-ib-emit ib index-type)
+  nil)
+
+(defun rdna-ib-draw-index-2 (ib max-size idx-va idx-count)
+  "PKT3_DRAW_INDEX_2 with DI_SRC_SEL_DMA (0)"
+  (declare (type rdna-ib ib) (type u32 max-size idx-count) (type u64 idx-va))
+  (rdna-ib-emit ib (rdna-pm4-gfx-hdr +pm4-draw-index-2+ 5))
+  (rdna-ib-emit ib max-size)
+  (rdna-ib-emit ib (ldb (byte 32 0) idx-va))
+  (rdna-ib-emit ib (ldb (byte 32 32) idx-va))
+  (rdna-ib-emit ib idx-count)
+  (rdna-ib-emit ib 0)
   nil)

@@ -59,7 +59,7 @@
   (defparameter *passplan-architectures* '(:tbdr :imr :cpu :heterogeneous))
   (defparameter *passplan-op-kinds*
     '(:draw :draw-indirect :clear :clear-masked :dispatch :dispatch-indirect
-      :copy :fill :resolve :write-back :flip))
+      :copy :fill :resolve :write-back :flip :shade-vp :shade-fp))
   (defparameter *passplan-render-pass-ops* '(:draw :draw-indirect :clear :clear-masked))
   (defparameter *passplan-access-modes* '(:read :write :read-write))
   (defparameter *passplan-domains* '(:color :depth :texture :shader :vertex :copy :host))
@@ -2022,10 +2022,10 @@
 (define-pass-host :cpu
   :architecture :cpu
   :engines ((:cpu :ops (:draw :draw-indirect :clear :clear-masked :dispatch :dispatch-indirect
-                        :copy :fill :resolve :write-back :flip)
+                        :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
                   :memory :host :launch-cost 0 :base-cost 4 :per-item-cost 8
                   :op-cost ((:clear . 2) (:copy . 2) (:fill . 2) (:flip . 1))
-                  :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:flip . 0))
+                  :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:flip . 0) (:shade-vp . 48) (:shade-fp . 85))
                   :switch-cost 0 :pass-capable nil))
   :barriers ((:cpu-fence :cost 4 :domains (:all))))
 
@@ -2047,13 +2047,15 @@
           (unless shared (setq has-dev t))
           (push (list ename
                       :ops (if is-sw
-                               '(:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip)
+                               '(:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
                                '(:draw :draw-indirect :clear :clear-masked :dispatch :dispatch-indirect
-                                 :copy :fill :resolve :write-back :flip))
+                                 :copy :fill :resolve :write-back :flip :shade-vp :shade-fp))
                       :memory mem
                       :launch-cost launch
                       :base-cost (if is-sw 16 4)
                       :per-item-cost per-item
+                      :op-item-cost (if is-sw '((:shade-vp . 48) (:shade-fp . 85))
+                                        (list (cons :shade-vp per-item) (cons :shade-fp per-item)))
                       :switch-cost (if is-sw 0 15)
                       :pass-capable (not is-sw))
                 engines)
@@ -2124,6 +2126,9 @@
 (defconstant +pp-op-resolve+ 8)
 (defconstant +pp-op-write-back+ 9)
 (defconstant +pp-op-flip+ 10)
+(defconstant +pp-op-shade-vp+ 11)
+(defconstant +pp-op-shade-fp+ 12)
+(defconstant +pp-flag-fused-launch+ 4)
 
 (defstruct (pp-rt-table (:conc-name pprt-))
   (ndomains 0 :type u32)
@@ -2600,10 +2605,11 @@
     i))
 
 (defun pp-rt-dag-eval-cost (dag tbl)
-  "total placement cost of live ops in DAG under TBL (exec + initial/final + cross-memory edges)"
+  "total placement cost of live ops in DAG under TBL (exec + initial/final + cross-memory edges;
+   ops carrying +PP-FLAG-FUSED-LAUNCH+ share one domain launch when co-located in the same batch)"
   (declare (type pp-rt-dag dag) (type pp-rt-table tbl))
-  (let ((n (ppd-nops dag)) (ne (ppd-nedges dag)) (tot 0))
-    (declare (type u32 n ne) (type u64 tot))
+  (let ((n (ppd-nops dag)) (ne (ppd-nedges dag)) (tot 0) (launched 0))
+    (declare (type u32 n ne launched) (type u64 tot))
     (dotimes (i n)
       (when (= (aref (ppd-op-dead dag) i) 0)
         (let* ((d (aref (ppd-op-domain dag) i))
@@ -2611,9 +2617,16 @@
                (mem (aref (pprt-dom-mem tbl) d))
                (im (aref (ppd-op-in-mem dag) i))
                (om (aref (ppd-op-out-mem dag) i))
-               (bytes (aref (ppd-op-bytes dag) i)))
-          (declare (type u32 d k mem im om) (type u64 bytes))
-          (setq tot (+ tot (pp-rt-exec-cost tbl d k (aref (ppd-op-items dag) i))))
+               (fl (aref (ppd-op-flags dag) i))
+               (bytes (aref (ppd-op-bytes dag) i))
+               (exec (pp-rt-exec-cost tbl d k (aref (ppd-op-items dag) i))))
+          (declare (type u32 d k mem im om fl) (type u64 bytes exec))
+          (when (and (logbitp 2 fl) (logbitp d launched))
+            (let ((lc (aref (pprt-dom-launch tbl) d)))
+              (declare (type u64 lc))
+              (setq exec (if (> exec lc) (- exec lc) 0))))
+          (setq launched (logior launched (ash 1 d)))
+          (setq tot (+ tot exec))
           (when (< im +pp-rt-max-mems+)
             (setq tot (+ tot (pp-rt-xfer-cost tbl im mem bytes))))
           (when (< om +pp-rt-max-mems+)
@@ -2731,6 +2744,37 @@
                       (when (< tc best-cost)
                         (setq best-cost tc best-d d changed 1))))))
               (setf (aref (ppd-op-domain dag) i) best-d)))))
+      ;; 4b. Joint-domain move trial: escapes local minima where co-locating a fused producer+consumer
+      ;;     pair (e.g. :shade-vp -> :shade-fp) on one domain eliminates transfer + duplicate launch
+      (let ((avail (pprt-dom-avail tbl))
+            (saved (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)))
+        (declare (type u32 avail) (type (simple-array (unsigned-byte 32) (32)) saved))
+        (dotimes (d nd)
+          (when (logbitp d avail)
+            (let ((cap (aref (pprt-dom-cap tbl) d))
+                  (minb (aref (pprt-dom-min-bytes tbl) d))
+                  (dmask (aref (pprt-dom-op-mask tbl) d))
+                  (moved 0))
+              (declare (type u64 cap minb) (type u32 dmask) (type u8 moved))
+              (dotimes (i n)
+                (setf (aref saved i) (aref (ppd-op-domain dag) i))
+                (when (and (= (aref (ppd-op-dead dag) i) 0)
+                           (not (logbitp 1 (aref (ppd-op-flags dag) i)))
+                           (/= (aref (ppd-op-domain dag) i) d))
+                  (let ((op-bit (ash 1 (logand (aref (ppd-op-kind dag) i) 31)))
+                        (bytes (aref (ppd-op-bytes dag) i)))
+                    (declare (type u32 op-bit) (type u64 bytes))
+                    (when (and (/= (logand dmask op-bit) 0)
+                               (or (= cap 0) (<= bytes cap))
+                               (or (= bytes 0) (>= bytes minb)))
+                      (setf (aref (ppd-op-domain dag) i) d)
+                      (setq moved 1)))))
+              (when (= moved 1)
+                (let ((tc (pp-rt-dag-eval-cost dag tbl)))
+                  (declare (type u64 tc))
+                  (if (< tc best-cost)
+                      (setq best-cost tc)
+                      (dotimes (i n) (setf (aref (ppd-op-domain dag) i) (aref saved i))))))))))
       ;; 5. Record per-op incoming/outgoing transfer flags and barrier masks
       (dotimes (i n)
         (when (= (aref (ppd-op-dead dag) i) 0)

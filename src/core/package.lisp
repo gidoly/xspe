@@ -354,6 +354,7 @@
     #:+pp-op-draw+ #:+pp-op-draw-indirect+ #:+pp-op-clear+ #:+pp-op-clear-masked+
     #:+pp-op-dispatch+ #:+pp-op-dispatch-indirect+ #:+pp-op-copy+ #:+pp-op-fill+
     #:+pp-op-resolve+ #:+pp-op-write-back+ #:+pp-op-flip+
+    #:+pp-op-shade-vp+ #:+pp-op-shade-fp+ #:+pp-flag-fused-launch+
     #:pp-rt-table #:make-pp-rt-table #:pprt-ndomains #:pprt-nmems #:pprt-dom-avail
     #:pprt-dom-mem #:pprt-dom-cap #:pprt-dom-min-bytes #:pprt-dom-op-mask #:pprt-dom-launch #:pprt-dom-per-item
     #:pprt-xfer-launch #:pprt-xfer-per-kib #:pprt-xfer-bmask #:pprt-dom-item-lat

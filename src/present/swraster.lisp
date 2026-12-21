@@ -1267,6 +1267,12 @@
 
 ;; the GPU host's draw of the triangles SW-ASSEMBLE made (the Adreno build's: a8raster.lisp), else the CPU's tiles
 (declaim (notinline present-sw-gpu-draw))
+(defun present-sw-gpu-draw-vp (gfx count)
+  "solver-placed full GPU draw (vertex program + primitive assembly + rasterization + fragment program)
+   -> 1 executed on GPU (skipping CPU vertex shading and sw-assemble), or 0 fall back to CPU vertex stage"
+  (declare (type gfx gfx) (type u32 count) (ignorable gfx count))
+  0)
+
 (defun present-sw-gpu-draw (gfx)
   "the draw's assembled triangles drawn by the GPU host -> 1, or 0: the CPU's tiles draw them"
   (declare (type gfx gfx) (ignorable gfx))
@@ -1293,6 +1299,12 @@
     (when (> count 32768)
       (sw-refuse +sw-r-vertices+)
       (setq count 32768))
+    ;; Solver-placed GPU vertex+fragment draw: executes VP, assembly, raster, and FP directly on GPU
+    (when (and (> count 0) (< *sw-rx0* *sw-rx1*) (< *sw-ry0* *sw-ry1*)
+               (= (present-sw-gpu-draw-vp gfx count) 1))
+      (sw-notes-gather)
+      (setq *sw-draws* (wrap 32 (+ *sw-draws* 1)))
+      (return-from present-sw-draw 1))
     ;; the vertices: each position once (serial for tiny draws to avoid worker-pool barrier overhead)
     (dotimes (i count) (setf (aref *sw-index* i) (sw-index-of gfx i)))
     (if (= (present-sw-vertex-lanes-p) 1)
@@ -1316,6 +1328,8 @@
       (when (= (aref *sw-tx-on* u) 1)
         (present-sw-write-back (aref *sw-tx-address* u))))
     (setq *sw-tiles-x* (ceiling (- *sw-rx1* *sw-rx0*) +sw-tile+))
+    ;; Prepare CPU fragment lanes lazily on the main thread before parallel tile workers run
+    (present-sw-quads-p)
     (dotimes (w 32) (setf (aref *sw-frags* w) 0))
     (let ((ntiles (* *sw-tiles-x* (ceiling (- *sw-ry1* *sw-ry0*) +sw-tile+))))
       (declare (type u32 ntiles))

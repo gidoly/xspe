@@ -15,19 +15,19 @@
 (define-pass-host :adreno
   :architecture :tbdr
   :engines ((:cpu      :memory :host :pass-capable nil
-                       :ops (:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip)
+                       :ops (:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
                        :base-cost 20 :launch-cost 0 :per-item-cost 32
-                       :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:write-back . 1))
+                       :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:write-back . 1) (:shade-vp . 24) (:shade-fp . 32))
                        :switch-cost 0 :async-with (:graphics :compute :2d))
             (:graphics :memory :host :pass-capable t
-                       :ops (:draw :draw-indirect :clear :clear-masked :resolve :flip)
+                       :ops (:draw :draw-indirect :clear :clear-masked :resolve :flip :shade-vp :shade-fp)
                        :base-cost 5 :launch-cost 16000 :per-item-cost 2
-                       :op-item-cost ((:clear . 0))
+                       :op-item-cost ((:clear . 0) (:shade-vp . 2) (:shade-fp . 2))
                        :switch-cost 20 :async-with (:cpu))
             (:compute  :memory :host :pass-capable nil
-                       :ops (:dispatch :dispatch-indirect :copy :fill :write-back)
+                       :ops (:dispatch :dispatch-indirect :copy :fill :write-back :shade-vp :shade-fp)
                        :base-cost 5 :op-cost ((:copy . 10) (:fill . 8))
-                       :launch-cost 15000 :per-item-cost 2 :op-item-cost ((:copy . 0) (:fill . 0))
+                       :launch-cost 15000 :per-item-cost 2 :op-item-cost ((:copy . 0) (:fill . 0) (:shade-vp . 2) (:shade-fp . 2))
                        :switch-cost 24 :async-with (:cpu))
             (:2d       :memory :host :pass-capable nil
                        :ops (:copy :fill :clear :resolve :write-back :flip)

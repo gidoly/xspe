@@ -219,7 +219,7 @@
 (declaim (notinline present-grv-vp-hash present-grv-vp-graph present-grv-vp-constants present-grv-vp-inputs
                     present-grv-vp-param present-grv-fp-hash present-grv-fp-graph present-grv-fp-constants
                     present-grv-fp-input present-grv-fp-writes-depth present-grv-fp-refusal
-                    present-sw-programs-ready))
+                    present-sw-programs-ready present-sw-gpu-draw-vp))
 
 (defun present-grv-vp-hash ()
   "the draw's vertex program's identity, or 0 when there is none to compile. Here: none"

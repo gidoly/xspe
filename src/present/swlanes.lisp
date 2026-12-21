@@ -31,11 +31,14 @@
          (type (simple-array u64 (1024)) *swl-fp-hash* *swl-vp-hash*)
          (type (simple-array u32 (1024)) *swl-fp-entry-of* *swl-vp-entry-of*)
          (type (simple-array u8 (32)) *swl-in*)
+         (type u8 *swl-vp-prepared* *swl-fp-prepared*)
          (type u32 *swl-on* *swl-epoch* *swl-fp-n* *swl-fp-entry* *swl-fp-compiled* *swl-fp-refused*
                *swl-vp-n* *swl-vp-entry* *swl-vp-compiled* *swl-vp-refused* *swl-depth*))
 (defparameter *swl-lanes* (let ((v (make-array 32))) (dotimes (i 32 v) (setf (aref v i) (make-swl-lanes)))))
 (defvar *swl-banks* (make-array 4096 :element-type 'u32 :initial-element 0))
 (defparameter *swl-on* 1 "1: a program runs as the CPU's vector code where it can; 0: always on the pair's interpreter")
+(defparameter *swl-vp-prepared* 0 "1: CPU VP code and bank 0 constants are ready for the current draw")
+(defparameter *swl-fp-prepared* 0 "1: CPU FP code and bank 1 constants are ready for the current draw")
 (defparameter *swl-epoch* 0 "the code region's resets when the tables were last good (HOST-CODE-EPOCH-GRV)")
 (defvar *swl-fp-hash* (make-array 1024 :element-type 'u64 :initial-element 0) "the fragment programs met: their hashes")
 (defvar *swl-fp-entry-of* (make-array 1024 :element-type 'u32 :initial-element 0) "and their code, or +GRV-NONE+")
@@ -54,8 +57,8 @@
 (defparameter *swl-depth* 0)
 
 (defun swl-vp-ready ()
-  "the draw's vertex program as code: found by its hash or made; the draw's constants in bank 0"
-  (setq *swl-vp-entry* isel::+grv-none+)
+  "lazily compile/lookup the draw's vertex program for CPU lanes and copy bank 0 constants"
+  (setq *swl-vp-prepared* 1 *swl-vp-entry* isel::+grv-none+)
   (when (= *swl-on* 0) (return-from swl-vp-ready nil))
   (let ((h (present-grv-vp-hash)) (i 0) (found isel::+grv-none+))
     (declare (type u64 h) (type u32 i found))
@@ -77,19 +80,13 @@
       (present-grv-vp-constants *swl-banks*)))
   nil)
 
-(defun present-sw-programs-ready ()
-  "the draw's programs as code: found by their hashes or made; the draw's constants in bank 0 (vertex) and
-   bank 1 (fragment), its fragment inputs and depth output"
-  ;; the recompiler's reset of the code region took every program's code with it: the tables start again
-  (let ((e (isel::host-code-epoch-grv)))
-    (declare (type u32 e))
-    (unless (= e *swl-epoch*) (setq *swl-fp-n* 0 *swl-vp-n* 0 *swl-epoch* e)))
-  (swl-vp-ready)
-  (setq *swl-fp-entry* isel::+grv-none+)
-  (when (= *swl-on* 0) (return-from present-sw-programs-ready nil))
+(defun swl-fp-ready ()
+  "lazily compile/lookup the draw's fragment program for CPU lanes and copy bank 1 constants"
+  (setq *swl-fp-prepared* 1 *swl-fp-entry* isel::+grv-none+)
+  (when (= *swl-on* 0) (return-from swl-fp-ready nil))
   (let ((h (present-grv-fp-hash)) (i 0) (found isel::+grv-none+))
     (declare (type u64 h) (type u32 i found))
-    (when (= h 0) (return-from present-sw-programs-ready nil))
+    (when (= h 0) (return-from swl-fp-ready nil))
     (loop
       (when (>= i *swl-fp-n*) (return))
       (when (= (aref *swl-fp-hash* i) h) (setq found (aref *swl-fp-entry-of* i)) (return))
@@ -100,7 +97,7 @@
           (setq *swl-fp-refused* (+ *swl-fp-refused* 1))
           (setq *swl-fp-compiled* (+ *swl-fp-compiled* 1)))
       ;; a full table starts again (the code region keeps the old code until the recompiler's next reset,
-      ;; which drops the table too: above)
+      ;; which drops the table too: below)
       (when (>= *swl-fp-n* 1024) (setq *swl-fp-n* 0))
       (setf (aref *swl-fp-hash* *swl-fp-n*) h (aref *swl-fp-entry-of* *swl-fp-n*) found)
       (setq *swl-fp-n* (+ *swl-fp-n* 1)))
@@ -111,9 +108,21 @@
       (setq *swl-depth* (present-grv-fp-writes-depth))))
   nil)
 
+(defun present-sw-programs-ready ()
+  "mark the draw's CPU lane programs stale; compilation and constant uploads defer until CPU shading runs,
+   so draws placed on GPU avoid CPU grvx64 compile and bank-copy stalls"
+  ;; the recompiler's reset of the code region took every program's code with it: the tables start again
+  (let ((e (isel::host-code-epoch-grv)))
+    (declare (type u32 e))
+    (unless (= e *swl-epoch*) (setq *swl-fp-n* 0 *swl-vp-n* 0 *swl-epoch* e)))
+  (setq *swl-vp-prepared* 0 *swl-fp-prepared* 0
+        *swl-vp-entry* isel::+grv-none+ *swl-fp-entry* isel::+grv-none+)
+  nil)
+
 ;;; ---- the rasterizer's lanes through the code ---------------------------------------------------------------
 
 (defun present-sw-vertex-lanes-p ()
+  (when (= *swl-vp-prepared* 0) (swl-vp-ready))
   (if (= *swl-vp-entry* isel::+grv-none+) 0 1))
 
 (defun present-sw-vertex-lanes (gfx w i n)
@@ -134,6 +143,7 @@
   nil)
 
 (defun present-sw-quads-p ()
+  (when (= *swl-fp-prepared* 0) (swl-fp-ready))
   (if (= *swl-fp-entry* isel::+grv-none+) 0 1))
 
 (defun present-sw-quads (w run covered)

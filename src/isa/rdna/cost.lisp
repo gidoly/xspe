@@ -224,19 +224,19 @@
 (define-pass-host :rdna
   :architecture :imr
   :engines ((:cpu      :memory :host :pass-capable nil
-                       :ops (:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip)
+                       :ops (:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
                        :base-cost 20 :launch-cost 0 :per-item-cost 85
-                       :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:write-back . 1))
+                       :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:write-back . 1) (:shade-vp . 48) (:shade-fp . 85))
                        :switch-cost 0 :async-with (:graphics :compute :copy))
             (:graphics :memory :device :pass-capable t
-                       :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip)
+                       :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
                        :base-cost 4 :op-cost ((:copy . 12) (:fill . 8))
-                       :launch-cost 55000 :per-item-cost 1 :op-item-cost ((:clear . 0) (:fill . 0))
+                       :launch-cost 55000 :per-item-cost 1 :op-item-cost ((:clear . 0) (:fill . 0) (:shade-vp . 1) (:shade-fp . 1))
                        :switch-cost 18 :async-with (:cpu :compute :copy))
             (:compute  :memory :device :pass-capable nil
-                       :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back)
+                       :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back :shade-vp :shade-fp)
                        :base-cost 4 :op-cost ((:copy . 7) (:fill . 5))
-                       :launch-cost 55000 :per-item-cost 1 :op-item-cost ((:copy . 0) (:fill . 0))
+                       :launch-cost 55000 :per-item-cost 1 :op-item-cost ((:copy . 0) (:fill . 0) (:shade-vp . 1) (:shade-fp . 1))
                        :switch-cost 12 :async-with (:cpu :graphics :copy))
             (:copy     :memory :device :pass-capable nil
                        :ops (:copy :fill :write-back)
@@ -259,19 +259,19 @@
 (define-pass-host :rdna-apu
   :architecture :imr
   :engines ((:cpu      :memory :host :pass-capable nil
-                       :ops (:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip)
+                       :ops (:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
                        :base-cost 20 :launch-cost 0 :per-item-cost 85
-                       :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:write-back . 1))
+                       :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:write-back . 1) (:shade-vp . 48) (:shade-fp . 85))
                        :switch-cost 0 :async-with (:graphics :compute :copy))
             (:graphics :memory :host :pass-capable t
-                       :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip)
+                       :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
                        :base-cost 4 :op-cost ((:copy . 12) (:fill . 8))
-                       :launch-cost 14000 :per-item-cost 2 :op-item-cost ((:clear . 0) (:fill . 0))
+                       :launch-cost 14000 :per-item-cost 2 :op-item-cost ((:clear . 0) (:fill . 0) (:shade-vp . 2) (:shade-fp . 2))
                        :switch-cost 18 :async-with (:cpu :compute :copy))
             (:compute  :memory :host :pass-capable nil
-                       :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back)
+                       :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back :shade-vp :shade-fp)
                        :base-cost 4 :op-cost ((:copy . 7) (:fill . 5))
-                       :launch-cost 14000 :per-item-cost 2 :op-item-cost ((:copy . 0) (:fill . 0))
+                       :launch-cost 14000 :per-item-cost 2 :op-item-cost ((:copy . 0) (:fill . 0) (:shade-vp . 2) (:shade-fp . 2))
                        :switch-cost 12 :async-with (:cpu :graphics :copy))
             (:copy     :memory :host :pass-capable nil
                        :ops (:copy :fill :write-back)
@@ -300,19 +300,19 @@
 (define-pass-host :rdna-apu-phoenix
   :architecture :imr
   :engines ((:cpu      :memory :host :pass-capable nil
-                       :ops (:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip)
+                       :ops (:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
                        :base-cost 20 :launch-cost 0 :per-item-cost 85
-                       :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:write-back . 1))
+                       :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:write-back . 1) (:shade-vp . 48) (:shade-fp . 85))
                        :switch-cost 0 :async-with (:graphics :compute :copy))
             (:graphics :memory :host :pass-capable t
-                       :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip)
+                       :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
                        :base-cost 4 :op-cost ((:copy . 12) (:fill . 8))
-                       :launch-cost 3600 :per-item-cost 2 :op-item-cost ((:clear . 0) (:fill . 0))
+                       :launch-cost 3600 :per-item-cost 2 :op-item-cost ((:clear . 0) (:fill . 0) (:shade-vp . 2) (:shade-fp . 2))
                        :switch-cost 18 :async-with (:cpu :compute :copy))
             (:compute  :memory :host :pass-capable nil
-                       :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back)
+                       :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back :shade-vp :shade-fp)
                        :base-cost 4 :op-cost ((:copy . 7) (:fill . 5))
-                       :launch-cost 3600 :per-item-cost 2 :op-item-cost ((:copy . 0) (:fill . 0))
+                       :launch-cost 3600 :per-item-cost 2 :op-item-cost ((:copy . 0) (:fill . 0) (:shade-vp . 2) (:shade-fp . 2))
                        :switch-cost 12 :async-with (:cpu :graphics :copy))
             (:copy     :memory :host :pass-capable nil
                        :ops (:copy :fill :write-back)
@@ -343,19 +343,19 @@
 (define-pass-host :rdna-apu-doorbell
   :architecture :imr
   :engines ((:cpu      :memory :host :pass-capable nil
-                       :ops (:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip)
+                       :ops (:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
                        :base-cost 20 :launch-cost 0 :per-item-cost 85
-                       :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:write-back . 1))
+                       :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:write-back . 1) (:shade-vp . 48) (:shade-fp . 85))
                        :switch-cost 0 :async-with (:graphics :compute :copy))
             (:graphics :memory :host :pass-capable t
-                       :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip)
+                       :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
                        :base-cost 4 :op-cost ((:copy . 12) (:fill . 8))
-                       :launch-cost 100 :per-item-cost 2 :op-item-cost ((:clear . 0) (:fill . 0))
+                       :launch-cost 100 :per-item-cost 2 :op-item-cost ((:clear . 0) (:fill . 0) (:shade-vp . 2) (:shade-fp . 2))
                        :switch-cost 18 :async-with (:cpu :compute :copy))
             (:compute  :memory :host :pass-capable nil
-                       :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back)
+                       :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back :shade-vp :shade-fp)
                        :base-cost 4 :op-cost ((:copy . 7) (:fill . 5))
-                       :launch-cost 100 :per-item-cost 2 :op-item-cost ((:copy . 0) (:fill . 0))
+                       :launch-cost 100 :per-item-cost 2 :op-item-cost ((:copy . 0) (:fill . 0) (:shade-vp . 2) (:shade-fp . 2))
                        :switch-cost 12 :async-with (:cpu :graphics :copy))
             (:copy     :memory :host :pass-capable nil
                        :ops (:copy :fill :write-back)

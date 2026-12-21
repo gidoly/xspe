@@ -75,7 +75,7 @@
     #:rdna-build-gfx-clear-vs #:rdna-build-gfx-clear-ps #:rdna-build-gfx-clear-ps32 #:rdna-build-gfx-resolve-ps #:rdna-build-gfx-vs
     #:rdna-ib-gfx-acquire-mem #:rdna-ib-gfx-acquire-mem-range #:rdna-ib-gfx-flush-cb-db-wait
     #:rdna-ib-dma-copy #:rdna-ib-dma-fill
-    #:rdna-ib-num-instances #:rdna-ib-draw-index-auto
+    #:rdna-ib-num-instances #:rdna-ib-draw-index-auto #:rdna-ib-index-type #:rdna-ib-draw-index-2
     #:+gfx10-event-vs-partial-flush+ #:+gfx10-event-ps-partial-flush+ #:+gfx10-event-vgt-flush+
     #:+gfx10-event-flush-inv-cb-meta+ #:+gfx10-event-flush-inv-db-meta+
     #:+reg-spi-pgm-rsrc4-ps+ #:+reg-spi-pgm-rsrc3-ps+ #:+reg-spi-pgm-lo-ps+ #:+reg-spi-pgm-hi-ps+
