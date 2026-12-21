@@ -157,7 +157,11 @@ struct target {
 	uint32_t width, height, format, depth;
 	VkImageLayout layout;
 	uint32_t extent, layers, levels, flags;  /* textures: depth (3D), layers, levels, host_vkp_texture flags */
+	uint64_t bytes;
 };
+
+#define RT_POOL_CAP 32u
+#define RT_POOL_MAX_BYTES (48u * 1024u * 1024u)
 
 #define RASTER_PIPES 16 /* the rasterizers' compute pipelines kept (raster.lisp makes 4, gsvk.lisp 9) */
 #define FRAMES_IN_FLIGHT 2 /* double-buffered command buffers, fences, pools, and retire lists */
@@ -270,6 +274,9 @@ static struct {
 	/* images freed while a frame is recording or in flight: destroyed once that slot's fence completes */
 	struct target retire[FRAMES_IN_FLIGHT][MAX_IMAGES];
 	uint32_t nretire[FRAMES_IN_FLIGHT];
+	struct target rt_pool[RT_POOL_CAP];
+	uint32_t rt_pool_n;
+	uint64_t rt_pool_bytes;
 	/* image views and samplers freed while a frame is recording or in flight */
 	VkImageView *retire_views[FRAMES_IN_FLIGHT];
 	uint32_t nretire_views[FRAMES_IN_FLIGHT], cap_retire_views[FRAMES_IN_FLIGHT];
@@ -660,6 +667,7 @@ static int make_layered_image(struct target *t, uint32_t width, uint32_t height,
 		return -1;
 	}
 	vkGetImageMemoryRequirements(P.dev, t->image, &req);
+	t->bytes = (uint64_t)req.size;
 	if (alloc_bind(&req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &t->mem)) {
 		vkDestroyImage(P.dev, t->image, NULL);
 		t->image = VK_NULL_HANDLE;
@@ -713,11 +721,40 @@ static void destroy_image(struct target *t)
 	memset(t, 0, sizeof *t);
 }
 
+static void rt_pool_push(struct target *t)
+{
+	if (!t || !t->image)
+		return;
+	if (t->levels <= 1u && t->layers <= 1u && t->extent <= 1u &&
+	    !(t->flags & 8u) && t->view != VK_NULL_HANDLE &&
+	    t->bytes > 0u && t->bytes <= RT_POOL_MAX_BYTES) {
+		while (P.rt_pool_n > 0u &&
+		       (P.rt_pool_n >= RT_POOL_CAP ||
+			P.rt_pool_bytes + t->bytes > RT_POOL_MAX_BYTES)) {
+			uint64_t ev_bytes = P.rt_pool[0].bytes;
+			destroy_image(&P.rt_pool[0]);
+			P.rt_pool_bytes -= ev_bytes;
+			if (P.rt_pool_n > 1u)
+				memmove(&P.rt_pool[0], &P.rt_pool[1],
+					(size_t)(P.rt_pool_n - 1u) * sizeof P.rt_pool[0]);
+			P.rt_pool_n--;
+		}
+		if (P.rt_pool_n < RT_POOL_CAP &&
+		    P.rt_pool_bytes + t->bytes <= RT_POOL_MAX_BYTES) {
+			P.rt_pool[P.rt_pool_n++] = *t;
+			P.rt_pool_bytes += t->bytes;
+			memset(t, 0, sizeof *t);
+			return;
+		}
+	}
+	destroy_image(t);
+}
+
 static void drain_retire(uint32_t s)
 {
 	uint32_t i;
 	for (i = 0; i < P.nretire[s]; i++)
-		destroy_image(&P.retire[s][i]);
+		rt_pool_push(&P.retire[s][i]);
 	P.nretire[s] = 0;
 	for (i = 0; i < P.nretire_views[s]; i++)
 		if (P.retire_views[s][i])
@@ -2081,6 +2118,10 @@ void CTIL_N(host_vkp_close)(void)
 		P.cap_retire_views[i] = 0;
 		P.cap_retire_samplers[i] = 0;
 	}
+	for (i = 0; i < P.rt_pool_n; i++)
+		destroy_image(&P.rt_pool[i]);
+	P.rt_pool_n = 0;
+	P.rt_pool_bytes = 0;
 	for (i = 0; i < P.nimg; i++)
 		destroy_image(&P.img[i]);
 	destroy_image(&P.out);
@@ -2320,9 +2361,31 @@ uint32_t CTIL_N(host_vkp_image_layers)(uint32_t width, uint32_t height, uint32_t
 	if (storage_ok(format))
 		usage |= VK_IMAGE_USAGE_STORAGE_BIT;     /* a compute program may store to it */
 	t = &P.img[slot];
-	if (make_layered_image(t, width, height, format, layers, usage)) {
-		destroy_image(t);
-		return 0;
+	{
+		int reused = 0;
+		if (layers == 1u) {
+			uint32_t pi;
+			uint32_t want_depth = (uint32_t)is_depth(format);
+			for (pi = 0; pi < P.rt_pool_n; pi++) {
+				struct target *pt = &P.rt_pool[pi];
+				if (pt->width == width && pt->height == height &&
+				    pt->format == format && pt->depth == want_depth) {
+					*t = *pt;
+					P.rt_pool_bytes -= pt->bytes;
+					if (pi + 1u < P.rt_pool_n) {
+						memmove(&P.rt_pool[pi], &P.rt_pool[pi + 1u],
+							(size_t)(P.rt_pool_n - pi - 1u) * sizeof P.rt_pool[0]);
+					}
+					P.rt_pool_n--;
+					reused = 1;
+					break;
+				}
+			}
+		}
+		if (!reused && make_layered_image(t, width, height, format, layers, usage)) {
+			destroy_image(t);
+			return 0;
+		}
 	}
 	{
 		VkImageSubresourceRange range;
@@ -3775,6 +3838,7 @@ uint32_t CTIL_N(host_vkp_texture)(uint32_t width, uint32_t height, uint32_t dept
 		return 0;
 	}
 	vkGetImageMemoryRequirements(P.dev, t->image, &req);
+	t->bytes = (uint64_t)req.size;
 	if (alloc_bind(&req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &t->mem)) {
 		destroy_image(t);
 		return 0;

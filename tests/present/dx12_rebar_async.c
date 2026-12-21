@@ -206,6 +206,60 @@ static int run_cycle(const char *label, uint32_t mode)
 		CTIL_N(host_dx12p_image_free)(tex64);
 	}
 
+	/* Frame 9-11: RT pool reuse + barrier batching + pass_barrier dedup check */
+	{
+		uint32_t pool_a = CTIL_N(host_dx12p_image)(64u, 64u, DX12_FORMAT_R8G8B8A8_UNORM);
+		uint32_t pool_b, pool_c;
+		if (!pool_a)
+			fail("pool_a alloc");
+		cl = CTIL_N(host_dx12p_frame_begin)();
+		if (!cl)
+			fail("frame_begin 9");
+		clear_target_rgba(cl, pool_a, 0.0f, 1.0f, 1.0f, 1.0f);
+		CTIL_N(host_dx12p_pass_barrier)();
+		CTIL_N(host_dx12p_pass_barrier)();
+		if (CTIL_N(host_dx12p_frame_end)(pool_a) != 0)
+			fail("frame_end 9");
+		CTIL_N(host_dx12p_image_free)(pool_a);
+
+		/* Finish 2 frames so drain_retire moves pool_a into the 48 MiB GPU-idle RT pool */
+		cl = CTIL_N(host_dx12p_frame_begin)();
+		if (!cl)
+			fail("frame_begin 10");
+		clear_target_rgba(cl, img_r, 1.0f, 0.0f, 0.0f, 1.0f);
+		if (CTIL_N(host_dx12p_frame_end)(img_r) != 0)
+			fail("frame_end 10");
+
+		cl = CTIL_N(host_dx12p_frame_begin)();
+		if (!cl)
+			fail("frame_begin 11");
+		clear_target_rgba(cl, img_g, 0.0f, 1.0f, 0.0f, 1.0f);
+		if (CTIL_N(host_dx12p_frame_end)(img_g) != 0)
+			fail("frame_end 11");
+
+		/* Re-create identical (64x64, RGBA8) RT: should hit RT pool without CreateCommittedResource */
+		pool_b = CTIL_N(host_dx12p_image)(64u, 64u, DX12_FORMAT_R8G8B8A8_UNORM);
+		pool_c = CTIL_N(host_dx12p_image)(64u, 64u, DX12_FORMAT_R8G8B8A8_UNORM);
+		if (!pool_b || !pool_c)
+			fail("pool_b/pool_c alloc");
+
+		cl = CTIL_N(host_dx12p_frame_begin)();
+		if (!cl)
+			fail("frame_begin 12");
+		clear_target_rgba(cl, pool_b, 1.0f, 1.0f, 0.0f, 1.0f);
+		CTIL_N(host_dx12p_copy_image_rect)(pool_c, pool_b, 0u, 0u, 64u, 64u);
+		if (CTIL_N(host_dx12p_frame_end)(pool_c) != 0)
+			fail("frame_end 12");
+		px = CTIL_N(host_dx12p_pixel)(16u, 16u);
+		if (px != 0xFFFF00FFu) {
+			fprintf(stderr, "FAIL: %s pool reuse expected 0xFFFF00FF got 0x%08X\n", label, px);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		CTIL_N(host_dx12p_image_free)(pool_c);
+		CTIL_N(host_dx12p_image_free)(pool_b);
+	}
+
 	CTIL_N(host_dx12p_image_free)(img_def);
 	CTIL_N(host_dx12p_image_free)(img_g);
 	CTIL_N(host_dx12p_image_free)(img_r);
