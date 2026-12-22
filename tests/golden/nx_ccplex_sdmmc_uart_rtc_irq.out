@@ -1,0 +1,9 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker set with zero unexpected EL1 faults
+ok UART-A loopback echoed 0x5A with LSR 0x61
+ok SDMMC4 CMD24/CMD17 512-byte DMA roundtrip matched
+ok RTC Alarm 0 fired SPI 2 (INTID 34) after 2s and cleared
+ok no unmapped SoC accesses
+nx_ccplex_sdmmc_uart_rtc_irq: all passed
+[exit 0]
