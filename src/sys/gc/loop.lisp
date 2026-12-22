@@ -125,7 +125,7 @@
    instruction but the last (the loop runs the events due after each)?"
   (declare (type u32 n))
   (and (or (= *insn-limit* 0) (<= (+ *insns* n) *insn-limit*))
-       (< (+ *now* (* (- n 1) *cpi*)) *next-event*)))
+       (or (= n 0) (< (+ *now* (* (- n 1) *cpi*)) *next-event*))))
 
 (defun cpu-block-clock (n)
   "N instructions of a block ran: their count and cycles"
