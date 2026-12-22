@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok BPMP and CCPLEX executed live code and BPMP halted
+ok GPIO Port A plain/masked writes and SPI1 DMA_BLK_SIZE consistent
+ok HOST1X syncpoint incremented across BPMP and CCPLEX crossing threshold
+ok DISP1 DC_A Window A active registers and scanout state verified
+ok IRAM mailbox magic and PMC_SCRATCH3/4 handoff verified
+ok no unmapped SoC accesses
+nx_bpmp_ccplex_host1x_disp_gpio_slice219: all passed
+[exit 0]
