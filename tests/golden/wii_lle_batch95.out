@@ -1,0 +1,5 @@
+broadway: r3=57494944 r4=49534330 r5=DEADBEEF r6=5DB8BF84 r7=00000000
+starlet: irq-count=1 irq-flag=40000000 sctlr=00002079 sha-h0=5DB8BF84
+ipc: reply-status=0 reply-h0=5DB8BF84 done=CAFEBABE armmsg=10010100 ppcctrl=00000014
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+[exit 0]
