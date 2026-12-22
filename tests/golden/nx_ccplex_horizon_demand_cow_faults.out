@@ -1,0 +1,11 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL0t completed all three fault recoveries cleanly
+ok Fault 1 demand paging EC=#x24 WnR=0 DFSC=#x07 FAR=#x00404000
+ok Fault 2 COW write EC=#x24 WnR=1 DFSC=#x0F FAR=#x00405000
+ok COW preserved shared source page and wrote private copy
+ok AT S1E0R/S1E0W PAR_EL1 before and after COW remap
+ok Fault 3 UXN instruction abort EC=#x20 IFSC=#x0F FAR=#x00406000 recovered
+ok no unmapped SoC accesses
+nx_ccplex_horizon_demand_cow_faults: all passed
+[exit 0]
