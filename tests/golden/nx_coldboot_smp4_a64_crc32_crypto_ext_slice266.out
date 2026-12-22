@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke CCPLEX Core 0, and halted
+ok All 4 cores booted EL3 -> EL2h -> EL1h with CPACR_EL1 FPEN=11
+ok 4-core chained CRC32 (B/H/W/X) and CRC32C (B/H/W/X)
+ok 4-core PMULL/PMULL2 (8B->8H, 16B->8H, 1D->1Q, 2D->1Q)
+ok 4-core AES-128 (AESE/AESMC + AESD/AESIMC) and SHA-256 (H/H2/SU0/SU1)
+ok EL0t SVC #0x7F completion, PMC_SCRATCH3/4 marker, zero faults, no unmapped SoC
+nx_coldboot_smp4_a64_crc32_crypto_ext_slice266: all passed
+[exit 0]
