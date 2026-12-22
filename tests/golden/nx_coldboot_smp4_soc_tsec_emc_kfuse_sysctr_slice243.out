@@ -1,0 +1,18 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+tegra tsec: the Falcon is not described (no ISA, signed firmware): it halts at once
+ok BPMP wrote boot seed, woke CCPLEX Core 0, and halted
+ok All 4 cores booted EL3 -> EL2 -> EL1h -> EL0t and returned via SVC #0x7F
+ok Pillar 1 (TSEC): Falcon idle/mb0/bootvec/DMA, STARTCPU halt, and GIC SPI 69 IRQ/clear
+ok Pillar 2 (EMC): status/DLL, MR6 broadcast ch0/ch1, and GIC SPI 78 IRQ/clear
+ok Pillar 3 (FUSE/KFUSE/SYSCTR/MSELECT): fuse lock, kfuse auto-inc, sysctr1 mirror, mselect
+ok Pillar 4 (SE): NS immutability and AES/RSA keyslot sticky-0 locking
+ok PMC_SCRATCH3/4 completion marker, zero unexpected faults, and no unmapped SoC
+nx_coldboot_smp4_soc_tsec_emc_kfuse_sysctr_slice243: all passed
+[exit 0]
