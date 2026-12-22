@@ -1,0 +1,6 @@
+broadway: r3=01000010 r4=00000010 r5=00000010 r6=00000000 r7=00000000 r8=00000000
+starlet: irq-count=1 ipc-flag=40000000 ehci-halt=00001000 ehci-run=00000000 ehci-ps=00001100 sctlr=00002079
+usb: oh0-ps=00000101 oh0-ie=80000000 oh1-hcca=10041000 irq-set=00000070 irq-clr=00000000 ppc-clr=00000000
+periph: gpio-out=00000020 ahbprot=FFFFFFFF armirq=00000000 done=CAFEBABE
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+[exit 0]
