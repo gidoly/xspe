@@ -1,0 +1,7 @@
+ipc: irq-cnt=1 armmsg=10050300 start=B1460001 ack=B146AC00 arm-done=CAFEBABE ppc-done=B146D00E
+aes-sd-rt: enc-ctrl=10000000 enc-src=10050010 enc-dst=10050110 dec-ctrl=18000000 ct-w0=93DAB2A3 pt-w0=30313233 diff=1 sd-match=1 match=1
+sdhc0: wr-sts=00000003 wr-sa=10050300 rd-sts=00000003 rd-sa=10050400
+ppc-spr: l2cr=80000000 hid0=0011C464 hid2=E0800000 wpar=0C008000 dcbz-ok=1
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch146: done
+[exit 0]
