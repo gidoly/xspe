@@ -13,7 +13,7 @@ set(_eval_driver "${OUT_CBC}.eval.lisp")
 file(WRITE "${_eval_driver}"
     "(unless (fboundp 'cbc.direct.u64::fcvt32) (defun cbc.direct.u64::fcvt32 (x) (float x 1.0f0)))\n"
     "(unless (fboundp 'cbc.direct.u64::fcvt64) (defun cbc.direct.u64::fcvt64 (x) (float x 1.0d0)))\n"
-    "(let ((r (cbc.direct.u64::main))) (unless (= r 99) (error \"eval parity mismatch: ~D\" r)) (format t \"OK eval r=~D~%\" r))\n")
+    "(let ((r (cbc.direct.u64::main))) (unless (= r 101) (error \"eval parity mismatch: ~D\" r)) (format t \"OK eval r=~D~%\" r))\n")
 execute_process(
     COMMAND ${CTIL} --eval ${ctil_cache_args} ${EVAL_INPUT} "${PROG}" "${_eval_driver}"
     OUTPUT_VARIABLE eval_out
@@ -23,7 +23,7 @@ file(REMOVE "${_eval_driver}")
 if(NOT eval_rc EQUAL 0)
     message(FATAL_ERROR "ctil --eval parity check failed (rc=${eval_rc}):\n${eval_out}\n${eval_err}")
 endif()
-if(NOT eval_out MATCHES "OK eval r=99")
+if(NOT eval_out MATCHES "OK eval r=101")
     message(FATAL_ERROR "unexpected ctil --eval output:\n${eval_out}\n${eval_err}")
 endif()
 
@@ -50,7 +50,7 @@ file(REMOVE "${OUT_CBC}")
 if(NOT run_rc EQUAL 0)
     message(FATAL_ERROR "isa.cbc execution of emitted .cbc failed (rc=${run_rc}):\n${run_out}\n${run_err}")
 endif()
-if(NOT run_out MATCHES "OK cbc-direct-u64 r0=99 exc=3")
+if(NOT run_out MATCHES "OK cbc-direct-u64 r0=101 exc=3")
     message(FATAL_ERROR "unexpected isa.cbc output:\n${run_out}\n${run_err}")
 endif()
 
@@ -116,9 +116,9 @@ if(OUT_NATIVE_CBC)
                 RESULT_VARIABLE nrun_rc
                 TIMEOUT 120)
             file(REMOVE "${aot_exec_out}")
-            if(NOT nrun_rc EQUAL 99)
+            if(NOT nrun_rc EQUAL 101)
                 file(REMOVE "${OUT_NATIVE_CBC}")
-                message(FATAL_ERROR "native cbcaot binary returned ${nrun_rc}, expected 99:\n${nrun_out}\n${nrun_err}")
+                message(FATAL_ERROR "native cbcaot binary returned ${nrun_rc}, expected 101:\n${nrun_out}\n${nrun_err}")
             endif()
         endif()
     endif()

@@ -154,6 +154,9 @@
     (when (not (< *g-u64-hi* *g-u64-lo*)) (incf ok))
     ok))
 
+(defmacro lower-by (v d)
+  `(setq ,v (- ,v ,d)))
+
 (defun test-u64-let-dotimes (x u n)
   (declare (type (unsigned-byte 64) u n))
   (let ((ok 0))
@@ -178,6 +181,17 @@
         (declare (type (unsigned-byte 64) i))
         (setq sum2 (+ sum2 i)))
       (when (= sum2 6) (incf ok)))
+    ;; Macro-expanded SETQ must prevent immutable unsigned inference
+    (when (= (let ((a 5))
+               (lower-by a 9)
+               (if (< a 3) 1 0))
+             1)
+      (incf ok))
+    ;; Plain undeclared DOTIMES over declared (unsigned-byte 64) limit
+    (let ((sum3 0))
+      (dotimes (i n)
+        (setq sum3 (+ sum3 i)))
+      (when (= sum3 10) (incf ok)))
     ok))
 
 (define-entry main "main" ()

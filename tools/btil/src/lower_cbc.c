@@ -1888,7 +1888,21 @@ static void apply_type_decls(cbc_fn_ctx *fc, L decls, int from_local)
 			int fk;
 			if (!CONSP(spec) || !sym_is_cl(CAR(spec), "TYPE"))
 				continue;
-			typespec = expand_deftype(nth(1, spec), spec);
+			typespec = nth(1, spec);
+			if (CONSP(typespec) && SYMBOLP(CAR(typespec)) &&
+			    strcmp(SYM_NAME(CAR(typespec)), "%BELOW") == 0 && CONSP(CDR(typespec))) {
+				/* DOTIMES' index: 0 to the limit, so unsigned where the limit's sign is known */
+				cbc_local *lim = find_local(fc, CAR(CDR(typespec)));
+				for (vs = CDR(CDR(spec)); lim && lim->int_signed >= 0 && CONSP(vs); vs = CDR(vs)) {
+					cbc_local *ix = find_local(fc, CAR(vs));
+					if (ix && ix - fc->locals >= from_local && ix->int_signed == -1) {
+						ix->int_signed = 0;
+						ix->int_bits = lim->int_signed ? 63 : lim->int_bits;
+					}
+				}
+				continue;
+			}
+			typespec = expand_deftype(typespec, spec);
 			fk = parse_float_type_spec(typespec);
 			if (fk != VK_INT) {
 				for (vs = CDR(CDR(spec)); CONSP(vs); vs = CDR(vs)) {
@@ -2002,13 +2016,13 @@ static void apply_type_decls(cbc_fn_ctx *fc, L decls, int from_local)
 	}
 }
 
-static int expr_assigns_var(L form, L var);
+static int expr_assigns_var(L form, L var, L fenv);
 
-static int expr_list_assigns_var(L forms, L var)
+static int expr_list_assigns_var(L forms, L var, L fenv)
 {
 	L p;
 	for (p = forms; CONSP(p); p = CDR(p)) {
-		if (expr_assigns_var(CAR(p), var))
+		if (expr_assigns_var(CAR(p), var, fenv))
 			return 1;
 	}
 	return 0;
@@ -2024,121 +2038,87 @@ static int sym_in_list(L lst, L sym)
 	return 0;
 }
 
-static int expr_assigns_var(L form, L var)
+/* 1 when FORM may assign VAR. A macro's expansion is what is read, so SETF, INCF, DOTIMES and the program's own
+ * macros all end in the special forms below. */
+static int expr_assigns_var(L form, L var, L fenv)
 {
-	L op, args;
+	L op, args, p;
 	if (!CONSP(form))
 		return 0;
 	op = CAR(form);
 	args = CDR(form);
 	if (!SYMBOLP(op))
-		return expr_list_assigns_var(form, var);
-	if (op == S_QUOTE || sym_is_cl(op, "FUNCTION") || sym_is_cl(op, "DECLARE"))
+		return expr_list_assigns_var(form, var, fenv);
+	if (op == S_QUOTE || sym_is_cl(op, "DECLARE"))
 		return 0;
-	if (sym_is_cl(op, "SETQ") || sym_is_cl(op, "PSETQ") ||
-	    sym_is_cl(op, "SETF") || sym_is_cl(op, "PSETF")) {
-		L p;
+	if (sym_is_cl(op, "FUNCTION")) {
+		L f = CONSP(args) ? CAR(args) : NIL;
+		return CONSP(f) && sym_is_cl(CAR(f), "LAMBDA") ? expr_assigns_var(f, var, fenv) : 0;
+	}
+	if (sym_is_cl(op, "SETQ")) {
 		for (p = args; CONSP(p); p = CONSP(CDR(p)) ? CDR(CDR(p)) : NIL) {
-			L place = CAR(p);
-			if (place == var || expr_assigns_var(place, var))
-				return 1;
-			if (CONSP(CDR(p)) && expr_assigns_var(CAR(CDR(p)), var))
+			if (CAR(p) == var || (CONSP(CDR(p)) && expr_assigns_var(CAR(CDR(p)), var, fenv)))
 				return 1;
 		}
 		return 0;
 	}
-	if (sym_is_cl(op, "INCF") || sym_is_cl(op, "DECF") ||
-	    sym_is_cl(op, "POP") || sym_is_cl(op, "REMF")) {
-		if (CONSP(args) && CAR(args) == var)
-			return 1;
-		return expr_list_assigns_var(args, var);
-	}
-	if (sym_is_cl(op, "PUSH") || sym_is_cl(op, "PUSHNEW")) {
-		if (CONSP(args) && CONSP(CDR(args)) && CAR(CDR(args)) == var)
-			return 1;
-		return expr_list_assigns_var(args, var);
-	}
-	if (sym_is_cl(op, "ROTATEF")) {
-		L p;
-		for (p = args; CONSP(p); p = CDR(p)) {
-			if (CAR(p) == var || expr_assigns_var(CAR(p), var))
-				return 1;
-		}
-		return 0;
-	}
-	if (sym_is_cl(op, "SHIFTF")) {
-		L p;
-		for (p = args; CONSP(p); p = CDR(p)) {
-			if (CONSP(CDR(p)) && CAR(p) == var)
-				return 1;
-			if (expr_assigns_var(CAR(p), var))
-				return 1;
-		}
-		return 0;
-	}
-	if (sym_is_cl(op, "MULTIPLE-VALUE-SETQ")) {
-		if (CONSP(args) && sym_in_list(CAR(args), var))
-			return 1;
-		return CONSP(args) ? expr_list_assigns_var(CDR(args), var) : 0;
-	}
+	if (sym_is_cl(op, "MULTIPLE-VALUE-SETQ") && CONSP(args))
+		return sym_in_list(CAR(args), var) || expr_list_assigns_var(CDR(args), var, fenv);
 	if (sym_is_cl(op, "LET") || sym_is_cl(op, "LET*")) {
 		int seq = sym_is_cl(op, "LET*");
 		int shadowed = 0;
-		L p;
 		if (!CONSP(args))
 			return 0;
 		for (p = CAR(args); CONSP(p); p = CDR(p)) {
 			L spec = CAR(p);
 			L bvar = CONSP(spec) ? CAR(spec) : spec;
 			L binit = (CONSP(spec) && CONSP(CDR(spec))) ? CAR(CDR(spec)) : NIL;
-			if ((!seq || !shadowed) && expr_assigns_var(binit, var))
+			if ((!seq || !shadowed) && expr_assigns_var(binit, var, fenv))
 				return 1;
 			if (bvar == var)
 				shadowed = 1;
 		}
-		return shadowed ? 0 : expr_list_assigns_var(CDR(args), var);
+		return shadowed ? 0 : expr_list_assigns_var(CDR(args), var, fenv);
 	}
 	if (sym_is_cl(op, "MULTIPLE-VALUE-BIND")) {
 		if (!CONSP(args) || !CONSP(CDR(args)))
 			return 0;
-		if (expr_assigns_var(CAR(CDR(args)), var))
+		if (expr_assigns_var(CAR(CDR(args)), var, fenv))
 			return 1;
-		if (sym_in_list(CAR(args), var))
-			return 0;
-		return expr_list_assigns_var(CDR(CDR(args)), var);
+		return sym_in_list(CAR(args), var) ? 0 : expr_list_assigns_var(CDR(CDR(args)), var, fenv);
 	}
-	if (sym_is_cl(op, "DOTIMES") || sym_is_cl(op, "DOLIST")) {
-		L spec;
-		if (!CONSP(args) || !CONSP(CAR(args)))
-			return 0;
-		spec = CAR(args);
-		if (CONSP(CDR(spec)) && expr_assigns_var(CAR(CDR(spec)), var))
-			return 1;
-		if (CAR(spec) == var)
-			return 0;
-		if (CONSP(CDR(spec)) && CONSP(CDR(CDR(spec))) &&
-		    expr_assigns_var(CAR(CDR(CDR(spec))), var))
-			return 1;
-		return expr_list_assigns_var(CDR(args), var);
-	}
-	if (sym_is_cl(op, "LAMBDA")) {
+	if (sym_is_cl(op, "LAMBDA"))
+		return !CONSP(args) || sym_in_list(CAR(args), var) ? 0 : expr_list_assigns_var(CDR(args), var, fenv);
+	if (sym_is_cl(op, "FLET") || sym_is_cl(op, "LABELS")) {
 		if (!CONSP(args))
 			return 0;
-		if (sym_in_list(CAR(args), var))
-			return 0;
-		return expr_list_assigns_var(CDR(args), var);
+		for (p = CAR(args); CONSP(p); p = CDR(p)) {
+			L def = CAR(p);
+			if (CONSP(def) && CONSP(CDR(def)) && expr_list_assigns_var(CDR(CDR(def)), var, fenv))
+				return 1;
+		}
+		return expr_list_assigns_var(CDR(args), var, fenv);
 	}
-	return expr_list_assigns_var(args, var);
+	if (sym_is_cl(op, "MACROLET"))
+		return CONSP(args) ? expr_list_assigns_var(CDR(args), var, fenv_add_macrolet(CAR(args), fenv)) : 0;
+	if (sym_is_cl(op, "SYMBOL-MACROLET"))
+		return 1;
+	{
+		L e = macroexpand(form, fenv);
+		if (e != form)
+			return expr_assigns_var(e, var, fenv);
+	}
+	return expr_list_assigns_var(args, var, fenv);
 }
 
-static int let_star_inits_assign_var(L rest_binds, L var)
+static int let_star_inits_assign_var(L rest_binds, L var, L fenv)
 {
 	L p;
 	for (p = rest_binds; CONSP(p); p = CDR(p)) {
 		L spec = CAR(p);
 		L bvar = CONSP(spec) ? CAR(spec) : spec;
 		L binit = (CONSP(spec) && CONSP(CDR(spec))) ? CAR(CDR(spec)) : NIL;
-		if (expr_assigns_var(binit, var))
+		if (expr_assigns_var(binit, var, fenv))
 			return 1;
 		if (bvar == var)
 			return 0;
@@ -4832,8 +4812,8 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 					apply_type_decls(fc, decls, saved_locals);
 					if (loc->val_kind == VK_INT && !loc->is_array &&
 					    loc->struct_type == NIL && loc->int_signed == -1 &&
-					    isgn >= 0 && !let_star_inits_assign_var(CDR(b), var) &&
-					    !expr_list_assigns_var(body, var)) {
+					    isgn >= 0 && !let_star_inits_assign_var(CDR(b), var, fc->fenv) &&
+					    !expr_list_assigns_var(body, var, fc->fenv)) {
 						loc->int_signed = isgn;
 						loc->int_bits = ibits;
 					}
@@ -4911,7 +4891,7 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 				if (loc->val_kind == VK_INT && !loc->is_array &&
 				    loc->struct_type == NIL && loc->int_signed == -1 &&
 				    pending[idx].int_signed >= 0 &&
-				    !expr_list_assigns_var(body, loc->sym)) {
+				    !expr_list_assigns_var(body, loc->sym, fc->fenv)) {
 					loc->int_signed = pending[idx].int_signed;
 					loc->int_bits = pending[idx].int_bits;
 				}
