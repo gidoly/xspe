@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker set with zero unexpected EL1 faults
+ok FUSE Secure EL3 read ctrl/SKU/ODM4 and sticky locks enforced in NS EL1h
+ok I2C5 MAX77620 PMIC CID4=0x35 and SD0 write/readback=0x24
+ok I2C1 MAX17050 fuel gauge RepSOC=0x6400 and VCELL=0xD200
+ok APB-DMA ch0 64-byte TX/RX matched PMC_SCRATCH0 and W1C cleared ISE_EOC
+ok no unmapped SoC accesses
+nx_ccplex_i2c_fuse_apbdma: all passed
+[exit 0]
