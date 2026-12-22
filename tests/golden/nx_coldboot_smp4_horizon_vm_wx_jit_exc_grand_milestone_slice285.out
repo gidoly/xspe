@@ -1,0 +1,17 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke Core 0, and halted
+ok All 4 cores booted EL3 -> EL2h -> EL1h with distinct ASID=1..4 and TLS pages
+ok Slice 281: SVC #0x04 RW->RO->RW + TLBI VAE1IS + EC=#x24 DFSC=#x0F across 4 cores
+ok Slice 282: W^X UXN EC=#x20 -> SVC #0x04 RO+X + IC IVAU -> live BLR across 4 cores
+ok Slice 283: Demand-zero EC=#x24 DFSC=#x07 re-exec + SVC #0x26/#0x27 TMEM across 4 cores
+ok Slice 284: SVC #0x28 dual-map JIT alias + BRK #0x285 + SVC #0x29 GetInfo across 4 cores
+ok 4-core SVC #0x07 ExitProcess, PMC_SCRATCH3/4, zero faults
+nx_coldboot_smp4_horizon_vm_wx_jit_exc_grand_milestone_slice285: all passed
+[exit 0]
