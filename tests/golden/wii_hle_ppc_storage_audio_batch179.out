@@ -1,0 +1,6 @@
+exi: id=00000004 read=CAFE1790
+dsp: arint-cnt=2 aram=1790BEEF
+fs: create=0 write=4 seek=0 read=4 close=0 data=57494939
+done=B179D00E unk=0 unmap=0
+batch179: done
+[exit 0]
