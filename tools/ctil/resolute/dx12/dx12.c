@@ -1793,6 +1793,7 @@ void CTIL_N(host_dx12_cmd_om_set_render_targets)(uint64_t cmd_list, uint32_t rtv
 			}
 		}
 	}
+	CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
 	ID3D12GraphicsCommandList_OMSetRenderTargets(cl, rtv_count, rtv_count ? rtvs : NULL,
 						     (rtv_count && single_handle != 0), dsv_ptr);
 }
@@ -1864,6 +1865,7 @@ void CTIL_N(host_dx12_cmd_clear_render_target_view)(uint64_t cmd_list, uint64_t 
 	if (!cl || !p_rgba)
 		return;
 	h.ptr = (SIZE_T)rtv_cpu;
+	CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
 	ID3D12GraphicsCommandList_ClearRenderTargetView(cl, h, (const FLOAT *)(uintptr_t)p_rgba, rect_count,
 							(const D3D12_RECT *)(uintptr_t)p_rects);
 }
@@ -1876,6 +1878,7 @@ void CTIL_N(host_dx12_cmd_clear_depth_stencil_view)(uint64_t cmd_list, uint64_t 
 	if (!cl)
 		return;
 	h.ptr = (SIZE_T)dsv_cpu;
+	CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
 	ID3D12GraphicsCommandList_ClearDepthStencilView(cl, h, (D3D12_CLEAR_FLAGS)flags, depth, stencil, rect_count,
 							(const D3D12_RECT *)(uintptr_t)p_rects);
 }
@@ -1894,6 +1897,7 @@ void CTIL_N(host_dx12_cmd_resource_barrier_transition)(uint64_t cmd_list, uint64
 	b.Transition.Subresource = subresource;
 	b.Transition.StateBefore = (D3D12_RESOURCE_STATES)state_before;
 	b.Transition.StateAfter = (D3D12_RESOURCE_STATES)state_after;
+	CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
 	ID3D12GraphicsCommandList_ResourceBarrier(cl, 1, &b);
 }
 
@@ -1907,6 +1911,7 @@ void CTIL_N(host_dx12_cmd_resource_barrier_uav)(uint64_t cmd_list, uint64_t reso
 	b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
 	b.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
 	b.UAV.pResource = (ID3D12Resource *)(uintptr_t)resource;
+	CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
 	ID3D12GraphicsCommandList_ResourceBarrier(cl, 1, &b);
 }
 
@@ -1914,33 +1919,41 @@ void CTIL_N(host_dx12_cmd_draw_instanced)(uint64_t cmd_list, uint32_t vertex_cou
 	uint32_t start_vertex, uint32_t start_instance)
 {
 	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
-	if (cl)
+	if (cl) {
+		CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
 		ID3D12GraphicsCommandList_DrawInstanced(cl, vertex_count, instance_count, start_vertex, start_instance);
+	}
 }
 
 void CTIL_N(host_dx12_cmd_draw_indexed_instanced)(uint64_t cmd_list, uint32_t index_count, uint32_t instance_count,
 	uint32_t start_index, int32_t base_vertex, uint32_t start_instance)
 {
 	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
-	if (cl)
+	if (cl) {
+		CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
 		ID3D12GraphicsCommandList_DrawIndexedInstanced(cl, index_count, instance_count, start_index,
 							       base_vertex, start_instance);
+	}
 }
 
 void CTIL_N(host_dx12_cmd_dispatch)(uint64_t cmd_list, uint32_t gx, uint32_t gy, uint32_t gz)
 {
 	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
-	if (cl)
+	if (cl) {
+		CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
 		ID3D12GraphicsCommandList_Dispatch(cl, gx, gy, gz);
+	}
 }
 
 void CTIL_N(host_dx12_cmd_copy_buffer_region)(uint64_t cmd_list, uint64_t dst, uint64_t dst_off, uint64_t src,
 	uint64_t src_off, uint64_t bytes)
 {
 	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
-	if (cl && dst && src)
+	if (cl && dst && src) {
+		CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
 		ID3D12GraphicsCommandList_CopyBufferRegion(cl, (ID3D12Resource *)(uintptr_t)dst, dst_off,
 							   (ID3D12Resource *)(uintptr_t)src, src_off, bytes);
+	}
 }
 
 static void fill_copy_loc(D3D12_TEXTURE_COPY_LOCATION *out, const Dx12TextureCopyLoc *in)
@@ -1982,13 +1995,16 @@ void CTIL_N(host_dx12_cmd_copy_texture_region)(uint64_t cmd_list, uint64_t p_dst
 		box.bottom = b->bottom;
 		box.back = b->back;
 	}
+	CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
 	ID3D12GraphicsCommandList_CopyTextureRegion(cl, &dst, dst_x, dst_y, dst_z, &src, p_src_box ? &box : NULL);
 }
 
 void CTIL_N(host_dx12_cmd_copy_resource)(uint64_t cmd_list, uint64_t dst, uint64_t src)
 {
 	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
-	if (cl && dst && src)
+	if (cl && dst && src) {
+		CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
 		ID3D12GraphicsCommandList_CopyResource(cl, (ID3D12Resource *)(uintptr_t)dst,
 						       (ID3D12Resource *)(uintptr_t)src);
+	}
 }

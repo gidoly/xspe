@@ -1836,3 +1836,24 @@ Returns the number of packed items."
         (setf (aref offsets i) off
               cur (+ off sz)
               packed (1+ packed))))))
+
+;; Pass-level resource/image barrier batching contract (shared across backends).
+(defconstant +gfx-barrier-batch-max+ 32
+  "Maximum pending resource/image barriers coalesced into a single API flush.")
+
+(defun gfx-barrier-needed-p (before after)
+  "T when transitioning a resource or image from state/layout BEFORE to AFTER requires a barrier."
+  (declare (type (unsigned-byte 32) before after))
+  (not (= before after)))
+
+(defun gfx-barrier-batch-flush-p (pending-count max-count &optional same-resource-p stage-change-p)
+  "T when a pending barrier batch must flush before appending another transition:
+   batch reached MAX-COUNT, the same resource already has a pending barrier (ordering),
+   or pipeline stage masks changed."
+  (declare (type (unsigned-byte 32) pending-count max-count))
+  (if (or (>= pending-count max-count) same-resource-p stage-change-p) t nil))
+
+(defun gfx-barrier-merge-state (before after)
+  "Return the resulting state/layout after transitioning a resource from BEFORE to AFTER."
+  (declare (type (unsigned-byte 32) before after) (ignore before))
+  after)

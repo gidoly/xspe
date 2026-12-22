@@ -29,6 +29,14 @@ uint32_t CTIL_N(vk_pipeline_cache_used);
 /* optional retirement hooks registered by present.c while a frame is recording or in flight */
 void (*CTIL_N(vk_retire_sampler_fn))(VkDevice dev, VkSampler s, const VkAllocationCallbacks *alloc);
 void (*CTIL_N(vk_retire_image_view_fn))(VkDevice dev, VkImageView v, const VkAllocationCallbacks *alloc);
+/* optional barrier-batch flush hook registered by present.c while a frame is recording */
+void (*CTIL_N(vk_flush_barriers_fn))(VkCommandBuffer cb);
+
+static void flush_pending_barriers(VkCommandBuffer cb)
+{
+	if (CTIL_N(vk_flush_barriers_fn) && cb)
+		CTIL_N(vk_flush_barriers_fn)(cb);
+}
 
 uint64_t CTIL_N(host_vk_arena_base)(uint8_t *bytes)
 {
@@ -254,6 +262,7 @@ void CTIL_N(host_vk_cmd_begin_rendering)(uint64_t command_buffer, uint64_t p_ren
 {
 	if (!command_buffer || !p_rendering_info)
 		return;
+	flush_pending_barriers((VkCommandBuffer)(uintptr_t)command_buffer);
 	vkCmdBeginRendering((VkCommandBuffer)(uintptr_t)command_buffer,
 		(const VkRenderingInfo *)(uintptr_t)p_rendering_info);
 }
@@ -262,6 +271,7 @@ void CTIL_N(host_vk_cmd_end_rendering)(uint64_t command_buffer)
 {
 	if (!command_buffer)
 		return;
+	flush_pending_barriers((VkCommandBuffer)(uintptr_t)command_buffer);
 	vkCmdEndRendering((VkCommandBuffer)(uintptr_t)command_buffer);
 }
 
@@ -270,6 +280,7 @@ void CTIL_N(host_vk_cmd_draw)(uint64_t command_buffer, uint32_t vertex_count, ui
 {
 	if (!command_buffer || vertex_count == 0 || instance_count == 0)
 		return;
+	flush_pending_barriers((VkCommandBuffer)(uintptr_t)command_buffer);
 	vkCmdDraw((VkCommandBuffer)(uintptr_t)command_buffer, vertex_count, instance_count, first_vertex,
 		first_instance);
 }
@@ -279,6 +290,7 @@ void CTIL_N(host_vk_cmd_draw_indexed)(uint64_t command_buffer, uint32_t index_co
 {
 	if (!command_buffer || index_count == 0 || instance_count == 0)
 		return;
+	flush_pending_barriers((VkCommandBuffer)(uintptr_t)command_buffer);
 	vkCmdDrawIndexed((VkCommandBuffer)(uintptr_t)command_buffer, index_count, instance_count,
 		first_index, vertex_offset, first_instance);
 }
@@ -311,6 +323,7 @@ void CTIL_N(host_vk_cmd_clear_attachments)(uint64_t command_buffer, uint32_t att
 {
 	if (!command_buffer || attachment_count == 0 || !p_attachments || rect_count == 0 || !p_rects)
 		return;
+	flush_pending_barriers((VkCommandBuffer)(uintptr_t)command_buffer);
 	vkCmdClearAttachments((VkCommandBuffer)(uintptr_t)command_buffer, attachment_count,
 		(const VkClearAttachment *)(uintptr_t)p_attachments, rect_count,
 		(const VkClearRect *)(uintptr_t)p_rects);

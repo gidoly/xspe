@@ -139,6 +139,9 @@ extern VkPipelineCache CTIL_N(vk_pipeline_cache);
 extern uint32_t CTIL_N(vk_pipeline_cache_used);
 extern void (*CTIL_N(vk_retire_sampler_fn))(VkDevice dev, VkSampler s, const VkAllocationCallbacks *alloc);
 extern void (*CTIL_N(vk_retire_image_view_fn))(VkDevice dev, VkImageView v, const VkAllocationCallbacks *alloc);
+extern void (*CTIL_N(vk_flush_barriers_fn))(VkCommandBuffer cb);
+
+#define VKP_BARRIER_BATCH_MAX 32u
 
 #define MAX_IMAGES 2048
 #define UPLOAD_SIZE (256u << 20)    /* the upload space */
@@ -214,6 +217,11 @@ static struct {
 	VkFence fence[FRAMES_IN_FLIGHT];
 	VkFence one_shot_fence;
 	int recording, submitted[FRAMES_IN_FLIGHT];
+	VkImageMemoryBarrier pending_img_barriers[VKP_BARRIER_BATCH_MAX];
+	uint32_t pending_img_barrier_n;
+	VkCommandBuffer pending_barrier_cb;
+	VkPipelineStageFlags pending_barrier_src_stage;
+	VkPipelineStageFlags pending_barrier_dst_stage;
 	uint32_t in_flight, slot, last_submit_slot;
 	uint32_t width, height, frames;
 	uint32_t vram_visible, frame_dump, use_direct, sync_wb;
@@ -740,10 +748,28 @@ static void layout_sync_dst(VkImageLayout layout, uint32_t format,
 	}
 }
 
+static void flush_img_barriers(VkCommandBuffer cb)
+{
+	if (P.pending_img_barrier_n == 0u)
+		return;
+	if (cb && cb != P.pending_barrier_cb)
+		return;
+	vkCmdPipelineBarrier(P.pending_barrier_cb, P.pending_barrier_src_stage,
+		P.pending_barrier_dst_stage, 0, 0, NULL, 0, NULL,
+		P.pending_img_barrier_n, P.pending_img_barriers);
+	P.pending_img_barrier_n = 0u;
+	P.pending_barrier_cb = VK_NULL_HANDLE;
+	P.pending_barrier_src_stage = 0;
+	P.pending_barrier_dst_stage = 0;
+}
+
 static void barrier(VkCommandBuffer cb, VkImage image, uint32_t format, VkImageLayout from, VkImageLayout to)
 {
 	VkImageMemoryBarrier b;
 	VkPipelineStageFlags src_stage, dst_stage;
+	uint32_t i;
+	if (from == to)
+		return;
 	memset(&b, 0, sizeof b);
 	b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
 	layout_sync_src(from, format, &src_stage, &b.srcAccessMask);
@@ -756,6 +782,32 @@ static void barrier(VkCommandBuffer cb, VkImage image, uint32_t format, VkImageL
 	b.subresourceRange.aspectMask = aspects(format);
 	b.subresourceRange.levelCount = VK_REMAINING_MIP_LEVELS;
 	b.subresourceRange.layerCount = VK_REMAINING_ARRAY_LAYERS;
+	/* Only batch on the main recording command buffer to avoid racing with show_thread. */
+	if (P.recording && cb == P.cb[P.slot]) {
+		if (P.pending_img_barrier_n > 0u) {
+			int need_flush = (cb != P.pending_barrier_cb ||
+				P.pending_img_barrier_n >= VKP_BARRIER_BATCH_MAX ||
+				src_stage != P.pending_barrier_src_stage ||
+				dst_stage != P.pending_barrier_dst_stage);
+			if (!need_flush) {
+				for (i = 0; i < P.pending_img_barrier_n; i++) {
+					if (P.pending_img_barriers[i].image == image) {
+						need_flush = 1;
+						break;
+					}
+				}
+			}
+			if (need_flush)
+				flush_img_barriers(VK_NULL_HANDLE);
+		}
+		if (P.pending_img_barrier_n == 0u) {
+			P.pending_barrier_cb = cb;
+			P.pending_barrier_src_stage = src_stage;
+			P.pending_barrier_dst_stage = dst_stage;
+		}
+		P.pending_img_barriers[P.pending_img_barrier_n++] = b;
+		return;
+	}
 	vkCmdPipelineBarrier(cb, src_stage, dst_stage, 0, 0, NULL, 0, NULL, 1, &b);
 }
 
@@ -2401,6 +2453,7 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	P.open = 1;
 	CTIL_N(vk_retire_sampler_fn) = retire_or_destroy_sampler;
 	CTIL_N(vk_retire_image_view_fn) = retire_or_destroy_image_view;
+	CTIL_N(vk_flush_barriers_fn) = flush_img_barriers;
 	{
 		const char *wb = CTIL_N(setting)("VK_SYNC_WRITEBACK");
 		P.sync_wb = (wb && strcmp(wb, "0") != 0) ? 1u : 0u;
@@ -2422,6 +2475,9 @@ void CTIL_N(host_vkp_close)(void)
 	device_wait_idle();
 	CTIL_N(vk_retire_sampler_fn) = NULL;
 	CTIL_N(vk_retire_image_view_fn) = NULL;
+	CTIL_N(vk_flush_barriers_fn) = NULL;
+	P.pending_img_barrier_n = 0u;
+	P.pending_barrier_cb = VK_NULL_HANDLE;
 	for (i = 0; i < FRAMES_IN_FLIGHT; i++) {
 		drain_retire(i);
 		free(P.retire_views[i]);
@@ -3004,6 +3060,10 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 	bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 	vkBeginCommandBuffer(P.cb[s], &bi);
 	CTIL_N(vk_cmd_state_reset)((uint64_t)(uintptr_t)P.cb[s]);
+	P.pending_img_barrier_n = 0u;
+	P.pending_barrier_cb = VK_NULL_HANDLE;
+	P.pending_barrier_src_stage = 0;
+	P.pending_barrier_dst_stage = 0;
 	prog_bound_valid = 0;
 	if (P.qpool[s]) {
 		if (P.q_used[s] > 0) {
@@ -3045,6 +3105,7 @@ void CTIL_N(host_vkp_pass_barrier)(void)
 	VkPipelineStageFlags src_stage, dst_stage;
 	if (!P.recording)
 		return;
+	flush_img_barriers(P.cb[P.slot]);
 	src_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
 		| VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT
 		| VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
@@ -3069,6 +3130,7 @@ void CTIL_N(host_vkp_pass_barrier_domains)(uint32_t domains)
 	VkPipelineStageFlags src_stage = 0, dst_stage = 0;
 	if (!P.recording || domains == 0)
 		return;
+	flush_img_barriers(P.cb[P.slot]);
 	memset(&mb, 0, sizeof mb);
 	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
 	if (domains & 1u) { /* :color */
@@ -3113,6 +3175,7 @@ static void transfer_barrier(VkCommandBuffer cb)
 	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
 	mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 	mb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+	flush_img_barriers(cb);
 	vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL, 0,
 			     NULL);
 }
@@ -3138,6 +3201,7 @@ static void blit_rect(VkCommandBuffer cb, struct target *src, VkImage dst, int32
 	b.dstOffsets[1].x = dx + dw;
 	b.dstOffsets[1].y = dy + dh;
 	b.dstOffsets[1].z = 1;
+	flush_img_barriers(cb);
 	vkCmdBlitImage(cb, src->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 		1, &b, filter);
 }
@@ -4025,6 +4089,7 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 					barrier(cb, sw->show.image, sw->show.format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 						VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 				}
+				flush_img_barriers(cb);
 				vkEndCommandBuffer(cb);
 				r = queue_submit(&si, P.fence[s]);
 				if (r == VK_SUCCESS && P.shower_on) {
@@ -4066,6 +4131,7 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 				c.imageExtent.width = P.width;
 				c.imageExtent.height = P.height;
 				c.imageExtent.depth = 1;
+				flush_img_barriers(cb);
 				vkCmdCopyImageToBuffer(cb, P.out.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, P.read_buf, 1, &c);
 				barrier(cb, P.out.image, P.out.format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 					VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -4074,6 +4140,7 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 				P.read_stale = 1;
 			}
 			P.last_shown_img = image;
+			flush_img_barriers(cb);
 			vkEndCommandBuffer(cb);
 			r = queue_submit(&si, P.fence[s]);
 			P.recording = 0;
@@ -4359,6 +4426,7 @@ void CTIL_N(host_vkp_texture_copy_box)(uint32_t image, uint32_t level, uint32_t 
 	c.imageExtent.width = width;
 	c.imageExtent.height = height;
 	c.imageExtent.depth = eff_d;
+	flush_img_barriers(P.cb[P.slot]);
 	vkCmdCopyBufferToImage(P.cb[P.slot], P.up_buf[up_index(offset)], t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
 }
 
@@ -4597,6 +4665,7 @@ int32_t CTIL_N(host_vkp_read_image_rect)(uint32_t image, uint32_t x, uint32_t y,
 	c.imageExtent.width = width;
 	c.imageExtent.height = height;
 	c.imageExtent.depth = 1;
+	flush_img_barriers(P.cb[P.slot]);
 	vkCmdCopyImageToBuffer(P.cb[P.slot], t->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, P.wb_buf, 1, &c);
 	if (was != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL && was != VK_IMAGE_LAYOUT_UNDEFINED) {
 		barrier(P.cb[P.slot], t->image, t->format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, was);
@@ -5221,6 +5290,7 @@ void CTIL_N(host_vkp_raster_barrier)(uint32_t kind, uint32_t src_stage, uint32_t
 	if (!P.open || kind == 0 || src_stage == 0 || dst_stage == 0)
 		return;
 	CTIL_N(host_vkp_frame_begin)();
+	flush_img_barriers(P.cb[P.slot]);
 	if (src_stage & 1u) ss |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
 	if (src_stage & 2u) ss |= VK_PIPELINE_STAGE_TRANSFER_BIT;
 	if (dst_stage & 1u) ds |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
@@ -5253,6 +5323,7 @@ void CTIL_N(host_vkp_raster_dispatch)(uint64_t pipeline, uint32_t offset, uint32
 		vkCmdBindDescriptorSets(P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, P.raster_layout, 0, 1,
 			&P.raster_set[up_index(offset)], 1, &local);
 	}
+	flush_img_barriers(P.cb[P.slot]);
 	vkCmdDispatch(P.cb[P.slot], gx, gy, 1);
 }
 
@@ -5272,6 +5343,7 @@ void CTIL_N(host_vkp_raster_dispatch_recs)(uint64_t pipeline, uint32_t offset, u
 		vkCmdBindDescriptorSets(P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, P.raster_layout, 0, 1,
 			&set, 1, &local);
 	}
+	flush_img_barriers(P.cb[P.slot]);
 	vkCmdDispatch(P.cb[P.slot], gx, gy, 1);
 }
 
@@ -5296,6 +5368,7 @@ void CTIL_N(host_vkp_raster_upload)(uint32_t x, uint32_t y, uint32_t w, uint32_t
 	c.imageExtent.width = w;
 	c.imageExtent.height = h;
 	c.imageExtent.depth = 1;
+	flush_img_barriers(P.cb[P.slot]);
 	vkCmdCopyBufferToImage(P.cb[P.slot], P.up_buf[up_index(offset)], P.raster.image, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
 }
 
@@ -5318,6 +5391,7 @@ int32_t CTIL_N(host_vkp_raster_read)(uint32_t x, uint32_t y, uint32_t w, uint32_
 	c.imageExtent.width = w;
 	c.imageExtent.height = h;
 	c.imageExtent.depth = 1;
+	flush_img_barriers(P.cb[P.slot]);
 	vkCmdCopyImageToBuffer(P.cb[P.slot], P.raster.image, VK_IMAGE_LAYOUT_GENERAL, P.wb_buf, 1, &c);
 	return 0;
 }
@@ -5346,6 +5420,7 @@ int32_t CTIL_N(host_vkp_raster_read_runs)(const uint32_t *starts, const uint32_t
 		regs[i].imageExtent.depth = 1;
 	}
 	CTIL_N(host_vkp_frame_begin)();
+	flush_img_barriers(P.cb[P.slot]);
 	vkCmdCopyImageToBuffer(P.cb[P.slot], P.raster.image, VK_IMAGE_LAYOUT_GENERAL, P.wb_buf, nruns, regs);
 	return 0;
 }
@@ -5553,6 +5628,7 @@ void CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, uint3
 	CTIL_N(host_vk_cmd_bind_pipeline)((uint64_t)(uintptr_t)P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
 	vkCmdBindDescriptorSets(P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, P.comp_layout, 0, 1, &set, 0, NULL);
 	bind_program_set(P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, P.comp_layout, offsets, up_index(offset));
+	flush_img_barriers(P.cb[P.slot]);
 	vkCmdDispatch(P.cb[P.slot], gx, gy, gz);
 	memset(&mb, 0, sizeof mb);
 	mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
@@ -5597,6 +5673,7 @@ void CTIL_N(host_vkp_flush)(void)
 		P.q_used[s]++;
 		P.q_active = 0;
 	}
+	flush_img_barriers(P.cb[s]);
 	vkEndCommandBuffer(P.cb[s]);
 	memset(&si, 0, sizeof si);
 	si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
