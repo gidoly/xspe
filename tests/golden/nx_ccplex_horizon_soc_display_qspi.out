@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok SVC counts and EC (dc=1, dsi=1, qspi=1, actmon=1, EC=#x15, ret=0,0,0,0)
+ok DC-A STATE_CONTROL self-clear, FRAME_END|V_BLANK, Host1x syncpt 5=1
+ok DSI GET_DISPLAY_ID (JDI LAM062M109A) and DCS Power Mode (0x9C)
+ok QSPI reset FIFO_STATUS, RDID (9Fh), and 2-word SPI-NOR READ (03h)
+ok ACTMON DEV_AVG_COUNT RO and GLB_STATUS W1C clear
+ok GIC ISPENDR reflects SPI 10 (QSPI=1), SPI 45 (ACTMON=0), SPI 73 (DC-A=1)
+ok TPIDRRO_EL0 preserved in EL0
+ok zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_soc_display_qspi: all passed
+[exit 0]
