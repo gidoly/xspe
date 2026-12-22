@@ -342,6 +342,10 @@
              (gc-write32 out-pa 0))
            0)))
     (#x15 0)                            ; SO_GETLASTERROR (offline, none latched)
+    (#x1B                               ; SO_SETINTERFACEOPT (offline no-op; UNVERIFIED live)
+     (if (and (> in-len 0) (not (ipc-range-ok in-pa (min in-len #x10000))))
+         +so-einval+
+         +ipc-ok+))
     (#x1F                               ; SO_GETINTERFACEOPT
      (if (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000))))
          +so-einval+
@@ -396,6 +400,14 @@
                         (aref *so-port* fd) 0)
                   0)
                  (t +so-ebadf+)))))
+    (#x01                               ; SO_ACCEPT (offline)
+     (if (and (>= in-len 4) (not (ipc-range-ok in-pa 4)))
+         +so-einval+
+         (let ((fd (if (>= in-len 4) (gc-read32 in-pa) +so-ebadf+)))
+           (declare (type u32 fd))
+           (cond ((not (so-valid-fd-p fd)) +so-ebadf+)
+                 ((and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000)))) +so-einval+)
+                 (t +so-enetdown+)))))
     (#x02                               ; SO_BIND
      (cond ((and (>= in-len 4) (not (ipc-range-ok in-pa 4))) +so-einval+)
            ((and (>= in-len 12) (not (ipc-range-ok in-pa 12))) +so-einval+)

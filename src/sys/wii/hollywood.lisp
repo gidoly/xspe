@@ -137,7 +137,9 @@
                *ipc-requests* *ios-said*
                *ipc-reply-head* *ipc-reply-tail* *ipc-reply-count*
                *stm-led-mode* *stm-led-flash* *stm-vi-dim*
-               *stm-eh-pending* *stm-eh-req* *stm-eh-cmd*)
+               *stm-eh-pending* *stm-eh-req* *stm-eh-cmd*
+               *di-spinup-flag* *di-dvd-video-en* *di-max-rot*
+               *di-audio-cfg-en* *di-audio-cfg-sz* *di-stopped*)
          (type (simple-array u8 (16)) *hw-aes-key* *hw-aes-iv*
                *hw-aes-cur-iv* *hw-aes-save-key* *hw-aes-save-iv*)
          (type (simple-array u32 (2)) *hw-ohci-ctrl* *hw-ohci-cmdsts*
@@ -240,6 +242,12 @@
 (defparameter *stm-eh-pending* 0)
 (defparameter *stm-eh-req* 0)
 (defparameter *stm-eh-cmd* 0)
+(defparameter *di-spinup-flag* 0)
+(defparameter *di-dvd-video-en* 0)
+(defparameter *di-max-rot* 0)
+(defparameter *di-audio-cfg-en* 0)
+(defparameter *di-audio-cfg-sz* 0)
+(defparameter *di-stopped* 0)
 (defparameter *hw-gpio* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *hw-sdhc* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *hw-sdhc-data* (make-array 16384 :element-type 'u8 :initial-element 0))
@@ -893,7 +901,9 @@ UNVERIFIED against live Hollywood hardware."
         *ipc-requests* 0 *ios-said* 0
         *ipc-reply-head* 0 *ipc-reply-tail* 0 *ipc-reply-count* 0
         *stm-led-mode* 0 *stm-led-flash* 0 *stm-vi-dim* 0
-        *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0)
+        *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0
+        *di-spinup-flag* 0 *di-dvd-video-en* 0 *di-max-rot* 0
+        *di-audio-cfg-en* 0 *di-audio-cfg-sz* 0 *di-stopped* 0)
   (dotimes (i 16)
     (setf (aref *hw-gpio* i) 0
           (aref *ipc-reply-q* i) 0
@@ -1069,7 +1079,7 @@ UNVERIFIED against live Hollywood hardware."
      (cond ((or (< out-len 32) (not (ipc-range-ok out-pa 32)))
             +ipc-einval+)
            ((and (di-disc-present-p) (= (di-dma-read 0 out-pa 32) 0))
-            (setq *di-error* +di-err-none+) 1)
+            (setq *di-error* +di-err-none+ *di-stopped* 0) 1)
            (t
             (setq *di-error* +di-err-out-of-range+) 2)))
     (#x71                               ; DVDLowRead (decrypted from open Wii partition)
@@ -1080,7 +1090,7 @@ UNVERIFIED against live Hollywood hardware."
            (cond ((and (> n 0) (not (ipc-range-ok out-pa n)))
                   +ipc-einval+)
                  ((and (<= n out-len) (= (wii-part-dma-read log-off out-pa n) 0))
-                  (setq *di-error* +di-err-none+) 1)
+                  (setq *di-error* +di-err-none+ *di-stopped* 0) 1)
                  (t
                   (setq *di-error* +di-err-out-of-range+) 2)))
          +ipc-einval+))
@@ -1101,8 +1111,14 @@ UNVERIFIED against live Hollywood hardware."
            (dotimes (i 16) (gc-write32 (+ out-pa (* 4 i)) 0))
            (gc-write8 (+ out-pa 55) 1)
            1)))
-    (#x85                               ; DVDLowSetSpinupFlag (no-op; UNVERIFIED)
-     1)
+    (#x85                               ; DVDLowSetSpinupFlag (UNVERIFIED)
+     (if (= in-len 0)
+         1
+         (if (or (< in-len 4) (not (ipc-range-ok in-pa 4)))
+             +ipc-einval+
+             (progn
+               (setq *di-spinup-flag* (gc-read32 in-pa))
+               1))))
     (#x86                               ; DVDLowClearCoverInterrupt
      (setf (aref *di-regs* 1) (logandc2 (aref *di-regs* 1) +di-cvr-int+))
      (di-update-irq)
@@ -1116,7 +1132,12 @@ UNVERIFIED against live Hollywood hardware."
     (#x89                               ; DVDLowResetNotify (no-op; UNVERIFIED)
      1)
     (#x8A                               ; DVDLowReset
-     (setq *di-error* +di-err-none+)
+     (setq *di-error* +di-err-none+
+           *di-stopped* 0
+           *di-audio-cfg-en* 0
+           *di-audio-cfg-sz* 0
+           *di-max-rot* 0
+           *di-dvd-video-en* 0)
      1)
     (#x8C                               ; DVDLowClosePartition
      (wii-close-partition)
@@ -1129,12 +1150,18 @@ UNVERIFIED against live Hollywood hardware."
            (cond ((and (> n 0) (not (ipc-range-ok out-pa n)))
                   +ipc-einval+)
                  ((and (<= n out-len) (= (di-dma-read disc-off out-pa n) 0))
-                  (setq *di-error* +di-err-none+) 1)
+                  (setq *di-error* +di-err-none+ *di-stopped* 0) 1)
                  (t
                   (setq *di-error* +di-err-out-of-range+) 2)))
          +ipc-einval+))
-    (#x8E                               ; DVDLowEnableDVDVideo (no-op; UNVERIFIED)
-     1)
+    (#x8E                               ; DVDLowEnableDVDVideo (UNVERIFIED)
+     (if (= in-len 0)
+         1
+         (if (or (< in-len 4) (not (ipc-range-ok in-pa 4)))
+             +ipc-einval+
+             (progn
+               (setq *di-dvd-video-en* (gc-read32 in-pa))
+               1))))
     (#x95                               ; DVDLowGetStatusRegister
      (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
          +ipc-einval+
@@ -1147,8 +1174,14 @@ UNVERIFIED against live Hollywood hardware."
          (progn
            (gc-write32 out-pa (aref *di-regs* 7))
            1)))
-    (#xA4                               ; DVDLowSetMaximumRotation (no-op)
-     1)
+    (#xA4                               ; DVDLowSetMaximumRotation (UNVERIFIED)
+     (if (= in-len 0)
+         1
+         (if (or (< in-len 4) (not (ipc-range-ok in-pa 4)))
+             +ipc-einval+
+             (progn
+               (setq *di-max-rot* (gc-read32 in-pa))
+               1))))
     (#xAB                               ; DVDLowSeek
      (if (and (di-disc-present-p) (>= in-len 8) (ipc-range-ok in-pa 8)
               (<= (ash (the u64 (gc-read32 (+ in-pa 4))) 2) *di-size*))
@@ -1168,10 +1201,24 @@ UNVERIFIED against live Hollywood hardware."
            (gc-write32 out-pa *di-error*)
            (setq *di-error* +di-err-none+)
            1)))
+    (#xE1                               ; DVDLowRequestAudioStatus (no CDDA on Wii; UNVERIFIED)
+     (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
+         +ipc-einval+
+         (progn
+           (gc-write32 out-pa 0)
+           1)))
     (#xE3                               ; DVDLowStopMotor
+     (setq *di-stopped* 1)
      1)
-    (#xE4                               ; DVDLowAudioBufferConfig (no-op; UNVERIFIED)
-     1)
+    (#xE4                               ; DVDLowAudioBufferConfig (UNVERIFIED)
+     (if (= in-len 0)
+         1
+         (if (or (< in-len 12) (not (ipc-range-ok in-pa 12)))
+             +ipc-einval+
+             (progn
+               (setq *di-audio-cfg-en* (gc-read32 (+ in-pa 4))
+                     *di-audio-cfg-sz* (gc-read32 (+ in-pa 8)))
+               1))))
     (t
      (when (= (logand *ios-said* 2) 0)
        (setq *ios-said* (logior *ios-said* 2))

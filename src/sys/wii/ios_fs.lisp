@@ -34,6 +34,7 @@
 (defconstant +nand-kind-free+ 0)
 (defconstant +nand-kind-dir+ 1)
 (defconstant +nand-kind-file+ 2)
+(defconstant +nand-total-blocks+ 4160)   ; synthetic 65 MiB NAND capacity in 16 KiB blocks
 
 (declaim (type (simple-array u8 (32)) *nand-kind* *nand-attr*
                *nand-owner-perm* *nand-group-perm* *nand-other-perm*)
@@ -642,6 +643,18 @@
         (setq cnt (+ cnt 1))))
     cnt))
 
+(defun ios-fs-used-blocks ()
+  "total 16 KiB NAND blocks occupied by active virtual NAND files"
+  (let ((blks 0))
+    (declare (type u32 blks))
+    (dotimes (i +nand-max-entries+)
+      (when (= (aref *nand-kind* i) +nand-kind-file+)
+        (let ((sz (aref *nand-size* i)))
+          (declare (type u32 sz))
+          (when (> sz 0)
+            (setq blks (+ blks (ash (+ sz #x3FFF) -14)))))))
+    blks))
+
 (defun ios-fs-create-entry (kind in-pa in-len)
   "create a directory or file from 76-byte FSAttr struct at IN-PA"
   (declare (type u8 kind) (type u32 in-pa in-len))
@@ -681,11 +694,13 @@
      0)
     ((= ioctl #x02)                     ; ISFS_GETSTATS
      (if (and (>= out-len 28) (ipc-range-ok out-pa 28))
-         (let ((used (ios-fs-used-inodes)))
-           (declare (type u32 used))
+         (let* ((used (ios-fs-used-inodes))
+                (ublk (ios-fs-used-blocks))
+                (fblk (if (< ublk +nand-total-blocks+) (- +nand-total-blocks+ ublk) 0)))
+           (declare (type u32 used ublk fblk))
            (gc-write32 out-pa #x4000)   ; block size (16 KiB)
-           (gc-write32 (+ out-pa 4) 4096) ; free blocks
-           (gc-write32 (+ out-pa 8) 64) ; used blocks
+           (gc-write32 (+ out-pa 4) fblk) ; free blocks
+           (gc-write32 (+ out-pa 8) ublk) ; used blocks
            (gc-write32 (+ out-pa 12) 0) ; bad blocks
            (gc-write32 (+ out-pa 16) 0) ; reserved blocks
            (gc-write32 (+ out-pa 20) (- +nand-max-entries+ used))
@@ -812,6 +827,20 @@
                                    0)))))))))))
     ((= ioctl #x09)                     ; ISFS_CREATEFILE
      (ios-fs-create-entry +nand-kind-file+ in-pa in-len))
+    ((= ioctl #x0A)                     ; ISFS_SETFILEVERCTRL (UNVERIFIED live)
+     (if (or (< in-len 74) (not (ipc-range-ok in-pa 74)))
+         +fs-einval+
+         (let ((plen (nand-load-path-a (+ in-pa 6))))
+           (declare (type u32 plen))
+           (if (or (= plen 0) (/= (aref *nand-path-a* 0) 47))
+               +fs-einval+
+               (let ((slot (nand-find-a)))
+                 (declare (type u32 slot))
+                 (if (= slot #xFFFFFFFF)
+                     +fs-enoent+
+                     (progn
+                       (setf (aref *nand-attr* slot) (gc-read8 (+ in-pa 73)))
+                       0)))))))
     ((= ioctl #x0D)                     ; ISFS_SHUTDOWN
      0)
     (t +fs-einval+)))
