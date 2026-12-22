@@ -1,0 +1,10 @@
+ios-boot: marker B0070259 rst FFFFFFFF ahb 00000000->FFFFFFFF
+round1-open: cmd 1 tag 44490001 fd 5 result 5 reply 00006000
+round2-ioctl: cmd 6 fd 5 ioctl 70 off 0 len 64 dst 00006200 result 64 disr 0000001A irq 40000004/40000008
+round2-disc: 52564C30 30310000 00000000 00000259 magic 5D1C9EA3 tail 5749490F
+round2-sha1: 20FC2C34 42B71664 C821AB6B 3F721B67 F04B425D mbox 20FC2C34
+round3-close: cmd 2 fd 5 result 0 reply 00006080 fd-open 0
+gx-vi: cp 0000000C tfbl 00100000 dcr 00000005 xfb-addr 00100000 pe-set 0000000F token 00000259 pe-clr 00000003 pi-pe 00000600 efb FF2080E0 xfb 6FB86F4F
+ipc-summary: rounds 3 open 1 ioctl 1 close 1 last 2 verify 600D0259 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
