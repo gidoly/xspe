@@ -24,7 +24,7 @@
    #:lle-poll-gpu-irq #:*gpu-irq-latch*
    #:card-reset #:card-load-rom #:card-eject #:card-set-chip-id
    #:*card-rom* #:*card-rom-len* #:*card-inserted* #:*card-chip-id* #:*card-is-ctr*
-   #:mic-push-sample #:cam-push-word
+   #:mic-push-sample #:cam-push-word #:ir-push-rx-byte
    #:i2c-gyro-set-raw #:i2c-accel-set-raw #:i2c-cstick-set
    #:*codec-touch-x* #:*codec-touch-y* #:*codec-touch-down*
    #:*codec-cpad-x* #:*codec-cpad-y* #:gpio-set-input

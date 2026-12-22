@@ -74,13 +74,17 @@
 
 ;;; ---- ARM11 MPCore Private Region (#x17E00000..#x17E01FFF) via :dev.irq.gic --------------
 
-(declaim (type u32 *scu-ctrl* *scu-pwr*)
+(declaim (type u32 *scu-ctrl* *scu-pwr* *scu-filt-start* *scu-filt-end* *scu-sac* *scu-snsac*)
          (type (simple-array u32 (2))
                *priv-load* *priv-cnt* *priv-ctl* *priv-isr* *priv-sub*
                *wdt-load* *wdt-cnt* *wdt-ctl* *wdt-isr* *wdt-rst* *wdt-sub*)
          (type (simple-array u8 (2)) *wdt-dis-step* *priv-expired* *wdt-expired*))
-(defparameter *scu-ctrl*     0)
-(defparameter *scu-pwr*      0)
+(defparameter *scu-ctrl*       0)
+(defparameter *scu-pwr*        0)
+(defparameter *scu-filt-start* 0)
+(defparameter *scu-filt-end*   0)
+(defparameter *scu-sac*        0)
+(defparameter *scu-snsac*      0)
 (defparameter *priv-load*    (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *priv-cnt*     (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *priv-ctl*     (make-array 2 :element-type 'u32 :initial-element 0))
@@ -240,6 +244,7 @@
 (defun irq-reset ()
   (setq *irq9-ie* 0 *irq9-if* 0
         *scu-ctrl* 0 *scu-pwr* 0
+        *scu-filt-start* 0 *scu-filt-end* 0 *scu-sac* 0 *scu-snsac* 0
         *ctr-l2c-ctrl* 0 *ctr-l2c-aux* #x02020000
         *ctr-l2c-tag-lat* 0 *ctr-l2c-data-lat* 0
         *ctr-l2c-ev-ctrl* 0 *ctr-l2c-ev-cfg0* 0 *ctr-l2c-ev-cfg1* 0
@@ -348,6 +353,10 @@
                      (#x00 *scu-ctrl*)
                      (#x04 #x00000001)
                      (#x08 *scu-pwr*)
+                     (#x40 *scu-filt-start*)
+                     (#x44 *scu-filt-end*)
+                     (#x50 *scu-sac*)
+                     (#x54 *scu-snsac*)
                      (t 0))))
          (declare (type u32 reg shift raw))
          (logand (ash raw (- shift)) wmask)))
@@ -413,7 +422,27 @@
               (declare (type u32 pmask))
               (setq *scu-pwr* (logior (logandc2 *scu-pwr* lmask)
                                       (logand wval pmask)))))
-           ((= reg #x0C) nil))))
+           ((= reg #x0C) nil)
+           ((= reg #x40)
+            (let ((cmask (logand lmask #xFFF00000)))
+              (declare (type u32 cmask))
+              (setq *scu-filt-start* (logior (logandc2 *scu-filt-start* cmask)
+                                             (logand wval cmask)))))
+           ((= reg #x44)
+            (let ((cmask (logand lmask #xFFF00000)))
+              (declare (type u32 cmask))
+              (setq *scu-filt-end* (logior (logandc2 *scu-filt-end* cmask)
+                                           (logand wval cmask)))))
+           ((= reg #x50)
+            (let ((cmask (logand lmask #x0000000F)))
+              (declare (type u32 cmask))
+              (setq *scu-sac* (logior (logandc2 *scu-sac* cmask)
+                                      (logand wval cmask)))))
+           ((= reg #x54)
+            (let ((cmask (logand lmask #x00000FFF)))
+              (declare (type u32 cmask))
+              (setq *scu-snsac* (logior (logandc2 *scu-snsac* cmask)
+                                        (logand wval cmask))))))))
       ((and (>= off #x100) (< off #x200))
        (gic-cpu-write *gic* core 0 (- off #x100) wval lmask)
        (gic-sync-arm11))

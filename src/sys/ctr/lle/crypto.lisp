@@ -204,10 +204,16 @@
                     (fin-p  (and (/= (logand smask 2) 0) (logbitp 1 wval))))
                (declare (type u32 nv) (type u8 mode))
                (when init-p
-                 (sha-init-eng eng mode))
+                 (sha-init-eng eng mode)
+                 (when (= eng 0) (lle-irq11 #x44 0)))
                (setf (aref *sha-cnt* eng) (logandc2 nv 3))
+               (when (and (= eng 0) (not (logbitp 2 (aref *sha-cnt* 0))))
+                 (lle-irq11 #x44 0))
                (when fin-p
-                 (sha-finalize-eng eng mode))
+                 (sha-finalize-eng eng mode)
+                 ;; ARM11 SHA GIC SPI #x44 on finalize when IRQ_EN (bit 2) set (UNVERIFIED live bit/edge).
+                 (when (and (= eng 0) (logbitp 2 (aref *sha-cnt* 0)))
+                   (lle-irq11 #x44 1)))
                (when (and (= eng 1) init-p)
                  (ndma-pump))))
             ((= reg #x04)
@@ -1070,8 +1076,9 @@
                      (unless (logbitp 0 nv)
                        (setf (aref *rsa-slot-exp-pos* slot) 0
                              (aref *rsa-slot-exp-len* slot) 0)))))
-               (setf (aref *rsa-slots* idx)
-                     (logior (logandc2 (aref *rsa-slots* idx) smask) wval))))))
+               (when (= (rsa-slot-protected-p (ash idx -1)) 0)
+                 (setf (aref *rsa-slots* idx)
+                       (logior (logandc2 (aref *rsa-slots* idx) smask) wval)))))))
       ((and (>= reg #x400) (< reg #x500))
        (let ((slot (rsa-active-slot)))
          (declare (type u8 slot))
@@ -1095,6 +1102,7 @@
           (aref *sha-blkcnt* i) 0
           (aref *sha-len* i) 0
           (aref *sha-pos* i) 0))
+  (lle-irq11 #x44 0)
   (dotimes (i 80) (setf (aref *sha1-w* i) 0))
   (setq *aes-cnt* 0 *aes-blkcnt* 0
         *aes-mac-blkcnt* 0 *aes-ccm-aad-rem* 0 *aes-ccm-pay-rem* 0 *aes-ccm-ctr* 0

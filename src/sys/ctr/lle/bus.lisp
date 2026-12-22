@@ -216,13 +216,17 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
                (priv (if (/= (logand (arm-cpsr cpu) #x1F) #x10) 1 0))
                (n (logand ttbcr 7))
                (use-ttbr0 (or (= n 0) (= (ash va (- n 32)) 0)))
-               (ttbr (if use-ttbr0
-                         (logand (aref (arm-cp15 cpu) +cp15-ttbr0+)
-                                 (wrap 32 (lognot (- (ash 1 (- 14 n)) 1))))
-                         (logand (aref (arm-cp15 cpu) +cp15-ttbr1+) #xFFFFC000)))
-               (l1-pa (logior ttbr (ash (ldb (byte 12 20) va) 2)))
-               (l1-flat (lle-paddr->flat 0 l1-pa 0)))
-          (declare (type u32 ttbcr dacr n ttbr l1-pa) (type u8 priv) (type s64 l1-flat))
+               (pd-fault (if use-ttbr0 (logbitp 4 ttbcr) (logbitp 5 ttbcr))))
+          (declare (type u32 ttbcr dacr n) (type u8 priv))
+          (when pd-fault
+            (return-from lle-va->pa11 (lle-vmsa-fault cpu va write-p 0 #x5)))
+          (let* ((ttbr (if use-ttbr0
+                           (logand (aref (arm-cp15 cpu) +cp15-ttbr0+)
+                                   (wrap 32 (lognot (- (ash 1 (- 14 n)) 1))))
+                           (logand (aref (arm-cp15 cpu) +cp15-ttbr1+) #xFFFFC000)))
+                 (l1-pa (logior ttbr (ash (ldb (byte 12 20) va) 2)))
+                 (l1-flat (lle-paddr->flat 0 l1-pa 0)))
+            (declare (type u32 ttbr l1-pa) (type s64 l1-flat))
           (if (< l1-flat 0)
               (lle-vmsa-fault cpu va write-p 0 #x5)
               (let* ((l1 (mem-read 32 (wrap 32 l1-flat) :le))
@@ -277,7 +281,7 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
                                     (logior (logand l2 #xFFFF0000) (logand va #x0000FFFF)))
                                    (t
                                     (logior (logand l2 #xFFFFF000) (logand va #x00000FFF))))))))))
-                  (t (lle-vmsa-fault cpu va write-p 0 #x5)))))))))
+                  (t (lle-vmsa-fault cpu va write-p 0 #x5))))))))))
 
 (defun lle-read8 (arm9-p addr)
   (declare (type u8 arm9-p) (type u32 addr))
