@@ -144,6 +144,12 @@
     (chk "irq-mark" (s2650-read8 #x0311) #x77)
     (chk "post-irq" (s2650-reg-read cpu 2) #x99))
 
+  ;; 3. core:definsn decoder sanity (LODI,0=#x04, HALT=#x40, illegal=#x90)
+  (chk "dec-lodi" (if (>= (s2650-decode #x04) 0) 1 0) 1)
+  (chk "dec-halt" (if (>= (s2650-decode #x40) 0) 1 0) 1)
+  (chk "dec-diff" (if (/= (s2650-decode #x04) (s2650-decode #x40)) 1 0) 1)
+  (chk "dec-ill" (if (= (s2650-decode #x90) -1) 1 0) 1)
+
   (format t "s2650_sem: ~D failures~%" *fails*)
   (when (> *fails* 0) (error "s2650_sem failed")))
 
