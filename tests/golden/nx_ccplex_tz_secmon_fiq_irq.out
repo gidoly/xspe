@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok NS view hides Grp0 ctlr/igroupr/prio and ignores Grp0 pend/disable
+ok SMC #0 enters Secure EL3 (EC=0x17), returns x1^x2, preserves x19 and EL1
+ok Grp0 Secure FIQ 40 preempts NS EL1h with PSTATE.F=1 (RPR 0x20 -> 0xFF)
+ok Grp0 Secure FIQ 40 preempts active NS Grp1 IRQ 41 and restores RPR
+ok Grp0 Secure FIQ 40 preempts NS EL0t (SPSR_EL3.M=0) and ack order is 40,41,40,40
+ok no unmapped SoC accesses
+nx_ccplex_tz_secmon_fiq_irq: all passed
+[exit 0]
