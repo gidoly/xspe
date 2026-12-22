@@ -145,6 +145,9 @@
                          (when (and (< el 2) (= (scr-ns) 1) (= (bit-at (sreg cnthctl-el2) 1) 0)) (sr-trap 2 ,read))))
       (:el0-cntv (el0-ctl 'cntkctl-el1 8))
       (:el0-pmu (el0-ctl 'pmuserenr-el0 0))
+      (:el0-pmccntr (if read
+                        '(when (and (= el 0) (= (logand (sreg pmuserenr-el0) 5) 0)) (sr-trap 0 t))
+                        (el0-ctl 'pmuserenr-el0 0)))
       (:el0-pmuserenr (if read nil '(when (= el 0) (raise :illegal))))
       (:cntps `(cond ((or (= el 0) (= el 2) (and (= el 1) (= (scr-ns) 1))) (raise :illegal))
                      ((and (= el 1) (= (bit-at (sreg scr-el3) 11) 0)) (sr-trap 3 ,read))))
@@ -207,6 +210,8 @@
       ((:pmint-set :pmint-clr) '(a64-pmint cpu))
       ((:pmcnt-set :pmcnt-clr) '(a64-pmcnten cpu))
       ((:pmovs-set :pmovs-clr) '(a64-pmovs cpu))
+      (:pmcr '(sreg pmcr-el0))
+      (:pmccntr '(a64-pmccntr cpu))
       (t (error "sr-read-form: ~S" entry)))))
 
 ;; MSR's write of V to the register ENTRY
@@ -255,6 +260,12 @@
       (:pmcnt-clr '(setf (a64-pmcnten cpu) (logand (a64-pmcnten cpu) (wrap 32 (lognot v)))))
       (:pmovs-set '(setf (a64-pmovs cpu) (logior (a64-pmovs cpu) (wrap 32 v))))
       (:pmovs-clr '(setf (a64-pmovs cpu) (logand (a64-pmovs cpu) (wrap 32 (lognot v)))))
+      ;; PMCR_EL0 (ARMv8.0-A / Cortex-A57): IMP/IDCODE/N (#x41013000) RO; P(1)/C(2) WO (RAZ);
+      ;; E(0), D(3), X(4), DP(5), LC(6) (#x79) RW. Writing C=1 resets PMCCNTR_EL0. *(unverified)*
+      (:pmcr '(progn (setf (sreg pmcr-el0) (logior #x41013000 (logand v #x79)))
+                     (when (= (bit-at v 2) 1)
+                       (setf (a64-pmccntr cpu) 0 (a64-pmccntr-div cpu) 0))))
+      (:pmccntr '(setf (a64-pmccntr cpu) v))
       (:ignore nil)
       (t (error "sr-write-form: ~S" entry)))))
 

@@ -1,0 +1,9 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok PMCR_EL0 reset, RO/WO mask, and C bit clears WO
+ok PMCCNTR_EL0 advances when enabled and halts on PMCNTENCLR
+ok PMUSERENR_EL0 traps (0->EC=18, CR=1->PMCCNTR ok/PMCR trap, EN=1->ok)
+ok TPIDRRO_EL0/TPIDR_EL0/TPIDR_EL1/CONTEXTIDR_EL1 isolation & traps
+ok fault count, done, unmapped == 0
+nx_ccplex_pmu_tpidr_contextidr: all passed
+[exit 0]

@@ -152,7 +152,7 @@
       ;; the PMU, as state (no events counted)
       (pmintenset-el1 (3 0 9 14 1) :el1 :pmint-set)
       (pmintenclr-el1 (3 0 9 14 2) :el1 :pmint-clr)
-      (pmcr-el0 (3 3 9 12 0) :el0-pmu :store :reset #x41013000)
+      (pmcr-el0 (3 3 9 12 0) :el0-pmu :pmcr :reset #x41013000)
       (pmcntenset-el0 (3 3 9 12 1) :el0-pmu :pmcnt-set)
       (pmcntenclr-el0 (3 3 9 12 2) :el0-pmu :pmcnt-clr)
       (pmovsclr-el0 (3 3 9 12 3) :el0-pmu :pmovs-clr)
@@ -160,7 +160,7 @@
       (pmselr-el0 (3 3 9 12 5) :el0-pmu)
       (pmceid0-el0 (3 3 9 12 6) :el0-pmu :const :ro t)
       (pmceid1-el0 (3 3 9 12 7) :el0-pmu :const :ro t)
-      (pmccntr-el0 (3 3 9 13 0) :el0-pmu)
+      (pmccntr-el0 (3 3 9 13 0) :el0-pmccntr :pmccntr)
       (pmxevtyper-el0 (3 3 9 13 1) :el0-pmu)
       (pmxevcntr-el0 (3 3 9 13 2) :el0-pmu)
       (pmuserenr-el0 (3 3 9 14 0) :el0-pmuserenr)
@@ -256,7 +256,7 @@
   (defun sr-prop (entry key) (getf (if (sr-has-kind entry) (cddddr entry) (cdddr entry)) key))
   ;; a register with a slot of A64-SR: :store, and a timer's CTL (its ENABLE and
   ;; IMASK; ISTATUS computed when read)
-  (defun sr-stored (entry) (member (sr-kind entry) '(:store :ctl-p :ctl-v :ctl-hp :ctl-ps :rmr)))
+  (defun sr-stored (entry) (member (sr-kind entry) '(:store :ctl-p :ctl-v :ctl-hp :ctl-ps :rmr :pmcr)))
 
   (defun sr-const-name (entry) (intern (format nil "+SR-~A+" (symbol-name (car entry))) :isa.a64))
 

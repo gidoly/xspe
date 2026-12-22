@@ -437,7 +437,8 @@
     (setf (a64-pstate cpu) #x3CD (a64-nzcv cpu) 0)
     (setf (a64-pc cpu) (a64-rvbar cpu) (a64-npc cpu) (a64-rvbar cpu))
     (setf (a64-exc cpu) 0 (a64-wait cpu) 0 (a64-event cpu) 0 (a64-excl-on cpu) 0 (a64-unpriv cpu) 0
-          (a64-warm-req cpu) 0 (a64-refused cpu) 0 (a64-claim cpu) 0 (a64-pmcnten cpu) 0 (a64-pmovs cpu) 0 (a64-pmint cpu) 0)
+          (a64-warm-req cpu) 0 (a64-refused cpu) 0 (a64-claim cpu) 0 (a64-pmcnten cpu) 0 (a64-pmovs cpu) 0 (a64-pmint cpu) 0
+          (a64-pmccntr cpu) 0 (a64-pmccntr-div cpu) 0)
     (a64-tlb-flush cpu)
     nil))
 

@@ -86,7 +86,9 @@
       (claim 0 :type (unsigned-byte 8))
       (pmcnten 0 :type (unsigned-byte 32))
       (pmovs 0 :type (unsigned-byte 32))
-      (pmint 0 :type (unsigned-byte 32)))))
+      (pmint 0 :type (unsigned-byte 32))
+      (pmccntr 0 :type (unsigned-byte 64))
+      (pmccntr-div 0 :type (unsigned-byte 6)))))
 
 ;; SVE's predicate registers (sve.lisp): P0-P15 and FFR, VL/8 bits each, one bit a vector byte (the
 ;; 128-bit vector length described is 16)
