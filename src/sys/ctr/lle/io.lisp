@@ -528,10 +528,13 @@
                             *ntr-romctrl* base)
                       (when (logbitp 14 *ntr-auxspicnt*)
                         (lle-irq9 23))))))
-             ;; Non-start write preserves read-only DRQ bit 23 while a transfer is active (UNVERIFIED live HW).
+             ;; Non-start write preserves read-only DRQ bit 23 while a transfer or absent-card Chip-ID is active (UNVERIFIED live HW).
              (setq *ntr-romctrl*
                    (logior (logandc2 nv #x80800000)
-                           (if (> *ntr-xfer-rem* 0) #x00800000 0))))))
+                           (if (or (> *ntr-xfer-rem* 0)
+                                   (and (= *card-inserted* 0) (logbitp 23 *ntr-romctrl*)))
+                               #x00800000
+                               0))))))
       (#x08 (setq *ntr-cmd-lo* (card-lane-write *ntr-cmd-lo* r val width)))
       (#x0C (setq *ntr-cmd-hi* (card-lane-write *ntr-cmd-hi* r val width)))))
   nil)
@@ -2468,8 +2471,10 @@
               (if (> *lle-y2r-rgb-n* 0)
                   (let ((v (aref *lle-y2r-rgb-fifo* *lle-y2r-rgb-r*)))
                     (declare (type u32 v))
-                    (setq *lle-y2r-rgb-r* (logand (+ *lle-y2r-rgb-r* 1) 63)
-                          *lle-y2r-rgb-n* (- *lle-y2r-rgb-n* 1))
+                    ;; Pop 32-bit Y2R RGB FIFO word only when reading byte 3 (matches cam-read/pdc-read; UNVERIFIED sub-word HW).
+                    (when (>= (+ (logand r 3) width) 4)
+                      (setq *lle-y2r-rgb-r* (logand (+ *lle-y2r-rgb-r* 1) 63)
+                            *lle-y2r-rgb-n* (- *lle-y2r-rgb-n* 1)))
                     v)
                   0))
              (t 0))))
