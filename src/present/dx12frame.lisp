@@ -108,24 +108,26 @@
         (pr-dyn-rt-valid p) 0)
   nil)
 
-(defmacro +present-cbufcache-cap+ () 64)
-(defmacro +present-cbufcache-mask+ () 63)
+(defmacro +present-cbufcache-cap+ () 512)
+(defmacro +present-cbufcache-mask+ () 511)
 
 (defstruct (present-cbufcache (:conc-name pcb-))
   (uploads 0 :type u32)
   (last-upload 0 :type u32)
   (draw-serial 0 :type u32)
   (active 0 :type u32)
-  (valid (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (64)))
-  (address (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (64)))
-  (bytes (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (64)))
-  (offset (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (64)))
-  (staged-draw (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (64)))
+  (min-addr #xFFFFFFFFFFFFFFFF :type u64)
+  (max-addr 0 :type u64)
+  (valid (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (512)))
+  (address (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (512)))
+  (bytes (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (512)))
+  (offset (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (512)))
+  (staged-draw (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (512)))
   (bound-cmd 0 :type u64)
   (bound-valid (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (32)))
@@ -154,7 +156,9 @@
     (when (> (pcb-active cc) 0)
       (dotimes (i (+present-cbufcache-cap+))
         (setf (aref (pcb-valid cc) i) 0))
-      (setf (pcb-active cc) 0)))
+      (setf (pcb-active cc) 0))
+    (setf (pcb-min-addr cc) #xFFFFFFFFFFFFFFFF
+          (pcb-max-addr cc) 0))
   (present-cbuf-reset-bound)
   nil)
 
@@ -167,6 +171,9 @@
                      #xFFFFFFFFFFFFFFFF
                      (+ address bytes))))
         (declare (type u64 end))
+        (when (or (<= end (pcb-min-addr cc))
+                  (>= address (pcb-max-addr cc)))
+          (return-from present-cbuf-invalidate-range nil))
         (dotimes (i (+present-cbufcache-cap+))
           (when (= (aref (pcb-valid cc) i) 1)
             (let* ((ea (aref (pcb-address cc) i))
@@ -178,7 +185,10 @@
               (when (and (< ea end) (< address ee))
                 (setf (aref (pcb-valid cc) i) 0
                       (pcb-active cc) (- (pcb-active cc) 1)
-                      (pcb-invalidated cc) (+ (pcb-invalidated cc) 1)))))))))
+                      (pcb-invalidated cc) (+ (pcb-invalidated cc) 1))))))
+        (when (= (pcb-active cc) 0)
+          (setf (pcb-min-addr cc) #xFFFFFFFFFFFFFFFF
+                (pcb-max-addr cc) 0)))))
   nil)
 
 (defun present-reset (p)
@@ -773,6 +783,14 @@
         (setq *present-zero-cbv* off *present-zero-serial* serial)))
     *present-zero-cbv*))
 
+(defun present-cbuf-slot (address bytes)
+  "hash slot in [0, 512) for guest constant-buffer range (ADDRESS, BYTES)"
+  (declare (type u64 address) (type u32 bytes))
+  (logand (logxor (wrap 32 (ash address -6))
+                  (wrap 32 (ash address -18))
+                  bytes)
+          (+present-cbufcache-mask+)))
+
 (defun present-cbuf-stage (p addr csz)
   "Stage CSZ bytes of constant buffer at ADDR (256-byte aligned, tail zeroed) or reuse cached offset in *PRESENT-CBUFCACHE*
    -> upload offset, #xFFFFFFFE when PRESENT-GUEST-PUT refuses, or #xFFFFFFFF when upload space is full."
@@ -786,7 +804,7 @@
       (present-cbuf-invalidate)
       (setf (pcb-uploads cc) up-gen
             (pcb-last-upload cc) cur-up))
-    (let ((base (present-stage-slot addr csz))
+    (let ((base (present-cbuf-slot addr csz))
           (free #xFFFFFFFF))
       (declare (type u32 base free))
       (when (> (pcb-active cc) 0)
@@ -811,10 +829,13 @@
           (return-from present-cbuf-stage #xFFFFFFFF))
         (when (= (present-guest-put off addr csz) 0)
           (return-from present-cbuf-stage #xFFFFFFFE))
-        (loop for k from (logand csz (lognot 3)) below aligned by 4
-              do (present-put32 (wrap 32 (+ off k)) 0))
-        (let ((slot (if (= free #xFFFFFFFF) base free)))
-          (declare (type u32 slot))
+        (when (< csz aligned)
+          (present-zero (wrap 32 (+ off csz)) (- aligned csz)))
+        (let ((slot (if (= free #xFFFFFFFF) base free))
+              (end (if (> (the u64 csz) (- #xFFFFFFFFFFFFFFFF addr))
+                       #xFFFFFFFFFFFFFFFF
+                       (+ addr (the u64 csz)))))
+          (declare (type u32 slot) (type u64 end))
           (when (= (aref (pcb-valid cc) slot) 0)
             (setf (pcb-active cc) (+ (pcb-active cc) 1)))
           (setf (aref (pcb-valid cc) slot) 1
@@ -822,6 +843,8 @@
                 (aref (pcb-bytes cc) slot) csz
                 (aref (pcb-offset cc) slot) off
                 (aref (pcb-staged-draw cc) slot) dser
+                (pcb-min-addr cc) (min (pcb-min-addr cc) addr)
+                (pcb-max-addr cc) (max (pcb-max-addr cc) end)
                 (pcb-last-upload cc) (pr-upload p))
           off)))))
 
@@ -1158,6 +1181,7 @@
 (defun present-invalidate-targets (gva bytes)
   "drop SRVs, free host images, and clear cached DX12 render targets overlapping [GVA, GVA + BYTES)"
   (declare (type u64 gva bytes))
+  (present-cmd-lock)
   (let ((rc *rtcache*))
     (do-rtcache-overlapping (i gva bytes)
       (let ((img (aref (rtc-image rc) i)))
@@ -1165,6 +1189,7 @@
         (present-srvs-drop img)
         (host-dx12p-image-free img)
         (rtcache-clear-slot rc i))))
+  (present-cmd-unlock)
   nil)
 
 (defun present-dx12-build-gfx-root-sig (p cb-banks tex-units)

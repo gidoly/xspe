@@ -328,12 +328,12 @@
 
 (defmacro present-dx12gfx-tex-cache-upload (p gva code w h d layers levels layout key pitch size
                                             upload-d host-dxf dim-kind has-st hash-form prep-form on-refuse
-                                            &optional (s 'present:*dx12gfx*))
+                                            &optional (s 'present:*dx12gfx*) (job-gen 0))
   "Look up/evict/recheck texcache entry, upload on miss via PREP-FORM + present-texture-upload -> (values img made)."
   (let ((iv (gensym "I")) (sg (gensym "SG")) (sz (gensym "SZ")))
     `(let* ((,sz ,size)
             (,iv (present:texcache-find ,gva ,code ,w ,h ,d ,levels ,layout ,key ,pitch ,sz))
-            (,sg (present:texcache-sync-gen (present:pr-uploads ,p) (present:dgx-sync-gen ,s) 0)))
+            (,sg (present:texcache-sync-gen (core:wrap 32 (present:pr-frames ,p)) (present:dgx-sync-gen ,s) ,job-gen)))
        (declare (type (unsigned-byte 32) ,iv) (type (unsigned-byte 64) ,sg ,sz))
        (unless (= present:*texcache-evicted* 0)
          (present:present-srvs-drop present:*texcache-evicted*)

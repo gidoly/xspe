@@ -25,6 +25,8 @@ ok dx12 cbuf draw 2 zero upload growth
 ok dx12 cbuf draw 2 zero copies
 ok dx12 cbuf draw 2 continuation hits = 3
 ok dx12 cbuf draw 2 root binds skipped = 3
+ok dx12 cbufcache cap = 512
+ok dx12 cbuf out-of-bounds invalidated = 0
 ok dx12 cbuf surgical invalidated = 1
 ok dx12 cbuf vs bind draw 3
 ok dx12 cbuf draw 3 copied only invalidated bank (1)
@@ -61,5 +63,11 @@ ok dx12 null-pso never calls SetPipelineState
 ok dx12 null-pso never calls DrawInstanced
 ok dx12 null-pso increments skipped counter
 ok dx12 null-pso does not increment draws
+ok dx12 >64 srv ring evicted 32
+ok dx12 >64 srv ring reused 31 numeric ids
+ok dx12 >64 srv ring produced 96 distinct gen keys
+ok dx12 invalidate-targets freed image under lock
+ok dx12 invalidate-targets balanced lock depth
+ok dx12 texcache-sync-gen mixes job-gen
 PASS: dx12_opt_parity
 [exit 0]

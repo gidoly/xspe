@@ -113,7 +113,11 @@
         (check "dx12 cbuf draw 2 zero copies" *dx12-test-put-calls* (+ puts-before 2))
         (check "dx12 cbuf draw 2 continuation hits = 3" (pcb-hits *present-cbufcache*) 3)
         (check "dx12 cbuf draw 2 root binds skipped = 3" (pcb-bind-skipped *present-cbufcache*) 3))
-      ;; Surgical invalidation of bank 1 (#x501000) only
+      ;; Bounding-box out-of-range invalidations leave cache untouched; surgical invalidation of bank 1 (#x501000) only
+      (check "dx12 cbufcache cap = 512" (+present-cbufcache-cap+) 512)
+      (present-cbuf-invalidate-range #x1000 64)
+      (present-cbuf-invalidate-range #x900000 64)
+      (check "dx12 cbuf out-of-bounds invalidated = 0" (pcb-invalidated *present-cbufcache*) 0)
       (present-cbuf-invalidate-range #x501040 16)
       (check "dx12 cbuf surgical invalidated = 1" (pcb-invalidated *present-cbufcache*) 1)
       (setf (pr-draws p) (+ (pr-draws p) 1))
@@ -245,6 +249,81 @@
       (check "dx12 null-pso never calls DrawInstanced" draw-calls 0)
       (check "dx12 null-pso increments skipped counter" (> (pr-skipped p) skips-before) t)
       (check "dx12 null-pso does not increment draws" (pr-draws p) draws-before))
+
+    ;; 6. >64 recycled SRV views in one frame get distinct (id, gen) keys + locked invalidate-targets + job-gen sync
+    (let ((orig-srv-make (symbol-function 'host-dx12p-srv-make))
+          (orig-srv-free (symbol-function 'host-dx12p-srv-free))
+          (srv-used (make-array 65 :initial-element 0))
+          (srv-gen (make-array 65 :initial-element 0))
+          (frees 0)
+          (seen-ids (make-hash-table :test #'eql))
+          (seen-keys (make-hash-table :test #'eql))
+          (reused-ids 0))
+      (present-units-reset)
+      (unwind-protect
+           (progn
+             (setf (symbol-function 'host-dx12p-srv-make)
+                   (lambda (image format view-type mapping levels)
+                     (declare (ignore image format view-type mapping levels))
+                     (let ((slot (dotimes (s 65 nil)
+                                   (when (= (aref srv-used s) 0) (return s)))))
+                       (if slot
+                           (progn
+                             (setf (aref srv-used slot) 1
+                                   (aref srv-gen slot) (+ (aref srv-gen slot) 1))
+                             (+ 4097 slot))
+                           0)))
+                   (symbol-function 'host-dx12p-srv-free)
+                   (lambda (srv-id)
+                     (incf frees)
+                     (let ((slot (- srv-id 4097)))
+                       (when (and (>= slot 0) (< slot 65))
+                         (setf (aref srv-used slot) 0
+                               (aref srv-gen slot) (+ (aref srv-gen slot) 1))))
+                     nil))
+             (dotimes (i 96)
+               (let* ((id (present-srv (+ 1 i) 28 0 0 1))
+                      (slot (- id 4097))
+                      (key (logior (ash (aref srv-gen slot) 32) id)))
+                 (when (gethash id seen-ids)
+                   (incf reused-ids))
+                 (setf (gethash id seen-ids) t
+                       (gethash key seen-keys) t))))
+        (setf (symbol-function 'host-dx12p-srv-make) orig-srv-make
+              (symbol-function 'host-dx12p-srv-free) orig-srv-free)
+        (present-units-reset))
+      (check "dx12 >64 srv ring evicted 32" frees 32)
+      (check "dx12 >64 srv ring reused 31 numeric ids" reused-ids 31)
+      (check "dx12 >64 srv ring produced 96 distinct gen keys" (hash-table-count seen-keys) 96))
+
+    (let ((orig-lock (symbol-function 'host-dx12-cmd-lock))
+          (orig-unlock (symbol-function 'host-dx12-cmd-unlock))
+          (orig-free (symbol-function 'host-dx12p-image-free))
+          (lock-depth 0)
+          (freed-under-lock 0))
+      (rtcache-reset)
+      (rtcache-record-of *rtcache* 0 77 1 #x900000 32 32 28 0 0 128 0 4096 0)
+      (unwind-protect
+           (progn
+             (setf (symbol-function 'host-dx12-cmd-lock)
+                   (lambda () (incf lock-depth) nil)
+                   (symbol-function 'host-dx12-cmd-unlock)
+                   (lambda () (decf lock-depth) nil)
+                   (symbol-function 'host-dx12p-image-free)
+                   (lambda (img)
+                     (when (and (= img 77) (> lock-depth 0))
+                       (incf freed-under-lock))
+                     nil))
+             (present-invalidate-targets #x900000 4096))
+        (setf (symbol-function 'host-dx12-cmd-lock) orig-lock
+              (symbol-function 'host-dx12-cmd-unlock) orig-unlock
+              (symbol-function 'host-dx12p-image-free) orig-free)
+        (rtcache-reset))
+      (check "dx12 invalidate-targets freed image under lock" freed-under-lock 1)
+      (check "dx12 invalidate-targets balanced lock depth" lock-depth 0))
+
+    (check "dx12 texcache-sync-gen mixes job-gen"
+           (/= (texcache-sync-gen 1 0 1) (texcache-sync-gen 1 0 2)) t)
 
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
