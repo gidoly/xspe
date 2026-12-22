@@ -1,0 +1,14 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok service call counts (svc=2, smc-aes=1, smc-sha=1)
+ok trap ESR ECs (SVC=#x15, SMC=#x17)
+ok SE keyslot 0 sticky lock (#x7C) persisted and key readback is 0
+ok AES-128-CBC ciphertext matches NIST SP 800-38A F.2.1
+ok SHA-256("abc") digest matches FIPS 180-4
+ok TPIDRRO_EL0 preserved in EL0
+ok zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_el0_svc_smc_se: all passed
+[exit 0]
