@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker set with zero unexpected EL1 faults
+ok kernel executed at high-half TTBR1 VA
+ok ASID 1 and ASID 2 isolated at identical VA #x00400000/#x00401000
+ok ASID sequence, TPIDRRO_EL0, yield and exit counts match
+ok TLBI ASIDE1 made remapped ASID 1 page visible
+ok no unmapped SoC accesses
+nx_ccplex_horizon_asid_switch: all passed
+[exit 0]
