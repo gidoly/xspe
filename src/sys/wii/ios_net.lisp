@@ -21,8 +21,10 @@
 (in-package :sys.gc)
 
 (defconstant +so-enetdown+ #xFFFFFFCD)  ; -51 (SO_ENETDOWN)
+(defconstant +so-enotconn+ #xFFFFFFC8)  ; -56 (SO_ENOTCONN)
 (defconstant +so-ebadf+ #xFFFFFFF8)     ; -8 (SO_EBADF)
 (defconstant +so-emfile+ #xFFFFFFEB)    ; -21 (SO_EMFILE)
+(defconstant +so-einval+ #xFFFFFFE4)    ; -28 (SO_EINVAL)
 (defconstant +so-max-fd+ 16)
 (defconstant +so-f-getfl+ 3)
 (defconstant +so-f-setfl+ 4)
@@ -255,28 +257,34 @@
   (case ioctl
     (#x0F +ipc-ok+)                     ; SO_STARTUP
     (#x10 +ipc-ok+)                     ; SO_CLEANUP
-    (#x14 0)                            ; SO_GETHOSTID (offline, no IP)
+    (#x14                               ; SO_GETHOSTID (offline, no IP)
+     (when (and (/= out-pa 0) (>= out-len 4))
+       (gc-write32 out-pa 0))
+     0)
+    (#x15 0)                            ; SO_GETLASTERROR (offline, none latched)
     (#x1F                               ; SO_GETINTERFACEOPT
      (when (and (/= out-pa 0) (> out-len 0))
        (dotimes (i out-len)
          (gc-write8 (+ out-pa i) 0)))
      +ipc-ok+)
     (#x0E                               ; SO_SOCKET (offline table; UNVERIFIED live)
-     (let ((fd (so-alloc-fd))
-           (domain (if (and (/= in-pa 0) (>= in-len 12)) (gc-read32 in-pa) 0))
-           (stype (if (and (/= in-pa 0) (>= in-len 12)) (gc-read32 (+ in-pa 4)) 0))
-           (proto (if (and (/= in-pa 0) (>= in-len 12)) (gc-read32 (+ in-pa 8)) 0)))
-       (declare (type u32 fd domain stype proto))
-       (if (= fd +so-emfile+)
-           +so-emfile+
-           (progn
-             (setf (aref *so-used* fd) 1
-                   (aref *so-domain* fd) domain
-                   (aref *so-type* fd) stype
-                   (aref *so-proto* fd) proto
-                   (aref *so-flags* fd) 0
-                   (aref *so-port* fd) 0)
-             fd))))
+     (if (or (= in-pa 0) (< in-len 12))
+         +so-einval+
+         (let ((fd (so-alloc-fd))
+               (domain (gc-read32 in-pa))
+               (stype (gc-read32 (+ in-pa 4)))
+               (proto (gc-read32 (+ in-pa 8))))
+           (declare (type u32 fd domain stype proto))
+           (if (= fd +so-emfile+)
+               +so-emfile+
+               (progn
+                 (setf (aref *so-used* fd) 1
+                       (aref *so-domain* fd) domain
+                       (aref *so-type* fd) stype
+                       (aref *so-proto* fd) proto
+                       (aref *so-flags* fd) 0
+                       (aref *so-port* fd) 0)
+                 fd)))))
     (#x03                               ; SO_CLOSE
      (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (gc-read32 in-pa) +so-ebadf+)))
        (declare (type u32 fd))
@@ -322,6 +330,24 @@
      (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (gc-read32 in-pa) +so-ebadf+)))
        (declare (type u32 fd))
        (if (so-valid-fd-p fd) 0 +so-ebadf+)))
+    (#x06                               ; SO_GETPEERNAME (offline, not connected)
+     (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (gc-read32 in-pa) +so-ebadf+)))
+       (declare (type u32 fd))
+       (if (so-valid-fd-p fd) +so-enotconn+ +so-ebadf+)))
+    (#x07                               ; SO_GETSOCKNAME
+     (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (gc-read32 in-pa) +so-ebadf+)))
+       (declare (type u32 fd))
+       (cond ((so-valid-fd-p fd)
+              (when (and (/= out-pa 0) (> out-len 0))
+                (dotimes (i out-len)
+                  (gc-write8 (+ out-pa i) 0))
+                (when (>= out-len 4)
+                  (let ((port (aref *so-port* fd)))
+                    (declare (type u16 port))
+                    (gc-write8 (+ out-pa 2) (ash port -8))
+                    (gc-write8 (+ out-pa 3) (logand port #xFF)))))
+              0)
+             (t +so-ebadf+))))
     ((#x08 #x09)                        ; SO_GETSOCKOPT, SO_SETSOCKOPT
      (let ((fd (if (and (/= in-pa 0) (>= in-len 4)) (gc-read32 in-pa) +so-ebadf+)))
        (declare (type u32 fd))
@@ -351,12 +377,14 @@
 (defun ios-so-ioctlv (ioctl in-cnt out-cnt vec-pa)
   "IOS_IOCTLV handler for /dev/net/ip/top (offline socket stack)"
   (declare (type u32 ioctl in-cnt out-cnt vec-pa))
-  (let ((in0-pa (if (> in-cnt 0) (ipc-vec-ptr vec-pa 0) 0))
-        (in0-len (if (> in-cnt 0) (ipc-vec-len vec-pa 0) 0))
-        (out0-pa (if (> out-cnt 0) (ipc-vec-ptr vec-pa in-cnt) 0))
-        (out0-len (if (> out-cnt 0) (ipc-vec-len vec-pa in-cnt) 0)))
-    (declare (type u32 in0-pa in0-len out0-pa out0-len))
-    (so-dispatch ioctl in0-pa in0-len out0-pa out0-len)))
+  (if (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0)))
+      +ipc-einval+
+      (let ((in0-pa (if (> in-cnt 0) (ipc-vec-ptr vec-pa 0) 0))
+            (in0-len (if (> in-cnt 0) (ipc-vec-len vec-pa 0) 0))
+            (out0-pa (if (> out-cnt 0) (ipc-vec-ptr vec-pa in-cnt) 0))
+            (out0-len (if (> out-cnt 0) (ipc-vec-len vec-pa in-cnt) 0)))
+        (declare (type u32 in0-pa in0-len out0-pa out0-len))
+        (so-dispatch ioctl in0-pa in0-len out0-pa out0-len))))
 
 ;;; ---- /dev/net/ssl ----------------------------------------------------------------------------
 

@@ -205,7 +205,7 @@
 (defun bt-evt-pop-to-guest (out-pa out-len)
   "pop one HCI event into guest RAM OUT-PA (clamped to OUT-LEN), returning bytes written"
   (declare (type u32 out-pa out-len))
-  (if (= *bt-evt-count* 0)
+  (if (or (= *bt-evt-count* 0) (= out-pa 0) (= out-len 0))
       0
       (let* ((slot *bt-evt-head*)
              (elen (aref *bt-evt-len* slot))
@@ -265,7 +265,7 @@
 (defun bt-handle-hci-cmd (cmd-pa cmd-len)
   "execute an HCI command from guest RAM CMD-PA and enqueue its HCI event(s)"
   (declare (type u32 cmd-pa cmd-len))
-  (when (>= cmd-len 3)
+  (when (and (/= cmd-pa 0) (>= cmd-len 3))
     (let ((opcode (logior (gc-read8 cmd-pa) (ash (gc-read8 (+ cmd-pa 1)) 8))))
       (declare (type u16 opcode))
       (cond
@@ -607,7 +607,7 @@
 (defun bt-acl-pop-to-guest (out-pa out-len)
   "pop one ACL packet into guest RAM OUT-PA (clamped to OUT-LEN), returning bytes written"
   (declare (type u32 out-pa out-len))
-  (if (= *bt-acl-count* 0)
+  (if (or (= *bt-acl-count* 0) (= out-pa 0) (= out-len 0))
       0
       (let* ((slot *bt-acl-head*)
              (plen (aref *bt-acl-len* slot))
@@ -1301,7 +1301,7 @@
 (defun bt-handle-acl-out (data-pa data-len)
   "parse an outbound HCI ACL + L2CAP packet from guest RAM DATA-PA and return ACL TX credit"
   (declare (type u32 data-pa data-len))
-  (when (>= data-len 8)
+  (when (and (/= data-pa 0) (>= data-len 8))
     (let* ((handle (logand (logior (gc-read8 data-pa) (ash (gc-read8 (+ data-pa 1)) 8)) #x0FFF))
            (l2cap-len (logior (gc-read8 (+ data-pa 4)) (ash (gc-read8 (+ data-pa 5)) 8)))
            (dcid (logior (gc-read8 (+ data-pa 6)) (ash (gc-read8 (+ data-pa 7)) 8)))
@@ -1327,64 +1327,76 @@
 (defun ios-bt-ioctlv (req-pa ioctl in-cnt out-cnt vec-pa)
   "handle USBV0 IOS_Ioctlv on /dev/usb/oh1/57e/305 (0=CTRLMSG, 1=BLKMSG, 2=INTRMSG)"
   (declare (type u32 req-pa ioctl in-cnt out-cnt vec-pa))
-  (cond
-    ((= ioctl 0)                        ; USBV0_IOCTL_CTRLMSG -> HCI command
-     (let* ((total (+ in-cnt out-cnt))
-            (idx (if (>= total 7) 6 0)))
-       (declare (type u32 total idx))
-       (if (= total 0)
-           +ipc-einval+
-           (let ((cmd-pa (ipc-vec-ptr vec-pa idx))
-                 (cmd-len (ipc-vec-len vec-pa idx)))
-             (declare (type u32 cmd-pa cmd-len))
-             (bt-handle-hci-cmd cmd-pa cmd-len)
-             cmd-len))))
-    ((= ioctl 1)                        ; USBV0_IOCTL_BLKMSG (EP 0x02 OUT / 0x82 IN)
-     (if (< (+ in-cnt out-cnt) 3)
-         +ipc-einval+
-         (let ((ep (gc-read8 (ipc-vec-ptr vec-pa 0)))
-               (data-pa (ipc-vec-ptr vec-pa 2))
-               (data-len (ipc-vec-len vec-pa 2)))
-           (declare (type u8 ep) (type u32 data-pa data-len))
-           (cond
-             ((= ep #x82)
-              (if (> *bt-acl-count* 0)
-                  (bt-acl-pop-to-guest data-pa data-len)
-                  (progn
-                    (when (< *bt-acl-pend-count* +bt-pend-slots+)
-                      (let ((slot *bt-acl-pend-tail*))
-                        (declare (type u32 slot))
-                        (setf (aref *bt-acl-pend-req* slot) req-pa
-                              (aref *bt-acl-pend-cmd* slot) (gc-read32 req-pa)
-                              (aref *bt-acl-pend-pa* slot) data-pa
-                              (aref *bt-acl-pend-max* slot) data-len)
-                        (setq *bt-acl-pend-tail* (logand (+ slot 1) 7)
-                              *bt-acl-pend-count* (+ *bt-acl-pend-count* 1))))
-                    +ipc-pending+)))
-             ((= ep #x02)
-              (bt-handle-acl-out data-pa data-len)
-              data-len)
-             (t data-len)))))
-    ((= ioctl 2)                        ; USBV0_IOCTL_INTRMSG (EP 0x81 HCI events)
-     (if (< (+ in-cnt out-cnt) 3)
-         +ipc-einval+
-         (let ((out-pa (ipc-vec-ptr vec-pa 2))
-               (out-len (ipc-vec-len vec-pa 2)))
-           (declare (type u32 out-pa out-len))
-           (if (> *bt-evt-count* 0)
-               (bt-evt-pop-to-guest out-pa out-len)
-               (progn
-                 (when (< *bt-intr-pend-count* +bt-pend-slots+)
-                   (let ((slot *bt-intr-pend-tail*))
-                     (declare (type u32 slot))
-                     (setf (aref *bt-intr-pend-req* slot) req-pa
-                           (aref *bt-intr-pend-cmd* slot) (gc-read32 req-pa)
-                           (aref *bt-intr-pend-pa* slot) out-pa
-                           (aref *bt-intr-pend-len* slot) out-len)
-                     (setq *bt-intr-pend-tail* (logand (+ slot 1) 7)
-                           *bt-intr-pend-count* (+ *bt-intr-pend-count* 1))))
-                 +ipc-pending+)))))
-    (t +ipc-einval+)))
+  (if (= vec-pa 0)
+      +ipc-einval+
+      (cond
+        ((= ioctl 0)                    ; USBV0_IOCTL_CTRLMSG -> HCI command
+         (let* ((total (+ in-cnt out-cnt))
+                (idx (if (>= total 7) 6 0)))
+           (declare (type u32 total idx))
+           (if (= total 0)
+               +ipc-einval+
+               (let ((cmd-pa (ipc-vec-ptr vec-pa idx))
+                     (cmd-len (ipc-vec-len vec-pa idx)))
+                 (declare (type u32 cmd-pa cmd-len))
+                 (if (or (= cmd-pa 0) (< cmd-len 3))
+                     +ipc-einval+
+                     (progn
+                       (bt-handle-hci-cmd cmd-pa cmd-len)
+                       cmd-len))))))
+        ((= ioctl 1)                    ; USBV0_IOCTL_BLKMSG (EP 0x02 OUT / 0x82 IN)
+         (if (< (+ in-cnt out-cnt) 3)
+             +ipc-einval+
+             (let ((ep-pa (ipc-vec-ptr vec-pa 0))
+                   (ep-len (ipc-vec-len vec-pa 0))
+                   (data-pa (ipc-vec-ptr vec-pa 2))
+                   (data-len (ipc-vec-len vec-pa 2)))
+               (declare (type u32 ep-pa ep-len data-pa data-len))
+               (if (or (= ep-pa 0) (= ep-len 0) (= data-pa 0))
+                   +ipc-einval+
+                   (let ((ep (gc-read8 ep-pa)))
+                     (declare (type u8 ep))
+                     (cond
+                       ((= ep #x82)
+                        (if (> *bt-acl-count* 0)
+                            (bt-acl-pop-to-guest data-pa data-len)
+                            (progn
+                              (when (< *bt-acl-pend-count* +bt-pend-slots+)
+                                (let ((slot *bt-acl-pend-tail*))
+                                  (declare (type u32 slot))
+                                  (setf (aref *bt-acl-pend-req* slot) req-pa
+                                        (aref *bt-acl-pend-cmd* slot) (gc-read32 req-pa)
+                                        (aref *bt-acl-pend-pa* slot) data-pa
+                                        (aref *bt-acl-pend-max* slot) data-len)
+                                  (setq *bt-acl-pend-tail* (logand (+ slot 1) 7)
+                                        *bt-acl-pend-count* (+ *bt-acl-pend-count* 1))))
+                              +ipc-pending+)))
+                       ((= ep #x02)
+                        (bt-handle-acl-out data-pa data-len)
+                        data-len)
+                       (t data-len)))))))
+        ((= ioctl 2)                    ; USBV0_IOCTL_INTRMSG (EP 0x81 HCI events)
+         (if (< (+ in-cnt out-cnt) 3)
+             +ipc-einval+
+             (let ((out-pa (ipc-vec-ptr vec-pa 2))
+                   (out-len (ipc-vec-len vec-pa 2)))
+               (declare (type u32 out-pa out-len))
+               (if (or (= out-pa 0) (= out-len 0))
+                   +ipc-einval+
+                   (if (> *bt-evt-count* 0)
+                       (bt-evt-pop-to-guest out-pa out-len)
+                       (progn
+                         (when (< *bt-intr-pend-count* +bt-pend-slots+)
+                           (let ((slot *bt-intr-pend-tail*))
+                             (declare (type u32 slot))
+                             (setf (aref *bt-intr-pend-req* slot) req-pa
+                                   (aref *bt-intr-pend-cmd* slot) (gc-read32 req-pa)
+                                   (aref *bt-intr-pend-pa* slot) out-pa
+                                   (aref *bt-intr-pend-len* slot) out-len)
+                             (setq *bt-intr-pend-tail* (logand (+ slot 1) 7)
+                                   *bt-intr-pend-count* (+ *bt-intr-pend-count* 1))))
+                         +ipc-pending+))))))
+        (t +ipc-einval+))))
 
 (defun ios-bt-has-ready-intr ()
   "1 if a deferred INTRMSG can now be completed from the HCI event ring, else 0"

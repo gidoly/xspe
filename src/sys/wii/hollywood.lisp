@@ -1036,7 +1036,7 @@
     (10 (ios-ncd-ioctlv ioctl in-cnt out-cnt vec-pa))
     (12 (ios-so-ioctlv ioctl in-cnt out-cnt vec-pa))
     (13 (ios-sdio-ioctlv ioctl))
-    (14 (ios-usbv5-ioctlv ioctl))
+    (14 (ios-usbv5-ioctlv ioctl in-cnt out-cnt vec-pa))
     (15 (ios-usb-oh0-ioctlv ioctl in-cnt out-cnt vec-pa))
     (16 (ios-ssl-ioctlv ioctl in-cnt out-cnt vec-pa))
     (17 (ios-wd-ioctlv ioctl in-cnt out-cnt vec-pa))
