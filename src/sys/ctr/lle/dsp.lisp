@@ -355,9 +355,13 @@
                (raw
                  (case reg
                    (#x00 (if (< byte-off 2)
-                             (let* ((bank (ldb (byte 2 12) *dsp-pcfg*))
+                             (let* ((memsel (ldb (byte 4 12) *dsp-pcfg*))
+                                    (code-p (>= memsel 4))
+                                    (bank (if code-p
+                                              (if (= memsel 8) 3 (logand memsel 3))
+                                              (logand memsel 1)))
                                     (a (logior (ash bank 16) (logand *dsp-padr* #xFFFF)))
-                                    (v (if (logbitp 14 *dsp-pcfg*)
+                                    (v (if code-p
                                            (mem-read 16 (+ +dsp-code+ (* (logand a #x3FFFF) 2)) :le)
                                            (let ((a17 (logand a #x1FFFF)))
                                              (declare (type u32 a17))
@@ -365,7 +369,7 @@
                                              (if (< a17 #x10000)
                                                  (aref (ceva-dmem *dsp*) a17)
                                                  (mem-read 16 (+ +dsp-data+ (* a17 2)) :le))))))
-                               (declare (type u32 bank a v))
+                               (declare (type u32 memsel bank a v))
                                (when (logbitp 1 *dsp-pcfg*)
                                  (setq *dsp-padr* (logand (+ *dsp-padr* 1) #xFFFF)))
                                v)
@@ -439,10 +443,14 @@
               (#x00 (let* ((nv (logand (logior (logandc2 *dsp-pdata* cmask)
                                                (logand v16 cmask))
                                        #xFFFF))
-                           (bank (ldb (byte 2 12) *dsp-pcfg*))
+                           (memsel (ldb (byte 4 12) *dsp-pcfg*))
+                           (code-p (>= memsel 4))
+                           (bank (if code-p
+                                     (if (= memsel 8) 3 (logand memsel 3))
+                                     (logand memsel 1)))
                            (a (logior (ash bank 16) (logand *dsp-padr* #xFFFF))))
-                      (declare (type u16 nv) (type u32 bank a))
-                      (if (logbitp 14 *dsp-pcfg*)
+                      (declare (type u16 nv) (type u32 memsel bank a))
+                      (if code-p
                           (mem-write 16 (+ +dsp-code+ (* (logand a #x3FFFF) 2)) nv :le)
                           (let ((a17 (logand a #x1FFFF)))
                             (declare (type u32 a17))
