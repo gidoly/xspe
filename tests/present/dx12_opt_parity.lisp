@@ -216,9 +216,11 @@
       (check "dx12 progs find flip-y=1 handle" (progs-handle (progs-find #x300000 0 0 k1)) 202))
     (progs-reset)
 
-    ;; 5. NULL PSO guard: failed CreateGraphicsPipelineState skips draw and never binds NULL PSO
+    ;; 5. NULL PSO guard & failed-PSO cache: failed CreateGraphicsPipelineState skips draw, never binds NULL PSO,
+    ;;    and caches the failure until its shader is evicted or the cache is cleared
     (let ((pso-bind-calls 0)
           (draw-calls 0)
+          (create-calls 0)
           (skips-before (pr-skipped p))
           (draws-before (pr-draws p))
           (orig-create (symbol-function 'host-dx12-create-graphics-pipeline-state))
@@ -228,16 +230,25 @@
       (setf (gfx-ref g color-target count) 1
             (gfx-ref g color-target 0 format) (dx12-value "DXGI_FORMAT_R16G16B16A16_FLOAT")
             (gfx-ref g primitive topology) (gfx-code topology triangle-list))
+      (present-failed-pso-clear)
       (unwind-protect
            (progn
              (setf (symbol-function 'host-dx12-create-graphics-pipeline-state)
-                   (lambda (dev desc) (declare (ignore dev desc)) 0)
+                   (lambda (dev desc) (declare (ignore dev desc)) (incf create-calls) 0)
                    (symbol-function 'host-dx12-cmd-set-pipeline-state)
                    (lambda (cmd pso) (declare (ignore cmd pso)) (incf pso-bind-calls) nil)
                    (symbol-function 'host-dx12-cmd-draw-instanced)
                    (lambda (cmd vc ic fv bi) (declare (ignore cmd vc ic fv bi)) (incf draw-calls) nil))
              (check "dx12 null-pso present-pipeline returns 0" (present-pipeline g) 0)
-             (check "dx12 null-pso skips draw-call" (present-draw-call g 3 1 0 0 0 0 0 0) 0))
+             (check "dx12 null-pso skips draw-call" (present-draw-call g 3 1 0 0 0 0 0 0) 0)
+             (check "dx12 failed-pso recorded" (present-failed-pso-p (dx12-pipeline-key g)) t)
+             (check "dx12 failed-pso retry skips create" (present-pipeline g) 0)
+             (check "dx12 failed-pso create called once" create-calls 1)
+             (present-failed-pso-drop-shader (gfx-ref g program 0 identity))
+             (check "dx12 failed-pso drop-shader invalidates" (present-failed-pso-p (dx12-pipeline-key g)) nil)
+             (present-failed-pso-add (dx12-pipeline-key g) (gfx-ref g program 0 identity) (gfx-ref g program 1 identity))
+             (present-failed-pso-clear)
+             (check "dx12 failed-pso clear invalidates" (present-failed-pso-p (dx12-pipeline-key g)) nil))
         (setf (symbol-function 'host-dx12-create-graphics-pipeline-state) orig-create
               (symbol-function 'host-dx12-cmd-set-pipeline-state) orig-bind
               (symbol-function 'host-dx12-cmd-draw-instanced) orig-draw))

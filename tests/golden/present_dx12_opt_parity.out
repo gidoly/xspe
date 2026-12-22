@@ -57,6 +57,11 @@ ok dx12 progs find flip-y=0 handle
 ok dx12 progs find flip-y=1 handle
 ok dx12 null-pso present-pipeline returns 0
 ok dx12 null-pso skips draw-call
+ok dx12 failed-pso recorded
+ok dx12 failed-pso retry skips create
+ok dx12 failed-pso create called once
+ok dx12 failed-pso drop-shader invalidates
+ok dx12 failed-pso clear invalidates
 ok dx12 null-pso never calls SetPipelineState
 ok dx12 null-pso never calls DrawInstanced
 ok dx12 null-pso increments skipped counter

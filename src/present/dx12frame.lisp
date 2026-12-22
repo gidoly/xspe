@@ -23,6 +23,63 @@
   (present-drain-retired-with p flush-p present-flush present-wait
                               present-destroy-retired (>= (max 1 (host-dx12p-in-flight)) 2)))
 
+(defconstant +present-failed-pso-cap+ 64)
+(declaim (type (simple-array u64 (64)) *present-failed-pso-key* *present-failed-pso-vs* *present-failed-pso-ps*)
+         (type u32 *present-failed-pso-next*))
+(defparameter *present-failed-pso-key* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
+(defparameter *present-failed-pso-vs* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
+(defparameter *present-failed-pso-ps* (make-array +present-failed-pso-cap+ :element-type 'u64 :initial-element 0))
+(defparameter *present-failed-pso-next* 0)
+
+(defun present-failed-pso-p (key)
+  "Return T when KEY is recorded in the bounded failed-PSO ring."
+  (declare (type u64 key))
+  (when (= key 0)
+    (return-from present-failed-pso-p nil))
+  (dotimes (i +present-failed-pso-cap+ nil)
+    (when (= (aref *present-failed-pso-key* i) key)
+      (return t))))
+
+(defun present-failed-pso-add (key vs ps)
+  "Record a failed PSO creation KEY referencing shaders VS and PS."
+  (declare (type u64 key vs ps))
+  (when (= key 0)
+    (return-from present-failed-pso-add nil))
+  (dotimes (i +present-failed-pso-cap+)
+    (when (= (aref *present-failed-pso-key* i) key)
+      (setf (aref *present-failed-pso-vs* i) vs
+            (aref *present-failed-pso-ps* i) ps)
+      (return-from present-failed-pso-add nil)))
+  (let ((slot *present-failed-pso-next*))
+    (declare (type u32 slot))
+    (setf (aref *present-failed-pso-key* slot) key
+          (aref *present-failed-pso-vs* slot) vs
+          (aref *present-failed-pso-ps* slot) ps
+          *present-failed-pso-next* (logand (+ slot 1) (1- +present-failed-pso-cap+))))
+  nil)
+
+(defun present-failed-pso-clear ()
+  "Clear every entry in the failed-PSO ring."
+  (dotimes (i +present-failed-pso-cap+)
+    (setf (aref *present-failed-pso-key* i) 0
+          (aref *present-failed-pso-vs* i) 0
+          (aref *present-failed-pso-ps* i) 0))
+  (setq *present-failed-pso-next* 0)
+  nil)
+
+(defun present-failed-pso-drop-shader (sh)
+  "Drop failed-PSO entries referencing evicted shader handle SH."
+  (declare (type u64 sh))
+  (when (= sh 0)
+    (return-from present-failed-pso-drop-shader nil))
+  (dotimes (i +present-failed-pso-cap+)
+    (when (or (= (aref *present-failed-pso-vs* i) sh)
+              (= (aref *present-failed-pso-ps* i) sh))
+      (setf (aref *present-failed-pso-key* i) 0
+            (aref *present-failed-pso-vs* i) 0
+            (aref *present-failed-pso-ps* i) 0)))
+  nil)
+
 (defun present-retire-shader (p mod)
   "Retire evicted shader handle MOD and invalidate/retire cached PSOs referencing it."
   (declare (type present p) (type u64 mod))
@@ -33,6 +90,7 @@
       (setf (aref (pr-shader-ptr p) i) 0
             (aref (pr-shader-len p) i) 0
             (aref (pr-shader-owned p) i) 0)))
+  (present-failed-pso-drop-shader mod)
   (present-retire-shader-with p mod present-drain-retired))
 
 (defun present-register-shader (ptr len &optional (owned t))
@@ -216,6 +274,7 @@
   (present-invalidate-dyn-state p)
   (present-stage-invalidate)
   (present-cbuf-invalidate)
+  (present-failed-pso-clear)
   nil)
 
 (defun present-open (width height mode)
@@ -275,6 +334,7 @@
       (setf (pr-shader-count p) 0 (pr-shader-next p) 0)
       (setf (pr-pipeline p) 0 (pr-pipe-count p) 0 (pr-pipe-next p) 0)
       (present-pipe-ht-reset p)
+      (present-failed-pso-clear)
       (when (/= (pr-pic-image p) 0)
         (host-dx12p-image-free (pr-pic-image p))
         (setf (pr-pic-image p) 0))
@@ -1786,6 +1846,9 @@
            (pso (present-pipeline-find p key)))
       (declare (type (unsigned-byte 64) key pso))
       (when (= pso 0)
+        (when (present-failed-pso-p key)
+          (present-skip p 4)
+          (return-from present-pipeline 0))
         (unless (present-pipeline-room-p p)
           (present-skip p 4)
           (return-from present-pipeline 0))
@@ -1801,6 +1864,9 @@
           (dx12a-reset ar)
           (setf (gfx-multisample-samples g) saved-samples))
         (when (= pso 0)
+          (present-failed-pso-add key
+                                  (gfx-ref g program 0 identity)
+                                  (gfx-ref g program 1 identity))
           (present-skip p 4)
           (return-from present-pipeline 0))
         (present-pipeline-store p key pso
