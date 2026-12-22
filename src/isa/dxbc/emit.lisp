@@ -212,7 +212,10 @@
   (op-mod (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (4096)))
   (op-imm0 (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (4096))))
+   :type (simple-array (unsigned-byte 32) (4096)))
+  ;; Architectural temp register bank (32-bit scalar slots for core:definsn execution)
+  (r (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (64))))
 
 (defun dxbc-is-dcl-op (op)
   (declare (type (unsigned-byte 16) op))

@@ -14,7 +14,7 @@
     #:dxbc-opcode-token #:dxbc-opcode-of #:dxbc-insn-length-of
     #:dxbc-insn-sat-p #:dxbc-insn-nz-p #:dxbc-insn-ext-p
     #:dxbc-swizzle #:dxbc-swizzle-comp #:dxbc-operand-token #:dxbc-opmod-token
-    #:dxbc-decoded #:make-dxbc-decoded #:dxbc-decode-stream #:dxbc-decode-container
+    #:dxbc-decoded #:make-dxbc-decoded #:dxbcd-r #:dxbc-decode-stream #:dxbc-decode-container
     #:dxbc-module #:make-dxbc-module #:dxbc-finish #:dxbc-bytes
     #:dxbc-const-u32 #:dxbc-const-f32
     #:dxbc-emit-uav-load #:dxbc-emit-uav-store #:dxbc-emit-inst
