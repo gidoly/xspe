@@ -277,5 +277,5 @@
     (setf (symbol-function 'isa.nvmme:mme2-send) saved-send)))
 (check "reentrant-mme2-isolation"
        (list (mx-r3d +ch+ #xD04) (mx-r3d +ch+ #xD05) (mx-r3d +ch2+ #xD06)
-             *mx-mme2-depth* isa.nvmme:*mme2-cut*)
-       '(#xAA #xBB #xCC 0 0))
+             *mx-mme2-depth* *mx-mme2-unit* isa.nvmme:*mme2-cut*)
+       '(#xAA #xBB #xCC 0 0 0))

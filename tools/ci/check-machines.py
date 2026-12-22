@@ -64,6 +64,7 @@ DEFAULT_CASES = (
     ('nx', 'vk', ('gpuvk-sm53.lisp', 'gpudraw.lisp', 'gpuvk-prog.lisp')),
     ('nx', 'sw', ()),
     ('nx', 'i915', ()),
+    ('ounce', 'vk', ('gpuvk-sm86.lisp', 'gpudraw.lisp', 'gpuvk-prog.lisp')),
     ('ps2', 'vk', ()),
     ('ps2', 'sw', ()),
     ('n64', 'vk', ()),

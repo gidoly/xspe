@@ -61,15 +61,14 @@
 (defconstant +mme2-depth+ 4)            ; max nested MME2 macro executions
 
 (declaim (type (simple-array isa.nvmme:mme2 (4)) *mx-mme2-pool*)
-         (type isa.nvmme:mme2 *mx-mme2*)
-         (type (unsigned-byte 32) *mx-mme2-ch* *mx-mme2-next* *mx-mme2-n* *mx-mme2-fifo-idx* *mx-mme2-fifo-n*
-               *mx-mme2-depth* *mx-mme2-fifo-slot*)
+         (type (unsigned-byte 32) *mx-mme2-unit* *mx-mme2-ch* *mx-mme2-next* *mx-mme2-n* *mx-mme2-fifo-idx*
+               *mx-mme2-fifo-n* *mx-mme2-depth* *mx-mme2-fifo-slot*)
          (type (simple-array (unsigned-byte 32) (128)) *mx-mme2-fifo-qn*)
          (type (simple-array (unsigned-byte 32) (16384)) *mx-mme2-fifo-pool*)
          (type (simple-array (unsigned-byte 32) (524288)) *mx-mme2-fifo-q*)
          (type (simple-array (unsigned-byte 32) (393216)) *mx-mme2-dram*))
 (defparameter *mx-mme2-pool* (let ((v (make-array 4))) (dotimes (i 4 v) (setf (aref v i) (isa.nvmme:make-mme2)))))
-(defparameter *mx-mme2* (aref *mx-mme2-pool* 0)) ; active unit (top-level slot 0 when idle)
+(defparameter *mx-mme2-unit* 0)          ; active unit index in *mx-mme2-pool* (0 when idle)
 (defparameter *mx-mme2-ch* 0)           ; the channel of the call that runs
 (defparameter *mx-mme2-next* 0)         ; its next parameter
 (defparameter *mx-mme2-n* 0)            ; its parameters
@@ -82,6 +81,7 @@
 (defparameter *mx-mme2-fifo-q* (make-array 524288 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-mme2-dram* (make-array 393216 :element-type '(unsigned-byte 32) :initial-element 0))
 
+(defmacro mx-mme2-cur () '(aref *mx-mme2-pool* *mx-mme2-unit*))
 (defmacro mx-mme2-dram (ch i) `(aref *mx-mme2-dram* (+ (* ,ch isa.nvmme:+mme2-dram-words+) ,i)))
 (defmacro mx-mme2-fifo-word (i) `(aref *mx-mme2-fifo-pool* (+ (* *mx-mme2-fifo-slot* +mme2-fifo-words+) ,i)))
 (defmacro mx-mme2-fifo-q (ch i) `(aref *mx-mme2-fifo-q* (+ (* ,ch +mme2-fifo-words+) ,i)))
@@ -255,8 +255,7 @@
     (setq *mx-skipped* (+ *mx-skipped* 1))
     (return-from mx-macro-run-in nil))
   (let* ((d *mx-mme2-depth*)
-         (cpu (aref *mx-mme2-pool* d))
-         (prev-cpu *mx-mme2*)
+         (prev-unit *mx-mme2-unit*)
          (prev-ch *mx-mme2-ch*)
          (prev-comp *mx-mme2-comp*)
          (prev-next *mx-mme2-next*)
@@ -265,11 +264,10 @@
          (prev-fn *mx-mme2-fifo-n*)
          (prev-fslot *mx-mme2-fifo-slot*)
          (prev-steps isa.nvmme:*mme2-steps*))
-    (declare (type (unsigned-byte 32) d prev-ch prev-next prev-n prev-fidx prev-fn prev-fslot prev-steps)
-             (type (unsigned-byte 8) prev-comp)
-             (type isa.nvmme:mme2 cpu prev-cpu))
+    (declare (type (unsigned-byte 32) d prev-unit prev-ch prev-next prev-n prev-fidx prev-fn prev-fslot prev-steps)
+             (type (unsigned-byte 8) prev-comp))
     (setq *mx-mme2-depth* (+ d 1)
-          *mx-mme2* cpu
+          *mx-mme2-unit* d
           *mx-mme2-fifo-slot* d
           *mx-mme2-ch* ch
           *mx-mme2-comp* comp
@@ -278,9 +276,9 @@
           *mx-mme2-fifo-idx* 0
           *mx-mme2-fifo-n* 0
           *mx-macros* (+ *mx-macros* 1))
-    (isa.nvmme:mme2-start cpu (mx-mme-start ch index))
-    (isa.nvmme:mme2-run cpu)
-    (setq *mx-mme2* prev-cpu
+    (isa.nvmme:mme2-start (mx-mme2-cur) (mx-mme-start ch index))
+    (isa.nvmme:mme2-run (mx-mme2-cur))
+    (setq *mx-mme2-unit* prev-unit
           *mx-mme2-ch* prev-ch
           *mx-mme2-comp* (if (> d 0) prev-comp 0)
           *mx-mme2-next* prev-next
@@ -307,7 +305,7 @@
 
 (defun mx-macro-counts-reset ()
   "the unit's counts as at power on"
-  (setq *mx-mme2-depth* 0 *mx-mme2-fifo-slot* 0 *mx-mme2* (aref *mx-mme2-pool* 0))
+  (setq *mx-mme2-depth* 0 *mx-mme2-fifo-slot* 0 *mx-mme2-unit* 0)
   (dotimes (ch +channels+) (setf (aref *mx-mme2-fifo-qn* ch) 0))
   (isa.nvmme:mme2-counts-reset)
   nil)
