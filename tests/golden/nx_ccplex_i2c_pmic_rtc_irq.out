@@ -1,0 +1,11 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok core 0 NS EL1h handled I2C5 SPI 53 and I2C1 SPI 38, waiting in WFI for RTC SPI 2
+ok I2C5 MAX77620/MAX77620-RTC/MAX77621 probes and NOACK=0
+ok I2C1 BQ24193 R/W and MAX17050 16-bit fuel-gauge telemetry
+ok RTC alarm SPI 2 handled, ms=400 latched shadow_seconds=3
+ok total IRQ count is 3 and completion marker written
+ok all GIC SPI pending bits deasserted after W1C + EOIR
+ok no unmapped SoC accesses
+nx_ccplex_i2c_pmic_rtc_irq: all passed
+[exit 0]
