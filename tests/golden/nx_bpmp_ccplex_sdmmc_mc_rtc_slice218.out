@@ -1,0 +1,11 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok BPMP and CCPLEX executed live code and BPMP halted
+ok SDMMC4 BOOT0 DMA header and VENDOR_BOOT_CNTRL self-clear
+ok CCPLEX live AArch64 CRC32W matches 512-byte eMMC BOOT0 sector
+ok RTC shadow seconds consistent between BPMP and CCPLEX
+ok MC IRAM carveout sticky lock enforced and consistent
+ok IRAM mailbox magic and PMC_SCRATCH3/4 handoff verified
+ok no unmapped SoC accesses
+nx_bpmp_ccplex_sdmmc_mc_rtc_slice218: all passed
+[exit 0]
