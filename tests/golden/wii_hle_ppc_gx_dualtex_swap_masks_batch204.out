@@ -1,0 +1,6 @@
+gx-dualtex: p22=FF00FFFF
+gx-swap: t1=FF301020
+gx-masks: base=45102030 color=DF102030 depth=00000064
+done=B204D00E unk=0 unmap=0
+batch204: done
+[exit 0]
