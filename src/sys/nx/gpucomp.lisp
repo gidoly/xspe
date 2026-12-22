@@ -44,15 +44,15 @@
               (ash (mx-read8 (+ ea 2)) 16) (ash (mx-read8 (+ ea 3)) 24))))
 
 (defun mx-comp-gmmu-write32 (ea v)
-  "write 32-bit little-endian word V to 40-bit GMMU address EA"
+  "write 32-bit little-endian word V to 40-bit GMMU address EA (caller invalidates via mx-comp-note-write)"
   (declare (type (unsigned-byte 64) ea) (type (unsigned-byte 32) v))
   (if (= (logand ea 3) 0)
-      (mx-write32 ea v)
+      (mx-write32-raw ea v)
       (progn
-        (mx-write8 ea (logand v #xFF))
-        (mx-write8 (+ ea 1) (logand (ash v -8) #xFF))
-        (mx-write8 (+ ea 2) (logand (ash v -16) #xFF))
-        (mx-write8 (+ ea 3) (logand (ash v -24) #xFF))))
+        (mx-write8-raw ea (logand v #xFF))
+        (mx-write8-raw (+ ea 1) (logand (ash v -8) #xFF))
+        (mx-write8-raw (+ ea 2) (logand (ash v -16) #xFF))
+        (mx-write8-raw (+ ea 3) (logand (ash v -24) #xFF))))
   nil)
 
 (defun mx-comp-gmmu-load-sub (ea size)
@@ -157,12 +157,12 @@
                (declare (type mx-sm86-comp-state st) (type (unsigned-byte 64) ea) (type (unsigned-byte 32) size v))
                (if (< size 2)
                    (progn
-                     (mx-write8 ea (logand v #xFF))
+                     (mx-write8-raw ea (logand v #xFF))
                      (mx-sm86-note-write st ea 1))
                    (let ((a (logand ea (lognot 1))))
                      (declare (type (unsigned-byte 64) a))
-                     (mx-write8 a (logand v #xFF))
-                     (mx-write8 (+ a 1) (logand (ash v -8) #xFF))
+                     (mx-write8-raw a (logand v #xFF))
+                     (mx-write8-raw (+ a 1) (logand (ash v -8) #xFF))
                      (mx-sm86-note-write st a 2)))
                nil)
 

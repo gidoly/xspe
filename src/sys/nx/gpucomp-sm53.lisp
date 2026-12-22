@@ -89,10 +89,10 @@
   "store subword (0/1 byte, 2/3 halfword) V to 40-bit GMMU address EA"
   (declare (type mx-comp-state st) (type (unsigned-byte 64) ea) (type (unsigned-byte 32) size v))
   (if (< size 2)
-      (progn (mx-write8 ea (logand v #xFF)) (mx-comp-note-write st ea 1))
+      (progn (mx-write8-raw ea (logand v #xFF)) (mx-comp-note-write st ea 1))
       (progn
-        (mx-write8 ea (logand v #xFF))
-        (mx-write8 (+ ea 1) (logand (ash v -8) #xFF))
+        (mx-write8-raw ea (logand v #xFF))
+        (mx-write8-raw (+ ea 1) (logand (ash v -8) #xFF))
         (mx-comp-note-write st ea 2)))
   nil)
 
