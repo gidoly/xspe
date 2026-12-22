@@ -1,0 +1,8 @@
+copy-tex-half-z: FF 22 33 44
+gx: a read or write past MEM1's 24 MiB: reads 0, writes nothing
+copy-xfb-wrap: delta 2 10 80
+copy-store-wrap: delta 2 CC DD
+tex-hash-wrap: delta 2
+tex-read-wrap: cmpr 1 rgba8 2
+hle-batch15: unmapped 0
+[exit 0]

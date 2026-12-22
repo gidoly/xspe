@@ -116,10 +116,10 @@
   (declare (type flipper g) (type u32 x0 y0 w h dest stride))
   (dotimes (y h)
     (dotimes (pair (ash w -1))
-      (let* ((x (* 2 pair)) (a (+ dest (* y stride 32) (* 2 x)))
+      (let* ((x (* 2 pair)) (a (wrap 32 (+ dest (* y stride 32) (* 2 x))))
              (v (xfb-pair (filtered g (+ x0 x) (+ y0 y) y0 (+ y0 h -1)) (filtered g (+ x0 x 1) (+ y0 y) y0 (+ y0 h -1)))))
         (declare (type u32 x a v))
-        (dotimes (k 4) (gx-write8 g (+ a k) (ldb (byte 8 (- 24 (* 8 k))) v))))))
+        (dotimes (k 4) (gx-write8 g (wrap 32 (+ a k)) (ldb (byte 8 (- 24 (* 8 k))) v))))))
   nil)
 
 (defun copy-texel-bits (fmt intensity depth c z)
@@ -160,11 +160,12 @@
    32-byte units apart (tex.lisp's layouts): a 4-bit texel's byte, the even column's in its high
    nibble; a 32-bit texel's alpha and red, its green and blue 32 bytes on"
   (declare (type (unsigned-byte 6) bits) (type u32 dest stride tx ty))
-  (case bits
-    (4 (+ dest (* 32 (+ (* (ash ty -3) stride) (ash tx -3))) (* 4 (logand ty 7)) (ash (logand tx 7) -1)))
-    (8 (+ dest (* 32 (+ (* (ash ty -2) stride) (ash tx -3))) (* 8 (logand ty 3)) (logand tx 7)))
-    (16 (+ dest (* 32 (+ (* (ash ty -2) stride) (ash tx -2))) (* 2 (+ (* 4 (logand ty 3)) (logand tx 3)))))
-    (t (+ dest (* 32 (+ (* (ash ty -2) stride) (* 2 (ash tx -2)))) (* 2 (+ (* 4 (logand ty 3)) (logand tx 3)))))))
+  (wrap 32
+        (case bits
+          (4 (+ dest (* 32 (+ (* (ash ty -3) stride) (ash tx -3))) (* 4 (logand ty 7)) (ash (logand tx 7) -1)))
+          (8 (+ dest (* 32 (+ (* (ash ty -2) stride) (ash tx -3))) (* 8 (logand ty 3)) (logand tx 7)))
+          (16 (+ dest (* 32 (+ (* (ash ty -2) stride) (ash tx -2))) (* 2 (+ (* 4 (logand ty 3)) (logand tx 3)))))
+          (t (+ dest (* 32 (+ (* (ash ty -2) stride) (* 2 (ash tx -2)))) (* 2 (+ (* 4 (logand ty 3)) (logand tx 3))))))))
 
 (defun copy-store-texel (g bits dest stride tx ty v)
   "texel (TX, TY) of a texture copy, its BITS bits V (#xAARRGGBB for 32), into memory through GX's writes"
@@ -178,9 +179,9 @@
                               (logior (logand old 15) (ash (logand v 15) 4))
                               (logior (logand old #xF0) (logand v 15))))))
       (8 (gx-write8 g a (logand v 255)))
-      (16 (gx-write8 g a (ldb (byte 8 8) v)) (gx-write8 g (+ a 1) (ldb (byte 8 0) v)))
-      (t (gx-write8 g a (ch v 0)) (gx-write8 g (+ a 1) (ch v 1))
-         (gx-write8 g (+ a 32) (ch v 2)) (gx-write8 g (+ a 33) (ch v 3)))))
+      (16 (gx-write8 g a (ldb (byte 8 8) v)) (gx-write8 g (wrap 32 (+ a 1)) (ldb (byte 8 0) v)))
+      (t (gx-write8 g a (ch v 0)) (gx-write8 g (wrap 32 (+ a 1)) (ch v 1))
+         (gx-write8 g (wrap 32 (+ a 32)) (ch v 2)) (gx-write8 g (wrap 32 (+ a 33)) (ch v 3)))))
   nil)
 
 (defun copy-source (g x0 y0 h tx ty half)
@@ -211,9 +212,12 @@
     (dotimes (ty oh)
       (dotimes (tx ow)
         (let* ((c (copy-source g x0 y0 h tx ty half))
-               (z (aref (fl-depth g) (+ (* (min (+ y0 ty) (- +efb-height+ 1)) +efb-width+) (min (+ x0 tx) (- +efb-width+ 1)))))
+               ;; UNVERIFIED: when halving (BP 52h bit 9), sample the top-left Z texel matching copy-source's origin.
+               (sx (if (= half 1) (+ x0 (* 2 tx)) (+ x0 tx)))
+               (sy (if (= half 1) (+ y0 (* 2 ty)) (+ y0 ty)))
+               (z (aref (fl-depth g) (+ (* (min sy (- +efb-height+ 1)) +efb-width+) (min sx (- +efb-width+ 1)))))
                (v (copy-texel g fmt intensity depth c z)))
-          (declare (type u32 c z v))
+          (declare (type u32 c sx sy z v))
           (copy-store-texel g bits dest stride tx ty v)))))
   nil)
 
@@ -359,7 +363,7 @@
   (declare (type flipper g) (type u32 address bytes tlut) (type (unsigned-byte 4) fmt))
   (let ((h #xCBF29CE484222325))
     (declare (type u64 h))
-    (dotimes (i bytes) (setq h (wrap 64 (* (logxor h (gx-read8 g (+ address i))) #x100000001B3))))
+    (dotimes (i bytes) (setq h (wrap 64 (* (logxor h (gx-read8 g (wrap 32 (+ address i)))) #x100000001B3))))
     (when (or (= fmt 8) (= fmt 9) (= fmt 10))
       (dotimes (i (case fmt (8 32) (9 512) (t 2048)))
         (setq h (wrap 64 (* (logxor h (aref (fl-tmem g) (logand (+ (* 512 (ldb (byte 10 0) tlut)) i) #x7FFFF)))

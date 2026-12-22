@@ -84,9 +84,9 @@
 
 (defun cmpr-texel (g base x y w)
   (declare (type flipper g) (type u32 base x y w))
-  (let* ((b (+ base (tile8x8 x y w) (* 8 (+ (* 2 (ldb (byte 1 2) y)) (ldb (byte 1 2) x)))))
-         (c0 (gx-read16 g b)) (c1 (gx-read16 g (+ b 2)))
-         (index (ldb (byte 2 (- 6 (* 2 (logand x 3)))) (gx-read8 g (+ b 4 (logand y 3)))))
+  (let* ((b (wrap 32 (+ base (tile8x8 x y w) (* 8 (+ (* 2 (ldb (byte 1 2) y)) (ldb (byte 1 2) x))))))
+         (c0 (gx-read16 g b)) (c1 (gx-read16 g (wrap 32 (+ b 2))))
+         (index (ldb (byte 2 (- 6 (* 2 (logand x 3)))) (gx-read8 g (wrap 32 (+ b 4 (logand y 3))))))
          (k0 (rgb565 c0)) (k1 (rgb565 c1)))
     (declare (type u32 b k0 k1) (type u16 c0 c1) (type (unsigned-byte 2) index))
     (case index
@@ -108,26 +108,26 @@
   "texel (X, Y) of a texture of format FMT, W texels wide, at BASE, as #xRRGGBBAA"
   (declare (type flipper g) (type (unsigned-byte 4) fmt) (type u32 base w x y tlut))
   (case fmt
-    ((0 8) (let* ((b (gx-read8 g (+ base (tile8x8 x y w) (* 4 (logand y 7)) (ash (logand x 7) -1))))
+    ((0 8) (let* ((b (gx-read8 g (wrap 32 (+ base (tile8x8 x y w) (* 4 (logand y 7)) (ash (logand x 7) -1)))))
                   (v (if (= (logand x 1) 0) (ash b -4) (logand b 15))))
              (declare (type u8 b v))
              (if (= fmt 8) (tlut-color g tlut v) (let ((i (* 17 v))) (rgba i i i i)))))
-    ((1 2 9) (let ((b (gx-read8 g (+ base (tile8x4 x y w) (* 8 (logand y 3)) (logand x 7)))))
+    ((1 2 9) (let ((b (gx-read8 g (wrap 32 (+ base (tile8x4 x y w) (* 8 (logand y 3)) (logand x 7))))))
                (declare (type u8 b))
                (case fmt
                  (1 (rgba b b b b))
                  (9 (tlut-color g tlut b))
                  (t (let ((i (* 17 (logand b 15)))) (rgba i i i (* 17 (ash b -4))))))))
-    ((3 4 5 10) (let ((v (gx-read16 g (+ base (tile4x4 x y w) (* 2 (+ (* 4 (logand y 3)) (logand x 3)))))))
+    ((3 4 5 10) (let ((v (gx-read16 g (wrap 32 (+ base (tile4x4 x y w) (* 2 (+ (* 4 (logand y 3)) (logand x 3))))))))
                   (declare (type u16 v))
                   (case fmt
                     (3 (let ((i (ldb (byte 8 0) v))) (rgba i i i (ldb (byte 8 8) v))))
                     (4 (rgb565 v))
                     (5 (rgb5a3 v))
                     (t (tlut-color g tlut (logand v #x3FFF))))))
-    (6 (let ((b (+ base (* 2 (tile4x4 x y w)) (* 2 (+ (* 4 (logand y 3)) (logand x 3))))))
+    (6 (let ((b (wrap 32 (+ base (* 2 (tile4x4 x y w)) (* 2 (+ (* 4 (logand y 3)) (logand x 3)))))))
          (declare (type u32 b))
-         (rgba (gx-read8 g (+ b 1)) (gx-read8 g (+ b 32)) (gx-read8 g (+ b 33)) (gx-read8 g b))))
+         (rgba (gx-read8 g (wrap 32 (+ b 1))) (gx-read8 g (wrap 32 (+ b 32))) (gx-read8 g (wrap 32 (+ b 33))) (gx-read8 g b))))
     (14 (cmpr-texel g base x y w))
     (t (gx-gap g +gap-format+) 0)))
 
