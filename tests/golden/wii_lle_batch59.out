@@ -1,0 +1,8 @@
+swpb-half: r2 34 m0 A5 r4 BEEF r5 FFFFFFF5 r6 FFFF80F5 r7 A00000DF
+sdhc1-dma: r7 1AA st 3 clr 0 bad 0
+di-open-wrap: out0 FFFFFC07 out1 FFFFFC07
+net-so: st 0 fd 0 bind 0 fl 4 sn 0/1F90 dns 0/1020304/FFFFFFE4 cl 0/FFFFFFF8
+net-ssl: ctx 1 hs FFFFFFFF ca 0 sd 0/FFFFFFFB wrp FFFFFC07
+net-kd-time: sr 0 gt 0/33445566 so 0 go 0/1/FFFF8000 en 0/1 wrp FFFFFC07
+err: unmapped 0 unknown 0
+[exit 0]
