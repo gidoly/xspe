@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke CCPLEX Core 0, and halted
+ok All 4 cores booted EL3 -> EL2 -> EL1h -> EL0t and returned via SVC #0x7F
+ok GICD_IPRIORITYR ordering and GICC_PMR threshold masking gated INTID 64 then 65
+ok GICD_SGIR TargetListFilter 2 (self), 1 (others), and 0 (target=0x02) delivered accurately
+ok GICD_ISPENDR2/GICD_ICPENDR2 set and cleared INTID 66 while masked without firing
+ok PMC_SCRATCH3/4 completion marker, zero unexpected faults, and no unmapped SoC
+nx_coldboot_smp4_gic_prio_pmr_sgi_filters_slice247: all passed
+[exit 0]
