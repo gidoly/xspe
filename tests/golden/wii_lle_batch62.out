@@ -1,0 +1,6 @@
+boot1-mmu-ipc: r5 10026000 r7 42 r8 10026042 r11 42 armmsg 10026042 ctrl 6 pirq 1 pc 40001028
+mmu-tlb-mva: stale 42 fresh CAFEBABE dfsr F far 40002000 exc 5
+di-guards: inq 1/2/20080714 winq FFFFFC07 wrd FFFFFC07 wurd FFFFFC07 short 2 err 52100/0
+crypto-stream: aes 0/0 ivd 0 ptd 0 wrp FFFFFC07 sha 0/0/0 bits 960 wrp FFFFFC07
+srnprot-err: srnprot FFFFFFFF bank 1 unknown 0
+[exit 0]
