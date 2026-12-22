@@ -12,7 +12,12 @@
 (defparameter *irq9-if* 0)
 
 (defun irq9-update ()
-  (setf (arm-irq-line *arm9*) (if (/= (logand *irq9-ie* *irq9-if*) 0) 1 0))
+  (let ((pending (if (/= (logand *irq9-ie* *irq9-if*) 0) 1 0)))
+    (declare (type u8 pending))
+    (setf (arm-irq-line *arm9*) pending)
+    ;; ARM946E-S WFI wakes on any enabled pending IRQ regardless of CPSR.I.
+    (when (= pending 1)
+      (setf (arm-halted *arm9*) 0)))
   nil)
 
 (defun lle-irq9 (bit-idx)
@@ -128,10 +133,20 @@
 (defparameter *ctr-l2c-pwr*        0)
 
 (defun gic-sync-arm11 ()
-  (setf (arm-irq-line *arm11-0*) (gic-irq *gic* 0)
-        (arm-fiq-line *arm11-0*) (gic-fiq *gic* 0)
-        (arm-irq-line *arm11-1*) (gic-irq *gic* 1)
-        (arm-fiq-line *arm11-1*) (gic-fiq *gic* 1))
+  (let ((i0 (gic-irq *gic* 0))
+        (f0 (gic-fiq *gic* 0))
+        (i1 (gic-irq *gic* 1))
+        (f1 (gic-fiq *gic* 1)))
+    (declare (type u8 i0 f0 i1 f1))
+    (setf (arm-irq-line *arm11-0*) i0
+          (arm-fiq-line *arm11-0*) f0
+          (arm-irq-line *arm11-1*) i1
+          (arm-fiq-line *arm11-1*) f1)
+    ;; ARM11 MPCore WFI wakes on any pending GIC IRQ/FIQ regardless of CPSR.I/F.
+    (when (or (/= i0 0) (/= f0 0))
+      (setf (arm-halted *arm11-0*) 0))
+    (when (or (/= i1 0) (/= f1 0))
+      (setf (arm-halted *arm11-1*) 0)))
   nil)
 
 (defun lle-irq11 (id level)

@@ -412,6 +412,8 @@
                          (ceva-start *dsp* 0)
                          (dsp-sync-dmem-in))
                         ((and (not (logbitp 0 old)) (logbitp 0 nv))
+                         ;; Flush DSP DMEM writes back to Shared WRAM (+dsp-data+) before reset.
+                         (dsp-sync-dmem-out)
                          (ceva-reset *dsp*)
                          (setq *dsp-psts* 0 *dsp-sem* 0 *dsp-psem* 0)
                          (dotimes (i 3)
@@ -444,18 +446,26 @@
 (defun dsp-step-tick (steps)
   (declare (type u32 steps))
   (when (and (not (logbitp 0 *dsp-pcfg*)) (= (ceva-stop *dsp*) 0))
-    (dotimes (i steps)
-      (when (= (ceva-stop *dsp*) 0)
-        (ceva-step *dsp*)
-        (setq *lle-dsp-insns* (+ *lle-dsp-insns* 1))))
-    ;; Expose APBP mailbox words if DSP writes dmem[#xF000..#xF003] reply block:
-    ;; #xF000 = magic #x5A5A triggers reply + sem raise
-    (when (= (aref (ceva-dmem *dsp*) #xF000) #x5A5A)
-      (setf (aref (ceva-dmem *dsp*) #xF000) 0
-            (aref *dsp-rep* 0) (aref (ceva-dmem *dsp*) #xF001)
-            (aref *dsp-rep* 1) (aref (ceva-dmem *dsp*) #xF002)
-            (aref *dsp-rep* 2) (aref (ceva-dmem *dsp*) #xF003))
-      (setq *dsp-psts* (logior *dsp-psts* #x1C00)
-            *dsp-sem* (logior *dsp-sem* 1))
-      (dsp-update-irq)))
+    (let ((need-sync 0))
+      (declare (type u8 need-sync))
+      (dotimes (i steps)
+        (when (= (ceva-stop *dsp*) 0)
+          (ceva-step *dsp*)
+          (setq *lle-dsp-insns* (+ *lle-dsp-insns* 1))
+          (when (/= (ceva-stop *dsp*) 0)
+            (setq need-sync 1))))
+      ;; Expose APBP mailbox words if DSP writes dmem[#xF000..#xF003] reply block:
+      ;; #xF000 = magic #x5A5A triggers reply + sem raise
+      (when (= (aref (ceva-dmem *dsp*) #xF000) #x5A5A)
+        (setf (aref (ceva-dmem *dsp*) #xF000) 0
+              (aref *dsp-rep* 0) (aref (ceva-dmem *dsp*) #xF001)
+              (aref *dsp-rep* 1) (aref (ceva-dmem *dsp*) #xF002)
+              (aref *dsp-rep* 2) (aref (ceva-dmem *dsp*) #xF003))
+        (setq *dsp-psts* (logior *dsp-psts* #x1C00)
+              *dsp-sem* (logior *dsp-sem* 1)
+              need-sync 1)
+        (dsp-update-irq))
+      ;; Sync DSP DMEM back into Shared WRAM (+dsp-data+) on stop or reply mailbox.
+      (when (= need-sync 1)
+        (dsp-sync-dmem-out))))
   nil)

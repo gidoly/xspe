@@ -949,7 +949,8 @@
                (aref *tmio-port-state* (+ (* idx 2) 1)) 4
                (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0340)
                (aref *tmio-stat0* idx) (logandc2 (aref *tmio-stat0* idx) #x001D))
-         (tmio-refresh-live-stat0 idx)))
+         (tmio-refresh-live-stat0 idx)
+         (tmio-update-irq idx)))
       ((= off #x100) (tmio-write-d32-ctl idx v))
       ((= off #x104) (setf (aref *tmio-d32-blklen* idx) v))
       ((= off #x108) (setf (aref *tmio-d32-blkcnt* idx) v))))

@@ -220,8 +220,13 @@
                               (and (logbitp 10 smask) (logbitp 10 wval))))
                  (ndma-pump))))
             ((= reg #x04)
-             (setf (aref *sha-blkcnt* eng)
-                   (logior (logandc2 (aref *sha-blkcnt* eng) smask) wval)))
+             (let* ((nb (logior (logandc2 (aref *sha-blkcnt* eng) smask) wval))
+                    (nb64 nb))
+               (declare (type u32 nb) (type u64 nb64))
+               ;; Keep total byte length synchronized with restored 64-byte block count
+               ;; so SHA_FINAL pads with the true bit length (UNVERIFIED live mid-block restore).
+               (setf (aref *sha-blkcnt* eng) nb
+                     (aref *sha-len* eng) (+ (* nb64 64) (aref *sha-pos* eng)))))
             ;; SHA_HASH context restore (UNVERIFIED mid-stream hardware timing/lockout)
             ((and (>= reg #x40) (< reg #x60))
              (let* ((idx (ash (- reg #x40) -2))

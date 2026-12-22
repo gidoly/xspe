@@ -2054,10 +2054,12 @@
                                      (ash (lle-read8 arm9-p (wrap 32 (+ pc 5))) 24))))
                     (declare (type u8 rd) (type u32 imm))
                     (cond
-                      ((= rd 0) (setq sar imm))
-                      ((= rd 1) (setq ccr imm))
-                      ((= rd 2) (setq dar imm)))
-                    (setq pc (wrap 32 (+ pc 6)))))
+                      ((= rd 0) (setq sar imm pc (wrap 32 (+ pc 6))))
+                      ((= rd 1) (setq ccr imm pc (wrap 32 (+ pc 6))))
+                      ((= rd 2) (setq dar imm pc (wrap 32 (+ pc 6))))
+                      (t
+                       ;; Invalid DMAMOV destination register faults channel (UNVERIFIED live FTR bit).
+                       (setq faulted 1 done 1)))))
                  ((or (= op #x04) (= op #x05) (= op #x07) (= op #x25) (= op #x27)) ; DMALD / DMALDP
                   (let ((inc (logand ccr 1))
                         (bsz (pl330-beat-bytes (ash ccr -1)))
@@ -2258,7 +2260,8 @@
                           (dotimes (kch 8)
                             (let ((slot (+ (* idx 8) kch)))
                               (declare (type u32 slot))
-                              (setf (aref *cdma-ch-csr* slot) 0
+                              (setf (aref *cdma-ch-cpc* slot) 0
+                                    (aref *cdma-ch-csr* slot) 0
                                     (aref *cdma-ch-ftr* slot) 0))))))))))
       (#xD08 (setf (aref *cdma-dbginst0* idx)
                    (logior (logandc2 (aref *cdma-dbginst0* idx) lmask) wval)))
