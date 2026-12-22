@@ -1,0 +1,23 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 GM20B BOOT_0 and 0A8h report RO 12B000A1h
+ok CCPLEX A57 GM20B PMC_ENABLE and INTR_EN/ST_0
+ok CCPLEX A57 GM20B PTIMER advances by 1000 per read
+ok CCPLEX A57 GM20B PTOP topology and PBDMA_MAP(0)
+ok CCPLEX A57 GM20B GPCPLL lock, DVFS cal, and MMU_CTRL FIFO status
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 GM20B BAR1 virtual big/small page writes reach DRAM
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 APBDMA defaults and IRQ_MASK SET/CLR
+ok CCPLEX A57 GPIO port A masked OUT and IN readback
+ok CCPLEX A57 PWM channels 0 and 3 RW
+ok CCPLEX A57 UART-A LSR default and SPR scratch
+ok CCPLEX A57 SPI1 reset defaults
+ok CCPLEX A57 XUSB IPFS idle bits and PADCTL UPHY PLL lock/cal
+ok CCPLEX A57 TSEC IDLESTATE, IRQ set/clear, and MAILBOX0
+ok CCPLEX A57 FUSE SKU_INFO reports ODIN (83h)
+ok no unmapped SoC accesses
+nx_ccplex_nvgpu_mmio: all passed
+[exit 0]
