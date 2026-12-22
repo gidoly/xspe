@@ -1,0 +1,13 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok BPMP and CCPLEX executed live code and BPMP halted
+ok SE CTR, CMAC, key-unwrap, and RSA OP_DONE with ERR_STATUS=0
+ok SE AES-128-CTR matches NIST SP 800-38A F.5.1 and AArch64 CTR
+ok SE CTR decrypt round-trip matches plaintext bit-for-bit
+ok SE AES-128-CMAC digest matches RFC 4493 Example 2
+ok SE key-unwrap DST=KEYTABLE derived keyslot 6 matches FIPS-197 Appendix B
+ok SE RSA-512 modexp output matches expected value
+ok IRAM mailbox magic and PMC_SCRATCH0..4 handoff verified
+ok no unmapped SoC accesses
+nx_bpmp_ccplex_se_ctr_cmac_keyunwrap_slice228: all passed
+[exit 0]
