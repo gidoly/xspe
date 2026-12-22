@@ -73,6 +73,9 @@ xspe_eval_test(ounce_nvn_devinfo ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/dev/gp
 xspe_eval_test(ounce_nvn_compute_sync ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/dev/gpu/nvgpu/hlebuild.lisp ${XSPE_LIB}
     ${XSPE_A64_A78C} ${XSPE_NVMME_MME2} ${XSPE_DEV_GPU_NVGPU_GA10F} ${oz_area_svc} ${oz_nvn_kern} ${oz_nvn_nn}
     ${PROJECT_SOURCE_DIR}/tests/sys/nx/nvnhelp.lisp ${CMAKE_CURRENT_LIST_DIR}/nvn_compute_sync.lisp)
+xspe_eval_test(ounce_horizon_services ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/dev/gpu/nvgpu/hlebuild.lisp ${XSPE_LIB}
+    ${XSPE_A64_A78C} ${XSPE_NVMME_MME2} ${XSPE_DEV_GPU_NVGPU_GA10F} ${oz_area_svc} ${oz_nvn_kern} ${oz_nvn_nn}
+    ${CMAKE_CURRENT_LIST_DIR}/horizon_services.lisp)
 # ounce_sm86vk, in every build: GA10F / SM86 shaders wired onto the Vulkan presenter
 # (src/sys/ounce/gpuvk-sm86.lisp before src/sys/nx/gpudraw.lisp and gpuvk-prog.lisp, matching kit load order), clearing, drawing,
 # caching, dual VertexA+B, bindless texture tracking, and SPH4 / translator refusals against the

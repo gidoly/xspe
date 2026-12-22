@@ -1,0 +1,35 @@
+ok ounce cores param
+ok ounce host core limit
+ok ounce acid magic
+ok ounce acid magic other
+ok ounce am graphics supervisor
+ok ounce audio-in microphone
+ok ounce application pool
+ok ounce aspace alias 128GiB
+ok ounce aspace heap 12GiB
+ok coremask core 5 ok
+ok coremask active core 5
+ok coremask migrate core -1 -> 4
+ok coremask active core 4
+ok coremask preserve core 4 in #x30
+ok coremask still core 4
+ok coremask core 6 refused
+ok save mount rw
+ok save create file
+ok save open rw
+ok save write
+ok save commit
+ok save remount rw
+ok save open r
+ok save readback rc
+ok save readback len
+ok save readback text
+ok save mount ro
+ok save ro refuses create
+ok ipc create session
+ok ipc send blocks client
+ok ipc server signaled
+ok ipc server receives
+ok ipc reply wakes client
+ok ipc session slot freed
+[exit 0]
