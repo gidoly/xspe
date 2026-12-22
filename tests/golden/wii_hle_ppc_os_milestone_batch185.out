@@ -1,0 +1,10 @@
+s1-fpu: cnt=1 srr1=00000032 val=3F800000
+s1-prog: cnt=1 srr1=00022032
+s1-trace: cnt=1 srr0=80004104 srr1=00002432 val=00000185
+s1-isi: cnt=1 srr0=20000000 srr1=10002032
+s2-mmu: dsi-cnt=1 dar=10001000 dsisr=40000000 r=1 c=1 demand=D5101850 user-w=55551850
+s2-ipc: sc-cnt=2 arg=00001850 rc=0 di=1/524D4750/0 es=0/04000001/0 kbd=16/2/02/04/05/0 net=0/0/00000000/0/0
+s3-stm: fire=1 eh=00020000 armmsg=00400000 irq=1 close=0
+done=B185D00E unk=0 unmap=0
+batch185: done
+[exit 0]
