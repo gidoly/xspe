@@ -1,0 +1,7 @@
+mmu-ext-lg: ext 00020C00/00020C00/-1/0F/1/17 pt0 -1/07 lg 00030000/00034000/-1/-1/-1/00038000/-1 tlb 0/0 flt 6
+seeprom-edge: abort 0/0/0/1234 noop 1 wr A5C3/1 lk A5C3 er FFFF
+nand-edge: id 0/0/ECDC1095 st E0 and 18/00/44/44 irq 1/1 er FF/FF
+gc: di +0028: a 32-bit read is not described, it gives 0 (pc 00000000)
+di-edge: mask 1FFFFFE0/FFFFFFE0 cfg 1 sr 2E/2E/6A err 052400/0 hdr 10111213 mar 10032020/0 pi 1/1/0/1 du 1
+err: unmapped 0 unknown 1
+[exit 0]
