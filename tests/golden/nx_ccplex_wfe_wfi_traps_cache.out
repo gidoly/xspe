@@ -1,0 +1,8 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok SCTLR_EL1.nTWI/nTWE trap EL0t WFI/WFE to EL1 (EC=0x01, ISS.TI=0/1)
+ok SCTLR_EL1.nTWI=1/nTWE=1 allow EL0t SEVL+WFE and WFI wait/wake
+ok Cache IDs (CTR_EL0/CLIDR_EL1/CCSIDR_EL1) and DC CVAU/IC IVAU/DC CIVAC/IC IALLU SMC coherency
+ok HCR_EL2.TWI/TWE trap EL1h WFI/WFE to EL2, zero faults, unmapped == 0
+nx_ccplex_wfe_wfi_traps_cache: all passed
+[exit 0]
