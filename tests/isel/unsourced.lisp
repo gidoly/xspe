@@ -7,6 +7,11 @@
 ;;;; UNSOURCED: WHOLE, PART0 (its fields at 0) and STATE none. An UNSOURCED read as a value or dropped as no effect
 ;;;; (what an unknown function of the core package is) would plan WHOLE as nothing at cost 0.
 
+(in-package :isa.prb)
+(definsn prb ncb-whole "1010 rd:3 ra:3 rb:3 ..." (no-core-body "[KEY]: described, no core body yet"))
+(definsn prb ncb-part "1011 rd:3 ra:3 rb:3 m:1 .."
+  (if (= m 1) (no-core-body "[KEY]: M 1 has no core body yet") (set-reg gpr rd (wrap 32 (- (reg gpr ra) (reg gpr rb))))))
+
 (in-package :isel)
 
 (format t "~A~%" (isa-listing 'isa.prb::prb (isa-encode 'isa.prb::prb 'isa.prb::whole :rd 3 :ra 1 :rb 2)))

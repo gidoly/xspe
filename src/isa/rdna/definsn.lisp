@@ -7,8 +7,9 @@
 ;;;; Leaves RDNA-DECODE (decode.lisp) untouched.
 ;;;;
 ;;;; Every instruction in (rdna-encodings) is registered via core:definsn on the
-;;;; 64-bit normalized encoding word (low 32 bits + upper 32-bit trailing literal
-;;;; `lit:32` for 32-bit formats; full 64 bits for 64-bit formats):
+;;;; 96-bit normalized encoding word (low 32 bits + bits 63..32 trailing literal
+;;;; `lit:32` for 32-bit formats; low 64 bits for 64-bit formats; full 96 bits
+;;;; for RDNA 4 96-bit memory formats):
 ;;;;   - Instructions with an executable core DEFRDNASEM body (SALU, VALU VOP1/
 ;;;;     VOP2/VOPC/VOP3A/VOP3B including V_MADAK/V_FMAAK/V_MADMK/V_FMAMK whose
 ;;;;     literal K is bits 63..32 of the same 64-bit word, and pure SOPP branches)
@@ -95,19 +96,22 @@
            (t (cons (car form) (mapcar (lambda (a) (rdna-def-rewrite-sem a ffmt)) (cdr form)))))))
       (t (mapcar (lambda (a) (rdna-def-rewrite-sem a ffmt)) form))))
 
-  (defun rdna-def-encoding-64 (name fmt)
-    "64-bit encoding string for RDNA instruction NAME in format FMT.
-     32-bit formats bind bits 63..32 as `lit:32` for trailing 32-bit literals."
+  (defun rdna-def-encoding-96 (name fmt)
+    "96-bit encoding string for RDNA instruction NAME in format FMT.
+     32-bit formats bind bits 63..32 as `lit:32` for trailing 32-bit literals;
+     32-bit and 64-bit formats leave bits 95..64 don't-care to fit the 96-bit ISA."
     (let* ((enc (rdna-encoding name))
            (w (second (rdna-format fmt))))
-      (if (= w 32)
-          (concatenate 'string "lit:32 " enc)
-          enc)))
+      (case w
+        (32 (concatenate 'string "................................ lit:32 " enc))
+        (64 (concatenate 'string "................................ " enc))
+        (96 enc)
+        (t (error "unsupported RDNA format width ~D for ~A (~A)" w name fmt)))))
 
-  (defun rdna-definsn-body (name fmt enc64)
+  (defun rdna-definsn-body (name fmt enc96)
     "Build core:definsn body for RDNA instruction NAME from DEFRDNASEM, or (no-core-body / unsourced ...)."
     (let* ((sem (rdna-exec-find-sem name))
-           (fields (mapcar #'first (nth-value 2 (parse-encoding enc64 64)))))
+           (fields (mapcar #'first (nth-value 2 (parse-encoding enc96 96)))))
       (flet ((hasf (s) (find s fields :test #'string=)))
         (cond
           ((null sem)
@@ -248,6 +252,10 @@
                   (rewritten (mapcar (lambda (f) (rdna-def-rewrite-sem f ffmt)) body))
                   (guards
                     (append
+                      ;; VOP1/VOP2/VOPC: refuse VOP3 (_e64) form (or any non-native encoding) by name
+                      (when (not is-vop3)
+                        `((when (/= (rdna-format-of (wrap 32 insn)) ,(rdna-format-index fmt))
+                            (no-core-body "[RDNA-ISA]: VOP3 form of VOP1/VOP2/VOPC not yet lowered"))))
                       ;; VOP1/VOP2/VOPC: refuse DPP/SDWA modifier dwords by name
                       (when (and (not is-vop3) f-src0)
                         `((when (or (= ,f-src0 +src-dpp8+) (= ,f-src0 +src-dpp8fi+)
@@ -369,12 +377,12 @@
           for name = (first e)
           for fmt = (second e)
           for op = (third e)
-          for enc64 = (rdna-def-encoding-64 name fmt)
-          do (push `(definsn rdna ,name ,enc64
+          for enc96 = (rdna-def-encoding-96 name fmt)
+          do (push `(definsn rdna ,name ,enc96
                       (:asm ,(string-downcase (symbol-name name)))
                       (:doc ,(format nil "RDNA ~A opcode ~D (~A)" fmt op (string-downcase (symbol-name name))))
                       (:props :format ,fmt :opcode ,op)
-                      ,@(rdna-definsn-body name fmt enc64))
+                      ,@(rdna-definsn-body name fmt enc96))
                    forms))
     `(progn ,@(nreverse forms))))
 

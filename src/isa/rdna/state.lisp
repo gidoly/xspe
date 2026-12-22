@@ -32,8 +32,8 @@
 
 (in-package :isa.rdna)
 
-(defisa rdna :width 64 :endian :little :state rdna :insn-bytes :variable
-  :doc "AMD RDNA / GFX9-GFX12 shader ISA (32/64-bit microcode formats normalized to low 64 bits)")
+(defisa rdna :width 96 :endian :little :state rdna :insn-bytes :variable
+  :doc "AMD RDNA / GFX9-GFX12 shader ISA (32/64/96-bit microcode formats normalized to low 96 bits)")
 
 (defconstant +rdna-lanes+ 64)           ; lanes of a wave64 (a wave32 uses the first 32)
 (defconstant +rdna-vgprs+ 256)          ; v0-v255

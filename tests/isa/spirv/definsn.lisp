@@ -196,4 +196,45 @@
 (check-spv-gpr UClamp i32 (i32 i32 i32) (100 10 50) :ext t)
 (check-spv-gpr FindUMsb i32 (i32) (#x00F00000) :ext t)
 
+;; 4. Fixed-width ops at unsupported width (64-bit) must refuse by name without writing
+(defun check-spv-width64-refused (op fn word &optional check-mem)
+  (let ((st (make-spv-state)))
+    (setf (spvst-width st) 64
+          (aref (spvst-r st) 0) #xCAFEBABE12345678
+          (aref (spvst-r st) 1) (if check-mem #x200 (f64-bits -2.75d0))
+          (aref (spvst-r st) 2) #x1122334455667788)
+    (let* ((orig (symbol-function 'core:host-write-string))
+           (msg (unwind-protect
+                     (progn
+                       (setf (symbol-function 'core:host-write-string)
+                             (lambda (s) (host-console-error 0) (throw 'spv-refused s)))
+                       (catch 'spv-refused
+                         (funcall fn st word)
+                         nil))
+                  (setf (symbol-function 'core:host-write-string) orig)))
+           (want-prefix (format nil "~(~A~): no-core-body:" op)))
+      (unless (and (stringp msg)
+                   (search want-prefix msg)
+                   (search "unsupported component bit-width" msg))
+        (error "SPIR-V ~A at width=64 was not refused by name via no-core-body: got ~S" op msg))
+      (unless (= (aref (spvst-r st) 0) #xCAFEBABE12345678)
+        (error "SPIR-V ~A at width=64 wrote gpr[0] before refusing: ~X" op (aref (spvst-r st) 0)))
+      (when check-mem
+        (let ((mem (spv-eval (OpLoad i32 :ops ((:ptr :storage-buffer i32))) #x200)))
+          (unless (= mem #xDEADBEEF)
+            (error "SPIR-V ~A at width=64 overwrote storage-buffer before refusing: ~X" op mem))))
+      (incf *spv-oracle-checks*))))
+
+(check-spv-width64-refused 'OpConvertFToS #'spirv/opconvertftos
+                           (spv-encode-header 4 (spvi-opcode (spv-find-inst 'OpConvertFToS nil))))
+(check-spv-width64-refused 'OpBitcast #'spirv/opbitcast
+                           (spv-encode-header 4 (spvi-opcode (spv-find-inst 'OpBitcast nil))))
+(check-spv-width64-refused 'OpUConvert #'spirv/opuconvert
+                           (spv-encode-header 4 (spvi-opcode (spv-find-inst 'OpUConvert nil))))
+(check-spv-width64-refused 'OpLoad #'spirv/opload
+                           (spv-encode-header 4 (spvi-opcode (spv-find-inst 'OpLoad nil))))
+(check-spv-width64-refused 'OpStore #'spirv/opstore
+                           (spv-encode-header 3 (spvi-opcode (spv-find-inst 'OpStore nil)))
+                           t)
+
 (format t "spirv_definsn: ~D oracle checks passed~%" *spv-oracle-checks*)

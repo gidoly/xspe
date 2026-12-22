@@ -83,7 +83,7 @@
           ((eq (car x) 'quote) t)
           ((and (symbolp (car x))
                 (or (member (symbol-name (car x))
-                            '("SETF" "SETQ" "INCF" "DECF" "RAISE" "NULLIFY" "END-BLOCK" "SET-REG-LOAD" "UNSOURCED")
+                            '("SETF" "SETQ" "INCF" "DECF" "RAISE" "NULLIFY" "END-BLOCK" "SET-REG-LOAD" "UNSOURCED" "NO-CORE-BODY")
                             :test #'string=)
                     (search "MEM" (symbol-name (car x)))))
            nil)

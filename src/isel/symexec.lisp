@@ -918,7 +918,7 @@
 
   (defparameter *effectful-vocabulary*
     '("MEM-WRITE" "WMEM-WRITE" "SMEM-WRITE" "SET-MEM" "RAISE" "BRANCH-TO" "NULLIFY" "SET-REG-LOAD" "END-BLOCK"
-      "PUSH-TOKEN" "POP-TOKEN" "UNSOURCED")
+      "PUSH-TOKEN" "POP-TOKEN" "UNSOURCED" "NO-CORE-BODY")
     "core vocabulary forms that have an effect (guest memory writes, an
      exception, a write of the next pc, the end of a block, a control
      stack's push and pop, what no source says: docs/norm.md)")

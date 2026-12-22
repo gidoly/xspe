@@ -706,8 +706,8 @@
                      (let ((g (static-unchanged (second place) v)))
                        (unless (eq g t) (push g guards))))
                     ((eq target :fail)
-                     (let ((why (if (equal place '(:effect unsourced)) (format nil "unsourced: ~A" (second v))
-                                    (format nil "a write it cannot take: ~S" place))))
+                     (let ((why (if (member place '((:effect unsourced) (:effect no-core-body)) :test #'equal)
+                                    (format nil "~(~A~): ~A" (second place) (second v)) (format nil "a write it cannot take: ~S" place))))
                        (if *guest-effects-each* (push (list* :refused place why) out)
                            (return-from guest-effects (guest-effects-fail why)))))
                     (t
@@ -1568,7 +1568,7 @@
      reason), ITEMS the front's cases. With WHY and UNCOVERED, the targets of the writes the search had no
      plan for (*SEARCH-UNCOVERED*), an instruction that lost a case that way, or one UNSOURCED, is (name
      :uncovered reason variant ...): its variants cover only some of its cases"
-    (cond ((and variants why (or uncovered (eql 0 (search "unsourced: " (or *guest-effects-why* "")))))
+    (cond ((and variants why (or uncovered (eql 0 (search "unsourced: " (or *guest-effects-why* ""))) (eql 0 (search "no-core-body: " (or *guest-effects-why* "")))))
            (list* name :uncovered
                   (if uncovered (format nil "no covering of one of its cases: a write to ~S" (car (last uncovered)))
                       *guest-effects-why*)
