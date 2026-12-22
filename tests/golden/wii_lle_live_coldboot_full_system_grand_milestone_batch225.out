@@ -1,0 +1,13 @@
+boot0-pre: reg 00000000 active 1 w0 EA00000E
+cold-reset: pre FFFFFFDF held 1 pc-held 80010000 was-reset 1 post FFFFFFFF
+boot0-handoff: otp0 57494925 boot0-magic B0070000 stage1-magic B0070225 reg 00001000 active 0 vec18 EA000040
+gpio-sha: gpio-irq 00000800 sha-irq 00000008 sha-src 10004180
+sha1-2blk: 93897D92 BA71BE70 21007E6D 93266A12 8F653C38
+aes-cbc: chain-ok 1 dec-ok 1
+ddr-clks: init 00000001->000000A1 phy 00000001->00000055 prot 00001234 clk 00000043 pll-ai 12345678 pll-ext 0000BEEF seeprom 0000CAFE
+sdhc1-ohci1: caps 010032B2 resp0 000001AA intsts 00000001 rev 00000010 rhda 00000002 ctrl 00000080
+gx-xfb-exi: color 2080E0FF efb FF2080E0 xfb 6FB86F4F vi-fb 00020000 hdr 002CFFD0 csr 0000010C
+boot-ipc: ack A5A50225 irq A5A50225 done 1 verify 600D0225
+mmu-irqs: va 20004000 sctlr-m 1 sctlr-v 1 faults-mmu 0 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
