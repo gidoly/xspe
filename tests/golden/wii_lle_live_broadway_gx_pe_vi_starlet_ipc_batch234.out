@@ -1,0 +1,7 @@
+cp: sr 0000000C
+vi: tfbl 00100000 dcr 00000005 xfb-addr 00100000
+pe: sr-set 0000000F token 00000234 sr-clr 00000003 pi-pe 00000600
+gx-xfb: color 2080E0FF efb FF2080E0 xfb 6FB86F4F
+ipc: ack A5A50234 irq A5A50234 done 1 verify 600D0234
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
