@@ -1,0 +1,6 @@
+arm-exc: start=B1530001 undef-cnt=1 undef-lr=0D400088 undef-spsr=000000D3 swi-cnt=1 swi-imm=00000053 swi-lr=0D40008C swi-spsr=000000D3 ack=B153AC00 arm-done=CAFEBABE
+ppc-trace: cnt=3 srr0-1=80003158 srr0-2=8000315C srr0-3=80003160 srr1-1=00008430 srr1-2=00008430 srr1-3=00008430 seq=00000064 post-msr=00008030
+ppc-ipc: ipc=1 msg=10050000 verify=1 ppc-done=B153D00E
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch153: done
+[exit 0]

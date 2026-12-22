@@ -56,15 +56,17 @@
 (defconstant +exc-alignment+ 7)          ; :alignment
 (defconstant +exc-dsi+ 8)                ; :page-fault of a load or a store (the machine's)
 (defconstant +exc-isi+ 9)                ; :page-fault of a fetch (the machine's)
+(defconstant +exc-trace+ 10)             ; :trace, single-step when MSR[SE] is set
 (defexceptions ppu :place (ppu-exc cpu)
   :kinds ((:trap 1) (:illegal 2) (:privileged 3) (:syscall 4) (:cop-unusable 5) (:float 6) (:alignment 7)
-          (:page-fault (:load 8) (:store 8) (:fetch 9))))
+          (:page-fault (:load 8) (:store 8) (:fetch 9)) (:trace 10)))
 
 ;;; MSR, LSB-0 ([PPC32PEM] 2.3.1)
 (defconstant +msr-ile+ 16)
 (defconstant +msr-ee+ 15)
 (defconstant +msr-pr+ 14)
 (defconstant +msr-fp+ 13)
+(defconstant +msr-se+ 10)                ; MSR[SE] (MSB-0 bit 21, #x00000400)
 (defconstant +msr-ip+ 6)
 (defconstant +msr-ir+ 5)
 (defconstant +msr-dr+ 4)
@@ -216,7 +218,8 @@
           ((= code +exc-fp-unavailable+) (ppc-deliver cpu #x800 pc 0))
           ((= code +exc-alignment+) (ppc-deliver cpu #x600 pc 0))
           ((= code +exc-dsi+) (ppc-deliver cpu #x300 pc 0))
-          ((= code +exc-isi+) (ppc-deliver cpu #x400 pc (ppu-fault-srr1 cpu)))))
+          ((= code +exc-isi+) (ppc-deliver cpu #x400 pc (ppu-fault-srr1 cpu)))
+          ((= code +exc-trace+) (ppc-deliver cpu #xD00 pc 0))))
   nil)
 
 (defun ppc-interrupt (cpu offset)

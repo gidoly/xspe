@@ -31,14 +31,32 @@
       `(when (= (ppu-exc ,cpu) 0) (ppu-execute ,cpu ,insn))
       `(ppu-execute ,cpu ,insn)))
 
+;; on :oea, capture MSR.SE before executing an instruction so trace (#xD00)
+;; fires after a normal instruction finishes (not on rfi, sc, or faulting insns)
+(defmacro ppu-pre-se (cpu)
+  (if (ppu-model-has :oea)
+      `(ldb (byte 1 +msr-se+) (ppu-msr ,cpu))
+      0))
+
+(defmacro ppu-post-trace (cpu insn pre-se)
+  (if (ppu-model-has :oea)
+      `(when (and (= ,pre-se 1)
+                  (= (ldb (byte 1 +msr-se+) (ppu-msr ,cpu)) 1)
+                  (/= (logand ,insn #xFC0007FE) #x4C000064))
+         (setf (ppu-exc ,cpu) +exc-trace+))
+      nil))
+
 (defun ppu-step (cpu)
   (declare (type ppu cpu))
   (with-isa (ppu)
-    (let ((insn (ppu-fetch)))
+    (let ((insn (ppu-fetch))
+          (pre-se (ppu-pre-se cpu)))
+      (declare (ignorable pre-se))
       (step-begin)
       (ppu-exec-fetched cpu insn)
       (when (= (ppu-exc cpu) 0)
-        (step-end)))))
+        (step-end)
+        (ppu-post-trace cpu insn pre-se)))))
 
 ;; step until pc = stop, an exception is pending, or max steps ran;
 ;; returns the number of steps
