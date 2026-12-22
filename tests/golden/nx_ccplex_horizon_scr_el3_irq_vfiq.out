@@ -1,0 +1,12 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL2=8, EL1=4)
+ok SCR_EL3.IRQ routed TMR1 physical IRQ to EL3 (cnt=1, INTID=32)
+ok HCR_EL2.VF injected Virtual FIQ into EL1 (cnt=1)
+ok EL2 handled HVC #1 and HVC #2 (cnt=2, EC=#x16)
+ok GIC IRQ line deasserted on core 0
+ok zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_scr_el3_irq_vfiq: all passed
+[exit 0]
