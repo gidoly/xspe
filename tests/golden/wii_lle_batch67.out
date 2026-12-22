@@ -1,0 +1,6 @@
+dual-mmu-crypto: arm 1 irq 1 h0 1E323485 m 10002000 aes 1 decdiff 0 pflag 0 acr 0 h 1 faults 0
+mmu-fine-tiny: val 1234ABCD tlb 0 dfsr 7 faults 1
+align-abort: v 0 dfsr 1 far 10001002 faults 1
+boot0-ro: before DEADBEEF after DEADBEEF sram 11223344
+reset-err: pc FFFF0000 npc FFFF0004 halted 0 srnprot FFFFFFFF faults 0 unknown 0
+[exit 0]
