@@ -1,0 +1,17 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke CCPLEX Core 0, and halted
+ok All 4 cores booted EL3 -> EL2 -> EL1h -> EL0t and returned via SVC #0x7F
+ok All 4 cores hit Stage-2 RO fault (ESR_EL2/HPFAR_EL2) and Core 0 remapped via HVC #0x55
+ok All 4 cores passed LDAXP/STLXP, CLREX, and 8-iter contended spinlock under Stage-2
+ok All 4 cores passed CPACR_EL1.FPEN trap, scalar FP64, FPCR, and FPSR.IXC
+ok All 4 cores passed 64-bit UBFX/RBIT/CLZ/UMULH/SDIV/div0/ADCS/CSEL/CCMP
+ok PMC_SCRATCH3/4 completion marker, zero unexpected faults, and no unmapped SoC
+nx_coldboot_smp4_isa_el2_s2_grand_milestone_slice255: all passed
+[exit 0]
