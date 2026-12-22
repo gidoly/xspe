@@ -1,0 +1,13 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL0 FP/NEON disabled trap (EC=0x07) recovered via CPACR_EL1.FPEN=3
+ok EL0 UDF undefined instruction trap (EC=0x00) recovered
+ok EL0 BRK #0x42 breakpoint trap (EC=0x3C ISS=0x42) recovered
+ok EL0 SP alignment fault (EC=0x26) aligned and retried cleanly
+ok Process B (ASID 2) computed isolated NEON Q2, X20, TPIDR_EL0
+ok Process A (ASID 1) resumed with intact NEON Q2, X20, TPIDR_EL0, SP_EL0
+ok EL1h BRK #0x99 trap (EC=0x3C ISS=0x99) via VBAR_EL1+0x200 recovered
+ok SVC count and completion sentinel match
+ok no unmapped SoC accesses
+nx_ccplex_exc_fpu_ctxswitch: all passed
+[exit 0]
