@@ -1,0 +1,17 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL1 init marker
+ok completion marker
+ok total IRQ count
+ok IRQ 0 was NVENC SPI 68
+ok IRQ 1 was TSEC SPI 69
+ok IRQ 2 was NVJPG SPI 76
+ok IRQ 3 was NVDEC SPI 98
+ok NVENC mailbox0
+ok TSEC mailbox0
+ok NVJPG mailbox0
+ok NVDEC mailbox0
+ok TSEC DMEM DMA bytes
+ok Falcon IRQ lines cleared
+ok unmapped MMIO count
+nx_ccplex_falcon_media_tsec_irq: all passed

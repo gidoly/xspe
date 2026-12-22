@@ -374,6 +374,7 @@
   (tuart-reset *uarta*) (tuart-reset *uartb*) (tuart-reset *uartc*) (tuart-reset *uartd*) (tuart-reset *uarte*)
   (tapb-reset *apbdma*)
   (setq *soc-dma-lines* 0 *soc-host1x-irq* 0 *soc-usb1-irq* 0 *soc-vic-irq* 0
+        *soc-nvjpg-irq* 0 *soc-nvdec-irq* 0 *soc-nvenc-irq* 0 *soc-tsec-irq* 0
         *soc-xusb-host-irq* 0 *soc-xusb-mbox-irq* 0 *soc-mc-line* 0 *soc-emc-line* 0)
   (serial-console-clear *cona*) (serial-console-clear *conb*) (serial-console-clear *conc*)
   (serial-console-clear *cone*)
@@ -514,8 +515,12 @@
 (declaim (type u8 *soc-usb1-irq*))
 (defparameter *soc-usb1-irq* 0)
 
-(declaim (type u8 *soc-vic-irq*))
+(declaim (type u8 *soc-vic-irq* *soc-nvjpg-irq* *soc-nvdec-irq* *soc-nvenc-irq* *soc-tsec-irq*))
 (defparameter *soc-vic-irq* 0)
+(defparameter *soc-nvjpg-irq* 0)
+(defparameter *soc-nvdec-irq* 0)
+(defparameter *soc-nvenc-irq* 0)
+(defparameter *soc-tsec-irq* 0)
 
 ;; T210 XUSB host controller (SPI 39 = GIC INTID 71, LIC bank 1 bit 7) and
 ;; XUSB mailbox (SPI 40 = GIC INTID 72, LIC bank 1 bit 8) ([LINUXXHCITEGRA] tegra210.dtsi; UNVERIFIED live boot)
@@ -743,6 +748,51 @@
       (gic-spi *gic* (+ 32 72) l)))
   nil)
 
+(defun nvjpg-sync-irq ()
+  "reflect NVJPG Falcon (logand IRQSTAT IRQMASK) into LIC bank 2 bit 12 / GIC SPI 76 (INTID 108, UNVERIFIED live boot)"
+  (let ((l (if (/= (logand (aref *media-irqstat* 1) (aref *media-irqmask* 1)) 0) 1 0)))
+    (unless (= l *soc-nvjpg-irq*)
+      (setq *soc-nvjpg-irq* l)
+      (lic-set-irq 76 l)
+      (gic-spi *gic* (+ 32 76) l)))
+  nil)
+
+(defun nvdec-sync-irq ()
+  "reflect NVDEC Falcon (logand IRQSTAT IRQMASK) into LIC bank 3 bit 2 / GIC SPI 98 (INTID 130, UNVERIFIED live boot)"
+  (let ((l (if (/= (logand (aref *media-irqstat* 2) (aref *media-irqmask* 2)) 0) 1 0)))
+    (unless (= l *soc-nvdec-irq*)
+      (setq *soc-nvdec-irq* l)
+      (lic-set-irq 98 l)
+      (gic-spi *gic* (+ 32 98) l)))
+  nil)
+
+(defun nvenc-sync-irq ()
+  "reflect NVENC Falcon (logand IRQSTAT IRQMASK) into LIC bank 2 bit 4 / GIC SPI 68 (INTID 100, UNVERIFIED live boot)"
+  (let ((l (if (/= (logand (aref *media-irqstat* 3) (aref *media-irqmask* 3)) 0) 1 0)))
+    (unless (= l *soc-nvenc-irq*)
+      (setq *soc-nvenc-irq* l)
+      (lic-set-irq 68 l)
+      (gic-spi *gic* (+ 32 68) l)))
+  nil)
+
+(defun media-sync-irq (eng)
+  "reflect Falcon media engine ENG (0=VIC, 1=NVJPG, 2=NVDEC, 3=NVENC) IRQ line into LIC + GIC (UNVERIFIED live boot)"
+  (declare (type u32 eng))
+  (cond ((= eng 0) (vic-sync-irq))
+        ((= eng 1) (nvjpg-sync-irq))
+        ((= eng 2) (nvdec-sync-irq))
+        ((= eng 3) (nvenc-sync-irq))
+        (t nil)))
+
+(defun tsec-sync-irq ()
+  "reflect TSEC Falcon (dev-irq *tsec*) into LIC bank 2 bit 5 / GIC SPI 69 (INTID 101, UNVERIFIED live boot)"
+  (let ((l (if (/= (dev-irq *tsec*) 0) 1 0)))
+    (unless (= l *soc-tsec-irq*)
+      (setq *soc-tsec-irq* l)
+      (lic-set-irq 69 l)
+      (gic-spi *gic* (+ 32 69) l)))
+  nil)
+
 (defun xusb-sync-irq ()
   "reflect XUSB host xHCI (SPI 39 = INTID 71, LIC bank 1 bit 7) and ARU mailbox (SPI 40 = INTID 72, LIC bank 1 bit 8) (UNVERIFIED live boot)"
   (let* ((xhci (dev.soc.tegra::txusb-xhci *xusb*))
@@ -814,6 +864,10 @@
   (host1x-sync-irq)
   (usb1-sync-irq)
   (vic-sync-irq)
+  (nvjpg-sync-irq)
+  (nvdec-sync-irq)
+  (nvenc-sync-irq)
+  (tsec-sync-irq)
   (xusb-sync-irq)
   (soc-dma-lines)
   (soc-sync-tmr-irqs)
@@ -2247,13 +2301,13 @@
   (let ((w (logand v mask)))
     (declare (type u32 w))
     (cond ((= off #x1000) (setf (aref *media-irqstat* eng) (logior (aref *media-irqstat* eng) w))
-                          (when (= eng 0) (vic-sync-irq)))
+                          (media-sync-irq eng))
           ((= off #x1004) (setf (aref *media-irqstat* eng) (logand (aref *media-irqstat* eng) (wrap 32 (lognot w))))
-                          (when (= eng 0) (vic-sync-irq)))
+                          (media-sync-irq eng))
           ((= off #x1010) (setf (aref *media-irqmask* eng) (logior (aref *media-irqmask* eng) w))
-                          (when (= eng 0) (vic-sync-irq)))
+                          (media-sync-irq eng))
           ((= off #x1014) (setf (aref *media-irqmask* eng) (logand (aref *media-irqmask* eng) (wrap 32 (lognot w))))
-                          (when (= eng 0) (vic-sync-irq)))
+                          (media-sync-irq eng))
           ((= off #x1040) (setf (aref *media-mailbox0* eng) (dev-merge (aref *media-mailbox0* eng) v mask)))
           ((= off #x1044) (setf (aref *media-mailbox1* eng) (dev-merge (aref *media-mailbox1* eng) v mask)))
           ((= off #x1048) (setf (aref *media-scratch* eng) (dev-merge (aref *media-scratch* eng) v mask)))
@@ -2399,7 +2453,8 @@
           ((and (>= w #x54500000) (< w #x54540000))
            (let ((n (ttsec-answered *tsec*)))
              (ttsec-write *tsec* (logand w #x3FFFF) v mask)
-             (unless (= n (ttsec-answered *tsec*)) (soc-tsec-keys))))
+             (unless (= n (ttsec-answered *tsec*)) (soc-tsec-keys))
+             (tsec-sync-irq)))
           ((and (>= w #x54580000) (< w #x545C0000)) (sor1-write (logand w #x3FFFF) v mask))
           ((and (>= w #x545C0000) (< w #x54600000)) (dpaux1-write (logand w #x3FFFF) v mask))
           ((and (>= w #x60001000) (< w #x60002000)) (res-sema-write (logand w #xFFF) v mask))
