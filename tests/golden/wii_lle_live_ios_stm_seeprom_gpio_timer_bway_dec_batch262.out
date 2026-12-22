@@ -1,0 +1,10 @@
+ios-boot: marker B0070262 rst FFFFFFFF ahb 00000000->FFFFFFFF
+round1-open: cmd 1 tag 53544D30 fd 8 result 8
+round2-stm: cmd 6 fd 8 ioctl 6001 result 0
+round2-mem1: seep 5345 0262 gpiob 00000020 timer 00001234
+round2-mem2: seep 5345 0262 gpiob 00000020 timer 00001234
+round3-close: cmd 2 fd 8 result 0 reply 00006080 fd-open 0
+dec-irq: cnt 1 srr1 0000A032
+ipc-summary: rounds 3 open 1 ioctl 1 close 1 last 2 verify 600D0262 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
