@@ -1,0 +1,8 @@
+boot0-pre: reg 00000000 active 1 w0 EA00000E
+cold-reset: pre FFFFFFDF held 1 pc-held 80010000 was-reset 1 post FFFFFFFF
+handoff: seed B0070244 marker 53544731 ok 1 boot0 00001000 active 0 vec18 EA000018
+ahbprot: pre 00000000 post FFFFFFFF
+gx-vi-xfb: tfbl 00100000 dcr 00000005 xfb-addr 00100000 efb FF2080E0 xfb 6FB86F4F
+ipc: ack A5A50244 irq A5A50244 done 1 verify 600D0244 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
