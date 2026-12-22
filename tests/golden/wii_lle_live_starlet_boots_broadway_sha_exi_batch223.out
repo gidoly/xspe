@@ -1,0 +1,8 @@
+cold-reset: pre FFFFFFDF held 1 pc-held 80010000 was-reset 1 post FFFFFFFF
+gpio-sha: gpio-irq 00000800 sha-irq 00000008 sha-src 10004180
+sha1-2blk: 93897D92 BA71BE70 21007E6D 93266A12 8F653C38
+exi-sram: hdr 002CFFD0 csr 0000010C
+boot-ipc: magic B0070223 ack A5A50223 irq A5A50223 done 1 verify 600D0223
+irqs: armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
