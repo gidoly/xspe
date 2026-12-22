@@ -239,6 +239,18 @@
   (mtlp-trace "release" handle)
   nil)
 
+(defhost host-mtlp-host-mem-import-align () u32 0)
+
+(defun present-host-mem-import-align ()
+  "Minimum host pointer and size alignment (OS page size: 16384 on Apple silicon, 4096 on x86_64) for Metal newBufferWithBytesNoCopy."
+  (host-mtlp-host-mem-import-align))
+
+(defun present-cap-host-mem-import ()
+  "Non-zero (+GFX-CAP-HOST-MEM-IMPORT+) when Metal supports zero-copy host memory import, else 0."
+  (if (> (present-host-mem-import-align) 0)
+      +gfx-cap-host-mem-import+
+      0))
+
 ;;; ---- host settings of the Metal presenter (tools/ctil/resolute/metal/) -----------------------------
 
 (define-host-setting "MTL_DEVICE" "N"

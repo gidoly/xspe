@@ -330,6 +330,16 @@
   (host-dx12p-title-fact which)
   nil)
 
+(defun present-host-mem-import-align ()
+  "Minimum host pointer and size alignment (bytes) for zero-copy import on DX12 (0 unless UMA import is active)."
+  0)
+
+(defun present-cap-host-mem-import ()
+  "Non-zero (+GFX-CAP-HOST-MEM-IMPORT+) when DX12 supports zero-copy host memory import, else 0."
+  (if (> (present-host-mem-import-align) 0)
+      +gfx-cap-host-mem-import+
+      0))
+
 ;;; ---- host settings of the Direct3D 12 presenter (tools/ctil/resolute/dx12/) ------------------------
 
 (define-host-setting "DX12_ADAPTER" "N"

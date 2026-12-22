@@ -65,5 +65,6 @@
     #:host-mtlp-put-guest #:host-mtlp-get-guest-rect #:host-mtlp-library-function
     #:host-mtlp-frame-begin #:host-mtlp-pass-barrier #:host-mtlp-frame-end #:host-mtlp-wait #:host-mtlp-flush
     #:host-mtlp-read-image #:host-mtlp-pixel #:host-mtlp-dump #:host-mtlp-say #:host-mtlp-release
+    #:host-mtlp-host-mem-import-align #:present-host-mem-import-align #:present-cap-host-mem-import
     #:host-vkp-title #:host-vkp-title-fact
     #:*present-mtl-trace* #:present-mtl-trace-reset #:*ref-title* #:*ref-surface-size*))

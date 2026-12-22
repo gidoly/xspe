@@ -382,6 +382,23 @@ uint32_t CTIL_N(host_vkp_upload_cached)(void)
 	return 0;
 }
 
+uint32_t CTIL_N(host_vkp_host_mem_import_align)(void)
+{
+	return 0;
+}
+
+uint64_t CTIL_N(host_vkp_import_host_buffer)(uint64_t ptr, uint64_t size)
+{
+	(void)ptr;
+	(void)size;
+	return 0;
+}
+
+void CTIL_N(host_vkp_free_imported_buffer)(uint64_t handle)
+{
+	(void)handle;
+}
+
 uint32_t CTIL_N(host_vkp_in_flight)(void)
 {
 	return 1u;

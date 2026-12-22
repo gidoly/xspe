@@ -1857,3 +1857,18 @@ Returns the number of packed items."
   "Return the resulting state/layout after transitioning a resource from BEFORE to AFTER."
   (declare (type (unsigned-byte 32) before after) (ignore before))
   after)
+
+(defconstant +gfx-cap-host-mem-import+ 2
+  "Capability bit: backend supports zero-copy import of aligned host memory.")
+
+(defun gfx-host-mem-import-eligible-p (addr size align)
+  "Non-NIL when host range [ADDR, ADDR+SIZE) meets ALIGN for zero-copy import.
+   Requires ALIGN > 0 and power of two, ADDR non-zero and ALIGN-aligned,
+   SIZE > 0 and ALIGN-aligned."
+  (declare (type (unsigned-byte 64) addr size align))
+  (and (> align 0)
+       (= (logand align (1- align)) 0)
+       (> addr 0)
+       (> size 0)
+       (= (logand addr (1- align)) 0)
+       (= (logand size (1- align)) 0)))

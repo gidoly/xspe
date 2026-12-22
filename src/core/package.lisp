@@ -494,6 +494,7 @@
     #:gfx-readback-tile-w #:gfx-readback-tile-h #:gfx-writeback-batch-fit #:gfx-writeback-batch-pack
     #:gfx-direct-upload-eligible-p #:+gfx-cap-astc-ldr+ #:gfx-astc-passthrough-eligible-p
     #:+gfx-barrier-batch-max+ #:gfx-barrier-needed-p #:gfx-barrier-batch-flush-p #:gfx-barrier-merge-state
+    #:+gfx-cap-host-mem-import+ #:gfx-host-mem-import-eligible-p
     ;; pure ISA, register, control, and expression utilities shared with instruction selection
     #:alpha-equal #:cond-as-if #:let-inline #:sublis-shared #:mentions-form-p #:plan-node-id #:vmap-param-order
     #:dag-tree-size #:dag-hoist #:dag-plan-fill #:dag-mentions-p #:dag-cover

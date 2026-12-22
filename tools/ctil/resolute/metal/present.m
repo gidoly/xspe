@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #import "metal_priv.h"
 #include "../common/setting.h" /* --mtl-capture: the platform's store */
@@ -1045,6 +1046,12 @@ void CTIL_N(host_mtlp_release)(uint64_t handle)
 		id obj = (id)(uintptr_t)handle;
 		[obj release];
 	}
+}
+
+uint32_t CTIL_N(host_mtlp_host_mem_import_align)(void)
+{
+	long pg = sysconf(_SC_PAGESIZE);
+	return pg > 0 ? (uint32_t)pg : 0u;
 }
 
 /* ---- the compute rasteriser: pipeline, argument table, dispatch and readback ------------------- */

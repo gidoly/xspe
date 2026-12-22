@@ -230,6 +230,16 @@ static struct {
 	PFN_vkCopyMemoryToImageEXT copy_mem_to_image;
 	PFN_vkTransitionImageLayoutEXT transition_image_layout;
 #endif
+	uint32_t ext_mem_host;
+	uint64_t ext_mem_host_align;
+#ifdef VK_EXT_external_memory_host
+	PFN_vkGetMemoryHostPointerPropertiesEXT get_mem_host_props;
+	struct {
+		VkBuffer buf;
+		VkDeviceMemory mem;
+		uint64_t size;
+	} host_bufs[64];
+#endif
 	uint32_t last_shown_img, read_stale;
 	/* lazy display/surface write-back: deferred until readback/pixel/dump/free or superseded by next flip */
 	struct {
@@ -1855,6 +1865,26 @@ static int make_device(void)
 		}
 	}
 #endif
+#ifdef VK_EXT_external_memory_host
+	P.ext_mem_host = 0;
+	P.ext_mem_host_align = 0;
+	if (!key_off("VK_EXT_external_memory_host") &&
+	    want_extension(ext, next_n, VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME, names, &next)) {
+		VkPhysicalDeviceProperties2 p2;
+		VkPhysicalDeviceExternalMemoryHostPropertiesEXT hp;
+		memset(&p2, 0, sizeof p2);
+		memset(&hp, 0, sizeof hp);
+		p2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+		hp.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_MEMORY_HOST_PROPERTIES_EXT;
+		p2.pNext = &hp;
+		vkGetPhysicalDeviceProperties2(P.pd, &p2);
+		if (hp.minImportedHostPointerAlignment > 0 &&
+		    (hp.minImportedHostPointerAlignment & (hp.minImportedHostPointerAlignment - 1)) == 0) {
+			P.ext_mem_host = 1;
+			P.ext_mem_host_align = (uint64_t)hp.minImportedHostPointerAlignment;
+		}
+	}
+#endif
 	di.queueCreateInfoCount = 1;
 	di.pQueueCreateInfos = &qi;
 	di.enabledExtensionCount = next;
@@ -1883,6 +1913,17 @@ static int make_device(void)
 	}
 #endif
 	vkGetDeviceQueue(P.dev, P.family, 0, &P.queue);
+#ifdef VK_EXT_external_memory_host
+	P.get_mem_host_props = NULL;
+	if (P.ext_mem_host) {
+		P.get_mem_host_props = (PFN_vkGetMemoryHostPointerPropertiesEXT)
+			vkGetDeviceProcAddr(P.dev, "vkGetMemoryHostPointerPropertiesEXT");
+		if (!P.get_mem_host_props) {
+			P.ext_mem_host = 0;
+			P.ext_mem_host_align = 0;
+		}
+	}
+#endif
 	CTIL_N(vk_device) = P.dev;
 	pipe_cache_open();
 	P.cmd_bind_vb2 = NULL;
@@ -2499,6 +2540,17 @@ void CTIL_N(host_vkp_close)(void)
 		vkFreeMemory(P.dev, P.up_mem[i], NULL);
 	}
 	P.up_n = 0;
+#ifdef VK_EXT_external_memory_host
+	for (i = 0; i < (uint32_t)(sizeof P.host_bufs / sizeof P.host_bufs[0]); i++) {
+		if (P.host_bufs[i].buf)
+			vkDestroyBuffer(P.dev, P.host_bufs[i].buf, NULL);
+		if (P.host_bufs[i].mem)
+			vkFreeMemory(P.dev, P.host_bufs[i].mem, NULL);
+		P.host_bufs[i].buf = VK_NULL_HANDLE;
+		P.host_bufs[i].mem = VK_NULL_HANDLE;
+		P.host_bufs[i].size = 0;
+	}
+#endif
 	vkDestroyBuffer(P.dev, P.wb_buf, NULL);
 	vkFreeMemory(P.dev, P.wb_mem, NULL);
 	if (P.recs_buf) {
@@ -2858,6 +2910,144 @@ uint32_t CTIL_N(host_vkp_host_image_copy)(void)
 uint32_t CTIL_N(host_vkp_astc_ldr)(void)
 {
 	return P.open ? (uint32_t)P.tex_astc_ldr : 0u;
+}
+
+/* minImportedHostPointerAlignment in bytes when VK_EXT_external_memory_host is active, else 0 */
+uint32_t CTIL_N(host_vkp_host_mem_import_align)(void)
+{
+	return (P.open && P.ext_mem_host) ? (uint32_t)P.ext_mem_host_align : 0u;
+}
+
+/* Import aligned host pointer range [ptr, ptr+size) as a VkBuffer via VK_EXT_external_memory_host.
+   Returns buffer handle (non-zero) on success, or 0 cleanly when unsupported or unaligned. */
+uint64_t CTIL_N(host_vkp_import_host_buffer)(uint64_t ptr, uint64_t size)
+{
+#ifdef VK_EXT_external_memory_host
+	uint32_t slot, nslots = (uint32_t)(sizeof P.host_bufs / sizeof P.host_bufs[0]);
+	uint32_t mask, best = UINT32_MAX, i;
+	VkMemoryHostPointerPropertiesEXT hp;
+	VkExternalMemoryBufferCreateInfo eb;
+	VkBufferCreateInfo bi;
+	VkMemoryRequirements mr;
+	VkPhysicalDeviceMemoryProperties mp;
+	VkImportMemoryHostPointerInfoEXT ip;
+	VkMemoryAllocateInfo ai;
+	VkBuffer buf = VK_NULL_HANDLE;
+	VkDeviceMemory mem = VK_NULL_HANDLE;
+	VkMemoryPropertyFlags want = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+
+	if (!P.open || !P.ext_mem_host || !P.ext_mem_host_align || !P.get_mem_host_props || !ptr || !size)
+		return 0;
+	if ((ptr & (P.ext_mem_host_align - 1u)) != 0 || (size & (P.ext_mem_host_align - 1u)) != 0)
+		return 0;
+
+	for (slot = 0; slot < nslots; slot++)
+		if (!P.host_bufs[slot].buf)
+			break;
+	if (slot >= nslots)
+		return 0;
+
+	memset(&hp, 0, sizeof hp);
+	hp.sType = VK_STRUCTURE_TYPE_MEMORY_HOST_POINTER_PROPERTIES_EXT;
+	if (P.get_mem_host_props(P.dev, VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT,
+	                         (const void *)(uintptr_t)ptr, &hp) != VK_SUCCESS || !hp.memoryTypeBits)
+		return 0;
+
+	memset(&eb, 0, sizeof eb);
+	eb.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO;
+	eb.handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT;
+
+	memset(&bi, 0, sizeof bi);
+	bi.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+	bi.pNext = &eb;
+	bi.size = size;
+	bi.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+	           VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+	           VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+	bi.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	if (vkCreateBuffer(P.dev, &bi, NULL, &buf) != VK_SUCCESS)
+		return 0;
+
+	vkGetBufferMemoryRequirements(P.dev, buf, &mr);
+	mask = mr.memoryTypeBits & hp.memoryTypeBits;
+	if (!mask) {
+		vkDestroyBuffer(P.dev, buf, NULL);
+		return 0;
+	}
+
+	vkGetPhysicalDeviceMemoryProperties(P.pd, &mp);
+	for (i = 0; i < mp.memoryTypeCount; i++) {
+		if ((mask & (1u << i)) && (mp.memoryTypes[i].propertyFlags & want) == want) {
+			best = i;
+			break;
+		}
+	}
+	if (best == UINT32_MAX) {
+		for (i = 0; i < mp.memoryTypeCount; i++) {
+			if (mask & (1u << i)) {
+				best = i;
+				break;
+			}
+		}
+	}
+	if (best == UINT32_MAX) {
+		vkDestroyBuffer(P.dev, buf, NULL);
+		return 0;
+	}
+
+	memset(&ip, 0, sizeof ip);
+	ip.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_HOST_POINTER_INFO_EXT;
+	ip.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT;
+	ip.pHostPointer = (void *)(uintptr_t)ptr;
+
+	memset(&ai, 0, sizeof ai);
+	ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+	ai.pNext = &ip;
+	ai.allocationSize = size;
+	ai.memoryTypeIndex = best;
+	if (vkAllocateMemory(P.dev, &ai, NULL, &mem) != VK_SUCCESS) {
+		vkDestroyBuffer(P.dev, buf, NULL);
+		return 0;
+	}
+	if (vkBindBufferMemory(P.dev, buf, mem, 0) != VK_SUCCESS) {
+		vkFreeMemory(P.dev, mem, NULL);
+		vkDestroyBuffer(P.dev, buf, NULL);
+		return 0;
+	}
+
+	P.host_bufs[slot].buf = buf;
+	P.host_bufs[slot].mem = mem;
+	P.host_bufs[slot].size = size;
+	return (uint64_t)(uintptr_t)buf;
+#else
+	(void)ptr;
+	(void)size;
+	return 0;
+#endif
+}
+
+/* Free a VkBuffer + VkDeviceMemory previously returned by host_vkp_import_host_buffer. */
+void CTIL_N(host_vkp_free_imported_buffer)(uint64_t handle)
+{
+#ifdef VK_EXT_external_memory_host
+	uint32_t i, nslots = (uint32_t)(sizeof P.host_bufs / sizeof P.host_bufs[0]);
+	VkBuffer target = (VkBuffer)(uintptr_t)handle;
+	if (!P.open || !handle)
+		return;
+	for (i = 0; i < nslots; i++) {
+		if (P.host_bufs[i].buf == target) {
+			vkDestroyBuffer(P.dev, P.host_bufs[i].buf, NULL);
+			if (P.host_bufs[i].mem)
+				vkFreeMemory(P.dev, P.host_bufs[i].mem, NULL);
+			P.host_bufs[i].buf = VK_NULL_HANDLE;
+			P.host_bufs[i].mem = VK_NULL_HANDLE;
+			P.host_bufs[i].size = 0;
+			return;
+		}
+	}
+#else
+	(void)handle;
+#endif
 }
 
 uint32_t CTIL_N(host_vkp_present_direct)(void)

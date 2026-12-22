@@ -87,6 +87,24 @@
 (defhost host-vkp-vram-visible () u32 0)
 (defhost host-vkp-host-image-copy () u32 0)
 (defhost host-vkp-astc-ldr () u32 0)
+;; zero-copy host memory import (VK_EXT_external_memory_host): alignment in bytes (0 when unsupported)
+(defhost host-vkp-host-mem-import-align () u32 0)
+(defhost host-vkp-import-host-buffer ((ptr u64) (size u64)) u64
+  (declare (ignore ptr size))
+  0)
+(defhost host-vkp-free-imported-buffer ((handle u64)) nil
+  (declare (ignore handle))
+  nil)
+
+(defun present-host-mem-import-align ()
+  "Minimum host pointer and size alignment (bytes) for zero-copy import, or 0 if unsupported."
+  (host-vkp-host-mem-import-align))
+
+(defun present-cap-host-mem-import ()
+  "Non-zero (+GFX-CAP-HOST-MEM-IMPORT+) when the backend supports zero-copy host memory import, else 0."
+  (if (> (present-host-mem-import-align) 0)
+      +gfx-cap-host-mem-import+
+      0))
 (defhost host-vkp-present-direct () u32 0)
 
 (defun present-cap-uma-direct ()

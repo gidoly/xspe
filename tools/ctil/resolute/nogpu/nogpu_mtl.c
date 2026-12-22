@@ -499,3 +499,8 @@ void CTIL_N(host_mtlp_release)(uint64_t handle)
 {
 	(void)handle;
 }
+
+uint32_t CTIL_N(host_mtlp_host_mem_import_align)(void)
+{
+	return 0u;
+}
