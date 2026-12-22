@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke CCPLEX Core 0, and halted
+ok All 4 cores booted EL3 -> EL2 -> EL1h -> EL0t and returned via SVC #0x7F
+ok All 4 cores trapped HCR_EL2 TWI/TWE (EC=#x01) and TSC (EC=#x17) to EL2
+ok All 4 cores trapped CPTR_EL2.TFP (EC=#x07), TVM/TRVM (EC=#x18), and HVC #0x57 (EC=#x16)
+ok PMC_SCRATCH3/4 completion marker, zero unexpected faults, and no unmapped SoC
+nx_coldboot_smp4_el2_traps_tsc_twi_tfp_slice257: all passed
+[exit 0]
