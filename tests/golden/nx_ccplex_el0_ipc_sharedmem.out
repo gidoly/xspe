@@ -1,0 +1,11 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok booted into EL0t Client with ASID 1 TTBR0_EL1
+ok Client trapped SVC #0x21 (SendSyncRequest)
+ok EL1 switched to EL0t Server with ASID 2 TTBR0_EL1
+ok Server saw zero cross-ASID leak, copied TLS cmd, and shared page
+ok Client kept private page, received TLS reply and shared update
+ok ExitProcess recorded exit code and returned cleanly to EL0t
+ok no unmapped SoC accesses
+nx_ccplex_el0_ipc_sharedmem: all passed
+[exit 0]
