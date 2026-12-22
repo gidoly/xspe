@@ -39,7 +39,6 @@
 
 (defexceptions vc4-cpu
   :place (vc4-cpu-exc cpu)
-  :exit (return-from vc4-sem 0)
   :kinds ((:illegal +exc-illegal+)
           (:bkpt +exc-bkpt+)
           (:swi +exc-swi+)

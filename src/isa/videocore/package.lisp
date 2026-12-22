@@ -10,6 +10,7 @@
            #:vc4-cond-p #:vc4-float6
            #:vc4-rd8 #:vc4-rd16 #:vc4-rd32
            #:vc4-wr8 #:vc4-wr16 #:vc4-wr32
+           #:vc4-decode #:vc4-execute
            #:vc4-step #:vc4-run #:vc4-start #:vc4-reset
            #:vc4-assemble #:vc4-load-program
            #:+sr-v+ #:+sr-c+ #:+sr-n+ #:+sr-z+

@@ -113,6 +113,13 @@
   (vc4-exec-bytes cpu (vc4-assemble '((alu48 mov r8 #xDEAD1234) (j48 #x2000))) #x1000)
   (vc4-step cpu)
   (check-eq "alu48" (vc4-reg cpu 8) #xDEAD1234)
-  (check-eq "j48"   (vc4-cpu-pc cpu) #x2000))
+  (check-eq "j48"   (vc4-cpu-pc cpu) #x2000)
+
+  ;; core:definsn decoder sanity (NOP=#x0001, ALU32=#xB001, J48=#xE000, illegal=#xF000)
+  (check-true "dec-nop"   (>= (vc4-decode #x0001) 0))
+  (check-true "dec-alu32" (>= (vc4-decode #xB001) 0))
+  (check-true "dec-j48"   (>= (vc4-decode #xE000) 0))
+  (check-true "dec-diff"  (/= (vc4-decode #x0001) (vc4-decode #xE000)))
+  (check-eq   "dec-ill"   (vc4-decode #xF000) -1))
 
 (finish-suite "videocore_sem")
