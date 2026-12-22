@@ -997,6 +997,11 @@
   (let* ((slot (rsa-active-slot))
          (sbase (* slot 64)))
     (declare (type u8 slot) (type u32 sbase))
+    ;; Guard: require KEY_SET (RSA_SLOTCNT bit 0) before running modexp (UNVERIFIED live IRQ on unset keyslot).
+    (when (not (logbitp 0 (aref *rsa-slots* (* slot 2))))
+      (setq *rsa-cnt* (logandc2 *rsa-cnt* 1))
+      (setf (aref *rsa-slot-exp-pos* slot) 0)
+      (return-from rsa-run-modexp nil))
     (dotimes (i 64)
       (setf (aref *rsa-mod* i) (aref *rsa-slot-mod* (+ sbase i))))
     (when (= (rsa-zero-p *rsa-mod*) 1)
@@ -1082,7 +1087,8 @@
                (setf (aref *rsa-slot-exp-pos* slot) pos
                      (aref *rsa-slot-exp-len* slot) pos
                      (aref *rsa-slots* (* slot 2))
-                     (logior (aref *rsa-slots* (* slot 2)) 1)))))))
+                     (logior (aref *rsa-slots* (* slot 2)) 1)
+                     (aref *rsa-slots* (+ (* slot 2) 1)) pos))))))
       ((and (>= reg #x100) (< reg #x140))
        (let ((idx (+ (* (ash (- reg #x100) -4) 2) (if (= (logand reg 4) 0) 0 1))))
          (declare (type u32 idx))
@@ -1097,7 +1103,8 @@
                      (setf (aref *rsa-slots* idx) nv)
                      (unless (logbitp 0 nv)
                        (setf (aref *rsa-slot-exp-pos* slot) 0
-                             (aref *rsa-slot-exp-len* slot) 0)))))
+                             (aref *rsa-slot-exp-len* slot) 0
+                             (aref *rsa-slots* (+ idx 1)) 0)))))
                (when (= (rsa-slot-protected-p (ash idx -1)) 0)
                  (setf (aref *rsa-slots* idx)
                        (logior (logandc2 (aref *rsa-slots* idx) smask) wval)))))))

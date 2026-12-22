@@ -358,7 +358,8 @@
               (shift (* (logand off 3) 8))
               (raw (case reg
                      (#x00 *scu-ctrl*)
-                     (#x04 #x00000001)
+                     ;; SCU_CONFIG: 2 CPUs (1) on Old3DS, 4 CPUs (3) on New3DS (UNVERIFIED live SMP/tag-RAM bits).
+                     (#x04 (if (logbitp 2 *cfg11-socinfo*) #x00000003 #x00000001))
                      (#x08 *scu-pwr*)
                      (#x40 *scu-filt-start*)
                      (#x44 *scu-filt-end*)
@@ -372,6 +373,9 @@
               (shift (* (logand coff 3) 8))
               (raw (gic-cpu-read *gic* core 0 coff)))
          (declare (type u32 coff shift raw))
+         ;; GICC_IAR (#x0C) / GICC_AIAR (#x20) acknowledge changes pending/active IRQ line state.
+         (when (or (= (logand coff #xFC) #x0C) (= (logand coff #xFC) #x20))
+           (gic-sync-arm11))
          (logand (ash raw (- shift)) wmask)))
       ((and (>= off #x600) (< off #x610))
        (let* ((reg (logand (- off #x600) #xFC))

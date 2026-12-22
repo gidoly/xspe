@@ -1339,7 +1339,8 @@
 (declaim (type u32 *ndma-gcnt*)
          (type u8 *ndma-gcnt-set* *ndma-rr* *ndma-busy*)
          (type (simple-array u32 (56)) *ndma-ch*)
-         (type (simple-array u32 (8)) *ndma-cur-sad* *ndma-cur-dad* *ndma-rem*))
+         (type (simple-array u32 (8)) *ndma-cur-sad* *ndma-cur-dad* *ndma-rem*
+               *ndma-bcnt-rem* *ndma-bcnt-sub*))
 (defparameter *ndma-gcnt*     0)
 (defparameter *ndma-gcnt-set* 0)
 (defparameter *ndma-rr*       0)
@@ -1348,6 +1349,8 @@
 (defparameter *ndma-cur-sad*  (make-array 8  :element-type 'u32 :initial-element 0))
 (defparameter *ndma-cur-dad*  (make-array 8  :element-type 'u32 :initial-element 0))
 (defparameter *ndma-rem*      (make-array 8  :element-type 'u32 :initial-element 0))
+(defparameter *ndma-bcnt-rem* (make-array 8  :element-type 'u32 :initial-element 0))
+(defparameter *ndma-bcnt-sub* (make-array 8  :element-type 'u32 :initial-element 0))
 
 (defun ndma-enabled-p ()
   (if (or (= *ndma-gcnt-set* 0) (logbitp 0 *ndma-gcnt*)) 1 0))
@@ -1454,6 +1457,40 @@
                    (= (ndma-ch-immediate-p cnt) 0)
                    (= (logand (ash cnt -24) #xF) mode))
           (ndma-step-ch (logand ch 7) 0)))))
+  nil)
+
+(defun lle-ndma-tick (cycles)
+  "Advance ARM9 NDMA per-channel interval timers (NDMA_BCNT +0x10: bits[15:0]=interval, bits[17:16]=prescaler 1/4/16/64).
+   UNVERIFIED exact live prescaler clock ratio and multi-channel arbitration order."
+  (declare (type u32 cycles))
+  (when (= (ndma-enabled-p) 1)
+    (dotimes (ch 8)
+      (let* ((base (* ch 7))
+             (cnt  (aref *ndma-ch* (+ base 6)))
+             (bcnt (aref *ndma-ch* (+ base 4)))
+             (interval (logand bcnt #xFFFF)))
+        (declare (type u32 base cnt bcnt interval))
+        (when (and (logbitp 31 cnt)
+                   (= (ndma-ch-immediate-p cnt) 0)
+                   (> interval 0))
+          (let* ((pre   (ash 1 (* 2 (logand (ash bcnt -16) 3))))
+                 (s     (+ (aref *ndma-bcnt-sub* ch) cycles))
+                 (ticks (floor s pre)))
+            (declare (type u32 pre s ticks))
+            (setf (aref *ndma-bcnt-sub* ch) (mod s pre))
+            (loop while (and (> ticks 0) (logbitp 31 (aref *ndma-ch* (+ base 6)))) do
+              (let ((rem (aref *ndma-bcnt-rem* ch)))
+                (declare (type u32 rem))
+                (when (= rem 0)
+                  (setq rem interval))
+                (if (>= ticks rem)
+                    (progn
+                      (setq ticks (- ticks rem))
+                      (setf (aref *ndma-bcnt-rem* ch) interval)
+                      (ndma-step-ch (logand ch 7) 0))
+                    (progn
+                      (setf (aref *ndma-bcnt-rem* ch) (- rem ticks))
+                      (setq ticks 0))))))))))
   nil)
 
 (defun ndma-pump ()
@@ -1563,18 +1600,27 @@
                               (wrap 32 (ash (logand val mask) shift)))))
              (declare (type u8 ch8) (type u32 old lmask nv))
              (setf (aref *ndma-ch* (+ (* ch 7) reg)) nv)
-             (when (and (= reg 6) (not (logbitp 31 old)) (logbitp 31 nv))
-               (let* ((base (* ch 7))
-                      (tcnt (aref *ndma-ch* (+ base 2)))
-                      (blk  (ndma-blk-words ch8 nv)))
-                 (declare (type u32 base tcnt blk))
-                 (setf (aref *ndma-cur-sad* ch8) (aref *ndma-ch* base)
-                       (aref *ndma-cur-dad* ch8) (aref *ndma-ch* (+ base 1))
-                       (aref *ndma-rem* ch8)     (if (> tcnt 0) tcnt blk)))
-               (when (= (ndma-enabled-p) 1)
-                 (if (= (ndma-ch-immediate-p nv) 1)
-                     (ndma-run-immediate ch8)
-                     (ndma-pump))))))))))
+             (cond
+               ((and (= reg 6) (not (logbitp 31 old)) (logbitp 31 nv))
+                (let* ((base (* ch 7))
+                       (tcnt (aref *ndma-ch* (+ base 2)))
+                       (bcnt (aref *ndma-ch* (+ base 4)))
+                       (blk  (ndma-blk-words ch8 nv)))
+                  (declare (type u32 base tcnt bcnt blk))
+                  (setf (aref *ndma-cur-sad* ch8)  (aref *ndma-ch* base)
+                        (aref *ndma-cur-dad* ch8)  (aref *ndma-ch* (+ base 1))
+                        (aref *ndma-rem* ch8)      (if (> tcnt 0) tcnt blk)
+                        (aref *ndma-bcnt-rem* ch8) (logand bcnt #xFFFF)
+                        (aref *ndma-bcnt-sub* ch8) 0))
+                (when (= (ndma-enabled-p) 1)
+                  (if (= (ndma-ch-immediate-p nv) 1)
+                      (ndma-run-immediate ch8)
+                      (ndma-pump))))
+               ((and (= reg 6) (logbitp 31 old) (not (logbitp 31 nv)))
+                ;; Channel abort on clearing NDMA_CNT bit 31
+                (setf (aref *ndma-rem* ch8)      0
+                      (aref *ndma-bcnt-rem* ch8) 0
+                      (aref *ndma-bcnt-sub* ch8) 0)))))))))
   nil)
 
 ;;; ---- LCD Controller (#x10202000..#x10202FFF) -------------------------------------------
@@ -2313,6 +2359,11 @@
       ((= reg #x00)
        (let ((nv (logior (logandc2 *lle-y2r-cnt* lmask) wval)))
          (declare (type u32 nv))
+         (when (and (logbitp 28 lmask) (logbitp 28 wval))
+           ;; Self-clearing Y2R FIFO flush (UNVERIFIED exact hardware reset bit position).
+           (setq *lle-y2r-y-cnt* 0 *lle-y2r-u-cnt* 0 *lle-y2r-v-cnt* 0
+                 *lle-y2r-rgb-r* 0 *lle-y2r-rgb-w* 0 *lle-y2r-rgb-n* 0
+                 nv (logandc2 nv #x10000000)))
          (if (and (logbitp 31 lmask) (logbitp 31 wval))
              (let ((base (logandc2 nv #x80000000)))
                (declare (type u32 base))
@@ -2704,6 +2755,8 @@
     (setf (aref *ndma-cur-sad* i) 0
           (aref *ndma-cur-dad* i) 0
           (aref *ndma-rem* i) 0
+          (aref *ndma-bcnt-rem* i) 0
+          (aref *ndma-bcnt-sub* i) 0
           (aref *lle-y2r-coeff* i) 0))
   (dotimes (i 3)
     (setf (aref *cdma-inten* i) 0 (aref *cdma-int-ris* i) 0
