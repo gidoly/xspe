@@ -1,0 +1,7 @@
+lowmem: mem1=01800000 bus=0E7BE2C0 cpu=2B73A840 hwver=00000021 ios=003A1920
+ipc: open=00000000 ioctl=00000000 stmver=00000000 close=00000000
+gx: token=00001760 finish=1
+sc: cnt=1 srr0-ok=1 r3=17605678
+done=B176D00E unk=0 unmap=0
+batch176: done
+[exit 0]
