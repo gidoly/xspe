@@ -22,7 +22,7 @@
     ;; the RomFS (romfs.lisp)
     #:romfs-init #:romfs-init-dump #:romfs-init-nro #:romfs-read #:romfs-read-flat #:*romfs-size* #:*romfs-kind* #:+romfs-none+ #:+romfs-image+
     #:+romfs-built+ #:+romfs-dump+
-    #:*romfs-dirs* #:*romfs-files* #:*romfs-meta-size* #:*romfs-data-off*
+    #:*romfs-dirs* #:*romfs-files* #:*romfs-meta-size* #:*romfs-data-off* #:*romfs-gen*
     ;; the system data by its id (sysdata.lisp)
     #:sysdata-open #:sysdata-size #:sysdata-read #:sysdata-reset #:+sd-none+ #:+sd-miimodel+ #:+sd-empty+ #:+sd-ngword2+
     ;; the file systems of folders, their files and directories (files.lisp)

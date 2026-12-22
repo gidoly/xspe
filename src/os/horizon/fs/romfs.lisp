@@ -84,7 +84,7 @@
 
 (declaim (type u32 *romfs-kind* *romfs-layered* *romfs-n* *romfs-names-used* *romfs-dirs* *romfs-files*
                *romfs-meta-size* *romfs-game-len* *romfs-h* *romfs-open-clock* *romfs-open-hits*
-               *romfs-open-misses* *romfs-path-len*
+               *romfs-open-misses* *romfs-path-len* *romfs-gen*
                *rn-base* *rn-cap* *rn-pool* *rn-pool-cap* *romfs-meta* *rc-nodes* *rc-names* *rc-dirs*
                *rc-files* *rc-dbytes* *rc-fbytes* *ri-dirs-left* *ri-files-left*)
          (type u64 *romfs-size* *romfs-data-off*)
@@ -109,6 +109,7 @@
 (defparameter *romfs-open-hits* 0)
 (defparameter *romfs-open-misses* 0)
 (defparameter *romfs-path-len* 0)
+(defparameter *romfs-gen* 1)              ; bumped on every RomFS init/reset/layered rebuild
 ;; the first walk's counts: nodes, name bytes, folders, files, the folder and file tables' bytes
 (defparameter *rc-nodes* 0)
 (defparameter *rc-names* 0)
@@ -147,6 +148,11 @@
 (defmacro pool-byte (i) `(mem-read 8 (+ *rn-pool* ,i)))
 
 ;;; ---- the host's side ----------------------------------------------------------------------
+
+(defun romfs-bump-gen ()
+  "advance the RomFS generation counter to invalidate downstream path-lookup caches"
+  (setq *romfs-gen* (wrap 32 (+ *romfs-gen* 1)))
+  nil)
 
 (defun romfs-close-open ()
   (dotimes (i romfs-open-slots)
@@ -1129,6 +1135,7 @@
         (progn
           (romfs-layout-tree)
           (setq *romfs-kind* +romfs-built+ *romfs-layered* 1)
+          (romfs-bump-gen)
           0)
         (progn
           (setq *stage-top* orig-top)
@@ -1138,6 +1145,7 @@
   "the RomFS of the game folder named by the LEN bytes at flat DIR (see the header)"
   (declare (type u32 dir len))
   (romfs-close-open)
+  (romfs-bump-gen)
   (when (/= *romfs-h* 0) (host-file-close (- *romfs-h* 1)))
   (setq *romfs-kind* +romfs-none+ *romfs-layered* 0 *romfs-size* 0 *romfs-h* 0 *romfs-n* 0 *romfs-dirs* 0
         *romfs-files* 0 *romfs-meta-size* 0 *romfs-data-off* 0 *romfs-base* 0
@@ -1180,6 +1188,7 @@
 (defun romfs-init-dump ()
   "the RomFS of the program's NSP or XCI (src/os/horizon/loader/dump.lisp): its NCA's, decrypted as it is read"
   (romfs-close-open)
+  (romfs-bump-gen)
   (when (/= *romfs-h* 0) (host-file-close (- *romfs-h* 1)))
   (setq *romfs-kind* +romfs-none+ *romfs-layered* 0 *romfs-size* 0 *romfs-h* 0 *romfs-n* 0 *romfs-dirs* 0
         *romfs-files* 0 *romfs-meta-size* 0 *romfs-data-off* 0 *romfs-base* 0 *romfs-game-len* 0)
@@ -1205,6 +1214,7 @@
   "the RomFS among the assets of the program's NRO (src/os/horizon/loader/nro.lisp): an image read in place
    from the NRO's file, at its offset there"
   (romfs-close-open)
+  (romfs-bump-gen)
   (when (/= *romfs-h* 0) (host-file-close (- *romfs-h* 1)))
   (setq *romfs-kind* +romfs-none+ *romfs-layered* 0 *romfs-size* 0 *romfs-h* 0 *romfs-n* 0 *romfs-dirs* 0
         *romfs-files* 0 *romfs-meta-size* 0 *romfs-data-off* 0 *romfs-base* 0 *romfs-game-len* 0)
