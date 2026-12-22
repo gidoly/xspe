@@ -47,6 +47,7 @@
     #:present-dx12gfx-d24s8-p #:present-dx12gfx-d32s8-p
     #:present-dx12gfx-tex-dxf #:present-dx12gfx-tex-format-info #:present-dx12gfx-swizzle-mapping
     #:present-dx12gfx-bind-sampled-unit #:present-dx12gfx-wb-read #:present-dx12gfx-wb-get
+    #:present-read-rect-enqueue #:present-read-flush-wait
     #:present-dx12gfx-show #:present-dx12gfx-repack-texel #:present-dx12gfx-tex-cache-upload
     #:present-dx12gfx-bind-units #:present-dx12gfx-sync-targets
     #:present-dx12gfx-evict-target #:present-dx12gfx-clear-gfx

@@ -204,20 +204,32 @@
                         (present:present-cbuf-invalidate-range gva span))
                       (present:rtcache-finish-writeback slot gva)))))))))) nil)
 
+(defun mx-dx12-sync-targets (p gva bytes &optional (force 1))
+  "write back dirty render targets overlapping [GVA, GVA + BYTES) (all if BYTES = 0); batches fitting 4-bpp targets via dev.gpu.nvgpu::mx-sync-targets-batched"
+  (declare (type present:present p) (type (unsigned-byte 64) gva bytes) (type (unsigned-byte 8) force))
+  (dev.gpu.nvgpu::mx-sync-targets-batched p gva bytes force rc slot gva-s span
+    (let* ((fmt (aref (present:rtc-guest-fmt rc) slot))
+           (bpp (present:present-dx12gfx-color-bytes fmt)))
+      (dev.gpu.nvgpu::mx-wb-u32-batch-bytes rc slot bpp bpp (present:present-dx12gfx-color-xfm fmt)))
+    mx-dx12-writeback-slot
+    present:present-dx12gfx-wb-get
+    (progn
+      (present:present-stage-invalidate-range gva-s span)
+      (present:present-cbuf-invalidate-range gva-s span)
+      (present:rtcache-finish-writeback slot gva-s))))
+
 (defun mx-dx12-non-resident-p (addr)
   (declare (type (unsigned-byte 64) addr))
   (= (dev.gpu.nvgpu:mx-gpu-resident-p addr) 0))
 (defun mx-dx12-before-read (gva bytes)
   (declare (type (unsigned-byte 64) gva bytes))
   (when (and present:*present* (> bytes 0) (/= (present:rtcache-dirty-p) 0))
-    (present:present-dx12gfx-sync-targets present:*present* gva bytes mx-dx12-writeback-slot))
+    (mx-dx12-sync-targets present:*present* gva bytes 1))
   nil)
 (defun mx-dx12-flush-targets (p &optional (include-resident 0))
   (declare (type present:present p) (type (unsigned-byte 8) include-resident))
   (when (and (/= (present:pr-open p) 0) (/= (present:rtcache-dirty-p) 0))
-    (let ((n (if (= include-resident 0)
-                 (present:present-dx12gfx-sync-targets p 0 0 mx-dx12-writeback-slot mx-dx12-non-resident-p)
-                 (present:present-dx12gfx-sync-targets p 0 0 mx-dx12-writeback-slot))))
+    (let ((n (mx-dx12-sync-targets p 0 0 include-resident)))
       (declare (type (unsigned-byte 32) n))
       (when (> n 0) (present:present-flush p))))
   nil)

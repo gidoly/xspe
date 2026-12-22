@@ -443,6 +443,19 @@
     (present-end-cmd p))
   nil)
 
+(defun present-read-rect-enqueue (p img x y w h offset texel-bytes aspect)
+  "record a copy of rectangle (X, Y, W, H) of IMG into the writeback buffer at OFFSET without flushing -> 0 or -1"
+  (declare (type present p) (type u32 img x y w h offset texel-bytes aspect))
+  (present-frame p)
+  (host-dx12p-read-image-rect img x y w h offset texel-bytes aspect))
+
+(defun present-read-flush-wait (p)
+  "flush queued writeback copies and wait for completion"
+  (declare (type present p))
+  (present-flush p)
+  (present-wait)
+  nil)
+
 (defun present-bind-cbv (slot offset)
   (declare (type u32 slot offset))
   (let* ((p *present*)

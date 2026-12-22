@@ -4746,9 +4746,12 @@ void CTIL_N(host_vkp_wait)(void)
 void CTIL_N(host_vkp_wait_last)(void)
 {
 	uint32_t s = P.last_submit_slot;
-	uint32_t other = (P.in_flight > 1u) ? (s ^ 1u) : s;
-	if (!P.open)
+	uint32_t other;
+	if (!P.open || s >= FRAMES_IN_FLIGHT)
 		return;
+	if (!P.submitted[0] && !P.submitted[1])
+		return;
+	other = (P.in_flight > 1u) ? (s ^ 1u) : s;
 	if (other != s && P.submitted[other] && P.hash_px[other] && P.hash_px[s]) {
 		vkWaitForFences(P.dev, 1, &P.fence[other], VK_TRUE, UINT64_MAX);
 		vkResetFences(P.dev, 1, &P.fence[other]);

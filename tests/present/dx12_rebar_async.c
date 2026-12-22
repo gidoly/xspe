@@ -155,6 +155,27 @@ static int run_cycle(const char *label, uint32_t mode)
 	CTIL_N(host_dx12p_zero)(0u, 1024u);
 	CTIL_N(host_dx12p_put_wmem)(0u, 0u, 0u);
 
+	/* Multi-RT batched writeback: enqueue two RTs into ONE submit + ONE fence wait. */
+	{
+		uint32_t off_g = 64u * 64u * 4u;
+		uint32_t pr, pg;
+		if (CTIL_N(host_dx12p_read_image_rect)(img_r, 0u, 0u, 64u, 64u, 0u, 4u, 0u) != 0 ||
+		    CTIL_N(host_dx12p_read_image_rect)(img_g, 0u, 0u, 64u, 64u, off_g, 4u, 0u) != 0) {
+			fprintf(stderr, "FAIL: %s multi-RT read_image_rect enqueue failed\n", label);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		CTIL_N(host_dx12p_flush)();
+		CTIL_N(host_dx12p_wait)();
+		pr = CTIL_N(host_dx12p_get)(0u, 4u);
+		pg = CTIL_N(host_dx12p_get)(off_g, 4u);
+		if (pr != 0xFF0000FFu || pg != 0xFF00FF00u) {
+			fprintf(stderr, "FAIL: %s multi-RT wb got r=0x%08X g=0x%08X\n", label, pr, pg);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+	}
+
 	CTIL_N(host_dx12p_image_free)(img_def);
 	CTIL_N(host_dx12p_image_free)(img_g);
 	CTIL_N(host_dx12p_image_free)(img_r);
