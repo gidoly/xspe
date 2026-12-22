@@ -605,10 +605,14 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
   nil)
 
 (defun arm-cp15-written (c key v)
-  (declare (type arm c) (type u32 key v) (ignore c v))
-  (when (or (= key #x0100) ; SCTLR
-            (= key #x0200) ; TTBR0
-            (= key #x0300) ; DACR
-            (= (logand key #x0F00) #x0800)) ; c8 TLB invalidate operations
-    (starlet-tlb-flush))
+  (declare (type arm c) (type u32 key v) (ignore c))
+  (cond
+    ((or (= key #x0100) ; SCTLR
+         (= key #x0200) ; TTBR0
+         (= key #x0300)) ; DACR
+     (starlet-tlb-flush))
+    ((or (= key #x0851) (= key #x0861) (= key #x0871)) ; c8, c5/c6/c7, 1: invalidate TLB entry by MVA (UNVERIFIED live)
+     (starlet-tlb-flush-mva v))
+    ((= (logand key #x0F00) #x0800) ; c8, c5/c6/c7, 0 (and other c8 ops): invalidate entire TLB
+     (starlet-tlb-flush)))
   nil)

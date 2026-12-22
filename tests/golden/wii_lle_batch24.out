@@ -1,0 +1,7 @@
+dom-noacc: sexc 5 sdfsr 00000029 sfar 20000000 pexc 5 pdfsr 0000002B pfar 30000000 faults 2
+dom-rsvd: rexc 5 rdfsr 00000039 rfar 21000000 texc 5 tdfsr 00000007 tfar 31000000 faults 4
+dom-mgr: sr 1234ABCD spa 1234ABCD pr 5678EF01 ppa 5678EF01 exc 0 faults 4
+sr-mode: ur CAFE0001 uexc 5 udfsr 0000001F pexc 5 pdfsr 0000001F faults 6
+tlb-mva: 4k 1111AAAA->2222BBBB 64k 3333DDDD->4444EEEE keep 5678EF01/5678EF01
+err: unmapped 0 unknown 0
+[exit 0]

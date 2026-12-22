@@ -35,6 +35,23 @@
     (setf (aref *starlet-tlb-valid* i) 0))
   nil)
 
+(defun starlet-tlb-flush-mva (mva)
+  "Invalidate software TLB entries covering MVA (4 KiB small/ext, 64 KiB large, or 1 MiB section; UNVERIFIED live)."
+  (declare (type u32 mva))
+  (let ((mvpn (ash mva -12)))
+    (declare (type u32 mvpn))
+    (dotimes (i +starlet-tlb-size+)
+      (when (= (aref *starlet-tlb-valid* i) 1)
+        (let* ((f (aref *starlet-tlb-flags* i))
+               (v (aref *starlet-tlb-vpage* i))
+               (mask (cond ((/= (logand f #x40) 0) #xFFF00) ; 1 MiB section
+                           ((/= (logand f #x20) 0) #xFFFF0) ; 64 KiB large page
+                           (t #xFFFFF))))                    ; 4 KiB small/ext page
+          (declare (type u8 f) (type u32 v mask))
+          (when (= (logand v mask) (logand mvpn mask))
+            (setf (aref *starlet-tlb-valid* i) 0))))))
+  nil)
+
 (defun starlet-mmu-perm-mask (ap sctlr)
   "ARMv5TEJ client-domain AP/S/R permission bitmask:
 bit 0=priv-R, bit 1=priv-W, bit 2=user-R, bit 3=user-W (UNVERIFIED live)."
@@ -155,7 +172,7 @@ Returns translated 32-bit PA as s64 (>= 0), or -1 on translation/domain/permissi
                               (pa (logior (logand l1 #xFFF00000) (logand va #x000FFFFF))))
                          (declare (type u32 pmask pa))
                          (setf (aref *starlet-tlb-valid* idx) 1
-                               (aref *starlet-tlb-flags* idx) pmask
+                               (aref *starlet-tlb-flags* idx) (logior pmask #x40)
                                (aref *starlet-tlb-dom* idx) domain
                                (aref *starlet-tlb-vpage* idx) vpn
                                (aref *starlet-tlb-ppage* idx) (ash pa -12))
@@ -183,7 +200,7 @@ Returns translated 32-bit PA as s64 (>= 0), or -1 on translation/domain/permissi
                           (declare (type u32 sub ap pmask pa))
                           (when (or (= dom-acc 3) (= (starlet-mmu-uniform-ap-p l2) 1))
                             (setf (aref *starlet-tlb-valid* idx) 1
-                                  (aref *starlet-tlb-flags* idx) (logior pmask 16)
+                                  (aref *starlet-tlb-flags* idx) (logior pmask #x30)
                                   (aref *starlet-tlb-dom* idx) domain
                                   (aref *starlet-tlb-vpage* idx) vpn
                                   (aref *starlet-tlb-ppage* idx) (ash pa -12)))
