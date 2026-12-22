@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke CCPLEX Core 0, and halted
+ok All 4 AArch64 ELs visited (EL3=12, EL2=8, EL1=4, EL0=0)
+ok Stage-2 XN instruction abort (EC=#x20, IFSC=#x0F) trapped to EL2 and recovered
+ok AT S12E1R/AT S12E0R two-stage translation verified across VMID=1 and VMID=2
+ok HCR_EL2 TWI/TWE/TVM hypervisor traps caught and recovered
+ok PMC_SCRATCH4 completion marker, zero unexpected faults, and no unmapped SoC
+nx_coldboot_el2_s2_xn_at12_traps_slice232: all passed
+[exit 0]
