@@ -1,0 +1,8 @@
+ipc: irq-cnt=1 armmsg=10050000 start=B1450001 ack=B145AC00 rst-before=1 rst-after=0 arm-done=CAFEBABE ppc-done=B145D00E
+sdhc0: clk=000E0103 sts=00000003 irq=00000080 ack=00000000 sysaddr=10050400 blk=00000200 w0=41424344 w1=3D3E3F40
+sha1: src=10050040 h=0FFD35DB 92278843 18CCA75A 68E41CA0 408C68FE match=1
+gx-irqs: vi=1 pe-tok=1 pe-fin=1 tok=1450 pi-seen=4700 total=4
+dec: cnt=2 tb-mono=1 tb-adv=1
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch145: done
+[exit 0]
