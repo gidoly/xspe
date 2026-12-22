@@ -1,0 +1,6 @@
+sc: cnt 1 arg 00000236 ret 00000336 srr0 80010010
+dec: cnt 1 srr1 0000A032
+mmu-dsi: dbat3 BA730236 ro BA730236 cnt 1 dar 50002000 dsisr 0A000000 after BA730236
+ipc: ack A5A50236 irq A5A50236 done 1 verify 600D0236
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
