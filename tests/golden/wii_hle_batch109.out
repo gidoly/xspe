@@ -1,0 +1,8 @@
+bats: i0 80001FFF/00000002 d0 80001FFF/00000002 d1 C0001FFF/0000002A d4 90001FFF/10000002 d5 D0001FFF/1000002A
+sc-vec: cnt 1 res 5A5A1234 r3 5A5A1234
+ext-irq: cnt 1 pre 00010400 post 00010000 pe 0002 pi 00010000 pend 0
+dec-irq: cnt 1 reset-hi 1
+mem-sync: m1 B109D00E m2 1/5A5A1234/1/1/B109D00E
+unmapped: 0 io-unknown: 0
+hle-batch109: done
+[exit 0]
