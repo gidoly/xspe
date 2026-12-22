@@ -1,0 +1,7 @@
+mull: umull 00000002:8000000F umlal 00000003:A000000F smull FFFFFFE9:5203D300 smlal FFFFFFE9:51B787C0
+swp: old 11223344 new AABBCCDD swpb-old 00000055 swpb-new 000000EE
+blk-sh: sum AAAAAAAA ror 67812345 rrx 80000001 c 20000000
+timer: cnt 2 alarm1 00000102 alarm2 00000104 armirq 00000000 ppcirq 00000001
+ipc: ack A5A50229 irq A5A50229 done 1 verify 600D0229
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
