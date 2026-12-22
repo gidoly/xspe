@@ -1,0 +1,4 @@
+usr-ap: c0 D0 c1 D0 rw0 3333CCCC rw1 4444DDDD ro0 2222BBBB ro1 2222BBBB spu 10038000
+swi-sys: ap1 1111AAAA spsr D0 sps 10039000 ap2w 5555EEEE sys DF spf 10038000 s1 6666FFFF s2 77770001 scnt 3
+dabt: cnt 3 d0 F f0 25000000 d1 F f1 25000000 d2 F f2 25001000 r8 88887777 faults 3 unmapped 0 exc 0
+[exit 0]
