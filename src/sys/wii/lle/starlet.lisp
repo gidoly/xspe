@@ -326,6 +326,9 @@ HW_OTP_CMD (#x1EC) and NAND/AES/SHA control regs (#x10000/#x20000/#x30000) mask 
 from the RMW base so sibling writes do not spuriously re-latch OTP data or re-trigger EXEC.
 EHCI USBCMD (#x40010) masks bit 1 (HCRESET) and OHCI HcCommandStatus (#x50008/#x60008)
 masks bit 0 (HCR) from the RMW base so sibling writes do not spuriously reset the controller.
+SDHC0/1 TRANSFER_MODE/COMMAND (#x7000C/#x8000C) updates TRANSFER_MODE (bits 15:0) in place
+without re-executing COMMAND (bits 31:16); SDHC0/1 CLOCK_CTRL/TIMEOUT_CTRL/SW_RESET
+(#x7002C/#x8002C) masks bits 26:24 (SW_RESET) from the RMW base.
 UNVERIFIED against live Hollywood subword bus behavior."
   (declare (type u32 aligned mask shifted))
   (let ((off (logand aligned #xFFFFF)))
@@ -360,6 +363,22 @@ UNVERIFIED against live Hollywood subword bus behavior."
          (declare (type u32 cur))
          (starlet-mmio-write32 aligned
                                (logior (logand (logandc2 cur mask) #xFFFFFFFE)
+                                       shifted))))
+      ((or (= off #x7000C) (= off #x8000C))
+       (let ((base (if (= off #x7000C) 0 16)))
+         (declare (type u32 base))
+         (if (= (logand mask #xFFFF0000) 0)
+             ;; TRANSFER_MODE (bits 15:0) only: update in place without re-executing COMMAND.
+             (setf (aref sys.gc::*hw-sdhc* (+ base 3))
+                   (logior (logandc2 (aref sys.gc::*hw-sdhc* (+ base 3)) mask) shifted))
+             (let ((cur (starlet-mmio-read32 aligned)))
+               (declare (type u32 cur))
+               (starlet-mmio-write32 aligned (logior (logandc2 cur mask) shifted))))))
+      ((or (= off #x7002C) (= off #x8002C))
+       (let ((cur (starlet-mmio-read32 aligned)))
+         (declare (type u32 cur))
+         (starlet-mmio-write32 aligned
+                               (logior (logand (logandc2 cur mask) #xF8FFFFFF)
                                        shifted))))
       (t
        (let ((cur (starlet-mmio-read32 aligned)))
