@@ -749,6 +749,9 @@
                        (gc-write8 (+ out-pa 71) (aref *nand-group-perm* slot))
                        (gc-write8 (+ out-pa 72) (aref *nand-other-perm* slot))
                        (gc-write8 (+ out-pa 73) (aref *nand-attr* slot))
+                       (when (and (>= out-len 76) (ipc-range-ok out-pa 76))
+                         (gc-write8 (+ out-pa 74) 0)
+                         (gc-write8 (+ out-pa 75) 0))
                        0)))))))
     ((= ioctl #x07)                     ; ISFS_DELETE
      (if (or (= in-pa 0) (not (ipc-range-ok in-pa 1)))

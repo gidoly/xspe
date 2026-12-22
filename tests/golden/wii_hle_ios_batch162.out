@@ -1,0 +1,11 @@
+fs: mk 0 sa 0 ga 0 uid 00005678 gid 3032 perm 3/3/0 attr 05 pad 00/00 miss FFFFFF96 rd 0 cnt 1 st1 0 ino1 13 fmt 0 st2 0 ino2 12
+es-info: dev 0/04000001 b2 0/4 con 0/0
+es-cancel: s0 0 cs0 0 can1 0 can2 FFFFFC07
+es-import: tik 0 st 0 cs 0 d1 0 d2 0 cf 0 tf 0 dc 0 dt1 0 dt2 FFFFFFFA
+aes-mc: bad FFFFFC07 enc 0 dec 0 diff 0 iv-eq 1
+sha-mc: init 0 ubad FFFFFC07 upd 0 fin 0 dig E3497F8955D13493E82BC8F90F1917583AD9373F
+ccp-cal: id 01/01/01 m0 FC m1 04 m14 55 m15 AA
+mp-cal: fast 1F/7F s 04 csum 4F/A4 slow 1F/7F s 01 csum 46/9B
+bb-cal: csum 75/CA temp 19/00
+batch162-done: close 0 unknown 0 unmapped 0
+[exit 0]
