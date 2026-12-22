@@ -1,0 +1,11 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010400
+nx ccplex: core 1 starts at EL3 at 007C010400
+ok SVC #1/#2, CNTV PPI 27 preempt, and SGI #1/#2 IPI counts match
+ok GICv2 IAR values preserve source CPU IDs
+ok shared LDAXR/STLXR mutex accumulator and TPIDRRO_EL0 match
+ok both cores completed with zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_smp_el0_preempt_ipi: all passed
+[exit 0]
