@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010400
+nx soc: CCPLEX core 2 out of reset at 007C010400
+nx soc: CCPLEX core 3 out of reset at 007C010400
+nx ccplex: core 1 starts at EL3 at 007C010400
+nx ccplex: core 2 starts at EL3 at 007C010400
+nx ccplex: core 3 starts at EL3 at 007C010400
+ok all 4 cores online in NS EL1h and secondary ready == 3
+ok SGI 4 (filter=01) delivered to cores 1..3 with IAR == 4
+ok SE keyslot 4 sticky lock #x7C and AES-128-CBC encrypt/decrypt NIST match
+ok BPMP RES_SEMA IPC reply, IRAM mailbox, RAM_REPAIR, and COP halt matched
+ok completion marker set, gic-irq == 0, and zero unexpected EL1 faults
+ok no unmapped SoC accesses
+nx_ccplex_bpmp_smp_se_coldboot: all passed
+[exit 0]
