@@ -1,0 +1,7 @@
+stage1-cpu: cas=18600001 cr=20000000/00000000 cnt=10 dcbz=1 tb_mono=1 s16=001C0010 u8=6B9A0000
+stage2-io: exi_a=00000004 exi_b=00000004 si_rumble=1 si_pad=00808080 dsp=80544348
+stage3-gx-tex: tev2=FF121A16 ci4_e0=FFFF0000 ci4_e1=FF00FF00
+stage4-gx-pipe: z44=FFFF0000 s88=FF00FF00 rej=FFFF0000 bl=FFFF8080 dl22=FFFFFF00 xfb=D210D292
+done=B190D00E unk=0 unmap=0
+batch190: done
+[exit 0]
