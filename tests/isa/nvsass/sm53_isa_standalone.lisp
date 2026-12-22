@@ -36,3 +36,12 @@
              (sm53-surf-load 0 1 3 0 2 3 0) (sm53-surf-store 1 3 1 2 3 0 1 2 3 4)
              (aref (sm53-r *cpu*) 8) (sm53-exc *cpu*))
        '(0 0 0 nil 0 0))
+
+;; VOTE.VTG (0x50E2432111170000): decodes and executes as a no-op with no register write
+(setf (aref (sm53-r *cpu*) 0) #x12345678
+      (sm53-exc *cpu*) 0)
+(let ((w #x50E2432111170000))
+  (sm53-execute *cpu* w)
+  (check "vote-vtg" (list (>= (sm53-decode w) 0) (not (null (member 'vote-vtg *sm53-xl-names*)))
+                          (aref (sm53-r *cpu*) 0) (sm53-exc *cpu*))
+         '(t t #x12345678 0)))
