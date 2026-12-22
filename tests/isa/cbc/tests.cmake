@@ -9,3 +9,12 @@ xspe_eval_test(cbc_sys ${XSPE_CORE} ${XSPE_CBC} ${cbc_isa_t}/sys.lisp)
 xspe_eval_test(cbc_atomic ${XSPE_CORE} ${XSPE_CBC} ${cbc_isa_t}/atomic.lisp)
 xspe_eval_test(cbc_prog ${XSPE_CORE} ${XSPE_CBC} ${cbc_isa_t}/prog.lisp ${cbc_isa_t}/run.lisp)
 xspe_lower_test(cbc ${XSPE_CORE} ${XSPE_CBC} ${cbc_isa_t}/prog.lisp)
+add_test(NAME cbc_direct
+    COMMAND ${CMAKE_COMMAND}
+        -DCTIL=$<TARGET_FILE:ctil>
+        -DOUT_CBC=${CMAKE_CURRENT_BINARY_DIR}/cbc_direct_test.cbc
+        "-DCORE_MIN=${PROJECT_SOURCE_DIR}/src/core/package.lisp;${PROJECT_SOURCE_DIR}/src/core/types.lisp;${PROJECT_SOURCE_DIR}/src/core/host.lisp"
+        -DPROG=${cbc_isa_t}/direct_prog.lisp
+        "-DEVAL_INPUT=${XSPE_CORE};${XSPE_CBC}"
+        -DRUNNER=${cbc_isa_t}/direct_run.lisp
+        -P ${cbc_isa_t}/direct_test.cmake)
