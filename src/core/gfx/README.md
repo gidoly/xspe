@@ -17,6 +17,9 @@ Loaded directly by `XSPE_CORE` (or on demand by presenters for `bufplan.lisp`):
 | [epoch.lisp](epoch.lisp) | `XSPE_CORE` (after `core/gfx/streamexec.lisp`) | Per-resource-range submission-epoch hazard tracker replacing conservative global idle waits |
 | [usnap.lisp](usnap.lisp) | `XSPE_CORE` (after `core/gfx/epoch.lisp`) | Backend-neutral in-pass uniform snapshot ring allocator with aligned wrap-around and epoch reclamation |
 | [slab.lisp](slab.lisp) | `XSPE_CORE` (after `core/gfx/streamexec.lisp`) | Epoch-recycled fixed-size staging slab allocator (default 64 MiB x 8 slabs, 512-byte alignment) shared across all GPU backends |
+| [psolib.lisp](psolib.lisp) | `XSPE_CORE` (after `core/gfx/streamexec.lisp`) | Backend-neutral two-tier split-stage pipeline library tracker (fast-link placeholder -> async optimized promotion) |
+| [mirror.lisp](mirror.lisp) | `XSPE_CORE` (after `core/gfx/psolib.lisp`) | 64 KiB coarse-granule VRAM mirror dirty tracker (256 MiB bitmap with `ctz` run coalescing) and descriptor-table page release predicate |
+| [cachepolicy.lisp](cachepolicy.lisp) | `XSPE_CORE` (after `core/gfx/mirror.lisp`) | Content-hash GRV shader deduplication table and loading-screen-only cache compaction gate |
 | [bufplan.lisp](bufplan.lisp) | [src/present/files.cmake](../../present/files.cmake) | Zero-copy buffer-flow solver: buffers described by their facts, each flow's strategy derived |
 
 ## Host-agnostic presenter state (`:present`, `:gputrack`)

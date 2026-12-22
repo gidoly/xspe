@@ -448,6 +448,21 @@
     #:gxu-slot-epoch #:gxu-slot-start #:gxu-slot-bytes
     #:gxu-alloc-count #:gxu-wrap-count #:gxu-fail-count
     #:gfx-usnap-init #:gfx-usnap-begin-frame #:gfx-usnap-retire #:gfx-usnap-alloc
+    ;; two-tier split-stage pipeline library tracker (core/gfx/psolib.lisp)
+    #:+gfx-pso-tier-none+ #:+gfx-pso-tier-fast-link+ #:+gfx-pso-tier-optimized+
+    #:+gfx-psolib-cap+ #:+gfx-psolib-mask+ #:+gfx-psolib-none+
+    #:gfx-psolib-reset #:gfx-psolib-lookup #:gfx-psolib-tier #:gfx-psolib-handle
+    #:gfx-psolib-register-fast #:gfx-psolib-needs-opt-p #:gfx-psolib-promote-opt
+    #:gfx-psolib-fast-count #:gfx-psolib-opt-count
+    ;; 64 KiB coarse-granule VRAM mirror dirty tracker & descriptor page policy (core/gfx/mirror.lisp)
+    #:+gfx-mirror-granule+ #:+gfx-mirror-granule-shift+ #:+gfx-mirror-max-granules+ #:+gfx-mirror-words+
+    #:gfx-mirror-reset #:gfx-mirror-mark-dirty #:gfx-mirror-dirty-count
+    #:gfx-mirror-next-dirty-run #:gfx-mirror-run-start #:gfx-mirror-run-len
+    #:gfx-mirror-clear-run #:gfx-desc-page-release-p
+    ;; content-hash GRV shader dedup & loading-screen compaction policy (core/gfx/cachepolicy.lisp)
+    #:+gfx-shdedup-cap+ #:+gfx-shdedup-mask+ #:+gfx-shdedup-none+ #:+gfx-cache-min-idle-frames+
+    #:gfx-shdedup-reset #:gfx-shdedup-find #:gfx-shdedup-insert
+    #:gfx-shdedup-hits #:gfx-shdedup-count #:gfx-cache-may-compact-p
     ;; declarative raw GPU state-shadow, context-roll elimination, batching & fast-clear metadata (gpustate.lisp)
     #:define-gpu-state-profile #:*gpu-state-profiles* #:gpu-state-profile #:gpu-state-profiles
     #:gpu-state-group-index #:gpu-state-group-slot-base #:gpu-state-group-slot-count #:gpu-state-batch-rules
