@@ -136,7 +136,7 @@
                *hw-ehci-pbase* *hw-ehci-abase* *hw-ehci-cfgflag*
                *ipc-requests* *ios-said*
                *ipc-reply-head* *ipc-reply-tail* *ipc-reply-count*
-               *stm-led-mode* *stm-led-flash* *stm-vi-dim*
+               *stm-led-mode* *stm-led-flash* *stm-vi-dim* *stm-idle-mode*
                *stm-eh-pending* *stm-eh-req* *stm-eh-cmd*
                *di-spinup-flag* *di-dvd-video-en* *di-max-rot*
                *di-audio-cfg-en* *di-audio-cfg-sz* *di-stopped*)
@@ -239,6 +239,7 @@
 (defparameter *stm-led-mode* 0)
 (defparameter *stm-led-flash* 0)
 (defparameter *stm-vi-dim* 0)
+(defparameter *stm-idle-mode* 0)
 (defparameter *stm-eh-pending* 0)
 (defparameter *stm-eh-req* 0)
 (defparameter *stm-eh-cmd* 0)
@@ -900,7 +901,7 @@ UNVERIFIED against live Hollywood hardware."
         *hw-ehci-pbase* 0 *hw-ehci-abase* 0 *hw-ehci-cfgflag* 0
         *ipc-requests* 0 *ios-said* 0
         *ipc-reply-head* 0 *ipc-reply-tail* 0 *ipc-reply-count* 0
-        *stm-led-mode* 0 *stm-led-flash* 0 *stm-vi-dim* 0
+        *stm-led-mode* 0 *stm-led-flash* 0 *stm-vi-dim* 0 *stm-idle-mode* 0
         *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0
         *di-spinup-flag* 0 *di-dvd-video-en* 0 *di-max-rot* 0
         *di-audio-cfg-en* 0 *di-audio-cfg-sz* 0 *di-stopped* 0)
@@ -1245,7 +1246,14 @@ UNVERIFIED against live Hollywood hardware."
         (#x3001                         ; IOCTL_STM_GET_IDLEMODE
          (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
              +ipc-einval+
-             (progn (gc-write32 out-pa 0) 0)))
+             (progn (gc-write32 out-pa *stm-idle-mode*) 0)))
+        (#x4001                         ; IOCTL_STM_SET_IDLEMODE
+         (if (or (< in-len 4) (not (ipc-range-ok in-pa 4)))
+             +ipc-einval+
+             (progn
+               (setq *stm-idle-mode* (gc-read32 in-pa))
+               (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+               0)))
         (#x3002                         ; IOCTL_STM_RELEASE_EH
          (when (= *stm-eh-pending* 1)
            (setq *stm-eh-pending* 2))

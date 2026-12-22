@@ -126,12 +126,21 @@
                  +ipc-ok+)
                +ipc-einval+))
          +ipc-einval+))
+    (#x03                               ; IOCTL_SDIO_READMCREG (no card inserted)
+     (if (or (< in-len 16) (not (ipc-range-ok in-pa 16))
+             (< out-len 4) (not (ipc-range-ok out-pa 4)))
+         +ipc-einval+
+         +sdio-no-card+))
     (#x04                               ; IOCTL_SDIO_RESETCARD
      (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
          +ipc-einval+
          (progn
            (gc-write32 out-pa 0)
            +ipc-ok+)))
+    (#x05                               ; IOCTL_SDIO_WRITEMCREG (no card inserted)
+     (if (or (< in-len 20) (not (ipc-range-ok in-pa 20)))
+         +ipc-einval+
+         +sdio-no-card+))
     (#x06                               ; IOCTL_SDIO_SETCLK
      (if (or (< in-len 4) (not (ipc-range-ok in-pa 4)))
          +ipc-einval+
@@ -144,12 +153,20 @@
              (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000)))))
          +ipc-einval+
          +sdio-no-card+))
+    (#x08                               ; IOCTL_SDIO_GETCONF (no card inserted)
+     (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
+         +ipc-einval+
+         +sdio-no-card+))
     (#x09                               ; IOCTL_SDIO_SETBUSWIDTH
      (if (or (< in-len 4) (not (ipc-range-ok in-pa 4)))
          +ipc-einval+
          (progn
            (setq *sdio-bus-width* (gc-read32 in-pa))
            +ipc-ok+)))
+    (#x0A                               ; IOCTL_SDIO_GETMID (no card inserted)
+     (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
+         +ipc-einval+
+         +sdio-no-card+))
     (#x0B                               ; IOCTL_SDIO_GETSTATUS
      (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
          +ipc-einval+

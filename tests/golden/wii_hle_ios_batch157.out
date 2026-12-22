@@ -1,0 +1,6 @@
+ssl-b157: new 0/1 dv 0/0/1 bad 0/FFFFFFFB ver 0/0 tm 0/0 sd 0/0/0
+kd-b157: st 0/1/0/1 sock 0/1/0/1 mode 3/5/7 sd 0/0/0
+sdio-b157: rmc FFFFFFFE/FFFFFC07 wmc FFFFFFFE/FFFFFC07 cfg FFFFFFFE/FFFFFC07 mid FFFFFFFE/FFFFFC07
+stm-b157: gm0 0/0 sm 0/0 gm1 0/2 bad FFFFFC07/FFFFFC07
+batch157-done: unknown 0 unmapped 0
+[exit 0]

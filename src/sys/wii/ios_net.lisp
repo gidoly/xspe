@@ -43,14 +43,16 @@
 
 (declaim (type u32 *ios-net-said* *ios-ncd-lock-id* *wd-mode* *wd-channel*
                *so-dns1* *so-dns2*
-               *kd-rtc-counter* *kd-utc-off-hi* *kd-utc-off-lo* *kd-time-enabled*))
+               *kd-rtc-counter* *kd-utc-off-hi* *kd-utc-off-lo* *kd-time-enabled*
+               *kd-sched-suspended* *kd-socket-locked*
+               *kd-filter-mode* *kd-debug-mode* *kd-script-mode*))
 (declaim (type (simple-array u8 (16)) *so-used*))
 (declaim (type (simple-array u32 (16)) *so-domain* *so-type* *so-proto* *so-flags*
                *so-reuseaddr* *so-broadcast* *so-sndbuf* *so-rcvbuf* *so-nodelay* *so-last-error*))
 (declaim (type (simple-array u16 (16)) *so-port*))
 (declaim (type (simple-array u8 (256)) *ncd-cfg*))
 (declaim (type (simple-array u8 (8)) *ssl-ctx-used*))
-(declaim (type (simple-array u32 (8)) *ssl-ctx-opt*))
+(declaim (type (simple-array u32 (8)) *ssl-ctx-opt* *ssl-ctx-verify-disabled*))
 
 (defparameter *ios-net-said* 0)
 (defparameter *ios-ncd-lock-id* 0)
@@ -74,16 +76,24 @@
 (defparameter *kd-utc-off-hi* 0)
 (defparameter *kd-utc-off-lo* 0)
 (defparameter *kd-time-enabled* 1)
+(defparameter *kd-sched-suspended* 0)
+(defparameter *kd-socket-locked* 0)
+(defparameter *kd-filter-mode* 0)
+(defparameter *kd-debug-mode* 0)
+(defparameter *kd-script-mode* 0)
 (defparameter *ncd-cfg* (make-array 256 :element-type 'u8 :initial-element 0))
 (defparameter *ssl-ctx-used* (make-array 8 :element-type 'u8 :initial-element 0))
 (defparameter *ssl-ctx-opt* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *ssl-ctx-verify-disabled* (make-array 8 :element-type 'u32 :initial-element 0))
 
 (defun ios-net-reset ()
   "reset Wii IOS network/config device state"
   (setq *ios-net-said* 0 *ios-ncd-lock-id* 0 *wd-mode* 1 *wd-channel* 1
         *so-dns1* 0 *so-dns2* 0
         *kd-rtc-counter* #x20000000 *kd-utc-off-hi* 0 *kd-utc-off-lo* 0
-        *kd-time-enabled* 1)
+        *kd-time-enabled* 1
+        *kd-sched-suspended* 0 *kd-socket-locked* 0
+        *kd-filter-mode* 0 *kd-debug-mode* 0 *kd-script-mode* 0)
   (dotimes (i +so-max-fd+)
     (setf (aref *so-used* i) 0
           (aref *so-domain* i) 0
@@ -101,7 +111,8 @@
     (setf (aref *ncd-cfg* i) 0))
   (dotimes (i +ssl-max-ctx+)
     (setf (aref *ssl-ctx-used* i) 0
-          (aref *ssl-ctx-opt* i) 0))
+          (aref *ssl-ctx-opt* i) 0
+          (aref *ssl-ctx-verify-disabled* i) 0))
   nil)
 
 ;;; ---- /dev/net/ncd/manage ---------------------------------------------------------------------
@@ -237,13 +248,60 @@
 ;;; ---- /dev/net/kd/request ---------------------------------------------------------------------
 
 (defun ios-kd-ioctl (ioctl in-pa in-len out-pa out-len)
-  "IOS_IOCTL handler for /dev/net/kd/request (WiiConnect24)"
+  "IOS_IOCTL handler for /dev/net/kd/request (WiiConnect24; live behavior UNVERIFIED)"
   (declare (type u32 ioctl in-pa in-len out-pa out-len))
-  (declare (ignore in-pa in-len))
   (if (and (> out-len 0) (or (< out-len 4) (not (ipc-range-ok out-pa 4))))
       +ipc-einval+
       (case ioctl
-        ((#x01 #x07 #x08 #x0F #x10 #x14 #x17 #x1C #x28)
+        ((#x01 #x02)                    ; NWC24_SUSPEND_SCHEDULER / TRY_SUSPEND_SCHEDULER
+         (setq *kd-sched-suspended* 1)
+         (when (and (>= out-len 4) (ipc-range-ok out-pa 4))
+           (gc-write32 out-pa 0))
+         +ipc-ok+)
+        (#x03                           ; NWC24_EXEC_RESUME_SCHEDULER
+         (setq *kd-sched-suspended* 0)
+         (when (and (>= out-len 4) (ipc-range-ok out-pa 4))
+           (gc-write32 out-pa 0))
+         +ipc-ok+)
+        (#x08                           ; NWC24_LOCK_SOCKET
+         (setq *kd-socket-locked* 1)
+         (when (and (>= out-len 4) (ipc-range-ok out-pa 4))
+           (gc-write32 out-pa 0))
+         +ipc-ok+)
+        (#x09                           ; NWC24_UNLOCK_SOCKET
+         (setq *kd-socket-locked* 0)
+         (when (and (>= out-len 4) (ipc-range-ok out-pa 4))
+           (gc-write32 out-pa 0))
+         +ipc-ok+)
+        (#x11                           ; NWC24_GET_SCHEDULER_STAT
+         (when (and (>= out-len 4) (ipc-range-ok out-pa 4))
+           (gc-write32 out-pa *kd-sched-suspended*))
+         +ipc-ok+)
+        (#x12                           ; NWC24_SET_FILTER_MODE
+         (when (and (>= in-len 4) (ipc-range-ok in-pa 4))
+           (setq *kd-filter-mode* (gc-read32 in-pa)))
+         (when (and (>= out-len 4) (ipc-range-ok out-pa 4))
+           (gc-write32 out-pa 0))
+         +ipc-ok+)
+        (#x13                           ; NWC24_SET_DEBUG_MODE
+         (when (and (>= in-len 4) (ipc-range-ok in-pa 4))
+           (setq *kd-debug-mode* (gc-read32 in-pa)))
+         (when (and (>= out-len 4) (ipc-range-ok out-pa 4))
+           (gc-write32 out-pa 0))
+         +ipc-ok+)
+        (#x15                           ; NWC24_SET_SCRIPT_MODE
+         (when (and (>= in-len 4) (ipc-range-ok in-pa 4))
+           (setq *kd-script-mode* (gc-read32 in-pa)))
+         (when (and (>= out-len 4) (ipc-range-ok out-pa 4))
+           (gc-write32 out-pa 0))
+         +ipc-ok+)
+        (#x16                           ; NWC24_REQUEST_SHUTDOWN
+         (setq *kd-sched-suspended* 0
+               *kd-socket-locked* 0)
+         (when (and (>= out-len 4) (ipc-range-ok out-pa 4))
+           (gc-write32 out-pa 0))
+         +ipc-ok+)
+        ((#x06 #x07 #x0F #x10 #x14 #x17 #x1C #x28)
          (when (and (>= out-len 4) (ipc-range-ok out-pa 4))
            (gc-write32 out-pa 0))
          +ipc-ok+)
@@ -623,7 +681,8 @@
                      (dotimes (i +ssl-max-ctx+)
                        (when (and (= found 0) (= (aref *ssl-ctx-used* i) 0))
                          (setf (aref *ssl-ctx-used* i) 1
-                               (aref *ssl-ctx-opt* i) opt)
+                               (aref *ssl-ctx-opt* i) opt
+                               (aref *ssl-ctx-verify-disabled* i) 0)
                          (setq found (+ i 1))))
                      (ssl-write-ret res-pa res-len
                                     (if (/= found 0) found +ssl-err-no-free-ctx+)))))
@@ -637,7 +696,8 @@
                  (declare (type u32 ctx))
                  (cond ((ssl-ctx-valid-p ctx)
                         (setf (aref *ssl-ctx-used* (- ctx 1)) 0
-                              (aref *ssl-ctx-opt* (- ctx 1)) 0)
+                              (aref *ssl-ctx-opt* (- ctx 1)) 0
+                              (aref *ssl-ctx-verify-disabled* (- ctx 1)) 0)
                         (ssl-write-ret res-pa res-len 0))
                        (t
                         (ssl-write-ret res-pa res-len +ssl-err-id+)))))
@@ -648,6 +708,16 @@
                  (declare (type u32 ctx))
                  (ssl-write-ret res-pa res-len
                                 (if (ssl-ctx-valid-p ctx) 0 +ssl-err-id+))))
+              (#x0F                         ; IOCTLV_SSL_DISABLEVERIFYOPTIONFORDEBUG
+               (let ((ctx (ssl-read-in0-u32 arg-pa arg-len)))
+                 (declare (type u32 ctx))
+                 (cond ((ssl-ctx-valid-p ctx)
+                        (setf (aref *ssl-ctx-verify-disabled* (- ctx 1)) 1)
+                        (ssl-write-ret res-pa res-len 0))
+                       (t
+                        (ssl-write-ret res-pa res-len +ssl-err-id+)))))
+              ((#x14 #x15)                  ; DEBUGGETVERSION / DEBUGGETTIME (offline 0)
+               (ssl-write-ret res-pa res-len 0))
               (t
                (when (= (logand *ios-net-said* 4) 0)
                  (setq *ios-net-said* (logior *ios-net-said* 4))
