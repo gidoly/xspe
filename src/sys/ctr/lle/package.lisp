@@ -22,7 +22,7 @@
    #:dsp-read #:dsp-write #:dsp-step-tick #:*dsp-pcfg* #:*dsp-psts*
    #:dsp-raise-sem #:dsp-post-reply #:dsp-consume-cmd #:dsp-clear-psem #:csnd-step-channels
    #:io-read #:io-write #:*hid-pad* #:hid-set-buttons #:hid-clear-buttons #:ndma-trigger #:ndma-pump #:lle-ndma-tick
-   #:lle-poll-gpu-irq #:*gpu-irq-latch*
+   #:lle-poll-gpu-irq #:*gpu-irq-latch* #:pdc-raise-irq #:pdc-on-vblank #:pdc-on-hblank
    #:card-reset #:card-load-rom #:card-eject #:card-set-chip-id
    #:*card-rom* #:*card-rom-len* #:*card-inserted* #:*card-chip-id* #:*card-is-ctr*
    #:mic-push-sample #:cam-push-word #:ir-push-rx-byte #:mcu-set-shell-open

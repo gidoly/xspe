@@ -79,7 +79,7 @@
                                 (when (and (= *pxi-11n* 0) (logbitp 2 *pxi-cnt11*))
                                   (lle-irq11 #x52 1))
                                 v)
-                              (progn (setq *pxi-cnt9* (logior *pxi-cnt9* #x4000)) 0))))
+                              (progn (setq *pxi-cnt9* (logior *pxi-cnt9* #x4000)) *pxi-last9*))))
                  (t 0))
                (case reg
                  (#x0 *pxi-sync11*)
@@ -97,7 +97,7 @@
                                   (when (logbitp 2 *pxi-cnt9*)
                                     (lle-irq9 13)))
                                 v)
-                              (progn (setq *pxi-cnt11* (logior *pxi-cnt11* #x4000)) 0))))
+                              (progn (setq *pxi-cnt11* (logior *pxi-cnt11* #x4000)) *pxi-last11*))))
                  (t 0)))))
     (declare (type u32 off reg shift raw))
     (logand (ash raw (- shift)) (pxi-width-mask width))))

@@ -2,6 +2,8 @@
 
 (in-package :sys.ctr.lle)
 
+(declaim (notinline gic-sync-arm11))
+
 ;; --- Globals ---
 
 (declaim (type u8 *cfg9-sysprot9* *cfg9-sysprot11* *cfg9-twlunitinfo*
@@ -324,10 +326,18 @@
        (setf *pdn-camera-cnt* (logand (cfg-lane-merge *pdn-camera-cnt* val addr width) #xFF)))
       ((= reg #x10141230)
        (setf *pdn-dsp-cnt* (logand (cfg-lane-merge *pdn-dsp-cnt* val addr width) #xFF)))
-      ;; MP CLKCNT / PDN_LGR_CLK_CNT (New3DS-only)
+      ;; MP CLKCNT / PDN_LGR_SOCMODE (New3DS-only): #x10141300
+      ;; Changing SoC clock/L2C mode bits [2:0] pulses ARM11 GIC SPI #x59 (UNVERIFIED live ACK bit 15 / transition delay).
       ((and (= arm9-p 0) (= reg #x10141300))
        (when (logbitp 2 *cfg11-socinfo*)
-         (setf *cfg11-mp-clkcnt* (cfg-lane-merge *cfg11-mp-clkcnt* val addr width))))
+         (let* ((old-mode (logand *cfg11-mp-clkcnt* 7))
+                (nv (cfg-lane-merge *cfg11-mp-clkcnt* val addr width))
+                (new-mode (logand nv 7)))
+           (declare (type u32 old-mode nv new-mode))
+           (setf *cfg11-mp-clkcnt* nv)
+           (when (/= new-mode old-mode)
+             (gic-dist-write *gic* 0 0 (+ #x200 (ash (ash #x59 -5) 2)) (ash 1 (logand #x59 31)) #xFFFFFFFF)
+             (gic-sync-arm11)))))
       ;; MP CNT / PDN_LGR_CNT (New3DS-only)
       ((and (= arm9-p 0) (= reg #x10141304))
        (when (logbitp 2 *cfg11-socinfo*)

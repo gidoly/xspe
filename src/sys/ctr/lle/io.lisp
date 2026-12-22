@@ -1851,6 +1851,12 @@
   (pdc-raise-irq 1 2)
   nil)
 
+(defun pdc-on-hblank ()
+  "Raise PDC0 and PDC1 HBlank interrupt status (bit 0) and sync GIC SPIs #x2A/#x2B."
+  (pdc-raise-irq 0 1)
+  (pdc-raise-irq 1 1)
+  nil)
+
 (defun pdc-read (off width)
   (declare (type u32 off) (type u8 width))
   (let* ((a (logand off #xFFC))
@@ -2088,6 +2094,8 @@
                (cond
                  ((= op #x00) ; DMAEND
                   (setq done 1))
+                 ((= op #x01) ; DMAKILL (clean channel terminate inside microcode)
+                  (setq done 1))
                  ((= op #xBC) ; DMAMOV rd, imm32
                   (let ((rd (lle-read8 arm9-p (wrap 32 (+ pc 1))))
                         (imm (logior (lle-read8 arm9-p (wrap 32 (+ pc 2)))
@@ -2156,8 +2164,13 @@
                         (setq lc1 iter)
                         (setq lc0 iter))
                     (setq pc (wrap 32 (+ pc 2)))))
+                 ((or (= op #x28) (= op #x29) (= op #x2B)
+                      (= op #x2C) (= op #x2D) (= op #x2F)) ; DMALPEND nf=0 (DMALPFE loop-forever)
+                  (let ((back (lle-read8 arm9-p (wrap 32 (+ pc 1)))))
+                    (declare (type u8 back))
+                    (setq pc (wrap 32 (- pc back)))))
                  ((or (= op #x38) (= op #x39) (= op #x3B)
-                      (= op #x3C) (= op #x3D) (= op #x3F)) ; DMALPEND
+                      (= op #x3C) (= op #x3D) (= op #x3F)) ; DMALPEND nf=1
                   (let ((back (lle-read8 arm9-p (wrap 32 (+ pc 1)))))
                     (declare (type u8 back))
                     (if (logbitp 2 op)
@@ -2278,16 +2291,17 @@
                  (declare (type u32 inst0 op ch))
                  (cond
                    ((or (= op #xA0) (= op #xA2))
-                    (let ((target (aref *cdma-dbginst1* idx))
-                          (ch3 (logand ch 7)))
-                      (declare (type u32 target) (type u8 ch3))
-                      (let ((fired (pl330-exec idx ch3 target)))
-                        (declare (type u8 fired))
-                        (when (and (= op #xA2) (= fired 0) (< ch 8)
-                                   (not (logbitp ch3 (aref *cdma-fsrc* idx))))
-                          (setf (aref *cdma-int-ris* idx)
-                                (logior (aref *cdma-int-ris* idx) (ash 1 ch)))
-                          (cdma-sync-irq idx)))))
+                    (when (< ch 8)
+                      (let ((target (aref *cdma-dbginst1* idx))
+                            (ch3 (logand ch 7)))
+                        (declare (type u32 target) (type u8 ch3))
+                        (let ((fired (pl330-exec idx ch3 target)))
+                          (declare (type u8 fired))
+                          (when (and (= op #xA2) (= fired 0)
+                                     (not (logbitp ch3 (aref *cdma-fsrc* idx))))
+                            (setf (aref *cdma-int-ris* idx)
+                                  (logior (aref *cdma-int-ris* idx) (ash 1 ch)))
+                            (cdma-sync-irq idx))))))
                    ((= op #x01)
                     (if (logbitp 0 inst0)
                         (let* ((kch (logand (ash inst0 -8) 7))
