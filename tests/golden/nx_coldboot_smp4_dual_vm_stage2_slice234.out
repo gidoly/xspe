@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke CCPLEX Core 0, and halted
+ok All 4 cores booted EL3 -> EL2 (VMIDs 1,1,2,2) -> EL1h -> EL0t
+ok Simultaneous dual-VM Stage-2 isolation (same IPA -> disjoint PAs)
+ok HVC #0x234 remapped VM1 + TLBI VMALLS12E1IS shootdown isolated from VM2
+ok PMC_SCRATCH3/4 completion marker, zero unexpected faults, and no unmapped SoC
+nx_coldboot_smp4_dual_vm_stage2_slice234: all passed
+[exit 0]
