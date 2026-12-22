@@ -1,4 +1,4 @@
-;;;; mmu.lisp - the a57 model's stage-1 translation (the 4 KiB granule), its TLB, the virtual accesses of the bodies and the fetch, AT.
+;;;; mmu.lisp - the a57 model's stage-1 translation (4/16/64 KiB granules), its TLB, the virtual accesses of the bodies and the fetch, AT.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; [SAILARM] v8_base.sail: AArch64.S1Translate, S1Walk, S1DisabledOutput,
@@ -19,8 +19,9 @@
 ;;;; fault at level 0. Data are Device-nGnRnE (Normal with HCR_EL2.DC for
 ;;;; EL1&0), fetches Normal. The NS attribute is the Security state's.
 ;;;;
-;;;; MMU on: the 4 KiB granule (TG0 00, TG1 10); 16 KiB and 64 KiB are
-;;;; refused (+REFUSED-GRANULE+). TxSZ clamped to 16-39; the VA's bits from
+;;;; MMU on: 4 KiB (TG0 00, TG1 10), 16 KiB (TG0 10, TG1 01), and 64 KiB
+;;;; (TG0 01, TG1 11) granules; reserved TG encodings are refused
+;;;; (+REFUSED-GRANULE+). TxSZ clamped to 16-39; the VA's bits from
 ;;;; its top to 64 - TxSZ must be all 0 (TTBR0) or all 1 (TTBR1), else a
 ;;;; Translation fault at level 0, as is a walk with TCR.EPDn set. The walk
 ;;;; starts at level 4 - ceil((64 - TxSZ - 12) / 9); a descriptor with bit
@@ -274,17 +275,26 @@
   (block walk
     (let* ((upper (if (= r 1) (bit-at va 55) 0))
            (tg (if (= upper 1) (bit-field tcr 30 2) (bit-field tcr 14 2)))
+           (gshift (if (= upper 1)
+                       (case tg (2 12) (1 14) (3 16) (t 0))
+                       (case tg (0 12) (2 14) (1 16) (t 0))))
+           (bpl (if (= gshift 0) 0 (- gshift 3)))
+           (gmask (if (= gshift 0) 0 (wrap 64 (lognot (- (ash 1 gshift) 1)))))
            (txsz0 (if (= upper 1) (bit-field tcr 16 6) (bit-field tcr 0 6)))
            (txsz (cond ((< txsz0 16) 16) ((> txsz0 39) 39) (t txsz0)))
            (ia (- 64 txsz))
            (top (if (= (regime-tbi r va tcr) 1) 55 63))
            (pab (pa-bits (if (= r 1) (bit-field tcr 32 3) (bit-field tcr 16 3))))
            (ttbr (case r (1 (if (= upper 1) (sreg ttbr1-el1) (sreg ttbr0-el1))) (2 (sreg ttbr0-el2)) (t (sreg ttbr0-el3))))
-           (level (cond ((> ia 39) 0) ((> ia 30) 1) ((> ia 21) 2) (t 3)))
+           (level (if (= gshift 0) 0
+                      (cond ((> ia (+ gshift (* 3 bpl))) 0)
+                            ((> ia (+ gshift (* 2 bpl))) 1)
+                            ((> ia (+ gshift bpl)) 2)
+                            (t 3))))
            (ns (if (= secure 1) 0 1))
            (aptable 0) (xntable 0) (pxntable 0))
-      (declare (type (unsigned-byte 8) level))
-      (unless (= tg (if (= upper 1) 2 0))
+      (declare (type (unsigned-byte 8) level gshift bpl))
+      (when (= gshift 0)
         (a64-refuse cpu +refused-granule+)
         (return-from walk (logior +xl-fault+ +fsc-trans+)))
       ;; the VA's bits above the input size: all 0 (TTBR0), all 1 (TTBR1); EPDn
@@ -292,22 +302,25 @@
         (when (or (/= hi (if (= upper 1) (- (ash 1 (+ (- top ia) 1)) 1) 0))
                   (and (= r 1) (= (bit-at tcr (if (= upper 1) 23 7)) 1)))
           (return-from walk (logior +xl-fault+ +fsc-trans+))))
-      (let* ((stride (+ 12 (* 9 (- 3 level))))
+      (let* ((stride (+ gshift (* bpl (- 3 level))))
              (xbits (+ (- ia stride) 3))
              (base (logand ttbr #xFFFFFFFFFFFF (wrap 64 (lognot (- (ash 1 xbits) 1))))))
         (when (/= (ash base (- pab)) 0)
           (return-from walk (logior +xl-fault+ +fsc-addr-size+)))
         (loop
-          (let* ((shift (+ 12 (* 9 (- 3 level))))
-                 (nbits (if (= shift stride) (- ia shift) 9))
+          (let* ((shift (+ gshift (* bpl (- 3 level))))
+                 (nbits (if (= shift stride) (- ia shift) bpl))
                  (index (bit-field va shift nbits))
                  (desc (a64-bus-read64 (+ base (* index 8)) ns)))
             (cond
-              ((or (= (logand desc 1) 0) (and (= level 3) (= (logand desc 2) 0)) (and (= level 0) (= (logand desc 2) 0)))
+              ((or (= (logand desc 1) 0)
+                   (and (= level 3) (= (logand desc 2) 0))
+                   (and (= level 0) (= (logand desc 2) 0))
+                   (and (/= gshift 12) (= level 1) (= (logand desc 2) 0)))
                (return-from walk (logior +xl-fault+ +fsc-trans+ level)))
               ((and (< level 3) (= (logand desc 2) 2))
                ;; a table: the next level's base, and the table bits for what is below
-               (setq base (logand desc #xFFFFFFFFF000))
+               (setq base (logand desc #xFFFFFFFFFFFF gmask))
                (when (/= (ash base (- pab)) 0)
                  (return-from walk (logior +xl-fault+ +fsc-addr-size+ level)))
                (setq aptable (logior aptable (bit-field desc 61 2))
@@ -316,8 +329,8 @@
                (when (and (= secure 1) (= (bit-at desc 63) 1)) (setq ns 1))
                (setq level (+ level 1)))
               (t
-               ;; a block (levels 1, 2) or a page (level 3)
-               (let* ((oa (logior (logand desc #xFFFFFFFFF000 (wrap 64 (lognot (- (ash 1 shift) 1))))
+               ;; a block (levels 1, 2 for 4 KiB; level 2 for 16/64 KiB) or a page (level 3)
+               (let* ((oa (logior (logand desc #xFFFFFFFFFFFF gmask (wrap 64 (lognot (- (ash 1 shift) 1))))
                                   (logand va (- (ash 1 shift) 1) #xFFFFFFFFF000)))
                       (attr (bit-field desc 2 3))
                       (ns-out (if (= secure 1) (logior ns (bit-at desc 5)) 1))
