@@ -11,4 +11,6 @@ ok cbmem end empty: 0 bytes free uses scratch end without callback: (0 T T T)
 ok cbmem end seg: flags +nvn-ctl-last+ and submits cleanly: (0 T T T 324478056)
 ok cbmem end copy: CopyCommands stops at +nvn-ctl-last+: T
 ok cbmem end call: +nvn-ctl-last+ ends caller after callee returns: (0 T T 3405691582)
+ok cbmem end jump prev: AddControlMemory < 8B flags prev seg: (0 T T T T 287454020)
+ok cbmem end jump self: AddControlMemory < 8B flags jump: (0 T T T T)
 [exit 0]

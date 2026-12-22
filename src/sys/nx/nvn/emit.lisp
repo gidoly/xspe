@@ -209,11 +209,11 @@
            (nw32 (+ +nvn-ctl-empty-end-cpu+ 4) 0)
            +nvn-ctl-empty-end-cpu+)
           (t
-           (let ((p begin) (prev 0))
+           (let ((p begin) (prev 0) (hit-bound t))
              (declare (type (unsigned-byte 64) p prev))
              (dotimes (step #x100000)
                (declare (ignore step))
-               (when (= p 0) (return))
+               (when (= p 0) (setq hit-bound nil) (return))
                (let* ((raw (nr32 p))
                       (tag (logand raw #x7FFFFFFF)))
                  (declare (type (unsigned-byte 32) raw tag))
@@ -241,7 +241,11 @@
                             (return-from nvn-ctl-end begin))
                           (setq p next)))
                        (t
+                        (setq hit-bound nil)
                         (return)))))
+             (when hit-bound
+               (when (nvn-refuse 2)
+                 (say 0 "nvn: command buffer control stream walk exceeded bound at EndRecording")))
              (if (/= prev 0)
                  (progn
                    (nw32 prev (logior (nr32 prev) +nvn-ctl-last+))
