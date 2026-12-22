@@ -1,0 +1,9 @@
+coldboot: boot0 00000000 act 1 w0 EA00000E rst-pre FFFFFFDF held 1 pc-held 80010000 was-reset 1 rst-post FFFFFFFF
+handoff: seed B0070245 ok 1 boot0 00001000 act 0 vec18 EA000018 ahb 00000000->FFFFFFFF
+mem2-io: w0 53444800 w127 5344487F addr 10010200 int 00000003 irq 00000080 otp 11223344 55667788 ehci 01000010 ohci0 00000010 ohci1 00000010 sdhc1 010032B2
+sec-sram: seep 5345 0245 bank0 5352414D bank1 414C5431
+crypto: aes-ct 7649ABAC 917678B2 aes-pt 6BC1BEE2 45AF8E51 aes-irq 00000004 sha 349EAB84 933C63BA src 00020180 sha-irq 00000008
+gx-vi-xfb: tfbl 00100000 dcr 00000005 xfb-addr 00100000 efb FF2080E0 xfb 6FB86F4F
+ipc: ack A5A50245 irq A5A50245 done 1 verify 600D0245 armirq 00000000 ppcirq 0000000C
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
