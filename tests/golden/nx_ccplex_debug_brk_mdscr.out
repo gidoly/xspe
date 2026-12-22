@@ -1,0 +1,8 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok Debug sysregs (OSLAR/OSLSR, MDSCR_EL1, DBGBVR0/DBGBCR0, DBGWVR0/DBGWCR0)
+ok PSTATE.D masking via DAIFClr/DAIFSet #8
+ok EL1h BRK #0x55AA and EL0t BRK #0x1234/#0xABCD + HLT->UNDEF to EL1
+ok MDCR_EL2.TDE=1 routes EL1h/EL0t BRK to EL2, zero faults, unmapped == 0
+nx_ccplex_debug_brk_mdscr: all passed
+[exit 0]
