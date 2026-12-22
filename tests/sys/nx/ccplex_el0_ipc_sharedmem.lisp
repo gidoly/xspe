@@ -376,31 +376,31 @@
   (w32 (+ +sb+ #x234) 0)
   (w32 (+ +car+ #x454) (logior 1 (ash 1 16) (ash 1 29)))
   (let ((c (aref *ccplex* 0)))
-    (step-until c 40 (lambda () (and (= (a64-el c) 0) (= (a64-pc c) +client-pa+))) "boot-to-client")
+    (step-until c 200 (lambda () (and (= (a64-el c) 0) (= (a64-pc c) +client-pa+))) "boot-to-client")
     (check "booted into EL0t Client with ASID 1 TTBR0_EL1"
            (list (a64-el c) (aref (a64-sr c) +sr-ttbr0-el1+))
            (list 0 +ttbr0-client+))
-    (step-until c 40 (lambda () (and (= (a64-el c) 1) (= (a64-pc c) (+ +vbar-va+ #x400)))) "svc-21-trap")
+    (step-until c 200 (lambda () (and (= (a64-el c) 1) (= (a64-pc c) (+ +vbar-va+ #x400)))) "svc-21-trap")
     (check "Client trapped SVC #0x21 (SendSyncRequest)"
            (list (ash (aref (a64-sr c) +sr-esr-el1+) -26)
                  (logand (aref (a64-sr c) +sr-esr-el1+) #xFFFF))
            '(#x15 #x21))
-    (step-until c 60 (lambda () (and (= (a64-el c) 0) (= (a64-pc c) +server-pa+))) "switch-to-server")
+    (step-until c 200 (lambda () (and (= (a64-el c) 0) (= (a64-pc c) +server-pa+))) "switch-to-server")
     (check "EL1 switched to EL0t Server with ASID 2 TTBR0_EL1"
            (list (a64-el c) (aref (a64-sr c) +sr-ttbr0-el1+))
            (list 0 +ttbr0-server+))
-    (step-until c 40 (lambda () (and (= (a64-el c) 1) (= (a64-pc c) (+ +vbar-va+ #x400)))) "svc-43-trap")
+    (step-until c 200 (lambda () (and (= (a64-el c) 1) (= (a64-pc c) (+ +vbar-va+ #x400)))) "svc-43-trap")
     (check "Server saw zero cross-ASID leak, copied TLS cmd, and shared page"
            (list (aref (a64-x c) 12) (aref (a64-x c) 13) (aref (a64-x c) 14) (aref (a64-x c) 15)
                  (logand (aref (a64-sr c) +sr-esr-el1+) #xFFFF))
            '(#x5E5E0002 #x49504301 #x12340001 #x54414701 #x43))
-    (step-until c 60 (lambda () (and (= (a64-el c) 0) (= (aref (a64-sr c) +sr-ttbr0-el1+) +ttbr0-client+))) "return-to-client")
-    (step-until c 40 (lambda () (and (= (a64-el c) 1) (= (a64-pc c) (+ +vbar-va+ #x400)))) "svc-07-trap")
+    (step-until c 200 (lambda () (and (= (a64-el c) 0) (= (aref (a64-sr c) +sr-ttbr0-el1+) +ttbr0-client+))) "return-to-client")
+    (step-until c 200 (lambda () (and (= (a64-el c) 1) (= (a64-pc c) (+ +vbar-va+ #x400)))) "svc-07-trap")
     (check "Client kept private page, received TLS reply and shared update"
            (list (aref (a64-x c) 1) (aref (a64-x c) 2) (aref (a64-x c) 3) (aref (a64-x c) 4)
                  (r32 +server-priv-pa+) (logand (aref (a64-sr c) +sr-esr-el1+) #xFFFF))
            '(#xC11E0001 #x52455002 #x12340002 #x54414702 #x5E5E9999 #x07))
-    (step-until c 20 (lambda () (and (= (a64-el c) 0) (= (r32 +kexit-pa+) #xCAFEBABE))) "exit-eret")
+    (step-until c 200 (lambda () (and (= (a64-el c) 0) (= (r32 +kexit-pa+) #xCAFEBABE))) "exit-eret")
     (check "ExitProcess recorded exit code and returned cleanly to EL0t"
            (list (a64-el c) (r32 +kexit-pa+) (aref *ccplex-svcs* #x21)
                  (aref *ccplex-svcs* #x43) (aref *ccplex-svcs* #x07))

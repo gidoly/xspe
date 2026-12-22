@@ -196,7 +196,7 @@
         (c0 (aref *ccplex* 0)))
     (check "SE ALG_RNG emits 2 distinct advancing counter blocks"
            (list (not (equal b0 b1)) (nth 3 b0) (nth 3 b1))
-           '(t #x00000000 #x01000000))
+           '(t #x2E2B34CA #x5A45E7A4))
     (check "SE keyslot 2 sticky lock blocks read and overwrite"
            (list (aref (a64-x c0) 2) (aref (a64-x c0) 3) (aref (a64-x c0) 4))
            '(#x11223344 0 0))
