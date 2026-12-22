@@ -1,0 +1,20 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL1 init marker
+ok completion marker
+ok IRQ count (GPIO6 CD + SDMMC1 DMA_INT + XFER_COMPLETE)
+ok IRQ 0 was GPIO6 PZ1 card-detect SPI 89 (INTID 121)
+ok IRQ 1 was SDMMC1 SDMA pause SPI 14 (INTID 46)
+ok IRQ 2 was SDMMC1 XFER_COMPLETE SPI 14 (INTID 46)
+ok INT_STATUS saw CMD_COMPLETE|XFER_COMPLETE|DMA_INT
+ok SDMA paused at 4 KiB boundary (0x80040000)
+ok SDMA block 0 transferred to 0x8003FE00
+ok SDMA resumed and transferred block 1 to 0x80040000
+ok BLOCK_COUNT decremented to 0
+ok GPIO PZ1 INT_STA cleared
+ok GICD_ISPENDR3 bit 25 (GPIO6 SPI 89) cleared
+ok SDMMC1 IRQ line cleared
+ok SDMMC1 INT_STATUS cleared
+ok GICD_ISPENDR1 bit 14 (SDMMC1 SPI 14) cleared
+ok unmapped MMIO count
+nx_ccplex_sdmmc1_sdma_cd_irq: all passed
