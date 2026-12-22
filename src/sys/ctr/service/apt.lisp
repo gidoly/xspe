@@ -46,7 +46,8 @@
 
 (declaim (type u32 *apt-lock* *apt-notification* *apt-parameter* *apt-phase* *apt-percent* *apt-library*
                *apt-loaded* *apt-next* *apt-next-sender* *apt-next-signal* *apt-next-object* *apt-next-size*
-               *apt-next-buf* *apt-capture* *apt-close*))
+               *apt-next-buf* *apt-capture* *apt-close* *apt-screen-cap*)
+         (type (simple-array u32 (8)) *apt-capture-info*))
 (defparameter *apt-lock* 0)
 (defparameter *apt-notification* 0)
 (defparameter *apt-parameter* 0)
@@ -62,10 +63,13 @@
 (defparameter *apt-next-buf* 0)
 (defparameter *apt-capture* 0)            ; the capture block a Request was answered with
 (defparameter *apt-close* 0)              ; 1 PrepareToCloseApplication chose the Home Menu, 2 the application closed
+(defparameter *apt-screen-cap* 0)         ; SetScreenCapPostPermission / GetScreenCapPostPermission
+(defparameter *apt-capture-info* (make-array 8 :element-type 'u32 :initial-element 0))
 
 (defun apt-reset ()
   (setq *apt-lock* 0 *apt-notification* 0 *apt-parameter* 0 *apt-phase* 0 *apt-percent* 0 *apt-library* 0
-        *apt-loaded* 0 *apt-next* 0 *apt-next-object* 0 *apt-capture* 0 *apt-close* 0)
+        *apt-loaded* 0 *apt-next* 0 *apt-next-object* 0 *apt-capture* 0 *apt-close* 0 *apt-screen-cap* 0)
+  (dotimes (i 8) (setf (aref *apt-capture-info* i) 0))
   (when (= *apt-next-buf* 0) (setq *apt-next-buf* (stage-alloc #x1000)))
   nil)
 
@@ -322,3 +326,51 @@
 ;; ReplySleepQuery(app ID, reply), ReplySleepNotificationComplete(app ID)
 (defctr-raw-command "snx::ctr::apt_wire" #x3E (1 0) +ok+)
 (defctr-raw-command "snx::ctr::apt_wire" #x3F (1 0) +ok+)
+;; Finalize(app ID)
+(defctr-raw-command "snx::ctr::apt_wire" #x4 (1 0)
+  (when (= (in 1) #x300) (setq *apt-phase* 0))
+  +ok+)
+;; GetAppletManInfo(pos) -> cur_pos, req_app_id, home_menu_id, active_app_id
+(defctr-raw-command "snx::ctr::apt_wire" #x5 (5 0)
+  (out 2 0) (out 3 #x300) (out 4 #x101) (out 5 #x300) +ok+)
+;; GetAppletProgramInfo(app ID, flags) -> title_id (u64)
+(defctr-raw-command "snx::ctr::apt_wire" #x7 (3 0)
+  (wr64 (+ *cb* 8) *title-id*) +ok+)
+;; CancelLibraryApplet(app_exiting)
+(defctr-raw-command "snx::ctr::apt_wire" #x3B (1 0)
+  (apt-library-closed) (apt-drop) +ok+)
+;; SendCaptureBufferInfo(size, static_buf0)
+(defctr-raw-command "snx::ctr::apt_wire" #x40 (1 0)
+  (let ((size (min (in 1) 32)) (src (in 3)))
+    (declare (type u32 size src))
+    (dotimes (i 8) (setf (aref *apt-capture-info* i) 0))
+    (unless (= src 0)
+      (dotimes (i (floor size 4))
+        (setf (aref *apt-capture-info* i) (rd32 (+ src (* i 4)))))))
+  +ok+)
+;; ReceiveCaptureBufferInfo(size) -> actual_size, static_buf0
+(defun ipc-apt-receive-capture ()
+  (let* ((want (in 1)) (to (receive-buffer 0))
+         (n (if (= to 0) 0 (min want (min 32 (receive-size 0))))))
+    (declare (type u32 want to n))
+    (dotimes (i (floor n 4))
+      (wr32 (+ to (* i 4)) (aref *apt-capture-info* i)))
+    (out 0 #x00410082) (out 1 +ok+) (out 2 n)
+    (out 3 (logior (ash n 14) 2)) (out 4 to))
+  nil)
+;; GetWirelessRebootInfo(size) -> zeros in receive buffer 0
+(defun ipc-apt-wireless-reboot ()
+  (let* ((want (in 1)) (to (receive-buffer 0))
+         (n (if (= to 0) 0 (min want (min #x100 (receive-size 0))))))
+    (declare (type u32 want to n))
+    (unless (= n 0) (host-mem-zero to n))
+    (out 0 #x00450042) (out 1 +ok+)
+    (out 2 (logior (ash n 14) 2)) (out 3 to))
+  nil)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (ctr-body-add "snx::ctr::apt_wire" #x41 'ipc-apt-receive-capture)
+  (ctr-body-add "snx::ctr::apt_wire" #x45 'ipc-apt-wireless-reboot))
+;; SetScreenCapPostPermission(perm), GetScreenCapPostPermission -> perm, CheckNew3DSApp -> 0
+(defctr-raw-command "snx::ctr::apt_wire" #x55 (1 0) (setq *apt-screen-cap* (in 1)) +ok+)
+(defctr-raw-command "snx::ctr::apt_wire" #x56 (2 0) (out 2 *apt-screen-cap*) +ok+)
+(defctr-raw-command "snx::ctr::apt_wire" #x58 (2 0) (out 2 0) +ok+)

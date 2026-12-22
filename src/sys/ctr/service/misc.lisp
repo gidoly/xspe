@@ -44,6 +44,7 @@
     (#x000D0000 (wr8 ea #x7F) (wr8 (+ ea 1) #x7F)) ; EULA 127.127
     (#x000F0004 (wr8 ea 1))                      ; the model: 3DS XL
     (#x00110000 (wr8 ea 1))
+    (#x00150002 (wr8 ea 76) (wr8 (+ ea 1) 49))  ; ServerType: "L1"
     ((#x00030001 #x00050009 #x00090000 #x00090001 #x00090002 #x000B0001 #x000B0002 #x000B0003 #x000C0000
       #x000C0001 #x000C0002 #x000E0000 #x000F0006 #x00130000 #x00150000 #x00160000 #x00170000)
      nil)
@@ -73,12 +74,63 @@
 
 ;; GetRegion -> 1, the Americas; GetTransferableId -> 0; IsCoppacsSupported -> 1; GetSystemModel -> 1,
 ;; the 3DS XL; GetModelNintendo2DS -> 1, no 2DS; SecureInfoGetRegion (cfg:s, cfg:i)
+(declaim (type u32 *cfg-first-byte* *cfg-saved*))
+(defparameter *cfg-first-byte* 0)
+(defparameter *cfg-saved* 0)
+
+(defun cfg-country-str (id)
+  "country ID -> 2-char ASCII packed u32 (default US)"
+  (declare (type u32 id))
+  (case id
+    (1 #x0000504A)    ; JP
+    (18 #x00004143)   ; CA
+    (49 #x00005355)   ; US
+    (65 #x00005541)   ; AU
+    (110 #x00004247)  ; GB
+    (t #x00005355)))
+
+(defun cfg-country-id (code)
+  "2-char ASCII packed u16 -> country ID (default 49 = US)"
+  (declare (type u32 code))
+  (case (logand code #xFFFF)
+    (#x504A 1)
+    (#x4143 18)
+    (#x5355 49)
+    (#x5541 65)
+    (#x4247 110)
+    (t 49)))
+
 (defctr-raw-command "xspe::ctr::cfg" #x2 (2 0) (out 2 1) +ok+)
 (defctr-raw-command "xspe::ctr::cfg" #x3 (3 0) (out 2 0) (out 3 0) +ok+)
 (defctr-raw-command "xspe::ctr::cfg" #x4 (2 0) (out 2 1) +ok+)
 (defctr-raw-command "xspe::ctr::cfg" #x5 (2 0) (out 2 1) +ok+)
 (defctr-raw-command "xspe::ctr::cfg" #x6 (2 0) (out 2 1) +ok+)
+;; WriteToFirstByteCfgSavegame, GoThroughTableFunctionality, GetCountryCodeString, GetCountryCodeID, IsFangateSupported
+(defctr-raw-command "xspe::ctr::cfg" #x7 (1 0) (setq *cfg-first-byte* (logand (in 1) #xFF)) +ok+)
+(defctr-raw-command "xspe::ctr::cfg" #x8 (2 0) (out 2 (cfg-country-str (logand (ash (in 1) -24) #xFF))) +ok+)
+(defctr-raw-command "xspe::ctr::cfg" #x9 (2 0) (out 2 (cfg-country-str (logand (in 1) #xFFFF))) +ok+)
+(defctr-raw-command "xspe::ctr::cfg" #xA (2 0) (out 2 (cfg-country-id (in 1))) +ok+)
+(defctr-raw-command "xspe::ctr::cfg" #xB (2 0) (out 2 1) +ok+)
+;; cfg:s / cfg:i: SetConfigInfoBlk4, UpdateConfigNANDSavegame, SecureInfoGetRegion, GenHashConsoleUnique,
+;; GetRegionCanadaUSA, GetSystemModel, GetModelNintendo2DS, GetSupportedLanguages
+(defctr-raw-command "xspe::ctr::cfg" #x402 (1 2)
+  (let ((desc (in 3)) (ea (in 4)))
+    (declare (type u32 desc ea))
+    (out 2 desc) (out 3 ea))
+  +ok+)
+(defctr-raw-command "xspe::ctr::cfg" #x403 (1 0) (setq *cfg-saved* (+ *cfg-saved* 1)) +ok+)
 (defctr-raw-command "xspe::ctr::cfg" #x406 (2 0) (out 2 1) +ok+)
+(defctr-raw-command "xspe::ctr::cfg" #x407 (3 0)
+  (let* ((salt (logand (in 1) #xFFFFF))
+         (lo (wrap 32 (logxor #xE1234567 (wrap 32 (* salt #x7F4A7C15)))))
+         (hi (wrap 32 (logxor #x3D5C0FFE (wrap 32 (* salt #x9E3779B9))))))
+    (declare (type u32 salt lo hi))
+    (out 2 lo) (out 3 hi))
+  +ok+)
+(defctr-raw-command "xspe::ctr::cfg" #x408 (2 0) (out 2 1) +ok+)
+(defctr-raw-command "xspe::ctr::cfg" #x409 (2 0) (out 2 1) +ok+)
+(defctr-raw-command "xspe::ctr::cfg" #x40A (2 0) (out 2 1) +ok+)
+(defctr-raw-command "xspe::ctr::cfg" #x40F (2 0) (out 2 #x226) +ok+)
 
 ;;; ---- ptm -----------------------------------------------------------------------------------------
 
@@ -125,6 +177,17 @@
 (defctr-raw-command "xspe::ctr::ac" #xA (2 0) (out 2 0) +ok+)
 (defctr-raw-command "xspe::ctr::ac" #xC (2 0) (out 2 0) +ok+)
 (defctr-raw-command "xspe::ctr::ac" #xD (2 0) (out 2 0) +ok+)
+(defun ipc-ac-ap-info ()
+  (let* ((want (in 1)) (to (receive-buffer 0))
+         (n (if (= to 0) 0 (min want (min #x200 (receive-size 0))))))
+    (declare (type u32 want to n))
+    (unless (= n 0) (host-mem-zero to n))
+    (out 0 #x000E0042) (out 1 +ok+) (out 2 (logior (ash n 14) 2)) (out 3 to))
+  nil)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (ctr-body-add "xspe::ctr::ac" #xE 'ipc-ac-ap-info))
+(defctr-raw-command "xspe::ctr::ac" #x27 (1 0) +ok+)
+(defctr-raw-command "xspe::ctr::ac" #x30 (1 0) +ok+)
 (defctr-raw-command "xspe::ctr::ac" #x3E (2 0) (out 2 0) +ok+)
 
 ;;; ---- ir:rst --------------------------------------------------------------------------------------
@@ -147,5 +210,5 @@
   +ok+)
 
 (defun misc-reset ()
-  (setq *irrst-block* 0 *irrst-event* 0)
+  (setq *irrst-block* 0 *irrst-event* 0 *cfg-first-byte* 0 *cfg-saved* 0)
   nil)

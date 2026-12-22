@@ -34,19 +34,28 @@
 (defconstant +gsp-first-init+ #x2A07)
 (defconstant +gsp-threads+ 4)
 
-(declaim (type u32 *gsp-block* *gsp-mask* *gsp-first* *gsp-other-regs* *gsp-gx* *gsp-dma*)
-         (type (simple-array u32 (4)) *gsp-event*))
+(declaim (type u32 *gsp-block* *gsp-mask* *gsp-first* *gsp-other-regs* *gsp-gx* *gsp-dma*
+               *gsp-lcd-black* *gsp-prio-hi* *gsp-prio-lo* *gsp-axi-qos*)
+         (type (simple-array u32 (4)) *gsp-event*)
+         (type (simple-array u32 (8)) *gsp-capture-info*))
 (defparameter *gsp-block* 0)
 (defparameter *gsp-event* (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *gsp-capture-info* (make-array 8 :element-type 'u32 :initial-element 0))
 (defparameter *gsp-mask* 0)              ; the threads given
 (defparameter *gsp-first* 0)
 (defparameter *gsp-other-regs* 0)
 (defparameter *gsp-gx* 0)
 (defparameter *gsp-dma* 0)
+(defparameter *gsp-lcd-black* 0)
+(defparameter *gsp-prio-hi* 0)
+(defparameter *gsp-prio-lo* 0)
+(defparameter *gsp-axi-qos* 0)
 
 (defun gsp-reset ()
-  (setq *gsp-block* 0 *gsp-mask* 0 *gsp-first* 0 *gsp-other-regs* 0 *gsp-gx* 0 *gsp-dma* 0)
+  (setq *gsp-block* 0 *gsp-mask* 0 *gsp-first* 0 *gsp-other-regs* 0 *gsp-gx* 0 *gsp-dma* 0
+        *gsp-lcd-black* 0 *gsp-prio-hi* 0 *gsp-prio-lo* 0 *gsp-axi-qos* 0)
   (dotimes (i 4) (setf (aref *gsp-event* i) 0))
+  (dotimes (i 8) (setf (aref *gsp-capture-info* i) 0))
   nil)
 
 (defun gsp-va () (if (= *gsp-block* 0) 0 (oa *gsp-block*)))
@@ -114,7 +123,17 @@
 (defun fb-set (screen info)
   "SCREEN's frame buffers from the FrameBufferInfo at INFO"
   (declare (type u32 screen info))
-  (ctr-lcd-set-fb screen (rd32 (+ info 4)) (rd32 (+ info 8)) (rd32 (+ info 12)) (rd32 (+ info 16)))
+  (let ((left (rd32 (+ info 4))) (right (rd32 (+ info 8)))
+        (stride (rd32 (+ info 12))) (fmt (rd32 (+ info 16))))
+    (declare (type u32 left right stride fmt))
+    (when (< screen 2)
+      (let ((base (* screen 4)))
+        (declare (type u32 base))
+        (setf (aref *gsp-capture-info* base) left
+              (aref *gsp-capture-info* (+ base 1)) right
+              (aref *gsp-capture-info* (+ base 2)) fmt
+              (aref *gsp-capture-info* (+ base 3)) stride)))
+    (ctr-lcd-set-fb screen left right stride fmt))
   nil)
 
 ;; SetBufferSwap(screen, FrameBufferInfo)
@@ -122,11 +141,12 @@
   (when (<= (in 1) 1) (fb-set (in 1) (+ *cb* 8)))
   +ok+)
 
-;; FlushDataCache, InvalidateDataCache(address, size, the process): the host's memory is coherent
+;; FlushDataCache, InvalidateDataCache, StoreDataCache(address, size, the process): the host's memory is coherent
 (defctr-raw-command "xspe::ctr::gsp" #x8 (1 0) +ok+)
 (defctr-raw-command "xspe::ctr::gsp" #x9 (1 0) +ok+)
+(defctr-raw-command "xspe::ctr::gsp" #xA (1 0) +ok+)
 ;; SetLcdForceBlack(on)
-(defctr-raw-command "xspe::ctr::gsp" #xB (1 0) +ok+)
+(defctr-raw-command "xspe::ctr::gsp" #xB (1 0) (setq *gsp-lcd-black* (logand (in 1) 1)) +ok+)
 
 ;;; ---- interrupts ----------------------------------------------------------------------------------
 
@@ -193,9 +213,17 @@
 (defctr-raw-command "xspe::ctr::gsp" #x15 (1 0) +ok+)
 (defctr-raw-command "xspe::ctr::gsp" #x16 (1 0) +ok+)
 (defctr-raw-command "xspe::ctr::gsp" #x17 (1 0) +ok+)
+;; ImportDisplayCaptureInfo -> 8 words (top+bottom left, right, format, stride)
+(defctr-raw-command "xspe::ctr::gsp" #x18 (9 0)
+  (dotimes (i 8) (out (+ i 2) (aref *gsp-capture-info* i)))
+  +ok+)
 ;; SaveVramSysArea, RestoreVramSysArea: the system's VRAM is not the application's to lose here
 (defctr-raw-command "xspe::ctr::gsp" #x19 (1 0) +ok+)
 (defctr-raw-command "xspe::ctr::gsp" #x1A (1 0) +ok+)
+;; SetAxiConfigQoSMode(mode), ResetGpuCore, SetInternalPriorities(high, low)
+(defctr-raw-command "xspe::ctr::gsp" #x1B (1 0) (setq *gsp-axi-qos* (in 1)) +ok+)
+(defctr-raw-command "xspe::ctr::gsp" #x1C (1 0) +ok+)
+(defctr-raw-command "xspe::ctr::gsp" #x1E (1 0) (setq *gsp-prio-hi* (in 1) *gsp-prio-lo* (in 2)) +ok+)
 
 ;;; ---- the GX queue ----------------------------------------------------------------------------------
 

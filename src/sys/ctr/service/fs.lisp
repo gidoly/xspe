@@ -58,9 +58,11 @@
 (defconstant +fs-slots+ 32)
 (defconstant +path-max+ 512)
 
-(declaim (type (simple-array u32 (32)) *ar-id* *f-kind* *f-host* *f-ar* *d-index* *d-len*)
+(declaim (type (simple-array u32 (32)) *ar-id* *f-kind* *f-host* *f-ar* *d-index* *d-len* *fs-file-prio*)
          (type (simple-array u64 (32)) *ar-title*)
-         (type u32 *fs-paths* *fs-buf* *fs-name* *fs-reads* *fs-opens*))
+         (type (simple-array u32 (16)) *fs-secval-set*)
+         (type (simple-array u64 (16)) *fs-secval*)
+         (type u32 *fs-paths* *fs-buf* *fs-name* *fs-reads* *fs-opens* *fs-priority*))
 (defparameter *ar-id* (make-array 32 :element-type 'u32 :initial-element 0))     ; an archive: its ID + 1
 (defparameter *ar-title* (make-array 32 :element-type 'u64 :initial-element 0))  ; the NCCH archive's title
 ;; 0 free, 1 RomFS, 2 host, 3 a DLC content's RomFS, 4 the Mii data archive's RomFS
@@ -68,13 +70,17 @@
 ;; a file's host file (2), the view whose RomFS it is (1: loader/ncch.lisp, ROMFS-READ), or its DLC content (3)
 (defparameter *f-host* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *f-ar* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *fs-file-prio* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *d-index* (make-array 32 :element-type 'u32 :initial-element 0))   ; a directory's next entry
 (defparameter *d-len* (make-array 32 :element-type 'u32 :initial-element 0))     ; 0 free, else its path's length
+(defparameter *fs-secval-set* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *fs-secval* (make-array 16 :element-type 'u64 :initial-element 0))
 (defparameter *fs-paths* 0)          ; the directories' host paths, +PATH-MAX+ each (guest memory, staged)
 (defparameter *fs-buf* 0)            ; the host path being made
 (defparameter *fs-name* 0)           ; an entry's name
 (defparameter *fs-reads* 0)
 (defparameter *fs-opens* 0)
+(defparameter *fs-priority* 0)
 (defconstant +mii-archive+ #x0004009B00010202)   ; the Mii data archive, CFL_Res.dat in its RomFS
 (defconstant +mii-archive-room+ #x400000)        ; its image's most (ours: 677200 bytes)
 (declaim (type u32 *mii-rom* *mii-rom-size*))
@@ -82,9 +88,11 @@
 (defparameter *mii-rom-size* 0)
 
 (defun fs-reset ()
-  (dotimes (i +fs-slots+) (setf (aref *ar-id* i) 0 (aref *f-kind* i) 0 (aref *d-len* i) 0))
+  (dotimes (i +fs-slots+)
+    (setf (aref *ar-id* i) 0 (aref *f-kind* i) 0 (aref *d-len* i) 0 (aref *fs-file-prio* i) 0))
+  (dotimes (i 16) (setf (aref *fs-secval-set* i) 0 (aref *fs-secval* i) 0))
   (setq *fs-paths* (stage-alloc (* +fs-slots+ +path-max+)) *fs-buf* (stage-alloc +path-max+)
-        *fs-name* (stage-alloc 512) *fs-reads* 0 *fs-opens* 0 *mii-rom* 0 *mii-rom-size* 0)
+        *fs-name* (stage-alloc 512) *fs-reads* 0 *fs-opens* 0 *fs-priority* 0 *mii-rom* 0 *mii-rom-size* 0)
   nil)
 
 (defun mii-archive-ready ()
@@ -227,7 +235,8 @@
           (if (= o 0)
               +r-out-of-memory+
               (progn
-                (setf (aref *f-kind* f) kind (aref *f-host* f) host (aref *f-ar* f) ar (ob o) (+ f 1))
+                (setf (aref *f-kind* f) kind (aref *f-host* f) host (aref *f-ar* f) ar
+                      (aref *fs-file-prio* f) 0 (ob o) (+ f 1))
                 (setq *fs-opens* (+ *fs-opens* 1))
                 (let ((h (obj-handle o)))
                   (out 2 #x10) (out 3 h)
@@ -360,20 +369,72 @@
                      (setf (aref *d-len* d) n (aref *d-index* d) 0 (ob o) (+ d 1))
                      (let ((h (obj-handle o))) (out 2 #x10) (out 3 h) (if (= h 0) +r-out-of-handles+ +ok+)))))))))
 
-;; ControlArchive, GetFormatInfo, FormatSaveData: nothing to do on the host's directories
+;; ControlArchive, FormatSaveData, FormatThisUserSaveData: nothing to do on the host's directories
 (defctr-raw-command "snx::ctr::fs_wire" #x80D (1 0) +ok+)
 (defctr-raw-command "snx::ctr::fs_wire" #x84C (1 0) +ok+)
+(defctr-raw-command "snx::ctr::fs_wire" #x84D (1 0) +ok+)
+;; GetFreeBytes(archive u64) -> free bytes (u64): 1 GiB
+(defctr-raw-command "snx::ctr::fs_wire" #x80F (3 0)
+  (let ((a (archive-slot (rd64 (+ *cb* 4)))))
+    (declare (type u32 a))
+    (if (= a +fs-slots+)
+        +r-invalid-handle+
+        (progn (wr64 (+ *cb* 8) #x40000000) +ok+))))
+;; GetCardType -> 0 (CTR card)
+(defctr-raw-command "snx::ctr::fs_wire" #x810 (2 0) (out 2 0) +ok+)
 ;; GetSdmcArchiveResource -> sector size, cluster size, clusters, free clusters: 1 GiB free
 (defctr-raw-command "snx::ctr::fs_wire" #x814 (5 0)
   (out 2 #x200) (out 3 #x8000) (out 4 #x10000) (out 5 #x8000) +ok+)
-;; IsSdmcDetected, IsSdmcWritable -> 1
+;; GetNandArchiveResource -> sector size, cluster size, clusters, free clusters: 512 MiB free
+(defctr-raw-command "snx::ctr::fs_wire" #x815 (5 0)
+  (out 2 #x200) (out 3 #x4000) (out 4 #x10000) (out 5 #x8000) +ok+)
+;; GetSdmcFatfsError -> 0
+(defctr-raw-command "snx::ctr::fs_wire" #x816 (2 0) (out 2 0) +ok+)
+;; IsSdmcDetected, IsSdmcWritable, CardSlotIsInserted -> 1
 (defctr-raw-command "snx::ctr::fs_wire" #x817 (2 0) (out 2 1) +ok+)
 (defctr-raw-command "snx::ctr::fs_wire" #x818 (2 0) (out 2 1) +ok+)
+(defctr-raw-command "snx::ctr::fs_wire" #x821 (2 0) (out 2 1) +ok+)
+;; GetFormatInfo(archive ID, path type, path size, path) -> total size, dirs, files, duplicate data
+(defctr-raw-command "snx::ctr::fs_wire" #x845 (5 0)
+  (out 2 #x80000) (out 3 #x40) (out 4 #x40) (out 5 1) +ok+)
+;; CreateExtSaveData(info[4], dirs, files, size_limit[2], smdh_size, smdh_buf)
+(defctr-raw-command "snx::ctr::fs_wire" #x851 (1 0)
+  (let ((low (in 2)))
+    (declare (type u32 low))
+    (let ((n (archive-root 6 low)))
+      (declare (type u32 n))
+      (when (> n 0)
+        (host-fs-mkdir *fs-buf* 4)
+        (host-fs-mkdir *fs-buf* 12)
+        (host-fs-mkdir *fs-buf* n))))
+  +ok+)
+;; DeleteExtSaveData(info[4])
+(defctr-raw-command "snx::ctr::fs_wire" #x852 (1 0) +ok+)
 ;; GetMediaType -> 1, the SD card
 (defctr-raw-command "snx::ctr::fs_wire" #x868 (2 0) (out 2 1) +ok+)
 ;; SetPriority, GetPriority
-(defctr-raw-command "snx::ctr::fs_wire" #x862 (1 0) +ok+)
-(defctr-raw-command "snx::ctr::fs_wire" #x863 (2 0) (out 2 0) +ok+)
+(defctr-raw-command "snx::ctr::fs_wire" #x862 (1 0) (setq *fs-priority* (in 1)) +ok+)
+(defctr-raw-command "snx::ctr::fs_wire" #x863 (2 0) (out 2 *fs-priority*) +ok+)
+;; SetThisSaveDataSecureValue(value u64, slot u32)
+(defctr-raw-command "snx::ctr::fs_wire" #x864 (1 0)
+  (let ((val (rd64 (+ *cb* 4))) (slot (in 3)))
+    (declare (type u64 val) (type u32 slot))
+    (when (< slot 16)
+      (setf (aref *fs-secval-set* slot) 1 (aref *fs-secval* slot) val)))
+  +ok+)
+;; GetThisSaveDataSecureValue(slot u32) -> exists, is_gamecard, value (u64)
+(defctr-raw-command "snx::ctr::fs_wire" #x865 (5 0)
+  (let* ((slot (in 1))
+         (exists (if (and (< slot 16) (= (aref *fs-secval-set* slot) 1)) 1 0))
+         (val (if (= exists 1) (aref *fs-secval* slot) 0)))
+    (declare (type u32 slot exists) (type u64 val))
+    (out 2 exists) (out 3 0) (wr64 (+ *cb* 16) val))
+  +ok+)
+;; GetProductInfo(process ID) -> 16-byte product code
+(defctr-raw-command "snx::ctr::fs_wire" #x86E (5 0)
+  (host-mem-zero (+ *cb* 8) 16)
+  (put-literal (+ *cb* 8) "CTR-P-XSPE")
+  +ok+)
 ;; GetProgramLaunchInfo(process ID) -> the program ID (u64), its media type
 (defctr-raw-command "snx::ctr::fs_wire" #x82F (5 0)
   (wr64 (+ *cb* 8) *title-id*) (out 4 1) (out 5 0) +ok+)
@@ -458,6 +519,15 @@
                 do (host-fs-write (aref *f-host* f) zero (min (- size have) #x1000))
                    (setq have (+ have (min (- size have) #x1000))))))))
   +ok+)
+;; SetPriority, GetPriority on a file session
+(defctr-raw-command "snx::ctr::file_wire" #x806 (1 0)
+  (let ((f (cur-file)) (prio (in 1)))
+    (declare (type u32 f prio))
+    (if (= f +fs-slots+) +r-invalid-handle+ (progn (setf (aref *fs-file-prio* f) prio) +ok+))))
+(defctr-raw-command "snx::ctr::file_wire" #x807 (2 0)
+  (let ((f (cur-file)))
+    (declare (type u32 f))
+    (if (= f +fs-slots+) +r-invalid-handle+ (progn (out 2 (aref *fs-file-prio* f)) +ok+))))
 ;; Flush
 (defctr-raw-command "snx::ctr::file_wire" #x809 (1 0) +ok+)
 ;; OpenLinkFile -> the same file, as a copied handle
