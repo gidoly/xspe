@@ -118,3 +118,22 @@
   (setf (dxm-overflow m) 1)
   (unless (= (dxil-finish m) 0)
     (error "dxil_emit: expected dxil-finish to return 0 on overflow")))
+
+;; Verify PS with SV_IsFrontFace encodes uint32 even when dxm-has-ext is 0.
+(let ((m (make-dxil-module)))
+  (dxil-init-stage m +dxil-stage-ps+)
+  (dxil-add-sig-in m +dxil-sem-sv-position+ 0 1 4 0 #x0F 0)
+  (dxil-add-sig-in m +dxil-sem-sv-isfrontface+ 0 9 1 1 #x01 0)
+  (dxil-add-sig-out m +dxil-sem-sv-target+ 0 64 0 0 #x0F #x0F)
+  (let ((c0 (dxil-const-f32 m 0)))
+    (dotimes (col 4) (dxil-emit-store-output m 0 0 col c0)))
+  (dxil-emit-ret-void m)
+  (let ((n (dxil-finish m)))
+    (when (= n 0)
+      (error "dxil_emit: PS SV_IsFrontFace container failed (overflow=~D)" (dxm-overflow m)))
+    ;; Locate ISG1 chunk and verify element 1 (SV_IsFrontFace) component type is 1 (uint32).
+    (let ((isg1-off (u32-le (dxm-out m) 36))
+          (comp-ty 0))
+      (setq comp-ty (u32-le (dxm-out m) (+ isg1-off 8 8 32 16)))
+      (unless (= comp-ty 1)
+        (error "dxil_emit: expected ISG1 SV_IsFrontFace comp-ty 1 (uint32), got ~D" comp-ty)))))

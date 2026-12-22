@@ -873,6 +873,10 @@
            (type (unsigned-byte 32) idx reg))
   (let ((i (dxm-sig-in-n m)))
     (when (< i +dxil-max-sig+)
+      ;; uint32 system-value inputs (SV_VertexID, SV_InstanceID, SV_IsFrontFace)
+      ;; require extended signature metadata (comp type u32 and scalar width).
+      (when (or (= sysval 6) (= sysval 8) (= sysval 9) (= sem +dxil-sem-sv-isfrontface+))
+        (setf (dxm-has-ext m) 1))
       (setf (aref (dxm-sig-in-sem m) i) sem
             (aref (dxm-sig-in-idx m) i) idx
             (aref (dxm-sig-in-sysval m) i) sysval
