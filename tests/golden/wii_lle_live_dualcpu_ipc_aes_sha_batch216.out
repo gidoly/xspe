@@ -1,0 +1,7 @@
+dual-ipc-crypto: halted-pre 1 status A5A50001 status-irq A5A50001 done 1 verify 600D0216
+hw-irqs: aes-seen 40000004 sha-seen 40000008 armirq 00000000 ppcirq 0000000C
+aes-ct0-3: 5C627DB8 503E36BF 82962486 1F84EB5D
+aes-ct12-15: BF75FC04 2D63B11E D9388512 599D1C8E
+sha1: B38677F5 E2EED486 CB5E3CAF 313991D5 177359EC irq-h0 B38677F5
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
