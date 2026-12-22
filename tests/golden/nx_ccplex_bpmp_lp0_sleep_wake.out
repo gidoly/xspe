@@ -1,0 +1,14 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX EL3 wrote PMC warmboot scratch registers
+ok CCPLEX EL3 SE CTX_SAVE completed with non-zero ciphertext
+ok CCPLEX EL3 signaled SC7 suspend and halted in FLOW_CTLR
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 0 out of reset at 007C010400
+nx ccplex: core 0 starts at EL3 at 007C010400
+ok BPMP observed SC7 suspend and released CCPLEX at warmboot vector
+nx ccplex: core 0 starts at EL3 at 007C010400
+ok CCPLEX EL3 warmboot resumed and verified preserved PMC/SE state
+ok no unmapped SoC accesses
+nx_ccplex_bpmp_lp0_sleep_wake: all passed
+[exit 0]

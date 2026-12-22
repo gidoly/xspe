@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX EL1 DSI host init and panel ID / power mode readback
+ok CCPLEX EL1 DC-A window A framebuffer scanout configured
+ok DC-A VSYNC/FRAME_END asserts GIC SPI 73 (IRQ 105) and LIC bank 2 bit 9
+ok EL1h trapped to VBAR_EL1+0x280 on DC-A VSYNC IRQ
+ok EL1h IRQ handler acked IAR 105, W1C cleared DC, and issued EOIR
+ok no unmapped SoC accesses
+nx_ccplex_dc_dsi_vsync_irq: all passed
+[exit 0]

@@ -1,0 +1,9 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok Core 0 returned to EL1h with zero exceptions and completion marker
+ok NVGPU GM20B BAR0 BOOT_0 read and PGRAPH intr captured then cleared
+ok VBAR_EL1+0x280 handled Host1x SPI 65 via GICC_IAR and EOIR
+ok Host1x syncpoint 0 reached 3 and IRQ deasserted after W1C + EOIR
+ok no unmapped SoC accesses
+nx_ccplex_nvgpu_host1x_syncpt_irq: all passed
+[exit 0]

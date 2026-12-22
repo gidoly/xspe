@@ -1,0 +1,11 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010200
+nx ccplex: core 1 starts at EL3 at 007C010200
+ok both cores settled in EL0t with zero exceptions
+ok SVC #0x1A and #0x1B each trapped once from EL0
+ok Core 1 received GIC-400 SGI 5 wakeup and deasserted IRQ line
+ok Core 1 acquired mutex (2), verified shared payload, and both cores completed
+ok no unmapped SoC accesses
+nx_ccplex_horizon_kthread_futex: all passed
+[exit 0]

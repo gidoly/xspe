@@ -1,0 +1,12 @@
+nx adsp: out of reset, its reset vector 00401000
+ok ADSP entered WFI waiting for CCPLEX mailbox 0
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX EL1 AMISC semaphore set/clear and ADMA INT_SET/CLEAR sync
+ok CCPLEX MBOX0 woke AGIC CPU1 IRQ line for ADSP
+ok ADSP processed ARAM ring and raised CCPLEX GIC SPI 102 (APE_INT1)
+ok CCPLEX EL1h entered VBAR_EL1+0x280 trampoline
+ok CCPLEX EL1h IRQ handler verified mailbox/ARAM round-trip and acked AGIC+GIC
+ok no unmapped SoC accesses
+nx_ccplex_ape_adsp_mailbox_irq: all passed
+[exit 0]

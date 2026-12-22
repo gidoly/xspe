@@ -1,0 +1,22 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+tegra xusb: the host's Falcon started at boot vector 00000100, firmware at 0000000080100000 size 00010000 (HLE: not run; the xHCI made ready)
+ok CCPLEX EL1 at EL1 after XUSB PADCTL/Falcon/xHCI pass
+ok CCPLEX EL1 XUSB PADCTL UPHY PLL P0 lock/cal/rcal
+ok CCPLEX EL1 XUSB host IPFS idle and L2IMEMOP VLD
+ok CCPLEX EL1 XUSB xHCI caps, HCRST, RS, and doorbell
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX EL1 XUSB xHCI RW1C clears USBSTS.EINT, IMAN0.IP, ERDP0.EHB
+ok CCPLEX EL1 XUSB ARU mailbox ACK/clear and unknown-cmd NAK
+ok CCPLEX EL1 XUSB device EP_RELOAD and EP_STCHG W1C
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX EL1 DFLL reset defaults and LUT readback
+ok CCPLEX EL1 DFLL closed-loop I2C_STS MIN and pre-lock monitor
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX EL1 DFLL lock sample, NEW clear-on-read, OUTPUT_FORCE, and transition hold
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX EL1 DFLL frequency step lock and disable
+ok no unmapped SoC accesses
+nx_ccplex_xusb_dfll_dvfs: all passed
+[exit 0]

@@ -1,0 +1,13 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok APB-DMA ch0 moved 4 bytes to UART-A loopback and asserted SPI 104
+ok EL1h IRQ handler acked APB-DMA IAR 136, W1C cleared EOC, and issued EOIR
+ok UART-A loopback drained 4 bytes, LSR empty, and #x5A asserted SPI 36
+ok EL1h IRQ handler acked UART-A IAR 68, read #x5A, and cleared SPI 36
+ok SPI1 PIO transfer moved 2 packets and asserted RDY / SPI 59
+ok EL1h IRQ handler acked SPI1 IAR 91, W1C cleared RDY, and cleared SPI 59
+ok GPIO port A pin 0 rising edge latched INT_STA and asserted SPI 32
+ok EL1h IRQ handler acked GPIO IAR 64, cleared INT_CLR, and cleared SPI 32
+ok no unmapped SoC accesses
+nx_ccplex_apbdma_uart_spi_gpio_irq: all passed
+[exit 0]

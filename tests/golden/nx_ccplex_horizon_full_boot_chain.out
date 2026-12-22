@@ -1,0 +1,11 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL3 SecMon dropped to EL1h
+ok EL1h enabled split TTBR0/TTBR1 MMU
+ok EL1h ran SecMon SMC version/random queries and dropped to EL0 Proc 0
+ok cross-process SVC IPC exchanged request and reply
+ok Generic Timer PPI 30 ticked and acked through GIC-400
+ok ExitProcess completed cleanly from EL0 Proc 1
+ok no unmapped SoC accesses
+nx_ccplex_horizon_full_boot_chain: all passed
+[exit 0]

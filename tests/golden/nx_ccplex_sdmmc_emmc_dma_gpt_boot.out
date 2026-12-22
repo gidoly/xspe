@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX EL1 SDMMC4 CMD18 DMA reads GPT header (EFI PART) to DRAM
+ok CCPLEX EL1 SDMMC4 DMA reads GPT partition entry and PK21 payload to DRAM
+ok CCPLEX EL1 SDMMC4 XFER_COMPLETE asserts GIC SPI 31 and decrements BLKCNT to 0
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX EL1 SDMMC4 W1C clears INT_STATUS and GIC SPI 31
+ok no unmapped SoC accesses
+nx_ccplex_sdmmc_emmc_dma_gpt_boot: all passed
+[exit 0]
