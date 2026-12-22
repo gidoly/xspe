@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010400
+nx ccplex: core 1 starts at EL3 at 007C010400
+nx soc: CCPLEX core 2 out of reset at 007C010800
+nx ccplex: core 2 starts at EL3 at 007C010800
+nx soc: CCPLEX core 3 out of reset at 007C010C00
+nx ccplex: core 3 starts at EL3 at 007C010C00
+ok Part 1: TargetListFilter=01 SGI 3 reached Cores 1..3 only
+ok Part 2: TargetListFilter=10 SGI 4 reached Core 2 only
+ok Part 3: SPI 44 routed to Core 3 only
+ok Part 4: 4-core atomic barrier sum == 32 and per-core IRQ counts
+ok all 4 cores completed with zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_4core_sgi_filters_spi: all passed
+[exit 0]
