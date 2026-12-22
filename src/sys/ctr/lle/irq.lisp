@@ -140,7 +140,8 @@
   "Wake ARM11 Core 1 at PC in Supervisor mode with IRQ/FIQ masked."
   (declare (type u32 pc))
   (setf (arm-pc *arm11-1*) pc
-        (arm-cpsr *arm11-1*) #xD3)
+        (arm-cpsr *arm11-1*) #xD3
+        (arm-halted *arm11-1*) 0)
   (setq *arm11-1-awake* 1)
   nil)
 
@@ -350,7 +351,12 @@
                      (t 0))))
          (declare (type u32 reg shift raw))
          (logand (ash raw (- shift)) wmask)))
-      ((< off #x200) (gic-cpu-read *gic* core 0 (- off #x100)))
+      ((< off #x200)
+       (let* ((coff (- off #x100))
+              (shift (* (logand coff 3) 8))
+              (raw (gic-cpu-read *gic* core 0 coff)))
+         (declare (type u32 coff shift raw))
+         (logand (ash raw (- shift)) wmask)))
       ((and (>= off #x600) (< off #x610))
        (let* ((reg (logand (- off #x600) #xFC))
               (shift (* (logand off 3) 8))
@@ -409,7 +415,7 @@
                                       (logand wval pmask)))))
            ((= reg #x0C) nil))))
       ((and (>= off #x100) (< off #x200))
-       (gic-cpu-write *gic* core 0 (- off #x100) val #xFFFFFFFF)
+       (gic-cpu-write *gic* core 0 (- off #x100) wval lmask)
        (gic-sync-arm11))
       ((and (>= off #x600) (< off #x610))
        (case (logand (- off #x600) #xFC)
@@ -485,9 +491,16 @@
            (let ((filter (ldb (byte 2 24) wval))
                  (tlist  (ldb (byte 8 16) wval)))
              (declare (type u32 filter tlist))
+             ;; Wake halted target core(s) on SGI IPI (filter 0=target list, 1=other CPUs, 2=self).
+             (when (or (and (= filter 0) (/= (logand tlist 1) 0))
+                       (and (= filter 1) (= core 1))
+                       (and (= filter 2) (= core 0)))
+               (setf (arm-halted *arm11-0*) 0))
              (when (or (and (= filter 0) (/= (logand tlist 2) 0))
-                       (and (= filter 1) (= core 0)))
-               (setq *arm11-1-awake* 1))))
+                       (and (= filter 1) (= core 0))
+                       (and (= filter 2) (= core 1)))
+               (setq *arm11-1-awake* 1)
+               (setf (arm-halted *arm11-1*) 0))))
          (gic-sync-arm11)))))
   nil)
 

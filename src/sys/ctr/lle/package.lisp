@@ -19,12 +19,12 @@
    #:pxi-read #:pxi-write #:*pxi-sync9* #:*pxi-sync11*
    #:sha-read #:sha-write #:aes-read #:aes-write #:rsa-read #:rsa-write
    #:dsp-read #:dsp-write #:dsp-step-tick #:*dsp-pcfg* #:*dsp-psts*
-   #:dsp-raise-sem #:dsp-post-reply #:csnd-step-channels
+   #:dsp-raise-sem #:dsp-post-reply #:dsp-consume-cmd #:dsp-clear-psem #:csnd-step-channels
    #:io-read #:io-write #:*hid-pad* #:hid-set-buttons #:hid-clear-buttons #:ndma-trigger #:ndma-pump
    #:lle-poll-gpu-irq #:*gpu-irq-latch*
    #:card-reset #:card-load-rom #:card-eject #:card-set-chip-id
    #:*card-rom* #:*card-rom-len* #:*card-inserted* #:*card-chip-id* #:*card-is-ctr*
-   #:mic-push-sample
+   #:mic-push-sample #:cam-push-word
    #:*codec-touch-x* #:*codec-touch-y* #:*codec-touch-down*
    #:*codec-cpad-x* #:*codec-cpad-y* #:gpio-set-input
    #:tmio-reset #:tmio-read #:tmio-write #:tmio-nand-clear #:tmio-nand-write-byte
