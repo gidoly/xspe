@@ -93,9 +93,10 @@
   "end recording on CB, flush final segment and terminator -> NVNcommandHandle (control stream address)"
   (declare (type (unsigned-byte 64) cb))
   (nvn-ctl-flush-seg cb)
-  (nvn-ctl-end cb)
-  (nw32 (+ cb +cb-recording+) 0)
-  (nr64 (+ cb +cb-ctl-begin+)))
+  (let ((handle (nvn-ctl-end cb)))
+    (declare (type (unsigned-byte 64) handle))
+    (nw32 (+ cb +cb-recording+) 0)
+    handle))
 
 (defun nvn-cmd-call-commands (cb num-commands handles)
   "record CALL entries for NUM-COMMANDS handles from guest array HANDLES"

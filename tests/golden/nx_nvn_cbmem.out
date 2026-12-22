@@ -7,4 +7,8 @@ nvn: command buffer out of command memory: need 4 bytes, 0 bytes free
 ok cbmem disabled: callback skipped and refused once: (0 T)
 ok cbmem zero-growth: invoked once without hang: (1 T)
 ok cbmem per-cb isolation: cb2 grows while cb active bit set: (1 1 T T T NIL 0)
+ok cbmem end empty: 0 bytes free uses scratch end without callback: (0 T T T)
+ok cbmem end seg: flags +nvn-ctl-last+ and submits cleanly: (0 T T T 324478056)
+ok cbmem end copy: CopyCommands stops at +nvn-ctl-last+: T
+ok cbmem end call: +nvn-ctl-last+ ends caller after callee returns: (0 T T 3405691582)
 [exit 0]
