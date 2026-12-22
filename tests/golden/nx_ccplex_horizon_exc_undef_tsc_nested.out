@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok Part 1 SCR_EL3.HCE=0 HVC #0 -> EC=0x00 and SMC #0x10 -> EL3
+ok Part 2 SCR_EL3.SMD=1 SMC #0 (TSC=0) -> EC=0x00 at EL1
+ok Part 3 HVC #0x202 -> EL2 EC=0x16 and HCR_EL2.TSC=1 SMC #0 -> EL2 EC=0x17
+ok Part 4 EL0t UDF #0 -> EC=0x00 ISS=0 and clean return
+ok Part 5 Nested EL1h->EL1h BRK #0x202 EC=0x3C and outer ERET to EL0t
+ok Zero unexpected faults, done, unmapped == 0
+nx_ccplex_horizon_exc_undef_tsc_nested: all passed
+[exit 0]
