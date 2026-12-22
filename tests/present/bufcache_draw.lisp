@@ -246,6 +246,18 @@
       (present-cbuf-invalidate-range #x300080 16)
       (check "cbuf-invalidate-range clears cached SSBO window" (pcb-valid *present-cbufcache*) 0))
 
+    ;; 9. Inline FNV-1a mix step & division-free upload chunk fast path
+    (check "present-mix-step matches gfx-mix"
+           (present-mix-step #xCBF29CE484222325 #x123456789ABCDEF0)
+           (gfx-mix #xCBF29CE484222325 #x123456789ABCDEF0))
+    (setf (pr-upload-chunk p) 4096
+          (aref (pr-upload-buffers p) 0) #xA000
+          (aref (pr-upload-buffers p) 1) #xB000)
+    (check "upload-buffer-of fast path (< chunk)" (present-upload-buffer-of p 256) #xA000)
+    (check "upload-local fast path (< chunk)" (present-upload-local p 256) 256)
+    (check "upload-buffer-of chunk 1 (>= chunk)" (present-upload-buffer-of p 4352) #xB000)
+    (check "upload-local chunk 1 (>= chunk)" (present-upload-local p 4352) 256)
+
     (format t "bufcache_draw tests passed~%")))
 
 (bufcache-draw-main)

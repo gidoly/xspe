@@ -11,10 +11,14 @@
 
 (in-package :present)
 
+(defmacro present-mix-step (h v)
+  "inline 64-bit FNV-1a step mixing V into accumulator H"
+  `(wrap 64 (* (logxor ,h ,v) +gfx-fnv-prime+)))
+
 (defun present-mix (h v)
   "FNV-1a over 64-bit values"
   (declare (type (unsigned-byte 64) h v))
-  (gfx-mix h v))
+  (present-mix-step h v))
 
 (defun present-texture-hash (address bytes)
   "a change-detection hash of BYTES of guest memory: all of it up to 64 KiB, else 256 bytes per 4 KiB
@@ -39,7 +43,7 @@
          (declare (type (unsigned-byte 64) h))
          ,@(mapcar (lambda (f)
                      (let ((form `(aref (,(gfx-sym 'gfx (gff-slot f)) gfx) u)))
-                       `(setq h (present-mix h ,(if (eq (gfx-lisp-type (gff-type f)) 'single-float)
+                       `(setq h (present-mix-step h ,(if (eq (gfx-lisp-type (gff-type f)) 'single-float)
                                                     `(f32-bits ,form) form)))))
                    fields)
          h))))
@@ -58,8 +62,8 @@
                      (let ((acc (gfx-sym 'gfx (gff-slot f))))
                        (if (and (gff-index f) (not (gff-count f)))
                            `(dotimes (i ,(gff-index f))
-                              (setq h (present-mix h ,(value f `(aref (,acc gfx) i)))))
-                           `(setq h (present-mix h ,(value f `(,acc gfx)))))))
+                              (setq h (present-mix-step h ,(value f `(aref (,acc gfx) i)))))
+                           `(setq h (present-mix-step h ,(value f `(,acc gfx)))))))
                    (funcall fields-fn))
          h))))
 
@@ -133,12 +137,18 @@
 (defun present-upload-buffer-of (p at)
   "the buffer of the chunk that offset AT of the upload space falls in"
   (declare (type present p) (type u32 at))
-  (aref (pr-upload-buffers p) (min 7 (floor at (max 1 (pr-upload-chunk p))))))
+  (let ((c (pr-upload-chunk p)))
+    (declare (type u32 c))
+    (if (< at c)
+        (aref (pr-upload-buffers p) 0)
+        (aref (pr-upload-buffers p) (min 7 (floor at (max 1 c)))))))
 
 (defun present-upload-local (p at)
   "offset AT of the upload space in its chunk's buffer"
   (declare (type present p) (type u32 at))
-  (mod at (max 1 (pr-upload-chunk p))))
+  (let ((c (pr-upload-chunk p)))
+    (declare (type u32 c))
+    (if (< at c) at (mod at (max 1 c)))))
 
 (defun present-fit-rect (sw sh aw ah)
   "the place of a picture of aspect AW:AH in a shown image SW x SH: the largest of that shape, centred, as x |
