@@ -1224,9 +1224,7 @@ UNVERIFIED against live Hollywood hardware."
          (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
              +ipc-einval+
              (progn (gc-write32 out-pa 0) 0)))
-        (t
-         (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
-         0))))
+        (t +ipc-einval+))))
 
 (defun ios-handle-ioctl (req-pa fd kind ioctl in-pa in-len out-pa out-len)
   "IOS_IOCTL handler for device KIND"
@@ -1244,14 +1242,13 @@ UNVERIFIED against live Hollywood hardware."
      (cond ((and (> out-len 0) (or (< out-len 4) (not (ipc-range-ok out-pa 4))))
             +ipc-einval+)
            ((= ioctl #x1000)
-            (if (/= *stm-eh-pending* 0)
+            ;; UNVERIFIED exact hardware error code for invalid/wrapping eventhook req-pa or unknown ioctl
+            (if (or (/= *stm-eh-pending* 0) (not (ipc-range-ok req-pa 4)))
                 +ipc-einval+
                 (progn
                   (setq *stm-eh-pending* 1 *stm-eh-req* req-pa *stm-eh-cmd* (gc-read32 req-pa))
                   +ipc-pending+)))
-           (t
-            (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
-            0)))
+           (t +ipc-einval+)))
     (11                                 ; /dev/net/kd/request
      (ios-kd-ioctl ioctl in-pa in-len out-pa out-len))
     (12                                 ; /dev/net/ip/top

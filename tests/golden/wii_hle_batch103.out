@@ -1,0 +1,10 @@
+ven: open 0 ver 0 00050001 chg 0 80000001 shut 0 chg2 0 bad FFFFFC07
+hid: open 1 ver 0 00050001 chg 0 80000001 bad FFFFFC07
+oh0: open 2 list 0 0 port 0 0 ctrl FFFFFFFA bad FFFFFC07
+stm: open 3 dim 0 0 1 led 0 2 pwr 0 ver 0 bad FFFFFC07
+eh: open 4 wrap FFFFFC07 bad FFFFFC07 reg 80000001 p1 1 dup FFFFFC07 cl 0 p2 0
+wl0: open 4 info 0 ch 0 1
+close-all: 0 0 0 0 0
+io-unknown: 0
+hle-batch103: done
+[exit 0]
