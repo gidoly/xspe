@@ -2750,6 +2750,7 @@ uint64_t CTIL_N(host_dx12p_upload_gpu_va)(uint32_t offset)
 uint32_t CTIL_N(host_dx12p_upload_size)(void) { return P.upload_size; }
 uint32_t CTIL_N(host_dx12p_upload_chunk)(void) { return P.upload_chunk; }
 uint32_t CTIL_N(host_dx12p_in_flight)(void) { return DX12P_IN_FLIGHT; }
+uint32_t CTIL_N(host_dx12p_recording)(void) { return (uint32_t)P.recording; }
 
 static inline uint8_t *upload_write_ptr(uint32_t offset, uint32_t bytes)
 {

@@ -160,7 +160,7 @@
     #:host-dx12p-srv-make #:host-dx12p-srv-free #:host-dx12p-sampler-make #:host-dx12p-sampler-free
     #:host-dx12p-texture-slots #:host-dx12p-bind-cbv-table #:host-dx12p-bind-textures #:host-dx12p-shader-make #:host-dx12p-shader-free
     #:host-dx12p-upload-buffer #:host-dx12p-upload-gpu-va #:host-dx12p-upload-size
-    #:host-dx12p-in-flight
+    #:host-dx12p-in-flight #:host-dx12p-recording
     #:host-dx12p-put8 #:host-dx12p-put16 #:host-dx12p-put32 #:host-dx12p-put-wmem #:host-dx12p-zero #:host-dx12p-get
     #:host-dx12p-frame-begin #:host-dx12p-frame-prepare #:host-dx12p-frame-submit
     #:host-dx12p-frame-present #:host-dx12p-frame-end

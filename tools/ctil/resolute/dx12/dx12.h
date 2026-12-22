@@ -579,6 +579,7 @@ uint64_t CTIL_N(host_dx12p_upload_gpu_va)(uint32_t offset);
 uint32_t CTIL_N(host_dx12p_upload_size)(void);
 uint32_t CTIL_N(host_dx12p_upload_chunk)(void);
 uint32_t CTIL_N(host_dx12p_in_flight)(void);
+uint32_t CTIL_N(host_dx12p_recording)(void);
 void CTIL_N(host_dx12p_put8)(uint32_t offset, uint32_t value);
 void CTIL_N(host_dx12p_put16)(uint32_t offset, uint32_t value);
 void CTIL_N(host_dx12p_put32)(uint32_t offset, uint32_t value);

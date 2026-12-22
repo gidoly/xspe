@@ -261,6 +261,7 @@
 
 (defhost host-dx12p-upload-size () u32 (* 64 1024 1024))
 (defhost host-dx12p-in-flight () u32 2)
+(defhost host-dx12p-recording () u32 1)
 
 (defhost host-dx12p-put8 ((offset u32) (value u32)) nil
   (when (< offset (length *present-dx12-upload*))

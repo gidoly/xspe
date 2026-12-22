@@ -460,6 +460,21 @@
       (check "dx12 draw after flush + reopen returns 1" rc 1)
       (check "dx12 draw after flush + reopen bumps uploads" (pr-uploads p) (+ up-before 1)))
 
+    ;; 9. present-target-free resyncs Lisp command-list state when host-dx12p-image-free closes recording
+    (let ((orig-rec (symbol-function 'host-dx12p-recording))
+          (rec-state 1))
+      (present-frame p)
+      (check "dx12 target-free resync starts recording" (/= (pr-cmd p) 0) t)
+      (unwind-protect
+           (progn
+             (setf (symbol-function 'host-dx12p-recording) (lambda () rec-state))
+             (present-target-free 99)
+             (check "dx12 target-free keeps pr-cmd when recording=1" (/= (pr-cmd p) 0) t)
+             (setq rec-state 0)
+             (present-target-free 99)
+             (check "dx12 target-free clears pr-cmd when recording=0" (pr-cmd p) 0))
+        (setf (symbol-function 'host-dx12p-recording) orig-rec)))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

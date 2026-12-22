@@ -100,5 +100,8 @@ ok dx12 expand degenerate quad empty
 ok dx12 expand degenerate quad count = 0
 ok dx12 draw after flush + reopen returns 1
 ok dx12 draw after flush + reopen bumps uploads
+ok dx12 target-free resync starts recording
+ok dx12 target-free keeps pr-cmd when recording=1
+ok dx12 target-free clears pr-cmd when recording=0
 PASS: dx12_opt_parity
 [exit 0]
