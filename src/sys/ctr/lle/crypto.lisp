@@ -198,15 +198,17 @@
           (declare (type u32 reg shift wmask smask wval))
           (cond
             ((= reg #x00)
-             (let* ((nv     (logior (logandc2 (aref *sha-cnt* eng) smask) wval))
+             (let* ((cmask  (logand smask #x0000053C))
+                    (nv     (logior (logandc2 (aref *sha-cnt* eng) cmask)
+                                    (logand wval cmask)))
                     (mode   (logand (ash nv -4) 3))
                     (init-p (and (/= (logand smask 1) 0) (logbitp 0 wval)))
                     (fin-p  (and (/= (logand smask 2) 0) (logbitp 1 wval))))
-               (declare (type u32 nv) (type u8 mode))
+               (declare (type u32 cmask nv) (type u8 mode))
                (when init-p
                  (sha-init-eng eng mode)
                  (when (= eng 0) (lle-irq11 #x44 0)))
-               (setf (aref *sha-cnt* eng) (logandc2 nv 3))
+               (setf (aref *sha-cnt* eng) nv)
                (when (and (= eng 0) (not (logbitp 2 (aref *sha-cnt* 0))))
                  (lle-irq11 #x44 0))
                (when fin-p
@@ -1124,10 +1126,12 @@
     (declare (type u32 off reg shift wmask smask wval))
     (cond
       ((= reg #x000)
-       (let ((nv      (logior (logandc2 *rsa-cnt* smask) wval))
-             (start-p (and (/= (logand smask 1) 0) (logbitp 0 wval))))
-         (declare (type u32 nv))
-         (setq *rsa-cnt* (logandc2 nv 1))
+       ;; RSA_CNT writable persistent bits: 1 IRQ_EN, 5:4 KEYSLOT, 8 ENDIAN, 9 ORDER; bit 0 START self-clears.
+       (let* ((cmask   (logand smask #x00000332))
+              (nv      (logior (logandc2 *rsa-cnt* cmask) (logand wval cmask)))
+              (start-p (and (/= (logand smask 1) 0) (logbitp 0 wval))))
+         (declare (type u32 cmask nv))
+         (setq *rsa-cnt* nv)
          (when start-p
            (rsa-run-modexp))))
       ;; RSA_EXPFIFO: hardware #x1000B200..#x1000B2FF plus legacy #x1000B0F0..#x1000B0F3 alias.
@@ -1165,8 +1169,9 @@
                    (declare (type u8 slot))
                    (when (= (rsa-slot-protected-p slot) 0)
                      (let* ((old (aref *rsa-slots* idx))
-                            (cmask (logandc2 smask 1))
-                            (nv (logior (logandc2 old cmask) (logand wval cmask))))
+                            (cmask (logand smask #x80000002))
+                            (nv (logand (logior (logandc2 old cmask) (logand wval cmask))
+                                        #x80000003)))
                        (declare (type u32 old cmask nv))
                        (when (and (logbitp 0 smask) (not (logbitp 0 wval)))
                          (setq nv (logandc2 nv 1))
