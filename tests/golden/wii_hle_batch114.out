@@ -1,0 +1,8 @@
+ipc-irq: cnt 9 last-msg 00004100 last-pi 00014000 end-pi 00010000 pend 0
+dev-hid: fd 0 res 0 close 0 ver 00050001
+dev-ncd: fd 0 res 0 close 0 status 00000000 mac 0017AB00 0002BEEF
+dev-kd: fd 0 res 0 close 0 out 00000000
+mem-sync: m1 B114D00E m2 9/0/0/0/0/0/0/0/0/0/B114D00E
+unmapped: 0 io-unknown: 0
+hle-batch114: done
+[exit 0]
