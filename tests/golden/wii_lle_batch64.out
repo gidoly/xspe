@@ -1,0 +1,7 @@
+multi-irq-ipc: h 1/1/1/1 r1 8/7/1 r2 8/1/6 r3 8/0/2 cnt 3 aes 1 sha 1 cpsr 53
+hw-aes-chain: decdiff 0 chaindiff 1
+hw-sha-repeat: same 1
+bt-oh1-guards: cr 3 ir 6 evt E/C/3/0 w FFFFFC07/FFFFFC07/FFFFFC07/FFFFFC07
+net-ssl-wd: ssl 1/0/FFFFFFFF/0/FFFFFFFB wd 0/0/6/0/5553/FFFFFC07
+srnprot-err: srnprot FFFFFFFF bank 1 unknown 0
+[exit 0]
