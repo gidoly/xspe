@@ -953,8 +953,49 @@ static uint8_t *mem_run(uint32_t at, uint32_t *step)
 #endif
 }
 
+static int mem_xform_commit_page(uintptr_t pg4)
+{
+	MEMORY_BASIC_INFORMATION mbi;
+	int ok = 0;
+	AcquireSRWLockExclusive(&mem_commit_lock);
+	if (VirtualQuery((void *)pg4, &mbi, sizeof mbi)) {
+		if (mbi.State == MEM_COMMIT) {
+			DWORD old_prot = 0;
+			ok = ((mbi.Protect & 0xFFu) == PAGE_READWRITE) ||
+			     VirtualProtect((void *)pg4, 0x1000u, PAGE_READWRITE, &old_prot) != 0;
+		} else if (mbi.State == MEM_RESERVE) {
+			int in_ph = (mem_has_ph && CTIL_N(mem) && pg4 >= (uintptr_t)CTIL_N(mem) &&
+				     pg4 < (uintptr_t)CTIL_N(mem) + (uintptr_t)mem_alloc_bytes) ||
+				    (wmem_has_ph && CTIL_N(wmem) && pg4 >= (uintptr_t)CTIL_N(wmem) &&
+				     pg4 < (uintptr_t)CTIL_N(wmem) + (uintptr_t)wmem_alloc_bytes);
+			if (in_ph && mbi.Type == MEM_PRIVATE && mbi.AllocationProtect == PAGE_NOACCESS) {
+				uintptr_t chunk = pg4 & ~(uintptr_t)0xFFFFu;
+				MEMORY_BASIC_INFORMATION cmbi;
+				int ready = 1;
+				if (VirtualQuery((void *)chunk, &cmbi, sizeof cmbi) &&
+				    cmbi.State == MEM_RESERVE &&
+				    placeholder_needs_split(&cmbi, chunk, 0x10000u))
+					ready = VirtualFree((void *)chunk, 0x10000u,
+							    MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER) != 0;
+				if (ready)
+					(void)p_va2(NULL, (void *)chunk, 0x10000u,
+						    MEM_RESERVE | MEM_REPLACE_PLACEHOLDER, PAGE_NOACCESS, NULL, 0);
+			}
+			ok = VirtualAlloc((void *)pg4, 0x1000u, MEM_COMMIT, PAGE_READWRITE) != NULL;
+		}
+	}
+	ReleaseSRWLockExclusive(&mem_commit_lock);
+	return ok;
+}
+
+#define FILERD_XFORM_EXTERNAL_VEH 1
+#define FILERD_XFORM_COMMIT_PAGE(pg) mem_xform_commit_page((pg))
+#include "filerd_xform.h"
+
 static LONG CALLBACK mem_veh(EXCEPTION_POINTERS *ep)
 {
+	if (filerd_xform_veh_try(ep))
+		return EXCEPTION_CONTINUE_EXECUTION;
 	if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION &&
 	    ep->ExceptionRecord->NumberParameters >= 2) {
 		uintptr_t addr = (uintptr_t)ep->ExceptionRecord->ExceptionInformation[1];

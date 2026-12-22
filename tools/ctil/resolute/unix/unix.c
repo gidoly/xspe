@@ -302,6 +302,7 @@ static int filerd_cow_ok(const void *dst, uint64_t len);
 #define FILERD_COW_OK(dst, len) filerd_cow_ok((dst), (len))
 #endif
 #include "filerd.h"             /* the reads' form (XSPE_FILE_HOST) */
+#include "filerd_xform.h"       /* lazy fault-handler page-transform & OS eviction */
 
 /* the LEN guest bytes at EA as a NUL-terminated string in BUF; 0 if too long */
 static char *guest_string(uint32_t ea, uint32_t len, char *buf, size_t size)
