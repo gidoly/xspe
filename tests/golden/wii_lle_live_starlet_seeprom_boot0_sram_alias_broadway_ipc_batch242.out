@@ -1,0 +1,7 @@
+seeprom0-3: 5345 0242 BEEF CAFE
+ddr: init 000000A1 phy 00000055 prot 00001234
+prot: boot0 00001000 ahb-pre 00000000 ahb-post FFFFFFFF srn-pre FFFFFFFF srn-post FFFFFFFF
+sram-alias: bank0 5352414D bank1 414C5431
+ipc: ack A5A50242 irq A5A50242 done 1 verify 600D0242 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
