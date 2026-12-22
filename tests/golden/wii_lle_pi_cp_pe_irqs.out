@@ -1,0 +1,8 @@
+pi-fifo: rev 246500B1 base 1FFFFFE0 end 1FFFFFE0 wp 1FFFFFE0
+cp-wm: hi 0080 lo 0020 bp 10008040
+cp-bp: sr 001C/000C rp 10008040/10008080 dist 40/0 pi 1/0 mask 0/0/1
+cp-ovf: set 1 clr0 000E/1 clr1 000C/0
+pe-irq: tok 5678 pe 0007/0003/000B/0003 t 1/0 f 0/1/0
+pi-post: sr 00010000 pend 0
+err: arm-unmap 0 gc-unmap 0 unknown 0
+[exit 0]
