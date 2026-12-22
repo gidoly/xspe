@@ -116,6 +116,20 @@
                    pmuserenr-el0 pmovsset-el0 pmccfiltr-el0
                    pmintenset-el1 pmintenclr-el1)))
 
+  ;; ID registers trapped from Non-secure EL1 to EL2 by HCR_EL2.TID3
+  ;; (bit 18, #x40000) with EC #x18 per ARMv8-A DDI0487 D19.2.47.
+  (defun sr-tid3-reg-p (name)
+    (member name '(id-aa64pfr0-el1 id-aa64pfr1-el1
+                   id-aa64dfr0-el1 id-aa64dfr1-el1
+                   id-aa64afr0-el1 id-aa64afr1-el1
+                   id-aa64isar0-el1 id-aa64isar1-el1
+                   id-aa64mmfr0-el1 id-aa64mmfr1-el1
+                   id-pfr0-el1 id-pfr1-el1 id-dfr0-el1 id-afr0-el1
+                   id-mmfr0-el1 id-mmfr1-el1 id-mmfr2-el1 id-mmfr3-el1
+                   id-isar0-el1 id-isar1-el1 id-isar2-el1 id-isar3-el1
+                   id-isar4-el1 id-isar5-el1
+                   mvfr0-el1 mvfr1-el1 mvfr2-el1)))
+
   ;; the ISS of a trapped MRS (READ t) or MSR, from the body's fields
   (defun sr-trap-iss (read)
     `(logior (ash (+ 2 o0) 20) (ash op2 17) (ash op1 14) (ash crn 10) (ash rt 5) (ash crm 1) ,(if read 1 0))))
@@ -299,6 +313,8 @@
                              '((when (and (= el 1) (= (hcr-bit 30) 1)) (sr-trap 2 t))))
                          ,@(when (eq (car e) 'actlr-el1)
                              '((when (and (= el 1) (= (hcr-bit 21) 1)) (sr-trap 2 t))))
+                         ,@(when (sr-tid3-reg-p (car e))
+                             '((when (and (= el 1) (= (hcr-bit 18) 1)) (sr-trap 2 t))))
                          ,@(when (sr-tda-reg-p (car e))
                              '((when (and (< el 2) (= (scr-ns) 1) (= (bit-at (sreg mdcr-el2) 9) 1))
                                  (sr-trap 2 t))))
@@ -438,7 +454,9 @@
         (when (and (= el 1) (= (hcr-bit 24) 1)) (sys-trap 2)))
        ;; DC ISW, CSW, CISW: no cache
        ((member-of k ,(logior (ash 7 7) (ash 6 3) 2) ,(logior (ash 7 7) (ash 10 3) 2) ,(logior (ash 7 7) (ash 14 3) 2))
-        (sys-el 1))
+        (sys-el 1)
+        ;; HCR_EL2.TSW (bit 22): trap NS EL1 DC ISW/CSW/CISW to EL2 with EC=#x18
+        (when (and (= el 1) (= (hcr-bit 22) 1)) (sys-trap 2)))
        ;; DC IVAC: an invalidate needs write permission
        ((= k ,(logior (ash 7 7) (ash 6 3) 1))
         (sys-el 1)
