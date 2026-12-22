@@ -350,7 +350,10 @@
           *card-inserted* 1
           *card-is-ctr* (if (= is-ctr 0) 0 1)
           *ntr-xfer-mode* 0 *ntr-xfer-off* 0 *ntr-xfer-rem* 0
-          *ctr-xfer-mode* 0 *ctr-xfer-off* 0 *ctr-xfer-rem* 0)
+          *ctr-xfer-mode* 0 *ctr-xfer-off* 0 *ctr-xfer-rem* 0
+          *ntr-romctrl* (logandc2 *ntr-romctrl* #x00800000)
+          *ctr-cardcnt* (logandc2 *ctr-cardcnt* #x08000000))
+    (spi-4e-sync-irq)
     n))
 
 (defun card-eject ()
@@ -578,7 +581,10 @@
              (let ((base (logandc2 nv #x88000000)))
                (declare (type u32 base))
                (if (= *card-inserted* 0)
-                   (setq *ctr-cardcnt* base)
+                   (progn
+                     (setq *ctr-xfer-mode* 0 *ctr-xfer-rem* 0
+                           *ctr-cardcnt* base)
+                     (spi-4e-sync-irq))
                    (let* ((w0 (aref *ctr-cmd* 0))
                           (w1 (aref *ctr-cmd* 1))
                           (op-hi (ldb (byte 8 24) w0))
@@ -589,8 +595,8 @@
                             (and (= op-hi 0) (or (= op-lo #x82) (= op-lo #x90))))
                         (setq *ctr-xfer-mode* 1 *ctr-xfer-off* 0 *ctr-xfer-rem* 1
                               *ctr-cardcnt* (logior base #x08000000))
+                        (spi-4e-sync-irq)
                         (when (logbitp 30 nv)
-                          (spi-4e-sync-irq)
                           (lle-irq9 23))
                         (ctrcard-pump-ndma))
                        ((or (= op-hi #xBF) (and (= op-hi 0) (= op-lo #xBF)))
@@ -608,8 +614,8 @@
                           (declare (type u32 addr words))
                           (setq *ctr-xfer-mode* 2 *ctr-xfer-off* addr *ctr-xfer-rem* words
                                 *ctr-cardcnt* (logior base #x08000000))
+                          (spi-4e-sync-irq)
                           (when (logbitp 30 nv)
-                            (spi-4e-sync-irq)
                             (lle-irq9 23))
                           (ctrcard-pump-ndma)))
                        (t

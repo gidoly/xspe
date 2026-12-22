@@ -614,6 +614,8 @@
        (dotimes (i 16)
          (setf (aref *aes-ccm-cbc* i) (mem-read 8 (+ blk-ea i))))
        (setq *aes-ccm-aad-rem* (- *aes-ccm-aad-rem* 1))
+       (when (> *aes-mac-blkcnt* 0)
+         (setq *aes-mac-blkcnt* (- *aes-mac-blkcnt* 1)))
        (when (and (= *aes-ccm-aad-rem* 0) (= *aes-ccm-pay-rem* 0))
          (aes-ccm-finalize)))
       ;; Payload phase
