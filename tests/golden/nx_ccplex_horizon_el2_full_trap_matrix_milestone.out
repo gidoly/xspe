@@ -1,0 +1,17 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL2=8, EL1=4)
+ok HCR_EL2 armed with RW|VM + all 10 trap bits (#x93F70001)
+ok virtualized MIDR_EL1/MPIDR_EL1 match VPIDR_EL2/VMPIDR_EL2
+ok total HCR_EL2 trap count == 10
+ok all 10 HCR_EL2 traps fired with exact ESR_EL2 and ELR_EL2
+ok retried AIDR_EL1 and CLIDR_EL1 returned real values
+ok DC ZVA zeroed 64-byte line at Host PA #x80050000
+ok guest IPA #x80030000 remained untouched by Stage-2 DC ZVA
+ok retried operations completed cleanly
+ok EL1 received ZERO unexpected traps (el1_cnt=0, el1_esr=0)
+ok zero unexpected EL2 faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_el2_full_trap_matrix_milestone: all passed
+[exit 0]
