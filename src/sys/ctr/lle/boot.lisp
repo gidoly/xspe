@@ -206,6 +206,13 @@
         (setq *cfg9-bootenv* 1 *bus-master* 0)
         1)))
 
+(defun lle-verify-and-load-firm-mem (ea size)
+  "Verify FIRM magic, section bounds, and SHA-256 digests before loading into ARM11/ARM9 memory; -> 1 or 0."
+  (declare (type u32 ea size))
+  (if (= (lle-verify-firm-hashes ea size) 0)
+      0
+      (lle-load-firm-mem ea size)))
+
 (defun lle-load-file (path len dst max-bytes)
   "Load binary file PATH (length LEN) into flat DST up to MAX-BYTES; -> bytes read or < 0."
   (declare (type u32 path len dst max-bytes))

@@ -13,7 +13,7 @@
          (type s32 *tmio-nand-fh* *tmio-sd-fh*)
          (type u8 *tmio-nand-rw* *tmio-sd-rw* *tmio-sd-inserted*)
          (type u64 *tmio-nand-size* *tmio-sd-size*)
-         (type (simple-array u8 (512)) *tmio-aux-buf* *sdio-cccr* *sdio-fn1*)
+         (type (simple-array u8 (512)) *tmio-aux-buf* *sdio-cccr* *sdio-fbr1* *sdio-fn1*)
          (type (simple-array u8 (1536)) *tmio-sec-buf*)
          (type (simple-array u64 (3)) *tmio-data-pos* *tmio-sec-lba*)
          (type (simple-array u8 (3)) *tmio-sec-valid* *tmio-sec-dirty* *tmio-sec-port*)
@@ -42,6 +42,7 @@
 (defparameter *tmio-sd-inserted*  1)
 (defparameter *tmio-aux-buf*      (make-array 512 :element-type 'u8 :initial-element 0))
 (defparameter *sdio-cccr*         (make-array 512 :element-type 'u8 :initial-element 0))
+(defparameter *sdio-fbr1*         (make-array 512 :element-type 'u8 :initial-element 0))
 (defparameter *sdio-fn1*          (make-array 512 :element-type 'u8 :initial-element 0))
 (defparameter *tmio-sec-buf*      (make-array 1536 :element-type 'u8 :initial-element 0))
 (defparameter *tmio-sec-lba*      (make-array 3 :element-type 'u64 :initial-element 0))
@@ -250,6 +251,7 @@
   (dotimes (i 512)
     (setf (aref *tmio-aux-buf* i) 0
           (aref *sdio-cccr* i) 0
+          (aref *sdio-fbr1* i) 0
           (aref *sdio-fn1* i) 0))
   (lle-irq11 #x4C 0)
   nil)
@@ -544,25 +546,31 @@
   nil)
 
 (defun sdio-reg-read (idx fn addr)
-  "Read SDIO Function 0 (CCCR) or Function 1 host register on controller IDX (1=TMIO1, 2=TMIO2).
-   UNVERIFIED: live wireless-chip Function 1 register semantics."
+  "Read SDIO Function 0 (CCCR #x00..#xFF, FBR1 #x100..#x1FF) or Function 1 host register on controller IDX.
+   UNVERIFIED: live wireless-chip Function 1 / FBR1 register semantics."
   (declare (type u8 idx) (type u32 fn addr))
   (let ((base (if (= idx 2) 256 0))
         (a (logand addr #xFF)))
     (declare (type u32 base a))
     (cond
       ((= fn 0)
-       (case a
-         (#x00 #x23) ; CCCR v2.0 / SDIO v2.0
-         (#x03 (aref *sdio-cccr* (+ base #x02))) ; I/O Ready mirrors I/O Enable
-         (#x08 #x17) ; Card Capability (SMB/LSC/etc., UNVERIFIED)
-         (t (aref *sdio-cccr* (+ base a)))))
+       (cond
+         ((< addr #x100)
+          (case a
+            (#x00 #x23) ; CCCR v2.0 / SDIO v2.0
+            (#x03 (aref *sdio-cccr* (+ base #x02))) ; I/O Ready mirrors I/O Enable
+            (#x08 #x17) ; Card Capability (SMB/LSC/etc., UNVERIFIED)
+            (t (aref *sdio-cccr* (+ base a)))))
+         ((< addr #x200)
+          ;; Function 1 Basic Registers (FBR1 #x100..#x1FF, e.g. #x110/#x111 FN1 block size)
+          (aref *sdio-fbr1* (+ base a)))
+         (t 0)))
       ((= fn 1)
        (aref *sdio-fn1* (+ base a)))
       (t 0))))
 
 (defun sdio-reg-write (idx fn addr val)
-  "Write SDIO Function 0 (CCCR) or Function 1 host register on controller IDX."
+  "Write SDIO Function 0 (CCCR #x00..#xFF, FBR1 #x100..#x1FF) or Function 1 host register on controller IDX."
   (declare (type u8 idx val) (type u32 fn addr))
   (let ((base (if (= idx 2) 256 0))
         (a (logand addr #xFF)))
@@ -570,21 +578,28 @@
     (cond
       ((= fn 0)
        (cond
-         ((or (= a #x00) (= a #x03) (= a #x05) (= a #x08)) nil)
-         ((and (= a #x06) (logbitp 3 val))
-          ;; CCCR I/O Abort RES bit resets Function 0/1 register windows and SDIO IRQ state
-          (dotimes (i 256)
-            (setf (aref *sdio-cccr* (+ base i)) 0
-                  (aref *sdio-fn1* (+ base i)) 0))
-          (setf (aref *tmio-sdio-stat* idx) 0)
-          (tmio-update-irq idx))
-         ((= a #x04)
-          (setf (aref *sdio-cccr* (+ base a)) val)
-          (when (and (= (logand val #x03) #x03)
-                     (logbitp 1 (aref *sdio-cccr* (+ base #x05))))
-            (setf (aref *tmio-sdio-stat* idx) (logior (aref *tmio-sdio-stat* idx) #x0001))
-            (tmio-update-irq idx)))
-         (t (setf (aref *sdio-cccr* (+ base a)) val))))
+         ((< addr #x100)
+          (cond
+            ((or (= a #x00) (= a #x03) (= a #x05) (= a #x08)) nil)
+            ((and (= a #x06) (logbitp 3 val))
+             ;; CCCR I/O Abort RES bit resets Function 0/FBR1/1 register windows and SDIO IRQ state
+             (dotimes (i 256)
+               (setf (aref *sdio-cccr* (+ base i)) 0
+                     (aref *sdio-fbr1* (+ base i)) 0
+                     (aref *sdio-fn1* (+ base i)) 0))
+             (setf (aref *tmio-sdio-stat* idx) 0)
+             (tmio-update-irq idx))
+            ((= a #x04)
+             (setf (aref *sdio-cccr* (+ base a)) val)
+             (when (and (= (logand val #x03) #x03)
+                        (logbitp 1 (aref *sdio-cccr* (+ base #x05))))
+               (setf (aref *tmio-sdio-stat* idx) (logior (aref *tmio-sdio-stat* idx) #x0001))
+               (tmio-update-irq idx)))
+            (t (setf (aref *sdio-cccr* (+ base a)) val))))
+         ((< addr #x200)
+          ;; FBR1 #x100 is read-only interface code; other FBR1 bytes (e.g. #x110/#x111 block size) are writable.
+          (when (/= a #x00)
+            (setf (aref *sdio-fbr1* (+ base a)) val)))))
       ((= fn 1)
        (setf (aref *sdio-fn1* (+ base a)) val))))
   nil)
