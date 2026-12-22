@@ -1,0 +1,6 @@
+pse-exc: cnt 1 srr0 80003118 srr1 0008A030 hid2 A0000000
+gqr-psq: u8-madd 1A560000 s16-sub FFEE0012 s16-merge01 00340012
+mem-sync: m1 B119D00E m2 1/80003118/0008A030/1A560000/FFEE0012/00340012/B119D00E
+unmapped: 0 io-unknown: 0
+hle-batch119: done
+[exit 0]
