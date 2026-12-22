@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok SVC counts and EC (sd1=1, dfll=1, mipi=1, arb=1, EC=#x15, ret=0,0,0,0)
+ok SDMMC1 caps, version, DLL/AUTO cal self-clear & CMD0 timeout
+ok DFLL defaults, closed loop, OUTPUT_FORCE/MIN I2C_STS & FREQ_REQ
+ok MIPI_CAL RO STATUS, STARTCAL self-clear -> CAL_DONE & DSIA cfg
+ok ARB_SEMA W1S/W1C/RO & IPATCH 12-slot mask/regs
+ok IPATCH live halfword patching on soc-irom-read32
+ok GIC ISPENDR1 reflects SPI 14 (SDMMC1=1)
+ok TPIDRRO_EL0 preserved in EL0
+ok zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_soc_sd1_dfll_mipi: all passed
+[exit 0]
