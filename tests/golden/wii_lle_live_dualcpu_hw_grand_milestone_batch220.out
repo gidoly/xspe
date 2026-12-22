@@ -1,0 +1,10 @@
+boot-regs: ver 00000021 srnprot FFFFFFFF compat 00000001 ahb-pre 00000000 ahb-post FFFFFFFF
+sram-alias: lo 5352414D hi 414C5431 boot0 00001000
+dual-ipc: halted-pre 1 r1 A5A50001 done1 1 r2 A5A50002 done2 1 receipt B0070220 verify 600D0220
+payload-sha: w0 B0070220 w15 B007022F sha-ok 1 h0 390C0008 nand 40000002 aes 40000004 sha 40000008
+sdhc0: caps 010032B2 clk 000E0103 int 00000003 irq 40000080 w0 53443137 w15 53443146
+usb: ehci-ver 01000010 ehci-hcs 00001114 ohci-rev 00000010 ohci-rha 00000002
+di-gpio: cvr 00000000 sr 00000018 di-irq 40000004 out 0000005A dir 000000FF in 0000035A
+mmu-irqs: va 20004000 sctlr-m 1 sctlr-v 1 faults-mmu 0 armirq 00000000 ppcirq 0000000E
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
