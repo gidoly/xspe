@@ -90,31 +90,38 @@
 ;; LDR, LDRB, LDRH, LDRSB, LDRSH (immediate, register; [instrs32]
 ;; LDR_i_OpA ... LDRSH_r_Op_A) and the unprivileged forms: data, then the
 ;; write-back, then Rt (LoadWritePC for a word into the pc)
-(defmacro load-op (size signed tt n offset add index wback)
-  (let ((addr (gensym "ADDR")) (oa (gensym "OA")) (data (gensym "DATA")))
+(defmacro load-op (size signed tt n offset add index wback &environment env)
+  (let* ((addr (gensym "ADDR")) (oa (gensym "OA")) (data (gensym "DATA"))
+         (commit (if (= size 4)
+                     `(if (and (= ,tt 15) (/= (logand ,addr 3) 0))
+                          (raise :unpredictable)
+                          (progn
+                            (when ,wback (set-r ,n ,oa))
+                            (if (= ,tt 15) (load-write-pc ,data) (set-r ,tt ,data))))
+                     `(progn
+                        (when ,wback (set-r ,n ,oa))
+                        (set-r ,tt ,data))))
+         (guarded (if (and (build-has :a32-bus) (a32-has-in env :cp15))
+                      `(when (= (arm-exc cpu) 0) ,commit)
+                      commit)))
     `(with-address (,addr ,oa) (,n ,offset ,add ,index)
       (single-aligned (,size ,addr)
        (let ((,data (load-value ,size ,addr ,signed)))
-         ,(if (= size 4)
-              `(if (and (= ,tt 15) (/= (logand ,addr 3) 0))
-                   (raise :unpredictable)
-                   (progn
-                     (when ,wback (set-r ,n ,oa))
-                     (if (= ,tt 15) (load-write-pc ,data) (set-r ,tt ,data))))
-              `(progn
-                 (when ,wback (set-r ,n ,oa))
-                 (set-r ,tt ,data))))))))
+         ,guarded)))))
 
 ;; the literal forms ([instrs32] LDR_l_Op_A ...): from Align(PC, 4)
 ;; plus or minus the offset, with no write-back
 (defmacro load-literal-op (size signed tt add imm32 &environment env)
   (let* ((addr (gensym "ADDR")) (data (gensym "DATA"))
          (pc `(wrap 32 (if ,add (+ (pc-align4) ,imm32) (- (pc-align4) ,imm32))))
-         (write (if (= size 4)
-                    `(if (and (= ,tt 15) (/= (logand ,addr 3) 0))
-                         (raise :unpredictable)
-                         (if (= ,tt 15) (load-write-pc ,data) (set-r ,tt ,data)))
-                    `(set-r ,tt ,data))))
+         (raw-write (if (= size 4)
+                        `(if (and (= ,tt 15) (/= (logand ,addr 3) 0))
+                             (raise :unpredictable)
+                             (if (= ,tt 15) (load-write-pc ,data) (set-r ,tt ,data)))
+                        `(set-r ,tt ,data)))
+         (write (if (and (build-has :a32-bus) (a32-has-in env :cp15))
+                    `(when (= (arm-exc cpu) 0) ,raw-write)
+                    raw-write)))
     (if (and (v6-align-p env) (> size 1))
         `(let ((,addr ,pc))
            (single-aligned (,size ,addr)
@@ -125,11 +132,14 @@
 ;; unprivileged forms: Rt (the pc's PCStoreValue, R15) at the address,
 ;; then the write-back
 (defmacro store-op (size tt n offset add index wback &environment env)
-  (let ((addr (gensym "ADDR")) (oa (gensym "OA")))
+  (let* ((addr (gensym "ADDR")) (oa (gensym "OA"))
+         (wb (if (and (build-has :a32-bus) (a32-has-in env :cp15))
+                 `(when (and ,wback (= (arm-exc cpu) 0)) (set-r ,n ,oa))
+                 `(when ,wback (set-r ,n ,oa)))))
     `(with-address (,addr ,oa) (,n ,offset ,add ,index)
        ,@(single-aligned-forms env size addr
            `((set-mem ,(* 8 size) (store-address ,size ,addr) ,(if (= size 4) `(store-r ,tt) `(logand (r ,tt) ,(ones (* 8 size)))))
-             (when ,wback (set-r ,n ,oa)))))))
+             ,wb)))))
 
 ;; LDRD ([instrs32] LDRD_i_Op_A, LDRD_r_Op_A): Rt from the address, Rt2
 ;; from the next word, then the write-back; MemA: word-aligned. A32's Rt2

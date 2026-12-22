@@ -16,7 +16,7 @@
     #:a32-uncond-execute #:a32-uncond-decode
     #:arm-step #:arm-run #:it-advance #:arm-step-of #:arm-handle-exception #:define-arm-swi-hooks
     ;; the privileged state of a model with :privileged (mode.lisp)
-    #:arm-bank #:arm-spsr #:arm-irq-line #:arm-fiq-line #:arm-vbase #:arm-halted
+    #:arm-bank #:arm-spsr #:arm-irq-line #:arm-fiq-line #:arm-vbase #:arm-halted #:arm-fetching #:arm-fpexc
     ;; CP15 of a model with :cp15 (cp15.lisp)
     #:arm-cp15 #:arm-cp15-written #:arm-cp15-read #:arm-cp15-write #:arm-tcm-base #:arm-tcm-size
     #:+cp15-control+ #:+cp15-dcacheable+ #:+cp15-icacheable+ #:+cp15-bufferable+ #:+cp15-dap+

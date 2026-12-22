@@ -32,13 +32,14 @@
 
 ;; --- u8 flags ---
 ;; *bus-master* encoding: 0=ARM11 Core 0, 1=ARM11 Core 1, 2=ARM9, 3=ARM11 Core 2 (N3DS), 4=ARM11 Core 3 (N3DS).
-(declaim (type u8 *bus-master* *arm11-1-awake* *arm11-2-awake* *arm11-3-awake* *lle-stop* *lle-fault*))
+(declaim (type u8 *bus-master* *arm11-1-awake* *arm11-2-awake* *arm11-3-awake* *lle-stop* *lle-fault* *lle-cpu-bus*))
 (defparameter *bus-master*    0)
 (defparameter *arm11-1-awake* 0)
 (defparameter *arm11-2-awake* 0)
 (defparameter *arm11-3-awake* 0)
 (defparameter *lle-stop*      0)
 (defparameter *lle-fault*     0)
+(defparameter *lle-cpu-bus*   0)
 
 (defun arm11-core-index ()
   "Map *BUS-MASTER* (0, 1, 3, 4) to ARM11 MPCore CPU index (0..3)."

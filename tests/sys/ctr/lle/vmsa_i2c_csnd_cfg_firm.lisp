@@ -75,10 +75,10 @@
     (check-eq 14 (aref (arm-cp15 *arm11-0*) +cp15-dfsr+) #x00000047)
     (check-eq 15 (aref (arm-cp15 *arm11-0*) +cp15-far+) #x3040100C)
 
-    ;; 5. Page Domain Fault (domain 5, write)
-    (lle-write32 0 #x30500010 #xCAFEBABE)
+    ;; 5. Page Domain Fault (domain 5, write to mapped L2 page 2; unmapped L2 page 0 is Page Translation #x7 per ARMv6)
+    (lle-write32 0 #x30502010 #xCAFEBABE)
     (check-eq 16 (aref (arm-cp15 *arm11-0*) +cp15-dfsr+) #x0000085B)
-    (check-eq 17 (aref (arm-cp15 *arm11-0*) +cp15-far+) #x30500010)
+    (check-eq 17 (aref (arm-cp15 *arm11-0*) +cp15-far+) #x30502010)
 
     ;; 6. Page Permission Fault (domain 4, priv RO: read ok, write faults)
     (check-eq 18 (lle-read32 0 #x30402020) #xCCDD3344)

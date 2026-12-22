@@ -35,6 +35,11 @@
         (arm-halted *arm11-2*) 0
         (arm-halted *arm11-3*) 0
         (arm-halted *arm9*) 0
+        (arm-fetching *arm11-0*) 0
+        (arm-fetching *arm11-1*) 0
+        (arm-fetching *arm11-2*) 0
+        (arm-fetching *arm11-3*) 0
+        (arm-fetching *arm9*) 0
         (arm-vbase *arm11-0*) 0
         (arm-vbase *arm11-1*) 0
         (arm-vbase *arm11-2*) 0
@@ -54,7 +59,7 @@
         (aref (arm-cp15 *arm9*) +cp15-control+) #x00050000
         (aref (arm-cp15 *arm9*) +cp15-itcm+) #x00000024
         (aref (arm-cp15 *arm9*) +cp15-dtcm+) #xFFF0000A)
-  (setq *bus-master* 0 *arm11-1-awake* 0 *arm11-2-awake* 0 *arm11-3-awake* 0 *lle-stop* 0 *lle-fault* 0
+  (setq *bus-master* 0 *arm11-1-awake* 0 *arm11-2-awake* 0 *arm11-3-awake* 0 *lle-stop* 0 *lle-fault* 0 *lle-cpu-bus* 0
         *lle-insns* 0 *lle-arm9-insns* 0 *lle-dsp-insns* 0
         *cpu-insns* 0 *ticks* 0 *vblanks* 0
         *lle-ticks* 0 *lle-next-vblank* +frame-ticks+
