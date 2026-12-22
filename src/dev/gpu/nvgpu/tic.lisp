@@ -288,8 +288,8 @@
                (gs texture u base-layer) 0
                (gs texture u base-level) base-lvl
                (gs texture u border) (if (and (not buf)
-                                              (= (mxt :tic-bl tic border-size)
-                                                 (mxtv :tic-bl border-size border-sampler-color)))
+                                              (/= (mxt :tic-bl tic border-size)
+                                                  (mxtv :tic-bl border-size border-sampler-color)))
                                          1 0)
                (gs texture u swizzle-r) (mx-tic-swizzle (mxt :tic-bl tic x-source))
                (gs texture u swizzle-g) (mx-tic-swizzle (mxt :tic-bl tic y-source))

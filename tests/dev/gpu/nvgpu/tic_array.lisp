@@ -39,13 +39,14 @@
     (check-eq "2da-layers" (gs texture 1 layers) 4)
     (check-eq "2da-levels" (gs texture 1 levels) 5)
     (check-eq "2da-base-lvl" (gs texture 1 base-level) 2)
-    (check-eq "2da-border" (gs texture 1 border) 1))
+    (check-eq "2da-border" (gs texture 1 border) 0))
 
   ;; CUBEMAP (type=3): layers=6, shadow -> cube-shadow
   (let ((t-cube (mk-tic #x58D24908 0 #x600000 0 (logior (ash 3 23) 15) 15 0 0)))
     (check-eq "cube-ok" (mx-tic-texture gfx 2 t-cube) 1)
     (check-eq "cube-kind" (gs texture 2 kind) (gfx-code texture-kind cube))
     (check-eq "cube-layers" (gs texture 2 layers) 6)
+    (check-eq "cube-border" (gs texture 2 border) 1)
     (mx-tsc-sampler gfx 2 cmp-tsc)
     (check-eq "cube-shadow" (gs texture 2 kind) (gfx-code texture-kind cube-shadow)))
 
