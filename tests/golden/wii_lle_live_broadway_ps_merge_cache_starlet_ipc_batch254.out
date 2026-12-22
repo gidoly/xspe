@@ -1,0 +1,14 @@
+ps-merge00: 41100000:40000000
+ps-merge01: 41100000:40400000
+ps-merge10: C1400000:40000000
+ps-merge11: C1400000:40400000
+ps-sum0: 41400000:40200000
+ps-sum1: BFC00000:41400000
+ps-abs: 3FC00000:40200000
+ps-nabs: BFC00000:C0200000
+ps-neg: 3FC00000:C0200000
+ps-mr: BFC00000:40200000
+cache: flush CAFE0254 inv BEEF0254 digest 410F0254
+ipc: ack A5A50254 reply 16464B00 done 1 verify 600D0254
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
