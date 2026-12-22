@@ -1,0 +1,7 @@
+arm-fiq: start=B1520001 fiq-cnt=1 flag=00000001 r11-tag=F19B0001 ack=B152AC00 arm-done=CAFEBABE
+arm-svc-chk: r8=10004100 r9=10050000 r10=5EC10A10 r11=5EC11B11 r12=5EC12C12
+ppc-exc: total=2 trap=1 trap-srr1=00028030 ill=1 ill-srr1=00088030 sc=1 sc-srr1=00008030 sc-tag=0C00CAFE
+ppc-ipc: ipc=1 msg=10050000 verify=1 ppc-done=B152D00E
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch152: done
+[exit 0]
