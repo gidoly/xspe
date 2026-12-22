@@ -1,0 +1,7 @@
+bt: rst=6/0E0401030C00 bda=12/0E0A010910000100001D1900 bufsz=13/0E0B010510005301400A0000 close=0
+stm: idle=0/0->0/1 dim=0/1 led=0 flash=0 ver=0/0 close=0
+fs: create=0 wr=8 stat=0/8/8 close=0 ren=0 rd=8/DEADBEEF12345678 del=0/0 enoent=FFFFFF96
+di: disr=00000000 dicvr=00000001 dicfg=00000001
+done=B192D00E unk=0 unmap=0
+batch192: done
+[exit 0]
