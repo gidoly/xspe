@@ -1,0 +1,7 @@
+gx-cmpr: i0=FFFF0000 i1=FF0000FF i2=FF9F005F i3=FF5F009F
+gx-rgb5a3: opq=FF8484FF rgb=FFFF8844 a=FF929292
+gx-tev: add_h_x2=FF40C0FF sub_h_d2=FF000024 add_x4=FF000080
+gx-logicop: base=FFAA5500 xor=FFA55AF0 inv=FF5AA50F and=FF0AA00F
+done=B202D00E unk=0 unmap=0
+batch202: done
+[exit 0]
