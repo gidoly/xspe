@@ -549,3 +549,303 @@
             (aref (pdk-unit-bindless m) u) (if (< u nunits) (progs-unit-bindless i u) 0)))
     (progs-disk-save key-lo key-hi (progs-mask i) (progs-extra i) (progs-corner i)
                      nunits (pdk-units m) (pdk-unit-bindless m) payload payload-len)))
+
+;;;; Backend-neutral async shader/PSO compile job ring.
+;;;;
+;;;; Fixed-size, zero-allocation FIFO ring with 128-bit (key-lo, key-hi) + stage
+;;;; deduplication so duplicate cold draw requests do not enqueue redundant
+;;;; compiles. When *PROGS-ASYNC-ENABLED* is 0 (deterministic mode default),
+;;;; PROGS-ASYNC-ENQUEUE records a sync bypass and returns +PROGS-ASYNC-CAP+
+;;;; so callers compile synchronously and stay byte-identical.
+
+(defmacro +progs-async-cap+ () 256)
+(defmacro +progs-async-mask+ () 255)
+(defmacro +progs-async-ht-cap+ () 512)
+(defmacro +progs-async-ht-mask+ () 511)
+
+(defmacro +progs-async-state-idle+ () 0)
+(defmacro +progs-async-state-queued+ () 1)
+(defmacro +progs-async-state-compiling+ () 2)
+(defmacro +progs-async-state-ready+ () 3)
+(defmacro +progs-async-state-failed+ () 4)
+
+(defstruct (progs-async (:conc-name paq-))
+  (key-lo (make-array 256 :element-type 'u64 :initial-element 0) :type (simple-array u64 (256)))
+  (key-hi (make-array 256 :element-type 'u64 :initial-element 0) :type (simple-array u64 (256)))
+  (stage (make-array 256 :element-type 'u8 :initial-element 0) :type (simple-array u8 (256)))
+  (state (make-array 256 :element-type 'u8 :initial-element 0) :type (simple-array u8 (256)))
+  (handle (make-array 256 :element-type 'u64 :initial-element 0) :type (simple-array u64 (256)))
+  (error-code (make-array 256 :element-type 'u32 :initial-element 0) :type (simple-array u32 (256)))
+  (ht (make-array 512 :element-type 'u32 :initial-element 256) :type (simple-array u32 (512)))
+  (write 0 :type u32)
+  (read 0 :type u32)
+  (queued-count 0 :type u32)
+  (compiling-count 0 :type u32)
+  (enqueued 0 :type u32)
+  (dedup-hits 0 :type u32)
+  (completed 0 :type u32)
+  (failed 0 :type u32)
+  (evicted 0 :type u32)
+  (full 0 :type u32)
+  (sync-bypasses 0 :type u32))
+
+(declaim (type progs-async *progs-async*) (type u32 *progs-async-enabled*))
+(defparameter *progs-async* (make-progs-async))
+(defparameter *progs-async-enabled* 0)    ; 0: deterministic synchronous fallback, non-zero: async enqueue enabled
+
+(defun progs-async-hash-bucket (key-lo key-hi stage)
+  "0..511 open-addressed hash bucket for (KEY-LO, KEY-HI, STAGE)."
+  (declare (type u64 key-lo key-hi) (type u8 stage))
+  (let ((h (progs-disk-mix64 (progs-disk-mix64 key-lo key-hi) stage)))
+    (declare (type u64 h))
+    (logand (ash h -32) (+progs-async-ht-mask+))))
+
+(defun progs-async-ht-insert (q slot key-lo key-hi stage)
+  (declare (type progs-async q) (type u32 slot) (type u64 key-lo key-hi) (type u8 stage))
+  (let ((ht (paq-ht q))
+        (b (progs-async-hash-bucket key-lo key-hi stage)))
+    (declare (type u32 b))
+    (dotimes (step (+progs-async-ht-cap+))
+      (declare (ignore step))
+      (let ((cur (aref ht b)))
+        (declare (type u32 cur))
+        (when (or (= cur (+progs-async-cap+)) (= cur slot))
+          (setf (aref ht b) slot)
+          (return-from progs-async-ht-insert nil)))
+      (setq b (logand (+ b 1) (+progs-async-ht-mask+)))))
+  nil)
+
+(defun progs-async-ht-remove (q slot key-lo key-hi stage)
+  "Remove SLOT from paq-ht using backward-shift deletion so no tombstones accumulate."
+  (declare (type progs-async q) (type u32 slot) (type u64 key-lo key-hi) (type u8 stage))
+  (let ((ht (paq-ht q))
+        (b (progs-async-hash-bucket key-lo key-hi stage))
+        (hole (+progs-async-ht-cap+)))
+    (declare (type u32 b hole))
+    (dotimes (step (+progs-async-ht-cap+))
+      (declare (ignore step))
+      (let ((cur (aref ht b)))
+        (declare (type u32 cur))
+        (when (= cur (+progs-async-cap+)) (return-from progs-async-ht-remove nil))
+        (when (= cur slot) (setq hole b) (return)))
+      (setq b (logand (+ b 1) (+progs-async-ht-mask+))))
+    (when (< hole (+progs-async-ht-cap+))
+      (setf (aref ht hole) (+progs-async-cap+))
+      (let ((cur-b (logand (+ hole 1) (+progs-async-ht-mask+))))
+        (declare (type u32 cur-b))
+        (dotimes (step (+progs-async-ht-cap+))
+          (declare (ignore step))
+          (let ((e (aref ht cur-b)))
+            (declare (type u32 e))
+            (when (= e (+progs-async-cap+)) (return))
+            (let* ((home (progs-async-hash-bucket (aref (paq-key-lo q) e)
+                                                  (aref (paq-key-hi q) e)
+                                                  (aref (paq-stage q) e)))
+                   (dist-cur (logand (- cur-b home) (+progs-async-ht-mask+)))
+                   (dist-hole (logand (- hole home) (+progs-async-ht-mask+))))
+              (declare (type u32 home dist-cur dist-hole))
+              (when (< dist-hole dist-cur)
+                (setf (aref ht hole) e
+                      (aref ht cur-b) (+progs-async-cap+)
+                      hole cur-b))))
+          (setq cur-b (logand (+ cur-b 1) (+progs-async-ht-mask+)))))))
+  nil)
+
+(defun progs-async-reset ()
+  "Clear all async shader/PSO compile ring entries, lookup table, cursors, and counters."
+  (let ((q *progs-async*))
+    (dotimes (i (+progs-async-cap+))
+      (setf (aref (paq-key-lo q) i) 0
+            (aref (paq-key-hi q) i) 0
+            (aref (paq-stage q) i) 0
+            (aref (paq-state q) i) (+progs-async-state-idle+)
+            (aref (paq-handle q) i) 0
+            (aref (paq-error-code q) i) 0))
+    (dotimes (b (+progs-async-ht-cap+))
+      (setf (aref (paq-ht q) b) (+progs-async-cap+)))
+    (setf (paq-write q) 0
+          (paq-read q) 0
+          (paq-queued-count q) 0
+          (paq-compiling-count q) 0
+          (paq-enqueued q) 0
+          (paq-dedup-hits q) 0
+          (paq-completed q) 0
+          (paq-failed q) 0
+          (paq-evicted q) 0
+          (paq-full q) 0
+          (paq-sync-bypasses q) 0))
+  nil)
+
+(defun progs-async-find (key-lo key-hi stage)
+  "Look up (KEY-LO, KEY-HI, STAGE) -> slot index 0..255, or +PROGS-ASYNC-CAP+ if absent."
+  (declare (type u64 key-lo key-hi) (type u8 stage))
+  (let* ((q *progs-async*)
+         (ht (paq-ht q))
+         (b (progs-async-hash-bucket key-lo key-hi stage)))
+    (declare (type u32 b))
+    (dotimes (step (+progs-async-ht-cap+) (+progs-async-cap+))
+      (declare (ignore step))
+      (let ((slot (aref ht b)))
+        (declare (type u32 slot))
+        (when (= slot (+progs-async-cap+))
+          (return-from progs-async-find (+progs-async-cap+)))
+        (when (and (= (aref (paq-key-lo q) slot) key-lo)
+                   (= (aref (paq-key-hi q) slot) key-hi)
+                   (= (aref (paq-stage q) slot) stage))
+          (return-from progs-async-find slot)))
+      (setq b (logand (+ b 1) (+progs-async-ht-mask+))))))
+
+(defun progs-async-enqueue (key-lo key-hi stage)
+  "Enqueue a cold shader/PSO compile job for (KEY-LO, KEY-HI, STAGE) -> slot index 0..255.
+   Returns an existing slot index on duplicate key (dedup), or +PROGS-ASYNC-CAP+ when
+   *PROGS-ASYNC-ENABLED* is 0 (deterministic synchronous fallback) or all slots are active."
+  (declare (type u64 key-lo key-hi) (type u8 stage))
+  (let ((q *progs-async*))
+    (when (= *progs-async-enabled* 0)
+      (setf (paq-sync-bypasses q) (+ (paq-sync-bypasses q) 1))
+      (return-from progs-async-enqueue (+progs-async-cap+)))
+    (let ((existing (progs-async-find key-lo key-hi stage)))
+      (declare (type u32 existing))
+      (when (< existing (+progs-async-cap+))
+        (setf (paq-dedup-hits q) (+ (paq-dedup-hits q) 1))
+        (return-from progs-async-enqueue existing)))
+    (let ((slot (+progs-async-cap+))
+          (reclaim (+progs-async-cap+))
+          (cur (paq-write q)))
+      (declare (type u32 slot reclaim cur))
+      (dotimes (step (+progs-async-cap+))
+        (declare (ignore step))
+        (let ((st (aref (paq-state q) cur)))
+          (declare (type u8 st))
+          (when (= st (+progs-async-state-idle+))
+            (setq slot cur)
+            (return))
+          (when (and (= reclaim (+progs-async-cap+))
+                     (or (= st (+progs-async-state-ready+))
+                         (= st (+progs-async-state-failed+))))
+            (setq reclaim cur)))
+        (setq cur (logand (+ cur 1) (+progs-async-mask+))))
+      (when (= slot (+progs-async-cap+))
+        (when (= reclaim (+progs-async-cap+))
+          (setf (paq-full q) (+ (paq-full q) 1))
+          (return-from progs-async-enqueue (+progs-async-cap+)))
+        (setq slot reclaim)
+        (progs-async-ht-remove q slot
+                               (aref (paq-key-lo q) slot)
+                               (aref (paq-key-hi q) slot)
+                               (aref (paq-stage q) slot))
+        (setf (paq-evicted q) (+ (paq-evicted q) 1)))
+      (setf (aref (paq-key-lo q) slot) key-lo
+            (aref (paq-key-hi q) slot) key-hi
+            (aref (paq-stage q) slot) stage
+            (aref (paq-state q) slot) (+progs-async-state-queued+)
+            (aref (paq-handle q) slot) 0
+            (aref (paq-error-code q) slot) 0)
+      (progs-async-ht-insert q slot key-lo key-hi stage)
+      (setf (paq-write q) (logand (+ slot 1) (+progs-async-mask+))
+            (paq-queued-count q) (+ (paq-queued-count q) 1)
+            (paq-enqueued q) (+ (paq-enqueued q) 1))
+      slot)))
+
+(defun progs-async-poll (key-lo key-hi stage)
+  "Return the current state constant (+PROGS-ASYNC-STATE-*+) for (KEY-LO, KEY-HI, STAGE)."
+  (declare (type u64 key-lo key-hi) (type u8 stage))
+  (let ((slot (progs-async-find key-lo key-hi stage)))
+    (declare (type u32 slot))
+    (if (< slot (+progs-async-cap+))
+        (aref (paq-state *progs-async*) slot)
+        (+progs-async-state-idle+))))
+
+(defun progs-async-state (slot)
+  (declare (type u32 slot))
+  (if (< slot (+progs-async-cap+))
+      (aref (paq-state *progs-async*) slot)
+      (+progs-async-state-idle+)))
+
+(defun progs-async-handle (slot)
+  (declare (type u32 slot))
+  (if (< slot (+progs-async-cap+))
+      (aref (paq-handle *progs-async*) slot)
+      0))
+
+(defun progs-async-error (slot)
+  (declare (type u32 slot))
+  (if (< slot (+progs-async-cap+))
+      (aref (paq-error-code *progs-async*) slot)
+      0))
+
+(defun progs-async-take-next ()
+  "Claim the oldest queued compile job, transitioning it to compiling -> slot index, or +PROGS-ASYNC-CAP+."
+  (let ((q *progs-async*))
+    (when (= (paq-queued-count q) 0)
+      (return-from progs-async-take-next (+progs-async-cap+)))
+    (let ((cur (paq-read q)))
+      (declare (type u32 cur))
+      (dotimes (step (+progs-async-cap+) (+progs-async-cap+))
+        (declare (ignore step))
+        (when (= (aref (paq-state q) cur) (+progs-async-state-queued+))
+          (setf (aref (paq-state q) cur) (+progs-async-state-compiling+)
+                (paq-queued-count q) (- (paq-queued-count q) 1)
+                (paq-compiling-count q) (+ (paq-compiling-count q) 1)
+                (paq-read q) (logand (+ cur 1) (+progs-async-mask+)))
+          (return-from progs-async-take-next cur))
+        (setq cur (logand (+ cur 1) (+progs-async-mask+)))))))
+
+(defun progs-async-complete (slot handle)
+  "Mark queued/compiling SLOT as ready with compiled HANDLE -> 1 on transition, else 0."
+  (declare (type u32 slot) (type u64 handle))
+  (when (>= slot (+progs-async-cap+))
+    (return-from progs-async-complete 0))
+  (let* ((q *progs-async*)
+         (st (aref (paq-state q) slot)))
+    (declare (type u8 st))
+    (cond
+      ((= st (+progs-async-state-compiling+))
+       (setf (paq-compiling-count q) (- (paq-compiling-count q) 1)))
+      ((= st (+progs-async-state-queued+))
+       (setf (paq-queued-count q) (- (paq-queued-count q) 1)))
+      (t (return-from progs-async-complete 0)))
+    (setf (aref (paq-state q) slot) (+progs-async-state-ready+)
+          (aref (paq-handle q) slot) handle
+          (aref (paq-error-code q) slot) 0
+          (paq-completed q) (+ (paq-completed q) 1))
+    1))
+
+(defun progs-async-fail (slot error-code)
+  "Mark queued/compiling SLOT as failed with ERROR-CODE -> 1 on transition, else 0."
+  (declare (type u32 slot error-code))
+  (when (>= slot (+progs-async-cap+))
+    (return-from progs-async-fail 0))
+  (let* ((q *progs-async*)
+         (st (aref (paq-state q) slot)))
+    (declare (type u8 st))
+    (cond
+      ((= st (+progs-async-state-compiling+))
+       (setf (paq-compiling-count q) (- (paq-compiling-count q) 1)))
+      ((= st (+progs-async-state-queued+))
+       (setf (paq-queued-count q) (- (paq-queued-count q) 1)))
+      (t (return-from progs-async-fail 0)))
+    (setf (aref (paq-state q) slot) (+progs-async-state-failed+)
+          (aref (paq-handle q) slot) 0
+          (aref (paq-error-code q) slot) error-code
+          (paq-failed q) (+ (paq-failed q) 1))
+    1))
+
+(defun progs-async-pending-count ()
+  "Total jobs currently queued or compiling."
+  (let ((q *progs-async*))
+    (+ (paq-queued-count q) (paq-compiling-count q))))
+
+(defun progs-async-stats ()
+  "Log summary counters for the async shader/PSO compile queue."
+  (let ((q *progs-async*))
+    (host-write-string "present: progs-async enqueued ") (host-write-udec (paq-enqueued q))
+    (host-write-string ", dedup ") (host-write-udec (paq-dedup-hits q))
+    (host-write-string ", completed ") (host-write-udec (paq-completed q))
+    (host-write-string ", failed ") (host-write-udec (paq-failed q))
+    (host-write-string ", pending ") (host-write-udec (progs-async-pending-count))
+    (host-write-string ", evicted ") (host-write-udec (paq-evicted q))
+    (host-write-string ", full ") (host-write-udec (paq-full q))
+    (host-write-string ", sync-bypass ") (host-write-udec (paq-sync-bypasses q))
+    (host-newline))
+  nil)

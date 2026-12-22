@@ -94,6 +94,17 @@
     #:progs-disk-reset #:progs-disk-key-lo #:progs-disk-key-hi
     #:progs-disk-pack #:progs-disk-unpack #:progs-disk-load #:progs-disk-save
     #:progs-disk-apply-meta #:progs-disk-save-entry
+    #:+progs-async-cap+ #:+progs-async-mask+
+    #:+progs-async-state-idle+ #:+progs-async-state-queued+ #:+progs-async-state-compiling+
+    #:+progs-async-state-ready+ #:+progs-async-state-failed+
+    #:*progs-async* #:*progs-async-enabled*
+    #:progs-async #:make-progs-async
+    #:paq-enqueued #:paq-dedup-hits #:paq-completed #:paq-failed
+    #:paq-evicted #:paq-full #:paq-sync-bypasses
+    #:progs-async-reset #:progs-async-find #:progs-async-enqueue #:progs-async-poll
+    #:progs-async-state #:progs-async-handle #:progs-async-error
+    #:progs-async-take-next #:progs-async-complete #:progs-async-fail
+    #:progs-async-pending-count #:progs-async-stats
     ;; a pair's caches (paircache.lisp)
     #:pair-cache #:make-pair-cache #:pair-cache-open #:pair-cache-close #:pair-module-find #:pair-module-store
     #:pair-module-at #:define-pair-module #:pair-sampler #:pair-sampler-key #:pair-cs-pipeline
