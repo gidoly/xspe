@@ -1015,8 +1015,10 @@
 (defun ios-handle-di-ioctlv (ioctl in-cnt out-cnt vec-pa)
   "IOS_IOCTLV handler for /dev/di (DVDLowOpenPartition)"
   (declare (type u32 ioctl in-cnt out-cnt vec-pa))
-  (if (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0)))
-      +ipc-einval+
+  (if (or (> in-cnt 32)
+          (> out-cnt 32)
+          (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0))))
+      #x80                              ; DI::BadArgument (128)
       (if (and (= ioctl #x8B) (> in-cnt 0))  ; DVDLowOpenPartition
           (let* ((in0-pa (gc-read32 vec-pa))
                  (in0-len (gc-read32 (+ vec-pa 4)))

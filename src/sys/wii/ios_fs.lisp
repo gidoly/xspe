@@ -15,7 +15,8 @@
 ;; Shared IOS IPC status codes (signed 32-bit values in u32)
 (defconstant +ipc-ok+ 0)
 (defconstant +ipc-enoent+ #xFFFFFFFA)   ; -6
-(defconstant +ipc-einval+ #xFFFFFC07)   ; -1017
+(defconstant +ipc-einval+ #xFFFFFC07)   ; -1017 (ES_EINVAL, for /dev/es)
+(defconstant +ios-einval+ #xFFFFFFFC)   ; -4 (general IPC_EINVAL)
 (defconstant +ipc-pending+ #x80000001)  ; internal sentinel: deferred reply (no Y1 yet)
 
 ;; ISFS (/dev/fs) status codes (signed 32-bit values in u32)
@@ -696,10 +697,14 @@
   "handle IOS_Ioctlv on /dev/fs (#x04 READDIR, #x0C GETUSAGE)"
   (declare (type u32 ioctl in-cnt out-cnt vec-pa))
   (cond
-    ((and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0)))
+    ;; > 32 vector cap is an internal emulator guard (largest seen in libogc is 7).
+    ((or (> in-cnt 32)
+         (> out-cnt 32)
+         (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0))))
      +fs-einval+)
     ((= ioctl #x04)                     ; ISFS_READDIR
-     (if (or (< in-cnt 1) (< out-cnt 1))
+     (if (not (or (and (= in-cnt 1) (= out-cnt 1))
+                  (and (= in-cnt 2) (= out-cnt 2))))
          +fs-einval+
          (let ((dir-pa (ipc-vec-ptr vec-pa 0)))
            (declare (type u32 dir-pa))
@@ -713,8 +718,8 @@
                      (if (and (= in-cnt 1) (= out-cnt 1))
                          ;; Count-only form
                          (let ((cnt 0)
-                               (cnt-pa (ipc-vec-ptr vec-pa 1))
-                               (cnt-len (ipc-vec-len vec-pa 1)))
+                               (cnt-pa (ipc-vec-ptr vec-pa in-cnt))
+                               (cnt-len (ipc-vec-len vec-pa in-cnt)))
                            (declare (type u32 cnt cnt-pa cnt-len))
                            (if (or (= cnt-pa 0) (< cnt-len 4))
                                +fs-einval+
@@ -726,17 +731,17 @@
                                  (gc-write32 cnt-pa cnt)
                                  0)))
                          ;; Full list form: in0=path, in1=max_cnt, out0=names_buf, out1=cnt
-                         (if (and (>= in-cnt 2) (>= out-cnt 2))
+                         (if (and (= in-cnt 2) (= out-cnt 2))
                              (let ((max-pa (ipc-vec-ptr vec-pa 1))
                                    (max-len (ipc-vec-len vec-pa 1)))
                                (declare (type u32 max-pa max-len))
                                (if (or (= max-pa 0) (< max-len 4))
                                    +fs-einval+
                                    (let ((max-cnt (gc-read32 max-pa))
-                                         (buf-pa (ipc-vec-ptr vec-pa 2))
-                                         (buf-len (ipc-vec-len vec-pa 2))
-                                         (cnt-pa (ipc-vec-ptr vec-pa 3))
-                                         (cnt-len (ipc-vec-len vec-pa 3))
+                                         (buf-pa (ipc-vec-ptr vec-pa in-cnt))
+                                         (buf-len (ipc-vec-len vec-pa in-cnt))
+                                         (cnt-pa (ipc-vec-ptr vec-pa (+ in-cnt 1)))
+                                         (cnt-len (ipc-vec-len vec-pa (+ in-cnt 1)))
                                          (name-off (if (= dir-len 1) 1 (+ dir-len 1)))
                                          (wpos 0)
                                          (cnt 0))
@@ -763,7 +768,7 @@
                                            0)))))
                              +fs-einval+))))))))
     ((= ioctl #x0C)                     ; ISFS_GETUSAGE
-     (if (or (< in-cnt 1) (< out-cnt 2))
+     (if (or (/= in-cnt 1) (/= out-cnt 2))
          +fs-einval+
          (let ((dir-pa (ipc-vec-ptr vec-pa 0)))
            (declare (type u32 dir-pa))
@@ -775,10 +780,10 @@
                  (if (= slot #xFFFFFFFF)
                      +fs-enoent+
                      (let ((blocks 0) (inodes 0)
-                           (blk-pa (ipc-vec-ptr vec-pa 1))
-                           (blk-len (ipc-vec-len vec-pa 1))
-                           (ino-pa (ipc-vec-ptr vec-pa 2))
-                           (ino-len (ipc-vec-len vec-pa 2)))
+                           (blk-pa (ipc-vec-ptr vec-pa in-cnt))
+                           (blk-len (ipc-vec-len vec-pa in-cnt))
+                           (ino-pa (ipc-vec-ptr vec-pa (+ in-cnt 1)))
+                           (ino-len (ipc-vec-len vec-pa (+ in-cnt 1))))
                        (declare (type u32 blocks inodes blk-pa blk-len ino-pa ino-len))
                        (if (or (= blk-pa 0) (< blk-len 4) (= ino-pa 0) (< ino-len 4))
                            +fs-einval+

@@ -1,5 +1,5 @@
 so-b2: st 0 hid 0/0 err 0 bad FFFFFFE4/FFFFFFE4/FFFFFC07 bind 0 sn 0/1234 pn FFFFFFC8 cl 0
 usb-b2: ver FFFFFC07/FFFFFC07/0/00050001 dp 0/0 hv FFFFFC07/0/00050001 can 0 onull FFFFFC07
-bt-b2: bad FFFFFC07/FFFFFC07/FFFFFC07/FFFFFC07/FFFFFC07 rst 3 evt 6/0E cl 0
+bt-b2: bad FFFFFFFC/FFFFFFFC/FFFFFFFC/FFFFFFFC/FFFFFFFC rst 3 evt 6/0E cl 0
 hle-batch2-s1: unknown 0 unmapped 0
 [exit 0]

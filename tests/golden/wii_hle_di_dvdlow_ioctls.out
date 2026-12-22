@@ -1,4 +1,4 @@
-di-guards: inq FFFFFC07/FFFFFC07 id FFFFFC07 cvr FFFFFC07 bca FFFFFC07/FFFFFC07 cs FFFFFC07 sr FFFFFC07 cr FFFFFC07 vec FFFFFC07
+di-guards: inq FFFFFC07/FFFFFC07 id FFFFFC07 cvr FFFFFC07 bca FFFFFC07/FFFFFC07 cs FFFFFC07 sr FFFFFC07 cr FFFFFC07 vec 00000080
 di-id: inq 1/20080714 id 1/524D4345 cs 1/2 cvr 1 sr 1
 di-part: raw 1/524D4345 op 1/CAFEBABE rd 1/13579BDF clp 1 rd2 2
 di-tail: errs FFFFFC07 err 1/052100 rst 1 stp 1 bca 1/1 cl 0 unknown 0 unmapped 0
