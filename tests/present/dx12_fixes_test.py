@@ -278,6 +278,16 @@ int main(void) {{
         assert run.returncode == 0, f"unit test failed:\n{run.stderr}"
 
 
+def test_host_dx12p_wait_queue_drain() -> None:
+    text = PRESENT_C.read_text(encoding="utf-8")
+    hw = extract_c_func(text, "host_dx12p_wait")
+    assert "ID3D12CommandQueue_Signal(P.queue, P.fence," in hw
+    assert "++P.next_fence_val" in hw
+    assert hw.index("ID3D12CommandQueue_Signal(P.queue, P.fence,") < hw.index("wait_fence_value(wait_val)")
+    assert "!P.recording || s != P.slot" in hw
+    assert hw.index("!P.recording || s != P.slot") < hw.index("drain_retire(s)")
+
+
 def main() -> int:
     test_dx12frame_arena_resets()
     print("ok test_dx12frame_arena_resets")
@@ -291,6 +301,8 @@ def main() -> int:
     print("ok test_gpupresent_sweep_crash_guards")
     test_dx12p_texture_desc_valid_unit()
     print("ok test_dx12p_texture_desc_valid_unit")
+    test_host_dx12p_wait_queue_drain()
+    print("ok test_host_dx12p_wait_queue_drain")
     test_present_c_syntax_check()
     print("ok test_present_c_syntax_check")
     return 0

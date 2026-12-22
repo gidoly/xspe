@@ -2932,11 +2932,17 @@ void CTIL_N(host_dx12p_wait)(void)
 		if (P.slot_fence_val[s] > wait_val) wait_val = P.slot_fence_val[s];
 	for (s = 0; s < DX12P_SWAPCHAIN_BUFFERS; s++)
 		if (P.sc_buf_fence[s] > wait_val) wait_val = P.sc_buf_fence[s];
+	if (P.queue) {
+		uint64_t sig = ++P.next_fence_val;
+		if (SUCCEEDED(ID3D12CommandQueue_Signal(P.queue, P.fence, sig)) && sig > wait_val)
+			wait_val = sig;
+	}
 	if (wait_val > 0)
 		wait_fence_value(wait_val);
 	for (s = 0; s < DX12P_IN_FLIGHT; s++) {
 		P.slot_fence_val[s] = 0;
-		drain_retire(s);
+		if (!P.recording || s != P.slot)
+			drain_retire(s);
 	}
 	for (s = 0; s < DX12P_SWAPCHAIN_BUFFERS; s++)
 		P.sc_buf_fence[s] = 0;

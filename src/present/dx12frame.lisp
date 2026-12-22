@@ -435,7 +435,9 @@
     (maybe-prof-present 0)
     rc))
 
-(defun present-wait () (maybe-prof-wait 1 (host-dx12p-wait)))
+(defun present-wait ()
+  "Drain all in-flight presenter queue work (including swapchain creation and present) while preserving any active recording slot."
+  (maybe-prof-wait 1 (host-dx12p-wait)))
 (defun present-flush (p)
   (declare (type present p))
   (unless (= (pr-cmd p) 0)
