@@ -34,9 +34,16 @@
 
 (defconstant +dsp-err-too-many+ #xC860A7FF)
 
-(declaim (type (simple-array u32 (10)) *dsp-irq*) (type u32 *dsp-sem*))
+(declaim (type (simple-array u32 (10)) *dsp-irq*)
+         (type (simple-array u32 (3)) *dsp-send*)
+         (type u32 *dsp-sem* *dsp-sem-val* *dsp-sem-mask* *dsp-loaded* *dsp-force-hp*))
 (defparameter *dsp-irq* (make-array 10 :element-type 'u32 :initial-element 0)) ; interrupt 0, 1, then the pipes'
+(defparameter *dsp-send* (make-array 3 :element-type 'u32 :initial-element 0))
 (defparameter *dsp-sem* 0)
+(defparameter *dsp-sem-val* 0)
+(defparameter *dsp-sem-mask* #xFFFF)
+(defparameter *dsp-loaded* 0)
+(defparameter *dsp-force-hp* 0)
 
 (defun dsp-interrupt (pipe)
   "the DSP raises pipe PIPE's interrupt: its event signaled"
@@ -46,7 +53,9 @@
 
 (defun dsp-service-reset ()
   (dotimes (k 10) (setf (aref *dsp-irq* k) 0))
-  (setq *dsp-sem* 0 *dsp-state* 0 *dsp-next* 0 *dsp-frames* 0 *dsp-backup* 0 *dsp-queue-full* 0)
+  (dotimes (k 3) (setf (aref *dsp-send* k) 0))
+  (setq *dsp-sem* 0 *dsp-sem-val* 0 *dsp-sem-mask* #xFFFF *dsp-loaded* 0 *dsp-force-hp* 0
+        *dsp-state* 0 *dsp-next* 0 *dsp-frames* 0 *dsp-backup* 0 *dsp-queue-full* 0)
   (dsp-reset)
   nil)
 
@@ -60,15 +69,36 @@
 
 ;; LoadComponent(size, program mask, data mask, the component mapped for reading) -> loaded
 (defctr-raw-command "xspe::ctr::dsp" #x11 (2 2)
-  (let ((desc (in 4)) (ea (in 5))) (out 2 1) (out 3 desc) (out 4 ea))
+  (let ((desc (in 4)) (ea (in 5)))
+    (declare (type u32 desc ea))
+    (setq *dsp-loaded* 1)
+    (out 2 1) (out 3 desc) (out 4 ea))
   +ok+)
-;; UnloadComponent, SetSemaphore, SetSemaphoreMask, FlushDataCache, InvalidateDataCache, ForceHeadphoneOut
-(defctr-raw-command "xspe::ctr::dsp" #x12 (1 0) +ok+)
-(defctr-raw-command "xspe::ctr::dsp" #x7 (1 0) +ok+)
-(defctr-raw-command "xspe::ctr::dsp" #x17 (1 0) +ok+)
+;; UnloadComponent, SetSemaphore, GetSemaphore, ClearSemaphore, MaskSemaphore, CheckSemaphoreRequest,
+;; SetSemaphoreMask, FlushDataCache, InvalidateDataCache, ForceHeadphoneOut, GetIsDspOccupied
+(defctr-raw-command "xspe::ctr::dsp" #x12 (1 0) (setq *dsp-loaded* 0) +ok+)
+(defctr-raw-command "xspe::ctr::dsp" #x3 (1 0)
+  (let ((reg (logand (in 1) #xFFFF)) (val (logand (in 2) #xFFFF)))
+    (declare (type u32 reg val))
+    (when (< reg 3) (setf (aref *dsp-send* reg) val)))
+  +ok+)
+(defctr-raw-command "xspe::ctr::dsp" #x4 (2 0) (out 2 1) +ok+)
+(defctr-raw-command "xspe::ctr::dsp" #x7 (1 0)
+  (setq *dsp-sem-val* (logior *dsp-sem-val* (logand (in 1) #xFFFF)))
+  +ok+)
+(defctr-raw-command "xspe::ctr::dsp" #x8 (2 0) (out 2 *dsp-sem-val*) +ok+)
+(defctr-raw-command "xspe::ctr::dsp" #x9 (1 0)
+  (setq *dsp-sem-val* (logand *dsp-sem-val* (lognot (logand (in 1) #xFFFF))))
+  +ok+)
+(defctr-raw-command "xspe::ctr::dsp" #xA (1 0) (setq *dsp-sem-mask* (logand (in 1) #xFFFF)) +ok+)
+(defctr-raw-command "xspe::ctr::dsp" #xB (2 0) (out 2 (logand *dsp-sem-val* *dsp-sem-mask*)) +ok+)
+(defctr-raw-command "xspe::ctr::dsp" #x17 (1 0) (setq *dsp-sem-mask* (logand (in 1) #xFFFF)) +ok+)
 (defctr-raw-command "xspe::ctr::dsp" #x13 (1 0) +ok+)
 (defctr-raw-command "xspe::ctr::dsp" #x14 (1 0) +ok+)
-(defctr-raw-command "xspe::ctr::dsp" #x20 (1 0) +ok+)
+(defctr-raw-command "xspe::ctr::dsp" #x20 (1 0)
+  (setq *dsp-force-hp* (if (= (logand (in 1) #xFF) 0) 0 1))
+  +ok+)
+(defctr-raw-command "xspe::ctr::dsp" #x21 (2 0) (out 2 *dsp-loaded*) +ok+)
 ;; RecvData(register 0) -> whether the DSP is stopped; RecvDataIsReady -> 1; GetHeadphoneStatus -> none
 (defctr-raw-command "xspe::ctr::dsp" #x1 (2 0) (out 2 (if (= *dsp-state* 1) 0 1)) +ok+)
 (defctr-raw-command "xspe::ctr::dsp" #x2 (2 0) (out 2 1) +ok+)

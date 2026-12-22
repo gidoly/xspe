@@ -30,7 +30,7 @@
 (defconstant +cam-invalid-enum+ #xE0E053ED)
 (defconstant +cam-out-of-range+ #xE0E053FD)
 
-;; each camera's: the context it uses, its frame rate's number
+;; each camera's: the context it uses, its frame rate's number, and image-processing settings
 (declaim (type (simple-array u32 (3)) *cam-context* *cam-rate*))
 (defparameter *cam-context* (make-array 3 :element-type 'u32 :initial-element 0))
 (defparameter *cam-rate* (make-array 3 :element-type 'u32 :initial-element 0))
@@ -38,6 +38,8 @@
 (defmacro define-cam-table (n &rest names)
   `(progn (declaim (type (simple-array u32 (,n)) ,@names))
           ,@(mapcar (lambda (x) `(defparameter ,x (make-array ,n :element-type 'u32 :initial-element 0))) names)))
+(define-cam-table 3 *cam-exposure* *cam-wb* *cam-sharpness* *cam-auto-exp* *cam-auto-wb*
+  *cam-photo-mode* *cam-contrast* *cam-lens-corr* *cam-noise-filter*)
 (define-cam-table 6 *cx-width* *cx-height* *cx-x0* *cx-y0* *cx-x1* *cx-y1* *cx-flip* *cx-effect* *cx-format*)
 ;; each port's: busy (capturing), active, its camera, receiving, a receiving waiting for StartCapture, where and how
 ;; much, its transfer unit, trimming and the rectangle, its three events, the vsyncs kept
@@ -66,7 +68,11 @@
   nil)
 
 (defun cam-reset ()
-  (dotimes (i 3) (setf (aref *cam-context* i) 0 (aref *cam-rate* i) 0))
+  (dotimes (i 3)
+    (setf (aref *cam-context* i) 0 (aref *cam-rate* i) 0
+          (aref *cam-exposure* i) 0 (aref *cam-wb* i) 0 (aref *cam-sharpness* i) 0
+          (aref *cam-auto-exp* i) 1 (aref *cam-auto-wb* i) 1 (aref *cam-photo-mode* i) 0
+          (aref *cam-contrast* i) 5 (aref *cam-lens-corr* i) 0 (aref *cam-noise-filter* i) 1))
   (dotimes (k 6) (cam-preset k (if (= (logand k 1) 0) 5 0))
     (setf (aref *cx-flip* k) 0 (aref *cx-effect* k) 0 (aref *cx-format* k) 0))
   (dotimes (p 2)
@@ -360,6 +366,32 @@
                 (progn (dotimes (i 3) (when (logbitp i w1) (setf (aref *cam-context* i) (cam-first w2))))
                        (cam-reply 1 0 +ok+))
                 (cam-reply 1 0 +cam-invalid-enum+)))
+      (#x15 (if (cam-valid-p w1 3)                         ; SetExposure(cameras, exposure)
+                (progn (dotimes (i 3) (when (logbitp i w1) (setf (aref *cam-exposure* i) (logand w2 #xFF))))
+                       (cam-reply 1 0 +ok+))
+                (cam-reply 1 0 +cam-invalid-enum+)))
+      ((#x16 #x17) (if (cam-valid-p w1 3)                  ; SetWhiteBalance, SetWhiteBalanceWithoutBaseUp
+                       (progn (dotimes (i 3) (when (logbitp i w1) (setf (aref *cam-wb* i) (logand w2 #xFF))))
+                              (cam-reply 1 0 +ok+))
+                       (cam-reply 1 0 +cam-invalid-enum+)))
+      (#x18 (if (cam-valid-p w1 3)                         ; SetSharpness(cameras, sharpness)
+                (progn (dotimes (i 3) (when (logbitp i w1) (setf (aref *cam-sharpness* i) (logand w2 #xFF))))
+                       (cam-reply 1 0 +ok+))
+                (cam-reply 1 0 +cam-invalid-enum+)))
+      (#x19 (if (cam-valid-p w1 3)                         ; SetAutoExposure(cameras, on)
+                (progn (dotimes (i 3) (when (logbitp i w1) (setf (aref *cam-auto-exp* i) (if (= (logand w2 #xFF) 0) 0 1))))
+                       (cam-reply 1 0 +ok+))
+                (cam-reply 1 0 +cam-invalid-enum+)))
+      (#x1A (if (cam-single-p w1 3)                        ; IsAutoExposure(camera)
+                (progn (cam-reply 2 0 +ok+) (out 2 (aref *cam-auto-exp* (cam-first w1))))
+                (cam-reply 2 0 +cam-invalid-enum+)))
+      (#x1B (if (cam-valid-p w1 3)                         ; SetAutoWhiteBalance(cameras, on)
+                (progn (dotimes (i 3) (when (logbitp i w1) (setf (aref *cam-auto-wb* i) (if (= (logand w2 #xFF) 0) 0 1))))
+                       (cam-reply 1 0 +ok+))
+                (cam-reply 1 0 +cam-invalid-enum+)))
+      (#x1C (if (cam-single-p w1 3)                        ; IsAutoWhiteBalance(camera)
+                (progn (cam-reply 2 0 +ok+) (out 2 (aref *cam-auto-wb* (cam-first w1))))
+                (cam-reply 2 0 +cam-invalid-enum+)))
       (#x1D (cam-contexts 0 w1 w2 w3))                     ; FlipImage(cameras, flip, contexts)
       (#x1E (cam-contexts 4 w1 0 (in 8)))                  ; SetDetailSize(cameras, w, h, x0, y0, x1, y1, contexts)
       (#x1F (cam-contexts 3 w1 w2 w3))                     ; SetSize(cameras, preset, contexts)
@@ -367,8 +399,25 @@
                 (cam-reply 1 0 +cam-invalid-enum+)
                 (progn (dotimes (i 3) (when (logbitp i w1) (setf (aref *cam-rate* i) (logand w2 #xFF))))
                        (cam-reply 1 0 +ok+))))
+      (#x21 (if (cam-valid-p w1 3)                         ; SetPhotoMode(cameras, mode)
+                (progn (dotimes (i 3) (when (logbitp i w1) (setf (aref *cam-photo-mode* i) (logand w2 #xFF))))
+                       (cam-reply 1 0 +ok+))
+                (cam-reply 1 0 +cam-invalid-enum+)))
       (#x22 (cam-contexts 1 w1 w2 w3))                     ; SetEffect(cameras, effect, contexts)
+      (#x23 (if (cam-valid-p w1 3)                         ; SetContrast(cameras, contrast)
+                (progn (dotimes (i 3) (when (logbitp i w1) (setf (aref *cam-contrast* i) (logand w2 #xFF))))
+                       (cam-reply 1 0 +ok+))
+                (cam-reply 1 0 +cam-invalid-enum+)))
+      (#x24 (if (cam-valid-p w1 3)                         ; SetLensCorrection(cameras, mode)
+                (progn (dotimes (i 3) (when (logbitp i w1) (setf (aref *cam-lens-corr* i) (logand w2 #xFF))))
+                       (cam-reply 1 0 +ok+))
+                (cam-reply 1 0 +cam-invalid-enum+)))
       (#x25 (cam-contexts 2 w1 w2 w3))                     ; SetOutputFormat(cameras, format, contexts)
+      ((#x26 #x27) (cam-reply 1 0 (if (cam-valid-p w1 3) +ok+ +cam-invalid-enum+))) ; SetAutoExposure/WhiteBalanceWindow
+      (#x28 (if (cam-valid-p w1 3)                         ; SetNoiseFilter(cameras, on)
+                (progn (dotimes (i 3) (when (logbitp i w1) (setf (aref *cam-noise-filter* i) (if (= (logand w2 #xFF) 0) 0 1))))
+                       (cam-reply 1 0 +ok+))
+                (cam-reply 1 0 +cam-invalid-enum+)))
       (#x29 (cam-reply 1 0 +ok+))                          ; SynchronizeVsyncTiming
       (#x2A (cam-latest-vsyncs))
       (#x2B (cam-reply 17 0 +ok+)                          ; GetStereoCameraCalibrationData: Azahar's values
@@ -387,7 +436,10 @@
                 (unless (= (aref *cp-error-event* p) 0) (setf (oa (aref *cp-error-event* p)) 0))
                 (unless (= (aref *cp-vsync-event* p) 0) (setf (oa (aref *cp-vsync-event* p)) 0)))
               (dotimes (i 3)
-                (setf (aref *cam-context* i) 0)
+                (setf (aref *cam-context* i) 0 (aref *cam-exposure* i) 0 (aref *cam-wb* i) 0
+                      (aref *cam-sharpness* i) 0 (aref *cam-auto-exp* i) 1 (aref *cam-auto-wb* i) 1
+                      (aref *cam-photo-mode* i) 0 (aref *cam-contrast* i) 5 (aref *cam-lens-corr* i) 0
+                      (aref *cam-noise-filter* i) 1)
                 (dotimes (j 2)
                   (let ((k (+ (* 2 i) j)))
                     (cam-preset k (if (= j 0) 5 0))
@@ -405,5 +457,6 @@
 (defun ipc-cam () (cam-run))
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (dolist (c '(#x01 #x02 #x03 #x04 #x05 #x06 #x07 #x08 #x09 #x0A #x0B #x0C #x0D #x0E #x0F #x10 #x11 #x12 #x13 #x14
-               #x1D #x1E #x1F #x20 #x22 #x25 #x29 #x2A #x2B #x33 #x34 #x35 #x36 #x38 #x39 #x3A))
+               #x15 #x16 #x17 #x18 #x19 #x1A #x1B #x1C #x1D #x1E #x1F #x20 #x21 #x22 #x23 #x24 #x25 #x26 #x27 #x28
+               #x29 #x2A #x2B #x33 #x34 #x35 #x36 #x38 #x39 #x3A))
     (ctr-body-add "xspe::ctr::cam" c 'ipc-cam)))

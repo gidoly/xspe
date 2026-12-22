@@ -31,13 +31,17 @@
 (defconstant +ir-not-connected+ #xC8A10C0D)
 (defconstant +ir-no-data+ #xC8810FEF)
 
-(declaim (type u32 *ir-block* *ir-receive-event* *ir-send-event* *ir-status-event*))
+(declaim (type u32 *ir-block* *ir-receive-event* *ir-send-event* *ir-status-event* *ir-initialized* *ir-baud*))
 (defparameter *ir-block* 0)           ; the block InitializeIrNopShared was given, 0 for none
 (defparameter *ir-receive-event* 0)
 (defparameter *ir-send-event* 0)
 (defparameter *ir-status-event* 0)
+(defparameter *ir-initialized* 0)
+(defparameter *ir-baud* 0)
 
-(defun ir-reset () (setq *ir-block* 0 *ir-receive-event* 0 *ir-send-event* 0 *ir-status-event* 0) nil)
+(defun ir-reset ()
+  (setq *ir-block* 0 *ir-receive-event* 0 *ir-send-event* 0 *ir-status-event* 0 *ir-initialized* 0 *ir-baud* 0)
+  nil)
 
 (defun ir-reply (normal translate)
   (declare (type u32 normal translate))
@@ -80,25 +84,29 @@
                (declare (type u32 va))
                (host-mem-zero va 32)
                (wr8 (+ va 14) 1))
-             (setq *ir-block* o)
+             (setq *ir-block* o *ir-initialized* 1 *ir-baud* (logand (in 6) #xFF))
              (ir-reply 1 0))))
   nil)
 
 (defun ir-run ()
   (case *ipc-cmd*
-    (#x02 (setq *ir-block* 0) (ir-reply 1 0))             ; FinalizeIrNop
-    (#x06 (ir-header 8 1) (ir-header 9 2) (ir-reply 1 0))   ; RequireConnection(device): trying, never connected
-    (#x09 (ir-header 8 0) (ir-header 12 0) (ir-reply 1 0))  ; Disconnect
+    (#x01 (setq *ir-initialized* 1 *ir-baud* (logand (in 5) #xFF)) (ir-reply 1 0)) ; InitializeIrNop
+    (#x02 (setq *ir-block* 0 *ir-initialized* 0) (ir-reply 1 0))                   ; FinalizeIrNop
+    (#x03 (unless (= *ir-block* 0) (host-mem-zero (+ (block-va *ir-block*) 16) 16))
+          (ir-reply 1 0))                                                          ; ClearReceiveBuffer
+    (#x04 (ir-reply 1 0))                                                          ; ClearSendBuffer
+    ((#x05 #x06 #x07 #x08) (ir-header 8 1) (ir-header 9 2) (ir-reply 1 0))         ; Wait/Require/Auto/AnyConnection
+    (#x09 (ir-header 8 0) (ir-header 12 0) (ir-reply 1 0))                         ; Disconnect
     (#x0A (ir-event 0))
     (#x0B (ir-event 1))
     (#x0C (ir-event 2))
-    (#x0D (ipc-error +ir-not-connected+))                ; SendIrNop
+    ((#x0D #x0E) (ipc-error +ir-not-connected+))                                   ; SendIrNop, SendIrNopLarge
     (#x18 (ir-initialize))
-    (#x19 (if (= (in 1) 0) (ir-reply 1 0) (ipc-error +ir-no-data+)))   ; ReleaseReceivedData(count)
+    (#x19 (if (= (in 1) 0) (ir-reply 1 0) (ipc-error +ir-no-data+)))               ; ReleaseReceivedData(count)
     (t (ipc-unknown (iface-of "xspe::ctr::ir") *ipc-cmd*)))
   nil)
 
 (defun ipc-ir () (ir-run))
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (dolist (c '(#x02 #x06 #x09 #x0A #x0B #x0C #x0D #x18 #x19))
+  (dolist (c '(#x01 #x02 #x03 #x04 #x05 #x06 #x07 #x08 #x09 #x0A #x0B #x0C #x0D #x0E #x18 #x19))
     (ctr-body-add "xspe::ctr::ir" c 'ipc-ir)))

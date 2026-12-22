@@ -491,7 +491,10 @@
       (#x0B (soc-close))
       (#x0C (soc-shutdown))
       (#x0D (soc-host-by-name))
+      (#x0E (soc-reply 2 2 0) (out 2 (soc-error-of 305)) (soc-static-out 0 *soc-scratch* 0 3)) ; GetHostByAddr: offline
       (#x0F (soc-addr-info))
+      (#x10 (soc-reply 2 4 0) (out 2 (soc-error-of 305))                                       ; GetNameInfo: offline
+            (soc-static-out 0 *soc-scratch* 0 3) (soc-static-out 1 *soc-scratch* 0 5))
       (#x11 (soc-getsockopt))
       (#x12 (soc-setsockopt))
       (#x13 (soc-fcntl))
@@ -507,6 +510,6 @@
 
 (defun ipc-soc () (soc-run))
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (dolist (c '(#x01 #x02 #x03 #x04 #x05 #x06 #x07 #x08 #x09 #x0A #x0B #x0C #x0D #x0F #x11 #x12 #x13 #x14 #x16 #x17
-               #x18 #x19 #x21))
+  (dolist (c '(#x01 #x02 #x03 #x04 #x05 #x06 #x07 #x08 #x09 #x0A #x0B #x0C #x0D #x0E #x0F #x10 #x11 #x12 #x13 #x14
+               #x16 #x17 #x18 #x19 #x21))
     (ctr-body-add "xspe::ctr::soc" c 'ipc-soc)))
