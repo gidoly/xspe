@@ -1,0 +1,8 @@
+arm-mmu: pabt-cnt=1 ifsr=00000007 far=20042000 sctlr=00002079 ttbr=10008000 l2=10042FFE thumb=6403F750 boot0=00001000
+ppc-mmu: isi=1 srr0=30040000 srr1=40008030 dsi=1 dar=30050000 dsisr=0A000000 sc=1 sc-srr1=00004030
+nand-aes: page=5 ctrl-post=10300800 pt=6BC1BEE2 2E409F96 E93D7E11 7393172A match=1
+sha1: 2137B53F EF34D0D3 1EC388C3 966EDE21 5F50D07B match=1
+ipc: irq-cnt=1 armmsg=10050000 ppc-ack=B140AC00 rst-before=1 rst-after=0 arm-done=CAFEBABE ppc-done=B140D00E total-irqs=1
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch140: done
+[exit 0]
