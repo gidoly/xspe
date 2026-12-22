@@ -1,0 +1,17 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok lazy CPACR_EL1.FPEN trap recovery (cnt=1, EC=#x07)
+ok NEON FADD.4S (1.5, 3.5, 5.5, 7.5)
+ok NEON FMUL.4S (0.5, 3.0, 7.5, 14.0)
+ok NEON FMLA.4S (2.0, 6.5, 13.0, 21.5)
+ok AES round (AESE + AESMC)
+ok AES inverse round-trip (AESIMC + AESD == state ^ key)
+ok PMULL 64x64->128 carry-less multiply
+ok CRC32B/CRC32W/CRC32X
+ok CRC32CB/CRC32CW/CRC32CX (Castagnoli)
+ok zero unexpected EL1 faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_el0_neon_crypto_crc: all passed
+[exit 0]
