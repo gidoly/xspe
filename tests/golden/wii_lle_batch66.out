@@ -1,0 +1,6 @@
+dual-irq-ipc: arm 2 irq 2 r0 B48796E1 r1 F0C3D22D m0 10004000 m1 10004000 pflag 0 acr 0 h 1
+level-w1c-reassert: arm 1/1/0 ppc 1/1/0 acr 1/0
+mmu-tlb-mva: 4k 1111AAAA:1/0 64k 2222BBBB:1/0 1m 3333CCCC:1/0 faults 0
+srnprot-bank: low 11223344 high 55667788
+reset-err: pc FFFF0000 npc FFFF0004 halted 0 srnprot FFFFFFFF unknown 0
+[exit 0]
