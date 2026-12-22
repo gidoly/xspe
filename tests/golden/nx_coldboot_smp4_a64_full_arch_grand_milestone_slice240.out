@@ -1,0 +1,17 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke CCPLEX Core 0, and halted
+ok All 4 cores booted EL3 -> EL2 -> EL1h -> EL0t with TPIDR_EL3/EL2/EL1/EL0 isolation
+ok Pillar 1 (EL3): SMC atomic counter, CNTPS PPI 29 FIQ, and SCR_EL3.SMD=1 traps
+ok Pillar 2 (Debug/PMU): DC ZVA, TPIDRRO trap, PMCCNTR delta, BRK #0x240, HW BP/WP & SW step
+ok Pillar 3 (Crypto/WFE): AES-128, SHA-256, PMULL+CRC32/C, WFE/SEV wake, and SHA-1
+ok Pillar 4 (NEON): LD4/ST4 RGBA, TBL/TBX, ZIP1/ADDP/ADDV, SQADD/FPSR.QC, and FMLA
+ok PMC_SCRATCH3/4 completion marker, zero unexpected faults, and no unmapped SoC
+nx_coldboot_smp4_a64_full_arch_grand_milestone_slice240: all passed
+[exit 0]
