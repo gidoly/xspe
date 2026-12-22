@@ -814,7 +814,7 @@
                                           '(:handle :u32 :u32 :u32 :u32)
                                           `(shade-tex-fetch ,k h ,dim ,flags x y z lod))
                                 out))
-                        (when (member flags '(0 2))
+                        (when (member flags '(0 2 4 6))
                           (dotimes (comp 4)
                             (push (tex-tile `(:tex :gather ,dim ,comp ,flags ,k) '(h x y z ref)
                                             '(:handle :f32 :f32 :f32 :f32)

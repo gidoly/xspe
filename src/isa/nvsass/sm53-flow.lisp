@@ -203,5 +203,9 @@
 ;; shader_supported)
 (defsm53enc nop "0101000010110............................... pred-not:1 pred:3 ................")
 (defsm53enc depbar "1111000011110............................... pred-not:1 pred:3 ................")
+;; VOTE.VTG (0x50E0..0x50E7): vertex/tessellation/geometry lane vote; single-lane
+;; translator treats it as a no-op with no register or predicate write ([SCARLETNX] forms.c).
+(defsm53enc vote-vtg "0101000011100............................... pred-not:1 pred:3 ................")
 (defsm53 nop (:doc "NOP: no operation") nil)
 (defsm53 depbar (:doc "DEPBAR: wait for the scoreboard's results") nil)
+(defsm53 vote-vtg (:doc "VOTE.VTG: lane vote (no result)") nil)

@@ -2,4 +2,5 @@ ok iadd-r: (42 0)
 ok fadd-r: (1082130432 0)
 ok assemble/decode exit: (16357073846610100239 T)
 ok decoupled surf stubs: (0 0 0 NIL 0 0)
+ok vote-vtg: (T T 305419896 0)
 [exit 0]

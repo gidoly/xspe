@@ -577,7 +577,7 @@
                                     :okinds '(:handle :f32 :f32 :f32 :f32 :f32 :f32 :f32 :f32 :f32)
                                     :body `(shade-tex-grad ,k h ,dim ,flags x y z dx0 dx1 dx2 dy0 dy1 dy2))
                               out))
-                      (when (member flags '(0 2))
+                      (when (member flags '(0 2 4 6))
                         (dotimes (comp 4)
                           (push (list :op (list :tex :gather dim comp flags k) :rkind :u32 :lanes 1
                                       :params '(h x y z ref) :okinds '(:handle :f32 :f32 :f32 :f32)
