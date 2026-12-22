@@ -481,13 +481,13 @@
          (wval (wrap 32 (ash (logand val mask) shift))))
     (declare (type u32 r reg shift mask lmask wval))
     (case reg
-      (#x00 (let ((amask (logand lmask #xFFFF)))
+      (#x00 (let ((amask (logand lmask #xE043)))
               (declare (type u32 amask))
               (when (/= amask 0)
                 (setq *ntr-auxspicnt*
                       (logand (logior (logandc2 *ntr-auxspicnt* amask)
                                       (logand wval amask))
-                              #xFFFF)))))
+                              #xE043)))))
       (#x04
        (let ((nv (card-lane-write *ntr-romctrl* r val width)))
          (declare (type u32 nv))
@@ -1439,9 +1439,10 @@
                      (when (>= (+ (logand a 3) width) 4)
                        (setf (aref *nspi-fifo-w* bus) (logand (+ (aref *nspi-fifo-w* bus) 1) 15)
                              (aref *nspi-fifo-n* bus) (+ (aref *nspi-fifo-n* bus) 1)))))))))
-      (#x14 (let ((nv (logior (logandc2 (aref *nspi-autopoll* bus) lmask)
-                              (logand wval lmask))))
-              (declare (type u32 nv))
+      (#x14 (let* ((cmask (logand lmask #x3F0F07FF))
+                   (nv (logior (logandc2 (aref *nspi-autopoll* bus) cmask)
+                               (logand wval cmask))))
+              (declare (type u32 cmask nv))
               (if (and (logbitp 31 lmask) (logbitp 31 wval))
                   ;; NSPI_AUTOPOLL START (bit 31): self-clears and latches INT_STAT bit 1 (done) or bit 2 (timeout).
                   ;; UNVERIFIED: exact live CTR autopoll retry/bit-index timing.
@@ -1453,7 +1454,7 @@
                                       (if (= (if (logbitp bit-idx *nvram-sr*) 1 0) want) 1 0)
                                       1)))
                     (declare (type u32 dev cmd bit-idx) (type u8 want matched))
-                    (setf (aref *nspi-autopoll* bus) (logandc2 nv #x80000000)
+                    (setf (aref *nspi-autopoll* bus) nv
                           (aref *nspi-int-stat* bus)
                           (logior (aref *nspi-int-stat* bus) (if (= matched 1) 2 4)))
                     (nspi-update-irq bus))

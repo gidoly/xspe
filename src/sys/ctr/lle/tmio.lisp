@@ -310,7 +310,7 @@
           (aref *tmio-data-multi* idx) 0
           (aref *tmio-data-d32* idx) 0
           (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0300)))
-  (setf (aref *tmio-d32-ctl* idx) (logandc2 (logand val #xFFFF) #x0700))
+  (setf (aref *tmio-d32-ctl* idx) (logand val #x1802))
   (tmio-update-irq idx)
   (when (= (tmio-dma-ready-p idx) 1)
     (ndma-pump))
@@ -1007,7 +1007,7 @@
        (tmio-update-irq idx))
       ((= off #x20) (setf (aref *tmio-mask0* idx) v) (tmio-update-irq idx))
       ((= off #x22) (setf (aref *tmio-mask1* idx) v) (tmio-update-irq idx))
-      ((= off #x24) (setf (aref *tmio-clkctl* idx) v))
+      ((= off #x24) (setf (aref *tmio-clkctl* idx) (logand v #x03FF)))
       ((= off #x26) (setf (aref *tmio-blklen* idx) v))
       ((= off #x28) (setf (aref *tmio-option* idx) v))
       ((= off #x30)

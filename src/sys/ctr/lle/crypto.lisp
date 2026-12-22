@@ -719,6 +719,7 @@
                     (declare (type u32 v))
                     ;; Pop 32-bit AES RDFIFO word only when reading byte 3 (matches cam-read/pdc-read; UNVERIFIED sub-word HW).
                     (when (>= (+ (logand off 3) width) 4)
+                      (setf (aref *aes-rout* *aes-rpos*) 0)
                       (setq *aes-rpos* (logand (+ *aes-rpos* 1) 15)
                             *aes-rcnt* (- *aes-rcnt* 1))
                       (when (and (= *aes-ccm-tag-ready* 1) (<= *aes-rcnt* 12))
@@ -754,7 +755,8 @@
        (let ((rd-flush-p (and (logbitp 10 lmask) (logbitp 10 wval)))
              (start-p (and (logbitp 31 lmask) (logbitp 31 wval))))
          (when rd-flush-p
-           (setq *aes-rpos* 0 *aes-rcnt* 0 *aes-ccm-tag-ready* 0))
+           (setq *aes-rpos* 0 *aes-rcnt* 0 *aes-ccm-tag-ready* 0)
+           (dotimes (i 16) (setf (aref *aes-rout* i) 0)))
          (when (and (logbitp 11 lmask) (logbitp 11 wval))
            (setq *aes-wpos* 0 *aes-ccm-need-mac* 0)
            (dotimes (i 4) (setf (aref *aes-win* i) 0)))
