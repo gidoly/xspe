@@ -1,0 +1,8 @@
+copy-span: 0 0 72
+gx-copy-span: xfb 0/0/0/72 tex 0/0/32
+gx-host-pages-mark: mem1 0/1/1/0 wrap 0 xreg 0/0 mem2 1/1 dec 0/0
+wrap-coord: n0 0/0/0 r 1 m 2
+io-unknown-sat: FFFFFFFF
+pi-acr-clear: rsw 1
+hle-batch13: unknown 0 unmapped 0
+[exit 0]

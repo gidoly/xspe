@@ -296,8 +296,20 @@
   (when (< reason 6) (setf (aref *gv-cpu-copies* reason) (wrap 32 (+ (aref *gv-cpu-copies* reason) 1))))
   0)
 
+(defun gv-ranges-overlap-p (a alen b blen)
+  "Non-overflowing half-open u32 interval overlap test for [a, a+alen) and [b, b+blen)."
+  (declare (type u32 a alen b blen))
+  (and (> alen 0) (> blen 0)
+       (if (>= a b) (< (- a b) blen) (< (- b a) alen))))
+
+(defun gv-range-end (start len)
+  "Saturating u32 end address for [start, start+len)."
+  (declare (type u32 start len))
+  (if (> len (- #xFFFFFFFF start)) #xFFFFFFFF (+ start len)))
+
 (defun gv-copy-draw (p g mode x0 y0 h ow oh dest efb)
   (declare (type present p) (type isa.gx:flipper g) (type u32 mode x0 y0 h ow oh dest efb))
+  (when (= h 0) (return-from gv-copy-draw 0))
   (let* ((vx *vkgfx*) (fs (present-vkgfx-envgx-copy-module vx p mode))
          (bp (isa.gx:fl-bp g)) (k0 (aref bp #x53)) (k1 (aref bp #x54))
          (w0 (+ (ldb (byte 6 0) k0) (ldb (byte 6 6) k0)))
@@ -352,7 +364,7 @@
     (declare (type u32 dest span))
     (isa.gx:gx-host-pages-mark g dest span 0)
     (present-vkgfx-forget-target-keys vx p (+ +gv-copy-key+ dest) (+ +gv-shown-key+ dest))
-    (pair-texture-recheck (vgx-pc vx) dest (+ dest span))
+    (pair-texture-recheck (vgx-pc vx) dest (gv-range-end dest span))
     (setf (aref (vgx-kept-used vx) i) 0))
   nil)
 
@@ -361,7 +373,7 @@
   (let ((used (vgx-kept-used *vkgfx*)) (same #xFFFFFFFF) (free #xFFFFFFFF) (oldest #xFFFFFFFF))
     (declare (type u32 same free oldest))
     (dotimes (i +gv-keep+)
-      (when (and (= (aref used i) 1) (< dest (+ (aref *gk-dest* i) (aref *gk-span* i))) (< (aref *gk-dest* i) (+ dest span)))
+      (when (and (= (aref used i) 1) (gv-ranges-overlap-p dest span (aref *gk-dest* i) (aref *gk-span* i)))
         (if (and (= same #xFFFFFFFF) (= (aref *gk-dest* i) dest) (= (aref *gk-mode* i) mode) (= (aref *gk-w* i) w)
                  (= (aref *gk-h* i) h) (= (aref *gk-stride* i) stride))
             (setq same i)
@@ -436,7 +448,7 @@
                     (aref *gk-cimg* slot) cimg (aref *gk-simg* slot) simg (aref *gk-age* slot) *gv-copy-number*
                     (aref (vgx-kept-used vx) slot) 1)
               (when fresh (isa.gx:gx-host-pages-mark g dest span 1))
-              (pair-texture-recheck (vgx-pc vx) dest (+ dest span))
+              (pair-texture-recheck (vgx-pc vx) dest (gv-range-end dest span))
               (setq *gv-kept* (wrap 32 (+ *gv-kept* 1)))))
           (when (logbitp 11 ctl) (gv-efb-clear p g x0 y0 w h))
           1)))))
@@ -448,7 +460,7 @@
         (when clear-closed-p (let ((pages (isa.gx:fl-host-pages g))) (dotimes (k isa.gx:+host-pages+) (setf (aref pages k) 0))))
         (dotimes (i +gv-keep+)
           (when (and (= (aref used i) 1)
-                     (or (= bytes 0) (and (< pa (+ (aref *gk-dest* i) (aref *gk-span* i))) (< (aref *gk-dest* i) (+ pa bytes)))))
+                     (or (= bytes 0) (gv-ranges-overlap-p pa bytes (aref *gk-dest* i) (aref *gk-span* i))))
             (when write-back-p (gv-write-back-kept p i))
             (gv-drop p g i)))))
   nil)

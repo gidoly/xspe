@@ -109,7 +109,8 @@
    time for each register and direction (64 of them at most; the summary has the count); a read
    gives 0"
   (declare (type u8 dev width write) (type u32 off value))
-  (setq *io-unknown-count* (+ *io-unknown-count* 1))
+  (when (< *io-unknown-count* #xFFFFFFFF)
+    (setq *io-unknown-count* (+ *io-unknown-count* 1)))
   (let ((key (logior (ash dev 26) (ash write 25) (logand off #x1FFFFFF) #x80000000)) (seen 0))
     (declare (type u32 key) (type u8 seen))
     (dotimes (i 64)

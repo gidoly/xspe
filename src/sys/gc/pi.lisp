@@ -91,7 +91,7 @@
           (when (/= (logand v +int-vi+) 0) (vi-update-interrupts))
           (when (/= (logand v (logior +int-pe-token+ +int-pe-finish+)) 0) (pe-lines))
           (when (/= (logand v +int-cp+) 0) (cp-lines))
-          (when (/= (logand v #x4000) 0) (hw-update-irqs)))
+          (when (/= (logand v +int-acr+) 0) (hw-update-irqs)))
     (#x04 (setq *pi-mask* v))
     (#x0C (setq *pi-fifo-base* (logand v (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0))))
     (#x10 (setq *pi-fifo-end* (logand v (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0))))

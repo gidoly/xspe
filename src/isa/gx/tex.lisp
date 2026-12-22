@@ -134,6 +134,7 @@
 (defun wrap-coord (i n mode)
   "texel coordinate I of a size N, clamped (MODE 0), repeated (1) or mirrored (2)"
   (declare (type (signed-byte 32) i) (type u32 n) (type (unsigned-byte 2) mode))
+  (when (= n 0) (return-from wrap-coord 0))
   (case mode
     (1 (mod i n))
     (2 (let ((k (mod i (* 2 n)))) (if (< k n) k (- (* 2 n) 1 k))))
