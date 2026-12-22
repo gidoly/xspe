@@ -1,0 +1,8 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok BPMP acquired and released ARB_SEMA and RES_SEMA
+ok BPMP FLOW_CTLR_RAM_REPAIR completes
+ok CCPLEX A57 read shared IRAM/DRAM payloads and released ARB_SEMA
+ok no unmapped SoC accesses
+nx_ccplex_bpmp_sync: all passed
+[exit 0]
