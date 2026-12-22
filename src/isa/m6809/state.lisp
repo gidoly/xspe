@@ -61,7 +61,7 @@
       :fields ((cf 0) (vf 1) (zf 2) (nf 3) (imf 4) (hf 5) (fmf 6) (ef 7)))
   (x :width 16) (y :width 16) (u :width 16) (s :width 16))
 
-(defexceptions m6809 :place (m6809-exc cpu) :exit (return-from m6809-sem 0)
+(defexceptions m6809 :place (m6809-exc cpu)
   :kinds ((:not-described +exc-refused+)))
 
 (defcontrol m6809 :pc (m6809-pc cpu) :npc (m6809-npc cpu) :addr-width 16 :insn-bytes 1 :rel-base :pc)

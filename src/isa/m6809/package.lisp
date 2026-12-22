@@ -15,6 +15,7 @@
     ;; the bus interface (bus.lisp), defined again by the machine
     #:m6809-bus-read8 #:m6809-bus-write8
     ;; the guest role (exec.lisp)
+    #:m6809-decode #:m6809-execute
     #:m6809-reset #:m6809-step #:m6809-run #:m6809-step-dt #:m6809-report-stop #:m6809-step-or-fault
     ;; assembler helper (asm.lisp)
     #:m6809-assemble))

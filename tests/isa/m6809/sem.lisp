@@ -184,6 +184,14 @@
   (chk "irq-cwai" (mem-read 8 #x0180) 1)
   (chk "cwai-done" (m6809-cwai *cpu*) 0)
   (chk "no-exc" (m6809-exc *cpu*) 0)
+
+  ;; 4. core:definsn decoder sanity (NOP=#x12, LDA#=#x86, illegal STA#=#x87, illegal #x01)
+  (chk "dec-nop"  (if (>= (m6809-decode #x12) 0) 1 0) 1)
+  (chk "dec-lda"  (if (>= (m6809-decode #x86) 0) 1 0) 1)
+  (chk "dec-diff" (if (/= (m6809-decode #x12) (m6809-decode #x86)) 1 0) 1)
+  (chk "dec-ill1" (if (= (m6809-decode #x87) -1) 1 0) 1)
+  (chk "dec-ill2" (if (= (m6809-decode #x01) -1) 1 0) 1)
+
   (format t "m6809_sem: ~D failures~%" *fails*))
 
 (run-tests)

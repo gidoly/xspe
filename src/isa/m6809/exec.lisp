@@ -1,4 +1,4 @@
-;;;; exec.lisp - MC6809 opcode decode (page 1, page 2 10h, page 3 11h), interrupts, reset, step, run.
+;;;; exec.lisp - MC6809 opcode decode (core:definsn), page 2/3 prefixes, interrupts, reset, step, run.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isa.m6809)
@@ -80,247 +80,41 @@
        1)
       (t 0))))
 
-;;; ---- Memory Unary Op Group (0x/6x/7x) -----------------------------------------------------------
+;;; ---- Addressing-Mode & Cycle Helpers ------------------------------------------------------------
 
-(defun m6809-exec-unary-mem (cpu op ea base-cyc)
-  (declare (type m6809 cpu) (type u8 op) (type u16 ea) (type u32 base-cyc))
-  (let ((lo (logand op #x0F)))
-    (declare (type u8 lo))
-    (case lo
-      (#x0 (m6809-wr8 ea (m6809-neg8 cpu (m6809-rd8 ea))) (m6809-add-cycles cpu base-cyc))
-      (#x3 (m6809-wr8 ea (m6809-com8 cpu (m6809-rd8 ea))) (m6809-add-cycles cpu base-cyc))
-      (#x4 (m6809-wr8 ea (m6809-lsr8 cpu (m6809-rd8 ea))) (m6809-add-cycles cpu base-cyc))
-      (#x6 (m6809-wr8 ea (m6809-ror8 cpu (m6809-rd8 ea))) (m6809-add-cycles cpu base-cyc))
-      (#x7 (m6809-wr8 ea (m6809-asr8 cpu (m6809-rd8 ea))) (m6809-add-cycles cpu base-cyc))
-      (#x8 (m6809-wr8 ea (m6809-asl8 cpu (m6809-rd8 ea))) (m6809-add-cycles cpu base-cyc))
-      (#x9 (m6809-wr8 ea (m6809-rol8 cpu (m6809-rd8 ea))) (m6809-add-cycles cpu base-cyc))
-      (#xA (m6809-wr8 ea (m6809-dec8 cpu (m6809-rd8 ea))) (m6809-add-cycles cpu base-cyc))
-      (#xC (m6809-wr8 ea (m6809-inc8 cpu (m6809-rd8 ea))) (m6809-add-cycles cpu base-cyc))
-      (#xD (m6809-tst8 cpu (m6809-rd8 ea))                (m6809-add-cycles cpu base-cyc))
-      (#xE (setf (m6809-pc cpu) ea)                       (m6809-add-cycles cpu (- base-cyc 3)))
-      (#xF (m6809-wr8 ea (m6809-clr8 cpu))                (m6809-add-cycles cpu base-cyc))
-      (t (setf (m6809-exc cpu) +exc-refused+ (m6809-refused cpu) op))))
-  nil)
+(defun m6809-mode-ea (cpu mode)
+  "mode: 1=dir, 2=idx, 3=ext"
+  (declare (type m6809 cpu) (type u8 mode))
+  (case mode
+    (1 (m6809-ea-direct cpu))
+    (2 (m6809-ea-indexed cpu))
+    (t (m6809-ea-extended cpu))))
 
-(defun m6809-exec-unary-reg (cpu op is-b)
-  (declare (type m6809 cpu) (type u8 op is-b))
-  (let* ((lo (logand op #x0F))
-         (v (if (= is-b 1) (m6809-b cpu) (m6809-a cpu)))
-         (r v)
-         (store 1))
-    (declare (type u8 lo v r store))
-    (case lo
-      (#x0 (setq r (m6809-neg8 cpu v)))
-      (#x3 (setq r (m6809-com8 cpu v)))
-      (#x4 (setq r (m6809-lsr8 cpu v)))
-      (#x6 (setq r (m6809-ror8 cpu v)))
-      (#x7 (setq r (m6809-asr8 cpu v)))
-      (#x8 (setq r (m6809-asl8 cpu v)))
-      (#x9 (setq r (m6809-rol8 cpu v)))
-      (#xA (setq r (m6809-dec8 cpu v)))
-      (#xC (setq r (m6809-inc8 cpu v)))
-      (#xD (m6809-tst8 cpu v) (setq store 0))
-      (#xF (setq r (m6809-clr8 cpu)))
-      (t (setf (m6809-exc cpu) +exc-refused+ (m6809-refused cpu) op)
-         (setq store 0)))
-    (when (= store 1)
-      (if (= is-b 1) (setf (m6809-b cpu) r) (setf (m6809-a cpu) r)))
-    (m6809-add-cycles cpu 2))
-  nil)
-
-;;; ---- 8/16-bit ALU/Load/Store Groups (8x..Bx for A/D/X, Cx..Fx for B/D/U) ------------------------
-
-(defun m6809-exec-group-a (cpu op mode)
+(defun m6809-mode-rd8 (cpu mode)
   "mode: 0=imm, 1=dir, 2=idx, 3=ext"
-  (declare (type m6809 cpu) (type u8 op mode))
-  (let ((lo (logand op #x0F))
-        (c8 (case mode (0 2) (1 4) (2 4) (t 5)))
-        (c16 (case mode (0 4) (1 6) (2 6) (t 7))))
-    (declare (type u8 lo) (type u32 c8 c16))
-    (cond
-      ;; 8-bit A operations: 0..B except 3 (SUBD), 7 (STA), C (CMPX), D (BSR/JSR), E (LDX), F (STX)
-      ((<= lo #xB)
-       (cond
-         ((= lo #x3) ; SUBD
-          (let ((v (case mode
-                     (0 (m6809-fetch16 cpu))
-                     (1 (m6809-rd16 (m6809-ea-direct cpu)))
-                     (2 (m6809-rd16 (m6809-ea-indexed cpu)))
-                     (t (m6809-rd16 (m6809-ea-extended cpu))))))
-            (declare (type u16 v))
-            (m6809-set-d cpu (m6809-sub16 cpu (m6809-d cpu) v))
-            (m6809-add-cycles cpu c16)))
-         ((= lo #x7) ; STA (not immediate)
-          (if (= mode 0)
-              (setf (m6809-exc cpu) +exc-refused+ (m6809-refused cpu) op)
-              (let ((ea (case mode
-                          (1 (m6809-ea-direct cpu))
-                          (2 (m6809-ea-indexed cpu))
-                          (t (m6809-ea-extended cpu)))))
-                (declare (type u16 ea))
-                (m6809-wr8 ea (m6809-a cpu))
-                (m6809-set-nz8 cpu (m6809-a cpu))
-                (m6809-add-cycles cpu c8))))
-         (t
-          (let ((v (case mode
-                     (0 (m6809-fetch8 cpu))
-                     (1 (m6809-rd8 (m6809-ea-direct cpu)))
-                     (2 (m6809-rd8 (m6809-ea-indexed cpu)))
-                     (t (m6809-rd8 (m6809-ea-extended cpu)))))
-                (a (m6809-a cpu))
-                (cin (logand (m6809-cc cpu) 1)))
-            (declare (type u8 v a cin))
-            (case lo
-              (#x0 (setf (m6809-a cpu) (m6809-sub8 cpu a v 0)))       ; SUBA
-              (#x1 (m6809-sub8 cpu a v 0))                             ; CMPA
-              (#x2 (setf (m6809-a cpu) (m6809-sub8 cpu a v cin)))      ; SBCA
-              (#x4 (setf (m6809-a cpu) (m6809-set-nz8 cpu (logand a v)))) ; ANDA
-              (#x5 (m6809-set-nz8 cpu (logand a v)))                   ; BITA
-              (#x6 (setf (m6809-a cpu) (m6809-set-nz8 cpu v)))         ; LDA
-              (#x8 (setf (m6809-a cpu) (m6809-set-nz8 cpu (logxor a v)))) ; EORA
-              (#x9 (setf (m6809-a cpu) (m6809-add8 cpu a v cin)))      ; ADCA
-              (#xA (setf (m6809-a cpu) (m6809-set-nz8 cpu (logior a v)))) ; ORA
-              (#xB (setf (m6809-a cpu) (m6809-add8 cpu a v 0))))       ; ADDA
-            (m6809-add-cycles cpu c8)))))
-      ((= lo #xC) ; CMPX
-       (let ((v (case mode
-                  (0 (m6809-fetch16 cpu))
-                  (1 (m6809-rd16 (m6809-ea-direct cpu)))
-                  (2 (m6809-rd16 (m6809-ea-indexed cpu)))
-                  (t (m6809-rd16 (m6809-ea-extended cpu))))))
-         (declare (type u16 v))
-         (m6809-sub16 cpu (m6809-x cpu) v)
-         (m6809-add-cycles cpu c16)))
-      ((= lo #xD) ; BSR (mode 0) / JSR (dir/idx/ext)
-       (if (= mode 0)
-           (let ((rel (m6809-s8 (m6809-fetch8 cpu))))
-             (declare (type s32 rel))
-             (m6809-pushs16 cpu (m6809-pc cpu))
-             (setf (m6809-pc cpu) (wrap 16 (+ (m6809-pc cpu) rel)))
-             (m6809-add-cycles cpu 7))
-           (let ((ea (case mode
-                       (1 (m6809-ea-direct cpu))
-                       (2 (m6809-ea-indexed cpu))
-                       (t (m6809-ea-extended cpu)))))
-             (declare (type u16 ea))
-             (m6809-pushs16 cpu (m6809-pc cpu))
-             (setf (m6809-pc cpu) ea)
-             (m6809-add-cycles cpu (if (= mode 3) 8 7)))))
-      ((= lo #xE) ; LDX
-       (let ((v (case mode
-                  (0 (m6809-fetch16 cpu))
-                  (1 (m6809-rd16 (m6809-ea-direct cpu)))
-                  (2 (m6809-rd16 (m6809-ea-indexed cpu)))
-                  (t (m6809-rd16 (m6809-ea-extended cpu))))))
-         (declare (type u16 v))
-         (setf (m6809-x cpu) (m6809-set-nz16 cpu v))
-         (m6809-add-cycles cpu (- c16 1))))
-      (t ; lo=#xF: STX (not immediate)
-       (if (= mode 0)
-           (setf (m6809-exc cpu) +exc-refused+ (m6809-refused cpu) op)
-           (let ((ea (case mode
-                       (1 (m6809-ea-direct cpu))
-                       (2 (m6809-ea-indexed cpu))
-                       (t (m6809-ea-extended cpu)))))
-             (declare (type u16 ea))
-             (m6809-wr16 ea (m6809-x cpu))
-             (m6809-set-nz16 cpu (m6809-x cpu))
-             (m6809-add-cycles cpu (- c16 1)))))))
-  nil)
+  (declare (type m6809 cpu) (type u8 mode))
+  (case mode
+    (0 (m6809-fetch8 cpu))
+    (1 (m6809-rd8 (m6809-ea-direct cpu)))
+    (2 (m6809-rd8 (m6809-ea-indexed cpu)))
+    (t (m6809-rd8 (m6809-ea-extended cpu)))))
 
-(defun m6809-exec-group-b (cpu op mode)
+(defun m6809-mode-rd16 (cpu mode)
   "mode: 0=imm, 1=dir, 2=idx, 3=ext"
-  (declare (type m6809 cpu) (type u8 op mode))
-  (let ((lo (logand op #x0F))
-        (c8 (case mode (0 2) (1 4) (2 4) (t 5)))
-        (c16 (case mode (0 4) (1 6) (2 6) (t 7))))
-    (declare (type u8 lo) (type u32 c8 c16))
-    (cond
-      ((<= lo #xB)
-       (cond
-         ((= lo #x3) ; ADDD
-          (let ((v (case mode
-                     (0 (m6809-fetch16 cpu))
-                     (1 (m6809-rd16 (m6809-ea-direct cpu)))
-                     (2 (m6809-rd16 (m6809-ea-indexed cpu)))
-                     (t (m6809-rd16 (m6809-ea-extended cpu))))))
-            (declare (type u16 v))
-            (m6809-set-d cpu (m6809-add16 cpu (m6809-d cpu) v))
-            (m6809-add-cycles cpu c16)))
-         ((= lo #x7) ; STB (not immediate)
-          (if (= mode 0)
-              (setf (m6809-exc cpu) +exc-refused+ (m6809-refused cpu) op)
-              (let ((ea (case mode
-                          (1 (m6809-ea-direct cpu))
-                          (2 (m6809-ea-indexed cpu))
-                          (t (m6809-ea-extended cpu)))))
-                (declare (type u16 ea))
-                (m6809-wr8 ea (m6809-b cpu))
-                (m6809-set-nz8 cpu (m6809-b cpu))
-                (m6809-add-cycles cpu c8))))
-         (t
-          (let ((v (case mode
-                     (0 (m6809-fetch8 cpu))
-                     (1 (m6809-rd8 (m6809-ea-direct cpu)))
-                     (2 (m6809-rd8 (m6809-ea-indexed cpu)))
-                     (t (m6809-rd8 (m6809-ea-extended cpu)))))
-                (b (m6809-b cpu))
-                (cin (logand (m6809-cc cpu) 1)))
-            (declare (type u8 v b cin))
-            (case lo
-              (#x0 (setf (m6809-b cpu) (m6809-sub8 cpu b v 0)))       ; SUBB
-              (#x1 (m6809-sub8 cpu b v 0))                             ; CMPB
-              (#x2 (setf (m6809-b cpu) (m6809-sub8 cpu b v cin)))      ; SBCB
-              (#x4 (setf (m6809-b cpu) (m6809-set-nz8 cpu (logand b v)))) ; ANDB
-              (#x5 (m6809-set-nz8 cpu (logand b v)))                   ; BITB
-              (#x6 (setf (m6809-b cpu) (m6809-set-nz8 cpu v)))         ; LDB
-              (#x8 (setf (m6809-b cpu) (m6809-set-nz8 cpu (logxor b v)))) ; EORB
-              (#x9 (setf (m6809-b cpu) (m6809-add8 cpu b v cin)))      ; ADCB
-              (#xA (setf (m6809-b cpu) (m6809-set-nz8 cpu (logior b v)))) ; ORB
-              (#xB (setf (m6809-b cpu) (m6809-add8 cpu b v 0))))       ; ADDB
-            (m6809-add-cycles cpu c8)))))
-      ((= lo #xC) ; LDD
-       (let ((v (case mode
-                  (0 (m6809-fetch16 cpu))
-                  (1 (m6809-rd16 (m6809-ea-direct cpu)))
-                  (2 (m6809-rd16 (m6809-ea-indexed cpu)))
-                  (t (m6809-rd16 (m6809-ea-extended cpu))))))
-         (declare (type u16 v))
-         (m6809-set-d cpu (m6809-set-nz16 cpu v))
-         (m6809-add-cycles cpu (- c16 1))))
-      ((= lo #xD) ; STD (not immediate)
-       (if (= mode 0)
-           (setf (m6809-exc cpu) +exc-refused+ (m6809-refused cpu) op)
-           (let ((ea (case mode
-                       (1 (m6809-ea-direct cpu))
-                       (2 (m6809-ea-indexed cpu))
-                       (t (m6809-ea-extended cpu))))
-                 (d (m6809-d cpu)))
-             (declare (type u16 ea d))
-             (m6809-wr16 ea d)
-             (m6809-set-nz16 cpu d)
-             (m6809-add-cycles cpu (- c16 1)))))
-      ((= lo #xE) ; LDU
-       (let ((v (case mode
-                  (0 (m6809-fetch16 cpu))
-                  (1 (m6809-rd16 (m6809-ea-direct cpu)))
-                  (2 (m6809-rd16 (m6809-ea-indexed cpu)))
-                  (t (m6809-rd16 (m6809-ea-extended cpu))))))
-         (declare (type u16 v))
-         (setf (m6809-u cpu) (m6809-set-nz16 cpu v))
-         (m6809-add-cycles cpu (- c16 1))))
-      (t ; lo=#xF: STU (not immediate)
-       (if (= mode 0)
-           (setf (m6809-exc cpu) +exc-refused+ (m6809-refused cpu) op)
-           (let ((ea (case mode
-                       (1 (m6809-ea-direct cpu))
-                       (2 (m6809-ea-indexed cpu))
-                       (t (m6809-ea-extended cpu)))))
-             (declare (type u16 ea))
-             (m6809-wr16 ea (m6809-u cpu))
-             (m6809-set-nz16 cpu (m6809-u cpu))
-             (m6809-add-cycles cpu (- c16 1)))))))
-  nil)
+  (declare (type m6809 cpu) (type u8 mode))
+  (case mode
+    (0 (m6809-fetch16 cpu))
+    (1 (m6809-rd16 (m6809-ea-direct cpu)))
+    (2 (m6809-rd16 (m6809-ea-indexed cpu)))
+    (t (m6809-rd16 (m6809-ea-extended cpu)))))
+
+(defun m6809-c8 (mode)
+  (declare (type u8 mode))
+  (case mode (0 2) (1 4) (2 4) (t 5)))
+
+(defun m6809-c16 (mode)
+  (declare (type u8 mode))
+  (case mode (0 4) (1 6) (2 6) (t 7)))
 
 ;;; ---- Page 2 (10h) and Page 3 (11h) Prefixes -----------------------------------------------------
 
@@ -439,6 +233,507 @@
        (setf (m6809-exc cpu) +exc-refused+ (m6809-refused cpu) op))))
   nil)
 
+;;; ---- Declarative core:definsn Table (Page 1: 00h..FFh) ------------------------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun m6809-op-bits (op)
+    (format nil "~8,'0B" op))
+
+  (defun m6809-sym (&rest parts)
+    (intern (apply #'concatenate 'string (mapcar #'string parts)) :isa.m6809)))
+
+;;; Unary memory groups: 0x (direct, 6 cyc), 6x (indexed, 6 cyc), 7x (extended, 7 cyc)
+(defmacro define-m6809-unary-mem-group (hi-nib suffix ea-fn base-cyc)
+  (let ((ops `((#x0 neg ,'(m6809-wr8 ea (m6809-neg8 cpu (m6809-rd8 ea))) ,base-cyc)
+               (#x3 com ,'(m6809-wr8 ea (m6809-com8 cpu (m6809-rd8 ea))) ,base-cyc)
+               (#x4 lsr ,'(m6809-wr8 ea (m6809-lsr8 cpu (m6809-rd8 ea))) ,base-cyc)
+               (#x6 ror ,'(m6809-wr8 ea (m6809-ror8 cpu (m6809-rd8 ea))) ,base-cyc)
+               (#x7 asr ,'(m6809-wr8 ea (m6809-asr8 cpu (m6809-rd8 ea))) ,base-cyc)
+               (#x8 asl ,'(m6809-wr8 ea (m6809-asl8 cpu (m6809-rd8 ea))) ,base-cyc)
+               (#x9 rol ,'(m6809-wr8 ea (m6809-rol8 cpu (m6809-rd8 ea))) ,base-cyc)
+               (#xA dec ,'(m6809-wr8 ea (m6809-dec8 cpu (m6809-rd8 ea))) ,base-cyc)
+               (#xC inc ,'(m6809-wr8 ea (m6809-inc8 cpu (m6809-rd8 ea))) ,base-cyc)
+               (#xD tst ,'(m6809-tst8 cpu (m6809-rd8 ea))                ,base-cyc)
+               (#xE jmp ,'(setf (m6809-pc cpu) ea)                       ,(- base-cyc 3))
+               (#xF clr ,'(m6809-wr8 ea (m6809-clr8 cpu))                ,base-cyc))))
+    `(progn
+       ,@(mapcar (lambda (spec)
+                   (let* ((lo (first spec))
+                          (mnem (second spec))
+                          (act (third spec))
+                          (cyc (fourth spec))
+                          (op (logior (ash hi-nib 4) lo))
+                          (name (m6809-sym mnem "-" suffix)))
+                     `(definsn m6809 ,name ,(m6809-op-bits op)
+                        (:doc ,(format nil "~A (~A)" mnem suffix))
+                        (let ((ea (,ea-fn cpu)))
+                          (declare (type u16 ea))
+                          ,act
+                          (m6809-add-cycles cpu ,cyc))
+                        nil)))
+                 ops))))
+
+(define-m6809-unary-mem-group #x0 dir m6809-ea-direct   6)
+(define-m6809-unary-mem-group #x6 idx m6809-ea-indexed  6)
+(define-m6809-unary-mem-group #x7 ext m6809-ea-extended 7)
+
+;;; Unary register groups: 4x (A, 2 cyc) and 5x (B, 2 cyc)
+(defmacro define-m6809-unary-reg-group (hi-nib reg-suffix getter)
+  (let ((ops '((#x0 neg m6809-neg8 t)
+               (#x3 com m6809-com8 t)
+               (#x4 lsr m6809-lsr8 t)
+               (#x6 ror m6809-ror8 t)
+               (#x7 asr m6809-asr8 t)
+               (#x8 asl m6809-asl8 t)
+               (#x9 rol m6809-rol8 t)
+               (#xA dec m6809-dec8 t)
+               (#xC inc m6809-inc8 t)
+               (#xD tst m6809-tst8 nil)
+               (#xF clr m6809-clr8 :clr))))
+    `(progn
+       ,@(mapcar (lambda (spec)
+                   (let* ((lo (first spec))
+                          (mnem (second spec))
+                          (fn (third spec))
+                          (kind (fourth spec))
+                          (op (logior (ash hi-nib 4) lo))
+                          (name (m6809-sym mnem reg-suffix)))
+                     `(definsn m6809 ,name ,(m6809-op-bits op)
+                        (:doc ,(format nil "~A~A" mnem reg-suffix))
+                        ,(cond
+                           ((eq kind :clr) `(setf (,getter cpu) (,fn cpu)))
+                           (kind `(setf (,getter cpu) (,fn cpu (,getter cpu))))
+                           (t `(,fn cpu (,getter cpu))))
+                        (m6809-add-cycles cpu 2)
+                        nil)))
+                 ops))))
+
+(define-m6809-unary-reg-group #x4 a m6809-a)
+(define-m6809-unary-reg-group #x5 b m6809-b)
+
+;;; 1x: Page prefixes, inherent ops, long unconditional branch/subroutine
+(definsn m6809 page2 "00010000" (:doc "Page 2 prefix (10h)")
+  (m6809-exec-page2 cpu)
+  nil)
+
+(definsn m6809 page3 "00010001" (:doc "Page 3 prefix (11h)")
+  (m6809-exec-page3 cpu)
+  nil)
+
+(definsn m6809 nop "00010010" (:doc "NOP")
+  (m6809-add-cycles cpu 2)
+  nil)
+
+(definsn m6809 sync "00010011" (:doc "SYNC")
+  (setf (m6809-sync cpu) 1)
+  (m6809-add-cycles cpu 4)
+  nil)
+
+(definsn m6809 lbra "00010110" (:doc "LBRA rel16")
+  (let ((rel (m6809-s16 (m6809-fetch16 cpu))))
+    (declare (type s32 rel))
+    (setf (m6809-pc cpu) (wrap 16 (+ (m6809-pc cpu) rel)))
+    (m6809-add-cycles cpu 5))
+  nil)
+
+(definsn m6809 lbsr "00010111" (:doc "LBSR rel16")
+  (let ((rel (m6809-s16 (m6809-fetch16 cpu))))
+    (declare (type s32 rel))
+    (m6809-pushs16 cpu (m6809-pc cpu))
+    (setf (m6809-pc cpu) (wrap 16 (+ (m6809-pc cpu) rel)))
+    (m6809-add-cycles cpu 9))
+  nil)
+
+(definsn m6809 daa "00011001" (:doc "DAA")
+  (m6809-daa cpu)
+  (m6809-add-cycles cpu 2)
+  nil)
+
+(definsn m6809 orcc "00011010" (:doc "ORCC #imm8")
+  (setf (m6809-cc cpu) (logior (m6809-cc cpu) (m6809-fetch8 cpu)))
+  (m6809-add-cycles cpu 3)
+  nil)
+
+(definsn m6809 andcc "00011100" (:doc "ANDCC #imm8")
+  (setf (m6809-cc cpu) (logand (m6809-cc cpu) (m6809-fetch8 cpu)))
+  (m6809-add-cycles cpu 3)
+  nil)
+
+(definsn m6809 sex "00011101" (:doc "SEX")
+  (m6809-sex cpu)
+  (m6809-add-cycles cpu 2)
+  nil)
+
+(definsn m6809 exg "00011110" (:doc "EXG r1,r2")
+  (m6809-exg cpu (m6809-fetch8 cpu))
+  (m6809-add-cycles cpu 8)
+  nil)
+
+(definsn m6809 tfr "00011111" (:doc "TFR r1,r2")
+  (m6809-tfr cpu (m6809-fetch8 cpu))
+  (m6809-add-cycles cpu 6)
+  nil)
+
+;;; 2x: Short conditional branches (20h..2Fh)
+(definsn m6809 bcc "0010 cc:4" (:doc "Bcc rel8 (20h..2Fh)")
+  (let ((rel (m6809-s8 (m6809-fetch8 cpu))))
+    (declare (type s32 rel))
+    (when (= (m6809-cond (m6809-cc cpu) cc) 1)
+      (setf (m6809-pc cpu) (wrap 16 (+ (m6809-pc cpu) rel))))
+    (m6809-add-cycles cpu 3))
+  nil)
+
+;;; 3x: LEA, stack push/pull, RTS/ABX/RTI/CWAI/MUL/SWI
+(definsn m6809 leax "00110000" (:doc "LEAX indexed")
+  (let ((ea (m6809-ea-indexed cpu)))
+    (declare (type u16 ea))
+    (setf (m6809-x cpu) ea
+          (m6809-cc cpu) (if (= ea 0)
+                             (logior (m6809-cc cpu) +cc-z+)
+                             (logand (m6809-cc cpu) (logxor #xFF +cc-z+))))
+    (m6809-add-cycles cpu 4))
+  nil)
+
+(definsn m6809 leay "00110001" (:doc "LEAY indexed")
+  (let ((ea (m6809-ea-indexed cpu)))
+    (declare (type u16 ea))
+    (setf (m6809-y cpu) ea
+          (m6809-cc cpu) (if (= ea 0)
+                             (logior (m6809-cc cpu) +cc-z+)
+                             (logand (m6809-cc cpu) (logxor #xFF +cc-z+))))
+    (m6809-add-cycles cpu 4))
+  nil)
+
+(definsn m6809 leas "00110010" (:doc "LEAS indexed")
+  (setf (m6809-s cpu) (m6809-ea-indexed cpu))
+  (m6809-add-cycles cpu 4)
+  nil)
+
+(definsn m6809 leau "00110011" (:doc "LEAU indexed")
+  (setf (m6809-u cpu) (m6809-ea-indexed cpu))
+  (m6809-add-cycles cpu 4)
+  nil)
+
+(definsn m6809 pshs "00110100" (:doc "PSHS postbyte")
+  (m6809-pshs cpu (m6809-fetch8 cpu))
+  nil)
+
+(definsn m6809 puls "00110101" (:doc "PULS postbyte")
+  (m6809-puls cpu (m6809-fetch8 cpu))
+  nil)
+
+(definsn m6809 pshu "00110110" (:doc "PSHU postbyte")
+  (m6809-pshu cpu (m6809-fetch8 cpu))
+  nil)
+
+(definsn m6809 pulu "00110111" (:doc "PULU postbyte")
+  (m6809-pulu cpu (m6809-fetch8 cpu))
+  nil)
+
+(definsn m6809 rts "00111001" (:doc "RTS")
+  (setf (m6809-pc cpu) (m6809-pulls16 cpu))
+  (m6809-add-cycles cpu 5)
+  nil)
+
+(definsn m6809 abx "00111010" (:doc "ABX")
+  (setf (m6809-x cpu) (wrap 16 (+ (m6809-x cpu) (m6809-b cpu))))
+  (m6809-add-cycles cpu 3)
+  nil)
+
+(definsn m6809 rti "00111011" (:doc "RTI")
+  (let ((cc (m6809-pulls8 cpu)))
+    (declare (type u8 cc))
+    (setf (m6809-cc cpu) cc)
+    (if (logbitp 7 cc)
+        (progn
+          (setf (m6809-a cpu)  (m6809-pulls8 cpu)
+                (m6809-b cpu)  (m6809-pulls8 cpu)
+                (m6809-dp cpu) (m6809-pulls8 cpu)
+                (m6809-x cpu)  (m6809-pulls16 cpu)
+                (m6809-y cpu)  (m6809-pulls16 cpu)
+                (m6809-u cpu)  (m6809-pulls16 cpu)
+                (m6809-pc cpu) (m6809-pulls16 cpu))
+          (m6809-add-cycles cpu 15))
+        (progn
+          (setf (m6809-pc cpu) (m6809-pulls16 cpu))
+          (m6809-add-cycles cpu 6))))
+  nil)
+
+(definsn m6809 cwai "00111100" (:doc "CWAI #imm8")
+  (let ((imm (m6809-fetch8 cpu)))
+    (declare (type u8 imm))
+    (setf (m6809-cc cpu) (logand (m6809-cc cpu) imm))
+    (m6809-push-entire cpu)
+    (setf (m6809-cwai cpu) 1)
+    (m6809-add-cycles cpu 20))
+  nil)
+
+(definsn m6809 mul "00111101" (:doc "MUL")
+  (m6809-mul cpu)
+  (m6809-add-cycles cpu 11)
+  nil)
+
+(definsn m6809 swi "00111111" (:doc "SWI")
+  (m6809-push-entire cpu)
+  (setf (m6809-cc cpu) (logior (m6809-cc cpu) +cc-i+ +cc-f+)
+        (m6809-pc cpu) (m6809-rd16 +vec-swi+))
+  (m6809-add-cycles cpu 19)
+  nil)
+
+;;; 8x..Bx: Group A (A/D/X ALU, Load, Store, BSR/JSR)
+(definsn m6809 suba "10 mode:2 0000" (:doc "SUBA (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode)))
+    (declare (type u8 v))
+    (setf (m6809-a cpu) (m6809-sub8 cpu (m6809-a cpu) v 0))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 cmpa "10 mode:2 0001" (:doc "CMPA (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode)))
+    (declare (type u8 v))
+    (m6809-sub8 cpu (m6809-a cpu) v 0)
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 sbca "10 mode:2 0010" (:doc "SBCA (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode))
+        (cin (logand (m6809-cc cpu) 1)))
+    (declare (type u8 v cin))
+    (setf (m6809-a cpu) (m6809-sub8 cpu (m6809-a cpu) v cin))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 subd "10 mode:2 0011" (:doc "SUBD (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd16 cpu mode)))
+    (declare (type u16 v))
+    (m6809-set-d cpu (m6809-sub16 cpu (m6809-d cpu) v))
+    (m6809-add-cycles cpu (m6809-c16 mode)))
+  nil)
+
+(definsn m6809 anda "10 mode:2 0100" (:doc "ANDA (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode)))
+    (declare (type u8 v))
+    (setf (m6809-a cpu) (m6809-set-nz8 cpu (logand (m6809-a cpu) v)))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 bita "10 mode:2 0101" (:doc "BITA (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode)))
+    (declare (type u8 v))
+    (m6809-set-nz8 cpu (logand (m6809-a cpu) v))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 lda "10 mode:2 0110" (:doc "LDA (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode)))
+    (declare (type u8 v))
+    (setf (m6809-a cpu) (m6809-set-nz8 cpu v))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 sta "10 mode:2!00 0111" (:doc "STA (dir/idx/ext)")
+  (let ((ea (m6809-mode-ea cpu mode)))
+    (declare (type u16 ea))
+    (m6809-wr8 ea (m6809-a cpu))
+    (m6809-set-nz8 cpu (m6809-a cpu))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 eora "10 mode:2 1000" (:doc "EORA (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode)))
+    (declare (type u8 v))
+    (setf (m6809-a cpu) (m6809-set-nz8 cpu (logxor (m6809-a cpu) v)))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 adca "10 mode:2 1001" (:doc "ADCA (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode))
+        (cin (logand (m6809-cc cpu) 1)))
+    (declare (type u8 v cin))
+    (setf (m6809-a cpu) (m6809-add8 cpu (m6809-a cpu) v cin))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 ora "10 mode:2 1010" (:doc "ORA (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode)))
+    (declare (type u8 v))
+    (setf (m6809-a cpu) (m6809-set-nz8 cpu (logior (m6809-a cpu) v)))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 adda "10 mode:2 1011" (:doc "ADDA (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode)))
+    (declare (type u8 v))
+    (setf (m6809-a cpu) (m6809-add8 cpu (m6809-a cpu) v 0))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 cmpx "10 mode:2 1100" (:doc "CMPX (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd16 cpu mode)))
+    (declare (type u16 v))
+    (m6809-sub16 cpu (m6809-x cpu) v)
+    (m6809-add-cycles cpu (m6809-c16 mode)))
+  nil)
+
+(definsn m6809 bsr "10001101" (:doc "BSR rel8")
+  (let ((rel (m6809-s8 (m6809-fetch8 cpu))))
+    (declare (type s32 rel))
+    (m6809-pushs16 cpu (m6809-pc cpu))
+    (setf (m6809-pc cpu) (wrap 16 (+ (m6809-pc cpu) rel)))
+    (m6809-add-cycles cpu 7))
+  nil)
+
+(definsn m6809 jsr "10 mode:2!00 1101" (:doc "JSR (dir/idx/ext)")
+  (let ((ea (m6809-mode-ea cpu mode)))
+    (declare (type u16 ea))
+    (m6809-pushs16 cpu (m6809-pc cpu))
+    (setf (m6809-pc cpu) ea)
+    (m6809-add-cycles cpu (if (= mode 3) 8 7)))
+  nil)
+
+(definsn m6809 ldx "10 mode:2 1110" (:doc "LDX (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd16 cpu mode)))
+    (declare (type u16 v))
+    (setf (m6809-x cpu) (m6809-set-nz16 cpu v))
+    (m6809-add-cycles cpu (- (m6809-c16 mode) 1)))
+  nil)
+
+(definsn m6809 stx "10 mode:2!00 1111" (:doc "STX (dir/idx/ext)")
+  (let ((ea (m6809-mode-ea cpu mode)))
+    (declare (type u16 ea))
+    (m6809-wr16 ea (m6809-x cpu))
+    (m6809-set-nz16 cpu (m6809-x cpu))
+    (m6809-add-cycles cpu (- (m6809-c16 mode) 1)))
+  nil)
+
+;;; Cx..Fx: Group B (B/D/U ALU, Load, Store)
+(definsn m6809 subb "11 mode:2 0000" (:doc "SUBB (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode)))
+    (declare (type u8 v))
+    (setf (m6809-b cpu) (m6809-sub8 cpu (m6809-b cpu) v 0))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 cmpb "11 mode:2 0001" (:doc "CMPB (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode)))
+    (declare (type u8 v))
+    (m6809-sub8 cpu (m6809-b cpu) v 0)
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 sbcb "11 mode:2 0010" (:doc "SBCB (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode))
+        (cin (logand (m6809-cc cpu) 1)))
+    (declare (type u8 v cin))
+    (setf (m6809-b cpu) (m6809-sub8 cpu (m6809-b cpu) v cin))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 addd "11 mode:2 0011" (:doc "ADDD (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd16 cpu mode)))
+    (declare (type u16 v))
+    (m6809-set-d cpu (m6809-add16 cpu (m6809-d cpu) v))
+    (m6809-add-cycles cpu (m6809-c16 mode)))
+  nil)
+
+(definsn m6809 andb "11 mode:2 0100" (:doc "ANDB (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode)))
+    (declare (type u8 v))
+    (setf (m6809-b cpu) (m6809-set-nz8 cpu (logand (m6809-b cpu) v)))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 bitb "11 mode:2 0101" (:doc "BITB (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode)))
+    (declare (type u8 v))
+    (m6809-set-nz8 cpu (logand (m6809-b cpu) v))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 ldb "11 mode:2 0110" (:doc "LDB (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode)))
+    (declare (type u8 v))
+    (setf (m6809-b cpu) (m6809-set-nz8 cpu v))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 stb "11 mode:2!00 0111" (:doc "STB (dir/idx/ext)")
+  (let ((ea (m6809-mode-ea cpu mode)))
+    (declare (type u16 ea))
+    (m6809-wr8 ea (m6809-b cpu))
+    (m6809-set-nz8 cpu (m6809-b cpu))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 eorb "11 mode:2 1000" (:doc "EORB (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode)))
+    (declare (type u8 v))
+    (setf (m6809-b cpu) (m6809-set-nz8 cpu (logxor (m6809-b cpu) v)))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 adcb "11 mode:2 1001" (:doc "ADCB (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode))
+        (cin (logand (m6809-cc cpu) 1)))
+    (declare (type u8 v cin))
+    (setf (m6809-b cpu) (m6809-add8 cpu (m6809-b cpu) v cin))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 orb "11 mode:2 1010" (:doc "ORB (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode)))
+    (declare (type u8 v))
+    (setf (m6809-b cpu) (m6809-set-nz8 cpu (logior (m6809-b cpu) v)))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 addb "11 mode:2 1011" (:doc "ADDB (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd8 cpu mode)))
+    (declare (type u8 v))
+    (setf (m6809-b cpu) (m6809-add8 cpu (m6809-b cpu) v 0))
+    (m6809-add-cycles cpu (m6809-c8 mode)))
+  nil)
+
+(definsn m6809 ldd "11 mode:2 1100" (:doc "LDD (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd16 cpu mode)))
+    (declare (type u16 v))
+    (m6809-set-d cpu (m6809-set-nz16 cpu v))
+    (m6809-add-cycles cpu (- (m6809-c16 mode) 1)))
+  nil)
+
+(definsn m6809 std "11 mode:2!00 1101" (:doc "STD (dir/idx/ext)")
+  (let ((ea (m6809-mode-ea cpu mode))
+        (d (m6809-d cpu)))
+    (declare (type u16 ea d))
+    (m6809-wr16 ea d)
+    (m6809-set-nz16 cpu d)
+    (m6809-add-cycles cpu (- (m6809-c16 mode) 1)))
+  nil)
+
+(definsn m6809 ldu "11 mode:2 1110" (:doc "LDU (imm/dir/idx/ext)")
+  (let ((v (m6809-mode-rd16 cpu mode)))
+    (declare (type u16 v))
+    (setf (m6809-u cpu) (m6809-set-nz16 cpu v))
+    (m6809-add-cycles cpu (- (m6809-c16 mode) 1)))
+  nil)
+
+(definsn m6809 stu "11 mode:2!00 1111" (:doc "STU (dir/idx/ext)")
+  (let ((ea (m6809-mode-ea cpu mode)))
+    (declare (type u16 ea))
+    (m6809-wr16 ea (m6809-u cpu))
+    (m6809-set-nz16 cpu (m6809-u cpu))
+    (m6809-add-cycles cpu (- (m6809-c16 mode) 1)))
+  nil)
+
+(defun m6809-illegal (cpu op)
+  (declare (type m6809 cpu) (type (unsigned-byte 8) op))
+  (setf (m6809-exc cpu) +exc-refused+
+        (m6809-refused cpu) op)
+  nil)
+
+(define-executor m6809-execute m6809 :illegal m6809-illegal)
+(define-decoder m6809-decode m6809)
+
 ;;; ---- Reset, Step, Run ---------------------------------------------------------------------------
 
 (defun m6809-reset (cpu)
@@ -464,104 +759,9 @@
   (when (= (m6809-check-irqs cpu) 1)
     (setf (m6809-npc cpu) (m6809-pc cpu))
     (return-from m6809-step nil))
-  (let* ((op (m6809-fetch8 cpu))
-         (hi (ash op -4)))
-    (declare (type u8 op hi))
-    (case hi
-      (0 (m6809-exec-unary-mem cpu op (m6809-ea-direct cpu) 6))
-      (1 (case op
-           (#x10 (m6809-exec-page2 cpu))
-           (#x11 (m6809-exec-page3 cpu))
-           (#x12 (m6809-add-cycles cpu 2)) ; NOP
-           (#x13 (setf (m6809-sync cpu) 1) (m6809-add-cycles cpu 4)) ; SYNC
-           (#x16 (let ((rel (m6809-s16 (m6809-fetch16 cpu)))) ; LBRA
-                   (declare (type s32 rel))
-                   (setf (m6809-pc cpu) (wrap 16 (+ (m6809-pc cpu) rel)))
-                   (m6809-add-cycles cpu 5)))
-           (#x17 (let ((rel (m6809-s16 (m6809-fetch16 cpu)))) ; LBSR
-                   (declare (type s32 rel))
-                   (m6809-pushs16 cpu (m6809-pc cpu))
-                   (setf (m6809-pc cpu) (wrap 16 (+ (m6809-pc cpu) rel)))
-                   (m6809-add-cycles cpu 9)))
-           (#x19 (m6809-daa cpu) (m6809-add-cycles cpu 2))
-           (#x1A (setf (m6809-cc cpu) (logior (m6809-cc cpu) (m6809-fetch8 cpu))) ; ORCC
-                 (m6809-add-cycles cpu 3))
-           (#x1C (setf (m6809-cc cpu) (logand (m6809-cc cpu) (m6809-fetch8 cpu))) ; ANDCC
-                 (m6809-add-cycles cpu 3))
-           (#x1D (m6809-sex cpu) (m6809-add-cycles cpu 2))
-           (#x1E (m6809-exg cpu (m6809-fetch8 cpu)) (m6809-add-cycles cpu 8))
-           (#x1F (m6809-tfr cpu (m6809-fetch8 cpu)) (m6809-add-cycles cpu 6))
-           (t (setf (m6809-exc cpu) +exc-refused+ (m6809-refused cpu) op))))
-      (2 ; Short branches 20h..2Fh
-       (let ((rel (m6809-s8 (m6809-fetch8 cpu))))
-         (declare (type s32 rel))
-         (when (= (m6809-cond (m6809-cc cpu) (logand op #x0F)) 1)
-           (setf (m6809-pc cpu) (wrap 16 (+ (m6809-pc cpu) rel))))
-         (m6809-add-cycles cpu 3)))
-      (3 (case op
-           (#x30 (let ((ea (m6809-ea-indexed cpu))) ; LEAX
-                   (declare (type u16 ea))
-                   (setf (m6809-x cpu) ea
-                         (m6809-cc cpu) (if (= ea 0)
-                                            (logior (m6809-cc cpu) +cc-z+)
-                                            (logand (m6809-cc cpu) (logxor #xFF +cc-z+))))
-                   (m6809-add-cycles cpu 4)))
-           (#x31 (let ((ea (m6809-ea-indexed cpu))) ; LEAY
-                   (declare (type u16 ea))
-                   (setf (m6809-y cpu) ea
-                         (m6809-cc cpu) (if (= ea 0)
-                                            (logior (m6809-cc cpu) +cc-z+)
-                                            (logand (m6809-cc cpu) (logxor #xFF +cc-z+))))
-                   (m6809-add-cycles cpu 4)))
-           (#x32 (setf (m6809-s cpu) (m6809-ea-indexed cpu)) (m6809-add-cycles cpu 4)) ; LEAS
-           (#x33 (setf (m6809-u cpu) (m6809-ea-indexed cpu)) (m6809-add-cycles cpu 4)) ; LEAU
-           (#x34 (m6809-pshs cpu (m6809-fetch8 cpu)))
-           (#x35 (m6809-puls cpu (m6809-fetch8 cpu)))
-           (#x36 (m6809-pshu cpu (m6809-fetch8 cpu)))
-           (#x37 (m6809-pulu cpu (m6809-fetch8 cpu)))
-           (#x39 (setf (m6809-pc cpu) (m6809-pulls16 cpu)) (m6809-add-cycles cpu 5)) ; RTS
-           (#x3A (setf (m6809-x cpu) (wrap 16 (+ (m6809-x cpu) (m6809-b cpu)))) ; ABX
-                 (m6809-add-cycles cpu 3))
-           (#x3B (let ((cc (m6809-pulls8 cpu))) ; RTI
-                   (declare (type u8 cc))
-                   (setf (m6809-cc cpu) cc)
-                   (if (logbitp 7 cc)
-                       (progn
-                         (setf (m6809-a cpu)  (m6809-pulls8 cpu)
-                               (m6809-b cpu)  (m6809-pulls8 cpu)
-                               (m6809-dp cpu) (m6809-pulls8 cpu)
-                               (m6809-x cpu)  (m6809-pulls16 cpu)
-                               (m6809-y cpu)  (m6809-pulls16 cpu)
-                               (m6809-u cpu)  (m6809-pulls16 cpu)
-                               (m6809-pc cpu) (m6809-pulls16 cpu))
-                         (m6809-add-cycles cpu 15))
-                       (progn
-                         (setf (m6809-pc cpu) (m6809-pulls16 cpu))
-                         (m6809-add-cycles cpu 6)))))
-           (#x3C (let ((imm (m6809-fetch8 cpu))) ; CWAI
-                   (declare (type u8 imm))
-                   (setf (m6809-cc cpu) (logand (m6809-cc cpu) imm))
-                   (m6809-push-entire cpu)
-                   (setf (m6809-cwai cpu) 1)
-                   (m6809-add-cycles cpu 20)))
-           (#x3D (m6809-mul cpu) (m6809-add-cycles cpu 11))
-           (#x3F (m6809-push-entire cpu) ; SWI
-                 (setf (m6809-cc cpu) (logior (m6809-cc cpu) +cc-i+ +cc-f+)
-                       (m6809-pc cpu) (m6809-rd16 +vec-swi+))
-                 (m6809-add-cycles cpu 19))
-           (t (setf (m6809-exc cpu) +exc-refused+ (m6809-refused cpu) op))))
-      (4 (m6809-exec-unary-reg cpu op 0))
-      (5 (m6809-exec-unary-reg cpu op 1))
-      (6 (m6809-exec-unary-mem cpu op (m6809-ea-indexed cpu) 6))
-      (7 (m6809-exec-unary-mem cpu op (m6809-ea-extended cpu) 7))
-      (8  (m6809-exec-group-a cpu op 0))
-      (9  (m6809-exec-group-a cpu op 1))
-      (10 (m6809-exec-group-a cpu op 2))
-      (11 (m6809-exec-group-a cpu op 3))
-      (12 (m6809-exec-group-b cpu op 0))
-      (13 (m6809-exec-group-b cpu op 1))
-      (14 (m6809-exec-group-b cpu op 2))
-      (t  (m6809-exec-group-b cpu op 3))))
+  (let ((op (m6809-fetch8 cpu)))
+    (declare (type u8 op))
+    (m6809-execute cpu op))
   (setf (m6809-npc cpu) (m6809-pc cpu))
   nil)
 
