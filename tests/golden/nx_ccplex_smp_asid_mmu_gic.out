@@ -1,0 +1,17 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010100
+nx soc: CCPLEX core 2 out of reset at 007C010100
+nx soc: CCPLEX core 3 out of reset at 007C010100
+nx ccplex: core 1 starts at EL3 at 007C010100
+nx ccplex: core 2 starts at EL3 at 007C010100
+nx ccplex: core 3 starts at EL3 at 007C010100
+ok all 4 cores online with Stage-1 MMU enabled (SCTLR_EL1.M=1)
+ok all 4 cores reported distinct MPIDR_EL1 affinity IDs
+ok Process A (ASID 1) and Process B (ASID 2) isolated at same user VA
+ok TLBI ASIDE1 invalidated remapped Process A page without touching Process B
+ok GIC-400 delivered SGI 5 to Cores 1..3, CNTP PPI 30 and TMR1 SPI 0 to Core 0
+ok all 4 cores wrote completion markers after EL0t/ASID/GIC flow
+ok no unmapped SoC accesses
+nx_ccplex_smp_asid_mmu_gic: all passed
+[exit 0]
