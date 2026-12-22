@@ -3,6 +3,8 @@
 
 (in-package :sys.ctr.lle)
 
+(declaim (notinline ndma-pump))
+
 (defconstant +tmio-nand-max+ #x100000) ; 1 MiB static backing buffer (2048 x 512B sectors)
 (defconstant +tmio-sd-max+   #x100000) ; 1 MiB static SD card backing buffer
 
@@ -226,13 +228,50 @@
   nil)
 
 (defun tmio-update-irq (idx)
+  "Update TMIO ARM9 IRQ line (including DATA32 FIFO RXRDY/TXRQ IRQ enables).
+   UNVERIFIED: exact live-console routing of DATA32 FIFO IRQs (bits 11/12) to main IRQ 16/18 vs async 17/19."
   (declare (type u8 idx))
-  (let ((en0 (logandc1 (aref *tmio-mask0* idx) #xFFFF))
-        (en1 (logandc1 (aref *tmio-mask1* idx) #xFFFF)))
-    (declare (type u32 en0 en1))
+  (let* ((en0 (logandc1 (aref *tmio-mask0* idx) #xFFFF))
+         (en1 (logandc1 (aref *tmio-mask1* idx) #xFFFF))
+         (ctl (aref *tmio-d32-ctl* idx))
+         (st1 (aref *tmio-stat1* idx))
+         (d32-irq (and (logbitp 1 ctl)
+                       (or (and (logbitp 11 ctl) (logbitp 8 st1))
+                           (and (logbitp 12 ctl) (logbitp 9 st1))))))
+    (declare (type u32 en0 en1 ctl st1))
     (when (or (/= (logand (aref *tmio-stat0* idx) en0) 0)
-              (/= (logand (aref *tmio-stat1* idx) en1) 0))
+              (/= (logand st1 en1) 0)
+              d32-irq)
       (lle-irq9 (if (= idx 0) 16 18))))
+  nil)
+
+(defun tmio-dma-ready-p (idx)
+  "Return 1 if TMIO controller IDX has DATA32 enabled with active RXRDY/TXRQ data."
+  (declare (type u8 idx))
+  (if (and (logbitp 1 (aref *tmio-d32-ctl* idx))
+           (> (aref *tmio-data-rem* idx) 0)
+           (/= (logand (aref *tmio-stat1* idx) #x0300) 0))
+      1
+      0))
+
+(defun tmio-dma-rem-words (idx)
+  "Remaining 32-bit words in active TMIO DATA32 transfer (rounded up)."
+  (declare (type u8 idx))
+  (ash (+ (aref *tmio-data-rem* idx) 3) -2))
+
+(defun tmio-write-d32-ctl (idx val)
+  "Write SD_DATA32_CTL (+0x100): bit 10 CLEAR_FIFO is a self-clearing strobe; bits 8..9 are RO status."
+  (declare (type u8 idx) (type u32 val))
+  (when (logbitp 10 val)
+    (tmio-cache-flush idx)
+    (setf (aref *tmio-data-mode* idx) 0
+          (aref *tmio-data-rem* idx) 0
+          (aref *tmio-data-src* idx) 0
+          (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0300)))
+  (setf (aref *tmio-d32-ctl* idx) (logandc2 (logand val #xFFFF) #x0700))
+  (tmio-update-irq idx)
+  (when (= (tmio-dma-ready-p idx) 1)
+    (ndma-pump))
   nil)
 
 (defun tmio-sd-set-absent-quiet ()
@@ -561,7 +600,9 @@
               (tmio-exec-acmd idx slot cmd arg)
               (tmio-exec-std-cmd idx port slot cmd arg))
           (setf (aref *tmio-stat0* idx) (logior (aref *tmio-stat0* idx) #x0001)) ; CMD_RESP_END
-          (tmio-update-irq idx))))
+          (tmio-update-irq idx)
+          (when (= (tmio-dma-ready-p idx) 1)
+            (ndma-pump)))))
   nil)
 
 (defun tmio-fifo-read-byte (idx)
@@ -702,7 +743,7 @@
                (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0340)
                (aref *tmio-stat0* idx) (logandc2 (aref *tmio-stat0* idx) #x001D))
          (tmio-refresh-live-stat0 idx)))
-      ((= off #x100) (setf (aref *tmio-d32-ctl* idx) (logandc2 v #x0300)))
+      ((= off #x100) (tmio-write-d32-ctl idx v))
       ((= off #x104) (setf (aref *tmio-d32-blklen* idx) v))
       ((= off #x108) (setf (aref *tmio-d32-blkcnt* idx) v))))
   nil)
@@ -737,7 +778,7 @@
        (tmio-fifo-write-byte idx (logand (ash val -8) #xFF))
        (tmio-fifo-write-byte idx (logand (ash val -16) #xFF))
        (tmio-fifo-write-byte idx (logand (ash val -24) #xFF)))
-      ((= r #x100) (setf (aref *tmio-d32-ctl* idx) (logandc2 val #x0300)))
+      ((= r #x100) (tmio-write-d32-ctl idx val))
       ((= r #x104) (setf (aref *tmio-d32-blklen* idx) (logand val #xFFFF)))
       ((= r #x108) (setf (aref *tmio-d32-blkcnt* idx) (logand val #xFFFF)))
       ((= width 4)
