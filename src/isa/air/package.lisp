@@ -32,6 +32,8 @@
     #:air-op-class #:air-op-cost #:air-op-cost-units #:air-cost-coverage
     #:air-generic-gpu #:air-apple-m5
     ;; core:definsn ISA & decoder/executor (definsn.lisp)
+    #:+air-ty-default+ #:+air-ty-f32+ #:+air-ty-i32+ #:+air-ty-i64+
+    #:+air-ty-i8+ #:+air-ty-i1+ #:+air-ty-f16+ #:+air-ty-i16+
     #:air #:air-state #:make-air-state #:airst-r #:airst-p
     #:airst-last-op #:airst-last-fmf #:airst-last-ty #:airst-insn-count #:airst-exc
     #:air-op-word #:air-decode #:air-execute))

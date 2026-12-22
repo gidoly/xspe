@@ -22,6 +22,13 @@
 (defregs dxbc
   (gpr :count 64 :width 32 :role :gpr :slot dxbcd-r))
 
+(defun dxbc-sat-f32 (x)
+  "DXBC _sat modifier: clamp f32 bits X to [+0.0, 1.0]; NaN and -0.0 become +0.0."
+  (declare (type (unsigned-byte 32) x))
+  (cond ((= (flt :f32 #x3F800000 x) 1) #x3F800000)
+        ((= (flt :f32 0 x) 1) x)
+        (t 0)))
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun dxbc-definsn-types (inst)
     "Return (values rtype ops) for canonical 32-bit scalar instantiation of DXBC INST."
@@ -45,6 +52,22 @@
                       (:void 'void))))
            (values rt (make-list n :initial-element op-ty)))))))
 
+  (defun dxbc-definsn-maybe-sat (expr sat-p)
+    (if sat-p
+        `(if (/= (ldb (byte 1 2) ctrl) 0)
+             (dxbc-sat-f32 ,expr)
+             ,expr)
+        expr))
+
+  (defun dxbc-definsn-bindings (params)
+    (loop for p in params
+          for idx from 1
+          collect (if (eq p 'test-nz)
+                      ;; Bit 18 of the opcode token (D3D10_SB_INSTRUCTION_TEST_BOOLEAN)
+                      ;; is bit 7 of ctrl (bits 23..11).
+                      `(,p (ldb (byte 1 7) ctrl))
+                      `(,p (aref (dxbcd-r cpu) ,idx)))))
+
   (defun dxbc-definsn-sem-forms (group)
     "Build the instantiated DEFDXBC semantic forms for GROUP (1 or 2 sub-ops sharing an opcode)."
     (let* ((sorted (sort (copy-list group) #'< :key (lambda (i) (or (dxbci-dst-slot i) 0))))
@@ -54,31 +77,32 @@
             (let* ((lam (dxbc-sem-lambda (dxbci-name first-inst) rtype :ops ops))
                    (params (second lam))
                    (decls (third lam))
-                   (expr (fourth lam))
+                   (sat-p (or (eq rtype 'f32)
+                              (member (dxbci-name first-inst) '("mov" "movc") :test #'string=)))
+                   (expr (dxbc-definsn-maybe-sat (fourth lam) sat-p))
                    (action (if (eq rtype 'void)
                                expr
                                `(setf (aref (dxbcd-r cpu) 0) ,expr))))
               (if (null params)
                   (list action)
-                  (let ((bindings (loop for p in params
-                                        for idx from 1
-                                        collect `(,p (aref (dxbcd-r cpu) ,idx)))))
-                    `((let ,bindings
-                        ,decls
-                        ,action))))))
-          (let* ((lams (mapcar (lambda (inst)
+                  `((let ,(dxbc-definsn-bindings params)
+                      ,decls
+                      ,action)))))
+          (let* ((rtypes nil)
+                 (lams (mapcar (lambda (inst)
                                  (multiple-value-bind (rtype ops) (dxbc-definsn-types inst)
+                                   (push rtype rtypes)
                                    (dxbc-sem-lambda (dxbci-name inst) rtype :ops ops)))
                                sorted))
+                 (rtypes (nreverse rtypes))
                  (params (second (first lams)))
                  (decls (third (first lams)))
-                 (bindings (loop for p in params
-                                 for idx from 1
-                                 collect `(,p (aref (dxbcd-r cpu) ,idx))))
+                 (bindings (dxbc-definsn-bindings params))
                  (stores (loop for inst in sorted
                                for lam in lams
+                               for rt in rtypes
                                append `((aref (dxbcd-r cpu) ,(or (dxbci-dst-slot inst) 0))
-                                        ,(fourth lam)))))
+                                        ,(dxbc-definsn-maybe-sat (fourth lam) (eq rt 'f32))))))
             `((let ,bindings
                 ,decls
                 (setf ,@stores))))))))
@@ -101,18 +125,7 @@
                  (cls (dxbci-class inst))
                  (sym (intern (string-upcase base-name) :isa.dxbc))
                  (enc (format nil "ext:1 len:7 ctrl:13 ~11,'0B" op))
-                 (sem-forms (dxbc-definsn-sem-forms group))
-                 (update
-                   (cond
-                     ((or (= op +dxbc-op-dcl-uav-structured+)
-                          (= op +dxbc-op-dcl-uav-raw+))
-                      '((setf (dxbcd-uav-count cpu) (wrap 32 (+ (dxbcd-uav-count cpu) 1)))))
-                     ((or (string= cls "Memory") (string= cls "Atomic"))
-                      '((setf (dxbcd-mem-count cpu) (wrap 32 (+ (dxbcd-mem-count cpu) 1)))))
-                     ((or (string= cls "Declaration") (string= cls "Sync"))
-                      nil)
-                     (t
-                      '((setf (dxbcd-alu-count cpu) (wrap 32 (+ (dxbcd-alu-count cpu) 1))))))))
+                 (sem-forms (dxbc-definsn-sem-forms group)))
             (push `(definsn dxbc ,sym ,enc
                      (:asm ,base-name)
                      (:doc ,cls)
@@ -122,7 +135,6 @@
                              :result-class ,(dxbci-result-class inst)
                              ,@(when sub-ops `(:sub-ops ,sub-ops)))
                      ,@sem-forms
-                     ,@update
                      ,op)
                   forms)))))
     `(progn ,@(nreverse forms))))

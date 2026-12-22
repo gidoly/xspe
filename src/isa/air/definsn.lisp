@@ -36,6 +36,18 @@
   (pred :count 64 :width 1 :slot airst-p))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  ;; Normalized type tags for the 8-bit TY field in AIR's 32-bit instruction word
+  ;; (0 = canonical default: i32 for integer ops, f32 for float ops).
+  ;; Values 1, 5, 6, 7, 8, 9 match +aty-* in shade.lisp.
+  (defconstant +air-ty-default+ 0)
+  (defconstant +air-ty-f32+     1)
+  (defconstant +air-ty-i32+     5)
+  (defconstant +air-ty-i64+     6)
+  (defconstant +air-ty-i8+      7)
+  (defconstant +air-ty-i1+      8)
+  (defconstant +air-ty-f16+     9)
+  (defconstant +air-ty-i16+    10)
+
   (defun air-op-fn-code (kind)
     (ecase kind
       (:binop +fn-code-binop+)
@@ -59,71 +71,126 @@
     (let ((sym (intern (string-upcase (air-op-key op)) :isa.air)))
       (isa-encode 'air sym :fmf fmf :ty ty)))
 
-  (defun air-definsn-types (o)
-    "Return (values rtype ops) for canonical instantiation of AIR op O,
-     or NIL for texture/derivative/barrier ops."
+  (defun air-definsn-case-form (name rtype ops fenv)
+    "Build a single instantiated LET/SETF form for AIR op NAME at (RTYPE, OPS, FENV)."
+    (let* ((lam (air-sem-lambda name rtype :ops ops :fenv fenv))
+           (params (second lam))
+           (decls (third lam))
+           (expr (fourth lam))
+           (bindings
+             (loop for p in params
+                   for idx from 1
+                   for op-ty in ops
+                   for bits = (air-type-bits op-ty)
+                   collect (cond
+                             ((eq op-ty 'bool)
+                              `(,p (aref (airst-p cpu) ,idx)))
+                             ((= bits 64)
+                              `(,p (aref (airst-r cpu) ,idx)))
+                             (t
+                              `(,p (logand (aref (airst-r cpu) ,idx) ,(1- (ash 1 bits))))))))
+           (store (if (eq rtype 'bool)
+                      `(setf (aref (airst-p cpu) 0) (logand ,expr 1))
+                      `(setf (aref (airst-r cpu) 0) ,expr))))
+      `(let ,bindings
+         ,decls
+         ,store)))
+
+  (defun air-definsn-fenv-form (name rtype ops)
+    "Dispatch float op NAME between *air-strict-fenv* (default: f32 FTZ, NaN/Inf preserved)
+     and *air-fast-fenv* when FMF enables fast-math NaN/Inf flags."
+    `(if (/= (logand fmf ,(logior +air-fmf-nnan+ +air-fmf-ninf+)) 0)
+         ,(air-definsn-case-form name rtype ops *air-fast-fenv*)
+         ,(air-definsn-case-form name rtype ops *air-strict-fenv*)))
+
+  (defun air-definsn-body (o word16)
+    "Build the DEFINSN semantics body for AIR op O on AIR-STATE, respecting TY and FMF."
     (let* ((name (airo-name o))
            (kind (airo-kind o))
            (sem (airo-sem o))
-           (n (length (airs-params sem))))
+           (n (and sem (length (airs-params sem)))))
       (cond
-        ((member kind '(:tex :deriv :barrier)) nil)
-        ((string= name "select") (values 'i32 '(bool i32 i32)))
-        ((string= name "trunc") (values 'i16 '(i32)))
-        ((or (string= name "zext") (string= name "sext")) (values 'i32 '(i16)))
-        ((or (string= name "fptoui") (string= name "fptosi")) (values 'i32 '(f32)))
-        ((or (string= name "uitofp") (string= name "sitofp")) (values 'f32 '(i32)))
-        ((string= name "fptrunc") (values 'f16 '(f32)))
-        ((string= name "fpext") (values 'f32 '(f16)))
-        ((string= name "bitcast") (values 'i32 '(f32)))
-        ((string= name "air.dot") (values 'f32 '(float2 float2)))
-        ((eq kind :icmp) (values 'bool '(i32 i32)))
-        ((eq kind :fcmp) (values 'bool '(f32 f32)))
-        ((or (string= name "air.isnan") (string= name "air.isinf")) (values 'bool '(f32)))
+        ((eq kind :barrier) (list word16))
+        ((member kind '(:tex :deriv))
+         `((setf (airst-exc cpu) 1) ,word16))
+        ((string= name "select")
+         `((case ty
+             (,+air-ty-i8+  ,(air-definsn-case-form name 'i8  '(bool i8 i8)   *air-strict-fenv*))
+             (,+air-ty-i16+ ,(air-definsn-case-form name 'i16 '(bool i16 i16) *air-strict-fenv*))
+             (,+air-ty-f16+ ,(air-definsn-case-form name 'f16 '(bool f16 f16) *air-strict-fenv*))
+             (,+air-ty-i64+ ,(air-definsn-case-form name 'i64 '(bool i64 i64) *air-strict-fenv*))
+             (otherwise     ,(air-definsn-case-form name 'i32 '(bool i32 i32) *air-strict-fenv*)))
+           ,word16))
+        ((string= name "trunc")
+         `((case ty
+             (,+air-ty-i8+  ,(air-definsn-case-form name 'i8  '(i32) *air-strict-fenv*))
+             (,+air-ty-i32+ ,(air-definsn-case-form name 'i32 '(i64) *air-strict-fenv*))
+             (otherwise     ,(air-definsn-case-form name 'i16 '(i32) *air-strict-fenv*)))
+           ,word16))
+        ((or (string= name "zext") (string= name "sext"))
+         `((case ty
+             (,+air-ty-i16+ ,(air-definsn-case-form name 'i16 '(i8)  *air-strict-fenv*))
+             (,+air-ty-i64+ ,(air-definsn-case-form name 'i64 '(i32) *air-strict-fenv*))
+             (otherwise     ,(air-definsn-case-form name 'i32 '(i16) *air-strict-fenv*)))
+           ,word16))
+        ((or (string= name "fptoui") (string= name "fptosi"))
+         `((case ty
+             (,+air-ty-f16+ ,(air-definsn-fenv-form name 'i32 '(f16)))
+             (,+air-ty-i64+ ,(air-definsn-fenv-form name 'i64 '(f32)))
+             (otherwise     ,(air-definsn-fenv-form name 'i32 '(f32))))
+           ,word16))
+        ((or (string= name "uitofp") (string= name "sitofp"))
+         `((case ty
+             (,+air-ty-f16+ ,(air-definsn-fenv-form name 'f16 '(i32)))
+             (,+air-ty-i64+ ,(air-definsn-fenv-form name 'f32 '(i64)))
+             (otherwise     ,(air-definsn-fenv-form name 'f32 '(i32))))
+           ,word16))
+        ((string= name "fptrunc")
+         `(,(air-definsn-fenv-form name 'f16 '(f32))
+           ,word16))
+        ((string= name "fpext")
+         `(,(air-definsn-fenv-form name 'f32 '(f16))
+           ,word16))
+        ((string= name "bitcast")
+         `((if (or (= ty ,+air-ty-f16+) (= ty ,+air-ty-i16+))
+               ,(air-definsn-case-form name 'i16 '(f16) *air-strict-fenv*)
+               ,(air-definsn-case-form name 'i32 '(f32) *air-strict-fenv*))
+           ,word16))
+        ((string= name "air.dot")
+         `((if (= ty ,+air-ty-f16+)
+               ,(air-definsn-fenv-form name 'f16 '(half2 half2))
+               ,(air-definsn-fenv-form name 'f32 '(float2 float2)))
+           ,word16))
+        ((eq kind :icmp)
+         `((case ty
+             (,+air-ty-i8+  ,(air-definsn-case-form name 'bool '(i8 i8)   *air-strict-fenv*))
+             (,+air-ty-i16+ ,(air-definsn-case-form name 'bool '(i16 i16) *air-strict-fenv*))
+             (,+air-ty-i64+ ,(air-definsn-case-form name 'bool '(i64 i64) *air-strict-fenv*))
+             (otherwise     ,(air-definsn-case-form name 'bool '(i32 i32) *air-strict-fenv*)))
+           ,word16))
+        ((or (eq kind :fcmp) (string= name "air.isnan") (string= name "air.isinf"))
+         `((if (= ty ,+air-ty-f16+)
+               ,(air-definsn-fenv-form name 'bool (make-list n :initial-element 'f16))
+               ,(air-definsn-fenv-form name 'bool (make-list n :initial-element 'f32)))
+           ,word16))
         (t
          (let ((ck (caar (airs-clauses sem))))
            (ecase ck
-             (:bool (values 'bool (make-list n :initial-element 'bool)))
-             (:float (values 'f32 (make-list n :initial-element 'f32)))
-             (:int (values 'i32 (make-list n :initial-element 'i32)))))))))
-
-  (defun air-definsn-body (o word16)
-    "Build the DEFINSN semantics body for AIR op O on AIR-STATE."
-    (let* ((kind (airo-kind o))
-           (meta `((setf (airst-last-op cpu) ,word16
-                         (airst-last-fmf cpu) fmf
-                         (airst-last-ty cpu) ty
-                         (airst-insn-count cpu) (wrap 32 (+ (airst-insn-count cpu) 1)))
-                   ,word16)))
-      (cond
-        ((eq kind :barrier) meta)
-        ((member kind '(:tex :deriv))
-         `((setf (airst-exc cpu) 1) ,@meta))
-        (t
-         (multiple-value-bind (rtype ops) (air-definsn-types o)
-           (let* ((lam (air-sem-lambda (airo-name o) rtype :ops ops :fenv *air-ieee-fenv*))
-                  (params (second lam))
-                  (decls (third lam))
-                  (expr (fourth lam))
-                  (bindings
-                    (loop for p in params
-                          for idx from 1
-                          for ty in ops
-                          for bits = (air-type-bits ty)
-                          collect (cond
-                                    ((eq ty 'bool)
-                                     `(,p (aref (airst-p cpu) ,idx)))
-                                    ((= bits 64)
-                                     `(,p (aref (airst-r cpu) ,idx)))
-                                    (t
-                                     `(,p (logand (aref (airst-r cpu) ,idx) ,(1- (ash 1 bits))))))))
-                  (store (if (eq rtype 'bool)
-                             `(setf (aref (airst-p cpu) 0) (logand ,expr 1))
-                             `(setf (aref (airst-r cpu) 0) ,expr))))
-             `((let ,bindings
-                 ,decls
-                 ,store)
-               ,@meta))))))))
+             (:bool
+              `(,(air-definsn-case-form name 'bool (make-list n :initial-element 'bool) *air-strict-fenv*)
+                ,word16))
+             (:float
+              `((if (= ty ,+air-ty-f16+)
+                    ,(air-definsn-fenv-form name 'f16 (make-list n :initial-element 'f16))
+                    ,(air-definsn-fenv-form name 'f32 (make-list n :initial-element 'f32)))
+                ,word16))
+             (:int
+              `((case ty
+                  (,+air-ty-i8+  ,(air-definsn-case-form name 'i8  (make-list n :initial-element 'i8)  *air-strict-fenv*))
+                  (,+air-ty-i16+ ,(air-definsn-case-form name 'i16 (make-list n :initial-element 'i16) *air-strict-fenv*))
+                  (,+air-ty-i64+ ,(air-definsn-case-form name 'i64 (make-list n :initial-element 'i64) *air-strict-fenv*))
+                  (otherwise     ,(air-definsn-case-form name 'i32 (make-list n :initial-element 'i32) *air-strict-fenv*)))
+                ,word16)))))))))
 
 (defmacro define-air-definsns ()
   (let ((forms nil)

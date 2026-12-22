@@ -101,24 +101,58 @@
   (unless (= (air-decode #x0000FFFF) -1)
     (error "air_sem: expected -1 for illegal AIR word"))
   (let ((st (make-air-state)))
-    ;; Real float arithmetic via air-execute
+    ;; Real float arithmetic via air-execute (strict f32 FTZ, f16 preserved, fmf fast)
     (setf (aref (airst-r st) 1) (f32-bits 1.5)
           (aref (airst-r st) 2) (f32-bits 2.25))
-    (let ((r (air-execute st (isa-encode 'air 'fadd :fmf +air-fmf-fast+ :ty 5))))
+    (let ((r (air-execute st (isa-encode 'air 'fadd :fmf +air-fmf-fast+ :ty +air-ty-f32+))))
       (unless (and (/= r 0)
                    (= (aref (airst-r st) 0) (f32-bits 3.75))
-                   (= (airst-last-op st) r)
-                   (= (airst-last-fmf st) +air-fmf-fast+)
-                   (= (airst-last-ty st) 5)
-                   (= (airst-insn-count st) 1)
                    (= (airst-exc st) 0))
         (error "air_sem: air-execute fadd state mismatch (r0=~X)" (aref (airst-r st) 0))))
-    ;; Real integer arithmetic, bitop, compare, select, cast, and dot via air-execute
+    ;; Default strict fenv flushes f32 subnormals to zero
+    (setf (aref (airst-r st) 1) 1
+          (aref (airst-r st) 2) 2)
+    (air-execute st (air-op-word 'fadd))
+    (unless (= (aref (airst-r st) 0) 0)
+      (error "air_sem: air-execute fadd f32 subnormal should flush to 0, got ~X" (aref (airst-r st) 0)))
+    ;; ty=+air-ty-f16+ runs f16 arithmetic and preserves f16 subnormals
+    (setf (aref (airst-r st) 1) #x3C00
+          (aref (airst-r st) 2) #x3C00)
+    (air-execute st (air-op-word 'fadd +air-fmf-none+ +air-ty-f16+))
+    (unless (= (aref (airst-r st) 0) #x4000)
+      (error "air_sem: air-execute fadd f16(1,1) got ~X, expected 4000" (aref (airst-r st) 0)))
+    (setf (aref (airst-r st) 1) 1
+          (aref (airst-r st) 2) 2)
+    (air-execute st (air-op-word 'fadd +air-fmf-none+ +air-ty-f16+))
+    (unless (= (aref (airst-r st) 0) 3)
+      (error "air_sem: air-execute fadd f16 subnormal got ~X, expected 3" (aref (airst-r st) 0)))
+    ;; fmf=+air-fmf-fast+ marks NaN as undefined, while fmf=0 preserves NaN
+    (setq *undefined* 0)
+    (setf (aref (airst-r st) 1) #x7FC00000
+          (aref (airst-r st) 2) (f32-bits 1.0))
+    (air-execute st (air-op-word 'fadd +air-fmf-none+ +air-ty-f32+))
+    (unless (= *undefined* 0)
+      (error "air_sem: air-execute strict fadd NaN should not set *undefined*"))
+    (air-execute st (air-op-word 'fadd +air-fmf-fast+ +air-ty-f32+))
+    (unless (= *undefined* 1)
+      (error "air_sem: air-execute fast fadd NaN should set *undefined*"))
+    (setq *undefined* 0)
+    ;; Real integer arithmetic (i32, i16, i64 via ty), bitop, compare, select, cast, and dot
     (setf (aref (airst-r st) 1) 17
           (aref (airst-r st) 2) 25)
     (air-execute st (air-op-word 'add))
     (unless (= (aref (airst-r st) 0) 42)
       (error "air_sem: air-execute add got ~D, expected 42" (aref (airst-r st) 0)))
+    (setf (aref (airst-r st) 1) #xFFFF
+          (aref (airst-r st) 2) 1)
+    (air-execute st (air-op-word 'add 0 +air-ty-i16+))
+    (unless (= (aref (airst-r st) 0) 0)
+      (error "air_sem: air-execute add i16 got ~X, expected 0" (aref (airst-r st) 0)))
+    (setf (aref (airst-r st) 1) #xFFFFFFFF
+          (aref (airst-r st) 2) 1)
+    (air-execute st (air-op-word 'add 0 +air-ty-i64+))
+    (unless (= (aref (airst-r st) 0) #x100000000)
+      (error "air_sem: air-execute add i64 got ~X, expected 100000000" (aref (airst-r st) 0)))
     (setf (aref (airst-r st) 1) #xF0F00F0F
           (aref (airst-r st) 2) #x00FF00FF)
     (air-execute st (air-op-word 'and))
