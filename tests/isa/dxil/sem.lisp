@@ -190,4 +190,26 @@
 (check "cost-fma" (eq (nth-value 1 (dxil-op-cost 'fma 'f32)) :fmul))
 (check "cost-atomic" (eq (nth-value 1 (dxil-op-cost 'atomic.add 'i32)) :atomic-global))
 
+;; 7. core:definsn registration and decoder sanity (golden-preserving)
+(unless (and (find-isa 'dxil)
+             (= (length (isa-insn-list 'dxil)) (length *dxil-inst-list*)))
+  (error "core:definsn dxil ISA registration missing or incomplete"))
+(dolist (i (isa-insn-list 'dxil))
+  (unless (and (consp (insn-body i)) (consp (car (insn-body i))))
+    (error "core:definsn dxil ~A has empty or trivial semantics body: ~S" (insn-name i) (insn-body i))))
+(dolist (nm '(add fadd fma icmp.ult select bufferload))
+  (let ((i (find-insn 'dxil nm)))
+    (unless (and (consp (insn-body i)) (consp (car (insn-body i))))
+      (error "core:definsn dxil ~A missing semantics body" nm))))
+(unless (= (dxil-decode #xFFFFFFFF) -1)
+  (error "dxil-decode failed to reject illegal 0xFFFFFFFF key"))
+(loop for inst in (dxil-inst-list) for idx from 0
+      for key = (dxil-inst-key inst)
+      unless (= (dxil-decode key) idx)
+        do (error "dxil-decode mismatch for ~A (key #x~8,'0X): got ~D, want ~D"
+                  (dxili-name inst) key (dxil-decode key) idx))
+(unless (/= (dxil-decode (dxil-encode-key +func-inst-binop+ 0 +binop-add+))
+            (dxil-decode (dxil-encode-key +func-inst-binop+ 1 +binop-add+)))
+  (error "dxil-decode failed to distinguish integer add from float fadd"))
+
 (format t "dxil_sem: ~D instructions, all checks passed~%" (length *dxil-inst-list*))

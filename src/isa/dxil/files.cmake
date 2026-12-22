@@ -11,4 +11,5 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/flt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cost.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/emit.lisp)
+    ${CMAKE_CURRENT_LIST_DIR}/emit.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/decode.lisp)

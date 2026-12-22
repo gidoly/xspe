@@ -6,7 +6,7 @@
   (:export
     #:defdxil #:dxil-eval #:dxil-sem-lambda #:define-dxil-fn
     #:dxil-type #:dxil-type-bits #:dxil-comp #:dxil-llvm-type
-    #:dxil-find-inst #:dxil-inst-list
+    #:dxil-find-inst #:dxil-inst-list #:dxil-decode #:dxil-encode-key #:dxil-inst-key
     #:dxil-either #:dxil-ulp #:dxil-inexact
     #:*dxil-fenv* #:*dxil-default-fenv* #:*dxil-inst-list*
     #:dxil-op-class #:dxil-op-cost #:dxil-op-cost-units
