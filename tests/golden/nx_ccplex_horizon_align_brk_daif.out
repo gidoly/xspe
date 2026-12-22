@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok Part 1 SCTLR_EL1.A trap EC=0x24 DFSC=0x21 FAR and retry load
+ok Part 2 SCTLR_EL1.SA0 trap EC=0x26 and retry load
+ok Part 3 PC alignment fault EC=0x22 FAR and X30 recovery
+ok Part 4 BRK #0x198 trap EC=0x3C ISS=0x198 and ELR+4 resume
+ok Part 5 MSR DAIFSet/DAIFClr and MRS DAIF readbacks
+ok Zero unexpected faults, done, unmapped == 0
+nx_ccplex_horizon_align_brk_daif: all passed
+[exit 0]
