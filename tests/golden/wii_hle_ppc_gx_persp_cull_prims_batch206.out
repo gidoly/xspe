@@ -1,0 +1,7 @@
+gx: culling takes front faces as clockwise on the screen, unconfirmed
+gx-persp: in=FFFF0000 out=FF000000
+gx-cull: back-ccw=FF000000 back-cw=FF00FF00 front-cw=FF000000 front-ccw=FF0000FF
+gx-prims: strip=FFFFFF00 fan=FF00FFFF line=FFFF00FF point=FFFFFFFF
+done=B206D00E unk=0 unmap=0
+batch206: done
+[exit 0]
