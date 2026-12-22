@@ -1,0 +1,19 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker
+ok IRQ count (APE_INT0 FIQ + APE_INT1 IRQ)
+ok Phase 1 CCPLEX INTID was APE_INT0 (SPI 103 / INTID 135)
+ok Phase 1 AGICC_IAR was SHRD_MBOX2 empty (SPI 38 / INTID 70)
+ok Phase 1 LIC bank 3 ISR mirrored bit 7 (SPI 103)
+ok Phase 1 GICD_ISPENDR4 bit 7 cleared before EOIR
+ok Phase 2 CCPLEX INTID was APE_INT1 (SPI 102 / INTID 134)
+ok Phase 2 AGICC_IAR was SHRD_MBOX1 full (SPI 33 / INTID 65)
+ok Phase 2 LIC bank 3 ISR mirrored bit 6 (SPI 102)
+ok Phase 2 GICD_ISPENDR4 bit 6 cleared before EOIR
+ok LIC bank 3 bits 6 and 7 cleared after both EOIRs
+ok ADMA GLOBAL_INT_STATUS set ch0+ch2
+ok ADMA CH0 and CH2 INT_STATUS set
+ok ADMA GLOBAL_INT_CLEAR cleared only ch0
+ok ADMA CH2 INT_CLEAR cleared GLOBAL_INT_STATUS
+ok unmapped MMIO count
+nx_ccplex_ape_fiq_mbox_irq: all passed
