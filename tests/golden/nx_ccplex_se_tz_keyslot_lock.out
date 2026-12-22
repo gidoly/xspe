@@ -1,0 +1,13 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker set with zero unexpected EL1 faults
+ok Secure EL3 locked KEYTABLE_ACCESS[5] to #x7C and sticky write kept #x7C
+ok Secure EL3 SE AES-128-CBC encrypt matches NIST SP 800-38A vector
+ok Secure EL3 SE SHA-256 hash matches exact 32-byte digest
+ok TZRAM isolation blocked NS read/write and preserved Secure cookie
+ok NS EL1h locked keyslot 5 reads back 0 and drops overwrite
+ok NS EL1h SE AES-128-CBC decrypt via locked keyslot 5 recovers plaintext
+ok SMC #0 round-trip to Secure EL3 returned sealed response
+ok no unmapped SoC accesses
+nx_ccplex_se_tz_keyslot_lock: all passed
+[exit 0]
