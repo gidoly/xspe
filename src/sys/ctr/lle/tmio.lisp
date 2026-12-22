@@ -20,7 +20,7 @@
          (type (simple-array u16 (3)) *tmio-cmd* *tmio-portsel* *tmio-arg0* *tmio-arg1*
                *tmio-stop* *tmio-blkcnt* *tmio-stat0* *tmio-stat1*
                *tmio-mask0* *tmio-mask1* *tmio-clkctl* *tmio-blklen* *tmio-option*
-               *tmio-err0* *tmio-err1* *tmio-swrst*)
+               *tmio-err0* *tmio-err1* *tmio-sdio-stat* *tmio-sdio-mask* *tmio-swrst*)
          (type (simple-array u16 (6)) *tmio-port-rca*)
          (type (simple-array u8 (6)) *tmio-port-hc* *tmio-port-state*)
          (type (simple-array u16 (24)) *tmio-resp*)
@@ -64,6 +64,8 @@
 (defparameter *tmio-option*       (make-array 3 :element-type 'u16 :initial-element 0))
 (defparameter *tmio-err0*         (make-array 3 :element-type 'u16 :initial-element 0))
 (defparameter *tmio-err1*         (make-array 3 :element-type 'u16 :initial-element 0))
+(defparameter *tmio-sdio-stat*    (make-array 3 :element-type 'u16 :initial-element 0))
+(defparameter *tmio-sdio-mask*    (make-array 3 :element-type 'u16 :initial-element #xFFFF))
 (defparameter *tmio-swrst*        (make-array 3 :element-type 'u16 :initial-element 1))
 (defparameter *tmio-port-rca*     (make-array 6 :element-type 'u16 :initial-element 1))
 (defparameter *tmio-port-hc*      (make-array 6 :element-type 'u8  :initial-element 1))
@@ -223,6 +225,8 @@
           (aref *tmio-option* i) 0
           (aref *tmio-err0* i) 0
           (aref *tmio-err1* i) 0
+          (aref *tmio-sdio-stat* i) 0
+          (aref *tmio-sdio-mask* i) #xFFFF
           (aref *tmio-swrst* i) 1
           (aref *tmio-d32-ctl* i) 0
           (aref *tmio-d32-blklen* i) 512
@@ -261,12 +265,14 @@
          (d32-irq (and (logbitp 1 ctl)
                        (or (and (logbitp 11 ctl) (logbitp 8 st1))
                            (and (logbitp 12 ctl) (logbitp 9 st1)))))
+         (sdio-en (logandc1 (aref *tmio-sdio-mask* idx) #xFFFF))
          (active (if (or (/= (logand (aref *tmio-stat0* idx) en0) 0)
                          (/= (logand st1 en1) 0)
+                         (/= (logand (aref *tmio-sdio-stat* idx) sdio-en) 0)
                          d32-irq)
                      1
                      0)))
-    (declare (type u32 en0 en1 ctl st1) (type u8 active))
+    (declare (type u32 en0 en1 ctl st1 sdio-en) (type u8 active))
     (if (= idx 2)
         (lle-irq11 #x4C active)
         (when (= active 1)
@@ -564,15 +570,37 @@
     (cond
       ((= fn 0)
        (cond
-         ((or (= a #x00) (= a #x03) (= a #x08)) nil)
+         ((or (= a #x00) (= a #x03) (= a #x05) (= a #x08)) nil)
          ((and (= a #x06) (logbitp 3 val))
-          ;; CCCR I/O Abort RES bit resets Function 0/1 register windows
+          ;; CCCR I/O Abort RES bit resets Function 0/1 register windows and SDIO IRQ state
           (dotimes (i 256)
             (setf (aref *sdio-cccr* (+ base i)) 0
-                  (aref *sdio-fn1* (+ base i)) 0)))
+                  (aref *sdio-fn1* (+ base i)) 0))
+          (setf (aref *tmio-sdio-stat* idx) 0)
+          (tmio-update-irq idx))
+         ((= a #x04)
+          (setf (aref *sdio-cccr* (+ base a)) val)
+          (when (and (= (logand val #x03) #x03)
+                     (logbitp 1 (aref *sdio-cccr* (+ base #x05))))
+            (setf (aref *tmio-sdio-stat* idx) (logior (aref *tmio-sdio-stat* idx) #x0001))
+            (tmio-update-irq idx)))
          (t (setf (aref *sdio-cccr* (+ base a)) val))))
       ((= fn 1)
        (setf (aref *sdio-fn1* (+ base a)) val))))
+  nil)
+
+(defun tmio-sdio-raise-irq (idx)
+  "Signal SDIO Function 1 interrupt on controller IDX (1=TMIO1, 2=TMIO2); sets CCCR #x05 bit 1
+   and latches SDIO_IRQ_STAT (+0x38) bit 0 when CCCR #x04 IENM|IEN1 enabled (UNVERIFIED live TMIO offset/polarity)."
+  (declare (type u8 idx))
+  (when (or (= idx 1) (= idx 2))
+    (let ((base (if (= idx 2) 256 0)))
+      (declare (type u32 base))
+      (setf (aref *sdio-cccr* (+ base #x05))
+            (logior (aref *sdio-cccr* (+ base #x05)) #x02))
+      (when (= (logand (aref *sdio-cccr* (+ base #x04)) #x03) #x03)
+        (setf (aref *tmio-sdio-stat* idx) (logior (aref *tmio-sdio-stat* idx) #x0001))
+        (tmio-update-irq idx))))
   nil)
 
 (defun sdio-exec-cmd53 (idx arg)
@@ -880,6 +908,8 @@
        (logior b0 (ash b1 8))))
     ((= off #x34) (aref *tmio-err0* idx))
     ((= off #x36) (aref *tmio-err1* idx))
+    ((= off #x38) (aref *tmio-sdio-stat* idx))
+    ((= off #x3A) (aref *tmio-sdio-mask* idx))
     ((= off #xE0) (aref *tmio-swrst* idx))
     ((= off #xE2) #x490C) ; SD_VERSION (UNVERIFIED exact CTR silicon revision constant)
     ((= off #x100) (logand (tmio-d32-status idx) #xFFFF))
@@ -933,6 +963,18 @@
        (tmio-fifo-write-byte idx (logand (ash v -8) #xFF)))
       ((= off #x34) (setf (aref *tmio-err0* idx) (logand (aref *tmio-err0* idx) v)))
       ((= off #x36) (setf (aref *tmio-err1* idx) (logand (aref *tmio-err1* idx) v)))
+      ((= off #x38)
+       (setf (aref *tmio-sdio-stat* idx) (logand (aref *tmio-sdio-stat* idx) v))
+       (when (and (not (logbitp 0 (aref *tmio-sdio-stat* idx)))
+                  (or (= idx 1) (= idx 2)))
+         (let ((base (if (= idx 2) 256 0)))
+           (declare (type u32 base))
+           (setf (aref *sdio-cccr* (+ base #x05))
+                 (logandc2 (aref *sdio-cccr* (+ base #x05)) #x02))))
+       (tmio-update-irq idx))
+      ((= off #x3A)
+       (setf (aref *tmio-sdio-mask* idx) v)
+       (tmio-update-irq idx))
       ((= off #xE0)
        (setf (aref *tmio-swrst* idx) v)
        (when (= (logand v 1) 0)
@@ -945,10 +987,16 @@
                (aref *tmio-app-cmd* idx) 0
                (aref *tmio-err0* idx) 0
                (aref *tmio-err1* idx) 0
+               (aref *tmio-sdio-stat* idx) 0
                (aref *tmio-port-state* (* idx 2)) 4
                (aref *tmio-port-state* (+ (* idx 2) 1)) 4
                (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0340)
                (aref *tmio-stat0* idx) (logandc2 (aref *tmio-stat0* idx) #x001D))
+         (when (or (= idx 1) (= idx 2))
+           (let ((base (if (= idx 2) 256 0)))
+             (declare (type u32 base))
+             (setf (aref *sdio-cccr* (+ base #x05))
+                   (logandc2 (aref *sdio-cccr* (+ base #x05)) #x02))))
          (tmio-refresh-live-stat0 idx)
          (tmio-update-irq idx)))
       ((= off #x100) (tmio-write-d32-ctl idx v))

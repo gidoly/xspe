@@ -262,6 +262,31 @@
     (mem-write 16 (+ +dsp-data+ (* i 2)) (aref (ceva-dmem *dsp*) i) :le))
   nil)
 
+(defun dsp-wram-mirror-write (flat bytes)
+  "Keep (ceva-dmem *dsp*) coherent in O(1) when ARM11/ARM9 writes Shared WRAM Data bank 0."
+  (declare (type u32 flat) (type u8 bytes))
+  (when (and (>= flat +dsp-data+) (< flat (+ +dsp-data+ #x20000)))
+    (let ((w (ash (- flat +dsp-data+) -1)))
+      (declare (type u32 w))
+      (setf (aref (ceva-dmem *dsp*) w) (mem-read 16 (+ +dsp-data+ (* w 2)) :le))
+      (when (and (= bytes 4) (< (+ w 1) 65536))
+        (setf (aref (ceva-dmem *dsp*) (+ w 1))
+              (mem-read 16 (+ +dsp-data+ (* (+ w 1) 2)) :le)))))
+  nil)
+
+(defun dsp-wram-mirror-read (flat bytes)
+  "Refresh flat +dsp-data+ in O(1) from live (ceva-dmem *dsp*) before ARM11/ARM9 reads while DSP runs."
+  (declare (type u32 flat) (type u8 bytes))
+  (when (and (not (logbitp 0 *dsp-pcfg*))
+             (>= flat +dsp-data+) (< flat (+ +dsp-data+ #x20000)))
+    (let ((w (ash (- flat +dsp-data+) -1)))
+      (declare (type u32 w))
+      (mem-write 16 (+ +dsp-data+ (* w 2)) (aref (ceva-dmem *dsp*) w) :le)
+      (when (and (= bytes 4) (< (+ w 1) 65536))
+        (mem-write 16 (+ +dsp-data+ (* (+ w 1) 2))
+                   (aref (ceva-dmem *dsp*) (+ w 1)) :le))))
+  nil)
+
 (defun dsp-sync-apbp-in ()
   "Mirror host-side APBP CMD0..2, PSEM, and PSTS into synthetic DMEM window #xF010..#xF014
    so running CEVA Teak DSP guest code can read ARM11 commands/semaphores (UNVERIFIED live MMIO bridge)."

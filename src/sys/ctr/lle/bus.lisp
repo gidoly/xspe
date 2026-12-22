@@ -305,7 +305,9 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
              (let ((flat (lle-paddr->flat arm9-p a 0)))
                (declare (type s64 flat))
                (if (>= flat 0)
-                   (mem-read 8 (wrap 32 flat))
+                   (progn
+                     (dsp-wram-mirror-read (wrap 32 flat) 1)
+                     (mem-read 8 (wrap 32 flat)))
                    (progn (setq *lle-unmapped* (+ *lle-unmapped* 1)) 0)))))))))
 
 (defun lle-read16 (arm9-p addr)
@@ -332,7 +334,9 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
              (let ((flat (lle-paddr->flat arm9-p a 0)))
                (declare (type s64 flat))
                (if (>= flat 0)
-                   (mem-read 16 (wrap 32 flat) :le)
+                   (progn
+                     (dsp-wram-mirror-read (wrap 32 flat) 2)
+                     (mem-read 16 (wrap 32 flat) :le))
                    (progn (setq *lle-unmapped* (+ *lle-unmapped* 1)) 0)))))))))
 
 (defun lle-read32 (arm9-p addr)
@@ -358,7 +362,9 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
              (let ((flat (lle-paddr->flat arm9-p a 0)))
                (declare (type s64 flat))
                (if (>= flat 0)
-                   (mem-read 32 (wrap 32 flat) :le)
+                   (progn
+                     (dsp-wram-mirror-read (wrap 32 flat) 4)
+                     (mem-read 32 (wrap 32 flat) :le))
                    (progn (setq *lle-unmapped* (+ *lle-unmapped* 1)) 0)))))))))
 
 (defun lle-write8 (arm9-p addr val)
@@ -375,7 +381,9 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
               (let ((flat (lle-paddr->flat arm9-p a 1)))
                 (declare (type s64 flat))
                 (if (>= flat 0)
-                    (mem-write 8 (wrap 32 flat) val)
+                    (progn
+                      (mem-write 8 (wrap 32 flat) val)
+                      (dsp-wram-mirror-write (wrap 32 flat) 1))
                     (setq *lle-unmapped* (+ *lle-unmapped* 1))))))))
   nil)
 
@@ -395,7 +403,9 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
               (let ((flat (lle-paddr->flat arm9-p a 1)))
                 (declare (type s64 flat))
                 (if (>= flat 0)
-                    (mem-write 16 (wrap 32 flat) val :le)
+                    (progn
+                      (mem-write 16 (wrap 32 flat) val :le)
+                      (dsp-wram-mirror-write (wrap 32 flat) 2))
                     (setq *lle-unmapped* (+ *lle-unmapped* 1))))))))
   nil)
 
@@ -415,7 +425,9 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
               (let ((flat (lle-paddr->flat arm9-p a 1)))
                 (declare (type s64 flat))
                 (if (>= flat 0)
-                    (mem-write 32 (wrap 32 flat) val :le)
+                    (progn
+                      (mem-write 32 (wrap 32 flat) val :le)
+                      (dsp-wram-mirror-write (wrap 32 flat) 4))
                     (setq *lle-unmapped* (+ *lle-unmapped* 1))))))))
   nil)
 

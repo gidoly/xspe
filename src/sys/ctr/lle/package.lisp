@@ -25,7 +25,7 @@
    #:lle-poll-gpu-irq #:*gpu-irq-latch*
    #:card-reset #:card-load-rom #:card-eject #:card-set-chip-id
    #:*card-rom* #:*card-rom-len* #:*card-inserted* #:*card-chip-id* #:*card-is-ctr*
-   #:mic-push-sample #:cam-push-word #:ir-push-rx-byte
+   #:mic-push-sample #:cam-push-word #:ir-push-rx-byte #:mcu-set-shell-open
    #:i2c-gyro-set-raw #:i2c-accel-set-raw #:i2c-cstick-set
    #:*codec-touch-x* #:*codec-touch-y* #:*codec-touch-down*
    #:*codec-cpad-x* #:*codec-cpad-y* #:gpio-set-input
@@ -35,7 +35,7 @@
    #:tmio-sd-clear #:tmio-sd-write-byte #:tmio-load-sd #:tmio-load-sd-file #:tmio-close-sd
    #:tmio-sd-set-inserted #:tmio-sd-set-absent-quiet
    #:*tmio-sd-len* #:*tmio-sd-fh* #:*tmio-sd-size* #:*tmio-sd-inserted*
-   #:tmio-read-sector #:tmio-write-sector
+   #:tmio-read-sector #:tmio-write-sector #:tmio-sdio-raise-irq
    #:lle-io-read #:lle-io-write #:lle-read8 #:lle-read16 #:lle-read32
    #:lle-write8 #:lle-write16 #:lle-write32
    ;; Boot & Execution Loop

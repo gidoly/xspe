@@ -4,7 +4,7 @@
 
 (in-package :sys.ctr.lle)
 
-(declaim (notinline lle-read8 lle-write8 lle-read16 lle-write16 lle-read32 lle-write32))
+(declaim (notinline lle-read8 lle-write8 lle-read16 lle-write16 lle-read32 lle-write32 spi-4e-sync-irq))
 
 (defun io-width-mask (width)
   (declare (type u8 width))
@@ -332,7 +332,7 @@
         *ctr-cmd-lo* 0 *ctr-cmd-hi* 0
         *ctr-xfer-mode* 0 *ctr-xfer-off* 0 *ctr-xfer-rem* 0)
   (dotimes (i 4) (setf (aref *ctr-cmd* i) 0))
-  (lle-irq11 #x4E 0)
+  (spi-4e-sync-irq)
   nil)
 
 (defun card-load-rom (src len is-ctr)
@@ -535,7 +535,7 @@
         (when (= *ctr-xfer-rem* 0)
           (setq *ctr-xfer-mode* 0
                 *ctr-cardcnt* (logandc2 *ctr-cardcnt* #x08000000))
-          (lle-irq11 #x4E 0))
+          (spi-4e-sync-irq))
         w)
       #xFFFFFFFF))
 
@@ -588,7 +588,7 @@
                         (setq *ctr-xfer-mode* 1 *ctr-xfer-off* 0 *ctr-xfer-rem* 1
                               *ctr-cardcnt* (logior base #x08000000))
                         (when (logbitp 30 nv)
-                          (lle-irq11 #x4E 1)
+                          (spi-4e-sync-irq)
                           (lle-irq9 23))
                         (ctrcard-pump-ndma))
                        ((or (= op-hi #xBF) (and (= op-hi 0) (= op-lo #xBF)))
@@ -607,19 +607,19 @@
                           (setq *ctr-xfer-mode* 2 *ctr-xfer-off* addr *ctr-xfer-rem* words
                                 *ctr-cardcnt* (logior base #x08000000))
                           (when (logbitp 30 nv)
-                            (lle-irq11 #x4E 1)
+                            (spi-4e-sync-irq)
                             (lle-irq9 23))
                           (ctrcard-pump-ndma)))
                        (t
                         (setq *ctr-xfer-mode* 0 *ctr-xfer-rem* 0
                               *ctr-cardcnt* base)
-                        (lle-irq11 #x4E 0))))))
+                        (spi-4e-sync-irq))))))
              (progn
                ;; Non-start write preserves DRQ bit 27 while active and syncs GIC SPI #x4E with IRQ_EN bit 30 (UNVERIFIED).
                (setq *ctr-cardcnt*
                      (logior (logandc2 nv #x88000000)
                              (if (> *ctr-xfer-rem* 0) #x08000000 0)))
-               (lle-irq11 #x4E (if (and (logbitp 30 *ctr-cardcnt*) (> *ctr-xfer-rem* 0)) 1 0))))))
+               (spi-4e-sync-irq)))))
       ((= reg #x04) (setq *ctr-cardsecctrl* (card-lane-write *ctr-cardsecctrl* r val width)))
       ((= reg #x08) (setq *ctr-cardsecseed* (card-lane-write *ctr-cardsecseed* r val width)))
       ((= reg #x0C) (setq *ctr-blkcnt* (logand (card-lane-write *ctr-blkcnt* r val width) #xFFFF)))
@@ -708,6 +708,16 @@
   (declare (type u32 mask))
   (setq *mcu-irq-status* (logior *mcu-irq-status* mask))
   (mcu-update-irq)
+  nil)
+
+(defun mcu-set-shell-open (open-p)
+  "Update MCU shell-open state (0=closed, 1=open) and raise shell edge IRQ bit 5/6 on transition (UNVERIFIED live debounce)."
+  (declare (type u8 open-p))
+  (let ((nv (if (/= open-p 0) 1 0)))
+    (declare (type u8 nv))
+    (when (/= nv *mcu-shell-open*)
+      (setq *mcu-shell-open* nv)
+      (mcu-raise-irq (if (= nv 0) #x20 #x40))))
   nil)
 
 (defun mcu-rtc-read (reg)
@@ -2466,15 +2476,16 @@
 (defparameter *cam-fifo-w*     0)
 (defparameter *cam-fifo-n*     0)
 
+(defun spi-4e-sync-irq ()
+  "Drive ARM11 GIC SPI #x4E as the logical OR of CAM and CTRCARD IRQ lines (UNVERIFIED live sharing)."
+  (let ((cam-active (and (logbitp 15 *cam-cnt*) (logbitp 8 *cam-cnt*) (> *cam-fifo-n* 0)))
+        (card-active (and (logbitp 30 *ctr-cardcnt*) (> *ctr-xfer-rem* 0))))
+    (lle-irq11 #x4E (if (or cam-active card-active) 1 0)))
+  nil)
+
 (defun cam-sync-irq ()
   "Drive ARM11 GIC SPI #x4E (78) when CAM is enabled with IRQ enable and FIFO non-empty (UNVERIFIED live edge/level)."
-  (let ((asserted (if (and (logbitp 15 *cam-cnt*)
-                           (logbitp 8 *cam-cnt*)
-                           (> *cam-fifo-n* 0))
-                      1
-                      0)))
-    (declare (type u8 asserted))
-    (lle-irq11 #x4E asserted))
+  (spi-4e-sync-irq)
   nil)
 
 (defun cam-reset ()
