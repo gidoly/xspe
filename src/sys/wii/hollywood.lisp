@@ -801,11 +801,13 @@
   (declare (type u32 ioctl in-pa in-len out-pa out-len))
   (case ioctl
     (#x12                               ; DVDLowInquiry
-     (when (and (/= out-pa 0) (>= out-len 32))
-       (dotimes (i 8) (gc-write32 (+ out-pa (* 4 i)) 0))
-       (gc-write32 out-pa #x00000002)
-       (gc-write32 (+ out-pa 4) #x20080714))
-     1)
+     (if (or (= out-pa 0) (< out-len 32))
+         +ipc-einval+
+         (progn
+           (dotimes (i 8) (gc-write32 (+ out-pa (* 4 i)) 0))
+           (gc-write32 out-pa #x00000002)
+           (gc-write32 (+ out-pa 4) #x20080714)
+           1)))
     (#x70                               ; DVDLowReadDiskID
      (cond ((or (= out-pa 0) (< out-len 32))
             +ipc-einval+)
@@ -825,16 +827,20 @@
     (#x79                               ; DVDLowWaitForCoverClose
      (if (di-disc-present-p) 1 +ipc-pending+))
     (#x7A                               ; DVDLowGetCoverRegister
-     (when (and (/= out-pa 0) (>= out-len 4))
-       (gc-write32 out-pa (aref *di-regs* 1)))
-     1)
+     (if (or (= out-pa 0) (< out-len 4))
+         +ipc-einval+
+         (progn
+           (gc-write32 out-pa (aref *di-regs* 1))
+           1)))
     (#x7B                               ; DVDLowPrepareCoverRegister (no-op; UNVERIFIED)
      1)
     (#x7E                               ; DVDLowReadBCA (UNVERIFIED)
-     (when (and (/= out-pa 0) (>= out-len 64))
-       (dotimes (i 16) (gc-write32 (+ out-pa (* 4 i)) 0))
-       (gc-write8 (+ out-pa 55) 1))
-     1)
+     (if (or (= out-pa 0) (< out-len 64))
+         +ipc-einval+
+         (progn
+           (dotimes (i 16) (gc-write32 (+ out-pa (* 4 i)) 0))
+           (gc-write8 (+ out-pa 55) 1)
+           1)))
     (#x85                               ; DVDLowSetSpinupFlag (no-op; UNVERIFIED)
      1)
     (#x86                               ; DVDLowClearCoverInterrupt
@@ -842,9 +848,11 @@
      (di-update-irq)
      1)
     (#x88                               ; DVDLowGetCoverStatus (2 = disc inserted, 1 = open)
-     (when (and (/= out-pa 0) (>= out-len 4))
-       (gc-write32 out-pa (if (di-disc-present-p) 2 1)))
-     1)
+     (if (or (= out-pa 0) (< out-len 4))
+         +ipc-einval+
+         (progn
+           (gc-write32 out-pa (if (di-disc-present-p) 2 1))
+           1)))
     (#x89                               ; DVDLowResetNotify (no-op; UNVERIFIED)
      1)
     (#x8A                               ; DVDLowReset
@@ -865,13 +873,17 @@
     (#x8E                               ; DVDLowEnableDVDVideo (no-op; UNVERIFIED)
      1)
     (#x95                               ; DVDLowGetStatusRegister
-     (when (and (/= out-pa 0) (>= out-len 4))
-       (gc-write32 out-pa (aref *di-regs* 0)))
-     1)
+     (if (or (= out-pa 0) (< out-len 4))
+         +ipc-einval+
+         (progn
+           (gc-write32 out-pa (aref *di-regs* 0))
+           1)))
     (#x96                               ; DVDLowGetControlRegister
-     (when (and (/= out-pa 0) (>= out-len 4))
-       (gc-write32 out-pa (aref *di-regs* 7)))
-     1)
+     (if (or (= out-pa 0) (< out-len 4))
+         +ipc-einval+
+         (progn
+           (gc-write32 out-pa (aref *di-regs* 7))
+           1)))
     (#xA4                               ; DVDLowSetMaximumRotation (no-op)
      1)
     (#xAB                               ; DVDLowSeek
@@ -887,10 +899,12 @@
            (gc-write8 (+ out-pa 55) 1)
            1)))
     (#xE0                               ; DVDLowRequestError
-     (when (and (/= out-pa 0) (>= out-len 4))
-       (gc-write32 out-pa *di-error*))
-     (setq *di-error* +di-err-none+)
-     1)
+     (if (or (= out-pa 0) (< out-len 4))
+         +ipc-einval+
+         (progn
+           (gc-write32 out-pa *di-error*)
+           (setq *di-error* +di-err-none+)
+           1)))
     (#xE3                               ; DVDLowStopMotor
      1)
     (#xE4                               ; DVDLowAudioBufferConfig (no-op; UNVERIFIED)
@@ -987,41 +1001,43 @@
 (defun ios-handle-di-ioctlv (ioctl in-cnt out-cnt vec-pa)
   "IOS_IOCTLV handler for /dev/di (DVDLowOpenPartition)"
   (declare (type u32 ioctl in-cnt out-cnt vec-pa))
-  (if (and (= ioctl #x8B) (> in-cnt 0))  ; DVDLowOpenPartition
-      (let* ((in0-pa (gc-read32 vec-pa))
-             (in0-len (gc-read32 (+ vec-pa 4)))
-             (out0-off (* 8 in-cnt))
-             (out0-pa (if (> out-cnt 0) (gc-read32 (+ vec-pa out0-off)) 0))
-             (out0-len (if (> out-cnt 0) (gc-read32 (+ vec-pa out0-off 4)) 0)))
-        (declare (type u32 in0-pa in0-len out0-off out0-pa out0-len))
-        (if (and (/= in0-pa 0) (>= in0-len 8))
-            (let ((part-off (ash (the u64 (gc-read32 (+ in0-pa 4))) 2)))
-              (declare (type u64 part-off))
-              (if (= (wii-open-partition part-off) 0)
-                  (progn
-                    (ios-es-sync-disc-title)
-                    (when (and (> out-cnt 0) (/= out0-pa 0) (> out0-len 0) (> *wii-part-tmd-size* 0))
-                      (let ((n (min out0-len *wii-part-tmd-size*)))
-                        (declare (type u32 n))
-                        (di-dma-read *wii-part-tmd-off* out0-pa n)))
-                    (when (> out-cnt 1)
-                      (let* ((out1-off (* 8 (+ in-cnt 1)))
-                             (out1-pa (gc-read32 (+ vec-pa out1-off)))
-                             (out1-len (gc-read32 (+ vec-pa out1-off 4))))
-                        (declare (type u32 out1-off out1-pa out1-len))
-                        (when (and (/= out1-pa 0) (>= out1-len 4))
-                          (gc-write32 out1-pa 0))))
-                    (setq *di-error* +di-err-none+)
-                    1)
-                  (progn
-                    (setq *di-error* +di-err-out-of-range+)
-                    2)))
-            +ipc-einval+))
-      (progn
-        (when (= (logand *ios-said* 4) 0)
-          (setq *ios-said* (logior *ios-said* 4))
-          (say 1 "wii: /dev/di IOS_IOCTLV " (hex ioctl 4) " is not implemented"))
-        +ipc-einval+)))
+  (if (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0)))
+      +ipc-einval+
+      (if (and (= ioctl #x8B) (> in-cnt 0))  ; DVDLowOpenPartition
+          (let* ((in0-pa (gc-read32 vec-pa))
+                 (in0-len (gc-read32 (+ vec-pa 4)))
+                 (out0-off (* 8 in-cnt))
+                 (out0-pa (if (> out-cnt 0) (gc-read32 (+ vec-pa out0-off)) 0))
+                 (out0-len (if (> out-cnt 0) (gc-read32 (+ vec-pa out0-off 4)) 0)))
+            (declare (type u32 in0-pa in0-len out0-off out0-pa out0-len))
+            (if (and (/= in0-pa 0) (>= in0-len 8))
+                (let ((part-off (ash (the u64 (gc-read32 (+ in0-pa 4))) 2)))
+                  (declare (type u64 part-off))
+                  (if (= (wii-open-partition part-off) 0)
+                      (progn
+                        (ios-es-sync-disc-title)
+                        (when (and (> out-cnt 0) (/= out0-pa 0) (> out0-len 0) (> *wii-part-tmd-size* 0))
+                          (let ((n (min out0-len *wii-part-tmd-size*)))
+                            (declare (type u32 n))
+                            (di-dma-read *wii-part-tmd-off* out0-pa n)))
+                        (when (> out-cnt 1)
+                          (let* ((out1-off (* 8 (+ in-cnt 1)))
+                                 (out1-pa (gc-read32 (+ vec-pa out1-off)))
+                                 (out1-len (gc-read32 (+ vec-pa out1-off 4))))
+                            (declare (type u32 out1-off out1-pa out1-len))
+                            (when (and (/= out1-pa 0) (>= out1-len 4))
+                              (gc-write32 out1-pa 0))))
+                        (setq *di-error* +di-err-none+)
+                        1)
+                      (progn
+                        (setq *di-error* +di-err-out-of-range+)
+                        2)))
+                +ipc-einval+))
+          (progn
+            (when (= (logand *ios-said* 4) 0)
+              (setq *ios-said* (logior *ios-said* 4))
+              (say 1 "wii: /dev/di IOS_IOCTLV " (hex ioctl 4) " is not implemented"))
+            +ipc-einval+))))
 
 (defun ios-handle-ioctlv (req-pa kind ioctl in-cnt out-cnt vec-pa)
   "IOS_IOCTLV handler for device KIND"
