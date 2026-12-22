@@ -1,0 +1,9 @@
+tegra mc: an SMMU fault: client 240 ASID 01 device address 020000010 (said once)
+ok MC SMMU multi-ASID translation and RO/WO permission faults
+ok Host1x CDMA bypass and SMMU ASID 1 ring wraparound
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker
+ok GIC-400 Group 1 delivery of Host1x (97) and MC SMMU fault (109)
+nx_ccplex_host1x_smmu_cdma_edge: all passed
+[exit 0]

@@ -856,22 +856,31 @@
       (gic-spi *gic* (+ 32 40) m)))
   nil)
 
+(defconstant +mc-smmu-hc-asid+ #x250) ; T210 MC_SMMU_HC_ASID (UNVERIFIED live boot)
+
 (defun host1x-cdma-kick ()
-  "drain Host1x channel 0 CDMA pushbuffer words from DRAM between DMAGET and DMAPUT (UNVERIFIED live boot)"
+  "drain Host1x channel 0 CDMA pushbuffer words from DRAM between DMAGET and DMAPUT through MC_SMMU_HC_ASID (UNVERIFIED live boot)"
   (let ((ctrl (dev-reg *host1x* +host1x-ch0-dmactrl+)))
     (unless (logbitp 0 ctrl)
       (let ((start (logand (dev-reg *host1x* +host1x-ch0-dmastart+) (lognot 3)))
             (end (logand (dev-reg *host1x* +host1x-ch0-dmaend+) (lognot 3)))
             (get (logand (dev-reg *host1x* +host1x-ch0-dmaget+) (lognot 3)))
             (put (logand (dev-reg *host1x* +host1x-ch0-dmaput+) (lognot 3)))
-            (count 0))
-        (declare (type u32 start end get put count))
-        (loop while (and (/= get put) (< count 256)) do
-          (setf (aref *host1x-cdma-buf* count) (dev-dma-read32 get))
-          (setq count (+ count 1)
-                get (wrap 32 (+ get 4)))
-          (when (and (/= end 0) (>= get end))
-            (setq get start)))
+            (count 0)
+            (faulted 0))
+        (declare (type u32 start end get put count faulted))
+        (loop while (and (/= get put) (< count 256) (= faulted 0)) do
+          (let ((pa (tmc-translate-checked *mc* +mc-smmu-hc-asid+ get +tmc-dir-read+)))
+            (if (= pa +tmc-fault+)
+                (progn
+                  (setq faulted 1)
+                  (mc-sync-irq))
+                (progn
+                  (setf (aref *host1x-cdma-buf* count) (dev-dma-read32 pa))
+                  (setq count (+ count 1)
+                        get (wrap 32 (+ get 4)))
+                  (when (and (/= end 0) (>= get end))
+                    (setq get start))))))
         (when (> count 0)
           (setf (dev-reg *host1x* +host1x-ch0-dmaget+) get)
           (th1x-exec-pushbuf *host1x* *host1x-cdma-buf* count)))))
