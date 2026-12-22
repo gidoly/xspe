@@ -27,3 +27,21 @@ add_test(NAME cbc_direct_s2
         "-DEVAL_INPUT=${XSPE_CORE};${XSPE_CBC}"
         -DRUNNER=${cbc_isa_t}/direct_s2_run.lisp
         -P ${cbc_isa_t}/direct_s2_test.cmake)
+set(_cbc_s3_aot_args)
+if(TARGET cbcaot)
+    list(APPEND _cbc_s3_aot_args -DCBCAOT=$<TARGET_FILE:cbcaot>)
+endif()
+if(TARGET cbcaot_exe)
+    list(APPEND _cbc_s3_aot_args -DCBCAOT_EXE=$<TARGET_FILE:cbcaot_exe>)
+endif()
+add_test(NAME cbc_direct_s3
+    COMMAND ${CMAKE_COMMAND}
+        -DCTIL=$<TARGET_FILE:ctil>
+        -DOUT_CBC=${CMAKE_CURRENT_BINARY_DIR}/cbc_direct_s3_test.cbc
+        -DOUT_NATIVE_CBC=${CMAKE_CURRENT_BINARY_DIR}/cbc_direct_s3_native.cbc
+        ${_cbc_s3_aot_args}
+        "-DCORE_MIN=${PROJECT_SOURCE_DIR}/src/core/package.lisp;${PROJECT_SOURCE_DIR}/src/core/types.lisp;${PROJECT_SOURCE_DIR}/src/core/host.lisp"
+        -DPROG=${cbc_isa_t}/direct_s3_prog.lisp
+        "-DEVAL_INPUT=${XSPE_CORE};${XSPE_CBC}"
+        -DRUNNER=${cbc_isa_t}/direct_s3_run.lisp
+        -P ${cbc_isa_t}/direct_s3_test.cmake)
