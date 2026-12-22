@@ -1596,8 +1596,8 @@
       (present-end-pass p)
       (return (if (= (host-vkp-read-image (aref (pr-target-image p) i) width height 0 bytes) 0) 1 0)))))
 
-(defconstant +present-writeback-limit+ (* 16 1024 1024))
-(defconstant +present-writeback-chunk+ (* 8 1024 1024))
+(defconstant +present-writeback-limit+ +gfx-writeback-limit+)
+(defconstant +present-writeback-chunk+ +gfx-writeback-chunk+)
 
 (defun present-texture-fs (p alpha-en alpha-cmp)
   "cached textured-quad fragment shader module for alpha-test ALPHA-EN and COMPARE -> handle, or 0"
@@ -1614,22 +1614,12 @@
 (defun present-read-tile-w (w h px-bytes)
   "tile width for reading back a W x H x PX-BYTES image within the writeback buffer limit"
   (declare (type u32 w h px-bytes))
-  (let ((w64 w) (h64 h) (px64 px-bytes))
-    (declare (type u64 w64 h64 px64))
-    (if (<= (* w64 h64 px64) +present-writeback-limit+)
-        w
-        (max 1 (min w (floor +present-writeback-chunk+ px-bytes))))))
+  (gfx-readback-tile-w w h px-bytes))
 
 (defun present-read-tile-h (w h px-bytes)
   "tile height paired with PRESENT-READ-TILE-W"
   (declare (type u32 w h px-bytes))
-  (let ((w64 w) (h64 h) (px64 px-bytes))
-    (declare (type u64 w64 h64 px64))
-    (if (<= (* w64 h64 px64) +present-writeback-limit+)
-        h
-        (let ((tw64 (present-read-tile-w w h px-bytes)))
-          (declare (type u64 tw64))
-          (max 1 (min h (floor +present-writeback-chunk+ (* tw64 px64))))))))
+  (gfx-readback-tile-h w h px-bytes))
 
 (defun present-read-rect (p img x y w h offset texel-bytes aspect)
   "copy rectangle (X, Y, W, H) of IMG into the writeback buffer and wait for this slot -> 0 or -1"

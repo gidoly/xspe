@@ -33,6 +33,13 @@
   (nw32 (+ b +mpb-flags+) flags)
   nil)
 
+(defun nvn-pool-flags-gpu-resident-p (flags)
+  "Non-nil when NVN memory pool FLAGS describe GPU-resident storage (not CPU_UNCACHED)."
+  (declare (type (unsigned-byte 32) flags))
+  (and (not (logtest flags +nvn-pool-cpu-uncached+))
+       (or (logtest flags +nvn-pool-cpu-no-access+)
+           (logtest flags +nvn-pool-cpu-cached+))))
+
 (defun nvn-memory-pool-initialize (pool builder)
   "map the builder's guest memory into Maxwell's GMMU and initialize NVNmemoryPool -> 1 (or 0 on invalid size)"
   (declare (type (unsigned-byte 64) pool builder))
@@ -69,10 +76,7 @@
             (setq *nvn-gva-next* (+ gva-base aligned)))
           (when (/= mem 0)
             (gmmu-map gva-base page-mem aligned +gmmu-kind-pitch+))
-          (when (and (> aligned 0)
-                     (not (logtest flags +nvn-pool-cpu-uncached+))
-                     (or (logtest flags +nvn-pool-cpu-no-access+)
-                         (logtest flags +nvn-pool-cpu-cached+)))
+          (when (and (> aligned 0) (nvn-pool-flags-gpu-resident-p flags))
             (mx-gpu-resident-add gva-base aligned))
           (nw32 (+ pool +mp-magic+) +nvn-magic-pol+)
           (nw32 (+ pool +mp-flags+) flags)

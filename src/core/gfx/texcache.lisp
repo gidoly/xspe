@@ -571,3 +571,26 @@
     (texcache-mark-dirty-range gva (aref (rtc-span-bytes rc) slot))
     (setf (aref (rtc-dirty rc) slot) 0))
   nil)
+
+(defconstant +gfx-writeback-limit+ (* 16 1024 1024))
+(defconstant +gfx-writeback-chunk+ (* 8 1024 1024))
+
+(defun gfx-readback-tile-w (w h px-bytes)
+  "Tile width for reading back a W x H x PX-BYTES image within +GFX-WRITEBACK-LIMIT+."
+  (declare (type (unsigned-byte 32) w h px-bytes))
+  (let ((w64 w) (h64 h) (px64 (max 1 px-bytes)))
+    (declare (type (unsigned-byte 64) w64 h64 px64))
+    (if (<= (* w64 h64 px64) +gfx-writeback-limit+)
+        w
+        (max 1 (min w (floor +gfx-writeback-chunk+ px64))))))
+
+(defun gfx-readback-tile-h (w h px-bytes)
+  "Tile height paired with GFX-READBACK-TILE-W."
+  (declare (type (unsigned-byte 32) w h px-bytes))
+  (let ((w64 w) (h64 h) (px64 (max 1 px-bytes)))
+    (declare (type (unsigned-byte 64) w64 h64 px64))
+    (if (<= (* w64 h64 px64) +gfx-writeback-limit+)
+        h
+        (let ((tw64 (gfx-readback-tile-w w h px-bytes)))
+          (declare (type (unsigned-byte 64) tw64))
+          (max 1 (min h (floor +gfx-writeback-chunk+ (* tw64 px64))))))))

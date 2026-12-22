@@ -91,6 +91,16 @@
     (assert (= (present:present-dx12gfx-sync-targets p 0 0 test-wb-slot mxdx12::mx-dx12-non-resident-p) 2))
     (assert (= *test-wb-count* 2))
 
+    ;; 5. Shared writeback tile sizing avoids 512x512 splitting for surfaces <= 16 MiB
+    (assert (= (core:gfx-readback-tile-w 1920 1080 4) 1920))
+    (assert (= (core:gfx-readback-tile-h 1920 1080 4) 1080))
+    (assert (= (core:gfx-readback-tile-w 1280 720 4) 1280))
+    (assert (= (core:gfx-readback-tile-h 1280 720 4) 720))
+    (let ((tw (core:gfx-readback-tile-w 4096 4096 4))
+          (th (core:gfx-readback-tile-h 4096 4096 4)))
+      (assert (and (>= tw 1) (<= tw 4096) (>= th 1) (<= th 4096)))
+      (assert (<= (* tw th 4) core:+gfx-writeback-limit+)))
+
     (test-clear-targets)
     (mx-gpu-resident-reset)
     (setf (present:pr-open p) 0)

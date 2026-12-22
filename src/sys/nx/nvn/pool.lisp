@@ -41,14 +41,24 @@
                    (say 0 "nvn: a virtual pool's mapping request at " (hex voff 8) " of " (hex size 8)
                         " bytes, past its " (hex psize 8) " (the first; the others are not said)"))
                  (setq ok 0))
-                ((= physical 0) (gmmu-unmap (+ gpu voff) size 0 0))
+                ((= physical 0)
+                 (let ((dst-va (wrap 64 (+ gpu voff))))
+                   (declare (type (unsigned-byte 64) dst-va))
+                   (mx-gpu-resident-remove dst-va size)
+                   (gmmu-unmap dst-va size 0 0)))
                 ((= phys 0)
                  (when (nvn-say-once 28)
                    (say 0 "nvn: a virtual pool's mapping request of a pool with no storage (the first; the others"
                         " are not said)"))
                  (setq ok 0))
-                (t (gmmu-map (+ gpu voff) (wrap 64 (+ phys (nr64 (+ r +mapreq-physical-offset+)))) size
-                             +gmmu-kind-pitch+))))))
+                (t
+                 (let ((dst-va (wrap 64 (+ gpu voff))))
+                   (declare (type (unsigned-byte 64) dst-va))
+                   (gmmu-map dst-va (wrap 64 (+ phys (nr64 (+ r +mapreq-physical-offset+)))) size
+                             +gmmu-kind-pitch+)
+                   (if (nvn-pool-flags-gpu-resident-p (nr32 (+ physical +mp-flags+)))
+                       (mx-gpu-resident-add dst-va size)
+                       (mx-gpu-resident-remove dst-va size))))))))
     ok))
 
 ;;; ---- the hooks ---------------------------------------------------------------------------------------------
