@@ -32,4 +32,12 @@ ok: timed decode clears reset flag
 ok: timed decode samples
 ok: timed finalize clears header
 ok: timed finalize frees slot
+ok: sdk5 init 48kHz stereo
+ok: sdk5 reset keeps guest byte +0x28
+ok: sdk5 reset marks internal pending flag
+ok: sdk5 decode clears pending reset
+ok: unknown finalize falls through to hook-original
+ok: unknown finalize leaves guest object untouched
+ok: unknown finalize leaves owned slot open
+ok: sdk5 finalize frees slot
 [exit 0]

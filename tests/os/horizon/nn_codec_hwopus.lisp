@@ -116,3 +116,37 @@
   (hk/codec-decoder-finalize *cpu* dec)
   (check-eq "timed finalize clears header" (wr64 dec) 0)
   (check-eq "timed finalize frees slot" (hwopus-nn-find dec) hwopus-max-decoders))
+
+;; 6. SDK 5 reset must not overwrite byte +0x28; unknown finalize falls through to hook-original
+(let ((dec5 (+ +hwopus-scratch+ #x8000))
+      (work (+ +hwopus-scratch+ #x8100))
+      (pkt (+ +hwopus-scratch+ #x8200))
+      (consumed (+ +hwopus-scratch+ #x8300))
+      (samples (+ +hwopus-scratch+ #x8308))
+      (pcm (+ +hwopus-scratch+ #x9000))
+      (unknown (+ +hwopus-scratch+ #xA000))
+      (silence '(0 0 0 3 0 0 0 0 #xF8 #xFF #xFF)))
+  (dotimes (i #x40) (ww8 (+ dec5 i) 0))
+  (ww8 (+ dec5 #x28) #xA5)
+  (loop for b in silence for i from 0 do (ww8 (+ pkt i) b))
+  (check-eq "sdk5 init 48kHz stereo" (hk/hwopus-init *cpu* dec5 48000 2 work #xE000 0) 0)
+  (let ((slot5 (hwopus-nn-find dec5)))
+    (check-eq "sdk5 reset keeps guest byte +0x28"
+              (progn (hk/codec-decoder-reset *cpu* dec5) (wr8 (+ dec5 #x28))) #xA5)
+    (check-eq "sdk5 reset marks internal pending flag" (aref *hwopus-nn-reset-pend* slot5) 1)
+    (check-eq "sdk5 decode clears pending reset"
+              (progn (hk/hwopus-decode *cpu* dec5 consumed samples pcm #x4000 pkt (length silence))
+                     (aref *hwopus-nn-reset-pend* slot5)) 0)
+    (ww64 unknown #xDEADBEEF)
+    (let ((saved-tramp (aref *hook-site-tramp* *hook-site*))
+          (saved-pc-set *hook-pc-set*))
+      (setf (aref *hook-site-tramp* *hook-site*) 1
+            *hook-pc-set* 0)
+      (hk/codec-decoder-finalize *cpu* unknown)
+      (check-eq "unknown finalize falls through to hook-original" *hook-pc-set* 1)
+      (setf (aref *hook-site-tramp* *hook-site*) saved-tramp
+            *hook-pc-set* saved-pc-set))
+    (check-eq "unknown finalize leaves guest object untouched" (wr64 unknown) #xDEADBEEF)
+    (check-eq "unknown finalize leaves owned slot open" (hwopus-nn-find dec5) slot5))
+  (hk/codec-decoder-finalize *cpu* dec5)
+  (check-eq "sdk5 finalize frees slot" (hwopus-nn-find dec5) hwopus-max-decoders))

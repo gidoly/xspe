@@ -109,8 +109,11 @@
 (defconstant +opus-class-type+ 8)                       ; struct offset inside class from SDK 5
 
 (declaim (type (simple-array (unsigned-byte 64) (24)) *hwopus-nn-guest*)
+         (type (simple-array (unsigned-byte 8) (24)) *hwopus-nn-reset-off* *hwopus-nn-reset-pend*)
          (type (unsigned-byte 8) *hwopus-nn-said*))
 (defparameter *hwopus-nn-guest* (make-array 24 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *hwopus-nn-reset-off* (make-array 24 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *hwopus-nn-reset-pend* (make-array 24 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *hwopus-nn-said* 0)
 
 (defun hwopus-nn-find (guest)
@@ -138,7 +141,9 @@
     (declare (type (unsigned-byte 32) old))
     (when (< old hwopus-max-decoders)
       (hwopus-free old)
-      (setf (aref *hwopus-nn-guest* old) 0)))
+      (setf (aref *hwopus-nn-guest* old) 0
+            (aref *hwopus-nn-reset-off* old) 0
+            (aref *hwopus-nn-reset-pend* old) 0)))
   (when (or (= guest 0) (<= rate 0) (< channels 1) (> channels 255) (< streams 1) (< stereo-streams 0))
     (return-from hwopus-nn-open +opus-out-of-resource+))
   (let ((slot (hwopus-open rate channels streams stereo-streams map-ea multi)))
@@ -148,7 +153,9 @@
         (setq *hwopus-nn-said* (+ *hwopus-nn-said* 1))
         (say 1 "hwopus: can't open decoder for " (udec channels) " ch at " (udec rate) " Hz -> out of resource"))
       (return-from hwopus-nn-open +opus-out-of-resource+))
-    (setf (aref *hwopus-nn-guest* slot) guest)
+    (setf (aref *hwopus-nn-guest* slot) guest
+          (aref *hwopus-nn-reset-off* slot) reset-off
+          (aref *hwopus-nn-reset-pend* slot) 0)
     (ww32 (+ guest rate-off) rate)
     (ww32 (+ guest ch-off) channels)
     (when (> streams-off 0)
@@ -180,7 +187,9 @@
     (declare (type (unsigned-byte 32) slot))
     (when (< slot hwopus-max-decoders)
       (hwopus-free slot)
-      (setf (aref *hwopus-nn-guest* slot) 0)
+      (setf (aref *hwopus-nn-guest* slot) 0
+            (aref *hwopus-nn-reset-off* slot) 0
+            (aref *hwopus-nn-reset-pend* slot) 0)
       (if (= flag 1)
           (ww8 (+ guest obj-off) 0)
           (progn
@@ -212,10 +221,11 @@
           (return-from hwopus-nn-decode (if (= room 1) +opus-short-output+ +opus-broken-data+)))
         (when (= out 0)
           (return-from hwopus-nn-decode +opus-broken-data+))
-        (let ((reset 0))
+        (let ((reset (if (/= (aref *hwopus-nn-reset-pend* slot) 0) 1 0)))
           (declare (type (unsigned-byte 32) reset))
+          (setf (aref *hwopus-nn-reset-pend* slot) 0)
           (when (> reset-off 0)
-            (setq reset (if (/= (wr8 (+ guest reset-off)) 0) 1 0))
+            (when (/= (wr8 (+ guest reset-off)) 0) (setq reset 1))
             (ww8 (+ guest reset-off) 0))
           (when (/= (hwopus-decode-slot slot reset in in-size out out-size) 0)
             (return-from hwopus-nn-decode +opus-broken-data+))
@@ -252,7 +262,9 @@
   (dotimes (i hwopus-max-decoders)
     (when (/= (aref *hwopus-nn-guest* i) 0)
       (hwopus-free i)
-      (setf (aref *hwopus-nn-guest* i) 0)))
+      (setf (aref *hwopus-nn-guest* i) 0
+            (aref *hwopus-nn-reset-off* i) 0
+            (aref *hwopus-nn-reset-pend* i) 0)))
   (setq *cod-refused-said* 0 *cod-full-said* 0 *hwopus-nn-said* 0)
   nil)
 
@@ -489,20 +501,27 @@
   :a32 1
   (let ((slot (cod-decoder-find decoder)))
     (declare (type (unsigned-byte 32) slot))
-    (if (< slot +codec-decoders+)
-        (cod-free-decoder slot)
-        (hwopus-nn-close decoder 0 0 0 #x20))))
+    (cond ((< slot +codec-decoders+)
+           (cod-free-decoder slot))
+          ((< (hwopus-nn-find decoder) hwopus-max-decoders)
+           (hwopus-nn-close decoder 0 0 0 #x20))
+          (t (hook-original cpu)))))
 
 (defhook codec-decoder-reset "_ZN2nn5codec24ResetHardwareOpusDecoderEPNS0_23HardwareOpusDecoderTypeE"
   :family codec :ret :void :args ((decoder :addr))
   :a32 1
-  (let ((slot (cod-decoder-find decoder)))
-    (declare (type (unsigned-byte 32) slot))
+  (let ((slot (cod-decoder-find decoder))
+        (hslot (hwopus-nn-find decoder)))
+    (declare (type (unsigned-byte 32) slot hslot))
     (cond ((< slot +codec-decoders+)
            (cod-drop-requests slot)
            (setf (aref *cod-reset* slot) 1))
-          ((< (hwopus-nn-find decoder) hwopus-max-decoders)
-           (ww8 (+ decoder #x28) 1))
+          ((< hslot hwopus-max-decoders)
+           (let ((roff (aref *hwopus-nn-reset-off* hslot)))
+             (declare (type (unsigned-byte 8) roff))
+             (if (> roff 0)
+                 (ww8 (+ decoder roff) 1)
+                 (setf (aref *hwopus-nn-reset-pend* hslot) 1))))
           (t (hook-original cpu)))))
 
 (defhook codec-decoder-enqueue "_ZN2nn5codec36EnqueueOpusDataToHardwareOpusDecoderEPNS0_23HardwareOpusDecoderTypeEPmPKvm"
