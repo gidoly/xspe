@@ -161,17 +161,28 @@
            -1))
       (t -1)))))
 
+(defun lle-arm9-mpu-fault (fetching)
+  "Raise live ARM946E-S Prefetch Abort (+EXC-BREAKPOINT+) or Data Abort (+EXC-ALIGNMENT+) on CPU bus MPU denial; -> 0."
+  (declare (type u8 fetching))
+  (when (/= *lle-cpu-bus* 0)
+    (setf (arm-exc *arm9*) (if (/= fetching 0) +exc-breakpoint+ +exc-alignment+)))
+  0)
+
 (defun lle-arm9-mpu-allow (addr write-p)
-  "Check ARM946E-S CP15 MPU enable, region 7..0 priority, and extended data AP; -> 1 allow, 0 fault.
-UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Prefetch Abort."
+  "Check ARM946E-S CP15 MPU enable, region 7..0 priority, and extended data/inst AP; -> 1 allow, 0 fault.
+Raises live Data Abort (+EXC-ALIGNMENT+) or Prefetch Abort (+EXC-BREAKPOINT+) on CPU bus denials."
   (declare (type u32 addr) (type u8 write-p))
   (let ((ctrl (aref (arm-cp15 *arm9*) +cp15-control+)))
     (declare (type u32 ctrl))
     (if (not (logbitp 0 ctrl))
         1
-        (let ((ext (aref (arm-cp15 *arm9*) (+ +cp15-dap+ 2)))
-              (priv (if (/= (logand (arm-cpsr *arm9*) #x1F) #x10) 1 0)))
-          (declare (type u32 ext) (type u8 priv))
+        (let* ((fetching (if (/= (arm-fetching *arm9*) 0) 1 0))
+               (iext (aref (arm-cp15 *arm9*) (+ +cp15-dap+ 3)))
+               (ext (if (and (/= fetching 0) (/= iext 0))
+                        iext
+                        (aref (arm-cp15 *arm9*) (+ +cp15-dap+ 2))))
+               (priv (if (/= (logand (arm-cpsr *arm9*) #x1F) #x10) 1 0)))
+          (declare (type u32 iext ext) (type u8 fetching priv))
           (dotimes (k 8)
             (let* ((r (- 7 k))
                    (reg (aref (arm-cp15 *arm9*) (+ +cp15-region+ r)))
@@ -183,17 +194,18 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
                                 (wrap 32 (lognot (- (ash 1 (+ sz 1)) 1))))))
                   (declare (type u32 mask))
                   (when (= (logand addr mask) (logand reg mask))
-                    (let ((ap (logand (ash ext (- (* r 4))) #xF)))
-                      (declare (type u32 ap))
+                    (let* ((ap (logand (ash ext (- (* r 4))) #xF))
+                           (ok (cond
+                                 ((= ap 1) priv)
+                                 ((= ap 2) (if (or (= priv 1) (= write-p 0)) 1 0))
+                                 ((= ap 3) 1)
+                                 ((= ap 5) (if (and (= priv 1) (= write-p 0)) 1 0))
+                                 ((= ap 6) (if (= write-p 0) 1 0))
+                                 (t 0))))
+                      (declare (type u32 ap) (type u8 ok))
                       (return-from lle-arm9-mpu-allow
-                        (cond
-                          ((= ap 1) priv)
-                          ((= ap 2) (if (or (= priv 1) (= write-p 0)) 1 0))
-                          ((= ap 3) 1)
-                          ((= ap 5) (if (and (= priv 1) (= write-p 0)) 1 0))
-                          ((= ap 6) (if (= write-p 0) 1 0))
-                          (t 0)))))))))
-          0))))
+                        (if (= ok 0) (lle-arm9-mpu-fault fetching) 1))))))))
+          (lle-arm9-mpu-fault fetching)))))
 
 (defun lle-vmsa-ap-allow (ap apx priv write-p)
   "Check ARMv6 VMSA APX:AP[1:0] permission for Client domain; -> 1 allow, 0 fault."
@@ -321,7 +333,7 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
     (declare (type s64 pa))
     (if (or (< pa 0) (and (= arm9-p 1) (= (lle-arm9-mpu-allow (wrap 32 pa) 0) 0)))
         (progn
-          (when (or (= *lle-cpu-bus* 0) (= arm9-p 1))
+          (when (= *lle-cpu-bus* 0)
             (setq *lle-unmapped* (+ *lle-unmapped* 1)))
           0)
         (let ((a (wrap 32 pa)))
@@ -353,7 +365,7 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
     (declare (type s64 pa))
     (if (or (< pa 0) (and (= arm9-p 1) (= (lle-arm9-mpu-allow (wrap 32 pa) 0) 0)))
         (progn
-          (when (or (= *lle-cpu-bus* 0) (= arm9-p 1))
+          (when (= *lle-cpu-bus* 0)
             (setq *lle-unmapped* (+ *lle-unmapped* 1)))
           0)
         (let ((a (wrap 32 pa)))
@@ -385,7 +397,7 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
     (declare (type s64 pa))
     (if (or (< pa 0) (and (= arm9-p 1) (= (lle-arm9-mpu-allow (wrap 32 pa) 0) 0)))
         (progn
-          (when (or (= *lle-cpu-bus* 0) (= arm9-p 1))
+          (when (= *lle-cpu-bus* 0)
             (setq *lle-unmapped* (+ *lle-unmapped* 1)))
           0)
         (let ((a (wrap 32 pa)))
@@ -413,7 +425,7 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
   (let ((pa (if (= arm9-p 0) (lle-va->pa11 addr 1) addr)))
     (declare (type s64 pa))
     (if (or (< pa 0) (and (= arm9-p 1) (= (lle-arm9-mpu-allow (wrap 32 pa) 1) 0)))
-        (when (or (= *lle-cpu-bus* 0) (= arm9-p 1))
+        (when (= *lle-cpu-bus* 0)
           (setq *lle-unmapped* (+ *lle-unmapped* 1)))
         (let ((a (wrap 32 pa)))
           (declare (type u32 a))
@@ -436,7 +448,7 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
                 (logand addr #xFFFFFFFE))))
     (declare (type s64 pa))
     (if (or (< pa 0) (and (= arm9-p 1) (= (lle-arm9-mpu-allow (wrap 32 pa) 1) 0)))
-        (when (or (= *lle-cpu-bus* 0) (= arm9-p 1))
+        (when (= *lle-cpu-bus* 0)
           (setq *lle-unmapped* (+ *lle-unmapped* 1)))
         (let ((a (wrap 32 pa)))
           (declare (type u32 a))
@@ -459,7 +471,7 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
                 (logand addr #xFFFFFFFC))))
     (declare (type s64 pa))
     (if (or (< pa 0) (and (= arm9-p 1) (= (lle-arm9-mpu-allow (wrap 32 pa) 1) 0)))
-        (when (or (= *lle-cpu-bus* 0) (= arm9-p 1))
+        (when (= *lle-cpu-bus* 0)
           (setq *lle-unmapped* (+ *lle-unmapped* 1)))
         (let ((a (wrap 32 pa)))
           (declare (type u32 a))
@@ -605,7 +617,7 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
   (setq *lle-cpu-bus* 1)
   (let* ((m (if (= *bus-master* 2) 1 0))
          (lo (lle-read32 m addr))
-         (hi (if (and (= m 0) (/= (arm-exc (arm11-core-cpu (arm11-core-index))) 0))
+         (hi (if (/= (arm-exc (if (= m 1) *arm9* (arm11-core-cpu (arm11-core-index)))) 0)
                  0
                  (lle-read32 m (wrap 32 (+ addr 4))))))
     (declare (type u8 m) (type u32 lo hi))
@@ -639,7 +651,7 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
   (let ((m (if (= *bus-master* 2) 1 0)))
     (declare (type u8 m))
     (lle-write32 m addr (logand val #xFFFFFFFF))
-    (unless (and (= m 0) (/= (arm-exc (arm11-core-cpu (arm11-core-index))) 0))
+    (unless (/= (arm-exc (if (= m 1) *arm9* (arm11-core-cpu (arm11-core-index)))) 0)
       (lle-write32 m (wrap 32 (+ addr 4)) (logand (ash val -32) #xFFFFFFFF))))
   (setq *lle-cpu-bus* 0)
   nil)

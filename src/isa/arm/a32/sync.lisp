@@ -124,7 +124,8 @@
         ((a32-has-in env :cp15)
          `(if (/= ,cp 1)
               (raise :illegal)
-              (let ((val (arm-cp15-read cpu (logior (ash ,opc1 12) (ash ,crn 8) (ash ,crm 4) ,opc2))))
+              (let ((val (,(a32-model-name 'arm-cp15-read (a32-env-model env))
+                          cpu (logior (ash ,opc1 12) (ash ,crn 8) (ash ,crm 4) ,opc2))))
                 (when (= (arm-exc cpu) 0)
                   (if (= ,tt 15)
                       (set-reg-fields cpsr n (bit-at val 31) z (bit-at val 30) c (bit-at val 29) v (bit-at val 28))
@@ -145,7 +146,8 @@
          `(if (/= ,cp 1)
               (raise :illegal)
               (progn
-                (arm-cp15-write cpu (logior (ash ,opc1 12) (ash ,crn 8) (ash ,crm 4) ,opc2) (r ,tt))
+                (,(a32-model-name 'arm-cp15-write (a32-env-model env))
+                 cpu (logior (ash ,opc1 12) (ash ,crn 8) (ash ,crm 4) ,opc2) (r ,tt))
                 ;; a CP15 write can change the vectors, the map, the barriers' order: the block ends
                 (end-block))))
         (t

@@ -7,13 +7,7 @@
   (declare (type arm cpu) (ignore insn))
   (with-isa (a32) (raise :illegal)))
 
-;; each model's (package.lisp): the build's first model's under these names, another's under NAME-<model>
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun a32-model-name (base model)
-    "BASE's name for MODEL: BASE for the build's first model, BASE-<MODEL> for another"
-    (if (or (null (a32-models)) (null model) (string= (symbol-name model) (symbol-name (first (a32-models)))))
-        base
-        (intern (format nil "~A-~A" (symbol-name base) (symbol-name model)) :isa.a32))))
+;; each model's (package.lisp, state.lisp): the build's first model's under these names, another's under NAME-<model>
 (with-family-models (m a32)
   `(progn
      (define-executor ,(a32-model-name 'a32-execute m) ,(a32-isa 'a32 m) :illegal arm-illegal)

@@ -70,7 +70,13 @@
 
   (defun a32-has-in (env &rest features)
     "does the model of the ISA in scope in ENV have FEATURES? (a constant at transpile time)"
-    (model-has-all (a32-env-model env) features)))
+    (model-has-all (a32-env-model env) features))
+
+  (defun a32-model-name (base model)
+    "BASE's name for MODEL: BASE for the build's first model, BASE-<MODEL> for another"
+    (if (or (null (a32-models)) (null model) (string= (symbol-name model) (symbol-name (first (a32-models)))))
+        base
+        (intern (format nil "~A-~A" (symbol-name base) (symbol-name model)) :isa.a32))))
 
 ;; the state; a model with :privileged has the banked registers, the SPSRs,
 ;; the IRQ and FIQ lines, the vector base and CP15's registers too

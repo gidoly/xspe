@@ -206,10 +206,21 @@
   (declare (type arm cpu) (type (unsigned-byte 16) key) (type (unsigned-byte 32) value) (ignore cpu key value))
   nil)
 
+;; Per-model CP15 register map and MRC/MCR handlers (for multi-model builds like 3DS arm11 + arm946e).
+(with-family-models (m a32)
+  (when (or (null m) (model-has-all m '(:cp15)))
+    (let ((isa (a32-isa 'a32 m))
+          (fn-index (a32-model-name 'arm-cp15-index m))
+          (fn-mask  (a32-model-name 'arm-cp15-mask m))
+          (fn-ones  (a32-model-name 'arm-cp15-ones m))
+          (fn-be    (a32-model-name 'arm-cp15-big-endian m))
+          (fn-read  (a32-model-name 'arm-cp15-read m))
+          (fn-write (a32-model-name 'arm-cp15-write m)))
+      `(progn
 ;; the CP15 array's index of KEY (a register the model stores), else -1
-(defun arm-cp15-index (key)
+(defun ,fn-index (key)
   (declare (type (unsigned-byte 16) key))
-  (with-isa (a32)
+  (with-isa (,isa)
     (let ((crn (logand (ash key -8) 15)) (crm (logand (ash key -4) 15)) (op2 (logand key 7)))
       (model-case
         (:arm946e
@@ -297,9 +308,9 @@
         (t -1)))))
 
 ;; the bits of a register that MCR writes, and those that read as 1
-(defun arm-cp15-mask (index)
+(defun ,fn-mask (index)
   (declare (type (signed-byte 16) index))
-  (with-isa (a32)
+  (with-isa (,isa)
     (model-case
       (:arm946e (cond ((= index +cp15-control+) #x000FF085)
                       ((= index +cp15-dtcm+) #xFFFFF03E)
@@ -315,9 +326,9 @@
                     ((= index +cp15-csselr+) #xF)
                     (t #xFFFFFFFF)))
       (t #xFFFFFFFF))))
-(defun arm-cp15-ones (index)
+(defun ,fn-ones (index)
   (declare (type (signed-byte 16) index))
-  (with-isa (a32)
+  (with-isa (,isa)
     (model-case
       (:arm946e (if (= index +cp15-control+) #x78 0))
       (:arm926ej (if (= index +cp15-control+) #x78 0))
@@ -325,30 +336,30 @@
       (:a9sys (if (= index +cp15-control+) #x00C50078 0))
       (t 0))))
 ;; the control register's bits that ask for big-endian data (refused)
-(defun arm-cp15-big-endian (v)
+(defun ,fn-be (v)
   (declare (type (unsigned-byte 32) v))
-  (with-isa (a32)
+  (with-isa (,isa)
     (model-case
       (:arm11 (/= (logand v #x02000080) 0))
       (:a9sys (/= (logand v #x02000080) 0))
       (t (/= (logand v #x80) 0)))))
 
-(defun arm-cp15-read (cpu key)
+(defun ,fn-read (cpu key)
   "MRC p15: the register KEY's value; an UNDEFINED one raises :illegal"
   (declare (type arm cpu) (type (unsigned-byte 16) key))
-  (with-isa (a32)
-    (let ((i (arm-cp15-index key)) (user (= (logand (arm-cpsr cpu) 31) +mode-usr+)))
+  (with-isa (,isa)
+    (let ((i (,fn-index key)) (user (= (logand (arm-cpsr cpu) 31) +mode-usr+)))
       (model-case
         (:arm946e
          (cond (user (raise :illegal) 0)
-               ((>= i 0) (logior (aref (arm-cp15 cpu) i) (arm-cp15-ones i)))
+               ((>= i 0) (logior (aref (arm-cp15 cpu) i) (,fn-ones i)))
                ((= key #x0000) #x41059461)
                ((= key #x0001) #x0F0D2112)
                ((= key #x0002) #x00140180)
                (t (raise :illegal) 0)))
         (:arm926ej
          (cond (user (raise :illegal) 0)
-               ((>= i 0) (logior (aref (arm-cp15 cpu) i) (arm-cp15-ones i)))
+               ((>= i 0) (logior (aref (arm-cp15 cpu) i) (,fn-ones i)))
                ((= key #x0000) #x41069265)
                ((= key #x0001) #x1D112152)
                ((= key #x0002) #x00000000)
@@ -358,7 +369,7 @@
          (cond ((= key #x0D02) (arm-tpidrurw cpu))
                ((= key #x0D03) (arm-tpidruro cpu))
                (user (raise :illegal) 0)
-               ((>= i 0) (logior (aref (arm-cp15 cpu) i) (arm-cp15-ones i)))
+               ((>= i 0) (logior (aref (arm-cp15 cpu) i) (,fn-ones i)))
                ((= key #x0000) #x410FB025)
                ((= key #x0001) #x1D192992)
                ((= key #x0003) #x00000800)
@@ -367,7 +378,7 @@
          (cond ((= key #x0D02) (arm-tpidrurw cpu))
                ((= key #x0D03) (arm-tpidruro cpu))
                (user (raise :illegal) 0)
-               ((>= i 0) (logior (aref (arm-cp15 cpu) i) (arm-cp15-ones i)))
+               ((>= i 0) (logior (aref (arm-cp15 cpu) i) (,fn-ones i)))
                ((= key #x0000) #x414FC091)
                ((= key #x0001) #x83338003)
                ((or (= key #x0002) (= key #x0003) (= key #x0006)) 0)
@@ -398,12 +409,12 @@
                (t (raise :illegal) 0)))
         (t (raise :illegal) 0)))))
 
-(defun arm-cp15-write (cpu key value)
+(defun ,fn-write (cpu key value)
   "MCR p15: VALUE into the register KEY, or the operation KEY; then the machine's hook.
    An UNDEFINED one raises :illegal"
   (declare (type arm cpu) (type (unsigned-byte 16) key) (type (unsigned-byte 32) value))
-  (with-isa (a32)
-    (let ((i (arm-cp15-index key)) (user (= (logand (arm-cpsr cpu) 31) +mode-usr+))
+  (with-isa (,isa)
+    (let ((i (,fn-index key)) (user (= (logand (arm-cpsr cpu) 31) +mode-usr+))
           (crn (logand (ash key -8) 15)))
       (cond ((model-case (:arm11 (= key #x0D02)) (:a9sys (= key #x0D02)) (t nil))
              (setf (arm-tpidrurw cpu) value)
@@ -415,9 +426,9 @@
             ((= key #x0D03) (model-case (:arm11 (setf (arm-tpidruro cpu) value) (arm-cp15-written cpu key value))
                                         (:a9sys (setf (arm-tpidruro cpu) value) (arm-cp15-written cpu key value))
                                         (t (raise :illegal))))
-            ((and (>= i 0) (/= (arm-cp15-mask i) 0))
-             (let ((v (logior (logand value (arm-cp15-mask i)) (arm-cp15-ones i))))
-               (if (and (= i +cp15-control+) (arm-cp15-big-endian v))
+            ((and (>= i 0) (/= (,fn-mask i) 0))
+             (let ((v (logior (logand value (,fn-mask i)) (,fn-ones i))))
+               (if (and (= i +cp15-control+) (,fn-be v))
                    (raise :unpredictable)          ; big-endian data: refused (the header)
                    (progn
                      (setf (aref (arm-cp15 cpu) i) v)
@@ -446,5 +457,7 @@
             ((model-case (:a9sys (and (or (= crn 8) (= crn 9) (= crn 15)) (< key #x8000))) (t nil))
              (arm-cp15-written cpu key value))
             (t (raise :illegal))))))
+
+)))) ; with-family-models
 
 ) ; when-a32-has
