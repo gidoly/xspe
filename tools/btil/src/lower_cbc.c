@@ -2923,7 +2923,6 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 		int is_add = sym_is_cl(op, "+");
 		int is_sub = sym_is_cl(op, "-");
 		int is_mul = sym_is_cl(op, "*");
-		int is_div = sym_is_cl(op, "/");
 		int n = list_length(args);
 		if (n == 0) {
 			if (is_add) {
@@ -3110,13 +3109,15 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 			int kx = compile_expr(fc, CAR(args), r_x, depth);
 			if (kx == VK_F32 || kx == VK_F64) {
 				int w = (kx == VK_F64) ? W64 : W32;
+				int r_i = temp_reg(depth + 1, form);
 				int lbl_done = new_label(fc);
-				emit_word(fc->m, enc_da(OP_FTOI, w, dst, r_x));
-				emit_word(fc->m, enc_da(OP_ITOF, w, REG_SCR0, dst));
+				emit_word(fc->m, enc_da(OP_FTOI, w, r_i, r_x));
+				emit_word(fc->m, enc_da(OP_ITOF, w, REG_SCR0, r_i));
 				emit_word(fc->m, enc_dab(OP_FLT, w, REG_SCR1, r_x, REG_SCR0));
 				emit_branch(fc, OP_BZ, REG_SCR1, lbl_done);
-				emit_word(fc->m, enc_dai(OP_ADDI, 0, dst, dst, -1));
+				emit_word(fc->m, enc_dai(OP_ADDI, 0, r_i, r_i, -1));
 				bind_label(fc, lbl_done);
+				emit_mov(fc->m, dst, r_i);
 			} else {
 				emit_mov(fc->m, dst, r_x);
 			}
