@@ -9,7 +9,8 @@ nx ccplex: core 0 starts at EL3 at 007C010000
 ok CCPLEX A57 DC window A activation and IMMEDIATE syncpt 3
 ok CCPLEX A57 DC frame end advances syncpt 4 and asserts GIC SPI 73 + LIC bank 2 bit 9
 nx ccplex: core 0 starts at EL3 at 007C010000
-ok CCPLEX A57 DC W1C clears IRQ, VSYNC ticks syncpt 5, SOFT_RESET drops syncpt 6
+ok CCPLEX A57 DC W1C clears GIC SPI 73 and LIC bank 2 bit 9
+ok CCPLEX A57 DC VSYNC ticks syncpt 5 and SOFT_RESET drops syncpt 6
 nx soc: CCPLEX core 0 out of reset at 007C010000
 nx ccplex: core 0 starts at EL3 at 007C010000
 ok CCPLEX A57 VIC Falcon mailbox, IRQ, and CPUCTL/HWCFG

@@ -186,15 +186,16 @@
   (emit-w32 #x04 1)                ; SYNCPT_SOFT_RESET
   (emit-r32 2 #x04)                ; x2 = SYNCPT_SOFT_RESET (0)
   (emit-run-a64)
-  (soc-advance sys.nx.soc::+frame-us+)
   (sys.nx.soc::soc-irqs)
-  (check "CCPLEX A57 DC W1C clears IRQ, VSYNC ticks syncpt 5, SOFT_RESET drops syncpt 6"
+  (check "CCPLEX A57 DC W1C clears GIC SPI 73 and LIC bank 2 bit 9"
          (list (aref (isa.a64:a64-x (aref *ccplex* 0)) 2)
                (ldb (byte 1 9) (r32 +gicd-ispendr3+))
-               (ldb (byte 1 9) (aref sys.nx.soc::*lic-isr* 2))
-               (syncpt 5)
-               (syncpt 6))
-         '(0 0 0 1 0)))
+               (ldb (byte 1 9) (aref sys.nx.soc::*lic-isr* 2)))
+         '(0 0 0))
+  (soc-advance sys.nx.soc::+frame-us+)
+  (check "CCPLEX A57 DC VSYNC ticks syncpt 5 and SOFT_RESET drops syncpt 6"
+         (list (syncpt 5) (syncpt 6))
+         '(1 0)))
 
 (defun test-ccplex-vic-nvdec-falcon ()
   (reset-for-a64)

@@ -360,8 +360,8 @@
             (check "EL3 SMC handler returned to EL1 and recorded SMC result via aliased VA"
                    (list (a64-el c) (ldb (byte 6 26) (aref (a64-x c) 14))
                          (aref (a64-x c) 0) (r32 (+ +pkg2-out+ 4)) (a64-exc c))
-                   '(1 #x17 #x534D4342 #x534D4342 0)))))
-  (check "no unmapped SoC accesses" *soc-unmapped* 0))
+                   '(1 #x17 #x534D4342 #x534D4342 0))))))
+  (check "no unmapped SoC accesses" *soc-unmapped* 0)))
 
 (test-pkg1-pkg2-boot-chain)
 (format t "nx_ccplex_pkg1_pkg2_boot: all passed~%")
