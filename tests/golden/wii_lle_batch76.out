@@ -1,0 +1,5 @@
+ap0-svc: sr00 00000000 sr10 5A5AA5A5 sr10w 5A5AA5A5 sr11 00000000
+ubank: svsp 10038000 svlr DEAD1234 sp_s 10039000 lr_s CAFEBABE sp_u 10038100 lr_u BEEF5678
+ap0-usr: sr10 00000000 sr01 5A5AA5A5 sr01uw 5A5AA5A5 sr01sw 5A5AA5A5
+thumb-swi: spsr F0 r0 53 r4 44445555 spu 10038100 sps 10039000 r8 88887777 scnt 4 dcnt 6 dfsr F faults 6 unmapped 0 exc 0
+[exit 0]
