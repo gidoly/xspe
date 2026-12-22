@@ -1,0 +1,9 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok Stage 1 MMU security (TBI0, WXN, PXN, EPD1)
+ok Stage 2 Exception matrix (UDF #0, TSC=1 SMC->EL2, nested BRK #0x205)
+ok Stage 3 SPSel (EL1t/EL1h) and exclusive monitor across SVC+ERET
+ok Stage 4 Hypervisor vIRQ/vFIQ and dual timer CNTP/CNTV
+ok Zero unexpected faults, done, unmapped == 0
+nx_ccplex_horizon_milestone_slice205: all passed
+[exit 0]
