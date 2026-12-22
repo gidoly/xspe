@@ -301,6 +301,9 @@ while masking out W1C status bits (#x080A) and RO EXT (bit 12);
 EXI CR (#x680C/#x6820/#x6834) preserves DMA/RW/TLEN (#x3E) while masking out TSTART (bit 0).
 AI AICR (#x6C00) preserves R/W config/mask bits (#x57) while masking out AIINT (bit 3) and
 SCRESET (bit 5).
+EHCI PORTSC (#x40054-#x40060) preserves non-W1C bits (#xFFFFFFD5) while masking out CSC/PEC/OCC (#x2A);
+OHCI HcRhStatus (#x50050/#x60050) masks out OCIC/DRWE/CRWE (#x80028000);
+OHCI HcRhPortStatus (#x50054/#x50058/#x60054/#x60058) masks out change bits 20:16 (#x001F0000).
 UNVERIFIED against live Hollywood subword bus behavior."
   (declare (type u32 aligned mask shifted))
   (let ((off (logand aligned #xFFFFF)))
@@ -335,6 +338,24 @@ UNVERIFIED against live Hollywood subword bus behavior."
          (declare (type u32 cur))
          (starlet-mmio-write32 aligned
                                (logior (logand (logandc2 cur mask) #xFFFFFFFE)
+                                       shifted))))
+      ((and (>= off #x40054) (<= off #x40060))
+       (let ((cur (starlet-mmio-read32 aligned)))
+         (declare (type u32 cur))
+         (starlet-mmio-write32 aligned
+                               (logior (logand (logandc2 cur mask) #xFFFFFFD5)
+                                       shifted))))
+      ((or (= off #x50050) (= off #x60050))
+       (let ((cur (starlet-mmio-read32 aligned)))
+         (declare (type u32 cur))
+         (starlet-mmio-write32 aligned
+                               (logior (logand (logandc2 cur mask) #x7FFD7FFF)
+                                       shifted))))
+      ((or (= off #x50054) (= off #x50058) (= off #x60054) (= off #x60058))
+       (let ((cur (starlet-mmio-read32 aligned)))
+         (declare (type u32 cur))
+         (starlet-mmio-write32 aligned
+                               (logior (logand (logandc2 cur mask) #xFFE0FFFF)
                                        shifted))))
       ((= off #x6000)
        (let ((cur (starlet-mmio-read32 aligned)))
