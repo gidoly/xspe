@@ -1,0 +1,17 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke CCPLEX Core 0, and halted
+ok All 4 cores booted EL3 -> EL2 -> EL1h -> EL0t and returned via SVC #0x7F
+ok Pillar 1 (I2C2/3/4/6): bus clear, NOACK + GIC SPI 92 IRQ/clear, IRQ set/W1C, cfgload
+ok Pillar 2 (SPI2/3/4 + UART-B/C/D): PIO + GIC SPI 83 IRQ/clear, SPR/LSR/loopback
+ok Pillar 3 (SDMMC2/3 + FLOW_CTLR + AHB/SB): caps, cal, flow, reset vec, ahb
+ok Pillar 4 (GPIO2/4/8 + TMR/WDT0/RTC): multi-bank GPIO, live TMR, WDT0, RTC + GIC SPI 2
+ok PMC_SCRATCH3/4 completion marker, zero unexpected faults, and no unmapped SoC
+nx_coldboot_smp4_soc_multibus_i2c_spi_uart_sdmmc_slice244: all passed
+[exit 0]
