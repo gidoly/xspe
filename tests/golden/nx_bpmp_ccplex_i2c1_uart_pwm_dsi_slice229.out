@@ -1,0 +1,11 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok BPMP and CCPLEX executed live code and BPMP halted
+ok I2C1 MAX17050 RepSOC/VCELL and BQ24193 cross-processor R/W verified
+ok UART-A divisor latch, SPR handoff, and LSR verified
+ok PWM CSR_0..2 cross-processor configuration verified
+ok DSI JDI LAM062M109A panel ID DCS 04h reply verified
+ok MSELECT CONFIG_0, IRAM mailbox magic, and PMC_SCRATCH3/4 verified
+ok no unmapped SoC accesses
+nx_bpmp_ccplex_i2c1_uart_pwm_dsi_slice229: all passed
+[exit 0]
