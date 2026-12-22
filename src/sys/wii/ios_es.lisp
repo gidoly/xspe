@@ -171,8 +171,8 @@
                +ipc-einval+))
           ((= ioctl #x08)               ; ES_LAUNCHTITLE (UNVERIFIED)
            (if (and (> in-cnt 0)
-                    (/= (ipc-vec-ptr vec-pa 0) 0)
-                    (>= (ipc-vec-len vec-pa 0) 8))
+                    (>= (ipc-vec-len vec-pa 0) 8)
+                    (ipc-range-ok (ipc-vec-ptr vec-pa 0) 8))
                (let ((in0-pa (ipc-vec-ptr vec-pa 0)))
                  (declare (type u32 in0-pa))
                  (setq *es-title-id-hi* (gc-read32 in0-pa)
@@ -360,7 +360,7 @@
           ((= ioctl #x1F)               ; ES_DIVERIFY (UNVERIFIED)
            0)
           ((= ioctl #x20)               ; ES_GETTITLEID
-           (if (and (> out-cnt 0) (/= out0-pa 0) (>= out0-len 8))
+           (if (and (> out-cnt 0) (>= out0-len 8) (ipc-range-ok out0-pa 8))
                (progn
                  (ios-es-sync-disc-title)
                  (gc-write32 out0-pa (if (= *wii-part-open* 1) *wii-title-id-hi* *es-title-id-hi*))
