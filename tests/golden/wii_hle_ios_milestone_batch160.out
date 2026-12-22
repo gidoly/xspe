@@ -1,0 +1,18 @@
+fs: s0 0/4159/1/20/12 cf 0 wr 100 s1 0/4158/2/19/13 vc 0/0/A5 FFFFFF96/FFFFFF9B
+es-tmd: def 0/1/00000000 add 0/0 inst 0/1/000000AA miss FFFFFFFA/FFFFFFFA
+es-shared: init 0/0/0 reg 0/1/0 list 0/2/A0/B0 chk 1/0/FFFFFC07
+es-id: dv 0/FFFFFC07/0/00010001-524D4345 su FFFFFC07/0/00010000-53554944
+di: sp 1/FFFFFC07/1 dv 1/1 mr 1/FFFFFC07/6 ab 1/FFFFFC07/1/10 as 1/FFFFFC07/0 st 1/1 rst 1/0/0/0/0
+net-so: fd 0 def 00008000/00008000/1 set 1/1/00010000/1 err 0 acc FFFFFFCD/FFFFFFE4/FFFFFFF8 sopt 0/FFFFFFE4 cl 0 bad FFFFFFF8
+ssl: new 0/1 dv 0/0/1 bad 0/FFFFFFFB ver 0/0 tm 0/0 sd 0/0/0
+kd: st 0/1/0/1 sock 0/1/0/1 mode 3/5/7 sd 0/0/0
+ncd: wr 0 wc1 0/A55A1234 wc2 0/0/A55A1234 ls1 0/0 ls2 0/0/0 tif 0/0 cs 0/0
+wd: ss 0 gsr 0/0 bcn 0/0 rl 0/0/3 ch 0/0/6/FFFFFC07 mac 0/0017AB..02 stp 0/0/0
+sdio: rmc FFFFFFFE/FFFFFC07 wmc FFFFFFFE/FFFFFC07 cfg FFFFFFFE/FFFFFC07 mid FFFFFFFE/FFFFFC07
+stm: gm0 0/0 sm 0/0 gm1 0/2 bad FFFFFC07/FFFFFC07
+usbv5-ven: io FFFFFFFA/0/1/0/0/0/1 iv FFFFFFFA/0/1/0/3/0/1/0/0/0/2/0/0 sd 0/0/0
+usbv5-hid: att 0/1/0 alt 0/2/0 sus 0/1/0 sd 0/0/0/0
+oh0: ps 0/00000103/00000103 cfg 0/2 sus 0/1/0/0 can 0/1
+bt: ic 1 rd 9/0/000B/0 lp 000F cat 2211 pt 3412 sc 1 cod 040506 nm 87/88/0 vs 0060 iac 1/338B9E rst 2000
+milestone-b160-done: devices 14 unknown 0 unmapped 0
+[exit 0]
