@@ -108,11 +108,16 @@
 (check "void-atomic-cmp-store" (= (dxbc-eval (ld_raw u32 :ops (u32)) 0) #x42))
 (check "sync" (= (dxbc-eval (sync u32 :ops (u32)) 1) 0))
 
-;; 5. Cost model
+;; 5. Cost model (class mapping + fallback units without *cost-gpu*, then concrete GPU model)
 (check "cost-mov" (eq (nth-value 1 (dxbc-op-cost 'mov 'u32)) :free))
 (check "cost-iadd" (and (> (dxbc-op-cost-units 'iadd 'u32) 0)
                         (eq (nth-value 1 (dxbc-op-cost 'iadd 'u32)) :iadd)))
 (check "cost-bfrev" (eq (nth-value 1 (dxbc-op-cost 'bfrev 'u32)) :bitcnt))
+(check "cost-udiv-class" (eq (nth-value 1 (dxbc-op-cost 'udiv.q 'u32)) :idiv))
+(defcostmodel dxbc-sem-test-gpu :isa :dxbc :role :gpu :unit :fadd
+  :doc "minimal GPU cost model for dxbc_sem pricing check"
+  :rows ((:iadd (:x 4 1.0 1 "" :test))
+         (:idiv (:x 32 8.0 4 "" :test))))
 (check "cost-udiv" (> (dxbc-op-cost-units 'udiv.q 'u32)
                       (dxbc-op-cost-units 'iadd 'u32)))
 

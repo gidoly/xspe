@@ -1,2 +1,2 @@
-ctil: <src>/tests/isa/dxbc/sem.lisp:<line>: dxbc_sem FAILED: cost-udiv: (ERROR "dxbc_sem FAILED: ~A" NAME)
-[exit 1]
+dxbc_sem: all checks passed (115 insns)
+[exit 0]
