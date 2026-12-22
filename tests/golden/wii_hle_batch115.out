@@ -1,0 +1,9 @@
+ipc-irq: cnt 12 last-msg 00004100 last-pi 00014000 end-pi 00010000 pend 0
+fs-setup: fd 0 mkdir 0 mkfile 0 file-fd 1
+fs-rw: wr 16 seek 0 rd 16 data CAFEBABE 11223344 55667788 99AABBCC
+fs-stats: res 0 size 16 pos 16 fclose 0
+fs-del: res 0 reopen FFFFFF96 fsclose 0
+mem-sync: m1 B115D00E m2 12/0/0/0/1/16/0/16/0/0/0/FFFFFF96/0/B115D00E
+unmapped: 0 io-unknown: 0
+hle-batch115: done
+[exit 0]
