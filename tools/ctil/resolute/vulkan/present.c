@@ -316,8 +316,7 @@ static struct {
 	uint32_t hash_head, hash_n;
 	VkDescriptorSetLayout tex_layout;
 	int push_descriptor, custom_border, local_read, depth_clip, color_write, fma;
-	int provoking_vertex, robust_buf2, robust_img2, null_desc;
-	int index_uint8, list_restart, patch_list_restart;
+	int provoking_vertex, list_restart, patch_list_restart;
 	int tex_bc, tex_astc_ldr, tex_etc2; /* compressed texture features enabled on P.dev */
 	int int64;                        /* shaderInt64 on: 64-bit integers in the rasterizers' shaders */
 	int float64;                      /* shaderFloat64 on: 64-bit floats in them (the GS's HLE depth) */
@@ -325,7 +324,7 @@ static struct {
 	   tex_pool[slot], which frame_begin empties once that slot's fence completes */
 	VkDescriptorPool tex_pool[FRAMES_IN_FLIGHT];
 	/* what the device takes (host_vk_on): the keys turned off, the extensions it was made with */
-	uint32_t off[64], noff, ext_on[48], next_on;
+	uint32_t off[64], noff, ext_on[32], next_on;
 	uint32_t no_format;     /* render targets asked for with format 0 */
 	VkBuffer up_buf[UPLOAD_CHUNKS];
 	VkDeviceMemory up_mem[UPLOAD_CHUNKS];
@@ -1336,7 +1335,7 @@ static void vk_bans_apply(void)
 static int want_extension(VkExtensionProperties *ext, uint32_t n, const char *name, const char **names,
 	uint32_t *next)
 {
-	if (!has_extension(ext, n, name) || key_off(name) || P.next_on >= 48)
+	if (!has_extension(ext, n, name) || key_off(name) || P.next_on >= 32)
 		return 0;
 	names[(*next)++] = name;
 	P.ext_on[P.next_on++] = key_hash(name);
@@ -1350,7 +1349,6 @@ static const char *const known_extensions[] = {
 	"VK_KHR_line_rasterization", "VK_EXT_line_rasterization", "VK_KHR_swapchain", "VK_KHR_push_descriptor",
 	"VK_EXT_custom_border_color", "VK_EXT_depth_clip_control", "VK_EXT_depth_range_unrestricted",
 	"VK_KHR_dynamic_rendering_local_read", "VK_KHR_shader_fma",
-	"VK_EXT_robustness2", "VK_KHR_index_type_uint8", "VK_EXT_index_type_uint8",
 	"VK_EXT_primitive_topology_list_restart",
 };
 
@@ -1563,7 +1561,7 @@ static int make_device(void)
 	uint32_t nq = 16, i, next = 0;
 	VkExtensionProperties ext[512];
 	uint32_t next_n = 512;
-	const char *names[48];
+	const char *names[32];
 	float prio = 1.0f;
 	VkDeviceQueueCreateInfo qi;
 	VkDeviceCreateInfo di;
@@ -1574,14 +1572,6 @@ static int make_device(void)
 	VkPhysicalDeviceCustomBorderColorFeaturesEXT cb;
 #if defined(VK_EXT_provoking_vertex)
 	VkPhysicalDeviceProvokingVertexFeaturesEXT pv_f, has_pv;
-#endif
-#if defined(VK_EXT_robustness_2)
-	VkPhysicalDeviceRobustness2FeaturesEXT r2_f, has_r2;
-#endif
-#if defined(VK_KHR_index_type_uint8)
-	VkPhysicalDeviceIndexTypeUint8FeaturesKHR idx8_f, has_idx8;
-#elif defined(VK_EXT_index_type_uint8)
-	VkPhysicalDeviceIndexTypeUint8FeaturesEXT idx8_f, has_idx8;
 #endif
 #if defined(VK_EXT_primitive_topology_list_restart)
 	VkPhysicalDevicePrimitiveTopologyListRestartFeaturesEXT lr_f, has_lr;
@@ -1685,30 +1675,6 @@ static int make_device(void)
 		qf2.pNext = &has_pv;
 	}
 #endif
-#if defined(VK_EXT_robustness_2)
-	memset(&has_r2, 0, sizeof has_r2);
-	has_r2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT;
-	if (has_extension(ext, next_n, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME)) {
-		has_r2.pNext = qf2.pNext;
-		qf2.pNext = &has_r2;
-	}
-#endif
-#if defined(VK_KHR_index_type_uint8)
-	memset(&has_idx8, 0, sizeof has_idx8);
-	has_idx8.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_INDEX_TYPE_UINT8_FEATURES_KHR;
-	if (has_extension(ext, next_n, VK_KHR_INDEX_TYPE_UINT8_EXTENSION_NAME) ||
-	    has_extension(ext, next_n, "VK_EXT_index_type_uint8")) {
-		has_idx8.pNext = qf2.pNext;
-		qf2.pNext = &has_idx8;
-	}
-#elif defined(VK_EXT_index_type_uint8)
-	memset(&has_idx8, 0, sizeof has_idx8);
-	has_idx8.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_INDEX_TYPE_UINT8_FEATURES_EXT;
-	if (has_extension(ext, next_n, VK_EXT_INDEX_TYPE_UINT8_EXTENSION_NAME)) {
-		has_idx8.pNext = qf2.pNext;
-		qf2.pNext = &has_idx8;
-	}
-#endif
 #if defined(VK_EXT_primitive_topology_list_restart)
 	memset(&has_lr, 0, sizeof has_lr);
 	has_lr.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRIMITIVE_TOPOLOGY_LIST_RESTART_FEATURES_EXT;
@@ -1728,28 +1694,14 @@ static int make_device(void)
 #else
 	want_extension(ext, next_n, "VK_EXT_provoking_vertex", names, &next);
 #endif
-	P.robust_buf2 = 0;
-	P.robust_img2 = 0;
-	P.null_desc = 0;
-#if defined(VK_EXT_robustness_2)
-	if ((has_r2.robustBufferAccess2 || has_r2.robustImageAccess2 || has_r2.nullDescriptor) &&
-	    want_extension(ext, next_n, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME, names, &next)) {
-		P.robust_buf2 = has_r2.robustBufferAccess2 == VK_TRUE;
-		P.robust_img2 = has_r2.robustImageAccess2 == VK_TRUE;
-		P.null_desc = has_r2.nullDescriptor == VK_TRUE;
+	if (!P.provoking_vertex) {
+		static int warned_pv;
+		if (!warned_pv) {
+			warned_pv = 1;
+			fprintf(stderr, "present: VK_EXT_provoking_vertex (provokingVertexLast) is missing; "
+				"src/isa/vk/emit.lisp chains VkPipelineRasterizationProvokingVertexStateCreateInfoEXT unconditionally\n");
+		}
 	}
-#endif
-	P.index_uint8 = 0;
-#if defined(VK_KHR_index_type_uint8)
-	if (has_idx8.indexTypeUint8 &&
-	    (want_extension(ext, next_n, VK_KHR_INDEX_TYPE_UINT8_EXTENSION_NAME, names, &next) ||
-	     want_extension(ext, next_n, "VK_EXT_index_type_uint8", names, &next)))
-		P.index_uint8 = 1;
-#elif defined(VK_EXT_index_type_uint8)
-	if (has_idx8.indexTypeUint8 &&
-	    want_extension(ext, next_n, VK_EXT_INDEX_TYPE_UINT8_EXTENSION_NAME, names, &next))
-		P.index_uint8 = 1;
-#endif
 	P.list_restart = 0;
 	P.patch_list_restart = 0;
 #if defined(VK_EXT_primitive_topology_list_restart)
@@ -1943,34 +1895,6 @@ static int make_device(void)
 		pv_f.provokingVertexLast = VK_TRUE;
 		pv_f.pNext = f2.pNext;
 		f2.pNext = &pv_f;
-	}
-#endif
-#if defined(VK_EXT_robustness_2)
-	if (P.robust_buf2 || P.robust_img2 || P.null_desc) {
-		memset(&r2_f, 0, sizeof r2_f);
-		r2_f.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT;
-		r2_f.robustBufferAccess2 = P.robust_buf2 ? VK_TRUE : VK_FALSE;
-		r2_f.robustImageAccess2 = P.robust_img2 ? VK_TRUE : VK_FALSE;
-		r2_f.nullDescriptor = P.null_desc ? VK_TRUE : VK_FALSE;
-		r2_f.pNext = f2.pNext;
-		f2.pNext = &r2_f;
-	}
-#endif
-#if defined(VK_KHR_index_type_uint8)
-	if (P.index_uint8) {
-		memset(&idx8_f, 0, sizeof idx8_f);
-		idx8_f.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_INDEX_TYPE_UINT8_FEATURES_KHR;
-		idx8_f.indexTypeUint8 = VK_TRUE;
-		idx8_f.pNext = f2.pNext;
-		f2.pNext = &idx8_f;
-	}
-#elif defined(VK_EXT_index_type_uint8)
-	if (P.index_uint8) {
-		memset(&idx8_f, 0, sizeof idx8_f);
-		idx8_f.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_INDEX_TYPE_UINT8_FEATURES_EXT;
-		idx8_f.indexTypeUint8 = VK_TRUE;
-		idx8_f.pNext = f2.pNext;
-		f2.pNext = &idx8_f;
 	}
 #endif
 #if defined(VK_EXT_primitive_topology_list_restart)
@@ -3052,35 +2976,6 @@ uint32_t CTIL_N(host_vkp_host_image_copy)(void)
 uint32_t CTIL_N(host_vkp_astc_ldr)(void)
 {
 	return P.open ? (uint32_t)P.tex_astc_ldr : 0u;
-}
-
-/* Cross-backend robustness capability mask matching host_dx12_robustness_caps:
-   bit 0 = robustBufferAccess2, bit 1 = robustImageAccess2, bit 2 = nullDescriptor */
-uint32_t CTIL_N(host_vkp_robustness2_caps)(void)
-{
-	if (!P.open)
-		return 0u;
-	return (P.robust_buf2 ? 1u : 0u) | (P.robust_img2 ? 2u : 0u) | (P.null_desc ? 4u : 0u);
-}
-
-/* 1 when VK_EXT_provoking_vertex with provokingVertexLast is enabled and chained */
-uint32_t CTIL_N(host_vkp_provoking_vertex_last)(void)
-{
-	return P.open ? (uint32_t)P.provoking_vertex : 0u;
-}
-
-/* 1 when VK_KHR_index_type_uint8 or VK_EXT_index_type_uint8 is enabled */
-uint32_t CTIL_N(host_vkp_index_uint8)(void)
-{
-	return P.open ? (uint32_t)P.index_uint8 : 0u;
-}
-
-/* Primitive topology list-restart mask: bit 0 = list restart, bit 1 = patch list restart */
-uint32_t CTIL_N(host_vkp_list_restart)(void)
-{
-	if (!P.open)
-		return 0u;
-	return (P.list_restart ? 1u : 0u) | (P.patch_list_restart ? 2u : 0u);
 }
 
 /* minImportedHostPointerAlignment in bytes when VK_EXT_external_memory_host is active, else 0 */

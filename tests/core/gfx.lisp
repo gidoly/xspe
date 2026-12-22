@@ -270,13 +270,3 @@
                (= (texfmt-rgb565-to-abgr1555 (texfmt-pack-rgb565 31 0 0) 0) #x001F)
                (= (texfmt-555-to-rgb24 31 0 0) #xFF0000))
     (error "core_gfx: texfmt pack check failed")))
-
-;; 12. cross-backend robustness and list-restart capability contract
-(unless (and (gfx-robust-parity-p +gfx-rob-all+)
-             (not (gfx-robust-parity-p (logior +gfx-rob-buf+ +gfx-rob-img+)))
-             (not (gfx-robust-parity-p 0))
-             (gfx-list-restart-native-p +gfx-ext-list-restart+)
-             (not (gfx-list-restart-native-p +gfx-ext-list-restart+ t))
-             (gfx-list-restart-native-p +gfx-ext-patch-list-restart+ t)
-             (not (gfx-list-restart-native-p 0)))
-  (error "core_gfx: cross-backend extension capability contract check failed"))

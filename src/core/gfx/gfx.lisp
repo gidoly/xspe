@@ -1872,30 +1872,3 @@ Returns the number of packed items."
        (> size 0)
        (= (logand addr (1- align)) 0)
        (= (logand size (1- align)) 0)))
-
-;; Cross-backend robustness and raster/index extension capability contract.
-;; Bit values match host_vkp_robustness2_caps / host_dx12_robustness_caps and
-;; the corresponding Vulkan / DX12 capability queries.
-(defconstant +gfx-rob-buf+ 1
-  "Robustness bit: out-of-bounds buffer reads return 0 and writes are dropped.")
-(defconstant +gfx-rob-img+ 2
-  "Robustness bit: out-of-bounds image reads return 0 and writes are dropped.")
-(defconstant +gfx-rob-null-desc+ 4
-  "Robustness bit: null descriptors are legal and behave as zero/drop.")
-(defconstant +gfx-rob-all+ 7
-  "Combined mask of all robustness2 / native DX12 null-descriptor guarantees.")
-
-(defconstant +gfx-ext-list-restart+ 1
-  "List-restart bit: primitive restart supported on list topologies.")
-(defconstant +gfx-ext-patch-list-restart+ 2
-  "List-restart bit: primitive restart supported on patch-list topologies.")
-
-(defun gfx-robust-parity-p (mask)
-  "Non-NIL when MASK satisfies full cross-backend robustness parity (OOB buffer, OOB image, null descriptor)."
-  (declare (type (unsigned-byte 32) mask))
-  (= (logand mask +gfx-rob-all+) +gfx-rob-all+))
-
-(defun gfx-list-restart-native-p (mask &optional patch-p)
-  "Non-NIL when MASK supports native primitive restart for list (or patch-list when PATCH-P) topologies."
-  (declare (type (unsigned-byte 32) mask))
-  (not (= (logand mask (if patch-p +gfx-ext-patch-list-restart+ +gfx-ext-list-restart+)) 0)))

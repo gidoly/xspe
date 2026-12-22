@@ -84,32 +84,6 @@ uint32_t CTIL_N(host_dx12_is_cc_uma)(void)
 	return g_is_cc_uma;
 }
 
-/* Cross-backend robustness capability mask matching host_vkp_robustness2_caps:
-   D3D12 natively guarantees OOB buffer zero/drop (bit 0), OOB image zero/drop (bit 1),
-   and null-descriptor zero/drop (bit 2) on every live device. */
-uint32_t CTIL_N(host_dx12_robustness_caps)(void)
-{
-	return CTIL_N(dx12_device) ? 7u : 0u;
-}
-
-/* D3D12 uses first-vertex provoking vertex unconditionally. */
-uint32_t CTIL_N(host_dx12_provoking_vertex_last)(void)
-{
-	return 0u;
-}
-
-/* D3D12 IASetIndexBuffer accepts R16_UINT / R32_UINT only (callers widen uint8 indices). */
-uint32_t CTIL_N(host_dx12_index_uint8)(void)
-{
-	return 0u;
-}
-
-/* D3D12 IBStripCutValue applies only to strip topologies, not list topologies. */
-uint32_t CTIL_N(host_dx12_list_restart)(void)
-{
-	return 0u;
-}
-
 static ID3D12DescriptorHeap *g_null_rtv_heap = NULL;
 static ID3D12Device *g_null_rtv_dev = NULL;
 static D3D12_CPU_DESCRIPTOR_HANDLE g_null_rtv_cpu = { 0 };

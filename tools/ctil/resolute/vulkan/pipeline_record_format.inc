@@ -573,6 +573,10 @@ static const RecDesc d_features[] = {
 #ifdef VK_EXT_provoking_vertex
 	FEAT(PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT, VkPhysicalDeviceProvokingVertexFeaturesEXT),
 #endif
+#ifdef VK_EXT_primitive_topology_list_restart
+	FEAT(PHYSICAL_DEVICE_PRIMITIVE_TOPOLOGY_LIST_RESTART_FEATURES_EXT,
+		VkPhysicalDevicePrimitiveTopologyListRestartFeaturesEXT),
+#endif
 #ifdef VK_EXT_extended_dynamic_state
 	FEAT(PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT, VkPhysicalDeviceExtendedDynamicStateFeaturesEXT),
 #endif
