@@ -154,6 +154,8 @@
     (check-eq 24 (lle-read32 0 #x1FF80100) p0)
     (check-eq 25 (lle-read32 0 #x1FF8010C) p3)
     (check-eq 26 (lle-read32 1 #x08000000) #x50524F39)
+    ;; Zero unmapped MMIO accesses prior to Boot9/Boot11 lockout verification
+    (check-eq 31 (if (= *lle-unmapped* u0) 1 0) 1)
     ;; Lock out Boot9 upper 32 KiB + OTP (SYSPROT9 = 3) and Boot11 upper 32 KiB (SYSPROT11 = 1)
     (lle-write16 1 #x10000000 #x0103)
     (check-eq 27 (lle-read16 1 #x10000000) #x0103)
@@ -162,7 +164,8 @@
     ;; Sticky-1: clearing write has no effect
     (lle-write16 1 #x10000000 #x0000)
     (check-eq 30 (lle-read16 1 #x10000000) #x0103)
-    (check-eq 31 (if (= *lle-unmapped* u0) 1 0) 1))
+    ;; Exactly the 2 intentional locked-out Boot9/Boot11 reads (checks 28, 29) increment *lle-unmapped*
+    (check-eq 32 (if (= (- *lle-unmapped* u0) 2) 1 0) 1))
   nil)
 
 (defun test-boot11-pxi-sync-and-mpcore-init ()
@@ -178,9 +181,9 @@
     (lle-write32 1 #x10001000 (ash 1 12))
     (lle-write32 0 #x10163000 #x80000000)
     (lle-write32 1 #x10008000 #x80000000)
-    ;; Boot9 sends boot sync byte #x5A + IRQ bit 29 to Boot11
+    ;; Boot9 sends boot sync byte #x5A + IRQ bit 29 to Boot11 (preserving byte 1)
     (lle-write8 1 #x10008001 #x5A)
-    (lle-write32 1 #x10008000 #xA0000000)
+    (lle-write32 1 #x10008000 #xA0005A00)
     (check-eq 40 (lle-read8 0 #x10163000) #x5A)
     (check-eq 41 (arm-irq-line *arm11-0*) 1)
     (let ((iar (lle-read32 0 #x17E0010C)))
@@ -188,9 +191,9 @@
       (check-eq 42 iar #x50)
       (lle-write32 0 #x17E00110 iar))
     (check-eq 43 (arm-irq-line *arm11-0*) 0)
-    ;; Boot11 echoes #xA5 + IRQ bit 30 back to Boot9
+    ;; Boot11 echoes #xA5 + IRQ bit 30 back to Boot9 (preserving byte 1)
     (lle-write8 0 #x10163001 #xA5)
-    (lle-write32 0 #x10163000 #xC0000000)
+    (lle-write32 0 #x10163000 #xC000A500)
     (check-eq 44 (lle-read8 1 #x10008000) #xA5)
     (check-eq 45 (logand (lle-read32 1 #x10001004) (ash 1 12)) (ash 1 12))
     (check-eq 46 (arm-irq-line *arm9*) 1)
