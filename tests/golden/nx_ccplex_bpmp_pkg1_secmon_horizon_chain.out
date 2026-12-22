@@ -1,0 +1,17 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok BPMP verified FUSE_SKU_INFO and sticky-locked PMC_SCRATCH0
+ok BPMP SE Package2 encrypt/decrypt/SHA-256 reported OP_DONE
+ok decrypted Package2 in DRAM #x80090000 matches plaintext
+ok BPMP IRAM handoff SHA-256 matches FIPS 180-4 reference
+ok SecMon EL3 verified handoff, Package2 magic, and locked slot 10
+ok exception transitions EL3 -> EL1h -> EL0t with TPIDRRO_EL0
+ok EL0 -> EL1 SVC -> EL3 SMC counts (3 SVCs: cfg=1, rng=1, aes=1)
+ok SVC #1 -> SMC #xC3000001 returned FUSE_SKU_INFO #x83
+ok SVC #2 -> SMC #xC3000006 returned non-zero SE RNG bytes
+ok SVC #3 -> SMC #xC3000008 decrypted Package2 block 0 via locked slot 10
+ok Horizon EL0 and BPMP both reached completion markers
+ok zero unexpected EL3/EL1 faults
+ok no unmapped SoC accesses
+nx_ccplex_bpmp_pkg1_secmon_horizon_chain: all passed
+[exit 0]
