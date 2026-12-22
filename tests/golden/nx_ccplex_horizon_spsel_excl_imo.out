@@ -1,0 +1,8 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok Part 1 SPSel EL1t +0x000 (SP_EL0, SPSR=4) vs EL1h +0x200 (SP_EL1, SPSR=5)
+ok Part 2 HCR_EL2.IMO=1 physical IRQ CNTV PPI 27 -> EL2 +0x480 despite PSTATE.I=1
+ok Part 3 Exclusive monitor: LDAXR->STLXR succeeds (0), across SVC+ERET fails (1)
+ok Zero unexpected faults, done, unmapped == 0
+nx_ccplex_horizon_spsel_excl_imo: all passed
+[exit 0]
