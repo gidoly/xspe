@@ -266,5 +266,10 @@
 (w (h 1 0 #x810 1) 0 (h 1 0 #x811 1) #x200 (h 1 0 #x5F4 1) 1 (h 1 0 #x5F5 1) #x5FFF (h 1 0 #x485 1) (ash 3 16))
 (run)
 
+;;;   branch 5: SET_TIR (#x3ED = 1) with guest sample mask 1 (#x3EF..#x3F2) derives sample-mask #xFFFFFFFF
+(setq *state* t)
+(w (h 1 0 #x3ED 1) 1 (h 1 0 #x3EF 4) 1 1 1 1 (h 1 0 #x485 1) (ash 3 16))
+(run)
+
 (format t "draws ~D clears ~D render-off ~D odd ~D undrawn ~D unrun ~D~%" *mx-draws* *mx-clears* *mx-render-off*
         *mx-odd-values* *mx-undrawn* *mx-unrun*)

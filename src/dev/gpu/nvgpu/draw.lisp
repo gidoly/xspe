@@ -608,7 +608,8 @@
           (gs depth-bias clamp) (mx-f32 (reg-3d ch set-depth-bias-clamp))
           (gs multisample samples) (mx-samples (mxf :3d set-anti-alias samples (reg-3d ch set-anti-alias)))
           ;; Under SET_TIR / SET_MULTISAMPLE_RASTER_ENABLE (0x3ED), the sample mask covers raster samples
-          ;; apart from the target's; keep all target samples enabled so coverage draws keep their pixels.
+          ;; apart from the target's; forcing all-ones here is an approximation that overrides the guest's
+          ;; own sample mask so coverage draws keep their pixels.
           (gs multisample sample-mask) (if (or (= mask #xFFFF) tir-on) #xFFFFFFFF mask)
           (gs multisample alpha-to-coverage) (mxf :3d set-anti-alias-alpha-control alpha-to-coverage aa)
           (gs multisample alpha-to-one) (mxf :3d set-anti-alias-alpha-control alpha-to-one aa)))

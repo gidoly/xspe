@@ -31,20 +31,15 @@
                   (,hi-var (fmod :f32 (fcvt :f32 :f16 :rne (if (>= ,s 2) ,h (half-at ,b 1))) ,abs-p ,neg-p)))
              ,@body)))))
 
-;; Match SM53 half-pack-f32: a NaN packed to F16 becomes +0 so half-precision Inf-Inf cannot spread black blocks.
-(defmacro half-pack-f32-rne (v)
-  (let ((x (gensym "X")))
-    `(let ((,x ,v)) (if (fnan-p :f32 ,x) 0 (canon :f16 (fcvt :f16 :f32 :rne ,x))))))
-
 (defmacro half-nminmax-f32 (min-p a b)
   (let ((x (gensym "A")) (y (gensym "B")))
     `(let ((,x ,a) (,y ,b))
-       (half-pack-f32-rne
-        (cond ((and (fnan-p :f32 ,x) (fnan-p :f32 ,y)) 0)
-              ((fnan-p :f32 ,x) ,y)
-              ((fnan-p :f32 ,y) ,x)
-              ((= ,min-p 1) (fmin :f32 ,x ,y))
-              (t (fmax :f32 ,x ,y)))))))
+       (canon :f16 (fcvt :f16 :f32 :rne
+                         (cond ((and (fnan-p :f32 ,x) (fnan-p :f32 ,y)) #x7FFFFFFF)
+                               ((fnan-p :f32 ,x) ,y)
+                               ((fnan-p :f32 ,y) ,x)
+                               ((= ,min-p 1) (fmin :f32 ,x ,y))
+                               (t (fmax :f32 ,x ,y))))))))
 
 ;;; ---- HFMA2 ([sm86.sail] execute_HFMA2) ----------------------------------------
 
@@ -89,7 +84,7 @@
                         ,s))
             (,sat-v (gpu-sat :f32 ,s-adj ,sat))
             (,rel-v (if (and (= ,relu 1) (= ,holds 1) (= (fle :f32 ,sat-v 0) 1)) 0 ,sat-v)))
-       (half-pack-f32-rne ,rel-v))))
+       (canon :f16 (fcvt :f16 :f32 :rne ,rel-v)))))
 
 ;;; ---- SM89 packed half/bfloat16 & FP8 helpers ---------------------------
 
@@ -499,8 +494,8 @@
               (defsm86-alu hadd2 (:doc "HADD2: packed f16x2 addition (bit 78 emits scalar f32 of low half)")
                 (unpack-half-pair-f32 op-a f74w2 abs-a neg-a a0 a1
                   (unpack-half-pair-f32 op-second f60w2 abs-second neg-second b0 b1
-                    (let ((r0 (half-pack-f32-rne (gpu-sat :f32 (fadd :f32 :rne a0 b0) b77)))
-                          (r1 (half-pack-f32-rne (gpu-sat :f32 (fadd :f32 :rne a1 b1) b77))))
+                    (let ((r0 (canon :f16 (fcvt :f16 :f32 :rne (gpu-sat :f32 (fadd :f32 :rne a0 b0) b77))))
+                          (r1 (canon :f16 (fcvt :f16 :f32 :rne (gpu-sat :f32 (fadd :f32 :rne a1 b1) b77)))))
                       (set-dst uni (if (= b78 1)
                                        (canon :f32 (fcvt :f32 :f16 :rne (bit-field r0 0 16)))
                                        (pack-half2 r0 r1)))))))
@@ -512,8 +507,8 @@
                     (raise :not-described)
                     (unpack-half-pair-f32 op-a f74w2 abs-a neg-a a0 a1
                       (unpack-half-pair-f32 op-second f60w2 abs-second neg-second b0 b1
-                        (let ((r0 (half-pack-f32-rne (gpu-sat :f32 (fmul :f32 :rne a0 b0) b77)))
-                              (r1 (half-pack-f32-rne (gpu-sat :f32 (fmul :f32 :rne a1 b1) b77))))
+                        (let ((r0 (canon :f16 (fcvt :f16 :f32 :rne (gpu-sat :f32 (fmul :f32 :rne a0 b0) b77))))
+                              (r1 (canon :f16 (fcvt :f16 :f32 :rne (gpu-sat :f32 (fmul :f32 :rne a1 b1) b77)))))
                           (set-dst uni (pack-half2 r0 r1)))))))
 
               (defsm86-alu hmnmx2 (:doc "HMNMX2: packed f16x2 min where pred at 87 holds, else max")

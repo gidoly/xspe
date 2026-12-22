@@ -269,7 +269,26 @@
         (declare (ignore gva d mem))
         (t-check "block-texel view RT sized in blocks"
                  (list width-reg lw lh fmt)
-                 (list 16 16 16 (nvn-fmt-color #x2F))))))
+                 (list 16 16 16 (nvn-fmt-color #x2F)))))
+    ;; Block-texel view RT with ASTC 8x5 (#x7E) at mip level 1: non-square 100x34 -> mip1 50x17 -> ceil(50/8)xceil(17/5) = 7x4 blocks.
+    (let ((astc-tex (+ +t-obj-base+ #x3B00))
+          (astc-view (+ +t-obj-base+ #x3C00)))
+      (nvn-zero astc-tex +tex-size+)
+      (nw32 (+ astc-tex +tex-width+) 100)
+      (nw32 (+ astc-tex +tex-height+) 34)
+      (nw32 (+ astc-tex +tex-depth+) 1)
+      (nw32 (+ astc-tex +tex-target+) +nvn-tex-target-2d+)
+      (nw32 (+ astc-tex +tex-format+) #x7E)
+      (nw64 (+ astc-tex +tex-gpu+) #x20000000)
+      (nvn-zero astc-view 16)
+      (nw8 astc-view 5) ; view level + format set
+      (nw8 (+ astc-view 2) 1) ; mip level 1
+      (nw16 (+ astc-view 4) #x2F) ; RGBA32UI (16 bytes/texel)
+      (multiple-value-bind (gva width-reg lw lh d fmt mem) (nvn-rt-view-plane astc-tex astc-view nil)
+        (declare (ignore gva d mem))
+        (t-check "block-texel view RT ASTC 8x5 level 1"
+                 (list width-reg lw lh fmt)
+                 (list 7 7 4 (nvn-fmt-color #x2F))))))
 
   ;; 32 vertex attributes, BGRA8 swap bit, expanded formats, negative count guard, negative viewport clamp
   (let ((va32 (+ +t-obj-base+ #x800)))
