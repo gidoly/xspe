@@ -1454,6 +1454,10 @@
                  ((< o #x400) (tuart-read *uartd* (- o #x300)))
                  (t (tuart-read *uarte* (- o #x400))))))
     (soc-serial)
+    (soc-line 24 36 (dev-irq *uarta*))
+    (soc-line 25 37 (dev-irq *uartb*))
+    (soc-line 26 46 (dev-irq *uartc*))
+    (soc-line 27 90 (dev-irq *uartd*))
     r))
 
 (defun soc-uart-write (o v mask)
@@ -1465,6 +1469,10 @@
         ((< o #x400) (tuart-write *uartd* (- o #x300) v mask))
         (t (tuart-write *uarte* (- o #x400) v mask)))
   (soc-serial)
+  (soc-line 24 36 (dev-irq *uarta*))
+  (soc-line 25 37 (dev-irq *uartb*))
+  (soc-line 26 46 (dev-irq *uartc*))
+  (soc-line 27 90 (dev-irq *uartd*))
   nil)
 
 (defun sb-write (off v mask)

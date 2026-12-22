@@ -1,0 +1,20 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL1 init marker
+ok BT_RST held MSR.CTS clear
+ok BT_RST released MSR.CTS set
+ok last INTID was UART-D SPI 90
+ok total UART-D IRQ count
+ok total H4 RX byte count
+ok HCI Reset event header
+ok HCI Reset opcode/status
+ok Read Version HCI/LMP ver
+ok Read Version Broadcom company
+ok Read Version BCM4356A3 subver
+ok default BD_ADDR OUI
+ok default BD_ADDR low
+ok Write BD_ADDR opcode/status
+ok updated BD_ADDR OUI
+ok updated BD_ADDR low
+ok completion marker
+nx_ccplex_uartd_bt_hci_irq: all passed
