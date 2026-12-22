@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok split TTBR0/TTBR1 distinct PA mappings
+ok EPD0=1 data read fault + ERET retry recovery
+ok EPD0=1 instruction fetch fault + ERET retry recovery
+ok EPD1=1 data write fault + ERET retry isolation
+ok non-canonical low/high VA translation faults
+ok TBI0/TBI1 tagged pointers, fault count, done, unmapped == 0
+nx_ccplex_ttbr1_epd_tbi_split: all passed
+[exit 0]
