@@ -70,12 +70,12 @@
 (declaim (type (simple-array (unsigned-byte 32) (10)) *di-regs*)
          (type (simple-array (unsigned-byte 8) (16)) +wii-common-key+ *wii-title-key*)
          (type (simple-array (unsigned-byte 16) (4608)) *wbfs-wlba*)
-         (type s32 *di-fh*)
+         (type s32 *di-fh* *wbfs-active-slot*)
          (type u64 *di-size* *wii-part-off* *wii-part-data-off* *wii-part-data-size* *wii-part-tmd-off*
                *wbfs-file-size*)
          (type u32 *di-buf* *di-hdr-buf* *di-sec-buf* *di-sec-cache* *di-error*
                *wii-part-tmd-size* *wii-title-id-hi* *wii-title-id-lo* *wbfs-n-blocks*
-               *wbfs-integrity-flags* *wbfs-oob-blocks*)
+               *wbfs-integrity-flags* *wbfs-oob-blocks* *wbfs-disc-count*)
          (type u8 *di-said* *wii-disc-p* *wii-no-crypt* *wii-part-open*
                *wbfs-active* *wbfs-sec-shift*))
 (defparameter +wii-common-key+
@@ -109,6 +109,8 @@
 (defparameter *wbfs-file-size* 0)        ; raw host file size in bytes
 (defparameter *wbfs-integrity-flags* 0)  ; bitmask of +wbfs-err-*+ flags from last open/check
 (defparameter *wbfs-oob-blocks* 0)       ; count of non-zero WLBA entries pointing past EOF
+(defparameter *wbfs-active-slot* -1)     ; active disc_table slot index, or -1
+(defparameter *wbfs-disc-count* 0)       ; count of non-zero slots in disc_table
 (defparameter *wbfs-wlba* (make-array +wbfs-max-blocks+ :element-type '(unsigned-byte 16) :initial-element 0))
 
 (defun wii-disc-reset ()
@@ -118,6 +120,7 @@
         *wii-part-off* 0 *wii-part-data-off* 0 *wii-part-data-size* 0
         *wii-part-tmd-off* 0 *wii-part-tmd-size* 0
         *wii-title-id-hi* 0 *wii-title-id-lo* 0
+        *wbfs-active-slot* -1 *wbfs-disc-count* 0
         *wbfs-active* 0 *wbfs-sec-shift* 0 *wbfs-n-blocks* 0 *wbfs-file-size* 0
         *wbfs-integrity-flags* 0 *wbfs-oob-blocks* 0)
   (dotimes (i 16) (setf (aref *wii-title-key* i) 0))
@@ -249,7 +252,8 @@
   "validate a WBFS container header, WLBA map and partition layout; return logical disc size or 0 (UNVERIFIED on live games)"
   (declare (type u32 h) (type u64 size))
   (setq *wbfs-active* 0 *wbfs-sec-shift* 0 *wbfs-n-blocks* 0 *wbfs-file-size* 0
-        *wbfs-integrity-flags* 0 *wbfs-oob-blocks* 0)
+        *wbfs-integrity-flags* 0 *wbfs-oob-blocks* 0
+        *wbfs-active-slot* -1 *wbfs-disc-count* 0)
   (when (= *di-hdr-buf* 0) (setq *di-hdr-buf* (stage-alloc #x440)))
   (when (= *di-sec-buf* 0) (setq *di-sec-buf* (stage-alloc #x8100)))
   (when (or (< size #x200) (/= (host-file-read h 0 *di-hdr-buf* #x200) #x200))
@@ -275,16 +279,20 @@
            (wbfs-sz (ash (the u64 1) wbfs-shift))
            (expected-size (ash (the u64 hd-sectors) hd-shift))
            (scan-max (min (- hd-sz 12) 500))
-           (slot -1))
-      (declare (type u32 hd-sz scan-max) (type u64 wbfs-sz expected-size) (type s32 slot))
+           (slot -1)
+           (disc-count 0))
+      (declare (type u32 hd-sz scan-max disc-count) (type u64 wbfs-sz expected-size) (type s32 slot))
       (when (or (= hd-sectors 0) (< size expected-size))
         (setq flags (logior flags +wbfs-err-truncated+))
         (say 0 "wbfs: truncated image (" (udec size) " bytes, header expects "
              (udec expected-size) " bytes)"))
       (dotimes (i scan-max)
         (when (/= (mem-read 8 (+ *di-hdr-buf* 12 i)) 0)
-          (setq slot i)
-          (return)))
+          (setq disc-count (+ disc-count 1))
+          (when (< slot 0)
+            (setq slot i))))
+      (setq *wbfs-disc-count* disc-count
+            *wbfs-active-slot* slot)
       (when (< slot 0)
         (setq *wbfs-integrity-flags* (logior flags +wbfs-err-slot+))
         (say 0 "wbfs: no active disc slot in disc_table")
@@ -310,7 +318,8 @@
             (say 0 "wbfs: missing Wii disc magic 5D1C9EA3 (got " (hex disc-magic 8) ")")
             (return-from wbfs-open 0)))
         (let* ((avail-entries (ash (- wlba-end wlba-off) -1))
-               (n-entries (min (the u32 +wbfs-max-blocks+) (wrap 32 avail-entries)))
+               (n-entries (min (the u32 +wbfs-max-blocks+)
+                               (min (wrap 32 n-per-disc) (wrap 32 avail-entries))))
                (wlba-bytes (* n-entries 2)))
           (declare (type u64 avail-entries) (type u32 n-entries wlba-bytes))
           (when (or (= n-entries 0)

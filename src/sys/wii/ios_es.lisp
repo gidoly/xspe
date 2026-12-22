@@ -32,6 +32,7 @@
 (declaim (notinline ios-aes-run))
 
 (declaim (type u32 *es-device-id* *es-title-id-hi* *es-title-id-lo*
+               *es-ios-version* *es-launch-count*
                *es-add-slot* *es-add-tid-hi* *es-add-tid-lo*
                *es-add-tmd-len* *es-add-cfd* *es-add-cid* *es-add-cpos*)
          (type u8 *es-add-active* *es-add-cid-active*)
@@ -50,6 +51,8 @@
 (defparameter *es-device-id* #x04000001)
 (defparameter *es-title-id-hi* #x00010000)
 (defparameter *es-title-id-lo* #x00000000)
+(defparameter *es-ios-version* #x0000003A) ; active IOS version (default IOS58)
+(defparameter *es-launch-count* 0)         ; count of ES_LAUNCHTITLE calls
 (defparameter *es-tmd* (make-array 520 :element-type 'u8 :initial-element 0))
 (defparameter *es-content-data* (make-array 256 :element-type 'u8 :initial-element 0))
 (defparameter *es-cfd-open* (make-array 16 :element-type 'u8 :initial-element 0))
@@ -162,7 +165,7 @@
   (dotimes (i +es-tmd-size+) (setf (aref *es-tmd* i) 0))
   (es-tmd-put32 #x000 #x00010001)       ; RSA-2048 signature type
   (es-tmd-put32 #x184 #x00000001)       ; IOS title ID hi
-  (es-tmd-put32 #x188 #x0000003A)       ; IOS58
+  (es-tmd-put32 #x188 *es-ios-version*) ; active IOS version (default IOS58)
   (es-tmd-put32 #x18C *es-title-id-hi*) ; Title ID hi
   (es-tmd-put32 #x190 *es-title-id-lo*) ; Title ID lo
   (es-tmd-put32 #x194 #x00000001)       ; Title type
@@ -193,6 +196,8 @@
   (setq *es-device-id* #x04000001
         *es-title-id-hi* #x00010000
         *es-title-id-lo* #x00000000
+        *es-ios-version* #x0000003A
+        *es-launch-count* 0
         *es-add-active* 0
         *es-add-slot* #xFFFFFFFF
         *es-add-tid-hi* 0
@@ -595,10 +600,26 @@
            (if (and (> in-cnt 0)
                     (>= (ipc-vec-len vec-pa 0) 8)
                     (ipc-range-ok (ipc-vec-ptr vec-pa 0) 8))
-               (let ((in0-pa (ipc-vec-ptr vec-pa 0)))
-                 (declare (type u32 in0-pa))
-                 (setq *es-title-id-hi* (gc-read32 in0-pa)
-                       *es-title-id-lo* (gc-read32 (wrap 32 (+ in0-pa 4))))
+               (let* ((in0-pa (ipc-vec-ptr vec-pa 0))
+                      (tid-hi (gc-read32 in0-pa))
+                      (tid-lo (gc-read32 (wrap 32 (+ in0-pa 4))))
+                      (tslot (es-find-title tid-hi tid-lo)))
+                 (declare (type u32 in0-pa tid-hi tid-lo tslot))
+                 (setq *es-title-id-hi* tid-hi
+                       *es-title-id-lo* tid-lo
+                       *es-launch-count* (+ *es-launch-count* 1))
+                 (cond ((and (= tid-hi #x00000001) (>= tid-lo 3) (<= tid-lo 255))
+                        (setq *es-ios-version* tid-lo))
+                       ((and (/= tslot #xFFFFFFFF)
+                             (>= (aref *es-title-tmd-len* tslot) #x18C))
+                        (let* ((base (* tslot +es-tmd-size+))
+                               (iosv (logior (ash (the u32 (aref *es-title-tmd* (+ base #x188))) 24)
+                                             (ash (the u32 (aref *es-title-tmd* (+ base #x189))) 16)
+                                             (ash (the u32 (aref *es-title-tmd* (+ base #x18A))) 8)
+                                             (the u32 (aref *es-title-tmd* (+ base #x18B))))))
+                          (declare (type u32 base iosv))
+                          (when (and (>= iosv 3) (<= iosv 255))
+                            (setq *es-ios-version* iosv)))))
                  (ios-es-build-tmd)
                  0)
                +ipc-einval+))
@@ -849,7 +870,7 @@
                    (dotimes (i n) (gc-write8 (+ out0-pa i) 0))
                    (when (>= out0-len #x5C)
                      (gc-write32 (+ out0-pa #x04) #x00000001)
-                     (gc-write32 (+ out0-pa #x08) #x0000003A)
+                     (gc-write32 (+ out0-pa #x08) *es-ios-version*)
                      (gc-write32 (+ out0-pa #x0C) tid-hi)
                      (gc-write32 (+ out0-pa #x10) tid-lo)
                      (gc-write32 (+ out0-pa #x14) #x00000001)

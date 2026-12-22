@@ -1,0 +1,6 @@
+wbfs: flags 0000 slot 0 discs 2 nblk 7 oob 0
+di-open: r93 1/0/o1 r94 1/0/o1 oob 2/FFFFFFFF bad FFFFFC07 c 0
+wbfs-rst: slot -1 discs 0
+es-ios: init 3A/0 l1 0/24/1 v1 0/24 l2 0/24/2 rst 3A/0 c 0
+batch163-done: unknown 0 unmapped 0
+[exit 0]
