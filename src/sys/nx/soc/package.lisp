@@ -19,6 +19,6 @@
     #:*soc-pmc-reset-req* #:soc-pmc-reboot #:*tsec-keys*
     #:lic-cop-irq-pending-p #:lic-cop-fiq-pending-p
     #:soc-cpu-reset-vector #:soc-cpu-running #:soc-counter
-    #:*ape-master* #:*amisc* #:*amc* #:*adma* #:*agic* #:*adsp-gic* #:*adsp-scu* #:*pl310* #:*aram*
+    #:*ape-master* #:*amisc* #:*amc* #:*adma* #:*agic* #:*adsp-gic* #:*adsp-scu* #:*pl310* #:*aram* #:mc-sync-irq
     #:ape-lines #:ape-adsp-wfi #:ape-read32 #:ape-read32-lines #:ape-write32 #:aram-read32 #:aram-write32 #:*xusb*
     #:soc-reset #:soc-insert-sd #:soc-insert-emmc #:soc-share-emmc #:soc-advance #:soc-read32 #:soc-write32 #:soc-read #:soc-write))

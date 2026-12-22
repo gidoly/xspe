@@ -193,18 +193,24 @@
   (or (< a #x01000000) (and (>= a #x702C0000) (< a #x70300000))))
 
 (defun adsp-phys-read (pa size)
-  "SIZE bytes (1, 2, 4) at physical address PA (aligned to SIZE)"
+  "SIZE bytes (1, 2, 4) at physical address PA (aligned to SIZE), translating non-direct addresses via MC_SMMU_APE_ASID (UNVERIFIED live boot)"
   (declare (type u32 pa size))
   (if (adsp-direct-p pa)
       (dev-lane-value (adsp-word-read (logand pa #xFFFFFFFC)) pa size)
-      (soc-read (tmc-translate *mc* #xAB8 pa) size)))
+      (let ((tpa (tmc-translate-checked *mc* #xAB8 pa +tmc-dir-read+)))
+        (if (= tpa +tmc-fault+)
+            (progn (mc-sync-irq) 0)
+            (soc-read tpa size)))))
 
 (defun adsp-phys-write (pa size v)
-  "SIZE bytes (1, 2, 4) of V to physical address PA (aligned to SIZE)"
+  "SIZE bytes (1, 2, 4) of V to physical address PA (aligned to SIZE), translating non-direct addresses via MC_SMMU_APE_ASID (UNVERIFIED live boot)"
   (declare (type u32 pa size v))
   (if (adsp-direct-p pa)
       (adsp-word-write (logand pa #xFFFFFFFC) (wrap 32 (ash v (dev-lane-shift pa))) (dev-lane-mask pa size))
-      (soc-write (tmc-translate *mc* #xAB8 pa) size v))
+      (let ((tpa (tmc-translate-checked *mc* #xAB8 pa +tmc-dir-write+)))
+        (if (= tpa +tmc-fault+)
+            (mc-sync-irq)
+            (soc-write tpa size v))))
   nil)
 
 (defun adsp-ap-allowed-p (ap2 ap10 afe write-p user-p)
