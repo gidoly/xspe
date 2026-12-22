@@ -115,6 +115,12 @@
   (vi-update-interrupts)
   nil)
 
+(defun vi-hlw-eff ()
+  "effective HLW: HLW when non-zero, else the IPL's 429"
+  (let ((hlw (vi-hlw)))
+    (declare (type u32 hlw))
+    (if (= hlw 0) 429 hlw)))
+
 (defun vi-half-line-event ()
   "the VI's next half-line ([DOLPHIN] VideoInterfaceManager::Update)"
   (let ((hl *vi-half-line*) (total (vi-total-half-lines)))
@@ -126,7 +132,8 @@
     (setq *vi-half-line* hl)
     (when (= (logand hl 1) 0) (setq *vi-line-start* *now*))
     ;; the display interrupts whose line (and half) this is
-    (let ((hlw (vi-hlw)))
+    ;; UNVERIFIED exact hardware behavior when HLW = 0 (uses effective HLW 429)
+    (let ((hlw (vi-hlw-eff)))
       (dotimes (i 4)
         (let* ((off (+ #x30 (* 4 i))) (hi (vi-reg off)) (hct (logand (vi-reg (+ off 2)) #x7FF))
                (vct (logand hi #x7FF)))
@@ -140,7 +147,8 @@
   (declare (type u32 off))
   (cond ((= off #x2C) (+ 1 (ash *vi-half-line* -1)))
         ((= off #x2E)
-         (let* ((hlw (max 1 (vi-hlw)))
+         ;; UNVERIFIED exact hardware behavior when HLW = 0 (uses effective HLW 429)
+         (let* ((hlw (vi-hlw-eff))
                 (elapsed (if (>= *now* *vi-line-start*) (- *now* *vi-line-start*) 0))
                 (v (+ 1 (floor (* hlw elapsed) (vi-ticks-per-half-line)))))
            (declare (type u64 elapsed v))

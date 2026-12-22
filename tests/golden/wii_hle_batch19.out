@@ -1,0 +1,9 @@
+vi: HLW 0 gives no half-line: the timing takes the IPL's HLW of 429
+vi-hlw0: 429 430
+vi-hlw0-di1: 0
+sdio-clk-overlap: 00000002 00020000 02000000
+sdio-wrap: FFFFFC07 FFFFFC07
+sha-final: 0 0 A9993E36 4706816A BA3E2571 7850C26C 9CD0D89D
+net-wrap: FFFFFC07 FFFFFC07 FFFFFC07 FFFFFC07 FFFFFFE4
+hle-batch19: done
+[exit 0]

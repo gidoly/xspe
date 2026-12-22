@@ -233,20 +233,22 @@
   (declare (type u32 ioctl in-pa in-len out-pa out-len))
   (case ioctl
     (#x14                               ; KD_GET_UTC_OFFSET
-     (if (or (= out-pa 0) (< out-len 12))
+     (if (or (= out-pa 0) (< out-len 12)
+             (> (+ (the u64 out-pa) 12) #x100000000))
          +ipc-einval+
          (progn
            (gc-write32 out-pa 0)
-           (gc-write32 (+ out-pa 4) *kd-utc-off-hi*)
-           (gc-write32 (+ out-pa 8) *kd-utc-off-lo*)
+           (gc-write32 (wrap 32 (+ out-pa 4)) *kd-utc-off-hi*)
+           (gc-write32 (wrap 32 (+ out-pa 8)) *kd-utc-off-lo*)
            +ipc-ok+)))
     (#x15                               ; KD_GET_UTC_TIME
-     (if (or (= out-pa 0) (< out-len 12))
+     (if (or (= out-pa 0) (< out-len 12)
+             (> (+ (the u64 out-pa) 12) #x100000000))
          +ipc-einval+
          (progn
            (gc-write32 out-pa 0)
-           (gc-write32 (+ out-pa 4) 0)
-           (gc-write32 (+ out-pa 8) *kd-rtc-counter*)
+           (gc-write32 (wrap 32 (+ out-pa 4)) 0)
+           (gc-write32 (wrap 32 (+ out-pa 8)) *kd-rtc-counter*)
            +ipc-ok+)))
     (#x17                               ; KD_SET_RTC_COUNTER
      (if (or (= in-pa 0) (< in-len 4)
@@ -259,20 +261,22 @@
            +ipc-ok+)))
     (#x18                               ; KD_SET_UTC_OFFSET
      (if (or (= in-pa 0) (< in-len 8)
+             (> (+ (the u64 in-pa) 8) #x100000000)
              (and (> out-len 0) (or (= out-pa 0) (< out-len 4))))
          +ipc-einval+
          (progn
            (setq *kd-utc-off-hi* (gc-read32 in-pa)
-                 *kd-utc-off-lo* (gc-read32 (+ in-pa 4)))
+                 *kd-utc-off-lo* (gc-read32 (wrap 32 (+ in-pa 4))))
            (when (and (/= out-pa 0) (>= out-len 4))
              (gc-write32 out-pa 0))
            +ipc-ok+)))
     (#x19                               ; KD_GET_TIME_ENABLED
-     (if (or (= out-pa 0) (< out-len 8))
+     (if (or (= out-pa 0) (< out-len 8)
+             (> (+ (the u64 out-pa) 8) #x100000000))
          +ipc-einval+
          (progn
            (gc-write32 out-pa 0)
-           (gc-write32 (+ out-pa 4) *kd-time-enabled*)
+           (gc-write32 (wrap 32 (+ out-pa 4)) *kd-time-enabled*)
            +ipc-ok+)))
     (t
      (if (and (> out-len 0) (or (= out-pa 0) (< out-len 4)))
@@ -314,15 +318,16 @@
        (let ((n (min out-len #x10000)))
          (declare (type u32 n))
          (dotimes (i n)
-           (gc-write8 (+ out-pa i) 0))))
+           (gc-write8 (wrap 32 (+ out-pa i)) 0))))
      +ipc-ok+)
     (#x0E                               ; SO_SOCKET (offline table; UNVERIFIED live)
-     (if (or (= in-pa 0) (< in-len 12))
+     (if (or (= in-pa 0) (< in-len 12)
+             (> (+ (the u64 in-pa) 12) #x100000000))
          +so-einval+
          (let ((fd (so-alloc-fd))
                (domain (gc-read32 in-pa))
-               (stype (gc-read32 (+ in-pa 4)))
-               (proto (gc-read32 (+ in-pa 8))))
+               (stype (gc-read32 (wrap 32 (+ in-pa 4))))
+               (proto (gc-read32 (wrap 32 (+ in-pa 8)))))
            (declare (type u32 fd domain stype proto))
            (if (= fd +so-emfile+)
                +so-emfile+
@@ -352,15 +357,15 @@
        (cond ((so-valid-fd-p fd)
               (when (>= in-len 12)
                 (setf (aref *so-port* fd)
-                      (logior (ash (gc-read8 (+ in-pa 10)) 8)
-                              (gc-read8 (+ in-pa 11)))))
+                      (logior (ash (gc-read8 (wrap 32 (+ in-pa 10))) 8)
+                              (gc-read8 (wrap 32 (+ in-pa 11))))))
               0)
              (t +so-ebadf+))))
     (#x04 +so-enetdown+)                ; SO_CONNECT (offline)
     (#x05                               ; SO_FCNTL
      (let ((fd (if (and (/= in-pa 0) (>= in-len 12)) (gc-read32 in-pa) +so-ebadf+))
-           (cmd (if (and (/= in-pa 0) (>= in-len 12)) (gc-read32 (+ in-pa 4)) 0))
-           (arg (if (and (/= in-pa 0) (>= in-len 12)) (gc-read32 (+ in-pa 8)) 0)))
+           (cmd (if (and (/= in-pa 0) (>= in-len 12)) (gc-read32 (wrap 32 (+ in-pa 4))) 0))
+           (arg (if (and (/= in-pa 0) (>= in-len 12)) (gc-read32 (wrap 32 (+ in-pa 8))) 0)))
        (declare (type u32 fd cmd arg))
        (cond ((so-valid-fd-p fd)
               (cond ((= cmd +so-f-getfl+)
@@ -391,12 +396,12 @@
                 (let ((n (min out-len #x10000)))
                   (declare (type u32 n))
                   (dotimes (i n)
-                    (gc-write8 (+ out-pa i) 0)))
+                    (gc-write8 (wrap 32 (+ out-pa i)) 0)))
                 (when (>= out-len 4)
                   (let ((port (aref *so-port* fd)))
                     (declare (type u16 port))
-                    (gc-write8 (+ out-pa 2) (ash port -8))
-                    (gc-write8 (+ out-pa 3) (logand port #xFF)))))
+                    (gc-write8 (wrap 32 (+ out-pa 2)) (ash port -8))
+                    (gc-write8 (wrap 32 (+ out-pa 3)) (logand port #xFF)))))
               0)
              (t +so-ebadf+))))
     ((#x08 #x09)                        ; SO_GETSOCKOPT, SO_SETSOCKOPT
@@ -407,18 +412,18 @@
                 (let ((n (min out-len #x10000)))
                   (declare (type u32 n))
                   (dotimes (i n)
-                    (gc-write8 (+ out-pa i) 0))))
+                    (gc-write8 (wrap 32 (+ out-pa i)) 0))))
               0)
              (t +so-ebadf+))))
     (#x11                               ; SO_GETRESOLVER
      (when (and (/= out-pa 0) (>= out-len 8))
        (gc-write32 out-pa *so-dns1*)
-       (gc-write32 (+ out-pa 4) *so-dns2*))
+       (gc-write32 (wrap 32 (+ out-pa 4)) *so-dns2*))
      0)
     (#x12                               ; SO_SETRESOLVER
      (when (and (/= in-pa 0) (>= in-len 8))
        (setq *so-dns1* (gc-read32 in-pa)
-             *so-dns2* (gc-read32 (+ in-pa 4))))
+             *so-dns2* (gc-read32 (wrap 32 (+ in-pa 4)))))
      0)
     (t +so-enetdown+)))
 

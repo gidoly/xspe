@@ -87,9 +87,10 @@
     ;; PRESENT_STATE (+0x24): bit 16 (byte +0x26 bit 0) = 0 (no SD card inserted)
     (when (and (<= reg #x26) (< #x26 (+ reg width)))
       (setq v (logandc2 v (ash 1 (* 8 (- #x26 reg))))))
-    ;; CLOCK_CONTROL (+0x2C): bit 1 = 1 (internal clock stable)
-    (when (= reg #x2C)
-      (setq v (logior v #x0002)))
+    ;; CLOCK_CONTROL (+0x2C): bit 1 (byte +0x2C bit 1) = 1 (internal clock stable)
+    ;; UNVERIFIED against live commercial Wii titles for overlapping sub-word reads
+    (when (and (<= reg #x2C) (< #x2C (+ reg width)))
+      (setq v (logior v (ash #x02 (* 8 (- #x2C reg))))))
     v))
 
 (defun ios-sdio-ioctl (ioctl in-pa in-len out-pa out-len)
@@ -97,10 +98,11 @@
   (declare (type u32 ioctl in-pa in-len out-pa out-len))
   (case ioctl
     (#x01                               ; IOCTL_SDIO_WRITEHCREG
-     (if (and (/= in-pa 0) (>= in-len 20))
+     (if (and (/= in-pa 0) (>= in-len 20)
+              (<= (+ (the u64 in-pa) 20) #x100000000))
          (let ((reg (gc-read32 in-pa))
-               (width (gc-read32 (+ in-pa 12)))
-               (val (gc-read32 (+ in-pa 16))))
+               (width (gc-read32 (wrap 32 (+ in-pa 12))))
+               (val (gc-read32 (wrap 32 (+ in-pa 16)))))
            (declare (type u32 reg width val))
            (if (and (or (= width 1) (= width 2) (= width 4))
                     (<= width 256)
@@ -111,9 +113,10 @@
                +ipc-einval+))
          +ipc-einval+))
     (#x02                               ; IOCTL_SDIO_READHCREG
-     (if (and (/= in-pa 0) (>= in-len 16) (/= out-pa 0) (>= out-len 4))
+     (if (and (/= in-pa 0) (>= in-len 16) (/= out-pa 0) (>= out-len 4)
+              (<= (+ (the u64 in-pa) 16) #x100000000))
          (let ((reg (gc-read32 in-pa))
-               (width (gc-read32 (+ in-pa 12))))
+               (width (gc-read32 (wrap 32 (+ in-pa 12)))))
            (declare (type u32 reg width))
            (if (and (or (= width 1) (= width 2) (= width 4))
                     (<= width 256)

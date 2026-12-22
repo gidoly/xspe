@@ -213,7 +213,7 @@ updates *IOS-AES-IV* with final chaining IV (*AES-IV*)"
            (dotimes (i 128)
              (mem-write 8 (+ *ios-crypto-buf* i) 0))
            (dotimes (i left)
-             (mem-write 8 (+ *ios-crypto-buf* i) (gc-read8 (wrap 32 (+ in-pa whole i)))))
+             (mem-write 8 (+ *ios-crypto-buf* i) (hw-dma-read8 (wrap 32 (+ in-pa whole i)))))
            (mem-write 8 (+ *ios-crypto-buf* left) #x80)
            (dotimes (i 8)
              (mem-write 8 (- (+ *ios-crypto-buf* (* 64 pad-blocks)) 1 i)
