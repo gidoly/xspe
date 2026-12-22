@@ -1,0 +1,12 @@
+ipc: in-reset 0 reply C0DE0042 done 1 c1 1 c2 1 armirq 00000000 ppcirq 00000000
+vi: xfb 00040000 di2 9002 pi 1/0
+di: sr 0000001A irq 00000004/00000000 m1 10111213
+pe: tok 5678 t 1/0 f 1/0
+dsp: the mail 00544348 goes to no microcode (the DSP's are not run): taken at once, each counted
+dsp: out 80544348 data DEADBEEF pi 1/0
+ai: sc 4800 pi 1/0
+exi: hdr 002CFFD0 csr 010C/0004 pi 1/0
+si: id 09000000 pi 1/0
+pi-end: sr 00010100 pend 0
+err: arm-unmap 0 gc-unmap 0 unknown 0
+[exit 0]

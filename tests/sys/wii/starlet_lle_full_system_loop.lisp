@@ -1,0 +1,273 @@
+;;;; starlet_lle_full_system_loop.lisp - Wii LLE Slice 22: full-system Broadway + Starlet + DI + VI + PE + DSP/AI + EXI/SI co-execution loop.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :sys.wii.lle)
+
+(defun write-ppc-words (pa words)
+  (let ((a pa))
+    (dolist (w words)
+      (sys.gc::gc-write32 a w)
+      (setq a (+ a 4)))))
+
+(defun pi-bit (mask)
+  (if (/= (logand sys.gc::*pi-cause* mask) 0) 1 0))
+
+(defun pass-cycles (n)
+  (incf sys.gc::*now* n)
+  (when (>= sys.gc::*now* sys.gc::*next-event*)
+    (sys.gc::run-events)))
+
+(gc-reset)
+(sys.gc::dol-boot)
+(starlet-reset)
+(ref-hid-reset)
+(starlet-set-ipc-lle 1)
+
+;; Disable boot0 ROM so Starlet executes internal SRAM at FFFF0000h.
+(sys.gc::hw-write32 #x18C #x1000)
+;; Enable Starlet big-endian mode (CP15 SCTLR.B = 1) to match Broadway MEM2 word order.
+(setf (aref (arm-cp15 *starlet*) +cp15-control+)
+      (logior (aref (arm-cp15 *starlet*) +cp15-control+) #x80))
+;; Hold Broadway in reset until Starlet IOS releases HW_RESETS.
+(sys.gc::hw-write32 #x194 (logandc2 #xFFFFFFFF #x30))
+;; Clear initial PI & Hollywood IRQ flags.
+(sys.gc::gc-write32 #x0C003000 #xFFFFFFFF)
+(sys.gc::hw-write32 #x038 #xFFFFFFFF)
+(sys.gc::hw-write32 #x030 #xFFFFFFFF)
+
+;; Mount synthetic 4 KiB disc image (2 x 2 KiB sectors).
+(let ((img (make-array #x1000 :element-type '(unsigned-byte 8) :initial-element 0)))
+  (dotimes (i #x1000)
+    (setf (aref img i) (logand (+ i (ash i -8) #x10) #xFF)))
+  (ref-host-file-put "full_sys_dvd.gcm" img)
+  (setq *ref-host-args* '("full_sys_dvd.gcm")))
+(let* ((name (stage-alloc 64))
+       (nlen (host-arg 0 name 64))
+       (h (host-file-open name (wrap 32 nlen))))
+  (sys.gc::di-mount-handle h #x1000))
+
+;; ---- Step A: Starlet IOS handoff + live Broadway<->Starlet IPC X1/Y1/Y2/X2 roundtrip ----
+(starlet-sram-write32 #x00 #xEA00000E)
+(starlet-sram-write32 #x04 #xEAFFFFFE)
+(starlet-sram-write32 #x08 #xEAFFFFFE)
+(starlet-sram-write32 #x0C #xEAFFFFFE)
+(starlet-sram-write32 #x10 #xEAFFFFFE)
+(starlet-sram-write32 #x14 #xEAFFFFFE)
+(starlet-sram-write32 #x18 #xEA000018)
+(starlet-sram-write32 #x1C #xEAFFFFFE)
+
+(starlet-sram-write32 #x40 #xE59F0028)
+(starlet-sram-write32 #x44 #xE3A01030)
+(starlet-sram-write32 #x48 #xE580100C)
+(starlet-sram-write32 #x4C #xE3A01101)
+(starlet-sram-write32 #x50 #xE580103C)
+(starlet-sram-write32 #x54 #xE321F053)
+(starlet-sram-write32 #x58 #xE5901194)
+(starlet-sram-write32 #x5C #xE3811030)
+(starlet-sram-write32 #x60 #xE5801194)
+(starlet-sram-write32 #x64 #xE3A00000)
+(starlet-sram-write32 #x68 #xEE070F90)
+(starlet-sram-write32 #x6C #xEAFFFFFD)
+(starlet-sram-write32 #x70 #x0D800000)
+
+(starlet-sram-write32 #x80 #xE59F0068)
+(starlet-sram-write32 #x84 #xE590400C)
+(starlet-sram-write32 #x88 #xE3140001)
+(starlet-sram-write32 #x8C #x0A00000A)
+(starlet-sram-write32 #x90 #xE5901000)
+(starlet-sram-write32 #x94 #xE5912000)
+(starlet-sram-write32 #x98 #xE59F3054)
+(starlet-sram-write32 #x9C #xE0222003)
+(starlet-sram-write32 #xA0 #xE5812004)
+(starlet-sram-write32 #xA4 #xE5912020)
+(starlet-sram-write32 #xA8 #xE2822001)
+(starlet-sram-write32 #xAC #xE5812020)
+(starlet-sram-write32 #xB0 #xE5801008)
+(starlet-sram-write32 #xB4 #xE3A03037)
+(starlet-sram-write32 #xB8 #xE580300C)
+(starlet-sram-write32 #xBC #xE3140008)
+(starlet-sram-write32 #xC0 #x0A000005)
+(starlet-sram-write32 #xC4 #xE5901008)
+(starlet-sram-write32 #xC8 #xE5912024)
+(starlet-sram-write32 #xCC #xE2822001)
+(starlet-sram-write32 #xD0 #xE5812024)
+(starlet-sram-write32 #xD4 #xE3A03038)
+(starlet-sram-write32 #xD8 #xE580300C)
+(starlet-sram-write32 #xDC #xE3A03101)
+(starlet-sram-write32 #xE0 #xE5803038)
+(starlet-sram-write32 #xE4 #xE25EF004)
+(starlet-sram-write32 #xF0 #x0D800000)
+(starlet-sram-write32 #xF4 #xC0DE0000)
+
+(sys.gc::gc-write32 #x10004010 0)
+(sys.gc::gc-write32 #x10004014 0)
+(sys.gc::gc-write32 #x10004020 0)
+(sys.gc::gc-write32 #x10004024 0)
+
+(write-ppc-words
+ #x00000500
+ (sys.gc::ppu-assemble
+  '((lis 10 #x0D00)
+    (lwz 11 #x08 10)
+    (lwz 12 4 11)
+    (stw 12 #x10 11)
+    (li 9 1)
+    (stw 9 #x14 11)
+    (li 9 #x3E)
+    (stw 9 #x04 10)
+    (lis 9 #x4000)
+    (stw 9 #x30 10)
+    (lis 10 #x0C00) (ori 10 10 #x3000)
+    (li 9 #x4000)
+    (stw 9 0 10)
+    (rfi))
+  #x500))
+
+(write-ppc-words
+ #x00004000
+ (sys.gc::ppu-assemble
+  '((lis 3 #xCC00) (ori 3 3 #x3000)
+    (li 4 -1) (stw 4 0 3)
+    (li 4 #x4000) (stw 4 4 3)
+    (lis 3 #xCD00)
+    (lis 4 #x4000) (stw 4 #x34 3)
+    (mfmsr 4) (ori 4 4 #x8000) (mtmsr 4)
+    (lis 5 #xD000) (ori 5 5 #x4000)
+    (li 6 #x42) (stw 6 0 5)
+    (li 6 -1) (stw 6 4 5)
+    (li 6 0) (stw 6 #x14 5)
+    (lis 6 #x1000) (ori 6 6 #x4000)
+    (stw 6 0 3)
+    (li 6 #x31) (stw 6 4 3)
+    wait
+    (lwz 7 #x14 5)
+    (cmpwi 7 0)
+    (beq wait)
+    spin
+    (b spin))
+  #x80004000))
+
+(setf (sys.gc::ppu-pc sys.gc::*cpu*) #x80004000)
+(starlet-step-dual 512 2)
+(format t "ipc: in-reset ~D reply ~8,'0X done ~D c1 ~D c2 ~D armirq ~8,'0X ppcirq ~8,'0X~%"
+        (if (sys.gc::hw-ppc-in-reset-p) 1 0)
+        (sys.gc::gc-read32 #x10004010)
+        (sys.gc::gc-read32 #x10004014)
+        (sys.gc::gc-read32 #x10004020)
+        (sys.gc::gc-read32 #x10004024)
+        (sys.gc::hw-read32 #x038)
+        (sys.gc::hw-read32 #x030))
+
+;; ---- Step B: VI framebuffer + DI2 IRQ (+int-vi+) ----
+(sys.gc::gc-write16 #x0C00206C 1)
+(sys.gc::gc-write32 #x0C00201C #x10002000)
+(let ((t54 (sys.gc::vi-ticks-per-half-line)))
+  (sys.gc::gc-write16 #x0C002038 (logior #x1000 2))
+  (sys.gc::gc-write16 #x0C00203A 1)
+  (incf sys.gc::*now* t54)
+  (sys.gc::run-events)
+  (incf sys.gc::*now* t54)
+  (sys.gc::run-events)
+  (let ((di2 (sys.gc::gc-read16 #x0C002038))
+        (pi0 (pi-bit sys.gc::+int-vi+)))
+    (sys.gc::gc-write16 #x0C002038 (logior #x1000 2))
+    (let ((pi1 (pi-bit sys.gc::+int-vi+)))
+      ;; Disable DI2 mask so later AI timing advance does not re-trigger it.
+      (sys.gc::gc-write16 #x0C002038 0)
+      (format t "vi: xfb ~8,'0X di2 ~4,'0X pi ~D/~D~%"
+              (sys.gc::vi-xfb-address 0) di2 pi0 pi1))))
+
+;; ---- Step C: DI DVD sector 0 DMA into MEM1 (00010000h) + IRQ (+hw-irq-di+) ----
+(sys.gc::hw-write32 #x038 #xFFFFFFFF)
+(starlet-phys-write32 #x0D806000 #x0A)
+(starlet-phys-write32 #x0D806008 #xA8000000)
+(starlet-phys-write32 #x0D80600C #x00000000)
+(starlet-phys-write32 #x0D806010 #x00000800)
+(starlet-phys-write32 #x0D806018 #x00000800)
+(starlet-phys-write32 #x0D806014 #x00010000)
+(starlet-phys-write32 #x0D80601C #x00000003)
+(let ((sr (starlet-phys-read32 #x0D806000))
+      (irq0 (sys.gc::hw-read32 #x038)))
+  (starlet-phys-write32 #x0D806000 #x1A)
+  (sys.gc::hw-write32 #x038 #x04)
+  (format t "di: sr ~8,'0X irq ~8,'0X/~8,'0X m1 ~8,'0X~%"
+          sr irq0 (sys.gc::hw-read32 #x038) (sys.gc::gc-read32 #x00010000)))
+
+;; ---- Step D: GX/PE TOKEN & FINISH IRQs via WGP (0C008000h) ----
+(sys.gc::gc-write16 #x0C00100A #x0003)
+(sys.gc::gc-write8 #x0C008000 #x61)
+(sys.gc::gc-write32 #x0C008000 #x48005678)
+(let ((tok (sys.gc::gc-read16 #x0C00100E))
+      (t0 (pi-bit sys.gc::+int-pe-token+)))
+  (sys.gc::gc-write16 #x0C00100A #x0007)
+  (let ((t1 (pi-bit sys.gc::+int-pe-token+)))
+    (sys.gc::gc-write8 #x0C008000 #x61)
+    (sys.gc::gc-write32 #x0C008000 #x45000002)
+    (let ((f0 (pi-bit sys.gc::+int-pe-finish+)))
+      (sys.gc::gc-write16 #x0C00100A #x000B)
+      (format t "pe: tok ~4,'0X t ~D/~D f ~D/~D~%"
+              tok t0 t1 f0 (pi-bit sys.gc::+int-pe-finish+)))))
+
+;; ---- Step E: DSP mailbox + ARAM DMA (+int-dsp+) & AI 48 kHz (+int-ai+) ----
+(sys.gc::gc-write16 #x0C005000 #x8054)
+(sys.gc::gc-write16 #x0C005002 #x4348)
+(sys.gc::gc-write16 #x0C00500A #x0000)
+(let ((out-hi (sys.gc::gc-read16 #x0C005004))
+      (out-lo (sys.gc::gc-read16 #x0C005006)))
+  (sys.gc::mem-write 32 #x2000 #xDEADBEEF)
+  (sys.gc::gc-write32 #x0C005020 #x2000)
+  (sys.gc::gc-write32 #x0C005024 #x0400)
+  (sys.gc::gc-write32 #x0C005028 32)
+  (sys.gc::gc-write16 #x0C00500A #x0000)
+  (pass-cycles 32)
+  (sys.gc::gc-write16 #x0C00500A #x0040)
+  (let ((pi0 (pi-bit sys.gc::+int-dsp+)))
+    (sys.gc::gc-write16 #x0C00500A #x0060)
+    (let ((pi1 (pi-bit sys.gc::+int-dsp+)))
+      (sys.gc::gc-write32 #x0C005020 #x2040)
+      (sys.gc::gc-write32 #x0C005024 #x0400)
+      (sys.gc::gc-write32 #x0C005028 (logior #x80000000 32))
+      (pass-cycles 32)
+      (let ((data (sys.gc::mem-read 32 #x2040)))
+        (sys.gc::gc-write16 #x0C00500A #x0020)
+        (format t "dsp: out ~4,'0X~4,'0X data ~8,'0X pi ~D/~D~%"
+                out-hi out-lo data pi0 pi1)))))
+
+(starlet-phys-write32 #x0D806C04 #x00003456)
+(starlet-phys-write32 #x0D806C0C #x000012C0)
+(starlet-phys-write32 #x0D806C00 #x00000027)
+(pass-cycles (floor sys.gc::+cpu-hz+ 10))
+(let ((sc (starlet-phys-read32 #x0D006C08))
+      (pi0 (pi-bit sys.gc::+int-ai+)))
+  (starlet-phys-write32 #x0D806C00 #x0F)
+  (format t "ai: sc ~D pi ~D/~D~%" sc pi0 (pi-bit sys.gc::+int-ai+)))
+
+;; ---- Step F: EXI ch0 SRAM DMA (+int-exi+) & SI joybus GetType (+int-si+) ----
+(starlet-phys-write32 #x0D806800 #x00000104)
+(starlet-phys-write32 #x0D806810 #x20000100)
+(starlet-phys-write32 #x0D80680C #x35)
+(starlet-phys-write32 #x0D806804 #x00011000)
+(starlet-phys-write32 #x0D806808 64)
+(starlet-phys-write32 #x0D80680C #x03)
+(let ((csr0 (starlet-phys-read32 #x0D806800))
+      (pi0 (pi-bit sys.gc::+int-exi+)))
+  (starlet-phys-write32 #x0D806800 #x0C)
+  (format t "exi: hdr ~8,'0X csr ~4,'0X/~4,'0X pi ~D/~D~%"
+          (sys.gc::gc-read32 #x00011000)
+          csr0 (starlet-phys-read32 #x0D806800)
+          pi0 (pi-bit sys.gc::+int-exi+)))
+
+(sys.gc::hw-write32 #x6480 #x00000000)
+(sys.gc::hw-write32 #x6434 #x40010301)
+(let ((id0 (sys.gc::gc-read32 #x0C006480))
+      (pi0 (pi-bit sys.gc::+int-si+)))
+  (sys.gc::hw-write32 #x6434 #xC0010300)
+  (format t "si: id ~8,'0X pi ~D/~D~%" id0 pi0 (pi-bit sys.gc::+int-si+)))
+
+;; ---- Step G: Final clean PI & error check ----
+(sys.gc::gc-write32 #x0C003000 #xFFFFFFFF)
+(format t "pi-end: sr ~8,'0X pend ~D~%"
+        (sys.gc::gc-read32 #x0C003000)
+        (if (sys.gc::pi-pending-p) 1 0))
+(format t "err: arm-unmap ~D gc-unmap ~D unknown ~D~%"
+        *starlet-unmapped* sys.gc::*gc-unmapped* sys.gc::*io-unknown-count*)
