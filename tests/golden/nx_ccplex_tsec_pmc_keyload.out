@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+tegra tsec: HLE: STARTCPU answered as a keygen firmware succeeds (MAILBOX0 0h, MAILBOX1 B0B0B0B0h), the firmware not run (an open issue)
+ok FUSE SKU_INFO, ODM4, and mirrored SBK PRIVATE_KEY0 read by A57
+ok TSEC Falcon IMEM DMA transferred 256 bytes from DRAM
+ok TSEC STARTCPU halted with MAILBOX1=B0B0B0B0 and W1C IRQSTAT
+ok SE keyslots 12 (TSEC), 13 (TSEC root), and 14 (SBK) provisioned
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok SE keyslot 12 sticky lock blocks read and re-set after deriving slot 8
+ok derived keyslot 8 AES-128 ECB ciphertext differs from Pkg1 plaintext
+ok derived keyslot 8 AES-128 ECB decrypt matches Pkg1 plaintext
+ok SBK keyslot 14 AES-128 ECB round-trip matches synthetic keyblob block
+ok PMC SCRATCH0 and SECURE_SCRATCH0 handoff locked against overwrite
+ok no unmapped SoC accesses
+nx_ccplex_tsec_pmc_keyload: all passed
+[exit 0]
