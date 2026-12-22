@@ -1,0 +1,6 @@
+di: inq=1/00000002/20080714 id=1/524D4750 unenc=1/524D4750 close=0
+es: devid=0/04000001 tikview=0/00010000/00000000/0000FFFF close=0
+kbd: r0=16/0 r1=16/2/02/04/05 led=0/0/05 close=0
+done=B181D00E unk=0 unmap=0
+batch181: done
+[exit 0]
