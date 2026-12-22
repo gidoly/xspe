@@ -1,0 +1,14 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx usb1: RCM mode entered (USBCMD.RUN=1 during iROM coldboot, strap=00000000)
+ok completion marker
+ok iROM unpatched reads and vector alias
+ok IPATCH live halfword patching, 12-bit mask, and vector/upper-iROM alias
+ok iROM RO write drop and IPATCH disable restore
+ok SB_CSR.PIROM_DISABLE sticky-1 locks out iROM and vector alias
+ok USB1 USB_SUSP_CTRL bit 7, ENDPTSTAT RO, ENDPTPRIME/FLUSH auto-clear
+ok USB1 coldboot RCM entry, USBCMD RST self-clear, USBSTS/PORTSC1 W1C
+ok FUSE_CTRL sync READ/WRITE OR-burn and FUSEDATA RO
+ok soc-sbk SE slot 14 mirror and FUSE_PRIVATEKEYDISABLE sticky-1 lockout
+ok unmapped MMIO count
+nx_ccplex_irom_ipatch_usb1_fuse: all passed
