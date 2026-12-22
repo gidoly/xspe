@@ -1,0 +1,8 @@
+sdio: rst=0/0 st=0/00000002 clk=0 bw=0 hc=0/0/A5 ps=00000000 cc=0002 cmd=FFFFFFFE/FFFFFFFE close=0
+ncd: lock=0/1 mac=0/0017AB000002 cfg=0/0/A1B2C3D4 link=0 unlock=0 close=0
+kd: susp=0/1 res=0/0 close=0 utc=0/20000000 en=0/1 tclose=0
+oh0: list=0/0 setrh=0 getrh=0/00000101 close=0
+vi: adv=4 di0=90020001 irq=1
+done=B191D00E unk=0 unmap=0
+batch191: done
+[exit 0]
