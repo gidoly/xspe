@@ -1,0 +1,8 @@
+mmu: dom-dfsr 0000001B dom-far 22000000 dom-val D0AA0230 ro 524F0230 perm-dfsr 0000000F perm-far 23000000 remap 66660230 mmu-faults 2
+mode: thumb 740B0230 und-cnt 1 fiq-cnt 1 fiqmask 00000000 sctlr 00002079
+dsp: qadd 7FFFFFFF qsub 80000000 smulbb FFFFFFDD smlabb 00000041 clz 0000000B
+mull: umull 00000002:8000000F umlal 00000003:A000000F smull FFFFFFE9:5203D300 smlal FFFFFFE9:51B787C0
+mem: swp 11223344->AABBCCDD swpb 00000055->000000EE stack-sum AAAAAAAA
+ipc: ack A5A50230 irq A5A50230 done 1 verify 600D0230 armirq 00000000 ppcirq 00000001
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
