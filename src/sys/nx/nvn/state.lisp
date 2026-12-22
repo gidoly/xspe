@@ -792,10 +792,21 @@
          (eff-fmt (if (logbitp 2 vs) (nr16 (+ view 4)) raw-fmt))
          (fmt (if depth-p (nvn-fmt-zeta eff-fmt) (nvn-fmt-color eff-fmt)))
          (linear-p (= (nvn-tex-linear-p flags) 1))
-         (lw (max 1 (ash w (- level))))
+         ;; A view of an uncompressed format whose texel matches the bytes of a compressed texture's block
+         ;; (e.g. writing a BC texture through an integer view): size the target in blocks, not texels.
+         (raw-bwh (nvn-tex-block-wh raw-fmt))
+         (rbw (ldb (byte 8 0) raw-bwh))
+         (rbh (ldb (byte 8 8) raw-bwh))
+         (block-view-p (and (/= eff-fmt raw-fmt)
+                            (or (> rbw 1) (> rbh 1))
+                            (= (nvn-tex-block-bytes raw-fmt) (nvn-tex-block-bytes eff-fmt))))
+         (bw (if block-view-p rbw 1))
+         (bh (if block-view-p rbh 1))
+         (lw (max 1 (floor (+ (max 1 (ash w (- level))) bw -1) bw)))
          (lh (if (or (= target +nvn-tex-target-1d+) (= target +nvn-tex-target-1d-array+))
                  1
-                 (max 1 (ash h (- level)))))
+                 (max 1 (floor (+ (max 1 (ash h (- level))) bh -1) bh))))
+         (bh-h (max 1 (floor (+ h bh -1) bh)))
          (array-p (or (= target +nvn-tex-target-1d-array+) (= target +nvn-tex-target-2d-array+)
                       (= target 6) (= target +nvn-tex-target-cube+) (= target +nvn-tex-target-cube-array+)))
          (orig-layers (cond ((= target +nvn-tex-target-1d-array+) h)
@@ -822,10 +833,10 @@
                   (multiple-value-bind (sx sy)
                       (nvn-tex-sample-xy target (max 1 (nr32 (+ tex +tex-samples+))))
                     (declare (type (unsigned-byte 32) sx sy) (ignore sx))
-                    (ash (nvn-tex-level-bh bits (* h sy) (* lh sy)) 4))))
+                    (ash (nvn-tex-level-bh bits (* bh-h sy) (* lh sy)) 4))))
          (width-reg (if linear-p (if (> stride 0) stride (* lw (nvn-fmt-bpp eff-fmt))) lw)))
     (declare (type (unsigned-byte 8) vs)
-             (type (unsigned-byte 32) w h d target raw-fmt flags stride bits level eff-fmt fmt lw lh
+             (type (unsigned-byte 32) w h d target raw-fmt flags stride bits level eff-fmt fmt raw-bwh rbw rbh bw bh lw lh bh-h
                    orig-layers min-layer vlayers layers mem width-reg)
              (type (unsigned-byte 64) gva))
     (values gva width-reg lw lh layers fmt mem)))

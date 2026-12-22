@@ -251,7 +251,25 @@
                      (mx-r3d ch (mxr :3d set-zt-block-size))
                      (mx-r3d ch (mxr :3d set-zt-size-a))
                      (mx-r3d ch (mxr :3d set-zt-size-b)))
-               (list exp-ds-gva (ash 2 4) 32 32))))
+               (list exp-ds-gva (ash 2 4) 32 32)))
+    ;; Block-texel view render target: 64x64 4x4-compressed (#x48) viewed as RGBA32UI (#x2F) -> 16x16 blocks.
+    (let ((bc-tex (+ +t-obj-base+ #x3900))
+          (bc-view (+ +t-obj-base+ #x3A00)))
+      (nvn-zero bc-tex +tex-size+)
+      (nw32 (+ bc-tex +tex-width+) 64)
+      (nw32 (+ bc-tex +tex-height+) 64)
+      (nw32 (+ bc-tex +tex-depth+) 1)
+      (nw32 (+ bc-tex +tex-target+) +nvn-tex-target-2d+)
+      (nw32 (+ bc-tex +tex-format+) #x48)
+      (nw64 (+ bc-tex +tex-gpu+) #x20000000)
+      (nvn-zero bc-view 16)
+      (nw8 bc-view 4) ; view format set
+      (nw16 (+ bc-view 4) #x2F) ; RGBA32UI (16 bytes/texel)
+      (multiple-value-bind (gva width-reg lw lh d fmt mem) (nvn-rt-view-plane bc-tex bc-view nil)
+        (declare (ignore gva d mem))
+        (t-check "block-texel view RT sized in blocks"
+                 (list width-reg lw lh fmt)
+                 (list 16 16 16 (nvn-fmt-color #x2F))))))
 
   ;; 32 vertex attributes, BGRA8 swap bit, expanded formats, negative count guard, negative viewport clamp
   (let ((va32 (+ +t-obj-base+ #x800)))

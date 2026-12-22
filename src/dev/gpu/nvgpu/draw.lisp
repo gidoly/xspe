@@ -565,7 +565,8 @@
          (mask (logior (logand (reg-3d ch set-sample-mask-x0-y0) #xFFFF)
                        (logand (reg-3d ch set-sample-mask-x1-y0) #xFFFF)
                        (logand (reg-3d ch set-sample-mask-x0-y1) #xFFFF)
-                       (logand (reg-3d ch set-sample-mask-x1-y1) #xFFFF))))
+                       (logand (reg-3d ch set-sample-mask-x1-y1) #xFFFF)))
+         (tir-on (logbitp 0 (reg-3d ch set-tir))))
     (declare (type (unsigned-byte 32) cc clip front face aa mask))
     (setf (gs raster discard) (if (mx-is :3d set-raster-enable v true (reg-3d ch set-raster-enable)) 0 1)
           ;; ScarletNX's: PASSTHRU, FRUSTUM_XYZ_CLIP and FRUSTUM_Z_CLIP clip the geometry's depth, the others clamp it;
@@ -606,7 +607,9 @@
           (gs depth-bias slope) (mx-f32 (reg-3d ch set-slope-scale-depth-bias))
           (gs depth-bias clamp) (mx-f32 (reg-3d ch set-depth-bias-clamp))
           (gs multisample samples) (mx-samples (mxf :3d set-anti-alias samples (reg-3d ch set-anti-alias)))
-          (gs multisample sample-mask) (if (= mask #xFFFF) #xFFFFFFFF mask)
+          ;; Under SET_TIR / SET_MULTISAMPLE_RASTER_ENABLE (0x3ED), the sample mask covers raster samples
+          ;; apart from the target's; keep all target samples enabled so coverage draws keep their pixels.
+          (gs multisample sample-mask) (if (or (= mask #xFFFF) tir-on) #xFFFFFFFF mask)
           (gs multisample alpha-to-coverage) (mxf :3d set-anti-alias-alpha-control alpha-to-coverage aa)
           (gs multisample alpha-to-one) (mxf :3d set-anti-alias-alpha-control alpha-to-one aa)))
   nil)
