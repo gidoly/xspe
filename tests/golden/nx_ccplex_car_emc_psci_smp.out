@@ -1,0 +1,18 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010400
+nx ccplex: core 1 starts at EL3 at 007C010400
+nx soc: CCPLEX core 2 out of reset at 007C010400
+nx ccplex: core 2 starts at EL3 at 007C010400
+nx soc: CCPLEX core 3 out of reset at 007C010400
+nx ccplex: core 3 starts at EL3 at 007C010400
+ok CAR clocks enabled, resets deasserted, and PLLC locked
+ok MC VIDEO_PROTECT and SEC_CARVEOUT sticky locks reject overwrite
+ok TZDRAM denies NS EL1 read/write while normal DRAM succeeds
+ok EMC broadcast MRR returns LPDDR4 MR5=0x01 and MR8=0x10 on both channels
+ok all four cores brought up via PSCI CPU_ON with distinct MPIDR_EL1
+ok all four cores reached high-VA EL1 atomic LDXR/STXR barrier
+ok all four cores executing at high-VA EL1 with zero exceptions
+ok no unmapped SoC accesses
+nx_ccplex_car_emc_psci_smp: all passed
+[exit 0]
