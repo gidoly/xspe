@@ -280,6 +280,30 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
          (starlet-update-irqs))))
   nil)
 
+(defun starlet-mmio-write-subword (aligned mask shifted)
+  "Write a subword (byte/halfword) to Hollywood MMIO without RMW-clobbering W1C/W1S bits.
+Pure W1C IRQ/GPIO flag regs (#x030/#x038/#x0D0/#x0F0) pass SHIFTED directly.
+IPC control regs (#x004/#x00C) preserve R/W enable bits (#x30) outside MASK while
+masking out W1C/W1S doorbell bits (#x0F) so sibling writes do not clear X1/X2 or re-fire Y1/Y2.
+UNVERIFIED against live Hollywood subword bus behavior."
+  (declare (type u32 aligned mask shifted))
+  (let ((off (logand aligned #xFFFFF)))
+    (declare (type u32 off))
+    (cond
+      ((or (= off #x030) (= off #x038) (= off #x0D0) (= off #x0F0))
+       (starlet-mmio-write32 aligned shifted))
+      ((or (= off #x004) (= off #x00C))
+       (let ((cur (starlet-mmio-read32 aligned)))
+         (declare (type u32 cur))
+         (starlet-mmio-write32 aligned
+                               (logior (logand (logandc2 cur mask) #x30)
+                                       shifted))))
+      (t
+       (let ((cur (starlet-mmio-read32 aligned)))
+         (declare (type u32 cur))
+         (starlet-mmio-write32 aligned (logior (logandc2 cur mask) shifted))))))
+  nil)
+
 (defun starlet-phys-read8 (addr)
   (declare (type u32 addr))
   (cond
@@ -315,17 +339,11 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
        (starlet-sram-write8 (starlet-high-sram-offset addr) val)))
     ((= (starlet-mmio-p addr) 1)
      (let* ((aligned (logand addr #xFFFFFFFC))
-            (off (logand aligned #xFFFFF))
             (shift (ash (logand addr 3) 3))
+            (mask (logand (ash #xFF shift) #xFFFFFFFF))
             (shifted (ash (logand val #xFF) shift)))
-       (declare (type u32 aligned off shift shifted))
-       ;; UNVERIFIED: avoid RMW on W1C IRQ flag regs (#x030/#x038) so other pending IRQs stay asserted.
-       (if (or (= off #x030) (= off #x038))
-           (starlet-mmio-write32 aligned shifted)
-           (let ((mask (logand (ash #xFF shift) #xFFFFFFFF))
-                 (cur (starlet-mmio-read32 aligned)))
-             (declare (type u32 mask cur))
-             (starlet-mmio-write32 aligned (logior (logandc2 cur mask) shifted))))))
+       (declare (type u32 aligned shift mask shifted))
+       (starlet-mmio-write-subword aligned mask shifted)))
     (t (setq *starlet-unmapped* (+ *starlet-unmapped* 1))))
   nil)
 
@@ -378,17 +396,11 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
          (sys.gc::gc-write8 (wrap 32 (+ a 1)) (logand (ash h -8) #xFF))))
       ((= (starlet-mmio-p a) 1)
        (let* ((aligned (logand a #xFFFFFFFC))
-              (off (logand aligned #xFFFFF))
               (shift (ash (logand a 2) 3))
+              (mask (logand (ash #xFFFF shift) #xFFFFFFFF))
               (shifted (ash (logand val #xFFFF) shift)))
-         (declare (type u32 aligned off shift shifted))
-         ;; UNVERIFIED: avoid RMW on W1C IRQ flag regs (#x030/#x038) so other pending IRQs stay asserted.
-         (if (or (= off #x030) (= off #x038))
-             (starlet-mmio-write32 aligned shifted)
-             (let ((mask (logand (ash #xFFFF shift) #xFFFFFFFF))
-                   (cur (starlet-mmio-read32 aligned)))
-               (declare (type u32 mask cur))
-               (starlet-mmio-write32 aligned (logior (logandc2 cur mask) shifted))))))
+         (declare (type u32 aligned shift mask shifted))
+         (starlet-mmio-write-subword aligned mask shifted)))
       ((and (>= a +starlet-sram-base+) (<= a (- (+ +starlet-sram-base+ +starlet-sram-size+) 2)))
        (let ((o (- a +starlet-sram-base+))
              (h (if (= (starlet-be-p) 1) (starlet-bswap16 val) val)))
