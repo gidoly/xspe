@@ -494,6 +494,12 @@
     #:gfx-readback-tile-w #:gfx-readback-tile-h #:gfx-writeback-batch-fit #:gfx-writeback-batch-pack
     #:gfx-direct-upload-eligible-p #:+gfx-cap-astc-ldr+ #:gfx-astc-passthrough-eligible-p
     #:+gfx-barrier-batch-max+ #:gfx-barrier-needed-p #:gfx-barrier-batch-flush-p #:gfx-barrier-merge-state
+    #:+gfx-slab-default-size+ #:+gfx-slab-max+ #:+gfx-slab-default-align+
+    #:+gfx-slab-state-free+ #:+gfx-slab-state-active+ #:+gfx-slab-state-retired+
+    #:gfx-slab-init #:gfx-slab-reset #:gfx-slab-alloc #:gfx-slab-retire
+    #:gfx-slab-last-idx #:gfx-slab-last-off #:gfx-slab-active-count #:gfx-slab-in-flight-count
+    #:gfx-dma-contiguous-p #:gfx-readback-preempt-p
+    #:+gfx-pass-flag-self-sampling-feedback+ #:gfx-pass-feedback-loop-p #:gfx-pass-needs-feedback-split-p
     ;; pure ISA, register, control, and expression utilities shared with instruction selection
     #:alpha-equal #:cond-as-if #:let-inline #:sublis-shared #:mentions-form-p #:plan-node-id #:vmap-param-order
     #:dag-tree-size #:dag-hoist #:dag-plan-fill #:dag-mentions-p #:dag-cover

@@ -492,6 +492,8 @@ xspe_eval_test(core_etc ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/texfmt/etc.li
 # the abstract graphics state (src/core/gfx/gfx.lisp): 32 vertex attributes, array/buffer texture kinds and
 # subresources, viewport swizzle, conservative rasterization, stream-out, conditional rendering, compute dispatch
 xspe_eval_test(core_gfx ${XSPE_CORE} ${xspe_tests}/core/gfx.lisp)
+# epoch-recycled staging slabs, DMA continuity check, preemptive readback, and self-sampling feedback flag
+xspe_eval_test(core_gfx_slab_feedback_dma ${XSPE_CORE} ${xspe_tests}/core/gfx_slab_feedback_dma.lisp)
 # arch-neutral RVSDG core + solver-derived peephole extension hook (src/core/grv*.lisp, #2497)
 xspe_eval_test(core_grv_peephole ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv_peephole.lisp)
 # automatic solver decision-tree peephole extraction + grvpass integration (src/core/grvpeep.lisp, #2497)
