@@ -91,7 +91,7 @@
   (setq *soc-cpu* 0 *soc-ns* 0))
 
 (defun attach-synthetic-emmc ()
-  (let* ((card (sdhci-card *sdmmc4*))
+  (let* ((card (sdhci-card sys.nx.soc::*sdmmc4*))
          (med (dev.storage.sdcard::sd-med card)))
     (setf (dev.storage.blk::blk-file med) 0
           (dev.storage.blk::blk-bs med) 512
@@ -139,7 +139,7 @@
     (emit-r32 2 #x104)                      ; x2 = VENDOR_BOOT_CNTRL after BOOT_EN self-clear
     (emit-r32 3 #x30)                       ; x3 = INT_STATUS before W1C
     (emit-run-a64)
-    (soc-irqs)
+    (sys.nx.soc::soc-irqs)
     (let ((c0 (aref *ccplex* 0)))
       (check (concatenate 'string "CCPLEX A57 SDMMC4 BOOT_EN self-clears (" label ")")
              (aref (isa.a64:a64-x c0) 2) #x00000010)
@@ -158,7 +158,7 @@
     (emit-w32 #x30 #x00000003)              ; W1C CMD_COMPLETE | XFER_COMPLETE
     (emit-r32 2 #x30)                       ; x2 = INT_STATUS after W1C
     (emit-run-a64)
-    (soc-irqs)
+    (sys.nx.soc::soc-irqs)
     (let ((c0 (aref *ccplex* 0)))
       (check (concatenate 'string "CCPLEX A57 SDMMC4 W1C clears INT_STATUS and GIC SPI 31 (" label ")")
              (list (ldb (byte 1 1) (aref (isa.a64:a64-x c0) 2))
@@ -178,7 +178,7 @@
   (emit-w32 #x0C #x00000000)                ; CMD0 without power/SD clock -> CMD_TIMEOUT
   (emit-r32 5 #x30)                         ; x5 = INT_STATUS before W1C
   (emit-run-a64)
-  (soc-irqs)
+  (sys.nx.soc::soc-irqs)
   (let ((c0 (aref *ccplex* 0)))
     (check "CCPLEX A57 SDMMC1 CAPABILITIES, HOST_VERSION, and clock stable"
            (list (aref (isa.a64:a64-x c0) 2)
@@ -199,7 +199,7 @@
   (emit-w32 #x30 #x00010000)                ; W1C CMD_TIMEOUT
   (emit-r32 2 #x30)
   (emit-run-a64)
-  (soc-irqs)
+  (sys.nx.soc::soc-irqs)
   (let ((c0 (aref *ccplex* 0)))
     (check "CCPLEX A57 SDMMC1 W1C clears INT_STATUS, GIC SPI 14, and LIC bank 0 bit 14"
            (list (ldb (byte 1 16) (aref (isa.a64:a64-x c0) 2))

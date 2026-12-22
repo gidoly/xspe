@@ -110,7 +110,7 @@
     (emit-se-write #x008 1)          ; START
     (emit-se-read 2 #x010)           ; x2 = INT_STATUS before W1C
     (emit-run-a64)
-    (soc-irqs)
+    (sys.nx.soc::soc-irqs)
     (let ((ct (read-words #x80100300 4))
           (c0 (aref *ccplex* 0)))
       (check "CCPLEX A57 SE AES-128 ECB encrypt differs from plaintext"
@@ -135,7 +135,7 @@
     (emit-se-write #x024 #x80100100)
     (emit-se-write #x008 1)
     (emit-run-a64)
-    (soc-irqs)
+    (sys.nx.soc::soc-irqs)
     (let ((c0 (aref *ccplex* 0)))
       (check "CCPLEX A57 SE W1C clears INT_STATUS bit 4"
              (ldb (byte 1 4) (aref (a64-x c0) 2)) 0)
