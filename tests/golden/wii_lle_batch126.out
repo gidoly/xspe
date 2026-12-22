@@ -1,0 +1,7 @@
+ipc: irq-cnt=3 msg1=10006101 msg2=10006102 msg3=10006103 arm-done=CAFEBABE ppc-done=B126D00E match=1
+ios-reload: rst-before=1 rst-after=0 marker=10500001 ver1=00240100 ver2=003A0200 ahbprot=FFFFFFFF
+mem-prot: reg=00010055 range=13FF13F0 lock-read=00000000
+mem-sync: arm-ver1=00240100 ppc-ver1=00240100 arm-ver2=003A0200 ppc-ver2=003A0200
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch126: done
+[exit 0]
