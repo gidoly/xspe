@@ -1,0 +1,12 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok SVC counts and EC (svc-sd=1, svc-h1x=1, EC=#x15, ret=0,0)
+ok SDMMC4 block 2 readback first/mid/last words match pattern
+ok Host1x syncpoint 0 fired GICv2 SPI 65 (INTID 97) and cleared
+ok TPIDRRO_EL0 preserved in EL0
+ok zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_el0_svc_sdmmc_host1x: all passed
+[exit 0]
