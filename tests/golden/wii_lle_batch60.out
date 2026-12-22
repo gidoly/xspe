@@ -1,0 +1,9 @@
+boot0-lock: rom 544F3042 ro 544F3042 hi 2222BBBB sticky 1000 lo 1111AAAA
+ehci-mmio: cap 1000010 hcs 1114 hlt 1000 run 0 ps 1008 rst 0/0
+ohci0-mmio: rev 10 rha 2 drwe 8000/0 ps 10101 rst 0
+aes-chain: diff 0 dec 0 irq 1
+usbv5: ver 50001 dc 0/80000001/0/0 wrp FFFFFC07 iv 0/50001 ctrl FFFFFFFA
+net-ncd-wd: ncd 0/1/12345678/17AB/0/FFFFFC07 wd 0/10006/6/5553/7FF/FFFFFC07
+sdio-kbd: ps FE0000 clk 2 st 2 sc FFFFFFFE wrp FFFFFC07 kbd 1/16/2/1/4/5/0/FFFFFC07/5
+err: unmapped 0 unknown 0
+[exit 0]
