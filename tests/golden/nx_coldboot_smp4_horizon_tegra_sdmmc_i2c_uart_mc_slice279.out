@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke Core 0, and halted
+ok All 4 cores booted EL3 -> EL2h -> EL1h
+ok Tegra SDMMC4 (SVC #0x38) verified on all 4 cores
+ok Tegra UARTA + I2C1/5 + MC + FLOW_CTLR (SVC #0x39) verified on all 4 cores
+ok 4-core ExitProcess, PMC_SCRATCH3/4, zero unexpected faults
+nx_coldboot_smp4_horizon_tegra_sdmmc_i2c_uart_mc_slice279: all passed
+[exit 0]
