@@ -111,6 +111,35 @@
     (format t "a 1920x1080 write-back's tile: ~Dx~D~%" (core:gfx-readback-tile-w 1920 1080 4)
             (core:gfx-readback-tile-h 1920 1080 4))
 
+    ;; 6. DX12 sRGB/UNORM RT format aliasing and sub-rect/feedback RT lookup
+    (let* ((unorm (isa.dx12:dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM"))
+           (srgb (isa.dx12:dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM_SRGB"))
+           (f16 (isa.dx12:dx12-value "DXGI_FORMAT_R16G16B16A16_FLOAT"))
+           (gfx (core:make-gfx)))
+      (core:rtcache-reset)
+      (present:present-crops-drop 0)
+      (core:rtcache-record 0 7 1 #x40000000 128 64 unorm 1 0 512 0 #x8000 0)
+      ;; sRGB view of UNORM color RT preserves sRGB; incompatible format falls back to RT format
+      (multiple-value-bind (bf dp st) (present:present-dx12gfx-tex-format-info 7 srgb)
+        (declare (ignore st))
+        (assert (= bf srgb))
+        (assert (not dp)))
+      (multiple-value-bind (bf dp st) (present:present-dx12gfx-tex-format-info 7 f16)
+        (declare (ignore st))
+        (assert (= bf unorm))
+        (assert (not dp)))
+      ;; Exact-size unattached hit with sRGB alias returns RT 7 directly
+      (assert (= (present:present-dx12gfx-rt-lookup p gfx #x40000000 128 64 1 1 nil nil srgb) 7))
+      ;; Incompatible format misses RT lookup
+      (assert (= (present:present-dx12gfx-rt-lookup p gfx #x40000000 128 64 1 1 nil nil f16) 0))
+      ;; Sub-rect hit returns a cached crop image (non-zero, distinct from RT 7)
+      (let ((crop1 (present:present-dx12gfx-rt-lookup p gfx #x40000000 64 32 1 1 nil nil srgb))
+            (crop2 (present:present-dx12gfx-rt-lookup p gfx #x40000000 64 32 1 1 nil nil srgb)))
+        (assert (and (/= crop1 0) (/= crop1 7)))
+        (assert (= crop1 crop2)))
+      (present:present-crops-drop 0)
+      (core:rtcache-reset))
+
     (test-clear-targets)
     (mx-gpu-resident-reset)
     (setf (present:pr-open p) 0)

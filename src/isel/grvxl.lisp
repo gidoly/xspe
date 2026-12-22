@@ -1296,7 +1296,7 @@
 
                    (defun ,(s "WINDOW-LOAD") (x addr-ref)
                      (declare (type ,(s "XL") x) (type u32 addr-ref) (ignorable addr-ref))
-                     ,(if spv-p
+                     ,(if (or spv-p (eq backend :dxil))
                           `(if (= (,(s "DRY") x) 1)
                                (progn (setf (,(s "WIN-USED") x) 1) 1)
                                (+ 1 (grvxl-window-load64 (- addr-ref 1) (grv "const" :imm 0) (grv "const" :imm 0))))
@@ -1325,7 +1325,7 @@
                          (progn
                            (,(s "FLUSH-WIN-LDS") x)
                            (setf (,(s "MEM") x)
-                                 ,(if spv-p
+                                 ,(if (or spv-p (eq backend :dxil))
                                       `(grvxl-window-store64 (,(s "MEM") x) (,(s "GUARD-NODE") x)
                                                              (- addr-ref 1) (grv "const" :imm 0) (grv "const" :imm 0) (- val-ref 1))
                                       `(grvxl-guarded-store (,(s "MEM") x) (,(s "GUARD-NODE") x)

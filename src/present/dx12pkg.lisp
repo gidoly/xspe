@@ -46,6 +46,7 @@
     #:present-dx12gfx-decode-begin #:present-dx12gfx-decode-texel
     #:present-dx12gfx-d24s8-p #:present-dx12gfx-d32s8-p
     #:present-dx12gfx-tex-dxf #:present-dx12gfx-tex-format-info #:present-dx12gfx-swizzle-mapping
+    #:present-dx12gfx-rt-lookup
     #:present-dx12gfx-bind-sampled-unit #:present-dx12gfx-wb-read #:present-dx12gfx-wb-get
     #:present-read-rect-enqueue #:present-read-flush-wait
     #:present-dx12gfx-show #:present-dx12gfx-repack-texel #:present-dx12gfx-tex-cache-upload
@@ -86,6 +87,7 @@
     #:present-target-free #:present-target-handle #:present-target-view #:present-target-use
     #:present-clear #:present-clear-images #:present-clear-masked #:present-pass #:present-pass-targets #:present-pass-views #:present-pipeline #:present-draw #:present-draw-call #:present-stage-inputs #:present-bind-constants
     #:present-units-reset #:present-srvs-drop #:present-srv #:present-sampler #:present-stencil-srv-format
+    #:present-target-crop #:present-crops-drop
     #:present-unit-bind #:present-units-unbind #:*present-units* #:pu-unit-mask
     #:present-texture-upload #:present-reserve-tex-upload #:present-tex-slice-fits-p
     #:present-invalidate-targets #:present-dx12-tex-swizzle
@@ -155,10 +157,11 @@
     #:host-dx12p-image-format #:host-dx12p-image-size
     #:host-dx12p-image-view
     #:host-dx12p-texture #:host-dx12p-image-handle #:host-dx12p-image-free #:host-dx12p-image-use
-    #:host-dx12p-texture-copy #:host-dx12p-texture-copy-box #:host-dx12p-tex-stage-used
+    #:host-dx12p-texture-copy #:host-dx12p-texture-copy-box #:host-dx12p-copy-image-rect #:host-dx12p-tex-stage-used
     #:host-dx12p-tex-cpu-begin #:host-dx12p-tex-cpu-end
     #:host-dx12p-srv-make #:host-dx12p-srv-free #:host-dx12p-sampler-make #:host-dx12p-sampler-free
-    #:host-dx12p-texture-slots #:host-dx12p-bind-cbv-table #:host-dx12p-bind-textures #:host-dx12p-shader-make #:host-dx12p-shader-free
+    #:host-dx12p-texture-slots #:host-dx12p-bind-cbv-table #:host-dx12p-bind-textures #:host-dx12p-bind-uav-u1 #:host-dx12p-shader-make #:host-dx12p-shader-free
+    #:present-dx12-win-reset #:present-dx12-win-add #:present-dx12-stage-ssbos
     #:host-dx12p-upload-buffer #:host-dx12p-upload-gpu-va #:host-dx12p-upload-size
     #:host-dx12p-in-flight
     #:host-dx12p-put8 #:host-dx12p-put16 #:host-dx12p-put32 #:host-dx12p-put-wmem #:host-dx12p-zero #:host-dx12p-get
