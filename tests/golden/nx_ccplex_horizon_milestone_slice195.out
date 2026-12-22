@@ -1,0 +1,13 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010400
+nx ccplex: core 1 starts at EL3 at 007C010400
+ok Stage 1 BPMP Package2 SE decrypt, SHA-256 and locked keyslot 10
+ok Stage 2 EL3 SecMon SMC getConfig and locked-slot AES decrypt
+ok Stage 3 demand-page, COW fault and AT S1E0W PAR_EL1 verification
+ok Stage 4 ASID 1 <-> ASID 2 isolation and synchronous IPC
+ok Stage 5 SMP TLBI VAE1IS shootdown, GICv2 SGI 2 and CNTV PPI 27
+ok both cores completed with zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_milestone_slice195: all passed
+[exit 0]
