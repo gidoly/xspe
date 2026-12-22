@@ -648,7 +648,7 @@
     (unless (= (a64-exc cpu) +exc-refused+)
       (setf (sreg par-el1)
             (if (/= (logand p +xl-fault+) 0)
-                (logior #x801 (ash (logand p 63) 1))
+                (logior #x801 (ash (logand p 63) 1) (if (/= (logand p +xl-s2fault+) 0) #x200 0))
                 ;; the attribute: MAIR's of the leaf; with the MMU off Device-nGnRnE (0),
                 ;; or Normal Write-Back (#xFF) under HCR_EL2.DC
                 (let* ((r (if (< el 2) 1 el))

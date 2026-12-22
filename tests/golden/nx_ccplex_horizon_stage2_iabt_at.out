@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL2=8, EL1=4, EL0=0)
+ok Stage-2 XN Instruction Abort routed to EL2 (cnt=1, EC=#x20, IFSC=#x0F)
+ok Stage-2 IABT FAR_EL2 and HPFAR_EL2 match faulting IPA
+ok EL0 executes code page from Host PA after XN cleared (IPA stays 0)
+ok Stage-2 2 MiB L2 block write/read hits Host PA (IPA stays 0)
+ok AT S12E0R remapped page PAR_EL1 (F=0, Host PA)
+ok AT S12E0R 2 MiB block PAR_EL1 (F=0, Host PA)
+ok AT S12E0R faults on EL1-only page (F=1, FST=#x0F), AT S12E1R succeeds
+ok zero unexpected EL1 faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_stage2_iabt_at: all passed
+[exit 0]
