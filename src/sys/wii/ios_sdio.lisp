@@ -402,4 +402,4 @@
            ((not (ipc-range-ok out-pa out-len)) +ipc-einval+)
            (t (gc-write8 out-pa *kbd-leds*)
               0)))
-    (t 0)))
+    (t +ipc-einval+)))
