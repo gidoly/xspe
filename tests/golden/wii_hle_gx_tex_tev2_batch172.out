@@ -1,0 +1,9 @@
+tex-rgba8: FF123456
+tex-rgb565: c0=FFFF0000 c1=FF00FF00
+tex-rgb5a3: opaq=FF0000FF alpha=FFAA5500
+tex-i8-ia8: i8=FF9A9A9A ia8=FF7B7B7B
+tex-cmpr: i0=FFFF0000 i1=FF0000FF i2=FF9F005F i3=FF5F009F
+tex-i4-ia4: i4=FFAAAAAA ia4=FF555555
+tev2-mul: px=FF121A16
+batch172-done: unknown 0 unmapped 0
+[exit 0]
