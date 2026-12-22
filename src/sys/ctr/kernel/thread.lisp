@@ -36,6 +36,8 @@
 (defconstant +w-sleep+ 1)
 (defconstant +w-arbiter+ 2)
 (defconstant +w-ipc+ 3)                   ; a service's request parked (ipc.lisp, IPC-PARK)
+(defconstant +w-usess+ 4)                 ; a client's SendSyncRequest on a user session
+(defconstant +w-reply-recv+ 5)            ; a server's ReplyAndReceive waiting for a request or port
 
 (defconstant +max-wait+ 64)               ; the handles a WaitSynchronizationN takes here
 
@@ -168,6 +170,9 @@
     (3 (or (= (oa o) 0) (= (oa o) (+ i 1))))                                     ; mutex: free or its own
     (4 (> (oa o) 0))                                                             ; semaphore
     ((5 6) (= (oa o) 1))                                                         ; event, timer
+    (11 (> (aref *port-q-count* (oa o)) 0))                                      ; server port: pending accept
+    (13 (let ((s (oa o)))
+          (or (> (aref *us-req-count* s) 0) (= (aref *us-client-obj* s) 0))))    ; server session: req or closed
     (t nil)))
 
 (defun acquire (o i)
@@ -227,7 +232,9 @@
           do (let ((best 32))
                (declare (type u32 best))
                (dotimes (i 32)
-                 (when (and (= (aref *t-state* i) +t-waiting+) (= (aref *t-wait-kind* i) +w-sync+)
+                 (when (and (= (aref *t-state* i) +t-waiting+)
+                            (or (= (aref *t-wait-kind* i) +w-sync+)
+                                (= (aref *t-wait-kind* i) +w-reply-recv+))
                             (not (logbitp i done)) (waits-on-p i o)
                             (or (= best 32) (< (aref *t-prio* i) (aref *t-prio* best))
                                 (and (= (aref *t-prio* i) (aref *t-prio* best))
@@ -237,7 +244,10 @@
                    (setq go nil)
                    (let ((k (wait-ready-index best)))
                      (setq done (logior done (ash 1 best)))
-                     (unless (= k #xFFFFFFFF) (wait-through best k)))))))
+                     (unless (= k #xFFFFFFFF)
+                       (if (= (aref *t-wait-kind* best) +w-reply-recv+)
+                           (reply-recv-wake best k)
+                           (wait-through best k))))))))
   ;; a pulse lets the waiters through, then is clear again
   (when (and (or (= (okind o) +o-event+) (= (okind o) +o-timer+)) (= (ob o) 2)) (setf (oa o) 0))
   nil)

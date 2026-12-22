@@ -45,7 +45,7 @@
     o))
 
 (defun svc-connect-to-port ()
-  "ConnectToPort(R1 the port's name) -> R1 a session: srv: and err:f"
+  "ConnectToPort(R1 the port's name) -> R1 a session: srv:, err:f, or a user-created named port"
   (let* ((a (aref (arm-r *cpu*) 1))
          (iface (cond ((and (bytes= a "srv:") (= (rd8 (+ a 4)) 0)) (iface-of "snx::ctr::srv"))
                       ((and (bytes= a "err:f") (= (rd8 (+ a 5)) 0)) (iface-of "xspe::ctr::err"))
@@ -58,9 +58,13 @@
               (let ((h (obj-handle o)))
                 (setf (aref (arm-r *cpu*) 1) h)
                 (if (= h 0) +r-out-of-handles+ +ok+))))
-        (progn
-          (say 0 "ctr: ConnectToPort " (text a (cstr-len a 12)) ": unknown port")
-          +r-not-found+))))
+        (let ((p (port-find-name a)))
+          (declare (type u32 p))
+          (if (/= p 0)
+              (port-connect p)
+              (progn
+                (say 0 "ctr: ConnectToPort " (text a (cstr-len a 12)) ": unknown port")
+                +r-not-found+))))))
 
 (defun translate-in ()
   "the request's translate words: a process ID descriptor gets the application's"
@@ -77,20 +81,22 @@
 (defun ipc-request (h)
   "SendSyncRequest(H) -> the SVC's result (the command's own is in the reply)"
   (declare (type u32 h))
-  (let ((o (handle-of-kind h +o-session+)))
-    (if (= o 0)
-        +r-invalid-handle+
-        (progn
-          (setq *cb* (+ (tls-of *cur*) #x80) *ipc-obj* o *ipc-cmd* (ash (rd32 *cb*) -16)
-                *ipc-count* (+ *ipc-count* 1))
-          (when (>= *fmt-verbose* 3)
-            (host-write-string "ctr: ipc ")
-            (ctr-iface-say (oa o))
-            (say 3 " " (hex (rd32 *cb*) 8)))
-          (translate-in)
-          (setq *ipc-parked* 0)
-          (ctr-dispatch (oa o) *ipc-cmd*)
-          (if (= *ipc-parked* 1) #xFFFFFFFF +ok+)))))
+  (let ((o (handle-obj h)))
+    (declare (type u32 o))
+    (cond ((= o 0) +r-invalid-handle+)
+          ((= (okind o) +o-client-session+) (usess-send-sync o))
+          ((/= (okind o) +o-session+) +r-invalid-handle+)
+          (t
+           (setq *cb* (+ (tls-of *cur*) #x80) *ipc-obj* o *ipc-cmd* (ash (rd32 *cb*) -16)
+                 *ipc-count* (+ *ipc-count* 1))
+           (when (>= *fmt-verbose* 3)
+             (host-write-string "ctr: ipc ")
+             (ctr-iface-say (oa o))
+             (say 3 " " (hex (rd32 *cb*) 8)))
+           (translate-in)
+           (setq *ipc-parked* 0)
+           (ctr-dispatch (oa o) *ipc-cmd*)
+           (if (= *ipc-parked* 1) #xFFFFFFFF +ok+)))))
 
 ;;; ---- requests that wait --------------------------------------------------------------------------
 
@@ -182,7 +188,11 @@
            (setf (aref *t-state* i) +t-free+ (okind o) +o-free+)
            (setq *objects-live* (- *objects-live* 1)))))
     (6 (setf (aref *obj-at* o) 0))
-    (9 (session-gone o)))                        ; kernel/last.lisp
+    (9 (session-gone o))                         ; kernel/last.lisp
+    (11 (port-server-gone o))                    ; kernel/svc.lisp
+    (12 (port-client-gone o))
+    (13 (usess-server-gone o))
+    (14 (usess-client-gone o)))
   nil)
 
 ;;; ---- buffers -------------------------------------------------------------------------------------

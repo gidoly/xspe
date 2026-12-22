@@ -51,6 +51,8 @@
 (defconstant +r-invalid-enum+ #xD8E007ED)    ; a value the call has no meaning for [AZAHAR] (errors.h)
 (defconstant +r-too-many+ #xD8600413)
 (defconstant +r-sync-cancelled+ #xC920181A)  ; ERR_SYNCHRONIZATION_CANCELED [AZAHAR]
+(defconstant +r-session-closed+ #xC920181A)  ; ERR_SESSION_CLOSED_BY_REMOTE [AZAHAR]
+(defconstant +r-max-connections+ #xD820181E) ; ERR_MAX_CONNECTIONS_REACHED [AZAHAR]
 
 ;;; ---- objects -------------------------------------------------------------------------------------
 
@@ -65,14 +67,29 @@
 (defconstant +o-arbiter+ 8)
 (defconstant +o-session+ 9)
 (defconstant +o-limit+ 10)
+(defconstant +o-server-port+ 11)
+(defconstant +o-client-port+ 12)
+(defconstant +o-server-session+ 13)
+(defconstant +o-client-session+ 14)
 
 (defconstant +objects+ 512)
 (defconstant +handles+ 512)
+(defconstant +max-ports+ 32)
+(defconstant +port-q-cap+ 16)
+(defconstant +max-usess+ 64)
+(defconstant +usess-q-cap+ 8)
 
 (declaim (type (simple-array u8 (512)) *obj-kind*)
          (type (simple-array u32 (512)) *obj-refs* *obj-a* *obj-b* *obj-c* *obj-d*)
          (type (simple-array u64 (512)) *obj-at* *obj-every*)
          (type (simple-array u16 (512)) *h-obj* *h-gen*)
+         (type (simple-array u8 (32)) *port-used* *port-name-len* *port-q-head* *port-q-count*)
+         (type (simple-array u32 (32)) *port-server-obj* *port-client-obj* *port-max* *port-active*)
+         (type (simple-array u8 (384)) *port-names*)
+         (type (simple-array u16 (512)) *port-q*)
+         (type (simple-array u8 (64)) *us-used* *us-port* *us-active-client* *us-req-head* *us-req-count*)
+         (type (simple-array u32 (64)) *us-server-obj* *us-client-obj*)
+         (type (simple-array u8 (512)) *us-req-q*)
          (type u32 *process-obj* *limit-obj* *objects-live* *proc-ideal-cpu* *kernel-cpu-speed*)
          (type u8 *proc-affinity*))
 (defparameter *obj-kind* (make-array 512 :element-type 'u8 :initial-element 0))
@@ -86,6 +103,26 @@
 ;; a handle slot: 1 + its object (0: free), its generation
 (defparameter *h-obj* (make-array 512 :element-type 'u16 :initial-element 0))
 (defparameter *h-gen* (make-array 512 :element-type 'u16 :initial-element 0))
+;; user-created ports (CreatePort / CreateSessionToPort / ConnectToPort / AcceptSession)
+(defparameter *port-used* (make-array 32 :element-type 'u8 :initial-element 0))
+(defparameter *port-server-obj* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *port-client-obj* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *port-max* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *port-active* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *port-name-len* (make-array 32 :element-type 'u8 :initial-element 0))
+(defparameter *port-names* (make-array 384 :element-type 'u8 :initial-element 0))
+(defparameter *port-q* (make-array 512 :element-type 'u16 :initial-element 0))
+(defparameter *port-q-head* (make-array 32 :element-type 'u8 :initial-element 0))
+(defparameter *port-q-count* (make-array 32 :element-type 'u8 :initial-element 0))
+;; user-to-user synchronous IPC sessions (CreateSession / AcceptSession / SendSyncRequest / ReplyAndReceive)
+(defparameter *us-used* (make-array 64 :element-type 'u8 :initial-element 0))
+(defparameter *us-server-obj* (make-array 64 :element-type 'u32 :initial-element 0))
+(defparameter *us-client-obj* (make-array 64 :element-type 'u32 :initial-element 0))
+(defparameter *us-port* (make-array 64 :element-type 'u8 :initial-element 0))
+(defparameter *us-active-client* (make-array 64 :element-type 'u8 :initial-element 32))
+(defparameter *us-req-q* (make-array 512 :element-type 'u8 :initial-element 0))
+(defparameter *us-req-head* (make-array 64 :element-type 'u8 :initial-element 0))
+(defparameter *us-req-count* (make-array 64 :element-type 'u8 :initial-element 0))
 (defparameter *process-obj* 0)
 (defparameter *limit-obj* 0)
 (defparameter *objects-live* 0)
@@ -182,9 +219,21 @@
       (setq *objects-live* (- *objects-live* 1)))
     h))
 
+(defun ports-reset ()
+  (dotimes (i +max-ports+)
+    (setf (aref *port-used* i) 0 (aref *port-server-obj* i) 0 (aref *port-client-obj* i) 0
+          (aref *port-max* i) 0 (aref *port-active* i) 0 (aref *port-name-len* i) 0
+          (aref *port-q-head* i) 0 (aref *port-q-count* i) 0))
+  (dotimes (i +max-usess+)
+    (setf (aref *us-used* i) 0 (aref *us-server-obj* i) 0 (aref *us-client-obj* i) 0
+          (aref *us-port* i) 0 (aref *us-active-client* i) 32
+          (aref *us-req-head* i) 0 (aref *us-req-count* i) 0))
+  nil)
+
 (defun handles-reset ()
   (dotimes (i +objects+) (setf (okind i) +o-free+ (aref *obj-refs* i) 0))
   (dotimes (i +handles+) (setf (aref *h-obj* i) 0 (aref *h-gen* i) 0))
+  (ports-reset)
   (setq *objects-live* 0 *proc-affinity* 1 *proc-ideal-cpu* 0 *kernel-cpu-speed* 0
         *process-obj* (obj-new +o-process+) *limit-obj* (obj-new +o-limit+))
   (obj-ref *process-obj*)
