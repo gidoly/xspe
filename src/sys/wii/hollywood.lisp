@@ -1126,11 +1126,11 @@ UNVERIFIED against live Hollywood hardware."
                 (let ((bad 0))
                   (declare (type u8 bad))
                   ;; UNVERIFIED exact hardware error code for u32-wrapping /dev/di IOCTLV outputs
-                  (when (and (> out-cnt 0) (> out0-len 0) (> *wii-part-tmd-size* 0))
-                    (let ((n (min out0-len *wii-part-tmd-size*)))
-                      (declare (type u32 n))
-                      (unless (ipc-range-ok out0-pa n)
-                        (setq bad 1))))
+                  ;; Validate out0 against the caller's full length before wii-open-partition
+                  ;; updates *wii-part-tmd-size* (previously checked the stale pre-open size).
+                  (when (and (> out-cnt 0) (> out0-len 0))
+                    (unless (ipc-range-ok out0-pa out0-len)
+                      (setq bad 1)))
                   (when (> out-cnt 1)
                     (let ((out1-pa (ipc-vec-ptr vec-pa (+ in-cnt 1)))
                           (out1-len (ipc-vec-len vec-pa (+ in-cnt 1))))

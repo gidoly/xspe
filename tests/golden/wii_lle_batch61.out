@@ -1,0 +1,7 @@
+boot0-chain: sha 0 b0 0 rst 1/0 r2 B0071001 pc D400814 insns 11
+di-openpart-wrap: tmd0 0 wrp FFFFFC07 nodisc 2
+ipc-doorbell: a1 1/1 p1 1/0 idle 0/0/0
+es-lifecycle: lt 0 tid 10001/12345678 tmd 520 cfd 0 sk 16/24/256/FFFFFC07/FFFFFC07 rd 4/50 cl 0/FFFFFC07
+fs-lifecycle: cf 0 wr 8/FFFFFF9B sk 5/FFFFFF9B st 0/8/5 rd 4/A4/FFFFFF9B del 0 ro FFFFFFFF
+err: unmapped 0 unknown 0
+[exit 0]
