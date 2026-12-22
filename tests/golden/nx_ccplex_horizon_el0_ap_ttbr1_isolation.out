@@ -1,0 +1,14 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok EL0 TPIDRRO_EL0 (#xC0001490)
+ok dabort-cnt == 3
+ok fault 0: EL0 AP=00 kernel-only read (EC=#x24, DFSC=#x0F, WnR=0, FAR=#x00403000, w0=#x11111111, seed preserved)
+ok fault 1: EL0 TTBR1 read (EC=#x24, DFSC=#x0F, WnR=0, FAR=#xFFFFFFFF80020000, w1=#x22222222)
+ok fault 2: EL0 AP=11 RO read ok + write trap (read=#x00001490, EC=#x24, DFSC=#x0F, WnR=1, FAR=#x00406000, backing=#x00001490)
+ok SVC #1 dispatch (EC=#x15, svc-cnt=1, ret=0)
+ok zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_el0_ap_ttbr1_isolation: all passed
+[exit 0]
