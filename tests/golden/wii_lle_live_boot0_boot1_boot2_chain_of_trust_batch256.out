@@ -1,0 +1,9 @@
+boot0-pre: reg 00000000 active 1 w0 EA00000E rst FFFFFFDF held 1 pc 80010000 was-reset 1
+stage0-boot0: seed B0070256 sha-ok 1 irq 02/04/08 boot0 00001000 active 0
+stage1-boot1: marker B0071256 sha-ok 1 irq 02/04/08
+boot1-sha1: B0B25083 2645AC30 8CE3DFEF 3BBD693A ED2D8854
+boot2-sha1: E2565FA9 A96361AC F19EB210 60C34BF0 7661FE6A
+stage2-boot2: marker B0072256 vec18 EA000018 rst FFFFFFFF ahb 00000000->FFFFFFFF
+ipc: req 494F5301 reply ECEA5157 irq ECEA5157 done 1 verify 600D0256 armirq 00000000 ppcirq 0000000E
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
