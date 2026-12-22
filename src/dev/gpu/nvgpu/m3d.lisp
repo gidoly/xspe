@@ -19,10 +19,15 @@
 ;;;;     0x46 is a code word; 0x47 sets the start slot, 0x48 is a macro's
 ;;;;     start address (both pointers move by one after each word; on GA10F,
 ;;;;     0x45 and 0x48 name 96-bit instruction groups, three words each)
-;;;;   * the macro calls, methods 0xE00 to 0xFFF: an even method starts a
-;;;;     call of macro (method - 0xE00) / 2, and each word up to the last
-;;;;     of its command header's data is a parameter; the call runs at the
-;;;;     last, on the model's macro unit (macro-mme.lisp, macro-mme2.lisp)
+;;;;   * the macro calls, methods 0xE00 to 0xFFF (open-gpu-doc clb197.h
+;;;;     CALL_MME_MACRO / CALL_MME_DATA and NVN/Nouveau driver behaviour):
+;;;;     even 0xE00 + 2*n starts macro n with its first parameter, odd
+;;;;     0xE01 + 2*n appends parameters to macro n, flushing on a
+;;;;     non-matching method, a new even CALL_MME_MACRO, or job end, on the
+;;;;     model's macro unit (macro-mme.lisp, macro-mme2.lisp). Drivers send
+;;;;     multi-parameter calls with INCREASE_ONCE (mode 5), whereas an
+;;;;     INCREASING (mode 1) packet crossing into higher even methods starts
+;;;;     new macro calls
 ;;;;   * the shadow RAM (0x49, its mode in bits 1:0): with mode 0 or 1 a
 ;;;;     write of a register from 0x80 up also goes to the shadow RAM, with
 ;;;;     mode 2 it does not, with mode 3 the shadow RAM's value replaces the

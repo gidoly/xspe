@@ -88,17 +88,19 @@
 (dotimes (i 120) (w (aref *code* i)))
 (w (h 1 0 #x47 1) 0 (h 3 0 #x48 9) 0 12 40 60 70 80 90 100 110)
 (run +ch+)
-;; the calls: increase once (the first word to the even method, the rest to the odd), increasing, inline
+;; the calls: increase once (first word to even CALL_MME_MACRO, rest to odd CALL_MME_DATA), inline, and
+;; increasing across two even macro methods (0xE06 -> macro 3, 0xE08 -> macro 4)
 (defun flush () (w (h 1 0 #xD02 1) 0))
 (w (h 5 0 #xE00 2) #xFFFFFFF0 #x20) (flush)
 (w (h 5 0 #xE00 2) #x10 #x20) (flush)
-(w (h 1 0 #xE02 6) #x12345678 #xABCDEF01 #x1111 #x2222 #x3333 #x4444) (flush)
+(w (h 5 0 #xE02 6) #x12345678 #xABCDEF01 #x1111 #x2222 #x3333 #x4444) (flush)
 (w (h 4 0 #xE04 4)) (flush)
 (w (h 4 0 #xE06 0)) (flush)
 (w (h 4 0 #xE08 0)) (flush)
 (w (h 4 0 #xE0A 0)) (flush)
 (w (h 4 0 #xE0C #x1234)) (flush)
 (w (h 4 0 #xE0E 0)) (flush)
+(w (h 1 0 #xE06 4) 0 0 0 0) (flush)
 (run +ch+)
 ;; the shadow RAM: track, replay, passthrough, replay; firmware call 4; macro I after each
 (w (h 1 0 #x49 1) 0 (h 1 0 #xD01 1) #x111 (h 4 0 #xE10 0) (h 1 0 #x8C4 1) 0)

@@ -1,5 +1,5 @@
 mme: the word 0x00000006 at 0x0064 is no instruction: it is skipped, and the macro goes on
-macros: 10 11 FFFFFFD0 FFFFFFD0 FFFFFFD0 FFFFFFF0 20 FFFFFFD0 FFFFFFDF FFFFFFFF 30 30 FFFFFFF0 FFFFFFEF 30 30 0 10 FFFFFFFF FFFFFFFF 1234567D 123F0678 DEF0 CD00 8800 12345678 1111 2222 3333 5 FFFFFFFE 0 77 A 4 52 61 63 72 74 75 82 84 85 1234 95 102 111 0 111 1 333 1 111 1 0 0 0 0 0 0 0 0 0
+macros: 10 11 FFFFFFD0 FFFFFFD0 FFFFFFD0 FFFFFFF0 20 FFFFFFD0 FFFFFFDF FFFFFFFF 30 30 FFFFFFF0 FFFFFFEF 30 30 0 10 FFFFFFFF FFFFFFFF 1234567D 123F0678 DEF0 CD00 8800 12345678 1111 2222 3333 5 FFFFFFFE 0 77 A 4 52 61 63 72 74 75 82 84 85 1234 95 102 61 63 72 74 75 111 0 111 1 333 1 111 1 0 0 0 0
 i2m 3d: 44332211 776655 0
 i2m compute: A3A2A1A0 A5A4 0 0 B3B2B1B0 B5B4 0 0 C3C2C1C0 C5C4 0 0
 i2m class: DDCCBBAA 11FFEE00 0
@@ -23,5 +23,5 @@ maxwell: an inline-to-memory launch of more than 64 MiB is refused: nothing is w
 maxwell: a DMA copy of more than 256 MiB is refused: nothing is copied
 not written: 0 0
 not copied: 0 0
-runs 8, jobs 8, macros 13, copies 6, illegal 1, skipped 1, unrun 1, past 1, no class 1, refused 4
+runs 8, jobs 8, macros 15, copies 6, illegal 1, skipped 1, unrun 1, past 1, no class 1, refused 4
 [exit 0]
