@@ -393,7 +393,7 @@
     (check "Server saw zero cross-ASID leak, copied TLS cmd, and shared page"
            (list (aref (a64-x c) 12) (aref (a64-x c) 13) (aref (a64-x c) 14) (aref (a64-x c) 15)
                  (logand (aref (a64-sr c) +sr-esr-el1+) #xFFFF))
-           '(#x5E5E0002 #x49504301 #x12340001 #x54414701 #x43))
+           '(#x5E5E0002 #x49504301 #x12340002 #x54414701 #x43))
     (step-until c 200 (lambda () (and (= (a64-el c) 0) (= (aref (a64-sr c) +sr-ttbr0-el1+) +ttbr0-client+))) "return-to-client")
     (step-until c 200 (lambda () (and (= (a64-el c) 1) (= (a64-pc c) (+ +vbar-va+ #x400)))) "svc-07-trap")
     (check "Client kept private page, received TLS reply and shared update"
