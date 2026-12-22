@@ -4,7 +4,8 @@
 (in-package :sys.ctr.lle)
 
 (declaim (notinline lle-read8 lle-read16 lle-write8 lle-write16 lle-write32
-                    lle-phys-read8 lle-phys-read16 lle-phys-write8 lle-phys-write16))
+                    lle-phys-read8 lle-phys-read16 lle-phys-write8 lle-phys-write16
+                    dsp-sync-apbp-in))
 
 (declaim (type u32 *dsp-pdata* *dsp-padr* *dsp-pcfg* *dsp-psts*
                     *dsp-psem* *dsp-pmask* *dsp-pclear* *dsp-sem*)
@@ -49,6 +50,7 @@
   (declare (type u32 mask))
   (setq *dsp-sem* (logior *dsp-sem* (logand mask #xFFFF)))
   (dsp-update-irq)
+  (dsp-sync-apbp-in)
   nil)
 
 (defun dsp-post-reply (idx val)
@@ -56,7 +58,8 @@
   (when (< idx 3)
     (setf (aref *dsp-rep* idx) (logand val #xFFFF))
     (setq *dsp-psts* (logior *dsp-psts* (ash #x0400 idx)))
-    (dsp-update-irq))
+    (dsp-update-irq)
+    (dsp-sync-apbp-in))
   nil)
 
 (defun dsp-consume-cmd (idx)
@@ -66,6 +69,7 @@
       (let ((v (aref *dsp-cmd* idx)))
         (declare (type u16 v))
         (setq *dsp-psts* (logandc2 *dsp-psts* (ash #x2000 idx)))
+        (dsp-sync-apbp-in)
         v)
       0))
 
@@ -73,6 +77,7 @@
   "DSP-side acknowledge of ARM11->DSP semaphore bits in DSP_PSEM."
   (declare (type u32 mask))
   (setq *dsp-psem* (logandc2 *dsp-psem* (logand mask #xFFFF)))
+  (dsp-sync-apbp-in)
   nil)
 
 (defun csnd-step-channels (bytes)
@@ -385,22 +390,27 @@
                    (#x18 0)
                    (#x1C *dsp-sem*)
                    (#x20 (aref *dsp-cmd* 0))
+                   ;; Split byte-lane reads of DSP_PREP0..2 clear PSTS reply-ready on high-byte or >=16-bit read
+                   ;; (matches DSP_PDATA; UNVERIFIED live HW) and mirror PSTS into Teak APBP DMEM #xF014.
                    (#x24 (progn
-                           (when (< byte-off 2)
+                           (when (and (< byte-off 2) (or (>= width 2) (= byte-off 1)))
                              (setq *dsp-psts* (logandc2 *dsp-psts* #x0400))
-                             (dsp-update-irq))
+                             (dsp-update-irq)
+                             (dsp-sync-apbp-in))
                            (aref *dsp-rep* 0)))
                    (#x28 (aref *dsp-cmd* 1))
                    (#x2C (progn
-                           (when (< byte-off 2)
+                           (when (and (< byte-off 2) (or (>= width 2) (= byte-off 1)))
                              (setq *dsp-psts* (logandc2 *dsp-psts* #x0800))
-                             (dsp-update-irq))
+                             (dsp-update-irq)
+                             (dsp-sync-apbp-in))
                            (aref *dsp-rep* 1)))
                    (#x30 (aref *dsp-cmd* 2))
                    (#x34 (progn
-                           (when (< byte-off 2)
+                           (when (and (< byte-off 2) (or (>= width 2) (= byte-off 1)))
                              (setq *dsp-psts* (logandc2 *dsp-psts* #x1000))
-                             (dsp-update-irq))
+                             (dsp-update-irq)
+                             (dsp-sync-apbp-in))
                            (aref *dsp-rep* 2)))
                    (t 0))))
           (declare (type u32 off reg byte-off shift wmask raw))

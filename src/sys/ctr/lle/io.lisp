@@ -486,10 +486,15 @@
                    (base (logandc2 nv #x80800000)))
                (declare (type u32 cmd0 base))
                (if (= *card-inserted* 0)
-                   (setq *ntr-romctrl*
-                         (if (or (= cmd0 #x90) (= cmd0 #xB8))
-                             (logior base #x00800000)
-                             base))
+                   (progn
+                     (setq *ntr-xfer-mode* 0 *ntr-xfer-rem* 0
+                           *ntr-romctrl*
+                           (if (or (= cmd0 #x90) (= cmd0 #xB8))
+                               (logior base #x00800000)
+                               base))
+                     ;; Absent-card non-ID commands complete immediately and pulse IRQ 23 if AUXSPICNT.14 set (UNVERIFIED live HW).
+                     (when (and (/= cmd0 #x90) (/= cmd0 #xB8) (logbitp 14 *ntr-auxspicnt*))
+                       (lle-irq9 23)))
                    (cond
                      ((or (= cmd0 #x90) (= cmd0 #xB8))
                       (setq *ntr-xfer-mode* 1 *ntr-xfer-off* 0 *ntr-xfer-rem* 1
@@ -2487,10 +2492,11 @@
                      (if (logbitp 29 nv)
                          (logior base #x40000000)
                          base))
-               (lle-irq11 #x4B (if (logbitp 30 *lle-y2r-cnt*) 1 0)))
+               ;; Gate GIC SPI #x4B on both IRQ_EN (bit 29) and IRQ_FLAG (bit 30) (UNVERIFIED live masking).
+               (lle-irq11 #x4B (if (and (logbitp 29 *lle-y2r-cnt*) (logbitp 30 *lle-y2r-cnt*)) 1 0)))
              (progn
                (setq *lle-y2r-cnt* nv)
-               (lle-irq11 #x4B (if (logbitp 30 *lle-y2r-cnt*) 1 0))))))
+               (lle-irq11 #x4B (if (and (logbitp 29 *lle-y2r-cnt*) (logbitp 30 *lle-y2r-cnt*)) 1 0))))))
       ((= reg #x04)
        (setq *lle-y2r-dim* (logior (logandc2 *lle-y2r-dim* lmask) wval)))
       ((= reg #x08)
