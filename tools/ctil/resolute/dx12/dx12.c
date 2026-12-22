@@ -115,7 +115,7 @@ static int dx12_debug_wanted(int *explicit_on)
 	const char *v = CTIL_N(setting)("DX12_DEBUG");
 	*explicit_on = 0;
 	if (!v || !v[0])
-		return 1; /* active by default when SDK layers are present */
+		return 0; /* off by default; opt in with --dx12-debug 1 */
 	if (strcmp(v, "0") == 0 || strcmp(v, "false") == 0 || strcmp(v, "off") == 0)
 		return 0;
 	*explicit_on = 1;

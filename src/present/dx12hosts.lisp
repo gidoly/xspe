@@ -313,7 +313,7 @@
 (define-host-setting "DX12_OFF" "KEYS"
   "Direct3D 12 features turned off, a comma list of names or 0x keys (default: none)")
 (define-host-setting "DX12_DEBUG" "0"
-  "0, false or off turns the Direct3D 12 debug layer off (default: on where the SDK layers are installed)")
+  "1 turns the Direct3D 12 debug layer on (default: 0, off)")
 (define-host-setting "DX12_DEBUG_INFO" "1"
   "print the Direct3D 12 debug layer's information messages too (default: errors and warnings)")
 (define-host-setting "DXIL_DLL" "FILE"

@@ -1953,7 +1953,7 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 	uint32_t zi, yi, plane_stride, fp_w, fp_h;
 	const uint8_t *src_base;
 
-	if (!P.open || !P.upload_ptr || !P.tex_stage_ptr || image == 0 || image > P.nimg ||
+	if (!P.open || !P.upload_ptr || image == 0 || image > P.nimg ||
 	    !P.img[image - 1u].res || width == 0 || height == 0)
 		return;
 	t = &P.img[image - 1u];
@@ -1993,20 +1993,31 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0)
 		return;
 
-	staged_off = (P.tex_stage_used + 511u) & ~511u;
-	if (staged_off + total_bytes > DX12P_TEX_STAGE_SIZE) {
-		fprintf(stderr, CTIL_NAME ": dx12p texture staging buffer exhausted\n");
-		return;
-	}
-	src_base = P.upload_ptr + offset;
-	for (zi = 0; zi < d; zi++) {
-		for (yi = 0; yi < row_count; yi++) {
-			const uint8_t *srow = src_base + ((size_t)zi * row_count + yi) * src_row_bytes;
-			uint8_t *drow = P.tex_stage_ptr + staged_off + ((size_t)zi * row_count + yi) * dst_row_pitch;
-			memcpy(drow, srow, src_row_bytes);
+	memset(&src, 0, sizeof src);
+	if (!t->is_depth && (offset & 511u) == 0u && src_row_bytes == dst_row_pitch && P.upload_buf) {
+		src.pResource = P.upload_buf;
+		src.PlacedFootprint.Offset = offset;
+	} else {
+		if (!P.tex_stage_ptr)
+			return;
+		staged_off = (P.tex_stage_used + 511u) & ~511u;
+		if (staged_off + total_bytes > DX12P_TEX_STAGE_SIZE) {
+			fprintf(stderr, CTIL_NAME ": dx12p texture staging buffer exhausted\n");
+			return;
 		}
+		src_base = P.upload_ptr + offset;
+		for (zi = 0; zi < d; zi++) {
+			for (yi = 0; yi < row_count; yi++) {
+				const uint8_t *srow = src_base + ((size_t)zi * row_count + yi) * src_row_bytes;
+				uint8_t *drow =
+					P.tex_stage_ptr + staged_off + ((size_t)zi * row_count + yi) * dst_row_pitch;
+				memcpy(drow, srow, src_row_bytes);
+			}
+		}
+		P.tex_stage_used = staged_off + total_bytes;
+		src.pResource = P.tex_stage_buf;
+		src.PlacedFootprint.Offset = staged_off;
 	}
-	P.tex_stage_used = staged_off + total_bytes;
 
 	CTIL_N(host_dx12p_image_use)(image, 3);
 	plane_stride = t->levels * ((t->flags & 2u) || t->d > 1u ? 1u : t->layers);
@@ -2015,10 +2026,7 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 	dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
 	dst.SubresourceIndex = (aspect ? 1u : 0u) * plane_stride + level + layer * t->levels;
 
-	memset(&src, 0, sizeof src);
-	src.pResource = P.tex_stage_buf;
 	src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-	src.PlacedFootprint.Offset = staged_off;
 	src.PlacedFootprint.Footprint.Format = copy_fmt;
 	src.PlacedFootprint.Footprint.Width = fp_w;
 	src.PlacedFootprint.Footprint.Height = fp_h;
@@ -2397,6 +2405,10 @@ void CTIL_N(host_dx12p_put32)(uint32_t offset, uint32_t value)
 uint32_t CTIL_N(host_dx12p_get)(uint32_t offset, uint32_t bytes)
 {
 	uint32_t v = 0;
+	if (P.wb_pending && P.wb_fence_val > 0) {
+		wait_fence_value(P.wb_fence_val);
+		finish_pending_wb();
+	}
 	if (P.wb_ptr && (bytes == 1u || bytes == 2u || bytes == 4u) &&
 	    (uint64_t)offset + bytes <= DX12P_WRITEBACK_SIZE)
 		memcpy(&v, P.wb_ptr + offset, bytes);
@@ -2706,12 +2718,6 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 			if (P.wb_pending && P.wb_fence_val == 0)
 				P.wb_fence_val = val;
 			P.slot = (s + 1u) % DX12P_IN_FLIGHT;
-			if (P.wb_pending) {
-				wait_fence_value(val);
-				P.slot_fence_val[s] = 0;
-				drain_retire(s);
-				finish_pending_wb();
-			}
 			P.last_shown_img = image;
 			P.read_stale = (src != NULL);
 			P.frames++;
@@ -2862,6 +2868,10 @@ int32_t CTIL_N(host_dx12p_read_image_rect)(uint32_t image, uint32_t x, uint32_t 
 	if (ensure_wb_staging(total_bytes) != 0)
 		return -1;
 
+	if (P.wb_pending && P.wb_fence_val > 0) {
+		wait_fence_value(P.wb_fence_val);
+		finish_pending_wb();
+	}
 	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0)
 		return -1;
 	prev = t->state;

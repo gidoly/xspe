@@ -121,6 +121,36 @@ static int run_cycle(const char *label, uint32_t mode)
 		return 1;
 	}
 
+	/* Default DX12_DEBUG must be off unless explicitly requested. */
+	if (CTIL_N(host_dx12_debug_active)()) {
+		fprintf(stderr, "FAIL: %s debug layer active by default\n", label);
+		CTIL_N(host_dx12p_close)();
+		return 1;
+	}
+
+	/* Aligned 256-byte row pitch + 512-byte offset must bypass tex_stage_buf. */
+	{
+		uint32_t tex = CTIL_N(host_dx12p_texture)(64u, 4u, 1u, 1u, 1u, DX12_FORMAT_R8G8B8A8_UNORM, 0u);
+		if (!tex) {
+			fprintf(stderr, "FAIL: %s aligned texture create failed\n", label);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		cl = CTIL_N(host_dx12p_frame_begin)();
+		if (!cl)
+			fail("frame_begin tex direct");
+		CTIL_N(host_dx12p_texture_copy)(tex, 0u, 0u, 64u, 4u, 1u, 0u);
+		if (CTIL_N(host_dx12p_tex_stage_used)() != 0u) {
+			fprintf(stderr, "FAIL: %s aligned upload used tex_stage (%u bytes)\n", label,
+				CTIL_N(host_dx12p_tex_stage_used)());
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		if (CTIL_N(host_dx12p_frame_end)(0u) != 0)
+			fail("frame_end tex direct");
+		CTIL_N(host_dx12p_image_free)(tex);
+	}
+
 	CTIL_N(host_dx12p_image_free)(img_def);
 	CTIL_N(host_dx12p_image_free)(img_g);
 	CTIL_N(host_dx12p_image_free)(img_r);

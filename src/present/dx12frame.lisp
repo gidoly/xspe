@@ -1307,7 +1307,7 @@
                 (declare (type (unsigned-byte 64) up st) (type u32 slices most z))
                 (loop while (< z ld)
                       do (let* ((n (min most (- ld z)))
-                                (at (present-reserve-tex-upload p (wrap 32 (* n up)) 16 (wrap 32 (* n st)) 1)))
+                                (at (present-reserve-tex-upload p (wrap 32 (* n up)) 512 (wrap 32 (* n st)) 1)))
                            (declare (type u32 n at))
                            (when (= at #xFFFFFFFF) (return-from present-texture-upload (values 0 3)))
                            (maybe-prof-upload (wrap 64 (* n up)))
@@ -1322,7 +1322,7 @@
                                (host-dx12p-texture-copy image level layer lw lh ld at)
                                (host-dx12p-texture-copy-box image level layer 0 y0 z lw band-h n at 0))
                            (when (= stencil 1)
-                             (let ((sat (present-reserve-tex-upload p (wrap 32 (* n lw lh)) 16
+                             (let ((sat (present-reserve-tex-upload p (wrap 32 (* n lw lh)) 512
                                                                     (wrap 32 (* n (gfx-align-up-span lw lh))) 1)))
                                (declare (type u32 sat))
                                (when (= sat #xFFFFFFFF) (return-from present-texture-upload (values 0 3)))
