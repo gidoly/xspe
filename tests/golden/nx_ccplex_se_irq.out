@@ -1,0 +1,17 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok SE AES-128 ECB encrypt wrote non-plaintext ciphertext
+ok SE masked INT_STATUS latched IN_DONE|OUT_DONE|OP_DONE
+ok SE masked does not assert dev-irq, LIC, or GIC SPI 58
+ok SE AES-128 ECB decrypt recovered plaintext
+ok completion marker
+ok IRQ count (encrypt + decrypt)
+ok IRQ 0 was SE SPI 58 (INTID 90)
+ok IRQ 1 was SE SPI 58 (INTID 90)
+ok SE INT_STATUS observed on IRQ 0
+ok se-sync-irq cleared GICD_ISPENDR2 bit 26 before EOIR #1
+ok SE INT_STATUS observed on IRQ 1
+ok se-sync-irq cleared GICD_ISPENDR2 bit 26 before EOIR #2
+ok SE IRQ line, LIC, and GIC SPI 58 cleared
+ok unmapped MMIO count
+nx_ccplex_se_irq: all passed

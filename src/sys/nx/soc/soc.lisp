@@ -674,6 +674,11 @@
 (defparameter *soc-emc-line* 0)
 (defparameter *soc-dcb-line* 0)
 
+(defun se-sync-irq ()
+  "reflect SE interrupt line into LIC bank 1 bit 26 / GIC SPI 58 (INTID 90, UNVERIFIED live boot)"
+  (soc-line 4 58 (dev-irq *se*))
+  nil)
+
 (defun dc-sync-irq ()
   "reflect DC-A interrupt line into LIC bank 2 bit 9 / GIC SPI 73 (INTID 105)"
   (soc-line 5 73 (dev-irq *dc*))
@@ -885,7 +890,7 @@
   (soc-line 1 15 (dev-irq *sdmmc2*))
   (soc-line 2 19 (dev-irq *sdmmc3*))
   (soc-line 3 31 (dev-irq *sdmmc4*))
-  (soc-line 4 58 (dev-irq *se*))
+  (se-sync-irq)
   (dc-sync-irq)
   (dcb-sync-irq)
   (soc-gpio-sync-irq)
@@ -2532,7 +2537,8 @@
            (let ((se-off (logand w #x1FFF)))
              (declare (type u32 se-off))
              (unless (and (= se-off #x008) (logbitp 0 (dev-reg *pmc* #x0F4)))
-               (tse-write-ns *se* se-off v mask *soc-ns*))))
+               (tse-write-ns *se* se-off v mask *soc-ns*))
+             (se-sync-irq)))
           ((or (and (>= w #x70019000) (< w #x7001A000)) (and (>= w #x7001C000) (< w #x7001E000)))
            (tmc-write-ns *mc* (logand w #xFFF) v mask *soc-ns*)
            (mc-sync-irq))
