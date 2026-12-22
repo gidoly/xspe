@@ -177,6 +177,36 @@ CTIL_WW_FN int ctil_ww_reset(ctil_ww_t *ww, size_t offset, size_t len)
 	return CTIL_WW_OK;
 }
 
+/* Pre-fault demand-zero pages in [offset, offset + len) and clear their
+ * write-watch bits. On Win32, first-touching a demand-zero MEM_WRITE_WATCH
+ * page (even via a read) faults in a physical zero page and sets the dirty
+ * bit; calling ctil_ww_prefault once guarantees subsequent reads never
+ * report false-positive dirty pages. */
+CTIL_WW_FN int ctil_ww_prefault(ctil_ww_t *ww, size_t offset, size_t len)
+{
+	size_t ps, start, end, pos;
+	volatile uint8_t *vmem;
+	uint8_t sink = 0u;
+	if (!ww || !ww->base || ww->page_size == 0u)
+		return CTIL_WW_ERR;
+	if (offset > ww->size || len > ww->size - offset)
+		return CTIL_WW_ERR;
+	if (len == 0u)
+		return CTIL_WW_OK;
+	ps = ww->page_size;
+	start = offset & ~(ps - 1u);
+	end = offset + len;
+	if ((end & (ps - 1u)) != 0u)
+		end += ps - (end & (ps - 1u));
+	if (end > ww->size)
+		end = ww->size;
+	vmem = (volatile uint8_t *)ww->base;
+	for (pos = start; pos < end; pos += ps)
+		sink ^= vmem[pos];
+	(void)sink;
+	return ctil_ww_reset(ww, start, end - start);
+}
+
 #if defined(_WIN32)
 CTIL_WW_FN size_t ctil_ww_sort_dedup(size_t *arr, size_t n)
 {

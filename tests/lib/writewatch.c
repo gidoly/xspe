@@ -94,9 +94,9 @@ int main(void)
 		return fail("expected MEM_WRITE_WATCH support on Win32");
 #endif
 
-	/* Initial reset + query */
-	if (ctil_ww_reset(&ww, 0u, ww.size) != CTIL_WW_OK)
-		return fail("initial reset failed");
+	/* Initial prefault + reset + query (avoids Win32 demand-zero read faults) */
+	if (ctil_ww_prefault(&ww, 0u, ww.size) != CTIL_WW_OK)
+		return fail("initial prefault failed");
 
 	rc = ctil_ww_query(&ww, 0u, ww.size, pages, TEST_PAGES, &cnt, 0);
 	if (!ctil_ww_supported(&ww)) {
