@@ -260,6 +260,15 @@ UNVERIFIED against live Hollywood hardware."
             0)
     (setq sys.gc::*hw-arm-irq-flag*
           (logior sys.gc::*hw-arm-irq-flag* sys.gc::+hw-irq-sd1+)))
+  (let ((di-sr (aref sys.gc::*di-regs* 0))
+        (di-cvr (aref sys.gc::*di-regs* 1)))
+    (declare (type u32 di-sr di-cvr))
+    (when (or (and (logbitp 2 di-sr) (logbitp 1 di-sr))
+              (and (logbitp 4 di-sr) (logbitp 3 di-sr))
+              (and (logbitp 6 di-sr) (logbitp 5 di-sr))
+              (and (logbitp 2 di-cvr) (logbitp 1 di-cvr)))
+      (setq sys.gc::*hw-arm-irq-flag*
+            (logior sys.gc::*hw-arm-irq-flag* sys.gc::+hw-irq-di+))))
   (when (/= (logand (aref sys.gc::*hw-gpio* 4) (aref sys.gc::*hw-gpio* 5)) 0)
     (setq sys.gc::*hw-arm-irq-flag*
           (logior sys.gc::*hw-arm-irq-flag* sys.gc::+hw-irq-gpio+)))
@@ -329,6 +338,9 @@ masks bit 0 (HCR) from the RMW base so sibling writes do not spuriously reset th
 SDHC0/1 TRANSFER_MODE/COMMAND (#x7000C/#x8000C) updates TRANSFER_MODE (bits 15:0) in place
 without re-executing COMMAND (bits 31:16); SDHC0/1 CLOCK_CTRL/TIMEOUT_CTRL/SW_RESET
 (#x7002C/#x8002C) masks bits 26:24 (SW_RESET) from the RMW base.
+DI DISR (#x6000) preserves R/W mask bits (#x2A) while masking out W1C/BRK bits (#x55);
+DI DICVR (#x6004) preserves CVRINTMASK (#x02) while masking out RO/W1C bits;
+DI DICR (#x601C) preserves DMA/RW (#x06) while masking out TSTART (bit 0).
 UNVERIFIED against live Hollywood subword bus behavior."
   (declare (type u32 aligned mask shifted))
   (let ((off (logand aligned #xFFFFF)))
@@ -363,6 +375,24 @@ UNVERIFIED against live Hollywood subword bus behavior."
          (declare (type u32 cur))
          (starlet-mmio-write32 aligned
                                (logior (logand (logandc2 cur mask) #xFFFFFFFE)
+                                       shifted))))
+      ((= off #x6000)
+       (let ((cur (starlet-mmio-read32 aligned)))
+         (declare (type u32 cur))
+         (starlet-mmio-write32 aligned
+                               (logior (logand (logandc2 cur mask) #x2A)
+                                       shifted))))
+      ((= off #x6004)
+       (let ((cur (starlet-mmio-read32 aligned)))
+         (declare (type u32 cur))
+         (starlet-mmio-write32 aligned
+                               (logior (logand (logandc2 cur mask) #x02)
+                                       shifted))))
+      ((= off #x601C)
+       (let ((cur (starlet-mmio-read32 aligned)))
+         (declare (type u32 cur))
+         (starlet-mmio-write32 aligned
+                               (logior (logand (logandc2 cur mask) #x06)
                                        shifted))))
       ((or (= off #x7000C) (= off #x8000C))
        (let ((base (if (= off #x7000C) 0 16)))
