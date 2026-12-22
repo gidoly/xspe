@@ -158,7 +158,7 @@
     (aoffi ms) (lod aoffi) (lod array) (aoffi dc) (lod aoffi dc) (array dc) (lod array dc) (lod array aoffi dc)
     (array aoffi) (array aoffi dc) (array ms) (lod ms) (lod array ms) (lod aoffi ms) (lod array aoffi ms)
     (inv-a inv-b) (inv-a rd) (inv-b rd) (inv-a inv-b rd) (bf signed)
-    (abs-b signed) (neg-b signed) (abs-b neg-b signed)
+    (abs-b signed) (neg-b signed) (abs-b neg-b signed) (half signed)
     (ftz neg-b signed) (ftz abs-b signed) (ftz abs-b neg-b signed)
     (abs-b src-signed) (neg-b src-signed) (abs-b neg-b src-signed)
     (hi a-signed b-signed)))

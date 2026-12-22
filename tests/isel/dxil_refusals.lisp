@@ -73,7 +73,7 @@
   :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
   :track-handle sm53-dxr-htrack
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
-  :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r
+  :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::f2i-r
           isa.nvsass::ldg isa.nvsass::stg isa.nvsass::txd))
 
 (let ((x (make-sm53dxr-xl)))
@@ -100,6 +100,13 @@
     (run-sm53 "sm53-dxil-ps-stg64" (gfx-code shade-stage fragment)
               '((stg :rd 4 :ra 12 :offset 0 :size 4 :e 1) (exit)) t)
     (run-sm53 "sm53-dxil-ps-txd-2d" (gfx-code shade-stage fragment)
-              '((txd :rd 4 :ra 0 :rb 2 :offset 1 :mask 15 :ttype 1 :array 0) (exit)) nil)))
+              '((txd :rd 4 :ra 0 :rb 2 :offset 1 :mask 15 :ttype 1 :array 0) (exit)) nil)
+    (setf (aref (sm53dxr-code x) 0) #x5CB0038000071602
+          (aref (sm53dxr-code x) 1) #xE30000000007000F
+          (sm53dxr-stage x) (gfx-code shade-stage fragment)
+          (sm53dxr-unit-base x) 0
+          (sm53dxr-unit-count x) 16)
+    (let ((nb (sm53dxr-translate x 2 0 0)))
+      (dxr-check "sm53-dxil-ps-f2i-half-signed" (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))))
 
 (format t "isel_dxil_refusals: ok~%")
