@@ -1,0 +1,25 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker
+ok IRQ count (GPIO banks 1, 3, 4, 5, 7)
+ok IRQ 0 was GPIO bank 1 (INTID 65)
+ok IRQ 1 was GPIO bank 3 (INTID 67)
+ok IRQ 2 was GPIO bank 4 (INTID 87)
+ok IRQ 3 was GPIO bank 5 (INTID 119)
+ok IRQ 4 was GPIO bank 7 (INTID 157)
+ok GPIO1 INT_STA latched PE0
+ok GPIO1 masked INT_LVL preserved EDGE bit 8
+ok GPIO1 masked INT_STA W1C ignored unmasked write
+ok GPIO1 masked W1C cleared ISPENDR2 bit 1 before EOIR
+ok GPIO3 INT_STA latched PM2
+ok GPIO3 masked W1C cleared ISPENDR2 bit 3 before EOIR
+ok GPIO4 INT_STA latched PQ1
+ok GPIO4 masked W1C cleared ISPENDR2 bit 23 before EOIR
+ok GPIO5 INT_STA latched PU3
+ok GPIO5 masked W1C cleared ISPENDR3 bit 23 before EOIR
+ok GPIO7 INT_STA latched PCC0
+ok GPIO7 masked W1C cleared ISPENDR4 bit 29 before EOIR
+ok GPIO dev-irq lines cleared
+ok GICD_ISPENDR2/3/4 GPIO bits cleared
+ok unmapped MMIO count
+nx_ccplex_gpio_banks_masked_irq: all passed
