@@ -16,6 +16,7 @@
     #:s2650-sense-read #:s2650-flag-write
     ;; register helpers & execution (exec.lisp)
     #:s2650-reg-read #:s2650-reg-write
+    #:s2650-decode #:s2650-execute
     #:s2650-reset #:s2650-raise-irq #:s2650-step #:s2650-run
     ;; compile-time assembler (asm.lisp)
     #:s2650-assemble))

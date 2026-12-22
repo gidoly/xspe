@@ -54,7 +54,7 @@
   (psl :width 8 :role :flags
        :fields ((c 0) (com 1) (ovf 2) (wc 3) (rs 4) (idc 5) (cc0 6) (cc1 7))))
 
-(defexceptions s2650 :place (s2650-exc cpu) :exit (return-from s2650-sem 0)
+(defexceptions s2650 :place (s2650-exc cpu)
   :kinds ((:not-described +exc-refused+)))
 
 (defcontrol s2650 :pc (s2650-pc cpu) :npc (s2650-npc cpu) :addr-width 15 :insn-bytes 1 :rel-base :pc)

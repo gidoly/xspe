@@ -318,6 +318,296 @@
      (s2650-cmp cpu (s2650-reg-read cpu dest) val)))
   nil)
 
+;;; ---- Instruction Definitions (core:definsn) ----------------------------------------------
+
+(defmacro defs2650-alu (prefix hi-bits grp &key exclude-z0)
+  "define the 4 addressing-mode DEFINSNs (Z, I, R, A) for ALU group GRP"
+  (let ((z-name (intern (concatenate 'string (symbol-name prefix) "Z")))
+        (i-name (intern (concatenate 'string (symbol-name prefix) "I")))
+        (r-name (intern (concatenate 'string (symbol-name prefix) "R")))
+        (a-name (intern (concatenate 'string (symbol-name prefix) "A")))
+        (z-enc (concatenate 'string hi-bits " 00 " (if exclude-z0 "r:2!00" "r:2")))
+        (i-enc (concatenate 'string hi-bits " 01 r:2"))
+        (r-enc (concatenate 'string hi-bits " 10 r:2"))
+        (a-enc (concatenate 'string hi-bits " 11 r:2")))
+    `(progn
+       (definsn s2650 ,z-name ,z-enc
+         (:asm ,(string-downcase (symbol-name z-name)) r)
+         (s2650-alu-op cpu ,grp 0 (s2650-reg-read cpu r))
+         2)
+       (definsn s2650 ,i-name ,i-enc
+         (:asm ,(string-downcase (symbol-name i-name)) r)
+         (s2650-alu-op cpu ,grp r (s2650-fetch8 cpu))
+         2)
+       (definsn s2650 ,r-name ,r-enc
+         (:asm ,(string-downcase (symbol-name r-name)) r)
+         (s2650-alu-op cpu ,grp r (s2650-read8 (s2650-ea-rel cpu)))
+         3)
+       (definsn s2650 ,a-name ,a-enc
+         (:asm ,(string-downcase (symbol-name a-name)) r)
+         (let ((packed (s2650-ea-data-abs cpu r)))
+           (declare (type u32 packed))
+           (s2650-alu-op cpu ,grp (logand (ash packed -16) 3)
+                         (s2650-read8 (logand packed #x7FFF))))
+         4))))
+
+(defmacro defs2650-branch (prefix hi-bits &key exclude-r3 call test)
+  "define the relative (R) and absolute (A) branch/subroutine DEFINSNs for odd high nibble HI-BITS"
+  (let ((r-name (intern (concatenate 'string (symbol-name prefix) "R")))
+        (a-name (intern (concatenate 'string (symbol-name prefix) "A")))
+        (r-enc (concatenate 'string hi-bits " 10 " (if exclude-r3 "r:2!11" "r:2")))
+        (a-enc (concatenate 'string hi-bits " 11 " (if exclude-r3 "r:2!11" "r:2"))))
+    `(progn
+       (definsn s2650 ,r-name ,r-enc
+         (:asm ,(string-downcase (symbol-name r-name)) r)
+         (let ((ea (s2650-ea-rel cpu)))
+           (declare (type u32 ea))
+           (when ,test
+             ,@(when call '((s2650-push-pc cpu)))
+             (setf (s2650-pc cpu) (logand ea #x7FFF))))
+         3)
+       (definsn s2650 ,a-name ,a-enc
+         (:asm ,(string-downcase (symbol-name a-name)) r)
+         (let ((ea (s2650-ea-branch-abs cpu)))
+           (declare (type u32 ea))
+           (when ,test
+             ,@(when call '((s2650-push-pc cpu)))
+             (setf (s2650-pc cpu) (logand ea #x7FFF))))
+         3))))
+
+;; Special single-byte & status opcodes
+(definsn s2650 halt "0100 0000"
+  (:asm "halt")
+  (setf (s2650-halt cpu) 1)
+  2)
+
+(definsn s2650 nop "1100 0000"
+  (:asm "nop")
+  2)
+
+(definsn s2650 spsu "0001 0010"
+  (:asm "spsu")
+  (let ((v (s2650-get-psu cpu)))
+    (declare (type u8 v))
+    (s2650-reg-write cpu 0 v)
+    (s2650-cc-from-val cpu v))
+  2)
+
+(definsn s2650 spsl "0001 0011"
+  (:asm "spsl")
+  (let ((v (s2650-psl cpu)))
+    (declare (type u8 v))
+    (s2650-reg-write cpu 0 v)
+    (s2650-cc-from-val cpu v))
+  2)
+
+(definsn s2650 lpsu "1001 0010"
+  (:asm "lpsu")
+  (s2650-set-psu cpu (s2650-reg-read cpu 0))
+  2)
+
+(definsn s2650 lpsl "1001 0011"
+  (:asm "lpsl")
+  (setf (s2650-psl cpu) (s2650-reg-read cpu 0))
+  2)
+
+(definsn s2650 cpsu "0111 0100"
+  (:asm "cpsu")
+  (s2650-set-psu cpu (logand (s2650-psu cpu) (logxor (s2650-fetch8 cpu) #xFF)))
+  3)
+
+(definsn s2650 cpsl "0111 0101"
+  (:asm "cpsl")
+  (setf (s2650-psl cpu) (logand (s2650-psl cpu) (logxor (s2650-fetch8 cpu) #xFF)))
+  3)
+
+(definsn s2650 ppsu "0111 0110"
+  (:asm "ppsu")
+  (s2650-set-psu cpu (logior (s2650-psu cpu) (s2650-fetch8 cpu)))
+  3)
+
+(definsn s2650 ppsl "0111 0111"
+  (:asm "ppsl")
+  (setf (s2650-psl cpu) (logior (s2650-psl cpu) (s2650-fetch8 cpu)))
+  3)
+
+(definsn s2650 tpsu "1011 0100"
+  (:asm "tpsu")
+  (let ((m (s2650-fetch8 cpu)))
+    (declare (type u8 m))
+    (s2650-set-cc cpu (if (= (logand (s2650-get-psu cpu) m) m) 0 2)))
+  3)
+
+(definsn s2650 tpsl "1011 0101"
+  (:asm "tpsl")
+  (let ((m (s2650-fetch8 cpu)))
+    (declare (type u8 m))
+    (s2650-set-cc cpu (if (= (logand (s2650-psl cpu) m) m) 0 2)))
+  3)
+
+;; Even high nibbles (0,2,4,6,8,A,C,E): LOD, EOR, AND, IOR, ADD, SUB, STR, COM
+(defs2650-alu lod "0000" 0)
+(defs2650-alu eor "0010" 1)
+(defs2650-alu and "0100" 2 :exclude-z0 t)
+(defs2650-alu ior "0110" 3)
+(defs2650-alu add "1000" 4)
+(defs2650-alu sub "1010" 5)
+(defs2650-alu com "1110" 7)
+
+;; STR (C1-C3=STRZ, C8-CB=STRR, CC-CF=STRA; C0=NOP above; C4-C7 illegal)
+(definsn s2650 strz "1100 00 r:2!00"
+  (:asm "strz" r)
+  (let ((v (s2650-reg-read cpu 0)))
+    (declare (type u8 v))
+    (s2650-reg-write cpu r v)
+    (s2650-cc-from-val cpu v))
+  2)
+
+(definsn s2650 strr "1100 10 r:2"
+  (:asm "strr" r)
+  (s2650-write8 (s2650-ea-rel cpu) (s2650-reg-read cpu r))
+  3)
+
+(definsn s2650 stra "1100 11 r:2"
+  (:asm "stra" r)
+  (let ((packed (s2650-ea-data-abs cpu r)))
+    (declare (type u32 packed))
+    (s2650-write8 (logand packed #x7FFF)
+                  (s2650-reg-read cpu (logand (ash packed -16) 3))))
+  4)
+
+;; Returns: RETC (14-17), RETE (34-37)
+(definsn s2650 retc "0001 01 r:2"
+  (:asm "retc" r)
+  (when (/= (s2650-cond-match-p cpu r) 0)
+    (s2650-pop-pc cpu))
+  3)
+
+(definsn s2650 rete "0011 01 r:2"
+  (:asm "rete" r)
+  (when (/= (s2650-cond-match-p cpu r) 0)
+    (s2650-pop-pc cpu)
+    (setf (s2650-psu cpu) (logand (s2650-psu cpu) (logxor +psu-ii+ #xFF))))
+  3)
+
+;; Rotates, DAR, TMI, I/O
+(definsn s2650 redc "0011 00 r:2"
+  (:asm "redc" r)
+  (let ((v (s2650-io-read8 +io-ctrl+)))
+    (declare (type u8 v))
+    (s2650-reg-write cpu r v)
+    (s2650-cc-from-val cpu v))
+  2)
+
+(definsn s2650 rrr "0101 00 r:2"
+  (:asm "rrr" r)
+  (s2650-reg-write cpu r (s2650-rot-right cpu (s2650-reg-read cpu r)))
+  2)
+
+(definsn s2650 rede "0101 01 r:2"
+  (:asm "rede" r)
+  (let ((v (s2650-io-read8 (s2650-fetch8 cpu))))
+    (declare (type u8 v))
+    (s2650-reg-write cpu r v)
+    (s2650-cc-from-val cpu v))
+  3)
+
+(definsn s2650 redd "0111 00 r:2"
+  (:asm "redd" r)
+  (let ((v (s2650-io-read8 +io-data+)))
+    (declare (type u8 v))
+    (s2650-reg-write cpu r v)
+    (s2650-cc-from-val cpu v))
+  2)
+
+(definsn s2650 dar "1001 01 r:2"
+  (:asm "dar" r)
+  (s2650-reg-write cpu r (s2650-dar cpu (s2650-reg-read cpu r)))
+  3)
+
+(definsn s2650 wrtc "1011 00 r:2"
+  (:asm "wrtc" r)
+  (s2650-io-write8 +io-ctrl+ (s2650-reg-read cpu r))
+  2)
+
+(definsn s2650 rrl "1101 00 r:2"
+  (:asm "rrl" r)
+  (s2650-reg-write cpu r (s2650-rot-left cpu (s2650-reg-read cpu r)))
+  2)
+
+(definsn s2650 wrte "1101 01 r:2"
+  (:asm "wrte" r)
+  (s2650-io-write8 (s2650-fetch8 cpu) (s2650-reg-read cpu r))
+  3)
+
+(definsn s2650 wrtd "1111 00 r:2"
+  (:asm "wrtd" r)
+  (s2650-io-write8 +io-data+ (s2650-reg-read cpu r))
+  2)
+
+(definsn s2650 tmi "1111 01 r:2"
+  (:asm "tmi" r)
+  (let ((m (s2650-fetch8 cpu)))
+    (declare (type u8 m))
+    (s2650-set-cc cpu (if (= (logand (s2650-reg-read cpu r) m) m) 0 2)))
+  3)
+
+;; Special branches & calls: ZBRR (9B), ZBSR (BB), BXA (9F), BSXA (BF)
+(definsn s2650 zbrr "1001 1011"
+  (:asm "zbrr")
+  (setf (s2650-pc cpu) (s2650-ea-zrel (s2650-fetch8 cpu)))
+  3)
+
+(definsn s2650 zbsr "1011 1011"
+  (:asm "zbsr")
+  (let ((ea (s2650-ea-zrel (s2650-fetch8 cpu))))
+    (declare (type u32 ea))
+    (s2650-push-pc cpu)
+    (setf (s2650-pc cpu) ea))
+  3)
+
+(definsn s2650 bxa "1001 1111"
+  (:asm "bxa")
+  (let ((ea (s2650-ea-branch-abs cpu)))
+    (declare (type u32 ea))
+    (setf (s2650-pc cpu) (logand (+ ea (s2650-reg-read cpu 3)) #x7FFF)))
+  3)
+
+(definsn s2650 bsxa "1011 1111"
+  (:asm "bsxa")
+  (let ((ea (s2650-ea-branch-abs cpu)))
+    (declare (type u32 ea))
+    (s2650-push-pc cpu)
+    (setf (s2650-pc cpu) (logand (+ ea (s2650-reg-read cpu 3)) #x7FFF)))
+  3)
+
+;; Relative & absolute branches/calls
+(defs2650-branch bct "0001" :test (/= (s2650-cond-match-p cpu r) 0))
+(defs2650-branch bst "0011" :call t :test (/= (s2650-cond-match-p cpu r) 0))
+(defs2650-branch brn "0101" :test (/= (s2650-reg-read cpu r) 0))
+(defs2650-branch bsn "0111" :call t :test (/= (s2650-reg-read cpu r) 0))
+(defs2650-branch bcf "1001" :exclude-r3 t :test (/= (s2650-get-cc cpu) r))
+(defs2650-branch bsf "1011" :exclude-r3 t :call t :test (/= (s2650-get-cc cpu) r))
+(defs2650-branch bir "1101"
+  :test (let ((nv (logand (+ (s2650-reg-read cpu r) 1) #xFF)))
+          (declare (type u8 nv))
+          (s2650-reg-write cpu r nv)
+          (/= nv 0)))
+(defs2650-branch bdr "1111"
+  :test (let ((nv (logand (- (s2650-reg-read cpu r) 1) #xFF)))
+          (declare (type u8 nv))
+          (s2650-reg-write cpu r nv)
+          (/= nv 0)))
+
+(defun s2650-illegal (cpu insn)
+  (declare (type s2650 cpu) (type (unsigned-byte 8) insn) (ignore insn))
+  (setf (s2650-exc cpu) +exc-refused+
+        (s2650-refused cpu) 1)
+  2)
+
+(define-decoder s2650-decode s2650)
+(define-executor s2650-execute s2650 :illegal s2650-illegal)
+
 (defun s2650-step (cpu)
   "execute one Signetics 2650 instruction (or service IRQ) and return clock cycles"
   (declare (type s2650 cpu))
@@ -338,179 +628,8 @@
     (setf (s2650-cycles cpu) (wrap 64 (+ (s2650-cycles cpu) 3)))
     (return-from s2650-step 3))
   (let* ((op (s2650-fetch8 cpu))
-         (hi (logand (ash op -4) #x0F))
-         (lo (logand op #x0F))
-         (r (logand op 3))
-         (cyc 2))
-    (declare (type u8 op) (type u32 hi lo r cyc))
-    (cond
-      ;; Special single-byte & status opcodes first
-      ((= op #x40) ; HALT
-       (setf (s2650-halt cpu) 1) (setq cyc 2))
-      ((= op #xC0) ; NOP
-       (setq cyc 2))
-      ((= op #x12) ; SPSU
-       (let ((v (s2650-get-psu cpu)))
-         (declare (type u8 v))
-         (s2650-reg-write cpu 0 v) (s2650-cc-from-val cpu v))
-       (setq cyc 2))
-      ((= op #x13) ; SPSL
-       (let ((v (s2650-psl cpu)))
-         (declare (type u8 v))
-         (s2650-reg-write cpu 0 v) (s2650-cc-from-val cpu v))
-       (setq cyc 2))
-      ((= op #x92) ; LPSU
-       (s2650-set-psu cpu (s2650-reg-read cpu 0)) (setq cyc 2))
-      ((= op #x93) ; LPSL
-       (setf (s2650-psl cpu) (s2650-reg-read cpu 0)) (setq cyc 2))
-      ((= op #x74) ; CPSU imm
-       (s2650-set-psu cpu (logand (s2650-psu cpu) (logxor (s2650-fetch8 cpu) #xFF))) (setq cyc 3))
-      ((= op #x75) ; CPSL imm
-       (setf (s2650-psl cpu) (logand (s2650-psl cpu) (logxor (s2650-fetch8 cpu) #xFF))) (setq cyc 3))
-      ((= op #x76) ; PPSU imm
-       (s2650-set-psu cpu (logior (s2650-psu cpu) (s2650-fetch8 cpu))) (setq cyc 3))
-      ((= op #x77) ; PPSL imm
-       (setf (s2650-psl cpu) (logior (s2650-psl cpu) (s2650-fetch8 cpu))) (setq cyc 3))
-      ((= op #xB4) ; TPSU imm
-       (let ((m (s2650-fetch8 cpu)))
-         (declare (type u8 m))
-         (s2650-set-cc cpu (if (= (logand (s2650-get-psu cpu) m) m) 0 2)))
-       (setq cyc 3))
-      ((= op #xB5) ; TPSL imm
-       (let ((m (s2650-fetch8 cpu)))
-         (declare (type u8 m))
-         (s2650-set-cc cpu (if (= (logand (s2650-psl cpu) m) m) 0 2)))
-       (setq cyc 3))
-
-      ;; Even high nibbles (0,2,4,6,8,A,C,E): LOD, EOR, AND, IOR, ADD, SUB, STR, COM
-      ((= (logand hi 1) 0)
-       (let ((grp (ash hi -1)))
-         (declare (type u32 grp))
-         (cond
-           ((= grp 6) ; STR (C0..CF): C0=NOP handled above; C1-C3=STRZ, C8-CB=STRR, CC-CF=STRA
-            (cond
-              ((<= lo 3)
-               (let ((v (s2650-reg-read cpu 0)))
-                 (declare (type u8 v))
-                 (s2650-reg-write cpu r v) (s2650-cc-from-val cpu v) (setq cyc 2)))
-              ((and (>= lo 8) (<= lo #x0B))
-               (s2650-write8 (s2650-ea-rel cpu) (s2650-reg-read cpu r)) (setq cyc 3))
-              ((>= lo #x0C)
-               (let ((packed (s2650-ea-data-abs cpu r)))
-                 (declare (type u32 packed))
-                 (s2650-write8 (logand packed #x7FFF)
-                               (s2650-reg-read cpu (logand (ash packed -16) 3))))
-               (setq cyc 4))
-              (t
-               (setf (s2650-exc cpu) +exc-refused+ (s2650-refused cpu) 1))))
-           (t ; LOD/EOR/AND/IOR/ADD/SUB/COM
-            (cond
-              ((<= lo 3) ; Register-to-R0 (00-03, 20-23, 41-43, 60-63, 80-83, A0-A3, E0-E3)
-               (s2650-alu-op cpu grp 0 (s2650-reg-read cpu r)) (setq cyc 2))
-              ((<= lo 7) ; Immediate
-               (s2650-alu-op cpu grp r (s2650-fetch8 cpu)) (setq cyc 2))
-              ((<= lo #x0B) ; Relative
-               (s2650-alu-op cpu grp r (s2650-read8 (s2650-ea-rel cpu))) (setq cyc 3))
-              (t ; Absolute (optional indirect/indexed)
-               (let ((packed (s2650-ea-data-abs cpu r)))
-                 (declare (type u32 packed))
-                 (s2650-alu-op cpu grp (logand (ash packed -16) 3)
-                               (s2650-read8 (logand packed #x7FFF))))
-               (setq cyc 4)))))))
-
-      ;; Odd high nibbles (1,3,5,7,9,B,D,F): branches, calls, returns, rotates, DAR, TMI, I/O
-      (t
-       (cond
-         ;; Returns: RETC (14-17), RETE (34-37)
-         ((and (= hi #x01) (>= lo 4) (<= lo 7))
-          (when (/= (s2650-cond-match-p cpu r) 0) (s2650-pop-pc cpu))
-          (setq cyc 3))
-         ((and (= hi #x03) (>= lo 4) (<= lo 7))
-          (when (/= (s2650-cond-match-p cpu r) 0)
-            (s2650-pop-pc cpu)
-            (setf (s2650-psu cpu) (logand (s2650-psu cpu) (logxor +psu-ii+ #xFF))))
-          (setq cyc 3))
-         ;; Rotates, DAR, TMI, I/O
-         ((and (= hi #x03) (<= lo 3)) ; REDC r
-          (let ((v (s2650-io-read8 +io-ctrl+)))
-            (declare (type u8 v))
-            (s2650-reg-write cpu r v) (s2650-cc-from-val cpu v))
-          (setq cyc 2))
-         ((and (= hi #x05) (<= lo 3)) ; RRR r
-          (s2650-reg-write cpu r (s2650-rot-right cpu (s2650-reg-read cpu r))) (setq cyc 2))
-         ((and (= hi #x05) (>= lo 4) (<= lo 7)) ; REDE r, port
-          (let ((v (s2650-io-read8 (s2650-fetch8 cpu))))
-            (declare (type u8 v))
-            (s2650-reg-write cpu r v) (s2650-cc-from-val cpu v))
-          (setq cyc 3))
-         ((and (= hi #x07) (<= lo 3)) ; REDD r
-          (let ((v (s2650-io-read8 +io-data+)))
-            (declare (type u8 v))
-            (s2650-reg-write cpu r v) (s2650-cc-from-val cpu v))
-          (setq cyc 2))
-         ((and (= hi #x09) (>= lo 4) (<= lo 7)) ; DAR r
-          (s2650-reg-write cpu r (s2650-dar cpu (s2650-reg-read cpu r))) (setq cyc 3))
-         ((and (= hi #x0B) (<= lo 3)) ; WRTC r
-          (s2650-io-write8 +io-ctrl+ (s2650-reg-read cpu r)) (setq cyc 2))
-         ((and (= hi #x0D) (<= lo 3)) ; RRL r
-          (s2650-reg-write cpu r (s2650-rot-left cpu (s2650-reg-read cpu r))) (setq cyc 2))
-         ((and (= hi #x0D) (>= lo 4) (<= lo 7)) ; WRTE r, port
-          (s2650-io-write8 (s2650-fetch8 cpu) (s2650-reg-read cpu r)) (setq cyc 3))
-         ((and (= hi #x0F) (<= lo 3)) ; WRTD r
-          (s2650-io-write8 +io-data+ (s2650-reg-read cpu r)) (setq cyc 2))
-         ((and (= hi #x0F) (>= lo 4) (<= lo 7)) ; TMI r, imm
-          (let ((m (s2650-fetch8 cpu)))
-            (declare (type u8 m))
-            (s2650-set-cc cpu (if (= (logand (s2650-reg-read cpu r) m) m) 0 2)))
-          (setq cyc 3))
-         ;; Branches & Calls (lo >= 8)
-         ((= op #x9B) ; ZBRR
-          (setf (s2650-pc cpu) (s2650-ea-zrel (s2650-fetch8 cpu))) (setq cyc 3))
-         ((= op #xBB) ; ZBSR
-          (let ((ea (s2650-ea-zrel (s2650-fetch8 cpu))))
-            (declare (type u32 ea))
-            (s2650-push-pc cpu) (setf (s2650-pc cpu) ea))
-          (setq cyc 3))
-         ((= op #x9F) ; BXA
-          (let ((ea (s2650-ea-branch-abs cpu)))
-            (declare (type u32 ea))
-            (setf (s2650-pc cpu) (logand (+ ea (s2650-reg-read cpu 3)) #x7FFF)))
-          (setq cyc 3))
-         ((= op #xBF) ; BSXA
-          (let ((ea (s2650-ea-branch-abs cpu)))
-            (declare (type u32 ea))
-            (s2650-push-pc cpu)
-            (setf (s2650-pc cpu) (logand (+ ea (s2650-reg-read cpu 3)) #x7FFF)))
-          (setq cyc 3))
-         ((and (>= lo 8) (<= lo #x0F))
-          (let* ((is-abs (>= lo #x0C))
-                 (ea (if is-abs (s2650-ea-branch-abs cpu) (s2650-ea-rel cpu)))
-                 (take 0)
-                 (call 0))
-            (declare (type u32 ea) (type u8 take call))
-            (cond
-              ((= hi #x01) (setq take (s2650-cond-match-p cpu r)))                              ; BCT
-              ((= hi #x03) (setq take (s2650-cond-match-p cpu r) call 1))                       ; BST
-              ((= hi #x05) (setq take (if (/= (s2650-reg-read cpu r) 0) 1 0)))                  ; BRN
-              ((= hi #x07) (setq take (if (/= (s2650-reg-read cpu r) 0) 1 0) call 1))           ; BSN
-              ((= hi #x09) (setq take (if (/= (s2650-get-cc cpu) r) 1 0)))                      ; BCF
-              ((= hi #x0B) (setq take (if (/= (s2650-get-cc cpu) r) 1 0) call 1))               ; BSF
-              ((= hi #x0D)                                                                      ; BIR
-               (let ((nv (logand (+ (s2650-reg-read cpu r) 1) #xFF)))
-                 (declare (type u8 nv))
-                 (s2650-reg-write cpu r nv)
-                 (setq take (if (/= nv 0) 1 0))))
-              (t                                                                                ; BDR (0Fh)
-               (let ((nv (logand (- (s2650-reg-read cpu r) 1) #xFF)))
-                 (declare (type u8 nv))
-                 (s2650-reg-write cpu r nv)
-                 (setq take (if (/= nv 0) 1 0)))))
-            (when (/= take 0)
-              (when (/= call 0) (s2650-push-pc cpu))
-              (setf (s2650-pc cpu) (logand ea #x7FFF)))
-            (setq cyc 3)))
-         (t
-          (setf (s2650-exc cpu) +exc-refused+ (s2650-refused cpu) 1)))))
+         (cyc (s2650-execute cpu op)))
+    (declare (type u8 op) (type u32 cyc))
     (setf (s2650-npc cpu) (s2650-pc cpu)
           (s2650-cycles cpu) (wrap 64 (+ (s2650-cycles cpu) cyc)))
     cyc))
