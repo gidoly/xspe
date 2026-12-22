@@ -1,0 +1,9 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL2h/EL1h privilege levels and TRVM trap on MRS SCTLR_EL1
+ok TVM trap on MSR TTBR0_EL1 and clean retry recovery
+ok HVC #0x55 transition to HCR_EL2.TGE=1 Host-OS mode
+ok HCR_EL2.TGE=1 routes EL0 SVC #0x77 and BRK #0x33 directly to EL2
+ok no unmapped SoC accesses
+nx_ccplex_el2_tge_tvm_trvm: all passed
+[exit 0]

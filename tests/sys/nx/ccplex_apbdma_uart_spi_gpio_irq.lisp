@@ -245,6 +245,7 @@
       ;; Phase 2: drain UART-A RX FIFO (4 bytes) + verify LSR + trigger RHR IRQ with #x5A
       (let ((p2-pc (+ spin1 8)))
         (emit-at p2-pc)
+        (emit #xD50342DF)           ; msr daifset, #2 (mask IRQ while reading IIR)
         (emit-imm32 0 +uarta+)
         (emit (a64-ldrw 2 0 #x00)) (emit (a64-strw 2 5 #x00)) ; #x11
         (emit (a64-ldrw 2 0 #x00)) (emit (a64-strw 2 5 #x04)) ; #x22
@@ -269,83 +270,96 @@
                        (ldb (byte 1 4) (r32 (+ +gicd+ #x208)))
                        (gic-irq *gic* 0))
                  '(#x11 #x22 #x33 #x44 #x260 #x44 1 1))
-          (ccplex-step)
-          (step-until-pc c spin2 64)
-          (sys.nx.soc::soc-irqs)
-          (check "EL1h IRQ handler acked UART-A IAR 68, read #x5A, and cleared SPI 36"
-                 (list (r32 (+ +scratch+ #x30))
-                       (r32 (+ +scratch+ #x34))
-                       (r32 (+ +scratch+ #x38))
-                       (ldb (byte 1 4) (r32 (+ +gicd+ #x208)))
-                       (gic-irq *gic* 0))
-                 '(68 2 #x5A 0 0))
-
-          ;; Phase 3: SPI1 master PIO transfer (2x 8-bit packets) + RDY IRQ (SPI 59 / IRQ 91)
-          (let ((p3-pc (+ spin2 8)))
-            (emit-at p3-pc)
-            (emit-imm32 0 +spi1+)
-            (emit-w32 0 #x18C 0)          ; INTR_MASK = 0 (unmask all)
-            (emit-w32 0 #x20 #x30000000)  ; DMA_CTL IE_RX | IE_TX
-            (emit-w32 0 #x24 1)           ; DMA_BLK_SIZE = 1 (2 packets)
-            (emit-w32 0 #x108 #xAB)       ; TX_FIFO packet 0
-            (emit-w32 0 #x108 #xCD)       ; TX_FIFO packet 1
-            (emit-w32 0 #x00 #xC0001807)  ; COMMAND: PIO|M/S|RX|TX|BIT_LEN=7
-            (emit (a64-ldrw 2 0 #x10)) (emit (a64-strw 2 5 #x18)) ; TRANSFER_STATUS
-            (emit (a64-ldrw 2 0 #x14)) (emit (a64-strw 2 5 #x1C)) ; FIFO_STATUS
-            (let ((spin3 (emit-spin)))
-              (setf (a64-pc c) p3-pc)
-              (step-until-pc c spin3 120)
+          (let ((p2-irq (+ spin2 8)))
+            (emit-at p2-irq)
+            (emit #xD50342FF)       ; msr daifclr, #2 (unmask IRQ)
+            (let ((spin2-done (emit-spin)))
+              (setf (a64-pc c) p2-irq)
+              (ccplex-step)         ; execute msr daifclr, #2
+              (ccplex-step)         ; take IRQ 68
+              (step-until-pc c spin2-done 64)
               (sys.nx.soc::soc-irqs)
-              (check "SPI1 PIO transfer moved 2 packets and asserted RDY / SPI 59"
-                     (list (ldb (byte 1 30) (r32 (+ +scratch+ #x18)))
-                           (ldb (byte 16 0) (r32 (+ +scratch+ #x18)))
-                           (ldb (byte 7 23) (r32 (+ +scratch+ #x1C)))
-                           (ldb (byte 1 2) (r32 (+ +scratch+ #x1C)))
-                           (ldb (byte 1 27) (r32 (+ +gicd+ #x208)))
-                           (gic-irq *gic* 0))
-                     '(1 2 2 1 1 1))
-              (ccplex-step)
-              (step-until-pc c spin3 64)
-              (sys.nx.soc::soc-irqs)
-              (check "EL1h IRQ handler acked SPI1 IAR 91, W1C cleared RDY, and cleared SPI 59"
+              (check "EL1h IRQ handler acked UART-A IAR 68, read #x5A, and cleared SPI 36"
                      (list (r32 (+ +scratch+ #x30))
                            (r32 (+ +scratch+ #x34))
-                           (ldb (byte 1 30) (r32 (+ +spi1+ #x10)))
-                           (ldb (byte 1 27) (r32 (+ +gicd+ #x208)))
+                           (r32 (+ +scratch+ #x38))
+                           (ldb (byte 1 4) (r32 (+ +gicd+ #x208)))
                            (gic-irq *gic* 0))
-                     '(91 3 0 0 0))
+                     '(68 2 #x5A 0 0))
 
-              ;; Phase 4: GPIO bank 0 port A rising-edge IRQ (SPI 32 / IRQ 64 / LIC bank 1 bit 0)
-              (let ((p4-pc (+ spin3 8)))
-                (emit-at p4-pc)
-                (emit-imm32 0 +gpio+)
-                (emit-w32 0 #x00 1)      ; CNF pin 0 = GPIO
-                (emit-w32 0 #x10 0)      ; OE pin 0 = input
-                (emit-w32 0 #x60 #x101)  ; INT_LVL rising edge on pin 0
-                (emit-w32 0 #x50 1)      ; INT_ENB pin 0
-                (let ((spin4 (emit-spin)))
-                  (setf (a64-pc c) p4-pc)
-                  (step-until-pc c spin4 120)
-                  (dev.soc.tegra:tgpio-drive sys.nx.soc::*gpio* 0 1 1)
+              ;; Phase 3: SPI1 master PIO transfer (2x 8-bit packets) + RDY IRQ (SPI 59 / IRQ 91)
+              (let ((p3-pc (+ spin2-done 8)))
+                (emit-at p3-pc)
+                (emit #xD50342DF)       ; msr daifset, #2 (mask IRQ while reading status)
+                (emit-imm32 0 +spi1+)
+                (emit-w32 0 #x18C 0)          ; INTR_MASK = 0 (unmask all)
+                (emit-w32 0 #x20 #x30000000)  ; DMA_CTL IE_RX | IE_TX
+                (emit-w32 0 #x24 1)           ; DMA_BLK_SIZE = 1 (2 packets)
+                (emit-w32 0 #x108 #xAB)       ; TX_FIFO packet 0
+                (emit-w32 0 #x108 #xCD)       ; TX_FIFO packet 1
+                (emit-w32 0 #x00 #xC0001807)  ; COMMAND: PIO|M/S|RX|TX|BIT_LEN=7
+                (emit (a64-ldrw 2 0 #x10)) (emit (a64-strw 2 5 #x18)) ; TRANSFER_STATUS
+                (emit (a64-ldrw 2 0 #x14)) (emit (a64-strw 2 5 #x1C)) ; FIFO_STATUS
+                (let ((spin3 (emit-spin)))
+                  (setf (a64-pc c) p3-pc)
+                  (step-until-pc c spin3 120)
                   (sys.nx.soc::soc-irqs)
-                  (check "GPIO port A pin 0 rising edge latched INT_STA and asserted SPI 32"
-                         (list (logand (r32 (+ +gpio+ #x30)) 1)
-                               (logand (r32 (+ +gpio+ #x40)) 1)
-                               (ldb (byte 1 0) (r32 (+ +gicd+ #x208)))
-                               (ldb (byte 1 0) (aref sys.nx.soc::*lic-isr* 1))
+                  (check "SPI1 PIO transfer moved 2 packets and asserted RDY / SPI 59"
+                         (list (ldb (byte 1 30) (r32 (+ +scratch+ #x18)))
+                               (ldb (byte 16 0) (r32 (+ +scratch+ #x18)))
+                               (ldb (byte 7 23) (r32 (+ +scratch+ #x1C)))
+                               (ldb (byte 1 2) (r32 (+ +scratch+ #x1C)))
+                               (ldb (byte 1 27) (r32 (+ +gicd+ #x208)))
                                (gic-irq *gic* 0))
-                         '(1 1 1 1 1))
-                  (ccplex-step)
-                  (step-until-pc c spin4 64)
-                  (sys.nx.soc::soc-irqs)
-                  (check "EL1h IRQ handler acked GPIO IAR 64, cleared INT_CLR, and cleared SPI 32"
-                         (list (r32 (+ +scratch+ #x30))
-                               (r32 (+ +scratch+ #x34))
-                               (logand (r32 (+ +gpio+ #x40)) 1)
-                               (ldb (byte 1 0) (r32 (+ +gicd+ #x208)))
-                               (ldb (byte 1 0) (aref sys.nx.soc::*lic-isr* 1))
-                               (gic-irq *gic* 0))
-                         '(64 4 0 0 0 0)))))))))))
+                         '(1 2 2 1 1 1))
+                  (let ((p3-irq (+ spin3 8)))
+                    (emit-at p3-irq)
+                    (emit #xD50342FF)   ; msr daifclr, #2 (unmask IRQ)
+                    (let ((spin3-done (emit-spin)))
+                      (setf (a64-pc c) p3-irq)
+                      (ccplex-step)     ; execute msr daifclr, #2
+                      (ccplex-step)     ; take IRQ 91
+                      (step-until-pc c spin3-done 64)
+                      (sys.nx.soc::soc-irqs)
+                      (check "EL1h IRQ handler acked SPI1 IAR 91, W1C cleared RDY, and cleared SPI 59"
+                             (list (r32 (+ +scratch+ #x30))
+                                   (r32 (+ +scratch+ #x34))
+                                   (ldb (byte 1 30) (r32 (+ +spi1+ #x10)))
+                                   (ldb (byte 1 27) (r32 (+ +gicd+ #x208)))
+                                   (gic-irq *gic* 0))
+                             '(91 3 0 0 0))
+
+                      ;; Phase 4: GPIO bank 0 port A rising-edge IRQ (SPI 32 / IRQ 64 / LIC bank 1 bit 0)
+                      (let ((p4-pc (+ spin3-done 8)))
+                        (emit-at p4-pc)
+                        (emit-imm32 0 +gpio+)
+                        (emit-w32 0 #x00 1)      ; CNF pin 0 = GPIO
+                        (emit-w32 0 #x10 0)      ; OE pin 0 = input
+                        (emit-w32 0 #x60 #x101)  ; INT_LVL rising edge on pin 0
+                        (emit-w32 0 #x50 1)      ; INT_ENB pin 0
+                        (let ((spin4 (emit-spin)))
+                          (setf (a64-pc c) p4-pc)
+                          (step-until-pc c spin4 120)
+                          (dev.soc.tegra:tgpio-drive sys.nx.soc::*gpio* 0 1 1)
+                          (sys.nx.soc::soc-irqs)
+                          (check "GPIO port A pin 0 rising edge latched INT_STA and asserted SPI 32"
+                                 (list (logand (r32 (+ +gpio+ #x30)) 1)
+                                       (logand (r32 (+ +gpio+ #x40)) 1)
+                                       (ldb (byte 1 0) (r32 (+ +gicd+ #x208)))
+                                       (ldb (byte 1 0) (aref sys.nx.soc::*lic-isr* 1))
+                                       (gic-irq *gic* 0))
+                                 '(1 1 1 1 1))
+                          (ccplex-step)
+                          (step-until-pc c spin4 64)
+                          (sys.nx.soc::soc-irqs)
+                          (check "EL1h IRQ handler acked GPIO IAR 64, cleared INT_CLR, and cleared SPI 32"
+                                 (list (r32 (+ +scratch+ #x30))
+                                       (r32 (+ +scratch+ #x34))
+                                       (logand (r32 (+ +gpio+ #x40)) 1)
+                                       (ldb (byte 1 0) (r32 (+ +gicd+ #x208)))
+                                       (ldb (byte 1 0) (aref sys.nx.soc::*lic-isr* 1))
+                                       (gic-irq *gic* 0))
+                                 '(64 4 0 0 0 0)))))))))))))))
 
 (test-apbdma-uart-spi-gpio-el1-irqs)
 (check "no unmapped SoC accesses" *soc-unmapped* 0)
