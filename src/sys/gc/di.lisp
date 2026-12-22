@@ -470,9 +470,10 @@
   "open Wii partition at physical disc offset PART-OFF, decrypt its title key -> 0 or -1"
   (declare (type u64 part-off))
   (when (or (< *di-fh* 0) (> part-off *di-size*) (> #x2C0 (- *di-size* part-off)))
+    (setq *wii-part-open* 0 *di-sec-cache* #xFFFFFFFF)
     (return-from wii-open-partition -1))
   (when (= *di-sec-buf* 0) (setq *di-sec-buf* (stage-alloc #x8100)))
-  (setq *di-sec-cache* #xFFFFFFFF)
+  (setq *wii-part-open* 0 *di-sec-cache* #xFFFFFFFF)
   (let* ((hu (wrap 32 *di-fh*))
          (got (di-image-read hu part-off *di-sec-buf* #x2C0)))
     (declare (type u32 hu) (type s64 got))
