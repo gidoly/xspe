@@ -1,0 +1,2 @@
+full-chain: sha 1 boot0off 1 arm 1 irq 1 sd0 54535251 blkreg 00007040 m 10002000 pflag 0 acr 0 h 1 faults 0 unknown 0
+[exit 0]

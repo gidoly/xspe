@@ -417,7 +417,7 @@ UNVERIFIED against live Hollywood hardware."
                 (setf (aref *hw-sdhc-data* doff) (hw-dma-read8 pa))))))
       (setf (aref *hw-sdhc* (+ base 0)) (wrap 32 (+ sysaddr total)))
       (when (/= (logand v #x02) 0)
-        (setf (aref *hw-sdhc* (+ base 1)) blksize)))
+        (setf (aref *hw-sdhc* (+ base 1)) (logand blkreg #x0000FFFF))))
     ;; Latch TRANSFER_COMPLETE (bit 1) when enabled in INT_STATUS_EN.
     (when (/= (logand (aref *hw-sdhc* (+ base 12)) #x02) 0)
       (setf (aref *hw-sdhc* (+ base 11))
