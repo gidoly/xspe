@@ -1,0 +1,5 @@
+bt-b159: ic 1 rd 9/0/000B/0 lp 000F cat 2211 pt 3412 sc 1 cod 040506 nm 87/88/0 vs 0060 iac 1/338B9E rst 2000
+wd-b159: ss 0 gsr 0/0 bcn 0/0 rl 0/0/3 ch 0/0/6/FFFFFC07 mac 0/0017AB..02 stp 0/0/0
+es-b159: dv 0/FFFFFC07/0/00010001-524D4345 su FFFFFC07/0/00010000-53554944
+batch159-done: unknown 0 unmapped 0
+[exit 0]

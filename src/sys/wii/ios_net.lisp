@@ -41,7 +41,7 @@
 (defconstant +ssl-err-id+ #xFFFFFFFB)          ; -5 (SSL_ERR_ID)
 (defconstant +ssl-err-no-free-ctx+ #xFFFFFFFA) ; -6 (SSL_ERR_NO_FREE_CTX)
 
-(declaim (type u32 *ios-net-said* *ios-ncd-lock-id* *wd-mode* *wd-channel*
+(declaim (type u32 *ios-net-said* *ios-ncd-lock-id* *wd-mode* *wd-channel* *wd-radio-level*
                *so-dns1* *so-dns2*
                *kd-rtc-counter* *kd-utc-off-hi* *kd-utc-off-lo* *kd-time-enabled*
                *kd-sched-suspended* *kd-socket-locked*
@@ -58,6 +58,7 @@
 (defparameter *ios-ncd-lock-id* 0)
 (defparameter *wd-mode* 1)
 (defparameter *wd-channel* 1)
+(defparameter *wd-radio-level* 0)
 (defparameter *so-dns1* 0)
 (defparameter *so-dns2* 0)
 (defparameter *so-used* (make-array 16 :element-type 'u8 :initial-element 0))
@@ -88,7 +89,7 @@
 
 (defun ios-net-reset ()
   "reset Wii IOS network/config device state"
-  (setq *ios-net-said* 0 *ios-ncd-lock-id* 0 *wd-mode* 1 *wd-channel* 1
+  (setq *ios-net-said* 0 *ios-ncd-lock-id* 0 *wd-mode* 1 *wd-channel* 1 *wd-radio-level* 0
         *so-dns1* 0 *so-dns2* 0
         *kd-rtc-counter* #x20000000 *kd-utc-off-hi* 0 *kd-utc-off-lo* 0
         *kd-time-enabled* 1
@@ -815,6 +816,8 @@
          (progn
            (wd-zero-buf out-pa out-len)
            +ipc-ok+)))
+    (#x1004                             ; WD_StopScan / WD_Disassociate (offline no-op)
+     +ipc-ok+)
     (#x1005                             ; WD_SetConfig
      (if (and (> in-len 0) (or (< in-len 4) (not (ipc-range-ok in-pa 4))))
          +ipc-einval+
@@ -828,15 +831,33 @@
                  (when (and (>= ch 1) (<= ch 14))
                    (setq *wd-channel* ch)))))
            +ipc-ok+)))
-    (#x100B                             ; WD_GetRadioLevel (0 = offline)
+    (#x1007                             ; WD_GetScanResult (empty offline)
+     (if (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000))))
+         +ipc-einval+
+         (progn
+           (wd-zero-buf out-pa out-len)
+           +ipc-ok+)))
+    ((#x1008 #x1009)                    ; WD_SetBeacon / WD_StartScan (offline no-op)
+     (if (and (> in-len 0) (not (ipc-range-ok in-pa (min in-len #x10000))))
+         +ipc-einval+
+         +ipc-ok+))
+    (#x100A                             ; WD_Stop
+     (setq *wd-mode* 0)
+     +ipc-ok+)
+    (#x100B                             ; WD_GetRadioLevel (0 default offline)
      (if (and (> out-len 0) (or (< out-len 4) (not (ipc-range-ok out-pa 4))))
          +ipc-einval+
          (progn
            (when (>= out-len 4)
-             (gc-write32 out-pa 0))
+             (gc-write32 out-pa *wd-radio-level*))
            +ipc-ok+)))
-    (#x1006                             ; WD_SetRadioLevel (offline no-op)
-     +ipc-ok+)
+    (#x1006                             ; WD_SetRadioLevel
+     (if (and (> in-len 0) (or (< in-len 4) (not (ipc-range-ok in-pa 4))))
+         +ipc-einval+
+         (progn
+           (when (>= in-len 4)
+             (setq *wd-radio-level* (gc-read32 in-pa)))
+           +ipc-ok+)))
     (#x100C                             ; WD_GetAssociationStatus (0 = offline)
      (if (and (> out-len 0) (or (< out-len 4) (not (ipc-range-ok out-pa 4))))
          +ipc-einval+
@@ -850,6 +871,22 @@
          (progn
            (when (>= out-len 4)
              (gc-write32 out-pa *wd-channel*))
+           +ipc-ok+)))
+    (#x1010                             ; WD_SetChannel
+     (if (or (< in-len 4) (not (ipc-range-ok in-pa 4)))
+         +ipc-einval+
+         (let ((ch (gc-read32 in-pa)))
+           (declare (type u32 ch))
+           (if (and (>= ch 1) (<= ch 14))
+               (progn
+                 (setq *wd-channel* ch)
+                 +ipc-ok+)
+               +ipc-einval+))))
+    (#x1011                             ; WD_GetMacAddress
+     (if (or (< out-len 6) (not (ipc-range-ok out-pa 6)))
+         +ipc-einval+
+         (progn
+           (ncd-write-mac out-pa)
            +ipc-ok+)))
     (#x100E                             ; WD_GetInfo
      (if (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x90))))

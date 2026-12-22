@@ -34,6 +34,7 @@
                *bt-intr-pend-req* *bt-intr-pend-cmd* *bt-intr-pend-pa* *bt-intr-pend-len*
                *bt-acl-pend-req* *bt-acl-pend-cmd* *bt-acl-pend-pa* *bt-acl-pend-max*)
          (type (simple-array u8 (260)) *bt-tmp*)
+         (type (simple-array u8 (248)) *bt-local-name*)
          (type (simple-array u8 (384)) *bt-acl-tmp*)
          (type (simple-array u8 (64)) *wm-ir-regs*)
          (type (simple-array u8 (10)) *wm-spk-regs*)
@@ -43,10 +44,11 @@
                *bt-acl-pend-head* *bt-acl-pend-tail* *bt-acl-pend-count*
                *wm-spk-bytes*)
          (type u16 *bt-ctrl-scid* *bt-intr-scid* *wm-buttons* *wm-cc-btns*
+               *bt-page-timeout* *bt-conn-accept-timeout* *bt-link-policy*
                *wm-mp-yaw* *wm-mp-roll* *wm-mp-pitch*
                *wm-bb-tr* *wm-bb-br* *wm-bb-tl* *wm-bb-bl*
                *wm-gt-btns*)
-         (type u8 *bt-connected*
+         (type u8 *bt-connected* *bt-scan-enable* *bt-cod-0* *bt-cod-1* *bt-cod-2*
                *bt-l2cap-ident* *wm-rumble* *wm-leds* *wm-cont*
                *wm-mode* *wm-ir-en* *wm-spk-en* *wm-spk-mute*
                *wm-ext-type* *wm-ext-init* *wm-ext-sx* *wm-ext-sy* *wm-ext-cz*
@@ -56,6 +58,14 @@
 (defparameter *bt-evt-buf* (make-array 4160 :element-type 'u8 :initial-element 0))
 (defparameter *bt-evt-len* (make-array 16 :element-type 'u16 :initial-element 0))
 (defparameter *bt-tmp* (make-array 260 :element-type 'u8 :initial-element 0))
+(defparameter *bt-local-name* (make-array 248 :element-type 'u8 :initial-element 0))
+(defparameter *bt-page-timeout* #x2000)
+(defparameter *bt-conn-accept-timeout* #x1F40)
+(defparameter *bt-link-policy* #x0000)
+(defparameter *bt-scan-enable* 0)
+(defparameter *bt-cod-0* #x00)
+(defparameter *bt-cod-1* #x04)
+(defparameter *bt-cod-2* #x48)
 (defparameter *bt-acl-q* (make-array 6144 :element-type 'u8 :initial-element 0))
 (defparameter *bt-acl-len* (make-array 16 :element-type 'u16 :initial-element 0))
 (defparameter *bt-acl-tmp* (make-array 384 :element-type 'u8 :initial-element 0))
@@ -143,6 +153,21 @@
             (aref *wm-eeprom* (+ base 9)) #xA3)))
   nil)
 
+(defun bt-reset-ctrl-state ()
+  "reset Bluetooth HCI controller baseband/discovery parameters"
+  (setq *bt-page-timeout* #x2000
+        *bt-conn-accept-timeout* #x1F40
+        *bt-link-policy* #x0000
+        *bt-scan-enable* 0
+        *bt-cod-0* #x00
+        *bt-cod-1* #x04
+        *bt-cod-2* #x48)
+  (dotimes (i 248) (setf (aref *bt-local-name* i) 0))
+  (setf (aref *bt-local-name* 0) 87   ; 'W'
+        (aref *bt-local-name* 1) 105  ; 'i'
+        (aref *bt-local-name* 2) 105) ; 'i'
+  nil)
+
 (defun bt-reset-wm-link ()
   "reset L2CAP channels and Wiimote HID session state"
   (setq *bt-ctrl-scid* 0 *bt-intr-scid* 0 *bt-l2cap-ident* 1
@@ -165,6 +190,7 @@
         *wm-mp-active* 0 *wm-mp-yaw* #x1F7F *wm-mp-roll* #x1F7F *wm-mp-pitch* #x1F7F
         *wm-bb-tr* #x0800 *wm-bb-br* #x0800 *wm-bb-tl* #x0800 *wm-bb-bl* #x0800
         *wm-gt-sx* 32 *wm-gt-sy* 32 *wm-gt-whammy* 0 *wm-gt-btns* #xFFFF)
+  (bt-reset-ctrl-state)
   (bt-reset-wm-link)
   (dotimes (i 10)
     (setf (aref *wm-spk-regs* i) 0))
@@ -271,6 +297,7 @@
       (cond
         ((= opcode #x0C03)              ; HCI_Reset
          (setq *bt-connected* 0)
+         (bt-reset-ctrl-state)
          (bt-reset-wm-link)
          (bt-push-cmd-complete #x0C03 0))
         ((= opcode #x1009)              ; HCI_Read_BD_ADDR (host adapter 00:19:1D:00:00:01)
@@ -389,9 +416,10 @@
          (bt-tmp-put-ascii 9 "Nintendo RVL-CNT-01")
          (bt-evt-push 257))
         ((= opcode #x0C1A)              ; HCI_Write_Scan_Enable
-         (bt-push-cmd-complete #x0C1A 0)
          (let ((scan (if (>= cmd-len 4) (gc-read8 (+ cmd-pa 3)) 0)))
            (declare (type u8 scan))
+           (setq *bt-scan-enable* scan)
+           (bt-push-cmd-complete #x0C1A 0)
            (when (and (/= (logand scan #x02) 0) (= *bt-connected* 0))
              ;; Incoming Connection Request (0x04) from paired controller
              (setf (aref *bt-tmp* 0) #x04
@@ -521,6 +549,47 @@
                  (aref *bt-tmp* 6) h-lo
                  (aref *bt-tmp* 7) h-hi)
            (bt-evt-push 8)))
+        ((= opcode #x0402)              ; HCI_Inquiry_Cancel
+         (bt-push-cmd-complete #x0402 0))
+        ((= opcode #x0809)              ; HCI_Role_Discovery
+         (let ((h-lo (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 3)) (logand +bt-conn-handle+ #xFF)))
+               (h-hi (if (>= cmd-len 5) (gc-read8 (+ cmd-pa 4)) 0)))
+           (declare (type u8 h-lo h-hi))
+           (bt-clear-tmp)
+           (setf (aref *bt-tmp* 0) #x0E
+                 (aref *bt-tmp* 1) 7
+                 (aref *bt-tmp* 2) 1
+                 (aref *bt-tmp* 3) #x09
+                 (aref *bt-tmp* 4) #x08
+                 (aref *bt-tmp* 5) 0
+                 (aref *bt-tmp* 6) h-lo
+                 (aref *bt-tmp* 7) h-hi
+                 (aref *bt-tmp* 8) 0)    ; role = 0 (master)
+           (bt-evt-push 9)))
+        ((= opcode #x080E)              ; HCI_Read_Default_Link_Policy_Settings
+         (bt-clear-tmp)
+         (setf (aref *bt-tmp* 0) #x0E
+               (aref *bt-tmp* 1) 6
+               (aref *bt-tmp* 2) 1
+               (aref *bt-tmp* 3) #x0E
+               (aref *bt-tmp* 4) #x08
+               (aref *bt-tmp* 5) 0
+               (aref *bt-tmp* 6) (logand *bt-link-policy* #xFF)
+               (aref *bt-tmp* 7) (logand (ash *bt-link-policy* -8) #xFF))
+         (bt-evt-push 8))
+        ((= opcode #x080F)              ; HCI_Write_Default_Link_Policy_Settings
+         (when (>= cmd-len 5)
+           (setq *bt-link-policy* (logior (gc-read8 (+ cmd-pa 3))
+                                          (ash (gc-read8 (+ cmd-pa 4)) 8))))
+         (bt-push-cmd-complete #x080F 0))
+        ((= opcode #x0C13)              ; HCI_Change_Local_Name
+         (dotimes (i 248) (setf (aref *bt-local-name* i) 0))
+         (when (> cmd-len 3)
+           (let ((n (min (- cmd-len 3) 248)))
+             (declare (type u32 n))
+             (dotimes (i n)
+               (setf (aref *bt-local-name* i) (gc-read8 (+ cmd-pa 3 i))))))
+         (bt-push-cmd-complete #x0C13 0))
         ((= opcode #x0C14)              ; HCI_Read_Local_Name
          (bt-clear-tmp)
          (setf (aref *bt-tmp* 0) #x0E
@@ -529,8 +598,103 @@
                (aref *bt-tmp* 3) #x14
                (aref *bt-tmp* 4) #x0C
                (aref *bt-tmp* 5) 0)
-         (bt-tmp-put-ascii 6 "Wii")
+         (dotimes (i 248)
+           (setf (aref *bt-tmp* (+ 6 i)) (aref *bt-local-name* i)))
          (bt-evt-push 254))
+        ((= opcode #x0C15)              ; HCI_Read_Connection_Accept_Timeout
+         (bt-clear-tmp)
+         (setf (aref *bt-tmp* 0) #x0E
+               (aref *bt-tmp* 1) 6
+               (aref *bt-tmp* 2) 1
+               (aref *bt-tmp* 3) #x15
+               (aref *bt-tmp* 4) #x0C
+               (aref *bt-tmp* 5) 0
+               (aref *bt-tmp* 6) (logand *bt-conn-accept-timeout* #xFF)
+               (aref *bt-tmp* 7) (logand (ash *bt-conn-accept-timeout* -8) #xFF))
+         (bt-evt-push 8))
+        ((= opcode #x0C16)              ; HCI_Write_Connection_Accept_Timeout
+         (when (>= cmd-len 5)
+           (setq *bt-conn-accept-timeout* (logior (gc-read8 (+ cmd-pa 3))
+                                                  (ash (gc-read8 (+ cmd-pa 4)) 8))))
+         (bt-push-cmd-complete #x0C16 0))
+        ((= opcode #x0C17)              ; HCI_Read_Page_Timeout
+         (bt-clear-tmp)
+         (setf (aref *bt-tmp* 0) #x0E
+               (aref *bt-tmp* 1) 6
+               (aref *bt-tmp* 2) 1
+               (aref *bt-tmp* 3) #x17
+               (aref *bt-tmp* 4) #x0C
+               (aref *bt-tmp* 5) 0
+               (aref *bt-tmp* 6) (logand *bt-page-timeout* #xFF)
+               (aref *bt-tmp* 7) (logand (ash *bt-page-timeout* -8) #xFF))
+         (bt-evt-push 8))
+        ((= opcode #x0C18)              ; HCI_Write_Page_Timeout
+         (when (>= cmd-len 5)
+           (setq *bt-page-timeout* (logior (gc-read8 (+ cmd-pa 3))
+                                           (ash (gc-read8 (+ cmd-pa 4)) 8))))
+         (bt-push-cmd-complete #x0C18 0))
+        ((= opcode #x0C19)              ; HCI_Read_Scan_Enable
+         (bt-clear-tmp)
+         (setf (aref *bt-tmp* 0) #x0E
+               (aref *bt-tmp* 1) 5
+               (aref *bt-tmp* 2) 1
+               (aref *bt-tmp* 3) #x19
+               (aref *bt-tmp* 4) #x0C
+               (aref *bt-tmp* 5) 0
+               (aref *bt-tmp* 6) *bt-scan-enable*)
+         (bt-evt-push 7))
+        ((= opcode #x0C23)              ; HCI_Read_Class_of_Device
+         (bt-clear-tmp)
+         (setf (aref *bt-tmp* 0) #x0E
+               (aref *bt-tmp* 1) 7
+               (aref *bt-tmp* 2) 1
+               (aref *bt-tmp* 3) #x23
+               (aref *bt-tmp* 4) #x0C
+               (aref *bt-tmp* 5) 0
+               (aref *bt-tmp* 6) *bt-cod-0*
+               (aref *bt-tmp* 7) *bt-cod-1*
+               (aref *bt-tmp* 8) *bt-cod-2*)
+         (bt-evt-push 9))
+        ((= opcode #x0C24)              ; HCI_Write_Class_of_Device
+         (when (>= cmd-len 6)
+           (setq *bt-cod-0* (gc-read8 (+ cmd-pa 3))
+                 *bt-cod-1* (gc-read8 (+ cmd-pa 4))
+                 *bt-cod-2* (gc-read8 (+ cmd-pa 5))))
+         (bt-push-cmd-complete #x0C24 0))
+        ((= opcode #x0C25)              ; HCI_Read_Voice_Setting
+         (bt-clear-tmp)
+         (setf (aref *bt-tmp* 0) #x0E
+               (aref *bt-tmp* 1) 6
+               (aref *bt-tmp* 2) 1
+               (aref *bt-tmp* 3) #x25
+               (aref *bt-tmp* 4) #x0C
+               (aref *bt-tmp* 5) 0
+               (aref *bt-tmp* 6) #x60
+               (aref *bt-tmp* 7) #x00)
+         (bt-evt-push 8))
+        ((= opcode #x0C38)              ; HCI_Read_Number_Of_Supported_IAC
+         (bt-clear-tmp)
+         (setf (aref *bt-tmp* 0) #x0E
+               (aref *bt-tmp* 1) 5
+               (aref *bt-tmp* 2) 1
+               (aref *bt-tmp* 3) #x38
+               (aref *bt-tmp* 4) #x0C
+               (aref *bt-tmp* 5) 0
+               (aref *bt-tmp* 6) 1)
+         (bt-evt-push 7))
+        ((= opcode #x0C39)              ; HCI_Read_Current_IAC_LAP
+         (bt-clear-tmp)
+         (setf (aref *bt-tmp* 0) #x0E
+               (aref *bt-tmp* 1) 8
+               (aref *bt-tmp* 2) 1
+               (aref *bt-tmp* 3) #x39
+               (aref *bt-tmp* 4) #x0C
+               (aref *bt-tmp* 5) 0
+               (aref *bt-tmp* 6) 1
+               (aref *bt-tmp* 7) #x33
+               (aref *bt-tmp* 8) #x8B
+               (aref *bt-tmp* 9) #x9E)
+         (bt-evt-push 10))
         ((= opcode #x1002)              ; HCI_Read_Local_Supported_Commands
          (bt-clear-tmp)
          (setf (aref *bt-tmp* 0) #x0E

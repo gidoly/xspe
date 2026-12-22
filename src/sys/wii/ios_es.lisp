@@ -842,7 +842,29 @@
                      0))
                +ipc-einval+))
           ((= ioctl #x1F)               ; ES_DIVERIFY (UNVERIFIED)
-           0)
+           (if (= in-cnt 0)
+               0
+               (if (< in-cnt 2)
+                   +ipc-einval+
+                   (let ((cpa (ipc-vec-ptr vec-pa 0))
+                         (clen (ipc-vec-len vec-pa 0))
+                         (tmd-pa (ipc-vec-ptr vec-pa 1))
+                         (tmd-len (ipc-vec-len vec-pa 1)))
+                     (declare (type u32 cpa clen tmd-pa tmd-len))
+                     (if (or (and (> clen 0) (not (ipc-range-ok cpa clen)))
+                             (< tmd-len +es-tmd-min-size+)
+                             (> tmd-len +es-tmd-size+)
+                             (not (ipc-range-ok tmd-pa tmd-len)))
+                         +ipc-einval+
+                         (let ((tid-hi (gc-read32 (wrap 32 (+ tmd-pa #x18C))))
+                               (tid-lo (gc-read32 (wrap 32 (+ tmd-pa #x190)))))
+                           (declare (type u32 tid-hi tid-lo))
+                           (setq *es-title-id-hi* tid-hi
+                                 *es-title-id-lo* tid-lo)
+                           (dotimes (i +es-tmd-size+) (setf (aref *es-tmd* i) 0))
+                           (dotimes (i tmd-len) (setf (aref *es-tmd* i) (gc-read8 (+ tmd-pa i))))
+                           (ios-fs-ensure-title-dirs tid-hi tid-lo)
+                           0))))))
           ((= ioctl #x20)               ; ES_GETTITLEID
            (if (and (> out-cnt 0) (>= out0-len 8) (ipc-range-ok out0-pa 8))
                (progn
@@ -852,7 +874,20 @@
                  0)
                +ipc-einval+))
           ((= ioctl #x21)               ; ES_SETUID (UNVERIFIED)
-           0)
+           (if (< in-cnt 1)
+               +ipc-einval+
+               (let ((upa (ipc-vec-ptr vec-pa 0))
+                     (ulen (ipc-vec-len vec-pa 0)))
+                 (declare (type u32 upa ulen))
+                 (if (or (< ulen 8) (not (ipc-range-ok upa 8)))
+                     +ipc-einval+
+                     (let ((tid-hi (gc-read32 upa))
+                           (tid-lo (gc-read32 (wrap 32 (+ upa 4)))))
+                       (declare (type u32 tid-hi tid-lo))
+                       (setq *es-title-id-hi* tid-hi
+                             *es-title-id-lo* tid-lo)
+                       (ios-fs-ensure-title-dirs tid-hi tid-lo)
+                       0)))))
           ((= ioctl #x22)               ; ES_DELETETITLE (UNVERIFIED)
            (if (< in-cnt 1)
                +ipc-einval+
