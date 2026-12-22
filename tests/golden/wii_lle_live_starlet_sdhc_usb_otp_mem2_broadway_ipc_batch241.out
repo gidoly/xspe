@@ -1,0 +1,7 @@
+sdhc0: caps 010032B2 clk 000E0103 int 00000003 irq 00000080 addr 10010200 w0 53444800 w127 5344487F
+otp0-3: 11223344 55667788 99AABBCC DDEEFF00
+usb: ehci-ver 01000010 ehci-hcs 00001114 ohci-rev 00000010 ohci-rha 00000002
+gpio: gpiob-out 000000A5
+ipc: ack A5A50241 irq A5A50241 done 1 verify 600D0241 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
