@@ -98,41 +98,63 @@
   (case ioctl
     (#x01                               ; IOCTL_SDIO_WRITEHCREG
      (if (and (/= in-pa 0) (>= in-len 20))
-         (progn
-           (sdio-hcreg-write (gc-read32 in-pa)
-                             (gc-read32 (+ in-pa 12))
-                             (gc-read32 (+ in-pa 16)))
-           +ipc-ok+)
+         (let ((reg (gc-read32 in-pa))
+               (width (gc-read32 (+ in-pa 12)))
+               (val (gc-read32 (+ in-pa 16))))
+           (declare (type u32 reg width val))
+           (if (and (or (= width 1) (= width 2) (= width 4))
+                    (<= width 256)
+                    (<= reg (- 256 width)))
+               (progn
+                 (sdio-hcreg-write reg width val)
+                 +ipc-ok+)
+               +ipc-einval+))
          +ipc-einval+))
     (#x02                               ; IOCTL_SDIO_READHCREG
      (if (and (/= in-pa 0) (>= in-len 16) (/= out-pa 0) (>= out-len 4))
-         (progn
-           (gc-write32 out-pa (sdio-hcreg-read (gc-read32 in-pa)
-                                               (gc-read32 (+ in-pa 12))))
-           +ipc-ok+)
+         (let ((reg (gc-read32 in-pa))
+               (width (gc-read32 (+ in-pa 12))))
+           (declare (type u32 reg width))
+           (if (and (or (= width 1) (= width 2) (= width 4))
+                    (<= width 256)
+                    (<= reg (- 256 width)))
+               (progn
+                 (gc-write32 out-pa (sdio-hcreg-read reg width))
+                 +ipc-ok+)
+               +ipc-einval+))
          +ipc-einval+))
     (#x04                               ; IOCTL_SDIO_RESETCARD
-     (when (and (/= out-pa 0) (>= out-len 4))
-       (gc-write32 out-pa 0))
-     +ipc-ok+)
+     (if (or (= out-pa 0) (< out-len 4))
+         +ipc-einval+
+         (progn
+           (gc-write32 out-pa 0)
+           +ipc-ok+)))
     (#x06                               ; IOCTL_SDIO_SETCLK
-     (when (and (/= in-pa 0) (>= in-len 4))
-       (setq *sdio-clk* (gc-read32 in-pa)))
-     +ipc-ok+)
+     (if (or (= in-pa 0) (< in-len 4))
+         +ipc-einval+
+         (progn
+           (setq *sdio-clk* (gc-read32 in-pa))
+           +ipc-ok+)))
     (#x07                               ; IOCTL_SDIO_SENDCMD
      +sdio-no-card+)
     (#x09                               ; IOCTL_SDIO_SETBUSWIDTH
-     (when (and (/= in-pa 0) (>= in-len 4))
-       (setq *sdio-bus-width* (gc-read32 in-pa)))
-     +ipc-ok+)
+     (if (or (= in-pa 0) (< in-len 4))
+         +ipc-einval+
+         (progn
+           (setq *sdio-bus-width* (gc-read32 in-pa))
+           +ipc-ok+)))
     (#x0B                               ; IOCTL_SDIO_GETSTATUS
-     (when (and (/= out-pa 0) (>= out-len 4))
-       (gc-write32 out-pa +sdio-status-no-card+))
-     +ipc-ok+)
+     (if (or (= out-pa 0) (< out-len 4))
+         +ipc-einval+
+         (progn
+           (gc-write32 out-pa +sdio-status-no-card+)
+           +ipc-ok+)))
     (#x0C                               ; IOCTL_SDIO_GETOCR
-     (when (and (/= out-pa 0) (>= out-len 4))
-       (gc-write32 out-pa 0))
-     +ipc-ok+)
+     (if (or (= out-pa 0) (< out-len 4))
+         +ipc-einval+
+         (progn
+           (gc-write32 out-pa 0)
+           +ipc-ok+)))
     (t +ipc-einval+)))
 
 (defun ios-sdio-ioctlv (ioctl)
