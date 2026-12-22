@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok SQADD.16B saturating and non-saturating
+ok UQADD.8H, SQSUB.4S, UQSUB.2D saturating
+ok FPSR.QC sticky semantics (clear/set/sticky/clear)
+ok TBL (1-reg, 2-reg) and TBX (1-reg preserve Vd)
+ok EXT (.16B #5 and .8B #3 zero-extended)
+ok ZIP1/ZIP2 (.16B and .4S)
+ok UZP1/UZP2 (.16B) and TRN1/TRN2 (.16B and .8H)
+ok zero unexpected EL1 faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_el0_neon_sat_perm: all passed
+[exit 0]
