@@ -167,6 +167,10 @@
                      (progn
                        (dotimes (i n)
                          (setf (aref *ncd-cfg* i) (gc-read8 (+ in0-pa i))))
+                       (let ((rest (- 256 n)))
+                         (declare (type u32 rest))
+                         (dotimes (i rest)
+                           (setf (aref *ncd-cfg* (+ n i)) 0)))
                        (when (> out-cnt 0) (gc-write32 out0-pa 0))
                        +ipc-ok+)))))
           (#x05                         ; NCD_GET_LINK_STATUS (0 = offline)
@@ -346,83 +350,109 @@
                        (aref *so-port* fd) 0)
                  fd)))))
     (#x03                               ; SO_CLOSE
-     (let ((fd (if (and (>= in-len 4) (ipc-range-ok in-pa 4)) (gc-read32 in-pa) +so-ebadf+)))
-       (declare (type u32 fd))
-       (cond ((so-valid-fd-p fd)
-              (setf (aref *so-used* fd) 0
-                    (aref *so-domain* fd) 0
-                    (aref *so-type* fd) 0
-                    (aref *so-proto* fd) 0
-                    (aref *so-flags* fd) 0
-                    (aref *so-port* fd) 0)
-              0)
-             (t +so-ebadf+))))
+     (if (and (>= in-len 4) (not (ipc-range-ok in-pa 4)))
+         +so-einval+
+         (let ((fd (if (>= in-len 4) (gc-read32 in-pa) +so-ebadf+)))
+           (declare (type u32 fd))
+           (cond ((so-valid-fd-p fd)
+                  (setf (aref *so-used* fd) 0
+                        (aref *so-domain* fd) 0
+                        (aref *so-type* fd) 0
+                        (aref *so-proto* fd) 0
+                        (aref *so-flags* fd) 0
+                        (aref *so-port* fd) 0)
+                  0)
+                 (t +so-ebadf+)))))
     (#x02                               ; SO_BIND
-     (let ((fd (if (and (>= in-len 4) (ipc-range-ok in-pa 4)) (gc-read32 in-pa) +so-ebadf+)))
-       (declare (type u32 fd))
-       (cond ((so-valid-fd-p fd)
-              (when (and (>= in-len 12) (ipc-range-ok in-pa 12))
-                (setf (aref *so-port* fd)
-                      (logior (ash (gc-read8 (+ in-pa 10)) 8)
-                              (gc-read8 (+ in-pa 11)))))
-              0)
-             (t +so-ebadf+))))
-    (#x04 +so-enetdown+)                ; SO_CONNECT (offline)
-    (#x05                               ; SO_FCNTL
-     (let ((fd (if (and (>= in-len 12) (ipc-range-ok in-pa 12)) (gc-read32 in-pa) +so-ebadf+))
-           (cmd (if (and (>= in-len 12) (ipc-range-ok in-pa 12)) (gc-read32 (+ in-pa 4)) 0))
-           (arg (if (and (>= in-len 12) (ipc-range-ok in-pa 12)) (gc-read32 (+ in-pa 8)) 0)))
-       (declare (type u32 fd cmd arg))
-       (cond ((so-valid-fd-p fd)
-              (cond ((= cmd +so-f-getfl+)
-                     (aref *so-flags* fd))
-                    ((= cmd +so-f-setfl+)
-                     (setf (aref *so-flags* fd) arg)
+     (cond ((and (>= in-len 4) (not (ipc-range-ok in-pa 4))) +so-einval+)
+           ((and (>= in-len 12) (not (ipc-range-ok in-pa 12))) +so-einval+)
+           (t
+            (let ((fd (if (>= in-len 4) (gc-read32 in-pa) +so-ebadf+)))
+              (declare (type u32 fd))
+              (cond ((so-valid-fd-p fd)
+                     (when (>= in-len 12)
+                       (setf (aref *so-port* fd)
+                             (logior (ash (gc-read8 (+ in-pa 10)) 8)
+                                     (gc-read8 (+ in-pa 11)))))
                      0)
-                    (t 0)))
-             (t +so-ebadf+))))
+                    (t +so-ebadf+))))))
+    (#x04                               ; SO_CONNECT (offline)
+     (if (and (>= in-len 4) (not (ipc-range-ok in-pa 4)))
+         +so-einval+
+         (let ((fd (if (>= in-len 4) (gc-read32 in-pa) +so-ebadf+)))
+           (declare (type u32 fd))
+           (if (so-valid-fd-p fd) +so-enetdown+ +so-ebadf+))))
+    (#x05                               ; SO_FCNTL
+     (if (or (< in-len 12) (not (ipc-range-ok in-pa 12)))
+         +so-einval+
+         (let ((fd (gc-read32 in-pa))
+               (cmd (gc-read32 (+ in-pa 4)))
+               (arg (gc-read32 (+ in-pa 8))))
+           (declare (type u32 fd cmd arg))
+           (cond ((so-valid-fd-p fd)
+                  (cond ((= cmd +so-f-getfl+)
+                         (aref *so-flags* fd))
+                        ((= cmd +so-f-setfl+)
+                         (setf (aref *so-flags* fd) arg)
+                         0)
+                        (t 0)))
+                 (t +so-ebadf+)))))
     (#x0A                               ; SO_LISTEN
-     (let ((fd (if (and (>= in-len 4) (ipc-range-ok in-pa 4)) (gc-read32 in-pa) +so-ebadf+)))
-       (declare (type u32 fd))
-       (if (so-valid-fd-p fd) 0 +so-ebadf+)))
-    (#x0B 0)                            ; SO_POLL (no descriptors ready offline)
+     (if (and (>= in-len 4) (not (ipc-range-ok in-pa 4)))
+         +so-einval+
+         (let ((fd (if (>= in-len 4) (gc-read32 in-pa) +so-ebadf+)))
+           (declare (type u32 fd))
+           (if (so-valid-fd-p fd) 0 +so-ebadf+))))
+    (#x0B                               ; SO_POLL (no descriptors ready offline)
+     (if (or (and (> in-len 0) (not (ipc-range-ok in-pa (min in-len #x10000))))
+             (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000)))))
+         +so-einval+
+         0))
     (#x0D                               ; SO_SHUTDOWN
-     (let ((fd (if (and (>= in-len 4) (ipc-range-ok in-pa 4)) (gc-read32 in-pa) +so-ebadf+)))
-       (declare (type u32 fd))
-       (if (so-valid-fd-p fd) 0 +so-ebadf+)))
+     (if (and (>= in-len 4) (not (ipc-range-ok in-pa 4)))
+         +so-einval+
+         (let ((fd (if (>= in-len 4) (gc-read32 in-pa) +so-ebadf+)))
+           (declare (type u32 fd))
+           (if (so-valid-fd-p fd) 0 +so-ebadf+))))
     (#x06                               ; SO_GETPEERNAME (offline, not connected)
-     (let ((fd (if (and (>= in-len 4) (ipc-range-ok in-pa 4)) (gc-read32 in-pa) +so-ebadf+)))
-       (declare (type u32 fd))
-       (if (so-valid-fd-p fd) +so-enotconn+ +so-ebadf+)))
+     (if (and (>= in-len 4) (not (ipc-range-ok in-pa 4)))
+         +so-einval+
+         (let ((fd (if (>= in-len 4) (gc-read32 in-pa) +so-ebadf+)))
+           (declare (type u32 fd))
+           (if (so-valid-fd-p fd) +so-enotconn+ +so-ebadf+))))
     (#x07                               ; SO_GETSOCKNAME
-     (let ((fd (if (and (>= in-len 4) (ipc-range-ok in-pa 4)) (gc-read32 in-pa) +so-ebadf+)))
-       (declare (type u32 fd))
-       (cond ((not (so-valid-fd-p fd)) +so-ebadf+)
-             ((and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000)))) +so-einval+)
-             (t
-              (when (> out-len 0)
-                (let ((n (min out-len #x10000)))
-                  (declare (type u32 n))
-                  (dotimes (i n)
-                    (gc-write8 (+ out-pa i) 0))
-                  (when (>= out-len 4)
-                    (let ((port (aref *so-port* fd)))
-                      (declare (type u16 port))
-                      (gc-write8 (+ out-pa 2) (ash port -8))
-                      (gc-write8 (+ out-pa 3) (logand port #xFF))))))
-              0))))
+     (if (and (>= in-len 4) (not (ipc-range-ok in-pa 4)))
+         +so-einval+
+         (let ((fd (if (>= in-len 4) (gc-read32 in-pa) +so-ebadf+)))
+           (declare (type u32 fd))
+           (cond ((not (so-valid-fd-p fd)) +so-ebadf+)
+                 ((and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000)))) +so-einval+)
+                 (t
+                  (when (> out-len 0)
+                    (let ((n (min out-len #x10000)))
+                      (declare (type u32 n))
+                      (dotimes (i n)
+                        (gc-write8 (+ out-pa i) 0))
+                      (when (>= out-len 4)
+                        (let ((port (aref *so-port* fd)))
+                          (declare (type u16 port))
+                          (gc-write8 (+ out-pa 2) (ash port -8))
+                          (gc-write8 (+ out-pa 3) (logand port #xFF))))))
+                  0)))))
     ((#x08 #x09)                        ; SO_GETSOCKOPT, SO_SETSOCKOPT
-     (let ((fd (if (and (>= in-len 4) (ipc-range-ok in-pa 4)) (gc-read32 in-pa) +so-ebadf+)))
-       (declare (type u32 fd))
-       (cond ((not (so-valid-fd-p fd)) +so-ebadf+)
-             ((and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000)))) +so-einval+)
-             (t
-              (when (> out-len 0)
-                (let ((n (min out-len #x10000)))
-                  (declare (type u32 n))
-                  (dotimes (i n)
-                    (gc-write8 (+ out-pa i) 0))))
-              0))))
+     (if (and (>= in-len 4) (not (ipc-range-ok in-pa 4)))
+         +so-einval+
+         (let ((fd (if (>= in-len 4) (gc-read32 in-pa) +so-ebadf+)))
+           (declare (type u32 fd))
+           (cond ((not (so-valid-fd-p fd)) +so-ebadf+)
+                 ((and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000)))) +so-einval+)
+                 (t
+                  (when (> out-len 0)
+                    (let ((n (min out-len #x10000)))
+                      (declare (type u32 n))
+                      (dotimes (i n)
+                        (gc-write8 (+ out-pa i) 0))))
+                  0)))))
     (#x11                               ; SO_GETRESOLVER
      (if (and (> out-len 0) (or (< out-len 8) (not (ipc-range-ok out-pa 8))))
          +so-einval+
@@ -505,16 +535,20 @@
             +ipc-einval+
             (case ioctl
               (#x01                         ; IOCTLV_SSL_NEW
-               (let ((opt (ssl-read-in0-u32 arg-pa arg-len))
-                     (found 0))
-                 (declare (type u32 opt found))
-                 (dotimes (i +ssl-max-ctx+)
-                   (when (and (= found 0) (= (aref *ssl-ctx-used* i) 0))
-                     (setf (aref *ssl-ctx-used* i) 1
-                           (aref *ssl-ctx-opt* i) opt)
-                     (setq found (+ i 1))))
-                 (ssl-write-ret res-pa res-len
-                                (if (/= found 0) found +ssl-err-no-free-ctx+))))
+               ;; Require in0 result buffer so a context slot cannot be leaked unreturned.
+               ;; UNVERIFIED exact error code on live IOS SSL when in_cnt == 0.
+               (if (= in-cnt 0)
+                   +ipc-einval+
+                   (let ((opt (ssl-read-in0-u32 arg-pa arg-len))
+                         (found 0))
+                     (declare (type u32 opt found))
+                     (dotimes (i +ssl-max-ctx+)
+                       (when (and (= found 0) (= (aref *ssl-ctx-used* i) 0))
+                         (setf (aref *ssl-ctx-used* i) 1
+                               (aref *ssl-ctx-opt* i) opt)
+                         (setq found (+ i 1))))
+                     (ssl-write-ret res-pa res-len
+                                    (if (/= found 0) found +ssl-err-no-free-ctx+)))))
               ((#x02 #x03 #x04 #x05)        ; CONNECT, DOHANDSHAKE, READ, WRITE (offline)
                (let ((ctx (ssl-read-in0-u32 arg-pa arg-len)))
                  (declare (type u32 ctx))

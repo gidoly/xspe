@@ -1,0 +1,178 @@
+;;;; starlet_lle_batch79.lisp - Wii LLE Batch 79: IOS /dev/net/ip/top, /dev/net/ssl,
+;;;; /dev/net/ncd/manage, /dev/net/kd/request and /dev/net/kd/time bounds, wrap,
+;;;; closed-fd, SSL-NEW leak-prevention, and short NCD config overwrite guards.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :sys.wii.lle)
+
+;; UNVERIFIED against live commercial Wii IOS /dev/net/* error codes and behavior.
+(defun b79-set-vec (vec idx ptr len)
+  (declare (type u32 vec idx ptr len))
+  (let ((off (+ vec (ash idx 3))))
+    (declare (type u32 off))
+    (sys.gc::gc-write32 off ptr)
+    (sys.gc::gc-write32 (+ off 4) len))
+  nil)
+
+(gc-reset)
+(starlet-reset)
+(sys.gc::ios-net-reset)
+
+(let ((in  #x10020000)
+      (out #x10020100)
+      (vec #x10020200)
+      (res #x10020280)
+      (arg #x10020290))
+  (declare (type u32 in out vec res arg))
+
+  ;; 1. /dev/net/ip/top fd, short-input, and u32-wrap guards
+  (sys.gc::gc-write32 in 99)
+  (let ((c-bad (sys.gc::ios-so-ioctl #x04 in 4 0 0))
+        (c-emp (sys.gc::ios-so-ioctl #x04 0 0 0 0))
+        (c-wrp (sys.gc::ios-so-ioctl #x04 #xFFFFFFFE 4 0 0))
+        (b-wr4 (sys.gc::ios-so-ioctl #x02 #xFFFFFFFE 4 0 0))
+        (b-w12 (sys.gc::ios-so-ioctl #x02 #xFFFFFFF8 12 0 0))
+        (b-bad (sys.gc::ios-so-ioctl #x02 in 4 0 0))
+        (f-shr (sys.gc::ios-so-ioctl #x05 in 8 0 0))
+        (f-wrp (sys.gc::ios-so-ioctl #x05 #xFFFFFFF8 12 0 0))
+        (p-wi  (sys.gc::ios-so-ioctl #x0B #xFFFFFFFC 8 0 0))
+        (p-wo  (sys.gc::ios-so-ioctl #x0B 0 0 #xFFFFFFFC 8))
+        (p-ok  (sys.gc::ios-so-ioctl #x0B 0 0 0 0))
+        (cl-w  (sys.gc::ios-so-ioctl #x03 #xFFFFFFFE 4 0 0))
+        (li-w  (sys.gc::ios-so-ioctl #x0A #xFFFFFFFE 4 0 0))
+        (sh-w  (sys.gc::ios-so-ioctl #x0D #xFFFFFFFE 4 0 0))
+        (gp-w  (sys.gc::ios-so-ioctl #x06 #xFFFFFFFE 4 0 0))
+        (gn-w  (sys.gc::ios-so-ioctl #x07 #xFFFFFFFE 4 out 16))
+        (go-w  (sys.gc::ios-so-ioctl #x08 #xFFFFFFFE 4 out 16)))
+    (format t "b79-so-guard: conn=~8,'0X/~8,'0X/~8,'0X bind=~8,'0X/~8,'0X/~8,'0X fcntl=~8,'0X/~8,'0X poll=~8,'0X/~8,'0X/~D wrp=~8,'0X/~8,'0X/~8,'0X/~8,'0X/~8,'0X/~8,'0X~%"
+            c-bad c-emp c-wrp b-wr4 b-w12 b-bad f-shr f-wrp p-wi p-wo p-ok
+            cl-w li-w sh-w gp-w gn-w go-w))
+
+  ;; 2. /dev/net/ip/top socket lifecycle (open, bind, getsockname, fcntl, connect, close, reuse guard)
+  (sys.gc::gc-write32 in 2)       ; AF_INET
+  (sys.gc::gc-write32 (+ in 4) 1) ; SOCK_STREAM
+  (sys.gc::gc-write32 (+ in 8) 6) ; IPPROTO_TCP
+  (let ((fd (sys.gc::ios-so-ioctl #x0E in 12 0 0)))
+    (declare (type u32 fd))
+    (dotimes (i 12) (sys.gc::gc-write8 (+ in i) 0))
+    (sys.gc::gc-write32 in fd)
+    (sys.gc::gc-write8 (+ in 10) #x12)
+    (sys.gc::gc-write8 (+ in 11) #x34)
+    (let ((b-rc (sys.gc::ios-so-ioctl #x02 in 12 0 0)))
+      (dotimes (i 16) (sys.gc::gc-write8 (+ out i) #xAA))
+      (let* ((gn-rc (sys.gc::ios-so-ioctl #x07 in 4 out 16))
+             (port (logior (ash (sys.gc::gc-read8 (+ out 2)) 8)
+                           (sys.gc::gc-read8 (+ out 3)))))
+        (sys.gc::gc-write32 (+ in 4) 4) ; F_SETFL
+        (sys.gc::gc-write32 (+ in 8) #x800)
+        (let ((fs-rc (sys.gc::ios-so-ioctl #x05 in 12 0 0)))
+          (sys.gc::gc-write32 (+ in 4) 3) ; F_GETFL
+          (sys.gc::gc-write32 (+ in 8) 0)
+          (let ((fg-rc (sys.gc::ios-so-ioctl #x05 in 12 0 0))
+                (cn-rc (sys.gc::ios-so-ioctl #x04 in 4 0 0))
+                (gp-rc (sys.gc::ios-so-ioctl #x06 in 4 0 0))
+                (cl1   (sys.gc::ios-so-ioctl #x03 in 4 0 0))
+                (cn2   (sys.gc::ios-so-ioctl #x04 in 4 0 0))
+                (gn2   (sys.gc::ios-so-ioctl #x07 in 4 out 16))
+                (cl2   (sys.gc::ios-so-ioctl #x03 in 4 0 0)))
+            (format t "b79-so-life: fd=~D bind=~D gsn=~D/~4,'0X fl=~D/~X cn=~8,'0X gp=~8,'0X cl=~D/~8,'0X/~8,'0X/~8,'0X~%"
+                    fd b-rc gn-rc port fs-rc fg-rc cn-rc gp-rc cl1 cn2 gn2 cl2))))))
+
+  ;; 3. /dev/net/ssl NEW leak guard (in-cnt=0) and full context lifecycle
+  (sys.gc::gc-write32 arg 0)
+  (b79-set-vec vec 0 arg 4)
+  (let ((leak-rc (sys.gc::ios-ssl-ioctlv #x01 0 1 vec)))
+    (b79-set-vec vec 0 res 4)
+    (b79-set-vec vec 1 arg 4)
+    (sys.gc::gc-write32 res #xDEADBEEF)
+    (let ((n-rc (sys.gc::ios-ssl-ioctlv #x01 1 1 vec))
+          (ctx  (sys.gc::gc-read32 res)))
+      (declare (type u32 n-rc ctx))
+      (sys.gc::gc-write32 arg ctx)
+      (sys.gc::ios-ssl-ioctlv #x0A 1 1 vec)
+      (let ((rca (sys.gc::gc-read32 res)))
+        (sys.gc::ios-ssl-ioctlv #x0D 1 1 vec)
+        (let ((brca (sys.gc::gc-read32 res)))
+          (sys.gc::gc-write32 arg 9)
+          (sys.gc::ios-ssl-ioctlv #x0A 1 1 vec)
+          (let ((bad-c (sys.gc::gc-read32 res)))
+            (sys.gc::gc-write32 arg ctx)
+            (sys.gc::ios-ssl-ioctlv #x02 1 1 vec)
+            (let ((s-cn (sys.gc::gc-read32 res)))
+              (sys.gc::ios-ssl-ioctlv #x03 1 1 vec)
+              (let ((s-hs (sys.gc::gc-read32 res)))
+                (sys.gc::ios-ssl-ioctlv #x04 1 1 vec)
+                (let ((s-rd (sys.gc::gc-read32 res)))
+                  (sys.gc::ios-ssl-ioctlv #x05 1 1 vec)
+                  (let ((s-wr (sys.gc::gc-read32 res)))
+                    (sys.gc::gc-write32 arg 0)
+                    (sys.gc::ios-ssl-ioctlv #x03 1 1 vec)
+                    (let ((s-z (sys.gc::gc-read32 res)))
+                      (sys.gc::gc-write32 arg ctx)
+                      (sys.gc::ios-ssl-ioctlv #x06 1 1 vec)
+                      (let ((sd1 (sys.gc::gc-read32 res)))
+                        (sys.gc::ios-ssl-ioctlv #x06 1 1 vec)
+                        (let ((sd2 (sys.gc::gc-read32 res)))
+                          (sys.gc::ios-ssl-ioctlv #x03 1 1 vec)
+                          (let ((hs2 (sys.gc::gc-read32 res)))
+                            (format t "b79-ssl: leak=~8,'0X new=~D/~D cert=~D/~D/~8,'0X ops=~8,'0X/~8,'0X/~8,'0X/~8,'0X z=~8,'0X sd=~D/~8,'0X/~8,'0X~%"
+                                    leak-rc n-rc ctx rca brca bad-c
+                                    s-cn s-hs s-rd s-wr s-z sd1 sd2 hs2))))))))))))))
+
+  ;; 4. /dev/net/ncd/manage short config overwrite clears stale tail + lock/unlock/MAC guards
+  (dotimes (i 16) (sys.gc::gc-write8 (+ in i) (+ #xA1 i)))
+  (b79-set-vec vec 0 in 16)
+  (b79-set-vec vec 1 out 4)
+  (sys.gc::ios-ncd-ioctlv #x04 1 1 vec)
+  (sys.gc::gc-write32 in #xDEADBEEF)
+  (b79-set-vec vec 0 in 4)
+  (let ((w-rc (sys.gc::ios-ncd-ioctlv #x04 1 1 vec)))
+    (dotimes (i 16) (sys.gc::gc-write8 (+ out i) #xCC))
+    (b79-set-vec vec 0 out 16)
+    (let* ((r-rc (sys.gc::ios-ncd-ioctlv #x03 0 1 vec))
+           (c0   (sys.gc::gc-read32 out))
+           (c1   (sys.gc::gc-read32 (+ out 4)))
+           (c2   (sys.gc::gc-read32 (+ out 8))))
+      (b79-set-vec vec 0 out 4)
+      (let* ((lk-rc (sys.gc::ios-ncd-ioctlv #x01 0 1 vec))
+             (lk-v  (sys.gc::gc-read32 out))
+             (ul-rc (sys.gc::ios-ncd-ioctlv #x02 0 1 vec))
+             (ul-v  (sys.gc::gc-read32 out))
+             (ls-rc (sys.gc::ios-ncd-ioctlv #x05 0 1 vec))
+             (ls-v  (sys.gc::gc-read32 out)))
+        (b79-set-vec vec 0 out 5)
+        (let ((ms-rc (sys.gc::ios-ncd-ioctlv #x06 0 1 vec)))
+          (b79-set-vec vec 0 out 6)
+          (let ((m-rc (sys.gc::ios-ncd-ioctlv #x06 0 1 vec)))
+            (format t "b79-ncd: cfg=~D/~D/~8,'0X/~8,'0X/~8,'0X lk=~D:~D/~D:~D ls=~D:~D mac=~8,'0X/~D:~2,'0X~2,'0X~2,'0X~2,'0X~2,'0X~2,'0X~%"
+                    w-rc r-rc c0 c1 c2
+                    lk-rc lk-v ul-rc ul-v ls-rc ls-v ms-rc m-rc
+                    (sys.gc::gc-read8 out) (sys.gc::gc-read8 (+ out 1))
+                    (sys.gc::gc-read8 (+ out 2)) (sys.gc::gc-read8 (+ out 3))
+                    (sys.gc::gc-read8 (+ out 4)) (sys.gc::gc-read8 (+ out 5))))))))
+
+  ;; 5. /dev/net/kd/time and /dev/net/kd/request guards & round-trips
+  (sys.gc::gc-write32 in #x55AA1234)
+  (let ((sr-s (sys.gc::ios-kd-time-ioctl #x17 in 3 0 0))
+        (sr-0 (sys.gc::ios-kd-time-ioctl #x17 in 4 0 0))
+        (gt-s (sys.gc::ios-kd-time-ioctl #x15 0 0 out 11))
+        (gt-0 (sys.gc::ios-kd-time-ioctl #x15 0 0 out 12)))
+    (let ((t-lo (sys.gc::gc-read32 (+ out 8))))
+      (sys.gc::gc-write32 in #x00000001)
+      (sys.gc::gc-write32 (+ in 4) #x00000E10)
+      (let ((so-s (sys.gc::ios-kd-time-ioctl #x18 in 7 0 0))
+            (so-0 (sys.gc::ios-kd-time-ioctl #x18 in 8 0 0))
+            (go-0 (sys.gc::ios-kd-time-ioctl #x14 0 0 out 12)))
+        (let ((o-hi (sys.gc::gc-read32 (+ out 4)))
+              (o-lo (sys.gc::gc-read32 (+ out 8)))
+              (en-s (sys.gc::ios-kd-time-ioctl #x19 0 0 out 7))
+              (en-0 (sys.gc::ios-kd-time-ioctl #x19 0 0 out 8)))
+          (let ((en-v (sys.gc::gc-read32 (+ out 4))))
+            (sys.gc::gc-write32 out #xDEADBEEF)
+            (let ((kr-0 (sys.gc::ios-kd-ioctl #x01 0 0 out 4))
+                  (kr-v (sys.gc::gc-read32 out))
+                  (kr-u (sys.gc::ios-kd-ioctl #x99 0 0 out 4)))
+              (format t "b79-kd: rtc=~8,'0X/~D gt=~8,'0X/~D:~8,'0X off=~8,'0X/~D/~D:~8,'0X/~8,'0X en=~8,'0X/~D:~D req=~D:~D/~8,'0X~%"
+                      sr-s sr-0 gt-s gt-0 t-lo
+                      so-s so-0 go-0 o-hi o-lo
+                      en-s en-0 en-v kr-0 kr-v kr-u))))))))
