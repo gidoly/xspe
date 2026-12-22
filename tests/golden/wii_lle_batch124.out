@@ -1,0 +1,8 @@
+ipc: irq-cnt=2 tx1-armmsg=10006201 tx2-armmsg=10006202 arm-done=CAFEBABE ppc-done=B124D00E
+dec: cnt=1 match=1
+mem-prot: on=00010055 off=00000000 lock-read=00000000 arm-sec=EFBEADDE
+starlet-tmr: val=00001001 irq-flag=40000001
+mem-sync: unlock-before=DEADBEEF unlock-after=CAFE1234 phys=CAFE1234
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch124: done
+[exit 0]
