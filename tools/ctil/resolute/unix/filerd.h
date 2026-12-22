@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  *   CTIL_FILE_PREAD         pread(2), one call a piece
- *   CTIL_FILE_MMAP          the file mapped at its first read (mmap(2), MAP_PRIVATE), each piece copied from the
- *                           map: no system call a read. A write of the file (host_file_write) drops the map, and the
- *                           next read maps it again
+ *   CTIL_FILE_MMAP          the file mapped at its first read (mmap(2), MAP_PRIVATE); page-aligned spans in
+ *                           guest memory are mapped copy-on-write (MAP_PRIVATE | MAP_FIXED) directly from the fd,
+ *                           and unaligned heads/tails or fallback spans are copied from the map. A write of the
+ *                           file (host_file_write) drops the map, and the next read maps it again
  *   CTIL_FILE_IO_URING_RAW  io_uring by its system calls (uring.h): the pieces of a read as IORING_OP_READ (Linux
  *                           5.6), all submitted by one io_uring_enter, which waits for them
  *
@@ -36,9 +37,23 @@ struct filerd_piece {
 #include <sys/mman.h>
 #include <sys/stat.h>
 
+#ifndef FILERD_COW_OK
+#define FILERD_COW_OK(dst, len) 1
+#endif
+
 static uint8_t *fr_map[HOST_FILE_MAX]; /* the map of each handle, NULL when none */
 static uint64_t fr_len[HOST_FILE_MAX]; /* its length: the file's size at its map */
 static int fr_said;
+
+static size_t fr_pagesz(void)
+{
+	static size_t ps;
+	if (!ps) {
+		long v = sysconf(_SC_PAGESIZE);
+		ps = v > 0 ? (size_t)v : 4096u;
+	}
+	return ps;
+}
 
 static void filerd_forget(uint32_t h)
 {
@@ -74,7 +89,32 @@ static int64_t filerd_batch(uint32_t h, int fd, const struct filerd_piece *p, un
 		uint64_t n = p[i].off >= fr_len[h] ? 0 : fr_len[h] - p[i].off;
 		if (n > p[i].len)
 			n = p[i].len;
-		memcpy(p[i].dst, fr_map[h] + p[i].off, (size_t)n);
+		if (n > 0) {
+			uint8_t *dst = p[i].dst;
+			uint64_t off = p[i].off, rem = n;
+			size_t ps = fr_pagesz(), mask = ps - 1u;
+			size_t head = (ps - ((uintptr_t)dst & mask)) & mask;
+			if ((((uintptr_t)dst ^ (size_t)off) & mask) == 0 && rem >= (uint64_t)head + ps &&
+			    FILERD_COW_OK(dst + head, (rem - head) & ~(uint64_t)mask)) {
+				if (head > 0) {
+					memcpy(dst, fr_map[h] + off, head);
+					dst += head;
+					off += head;
+					rem -= head;
+				}
+				{
+					uint64_t full = rem & ~(uint64_t)mask;
+					if (mmap(dst, (size_t)full, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_FIXED, fd,
+					         (off_t)off) != MAP_FAILED) {
+						dst += full;
+						off += full;
+						rem -= full;
+					}
+				}
+			}
+			if (rem > 0)
+				memcpy(dst, fr_map[h] + off, (size_t)rem);
+		}
 		done += n;
 		if (n < p[i].len)
 			break;

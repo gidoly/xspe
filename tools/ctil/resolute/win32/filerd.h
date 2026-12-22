@@ -4,9 +4,10 @@
  *
  *   CTIL_FILE_PREAD  ReadFile at an offset (an OVERLAPPED with no event, on a handle that is not overlapped: the
  *                    call returns with the bytes), one call a piece
- *   CTIL_FILE_MMAP   the file mapped at its first read (CreateFileMapping, MapViewOfFile), each piece copied from
- *                    the map: no system call a read. A write of the file drops the map, and the next read maps it
- *                    again
+ *   CTIL_FILE_MMAP   the file mapped at its first read (CreateFileMapping, MapViewOfFile); 64 KiB aligned spans in
+ *                    placeholder-backed guest memory are mapped copy-on-write (MapViewOfFile3, PAGE_WRITECOPY),
+ *                    and unaligned heads/tails or fallback spans are copied from the map. A write of the file
+ *                    drops the map, and the next read maps it again
  *   CTIL_FILE_IOCP   the image opened FILE_FLAG_OVERLAPPED and joined to one I/O completion port: the pieces of a
  *                    read all issued as ReadFile, then their completions taken by GetQueuedCompletionStatusEx. A
  *                    file that the kit made (host_file_create) is not overlapped, and is read as in pread
@@ -60,6 +61,16 @@ static int64_t fr_read_each(HANDLE fh, const struct filerd_piece *p, unsigned co
 #if defined(CTIL_FILE_MMAP)
 #define FILERD_OPEN_FLAGS 0
 
+#ifndef FILERD_COMMIT
+#define FILERD_COMMIT(dst, len) ((void)(dst), (void)(len))
+#endif
+#ifndef FILERD_COW_IN_ARENA
+#define FILERD_COW_IN_ARENA(dst, len) 0
+#endif
+#ifndef FILERD_MAP_COW_CHUNK
+#define FILERD_MAP_COW_CHUNK(sec, dst, off) 0
+#endif
+
 static HANDLE fr_mapping[HOST_FILE_MAX];
 static uint8_t *fr_map[HOST_FILE_MAX];
 static uint64_t fr_len[HOST_FILE_MAX];
@@ -111,7 +122,35 @@ static int64_t filerd_batch(uint32_t h, HANDLE fh, const struct filerd_piece *p,
 		uint64_t n = p[i].off >= fr_len[h] ? 0 : fr_len[h] - p[i].off;
 		if (n > p[i].len)
 			n = p[i].len;
-		memcpy(p[i].dst, fr_map[h] + p[i].off, (size_t)n);
+		if (n > 0) {
+			uint8_t *dst = p[i].dst;
+			uint64_t off = p[i].off, rem = n;
+			size_t gran = 0x10000u, mask = gran - 1u;
+			size_t head = (gran - ((uintptr_t)dst & mask)) & mask;
+			if ((((uintptr_t)dst ^ (size_t)off) & mask) == 0 && rem >= (uint64_t)head + gran &&
+			    FILERD_COW_IN_ARENA(dst + head, (rem - head) & ~(uint64_t)mask)) {
+				if (head > 0) {
+					FILERD_COMMIT(dst, head);
+					memcpy(dst, fr_map[h] + off, head);
+					dst += head;
+					off += head;
+					rem -= head;
+				}
+				while (rem >= gran) {
+					if (!FILERD_MAP_COW_CHUNK(fr_mapping[h], dst, off)) {
+						FILERD_COMMIT(dst, gran);
+						memcpy(dst, fr_map[h] + off, gran);
+					}
+					dst += gran;
+					off += gran;
+					rem -= gran;
+				}
+			}
+			if (rem > 0) {
+				FILERD_COMMIT(dst, rem);
+				memcpy(dst, fr_map[h] + off, (size_t)rem);
+			}
+		}
 		done += n;
 		if (n < p[i].len)
 			break;

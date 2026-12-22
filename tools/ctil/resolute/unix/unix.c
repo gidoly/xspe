@@ -297,6 +297,10 @@ static int host_fd[HOST_FILE_MAX]; /* each the host descriptor + 1, 0 when free 
 static int CTIL_N(argc);
 static char **CTIL_N(argv);
 static char last_opened[4096]; /* the host file opened last: the image a disc key is for */
+#if defined(CTIL_FILE_MMAP)
+static int filerd_cow_ok(const void *dst, uint64_t len);
+#define FILERD_COW_OK(dst, len) filerd_cow_ok((dst), (len))
+#endif
 #include "filerd.h"             /* the reads' form (XSPE_FILE_HOST) */
 
 /* the LEN guest bytes at EA as a NUL-terminated string in BUF; 0 if too long */
@@ -6695,6 +6699,22 @@ static void state_wide_load(FILE *f, const char *path)
 /* the flat memory's: the window or the regions bound each range (unix.h), and so does the host's page */
 static struct alias_range fmem_shared[CTIL_FMEM_ALIASES];
 static unsigned fmem_nshared;
+
+#if defined(CTIL_FILE_MMAP)
+static int filerd_cow_ok(const void *dst, uint64_t len)
+{
+	uintptr_t p = (uintptr_t)dst, base;
+	if (!CTIL_N(mem) || fmem_nshared != 0)
+		return 0;
+#if CTIL_SOFT_ALIAS
+	if (__atomic_load_n(&CTIL_N(fmem_soft), __ATOMIC_ACQUIRE) != NULL)
+		return 0;
+#endif
+	base = (uintptr_t)CTIL_N(mem);
+	return p >= base && (uint64_t)(p - base) <= (uint64_t)CTIL_MEM_SIZE &&
+	       len <= (uint64_t)CTIL_MEM_SIZE - (uint64_t)(p - base);
+}
+#endif
 
 static void fmem_check(uint32_t ea, uint32_t size, const char *who)
 {

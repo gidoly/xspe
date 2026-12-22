@@ -1911,6 +1911,51 @@ static HANDLE host_handles[HOST_FILE_MAX] = {
 	INVALID_HANDLE_VALUE, INVALID_HANDLE_VALUE, INVALID_HANDLE_VALUE, INVALID_HANDLE_VALUE
 };
 static char last_opened[4096];
+#if defined(CTIL_FILE_MMAP)
+static int mem_cow_in_arena(const void *ptr, uint64_t bytes)
+{
+	uintptr_t p = (uintptr_t)ptr;
+	if (!mem_ph_ready() || bytes == 0)
+		return 0;
+	if (mem_has_ph && CTIL_N(mem) && p >= (uintptr_t)CTIL_N(mem) &&
+	    (uint64_t)(p - (uintptr_t)CTIL_N(mem)) <= mem_alloc_bytes &&
+	    bytes <= mem_alloc_bytes - (uint64_t)(p - (uintptr_t)CTIL_N(mem)))
+		return 1;
+	if (wmem_has_ph && CTIL_N(wmem) && p >= (uintptr_t)CTIL_N(wmem) &&
+	    (uint64_t)(p - (uintptr_t)CTIL_N(wmem)) <= wmem_alloc_bytes &&
+	    bytes <= wmem_alloc_bytes - (uint64_t)(p - (uintptr_t)CTIL_N(wmem)))
+		return 1;
+	return 0;
+}
+
+static int mem_try_map_cow_chunk(HANDLE sec, uint8_t *dst, uint64_t off)
+{
+	MEMORY_BASIC_INFORMATION mbi;
+	int ok = 0;
+	AcquireSRWLockExclusive(&mem_commit_lock);
+	if (VirtualQuery(dst, &mbi, sizeof mbi)) {
+		if (mbi.Type == MEM_PRIVATE && mbi.State == MEM_RESERVE && mbi.AllocationProtect == PAGE_NOACCESS) {
+			int ready = 1;
+			if (placeholder_needs_split(&mbi, (uintptr_t)dst, 0x10000u))
+				ready = VirtualFree(dst, 0x10000u, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER) != 0;
+			if (ready)
+				ok = p_mv3(sec, NULL, dst, off, 0x10000u, MEM_REPLACE_PLACEHOLDER, PAGE_WRITECOPY, NULL,
+					   0) != NULL;
+		} else if (mbi.Type == MEM_MAPPED && mbi.AllocationProtect == PAGE_WRITECOPY &&
+			   mbi.AllocationBase == (void *)dst) {
+			if (p_uvex(dst, MEM_PRESERVE_PLACEHOLDER))
+				ok = p_mv3(sec, NULL, dst, off, 0x10000u, MEM_REPLACE_PLACEHOLDER, PAGE_WRITECOPY, NULL,
+					   0) != NULL;
+		}
+	}
+	ReleaseSRWLockExclusive(&mem_commit_lock);
+	return ok;
+}
+
+#define FILERD_COMMIT(dst, len) mem_ensure_committed((dst), (uint32_t)(len))
+#define FILERD_COW_IN_ARENA(dst, len) mem_cow_in_arena((dst), (len))
+#define FILERD_MAP_COW_CHUNK(sec, dst, off) mem_try_map_cow_chunk((sec), (dst), (off))
+#endif
 #include "filerd.h" /* the reads' form (XSPE_FILE_HOST) */
 
 int32_t CTIL_N(host_file_open)(uint32_t path, uint32_t len)
@@ -2025,7 +2070,9 @@ int64_t CTIL_N(host_file_read)(uint32_t h, uint64_t off, uint32_t ea, uint32_t n
 				piece[count].dst = mem_run(at, &step);
 			if (!piece[count].dst)
 				break;
+#if !defined(CTIL_FILE_MMAP)
 			mem_ensure_committed(piece[count].dst, step);
+#endif
 			piece[count].off = off + done + want;
 			piece[count].len = step;
 			want += step;
