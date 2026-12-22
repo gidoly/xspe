@@ -535,6 +535,32 @@
                        (or (= best thread-max) (sched-runs-before i best)))
               (setq best i))))))))
 
+(defun sched-host-core-higher-prio-waiter-p (slot core lim)
+  "T when any parked ready waiter for CORE has strictly higher priority (lower prio value) than SLOT."
+  (declare (type (unsigned-byte 32) slot core lim))
+  (let ((best (sched-host-core-waiter slot core lim)))
+    (declare (type (unsigned-byte 32) best))
+    (and (< best thread-max) (< (aref *thr-prio* best) (aref *thr-prio* slot)))))
+
+(defun sched-host-core-keep-turn-p (slot core pure-turn core-steps)
+  "T when SLOT may keep its held virtual core across turns without releasing/re-taking it.
+   Keeps the core across non-blocking mid-quantum calls when *SCHED-SWITCH* is 0, affinity still permits CORE,
+   and either no waiters are parked or (not pure-turn, CORE-STEPS < quantum, and no strictly higher-priority waiter)."
+  (declare (type (unsigned-byte 32) slot) (type (signed-byte 32) core) (type (unsigned-byte 64) core-steps))
+  (and (>= core 0)
+       (= (aref *thr-state* slot) thread-ready)
+       (= *sched-stop* sched-stop-running)
+       (= *sched-world-stop* 0)
+       (= *sched-switch* 0)
+       (let ((lim (os-host-core-limit)))
+         (declare (type (unsigned-byte 32) lim))
+         (and (or (= lim 0) (logbitp core (sched-host-core-mask slot lim)))
+              (or (not (sched-host-core-waiters-p))
+                  (and (not pure-turn)
+                       (< core-steps (sched-host-quantum))
+                       (or (= lim 0)
+                           (not (sched-host-core-higher-prio-waiter-p slot (the (unsigned-byte 32) core) lim)))))))))
+
 (defun sched-host-core-better (slot core lim)
   "Only defer acquisition if the best waiter outranks the caller."
   (declare (type (unsigned-byte 32) slot lim) (type (unsigned-byte 8) core))
@@ -677,53 +703,58 @@
                  (sched-host-core-parked slot nil))
                (progn
                  (setf (aref *thr-held-core* slot) core)
-                 (loop
-                   (when (= (aref *thr-fresh* slot) 1)
-                     (setf (aref *thr-fresh* slot) 0)
-                     (os-setup slot))
-                   (setf (aref *thr-weak-ok* slot) 0
-                         (aref *thr-conc-weak* slot) (if (os-weak-allow-p slot) (sched-conc-try-weak-p slot) 0))
-                   (setq *sched-unlocked* (+ *sched-unlocked* 1))
-                   (sched-lock-leave)
-                   (let ((n (sched-host-run slot)))
-                     ;; a call that began without the lock and took it holds it already
-                     (unless (sched-weak-held-p slot)
-                       (sched-lock-enter +sched-lc-thread+)
-                       (sched-host-relocked))
-                     (setq *thr-current* slot *sched-switch* 0
-                           *sched-steps* (wrap 64 (+ *sched-steps* n)) *sched-ran* (wrap 64 (+ *sched-ran* n))))
-                   (let ((wok (aref *thr-weak-ok* slot))
-                         (wup (if (sched-weak-held-p slot) 1 0)))
-                     (declare (type (unsigned-byte 32) wok wup))
-                     (when (or (> wok 0) (/= wup 0))
-                       (setf (aref *thr-weak-ok* slot) 0)
-                       (sched-conc-observe-lock-turn slot wok wup (max 1 (+ *sched-unlocked* 1)))))
-                   (let ((pure-turn nil))
-                     (cond ((sched-weak-held-p slot)
-                            ;; that call is done (sched-host-weak counted it): what follows any call
-                            (setf (aref *thr-weak* slot) 0)
-                            (unless (= (aref *thr-weak-stop* slot) 0) (sched-thread-stop slot (aref *thr-weak-stop* slot)))
-                            (sched-host-spawn)
-                            (when (os-exit-p) (sched-lock-signal thread-max)))
-                           ((os-fault-p slot) (sched-thread-stop slot sched-stop-exception))
-                           ;; a stopped run: the call waits for the next run, the thread at the loop's start
-                           ((/= *sched-stop* sched-stop-running) nil)
-                           ((os-call-p slot)
-                            (setq *sched-steps* (wrap 64 (+ *sched-steps* 1)) *sched-ran* (wrap 64 (+ *sched-ran* 1)))
-                            (let ((r (os-call slot)))
-                              (unless (= r 0) (sched-thread-stop slot r)))
-                            (sched-host-spawn)
-                            (when (os-exit-p) (sched-lock-signal thread-max)))
-                           (t
-                            ;; pure quantum: keep the held virtual core if nobody else is parked for one
-                            (setq pure-turn t)))
-                     (unless (and pure-turn (sched-host-core-keep-p slot (aref *thr-held-core* slot)))
-                       (let ((held (aref *thr-held-core* slot)))
-                         (declare (type (signed-byte 32) held))
-                         (setf (aref *thr-held-core* slot) -1)
-                         (when (>= held 0)
-                           (sched-host-core-release held slot)))
-                       (return)))))))))))
+                 (let ((core-steps 0))
+                   (declare (type (unsigned-byte 64) core-steps))
+                   (loop
+                     (when (= (aref *thr-fresh* slot) 1)
+                       (setf (aref *thr-fresh* slot) 0)
+                       (os-setup slot))
+                     (setf (aref *thr-weak-ok* slot) 0
+                           (aref *thr-conc-weak* slot) (if (os-weak-allow-p slot) (sched-conc-try-weak-p slot) 0))
+                     (setq *sched-unlocked* (+ *sched-unlocked* 1))
+                     (sched-lock-leave)
+                     (let ((n (sched-host-run slot)))
+                       ;; a call that began without the lock and took it holds it already
+                       (unless (sched-weak-held-p slot)
+                         (sched-lock-enter +sched-lc-thread+)
+                         (sched-host-relocked))
+                       (setq *thr-current* slot *sched-switch* 0
+                             *sched-steps* (wrap 64 (+ *sched-steps* n)) *sched-ran* (wrap 64 (+ *sched-ran* n))
+                             core-steps (wrap 64 (+ core-steps n 1))))
+                     (let ((wok (aref *thr-weak-ok* slot))
+                           (wup (if (sched-weak-held-p slot) 1 0)))
+                       (declare (type (unsigned-byte 32) wok wup))
+                       (when (or (> wok 0) (/= wup 0))
+                         (setf (aref *thr-weak-ok* slot) 0)
+                         (sched-conc-observe-lock-turn slot wok wup (max 1 (+ *sched-unlocked* 1)))))
+                     (let ((pure-turn nil))
+                       (cond ((sched-weak-held-p slot)
+                              ;; that call is done (sched-host-weak counted it): what follows any call
+                              (setf (aref *thr-weak* slot) 0)
+                              (unless (= (aref *thr-weak-stop* slot) 0) (sched-thread-stop slot (aref *thr-weak-stop* slot)))
+                              (sched-host-spawn)
+                              (when (os-exit-p) (sched-lock-signal thread-max)))
+                             ((os-fault-p slot) (sched-thread-stop slot sched-stop-exception))
+                             ;; a stopped run: the call waits for the next run, the thread at the loop's start
+                             ((/= *sched-stop* sched-stop-running) nil)
+                             ((os-call-p slot)
+                              (setq *sched-steps* (wrap 64 (+ *sched-steps* 1)) *sched-ran* (wrap 64 (+ *sched-ran* 1)))
+                              (let ((r (os-call slot)))
+                                (unless (= r 0) (sched-thread-stop slot r)))
+                              (sched-host-spawn)
+                              (when (os-exit-p) (sched-lock-signal thread-max)))
+                             (t
+                              ;; pure quantum: keep the held virtual core if nobody else is parked for one
+                              (setq pure-turn t)))
+                       (if (sched-host-core-keep-turn-p slot (aref *thr-held-core* slot) pure-turn core-steps)
+                           (when pure-turn (setq core-steps 0))
+                           (progn
+                             (let ((held (aref *thr-held-core* slot)))
+                               (declare (type (signed-byte 32) held))
+                               (setf (aref *thr-held-core* slot) -1)
+                               (when (>= held 0)
+                                 (sched-host-core-release held slot)))
+                             (return)))))))))))))
   (setf (aref *thr-host* slot) 0)
   (when (/= (aref *thr-state* slot) thread-ready)
     (sched-ready-bit-clear slot))

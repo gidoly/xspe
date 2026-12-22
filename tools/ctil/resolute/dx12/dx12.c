@@ -738,19 +738,19 @@ static int g_dx12_state_closed;
 static uint64_t g_dx12_guard_drops;
 static INIT_ONCE g_dx12_cmd_lock_once = INIT_ONCE_STATIC_INIT;
 static CRITICAL_SECTION g_dx12_cmd_lock;
+static volatile LONG g_dx12_cmd_lock_inited;
 
 static BOOL CALLBACK dx12_cmd_lock_init(PINIT_ONCE once, PVOID param, PVOID *ctx)
 {
-	(void)once;
-	(void)param;
-	(void)ctx;
-	InitializeCriticalSection(&g_dx12_cmd_lock);
+	(void)once; (void)param; (void)ctx;
+	InitializeCriticalSectionAndSpinCount(&g_dx12_cmd_lock, 4000);
+	InterlockedExchange(&g_dx12_cmd_lock_inited, 1);
 	return TRUE;
 }
 
 void CTIL_N(dx12_cmd_lock)(void)
 {
-	InitOnceExecuteOnce(&g_dx12_cmd_lock_once, dx12_cmd_lock_init, NULL, NULL);
+	if (!g_dx12_cmd_lock_inited) InitOnceExecuteOnce(&g_dx12_cmd_lock_once, dx12_cmd_lock_init, NULL, NULL);
 	EnterCriticalSection(&g_dx12_cmd_lock);
 }
 

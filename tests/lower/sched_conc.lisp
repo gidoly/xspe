@@ -323,6 +323,31 @@
   (setf (aref *thr-state* 0) thread-waiting)
   (sc-check (not (sched-host-core-keep-p 0 0)) 637)
 
+  ;; Virtual-core mid-quantum keep-turn policy
+  (setq *sched-stop* sched-stop-running *sched-world-stop* 0 *sched-switch* 0)
+  (setf (aref *thr-state* 0) thread-ready
+        (aref *thr-prio* 0) 44
+        (aref *thr-mask* 0) 1
+        (aref *thr-core* 0) 0
+        (aref *thr-core-wait* 0) 0)
+  (sc-check (sched-host-core-keep-turn-p 0 0 nil 100) 638)
+  (setq *sched-switch* 1)
+  (sc-check (not (sched-host-core-keep-turn-p 0 0 nil 100)) 639)
+  (setq *sched-switch* 0)
+  (setf (aref *thr-state* 1) thread-ready
+        (aref *thr-mask* 1) 1
+        (aref *thr-prio* 1) 44
+        (aref *thr-core-wait* 0) (ash 1 1))
+  (sc-check (sched-host-core-keep-turn-p 0 0 nil 100) 640)
+  (sc-check (not (sched-host-core-keep-turn-p 0 0 nil (sched-host-quantum))) 641)
+  (sc-check (not (sched-host-core-keep-turn-p 0 0 t 100)) 642)
+  (sc-check (not (sched-host-core-higher-prio-waiter-p 0 0 3)) 643)
+  (setf (aref *thr-prio* 1) 20)
+  (sc-check (sched-host-core-higher-prio-waiter-p 0 0 3) 644)
+  (setf (aref *thr-core-wait* 0) 0
+        (aref *thr-state* 1) thread-free
+        (aref *thr-state* 0) thread-waiting)
+
   ;; 7. /dev/ntsync syncpoint pricing & live kernel primitive checks
   (setf (ccrt-handoff-ns *sched-conc-table*) 2714
         (ccrt-handoff-p99-ns *sched-conc-table*) 6351

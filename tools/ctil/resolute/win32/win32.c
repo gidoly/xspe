@@ -4709,6 +4709,7 @@ static uint32_t sched_nt_waiters[SCHED_WHO];
 static int sched_nt_raw_ok;
 #endif
 static INIT_ONCE sched_once = INIT_ONCE_STATIC_INIT;
+static volatile LONG sched_inited;
 static __thread uint32_t sched_self_1;
 static __thread uint8_t sched_held;
 
@@ -4718,7 +4719,7 @@ static BOOL CALLBACK sched_init_cb(PINIT_ONCE once, PVOID param, PVOID *ctx)
 	(void)once;
 	(void)param;
 	(void)ctx;
-	InitializeCriticalSection(&sched_cs);
+	InitializeCriticalSectionAndSpinCount(&sched_cs, 4000);
 	for (i = 0; i < SCHED_WHO; i++)
 		InitializeConditionVariable(&sched_cv[i]);
 #ifdef CTIL_SYNC_NT_RAW
@@ -4748,12 +4749,14 @@ static BOOL CALLBACK sched_init_cb(PINIT_ONCE once, PVOID param, PVOID *ctx)
 			"NtWaitForMultipleObjects: falling back to CONDITION_VARIABLE\n");
 	}
 #endif
+	InterlockedExchange(&sched_inited, 1);
 	return TRUE;
 }
 
 static void sched_ensure(void)
 {
-	InitOnceExecuteOnce(&sched_once, sched_init_cb, NULL, NULL);
+	if (!sched_inited)
+		InitOnceExecuteOnce(&sched_once, sched_init_cb, NULL, NULL);
 }
 
 static DWORD WINAPI sched_main(LPVOID arg)
