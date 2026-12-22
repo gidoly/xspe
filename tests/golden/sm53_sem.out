@@ -239,6 +239,8 @@ shfl.idx imm: P0                 00000001
 shfl.up reg oob: P1              00000000
 shfl.bfly reg mask: P2           00000001
 bar.sync 0: ok                   00000000
+bar.sync rz, rz: ok              00000000
+bar.sync r1, rz: refused         00000003
 bar.sync 1: refused              00000003
 cs2r clock lo                    12345678
 cs2r clock hi                    9ABCDEF0
@@ -284,6 +286,6 @@ bfi.cc 32 bits zero clears C/O   00000001
 i2i.cc clears C/O                00000000
 pset.cc clears C/O               00000002
 cset.cc clears C/O               00000002
-254 encodings, 254 with semantics
+255 encodings, 255 with semantics
 PASS
 [exit 0]

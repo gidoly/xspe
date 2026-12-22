@@ -54,6 +54,9 @@ hfma2 a*b+c                          00004700
 hfma2.h0_nh1                         4600C400
 hfma2.relu (-1,3)                    42000000
 hfma2 tie break single rnd           04010401
+hadd2 inf-inf nan->+0                00000000
+hmnmx2 nan,nan->+0                   00000000
+hfma2 inf*0 nan->+0                  00000000
 hsetp2.lt low P0                     00000001
 hsetp2.lt high P1                    00000000
 f2fp.pack_ab (1.0,2.0)               3C004000
