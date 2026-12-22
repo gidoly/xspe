@@ -1,0 +1,18 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP Package1 read FUSE, wrote PKG1/PKG2 mailbox & boot seed, woke Core 0, halted
+ok Exosphere EL3 verified Package2 AES-128, SHA-256, CRC32/C, PMULL before releasing Cores 1..3
+ok All 4 cores booted EL3 -> EL2h -> EL1h with CPACR_EL1 FPEN=11 and distinct TPIDRRO_EL0
+ok 4-core EL1h Exosphere SMCs (#xC3000001/#xC3000004/#xC3000006) returned exact values
+ok 4-core NEON TBL/TBX/EXT, ZIP/UZP/TRN, DUP/INS/UMOV/SMOV, SCVTF/FCVT*, reductions
+ok Core 0 woke from WFI on GICv2 SGI #3 and served all 3 SFCI/SFCO IPC requests
+ok EL0t TPIDRRO_EL0, SFCO replies, CLREX clear, and completion records
+ok 4-core EL0t futex counter (64), SVC #0x07 ExitProcess, PMC_SCRATCH3/4, zero faults
+nx_coldboot_smp4_pkg1_exosphere_horizon_crypto_neon_ipc_milestone_slice270: all passed
+[exit 0]
