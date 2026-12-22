@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok Thread A executing at EL0t before CNTP expires
+ok CNTP PPI 30 preempted Thread A to VBAR_EL1+0x480
+ok switched to Thread B at EL0t after CNTP IAR 30 and EOIR
+ok Thread B advanced before CNTV expires
+ok CNTV PPI 27 preempted Thread B to VBAR_EL1+0x480
+ok restored Thread A at EL0t after CNTV IAR 27 and EOIR
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL1h loop running with IRQ unmasked
+ok CNTP PPI 30 trapped EL1h to VBAR_EL1+0x280
+ok EL1h IRQ handler acked PPI 30, issued EOIR, and returned via ERET
+ok no unmapped SoC accesses
+nx_ccplex_timer_gic_preempt: all passed
+[exit 0]
