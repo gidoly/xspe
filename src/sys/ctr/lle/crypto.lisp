@@ -1149,21 +1149,22 @@
            (let ((idx (+ (* (ash (- reg #x100) -4) 2) (if (= sub 0) 0 1))))
              (declare (type u32 idx))
              (when (< idx 8)
-               (if (= (logand idx 1) 0)
-                   ;; RSA_SLOTCNT: bit 1 WRITE_PROTECT is sticky-1 until reset (UNVERIFIED lock granularity).
-                   (let ((slot (ash idx -1)))
-                     (declare (type u8 slot))
-                     (when (= (rsa-slot-protected-p slot) 0)
-                       (let ((nv (logior (logandc2 (aref *rsa-slots* idx) smask) wval)))
-                         (declare (type u32 nv))
-                         (setf (aref *rsa-slots* idx) nv)
-                         (unless (logbitp 0 nv)
-                           (setf (aref *rsa-slot-exp-pos* slot) 0
-                                 (aref *rsa-slot-exp-len* slot) 0
-                                 (aref *rsa-slots* (+ idx 1)) 0)))))
-                   (when (= (rsa-slot-protected-p (ash idx -1)) 0)
-                     (setf (aref *rsa-slots* idx)
-                           (logior (logandc2 (aref *rsa-slots* idx) smask) wval)))))))))
+               (when (= (logand idx 1) 0)
+                 ;; RSA_SLOTCNT: bit 0 KEY_SET is hardware-latched by EXPFIFO (software can only clear 1->0);
+                 ;; bit 1 WRITE_PROTECT is sticky-1 until reset; RSA_SLOTSIZE (+0x04) is read-only.
+                 (let ((slot (ash idx -1)))
+                   (declare (type u8 slot))
+                   (when (= (rsa-slot-protected-p slot) 0)
+                     (let* ((old (aref *rsa-slots* idx))
+                            (cmask (logandc2 smask 1))
+                            (nv (logior (logandc2 old cmask) (logand wval cmask))))
+                       (declare (type u32 old cmask nv))
+                       (when (and (logbitp 0 smask) (not (logbitp 0 wval)))
+                         (setq nv (logandc2 nv 1))
+                         (setf (aref *rsa-slot-exp-pos* slot) 0
+                               (aref *rsa-slot-exp-len* slot) 0
+                               (aref *rsa-slots* (+ idx 1)) 0))
+                       (setf (aref *rsa-slots* idx) nv))))))))))
       ((and (>= reg #x400) (< reg #x500))
        (let ((slot (rsa-active-slot)))
          (declare (type u8 slot))
