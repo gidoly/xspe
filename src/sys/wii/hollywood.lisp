@@ -780,14 +780,16 @@ UNVERIFIED against live Hollywood hardware."
   (let ((a (gensym "PA")))
     `(let ((,a ,pa))
        (declare (type u32 ,a))
-       (and ,@(loop for i from 0 below (length s)
+       (and (ipc-range-ok ,a ,(1+ (length s)))
+            ,@(loop for i from 0 below (length s)
                     collect `(= (gc-read8 (+ ,a ,i)) ,(char-code (char s i))))
             (= (gc-read8 (+ ,a ,(length s))) 0)))))
 
 (defun ios-path-dev-p (pa)
   "1 if NUL-terminated path at PA begins with \"/dev/\", else 0"
   (declare (type u32 pa))
-  (if (and (= (gc-read8 pa) 47)
+  (if (and (ipc-range-ok pa 5)
+           (= (gc-read8 pa) 47)
            (= (gc-read8 (+ pa 1)) 100)
            (= (gc-read8 (+ pa 2)) 101)
            (= (gc-read8 (+ pa 3)) 118)
@@ -835,8 +837,11 @@ UNVERIFIED against live Hollywood hardware."
     (if (= found #xFFFFFFFF) +ipc-enoent+ found)))
 
 (defun ios-open (path-pa mode)
-  "allocate an IOS file descriptor for PATH-PA -> fd (>= 0), +FS-ENOENT+ or +IPC-ENOENT+"
+  "allocate an IOS file descriptor for PATH-PA -> fd (>= 0), +FS-ENOENT+, +IPC-ENOENT+, or +IPC-EINVAL+"
   (declare (type u32 path-pa mode))
+  ;; UNVERIFIED exact hardware error code for null IOS_Open path pointer
+  (when (not (ipc-range-ok path-pa 1))
+    (return-from ios-open +ipc-einval+))
   (if (= (ios-path-dev-p path-pa) 1)
       (let ((kind (ios-classify-path path-pa)))
         (declare (type u8 kind))
