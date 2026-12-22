@@ -1,0 +1,11 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker set with zero unexpected EL1 faults
+ok Secure EL3 locked keyslot 12 KEYTABLE_ACCESS to #x7C with readback 0
+ok SE AES-128-ECB key-unwrap (DST=KEYTABLE) into keyslot 6 succeeded
+ok derived keyslot 6 AES-128-ECB encrypt matches exact FIPS-197 vector
+ok SE AES-128-CMAC matches RFC 4493 Example 2 tag
+ok SE 2048-bit RSA modular exponentiation (e=3) matches pow(M, e, N)
+ok no unmapped SoC accesses
+nx_ccplex_se_keyunwrap_cmac_rsa: all passed
+[exit 0]
