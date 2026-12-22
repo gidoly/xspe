@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke CCPLEX Core 0, and halted
+ok All 4 cores booted EL3 -> EL2 -> EL1h -> EL0t and returned via SVC #0x7F
+ok GICD_ITARGETSR routed SPIs 65/78/83/2 (INTIDs 97/110/115/34) to Cores 0/1/2/3
+ok All 4 cores took live VBAR_EL1+0x280 IRQs, acked GICC_IAR, cleared sources, and EOIRed
+ok PMC_SCRATCH3/4 completion marker, zero unexpected faults, and no unmapped SoC
+nx_coldboot_smp4_gic_targeted_spi_dispatch_slice246: all passed
+[exit 0]
