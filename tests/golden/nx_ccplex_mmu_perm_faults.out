@@ -1,0 +1,13 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL0 RO write fault (EC=0x24 WnR=1 DFSC=0x0F) recovered via TLBI ASIDE1
+ok EL0 EL1-only read fault (EC=0x24 WnR=0 DFSC=0x0F) recovered
+ok EL0 Access Flag fault (EC=0x24 DFSC=0x0B) recovered with AF=1
+ok EL0 UXN Instruction Abort (EC=0x20 IFSC=0x0F) recovered
+ok EL0 SVC #0x77 transitioned back to EL1h
+ok EL1 PXN Instruction Abort (EC=0x21 IFSC=0x0F) recovered via TLBI VMALLE1
+ok EL1 L3 demand-paging Data Abort (EC=0x25 DFSC=0x07) recovered
+ok fault counts and completion sentinel match
+ok no unmapped SoC accesses
+nx_ccplex_mmu_perm_faults: all passed
+[exit 0]
