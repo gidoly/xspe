@@ -69,7 +69,8 @@
                    (,(slot "UNIT-COUNT") x) ucount
                    (,(slot "CORNER-SLOTS") x) (if (= stage (gfx-code shade-stage fragment)) (logand key #xFFFF) 0)
                    (,(slot "FIXED-POINT-SIZE") x) (if (= stage (gfx-code shade-stage vertex)) (ldb (byte 2 40) key) 0)
-                   (,(slot "ALPHA-TEST") x) (if (= stage (gfx-code shade-stage fragment)) (ldb (byte 3 24) key) 0)))
+                   (,(slot "ALPHA-TEST") x) (if (= stage (gfx-code shade-stage fragment)) (ldb (byte 3 24) key) 0)
+                   (,(slot "ORIGIN-BOTTOM") x) (if (= stage (gfx-code shade-stage fragment)) (ldb (byte 1 27) key) 0)))
            (if (= ,(if sm86
                        `(,(s86 "SM86VK-SETUP") stage a b half)
                        `(progn

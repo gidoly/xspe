@@ -14,13 +14,10 @@
 ;;;; Phi instructions so single-pass emission produces valid LLVM 3.7 bitcode without Phi fixups.
 
 (in-package :isel)
-
 ;;; ---- build time: the :dxil-grv host table -------------------------------------------------------
-
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *grvdxil-fenv* '(:denorm :preserve :nan :preserve)
     "The float environment :dxil-grv targets (DXIL SM 6.0+ preserve model).")
-
   (defun grvdxil-tile-approx-p (tl)
     "True when tile TL's DXIL semantics are only bounded (dxil-ulp or dxil-inexact)."
     (let ((op (getf tl :op)) (rk (getf tl :rkind)) (oks (getf tl :okinds)))
@@ -252,7 +249,7 @@
          (type u32 *grvdxil-why* *grvdxil-why-kind* *gd-stage* *gd-float* *gd-approx*
                *gd-int64* *gd-cbv* *gd-cbv-used* *gd-slot-n* *gd-bytes*
                *gd-use-iface* *gd-in-attr-types* *gd-out-rt-types* *gd-relaxed* *gd-cbank-range*
-               *gd-flip-y* *gd-pos-slot*))
+               *gd-flip-y* *gd-origin-bottom* *gd-pos-slot*))
 (defvar *gd-m* (isa.dxil:make-dxil-module))
 (defvar *gd-iface* (make-shade-iface))
 (defvar *gd-id* (make-array 65536 :element-type 'u32 :initial-element +gd-unset+))
@@ -283,7 +280,7 @@
 (defparameter *gd-cbv* 0) (defparameter *gd-cbv-used* 0) (defparameter *gd-slot-n* 0) (defparameter *gd-bytes* 0)
 (defparameter *gd-use-iface* 0) (defparameter *gd-in-attr-types* 0) (defparameter *gd-out-rt-types* 0)
 (defparameter *gd-tex-types* 0) (defparameter *gd-relaxed* 0) (defparameter *gd-cbank-range* 65536)
-(defparameter *gd-flip-y* 0) (defparameter *gd-pos-slot* +gd-unset+)
+(defparameter *gd-flip-y* 0) (defparameter *gd-origin-bottom* 0) (defparameter *gd-pos-slot* +gd-unset+)
 
 (defun gd-refuse (why kind)
   (declare (type u32 why kind))
@@ -763,7 +760,7 @@
                     (let ((k (aref (sif-in-kind f) slot)))
                       (declare (type u8 k))
                       (unless (or (= k (gfx-code shade-slot none)) (= k (gfx-code shade-slot frag-coord))
-                                  (= k (gfx-code shade-slot front-facing))
+                                  (= k (gfx-code shade-slot front-facing)) (= k (gfx-code shade-slot y-direction))
                                   ,@(when skip-var '((= k (gfx-code shade-slot varying)))))
                         (add-tc-in slot (aref (sif-in-index f) slot) (gd-sig-interp (aref (sif-in-interp f) slot)))))))
                (emit-out-kind (k-code &body body)
@@ -787,7 +784,7 @@
             (dotimes (slot 32)
               (let ((k (aref (sif-in-kind f) slot)) (idx (aref (sif-in-index f) slot)))
                 (declare (type u8 k idx))
-                (unless (= k (gfx-code shade-slot none))
+                (unless (or (= k (gfx-code shade-slot none)) (= k (gfx-code shade-slot y-direction)))
                   (cond ((= k (gfx-code shade-slot frag-coord)) (setq fc slot))
                         ((= k (gfx-code shade-slot front-facing)) (setq ff slot))
                         ((= k (gfx-code shade-slot varying)) (when (> (the s32 idx) max-var) (setq max-var idx)))
@@ -813,7 +810,7 @@
           (dotimes (slot 32)
             (let ((k (aref (sif-in-kind f) slot)) (idx (aref (sif-in-index f) slot)))
               (declare (type u8 k idx))
-              (unless (or (= k (gfx-code shade-slot none)) (= (aref *gd-in-mask* slot) 0))
+              (unless (or (= k (gfx-code shade-slot none)) (= k (gfx-code shade-slot y-direction)) (= (aref *gd-in-mask* slot) 0))
                 (cond ((= k (gfx-code shade-slot frag-coord))
                        (setf (aref sig-in slot) (add-in isa.dxil:+dxil-sem-sv-position+ 0 1 4 #x0F #x0F)))
                       ((= k (gfx-code shade-slot vertex-id))
@@ -836,7 +833,7 @@
             (dotimes (slot 32)
               (let ((k (aref (sif-out-kind f) slot)) (idx (aref (sif-out-index f) slot)))
                 (declare (type u8 k idx))
-                (unless (= k (gfx-code shade-slot none))
+                (unless (or (= k (gfx-code shade-slot none)) (= k (gfx-code shade-slot y-direction)))
                   (cond ((= k (gfx-code shade-slot position)) (setq pos slot))
                         ((or (= k (gfx-code shade-slot clip-distance)) (= k (gfx-code shade-slot point-size))
                              (= k (gfx-code shade-slot color)))
@@ -1199,14 +1196,14 @@
           ((= k (grv-kind "input"))
            (let* ((imm (grv-imm-of x)) (slot (ash imm -2)) (comp (logand imm 3)))
              (declare (type u32 imm slot comp))
-             (if (or (= *gd-stage* isa.dxil:+dxil-stage-cs+) (>= slot +gd-io-slots+)
-                     (= (aref *gd-in-sig* slot) +gd-unset+))
-                 (gd-refuse 2 k)
-                 (setf (aref *gd-id* x)
-                       (if (/= (aref *gd-in-sig-i32* slot) 0)
-                           (isa.dxil:dxil-emit-load-input-i32 m (aref *gd-in-sig* slot) 0 comp)
-                           (gd-bitcast isa.dxil:+ty-i32+
-                                       (isa.dxil:dxil-emit-load-input m (aref *gd-in-sig* slot) 0 comp)))))))
+             (cond ((and (< slot +gd-io-slots+) (= (aref (sif-in-kind *gd-iface*) slot) (gfx-code shade-slot y-direction)))
+                    (setf (aref *gd-id* x) (isa.dxil:dxil-const-i32 m (if (= *gd-origin-bottom* 1) #xBF800000 #x3F800000))))
+                   ((or (= *gd-stage* isa.dxil:+dxil-stage-cs+) (>= slot +gd-io-slots+) (= (aref *gd-in-sig* slot) +gd-unset+))
+                    (gd-refuse 2 k))
+                   (t (setf (aref *gd-id* x)
+                            (if (/= (aref *gd-in-sig-i32* slot) 0)
+                                (isa.dxil:dxil-emit-load-input-i32 m (aref *gd-in-sig* slot) 0 comp)
+                                (gd-bitcast isa.dxil:+ty-i32+ (isa.dxil:dxil-emit-load-input m (aref *gd-in-sig* slot) 0 comp))))))))
           ((= k (grv-kind "output"))
            (let* ((imm (grv-imm-of x)) (slot (ash imm -2)) (comp (logand imm 3)))
              (declare (type u32 imm slot comp))
@@ -1492,20 +1489,19 @@
             (aref (sif-sampler-flags dst) i) (aref (sif-sampler-flags f) i))))
   nil)
 
-(defun grvdxil-compile-iface (stage f in-attr-types out-rt-types tex-types relaxed cbank-range &optional (flip-y 0))
+(defun grvdxil-compile-iface (stage f in-attr-types out-rt-types tex-types relaxed cbank-range &optional (flip-y 0) (origin-bottom 0))
   "Compile the active grv graph for DXIL STAGE using SHADE-IFACE F and type/policy knobs -> bytes, or 0."
-  (declare (type u32 stage in-attr-types out-rt-types relaxed cbank-range flip-y) (type u64 tex-types) (type shade-iface f))
+  (declare (type u32 stage in-attr-types out-rt-types relaxed cbank-range flip-y origin-bottom) (type u64 tex-types) (type shade-iface f))
   (grvdxil-copy-iface f)
   (setq *gd-use-iface* 1 *gd-in-attr-types* in-attr-types *gd-out-rt-types* out-rt-types
-        *gd-tex-types* tex-types *gd-relaxed* relaxed *gd-cbank-range* cbank-range *gd-flip-y* flip-y)
+        *gd-tex-types* tex-types *gd-relaxed* relaxed *gd-cbank-range* cbank-range *gd-flip-y* flip-y *gd-origin-bottom* origin-bottom)
   (let ((n (grvdxil-compile-stage stage)))
     (declare (type u32 n))
     (setq *gd-use-iface* 0 *gd-in-attr-types* 0 *gd-out-rt-types* 0 *gd-tex-types* 0
-          *gd-relaxed* 0 *gd-cbank-range* 65536 *gd-flip-y* 0)
+          *gd-relaxed* 0 *gd-cbank-range* 65536 *gd-flip-y* 0 *gd-origin-bottom* 0)
     n))
-
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(grvdxil-compile-stage grvdxil-compile grvdxil-compile-vs grvdxil-compile-ps
             grvdxil-copy-iface grvdxil-compile-iface
-            *gd-m* *gd-iface* *gd-bytes* *grvdxil-why* *grvdxil-why-kind* *gd-relaxed* *gd-flip-y*
+            *gd-m* *gd-iface* *gd-bytes* *grvdxil-why* *grvdxil-why-kind* *gd-relaxed* *gd-flip-y* *gd-origin-bottom*
             grv-reset grv grv-root)))

@@ -64,7 +64,8 @@
   depth                                 ; fragment output: depth
   vertex-id                             ; vertex input: VertexIndex (uint bits in every component)
   instance-id                           ; vertex input: InstanceIndex (uint bits in every component)
-  point-coord)                          ; fragment input: PointCoord (x, y, 0, 1)
+  point-coord                           ; fragment input: PointCoord (x, y, 0, 1)
+  y-direction)                          ; fragment input: window Y direction (+1.0 top-left, -1.0 bottom-left)
 
 (defgfxenum shade-interp smooth flat noperspective)
 

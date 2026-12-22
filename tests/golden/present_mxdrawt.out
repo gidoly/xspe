@@ -30,4 +30,6 @@ mxspv vs 0x280: iface 1, ok 1, loc17 1
 mxspv ps 0x280: iface 1, ok 1, loc17 1
 mxspv vs 0x2c0: iface 1, ok 1, builtin3 1
 mxspv ps 0x2e0: iface 1, ok 1, builtin16 1
+mxspv ps s2r #x12 ob=0: iface 1, ok 1, pos 1, neg 0
+mxspv ps s2r #x12 ob=1: iface 1, ok 1, pos 0, neg 1
 [exit 0]

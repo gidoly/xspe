@@ -160,7 +160,7 @@
     (inv-a inv-b) (inv-a rd) (inv-b rd) (inv-a inv-b rd) (bf signed)
     (abs-b signed) (neg-b signed) (abs-b neg-b signed) (half signed)
     (ftz neg-b signed) (ftz abs-b signed) (ftz abs-b neg-b signed)
-    (abs-b src-signed) (neg-b src-signed) (abs-b neg-b src-signed)
+    (abs-b src-signed) (neg-b src-signed) (abs-b neg-b src-signed) (w signed)
     (hi a-signed b-signed)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

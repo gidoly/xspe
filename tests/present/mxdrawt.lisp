@@ -113,7 +113,28 @@
                                    (isel::mxspv-out-word x) (isel::mxspv-out-reg x))))
           (loop for w across ps-pt for i from 0 do (setf (aref (isel::mxspv-code x) i) w))
           (let ((n (if (= ok-if 1) (isel::mxspv-translate x (length ps-pt) 0 0) 0)))
-            (format t "mxspv ps 0x2e0: iface ~D, ok ~D, builtin16 ~D~%" ok-if (if (> n 0) 1 0) (count-builtin x n 16)))))))))
+            (format t "mxspv ps 0x2e0: iface ~D, ok ~D, builtin16 ~D~%" ok-if (if (> n 0) 1 0) (count-builtin x n 16))))
+        ;; S2R R2, SR_Y_DIRECTION (#x12): origin-bottom 0 emits #x3F800000 (+1.0f), 1 emits #xBF800000 (-1.0f)
+        (flet ((has-word (n val)
+                 (let ((found 0))
+                   (dotimes (i n found)
+                     (when (= (aref (isel::mxspv-words x) i) val) (setq found 1))))))
+          (dotimes (i 20) (setf (aref dev.gpu.nvgpu::*mx-sph* i) 0))
+          (setf (aref dev.gpu.nvgpu::*mx-sph* 0) (logior 2 (ash 5 10)) (aref dev.gpu.nvgpu::*mx-sph* 18) #xF)
+          (setf (isel::mxspv-stage x) (gfx-code shade-stage fragment) (isel::mxspv-array-base x) 72
+                (isel::mxspv-unit-base x) 0 (isel::mxspv-unit-count x) 16 (isel::mxspv-corner-slots x) 0)
+          (let ((ok-if (mx-sph-iface dev.gpu.nvgpu::*mx-sph* (gfx-code shade-stage fragment) (isel::mxspv-iface x)
+                                     (isel::mxspv-in-map x) (isel::mxspv-in-scale x)
+                                     (isel::mxspv-out-word x) (isel::mxspv-out-reg x))))
+            (setf (aref (isel::mxspv-out-reg x) 0) 3
+                  (aref (isel::mxspv-code x) 0) 0
+                  (aref (isel::mxspv-code x) 1) #xF0C8000001270002
+                  (aref (isel::mxspv-code x) 2) #xE30000000007000F)
+            (dolist (ob '(0 1))
+              (setf (isel::mxspv-origin-bottom x) ob)
+              (let ((n (if (= ok-if 1) (isel::mxspv-translate x 3 0 0) 0)))
+                (format t "mxspv ps s2r #x12 ob=~D: iface ~D, ok ~D, pos ~D, neg ~D~%"
+                        ob ok-if (if (> n 0) 1 0) (has-word n #x3F800000) (has-word n #xBF800000)))))))))))
 
 (unless (and (fboundp '%setting) (equal (%setting "mx-trace-kit") "1"))
   (present-mxdrawt-run))

@@ -134,7 +134,7 @@
     (logior key (mx-vs-swizzle-key ch))))
 
 (defun mx-vk-fs-base-key ()
-  "bitmask of active colour target numeric kinds (bits 16..23 for targets 0..3) plus alpha-test op (bits 24..26)"
+  "bitmask of active colour target numeric kinds (bits 16..23 for targets 0..3), alpha-test op (bits 24..26), and origin-bottom (bit 27)"
   (let ((gfx *mx-gfx*) (key 0))
     (declare (type (unsigned-byte 64) key))
     (dotimes (i (min 4 (gs color-target count)))
@@ -146,6 +146,8 @@
       (declare (type (unsigned-byte 8) at))
       (unless (= at 0)
         (setq key (logior key (ash at 24)))))
+    (unless (= (gs coordinates origin-bottom) 0)
+      (setq key (logior key (ash 1 27))))
     key))
 
 ;; the upload space at AT := BYTES from GPU address GVA, coalesced across contiguous pages (zeroed where unmapped)

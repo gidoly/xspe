@@ -869,7 +869,7 @@
                              `(if (or ,@(mapcar (lambda (e) `(= (,(s "ENV") x) ,e)) any-nan-envs)) 1 0)
                              0))
                    (nb (grvdxil-compile-iface dx-stage (,(s "IFACE") x) (,(s "IN-ATTR-TYPES") x)
-                                              (,(s "OUT-RT-TYPES") x) (,(s "TEX-TYPES") x) rel ,range (,(s "FLIP-Y") x))))
+                                              (,(s "OUT-RT-TYPES") x) (,(s "TEX-TYPES") x) rel ,range (,(s "FLIP-Y") x) (,(s "ORIGIN-BOTTOM") x))))
               (declare (type u32 dx-stage rel nb))
               (if (= nb 0)
                   (,(s "FAIL") x (cond ((= *grvdxil-why* 1) ,+gpuxl-why-float+)
@@ -910,7 +910,7 @@
                  (nw (grvspv-compile-spvxl st-code (,(s "SH") x) (,(s "WORDS") x) (,(s "HARNESS") x)
                                            ,(or corner-set 1) ,(or corner-storage 0) 1 1
                                            ,(or cbank-set 1) ,range nan-p den fma rel
-                                           (,(s "RECONVERGE") x) has-fl)))
+                                           (,(s "RECONVERGE") x) has-fl (,(s "ORIGIN-BOTTOM") x))))
             (declare (type u8 env) (type u32 has-fl nan-p den fma rel st-code nw) (ignorable env))
             (when (= has-fl 0)
               (setf (,(s "MODES-MISSING") x) 0 (,(s "FLUSH-MISSING") x) 0))
@@ -1023,7 +1023,7 @@
                      ,(gpuxl-arr-slot 'uf-used :u8 (max uf-count 1)) ,(gpuxl-arr-slot 'uf-wr :u8 (max uf-count 1))
                      ,(gpuxl-arr-slot 'slot-used :u8 (max nslots 1)) ,(gpuxl-arr-slot 'slot-wr :u8 (max nslots 1))
                      ,(gpuxl-arr-slot 'out-used :u8 (max out-count 1)) ,(gpuxl-arr-slot 'out-wr :u8 (max out-count 1))
-                     (in-attr-types 0 :type u32) (out-rt-types 0 :type u32) (tex-types 0 :type u64) (flip-y 0 :type u1)
+                     (in-attr-types 0 :type u32) (out-rt-types 0 :type u32) (tex-types 0 :type u64) (flip-y 0 :type u1) (origin-bottom 0 :type u1)
                      ,(gpuxl-arr-slot 'tex-dim :u8 20) ,(gpuxl-arr-slot 'tex-flags :u8 20)
                      ,(gpuxl-arr-slot 'tex-has-dim :u8 20) ,(gpuxl-arr-slot 'tex-key :u32 15)
                      (win-used 0 :type u1) ,(gpuxl-arr-slot 'win-lds :u32 64) (nwin-ld 0 :type u32)

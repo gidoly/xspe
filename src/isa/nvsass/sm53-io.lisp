@@ -128,18 +128,18 @@
 ;;; ---- S2R ([SCARLETNX] execute_S2R) ---------------------------------------------
 ;; the lane's number and its masks from the lane; the others from SV
 (defsm53 s2r (:doc "S2R: a system register")
-  (if (= sr #xff)
-      (set-reg gpr rd 0)
-      (let ((lane (sm53-lane cpu)))
-        (set-reg gpr rd
-                 (case sr
-                   (#x00 lane)
-                   (#x38 (ash 1 lane))
-                   (#x39 (- (ash 1 lane) 1))
-                   (#x3a (wrap 32 (- (ash 2 lane) 1)))
-                   (#x3b (wrap 32 (lognot (- (ash 2 lane) 1))))
-                   (#x3c (wrap 32 (lognot (- (ash 1 lane) 1))))
-                   (t (aref (sm53-sv cpu) sr)))))))
+  (cond ((= sr #xff) (set-reg gpr rd 0))
+        ((= sr #x12) (set-reg gpr rd (ain-word #x3f8)))
+        (t (let ((lane (sm53-lane cpu)))
+             (set-reg gpr rd
+                      (case sr
+                        (#x00 lane)
+                        (#x38 (ash 1 lane))
+                        (#x39 (- (ash 1 lane) 1))
+                        (#x3a (wrap 32 (- (ash 2 lane) 1)))
+                        (#x3b (wrap 32 (lognot (- (ash 2 lane) 1))))
+                        (#x3c (wrap 32 (lognot (- (ash 1 lane) 1))))
+                        (t (aref (sm53-sv cpu) sr))))))))
 
 ;;; ---- PIXLD ([SCARLETNX] execute_PIXLD) -----------------------------------------
 (defsm53 pixld (:doc "PIXLD: a pixel value")

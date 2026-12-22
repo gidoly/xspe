@@ -74,7 +74,8 @@
   :track-handle sm53-dxr-htrack
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::f2i-r
-          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::txd isa.nvsass::ast))
+          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::txd isa.nvsass::ast
+          isa.nvsass::s2r isa.nvsass::shr-i))
 
 (let ((x (make-sm53dxr-xl)))
   (flet ((run-sm53 (label stage insns expect-win)
@@ -132,6 +133,58 @@
       (let ((nb (sm53dxr-translate x n 0 0)))
         (dxr-check "sm53-dxil-vs-unwritten-pos-w-one"
                    (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb)
-                        (funcall pos-w-is-one-p)))))))
+                        (funcall pos-w-is-one-p)))))
+    ;; SHR-I with w=1, signed=1 (0x3829008000171313); code[0] is scheduler word
+    (setf (aref (sm53dxr-code x) 0) 0
+          (aref (sm53dxr-code x) 1) #x3829008000171313
+          (aref (sm53dxr-code x) 2) #xE30000000007000F
+          (sm53dxr-stage x) (gfx-code shade-stage fragment))
+    (let ((nb (sm53dxr-translate x 3 0 0)))
+      (dxr-check "sm53-dxil-ps-shr-i-w-signed" (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))
+    ;; S2R R2, SR_Y_DIRECTION (#x12) with origin-bottom 0 and 1; route R2 (1-based 3) to color output 0
+    (shade-iface-reset (sm53dxr-iface x) (gfx-code shade-stage fragment))
+    (shade-iface-input (sm53dxr-iface x) 0 (gfx-code shade-slot y-direction) 0 0)
+    (shade-iface-output (sm53dxr-iface x) 0 (gfx-code shade-slot color) 0)
+    (setf (aref (sm53dxr-in-map x) (ash #x3f8 -2)) 1
+          (aref (sm53dxr-out-reg x) 0) 3
+          (aref (sm53dxr-code x) 0) 0
+          (aref (sm53dxr-code x) 1) #xF0C8000001270002
+          (aref (sm53dxr-code x) 2) #xE30000000007000F
+          (sm53dxr-stage x) (gfx-code shade-stage fragment)
+          (sm53dxr-origin-bottom x) 0)
+    (let* ((nb0 (sm53dxr-translate x 3 0 0))
+           (b0 (subseq (sm53dxr-words x) 0 nb0)))
+      (dxr-check "sm53-dxil-ps-s2r-ydir-top" (and (> nb0 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p b0 nb0)))
+      (setf (sm53dxr-origin-bottom x) 1)
+      (let* ((nb1 (sm53dxr-translate x 3 0 0))
+             (b1 (subseq (sm53dxr-words x) 0 nb1)))
+        (dxr-check "sm53-dxil-ps-s2r-ydir-bottom" (and (> nb1 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p b1 nb1)))
+        (dxr-check "sm53-dxil-ps-s2r-ydir-differs" (not (equalp b0 b1)))))))
+
+;; 6. grvdxil y-direction implicit fragment input (no ISG1 slot, origin-bottom=0 -> +1.0f, 1 -> -1.0f)
+(let ((f (make-shade-iface))
+      (outs nil))
+  (shade-iface-reset f (gfx-code shade-stage fragment))
+  (shade-iface-input f 0 (gfx-code shade-slot y-direction) 0 0)
+  (shade-iface-output f 0 (gfx-code shade-slot color) 0)
+  (dolist (ob '(0 1))
+    (grv-reset)
+    (let* ((s (grv "state0" :imm 0))
+           (yd (grv "input" :imm 0)))
+      (setq s (grv "output" s yd :imm 0))
+      (grv-root s)
+      (let ((n (grvdxil-compile-iface isa.dxil:+dxil-stage-ps+ f 0 0 0 0 65536 0 ob)))
+        (dxr-check (if (= ob 0) "grvdxil-ydir-top" "grvdxil-ydir-bottom")
+                   (and (> n 0) (= *grvdxil-why* 0) (dxr-dxbc-p (isa.dxil:dxm-out *gd-m*) n)))
+        (push (subseq (isa.dxil:dxm-out *gd-m*) 0 n) outs))))
+  (dxr-check "grvdxil-ydir-differs" (not (equalp (first outs) (second outs))))
+  ;; the module is the one that the constant itself gives: +1.0 for the upper-left origin, -1.0 for the lower-left one
+  (dolist (c (list (cons (second outs) #x3F800000) (cons (first outs) #xBF800000)))
+    (grv-reset)
+    (let ((s (grv "state0" :imm 0)))
+      (setq s (grv "output" s (grv "const" :imm (cdr c)) :imm 0))
+      (grv-root s)
+      (let ((n (grvdxil-compile-iface isa.dxil:+dxil-stage-ps+ f 0 0 0 0 65536 0 0)))
+        (dxr-check "grvdxil-ydir-value" (equalp (car c) (subseq (isa.dxil:dxm-out *gd-m*) 0 n)))))))
 
 (format t "isel_dxil_refusals: ok~%")

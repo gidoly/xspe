@@ -353,7 +353,7 @@
                *gs-pool-var* *gs-priv-var* *gs-p-priv-u32* *gs-raster-mem-bits* *gs-rmem-img* *gs-rmem-var*
                *gs-rout-img* *gs-rout-var* *gs-color-in-var* *gs-color-in-img*
                *gs-img-set* *gs-img-base* *gs-lds-dwords* *gs-lds-var* *gs-p-wg-u32*
-               *gs-local-x* *gs-local-y* *gs-local-z* *gs-words-n*))
+               *gs-local-x* *gs-local-y* *gs-local-z* *gs-words-n* *gs-origin-bottom*))
 (defmacro define-gs-arrays (&rest specs)
   `(progn ,@(loop for (ty len . names) in specs
                   append (loop for n in names collect `(defvar ,n (make-array ,len :element-type ',ty :initial-element 0))))))
@@ -386,7 +386,7 @@
   *gs-sb-readonly* *gs-sb-flat* *gs-const-pool-words* *gs-priv-words* *gs-pool-var* *gs-priv-var* *gs-p-priv-u32*
   *gs-raster-mem-bits* *gs-rmem-img* *gs-rmem-var* *gs-rout-img* *gs-rout-var*
   *gs-color-in-var* *gs-color-in-img* *gs-img-set* *gs-lds-dwords* *gs-lds-var* *gs-p-wg-u32*
-  *gs-local-x* *gs-local-y* *gs-local-z*)
+  *gs-local-x* *gs-local-y* *gs-local-z* *gs-origin-bottom*)
 (defparameter *gs-stage* (gfx-code shade-stage compute) "current stage (shade-stage code)")
 (defparameter *gs-nan-preserve* 1 "1: emit SignedZeroInfNanPreserve for f32 when *GS-FLOAT* is 1")
 (defparameter *gs-denorm-preserve* 1 "1: emit DenormPreserve for f32 when *GS-FLOAT* is 1")
@@ -779,6 +779,7 @@
                      (or (= kind (gfx-code shade-slot vertex-id)) (= kind (gfx-code shade-slot instance-id)))))
         (return-from gs-input (gs-refuse 2 (aref *grv-kind* x))))
       (when (= kind (gfx-code shade-slot none)) (setf (aref *gs-id* x) (gs-u32 0)) (return-from gs-input nil))
+      (when (= kind (gfx-code shade-slot y-direction)) (setf (aref *gs-id* x) (gs-u32 (if (= *gs-origin-bottom* 1) #xBF800000 #x3F800000))) (return-from gs-input nil))
       (when (= kind (gfx-code shade-slot color))
         (when (/= *gs-stage* (gfx-code shade-stage fragment)) (return-from gs-input (gs-refuse 2 (aref *grv-kind* x))))
         (when (= *gs-color-in-var* 0)
@@ -1963,10 +1964,10 @@
              (isa.spirv::spvm-overflow dst) (isa.spirv::spvm-overflow src))
        nil)
      (defun grvspv-compile-spvxl (stage sh out-words harness sb-set sb-base sb-readonly sb-clamp
-                                        cbank-set cbank-range nan-preserve denorm fma relaxed reconverge force-float)
+                                        cbank-set cbank-range nan-preserve denorm fma relaxed reconverge force-float &optional (origin-bottom 0))
        "Lower the active grv graph into SPV-SHADER SH (module, iface, and adapter fields) and OUT-WORDS -> word count, or 0."
        (declare (type u32 stage harness sb-set sb-base sb-readonly sb-clamp cbank-set cbank-range
-                      nan-preserve denorm fma relaxed reconverge force-float)
+                      nan-preserve denorm fma relaxed reconverge force-float origin-bottom)
                 (type isa.spirv::spv-shader sh)
                 (type (simple-array (unsigned-byte 32) (,(isa.spirv::spv-total-words))) out-words))
        (let ((n 0))
@@ -1978,7 +1979,7 @@
                *gs-cbank-set* cbank-set *gs-cbank-range* cbank-range
                *gs-nan-preserve* nan-preserve *gs-denorm* denorm *gs-denorm-preserve* (if (= denorm 1) 1 0)
                *gs-fma* fma *gs-relaxed* relaxed *gs-reconverge* reconverge
-               *gs-allow-fpow* relaxed *gs-lds-dwords* 0 *gs-local-x* 0 *gs-local-y* 0 *gs-local-z* 0)
+               *gs-allow-fpow* relaxed *gs-lds-dwords* 0 *gs-local-x* 0 *gs-local-y* 0 *gs-local-z* 0 *gs-origin-bottom* origin-bottom)
          (setq *grvspv-why* 0 *grvspv-why-kind* 0 *gs-words-n* 0)
          (grv-expand-graph *grvspv-expanded* +grvspv-expand-slot+)
          (cond
@@ -2027,7 +2028,7 @@
                    (aref (isa.spirv::sps-image-type sh) i) (aref *gs-smp-img* i))))
          (setq *gs-spvxl* 0 *gs-use-iface* 0
                *gs-harness* 0 *gs-sb-clamp* 0 *gs-cbank-set* 1 *gs-cbank-range* 0
-               *gs-fma* 0 *gs-relaxed* 0 *gs-reconverge* 0 *gs-denorm* 0 *gs-denorm-preserve* 1)
+               *gs-fma* 0 *gs-relaxed* 0 *gs-reconverge* 0 *gs-denorm* 0 *gs-denorm-preserve* 1 *gs-origin-bottom* 0)
          n))))
 (define-grvspv-spvxl)
 
