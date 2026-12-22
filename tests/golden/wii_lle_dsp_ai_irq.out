@@ -1,0 +1,9 @@
+dsp-init: csr=0804 pi=0
+ai-regs: cr=00000007/00000007 vr=00003456 it=000012C0 sc=0
+ai-irq: cr=0000000F sc=4800 pi=1/0 ack=00000007
+ai-32k: cr=00000041 sc=3200 stop=3200
+dsp: the mail 00544348 goes to no microcode (the DSP's are not run): taken at once, each counted
+dsp-mb: in=00544348 sent=1 out=80544348 after=0054
+dsp-ardma: wr=0020 rd=0060 data=DEADBEEF pi=0/1/0/1/0
+err: starlet-unmapped 0 gc-unmapped 0 unknown 0
+[exit 0]
