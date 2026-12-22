@@ -679,18 +679,30 @@ UNVERIFIED against live Hollywood hardware."
                          *hw-seeprom-bits* 16
                          *hw-seeprom-state* 3
                          *hw-seeprom-miso* 0))
-                  ((= op 0)             ; EWEN (100 11xxxxx) / ERAL (100 10xxxxx) / EWDS (100 00xxxxx)
+                  ((= op 0)             ; EWEN (100 11xxxxx) / ERAL (100 10xxxxx) / WRAL (100 01xxxxx) / EWDS (100 00xxxxx)
                    (let ((sub (logand (ash addr -5) 3)))
                      (declare (type u32 sub))
-                     (cond ((= sub 3) (setq *hw-seeprom-ewen* 1))
+                     (cond ((= sub 3)
+                            (setq *hw-seeprom-ewen* 1
+                                  *hw-seeprom-state* 0
+                                  *hw-seeprom-bits* 0))
                            ((= sub 2)
                             (when (/= *hw-seeprom-ewen* 0)
                               (dotimes (i +hw-seeprom-words+)
                                 (setf (aref *hw-seeprom* i) #xFFFF)))
-                            (setq *hw-seeprom-miso* 1))
-                           ((= sub 0) (setq *hw-seeprom-ewen* 0))))
-                   (setq *hw-seeprom-state* 0
-                         *hw-seeprom-bits* 0))
+                            (setq *hw-seeprom-miso* 1
+                                  *hw-seeprom-state* 0
+                                  *hw-seeprom-bits* 0))
+                           ((= sub 1)
+                            ;; 93C56 WRAL: shift in 16-bit word, write all 128 words if EWEN=1 (UNVERIFIED live).
+                            (setq *hw-seeprom-data* 0
+                                  *hw-seeprom-bits* 16
+                                  *hw-seeprom-state* 4
+                                  *hw-seeprom-miso* 0))
+                           (t
+                            (setq *hw-seeprom-ewen* 0
+                                  *hw-seeprom-state* 0
+                                  *hw-seeprom-bits* 0)))))
                   ((= op 3)             ; ERASE (111 + 7-bit addr)
                    (when (/= *hw-seeprom-ewen* 0)
                      (setf (aref *hw-seeprom* addr) #xFFFF))
@@ -710,6 +722,18 @@ UNVERIFIED against live Hollywood hardware."
           (when (= *hw-seeprom-bits* 0)
             (when (/= *hw-seeprom-ewen* 0)
               (setf (aref *hw-seeprom* *hw-seeprom-addr*) (logand *hw-seeprom-data* #xFFFF)))
+            (setq *hw-seeprom-state* 0
+                  *hw-seeprom-miso* 1)))
+         ((= *hw-seeprom-state* 4)
+          ;; WRAL-IN: shift in 16-bit big-endian word MSB-first and fill all 128 words if EWEN=1 (UNVERIFIED live)
+          (setq *hw-seeprom-data* (logand (logior (ash *hw-seeprom-data* 1) mosi) #xFFFF)
+                *hw-seeprom-bits* (- *hw-seeprom-bits* 1))
+          (when (= *hw-seeprom-bits* 0)
+            (when (/= *hw-seeprom-ewen* 0)
+              (let ((w (logand *hw-seeprom-data* #xFFFF)))
+                (declare (type u16 w))
+                (dotimes (i +hw-seeprom-words+)
+                  (setf (aref *hw-seeprom* i) w))))
             (setq *hw-seeprom-state* 0
                   *hw-seeprom-miso* 1))))))
     (setq *hw-seeprom-clk* clk))

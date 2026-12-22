@@ -1,0 +1,7 @@
+seeprom-wral: miso=1 w0=1234 w63=1234 w127=1234
+seeprom-wral-lock: w0=1234 w127=1234
+seeprom-wr-eral: w5=A55A w6=1234 lock0=1234 lock5=A55A e0=FFFF e5=FFFF e127=FFFF
+seeprom-erase: w0=FFFF w1=0002
+crypto-pipe: key-ro=0 aes-irq=4 src1=0D400820 dst2=0D4008C0 sha-irq=8 sha-otp=5 nand-irq=2
+verify: ct=16 dec=16 dma=16 nand=16 done=89CAFE01 unk=0
+[exit 0]
