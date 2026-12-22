@@ -80,7 +80,9 @@
   (eop-count 0 :type u64)
   (event-count 0 :type u64)
   (waits-failed 0 :type u64)             ; WAIT_REG_MEM whose condition did not hold (not waited for)
-  (last-op 0 :type u32))
+  (last-op 0 :type u32)
+  (pkt-a 0 :type u32)                    ; current packet body address (definsn executor)
+  (pkt-n 0 :type u32))                   ; current packet body dword count (definsn executor)
 
 (declaim (type lvp *lvp*))
 (defvar *lvp* (make-lvp))
@@ -168,3 +170,6 @@
   "a draw, dispatch, end-of-pipe or user-data event while the state is that of the event (a consumer defines it again)"
   (declare (type lvp lvp) (type u8 kind) (ignorable lvp kind))
   nil)
+
+(defisa pm4 :width 32 :endian :little :state lvp :insn-bytes :variable
+  :doc "AMD PM4 command processor packets (Liverpool gfx7 / gfx10)")

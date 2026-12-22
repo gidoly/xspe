@@ -29,16 +29,46 @@
 (in-package :isa.pm4)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *pm4-ops* nil "(name opcode fn), newest first"))
+  (defvar *pm4-ops* nil "(name opcode), newest first")
+  (defun pm4-op-encoding (opcode)
+    (format nil "11 count:14 ~8,'0B r:6 compute:1 pred:1" (logand opcode #xFF))))
 
 (defmacro defpm4 (name opcode &body body)
-  (let ((fn (intern (format nil "PM4/~A" name) :isa.pm4)))
-    (setq *pm4-ops* (cons (list name opcode fn) (remove opcode *pm4-ops* :key #'second)))
-    `(defun ,fn (lvp a n)
-       (declare (type lvp lvp) (type u32 a n) (ignorable lvp a n))
-       (macrolet ((arg (i) `(mem-read 32 (wrap 32 (+ a (* 4 ,i))) :le)))
-         ,@body)
-       nil)))
+  (let ((enc (pm4-op-encoding opcode)))
+    (setq *pm4-ops* (cons (list name opcode) (remove opcode *pm4-ops* :key #'second)))
+    `(definsn pm4 ,name ,enc
+       (:asm ,(string-downcase (symbol-name name)) count r compute pred)
+       (let ((lvp cpu) (a (lvp-pkt-a cpu)) (n (lvp-pkt-n cpu)))
+         (declare (type lvp lvp) (type u32 a n) (ignorable lvp a n))
+         (macrolet ((arg (i) `(mem-read 32 (wrap 32 (+ a (* 4 ,i))) :le)))
+           ,@body)
+         1))))
+
+;; Type-0 (register write), Type-2 (filler), and Type-3 control-flow packets
+(definsn pm4 type-0 "00 count:14 reg:16"
+  (:asm "type0" reg count)
+  (let ((a (lvp-pkt-a cpu)) (n (+ count 1)))
+    (declare (type u32 a n))
+    (dotimes (i n)
+      (when (< (+ reg i) 65536)
+        (setf (aref (lvp-regs cpu) (+ reg i)) (mem-read 32 (wrap 32 (+ a (* 4 i))) :le)))))
+  1)
+
+(definsn pm4 type-2 "10 pad:30"
+  (:asm "type2")
+  1)
+
+(definsn pm4 indirect-buffer "11 count:14 00111111 r:6 compute:1 pred:1"
+  (:asm "indirect-buffer" count r compute pred)
+  1)
+
+(definsn pm4 indirect-buffer-const "11 count:14 00110011 r:6 compute:1 pred:1"
+  (:asm "indirect-buffer-const" count r compute pred)
+  1)
+
+(definsn pm4 cond-exec "11 count:14 00100010 r:6 compute:1 pred:1"
+  (:asm "cond-exec" count r compute pred)
+  1)
 
 (defmacro pm4-header (opcode body-dwords &optional (compute 0))
   "a type-3 header"

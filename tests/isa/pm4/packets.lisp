@@ -95,3 +95,14 @@
   (format t "gfx10: status ~D unknown ~D, index type ~D, CB_TARGET_MASK ~X CB_SHADER_MASK ~X, waits failed ~D, user data ~X~%"
           (pm4-run g +cb+ *g10-dwords*) (lvp-unknown g) (lvp-index-type g) (pm4-reg g #xA08E) (pm4-reg g #xA08F)
           (lvp-waits-failed g) (pm4-reg g +reg-userdata-2+)))
+
+;; core:definsn decoder sanity (type-0, type-2, type-3 NOP/DRAW_INDEX_AUTO/IB, illegal type-1 & unknown op #x9C)
+(unless (and (>= (pm4-decode (logior (ash 1 16) #xA2AA)) 0)
+             (>= (pm4-decode #x80000000) 0)
+             (>= (pm4-decode #xFFFF1000) 0)
+             (>= (pm4-decode (pm4-header #x2D 2)) 0)
+             (>= (pm4-decode (pm4-header #x3F 3)) 0)
+             (/= (pm4-decode #xFFFF1000) (pm4-decode (pm4-header #x2D 2)))
+             (= (pm4-decode #x40000000) -1)
+             (= (pm4-decode (pm4-header #x9C 2)) -1))
+  (error "pm4-decode sanity failed"))

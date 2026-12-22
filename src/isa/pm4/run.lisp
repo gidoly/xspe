@@ -8,22 +8,28 @@
 
 ;;; ---- the processor ------------------------------------------------------------------------
 
+(defun pm4-illegal (cpu insn)
+  (declare (type lvp cpu) (type (unsigned-byte 32) insn) (ignore cpu insn))
+  0)
+
+(define-decoder pm4-decode pm4)
+(define-executor pm4-execute pm4 :illegal pm4-illegal)
+
+(defun pm4-op (lvp op a n)
+  "run type-3 opcode OP -> 1, or 0 when the processor does not have it"
+  (declare (type lvp lvp) (type u32 op a n))
+  (setf (lvp-pkt-a lvp) a (lvp-pkt-n lvp) n)
+  (pm4-execute lvp (logior #xC0000000 (ash (logand op #xFF) 8))))
+
 (defmacro define-pm4-dispatch ()
   (let ((ops (reverse *pm4-ops*)))
-    `(progn
-       (defun pm4-op (lvp op a n)
-         "run type-3 opcode OP -> 1, or 0 when the processor does not have it"
-         (declare (type lvp lvp) (type u32 op a n))
-         (case op
-           ,@(mapcar (lambda (o) `(,(second o) (,(third o) lvp a n) 1)) ops)
-           (otherwise 0)))
-       (defun pm4-op-name (op)
-         (declare (type u32 op))
-         (case op
-           ,@(mapcar (lambda (o) `(,(second o) (host-write-string ,(string-downcase (symbol-name (first o))))))
-                     ops)
-           (otherwise (host-write-string "op ") (host-write-hex op 2)))
-         nil))))
+    `(defun pm4-op-name (op)
+       (declare (type u32 op))
+       (case op
+         ,@(mapcar (lambda (o) `(,(second o) (host-write-string ,(string-downcase (symbol-name (first o))))))
+                   ops)
+         (otherwise (host-write-string "op ") (host-write-hex op 2)))
+       nil)))
 (define-pm4-dispatch)
 
 (defun pm4-run (lvp addr dwords)
@@ -90,12 +96,13 @@
                       (when (>= *fmt-verbose* 2)
                         (host-write-string "pm4: ") (pm4-op-name op) (host-write-string " skipped") (host-newline))))))
             ((= type 0)
-             (let ((r (ldb (byte 16 0) h)) (n (+ (ldb (byte 14 16) h) 1)))
-               (dotimes (i n)
-                 (when (< (+ r i) 65536)
-                   (setf (aref (lvp-regs lvp) (+ r i)) (mem-read 32 (wrap 32 (+ at 4 (* 4 i))) :le))))
+             (let ((n (+ (ldb (byte 14 16) h) 1)))
+               (setf (lvp-pkt-a lvp) (wrap 32 (+ at 4)) (lvp-pkt-n lvp) n)
+               (pm4-execute lvp h)
                (setq at (wrap 32 (+ at 4 (* 4 n))))))
-            ((= type 2) (setq at (wrap 32 (+ at 4))))
+            ((= type 2)
+             (pm4-execute lvp h)
+             (setq at (wrap 32 (+ at 4))))
             (t (setq status +lvp-error+ at end))))))
     (setf (lvp-status lvp) status)
     status))
