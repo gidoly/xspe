@@ -1,0 +1,10 @@
+nx adsp: out of reset, its reset vector 00401000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok BPMP staged IRAM mailbox, SMMU APE_ASID, ADSP, and CCPLEX Core 0
+ok ADSP executed ARMv7 code from ARAM via SMMU APE_ASID DRAM translation
+ok CCPLEX Core 0 took APE_INT1 (SPI 102 / INTID 134) from AGIC MBOX1 in NS EL1h
+ok BPMP observed TRI3 3-processor handshake completion
+ok no unmapped SoC accesses
+nx_ccplex_bpmp_adsp_3proc: all passed
+[exit 0]
