@@ -83,7 +83,7 @@
   (let ((esfd (ipc-open req path "/dev/es" 0)))
     (w32 inbuf 0)
     (set-vec vec 0 inbuf 4)
-    (let ((cfd (ipc-ioctlv req esfd #x16 1 0 vec)))
+    (let ((cfd (ipc-ioctlv req esfd #x09 1 0 vec)))
       (w32 inbuf #x00010001)
       (w32 (+ inbuf 4) #x54455354)
       (set-vec vec 0 inbuf 8)
@@ -95,19 +95,19 @@
           (set-vec vec 0 0 8)
           (set-vec vec 1 outbuf 216)
           (let ((r-gv-null (ipc-ioctlv req esfd #x13 1 1 vec))
-                (r-tv-null (ipc-ioctlv req esfd #x1A 1 1 vec))
+                (r-tv-null (ipc-ioctlv req esfd #x15 1 1 vec))
                 (r-td-null (ipc-ioctlv req esfd #x1D 1 1 vec))
-                (r-co-null (ipc-ioctlv req esfd #x18 1 1 vec)))
+                (r-co-null (ipc-ioctlv req esfd #x16 1 1 vec)))
             (set-vec vec 0 inbuf 4)
             (let ((r-gv-short (ipc-ioctlv req esfd #x13 1 1 vec))
-                  (r-tv-short (ipc-ioctlv req esfd #x1A 1 1 vec))
+                  (r-tv-short (ipc-ioctlv req esfd #x15 1 1 vec))
                   (r-td-short (ipc-ioctlv req esfd #x1D 1 1 vec))
-                  (r-co-short (ipc-ioctlv req esfd #x18 1 1 vec)))
-              ;; ES_GETSHAREDCONTENTS (#x2F) with NULL vs valid out0
+                  (r-co-short (ipc-ioctlv req esfd #x16 1 1 vec)))
+              ;; ES_GETSHAREDCONTENTS (#x37) with NULL vs valid out0
               (set-vec vec 0 0 20)
-              (let ((r-sh-null (ipc-ioctlv req esfd #x2F 0 1 vec)))
+              (let ((r-sh-null (ipc-ioctlv req esfd #x37 0 1 vec)))
                 (set-vec vec 0 outbuf 20)
-                (let ((r-sh-ok (ipc-ioctlv req esfd #x2F 0 1 vec)))
+                (let ((r-sh-ok (ipc-ioctlv req esfd #x37 0 1 vec)))
                   (format t "b7-es: cfd ~D lnch ~D stale ~8,'0X null ~8,'0X/~8,'0X/~8,'0X/~8,'0X short ~8,'0X/~8,'0X/~8,'0X/~8,'0X sh ~8,'0X/~D~%"
                           cfd r-lnch r-stale-cl
                           r-gv-null r-tv-null r-td-null r-co-null
@@ -115,25 +115,25 @@
                           r-sh-null r-sh-ok))))))))
     (ipc-close req esfd))
 
-  ;; 2. /dev/sdio/slot0: IOCTL_SDIO_SETBUSWIDTH (#x09) validates 1 or 4
+  ;; 2. /dev/sdio/slot0: IOCTL_SDIO_SETBUSWIDTH (#x08) validates 1 or 4
   (let ((sdfd (ipc-open req path "/dev/sdio/slot0" 0)))
     (w32 inbuf 0)
-    (let ((r0 (ipc-ioctl req sdfd #x09 inbuf 4 0 0)))
+    (let ((r0 (ipc-ioctl req sdfd #x08 inbuf 4 0 0)))
       (w32 inbuf 2)
-      (let ((r2 (ipc-ioctl req sdfd #x09 inbuf 4 0 0)))
+      (let ((r2 (ipc-ioctl req sdfd #x08 inbuf 4 0 0)))
         (w32 inbuf 8)
-        (let ((r8 (ipc-ioctl req sdfd #x09 inbuf 4 0 0)))
+        (let ((r8 (ipc-ioctl req sdfd #x08 inbuf 4 0 0)))
           (w32 inbuf 1)
-          (let ((r1 (ipc-ioctl req sdfd #x09 inbuf 4 0 0))
+          (let ((r1 (ipc-ioctl req sdfd #x08 inbuf 4 0 0))
                 (bw1 *sdio-bus-width*))
             (w32 inbuf 4)
-            (let ((r4 (ipc-ioctl req sdfd #x09 inbuf 4 0 0))
+            (let ((r4 (ipc-ioctl req sdfd #x08 inbuf 4 0 0))
                   (bw4 *sdio-bus-width*))
               (format t "b7-sdio: bad ~8,'0X/~8,'0X/~8,'0X ok ~D/~D ~D/~D~%"
                       r0 r2 r8 r1 bw1 r4 bw4))))))
     (ipc-close req sdfd))
 
-  ;; 3. /dev/usb/kbd: LED ioctl bounds & unknown command rejection
+  ;; 3. /dev/usb/kbd: LED ioctl bounds & unknown command succeeds (0)
   (let ((kfd (ipc-open req path "/dev/usb/kbd" 0)))
     (let ((r-snull (ipc-ioctl req kfd #x00 0 1 0 0))
           (r-sshrt (ipc-ioctl req kfd #x00 inbuf 0 0 0))

@@ -91,8 +91,8 @@
                   rc-dev devid rc-tcnt tcnt rc-tids t0-hi t0-lo))))
 
     ;; 3. ES_GETTITLECONTENTSCNT (#x10), ES_GETTITLECONTENTS (#x11),
-    ;;    ES_GETOWNEDTITLESCNT (#x14), ES_GETOWNEDTITLES (#x15),
-    ;;    ES_GETCONSUMPTION (#x18)
+    ;;    ES_GETOWNEDTITLESCNT (#x0C), ES_GETOWNEDTITLES (#x0D),
+    ;;    ES_GETCONSUMPTION (#x16)
     (w32 in #x00010000) (w32 (+ in 4) #x00000000)
     (set-vec vec 0 in 8)
     (set-vec vec 1 out 4)
@@ -105,17 +105,17 @@
       (let* ((rc-cont (ipc-ioctlv req esfd #x11 2 1 vec))
              (cid0 (r32 (+ out 4))))
         (set-vec vec 0 (+ out 8) 4)
-        (let* ((rc-ocnt (ipc-ioctlv req esfd #x14 0 1 vec))
+        (let* ((rc-ocnt (ipc-ioctlv req esfd #x0C 0 1 vec))
                (ocnt (r32 (+ out 8))))
           (w32 (+ in 12) ocnt)
           (set-vec vec 0 (+ in 12) 4)
           (set-vec vec 1 (+ out 16) 8)
-          (let* ((rc-otids (ipc-ioctlv req esfd #x15 1 1 vec))
+          (let* ((rc-otids (ipc-ioctlv req esfd #x0D 1 1 vec))
                  (o0-hi (r32 (+ out 16)))
                  (o0-lo (r32 (+ out 20))))
             (set-vec vec 0 in 8)
             (set-vec vec 1 (+ out 24) 4)
-            (let* ((rc-cons (ipc-ioctlv req esfd #x18 1 1 vec))
+            (let* ((rc-cons (ipc-ioctlv req esfd #x16 1 1 vec))
                    (cons (r32 (+ out 24))))
               (format t "es-cnt: ccnt ~D/~D cid ~D/~D ocnt ~D/~D otid ~D/~8,'0X/~8,'0X cons ~D/~D~%"
                       rc-ccnt ccnt rc-cont cid0 rc-ocnt ocnt rc-otids o0-hi o0-lo rc-cons cons))))))
@@ -134,7 +134,7 @@
         (format t "es-cert: rc ~D sig ~8,'0X pfx ~A issuer ~A short ~D/~8,'0X~%"
                 rc-cert sig issuer-pfx issuer rc-short short-w)))
 
-    ;; 5. ES_LAUNCHTITLE (#x08) -> ES_GETTITLEID (#x20) + TMD check (#x2D)
+    ;; 5. ES_LAUNCHTITLE (#x08) -> ES_GETTITLEID (#x20) + TMD check (#x35)
     (w32 in #x00010001) (w32 (+ in 4) #x524D4745)
     (set-vec vec 0 in 8)
     (let ((rc-launch (ipc-ioctlv req esfd #x08 1 0 vec)))
@@ -144,7 +144,7 @@
              (new-lo (r32 (+ out 4))))
         (set-vec vec 0 in 8)
         (set-vec vec 1 (+ out #x400) 520)
-        (let* ((rc-tmd (ipc-ioctlv req esfd #x2D 1 1 vec))
+        (let* ((rc-tmd (ipc-ioctlv req esfd #x35 1 1 vec))
                (tmd-hi (r32 (+ out #x400 #x18C)))
                (tmd-lo (r32 (+ out #x400 #x190))))
           (format t "es-launch: rc ~D tid ~D/~8,'0X/~8,'0X tmd ~D/~8,'0X/~8,'0X~%"

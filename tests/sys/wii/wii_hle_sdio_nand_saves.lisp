@@ -116,7 +116,7 @@
   (let ((sdfd (ipc-open req path "/dev/sdio/slot0" 0)))
     (let ((g-rst (ipc-ioctl req sdfd #x04 0 0 0 4))
           (g-clk (ipc-ioctl req sdfd #x06 0 4 0 0))
-          (g-bw  (ipc-ioctl req sdfd #x09 in 2 0 0))
+          (g-bw  (ipc-ioctl req sdfd #x08 in 2 0 0))
           (g-st  (ipc-ioctl req sdfd #x0B 0 0 out 2))
           (g-ocr (ipc-ioctl req sdfd #x0C 0 0 0 4)))
       ;; Out-of-bounds reg and invalid width for WRITEHCREG / READHCREG
@@ -131,7 +131,7 @@
           (w32 in 2)
           (let ((r-clk (ipc-ioctl req sdfd #x06 in 4 0 0)))
             (w32 in 4)
-            (let ((r-bw (ipc-ioctl req sdfd #x09 in 4 0 0))
+            (let ((r-bw (ipc-ioctl req sdfd #x08 in 4 0 0))
                   (r-st (ipc-ioctl req sdfd #x0B 0 0 out 4))
                   (v-st (r32 out)))
               (w32 in #x28)

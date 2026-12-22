@@ -197,10 +197,10 @@
             (ipc-ioctlv req esfd #x13 2 1 vec)
             (let ((vtid (r32 (+ out 128 #x10))))
               (set-vec vec 0 in 8) (set-vec vec 1 (+ out 84) 4)
-              (ipc-ioctlv req esfd #x2C 1 1 vec)
+              (ipc-ioctlv req esfd #x34 1 1 vec)
               (let ((tmdsz (r32 (+ out 84))))
                 (set-vec vec 0 in 8) (set-vec vec 1 (+ out #x200) 520)
-                (ipc-ioctlv req esfd #x2D 1 1 vec)
+                (ipc-ioctlv req esfd #x35 1 1 vec)
                 (let ((sig (r32 (+ out #x200))) (ncnt (r16 (+ out #x200 #x1DE))))
                   ;; Content open/read/seek/read/close
                   (w32 in 0)

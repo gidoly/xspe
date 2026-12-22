@@ -94,7 +94,7 @@
       (w32 inbuf 1)
       (let ((r-clk (ipc-ioctl req sdfd #x06 inbuf 4 0 0)))
         (w32 inbuf 4)
-        (let ((r-bw (ipc-ioctl req sdfd #x09 inbuf 4 0 0)))
+        (let ((r-bw (ipc-ioctl req sdfd #x08 inbuf 4 0 0)))
           (w32 outbuf #xDEADBEEF)
           (let* ((r-ocr (ipc-ioctl req sdfd #x0C 0 0 outbuf 4))
                  (v-ocr (r32 outbuf)))

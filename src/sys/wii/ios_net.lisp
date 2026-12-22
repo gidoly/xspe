@@ -132,6 +132,7 @@
                         +ipc-einval+
                         (progn
                           (gc-write32 out0-pa 0)
+                          ;; Our own 64 KiB zeroing guard (not hardware/IOS).
                           (let ((zlen (min out1-len #x10000)))
                             (declare (type u32 zlen))
                             (dotimes (i zlen)
@@ -144,6 +145,7 @@
                  ((or (= out0-pa 0) (= out0-len 0))
                   +ipc-einval+)
                  (t
+                  ;; Our own 64 KiB zeroing guard (not hardware/IOS).
                   (let ((zlen (min out0-len #x10000)))
                     (declare (type u32 zlen))
                     (dotimes (i zlen)
@@ -195,6 +197,7 @@
           ((#x07 #x08)                  ; NCD_GET_WIRELESS_CONFIG / NCD_GET_LINK_STATUS_EX
            (if (or (= out-cnt 0) (= out0-pa 0) (= out0-len 0))
                +ipc-einval+
+               ;; Our own 64 KiB zeroing guard (not hardware/IOS).
                (let ((zlen (min out0-len #x10000)))
                  (declare (type u32 zlen))
                  (dotimes (i zlen)
@@ -211,19 +214,21 @@
 (defun ios-kd-ioctl (ioctl in-pa in-len out-pa out-len)
   "IOS_IOCTL handler for /dev/net/kd/request (WiiConnect24)"
   (declare (type u32 ioctl in-pa in-len out-pa out-len))
-  (if (or (and (> in-len 0) (= in-pa 0))
-          (and (> out-len 0) (or (= out-pa 0) (< out-len 4))))
-      +ipc-einval+
-      (case ioctl
-        ((#x01 #x07 #x08 #x0F #x10 #x14 #x17 #x1C #x28)
-         (when (and (/= out-pa 0) (>= out-len 4))
-           (gc-write32 out-pa 0))
-         +ipc-ok+)
+  (cond ((and (> in-len 0) (= in-pa 0))
+         +ios-einval+)
+        ((and (> out-len 0) (or (= out-pa 0) (< out-len 4)))
+         +ipc-einval+)
         (t
-         (when (= (logand *ios-net-said* 2) 0)
-           (setq *ios-net-said* (logior *ios-net-said* 2))
-           (say 1 "wii: /dev/net/kd/request IOS_IOCTL " (hex ioctl 4) " is not implemented"))
-         +ipc-einval+))))
+         (case ioctl
+           ((#x01 #x07 #x08 #x0F #x10 #x14 #x17 #x1C #x28)
+            (when (and (/= out-pa 0) (>= out-len 4))
+              (gc-write32 out-pa 0))
+            +ipc-ok+)
+           (t
+            (when (= (logand *ios-net-said* 2) 0)
+              (setq *ios-net-said* (logior *ios-net-said* 2))
+              (say 1 "wii: /dev/net/kd/request IOS_IOCTL " (hex ioctl 4) " is not implemented"))
+            +ipc-einval+)))))
 
 ;;; ---- /dev/net/kd/time ------------------------------------------------------------------------
 
@@ -521,9 +526,10 @@
 ;;; ---- /dev/net/wd/command ---------------------------------------------------------------------
 
 (defun wd-zero-buf (pa len)
-  "zero up to 64 KiB of LEN bytes at guest physical address PA when non-zero"
+  "zero up to 64 KiB of LEN bytes at guest physical address PA when non-zero (our own guard, not hardware/IOS)"
   (declare (type u32 pa len))
   (when (and (/= pa 0) (> len 0))
+    ;; Our own 64 KiB zeroing guard (not hardware/IOS).
     (let ((n (min len #x10000)))
       (declare (type u32 n))
       (dotimes (i n)

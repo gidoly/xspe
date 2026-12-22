@@ -230,6 +230,18 @@
                        (if (and (< cfd +es-max-contents+) (/= (aref *es-cfd-open* cfd) 0))
                            (progn (setf (aref *es-cfd-open* cfd) 0) 0)
                            +ipc-einval+))))))
+          ((= ioctl #x0C)               ; ES_GETOWNEDTITLESCNT (UNVERIFIED)
+           (if (and (> out-cnt 0) (/= out0-pa 0) (>= out0-len 4))
+               (progn (gc-write32 out0-pa 1) 0)
+               +ipc-einval+))
+          ((= ioctl #x0D)               ; ES_GETOWNEDTITLES (UNVERIFIED)
+           (if (and (> out-cnt 0) (/= out0-pa 0) (>= out0-len 8))
+               (progn
+                 (ios-es-sync-disc-title)
+                 (gc-write32 out0-pa *es-title-id-hi*)
+                 (gc-write32 (+ out0-pa 4) *es-title-id-lo*)
+                 0)
+               +ipc-einval+))
           ((= ioctl #x0E)               ; ES_GETTITLESCNT (UNVERIFIED)
            (if (and (> out-cnt 0) (/= out0-pa 0) (>= out0-len 4))
                (progn (gc-write32 out0-pa 1) 0)
@@ -271,43 +283,14 @@
                        (gc-write32 (+ out0-pa #xD4) #x0000FFFF)
                        0)))
                +ipc-einval+))
-          ((= ioctl #x14)               ; ES_GETOWNEDTITLESCNT (UNVERIFIED)
-           (if (and (> out-cnt 0) (/= out0-pa 0) (>= out0-len 4))
-               (progn (gc-write32 out0-pa 1) 0)
-               +ipc-einval+))
-          ((= ioctl #x15)               ; ES_GETOWNEDTITLES (UNVERIFIED)
-           (if (and (> out-cnt 0) (/= out0-pa 0) (>= out0-len 8))
-               (progn
-                 (ios-es-sync-disc-title)
-                 (gc-write32 out0-pa *es-title-id-hi*)
-                 (gc-write32 (+ out0-pa 4) *es-title-id-lo*)
-                 0)
-               +ipc-einval+))
-          ((= ioctl #x16)               ; ES_OPENCONTENT
-           (if (< in-cnt 1)
-               +ipc-einval+
-               (let ((in0-pa (ipc-vec-ptr vec-pa 0))
-                     (in0-len (ipc-vec-len vec-pa 0)))
-                 (declare (type u32 in0-pa in0-len))
-                 (if (or (= in0-pa 0) (< in0-len 4))
-                     +ipc-einval+
-                     (es-open-content (gc-read32 in0-pa))))))
-          ((= ioctl #x18)               ; ES_GETCONSUMPTION (UNVERIFIED)
-           (if (and (> out-cnt 0) (/= out0-pa 0) (>= out0-len 4))
-               (if (and (> in-cnt 0)
-                        (or (= (ipc-vec-ptr vec-pa 0) 0)
-                            (< (ipc-vec-len vec-pa 0) 8)))
-                   +ipc-einval+
-                   (progn (gc-write32 out0-pa 0) 0))
-               +ipc-einval+))
-          ((= ioctl #x19)               ; ES_GETTMDVIEWSIZE (UNVERIFIED)
+          ((= ioctl #x14)               ; ES_GETTMDVIEWSIZE (UNVERIFIED)
            (if (and (> out-cnt 0) (/= out0-pa 0) (>= out0-len 4))
                (progn
                  (ios-es-sync-disc-title)
                  (gc-write32 out0-pa +es-tmd-view-size+)
                  0)
                +ipc-einval+))
-          ((= ioctl #x1A)               ; ES_GETTMDVIEWS (UNVERIFIED)
+          ((= ioctl #x15)               ; ES_GETTMDVIEWS (UNVERIFIED)
            (if (and (> out-cnt 0) (/= out0-pa 0))
                (if (and (> in-cnt 0)
                         (or (= (ipc-vec-ptr vec-pa 0) 0)
@@ -335,10 +318,18 @@
                          (gc-write32 (+ out0-pa #x68) +es-content-size+))
                        0)))
                +ipc-einval+))
-          ((= ioctl #x1C)               ; ES_GETBOOT2VERSION
+          ((= ioctl #x16)               ; ES_GETCONSUMPTION (UNVERIFIED)
            (if (and (> out-cnt 0) (/= out0-pa 0) (>= out0-len 4))
-               (progn (gc-write32 out0-pa 4) 0)
+               (if (and (> in-cnt 0)
+                        (or (= (ipc-vec-ptr vec-pa 0) 0)
+                            (< (ipc-vec-len vec-pa 0) 8)))
+                   +ipc-einval+
+                   (progn (gc-write32 out0-pa 0) 0))
                +ipc-einval+))
+          ((= ioctl #x18)               ; ES_DELETETICKET (UNVERIFIED)
+           0)
+          ((= ioctl #x1C)               ; ES_DIVERIFY (UNVERIFIED)
+           0)
           ((= ioctl #x1D)               ; ES_GETTITLEDIR -> "/title/HHHHHHHH/LLLLLLLL/data"
            (if (and (> out-cnt 0) (/= out0-pa 0) (>= out0-len 30))
                (if (and (> in-cnt 0)
@@ -370,7 +361,7 @@
                      (dotimes (i out0-len) (gc-write8 (+ out0-pa i) 0))
                      0))
                +ipc-einval+))
-          ((= ioctl #x1F)               ; ES_DIVERIFY (UNVERIFIED)
+          ((= ioctl #x1F)               ; ES_IMPORTBOOT (UNVERIFIED)
            0)
           ((= ioctl #x20)               ; ES_GETTITLEID
            (if (and (> out-cnt 0) (/= out0-pa 0) (>= out0-len 8))
@@ -395,14 +386,24 @@
                  (if (or (= p0 0) (< l0 4) (= p1 0) (< l1 4) (= p2 0) (< l2 4))
                      +ipc-einval+
                      (es-seek-content (gc-read32 p0) (gc-read32 p1) (gc-read32 p2))))))
-          ((= ioctl #x2C)               ; ES_GETSTOREDTMDSIZE
+          ((= ioctl #x2C)               ; ES_ENCRYPT (unimplemented)
+           +ipc-einval+)
+          ((= ioctl #x2D)               ; ES_DECRYPT (unimplemented)
+           +ipc-einval+)
+          ((= ioctl #x2E)               ; ES_GETBOOT2VERSION
+           (if (and (> out-cnt 0) (/= out0-pa 0) (>= out0-len 4))
+               (progn (gc-write32 out0-pa 4) 0)
+               +ipc-einval+))
+          ((= ioctl #x2F)               ; ES_ADDTITLECANCEL (UNVERIFIED)
+           0)
+          ((= ioctl #x34)               ; ES_GETSTOREDTMDSIZE
            (if (and (> out-cnt 0) (/= out0-pa 0) (>= out0-len 4))
                (progn
                  (ios-es-sync-disc-title)
                  (gc-write32 out0-pa +es-tmd-size+)
                  0)
                +ipc-einval+))
-          ((= ioctl #x2D)               ; ES_GETSTOREDTMD
+          ((= ioctl #x35)               ; ES_GETSTOREDTMD
            (if (and (> out-cnt 0) (/= out0-pa 0) (>= out0-len +es-tmd-size+))
                (progn
                  (ios-es-sync-disc-title)
@@ -410,11 +411,11 @@
                    (gc-write8 (+ out0-pa i) (aref *es-tmd* i)))
                  0)
                +ipc-einval+))
-          ((= ioctl #x2E)               ; ES_GETSHAREDCONTENTCNT
+          ((= ioctl #x36)               ; ES_GETSHAREDCONTENTCNT
            (if (and (> out-cnt 0) (/= out0-pa 0) (>= out0-len 4))
                (progn (gc-write32 out0-pa 0) 0)
                +ipc-einval+))
-          ((= ioctl #x2F)               ; ES_GETSHAREDCONTENTS
+          ((= ioctl #x37)               ; ES_GETSHAREDCONTENTS
            (if (and (> out-cnt 0) (= out0-pa 0))
                +ipc-einval+
                0))

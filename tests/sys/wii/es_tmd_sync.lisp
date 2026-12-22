@@ -78,13 +78,13 @@
     (set-vec vec 0 out 64)
     (let* ((rc-dir (ipc-ioctlv req esfd #x1D 0 1 vec))
            (dir (read-cstr out 64)))
-      ;; 2. ES_GETSTOREDTMDSIZE (#x2C)
+      ;; 2. ES_GETSTOREDTMDSIZE (#x34)
       (set-vec vec 0 (+ out #x80) 4)
-      (let* ((rc-sz (ipc-ioctlv req esfd #x2C 0 1 vec))
+      (let* ((rc-sz (ipc-ioctlv req esfd #x34 0 1 vec))
              (tmd-sz (r32 (+ out #x80))))
-        ;; 3. ES_GETSTOREDTMD (#x2D) returns TMD with synced Title ID at #x18C/#x190
+        ;; 3. ES_GETSTOREDTMD (#x35) returns TMD with synced Title ID at #x18C/#x190
         (set-vec vec 0 (+ out #x100) 520)
-        (let* ((rc-tmd (ipc-ioctlv req esfd #x2D 0 1 vec))
+        (let* ((rc-tmd (ipc-ioctlv req esfd #x35 0 1 vec))
                (tmd-hi (r32 (+ out #x100 #x18C)))
                (tmd-lo (r32 (+ out #x100 #x190))))
           (format t "es-tmd-sync: dir ~D ~A sz ~D/~D tmd ~D/~8,'0X/~8,'0X~%"

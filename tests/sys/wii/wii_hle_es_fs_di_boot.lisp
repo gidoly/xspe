@@ -103,7 +103,7 @@
            (t-hi (r32 out))
            (t-lo (r32 (+ out 4))))
       (set-vec vec 0 (+ out 16) 8)
-      (let* ((r-o (ipc-ioctlv req esfd #x15 0 1 vec))
+      (let* ((r-o (ipc-ioctlv req esfd #x0D 0 1 vec))
              (o-hi (r32 (+ out 16)))
              (o-lo (r32 (+ out 20))))
         (set-vec vec 0 (+ out 32) 216)
