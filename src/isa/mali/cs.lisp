@@ -118,27 +118,37 @@
 (defmacro mali-jm-header (&rest values)
   `(quote ,(mali-pack "Job Header" values)))
 
+(defstruct mali-cs-state
+  (pc 0 :type u64))
+
+(defisa mali-csf :width 64 :endian :little :state mali-cs-state :insn-bytes 8
+  :doc "Arm Mali CSF 64-bit command stream instructions (v10+)")
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun mali-csf-symbol (name)
+    (intern (substitute #\- #\Space (string-upcase name)) :isa.mali))
+
+  (defun mali-csf-encoding-string (form)
+    "64-bit MSB-first core:definsn encoding string for CSF form (name opcode keys)"
+    (let ((s (make-string 64 :initial-element #\-))
+          (op (second form)))
+      (dotimes (b 8)
+        (setf (char s (- 63 (+ 56 b))) (if (logbitp b op) #\1 #\0)))
+      (dolist (k (third form) s)
+        (destructuring-bind (low width val field) k
+          (declare (ignore field))
+          (dotimes (b width)
+            (setf (char s (- 63 (+ low b))) (if (logbitp b val) #\1 #\0))))))))
+
 (defmacro define-mali-cs-decoder ()
   (when (mali-csf-p)
-    (let ((forms (mali-cs-forms)) (ops nil))
-      (dolist (f forms) (pushnew (second f) ops))
+    (let ((forms (mali-cs-forms)))
       `(progn
-         (defun mali-cs-decode (word)
-           (declare (type u64 word))
-           (case (ldb (byte 8 56) word)
-             ,@(loop for op in (sort ops #'<)
-                     collect `(,op ,(let ((body -1))
-                                      (loop for f in (reverse forms) for k = (position f forms)
-                                            when (= (second f) op)
-                                              do (setq body (if (third f)
-                                                                `(if (and ,@(mapcar (lambda (key)
-                                                                                      `(= (ldb (byte ,(second key) ,(first key)) word)
-                                                                                          ,(third key)))
-                                                                                    (third f)))
-                                                                     ,k ,body)
-                                                                k)))
-                                      body)))
-             (otherwise -1)))
+         ,@(loop for f in forms
+                 collect `(definsn mali-csf ,(mali-csf-symbol (first f)) ,(mali-csf-encoding-string f)
+                            (:doc ,(first f))
+                            nil))
+         (define-decoder mali-cs-decode mali-csf)
          (defun mali-cs-say (index)
            (declare (type (signed-byte 32) index))
            (case index

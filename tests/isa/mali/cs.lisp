@@ -31,6 +31,10 @@
 (case (mali-frontend)
   (:csf
    (let ((forms (mali-cs-forms)) (bad 0) (n 0))
+     (unless (= (length (core:isa-insn-list 'mali-csf)) (length forms))
+       (error "mali-csf definsn count mismatch"))
+     (unless (= (mali-cs-decode #xFF00000000000000) -1)
+       (error "mali-cs-decode should reject opcode 0xFF"))
      (loop for f in forms for k from 0
            do (dotimes (i 16)
                 (let* ((v (random-values (first f))) (w (word-of (first f) v)) (got (mali-cs-decode w)))

@@ -28,6 +28,10 @@
 
 (format t "model ~(~A~), Bifrost v~D: ~D FMA states, ~D ADD states~%" (mali-model) (bi-arch)
         (length (bi-states :fma)) (length (bi-states :add)))
+(unless (= (length (core:isa-insn-list 'mali-bifrost-fma)) (length (bi-states :fma)))
+  (error "mali-bifrost-fma definsn count mismatch"))
+(unless (= (length (core:isa-insn-list 'mali-bifrost-add)) (length (bi-states :add)))
+  (error "mali-bifrost-add definsn count mismatch"))
 
 ;; 1. Mesa's text
 (defun mesa-src (unit)

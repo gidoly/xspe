@@ -88,9 +88,41 @@
      (declare (type (unsigned-byte 32) insn))
      ,(bi-tree (bi-states unit) 0)))
 
+(defstruct mali-bi-state
+  (pc 0 :type u64))
+
+(defisa mali-bifrost-fma :width 32 :endian :little :state mali-bi-state
+  :doc "Arm Mali Bifrost 23-bit FMA unit encodings (v6-v7, zero-extended to 32 bits)")
+
+(defisa mali-bifrost-add :width 32 :endian :little :state mali-bi-state
+  :doc "Arm Mali Bifrost 20-bit ADD unit encodings (v6-v7, zero-extended to 32 bits)")
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun bi-state-symbol (st)
+    (intern (string-upcase (bs-name st)) :isa.mali))
+
+  (defun bi-encoding-string (st width)
+    "32-bit MSB-first core:definsn encoding string for Bifrost state ST (WIDTH 23 for FMA, 20 for ADD)"
+    (let ((mask (bs-mask st))
+          (exact (bs-exact st))
+          (s (make-string 32 :initial-element #\-)))
+      (dotimes (k 32 s)
+        (let ((bit (- 31 k)))
+          (cond ((>= bit width) (setf (char s k) #\0))
+                ((logbitp bit mask)
+                 (setf (char s k) (if (logbitp bit exact) #\1 #\0)))))))))
+
 (defmacro define-bi-decoder ()
   (when (bi-model-p)
     `(progn
+       ,@(loop for s in (bi-states :fma)
+               collect `(definsn mali-bifrost-fma ,(bi-state-symbol s) ,(bi-encoding-string s 23)
+                          (:doc ,(bs-name s))
+                          nil))
+       ,@(loop for s in (bi-states :add)
+               collect `(definsn mali-bifrost-add ,(bi-state-symbol s) ,(bi-encoding-string s 20)
+                          (:doc ,(bs-name s))
+                          nil))
        (defun bi-decode-fma (word)
          (declare (type (unsigned-byte 32) word))
          (bi-decode-word :fma word))

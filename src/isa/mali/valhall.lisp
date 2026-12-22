@@ -18,29 +18,46 @@
 
 (in-package :isa.mali)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun va-decode-form (var)
-    (let ((infos (loop for i in (va-instructions) for k from 0
-                       collect (make-insn-info :name (va-ins-name i) :mask (va-ins-fixed i) :match (va-ins-match i)
-                                               :index k))))
-      `(let ((insn ,var))
-         (declare (type u64 insn))
-         ,(decode-tree infos 0 #'insn-index -1)))))
+(defstruct mali-va-state
+  (pc 0 :type u64))
 
-(defmacro va-decode-word (word)
-  (va-decode-form word))
+(defisa mali-valhall :width 64 :endian :little :state mali-va-state :insn-bytes 8
+  :doc "Arm Mali Valhall 64-bit shader ISA (v9+)")
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun va-model-p ()
     "does the model have the Valhall ISA (v9 on)? A Bifrost model (v7) gets bifrost.lisp's decoder instead"
-    (>= (mali-arch) 9)))
+    (>= (mali-arch) 9))
+
+  (defun va-insn-symbol (ins)
+    (intern (string-upcase (va-ins-name ins)) :isa.mali))
+
+  (defun va-encoding-string (ins)
+    "64-bit MSB-first core:definsn encoding string for Valhall instruction INS"
+    (let ((fixed (va-ins-fixed ins))
+          (match (va-ins-match ins))
+          (s (make-string 64 :initial-element #\-)))
+      (dotimes (k 64 s)
+        (let ((bit (- 63 k)))
+          (when (logbitp bit fixed)
+            (setf (char s k) (if (logbitp bit match) #\1 #\0)))))))
+
+  (defun va-decode-form (var)
+    `(let ((insn ,var))
+       (declare (type u64 insn))
+       ,(decode-tree (isa-insn-list 'mali-valhall) 0 #'insn-index -1))))
+
+(defmacro va-decode-word (word)
+  (va-decode-form word))
 
 (defmacro define-va-decoder ()
   (when (va-model-p)
     `(progn
-       (defun va-decode (word)
-         (declare (type u64 word))
-         (va-decode-word word))
+       ,@(loop for i in (va-instructions)
+               collect `(definsn mali-valhall ,(va-insn-symbol i) ,(va-encoding-string i)
+                          (:doc ,(va-ins-name i))
+                          nil))
+       (define-decoder va-decode mali-valhall)
        (defun va-say-op (index)
          (declare (type (signed-byte 32) index))
          (case index

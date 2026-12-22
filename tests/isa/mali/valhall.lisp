@@ -85,3 +85,9 @@
           (va-encode "MOV.i32" :src0 r :dest_register_index 1 :dest_width 3)))
 (va-say-op (va-decode #x00A4C00000000201))
 (host-write-string (string #\Newline))
+
+;; core:definsn registration sanity (golden-preserving)
+(unless (= (length (core:isa-insn-list 'mali-valhall)) (length (va-instructions)))
+  (error "mali-valhall definsn count mismatch"))
+(unless (>= (va-decode #x00A4C00000000201) 0)
+  (error "va-decode failed on FADD.f32"))
