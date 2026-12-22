@@ -69,5 +69,26 @@ ok dx12 >64 srv ring produced 96 distinct gen keys
 ok dx12 invalidate-targets freed image under lock
 ok dx12 invalidate-targets balanced lock depth
 ok dx12 texcache-sync-gen mixes job-gen
+ok topo expand ok
+ok dx12 expand quad-list first
+ok dx12 expand quad-list -> triangle-list
+ok topo expand ok
+ok dx12 expand quad-list last
+ok topo expand ok
+ok dx12 expand quad-strip first
+ok topo expand ok
+ok dx12 expand quad-strip last
+ok topo expand ok
+ok dx12 expand triangle-fan
+ok topo expand ok
+ok dx12 expand line-loop
+ok dx12 expand line-loop -> line-strip
+ok topo expand ok
+ok dx12 expand tri-strip restart
+ok dx12 expand tri-strip restart clears restart
+ok dx12 expand tri-strip restart count = 24
+ok topo expand ok
+ok dx12 expand degenerate quad empty
+ok dx12 expand degenerate quad count = 0
 PASS: dx12_opt_parity
 [exit 0]

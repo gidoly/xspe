@@ -325,6 +325,79 @@
     (check "dx12 texcache-sync-gen mixes job-gen"
            (/= (texcache-sync-gen 1 0 1) (texcache-sync-gen 1 0 2)) t)
 
+    ;; 7. DX12 topology expansion: quad-list, quad-strip, triangle-fan, line-loop, and triangle-strip + restart
+    (let ((emitted nil)
+          (orig-get (symbol-function 'present-guest-get))
+          (orig-put32 (symbol-function 'present-put32))
+          (mock-u16 #(0 1 2 3 4 5 6 #xFFFF 10 11 12 13 14)))
+      (labels ((load-mock-u16 (address bytes)
+               (declare (ignore address))
+               (let ((s *present-guest-scratch*)
+                     (n (floor bytes 2)))
+                 (dotimes (i (min n (length mock-u16)))
+                   (let ((v (aref mock-u16 i)))
+                     (setf (aref s (* 2 i)) (logand v #xFF)
+                           (aref s (+ (* 2 i) 1)) (logand (ash v -8) #xFF)))))
+               1)
+             (rec-put32 (off v)
+               (push (cons off v) emitted)
+               nil)
+             (sorted-vals ()
+               (mapcar #'cdr (sort (copy-list emitted) #'< :key #'car)))
+             (run-topo (topo indexed count &optional (restart 0) (ri #xFFFF) (last 0))
+               (setq emitted nil)
+               (setf (gfx-ref g primitive topology) topo
+                     (gfx-ref g primitive restart) restart
+                     (gfx-ref g primitive restart-index) ri
+                     (gfx-ref g raster provoking-vertex)
+                     (if (= last 1) (gfx-code provoking-vertex last-vertex) (gfx-code provoking-vertex first-vertex))
+                     (gfx-ref g draw kind) (if (= indexed 1) (gfx-code draw-kind indexed) (gfx-code draw-kind direct))
+                     (gfx-ref g draw count) count
+                     (gfx-ref g draw first) 0
+                     (gfx-ref g index type) (gfx-code index-type uint16)
+                     (gfx-ref g index address) #x300000
+                     (gfx-ref g index size) (* 2 count))
+               (let ((ok (present-dx12-expand-topology p g topo indexed)))
+                 (check "topo expand ok" ok 1)
+                 (sorted-vals))))
+        (unwind-protect
+             (progn
+               (setf (symbol-function 'present-guest-get) #'load-mock-u16
+                     (symbol-function 'present-put32) #'rec-put32)
+               ;; quad-list (first vertex provoking)
+               (check "dx12 expand quad-list first" (run-topo (gfx-code topology quad-list) 0 4 0 #xFFFF 0)
+                      '(0 1 2 0 2 3))
+               (check "dx12 expand quad-list -> triangle-list" (gfx-ref g primitive topology)
+                      (gfx-code topology triangle-list))
+               ;; quad-list (last vertex provoking)
+               (check "dx12 expand quad-list last" (run-topo (gfx-code topology quad-list) 0 4 0 #xFFFF 1)
+                      '(0 1 3 1 2 3))
+               ;; quad-strip (first vertex provoking, 6 verts = 2 quads)
+               (check "dx12 expand quad-strip first" (run-topo (gfx-code topology quad-strip) 0 6 0 #xFFFF 0)
+                      '(0 1 3 0 3 2 2 3 5 2 5 4))
+               ;; quad-strip (last vertex provoking, 4 verts = 1 quad)
+               (check "dx12 expand quad-strip last" (run-topo (gfx-code topology quad-strip) 0 4 0 #xFFFF 1)
+                      '(2 0 3 0 1 3))
+               ;; triangle-fan (5 verts = 3 tris)
+               (check "dx12 expand triangle-fan" (run-topo (gfx-code topology triangle-fan) 0 5)
+                      '(0 1 2 0 2 3 0 3 4))
+               ;; line-loop (4 verts = 5 indices -> line-strip)
+               (check "dx12 expand line-loop" (run-topo (gfx-code topology line-loop) 0 4)
+                      '(0 1 2 3 0))
+               (check "dx12 expand line-loop -> line-strip" (gfx-ref g primitive topology)
+                      (gfx-code topology line-strip))
+               ;; triangle-strip indexed with primitive restart (run1: 0..6 = 7 verts -> 5 tris, run2: 10..14 = 5 verts -> 3 tris)
+               (check "dx12 expand tri-strip restart" (run-topo (gfx-code topology triangle-strip) 1 13 1 #xFFFF 0)
+                      '(0 1 2  2 1 3  2 3 4  4 3 5  4 5 6
+                        10 11 12  12 11 13  12 13 14))
+               (check "dx12 expand tri-strip restart clears restart" (gfx-ref g primitive restart) 0)
+               (check "dx12 expand tri-strip restart count = 24" (gfx-ref g draw count) 24)
+               ;; degenerate quad (< 4 verts) sets count=0 cleanly
+               (check "dx12 expand degenerate quad empty" (run-topo (gfx-code topology quad-list) 0 3) nil)
+               (check "dx12 expand degenerate quad count = 0" (gfx-ref g draw count) 0))
+          (setf (symbol-function 'present-guest-get) orig-get
+                (symbol-function 'present-put32) orig-put32))))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

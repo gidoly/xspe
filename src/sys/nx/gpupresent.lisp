@@ -19,7 +19,7 @@
     #:mxgfx-tex-view-type #:mxgfx-tex-cache-key #:mxgfx-put-stencil-slice #:mxgfx-wb-color-texel
     #:mxgfx-do-wb-pixels #:mxgfx-surface-row-bytes #:mxgfx-tex-layers #:mxgfx-unit-dim-ok-p
     #:mxgfx-tsc-sampler-key #:mxgfx-with-clamped-sampler
-    #:gpu-gfx-normalize-viewports #:gpu-tex-levels #:gpu-bl-level-bh #:gpu-bl-level-bd)
+    #:gpu-gfx-normalize-viewports #:gpu-tex-levels #:mxgfx-mip-bh #:mxgfx-mip-bd)
   (:import-from :dev.gpu.nvgpu
     #:*mx-gfx* #:*mx-tsc* #:mx-derive-texture #:mx-pack-stage-tex-key #:mx-say-once
     #:mx-tex-bh #:mx-tex-block-rows #:mx-tex-row-bytes)
@@ -328,8 +328,8 @@
     (multiple-value-bind (lw lh ld lwb lrows) (mxgfx-tex-level-geom (mxt-comps x) (mxt-w x) (mxt-h x) (mxt-d x) level)
       (declare (type (unsigned-byte 32) lw lh ld lwb lrows))
       (setf (mxt-lw x) lw (mxt-lh x) lh (mxt-lwb x) lwb (mxt-lrows x) lrows
-            (mxt-lbh x) (if bl (gpu-bl-level-bh lrows (mxt-bh x)) 0)
-            (mxt-lbd x) (if bl (gpu-bl-level-bd (mxt-d x) (mxt-bd x) level) 0)
+            (mxt-lbh x) (if bl (mxgfx-mip-bh (mxt-bh x) lrows level) 0)
+            (mxt-lbd x) (if bl (mxgfx-mip-bd (mxt-bd x) ld level) 0)
             (mxt-lpitch x) (if (= (mxt-pitch x) 0) lwb (mxt-pitch x))
             (mxt-level-gva x) (wrap 64 (+ (mxt-gva x) (* layer (mxt-layer-stride x)) (mxt-level-off x))))
       (let ((dec (/= (mxt-dec-kind x) 0)))
@@ -526,10 +526,10 @@
              (levels (gpu-tex-levels w h d is-cube (gs texture u levels)))
              (wb (mx-tex-row-bytes comps w)) (rows (mx-tex-block-rows comps h))
              (bl (= (gs texture u layout) (gfx-code texture-layout block-linear)))
-             (tile (gs texture u tile-mode)) (bh (logand tile 15)) (bd (ash tile -4))
+             (tile (gs texture u tile-mode)) (bh (logand tile 15)) (bd (if d3 (ash tile -4) 0))
              (pitch (gs texture u pitch)) (gva (gs texture u address))
              (layer-stride (if (or (= host-dxf 0) (= w 0) (= h 0) (= wb 0) (= rows 0))
-                               0 (mxgfx-tex-layer-bytes comps w h d levels bl pitch bh bd)))
+                               0 (mxgfx-tex-layer-bytes comps w h d levels bl pitch bh bd d3 nil)))
              (size (* (wrap 64 layers) layer-stride)) (gbytes (if (= w 0) 0 (floor wb w)))
              (d32s8 (present:present-dx12gfx-d32s8-p host-dxf))
              (copy-bpp (if (/= dec-kind 0) (present:present-dx12gfx-tex-decode-bytes code)
@@ -559,6 +559,7 @@
               (when (and (= rw w) (= rh h))
                 (present:host-dx12p-image-use rt 1)
                 (return-from mx-dx12-texture-at rt)))))
+        (dev.gpu.nvgpu:mx-before-read gva size)
         (flet ((refuse (why) (mx-dx12-tex-refuse gfx u why)))
           (multiple-value-bind (img made)
               (present:present-dx12gfx-tex-cache-upload

@@ -1083,7 +1083,7 @@
   (multiple-value-bind (lw lh ld lwb lrows) (mxgfx-tex-level-geom comps w h d level)
     (declare (ignore lw lh) (type (unsigned-byte 32) ld lwb lrows))
     (if bl
-        (dev.gpu.nvgpu:mx-bl-size lwb lrows ld (gfx-bl-level-bh lrows bh) (gfx-bl-level-bd d bd level))
+        (dev.gpu.nvgpu:mx-bl-size lwb lrows ld (mxgfx-mip-bh bh lrows level) (mxgfx-mip-bd bd ld level))
         (* (if (= pitch 0) lwb pitch) lrows ld))))
 
 (defun mxgfx-unit-handle (gfx ch stage tag word)

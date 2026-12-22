@@ -1115,7 +1115,12 @@
       (unless (= unaligned-3d (let ((sum 0))
                                 (dotimes (l 4 sum)
                                   (setq sum (+ sum (mxgfx-tex-level-bytes #x08 16 16 8 t 64 2 3 l))))))
-        (error "gap3 default 3D tex-layer-bytes unexpectedly tail-aligned: ~D" unaligned-3d))))
+        (error "gap3 default 3D tex-layer-bytes unexpectedly tail-aligned: ~D" unaligned-3d)))
+    ;; Check mxgfx-tex-level-bytes preserves level-0 block height (matching mxgfx-mip-bh, not gfx-bl-level-bh)
+    (let ((l0 (mxgfx-tex-level-bytes #x08 16 16 1 t 0 4 0 0))
+          (want0 (dev.gpu.nvgpu:mx-bl-size 64 16 1 (mxgfx-mip-bh 4 16 0) 0)))
+      (unless (and (= l0 want0) (= l0 8192))
+        (error "gap3 level-0 tex-level-bytes shrank bh: got=~D want=~D" l0 want0))))
 ;; Silent assertions for X-padding numeric-kind classification across MX-VX/TX/CT/ZT formats
 (let ((vg (make-gfx))
       (x8b8g8r8-v (dev.gpu.nvgpu:mxv :3d dev.gpu.nvgpu::set-vertex-attribute-a dev.gpu.nvgpu::component-bit-widths dev.gpu.nvgpu::x8b8g8r8))
