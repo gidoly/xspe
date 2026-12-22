@@ -1,0 +1,24 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+tegra xusb: the host's Falcon started at boot vector 00000000, firmware at 0000000000000000 size 00000000 (HLE: not run; the xHCI made ready)
+ok EL1 init marker
+ok PADCTL UPHY PLL P0 lock
+ok host IPFS idle bits
+ok xHCI CAPLENGTH/HCIVERSION
+ok xHCI USBSTS ready halted
+ok XUSB mbox CMD at IRQ
+ok XUSB mbox DATA_OUT ACK
+ok XUSB mbox SPI 40 IRQ count
+ok XUSB mbox CMD cleared by handler
+ok XUSB mbox OWNER
+ok xHCI USBSTS running
+ok XUSB host IMAN0 at IRQ
+ok XUSB host USBSTS at IRQ
+ok XUSB host SPI 39 IRQ count
+ok XUSB host IMAN0 cleared by handler
+ok last INTID was XUSB host SPI 39
+ok total IRQ count
+ok XUSB device EP_STCHG latch
+ok XUSB device EP_STCHG W1C
+ok completion marker
+nx_ccplex_xusb_irq: all passed

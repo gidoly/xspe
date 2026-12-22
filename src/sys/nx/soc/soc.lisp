@@ -373,7 +373,8 @@
   (spi-attach (tspi-bus *spi4*) 0 +lsm6ds3h+)
   (tuart-reset *uarta*) (tuart-reset *uartb*) (tuart-reset *uartc*) (tuart-reset *uartd*) (tuart-reset *uarte*)
   (tapb-reset *apbdma*)
-  (setq *soc-dma-lines* 0 *soc-host1x-irq* 0 *soc-usb1-irq* 0 *soc-vic-irq* 0 *soc-mc-line* 0 *soc-emc-line* 0)
+  (setq *soc-dma-lines* 0 *soc-host1x-irq* 0 *soc-usb1-irq* 0 *soc-vic-irq* 0
+        *soc-xusb-host-irq* 0 *soc-xusb-mbox-irq* 0 *soc-mc-line* 0 *soc-emc-line* 0)
   (serial-console-clear *cona*) (serial-console-clear *conb*) (serial-console-clear *conc*)
   (serial-console-clear *cone*)
   (bt-attach *bt* +bcm4356a3+)
@@ -515,6 +516,12 @@
 
 (declaim (type u8 *soc-vic-irq*))
 (defparameter *soc-vic-irq* 0)
+
+;; T210 XUSB host controller (SPI 39 = GIC INTID 71, LIC bank 1 bit 7) and
+;; XUSB mailbox (SPI 40 = GIC INTID 72, LIC bank 1 bit 8) ([LINUXXHCITEGRA] tegra210.dtsi; UNVERIFIED live boot)
+(declaim (type u8 *soc-xusb-host-irq* *soc-xusb-mbox-irq*))
+(defparameter *soc-xusb-host-irq* 0)
+(defparameter *soc-xusb-mbox-irq* 0)
 
 (defmacro soc-line (bit spi level)
   `(let ((l (if (/= 0 ,level) 1 0)))
@@ -736,6 +743,27 @@
       (gic-spi *gic* (+ 32 72) l)))
   nil)
 
+(defun xusb-sync-irq ()
+  "reflect XUSB host xHCI (SPI 39 = INTID 71, LIC bank 1 bit 7) and ARU mailbox (SPI 40 = INTID 72, LIC bank 1 bit 8) (UNVERIFIED live boot)"
+  (let* ((xhci (dev.soc.tegra::txusb-xhci *xusb*))
+         (hcfg (dev.soc.tegra::txusb-hcfg *xusb*))
+         (cmd (dev-reg xhci #x20))
+         (sts (dev-reg xhci #x24))
+         (iman (dev-reg xhci #x820))
+         (h (if (or (= (logand iman 3) 3)
+                    (and (logbitp 2 cmd) (/= (logand sts #x1C) 0)))
+                1 0))
+         (m (if (logbitp 29 (dev-reg hcfg #xE4)) 1 0)))
+    (unless (= h *soc-xusb-host-irq*)
+      (setq *soc-xusb-host-irq* h)
+      (lic-set-irq 39 h)
+      (gic-spi *gic* (+ 32 39) h))
+    (unless (= m *soc-xusb-mbox-irq*)
+      (setq *soc-xusb-mbox-irq* m)
+      (lic-set-irq 40 m)
+      (gic-spi *gic* (+ 32 40) m)))
+  nil)
+
 (defun host1x-cdma-kick ()
   "drain Host1x channel 0 CDMA pushbuffer words from DRAM between DMAGET and DMAPUT (UNVERIFIED live boot)"
   (let ((ctrl (dev-reg *host1x* +host1x-ch0-dmactrl+)))
@@ -786,6 +814,7 @@
   (host1x-sync-irq)
   (usb1-sync-irq)
   (vic-sync-irq)
+  (xusb-sync-irq)
   (soc-dma-lines)
   (soc-sync-tmr-irqs)
   (soctherm-sync-irq)
@@ -2408,7 +2437,9 @@
           ((and (>= w #x7001E000) (< w #x7001F000)) (temc-write *emc0* (logand w #xFFF) v mask))
           ((and (>= w #x7001F000) (< w #x70020000)) (temc-write *emc1* (logand w #xFFF) v mask))
           ((and (>= w #x700B0000) (< w #x700B0800)) (soc-sdmmc-write w v mask))
-          ((soc-xusb-block-p w) (txusb-write *xusb* (soc-xusb-block w) (soc-xusb-offset w) v mask))
+          ((soc-xusb-block-p w)
+           (txusb-write *xusb* (soc-xusb-block w) (soc-xusb-offset w) v mask)
+           (xusb-sync-irq))
           ((and (>= w #x702C0000) (< w #x70300000)) (ape-write32 w v mask))
           ((and (>= w #x70110000) (< w #x70110400)) (tdfll-write *dfll* (logand w #x3FF) v mask *soc-us*))
           ((and (>= w #x7D000000) (< w #x7D004000)) (usb1-write (logand w #x3FFF) v mask))
