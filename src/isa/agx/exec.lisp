@@ -59,7 +59,7 @@
          (type (unsigned-byte 32) *agx-refusal* *agx-refusals* *agx-steps*
                *agx-call-depth* *agx-trapped* *agx-doorbell* *agx-doorbell-count*
                *agx-skip-doorbell* *agx-no-varyings*)
-         (type (unsigned-byte 64) *agx-refusal-arg*))
+         (type (unsigned-byte 64) *agx-refusal-arg* *agx-pc* *agx-next*))
 (defvar *agx-uniforms* (make-array 512 :element-type '(unsigned-byte 16) :initial-element 0))
 (defvar *agx-lanes* (let ((v (make-array 32))) (dotimes (i 32 v) (setf (aref v i) (make-agx)))))
 (defvar *agx-local-mem* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -75,6 +75,8 @@
 (defvar *agx-cf* (make-array 768 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *agx-refusal* 0)
 (defvar *agx-refusal-arg* 0)
+(defvar *agx-pc* 0)
+(defvar *agx-next* 0)
 (defvar *agx-refusals* 0)
 (defvar *agx-steps* 0)
 (defvar *agx-call-depth* 0)
@@ -1477,27 +1479,111 @@
           (ash (the (unsigned-byte 128) (agx-vm-read32u (wrap 64 (+ pc 8)))) 64)
           (ash (the (unsigned-byte 128) (agx-vm-read32u (wrap 64 (+ pc 12)))) 96)))
 
-(defmacro agx-dispatch (index w next)
-  "run instruction INDEX of word W on the group: the next pc (NEXT unless a jump or stop says otherwise). The
-   bodies read the word as W and the instruction's address as PC, the caller's variables"
-  `(let ((next ,next))
-     (declare (type (unsigned-byte 64) next))
-     (case ,index
-       ,@(loop for s in (agx-insn-list) for i from 0
-               for es = (agx-exec-spec s)
-               when es
-                 collect (destructuring-bind (kind body) (rest (agx-sem (first es)))
-                           (let ((b (agx-sem-expand `(progn ,@body) es w)))
-                             `(,i ,(ecase kind
-                                     (:once b)
-                                     (:lane `(dotimes (l +agx-simd+)
-                                               (let ((cpu (aref *agx-lanes* l)))
-                                                 (when (and (= (agx-live cpu) 1) (= (agx-exec cpu) 1)) ,b))))
-                                     (:live `(dotimes (l +agx-simd+)
-                                               (let ((cpu (aref *agx-lanes* l)))
-                                                 (when (= (agx-live cpu) 1) ,b)))))))))
-       (t (agx-refuse +agx-refuse-insn+ ,index) (setq next 0)))
-     next))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun agx-mask-val-bitstring (mask val)
+    "Format a 128-bit MSB-first CORE:PARSE-ENCODING bitstring from MASK and VAL."
+    (with-output-to-string (s)
+      (loop for bit from 127 downto 0
+            do (write-char (if (logbitp bit mask) (if (logbitp bit val) #\1 #\0) #\.) s))))
+
+  (defun agx-definsn-entries ()
+    "Return ((base-idx sym name mask val spec) ...) for all AGX DEFINSN entries:
+     indices 0..N-1 match (AGX-INSN-LIST) (long form when a short mask differs),
+     followed by -SHORT variants for instructions whose short form omits high fixed bits."
+    (let ((primary nil) (shorts nil))
+      (loop for spec in (agx-insn-list)
+            for idx from 0
+            for name = (first spec)
+            for lengths = (agx-prop spec :lengths)
+            for lb = (agx-prop spec :length-bit)
+            for exact = (agx-prop spec :exact)
+            for mask = (car exact)
+            for val = (cdr exact)
+            do (if (and (cdr lengths) (>= lb 0))
+                   (let* ((short (* 8 (first lengths)))
+                          (low-mask (1- (ash 1 short)))
+                          (hi-mask (logand mask (lognot low-mask)))
+                          (hi-val (logand val (lognot low-mask))))
+                     (if (/= hi-mask 0)
+                         (progn
+                           (push (list idx (intern (string-upcase name) :isa.agx) name
+                                       (logior mask (ash 1 lb)) (logior val (ash 1 lb)) spec)
+                                 primary)
+                           (when (= hi-val 0)
+                             (push (list idx (intern (format nil "~A-SHORT" (string-upcase name)) :isa.agx)
+                                         name
+                                         (logior (logand mask low-mask) (ash 1 lb))
+                                         (logand val low-mask)
+                                         spec)
+                                   shorts)))
+                         (push (list idx (intern (string-upcase name) :isa.agx) name mask val spec)
+                               primary)))
+                   (push (list idx (intern (string-upcase name) :isa.agx) name mask val spec)
+                         primary)))
+      (nconc (nreverse primary) (nreverse shorts))))
+
+  (defun agx-definsn-body (base-idx spec)
+    "Semantics body for AGX DEFINSN entry of SPEC (operates on INSN, *AGX-PC*, *AGX-NEXT*)."
+    (let ((es (agx-exec-spec spec)))
+      (if (null es)
+          `((agx-refuse +agx-refuse-insn+ ,base-idx)
+            (setq *agx-next* 0)
+            0)
+          (destructuring-bind (kind body) (rest (agx-sem (first es)))
+            (let ((b (agx-sem-expand `(progn ,@body) es 'insn)))
+              (ecase kind
+                (:once
+                 `((let ((pc *agx-pc*) (next *agx-next*))
+                     (declare (type (unsigned-byte 64) pc next) (ignorable pc next))
+                     ,b
+                     (setq *agx-next* next)
+                     next)))
+                (:lane
+                 `((dotimes (l +agx-simd+)
+                     (let ((cpu (aref *agx-lanes* l)))
+                       (when (and (= (agx-live cpu) 1) (= (agx-exec cpu) 1)) ,b)))
+                   *agx-next*))
+                (:live
+                 `((dotimes (l +agx-simd+)
+                     (let ((cpu (aref *agx-lanes* l)))
+                       (when (= (agx-live cpu) 1) ,b)))
+                   *agx-next*)))))))))
+
+(defmacro define-agx-definsns ()
+  `(progn
+     ,@(loop for (base-idx sym name mask val spec) in (agx-definsn-entries)
+             for enc = (agx-mask-val-bitstring mask val)
+             for disp = (or (agx-prop spec :display) name)
+             collect `(definsn agx ,sym ,enc
+                        (:asm ,disp)
+                        (:doc ,name)
+                        ,@(agx-definsn-body base-idx spec)))))
+
+(define-agx-definsns)
+
+(defun agx-illegal (cpu insn)
+  (declare (type agx cpu) (type (unsigned-byte 128) insn) (ignore cpu insn))
+  (agx-refuse +agx-refuse-illegal+ *agx-pc*)
+  (setq *agx-next* 0)
+  0)
+
+(define-decoder agx-decode agx)
+(define-executor agx-execute agx :illegal agx-illegal)
+(define-index-executor agx-execute-index agx :illegal agx-illegal)
+
+(defmacro define-agx-base-index-fn ()
+  (let ((entries (agx-definsn-entries)))
+    `(defun agx-decode-base-index (raw)
+       "Map a CORE:DEFINSN AGX-DECODE index to its base DEFAGX-INSN index (0..N-1), or -1."
+       (declare (type (signed-byte 32) raw))
+       (case raw
+         ,@(loop for (base-idx) in entries
+                 for raw-idx from 0
+                 when (/= raw-idx base-idx)
+                   collect `(,raw-idx ,base-idx))
+         (otherwise raw)))))
+
+(define-agx-base-index-fn)
 
 (defun agx-run-simdgroup (pc limit)
   "run the group's live threads (*AGX-LANES*) from PC until stop, a refusal or LIMIT instructions: 0 when they
@@ -1509,10 +1595,17 @@
     (loop while (and (= done 0) (/= pc 0) (= *agx-refusal* 0))
           do (if (>= steps limit)
                  (progn (agx-refuse +agx-refuse-steps+ pc) (setq done 1))
-                 (let* ((w (agx-fetch pc)) (i (agx-decode-index w)))
+                 (let* ((w (agx-fetch pc))
+                        (raw (agx-decode w)))
+                   (declare (type (unsigned-byte 128) w) (type (signed-byte 32) raw))
                    (incf steps)
-                   (if (< i 0)
+                   (if (< raw 0)
                        (progn (agx-refuse +agx-refuse-illegal+ pc) (setq done 1))
-                       (setq pc (agx-dispatch i w (wrap 64 (+ pc (agx-insn-length i w)))))))))
+                       (let ((bi (agx-decode-base-index raw)))
+                         (declare (type (signed-byte 32) bi))
+                         (setq *agx-pc* pc
+                               *agx-next* (wrap 64 (+ pc (agx-insn-length bi w))))
+                         (agx-execute-index (aref *agx-lanes* 0) raw w)
+                         (setq pc *agx-next*))))))
     (setq *agx-steps* (wrap 32 (+ *agx-steps* steps)))
     *agx-refusal*))

@@ -513,6 +513,13 @@
 (chk "coverage/missing" (length (agx-insns-not-described)) 0)
 (chk "coverage/total"   (agx-insn-count) 136)
 
+;; core:definsn decoder sanity (stop, wait, illegal #xFFFFFFFF) without changing *ok* count
+(let ((i-stop (agx-decode (agx-word "stop")))
+      (i-wait (agx-decode (agx-word "wait")))
+      (i-ill  (agx-decode #xFFFFFFFF)))
+  (unless (and (>= i-stop 0) (>= i-wait 0) (/= i-stop i-wait) (= i-ill -1))
+    (error "agx_sem: core:definsn agx-decode sanity failed (~D ~D ~D)" i-stop i-wait i-ill)))
+
 (format t "agx_sem: ~D passed, ~D failed (coverage ~D/~D)~%"
         *ok* *fail* (- (agx-insn-count) (length (agx-insns-not-described))) (agx-insn-count))
 (unless (= *fail* 0) (error "agx_sem had ~D failures" *fail*))

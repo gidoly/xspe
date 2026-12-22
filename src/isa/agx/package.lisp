@@ -17,6 +17,7 @@
     #:agx-ioctl-number #:agx-kmd-constant #:*agx-ioctls*
     ;; the shader as a guest (exec.lisp)
     #:agx #:make-agx #:agx-r #:+agx-simd+ #:*agx-uniforms* #:agx-run-simdgroup
+    #:agx-decode #:agx-execute #:agx-execute-index
     #:agx-sem-names #:agx-insns-not-described
     ;; the device as a guest (dev.lisp, cdm.lisp)
     #:agx-dev-ioctl #:agx-dev-reset #:agx-vm-read32 #:agx-vm-write32 #:agx-cdm-run
