@@ -1,0 +1,8 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok FPCR mask and rounding modes (FADD/FMUL/FDIV/FSQRT/FCVT)
+ok FPSR sticky cumulative flags (IOC/DZC/OFC/UFC/IXC) and clear
+ok FPCR.DN default NaN and FPCR.FZ input/output flush-to-zero
+ok EL0t MRS/MSR FPCR/FPSR allowed with FPEN=3, zero faults, unmapped == 0
+nx_ccplex_fpcr_fpsr_ieee754: all passed
+[exit 0]
