@@ -67,6 +67,7 @@
 (defhost host-dx12p-root-signature () u64 #x1003)
 
 (defhost host-dx12p-debug-errors () s32 0)
+(defhost host-dx12p-guard-drops () u32 0)
 (defhost host-dx12-is-uma () u32 0)
 (defhost host-dx12-is-cc-uma () u32 0)
 (defhost host-dx12p-poll () s32 0)
@@ -298,6 +299,18 @@
 (defhost host-dx12p-frame-begin () u64
   (dx12p-trace "frame-begin")
   #x9001)
+
+(defhost host-dx12p-frame-prepare ((image u32)) s32
+  (dx12p-trace "frame-prepare" image)
+  0)
+
+(defhost host-dx12p-frame-submit ((image u32)) s32
+  (dx12p-trace "frame-submit" image)
+  0)
+
+(defhost host-dx12p-frame-present () s32
+  (dx12p-trace "frame-present")
+  0)
 
 (defhost host-dx12p-frame-end ((image u32)) s32
   (dx12p-trace "frame-end" image)

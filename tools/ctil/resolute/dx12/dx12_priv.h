@@ -49,6 +49,7 @@ void CTIL_N(dx12_cmd_lock)(void);
 void CTIL_N(dx12_cmd_unlock)(void);
 void CTIL_N(dx12_cmd_state_reset)(uint64_t cmd_list);
 void CTIL_N(dx12_guard_drops_reset)(void);
+uint32_t CTIL_N(dx12_guard_drops_count)(void);
 void CTIL_N(dx12_guard_drops_report)(void);
 void CTIL_N(dx12p_flush_barriers_for_cmd)(ID3D12GraphicsCommandList *cl);
 

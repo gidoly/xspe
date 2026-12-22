@@ -438,12 +438,23 @@
 
 (defun present-frame-end (p image)
   (declare (type present p) (type u32 image))
-  (let ((rc (maybe-prof-phase 2 (maybe-prof-finish-rc 1 (host-dx12p-frame-end image)))))
+  (let ((rc (maybe-prof-phase 2
+              (maybe-prof-finish-rc 1
+                (let ((prc (host-dx12p-frame-prepare image)))
+                  (declare (type s32 prc))
+                  (if (/= prc 0)
+                      prc
+                      (progn
+                        (present-cmd-lock)
+                        (let ((src (host-dx12p-frame-submit image)))
+                          (declare (type s32 src))
+                          (setf (pr-frames p) (wrap 32 (+ (pr-frames p) 1)))
+                          (present-end-cmd p)
+                          (present-cmd-unlock)
+                          (if (/= src 0)
+                              src
+                              (host-dx12p-frame-present))))))))))
     (declare (type s32 rc))
-    (present-cmd-lock)
-    (setf (pr-frames p) (wrap 32 (+ (pr-frames p) 1)))
-    (present-end-cmd p)
-    (present-cmd-unlock)
     (maybe-prof-present 0)
     rc))
 

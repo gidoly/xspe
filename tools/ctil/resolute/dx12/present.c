@@ -232,6 +232,15 @@ static struct {
 	int allow_tearing;
 	HANDLE sc_waitable;
 	int sc_attached;
+	uint32_t sc_bb;
+	int sc_bb_valid;
+	/* Split frame_end (prepare / submit / present) state */
+	int pending_present_mode;
+	D3D12_PLACED_SUBRESOURCE_FOOTPRINT dump_fp;
+	UINT64 dump_total_bytes;
+	uint32_t dump_image;
+	uint32_t dump_slot;
+	uint64_t dump_fence_val;
 } P;
 
 static int is_depth_format(DXGI_FORMAT fmt)
@@ -1392,6 +1401,11 @@ const char *CTIL_N(host_dx12p_adapter_name)(void) { return P.adapter_name[0] ? P
 int32_t CTIL_N(host_dx12p_debug_errors)(void)
 {
 	return CTIL_N(dx12_total_debug_errors)();
+}
+
+uint32_t CTIL_N(host_dx12p_guard_drops)(void)
+{
+	return CTIL_N(dx12_guard_drops_count)();
 }
 
 int32_t CTIL_N(host_dx12p_poll)(void)
@@ -2693,54 +2707,20 @@ static void dump_frame(void)
 	CTIL_N(host_dx12p_dump)(path);
 }
 
-int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
+int32_t CTIL_N(host_dx12p_frame_prepare)(uint32_t image)
 {
-	struct dx12p_target *src =
-		(image >= 1u && image <= P.nimg && P.img[image - 1u].res && !P.img[image - 1u].is_depth)
-			? &P.img[image - 1u]
-			: NULL;
-	D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp;
-	UINT num_rows = 0;
-	UINT64 row_bytes = 0, total_bytes = 0;
-	D3D12_RESOURCE_STATES prev_state = D3D12_RESOURCE_STATE_COMMON;
-	ID3D12CommandList *lists[1];
-	uint64_t val;
-	uint32_t s;
-	HRESULT hr;
-
 	if (!P.open)
 		return -1;
-	if (!P.window && !src) {
-		const char *dump_dir = CTIL_N(setting)("PRESENT_DUMP");
-		if (!(dump_dir && dump_dir[0])) {
-			CTIL_N(dx12_cmd_lock)();
-			if (!P.recording && !P.wb_pending) {
-				s = P.slot;
-				if (P.slot_fence_val[s] > 0 && P.fence &&
-				    ID3D12Fence_GetCompletedValue(P.fence) >= P.slot_fence_val[s]) {
-					P.slot_fence_val[s] = 0;
-					drain_retire(s);
-				}
-				P.slot = (s + 1u) % DX12P_IN_FLIGHT;
-				P.last_shown_img = image;
-				P.read_stale = 0;
-				P.frames++;
-				CTIL_N(dx12_cmd_unlock)();
-				return 0;
-			}
-			CTIL_N(dx12_cmd_unlock)();
-		}
-	}
-
 #if DX12P_WINDOW
 	if (P.window && P.swapchain) {
+		struct dx12p_target *src =
+			(image >= 1u && image <= P.nimg && P.img[image - 1u].res && !P.img[image - 1u].is_depth)
+				? &P.img[image - 1u]
+				: NULL;
 		uint32_t pix = CTIL_N(win).pixels[0];
 		uint32_t pw = pix & 0xFFFFu, ph = pix >> 16;
 		DXGI_FORMAT want_fmt = src ? compatible_swapchain_format(src->fmt) : P.sc_fmt;
 		uint32_t bb;
-		UINT sync_int = 1u, pflags = 0u;
-		uint32_t want_p = CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][0];
-		BOOL fs_now = FALSE;
 
 		if (want_fmt == DXGI_FORMAT_UNKNOWN)
 			want_fmt = P.sc_fmt;
@@ -2769,8 +2749,71 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 			wait_fence_value(P.sc_buf_fence[bb]);
 			P.sc_buf_fence[bb] = 0;
 		}
+		P.sc_bb = bb;
+		P.sc_bb_valid = 1;
+	}
+#else
+	(void)image;
+#endif
+	return 0;
+}
+
+int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
+{
+	struct dx12p_target *src =
+		(image >= 1u && image <= P.nimg && P.img[image - 1u].res && !P.img[image - 1u].is_depth)
+			? &P.img[image - 1u]
+			: NULL;
+	D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp;
+	UINT num_rows = 0;
+	UINT64 row_bytes = 0, total_bytes = 0;
+	D3D12_RESOURCE_STATES prev_state = D3D12_RESOURCE_STATE_COMMON;
+	ID3D12CommandList *lists[1];
+	uint64_t val;
+	uint32_t s;
+	HRESULT hr;
+
+	if (!P.open)
+		return -1;
+	if (!P.window && !src) {
+		const char *dump_dir = CTIL_N(setting)("PRESENT_DUMP");
+		if (!(dump_dir && dump_dir[0])) {
+			CTIL_N(dx12_cmd_lock)();
+			P.pending_present_mode = 0;
+			if (!P.recording && !P.wb_pending) {
+				s = P.slot;
+				if (P.slot_fence_val[s] > 0 && P.fence &&
+				    ID3D12Fence_GetCompletedValue(P.fence) >= P.slot_fence_val[s]) {
+					P.slot_fence_val[s] = 0;
+					drain_retire(s);
+				}
+				P.slot = (s + 1u) % DX12P_IN_FLIGHT;
+				P.last_shown_img = image;
+				P.read_stale = 0;
+				P.frames++;
+				CTIL_N(dx12_cmd_unlock)();
+				return 0;
+			}
+			CTIL_N(dx12_cmd_unlock)();
+		}
+	}
+
+#if DX12P_WINDOW
+	if (P.window && P.swapchain) {
+		uint32_t bb;
 
 		CTIL_N(dx12_cmd_lock)();
+		P.pending_present_mode = 0;
+		if (P.sc_bb_valid) {
+			bb = P.sc_bb;
+			P.sc_bb_valid = 0;
+		} else {
+			bb = IDXGISwapChain3_GetCurrentBackBufferIndex(P.swapchain);
+		}
+		if (bb >= DX12P_SWAPCHAIN_BUFFERS || !P.sc_buf[bb]) {
+			CTIL_N(dx12_cmd_unlock)();
+			return -1;
+		}
 		if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
 			CTIL_N(dx12_cmd_unlock)();
 			return -1;
@@ -2864,37 +2907,8 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 			P.wb_fence_val = val;
 		P.sc_buf_fence[bb] = val;
 		P.slot = (s + 1u) % DX12P_IN_FLIGHT;
+		P.pending_present_mode = 1;
 		CTIL_N(dx12_cmd_unlock)();
-
-		if (HOSTISA_DX12_TEARING != HC_DX12_TEARING_VSYNC) {
-			if (want_p == CTIL_WIN_IMMEDIATE) {
-				sync_int = 0u;
-				if (P.allow_tearing) {
-					if (FAILED(IDXGISwapChain3_GetFullscreenState(P.swapchain, &fs_now, NULL)) ||
-					    !fs_now)
-						pflags = DXGI_PRESENT_ALLOW_TEARING;
-				}
-			} else if (want_p == CTIL_WIN_MAILBOX) {
-				sync_int = 0u;
-			}
-		}
-		hr = IDXGISwapChain3_Present(P.swapchain, sync_int, pflags);
-		if (FAILED(hr) && pflags != 0u)
-			hr = IDXGISwapChain3_Present(P.swapchain, sync_int, 0u);
-		if (FAILED(hr)) {
-			fprintf(stderr, CTIL_NAME ": IDXGISwapChain3::Present failed (HRESULT 0x%08lX)\n",
-				(unsigned long)hr);
-			return -1;
-		}
-		if (P.sc_attached) {
-			UINT pc = 0;
-			if (SUCCEEDED(IDXGISwapChain3_GetLastPresentCount(P.swapchain, &pc)))
-				CTIL_N(win_dxgi_presented)(0, pc);
-		}
-		CTIL_N(frame_shown)();
-		P.frames++;
-		if (CTIL_N(dx12_poll_debug_messages)("frame_end") > 0)
-			return -1;
 		return 0;
 	}
 #endif
@@ -2904,6 +2918,7 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 		int need_dump = (dump_dir && dump_dir[0]);
 		if (!need_dump) {
 			CTIL_N(dx12_cmd_lock)();
+			P.pending_present_mode = 0;
 			if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
 				CTIL_N(dx12_cmd_unlock)();
 				return -1;
@@ -2934,14 +2949,14 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 			P.last_shown_img = image;
 			P.read_stale = (src != NULL);
 			P.frames++;
+			P.pending_present_mode = 3;
 			CTIL_N(dx12_cmd_unlock)();
-			if (CTIL_N(dx12_poll_debug_messages)("frame_end") > 0)
-				return -1;
 			return 0;
 		}
 	}
 
 	CTIL_N(dx12_cmd_lock)();
+	P.pending_present_mode = 0;
 	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
 		CTIL_N(dx12_cmd_unlock)();
 		return -1;
@@ -2992,22 +3007,119 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 	if (P.wb_pending && P.wb_fence_val == 0)
 		P.wb_fence_val = val;
 	P.slot = (s + 1u) % DX12P_IN_FLIGHT;
+	P.dump_fp = fp;
+	P.dump_total_bytes = total_bytes;
+	P.dump_image = image;
+	P.dump_slot = s;
+	P.dump_fence_val = val;
+	P.pending_present_mode = 2;
+	CTIL_N(dx12_cmd_unlock)();
+	return 0;
+}
+
+int32_t CTIL_N(host_dx12p_frame_present)(void)
+{
+	int mode;
+	D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp;
+	UINT64 total_bytes;
+	uint32_t image, s;
+	uint64_t val;
+
+	if (!P.open)
+		return -1;
+	CTIL_N(dx12_cmd_lock)();
+	mode = P.pending_present_mode;
+	P.pending_present_mode = 0;
+	fp = P.dump_fp;
+	total_bytes = P.dump_total_bytes;
+	image = P.dump_image;
+	s = P.dump_slot;
+	val = P.dump_fence_val;
 	CTIL_N(dx12_cmd_unlock)();
 
-	wait_fence_value(val);
-	P.slot_fence_val[s] = 0;
-	drain_retire(s);
-	finish_pending_wb();
+	if (mode == 0)
+		return 0;
+#if DX12P_WINDOW
+	if (mode == 1) {
+		if (P.window && P.swapchain) {
+			UINT sync_int = 1u, pflags = 0u;
+			uint32_t want_p = CTIL_N(win).want[CTIL_WIN_WANT_PRESENT][0];
+			BOOL fs_now = FALSE;
+			HRESULT hr;
 
-	copy_read_buf_to_host(src, &fp, total_bytes);
-	P.last_shown_img = image;
-	P.read_stale = 0;
+			if (HOSTISA_DX12_TEARING != HC_DX12_TEARING_VSYNC) {
+				if (want_p == CTIL_WIN_IMMEDIATE) {
+					sync_int = 0u;
+					if (P.allow_tearing) {
+						if (FAILED(IDXGISwapChain3_GetFullscreenState(P.swapchain, &fs_now,
+											      NULL)) ||
+						    !fs_now)
+							pflags = DXGI_PRESENT_ALLOW_TEARING;
+					}
+				} else if (want_p == CTIL_WIN_MAILBOX) {
+					sync_int = 0u;
+				}
+			}
+			hr = IDXGISwapChain3_Present(P.swapchain, sync_int, pflags);
+			if (FAILED(hr) && pflags != 0u)
+				hr = IDXGISwapChain3_Present(P.swapchain, sync_int, 0u);
+			if (FAILED(hr)) {
+				fprintf(stderr, CTIL_NAME ": IDXGISwapChain3::Present failed (HRESULT 0x%08lX)\n",
+					(unsigned long)hr);
+				return -1;
+			}
+			if (P.sc_attached) {
+				UINT pc = 0;
+				if (SUCCEEDED(IDXGISwapChain3_GetLastPresentCount(P.swapchain, &pc)))
+					CTIL_N(win_dxgi_presented)(0, pc);
+			}
+			CTIL_N(frame_shown)();
+			P.frames++;
+			if (CTIL_N(dx12_poll_debug_messages)("frame_end") > 0)
+				return -1;
+		}
+		return 0;
+	}
+#endif
+	if (mode == 2) {
+		struct dx12p_target *src =
+			(image >= 1u && image <= P.nimg && P.img[image - 1u].res && !P.img[image - 1u].is_depth)
+				? &P.img[image - 1u]
+				: NULL;
+		wait_fence_value(val);
+		CTIL_N(dx12_cmd_lock)();
+		P.slot_fence_val[s] = 0;
+		drain_retire(s);
+		finish_pending_wb();
+		CTIL_N(dx12_cmd_unlock)();
 
-	P.frames++;
-	dump_frame();
-	if (CTIL_N(dx12_poll_debug_messages)("frame_end") > 0)
-		return -1;
+		copy_read_buf_to_host(src, &fp, total_bytes);
+		P.last_shown_img = image;
+		P.read_stale = 0;
+
+		P.frames++;
+		dump_frame();
+		if (CTIL_N(dx12_poll_debug_messages)("frame_end") > 0)
+			return -1;
+		return 0;
+	}
+	if (mode == 3) {
+		if (CTIL_N(dx12_poll_debug_messages)("frame_end") > 0)
+			return -1;
+		return 0;
+	}
 	return 0;
+}
+
+int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
+{
+	int32_t rc = CTIL_N(host_dx12p_frame_prepare)(image);
+	if (rc != 0)
+		return rc;
+	rc = CTIL_N(host_dx12p_frame_submit)(image);
+	if (rc != 0)
+		return rc;
+	return CTIL_N(host_dx12p_frame_present)();
 }
 
 void CTIL_N(host_dx12p_wait)(void)

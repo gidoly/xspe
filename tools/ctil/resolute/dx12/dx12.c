@@ -769,6 +769,15 @@ void CTIL_N(dx12_guard_drops_reset)(void)
 	CTIL_N(dx12_cmd_unlock)();
 }
 
+uint32_t CTIL_N(dx12_guard_drops_count)(void)
+{
+	uint64_t drops;
+	CTIL_N(dx12_cmd_lock)();
+	drops = g_dx12_guard_drops;
+	CTIL_N(dx12_cmd_unlock)();
+	return drops > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)drops;
+}
+
 void CTIL_N(dx12_guard_drops_report)(void)
 {
 	uint64_t drops;

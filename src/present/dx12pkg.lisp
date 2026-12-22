@@ -146,7 +146,7 @@
     ;; host_dx12p_* device layer (dx12hosts.lisp)
     #:host-dx12p-open #:host-dx12p-close
     #:host-dx12p-device #:host-dx12p-root-signature
-    #:host-dx12p-debug-errors #:host-dx12p-poll
+    #:host-dx12p-debug-errors #:host-dx12p-guard-drops #:host-dx12p-poll
     #:host-dx12p-title #:host-dx12p-title-fact #:host-dx12p-video-mode
     #:host-dx12p-surface-size #:host-dx12p-show-rect
     #:host-dx12p-image #:host-dx12p-image-shared #:host-dx12p-image-export-handle
@@ -160,7 +160,8 @@
     #:host-dx12p-upload-buffer #:host-dx12p-upload-gpu-va #:host-dx12p-upload-size
     #:host-dx12p-in-flight
     #:host-dx12p-put8 #:host-dx12p-put16 #:host-dx12p-put32 #:host-dx12p-put-wmem #:host-dx12p-zero #:host-dx12p-get
-    #:host-dx12p-frame-begin #:host-dx12p-frame-end
+    #:host-dx12p-frame-begin #:host-dx12p-frame-prepare #:host-dx12p-frame-submit
+    #:host-dx12p-frame-present #:host-dx12p-frame-end
     #:host-dx12p-wait #:host-dx12p-flush #:host-dx12p-read-image-rect
     #:host-dx12p-pixel #:host-dx12p-dump
     ;; run-layer title compatibility aliases

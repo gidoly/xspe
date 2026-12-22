@@ -5,9 +5,14 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #ifdef _WIN32
+#ifndef COBJMACROS
+#define COBJMACROS
+#endif
 #include <windows.h>
+#include <d3dcommon.h>
 #endif
 
 #include "dx12.h"
@@ -37,6 +42,107 @@ static DWORD WINAPI cmd_worker(LPVOID arg)
 	}
 	return 0;
 }
+
+typedef HRESULT(WINAPI *pfn_d3d_compile)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO *, ID3DInclude *, LPCSTR,
+	LPCSTR, UINT, UINT, ID3DBlob **, ID3DBlob **);
+
+static uint64_t make_minimal_pso(uint64_t dev, uint64_t rs)
+{
+	static const char vs_src[] =
+		"float4 main(uint id : SV_VertexID) : SV_Position { return float4(0.0, 0.0, 0.0, 1.0); }\n";
+	static const char ps_src[] = "float4 main() : SV_Target { return float4(1.0, 0.0, 0.0, 1.0); }\n";
+	HMODULE d3dcomp;
+	pfn_d3d_compile compile_fn;
+	ID3DBlob *vs_blob = NULL, *ps_blob = NULL, *err_blob = NULL;
+	Dx12GraphicsPipelineDesc desc;
+	uint64_t pso = 0;
+
+	d3dcomp = LoadLibraryA("d3dcompiler_47.dll");
+	if (!d3dcomp)
+		return 0;
+	compile_fn = (pfn_d3d_compile)(void *)GetProcAddress(d3dcomp, "D3DCompile");
+	if (!compile_fn) {
+		FreeLibrary(d3dcomp);
+		return 0;
+	}
+	if (FAILED(compile_fn(vs_src, sizeof(vs_src) - 1u, "vs.hlsl", NULL, NULL, "main", "vs_5_0", 0u, 0u, &vs_blob,
+			      &err_blob))) {
+		if (err_blob)
+			ID3D10Blob_Release(err_blob);
+		FreeLibrary(d3dcomp);
+		return 0;
+	}
+	if (err_blob) {
+		ID3D10Blob_Release(err_blob);
+		err_blob = NULL;
+	}
+	if (FAILED(compile_fn(ps_src, sizeof(ps_src) - 1u, "ps.hlsl", NULL, NULL, "main", "ps_5_0", 0u, 0u, &ps_blob,
+			      &err_blob))) {
+		if (err_blob)
+			ID3D10Blob_Release(err_blob);
+		ID3D10Blob_Release(vs_blob);
+		FreeLibrary(d3dcomp);
+		return 0;
+	}
+	if (err_blob)
+		ID3D10Blob_Release(err_blob);
+
+	memset(&desc, 0, sizeof desc);
+	desc.root_signature = rs;
+	desc.vs_bytecode = ID3D10Blob_GetBufferPointer(vs_blob);
+	desc.vs_size = (uint64_t)ID3D10Blob_GetBufferSize(vs_blob);
+	desc.ps_bytecode = ID3D10Blob_GetBufferPointer(ps_blob);
+	desc.ps_size = (uint64_t)ID3D10Blob_GetBufferSize(ps_blob);
+	desc.primitive_topology_type = 3u; /* D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE */
+	desc.num_render_targets = 1u;
+	desc.rtv_formats[0] = DX12_FORMAT_R8G8B8A8_UNORM;
+	desc.sample_count = 1u;
+	pso = CTIL_N(host_dx12_create_graphics_pipeline_state)(dev, (uint64_t)(uintptr_t)&desc);
+
+	ID3D10Blob_Release(ps_blob);
+	ID3D10Blob_Release(vs_blob);
+	FreeLibrary(d3dcomp);
+	return pso;
+}
+
+struct locked_ctx {
+	uint64_t pr_cmd;
+	uint64_t rs;
+	uint64_t pso;
+	uint64_t rtv;
+	uint64_t va;
+	uint32_t img;
+	volatile LONG stop;
+	volatile LONG draws;
+};
+
+static DWORD WINAPI locked_draw_worker(LPVOID arg)
+{
+	struct locked_ctx *ctx = (struct locked_ctx *)arg;
+	Dx12Viewport vp = { 0.0f, 0.0f, 64.0f, 64.0f, 0.0f, 1.0f };
+	Dx12Rect sc = { 0, 0, 64, 64 };
+
+	while (!InterlockedCompareExchange(&ctx->stop, 0, 0)) {
+		CTIL_N(host_dx12_cmd_lock)();
+		if (ctx->pr_cmd == 0u)
+			ctx->pr_cmd = CTIL_N(host_dx12p_frame_begin)();
+		if (ctx->pr_cmd != 0u) {
+			CTIL_N(host_dx12p_image_use)(ctx->img, 0u);
+			CTIL_N(host_dx12_cmd_om_set_render_targets)(ctx->pr_cmd, 1u, (uint64_t)(uintptr_t)&ctx->rtv,
+								    0u, 0u);
+			CTIL_N(host_dx12_cmd_rs_set_viewports)(ctx->pr_cmd, 1u, (uint64_t)(uintptr_t)&vp);
+			CTIL_N(host_dx12_cmd_rs_set_scissor_rects)(ctx->pr_cmd, 1u, (uint64_t)(uintptr_t)&sc);
+			CTIL_N(host_dx12_cmd_ia_set_primitive_topology)(ctx->pr_cmd, 4u);
+			CTIL_N(host_dx12_cmd_set_graphics_root_signature)(ctx->pr_cmd, ctx->rs);
+			CTIL_N(host_dx12_cmd_set_pipeline_state)(ctx->pr_cmd, ctx->pso);
+			CTIL_N(host_dx12_cmd_set_graphics_root_constant_buffer_view)(ctx->pr_cmd, 0u, ctx->va);
+			CTIL_N(host_dx12_cmd_draw_instanced)(ctx->pr_cmd, 3u, 1u, 0u, 0u);
+			InterlockedIncrement(&ctx->draws);
+		}
+		CTIL_N(host_dx12_cmd_unlock)();
+	}
+	return 0;
+}
 #endif
 
 const struct ctil_state_var CTIL_N(state)[] = { { NULL, NULL, 0 } };
@@ -47,19 +153,21 @@ int64_t CTIL_N(main)(void)
 	printf("SKIP dx12_cmd_root_guard (windows only)\n");
 	return 0;
 #else
-	uint64_t cl, rs, va;
+	uint64_t dev, cl, rs, va, pso, rtv;
 	struct worker_ctx ctx;
+	struct locked_ctx lctx;
 	HANDLE th;
 	int32_t errs;
-	uint32_t f;
+	uint32_t f, img, drops_before, drops_after;
 
 	if (CTIL_N(host_dx12p_open)(64u, 64u, 2u | 16u) < 0) {
 		fprintf(stderr, "FAIL: host_dx12p_open\n");
 		return 1;
 	}
+	dev = CTIL_N(host_dx12p_device)();
 	rs = CTIL_N(host_dx12p_root_signature)();
 	cl = CTIL_N(host_dx12p_frame_begin)();
-	if (!cl || !rs) {
+	if (!dev || !cl || !rs) {
 		fprintf(stderr, "FAIL: frame_begin or root_signature returned 0\n");
 		CTIL_N(host_dx12p_close)();
 		return 1;
@@ -82,7 +190,7 @@ int64_t CTIL_N(main)(void)
 	CTIL_N(host_dx12_cmd_set_graphics_root_constant_buffer_view)(cl, 0u, va);
 	CTIL_N(host_dx12_cmd_draw_instanced)(cl, 3u, 1u, 0u, 0u);
 
-	/* 3) Concurrent frame_begin/frame_end vs graphics root CBV/draw calls. */
+	/* 3) Concurrent frame_begin/frame_end vs unlocked graphics root CBV/draw calls. */
 	ctx.cl = cl;
 	ctx.rs = rs;
 	ctx.stop = 0;
@@ -115,13 +223,109 @@ int64_t CTIL_N(main)(void)
 	WaitForSingleObject(th, INFINITE);
 	CloseHandle(th);
 
+	/* 4) Locked draw/submit/present loop respecting pr-cmd semantics: ZERO draws may be dropped. */
+	img = CTIL_N(host_dx12p_image)(64u, 64u, DX12_FORMAT_R8G8B8A8_UNORM);
+	rtv = img ? CTIL_N(host_dx12p_image_view)(img) : 0u;
+	pso = make_minimal_pso(dev, rs);
+	if (!img || !rtv || !pso) {
+		fprintf(stderr, "FAIL: phase 4 setup (img=%u rtv=%llu pso=%llu)\n", img, (unsigned long long)rtv,
+			(unsigned long long)pso);
+		if (pso)
+			CTIL_N(host_dx12_release)(pso);
+		if (img)
+			CTIL_N(host_dx12p_image_free)(img);
+		CTIL_N(host_dx12p_close)();
+		return 1;
+	}
+
+	drops_before = CTIL_N(host_dx12p_guard_drops)();
+	memset(&lctx, 0, sizeof lctx);
+	lctx.rs = rs;
+	lctx.pso = pso;
+	lctx.rtv = rtv;
+	lctx.va = va;
+	lctx.img = img;
+	th = CreateThread(NULL, 0, locked_draw_worker, &lctx, 0, NULL);
+	if (!th) {
+		fprintf(stderr, "FAIL: CreateThread phase 4\n");
+		CTIL_N(host_dx12_release)(pso);
+		CTIL_N(host_dx12p_image_free)(img);
+		CTIL_N(host_dx12p_close)();
+		return 1;
+	}
+	for (f = 0; f < 64u; f++) {
+		int32_t rc;
+		if (CTIL_N(host_dx12p_frame_prepare)(img) != 0) {
+			fprintf(stderr, "FAIL: phase 4 frame_prepare %u\n", f);
+			InterlockedExchange(&lctx.stop, 1);
+			WaitForSingleObject(th, INFINITE);
+			CloseHandle(th);
+			CTIL_N(host_dx12_release)(pso);
+			CTIL_N(host_dx12p_image_free)(img);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		CTIL_N(host_dx12_cmd_lock)();
+		if (lctx.pr_cmd == 0u)
+			lctx.pr_cmd = CTIL_N(host_dx12p_frame_begin)();
+		rc = CTIL_N(host_dx12p_frame_submit)(img);
+		lctx.pr_cmd = 0u;
+		CTIL_N(host_dx12_cmd_unlock)();
+		if (rc != 0 || CTIL_N(host_dx12p_frame_present)() != 0) {
+			fprintf(stderr, "FAIL: phase 4 submit/present %u\n", f);
+			InterlockedExchange(&lctx.stop, 1);
+			WaitForSingleObject(th, INFINITE);
+			CloseHandle(th);
+			CTIL_N(host_dx12_release)(pso);
+			CTIL_N(host_dx12p_image_free)(img);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		Sleep(0);
+	}
+	InterlockedExchange(&lctx.stop, 1);
+	WaitForSingleObject(th, INFINITE);
+	CloseHandle(th);
+
+	/* Finish any command list opened by the worker after the last submit. */
+	CTIL_N(host_dx12_cmd_lock)();
+	if (lctx.pr_cmd != 0u) {
+		int32_t rc = CTIL_N(host_dx12p_frame_submit)(img);
+		lctx.pr_cmd = 0u;
+		CTIL_N(host_dx12_cmd_unlock)();
+		if (rc != 0 || CTIL_N(host_dx12p_frame_present)() != 0) {
+			fprintf(stderr, "FAIL: phase 4 final submit/present\n");
+			CTIL_N(host_dx12_release)(pso);
+			CTIL_N(host_dx12p_image_free)(img);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+	} else {
+		CTIL_N(host_dx12_cmd_unlock)();
+	}
+
+	drops_after = CTIL_N(host_dx12p_guard_drops)();
+	CTIL_N(host_dx12p_wait)();
+	CTIL_N(host_dx12_release)(pso);
+	CTIL_N(host_dx12p_image_free)(img);
+
 	errs = CTIL_N(host_dx12p_debug_errors)();
 	CTIL_N(host_dx12p_close)();
+	if (lctx.draws <= 0) {
+		fprintf(stderr, "FAIL: phase 4 recorded 0 draws\n");
+		return 1;
+	}
+	if (drops_after != drops_before) {
+		fprintf(stderr, "FAIL: phase 4 dropped %u draw/cmd call(s) (before=%u after=%u)\n",
+			drops_after - drops_before, drops_before, drops_after);
+		return 1;
+	}
 	if (errs != 0) {
 		fprintf(stderr, "FAIL: debug_errors=%d\n", (int)errs);
 		return 1;
 	}
-	printf("OK dx12_cmd_root_guard frames=64 errs=%d\n", (int)errs);
+	printf("OK dx12_cmd_root_guard frames=64 locked_draws=%ld drops_phase4=0 errs=%d\n", (long)lctx.draws,
+	       (int)errs);
 	return 0;
 #endif
 }
