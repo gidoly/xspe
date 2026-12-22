@@ -1,0 +1,8 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok Part 1 Virtual IRQ HCR_EL2.IMO+VI -> NS EL1h +0x280 (cleared via HVC #2)
+ok Part 2 Virtual FIQ HCR_EL2.FMO+VF -> NS EL1h +0x300 (cleared via HVC #4)
+ok Part 3 Dual Timer CNTP PPI 30 + CNTV PPI 27 -> NS EL1h +0x280
+ok HVC count, zero unexpected faults, done, unmapped == 0
+nx_ccplex_horizon_virq_vfiq_dual_timer: all passed
+[exit 0]
