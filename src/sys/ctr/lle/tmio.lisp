@@ -977,7 +977,7 @@
        (setf (aref *tmio-cmd* idx) v)
        (tmio-exec-cmd idx v))
       ((= off #x02)
-       (setf (aref *tmio-portsel* idx) v)
+       (setf (aref *tmio-portsel* idx) (logand v #x0003))
        (tmio-refresh-live-stat0 idx)
        (tmio-update-irq idx))
       ((= off #x04) (setf (aref *tmio-arg0* idx) v))
@@ -1028,7 +1028,7 @@
        (setf (aref *tmio-sdio-mask* idx) v)
        (tmio-update-irq idx))
       ((= off #xE0)
-       (setf (aref *tmio-swrst* idx) v)
+       (setf (aref *tmio-swrst* idx) (logand v #x0001))
        (when (= (logand v 1) 0)
          (tmio-cache-flush idx)
          (setf (aref *tmio-data-mode* idx) 0

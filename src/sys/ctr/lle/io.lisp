@@ -241,6 +241,7 @@
                        (let ((v (aref *mic-fifo* *mic-fifo-r*)))
                          (declare (type u32 v))
                          (when (= pop-p 1)
+                           (setf (aref *mic-fifo* *mic-fifo-r*) 0)
                            (setq *mic-fifo-r* (logand (+ *mic-fifo-r* 1) 15)
                                  *mic-fifo-n* (- *mic-fifo-n* 1))
                            (mic-update-irq))
@@ -261,7 +262,8 @@
     (declare (type u32 a reg shift mask lmask wval))
     (case reg
       (#x00 (when (and (logbitp 11 lmask) (logbitp 11 wval))
-              (setq *mic-fifo-r* 0 *mic-fifo-w* 0 *mic-fifo-n* 0 *mic-overrun* 0))
+              (setq *mic-fifo-r* 0 *mic-fifo-w* 0 *mic-fifo-n* 0 *mic-overrun* 0)
+              (dotimes (i 16) (setf (aref *mic-fifo* i) 0)))
             (let ((cmask (logand lmask #x87FF)))
               (declare (type u32 cmask))
               (setq *mic-cnt* (logior (logandc2 *mic-cnt* cmask)
@@ -2396,8 +2398,11 @@
                               (setf (aref *cdma-ch-cpc* slot) 0
                                     (aref *cdma-ch-csr* slot) 0
                                     (aref *cdma-ch-ftr* slot) 0))))))))))
-      (#xD08 (setf (aref *cdma-dbginst0* idx)
-                   (logior (logandc2 (aref *cdma-dbginst0* idx) lmask) wval)))
+      (#xD08 (let ((cmask (logand lmask #xFFFF0701)))
+               (declare (type u32 cmask))
+               (setf (aref *cdma-dbginst0* idx)
+                     (logior (logandc2 (aref *cdma-dbginst0* idx) cmask)
+                             (logand wval cmask)))))
       (#xD0C (setf (aref *cdma-dbginst1* idx)
                    (logior (logandc2 (aref *cdma-dbginst1* idx) lmask) wval)))))
   nil)
@@ -2507,6 +2512,7 @@
                     (declare (type u32 v))
                     ;; Pop 32-bit Y2R RGB FIFO word only when reading byte 3 (matches cam-read/pdc-read; UNVERIFIED sub-word HW).
                     (when (>= (+ (logand r 3) width) 4)
+                      (setf (aref *lle-y2r-rgb-fifo* *lle-y2r-rgb-r*) 0)
                       (setq *lle-y2r-rgb-r* (logand (+ *lle-y2r-rgb-r* 1) 63)
                             *lle-y2r-rgb-n* (- *lle-y2r-rgb-n* 1)))
                     v)
@@ -2537,7 +2543,12 @@
            ;; Self-clearing Y2R FIFO flush (UNVERIFIED exact hardware reset bit position).
            (setq *lle-y2r-y-cnt* 0 *lle-y2r-u-cnt* 0 *lle-y2r-v-cnt* 0
                  *lle-y2r-rgb-r* 0 *lle-y2r-rgb-w* 0 *lle-y2r-rgb-n* 0
-                 nv (logandc2 nv #x10000000)))
+                 nv (logandc2 nv #x10000000))
+           (dotimes (i 64)
+             (setf (aref *lle-y2r-y-fifo* i) 0
+                   (aref *lle-y2r-u-fifo* i) 0
+                   (aref *lle-y2r-v-fifo* i) 0
+                   (aref *lle-y2r-rgb-fifo* i) 0)))
          (if (and (logbitp 31 lmask) (logbitp 31 wval))
              (let ((base (logandc2 nv #x80000000)))
                (declare (type u32 base))
@@ -2640,6 +2651,7 @@
                          (declare (type u32 v))
                          ;; Pop 32-bit CAM FIFO word only when reading byte 3 (matches pdc-read; UNVERIFIED sub-word HW).
                          (when (>= (+ (logand off 3) width) 4)
+                           (setf (aref *cam-fifo* *cam-fifo-r*) 0)
                            (setq *cam-last* v
                                  *cam-fifo-r* (logand (+ *cam-fifo-r* 1) 63)
                                  *cam-fifo-n* (- *cam-fifo-n* 1))
@@ -2674,7 +2686,8 @@
                 (let ((nv (logand (ash wval -16) #xFFFF)))
                   (declare (type u32 nv))
                   (when (and (logbitp 5 hi-mask) (logbitp 5 nv))
-                    (setq *cam-fifo-r* 0 *cam-fifo-w* 0 *cam-fifo-n* 0))
+                    (setq *cam-fifo-r* 0 *cam-fifo-w* 0 *cam-fifo-n* 0)
+                    (dotimes (i 64) (setf (aref *cam-fifo* i) 0)))
                   (let ((cmask (logandc2 hi-mask #x0820)))
                     (declare (type u32 cmask))
                     (setq *cam-cnt*
@@ -2919,6 +2932,7 @@
                 (#x08 (if (and (= byte-off 0) (> *ir-rx-n* 0))
                           (let ((b (aref *ir-rx-fifo* *ir-rx-r*)))
                             (declare (type u8 b))
+                            (setf (aref *ir-rx-fifo* *ir-rx-r*) 0)
                             (setq *ir-rx-r* (logand (+ *ir-rx-r* 1) 15)
                                   *ir-rx-n* (- *ir-rx-n* 1))
                             (ir-sync-irq)
@@ -2941,7 +2955,10 @@
     (case reg
       (#x00 (when (and (logbitp 2 lmask) (logbitp 2 wval))
               (setq *ir-rx-r* 0 *ir-rx-w* 0 *ir-rx-n* 0
-                    *ir-tx-r* 0 *ir-tx-w* 0 *ir-tx-n* 0))
+                    *ir-tx-r* 0 *ir-tx-w* 0 *ir-tx-n* 0)
+              (dotimes (i 16)
+                (setf (aref *ir-rx-fifo* i) 0
+                      (aref *ir-tx-fifo* i) 0)))
             (let ((cmask (logand lmask #x00000303)))
               (declare (type u32 cmask))
               (setq *ir-cnt* (logior (logandc2 *ir-cnt* cmask)
