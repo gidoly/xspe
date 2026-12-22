@@ -1,0 +1,7 @@
+stage1: bat2=B200BA70 idx8=FFFF0000 idx16=FF00FF00
+stage2: ml=61D35192 signed=FF006080 rot=FFE04020
+stage3: lin=FFA49289 exp=FF85BAD5 exp2=FF94A8B4 rgba8=FF204080 rgb565=22102210
+stage4: uv=FF00FFFF konst=FF006090 zar=FF80FF80 zgb=12341234
+done=B200D00E unk=0 unmap=0
+batch200: done
+[exit 0]
