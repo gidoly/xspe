@@ -14,6 +14,7 @@
     ;; 16-bit memory bus (bus.lisp), redefined by machines
     #:spc700-bus-read8 #:spc700-bus-write8
     ;; guest execution (exec.lisp)
+    #:spc700-decode #:spc700-execute
     #:spc700-reset #:spc700-step #:spc700-run
     ;; assembler helper (asm.lisp)
     #:spc700-assemble))

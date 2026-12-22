@@ -1,4 +1,4 @@
-;;;; exec.lisp - Sony SPC700 complete 256-opcode (00h..FFh) interpreter, reset, step and run.
+;;;; exec.lisp - Sony SPC700 complete 256-opcode (00h..FFh) definsn definitions, decoder, executor, step and run.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isa.spc700)
@@ -16,79 +16,529 @@
     (4 (spc-adc8 cpu dst src))
     (t (spc-sbc8 cpu dst src))))
 
-(defun spc-exec-alu-group (cpu op)
-  "execute opcodes 04..BF with low nibble 4..9 (OR, AND, EOR, CMP, ADC, SBC)"
-  (declare (type spc700 cpu) (type u8 op))
-  (let* ((hi (ash op -4))
-         (lo (logand op #x0F))
-         (kind (ash hi -1))
-         (odd (logand hi 1))
-         (write-back (if (= kind 3) 0 1)))
-    (declare (type u8 hi lo kind odd write-back))
-    (if (= odd 0)
-        (case lo
-          (4 ; OP A,dp (3)
-           (let ((r (spc-alu-apply cpu kind (spc700-a cpu) (spc-rd8 (spc-dp-addr cpu (spc-fetch8 cpu))))))
-             (when (= write-back 1) (setf (spc700-a cpu) r)))
+;;; ---- Compile-Time Definsn Helpers ---------------------------------------------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun spc-bits8 (op)
+    (format nil "~8,'0B" op))
+
+  (defun spc-sym (&rest parts)
+    (intern (apply #'concatenate 'string (mapcar #'string-upcase parts)) :isa.spc700)))
+
+(defmacro defspc (op name doc &body body)
+  `(definsn spc700 ,name ,(spc-bits8 op)
+     (:doc ,doc)
+     ,@body
+     nil))
+
+(defmacro defspc-alu-family (prefix kind wb)
+  (let ((even-hi (ash kind 5))
+        (odd-hi  (logior (ash kind 5) #x10)))
+    (flet ((apply-a (src-form)
+             (if (= wb 1)
+                 `(setf (spc700-a cpu) (spc-alu-apply cpu ,kind (spc700-a cpu) ,src-form))
+                 `(spc-alu-apply cpu ,kind (spc700-a cpu) ,src-form)))
+           (apply-mem (ea-sym src-form)
+             (if (= wb 1)
+                 `(spc-wr8 ,ea-sym (spc-alu-apply cpu ,kind (spc-rd8 ,ea-sym) ,src-form))
+                 `(spc-alu-apply cpu ,kind (spc-rd8 ,ea-sym) ,src-form))))
+      `(progn
+         (defspc ,(logior even-hi #x04) ,(spc-sym prefix "-a-dp") ,(format nil "~A A, dp" prefix)
+           ,(apply-a '(spc-rd8 (spc-dp-addr cpu (spc-fetch8 cpu))))
            (spc-add-cycles cpu 3))
-          (5 ; OP A,!a16 (4)
-           (let ((r (spc-alu-apply cpu kind (spc700-a cpu) (spc-rd8 (spc-fetch16 cpu)))))
-             (when (= write-back 1) (setf (spc700-a cpu) r)))
+         (defspc ,(logior even-hi #x05) ,(spc-sym prefix "-a-abs") ,(format nil "~A A, !a16" prefix)
+           ,(apply-a '(spc-rd8 (spc-fetch16 cpu)))
            (spc-add-cycles cpu 4))
-          (6 ; OP A,(X) (3)
-           (let ((r (spc-alu-apply cpu kind (spc700-a cpu) (spc-rd8 (spc-dp-addr cpu (spc700-x cpu))))))
-             (when (= write-back 1) (setf (spc700-a cpu) r)))
+         (defspc ,(logior even-hi #x06) ,(spc-sym prefix "-a-ix") ,(format nil "~A A, (X)" prefix)
+           ,(apply-a '(spc-rd8 (spc-dp-addr cpu (spc700-x cpu))))
            (spc-add-cycles cpu 3))
-          (7 ; OP A,[dp+X] (6)
+         (defspc ,(logior even-hi #x07) ,(spc-sym prefix "-a-dpx-ind") ,(format nil "~A A, [dp+X]" prefix)
            (let* ((ptr (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF))
-                  (ea (spc-dp-rd16 cpu ptr))
-                  (r (spc-alu-apply cpu kind (spc700-a cpu) (spc-rd8 ea))))
-             (when (= write-back 1) (setf (spc700-a cpu) r)))
+                  (ea (spc-dp-rd16 cpu ptr)))
+             (declare (type u8 ptr) (type u16 ea))
+             ,(apply-a '(spc-rd8 ea)))
            (spc-add-cycles cpu 6))
-          (8 ; OP A,#imm (2)
-           (let ((r (spc-alu-apply cpu kind (spc700-a cpu) (spc-fetch8 cpu))))
-             (when (= write-back 1) (setf (spc700-a cpu) r)))
+         (defspc ,(logior even-hi #x08) ,(spc-sym prefix "-a-imm") ,(format nil "~A A, #imm" prefix)
+           ,(apply-a '(spc-fetch8 cpu))
            (spc-add-cycles cpu 2))
-          (t ; 9: OP dp_dst, dp_src (6; 1st byte=src, 2nd byte=dst)
+         (defspc ,(logior even-hi #x09) ,(spc-sym prefix "-dp-dp") ,(format nil "~A dp_dst, dp_src" prefix)
            (let* ((src-v (spc-rd8 (spc-dp-addr cpu (spc-fetch8 cpu))))
-                  (dst-ea (spc-dp-addr cpu (spc-fetch8 cpu)))
-                  (r (spc-alu-apply cpu kind (spc-rd8 dst-ea) src-v)))
-             (when (= write-back 1) (spc-wr8 dst-ea r)))
-           (spc-add-cycles cpu 6)))
-        (case lo
-          (4 ; OP A,dp+X (4)
-           (let* ((ea (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)))
-                  (r (spc-alu-apply cpu kind (spc700-a cpu) (spc-rd8 ea))))
-             (when (= write-back 1) (setf (spc700-a cpu) r)))
-           (spc-add-cycles cpu 4))
-          (5 ; OP A,!a16+X (5)
-           (let* ((ea (logand (+ (spc-fetch16 cpu) (spc700-x cpu)) #xFFFF))
-                  (r (spc-alu-apply cpu kind (spc700-a cpu) (spc-rd8 ea))))
-             (when (= write-back 1) (setf (spc700-a cpu) r)))
-           (spc-add-cycles cpu 5))
-          (6 ; OP A,!a16+Y (5)
-           (let* ((ea (logand (+ (spc-fetch16 cpu) (spc700-y cpu)) #xFFFF))
-                  (r (spc-alu-apply cpu kind (spc700-a cpu) (spc-rd8 ea))))
-             (when (= write-back 1) (setf (spc700-a cpu) r)))
-           (spc-add-cycles cpu 5))
-          (7 ; OP A,[dp]+Y (6)
-           (let* ((ea (logand (+ (spc-dp-rd16 cpu (spc-fetch8 cpu)) (spc700-y cpu)) #xFFFF))
-                  (r (spc-alu-apply cpu kind (spc700-a cpu) (spc-rd8 ea))))
-             (when (= write-back 1) (setf (spc700-a cpu) r)))
+                  (dst-ea (spc-dp-addr cpu (spc-fetch8 cpu))))
+             (declare (type u8 src-v) (type u16 dst-ea))
+             ,(apply-mem 'dst-ea 'src-v))
            (spc-add-cycles cpu 6))
-          (8 ; OP dp,#imm (5; 1st byte=imm, 2nd byte=dp)
-           (let* ((imm (spc-fetch8 cpu))
-                  (ea (spc-dp-addr cpu (spc-fetch8 cpu)))
-                  (r (spc-alu-apply cpu kind (spc-rd8 ea) imm)))
-             (when (= write-back 1) (spc-wr8 ea r)))
+         (defspc ,(logior odd-hi #x04) ,(spc-sym prefix "-a-dpx") ,(format nil "~A A, dp+X" prefix)
+           (let ((ea (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF))))
+             (declare (type u16 ea))
+             ,(apply-a '(spc-rd8 ea)))
+           (spc-add-cycles cpu 4))
+         (defspc ,(logior odd-hi #x05) ,(spc-sym prefix "-a-abs-x") ,(format nil "~A A, !a16+X" prefix)
+           (let ((ea (logand (+ (spc-fetch16 cpu) (spc700-x cpu)) #xFFFF)))
+             (declare (type u16 ea))
+             ,(apply-a '(spc-rd8 ea)))
            (spc-add-cycles cpu 5))
-          (t ; 9: OP (X),(Y) (5)
+         (defspc ,(logior odd-hi #x06) ,(spc-sym prefix "-a-abs-y") ,(format nil "~A A, !a16+Y" prefix)
+           (let ((ea (logand (+ (spc-fetch16 cpu) (spc700-y cpu)) #xFFFF)))
+             (declare (type u16 ea))
+             ,(apply-a '(spc-rd8 ea)))
+           (spc-add-cycles cpu 5))
+         (defspc ,(logior odd-hi #x07) ,(spc-sym prefix "-a-dp-indy") ,(format nil "~A A, [dp]+Y" prefix)
+           (let ((ea (logand (+ (spc-dp-rd16 cpu (spc-fetch8 cpu)) (spc700-y cpu)) #xFFFF)))
+             (declare (type u16 ea))
+             ,(apply-a '(spc-rd8 ea)))
+           (spc-add-cycles cpu 6))
+         (defspc ,(logior odd-hi #x08) ,(spc-sym prefix "-dp-imm") ,(format nil "~A dp, #imm" prefix)
+           (let* ((imm (spc-fetch8 cpu))
+                  (ea (spc-dp-addr cpu (spc-fetch8 cpu))))
+             (declare (type u8 imm) (type u16 ea))
+             ,(apply-mem 'ea 'imm))
+           (spc-add-cycles cpu 5))
+         (defspc ,(logior odd-hi #x09) ,(spc-sym prefix "-ix-iy") ,(format nil "~A (X), (Y)" prefix)
            (let* ((src-v (spc-rd8 (spc-dp-addr cpu (spc700-y cpu))))
-                  (dst-ea (spc-dp-addr cpu (spc700-x cpu)))
-                  (r (spc-alu-apply cpu kind (spc-rd8 dst-ea) src-v)))
-             (when (= write-back 1) (spc-wr8 dst-ea r)))
-           (spc-add-cycles cpu 5)))))
+                  (dst-ea (spc-dp-addr cpu (spc700-x cpu))))
+             (declare (type u8 src-v) (type u16 dst-ea))
+             ,(apply-mem 'dst-ea 'src-v))
+           (spc-add-cycles cpu 5))))))
+
+;;; ---- Bitfield Families: TCALL (x1), SET1/CLR1 (x2), BBS/BBC (x3) -------------------------------
+
+(definsn spc700 tcall "n:4 0001"
+  (:asm "tcall" n)
+  (:doc "Table Call (vectors FFDEh - 2*n)")
+  (let ((vec (- #xFFDE (* n 2))))
+    (declare (type u16 vec))
+    (spc-push16 cpu (spc700-pc cpu))
+    (setf (spc700-pc cpu) (spc-rd16 vec))
+    (spc-add-cycles cpu 8))
   nil)
+
+(definsn spc700 set1 "b:3 0 0010"
+  (:asm "set1" b)
+  (:doc "Set bit B of direct-page byte")
+  (let* ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))
+         (mask (ash 1 b))
+         (v (spc-rd8 ea)))
+    (declare (type u16 ea) (type u8 mask v))
+    (spc-wr8 ea (logior v mask))
+    (spc-add-cycles cpu 4))
+  nil)
+
+(definsn spc700 clr1 "b:3 1 0010"
+  (:asm "clr1" b)
+  (:doc "Clear bit B of direct-page byte")
+  (let* ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))
+         (mask (ash 1 b))
+         (v (spc-rd8 ea)))
+    (declare (type u16 ea) (type u8 mask v))
+    (spc-wr8 ea (logand v (logxor #xFF mask)))
+    (spc-add-cycles cpu 4))
+  nil)
+
+(definsn spc700 bbs "b:3 0 0011"
+  (:asm "bbs" b)
+  (:doc "Branch if bit B of direct-page byte is set")
+  (let* ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))
+         (rel (spc-fetch8 cpu))
+         (bit-set (if (/= (logand (spc-rd8 ea) (ash 1 b)) 0) 1 0)))
+    (declare (type u16 ea) (type u8 rel bit-set))
+    (spc-add-cycles cpu 5)
+    (spc-branch cpu rel bit-set))
+  nil)
+
+(definsn spc700 bbc "b:3 1 0011"
+  (:asm "bbc" b)
+  (:doc "Branch if bit B of direct-page byte is clear")
+  (let* ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))
+         (rel (spc-fetch8 cpu))
+         (bit-set (if (/= (logand (spc-rd8 ea) (ash 1 b)) 0) 1 0)))
+    (declare (type u16 ea) (type u8 rel bit-set))
+    (spc-add-cycles cpu 5)
+    (spc-branch cpu rel (logxor bit-set 1)))
+  nil)
+
+;;; ---- 6-Operation ALU Group (04..BF, low nibble 4..9) --------------------------------------------
+
+(defspc-alu-family "or"  0 1)
+(defspc-alu-family "and" 1 1)
+(defspc-alu-family "eor" 2 1)
+(defspc-alu-family "cmp" 3 0)
+(defspc-alu-family "adc" 4 1)
+(defspc-alu-family "sbc" 5 1)
+
+;;; ---- Low Nibble 0: Flags & Conditional Branches -------------------------------------------------
+
+(defspc #x00 nop  "NOP"  (spc-add-cycles cpu 2))
+(defspc #x10 bpl  "BPL rel" (let ((r (spc-fetch8 cpu))) (spc-add-cycles cpu 2) (spc-branch cpu r (if (= (logand (spc700-psw cpu) +psw-n+) 0) 1 0))))
+(defspc #x20 clrp "CLRP" (spc-set-flag cpu +psw-p+ 0) (spc-add-cycles cpu 2))
+(defspc #x30 bmi  "BMI rel" (let ((r (spc-fetch8 cpu))) (spc-add-cycles cpu 2) (spc-branch cpu r (if (/= (logand (spc700-psw cpu) +psw-n+) 0) 1 0))))
+(defspc #x40 setp "SETP" (spc-set-flag cpu +psw-p+ 1) (spc-add-cycles cpu 2))
+(defspc #x50 bvc  "BVC rel" (let ((r (spc-fetch8 cpu))) (spc-add-cycles cpu 2) (spc-branch cpu r (if (= (logand (spc700-psw cpu) +psw-v+) 0) 1 0))))
+(defspc #x60 clrc "CLRC" (spc-set-flag cpu +psw-c+ 0) (spc-add-cycles cpu 2))
+(defspc #x70 bvs  "BVS rel" (let ((r (spc-fetch8 cpu))) (spc-add-cycles cpu 2) (spc-branch cpu r (if (/= (logand (spc700-psw cpu) +psw-v+) 0) 1 0))))
+(defspc #x80 setc "SETC" (spc-set-flag cpu +psw-c+ 1) (spc-add-cycles cpu 2))
+(defspc #x90 bcc  "BCC rel" (let ((r (spc-fetch8 cpu))) (spc-add-cycles cpu 2) (spc-branch cpu r (if (= (logand (spc700-psw cpu) +psw-c+) 0) 1 0))))
+(defspc #xA0 ei   "EI"   (spc-set-flag cpu +psw-i+ 1) (spc-add-cycles cpu 3))
+(defspc #xB0 bcs  "BCS rel" (let ((r (spc-fetch8 cpu))) (spc-add-cycles cpu 2) (spc-branch cpu r (if (/= (logand (spc700-psw cpu) +psw-c+) 0) 1 0))))
+(defspc #xC0 di   "DI"   (spc-set-flag cpu +psw-i+ 0) (spc-add-cycles cpu 3))
+(defspc #xD0 bne  "BNE rel" (let ((r (spc-fetch8 cpu))) (spc-add-cycles cpu 2) (spc-branch cpu r (if (= (logand (spc700-psw cpu) +psw-z+) 0) 1 0))))
+(defspc #xE0 clrv "CLRV" (spc-set-flag cpu (logior +psw-v+ +psw-h+) 0) (spc-add-cycles cpu 2))
+(defspc #xF0 beq  "BEQ rel" (let ((r (spc-fetch8 cpu))) (spc-add-cycles cpu 2) (spc-branch cpu r (if (/= (logand (spc700-psw cpu) +psw-z+) 0) 1 0))))
+
+;;; ---- C4..F9: MOV A/X & CMP X, #imm --------------------------------------------------------------
+
+(defspc #xC4 mov-dp-a      "MOV dp, A"      (spc-wr8 (spc-dp-addr cpu (spc-fetch8 cpu)) (spc700-a cpu)) (spc-add-cycles cpu 4))
+(defspc #xC5 mov-abs-a     "MOV !a16, A"    (spc-wr8 (spc-fetch16 cpu) (spc700-a cpu)) (spc-add-cycles cpu 5))
+(defspc #xC6 mov-ix-a      "MOV (X), A"     (spc-wr8 (spc-dp-addr cpu (spc700-x cpu)) (spc700-a cpu)) (spc-add-cycles cpu 4))
+(defspc #xC7 mov-dpx-ind-a "MOV [dp+X], A"  (spc-wr8 (spc-dp-rd16 cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)) (spc700-a cpu)) (spc-add-cycles cpu 7))
+(defspc #xC8 cmp-x-imm     "CMP X, #imm"    (spc-cmp8 cpu (spc700-x cpu) (spc-fetch8 cpu)) (spc-add-cycles cpu 2))
+(defspc #xC9 mov-abs-x     "MOV !a16, X"    (spc-wr8 (spc-fetch16 cpu) (spc700-x cpu)) (spc-add-cycles cpu 5))
+(defspc #xD4 mov-dpx-a     "MOV dp+X, A"    (spc-wr8 (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)) (spc700-a cpu)) (spc-add-cycles cpu 5))
+(defspc #xD5 mov-abs-x-a   "MOV !a16+X, A"  (spc-wr8 (logand (+ (spc-fetch16 cpu) (spc700-x cpu)) #xFFFF) (spc700-a cpu)) (spc-add-cycles cpu 6))
+(defspc #xD6 mov-abs-y-a   "MOV !a16+Y, A"  (spc-wr8 (logand (+ (spc-fetch16 cpu) (spc700-y cpu)) #xFFFF) (spc700-a cpu)) (spc-add-cycles cpu 6))
+(defspc #xD7 mov-dp-indy-a "MOV [dp]+Y, A"  (spc-wr8 (logand (+ (spc-dp-rd16 cpu (spc-fetch8 cpu)) (spc700-y cpu)) #xFFFF) (spc700-a cpu)) (spc-add-cycles cpu 7))
+(defspc #xD8 mov-dp-x      "MOV dp, X"      (spc-wr8 (spc-dp-addr cpu (spc-fetch8 cpu)) (spc700-x cpu)) (spc-add-cycles cpu 4))
+(defspc #xD9 mov-dpy-x     "MOV dp+Y, X"    (spc-wr8 (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-y cpu)) #xFF)) (spc700-x cpu)) (spc-add-cycles cpu 5))
+(defspc #xE4 mov-a-dp      "MOV A, dp"      (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-addr cpu (spc-fetch8 cpu))))) (spc-add-cycles cpu 3))
+(defspc #xE5 mov-a-abs     "MOV A, !a16"    (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (spc-fetch16 cpu)))) (spc-add-cycles cpu 4))
+(defspc #xE6 mov-a-ix      "MOV A, (X)"     (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-addr cpu (spc700-x cpu))))) (spc-add-cycles cpu 3))
+(defspc #xE7 mov-a-dpx-ind "MOV A, [dp+X]"  (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-rd16 cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF))))) (spc-add-cycles cpu 6))
+(defspc #xE8 mov-a-imm     "MOV A, #imm"    (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-fetch8 cpu))) (spc-add-cycles cpu 2))
+(defspc #xE9 mov-x-abs     "MOV X, !a16"    (setf (spc700-x cpu) (spc-set-nz8 cpu (spc-rd8 (spc-fetch16 cpu)))) (spc-add-cycles cpu 4))
+(defspc #xF4 mov-a-dpx     "MOV A, dp+X"    (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF))))) (spc-add-cycles cpu 4))
+(defspc #xF5 mov-a-abs-x   "MOV A, !a16+X"  (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (logand (+ (spc-fetch16 cpu) (spc700-x cpu)) #xFFFF)))) (spc-add-cycles cpu 5))
+(defspc #xF6 mov-a-abs-y   "MOV A, !a16+Y"  (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (logand (+ (spc-fetch16 cpu) (spc700-y cpu)) #xFFFF)))) (spc-add-cycles cpu 5))
+(defspc #xF7 mov-a-dp-indy "MOV A, [dp]+Y"  (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (logand (+ (spc-dp-rd16 cpu (spc-fetch8 cpu)) (spc700-y cpu)) #xFFFF)))) (spc-add-cycles cpu 6))
+(defspc #xF8 mov-x-dp      "MOV X, dp"      (setf (spc700-x cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-addr cpu (spc-fetch8 cpu))))) (spc-add-cycles cpu 3))
+(defspc #xF9 mov-x-dpy     "MOV X, dp+Y"    (setf (spc700-x cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-y cpu)) #xFF))))) (spc-add-cycles cpu 4))
+
+;;; ---- Low Nibble A: 13-bit Bit Ops, 16-bit YA Ops & MOV dp, dp -----------------------------------
+
+(defspc #x0A or1-c-m "OR1 C, m.b"
+  (let* ((w (spc-fetch16 cpu))
+         (b (if (/= (logand (spc-rd8 (logand w #x1FFF)) (ash 1 (ash w -13))) 0) 1 0)))
+    (when (= b 1) (spc-set-flag cpu +psw-c+ 1))
+    (spc-add-cycles cpu 5)))
+
+(defspc #x1A decw "DECW dp"
+  (let* ((d (spc-fetch8 cpu))
+         (v (logand (- (spc-dp-rd16 cpu d) 1) #xFFFF)))
+    (spc-wr8 (spc-dp-addr cpu d) (logand v #xFF))
+    (spc-wr8 (spc-dp-addr cpu (logand (+ d 1) #xFF)) (ash v -8))
+    (spc-set-nz16 cpu v)
+    (spc-add-cycles cpu 6)))
+
+(defspc #x2A or1-c-not-m "OR1 C, /m.b"
+  (let* ((w (spc-fetch16 cpu))
+         (b (if (/= (logand (spc-rd8 (logand w #x1FFF)) (ash 1 (ash w -13))) 0) 1 0)))
+    (when (= b 0) (spc-set-flag cpu +psw-c+ 1))
+    (spc-add-cycles cpu 5)))
+
+(defspc #x3A incw "INCW dp"
+  (let* ((d (spc-fetch8 cpu))
+         (v (logand (+ (spc-dp-rd16 cpu d) 1) #xFFFF)))
+    (spc-wr8 (spc-dp-addr cpu d) (logand v #xFF))
+    (spc-wr8 (spc-dp-addr cpu (logand (+ d 1) #xFF)) (ash v -8))
+    (spc-set-nz16 cpu v)
+    (spc-add-cycles cpu 6)))
+
+(defspc #x4A and1-c-m "AND1 C, m.b"
+  (let* ((w (spc-fetch16 cpu))
+         (b (if (/= (logand (spc-rd8 (logand w #x1FFF)) (ash 1 (ash w -13))) 0) 1 0)))
+    (when (= b 0) (spc-set-flag cpu +psw-c+ 0))
+    (spc-add-cycles cpu 4)))
+
+(defspc #x5A cmpw "CMPW YA, dp"
+  (let* ((ya (spc700-ya cpu))
+         (v (spc-dp-rd16 cpu (spc-fetch8 cpu))))
+    (spc-set-flag cpu +psw-c+ (if (>= ya v) 1 0))
+    (spc-set-nz16 cpu (logand (- ya v) #xFFFF))
+    (spc-add-cycles cpu 4)))
+
+(defspc #x6A and1-c-not-m "AND1 C, /m.b"
+  (let* ((w (spc-fetch16 cpu))
+         (b (if (/= (logand (spc-rd8 (logand w #x1FFF)) (ash 1 (ash w -13))) 0) 1 0)))
+    (when (= b 1) (spc-set-flag cpu +psw-c+ 0))
+    (spc-add-cycles cpu 4)))
+
+(defspc #x7A addw "ADDW YA, dp"
+  (spc-addw cpu (spc700-ya cpu) (spc-dp-rd16 cpu (spc-fetch8 cpu)))
+  (spc-add-cycles cpu 5))
+
+(defspc #x8A eor1-c-m "EOR1 C, m.b"
+  (let* ((w (spc-fetch16 cpu))
+         (b (if (/= (logand (spc-rd8 (logand w #x1FFF)) (ash 1 (ash w -13))) 0) 1 0)))
+    (when (= b 1) (setf (spc700-psw cpu) (logxor (spc700-psw cpu) +psw-c+)))
+    (spc-add-cycles cpu 5)))
+
+(defspc #x9A subw "SUBW YA, dp"
+  (spc-subw cpu (spc700-ya cpu) (spc-dp-rd16 cpu (spc-fetch8 cpu)))
+  (spc-add-cycles cpu 5))
+
+(defspc #xAA mov1-c-m "MOV1 C, m.b"
+  (let* ((w (spc-fetch16 cpu))
+         (b (if (/= (logand (spc-rd8 (logand w #x1FFF)) (ash 1 (ash w -13))) 0) 1 0)))
+    (spc-set-flag cpu +psw-c+ b)
+    (spc-add-cycles cpu 4)))
+
+(defspc #xBA movw-ya-dp "MOVW YA, dp"
+  (spc700-set-ya cpu (spc-set-nz16 cpu (spc-dp-rd16 cpu (spc-fetch8 cpu))))
+  (spc-add-cycles cpu 5))
+
+(defspc #xCA mov1-m-c "MOV1 m.b, C"
+  (let* ((w (spc-fetch16 cpu))
+         (ea (logand w #x1FFF))
+         (mask (ash 1 (ash w -13)))
+         (v (spc-rd8 ea)))
+    (if (/= (logand (spc700-psw cpu) +psw-c+) 0)
+        (spc-wr8 ea (logior v mask))
+        (spc-wr8 ea (logand v (logxor #xFF mask))))
+    (spc-add-cycles cpu 6)))
+
+(defspc #xDA movw-dp-ya "MOVW dp, YA"
+  (let ((d (spc-fetch8 cpu)))
+    (spc-wr8 (spc-dp-addr cpu d) (spc700-a cpu))
+    (spc-wr8 (spc-dp-addr cpu (logand (+ d 1) #xFF)) (spc700-y cpu))
+    (spc-add-cycles cpu 5)))
+
+(defspc #xEA not1 "NOT1 m.b"
+  (let* ((w (spc-fetch16 cpu))
+         (ea (logand w #x1FFF))
+         (mask (ash 1 (ash w -13))))
+    (spc-wr8 ea (logxor (spc-rd8 ea) mask))
+    (spc-add-cycles cpu 5)))
+
+(defspc #xFA mov-dp-dp "MOV dp_dst, dp_src"
+  (let* ((v (spc-rd8 (spc-dp-addr cpu (spc-fetch8 cpu))))
+         (dst (spc-dp-addr cpu (spc-fetch8 cpu))))
+    (spc-wr8 dst v)
+    (spc-add-cycles cpu 5)))
+
+;;; ---- Low Nibbles B & C: Shifts, Rotates, INC/DEC, MOV Y -----------------------------------------
+
+(defspc #x0B asl-dp  "ASL dp"   (let ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))) (spc-wr8 ea (spc-asl8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 4)))
+(defspc #x0C asl-abs "ASL !a16" (let ((ea (spc-fetch16 cpu))) (spc-wr8 ea (spc-asl8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 5)))
+(defspc #x1B asl-dpx "ASL dp+X" (let ((ea (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)))) (spc-wr8 ea (spc-asl8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 5)))
+(defspc #x1C asl-a   "ASL A"    (setf (spc700-a cpu) (spc-asl8 cpu (spc700-a cpu))) (spc-add-cycles cpu 2))
+(defspc #x2B rol-dp  "ROL dp"   (let ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))) (spc-wr8 ea (spc-rol8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 4)))
+(defspc #x2C rol-abs "ROL !a16" (let ((ea (spc-fetch16 cpu))) (spc-wr8 ea (spc-rol8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 5)))
+(defspc #x3B rol-dpx "ROL dp+X" (let ((ea (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)))) (spc-wr8 ea (spc-rol8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 5)))
+(defspc #x3C rol-a   "ROL A"    (setf (spc700-a cpu) (spc-rol8 cpu (spc700-a cpu))) (spc-add-cycles cpu 2))
+(defspc #x4B lsr-dp  "LSR dp"   (let ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))) (spc-wr8 ea (spc-lsr8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 4)))
+(defspc #x4C lsr-abs "LSR !a16" (let ((ea (spc-fetch16 cpu))) (spc-wr8 ea (spc-lsr8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 5)))
+(defspc #x5B lsr-dpx "LSR dp+X" (let ((ea (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)))) (spc-wr8 ea (spc-lsr8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 5)))
+(defspc #x5C lsr-a   "LSR A"    (setf (spc700-a cpu) (spc-lsr8 cpu (spc700-a cpu))) (spc-add-cycles cpu 2))
+(defspc #x6B ror-dp  "ROR dp"   (let ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))) (spc-wr8 ea (spc-ror8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 4)))
+(defspc #x6C ror-abs "ROR !a16" (let ((ea (spc-fetch16 cpu))) (spc-wr8 ea (spc-ror8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 5)))
+(defspc #x7B ror-dpx "ROR dp+X" (let ((ea (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)))) (spc-wr8 ea (spc-ror8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 5)))
+(defspc #x7C ror-a   "ROR A"    (setf (spc700-a cpu) (spc-ror8 cpu (spc700-a cpu))) (spc-add-cycles cpu 2))
+(defspc #x8B dec-dp  "DEC dp"   (let ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))) (spc-wr8 ea (spc-set-nz8 cpu (logand (- (spc-rd8 ea) 1) #xFF))) (spc-add-cycles cpu 4)))
+(defspc #x8C dec-abs "DEC !a16" (let ((ea (spc-fetch16 cpu))) (spc-wr8 ea (spc-set-nz8 cpu (logand (- (spc-rd8 ea) 1) #xFF))) (spc-add-cycles cpu 5)))
+(defspc #x9B dec-dpx "DEC dp+X" (let ((ea (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)))) (spc-wr8 ea (spc-set-nz8 cpu (logand (- (spc-rd8 ea) 1) #xFF))) (spc-add-cycles cpu 5)))
+(defspc #x9C dec-a   "DEC A"    (setf (spc700-a cpu) (spc-set-nz8 cpu (logand (- (spc700-a cpu) 1) #xFF))) (spc-add-cycles cpu 2))
+(defspc #xAB inc-dp  "INC dp"   (let ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))) (spc-wr8 ea (spc-set-nz8 cpu (logand (+ (spc-rd8 ea) 1) #xFF))) (spc-add-cycles cpu 4)))
+(defspc #xAC inc-abs "INC !a16" (let ((ea (spc-fetch16 cpu))) (spc-wr8 ea (spc-set-nz8 cpu (logand (+ (spc-rd8 ea) 1) #xFF))) (spc-add-cycles cpu 5)))
+(defspc #xBB inc-dpx "INC dp+X" (let ((ea (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)))) (spc-wr8 ea (spc-set-nz8 cpu (logand (+ (spc-rd8 ea) 1) #xFF))) (spc-add-cycles cpu 5)))
+(defspc #xBC inc-a   "INC A"    (setf (spc700-a cpu) (spc-set-nz8 cpu (logand (+ (spc700-a cpu) 1) #xFF))) (spc-add-cycles cpu 2))
+(defspc #xCB mov-dp-y  "MOV dp, Y"   (spc-wr8 (spc-dp-addr cpu (spc-fetch8 cpu)) (spc700-y cpu)) (spc-add-cycles cpu 4))
+(defspc #xCC mov-abs-y "MOV !a16, Y" (spc-wr8 (spc-fetch16 cpu) (spc700-y cpu)) (spc-add-cycles cpu 5))
+(defspc #xDB mov-dpx-y "MOV dp+X, Y" (spc-wr8 (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)) (spc700-y cpu)) (spc-add-cycles cpu 5))
+(defspc #xDC dec-y     "DEC Y"       (setf (spc700-y cpu) (spc-set-nz8 cpu (logand (- (spc700-y cpu) 1) #xFF))) (spc-add-cycles cpu 2))
+(defspc #xEB mov-y-dp  "MOV Y, dp"   (setf (spc700-y cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-addr cpu (spc-fetch8 cpu))))) (spc-add-cycles cpu 3))
+(defspc #xEC mov-y-abs "MOV Y, !a16" (setf (spc700-y cpu) (spc-set-nz8 cpu (spc-rd8 (spc-fetch16 cpu)))) (spc-add-cycles cpu 4))
+(defspc #xFB mov-y-dpx "MOV Y, dp+X" (setf (spc700-y cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF))))) (spc-add-cycles cpu 4))
+(defspc #xFC inc-y     "INC Y"       (setf (spc700-y cpu) (spc-set-nz8 cpu (logand (+ (spc700-y cpu) 1) #xFF))) (spc-add-cycles cpu 2))
+
+;;; ---- Low Nibble D: PUSH, Reg Transfers, INC/DEC X, CMP Y, #imm, NOTC ----------------------------
+
+(defspc #x0D push-p    "PUSH PSW"    (spc-push8 cpu (spc700-psw cpu)) (spc-add-cycles cpu 4))
+(defspc #x1D dec-x     "DEC X"       (setf (spc700-x cpu) (spc-set-nz8 cpu (logand (- (spc700-x cpu) 1) #xFF))) (spc-add-cycles cpu 2))
+(defspc #x2D push-a    "PUSH A"      (spc-push8 cpu (spc700-a cpu)) (spc-add-cycles cpu 4))
+(defspc #x3D inc-x     "INC X"       (setf (spc700-x cpu) (spc-set-nz8 cpu (logand (+ (spc700-x cpu) 1) #xFF))) (spc-add-cycles cpu 2))
+(defspc #x4D push-x    "PUSH X"      (spc-push8 cpu (spc700-x cpu)) (spc-add-cycles cpu 4))
+(defspc #x5D mov-x-a   "MOV X, A"    (setf (spc700-x cpu) (spc-set-nz8 cpu (spc700-a cpu))) (spc-add-cycles cpu 2))
+(defspc #x6D push-y    "PUSH Y"      (spc-push8 cpu (spc700-y cpu)) (spc-add-cycles cpu 4))
+(defspc #x7D mov-a-x   "MOV A, X"    (setf (spc700-a cpu) (spc-set-nz8 cpu (spc700-x cpu))) (spc-add-cycles cpu 2))
+(defspc #x8D mov-y-imm "MOV Y, #imm" (setf (spc700-y cpu) (spc-set-nz8 cpu (spc-fetch8 cpu))) (spc-add-cycles cpu 2))
+(defspc #x9D mov-x-sp  "MOV X, SP"   (setf (spc700-x cpu) (spc-set-nz8 cpu (spc700-sp cpu))) (spc-add-cycles cpu 2))
+(defspc #xAD cmp-y-imm "CMP Y, #imm" (spc-cmp8 cpu (spc700-y cpu) (spc-fetch8 cpu)) (spc-add-cycles cpu 2))
+(defspc #xBD mov-sp-x  "MOV SP, X"   (setf (spc700-sp cpu) (spc700-x cpu)) (spc-add-cycles cpu 2))
+(defspc #xCD mov-x-imm "MOV X, #imm" (setf (spc700-x cpu) (spc-set-nz8 cpu (spc-fetch8 cpu))) (spc-add-cycles cpu 2))
+(defspc #xDD mov-a-y   "MOV A, Y"    (setf (spc700-a cpu) (spc-set-nz8 cpu (spc700-y cpu))) (spc-add-cycles cpu 2))
+(defspc #xED notc      "NOTC"        (setf (spc700-psw cpu) (logxor (spc700-psw cpu) +psw-c+)) (spc-add-cycles cpu 3))
+(defspc #xFD mov-y-a   "MOV Y, A"    (setf (spc700-y cpu) (spc-set-nz8 cpu (spc700-a cpu))) (spc-add-cycles cpu 2))
+
+;;; ---- Low Nibble E: TSET1, TCLR1, CMP X/Y, CBNE, DBNZ, POP, DIV, DAS -----------------------------
+
+(defspc #x0E tset1 "TSET1 !a16"
+  (let* ((ea (spc-fetch16 cpu)) (v (spc-rd8 ea)))
+    (spc-set-nz8 cpu (logand (- (spc700-a cpu) v) #xFF))
+    (spc-wr8 ea (logior v (spc700-a cpu)))
+    (spc-add-cycles cpu 6)))
+
+(defspc #x1E cmp-x-abs "CMP X, !a16"
+  (spc-cmp8 cpu (spc700-x cpu) (spc-rd8 (spc-fetch16 cpu)))
+  (spc-add-cycles cpu 4))
+
+(defspc #x2E cbne-dp "CBNE dp, rel"
+  (let* ((v (spc-rd8 (spc-dp-addr cpu (spc-fetch8 cpu)))) (r (spc-fetch8 cpu)))
+    (spc-add-cycles cpu 5)
+    (spc-branch cpu r (if (/= (spc700-a cpu) v) 1 0))))
+
+(defspc #x3E cmp-x-dp "CMP X, dp"
+  (spc-cmp8 cpu (spc700-x cpu) (spc-rd8 (spc-dp-addr cpu (spc-fetch8 cpu))))
+  (spc-add-cycles cpu 3))
+
+(defspc #x4E tclr1 "TCLR1 !a16"
+  (let* ((ea (spc-fetch16 cpu)) (v (spc-rd8 ea)))
+    (spc-set-nz8 cpu (logand (- (spc700-a cpu) v) #xFF))
+    (spc-wr8 ea (logand v (logxor #xFF (spc700-a cpu))))
+    (spc-add-cycles cpu 6)))
+
+(defspc #x5E cmp-y-abs "CMP Y, !a16"
+  (spc-cmp8 cpu (spc700-y cpu) (spc-rd8 (spc-fetch16 cpu)))
+  (spc-add-cycles cpu 4))
+
+(defspc #x6E dbnz-dp "DBNZ dp, rel"
+  (let* ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))
+         (nv (logand (- (spc-rd8 ea) 1) #xFF))
+         (r (spc-fetch8 cpu)))
+    (spc-wr8 ea nv)
+    (spc-add-cycles cpu 5)
+    (spc-branch cpu r (if (/= nv 0) 1 0))))
+
+(defspc #x7E cmp-y-dp "CMP Y, dp"
+  (spc-cmp8 cpu (spc700-y cpu) (spc-rd8 (spc-dp-addr cpu (spc-fetch8 cpu))))
+  (spc-add-cycles cpu 3))
+
+(defspc #x8E pop-p "POP PSW"
+  (setf (spc700-psw cpu) (spc-pop8 cpu))
+  (spc-add-cycles cpu 4))
+
+(defspc #x9E div-ya-x "DIV YA, X"
+  (spc-div cpu)
+  (spc-add-cycles cpu 12))
+
+(defspc #xAE pop-a "POP A"
+  (setf (spc700-a cpu) (spc-pop8 cpu))
+  (spc-add-cycles cpu 4))
+
+(defspc #xBE das "DAS A"
+  (spc-das cpu)
+  (spc-add-cycles cpu 3))
+
+(defspc #xCE pop-x "POP X"
+  (setf (spc700-x cpu) (spc-pop8 cpu))
+  (spc-add-cycles cpu 4))
+
+(defspc #xDE cbne-dpx "CBNE dp+X, rel"
+  (let* ((v (spc-rd8 (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF))))
+         (r (spc-fetch8 cpu)))
+    (spc-add-cycles cpu 6)
+    (spc-branch cpu r (if (/= (spc700-a cpu) v) 1 0))))
+
+(defspc #xEE pop-y "POP Y"
+  (setf (spc700-y cpu) (spc-pop8 cpu))
+  (spc-add-cycles cpu 4))
+
+(defspc #xFE dbnz-y "DBNZ Y, rel"
+  (let ((ny (logand (- (spc700-y cpu) 1) #xFF)) (r (spc-fetch8 cpu)))
+    (setf (spc700-y cpu) ny)
+    (spc-add-cycles cpu 4)
+    (spc-branch cpu r (if (/= ny 0) 1 0))))
+
+;;; ---- Low Nibble F: BRK, JMP, BRA, CALL, PCALL, RET, RETI, MOV, XCN, MUL, DAA, SLEEP, STOP -------
+
+(defspc #x0F brk "BRK"
+  (spc-push16 cpu (spc700-pc cpu))
+  (spc-push8 cpu (spc700-psw cpu))
+  (spc-set-flag cpu +psw-b+ 1)
+  (spc-set-flag cpu +psw-i+ 0)
+  (setf (spc700-pc cpu) (spc-rd16 +vec-brk+))
+  (spc-add-cycles cpu 8))
+
+(defspc #x1F jmp-abs-x "JMP [!a16+X]"
+  (let ((ea (logand (+ (spc-fetch16 cpu) (spc700-x cpu)) #xFFFF)))
+    (setf (spc700-pc cpu) (spc-rd16 ea))
+    (spc-add-cycles cpu 6)))
+
+(defspc #x2F bra "BRA rel"
+  (let ((r (spc-fetch8 cpu)))
+    (spc-add-cycles cpu 2)
+    (spc-branch cpu r 1)))
+
+(defspc #x3F call "CALL !a16"
+  (let ((t16 (spc-fetch16 cpu)))
+    (spc-push16 cpu (spc700-pc cpu))
+    (setf (spc700-pc cpu) t16)
+    (spc-add-cycles cpu 8)))
+
+(defspc #x4F pcall "PCALL u8"
+  (let ((u (spc-fetch8 cpu)))
+    (spc-push16 cpu (spc700-pc cpu))
+    (setf (spc700-pc cpu) (logior #xFF00 u))
+    (spc-add-cycles cpu 6)))
+
+(defspc #x5F jmp-abs "JMP !a16"
+  (setf (spc700-pc cpu) (spc-fetch16 cpu))
+  (spc-add-cycles cpu 3))
+
+(defspc #x6F ret "RET"
+  (setf (spc700-pc cpu) (spc-pop16 cpu))
+  (spc-add-cycles cpu 5))
+
+(defspc #x7F reti "RETI"
+  (setf (spc700-psw cpu) (spc-pop8 cpu)
+        (spc700-pc cpu) (spc-pop16 cpu))
+  (spc-add-cycles cpu 6))
+
+(defspc #x8F mov-dp-imm "MOV dp, #imm"
+  (let* ((imm (spc-fetch8 cpu)) (dst (spc-dp-addr cpu (spc-fetch8 cpu))))
+    (spc-wr8 dst imm)
+    (spc-add-cycles cpu 5)))
+
+(defspc #x9F xcn "XCN A"
+  (let ((a (spc700-a cpu)))
+    (setf (spc700-a cpu) (spc-set-nz8 cpu (logior (ash a -4) (logand (ash a 4) #xF0))))
+    (spc-add-cycles cpu 5)))
+
+(defspc #xAF mov-xinc-a "MOV (X)+, A"
+  (let ((x (spc700-x cpu)))
+    (spc-wr8 (spc-dp-addr cpu x) (spc700-a cpu))
+    (setf (spc700-x cpu) (logand (+ x 1) #xFF))
+    (spc-add-cycles cpu 4)))
+
+(defspc #xBF mov-a-xinc "MOV A, (X)+"
+  (let ((x (spc700-x cpu)))
+    (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-addr cpu x)))
+          (spc700-x cpu) (logand (+ x 1) #xFF))
+    (spc-add-cycles cpu 4)))
+
+(defspc #xCF mul-ya "MUL YA"
+  (spc-mul cpu)
+  (spc-add-cycles cpu 9))
+
+(defspc #xDF daa "DAA A"
+  (spc-daa cpu)
+  (spc-add-cycles cpu 3))
+
+(defspc #xEF sleep "SLEEP"
+  (setf (spc700-stopped cpu) 1)
+  (spc-add-cycles cpu 3))
+
+(defspc #xFF stop "STOP"
+  (setf (spc700-stopped cpu) 1)
+  (spc-add-cycles cpu 3))
+
+;;; ---- Decoder & Executor -------------------------------------------------------------------------
+
+(defun spc700-illegal (cpu insn)
+  (declare (type spc700 cpu) (type (unsigned-byte 8) insn))
+  (setf (spc700-exc cpu) +exc-refused+
+        (spc700-refused cpu) insn)
+  nil)
+
+(define-decoder spc700-decode spc700)
+(define-executor spc700-execute spc700 :illegal spc700-illegal)
 
 ;;; ---- Reset & Single Instruction Execution -------------------------------------------------------
 
@@ -116,246 +566,9 @@
   (when (/= (spc700-stopped cpu) 0)
     (spc-add-cycles cpu 2)
     (return-from spc700-step nil))
-  (let* ((op (spc-fetch8 cpu))
-         (lo (logand op #x0F)))
-    (declare (type u8 op lo))
-    (cond
-      ;; TCALL 0..15 (x1)
-      ((= lo 1)
-       (let* ((n (ash op -4))
-              (vec (- #xFFDE (* n 2))))
-         (declare (type u8 n) (type u16 vec))
-         (spc-push16 cpu (spc700-pc cpu))
-         (setf (spc700-pc cpu) (spc-rd16 vec))
-         (spc-add-cycles cpu 8)))
-      ;; SET1 / CLR1 dp.b (x2)
-      ((= lo 2)
-       (let* ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))
-              (mask (ash 1 (ash op -5)))
-              (v (spc-rd8 ea)))
-         (declare (type u16 ea) (type u8 mask v))
-         (if (= (logand op #x10) 0)
-             (spc-wr8 ea (logior v mask))
-             (spc-wr8 ea (logand v (logxor #xFF mask))))
-         (spc-add-cycles cpu 4)))
-      ;; BBS / BBC dp.b,rel (x3)
-      ((= lo 3)
-       (let* ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))
-              (rel (spc-fetch8 cpu))
-              (bit-set (if (/= (logand (spc-rd8 ea) (ash 1 (ash op -5))) 0) 1 0)))
-         (declare (type u16 ea) (type u8 rel bit-set))
-         (spc-add-cycles cpu 5)
-         (spc-branch cpu rel (if (= (logand op #x10) 0) bit-set (logxor bit-set 1)))))
-      ;; ALU group 04..BF with low nibble 4..9
-      ((and (< op #xC0) (>= lo 4) (<= lo 9))
-       (spc-exec-alu-group cpu op))
-      (t
-       (case op
-         ;; Low nibble 0: flags & branches
-         (#x00 (spc-add-cycles cpu 2)) ; NOP
-         (#x10 (let ((r (spc-fetch8 cpu))) (spc-add-cycles cpu 2) (spc-branch cpu r (if (= (logand (spc700-psw cpu) +psw-n+) 0) 1 0)))) ; BPL
-         (#x20 (spc-set-flag cpu +psw-p+ 0) (spc-add-cycles cpu 2)) ; CLRP
-         (#x30 (let ((r (spc-fetch8 cpu))) (spc-add-cycles cpu 2) (spc-branch cpu r (if (/= (logand (spc700-psw cpu) +psw-n+) 0) 1 0)))) ; BMI
-         (#x40 (spc-set-flag cpu +psw-p+ 1) (spc-add-cycles cpu 2)) ; SETP
-         (#x50 (let ((r (spc-fetch8 cpu))) (spc-add-cycles cpu 2) (spc-branch cpu r (if (= (logand (spc700-psw cpu) +psw-v+) 0) 1 0)))) ; BVC
-         (#x60 (spc-set-flag cpu +psw-c+ 0) (spc-add-cycles cpu 2)) ; CLRC
-         (#x70 (let ((r (spc-fetch8 cpu))) (spc-add-cycles cpu 2) (spc-branch cpu r (if (/= (logand (spc700-psw cpu) +psw-v+) 0) 1 0)))) ; BVS
-         (#x80 (spc-set-flag cpu +psw-c+ 1) (spc-add-cycles cpu 2)) ; SETC
-         (#x90 (let ((r (spc-fetch8 cpu))) (spc-add-cycles cpu 2) (spc-branch cpu r (if (= (logand (spc700-psw cpu) +psw-c+) 0) 1 0)))) ; BCC
-         (#xA0 (spc-set-flag cpu +psw-i+ 1) (spc-add-cycles cpu 3)) ; EI
-         (#xB0 (let ((r (spc-fetch8 cpu))) (spc-add-cycles cpu 2) (spc-branch cpu r (if (/= (logand (spc700-psw cpu) +psw-c+) 0) 1 0)))) ; BCS
-         (#xC0 (spc-set-flag cpu +psw-i+ 0) (spc-add-cycles cpu 3)) ; DI
-         (#xD0 (let ((r (spc-fetch8 cpu))) (spc-add-cycles cpu 2) (spc-branch cpu r (if (= (logand (spc700-psw cpu) +psw-z+) 0) 1 0)))) ; BNE
-         (#xE0 (spc-set-flag cpu (logior +psw-v+ +psw-h+) 0) (spc-add-cycles cpu 2)) ; CLRV
-         (#xF0 (let ((r (spc-fetch8 cpu))) (spc-add-cycles cpu 2) (spc-branch cpu r (if (/= (logand (spc700-psw cpu) +psw-z+) 0) 1 0)))) ; BEQ
-
-         ;; C4..F9 MOV & CMP X,#imm
-         (#xC4 (spc-wr8 (spc-dp-addr cpu (spc-fetch8 cpu)) (spc700-a cpu)) (spc-add-cycles cpu 4))
-         (#xC5 (spc-wr8 (spc-fetch16 cpu) (spc700-a cpu)) (spc-add-cycles cpu 5))
-         (#xC6 (spc-wr8 (spc-dp-addr cpu (spc700-x cpu)) (spc700-a cpu)) (spc-add-cycles cpu 4))
-         (#xC7 (spc-wr8 (spc-dp-rd16 cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)) (spc700-a cpu)) (spc-add-cycles cpu 7))
-         (#xC8 (spc-cmp8 cpu (spc700-x cpu) (spc-fetch8 cpu)) (spc-add-cycles cpu 2))
-         (#xC9 (spc-wr8 (spc-fetch16 cpu) (spc700-x cpu)) (spc-add-cycles cpu 5))
-         (#xD4 (spc-wr8 (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)) (spc700-a cpu)) (spc-add-cycles cpu 5))
-         (#xD5 (spc-wr8 (logand (+ (spc-fetch16 cpu) (spc700-x cpu)) #xFFFF) (spc700-a cpu)) (spc-add-cycles cpu 6))
-         (#xD6 (spc-wr8 (logand (+ (spc-fetch16 cpu) (spc700-y cpu)) #xFFFF) (spc700-a cpu)) (spc-add-cycles cpu 6))
-         (#xD7 (spc-wr8 (logand (+ (spc-dp-rd16 cpu (spc-fetch8 cpu)) (spc700-y cpu)) #xFFFF) (spc700-a cpu)) (spc-add-cycles cpu 7))
-         (#xD8 (spc-wr8 (spc-dp-addr cpu (spc-fetch8 cpu)) (spc700-x cpu)) (spc-add-cycles cpu 4))
-         (#xD9 (spc-wr8 (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-y cpu)) #xFF)) (spc700-x cpu)) (spc-add-cycles cpu 5))
-         (#xE4 (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-addr cpu (spc-fetch8 cpu))))) (spc-add-cycles cpu 3))
-         (#xE5 (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (spc-fetch16 cpu)))) (spc-add-cycles cpu 4))
-         (#xE6 (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-addr cpu (spc700-x cpu))))) (spc-add-cycles cpu 3))
-         (#xE7 (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-rd16 cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF))))) (spc-add-cycles cpu 6))
-         (#xE8 (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-fetch8 cpu))) (spc-add-cycles cpu 2))
-         (#xE9 (setf (spc700-x cpu) (spc-set-nz8 cpu (spc-rd8 (spc-fetch16 cpu)))) (spc-add-cycles cpu 4))
-         (#xF4 (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF))))) (spc-add-cycles cpu 4))
-         (#xF5 (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (logand (+ (spc-fetch16 cpu) (spc700-x cpu)) #xFFFF)))) (spc-add-cycles cpu 5))
-         (#xF6 (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (logand (+ (spc-fetch16 cpu) (spc700-y cpu)) #xFFFF)))) (spc-add-cycles cpu 5))
-         (#xF7 (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (logand (+ (spc-dp-rd16 cpu (spc-fetch8 cpu)) (spc700-y cpu)) #xFFFF)))) (spc-add-cycles cpu 6))
-         (#xF8 (setf (spc700-x cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-addr cpu (spc-fetch8 cpu))))) (spc-add-cycles cpu 3))
-         (#xF9 (setf (spc700-x cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-y cpu)) #xFF))))) (spc-add-cycles cpu 4))
-
-         ;; Low nibble A: 13-bit bit ops, 16-bit YA ops & MOV dp,dp
-         (#x0A (let* ((w (spc-fetch16 cpu)) (b (if (/= (logand (spc-rd8 (logand w #x1FFF)) (ash 1 (ash w -13))) 0) 1 0)))
-                 (when (= b 1) (spc-set-flag cpu +psw-c+ 1)) (spc-add-cycles cpu 5))) ; OR1 C,m.b
-         (#x1A (let* ((d (spc-fetch8 cpu)) (v (logand (- (spc-dp-rd16 cpu d) 1) #xFFFF)))
-                 (spc-wr8 (spc-dp-addr cpu d) (logand v #xFF))
-                 (spc-wr8 (spc-dp-addr cpu (logand (+ d 1) #xFF)) (ash v -8))
-                 (spc-set-nz16 cpu v) (spc-add-cycles cpu 6))) ; DECW dp
-         (#x2A (let* ((w (spc-fetch16 cpu)) (b (if (/= (logand (spc-rd8 (logand w #x1FFF)) (ash 1 (ash w -13))) 0) 1 0)))
-                 (when (= b 0) (spc-set-flag cpu +psw-c+ 1)) (spc-add-cycles cpu 5))) ; OR1 C,/m.b
-         (#x3A (let* ((d (spc-fetch8 cpu)) (v (logand (+ (spc-dp-rd16 cpu d) 1) #xFFFF)))
-                 (spc-wr8 (spc-dp-addr cpu d) (logand v #xFF))
-                 (spc-wr8 (spc-dp-addr cpu (logand (+ d 1) #xFF)) (ash v -8))
-                 (spc-set-nz16 cpu v) (spc-add-cycles cpu 6))) ; INCW dp
-         (#x4A (let* ((w (spc-fetch16 cpu)) (b (if (/= (logand (spc-rd8 (logand w #x1FFF)) (ash 1 (ash w -13))) 0) 1 0)))
-                 (when (= b 0) (spc-set-flag cpu +psw-c+ 0)) (spc-add-cycles cpu 4))) ; AND1 C,m.b
-         (#x5A (let* ((ya (spc700-ya cpu)) (v (spc-dp-rd16 cpu (spc-fetch8 cpu))))
-                 (spc-set-flag cpu +psw-c+ (if (>= ya v) 1 0))
-                 (spc-set-nz16 cpu (logand (- ya v) #xFFFF)) (spc-add-cycles cpu 4))) ; CMPW YA,dp
-         (#x6A (let* ((w (spc-fetch16 cpu)) (b (if (/= (logand (spc-rd8 (logand w #x1FFF)) (ash 1 (ash w -13))) 0) 1 0)))
-                 (when (= b 1) (spc-set-flag cpu +psw-c+ 0)) (spc-add-cycles cpu 4))) ; AND1 C,/m.b
-         (#x7A (spc-addw cpu (spc700-ya cpu) (spc-dp-rd16 cpu (spc-fetch8 cpu))) (spc-add-cycles cpu 5)) ; ADDW YA,dp
-         (#x8A (let* ((w (spc-fetch16 cpu)) (b (if (/= (logand (spc-rd8 (logand w #x1FFF)) (ash 1 (ash w -13))) 0) 1 0)))
-                 (when (= b 1) (setf (spc700-psw cpu) (logxor (spc700-psw cpu) +psw-c+))) (spc-add-cycles cpu 5))) ; EOR1 C,m.b
-         (#x9A (spc-subw cpu (spc700-ya cpu) (spc-dp-rd16 cpu (spc-fetch8 cpu))) (spc-add-cycles cpu 5)) ; SUBW YA,dp
-         (#xAA (let* ((w (spc-fetch16 cpu)) (b (if (/= (logand (spc-rd8 (logand w #x1FFF)) (ash 1 (ash w -13))) 0) 1 0)))
-                 (spc-set-flag cpu +psw-c+ b) (spc-add-cycles cpu 4))) ; MOV1 C,m.b
-         (#xBA (spc700-set-ya cpu (spc-set-nz16 cpu (spc-dp-rd16 cpu (spc-fetch8 cpu)))) (spc-add-cycles cpu 5)) ; MOVW YA,dp
-         (#xCA (let* ((w (spc-fetch16 cpu)) (ea (logand w #x1FFF)) (mask (ash 1 (ash w -13))) (v (spc-rd8 ea)))
-                 (if (/= (logand (spc700-psw cpu) +psw-c+) 0)
-                     (spc-wr8 ea (logior v mask))
-                     (spc-wr8 ea (logand v (logxor #xFF mask))))
-                 (spc-add-cycles cpu 6))) ; MOV1 m.b,C
-         (#xDA (let ((d (spc-fetch8 cpu)))
-                 (spc-wr8 (spc-dp-addr cpu d) (spc700-a cpu))
-                 (spc-wr8 (spc-dp-addr cpu (logand (+ d 1) #xFF)) (spc700-y cpu))
-                 (spc-add-cycles cpu 5))) ; MOVW dp,YA
-         (#xEA (let* ((w (spc-fetch16 cpu)) (ea (logand w #x1FFF)) (mask (ash 1 (ash w -13))))
-                 (spc-wr8 ea (logxor (spc-rd8 ea) mask)) (spc-add-cycles cpu 5))) ; NOT1 m.b
-         (#xFA (let* ((v (spc-rd8 (spc-dp-addr cpu (spc-fetch8 cpu))))
-                      (dst (spc-dp-addr cpu (spc-fetch8 cpu))))
-                 (spc-wr8 dst v) (spc-add-cycles cpu 5))) ; MOV dp_dst,dp_src
-
-         ;; Low nibbles B & C: shifts, rotates, INC/DEC, MOV Y
-         (#x0B (let ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))) (spc-wr8 ea (spc-asl8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 4)))
-         (#x0C (let ((ea (spc-fetch16 cpu))) (spc-wr8 ea (spc-asl8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 5)))
-         (#x1B (let ((ea (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)))) (spc-wr8 ea (spc-asl8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 5)))
-         (#x1C (setf (spc700-a cpu) (spc-asl8 cpu (spc700-a cpu))) (spc-add-cycles cpu 2))
-         (#x2B (let ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))) (spc-wr8 ea (spc-rol8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 4)))
-         (#x2C (let ((ea (spc-fetch16 cpu))) (spc-wr8 ea (spc-rol8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 5)))
-         (#x3B (let ((ea (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)))) (spc-wr8 ea (spc-rol8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 5)))
-         (#x3C (setf (spc700-a cpu) (spc-rol8 cpu (spc700-a cpu))) (spc-add-cycles cpu 2))
-         (#x4B (let ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))) (spc-wr8 ea (spc-lsr8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 4)))
-         (#x4C (let ((ea (spc-fetch16 cpu))) (spc-wr8 ea (spc-lsr8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 5)))
-         (#x5B (let ((ea (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)))) (spc-wr8 ea (spc-lsr8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 5)))
-         (#x5C (setf (spc700-a cpu) (spc-lsr8 cpu (spc700-a cpu))) (spc-add-cycles cpu 2))
-         (#x6B (let ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))) (spc-wr8 ea (spc-ror8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 4)))
-         (#x6C (let ((ea (spc-fetch16 cpu))) (spc-wr8 ea (spc-ror8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 5)))
-         (#x7B (let ((ea (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)))) (spc-wr8 ea (spc-ror8 cpu (spc-rd8 ea))) (spc-add-cycles cpu 5)))
-         (#x7C (setf (spc700-a cpu) (spc-ror8 cpu (spc700-a cpu))) (spc-add-cycles cpu 2))
-         (#x8B (let ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))) (spc-wr8 ea (spc-set-nz8 cpu (logand (- (spc-rd8 ea) 1) #xFF))) (spc-add-cycles cpu 4)))
-         (#x8C (let ((ea (spc-fetch16 cpu))) (spc-wr8 ea (spc-set-nz8 cpu (logand (- (spc-rd8 ea) 1) #xFF))) (spc-add-cycles cpu 5)))
-         (#x9B (let ((ea (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)))) (spc-wr8 ea (spc-set-nz8 cpu (logand (- (spc-rd8 ea) 1) #xFF))) (spc-add-cycles cpu 5)))
-         (#x9C (setf (spc700-a cpu) (spc-set-nz8 cpu (logand (- (spc700-a cpu) 1) #xFF))) (spc-add-cycles cpu 2))
-         (#xAB (let ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))) (spc-wr8 ea (spc-set-nz8 cpu (logand (+ (spc-rd8 ea) 1) #xFF))) (spc-add-cycles cpu 4)))
-         (#xAC (let ((ea (spc-fetch16 cpu))) (spc-wr8 ea (spc-set-nz8 cpu (logand (+ (spc-rd8 ea) 1) #xFF))) (spc-add-cycles cpu 5)))
-         (#xBB (let ((ea (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)))) (spc-wr8 ea (spc-set-nz8 cpu (logand (+ (spc-rd8 ea) 1) #xFF))) (spc-add-cycles cpu 5)))
-         (#xBC (setf (spc700-a cpu) (spc-set-nz8 cpu (logand (+ (spc700-a cpu) 1) #xFF))) (spc-add-cycles cpu 2))
-         (#xCB (spc-wr8 (spc-dp-addr cpu (spc-fetch8 cpu)) (spc700-y cpu)) (spc-add-cycles cpu 4))
-         (#xCC (spc-wr8 (spc-fetch16 cpu) (spc700-y cpu)) (spc-add-cycles cpu 5))
-         (#xDB (spc-wr8 (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF)) (spc700-y cpu)) (spc-add-cycles cpu 5))
-         (#xDC (setf (spc700-y cpu) (spc-set-nz8 cpu (logand (- (spc700-y cpu) 1) #xFF))) (spc-add-cycles cpu 2))
-         (#xEB (setf (spc700-y cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-addr cpu (spc-fetch8 cpu))))) (spc-add-cycles cpu 3))
-         (#xEC (setf (spc700-y cpu) (spc-set-nz8 cpu (spc-rd8 (spc-fetch16 cpu)))) (spc-add-cycles cpu 4))
-         (#xFB (setf (spc700-y cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF))))) (spc-add-cycles cpu 4))
-         (#xFC (setf (spc700-y cpu) (spc-set-nz8 cpu (logand (+ (spc700-y cpu) 1) #xFF))) (spc-add-cycles cpu 2))
-
-         ;; Low nibble D: PUSH, reg transfers, INC/DEC X, CMP Y,#imm, NOTC
-         (#x0D (spc-push8 cpu (spc700-psw cpu)) (spc-add-cycles cpu 4))
-         (#x1D (setf (spc700-x cpu) (spc-set-nz8 cpu (logand (- (spc700-x cpu) 1) #xFF))) (spc-add-cycles cpu 2))
-         (#x2D (spc-push8 cpu (spc700-a cpu)) (spc-add-cycles cpu 4))
-         (#x3D (setf (spc700-x cpu) (spc-set-nz8 cpu (logand (+ (spc700-x cpu) 1) #xFF))) (spc-add-cycles cpu 2))
-         (#x4D (spc-push8 cpu (spc700-x cpu)) (spc-add-cycles cpu 4))
-         (#x5D (setf (spc700-x cpu) (spc-set-nz8 cpu (spc700-a cpu))) (spc-add-cycles cpu 2))
-         (#x6D (spc-push8 cpu (spc700-y cpu)) (spc-add-cycles cpu 4))
-         (#x7D (setf (spc700-a cpu) (spc-set-nz8 cpu (spc700-x cpu))) (spc-add-cycles cpu 2))
-         (#x8D (setf (spc700-y cpu) (spc-set-nz8 cpu (spc-fetch8 cpu))) (spc-add-cycles cpu 2))
-         (#x9D (setf (spc700-x cpu) (spc-set-nz8 cpu (spc700-sp cpu))) (spc-add-cycles cpu 2))
-         (#xAD (spc-cmp8 cpu (spc700-y cpu) (spc-fetch8 cpu)) (spc-add-cycles cpu 2))
-         (#xBD (setf (spc700-sp cpu) (spc700-x cpu)) (spc-add-cycles cpu 2))
-         (#xCD (setf (spc700-x cpu) (spc-set-nz8 cpu (spc-fetch8 cpu))) (spc-add-cycles cpu 2))
-         (#xDD (setf (spc700-a cpu) (spc-set-nz8 cpu (spc700-y cpu))) (spc-add-cycles cpu 2))
-         (#xED (setf (spc700-psw cpu) (logxor (spc700-psw cpu) +psw-c+)) (spc-add-cycles cpu 3))
-         (#xFD (setf (spc700-y cpu) (spc-set-nz8 cpu (spc700-a cpu))) (spc-add-cycles cpu 2))
-
-         ;; Low nibble E: TSET1, TCLR1, CMP X/Y, CBNE, DBNZ, POP, DIV, DAS
-         (#x0E (let* ((ea (spc-fetch16 cpu)) (v (spc-rd8 ea)))
-                 (spc-set-nz8 cpu (logand (- (spc700-a cpu) v) #xFF))
-                 (spc-wr8 ea (logior v (spc700-a cpu))) (spc-add-cycles cpu 6))) ; TSET1 !a16
-         (#x1E (spc-cmp8 cpu (spc700-x cpu) (spc-rd8 (spc-fetch16 cpu))) (spc-add-cycles cpu 4))
-         (#x2E (let* ((v (spc-rd8 (spc-dp-addr cpu (spc-fetch8 cpu)))) (r (spc-fetch8 cpu)))
-                 (spc-add-cycles cpu 5) (spc-branch cpu r (if (/= (spc700-a cpu) v) 1 0)))) ; CBNE dp,rel
-         (#x3E (spc-cmp8 cpu (spc700-x cpu) (spc-rd8 (spc-dp-addr cpu (spc-fetch8 cpu)))) (spc-add-cycles cpu 3))
-         (#x4E (let* ((ea (spc-fetch16 cpu)) (v (spc-rd8 ea)))
-                 (spc-set-nz8 cpu (logand (- (spc700-a cpu) v) #xFF))
-                 (spc-wr8 ea (logand v (logxor #xFF (spc700-a cpu)))) (spc-add-cycles cpu 6))) ; TCLR1 !a16
-         (#x5E (spc-cmp8 cpu (spc700-y cpu) (spc-rd8 (spc-fetch16 cpu))) (spc-add-cycles cpu 4))
-         (#x6E (let* ((ea (spc-dp-addr cpu (spc-fetch8 cpu)))
-                      (nv (logand (- (spc-rd8 ea) 1) #xFF))
-                      (r (spc-fetch8 cpu)))
-                 (spc-wr8 ea nv) (spc-add-cycles cpu 5) (spc-branch cpu r (if (/= nv 0) 1 0)))) ; DBNZ dp,rel
-         (#x7E (spc-cmp8 cpu (spc700-y cpu) (spc-rd8 (spc-dp-addr cpu (spc-fetch8 cpu)))) (spc-add-cycles cpu 3))
-         (#x8E (setf (spc700-psw cpu) (spc-pop8 cpu)) (spc-add-cycles cpu 4))
-         (#x9E (spc-div cpu) (spc-add-cycles cpu 12)) ; DIV YA,X
-         (#xAE (setf (spc700-a cpu) (spc-pop8 cpu)) (spc-add-cycles cpu 4))
-         (#xBE (spc-das cpu) (spc-add-cycles cpu 3)) ; DAS A
-         (#xCE (setf (spc700-x cpu) (spc-pop8 cpu)) (spc-add-cycles cpu 4))
-         (#xDE (let* ((v (spc-rd8 (spc-dp-addr cpu (logand (+ (spc-fetch8 cpu) (spc700-x cpu)) #xFF))))
-                      (r (spc-fetch8 cpu)))
-                 (spc-add-cycles cpu 6) (spc-branch cpu r (if (/= (spc700-a cpu) v) 1 0)))) ; CBNE dp+X,rel
-         (#xEE (setf (spc700-y cpu) (spc-pop8 cpu)) (spc-add-cycles cpu 4))
-         (#xFE (let ((ny (logand (- (spc700-y cpu) 1) #xFF)) (r (spc-fetch8 cpu)))
-                 (setf (spc700-y cpu) ny) (spc-add-cycles cpu 4) (spc-branch cpu r (if (/= ny 0) 1 0)))) ; DBNZ Y,rel
-
-         ;; Low nibble F: BRK, JMP, BRA, CALL, PCALL, RET, RETI, MOV dp,#imm, XCN, (X)+, MUL, DAA, SLEEP, STOP
-         (#x0F (spc-push16 cpu (spc700-pc cpu))
-               (spc-push8 cpu (spc700-psw cpu))
-               (spc-set-flag cpu +psw-b+ 1)
-               (spc-set-flag cpu +psw-i+ 0)
-               (setf (spc700-pc cpu) (spc-rd16 +vec-brk+))
-               (spc-add-cycles cpu 8)) ; BRK
-         (#x1F (let ((ea (logand (+ (spc-fetch16 cpu) (spc700-x cpu)) #xFFFF)))
-                 (setf (spc700-pc cpu) (spc-rd16 ea)) (spc-add-cycles cpu 6))) ; JMP [!a16+X]
-         (#x2F (let ((r (spc-fetch8 cpu))) (spc-add-cycles cpu 2) (spc-branch cpu r 1))) ; BRA (total 4)
-         (#x3F (let ((t16 (spc-fetch16 cpu)))
-                 (spc-push16 cpu (spc700-pc cpu)) (setf (spc700-pc cpu) t16) (spc-add-cycles cpu 8))) ; CALL
-         (#x4F (let ((u (spc-fetch8 cpu)))
-                 (spc-push16 cpu (spc700-pc cpu)) (setf (spc700-pc cpu) (logior #xFF00 u)) (spc-add-cycles cpu 6))) ; PCALL
-         (#x5F (setf (spc700-pc cpu) (spc-fetch16 cpu)) (spc-add-cycles cpu 3)) ; JMP !a16
-         (#x6F (setf (spc700-pc cpu) (spc-pop16 cpu)) (spc-add-cycles cpu 5)) ; RET
-         (#x7F (setf (spc700-psw cpu) (spc-pop8 cpu)
-                     (spc700-pc cpu) (spc-pop16 cpu)) (spc-add-cycles cpu 6)) ; RETI
-         (#x8F (let* ((imm (spc-fetch8 cpu)) (dst (spc-dp-addr cpu (spc-fetch8 cpu))))
-                 (spc-wr8 dst imm) (spc-add-cycles cpu 5))) ; MOV dp,#imm
-         (#x9F (let ((a (spc700-a cpu)))
-                 (setf (spc700-a cpu) (spc-set-nz8 cpu (logior (ash a -4) (logand (ash a 4) #xF0))))
-                 (spc-add-cycles cpu 5))) ; XCN A
-         (#xAF (let ((x (spc700-x cpu)))
-                 (spc-wr8 (spc-dp-addr cpu x) (spc700-a cpu))
-                 (setf (spc700-x cpu) (logand (+ x 1) #xFF))
-                 (spc-add-cycles cpu 4))) ; MOV (X)+,A
-         (#xBF (let ((x (spc700-x cpu)))
-                 (setf (spc700-a cpu) (spc-set-nz8 cpu (spc-rd8 (spc-dp-addr cpu x)))
-                       (spc700-x cpu) (logand (+ x 1) #xFF))
-                 (spc-add-cycles cpu 4))) ; MOV A,(X)+
-         (#xCF (spc-mul cpu) (spc-add-cycles cpu 9)) ; MUL YA
-         (#xDF (spc-daa cpu) (spc-add-cycles cpu 3)) ; DAA A
-         (#xEF (setf (spc700-stopped cpu) 1) (spc-add-cycles cpu 3)) ; SLEEP
-         (#xFF (setf (spc700-stopped cpu) 1) (spc-add-cycles cpu 3)) ; STOP
-         (t
-          (setf (spc700-exc cpu) +exc-refused+
-                (spc700-refused cpu) op))))))
+  (let ((op (spc-fetch8 cpu)))
+    (declare (type u8 op))
+    (spc700-execute cpu op))
   (setf (spc700-npc cpu) (spc700-pc cpu))
   nil)
 
