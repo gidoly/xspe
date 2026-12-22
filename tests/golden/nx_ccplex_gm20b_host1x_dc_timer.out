@@ -1,0 +1,12 @@
+ok GM20B PTOP NUM_GPCS=1 and TPC_PER_GPC=2
+ok GM20B PMU Falcon HLE halted with MAILBOX0=0
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok GM20B NV_PMC_BOOT_0 = 0x12B000A1
+ok GM20B GPCPLL_CFG lock bit 17 set
+ok GM20B BAR1 GMMU + SMMU GPUB_ASID DRAM roundtrip
+ok Host1x CDMA (SMMU HC_ASID) syncpt 0 and DC-A/DC-B VSYNC syncpts 1..2
+ok CCPLEX NS EL1h handled all 6 IRQs (PPI 27/30, SPI 65/73/74/157)
+ok no unmapped SoC accesses
+nx_ccplex_gm20b_host1x_dc_timer: all passed
+[exit 0]
