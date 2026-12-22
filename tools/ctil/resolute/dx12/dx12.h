@@ -560,6 +560,8 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 void CTIL_N(host_dx12p_copy_image_rect)(uint32_t dst_image, uint32_t src_image, uint32_t sx, uint32_t sy,
 	uint32_t width, uint32_t height);
 uint32_t CTIL_N(host_dx12p_tex_stage_used)(void);
+void CTIL_N(host_dx12p_tex_cpu_begin)(uint32_t offset, uint32_t bytes);
+void CTIL_N(host_dx12p_tex_cpu_end)(void);
 uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t view_type, uint32_t mapping,
 	uint32_t levels);
 void CTIL_N(host_dx12p_srv_free)(uint32_t srv_id);

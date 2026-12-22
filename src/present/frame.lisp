@@ -1686,8 +1686,10 @@
        (let ((,at (present-upload-block ,pv ,bv)))
          (declare (type u32 ,at))
          (unless (= ,at #xFFFFFFFF)
+           (host-vkp-tex-cpu-begin ,at ,bv)
            ,@body
            (host-vkp-texture-copy ,iv ,lv ,lyv ,wv ,hv 1 ,at)
+           (host-vkp-tex-cpu-end)
            (maybe-prof-upload ,bv)
            t)))))
 
@@ -1704,12 +1706,14 @@
       (let ((at (present-upload-block p (wrap 32 bytes))) (k 0))
         (declare (type u32 at k))
         (unless (= at #xFFFFFFFF)
+          (host-vkp-tex-cpu-begin at (wrap 32 bytes))
           (loop while (<= (+ k 4) bytes)
                 do (host-vkp-put32 (+ at k) (host-vkp-get k 4)) (setq k (+ k 4)))
           (loop while (< k bytes)
                 do (host-vkp-put8 (+ at k) (host-vkp-get k 1)) (setq k (+ k 1)))
           (host-vkp-image-use crop 3)
           (host-vkp-texture-copy crop 0 0 w h 1 at)
+          (host-vkp-tex-cpu-end)
           (host-vkp-image-use crop 1))))
     crop))
 

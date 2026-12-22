@@ -155,6 +155,7 @@
     #:host-dx12p-image-view
     #:host-dx12p-texture #:host-dx12p-image-handle #:host-dx12p-image-free #:host-dx12p-image-use
     #:host-dx12p-texture-copy #:host-dx12p-texture-copy-box #:host-dx12p-tex-stage-used
+    #:host-dx12p-tex-cpu-begin #:host-dx12p-tex-cpu-end
     #:host-dx12p-srv-make #:host-dx12p-srv-free #:host-dx12p-sampler-make #:host-dx12p-sampler-free
     #:host-dx12p-texture-slots #:host-dx12p-bind-cbv-table #:host-dx12p-bind-textures #:host-dx12p-shader-make #:host-dx12p-shader-free
     #:host-dx12p-upload-buffer #:host-dx12p-upload-gpu-va #:host-dx12p-upload-size

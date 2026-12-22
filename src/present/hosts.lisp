@@ -267,6 +267,13 @@
   (present-ref-trace "texture-copy-box" image level layer x y z width height depth offset aspect)
   nil)
 
+(defhost host-vkp-tex-cpu-begin ((offset u32) (bytes u32)) nil
+  (declare (ignore offset bytes))
+  nil)
+
+(defhost host-vkp-tex-cpu-end () nil
+  nil)
+
 ;; BYTES of guest memory at EA into the upload buffer at OFFSET, every SWAP
 ;; bytes reversed (0 or 1: as they are)
 (defhost host-vkp-put-guest ((offset u32) (ea u32) (bytes u32) (swap u32)) nil

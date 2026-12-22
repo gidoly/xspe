@@ -176,7 +176,7 @@
     #:host-vkp-put8 #:host-vkp-put16 #:host-vkp-put32 #:host-vkp-put64 #:host-vkp-up-get64 #:host-vkp-put-words #:host-vkp-put-span #:+put-span-words+ #:host-vkp-put-pages #:host-vkp-put-span64 #:+put-span64-words+ #:host-vkp-frame-begin #:host-vkp-pass-barrier #:host-vkp-pass-barrier-domains
     #:host-vkp-frame-end #:host-vkp-pixel #:host-vkp-dump #:host-vkp-texture #:host-vkp-image-free
     #:host-vkp-image-handle #:host-vkp-image-use #:host-vkp-texture-copy #:host-vkp-texture-copy-aspect
-    #:host-vkp-texture-copy-box
+    #:host-vkp-texture-copy-box #:host-vkp-tex-cpu-begin #:host-vkp-tex-cpu-end
     #:host-vkp-put-guest #:host-vkp-put-wmem #:host-vkp-zero #:host-vkp-put-guest-strided #:host-vkp-put-constants #:host-vkp-put-indices #:host-vkp-put-quad-indices
     #:host-vkp-read-image #:host-vkp-read-image-aspect #:host-vkp-read-image-rect #:host-vkp-wait #:host-vkp-wait-last #:host-vkp-get-guest #:host-vkp-get-guest-rect #:host-vkp-defer-writeback #:host-vkp-get #:host-vkp-get-span #:host-vkp-hash-rgb
     #:host-vkp-hash-later #:host-vkp-hashes #:host-vkp-hash-take #:host-vkp-bind-programs #:host-vkp-bind-gcn

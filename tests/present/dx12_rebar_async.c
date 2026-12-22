@@ -128,9 +128,10 @@ static int run_cycle(const char *label, uint32_t mode)
 		return 1;
 	}
 
-	/* Aligned 256-byte row pitch + 512-byte offset must bypass tex_stage_buf. */
+	/* Aligned 256-byte row pitch + 512-byte offset must bypass tex_stage_buf, including via tex_cpu_begin. */
 	{
 		uint32_t tex = CTIL_N(host_dx12p_texture)(64u, 4u, 1u, 1u, 1u, DX12_FORMAT_R8G8B8A8_UNORM, 0u);
+		uint32_t i, got;
 		if (!tex) {
 			fprintf(stderr, "FAIL: %s aligned texture create failed\n", label);
 			CTIL_N(host_dx12p_close)();
@@ -139,15 +140,59 @@ static int run_cycle(const char *label, uint32_t mode)
 		cl = CTIL_N(host_dx12p_frame_begin)();
 		if (!cl)
 			fail("frame_begin tex direct");
+		CTIL_N(host_dx12p_tex_cpu_begin)(0u, 64u * 4u * 4u);
+		for (i = 0u; i < 64u * 4u; i++)
+			CTIL_N(host_dx12p_put32)(i * 4u, 0xFF112233u);
 		CTIL_N(host_dx12p_texture_copy)(tex, 0u, 0u, 64u, 4u, 1u, 0u);
+		CTIL_N(host_dx12p_tex_cpu_end)();
 		if (CTIL_N(host_dx12p_tex_stage_used)() != 0u) {
 			fprintf(stderr, "FAIL: %s aligned upload used tex_stage (%u bytes)\n", label,
 				CTIL_N(host_dx12p_tex_stage_used)());
 			CTIL_N(host_dx12p_close)();
 			return 1;
 		}
-		if (CTIL_N(host_dx12p_frame_end)(0u) != 0)
-			fail("frame_end tex direct");
+		if (CTIL_N(host_dx12p_read_image_rect)(tex, 0u, 0u, 64u, 4u, 0u, 4u, 0u) != 0)
+			fail("read aligned tex");
+		CTIL_N(host_dx12p_flush)();
+		CTIL_N(host_dx12p_wait)();
+		got = CTIL_N(host_dx12p_get)(0u, 4u);
+		if (got != 0xFF112233u) {
+			fprintf(stderr, "FAIL: %s aligned tex_cpu expected 0xFF112233 got 0x%08X\n", label, got);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		CTIL_N(host_dx12p_image_free)(tex);
+	}
+
+	/* Unaligned row pitch via tex_cpu_begin must stage from CPU-cached scratch without reading WC upload_ptr. */
+	{
+		uint32_t tex = CTIL_N(host_dx12p_texture)(16u, 4u, 1u, 1u, 1u, DX12_FORMAT_R8G8B8A8_UNORM, 0u);
+		uint32_t i, got0, got_last;
+		if (!tex) {
+			fprintf(stderr, "FAIL: %s unaligned texture create failed\n", label);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		cl = CTIL_N(host_dx12p_frame_begin)();
+		if (!cl)
+			fail("frame_begin tex unaligned");
+		CTIL_N(host_dx12p_tex_cpu_begin)(512u, 16u * 4u * 4u);
+		for (i = 0u; i < 16u * 4u; i++)
+			CTIL_N(host_dx12p_put32)(512u + i * 4u, 0xFF336699u);
+		CTIL_N(host_dx12p_texture_copy)(tex, 0u, 0u, 16u, 4u, 1u, 512u);
+		CTIL_N(host_dx12p_tex_cpu_end)();
+		if (CTIL_N(host_dx12p_read_image_rect)(tex, 0u, 0u, 16u, 4u, 0u, 4u, 0u) != 0)
+			fail("read unaligned tex");
+		CTIL_N(host_dx12p_flush)();
+		CTIL_N(host_dx12p_wait)();
+		got0 = CTIL_N(host_dx12p_get)(0u, 4u);
+		got_last = CTIL_N(host_dx12p_get)((16u * 4u - 1u) * 4u, 4u);
+		if (got0 != 0xFF336699u || got_last != 0xFF336699u) {
+			fprintf(stderr, "FAIL: %s unaligned tex_cpu expected 0xFF336699 got 0x%08X / 0x%08X\n",
+				label, got0, got_last);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
 		CTIL_N(host_dx12p_image_free)(tex);
 	}
 

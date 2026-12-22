@@ -332,6 +332,11 @@ static struct {
 	uint32_t up_want_local;           /* host_vkp_open's mode 16: the description never reads it back */
 	uint32_t up_local;                /* 1: it is DEVICE_LOCAL memory the host writes (never reads) */
 	uint32_t up_cached;               /* 1: the upload memory type has VK_MEMORY_PROPERTY_HOST_CACHED_BIT */
+	/* CPU-cached scratch for texture staging when up_cached == 0 (avoids scattered WC writes & HIC WC reads) */
+	uint8_t *tex_cpu_buf;
+	uint32_t tex_cpu_cap;
+	uint32_t tex_cpu_base;
+	uint32_t tex_cpu_len;
 	VkPipelineLayout layout;
 	PFN_vkCmdBindVertexBuffers2 cmd_bind_vb2;
 	/* translated programs: set 1 = the constant banks (dynamic offsets into
@@ -467,6 +472,9 @@ static int make_buffer_in(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryP
 static uint8_t *up_at(uint32_t offset, uint32_t bytes)
 {
 	uint32_t k, local;
+	if (P.tex_cpu_len && offset >= P.tex_cpu_base &&
+	    (uint64_t)(offset - P.tex_cpu_base) + bytes <= P.tex_cpu_len)
+		return P.tex_cpu_buf + (offset - P.tex_cpu_base);
 	if (P.up_n == 0)
 		return NULL;
 	k = offset / P.up_chunk;
@@ -2540,6 +2548,11 @@ void CTIL_N(host_vkp_close)(void)
 		vkFreeMemory(P.dev, P.up_mem[i], NULL);
 	}
 	P.up_n = 0;
+	free(P.tex_cpu_buf);
+	P.tex_cpu_buf = NULL;
+	P.tex_cpu_cap = 0;
+	P.tex_cpu_base = 0;
+	P.tex_cpu_len = 0;
 #ifdef VK_EXT_external_memory_host
 	for (i = 0; i < (uint32_t)(sizeof P.host_bufs / sizeof P.host_bufs[0]); i++) {
 		if (P.host_bufs[i].buf)
@@ -4532,15 +4545,44 @@ void CTIL_N(host_vkp_image_use)(uint32_t image, uint32_t use)
 /* record a copy of the upload buffer at OFFSET (tightly packed rows) into LEVEL, LAYER, box (X, Y, Z)
    WIDTH x HEIGHT x DEPTH of IMAGE; ASPECT (0 = image's depth/color default, else VkImageAspectFlags).
    The image is moved to transfer destination first */
+void CTIL_N(host_vkp_tex_cpu_begin)(uint32_t offset, uint32_t bytes)
+{
+	P.tex_cpu_len = 0;
+	if (!P.open || P.up_cached || bytes == 0 || bytes > (64u * 1024u * 1024u))
+		return;
+	if (bytes > P.tex_cpu_cap) {
+		uint32_t ncap = P.tex_cpu_cap ? P.tex_cpu_cap : (1u * 1024u * 1024u);
+		uint8_t *nbuf;
+		while (ncap < bytes)
+			ncap = (ncap <= (32u * 1024u * 1024u)) ? (ncap * 2u) : (64u * 1024u * 1024u);
+		nbuf = (uint8_t *)realloc(P.tex_cpu_buf, ncap);
+		if (!nbuf)
+			return;
+		P.tex_cpu_buf = nbuf;
+		P.tex_cpu_cap = ncap;
+	}
+	P.tex_cpu_base = offset;
+	P.tex_cpu_len = bytes;
+}
+
+void CTIL_N(host_vkp_tex_cpu_end)(void)
+{
+	P.tex_cpu_len = 0;
+}
+
 void CTIL_N(host_vkp_texture_copy_box)(uint32_t image, uint32_t level, uint32_t layer, uint32_t x, uint32_t y,
 	uint32_t z, uint32_t width, uint32_t height, uint32_t depth, uint32_t offset, uint32_t aspect)
 {
 	struct target *t;
 	VkBufferImageCopy c;
 	uint32_t eff_d, mw, mh, md;
+	int from_cpu = 0;
+	uint32_t cpu_off = 0, cpu_len = 0;
 	if (!P.open || image == 0 || image > P.nimg || !P.img[image - 1].image || width == 0 || height == 0 ||
-	    P.up_chunk == 0 || (offset / P.up_chunk) >= P.up_n)
+	    P.up_chunk == 0 || (offset / P.up_chunk) >= P.up_n) {
+		P.tex_cpu_len = 0;
 		return;
+	}
 	t = &P.img[image - 1];
 	eff_d = depth ? depth : 1u;
 	mw = level < 32 ? (t->width >> level) : 0u;
@@ -4553,14 +4595,24 @@ void CTIL_N(host_vkp_texture_copy_box)(uint32_t image, uint32_t level, uint32_t 
 	if (!md)
 		md = 1u;
 	if (level >= t->levels || layer >= t->layers ||
-	    (uint64_t)x + width > mw || (uint64_t)y + height > mh || (uint64_t)z + eff_d > md)
+	    (uint64_t)x + width > mw || (uint64_t)y + height > mh || (uint64_t)z + eff_d > md) {
+		P.tex_cpu_len = 0;
 		return;
+	}
+	if (P.tex_cpu_len && offset >= P.tex_cpu_base && (offset - P.tex_cpu_base) < P.tex_cpu_len) {
+		from_cpu = 1;
+		cpu_off = offset - P.tex_cpu_base;
+		cpu_len = P.tex_cpu_len - cpu_off;
+	}
 #if defined(VK_EXT_host_image_copy)
 	/* Direct host-to-image copy for newly allocated (UNDEFINED) eligible 2D textures,
-	   skipping the GPU staging buffer copy and command-buffer barrier. */
-	if (t->host_transfer && P.host_image_copy && !t->depth && !aspect && !(t->flags & 3u) &&
-	    eff_d == 1u && t->levels == 1u && t->layers == 1u && t->layout == VK_IMAGE_LAYOUT_UNDEFINED) {
-		const uint8_t *src_ptr = P.up_ptr[up_index(offset)] + (offset % P.up_chunk);
+	   skipping the GPU staging buffer copy and command-buffer barrier.
+	   Only run when the source pointer is CPU-cached (never read back Write-Combined ReBAR VRAM). */
+	if ((P.up_cached || from_cpu) && t->host_transfer && P.host_image_copy && !t->depth && !aspect &&
+	    !(t->flags & 3u) && eff_d == 1u && t->levels == 1u && t->layers == 1u &&
+	    t->layout == VK_IMAGE_LAYOUT_UNDEFINED) {
+		const uint8_t *src_ptr =
+			from_cpu ? (P.tex_cpu_buf + cpu_off) : (P.up_ptr[up_index(offset)] + (offset % P.up_chunk));
 		VkHostImageLayoutTransitionInfoEXT tr;
 		VkMemoryToImageCopyEXT region;
 		VkCopyMemoryToImageInfoEXT ci;
@@ -4597,11 +4649,20 @@ void CTIL_N(host_vkp_texture_copy_box)(uint32_t image, uint32_t level, uint32_t 
 			ci.pRegions = &region;
 			if (P.copy_mem_to_image(P.dev, &ci) == VK_SUCCESS) {
 				P.hic_uploads++;
+				if (from_cpu)
+					P.tex_cpu_len = 0;
 				return;
 			}
 		}
 	}
 #endif
+	if (from_cpu) {
+		uint32_t k = up_index(offset);
+		uint32_t local = offset % P.up_chunk;
+		if (k < P.up_n && (uint64_t)local + cpu_len <= P.up_chunk)
+			memcpy(P.up_ptr[k] + local, P.tex_cpu_buf + cpu_off, cpu_len);
+		P.tex_cpu_len = 0;
+	}
 	CTIL_N(host_vkp_image_use)(image, 3);
 	memset(&c, 0, sizeof c);
 	c.bufferOffset = offset % P.up_chunk;

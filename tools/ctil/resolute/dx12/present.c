@@ -177,6 +177,11 @@ static struct {
 	ID3D12Resource *tex_stage_buf;
 	uint8_t *tex_stage_ptr;
 	uint32_t tex_stage_used;
+	/* CPU-cached scratch for texture staging (avoids scattered writes and WC reads from upload_ptr) */
+	uint8_t *tex_cpu_buf;
+	uint32_t tex_cpu_cap;
+	uint32_t tex_cpu_base;
+	uint32_t tex_cpu_len;
 	uint32_t uma_uploads;
 	uint32_t uma_readbacks;
 	/* Writeback staging + host mirror */
@@ -1320,6 +1325,11 @@ void CTIL_N(host_dx12p_close)(void)
 		P.tex_stage_buf = NULL;
 		P.tex_stage_ptr = NULL;
 	}
+	free(P.tex_cpu_buf);
+	P.tex_cpu_buf = NULL;
+	P.tex_cpu_cap = 0;
+	P.tex_cpu_base = 0;
+	P.tex_cpu_len = 0;
 	if (P.upload_buf) {
 		ID3D12Resource_Unmap(P.upload_buf, 0, NULL);
 		ID3D12Resource_Release(P.upload_buf);
@@ -2105,6 +2115,31 @@ uint32_t CTIL_N(host_dx12p_tex_stage_used)(void)
 	return P.tex_stage_used;
 }
 
+void CTIL_N(host_dx12p_tex_cpu_begin)(uint32_t offset, uint32_t bytes)
+{
+	P.tex_cpu_len = 0;
+	if (!P.open || bytes == 0 || bytes > DX12P_TEX_STAGE_SIZE)
+		return;
+	if (bytes > P.tex_cpu_cap) {
+		uint32_t ncap = P.tex_cpu_cap ? P.tex_cpu_cap : (1u * 1024u * 1024u);
+		uint8_t *nbuf;
+		while (ncap < bytes)
+			ncap = (ncap <= DX12P_TEX_STAGE_SIZE / 2u) ? (ncap * 2u) : DX12P_TEX_STAGE_SIZE;
+		nbuf = (uint8_t *)realloc(P.tex_cpu_buf, ncap);
+		if (!nbuf)
+			return;
+		P.tex_cpu_buf = nbuf;
+		P.tex_cpu_cap = ncap;
+	}
+	P.tex_cpu_base = offset;
+	P.tex_cpu_len = bytes;
+}
+
+void CTIL_N(host_dx12p_tex_cpu_end)(void)
+{
+	P.tex_cpu_len = 0;
+}
+
 void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_t layer, uint32_t x, uint32_t y,
 	uint32_t z, uint32_t width, uint32_t height, uint32_t depth, uint32_t offset, uint32_t aspect)
 {
@@ -2114,11 +2149,16 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 	DXGI_FORMAT copy_fmt;
 	uint32_t bw, bh, bbytes, row_blocks, row_count, d, src_row_bytes, dst_row_pitch, total_bytes, staged_off;
 	uint32_t zi, yi, plane_stride, fp_w, fp_h;
+	uint64_t copy_bytes;
+	int from_cpu = 0;
+	const uint8_t *src_cpu = NULL;
 	const uint8_t *src_base;
 
 	if (!P.open || !P.upload_ptr || image == 0 || image > P.nimg ||
-	    !P.img[image - 1u].res || width == 0 || height == 0)
+	    !P.img[image - 1u].res || width == 0 || height == 0) {
+		P.tex_cpu_len = 0;
 		return;
+	}
 	t = &P.img[image - 1u];
 	d = depth ? depth : 1u;
 	if (t->is_depth) {
@@ -2139,8 +2179,10 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 		dst_row_pitch = fp.Footprint.RowPitch;
 		total_bytes = dst_row_pitch * row_count * d;
 	} else {
-		if (aspect)
+		if (aspect) {
+			P.tex_cpu_len = 0;
 			return;
+		}
 		copy_fmt = t->fmt;
 		format_block_info(t->fmt, &bw, &bh, &bbytes);
 		row_blocks = (width + bw - 1u) / bw;
@@ -2151,8 +2193,16 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 		fp_w = (bw > 1u) ? (row_blocks * bw) : width;
 		fp_h = (bh > 1u) ? (row_count * bh) : height;
 	}
-	if ((uint64_t)offset + (uint64_t)src_row_bytes * row_count * d > P.upload_size)
+	copy_bytes = (uint64_t)src_row_bytes * row_count * d;
+	if ((uint64_t)offset + copy_bytes > P.upload_size) {
+		P.tex_cpu_len = 0;
 		return;
+	}
+	if (P.tex_cpu_len && offset >= P.tex_cpu_base &&
+	    (uint64_t)(offset - P.tex_cpu_base) + copy_bytes <= P.tex_cpu_len) {
+		from_cpu = 1;
+		src_cpu = P.tex_cpu_buf + (offset - P.tex_cpu_base);
+	}
 
 	/* UMA direct zero-copy path: write straight into L0 CPU-accessible texture memory,
 	   skipping the staging buffer copy and GPU CopyTextureRegion. */
@@ -2166,36 +2216,46 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 		dst_box.bottom = y + height;
 		dst_box.back = z + d;
 		if (SUCCEEDED(ID3D12Resource_WriteToSubresource(t->res, subres, &dst_box,
-								P.upload_ptr + offset,
+								from_cpu ? src_cpu : (P.upload_ptr + offset),
 								src_row_bytes,
 								src_row_bytes * row_count))) {
 			P.uma_uploads++;
+			if (from_cpu)
+				P.tex_cpu_len = 0;
 			return;
 		}
 	}
 
 	CTIL_N(dx12_cmd_lock)();
 	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
+		if (from_cpu)
+			P.tex_cpu_len = 0;
 		CTIL_N(dx12_cmd_unlock)();
 		return;
 	}
 
 	memset(&src, 0, sizeof src);
 	if (!t->is_depth && (offset & 511u) == 0u && src_row_bytes == dst_row_pitch && P.upload_buf) {
+		if (from_cpu)
+			memcpy(P.upload_ptr + offset, src_cpu, (size_t)copy_bytes);
 		src.pResource = P.upload_buf;
 		src.PlacedFootprint.Offset = offset;
 	} else {
 		if (!P.tex_stage_ptr) {
+			if (from_cpu)
+				P.tex_cpu_len = 0;
 			CTIL_N(dx12_cmd_unlock)();
 			return;
 		}
 		staged_off = (P.tex_stage_used + 511u) & ~511u;
 		if (staged_off + total_bytes > DX12P_TEX_STAGE_SIZE) {
 			fprintf(stderr, CTIL_NAME ": dx12p texture staging buffer exhausted\n");
+			if (from_cpu)
+				P.tex_cpu_len = 0;
 			CTIL_N(dx12_cmd_unlock)();
 			return;
 		}
-		src_base = P.upload_ptr + offset;
+		src_base = from_cpu ? src_cpu : (P.upload_ptr + offset);
 		for (zi = 0; zi < d; zi++) {
 			for (yi = 0; yi < row_count; yi++) {
 				const uint8_t *srow = src_base + ((size_t)zi * row_count + yi) * src_row_bytes;
@@ -2208,6 +2268,8 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 		src.pResource = P.tex_stage_buf;
 		src.PlacedFootprint.Offset = staged_off;
 	}
+	if (from_cpu)
+		P.tex_cpu_len = 0;
 
 	CTIL_N(host_dx12p_image_use)(image, 3);
 	plane_stride = t->levels * ((t->flags & 2u) || t->d > 1u ? 1u : t->layers);
@@ -2591,24 +2653,37 @@ uint32_t CTIL_N(host_dx12p_upload_size)(void) { return P.upload_size; }
 uint32_t CTIL_N(host_dx12p_upload_chunk)(void) { return P.upload_chunk; }
 uint32_t CTIL_N(host_dx12p_in_flight)(void) { return DX12P_IN_FLIGHT; }
 
+static inline uint8_t *upload_write_ptr(uint32_t offset, uint32_t bytes)
+{
+	if (P.tex_cpu_len && offset >= P.tex_cpu_base &&
+	    (uint64_t)(offset - P.tex_cpu_base) + bytes <= P.tex_cpu_len)
+		return P.tex_cpu_buf + (offset - P.tex_cpu_base);
+	if (P.upload_ptr && (uint64_t)offset + bytes <= P.upload_size)
+		return P.upload_ptr + offset;
+	return NULL;
+}
+
 void CTIL_N(host_dx12p_put8)(uint32_t offset, uint32_t value)
 {
-	if (P.upload_ptr && offset < P.upload_size)
-		P.upload_ptr[offset] = (uint8_t)value;
+	uint8_t *dst = upload_write_ptr(offset, 1u);
+	if (dst)
+		*dst = (uint8_t)value;
 }
 
 void CTIL_N(host_dx12p_put16)(uint32_t offset, uint32_t value)
 {
-	if (P.upload_ptr && offset + 2u <= P.upload_size) {
+	uint8_t *dst = upload_write_ptr(offset, 2u);
+	if (dst) {
 		uint16_t v = (uint16_t)value;
-		memcpy(P.upload_ptr + offset, &v, 2);
+		memcpy(dst, &v, 2);
 	}
 }
 
 void CTIL_N(host_dx12p_put32)(uint32_t offset, uint32_t value)
 {
-	if (P.upload_ptr && offset + 4u <= P.upload_size)
-		memcpy(P.upload_ptr + offset, &value, 4);
+	uint8_t *dst = upload_write_ptr(offset, 4u);
+	if (dst)
+		memcpy(dst, &value, 4);
 }
 
 uint32_t CTIL_N(host_dx12p_get)(uint32_t offset, uint32_t bytes)
@@ -2626,8 +2701,9 @@ uint32_t CTIL_N(host_dx12p_get)(uint32_t offset, uint32_t bytes)
 
 void CTIL_N(host_dx12p_put_bytes)(uint32_t offset, const void *src, uint32_t bytes)
 {
-	if (P.upload_ptr && src && (uint64_t)offset + bytes <= P.upload_size)
-		memcpy(P.upload_ptr + offset, src, bytes);
+	uint8_t *dst = src ? upload_write_ptr(offset, bytes) : NULL;
+	if (dst)
+		memcpy(dst, src, bytes);
 }
 
 void CTIL_N(host_dx12p_put_wmem)(uint32_t offset, uint64_t ea, uint32_t bytes)
@@ -2636,9 +2712,11 @@ void CTIL_N(host_dx12p_put_wmem)(uint32_t offset, uint64_t ea, uint32_t bytes)
 	uint8_t *dst;
 	uint8_t *src;
 	uint32_t done = 0;
-	if (!P.upload_ptr || bytes == 0 || (uint64_t)offset + bytes > P.upload_size)
+	if (bytes == 0)
 		return;
-	dst = P.upload_ptr + offset;
+	dst = upload_write_ptr(offset, bytes);
+	if (!dst)
+		return;
 	src = CTIL_N(wmem_span)(ea, bytes);
 	if (CTIL_WMEM_SPAN_OK(src)) {
 		memcpy(dst, src, bytes);
@@ -2667,8 +2745,9 @@ void CTIL_N(host_dx12p_put_wmem)(uint32_t offset, uint64_t ea, uint32_t bytes)
 
 void CTIL_N(host_dx12p_zero)(uint32_t offset, uint32_t bytes)
 {
-	if (P.upload_ptr && bytes && (uint64_t)offset + bytes <= P.upload_size)
-		memset(P.upload_ptr + offset, 0, bytes);
+	uint8_t *dst = bytes ? upload_write_ptr(offset, bytes) : NULL;
+	if (dst)
+		memset(dst, 0, bytes);
 }
 
 void CTIL_N(host_dx12p_put_constants)(uint32_t offset, const uint32_t *words, uint32_t bytes)

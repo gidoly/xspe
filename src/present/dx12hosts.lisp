@@ -185,6 +185,13 @@
 
 (defhost host-dx12p-tex-stage-used () u32 0)
 
+(defhost host-dx12p-tex-cpu-begin ((offset u32) (bytes u32)) nil
+  (declare (ignore offset bytes))
+  nil)
+
+(defhost host-dx12p-tex-cpu-end () nil
+  nil)
+
 (defhost host-dx12p-srv-make ((image u32) (format u32) (view-type u32) (mapping u32) (levels u32)) u32
   (let ((id *present-dx12-next-srv*))
     (incf *present-dx12-next-srv*)
