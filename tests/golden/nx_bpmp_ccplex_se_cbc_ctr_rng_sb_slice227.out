@@ -1,0 +1,12 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok BPMP and CCPLEX executed live code and BPMP halted
+ok SE AES-128-CBC encrypt, decrypt, and RNG OP_DONE with ERR_STATUS=0
+ok SE CBC ciphertext matches NIST SP 800-38A F.2.1 and AArch64 CBC
+ok SE CBC decrypt round-trip matches plaintext bit-for-bit
+ok SE RNG output matches deterministic AES-128(0, 0) block
+ok SB_CSR sticky-1 locks preserved across BPMP and CCPLEX
+ok IRAM mailbox magic and PMC_SCRATCH0..4 handoff verified
+ok no unmapped SoC accesses
+nx_bpmp_ccplex_se_cbc_ctr_rng_sb_slice227: all passed
+[exit 0]
