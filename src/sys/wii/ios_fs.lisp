@@ -108,7 +108,8 @@
     (declare (type u32 n) (type u8 done))
     (dotimes (i 63)
       (if (= done 0)
-          (let ((b (if (< (+ (the u64 pa) i) #x100000000)
+          (let ((b (if (and (< (+ (the u64 pa) i) #x100000000)
+                            (ipc-ram-range-ok (wrap 32 (+ pa i)) 1))
                        (gc-read8 (wrap 32 (+ pa i)))
                        0)))
             (declare (type u8 b))
@@ -129,7 +130,8 @@
     (declare (type u32 n) (type u8 done))
     (dotimes (i 63)
       (if (= done 0)
-          (let ((b (if (< (+ (the u64 pa) i) #x100000000)
+          (let ((b (if (and (< (+ (the u64 pa) i) #x100000000)
+                            (ipc-ram-range-ok (wrap 32 (+ pa i)) 1))
                        (gc-read8 (wrap 32 (+ pa i)))
                        0)))
             (declare (type u8 b))
@@ -552,7 +554,7 @@
   (declare (type u32 slot pos buf-pa len))
   (if (or (>= slot +nand-max-entries+)
           (/= (aref *nand-kind* slot) +nand-kind-file+)
-          (and (> len 0) (not (ipc-range-ok buf-pa len))))
+          (and (> len 0) (not (ipc-ram-range-ok buf-pa len))))
       +fs-einval+
       (let* ((sz (aref *nand-size* slot))
              (avail (if (< pos sz) (- sz pos) 0))
@@ -593,7 +595,7 @@
   (declare (type u32 slot pos buf-pa len))
   (if (or (>= slot +nand-max-entries+)
           (/= (aref *nand-kind* slot) +nand-kind-file+)
-          (and (> len 0) (not (ipc-range-ok buf-pa len)))
+          (and (> len 0) (not (ipc-ram-range-ok buf-pa len)))
           (> len (- #xFFFFFFFF pos)))
       +fs-einval+
       (let ((end (+ pos len)))
@@ -637,7 +639,7 @@
            (< slot +nand-max-entries+)
            (= (aref *nand-kind* slot) +nand-kind-file+)
            (>= out-len 8)
-           (ipc-range-ok out-pa 8))
+           (ipc-ram-range-ok out-pa 8))
       (progn
         (gc-write32 out-pa (aref *nand-size* slot))
         (gc-write32 (+ out-pa 4) pos)
@@ -669,7 +671,7 @@
 (defun ios-fs-create-entry (kind in-pa in-len)
   "create a directory or file from 76-byte FSAttr struct at IN-PA"
   (declare (type u8 kind) (type u32 in-pa in-len))
-  (if (or (< in-len 74) (not (ipc-range-ok in-pa 74)))
+  (if (or (< in-len 74) (not (ipc-ram-range-ok in-pa 74)))
       +fs-einval+
       (let ((plen (nand-load-path-a (+ in-pa 6))))
         (declare (type u32 plen))
@@ -704,7 +706,7 @@
      (ios-fs-reset)
      0)
     ((= ioctl #x02)                     ; ISFS_GETSTATS
-     (if (and (>= out-len 28) (ipc-range-ok out-pa 28))
+     (if (and (>= out-len 28) (ipc-ram-range-ok out-pa 28))
          (let* ((used (ios-fs-used-inodes))
                 (ublk (ios-fs-used-blocks))
                 (fblk (if (< ublk +nand-total-blocks+) (- +nand-total-blocks+ ublk) 0)))
@@ -721,7 +723,7 @@
     ((= ioctl #x03)                     ; ISFS_CREATEDIR
      (ios-fs-create-entry +nand-kind-dir+ in-pa in-len))
     ((= ioctl #x05)                     ; ISFS_SETATTR
-     (if (or (< in-len 74) (not (ipc-range-ok in-pa 74)))
+     (if (or (< in-len 74) (not (ipc-ram-range-ok in-pa 74)))
          +fs-einval+
          (let ((plen (nand-load-path-a (+ in-pa 6))))
            (declare (type u32 plen))
@@ -740,7 +742,7 @@
                              (aref *nand-attr* slot) (gc-read8 (+ in-pa 73)))
                        0)))))))
     ((= ioctl #x06)                     ; ISFS_GETATTR
-     (if (or (= in-pa 0) (not (ipc-range-ok in-pa 1)) (< out-len 74) (not (ipc-range-ok out-pa 74)))
+     (if (or (= in-pa 0) (not (ipc-ram-range-ok in-pa 1)) (< out-len 74) (not (ipc-ram-range-ok out-pa 74)))
          +fs-einval+
          (let ((plen (nand-load-path-a in-pa)))
            (declare (type u32 plen))
@@ -760,12 +762,12 @@
                        (gc-write8 (+ out-pa 71) (aref *nand-group-perm* slot))
                        (gc-write8 (+ out-pa 72) (aref *nand-other-perm* slot))
                        (gc-write8 (+ out-pa 73) (aref *nand-attr* slot))
-                       (when (and (>= out-len 76) (ipc-range-ok out-pa 76))
+                       (when (and (>= out-len 76) (ipc-ram-range-ok out-pa 76))
                          (gc-write8 (+ out-pa 74) 0)
                          (gc-write8 (+ out-pa 75) 0))
                        0)))))))
     ((= ioctl #x07)                     ; ISFS_DELETE
-     (if (or (= in-pa 0) (not (ipc-range-ok in-pa 1)))
+     (if (or (= in-pa 0) (not (ipc-ram-range-ok in-pa 1)))
          +fs-einval+
          (let* ((dir-len (nand-load-path-a in-pa))
                 (slot (nand-find-a)))
@@ -791,7 +793,7 @@
                         (aref *nand-cap* slot) 0)
                   0)))))
     ((= ioctl #x08)                     ; ISFS_RENAME
-     (if (or (< in-len 128) (not (ipc-range-ok in-pa 128)))
+     (if (or (< in-len 128) (not (ipc-ram-range-ok in-pa 128)))
          +fs-einval+
          (let ((src-len (nand-load-path-a in-pa))
                (dst-len (nand-load-path-b (+ in-pa 64))))
@@ -842,7 +844,7 @@
     ((= ioctl #x09)                     ; ISFS_CREATEFILE
      (ios-fs-create-entry +nand-kind-file+ in-pa in-len))
     ((= ioctl #x0A)                     ; ISFS_SETFILEVERCTRL (UNVERIFIED live)
-     (if (or (< in-len 74) (not (ipc-range-ok in-pa 74)))
+     (if (or (< in-len 74) (not (ipc-ram-range-ok in-pa 74)))
          +fs-einval+
          (let ((plen (nand-load-path-a (+ in-pa 6))))
            (declare (type u32 plen))
@@ -866,14 +868,14 @@
     ((or (> in-cnt 32)
          (> out-cnt 32)
          (and (or (> in-cnt 0) (> out-cnt 0))
-              (not (ipc-range-ok vec-pa (* (+ in-cnt out-cnt) 8)))))
+              (not (ipc-ram-range-ok vec-pa (* (+ in-cnt out-cnt) 8)))))
      +fs-einval+)
     ((= ioctl #x04)                     ; ISFS_READDIR
      (if (or (< in-cnt 1) (< out-cnt 1))
          +fs-einval+
          (let ((dir-pa (ipc-vec-ptr vec-pa 0)))
            (declare (type u32 dir-pa))
-           (if (or (= dir-pa 0) (not (ipc-range-ok dir-pa 1)))
+           (if (or (= dir-pa 0) (not (ipc-ram-range-ok dir-pa 1)))
                +fs-einval+
                (let* ((dir-len (nand-load-path-a dir-pa))
                       (slot (nand-find-a)))
@@ -886,7 +888,7 @@
                                (cnt-pa (ipc-vec-ptr vec-pa 1))
                                (cnt-len (ipc-vec-len vec-pa 1)))
                            (declare (type u32 cnt cnt-pa cnt-len))
-                           (if (or (= cnt-pa 0) (< cnt-len 4) (not (ipc-range-ok cnt-pa 4)))
+                           (if (or (= cnt-pa 0) (< cnt-len 4) (not (ipc-ram-range-ok cnt-pa 4)))
                                +fs-einval+
                                (progn
                                  (dotimes (i +nand-max-entries+)
@@ -900,7 +902,7 @@
                              (let ((max-pa (ipc-vec-ptr vec-pa 1))
                                    (max-len (ipc-vec-len vec-pa 1)))
                                (declare (type u32 max-pa max-len))
-                               (if (or (= max-pa 0) (< max-len 4) (not (ipc-range-ok max-pa 4)))
+                               (if (or (= max-pa 0) (< max-len 4) (not (ipc-ram-range-ok max-pa 4)))
                                    +fs-einval+
                                    (let ((max-cnt (gc-read32 max-pa))
                                          (buf-pa (ipc-vec-ptr vec-pa in-cnt))
@@ -912,8 +914,8 @@
                                          (cnt 0))
                                      (declare (type u32 max-cnt buf-pa buf-len cnt-pa cnt-len name-off wpos cnt))
                                      (if (or (= cnt-pa 0) (< cnt-len 4)
-                                             (not (ipc-range-ok cnt-pa 4))
-                                             (and (> buf-len 0) (not (ipc-range-ok buf-pa buf-len))))
+                                             (not (ipc-ram-range-ok cnt-pa 4))
+                                             (and (> buf-len 0) (not (ipc-ram-range-ok buf-pa buf-len))))
                                          +fs-einval+
                                          (progn
                                            (dotimes (i +nand-max-entries+)
@@ -939,7 +941,7 @@
          +fs-einval+
          (let ((dir-pa (ipc-vec-ptr vec-pa 0)))
            (declare (type u32 dir-pa))
-           (if (or (= dir-pa 0) (not (ipc-range-ok dir-pa 1)))
+           (if (or (= dir-pa 0) (not (ipc-ram-range-ok dir-pa 1)))
                +fs-einval+
                (let ((dir-len (nand-load-path-a dir-pa)))
                  (declare (type u32 dir-len))
@@ -955,8 +957,8 @@
                                  (ino-pa (ipc-vec-ptr vec-pa (+ in-cnt 1)))
                                  (ino-len (ipc-vec-len vec-pa (+ in-cnt 1))))
                              (declare (type u32 blocks inodes blk-pa blk-len ino-pa ino-len))
-                             (if (or (= blk-pa 0) (< blk-len 4) (not (ipc-range-ok blk-pa 4))
-                                     (= ino-pa 0) (< ino-len 4) (not (ipc-range-ok ino-pa 4)))
+                             (if (or (= blk-pa 0) (< blk-len 4) (not (ipc-ram-range-ok blk-pa 4))
+                                     (= ino-pa 0) (< ino-len 4) (not (ipc-ram-range-ok ino-pa 4)))
                                  +fs-einval+
                                  (progn
                                    (dotimes (i +nand-max-entries+)

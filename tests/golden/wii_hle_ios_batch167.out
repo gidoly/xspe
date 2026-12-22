@@ -1,0 +1,7 @@
+fs-life: fmt 0 stats 0/4000/FFFFFF9B mkdir 0/FFFFFF97/FFFFFF9B mkfile 0 attr 0/3/FFFFFF9B/FFFFFF9B sa 0/FFFFFF9B
+fs-ext: rd 0/1/FFFFFF9B/FFFFFF9B rdf 0/1/FFFFFF9B use 0/2/FFFFFF9B ren 0/FFFFFF9B del 0/FFFFFF96/FFFFFF9B shut 0 vbad FFFFFF9B cl 0
+es-bad: v FFFFFC07 devid FFFFFC07 tid FFFFFC07 vcnt FFFFFC07 views FFFFFC07 tdir FFFFFC07 b2 FFFFFC07 cert FFFFFC07 shcnt FFFFFC07 cl 0
+bt-bad: v FFFFFC07 ctrl FFFFFC07 bep FFFFFC07 bdat FFFFFC07 intr FFFFFC07 cl 0
+stm-bad: open FFFFFC07 ver FFFFFC07 idle FFFFFC07 set FFFFFC07 dim FFFFFC07 gdim FFFFFC07 led FFFFFC07 cl 0
+batch167-done: unknown 0 unmapped 0
+[exit 0]
