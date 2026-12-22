@@ -1,0 +1,9 @@
+fp-ps: cnt 1 srr0 8000314C srr1 00008030 u8 0D180000 s16 00020006
+ipc: cnt 3 fd 0 res 0 close 0 dev-id 04000001 msg 00004100
+pe-vi: tok 1 fin 1 val 0120 reg 0120 vi 1 xfb 10100000
+dec: cnt 1
+pi-end: total 6 last 00010100 sr 00010000 pend 0
+mem-sync: m1 B120D00E m2 1/3/1/1/1/1/6/B120D00E
+unmapped: 0 io-unknown: 0
+hle-batch120: done
+[exit 0]
