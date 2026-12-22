@@ -430,8 +430,8 @@
 (defconstant +present-dyn-blend+ 32)
 (defconstant +present-dyn-all+ 63)
 
-(defmacro +present-bufcache-cap+ () 64)
-(defmacro +present-bufcache-mask+ () 63)
+(defmacro +present-bufcache-cap+ () 1024)
+(defmacro +present-bufcache-mask+ () 1023)
 
 (declaim (type u32 *present-input-hits*))
 (defparameter *present-input-hits* 0)   ; staged buffer cache hits (reused within upload epoch)
@@ -440,14 +440,17 @@
   (uploads 0 :type u32)
   (last-upload 0 :type u32)
   (active 0 :type u32)
-  (valid (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (64)))
-  (address (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
-   :type (simple-array (unsigned-byte 64) (64)))
-  (bytes (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (64)))
-  (offset (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (64)))
+  (used-n 0 :type u32)
+  (used (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (1024)))
+  (valid (make-array 1024 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (1024)))
+  (address (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (1024)))
+  (bytes (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (1024)))
+  (offset (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (1024)))
   (hits 0 :type u64)
   (misses 0 :type u64)
   (invalidated 0 :type u64)
@@ -457,39 +460,51 @@
 (defparameter *present-bufcache* (make-present-bufcache))
 
 (defun present-stage-invalidate ()
-  "invalidate all cached staged-buffer entries in *PRESENT-BUFCACHE*"
+  "invalidate all cached staged-buffer entries in *PRESENT-BUFCACHE* in O(used-n)"
   (let ((bc *present-bufcache*))
-    (when (> (pbc-active bc) 0)
-      (dotimes (i (+present-bufcache-cap+))
-        (setf (aref (pbc-valid bc) i) 0))
-      (setf (pbc-active bc) 0)))
+    (when (> (pbc-used-n bc) 0)
+      (let ((n (pbc-used-n bc))
+            (used (pbc-used bc))
+            (val (pbc-valid bc)))
+        (declare (type u32 n))
+        (dotimes (i n)
+          (setf (aref val (aref used i)) 0)))
+      (setf (pbc-used-n bc) 0
+            (pbc-active bc) 0)))
   nil)
 
 (defun present-stage-invalidate-range (address bytes)
-  "invalidate cached staged-buffer entries overlapping [ADDRESS, ADDRESS + BYTES)"
+  "invalidate cached staged-buffer entries overlapping [ADDRESS, ADDRESS + BYTES) in O(used-n)"
   (declare (type u64 address bytes))
   (let ((bc *present-bufcache*))
     (when (and (> (pbc-active bc) 0) (> bytes 0))
       (let ((end (if (> bytes (- #xFFFFFFFFFFFFFFFF address))
                      #xFFFFFFFFFFFFFFFF
-                     (+ address bytes))))
-        (declare (type u64 end))
-        (dotimes (i (+present-bufcache-cap+))
-          (when (= (aref (pbc-valid bc) i) 1)
-            (let* ((ea (aref (pbc-address bc) i))
-                   (eb (aref (pbc-bytes bc) i))
-                   (ee (if (> (the u64 eb) (- #xFFFFFFFFFFFFFFFF ea))
-                           #xFFFFFFFFFFFFFFFF
-                           (+ ea (the u64 eb)))))
-              (declare (type u64 ea ee) (type u32 eb))
-              (when (and (< ea end) (< address ee))
-                (setf (aref (pbc-valid bc) i) 0
-                      (pbc-active bc) (- (pbc-active bc) 1)
-                      (pbc-invalidated bc) (+ (pbc-invalidated bc) 1)))))))))
+                     (+ address bytes)))
+            (n (pbc-used-n bc))
+            (used (pbc-used bc))
+            (val (pbc-valid bc))
+            (addrs (pbc-address bc))
+            (bsz (pbc-bytes bc)))
+        (declare (type u64 end) (type u32 n))
+        (dotimes (k n)
+          (let ((i (aref used k)))
+            (declare (type u32 i))
+            (when (= (aref val i) 1)
+              (let* ((ea (aref addrs i))
+                     (eb (aref bsz i))
+                     (ee (if (> (the u64 eb) (- #xFFFFFFFFFFFFFFFF ea))
+                             #xFFFFFFFFFFFFFFFF
+                             (+ ea (the u64 eb)))))
+                (declare (type u64 ea ee) (type u32 eb))
+                (when (and (< ea end) (< address ee))
+                  (setf (aref val i) 0
+                        (pbc-active bc) (- (pbc-active bc) 1)
+                        (pbc-invalidated bc) (+ (pbc-invalidated bc) 1))))))))))
   nil)
 
 (defun present-stage-slot (address bytes)
-  "hash slot in [0, 64) for guest range (ADDRESS, BYTES)"
+  "hash slot in [0, 1024) for guest range (ADDRESS, BYTES)"
   (declare (type u64 address) (type u32 bytes))
   (logand (logxor (wrap 32 (ash address -6))
                   (wrap 32 (ash address -18))
@@ -512,7 +527,7 @@
           (free #xFFFFFFFF))
       (declare (type u32 base free))
       (when (> (pbc-active bc) 0)
-        (dotimes (k 4)
+        (dotimes (k 8)
           (let ((s (logand (+ base k) (+present-bufcache-mask+))))
             (declare (type u32 s))
             (if (= (aref (pbc-valid bc) s) 1)
@@ -532,7 +547,11 @@
   (declare (type present p) (type u64 address) (type u32 bytes at slot))
   (let ((bc *present-bufcache*))
     (if (= (aref (pbc-valid bc) slot) 0)
-        (setf (pbc-active bc) (+ (pbc-active bc) 1))
+        (progn
+          (setf (pbc-active bc) (+ (pbc-active bc) 1))
+          (when (< (pbc-used-n bc) (+present-bufcache-cap+))
+            (setf (aref (pbc-used bc) (pbc-used-n bc)) slot
+                  (pbc-used-n bc) (+ (pbc-used-n bc) 1))))
         (setf (pbc-evicts bc) (+ (pbc-evicts bc) 1)))
     (setf (aref (pbc-valid bc) slot) 1
           (aref (pbc-address bc) slot) address

@@ -87,6 +87,14 @@
         (check "stage-vertices vb0 offset eq" (gfx-ref g vertex-buffer 0 offset) o0)
         (check "stage-vertices vb1 buffer eq" (gfx-ref g vertex-buffer 1 buffer) b1)
         (check "stage-vertices vb1 offset eq" (gfx-ref g vertex-buffer 1 offset) o1)))
+    ;; With enabled vertex attribute referencing only binding 0, binding 1 is skipped
+    (present-stage-invalidate)
+    (setf (gfx-ref g vertex-attribute 0 enable) 1
+          (gfx-ref g vertex-attribute 0 binding) 0)
+    (let ((puts-before *test-put-calls*))
+      (check "stage-vertices skips unused binding 1" (present-stage-vertices p g) 1)
+      (check "stage-vertices copied only binding 0" *test-put-calls* (+ puts-before 1)))
+    (setf (gfx-ref g vertex-attribute 0 enable) 0)
 
     ;; 5. Constant-bank intra-draw dedup (shared VS/FS bank) and cross-draw continuation cache
     (present-cbuf-invalidate)
