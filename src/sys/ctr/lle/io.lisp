@@ -2342,7 +2342,8 @@
       (#x02C (setf (aref *cdma-int-ris* idx)
                    (logandc2 (aref *cdma-int-ris* idx) (logand wval lmask)))
              (cdma-sync-irq idx))
-      (#xD04 (when (= (logand off 3) 0)
+      (#xD04 ;; PL330 DBGCMD (#xD04) is 32-bit word-only per PL330 TRM; ignore sub-word writes.
+             (when (= lmask #xFFFFFFFF)
                (let* ((inst0 (aref *cdma-dbginst0* idx))
                       (op    (logand (ash inst0 -16) #xFF))
                       (ch    (logand (ash inst0 -24) #xFF)))
@@ -3027,6 +3028,7 @@
           (aref *cdma-ch-dar* i) 0 (aref *cdma-ch-ccr* i) 0
           (aref *cdma-ch-lc0* i) 0 (aref *cdma-ch-lc1* i) 0
           (aref *cdma-ch-csr* i) 0 (aref *cdma-ch-ftr* i) 0))
+  (dotimes (i 256) (setf (aref *pl330-fifo* i) 0))
   (setq *lcd-parallax-cnt* 0 *lcd-parallax-pwm* 0 *lcd-clk-dis* 0 *lcd-rst* 0)
   (dotimes (i 2)
     (setf (aref *lcd-flags* i) 0 (aref *lcd-fill* i) 0
