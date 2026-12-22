@@ -1,0 +1,7 @@
+ios-boot: marker B0070282 rst FFFFFFFF ahb 00000000->FFFFFFFF
+gx-tex: tl FF6B2F4F tr FF19642B bl FF243C6F br FFC05908 distinct 1
+gx-xfb: tfbl 00100000 dcr 0005 pe-sr 000F->0003 tok 0282 pi 0600 cp 000C xfb 4B854B98
+stm-sync: tl FF6B2F4F br FFC05908 comb 00AB7647 ack 5A5A0282 bway-ack 00AB7647 eq 1
+ipc-summary: rounds 4 open 1 ioctl 2 close 1 last 2 reply 000060C0 fd-open 0 verify 600D0282 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
