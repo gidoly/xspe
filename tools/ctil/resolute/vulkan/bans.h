@@ -102,6 +102,10 @@ static const struct vk_ban vk_bans[] = {
 	{ "VK_FORMAT_EAC_R11G11_SNORM_BLOCK", "off", "radv", "*", "any",
 	  "emulates ETC2/EAC without the ES 3.0 C.1.7 base codeword -128 -> -127 clamp (Mesa vk_texcompress_etc2.c)",
 	  "xspe #2236 (RADV with vk_require_etc2=true on Mesa 26.2.6)", 0 },
+	{ "VK_EXT_conditional_rendering", "off", "intel-windows", "*", "windows",
+	  "never completes a submission that records a render pass under a render condition, with no device loss "
+	  "and the GPU busy, and on some runs stops the machine (Arc A770 on 101.9175)",
+	  "ScarletNX e6ab9ea23 (Eglantine report to Intel, 2026-12-03)", 0 },
 };
 
 /* the keys an "off" line can turn off with another plan left: the rest are said with "xspe has no

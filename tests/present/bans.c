@@ -101,6 +101,12 @@ int main(void)
 	      "radv 26.2.6 eac snorm");
 	CHECK(strstr(holding("turnip", VMAKE(26, 2, 99), "android"), "VK_FORMAT_EAC_R11_SNORM_BLOCK") == NULL,
 	      "turnip keeps native eac snorm");
+	CHECK(!strcmp(holding("intel-windows", 101u << 14 | 9175u, "windows"), "VK_EXT_conditional_rendering:0"),
+	      "intel-windows 101.9175 conditional rendering");
+	CHECK(!strcmp(holding("intel-windows", 101u << 14 | 9175u, "linux"), ""),
+	      "intel-windows conditional rendering windows only");
+	CHECK(strstr(holding("anv", VMAKE(25, 0, 0), "linux"), "VK_EXT_conditional_rendering") == NULL,
+	      "anv keeps conditional rendering");
 	CHECK(vk_ban_driver_id("no-such-driver") == 0, "an unknown driver");
 	/* among SPIR-V instructions, only OpSRem has an alternate covering; OpConvertSToF/OpConvertUToF do not yet */
 	for (i = 0; i < sizeof vk_ban_avoidable / sizeof vk_ban_avoidable[0]; i++)
