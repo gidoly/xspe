@@ -234,8 +234,10 @@
     (if (= i cvm-max)
         (progn (cvm-add m w) (sched-wake w rc-ok))
         (progn
-          (setq *sched-seq* (+ *sched-seq* 1))
-          (setf (aref *thr-wait* w) wait-lock (aref *thr-wobj* w) m (aref *thr-seq* w) *sched-seq*)
+          (let ((dl (aref *thr-deadline* w)))
+            (declare (type (unsigned-byte 64) dl))
+            (sched-requeue w wait-lock m)
+            (setf (aref *thr-deadline* w) dl))
           (mutex-wait w (aref *cvm-owner* i)))))
   nil)
 
