@@ -45,3 +45,14 @@ add_test(NAME cbc_direct_s3
         "-DEVAL_INPUT=${XSPE_CORE};${XSPE_CBC}"
         -DRUNNER=${cbc_isa_t}/direct_s3_run.lisp
         -P ${cbc_isa_t}/direct_s3_test.cmake)
+add_test(NAME cbc_direct_s4
+    COMMAND ${CMAKE_COMMAND}
+        -DCTIL=$<TARGET_FILE:ctil>
+        -DOUT_CBC=${CMAKE_CURRENT_BINARY_DIR}/cbc_direct_s4_test.cbc
+        -DOUT_NATIVE_CBC=${CMAKE_CURRENT_BINARY_DIR}/cbc_direct_s4_native.cbc
+        ${_cbc_s3_aot_args}
+        "-DCORE_MIN=${PROJECT_SOURCE_DIR}/src/core/package.lisp;${PROJECT_SOURCE_DIR}/src/core/types.lisp;${PROJECT_SOURCE_DIR}/src/core/host.lisp"
+        -DPROG=${cbc_isa_t}/direct_s4_prog.lisp
+        "-DEVAL_INPUT=${XSPE_CORE};${XSPE_CBC}"
+        -DRUNNER=${cbc_isa_t}/direct_s4_run.lisp
+        -P ${cbc_isa_t}/direct_s4_test.cmake)
