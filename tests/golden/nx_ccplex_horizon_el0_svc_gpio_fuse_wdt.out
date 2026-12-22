@@ -1,0 +1,13 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok SVC counts and EC (svc-gpio=1, svc-fuse=1, svc-wdt=1, EC=#x15, ret=0,0,0)
+ok GPIO port A, PINMUX sticky LOCK and PWM CSR0/1 readbacks
+ok FUSE ctrl/SKU/ODM4 and sticky locks enforced
+ok WDT0/TMR1 expiry fired GICv2 SPI 0 (INTID 32) and cleared
+ok TPIDRRO_EL0 preserved in EL0
+ok zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_el0_svc_gpio_fuse_wdt: all passed
+[exit 0]
