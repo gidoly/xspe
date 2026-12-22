@@ -66,19 +66,19 @@
 (defun ipc-vec-ptr (vec-pa idx)
   "physical pointer of IOS_Ioctlv vector IDX at VEC-PA"
   (declare (type u32 vec-pa idx))
-  (gc-read32 (+ vec-pa (* idx 8))))
+  (gc-read32 (wrap 32 (+ vec-pa (wrap 32 (* idx 8))))))
 
 (defun ipc-vec-len (vec-pa idx)
   "byte length of IOS_Ioctlv vector IDX at VEC-PA"
   (declare (type u32 vec-pa idx))
-  (gc-read32 (+ vec-pa (* idx 8) 4)))
+  (gc-read32 (wrap 32 (+ vec-pa (wrap 32 (* idx 8)) 4))))
 
 (defun ipc-write-reply (req-pa cmd res)
   "write the 3-word IOS IPC reply header at REQ-PA (cmd=8 IPC_REPLY, result=RES, prev-cmd=CMD)"
   (declare (type u32 req-pa cmd res))
   (gc-write32 req-pa 8)
-  (gc-write32 (+ req-pa 4) res)
-  (gc-write32 (+ req-pa 8) cmd)
+  (gc-write32 (wrap 32 (+ req-pa 4)) res)
+  (gc-write32 (wrap 32 (+ req-pa 8)) cmd)
   nil)
 
 ;;; ---- path helpers (zero runtime heap allocation) ---------------------------------------------

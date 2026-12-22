@@ -1,0 +1,8 @@
+ipc-vec-wrap: 11223344 11223344
+crypto-guards: FFFFFC07 FFFFFC07 FFFFFC07 FFFFFC07
+sha-u64-wrap: 0 00000000 000001F8
+sdio-present-subword: b=00 h=0000 w=00000000
+wd-zero-cap: first=00 after=A5
+ncd-zero-cap: rc=0 first=00 after=5A
+hle-batch16: done
+[exit 0]

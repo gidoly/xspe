@@ -132,22 +132,26 @@
                         +ipc-einval+
                         (progn
                           (gc-write32 out0-pa 0)
-                          (dotimes (i out1-len)
-                            (gc-write8 (+ out1-pa i) 0))
+                          (let ((z (min out1-len #x10000)))
+                            (declare (type u32 z))
+                            (dotimes (i z)
+                              (gc-write8 (wrap 32 (+ out1-pa i)) 0)))
                           (let ((n (if (< out1-len 256) out1-len 256)))
                             (declare (type u32 n))
                             (dotimes (i n)
-                              (gc-write8 (+ out1-pa i) (aref *ncd-cfg* i))))
+                              (gc-write8 (wrap 32 (+ out1-pa i)) (aref *ncd-cfg* i))))
                           +ipc-ok+))))
                  ((or (= out0-pa 0) (= out0-len 0))
                   +ipc-einval+)
                  (t
-                  (dotimes (i out0-len)
-                    (gc-write8 (+ out0-pa i) 0))
+                  (let ((z (min out0-len #x10000)))
+                    (declare (type u32 z))
+                    (dotimes (i z)
+                      (gc-write8 (wrap 32 (+ out0-pa i)) 0)))
                   (let ((n (if (< out0-len 256) out0-len 256)))
                     (declare (type u32 n))
                     (dotimes (i n)
-                      (gc-write8 (+ out0-pa i) (aref *ncd-cfg* i))))
+                      (gc-write8 (wrap 32 (+ out0-pa i)) (aref *ncd-cfg* i))))
                   +ipc-ok+)))
           (#x04                         ; NCD_WRITE_CONFIG
            (if (or (= in-cnt 0)
@@ -161,7 +165,7 @@
                      (let ((n (if (< in0-len 256) in0-len 256)))
                        (declare (type u32 n))
                        (dotimes (i n)
-                         (setf (aref *ncd-cfg* i) (gc-read8 (+ in0-pa i))))
+                         (setf (aref *ncd-cfg* i) (gc-read8 (wrap 32 (+ in0-pa i)))))
                        (when (> out-cnt 0) (gc-write32 out0-pa 0))
                        +ipc-ok+)))))
           (#x05                         ; NCD_GET_LINK_STATUS (0 = offline)
@@ -192,8 +196,10 @@
            (if (or (= out-cnt 0) (= out0-pa 0) (= out0-len 0))
                +ipc-einval+
                (progn
-                 (dotimes (i out0-len)
-                   (gc-write8 (+ out0-pa i) 0))
+                 (let ((z (min out0-len #x10000)))
+                   (declare (type u32 z))
+                   (dotimes (i z)
+                     (gc-write8 (wrap 32 (+ out0-pa i)) 0)))
                  +ipc-ok+)))
           (t
            (when (= (logand *ios-net-said* 1) 0)
@@ -516,11 +522,13 @@
 ;;; ---- /dev/net/wd/command ---------------------------------------------------------------------
 
 (defun wd-zero-buf (pa len)
-  "zero LEN bytes at guest physical address PA when non-zero"
+  "zero up to #x10000 bytes at guest physical address PA when non-zero"
   (declare (type u32 pa len))
   (when (and (/= pa 0) (> len 0))
-    (dotimes (i len)
-      (gc-write8 (+ pa i) 0)))
+    (let ((n (min len #x10000)))
+      (declare (type u32 n))
+      (dotimes (i n)
+        (gc-write8 (wrap 32 (+ pa i)) 0))))
   nil)
 
 (defun wd-dispatch (ioctl in-pa in-len out-pa out-len)

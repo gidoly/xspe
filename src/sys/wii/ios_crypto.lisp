@@ -103,7 +103,7 @@ updates *IOS-AES-IV* with final chaining IV (*AES-IV*)"
       (setq *ios-crypto-said* (logior *ios-crypto-said* 1))
       (say 1 "wii: /dev/aes IOS_IOCTLV " (hex ioctl 4) " is not implemented"))
     (return-from ios-aes-ioctlv +ipc-einval+))
-  (when (or (< in-cnt 2) (< out-cnt 2))
+  (when (or (= vec-pa 0) (< in-cnt 2) (< out-cnt 2) (> in-cnt 32) (> out-cnt 32))
     (return-from ios-aes-ioctlv +ipc-einval+))
   (let* ((src-pa (ipc-vec-ptr vec-pa 0))
          (src-len (ipc-vec-len vec-pa 0))
@@ -120,12 +120,12 @@ updates *IOS-AES-IV* with final chaining IV (*AES-IV*)"
               (and (> src-len 0) (or (= src-pa 0) (= dst-pa 0) (< dst-len src-len))))
       (return-from ios-aes-ioctlv +ipc-einval+))
     (dotimes (i 16)
-      (setf (aref *ios-aes-key* i) (gc-read8 (+ key-pa i))
-            (aref *ios-aes-iv* i) (gc-read8 (+ iv-pa i))))
+      (setf (aref *ios-aes-key* i) (gc-read8 (wrap 32 (+ key-pa i)))
+            (aref *ios-aes-iv* i) (gc-read8 (wrap 32 (+ iv-pa i)))))
     (ios-aes-run (if (= ioctl +aes-ioctlv-encrypt+) 1 0) src-pa dst-pa src-len)
     ;; Write back the updated chaining IV (final ciphertext block) into out1
     (dotimes (i 16)
-      (gc-write8 (+ iv-pa i) (aref *ios-aes-iv* i)))
+      (gc-write8 (wrap 32 (+ iv-pa i)) (aref *ios-aes-iv* i)))
     +ipc-ok+))
 
 ;;; ---- /dev/sha (streaming SHA-1) --------------------------------------------------------------
@@ -134,17 +134,17 @@ updates *IOS-AES-IV* with final chaining IV (*AES-IV*)"
   "load 5-word big-endian SHA-1 state from guest CTX-PA into *IOS-SHA-H*, returning 64-bit bit_count"
   (declare (type u32 ctx-pa))
   (dotimes (i 5)
-    (setf (aref *ios-sha-h* i) (gc-read32 (+ ctx-pa (* i 4)))))
-  (logior (ash (the u64 (gc-read32 (+ ctx-pa 20))) 32)
-          (the u64 (gc-read32 (+ ctx-pa 24)))))
+    (setf (aref *ios-sha-h* i) (gc-read32 (wrap 32 (+ ctx-pa (* i 4))))))
+  (logior (ash (the u64 (gc-read32 (wrap 32 (+ ctx-pa 20)))) 32)
+          (the u64 (gc-read32 (wrap 32 (+ ctx-pa 24))))))
 
 (defun ios-sha-store-ctx (ctx-pa bits)
   "store *IOS-SHA-H* and 64-bit bit_count BITS into 28-byte big-endian guest context at CTX-PA"
   (declare (type u32 ctx-pa) (type u64 bits))
   (dotimes (i 5)
-    (gc-write32 (+ ctx-pa (* i 4)) (aref *ios-sha-h* i)))
-  (gc-write32 (+ ctx-pa 20) (wrap 32 (ash bits -32)))
-  (gc-write32 (+ ctx-pa 24) (wrap 32 bits))
+    (gc-write32 (wrap 32 (+ ctx-pa (* i 4))) (aref *ios-sha-h* i)))
+  (gc-write32 (wrap 32 (+ ctx-pa 20)) (wrap 32 (ash bits -32)))
+  (gc-write32 (wrap 32 (+ ctx-pa 24)) (wrap 32 bits))
   nil)
 
 (defun ios-sha-compress-guest (src-pa nbytes)
@@ -166,7 +166,7 @@ updates *IOS-AES-IV* with final chaining IV (*AES-IV*)"
 (defun ios-sha-ioctlv (ioctl in-cnt out-cnt vec-pa)
   "IOS_IOCTLV handler for /dev/sha (#x00 init, #x01 update, #x02 final)"
   (declare (type u32 ioctl in-cnt out-cnt vec-pa))
-  (when (< out-cnt 1)
+  (when (or (= vec-pa 0) (< out-cnt 1) (> in-cnt 32) (> out-cnt 32))
     (return-from ios-sha-ioctlv +ipc-einval+))
   (let ((ctx-pa (ipc-vec-ptr vec-pa in-cnt))
         (ctx-len (ipc-vec-len vec-pa in-cnt)))
@@ -190,7 +190,7 @@ updates *IOS-AES-IV* with final chaining IV (*AES-IV*)"
            (declare (type u64 bits))
            (when (> in-len 0)
              (ios-sha-compress-guest in-pa in-len))
-           (ios-sha-store-ctx ctx-pa (+ bits (ash (the u64 in-len) 3)))
+           (ios-sha-store-ctx ctx-pa (wrap 64 (+ bits (ash (the u64 in-len) 3))))
            +ipc-ok+)))
       (#x02                             ; SHA_FINAL
        (when (< in-cnt 1)
@@ -205,7 +205,7 @@ updates *IOS-AES-IV* with final chaining IV (*AES-IV*)"
          (let* ((bits (ios-sha-load-ctx ctx-pa))
                 (whole (logand in-len #xFFFFFFC0))
                 (left (logand in-len 63))
-                (total-bits (+ bits (ash (the u64 in-len) 3)))
+                (total-bits (wrap 64 (+ bits (ash (the u64 in-len) 3))))
                 (pad-blocks (if (< left 56) 1 2)))
            (declare (type u64 bits total-bits) (type u32 whole left pad-blocks))
            (when (> whole 0)
@@ -213,7 +213,7 @@ updates *IOS-AES-IV* with final chaining IV (*AES-IV*)"
            (dotimes (i 128)
              (mem-write 8 (+ *ios-crypto-buf* i) 0))
            (dotimes (i left)
-             (mem-write 8 (+ *ios-crypto-buf* i) (gc-read8 (+ in-pa whole i))))
+             (mem-write 8 (+ *ios-crypto-buf* i) (gc-read8 (wrap 32 (+ in-pa whole i)))))
            (mem-write 8 (+ *ios-crypto-buf* left) #x80)
            (dotimes (i 8)
              (mem-write 8 (- (+ *ios-crypto-buf* (* 64 pad-blocks)) 1 i)
@@ -226,7 +226,7 @@ updates *IOS-AES-IV* with final chaining IV (*AES-IV*)"
                (declare (type u32 dig-pa dig-len))
                (when (and (/= dig-pa 0) (>= dig-len 20))
                  (dotimes (i 5)
-                   (gc-write32 (+ dig-pa (* i 4)) (aref *ios-sha-h* i))))))
+                   (gc-write32 (wrap 32 (+ dig-pa (* i 4))) (aref *ios-sha-h* i))))))
            +ipc-ok+)))
       (t
        (when (= (logand *ios-crypto-said* 2) 0)
