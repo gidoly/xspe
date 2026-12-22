@@ -25,10 +25,14 @@
 ;;;; screen's x = x / w * scale + offset - 342, y likewise, depth z / w * scale
 ;;;; + offset in 24-bit units.
 ;;;;
-;;;; The colour channels (XF 1009h their count, 100Eh-100Fh colour 0 and 1,
-;;;; 1010h-1011h alpha 0 and 1: bit 0 the material from the vertex, else from
-;;;; the material register 100Ch-100Dh; bit 1 lighting): unlit, the material
-;;;; colour; lit, a gap (+gap-lighting+). A vertex with no colour gives white.
+;;;; The colour channels (XF 1009h their count, 100Ah-100Bh ambient 0 and 1,
+;;;; 100Ch-100Dh material 0 and 1, 100Eh-100Fh colour 0 and 1, 1010h-1011h
+;;;; alpha 0 and 1: bit 0 the material from the vertex, else from the material
+;;;; register; bit 1 lighting; bits 2-5 lights 0-3, 11-14 lights 4-7; bit 6
+;;;; ambient from the vertex, else from the ambient register; bits 7-8 diffuse
+;;;; function: 0 none, 1 signed, 2 clamped). Lights sit at XF 600h + 16*n
+;;;; (colour at +3, cos/dist atten at +4..+9, position at +10..+12, direction
+;;;; at +13..+15). A vertex with no colour gives white.
 ;;;;
 ;;;; Texture coordinates (XF 103Fh their count, 1040h + n: bit 1 a 3 x 4
 ;;;; matrix (STQ), bit 2 the input ABC1 (else AB11), bits 4-6 the kind, 7-11
@@ -158,13 +162,64 @@
   (declare (type flipper g) (type u32 row) (type single-float x y z w))
   (+ (* (xf-float g row) x) (* (xf-float g (+ row 1)) y) (* (xf-float g (+ row 2)) z) (* (xf-float g (+ row 3)) w)))
 
-(defun channel-color (g c vtx)
-  "colour channel C (0 or 1) of a vertex whose colour is VTX"
-  (declare (type flipper g) (type (unsigned-byte 1) c) (type u32 vtx))
-  (let* ((cc (xr g (+ #x100E c))) (ac (xr g (+ #x1010 c))) (mat (xr g (+ #x100C c)))
-         (rgb (if (logbitp 0 cc) vtx mat)) (a (if (logbitp 0 ac) vtx mat)))
-    (declare (type u32 cc ac mat rgb a))
-    (when (or (logbitp 1 cc) (logbitp 1 ac)) (gx-gap g +gap-lighting+))
+(defun norm-shift (type)
+  (declare (type (unsigned-byte 3) type))
+  (case type (0 7) (1 6) (2 15) (3 14) (t 0)))
+
+(defun lit-byte (v)
+  "clamp a normalized lighting channel float [0..1] to 0..255"
+  (declare (type single-float v))
+  (let ((c (cond ((< v 0.0) 0.0) ((> v 1.0) 1.0) (t v))))
+    (declare (type single-float c))
+    (clamp8 (the (signed-byte 64) (truncate (+ (* c 255.0) 0.5))))))
+
+(defun channel-light (g ctrl amb mat nx ny nz)
+  "lit RGBA channels from XF control CTRL, ambient AMB, material MAT, eye-space normal (NX NY NZ)"
+  (declare (type flipper g) (type u32 ctrl amb mat) (type single-float nx ny nz))
+  (let ((diff-fn (ldb (byte 2 7) ctrl))
+        (mask (logior (ldb (byte 4 2) ctrl) (ash (ldb (byte 4 11) ctrl) 4)))
+        (lr (/ (float (ch amb 0) 1.0) 255.0))
+        (lg (/ (float (ch amb 1) 1.0) 255.0))
+        (lb (/ (float (ch amb 2) 1.0) 255.0))
+        (la (/ (float (ch amb 3) 1.0) 255.0)))
+    (declare (type (unsigned-byte 2) diff-fn) (type (unsigned-byte 8) mask)
+             (type single-float lr lg lb la))
+    (dotimes (i 8)
+      (when (logbitp i mask)
+        (let* ((base (+ #x600 (* 16 i)))
+               (lcol (aref (fl-xf g) (+ base 3)))
+               (dx (xf-float g (+ base 13)))
+               (dy (xf-float g (+ base 14)))
+               (dz (xf-float g (+ base 15)))
+               (dlen (sqrt (+ (* dx dx) (* dy dy) (* dz dz))))
+               (dot 1.0))
+          (declare (type u32 base lcol) (type single-float dx dy dz dlen dot))
+          (when (/= diff-fn 0)
+            (when (> dlen 0.0)
+              (setq dx (/ dx dlen) dy (/ dy dlen) dz (/ dz dlen)))
+            (setq dot (+ (* nx dx) (* ny dy) (* nz dz)))
+            (when (and (= diff-fn 2) (< dot 0.0)) (setq dot 0.0)))
+          (setq lr (+ lr (* dot (/ (float (ch lcol 0) 1.0) 255.0)))
+                lg (+ lg (* dot (/ (float (ch lcol 1) 1.0) 255.0)))
+                lb (+ lb (* dot (/ (float (ch lcol 2) 1.0) 255.0)))
+                la (+ la (* dot (/ (float (ch lcol 3) 1.0) 255.0)))))))
+    (rgba (lit-byte (* lr (/ (float (ch mat 0) 1.0) 255.0)))
+          (lit-byte (* lg (/ (float (ch mat 1) 1.0) 255.0)))
+          (lit-byte (* lb (/ (float (ch mat 2) 1.0) 255.0)))
+          (lit-byte (* la (/ (float (ch mat 3) 1.0) 255.0))))))
+
+(defun channel-color (g c vtx nx ny nz)
+  "colour channel C (0 or 1) of a vertex whose colour is VTX and eye-space normal (NX NY NZ)"
+  (declare (type flipper g) (type (unsigned-byte 1) c) (type u32 vtx) (type single-float nx ny nz))
+  (let* ((cc (xr g (+ #x100E c))) (ac (xr g (+ #x1010 c)))
+         (mat-r (xr g (+ #x100C c))) (amb-r (xr g (+ #x100A c)))
+         (rgb (if (logbitp 1 cc)
+                  (channel-light g cc (if (logbitp 6 cc) vtx amb-r) (if (logbitp 0 cc) vtx mat-r) nx ny nz)
+                  (if (logbitp 0 cc) vtx mat-r)))
+         (a (if (logbitp 1 ac)
+                (channel-light g ac (if (logbitp 6 ac) vtx amb-r) (if (logbitp 0 ac) vtx mat-r) nx ny nz)
+                (if (logbitp 0 ac) vtx mat-r))))
+    (declare (type u32 cc ac mat-r amb-r rgb a))
     (logior (logand rgb #xFFFFFF00) (logand a #xFF))))
 
 (defun gx-vertex (g vat slot)
@@ -173,8 +228,9 @@
   (let* ((vcd (cpr g #x50)) (a (vat-a g vat)) (at 0)
          (pmi (ldb (byte 6 0) (xr g #x1018)))
          (tmi (fl-tmi g)) (ts (fl-ts g))
-         (px 0.0) (py 0.0) (pz 0.0) (col0 #xFFFFFFFF) (col1 #xFFFFFFFF))
-    (declare (type u32 vcd a at) (type (unsigned-byte 6) pmi) (type single-float px py pz) (type u32 col0 col1))
+         (px 0.0) (py 0.0) (pz 0.0) (nx 0.0) (ny 0.0) (nz 1.0) (col0 #xFFFFFFFF) (col1 #xFFFFFFFF))
+    (declare (type u32 vcd a at) (type (unsigned-byte 6) pmi)
+             (type single-float px py pz nx ny nz) (type u32 col0 col1))
     (dotimes (i 16) (setf (aref ts i) 0.0))
     ;; the texture matrices' indices from XF 1018h-1019h, then the vertex's own
     (dotimes (n 8)
@@ -192,7 +248,17 @@
                  (type (unsigned-byte 5) shift))
         (setq px (vcomp g mem pa type shift) py (vcomp g mem (+ pa step) type shift))
         (when (logbitp 0 a) (setq pz (vcomp g mem (+ pa (* 2 step)) type shift)))))
-    (setq at (+ at (attr-bytes g vat 0) (attr-bytes g vat 1)))
+    (setq at (+ at (attr-bytes g vat 0)))
+    ;; the normal
+    (when (/= (attr-type g 1) 0)
+      (let* ((p (attr-place g 1 at)) (mem (ldb (byte 1 32) p)) (pa (ldb (byte 32 0) p))
+             (type (ldb (byte 3 10) a)) (nsh (norm-shift type)) (step (comp-bytes type)))
+        (declare (type u64 p) (type (unsigned-byte 1) mem) (type u32 pa step) (type (unsigned-byte 3) type)
+                 (type (unsigned-byte 5) nsh))
+        (setq nx (vcomp g mem pa type nsh)
+              ny (vcomp g mem (+ pa step) type nsh)
+              nz (vcomp g mem (+ pa (* 2 step)) type nsh))))
+    (setq at (+ at (attr-bytes g vat 1)))
     ;; the colours
     (dotimes (c 2)
       (when (/= (attr-type g (+ 2 c)) 0)
@@ -214,6 +280,9 @@
       (setq at (+ at (attr-bytes g vat (+ 4 n)))))
     ;; the transform
     (let* ((row (* 4 pmi))
+           (nrow (+ #x400 pmi))
+           (nz-any 0)
+           (enx nx) (eny ny) (enz nz)
            (ex (mtx-dot g row px py pz 1.0)) (ey (mtx-dot g (+ row 4) px py pz 1.0)) (ez (mtx-dot g (+ row 8) px py pz 1.0))
            (ortho (= (logand (xr g #x1026) 1) 1))
            (xc (if ortho (+ (* (xr-float g #x1020) ex) (xr-float g #x1021)) (+ (* (xr-float g #x1020) ex) (* (xr-float g #x1021) ez))))
@@ -221,13 +290,21 @@
            (zc (+ (* (xr-float g #x1024) ez) (xr-float g #x1025)))
            (w (if ortho 1.0 (- ez)))
            (iw (if (= w 0.0) 0.0 (/ 1.0 w))))
-      (declare (type u32 row) (type single-float ex ey ez xc yc zc w iw))
+      (declare (type u32 row nrow nz-any) (type single-float enx eny enz ex ey ez xc yc zc w iw))
+      (dotimes (k 9)
+        (when (/= (aref (fl-xf g) (logand (+ nrow k) #x7FF)) 0) (setq nz-any 1)))
+      (when (= nz-any 1)
+        (let ((tx (+ (* (xf-float g nrow) nx) (* (xf-float g (+ nrow 1)) ny) (* (xf-float g (+ nrow 2)) nz)))
+              (ty (+ (* (xf-float g (+ nrow 3)) nx) (* (xf-float g (+ nrow 4)) ny) (* (xf-float g (+ nrow 5)) nz)))
+              (tz (+ (* (xf-float g (+ nrow 6)) nx) (* (xf-float g (+ nrow 7)) ny) (* (xf-float g (+ nrow 8)) nz))))
+          (declare (type single-float tx ty tz))
+          (setq enx tx eny ty enz tz)))
       (setf (aref (fl-vx g) slot) (- (+ (* xc iw (xr-float g #x101A)) (xr-float g #x101D)) 342.0)
             (aref (fl-vy g) slot) (- (+ (* yc iw (xr-float g #x101B)) (xr-float g #x101E)) 342.0)
             (aref (fl-vz g) slot) (+ (* zc iw (xr-float g #x101C)) (xr-float g #x101F))
             (aref (fl-vw g) slot) w
-            (aref (fl-vc0 g) slot) (channel-color g 0 col0)
-            (aref (fl-vc1 g) slot) (channel-color g 1 col1))
+            (aref (fl-vc0 g) slot) (channel-color g 0 col0 enx eny enz)
+            (aref (fl-vc1 g) slot) (channel-color g 1 col1 enx eny enz))
       ;; the texture coordinate generators
       (dotimes (n (min 8 (ldb (byte 4 0) (xr g #x103F))))
         (let* ((info (xr g (+ #x1040 n))) (kind (ldb (byte 3 4) info)) (src (ldb (byte 5 7) info))

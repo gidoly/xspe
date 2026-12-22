@@ -1,0 +1,6 @@
+bat2: alias=B196BA70
+gx-idx: idx8=FFFF0000 idx16=FF00FF00
+gx-lit: p28=FFA060E0
+done=B196D00E unk=0 unmap=0
+batch196: done
+[exit 0]
