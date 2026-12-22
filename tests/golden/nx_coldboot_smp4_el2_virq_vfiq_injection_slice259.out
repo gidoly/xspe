@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke CCPLEX Core 0, and halted
+ok All 4 cores booted EL3 -> EL2h -> EL1h -> EL0t and returned via SVC #0x7F
+ok EL2 -> EL1 virtual IRQ (IMO=1, VI=1) fired once per core and cleared via HVC #0x59
+ok EL2 -> EL1 virtual FIQ (FMO=1, VF=1) fired once per core and cleared via HVC #0x5A
+ok PMC_SCRATCH3/4 completion marker, zero unexpected faults, and no unmapped SoC
+nx_coldboot_smp4_el2_virq_vfiq_injection_slice259: all passed
+[exit 0]
