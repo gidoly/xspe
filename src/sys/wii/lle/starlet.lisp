@@ -772,10 +772,12 @@ UNVERIFIED against live Hollywood subword bus behavior."
   nil)
 
 (defun arm-cp15-written (c key v)
-  (declare (type arm c) (type u32 key v) (ignore c))
+  (declare (type arm c) (type u32 key v))
   (cond
-    ((or (= key #x0100) ; SCTLR
-         (= key #x0200) ; TTBR0
+    ((= key #x0100) ; SCTLR: sync HIVECS (bit 13) vector base and flush TLB (UNVERIFIED live)
+     (setf (arm-vbase c) (if (/= (logand v #x2000) 0) +starlet-high-base+ 0))
+     (starlet-tlb-flush))
+    ((or (= key #x0200) ; TTBR0
          (= key #x0300)) ; DACR
      (starlet-tlb-flush))
     ((or (= key #x0851) (= key #x0861) (= key #x0871)) ; c8, c5/c6/c7, 1: invalidate TLB entry by MVA (UNVERIFIED live)

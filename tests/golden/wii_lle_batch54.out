@@ -1,0 +1,6 @@
+exc-vec: swi FFFF0008/93/1F/10002004/1 und 4/9B/10003004 pabt C/97 dabt 10/97 irq 18/92 fiq 1C/D1 hi FFFF0000
+hw-prot: def FFFFFFFF/FFFFFFFF/0 b0 1000 sram 11223344/55667788 prot 0/1234567/89ABCDEF ddr 1/1/A5A55A5A
+gpio: in 35 flag 10 irq 400/400 clr 0/0/0
+usb-sdio: oh0 FFFFFC07/FFFFFC07/FFFFFC07 ok 0/0 sdio FFFFFC07/FFFFFC07 ps 0 clk 2
+err: unmapped 0 unknown 0
+[exit 0]

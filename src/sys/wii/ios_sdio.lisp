@@ -248,7 +248,7 @@
            +ipc-ok+)))
     (#x01                               ; USBV0_GETRHPORTSTATUS
      (if (and (> out-len 0)
-              (not (ipc-range-ok out-pa (if (>= out-len 4) 4 0))))
+              (not (ipc-range-ok out-pa (min out-len 4))))
          +ipc-einval+
          (progn
            (when (and (/= out-pa 0) (>= out-len 4))
