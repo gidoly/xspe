@@ -82,6 +82,17 @@
 (defun wgp-mask ()
   (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0))
 
+(defun gx-ram-span-ok (pa len)
+  "true if [PA, PA+LEN) lies wholly within MEM1 or (on Wii) MEM2 without u32 wraparound"
+  (declare (type u32 pa len))
+  (and (> len 0)
+       (or (and (<= len +mem1-size+)
+                (<= pa (- +mem1-size+ len)))
+           (and (= +gc-wii+ 1)
+                (>= pa +mem2-base+)
+                (<= len +mem2-size+)
+                (<= pa (- (+ +mem2-base+ +mem2-size+) len))))))
+
 (defun wgp-advance ()
   "advance *PI-FIFO-WPTR* by 32 bytes, wrapping PI_FIFO_END -> PI_FIFO_BASE with bit 29 wrap flag"
   (let* ((mask (wgp-mask))
@@ -136,7 +147,7 @@
                 (when (and (not hit-bp) (logbitp 4 (aref *cp-regs* 0)))
                   (setf (aref *cp-regs* 0) (logandc2 (aref *cp-regs* 0) #x10))
                   (cp-lines))
-                (when (> take 0)
+                (when (and (> take 0) (gx-ram-span-ok base ring))
                   (dotimes (i take)
                     (isa.gx:gx-fifo-byte *gx* (gc-read8 rptr))
                     (setq rptr (+ rptr 1))
@@ -244,8 +255,9 @@
           (when (= *wgp-count* 32)
             (let ((wa (logand *pi-fifo-wptr* (wgp-mask))))
               (declare (type u32 wa))
-              (dotimes (j 32)
-                (gc-write8 (+ wa j) (aref *wgp-buf* j))))
+              (when (gx-ram-span-ok wa 32)
+                (dotimes (j 32)
+                  (gc-write8 (+ wa j) (aref *wgp-buf* j)))))
             (setq *wgp-count* 0)
             (wgp-advance)))))
   nil)

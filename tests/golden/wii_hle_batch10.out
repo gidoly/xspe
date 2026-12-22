@@ -1,0 +1,8 @@
+vi-poff: t1 00020000 b1 00001000 t2 00002000 b2 00040000
+vi-hct-underflow: 1
+bus-span: m1 NIL/T/NIL m2 NIL/T/NIL lc NIL/T/NIL
+gx-span: wrap NIL/NIL m1 NIL/T m2 NIL/T gap NIL zero NIL
+cp-oob: rptr 02000000 unmapped 0
+wgp-oob: wptr 02000020 count 0 unmapped 0
+hle-batch10: unknown 0 unmapped 0
+[exit 0]

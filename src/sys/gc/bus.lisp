@@ -165,10 +165,10 @@
               (= b #x0D060000) (= b #x0D860000)
               (= b #x0D070000) (= b #x0D870000)
               (= b #x0D080000) (= b #x0D880000)))))
-(defmacro mem1-p (pa n) `(<= (+ ,pa ,(floor n 8)) +mem1-size+))
+(defmacro mem1-p (pa n) `(<= ,pa ,(- +mem1-size+ (floor n 8))))
 (defmacro mem2-p (pa n)
-  `(and (= +gc-wii+ 1) (>= ,pa +mem2-base+) (<= (+ ,pa ,(floor n 8)) (+ +mem2-base+ +mem2-size+))))
-(defmacro lc-p (pa n) `(and (>= ,pa +lc-base+) (<= (+ ,pa ,(floor n 8)) (+ +lc-base+ +lc-size+))))
+  `(and (= +gc-wii+ 1) (>= ,pa +mem2-base+) (<= ,pa ,(- (+ +mem2-base+ +mem2-size+) (floor n 8)))))
+(defmacro lc-p (pa n) `(and (>= ,pa +lc-base+) (<= ,pa ,(- (+ +lc-base+ +lc-size+) (floor n 8)))))
 ;;; ---- code for the recompiler's blocks (src/rec/ppcx86.lisp, loop.lisp) ------------------------------------
 ;;; A block holds the Gekko's code where its fetch is translated as the IPL leaves the BATs, MEM1 at 80000000h
 ;;; (cached) and C0000000h (uncached): an effective address whose physical one is its low 30 bits, in MEM1
