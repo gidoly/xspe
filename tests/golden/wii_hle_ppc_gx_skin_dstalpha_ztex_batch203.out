@@ -1,0 +1,6 @@
+gx-skin: pmi0=FFFF0000 pmi3=FF00FF00
+gx-dstalpha: rgba6=A6204182
+gx-ztex: add=00801020 replace=00002360
+done=B203D00E unk=0 unmap=0
+batch203: done
+[exit 0]
