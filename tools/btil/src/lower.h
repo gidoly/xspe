@@ -73,6 +73,8 @@ char *lt_str(const lt *t);           /* for messages */
 /* lower every function reachable from *CTIL-ENTRIES* into out; ENGINE not null: from engine ENGINE's
  * entries instead (*CTIL-ENGINES*), with its table for the evaluator (engine.h) */
 void lower_program(FILE *out, const char *resolutes, const char *engine);
+/* lower every function reachable from *CTIL-ENTRIES* directly to a CBCEXE04 binary image (lower_cbc.c) */
+void lower_program_cbc(FILE *out, const char *resolutes, int native_mode);
 /* ctil --gpu-calibrate FILE: this machine's GPU slots as the probes measured them, for --gpu-cal (lower.c) */
 int ctil_gpu_calibrate(const char *path);
 

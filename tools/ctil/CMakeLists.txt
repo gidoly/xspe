@@ -20,6 +20,7 @@ add_library(ctil_objs OBJECT
     ${btil_src}/eval.c
     ${btil_src}/builtin.c
     ${btil_src}/lower.c
+    ${btil_src}/lower_cbc.c
     ${btil_src}/engine.c
     ${btil_src}/worker.c
     ${btil_src}/pool.c

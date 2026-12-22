@@ -65,6 +65,8 @@ static void usage(void)
 	      "       ctil --check [--cache DIR [--cache-max MIB] [--cache-verify]] [-P PRELUDE] FILE...\n"
 	      "       ctil --emit OUT.c [--cache DIR [--cache-max MIB] [--cache-verify]] [-P PRELUDE] [-R RESOLUTES]\n"
 	      "                         [--prefix NAME] [--engine ENGINE] FILE...\n"
+	      "       ctil --cbc|--cbc-native -o OUT.cbc [--cache DIR [--cache-max MIB] [--cache-verify]] [-P PRELUDE]\n"
+	      "                              [-R RESOLUTES] [--prefix NAME] FILE...\n"
 	      "       @FILE reads whitespace-separated arguments from FILE (quotes kept)\n"
 	      "  options of every mode: --workers N, --set NAME=VALUE, --time, --gc-stats, --gc-stress N,\n"
 	      "                         --independent serial|workers|lanes|gpu|all, --indep-debug, --plan-debug,\n"
@@ -617,6 +619,88 @@ static int run(int argc, char **argv)
 			ctil_opt.emit_out_path = NULL;
 			if (ctil_time_on)
 				ctil_time_note("lower", outp, ctil_now_us() - t0);
+		}
+		if (fclose(out) != 0) {
+			fprintf(stderr, "ctil: cannot write %s\n", outp);
+			return 1;
+		}
+		if (!worker_is_child())
+			runcache_keep();
+		if (!worker_is_child()) {
+			ctil_time_report();
+			prof_report();
+		}
+		return 0;
+	}
+	if ((!strcmp(argv[1], "--cbc") || !strcmp(argv[1], "--cbc-native")) && argc >= 3) {
+		int native_mode = !strcmp(argv[1], "--cbc-native");
+		const char *prelude = ctil_lisp_paths[0], *res = "", *outp = NULL, *cache = NULL;
+		long cache_max = 0;
+		FILE *out;
+		i = 2;
+		for (;;) {
+			if (i + 1 < argc && !strcmp(argv[i], "-o")) {
+				outp = argv[i + 1];
+				i += 2;
+			} else if (i + 1 < argc && !strcmp(argv[i], "--cache")) {
+				cache = argv[i + 1];
+				i += 2;
+			} else if (i < argc && !strcmp(argv[i], "--cache-verify")) {
+				ctil_cache_verify = 1;
+				i++;
+			} else if (i + 1 < argc && !strcmp(argv[i], "--cache-max")) {
+				cache_max = cache_max_arg(argv[i + 1]);
+				i += 2;
+			} else if (i + 1 < argc && !strcmp(argv[i], "-P")) {
+				prelude = argv[i + 1];
+				i += 2;
+			} else if (i + 1 < argc && !strcmp(argv[i], "-R")) {
+				res = argv[i + 1];
+				i += 2;
+			} else if (i + 1 < argc && !strcmp(argv[i], "--prefix")) {
+				const char *p = argv[i + 1];
+				if (!*p || isdigit((unsigned char)*p))
+					usage();
+				for (; *p; p++)
+					if (!isalnum((unsigned char)*p) && *p != '_')
+						usage();
+				ctil_prefix = argv[i + 1];
+				i += 2;
+			} else
+				break;
+		}
+		if (!outp && i + 1 < argc)
+			outp = argv[i++];
+		if (!outp || i >= argc)
+			usage();
+		verify_needs(cache);
+		if (!worker_is_child() && !ctil_opt.profile &&
+		    run_taken(cache, cache_max, native_mode ? "cbc-native" : "cbc", outp, res, ctil_prefix, prelude,
+			      argc - i, argv + i))
+			return 0;
+		eval_init();
+		builtins_init();
+		digest_init();
+		engine_init();
+		worker_init();
+		eval_prims_init();
+		lower_init();
+		load_started_with(prelude);
+		load_started_with(ctil_lisp_paths[1]);
+		SYM_VALUE(intern("*PACKAGE*")) = pkg_user->obj;
+		for (; i < argc; i++)
+			load_started_with(argv[i]);
+		fflush(stdout);
+		out = fopen(worker_is_child() ? "nul" : outp, "wb");
+		if (!out) {
+			fprintf(stderr, "ctil: cannot write %s\n", outp);
+			return 1;
+		}
+		{
+			uint64_t t0 = ctil_time_on ? ctil_now_us() : 0;
+			lower_program_cbc(out, res, native_mode);
+			if (ctil_time_on)
+				ctil_time_note("lower-cbc", outp, ctil_now_us() - t0);
 		}
 		if (fclose(out) != 0) {
 			fprintf(stderr, "ctil: cannot write %s\n", outp);
