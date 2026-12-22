@@ -1,0 +1,9 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok Part 1 TBI0=0 L0 fault EC=0x24 DFSC=0x04 and TBI0=1 tagged load
+ok Part 2 SCTLR_EL1.WXN=1 trap EC=0x20 IFSC=0x0F and WXN=0 exec
+ok Part 3 PXN=1 EL1 trap EC=0x21 IFSC=0x0F and X30 recovery
+ok Part 4 TCR_EL1.EPD0=1 AT S1E0R fault F=1 FST=0x04 and EPD0=0 ok
+ok Zero unexpected faults, done, unmapped == 0
+nx_ccplex_horizon_pxn_wxn_tbi_epd: all passed
+[exit 0]
