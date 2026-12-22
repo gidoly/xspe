@@ -1,0 +1,10 @@
+ios-boot: marker B0070274 rst FFFFFFFF ahb 00000000->FFFFFFFF
+dcbz: 00000000:00000000:00000000:00000000:00000000:00000000:00000000:00000000
+bway-gqr: u16 42480000:43480000 raw 00640190 s8 C1200000:42280000 raw F62A tail 8368001F
+round1-open: cmd 1 tag 45530001 fd 3 result 3 reply 00006000
+round2-ioctl: cmd 6 fd 3 ioctl 0C len 128 result 128 irq 40000004/40000004/40000008 ct-diff 1/1 match 1
+round2-sha1: FF17F9FB 6599547E FFACC312 BDF72BD6 FFD30B4B mbox FF17F9FB
+round3-close: cmd 2 fd 3 result 0 reply 00006080 fd-open 0
+ipc-summary: rounds 3 open 1 ioctl 1 close 1 last 2 verify 600D0274 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
