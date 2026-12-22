@@ -1,0 +1,14 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL2=8, EL1=4)
+ok MDCR_EL2.TDA|TPM armed (#x240)
+ok EL1->EL2 TDA trap on MDSCR_EL1 (EC=#x18, ESR=#x62240145)
+ok EL1->EL2 TPM trap on PMCR_EL0 (EC=#x18, ESR=#x6230E579)
+ok EL0->EL2 TPM trap on PMCCNTR_EL0 (EC=#x18, ESR=#x6230E69B)
+ok EL1 received ZERO unexpected traps (el1_cnt=0, el1_esr=0)
+ok EL0 retried MRS PMCCNTR_EL0 succeeded (pmccntr > 0)
+ok zero unexpected EL2 faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_el2_tda_tpm_traps: all passed
+[exit 0]

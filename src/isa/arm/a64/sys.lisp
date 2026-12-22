@@ -97,6 +97,25 @@
     (member name '(sctlr-el1 ttbr0-el1 ttbr1-el1 tcr-el1 esr-el1 far-el1
                    afsr0-el1 afsr1-el1 mair-el1 amair-el1 contextidr-el1)))
 
+  ;; Debug registers trapped from Non-secure EL1/EL0 to EL2 by MDCR_EL2.TDA
+  ;; (bit 9, #x200) with EC #x18 per ARMv8-A DDI0487 D19.2.69.
+  (defun sr-tda-reg-p (name)
+    (member name '(mdscr-el1
+                   dbgbvr0-el1 dbgbcr0-el1 dbgbvr1-el1 dbgbcr1-el1
+                   dbgbvr2-el1 dbgbcr2-el1 dbgbvr3-el1 dbgbcr3-el1
+                   dbgbvr4-el1 dbgbcr4-el1 dbgbvr5-el1 dbgbcr5-el1
+                   dbgwvr0-el1 dbgwcr0-el1 dbgwvr1-el1 dbgwcr1-el1
+                   dbgwvr2-el1 dbgwcr2-el1 dbgwvr3-el1 dbgwcr3-el1)))
+
+  ;; PMU registers trapped from Non-secure EL1/EL0 to EL2 by MDCR_EL2.TPM
+  ;; (bit 6, #x40) with EC #x18 per ARMv8-A DDI0487 D19.2.69.
+  (defun sr-tpm-reg-p (name)
+    (member name '(pmcr-el0 pmcntenset-el0 pmcntenclr-el0 pmovsclr-el0
+                   pmswinc-el0 pmselr-el0 pmceid0-el0 pmceid1-el0
+                   pmccntr-el0 pmxevtyper-el0 pmxevcntr-el0
+                   pmuserenr-el0 pmovsset-el0 pmccfiltr-el0
+                   pmintenset-el1 pmintenclr-el1)))
+
   ;; the ISS of a trapped MRS (READ t) or MSR, from the body's fields
   (defun sr-trap-iss (read)
     `(logior (ash (+ 2 o0) 20) (ash op2 17) (ash op1 14) (ash crn 10) (ash rt 5) (ash crm 1) ,(if read 1 0))))
@@ -269,7 +288,7 @@
       (:ignore nil)
       (t (error "sr-write-form: ~S" entry)))))
 
-;; MRS in a57: the register's rule, HCR_EL2.TRVM trap if applicable, then its value into Xt
+;; MRS in a57: the register's rule, HCR_EL2.TRVM / MDCR_EL2.TDA / TPM traps if applicable, then its value into Xt
 (defmacro a57-mrs ()
   `(let ((el (a64-el cpu)))
      (case (sysreg-key o0 op1 crn crm op2)
@@ -278,6 +297,12 @@
                          (sr-check ,(sr-access e) t)
                          ,@(when (sr-tvm-reg-p (car e))
                              '((when (and (= el 1) (= (hcr-bit 30) 1)) (sr-trap 2 t))))
+                         ,@(when (sr-tda-reg-p (car e))
+                             '((when (and (< el 2) (= (scr-ns) 1) (= (bit-at (sreg mdcr-el2) 9) 1))
+                                 (sr-trap 2 t))))
+                         ,@(when (sr-tpm-reg-p (car e))
+                             '((when (and (< el 2) (= (scr-ns) 1) (= (bit-at (sreg mdcr-el2) 6) 1))
+                                 (sr-trap 2 t))))
                          ,(if (sr-prop e :wo)
                               '(raise :illegal)
                               `(set-x rt 64 ,(sr-read-form e)))))
@@ -286,7 +311,7 @@
               (set-x rt 64 0)
               (raise :illegal))))))
 
-;; MSR in a57: the register's rule, HCR_EL2.TVM trap if applicable, then V (Xt) into it
+;; MSR in a57: the register's rule, HCR_EL2.TVM / MDCR_EL2.TDA / TPM traps if applicable, then V (Xt) into it
 (defmacro a57-msr ()
   `(let ((el (a64-el cpu)) (v (xreg rt 64)))
      (case (sysreg-key o0 op1 crn crm op2)
@@ -295,6 +320,12 @@
                          (sr-check ,(sr-access e) nil)
                          ,@(when (sr-tvm-reg-p (car e))
                              '((when (and (= el 1) (= (hcr-bit 26) 1)) (sr-trap 2 nil))))
+                         ,@(when (sr-tda-reg-p (car e))
+                             '((when (and (< el 2) (= (scr-ns) 1) (= (bit-at (sreg mdcr-el2) 9) 1))
+                                 (sr-trap 2 nil))))
+                         ,@(when (sr-tpm-reg-p (car e))
+                             '((when (and (< el 2) (= (scr-ns) 1) (= (bit-at (sreg mdcr-el2) 6) 1))
+                                 (sr-trap 2 nil))))
                          ,(if (sr-prop e :ro) '(raise :illegal) (sr-write-form e))))
        (t (raise :illegal)))))
 
