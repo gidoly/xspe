@@ -47,10 +47,12 @@
 
 (declaim (type (simple-array (unsigned-byte 32) (12)) *si-chan*)
          (type (simple-array (unsigned-byte 32) (4)) *si-out-shadow*)
+         (type (simple-array (unsigned-byte 8) (4)) *si-rumble*)
          (type (simple-array (unsigned-byte 8) (128)) *si-buffer*)
          (type u32 *si-poll* *si-csr* *si-sr* *si-exilk* *si-said*))
 (defparameter *si-chan* (make-array 12 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *si-out-shadow* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *si-rumble* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *si-buffer* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *si-poll* 0)
 (defparameter *si-csr* 0)
@@ -60,7 +62,7 @@
 
 (defun si-reset ()
   (dotimes (i 12) (setf (aref *si-chan* i) 0))
-  (dotimes (i 4) (setf (aref *si-out-shadow* i) 0))
+  (dotimes (i 4) (setf (aref *si-out-shadow* i) 0) (setf (aref *si-rumble* i) 0))
   (dotimes (i 128) (setf (aref *si-buffer* i) 0))
   (setq *si-poll* 0 *si-csr* 0 *si-sr* 0 *si-exilk* 0 *si-said* 0)
   nil)
@@ -132,7 +134,8 @@
         -1
         (let ((cmd (aref *si-buffer* 0)))
           (cond ((or (= cmd #x00) (= cmd #xFF))
-                 ;; the type, SI_GC_CONTROLLER's first 3 bytes
+                 ;; the type, SI_GC_CONTROLLER's first 3 bytes; reset clears rumble state
+                 (when (= cmd #xFF) (setf (aref *si-rumble* n) 0))
                  (setf (aref *si-buffer* 0) #x09 (aref *si-buffer* 1) 0 (aref *si-buffer* 2) 0)
                  3)
                 ((= cmd #x40)
@@ -140,6 +143,8 @@
                         (hi (pad-hi n s))
                         (lo (pad-lo n s mode)))
                    (declare (type u32 mode hi lo))
+                   (when (>= len 3)
+                     (setf (aref *si-rumble* n) (logand (aref *si-buffer* 2) 3)))
                    (dotimes (i 4)
                      (setf (aref *si-buffer* i) (ldb (byte 8 (- 24 (* 8 i))) hi)
                            (aref *si-buffer* (+ i 4)) (ldb (byte 8 (- 24 (* 8 i))) lo))))
@@ -198,7 +203,8 @@
       (let ((s (host-hid-sample n)))
         (declare (type u64 s))
         (if (logbitp 32 s)
-            (setf (aref *si-chan* (+ 1 (* 3 n))) (pad-hi n s)
+            (setf (aref *si-rumble* n) (logand (aref *si-chan* (* 3 n)) 3)
+                  (aref *si-chan* (+ 1 (* 3 n))) (pad-hi n s)
                   (aref *si-chan* (+ 2 (* 3 n))) (pad-lo n s (logand (ash (aref *si-chan* (* 3 n)) -8) 7))
                   *si-sr* (logior *si-sr* (si-sr-bit n 5)))
             (setf (aref *si-chan* (+ 1 (* 3 n))) (logior (aref *si-chan* (+ 1 (* 3 n))) #xC0000000)

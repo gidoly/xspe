@@ -1,0 +1,7 @@
+exi-rtc-sram: sram 002CFFD0 rtc-w 12345678 rtc-a 1234567B
+exi-mc-a: ext 0/1/0 id 00000004 st 41 rd DEADBEEF ce FFFFFFFF
+exi-ad16: id 04120000 rw CAFEBABE
+si-pad: id 09000000 orig 00008080/80800000 recal 00008080 poll-r 1/00808080 rst-r 0/09000000 ch1-err 1/1
+ai-dsp: cnt 48 aiint 1/1 init 80544348 aram 12345678 arint 1
+batch168-done: unknown 0 unmapped 0
+[exit 0]

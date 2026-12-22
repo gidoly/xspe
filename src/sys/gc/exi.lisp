@@ -37,14 +37,31 @@
 
 (declaim (type (simple-array (unsigned-byte 32) (15)) *exi-regs*)
          (type (simple-array (unsigned-byte 8) (64)) *sram*)
-         (type u32 *ipl-command* *ipl-cursor* *uart-bytes* *ipl-said*) (type u8 *ipl-got*))
+         (type (simple-array (unsigned-byte 8) (#x20000)) *memcard-data*)
+         (type (simple-array (unsigned-byte 8) (2)) *memcard-attached* *memcard-status* *memcard-got* *memcard-cmd-op*)
+         (type (simple-array (unsigned-byte 32) (2)) *memcard-addr* *memcard-cursor*)
+         (type u32 *ipl-command* *ipl-cursor* *uart-bytes* *ipl-said* *rtc-base*
+               *ad16-cmd* *ad16-cursor* *ad16-data*)
+         (type u8 *ipl-got* *ad16-got*))
 (defparameter *exi-regs* (make-array 15 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *sram* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *memcard-data* (make-array #x20000 :element-type '(unsigned-byte 8) :initial-element #xFF))
+(defparameter *memcard-attached* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *memcard-status* (make-array 2 :element-type '(unsigned-byte 8) :initial-element #x41))
+(defparameter *memcard-got* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *memcard-cmd-op* (make-array 2 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *memcard-addr* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *memcard-cursor* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *ipl-command* 0)         ; the command being received
 (defparameter *ipl-got* 0)             ; its bytes received, 0 to 4
 (defparameter *ipl-cursor* 0)          ; the bytes moved since
 (defparameter *uart-bytes* 0)          ; bytes the program printed through the UART
 (defparameter *ipl-said* 0)
+(defparameter *rtc-base* 0)            ; RTC base offset added to (floor *now* +cpu-hz+)
+(defparameter *ad16-cmd* 0)
+(defparameter *ad16-got* 0)
+(defparameter *ad16-cursor* 0)
+(defparameter *ad16-data* 0)
 
 ;; the UART's line being written (in staging memory, 256 bytes), then said
 (declaim (type u32 *uart-ea* *uart-len*) (type u8 *uart-cr*))
@@ -68,16 +85,52 @@
           (aref *sram* 2) (ash inv -8) (aref *sram* 3) (logand inv #xFF)))
   nil)
 
+(defun exi-card-reset (ch)
+  "reset command parser state for memory card slot CH (0=A, 1=B)"
+  (declare (type u8 ch))
+  (setf (aref *memcard-got* ch) 0
+        (aref *memcard-cmd-op* ch) 0
+        (aref *memcard-addr* ch) 0
+        (aref *memcard-cursor* ch) 0)
+  nil)
+
+(defun exi-card-attach (ch)
+  "attach a 64 KiB memory card stub to EXI slot CH (0=A, 1=B) and assert EXTINT"
+  (declare (type u8 ch))
+  (when (< ch 2)
+    (setf (aref *memcard-attached* ch) 1
+          (aref *memcard-status* ch) #x41)
+    (exi-card-reset ch)
+    (setf (exi-reg ch 0) (logior (exi-reg ch 0) #x800))
+    (exi-update-interrupts))
+  nil)
+
+(defun exi-card-detach (ch)
+  "detach memory card from EXI slot CH (0=A, 1=B) and assert EXTINT"
+  (declare (type u8 ch))
+  (when (< ch 2)
+    (setf (aref *memcard-attached* ch) 0)
+    (exi-card-reset ch)
+    (setf (exi-reg ch 0) (logior (exi-reg ch 0) #x800))
+    (exi-update-interrupts))
+  nil)
+
 (defun exi-reset ()
   (dotimes (i 15) (setf (aref *exi-regs* i) 0))
-  (setq *ipl-command* 0 *ipl-got* 0 *ipl-cursor* 0 *uart-len* 0 *uart-cr* 0 *ipl-said* 0)
+  (dotimes (ch 2)
+    (setf (aref *memcard-attached* ch) 0
+          (aref *memcard-status* ch) #x41)
+    (exi-card-reset ch))
+  (dotimes (i #x20000) (setf (aref *memcard-data* i) #xFF))
+  (setq *ipl-command* 0 *ipl-got* 0 *ipl-cursor* 0 *uart-len* 0 *uart-cr* 0 *ipl-said* 0
+        *rtc-base* 0 *ad16-cmd* 0 *ad16-got* 0 *ad16-cursor* 0 *ad16-data* 0)
   (when (= *uart-ea* 0) (setq *uart-ea* (stage-alloc 256)))
   (sram-reset)
   nil)
 
 (defun rtc-now ()
-  "seconds since 2000-01-01: the machine's time"
-  (floor *now* +cpu-hz+))
+  "seconds since 2000-01-01: *rtc-base* plus the machine's elapsed seconds"
+  (wrap 32 (+ *rtc-base* (floor *now* +cpu-hz+))))
 
 (defun uart-say ()
   "the UART's line so far, said, empty or not"
@@ -122,7 +175,14 @@
                (let ((i (mod (- at #x800000) #x44)))
                  (declare (type u32 i))
                  (if (< i 4)
-                     (if write 0 (ldb (byte 8 (* 8 (- 3 i))) (rtc-now)))
+                     (if write
+                         (let* ((shift (* 8 (- 3 i)))
+                                (cur (rtc-now))
+                                (next (wrap 32 (logior (logandc2 cur (ash #xFF shift)) (ash in shift)))))
+                           (declare (type u32 shift cur next))
+                           (setq *rtc-base* (wrap 32 (- next (floor *now* +cpu-hz+))))
+                           0)
+                         (ldb (byte 8 (* 8 (- 3 i))) (rtc-now)))
                      (if write
                          (progn (setf (aref *sram* (- i 4)) in) 0)
                          (aref *sram* (- i 4))))))
@@ -145,10 +205,122 @@
     (pi-set +int-exi+ on))
   nil)
 
+(defun memcard-byte (ch in)
+  "one byte through memory card slot CH (0=A, 1=B); UNVERIFIED exact hardware timing/ECC"
+  (declare (type u8 ch in))
+  (let ((base (if (= ch 0) 0 #x10000))
+        (got (aref *memcard-got* ch))
+        (op (aref *memcard-cmd-op* ch)))
+    (declare (type u32 base) (type u8 got op))
+    (cond
+      ((= got 0)
+       (setf (aref *memcard-cmd-op* ch) in
+             (aref *memcard-got* ch) 1
+             (aref *memcard-addr* ch) 0
+             (aref *memcard-cursor* ch) 0)
+       (cond
+         ((= in #x89)
+          (setf (aref *memcard-status* ch) #x41))
+         ((= in #xF4)
+          (dotimes (i #x10000) (setf (aref *memcard-data* (+ base i)) #xFF))
+          (setf (aref *memcard-status* ch) #x41)))
+       #xFF)
+      ((= op #x00)
+       (if (< got 2)
+           (progn (setf (aref *memcard-got* ch) (+ got 1)) #xFF)
+           (let ((c (aref *memcard-cursor* ch)))
+             (declare (type u32 c))
+             (setf (aref *memcard-cursor* ch) (+ c 1))
+             (if (= c 3) #x04 0))))
+      ((= op #x83) (aref *memcard-status* ch))
+      ((= op #x89) (aref *memcard-status* ch))
+      ((= op #x52)
+       (if (< got 5)
+           (let ((a (aref *memcard-addr* ch)))
+             (declare (type u32 a))
+             (setf (aref *memcard-addr* ch)
+                   (logand (case got
+                             (1 (logior a (ash in 17)))
+                             (2 (logior a (ash in 9)))
+                             (3 (logior a (ash (logand in 3) 7)))
+                             (t (logior a (logand in #x7F))))
+                           #xFFFF)
+                   (aref *memcard-got* ch) (+ got 1))
+             #xFF)
+           (let* ((c (aref *memcard-cursor* ch))
+                  (idx (+ base (logand (+ (aref *memcard-addr* ch) c) #xFFFF))))
+             (declare (type u32 c idx))
+             (setf (aref *memcard-cursor* ch) (+ c 1))
+             (aref *memcard-data* idx))))
+      ((= op #xF2)
+       (if (< got 5)
+           (let ((a (aref *memcard-addr* ch)))
+             (declare (type u32 a))
+             (setf (aref *memcard-addr* ch)
+                   (logand (case got
+                             (1 (logior a (ash in 17)))
+                             (2 (logior a (ash in 9)))
+                             (3 (logior a (ash (logand in 3) 7)))
+                             (t (logior a (logand in #x7F))))
+                           #xFFFF)
+                   (aref *memcard-got* ch) (+ got 1))
+             #xFF)
+           (let* ((c (aref *memcard-cursor* ch))
+                  (idx (+ base (logand (+ (aref *memcard-addr* ch) c) #xFFFF))))
+             (declare (type u32 c idx))
+             (setf (aref *memcard-data* idx) (logand (aref *memcard-data* idx) in)
+                   (aref *memcard-cursor* ch) (+ c 1))
+             0)))
+      ((= op #xF1)
+       (if (< got 3)
+           (let ((a (aref *memcard-addr* ch)))
+             (declare (type u32 a))
+             (setq a (logand (logior (ash a 8) in) #xFFFF))
+             (setf (aref *memcard-addr* ch) a
+                   (aref *memcard-got* ch) (+ got 1))
+             (when (= got 2)
+               (let ((blk (logand (ash a 13) #xE000)))
+                 (declare (type u32 blk))
+                 (dotimes (i #x2000)
+                   (setf (aref *memcard-data* (+ base blk i)) #xFF))))
+             #xFF)
+           0))
+      (t 0))))
+
+(defun ad16-byte (in)
+  "one byte through EXI2 device 0 (AD16 scratchpad/ID stub)"
+  (declare (type u8 in))
+  (if (< *ad16-got* 4)
+      (progn
+        (setq *ad16-cmd* (wrap 32 (logior (ash *ad16-cmd* 8) in))
+              *ad16-got* (+ *ad16-got* 1))
+        #xFF)
+      (let ((c *ad16-cursor*)
+            (hi (ldb (byte 8 24) *ad16-cmd*)))
+        (declare (type u32 c) (type u8 hi))
+        (setq *ad16-cursor* (+ c 1))
+        (cond
+          ((= *ad16-cmd* 0)
+           (ldb (byte 8 (* 8 (- 3 (logand c 3)))) #x04120000))
+          ((= hi #xA0)
+           (when (< c 4)
+             (let ((shift (* 8 (- 3 c))))
+               (declare (type u32 shift))
+               (setq *ad16-data* (wrap 32 (logior (logandc2 *ad16-data* (ash #xFF shift)) (ash in shift))))))
+           0)
+          ((= hi #xA2)
+           (ldb (byte 8 (* 8 (- 3 (logand c 3)))) *ad16-data*))
+          (t 0)))))
+
 (defun exi-device-byte (ch in)
   "a byte through channel CH's selected device"
   (declare (type u8 ch in))
-  (if (and (= ch 0) (logbitp 8 (exi-reg 0 0))) (ipl-byte in) 0))
+  (cond
+    ((and (= ch 0) (logbitp 8 (exi-reg 0 0))) (ipl-byte in))
+    ((and (< ch 2) (logbitp 7 (exi-reg ch 0)) (= (aref *memcard-attached* ch) 1))
+     (memcard-byte ch in))
+    ((and (= ch 2) (logbitp 7 (exi-reg 2 0))) (ad16-byte in))
+    (t 0)))
 
 (defun exi-ram-span-ok (addr len)
   "true when [ADDR, ADDR + LEN) fits inside MEM1 (or MEM2 on Wii) without u32 wraparound"
@@ -202,7 +374,9 @@
     (declare (type u32 ch r))
     (if (and (< ch 3) (= (mod off 4) 0))
         (if (= r 0)
-            (logandc2 (exi-reg ch 0) #x1000)          ; EXT 0: nothing in a slot
+            (if (and (< ch 2) (= (aref *memcard-attached* ch) 1))
+                (logior (exi-reg ch 0) #x1000)
+                (logandc2 (exi-reg ch 0) #x1000))
             (exi-reg ch r))
         (progn (io-unknown +dev-exi+ off 32 0 0) 0))))
 
@@ -221,6 +395,10 @@
              ;; its bytes one stream across transfers
              (when (and (= ch 0) (logbitp 8 old) (not (logbitp 8 v)))
                (setq *ipl-got* 0 *ipl-cursor* 0 *ipl-command* 0))
+             (when (and (< ch 2) (logbitp 7 old) (not (logbitp 7 v)))
+               (exi-card-reset ch))
+             (when (and (= ch 2) (logbitp 7 old) (not (logbitp 7 v)))
+               (setq *ad16-got* 0 *ad16-cursor* 0 *ad16-cmd* 0))
              (setf (exi-reg ch 0) (logior (logand v keep) status))
              (exi-update-interrupts)))
           ((= r 3)
