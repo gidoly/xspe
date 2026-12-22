@@ -1,0 +1,4 @@
+dabt-pabt: r1 CAFEBABE dfsr 7 far 20000040 cnt 1 r3 42 ifsr 7 pfar 20001000 pcnt 1
+thumb: r7 10 swi 2A spsr 33 scnt 1 ispsr 33 icnt 2
+nest: fspsr 92 fcnt 1 faults 2 unmapped 0 exc 0
+[exit 0]
