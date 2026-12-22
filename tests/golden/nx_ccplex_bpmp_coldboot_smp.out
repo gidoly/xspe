@@ -1,0 +1,19 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010100
+nx soc: CCPLEX core 2 out of reset at 007C010100
+nx soc: CCPLEX core 3 out of reset at 007C010100
+nx ccplex: core 1 starts at EL3 at 007C010100
+nx ccplex: core 2 starts at EL3 at 007C010100
+nx ccplex: core 3 starts at EL3 at 007C010100
+ok BPMP read MC_EMEM_CFG=4096 and acquired RES_SEMA/ARB_SEMA
+ok BPMP powered on CRAIL/C0NC/CE0 and observed FLOW RAM_REPAIR done
+ok CCPLEX Core 0 received TZRAM and IRAM handoff sentinels
+ok SB_CSR.NS_RST_VEC_WR_DIS allowed Secure EL3 update and blocked NS EL1h write
+ok all 4 cores published MPIDR_EL1
+ok secondary cores 1-3 reached NS EL1h, handled SGI 5, and incremented LDXR/STXR counters
+ok all 4 cores wrote completion markers
+ok BPMP observed SMP4 completion and released RES_SEMA/ARB_SEMA
+ok no unmapped SoC accesses
+nx_ccplex_bpmp_coldboot_smp: all passed
+[exit 0]
