@@ -1,0 +1,6 @@
+irq: pe-tok=1 tok=00001770 pe-fin=1 hw-ipc=1
+ipc: fd=00000000 ctrl=00000010 ack=1
+ps: x=41180000 y=418C0000
+done=B177D00E unk=0 unmap=0
+batch177: done
+[exit 0]
