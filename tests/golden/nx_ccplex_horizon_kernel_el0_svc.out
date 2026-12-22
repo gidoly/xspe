@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker set with zero unexpected EL1 faults
+ok kernel executed at high-half TTBR1 VA
+ok user executed at low-half TTBR0 VA with TPIDRRO_EL0 TLS buffer
+ok SVC #0x21 -> SMC #0 -> ERET -> SVC #0x07 round-trip returned #x5EC00001
+ok user TLS IPC response written cleanly
+ok no unmapped SoC accesses
+nx_ccplex_horizon_kernel_el0_svc: all passed
+[exit 0]
