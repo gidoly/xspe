@@ -18,6 +18,7 @@ if(XSPE_MACHINE STREQUAL "ctr")
         math(EXPR ctr_hle_end "${ctr_last} + 1")
         list(SUBLIST XSPE_LISP 0 ${ctr_hle_end} ctr_hle_lisp)
         xspe_eval_test(ctr_hle_svc_boss_cecd_nfc ${ctr_hle_lisp} ${CMAKE_CURRENT_LIST_DIR}/hle_svc_boss_cecd_nfc.lisp)
+        xspe_eval_test(ctr_hle_news_qtm_dlp_act ${ctr_hle_lisp} ${CMAKE_CURRENT_LIST_DIR}/hle_news_qtm_dlp_act.lisp)
     endif()
 endif()
 # The LCDs' glue (src/sys/ctr/gpulcd.lisp, with lcdfix.lisp standing in for the presenter's picture, so no
