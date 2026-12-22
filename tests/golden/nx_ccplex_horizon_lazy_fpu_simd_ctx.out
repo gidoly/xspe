@@ -1,0 +1,9 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok Part 1 EL1 CPACR_EL1.FPEN=01 traps EC=0x07 (count 2)
+ok Part 1/3 EL2 CPTR_EL2.TFP=1 trap EC=0x07 (count 1)
+ok Part 3 Thread B 128-bit NEON Q0..Q2 + FPCR/FPSR
+ok Part 4 Thread A restored Q0..Q2 + FPCR/FPSR uncorrupted
+ok Zero unexpected faults, SVC count 2, done, unmapped == 0
+nx_ccplex_horizon_lazy_fpu_simd_ctx: all passed
+[exit 0]
