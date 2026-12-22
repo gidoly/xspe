@@ -17,6 +17,8 @@
 (dxr-check "txd-shadow-refused" (= (grvxl-tex-invalid-p 4 (gfx-code shade-dim dim-2d) 0 +shade-sample-shadow+ 1 0 0) 1))
 (dxr-check "txd-project-refused" (= (grvxl-tex-invalid-p 4 (gfx-code shade-dim dim-2d) 0 +shade-sample-project+ 1 0 0) 1))
 (dxr-check "txd-3d-array-refused" (= (grvxl-tex-invalid-p 4 (gfx-code shade-dim dim-3d) 0 +shade-sample-array+ 1 0 0) 1))
+(dxr-check "tmml-ps-dxil" (= (grvxl-tex-invalid-p 5 (gfx-code shade-dim dim-2d) 0 0 1 0 0) 0))
+(dxr-check "tmml-vs-refused" (= (grvxl-tex-invalid-p 5 (gfx-code shade-dim dim-2d) 0 0 0 0 0) 1))
 
 ;; 2. isa.dxil capacity: >48 resources and 32x32 viewIdState (514 words > 256)
 (let ((m (isa.dxil:make-dxil-module)))
@@ -61,6 +63,33 @@
     (let ((n (grvdxil-compile-vs)))
       (dxr-check "grvdxil-vs-288-viewid" (and (> n 0) (= *grvdxil-why* 0) (dxr-dxbc-p (isa.dxil:dxm-out *gd-m*) n))))))
 
+;; 4b. grvdxil theta with dead loop arg and live post-loop out (prevents gdwhy=5 gdk=40)
+(progn
+  (grv-reset)
+  (let* ((s (grv "state0" :imm 0))
+         (z (grv "const" :imm 0))
+         (c1 (grv "const" :imm 1))
+         (c4 (grv "const" :imm 4))
+         (in0 (grv "input" :imm 0))
+         (r (grv-theta-open 2)))
+    (let* ((i (grv-arg r 0 +grv-u32+))
+           (next-i (grv "add" i c1))
+           (written (grv "add" in0 next-i))
+           (cont (grv "ult" next-i c4)))
+      (grv-stage 0 next-i)
+      (grv-stage 1 written)
+      (grv-stage 2 cont)
+      (grv-region-close r 3)
+      (grv-stage 0 z)
+      (grv-stage 1 z)
+      (let* ((th (grv-theta r 2))
+             (o1 (grv-out th 1 +grv-u32+)))
+        (setq s (grv "output" s o1 :imm 0))
+        (grv-root s)
+        (let ((n (grvdxil-compile-ps)))
+          (dxr-check "grvdxil-theta-dead-arg-live-out"
+                     (and (> n 0) (= *grvdxil-why* 0) (dxr-dxbc-p (isa.dxil:dxm-out *gd-m*) n))))))))
+
 ;; 5. SM53 -> DXIL translator: LDG.E (why=5), STG.E (why=5), and TXD (why=11)
 (define-handle-tracker sm53-dxr-htrack :isa isa.nvsass::sm53
   :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
@@ -74,7 +103,8 @@
   :track-handle sm53-dxr-htrack
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r
-          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::txd))
+          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::txd
+          isa.nvsass::s2r isa.nvsass::tmml isa.nvsass::vmnmx))
 
 (let ((x (make-sm53dxr-xl)))
   (flet ((run-sm53 (label stage insns expect-win)
@@ -88,17 +118,23 @@
                    (sm53dxr-unit-base x) 0
                    (sm53dxr-unit-count x) 16)
              (let ((nb (sm53dxr-translate x n 0 0)))
-               (dxr-check label
-                          (and (> nb 0)
-                               (= (sm53dxr-why x) 0)
-                               (dxr-dxbc-p (sm53dxr-words x) nb)
-                               (if expect-win (= (sm53dxr-win-used x) 1) t)))))))
+               (unless (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb)
+                            (if expect-win (= (sm53dxr-win-used x) 1) t))
+                 (error "isel_dxil_refusals: FAILED ~A nb=~D why=~D win=~D" label nb (sm53dxr-why x) (sm53dxr-win-used x)))))))
     (run-sm53 "sm53-dxil-vs-ldg64" (gfx-code shade-stage vertex)
               '((ldg :rd 4 :ra 12 :offset 16 :size 4 :e 1) (exit)) t)
     (run-sm53 "sm53-dxil-ps-ldg64" (gfx-code shade-stage fragment)
               '((ldg :rd 4 :ra 12 :offset 16 :size 4 :e 1) (exit)) t)
+    (run-sm53 "sm53-dxil-ps-s2r-kill" (gfx-code shade-stage fragment)
+              '((s2r :rd 3 :sr #x13) (exit)) nil)
+    (run-sm53 "sm53-dxil-ps-tmml-2d" (gfx-code shade-stage fragment)
+              '((tmml :rd 0 :ra 10 :offset 1 :mask 3 :ttype 1 :array 0) (exit)) nil)
+    (run-sm53 "sm53-dxil-ps-vmnmx" (gfx-code shade-stage fragment)
+              '((vmnmx :rd 2 :ra 1 :rb 3 :f39w8 0 :imm-sign 1 :f51w3 6 :b50 1 :f28w3 6) (exit)) nil)
     (run-sm53 "sm53-dxil-ps-stg64" (gfx-code shade-stage fragment)
               '((stg :rd 4 :ra 12 :offset 0 :size 4 :e 1) (exit)) t)
+    (run-sm53 "sm53-dxil-ps-ldg64-w2" (gfx-code shade-stage fragment)
+              '((ldg :rd 4 :ra 12 :offset 20 :size 5 :e 1) (exit)) t)
     (run-sm53 "sm53-dxil-ps-txd-2d" (gfx-code shade-stage fragment)
               '((txd :rd 4 :ra 0 :rb 2 :offset 1 :mask 15 :ttype 1 :array 0) (exit)) nil)))
 

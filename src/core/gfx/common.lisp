@@ -412,12 +412,22 @@
                  (pr-mod-retired-count ,pv) (+ ,mc 1))))
        nil)))
 
+(defmacro maybe-present-verbose-p ()
+  (let ((v (and (find-package :lib) (find-symbol "*FMT-VERBOSE*" :lib))))
+    (if v `(>= ,v 2) nil)))
+
 (defun present-skip (p why)
   "a draw not made; WHY counts in PR-SKIP-WHY: 0 programs, 1 no rendering or an empty
    viewport or scissor, 2 indices, 3 vertex input, 4 pipeline"
   (declare (type present p) (type u8 why))
-  (setf (pr-skipped p) (+ (pr-skipped p) 1)
-        (aref (pr-skip-why p) why) (+ (aref (pr-skip-why p) why) 1))
+  (let ((n (+ (aref (pr-skip-why p) why) 1)))
+    (declare (type u64 n))
+    (setf (pr-skipped p) (+ (pr-skipped p) 1)
+          (aref (pr-skip-why p) why) n)
+    (when (and (maybe-present-verbose-p) (or (<= n 8) (= (logand n (- n 1)) 0)))
+      (host-write-string "present: draw skipped why=") (host-write-udec why)
+      (host-write-string " count=") (host-write-udec n)
+      (host-newline)))
   nil)
 
 ;;; ---- shared dynamic-state dirty-group bitmask & staged-buffer cache -----------------------------------------

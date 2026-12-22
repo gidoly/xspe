@@ -161,7 +161,7 @@
     (abs-b signed) (neg-b signed) (abs-b neg-b signed)
     (ftz neg-b signed) (ftz abs-b signed) (ftz abs-b neg-b signed)
     (abs-b src-signed) (neg-b src-signed) (abs-b neg-b src-signed)
-    (hi a-signed b-signed)))
+    (hi a-signed b-signed) (e size) (imm-sign f51w3 b50 f28w3)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *sm53-xl-names*

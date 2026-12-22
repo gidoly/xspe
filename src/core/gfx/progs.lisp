@@ -314,7 +314,7 @@
 ;;;;   [272..272+blob-len-1] raw host shader payload bytes
 
 (defmacro +progs-disk-cap+ () 524288)
-(defmacro +progs-disk-payload-cap+ () 262144)
+(defmacro +progs-disk-payload-cap+ () 524288)
 (defmacro +progs-disk-hdr-bytes+ () 272)
 (defmacro +progs-disk-hdr-version+ () 1)
 
@@ -347,10 +347,10 @@
   (saves 0 :type u32))
 
 (declaim (type (simple-array (unsigned-byte 8) (524288)) *progs-disk-buf*)
-         (type (simple-array (unsigned-byte 8) (262144)) *progs-disk-payload*)
+         (type (simple-array (unsigned-byte 8) (524288)) *progs-disk-payload*)
          (type progs-disk-meta *progs-disk-meta*))
 (defparameter *progs-disk-buf* (make-array 524288 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *progs-disk-payload* (make-array 262144 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *progs-disk-payload* (make-array 524288 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *progs-disk-meta* (make-progs-disk-meta))
 
 (defun progs-disk-reset ()
@@ -430,7 +430,7 @@
   (declare (type (simple-array (unsigned-byte 8) (524288)) buf)
            (type (simple-array u32 (20)) units)
            (type (simple-array u64 (20)) unit-bindless)
-           (type (simple-array (unsigned-byte 8) (262144)) payload)
+           (type (simple-array (unsigned-byte 8) (524288)) payload)
            (type u64 mask extra)
            (type u32 cap corner nunits payload-len))
   (when (or (> nunits 20)
@@ -455,7 +455,7 @@
 (defun progs-disk-unpack (buf total-len dst-payload dst-cap)
   "Unpack BUF[0..TOTAL-LEN-1] into *PROGS-DISK-META* and DST-PAYLOAD -> payload byte length, or 0 if invalid."
   (declare (type (simple-array (unsigned-byte 8) (524288)) buf)
-           (type (simple-array (unsigned-byte 8) (262144)) dst-payload)
+           (type (simple-array (unsigned-byte 8) (524288)) dst-payload)
            (type u32 total-len dst-cap))
   (when (or (< total-len (+progs-disk-hdr-bytes+))
             (> total-len (+progs-disk-cap+)))
@@ -490,7 +490,7 @@
 (defun progs-disk-load (key-lo key-hi dst-payload dst-cap)
   "Load a cached shader blob for (KEY-LO, KEY-HI) into *PROGS-DISK-META* and DST-PAYLOAD -> payload bytes, or 0."
   (declare (type u64 key-lo key-hi)
-           (type (simple-array (unsigned-byte 8) (262144)) dst-payload)
+           (type (simple-array (unsigned-byte 8) (524288)) dst-payload)
            (type u32 dst-cap))
   (let ((got (host-blobcache-get key-lo key-hi *progs-disk-buf* (+progs-disk-cap+))))
     (declare (type s32 got))
@@ -509,7 +509,7 @@
   (declare (type u64 key-lo key-hi mask extra)
            (type (simple-array u32 (20)) units)
            (type (simple-array u64 (20)) unit-bindless)
-           (type (simple-array (unsigned-byte 8) (262144)) payload)
+           (type (simple-array (unsigned-byte 8) (524288)) payload)
            (type u32 corner nunits payload-len))
   (let ((total (progs-disk-pack *progs-disk-buf* (+progs-disk-cap+)
                                 mask extra corner nunits units unit-bindless payload payload-len)))
@@ -540,7 +540,7 @@
   "Persist *PROGS* slot I metadata and PAYLOAD[0..PAYLOAD-LEN-1] under (KEY-LO, KEY-HI) -> 1 on success, else 0."
   (declare (type u64 key-lo key-hi)
            (type u32 i nunits payload-len)
-           (type (simple-array (unsigned-byte 8) (262144)) payload))
+           (type (simple-array (unsigned-byte 8) (524288)) payload))
   (when (> nunits 20)
     (return-from progs-disk-save-entry 0))
   (let ((m *progs-disk-meta*))

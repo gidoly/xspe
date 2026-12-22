@@ -9,7 +9,7 @@
 
 (in-package :isa.dxil)
 
-(defconstant +dxil-buf-cap+ 262144)
+(defconstant +dxil-buf-cap+ 524288)
 (defconstant +dxil-max-cst+ 4096)
 (defconstant +dxil-max-ins+ 65536)
 (defconstant +dxil-arg-stride+ 18)
@@ -148,7 +148,8 @@
 (defconstant +ty-texcube-u32-ptr+       83)
 (defconstant +ty-tex2darray-u32-struct+ 84)
 (defconstant +ty-tex2darray-u32-ptr+    85)
-(defconstant +ty-gfx-ext-count+         86)
+(defconstant +ty-fn-calclod+            86) ; calculateLOD.f32
+(defconstant +ty-gfx-ext-count+         87)
 
 ;; Intrinsic slot IDs (in dxm-fn-used bitmask, indices 0..36)
 (defconstant +dfn-createhandle+    0)
@@ -188,7 +189,9 @@
 (defconstant +dfn-storeoutput-i32+ 34)
 (defconstant +dfn-textureload-i32+ 35)
 (defconstant +dfn-gather-i32+      36)
-(defconstant +dfn-count+           37)
+(defconstant +dfn-calclod+         37)
+(defconstant +dfn-count+           38)
+(defconstant +dxop-calculatelod+   81)
 
 ;; Buffered instruction kinds
 (defconstant +ins-binop+       1)
@@ -211,8 +214,8 @@
 
 (defstruct (dxil-module (:conc-name dxm-))
   ;; Bitcode output buffer and bitstream writer state
-  (bc (make-array 262144 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (262144)))
+  (bc (make-array 524288 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (524288)))
   (bc-len 0 :type (unsigned-byte 32))
   (bitbuf 0 :type (unsigned-byte 64))
   (bitcnt 0 :type (unsigned-byte 8))
@@ -223,8 +226,8 @@
   (blk-pos (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (8)))
   ;; Final DXBC container buffer
-  (out (make-array 262144 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (262144)))
+  (out (make-array 524288 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (524288)))
   (out-len 0 :type (unsigned-byte 32))
   (overflow 0 :type (unsigned-byte 1))
   ;; Constant pool: kind (0=int, 1=float, 2=null, 3=undef), ty, 64-bit value
@@ -1126,6 +1129,15 @@
     (dxil-push-ins m +ins-call+ +dfn-getdims+ +ty-fn-getdims+ 1 3
                    c-op srv mip 0 0 0 0 0 0)))
 
+(defun dxil-emit-calculate-lod (m srv smp c0 c1 c2 clamped)
+  (declare (type dxil-module m) (type (unsigned-byte 32) srv smp c0 c1 c2) (type (unsigned-byte 8) clamped))
+  (setf (dxm-has-ext m) 1)
+  (dxil-mark-fn m +dfn-calclod+)
+  (let ((c-op (dxil-const-i32 m +dxop-calculatelod+))
+        (c-cl (dxil-const-i1 m (if (= clamped 0) 0 1))))
+    (dxil-push-ins m +ins-call+ +dfn-calclod+ +ty-fn-calclod+ 1 7
+                   c-op srv smp c0 c1 c2 c-cl 0 0)))
+
 (defun dxil-emit-texture-gather (m srv smp c0 c1 c2 c3 comp)
   (declare (type dxil-module m) (type (unsigned-byte 32) srv smp c0 c1 c2 c3 comp))
   (setf (dxm-has-ext m) 1)
@@ -1400,7 +1412,13 @@
       (dxil-rec2 m +type-pointer+ +ty-texcube-u32-struct+ 0)
       (dxil-rec-str m +type-struct-name+ "class.Texture2DArray<vector<unsigned int, 4> >")
       (dxil-rec5 m +type-struct-named+ 0 +ty-i32+ +ty-i32+ +ty-i32+ +ty-i32+)
-      (dxil-rec2 m +type-pointer+ +ty-tex2darray-u32-struct+ 0)))
+      (dxil-rec2 m +type-pointer+ +ty-tex2darray-u32-struct+ 0)
+      ;; 86: calculateLOD.f32 : f32 (i32, handle, handle, f32, f32, f32, i1)
+      (dxil-rec-hdr m +type-function+ 9)
+      (dxil-rec-op m 0) (dxil-rec-op m +ty-f32+)
+      (dxil-rec-op m +ty-i32+) (dxil-rec-op m +ty-handle+) (dxil-rec-op m +ty-handle+)
+      (dxil-rec-op m +ty-f32+) (dxil-rec-op m +ty-f32+) (dxil-rec-op m +ty-f32+)
+      (dxil-rec-op m +ty-i1+)))
     (dxil-exit-block m)))
 
 (defun dxil-emit-fn-decl (m fn-ty is-proto paramattr)
@@ -1436,6 +1454,7 @@
     (34 +ty-fn-stout-i32+)
     (35 +ty-fn-texload-i32+)
     (36 +ty-fn-gather-i32+)
+    (37 +ty-fn-calclod+)
     (t +ty-fn-u1i+)))
 
 (defun dxil-fn-attr-of (slot)
@@ -1447,7 +1466,7 @@
          (= slot +dfn-sample-cmp+) (= slot +dfn-sample-cmplz+)
          (= slot +dfn-textureload+) (= slot +dfn-getdims+)
          (= slot +dfn-gather+) (= slot +dfn-gather-cmp+)
-         (= slot +dfn-textureload-i32+) (= slot +dfn-gather-i32+)) 2)
+         (= slot +dfn-textureload-i32+) (= slot +dfn-gather-i32+) (= slot +dfn-calclod+)) 2)
     ((or (= slot +dfn-bufferstore+) (= slot +dfn-atomic-bin+)
          (= slot +dfn-atomic-cas+) (= slot +dfn-barrier+)
          (= slot +dfn-storeoutput+) (= slot +dfn-storeoutput-i32+)
@@ -1493,7 +1512,8 @@
     (33 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.threadIdInGroup.i32"))
     (34 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.storeOutput.i32"))
     (35 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.textureLoad.i32"))
-    (36 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.textureGather.i32")))
+    (36 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.textureGather.i32"))
+    (37 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.calculateLOD.f32")))
   0)
 
 (defun dxil-resolve-vref (m vref cst-base)
