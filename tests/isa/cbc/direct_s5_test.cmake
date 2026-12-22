@@ -2,6 +2,7 @@
 # Direct ctil --cbc / --cbc-native emission, ctil --eval parity, isa.cbc execution,
 # and cbcaot AOT native object/executable verification driver (Slice 5).
 cmake_minimum_required(VERSION 3.28)
+include(${CMAKE_CURRENT_LIST_DIR}/../../caches.cmake)
 
 if(NOT CTIL OR NOT OUT_CBC OR NOT PROG OR NOT RUNNER)
     message(FATAL_ERROR "direct_s5_test.cmake: missing required -D arguments")
@@ -11,7 +12,7 @@ endif()
 set(_eval_driver "${OUT_CBC}.eval.lisp")
 file(WRITE "${_eval_driver}" "(let ((r (cbc.direct.s5::main))) (unless (= r 5651) (error \"eval parity mismatch: ~D\" r)) (format t \"OK eval r=~D~%\" r))\n")
 execute_process(
-    COMMAND ${CTIL} --eval ${CORE_MIN} "${PROG}" "${_eval_driver}"
+    COMMAND ${CTIL} --eval ${ctil_cache_args} ${CORE_MIN} "${PROG}" "${_eval_driver}"
     OUTPUT_VARIABLE eval_out
     ERROR_VARIABLE eval_err
     RESULT_VARIABLE eval_rc)
@@ -38,7 +39,7 @@ endif()
 
 # 2. Validate CBCEXE04 header and execute through isa.cbc interpreter
 execute_process(
-    COMMAND ${CTIL} --set "CBC_BIN=${OUT_CBC}" --eval ${EVAL_INPUT} "${RUNNER}"
+    COMMAND ${CTIL} --set "CBC_BIN=${OUT_CBC}" --eval ${ctil_cache_args} ${EVAL_INPUT} "${RUNNER}"
     OUTPUT_VARIABLE run_out
     ERROR_VARIABLE run_err
     RESULT_VARIABLE run_rc)

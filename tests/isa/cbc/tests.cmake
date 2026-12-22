@@ -58,7 +58,7 @@ add_test(NAME cbc_direct_s4
         -P ${cbc_isa_t}/direct_s4_test.cmake)
 add_test(NAME cbc_direct_s5
     COMMAND ${CMAKE_COMMAND}
-        -DCTIL=$<TARGET_FILE:ctil>
+        -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
         -DOUT_CBC=${CMAKE_CURRENT_BINARY_DIR}/cbc_direct_s5_test.cbc
         -DOUT_NATIVE_CBC=${CMAKE_CURRENT_BINARY_DIR}/cbc_direct_s5_native.cbc
         ${_cbc_s3_aot_args}
@@ -67,3 +67,14 @@ add_test(NAME cbc_direct_s5
         "-DEVAL_INPUT=${XSPE_CORE};${XSPE_CBC}"
         -DRUNNER=${cbc_isa_t}/direct_s5_run.lisp
         -P ${cbc_isa_t}/direct_s5_test.cmake)
+add_test(NAME cbc_direct_u64
+    COMMAND ${CMAKE_COMMAND}
+        -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+        -DOUT_CBC=${CMAKE_CURRENT_BINARY_DIR}/cbc_direct_u64_test.cbc
+        -DOUT_NATIVE_CBC=${CMAKE_CURRENT_BINARY_DIR}/cbc_direct_u64_native.cbc
+        ${_cbc_s3_aot_args}
+        "-DCORE_MIN=${PROJECT_SOURCE_DIR}/src/core/package.lisp;${PROJECT_SOURCE_DIR}/src/core/types.lisp;${PROJECT_SOURCE_DIR}/src/core/host.lisp"
+        -DPROG=${cbc_isa_t}/direct_u64_prog.lisp
+        "-DEVAL_INPUT=${XSPE_CORE};${XSPE_CBC}"
+        -DRUNNER=${cbc_isa_t}/direct_u64_run.lisp
+        -P ${cbc_isa_t}/direct_u64_test.cmake)
