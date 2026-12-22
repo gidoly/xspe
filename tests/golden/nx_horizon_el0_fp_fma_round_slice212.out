@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok Part 1: FP64 FMADD/unfused/FMSUB/FNMADD/FNMSUB exact cancellation
+ok Part 1: FP32 FMADD/unfused/FMSUB/FNMADD/FNMSUB exact cancellation
+ok Part 2: FPCR RMode readback (RN/RP/RM/RZ)
+ok Part 2: FDIV.D(1/3, -1/3) & FRINTI.D(1.5, -1.5) under RN/RP/RM/RZ
+ok Part 3: FRINTN/P/M/Z/A on (+1.5, -1.5, +2.5, -2.5)
+ok Part 4: FMAX/FMIN/FMAXNM/FMINNM with QNaN and -0.0/+0.0
+ok Part 5: FCVT S<->D, SCVTF/UCVTF, FCVTZS/FCVTZU & saturation
+ok Part 6: FPSR clear/DZC/IOC/IXC/OFC/UFC/cumulative & special results
+ok zero unexpected EL1 faults
+ok no unmapped SoC accesses
+nx_horizon_el0_fp_fma_round_slice212: all passed
+[exit 0]
