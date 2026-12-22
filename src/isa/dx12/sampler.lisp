@@ -39,15 +39,18 @@
      (dx12-value "D3D12_TEXTURE_ADDRESS_MODE_MIRROR_ONCE"))
     (t (gfx->dx12 address-mode mode))))
 
-(defun dx12-filter (min-filter mag-filter mip-mode anisotropy compare-enable)
-  "encode D3D12_FILTER bitmask from canonical min/mag/mip filters, anisotropy, and compare flag"
-  (let* ((cmp (if (zerop compare-enable) 0 #x80))
+(defun dx12-filter (min-filter mag-filter mip-mode anisotropy compare-enable &optional (reduction 0))
+  "encode D3D12_FILTER bitmask from canonical min/mag/mip filters, anisotropy, compare flag, and reduction mode"
+  (let* ((red (cond ((/= compare-enable 0) #x80)
+                    ((= reduction (gfx-code reduction-mode min)) #x100)
+                    ((= reduction (gfx-code reduction-mode max)) #x180)
+                    (t 0)))
          (base (if (> anisotropy 1.0)
                    (dx12-value "D3D12_FILTER_ANISOTROPIC")
                    (logior (if (= min-filter (gfx-code filter linear)) #x10 0)
                            (if (= mag-filter (gfx-code filter linear)) #x04 0)
                            (if (= mip-mode (gfx-code mipmap-mode linear)) #x01 0)))))
-    (logior base cmp)))
+    (logior base red)))
 
 (defun dx12-swizzle-component (swizzle identity-slot)
   "canonical component-swizzle -> D3D12_SHADER_COMPONENT_MAPPING (0..5)"
@@ -76,15 +79,15 @@
          (flt (dx12-filter (gfx-ref g sampler i min-filter)
                            (gfx-ref g sampler i mag-filter)
                            (gfx-ref g sampler i mipmap-mode)
-                           aniso cmp-en))
+                           aniso cmp-en (gfx-ref g sampler i reduction)))
          (cmp-src (gfx-ref g sampler i compare))
          (cmp (cond ((zerop cmp-en) (dx12-value "D3D12_COMPARISON_FUNC_NEVER"))
                     ((/= (gfx-ref g sampler i compare-enable) 0) (gfx->dx12 compare-op cmp-src))
                     (t (dx12-value "D3D12_COMPARISON_FUNC_LESS_EQUAL"))))
          (max-aniso (if (> aniso 1.0) (min 16 (max 1 (truncate aniso))) 1))
-         (max-lod (if (= (gfx-ref g sampler i mipmap-mode) (gfx-code mipmap-mode none))
-                      0.0
-                      (gfx-ref g sampler i max-lod))))
+         (mip-none (= (gfx-ref g sampler i mipmap-mode) (gfx-code mipmap-mode none)))
+         (min-lod (if mip-none 0.0 (gfx-ref g sampler i min-lod)))
+         (max-lod (if mip-none 0.0 (gfx-ref g sampler i max-lod))))
     (dx12-set a "Dx12SamplerDesc" desc
               :filter flt
               :address-u (dx12-address-mode (gfx-ref g sampler i address-u))

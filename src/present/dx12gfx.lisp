@@ -639,13 +639,20 @@
 
 (defun present-replay-texture-faces (g u)
   (declare (type gfx g) (type u8 u))
-  (let ((k (gfx-ref g texture u kind)))
-    (if (or (= k (gfx-code texture-kind cube)) (= k (gfx-code texture-kind cube-shadow))) 6 1)))
+  (let ((k (gfx-ref g texture u kind))
+        (layers (max 1 (gfx-ref g texture u layers))))
+    (declare (type u8 k) (type u32 layers))
+    (cond ((or (gfx-texture-cube-p k) (gfx-texture-cube-array-p k)) (max 6 layers))
+          ((gfx-texture-d2-array-p k) layers)
+          (t 1))))
 
 (defun present-replay-texture-shadow-p (g u)
   (declare (type gfx g) (type u8 u))
   (let ((k (gfx-ref g texture u kind)))
-    (or (= k (gfx-code texture-kind d2-shadow)) (= k (gfx-code texture-kind cube-shadow)))))
+    (or (= k (gfx-code texture-kind d2-shadow))
+        (= k (gfx-code texture-kind cube-shadow))
+        (= k (gfx-code texture-kind d2-array-shadow))
+        (= k (gfx-code texture-kind cube-array-shadow)))))
 
 (defun present-replay-host-block-bytes (code use)
   (declare (type u32 code) (type u8 use))

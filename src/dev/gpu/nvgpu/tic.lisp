@@ -88,7 +88,7 @@
   (when (mx-say-once (+ 48 why))
     (case why
       (0 (say 0 "maxwell: a texture header of an unknown header version is refused (counted)"))
-      (1 (say 0 "maxwell: an array or buffer texture is refused: the abstract state has no texture layers (counted)"))
+      (1 (say 0 "maxwell: a texture header with an unsupported type or invalid extent is refused (counted)"))
       (2 (say 0 "maxwell: a texture of a format with no description (fmtgfx.lisp) is refused (counted)"))
       (3 (say 0 "maxwell: a texture whose components' data types differ is refused (counted)"))
       (4 (say 0 "maxwell: a multisampled texture is refused (counted)"))
@@ -188,6 +188,10 @@
             (gs texture u height) 1
             (gs texture u depth) 1
             (gs texture u levels) 1
+            (gs texture u layers) 1
+            (gs texture u base-layer) 0
+            (gs texture u base-level) 0
+            (gs texture u border) 0
             (gs texture u swizzle-r) zero
             (gs texture u swizzle-g) zero
             (gs texture u swizzle-b) zero
@@ -209,9 +213,14 @@
       ((if buf
            (not (or (= type (mxtv :tic-bl texture-type one-d-buffer))
                     (= type (mxtv :tic-bl texture-type one-d))))
-           (not (or (= type (mxtv :tic-bl texture-type one-d)) (= type (mxtv :tic-bl texture-type two-d))
-                    (= type (mxtv :tic-bl texture-type two-d-no-mipmap)) (= type (mxtv :tic-bl texture-type three-d))
-                    (= type (mxtv :tic-bl texture-type cubemap)))))
+           (not (or (= type (mxtv :tic-bl texture-type one-d))
+                    (= type (mxtv :tic-bl texture-type two-d))
+                    (= type (mxtv :tic-bl texture-type two-d-no-mipmap))
+                    (= type (mxtv :tic-bl texture-type three-d))
+                    (= type (mxtv :tic-bl texture-type cubemap))
+                    (= type (mxtv :tic-bl texture-type one-d-array))
+                    (= type (mxtv :tic-bl texture-type two-d-array))
+                    (= type (mxtv :tic-bl texture-type cubemap-array)))))
        (mx-tex-refuse gfx u 1))
       ((= code 0) (mx-tex-refuse gfx u 2))
       ((not (mx-tic-types-ok-p tic comps rt))
@@ -219,16 +228,39 @@
       ((and bl (/= (mxt :tic-bl tic multi-sample-count) (mxtv :tic-bl multi-sample-count mode-1x1)))
        (mx-tex-refuse gfx u 4))
       (t
-       (let ((width (if buf
-                        (+ 1 (logior (mxt :tic-1d tic width-minus-one-bits15to0)
-                                     (ash (mxt :tic-1d tic width-minus-one-bits31to16) 16)))
-                        (+ 1 (mxt :tic-bl tic width-minus-one)))))
-         (declare (type (unsigned-byte 32) width))
-         (when (> width #xFFFF)
+       (let* ((width (if buf
+                         (+ 1 (logior (mxt :tic-1d tic width-minus-one-bits15to0)
+                                      (ash (mxt :tic-1d tic width-minus-one-bits31to16) 16)))
+                         (+ 1 (mxt :tic-bl tic width-minus-one))))
+              (one-d-p (or buf
+                           (= type (mxtv :tic-bl texture-type one-d))
+                           (= type (mxtv :tic-bl texture-type one-d-array))))
+              (height (if one-d-p 1 (+ 1 (mxt :tic-bl tic height-minus-one))))
+              (raw-d (+ 1 (mxt :tic-bl tic depth-minus-one)))
+              (depth (if (= type (mxtv :tic-bl texture-type three-d)) raw-d 1))
+              (layers (cond ((= type (mxtv :tic-bl texture-type cubemap)) 6)
+                            ((= type (mxtv :tic-bl texture-type cubemap-array)) (* raw-d 6))
+                            ((or (= type (mxtv :tic-bl texture-type one-d-array))
+                                 (= type (mxtv :tic-bl texture-type two-d-array)))
+                             raw-d)
+                            (t 1)))
+              (levels (if (or buf (= type (mxtv :tic-bl texture-type two-d-no-mipmap)))
+                          1
+                          (let ((mx (max width height depth)) (lim 1))
+                            (declare (type (unsigned-byte 32) mx lim))
+                            (loop while (> mx 1) do (setq mx (ash mx -1) lim (+ lim 1)))
+                            (min (+ 1 (mxt :tic-bl tic max-mip-level)) lim))))
+              (base-lvl (if buf 0 (min (- levels 1) (mxt :tic-bl tic res-view-min-mip-level)))))
+         (declare (type (unsigned-byte 32) width height raw-d depth layers levels base-lvl))
+         (when (or (> width #xFFFF) (> layers #xFFFF))
            (return-from mx-tic-texture (mx-tex-refuse gfx u 1)))
          (setf (gs texture u enable) 1
                (gs texture u kind) (cond ((= type (mxtv :tic-bl texture-type three-d)) (gfx-code texture-kind d3))
                                          ((= type (mxtv :tic-bl texture-type cubemap)) (gfx-code texture-kind cube))
+                                         ((= type (mxtv :tic-bl texture-type cubemap-array)) (gfx-code texture-kind cube-array))
+                                         ((or (= type (mxtv :tic-bl texture-type one-d-array))
+                                              (= type (mxtv :tic-bl texture-type two-d-array)))
+                                          (gfx-code texture-kind d2-array))
                                          (t (gfx-code texture-kind d2)))
                (gs texture u format) code
                (gs texture u address) (cond (bl
@@ -249,13 +281,16 @@
                                           (buf (* width (mx-tex-bytes comps)))
                                           (t (ash (mxt :tic-pitch tic pitch-bits20to5) 5)))
                (gs texture u width) width
-               (gs texture u height) (if buf 1 (+ 1 (mxt :tic-bl tic height-minus-one)))
-               (gs texture u depth) (if (= type (mxtv :tic-bl texture-type three-d))
-                                        (+ 1 (mxt :tic-bl tic depth-minus-one))
-                                        1)
-               (gs texture u levels) (if (or buf (= type (mxtv :tic-bl texture-type two-d-no-mipmap)))
-                                         1
-                                         (+ 1 (mxt :tic-bl tic max-mip-level)))
+               (gs texture u height) height
+               (gs texture u depth) depth
+               (gs texture u levels) levels
+               (gs texture u layers) layers
+               (gs texture u base-layer) 0
+               (gs texture u base-level) base-lvl
+               (gs texture u border) (if (and (not buf)
+                                              (= (mxt :tic-bl tic border-size)
+                                                 (mxtv :tic-bl border-size border-sampler-color)))
+                                         1 0)
                (gs texture u swizzle-r) (mx-tic-swizzle (mxt :tic-bl tic x-source))
                (gs texture u swizzle-g) (mx-tic-swizzle (mxt :tic-bl tic y-source))
                (gs texture u swizzle-b) (mx-tic-swizzle (mxt :tic-bl tic z-source))
@@ -337,9 +372,19 @@
              (mxtv :tsc float-coord-normalization force-unnormalized-coords))
       (setf (gs texture u unnormalized) 1))
     (when (and (= (mxt :tsc tsc depth-compare) 1) (= (gs texture u enable) 1))
-      (setf (gs texture u kind) (if (= (gs texture u kind) (gfx-code texture-kind cube))
-                                    (gfx-code texture-kind cube-shadow)
-                                    (gfx-code texture-kind d2-shadow)))))
+      (let ((k (gs texture u kind)))
+        (declare (type (unsigned-byte 8) k))
+        (setf (gs texture u kind)
+              (cond ((or (= k (gfx-code texture-kind cube))
+                         (= k (gfx-code texture-kind cube-shadow)))
+                     (gfx-code texture-kind cube-shadow))
+                    ((or (= k (gfx-code texture-kind cube-array))
+                         (= k (gfx-code texture-kind cube-array-shadow)))
+                     (gfx-code texture-kind cube-array-shadow))
+                    ((or (= k (gfx-code texture-kind d2-array))
+                         (= k (gfx-code texture-kind d2-array-shadow)))
+                     (gfx-code texture-kind d2-array-shadow))
+                    (t (gfx-code texture-kind d2-shadow)))))))
   nil)
 
 (defun mx-pool-read (w pool at)

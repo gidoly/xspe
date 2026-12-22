@@ -140,6 +140,7 @@ xspe_eval_test(maxwell_sph ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/sph.lisp)
 # units; txref.c prints ScarletNX's tic_decode and tsc_decode of the same words (with a checkout), which must give the
 # lines of maxwell_tex.out before "kit:"
 xspe_eval_test(maxwell_tex ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/tic.lisp)
+xspe_eval_test(maxwell_tic_array ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/tic_array.lisp)
 xspe_eval_test(maxwell_tic_bounds ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/tic_bounds.lisp)
 xspe_eval_test(maxwell_ticred ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/ticred.lisp)
 if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
