@@ -1533,20 +1533,24 @@
             (let ((b (agx-sem-expand `(progn ,@body) es 'insn)))
               (ecase kind
                 (:once
-                 `((let ((pc *agx-pc*) (next *agx-next*))
-                     (declare (type (unsigned-byte 64) pc next) (ignorable pc next))
+                 `((let ((w insn) (pc *agx-pc*) (next *agx-next*))
+                     (declare (type (unsigned-byte 128) w) (type (unsigned-byte 64) pc next) (ignorable w pc next))
                      ,b
                      (setq *agx-next* next)
                      next)))
                 (:lane
-                 `((dotimes (l +agx-simd+)
-                     (let ((cpu (aref *agx-lanes* l)))
-                       (when (and (= (agx-live cpu) 1) (= (agx-exec cpu) 1)) ,b)))
+                 `((let ((w insn))
+                     (declare (type (unsigned-byte 128) w) (ignorable w))
+                     (dotimes (l +agx-simd+)
+                       (let ((cpu (aref *agx-lanes* l)))
+                         (when (and (= (agx-live cpu) 1) (= (agx-exec cpu) 1)) ,b))))
                    *agx-next*))
                 (:live
-                 `((dotimes (l +agx-simd+)
-                     (let ((cpu (aref *agx-lanes* l)))
-                       (when (= (agx-live cpu) 1) ,b)))
+                 `((let ((w insn))
+                     (declare (type (unsigned-byte 128) w) (ignorable w))
+                     (dotimes (l +agx-simd+)
+                       (let ((cpu (aref *agx-lanes* l)))
+                         (when (= (agx-live cpu) 1) ,b))))
                    *agx-next*)))))))))
 
 (defmacro define-agx-definsns ()
