@@ -1,0 +1,6 @@
+mmu-tlb: sec D/D lrg F/F inv 0/1/1 f64 1/2/1 rw 1122334455667788
+fs-guard: wrap FFFFFF9B/FFFFFF9B/FFFFFF9B dir 0/FFFFFF97/0 sk 3/FFFFFF9B/FFFFFF9B/5/FFFFFF9B rd 2/0 ren FFFFFF8D usg 0/1/2 del 0/FFFFFF96
+so-pool: ok 16 full FFFFFFEB cl 0/FFFFFFF8 re 3 port 1F90 fl 0/800 err FFFFFFCD/FFFFFFC8
+ssl-kbd: ok 8 full FFFFFFFA sd 0/FFFFFFFB hs FFFFFFFF re 4 kbd 16/0/16/1/16/16/0 led 0/5
+err: unmapped 0 unknown 0
+[exit 0]
