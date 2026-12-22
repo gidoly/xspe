@@ -128,7 +128,7 @@
 ;;; ---- S2R ([SCARLETNX] execute_S2R) ---------------------------------------------
 ;; the lane's number and its masks from the lane; the others from SV
 (defsm53 s2r (:doc "S2R: a system register")
-  (if (= sr #xff)
+  (if (or (= sr #xff) (= sr #x13))
       (set-reg gpr rd 0)
       (let ((lane (sm53-lane cpu)))
         (set-reg gpr rd

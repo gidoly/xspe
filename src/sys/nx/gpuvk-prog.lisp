@@ -162,7 +162,11 @@
                          ,(if sm86
                               `(let ((w (aref (,(slot "CODE") x) (,(slot "FAIL-PC") x))))
                                  (say 2 " word 0x" (hex (ldb (byte 64 64) w) 16) (hex (ldb (byte 64 0) w) 16)))
-                              `(say 2 " word 0x" (hex (aref (,(slot "CODE") x) (,(slot "FAIL-PC") x)) 16)))))))
+                              `(say 2 " word 0x" (hex (aref (,(slot "CODE") x) (,(slot "FAIL-PC") x)) 16)))
+                         (say 2 "maxwell:   spv gswhy=" (udec isel::*grvspv-why*)
+                              " gsk=" (udec isel::*grvspv-why-kind*)
+                              " grvfull=" (udec core::*grv-full*)
+                              " tused=0x" (hex (,(slot "TEX-USED") x) 8))))))
                i))))))))
 
 (mx-define-vk-translate)

@@ -39,11 +39,15 @@
 ;; Sail does not read and emit_memory.c does) makes Ra a pair, Ra + 1 the
 ;; high word; MEM takes it at 64 bits, and the core's memory the low 32
 ;; (state.lisp)
-(defmacro reg+ (r k) `(if (= ,k 0) ,r (if (= ,r 255) 255 (min 255 (+ ,r ,k)))))
+(defmacro reg+ (r k) `(if (= ,k 0) ,r (min 255 (+ ,r ,k))))
 (defmacro next-reg (r) `(reg+ ,r 1))
 
 (defmacro ldg-address ()
   `(+ (logior (reg gpr ra) (if (= e 1) (ash (reg gpr (next-reg ra)) 32) 0)) (sext 24 offset)))
+
+(defmacro ldg-address-at (delta)
+  `(+ (logior (reg gpr ra) (if (= e 1) (ash (reg gpr (next-reg ra)) 32) 0))
+      (sext 32 (wrap 32 (+ (sext 24 offset) ,delta)))))
 
 ;; the low bits of an address that an access of SIZE must have clear: 0 for a
 ;; byte, 1 for a halfword, 3, 7 and 15 for 32, 64 and 128 bits
@@ -64,9 +68,8 @@
       (if (< size 4)
           (set-reg gpr rd (subword-get (mem 32 (logand ea (lognot 3))) (+ (reg gpr ra) (sext 24 offset)) size))
           ;; UNVERIFIED: derived from ScarletNX sm53_memory.sail (word-aligned base for size >= 4)
-          (let ((base (logand ea (lognot 3))))
-            (dotimes (k (size-words size))
-              (set-reg gpr (reg+ rd k) (mem 32 (+ base (* k 4))))))))))
+          (dotimes (k (size-words size))
+            (set-reg gpr (reg+ rd k) (mem 32 (logand (ldg-address-at (* k 4)) (lognot 3)))))))))
 
 (defsm53 stg (:doc "STG")
   (let ((ea (ldg-address)))
@@ -74,9 +77,8 @@
       ((0 1) (set-mem 8 ea (wrap 8 (reg gpr rd))))
       ((2 3) (set-mem 16 ea (wrap 16 (reg gpr rd))))
       ;; UNVERIFIED: derived from ScarletNX sm53_memory.sail (word-aligned base for size >= 4)
-      (t (let ((base (logand ea (lognot 3))))
-           (dotimes (k (size-words size))
-             (set-mem 32 (+ base (* k 4)) (reg gpr (reg+ rd k)))))))))
+      (t (dotimes (k (size-words size))
+           (set-mem 32 (logand (ldg-address-at (* k 4)) (lognot 3)) (reg gpr (reg+ rd k))))))))
 
 ;;; ---- LDS, STS: shared memory ([sm53_memory.sail] execute_LDS) ---------------
 ;; Ra plus the signed 24-bit offset (RZ: the offset alone, as RZ reads 0),
