@@ -176,13 +176,26 @@ static uint64_t enc_none(int op)
 
 typedef struct {
 	L sym;
+	int fn_idx;
+} cbc_local_fn;
+
+typedef struct {
+	L sym;
 	L fn;
-	char *cname;      /* exported C name (NULL for non-entry helper) */
+	char *cname;      /* exported C name (or unique local name for flet/labels) */
 	int is_entry;
 	int nargs;
 	int ret_kind;     /* VK_INT, VK_F32, VK_F64 */
 	size_t word_idx;  /* start word index in code[] */
 	int compiled;
+	/* Non-capturing local helper (flet/labels/lambda) overrides */
+	int is_local_fn;
+	L params_override;
+	L body_override;
+	L fenv_override;
+	L pkg_override;
+	cbc_local_fn *init_local_fns;
+	int ninit_local_fns;
 } cbc_fn;
 
 typedef struct {
@@ -209,10 +222,12 @@ typedef struct {
 	int elem_bytes;    /* 1, 2, 4, 8 */
 	int elem_signed;
 	size_t arr_len;
+	L struct_type;     /* non-NIL if field holds a nested defstruct pointer */
 } cbc_struct_field;
 
 typedef struct {
 	L sym;
+	L parent;          /* :include parent struct symbol, or NIL */
 	cbc_struct_field *fields;
 	int nfields;
 	uint32_t size;
@@ -238,6 +253,24 @@ typedef struct {
 	int rd;
 	uint64_t data_off;
 } cbc_data_reloc;
+
+typedef struct {
+	size_t word_idx;
+	int rd;
+	int fn_idx;
+} cbc_fn_reloc;
+
+typedef struct {
+	uint64_t data_off;
+	int is_tls;
+	int fn_idx;
+} cbc_data_fn_reloc;
+
+typedef struct {
+	uint64_t data_off;
+	int is_tls;
+	uint64_t target_off;
+} cbc_data_ptr_reloc;
 
 typedef struct {
 	uint64_t addr;
@@ -284,6 +317,15 @@ typedef struct {
 	cbc_data_reloc *drelocs;
 	size_t ndrelocs, cap_drelocs;
 
+	cbc_fn_reloc *frelocs;
+	size_t nfrelocs, cap_frelocs;
+
+	cbc_data_fn_reloc *dfrelocs;
+	size_t ndfrelocs, cap_dfrelocs;
+
+	cbc_data_ptr_reloc *dprelocs;
+	size_t ndprelocs, cap_dprelocs;
+
 	/* symbol table */
 	cbc_sym *syms;
 	size_t nsyms, cap_syms;
@@ -306,6 +348,7 @@ typedef struct {
 	L name;
 	int end_lbl;
 	int dst_reg;
+	int ret_vk;
 } cbc_block;
 
 typedef struct {
@@ -327,6 +370,9 @@ typedef struct {
 
 	cbc_local *locals;
 	int nlocals, cap_locals;
+
+	cbc_local_fn *local_fns;
+	int nlocal_fns, cap_local_fns;
 
 	cbc_block *blocks;
 	int nblocks, cap_blocks;
@@ -410,6 +456,44 @@ static void emit_call_fn(cbc_mod *m, int fn_idx)
 	m->crelocs[m->ncrelocs].word_idx = idx;
 	m->crelocs[m->ncrelocs].fn_idx = fn_idx;
 	m->ncrelocs++;
+}
+
+static void emit_fn_addr(cbc_mod *m, int rd, int fn_idx)
+{
+	size_t idx = emit_word(m, enc_di(OP_LI, rd, 0));
+	emit_word(m, enc_di(OP_LIH, rd, 0));
+	if (m->nfrelocs == m->cap_frelocs) {
+		m->cap_frelocs = m->cap_frelocs ? m->cap_frelocs * 2 : 32;
+		m->frelocs = xrealloc(m->frelocs, m->cap_frelocs * sizeof(cbc_fn_reloc));
+	}
+	m->frelocs[m->nfrelocs].word_idx = idx;
+	m->frelocs[m->nfrelocs].rd = rd;
+	m->frelocs[m->nfrelocs].fn_idx = fn_idx;
+	m->nfrelocs++;
+}
+
+static void add_data_fn_reloc(cbc_mod *m, int is_tls, uint64_t data_off, int fn_idx)
+{
+	if (m->ndfrelocs == m->cap_dfrelocs) {
+		m->cap_dfrelocs = m->cap_dfrelocs ? m->cap_dfrelocs * 2 : 32;
+		m->dfrelocs = xrealloc(m->dfrelocs, m->cap_dfrelocs * sizeof(cbc_data_fn_reloc));
+	}
+	m->dfrelocs[m->ndfrelocs].data_off = data_off;
+	m->dfrelocs[m->ndfrelocs].is_tls = is_tls;
+	m->dfrelocs[m->ndfrelocs].fn_idx = fn_idx;
+	m->ndfrelocs++;
+}
+
+static void add_data_ptr_reloc(cbc_mod *m, int is_tls, uint64_t data_off, uint64_t target_off)
+{
+	if (m->ndprelocs == m->cap_dprelocs) {
+		m->cap_dprelocs = m->cap_dprelocs ? m->cap_dprelocs * 2 : 32;
+		m->dprelocs = xrealloc(m->dprelocs, m->cap_dprelocs * sizeof(cbc_data_ptr_reloc));
+	}
+	m->dprelocs[m->ndprelocs].data_off = data_off;
+	m->dprelocs[m->ndprelocs].is_tls = is_tls;
+	m->dprelocs[m->ndprelocs].target_off = target_off;
+	m->ndprelocs++;
 }
 
 static uint32_t f32_to_bits(float v)
@@ -897,6 +981,15 @@ static int parse_elem_type_spec_ex(L spec, int *elem_bytes, int *elem_signed, in
 			*val_kind = VK_INT;
 		return 1;
 	}
+	if (spec == T ||
+	    (SYMBOLP(spec) && sym_is_cl(spec, "FUNCTION")) ||
+	    (CONSP(spec) && SYMBOLP(CAR(spec)) && sym_is_cl(CAR(spec), "FUNCTION"))) {
+		*elem_bytes = 8;
+		*elem_signed = 0;
+		if (val_kind)
+			*val_kind = VK_INT;
+		return 1;
+	}
 	if (!parse_int_type_spec(spec, &bits, &sgn))
 		return 0;
 	*elem_bytes = bits <= 8 ? 1 : bits <= 16 ? 2 : bits <= 32 ? 4 : 8;
@@ -906,10 +999,27 @@ static int parse_elem_type_spec_ex(L spec, int *elem_bytes, int *elem_signed, in
 	return 1;
 }
 
+static L parse_struct_type_spec(L spec)
+{
+	if (CONSP(spec) && CAR(spec) == S_QUOTE && CONSP(CDR(spec)))
+		spec = CAR(CDR(spec));
+	if (SYMBOLP(spec) && spec != NIL && spec != T && cbc_sym_getprop(spec, "%STRUCT-SLOTS") != NIL)
+		return spec;
+	if (CONSP(spec) && SYMBOLP(CAR(spec)) && sym_is_cl(CAR(spec), "OR")) {
+		L p;
+		for (p = CDR(spec); CONSP(p); p = CDR(p)) {
+			L s = parse_struct_type_spec(CAR(p));
+			if (s != NIL)
+				return s;
+		}
+	}
+	return NIL;
+}
+
 static cbc_struct_def *get_or_build_struct(cbc_mod *m, L sname, L form)
 {
-	int i, nslots;
-	L slots, p;
+	int i, nslots, start_i = 0, parent_idx = -1, sd_idx;
+	L slots, parent, p;
 	cbc_struct_def *sd;
 	uint32_t off = 0, max_align = 1;
 
@@ -925,22 +1035,48 @@ static cbc_struct_def *get_or_build_struct(cbc_mod *m, L sname, L form)
 	if (nslots < 0)
 		ctil_error(form, "cbc: malformed %%STRUCT-SLOTS for %s", SYM_NAME(sname));
 
+	/* Build :include parent layout first (before growing m->structs) */
+	parent = cbc_sym_getprop(sname, "%STRUCT-INCLUDE");
+	if (parent != NIL && SYMBOLP(parent) && parent != sname) {
+		cbc_struct_def *psd = get_or_build_struct(m, parent, form);
+		parent_idx = (int)(psd - m->structs);
+	}
+
 	if (m->nstructs == m->cap_structs) {
 		m->cap_structs = m->cap_structs ? m->cap_structs * 2 : 16;
 		m->structs = xrealloc(m->structs, (size_t)m->cap_structs * sizeof(cbc_struct_def));
 	}
-	sd = &m->structs[m->nstructs++];
+	sd_idx = m->nstructs++;
+	sd = &m->structs[sd_idx];
 	sd->sym = sname;
+	sd->parent = (parent_idx >= 0) ? parent : NIL;
 	sd->nfields = nslots;
 	sd->fields = nslots ? xrealloc(NULL, (size_t)nslots * sizeof(cbc_struct_field)) : NULL;
 
-	for (i = 0, p = slots; i < nslots; i++, p = CDR(p)) {
+	p = slots;
+	if (parent_idx >= 0) {
+		cbc_struct_def *psd = &m->structs[parent_idx];
+		int pn = psd->nfields < nslots ? psd->nfields : nslots;
+		for (i = 0; i < pn; i++, p = CDR(p)) {
+			L slot = CAR(p);
+			L initform = CONSP(CDR(slot)) ? CAR(CDR(slot)) : NIL;
+			sd->fields[i] = psd->fields[i];
+			/* Derived (:include base (slot new-init)) may override the default initform */
+			sd->fields[i].initform = initform;
+		}
+		start_i = pn;
+		off = psd->size;
+		max_align = psd->align;
+	}
+
+	for (i = start_i; i < nslots; i++, p = CDR(p)) {
 		L slot = CAR(p);
 		L fname = CAR(slot);
 		L initform = CONSP(CDR(slot)) ? CAR(CDR(slot)) : NIL;
 		L tspec = (CONSP(CDR(slot)) && CONSP(CDR(CDR(slot)))) ? CAR(CDR(CDR(slot))) : T;
 		cbc_struct_field *f = &sd->fields[i];
 		int bits = 0, sgn = 0, fk = VK_INT;
+		L stype = NIL;
 
 		memset(f, 0, sizeof *f);
 		f->name = fname;
@@ -950,6 +1086,7 @@ static cbc_struct_def *get_or_build_struct(cbc_mod *m, L sname, L form)
 		f->elem_signed = 1;
 		f->size = 8;
 		f->align = 8;
+		f->struct_type = NIL;
 
 		/* Fixed-size array slot type: (simple-array ET (N)) / (array ET (N)) / (vector ET N) */
 		if (CONSP(tspec) && SYMBOLP(CAR(tspec)) &&
@@ -993,6 +1130,13 @@ static cbc_struct_def *get_or_build_struct(cbc_mod *m, L sname, L form)
 			f->elem_signed = sgn;
 			f->size = (uint32_t)eb;
 			f->align = (uint32_t)eb;
+		} else if ((stype = parse_struct_type_spec(tspec)) != NIL) {
+			f->struct_type = stype;
+			f->val_kind = VK_INT;
+			f->elem_bytes = 8;
+			f->elem_signed = 0;
+			f->size = 8;
+			f->align = 8;
 		} else if (KIND(initform) == K_FLT) {
 			fk = FLT_DBL(initform) ? VK_F64 : VK_F32;
 			f->val_kind = fk;
@@ -1000,6 +1144,14 @@ static cbc_struct_def *get_or_build_struct(cbc_mod *m, L sname, L form)
 			f->elem_signed = 0;
 			f->size = (uint32_t)f->elem_bytes;
 			f->align = (uint32_t)f->elem_bytes;
+		} else if (CONSP(initform) && SYMBOLP(CAR(initform)) &&
+			   fn_is_struct_ctor(CAR(initform), &stype, NULL)) {
+			f->struct_type = stype;
+			f->val_kind = VK_INT;
+			f->elem_bytes = 8;
+			f->elem_signed = 0;
+			f->size = 8;
+			f->align = 8;
 		} else if (CONSP(initform) && SYMBOLP(CAR(initform)) && sym_is_cl(CAR(initform), "MAKE-ARRAY") &&
 			   CONSP(CDR(initform))) {
 			int64_t dn = 0;
@@ -1189,7 +1341,7 @@ static int find_or_add_fn(cbc_mod *m, L sym, const char *cname, int is_entry)
 	L fn;
 	int nargs;
 	for (i = 0; i < m->nfns; i++) {
-		if (m->fns[i].sym == sym) {
+		if (!m->fns[i].is_local_fn && m->fns[i].sym == sym) {
 			if (is_entry && !m->fns[i].is_entry) {
 				m->fns[i].is_entry = 1;
 				if (cname && !m->fns[i].cname)
@@ -1210,14 +1362,58 @@ static int find_or_add_fn(cbc_mod *m, L sym, const char *cname, int is_entry)
 		m->fns = xrealloc(m->fns, (size_t)m->cap_fns * sizeof(cbc_fn));
 	}
 	i = m->nfns++;
+	memset(&m->fns[i], 0, sizeof m->fns[i]);
 	m->fns[i].sym = sym;
 	m->fns[i].fn = fn;
 	m->fns[i].cname = cname ? xstrdup(cname) : NULL;
 	m->fns[i].is_entry = is_entry;
 	m->fns[i].nargs = nargs;
 	m->fns[i].ret_kind = infer_fn_ret_kind(m, sym, fn);
-	m->fns[i].word_idx = 0;
-	m->fns[i].compiled = 0;
+	return i;
+}
+
+static int add_local_fn(cbc_mod *m, L sym, L params, L raw_body, L fenv, L pkg,
+			const cbc_local_fn *visible, int nvisible, L form)
+{
+	int i, nargs;
+	L decls = NIL, body, p, last = NIL;
+	char prefix[32];
+
+	nargs = list_length(params);
+	if (nargs < 0 || nargs > MAX_CALL_ARGS)
+		ctil_error(form, "cbc: local function %s has unsupported lambda list (0..%d simple args)",
+			   (sym != NIL && SYMBOLP(sym)) ? SYM_NAME(sym) : "lambda", MAX_CALL_ARGS);
+	if (m->nfns == m->cap_fns) {
+		m->cap_fns = m->cap_fns ? m->cap_fns * 2 : 32;
+		m->fns = xrealloc(m->fns, (size_t)m->cap_fns * sizeof(cbc_fn));
+	}
+	i = m->nfns++;
+	memset(&m->fns[i], 0, sizeof m->fns[i]);
+	m->fns[i].sym = sym;
+	m->fns[i].is_local_fn = 1;
+	m->fns[i].nargs = nargs;
+	m->fns[i].params_override = params;
+	m->fns[i].body_override = raw_body;
+	m->fns[i].fenv_override = fenv;
+	m->fns[i].pkg_override = pkg;
+
+	snprintf(prefix, sizeof prefix, "lfn_%d", i);
+	if (sym != NIL && SYMBOLP(sym)) {
+		m->fns[i].cname = mangle_cname(prefix, sym);
+	} else {
+		m->fns[i].cname = xstrdup(prefix);
+	}
+
+	if (nvisible > 0 && visible) {
+		m->fns[i].init_local_fns = xrealloc(NULL, (size_t)nvisible * sizeof(cbc_local_fn));
+		memcpy(m->fns[i].init_local_fns, visible, (size_t)nvisible * sizeof(cbc_local_fn));
+		m->fns[i].ninit_local_fns = nvisible;
+	}
+
+	body = parse_body(raw_body, &decls, NULL);
+	for (p = body; CONSP(p); p = CDR(p))
+		last = CAR(p);
+	m->fns[i].ret_kind = infer_expr_kind_static(m, last, decls, 0);
 	return i;
 }
 
@@ -1323,6 +1519,51 @@ static uint64_t seg_alloc(cbc_mod *m, int is_tls, size_t nbytes, size_t align)
 	return is_tls ? tls_alloc(m, nbytes, align) : data_alloc(m, nbytes, align);
 }
 
+static uint64_t emit_global_struct_data(cbc_mod *m, int is_tls, L val, L form, const char *ctx_name)
+{
+	L sname = STRUCT_TYPE(val);
+	cbc_struct_def *sd = get_or_build_struct(m, sname, form);
+	int sd_idx = (int)(sd - m->structs);
+	uint64_t base_off = seg_alloc(m, is_tls, sd->size, sd->align > 8 ? 8 : sd->align);
+	int fi, nfields = sd->nfields;
+
+	for (fi = 0; fi < nfields && fi < (int)STRUCT_N(val); fi++) {
+		cbc_struct_field f = m->structs[sd_idx].fields[fi];
+		L sv = STRUCT_SLOTS(val)[fi];
+		if (f.is_array) {
+			if (arrp(sv)) {
+				size_t k, n = arr_n(sv);
+				if (n > f.arr_len)
+					n = f.arr_len;
+				for (k = 0; k < n; k++) {
+					L el = arr_ref(sv, k);
+					uint64_t eoff = base_off + f.offset + k * (uint64_t)f.elem_bytes;
+					if (KIND(el) == K_FN && f.elem_bytes == 8 && SYMBOLP(FN_NAME(el)) && FN_NAME(el) != NIL) {
+						int fn_i = find_or_add_fn(m, FN_NAME(el), NULL, 0);
+						seg_put_le(m, is_tls, eoff, 0, 8);
+						add_data_fn_reloc(m, is_tls, eoff, fn_i);
+					} else {
+						uint64_t ev = encode_const_datum(el, f.val_kind, form, ctx_name);
+						seg_put_le(m, is_tls, eoff, ev, f.elem_bytes);
+					}
+				}
+			}
+		} else if (KIND(sv) == K_STRUCT && f.elem_bytes == 8) {
+			uint64_t sub_off = emit_global_struct_data(m, 0, sv, form, ctx_name);
+			seg_put_le(m, is_tls, base_off + f.offset, 0, 8);
+			add_data_ptr_reloc(m, is_tls, base_off + f.offset, sub_off);
+		} else if (KIND(sv) == K_FN && f.elem_bytes == 8 && SYMBOLP(FN_NAME(sv)) && FN_NAME(sv) != NIL) {
+			int fn_i = find_or_add_fn(m, FN_NAME(sv), NULL, 0);
+			seg_put_le(m, is_tls, base_off + f.offset, 0, 8);
+			add_data_fn_reloc(m, is_tls, base_off + f.offset, fn_i);
+		} else {
+			uint64_t ev = encode_const_datum(sv, f.val_kind, form, ctx_name);
+			seg_put_le(m, is_tls, base_off + f.offset, ev, f.elem_bytes);
+		}
+	}
+	return base_off;
+}
+
 static int find_or_add_global(cbc_mod *m, L sym, L form)
 {
 	int i;
@@ -1348,30 +1589,10 @@ static int find_or_add_global(cbc_mod *m, L sym, L form)
 
 	if (KIND(val) == K_STRUCT) {
 		L sname = STRUCT_TYPE(val);
-		cbc_struct_def *sd = get_or_build_struct(m, sname, form);
-		uint64_t base_off = seg_alloc(m, is_tls, sd->size, sd->align > 8 ? 8 : sd->align);
-		int fi;
+		uint64_t base_off = emit_global_struct_data(m, is_tls, val, form, SYM_NAME(sym));
 		m->globs[i].is_struct = 1;
 		m->globs[i].struct_type = sname;
 		m->globs[i].data_off = base_off;
-		for (fi = 0; fi < sd->nfields && fi < (int)STRUCT_N(val); fi++) {
-			cbc_struct_field *f = &sd->fields[fi];
-			L sv = STRUCT_SLOTS(val)[fi];
-			if (f->is_array) {
-				if (arrp(sv)) {
-					size_t k, n = arr_n(sv);
-					if (n > f->arr_len)
-						n = f->arr_len;
-					for (k = 0; k < n; k++) {
-						uint64_t ev = encode_const_datum(arr_ref(sv, k), f->val_kind, form, SYM_NAME(sym));
-						seg_put_le(m, is_tls, base_off + f->offset + k * (uint64_t)f->elem_bytes, ev, f->elem_bytes);
-					}
-				}
-			} else {
-				uint64_t ev = encode_const_datum(sv, f->val_kind, form, SYM_NAME(sym));
-				seg_put_le(m, is_tls, base_off + f->offset, ev, f->elem_bytes);
-			}
-		}
 	} else if (arrp(val)) {
 		size_t n = arr_n(val);
 		size_t k;
@@ -1400,8 +1621,16 @@ static int find_or_add_global(cbc_mod *m, L sym, L form)
 		m->globs[i].arr_len = n;
 		m->globs[i].data_off = seg_alloc(m, is_tls, n * (size_t)ebytes, (size_t)ebytes > 8 ? 8 : (size_t)ebytes);
 		for (k = 0; k < n; k++) {
-			uint64_t ev = encode_const_datum(arr_ref(val, k), evk, form, SYM_NAME(sym));
-			seg_put_le(m, is_tls, m->globs[i].data_off + k * (uint64_t)ebytes, ev, ebytes);
+			L el = arr_ref(val, k);
+			uint64_t eoff = m->globs[i].data_off + k * (uint64_t)ebytes;
+			if (KIND(el) == K_FN && ebytes == 8 && SYMBOLP(FN_NAME(el)) && FN_NAME(el) != NIL) {
+				int fn_i = find_or_add_fn(m, FN_NAME(el), NULL, 0);
+				seg_put_le(m, is_tls, eoff, 0, 8);
+				add_data_fn_reloc(m, is_tls, eoff, fn_i);
+			} else {
+				uint64_t ev = encode_const_datum(el, evk, form, SYM_NAME(sym));
+				seg_put_le(m, is_tls, eoff, ev, ebytes);
+			}
 		}
 	} else if (STRP(val)) {
 		size_t n = STR_N(val);
@@ -1418,13 +1647,16 @@ static int find_or_add_global(cbc_mod *m, L sym, L form)
 	} else {
 		int vk = VK_INT;
 		uint64_t initv = 0;
+		int fn_reloc_idx = -1;
 		L gtype = cbc_sym_getprop(sym, "%TYPE");
 		if (gtype != NIL) {
 			int fk = parse_float_type_spec(gtype);
 			if (fk != VK_INT)
 				vk = fk;
 		}
-		if (KIND(val) == K_FLT) {
+		if (KIND(val) == K_FN && SYMBOLP(FN_NAME(val)) && FN_NAME(val) != NIL) {
+			fn_reloc_idx = find_or_add_fn(m, FN_NAME(val), NULL, 0);
+		} else if (KIND(val) == K_FLT) {
 			if (vk == VK_INT)
 				vk = FLT_DBL(val) ? VK_F64 : VK_F32;
 			initv = vk == VK_F64 ? f64_to_bits(FLT_V(val)) : (uint64_t)f32_to_bits((float)FLT_V(val));
@@ -1449,6 +1681,8 @@ static int find_or_add_global(cbc_mod *m, L sym, L form)
 		m->globs[i].arr_len = 0;
 		m->globs[i].data_off = seg_alloc(m, is_tls, 8, 8);
 		seg_put_le(m, is_tls, m->globs[i].data_off, initv, 8);
+		if (fn_reloc_idx >= 0)
+			add_data_fn_reloc(m, is_tls, m->globs[i].data_off, fn_reloc_idx);
 	}
 	return i;
 }
@@ -1480,6 +1714,26 @@ static cbc_local *push_local(cbc_fn_ctx *fc, L sym, int32_t off)
 	loc->arr_len = 0;
 	loc->struct_type = NIL;
 	return loc;
+}
+
+static cbc_local_fn *find_local_fn(cbc_fn_ctx *fc, L sym)
+{
+	int i;
+	for (i = fc->nlocal_fns - 1; i >= 0; i--)
+		if (fc->local_fns[i].sym == sym)
+			return &fc->local_fns[i];
+	return NULL;
+}
+
+static void push_local_fn(cbc_fn_ctx *fc, L sym, int fn_idx)
+{
+	if (fc->nlocal_fns == fc->cap_local_fns) {
+		fc->cap_local_fns = fc->cap_local_fns ? fc->cap_local_fns * 2 : 16;
+		fc->local_fns = xrealloc(fc->local_fns, (size_t)fc->cap_local_fns * sizeof(cbc_local_fn));
+	}
+	fc->local_fns[fc->nlocal_fns].sym = sym;
+	fc->local_fns[fc->nlocal_fns].fn_idx = fn_idx;
+	fc->nlocal_fns++;
 }
 
 static void apply_type_decls(cbc_fn_ctx *fc, L decls, int from_local)
@@ -2069,58 +2323,60 @@ static void emit_make_array(cbc_fn_ctx *fc, L args, int dst, int depth, L form,
 static int emit_struct_ref(cbc_fn_ctx *fc, L obj_expr, L tsym, int slot_idx, int dst, int depth, L form)
 {
 	cbc_struct_def *sd = get_or_build_struct(fc->m, tsym, form);
-	cbc_struct_field *f;
+	cbc_struct_field f;
 	int r_obj = temp_reg(depth, form);
 	int w;
 
 	if (slot_idx < 0 || slot_idx >= sd->nfields)
 		ctil_error(form, "cbc: struct slot index %d out of range for %s", slot_idx, SYM_NAME(tsym));
-	f = &sd->fields[slot_idx];
+	f = sd->fields[slot_idx];
 	compile_expr(fc, obj_expr, r_obj, depth);
-	if (f->is_array) {
-		emit_base_addr(fc->m, dst, r_obj, (uint64_t)f->offset);
+	if (f.is_array) {
+		emit_base_addr(fc->m, dst, r_obj, (uint64_t)f.offset);
 		return VK_INT;
 	}
-	w = width_code(f->elem_bytes);
-	emit_base_ld(fc->m, w, dst, r_obj, (uint64_t)f->offset);
-	if (f->val_kind == VK_INT && f->elem_signed && f->elem_bytes < 8)
+	w = width_code(f.elem_bytes);
+	emit_base_ld(fc->m, w, dst, r_obj, (uint64_t)f.offset);
+	if (f.val_kind == VK_INT && f.elem_signed && f.elem_bytes < 8)
 		emit_word(fc->m, enc_da(OP_SEXT, w, dst, dst));
-	return f->val_kind;
+	return f.val_kind;
 }
 
 static int emit_struct_set(cbc_fn_ctx *fc, L obj_expr, L tsym, int slot_idx, L val_expr, int dst, int depth, L form)
 {
 	cbc_struct_def *sd = get_or_build_struct(fc->m, tsym, form);
-	cbc_struct_field *f;
+	cbc_struct_field f;
 	int r_obj = temp_reg(depth, form);
 	int r_val = temp_reg(depth + 1, form);
 	int w, vk;
 
 	if (slot_idx < 0 || slot_idx >= sd->nfields)
 		ctil_error(form, "cbc: struct slot index %d out of range for %s", slot_idx, SYM_NAME(tsym));
-	f = &sd->fields[slot_idx];
-	if (f->is_array)
-		ctil_error(form, "cbc: cannot assign whole array field %s of %s", SYM_NAME(f->name), SYM_NAME(tsym));
+	f = sd->fields[slot_idx];
+	if (f.is_array)
+		ctil_error(form, "cbc: cannot assign whole array field %s of %s", SYM_NAME(f.name), SYM_NAME(tsym));
 	compile_expr(fc, obj_expr, r_obj, depth);
 	vk = compile_expr(fc, val_expr, r_val, depth + 1);
-	if (f->val_kind != VK_INT)
-		emit_coerce_val(fc->m, r_val, vk, f->val_kind);
-	w = width_code(f->elem_bytes);
-	emit_base_st(fc->m, w, r_val, r_obj, (uint64_t)f->offset);
+	if (f.val_kind != VK_INT)
+		emit_coerce_val(fc->m, r_val, vk, f.val_kind);
+	w = width_code(f.elem_bytes);
+	emit_base_st(fc->m, w, r_val, r_obj, (uint64_t)f.offset);
 	emit_mov(fc->m, dst, r_val);
-	return f->val_kind;
+	return f.val_kind;
 }
 
 static void emit_make_struct(cbc_fn_ctx *fc, L sname, L ctor_sym, L make_form, L args, int dst, int depth, L form)
 {
 	cbc_struct_def *sd = get_or_build_struct(fc->m, sname, form);
-	L *slot_exprs = sd->nfields ? xrealloc(NULL, (size_t)sd->nfields * sizeof(L)) : NULL;
+	int sd_idx = (int)(sd - fc->m->structs);
+	int nfields = sd->nfields;
+	L *slot_exprs = nfields ? xrealloc(NULL, (size_t)nfields * sizeof(L)) : NULL;
 	L fn = SYM_FN(ctor_sym);
 	L params = FN_PARAMS(fn);
 	int i;
 	int32_t soff;
 
-	for (i = 0; i < sd->nfields; i++)
+	for (i = 0; i < nfields; i++)
 		slot_exprs[i] = sd->fields[i].initform;
 
 	if (CONSP(params) && SYMBOLP(CAR(params)) && sym_is_cl(CAR(params), "&KEY")) {
@@ -2133,7 +2389,7 @@ static void emit_make_struct(cbc_fn_ctx *fc, L sname, L ctor_sym, L make_form, L
 				ctil_error(form, "cbc: odd keyword arguments to %s", SYM_NAME(ctor_sym));
 			}
 			kv = CAR(CDR(p));
-			for (i = 0; i < sd->nfields; i++) {
+			for (i = 0; i < nfields; i++) {
 				if (kw_is_name(kw, SYM_NAME(sd->fields[i].name))) {
 					slot_exprs[i] = kv;
 					matched = 1;
@@ -2156,7 +2412,7 @@ static void emit_make_struct(cbc_fn_ctx *fc, L sname, L ctor_sym, L make_form, L
 			ctil_error(form, "cbc: wrong number of arguments to %s (%d, expected %d)",
 				   SYM_NAME(ctor_sym), nargs, nparams);
 		}
-		for (i = 0; i < sd->nfields && CONSP(ma); i++, ma = CDR(ma)) {
+		for (i = 0; i < nfields && CONSP(ma); i++, ma = CDR(ma)) {
 			L me = CAR(ma);
 			L pp = params, ap = args;
 			int bound = 0;
@@ -2174,13 +2430,13 @@ static void emit_make_struct(cbc_fn_ctx *fc, L sname, L ctor_sym, L make_form, L
 
 	soff = frame_alloc(fc, (int32_t)sd->size, (int32_t)(sd->align < 8 ? 8 : sd->align));
 
-	for (i = 0; i < sd->nfields; i++) {
-		cbc_struct_field *f = &sd->fields[i];
+	for (i = 0; i < nfields; i++) {
+		cbc_struct_field f = fc->m->structs[sd_idx].fields[i];
 		L expr = slot_exprs[i];
 		int r_val = temp_reg(depth, form);
-		if (f->is_array) {
-			if (f->arr_len > 0) {
-				int w = width_code(f->elem_bytes);
+		if (f.is_array) {
+			if (f.arr_len > 0) {
+				int w = width_code(f.elem_bytes);
 				L init_el = ABSENT;
 				L init_contents = ABSENT;
 				if (CONSP(expr) && SYMBOLP(CAR(expr)) && sym_is_cl(CAR(expr), "MAKE-ARRAY")) {
@@ -2193,21 +2449,21 @@ static void emit_make_struct(cbc_fn_ctx *fc, L sname, L ctor_sym, L make_form, L
 					}
 				}
 				if (init_contents != ABSENT) {
-					emit_init_array_contents(fc, soff + (int32_t)f->offset, (int64_t)f->arr_len,
-								 f->elem_bytes, f->val_kind, init_contents, depth, form);
+					emit_init_array_contents(fc, soff + (int32_t)f.offset, (int64_t)f.arr_len,
+								 f.elem_bytes, f.val_kind, init_contents, depth, form);
 				} else {
 					int lbl_loop = new_label(fc);
 					int lbl_done = new_label(fc);
 					if (init_el != ABSENT) {
 						int ivk = compile_expr(fc, init_el, r_val, depth);
-						if (f->val_kind != VK_INT)
-							emit_coerce_val(fc->m, r_val, ivk, f->val_kind);
+						if (f.val_kind != VK_INT)
+							emit_coerce_val(fc->m, r_val, ivk, f.val_kind);
 					} else {
 						emit_const64(fc->m, r_val, 0);
 					}
-					emit_frame_addr(fc->m, REG_SCR0, soff + (int32_t)f->offset);
-					emit_const64(fc->m, REG_SCR1, (uint64_t)f->arr_len);
-					emit_const64(fc->m, REG_SCR2, (uint64_t)f->elem_bytes);
+					emit_frame_addr(fc->m, REG_SCR0, soff + (int32_t)f.offset);
+					emit_const64(fc->m, REG_SCR1, (uint64_t)f.arr_len);
+					emit_const64(fc->m, REG_SCR2, (uint64_t)f.elem_bytes);
 					emit_const64(fc->m, REG_SCR3, 1);
 					bind_label(fc, lbl_loop);
 					emit_branch(fc, OP_BZ, REG_SCR1, lbl_done);
@@ -2220,10 +2476,10 @@ static void emit_make_struct(cbc_fn_ctx *fc, L sname, L ctor_sym, L make_form, L
 			}
 		} else {
 			int vk = compile_expr(fc, expr, r_val, depth);
-			int w = width_code(f->elem_bytes);
-			if (f->val_kind != VK_INT)
-				emit_coerce_val(fc->m, r_val, vk, f->val_kind);
-			emit_base_st(fc->m, w, r_val, REG_SP, (uint64_t)(soff + (int32_t)f->offset));
+			int w = width_code(f.elem_bytes);
+			if (f.val_kind != VK_INT)
+				emit_coerce_val(fc->m, r_val, vk, f.val_kind);
+			emit_base_st(fc->m, w, r_val, REG_SP, (uint64_t)(soff + (int32_t)f.offset));
 		}
 	}
 
@@ -2580,6 +2836,43 @@ static void emit_call_common(cbc_fn_ctx *fc, int is_host, int target_idx, int ex
 	emit_mov(fc->m, dst, 0);
 }
 
+static void emit_call_indirect(cbc_fn_ctx *fc, L target_expr, L args, int dst, int depth, L form)
+{
+	int nargs = list_length(args);
+	int r_fn = temp_reg(depth, form);
+	int i;
+	L p;
+
+	if (nargs < 0 || nargs > MAX_CALL_ARGS)
+		ctil_error(form, "cbc: indirect funcall supports 0..%d arguments", MAX_CALL_ARGS);
+
+	/* 1. Evaluate callee address into r_fn (depth) */
+	compile_expr(fc, target_expr, r_fn, depth);
+
+	/* 2. Evaluate all arguments into temp regs above r_fn */
+	for (i = 0, p = args; i < nargs; i++, p = CDR(p))
+		compile_expr(fc, CAR(p), temp_reg(depth + 1 + i, form), depth + 1 + i);
+
+	/* 3. Save live caller temporaries r16..r(16+depth-1) into frame spill area */
+	for (i = 0; i < depth; i++)
+		emit_frame_st(fc->m, REG_TEMP_BASE + i, SPILL_BASE + i * 8);
+
+	/* 4. Move target address to REG_SCR0 and args to r0..r(nargs-1) */
+	emit_mov(fc->m, REG_SCR0, r_fn);
+	for (i = 0; i < nargs; i++)
+		emit_mov(fc->m, i, temp_reg(depth + 1 + i, form));
+
+	/* 5. Emit indirect call via OP_CALLR */
+	emit_word(fc->m, enc_a(OP_CALLR, REG_SCR0));
+
+	/* 6. Restore live caller temporaries */
+	for (i = 0; i < depth; i++)
+		emit_frame_ld(fc->m, REG_TEMP_BASE + i, SPILL_BASE + i * 8);
+
+	/* 7. Move result from r0 into dst */
+	emit_mov(fc->m, dst, 0);
+}
+
 static uint64_t data_add_const_array(cbc_mod *m, L val, L form, const char *ctx_name)
 {
 	size_t n = arr_n(val);
@@ -2618,6 +2911,29 @@ static L query_struct_type(cbc_fn_ctx *fc, L expr)
 			return loc->struct_type;
 		if ((SYM_FLAGS(expr) & SF_BOUND) && KIND(SYM_VALUE(expr)) == K_STRUCT)
 			return STRUCT_TYPE(SYM_VALUE(expr));
+	}
+	if (CONSP(expr) && SYMBOLP(CAR(expr))) {
+		L tsym = NIL;
+		int slot_idx = -1, is_set = 0;
+		if (fn_is_struct_ctor(CAR(expr), &tsym, NULL))
+			return tsym;
+		if (sym_is_cl(CAR(expr), "%STRUCT-REF") && list_length(CDR(expr)) == 3) {
+			L qt = nth(2, expr), idxf = nth(3, expr);
+			if (CONSP(qt) && CAR(qt) == S_QUOTE && CONSP(CDR(qt)))
+				qt = CAR(CDR(qt));
+			if (SYMBOLP(qt) && INTP(idxf)) {
+				tsym = qt;
+				slot_idx = (int)iv_lo(INT_IV(idxf));
+			}
+		} else if (list_length(CDR(expr)) == 1 &&
+			   fn_is_struct_accessor(CAR(expr), &tsym, &slot_idx, &is_set) && !is_set) {
+			/* matched */
+		}
+		if (tsym != NIL && slot_idx >= 0) {
+			cbc_struct_def *sd = get_or_build_struct(fc->m, tsym, expr);
+			if (slot_idx < sd->nfields && sd->fields[slot_idx].struct_type != NIL)
+				return sd->fields[slot_idx].struct_type;
+		}
 	}
 	return NIL;
 }
@@ -2938,6 +3254,16 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 		}
 	}
 
+	/* Dispatch calls to lexical flet/labels functions before macroexpansion */
+	if (SYMBOLP(CAR(form))) {
+		cbc_local_fn *lf = find_local_fn(fc, CAR(form));
+		if (lf) {
+			int fi = lf->fn_idx;
+			emit_call_common(fc, 0, fi, fc->m->fns[fi].nargs, CDR(form), dst, depth, form);
+			return fc->m->fns[fi].ret_kind;
+		}
+	}
+
 	/* Macroexpand user/prelude macros */
 	form = macroexpand(form, fc->fenv);
 	if (!CONSP(form))
@@ -2994,6 +3320,85 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 	if (op == S_DECLARE) {
 		emit_const64(fc->m, dst, 0);
 		return VK_INT;
+	}
+
+	if (op == S_FUNCTION) {
+		L fnref;
+		if (list_length(args) != 1)
+			ctil_error(form, "cbc: malformed FUNCTION form");
+		fnref = CAR(args);
+		if (SYMBOLP(fnref)) {
+			cbc_local_fn *lf = find_local_fn(fc, fnref);
+			if (lf) {
+				emit_fn_addr(fc->m, dst, lf->fn_idx);
+				return VK_INT;
+			}
+			if ((SYM_FLAGS(fnref) & SF_FBOUND) && KIND(SYM_FN(fnref)) == K_FN) {
+				int fi = find_or_add_fn(fc->m, fnref, NULL, 0);
+				emit_fn_addr(fc->m, dst, fi);
+				return VK_INT;
+			}
+			ctil_error(form, "cbc: #'%s is not a defined Lisp function", SYM_NAME(fnref));
+		}
+		if (CONSP(fnref) && SYMBOLP(CAR(fnref)) && sym_is_cl(CAR(fnref), "LAMBDA") && CONSP(CDR(fnref))) {
+			int fi = add_local_fn(fc->m, NIL, CAR(CDR(fnref)), CDR(CDR(fnref)),
+					      fc->fenv, code_pkg, fc->local_fns, fc->nlocal_fns, form);
+			emit_fn_addr(fc->m, dst, fi);
+			return VK_INT;
+		}
+		ctil_error(form, "cbc: unsupported FUNCTION form");
+		return VK_INT;
+	}
+
+	if (sym_is_cl(op, "FLET") || sym_is_cl(op, "LABELS")) {
+		int is_labels = sym_is_cl(op, "LABELS");
+		int saved_lf = fc->nlocal_fns;
+		L binds = CAR(args);
+		L body = parse_body(CDR(args), NULL, NULL);
+		int nbinds = list_length(binds);
+		cbc_local_fn *added = NULL;
+		int idx = 0, res_vk;
+		L b;
+
+		if (nbinds < 0)
+			ctil_error(form, "cbc: malformed %s bindings", is_labels ? "LABELS" : "FLET");
+		if (nbinds > 0) {
+			added = xrealloc(NULL, (size_t)nbinds * sizeof(cbc_local_fn));
+			for (b = binds; CONSP(b); b = CDR(b), idx++) {
+				L spec = CAR(b);
+				L fname, fparams, fbody;
+				int fi;
+				if (!CONSP(spec) || !CONSP(CDR(spec)) || !SYMBOLP(CAR(spec))) {
+					free(added);
+					ctil_error(form, "cbc: malformed %s function definition",
+						   is_labels ? "LABELS" : "FLET");
+				}
+				fname = CAR(spec);
+				fparams = CAR(CDR(spec));
+				fbody = CDR(CDR(spec));
+				/* For FLET, pass only outer local_fns; for LABELS, populate after all are created */
+				fi = add_local_fn(fc->m, fname, fparams, fbody, fc->fenv, code_pkg,
+						  is_labels ? NULL : fc->local_fns,
+						  is_labels ? 0 : saved_lf, spec);
+				added[idx].sym = fname;
+				added[idx].fn_idx = fi;
+			}
+			for (idx = 0; idx < nbinds; idx++)
+				push_local_fn(fc, added[idx].sym, added[idx].fn_idx);
+			if (is_labels) {
+				for (idx = 0; idx < nbinds; idx++) {
+					cbc_fn *lf = &fc->m->fns[added[idx].fn_idx];
+					lf->init_local_fns = xrealloc(NULL, (size_t)fc->nlocal_fns * sizeof(cbc_local_fn));
+					memcpy(lf->init_local_fns, fc->local_fns,
+					       (size_t)fc->nlocal_fns * sizeof(cbc_local_fn));
+					lf->ninit_local_fns = fc->nlocal_fns;
+				}
+			}
+			free(added);
+		}
+		res_vk = compile_progn(fc, body, dst, depth);
+		fc->nlocal_fns = saved_lf;
+		return res_vk;
 	}
 
 	if (sym_is_cl(op, "PROGN"))
@@ -3335,22 +3740,42 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 	if (sym_is_cl(op, "BLOCK")) {
 		L name = CAR(args);
 		int end_lbl = new_label(fc);
-		int vk;
+		int vk, blk_idx, blk_ret_vk;
 		if (!SYMBOLP(name))
 			ctil_error(form, "cbc: BLOCK name must be a symbol");
 		if (fc->nblocks == fc->cap_blocks) {
 			fc->cap_blocks = fc->cap_blocks ? fc->cap_blocks * 2 : 16;
 			fc->blocks = xrealloc(fc->blocks, (size_t)fc->cap_blocks * sizeof(cbc_block));
 		}
-		fc->blocks[fc->nblocks].name = name;
-		fc->blocks[fc->nblocks].end_lbl = end_lbl;
-		fc->blocks[fc->nblocks].dst_reg = dst;
-		fc->nblocks++;
+		blk_idx = fc->nblocks++;
+		fc->blocks[blk_idx].name = name;
+		fc->blocks[blk_idx].end_lbl = end_lbl;
+		fc->blocks[blk_idx].dst_reg = dst;
+		fc->blocks[blk_idx].ret_vk = -1;
 
 		vk = compile_progn(fc, CDR(args), dst, depth);
 		bind_label(fc, end_lbl);
+		blk_ret_vk = fc->blocks[blk_idx].ret_vk;
 		fc->nblocks--;
+		if (vk == VK_INT && blk_ret_vk > VK_INT)
+			return blk_ret_vk;
 		return vk;
+	}
+
+	if (sym_is_cl(op, "RETURN")) {
+		L val = CONSP(args) ? CAR(args) : NIL;
+		int i;
+		for (i = fc->nblocks - 1; i >= 0; i--) {
+			if (fc->blocks[i].name == NIL) {
+				int vk = compile_expr(fc, val, fc->blocks[i].dst_reg, depth);
+				if (vk > fc->blocks[i].ret_vk)
+					fc->blocks[i].ret_vk = vk;
+				emit_branch(fc, OP_BR, 0, fc->blocks[i].end_lbl);
+				return vk;
+			}
+		}
+		ctil_error(form, "cbc: RETURN outside NIL block");
+		return VK_INT;
 	}
 
 	if (sym_is_cl(op, "RETURN-FROM")) {
@@ -3360,6 +3785,8 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 		for (i = fc->nblocks - 1; i >= 0; i--) {
 			if (fc->blocks[i].name == name) {
 				int vk = compile_expr(fc, val, fc->blocks[i].dst_reg, depth);
+				if (vk > fc->blocks[i].ret_vk)
+					fc->blocks[i].ret_vk = vk;
 				emit_branch(fc, OP_BR, 0, fc->blocks[i].end_lbl);
 				return vk;
 			}
@@ -3879,7 +4306,10 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 
 	if (sym_is_cl(op, "FUNCALL")) {
 		/* Handle (funcall #'(setf aref/svref/char/schar/struct-acc) val ...) from SETF expansion */
-		L target = CAR(args);
+		L target;
+		if (!CONSP(args))
+			ctil_error(form, "cbc: FUNCALL requires a function argument");
+		target = CAR(args);
 		if (CONSP(target) && CAR(target) == S_FUNCTION && CONSP(CDR(target))) {
 			L fnref = CAR(CDR(target));
 			if (CONSP(fnref) && sym_is_cl(CAR(fnref), "SETF") && CONSP(CDR(fnref))) {
@@ -3908,9 +4338,31 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 						return emit_struct_set(fc, obj, tsym, slot_idx, val, dst, depth, form);
 					}
 				}
+			} else if (SYMBOLP(fnref)) {
+				/* Direct (funcall #'name args...) */
+				cbc_local_fn *lf = find_local_fn(fc, fnref);
+				if (lf) {
+					int fi = lf->fn_idx;
+					emit_call_common(fc, 0, fi, fc->m->fns[fi].nargs, CDR(args), dst, depth, form);
+					return fc->m->fns[fi].ret_kind;
+				}
+				{
+					L hentry = lookup_defhost(fnref);
+					if (hentry != ABSENT) {
+						int hi = find_or_add_host(fc->m, fnref, hentry, form);
+						emit_call_common(fc, 1, hi, fc->m->hosts[hi].nargs, CDR(args), dst, depth, form);
+						return parse_float_type_spec(nth(2, hentry));
+					}
+				}
+				if ((SYM_FLAGS(fnref) & SF_FBOUND) && KIND(SYM_FN(fnref)) == K_FN) {
+					int fi = find_or_add_fn(fc->m, fnref, NULL, 0);
+					emit_call_common(fc, 0, fi, fc->m->fns[fi].nargs, CDR(args), dst, depth, form);
+					return fc->m->fns[fi].ret_kind;
+				}
 			}
 		}
-		ctil_error(form, "cbc: unsupported FUNCALL form");
+		/* General indirect function pointer call via OP_CALLR */
+		emit_call_indirect(fc, target, CDR(args), dst, depth, form);
 		return VK_INT;
 	}
 
@@ -3967,8 +4419,8 @@ static void compile_function(cbc_mod *m, int fn_idx)
 	cbc_fn_ctx fc;
 	L saved_pkg = code_pkg;
 	L decls = NIL;
-	L body, p;
-	int i;
+	L params, raw_body, pkg, body, p;
+	int i, ret_vk, blk_ret_vk = -1;
 	size_t pro_li_idx;
 	int epilogue_lbl;
 	int32_t aligned_frame;
@@ -3976,11 +4428,22 @@ static void compile_function(cbc_mod *m, int fn_idx)
 	memset(&fc, 0, sizeof fc);
 	fc.m = m;
 	fc.fn_sym = f->sym;
-	fc.fenv = FN_FENV(f->fn);
+	fc.fenv = f->is_local_fn ? f->fenv_override : FN_FENV(f->fn);
 	fc.frame_size = LOCAL_BASE;
 
-	if (FN_PKG(f->fn) != ABSENT)
-		code_pkg = FN_PKG(f->fn);
+	if (f->ninit_local_fns > 0 && f->init_local_fns) {
+		fc.cap_local_fns = f->ninit_local_fns;
+		fc.nlocal_fns = f->ninit_local_fns;
+		fc.local_fns = xrealloc(NULL, (size_t)fc.cap_local_fns * sizeof(cbc_local_fn));
+		memcpy(fc.local_fns, f->init_local_fns, (size_t)fc.nlocal_fns * sizeof(cbc_local_fn));
+	}
+
+	params = f->is_local_fn ? f->params_override : FN_PARAMS(f->fn);
+	raw_body = f->is_local_fn ? f->body_override : FN_BODY(f->fn);
+	pkg = f->is_local_fn ? f->pkg_override : FN_PKG(f->fn);
+
+	if (pkg != ABSENT)
+		code_pkg = pkg;
 
 	f->word_idx = m->ncode;
 
@@ -3994,28 +4457,37 @@ static void compile_function(cbc_mod *m, int fn_idx)
 	emit_word(m, enc_iab(OP_ST, W64, 0, REG_SP, REG_LR));
 
 	/* Spill incoming arguments r0..r(nargs-1) to frame slots */
-	for (i = 0, p = FN_PARAMS(f->fn); i < f->nargs; i++, p = CDR(p)) {
+	for (i = 0, p = params; i < f->nargs; i++, p = CDR(p)) {
 		L psym = CAR(p);
 		int32_t off = frame_alloc(&fc, 8, 8);
 		if (!SYMBOLP(psym))
-			ctil_error(f->fn, "cbc: non-symbol parameter in %s", SYM_NAME(f->sym));
+			ctil_error(f->is_local_fn ? params : f->fn, "cbc: non-symbol parameter in %s",
+				   (f->sym != NIL && SYMBOLP(f->sym)) ? SYM_NAME(f->sym) : "lambda");
 		emit_frame_st(m, i, off);
 		push_local(&fc, psym, off);
 	}
 
-	body = parse_body(FN_BODY(f->fn), &decls, NULL);
+	body = parse_body(raw_body, &decls, NULL);
 	apply_type_decls(&fc, decls, 0);
 
-	/* Implicit (block <fn_sym> ...) around function body */
+	/* Implicit (block <fn_sym> ...) around named function body */
 	epilogue_lbl = new_label(&fc);
-	fc.cap_blocks = 16;
-	fc.blocks = xrealloc(NULL, (size_t)fc.cap_blocks * sizeof(cbc_block));
-	fc.blocks[0].name = f->sym;
-	fc.blocks[0].end_lbl = epilogue_lbl;
-	fc.blocks[0].dst_reg = 0; /* return value in r0 */
-	fc.nblocks = 1;
+	if (f->sym != NIL && SYMBOLP(f->sym)) {
+		fc.cap_blocks = 16;
+		fc.blocks = xrealloc(NULL, (size_t)fc.cap_blocks * sizeof(cbc_block));
+		fc.blocks[0].name = f->sym;
+		fc.blocks[0].end_lbl = epilogue_lbl;
+		fc.blocks[0].dst_reg = 0; /* return value in r0 */
+		fc.blocks[0].ret_vk = -1;
+		fc.nblocks = 1;
+	}
 
-	f->ret_kind = compile_progn(&fc, body, 0, 0);
+	ret_vk = compile_progn(&fc, body, 0, 0);
+	if (fc.nblocks > 0)
+		blk_ret_vk = fc.blocks[0].ret_vk;
+	if (ret_vk == VK_INT && blk_ret_vk > VK_INT)
+		ret_vk = blk_ret_vk;
+	m->fns[fn_idx].ret_kind = ret_vk;
 
 	bind_label(&fc, epilogue_lbl);
 	patch_branches(&fc);
@@ -4035,10 +4507,11 @@ static void compile_function(cbc_mod *m, int fn_idx)
 	emit_word(m, enc_dab(OP_ADD, W64, REG_SP, REG_SP, REG_FP_SCR));
 	emit_word(m, enc_a(OP_JR, REG_LR));
 
-	f->compiled = 1;
+	m->fns[fn_idx].compiled = 1;
 	code_pkg = saved_pkg;
 
 	free(fc.locals);
+	free(fc.local_fns);
 	free(fc.blocks);
 	free(fc.tags);
 	free(fc.lbl_pos);
@@ -4132,6 +4605,16 @@ void lower_program_cbc(FILE *out, const char *resolutes, int native_mode)
 		pad_words = 0;
 	}
 
+	/* Patch data/TLS function-pointer and nested-struct pointer relocations (before TLS copy) */
+	for (i = 0; i < m.ndfrelocs; i++) {
+		uint64_t faddr = img_base + (uint64_t)m.fns[m.dfrelocs[i].fn_idx].word_idx * 8ULL;
+		seg_put_le(&m, m.dfrelocs[i].is_tls, m.dfrelocs[i].data_off, faddr, 8);
+	}
+	for (i = 0; i < m.ndprelocs; i++) {
+		uint64_t taddr = data_base + m.dprelocs[i].target_off;
+		seg_put_le(&m, m.dprelocs[i].is_tls, m.dprelocs[i].data_off, taddr, 8);
+	}
+
 	/* Emit TLS initial image into data segment (define-tls -> r252 + offset) */
 	if (m.ntls > 0) {
 		uint64_t tls_data_off;
@@ -4177,6 +4660,15 @@ void lower_program_cbc(FILE *out, const char *resolutes, int native_mode)
 		m.code[widx + 1] = enc_di(OP_LIH, rd, (int32_t)(uint32_t)(addr >> 32));
 	}
 
+	/* Patch function address relocations (#'fn / (function fn)) */
+	for (i = 0; i < m.nfrelocs; i++) {
+		size_t widx = m.frelocs[i].word_idx;
+		int rd = m.frelocs[i].rd;
+		uint64_t faddr = img_base + (uint64_t)m.fns[m.frelocs[i].fn_idx].word_idx * 8ULL;
+		m.code[widx] = enc_di(OP_LI, rd, (int32_t)(uint32_t)faddr);
+		m.code[widx + 1] = enc_di(OP_LIH, rd, (int32_t)(uint32_t)(faddr >> 32));
+	}
+
 	/* Build symbol table */
 	if (has_stub)
 		add_sym(&m, img_base, 1, "__xcc_start", "i:");
@@ -4191,6 +4683,8 @@ void lower_program_cbc(FILE *out, const char *resolutes, int native_mode)
 		sigbuf[2 + m.fns[fi].nargs] = '\0';
 		if (m.fns[fi].is_entry) {
 			add_sym(&m, faddr, 1, m.fns[fi].cname, sigbuf);
+		} else if (m.fns[fi].cname) {
+			add_sym(&m, faddr, 3, m.fns[fi].cname, sigbuf);
 		} else {
 			char *nm = mangle_cname("fn", m.fns[fi].sym);
 			add_sym(&m, faddr, 3, nm, sigbuf);
@@ -4258,8 +4752,10 @@ void lower_program_cbc(FILE *out, const char *resolutes, int native_mode)
 	}
 
 	/* Cleanup */
-	for (fi = 0; fi < m.nfns; fi++)
+	for (fi = 0; fi < m.nfns; fi++) {
 		free(m.fns[fi].cname);
+		free(m.fns[fi].init_local_fns);
+	}
 	free(m.fns);
 	free(m.globs);
 	for (fi = 0; fi < m.nstructs; fi++)
@@ -4273,6 +4769,9 @@ void lower_program_cbc(FILE *out, const char *resolutes, int native_mode)
 	free(m.hosts);
 	free(m.crelocs);
 	free(m.drelocs);
+	free(m.frelocs);
+	free(m.dfrelocs);
+	free(m.dprelocs);
 	for (i = 0; i < m.nsyms; i++) {
 		free(m.syms[i].name);
 		free(m.syms[i].sig);
