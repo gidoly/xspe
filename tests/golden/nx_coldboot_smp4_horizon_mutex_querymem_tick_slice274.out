@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke Core 0, and halted
+ok All 4 cores booted EL3 -> EL2h -> EL1h
+ok QueryMemory (SVC #0x06) L3 walk: user RW (perm=3) and EL1-only (perm=0) on all 4 cores
+ok Contended 4-core mutex (SVC #0x1A/#0x1B): crit_cnt=32, crit_sum=80, mutex=0
+ok CNTPCT_EL0 monotonic tick (t1 > t0) verified in EL0t on all 4 cores
+ok 4-core ExitProcess, PMC_SCRATCH3/4, zero unexpected faults
+nx_coldboot_smp4_horizon_mutex_querymem_tick_slice274: all passed
+[exit 0]
