@@ -193,8 +193,18 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
         ((or (= ap 2) (= ap 3)) (if (= write-p 0) 1 0))
         (t 0))))
 
+(defun lle-vmsa-fault (cpu va write-p dom status)
+  "Latch ARMv6 VMSA DFSR (c5,c0,0) and FAR (c6,c0,0) on translation/domain/permission fault; -> -1."
+  (declare (type arm cpu) (type u32 va) (type u8 write-p dom status))
+  (setf (aref (arm-cp15 cpu) +cp15-far+) va
+        (aref (arm-cp15 cpu) +cp15-dfsr+)
+        (logior (if (/= write-p 0) #x800 0)
+                (ash (logand dom #xF) 4)
+                (logand status #xF)))
+  -1)
+
 (defun lle-va->pa11 (va write-p)
-  "Translate ARM11 virtual address VA using VMSA short-descriptor tables with DACR/AP/APX; -> PA or -1."
+  "Translate ARM11 virtual address VA using VMSA short-descriptor tables with DACR/AP/APX/DFSR/FAR; -> PA or -1."
   (declare (type u32 va) (type u8 write-p))
   (let* ((cpu (if (= *bus-master* 1) *arm11-1* *arm11-0*))
          (sctlr (aref (arm-cp15 cpu) +cp15-control+)))
@@ -214,7 +224,7 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
                (l1-flat (lle-paddr->flat 0 l1-pa 0)))
           (declare (type u32 ttbcr dacr n ttbr l1-pa) (type u8 priv) (type s64 l1-flat))
           (if (< l1-flat 0)
-              -1
+              (lle-vmsa-fault cpu va write-p 0 #x5)
               (let* ((l1 (mem-read 32 (wrap 32 l1-flat) :le))
                      (l1-type (logand l1 3)))
                 (declare (type u32 l1 l1-type))
@@ -225,13 +235,14 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
                           (dperm (logand (ash dacr (- (* dom 2))) 3)))
                      (declare (type u8 dom dperm))
                      (cond
-                       ((or (= dperm 0) (= dperm 2)) -1)
+                       ((or (= dperm 0) (= dperm 2))
+                        (lle-vmsa-fault cpu va write-p dom #x9))
                        ((and (= dperm 1)
                              (= (lle-vmsa-ap-allow (ldb (byte 2 10) l1)
                                                    (ldb (byte 1 15) l1)
                                                    priv write-p)
                                 0))
-                        -1)
+                        (lle-vmsa-fault cpu va write-p dom #xD))
                        (super-p
                         ;; ARMv6 VMSA 16 MiB Supersection (bit 18 = 1): PA[31:24] | VA[23:0]
                         (logior (logand l1 #xFF000000) (logand va #x00FFFFFF)))
@@ -243,29 +254,30 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
                           (dperm (logand (ash dacr (- (* dom 2))) 3)))
                      (declare (type u8 dom dperm))
                      (if (or (= dperm 0) (= dperm 2))
-                         -1
+                         (lle-vmsa-fault cpu va write-p dom #xB)
                          (let* ((l2-pa (logior (logand l1 #xFFFFFC00)
                                                (ash (ldb (byte 8 12) va) 2)))
                                 (l2-flat (lle-paddr->flat 0 l2-pa 0)))
                            (declare (type u32 l2-pa) (type s64 l2-flat))
                            (if (< l2-flat 0)
-                               -1
+                               (lle-vmsa-fault cpu va write-p dom #x7)
                                (let* ((l2 (mem-read 32 (wrap 32 l2-flat) :le))
                                       (l2-type (logand l2 3)))
                                  (declare (type u32 l2 l2-type))
                                  (cond
-                                   ((= l2-type 0) -1)
+                                   ((= l2-type 0)
+                                    (lle-vmsa-fault cpu va write-p dom #x7))
                                    ((and (= dperm 1)
                                          (= (lle-vmsa-ap-allow (ldb (byte 2 4) l2)
                                                                (ldb (byte 1 9) l2)
                                                                priv write-p)
                                             0))
-                                    -1)
+                                    (lle-vmsa-fault cpu va write-p dom #xF))
                                    ((= l2-type 1)
                                     (logior (logand l2 #xFFFF0000) (logand va #x0000FFFF)))
                                    (t
                                     (logior (logand l2 #xFFFFF000) (logand va #x00000FFF))))))))))
-                  (t -1))))))))
+                  (t (lle-vmsa-fault cpu va write-p 0 #x5)))))))))
 
 (defun lle-read8 (arm9-p addr)
   (declare (type u8 arm9-p) (type u32 addr))
@@ -353,7 +365,8 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
         (setq *lle-unmapped* (+ *lle-unmapped* 1))
         (let ((a (wrap 32 pa)))
           (declare (type u32 a))
-          (if (and (>= a #x10000000) (< a #x18000000))
+          (if (and (>= a #x10000000) (< a #x18000000)
+                   (not (and (= arm9-p 1) (>= a #x10012000) (< a #x10012100))))
               (lle-io-write arm9-p a val 1)
               (let ((flat (lle-paddr->flat arm9-p a 1)))
                 (declare (type s64 flat))
@@ -372,7 +385,8 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
         (setq *lle-unmapped* (+ *lle-unmapped* 1))
         (let ((a (wrap 32 pa)))
           (declare (type u32 a))
-          (if (and (>= a #x10000000) (< a #x18000000))
+          (if (and (>= a #x10000000) (< a #x18000000)
+                   (not (and (= arm9-p 1) (>= a #x10012000) (< a #x10012100))))
               (lle-io-write arm9-p a val 2)
               (let ((flat (lle-paddr->flat arm9-p a 1)))
                 (declare (type s64 flat))
@@ -391,7 +405,8 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
         (setq *lle-unmapped* (+ *lle-unmapped* 1))
         (let ((a (wrap 32 pa)))
           (declare (type u32 a))
-          (if (and (>= a #x10000000) (< a #x18000000))
+          (if (and (>= a #x10000000) (< a #x18000000)
+                   (not (and (= arm9-p 1) (>= a #x10012000) (< a #x10012100))))
               (lle-io-write arm9-p a val 4)
               (let ((flat (lle-paddr->flat arm9-p a 1)))
                 (declare (type s64 flat))

@@ -610,10 +610,14 @@
 
 (declaim (type (simple-array u8 (3)) *i2c-data* *i2c-cnt* *i2c-active*)
          (type (simple-array u16 (3)) *i2c-cntex* *i2c-scl*)
-         (type u8 *i2c1-target* *mcu-reg* *mcu-idx*
+         (type u8 *i2c1-target* *i2c2-target* *mcu-reg* *mcu-idx*
+               *gyro-reg* *gyro-idx* *accel-reg* *accel-idx* *accel-autoinc*
+               *cstick-idx* *cstick-x* *cstick-y* *cstick-btns*
                *mcu-3d-slider* *mcu-volume* *mcu-shell-open* *mcu-power-ctrl*
                *mcu-lcd-power* *mcu-lcd-bl* *mcu-power-led* *mcu-wifi-led*
                *mcu-cam-led* *mcu-3d-led* *mcu-rgb-led* *mcu-free-ram*)
+         (type u16 *gyro-x* *gyro-y* *gyro-z* *accel-x* *accel-y* *accel-z*)
+         (type (simple-array u8 (64)) *gyro-regs* *accel-regs*)
          (type u32 *mcu-irq-status* *mcu-irq-mask*))
 (defparameter *i2c-data*       (make-array 3 :element-type 'u8 :initial-element 0))
 (defparameter *i2c-cnt*        (make-array 3 :element-type 'u8 :initial-element 0))
@@ -621,8 +625,26 @@
 (defparameter *i2c-cntex*      (make-array 3 :element-type 'u16 :initial-element 0))
 (defparameter *i2c-scl*        (make-array 3 :element-type 'u16 :initial-element 0))
 (defparameter *i2c1-target*    0)
+(defparameter *i2c2-target*    0)
 (defparameter *mcu-reg*        0)
 (defparameter *mcu-idx*        0)
+(defparameter *gyro-reg*       0)
+(defparameter *gyro-idx*       0)
+(defparameter *accel-reg*      0)
+(defparameter *accel-idx*      0)
+(defparameter *accel-autoinc*  0)
+(defparameter *cstick-idx*     0)
+(defparameter *cstick-x*       #x80)
+(defparameter *cstick-y*       #x80)
+(defparameter *cstick-btns*    0)
+(defparameter *gyro-x*         0)
+(defparameter *gyro-y*         0)
+(defparameter *gyro-z*         0)
+(defparameter *accel-x*        0)
+(defparameter *accel-y*        #xFE00)
+(defparameter *accel-z*        0)
+(defparameter *gyro-regs*      (make-array 64 :element-type 'u8 :initial-element 0))
+(defparameter *accel-regs*     (make-array 64 :element-type 'u8 :initial-element 0))
 (defparameter *mcu-irq-status* 0)
 (defparameter *mcu-irq-mask*   0)
 (defparameter *mcu-3d-slider*  0)
@@ -751,6 +773,82 @@
       ((= reg #x7F) (setq *mcu-free-ram* val))))
   nil)
 
+(defun i2c-gyro-set-raw (x y z)
+  "Inject signed 16-bit (u16 two's-complement) gyroscope telemetry for I2C1 #x68."
+  (declare (type u16 x y z))
+  (setq *gyro-x* x *gyro-y* y *gyro-z* z)
+  nil)
+
+(defun i2c-accel-set-raw (x y z)
+  "Inject signed 16-bit (u16 two's-complement) accelerometer telemetry for I2C1 #x18."
+  (declare (type u16 x y z))
+  (setq *accel-x* x *accel-y* y *accel-z* z)
+  nil)
+
+(defun i2c-cstick-set (x y btns)
+  "Inject New3DS C-Stick X/Y and ZL/ZR button mask for I2C2 #x2A (UNVERIFIED live packet layout)."
+  (declare (type u8 x y btns))
+  (setq *cstick-x* x *cstick-y* y *cstick-btns* btns)
+  nil)
+
+(defun i2c-gyro-read (reg)
+  "Read I2C1 ITG-3270-compatible gyroscope register (UNVERIFIED exact revision IDs)."
+  (declare (type u8 reg))
+  (case reg
+    (#x00 #x68)
+    (#x1A #x01)
+    (#x1B #x00)
+    (#x1C #x00)
+    (#x1D (logand (ash *gyro-x* -8) #xFF))
+    (#x1E (logand *gyro-x* #xFF))
+    (#x1F (logand (ash *gyro-y* -8) #xFF))
+    (#x20 (logand *gyro-y* #xFF))
+    (#x21 (logand (ash *gyro-z* -8) #xFF))
+    (#x22 (logand *gyro-z* #xFF))
+    (t (if (< reg 64) (aref *gyro-regs* reg) 0))))
+
+(defun i2c-gyro-write (reg val)
+  (declare (type u8 reg val))
+  (when (and (< reg 64) (/= reg #x00))
+    (setf (aref *gyro-regs* reg) val))
+  nil)
+
+(defun i2c-accel-read (reg)
+  "Read I2C1 LIS3-compatible accelerometer register (UNVERIFIED exact revision IDs)."
+  (declare (type u8 reg))
+  (let ((r (logand reg #x7F)))
+    (declare (type u8 r))
+    (case r
+      (#x0F #x32)
+      (#x27 #x0F)
+      (#x28 (logand *accel-x* #xFF))
+      (#x29 (logand (ash *accel-x* -8) #xFF))
+      (#x2A (logand *accel-y* #xFF))
+      (#x2B (logand (ash *accel-y* -8) #xFF))
+      (#x2C (logand *accel-z* #xFF))
+      (#x2D (logand (ash *accel-z* -8) #xFF))
+      (t (if (< r 64) (aref *accel-regs* r) 0)))))
+
+(defun i2c-accel-write (reg val)
+  (declare (type u8 reg val))
+  (let ((r (logand reg #x7F)))
+    (declare (type u8 r))
+    (when (and (< r 64) (/= r #x0F))
+      (setf (aref *accel-regs* r) val)))
+  nil)
+
+(defun i2c-cstick-read-byte (idx)
+  "Read byte IDX of New3DS I2C2 #x2A C-Stick/ZL/ZR packet (UNVERIFIED live QTM/CS packet layout)."
+  (declare (type u8 idx))
+  (case idx
+    (0 #x00)
+    (1 *cstick-x*)
+    (2 *cstick-y*)
+    (3 *cstick-btns*)
+    (4 #x10)
+    (5 #x00)
+    (t 0)))
+
 (defun i2c-write-cnt (bus-idx b)
   (declare (type u8 bus-idx b))
   (let ((bus (i2c-obj bus-idx)))
@@ -762,39 +860,81 @@
               (ack       0))
           (declare (type u8 d) (type u32 ack))
           (when start-bit
-            (when (= bus-idx 1)
-              (setq *mcu-idx* 0
-                    *i2c1-target* (ash d -1)))
-            (setq ack (i2c-start bus (ash d -1) (if (logbitp 0 d) 1 0)))
-            (setf (aref *i2c-active* bus-idx) (if (/= ack 0) 1 0)))
+            (let ((addr7 (ash d -1)))
+              (declare (type u8 addr7))
+              (when (= bus-idx 1)
+                (setq *i2c1-target* addr7
+                      *mcu-idx* 0 *gyro-idx* 0 *accel-idx* 0))
+              (when (= bus-idx 2)
+                (setq *i2c2-target* addr7 *cstick-idx* 0))
+              (if (and (= bus-idx 2) (= addr7 #x2A) (not (logbitp 2 *cfg11-socinfo*)))
+                  (setq ack 0)
+                  (setq ack (i2c-start bus addr7 (if (logbitp 0 d) 1 0))))
+              (setf (aref *i2c-active* bus-idx) (if (/= ack 0) 1 0))))
           (when (and (not start-bit) dir-read)
             (if (/= (aref *i2c-active* bus-idx) 0)
                 (progn
                   (setf (aref *i2c-data* bus-idx)
-                        (if (and (= bus-idx 1) (= *i2c1-target* #x4A))
-                            (let ((v (mcu-rtc-read *mcu-reg*)))
-                              (declare (type u8 v))
-                              (setq *mcu-reg* (logand (+ *mcu-reg* 1) #xFF))
-                              v)
-                            (i2c-get bus)))
+                        (cond
+                          ((and (= bus-idx 1) (= *i2c1-target* #x4A))
+                           (let ((v (mcu-rtc-read *mcu-reg*)))
+                             (declare (type u8 v))
+                             (setq *mcu-reg* (logand (+ *mcu-reg* 1) #xFF))
+                             v))
+                          ((and (= bus-idx 1) (= *i2c1-target* #x68))
+                           (let ((v (i2c-gyro-read *gyro-reg*)))
+                             (declare (type u8 v))
+                             (setq *gyro-reg* (logand (+ *gyro-reg* 1) #xFF))
+                             v))
+                          ((and (= bus-idx 1) (= *i2c1-target* #x18))
+                           (let ((v (i2c-accel-read *accel-reg*)))
+                             (declare (type u8 v))
+                             (when (/= *accel-autoinc* 0)
+                               (setq *accel-reg* (logand (+ *accel-reg* 1) #x7F)))
+                             v))
+                          ((and (= bus-idx 2) (= *i2c2-target* #x2A))
+                           (let ((v (i2c-cstick-read-byte *cstick-idx*)))
+                             (declare (type u8 v))
+                             (setq *cstick-idx* (if (< *cstick-idx* 5) (+ *cstick-idx* 1) 0))
+                             v))
+                          (t (i2c-get bus))))
                   (setq ack (if (logbitp 4 b) 1 0)))
                 (progn
                   (setf (aref *i2c-data* bus-idx) #xFF)
                   (setq ack 0))))
           (when (and (not start-bit) (not dir-read))
-            (if (and (= bus-idx 1) (= *i2c1-target* #x4A) (/= (aref *i2c-active* bus-idx) 0))
-                (progn
-                  (if (= *mcu-idx* 0)
-                      (setq *mcu-reg* d *mcu-idx* 1)
-                      (progn (mcu-rtc-write *mcu-reg* d)
-                             (setq *mcu-reg* (logand (+ *mcu-reg* 1) #xFF))))
-                  (setq ack 1))
-                (setq ack (i2c-put bus d))))
+            (cond
+              ((and (= bus-idx 1) (= *i2c1-target* #x4A) (/= (aref *i2c-active* bus-idx) 0))
+               (if (= *mcu-idx* 0)
+                   (setq *mcu-reg* d *mcu-idx* 1)
+                   (progn (mcu-rtc-write *mcu-reg* d)
+                          (setq *mcu-reg* (logand (+ *mcu-reg* 1) #xFF))))
+               (setq ack 1))
+              ((and (= bus-idx 1) (= *i2c1-target* #x68) (/= (aref *i2c-active* bus-idx) 0))
+               (if (= *gyro-idx* 0)
+                   (setq *gyro-reg* d *gyro-idx* 1)
+                   (progn (i2c-gyro-write *gyro-reg* d)
+                          (setq *gyro-reg* (logand (+ *gyro-reg* 1) #xFF))))
+               (setq ack 1))
+              ((and (= bus-idx 1) (= *i2c1-target* #x18) (/= (aref *i2c-active* bus-idx) 0))
+               (if (= *accel-idx* 0)
+                   (setq *accel-reg* (logand d #x7F)
+                         *accel-autoinc* (if (logbitp 7 d) 1 0)
+                         *accel-idx* 1)
+                   (progn (i2c-accel-write *accel-reg* d)
+                          (when (/= *accel-autoinc* 0)
+                            (setq *accel-reg* (logand (+ *accel-reg* 1) #x7F)))))
+               (setq ack 1))
+              ((and (= bus-idx 2) (= *i2c2-target* #x2A) (/= (aref *i2c-active* bus-idx) 0))
+               (setq ack 1))
+              (t (setq ack (i2c-put bus d)))))
           (when stop-bit
             (i2c-stop bus)
             (setf (aref *i2c-active* bus-idx) 0)
             (when (= bus-idx 1)
-              (setq *i2c1-target* 0 *mcu-idx* 0)))
+              (setq *i2c1-target* 0 *mcu-idx* 0 *gyro-idx* 0 *accel-idx* 0))
+            (when (= bus-idx 2)
+              (setq *i2c2-target* 0 *cstick-idx* 0)))
           ;; Clear BUSY (bit 7) on completion and latch ACK/NACK in bit 4 (UNVERIFIED live timing).
           (setf (aref *i2c-cnt* bus-idx)
                 (logior (logandc2 b #x90) (if (/= ack 0) #x10 0))))
@@ -972,6 +1112,15 @@
                        (#x11 (logand *codec-touch-x* #xFF))
                        (#x12 (logand (ash *codec-touch-y* -8) #x0F))
                        (#x13 (logand *codec-touch-y* #xFF))
+                       ;; Z1/Z2 touch pressure and AUX/Circle Pad X/Y (UNVERIFIED live TSC2117 offsets).
+                       (#x14 (if (/= *codec-touch-down* 0) #x08 0))
+                       (#x15 0)
+                       (#x16 (if (/= *codec-touch-down* 0) #x04 0))
+                       (#x17 0)
+                       (#x18 (logand (ash *codec-cpad-x* -8) #x0F))
+                       (#x19 (logand *codec-cpad-x* #xFF))
+                       (#x1A (logand (ash *codec-cpad-y* -8) #x0F))
+                       (#x1B (logand *codec-cpad-y* #xFF))
                        (t (aref *codec-p03* r)))))
             ((= *codec-page* #x67)
              (setq b (aref *codec-p67* r)))
@@ -2331,7 +2480,11 @@
         *lle-y2r-y-cnt* 0 *lle-y2r-u-cnt* 0 *lle-y2r-v-cnt* 0
         *lle-y2r-rgb-r* 0 *lle-y2r-rgb-w* 0 *lle-y2r-rgb-n* 0
         *ndma-gcnt* 0 *ndma-gcnt-set* 0 *ndma-rr* 0 *ndma-busy* 0
-        *i2c1-target* 0 *mcu-reg* 0 *mcu-idx* 0
+        *i2c1-target* 0 *i2c2-target* 0 *mcu-reg* 0 *mcu-idx* 0
+        *gyro-reg* 0 *gyro-idx* 0 *accel-reg* 0 *accel-idx* 0 *accel-autoinc* 0
+        *cstick-idx* 0 *cstick-x* #x80 *cstick-y* #x80 *cstick-btns* 0
+        *gyro-x* 0 *gyro-y* 0 *gyro-z* 0
+        *accel-x* 0 *accel-y* #xFE00 *accel-z* 0
         *mcu-irq-status* 0 *mcu-irq-mask* 0
         *mcu-3d-slider* 0 *mcu-volume* #x3F *mcu-shell-open* 1 *mcu-power-ctrl* 0
         *mcu-lcd-power* 0 *mcu-lcd-bl* 0
@@ -2407,9 +2560,18 @@
   (lle-irq11 #x2D 0)
   (lle-irq11 #x2E 0)
   (lle-irq11 #x2F 0)
+  (dotimes (i 64)
+    (setf (aref *gyro-regs* i) 0
+          (aref *accel-regs* i) 0))
   (rtc-reset *rtc*)
   (when (= (i2c-find *i2c1* #x4A) #xFF)
     (i2c-attach *i2c1* #x4A +i2c-generic+))
+  (when (= (i2c-find *i2c1* #x68) #xFF)
+    (i2c-attach *i2c1* #x68 +i2c-generic+))
+  (when (= (i2c-find *i2c1* #x18) #xFF)
+    (i2c-attach *i2c1* #x18 +i2c-generic+))
+  (when (= (i2c-find *i2c2* #x2A) #xFF)
+    (i2c-attach *i2c2* #x2A +i2c-generic+))
   nil)
 
 (defun io-read (arm9-p addr width)

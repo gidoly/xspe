@@ -98,6 +98,16 @@
   (if (= (lle-parse-firm ea size) 0)
       0
       (progn
+        ;; Validate all 4 section bounds before mutating memory or CPU entry PCs.
+        (dotimes (s 4)
+          (let* ((hdr (+ ea #x40 (* s #x30)))
+                 (off (mem-read 32 hdr :le))
+                 (sz (mem-read 32 (+ hdr #x08) :le)))
+            (declare (type u32 hdr off sz))
+            (when (and (> sz 0)
+                       (or (< off #x200) (> off size) (> sz (- size off))))
+              (setq *firm-arm11-entry* 0 *firm-arm9-entry* 0 *firm-ok* 0)
+              (return-from lle-load-firm-mem 0))))
         (dotimes (s 4)
           (let* ((hdr (+ ea #x40 (* s #x30)))
                  (off (mem-read 32 hdr :le))
@@ -106,7 +116,7 @@
                  (cm (mem-read 32 (+ hdr #x0C) :le))
                  (arm9-p (if (= cm 1) 1 0)))
             (declare (type u32 hdr off addr sz cm) (type u8 arm9-p))
-            (when (and (> sz 0) (<= off size) (<= sz (- size off)))
+            (when (> sz 0)
               (dotimes (j sz)
                 (lle-write8 arm9-p (wrap 32 (+ addr j)) (mem-read 8 (+ ea off j)))))))
         (setf (arm-pc *arm11-0*) *firm-arm11-entry*
