@@ -5,7 +5,9 @@ dx12p: "show-rect" 0 14 64 36
 dx12p: "image" 1 64 64 28
 dx12p: "frame-begin"
 dx12p: "image-use" 1 0
-dx12p: "frame-end" 1
+dx12p: "frame-prepare" 1
+dx12p: "frame-submit" 1
+dx12p: "frame-present"
 dx12p: "image-free" 1
 dx12p: "close"
 dx12: host_dx12_cmd_set_graphics_root_signature
