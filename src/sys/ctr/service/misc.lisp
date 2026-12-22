@@ -134,11 +134,23 @@
 
 ;;; ---- ptm -----------------------------------------------------------------------------------------
 
+(declaim (type u32 *ptm-n3ds-cpu-cfg* *ndm-exclusive* *ndm-locked* *ndm-suspended-mask*
+               *ndm-sched-disable* *ndm-default-daemons* *ndm-scan-interval* *ndm-retry-interval*))
+(defparameter *ptm-n3ds-cpu-cfg* 0)
+(defparameter *ndm-exclusive* 0)
+(defparameter *ndm-locked* 0)
+(defparameter *ndm-suspended-mask* 0)
+(defparameter *ndm-sched-disable* 0)
+(defparameter *ndm-default-daemons* #xF)
+(defparameter *ndm-scan-interval* 30)
+(defparameter *ndm-retry-interval* 10)
+
 (defctr-command "snx::ctr::ptm" #x40A "CheckNew3DS"
   :outs ((is-new u32))
   (setq is-new 0) +ok+)
 (defctr-command "snx::ctr::ptm" #x818 "ConfigureNew3DSCPU"
   :args ((configuration u32))
+  (setq *ptm-n3ds-cpu-cfg* (logand configuration #xFF))
   +ok+)
 ;; GetAdapterState -> 1, GetShellState -> 1 open, GetBatteryLevel -> 5, GetBatteryChargeState -> 0,
 ;; GetPedometerState -> 0, GetTotalStepCount -> 0
@@ -151,15 +163,53 @@
 
 ;;; ---- ndm, ac -------------------------------------------------------------------------------------
 
-;; EnterExclusiveState, LeaveExclusiveState, SuspendDaemons, ResumeDaemons, SuspendScheduler,
-;; ResumeScheduler, OverrideDefaultDaemons: nothing runs in the background
-(defctr-raw-command "xspe::ctr::ndm" #x1 (1 0) +ok+)
-(defctr-raw-command "xspe::ctr::ndm" #x2 (1 0) +ok+)
-(defctr-raw-command "xspe::ctr::ndm" #x6 (1 0) +ok+)
-(defctr-raw-command "xspe::ctr::ndm" #x7 (1 0) +ok+)
-(defctr-raw-command "xspe::ctr::ndm" #x8 (1 0) +ok+)
-(defctr-raw-command "xspe::ctr::ndm" #x9 (1 0) +ok+)
-(defctr-raw-command "xspe::ctr::ndm" #x14 (1 0) +ok+)
+;; ndm:u: daemon exclusive state, lock, suspend/resume, scheduler, and intervals
+(defctr-raw-command "xspe::ctr::ndm" #x1 (1 0)
+  (let ((st (in 1)))
+    (declare (type u32 st))
+    (if (> st 4)
+        +r-invalid-enum+
+        (progn (setq *ndm-exclusive* st) +ok+))))
+(defctr-raw-command "xspe::ctr::ndm" #x2 (1 0) (setq *ndm-exclusive* 0) +ok+)
+(defctr-raw-command "xspe::ctr::ndm" #x3 (2 0) (out 2 *ndm-exclusive*) +ok+)
+(defctr-raw-command "xspe::ctr::ndm" #x4 (1 0)
+  (if (= *ndm-locked* 0) (progn (setq *ndm-locked* 1) +ok+) +r-invalid-state+))
+(defctr-raw-command "xspe::ctr::ndm" #x5 (1 0)
+  (if (= *ndm-locked* 1) (progn (setq *ndm-locked* 0) +ok+) +r-invalid-state+))
+(defctr-raw-command "xspe::ctr::ndm" #x6 (1 0)
+  (setq *ndm-suspended-mask* (logior *ndm-suspended-mask* (logand (in 1) #xF))) +ok+)
+(defctr-raw-command "xspe::ctr::ndm" #x7 (1 0)
+  (setq *ndm-suspended-mask* (logand *ndm-suspended-mask* (lognot (logand (in 1) #xF)))) +ok+)
+(defctr-raw-command "xspe::ctr::ndm" #x8 (1 0)
+  (setq *ndm-sched-disable* (+ *ndm-sched-disable* 1)) +ok+)
+(defctr-raw-command "xspe::ctr::ndm" #x9 (1 0)
+  (when (> *ndm-sched-disable* 0) (setq *ndm-sched-disable* (- *ndm-sched-disable* 1))) +ok+)
+(defctr-raw-command "xspe::ctr::ndm" #xA (2 0)
+  (out 2 (if (> *ndm-sched-disable* 0) 4 2)) +ok+)
+(defctr-raw-command "xspe::ctr::ndm" #xB (2 0)
+  (out 2 (if (> *ndm-sched-disable* 0) 4 2)) +ok+)
+(defctr-raw-command "xspe::ctr::ndm" #xD (2 0)
+  (let ((d (in 1)))
+    (declare (type u32 d))
+    (if (>= d 4)
+        (progn (out 2 0) +r-invalid-enum+)
+        (progn (out 2 (if (logbitp d *ndm-suspended-mask*) 3 1)) +ok+))))
+(defctr-raw-command "xspe::ctr::ndm" #xE (2 0)
+  (let ((d (in 1)))
+    (declare (type u32 d))
+    (if (>= d 4)
+        (progn (out 2 0) +r-invalid-enum+)
+        (progn (out 2 (if (logbitp d *ndm-suspended-mask*) 1 0)) +ok+))))
+(defctr-raw-command "xspe::ctr::ndm" #xF (3 0)
+  (out 2 *ndm-sched-disable*) (out 3 *ndm-sched-disable*) +ok+)
+(defctr-raw-command "xspe::ctr::ndm" #x10 (1 0) (setq *ndm-scan-interval* (in 1)) +ok+)
+(defctr-raw-command "xspe::ctr::ndm" #x11 (2 0) (out 2 *ndm-scan-interval*) +ok+)
+(defctr-raw-command "xspe::ctr::ndm" #x12 (1 0) (setq *ndm-retry-interval* (in 1)) +ok+)
+(defctr-raw-command "xspe::ctr::ndm" #x13 (2 0) (out 2 *ndm-retry-interval*) +ok+)
+(defctr-raw-command "xspe::ctr::ndm" #x14 (1 0) (setq *ndm-default-daemons* (logand (in 1) #xF)) +ok+)
+(defctr-raw-command "xspe::ctr::ndm" #x15 (1 0) (setq *ndm-default-daemons* #xF) +ok+)
+(defctr-raw-command "xspe::ctr::ndm" #x16 (2 0) (out 2 *ndm-default-daemons*) +ok+)
+(defctr-raw-command "xspe::ctr::ndm" #x17 (1 0) +ok+)
 
 ;; CreateDefaultConfig -> #x200 bytes of zeros in receive buffer 0
 (defun ipc-ac-1 ()
@@ -210,5 +260,8 @@
   +ok+)
 
 (defun misc-reset ()
-  (setq *irrst-block* 0 *irrst-event* 0 *cfg-first-byte* 0 *cfg-saved* 0)
+  (setq *irrst-block* 0 *irrst-event* 0 *cfg-first-byte* 0 *cfg-saved* 0
+        *ptm-n3ds-cpu-cfg* 0 *ndm-exclusive* 0 *ndm-locked* 0 *ndm-suspended-mask* 0
+        *ndm-sched-disable* 0 *ndm-default-daemons* #xF
+        *ndm-scan-interval* 30 *ndm-retry-interval* 10)
   nil)

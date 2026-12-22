@@ -35,7 +35,8 @@
 (defconstant +gsp-threads+ 4)
 
 (declaim (type u32 *gsp-block* *gsp-mask* *gsp-first* *gsp-other-regs* *gsp-gx* *gsp-dma*
-               *gsp-lcd-black* *gsp-prio-hi* *gsp-prio-lo* *gsp-axi-qos*)
+               *gsp-lcd-black* *gsp-prio-hi* *gsp-prio-lo* *gsp-axi-qos*
+               *gsp-has-right* *gsp-vram-saved* *gsp-led-off* *gsp-cmdlist-addr* *gsp-cmdlist-size*)
          (type (simple-array u32 (4)) *gsp-event*)
          (type (simple-array u32 (8)) *gsp-capture-info*))
 (defparameter *gsp-block* 0)
@@ -50,10 +51,16 @@
 (defparameter *gsp-prio-hi* 0)
 (defparameter *gsp-prio-lo* 0)
 (defparameter *gsp-axi-qos* 0)
+(defparameter *gsp-has-right* 0)
+(defparameter *gsp-vram-saved* 0)
+(defparameter *gsp-led-off* 0)
+(defparameter *gsp-cmdlist-addr* 0)
+(defparameter *gsp-cmdlist-size* 0)
 
 (defun gsp-reset ()
   (setq *gsp-block* 0 *gsp-mask* 0 *gsp-first* 0 *gsp-other-regs* 0 *gsp-gx* 0 *gsp-dma* 0
-        *gsp-lcd-black* 0 *gsp-prio-hi* 0 *gsp-prio-lo* 0 *gsp-axi-qos* 0)
+        *gsp-lcd-black* 0 *gsp-prio-hi* 0 *gsp-prio-lo* 0 *gsp-axi-qos* 0
+        *gsp-has-right* 0 *gsp-vram-saved* 0 *gsp-led-off* 0 *gsp-cmdlist-addr* 0 *gsp-cmdlist-size* 0)
   (dotimes (i 4) (setf (aref *gsp-event* i) 0))
   (dotimes (i 8) (setf (aref *gsp-capture-info* i) 0))
   nil)
@@ -140,6 +147,19 @@
 (defctr-raw-command "xspe::ctr::gsp" #x5 (1 0)
   (when (<= (in 1) 1) (fb-set (in 1) (+ *cb* 8)))
   +ok+)
+;; SetCommandList(addr, size, update_gas_additive_blend, flush_buffer)
+(defctr-raw-command "xspe::ctr::gsp" #x6 (1 0)
+  (setq *gsp-cmdlist-addr* (in 1) *gsp-cmdlist-size* (in 2))
+  +ok+)
+;; RequestDma(src, dst, size)
+(defctr-raw-command "xspe::ctr::gsp" #x7 (1 0)
+  (let ((src (in 1)) (dst (in 2)) (size (in 3)))
+    (declare (type u32 src dst size))
+    (setq *gsp-dma* (+ *gsp-dma* 1))
+    (when (and (> size 0) (ctr-range-mapped-p src size) (ctr-range-mapped-p dst size))
+      (dotimes (k size) (wr8 (+ dst k) (rd8 (+ src k)))))
+    (raise-mask (gsp-session-thread) #x40))
+  +ok+)
 
 ;; FlushDataCache, InvalidateDataCache, StoreDataCache(address, size, the process): the host's memory is coherent
 (defctr-raw-command "xspe::ctr::gsp" #x8 (1 0) +ok+)
@@ -209,21 +229,38 @@
       (setf (aref *gsp-event* thread) 0)))
   +ok+)
 
-;; TryAcquireRight, AcquireRight(flags, the process), ReleaseRight: one application, the right is its
-(defctr-raw-command "xspe::ctr::gsp" #x15 (1 0) +ok+)
-(defctr-raw-command "xspe::ctr::gsp" #x16 (1 0) +ok+)
-(defctr-raw-command "xspe::ctr::gsp" #x17 (1 0) +ok+)
+;; TryAcquireRight, AcquireRight(flags, the process), ReleaseRight: one application, tracked
+(defctr-raw-command "xspe::ctr::gsp" #x15 (1 0) (setq *gsp-has-right* 1) +ok+)
+(defctr-raw-command "xspe::ctr::gsp" #x16 (1 0) (setq *gsp-has-right* 1) +ok+)
+(defctr-raw-command "xspe::ctr::gsp" #x17 (1 0) (setq *gsp-has-right* 0) +ok+)
 ;; ImportDisplayCaptureInfo -> 8 words (top+bottom left, right, format, stride)
 (defctr-raw-command "xspe::ctr::gsp" #x18 (9 0)
   (dotimes (i 8) (out (+ i 2) (aref *gsp-capture-info* i)))
   +ok+)
-;; SaveVramSysArea, RestoreVramSysArea: the system's VRAM is not the application's to lose here
-(defctr-raw-command "xspe::ctr::gsp" #x19 (1 0) +ok+)
-(defctr-raw-command "xspe::ctr::gsp" #x1A (1 0) +ok+)
-;; SetAxiConfigQoSMode(mode), ResetGpuCore, SetInternalPriorities(high, low)
+;; SaveVramSysArea, RestoreVramSysArea: tracked
+(defctr-raw-command "xspe::ctr::gsp" #x19 (1 0) (setq *gsp-vram-saved* 1) +ok+)
+(defctr-raw-command "xspe::ctr::gsp" #x1A (1 0) (setq *gsp-vram-saved* 0) +ok+)
+;; SetAxiConfigQoSMode(mode), ResetGpuCore, SetLedForceOff(disable), SetInternalPriorities(high, low)
 (defctr-raw-command "xspe::ctr::gsp" #x1B (1 0) (setq *gsp-axi-qos* (in 1)) +ok+)
 (defctr-raw-command "xspe::ctr::gsp" #x1C (1 0) +ok+)
+(defctr-raw-command "xspe::ctr::gsp" #x1D (1 0) (setq *gsp-led-off* (logand (in 1) 1)) +ok+)
 (defctr-raw-command "xspe::ctr::gsp" #x1E (1 0) (setq *gsp-prio-hi* (in 1) *gsp-prio-lo* (in 2)) +ok+)
+;; GetFrameBufferInfo(thread_id, screen) -> 7 words of FrameBufferInfo
+(defctr-raw-command "xspe::ctr::gsp" #x1F (8 0)
+  (let ((screen (in 2)))
+    (declare (type u32 screen))
+    (if (>= screen 2)
+        (progn (dotimes (i 7) (out (+ i 2) 0)) +r-invalid-combination+)
+        (let ((base (* screen 4)))
+          (declare (type u32 base))
+          (out 2 0)
+          (out 3 (aref *gsp-capture-info* base))
+          (out 4 (aref *gsp-capture-info* (+ base 1)))
+          (out 5 (aref *gsp-capture-info* (+ base 3)))
+          (out 6 (aref *gsp-capture-info* (+ base 2)))
+          (out 7 0)
+          (out 8 0)
+          +ok+))))
 
 ;;; ---- the GX queue ----------------------------------------------------------------------------------
 

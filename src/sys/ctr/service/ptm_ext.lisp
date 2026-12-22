@@ -25,7 +25,7 @@
 (declaim (type u32 *ptm-sw-closed* *ptm-rtc-alarm-lo* *ptm-rtc-alarm-hi* *ptm-rtc-alarm-set*
                *ptm-user-time-lo* *ptm-user-time-hi* *ptm-wakeup-mask* *ptm-sleep-ack*
                *ptm-shutdown-req* *ptm-reboot-req* *ptm-play-count*
-               *ptm-play-start-lo* *ptm-play-start-hi*))
+               *ptm-play-start-lo* *ptm-play-start-hi* *ptm-pedometer-mode*))
 
 (defparameter *ptm-sw-closed* 0)
 (defparameter *ptm-rtc-alarm-lo* 0)
@@ -40,6 +40,7 @@
 (defparameter *ptm-play-count* 1)
 (defparameter *ptm-play-start-lo* #x00010000)
 (defparameter *ptm-play-start-hi* 0)
+(defparameter *ptm-pedometer-mode* 0)
 
 (defun ptm-ext-reset ()
   (setq *ptm-sw-closed* 0
@@ -54,7 +55,8 @@
         *ptm-reboot-req* 0
         *ptm-play-count* 1
         *ptm-play-start-lo* #x00010000
-        *ptm-play-start-hi* 0)
+        *ptm-play-start-hi* 0
+        *ptm-pedometer-mode* 0)
   nil)
 
 (defun ptm-ext-reply (normal translate)
@@ -96,10 +98,26 @@
 (defun ptm-sysm-ext-run ()
   (case *ipc-cmd*
     (#x01 (ptm-ext-reply 1 0))                                ; RegisterAlarmClient
+    (#x02 (setq *ptm-rtc-alarm-lo* (in 1)                     ; SetRtcAlarm (ptm:u)
+                *ptm-rtc-alarm-hi* (in 2)
+                *ptm-rtc-alarm-set* 1)
+          (ptm-ext-reply 1 0))
+    (#x03 (ptm-ext-reply 3 0)                                 ; GetRtcAlarm (ptm:u)
+          (out 2 *ptm-rtc-alarm-lo*)
+          (out 3 *ptm-rtc-alarm-hi*))
+    (#x04 (setq *ptm-rtc-alarm-lo* 0                          ; CancelRtcAlarm (ptm:u)
+                *ptm-rtc-alarm-hi* 0
+                *ptm-rtc-alarm-set* 0)
+          (ptm-ext-reply 1 0))
     (#x0A (ptm-ext-reply 2 0) (out 2 42))                     ; GetStepHistoryEntry
     (#x0B (ptm-cmd-get-step-history))                         ; GetStepHistory
+    (#x0D (setq *ptm-pedometer-mode* (logand (in 1) #xFF))    ; SetPedometerRecordingMode
+          (ptm-ext-reply 1 0))
+    (#x0E (ptm-ext-reply 2 0) (out 2 *ptm-pedometer-mode*))   ; GetPedometerRecordingMode
     (#x0F (ptm-ext-reply 2 0) (out 2 *ptm-sw-closed*))        ; GetSoftwareClosedFlag
     (#x10 (setq *ptm-sw-closed* 0) (ptm-ext-reply 1 0))       ; ClearSoftwareClosedFlag
+    (#x11 (ptm-ext-reply 1 0))                                ; ClearStepHistory
+    (#x12 (ptm-ext-reply 1 0))                                ; SetStepHistory
     (#x0401 (setq *ptm-rtc-alarm-lo* (in 1)                   ; SetRtcAlarm
                   *ptm-rtc-alarm-hi* (in 2)
                   *ptm-rtc-alarm-set* 1)
@@ -126,7 +144,7 @@
 
 (defun ipc-ptm-sysm-ext () (ptm-sysm-ext-run))
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (dolist (c '(#x01 #x0A #x0B #x0F #x10
+  (dolist (c '(#x01 #x02 #x03 #x04 #x0A #x0B #x0D #x0E #x0F #x10 #x11 #x12
                #x0401 #x0402 #x0403 #x0404 #x0405 #x0407 #x0408
                #x0801 #x0802 #x0803 #x0804))
     (ctr-body-add "snx::ctr::ptm" c 'ipc-ptm-sysm-ext)))
@@ -142,8 +160,12 @@
     (#x0A (ptm-ext-reply 2 0) (out 2 42))                     ; GetStepHistoryEntry
     (#x0B (ptm-cmd-get-step-history))                         ; GetStepHistory
     (#x0C (ptm-ext-reply 2 0) (out 2 0))                      ; GetTotalStepCount
+    (#x0D (setq *ptm-pedometer-mode* (logand (in 1) #xFF))    ; SetPedometerRecordingMode
+          (ptm-ext-reply 1 0))
+    (#x0E (ptm-ext-reply 2 0) (out 2 *ptm-pedometer-mode*))   ; GetPedometerRecordingMode
     (#x0F (ptm-ext-reply 2 0) (out 2 *ptm-sw-closed*))        ; GetSoftwareClosedFlag
     (#x10 (setq *ptm-sw-closed* 0) (ptm-ext-reply 1 0))       ; ClearSoftwareClosedFlag
+    (#x11 (ptm-ext-reply 1 0))                                ; ClearStepHistory
     (#x0807 (ptm-cmd-get-play-history))                       ; GetPlayHistory
     (#x0808 (ptm-ext-reply 3 0)                               ; GetPlayHistoryStart
             (out 2 *ptm-play-start-lo*)
@@ -159,6 +181,6 @@
 
 (defun ipc-ptm-play () (ptm-play-run))
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (dolist (c '(#x01 #x05 #x06 #x07 #x08 #x09 #x0A #x0B #x0C #x0F #x10
+  (dolist (c '(#x01 #x05 #x06 #x07 #x08 #x09 #x0A #x0B #x0C #x0D #x0E #x0F #x10 #x11
                #x0807 #x0808 #x0809 #x080B))
     (ctr-body-add "xspe::ctr::ptm-play" c 'ipc-ptm-play)))

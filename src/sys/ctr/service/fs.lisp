@@ -58,11 +58,11 @@
 (defconstant +fs-slots+ 32)
 (defconstant +path-max+ 512)
 
-(declaim (type (simple-array u32 (32)) *ar-id* *f-kind* *f-host* *f-ar* *d-index* *d-len* *fs-file-prio*)
+(declaim (type (simple-array u32 (32)) *ar-id* *f-kind* *f-host* *f-ar* *d-index* *d-len* *d-prio* *fs-file-prio*)
          (type (simple-array u64 (32)) *ar-title*)
-         (type (simple-array u32 (16)) *fs-secval-set*)
+         (type (simple-array u32 (16)) *fs-secval-set* *fs-extdata-ids*)
          (type (simple-array u64 (16)) *fs-secval*)
-         (type u32 *fs-paths* *fs-buf* *fs-name* *fs-reads* *fs-opens* *fs-priority*))
+         (type u32 *fs-paths* *fs-buf* *fs-name* *fs-reads* *fs-opens* *fs-priority* *fs-extdata-count*))
 (defparameter *ar-id* (make-array 32 :element-type 'u32 :initial-element 0))     ; an archive: its ID + 1
 (defparameter *ar-title* (make-array 32 :element-type 'u64 :initial-element 0))  ; the NCCH archive's title
 ;; 0 free, 1 RomFS, 2 host, 3 a DLC content's RomFS, 4 the Mii data archive's RomFS
@@ -73,8 +73,11 @@
 (defparameter *fs-file-prio* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *d-index* (make-array 32 :element-type 'u32 :initial-element 0))   ; a directory's next entry
 (defparameter *d-len* (make-array 32 :element-type 'u32 :initial-element 0))     ; 0 free, else its path's length
+(defparameter *d-prio* (make-array 32 :element-type 'u32 :initial-element 0))    ; a directory's priority
 (defparameter *fs-secval-set* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *fs-secval* (make-array 16 :element-type 'u64 :initial-element 0))
+(defparameter *fs-extdata-ids* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *fs-extdata-count* 0)
 (defparameter *fs-paths* 0)          ; the directories' host paths, +PATH-MAX+ each (guest memory, staged)
 (defparameter *fs-buf* 0)            ; the host path being made
 (defparameter *fs-name* 0)           ; an entry's name
@@ -89,10 +92,11 @@
 
 (defun fs-reset ()
   (dotimes (i +fs-slots+)
-    (setf (aref *ar-id* i) 0 (aref *f-kind* i) 0 (aref *d-len* i) 0 (aref *fs-file-prio* i) 0))
-  (dotimes (i 16) (setf (aref *fs-secval-set* i) 0 (aref *fs-secval* i) 0))
+    (setf (aref *ar-id* i) 0 (aref *f-kind* i) 0 (aref *d-len* i) 0 (aref *d-prio* i) 0 (aref *fs-file-prio* i) 0))
+  (dotimes (i 16) (setf (aref *fs-secval-set* i) 0 (aref *fs-secval* i) 0 (aref *fs-extdata-ids* i) 0))
   (setq *fs-paths* (stage-alloc (* +fs-slots+ +path-max+)) *fs-buf* (stage-alloc +path-max+)
-        *fs-name* (stage-alloc 512) *fs-reads* 0 *fs-opens* 0 *fs-priority* 0 *mii-rom* 0 *mii-rom-size* 0)
+        *fs-name* (stage-alloc 512) *fs-reads* 0 *fs-opens* 0 *fs-priority* 0
+        *fs-extdata-count* 0 *mii-rom* 0 *mii-rom-size* 0)
   nil)
 
 (defun mii-archive-ready ()
@@ -366,7 +370,7 @@
                    +r-out-of-memory+
                    (progn
                      (guest-move (+ *fs-paths* (* d +path-max+)) *fs-buf* n)
-                     (setf (aref *d-len* d) n (aref *d-index* d) 0 (ob o) (+ d 1))
+                     (setf (aref *d-len* d) n (aref *d-index* d) 0 (aref *d-prio* d) 0 (ob o) (+ d 1))
                      (let ((h (obj-handle o))) (out 2 #x10) (out 3 h) (if (= h 0) +r-out-of-handles+ +ok+)))))))))
 
 ;; ControlArchive, FormatSaveData, FormatThisUserSaveData: nothing to do on the host's directories
@@ -382,6 +386,23 @@
         (progn (wr64 (+ *cb* 8) #x40000000) +ok+))))
 ;; GetCardType -> 0 (CTR card)
 (defctr-raw-command "snx::ctr::fs_wire" #x810 (2 0) (out 2 0) +ok+)
+;; GetSdmcCid (#x812) and GetNandCid (#x813): (size, desc, out_ea) -> 16-byte deterministic CID
+(defctr-raw-command "snx::ctr::fs_wire" #x812 (1 0)
+  (let ((n (min (in 1) 16)) (ea (in 3)))
+    (declare (type u32 n ea))
+    (unless (or (= ea 0) (= n 0))
+      (host-mem-zero ea n)
+      (when (>= n 4) (wr32 ea #x45505358))
+      (when (>= n 8) (wr32 (+ ea 4) #x01020304))))
+  +ok+)
+(defctr-raw-command "snx::ctr::fs_wire" #x813 (1 0)
+  (let ((n (min (in 1) 16)) (ea (in 3)))
+    (declare (type u32 n ea))
+    (unless (or (= ea 0) (= n 0))
+      (host-mem-zero ea n)
+      (when (>= n 4) (wr32 ea #x444E414E))
+      (when (>= n 8) (wr32 (+ ea 4) #x05060708))))
+  +ok+)
 ;; GetSdmcArchiveResource -> sector size, cluster size, clusters, free clusters: 1 GiB free
 (defctr-raw-command "snx::ctr::fs_wire" #x814 (5 0)
   (out 2 #x200) (out 3 #x8000) (out 4 #x10000) (out 5 #x8000) +ok+)
@@ -393,14 +414,34 @@
 ;; IsSdmcDetected, IsSdmcWritable, CardSlotIsInserted -> 1
 (defctr-raw-command "snx::ctr::fs_wire" #x817 (2 0) (out 2 1) +ok+)
 (defctr-raw-command "snx::ctr::fs_wire" #x818 (2 0) (out 2 1) +ok+)
+;; GetSdmcSpeedInfo (#x819), GetNandSpeedInfo (#x81A) -> (high_speed, clock)
+(defctr-raw-command "snx::ctr::fs_wire" #x819 (3 0) (out 2 1) (out 3 1) +ok+)
+(defctr-raw-command "snx::ctr::fs_wire" #x81A (3 0) (out 2 1) (out 3 1) +ok+)
 (defctr-raw-command "snx::ctr::fs_wire" #x821 (2 0) (out 2 1) +ok+)
+;; CreateSystemSaveData (#x830), DeleteSystemSaveData (#x835)
+(defctr-raw-command "snx::ctr::fs_wire" #x830 (1 0) +ok+)
+(defctr-raw-command "snx::ctr::fs_wire" #x835 (1 0) +ok+)
 ;; GetFormatInfo(archive ID, path type, path size, path) -> total size, dirs, files, duplicate data
 (defctr-raw-command "snx::ctr::fs_wire" #x845 (5 0)
   (out 2 #x80000) (out 3 #x40) (out 4 #x40) (out 5 1) +ok+)
+;; GetArchiveResource(media) -> sector_size, cluster_size, total_clusters, free_clusters
+(defctr-raw-command "snx::ctr::fs_wire" #x849 (5 0)
+  (let ((media (in 1)))
+    (declare (type u32 media))
+    (case media
+      (0 (out 2 #x200) (out 3 #x4000) (out 4 #x10000) (out 5 #x8000) +ok+)
+      (1 (out 2 #x200) (out 3 #x8000) (out 4 #x10000) (out 5 #x8000) +ok+)
+      (2 (out 2 #x200) (out 3 #x4000) (out 4 #x8000) (out 5 0) +ok+)
+      (t (out 2 0) (out 3 0) (out 4 0) (out 5 0) +r-invalid-enum+))))
 ;; CreateExtSaveData(info[4], dirs, files, size_limit[2], smdh_size, smdh_buf)
 (defctr-raw-command "snx::ctr::fs_wire" #x851 (1 0)
-  (let ((low (in 2)))
-    (declare (type u32 low))
+  (let ((low (in 2)) (found 0))
+    (declare (type u32 low found))
+    (dotimes (i *fs-extdata-count*)
+      (when (= (aref *fs-extdata-ids* i) low) (setq found 1)))
+    (when (and (= found 0) (< *fs-extdata-count* 16))
+      (setf (aref *fs-extdata-ids* *fs-extdata-count*) low)
+      (setq *fs-extdata-count* (+ *fs-extdata-count* 1)))
     (let ((n (archive-root 6 low)))
       (declare (type u32 n))
       (when (> n 0)
@@ -409,9 +450,47 @@
         (host-fs-mkdir *fs-buf* n))))
   +ok+)
 ;; DeleteExtSaveData(info[4])
-(defctr-raw-command "snx::ctr::fs_wire" #x852 (1 0) +ok+)
+(defctr-raw-command "snx::ctr::fs_wire" #x852 (1 0)
+  (let ((low (in 2)) (done 0))
+    (declare (type u32 low done))
+    (dotimes (i *fs-extdata-count*)
+      (when (and (= done 0) (< i *fs-extdata-count*) (= (aref *fs-extdata-ids* i) low))
+        (let ((last (- *fs-extdata-count* 1)))
+          (declare (type u32 last))
+          (setf (aref *fs-extdata-ids* i) (aref *fs-extdata-ids* last))
+          (setq *fs-extdata-count* last done 1)))))
+  +ok+)
+;; EnumerateExtSaveData(size, media, id_size, shared, desc, out_ea) -> count
+(defctr-raw-command "snx::ctr::fs_wire" #x856 (2 0)
+  (let* ((sz (in 1)) (id-sz (if (= (in 3) 4) 4 8)) (ea (in 6))
+         (cap (floor sz id-sz))
+         (n (min *fs-extdata-count* cap)))
+    (declare (type u32 sz id-sz ea cap n))
+    (unless (= ea 0)
+      (dotimes (i n)
+        (if (= id-sz 4)
+            (wr32 (+ ea (* i 4)) (aref *fs-extdata-ids* i))
+            (progn (wr32 (+ ea (* i 8)) (aref *fs-extdata-ids* i))
+                   (wr32 (+ ea (* i 8) 4) 0)))))
+    (out 2 n))
+  +ok+)
 ;; GetMediaType -> 1, the SD card
 (defctr-raw-command "snx::ctr::fs_wire" #x868 (2 0) (out 2 1) +ok+)
+;; GetSaveDataSecureValue(unique_id, title_variation, slot) -> exists, is_gamecard, value (u64)
+(defctr-raw-command "snx::ctr::fs_wire" #x86B (5 0)
+  (let* ((slot (in 3))
+         (exists (if (and (< slot 16) (= (aref *fs-secval-set* slot) 1)) 1 0))
+         (val (if (= exists 1) (aref *fs-secval* slot) 0)))
+    (declare (type u32 slot exists) (type u64 val))
+    (out 2 exists) (out 3 0) (wr64 (+ *cb* 16) val))
+  +ok+)
+;; SetSaveDataSecureValue(value u64, slot, unique_id, title_variation)
+(defctr-raw-command "snx::ctr::fs_wire" #x86C (1 0)
+  (let ((val (rd64 (+ *cb* 4))) (slot (in 3)))
+    (declare (type u64 val) (type u32 slot))
+    (when (< slot 16)
+      (setf (aref *fs-secval-set* slot) 1 (aref *fs-secval* slot) val)))
+  +ok+)
 ;; SetPriority, GetPriority
 (defctr-raw-command "snx::ctr::fs_wire" #x862 (1 0) (setq *fs-priority* (in 1)) +ok+)
 (defctr-raw-command "snx::ctr::fs_wire" #x863 (2 0) (out 2 *fs-priority*) +ok+)
@@ -574,9 +653,18 @@
 
 ;; Close
 (defctr-raw-command "xspe::ctr::dir" #x802 (1 0)
-  (let ((d (cur-dir))) (when (< d +fs-slots+) (setf (aref *d-len* d) 0)))
+  (let ((d (cur-dir))) (when (< d +fs-slots+) (setf (aref *d-len* d) 0 (aref *d-prio* d) 0)))
   (setf (ob *ipc-obj*) 0)
   +ok+)
+;; SetPriority (#x803), GetPriority (#x804) on a directory session
+(defctr-raw-command "xspe::ctr::dir" #x803 (1 0)
+  (let ((d (cur-dir)) (prio (in 1)))
+    (declare (type u32 d prio))
+    (if (= d +fs-slots+) +r-invalid-handle+ (progn (setf (aref *d-prio* d) prio) +ok+))))
+(defctr-raw-command "xspe::ctr::dir" #x804 (2 0)
+  (let ((d (cur-dir)))
+    (declare (type u32 d))
+    (if (= d +fs-slots+) +r-invalid-handle+ (progn (out 2 (aref *d-prio* d)) +ok+))))
 
 (defun fs-gone (o)
   "a file's or a directory's session closed"

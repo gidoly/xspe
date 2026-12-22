@@ -128,6 +128,23 @@
     (am-sys-reply 1 0))
   nil)
 
+(defun am-sys-cmd-ticket-list ()
+  ;; GetTicketList (#x09): (in 1)=max_count, (in 2)=offset, (in 3)=desc, (in 4)=out_ea -> (out 2)=written
+  (let ((want (min (in 1) 16))
+        (offset (in 2))
+        (ea (in 4))
+        (written 0))
+    (declare (type u32 want offset ea written))
+    (loop for i from offset below *ams-count*
+          while (< written want)
+          do (unless (= ea 0)
+               (wr32 (+ ea (* written 8)) (aref *ams-tid-lo* i))
+               (wr32 (+ ea (* written 8) 4) (aref *ams-tid-hi* i)))
+             (setq written (+ written 1)))
+    (am-sys-reply 2 0)
+    (out 2 written))
+  nil)
+
 (defun am-sys-run ()
   (case *ipc-cmd*
     (#x01 (let ((n (am-sys-count-media (in 1))))              ; GetTitleCount
@@ -146,12 +163,16 @@
             (out 3 #x00040000)))
     (#x07 (am-sys-reply 1 0))                                 ; DeleteTicket
     (#x08 (am-sys-reply 2 0) (out 2 *ams-count*))             ; GetTicketCount
-    (#x09 (am-sys-reply 2 0) (out 2 0))                       ; GetTicketList
+    (#x09 (am-sys-cmd-ticket-list))                           ; GetTicketList
     (#x0A (am-sys-reply 2 0) (out 2 *ams-device-id*))         ; GetDeviceID
     (#x0B (am-sys-reply 2 0) (out 2 0))                       ; GetPendingTitleCount
     (#x0C (am-sys-reply 2 0) (out 2 0))                       ; GetPendingTitleList
+    (#x0D (am-sys-reply 1 0))                                 ; DeletePendingTitle
     (#x13 (am-sys-reply 2 0) (out 2 0))                       ; NeedsCleanup
     (#x14 (am-sys-reply 1 0))                                 ; DoCleanup
+    (#x15 (am-sys-reply 1 0))                                 ; DeleteAllDemoLaunchInfos
+    (#x16 (am-sys-reply 1 0))                                 ; DeleteAllTemporaryTitles
+    (#x17 (am-sys-reply 1 0))                                 ; DeleteAllExpiredTitles
     (#x18 (setq *ams-ext-db-init* 1) (am-sys-reply 1 0))      ; InitializeExternalTitleDatabase
     (#x19 (am-sys-reply 2 0) (out 2 *ams-ext-db-init*))       ; QueryAvailableTitleDatabase
     (#x23 (am-sys-reply 5 0)                                  ; GetTWLPartitionInfo
@@ -164,6 +185,6 @@
 
 (defun ipc-am-sys () (am-sys-run))
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (dolist (c '(#x01 #x02 #x03 #x04 #x05 #x06 #x07 #x08 #x09 #x0A #x0B #x0C
-               #x13 #x14 #x18 #x19 #x23 #x402 #x404 #x405))
+  (dolist (c '(#x01 #x02 #x03 #x04 #x05 #x06 #x07 #x08 #x09 #x0A #x0B #x0C #x0D
+               #x13 #x14 #x15 #x16 #x17 #x18 #x19 #x23 #x402 #x404 #x405))
     (ctr-body-add "xspe::ctr::am-sys" c 'ipc-am-sys)))
