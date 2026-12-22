@@ -1,0 +1,6 @@
+sdhc-clk: c1 3 c0 0 rst 3/10020000 ro 0/0/0/10032B2/0 s1 0/10032B2
+mmio-mir: s 11112222/33334444 p AA/55/CC c 123/456/789/ABC ver 21 fiq 0/1/1/1/0/0
+es-cfd: ok 16 full FFFFFC07 cl 0/FFFFFC07 re 5 sk 250/FFFFFC07/246/256/FFFFFC07/FFFFFC07 rd 4/3C3D3E3F/0
+es-meta: dir 0//title/00010001/41424344/data tv 0/0/AA cert-s 0/0/BB cert-f 0/10001/52
+err: unmapped 0 unknown 0
+[exit 0]
