@@ -1,0 +1,18 @@
+gx: culling takes front faces as clockwise on the screen, unconfirmed
+gx-persp: in=FFFF0000 out=FF000000
+gx-cull: back-ccw=FF000000 back-cw=FF00FF00 front-cw=FF000000 front-ccw=FF0000FF
+gx-prims: strip=FFFFFF00 fan=FF00FFFF line=FFFF00FF point=FFFFFFFF
+exi-dma: csr=00001800 match=128/128 w0=207000A5 w31=20701FBA
+si4: poll=000000F0 pad0=00808080 rumble=1 sr=10181010/00000000 vbl=20080808/00080808 in0=00808080
+ai: vr=000080C0 it=96 cr48=00000007 cr32=00000005
+pi-mi: type=246500B1 unk=000001FF bus=02492492 prot0=1234 imr=0005 icr=0000
+di: sr=00000018/00000008 pi=00010004/00010000 irq=2 mar=00190020 len=00000000 cr=00000002 match=32/32
+di-data: rd=5749493230382121 inq=00000002/20010608
+mem2: c2u=B208FACE u2c=CAFE2080 hid4=82000000 dbat4u=90001FFF dbat5u=D0001FFF
+spr: pvr=00087102 hid0=0011C464/00114464 hid2=E0000000/E0FF0000 l2cr=80000000 dabr=80005003 dec-ok=1 tb-ok=1
+exi: rtc=00000000 sram0=002CFFD0 sram1=B209FACE font=00000000
+aram: csr=00000864/00000844 pi=00010040/00010000 irq=2 match=64/64
+cp: sr=000C base=00180000 end=0018FFE0 hi=0000C000 lo=00004000 dist=00000080 wptr=00180100 rptr=00180080 bp=00180200
+done=B210D00E unk=0 unmap=0
+batch210: done
+[exit 0]
