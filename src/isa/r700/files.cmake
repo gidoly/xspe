@@ -5,8 +5,8 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/defr700.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gen/enc.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/decode.lisp
     ${CMAKE_CURRENT_LIST_DIR}/state.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/decode.lisp
     ${CMAKE_CURRENT_LIST_DIR}/asm.lisp
     ${CMAKE_CURRENT_LIST_DIR}/alu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/fetch.lisp

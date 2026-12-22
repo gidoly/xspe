@@ -10,6 +10,7 @@
     #:r7o-name #:r7o-format #:r7o-field #:r7o-value #:r7o-index
     ;; the decoders (decode.lisp)
     #:r700-cf-kind #:r700-cf-op #:r700-alu-op #:r700-alu-op3-p #:r700-fetch-op #:r700-say-op
+    #:r700-cf-decode #:r700-alu-decode #:r700-tex-decode #:r700-vtx-decode
     ;; execution state & accessors (state.lisp)
     #:r700 #:make-r700 #:r700-reset #:r700-refuse #:r700-fault
     #:+r700-status-running+ #:+r700-status-ended+ #:+r700-status-refused+
