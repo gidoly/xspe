@@ -354,11 +354,13 @@
   (declare (type u32 cmd in-pa in-len out-pa out-len))
   (case cmd
     (#x00                               ; set LEDs
-     (when (and (/= in-pa 0) (>= in-len 1))
-       (setq *kbd-leds* (logand (gc-read8 in-pa) #xFF)))
-     0)
+     (cond ((or (= in-pa 0) (< in-len 1)) 0)
+           ((not (ipc-range-ok in-pa in-len)) +ipc-einval+)
+           (t (setq *kbd-leds* (logand (gc-read8 in-pa) #xFF))
+              0)))
     (#x01                               ; get LEDs
-     (when (and (/= out-pa 0) (>= out-len 1))
-       (gc-write8 out-pa *kbd-leds*))
-     0)
+     (cond ((or (= out-pa 0) (< out-len 1)) 0)
+           ((not (ipc-range-ok out-pa out-len)) +ipc-einval+)
+           (t (gc-write8 out-pa *kbd-leds*)
+              0)))
     (t 0)))

@@ -1,0 +1,6 @@
+seeprom: wp 0 rd 1234 er FFFF wp7 ABCD ea FFFF/FFFF oob 0
+nand-ll: id ECDC1095 sts E0 and 88/AA ecc 5A/5D irq 2/0 er FF/FF
+kbd: bad FFFFFC07/FFFFFC07 led 0/0/5 rbad FFFFFC07/FFFFFC07/FFFFFC07 q 16/16/0/10/15/0/0
+mmu-ext: tiny CAFEBABE/0 hi 10023010 usr F/2100010 aln 1/2100012 inv 0
+err: unmapped 0 unknown 0
+[exit 0]
