@@ -746,14 +746,17 @@
        (when (and (logbitp 10 lmask) (logbitp 10 wval))
          (setq *aes-rpos* 0 *aes-rcnt* 0 *aes-ccm-tag-ready* 0))
        (when (and (logbitp 11 lmask) (logbitp 11 wval))
-         (setq *aes-wpos* 0))
+         (setq *aes-wpos* 0 *aes-ccm-need-mac* 0))
        (let ((cmask (logand lmask #x7BDFF000)))
          (declare (type u32 cmask))
          (setq *aes-cnt* (logior (logandc2 *aes-cnt* cmask)
                                  (logand wval cmask))))
        (when (and (logbitp 31 lmask) (logbitp 31 wval))
-         ;; Clear prior CCM MAC_VALID on any new AES START (UNVERIFIED live HW on non-CCM modes).
-         (setq *aes-mac-valid* 0)
+         ;; Clear prior CCM MAC_VALID and pending CCM tag/MAC state on any new AES START
+         ;; (UNVERIFIED live HW on non-CCM modes).
+         (setq *aes-mac-valid* 0
+               *aes-ccm-need-mac* 0
+               *aes-ccm-tag-ready* 0)
          (let ((mode (ldb (byte 3 27) *aes-cnt*)))
            (declare (type u32 mode))
            (when (or (= mode 0) (= mode 1))

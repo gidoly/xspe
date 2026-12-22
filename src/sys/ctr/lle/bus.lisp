@@ -223,21 +223,22 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
   "Translate ARM11 virtual address VA using ARMv6 FCSE PID (c13,c0,0) and VMSA short-descriptor tables with DACR/AP/APX/DFSR/FAR; -> PA or -1."
   (declare (type u32 va) (type u8 write-p))
   (let* ((cpu (arm11-core-cpu (arm11-core-index)))
-         (sctlr (aref (arm-cp15 cpu) +cp15-control+)))
-    (declare (type arm cpu) (type u32 sctlr))
+         (sctlr (aref (arm-cp15 cpu) +cp15-control+))
+         ;; ARMv6 FCSE translates VA < 32 MiB -> MVA before the MMU (even when SCTLR.M = 0).
+         (fcse (logand (aref (arm-cp15 cpu) +cp15-fcse+) #xFE000000))
+         (mva (if (and (< va #x02000000) (/= fcse 0))
+                  (logior fcse va)
+                  va)))
+    (declare (type arm cpu) (type u32 sctlr fcse mva))
     (if (not (logbitp 0 sctlr))
-        va
-        (let* ((fcse (logand (aref (arm-cp15 cpu) +cp15-fcse+) #xFE000000))
-               (mva (if (and (< va #x02000000) (/= fcse 0))
-                        (logior fcse va)
-                        va))
-               (ttbcr (aref (arm-cp15 cpu) +cp15-ttbcr+))
+        mva
+        (let* ((ttbcr (aref (arm-cp15 cpu) +cp15-ttbcr+))
                (dacr (aref (arm-cp15 cpu) +cp15-dacr+))
                (priv (if (/= (logand (arm-cpsr cpu) #x1F) #x10) 1 0))
                (n (logand ttbcr 7))
                (use-ttbr0 (or (= n 0) (= (ash mva (- n 32)) 0)))
                (pd-fault (if use-ttbr0 (logbitp 4 ttbcr) (logbitp 5 ttbcr))))
-          (declare (type u32 fcse mva ttbcr dacr n) (type u8 priv))
+          (declare (type u32 ttbcr dacr n) (type u8 priv))
           (when pd-fault
             (return-from lle-va->pa11 (lle-vmsa-fault cpu mva write-p 0 #x5)))
           (let* ((ttbr (if use-ttbr0
