@@ -1,0 +1,8 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker set with zero unexpected EL1 faults
+ok Host1x syncpoint 0 threshold 3 fired SPI 65 (INTID 97) and cleared
+ok DC-A VBlank fired SPI 73 (INTID 105) after 1 frame and cleared
+ok no unmapped SoC accesses
+nx_ccplex_host1x_dc_irq: all passed
+[exit 0]
