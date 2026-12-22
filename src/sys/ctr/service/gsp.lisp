@@ -92,6 +92,7 @@
 (defctr-raw-command "xspe::ctr::gsp" #x3 (1 0)
   (let ((a (+ #x1EB00000 (in 1))) (size (in 2)) (data (in 4)))
     (dotimes (k (floor (min size #x80) 4)) (reg-write a (rd32 (+ data (* 4 k))) #xFFFFFFFF)))
+  (raise-mask (gsp-session-thread) (ctr-gpu-take-irq))
   +ok+)
 
 ;; ReadHWRegs(offset, size) -> the words, in receive buffer 0

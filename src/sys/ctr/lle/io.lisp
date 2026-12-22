@@ -3123,6 +3123,7 @@
   (lle-irq11 #x2D 0)
   (lle-irq11 #x2E 0)
   (lle-irq11 #x2F 0)
+  (hid-update-irq)
   (dotimes (i 64)
     (setf (aref *gyro-regs* i) 0
           (aref *accel-regs* i) 0))
