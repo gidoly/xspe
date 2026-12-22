@@ -236,7 +236,7 @@
                (o (+ (* 24 slot) (* 3 n))))
           (declare (type u32 info o) (type (unsigned-byte 3) kind) (type (unsigned-byte 5) src) (type single-float sa sb sc))
           (cond ((= src 0) (setq sa px sb py sc pz))
-                ((>= src 5) (setq sa (aref ts (* 2 (- src 5))) sb (aref ts (+ (* 2 (- src 5)) 1))))
+                ((and (>= src 5) (<= src 12)) (setq sa (aref ts (* 2 (- src 5))) sb (aref ts (+ (* 2 (- src 5)) 1))))
                 (t nil))
           (unless abc1 (setq sc 1.0))
           (if (or (= kind 2) (= kind 3))

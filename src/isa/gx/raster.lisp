@@ -309,7 +309,9 @@
 (defun interp (la lb lc wa wb wc fa fb fc)
   "an attribute's value at weights LA LB LC, perspective-correct by the reciprocals WA WB WC"
   (declare (type single-float la lb lc wa wb wc fa fb fc))
-  (/ (+ (* la wa fa) (* lb wb fb) (* lc wc fc)) (+ (* la wa) (* lb wb) (* lc wc))))
+  (let ((denom (+ (* la wa) (* lb wb) (* lc wc))))
+    (declare (type single-float denom))
+    (if (= denom 0.0) 0.0 (/ (+ (* la wa fa) (* lb wb fb) (* lc wc fc)) denom))))
 
 (defun chan-interp (la lb lc wa wb wc ca cb cc)
   "a colour (#xRRGGBBAA) at weights LA LB LC from the vertices' colours CA CB CC"

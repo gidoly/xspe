@@ -98,7 +98,8 @@
   ;; the scissor, in EFB pixels
   (let* ((s20 (bp g #x20)) (s21 (bp g #x21)) (off (bp g #x59))
          (ox (- (* 2 (ldb (byte 10 0) off)) 342)) (oy (- (* 2 (ldb (byte 10 10) off)) 342))
-         (x0 (max 0 (- (ldb (byte 11 12) s20) 342 ox))) (y0 (max 0 (- (ldb (byte 11 0) s20) 342 oy)))
+         (x0 (min +efb-width+ (max 0 (- (ldb (byte 11 12) s20) 342 ox))))
+         (y0 (min +efb-height+ (max 0 (- (ldb (byte 11 0) s20) 342 oy))))
          (x1 (min +efb-width+ (+ (- (ldb (byte 11 12) s21) 342 ox) 1)))
          (y1 (min +efb-height+ (+ (- (ldb (byte 11 0) s21) 342 oy) 1))))
     (declare (type u32 s20 s21 off) (type (signed-byte 32) ox oy x0 y0 x1 y1))

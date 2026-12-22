@@ -1,0 +1,8 @@
+texgen-src-oob: 1 1 1 1
+gx: a read or write past MEM1's 24 MiB: reads 0, writes nothing
+load-indx-wrap: 11223344 00000000 11223344 gap 1
+gx-call-wrap: delta 2
+scissor-clamp: 640 528 0 0
+interp-zero: 1 1
+hle-batch14: unmapped 0
+[exit 0]

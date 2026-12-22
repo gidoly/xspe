@@ -123,10 +123,10 @@
                              (fl-state g) 2 (fl-need g) 4 (fl-have g) 0))
           ((and (>= op #x20) (<= op #x38))
            (let* ((array (+ 12 (ash (- op #x20) -3))) (w (buf-u16 g 2))
-                  (from (+ (cpr g (+ #xA0 array)) (* (buf-u16 g 0) (cpr g (+ #xB0 array))))))
+                  (from (wrap 32 (+ (cpr g (+ #xA0 array)) (* (buf-u16 g 0) (cpr g (+ #xB0 array)))))))
              (declare (type u8 array) (type u32 w from))
              (dotimes (i (+ (ldb (byte 4 12) w) 1))
-               (xf-write g (+ (ldb (byte 12 0) w) i) (gx-read32 g (+ from (* 4 i)))))))
+               (xf-write g (+ (ldb (byte 12 0) w) i) (gx-read32 g (wrap 32 (+ from (* 4 i))))))))
           ((= op #x40) (gx-call g (buf-u32 g 0) (buf-u32 g 4)))
           ((= op #x61) (bp-write g (buf-u32 g 0)))
           (t ;; a draw
@@ -182,7 +182,7 @@
       (gx-gap g +gap-call+)
       (progn
         (setf (fl-in-call g) 1)
-        (dotimes (i size) (gx-fifo-byte g (gx-read8 g (+ addr i))))
+        (dotimes (i size) (gx-fifo-byte g (gx-read8 g (wrap 32 (+ addr i)))))
         ;; a list that ends in the middle of a command leaves nothing behind
         (setf (fl-state g) 0 (fl-in-call g) 0)))
   nil)
