@@ -8,6 +8,9 @@
 ;;;;       type 1: Coarse L2 table at (L1 & FFFFFC00h) | (((VA >> 12) & FFh) << 2):
 ;;;;                 type 1: 64 KiB Large page -> (L2 & FFFF0000h) | (VA & 0000FFFFh)
 ;;;;                 type 2/3: 4 KiB Small / Extended Small page -> (L2 & FFFFF000h) | (VA & 00000FFFh)
+;;;;       type 3: Fine L2 table at (L1 & FFFFF000h) | (((VA >> 10) & 3FFh) << 2):
+;;;;                 type 1/2: 64 KiB Large / 4 KiB Small page (as above)
+;;;;                 type 3: 1 KiB Tiny page -> (L2 & FFFFFC00h) | (VA & 000003FFh) (never cached in 4 KiB TLB)
 ;;;;       type 0 or domain 00/10 (no-access) or client AP deny: record DFSR/IFSR & FAR and raise Data/Prefetch abort.
 ;;;;   - 64-entry direct-mapped 4 KiB software TLB (caching domain + R/W/priv/user permissions)
 ;;;;     flushed on CP15 c8 / TTBR0 / DACR / SCTLR write.
@@ -191,10 +194,14 @@ Returns translated 32-bit PA as s64 (>= 0), or -1 on translation/domain/permissi
                          (if (/= (logand pmask acc-bit) 0)
                              pa
                              (starlet-mmu-fault cpu mva (logior (ash domain 4) #x0D) fetch-p)))))
-                  ;; Type 1: Coarse L2 page table (256 x 4B entries)
-                  ((= l1-type 1)
-                   (let* ((l2-pa (logior (logand l1 #xFFFFFC00)
-                                         (ash (logand (ash mva -12) #xFF) 2)))
+                  ;; Type 1: Coarse L2 (256 x 4B, MVA[19:12]) or Type 3: Fine L2 (1024 x 4B, MVA[19:10])
+                  ((or (= l1-type 1) (= l1-type 3))
+                   (let* ((fine-p (= l1-type 3))
+                          (l2-pa (if fine-p
+                                     (logior (logand l1 #xFFFFF000)
+                                             (ash (logand (ash mva -10) #x3FF) 2))
+                                     (logior (logand l1 #xFFFFFC00)
+                                             (ash (logand (ash mva -12) #xFF) 2))))
                           (l2 (starlet-mmu-ptw-read32 l2-pa sram))
                           (l2-type (logand l2 3)))
                      (declare (type u32 l2-pa l2 l2-type))
@@ -219,8 +226,17 @@ Returns translated 32-bit PA as s64 (>= 0), or -1 on translation/domain/permissi
                           (if (/= (logand pmask acc-bit) 0)
                               pa
                               (starlet-mmu-fault cpu mva (logior (ash domain 4) #x0F) fetch-p))))
+                       ((and fine-p (= l2-type 3))
+                        ;; Fine L2 Type 3: 1 KiB Tiny page (single AP in bits [5:4]; never cached in 4 KiB TLB; UNVERIFIED live)
+                        (let* ((ap (logand (ash l2 -4) 3))
+                               (pmask (if (= dom-acc 3) 15 (starlet-mmu-perm-mask ap sctlr)))
+                               (pa (logior (logand l2 #xFFFFFC00) (logand mva #x000003FF))))
+                          (declare (type u32 ap pmask pa))
+                          (if (/= (logand pmask acc-bit) 0)
+                              pa
+                              (starlet-mmu-fault cpu mva (logior (ash domain 4) #x0F) fetch-p))))
                        (t
-                        ;; Type 2 (4 KiB Small page, 4 x 1 KiB subpages) or Type 3 (Extended Small page)
+                        ;; Type 2 (4 KiB Small page, 4 x 1 KiB subpages) or Coarse Type 3 (Extended Small page)
                         (let* ((ext-p (= l2-type 3))
                                (sub (if ext-p 0 (logand (ash mva -10) 3)))
                                (ap (logand (ash l2 (- (+ 4 (ash sub 1)))) 3))
@@ -236,7 +252,7 @@ Returns translated 32-bit PA as s64 (>= 0), or -1 on translation/domain/permissi
                           (if (/= (logand pmask acc-bit) 0)
                               pa
                               (starlet-mmu-fault cpu mva (logior (ash domain 4) #x0F) fetch-p)))))))
-                  ;; Type 0 (or unsupported Type 3): Section Translation Fault
+                  ;; Type 0: Section Translation Fault
                   (t
                    (starlet-mmu-fault cpu mva #x05 fetch-p)))))))))
 

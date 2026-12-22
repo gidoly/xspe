@@ -1,0 +1,7 @@
+fine-tiny: t0 11223344 t1 55667788 t2 99AABBCC pa0 CAFEBABE t1b 55667788
+fine-fault: p 5/1F/33000800 t 5/17/33000C00 d 5/2B/34000000 faults 3
+thumb-swi: pc FFFF0104 cpsr 000000F0 spsr 000000F0 r0 00000021 tag 55
+thumb-fiq: pc FFFF0104 cpsr 00000030 spsr 00000030 tag 66 irq 00
+wfi-wake: h 1->1->0 insn 1/1/2 pc FFFF0040->FFFF0044 r4 44
+err: unmapped 0 unknown 0
+[exit 0]

@@ -527,17 +527,20 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
   nil)
 
 (defun starlet-step (n)
-  "Step Starlet (ARM926EJ-S) for N instructions."
+  "Step Starlet (ARM926EJ-S) for N instructions (stalled WFI cycles do not increment *STARLET-INSNS*)."
   (declare (type u32 n))
   (dotimes (i n)
     (sys.gc::hw-check-alarm)
     (starlet-update-irqs)
-    (setq *starlet-fetch-pending* 1)
-    (arm-step-of arm926ej *starlet*)
-    (setq *starlet-fetch-pending* 0)
-    (when (/= (arm-exc *starlet*) 0)
-      (arm-take-exception *starlet*))
-    (setq *starlet-insns* (+ *starlet-insns* 1)))
+    (let ((stalled (and (= (arm-halted *starlet*) 1)
+                        (= (logior (arm-irq-line *starlet*) (arm-fiq-line *starlet*)) 0))))
+      (setq *starlet-fetch-pending* 1)
+      (arm-step-of arm926ej *starlet*)
+      (setq *starlet-fetch-pending* 0)
+      (when (/= (arm-exc *starlet*) 0)
+        (arm-take-exception *starlet*))
+      (unless stalled
+        (setq *starlet-insns* (+ *starlet-insns* 1)))))
   nil)
 
 (defun starlet-step-dual (ppc-steps arm-per-ppc)
