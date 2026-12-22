@@ -163,6 +163,12 @@
     (chk "irq-cnt" (tms9900-read16 #x0430) 1)
     (chk "after-irq" (tms9900-reg-read cpu 1) #x7777))
 
+  ;; 5. core:definsn decoder sanity (IDLE=#x0340, RTWP=#x0380, illegal=#x0000)
+  (chk "dec-idle" (if (>= (tms9900-decode #x0340) 0) 1 0) 1)
+  (chk "dec-rtwp" (if (>= (tms9900-decode #x0380) 0) 1 0) 1)
+  (chk "dec-diff" (if (/= (tms9900-decode #x0340) (tms9900-decode #x0380)) 1 0) 1)
+  (chk "dec-ill" (if (= (tms9900-decode #x0000) -1) 1 0) 1)
+
   (format t "tms9900_sem: ~D failures~%" *fails*)
   (when (> *fails* 0) (error "tms9900_sem failed")))
 
