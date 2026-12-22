@@ -1,0 +1,7 @@
+dsp-fifo: rst 0404/0000 init 80544348 post 0000 cnt 16/0 pi 1/0 int 0 peek A000/A000 ord 1 latch 2000/0F0F
+dsp: ARAM DMA (64 bytes at 03FFFFE0) outside valid RAM range: skipped
+dsp-aram: busy 1 csr 0060 arint 1 wrap 55667788 skip 55667788
+pi-ctrl: rst 00010000/246500B1/000001FF/02492492 rsw 00010000 rev 246500B1 fifo 1FFFFFE0/12345660/10000000 err 00000007
+starlet-phys: m1 11223344 m2 55667788 sr 99AABBCC hi 99AABBCC um 0/0 d 4 rst 0/1/0 dt 2 w 1 acr 1/0
+err: unmapped 4 unknown 0
+[exit 0]
