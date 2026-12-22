@@ -30,6 +30,7 @@
 
 (defun bits-f32 (u)
   "the single float whose IEEE bits are U"
+  (declare (type (unsigned-byte 32) u))
   #+ctil (%bits-float (ldb (byte 32 0) u) nil)
   #-ctil (si:bits-single-float (ldb (byte 32 0) u)))
 
@@ -40,6 +41,7 @@
 
 (defun bits-f64 (u)
   "the double float whose IEEE bits are U"
+  (declare (type (unsigned-byte 64) u))
   #+ctil (%bits-float (ldb (byte 64 0) u) t)
   #-ctil (si:bits-double-float (ldb (byte 64 0) u)))
 
@@ -459,8 +461,25 @@
                    ((< big small) (ieee-round f rm sb e (- small big) out))
                    (t (ieee-result f out (ieee-zero f (b2i (= rm 4))) 0)))))))))
 
+(defconstant +ieee-desc-f32+ (float-desc :f32))
+(defconstant +ieee-desc-f64+ (float-desc :f64))
+
 (defieee ieee-add (f rm a b out)
   "A + B"
+  (ieee-pick nil
+    (when (and (= out 0) (= rm 0))
+      (cond ((and (= f +ieee-desc-f32+)
+                  (< (logand a #x7FFFFFFF) #x7F800000)
+                  (< (logand b #x7FFFFFFF) #x7F800000))
+             (let ((r (f32-bits (+ (bits-f32 (ldb (byte 32 0) a)) (bits-f32 (ldb (byte 32 0) b))))))
+               (declare (type u32 r))
+               (return-from ieee-add (if (> (logand r #x7FFFFFFF) #x7F800000) #x7FC00000 r))))
+            ((and (= f +ieee-desc-f64+)
+                  (< (logand a #x7FFFFFFFFFFFFFFF) #x7FF0000000000000)
+                  (< (logand b #x7FFFFFFFFFFFFFFF) #x7FF0000000000000))
+             (let ((r (f64-bits (+ (bits-f64 (ldb (byte 64 0) a)) (bits-f64 (ldb (byte 64 0) b))))))
+               (declare (type u64 r))
+               (return-from ieee-add (if (> (logand r #x7FFFFFFFFFFFFFFF) #x7FF0000000000000) #x7FF8000000000000 r)))))))
   (cond ((or (ieee-nan-p f a) (ieee-nan-p f b))
          (ieee-result f out (ieee-dnan f) (ieee-snan-flags f a b)))
         ((ieee-inf-p f a)
@@ -477,6 +496,20 @@
 
 (defieee ieee-mul (f rm a b out)
   "A * B"
+  (ieee-pick nil
+    (when (and (= out 0) (= rm 0))
+      (cond ((and (= f +ieee-desc-f32+)
+                  (< (logand a #x7FFFFFFF) #x7F800000)
+                  (< (logand b #x7FFFFFFF) #x7F800000))
+             (let ((r (f32-bits (* (bits-f32 (ldb (byte 32 0) a)) (bits-f32 (ldb (byte 32 0) b))))))
+               (declare (type u32 r))
+               (return-from ieee-mul (if (> (logand r #x7FFFFFFF) #x7F800000) #x7FC00000 r))))
+            ((and (= f +ieee-desc-f64+)
+                  (< (logand a #x7FFFFFFFFFFFFFFF) #x7FF0000000000000)
+                  (< (logand b #x7FFFFFFFFFFFFFFF) #x7FF0000000000000))
+             (let ((r (f64-bits (* (bits-f64 (ldb (byte 64 0) a)) (bits-f64 (ldb (byte 64 0) b))))))
+               (declare (type u64 r))
+               (return-from ieee-mul (if (> (logand r #x7FFFFFFFFFFFFFFF) #x7FF0000000000000) #x7FF8000000000000 r)))))))
   (let ((s (logxor (ieee-sign f a) (ieee-sign f b))))
     (cond ((or (ieee-nan-p f a) (ieee-nan-p f b))
            (ieee-result f out (ieee-dnan f) (ieee-snan-flags f a b)))
@@ -512,6 +545,22 @@
 
 (defieee ieee-div (f rm a b out)
   "A / B"
+  (ieee-pick nil
+    (when (and (= out 0) (= rm 0))
+      (cond ((and (= f +ieee-desc-f32+)
+                  (< (logand a #x7FFFFFFF) #x7F800000)
+                  (< (logand b #x7FFFFFFF) #x7F800000)
+                  (/= (logand b #x7FFFFFFF) 0))
+             (let ((r (f32-bits (/ (bits-f32 (ldb (byte 32 0) a)) (bits-f32 (ldb (byte 32 0) b))))))
+               (declare (type u32 r))
+               (return-from ieee-div (if (> (logand r #x7FFFFFFF) #x7F800000) #x7FC00000 r))))
+            ((and (= f +ieee-desc-f64+)
+                  (< (logand a #x7FFFFFFFFFFFFFFF) #x7FF0000000000000)
+                  (< (logand b #x7FFFFFFFFFFFFFFF) #x7FF0000000000000)
+                  (/= (logand b #x7FFFFFFFFFFFFFFF) 0))
+             (let ((r (f64-bits (/ (bits-f64 (ldb (byte 64 0) a)) (bits-f64 (ldb (byte 64 0) b))))))
+               (declare (type u64 r))
+               (return-from ieee-div (if (> (logand r #x7FFFFFFFFFFFFFFF) #x7FF0000000000000) #x7FF8000000000000 r)))))))
   (let ((s (logxor (ieee-sign f a) (ieee-sign f b))))
     (cond ((or (ieee-nan-p f a) (ieee-nan-p f b))
            (ieee-result f out (ieee-dnan f) (ieee-snan-flags f a b)))
@@ -582,6 +631,20 @@
   "A * B + C with one rounding. Infinity times zero plus a quiet NaN does
    not signal invalid (IEEE 754-2019, 7.2 c, leaves it to the
    implementation; x86 does not)"
+  (ieee-pick nil
+    (when (and (= out 0) (= rm 0) (= f +ieee-desc-f32+)
+               (< (logand a #x7FFFFFFF) #x7F800000)
+               (< (logand b #x7FFFFFFF) #x7F800000)
+               (< (logand c #x7FFFFFFF) #x7F800000))
+      (let* ((d (+ (* (float (bits-f32 (ldb (byte 32 0) a)) 1d0)
+                      (float (bits-f32 (ldb (byte 32 0) b)) 1d0))
+                   (float (bits-f32 (ldb (byte 32 0) c)) 1d0)))
+             (db (f64-bits d))
+             (dexp (logand (ash db -52) #x7FF)))
+        (declare (type double-float d) (type u64 db dexp))
+        (when (and (/= (logand db #x1FFFFFFF) #x10000000)
+                   (or (= (logand db #x7FFFFFFFFFFFFFFF) 0) (>= dexp 897)))
+          (return-from ieee-fma (f32-bits (float d 1.0)))))))
   (let ((sp (logxor (ieee-sign f a) (ieee-sign f b))))
     (cond ((or (ieee-nan-p f a) (ieee-nan-p f b) (ieee-nan-p f c))
            (ieee-result f out (ieee-dnan f)
@@ -714,6 +777,22 @@
 
 (defieee ieee-cmp (f a b pred)
   "1 if A PRED B (0 =, 1 <, 2 <=, 3 unordered), else 0"
+  (ieee-pick nil
+    (cond ((= f +ieee-desc-f32+)
+           (if (or (> (logand a #x7FFFFFFF) #x7F800000) (> (logand b #x7FFFFFFF) #x7F800000))
+               (return-from ieee-cmp (b2i (= pred 3)))
+               (let ((fa (bits-f32 (ldb (byte 32 0) a))) (fb (bits-f32 (ldb (byte 32 0) b))))
+                 (declare (type single-float fa fb))
+                 (return-from ieee-cmp
+                   (case pred (0 (b2i (= fa fb))) (1 (b2i (< fa fb))) (2 (b2i (<= fa fb))) (t 0))))))
+          ((= f +ieee-desc-f64+)
+           (if (or (> (logand a #x7FFFFFFFFFFFFFFF) #x7FF0000000000000)
+                   (> (logand b #x7FFFFFFFFFFFFFFF) #x7FF0000000000000))
+               (return-from ieee-cmp (b2i (= pred 3)))
+               (let ((fa (bits-f64 (ldb (byte 64 0) a))) (fb (bits-f64 (ldb (byte 64 0) b))))
+                 (declare (type double-float fa fb))
+                 (return-from ieee-cmp
+                   (case pred (0 (b2i (= fa fb))) (1 (b2i (< fa fb))) (2 (b2i (<= fa fb))) (t 0))))))))
   (if (or (ieee-nan-p f a) (ieee-nan-p f b))
       (b2i (= pred 3))
       (let ((x (if (ieee-zero-p f a) 0 (ieee-order f a)))
@@ -728,6 +807,26 @@
   "IEEE 754-2019 minimum (MAX 0) or maximum (MAX 1), NaN-propagating
    (NUM 0), or IEEE 754-2008 minNum/maxNum (NUM 1): a quiet NaN gives the
    other operand, a signaling one a NaN. -0 is below +0 in both."
+  (ieee-pick nil
+    (when (= out 0)
+      (cond ((and (= f +ieee-desc-f32+)
+                  (<= (logand a #x7FFFFFFF) #x7F800000)
+                  (<= (logand b #x7FFFFFFF) #x7F800000))
+             (let ((fa (bits-f32 (ldb (byte 32 0) a))) (fb (bits-f32 (ldb (byte 32 0) b))))
+               (declare (type single-float fa fb))
+               (return-from ieee-minmax
+                 (if (= max 0)
+                     (if (or (< fa fb) (and (= fa fb) (/= (logand a #x80000000) 0))) a b)
+                     (if (or (> fa fb) (and (= fa fb) (= (logand a #x80000000) 0))) a b)))))
+            ((and (= f +ieee-desc-f64+)
+                  (<= (logand a #x7FFFFFFFFFFFFFFF) #x7FF0000000000000)
+                  (<= (logand b #x7FFFFFFFFFFFFFFF) #x7FF0000000000000))
+             (let ((fa (bits-f64 (ldb (byte 64 0) a))) (fb (bits-f64 (ldb (byte 64 0) b))))
+               (declare (type double-float fa fb))
+               (return-from ieee-minmax
+                 (if (= max 0)
+                     (if (or (< fa fb) (and (= fa fb) (/= (logand a #x8000000000000000) 0))) a b)
+                     (if (or (> fa fb) (and (= fa fb) (= (logand a #x8000000000000000) 0))) a b))))))))
   (cond ((and (= num 1) (not (ieee-snan-p f a)) (not (ieee-snan-p f b))
               (or (ieee-nan-p f a) (ieee-nan-p f b)) (not (and (ieee-nan-p f a) (ieee-nan-p f b))))
          (ieee-result f out (if (ieee-nan-p f a) b a) 0))

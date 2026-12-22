@@ -261,6 +261,10 @@
     (check "validate-verts sets repack-any=0 when no attr enabled"
            (list (present-draw-validate-verts g) *present-draw-attr-mask* *present-draw-repack-any*)
            '(0 0 0))
+    (check "ieee-add f32 rne fast path exact"
+           (core:fadd :f32 :rne #x3FC00000 #x40200000) #x40800000)
+    (check "ieee-fma f32 rne fast path exact"
+           (core:ffma :f32 :rne #x40000000 #x40400000 #x3F800000) #x40E00000)
 
     (format t "bufcache_draw tests passed~%")))
 

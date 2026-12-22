@@ -115,6 +115,13 @@
 (declaim (type (simple-array (unsigned-byte 32) (2)) *mx-vk-entry*))
 (defparameter *mx-vk-entry* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0)) ; their cache entries
 
+(declaim (type (unsigned-byte 64) *mx-vk-base-key-gen* *mx-vk-vs-base-cached* *mx-vk-fs-base-cached*)
+         (type (unsigned-byte 32) *mx-vk-base-key-ch*))
+(defparameter *mx-vk-base-key-gen* 0)
+(defparameter *mx-vk-base-key-ch* #xFFFFFFFF)
+(defparameter *mx-vk-vs-base-cached* 0)
+(defparameter *mx-vk-fs-base-cached* 0)
+
 (defun mx-vk-vs-base-key (ch)
   "bitmask of enabled vertex attribute numeric kinds (bits 0..31), fixed point-size mode (bits 40..41),
    and non-default viewport coordinate swizzle (bits 44..59, bit 60 active)"
@@ -902,10 +909,18 @@
       (present:present-gpu-wait)
       (present:present-frame p))
     (setf (aref *mx-vk-mask* 0) 0 (aref *mx-vk-mask* 1) 0)
-    (let* ((vs-base (mx-vk-vs-base-key ch))
-           (fs-base (mx-vk-fs-base-key))
-           (vs (mx-vk-program p ch (gfx-code shade-stage vertex) vs-base)))
-      (declare (type (unsigned-byte 64) vs-base fs-base vs))
+    (let ((vs-base 0) (fs-base 0))
+      (declare (type (unsigned-byte 64) vs-base fs-base))
+      (if (and (= *mx-vk-base-key-ch* ch) (= *mx-vk-base-key-gen* *mx-3d-pipe-gen*))
+          (setq vs-base *mx-vk-vs-base-cached* fs-base *mx-vk-fs-base-cached*)
+          (setq vs-base (mx-vk-vs-base-key ch)
+                fs-base (mx-vk-fs-base-key)
+                *mx-vk-base-key-ch* ch
+                *mx-vk-base-key-gen* *mx-3d-pipe-gen*
+                *mx-vk-vs-base-cached* vs-base
+                *mx-vk-fs-base-cached* fs-base))
+      (let ((vs (mx-vk-program p ch (gfx-code shade-stage vertex) vs-base)))
+      (declare (type (unsigned-byte 64) vs))
       (when (= vs 0) (return-from mx-vk-draw nil))
       (let ((fs (mx-vk-program p ch (gfx-code shade-stage fragment) fs-base)))
         (declare (type (unsigned-byte 64) fs))
@@ -946,12 +961,17 @@
                 (mx-vk-note-target-writes p))
               (progn
                 (setf (present:pr-zpass-count p) (if (= zpass 1) 1 0))
-                (let ((ok (present::present-draw p *mx-gfx* vs fs)))
-                  (declare (type (unsigned-byte 8) ok))
-                  (setf (present:pr-zpass-count p) 0)
-                  (when (= ok 1)
-                    (setq *mx-vk-drawn* (+ *mx-vk-drawn* 1))
-                    (mx-vk-note-target-writes p)))))))))
+                (let* ((gfx *mx-gfx*)
+                       (pgen (logior (ash (ldb (byte 56 0) *mx-3d-pipe-gen*) 8) (gs primitive topology))))
+                  (declare (type (unsigned-byte 64) pgen))
+                  (setq present::*present-pipe-gen* pgen)
+                  (let ((ok (present::present-draw p gfx vs fs)))
+                    (declare (type (unsigned-byte 8) ok))
+                    (setq present::*present-pipe-gen* 0)
+                    (setf (present:pr-zpass-count p) 0)
+                    (when (= ok 1)
+                      (setq *mx-vk-drawn* (+ *mx-vk-drawn* 1))
+                      (mx-vk-note-target-writes p)))))))))))
   nil)
 
 (defun present::present-gpu-open (p)
