@@ -1,0 +1,6 @@
+z-scissor: p44=FFFF0000 p88=FF00FF00
+alpha-blend: rej=FFFF0000 bl=FFFF8080
+dl-xfb: p22=FFFFFF00 xfb=D210D292
+done=B189D00E unk=0 unmap=0
+batch189: done
+[exit 0]
