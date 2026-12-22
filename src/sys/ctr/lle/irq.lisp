@@ -176,6 +176,13 @@
   (lle-irq11 #x76 (if (/= (logand *ctr-l2c-int-mask* *ctr-l2c-int-raw*) 0) 1 0))
   nil)
 
+(defun l2c-raise-irq (mask)
+  "Latch L2C-310 raw interrupt bits MASK (bits 8:0) and sync GIC SPI #x76 (UNVERIFIED live N3DS)."
+  (declare (type u32 mask))
+  (setq *ctr-l2c-int-raw* (logior *ctr-l2c-int-raw* (logand mask #x1FF)))
+  (l2c-sync-irq)
+  nil)
+
 (defun lle-priv-timer-tick (cycles)
   (declare (type u32 cycles))
   (let ((core (if (= *bus-master* 1) 1 0)))
@@ -614,8 +621,17 @@
                   (declare (type u32 cmask))
                   (setq *ctr-l2c-ev-cfg0* (logior (logandc2 *ctr-l2c-ev-cfg0* cmask)
                                                   (logand wval cmask)))))
-         (#x20C (setq *ctr-l2c-ev-val1* (logior (logandc2 *ctr-l2c-ev-val1* lmask) wval)))
-         (#x210 (setq *ctr-l2c-ev-val0* (logior (logandc2 *ctr-l2c-ev-val0* lmask) wval)))
+         (#x20C (setq *ctr-l2c-ev-val1* (logior (logandc2 *ctr-l2c-ev-val1* lmask) wval))
+                ;; Raise ECNTR (bit 0) when event counter enabled, counter saturates #xFFFFFFFF, and CFG1 int enabled (UNVERIFIED live N3DS).
+                (when (and (logbitp 0 *ctr-l2c-ev-ctrl*)
+                           (= *ctr-l2c-ev-val1* #xFFFFFFFF)
+                           (/= (logand *ctr-l2c-ev-cfg1* 3) 0))
+                  (l2c-raise-irq 1)))
+         (#x210 (setq *ctr-l2c-ev-val0* (logior (logandc2 *ctr-l2c-ev-val0* lmask) wval))
+                (when (and (logbitp 0 *ctr-l2c-ev-ctrl*)
+                           (= *ctr-l2c-ev-val0* #xFFFFFFFF)
+                           (/= (logand *ctr-l2c-ev-cfg0* 3) 0))
+                  (l2c-raise-irq 1)))
          (#x214 (let ((cmask (logand lmask #x1FF)))
                   (declare (type u32 cmask))
                   (setq *ctr-l2c-int-mask* (logior (logandc2 *ctr-l2c-int-mask* cmask)

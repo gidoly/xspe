@@ -390,6 +390,17 @@
   (aes-store-slot-be *aes-keys* slot *aes-ks-n*)
   nil)
 
+(defun aes-load-slot-word-be (arr slot word)
+  "Load one big-endian u32 from WORD (0..3) of 16-byte SLOT of ARR."
+  (declare (type (simple-array u8 (1024)) arr)
+           (type u8 slot word))
+  (let ((off (+ (* (logand slot 63) 16) (* (logand word 3) 4))))
+    (declare (type u32 off))
+    (logior (ash (aref arr off) 24)
+            (ash (aref arr (+ off 1)) 16)
+            (ash (aref arr (+ off 2)) 8)
+            (aref arr (+ off 3)))))
+
 (defun aes-store-slot-word-be (arr slot word val)
   "Store one big-endian u32 VAL into WORD (0..3) of 16-byte SLOT of ARR."
   (declare (type (simple-array u8 (1024)) arr)
@@ -772,9 +783,9 @@
          (declare (type u32 idx old))
          (setf (aref *aes-mac* idx) (logior (logandc2 old lmask) (logand wval lmask)))))
       ;; Direct legacy DSi/TWL keyslot windows: slots 0..3 at #x10009040..#x100090FF
-      ;; (+0x00 Normal, +0x10 KeyX, +0x20 KeyY; writing word 3 of KeyY triggers TWL scramble).
+      ;; (+0x00 Normal, +0x10 KeyX, +0x20 KeyY; writing word 3's upper byte of KeyY triggers TWL scramble).
       ((and (>= off #x40) (< off #x100))
-       (let* ((rel (- off #x40))
+       (let* ((rel (- reg #x40))
               (slot (cond ((< rel #x30) 0)
                           ((< rel #x60) 1)
                           ((< rel #x90) 2)
@@ -784,11 +795,22 @@
               (word (logand (ash soff -2) 3)))
          (declare (type u32 rel soff) (type u8 slot kind word))
          (cond
-           ((= kind 0) (aes-store-slot-word-be *aes-keys* slot word val))
-           ((= kind 1) (aes-store-slot-word-be *aes-keyx* slot word val))
+           ((= kind 0)
+            (let ((old (aes-load-slot-word-be *aes-keys* slot word)))
+              (declare (type u32 old))
+              (aes-store-slot-word-be *aes-keys* slot word
+                                      (logior (logandc2 old lmask) (logand wval lmask)))))
+           ((= kind 1)
+            (let ((old (aes-load-slot-word-be *aes-keyx* slot word)))
+              (declare (type u32 old))
+              (aes-store-slot-word-be *aes-keyx* slot word
+                                      (logior (logandc2 old lmask) (logand wval lmask)))))
            ((= kind 2)
-            (aes-store-slot-word-be *aes-keyy* slot word val)
-            (when (= word 3)
+            (let ((old (aes-load-slot-word-be *aes-keyy* slot word)))
+              (declare (type u32 old))
+              (aes-store-slot-word-be *aes-keyy* slot word
+                                      (logior (logandc2 old lmask) (logand wval lmask))))
+            (when (and (= word 3) (logbitp 24 lmask))
               (aes-key-scramble-twl slot))))))
       ((= off #x100)
        (setf (aref *aes-kfifo* *aes-kfifo-pos*) val)
