@@ -297,6 +297,7 @@ typedef struct {
 	int val_kind;
 	int elem_bytes;
 	int elem_signed;
+	int has_len;
 	size_t arr_len;
 	L struct_type;
 } cbc_local;
@@ -546,6 +547,15 @@ static uint64_t data_add_cstr(cbc_mod *m, const char *s)
 	size_t n = strlen(s) + 1;
 	uint64_t off = data_alloc(m, n, 1);
 	memcpy(m->data + off, s, n);
+	return off;
+}
+
+static uint64_t data_add_str(cbc_mod *m, const char *s, size_t n)
+{
+	uint64_t off = data_alloc(m, n + 1, 1);
+	if (n)
+		memcpy(m->data + off, s, n);
+	m->data[off + n] = '\0';
 	return off;
 }
 
@@ -866,6 +876,8 @@ static int fn_is_struct_ctor(L fsym, L *tsym_out, L *make_form_out)
 	return 1;
 }
 
+static int parse_const_int(L form, int64_t *out);
+
 static int parse_elem_type_spec_ex(L spec, int *elem_bytes, int *elem_signed, int *val_kind)
 {
 	int bits = 0, sgn = 0;
@@ -875,6 +887,14 @@ static int parse_elem_type_spec_ex(L spec, int *elem_bytes, int *elem_signed, in
 		*elem_signed = 0;
 		if (val_kind)
 			*val_kind = fk;
+		return 1;
+	}
+	if (SYMBOLP(spec) &&
+	    (sym_is_cl(spec, "CHARACTER") || sym_is_cl(spec, "BASE-CHAR") || sym_is_cl(spec, "STANDARD-CHAR"))) {
+		*elem_bytes = 1;
+		*elem_signed = 0;
+		if (val_kind)
+			*val_kind = VK_INT;
 		return 1;
 	}
 	if (!parse_int_type_spec(spec, &bits, &sgn))
@@ -941,14 +961,18 @@ static cbc_struct_def *get_or_build_struct(cbc_mod *m, L sname, L form)
 				parse_elem_type_spec_ex(CAR(CDR(tspec)), &eb, &es, &evk);
 			if (CONSP(CDR(tspec)) && CONSP(CDR(CDR(tspec)))) {
 				L dims = CAR(CDR(CDR(tspec)));
-				if (sym_is_cl(CAR(tspec), "VECTOR") && INTP(dims))
-					alen = (size_t)iv_lo(INT_IV(dims));
-				else if (CONSP(dims) && INTP(CAR(dims)))
-					alen = (size_t)iv_lo(INT_IV(CAR(dims)));
+				int64_t dn = 0;
+				if (sym_is_cl(CAR(tspec), "VECTOR") && parse_const_int(dims, &dn) && dn >= 0)
+					alen = (size_t)dn;
+				else if (CONSP(dims) && parse_const_int(CAR(dims), &dn) && dn >= 0)
+					alen = (size_t)dn;
 			}
 			if (alen == 0 && CONSP(initform) && SYMBOLP(CAR(initform)) &&
-			    sym_is_cl(CAR(initform), "MAKE-ARRAY") && CONSP(CDR(initform)) && INTP(CAR(CDR(initform))))
-				alen = (size_t)iv_lo(INT_IV(CAR(CDR(initform))));
+			    sym_is_cl(CAR(initform), "MAKE-ARRAY") && CONSP(CDR(initform))) {
+				int64_t dn = 0;
+				if (parse_const_int(CAR(CDR(initform)), &dn) && dn >= 0)
+					alen = (size_t)dn;
+			}
 			f->is_array = 1;
 			f->val_kind = evk;
 			f->elem_bytes = eb;
@@ -977,21 +1001,24 @@ static cbc_struct_def *get_or_build_struct(cbc_mod *m, L sname, L form)
 			f->size = (uint32_t)f->elem_bytes;
 			f->align = (uint32_t)f->elem_bytes;
 		} else if (CONSP(initform) && SYMBOLP(CAR(initform)) && sym_is_cl(CAR(initform), "MAKE-ARRAY") &&
-			   CONSP(CDR(initform)) && INTP(CAR(CDR(initform)))) {
-			int eb = 8, es = 1, evk = VK_INT;
-			size_t alen = (size_t)iv_lo(INT_IV(CAR(CDR(initform))));
-			L kp;
-			for (kp = CDR(CDR(initform)); CONSP(kp) && CONSP(CDR(kp)); kp = CDR(CDR(kp))) {
-				if (kw_is_name(CAR(kp), "ELEMENT-TYPE"))
-					parse_elem_type_spec_ex(CAR(CDR(kp)), &eb, &es, &evk);
+			   CONSP(CDR(initform))) {
+			int64_t dn = 0;
+			if (parse_const_int(CAR(CDR(initform)), &dn) && dn >= 0) {
+				int eb = 8, es = 1, evk = VK_INT;
+				size_t alen = (size_t)dn;
+				L kp;
+				for (kp = CDR(CDR(initform)); CONSP(kp) && CONSP(CDR(kp)); kp = CDR(CDR(kp))) {
+					if (kw_is_name(CAR(kp), "ELEMENT-TYPE"))
+						parse_elem_type_spec_ex(CAR(CDR(kp)), &eb, &es, &evk);
+				}
+				f->is_array = 1;
+				f->val_kind = evk;
+				f->elem_bytes = eb;
+				f->elem_signed = es;
+				f->arr_len = alen;
+				f->align = (uint32_t)(eb > 8 ? 8 : eb);
+				f->size = (uint32_t)(alen * (size_t)eb);
 			}
-			f->is_array = 1;
-			f->val_kind = evk;
-			f->elem_bytes = eb;
-			f->elem_signed = es;
-			f->arr_len = alen;
-			f->align = (uint32_t)(eb > 8 ? 8 : eb);
-			f->size = (uint32_t)(alen * (size_t)eb);
 		}
 
 		if (f->align < 1u)
@@ -1071,7 +1098,22 @@ static int infer_expr_kind_static(cbc_mod *m, L form, L decls, int depth)
 		L op = CAR(form), a = CDR(form);
 		if (sym_is_cl(op, "THE") && CONSP(a)) {
 			int fk = parse_float_type_spec(CAR(a));
-			return fk != VK_INT ? fk : infer_expr_kind_static(m, nth(1, a), decls, depth + 1);
+			int bits = 0, sgn = 0;
+			if (fk != VK_INT)
+				return fk;
+			if (parse_int_type_spec(CAR(a), &bits, &sgn))
+				return VK_INT;
+			return infer_expr_kind_static(m, nth(1, a), decls, depth + 1);
+		}
+		if (sym_is_cl(op, "PROG1") && CONSP(a))
+			return infer_expr_kind_static(m, CAR(a), decls, depth + 1);
+		if (sym_is_cl(op, "PROG2") && CONSP(a) && CONSP(CDR(a)))
+			return infer_expr_kind_static(m, CAR(CDR(a)), decls, depth + 1);
+		if (sym_is_cl(op, "LOCALLY")) {
+			L ldecls = NIL, lbody = parse_body(a, &ldecls, NULL), p, last = NIL;
+			for (p = lbody; CONSP(p); p = CDR(p))
+				last = CAR(p);
+			return infer_expr_kind_static(m, last, ldecls != NIL ? ldecls : decls, depth + 1);
 		}
 		if (sym_is_cl(op, "BITS-F32") || sym_is_cl(op, "FCVT32"))
 			return VK_F32;
@@ -1125,10 +1167,17 @@ static int infer_expr_kind_static(cbc_mod *m, L form, L decls, int depth)
 	return VK_INT;
 }
 
-static int infer_fn_ret_kind(cbc_mod *m, L fn)
+static int infer_fn_ret_kind(cbc_mod *m, L sym, L fn)
 {
+	L ftype = cbc_sym_getprop(sym, "%FTYPE");
 	L decls = NIL, body = parse_body(FN_BODY(fn), &decls, NULL);
 	L p, last = NIL;
+	if (CONSP(ftype) && sym_is_cl(CAR(ftype), "FUNCTION") &&
+	    CONSP(CDR(ftype)) && CONSP(CDR(CDR(ftype)))) {
+		int fk = parse_float_type_spec(CAR(CDR(CDR(ftype))));
+		if (fk != VK_INT)
+			return fk;
+	}
 	for (p = body; CONSP(p); p = CDR(p))
 		last = CAR(p);
 	return infer_expr_kind_static(m, last, decls, 0);
@@ -1166,7 +1215,7 @@ static int find_or_add_fn(cbc_mod *m, L sym, const char *cname, int is_entry)
 	m->fns[i].cname = cname ? xstrdup(cname) : NULL;
 	m->fns[i].is_entry = is_entry;
 	m->fns[i].nargs = nargs;
-	m->fns[i].ret_kind = infer_fn_ret_kind(m, fn);
+	m->fns[i].ret_kind = infer_fn_ret_kind(m, sym, fn);
 	m->fns[i].word_idx = 0;
 	m->fns[i].compiled = 0;
 	return i;
@@ -1249,6 +1298,8 @@ static uint64_t encode_const_datum(L el, int val_kind, L form, const char *ctx_n
 	}
 	if (INTP(el))
 		return iv_lo(INT_IV(el));
+	if (KIND(el) == K_CHR)
+		return (uint64_t)(unsigned int)CHR_CODE(el);
 	if (el == T)
 		return 1;
 	if (el == NIL)
@@ -1352,14 +1403,40 @@ static int find_or_add_global(cbc_mod *m, L sym, L form)
 			uint64_t ev = encode_const_datum(arr_ref(val, k), evk, form, SYM_NAME(sym));
 			seg_put_le(m, is_tls, m->globs[i].data_off + k * (uint64_t)ebytes, ev, ebytes);
 		}
+	} else if (STRP(val)) {
+		size_t n = STR_N(val);
+		size_t k;
+		m->globs[i].is_array = 1;
+		m->globs[i].val_kind = VK_INT;
+		m->globs[i].elem_bytes = 1;
+		m->globs[i].elem_signed = 0;
+		m->globs[i].arr_len = n;
+		m->globs[i].data_off = seg_alloc(m, is_tls, n + 1, 1);
+		for (k = 0; k < n; k++)
+			seg_put_le(m, is_tls, m->globs[i].data_off + (uint64_t)k, (unsigned char)STR_P(val)[k], 1);
+		seg_put_le(m, is_tls, m->globs[i].data_off + (uint64_t)n, 0, 1);
 	} else {
 		int vk = VK_INT;
 		uint64_t initv = 0;
+		L gtype = cbc_sym_getprop(sym, "%TYPE");
+		if (gtype != NIL) {
+			int fk = parse_float_type_spec(gtype);
+			if (fk != VK_INT)
+				vk = fk;
+		}
 		if (KIND(val) == K_FLT) {
-			vk = FLT_DBL(val) ? VK_F64 : VK_F32;
+			if (vk == VK_INT)
+				vk = FLT_DBL(val) ? VK_F64 : VK_F32;
 			initv = vk == VK_F64 ? f64_to_bits(FLT_V(val)) : (uint64_t)f32_to_bits((float)FLT_V(val));
 		} else if (INTP(val)) {
-			initv = iv_lo(INT_IV(val));
+			if (vk == VK_F64)
+				initv = f64_to_bits((double)(int64_t)iv_lo(INT_IV(val)));
+			else if (vk == VK_F32)
+				initv = (uint64_t)f32_to_bits((float)(int64_t)iv_lo(INT_IV(val)));
+			else
+				initv = iv_lo(INT_IV(val));
+		} else if (KIND(val) == K_CHR) {
+			initv = (uint64_t)(unsigned int)CHR_CODE(val);
 		} else if (val == T) {
 			initv = 1;
 		} else if (val != NIL) {
@@ -1432,6 +1509,24 @@ static void apply_type_decls(cbc_fn_ctx *fc, L decls, int from_local)
 				}
 				continue;
 			}
+			if (SYMBOLP(typespec) &&
+			    (sym_is_cl(typespec, "STRING") || sym_is_cl(typespec, "SIMPLE-STRING") ||
+			     sym_is_cl(typespec, "BASE-STRING") || sym_is_cl(typespec, "SIMPLE-BASE-STRING"))) {
+				for (vs = CDR(CDR(spec)); CONSP(vs); vs = CDR(vs)) {
+					int i;
+					L vsym = CAR(vs);
+					for (i = fc->nlocals - 1; i >= from_local; i--) {
+						if (fc->locals[i].sym == vsym) {
+							fc->locals[i].is_array = 1;
+							fc->locals[i].val_kind = VK_INT;
+							fc->locals[i].elem_bytes = 1;
+							fc->locals[i].elem_signed = 0;
+							break;
+						}
+					}
+				}
+				continue;
+			}
 			if (SYMBOLP(typespec) && cbc_sym_getprop(typespec, "%STRUCT-SLOTS") != NIL) {
 				for (vs = CDR(CDR(spec)); CONSP(vs); vs = CDR(vs)) {
 					int i;
@@ -1457,14 +1552,19 @@ static void apply_type_decls(cbc_fn_ctx *fc, L decls, int from_local)
 				L elem_spec = CAR(CDR(typespec));
 				int eb = 8, es = 1, evk = VK_INT;
 				size_t alen = 0;
+				int has_len = 0;
 				if (!parse_elem_type_spec_ex(elem_spec, &eb, &es, &evk))
 					continue;
 				if (CONSP(CDR(CDR(typespec)))) {
 					L dims = CAR(CDR(CDR(typespec)));
-					if (sym_is_cl(CAR(typespec), "VECTOR") && INTP(dims))
-						alen = (size_t)iv_lo(INT_IV(dims));
-					else if (CONSP(dims) && INTP(CAR(dims)))
-						alen = (size_t)iv_lo(INT_IV(CAR(dims)));
+					int64_t dn = 0;
+					if (sym_is_cl(CAR(typespec), "VECTOR") && parse_const_int(dims, &dn) && dn >= 0) {
+						alen = (size_t)dn;
+						has_len = 1;
+					} else if (CONSP(dims) && parse_const_int(CAR(dims), &dn) && dn >= 0) {
+						alen = (size_t)dn;
+						has_len = 1;
+					}
 				}
 				for (vs = CDR(CDR(spec)); CONSP(vs); vs = CDR(vs)) {
 					int i;
@@ -1475,8 +1575,10 @@ static void apply_type_decls(cbc_fn_ctx *fc, L decls, int from_local)
 							fc->locals[i].val_kind = evk;
 							fc->locals[i].elem_bytes = eb;
 							fc->locals[i].elem_signed = es;
-							if (alen > 0)
+							if (has_len) {
 								fc->locals[i].arr_len = alen;
+								fc->locals[i].has_len = 1;
+							}
 							break;
 						}
 					}
@@ -1486,17 +1588,54 @@ static void apply_type_decls(cbc_fn_ctx *fc, L decls, int from_local)
 	}
 }
 
-static void query_array_info(cbc_fn_ctx *fc, L arr_expr, int *elem_bytes, int *elem_signed, size_t *arr_len, int *val_kind)
+static int query_array_info(cbc_fn_ctx *fc, L arr_expr, int *elem_bytes, int *elem_signed,
+			    size_t *arr_len, int *has_len, int *val_kind)
 {
 	*elem_bytes = 8;
 	*elem_signed = 1;
 	if (arr_len)
 		*arr_len = 0;
+	if (has_len)
+		*has_len = 0;
 	if (val_kind)
 		*val_kind = VK_INT;
 	while (CONSP(arr_expr) && SYMBOLP(CAR(arr_expr)) && sym_is_cl(CAR(arr_expr), "THE") &&
 	       list_length(CDR(arr_expr)) == 2)
 		arr_expr = nth(2, arr_expr);
+	if (STRP(arr_expr)) {
+		*elem_bytes = 1;
+		*elem_signed = 0;
+		if (arr_len)
+			*arr_len = STR_N(arr_expr);
+		if (has_len)
+			*has_len = 1;
+		if (val_kind)
+			*val_kind = VK_INT;
+		return 1;
+	}
+	if (arrp(arr_expr)) {
+		int eb = 8, es = 1, evk = VK_INT;
+		if (KIND(arr_expr) == K_PVEC) {
+			int pt = PVEC_TYPE(arr_expr);
+			if (pt == PV_SINGLE) {
+				eb = 4; es = 0; evk = VK_F32;
+			} else if (pt == PV_DOUBLE) {
+				eb = 8; es = 0; evk = VK_F64;
+			} else {
+				eb = (int)pv_size(pt);
+				es = pt < 0;
+			}
+		}
+		*elem_bytes = eb;
+		*elem_signed = es;
+		if (arr_len)
+			*arr_len = arr_n(arr_expr);
+		if (has_len)
+			*has_len = 1;
+		if (val_kind)
+			*val_kind = evk;
+		return 1;
+	}
 	if (SYMBOLP(arr_expr)) {
 		cbc_local *loc = find_local(fc, arr_expr);
 		if (loc && loc->is_array) {
@@ -1504,19 +1643,24 @@ static void query_array_info(cbc_fn_ctx *fc, L arr_expr, int *elem_bytes, int *e
 			*elem_signed = loc->elem_signed;
 			if (arr_len)
 				*arr_len = loc->arr_len;
+			if (has_len)
+				*has_len = loc->has_len;
 			if (val_kind)
 				*val_kind = loc->val_kind;
-			return;
+			return 1;
 		}
-		if (!loc && (SYM_FLAGS(arr_expr) & SF_BOUND) && arrp(SYM_VALUE(arr_expr))) {
+		if (!loc && (SYM_FLAGS(arr_expr) & SF_BOUND) &&
+		    (arrp(SYM_VALUE(arr_expr)) || STRP(SYM_VALUE(arr_expr)))) {
 			int gi = find_or_add_global(fc->m, arr_expr, arr_expr);
 			*elem_bytes = fc->m->globs[gi].elem_bytes;
 			*elem_signed = fc->m->globs[gi].elem_signed;
 			if (arr_len)
 				*arr_len = fc->m->globs[gi].arr_len;
+			if (has_len)
+				*has_len = 1;
 			if (val_kind)
 				*val_kind = fc->m->globs[gi].val_kind;
-			return;
+			return 1;
 		}
 	}
 	if (CONSP(arr_expr) && SYMBOLP(CAR(arr_expr))) {
@@ -1542,25 +1686,149 @@ static void query_array_info(cbc_fn_ctx *fc, L arr_expr, int *elem_bytes, int *e
 				*elem_signed = f->elem_signed;
 				if (arr_len)
 					*arr_len = f->arr_len;
+				if (has_len)
+					*has_len = 1;
 				if (val_kind)
 					*val_kind = f->val_kind;
+				return 1;
 			}
 		}
 	}
+	return 0;
 }
 
-static int parse_const_int(L form, int64_t *out)
+static int parse_const_int_rec(L form, int64_t *out, int depth)
 {
+	if (depth > 32)
+		return 0;
 	if (INTP(form)) {
 		*out = (int64_t)iv_lo(INT_IV(form));
 		return 1;
 	}
-	if (SYMBOLP(form) && form != NIL && form != T &&
-	    (SYM_FLAGS(form) & SF_CONST) && (SYM_FLAGS(form) & SF_BOUND) && INTP(SYM_VALUE(form))) {
-		*out = (int64_t)iv_lo(INT_IV(SYM_VALUE(form)));
+	if (KIND(form) == K_CHR) {
+		*out = (int64_t)(unsigned int)CHR_CODE(form);
 		return 1;
 	}
+	if (SYMBOLP(form) && form != NIL && form != T &&
+	    (SYM_FLAGS(form) & SF_CONST) && (SYM_FLAGS(form) & SF_BOUND)) {
+		L v = SYM_VALUE(form);
+		if (INTP(v)) {
+			*out = (int64_t)iv_lo(INT_IV(v));
+			return 1;
+		}
+		if (KIND(v) == K_CHR) {
+			*out = (int64_t)(unsigned int)CHR_CODE(v);
+			return 1;
+		}
+	}
+	if (CONSP(form) && SYMBOLP(CAR(form))) {
+		L op = CAR(form), a = CDR(form);
+		int n = list_length(a);
+		int64_t v0 = 0, v1 = 0;
+		if (op == S_QUOTE && n == 1)
+			return parse_const_int_rec(CAR(a), out, depth + 1);
+		if (sym_is_cl(op, "THE") && n == 2)
+			return parse_const_int_rec(CAR(CDR(a)), out, depth + 1);
+		if ((sym_is_cl(op, "CHAR-CODE") || sym_is_cl(op, "CODE-CHAR")) && n == 1)
+			return parse_const_int_rec(CAR(a), out, depth + 1);
+		if (sym_is_cl(op, "LENGTH") && n == 1) {
+			L target = CAR(a);
+			if (STRP(target)) {
+				*out = (int64_t)STR_N(target);
+				return 1;
+			}
+			if (arrp(target)) {
+				*out = (int64_t)arr_n(target);
+				return 1;
+			}
+			if (SYMBOLP(target) && (SYM_FLAGS(target) & SF_BOUND)) {
+				L tv = SYM_VALUE(target);
+				if (STRP(tv)) {
+					*out = (int64_t)STR_N(tv);
+					return 1;
+				}
+				if (arrp(tv)) {
+					*out = (int64_t)arr_n(tv);
+					return 1;
+				}
+			}
+			return 0;
+		}
+		if (sym_is_cl(op, "1+") && n == 1 && parse_const_int_rec(CAR(a), &v0, depth + 1)) {
+			*out = (int64_t)((uint64_t)v0 + 1ULL);
+			return 1;
+		}
+		if (sym_is_cl(op, "1-") && n == 1 && parse_const_int_rec(CAR(a), &v0, depth + 1)) {
+			*out = (int64_t)((uint64_t)v0 - 1ULL);
+			return 1;
+		}
+		if (sym_is_cl(op, "LOGNOT") && n == 1 && parse_const_int_rec(CAR(a), &v0, depth + 1)) {
+			*out = (int64_t)(~(uint64_t)v0);
+			return 1;
+		}
+		if (sym_is_cl(op, "ASH") && n == 2 &&
+		    parse_const_int_rec(CAR(a), &v0, depth + 1) &&
+		    parse_const_int_rec(CAR(CDR(a)), &v1, depth + 1)) {
+			if (v1 >= 0 && v1 < 64)
+				*out = (int64_t)((uint64_t)v0 << (unsigned int)v1);
+			else if (v1 < 0 && v1 > -64)
+				*out = v0 >> (unsigned int)(-v1);
+			else
+				*out = (v1 < 0 && v0 < 0) ? -1 : 0;
+			return 1;
+		}
+		if (sym_is_cl(op, "+") || sym_is_cl(op, "*") || sym_is_cl(op, "-") ||
+		    sym_is_cl(op, "LOGIOR") || sym_is_cl(op, "LOGAND") || sym_is_cl(op, "LOGXOR")) {
+			L p = a;
+			uint64_t acc = 0;
+			if (n == 0) {
+				if (sym_is_cl(op, "+") || sym_is_cl(op, "LOGIOR") || sym_is_cl(op, "LOGXOR")) {
+					*out = 0;
+					return 1;
+				}
+				if (sym_is_cl(op, "*")) {
+					*out = 1;
+					return 1;
+				}
+				if (sym_is_cl(op, "LOGAND")) {
+					*out = -1;
+					return 1;
+				}
+				return 0;
+			}
+			if (!parse_const_int_rec(CAR(p), &v0, depth + 1))
+				return 0;
+			acc = (uint64_t)v0;
+			if (n == 1) {
+				*out = sym_is_cl(op, "-") ? (int64_t)(0ULL - acc) : (int64_t)acc;
+				return 1;
+			}
+			for (p = CDR(p); CONSP(p); p = CDR(p)) {
+				if (!parse_const_int_rec(CAR(p), &v1, depth + 1))
+					return 0;
+				if (sym_is_cl(op, "+"))
+					acc += (uint64_t)v1;
+				else if (sym_is_cl(op, "-"))
+					acc -= (uint64_t)v1;
+				else if (sym_is_cl(op, "*"))
+					acc *= (uint64_t)v1;
+				else if (sym_is_cl(op, "LOGIOR"))
+					acc |= (uint64_t)v1;
+				else if (sym_is_cl(op, "LOGAND"))
+					acc &= (uint64_t)v1;
+				else
+					acc ^= (uint64_t)v1;
+			}
+			*out = (int64_t)acc;
+			return 1;
+		}
+	}
 	return 0;
+}
+
+static int parse_const_int(L form, int64_t *out)
+{
+	return parse_const_int_rec(form, out, 0);
 }
 
 /* ---- Expression compiler ------------------------------------------------ */
@@ -1586,14 +1854,20 @@ static int compile_progn(cbc_fn_ctx *fc, L forms, int dst, int depth)
 	return vk;
 }
 
-static int emit_array_load(cbc_fn_ctx *fc, L arr_expr, L idx_expr, int dst, int depth, L form)
+static int emit_array_load(cbc_fn_ctx *fc, L arr_expr, L idx_expr, int dst, int depth, L form, int force_u8)
 {
 	int ebytes = 8, esgn = 1, evk = VK_INT;
 	int r_arr = temp_reg(depth, form);
 	int r_idx = temp_reg(depth + 1, form);
 	int w;
 
-	query_array_info(fc, arr_expr, &ebytes, &esgn, NULL, &evk);
+	if (force_u8) {
+		ebytes = 1;
+		esgn = 0;
+		evk = VK_INT;
+	} else {
+		query_array_info(fc, arr_expr, &ebytes, &esgn, NULL, NULL, &evk);
+	}
 	compile_expr(fc, arr_expr, r_arr, depth);
 	compile_expr(fc, idx_expr, r_idx, depth + 1);
 
@@ -1610,7 +1884,7 @@ static int emit_array_load(cbc_fn_ctx *fc, L arr_expr, L idx_expr, int dst, int 
 	return evk;
 }
 
-static int emit_array_store(cbc_fn_ctx *fc, L arr_expr, L idx_expr, L val_expr, int dst, int depth, L form)
+static int emit_array_store(cbc_fn_ctx *fc, L arr_expr, L idx_expr, L val_expr, int dst, int depth, L form, int force_u8)
 {
 	int ebytes = 8, esgn = 1, evk = VK_INT;
 	int r_arr = temp_reg(depth, form);
@@ -1618,7 +1892,13 @@ static int emit_array_store(cbc_fn_ctx *fc, L arr_expr, L idx_expr, L val_expr, 
 	int r_val = temp_reg(depth + 2, form);
 	int w, vk;
 
-	query_array_info(fc, arr_expr, &ebytes, &esgn, NULL, &evk);
+	if (force_u8) {
+		ebytes = 1;
+		esgn = 0;
+		evk = VK_INT;
+	} else {
+		query_array_info(fc, arr_expr, &ebytes, &esgn, NULL, NULL, &evk);
+	}
 	compile_expr(fc, arr_expr, r_arr, depth);
 	compile_expr(fc, idx_expr, r_idx, depth + 1);
 	vk = compile_expr(fc, val_expr, r_val, depth + 2);
@@ -1637,12 +1917,89 @@ static int emit_array_store(cbc_fn_ctx *fc, L arr_expr, L idx_expr, L val_expr, 
 	return evk;
 }
 
+static void emit_init_array_contents(cbc_fn_ctx *fc, int32_t base_off, int64_t n, int ebytes, int evk,
+				     L init_contents, int depth, L form)
+{
+	int w = width_code(ebytes);
+	int64_t k;
+	L ic = init_contents;
+
+	if (CONSP(ic) && CAR(ic) == S_QUOTE && CONSP(CDR(ic))) {
+		L q = CAR(CDR(ic));
+		if (q == NIL || CONSP(q)) {
+			L p = q;
+			if (list_length(q) != (int)n)
+				ctil_error(form, "cbc: :initial-contents length mismatch");
+			for (k = 0; k < n; k++, p = CDR(p)) {
+				uint64_t ev = encode_const_datum(CAR(p), evk, form, "make-array");
+				emit_const64(fc->m, REG_SCR0, ev);
+				emit_base_st(fc->m, w, REG_SCR0, REG_SP, (uint64_t)(base_off + k * ebytes));
+			}
+			return;
+		}
+		ic = q;
+	}
+
+	if (SYMBOLP(ic) && ic != NIL && (SYM_FLAGS(ic) & SF_BOUND))
+		ic = SYM_VALUE(ic);
+
+	if (arrp(ic)) {
+		if ((int64_t)arr_n(ic) != n)
+			ctil_error(form, "cbc: :initial-contents array length mismatch");
+		for (k = 0; k < n; k++) {
+			uint64_t ev = encode_const_datum(arr_ref(ic, (size_t)k), evk, form, "make-array");
+			emit_const64(fc->m, REG_SCR0, ev);
+			emit_base_st(fc->m, w, REG_SCR0, REG_SP, (uint64_t)(base_off + k * ebytes));
+		}
+		return;
+	}
+
+	if (STRP(ic)) {
+		if ((int64_t)STR_N(ic) != n)
+			ctil_error(form, "cbc: :initial-contents string length mismatch");
+		for (k = 0; k < n; k++) {
+			emit_const64(fc->m, REG_SCR0, (uint64_t)(unsigned char)STR_P(ic)[k]);
+			emit_base_st(fc->m, w, REG_SCR0, REG_SP, (uint64_t)(base_off + k * ebytes));
+		}
+		return;
+	}
+
+	if (CONSP(ic) && SYMBOLP(CAR(ic)) && (sym_is_cl(CAR(ic), "LIST") || sym_is_cl(CAR(ic), "VECTOR"))) {
+		L p = CDR(ic);
+		int r_val = temp_reg(depth, form);
+		if (list_length(p) != (int)n)
+			ctil_error(form, "cbc: :initial-contents length mismatch");
+		for (k = 0; k < n; k++, p = CDR(p)) {
+			int ivk = compile_expr(fc, CAR(p), r_val, depth);
+			if (evk != VK_INT)
+				emit_coerce_val(fc->m, r_val, ivk, evk);
+			emit_base_st(fc->m, w, r_val, REG_SP, (uint64_t)(base_off + k * ebytes));
+		}
+		return;
+	}
+
+	if (ic == NIL || CONSP(ic)) {
+		L p = ic;
+		if (list_length(ic) != (int)n)
+			ctil_error(form, "cbc: :initial-contents list length mismatch");
+		for (k = 0; k < n; k++, p = CDR(p)) {
+			uint64_t ev = encode_const_datum(CAR(p), evk, form, "make-array");
+			emit_const64(fc->m, REG_SCR0, ev);
+			emit_base_st(fc->m, w, REG_SCR0, REG_SP, (uint64_t)(base_off + k * ebytes));
+		}
+		return;
+	}
+
+	ctil_error(form, "cbc: unsupported make-array :initial-contents form");
+}
+
 static void emit_make_array(cbc_fn_ctx *fc, L args, int dst, int depth, L form,
 			    int *out_ebytes, int *out_esgn, size_t *out_len, int *out_vk)
 {
 	int64_t n = 0;
 	int ebytes = 8, esgn = 1, evk = VK_INT;
 	L init_expr = ABSENT;
+	L init_contents = ABSENT;
 	L p;
 	int32_t arr_off;
 	int w;
@@ -1660,10 +2017,15 @@ static void emit_make_array(cbc_fn_ctx *fc, L args, int dst, int depth, L form,
 				ctil_error(form, "cbc: unsupported make-array :element-type");
 		} else if (kw_is_name(kw, "INITIAL-ELEMENT")) {
 			init_expr = kv;
+		} else if (kw_is_name(kw, "INITIAL-CONTENTS")) {
+			init_contents = kv;
 		} else {
 			ctil_error(form, "cbc: unsupported make-array keyword %s", SYMBOLP(kw) ? SYM_NAME(kw) : "?");
 		}
 	}
+
+	if (init_expr != ABSENT && init_contents != ABSENT)
+		ctil_error(form, "cbc: make-array cannot specify both :initial-element and :initial-contents");
 
 	arr_off = frame_alloc(fc, (int32_t)(n * ebytes), 8);
 	if (out_ebytes) *out_ebytes = ebytes;
@@ -1672,7 +2034,9 @@ static void emit_make_array(cbc_fn_ctx *fc, L args, int dst, int depth, L form,
 	if (out_vk) *out_vk = evk;
 
 	w = width_code(ebytes);
-	if (n > 0) {
+	if (init_contents != ABSENT) {
+		emit_init_array_contents(fc, arr_off, n, ebytes, evk, init_contents, depth, form);
+	} else if (n > 0) {
 		int r_val = temp_reg(depth, form);
 		int lbl_loop = new_label(fc);
 		int lbl_done = new_label(fc);
@@ -1818,33 +2182,41 @@ static void emit_make_struct(cbc_fn_ctx *fc, L sname, L ctor_sym, L make_form, L
 			if (f->arr_len > 0) {
 				int w = width_code(f->elem_bytes);
 				L init_el = ABSENT;
-				int lbl_loop = new_label(fc);
-				int lbl_done = new_label(fc);
+				L init_contents = ABSENT;
 				if (CONSP(expr) && SYMBOLP(CAR(expr)) && sym_is_cl(CAR(expr), "MAKE-ARRAY")) {
 					L kp;
 					for (kp = CDR(CDR(expr)); CONSP(kp) && CONSP(CDR(kp)); kp = CDR(CDR(kp))) {
 						if (kw_is_name(CAR(kp), "INITIAL-ELEMENT"))
 							init_el = CAR(CDR(kp));
+						else if (kw_is_name(CAR(kp), "INITIAL-CONTENTS"))
+							init_contents = CAR(CDR(kp));
 					}
 				}
-				if (init_el != ABSENT) {
-					int ivk = compile_expr(fc, init_el, r_val, depth);
-					if (f->val_kind != VK_INT)
-						emit_coerce_val(fc->m, r_val, ivk, f->val_kind);
+				if (init_contents != ABSENT) {
+					emit_init_array_contents(fc, soff + (int32_t)f->offset, (int64_t)f->arr_len,
+								 f->elem_bytes, f->val_kind, init_contents, depth, form);
 				} else {
-					emit_const64(fc->m, r_val, 0);
+					int lbl_loop = new_label(fc);
+					int lbl_done = new_label(fc);
+					if (init_el != ABSENT) {
+						int ivk = compile_expr(fc, init_el, r_val, depth);
+						if (f->val_kind != VK_INT)
+							emit_coerce_val(fc->m, r_val, ivk, f->val_kind);
+					} else {
+						emit_const64(fc->m, r_val, 0);
+					}
+					emit_frame_addr(fc->m, REG_SCR0, soff + (int32_t)f->offset);
+					emit_const64(fc->m, REG_SCR1, (uint64_t)f->arr_len);
+					emit_const64(fc->m, REG_SCR2, (uint64_t)f->elem_bytes);
+					emit_const64(fc->m, REG_SCR3, 1);
+					bind_label(fc, lbl_loop);
+					emit_branch(fc, OP_BZ, REG_SCR1, lbl_done);
+					emit_word(fc->m, enc_iab(OP_ST, w, 0, REG_SCR0, r_val));
+					emit_word(fc->m, enc_dab(OP_ADD, W64, REG_SCR0, REG_SCR0, REG_SCR2));
+					emit_word(fc->m, enc_dab(OP_SUB, W64, REG_SCR1, REG_SCR1, REG_SCR3));
+					emit_branch(fc, OP_BR, 0, lbl_loop);
+					bind_label(fc, lbl_done);
 				}
-				emit_frame_addr(fc->m, REG_SCR0, soff + (int32_t)f->offset);
-				emit_const64(fc->m, REG_SCR1, (uint64_t)f->arr_len);
-				emit_const64(fc->m, REG_SCR2, (uint64_t)f->elem_bytes);
-				emit_const64(fc->m, REG_SCR3, 1);
-				bind_label(fc, lbl_loop);
-				emit_branch(fc, OP_BZ, REG_SCR1, lbl_done);
-				emit_word(fc->m, enc_iab(OP_ST, w, 0, REG_SCR0, r_val));
-				emit_word(fc->m, enc_dab(OP_ADD, W64, REG_SCR0, REG_SCR0, REG_SCR2));
-				emit_word(fc->m, enc_dab(OP_SUB, W64, REG_SCR1, REG_SCR1, REG_SCR3));
-				emit_branch(fc, OP_BR, 0, lbl_loop);
-				bind_label(fc, lbl_done);
 			}
 		} else {
 			int vk = compile_expr(fc, expr, r_val, depth);
@@ -2208,6 +2580,48 @@ static void emit_call_common(cbc_fn_ctx *fc, int is_host, int target_idx, int ex
 	emit_mov(fc->m, dst, 0);
 }
 
+static uint64_t data_add_const_array(cbc_mod *m, L val, L form, const char *ctx_name)
+{
+	size_t n = arr_n(val);
+	size_t k;
+	int ebytes = 8;
+	int evk = VK_INT;
+	uint64_t off;
+	if (KIND(val) == K_PVEC) {
+		int pt = PVEC_TYPE(val);
+		if (pt == PV_SINGLE) {
+			ebytes = 4;
+			evk = VK_F32;
+		} else if (pt == PV_DOUBLE) {
+			ebytes = 8;
+			evk = VK_F64;
+		} else {
+			ebytes = (int)pv_size(pt);
+		}
+	}
+	off = data_alloc(m, n * (size_t)ebytes, (size_t)ebytes > 8 ? 8 : (size_t)ebytes);
+	for (k = 0; k < n; k++) {
+		uint64_t ev = encode_const_datum(arr_ref(val, k), evk, form, ctx_name);
+		data_put_le(m, off + k * (uint64_t)ebytes, ev, ebytes);
+	}
+	return off;
+}
+
+static L query_struct_type(cbc_fn_ctx *fc, L expr)
+{
+	while (CONSP(expr) && SYMBOLP(CAR(expr)) && sym_is_cl(CAR(expr), "THE") &&
+	       list_length(CDR(expr)) == 2)
+		expr = nth(2, expr);
+	if (SYMBOLP(expr)) {
+		cbc_local *loc = find_local(fc, expr);
+		if (loc)
+			return loc->struct_type;
+		if ((SYM_FLAGS(expr) & SF_BOUND) && KIND(SYM_VALUE(expr)) == K_STRUCT)
+			return STRUCT_TYPE(SYM_VALUE(expr));
+	}
+	return NIL;
+}
+
 static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 {
 	/* Self-evaluating atoms */
@@ -2223,6 +2637,10 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 		emit_const64(fc->m, dst, iv_lo(INT_IV(form)));
 		return VK_INT;
 	}
+	if (KIND(form) == K_CHR) {
+		emit_const64(fc->m, dst, (uint64_t)(unsigned int)CHR_CODE(form));
+		return VK_INT;
+	}
 	if (KIND(form) == K_FLT) {
 		if (FLT_DBL(form)) {
 			emit_const64(fc->m, dst, f64_to_bits(FLT_V(form)));
@@ -2230,6 +2648,16 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 		}
 		emit_const64(fc->m, dst, (uint64_t)f32_to_bits((float)FLT_V(form)));
 		return VK_F32;
+	}
+	if (STRP(form)) {
+		uint64_t off = data_add_str(fc->m, STR_P(form), STR_N(form));
+		emit_data_addr(fc->m, dst, off);
+		return VK_INT;
+	}
+	if (arrp(form)) {
+		uint64_t off = data_add_const_array(fc->m, form, form, "vector-literal");
+		emit_data_addr(fc->m, dst, off);
+		return VK_INT;
 	}
 	if (SYMBOLP(form)) {
 		cbc_local *loc = find_local(fc, form);
@@ -2241,6 +2669,10 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 			L v = SYM_VALUE(form);
 			if (INTP(v)) {
 				emit_const64(fc->m, dst, iv_lo(INT_IV(v)));
+				return VK_INT;
+			}
+			if (KIND(v) == K_CHR) {
+				emit_const64(fc->m, dst, (uint64_t)(unsigned int)CHR_CODE(v));
 				return VK_INT;
 			}
 			if (KIND(v) == K_FLT) {
@@ -2293,7 +2725,10 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 				int slot_idx = -1, is_set = 0;
 				if ((sym_is_cl(CAR(place), "AREF") || sym_is_cl(CAR(place), "SVREF")) &&
 				    list_length(CDR(place)) == 2)
-					return emit_array_store(fc, nth(1, place), nth(2, place), val, dst, depth, form);
+					return emit_array_store(fc, nth(1, place), nth(2, place), val, dst, depth, form, 0);
+				if ((sym_is_cl(CAR(place), "CHAR") || sym_is_cl(CAR(place), "SCHAR")) &&
+				    list_length(CDR(place)) == 2)
+					return emit_array_store(fc, nth(1, place), nth(2, place), val, dst, depth, form, 1);
 				if (list_length(CDR(place)) == 1 &&
 				    fn_is_struct_accessor(CAR(place), &tsym, &slot_idx, &is_set) && !is_set)
 					return emit_struct_set(fc, nth(1, place), tsym, slot_idx, val, dst, depth, form);
@@ -2530,6 +2965,10 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 			emit_const64(fc->m, dst, iv_lo(INT_IV(q)));
 			return VK_INT;
 		}
+		if (KIND(q) == K_CHR) {
+			emit_const64(fc->m, dst, (uint64_t)(unsigned int)CHR_CODE(q));
+			return VK_INT;
+		}
 		if (KIND(q) == K_FLT) {
 			if (FLT_DBL(q)) {
 				emit_const64(fc->m, dst, f64_to_bits(FLT_V(q)));
@@ -2537,6 +2976,16 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 			}
 			emit_const64(fc->m, dst, (uint64_t)f32_to_bits((float)FLT_V(q)));
 			return VK_F32;
+		}
+		if (STRP(q)) {
+			uint64_t off = data_add_str(fc->m, STR_P(q), STR_N(q));
+			emit_data_addr(fc->m, dst, off);
+			return VK_INT;
+		}
+		if (arrp(q)) {
+			uint64_t off = data_add_const_array(fc->m, q, form, "quoted-vector");
+			emit_data_addr(fc->m, dst, off);
+			return VK_INT;
 		}
 		ctil_error(form, "cbc: unsupported quoted datum");
 		return VK_INT;
@@ -2553,16 +3002,38 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 	if (sym_is_cl(op, "LOCALLY")) {
 		L decls = NIL;
 		L body = parse_body(args, &decls, NULL);
-		return compile_progn(fc, body, dst, depth);
+		int vk;
+		cbc_local *saved = NULL;
+		int nsaved = fc->nlocals;
+		if (decls != NIL && nsaved > 0) {
+			saved = xrealloc(NULL, (size_t)nsaved * sizeof(cbc_local));
+			memcpy(saved, fc->locals, (size_t)nsaved * sizeof(cbc_local));
+			apply_type_decls(fc, decls, 0);
+		}
+		vk = compile_progn(fc, body, dst, depth);
+		if (saved) {
+			memcpy(fc->locals, saved, (size_t)nsaved * sizeof(cbc_local));
+			free(saved);
+		}
+		return vk;
 	}
 
 	if (sym_is_cl(op, "THE")) {
-		int fk, ek;
+		int fk, ek, bits = 0, sgn = 0;
+		L tspec;
 		if (list_length(args) != 2)
 			ctil_error(form, "cbc: malformed THE form");
-		fk = parse_float_type_spec(CAR(args));
+		tspec = CAR(args);
+		fk = parse_float_type_spec(tspec);
 		ek = compile_expr(fc, CAR(CDR(args)), dst, depth);
-		return fk != VK_INT ? fk : ek;
+		if (fk != VK_INT) {
+			if (ek != VK_INT && ek != fk)
+				emit_coerce_val(fc->m, dst, ek, fk);
+			return fk;
+		}
+		if (parse_int_type_spec(tspec, &bits, &sgn))
+			return VK_INT;
+		return ek;
 	}
 
 	if (sym_is_cl(op, "VALUES")) {
@@ -2706,7 +3177,7 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 				L init = (CONSP(spec) && CONSP(CDR(spec))) ? CAR(CDR(spec)) : NIL;
 				int32_t off = frame_alloc(fc, 8, 8);
 				int r_tmp = temp_reg(depth, form);
-				int is_arr = 0, eb = 8, es = 1, evk = VK_INT;
+				int is_arr = 0, eb = 8, es = 1, evk = VK_INT, has_len = 0;
 				size_t alen = 0;
 				L stype = NIL, make_form = NIL;
 
@@ -2715,11 +3186,24 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 				if (CONSP(init) && SYMBOLP(CAR(init)) && sym_is_cl(CAR(init), "MAKE-ARRAY")) {
 					emit_make_array(fc, CDR(init), r_tmp, depth, init, &eb, &es, &alen, &evk);
 					is_arr = 1;
+					has_len = 1;
 				} else if (CONSP(init) && SYMBOLP(CAR(init)) &&
 					   fn_is_struct_ctor(CAR(init), &stype, &make_form)) {
 					emit_make_struct(fc, stype, CAR(init), make_form, CDR(init), r_tmp, depth, init);
 				} else {
+					int aeb = 8, aes = 1, aevk = VK_INT, ahas = 0;
+					size_t aalen = 0;
 					evk = compile_expr(fc, init, r_tmp, depth);
+					if (query_array_info(fc, init, &aeb, &aes, &aalen, &ahas, &aevk)) {
+						is_arr = 1;
+						eb = aeb;
+						es = aes;
+						alen = aalen;
+						has_len = ahas;
+						evk = aevk;
+					} else {
+						stype = query_struct_type(fc, init);
+					}
 				}
 				emit_frame_st(fc->m, r_tmp, off);
 				{
@@ -2730,6 +3214,7 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 						loc->is_array = 1;
 						loc->elem_bytes = eb;
 						loc->elem_signed = es;
+						loc->has_len = has_len;
 						loc->arr_len = alen;
 					}
 				}
@@ -2744,7 +3229,7 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 				L init = (CONSP(spec) && CONSP(CDR(spec))) ? CAR(CDR(spec)) : NIL;
 				int32_t off = frame_alloc(fc, 8, 8);
 				int r_tmp = temp_reg(depth, form);
-				int is_arr = 0, eb = 8, es = 1, evk = VK_INT;
+				int is_arr = 0, eb = 8, es = 1, evk = VK_INT, has_len = 0;
 				size_t alen = 0;
 				L stype = NIL, make_form = NIL;
 
@@ -2755,11 +3240,24 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 				if (CONSP(init) && SYMBOLP(CAR(init)) && sym_is_cl(CAR(init), "MAKE-ARRAY")) {
 					emit_make_array(fc, CDR(init), r_tmp, depth, init, &eb, &es, &alen, &evk);
 					is_arr = 1;
+					has_len = 1;
 				} else if (CONSP(init) && SYMBOLP(CAR(init)) &&
 					   fn_is_struct_ctor(CAR(init), &stype, &make_form)) {
 					emit_make_struct(fc, stype, CAR(init), make_form, CDR(init), r_tmp, depth, init);
 				} else {
+					int aeb = 8, aes = 1, aevk = VK_INT, ahas = 0;
+					size_t aalen = 0;
 					evk = compile_expr(fc, init, r_tmp, depth);
+					if (query_array_info(fc, init, &aeb, &aes, &aalen, &ahas, &aevk)) {
+						is_arr = 1;
+						eb = aeb;
+						es = aes;
+						alen = aalen;
+						has_len = ahas;
+						evk = aevk;
+					} else {
+						stype = query_struct_type(fc, init);
+					}
 				}
 				emit_frame_st(fc->m, r_tmp, off);
 				pending[idx].sym = var;
@@ -2768,6 +3266,7 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 				pending[idx].val_kind = evk;
 				pending[idx].elem_bytes = eb;
 				pending[idx].elem_signed = es;
+				pending[idx].has_len = has_len;
 				pending[idx].arr_len = alen;
 				pending[idx].struct_type = stype;
 			}
@@ -2777,6 +3276,7 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 				loc->val_kind = pending[idx].val_kind;
 				loc->elem_bytes = pending[idx].elem_bytes;
 				loc->elem_signed = pending[idx].elem_signed;
+				loc->has_len = pending[idx].has_len;
 				loc->arr_len = pending[idx].arr_len;
 				loc->struct_type = pending[idx].struct_type;
 			}
@@ -3352,20 +3852,33 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 		return VK_INT;
 	}
 
+	if (sym_is_cl(op, "CHAR-CODE") || sym_is_cl(op, "CODE-CHAR")) {
+		if (list_length(args) != 1)
+			ctil_error(form, "cbc: %s requires 1 argument", SYM_NAME(op));
+		compile_expr(fc, CAR(args), dst, depth);
+		return VK_INT;
+	}
+
+	if (sym_is_cl(op, "CHAR") || sym_is_cl(op, "SCHAR")) {
+		if (list_length(args) != 2)
+			ctil_error(form, "cbc: %s requires 2 arguments", SYM_NAME(op));
+		return emit_array_load(fc, CAR(args), CAR(CDR(args)), dst, depth, form, 1);
+	}
+
 	if (sym_is_cl(op, "AREF") || sym_is_cl(op, "SVREF") || sym_is_cl(op, "%AREF")) {
 		if (list_length(args) != 2)
 			ctil_error(form, "cbc: 1D %s requires 2 arguments", SYM_NAME(op));
-		return emit_array_load(fc, CAR(args), CAR(CDR(args)), dst, depth, form);
+		return emit_array_load(fc, CAR(args), CAR(CDR(args)), dst, depth, form, 0);
 	}
 
 	if (sym_is_cl(op, "%SET-AREF") || sym_is_cl(op, "%SET-SVREF")) {
 		if (list_length(args) != 3)
 			ctil_error(form, "cbc: %s requires 3 arguments", SYM_NAME(op));
-		return emit_array_store(fc, nth(0, args), nth(1, args), nth(2, args), dst, depth, form);
+		return emit_array_store(fc, nth(0, args), nth(1, args), nth(2, args), dst, depth, form, 0);
 	}
 
 	if (sym_is_cl(op, "FUNCALL")) {
-		/* Handle (funcall #'(setf aref/struct-acc) val ...) from SETF expansion */
+		/* Handle (funcall #'(setf aref/svref/char/schar/struct-acc) val ...) from SETF expansion */
 		L target = CAR(args);
 		if (CONSP(target) && CAR(target) == S_FUNCTION && CONSP(CDR(target))) {
 			L fnref = CAR(CDR(target));
@@ -3376,7 +3889,14 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 					L val = nth(1, args);
 					L arr = nth(2, args);
 					L idx = nth(3, args);
-					return emit_array_store(fc, arr, idx, val, dst, depth, form);
+					return emit_array_store(fc, arr, idx, val, dst, depth, form, 0);
+				}
+				if ((sym_is_cl(acc, "CHAR") || sym_is_cl(acc, "SCHAR")) &&
+				    list_length(CDR(args)) == 3) {
+					L val = nth(1, args);
+					L arr = nth(2, args);
+					L idx = nth(3, args);
+					return emit_array_store(fc, arr, idx, val, dst, depth, form, 1);
 				}
 				{
 					L tsym = NIL;
@@ -3395,13 +3915,13 @@ static int compile_expr(cbc_fn_ctx *fc, L form, int dst, int depth)
 	}
 
 	if (sym_is_cl(op, "LENGTH")) {
-		int eb = 8, es = 1, evk = VK_INT;
+		int eb = 8, es = 1, evk = VK_INT, has_len = 0;
 		size_t alen = 0;
 		if (list_length(args) != 1)
 			ctil_error(form, "cbc: LENGTH requires 1 argument");
-		query_array_info(fc, CAR(args), &eb, &es, &alen, &evk);
-		if (alen == 0)
-			ctil_error(form, "cbc: LENGTH requires an array with statically known size");
+		query_array_info(fc, CAR(args), &eb, &es, &alen, &has_len, &evk);
+		if (!has_len)
+			ctil_error(form, "cbc: LENGTH requires an array or string with statically known size");
 		emit_const64(fc->m, dst, (uint64_t)alen);
 		return VK_INT;
 	}
@@ -3570,6 +4090,7 @@ void lower_program_cbc(FILE *out, const char *resolutes, int native_mode)
 	uint64_t pad_words = 0, data_words = 0, total_words = 0;
 	uint64_t entry_addr = 0;
 	uint64_t flags = native_mode ? 3ULL : 0ULL;
+	uint64_t img_base = native_mode ? 0x10000000ULL : CBC_BASE;
 
 	(void)resolutes;
 	memset(&m, 0, sizeof m);
@@ -3603,11 +4124,11 @@ void lower_program_cbc(FILE *out, const char *resolutes, int native_mode)
 
 	/* Compute data_base (page-aligned in native_mode, contiguous otherwise) */
 	if (native_mode) {
-		uint64_t code_end = CBC_BASE + (uint64_t)m.ncode * 8ULL;
+		uint64_t code_end = img_base + (uint64_t)m.ncode * 8ULL;
 		data_base = (code_end + 4095ULL) & ~4095ULL;
 		pad_words = (data_base - code_end) / 8ULL;
 	} else {
-		data_base = CBC_BASE + (uint64_t)m.ncode * 8ULL;
+		data_base = img_base + (uint64_t)m.ncode * 8ULL;
 		pad_words = 0;
 	}
 
@@ -3658,9 +4179,9 @@ void lower_program_cbc(FILE *out, const char *resolutes, int native_mode)
 
 	/* Build symbol table */
 	if (has_stub)
-		add_sym(&m, CBC_BASE, 1, "__xcc_start", "i:");
+		add_sym(&m, img_base, 1, "__xcc_start", "i:");
 	for (fi = 0; fi < m.nfns; fi++) {
-		uint64_t faddr = CBC_BASE + (uint64_t)m.fns[fi].word_idx * 8ULL;
+		uint64_t faddr = img_base + (uint64_t)m.fns[fi].word_idx * 8ULL;
 		char sigbuf[16];
 		int a;
 		sigbuf[0] = 'i';
@@ -3679,9 +4200,9 @@ void lower_program_cbc(FILE *out, const char *resolutes, int native_mode)
 
 	/* Entry address */
 	if (has_stub)
-		entry_addr = CBC_BASE;
+		entry_addr = img_base;
 	else if (main_idx >= 0 && !native_mode)
-		entry_addr = CBC_BASE + (uint64_t)m.fns[main_idx].word_idx * 8ULL;
+		entry_addr = img_base + (uint64_t)m.fns[main_idx].word_idx * 8ULL;
 	else
 		entry_addr = 0;
 
@@ -3696,7 +4217,7 @@ void lower_program_cbc(FILE *out, const char *resolutes, int native_mode)
 
 		/* 14-word CBCEXE04 header */
 		write_le64(out, CBC_MAGIC);            /* 0: magic */
-		write_le64(out, CBC_BASE);             /* 1: base */
+		write_le64(out, img_base);             /* 1: base */
 		write_le64(out, entry_addr);           /* 2: entry */
 		write_le64(out, total_words);          /* 3: img_nword */
 		write_le64(out, flags);                /* 4: flags */
