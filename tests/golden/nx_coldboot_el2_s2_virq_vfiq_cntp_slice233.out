@@ -1,0 +1,9 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke CCPLEX Core 0, and halted
+ok All 4 AArch64 ELs visited (EL3=12, EL2=8, EL1=4, EL0=0)
+ok HCR_EL2.IMO physical IRQs (CNTP PPI 30 & CNTHP PPI 26) trapped to VBAR_EL2+0x480
+ok EL2 vIRQ (HCR_EL2.VI) & vFIQ (HCR_EL2.FMO/VF) delivered into Stage-2 EL1h and cleared via HVC
+ok PMC_SCRATCH4 completion marker, zero unexpected faults, and no unmapped SoC
+nx_coldboot_el2_s2_virq_vfiq_cntp_slice233: all passed
+[exit 0]
