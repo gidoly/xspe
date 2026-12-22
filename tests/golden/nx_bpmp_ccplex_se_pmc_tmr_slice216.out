@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok BPMP and CCPLEX executed live code and BPMP halted
+ok BPMP SE AES-128-ECB keyslot 5 sticky lock #x7C and OP_DONE
+ok SE hardware ciphertext matches AArch64 AESE/AESMC/EOR and FIPS-197 Appendix B
+ok PMC_SCRATCH0..4 and IRAM mailbox handoff verified
+ok TMRUS monotonic advance (t0 <= t1 <= t2) and TMR3 -> LIC1 -> GICD_ISPENDR2 IRQ
+ok no unmapped SoC accesses
+nx_bpmp_ccplex_se_pmc_tmr_slice216: all passed
+[exit 0]
