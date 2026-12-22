@@ -1,0 +1,7 @@
+ddr: init-pre 00000001 phy-pre 00000001 init-post 000000A1 phy-post 00000055 prot 00001234
+clks-rst: rst-pre FFFFFFFF rst-post FFFFFFBF clk 00000043 pll-ai 12345678 pll-ext 0000BEEF
+seeprom-gx: w3 0000CAFE color 2080E0FF efb FF2080E0
+dual-ipc: halted-pre 1 r1 A5A50221 done1 1 verify 600D0221
+mmu-irqs: va 20004000 sctlr-m 1 sctlr-v 1 faults-mmu 0 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]

@@ -1,0 +1,7 @@
+sdhc1-ohci1: caps 010032B2 resp0 000001AA intsts 00000001 rev 00000010 rhda 00000002 ctrl 00000080
+aes-cbc: chain-ok 1 dec-ok 1
+gx-xfb: color 2080E0FF efb FF2080E0 xfb 6FB86F4F vi-fb 00020000
+dual-ipc: halted-pre 1 r1 A5A50222 done1 1 verify 600D0222
+mmu-irqs: va 20004000 sctlr-m 1 sctlr-v 1 faults-mmu 0 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
