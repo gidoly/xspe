@@ -385,7 +385,7 @@
                  (and (= op1 4) (or (= crm 3) (= crm 7)) (member-of op2 0 1 4 5 6))
                  (and (= op1 6) (or (= crm 3) (= crm 7)) (member-of op2 0 1 5))))
         (sys-el (case op1 (0 1) (4 2) (t 3)))
-        (a64-tlb-flush cpu))
+        (a64-tlbi cpu op1 crm op2 (xreg rt 64)))
        ;; AT (CRn 7, CRm 8): op1 0 S1E1R/W, S1E0R/W; 4 S1E2R/W, S12E1R/W, S12E0R/W; 6 S1E3R/W
        ((and (= crn 7) (= crm 8) (or (and (= op1 0) (< op2 4)) (and (= op1 4) (/= op2 2) (/= op2 3))
                                     (and (= op1 6) (< op2 2))))

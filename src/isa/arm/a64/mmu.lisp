@@ -154,9 +154,74 @@
 (defconstant +fsc-align+ #x21)
 
 (defun a64-tlb-flush (cpu)
-  "the TLB empty (every TLBI; a write of the translation's registers)"
+  "the TLB empty (a write of the translation's registers; reset)"
   (declare (type a64 cpu))
   (dotimes (i 64) (setf (aref (a64-tlb-va cpu) i) 0))
+  nil)
+
+(declaim (notinline a64-tlbi-broadcast))
+(defun a64-tlbi-broadcast (cpu op1 crm op2 xt ns)
+  "TLBI *IS broadcast to sibling cores: nothing with one core; a machine with
+   more defines it again to call A64-TLBI-LOCAL on every other core."
+  (declare (type a64 cpu) (type (unsigned-byte 3) op1 op2) (type (unsigned-byte 4) crm)
+           (type (unsigned-byte 64) xt) (type (unsigned-byte 1) ns)
+           (ignore cpu op1 crm op2 xt ns))
+  nil)
+
+(defun a64-tlbi-local (cpu op1 crm op2 xt ns)
+  "Invalidate matching entries in CPU's 64-entry TLB for TLBI (op1, crm, op2, Xt, ns).
+   UNVERIFIED silicon detail: ARMv8.0-A selective VA/ASID/regime/NS matching."
+  (declare (type a64 cpu) (type (unsigned-byte 3) op1 op2) (type (unsigned-byte 4) crm)
+           (type (unsigned-byte 64) xt) (type (unsigned-byte 1) ns))
+  (let* ((va-bits (logand xt #xFFFFFFFFFFF))
+         (asid-mask (if (= (bit-at (sreg tcr-el1) 36) 1) #xFFFF #xFF))
+         (asid (logand (bit-field xt 48 16) asid-mask))
+         (va-tbl (a64-tlb-va cpu))
+         (ctx-tbl (a64-tlb-ctx cpu)))
+    (dotimes (i 64)
+      (let ((va-tag (aref va-tbl i)))
+        (when (/= va-tag 0)
+          (let* ((ctx (aref ctx-tbl i))
+                 (er (logand ctx 3))
+                 (ens (bit-at ctx 2))
+                 (eng (bit-at ctx 3))
+                 (easid (logand (bit-field ctx 16 16) asid-mask))
+                 (eva-bits (logand (ash va-tag -1) #xFFFFFFFFFFF))
+                 (hit 0))
+            (case op1
+              (0
+               (when (and (= er 1) (= ens ns))
+                 (case op2
+                   (0 (setq hit 1))
+                   ((1 5) (when (and (= eva-bits va-bits) (or (= eng 0) (= easid asid)))
+                            (setq hit 1)))
+                   (2 (when (and (= eng 1) (= easid asid)) (setq hit 1)))
+                   ((3 7) (when (= eva-bits va-bits) (setq hit 1))))))
+              (4
+               (if (or (= crm 0) (= crm 4))
+                   (when (and (= er 1) (= ens 1)) (setq hit 1))
+                   (case op2
+                     (0 (when (and (= er 2) (= ens 1)) (setq hit 1)))
+                     ((1 5) (when (and (= er 2) (= ens 1) (= eva-bits va-bits))
+                              (setq hit 1)))
+                     ((4 6) (when (and (= er 1) (= ens 1)) (setq hit 1))))))
+              (6
+               (when (and (= er 3) (= ens 0))
+                 (case op2
+                   (0 (setq hit 1))
+                   ((1 5) (when (= eva-bits va-bits) (setq hit 1)))))))
+            (when (= hit 1)
+              (setf (aref va-tbl i) 0)))))))
+  nil)
+
+(defun a64-tlbi (cpu op1 crm op2 xt)
+  "Execute TLBI (op1, crm, op2, Xt) on CPU; broadcast to sibling cores for IS forms (CRm 3 or 0)."
+  (declare (type a64 cpu) (type (unsigned-byte 3) op1 op2) (type (unsigned-byte 4) crm)
+           (type (unsigned-byte 64) xt))
+  (let ((ns (if (= op1 6) 0 (if (= op1 4) 1 (scr-ns)))))
+    (a64-tlbi-local cpu op1 crm op2 xt ns)
+    (when (or (= crm 3) (= crm 0))
+      (a64-tlbi-broadcast cpu op1 crm op2 xt ns)))
   nil)
 
 ;; the PA size of TCR's IPS or PS field F, at most the A57's 44 bits

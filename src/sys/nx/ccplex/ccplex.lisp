@@ -149,6 +149,17 @@
   (dotimes (n +ccplex-cores+) (setf (a64-event (aref *ccplex* n)) 1))
   nil)
 
+(defun a64-tlbi-broadcast (cpu op1 crm op2 xt ns)
+  "TLBI *IS: apply selective TLB invalidation to every other core in the CCPLEX."
+  (declare (type a64 cpu) (type (unsigned-byte 3) op1 op2) (type (unsigned-byte 4) crm)
+           (type (unsigned-byte 64) xt) (type (unsigned-byte 1) ns))
+  (let ((me (a64-mpidr cpu)))
+    (dotimes (n +ccplex-cores+)
+      (let ((c (aref *ccplex* n)))
+        (unless (= (a64-mpidr c) me)
+          (a64-tlbi-local c op1 crm op2 xt ns)))))
+  nil)
+
 ;;; ---- reset and the step ----------------------------------------------------------------------------
 
 (defun ccplex-reset ()

@@ -1,0 +1,11 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010100
+nx ccplex: core 1 starts at EL3 at 007C010100
+ok phase 1 Core 1 warmed TLB for VA_A/B/C (nG=1) and VA_G (nG=0)
+ok phase 2 TLBI VAE1IS(VA_A) + SGI 6 updates VA_A, keeps VA_B/C/G cached
+ok phase 3 TLBI ASIDE1IS(ASID=1) + SGI 6 updates VA_B/C, keeps global VA_G
+ok phase 4 TLBI VAAE1IS(VA_G) + SGI 6 updates global VA_G
+ok SGI 6 shootdown acks, zero faults, done, unmapped == 0
+nx_ccplex_tlbi_shootdown_cache: all passed
+[exit 0]
