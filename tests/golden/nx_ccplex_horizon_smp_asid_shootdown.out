@@ -1,0 +1,11 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010400
+nx ccplex: core 1 starts at EL3 at 007C010400
+ok both cores warmed TLBs and passed shared RAM barrier
+ok TLBI VAE1IS broadcast updated #x00401000 on Core 1 and kept #x00402000
+ok TLBI ASIDE1IS broadcast updated #x00402000 on Core 1
+ok both cores completed with zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_smp_asid_shootdown: all passed
+[exit 0]
