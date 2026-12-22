@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL3 set HCR_EL2.RW=1 and SCR_EL3.RW=1|NS=1 and dropped to NS EL1h
+ok EL1h enabled 3-level 4 KiB MMU and dropped to EL0t
+ok EL0 remapped VA read/write and SVC #0x12 kernel service succeeded
+ok EL0 read/write permission faults trapped with EC=0x24 DFSC=0x0F FAR=0x13000
+ok EL0 SVC #0x07 completed cleanly with zero pending exceptions
+ok no unmapped SoC accesses
+nx_ccplex_horizon_mmu_el0_svc: all passed
+[exit 0]
