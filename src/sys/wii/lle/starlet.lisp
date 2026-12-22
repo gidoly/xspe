@@ -282,8 +282,8 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
 Pure W1C IRQ/GPIO flag regs (#x030/#x038/#x0D0/#x0F0) pass SHIFTED directly.
 IPC control regs (#x004/#x00C) preserve R/W enable bits (#x30) outside MASK while
 masking out W1C/W1S doorbell bits (#x0F) so sibling writes do not clear X1/X2 or re-fire Y1/Y2.
-HW_OTP_CMD (#x1EC) masks out bit 31 from the RMW base so sibling writes do not spuriously
-re-latch OTP data.
+HW_OTP_CMD (#x1EC) and NAND/AES/SHA control regs (#x10000/#x20000/#x30000) mask out bit 31
+from the RMW base so sibling writes do not spuriously re-latch OTP data or re-trigger EXEC.
 UNVERIFIED against live Hollywood subword bus behavior."
   (declare (type u32 aligned mask shifted))
   (let ((off (logand aligned #xFFFFF)))
@@ -297,7 +297,7 @@ UNVERIFIED against live Hollywood subword bus behavior."
          (starlet-mmio-write32 aligned
                                (logior (logand (logandc2 cur mask) #x30)
                                        shifted))))
-      ((= off #x1EC)
+      ((or (= off #x1EC) (= off #x10000) (= off #x20000) (= off #x30000))
        (let ((cur (starlet-mmio-read32 aligned)))
          (declare (type u32 cur))
          (starlet-mmio-write32 aligned
