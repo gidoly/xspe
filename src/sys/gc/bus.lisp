@@ -149,7 +149,7 @@
 
 (defmacro io32-p (pa)
   `(let ((b (logand ,pa #xFFFFF000)))
-     (or (= b #x0C003000) (= b #x0C006000) (and (= +gc-wii+ 1) (= b #x0D006000)))))
+     (or (= b #x0C003000) (= b #x0C006000))))
 (defmacro io16-p (pa)
   `(let ((b (logand ,pa #xFFFFF000)))
      (or (= b #x0C000000) (= b #x0C001000) (= b #x0C002000) (= b #x0C004000) (= b #x0C005000))))
@@ -157,6 +157,7 @@
   `(and (= +gc-wii+ 1)
         (let ((b (logand ,pa #xFFFFF000)))
           (or (= b #x0D000000) (= b #x0D800000)
+              (= b #x0D006000) (= b #x0D806000)
               (= b #x0D010000) (= b #x0D810000)
               (= b #x0D020000) (= b #x0D820000)
               (= b #x0D030000) (= b #x0D830000)
