@@ -74,13 +74,17 @@
   (emit-se-write #x31C (logior (ash slot 4) word))
   (emit-se-read rd #x320))
 
+(defvar *ccplex-powered* nil)
+
 (defun emit-run-a64 ()
   (emit #x14000000) ; b .
-  (power-on-parts '(0 15 14))
-  (w32 (+ +flow+ #x040) 1)     ; FLOW_CTLR_RAM_REPAIR
-  (w32 (+ +sb+ #x230) +tzram+) ; SB_AA64_RESET_LOW
-  (w32 (+ +sb+ #x234) 0)       ; SB_AA64_RESET_HIGH
-  (w32 (+ +car+ #x454) (logior 1 (ash 1 16) (ash 1 29)))
+  (unless *ccplex-powered*
+    (power-on-parts '(0 15 14))
+    (w32 (+ +flow+ #x040) 1)     ; FLOW_CTLR_RAM_REPAIR
+    (w32 (+ +sb+ #x230) +tzram+) ; SB_AA64_RESET_LOW
+    (w32 (+ +sb+ #x234) 0)       ; SB_AA64_RESET_HIGH
+    (w32 (+ +car+ #x454) (logior 1 (ash 1 16) (ash 1 29)))
+    (setq *ccplex-powered* t))
   (dotimes (i (+ *emit-n* 2)) (ccplex-step)))
 
 (defun power-on-parts (parts)
@@ -89,7 +93,7 @@
 (defun reset-for-a64 ()
   (soc-reset)
   (ccplex-reset)
-  (setq *soc-cpu* 0 *soc-ns* 0))
+  (setq *soc-cpu* 0 *soc-ns* 0 *ccplex-powered* nil))
 
 (defun test-ccplex-se-ecb-and-irq ()
   (reset-for-a64)
