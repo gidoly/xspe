@@ -1735,10 +1735,20 @@
            (let* ((ch8 (logand ch 7))
                   (old (aref *ndma-ch* (+ (* ch 7) reg)))
                   (lmask (wrap 32 (ash mask shift)))
-                  (eff (if (= reg 6) (logand lmask #xFF0FFC00) lmask))
+                  ;; ARM9 NDMA per-channel writable masks: SAD/DAD word-aligned (#xFFFFFFFC),
+                  ;; TCNT 28-bit (#x0FFFFFFF), WCNT 24-bit (#x00FFFFFF), BCNT 18-bit (#x0003FFFF), CNT (#xFF0FFC00).
+                  (wbits (case reg
+                           (0 #xFFFFFFFC)
+                           (1 #xFFFFFFFC)
+                           (2 #x0FFFFFFF)
+                           (3 #x00FFFFFF)
+                           (4 #x0003FFFF)
+                           (6 #xFF0FFC00)
+                           (t #xFFFFFFFF)))
+                  (eff (logand lmask wbits))
                   (nv (logior (logandc2 old eff)
                               (logand (wrap 32 (ash (logand val mask) shift)) eff))))
-             (declare (type u8 ch8) (type u32 old lmask eff nv))
+             (declare (type u8 ch8) (type u32 old lmask wbits eff nv))
              (setf (aref *ndma-ch* (+ (* ch 7) reg)) nv)
              (cond
                ((and (= reg 6) (not (logbitp 31 old)) (logbitp 31 nv))
@@ -2489,6 +2499,10 @@
           (setf (aref *lle-y2r-u-fifo* i) (aref *lle-y2r-u-fifo* (+ i n))))
         (dotimes (i rem-v)
           (setf (aref *lle-y2r-v-fifo* i) (aref *lle-y2r-v-fifo* (+ i n))))
+        (dotimes (i n)
+          (setf (aref *lle-y2r-y-fifo* (+ rem-y i)) 0
+                (aref *lle-y2r-u-fifo* (+ rem-u i)) 0
+                (aref *lle-y2r-v-fifo* (+ rem-v i)) 0))
         (setq *lle-y2r-y-cnt* rem-y
               *lle-y2r-u-cnt* rem-u
               *lle-y2r-v-cnt* rem-v))))
@@ -2567,12 +2581,17 @@
       ((= reg #x04)
        (setq *lle-y2r-dim* (logior (logandc2 *lle-y2r-dim* lmask) wval)))
       ((= reg #x08)
-       (setq *lle-y2r-alpha* (logior (logandc2 *lle-y2r-alpha* lmask) wval)))
+       (let ((cmask (logand lmask #x000000FF)))
+         (declare (type u32 cmask))
+         (setq *lle-y2r-alpha* (logior (logandc2 *lle-y2r-alpha* cmask)
+                                       (logand wval cmask)))))
       ((and (>= reg #x10) (< reg #x30))
-       (let ((idx (ash (- reg #x10) -2)))
-         (declare (type u32 idx))
+       (let ((idx (ash (- reg #x10) -2))
+             (cmask (logand lmask #x0000FFFF)))
+         (declare (type u32 idx cmask))
          (setf (aref *lle-y2r-coeff* idx)
-               (logior (logandc2 (aref *lle-y2r-coeff* idx) lmask) wval))))
+               (logior (logandc2 (aref *lle-y2r-coeff* idx) cmask)
+                       (logand wval cmask)))))
       ((= reg #x30)
        (when (and (/= (logand lmask #xFF) 0) (< *lle-y2r-y-cnt* 64))
          (setf (aref *lle-y2r-y-fifo* *lle-y2r-y-cnt*) (logand wval #xFF))
