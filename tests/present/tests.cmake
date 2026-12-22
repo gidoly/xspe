@@ -888,6 +888,22 @@ if(WIN32)
             -DACCEPT=${XSPE_ACCEPT} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_dx12_gpu
             ${xspe_lowcmp_cache} -P ${present_t}/dx12gpu.cmake)
     set_tests_properties(present_dx12_gpu PROPERTIES LABELS golden RUN_SERIAL TRUE)
+    add_executable(present_dx12_cmd_root_guard
+        ${present_t}/dx12_cmd_root_guard.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32/win32.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/dx12/dx12.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/dx12/present.c)
+    target_compile_definitions(present_dx12_cmd_root_guard PRIVATE
+        CTIL_PREFIX=${XSPE_PREFIX} "CTIL_ENV_PREFIX=\"${XSPE_ENV_PREFIX}_\"")
+    target_include_directories(present_dx12_cmd_root_guard PRIVATE
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/dx12)
+    target_compile_options(present_dx12_cmd_root_guard PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    target_link_libraries(present_dx12_cmd_root_guard PRIVATE d3d12 dxgi dxguid)
+    add_test(NAME present_dx12_cmd_root_guard COMMAND present_dx12_cmd_root_guard --dx12-debug 1)
+    set_tests_properties(present_dx12_cmd_root_guard PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
 endif()
 # shared grv -> DXIL presenter shader bridge (src/present/dx12grv.lisp)
 set(present_dx12_grv_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL}

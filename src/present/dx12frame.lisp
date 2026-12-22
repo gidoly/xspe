@@ -438,9 +438,9 @@
 
 (defun present-frame-end (p image)
   (declare (type present p) (type u32 image))
-  (present-cmd-lock)
   (let ((rc (maybe-prof-phase 2 (maybe-prof-finish-rc 1 (host-dx12p-frame-end image)))))
     (declare (type s32 rc))
+    (present-cmd-lock)
     (setf (pr-frames p) (wrap 32 (+ (pr-frames p) 1)))
     (present-end-cmd p)
     (present-cmd-unlock)
@@ -460,8 +460,12 @@
 (defun present-read-rect-enqueue (p img x y w h offset texel-bytes aspect)
   "record a copy of rectangle (X, Y, W, H) of IMG into the writeback buffer at OFFSET without flushing -> 0 or -1"
   (declare (type present p) (type u32 img x y w h offset texel-bytes aspect))
+  (present-cmd-lock)
   (present-frame p)
-  (host-dx12p-read-image-rect img x y w h offset texel-bytes aspect))
+  (let ((rc (host-dx12p-read-image-rect img x y w h offset texel-bytes aspect)))
+    (declare (type s32 rc))
+    (present-cmd-unlock)
+    rc))
 
 (defun present-read-flush-wait (p)
   "flush queued writeback copies and wait for completion"
@@ -605,6 +609,7 @@
       (declare (type (signed-byte 32) x y) (type u32 w h))
       (when (or (= w 0) (= h 0) (= aspects 0))
         (return-from present-clear 0))
+      (present-cmd-lock)
       (present-frame p)
       (when (and (/= (logand aspects 1) 0) (/= cmask 0) (< att (min 8 (gfx-ref g color-target count))))
         (setq cimg (present-target-of p (gfx-ref g attachment att address) pw ph (gfx-ref g color-target att format) 0
@@ -619,7 +624,8 @@
                               cmask x y w h))
       (unless (= dimg 0)
         (present-clear-images 0 dimg 0.0 0.0 0.0 0.0 (gfx-ref g clear depth) (gfx-ref g clear stencil) x y w h
-                              (logand aspects dmask))))
+                              (logand aspects dmask)))
+      (present-cmd-unlock))
     cimg))
 
 (declaim (type u32 *dx12-refused-fmt-logged*))
@@ -1516,15 +1522,18 @@
     (declare (type u8 wmask))
     (when (or (= color-img 0) (= wmask 0) (= w 0) (= h 0))
       (return-from present-clear-masked 0))
+    (present-cmd-lock)
     (let* ((p *present*)
            (cmd (if (/= (pr-cmd p) 0) (pr-cmd p) (present-frame p))))
-      (present-dx12-clear-color p cmd (pr-arena p) color-img r g b a wmask x y w h)))
+      (present-dx12-clear-color p cmd (pr-arena p) color-img r g b a wmask x y w h))
+    (present-cmd-unlock))
   0)
 
 (defun present-clear-images (color-img depth-img r g b a depth stencil x y w h aspects)
   "Clear COLOR-IMG (RTV) and/or DEPTH-IMG (DSV) on the active DX12 command list."
   (declare (type u32 color-img depth-img stencil x y w h aspects)
            (type single-float r g b a depth))
+  (present-cmd-lock)
   (let* ((p *present*)
          (cmd (if (/= (pr-cmd p) 0) (pr-cmd p) (present-frame p)))
          (ar (pr-arena p)))
@@ -1534,6 +1543,7 @@
       (host-dx12p-image-use depth-img 0)
       (dx12-emit-clear-dsv ar cmd (host-dx12p-image-view depth-img) aspects depth stencil x y w h)
       (dx12a-reset ar))
+    (present-cmd-unlock)
     0))
 
 (defun present-emit-render-targets-if-dirty (p ar cmd g)
