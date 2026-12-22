@@ -29,7 +29,7 @@ set(XSPE_MIPS_BUS ON)
 # USB host controller (src/dev/usb/ohci, on the baseline device src/dev/dev)
 set(XSPE_MACHINE_BASE dev/timer/rcnt dev/audio/spu dev/audio/spu2 dev/dev dev/usb/ohci)
 # the binary only: the picture shown through the presenter, the entry
-set(XSPE_MACHINE_GPUS vk mtl)
+set(XSPE_MACHINE_GPUS sw vk mtl)
 if(XSPE_GPU_HAS_RASTER)
     set(xspe_ps2_show ${CMAKE_CURRENT_LIST_DIR}/show.lisp)
 else()

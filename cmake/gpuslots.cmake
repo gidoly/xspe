@@ -456,9 +456,9 @@ if(xspe_nslots GREATER 1)
         message(STATUS "GPU slot ${i}: ${host} ${model} ${dev}, cost model ${sym} (${why})")
         math(EXPR i "${i} + 1")
     endforeach()
+    # Raw and API presenter units may coexist in one build (#3592 step 5: each unit lives in its own package).
     if(NOT xspe_raws EQUAL 0 AND NOT xspe_raws EQUAL xspe_gpus)
-        message(FATAL_ERROR "XSPE_GPUS: ${xspe_raws} of the ${xspe_gpus} GPU slots are raw hosts: a build's GPUs are all "
-            "raw or all not (CLAUDE.md, \"A build has one GPU host: a raw GPU or Vulkan, never the two\"); sw goes with either")
+        message(STATUS "GPU slots: mixed raw (${xspe_raws}) and API hosts across ${xspe_gpus} GPU slots")
     endif()
     if(xspe_present STREQUAL "")
         set(xspe_present sw)

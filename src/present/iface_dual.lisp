@@ -26,8 +26,11 @@
 (in-package :present)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(+present-unit-sw+ +present-unit-vk+ *present-units*)))
+  (export '(+put-span-words+ +present-unit-sw+ +present-unit-vk+ *present-units*
+            present-select-unit present-select-unit-name present-active-unit-name
+            present-open-selected present-finish-frame)))
 
+(defconstant +put-span-words+ 262144 "maximum u32 span words copied in one call (matching hosts.lisp)")
 (defconstant +present-unit-sw+ 0 "unit index for the software presenter (:present-sw)")
 (defconstant +present-unit-vk+ 1 "unit index for the Vulkan presenter (:present-vk)")
 (defparameter *present-units* '(:present-sw :present-vk)
@@ -35,3 +38,46 @@
 
 ;;; Bind all :open, :picture, and :raster interface operations to CASE dispatch over (present-sw present-vk)
 (define-present-dispatch (present-sw present-vk))
+
+;;; ---- startup unit selection (#3592 step 5: only the chosen unit opens a window) ------------------
+
+(defun present-select-unit (unit)
+  "Select the active presenter unit index (0 = :present-sw, 1 = :present-vk) before opening -> 0 or -1."
+  (declare (type u8 unit))
+  (cond ((or (= unit +present-unit-sw+) (= unit +present-unit-vk+))
+         (setq *present-unit* unit)
+         0)
+        (t
+         (present-refuse unit "present-select-unit")
+         -1)))
+
+(defun present-select-unit-name (name)
+  "Select the active presenter unit by name (\"sw\" / :sw / :present-sw or \"vk\" / :vk / :present-vk) -> 0 or -1."
+  (let ((s (string-downcase (string name))))
+    (cond ((or (string= s "sw") (string= s "present-sw"))
+           (present-select-unit +present-unit-sw+))
+          ((or (string= s "vk") (string= s "vulkan") (string= s "present-vk"))
+           (present-select-unit +present-unit-vk+))
+          (t
+           (present-refuse *present-unit* "present-select-unit-name")
+           -1))))
+
+(defun present-active-unit-name ()
+  "Return the package keyword of the currently selected presenter unit (:present-sw or :present-vk)."
+  (case *present-unit*
+    (0 :present-sw)
+    (1 :present-vk)
+    (otherwise :unknown)))
+
+(defun present-open-selected (width height mode)
+  "Open only the currently selected presenter unit (never opening any other unit's window) -> 0 or negative."
+  (declare (type u32 width height mode))
+  (present-open width height mode))
+
+(defun present-finish-frame (image)
+  "End the active frame on the currently selected presenter unit with IMAGE."
+  (declare (type u32 image))
+  (case *present-unit*
+    (0 (present-sw:present-frame-end present-sw:*present* image))
+    (1 (present-vk:present-frame-end present-vk:*present* image))
+    (otherwise (present-refuse *present-unit* "present-finish-frame") nil)))

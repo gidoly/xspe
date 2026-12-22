@@ -14,14 +14,15 @@
 
 (in-package :sys.ps2.main)
 
-(declaim (type u64 *opt-hashes* *opt-cards* *opt-osd-video* *opt-console-region* *opt-gs* *opt-vu1-interp*
-               *opt-vu1-lockstep*)
+(declaim (type u64 *opt-hashes* *opt-cards* *opt-osd-video* *opt-console-region* *opt-gs* *opt-gpu-unit*
+               *opt-vu1-interp* *opt-vu1-lockstep*)
          (type u8 *gs-refused*))
 (defparameter *opt-hashes* 0)
 (defparameter *opt-cards* 0)
 (defparameter *opt-osd-video* 0)        ; 0 component, 1 rgb
 (defparameter *opt-console-region* 0)   ; 0 the disc's, then japan usa europe asia china
 (defparameter *opt-gs* 3)               ; --gs: 0 cpu, 1 gpu, 2 check; 3 not given (gpu where it can be)
+(defparameter *opt-gpu-unit* 0)         ; --gpu-unit: 0 auto, 1 sw, 2 vk (selects *present-unit* before open)
 (defparameter *opt-vu1-interp* 0)       ; --vu1-interp: VU1's programs interpreted where the build recompiles them
 (defparameter *opt-vu1-lockstep* 0)     ; --vu1-lockstep: every recompiled VU1 block checked against the interpreter
 (defparameter *gs-refused* 0)           ; 1: --gs asked for the device and it could not be had: nothing runs
@@ -35,7 +36,9 @@
   (:word "--osd-video" *opt-osd-video* "OUT" "the video output the OSD configuration tells the game: component (Y Cb/Cr) or rgb (SCART) (default component)" ("component" "rgb"))
   (:word "--console-region" *opt-console-region* "REGION" "the console's region, rom0:ROMVER's letter: disc (the boot file's), japan, usa, europe, asia or china (default disc)" ("disc" "japan" "usa" "europe" "asia" "china"))
   (:word "--gs" *opt-gs* "MODE" "where the GS's local memory lives: cpu, gpu (its transfers and picture on the presenter's device; the default where it has shaderInt64), check (gpu, and the device's memory and picture compared with the CPU's at every picture)"
-   ("cpu" "gpu" "check") :default "gpu where the device has shaderInt64"))
+   ("cpu" "gpu" "check") :default "gpu where the device has shaderInt64")
+  (:word "--gpu-unit" *opt-gpu-unit* "UNIT" "which presenter unit to open when built with multiple units: auto, sw or vk (default auto)"
+   ("auto" "sw" "vk")))
 
 ;; the machine's state, for save states: the EE, the GS, the VUs, the kernel
 ;; and IOP HLE, the devices; RAM in guest memory
@@ -44,6 +47,13 @@
               :except (sys.ps2::*code-lines* sys.ps2::*code-dirty* sys.ps2::*code-ndirty* sys.ps2::*code-overflow*
                        ;; the pictures whose hashes the device layer makes later (show.lisp): the run's, not the machine's
                        sys.ps2::*gs-hash-pics* sys.ps2::*gs-hash-sizes* sys.ps2::*gs-hash-head* sys.ps2::*gs-hash-n*))
+
+;; multi-unit presenter selection (src/present/iface_dual.lisp), in a build that has it
+(defmacro ps2-select-gpu-unit ()
+  (let ((f (and (find-package :present) (find-symbol "PRESENT-SELECT-UNIT" :present))))
+    (and f (fboundp f)
+         `(when (> *opt-gpu-unit* 0)
+            (,f (wrap 8 (- *opt-gpu-unit* 1)))))))
 
 ;; VU1's recompiler (src/rec/ps2x86.lisp), in a build that has it: on unless --interp or --vu1-interp
 (defmacro ps2-vu1-rec-options ()
@@ -60,6 +70,7 @@
         sys.ps2::*pic-log* (wrap 32 *opt-hashes*)
         sys.ps2::*osd-screen* (wrap 8 *opt-video-aspect*) sys.ps2::*osd-video* (if (= *opt-osd-video* 0) 1 0)
         sys.ps2::*console-region* (wrap 8 *opt-console-region*))
+  (ps2-select-gpu-unit)
   (ps2-vu1-rec-options)
   nil)
 
