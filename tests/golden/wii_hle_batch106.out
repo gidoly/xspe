@@ -1,0 +1,11 @@
+es-dev: open 0 rc 0 id 04000001
+es-ooo: cs FFFFFC07 cd FFFFFC07 cf FFFFFC07 tf FFFFFC07 tc FFFFFC07
+es-cancel: tik 0 ts 0/FFFFFC07 cs 0 cd 0 can 0 dirty 0
+es-install: ts 0 cs 0 tfmid FFFFFC07 cd 0 cf 0 tf 0 dirty 0
+es-io: cfd 0 rd1 8/10:17 sk 20/16/32 ovr FFFFFC07 neg FFFFFC07 badw FFFFFC07 rd2 4/20
+es-reinst: re 0 oldt FFFFFFFF oldrd FFFFFC07 cfd2 0 rd 4/55 cl 0/FFFFFFFF:0:0
+es-del: dc 0 c0 0 st3 FFFFFC07 dt 0/FFFFFFFA st4 FFFFFC07 clr 0:0
+close-all: 0
+io-unknown: 0
+hle-batch106: done
+[exit 0]

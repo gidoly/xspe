@@ -209,6 +209,23 @@
         (setq cnt (+ cnt 1))))
     cnt))
 
+(defun es-clear-add-state ()
+  "reset in-flight title install staging state and buffers"
+  (setq *es-add-active* 0
+        *es-add-slot* #xFFFFFFFF
+        *es-add-tid-hi* 0
+        *es-add-tid-lo* 0
+        *es-add-tmd-len* 0
+        *es-add-cid-active* 0
+        *es-add-cfd* #xFFFFFFFF
+        *es-add-cid* 0
+        *es-add-cpos* 0)
+  (dotimes (i +es-tmd-size+)
+    (setf (aref *es-add-tmd* i) 0))
+  (dotimes (i +es-content-size+)
+    (setf (aref *es-add-cbuf* i) 0))
+  nil)
+
 (defun es-close-title-cfds (slot)
   "close any open content handles bound to installed title SLOT"
   (declare (type u32 slot))
@@ -216,6 +233,9 @@
     (when (and (/= (aref *es-cfd-open* i) 0)
                (= (aref *es-cfd-title* i) slot))
       (setf (aref *es-cfd-open* i) 0
+            (aref *es-cfd-pos* i) 0
+            (aref *es-cfd-size* i) 0
+            (aref *es-cfd-idx* i) 0
             (aref *es-cfd-title* i) #xFFFFFFFF)))
   nil)
 
@@ -418,6 +438,7 @@
                      (let ((tmd-base (* slot +es-tmd-size+))
                            (c-base (* slot +es-content-size+)))
                        (declare (type u32 tmd-base c-base))
+                       (es-close-title-cfds slot)
                        (dotimes (i +es-tmd-size+)
                          (setf (aref *es-title-tmd* (+ tmd-base i)) (aref *es-add-tmd* i)))
                        (dotimes (i +es-content-size+)
@@ -429,8 +450,7 @@
                              (aref *es-title-content-id* slot) *es-add-cid*
                              (aref *es-title-content-len* slot) *es-add-cpos*)
                        (ios-fs-ensure-title-dirs *es-add-tid-hi* *es-add-tid-lo*)
-                       (setq *es-add-active* 0
-                             *es-add-slot* #xFFFFFFFF)
+                       (es-clear-add-state)
                        0)))))
           ((= ioctl #x07)               ; ES_GETDEVICEID
            (if (and (> out-cnt 0) (>= out0-len 4) (ipc-range-ok out0-pa 4))
@@ -503,7 +523,13 @@
                      (let ((cfd (gc-read32 in0-pa)))
                        (declare (type u32 cfd))
                        (if (and (< cfd +es-max-contents+) (/= (aref *es-cfd-open* cfd) 0))
-                           (progn (setf (aref *es-cfd-open* cfd) 0) 0)
+                           (progn
+                             (setf (aref *es-cfd-open* cfd) 0
+                                   (aref *es-cfd-pos* cfd) 0
+                                   (aref *es-cfd-size* cfd) 0
+                                   (aref *es-cfd-idx* cfd) 0
+                                   (aref *es-cfd-title* cfd) #xFFFFFFFF)
+                             0)
                            +ipc-einval+))))))
           ((= ioctl #x0E)               ; ES_GETTITLESCNT (UNVERIFIED)
            (if (and (> out-cnt 0) (>= out0-len 4) (ipc-range-ok out0-pa 4))
@@ -585,11 +611,7 @@
            (if (= *es-add-active* 0)
                +ipc-einval+
                (progn
-                 (setq *es-add-active* 0
-                       *es-add-slot* #xFFFFFFFF
-                       *es-add-cid-active* 0
-                       *es-add-cfd* #xFFFFFFFF
-                       *es-add-cpos* 0)
+                 (es-clear-add-state)
                  0)))
           ((= ioctl #x18)               ; ES_GETCONSUMPTION (UNVERIFIED)
            (if (and (> out-cnt 0) (>= out0-len 4) (ipc-range-ok out0-pa 4))
@@ -688,10 +710,18 @@
                        (declare (type u32 slot))
                        (if (= slot #xFFFFFFFF)
                            +ipc-enoent+
-                           (progn
+                           (let ((tmd-base (* slot +es-tmd-size+))
+                                 (c-base (* slot +es-content-size+)))
+                             (declare (type u32 tmd-base c-base))
                              (es-close-title-cfds slot)
+                             (dotimes (i +es-tmd-size+)
+                               (setf (aref *es-title-tmd* (+ tmd-base i)) 0))
+                             (dotimes (i +es-content-size+)
+                               (setf (aref *es-title-content* (+ c-base i)) 0))
                              (setf (aref *es-title-used* slot) 0
                                    (aref *es-title-has-tik* slot) 0
+                                   (aref *es-title-hi* slot) 0
+                                   (aref *es-title-lo* slot) 0
                                    (aref *es-title-tmd-len* slot) 0
                                    (aref *es-title-content-id* slot) 0
                                    (aref *es-title-content-len* slot) 0)
@@ -724,8 +754,11 @@
                        (declare (type u32 slot))
                        (if (= slot #xFFFFFFFF)
                            +ipc-enoent+
-                           (progn
+                           (let ((c-base (* slot +es-content-size+)))
+                             (declare (type u32 c-base))
                              (es-close-title-cfds slot)
+                             (dotimes (i +es-content-size+)
+                               (setf (aref *es-title-content* (+ c-base i)) 0))
                              (setf (aref *es-title-content-len* slot) 0)
                              0)))))))
           ((= ioctl #x2B)               ; ES_IDENTIFY (UNVERIFIED; #x20 kept for ES_GETTITLEID)
