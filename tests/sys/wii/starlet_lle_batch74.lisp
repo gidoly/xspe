@@ -196,7 +196,9 @@ with out-of-order WLBA map (0->2, 4->1, 5->4, 6->3) and real SHA-1 H0/H1 tables.
   (sys.gc::gc-write32 (+ vec-pa 4) 8)
   (sys.gc::gc-write32 (+ vec-pa 8) tmd-pa)
   (sys.gc::gc-write32 (+ vec-pa 12) #x40)
-  (let ((rc-open (sys.gc::ios-handle-di-ioctlv #x8B 1 1 vec-pa)))
+  (let ((rc-open (sys.gc::ios-handle-di-ioctlv #x8B 1 1 vec-pa))
+        (tid-hi sys.gc::*wii-title-id-hi*)
+        (tid-lo sys.gc::*wii-title-id-lo*))
     ;; Cross-cluster & cross-WLBA-boundary /dev/di DVDLowRead (#x71) at logical 7BF0h (64 bytes)
     (sys.gc::gc-write32 (+ in-pa 0) #x71000000)
     (sys.gc::gc-write32 (+ in-pa 4) #x40)
@@ -220,7 +222,7 @@ with out-of-order WLBA map (0->2, 4->1, 5->4, 6->3) and real SHA-1 H0/H1 tables.
                 (err-code (sys.gc::gc-read32 err-pa)))
             (format t "wbfs-di: active ~D flags ~X open ~D tid ~8,'0X~8,'0X rd ~D w ~8,'0X/~8,'0X/~8,'0X raw ~D cls ~D post ~D err ~D/~8,'0X~%"
                     sys.gc::*wbfs-active* sys.gc::*wbfs-integrity-flags*
-                    rc-open sys.gc::*wii-title-id-hi* sys.gc::*wii-title-id-lo*
+                    rc-open tid-hi tid-lo
                     rc-rd w0 w4 w15 rc-raw rc-cls rc-post rc-err err-code))))))
 
   ;; 2. Stage SHA-1 final padding block for 0x400-byte (0x2000-bit) message right after dec-sub0.

@@ -1117,7 +1117,7 @@ UNVERIFIED against live Hollywood hardware."
      (setq *di-error* +di-err-none+)
      1)
     (#x8C                               ; DVDLowClosePartition
-     (setq *wii-part-open* 0 *di-sec-cache* #xFFFFFFFF)
+     (wii-close-partition)
      1)
     (#x8D                               ; DVDLowUnencryptedRead (raw disc read)
      (if (and (>= in-len 12) (ipc-range-ok in-pa 12) (/= out-pa 0))

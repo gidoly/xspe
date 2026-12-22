@@ -474,14 +474,24 @@
 
 ;;; ---- Wii encrypted partition table, title-key decryption and cluster streaming --------------
 
+(defun wii-close-partition ()
+  "clear open Wii partition metadata, sector cache, and decrypted title key"
+  (setq *di-sec-cache* #xFFFFFFFF
+        *wii-part-open* 0
+        *wii-part-off* 0 *wii-part-data-off* 0 *wii-part-data-size* 0
+        *wii-part-tmd-off* 0 *wii-part-tmd-size* 0
+        *wii-title-id-hi* 0 *wii-title-id-lo* 0)
+  (dotimes (i 16) (setf (aref *wii-title-key* i) 0))
+  nil)
+
 (defun wii-open-partition (part-off)
   "open Wii partition at physical disc offset PART-OFF, decrypt its title key -> 0 or -1"
   (declare (type u64 part-off))
   (when (or (< *di-fh* 0) (> part-off *di-size*) (> #x2C0 (- *di-size* part-off)))
-    (setq *wii-part-open* 0 *di-sec-cache* #xFFFFFFFF)
+    (wii-close-partition)
     (return-from wii-open-partition -1))
   (when (= *di-sec-buf* 0) (setq *di-sec-buf* (stage-alloc #x8100)))
-  (setq *wii-part-open* 0 *di-sec-cache* #xFFFFFFFF)
+  (wii-close-partition)
   (let* ((hu (wrap 32 *di-fh*))
          (got (di-image-read hu part-off *di-sec-buf* #x2C0)))
     (declare (type u32 hu) (type s64 got))

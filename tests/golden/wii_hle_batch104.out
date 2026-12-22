@@ -1,0 +1,7 @@
+aes: open 0 badv FFFFFC07 unalg FFFFFC07 enc 0 iv 1 dec 0 rt 1 div 1
+sha: open 1 init 0 unalg FFFFFC07 upd 0 short FFFFFC07 fin 0 AFC53A4EA20856F98E08DC6F3A5C9833137768ED
+di: open 2 id 1/524D4345 raw 1/524D4345 op 1/CAFEBABE rd 1/13579BDF oor 2 clp 1/0:0:0:0:0:0:0 rd2 2
+close-all: 0 0 0
+io-unknown: 0
+hle-batch104: done
+[exit 0]
