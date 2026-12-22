@@ -15,6 +15,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/int.lisp
     ${CMAKE_CURRENT_LIST_DIR}/flt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/intr.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/definsn.lisp
     ${CMAKE_CURRENT_LIST_DIR}/emit.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mtlb.lisp
     ${CMAKE_CURRENT_LIST_DIR}/shade.lisp

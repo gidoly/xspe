@@ -30,4 +30,8 @@
     #:+air-data-buffer-slot+
     ;; cost model (cost.lisp)
     #:air-op-class #:air-op-cost #:air-op-cost-units #:air-cost-coverage
-    #:air-generic-gpu #:air-apple-m5))
+    #:air-generic-gpu #:air-apple-m5
+    ;; core:definsn ISA & decoder/executor (definsn.lisp)
+    #:air #:air-state #:make-air-state #:airst-last-op #:airst-last-fmf
+    #:airst-last-ty #:airst-insn-count #:airst-exc
+    #:air-op-word #:air-decode #:air-execute))
