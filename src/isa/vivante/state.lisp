@@ -106,7 +106,6 @@
 
 (defexceptions viv-gpu
   :place (viv-gpu-exc cpu)
-  :exit (return-from viv-sem 0)
   :kinds ((:illegal +exc-illegal+)
           (:killed +exc-killed+)))
 

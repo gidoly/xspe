@@ -76,6 +76,15 @@
   (check-eq "atom_add old" (viv-read-temp gpu 15 0) 100)
   (check-eq "atom_add new" (viv-rd32 #x4010) 105)
   (viv-exec-insn gpu '(texkill void void void void))
-  (check-eq "texkill" (viv-gpu-killed gpu) 1))
+  (check-eq "texkill" (viv-gpu-killed gpu) 1)
+
+  ;; core:definsn decoder sanity (NOP=#x00, ADD=#x01, DP2=#x73 via viv-pack-insn, illegal=#x7F)
+  (let* ((dp2-ws (viv-encode :op 'dp2 :dst 't1.x :src0 't0.xy :src1 'u0.xy))
+         (dp2-hdr (viv-pack-insn (first dp2-ws) (third dp2-ws))))
+    (check-true "dec-nop"  (>= (viv-decode #x00000000) 0))
+    (check-true "dec-add"  (>= (viv-decode #x00000001) 0))
+    (check-true "dec-dp2"  (>= (viv-decode dp2-hdr) 0))
+    (check-true "dec-diff" (/= (viv-decode #x00000001) (viv-decode dp2-hdr)))
+    (check-eq   "dec-ill"  (viv-decode #x8000003F) -1)))
 
 (finish-suite "vivante_sem")

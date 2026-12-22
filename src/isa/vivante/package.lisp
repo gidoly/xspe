@@ -9,5 +9,6 @@
            #:viv-gpu-pc #:viv-gpu-npc #:viv-gpu-killed #:viv-gpu-exc #:viv-gpu-stop
            #:viv-read-temp #:viv-write-temp #:viv-set-uniform #:viv-read-uniform
            #:viv-encode #:viv-assemble #:viv-load-program
+           #:viv-pack-insn #:viv-decode #:viv-execute
            #:viv-step #:viv-run #:viv-start #:viv-reset
            #:viv-rd32 #:viv-wr32))
