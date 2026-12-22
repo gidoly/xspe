@@ -340,7 +340,13 @@
                  (list #x534D4F4E 1 +tzram+))
           ;; ---- Stage 2: CCPLEX A57 EL3 SecMon -> decrypt Pkg2 -> ERET EL1 -> MMU -> SMC -> EL3 -> EL1 ----
           (let ((c (aref *ccplex* 0)))
-            (dotimes (i n-el3) (ccplex-step))
+            ;; BPMP's bpmp-run-frame steps CCPLEX in lockstep once CPU0 is released, so stop at EL1 entry.
+            (dotimes (i n-el3) (when (= (isa.a64:a64-el c) 3) (ccplex-step)))
+            (unless (equal (read-words +pkg2-pt+ 4) pkg2-pt)
+              (error "FAIL Pkg2 SE decrypt: cfg=~X cc=~X last=~X in=~X out=~X int=~X err=~X pkg2-pt=~S"
+                     (r32 (+ +se+ #x014)) (r32 (+ +se+ #x304)) (r32 (+ +se+ #x318))
+                     (r32 (+ +se+ #x018)) (r32 (+ +se+ #x024)) (r32 (+ +se+ #x010))
+                     (r32 (+ +se+ #x804)) (read-words +pkg2-pt+ 4)))
             (check "CCPLEX EL3 SecMon verified TZDRAM, decrypted Pkg2, and dropped to EL1"
                    (list (isa.a64:a64-el c) (isa.a64:a64-pc c) (aref (isa.a64:a64-x c) 12) (read-words +pkg2-pt+ 4) (isa.a64:a64-exc c))
                    (list 1 +el1-entry+ #x5345434D pkg2-pt 0))
@@ -351,7 +357,7 @@
               (check "CCPLEX TZDRAM denies NS read while preserving SecMon sentinel"
                      (list ns-val (r32 +tzdram-base+)) '(0 #x5345434D)))
             ;; Step EL1 kernel up through SMC #0 into EL3 vector
-            (dotimes (i n-el1-pre) (ccplex-step))
+            (dotimes (i n-el1-pre) (when (= (isa.a64:a64-el c) 1) (ccplex-step)))
             (check "Horizon EL1 kernel enabled MMU, read Pkg2 via alias VA, and trapped SMC to EL3"
                    (list (isa.a64:a64-el c) (isa.a64:a64-pc c) (aref (isa.a64:a64-x c) 11) (r32 +pkg2-out+))
                    (list 3 +smc-vec+ #x504B3231 #x4B45524E))
