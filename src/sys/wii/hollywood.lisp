@@ -887,7 +887,8 @@ UNVERIFIED against live Hollywood hardware."
            (gc-write32 (+ out-pa 4) #x20080714)
            1)))
     (#x70                               ; DVDLowReadDiskID
-     (cond ((or (= out-pa 0) (< out-len 32))
+     ;; UNVERIFIED exact hardware error code for u32-wrapping /dev/di IPC pointers
+     (cond ((or (< out-len 32) (not (ipc-range-ok out-pa 32)))
             +ipc-einval+)
            ((and (di-disc-present-p) (= (di-dma-read 0 out-pa 32) 0))
             (setq *di-error* +di-err-none+) 1)
@@ -898,14 +899,17 @@ UNVERIFIED against live Hollywood hardware."
          (let* ((n (gc-read32 (+ in-pa 4)))
                 (log-off (ash (the u64 (gc-read32 (+ in-pa 8))) 2)))
            (declare (type u32 n) (type u64 log-off))
-           (if (and (<= n out-len) (= (wii-part-dma-read log-off out-pa n) 0))
-               (progn (setq *di-error* +di-err-none+) 1)
-               (progn (setq *di-error* +di-err-out-of-range+) 2)))
+           (cond ((and (> n 0) (not (ipc-range-ok out-pa n)))
+                  +ipc-einval+)
+                 ((and (<= n out-len) (= (wii-part-dma-read log-off out-pa n) 0))
+                  (setq *di-error* +di-err-none+) 1)
+                 (t
+                  (setq *di-error* +di-err-out-of-range+) 2)))
          +ipc-einval+))
     (#x79                               ; DVDLowWaitForCoverClose
      (if (di-disc-present-p) 1 +ipc-pending+))
     (#x7A                               ; DVDLowGetCoverRegister
-     (if (or (= out-pa 0) (< out-len 4))
+     (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
          +ipc-einval+
          (progn
            (gc-write32 out-pa (aref *di-regs* 1))
@@ -926,7 +930,7 @@ UNVERIFIED against live Hollywood hardware."
      (di-update-irq)
      1)
     (#x88                               ; DVDLowGetCoverStatus (2 = disc inserted, 1 = open)
-     (if (or (= out-pa 0) (< out-len 4))
+     (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
          +ipc-einval+
          (progn
            (gc-write32 out-pa (if (di-disc-present-p) 2 1))
@@ -944,20 +948,23 @@ UNVERIFIED against live Hollywood hardware."
          (let* ((n (gc-read32 (+ in-pa 4)))
                 (disc-off (ash (the u64 (gc-read32 (+ in-pa 8))) 2)))
            (declare (type u32 n) (type u64 disc-off))
-           (if (and (<= n out-len) (= (di-dma-read disc-off out-pa n) 0))
-               (progn (setq *di-error* +di-err-none+) 1)
-               (progn (setq *di-error* +di-err-out-of-range+) 2)))
+           (cond ((and (> n 0) (not (ipc-range-ok out-pa n)))
+                  +ipc-einval+)
+                 ((and (<= n out-len) (= (di-dma-read disc-off out-pa n) 0))
+                  (setq *di-error* +di-err-none+) 1)
+                 (t
+                  (setq *di-error* +di-err-out-of-range+) 2)))
          +ipc-einval+))
     (#x8E                               ; DVDLowEnableDVDVideo (no-op; UNVERIFIED)
      1)
     (#x95                               ; DVDLowGetStatusRegister
-     (if (or (= out-pa 0) (< out-len 4))
+     (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
          +ipc-einval+
          (progn
            (gc-write32 out-pa (aref *di-regs* 0))
            1)))
     (#x96                               ; DVDLowGetControlRegister
-     (if (or (= out-pa 0) (< out-len 4))
+     (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
          +ipc-einval+
          (progn
            (gc-write32 out-pa (aref *di-regs* 7))
@@ -977,7 +984,7 @@ UNVERIFIED against live Hollywood hardware."
            (gc-write8 (+ out-pa 55) 1)
            1)))
     (#xE0                               ; DVDLowRequestError
-     (if (or (= out-pa 0) (< out-len 4))
+     (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
          +ipc-einval+
          (progn
            (gc-write32 out-pa *di-error*)
@@ -996,21 +1003,22 @@ UNVERIFIED against live Hollywood hardware."
 (defun ios-stm-ioctl (ioctl in-pa in-len out-pa out-len)
   "IOS_IOCTL handler for /dev/stm/immediate (power, LED, VI dimming, eventhook release; UNVERIFIED)"
   (declare (type u32 ioctl in-pa in-len out-pa out-len))
-  (if (and (> out-len 0) (or (= out-pa 0) (< out-len 4)))
+  ;; UNVERIFIED exact hardware error code for u32-wrapping /dev/stm/immediate IPC pointers
+  (if (and (> out-len 0) (or (< out-len 4) (not (ipc-range-ok out-pa 4))))
       +ipc-einval+
       (case ioctl
         ((#x2001 #x2002 #x2003 #x2004)  ; HOTRESET, HOTRESET_FOR_SHUTDOWN, SHUTDOWN_TO_SBY/IDL
          (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
          0)
         ((#x2005 #x6002)                ; IOCTL_STM_SET_LEDMODE / IOCTL_STM_LEDMODE
-         (if (or (= in-pa 0) (< in-len 4))
+         (if (or (< in-len 4) (not (ipc-range-ok in-pa 4)))
              +ipc-einval+
              (progn
                (setq *stm-led-mode* (gc-read32 in-pa))
                (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
                0)))
         (#x3001                         ; IOCTL_STM_GET_IDLEMODE
-         (if (or (= out-pa 0) (< out-len 4))
+         (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
              +ipc-einval+
              (progn (gc-write32 out-pa 0) 0)))
         (#x3002                         ; IOCTL_STM_RELEASE_EH
@@ -1019,25 +1027,25 @@ UNVERIFIED against live Hollywood hardware."
          (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
          0)
         (#x5001                         ; IOCTL_STM_VIDIMMING
-         (if (or (= in-pa 0) (< in-len 4))
+         (if (or (< in-len 4) (not (ipc-range-ok in-pa 4)))
              +ipc-einval+
              (progn
                (setq *stm-vi-dim* (gc-read32 in-pa))
                (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
                0)))
         (#x5002                         ; IOCTL_STM_GET_VIDIMMING
-         (if (or (= out-pa 0) (< out-len 4))
+         (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
              +ipc-einval+
              (progn (gc-write32 out-pa *stm-vi-dim*) 0)))
         (#x6001                         ; IOCTL_STM_LEDFLASH
-         (if (or (= in-pa 0) (< in-len 4))
+         (if (or (< in-len 4) (not (ipc-range-ok in-pa 4)))
              +ipc-einval+
              (progn
                (setq *stm-led-flash* (gc-read32 in-pa))
                (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
                0)))
         (#x7001                         ; IOCTL_STM_READVER
-         (if (or (= out-pa 0) (< out-len 4))
+         (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
              +ipc-einval+
              (progn (gc-write32 out-pa 0) 0)))
         (t
@@ -1057,7 +1065,7 @@ UNVERIFIED against live Hollywood hardware."
     (7                                  ; virtual NAND file FD
      (ios-fs-file-ioctl (aref *ios-fd-slot* fd) (aref *ios-fd-pos* fd) ioctl out-pa out-len))
     (9                                  ; /dev/stm/eventhook
-     (cond ((and (> out-len 0) (or (= out-pa 0) (< out-len 4)))
+     (cond ((and (> out-len 0) (or (< out-len 4) (not (ipc-range-ok out-pa 4))))
             +ipc-einval+)
            ((= ioctl #x1000)
             (if (/= *stm-eh-pending* 0)
@@ -1095,7 +1103,8 @@ UNVERIFIED against live Hollywood hardware."
   (declare (type u32 ioctl in-cnt out-cnt vec-pa))
   (if (or (> in-cnt 32)
           (> out-cnt 32)
-          (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0))))
+          (and (or (> in-cnt 0) (> out-cnt 0))
+               (not (ipc-range-ok vec-pa (* (+ in-cnt out-cnt) 8)))))
       +ipc-einval+
       (if (and (= ioctl #x8B) (> in-cnt 0))  ; DVDLowOpenPartition
           (let* ((in0-pa (ipc-vec-ptr vec-pa 0))
@@ -1103,21 +1112,22 @@ UNVERIFIED against live Hollywood hardware."
                  (out0-pa (if (> out-cnt 0) (ipc-vec-ptr vec-pa in-cnt) 0))
                  (out0-len (if (> out-cnt 0) (ipc-vec-len vec-pa in-cnt) 0)))
             (declare (type u32 in0-pa in0-len out0-pa out0-len))
-            (if (and (/= in0-pa 0) (>= in0-len 8))
+            (if (and (>= in0-len 8) (ipc-range-ok in0-pa 8))
                 (let ((part-off (ash (the u64 (gc-read32 (wrap 32 (+ in0-pa 4)))) 2)))
                   (declare (type u64 part-off))
                   (if (= (wii-open-partition part-off) 0)
                       (progn
                         (ios-es-sync-disc-title)
-                        (when (and (> out-cnt 0) (/= out0-pa 0) (> out0-len 0) (> *wii-part-tmd-size* 0))
+                        (when (and (> out-cnt 0) (> out0-len 0) (> *wii-part-tmd-size* 0))
                           (let ((n (min out0-len *wii-part-tmd-size*)))
                             (declare (type u32 n))
-                            (di-dma-read *wii-part-tmd-off* out0-pa n)))
+                            (when (ipc-range-ok out0-pa n)
+                              (di-dma-read *wii-part-tmd-off* out0-pa n))))
                         (when (> out-cnt 1)
                           (let* ((out1-pa (ipc-vec-ptr vec-pa (+ in-cnt 1)))
                                  (out1-len (ipc-vec-len vec-pa (+ in-cnt 1))))
                             (declare (type u32 out1-pa out1-len))
-                            (when (and (/= out1-pa 0) (>= out1-len 4))
+                            (when (and (>= out1-len 4) (ipc-range-ok out1-pa 4))
                               (gc-write32 out1-pa 0))))
                         (setq *di-error* +di-err-none+)
                         1)

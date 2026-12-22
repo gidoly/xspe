@@ -98,8 +98,8 @@
   (declare (type u32 ioctl in-pa in-len out-pa out-len))
   (case ioctl
     (#x01                               ; IOCTL_SDIO_WRITEHCREG
-     (if (and (/= in-pa 0) (>= in-len 20)
-              (<= (+ (the u64 in-pa) 20) #x100000000))
+     ;; UNVERIFIED exact hardware error code for u32-wrapping SDIO IPC pointers
+     (if (and (>= in-len 20) (ipc-range-ok in-pa 20))
          (let ((reg (gc-read32 in-pa))
                (width (gc-read32 (wrap 32 (+ in-pa 12))))
                (val (gc-read32 (wrap 32 (+ in-pa 16)))))
