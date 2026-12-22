@@ -1,0 +1,8 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok Part 1 16-bit ASID isolation (0x0101 vs 0x0201)
+ok Part 2 TLBI ASIDE1IS selective flush and global nG=0 preservation
+ok Part 3 TCR_EL1.A1=1 TTBR1-selected ASID (0x0305 vs 0x0000)
+ok Zero unexpected faults, done, unmapped == 0
+nx_ccplex_horizon_asid16_tlbi_aside1is: all passed
+[exit 0]
