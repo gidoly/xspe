@@ -514,19 +514,31 @@
                     1))
          (total (wrap 32 (* blen bcnt))))
     (declare (type u32 port slot blen bcnt total) (type u64 arg64 addr) (type u8 hc))
-    (setf (aref *tmio-data-mode* idx) mode
-          (aref *tmio-data-src* idx) 0
-          (aref *tmio-data-pos* idx) addr
-          (aref *tmio-data-rem* idx) total
-          (aref *tmio-data-blen* idx) (if (> blen 0) blen 512)
-          (aref *tmio-data-multi* idx) multi-p
-          (aref *tmio-data-d32* idx) (if d32-p 1 0)
-          (aref *tmio-port-state* slot) (if (= mode 1) 5 6)
-          (aref *tmio-stat0* idx) (logandc2 (aref *tmio-stat0* idx) #x0004)
-          (aref *tmio-stat1* idx)
-          (if (= mode 1)
-              (logior (logandc2 (aref *tmio-stat1* idx) #x0200) #x0100)   ; RXRDY
-              (logior (logandc2 (aref *tmio-stat1* idx) #x0100) #x0200)))) ; TXRQ
+    ;; Zero-length block transfer completes immediately with DATA_END without arming RXRDY/TXRQ (UNVERIFIED live HW).
+    (if (= total 0)
+        (setf (aref *tmio-data-mode* idx) 0
+              (aref *tmio-data-src* idx) 0
+              (aref *tmio-data-pos* idx) addr
+              (aref *tmio-data-rem* idx) 0
+              (aref *tmio-data-blen* idx) 0
+              (aref *tmio-data-multi* idx) 0
+              (aref *tmio-data-d32* idx) 0
+              (aref *tmio-port-state* slot) 4
+              (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0300)
+              (aref *tmio-stat0* idx) (logior (aref *tmio-stat0* idx) #x0004))
+        (setf (aref *tmio-data-mode* idx) mode
+              (aref *tmio-data-src* idx) 0
+              (aref *tmio-data-pos* idx) addr
+              (aref *tmio-data-rem* idx) total
+              (aref *tmio-data-blen* idx) (if (> blen 0) blen 512)
+              (aref *tmio-data-multi* idx) multi-p
+              (aref *tmio-data-d32* idx) (if d32-p 1 0)
+              (aref *tmio-port-state* slot) (if (= mode 1) 5 6)
+              (aref *tmio-stat0* idx) (logandc2 (aref *tmio-stat0* idx) #x0004)
+              (aref *tmio-stat1* idx)
+              (if (= mode 1)
+                  (logior (logandc2 (aref *tmio-stat1* idx) #x0200) #x0100)   ; RXRDY
+                  (logior (logandc2 (aref *tmio-stat1* idx) #x0100) #x0200))))) ; TXRQ
   nil)
 
 (defun tmio-exec-acmd (idx slot cmd arg)

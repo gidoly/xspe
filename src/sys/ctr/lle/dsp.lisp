@@ -495,7 +495,7 @@
                          ;; Flush DSP DMEM writes back to Shared WRAM (+dsp-data+) before reset.
                          (dsp-sync-dmem-out)
                          (ceva-reset *dsp*)
-                         (setq *dsp-psts* 0 *dsp-sem* 0 *dsp-psem* 0)
+                         (setq *dsp-pdata* 0 *dsp-psts* 0 *dsp-sem* 0 *dsp-psem* 0)
                          (dotimes (i 3)
                            (setf (aref *dsp-cmd* i) 0 (aref *dsp-rep* i) 0))
                          (dsp-sync-apbp-in)))

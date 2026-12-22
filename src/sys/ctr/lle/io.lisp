@@ -1024,7 +1024,10 @@
                 (logior (logandc2 b #x90) (if (/= ack 0) #x10 0)))
           (when (logbitp 6 b)
             (i2c-pulse-irq11 bus-idx)))
-        (setf (aref *i2c-cnt* bus-idx) b)))
+        ;; Idle write (bit 7 = 0) does not run a bus transaction; preserve hardware-latched ACK bit 4 (UNVERIFIED live HW).
+        (setf (aref *i2c-cnt* bus-idx)
+              (logior (logandc2 b #x90)
+                      (logand (aref *i2c-cnt* bus-idx) #x10)))))
   nil)
 
 (defun i2c-mmio-read (bus-idx off width)
@@ -2350,7 +2353,8 @@
                  (declare (type u32 inst0 op ch))
                  (cond
                    ((or (= op #xA0) (= op #xA2))
-                    (when (< ch 8)
+                    ;; PL330 DMAGO is valid only on the DMA manager thread (DBGINST0 bit 0 = 0).
+                    (when (and (not (logbitp 0 inst0)) (< ch 8))
                       (let ((target (aref *cdma-dbginst1* idx))
                             (ch3 (logand ch 7)))
                         (declare (type u32 target) (type u8 ch3))
