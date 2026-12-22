@@ -38,4 +38,5 @@
     #:ixp-sram-read #:ixp-sram-write #:ixp-dram-read #:ixp-dram-write
     #:ixp-nn-put #:ixp-nn-get
     #:ixp-ctx-signal #:ixp-br-cond #:ixp-br-bit
-    #:ixp-ctx-arb #:ixp-ctx-arb-kill #:ixp-ctx-set-pc))
+    #:ixp-ctx-arb #:ixp-ctx-arb-kill #:ixp-ctx-set-pc
+    #:ixp-decode #:ixp-execute))

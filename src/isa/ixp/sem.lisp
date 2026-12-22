@@ -627,3 +627,182 @@
           (setf (ixp-halted cpu) 1))
       (setf (ixp-steps cpu) (+ (ixp-steps cpu) 1))
       (ixp-ctx cpu))))
+
+;;; ---- Declarative core:definsn Table (Canonical 40-bit Microengine v2 Encoding) ------------------
+;;; Intel's silicon 40-bit microword bit-field layout is proprietary (:no-public-encoding).
+;;; These 26 mutually disjoint 40-bit core:definsn forms expose all Microengine v2 operations
+;;; (major opcode [39:34] = 0x00..0x19; 0x1A..0x3F refused) to the generalized solver.
+
+(definsn ixp immed "000000 dbank:3 dreg:7 dmode:1 sign:1 ------ imm16:16"
+  (:doc "IMMED: load zero/sign-extended 16-bit immediate")
+  (ixp-immed cpu dbank dreg dmode imm16 sign)
+  nil)
+
+(definsn ixp immed-w0 "000001 dbank:3 dreg:7 dmode:1 ------- imm16:16"
+  (:doc "IMMED_W0: replace low 16 bits [15:0] with imm16")
+  (ixp-immed-w0 cpu dbank dreg dmode imm16)
+  nil)
+
+(definsn ixp immed-w1 "000010 dbank:3 dreg:7 dmode:1 ------- imm16:16"
+  (:doc "IMMED_W1: replace high 16 bits [31:16] with imm16")
+  (ixp-immed-w1 cpu dbank dreg dmode imm16)
+  nil)
+
+(definsn ixp immed-byte "000011 dbank:3 dreg:7 dmode:1 bidx:2 ------------- imm8:8"
+  (:doc "IMMED_B0..B3: replace byte bidx with imm8")
+  (ixp-immed-byte cpu dbank dreg dmode bidx imm8)
+  nil)
+
+(definsn ixp alu-shf "000100 dbank:3 dreg:7 dmode:1 op:4 shfm:3 shfa:5 sa:4 sb:4 am:1 bm:1 -"
+  (:doc "ALU / ALU_SHF: 32-bit ALU with barrel shift on B")
+  (let ((a (ixp-gpr-get cpu +bank-a+ sa am))
+        (b (ixp-gpr-get cpu +bank-b+ sb bm)))
+    (declare (type (unsigned-byte 32) a b))
+    (ixp-alu-shf cpu dbank dreg dmode op a b shfm shfa))
+  nil)
+
+(definsn ixp ld-field "000101 dbank:3 dreg:7 dmode:1 mask:4 shfb:2 clr:1 sbank:3 sreg:7 smode:1 -----"
+  (:doc "LD_FIELD / LD_FIELD_W_CLR: byte-masked field insert")
+  (let ((src (ixp-gpr-get cpu sbank sreg smode)))
+    (declare (type (unsigned-byte 32) src))
+    (ixp-ld-field cpu dbank dreg dmode mask shfb src clr))
+  nil)
+
+(definsn ixp mul-32x32 "000110 dbank:3 dreg:7 dmode:1 sign:1 sa:7 am:1 sb:7 bm:1 ------"
+  (:doc "MUL_STEP: 32x32->64 multiply")
+  (let ((a (ixp-gpr-get cpu +bank-a+ sa am))
+        (b (ixp-gpr-get cpu +bank-b+ sb bm)))
+    (declare (type (unsigned-byte 32) a b))
+    (ixp-mul-32x32 cpu dbank dreg dmode a b sign))
+  nil)
+
+(definsn ixp cam-clear "000111 ----------------------------------"
+  (:doc "CAM_CLEAR: reset 16-entry CAM tags, states, and LRU")
+  (ixp-cam-clear cpu)
+  nil)
+
+(definsn ixp cam-write "001000 entry:4 sbank:3 sreg:7 smode:1 stval:8 -----------"
+  (:doc "CAM_WRITE: write tag and state into CAM entry")
+  (let ((tag (ixp-gpr-get cpu sbank sreg smode)))
+    (declare (type (unsigned-byte 32) tag))
+    (ixp-cam-write cpu entry tag stval))
+  nil)
+
+(definsn ixp cam-lookup "001001 dbank:3 dreg:7 dmode:1 sbank:3 sreg:7 smode:1 ------------"
+  (:doc "CAM_LOOKUP: associative CAM lookup with LRU update")
+  (let* ((tag (ixp-gpr-get cpu sbank sreg smode))
+         (res (ixp-cam-lookup cpu tag)))
+    (declare (type (unsigned-byte 32) tag res))
+    (unless (= dbank +bank-none+)
+      (ixp-gpr-set cpu dbank dreg dmode res)))
+  nil)
+
+(definsn ixp crc-init "001010 sbank:3 sreg:7 smode:1 -----------------------"
+  (:doc "CRC_INIT: initialize CRC remainder from register")
+  (let ((seed (ixp-gpr-get cpu sbank sreg smode)))
+    (declare (type (unsigned-byte 32) seed))
+    (ixp-crc-init cpu seed))
+  nil)
+
+(definsn ixp crc-step "001011 mode:2 nbytes:3 sbank:3 sreg:7 smode:1 ------------------"
+  (:doc "CRC_BE/LE/CCITT: feed nbytes into CRC engine")
+  (let ((data (ixp-gpr-get cpu sbank sreg smode)))
+    (declare (type (unsigned-byte 32) data))
+    (ixp-crc-step cpu mode data nbytes))
+  nil)
+
+(definsn ixp lmem-read "001100 dbank:3 dreg:7 dmode:1 lmreg:2 incm:2 disp:11 --------"
+  (:doc "LOCAL_CSR_RD / LMEM read with post-increment")
+  (let ((sdisp (if (>= disp 1024) (- disp 2048) disp)))
+    (declare (type (signed-byte 32) sdisp))
+    (ixp-lmem-read cpu dbank dreg dmode lmreg sdisp incm))
+  nil)
+
+(definsn ixp lmem-write "001101 lmreg:2 incm:2 disp:11 sbank:3 sreg:7 smode:1 --------"
+  (:doc "LMEM write with post-increment")
+  (let ((sdisp (if (>= disp 1024) (- disp 2048) disp))
+        (val (ixp-gpr-get cpu sbank sreg smode)))
+    (declare (type (signed-byte 32) sdisp) (type (unsigned-byte 32) val))
+    (ixp-lmem-write cpu lmreg sdisp incm val))
+  nil)
+
+(definsn ixp sram-read "001110 xfer:7 cnt:4 sig:4 abank:3 areg:7 amode:1 --------"
+  (:doc "SRAM[read]: burst read into SRAM transfer registers")
+  (let ((addr (ixp-gpr-get cpu abank areg amode)))
+    (declare (type (unsigned-byte 32) addr))
+    (ixp-sram-read cpu xfer addr cnt sig))
+  nil)
+
+(definsn ixp sram-write "001111 xfer:7 cnt:4 sig:4 abank:3 areg:7 amode:1 --------"
+  (:doc "SRAM[write]: burst write from SRAM transfer registers")
+  (let ((addr (ixp-gpr-get cpu abank areg amode)))
+    (declare (type (unsigned-byte 32) addr))
+    (ixp-sram-write cpu xfer addr cnt sig))
+  nil)
+
+(definsn ixp dram-read "010000 xfer:7 cnt:4 sig:4 abank:3 areg:7 amode:1 --------"
+  (:doc "DRAM[read]: burst read into DRAM transfer registers")
+  (let ((addr (ixp-gpr-get cpu abank areg amode)))
+    (declare (type (unsigned-byte 32) addr))
+    (ixp-dram-read cpu xfer addr cnt sig))
+  nil)
+
+(definsn ixp dram-write "010001 xfer:7 cnt:4 sig:4 abank:3 areg:7 amode:1 --------"
+  (:doc "DRAM[write]: burst write from DRAM transfer registers")
+  (let ((addr (ixp-gpr-get cpu abank areg amode)))
+    (declare (type (unsigned-byte 32) addr))
+    (ixp-dram-write cpu xfer addr cnt sig))
+  nil)
+
+(definsn ixp nn-put "010010 sbank:3 sreg:7 smode:1 -----------------------"
+  (:doc "NN_PUT: push 32-bit word into Next-Neighbor ring")
+  (let ((val (ixp-gpr-get cpu sbank sreg smode)))
+    (declare (type (unsigned-byte 32) val))
+    (ixp-nn-put cpu val))
+  nil)
+
+(definsn ixp nn-get "010011 dbank:3 dreg:7 dmode:1 -----------------------"
+  (:doc "NN_GET: pop 32-bit word from Next-Neighbor ring")
+  (ixp-nn-get cpu dbank dreg dmode)
+  nil)
+
+(definsn ixp ctx-signal "010100 tctx:3 sig:4 ---------------------------"
+  (:doc "CTX_SIGNAL: assert signal bit on target context")
+  (ixp-ctx-signal cpu tctx sig)
+  nil)
+
+(definsn ixp br-cond "010101 ccode:3 target:16 ---------------"
+  (:doc "BR / BR=0 / BR!=0 / BR<0 / BR>=0 / BR_CS / BR_CC")
+  (ixp-br-cond cpu ccode target)
+  nil)
+
+(definsn ixp br-bit "010110 sbank:3 sreg:7 smode:1 bpos:5 exp:1 target:16 -"
+  (:doc "BR_BSET / BR_BCLR: branch on bit test")
+  (let ((val (ixp-gpr-get cpu sbank sreg smode)))
+    (declare (type (unsigned-byte 32) val))
+    (ixp-br-bit cpu val bpos exp target))
+  nil)
+
+(definsn ixp ctx-arb "010111 wmask:16 rpca:16 --"
+  (:doc "CTX_ARB: yield context waiting on signal mask")
+  (ixp-ctx-arb cpu wmask rpca)
+  nil)
+
+(definsn ixp ctx-arb-kill "011000 ----------------------------------"
+  (:doc "CTX_ARB[kill]: terminate current context")
+  (ixp-ctx-arb-kill cpu)
+  nil)
+
+(definsn ixp ctx-set-pc "011001 tctx:3 target:16 ---------------"
+  (:doc "CTX_SET_PC: set entry PC and enable target context")
+  (ixp-ctx-set-pc cpu tctx target)
+  nil)
+
+(defun ixp-illegal (cpu insn)
+  (declare (type ixp cpu) (type (unsigned-byte 40) insn))
+  (setf (ixp-exc cpu) +exc-refused+
+        (ixp-fault cpu) (logand insn #xFFFFFFFF))
+  nil)
+
+(define-executor ixp-execute ixp :illegal ixp-illegal)
+(define-decoder ixp-decode ixp)
