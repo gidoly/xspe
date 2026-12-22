@@ -1,0 +1,6 @@
+broadway: r3=53443030 r4=53443031 r5=4E414E44 r6=424C4B38 r7=BEBAFECA
+starlet: irq-count=1 ipc-flag=40000000 sctlr=00002079 armirq=00000000 done=CAFEBABE
+sdhc0: wr-addr=10020400 wr-blk=00000200 wr-sts=00000003 irq-set=00000080 irq-clr=00000000 rd-addr=10021400
+nand: irq-set=00000002 irq-clr=00000000
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+[exit 0]

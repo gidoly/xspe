@@ -424,7 +424,7 @@ UNVERIFIED against live Hollywood hardware."
          (cnt (if (/= (logand v #x02) 0) blkcnt 1))
          (total (wrap 32 (* blksize cnt)))
          (dir-read (/= (logand v #x10) 0))
-         (card-start (logand (ash arg 9) (- +hw-sdhc-data-size+ 1))))
+         (card-start (ash (logand arg #x0F) 9)))
     (declare (type u32 base cbase sysaddr blkreg arg blksize blkcnt cnt total card-start))
     (when (> total 0)
       (dotimes (i total)
@@ -1785,8 +1785,9 @@ UNVERIFIED against live Hollywood hardware."
                   (hw-nand-read-page *hw-nand-addr1* len (if (/= (logand v #x20000000) 0) 1 0))))
                ((= cmd #x00) ; Page Read setup phase (RD=0)
                 nil)
-               ((= cmd #x80) ; Page Program setup phase
-                nil)
+               ((= cmd #x80) ; Page Program setup phase (accept WR+LEN DMA like real Wii HW)
+                (when (and (/= (logand v #x08000000) 0) (> len 0))
+                  (hw-nand-program-page *hw-nand-addr1* len)))
                ((= cmd #x10) ; Page Program execute phase
                 (when (and (/= (logand v #x08000000) 0) (> len 0))
                   (hw-nand-program-page *hw-nand-addr1* len)))
