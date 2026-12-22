@@ -13,7 +13,21 @@
 ;;;;   - Planner capability queries: PRESENT-UNIT-SUPPORTS-P and PRESENT-UNIT-UNSUPPORTED-REASON
 ;;;;     answer by name ("no form for this") so the planner leaves unsupported units out.
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (unless (find-package :present)
+    (defpackage :present (:use :cl :core))))
+
 (in-package :present)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(*present-unit* *present-ops* *present-op-families* *present-no-form*
+            *present-refused-count* *present-last-refusal*
+            defpresent-op register-present-op
+            present-op-name present-op-family present-op-args present-op-result
+            present-op-per-word present-op-doc
+            present-find-op present-family-ops
+            present-unit-op-symbol present-unit-supports-p present-unit-unsupported-reason
+            present-units-supporting present-refuse define-present-dispatch)))
 
 ;;; ---- runtime unit selector & refusal tracking ----------------------------------------------------
 

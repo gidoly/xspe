@@ -1155,6 +1155,15 @@ xspe_lower_test(gputrack ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrac
 # declarative presenter interface table & single-/multi-unit dispatch (#3592 Step 2)
 xspe_eval_test(present_iface ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/present/swpkg.lisp
     ${PROJECT_SOURCE_DIR}/src/present/iface.lisp ${present_t}/iface.lisp)
+# software presenter unit moved to package :present-sw via --package-alias (#3592 Step 3)
+add_test(NAME present_sw_aliased
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_sw_aliased.rsp
+        "-DBASE_INPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/src/isel/package.lisp;${XSPE_ISEL_GRV};${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp"
+        "-DSW_INPUT=${XSPE_PRESENT_SW};${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp;${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp;${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp"
+        "-DIFACE_INPUT=${PROJECT_SOURCE_DIR}/src/present/iface.lisp;${PROJECT_SOURCE_DIR}/src/present/iface_sw.lisp"
+        "-DTEST_INPUT=${present_t}/sw_aliased.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_sw_aliased
+        -P ${present_t}/sw_aliased.cmake)
 # host-neutral PS1 SX compute rasterizer (sxspr.lisp) over sxgrv + grvi915 + i9raster + euexec (no GPU needed)
 if(EXISTS ${CMAKE_CURRENT_BINARY_DIR}/grvi915pl.lisp)
     xspe_eval_test(present_ps1i9 ${XSPE_CORE} ${XSPE_PSXGPU} ${XSPE_I915_CFL}
