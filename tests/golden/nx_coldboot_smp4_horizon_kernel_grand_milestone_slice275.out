@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke Core 0, and halted
+ok All 4 cores booted EL3 -> EL2h -> EL1h with distinct ASID=1..4 and TLS pages
+ok Slice 271: ASID=1..4 private VA isolation and SVC #0x13 shared memory + TLBI ASIDE1IS
+ok Slice 274: QueryMemory (perm=3/0), contended mutex (cnt=32, sum=80), and CNTPCT_EL0 (t1>t0)
+ok Slice 273: CNTV PPI 27 timeout (#xEA01) and cross-core SGI #4 SignalEvent (#xE275CAFE)
+ok 4-core SVC #0x07 ExitProcess, PMC_SCRATCH3/4, zero unexpected faults
+nx_coldboot_smp4_horizon_kernel_grand_milestone_slice275: all passed
+[exit 0]
