@@ -1,0 +1,8 @@
+rot: rlwinm 00567800 rlwimi A5ABCD5A rlwnm 00678120 clz 15/32
+muldiv: mulhw FFFFFFFE mulhwu 0001869E divw FFFDD1F7 divwu 0FFFFFFF
+ext64: add 00000006:00000100 sub 00000002:FFFFFFF0
+lmw: 11110238 22220238 33330238 44440238
+brx: hraw 34120000 h 00001234 wraw 44332211 w 11223344
+ipc: ack A5A50238 irq A5A50238 done 1 verify 600D0238
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
