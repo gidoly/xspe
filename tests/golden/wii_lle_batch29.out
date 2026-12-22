@@ -1,0 +1,5 @@
+otp-subword: d0 A1B2C3D4 c1 00000009 d1 A1B2C3D4 c2 80000009 d2 11223344 c3 00000009 d3 11223344
+boot0-ptw: blo 12345678 slo BBBBBBBB mmu CAFEBABE bhi 12345678 shi CCCCCCCC sram AAAAAAAA b0 00001000 f 0
+irq-mask-subword: f1 00000002/1/0 f2 0000000A/1/1 m 12340000 fm 56780000 lines 0/0
+err: unmapped 0 unknown 0
+[exit 0]

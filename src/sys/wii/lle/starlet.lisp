@@ -16,7 +16,6 @@
 (in-package :sys.wii.lle)
 
 (defconstant +starlet-sram-size+  #x18000)    ; 96 KiB internal SRAM
-(defconstant +starlet-boot0-size+ #x01000)    ; 4 KiB boot0 ROM
 (defconstant +starlet-sram-base+  #x0D400000)
 (defconstant +starlet-high-base+  #xFFFF0000)
 (defconstant +starlet-hw-base+    #x0D800000)
@@ -24,13 +23,11 @@
 
 (declaim (type arm *starlet*)
          (type (simple-array u8 (#x18000)) *starlet-sram*)
-         (type (simple-array u8 (#x01000)) *starlet-boot0*)
          (type u8 *starlet-fetch-pending* *starlet-ppc-was-reset*)
          (type u64 *starlet-insns* *starlet-unmapped*))
 
 (defparameter *starlet* (make-arm))
 (defparameter *starlet-sram* (make-array #x18000 :element-type 'u8 :initial-element 0))
-(defparameter *starlet-boot0* (make-array #x01000 :element-type 'u8 :initial-element 0))
 (defparameter *starlet-fetch-pending* 0)
 (defparameter *starlet-insns* 0)
 (defparameter *starlet-unmapped* 0)
@@ -281,10 +278,12 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
   nil)
 
 (defun starlet-mmio-write-subword (aligned mask shifted)
-  "Write a subword (byte/halfword) to Hollywood MMIO without RMW-clobbering W1C/W1S bits.
+  "Write a subword (byte/halfword) to Hollywood MMIO without RMW-clobbering W1C/W1S/latch bits.
 Pure W1C IRQ/GPIO flag regs (#x030/#x038/#x0D0/#x0F0) pass SHIFTED directly.
 IPC control regs (#x004/#x00C) preserve R/W enable bits (#x30) outside MASK while
 masking out W1C/W1S doorbell bits (#x0F) so sibling writes do not clear X1/X2 or re-fire Y1/Y2.
+HW_OTP_CMD (#x1EC) masks out bit 31 from the RMW base so sibling writes do not spuriously
+re-latch OTP data.
 UNVERIFIED against live Hollywood subword bus behavior."
   (declare (type u32 aligned mask shifted))
   (let ((off (logand aligned #xFFFFF)))
@@ -297,6 +296,12 @@ UNVERIFIED against live Hollywood subword bus behavior."
          (declare (type u32 cur))
          (starlet-mmio-write32 aligned
                                (logior (logand (logandc2 cur mask) #x30)
+                                       shifted))))
+      ((= off #x1EC)
+       (let ((cur (starlet-mmio-read32 aligned)))
+         (declare (type u32 cur))
+         (starlet-mmio-write32 aligned
+                               (logior (logand (logandc2 cur mask) #x7FFFFFFF)
                                        shifted))))
       (t
        (let ((cur (starlet-mmio-read32 aligned)))
