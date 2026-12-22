@@ -1,0 +1,17 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke CCPLEX Core 0, and halted
+ok All 4 cores booted EL3 -> EL2 -> EL1h -> EL0t and returned via SVC #0x7F
+ok All 4 cores took CPACR_EL1.FPEN trap (EC=0x07), lazy-enabled, and re-executed FMOV
+ok All 4 cores passed scalar FP64 FADD/FSUB/FMUL/FDIV/FMADD/FSQRT and FCMP/FCSEL
+ok All 4 cores passed FCVTZS/FCVTNS/FCVTPS/FCVTMS on -2.25 and 2.75
+ok All 4 cores verified FPCR RMode round-trip and FPSR IXC sticky flag
+ok PMC_SCRATCH3/4 completion marker, zero unexpected faults, and no unmapped SoC
+nx_coldboot_smp4_fp64_fpcr_cptr_trap_slice252: all passed
+[exit 0]
