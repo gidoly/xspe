@@ -164,6 +164,11 @@
                   (when (and (/= out1-pa 0) (>= out1-len 6))
                     (ncd-write-mac out1-pa))))))
        +ipc-ok+)
+      ((#x07 #x08)                      ; NCD_GET_WIRELESS_CONFIG / NCD_GET_LINK_STATUS_EX
+       (when (and (/= out0-pa 0) (> out0-len 0))
+         (dotimes (i out0-len)
+           (gc-write8 (+ out0-pa i) 0)))
+       +ipc-ok+)
       (t
        (when (= (logand *ios-net-said* 1) 0)
          (setq *ios-net-said* (logior *ios-net-said* 1))
@@ -458,6 +463,16 @@
     (#x100B                             ; WD_GetRadioLevel (0 = offline)
      (when (and (/= out-pa 0) (>= out-len 4))
        (gc-write32 out-pa 0))
+     +ipc-ok+)
+    (#x1006                             ; WD_SetRadioLevel (offline no-op)
+     +ipc-ok+)
+    (#x100C                             ; WD_GetAssociationStatus (0 = offline)
+     (when (and (/= out-pa 0) (>= out-len 4))
+       (gc-write32 out-pa 0))
+     +ipc-ok+)
+    (#x100F                             ; WD_GetChannel
+     (when (and (/= out-pa 0) (>= out-len 4))
+       (gc-write32 out-pa *wd-channel*))
      +ipc-ok+)
     (#x100E                             ; WD_GetInfo
      (when (and (/= out-pa 0) (> out-len 0))

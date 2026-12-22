@@ -734,6 +734,7 @@
         ((ios-path-eq pa "/dev/net/ip/top") +ios-dev-so+)
         ((ios-path-eq pa "/dev/net/ssl") +ios-dev-ssl+)
         ((ios-path-eq pa "/dev/net/wd/command") +ios-dev-wd+)
+        ((ios-path-eq pa "/dev/wl0") +ios-dev-wd+)
         ((ios-path-eq pa "/dev/sdio/slot0") +ios-dev-sdio+)
         ((ios-path-eq pa "/dev/usb/ven") +ios-dev-usbv5+)
         ((ios-path-eq pa "/dev/usb/hid") +ios-dev-usbv5+)
@@ -912,6 +913,9 @@
        (setq *stm-led-mode* (gc-read32 in-pa)))
      (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
      0)
+    (#x3001                             ; IOCTL_STM_GET_IDLEMODE
+     (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+     0)
     (#x3002                             ; IOCTL_STM_RELEASE_EH
      (when (= *stm-eh-pending* 1)
        (setq *stm-eh-pending* 2))
@@ -921,6 +925,10 @@
      (when (and (/= in-pa 0) (>= in-len 4))
        (setq *stm-vi-dim* (gc-read32 in-pa)))
      (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+     0)
+    (#x5002                             ; IOCTL_STM_GET_VIDIMMING
+     (when (and (/= out-pa 0) (>= out-len 4))
+       (gc-write32 out-pa *stm-vi-dim*))
      0)
     (#x6001                             ; IOCTL_STM_LEDFLASH
      (when (and (/= in-pa 0) (>= in-len 4))

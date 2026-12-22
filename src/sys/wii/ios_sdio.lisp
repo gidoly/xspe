@@ -188,31 +188,42 @@
      (when (and (/= out-pa 0) (>= out-len 4))
        (gc-write32 out-pa 0))
      +ipc-ok+)
+    (#x02                               ; USBV0_GETRHDESCR (zeroed, no hub devices)
+     (when (and (/= out-pa 0) (> out-len 0))
+       (dotimes (i out-len)
+         (gc-write8 (+ out-pa i) 0)))
+     +ipc-ok+)
+    ((#x05 #x06)                        ; USBV0_SETRHPORTSTATUS / USBV0_SETCFG
+     +ipc-ok+)
     (t +ipc-einval+)))
 
 (defun ios-usb-oh0-ioctlv (ioctl in-cnt out-cnt vec-pa)
   "IOS_IOCTLV handler for /dev/usb/oh0 (USBv0 minimal hub stub)"
   (declare (type u32 ioctl in-cnt out-cnt vec-pa))
-  (if (= ioctl #x00)                    ; USBV0_GETDEVLIST
-      (progn
-        (when (> out-cnt 0)
-          (let* ((out0-off (* 8 in-cnt))
-                 (out0-pa (gc-read32 (+ vec-pa out0-off)))
-                 (out0-len (gc-read32 (+ vec-pa out0-off 4))))
-            (declare (type u32 out0-off out0-pa out0-len))
-            (when (/= out0-pa 0)
-              (cond ((>= out0-len 4) (gc-write32 out0-pa 0))
-                    ((>= out0-len 1) (gc-write8 out0-pa 0))))))
-        (when (> out-cnt 1)
-          (let* ((out1-off (* 8 (+ in-cnt 1)))
-                 (out1-pa (gc-read32 (+ vec-pa out1-off)))
-                 (out1-len (gc-read32 (+ vec-pa out1-off 4))))
-            (declare (type u32 out1-off out1-pa out1-len))
-            (when (/= out1-pa 0)
-              (cond ((>= out1-len 4) (gc-write32 out1-pa 0))
-                    ((>= out1-len 1) (gc-write8 out1-pa 0))))))
-        +ipc-ok+)
-      +ipc-einval+))
+  (case ioctl
+    (#x00                               ; USBV0_GETDEVLIST
+     (when (> out-cnt 0)
+       (let* ((out0-off (* 8 in-cnt))
+              (out0-pa (gc-read32 (+ vec-pa out0-off)))
+              (out0-len (gc-read32 (+ vec-pa out0-off 4))))
+         (declare (type u32 out0-off out0-pa out0-len))
+         (when (/= out0-pa 0)
+           (cond ((>= out0-len 4) (gc-write32 out0-pa 0))
+                 ((>= out0-len 1) (gc-write8 out0-pa 0))))))
+     (when (> out-cnt 1)
+       (let* ((out1-off (* 8 (+ in-cnt 1)))
+              (out1-pa (gc-read32 (+ vec-pa out1-off)))
+              (out1-len (gc-read32 (+ vec-pa out1-off 4))))
+         (declare (type u32 out1-off out1-pa out1-len))
+         (when (/= out1-pa 0)
+           (cond ((>= out1-len 4) (gc-write32 out1-pa 0))
+                 ((>= out1-len 1) (gc-write8 out1-pa 0))))))
+     +ipc-ok+)
+    ((#x03 #x04 #x05 #x06)              ; CTRL/BLK/INTR/ISO: no device attached
+     +ipc-enoent+)
+    ((#x07 #x08 #x09)                   ; SUSPENDDEV/RESUMEDEV/CANCELENDPOINT
+     +ipc-ok+)
+    (t +ipc-einval+)))
 
 ;;; /dev/usb/kbd HLE (16-slot ring buffer of 16-byte keyboard_event messages; UNVERIFIED live).
 ;;; Message layout (16 bytes BE):
