@@ -373,7 +373,7 @@
   (spi-attach (tspi-bus *spi4*) 0 +lsm6ds3h+)
   (tuart-reset *uarta*) (tuart-reset *uartb*) (tuart-reset *uartc*) (tuart-reset *uartd*) (tuart-reset *uarte*)
   (tapb-reset *apbdma*)
-  (setq *soc-dma-lines* 0 *soc-host1x-irq* 0 *soc-usb1-irq* 0 *soc-mc-line* 0 *soc-emc-line* 0)
+  (setq *soc-dma-lines* 0 *soc-host1x-irq* 0 *soc-usb1-irq* 0 *soc-vic-irq* 0 *soc-mc-line* 0 *soc-emc-line* 0)
   (serial-console-clear *cona*) (serial-console-clear *conb*) (serial-console-clear *conc*)
   (serial-console-clear *cone*)
   (bt-attach *bt* +bcm4356a3+)
@@ -512,6 +512,9 @@
 
 (declaim (type u8 *soc-usb1-irq*))
 (defparameter *soc-usb1-irq* 0)
+
+(declaim (type u8 *soc-vic-irq*))
+(defparameter *soc-vic-irq* 0)
 
 (defmacro soc-line (bit spi level)
   `(let ((l (if (/= 0 ,level) 1 0)))
@@ -724,6 +727,15 @@
       (gic-spi *gic* (+ 32 20) l)))
   nil)
 
+(defun vic-sync-irq ()
+  "reflect VIC Falcon (logand IRQSTAT IRQMASK) into LIC bank 2 bit 8 / GIC SPI 72 (INTID 104, UNVERIFIED live boot)"
+  (let ((l (if (/= (logand (aref *media-irqstat* 0) (aref *media-irqmask* 0)) 0) 1 0)))
+    (unless (= l *soc-vic-irq*)
+      (setq *soc-vic-irq* l)
+      (lic-set-irq 72 l)
+      (gic-spi *gic* (+ 32 72) l)))
+  nil)
+
 (defun host1x-cdma-kick ()
   "drain Host1x channel 0 CDMA pushbuffer words from DRAM between DMAGET and DMAPUT (UNVERIFIED live boot)"
   (let ((ctrl (dev-reg *host1x* +host1x-ch0-dmactrl+)))
@@ -773,6 +785,7 @@
   (soc-line 27 90 (dev-irq *uartd*))
   (host1x-sync-irq)
   (usb1-sync-irq)
+  (vic-sync-irq)
   (soc-dma-lines)
   (soc-sync-tmr-irqs)
   (soctherm-sync-irq)
@@ -2195,10 +2208,14 @@
   (declare (type u32 eng off v mask))
   (let ((w (logand v mask)))
     (declare (type u32 w))
-    (cond ((= off #x1000) (setf (aref *media-irqstat* eng) (logior (aref *media-irqstat* eng) w)))
-          ((= off #x1004) (setf (aref *media-irqstat* eng) (logand (aref *media-irqstat* eng) (wrap 32 (lognot w)))))
-          ((= off #x1010) (setf (aref *media-irqmask* eng) (logior (aref *media-irqmask* eng) w)))
-          ((= off #x1014) (setf (aref *media-irqmask* eng) (logand (aref *media-irqmask* eng) (wrap 32 (lognot w)))))
+    (cond ((= off #x1000) (setf (aref *media-irqstat* eng) (logior (aref *media-irqstat* eng) w))
+                          (when (= eng 0) (vic-sync-irq)))
+          ((= off #x1004) (setf (aref *media-irqstat* eng) (logand (aref *media-irqstat* eng) (wrap 32 (lognot w))))
+                          (when (= eng 0) (vic-sync-irq)))
+          ((= off #x1010) (setf (aref *media-irqmask* eng) (logior (aref *media-irqmask* eng) w))
+                          (when (= eng 0) (vic-sync-irq)))
+          ((= off #x1014) (setf (aref *media-irqmask* eng) (logand (aref *media-irqmask* eng) (wrap 32 (lognot w))))
+                          (when (= eng 0) (vic-sync-irq)))
           ((= off #x1040) (setf (aref *media-mailbox0* eng) (dev-merge (aref *media-mailbox0* eng) v mask)))
           ((= off #x1044) (setf (aref *media-mailbox1* eng) (dev-merge (aref *media-mailbox1* eng) v mask)))
           ((= off #x1048) (setf (aref *media-scratch* eng) (dev-merge (aref *media-scratch* eng) v mask)))

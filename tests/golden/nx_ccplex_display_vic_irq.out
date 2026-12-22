@@ -1,0 +1,25 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL1 init marker
+ok SOR1 SOR_PWR SETTING_NEW self-cleared
+ok SOR1 SOR_LANE_SEQ_CTL SETTING_NEW self-cleared
+ok SOR1 DP_SPARE0 RW
+ok SOR1 HDCP BKSV RW
+ok DPAUX1 DP_AUXCTL TRANSACTREQ self-cleared
+ok DPAUX1 DP_AUXSTAT RO idle 0
+ok DPAUX1 INTR_AUX W1C
+ok MIPI_CAL STARTCAL self-cleared
+ok MIPI_CAL CAL_DONE RO bit set
+ok VIC MAILBOX0/1 RW
+ok VIC BOOTVEC RW
+ok VIC CPUCTL start->halted
+ok VIC IDLESTATE and HWCFG
+ok VIC SPI 72 last INTID
+ok VIC IRQSTAT at IRQ
+ok VIC SPI 72 IRQ count
+ok VIC IRQSTAT cleared by handler
+ok masked VIC IRQ stayed pending
+ok total IRQ count
+ok media mailbox isolation
+ok completion marker
+nx_ccplex_display_vic_irq: all passed
