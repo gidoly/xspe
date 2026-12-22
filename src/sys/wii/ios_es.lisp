@@ -17,17 +17,28 @@
 (in-package :sys.gc)
 
 (defconstant +es-max-contents+ 16)
+(defconstant +es-max-titles+ 8)
 (defconstant +es-tmd-size+ 520)
+(defconstant +es-tmd-min-size+ #x1E4)
+(defconstant +es-tik-size+ 676)
 (defconstant +es-tmd-view-size+ 108)
 (defconstant +es-tikview-size+ 216)
 (defconstant +es-content-size+ 256)
 (defconstant +es-cert-size+ 384)
 
-(declaim (type u32 *es-device-id* *es-title-id-hi* *es-title-id-lo*)
-         (type (simple-array u8 (520)) *es-tmd*)
-         (type (simple-array u8 (256)) *es-content-data*)
+(declaim (type u32 *es-device-id* *es-title-id-hi* *es-title-id-lo*
+               *es-add-slot* *es-add-tid-hi* *es-add-tid-lo*
+               *es-add-tmd-len* *es-add-cfd* *es-add-cid* *es-add-cpos*)
+         (type u8 *es-add-active* *es-add-cid-active*)
+         (type (simple-array u8 (520)) *es-tmd* *es-add-tmd*)
+         (type (simple-array u8 (256)) *es-content-data* *es-add-cbuf*)
          (type (simple-array u8 (16)) *es-cfd-open*)
-         (type (simple-array u32 (16)) *es-cfd-pos* *es-cfd-size* *es-cfd-idx*))
+         (type (simple-array u32 (16)) *es-cfd-pos* *es-cfd-size* *es-cfd-idx* *es-cfd-title*)
+         (type (simple-array u8 (8)) *es-title-used* *es-title-has-tik*)
+         (type (simple-array u32 (8)) *es-title-hi* *es-title-lo* *es-title-tmd-len*
+               *es-title-content-id* *es-title-content-len*)
+         (type (simple-array u8 (4160)) *es-title-tmd*)
+         (type (simple-array u8 (2048)) *es-title-content*))
 
 (defparameter *es-device-id* #x04000001)
 (defparameter *es-title-id-hi* #x00010000)
@@ -38,6 +49,27 @@
 (defparameter *es-cfd-pos* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *es-cfd-size* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *es-cfd-idx* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *es-cfd-title* (make-array 16 :element-type 'u32 :initial-element #xFFFFFFFF))
+(defparameter *es-title-used* (make-array 8 :element-type 'u8 :initial-element 0))
+(defparameter *es-title-has-tik* (make-array 8 :element-type 'u8 :initial-element 0))
+(defparameter *es-title-hi* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *es-title-lo* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *es-title-tmd-len* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *es-title-content-id* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *es-title-content-len* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *es-title-tmd* (make-array 4160 :element-type 'u8 :initial-element 0))
+(defparameter *es-title-content* (make-array 2048 :element-type 'u8 :initial-element 0))
+(defparameter *es-add-active* 0)
+(defparameter *es-add-slot* #xFFFFFFFF)
+(defparameter *es-add-tid-hi* 0)
+(defparameter *es-add-tid-lo* 0)
+(defparameter *es-add-tmd* (make-array 520 :element-type 'u8 :initial-element 0))
+(defparameter *es-add-tmd-len* 0)
+(defparameter *es-add-cid-active* 0)
+(defparameter *es-add-cfd* #xFFFFFFFF)
+(defparameter *es-add-cid* 0)
+(defparameter *es-add-cpos* 0)
+(defparameter *es-add-cbuf* (make-array 256 :element-type 'u8 :initial-element 0))
 
 (defun es-tmd-put16 (off v)
   (declare (type u32 off) (type u16 v))
@@ -85,18 +117,93 @@
   nil)
 
 (defun ios-es-reset ()
-  "reset /dev/es state, active Title ID, TMD and content handle table"
+  "reset /dev/es state, active Title ID, TMD, title install store and content handle table"
   (setq *es-device-id* #x04000001
         *es-title-id-hi* #x00010000
-        *es-title-id-lo* #x00000000)
+        *es-title-id-lo* #x00000000
+        *es-add-active* 0
+        *es-add-slot* #xFFFFFFFF
+        *es-add-tid-hi* 0
+        *es-add-tid-lo* 0
+        *es-add-tmd-len* 0
+        *es-add-cid-active* 0
+        *es-add-cfd* #xFFFFFFFF
+        *es-add-cid* 0
+        *es-add-cpos* 0)
   (ios-es-build-tmd)
   (dotimes (i +es-content-size+)
-    (setf (aref *es-content-data* i) (logand (+ #x40 i) #xFF)))
+    (setf (aref *es-content-data* i) (logand (+ #x40 i) #xFF)
+          (aref *es-add-cbuf* i) 0))
+  (dotimes (i +es-tmd-size+)
+    (setf (aref *es-add-tmd* i) 0))
   (dotimes (i +es-max-contents+)
     (setf (aref *es-cfd-open* i) 0
           (aref *es-cfd-pos* i) 0
           (aref *es-cfd-size* i) 0
-          (aref *es-cfd-idx* i) 0))
+          (aref *es-cfd-idx* i) 0
+          (aref *es-cfd-title* i) #xFFFFFFFF))
+  (dotimes (i +es-max-titles+)
+    (setf (aref *es-title-used* i) 0
+          (aref *es-title-has-tik* i) 0
+          (aref *es-title-hi* i) 0
+          (aref *es-title-lo* i) 0
+          (aref *es-title-tmd-len* i) 0
+          (aref *es-title-content-id* i) 0
+          (aref *es-title-content-len* i) 0))
+  (dotimes (i 4160) (setf (aref *es-title-tmd* i) 0))
+  (dotimes (i 2048) (setf (aref *es-title-content* i) 0))
+  nil)
+
+(defun es-find-title (tid-hi tid-lo)
+  "return installed title slot 0..7 for (TID-HI, TID-LO), or FFFFFFFFh if absent"
+  (declare (type u32 tid-hi tid-lo))
+  (let ((found #xFFFFFFFF))
+    (declare (type u32 found))
+    (dotimes (i +es-max-titles+)
+      (when (and (= found #xFFFFFFFF)
+                 (/= (aref *es-title-used* i) 0)
+                 (= (aref *es-title-hi* i) tid-hi)
+                 (= (aref *es-title-lo* i) tid-lo))
+        (setq found i)))
+    found))
+
+(defun es-alloc-title (tid-hi tid-lo)
+  "find existing slot (installed or ticket-only) for (TID-HI, TID-LO), else first free slot"
+  (declare (type u32 tid-hi tid-lo))
+  (let ((found #xFFFFFFFF))
+    (declare (type u32 found))
+    (dotimes (i +es-max-titles+)
+      (when (and (= found #xFFFFFFFF)
+                 (or (/= (aref *es-title-used* i) 0)
+                     (/= (aref *es-title-has-tik* i) 0))
+                 (= (aref *es-title-hi* i) tid-hi)
+                 (= (aref *es-title-lo* i) tid-lo))
+        (setq found i)))
+    (when (= found #xFFFFFFFF)
+      (dotimes (i +es-max-titles+)
+        (when (and (= found #xFFFFFFFF)
+                   (= (aref *es-title-used* i) 0)
+                   (= (aref *es-title-has-tik* i) 0))
+          (setq found i))))
+    found))
+
+(defun es-installed-title-count ()
+  "return count of committed installed titles"
+  (let ((cnt 0))
+    (declare (type u32 cnt))
+    (dotimes (i +es-max-titles+)
+      (when (/= (aref *es-title-used* i) 0)
+        (setq cnt (+ cnt 1))))
+    cnt))
+
+(defun es-close-title-cfds (slot)
+  "close any open content handles bound to installed title SLOT"
+  (declare (type u32 slot))
+  (dotimes (i +es-max-contents+)
+    (when (and (/= (aref *es-cfd-open* i) 0)
+               (= (aref *es-cfd-title* i) slot))
+      (setf (aref *es-cfd-open* i) 0
+            (aref *es-cfd-title* i) #xFFFFFFFF)))
   nil)
 
 (defun es-hex-digit (nib)
@@ -150,9 +257,27 @@
         (setf (aref *es-cfd-open* i) 1
               (aref *es-cfd-pos* i) 0
               (aref *es-cfd-size* i) +es-content-size+
-              (aref *es-cfd-idx* i) idx)
+              (aref *es-cfd-idx* i) idx
+              (aref *es-cfd-title* i) #xFFFFFFFF)
         (setq found i)))
     (if (= found #xFFFFFFFF) +ipc-einval+ found)))
+
+(defun es-open-title-content (tslot idx)
+  "open content IDX bound to installed title slot TSLOT (or FFFFFFFFh for default synthetic)"
+  (declare (type u32 tslot idx))
+  (if (= tslot #xFFFFFFFF)
+      (es-open-content idx)
+      (let ((found #xFFFFFFFF))
+        (declare (type u32 found))
+        (dotimes (i +es-max-contents+)
+          (when (and (= found #xFFFFFFFF) (= (aref *es-cfd-open* i) 0))
+            (setf (aref *es-cfd-open* i) 1
+                  (aref *es-cfd-pos* i) 0
+                  (aref *es-cfd-size* i) (aref *es-title-content-len* tslot)
+                  (aref *es-cfd-idx* i) idx
+                  (aref *es-cfd-title* i) tslot)
+            (setq found i)))
+        (if (= found #xFFFFFFFF) +ipc-einval+ found))))
 
 (defun ios-es-ioctlv (ioctl in-cnt out-cnt vec-pa)
   "handle IOS_Ioctlv on /dev/es"
@@ -166,6 +291,134 @@
              (out0-len (if (> out-cnt 0) (ipc-vec-len vec-pa in-cnt) 0)))
         (declare (type u32 out0-pa out0-len))
         (cond
+          ((= ioctl #x01)               ; ES_ADDTICKET (UNVERIFIED)
+           (if (< in-cnt 1)
+               +ipc-einval+
+               (let ((tik-pa (ipc-vec-ptr vec-pa 0))
+                     (tik-len (ipc-vec-len vec-pa 0)))
+                 (declare (type u32 tik-pa tik-len))
+                 (if (or (< tik-len +es-tik-size+) (not (ipc-range-ok tik-pa tik-len)))
+                     +ipc-einval+
+                     (let* ((tid-hi (gc-read32 (wrap 32 (+ tik-pa #x1DC))))
+                            (tid-lo (gc-read32 (wrap 32 (+ tik-pa #x1E0))))
+                            (slot (es-alloc-title tid-hi tid-lo)))
+                       (declare (type u32 tid-hi tid-lo slot))
+                       (if (= slot #xFFFFFFFF)
+                           +ipc-einval+
+                           (progn
+                             (setf (aref *es-title-has-tik* slot) 1
+                                   (aref *es-title-hi* slot) tid-hi
+                                   (aref *es-title-lo* slot) tid-lo)
+                             0)))))))
+          ((= ioctl #x02)               ; ES_ADDTITLESTART (UNVERIFIED)
+           (if (or (/= *es-add-active* 0) (< in-cnt 1))
+               +ipc-einval+
+               (let ((tmd-pa (ipc-vec-ptr vec-pa 0))
+                     (tmd-len (ipc-vec-len vec-pa 0)))
+                 (declare (type u32 tmd-pa tmd-len))
+                 (if (or (< tmd-len +es-tmd-min-size+)
+                         (> tmd-len +es-tmd-size+)
+                         (not (ipc-range-ok tmd-pa tmd-len)))
+                     +ipc-einval+
+                     (let ((tid-hi (gc-read32 (wrap 32 (+ tmd-pa #x18C))))
+                           (tid-lo (gc-read32 (wrap 32 (+ tmd-pa #x190)))))
+                       (declare (type u32 tid-hi tid-lo))
+                       (dotimes (i +es-tmd-size+) (setf (aref *es-add-tmd* i) 0))
+                       (dotimes (i tmd-len) (setf (aref *es-add-tmd* i) (gc-read8 (+ tmd-pa i))))
+                       (setq *es-add-active* 1
+                             *es-add-tid-hi* tid-hi
+                             *es-add-tid-lo* tid-lo
+                             *es-add-tmd-len* tmd-len
+                             *es-add-cid-active* 0
+                             *es-add-cfd* #xFFFFFFFF
+                             *es-add-cid* 0
+                             *es-add-cpos* 0)
+                       0)))))
+          ((= ioctl #x03)               ; ES_ADDCONTENTSTART (UNVERIFIED)
+           (if (or (= *es-add-active* 0) (/= *es-add-cid-active* 0) (< in-cnt 2))
+               +ipc-einval+
+               (let ((tpa (ipc-vec-ptr vec-pa 0))
+                     (tlen (ipc-vec-len vec-pa 0))
+                     (cpa (ipc-vec-ptr vec-pa 1))
+                     (clen (ipc-vec-len vec-pa 1)))
+                 (declare (type u32 tpa tlen cpa clen))
+                 (if (or (< tlen 8) (not (ipc-range-ok tpa 8))
+                         (< clen 4) (not (ipc-range-ok cpa 4)))
+                     +ipc-einval+
+                     (let ((tid-hi (gc-read32 tpa))
+                           (tid-lo (gc-read32 (wrap 32 (+ tpa 4))))
+                           (cid (gc-read32 cpa)))
+                       (declare (type u32 tid-hi tid-lo cid))
+                       (if (or (/= tid-hi *es-add-tid-hi*)
+                               (/= tid-lo *es-add-tid-lo*))
+                           +ipc-einval+
+                           (progn
+                             (dotimes (i +es-content-size+) (setf (aref *es-add-cbuf* i) 0))
+                             (setq *es-add-cid-active* 1
+                                   *es-add-cfd* 0
+                                   *es-add-cid* cid
+                                   *es-add-cpos* 0)
+                             0)))))))
+          ((= ioctl #x04)               ; ES_ADDCONTENTDATA (UNVERIFIED)
+           (if (or (= *es-add-active* 0) (= *es-add-cid-active* 0) (< in-cnt 2))
+               +ipc-einval+
+               (let ((fpa (ipc-vec-ptr vec-pa 0))
+                     (flen (ipc-vec-len vec-pa 0))
+                     (dpa (ipc-vec-ptr vec-pa 1))
+                     (dlen (ipc-vec-len vec-pa 1)))
+                 (declare (type u32 fpa flen dpa dlen))
+                 (if (or (< flen 4) (not (ipc-range-ok fpa 4))
+                         (and (> dlen 0) (not (ipc-range-ok dpa dlen))))
+                     +ipc-einval+
+                     (let ((cfd (gc-read32 fpa)))
+                       (declare (type u32 cfd))
+                       (if (or (/= cfd *es-add-cfd*)
+                               (> dlen +es-content-size+)
+                               (> (+ *es-add-cpos* dlen) +es-content-size+))
+                           +ipc-einval+
+                           (progn
+                             (dotimes (i dlen)
+                               (setf (aref *es-add-cbuf* (+ *es-add-cpos* i))
+                                     (gc-read8 (+ dpa i))))
+                             (setq *es-add-cpos* (+ *es-add-cpos* dlen))
+                             0)))))))
+          ((= ioctl #x05)               ; ES_ADDCONTENTFINISH (UNVERIFIED)
+           (if (or (= *es-add-active* 0) (= *es-add-cid-active* 0) (< in-cnt 1))
+               +ipc-einval+
+               (let ((fpa (ipc-vec-ptr vec-pa 0))
+                     (flen (ipc-vec-len vec-pa 0)))
+                 (declare (type u32 fpa flen))
+                 (if (or (< flen 4) (not (ipc-range-ok fpa 4))
+                         (/= (gc-read32 fpa) *es-add-cfd*))
+                     +ipc-einval+
+                     (progn
+                       (setq *es-add-cid-active* 0
+                             *es-add-cfd* #xFFFFFFFF)
+                       0)))))
+          ((= ioctl #x06)               ; ES_ADDTITLEFINISH (UNVERIFIED)
+           (if (or (= *es-add-active* 0) (/= *es-add-cid-active* 0))
+               +ipc-einval+
+               (let ((slot (es-alloc-title *es-add-tid-hi* *es-add-tid-lo*)))
+                 (declare (type u32 slot))
+                 (if (= slot #xFFFFFFFF)
+                     +ipc-einval+
+                     (let ((tmd-base (* slot +es-tmd-size+))
+                           (c-base (* slot +es-content-size+)))
+                       (declare (type u32 tmd-base c-base))
+                       (dotimes (i +es-tmd-size+)
+                         (setf (aref *es-title-tmd* (+ tmd-base i)) (aref *es-add-tmd* i)))
+                       (dotimes (i +es-content-size+)
+                         (setf (aref *es-title-content* (+ c-base i)) (aref *es-add-cbuf* i)))
+                       (setf (aref *es-title-used* slot) 1
+                             (aref *es-title-hi* slot) *es-add-tid-hi*
+                             (aref *es-title-lo* slot) *es-add-tid-lo*
+                             (aref *es-title-tmd-len* slot) *es-add-tmd-len*
+                             (aref *es-title-content-id* slot) *es-add-cid*
+                             (aref *es-title-content-len* slot) *es-add-cpos*)
+                       (ios-fs-ensure-title-dirs *es-add-tid-hi* *es-add-tid-lo*)
+                       (setq *es-add-active* 0
+                             *es-add-slot* #xFFFFFFFF)
+                       0)))))
           ((= ioctl #x07)               ; ES_GETDEVICEID
            (if (and (> out-cnt 0) (>= out0-len 4) (ipc-range-ok out0-pa 4))
                (progn (gc-write32 out0-pa *es-device-id*) 0)
@@ -184,13 +437,21 @@
           ((= ioctl #x09)               ; ES_OPENTITLECONTENT
            (if (< in-cnt 1)
                +ipc-einval+
-               (let* ((vidx (if (>= in-cnt 3) 2 0))
+               (let* ((has-tid (and (>= in-cnt 3)
+                                    (>= (ipc-vec-len vec-pa 0) 8)
+                                    (ipc-range-ok (ipc-vec-ptr vec-pa 0) 8)))
+                      (vidx (if (>= in-cnt 3) 2 0))
                       (cpa (ipc-vec-ptr vec-pa vidx))
                       (clen (ipc-vec-len vec-pa vidx)))
                  (declare (type u32 vidx cpa clen))
                  (if (or (< clen 4) (not (ipc-range-ok cpa 4)))
                      +ipc-einval+
-                     (es-open-content (gc-read32 cpa))))))
+                     (let ((tslot (if has-tid
+                                      (es-find-title (gc-read32 (ipc-vec-ptr vec-pa 0))
+                                                     (gc-read32 (wrap 32 (+ (ipc-vec-ptr vec-pa 0) 4))))
+                                      #xFFFFFFFF)))
+                       (declare (type u32 tslot))
+                       (es-open-title-content tslot (gc-read32 cpa)))))))
           ((= ioctl #x0A)               ; ES_READCONTENT
            (if (or (< in-cnt 1) (< out-cnt 1) (not (ipc-range-ok out0-pa out0-len)))
                +ipc-einval+
@@ -205,11 +466,17 @@
                            +ipc-einval+
                            (let* ((pos (aref *es-cfd-pos* cfd))
                                   (sz (aref *es-cfd-size* cfd))
+                                  (tslot (aref *es-cfd-title* cfd))
                                   (avail (if (< pos sz) (- sz pos) 0))
                                   (n (if (< out0-len avail) out0-len avail)))
-                             (declare (type u32 pos sz avail n))
-                             (dotimes (i n)
-                               (gc-write8 (+ out0-pa i) (aref *es-content-data* (+ pos i))))
+                             (declare (type u32 pos sz tslot avail n))
+                             (if (= tslot #xFFFFFFFF)
+                                 (dotimes (i n)
+                                   (gc-write8 (+ out0-pa i) (aref *es-content-data* (+ pos i))))
+                                 (let ((c-base (* tslot +es-content-size+)))
+                                   (declare (type u32 c-base))
+                                   (dotimes (i n)
+                                     (gc-write8 (+ out0-pa i) (aref *es-title-content* (+ c-base pos i))))))
                              (setf (aref *es-cfd-pos* cfd) (+ pos n))
                              n)))))))
           ((= ioctl #x0B)               ; ES_CLOSECONTENT
@@ -227,15 +494,30 @@
                            +ipc-einval+))))))
           ((= ioctl #x0E)               ; ES_GETTITLESCNT (UNVERIFIED)
            (if (and (> out-cnt 0) (>= out0-len 4) (ipc-range-ok out0-pa 4))
-               (progn (gc-write32 out0-pa 1) 0)
+               (let ((cnt (es-installed-title-count)))
+                 (declare (type u32 cnt))
+                 (gc-write32 out0-pa (if (> cnt 0) cnt 1))
+                 0)
                +ipc-einval+))
           ((= ioctl #x0F)               ; ES_GETTITLES (UNVERIFIED)
            (if (and (> out-cnt 0) (>= out0-len 8) (ipc-range-ok out0-pa 8))
-               (progn
-                 (ios-es-sync-disc-title)
-                 (gc-write32 out0-pa *es-title-id-hi*)
-                 (gc-write32 (+ out0-pa 4) *es-title-id-lo*)
-                 0)
+               (let ((cnt (es-installed-title-count)))
+                 (declare (type u32 cnt))
+                 (if (= cnt 0)
+                     (progn
+                       (ios-es-sync-disc-title)
+                       (gc-write32 out0-pa *es-title-id-hi*)
+                       (gc-write32 (+ out0-pa 4) *es-title-id-lo*)
+                       0)
+                     (let ((max-out (ash out0-len -3))
+                           (w 0))
+                       (declare (type u32 max-out w))
+                       (dotimes (i +es-max-titles+)
+                         (when (and (/= (aref *es-title-used* i) 0) (< w max-out))
+                           (gc-write32 (+ out0-pa (ash w 3)) (aref *es-title-hi* i))
+                           (gc-write32 (+ out0-pa (ash w 3) 4) (aref *es-title-lo* i))
+                           (setq w (+ w 1))))
+                       0)))
                +ipc-einval+))
           ((= ioctl #x10)               ; ES_GETTITLECONTENTSCNT (UNVERIFIED)
            (if (and (> out-cnt 0) (>= out0-len 4) (ipc-range-ok out0-pa 4))
@@ -286,6 +568,16 @@
                  (if (or (< in0-len 4) (not (ipc-range-ok in0-pa 4)))
                      +ipc-einval+
                      (es-open-content (gc-read32 in0-pa))))))
+          ((= ioctl #x17)               ; ES_ADDTITLECANCEL (UNVERIFIED)
+           (if (= *es-add-active* 0)
+               +ipc-einval+
+               (progn
+                 (setq *es-add-active* 0
+                       *es-add-slot* #xFFFFFFFF
+                       *es-add-cid-active* 0
+                       *es-add-cfd* #xFFFFFFFF
+                       *es-add-cpos* 0)
+                 0)))
           ((= ioctl #x18)               ; ES_GETCONSUMPTION (UNVERIFIED)
            (if (and (> out-cnt 0) (>= out0-len 4) (ipc-range-ok out0-pa 4))
                (progn (gc-write32 out0-pa 0) 0)
@@ -370,6 +662,27 @@
                +ipc-einval+))
           ((= ioctl #x21)               ; ES_SETUID (UNVERIFIED)
            0)
+          ((= ioctl #x22)               ; ES_DELETETITLE (UNVERIFIED)
+           (if (< in-cnt 1)
+               +ipc-einval+
+               (let ((tpa (ipc-vec-ptr vec-pa 0))
+                     (tlen (ipc-vec-len vec-pa 0)))
+                 (declare (type u32 tpa tlen))
+                 (if (or (< tlen 8) (not (ipc-range-ok tpa 8)))
+                     +ipc-einval+
+                     (let ((slot (es-find-title (gc-read32 tpa)
+                                                (gc-read32 (wrap 32 (+ tpa 4))))))
+                       (declare (type u32 slot))
+                       (if (= slot #xFFFFFFFF)
+                           +ipc-enoent+
+                           (progn
+                             (es-close-title-cfds slot)
+                             (setf (aref *es-title-used* slot) 0
+                                   (aref *es-title-has-tik* slot) 0
+                                   (aref *es-title-tmd-len* slot) 0
+                                   (aref *es-title-content-id* slot) 0
+                                   (aref *es-title-content-len* slot) 0)
+                             0)))))))
           ((= ioctl #x23)               ; ES_SEEKCONTENT
            (if (< in-cnt 3)
                +ipc-einval+
@@ -385,20 +698,102 @@
                          (< l2 4) (not (ipc-range-ok p2 4)))
                      +ipc-einval+
                      (es-seek-content (gc-read32 p0) (gc-read32 p1) (gc-read32 p2))))))
+          ((= ioctl #x24)               ; ES_DELETETITLECONTENT (UNVERIFIED)
+           (if (< in-cnt 1)
+               +ipc-einval+
+               (let ((tpa (ipc-vec-ptr vec-pa 0))
+                     (tlen (ipc-vec-len vec-pa 0)))
+                 (declare (type u32 tpa tlen))
+                 (if (or (< tlen 8) (not (ipc-range-ok tpa 8)))
+                     +ipc-einval+
+                     (let ((slot (es-find-title (gc-read32 tpa)
+                                                (gc-read32 (wrap 32 (+ tpa 4))))))
+                       (declare (type u32 slot))
+                       (if (= slot #xFFFFFFFF)
+                           +ipc-enoent+
+                           (progn
+                             (es-close-title-cfds slot)
+                             (setf (aref *es-title-content-len* slot) 0)
+                             0)))))))
+          ((= ioctl #x2B)               ; ES_IDENTIFY (UNVERIFIED; #x20 kept for ES_GETTITLEID)
+           (if (< in-cnt 2)
+               +ipc-einval+
+               (let ((cpa (ipc-vec-ptr vec-pa 0))
+                     (clen (ipc-vec-len vec-pa 0))
+                     (tmd-pa (ipc-vec-ptr vec-pa 1))
+                     (tmd-len (ipc-vec-len vec-pa 1)))
+                 (declare (type u32 cpa clen tmd-pa tmd-len))
+                 (if (or (and (> clen 0) (not (ipc-range-ok cpa clen)))
+                         (< tmd-len +es-tmd-min-size+)
+                         (> tmd-len +es-tmd-size+)
+                         (not (ipc-range-ok tmd-pa tmd-len)))
+                     +ipc-einval+
+                     (let ((tid-hi (gc-read32 (wrap 32 (+ tmd-pa #x18C))))
+                           (tid-lo (gc-read32 (wrap 32 (+ tmd-pa #x190)))))
+                       (declare (type u32 tid-hi tid-lo))
+                       (setq *es-title-id-hi* tid-hi
+                             *es-title-id-lo* tid-lo)
+                       (dotimes (i +es-tmd-size+) (setf (aref *es-tmd* i) 0))
+                       (dotimes (i tmd-len) (setf (aref *es-tmd* i) (gc-read8 (+ tmd-pa i))))
+                       (ios-fs-ensure-title-dirs tid-hi tid-lo)
+                       0)))))
           ((= ioctl #x2C)               ; ES_GETSTOREDTMDSIZE
            (if (and (> out-cnt 0) (>= out0-len 4) (ipc-range-ok out0-pa 4))
-               (progn
-                 (ios-es-sync-disc-title)
-                 (gc-write32 out0-pa +es-tmd-size+)
-                 0)
+               (if (and (> in-cnt 0)
+                        (>= (ipc-vec-len vec-pa 0) 8)
+                        (ipc-range-ok (ipc-vec-ptr vec-pa 0) 8))
+                   (let ((slot (es-find-title (gc-read32 (ipc-vec-ptr vec-pa 0))
+                                              (gc-read32 (wrap 32 (+ (ipc-vec-ptr vec-pa 0) 4))))))
+                     (declare (type u32 slot))
+                     (if (= slot #xFFFFFFFF)
+                         (if (> (es-installed-title-count) 0)
+                             +ipc-enoent+
+                             (progn
+                               (ios-es-sync-disc-title)
+                               (gc-write32 out0-pa +es-tmd-size+)
+                               0))
+                         (progn
+                           (gc-write32 out0-pa (aref *es-title-tmd-len* slot))
+                           0)))
+                   (progn
+                     (ios-es-sync-disc-title)
+                     (gc-write32 out0-pa +es-tmd-size+)
+                     0))
                +ipc-einval+))
           ((= ioctl #x2D)               ; ES_GETSTOREDTMD
-           (if (and (> out-cnt 0) (>= out0-len +es-tmd-size+) (ipc-range-ok out0-pa +es-tmd-size+))
-               (progn
-                 (ios-es-sync-disc-title)
-                 (dotimes (i +es-tmd-size+)
-                   (gc-write8 (+ out0-pa i) (aref *es-tmd* i)))
-                 0)
+           (if (and (> out-cnt 0) (ipc-range-ok out0-pa out0-len))
+               (if (and (> in-cnt 0)
+                        (>= (ipc-vec-len vec-pa 0) 8)
+                        (ipc-range-ok (ipc-vec-ptr vec-pa 0) 8))
+                   (let ((slot (es-find-title (gc-read32 (ipc-vec-ptr vec-pa 0))
+                                              (gc-read32 (wrap 32 (+ (ipc-vec-ptr vec-pa 0) 4))))))
+                     (declare (type u32 slot))
+                     (if (= slot #xFFFFFFFF)
+                         (if (> (es-installed-title-count) 0)
+                             +ipc-enoent+
+                             (if (>= out0-len +es-tmd-size+)
+                                 (progn
+                                   (ios-es-sync-disc-title)
+                                   (dotimes (i +es-tmd-size+)
+                                     (gc-write8 (+ out0-pa i) (aref *es-tmd* i)))
+                                   0)
+                                 +ipc-einval+))
+                         (let ((tlen (aref *es-title-tmd-len* slot))
+                               (tbase (* slot +es-tmd-size+)))
+                           (declare (type u32 tlen tbase))
+                           (if (< out0-len tlen)
+                               +ipc-einval+
+                               (progn
+                                 (dotimes (i tlen)
+                                   (gc-write8 (+ out0-pa i) (aref *es-title-tmd* (+ tbase i))))
+                                 0)))))
+                   (if (>= out0-len +es-tmd-size+)
+                       (progn
+                         (ios-es-sync-disc-title)
+                         (dotimes (i +es-tmd-size+)
+                           (gc-write8 (+ out0-pa i) (aref *es-tmd* i)))
+                         0)
+                       +ipc-einval+))
                +ipc-einval+))
           ((= ioctl #x2E)               ; ES_GETSHAREDCONTENTCNT
            (if (and (> out-cnt 0) (>= out0-len 4) (ipc-range-ok out0-pa 4))
