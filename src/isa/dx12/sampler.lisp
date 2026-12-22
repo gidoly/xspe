@@ -100,7 +100,7 @@
               :border-color[1] (gfx-ref g sampler i border-g)
               :border-color[2] (gfx-ref g sampler i border-b)
               :border-color[3] (gfx-ref g sampler i border-a)
-              :min-lod (gfx-ref g sampler i min-lod)
+              :min-lod min-lod
               :max-lod max-lod)
     desc))
 
