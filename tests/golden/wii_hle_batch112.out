@@ -1,0 +1,8 @@
+ipc-irq: cnt 11 last-msg 00004100 last-pi 00014000 end-pi 00010000 pend 0
+dev-aes: fd 0 enc 0 dec 0 close 0 ct 7649ABAC8119B246CEE98E9B12E9197D rt 1
+dev-sha: fd 0 init 0 fin 0 close 0 dig A9993E364706816ABA3E25717850C26C9CD0D89D match 1
+dev-stm: fd 0 res 0 close 0 idle 00000000
+mem-sync: m1 B112D00E m2 11/0/0/0/0/0/0/0/0/0/0/0/B112D00E
+unmapped: 0 io-unknown: 0
+hle-batch112: done
+[exit 0]
