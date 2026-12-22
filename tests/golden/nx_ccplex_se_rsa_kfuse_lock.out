@@ -1,0 +1,9 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok SE RSA-2048 DST=4 SE_RSA_OUTPUT and DST=0 OUT_LL DMA match oracle
+ok SE RSA sticky locks enforced and NS EL1h slot 0 rejected
+ok KFUSE DONE|CRCPASS state and auto-increment reads succeeded
+ok FUSE_CTRL READ, SBK mirror, PRIVATEKEYDISABLE and DISABLEREGPROGRAM enforced
+ok no unmapped SoC accesses
+nx_ccplex_se_rsa_kfuse_lock: all passed
+[exit 0]
