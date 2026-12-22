@@ -1,0 +1,17 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok Phase 1 DC-A immediate syncpt 1 incremented
+ok Phase 1 IRQ count
+ok Phase 2 DC-B immediate syncpt 2 incremented
+ok Phase 2 IRQ count
+ok Phase 3 frame syncpts deferred before soc-advance
+ok Phase 3 soc-advance immediately asserted Host1x SPI 65
+ok completion marker
+ok IRQ count (DC-A imm + DC-B imm + frame syncpts)
+ok all 3 IRQs were Host1x SPI 65 (INTID 97)
+ok HOST1X_SYNC_INTSTATUS bit 30 observed in all 3 IRQs
+ok SYNCPT_THRESH_CPU0_INT_STATUS_0 observed (1, 2, 3|4)
+ok host1x-sync-irq cleared GICD_ISPENDR3 bit 1 before EOIR
+ok Host1x IRQ, LIC bank 2 bit 1, and GICD_ISPENDR3 bit 1 cleared
+ok unmapped MMIO count
+nx_ccplex_dc_host1x_syncpt_irq: all passed
