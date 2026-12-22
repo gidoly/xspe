@@ -1,0 +1,7 @@
+gx: a display copy that scales its lines or makes fields: copied one line to one
+stage1: mem1=01800000 hwver=00000021 ios=003A1920 sc=1 srr0-ok=1 r3=18005678 ps=41180000/418C0000
+stage2: dec=1 pe-tok=1 tok=00001800 pe-fin=1 efb=FF4080C0 xfb-nz=1 si=03808080
+stage3: exi=00000004/CAFE1800 arint=2 aram=1800BEEF fs=0/4/0/4/0:57494930
+done=B180D00E unk=0 unmap=0
+batch180: done
+[exit 0]
