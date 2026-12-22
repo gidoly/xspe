@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok Part 1: 128-bit ADDS/ADCS & SUBS/SBCS with carry/borrow
+ok Part 1: ADC/SBC flag preservation
+ok Part 1: CCMP/CCMN (reg & imm) & CSEL/CSINC/CSINV/CSNEG
+ok Part 2: UMULH/SMULH & SMADDL/UMADDL/MADD/MSUB
+ok Part 2: SDIV/UDIV normal, div-by-0, INT64_MIN/-1 & INT32_MIN/-1
+ok Part 3: SBFM/UBFM/BFM & EXTR (64/32)
+ok Part 3: RBIT/REV/REV16/REV32 & CLZ/CLS edge cases
+ok Part 4: 128-bit LDXP+STXP succeed & LDAXP+CLREX+STLXP fail untouched
+ok zero unexpected EL1 faults
+ok no unmapped SoC accesses
+nx_horizon_el0_alu_bitfield_excl_slice214: all passed
+[exit 0]
