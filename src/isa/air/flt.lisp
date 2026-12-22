@@ -67,10 +67,10 @@
          :guard ((or (finf-p (ffmt w) a) (fnan-p (ffmt w) a)) (undefined-behavior)))))
 
 (defair uitofp (a)
-  (:int (w rw) (fop rw (a) (int-to-f (ffmt rw) :rne a) :rw rw)))
+  (:int (w rw) (fop rw () (int-to-f (ffmt rw) :rne a) :rw rw)))
 
 (defair sitofp (a)
-  (:int (w rw) (fop rw (a) (int-to-f (ffmt rw) :rne (sext w a)) :rw rw)))
+  (:int (w rw) (fop rw () (int-to-f (ffmt rw) :rne (sext w a)) :rw rw)))
 
 (defair fptrunc (a)
   (:float (w rw) :require (> w rw)

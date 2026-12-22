@@ -193,18 +193,20 @@
                             (t `(let ((,r ,core)) ,o))))))
            (guard (getf options :guard))
            (body (if guard `(if ,(first guard) ,(second guard) ,out) out))
-           (body (if (eq nan :fast)
+           (body (if (and (eq nan :fast) vars)
                      `(if ,(if (cdr vars)
                                `(or ,@(mapcar (lambda (v) (air-nonfinite-form f v)) vars))
                                (air-nonfinite-form f (car vars)))
                           (undefined ,rw)
                           ,body)
                      body))
-           (body (ecase denorm-in
-                   (:preserve body)
-                   (:flush `(let ,(mapcar (lambda (v) `(,v (fdaz ,f ,v))) vars) ,body))
-                   (:any `(let ,(mapcar (lambda (v) `(,v (air-either ,v (fdaz ,f ,v)))) vars)
-                            ,body)))))
+           (body (if (null vars)
+                     body
+                     (ecase denorm-in
+                       (:preserve body)
+                       (:flush `(let ,(mapcar (lambda (v) `(,v (fdaz ,f ,v))) vars) ,body))
+                       (:any `(let ,(mapcar (lambda (v) `(,v (air-either ,v (fdaz ,f ,v)))) vars)
+                                ,body))))))
       (air-tmpl body subst)))
 
   (defun air-tmpl (form subst)
