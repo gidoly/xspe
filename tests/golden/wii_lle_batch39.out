@@ -1,0 +1,6 @@
+aes-chain: src 00010010/00010020 dst 00010110/00010120 chain 1 diff 1 dec 1 copy 1 ivk 1 iso 1 irq 1
+sha-stream: src 0D400240/0D400280 h C98714B1 6F92C8A7 70E9FC22 9DF834D1 688E282F eq 1 iso 1 irq 1
+gpiob-pol: in 00000004 flg 00000001/00000000/00000000/00000002/00000000 irq 1/0/0/1/0/1/0
+timer-wrap: ppc 0/0/1/0/0 arm 0/0/1/0/0
+err: unmapped 0 unknown 0
+[exit 0]
