@@ -226,7 +226,11 @@
         (a5 (rd32 (+ cmd 20))) (a6 (rd32 (+ cmd 24))) (a7 (rd32 (+ cmd 28))))
     (declare (type u32 a1 a2 a3 a4 a5 a6 a7))
     (case (logand (rd32 cmd) #xFF)
-      (1 (gpu-run-list (ctr-gsp-va->pa a1) a2))
+      (1 (let ((pa (ctr-gsp-va->pa a1)) (g (gpu)))
+           (declare (type u32 pa))
+           (setf (aref (isa.pica:pg-regs g) #x23A) (ldb (byte 28 0) (ash pa -3))
+                 (aref (isa.pica:pg-regs g) #x238) (ldb (byte 20 0) (ash a2 -3)))
+           (gpu-run-list pa a2)))
       (2 ;; start1 value1 end1 start2 value2 end2 control: both triggered regions raise PSC0 once, at the second
        (let ((both (and (/= a1 0) (logbitp 0 a7) (/= a4 0) (logbitp 16 a7))) (irq 0))
          (declare (type u32 irq))
@@ -250,6 +254,7 @@
       (4 ;; in out size in-line out-line flags
        (gpu-texture-copy (logand a1 (lognot 7)) (logand a2 (lognot 7)) a3 a4 a5)
        #x10)
+      (5 0) ;; CacheFlush: host memory is coherent
       (otherwise 0))))
 
 ;;; ---- the registers ------------------------------------------------------------------------------

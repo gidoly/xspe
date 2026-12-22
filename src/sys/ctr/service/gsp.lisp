@@ -264,6 +264,10 @@
 
 ;;; ---- the GX queue ----------------------------------------------------------------------------------
 
+(defconstant +gx-err-unknown-cmd+ #xE0C02BF4)
+(defconstant +gx-status-stopped+ 1)
+(defconstant +gx-status-failed+ #x80)
+
 (defun gx-one (cmd)
   "the GX command at CMD -> the interrupts it raises"
   (declare (type u32 cmd))
@@ -272,7 +276,7 @@
       ;; RequestDma(source, destination, size): a copy, in one address space
       (let ((src (rd32 (+ cmd 4))) (dst (rd32 (+ cmd 8))) (size (rd32 (+ cmd 12))))
         (setq *gsp-dma* (+ *gsp-dma* 1))
-        (when (and (ctr-range-mapped-p src size) (ctr-range-mapped-p dst size))
+        (when (and (> size 0) (ctr-range-mapped-p src size) (ctr-range-mapped-p dst size))
           (dotimes (k size) (wr8 (+ dst k) (rd8 (+ src k)))))
         #x40)
       (ctr-gx-run cmd)))
@@ -281,17 +285,30 @@
 (defctr-raw-command "xspe::ctr::gsp" #xC (1 0)
   (let ((thread (gsp-session-thread)) (va (gsp-va)))
     (when (and (< thread 4) (/= va 0))
-      (let* ((q (+ va #x800 (* thread #x200))) (index (rd8 q)) (pending (rd8 (+ q 1))) (mask 0) (go t))
-        (declare (type u32 q index pending mask))
+      (let* ((q (+ va #x800 (* thread #x200))) (index (mod (rd8 q) 15)) (pending (rd8 (+ q 1))) (raised 0) (go t))
+        (declare (type u32 q index pending raised))
         (loop while (and go (> pending 0))
-              do (if (or (/= (rd8 (+ q 3)) 0) (= (rd8 (+ q 2)) 1))
-                     (progn (wr8 (+ q 2) 1) (setq go nil))
-                     (let ((cmd (+ q #x20 (* index #x20))))
-                       (setq mask (logior mask (gx-one cmd)) index (mod (+ index 1) 15) pending (- pending 1))
-                       (when (/= (rd8 (+ cmd 2)) 0) (wr8 (+ q 2) 1)))))
+              do (if (or (/= (rd8 (+ q 3)) 0) (= (rd8 (+ q 2)) +gx-status-stopped+))
+                     (progn (wr8 (+ q 2) +gx-status-stopped+) (setq go nil))
+                     (let* ((cmd (+ q #x20 (* index #x20)))
+                            (id (rd8 cmd))
+                            (irq (if (> id 5)
+                                     (progn
+                                       (setq *gsp-gx* (+ *gsp-gx* 1))
+                                       (wr32 (+ q 4) +gx-err-unknown-cmd+)
+                                       (wr8 (+ q 2) +gx-status-failed+)
+                                       0)
+                                     (gx-one cmd))))
+                       (declare (type u32 cmd id irq))
+                       (when (/= irq 0)
+                         (dotimes (k 7) (when (logbitp k irq) (queue-interrupt thread k)))
+                         (setq raised 1))
+                       (setq index (mod (+ index 1) 15) pending (- pending 1))
+                       (when (/= (rd8 (+ cmd 2)) 0) (wr8 (+ q 2) +gx-status-stopped+)))))
         (wr8 q index)
         (wr8 (+ q 1) pending)
-        (raise-mask thread mask))))
+        (when (/= raised 0)
+          (signal-obj (aref *gsp-event* thread))))))
   +ok+)
 
 ;;; ---- the vblank --------------------------------------------------------------------------------------
