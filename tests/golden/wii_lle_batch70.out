@@ -1,0 +1,5 @@
+gpio-eep: in A/5A fl 20/0 irq 1/1->1/1->0/0 eep BEEF/BEEF/FFFF
+usb: e 01000010/1114/6 st 1001/1 iq 1->1->0 p 1 rst 0/0/0 o 10/2 rs 8000/0 ie 80000000/0 cmd 0
+tmr-otp: iq 0->1->0 otp 04030201 b0 1000 ddr 1/1
+nand: id ECDC1095 st E0 iq 1 prog 0A/55 er FF/FF faults 0 unknown 0
+[exit 0]
