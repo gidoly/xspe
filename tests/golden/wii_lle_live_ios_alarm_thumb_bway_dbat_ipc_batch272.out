@@ -1,0 +1,9 @@
+ios-boot: marker B0070272 rst FFFFFFFF ahb 00000000->FFFFFFFF dacr 00000001
+alarm: val 00000002 cnt 1 bway-cnt 1
+round1-open: cmd 1 tag 414C524D fd 9 result 9
+round2-ioctl: cmd 6 fd 9 ioctl 42 arg 00001234 mem1 00004EFC mem2 00004EFC thumb-lr FFFF013C result 0
+round3-close: cmd 2 fd 9 result 0 reply 00006080 fd-open 0
+dbat3: bway-mem1 00004EFC bway-dbat 00004EFC token DBA70272
+ipc-summary: rounds 3 open 1 ioctl 1 close 1 last 2 verify 600D0272 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
