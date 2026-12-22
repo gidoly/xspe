@@ -1,0 +1,7 @@
+dsp: the mail 12345678 goes to no microcode (the DSP's are not run): taken at once, each counted
+broadway: r3=00005A5A r4=12345678 r5=00000400 r6=00F701F0 r7=BEBAFECA
+starlet: irq-count=1 ipc-flag=40000000 sctlr=00002079 armirq=00000000 done=CAFEBABE
+prot: aipprot=00000001 ahbprot=FFFFFFFF
+hollywood: exi0=00000000 exi1=00000400 sipoll=00F701F0 sisr=00000000 aicr=00000002 aivr=00005A5A aiscnt=00000000 aid=10020000
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+[exit 0]
