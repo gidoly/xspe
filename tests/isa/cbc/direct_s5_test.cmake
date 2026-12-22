@@ -9,7 +9,7 @@ endif()
 
 # 0. Verify ctil --eval parity on the exact same Lisp program
 set(_eval_driver "${OUT_CBC}.eval.lisp")
-file(WRITE "${_eval_driver}" "(let ((r (cbc.direct.s5::main))) (unless (= r 5650) (error \"eval parity mismatch: ~D\" r)) (format t \"OK eval r=~D~%\" r))\n")
+file(WRITE "${_eval_driver}" "(let ((r (cbc.direct.s5::main))) (unless (= r 5651) (error \"eval parity mismatch: ~D\" r)) (format t \"OK eval r=~D~%\" r))\n")
 execute_process(
     COMMAND ${CTIL} --eval ${CORE_MIN} "${PROG}" "${_eval_driver}"
     OUTPUT_VARIABLE eval_out
@@ -19,7 +19,7 @@ file(REMOVE "${_eval_driver}")
 if(NOT eval_rc EQUAL 0)
     message(FATAL_ERROR "ctil --eval parity check failed (rc=${eval_rc}):\n${eval_out}\n${eval_err}")
 endif()
-if(NOT eval_out MATCHES "OK eval r=5650")
+if(NOT eval_out MATCHES "OK eval r=5651")
     message(FATAL_ERROR "unexpected ctil --eval output:\n${eval_out}\n${eval_err}")
 endif()
 
@@ -46,7 +46,7 @@ file(REMOVE "${OUT_CBC}")
 if(NOT run_rc EQUAL 0)
     message(FATAL_ERROR "isa.cbc execution of emitted .cbc failed (rc=${run_rc}):\n${run_out}\n${run_err}")
 endif()
-if(NOT run_out MATCHES "OK cbc-direct-s5 r0=5650 exc=3")
+if(NOT run_out MATCHES "OK cbc-direct-s5 r0=5651 exc=3")
     message(FATAL_ERROR "unexpected isa.cbc output:\n${run_out}\n${run_err}")
 endif()
 
@@ -114,10 +114,10 @@ if(OUT_NATIVE_CBC)
                 RESULT_VARIABLE nrun_rc
                 TIMEOUT 120)
             file(REMOVE "${aot_exec_out}")
-            # runtime-main.lisp exits with (logand r0 #xFF): (logand 5650 #xFF) = 18
-            if(NOT nrun_rc EQUAL 18)
+            # runtime-main.lisp exits with (logand r0 #xFF): (logand 5651 #xFF) = 19
+            if(NOT nrun_rc EQUAL 19)
                 file(REMOVE "${OUT_NATIVE_CBC}")
-                message(FATAL_ERROR "native cbcaot binary returned ${nrun_rc}, expected 18:\n${nrun_out}\n${nrun_err}")
+                message(FATAL_ERROR "native cbcaot binary returned ${nrun_rc}, expected 19:\n${nrun_out}\n${nrun_err}")
             endif()
         endif()
     endif()

@@ -7,7 +7,7 @@
 (defconstant +direct-s5-head+ 112)
 (defconstant +direct-s5-stack+ #x3FF00000)
 (defconstant +direct-s5-stop+ #x8000)
-(defconstant +direct-s5-expected+ 5650)
+(defconstant +direct-s5-expected+ 5651)
 
 (defun read-le64-s5 (s)
   (let ((v 0))

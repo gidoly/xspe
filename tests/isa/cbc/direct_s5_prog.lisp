@@ -159,10 +159,8 @@
     (incf acc w)                                   ;; 33
     acc))                                          ;; total = 771
 
-(defun main ()
+(define-entry main "main" ()
   (+ (test-optional)
      (test-byte-fields)
      (test-bitwise)
      (test-deftype-places)))
-
-(define-entry main "main")

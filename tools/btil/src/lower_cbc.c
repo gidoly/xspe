@@ -2785,7 +2785,7 @@ static void emit_ldb(cbc_fn_ctx *fc, L sz_expr, L pos_expr, L x_expr, int dst, i
 		emit_branch(fc, OP_BZ, REG_SCR1, lbl_zero);
 		emit_branch(fc, OP_BZ, r_sz, lbl_zero);
 
-		emit_word(fc->m, enc_dab(OP_SHRU, W64, dst, r_x, r_pos));
+		emit_word(fc->m, enc_dab(OP_SHRU, W64, REG_SCR2, r_x, r_pos));
 		emit_const64(fc->m, REG_SCR0, 64);
 		emit_word(fc->m, enc_dab(OP_LTU, W64, REG_SCR1, r_sz, REG_SCR0));
 		emit_branch(fc, OP_BZ, REG_SCR1, lbl_full);
@@ -2793,7 +2793,7 @@ static void emit_ldb(cbc_fn_ctx *fc, L sz_expr, L pos_expr, L x_expr, int dst, i
 		emit_const64(fc->m, REG_SCR0, 1);
 		emit_word(fc->m, enc_dab(OP_SHL, W64, REG_SCR1, REG_SCR0, r_sz));
 		emit_word(fc->m, enc_dab(OP_SUB, W64, REG_SCR1, REG_SCR1, REG_SCR0));
-		emit_word(fc->m, enc_dab(OP_AND, W64, dst, dst, REG_SCR1));
+		emit_word(fc->m, enc_dab(OP_AND, W64, dst, REG_SCR2, REG_SCR1));
 		emit_branch(fc, OP_BR, 0, lbl_done);
 
 		bind_label(fc, lbl_zero);
@@ -2801,6 +2801,8 @@ static void emit_ldb(cbc_fn_ctx *fc, L sz_expr, L pos_expr, L x_expr, int dst, i
 		emit_branch(fc, OP_BR, 0, lbl_done);
 
 		bind_label(fc, lbl_full);
+		emit_mov(fc->m, dst, REG_SCR2);
+
 		bind_label(fc, lbl_done);
 	}
 }
@@ -2888,7 +2890,7 @@ static void emit_ldb_bspec(cbc_fn_ctx *fc, L bspec, L x_expr, int dst, int depth
 		emit_branch(fc, OP_BZ, REG_SCR1, lbl_zero);
 		emit_branch(fc, OP_BZ, r_sz, lbl_zero);
 
-		emit_word(fc->m, enc_dab(OP_SHRU, W64, dst, r_x, r_pos));
+		emit_word(fc->m, enc_dab(OP_SHRU, W64, REG_SCR2, r_x, r_pos));
 		emit_const64(fc->m, REG_SCR0, 64);
 		emit_word(fc->m, enc_dab(OP_LTU, W64, REG_SCR1, r_sz, REG_SCR0));
 		emit_branch(fc, OP_BZ, REG_SCR1, lbl_full);
@@ -2896,7 +2898,7 @@ static void emit_ldb_bspec(cbc_fn_ctx *fc, L bspec, L x_expr, int dst, int depth
 		emit_const64(fc->m, REG_SCR0, 1);
 		emit_word(fc->m, enc_dab(OP_SHL, W64, REG_SCR1, REG_SCR0, r_sz));
 		emit_word(fc->m, enc_dab(OP_SUB, W64, REG_SCR1, REG_SCR1, REG_SCR0));
-		emit_word(fc->m, enc_dab(OP_AND, W64, dst, dst, REG_SCR1));
+		emit_word(fc->m, enc_dab(OP_AND, W64, dst, REG_SCR2, REG_SCR1));
 		emit_branch(fc, OP_BR, 0, lbl_done);
 
 		bind_label(fc, lbl_zero);
@@ -2904,6 +2906,8 @@ static void emit_ldb_bspec(cbc_fn_ctx *fc, L bspec, L x_expr, int dst, int depth
 		emit_branch(fc, OP_BR, 0, lbl_done);
 
 		bind_label(fc, lbl_full);
+		emit_mov(fc->m, dst, REG_SCR2);
+
 		bind_label(fc, lbl_done);
 	}
 }
