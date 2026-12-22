@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote SMP boot seed, woke CCPLEX Core 0, and halted
+ok All 4 cores booted EL3 -> NS EL1h -> NS EL0t with TPIDR_EL1 and SYSCTR/CNTV
+ok Shared atomic barrier (LDAXR/STLXR) reached 4 across all 4 EL0t cores
+ok GICv2 SGI broadcast (filter=01) handled on Cores 1, 2, 3 and EL0t verified
+ok PMC_SCRATCH0/3/4 completion marker and GICv2 setup verified
+ok Zero unexpected faults/IARs and no unmapped SoC accesses
+nx_coldboot_bpmp_smp4_el3_el1_el0_slice222: all passed
+[exit 0]
