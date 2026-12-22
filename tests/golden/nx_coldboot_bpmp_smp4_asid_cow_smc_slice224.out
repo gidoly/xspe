@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke CCPLEX Core 0, and halted
+ok All 4 cores booted EL3 -> NS EL1h (distinct ASIDs 1..4) -> NS EL0t
+ok All 4 cores took 1 COW DFSC=#x0F fault and isolated private pages
+ok All 4 cores completed SVC -> SMC #0x224 SecMon round-trip
+ok PMC_SCRATCH0/3/4 completion marker verified
+ok Zero unexpected faults and no unmapped SoC accesses
+nx_coldboot_bpmp_smp4_asid_cow_smc_slice224: all passed
+[exit 0]
