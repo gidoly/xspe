@@ -1,0 +1,14 @@
+ios-boot: marker B0070271 rst FFFFFFFF ahb 00000000->FFFFFFFF
+round1-open: cmd 1 tag 4F483130 fd 7 result 7
+round2-ohci1: cmd 6 fd 7 ioctl 01 rev 00000010 ctrl 00000000 rha 00000002 result 0
+round3-close: cmd 2 fd 7 result 0
+round4-open: cmd 1 tag 53443130 fd 6 result 6
+round5-sdhc1: cmd 6 fd 6 ioctl 02 caps 010032B2 ver 00000000 clk 000E0103 result 0
+round6-close: cmd 2 fd 6 result 0 reply 00006140 fd-open 0
+fpu: cnt 1 srr1 00000032 f1 4014000000000000
+pgm: cnt 1 srr1 00022032
+isi: cnt 1 srr0 60000000 srr1 10002032
+tlbie: before AAAA0271 after 71B10271
+ipc-summary: rounds 6 open 2 ioctl 2 close 2 last 2 verify 600D0271 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
