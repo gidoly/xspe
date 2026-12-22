@@ -1,0 +1,4 @@
+sec-dom-perm: r1 11223344 d0 29 f0 21000040 d1 2D f1 21000040
+pg-dom-perm: r2 55667788 d2 2B f2 20000040 d3 2F f3 20000040 dcnt 4
+und: r3 9A spsr D3 ucnt 1 faults 4 unmapped 0 exc 0
+[exit 0]
