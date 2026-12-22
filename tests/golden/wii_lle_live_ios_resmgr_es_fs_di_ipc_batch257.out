@@ -1,0 +1,8 @@
+ios-boot: marker B0070257 rst FFFFFFFF ahb 00000000->FFFFFFFF
+round1-open: cmd 1 tag 45530001 fd 3 result 3 reply 00006000
+round2-ioctl: cmd 6 fd 3 ioctl 0B result 0 reply 00006040 otp 12345257
+round2-sha1: 6E1A34B4 92FB44D8 9B35C10D 89E94BCF 6C4D7EA5
+round3-close: cmd 2 fd 3 result 0 reply 00006080 fd-open 0
+ipc-summary: rounds 3 open 1 ioctl 1 close 1 last 2 verify 600D0257 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
