@@ -492,7 +492,7 @@
 (defun ios-kbd-read (buf-pa len)
   "IOS_Read handler for /dev/usb/kbd (16-byte non-blocking event dequeue)"
   (declare (type u32 buf-pa len))
-  (cond ((or (< len 16) (not (ipc-range-ok buf-pa 16))) +ipc-einval+)
+  (cond ((or (< len 16) (not (ipc-ram-range-ok buf-pa 16))) +ipc-einval+)
         ((> *kbd-q-count* 0)
          (let ((base (ash *kbd-q-head* 4)))
            (declare (type u32 base))
@@ -513,12 +513,12 @@
   (case cmd
     (#x00                               ; set LEDs
      (cond ((= in-len 0) 0)
-           ((not (ipc-range-ok in-pa in-len)) +ipc-einval+)
+           ((not (ipc-ram-range-ok in-pa in-len)) +ipc-einval+)
            (t (setq *kbd-leds* (logand (gc-read8 in-pa) #xFF))
               0)))
     (#x01                               ; get LEDs
      (cond ((= out-len 0) 0)
-           ((not (ipc-range-ok out-pa out-len)) +ipc-einval+)
+           ((not (ipc-ram-range-ok out-pa out-len)) +ipc-einval+)
            (t (gc-write8 out-pa *kbd-leds*)
               0)))
     (t +ipc-einval+)))

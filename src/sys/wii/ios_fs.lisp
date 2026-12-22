@@ -80,6 +80,17 @@
   (declare (type u32 pa len))
   (and (/= pa 0) (<= (+ (the u64 pa) (the u64 len)) #x100000000)))
 
+(defun ipc-ram-range-ok (pa len)
+  "true when PA is non-zero and [PA, PA + LEN) fits within Wii MEM1 or MEM2"
+  (declare (type u32 pa len))
+  (if (not (ipc-range-ok pa len))
+      nil
+      (let ((end (+ (the u64 pa) (the u64 len))))
+        (declare (type u64 end))
+        (or (<= end +mem1-size+)
+            (and (>= pa +mem2-base+)
+                 (<= end (+ (the u64 +mem2-base+) (the u64 +mem2-size+))))))))
+
 (defun ipc-write-reply (req-pa cmd res)
   "write the 3-word IOS IPC reply header at REQ-PA (cmd=8 IPC_REPLY, result=RES, prev-cmd=CMD)"
   (declare (type u32 req-pa cmd res))

@@ -137,7 +137,7 @@
                *ipc-requests* *ios-said*
                *ipc-reply-head* *ipc-reply-tail* *ipc-reply-count*
                *stm-led-mode* *stm-led-flash* *stm-vi-dim* *stm-idle-mode*
-               *stm-eh-pending* *stm-eh-req* *stm-eh-cmd*
+               *stm-eh-pending* *stm-eh-req* *stm-eh-cmd* *stm-eh-event*
                *di-spinup-flag* *di-dvd-video-en* *di-max-rot*
                *di-audio-cfg-en* *di-audio-cfg-sz* *di-stopped*)
          (type (simple-array u8 (16)) *hw-aes-key* *hw-aes-iv*
@@ -240,9 +240,13 @@
 (defparameter *stm-led-flash* 0)
 (defparameter *stm-vi-dim* 0)
 (defparameter *stm-idle-mode* 0)
+(defconstant +stm-event-reset+ #x00020000)
+(defconstant +stm-event-power+ #x00000800)
+
 (defparameter *stm-eh-pending* 0)
 (defparameter *stm-eh-req* 0)
 (defparameter *stm-eh-cmd* 0)
+(defparameter *stm-eh-event* 0)
 (defparameter *di-spinup-flag* 0)
 (defparameter *di-dvd-video-en* 0)
 (defparameter *di-max-rot* 0)
@@ -902,7 +906,7 @@ UNVERIFIED against live Hollywood hardware."
         *ipc-requests* 0 *ios-said* 0
         *ipc-reply-head* 0 *ipc-reply-tail* 0 *ipc-reply-count* 0
         *stm-led-mode* 0 *stm-led-flash* 0 *stm-vi-dim* 0 *stm-idle-mode* 0
-        *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0
+        *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0 *stm-eh-event* 0
         *di-spinup-flag* 0 *di-dvd-video-en* 0 *di-max-rot* 0
         *di-audio-cfg-en* 0 *di-audio-cfg-sz* 0 *di-stopped* 0)
   (dotimes (i 16)
@@ -1055,7 +1059,7 @@ UNVERIFIED against live Hollywood hardware."
   (if (and (< fd +ios-max-fds+) (/= (aref *ios-fd-kind* fd) +ios-dev-none+))
       (progn
         (when (= (aref *ios-fd-kind* fd) +ios-dev-stm-ev+)
-          (setq *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0))
+          (setq *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0 *stm-eh-event* 0))
         (setf (aref *ios-fd-kind* fd) +ios-dev-none+
               (aref *ios-fd-slot* fd) 0
               (aref *ios-fd-pos* fd) 0
@@ -1068,7 +1072,7 @@ UNVERIFIED against live Hollywood hardware."
   (declare (type u32 ioctl in-pa in-len out-pa out-len))
   (case ioctl
     (#x12                               ; DVDLowInquiry
-     (if (or (< out-len 32) (not (ipc-range-ok out-pa 32)))
+     (if (or (< out-len 32) (not (ipc-ram-range-ok out-pa 32)))
          +ipc-einval+
          (progn
            (dotimes (i 8) (gc-write32 (+ out-pa (* 4 i)) 0))
@@ -1077,18 +1081,18 @@ UNVERIFIED against live Hollywood hardware."
            1)))
     (#x70                               ; DVDLowReadDiskID
      ;; UNVERIFIED exact hardware error code for u32-wrapping /dev/di IPC pointers
-     (cond ((or (< out-len 32) (not (ipc-range-ok out-pa 32)))
+     (cond ((or (< out-len 32) (not (ipc-ram-range-ok out-pa 32)))
             +ipc-einval+)
            ((and (di-disc-present-p) (= (di-dma-read 0 out-pa 32) 0))
             (setq *di-error* +di-err-none+ *di-stopped* 0) 1)
            (t
             (setq *di-error* +di-err-out-of-range+) 2)))
     (#x71                               ; DVDLowRead (decrypted from open Wii partition)
-     (if (and (>= in-len 12) (ipc-range-ok in-pa 12) (/= out-pa 0))
+     (if (and (>= in-len 12) (ipc-ram-range-ok in-pa 12) (/= out-pa 0))
          (let* ((n (gc-read32 (+ in-pa 4)))
                 (log-off (ash (the u64 (gc-read32 (+ in-pa 8))) 2)))
            (declare (type u32 n) (type u64 log-off))
-           (cond ((and (> n 0) (not (ipc-range-ok out-pa n)))
+           (cond ((and (> n 0) (not (ipc-ram-range-ok out-pa n)))
                   +ipc-einval+)
                  ((and (<= n out-len) (= (wii-part-dma-read log-off out-pa n) 0))
                   (setq *di-error* +di-err-none+ *di-stopped* 0) 1)
@@ -1106,7 +1110,7 @@ UNVERIFIED against live Hollywood hardware."
     (#x7B                               ; DVDLowPrepareCoverRegister (no-op; UNVERIFIED)
      1)
     (#x7E                               ; DVDLowReadBCA (UNVERIFIED)
-     (if (or (< out-len 64) (not (ipc-range-ok out-pa 64)))
+     (if (or (< out-len 64) (not (ipc-ram-range-ok out-pa 64)))
          +ipc-einval+
          (progn
            (dotimes (i 16) (gc-write32 (+ out-pa (* 4 i)) 0))
@@ -1144,11 +1148,11 @@ UNVERIFIED against live Hollywood hardware."
      (wii-close-partition)
      1)
     (#x8D                               ; DVDLowUnencryptedRead (raw disc read)
-     (if (and (>= in-len 12) (ipc-range-ok in-pa 12) (/= out-pa 0))
+     (if (and (>= in-len 12) (ipc-ram-range-ok in-pa 12) (/= out-pa 0))
          (let* ((n (gc-read32 (+ in-pa 4)))
                 (disc-off (ash (the u64 (gc-read32 (+ in-pa 8))) 2)))
            (declare (type u32 n) (type u64 disc-off))
-           (cond ((and (> n 0) (not (ipc-range-ok out-pa n)))
+           (cond ((and (> n 0) (not (ipc-ram-range-ok out-pa n)))
                   +ipc-einval+)
                  ((and (<= n out-len) (= (di-dma-read disc-off out-pa n) 0))
                   (setq *di-error* +di-err-none+ *di-stopped* 0) 1)
@@ -1189,7 +1193,7 @@ UNVERIFIED against live Hollywood hardware."
          (progn (setq *di-error* +di-err-none+) 1)
          (progn (setq *di-error* +di-err-out-of-range+) 2)))
     (#xDA                               ; DVDLowReadDiskBca
-     (if (or (< out-len 64) (not (ipc-range-ok out-pa 64)))
+     (if (or (< out-len 64) (not (ipc-ram-range-ok out-pa 64)))
          +ipc-einval+
          (progn
            (dotimes (i 16) (gc-write32 (+ out-pa (* 4 i)) 0))
@@ -1256,7 +1260,8 @@ UNVERIFIED against live Hollywood hardware."
                0)))
         (#x3002                         ; IOCTL_STM_RELEASE_EH
          (when (= *stm-eh-pending* 1)
-           (setq *stm-eh-pending* 2))
+           (setq *stm-eh-event* 0
+                 *stm-eh-pending* 2))
          (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
          0)
         (#x5001                         ; IOCTL_STM_VIDIMMING
@@ -1296,14 +1301,15 @@ UNVERIFIED against live Hollywood hardware."
     (7                                  ; virtual NAND file FD
      (ios-fs-file-ioctl (aref *ios-fd-slot* fd) (aref *ios-fd-pos* fd) ioctl out-pa out-len))
     (9                                  ; /dev/stm/eventhook
-     (cond ((and (> out-len 0) (or (< out-len 4) (not (ipc-range-ok out-pa 4))))
+     (cond ((and (> out-len 0) (or (< out-len 4) (not (ipc-ram-range-ok out-pa 4))))
             +ipc-einval+)
            ((= ioctl #x1000)
             ;; UNVERIFIED exact hardware error code for invalid/wrapping eventhook req-pa or unknown ioctl
-            (if (or (/= *stm-eh-pending* 0) (not (ipc-range-ok req-pa 4)))
+            (if (or (/= *stm-eh-pending* 0) (not (ipc-ram-range-ok req-pa 32)))
                 +ipc-einval+
                 (progn
-                  (setq *stm-eh-pending* 1 *stm-eh-req* req-pa *stm-eh-cmd* (gc-read32 req-pa))
+                  (setq *stm-eh-pending* 1 *stm-eh-req* req-pa
+                        *stm-eh-cmd* (gc-read32 req-pa) *stm-eh-event* 0)
                   +ipc-pending+)))
            (t +ipc-einval+)))
     (11                                 ; /dev/net/kd/request
@@ -1328,16 +1334,26 @@ UNVERIFIED against live Hollywood hardware."
        (say 1 "wii: IOS_IOCTL " (hex ioctl 4) " on device kind " (udec kind) " is not implemented"))
      +ipc-einval+)))
 
-(defun ipc-ram-range-ok (pa len)
-  "true when PA is non-zero and [PA, PA + LEN) fits within Wii MEM1 or MEM2"
-  (declare (type u32 pa len))
-  (if (not (ipc-range-ok pa len))
-      nil
-      (let ((end (+ (the u64 pa) (the u64 len))))
-        (declare (type u64 end))
-        (or (<= end +mem1-size+)
-            (and (>= pa +mem2-base+)
-                 (<= end (+ (the u64 +mem2-base+) (the u64 +mem2-size+))))))))
+(defun ios-stm-fire-event (event-code)
+  "deliver an async /dev/stm/eventhook event (e.g. +STM-EVENT-RESET+ / +STM-EVENT-POWER+); returns 1 if delivered, 0 if no hook pending (UNVERIFIED live)"
+  (declare (type u32 event-code))
+  (if (/= *stm-eh-pending* 1)
+      0
+      (let* ((eh-req *stm-eh-req*)
+             (eh-cmd *stm-eh-cmd*)
+             (eh-ok (ipc-ram-range-ok eh-req 32))
+             (eh-out (if eh-ok (gc-read32 (+ eh-req 24)) 0))
+             (eh-olen (if eh-ok (gc-read32 (+ eh-req 28)) 0)))
+        (declare (type u32 eh-req eh-cmd eh-out eh-olen))
+        (setq *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0 *stm-eh-event* 0)
+        (when (and (/= eh-out 0) (>= eh-olen 4) (ipc-ram-range-ok eh-out 4))
+          (gc-write32 eh-out event-code))
+        (when eh-ok
+          (ipc-push-reply eh-req eh-cmd 0))
+        (when (and (/= (logand *ipc-ppcctrl* #x04) 0) (/= (logand *ipc-ppcctrl* #x10) 0))
+          (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+)))
+        (hw-update-irqs)
+        1)))
 
 (defun ios-handle-di-ioctlv (ioctl in-cnt out-cnt vec-pa)
   "IOS_IOCTLV handler for /dev/di (DVDLowOpenPartition / WithTmdAndTicket / WithTmdAndTicketView)"
@@ -1769,14 +1785,16 @@ UNVERIFIED against live Hollywood hardware."
                    (when (= *stm-eh-pending* 2)
                      (let* ((eh-req *stm-eh-req*)
                             (eh-cmd *stm-eh-cmd*)
-                            (eh-ok (ipc-range-ok eh-req 32))
+                            (eh-ev *stm-eh-event*)
+                            (eh-ok (ipc-ram-range-ok eh-req 32))
                             (eh-out (if eh-ok (gc-read32 (+ eh-req 24)) 0))
                             (eh-olen (if eh-ok (gc-read32 (+ eh-req 28)) 0)))
-                       (declare (type u32 eh-req eh-cmd eh-out eh-olen))
-                       (setq *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0)
-                       (when (and (/= eh-out 0) (>= eh-olen 4) (ipc-range-ok eh-out 4))
-                         (gc-write32 eh-out 0))
-                       (ipc-push-reply eh-req eh-cmd 0)))
+                       (declare (type u32 eh-req eh-cmd eh-ev eh-out eh-olen))
+                       (setq *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0 *stm-eh-event* 0)
+                       (when (and (/= eh-out 0) (>= eh-olen 4) (ipc-ram-range-ok eh-out 4))
+                         (gc-write32 eh-out eh-ev))
+                       (when eh-ok
+                         (ipc-push-reply eh-req eh-cmd 0))))
                    ;; Deliver deferred Bluetooth INTRMSG requests if HCI events are now queued
                    (loop while (= (ios-bt-has-ready-intr) 1)
                          do (let ((bt-req (ios-bt-complete-intr-req)))
