@@ -1,0 +1,427 @@
+;;;; definsn.lisp - declarative core:definsn registration for RDNA/GFX9-GFX12 derived strictly from DEFRDNASEM.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Loaded after sem.lisp and gen/sem-*.lisp so *RDNA-SEMS* is already populated.
+;;;; Leaves RDNA-DECODE (decode.lisp) untouched.
+;;;;
+;;;; Every instruction in (rdna-encodings) is registered via core:definsn on the
+;;;; 64-bit normalized encoding word (low 32 bits for 32-bit formats, full 64
+;;;; bits for 64-bit formats):
+;;;;   - Instructions with an executable core DEFRDNASEM body (single-lane ALU
+;;;;     semantics passing RDNA-ALU-SEM-P without trailing literal K, or SOPP
+;;;;     branch semantics over PC/SCC/VCC/EXEC) have their DEFRDNASEM body
+;;;;     rewritten directly into core vocabulary over RDNA wave state (lane 0
+;;;;     for VALU, no dotimes, no guessed bodies).
+;;;;   - All other instructions (memory/DS/MIMG/SMEM/system/wait/trailing-K or
+;;;;     opcodes without a DEFRDNASEM entry) use (unsourced "[RDNA-ISA]: ...").
+
+(in-package :isa.rdna)
+
+;;; ---- run-time wave register helpers (static subset, lane 0 for VALU) ---------------------------
+
+(defun rdna-def-read-s32 (cpu code)
+  "Read 32-bit RDNA operand CODE (0..127 SGPR, 128..208 inline int, 251..253 flags, 256..511 lane-0 VGPR)."
+  (declare (type rdna cpu) (type u32 code))
+  (cond ((>= code +src-vgpr0+)
+         (aref (rdna-vgpr cpu) (rdna-vgpr-index (logand (- code +src-vgpr0+) #xFF) 0)))
+        ((< code 128)
+         (if (= code +src-null+) 0 (aref (rdna-sgpr cpu) code)))
+        ((<= code 192) (- code 128))
+        ((<= code 208) (wrap 32 (- 192 code)))
+        ((= code +src-scc+) (rdna-scc cpu))
+        ((= code +src-vccz+) (b2i (= (aref (rdna-sgpr cpu) +src-vcc-lo+) 0)))
+        ((= code +src-execz+) (b2i (= (aref (rdna-sgpr cpu) +src-exec-lo+) 0)))
+        (t 0)))
+
+(defun rdna-def-read-s64 (cpu code)
+  "Read 64-bit RDNA operand pair starting at CODE (lane 0 for VGPRs)."
+  (declare (type rdna cpu) (type u32 code))
+  (cond ((>= code +src-vgpr0+)
+         (let ((v (logand (- code +src-vgpr0+) #xFF)))
+           (logior (aref (rdna-vgpr cpu) (rdna-vgpr-index v 0))
+                   (ash (aref (rdna-vgpr cpu) (rdna-vgpr-index (logand (+ v 1) #xFF) 0)) 32))))
+        ((< code 127)
+         (if (= code +src-null+)
+             0
+             (logior (aref (rdna-sgpr cpu) code)
+                     (ash (if (= (+ code 1) +src-null+) 0 (aref (rdna-sgpr cpu) (+ code 1))) 32))))
+        ((= code 127) (aref (rdna-sgpr cpu) 127))
+        ((<= code 192) (- code 128))
+        ((<= code 208) (wrap 64 (- 192 code)))
+        ((= code +src-scc+) (rdna-scc cpu))
+        ((= code +src-vccz+) (b2i (= (aref (rdna-sgpr cpu) +src-vcc-lo+) 0)))
+        ((= code +src-execz+) (b2i (= (aref (rdna-sgpr cpu) +src-exec-lo+) 0)))
+        (t 0)))
+
+(defun rdna-def-write-s32 (cpu n val)
+  "Write 32-bit VAL to SGPR N (ignoring NULL)."
+  (declare (type rdna cpu) (type u32 n) (type u64 val))
+  (when (and (< n 128) (/= n +src-null+))
+    (setf (aref (rdna-sgpr cpu) n) (wrap 32 val)))
+  nil)
+
+(defun rdna-def-write-s64 (cpu n val)
+  "Write 64-bit VAL to SGPR pair (N, N+1) (ignoring NULL)."
+  (declare (type rdna cpu) (type u32 n) (type u64 val))
+  (when (and (< n 128) (/= n +src-null+))
+    (setf (aref (rdna-sgpr cpu) n) (wrap 32 val)))
+  (when (and (< (+ n 1) 128) (/= (+ n 1) +src-null+))
+    (setf (aref (rdna-sgpr cpu) (+ n 1)) (ldb (byte 32 32) val)))
+  nil)
+
+(defun rdna-def-read-v32 (cpu n)
+  "Read lane 0 of 32-bit VGPR N."
+  (declare (type rdna cpu) (type u32 n))
+  (aref (rdna-vgpr cpu) (rdna-vgpr-index (logand n #xFF) 0)))
+
+(defun rdna-def-read-v64 (cpu n)
+  "Read lane 0 of 64-bit VGPR pair (N, N+1)."
+  (declare (type rdna cpu) (type u32 n))
+  (let ((v (logand n #xFF)))
+    (logior (aref (rdna-vgpr cpu) (rdna-vgpr-index v 0))
+            (ash (aref (rdna-vgpr cpu) (rdna-vgpr-index (logand (+ v 1) #xFF) 0)) 32))))
+
+(defun rdna-def-write-v32 (cpu n val)
+  "Write 32-bit VAL to lane 0 of VGPR N."
+  (declare (type rdna cpu) (type u32 n) (type u64 val))
+  (setf (aref (rdna-vgpr cpu) (rdna-vgpr-index (logand n #xFF) 0)) (wrap 32 val))
+  nil)
+
+(defun rdna-def-write-v64 (cpu n val)
+  "Write 64-bit VAL to lane 0 of VGPR pair (N, N+1)."
+  (declare (type rdna cpu) (type u32 n) (type u64 val))
+  (let ((v (logand n #xFF)))
+    (setf (aref (rdna-vgpr cpu) (rdna-vgpr-index v 0)) (wrap 32 val)
+          (aref (rdna-vgpr cpu) (rdna-vgpr-index (logand (+ v 1) #xFF) 0)) (ldb (byte 32 32) val)))
+  nil)
+
+(defun rdna-def-set-bit0-s (cpu n bit)
+  "Set bit 0 (lane 0) of SGPR N to (wrap 1 BIT), ignoring NULL."
+  (declare (type rdna cpu) (type u32 n) (type u64 bit))
+  (when (and (< n 128) (/= n +src-null+))
+    (setf (aref (rdna-sgpr cpu) n)
+          (logior (logand (aref (rdna-sgpr cpu) n) #xFFFFFFFE)
+                  (logand bit 1))))
+  nil)
+
+;;; ---- compile-time DEFRDNASEM -> core:definsn lowering ------------------------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rdna-def-str-prefix-p (s pre)
+    (let ((ls (length s)) (lp (length pre)))
+      (and (>= ls lp) (string= s pre :end1 lp))))
+
+  (defun rdna-def-str-suffix-p (s suf)
+    (let ((ls (length s)) (lu (length suf)))
+      (and (>= ls lu) (string= s suf :start1 (- ls lu)))))
+
+  (defun rdna-def-float-width (name)
+    (let ((s (string-downcase (symbol-name name))))
+      (cond ((or (rdna-def-str-suffix-p s "_f64") (search "_f64_" s)) 64)
+            ((or (rdna-def-str-suffix-p s "_f16") (search "_f16_" s)) 16)
+            ((or (rdna-def-str-suffix-p s "_f32") (search "_f32_" s)) 32)
+            (t 0))))
+
+  (defun rdna-def-cmp-p (name)
+    (let ((s (string-downcase (symbol-name name))))
+      (or (rdna-def-str-prefix-p s "v_cmp_") (rdna-def-str-prefix-p s "v_cmpx_"))))
+
+  (defun rdna-def-cmpx-p (name)
+    (rdna-def-str-prefix-p (string-downcase (symbol-name name)) "v_cmpx_"))
+
+  (defun rdna-def-salu-dst64-p (name width)
+    (let ((s (string-downcase (symbol-name name))))
+      (and (= width 64)
+           (not (rdna-def-str-prefix-p s "s_cmp_"))
+           (not (rdna-def-str-prefix-p s "s_bitcmp"))
+           (not (search "_i32_" s))
+           (not (search "_u32_" s)))))
+
+  (defun rdna-def-salu-src64-p (name width idx)
+    (let ((s (string-downcase (symbol-name name))))
+      (cond ((/= width 64) nil)
+            ((= idx 0) (not (rdna-def-str-suffix-p s "_b32")))
+            ((= idx 1)
+             (not (or (rdna-def-str-prefix-p s "s_lshl_")
+                      (rdna-def-str-prefix-p s "s_lshr_")
+                      (rdna-def-str-prefix-p s "s_ashr_")
+                      (rdna-def-str-prefix-p s "s_bfe_")
+                      (rdna-def-str-prefix-p s "s_bfm_")
+                      (rdna-def-str-prefix-p s "s_bitcmp"))))
+            (t nil))))
+
+  (defun rdna-def-valu-dst64-p (name width)
+    (let ((s (string-downcase (symbol-name name))))
+      (and (= width 64)
+           (not (rdna-def-cmp-p name))
+           (not (rdna-def-str-prefix-p s "v_cvt_i32_"))
+           (not (rdna-def-str-prefix-p s "v_cvt_u32_"))
+           (not (rdna-def-str-prefix-p s "v_cvt_f32_"))
+           (not (rdna-def-str-prefix-p s "v_frexp_exp_")))))
+
+  (defun rdna-def-valu-src64-p (name width idx)
+    (let ((s (string-downcase (symbol-name name))))
+      (cond ((/= width 64) nil)
+            ((= idx 0)
+             (not (or (rdna-def-str-prefix-p s "v_cvt_f64_i32")
+                      (rdna-def-str-prefix-p s "v_cvt_f64_u32")
+                      (rdna-def-str-prefix-p s "v_cvt_f64_f32")
+                      (rdna-def-str-prefix-p s "v_lshlrev_b64")
+                      (rdna-def-str-prefix-p s "v_lshrrev_b64")
+                      (rdna-def-str-prefix-p s "v_ashrrev_i64"))))
+            ((= idx 1)
+             (not (or (rdna-def-str-prefix-p s "v_ldexp_f64")
+                      (search "_class_f64" s))))
+            (t t))))
+
+  (defun rdna-def-find-sem (name)
+    "Look up DEFRDNASEM for NAME (with GFX11/GFX12 opcode renames to RDNA 2 names)."
+    (or (find-rdna-sem name)
+        (when (>= (rdna-gfx) 11)
+          (let ((alias (case name
+                         (s_add_co_u32 's_add_u32) (s_sub_co_u32 's_sub_u32)
+                         (s_add_co_i32 's_add_i32) (s_sub_co_i32 's_sub_i32)
+                         (s_add_co_ci_u32 's_addc_u32) (s_sub_co_ci_u32 's_subb_u32)
+                         (s_and_not1_b32 's_andn2_b32) (s_and_not1_b64 's_andn2_b64)
+                         (s_or_not1_b32 's_orn2_b32) (s_or_not1_b64 's_orn2_b64)
+                         (v_clz_i32_u32 'v_ffbh_u32) (v_ctz_i32_b32 'v_ffbl_b32)
+                         (v_cvt_pk_rtz_f16_f32 'v_cvt_pkrtz_f16_f32)
+                         (v_min_num_f32 'v_min_f32) (v_max_num_f32 'v_max_f32)
+                         (v_min_num_f64 'v_min_f64) (v_max_num_f64 'v_max_f64)
+                         (t nil))))
+            (when alias (find-rdna-sem alias))))))
+
+  (defun rdna-def-body-has-head-p (body head-name)
+    (labels ((walk (x)
+               (cond ((atom x) nil)
+                     ((and (symbolp (car x)) (string= (symbol-name (car x)) head-name)) t)
+                     (t (or (walk (car x)) (walk (cdr x)))))))
+      (walk body)))
+
+  (defun rdna-def-body-writes-d-p (body)
+    (labels ((walk (x)
+               (cond ((atom x) nil)
+                     ((and (symbolp (car x)) (string= (symbol-name (car x)) "RDNA-D") (= (length x) 2)) t)
+                     (t (or (walk (car x)) (walk (cdr x)))))))
+      (walk body)))
+
+  (defun rdna-def-sopp-branch-p (body)
+    "True when BODY is a pure SOPP branch over PC/SIMM16/SCC/VCC/EXEC (no hwreg/sys/wait)."
+    (and (rdna-def-body-has-head-p body "RDNA-SET-PC")
+         (not (rdna-def-body-has-head-p body "RDNA-HWREG-GET"))
+         (not (rdna-def-body-has-head-p body "RDNA-SYS"))
+         (not (rdna-def-body-has-head-p body "RDNA-WAIT"))
+         (not (rdna-def-body-has-head-p body "RDNA-ENDPGM"))))
+
+  (defun rdna-def-rewrite-sem (form ffmt)
+    "Rewrite DEFRDNASEM lane forms in FORM into pure core vocabulary over local bindings."
+    (cond
+      ((atom form) form)
+      ((eq (car form) 'quote) form)
+      ((symbolp (car form))
+       (let ((h (symbol-name (car form))))
+         (cond
+           ((string= h "RDNA-S")
+            (nth (second form) '(s0 s1 s2)))
+           ((string= h "RDNA-D")
+            (if (cdr form)
+                `(setq nd ,(rdna-def-rewrite-sem (second form) ffmt))
+                'd-in))
+           ((string= h "RDNA-SCC") 'scc-in)
+           ((string= h "RDNA-VCC") 'vcc-in)
+           ((string= h "RDNA-EXEC") 'exec-in)
+           ((string= h "RDNA-SIMM16") 'simm16)
+           ((string= h "RDNA-PC") '(rdna-pc cpu))
+           ((string= h "RDNA-SET-PC")
+            `(setf (rdna-npc cpu) ,(rdna-def-rewrite-sem (second form) ffmt)))
+           ((string= h "RDNA-SET-SCC")
+            `(setq nscc (wrap 1 ,(rdna-def-rewrite-sem (second form) ffmt))))
+           ((string= h "RDNA-SET-VCC")
+            `(setq nvcc (wrap 1 ,(rdna-def-rewrite-sem (second form) ffmt))))
+           ((string= h "RDNA-SET-EXEC")
+            `(setq nexec ,(rdna-def-rewrite-sem (second form) ffmt)))
+           ((string= h "RDNA-EXP2")
+            (let ((x (rdna-def-rewrite-sem (second form) ffmt)))
+              (if (eq ffmt :f16)
+                  `(fcvt :f16 :f32 :rne (fexp2 :f32 (fcvt :f32 :f16 :rne (wrap 16 ,x))))
+                  `(fexp2 ,ffmt ,x))))
+           ((string= h "RDNA-LOG2")
+            (let ((x (rdna-def-rewrite-sem (second form) ffmt)))
+              (if (eq ffmt :f16)
+                  `(fcvt :f16 :f32 :rne (flog2 :f32 (fcvt :f32 :f16 :rne (wrap 16 ,x))))
+                  `(flog2 ,ffmt ,x))))
+           ((string= h "RDNA-LDEXP")
+            (let ((x (rdna-def-rewrite-sem (second form) ffmt))
+                  (e (rdna-def-rewrite-sem (third form) ffmt)))
+              (if (eq ffmt :f16)
+                  `(fcvt :f16 :f32 :rne
+                         (ffma-scale :f32 :rne (fcvt :f32 :f16 :rne (wrap 16 ,x))
+                                     (fconst :f32 1.0) (fconst :f32 0.0) ,e))
+                  `(ffma-scale ,ffmt :rne ,x (fconst ,ffmt 1.0) (fconst ,ffmt 0.0) ,e))))
+           (t (cons (car form) (mapcar (lambda (a) (rdna-def-rewrite-sem a ffmt)) (cdr form)))))))
+      (t (mapcar (lambda (a) (rdna-def-rewrite-sem a ffmt)) form))))
+
+  (defun rdna-def-encoding-64 (name fmt)
+    "64-bit encoding string for RDNA instruction NAME in format FMT."
+    (let* ((enc (rdna-encoding name))
+           (w (second (rdna-format fmt))))
+      (if (= w 32)
+          (concatenate 'string "................................ " enc)
+          enc)))
+
+  (defun rdna-definsn-body (name fmt enc64)
+    "Build core:definsn body for RDNA instruction NAME from DEFRDNASEM, or (unsourced ...)."
+    (let* ((sem (rdna-def-find-sem name))
+           (fields (mapcar #'first (nth-value 2 (parse-encoding enc64 64)))))
+      (flet ((hasf (s) (find s fields :test #'string=)))
+        (cond
+          ((null sem)
+           `((unsourced "[RDNA-ISA]: no DEFRDNASEM body yet")))
+          ;; Pure SOPP branches (s_branch, s_cbranch_scc0/1/vccz/vccnz/execz/execnz)
+          ((and (string= fmt 'sopp) (rdna-def-sopp-branch-p (rdnas-body sem)) (hasf "SIMM16"))
+           (let ((rewritten (mapcar (lambda (f) (rdna-def-rewrite-sem f :f32)) (rdnas-body sem))))
+             `((let ((scc-in (rdna-scc cpu))
+                     (vcc-in (rdna-def-read-s64 cpu +src-vcc-lo+))
+                     (exec-in (rdna-def-read-s64 cpu +src-exec-lo+)))
+                 (declare (type u8 scc-in) (type u64 vcc-in exec-in)
+                          (ignorable scc-in vcc-in exec-in))
+                 ,@rewritten))))
+          ;; Non-ALU symbolic heads (memory/DS/MIMG/SMEM/system/wait/etc.)
+          ((not (rdna-alu-sem-p (rdnas-body sem)))
+           `((unsourced "[RDNA-ISA]: non-ALU symbolic DEFRDNASEM, no core body yet")))
+          ;; Trailing 32-bit literal K (V_MADAK/V_MADMK/V_FMAAK/V_FMAMK) is outside the 64-bit word
+          ((rdna-def-body-has-head-p (rdnas-body sem) "RDNA-K")
+           `((unsourced "[RDNA-ISA]: trailing 32-bit literal dword K is outside 64-bit encoding")))
+          ;; SALU: SOP1, SOP2, SOPC, SOPK
+          ((member fmt '(sop1 sop2 sopc sopk) :test #'string=)
+           (let* ((w (rdnas-width sem))
+                  (body (rdnas-body sem))
+                  (ffmt (case (rdna-def-float-width name) (64 :f64) (16 :f16) (t :f32)))
+                  (d64 (rdna-def-salu-dst64-p name w))
+                  (s0-64 (rdna-def-salu-src64-p name w 0))
+                  (s1-64 (rdna-def-salu-src64-p name w 1))
+                  (f-sdst (hasf "SDST"))
+                  (f-ssrc0 (hasf "SSRC0"))
+                  (f-ssrc1 (hasf "SSRC1"))
+                  (writes-d (and f-sdst (rdna-def-body-writes-d-p body)))
+                  (writes-scc (rdna-def-body-has-head-p body "RDNA-SET-SCC"))
+                  (writes-exec (rdna-def-body-has-head-p body "RDNA-SET-EXEC"))
+                  (s0-expr (cond (f-ssrc0 (if s0-64 `(rdna-def-read-s64 cpu ,f-ssrc0) `(rdna-def-read-s32 cpu ,f-ssrc0)))
+                                 (f-sdst (if s0-64 `(rdna-def-read-s64 cpu ,f-sdst) `(rdna-def-read-s32 cpu ,f-sdst)))
+                                 (t 0)))
+                  (s1-expr (if f-ssrc1
+                               (if s1-64 `(rdna-def-read-s64 cpu ,f-ssrc1) `(rdna-def-read-s32 cpu ,f-ssrc1))
+                               0))
+                  (din-expr (if f-sdst
+                                (if d64 `(rdna-def-read-s64 cpu ,f-sdst) `(rdna-def-read-s32 cpu ,f-sdst))
+                                0))
+                  (rewritten (mapcar (lambda (f) (rdna-def-rewrite-sem f ffmt)) body)))
+             `((let* ((s0 ,s0-expr)
+                      (s1 ,s1-expr)
+                      (s2 0)
+                      (d-in ,din-expr)
+                      (scc-in (rdna-scc cpu))
+                      (vcc-in 0)
+                      (exec-in (rdna-def-read-s64 cpu +src-exec-lo+))
+                      (nd d-in)
+                      (nscc scc-in)
+                      (nvcc 0)
+                      (nexec exec-in))
+                 (declare (type u64 s0 s1 s2 d-in exec-in nd nexec)
+                          (type u8 scc-in vcc-in nscc nvcc)
+                          (ignorable s0 s1 s2 d-in scc-in vcc-in exec-in nd nscc nvcc nexec))
+                 ,@rewritten
+                 ,@(when writes-d
+                     (list (if d64 `(rdna-def-write-s64 cpu ,f-sdst nd)
+                                   `(rdna-def-write-s32 cpu ,f-sdst nd))))
+                 ,@(when writes-scc
+                     (list `(setf (rdna-scc cpu) (wrap 1 nscc))))
+                 ,@(when writes-exec
+                     (list `(rdna-def-write-s64 cpu +src-exec-lo+ nexec)))))))
+          ;; VALU: VOP1, VOP2, VOPC, VOP3A, VOP3B, VOP3P (single-lane lane 0)
+          ((member fmt '(vop1 vop2 vopc vop3a vop3b vop3p) :test #'string=)
+           (let* ((w (rdnas-width sem))
+                  (body (rdnas-body sem))
+                  (ffmt (case (rdna-def-float-width name) (64 :f64) (16 :f16) (t :f32)))
+                  (d64 (rdna-def-valu-dst64-p name w))
+                  (s0-64 (rdna-def-valu-src64-p name w 0))
+                  (s1-64 (rdna-def-valu-src64-p name w 1))
+                  (s2-64 (rdna-def-valu-src64-p name w 2))
+                  (f-vdst (hasf "VDST"))
+                  (f-sdst (hasf "SDST"))
+                  (f-src0 (hasf "SRC0"))
+                  (f-src1 (hasf "SRC1"))
+                  (f-vsrc1 (hasf "VSRC1"))
+                  (f-src2 (hasf "SRC2"))
+                  (is-cmp (rdna-def-cmp-p name))
+                  (is-cmpx (rdna-def-cmpx-p name))
+                  (writes-d (rdna-def-body-writes-d-p body))
+                  (writes-vcc (rdna-def-body-has-head-p body "RDNA-SET-VCC"))
+                  (s0-expr (if f-src0
+                               (if s0-64 `(rdna-def-read-s64 cpu ,f-src0) `(rdna-def-read-s32 cpu ,f-src0))
+                               0))
+                  (s1-expr (cond (f-src1 (if s1-64 `(rdna-def-read-s64 cpu ,f-src1) `(rdna-def-read-s32 cpu ,f-src1)))
+                                 (f-vsrc1 (if s1-64 `(rdna-def-read-v64 cpu ,f-vsrc1) `(rdna-def-read-v32 cpu ,f-vsrc1)))
+                                 (t 0)))
+                  (s2-expr (if f-src2
+                               (if s2-64 `(rdna-def-read-s64 cpu ,f-src2) `(rdna-def-read-s32 cpu ,f-src2))
+                               0))
+                  (din-expr (if (and f-vdst (not is-cmp))
+                                (if d64 `(rdna-def-read-v64 cpu ,f-vdst) `(rdna-def-read-v32 cpu ,f-vdst))
+                                0))
+                  (vcc-in-expr (if (and f-src2 (member fmt '(vop3a vop3b) :test #'string=)
+                                        (rdna-def-body-has-head-p body "RDNA-VCC"))
+                                   `(ldb (byte 1 0) s2)
+                                   `(ldb (byte 1 0) (aref (rdna-sgpr cpu) +src-vcc-lo+))))
+                  (rewritten (mapcar (lambda (f) (rdna-def-rewrite-sem f ffmt)) body)))
+             `((let* ((s0 ,s0-expr)
+                      (s1 ,s1-expr)
+                      (s2 ,s2-expr)
+                      (d-in ,din-expr)
+                      (scc-in (rdna-scc cpu))
+                      (vcc-in ,vcc-in-expr)
+                      (exec-in (ldb (byte 1 0) (aref (rdna-sgpr cpu) +src-exec-lo+)))
+                      (nd d-in)
+                      (nscc scc-in)
+                      (nvcc vcc-in)
+                      (nexec exec-in))
+                 (declare (type u64 s0 s1 s2 d-in exec-in nd nexec)
+                          (type u8 scc-in vcc-in nscc nvcc)
+                          (ignorable s0 s1 s2 d-in scc-in vcc-in exec-in nd nscc nvcc nexec))
+                 ,@rewritten
+                 ,@(cond
+                     ((and writes-d is-cmpx)
+                      (list `(rdna-def-set-bit0-s cpu +src-exec-lo+ nd)))
+                     ((and writes-d is-cmp)
+                      (if (and f-vdst (string= fmt 'vop3a))
+                          (list `(rdna-def-set-bit0-s cpu (logand ,f-vdst 127) nd))
+                          (list `(rdna-def-set-bit0-s cpu +src-vcc-lo+ nd))))
+                     ((and writes-d f-vdst)
+                      (list (if d64 `(rdna-def-write-v64 cpu ,f-vdst nd)
+                                    `(rdna-def-write-v32 cpu ,f-vdst nd)))))
+                 ,@(when writes-vcc
+                     (if f-sdst
+                         (list `(rdna-def-set-bit0-s cpu ,f-sdst nvcc))
+                         (list `(rdna-def-set-bit0-s cpu +src-vcc-lo+ nvcc))))
+                 ,@(when (rdna-def-body-has-head-p body "RDNA-SET-EXEC")
+                     (list `(rdna-def-set-bit0-s cpu +src-exec-lo+ nexec)))))))
+          ;; Any other format (vopd, etc.)
+          (t
+           `((unsourced "[RDNA-ISA]: format not in single-lane core DEFRDNASEM set"))))))))
+
+(defmacro define-rdna-definsns ()
+  (let ((forms nil))
+    (loop for e in (rdna-encodings)
+          for name = (first e)
+          for fmt = (second e)
+          for op = (third e)
+          for enc64 = (rdna-def-encoding-64 name fmt)
+          do (push `(definsn rdna ,name ,enc64
+                      (:asm ,(string-downcase (symbol-name name)))
+                      (:doc ,(format nil "RDNA ~A opcode ~D (~A)" fmt op (string-downcase (symbol-name name))))
+                      (:props :format ,fmt :opcode ,op)
+                      ,@(rdna-definsn-body name fmt enc64))
+                   forms))
+    `(progn ,@(nreverse forms))))
+
+(define-rdna-definsns)

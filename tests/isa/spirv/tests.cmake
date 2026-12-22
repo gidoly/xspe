@@ -2,6 +2,7 @@
 # SPIR-V: grammar, semantics and the module encoder (ctil --eval, golden output).
 set(spv_dir ${CMAKE_CURRENT_LIST_DIR})
 xspe_eval_test(spirv_grammar ${XSPE_CORE} ${XSPE_SPIRV} ${spv_dir}/grammar.lisp)
+xspe_eval_test(spirv_definsn ${XSPE_CORE} ${XSPE_SPIRV} ${spv_dir}/definsn.lisp)
 
 # the committed src/isa/spirv/gen against a fresh run of its generator: spirv_<part>_regen (tools/isagen/sources.cmake)
 xspe_eval_test(spirv_sem ${XSPE_CORE} ${XSPE_SPIRV} ${spv_dir}/sem.lisp)

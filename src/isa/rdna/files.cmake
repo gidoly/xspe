@@ -85,7 +85,7 @@ elseif(EXISTS ${CMAKE_CURRENT_LIST_DIR}/gen/sem-rdna2.lisp)
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/gen/sem-rdna2.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gen/unread-rdna2.lisp)
 endif()
-list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/rdnaexec.lisp)
+list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/definsn.lisp ${CMAKE_CURRENT_LIST_DIR}/rdnaexec.lisp)
 # the host layer's family (src/isel/files.cmake): the scalar GPU hosts share the guest view of src/isel/host-gpu.lisp
 set(XSPE_ISEL_FAMILY_rdna gpu)
 # its pairs' family as a guest: GCN's and RDNA's onto SPIR-V share src/isel/amdspv.lisp and amdspvt.lisp
