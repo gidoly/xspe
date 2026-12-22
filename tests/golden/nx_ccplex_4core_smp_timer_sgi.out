@@ -1,0 +1,19 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010100
+nx soc: CCPLEX core 2 out of reset at 007C010100
+nx soc: CCPLEX core 3 out of reset at 007C010100
+nx ccplex: core 1 starts at EL3 at 007C010100
+nx ccplex: core 2 starts at EL3 at 007C010100
+nx ccplex: core 3 starts at EL3 at 007C010100
+ok all four cores online at NS EL1h with distinct MPIDR_EL1 and VBAR_EL1
+ok all four cores parked in WFI with secondary ready counter 3
+ok each core published its MPIDR_EL1 into shared DRAM
+ok core 0 handled CNTP PPI 30 and cores 1-3 handled SGI 5 via GICC_IAR
+ok per-core IRQ counts are 1 for all four cores
+ok secondary cores incremented SGI ack counter to 3 with LDXR/STXR
+ok all four cores wrote completion markers after WFI wake
+ok all GIC IRQ lines deasserted after GICC_EOIR
+ok no unmapped SoC accesses
+nx_ccplex_4core_smp_timer_sgi: all passed
+[exit 0]
