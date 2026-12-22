@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke Core 0, and halted
+ok All 4 cores booted EL3 -> EL2h -> EL1h with distinct ASID=1..4 and TLS pages
+ok Private VA #x80040000 isolated across 4 distinct physical pages
+ok SVC #0x13 mapped shared page with TLBI ASIDE1IS across all 4 processes
+ok EL0t private VA, SVC #0x13 status, shared memory XOR/weighted sum, and records
+ok 4-core SVC #0x07 ExitProcess, PMC_SCRATCH3/4, zero faults
+nx_coldboot_smp4_horizon_asid_shm_ipc_slice271: all passed
+[exit 0]
