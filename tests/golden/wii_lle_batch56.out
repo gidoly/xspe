@@ -1,0 +1,6 @@
+exec-mmu: pc FFFF0008 r0 20000000 r1 CAFE0011 mem CAFE0011 cpsr 93 faults 0 insns 6
+ipc-lle: a1 1/1 hle 0 msg 10026000/10026000 ac 6 p1 1/0 pc2 8 a2 1/0 idle 0/0/0
+stm-eh: p 1/0 q 1/0 msg 10027040/10027000 res 0
+ios-es: dev 0/4000001 wrp FFFFFC07 lt 0 tsz 0/520 dir 0/2F/30 cfd 0 rd 4/40 sk 10/15/255/FFFFFC07 cl 0/FFFFFC07
+err: unmapped 0 unknown 0
+[exit 0]

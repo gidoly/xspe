@@ -1495,7 +1495,7 @@ UNVERIFIED against live Hollywood hardware."
                             (eh-olen (gc-read32 (+ eh-req 28))))
                        (declare (type u32 eh-req eh-cmd eh-out eh-olen))
                        (setq *stm-eh-pending* 0 *stm-eh-req* 0 *stm-eh-cmd* 0)
-                       (when (and (/= eh-out 0) (>= eh-olen 4))
+                       (when (and (/= eh-out 0) (>= eh-olen 4) (ipc-range-ok eh-out 4))
                          (gc-write32 eh-out 0))
                        (ipc-push-reply eh-req eh-cmd 0)))
                    ;; Deliver deferred Bluetooth INTRMSG requests if HCI events are now queued
