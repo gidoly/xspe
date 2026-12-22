@@ -1,0 +1,8 @@
+ipc: irq-cnt=2 tx1-armmsg=10006101 tx2-armmsg=10006102 arm-done=CAFEBABE ppc-done=B123D00E
+ahbprot-locked: arm=00000000 di-cmd0=00000000 ohci0-rev=00000000 ohci0-ctrl=00000000
+ahbprot-unlocked: arm=FFFFFFFF di-cmd0=A8000123 ohci0-rev=00000010 ohci0-ctrl=00000080 match=1
+gpio: dir=00000020 out=00000020
+mem-sync: arm-di=A8000123 ppc-di=A8000123 arm-ohci0=00000080 ppc-ohci0=00000080
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch123: done
+[exit 0]
