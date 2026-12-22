@@ -109,7 +109,9 @@
 (defconstant +ec-dabort+ #x24)      ; + 1 when taken to the EL it came from
 (defconstant +ec-sp-align+ #x26)
 (defconstant +ec-serror+ #x2F)
+(defconstant +ec-hw-bp+ #x30)
 (defconstant +ec-sw-step+ #x32)
+(defconstant +ec-hw-wp+ #x34)
 (defconstant +ec-brk+ #x3C)
 
 ;; the system register's value, by name (sreg.lisp)
