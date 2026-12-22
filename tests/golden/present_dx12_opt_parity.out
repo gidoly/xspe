@@ -103,5 +103,18 @@ ok dx12 draw after flush + reopen bumps uploads
 ok dx12 target-free resync starts recording
 ok dx12 target-free keeps pr-cmd when recording=1
 ok dx12 target-free clears pr-cmd when recording=0
+ok origin-bottom=0 vh=+720 flip-p
+ok origin-bottom=0 vh=-720 flip-p
+ok origin-bottom=1 vh=+720 flip-p
+ok origin-bottom=1 vh=-720 flip-p
+ok origin-bottom=1 full norm y=0
+ok origin-bottom=1 full norm h=720
+ok origin-bottom=1 bottom norm y=520
+ok origin-bottom=1 bottom norm h=200
+ok origin-bottom=1 double-flip norm y=0
+ok origin-bottom=1 double-flip norm h=720
+ok origin-bottom=1 scissor partial
+ok origin-bottom=1 scissor sentinel
+ok origin-bottom=1 scissor oob clamp
 PASS: dx12_opt_parity
 [exit 0]

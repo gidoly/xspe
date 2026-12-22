@@ -475,6 +475,57 @@
              (check "dx12 target-free clears pr-cmd when recording=0" (pr-cmd p) 0))
         (setf (symbol-function 'host-dx12p-recording) orig-rec)))
 
+    ;; 10. Lower-left window origin (origin-bottom + origin-height) across viewport flip, normalize, and scissor clamp
+    (let ((og (make-gfx)) (od (make-gfx)))
+      (setf (gfx-ref og viewport count) 1
+            (gfx-ref og viewport 0 x) 0.0
+            (gfx-ref og viewport 0 width) 1280.0
+            (gfx-ref og coordinates origin-height) 720)
+      ;; All 4 (origin-bottom, vh) combinations for gfx-viewport-y-up-flip-p
+      (setf (gfx-ref og coordinates origin-bottom) 0 (gfx-ref og viewport 0 height) 720.0)
+      (check "origin-bottom=0 vh=+720 flip-p" (gfx-viewport-y-up-flip-p og) 1)
+      (setf (gfx-ref og coordinates origin-bottom) 0 (gfx-ref og viewport 0 height) -720.0)
+      (check "origin-bottom=0 vh=-720 flip-p" (gfx-viewport-y-up-flip-p og) 0)
+      (setf (gfx-ref og coordinates origin-bottom) 1 (gfx-ref og viewport 0 height) 720.0)
+      (check "origin-bottom=1 vh=+720 flip-p" (gfx-viewport-y-up-flip-p og) 0)
+      (setf (gfx-ref og coordinates origin-bottom) 1 (gfx-ref og viewport 0 height) -720.0)
+      (check "origin-bottom=1 vh=-720 flip-p" (gfx-viewport-y-up-flip-p og) 1)
+      ;; gfx-normalize-viewports with origin-bottom=1, origin-height=720
+      (setf (gfx-ref og coordinates origin-bottom) 1 (gfx-ref og viewport 0 y) 0.0 (gfx-ref og viewport 0 height) 720.0)
+      (gfx-normalize-viewports og)
+      (check "origin-bottom=1 full norm y=0" (= (gfx-ref og viewport 0 y) 0.0) t)
+      (check "origin-bottom=1 full norm h=720" (= (gfx-ref og viewport 0 height) 720.0) t)
+      (setf (gfx-ref og viewport 0 y) 0.0 (gfx-ref og viewport 0 height) 200.0)
+      (gfx-normalize-viewports og)
+      (check "origin-bottom=1 bottom norm y=520" (= (gfx-ref og viewport 0 y) 520.0) t)
+      (check "origin-bottom=1 bottom norm h=200" (= (gfx-ref og viewport 0 height) 200.0) t)
+      (setf (gfx-ref og viewport 0 y) 720.0 (gfx-ref og viewport 0 height) -720.0)
+      (gfx-normalize-viewports og)
+      (check "origin-bottom=1 double-flip norm y=0" (= (gfx-ref og viewport 0 y) 0.0) t)
+      (check "origin-bottom=1 double-flip norm h=720" (= (gfx-ref og viewport 0 height) 720.0) t)
+      ;; gfx-clamp-scissor with origin-bottom=1, origin-height=720
+      (setf (gfx-ref og scissor 0 x) 10 (gfx-ref og scissor 0 y) 20
+            (gfx-ref og scissor 0 width) 640 (gfx-ref og scissor 0 height) 100)
+      (gfx-clamp-scissor od og 0 1280 720)
+      (check "origin-bottom=1 scissor partial"
+             (list (gfx-ref od scissor 0 x) (gfx-ref od scissor 0 y)
+                   (gfx-ref od scissor 0 width) (gfx-ref od scissor 0 height))
+             '(10 600 640 100))
+      (setf (gfx-ref og scissor 0 x) 0 (gfx-ref og scissor 0 y) 0
+            (gfx-ref og scissor 0 width) #x10000 (gfx-ref og scissor 0 height) #x10000)
+      (gfx-clamp-scissor od og 0 1280 720)
+      (check "origin-bottom=1 scissor sentinel"
+             (list (gfx-ref od scissor 0 x) (gfx-ref od scissor 0 y)
+                   (gfx-ref od scissor 0 width) (gfx-ref od scissor 0 height))
+             '(0 0 1280 720))
+      (setf (gfx-ref og scissor 0 x) -5 (gfx-ref og scissor 0 y) 700
+            (gfx-ref og scissor 0 width) 100 (gfx-ref og scissor 0 height) 50)
+      (gfx-clamp-scissor od og 0 1280 720)
+      (check "origin-bottom=1 scissor oob clamp"
+             (list (gfx-ref od scissor 0 x) (gfx-ref od scissor 0 y)
+                   (gfx-ref od scissor 0 width) (gfx-ref od scissor 0 height))
+             '(0 0 95 20)))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

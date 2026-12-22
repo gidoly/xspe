@@ -688,17 +688,21 @@
         (vk-emit-bind-pipeline a (pr-cb p) pipeline)
         (setf (pr-pipeline p) pipeline)))
     (let* ((cb (pr-cb p))
-           (scx (min (max (gfx-ref gfx scissor 0 x) 0) (pr-pass-width p)))
-           (scy (min (max (gfx-ref gfx scissor 0 y) 0) (pr-pass-height p)))
-           (scw (min (gfx-ref gfx scissor 0 width) (- (pr-pass-width p) scx)))
-           (sch (min (gfx-ref gfx scissor 0 height) (- (pr-pass-height p) scy))))
-      (declare (type (signed-byte 32) scx scy) (type u32 scw sch))
+           (ll (/= (gfx-ref gfx coordinates origin-bottom) 0))
+           (oh (if (> (gfx-ref gfx coordinates origin-height) 0)
+                   (gfx-ref gfx coordinates origin-height)
+                   (pr-pass-height p)))
+           (vpy (if ll (- (float oh 1.0) (gfx-ref gfx viewport 0 y)) (gfx-ref gfx viewport 0 y)))
+           (vph (if ll (- 0.0 (gfx-ref gfx viewport 0 height)) (gfx-ref gfx viewport 0 height))))
+      (declare (type u32 oh) (type f32 vpy vph))
+      (gfx-clamp-scissor pg gfx 0 (pr-pass-width p) (pr-pass-height p))
       (present-emit-dynamic-state
        p a cb
-       (gfx-ref gfx viewport 0 x) (gfx-ref gfx viewport 0 y)
-       (gfx-ref gfx viewport 0 width) (gfx-ref gfx viewport 0 height)
+       (gfx-ref gfx viewport 0 x) vpy
+       (gfx-ref gfx viewport 0 width) vph
        (gfx-ref gfx viewport 0 min-depth) (gfx-ref gfx viewport 0 max-depth)
-       scx scy scw sch
+       (gfx-ref pg scissor 0 x) (gfx-ref pg scissor 0 y)
+       (gfx-ref pg scissor 0 width) (gfx-ref pg scissor 0 height)
        (if (= (pr-pass-depth p) 0) 0 (gfx-ref gfx depth test))
        (if (= (pr-pass-depth p) 0) 0 (gfx-ref gfx depth write))
        (gfx-ref gfx depth compare)

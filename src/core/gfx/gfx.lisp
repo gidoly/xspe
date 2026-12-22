@@ -933,28 +933,38 @@
     (values x0 y0 (if (> x1 x0) (- x1 x0) 0) (if (> y1 y0) (- y1 y0) 0))))
 
 (defun gfx-normalize-viewports (pg)
-  "Flip negative viewport widths/heights and clamp depth range onto [0, 1] in PG."
+  "Convert lower-left origins, flip negative viewport widths/heights, and clamp depth range onto [0, 1] in PG."
   (declare (type gfx pg))
-  (dotimes (i (max 1 (min (gfx-ref pg viewport count) 16)))
-    (let ((vw (gfx-finite-f32 (gfx-ref pg viewport i width) 0.0))
-          (vh (gfx-finite-f32 (gfx-ref pg viewport i height) 0.0)))
-      (declare (type f32 vw vh))
-      (setf (gfx-ref pg viewport i width) vw
-            (gfx-ref pg viewport i height) vh
-            (gfx-ref pg viewport i min-depth) (gfx-clamp01 (gfx-ref pg viewport i min-depth))
-            (gfx-ref pg viewport i max-depth) (gfx-clamp01 (gfx-ref pg viewport i max-depth)))
-      (when (< vw 0.0)
-        (setf (gfx-ref pg viewport i x) (+ (gfx-finite-f32 (gfx-ref pg viewport i x) 0.0) vw)
-              (gfx-ref pg viewport i width) (- 0.0 vw)))
-      (when (< vh 0.0)
-        (setf (gfx-ref pg viewport i y) (+ (gfx-finite-f32 (gfx-ref pg viewport i y) 0.0) vh)
-              (gfx-ref pg viewport i height) (- 0.0 vh)))))
+  (let ((lower-left (and (/= (gfx-ref pg coordinates origin-bottom) 0)
+                         (> (gfx-ref pg coordinates origin-height) 0)))
+        (oh (float (gfx-ref pg coordinates origin-height) 1.0)))
+    (declare (type f32 oh))
+    (dotimes (i (max 1 (min (gfx-ref pg viewport count) 16)))
+      (let ((vw (gfx-finite-f32 (gfx-ref pg viewport i width) 0.0))
+            (vh (gfx-finite-f32 (gfx-ref pg viewport i height) 0.0)))
+        (declare (type f32 vw vh))
+        (when lower-left
+          (setf (gfx-ref pg viewport i y) (- oh (gfx-finite-f32 (gfx-ref pg viewport i y) 0.0))
+                vh (- 0.0 vh)))
+        (setf (gfx-ref pg viewport i width) vw
+              (gfx-ref pg viewport i height) vh
+              (gfx-ref pg viewport i min-depth) (gfx-clamp01 (gfx-ref pg viewport i min-depth))
+              (gfx-ref pg viewport i max-depth) (gfx-clamp01 (gfx-ref pg viewport i max-depth)))
+        (when (< vw 0.0)
+          (setf (gfx-ref pg viewport i x) (+ (gfx-finite-f32 (gfx-ref pg viewport i x) 0.0) vw)
+                (gfx-ref pg viewport i width) (- 0.0 vw)))
+        (when (< vh 0.0)
+          (setf (gfx-ref pg viewport i y) (+ (gfx-finite-f32 (gfx-ref pg viewport i y) 0.0) vh)
+                (gfx-ref pg viewport i height) (- 0.0 vh))))))
   nil)
 
 (defun gfx-viewport-y-up-flip-p (g)
   "Return 1 when viewport 0 of G (Vulkan Y-down NDC convention) requires clip-space Y negation on a Y-up NDC host (D3D12/Metal), else 0."
   (declare (type gfx g))
-  (if (< (gfx-finite-f32 (gfx-ref g viewport 0 height) 0.0) 0.0) 0 1))
+  (let* ((vh (gfx-finite-f32 (gfx-ref g viewport 0 height) 0.0))
+         (eff-vh (if (/= (gfx-ref g coordinates origin-bottom) 0) (- 0.0 vh) vh)))
+    (declare (type f32 vh eff-vh))
+    (if (< eff-vh 0.0) 0 1)))
 
 (defun gfx-tex-dims-valid-p (w h d layers levels is-3d is-cube max-2d max-3d max-layers max-levels)
   "Return T when texture dimensions W x H x D, LAYERS, and LEVELS fit host limits MAX-2D / MAX-3D / MAX-LAYERS / MAX-LEVELS."
@@ -980,9 +990,15 @@
   "Clamp scissor IDX from SRC into DST within pass bounds PW x PH."
   (declare (type gfx dst src) (type u32 idx pw ph))
   (let* ((rx (gfx-ref src scissor idx x))
-         (ry (gfx-ref src scissor idx y))
          (rw (gfx-ref src scissor idx width))
          (rh (gfx-ref src scissor idx height))
+         (ry (if (and (/= (gfx-ref src coordinates origin-bottom) 0) (< rh #x10000))
+                 (let ((oh (if (> (gfx-ref src coordinates origin-height) 0)
+                               (gfx-ref src coordinates origin-height)
+                               ph)))
+                   (declare (type u32 oh))
+                   (the s32 (- (the s64 oh) (+ (the s64 (gfx-ref src scissor idx y)) (the s64 rh)))))
+                 (gfx-ref src scissor idx y)))
          (scx (min (max rx 0) (the s32 pw)))
          (scy (min (max ry 0) (the s32 ph)))
          (aw (if (< rx 0) (+ (the s32 rw) rx) (the s32 rw)))
