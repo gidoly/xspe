@@ -1,0 +1,14 @@
+ok TMR RO guards, one-shot vs periodic reload, and PCR W1C
+ok WDT0 STATUS RO, unlock/auto re-lock, and 4-stage expiry
+ok SysCtr0/1 RO guards, preload, pause, and 19.2 MHz advance
+nx soc: no device described at 70006000: its registers hold what is written
+ok UART unmapped gap and UART-E SCR/loopback
+ok RTC BUSY/SHADOW RO guards, MILLI_SECONDS latch, and alarm arm
+ok PMC SEC_DISABLE / SEC_DISABLE2 sticky-1 write/read locks
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker
+ok LIC bank 0 bit 2 latched on RTC SEC_ALARM0
+ok EL1h CNTPCT_EL0 advanced across soc-advance
+ok GIC-400 Group 1 delivery of RTC SPI 2 (34) then TMR1 SPI 0 (32)
+nx_ccplex_tmr_wdt_rtc_uart_sysctr_edge: all passed
