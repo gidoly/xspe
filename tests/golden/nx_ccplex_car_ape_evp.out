@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker set with zero unexpected EL1 faults
+ok CAR PLLP/PLLX/PLLE lock asserted automatically
+ok CAR CLK_ENB_L and RST_DEV_L SET/CLR round-trip
+ok BPMP EVP_COP_RESET_VECTOR and FLOW_CTLR_HALT_COP_EVENTS
+ok APE ADMA ch0 INT_SET/CLEAR/SRST and AMISC mailbox -> AGIC SPI 32
+ok no unmapped SoC accesses
+nx_ccplex_car_ape_evp: all passed
+[exit 0]
