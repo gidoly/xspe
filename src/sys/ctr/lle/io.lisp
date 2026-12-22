@@ -1156,6 +1156,7 @@
         (let* ((r (aref *nspi-fifo-r* bus))
                (v (aref *nspi-fifo* (+ (* bus 16) r))))
           (declare (type u8 r) (type u32 v))
+          (setf (aref *nspi-fifo* (+ (* bus 16) r)) 0)
           (setf (aref *nspi-fifo-r* bus) (logand (+ r 1) #xF))
           (setf (aref *nspi-fifo-n* bus) (- n 1))
           v))))

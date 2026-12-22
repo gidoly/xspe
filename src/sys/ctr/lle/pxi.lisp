@@ -78,6 +78,7 @@
                               (let ((v (aref *pxi-f11to9* *pxi-11r*)))
                                 (declare (type u32 v))
                                 (when (= pop-p 1)
+                                  (setf (aref *pxi-f11to9* *pxi-11r*) 0)
                                   (setq *pxi-last9* v
                                         *pxi-11r* (logand (+ *pxi-11r* 1) 15)
                                         *pxi-11n* (- *pxi-11n* 1))
@@ -99,6 +100,7 @@
                               (let ((v (aref *pxi-f9to11* *pxi-9r*)))
                                 (declare (type u32 v))
                                 (when (= pop-p 1)
+                                  (setf (aref *pxi-f9to11* *pxi-9r*) 0)
                                   (setq *pxi-last11* v
                                         *pxi-9r* (logand (+ *pxi-9r* 1) 15)
                                         *pxi-9n* (- *pxi-9n* 1))
@@ -140,7 +142,7 @@
                  (when (and (logbitp 30 lmask) (logbitp 30 wval)) (pxi-pulse-irq11 #x51))))
           (#x4 (when (and (logbitp 3 lmask) (logbitp 3 wval))
                  (setq *pxi-9r* 0 *pxi-9w* 0 *pxi-9n* 0)
-                 (setf (aref *pxi-f9to11* 0) 0)
+                 (dotimes (i 16) (setf (aref *pxi-f9to11* i) 0))
                  (lle-irq11 #x53 0))
                (when (and (logbitp 14 lmask) (logbitp 14 wval))
                  (setq *pxi-cnt9* (logandc2 *pxi-cnt9* #x4000)))
@@ -181,7 +183,7 @@
                  (lle-irq9 12)))
           (#x4 (when (and (logbitp 3 lmask) (logbitp 3 wval))
                  (setq *pxi-11r* 0 *pxi-11w* 0 *pxi-11n* 0)
-                 (setf (aref *pxi-f11to9* 0) 0))
+                 (dotimes (i 16) (setf (aref *pxi-f11to9* i) 0)))
                (when (and (logbitp 14 lmask) (logbitp 14 wval))
                  (setq *pxi-cnt11* (logandc2 *pxi-cnt11* #x4000)))
                (let ((cmask (logand lmask #x8404)))
