@@ -681,7 +681,9 @@ UNVERIFIED against live Hollywood subword bus behavior."
         *starlet-ppc-was-reset* 0
         *starlet-mmu-faults* 0
         *starlet-fetch-pending* 0
-        sys.gc::*starlet-ipc-lle* 0)
+        sys.gc::*starlet-ipc-lle* 0
+        ;; UNVERIFIED live: clear HW_BOOT0 sticky bit 12 on Starlet reset so FFFF0000h re-exposes boot0 ROM.
+        sys.gc::*hw-boot0* 0)
   (starlet-tlb-flush)
   (starlet-update-irqs)
   nil)

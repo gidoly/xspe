@@ -24,7 +24,7 @@
 ;;;;       038  HW_ARMIRQFLAG, 03C HW_ARMIRQMASK (kept as written)
 ;;;;       040  HW_ARMFIQMASK  Starlet FIQ mask (kept as written; UNVERIFIED live)
 ;;;;       044  HW_IOPINTSTS   IOP interrupt status (kept as written; UNVERIFIED live)
-;;;;       060  HW_SRNPROT     Starlet/IOP protection (default FFFFFFFFh)
+;;;;       060  HW_SRNPROT     Starlet/IOP protection & MEMIRR mirror control (default FFFFFFFFh)
 ;;;;       064  HW_AHBPROT     AHB access protection (default FFFFFFFFh)
 ;;;;       070  HW_AIPPROT      IOP/AHB protection (kept as written; UNVERIFIED)
 ;;;;       088  HW_USBFRCRST   USB force reset (kept as written; UNVERIFIED live)

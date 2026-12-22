@@ -1,0 +1,4 @@
+boot0-lock: act 1/0 rom B0070001/B0070001 reg 1000 hi 55AA1122 lo 00000000 mir 33447788
+resets: seq 0/1/1/1/0 arm-h 0 arm-pc FFFF0000 arm-npc FFFF0004 boot0-re 1 reg 0000
+reload: b0 B0070001 b2 B0072002 rreq 1 rmmu 1 boot0 1000 srn 20 inrst 0 pseen 10550001 areq CAFE0083 preply 10550083 pdone 1 adone 1 ah 1 faults 0 unknown 0
+[exit 0]
