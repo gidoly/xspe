@@ -1,0 +1,6 @@
+arm-tswi: start=B1540001 swi-cnt=1 swi-imm=00000054 swi-lr=0D400096 swi-spsr=000000F3 tval=00000042 ack=B154AC00 arm-done=CAFEBABE
+ppc-btrace: cnt=2 srr0-1=80003170 srr0-2=80003160 srr1-1=00008230 srr1-2=00008230 seq=00000064 post-msr=00008030
+ppc-ipc: ipc=1 msg=10050000 verify=1 ppc-done=B154D00E
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch154: done
+[exit 0]

@@ -67,6 +67,7 @@
 (defconstant +msr-pr+ 14)
 (defconstant +msr-fp+ 13)
 (defconstant +msr-se+ 10)                ; MSR[SE] (MSB-0 bit 21, #x00000400)
+(defconstant +msr-be+ 9)                 ; MSR[BE] (MSB-0 bit 22, #x00000200)
 (defconstant +msr-ip+ 6)
 (defconstant +msr-ir+ 5)
 (defconstant +msr-dr+ 4)
