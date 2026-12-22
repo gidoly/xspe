@@ -1,0 +1,12 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok core 0 booted EL3->NS EL1h, completed QSPI init, parked in WFI
+ok QSPI reset defaults match T210 COMMAND1/TRANS_STATUS/FIFO_STATUS
+ok masked QSPI RDID (9Fh) self-cleared GO, set RDY, returned JEDEC ID
+ok QSPI RDSR (05h) returned 0 and TRANS_STATUS.RDY cleared on W1C
+ok QSPI FIFO_STATUS tracks TX depth and flushes back to #x00400005
+ok QSPI SPI 10 (INTID 42) fired via LIC bank 0 bit 10 and read 4 flash words
+ok second QSPI SPI 10 loopback transfer fired and returned #x123456AB
+ok no unmapped SoC accesses
+nx_ccplex_qspi_flash_irq: all passed
+[exit 0]
