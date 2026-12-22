@@ -1,0 +1,8 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX completion marker set with zero unexpected EL1 faults
+ok BPMP FLOW_CTLR_RAM_REPAIR completed and COP halted
+ok RES_SEMA IPC command, reply, and IRAM mailbox matched
+ok no unmapped SoC accesses
+nx_ccplex_bpmp_coupled_ipc: all passed
+[exit 0]
