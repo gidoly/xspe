@@ -15,6 +15,7 @@
     #:tms9900-cru-read #:tms9900-cru-write
     ;; workspace register helpers & guest execution (exec.lisp)
     #:tms9900-reg-read #:tms9900-reg-write
+    #:tms9900-decode #:tms9900-execute
     #:tms9900-reset #:tms9900-irq #:tms9900-step #:tms9900-run
     ;; compile-time assembler (asm.lisp)
     #:tms9900-assemble))
