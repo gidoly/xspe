@@ -641,6 +641,8 @@ xspe_eval_test(core_concplan ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cputopo
 xspe_eval_test(core_streamplan ${XSPE_CORE} ${xspe_tests}/core/streamplan.lisp)
 # zero-allocation Data-Oriented GFX command-stream execution bridge over streamplan.lisp (src/core/gfx/streamexec.lisp)
 xspe_eval_test(core_streamexec ${XSPE_CORE} ${xspe_tests}/core/streamexec.lisp)
+# per-resource-range submission-epoch hazard tracker and uniform snapshot ring allocator
+xspe_eval_test(core_gfx_epoch_usnap ${XSPE_CORE} ${xspe_tests}/core/gfx_epoch_usnap.lisp)
 # declarative raw GPU state-shadow, context-roll elimination, draw-batch grouping & fast-clear metadata
 # state machine across all six backend profiles (:rdna, :adreno, :i915, :d3dkmt-nvidia, :mali, :rsx)
 xspe_eval_test(core_gpustate ${XSPE_CORE} ${xspe_tests}/core/gpustate.lisp)

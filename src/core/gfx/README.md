@@ -13,6 +13,8 @@ Loaded directly by `XSPE_CORE` (or on demand by presenters for `bufplan.lisp`):
 | [gpustate.lisp](gpustate.lisp) | `XSPE_CORE` (after `core/passplan.lisp`) | Declarative raw GPU state-shadow, context-roll elimination, hazard-safe draw batching, and fast-clear metadata ([docs/gpustate.md](../../../docs/gpustate.md)) |
 | [rtcache.lisp](rtcache.lisp) | `XSPE_CORE` (after `core/gfx/gpustate.lisp`) | Generic guest render-target cache with dirty-box sync, line write-epoch tracking, overlap checks, and attachment tracking |
 | [streamexec.lisp](streamexec.lisp) | `XSPE_CORE` (after `core/gfx/rtcache.lisp`) | Zero-allocation Data-Oriented GFX command-stream execution bridge over `streamplan.lisp` (syncpoint elision, bubble hoisting, VRAM/temperature multiplexing) |
+| [epoch.lisp](epoch.lisp) | `XSPE_CORE` (after `core/gfx/streamexec.lisp`) | Per-resource-range submission-epoch hazard tracker replacing conservative global idle waits |
+| [usnap.lisp](usnap.lisp) | `XSPE_CORE` (after `core/gfx/epoch.lisp`) | Backend-neutral in-pass uniform snapshot ring allocator with aligned wrap-around and epoch reclamation |
 | [bufplan.lisp](bufplan.lisp) | [src/present/files.cmake](../../present/files.cmake) | Zero-copy buffer-flow solver: buffers described by their facts, each flow's strategy derived |
 
 ## Host-agnostic presenter state (`:present`, `:gputrack`)
