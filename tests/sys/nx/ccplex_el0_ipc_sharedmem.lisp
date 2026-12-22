@@ -1,8 +1,11 @@
 ;;;; ccplex_el0_ipc_sharedmem.lisp - T210 CCPLEX A57 two-process EL0 IPC & shared memory test:
 ;;;; Client (ASID 1) and Server (ASID 2) with distinct TTBR0_EL1 L1/L2/L3 4 KiB page tables,
 ;;;; nG-tagged private pages, a shared physical page mapped into both address spaces, and EL1
-;;;; Horizon-style SVC #0x21 (SendSyncRequest) / SVC #0x43 (ReplyAndReceive) with TLBI ASIDE1 +
-;;;; DSB ISH + ISB on every ASID switch and clean ERET round-trip.
+;;;; Horizon-style SVC #0x21 (SendSyncRequest) / SVC #0x43 (ReplyAndReceive) executing
+;;;; TLBI ASIDE1 + DSB ISH + ISB on each TTBR0_EL1 switch with clean ERET round-trip.
+;;;; Note: the A64 TLB model flushes on every TTBR0_EL1 write, so this test verifies isolated
+;;;; per-process VA mappings, shared-memory visibility, TLS copy, and TLBI ASIDE1 execution
+;;;; rather than stale-TLB retention across ASID switches.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; UNVERIFIED live boot.
 
@@ -390,7 +393,7 @@
            (list (a64-el c) (aref (a64-sr c) +sr-ttbr0-el1+))
            (list 0 +ttbr0-server+))
     (step-until c 200 (lambda () (and (= (a64-el c) 1) (= (a64-pc c) (+ +vbar-va+ #x400)))) "svc-43-trap")
-    (check "Server saw zero cross-ASID leak, copied TLS cmd, and shared page"
+    (check "Server saw isolated private page, copied TLS cmd, and shared page"
            (list (aref (a64-x c) 12) (aref (a64-x c) 13) (aref (a64-x c) 14) (aref (a64-x c) 15)
                  (logand (aref (a64-sr c) +sr-esr-el1+) #xFFFF))
            '(#x5E5E0002 #x49504301 #x12340002 #x54414701 #x43))

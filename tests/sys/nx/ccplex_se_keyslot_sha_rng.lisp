@@ -113,8 +113,12 @@
     (emit-se-write #x008 1)
     (emit-run-a64)
     (let ((ct (read-words #x80100300 16)))
-      (check "SE 4-block AES-128 CBC encrypt differs from plaintext"
-             (not (equal ct pt)) t)
+      (check "SE 4-block AES-128 CBC encrypt matches known ciphertext"
+             ct
+             '(#xEFA4331B #x4EF5CA46 #x1F448D57 #x88F2F21D
+               #xC7B4324B #x5F222766 #xE8107DC2 #xB83BE5C8
+               #xF8B9EFB3 #xF0ED114B #x1F39956B #x049DA602
+               #xAB291040 #x8DCD1E57 #xE4A982DE #x717BA087))
       ;; Decrypt back into #x80100400 using the same keyslot 2 + IV
       (ccplex-reset)
       (setq *soc-cpu* 0 *soc-ns* 0)
