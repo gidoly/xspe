@@ -28,9 +28,24 @@
 
 (in-package :isa.i915)
 
+(defstruct i915-eu-state
+  (ip 0 :type u32))
+
+(defisa i915-eu :width 64 :endian :little :state i915-eu-state
+  :doc "Intel GPU EU instruction low-half opcode encodings (active model encoding)")
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *i915-encodings* nil "((name :fields ... :sub-fields ... :compact-fields ...) ...), the last defined first")
-  (defvar *i915-ops* nil "((name . plist) ...), the last defined first"))
+  (defvar *i915-ops* nil "((name . plist) ...), the last defined first")
+
+  (defun i915-eu-op-symbol (name)
+    (intern (concatenate 'string "EU-" (string-upcase name)) :isa.i915))
+
+  (defun i915-eu-encoding-string (hw-op)
+    "64-bit MSB-first core:definsn encoding string with 7-bit HW_OPCODE in bits [6:0]"
+    (let ((s (make-string 64 :initial-element #\-)))
+      (dotimes (b 7 s)
+        (setf (char s (- 63 b)) (if (logbitp b hw-op) #\1 #\0))))))
 
 (defmacro defi915-encoding (name &rest plist)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
@@ -38,9 +53,15 @@
      ,name))
 
 (defmacro defi915-op (name &rest plist)
-  `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (push '(,name ,@plist) *i915-ops*)
-     ,name))
+  (let ((hw (assoc (i915-encoding) (getf plist :hw) :test #'string=)))
+    `(progn
+       (eval-when (:compile-toplevel :load-toplevel :execute)
+         (push '(,name ,@plist) *i915-ops*))
+       ,@(when hw
+           `((definsn i915-eu ,(i915-eu-op-symbol name) ,(i915-eu-encoding-string (second hw))
+               (:doc ,name)
+               nil)))
+       ,name)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun i915-encoding-spec (encoding)

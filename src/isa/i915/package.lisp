@@ -15,7 +15,7 @@
     ;; the EU's encodings and opcodes (defeu.lisp, gen/eu.lisp)
     #:defi915-encoding #:defi915-op #:*i915-encodings* #:*i915-ops*
     #:i915-eu-field-spec #:i915-op-spec #:i915-op-hw #:i915-op-of-hw #:i915-eu-put #:i915-eu-get
-    #:i915-eu-word #:i915-eu-opcode
+    #:i915-eu-word #:i915-eu-opcode #:i915-eu #:i915-eu-decode
     ;; the kernel's devices (kmd.lisp)
     #:*i915-ioctls* #:*i915-kmd-constants* #:i915-ioctl-number #:i915-ioctl #:i915-kmd-const
     ;; the freebsd-drm host (drm.lisp)

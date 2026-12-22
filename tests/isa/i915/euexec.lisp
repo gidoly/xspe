@@ -74,6 +74,9 @@
 
 (defun euexec-main ()
   (let ((map (host-dev-map 3 0 #x10000)))
+    (unless (and (>= (i915-eu-decode (i915-eu-word :lo "add")) 0)
+                 (= (i915-eu-decode #x7F) -1))
+      (error "i915-eu-decode sanity check failed"))
     (setq *eu-dp-map* map *eu-dp-base* 0 *eu-dp-size* #x10000 *eu-faults* 0)
     (euexec-say "csfill 15 words" (euexec-csfill map 15 #xC0FFEE15))
     (euexec-say "csfill 64 words" (euexec-csfill map 64 #x11223344))

@@ -34,7 +34,15 @@
       (format t "  ~3D ~A, ~A, ~D source~:[s~;~]~@[ ~(~A~)~]~:[, its number names ~A~;~]~%" n (first o)
               (getf (rest o) :format) (getf (rest o) :srcs) (= (getf (rest o) :srcs) 1) (getf (rest o) :props)
               (string= (i915-op-of-hw n) (first o)) (i915-op-of-hw n))))
-  (format t "none in ~A:~{ ~A~}~%" (i915-encoding) (reverse none)))
+  (format t "none in ~A:~{ ~A~}~%" (i915-encoding) (reverse none))
+  ;; core:definsn decoder sanity across all active model opcodes (golden-preserving)
+  (unless (= (length (core:isa-insn-list 'i915-eu)) (length here))
+    (error "i915-eu definsn count mismatch"))
+  (dolist (o here)
+    (unless (>= (i915-eu-decode (i915-op-hw (first o))) 0)
+      (error "i915-eu-decode failed for opcode ~A" (first o))))
+  (unless (= (i915-eu-decode #x7F) -1)
+    (error "i915-eu-decode should reject unused opcode 0x7F")))
 
 ;;; 3. fields written and read back
 

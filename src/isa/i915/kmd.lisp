@@ -22,6 +22,9 @@
 
 (in-package :isa.i915)
 
+;; Generated immediately after gen/eu.lisp finishes registering all model-active EU opcodes
+(define-decoder i915-eu-decode i915-eu)
+
 ;;; ---- argument structs -------------------------------------------------------------------------------
 
 ;; drm.h's drm_version and drm_gem_close are core's (src/core/kmd.lisp), shared with src/isa/adreno.
