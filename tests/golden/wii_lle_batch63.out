@@ -1,0 +1,6 @@
+irq-mmu-ipc: hpre 1 hpost 1 hdr 8 res 12340006 cmd 6 cnt 1 armmsg 10002000 ctrl 6 pirq 1 airq 0 cpsr 53
+ipc-level-w1c: reassert 1 cleared 0
+es-content: dev 0/4000001 open 0 seek 16/FFFFFC07 rd 8/FFFFFC07 close 0/FFFFFC07
+fs-file: cr 0 w 16/FFFFFF9B/FFFFFF9B sk 8/12/16/FFFFFF9B r 16/FFFFFF9B diff 0 del 0
+srnprot-err: srnprot FFFFFFFF bank 1 unknown 0
+[exit 0]
