@@ -39,6 +39,6 @@
    #:lle-io-read #:lle-io-write #:lle-read8 #:lle-read16 #:lle-read32
    #:lle-write8 #:lle-write16 #:lle-write32
    ;; Boot & Execution Loop
-#:lle-reset #:lle-coldboot-reset #:lle-parse-firm #:lle-load-firm-mem
-#:*firm-arm11-entry* #:*firm-arm9-entry*
-#:lle-boot #:lle-step #:lle-run))
+   #:lle-reset #:lle-coldboot-reset #:lle-parse-firm #:lle-verify-firm-hashes #:lle-load-firm-mem
+   #:*firm-arm11-entry* #:*firm-arm9-entry*
+   #:lle-boot #:lle-step #:lle-run))

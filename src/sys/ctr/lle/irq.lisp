@@ -254,10 +254,17 @@
             (declare (type u32 cnt))
             (if (> dec cnt)
                 (if (logbitp 3 ctl)
-                    (setf (aref *wdt-rst* core) 1
-                          (aref *wdt-cnt* core) 0
-                          (aref *wdt-ctl* core) (logandc2 ctl 1)
-                          (aref *wdt-expired* core) 1)
+                    (let ((cpu (arm11-core-cpu core)))
+                      (setf (aref *wdt-rst* core) 1
+                            (aref *wdt-cnt* core) 0
+                            (aref *wdt-ctl* core) (logandc2 ctl 1)
+                            (aref *wdt-expired* core) 1
+                            ;; Reset the expired ARM11 core to its exception vector base (SVC, IRQ+FIQ masked, unhalted)
+                            ;; (UNVERIFIED: live 3DS MPCore watchdog per-core reset vs full SoC reset).
+                            (arm-pc cpu) (arm-vbase cpu)
+                            (arm-cpsr cpu) #xD3
+                            (arm-halted cpu) 0
+                            (arm-exc cpu) 0))
                     (progn
                       (setf (aref *wdt-isr* core) 1)
                       (if (logbitp 1 ctl)

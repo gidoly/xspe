@@ -235,7 +235,12 @@
          irq))
       (3 ;; in out insize outsize flags
        (if (logbitp 3 a5)
-           (gpu-texture-copy (logand a1 (lognot 7)) (logand a2 (lognot 7)) 0 0 0)
+           (let* ((in-w (ldb (byte 16 0) a3))
+                  (in-h (ldb (byte 16 16) a3))
+                  (in-bpp (isa.pica:pica-pixel-bytes (ldb (byte 3 8) a5)))
+                  (bytes (* in-w in-h (if (> in-bpp 0) in-bpp 4))))
+             (declare (type u32 in-w in-h in-bpp bytes))
+             (gpu-texture-copy (logand a1 (lognot 7)) (logand a2 (lognot 7)) bytes 0 0))
            (gpu-display-transfer (logand a1 (lognot 7)) (logand a2 (lognot 7)) a3 a4 a5))
        #x10)
       (4 ;; in out size in-line out-line flags
