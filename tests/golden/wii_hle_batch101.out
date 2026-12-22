@@ -1,0 +1,23 @@
+es-open: 0
+es-devid: 0 04000001
+es-titles: 0 1 0 00010000 00000000
+es-owned: 0 1
+es-tmd: 0 520 0 00010001
+es-dir: 0 /title/00010000/00000000/data
+es-cert: 0 00010001
+es-badvec: FFFFFC07
+es-tik-notmd: 0 FFFFFFFA FFFFFFFA
+fs-open: 1
+fs-create: 0 0
+fs-rw: 2 8 0 8 11223344 55667788 0 8 8
+fs-eof-wrap: FFFFFF9B
+fs-close-file: 0 FFFFFC07
+fs-ren-dir-del: 0 0 1 0
+fs-bad-path: FFFFFF9B FFFFFFFA
+di-open: 2
+di-inq: 1 00000002 20080714
+wii: /dev/di IOS_IOCTL 00FE is not implemented
+di-id-cvr-bad: 2 1 00000001 FFFFFC07
+close-all: 0 0 0
+hle-batch101: done
+[exit 0]

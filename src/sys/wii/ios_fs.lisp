@@ -540,19 +540,16 @@
   (declare (type u32 slot pos buf-pa len))
   (if (or (>= slot +nand-max-entries+)
           (/= (aref *nand-kind* slot) +nand-kind-file+)
-          (and (> len 0) (= buf-pa 0)))
+          (and (> len 0) (not (ipc-range-ok buf-pa len))))
       +fs-einval+
       (let* ((sz (aref *nand-size* slot))
              (avail (if (< pos sz) (- sz pos) 0))
              (n (if (< len avail) len avail))
              (base (+ (aref *nand-off* slot) pos)))
         (declare (type u32 sz avail n base))
-        (if (and (> n 0) (not (ipc-range-ok buf-pa n)))
-            +fs-einval+
-            (progn
-              (dotimes (i n)
-                (gc-write8 (+ buf-pa i) (aref *nand-pool* (+ base i))))
-              n)))))
+        (dotimes (i n)
+          (gc-write8 (+ buf-pa i) (aref *nand-pool* (+ base i))))
+        n)))
 
 (defun ios-fs-ensure-cap (slot need)
   "ensure virtual NAND file SLOT has capacity >= NEED in *NAND-POOL*; returns 1 on success, 0 on OOM"

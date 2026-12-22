@@ -167,6 +167,19 @@
         (setq found i)))
     found))
 
+(defun es-find-ticket (tid-hi tid-lo)
+  "return slot 0..7 holding a ticket for (TID-HI, TID-LO), or FFFFFFFFh if absent"
+  (declare (type u32 tid-hi tid-lo))
+  (let ((found #xFFFFFFFF))
+    (declare (type u32 found))
+    (dotimes (i +es-max-titles+)
+      (when (and (= found #xFFFFFFFF)
+                 (/= (aref *es-title-has-tik* i) 0)
+                 (= (aref *es-title-hi* i) tid-hi)
+                 (= (aref *es-title-lo* i) tid-lo))
+        (setq found i)))
+    found))
+
 (defun es-alloc-title (tid-hi tid-lo)
   "find existing slot (installed or ticket-only) for (TID-HI, TID-LO), else first free slot"
   (declare (type u32 tid-hi tid-lo))
@@ -742,19 +755,23 @@
                (if (and (> in-cnt 0)
                         (>= (ipc-vec-len vec-pa 0) 8)
                         (ipc-range-ok (ipc-vec-ptr vec-pa 0) 8))
-                   (let ((slot (es-find-title (gc-read32 (ipc-vec-ptr vec-pa 0))
-                                              (gc-read32 (wrap 32 (+ (ipc-vec-ptr vec-pa 0) 4))))))
-                     (declare (type u32 slot))
+                   (let* ((tid-hi (gc-read32 (ipc-vec-ptr vec-pa 0)))
+                          (tid-lo (gc-read32 (wrap 32 (+ (ipc-vec-ptr vec-pa 0) 4))))
+                          (slot (es-find-title tid-hi tid-lo)))
+                     (declare (type u32 tid-hi tid-lo slot))
                      (if (= slot #xFFFFFFFF)
-                         (if (> (es-installed-title-count) 0)
+                         (if (or (> (es-installed-title-count) 0)
+                                 (/= (es-find-ticket tid-hi tid-lo) #xFFFFFFFF))
                              +ipc-enoent+
                              (progn
                                (ios-es-sync-disc-title)
                                (gc-write32 out0-pa +es-tmd-size+)
                                0))
-                         (progn
-                           (gc-write32 out0-pa (aref *es-title-tmd-len* slot))
-                           0)))
+                         (if (= (aref *es-title-tmd-len* slot) 0)
+                             +ipc-enoent+
+                             (progn
+                               (gc-write32 out0-pa (aref *es-title-tmd-len* slot))
+                               0))))
                    (progn
                      (ios-es-sync-disc-title)
                      (gc-write32 out0-pa +es-tmd-size+)
@@ -765,11 +782,13 @@
                (if (and (> in-cnt 0)
                         (>= (ipc-vec-len vec-pa 0) 8)
                         (ipc-range-ok (ipc-vec-ptr vec-pa 0) 8))
-                   (let ((slot (es-find-title (gc-read32 (ipc-vec-ptr vec-pa 0))
-                                              (gc-read32 (wrap 32 (+ (ipc-vec-ptr vec-pa 0) 4))))))
-                     (declare (type u32 slot))
+                   (let* ((tid-hi (gc-read32 (ipc-vec-ptr vec-pa 0)))
+                          (tid-lo (gc-read32 (wrap 32 (+ (ipc-vec-ptr vec-pa 0) 4))))
+                          (slot (es-find-title tid-hi tid-lo)))
+                     (declare (type u32 tid-hi tid-lo slot))
                      (if (= slot #xFFFFFFFF)
-                         (if (> (es-installed-title-count) 0)
+                         (if (or (> (es-installed-title-count) 0)
+                                 (/= (es-find-ticket tid-hi tid-lo) #xFFFFFFFF))
                              +ipc-enoent+
                              (if (>= out0-len +es-tmd-size+)
                                  (progn
@@ -781,12 +800,12 @@
                          (let ((tlen (aref *es-title-tmd-len* slot))
                                (tbase (* slot +es-tmd-size+)))
                            (declare (type u32 tlen tbase))
-                           (if (< out0-len tlen)
-                               +ipc-einval+
-                               (progn
-                                 (dotimes (i tlen)
-                                   (gc-write8 (+ out0-pa i) (aref *es-title-tmd* (+ tbase i))))
-                                 0)))))
+                           (cond ((= tlen 0) +ipc-enoent+)
+                                 ((< out0-len tlen) +ipc-einval+)
+                                 (t
+                                  (dotimes (i tlen)
+                                    (gc-write8 (+ out0-pa i) (aref *es-title-tmd* (+ tbase i))))
+                                  0)))))
                    (if (>= out0-len +es-tmd-size+)
                        (progn
                          (ios-es-sync-disc-title)
