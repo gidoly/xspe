@@ -1,0 +1,6 @@
+cp15: midr 41069265 ctr 1D112152 sctlr 00002078 ttbr0 00014000 dacr 00000003
+timer: cnt 2 alarm1 00000102 alarm2 00000104
+ipc-rounds: cnt 4 last-cmd 4 r1 B4B40246 r2 87870246 r3 96960246 r4 E1E10246
+verify: 600D0246 armirq 00000000 ppcirq 00000001
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
