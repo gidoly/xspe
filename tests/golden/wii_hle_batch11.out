@@ -1,0 +1,7 @@
+rvz-exc: cross 0 byte 00 ok 24 word AABBCCDD
+rvz-exc-bounds: many 0 short 0
+rvz-unpack-sec0: NIL
+rvz-junk-sec0: NIL
+rvz-fetch-guards: f NIL/NIL/NIL p NIL/NIL/NIL
+hle-batch11: unknown 0 unmapped 0
+[exit 0]

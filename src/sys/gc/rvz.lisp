@@ -162,6 +162,7 @@
 (defun rvz-junk (seed dst n offset sector-size)
   "Expand a 17-word seed at the run's position within its sector."
   (declare (type u32 seed dst n offset sector-size))
+  (when (= sector-size 0) (return-from rvz-junk nil))
   (guest-move (rvz-word 0) seed 68)
   (loop for i from 17 below 521 do
     (mem-write 32 (rvz-word i)
@@ -190,7 +191,8 @@
              (bytes (if (logbitp 31 tag) 68 len)))
         (declare (type u32 tag len bytes))
         (setq at (+ at 4))
-        (unless (and (> len 0) (<= len (- n done)) (<= bytes (- size at)))
+        (unless (and (> len 0) (<= len (- n done)) (<= bytes (- size at))
+                     (or (not (logbitp 31 tag)) (> sector-size 0)))
           (return-from rvz-unpack nil))
         (if (logbitp 31 tag)
             (rvz-junk (+ src at) (+ dst done) len done sector-size)
@@ -200,6 +202,7 @@
 
 (defun rvz-fetch (h index n)
   (declare (type u32 h index n))
+  (when (or (= *rvz-work* 0) (= n 0) (> n +rvz-chunk-max+)) (return-from rvz-fetch nil))
   (when (= index *rvz-cache*) (return-from rvz-fetch t))
   (setq *rvz-cache* #xFFFFFFFF)
   (let* ((g (rvz-group index)) (off (ash (the u64 (mem-read 32 g)) 2))
@@ -220,6 +223,8 @@
 (defun rvz-fetch-part (h index n-sec key-ea)
   "Decode one Wii pd[1] partition group, rebuild H0 hashes, apply exceptions, and AES-128-CBC encrypt."
   (declare (type u32 h index n-sec key-ea))
+  (when (or (= *rvz-work* 0) (= n-sec 0) (> n-sec (ash +rvz-chunk-max+ -15)))
+    (return-from rvz-fetch-part nil))
   (when (= index *rvz-cache*) (return-from rvz-fetch-part t))
   (setq *rvz-cache* #xFFFFFFFF)
   (let* ((g (rvz-group index)) (off (ash (the u64 (mem-read 32 g)) 2))
@@ -382,8 +387,11 @@ consumed before alignment, or zero on error. GC raw groups have no such prefix."
     (unless (and (<= count 3328) (<= (+ 2 (* 22 count)) bytes))
       (return-from rvz-apply-exceptions 0))
     (dotimes (i count)
-      (when (> (+ 20 (mem-read 16 (+ src 2 (* i 22)))) span)
-        (return-from rvz-apply-exceptions 0)))
+      (let ((h-off (mem-read 16 (+ src 2 (* i 22)))))
+        (declare (type u32 h-off))
+        (unless (and (<= (+ h-off 20) span)
+                     (= (ash h-off -10) (ash (+ h-off 19) -10)))
+          (return-from rvz-apply-exceptions 0))))
     (dotimes (i count)
       (let ((p (+ src 2 (* i 22))))
         (declare (type u32 p))
