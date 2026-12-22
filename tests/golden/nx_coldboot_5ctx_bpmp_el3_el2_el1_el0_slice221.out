@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke CCPLEX Core 0, and halted
+ok All 4 AArch64 ELs visited (EL3=12, EL2=8, EL1=4, EL0=0)
+ok EL0t -> EL1h -> EL2h -> EL3 -> EL2h -> EL1h -> EL0t round-trip verified
+ok Exact composite token returned to EL0t and stored in DRAM
+ok PMC_SCRATCH0/3/4 completion marker and GICv2 setup verified
+ok Zero unexpected faults and no unmapped SoC accesses
+nx_coldboot_5ctx_bpmp_el3_el2_el1_el0_slice221: all passed
+[exit 0]
