@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke CCPLEX Core 0, and halted
+ok All 4 cores booted EL3 -> EL2 -> EL1h -> EL0t with TPIDR* isolation and RO trap
+ok DCZID_EL0=4 and DC ZVA zeroed all 4 per-core 64-byte buffers
+ok CNTFRQ_EL0, monotonic CNTVCT_EL0, PMCR_EL0, and live PMCCNTR_EL0 delta
+ok BRK (EL1h/EL0t), HW breakpoint, HW watchpoint, and SW single-step
+ok PMC_SCRATCH3/4 completion marker, zero unexpected faults, and no unmapped SoC
+nx_coldboot_smp4_debug_pmu_dczva_slice237: all passed
+[exit 0]
