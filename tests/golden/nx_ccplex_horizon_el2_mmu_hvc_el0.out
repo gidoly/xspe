@@ -1,0 +1,12 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL2=8, EL1=4, EL0=0)
+ok EL0 TPIDRRO_EL0 (#xC0001540)
+ok EL2 AT S1E2R PAR_EL1 (F=0, PA=#x80039000, Attr=#xFF)
+ok HVC #0x22 under live EL2 MMU (cnt=1, EC=#x16, secret=#xE2154000)
+ok SVC #1 nested dispatch (cnt=1, EC=#x15, reply=#xE2155540)
+ok zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_el2_mmu_hvc_el0: all passed
+[exit 0]
