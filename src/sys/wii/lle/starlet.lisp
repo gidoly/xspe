@@ -613,6 +613,8 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
      (starlet-tlb-flush))
     ((or (= key #x0851) (= key #x0861) (= key #x0871)) ; c8, c5/c6/c7, 1: invalidate TLB entry by MVA (UNVERIFIED live)
      (starlet-tlb-flush-mva v))
+    ((= key #x0D00) ; c13, c0, 0: FCSE PID; TLB entries are MVA-tagged so no flush is needed
+     nil)
     ((= (logand key #x0F00) #x0800) ; c8, c5/c6/c7, 0 (and other c8 ops): invalidate entire TLB
      (starlet-tlb-flush)))
   nil)

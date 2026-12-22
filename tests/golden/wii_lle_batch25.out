@@ -1,0 +1,8 @@
+fcse: p0 AAAA0000 p1 BBBB1111 p2 CCCC2222 hi DDDD3333 p0b AAAA0000 pid 02000000
+fcse-fault: exc 5 dfsr 00000005 far 06001000 faults 1
+hi-swi: pc FFFF004C cpsr 000000D0 spsr 000000D0 tag 22
+hi-undef: pc FFFF0050 cpsr 000000D0 spsr 000000D0 tag 11
+hi-fiq: pc FFFF00A0 cpsr 00000013 spsr 00000013 tag 33
+low-vec: vbase 00000000 pc 00000008 lr FFFF00C0 mode 13
+err: unmapped 0 unknown 0
+[exit 0]

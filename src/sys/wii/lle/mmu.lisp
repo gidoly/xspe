@@ -128,8 +128,19 @@ bit 0=priv-R, bit 1=priv-W, bit 2=user-R, bit 3=user-W (UNVERIFIED live)."
   (setq *starlet-mmu-faults* (+ *starlet-mmu-faults* 1))
   -1)
 
+(defun starlet-mmu-mva (cpu va)
+  "Apply ARM926EJ-S CP15 c13,c0,0 FCSE PID to VA -> MVA (UNVERIFIED live).
+Addresses below 32 MiB (bits [31:25] == 0) are prefixed with FCSE.PID[31:25];
+addresses >= 32 MiB pass through unchanged."
+  (declare (type arm cpu) (type u32 va))
+  (let ((pid (logand (aref (arm-cp15 cpu) +cp15-fcse+) #xFE000000)))
+    (declare (type u32 pid))
+    (if (= (logand va #xFE000000) 0)
+        (logior pid va)
+        va)))
+
 (defun starlet-mmu-translate-access (cpu sram va fetch-p write-p)
-  "Translate Starlet virtual address VA using ARM926EJ-S 2-level MMU with client-domain AP/S/R checks.
+  "Translate Starlet virtual address VA using ARM926EJ-S 2-level MMU with FCSE PID and client-domain AP/S/R checks.
 Returns translated 32-bit PA as s64 (>= 0), or -1 on translation/domain/permission fault."
   (declare (type arm cpu)
            (type (simple-array u8 (#x18000)) sram)
@@ -139,22 +150,23 @@ Returns translated 32-bit PA as s64 (>= 0), or -1 on translation/domain/permissi
     (declare (type u32 sctlr))
     (if (= (logand sctlr 1) 0)
         va
-        (let* ((vpn (ash va -12))
+        (let* ((mva (starlet-mmu-mva cpu va))
+               (vpn (ash mva -12))
                (idx (logand vpn +starlet-tlb-mask+))
                (acc-bit (starlet-mmu-access-bit cpu write-p)))
-          (declare (type u32 vpn idx acc-bit))
+          (declare (type u32 mva vpn idx acc-bit))
           (if (and (= (aref *starlet-tlb-valid* idx) 1)
                    (= (aref *starlet-tlb-vpage* idx) vpn))
               (let ((flags (aref *starlet-tlb-flags* idx)))
                 (declare (type u8 flags))
                 (if (/= (logand flags acc-bit) 0)
-                    (logior (ash (aref *starlet-tlb-ppage* idx) 12) (logand va #xFFF))
-                    (starlet-mmu-fault cpu va
+                    (logior (ash (aref *starlet-tlb-ppage* idx) 12) (logand mva #xFFF))
+                    (starlet-mmu-fault cpu mva
                                        (logior (ash (aref *starlet-tlb-dom* idx) 4)
                                                (if (/= (logand flags 16) 0) #x0F #x0D))
                                        fetch-p)))
               (let* ((ttbr0 (logand (aref (arm-cp15 cpu) +cp15-ttbr0+) #xFFFFC000))
-                     (l1-pa (logior ttbr0 (ash (ash va -20) 2)))
+                     (l1-pa (logior ttbr0 (ash (ash mva -20) 2)))
                      (l1 (starlet-mmu-ptw-read32 l1-pa sram))
                      (l1-type (logand l1 3))
                      (domain (logand (ash l1 -5) #xF))
@@ -165,11 +177,11 @@ Returns translated 32-bit PA as s64 (>= 0), or -1 on translation/domain/permissi
                   ;; Type 2: 1 MiB Section
                   ((= l1-type 2)
                    (if (or (= dom-acc 0) (= dom-acc 2))
-                       (starlet-mmu-fault cpu va (logior (ash domain 4) #x09) fetch-p)
+                       (starlet-mmu-fault cpu mva (logior (ash domain 4) #x09) fetch-p)
                        (let* ((pmask (if (= dom-acc 3)
                                          15
                                          (starlet-mmu-perm-mask (logand (ash l1 -10) 3) sctlr)))
-                              (pa (logior (logand l1 #xFFF00000) (logand va #x000FFFFF))))
+                              (pa (logior (logand l1 #xFFF00000) (logand mva #x000FFFFF))))
                          (declare (type u32 pmask pa))
                          (setf (aref *starlet-tlb-valid* idx) 1
                                (aref *starlet-tlb-flags* idx) (logior pmask #x40)
@@ -178,25 +190,25 @@ Returns translated 32-bit PA as s64 (>= 0), or -1 on translation/domain/permissi
                                (aref *starlet-tlb-ppage* idx) (ash pa -12))
                          (if (/= (logand pmask acc-bit) 0)
                              pa
-                             (starlet-mmu-fault cpu va (logior (ash domain 4) #x0D) fetch-p)))))
+                             (starlet-mmu-fault cpu mva (logior (ash domain 4) #x0D) fetch-p)))))
                   ;; Type 1: Coarse L2 page table (256 x 4B entries)
                   ((= l1-type 1)
                    (let* ((l2-pa (logior (logand l1 #xFFFFFC00)
-                                         (ash (logand (ash va -12) #xFF) 2)))
+                                         (ash (logand (ash mva -12) #xFF) 2)))
                           (l2 (starlet-mmu-ptw-read32 l2-pa sram))
                           (l2-type (logand l2 3)))
                      (declare (type u32 l2-pa l2 l2-type))
                      (cond
                        ((= l2-type 0)
-                        (starlet-mmu-fault cpu va (logior (ash domain 4) #x07) fetch-p))
+                        (starlet-mmu-fault cpu mva (logior (ash domain 4) #x07) fetch-p))
                        ((or (= dom-acc 0) (= dom-acc 2))
-                        (starlet-mmu-fault cpu va (logior (ash domain 4) #x0B) fetch-p))
+                        (starlet-mmu-fault cpu mva (logior (ash domain 4) #x0B) fetch-p))
                        ((= l2-type 1)
                         ;; 64 KiB Large page (4 x 16 KiB subpages)
-                        (let* ((sub (logand (ash va -14) 3))
+                        (let* ((sub (logand (ash mva -14) 3))
                                (ap (logand (ash l2 (- (+ 4 (ash sub 1)))) 3))
                                (pmask (if (= dom-acc 3) 15 (starlet-mmu-perm-mask ap sctlr)))
-                               (pa (logior (logand l2 #xFFFF0000) (logand va #x0000FFFF))))
+                               (pa (logior (logand l2 #xFFFF0000) (logand mva #x0000FFFF))))
                           (declare (type u32 sub ap pmask pa))
                           (when (or (= dom-acc 3) (= (starlet-mmu-uniform-ap-p l2) 1))
                             (setf (aref *starlet-tlb-valid* idx) 1
@@ -206,14 +218,14 @@ Returns translated 32-bit PA as s64 (>= 0), or -1 on translation/domain/permissi
                                   (aref *starlet-tlb-ppage* idx) (ash pa -12)))
                           (if (/= (logand pmask acc-bit) 0)
                               pa
-                              (starlet-mmu-fault cpu va (logior (ash domain 4) #x0F) fetch-p))))
+                              (starlet-mmu-fault cpu mva (logior (ash domain 4) #x0F) fetch-p))))
                        (t
                         ;; Type 2 (4 KiB Small page, 4 x 1 KiB subpages) or Type 3 (Extended Small page)
                         (let* ((ext-p (= l2-type 3))
-                               (sub (if ext-p 0 (logand (ash va -10) 3)))
+                               (sub (if ext-p 0 (logand (ash mva -10) 3)))
                                (ap (logand (ash l2 (- (+ 4 (ash sub 1)))) 3))
                                (pmask (if (= dom-acc 3) 15 (starlet-mmu-perm-mask ap sctlr)))
-                               (pa (logior (logand l2 #xFFFFF000) (logand va #x00000FFF))))
+                               (pa (logior (logand l2 #xFFFFF000) (logand mva #x00000FFF))))
                           (declare (type u32 sub ap pmask pa))
                           (when (or (= dom-acc 3) ext-p (= (starlet-mmu-uniform-ap-p l2) 1))
                             (setf (aref *starlet-tlb-valid* idx) 1
@@ -223,10 +235,10 @@ Returns translated 32-bit PA as s64 (>= 0), or -1 on translation/domain/permissi
                                   (aref *starlet-tlb-ppage* idx) (ash pa -12)))
                           (if (/= (logand pmask acc-bit) 0)
                               pa
-                              (starlet-mmu-fault cpu va (logior (ash domain 4) #x0F) fetch-p)))))))
+                              (starlet-mmu-fault cpu mva (logior (ash domain 4) #x0F) fetch-p)))))))
                   ;; Type 0 (or unsupported Type 3): Section Translation Fault
                   (t
-                   (starlet-mmu-fault cpu va #x05 fetch-p)))))))))
+                   (starlet-mmu-fault cpu mva #x05 fetch-p)))))))))
 
 (defun starlet-mmu-translate (cpu sram va fetch-p)
   "Translate Starlet virtual address VA for read/fetch access (wrapper for STARLET-MMU-TRANSLATE-ACCESS)."
