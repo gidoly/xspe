@@ -1,0 +1,19 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker
+ok GPIO2 IRQ count and INTID 66
+ok LIC bank 1 bit 2 and ISPENDR2 bit 2 asserted before W1C
+ok masked W1C cleared LIC bank 1 bit 2 and ISPENDR2 bit 2 before EOIR
+ok LIC0 FIR_SET reflected in FIR and ISR
+ok LIC0 CPU_IER and IRQ/FIQ class split
+ok LIC0 COP masked before COP_IER_SET
+ok LIC0 COP_IER and inverted IRQ/FIQ class split
+ok LIC0 FIR_CLR and CPU_IER_CLR preserve COP_IER and VFIQ_COP
+ok LIC COP pending helpers reflect VFIQ_COP only after FIR_CLR
+ok LIC5 FIR_SET/CLR and COP routing
+ok UART-E initial LSR is 0x260 and DLL readback is 0x0D
+ok UART-E loopback LSR and VENDOR_STATUS show 2 RX bytes
+ok UART-E loopback RX FIFO returned 0x5A, 0xA5 in order
+ok UART-E post-drain LSR, IIR (EN_FIFO=01, no IRQ), and dev-irq=0
+ok unmapped MMIO count
+nx_ccplex_lic_gpio2_uarte: all passed
