@@ -1,0 +1,11 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok BPMP and CCPLEX executed live code and BPMP halted
+ok Pillar 1: APB_MISC, CLK_RST, PINMUX sticky lock, and WDT0 verified
+ok Pillar 2: SE CBC encrypt/decrypt, RNG, and SB_CSR sticky lock verified
+ok Pillar 3: SE CTR, CMAC, key-unwrap, and RSA-512 verified
+ok Pillar 4: I2C1, UART-A, PWM, DSI JDI panel ID, and MSELECT verified
+ok IRAM mailbox magic and PMC_SCRATCH3/4 handoff verified
+ok no unmapped SoC accesses
+nx_bpmp_ccplex_crypto_periph_grand_milestone_slice230: all passed
+[exit 0]
