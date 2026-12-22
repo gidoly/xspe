@@ -216,6 +216,9 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/gfx/gpustate.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/gfx/rtcache.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/gfx/streamexec.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/gfx/psolib.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/gfx/mirror.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/gfx/cachepolicy.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/bus.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/wait.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/pt.lisp

@@ -1,0 +1,8 @@
+=== 1. Two-tier PSO library ===
+psolib: fast=1 opt=1 tier0=2 tier1=1
+=== 2. 64 KiB VRAM mirror & desc page policy ===
+mirror: runs=3 cleared=9 desc-release=(NIL T)
+=== 3. GRV shader dedup & compaction policy ===
+cachepolicy: unique=2 hits=2 compact=(NIL T)
+PASS core_gfx_psolib_mirror_cache
+[exit 0]

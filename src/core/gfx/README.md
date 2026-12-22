@@ -13,6 +13,9 @@ Loaded directly by `XSPE_CORE` (or on demand by presenters for `bufplan.lisp`):
 | [gpustate.lisp](gpustate.lisp) | `XSPE_CORE` (after `core/passplan.lisp`) | Declarative raw GPU state-shadow, context-roll elimination, hazard-safe draw batching, and fast-clear metadata ([docs/gpustate.md](../../../docs/gpustate.md)) |
 | [rtcache.lisp](rtcache.lisp) | `XSPE_CORE` (after `core/gfx/gpustate.lisp`) | Generic guest render-target cache with dirty-box sync, line write-epoch tracking, overlap checks, and attachment tracking |
 | [streamexec.lisp](streamexec.lisp) | `XSPE_CORE` (after `core/gfx/rtcache.lisp`) | Zero-allocation Data-Oriented GFX command-stream execution bridge over `streamplan.lisp` (syncpoint elision, bubble hoisting, VRAM/temperature multiplexing) |
+| [psolib.lisp](psolib.lisp) | `XSPE_CORE` (after `core/gfx/streamexec.lisp`) | Backend-neutral two-tier split-stage pipeline library tracker (fast-link placeholder -> async optimized promotion) |
+| [mirror.lisp](mirror.lisp) | `XSPE_CORE` (after `core/gfx/psolib.lisp`) | 64 KiB coarse-granule VRAM mirror dirty tracker (256 MiB bitmap with `ctz` run coalescing) and descriptor-table page release predicate |
+| [cachepolicy.lisp](cachepolicy.lisp) | `XSPE_CORE` (after `core/gfx/mirror.lisp`) | Content-hash GRV shader deduplication table and loading-screen-only cache compaction gate |
 | [bufplan.lisp](bufplan.lisp) | [src/present/files.cmake](../../present/files.cmake) | Zero-copy buffer-flow solver: buffers described by their facts, each flow's strategy derived |
 
 ## Host-agnostic presenter state (`:present`, `:gputrack`)
