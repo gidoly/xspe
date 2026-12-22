@@ -9,13 +9,14 @@
    ;; Memory window constants & processor/device state (state.lisp)
    #:+dsp-code+ #:+arm9-itcm+ #:+arm9-dtcm+ #:+boot9+ #:+boot11+ #:+otp+
    #:+dsp-data+ #:+crypto-buf+ #:+tmio-buf+ #:+arm9-wram+ #:+axi-wram+
-   #:*arm11-0* #:*arm11-1* #:*arm9* #:*dsp* #:*bus-master* #:*arm11-1-awake*
+   #:*arm11-0* #:*arm11-1* #:*arm11-2* #:*arm11-3* #:*arm9* #:*dsp*
+   #:*bus-master* #:*arm11-1-awake* #:*arm11-2-awake* #:*arm11-3-awake*
    #:*gic* #:*i2c0* #:*i2c1* #:*i2c2* #:*sdmmc* #:*rtc*
    #:*lle-insns* #:*lle-arm9-insns* #:*lle-dsp-insns*
    #:*lle-frames* #:*lle-ticks* #:*lle-stop* #:*lle-fault* #:*lle-unmapped*
    ;; CFG / IRQ / PXI / Crypto / DSP / IO / Bus
    #:cfg-read #:cfg-write
-   #:lle-irq9 #:lle-irq11 #:lle-timer9-tick #:lle-priv-timer-tick #:lle-wake-arm11-1 #:*irq9-ie* #:*irq9-if*
+   #:lle-irq9 #:lle-irq11 #:lle-timer9-tick #:lle-priv-timer-tick #:lle-wake-arm11-1 #:lle-wake-arm11-core #:*irq9-ie* #:*irq9-if*
    #:pxi-read #:pxi-write #:*pxi-sync9* #:*pxi-sync11*
    #:sha-read #:sha-write #:aes-read #:aes-write #:rsa-read #:rsa-write
    #:dsp-read #:dsp-write #:dsp-step-tick #:*dsp-pcfg* #:*dsp-psts*

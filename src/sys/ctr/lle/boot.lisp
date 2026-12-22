@@ -21,28 +21,40 @@
   (io-reset)
   (arm-reset *arm11-0*)
   (arm-reset *arm11-1*)
+  (arm-reset *arm11-2*)
+  (arm-reset *arm11-3*)
   (arm-reset *arm9*)
   (dotimes (i 32)
     (setf (aref (arm-cp15 *arm11-0*) i) 0
           (aref (arm-cp15 *arm11-1*) i) 0
+          (aref (arm-cp15 *arm11-2*) i) 0
+          (aref (arm-cp15 *arm11-3*) i) 0
           (aref (arm-cp15 *arm9*) i) 0))
   (setf (arm-halted *arm11-0*) 0
         (arm-halted *arm11-1*) 0
+        (arm-halted *arm11-2*) 0
+        (arm-halted *arm11-3*) 0
         (arm-halted *arm9*) 0
         (arm-vbase *arm11-0*) 0
         (arm-vbase *arm11-1*) 0
+        (arm-vbase *arm11-2*) 0
+        (arm-vbase *arm11-3*) 0
         (arm-vbase *arm9*) 0
         (aref (arm-cp15 *arm11-0*) +cp15-mpidr+) 0
         (aref (arm-cp15 *arm11-1*) +cp15-mpidr+) 1
+        (aref (arm-cp15 *arm11-2*) +cp15-mpidr+) 2
+        (aref (arm-cp15 *arm11-3*) +cp15-mpidr+) 3
         ;; Default all 16 VMSA domains to Manager (11) until software writes DACR
         ;; (UNVERIFIED: hardware reset DACR is unpredictable/0; preserves MMU tests that omit DACR).
         (aref (arm-cp15 *arm11-0*) +cp15-dacr+) #xFFFFFFFF
         (aref (arm-cp15 *arm11-1*) +cp15-dacr+) #xFFFFFFFF
+        (aref (arm-cp15 *arm11-2*) +cp15-dacr+) #xFFFFFFFF
+        (aref (arm-cp15 *arm11-3*) +cp15-dacr+) #xFFFFFFFF
         ;; ARM946E-S reset TCM defaults: ITCM [0, 128 MiB) and DTCM [#xFFF00000, 16 KiB)
         (aref (arm-cp15 *arm9*) +cp15-control+) #x00050000
         (aref (arm-cp15 *arm9*) +cp15-itcm+) #x00000024
         (aref (arm-cp15 *arm9*) +cp15-dtcm+) #xFFF0000A)
-  (setq *bus-master* 0 *arm11-1-awake* 0 *lle-stop* 0 *lle-fault* 0
+  (setq *bus-master* 0 *arm11-1-awake* 0 *arm11-2-awake* 0 *arm11-3-awake* 0 *lle-stop* 0 *lle-fault* 0
         *lle-insns* 0 *lle-arm9-insns* 0 *lle-dsp-insns* 0
         *cpu-insns* 0 *ticks* 0 *vblanks* 0
         *lle-ticks* 0 *lle-next-vblank* +frame-ticks+
@@ -66,17 +78,27 @@
         (arm-pc *arm11-1*) #xFFFF0000
         (arm-cpsr *arm11-1*) #xD3
         (arm-halted *arm11-1*) 0
+        (arm-pc *arm11-2*) #xFFFF0000
+        (arm-cpsr *arm11-2*) #xD3
+        (arm-halted *arm11-2*) 0
+        (arm-pc *arm11-3*) #xFFFF0000
+        (arm-cpsr *arm11-3*) #xD3
+        (arm-halted *arm11-3*) 0
         (arm-pc *arm9*) #xFFFF0000
         (arm-cpsr *arm9*) #xD3
         (arm-halted *arm9*) 0
         (aref (arm-cp15 *arm11-0*) +cp15-mpidr+) 0
-        (aref (arm-cp15 *arm11-1*) +cp15-mpidr+) 1)
+        (aref (arm-cp15 *arm11-1*) +cp15-mpidr+) 1
+        (aref (arm-cp15 *arm11-2*) +cp15-mpidr+) 2
+        (aref (arm-cp15 *arm11-3*) +cp15-mpidr+) 3)
   (lle-set-hivecs *arm11-0*)
   (lle-set-hivecs *arm11-1*)
+  (lle-set-hivecs *arm11-2*)
+  (lle-set-hivecs *arm11-3*)
   (lle-set-hivecs *arm9*)
   (when (and (< *tmio-sd-fh* 0) (= *tmio-sd-size* 0))
     (tmio-sd-set-absent-quiet))
-  (setq *bus-master* 0 *arm11-1-awake* 1)
+  (setq *bus-master* 0 *arm11-1-awake* 1 *arm11-2-awake* 0 *arm11-3-awake* 0)
   nil)
 
 (defun lle-parse-firm (ea size)

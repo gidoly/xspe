@@ -80,30 +80,30 @@
 ;;; ---- ARM11 MPCore Private Region (#x17E00000..#x17E01FFF) via :dev.irq.gic --------------
 
 (declaim (type u32 *scu-ctrl* *scu-pwr* *scu-filt-start* *scu-filt-end* *scu-sac* *scu-snsac*)
-         (type (simple-array u32 (2))
+         (type (simple-array u32 (4))
                *priv-load* *priv-cnt* *priv-ctl* *priv-isr* *priv-sub*
                *wdt-load* *wdt-cnt* *wdt-ctl* *wdt-isr* *wdt-rst* *wdt-sub*)
-         (type (simple-array u8 (2)) *wdt-dis-step* *priv-expired* *wdt-expired*))
+         (type (simple-array u8 (4)) *wdt-dis-step* *priv-expired* *wdt-expired*))
 (defparameter *scu-ctrl*       0)
 (defparameter *scu-pwr*        0)
 (defparameter *scu-filt-start* 0)
 (defparameter *scu-filt-end*   0)
 (defparameter *scu-sac*        0)
 (defparameter *scu-snsac*      0)
-(defparameter *priv-load*    (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *priv-cnt*     (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *priv-ctl*     (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *priv-isr*     (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *priv-sub*     (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *wdt-load*     (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *wdt-cnt*      (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *wdt-ctl*      (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *wdt-isr*      (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *wdt-rst*      (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *wdt-sub*      (make-array 2 :element-type 'u32 :initial-element 0))
-(defparameter *wdt-dis-step* (make-array 2 :element-type 'u8  :initial-element 0))
-(defparameter *priv-expired* (make-array 2 :element-type 'u8  :initial-element 0))
-(defparameter *wdt-expired*  (make-array 2 :element-type 'u8  :initial-element 0))
+(defparameter *priv-load*    (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *priv-cnt*     (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *priv-ctl*     (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *priv-isr*     (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *priv-sub*     (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *wdt-load*     (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *wdt-cnt*      (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *wdt-ctl*      (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *wdt-isr*      (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *wdt-rst*      (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *wdt-sub*      (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *wdt-dis-step* (make-array 4 :element-type 'u8  :initial-element 0))
+(defparameter *priv-expired* (make-array 4 :element-type 'u8  :initial-element 0))
+(defparameter *wdt-expired*  (make-array 4 :element-type 'u8  :initial-element 0))
 
 ;;; ---- New3DS L2C-310 / PL310 L2 Cache Controller (#x17E10000..#x17E10FFF) ---------------
 
@@ -133,20 +133,18 @@
 (defparameter *ctr-l2c-pwr*        0)
 
 (defun gic-sync-arm11 ()
-  (let ((i0 (gic-irq *gic* 0))
-        (f0 (gic-fiq *gic* 0))
-        (i1 (gic-irq *gic* 1))
-        (f1 (gic-fiq *gic* 1)))
-    (declare (type u8 i0 f0 i1 f1))
-    (setf (arm-irq-line *arm11-0*) i0
-          (arm-fiq-line *arm11-0*) f0
-          (arm-irq-line *arm11-1*) i1
-          (arm-fiq-line *arm11-1*) f1)
-    ;; ARM11 MPCore WFI wakes on any pending GIC IRQ/FIQ regardless of CPSR.I/F.
-    (when (or (/= i0 0) (/= f0 0))
-      (setf (arm-halted *arm11-0*) 0))
-    (when (or (/= i1 0) (/= f1 0))
-      (setf (arm-halted *arm11-1*) 0)))
+  (let ((ncores (if (logbitp 2 *cfg11-socinfo*) 4 2)))
+    (declare (type u8 ncores))
+    (dotimes (c ncores)
+      (let ((cpu (arm11-core-cpu c))
+            (ir (gic-irq *gic* c))
+            (fi (gic-fiq *gic* c)))
+        (declare (type arm cpu) (type u8 ir fi))
+        (setf (arm-irq-line cpu) ir
+              (arm-fiq-line cpu) fi)
+        ;; ARM11 MPCore WFI wakes on any pending GIC IRQ/FIQ regardless of CPSR.I/F.
+        (when (or (/= ir 0) (/= fi 0))
+          (setf (arm-halted cpu) 0)))))
   nil)
 
 (defun lle-irq11 (id level)
@@ -155,13 +153,27 @@
   (gic-sync-arm11)
   nil)
 
+(defun lle-wake-arm11-core (core pc)
+  "Wake ARM11 MPCore CORE (0..3; 2..3 New3DS-only via CFG11_SOCINFO bit 2) at PC in Supervisor mode."
+  (declare (type u8 core) (type u32 pc))
+  (when (and (< core 4) (or (< core 2) (logbitp 2 *cfg11-socinfo*)))
+    (let ((cpu (arm11-core-cpu core)))
+      (declare (type arm cpu))
+      (setf (arm-pc cpu) pc
+            (arm-cpsr cpu) #xD3
+            (arm-halted cpu) 0)
+      (case core
+        (1 (setq *arm11-1-awake* 1))
+        (2 (setq *arm11-2-awake* 1)
+           (setf (aref *cfg11-mp-bootcnt* 2) (logior (aref *cfg11-mp-bootcnt* 2) #x31)))
+        (3 (setq *arm11-3-awake* 1)
+           (setf (aref *cfg11-mp-bootcnt* 3) (logior (aref *cfg11-mp-bootcnt* 3) #x31))))))
+  nil)
+
 (defun lle-wake-arm11-1 (pc)
   "Wake ARM11 Core 1 at PC in Supervisor mode with IRQ/FIQ masked."
   (declare (type u32 pc))
-  (setf (arm-pc *arm11-1*) pc
-        (arm-cpsr *arm11-1*) #xD3
-        (arm-halted *arm11-1*) 0)
-  (setq *arm11-1-awake* 1)
+  (lle-wake-arm11-core 1 pc)
   nil)
 
 (defun priv-sync-irq (core)
@@ -200,7 +212,7 @@
 
 (defun lle-priv-timer-tick (cycles)
   (declare (type u32 cycles))
-  (let ((core (if (= *bus-master* 1) 1 0)))
+  (let ((core (arm11-core-index)))
     (declare (type u8 core))
     (when (and (logbitp 0 (aref *priv-ctl* core))
                (= (aref *priv-expired* core) 0))
@@ -276,7 +288,7 @@
         *ctr-l2c-debug* 0 *ctr-l2c-prefetch* 0 *ctr-l2c-pwr* 0)
   (dotimes (i 16)
     (setf (aref *ctr-l2c-lock* i) 0))
-  (dotimes (c 2)
+  (dotimes (c 4)
     (setf (aref *priv-load* c) 0 (aref *priv-cnt* c) 0 (aref *priv-ctl* c) 0
           (aref *priv-isr* c) 0 (aref *priv-sub* c) 0 (aref *priv-expired* c) 0
           (aref *wdt-load* c) 0 (aref *wdt-cnt* c) 0 (aref *wdt-ctl* c) 0
@@ -364,7 +376,7 @@
 (defun mpcore-read (addr width)
   (declare (type u32 addr) (type u8 width))
   (let ((off (logand addr #x1FFF))
-        (core (if (= *bus-master* 1) 1 0))
+        (core (arm11-core-index))
         (wmask (mpcore-width-mask width)))
     (declare (type u32 off wmask) (type u8 core))
     (cond
@@ -426,7 +438,7 @@
 (defun mpcore-write (addr val width)
   (declare (type u32 addr val) (type u8 width))
   (let* ((off (logand addr #x1FFF))
-         (core (if (= *bus-master* 1) 1 0))
+         (core (arm11-core-index))
          (shift (* (logand off 3) 8))
          (wmask (mpcore-width-mask width))
          (lmask (wrap 32 (ash wmask shift)))
@@ -544,18 +556,21 @@
          (gic-dist-write *gic* core 0 doff wval lmask)
          (when (= (logand doff #xFFC) #xF00)
            (let ((filter (ldb (byte 2 24) wval))
-                 (tlist  (ldb (byte 8 16) wval)))
-             (declare (type u32 filter tlist))
+                 (tlist  (ldb (byte 8 16) wval))
+                 (ncores (if (logbitp 2 *cfg11-socinfo*) 4 2)))
+             (declare (type u32 filter tlist) (type u8 ncores))
              ;; Wake halted target core(s) on SGI IPI (filter 0=target list, 1=other CPUs, 2=self).
-             (when (or (and (= filter 0) (/= (logand tlist 1) 0))
-                       (and (= filter 1) (= core 1))
-                       (and (= filter 2) (= core 0)))
-               (setf (arm-halted *arm11-0*) 0))
-             (when (or (and (= filter 0) (/= (logand tlist 2) 0))
-                       (and (= filter 1) (= core 0))
-                       (and (= filter 2) (= core 1)))
-               (setq *arm11-1-awake* 1)
-               (setf (arm-halted *arm11-1*) 0))))
+             (dotimes (c ncores)
+               (when (or (and (= filter 0) (logbitp c tlist))
+                         (and (= filter 1) (/= c core))
+                         (and (= filter 2) (= c core)))
+                 (case c
+                   (1 (setq *arm11-1-awake* 1))
+                   (2 (setq *arm11-2-awake* 1)
+                      (setf (aref *cfg11-mp-bootcnt* 2) (logior (aref *cfg11-mp-bootcnt* 2) #x31)))
+                   (3 (setq *arm11-3-awake* 1)
+                      (setf (aref *cfg11-mp-bootcnt* 3) (logior (aref *cfg11-mp-bootcnt* 3) #x31))))
+                 (setf (arm-halted (arm11-core-cpu c)) 0)))))
          (gic-sync-arm11)))))
   nil)
 

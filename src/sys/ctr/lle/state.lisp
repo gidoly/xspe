@@ -19,9 +19,11 @@
 ;;;; 2. Declaimed global state variables
 
 ;; --- arm cores ---
-(declaim (type arm *arm11-0* *arm11-1* *arm9*))
+(declaim (type arm *arm11-0* *arm11-1* *arm11-2* *arm11-3* *arm9*))
 (defparameter *arm11-0* (make-arm))
 (defparameter *arm11-1* (make-arm))
+(defparameter *arm11-2* (make-arm))
+(defparameter *arm11-3* (make-arm))
 (defparameter *arm9*    (make-arm))
 
 ;; --- CEVA DSP ---
@@ -29,11 +31,40 @@
 (defparameter *dsp* (make-ceva))
 
 ;; --- u8 flags ---
-(declaim (type u8 *bus-master* *arm11-1-awake* *lle-stop* *lle-fault*))
+;; *bus-master* encoding: 0=ARM11 Core 0, 1=ARM11 Core 1, 2=ARM9, 3=ARM11 Core 2 (N3DS), 4=ARM11 Core 3 (N3DS).
+(declaim (type u8 *bus-master* *arm11-1-awake* *arm11-2-awake* *arm11-3-awake* *lle-stop* *lle-fault*))
 (defparameter *bus-master*    0)
 (defparameter *arm11-1-awake* 0)
+(defparameter *arm11-2-awake* 0)
+(defparameter *arm11-3-awake* 0)
 (defparameter *lle-stop*      0)
 (defparameter *lle-fault*     0)
+
+(defun arm11-core-index ()
+  "Map *BUS-MASTER* (0, 1, 3, 4) to ARM11 MPCore CPU index (0..3)."
+  (case *bus-master*
+    (1 1)
+    (3 2)
+    (4 3)
+    (t 0)))
+
+(defun arm11-core-cpu (core)
+  "Return the ARM CPU struct for ARM11 MPCore index CORE (0..3)."
+  (declare (type u32 core))
+  (case core
+    (1 *arm11-1*)
+    (2 *arm11-2*)
+    (3 *arm11-3*)
+    (t *arm11-0*)))
+
+(defun arm11-core-master (core)
+  "Return the *BUS-MASTER* code for ARM11 MPCore index CORE (0..3)."
+  (declare (type u32 core))
+  (case core
+    (1 1)
+    (2 3)
+    (3 4)
+    (t 0)))
 
 ;; --- u64 counters ---
 (declaim (type u64 *lle-insns* *lle-arm9-insns* *lle-dsp-insns*

@@ -206,7 +206,7 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
 (defun lle-va->pa11 (va write-p)
   "Translate ARM11 virtual address VA using VMSA short-descriptor tables with DACR/AP/APX/DFSR/FAR; -> PA or -1."
   (declare (type u32 va) (type u8 write-p))
-  (let* ((cpu (if (= *bus-master* 1) *arm11-1* *arm11-0*))
+  (let* ((cpu (arm11-core-cpu (arm11-core-index)))
          (sctlr (aref (arm-cp15 cpu) +cp15-control+)))
     (declare (type arm cpu) (type u32 sctlr))
     (if (not (logbitp 0 sctlr))
