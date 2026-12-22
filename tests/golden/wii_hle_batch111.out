@@ -1,0 +1,7 @@
+ipc-irq: cnt 6 last-msg 00004100 last-pi 00014000 end-pi 00010000 pend 0
+dev-es: fd 0 res 0 close 0 dev-id 04000001
+dev-fs: fd 0 res 0 close 0 bsz 00004000 blk 4096/64/0/0 ino 20/12
+mem-sync: m1 B111D00E m2 6/0/0/0/0/0/0/B111D00E
+unmapped: 0 io-unknown: 0
+hle-batch111: done
+[exit 0]
