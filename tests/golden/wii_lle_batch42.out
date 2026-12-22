@@ -1,0 +1,11 @@
+vi: HLW 0 gives no half-line: the timing takes the IPL's HLW of 429
+vi: the fields' timing gives no half-line: the VI counts the IPL's 1050
+gc: vi +002C: a 16-bit write of 00001234 is not described, no register holds it (pc 00000000)
+gc: vi +002E: a 16-bit write of 00005678 is not described, no register holds it (pc 00000000)
+vi-timing: t 11583/23166/11583 tot 1050 wh 640/1280 il 1/0 vct 1 hct 1/430/858 ro 2 xfb 00012000/00240000/00460000
+gc: mi +0080: a 16-bit read is not described, it gives 0 (pc 00000000)
+mi-ctrl: r0 1234 imr 0000 icr 0003/0002 pi 1/1/0 du 1
+gx-wgp: cnt 4/0 fl A0B0C000 wp 30010000 sr 000C/000C/000E/000C pi 1/1/0 rp 10010000 d 0
+ai-ctrl: sc 320/320/800 cr 00000015/0000000F pi 0/1
+err: unmapped 0 unknown 0
+[exit 0]
