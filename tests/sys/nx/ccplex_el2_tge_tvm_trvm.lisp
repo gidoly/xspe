@@ -1,0 +1,356 @@
+;;;; ccplex_el2_tge_tvm_trvm.lisp - Slice 109 EL2 virtualization host-OS mode:
+;;;; HCR_EL2.TRVM (bit 30) and HCR_EL2.TVM (bit 26) trapping EL1 virtual-memory
+;;;; control register reads/writes (SCTLR_EL1, TTBR0_EL1) to EL2 (EC=0x18) with
+;;;; clean retry recovery, plus HCR_EL2.TGE=1 (bit 27) Host-OS mode routing EL0
+;;;; SVC #0x77 (EC=0x15) and BRK #0x33 (EC=0x3C) directly to VBAR_EL2+0x400
+;;;; without ever entering VBAR_EL1.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; UNVERIFIED live boot.
+
+(defpackage :test-nx-ccplex-el2-tge-tvm-trvm
+  (:use :cl :core :lib :dev :dev.soc.tegra :sys.nx :sys.nx.soc :sys.nx.ccplex))
+(in-package :test-nx-ccplex-el2-tge-tvm-trvm)
+
+;; SoC MMIO physical bases
+(defconstant +car+   #x60006000)
+(defconstant +flow+  #x60007000)
+(defconstant +sb+    #x6000C000)
+(defconstant +pmc+   #x7000E400)
+(defconstant +tzram+ #x7C010000)
+
+;; DRAM layout (PA)
+(defconstant +el2-entry+ #x80010000)
+(defconstant +el1-entry+ #x80011000)
+(defconstant +el0-entry+ #x80012000)
+(defconstant +vbar2+     #x80014000)
+(defconstant +vbar1+     #x80015000)
+(defconstant +sp3+       #x80018000)
+(defconstant +sp2+       #x80019000)
+(defconstant +sp1+       #x8001A000)
+(defconstant +sp0+       #x8001B000)
+(defconstant +shared+    #x80020000)
+
+;; Shared mailbox offsets from +shared+
+(defconstant +mb-el2-cur+      #x00)
+(defconstant +mb-el1-cur+      #x04)
+(defconstant +mb-trvm-cnt+     #x08)
+(defconstant +mb-trvm-ec+      #x0C)
+(defconstant +mb-trvm-iss+     #x10)
+(defconstant +mb-sctlr-read+   #x14)
+(defconstant +mb-tvm-cnt+      #x18)
+(defconstant +mb-tvm-ec+       #x1C)
+(defconstant +mb-tvm-iss+      #x20)
+(defconstant +mb-ttbr0-read+   #x24)
+(defconstant +mb-hvc-cnt+      #x28)
+(defconstant +mb-hvc-ec+       #x2C)
+(defconstant +mb-hvc-iss+      #x30)
+(defconstant +mb-svc-cnt+      #x34)
+(defconstant +mb-svc-ec+       #x38)
+(defconstant +mb-svc-iss+      #x3C)
+(defconstant +mb-svc-spsr-m+   #x40)
+(defconstant +mb-brk-cnt+      #x44)
+(defconstant +mb-brk-ec+       #x48)
+(defconstant +mb-brk-iss+      #x4C)
+(defconstant +mb-brk-spsr-m+   #x50)
+(defconstant +mb-el1-vbar-cnt+ #x54)
+(defconstant +mb-done+         #x58)
+
+(defconstant +ttbr0-test-val+ #x80030000)
+(defconstant +hcr-tvm-trvm+   #xC4000000) ; RW(31) | TRVM(30) | TVM(26)
+(defconstant +hcr-tvm-only+   #x84000000) ; RW(31) | TVM(26)
+(defconstant +hcr-rw-only+    #x80000000) ; RW(31)
+(defconstant +hcr-tge+        #x88000000) ; RW(31) | TGE(27)
+(defconstant +done-sentinel+  #xC0109D0E)
+
+;; Expected ESR_EL2.ISS values for trapped MRS/MSR
+(defconstant +iss-mrs-x1-sctlr+ #x300421) ; Op0=3, Op2=0, Op1=0, CRn=1, Rt=1, CRm=0, dir=1
+(defconstant +iss-msr-x2-ttbr0+ #x300840) ; Op0=3, Op2=0, Op1=0, CRn=2, Rt=2, CRm=0, dir=0
+
+;; --- Minimal AArch64 assembler helpers -------------------------------------
+(defparameter *cursor* 0)
+(defun emit (w) (dev-dma-write32 *cursor* (logand w #xFFFFFFFF)) (incf *cursor* 4))
+(defun emit-at (addr w) (dev-dma-write32 addr (logand w #xFFFFFFFF)))
+(defun w32-mmio (addr v) (soc-write addr 4 (logand v #xFFFFFFFF)))
+
+(defun a64-dsb-sy ()             #xD5033F9F)
+(defun a64-isb ()                #xD5033FDF)
+(defun a64-eret ()               #xD69F03E0)
+(defun a64-svc (imm16)           (logior #xD4000001 (ash (logand imm16 #xFFFF) 5)))
+(defun a64-hvc (imm16)           (logior #xD4000002 (ash (logand imm16 #xFFFF) 5)))
+(defun a64-brk (imm16)           (logior #xD4200000 (ash (logand imm16 #xFFFF) 5)))
+(defun a64-b (off-words)         (logior #x14000000 (logand off-words #x3FFFFFF)))
+(defun a64-cmp-w-imm (rn imm)    (logior #x7100001F (ash (logand imm #xFFF) 10) (ash rn 5)))
+(defun a64-b-eq (off-words)      (logior #x54000000 (ash (logand off-words #x7FFFF) 5)))
+(defun a64-b-ne (off-words)      (logior #x54000001 (ash (logand off-words #x7FFFF) 5)))
+(defun a64-add-w-imm (rd rn imm) (logior #x11000000 (ash (logand imm #xFFF) 10) (ash rn 5) rd))
+(defun a64-and-w-imm-f (rd rn)   (logior #x12000C00 (ash rn 5) rd)) ; and wd, wn, #0xF
+(defun a64-lsr-w (rd rn sh)      (logior #x53007C00 (ash (logand sh #x1F) 16) (ash rn 5) rd))
+(defun a64-mov-sp-x (rn)         (logior #x91000000 (ash rn 5) 31))
+(defun a64-ldr-w (rt rn off)     (logior #xB9400000 (ash (ash off -2) 10) (ash rn 5) rt))
+(defun a64-str-w (rt rn off)     (logior #xB9000000 (ash (ash off -2) 10) (ash rn 5) rt))
+(defun a64-movz-w (rd imm16 hw)  (logior #x52800000 (ash hw 21) (ash (logand imm16 #xFFFF) 5) rd))
+(defun a64-movk-w (rd imm16 hw)  (logior #x72800000 (ash hw 21) (ash (logand imm16 #xFFFF) 5) rd))
+
+;; System registers (verified against src/isa/arm/a64/sreg.lisp)
+(defun a64-msr-scr-el3 (rt)      (logior #xD51E1100 rt))
+(defun a64-msr-hcr-el2 (rt)      (logior #xD51C1100 rt))
+(defun a64-msr-vbar-el2 (rt)     (logior #xD51CC000 rt))
+(defun a64-msr-vbar-el1 (rt)     (logior #xD518C000 rt))
+(defun a64-msr-elr-el3 (rt)      (logior #xD51E4020 rt))
+(defun a64-msr-elr-el2 (rt)      (logior #xD51C4020 rt))
+(defun a64-msr-spsr-el3 (rt)     (logior #xD51E4000 rt))
+(defun a64-msr-spsr-el2 (rt)     (logior #xD51C4000 rt))
+(defun a64-mrs-spsr-el2 (rt)     (logior #xD53C4000 rt))
+(defun a64-mrs-esr-el2 (rt)      (logior #xD53C5200 rt))
+(defun a64-msr-sp-el2 (rt)       (logior #xD51E4100 rt))
+(defun a64-msr-sp-el1 (rt)       (logior #xD51C4100 rt))
+(defun a64-msr-sp-el0 (rt)       (logior #xD5184100 rt))
+(defun a64-mrs-currentel (rt)    (logior #xD5384240 rt))
+(defun a64-mrs-sctlr-el1 (rt)    (logior #xD5381000 rt)) ; (3 0 1 0 0)
+(defun a64-msr-ttbr0-el1 (rt)    (logior #xD5182000 rt)) ; (3 0 2 0 0)
+(defun a64-mrs-ttbr0-el1 (rt)    (logior #xD5382000 rt)) ; (3 0 2 0 0)
+
+(defun emit-mov32 (rd val)
+  (emit (a64-movz-w rd (logand val #xFFFF) 0))
+  (let ((hi (logand (ash val -16) #xFFFF)))
+    (unless (= hi 0)
+      (emit (a64-movk-w rd hi 1)))))
+
+(defun emit-w32 (base off val)
+  (emit-mov32 14 base)
+  (emit-mov32 15 val)
+  (emit (a64-str-w 15 14 off)))
+
+(defun emit-inc-mb (off)
+  (emit-mov32 14 +shared+)
+  (emit (a64-ldr-w 15 14 off))
+  (emit (a64-add-w-imm 15 15 1))
+  (emit (a64-str-w 15 14 off)))
+
+(defun emit-store-mb (off reg)
+  (emit-mov32 14 +shared+)
+  (emit (a64-str-w reg 14 off)))
+
+;; --- Code emission ---------------------------------------------------------
+(defun emit-el3-boot ()
+  (setq *cursor* +tzram+)
+  (emit-mov32 0 +sp3+)
+  (emit (a64-mov-sp-x 0))
+  (emit-mov32 0 +sp2+)
+  (emit (a64-msr-sp-el2 0))
+  (emit-mov32 0 +sp1+)
+  (emit (a64-msr-sp-el1 0))
+  (emit-mov32 0 +vbar2+)
+  (emit (a64-msr-vbar-el2 0))
+  (emit-mov32 0 +vbar1+)
+  (emit (a64-msr-vbar-el1 0))
+  ;; SCR_EL3 = RW(10) | HCE(8) | NS(0) = 0x501
+  (emit-mov32 0 #x501)
+  (emit (a64-msr-scr-el3 0))
+  ;; HCR_EL2 = RW(31) | TRVM(30) | TVM(26) = 0xC4000000
+  (emit-mov32 0 +hcr-tvm-trvm+)
+  (emit (a64-msr-hcr-el2 0))
+  (emit (a64-isb))
+  (emit (a64-dsb-sy))
+  ;; ERET to NS EL2h (SPSR_EL3 = 0x3C9, DAIF masked)
+  (emit-mov32 0 #x3C9)
+  (emit (a64-msr-spsr-el3 0))
+  (emit-mov32 0 +el2-entry+)
+  (emit (a64-msr-elr-el3 0))
+  (emit (a64-eret)))
+
+(defun emit-el2-entry ()
+  (setq *cursor* +el2-entry+)
+  (emit (a64-mrs-currentel 0))
+  (emit-store-mb +mb-el2-cur+ 0)
+  ;; Drop to NS EL1h (SPSR_EL2 = 0x3C5, DAIF masked)
+  (emit-mov32 0 #x3C5)
+  (emit (a64-msr-spsr-el2 0))
+  (emit-mov32 0 +el1-entry+)
+  (emit (a64-msr-elr-el2 0))
+  (emit (a64-eret)))
+
+(defun emit-vbar2 ()
+  ;; Branch from vector slot +0x400 to spacious handler at +0x800
+  (emit-at (+ +vbar2+ #x400) (a64-b (ash #x400 -2)))
+  (setq *cursor* (+ +vbar2+ #x800))
+  ;; x11 = ESR_EL2, w12 = EC (bits 31:26) -- avoid clobbering EL1 caller regs x0..x3!
+  (emit (a64-mrs-esr-el2 11))
+  (emit (a64-lsr-w 12 11 26))
+  ;; EC == 0x18? (TRVM/TVM sysreg trap)
+  (emit (a64-cmp-w-imm 12 #x18))
+  (let ((p-not-sys *cursor*))
+    (emit (a64-b-ne 0))
+    ;; Distinguish TRVM (bit 0 of ISS = 1, read) vs TVM (bit 0 of ISS = 0, write)
+    ;; Using w10 = ESR_EL2 & 1 -> use sub-case: first check if trvm-cnt == 0
+    (emit-mov32 14 +shared+)
+    (emit (a64-ldr-w 10 14 +mb-trvm-cnt+))
+    (emit (a64-cmp-w-imm 10 0))
+    (let ((p-not-trvm *cursor*))
+      (emit (a64-b-ne 0))
+      ;; TRVM trap: record count/EC/ISS, clear TRVM (leave TVM set), ERET to retry MRS
+      (emit-inc-mb +mb-trvm-cnt+)
+      (emit-store-mb +mb-trvm-ec+ 12)
+      ;; UBFX w13, w11, #0, #25 = 0x5300616D
+      (emit #x5300616D)
+      (emit-store-mb +mb-trvm-iss+ 13)
+      (emit-mov32 10 +hcr-tvm-only+)
+      (emit (a64-msr-hcr-el2 10))
+      (emit (a64-isb))
+      (emit (a64-eret))
+      ;; TVM trap: record count/EC/ISS, clear TVM, ERET to retry MSR
+      (let ((tvm-lbl *cursor*))
+        (emit-at p-not-trvm (a64-b-ne (ash (- tvm-lbl p-not-trvm) -2)))
+        (emit-inc-mb +mb-tvm-cnt+)
+        (emit-store-mb +mb-tvm-ec+ 12)
+        (emit #x5300616D) ; UBFX w13, w11, #0, #25
+        (emit-store-mb +mb-tvm-iss+ 13)
+        (emit-mov32 10 +hcr-rw-only+)
+        (emit (a64-msr-hcr-el2 10))
+        (emit (a64-isb))
+        (emit (a64-eret))))
+    ;; Not EC 0x18: check EC 0x16 (HVC)
+    (let ((chk-hvc-lbl *cursor*))
+      (emit-at p-not-sys (a64-b-ne (ash (- chk-hvc-lbl p-not-sys) -2)))
+      (emit (a64-cmp-w-imm 12 #x16))
+      (let ((p-not-hvc *cursor*))
+        (emit (a64-b-ne 0))
+        ;; HVC handler: record EC/ISS, enable HCR_EL2.TGE=1 Host-OS mode, ERET to NS EL0t
+        (emit-inc-mb +mb-hvc-cnt+)
+        (emit-store-mb +mb-hvc-ec+ 12)
+        (emit #x5300616D) ; UBFX w13, w11, #0, #25
+        (emit-store-mb +mb-hvc-iss+ 13)
+        (emit-mov32 10 +hcr-tge+)
+        (emit (a64-msr-hcr-el2 10))
+        (emit (a64-isb))
+        (emit-mov32 10 +sp0+)
+        (emit (a64-msr-sp-el0 10))
+        (emit-mov32 10 #x3C0) ; EL0t, DAIF masked
+        (emit (a64-msr-spsr-el2 10))
+        (emit-mov32 10 +el0-entry+)
+        (emit (a64-msr-elr-el2 10))
+        (emit (a64-eret))
+        ;; Not EC 0x16: check EC 0x15 (EL0 SVC routed directly to EL2 by TGE=1)
+        (let ((chk-svc-lbl *cursor*))
+          (emit-at p-not-hvc (a64-b-ne (ash (- chk-svc-lbl p-not-hvc) -2)))
+          (emit (a64-cmp-w-imm 12 #x15))
+          (let ((p-not-svc *cursor*))
+            (emit (a64-b-ne 0))
+            (emit-inc-mb +mb-svc-cnt+)
+            (emit-store-mb +mb-svc-ec+ 12)
+            (emit #x5300616D) ; UBFX w13, w11, #0, #25
+            (emit-store-mb +mb-svc-iss+ 13)
+            (emit (a64-mrs-spsr-el2 10))
+            (emit (a64-and-w-imm-f 10 10))
+            (emit-store-mb +mb-svc-spsr-m+ 10)
+            ;; SVC already saved ELR_EL2 = pc + 4; ERET returns to EL0t next insn
+            (emit (a64-eret))
+            ;; Not EC 0x15: check EC 0x3C (EL0 BRK routed directly to EL2 by TGE=1)
+            (let ((chk-brk-lbl *cursor*))
+              (emit-at p-not-svc (a64-b-ne (ash (- chk-brk-lbl p-not-svc) -2)))
+              (emit (a64-cmp-w-imm 12 #x3C))
+              (let ((p-not-brk *cursor*))
+                (emit (a64-b-ne 0))
+                (emit-inc-mb +mb-brk-cnt+)
+                (emit-store-mb +mb-brk-ec+ 12)
+                (emit #x5300616D) ; UBFX w13, w11, #0, #25
+                (emit-store-mb +mb-brk-iss+ 13)
+                (emit (a64-mrs-spsr-el2 10))
+                (emit (a64-and-w-imm-f 10 10))
+                (emit-store-mb +mb-brk-spsr-m+ 10)
+                (emit-w32 +shared+ +mb-done+ +done-sentinel+)
+                (emit (a64-b 0))
+                (let ((end-lbl *cursor*))
+                  (emit-at p-not-brk (a64-b-ne (ash (- end-lbl p-not-brk) -2)))
+                  (emit (a64-b 0)))))))))))
+
+(defun emit-vbar1 ()
+  ;; Sentinel handler on VBAR_EL1+0x400: must NEVER execute in TGE=1 mode
+  (emit-at (+ +vbar1+ #x400) (a64-b (ash #x400 -2)))
+  (setq *cursor* (+ +vbar1+ #x800))
+  (emit-inc-mb +mb-el1-vbar-cnt+)
+  (emit (a64-eret)))
+
+(defun emit-el1-entry ()
+  (setq *cursor* +el1-entry+)
+  (emit (a64-mrs-currentel 0))
+  (emit-store-mb +mb-el1-cur+ 0)
+  ;; Phase 1: TRVM traps MRS x1, SCTLR_EL1; EL2 clears TRVM and retries here
+  (emit (a64-mrs-sctlr-el1 1))
+  (emit-store-mb +mb-sctlr-read+ 1)
+  ;; Phase 2: TVM traps MSR TTBR0_EL1, x2; EL2 clears TVM and retries here
+  (emit-mov32 2 +ttbr0-test-val+)
+  (emit (a64-msr-ttbr0-el1 2))
+  (emit (a64-isb))
+  (emit (a64-mrs-ttbr0-el1 3))
+  (emit-store-mb +mb-ttbr0-read+ 3)
+  ;; Phase 3: hand back to EL2h to enable HCR_EL2.TGE=1 Host-OS mode
+  (emit (a64-hvc #x55))
+  (emit (a64-b 0)))
+
+(defun emit-el0-entry ()
+  (setq *cursor* +el0-entry+)
+  ;; Phase 4: both SVC and BRK must route directly to VBAR_EL2+0x400 under TGE=1
+  (emit (a64-svc #x77))
+  (emit (a64-brk #x33))
+  (emit (a64-b 0)))
+
+;; --- Test harness ----------------------------------------------------------
+(defun mb (off) (dev-dma-read32 (+ +shared+ off)))
+
+(defun check (label got want)
+  (unless (equal got want)
+    (error "FAIL ~A: got ~S want ~S" label got want))
+  (format t "ok ~A~%" label))
+
+(defun run-until-mb (off want max-steps)
+  (let ((i 0))
+    (loop while (and (< i max-steps) (/= (mb off) want)) do
+      (ccplex-step)
+      (incf i))
+    (unless (= (mb off) want)
+      (error "TIMEOUT after ~D steps (mb[~X]=#x~X want #x~X trvm=~D tvm=~D hvc=~D svc=~D brk=~D el1v=~D)"
+             max-steps off (mb off) want
+             (mb +mb-trvm-cnt+) (mb +mb-tvm-cnt+) (mb +mb-hvc-cnt+)
+             (mb +mb-svc-cnt+) (mb +mb-brk-cnt+) (mb +mb-el1-vbar-cnt+)))))
+
+(defun test-el2-tge-tvm-trvm ()
+  (soc-reset)
+  (ccplex-reset)
+  (dotimes (i 64) (dev-dma-write32 (+ +shared+ (* i 4)) 0))
+  (emit-el3-boot)
+  (emit-el2-entry)
+  (emit-vbar2)
+  (emit-vbar1)
+  (emit-el1-entry)
+  (emit-el0-entry)
+  ;; Power Core 0 (CRAIL=0, C0NC=15, CE0=14) and release at TZRAM
+  (w32-mmio (+ +pmc+ #x30) (logior #x100 0))
+  (w32-mmio (+ +pmc+ #x30) (logior #x100 15))
+  (w32-mmio (+ +pmc+ #x30) (logior #x100 14))
+  (w32-mmio (+ +flow+ #x040) 1)
+  (w32-mmio (+ +sb+ #x230) +tzram+)
+  (w32-mmio (+ +sb+ #x234) 0)
+  (w32-mmio (+ +car+ #x454) (logior 1 (ash 1 16) (ash 1 29)))
+  (run-until-mb +mb-done+ +done-sentinel+ 1000)
+  (check "EL2h/EL1h privilege levels and TRVM trap on MRS SCTLR_EL1"
+         (list (mb +mb-el2-cur+) (mb +mb-el1-cur+)
+               (mb +mb-trvm-cnt+) (mb +mb-trvm-ec+) (mb +mb-trvm-iss+)
+               (mb +mb-sctlr-read+))
+         (list 8 4 1 #x18 +iss-mrs-x1-sctlr+ #x00C50838))
+  (check "TVM trap on MSR TTBR0_EL1 and clean retry recovery"
+         (list (mb +mb-tvm-cnt+) (mb +mb-tvm-ec+) (mb +mb-tvm-iss+)
+               (mb +mb-ttbr0-read+))
+         (list 1 #x18 +iss-msr-x2-ttbr0+ +ttbr0-test-val+))
+  (check "HVC #0x55 transition to HCR_EL2.TGE=1 Host-OS mode"
+         (list (mb +mb-hvc-cnt+) (mb +mb-hvc-ec+) (mb +mb-hvc-iss+))
+         '(1 #x16 #x55))
+  (check "HCR_EL2.TGE=1 routes EL0 SVC #0x77 and BRK #0x33 directly to EL2"
+         (list (mb +mb-svc-cnt+) (mb +mb-svc-ec+) (mb +mb-svc-iss+) (mb +mb-svc-spsr-m+)
+               (mb +mb-brk-cnt+) (mb +mb-brk-ec+) (mb +mb-brk-iss+) (mb +mb-brk-spsr-m+)
+               (mb +mb-el1-vbar-cnt+))
+         '(1 #x15 #x77 0 1 #x3C #x33 0 0))
+  (check "no unmapped SoC accesses" *soc-unmapped* 0))
+
+(test-el2-tge-tvm-trvm)
+(format t "nx_ccplex_el2_tge_tvm_trvm: all passed~%")

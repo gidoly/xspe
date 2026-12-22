@@ -91,6 +91,12 @@
 
   (defun sr-key-of (entry) (apply #'sr-key (second entry)))
 
+  ;; EL1 virtual-memory control registers trapped by HCR_EL2.TVM (bit 26, writes)
+  ;; and HCR_EL2.TRVM (bit 30, reads) per ARMv8-A DDI0487 D19.2.47.
+  (defun sr-tvm-reg-p (name)
+    (member name '(sctlr-el1 ttbr0-el1 ttbr1-el1 tcr-el1 esr-el1 far-el1
+                   afsr0-el1 afsr1-el1 mair-el1 amair-el1 contextidr-el1)))
+
   ;; the ISS of a trapped MRS (READ t) or MSR, from the body's fields
   (defun sr-trap-iss (read)
     `(logior (ash (+ 2 o0) 20) (ash op2 17) (ash op1 14) (ash crn 10) (ash rt 5) (ash crm 1) ,(if read 1 0))))
@@ -252,13 +258,15 @@
       (:ignore nil)
       (t (error "sr-write-form: ~S" entry)))))
 
-;; MRS in a57: the register's rule, then its value into Xt
+;; MRS in a57: the register's rule, HCR_EL2.TRVM trap if applicable, then its value into Xt
 (defmacro a57-mrs ()
   `(let ((el (a64-el cpu)))
      (case (sysreg-key o0 op1 crn crm op2)
        ,@(loop for e in *a57-sysregs*
                collect `(,(sr-key-of e)
                          (sr-check ,(sr-access e) t)
+                         ,@(when (sr-tvm-reg-p (car e))
+                             '((when (and (= el 1) (= (hcr-bit 30) 1)) (sr-trap 2 t))))
                          ,(if (sr-prop e :wo)
                               '(raise :illegal)
                               `(set-x rt 64 ,(sr-read-form e)))))
@@ -267,13 +275,15 @@
               (set-x rt 64 0)
               (raise :illegal))))))
 
-;; MSR in a57: the register's rule, then V (Xt) into it
+;; MSR in a57: the register's rule, HCR_EL2.TVM trap if applicable, then V (Xt) into it
 (defmacro a57-msr ()
   `(let ((el (a64-el cpu)) (v (xreg rt 64)))
      (case (sysreg-key o0 op1 crn crm op2)
        ,@(loop for e in *a57-sysregs*
                collect `(,(sr-key-of e)
                          (sr-check ,(sr-access e) nil)
+                         ,@(when (sr-tvm-reg-p (car e))
+                             '((when (and (= el 1) (= (hcr-bit 26) 1)) (sr-trap 2 nil))))
                          ,(if (sr-prop e :ro) '(raise :illegal) (sr-write-form e))))
        (t (raise :illegal)))))
 
