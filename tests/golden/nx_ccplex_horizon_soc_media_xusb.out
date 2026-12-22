@@ -1,0 +1,17 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+tegra tsec: HLE: STARTCPU answered as a keygen firmware succeeds (MAILBOX0 0h, MAILBOX1 B0B0B0B0h), the firmware not run (an open issue)
+tegra xusb: the host's Falcon started at boot vector 00001000, firmware at 0000000000000000 size 00000000 (HLE: not run; the xHCI made ready)
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok SVC counts and EC (tsec=1, vic=1, nvdec=1, xusb=1, EC=#x15, ret=0,0,0,0)
+ok TSEC IMEM DMA, IDLE, HLE STARTCPU mailbox & IRQSTAT
+ok VIC HWCFG, IDLESTATE, BOOTVEC, MAILBOX0, CPUCTL & IRQSTAT
+ok NVDEC HWCFG, DMACTL, MAILBOX1, SCRATCH, CPUCTL & IRQ assert/clear
+ok XUSB PADCTL UPHY PLL, CSB FW boot, xHCI ready & ARU mailbox ACK
+ok GIC ISPENDR reflects SPI 40 (XUSB=1), SPI 69 (TSEC=1), SPI 72 (VIC=1), SPI 98 (NVDEC=0)
+ok TPIDRRO_EL0 preserved in EL0
+ok zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_soc_media_xusb: all passed
+[exit 0]
