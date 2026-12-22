@@ -153,7 +153,11 @@
                (when (logbitp 31 lmask)
                  (setq *pxi-sync11* (logior (logandc2 *pxi-sync11* #x80000000)
                                             (logand wval #x80000000))))
-               (when (and (logbitp 31 *pxi-sync9*) (logbitp 30 lmask) (logbitp 30 wval))
+               (when (and (logbitp 31 *pxi-sync9*)
+                          ;; Both bit 29 (primary 3dbrew ARM11->ARM9 trigger) and bit 30 fire ARM9 IRQ 12
+                          ;; (UNVERIFIED live-hardware distinction between bits 29 and 30 on ARM11).
+                          (or (and (logbitp 29 lmask) (logbitp 29 wval))
+                              (and (logbitp 30 lmask) (logbitp 30 wval))))
                  (lle-irq9 12)))
           (#x4 (when (and (logbitp 3 lmask) (logbitp 3 wval))
                  (setq *pxi-11r* 0 *pxi-11w* 0 *pxi-11n* 0))

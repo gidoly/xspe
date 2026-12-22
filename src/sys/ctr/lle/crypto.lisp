@@ -214,7 +214,10 @@
                  ;; ARM11 SHA GIC SPI #x44 on finalize when IRQ_EN (bit 2) set (UNVERIFIED live bit/edge).
                  (when (and (= eng 0) (logbitp 2 (aref *sha-cnt* 0)))
                    (lle-irq11 #x44 1)))
-               (when (and (= eng 1) init-p)
+               (when (and (= eng 1)
+                          (or init-p
+                              ;; Enabling IN_DMA_EN (bit 10) after INIT pumps NDMA SHA-in channels (UNVERIFIED live ordering).
+                              (and (logbitp 10 smask) (logbitp 10 wval))))
                  (ndma-pump))))
             ((= reg #x04)
              (setf (aref *sha-blkcnt* eng)
@@ -744,6 +747,8 @@
          (setq *aes-cnt* (logior (logandc2 *aes-cnt* cmask)
                                  (logand wval cmask))))
        (when (and (logbitp 31 lmask) (logbitp 31 wval))
+         ;; Clear prior CCM MAC_VALID on any new AES START (UNVERIFIED live HW on non-CCM modes).
+         (setq *aes-mac-valid* 0)
          (let ((mode (ldb (byte 3 27) *aes-cnt*)))
            (declare (type u32 mode))
            (when (or (= mode 0) (= mode 1))
