@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok WXN=1 EL1h Instruction Abort (EC=0x21, IFSC=0x0F) + retry
+ok A=1 EL1h unaligned LDR/STR Alignment Fault (EC=0x25, DFSC=0x21) + retry
+ok SA=1 EL1h misaligned SP Alignment Fault (EC=0x26) + retry
+ok SPSel=0/1 bank switch + VBAR_EL1+0x000 vector in EL1t
+ok EL0t WXN=1 (EC=0x20, IFSC=0x0F) + A=1 (EC=0x24) + SA0=1 (EC=0x26)
+ok trap count, done, unmapped == 0
+nx_ccplex_wxn_align_sp_spsel: all passed
+[exit 0]
