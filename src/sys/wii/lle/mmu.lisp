@@ -142,6 +142,23 @@ addresses >= 32 MiB pass through unchanged."
         (logior pid va)
         va)))
 
+(defun starlet-align-check (cpu addr align)
+  "Enforce ARM926EJ-S CP15 SCTLR.A (bit 1) data alignment check before MMU translation.
+Returns 1 if aligned or SCTLR.A=0; else records DFSR=01h, FAR=MVA(addr), raises Data Abort
+(+exc-alignment+), increments *STARLET-MMU-FAULTS*, and returns 0 (UNVERIFIED live)."
+  (declare (type arm cpu) (type u32 addr align))
+  (let ((sctlr (aref (arm-cp15 cpu) +cp15-control+)))
+    (declare (type u32 sctlr))
+    (if (and (/= (logand sctlr 2) 0)
+             (/= (logand addr (- align 1)) 0))
+        (let ((va (if (/= (logand sctlr 1) 0)
+                      (starlet-mmu-mva cpu addr)
+                      addr)))
+          (declare (type u32 va))
+          (starlet-mmu-fault cpu va #x01 0)
+          0)
+        1)))
+
 (defun starlet-mmu-translate-access (cpu sram va fetch-p write-p)
   "Translate Starlet virtual address VA using ARM926EJ-S 2-level MMU with FCSE PID and client-domain AP/S/R checks.
 Returns translated 32-bit PA as s64 (>= 0), or -1 on translation/domain/permission fault."

@@ -1,0 +1,8 @@
+align-off: r32 AABBCCDD r16 CCDD exc 0 faults 0
+vec-dabt-align: pc FFFF0010 mode 17 lr FFFF0050 dfsr 00000001 far 20000003 faults 1
+align-data: r32 5/01/02000002 w32 5/01/20000001 pa AABBCCDD r16 5/01/20000003 w16 5/01 faults 5
+align-64-pri: r64 01/20000002 w64 01 pa AABBCCDD unmap 01/40000002 faults 8
+ipc-level: pre 00000000/0 en 40000000/1 reassert 40000000/1 post 00000000/0
+srnprot-mirror: lo 11112222 hi 33334444 ptw-hi 33334444 ptw-lo 11112222
+err: unmapped 0 unknown 0
+[exit 0]
