@@ -297,6 +297,8 @@
                          (sr-check ,(sr-access e) t)
                          ,@(when (sr-tvm-reg-p (car e))
                              '((when (and (= el 1) (= (hcr-bit 30) 1)) (sr-trap 2 t))))
+                         ,@(when (eq (car e) 'actlr-el1)
+                             '((when (and (= el 1) (= (hcr-bit 21) 1)) (sr-trap 2 t))))
                          ,@(when (sr-tda-reg-p (car e))
                              '((when (and (< el 2) (= (scr-ns) 1) (= (bit-at (sreg mdcr-el2) 9) 1))
                                  (sr-trap 2 t))))
@@ -320,6 +322,8 @@
                          (sr-check ,(sr-access e) nil)
                          ,@(when (sr-tvm-reg-p (car e))
                              '((when (and (= el 1) (= (hcr-bit 26) 1)) (sr-trap 2 nil))))
+                         ,@(when (eq (car e) 'actlr-el1)
+                             '((when (and (= el 1) (= (hcr-bit 21) 1)) (sr-trap 2 nil))))
                          ,@(when (sr-tda-reg-p (car e))
                              '((when (and (< el 2) (= (scr-ns) 1) (= (bit-at (sreg mdcr-el2) 9) 1))
                                  (sr-trap 2 nil))))
@@ -428,12 +432,19 @@
                 (logand op2 1))
         (when (/= (a64-exc cpu) 0) (return-from a64-sem 0)))
        ;; IC IALLUIS, IALLU: no instruction cache to invalidate
-       ((or (= k ,(logior (ash 7 7) (ash 1 3))) (= k ,(logior (ash 7 7) (ash 5 3)))) (sys-el 1))
+       ((or (= k ,(logior (ash 7 7) (ash 1 3))) (= k ,(logior (ash 7 7) (ash 5 3))))
+        (sys-el 1)
+        ;; HCR_EL2.TPU (bit 24): trap NS EL1 IC IALLUIS/IALLU to EL2 with EC=#x18
+        (when (and (= el 1) (= (hcr-bit 24) 1)) (sys-trap 2)))
        ;; DC ISW, CSW, CISW: no cache
        ((member-of k ,(logior (ash 7 7) (ash 6 3) 2) ,(logior (ash 7 7) (ash 10 3) 2) ,(logior (ash 7 7) (ash 14 3) 2))
         (sys-el 1))
        ;; DC IVAC: an invalidate needs write permission
-       ((= k ,(logior (ash 7 7) (ash 6 3) 1)) (sys-el 1) (sys-va +acc-write+))
+       ((= k ,(logior (ash 7 7) (ash 6 3) 1))
+        (sys-el 1)
+        ;; HCR_EL2.TPC (bit 23): trap NS EL1 DC IVAC to EL2 with EC=#x18
+        (when (and (= el 1) (= (hcr-bit 23) 1)) (sys-trap 2))
+        (sys-va +acc-write+))
        ;; DC ZVA
        ((= k ,(logior (ash 3 11) (ash 7 7) (ash 4 3) 1))
         (when (and (= el 0) (= (bit-at (sreg sctlr-el1) 14) 0)) (sys-trap 0))
@@ -444,10 +455,18 @@
        ((member-of k ,(logior (ash 3 11) (ash 7 7) (ash 10 3) 1) ,(logior (ash 3 11) (ash 7 7) (ash 11 3) 1)
                    ,(logior (ash 3 11) (ash 7 7) (ash 14 3) 1))
         (when (and (= el 0) (= (bit-at (sreg sctlr-el1) 26) 0)) (sys-trap 0))
+        ;; HCR_EL2.TPU (bit 24) traps DC CVAU; HCR_EL2.TPC (bit 23) traps DC CVAC/CIVAC (EC=#x18)
+        (when (and (< el 2)
+                   (if (= k ,(logior (ash 3 11) (ash 7 7) (ash 11 3) 1))
+                       (= (hcr-bit 24) 1)
+                       (= (hcr-bit 23) 1)))
+          (sys-trap 2))
         (if (= el 0) (sys-va 0) (sys-va +acc-noperm+)))
        ;; IC IVAU: no permission fault
        ((= k ,(logior (ash 3 11) (ash 7 7) (ash 5 3) 1))
         (when (and (= el 0) (= (bit-at (sreg sctlr-el1) 26) 0)) (sys-trap 0))
+        ;; HCR_EL2.TPU (bit 24): trap NS EL1/EL0 IC IVAU to EL2 with EC=#x18
+        (when (and (< el 2) (= (hcr-bit 24) 1)) (sys-trap 2))
         (sys-va +acc-noperm+))
        (t (raise :illegal)))))
 
