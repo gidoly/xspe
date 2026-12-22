@@ -316,6 +316,7 @@
            (say 0 "ctr: nwm::UDS: command " (hex *ipc-cmd* 4) " before Initialize: refused (C94113F8) (once)"))
          (ipc-error +uds-not-initialized+))
         (t (case *ipc-cmd*
+             (#x02 (uds-reply 1 0))                           ; Scrap
              (#x03 (uds-drop-binds)                          ; Shutdown
                    (setq *uds-init* 0 *uds-block* 0 *uds-status* 0 *uds-mask* 0 *uds-own* 0 *uds-changed* 0)
                    (uds-reply 1 0))
@@ -367,14 +368,17 @@
                                       (aref *uds-bind-event* s) 0))
                               (uds-reply 5 0) (out 2 id) (out 3 0) (out 4 0) (out 5 0)))))
              (#x14 (uds-pull))
+             (#x15 (uds-reply 1 0))                           ; SetMaxSendDelay
              (#x17 (uds-send))
              (#x1A (uds-reply 2 0) (out 2 (if (uds-connected-p) (uds-net8 6) 0)))   ; GetChannel
+             (#x20 (uds-reply 1 0))                           ; SetBeaconAdditionalData
+             (#x22 (uds-reply 2 0) (out 2 0))                 ; GetProbeResponseParam
              (#x23 (uds-reply 2 0) (out 2 #x0421))           ; the scan channels: 1, 6 and 11 [SCARLETNX]
              (t (ipc-unknown (iface-of "xspe::ctr::uds") *ipc-cmd*)))))
   nil)
 
 (defun ipc-uds () (uds-run))
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (dolist (c '(#x01 #x03 #x04 #x05 #x06 #x07 #x08 #x09 #x0A #x0B #x0D #x0E #x0F #x10 #x11 #x12 #x13 #x14 #x17 #x1A
-               #x1B #x1D #x1E #x1F #x21 #x23))
+  (dolist (c '(#x01 #x02 #x03 #x04 #x05 #x06 #x07 #x08 #x09 #x0A #x0B #x0D #x0E #x0F #x10 #x11 #x12 #x13 #x14 #x15 #x17 #x1A
+               #x1B #x1D #x1E #x1F #x20 #x21 #x22 #x23))
     (ctr-body-add "xspe::ctr::uds" c 'ipc-uds)))

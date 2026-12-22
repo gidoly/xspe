@@ -379,9 +379,9 @@
   (let ((k (csnd-client))) (unless (= k 4) (csnd-uninit k)))
   +ok+)
 
-;; ExecuteCommands(the first command's offset): the list to #xFFFF, at most as many as the block holds;
-;; the first one's finished byte set
-(defctr-raw-command "xspe::ctr::csnd" #x3 (1 0)
+;; ExecuteCommands (#x3) and ExecuteType1Commands (#x4): the list to #xFFFF, at most as many as the block
+;; holds; the first one's finished byte set
+(defun csnd-exec-list ()
   (let ((k (csnd-client)) (first (in 1)))
     (declare (type u32 k first))
     (if (or (= k 4) (= (aref *ck-shared* k) 0))
@@ -397,6 +397,9 @@
                          (progn (csnd-execute k ea) (setq done (+ done 1) off (rd16 ea))))))
           (when (<= (+ first 32) size) (shared-w8 k (+ first 4) 1))
           +ok+))))
+
+(defctr-raw-command "xspe::ctr::csnd" #x3 (1 0) (csnd-exec-list))
+(defctr-raw-command "xspe::ctr::csnd" #x4 (1 0) (csnd-exec-list))
 
 ;; AcquireSoundChannels -> the channels a client may use, 8 to 31; ReleaseSoundChannels
 (defctr-raw-command "xspe::ctr::csnd" #x5 (2 0)

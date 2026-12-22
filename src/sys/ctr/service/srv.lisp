@@ -45,6 +45,30 @@
         +r-out-of-memory+
         (progn (setq session (obj-handle o)) (if (= session 0) +r-out-of-handles+ +ok+)))))
 
+;; RegisterService(name, name_len, max_sessions) -> move handle to port session
+(defctr-raw-command "snx::ctr::srv" #x3 (1 2)
+  (let ((o (session-new (iface-of "xspe::ctr::standin"))))
+    (declare (type u32 o))
+    (if (= o 0)
+        +r-out-of-memory+
+        (let ((h (obj-handle o)))
+          (declare (type u32 h))
+          (if (= h 0) +r-out-of-handles+ (progn (out 2 #x10) (out 3 h) +ok+))))))
+;; UnregisterService(name, name_len)
+(defctr-raw-command "snx::ctr::srv" #x4 (1 0) +ok+)
+;; RegisterPort(name, name_len; handle), UnregisterPort(name, name_len)
+(defctr-raw-command "snx::ctr::srv" #x6 (1 0) +ok+)
+(defctr-raw-command "snx::ctr::srv" #x7 (1 0) +ok+)
+;; GetPort(name, name_len, flags) -> move handle to port/service session
+(defctr-raw-command "snx::ctr::srv" #x8 (1 2)
+  (let* ((len (min (in 3) 8)) (iface (ctr-service-iface (+ *cb* 4) len))
+         (o (session-new (if (= iface 0) (iface-of "xspe::ctr::standin") iface))))
+    (declare (type u32 len iface o))
+    (if (= o 0)
+        +r-out-of-memory+
+        (let ((h (obj-handle o)))
+          (declare (type u32 h))
+          (if (= h 0) +r-out-of-handles+ (progn (out 2 #x10) (out 3 h) +ok+))))))
 ;; Subscribe(notification), Unsubscribe(notification)
 (defctr-raw-command "snx::ctr::srv" #x9 (1 0) +ok+)
 (defctr-raw-command "snx::ctr::srv" #xA (1 0) +ok+)
@@ -52,3 +76,11 @@
 (defctr-raw-command "snx::ctr::srv" #xB (2 0) (out 2 0) +ok+)
 ;; PublishToSubscriber(notification, flags)
 (defctr-raw-command "snx::ctr::srv" #xC (1 0) +ok+)
+;; PublishAndGetSubscriber(notification) -> process count 0
+(defctr-raw-command "snx::ctr::srv" #xD (2 0) (out 2 0) +ok+)
+;; IsServiceRegistered(name, name_len) -> 1 if registered, 0 otherwise
+(defctr-raw-command "snx::ctr::srv" #xE (2 0)
+  (let ((len (min (in 3) 8)))
+    (declare (type u32 len))
+    (out 2 (if (/= (ctr-service-iface (+ *cb* 4) len) 0) 1 0))
+    +ok+))
