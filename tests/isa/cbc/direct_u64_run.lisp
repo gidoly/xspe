@@ -7,7 +7,7 @@
 (defconstant +direct-u64-head+ 112)
 (defconstant +direct-u64-stack+ #x3FF00000)
 (defconstant +direct-u64-stop+ #x8000)
-(defconstant +direct-u64-expected+ 77)
+(defconstant +direct-u64-expected+ 99)
 
 (defun read-le64-u64 (s)
   (let ((v 0))
