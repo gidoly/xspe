@@ -1,0 +1,7 @@
+sched: p1-tid=0 p1-cpsr=00000010 p2-tid=1 p2-cpsr=80000030 p4-tid=0 p4-cpsr=00000010 switches=2
+tcb-a: r1=A0000001 r11=A000000B r12=A000000C sp=10005000 lr=AAAA1111 spsr=00000010 resumed=1
+tcb-b: r1=B0000001 r11=B000000B r12=B000000C sp=10005100 lr=BBBB2222 spsr=80000030 ran=1
+thumb-svc: count=1 lr=10002004 spsr=80000030 imm=2A
+ipc-broadway: reply=B0000001 armmsg=B0000001 ppcctrl=00000014 ppc-r3=010000B0
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+[exit 0]
