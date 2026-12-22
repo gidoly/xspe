@@ -1,0 +1,6 @@
+pre: in-reset 1 done 0
+prot: ahb 00000001 aip 00000001 mask 00000001
+mem2: m0 CAFE1234 echo CAFEFFFF m1 55AA33CC m1-echo 55AA33CC
+irq: flag 00000001 done 1 ppc-post 00000000 arm-post 00000000 in-reset 0
+err: arm-unmap 0 gc-unmap 0 unknown 0
+[exit 0]
