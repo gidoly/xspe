@@ -28,6 +28,14 @@
 (defconstant +so-max-fd+ 16)
 (defconstant +so-f-getfl+ 3)
 (defconstant +so-f-setfl+ 4)
+(defconstant +so-opt-reuseaddr+ #x0004)
+(defconstant +so-opt-broadcast+ #x0020)
+(defconstant +so-opt-sndbuf+ #x1001)
+(defconstant +so-opt-rcvbuf+ #x1002)
+(defconstant +so-opt-error+ #x1007)
+(defconstant +so-opt-type+ #x1008)
+(defconstant +so-opt-tcp-nodelay+ #x2001)
+(defconstant +so-default-bufsize+ #x8000)
 (defconstant +ssl-max-ctx+ 8)
 (defconstant +ssl-err-failed+ #xFFFFFFFF)      ; -1 (SSL_ERR_FAILED)
 (defconstant +ssl-err-id+ #xFFFFFFFB)          ; -5 (SSL_ERR_ID)
@@ -37,7 +45,8 @@
                *so-dns1* *so-dns2*
                *kd-rtc-counter* *kd-utc-off-hi* *kd-utc-off-lo* *kd-time-enabled*))
 (declaim (type (simple-array u8 (16)) *so-used*))
-(declaim (type (simple-array u32 (16)) *so-domain* *so-type* *so-proto* *so-flags*))
+(declaim (type (simple-array u32 (16)) *so-domain* *so-type* *so-proto* *so-flags*
+               *so-reuseaddr* *so-broadcast* *so-sndbuf* *so-rcvbuf* *so-nodelay* *so-last-error*))
 (declaim (type (simple-array u16 (16)) *so-port*))
 (declaim (type (simple-array u8 (256)) *ncd-cfg*))
 (declaim (type (simple-array u8 (8)) *ssl-ctx-used*))
@@ -54,6 +63,12 @@
 (defparameter *so-type* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *so-proto* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *so-flags* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *so-reuseaddr* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *so-broadcast* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *so-sndbuf* (make-array 16 :element-type 'u32 :initial-element #x8000))
+(defparameter *so-rcvbuf* (make-array 16 :element-type 'u32 :initial-element #x8000))
+(defparameter *so-nodelay* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *so-last-error* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *so-port* (make-array 16 :element-type 'u16 :initial-element 0))
 (defparameter *kd-rtc-counter* #x20000000)
 (defparameter *kd-utc-off-hi* 0)
@@ -75,6 +90,12 @@
           (aref *so-type* i) 0
           (aref *so-proto* i) 0
           (aref *so-flags* i) 0
+          (aref *so-reuseaddr* i) 0
+          (aref *so-broadcast* i) 0
+          (aref *so-sndbuf* i) +so-default-bufsize+
+          (aref *so-rcvbuf* i) +so-default-bufsize+
+          (aref *so-nodelay* i) 0
+          (aref *so-last-error* i) 0
           (aref *so-port* i) 0))
   (dotimes (i 256)
     (setf (aref *ncd-cfg* i) 0))
@@ -347,6 +368,12 @@
                        (aref *so-type* fd) stype
                        (aref *so-proto* fd) proto
                        (aref *so-flags* fd) 0
+                       (aref *so-reuseaddr* fd) 0
+                       (aref *so-broadcast* fd) 0
+                       (aref *so-sndbuf* fd) +so-default-bufsize+
+                       (aref *so-rcvbuf* fd) +so-default-bufsize+
+                       (aref *so-nodelay* fd) 0
+                       (aref *so-last-error* fd) 0
                        (aref *so-port* fd) 0)
                  fd)))))
     (#x03                               ; SO_CLOSE
@@ -360,6 +387,12 @@
                         (aref *so-type* fd) 0
                         (aref *so-proto* fd) 0
                         (aref *so-flags* fd) 0
+                        (aref *so-reuseaddr* fd) 0
+                        (aref *so-broadcast* fd) 0
+                        (aref *so-sndbuf* fd) +so-default-bufsize+
+                        (aref *so-rcvbuf* fd) +so-default-bufsize+
+                        (aref *so-nodelay* fd) 0
+                        (aref *so-last-error* fd) 0
                         (aref *so-port* fd) 0)
                   0)
                  (t +so-ebadf+)))))
@@ -439,8 +472,8 @@
                           (gc-write8 (+ out-pa 2) (ash port -8))
                           (gc-write8 (+ out-pa 3) (logand port #xFF))))))
                   0)))))
-    ((#x08 #x09)                        ; SO_GETSOCKOPT, SO_SETSOCKOPT
-     (if (and (>= in-len 4) (not (ipc-range-ok in-pa 4)))
+    (#x08                               ; SO_GETSOCKOPT
+     (if (and (>= in-len 4) (not (ipc-range-ok in-pa (if (>= in-len 12) 12 4))))
          +so-einval+
          (let ((fd (if (>= in-len 4) (gc-read32 in-pa) +so-ebadf+)))
            (declare (type u32 fd))
@@ -451,7 +484,40 @@
                     (let ((n (min out-len #x10000)))
                       (declare (type u32 n))
                       (dotimes (i n)
-                        (gc-write8 (+ out-pa i) 0))))
+                        (gc-write8 (+ out-pa i) 0)))
+                    (when (and (>= in-len 12) (>= out-len 4))
+                      (let ((optname (gc-read32 (wrap 32 (+ in-pa 8)))))
+                        (declare (type u32 optname))
+                        (case optname
+                          (#x0004 (gc-write32 out-pa (aref *so-reuseaddr* fd)))
+                          (#x0020 (gc-write32 out-pa (aref *so-broadcast* fd)))
+                          (#x1001 (gc-write32 out-pa (aref *so-sndbuf* fd)))
+                          (#x1002 (gc-write32 out-pa (aref *so-rcvbuf* fd)))
+                          (#x1007 (gc-write32 out-pa (aref *so-last-error* fd))
+                                  (setf (aref *so-last-error* fd) 0))
+                          (#x1008 (gc-write32 out-pa (aref *so-type* fd)))
+                          (#x2001 (gc-write32 out-pa (aref *so-nodelay* fd)))
+                          (t nil)))))
+                  0)))))
+    (#x09                               ; SO_SETSOCKOPT
+     (if (and (>= in-len 4) (not (ipc-range-ok in-pa (if (>= in-len 16) 16 4))))
+         +so-einval+
+         (let ((fd (if (>= in-len 4) (gc-read32 in-pa) +so-ebadf+)))
+           (declare (type u32 fd))
+           (cond ((not (so-valid-fd-p fd)) +so-ebadf+)
+                 ((and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000)))) +so-einval+)
+                 (t
+                  (when (>= in-len 16)
+                    (let ((optname (gc-read32 (wrap 32 (+ in-pa 8))))
+                          (optval (gc-read32 (wrap 32 (+ in-pa 12)))))
+                      (declare (type u32 optname optval))
+                      (case optname
+                        (#x0004 (setf (aref *so-reuseaddr* fd) optval))
+                        (#x0020 (setf (aref *so-broadcast* fd) optval))
+                        (#x1001 (setf (aref *so-sndbuf* fd) optval))
+                        (#x1002 (setf (aref *so-rcvbuf* fd) optval))
+                        (#x2001 (setf (aref *so-nodelay* fd) optval))
+                        (t nil))))
                   0)))))
     (#x11                               ; SO_GETRESOLVER
      (if (and (> out-len 0) (or (< out-len 8) (not (ipc-range-ok out-pa 8))))
