@@ -1872,3 +1872,40 @@ Returns the number of packed items."
        (> size 0)
        (= (logand addr (1- align)) 0)
        (= (logand size (1- align)) 0)))
+
+;; Guest virtual range continuity check for DMA image-to-buffer copies.
+(defun gfx-dma-contiguous-p (buf-base buf-size req-base req-size)
+  "T when [REQ-BASE, REQ-BASE + REQ-SIZE) is non-empty, does not overflow u64,
+and lies contiguously inside [BUF-BASE, BUF-BASE + BUF-SIZE)."
+  (declare (type (unsigned-byte 64) buf-base buf-size req-base req-size))
+  (and (> buf-size 0)
+       (> req-size 0)
+       (<= buf-base (- #xFFFFFFFFFFFFFFFF buf-size))
+       (<= req-base (- #xFFFFFFFFFFFFFFFF req-size))
+       (>= req-base buf-base)
+       (<= (+ req-base req-size) (+ buf-base buf-size))))
+
+;; Preemptive async readback policy for previously CPU-observed ranges.
+(defun gfx-readback-preempt-p (was-cpu-read gpu-dirty-p in-flight-p)
+  "T when a previously CPU-observed range is GPU-dirtied and not already queued
+for asynchronous readback."
+  (declare (type u8 was-cpu-read gpu-dirty-p in-flight-p))
+  (and (/= was-cpu-read 0)
+       (/= gpu-dirty-p 0)
+       (= in-flight-p 0)))
+
+;; Abstract render-pass self-sampling feedback loop flag.
+(defconstant +gfx-pass-flag-self-sampling-feedback+ 1
+  "Render pass reads from an attachment it is simultaneously writing.")
+
+(defun gfx-pass-feedback-loop-p (flags)
+  "T when render-pass FLAGS include +GFX-PASS-FLAG-SELF-SAMPLING-FEEDBACK+."
+  (declare (type (unsigned-byte 32) flags))
+  (/= (logand flags +gfx-pass-flag-self-sampling-feedback+) 0))
+
+(defun gfx-pass-needs-feedback-split-p (flags has-native-feedback-p)
+  "T when a render pass with FLAGS requires a barrier/pass split because the
+backend lacks native attachment feedback loops (HAS-NATIVE-FEEDBACK-P is 0)."
+  (declare (type (unsigned-byte 32) flags) (type u8 has-native-feedback-p))
+  (and (gfx-pass-feedback-loop-p flags)
+       (= has-native-feedback-p 0)))

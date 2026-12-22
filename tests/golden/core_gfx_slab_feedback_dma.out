@@ -1,0 +1,1 @@
+core_gfx_slab_feedback_dma: ok (slab=64MiBx8@512 dma=u64 readback=preempt feedback=1)
