@@ -1,0 +1,5 @@
+gx-wrap: clamp=FFFFFF00 repeat=FF00FF00 mirror=FF0000FF
+gx-indtex: off=FFFF0000 on=FF0000FF
+done=B201D00E unk=0 unmap=0
+batch201: done
+[exit 0]
