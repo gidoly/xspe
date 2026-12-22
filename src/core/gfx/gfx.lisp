@@ -1795,3 +1795,12 @@
        (= is-3d 0)
        (= is-cube 0)
        (/= format-ok 0)))
+
+(defconstant +gfx-cap-astc-ldr+ 1)
+
+(defun gfx-astc-passthrough-eligible-p (caps is-astc-fmt)
+  "Non-nil when backend capability bitmask CAPS includes +GFX-CAP-ASTC-LDR+
+   and IS-ASTC-FMT is non-zero, enabling raw ASTC block upload without CPU decode."
+  (declare (type u32 caps) (type u8 is-astc-fmt))
+  (and (/= (logand caps +gfx-cap-astc-ldr+) 0)
+       (/= is-astc-fmt 0)))

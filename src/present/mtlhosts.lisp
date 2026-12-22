@@ -42,6 +42,16 @@
 (defhost host-mtlp-residency-set () u64 #xE51D)
 (defhost host-mtlp-binary-archive () u64 #xBA01)
 
+(defun present-cap-uma-direct ()
+  "Apple silicon unified memory supports direct MTLStorageModeShared uploads."
+  (declare (values u32))
+  1)
+
+(defun present-cap-astc-ldr ()
+  "Apple silicon GPUs support native hardware ASTC_LDR textures."
+  (declare (values u32))
+  1)
+
 (defhost host-mtlp-poll () s32 0)
 
 (defhost host-mtlp-title ((c u32)) nil

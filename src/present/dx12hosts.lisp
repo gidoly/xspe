@@ -76,6 +76,11 @@
   (declare (values u32))
   (host-dx12-is-uma))
 
+(defun present-cap-astc-ldr ()
+  "Desktop Direct3D 12 does not expose native ASTC_LDR formats."
+  (declare (values u32))
+  0)
+
 (defhost host-dx12p-title ((c u32)) nil
   (declare (ignore c))
   nil)

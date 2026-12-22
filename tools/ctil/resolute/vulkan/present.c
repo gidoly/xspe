@@ -2798,6 +2798,12 @@ uint32_t CTIL_N(host_vkp_host_image_copy)(void)
 	return P.open ? P.host_image_copy : 0u;
 }
 
+/* 1 when VkPhysicalDeviceFeatures.textureCompressionASTC_LDR is enabled on the active device */
+uint32_t CTIL_N(host_vkp_astc_ldr)(void)
+{
+	return P.open ? (uint32_t)P.tex_astc_ldr : 0u;
+}
+
 uint32_t CTIL_N(host_vkp_present_direct)(void)
 {
 	return (P.open && P.window && P.direct) ? 1u : 0u;
