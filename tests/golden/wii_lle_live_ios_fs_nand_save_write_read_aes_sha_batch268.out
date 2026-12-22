@@ -1,0 +1,11 @@
+ios-boot: marker B0070268 rst FFFFFFFF ahb 00000000->FFFFFFFF
+round1-open: cmd 1 tag 46530001 fd 4 result 4 reply 00006000
+round2-write: cmd 4 fd 4 buf 00006200 len 64 result 64 irq 40000004/40000002/40000008 ct-diff 1
+round2-sha1: 07FEF868 933FE32F 08ED37E2 7B9F4BE1 1930F285 mbox 07FEF868
+round3-read: cmd 3 fd 4 buf 00006400 len 64 result 64 irq 40000002/40000004/40000008 match 1
+round3-payload: 53415631 00000001 00000268 00000040 tail 5A5A000F
+round3-sha1: 07FEF868 933FE32F 08ED37E2 7B9F4BE1 1930F285 mbox 07FEF868 eq 1
+round4-close: cmd 2 fd 4 result 0 reply 000060C0 fd-open 0
+ipc-summary: rounds 4 open 1 write 1 read 1 close 1 last 2 verify 600D0268 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
