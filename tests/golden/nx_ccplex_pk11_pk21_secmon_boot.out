@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010400
+nx ccplex: core 1 starts at EL3 at 007C010400
+ok PK21 ciphertext differs from plaintext
+ok SecMon unwrapped PK21 keyslot 8 and decrypted 64-byte PK21 via SE AES-128-CTR
+ok SE slot 8 KEYREAD/KEYUPDATE locked while KEYUSE kept, slots 12/13 NS-locked
+ok NS EL1 denied TZRAM read and locked SE keyslot 13 read
+ok NS EL1 SB_AA64_RESET_LOW write blocked by SB_CSR.NS_RST_VEC_WR_DIS
+ok SmcSetConfig / SmcGetConfig round-tripped Exosphere config item
+ok SmcGenerateRandomBytes returned two distinct non-zero 128-bit SE RNG values
+ok SmcCpuOn booted Core 1 through TZRAM EL3 stub into NS EL1 DRAM entry
+ok no unmapped SoC accesses
+nx_ccplex_pk11_pk21_secmon_boot: all passed
+[exit 0]
