@@ -1246,6 +1246,8 @@
         ((= off #x214) #x00000021)      ; Hollywood revision 2.1
         ;; Hollywood DI MMIO window (0D806000h-0D80603Fh / 0D006000h-0D00603Fh)
         ((and (>= off #x6000) (< off #x6040)) (di-read32 (- off #x6000)))
+        ;; Hollywood SI MMIO window (0D806400h-0D8064FFh / 0D006400h-0D0064FFh)
+        ((and (>= off #x6400) (< off #x6500)) (si-read32 (- off #x6400)))
         ;; Hollywood EXI MMIO window (0D806800h-0D80683Fh / 0D006800h-0D00683Fh)
         ((and (>= off #x6800) (< off #x6840)) (exi-read32 (- off #x6800)))
         ;; Hollywood AI MMIO window (0D806C00h-0D806C0Fh / 0D006C00h-0D006C0Fh)
@@ -1608,6 +1610,8 @@
                  (t (io-unknown +dev-hw+ off 32 1 v)))))
         ;; Hollywood DI MMIO window (0D806000h-0D80603Fh / 0D006000h-0D00603Fh)
         ((and (>= off #x6000) (< off #x6040)) (di-write32 (- off #x6000) v))
+        ;; Hollywood SI MMIO window (0D806400h-0D8064FFh / 0D006400h-0D0064FFh)
+        ((and (>= off #x6400) (< off #x6500)) (si-write32 (- off #x6400) v))
         ;; Hollywood EXI MMIO window (0D806800h-0D80683Fh / 0D006800h-0D00683Fh)
         ((and (>= off #x6800) (< off #x6840)) (exi-write32 (- off #x6800) v))
         ;; Hollywood AI MMIO window (0D806C00h-0D806C0Fh / 0D006C00h-0D006C0Fh)

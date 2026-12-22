@@ -1,0 +1,8 @@
+si-alias: m1 5A5AA5A5 m2 A5A55A5A
+si-cmd0: id 09000000 csr 80010300/C0010300/40010300 pi 0/1/0
+si-cmd40: hi 00808080 lo 80800000 pi 1/0
+si-poll: sr 20080000/00080000/00000000 csr 10000000/18000000 in 00808080 pi 0/1/0
+vi-cfg: clk-ratio x2 w 640 stride 1280 xfb 00040000
+vi-irq: hl1 1/0 hl2 2/9002/1 clr 1002/0 hl3 9002/1 rst 0001/0/0
+err: arm-unmap 0 gc-unmap 0 unknown 0
+[exit 0]
