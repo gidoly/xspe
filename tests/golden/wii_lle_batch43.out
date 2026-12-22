@@ -1,0 +1,12 @@
+gc: pe +0080: a 16-bit read is not described, it gives 0 (pc 00000000)
+gc: cp +0080: a 16-bit read is not described, it gives 0 (pc 00000000)
+pe-cp-bp: tok 5A3C pe 000F/000B/0003 pi 3/3/2/0 sr 001C/000C rp 10020020/10020040 cp 1/1/0 du 2
+exi: DMA (64 bytes at 017FFFE0) outside valid RAM range: skipped
+gc: exi +003C: a 32-bit read is not described, it gives 0 (pc 00000000)
+exi-ipl: csr 2104 rom 0 said 0/4 got 2/0 hdr 002CFFD0 tc 1 du 1
+exi uart: OK
+exi-uart-st: n 5 cr 0 len 0
+gc: si +0100: a 32-bit read is not described, it gives 0 (pc 00000000)
+si-bounds: buf 11223344/55667788/99AABBCC sr 00080000/00080800/00000800/00000000 ce 1 pi 0 du 1
+err: unmapped 0 unknown 1
+[exit 0]
