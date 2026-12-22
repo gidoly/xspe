@@ -167,13 +167,36 @@
   "true when ADDR is a non-zero 40-bit Maxwell GMMU virtual address"
   `(/= (isel:mxgfx-valid-va-p ,addr) 0))
 
+(defun mx-vk-tex-bloom-sync ()
+  (let ((c present::*texcache*))
+    (cond
+      ((= (present::tcx-count c) 0)
+       (when (/= *mx-tex-bloom-n* 0)
+         (mx-tex-bloom-clear)))
+      ((or (= *mx-tex-bloom-n* 0)
+           (/= *mx-tex-pa-bloom-dirty* 0)
+           (>= *mx-tex-bloom-n* (+ (present::tcx-count c) 512)))
+       (mx-tex-bloom-clear)
+       (dotimes (i (present:+texcache-entries+))
+         (when (/= (aref (present::tcx-image c) i) 0)
+           (mx-tex-bloom-add (aref (present::tcx-address c) i)
+                             (aref (present::tcx-bytes c) i)))))))
+  nil)
+
 (defun mx-wrote (gva bytes)
   "an engine's or CPU flush's write: invalidate textures, staged buffers, constant blocks, and any cached render target over [GVA, GVA + BYTES)"
   (declare (type (unsigned-byte 64) gva bytes))
-  (present:texcache-mark-dirty-range gva bytes gmmu-translate)
+  (present:texcache-wrote gva bytes)
+  (when (and (> (present::tcx-count present::*texcache*) 0) (= *mx-tex-bloom-n* 0))
+    (mx-vk-tex-bloom-sync))
+  (when (/= (mx-tex-bloom-hit-p gva bytes) 0)
+    (present:texcache-mark-dirty-range gva bytes gmmu-translate)
+    (when (/= *mx-tex-pa-bloom-dirty* 0)
+      (mx-vk-tex-bloom-sync)))
   (present:present-stage-invalidate-range gva bytes)
   (present:present-cbuf-invalidate-range gva bytes)
-  (present:present-invalidate-targets present:*present* gva bytes present:present-tex-views-drop)
+  (when (/= (mx-rt-bloom-hit-p gva bytes) 0)
+    (present:present-invalidate-targets present:*present* gva bytes present:present-tex-views-drop))
   nil)
 
 (defun mx-invalidate-shader-cache ()
@@ -368,7 +391,7 @@
               :row-bytes-fn mx-tex-row-bytes :block-rows-fn mx-tex-block-rows
               :mip-bh-fn isel:mxgfx-mip-bh :mip-bd-fn isel:mxgfx-mip-bd
               :bl-size-fn mx-bl-size :band-step-fn mx-band-step :bl-gobs-x-fn mx-bl-gobs-x
-              :on-refuse refuse :on-made (setq *mx-vk-tex-made* (+ *mx-vk-tex-made* 1)))))))))
+              :on-refuse refuse :on-made (progn (setq *mx-vk-tex-made* (+ *mx-vk-tex-made* 1)) (mx-vk-tex-bloom-sync) (mx-tex-bloom-add taddr total-bytes)))))))))
 
 (defun mx-vk-texture (p ch u handle)
   "texture and sampler unit U of *MX-GFX* from HANDLE through channel CH's pools -> image, or 0"
@@ -585,6 +608,36 @@
   "bump write generation and record layout/span of every active attachment image in present:*rtcache*"
   (declare (type present:present p))
   (present:present-note-target-writes p *mx-gfx* mx-vk-valid-va-p isel:mxgfx-texfmt-bytes isel:mxgfx-target-span)
+  (let* ((gfx *mx-gfx*)
+         (pw (gfx-ref gfx pass width))
+         (ph (gfx-ref gfx pass height)))
+    (declare (type (unsigned-byte 32) pw ph))
+    (when (and (> pw 0) (> ph 0))
+      (dotimes (c (min 8 (gs color-target count)))
+        (let ((addr (gfx-ref gfx attachment c address))
+              (fmt (gs color-target c format)))
+          (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) fmt))
+          (when (and (/= addr 0) (/= fmt 0) (mx-vk-valid-va-p addr))
+            (let ((bpp (isel:mxgfx-texfmt-bytes fmt)))
+              (declare (type (unsigned-byte 32) bpp))
+              (when (/= bpp 0)
+                (let ((span (isel:mxgfx-target-span pw ph (gfx-ref gfx attachment c pitch)
+                                                    (gfx-ref gfx attachment c layout)
+                                                    (gfx-ref gfx attachment c tile-mode) bpp)))
+                  (declare (type (unsigned-byte 64) span))
+                  (mx-rt-bloom-note c addr span)))))))
+      (let ((daddr (gs depth-attachment address))
+            (dfmt (gs depth-target format)))
+        (declare (type (unsigned-byte 64) daddr) (type (unsigned-byte 32) dfmt))
+        (when (and (/= daddr 0) (/= dfmt 0) (mx-vk-valid-va-p daddr))
+          (let ((dbpp (isel:mxgfx-texfmt-bytes dfmt)))
+            (declare (type (unsigned-byte 32) dbpp))
+            (when (/= dbpp 0)
+              (let ((dspan (isel:mxgfx-target-span pw ph (gs depth-attachment pitch)
+                                                   (gs depth-attachment layout)
+                                                   (gs depth-attachment tile-mode) dbpp)))
+                (declare (type (unsigned-byte 64) dspan))
+                (mx-rt-bloom-note 8 daddr dspan))))))))
   nil)
 
 (defun mx-vk-target-crop (p rt-image w h vkf comps)
@@ -959,6 +1012,7 @@
         *mx-vk-corner-in-place* 0 *mx-vk-corner-copy* 0 *mx-vk-fs-corner* 0 *mx-vk-fixed-data* 0 *mx-vk-data-at* 0)
   (dotimes (i 8) (setf (aref *mx-vk-corner-why* i) 0))
   (present:present-reset-caches)
+  (mx-bloom-reset)
   (present:present-cov-open)
   nil)
 

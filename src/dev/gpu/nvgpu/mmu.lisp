@@ -118,11 +118,15 @@
   :fault mx-gmmu-fault :miss mx-gmmu-miss :full gmmu-full :target (:wide 39))
 
 (declaim (type u8 *gmmu-said*)
-         (notinline mx-invalidate-shader-cache))
+         (notinline mx-invalidate-shader-cache mx-tex-pa-bloom-invalidate))
 (defparameter *gmmu-said* 0)
 
 (defun mx-invalidate-shader-cache ()
   "Shader instruction cache invalidation or GMMU remap. Defined again by the presenter."
+  nil)
+
+(defun mx-tex-pa-bloom-invalidate ()
+  "Mark the texture physical-address bloom dirty on GMMU remap/unmap. Defined again by puller.lisp."
   nil)
 
 (defun gmmu-reset ()
@@ -145,12 +149,14 @@
   (declare (type (unsigned-byte 64) gva cpu size) (type (unsigned-byte 32) kind))
   (let ((r (pt-map gmmu gva cpu size :attrs ((kind (logand kind #xFF))))))
     (mx-invalidate-shader-cache)
+    (mx-tex-pa-bloom-invalidate)
     r))
 
 (defun gmmu-unmap (gva size own cpu)
   (declare (type (unsigned-byte 64) gva size cpu) (type (unsigned-byte 8) own))
   (mx-invalidate-shader-cache)
   (if (= own 0) (pt-unmap gmmu gva size) (pt-unmap gmmu gva size :only-target cpu))
+  (mx-tex-pa-bloom-invalidate)
   nil)
 
 (defun gmmu-set-kind (gva size kind)

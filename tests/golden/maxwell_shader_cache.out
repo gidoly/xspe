@@ -36,4 +36,14 @@ ok memo external enable-clear returns 1
 ok memo external enable-clear re-derives
 ok memo external enable-clear restores enable
 ok memo external enable-clear width
+ok bloom-miss initial progs-fast-hit-p
+ok bloom-miss disjoint tex-bloom-hit-p
+ok bloom-miss invalidates progs-fast-hit-p
+ok moved-page initial texcache-valid
+ok moved-page pre-remap pa-bloom-dirty
+ok moved-page post-remap pa-bloom-dirty
+ok moved-page alias bloom-hit-p
+ok moved-page alias invalidates texcache-valid
+ok moved-page alias dirty-lo
+ok moved-page alias dirty-hi
 [exit 0]

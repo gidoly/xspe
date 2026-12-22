@@ -160,3 +160,48 @@
     (check "memo external enable-clear re-derives" (- *mx-tex-derived* d4) 1)
     (check "memo external enable-clear restores enable" (gs texture 0 enable) 1)
     (check "memo external enable-clear width" (gs texture 0 width) 512)))
+
+;;; ---- Test C: bloom miss still invalidates progs via texcache-wrote (Must-fix 1) ----
+
+(maxwell-reset)
+(gmmu-reset)
+(present::texcache-reset)
+(present:progs-reset)
+
+(gmmu-map +shader-gva+ +shader-cpu+ #x1000 0)
+(gmmu-map #x300000 #x300000 #x1000 0)
+(write-words +shader-cpu+ '(#x12345678 #x23456789 #x3456789A #x456789AB))
+
+(let* ((h (mx-program-hash +shader-gva+ 4 0 0))
+       (idx (present:progs-store +shader-gva+ 0 1 0 h +shader-gva+ 16 #x2001 0 4)))
+  (check "bloom-miss initial progs-fast-hit-p" (present:progs-fast-hit-p idx) 1)
+  (mx-tex-bloom-add #x300000 #x1000)
+  (check "bloom-miss disjoint tex-bloom-hit-p" (mx-tex-bloom-hit-p +shader-gva+ 16) 0)
+  ;; Simulate mx-wrote: unconditional texcache-wrote before bloom-gated texcache-mark-dirty-range.
+  (present:texcache-wrote +shader-gva+ 16)
+  (when (/= (mx-tex-bloom-hit-p +shader-gva+ 16) 0)
+    (present:texcache-mark-dirty-range +shader-gva+ 16 gmmu-translate))
+  (check "bloom-miss invalidates progs-fast-hit-p" (present:progs-fast-hit-p idx) 0))
+
+;;; ---- Test D: gmmu-map remap dirties PA bloom so alias write marks moved texture dirty (Must-fix 2) ----
+
+(maxwell-reset)
+(gmmu-reset)
+(present::texcache-reset)
+
+(gmmu-map #x400000 #x400000 #x1000 0)
+(let ((slot (present::texcache-find #x400000 1 16 16 1 1 0 0 64 #x1000)))
+  (present::texcache-set-image slot 1)
+  (present::texcache-uploaded slot)
+  (check "moved-page initial texcache-valid" (present::texcache-valid slot) 1)
+  (mx-tex-bloom-add #x400000 #x1000)
+  (check "moved-page pre-remap pa-bloom-dirty" *mx-tex-pa-bloom-dirty* 0)
+  ;; Remap texture GVA to a new physical page and map an alias GVA to that same physical page.
+  (gmmu-map #x400000 #x410000 #x1000 0)
+  (gmmu-map #x500000 #x410000 #x1000 0)
+  (check "moved-page post-remap pa-bloom-dirty" *mx-tex-pa-bloom-dirty* 1)
+  (check "moved-page alias bloom-hit-p" (mx-tex-bloom-hit-p #x500000 #x1000) 1)
+  (present:texcache-mark-dirty-range #x500000 #x1000 gmmu-translate)
+  (check "moved-page alias invalidates texcache-valid" (present::texcache-valid slot) 0)
+  (check "moved-page alias dirty-lo" (present:texcache-dirty-lo slot) #x400000)
+  (check "moved-page alias dirty-hi" (present:texcache-dirty-hi slot) #x401000))
