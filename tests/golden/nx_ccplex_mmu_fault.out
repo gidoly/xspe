@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok core 0 dropped from EL3 to EL1h via ERET
+ok core 0 enabled EL1 stage-1 MMU with VBAR_EL1=0x7C010800
+ok unmapped VA triggered EL1 Data Abort with EC=0x25 DFSC=0x05 FAR=0xC0001000
+ok sync handler mapped entry 3 and returned to faulting ldr
+ok retried load read DRAM sentinel via newly mapped VA and continued
+ok no unmapped SoC accesses
+nx_ccplex_mmu_fault: all passed
+[exit 0]
