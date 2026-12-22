@@ -1,0 +1,13 @@
+ios-boot: marker B0070269 rst FFFFFFFF ahb 00000000->FFFFFFFF
+round1-open: cmd 1 tag 46530001 fd 4 result 4 reply 00006000
+round2-write: cmd 4 fd 4 buf 00006200 len 128 result 128 irq 40000004/40000002/40000008 ct-diff 1/1
+round2-sha1: 3849B396 CE3003CC 84B4E067 210D0C28 6EB0FC0E mbox 3849B396
+round3-read: cmd 3 fd 4 buf 00006400 len 128 result 128 irq 40000002/40000004/40000008 match 1
+round3-payload: 53415632 00000002 00000269 00000080 p5 5A5A0010 tail 5A5A001F
+round3-sha1: 3849B396 CE3003CC 84B4E067 210D0C28 6EB0FC0E mbox 3849B396 eq 1
+round4-close: cmd 2 fd 4 result 0 reply 000060C0 fd-open 0
+atomic-commit: gen 1 cr1 20000000 cr2 00000000
+gx-vi: tfbl 00100000 dcr 0005 pe-sr 000F->0003 tok 0269 pi 0600 cp 000C efb FF2080E0 xfb 6FB86F4F
+ipc-summary: rounds 4 open 1 write 1 read 1 close 1 last 2 verify 600D0269 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
