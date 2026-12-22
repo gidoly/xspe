@@ -2831,18 +2831,15 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 void CTIL_N(host_dx12p_wait)(void)
 {
 	uint32_t s;
-	uint64_t val;
+	uint64_t wait_val = (P.wb_pending && P.wb_fence_val > 0) ? P.wb_fence_val : 0;
 	if (!P.open || !P.fence)
 		return;
-	if (P.queue) {
-		val = ++P.next_fence_val;
-		if (SUCCEEDED(ID3D12CommandQueue_Signal(P.queue, P.fence, val)))
-			wait_fence_value(val);
-		else if (val > 1u)
-			wait_fence_value(val - 1u);
-	} else if (P.next_fence_val > 0) {
-		wait_fence_value(P.next_fence_val);
-	}
+	for (s = 0; s < DX12P_IN_FLIGHT; s++)
+		if (P.slot_fence_val[s] > wait_val) wait_val = P.slot_fence_val[s];
+	for (s = 0; s < DX12P_SWAPCHAIN_BUFFERS; s++)
+		if (P.sc_buf_fence[s] > wait_val) wait_val = P.sc_buf_fence[s];
+	if (wait_val > 0)
+		wait_fence_value(wait_val);
 	for (s = 0; s < DX12P_IN_FLIGHT; s++) {
 		P.slot_fence_val[s] = 0;
 		drain_retire(s);

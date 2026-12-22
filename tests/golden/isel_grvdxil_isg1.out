@@ -1,4 +1,5 @@
 vs isg1: n=2 elem0=(0 #x0F #x03) elem1=(2 #x0F #x01)
 host dxil-float-any: grv-gpu-float-any-nofma, relax-ffma 1
 host dxil-float-flush-any: grv-gpu-float-flush-any-nofma, relax-ffma 1
+ps isg1 frontface: n=3 regs=(0 1 2)
 [exit 0]

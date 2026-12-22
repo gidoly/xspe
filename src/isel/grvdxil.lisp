@@ -796,7 +796,7 @@
                         ((= k (gfx-code shade-slot front-facing)) (setq ff slot))
                         ((= k (gfx-code shade-slot varying)) (when (> (the s32 idx) max-var) (setq max-var idx)))
                         (t (setq n-other (+ n-other 1)))))))
-            (let* ((end-var (if (>= ff 0) (max max-var 15) max-var))
+            (let* ((end-var max-var)
                    (n-vars (if (>= end-var 0) (+ end-var 1) 0))
                    (need (+ 1 n-vars (if (>= ff 0) 1 0) n-other)))
               (declare (type s32 end-var) (type u32 n-vars need))

@@ -63,3 +63,32 @@
     (gd-isg1-assert (member unfused alts :test #'equal)
                     (format nil "~S alternatives did not relax ffma" (car pair)))
     (format t "host ~(~A~): ~(~A~), relax-ffma 1~%" (car pair) dh)))
+
+;; (c) PS using SV_IsFrontFace does not pad ISG1 with unused TEXCOORD 0..15 entries.
+(let ((m *gd-m*)
+      (f *gd-iface*))
+  (isa.dxil:dxil-init-stage m isa.dxil:+dxil-stage-ps+)
+  (dotimes (i 32)
+    (setf (aref *gd-in-mask* i) 0
+          (aref *gd-out-mask* i) 0))
+  (shade-iface-reset f (gfx-code shade-stage fragment))
+  (shade-iface-input f 0 (gfx-code shade-slot varying) 0 0)
+  (shade-iface-input f 1 (gfx-code shade-slot front-facing) 0 0)
+  (shade-iface-output f 0 (gfx-code shade-slot color) 0)
+  (setf (aref *gd-in-mask* 0) #x0F
+        (aref *gd-in-mask* 1) #x01
+        (aref *gd-out-mask* 0) #x0F)
+  (gd-setup-gfx-sigs-iface isa.dxil:+dxil-stage-ps+)
+  (gd-isg1-assert (= (isa.dxil::dxm-sig-in-n m) 3)
+                  (format nil "expected 3 PS ISG1 elements with SV_IsFrontFace, got ~D"
+                          (isa.dxil::dxm-sig-in-n m)))
+  (gd-isg1-assert (and (= (aref (isa.dxil::dxm-sig-in-sem m) 0) isa.dxil:+dxil-sem-sv-position+)
+                       (= (aref (isa.dxil::dxm-sig-in-sem m) 1) isa.dxil:+dxil-sem-texcoord+)
+                       (= (aref (isa.dxil::dxm-sig-in-idx m) 1) 0)
+                       (= (aref (isa.dxil::dxm-sig-in-sem m) 2) isa.dxil:+dxil-sem-sv-isfrontface+))
+                  "unexpected PS ISG1 layout with SV_IsFrontFace")
+  (format t "ps isg1 frontface: n=~D regs=(~D ~D ~D)~%"
+          (isa.dxil::dxm-sig-in-n m)
+          (aref (isa.dxil::dxm-sig-in-reg m) 0)
+          (aref (isa.dxil::dxm-sig-in-reg m) 1)
+          (aref (isa.dxil::dxm-sig-in-reg m) 2)))

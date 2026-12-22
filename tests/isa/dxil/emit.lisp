@@ -57,3 +57,18 @@
       (dotimes (i (length bytes))
         (write-byte (aref bytes i) f))))
   (format t "dxil_emit: ~D bytes, 5 DXBC parts, LLVM 3.7 bitcode magic ok~%" (length bytes)))
+
+;; Verify branching VS initializes all SV_Position elements in BB0 before the first branch.
+(let ((m (make-dxil-module)))
+  (dxil-init-stage m +dxil-stage-vs+)
+  (dxil-add-sig-out m +dxil-sem-sv-position+ 0 1 4 0 #x0F #x0F)
+  (let ((cond (dxil-const-i1 m 1))
+        (c0 (dxil-const-f32 m 0)))
+    (dxil-emit-br-cond m cond 1 2)
+    (unless (= (dxm-svpos-written m) #x0F)
+      (error "dxil_emit: expected BB0 SV_Position mask #x0F before br_cond, got #x~X"
+             (dxm-svpos-written m)))
+    ;; Overwriting in a branch after BB0 must succeed cleanly.
+    (dotimes (col 4) (dxil-emit-store-output m 0 0 col c0))
+    (dxil-emit-br m 2)
+    (dxil-emit-ret-void m)))
