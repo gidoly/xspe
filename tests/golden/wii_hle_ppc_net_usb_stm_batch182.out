@@ -1,0 +1,6 @@
+net: startup=0 sock=0 hostid=0/00000000 icmp=0 sclose=0 cleanup=0 close=0
+usb: ven=0/00050001/0 hid=0/00050001/0
+stm: fire=1 eh=00020000 armmsg=00400000 irq=1 close=0
+done=B182D00E unk=0 unmap=0
+batch182: done
+[exit 0]
