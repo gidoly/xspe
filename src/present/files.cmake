@@ -28,6 +28,7 @@ set(XSPE_PRESENT_VK
     ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp
     ${XSPE_GRVSPV_PLANS}
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/iface.lisp
     ${CMAKE_CURRENT_LIST_DIR}/hosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/shader.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/state.lisp
@@ -135,6 +136,7 @@ set(XSPE_PRESENT_A8
 set(XSPE_PRESENT_SW
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gputrack.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swpkg.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/iface.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vdhosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/swframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../lib/texfmt/bc.lisp

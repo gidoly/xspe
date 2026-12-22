@@ -267,4 +267,13 @@
     #:present-replay-async-poll #:present-replay-async-pump
     #:present-replay-async-pending #:present-replay-async-stats
     #:present-replay-async-reset
+    ;; declarative presenter interface table & single-/multi-unit dispatch (iface.lisp)
+    #:*present-unit* #:*present-ops* #:*present-op-families* #:*present-no-form*
+    #:*present-refused-count* #:*present-last-refusal*
+    #:defpresent-op #:register-present-op
+    #:present-op-name #:present-op-family #:present-op-args #:present-op-result
+    #:present-op-per-word #:present-op-doc
+    #:present-find-op #:present-family-ops
+    #:present-unit-op-symbol #:present-unit-supports-p #:present-unit-unsupported-reason
+    #:present-units-supporting #:present-refuse #:define-present-dispatch
     #:*present-trace* #:*present-format-verbose*))

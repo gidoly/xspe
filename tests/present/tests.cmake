@@ -1152,6 +1152,9 @@ xspe_eval_test(present_gputrack ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/
     ${present_t}/gputrack.lisp ${PROJECT_SOURCE_DIR}/tests/core/run.lisp)
 xspe_lower_test(gputrack ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp
     ${present_t}/gputrack.lisp)
+# declarative presenter interface table & single-/multi-unit dispatch (#3592 Step 2)
+xspe_eval_test(present_iface ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/present/swpkg.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/iface.lisp ${present_t}/iface.lisp)
 # host-neutral PS1 SX compute rasterizer (sxspr.lisp) over sxgrv + grvi915 + i9raster + euexec (no GPU needed)
 if(EXISTS ${CMAKE_CURRENT_BINARY_DIR}/grvi915pl.lisp)
     xspe_eval_test(present_ps1i9 ${XSPE_CORE} ${XSPE_PSXGPU} ${XSPE_I915_CFL}

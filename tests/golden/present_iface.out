@@ -1,0 +1,61 @@
+ok families
+ok open op count
+ok picture op count
+ok raster op count
+ok total op count
+ok present-open family
+ok present-open args
+ok present-open result
+ok present-open per-word
+ok present-picture-put family
+ok present-picture-put per-word
+ok present-show-image family
+ok present-raster-put16 per-word
+ok present-raster-hash-rgb result
+ok all ops well-formed
+ok sw supports present-open
+ok sw supports macro present-picture-put
+ok sw reason present-open
+ok sw omits present-show-image
+ok sw reason present-show-image
+ok sw omits present-raster-recs-begin
+ok sw reason present-raster-recs-begin
+ok vk supports present-show-image
+ok vk reason present-show-image
+ok units supporting present-open
+ok units supporting present-show-image
+ok units supporting present-raster-recs-begin
+ok single-unit open expands to direct call
+ok single-unit picture-put expands to direct call
+ok single-unit dispatch expands to direct call
+ok single-unit open executes directly
+ok single-unit sw state updated
+ok single-unit macro op executes
+present: unit 0 present-show-image: no form for this
+ok single-unit omitted op refuses
+ok single-unit refusal recorded
+ok multi unit 0 open
+ok multi unit 0 poll
+ok multi unit 0 picture
+ok multi unit 0 raster-open
+ok multi unit 0 hash-rgb
+ok multi unit 0 sw state
+ok multi unit 0 vk untouched
+ok multi unit 1 open
+ok multi unit 1 poll
+ok multi unit 1 picture
+ok multi unit 1 raster-open
+ok multi unit 1 recs-begin
+ok multi unit 1 hash-rgb
+ok multi unit 1 vk state
+ok multi unit 1 sw preserved
+present: unit 0 present-show-image: no form for this
+ok multi unit 0 omitted show-image returns nil
+ok multi unit 0 omitted show-image reason
+present: unit 0 present-raster-recs-begin: no form for this
+ok multi unit 0 omitted recs-begin returns 0
+ok multi unit 0 omitted recs-begin reason
+present: unit 9 present-open: no form for this
+ok multi invalid unit open returns -1
+ok multi invalid unit reason
+[exit 0]

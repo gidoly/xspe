@@ -49,5 +49,14 @@
     #:*sw-fs-writes-depth* #:sw-shade #:+sw-reason-count+ #:sw-refuse
     ;; the platform's screen (vdhosts.lisp)
     #:host-scr-open #:host-scr-begin #:host-scr-put #:host-scr-show #:host-scr-poll #:host-scr-dump #:host-scr-close
+    ;; declarative presenter interface table & single-/multi-unit dispatch (iface.lisp)
+    #:*present-unit* #:*present-ops* #:*present-op-families* #:*present-no-form*
+    #:*present-refused-count* #:*present-last-refusal*
+    #:defpresent-op #:register-present-op
+    #:present-op-name #:present-op-family #:present-op-args #:present-op-result
+    #:present-op-per-word #:present-op-doc
+    #:present-find-op #:present-family-ops
+    #:present-unit-op-symbol #:present-unit-supports-p #:present-unit-unsupported-reason
+    #:present-units-supporting #:present-refuse #:define-present-dispatch
     ;; what the run layer's title reads (vdhosts.lisp)
     #:host-vkp-title #:host-vkp-title-fact #:*present* #:pr-open #:pr-frames))
