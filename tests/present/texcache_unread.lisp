@@ -95,6 +95,11 @@
     ;; while hash mismatch and truncated hashes (> hashed-bytes) still invalidate
     (progs-reset)
     (let ((p (progs-store #x20000 0 1 7 #xABCD #x20000 64 55 0 0)))
+      (check "progs fast-hit immediately after store" (progs-fast-hit-p p) 1)
+      (progs-invalidate-code)
+      (check "progs fast-hit cleared by invalidate-code" (progs-fast-hit-p p) 0)
+      (check "progs check restores fast-hit on matching hash" (progs-check p #xABCD) 1)
+      (check "progs fast-hit after check" (progs-fast-hit-p p) 1)
       (texcache-wrote #x20000 16)
       (dotimes (k 5) (texcache-wrote #x20000 16))
       (check "progs check refreshes serial on full hash match" (progs-check p #xABCD) 1)

@@ -143,6 +143,9 @@ xspe_eval_test(maxwell_tex ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/tic.lisp)
 xspe_eval_test(maxwell_tic_array ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/tic_array.lisp)
 xspe_eval_test(maxwell_tic_bounds ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/tic_bounds.lisp)
 xspe_eval_test(maxwell_ticred ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/ticred.lisp)
+# shader cache invalidation methods (3D 0x369/0x087, compute 0x5A6/0x087) -> progs invalidation,
+# and mx-derive-texture per-unit TIC/TSC memoization (hit, changed word miss, refused unit)
+xspe_eval_test(maxwell_shader_cache ${XSPE_CORE} ${nvgpu_gm20b} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${nvgpu_t}/shader_cache.lisp)
 if(XSPE_REGEN AND XSPE_SCARLETNX_DIR)
     add_test(NAME maxwell_tex_scarletnx
         COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DSRC=${nvgpu_t}/txref.c -DLISP=${nvgpu_t}/tic.lisp

@@ -67,6 +67,16 @@
 (defmethod-mx :compute set-report-semaphore-d (ch v i last)
   (mx-report-semaphore ch (reg-comp ch set-report-semaphore-a) (reg-comp ch set-report-semaphore-b)
                        (reg-comp ch set-report-semaphore-c) v))
+(defmethod-mx :compute invalidate-shader-caches-no-wfi (ch v i last)
+  (declare (ignore ch i last))
+  (when (/= (mxf :compute invalidate-shader-caches-no-wfi instruction v) 0)
+    (mx-invalidate-shader-cache))
+  nil)
+(defmethod-mx :compute invalidate-shader-caches (ch v i last)
+  (declare (ignore ch i last))
+  (when (/= (mxf :compute invalidate-shader-caches instruction v) 0)
+    (mx-invalidate-shader-cache))
+  nil)
 
 (mx-model-case
  (:ga10f

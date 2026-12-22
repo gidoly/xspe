@@ -1,0 +1,39 @@
+ok initial progs-fast-hit-p
+ok 3d-no-wfi instruction=0 keeps fast-hit
+ok 3d-no-wfi instruction=1 clears fast-hit
+ok 3d-no-wfi progs-check rejects rewritten shader
+ok 3d-no-wfi re-stored fast-hit
+ok 3d-wfi instruction=0 keeps fast-hit
+ok 3d-wfi instruction=1 clears fast-hit
+ok 3d-wfi progs-check rejects rewritten shader
+ok 3d-wfi re-stored fast-hit
+ok compute-no-wfi instruction=0 keeps fast-hit
+ok compute-no-wfi instruction=1 clears fast-hit
+ok compute-no-wfi progs-check rejects rewritten shader
+ok compute-no-wfi re-stored fast-hit
+ok compute-wfi instruction=0 keeps fast-hit
+ok compute-wfi instruction=1 clears fast-hit
+ok compute-wfi progs-check rejects rewritten shader
+ok compute-wfi re-stored fast-hit
+ok gmmu-map clears fast-hit
+ok memo first derive ok
+ok memo first derive increments count
+ok memo first derive width
+ok memo hit ok
+ok memo hit skips re-derive
+ok memo hit width
+ok memo mutated word ok
+ok memo mutated word re-derives
+ok memo mutated word width
+maxwell: a texture header of an unknown header version is refused (counted)
+ok memo refused unit returns 0
+ok memo refused unit clears enable
+ok memo after refused returns 1
+ok memo after refused re-derives
+ok memo after refused enable
+ok memo after refused width
+ok memo external enable-clear returns 1
+ok memo external enable-clear re-derives
+ok memo external enable-clear restores enable
+ok memo external enable-clear width
+[exit 0]

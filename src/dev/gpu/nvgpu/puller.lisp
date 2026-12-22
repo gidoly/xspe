@@ -172,7 +172,7 @@
       (maxwell-syncpt-read (ash (- gva #x1000000) -2))
       (pt-read gmmu 32 gva)))
 
-(declaim (notinline mx-wrote mx-before-read mx-flush-targets mx-flush-all-targets mx-vk-const-word))
+(declaim (notinline mx-wrote mx-before-read mx-flush-targets mx-flush-all-targets mx-vk-const-word mx-invalidate-shader-cache))
 (defun mx-wrote (gva bytes)
   "BYTES bytes from GPU address GVA were written by an engine. Here nothing: a consumer of the GPU's writes (the
    presenter's texture cache, src/sys/nx/gpudraw.lisp) defines it again"
@@ -319,7 +319,7 @@
 
 (declaim (notinline mx-engines-reset mx-3d-reset mx-launch-channel-reset mx-macro-channel-reset
                     mx-counts-reset mx-draw-reset mx-report-reset mx-blit-reset mx-launch-reset
-                    mx-i2m-flush-all maxwell-method))
+                    mx-i2m-flush-all mx-tic-cache-reset maxwell-method))
 
 (defun mx-engines-reset (ch)
   (declare (type (unsigned-byte 32) ch) (ignorable ch))
@@ -343,6 +343,7 @@
 (defun mx-blit-reset () nil)
 (defun mx-launch-reset () nil)
 (defun mx-i2m-flush-all () nil)
+(defun mx-tic-cache-reset () nil)
 
 (defun maxwell-method (ch sub class method value last)
   (declare (type (unsigned-byte 32) ch sub class method value) (type (unsigned-byte 8) last)

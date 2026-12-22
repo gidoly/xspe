@@ -176,6 +176,10 @@
   (present:present-invalidate-targets present:*present* gva bytes present:present-tex-views-drop)
   nil)
 
+(defun mx-invalidate-shader-cache ()
+  (present:progs-invalidate-code)
+  nil)
+
 (defun mx-before-read (gva bytes)
   "flush any pending upload invalidation and any dirty render target overlapping [GVA, GVA + BYTES) back to guest memory"
   (declare (type (unsigned-byte 64) gva bytes))

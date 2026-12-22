@@ -117,13 +117,19 @@
 (defpt gmmu :format (gm20b-gmmu-64k gm20b-gmmu-128k) :storage (:arena) :bounds (:cover +gmmu-cover+)
   :fault mx-gmmu-fault :miss mx-gmmu-miss :full gmmu-full :target (:wide 39))
 
-(declaim (type u8 *gmmu-said*))
+(declaim (type u8 *gmmu-said*)
+         (notinline mx-invalidate-shader-cache))
 (defparameter *gmmu-said* 0)
+
+(defun mx-invalidate-shader-cache ()
+  "Shader instruction cache invalidation or GMMU remap. Defined again by the presenter."
+  nil)
 
 (defun gmmu-reset ()
   (pt-reset gmmu)
   (pt-set-layout gmmu 0)
   (setq *gmmu-said* 0)
+  (mx-invalidate-shader-cache)
   nil)
 
 (defun gmmu-set-big-page (bits)
@@ -137,10 +143,13 @@
 
 (defun gmmu-map (gva cpu size kind)
   (declare (type (unsigned-byte 64) gva cpu size) (type (unsigned-byte 32) kind))
-  (pt-map gmmu gva cpu size :attrs ((kind (logand kind #xFF)))))
+  (let ((r (pt-map gmmu gva cpu size :attrs ((kind (logand kind #xFF))))))
+    (mx-invalidate-shader-cache)
+    r))
 
 (defun gmmu-unmap (gva size own cpu)
   (declare (type (unsigned-byte 64) gva size cpu) (type (unsigned-byte 8) own))
+  (mx-invalidate-shader-cache)
   (if (= own 0) (pt-unmap gmmu gva size) (pt-unmap gmmu gva size :only-target cpu))
   nil)
 

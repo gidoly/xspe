@@ -120,7 +120,7 @@
     #:rtcache-find-match #:rtcache-pick-slot #:rtcache-record #:rtcache-attached-p
     #:do-rtcache-overlapping #:rtcache-find-for-cpu #:with-rtcache-slot
     #:+progs-entries+ #:*progs* #:*progs-evicted* #:*progs-verbose*
-    #:progs-reset #:progs-find #:progs-check #:progs-store #:progs-gen #:progs-handle #:progs-mask
+    #:progs-reset #:progs-invalidate-code #:progs-fast-hit-p #:progs-find #:progs-check #:progs-store #:progs-gen #:progs-handle #:progs-mask
     #:progs-extra #:progs-corner #:progs-set-corner #:progs-start #:progs-bytes #:progs-unit #:progs-set-unit
     #:progs-note-refusal #:progs-say
     #:pgc-count #:pgc-hits #:pgc-made #:pgc-failed #:pgc-written #:pgc-evicted #:pgc-why-counts

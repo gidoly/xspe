@@ -205,6 +205,18 @@
 (defmethod-mx :3d (call-mme-macro 512) (ch v i last)
   (mx-mme-collect-param ch v i 0))
 
+(defmethod-mx :3d invalidate-shader-caches-no-wfi (ch v i last)
+  (declare (ignore ch i last))
+  (when (/= (mxf :3d invalidate-shader-caches-no-wfi instruction v) 0)
+    (mx-invalidate-shader-cache))
+  nil)
+
+(defmethod-mx :3d invalidate-shader-caches (ch v i last)
+  (declare (ignore ch i last))
+  (when (/= (mxf :3d invalidate-shader-caches instruction v) 0)
+    (mx-invalidate-shader-cache))
+  nil)
+
 ;; Methods that MAXWELL_B's header leaves as holes, which Eden's Maxwell3D::Regs and ScarletNX's
 ;; maxwell_3d_regs.h ([SCARLETNX]) name: DRAW_TEXTURE's 12 registers (the destination's x, y, width and height
 ;; in 20.12, du and dv in 32.32 with the low word first, the texture and the sampler, the source's x and y in
@@ -287,6 +299,8 @@
   "channel CH's 3D and 2D registers as a channel starts them, and its shadow RAM the same"
   (declare (type (unsigned-byte 32) ch))
   (mx-cb-reset ch)                      ; cbuf.lisp: no constant buffer bound
+  (mx-tic-cache-reset)
+  (mx-invalidate-shader-cache)
   (setf (aref *mx-xfb-reload* ch) 0)
   (dotimes (i 16)
     (setf (reg-3d ch set-viewport-clip-max-z i) +mx-f32-one+

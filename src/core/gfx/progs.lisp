@@ -12,24 +12,34 @@
 ;;;;             formats)
 ;;;;   content   the hash of the guest bytes the translation read (the
 ;;;;             header and the code to its end), and their range
-;;;;   valid     an entry is good while no write over its range came after
-;;;;             it (the texture cache's page buckets, TEXCACHE-RANGE-VALID:
-;;;;             the step 9 answer Q7 (a)) AND its bytes hash as they did.
-;;;;             The hash is checked at each use because a CPU store is not
-;;;;             sent to the buckets yet (as for textures): with it the cache
-;;;;             would keep a program the CPU wrote over. When a bucket was
-;;;;             bumped (e.g. a 16 MiB alias in the 4096-bucket table) and the
-;;;;             hash covers the entry's entire stored span and still matches,
-;;;;             PROGS-CHECK refreshes the entry's serial via TEXCACHE-RANGE-NOW
-;;;;             and returns 1 instead of forcing a retranslation or leaving the
-;;;;             bucket permanently stale; truncated hashes still invalidate on
-;;;;             range-invalid buckets.
+;;;;   valid     an entry takes a generation-gated fast-hit (PROGS-FAST-HIT-P)
+;;;;             without re-hashing guest shader bytes while its entry-gen
+;;;;             matches CODE-GEN (no shader instruction cache invalidation or
+;;;;             GMMU remap since last verification) AND no write over its
+;;;;             range came after it (the texture cache's page buckets,
+;;;;             TEXCACHE-RANGE-VALID: the step 9 answer Q7 (a)).
+;;;;             PROGS-INVALIDATE-CODE advances CODE-GEN on shader instruction
+;;;;             cache invalidations and GMMU remaps so entries re-verify their
+;;;;             bytes on next use. When PROGS-FAST-HIT-P misses (because
+;;;;             CODE-GEN advanced or a page bucket was bumped), the caller
+;;;;             re-hashes and calls PROGS-CHECK: on a matching hash,
+;;;;             PROGS-CHECK updates entry-gen to CODE-GEN and (when a bucket
+;;;;             was bumped, e.g. a 16 MiB alias in the 4096-bucket table, and
+;;;;             the hash covers the entry's entire stored span) refreshes the
+;;;;             entry's serial via TEXCACHE-RANGE-NOW and returns 1 instead of
+;;;;             forcing a retranslation or leaving the bucket permanently
+;;;;             stale; truncated hashes still invalidate on range-invalid
+;;;;             buckets.
 ;;;;   bound     +PROGS-ENTRIES+ entries; when all are used the next in turn
 ;;;;             is taken (round robin), its handle given back to free
 ;;;;             (*PROGS-EVICTED*)
 ;;;;
 ;;;;   (progs-find address prefix stage key) -> the entry's index, or
 ;;;;             +PROGS-ENTRIES+ for none
+;;;;   (progs-fast-hit-p i) -> 1 when entry I's code-gen matches and its range
+;;;;             buckets are still valid (no re-hash needed)
+;;;;   (progs-invalidate-code) -> advance code-gen on shader-cache invalidation
+;;;;             or GMMU remap
 ;;;;   (progs-check i hash) -> 1 when entry I is good for bytes of HASH now
 ;;;;   (progs-store address prefix stage key hash start bytes handle mask extra)
 ;;;;             -> its index (a failed translation is stored too, handle
@@ -64,7 +74,9 @@
   (last (make-array 6 :element-type 'u32 :initial-element 512) :type (simple-array u32 (6)))
   (ht (make-array 1024 :element-type 'u32 :initial-element 512) :type (simple-array u32 (1024)))
   (why-counts (make-array 256 :element-type 'u32 :initial-element 0) :type (simple-array u32 (256)))
-  (gen 1 :type u64))
+  (gen 1 :type u64)
+  (code-gen 1 :type u32)
+  (entry-gen (make-array 512 :element-type 'u32 :initial-element 0) :type (simple-array u32 (512))))
 
 (declaim (type progs *progs*) (type u64 *progs-evicted*) (type u32 *progs-verbose*))
 (defparameter *progs* (make-progs))
@@ -131,13 +143,39 @@
 
 (defun progs-reset ()
   (let ((c *progs*))
-    (dotimes (i (+progs-entries+)) (setf (aref (pgc-handle c) i) 0))
+    (dotimes (i (+progs-entries+))
+      (setf (aref (pgc-handle c) i) 0
+            (aref (pgc-entry-gen c) i) 0))
     (dotimes (b (+progs-ht-cap+)) (setf (aref (pgc-ht c) b) (+progs-entries+)))
     (dotimes (s 6) (setf (aref (pgc-last c) s) (+progs-entries+)))
     (dotimes (w 256) (setf (aref (pgc-why-counts c) w) 0))
     (setf (pgc-count c) 0 (pgc-next c) 0 (pgc-hits c) 0 (pgc-made c) 0 (pgc-failed c) 0 (pgc-written c) 0
-          (pgc-evicted c) 0 (pgc-gen c) (+ (pgc-gen c) 1)))
+          (pgc-evicted c) 0 (pgc-gen c) (+ (pgc-gen c) 1) (pgc-code-gen c) 1))
   nil)
+
+(defun progs-invalidate-code ()
+  "Advance code generation so cached shader entries re-verify their bytes on next lookup."
+  (let* ((c *progs*)
+         (g (wrap 32 (+ (pgc-code-gen c) 1))))
+    (declare (type u32 g))
+    (if (= g 0)
+        (progn
+          (setf (pgc-code-gen c) 1)
+          (dotimes (i (+progs-entries+)) (setf (aref (pgc-entry-gen c) i) 0)))
+        (setf (pgc-code-gen c) g)))
+  nil)
+
+(defun progs-fast-hit-p (i)
+  "1 when cached entry I's shader bytes cannot have changed since last verification:
+   same code-gen (no shader-cache invalidation or GMMU remap) AND texcache-range-valid == 1."
+  (declare (type u32 i))
+  (let ((c *progs*))
+    (if (and (= (aref (pgc-entry-gen c) i) (pgc-code-gen c))
+             (= (texcache-range-valid (aref (pgc-start c) i) (aref (pgc-bytes c) i)
+                                      (aref (pgc-serial c) i))
+                1))
+        (progn (setf (pgc-hits c) (+ (pgc-hits c) 1)) 1)
+        0)))
 
 (defun progs-find (address prefix stage key)
   "the entry of this key -> its index, or +PROGS-ENTRIES+ when there is none"
@@ -179,10 +217,12 @@
        (setf (pgc-written c) (+ (pgc-written c) 1))
        0)
       ((= valid 1)
-       (setf (pgc-hits c) (+ (pgc-hits c) 1))
+       (setf (aref (pgc-entry-gen c) i) (pgc-code-gen c)
+             (pgc-hits c) (+ (pgc-hits c) 1))
        1)
       ((<= bytes hashed-bytes)
        (setf (aref (pgc-serial c) i) (texcache-range-now start bytes)
+             (aref (pgc-entry-gen c) i) (pgc-code-gen c)
              (pgc-hits c) (+ (pgc-hits c) 1))
        1)
       (t
@@ -215,10 +255,11 @@
          (progn (,unshaded-fn 0) 0)
          (let* ((,slot (if (= ,stage (gfx-code shade-stage vertex)) 0 1))
                 (,i (progs-find ,b ,a ,stage ,key))
-                (,hit (not (or (= ,i (+progs-entries+))
-                               (= (progs-check ,i (,hash-fn ,b (ldb (byte 32 0) (progs-extra ,i))
-                                                            ,a (ldb (byte 32 32) (progs-extra ,i))))
-                                  0))))
+                (,hit (and (/= ,i (+progs-entries+))
+                           (or (= (progs-fast-hit-p ,i) 1)
+                               (/= (progs-check ,i (,hash-fn ,b (ldb (byte 32 0) (progs-extra ,i))
+                                                             ,a (ldb (byte 32 32) (progs-extra ,i))))
+                                   0))))
                 (,j (if ,hit ,i ,translate-expr))
                 (,h (progs-handle ,j)))
            (declare (type u32 ,slot ,i ,j) (type u64 ,h))
@@ -250,7 +291,8 @@
     (setf *progs-evicted* (aref (pgc-handle c) i)
           (aref (pgc-address c) i) address (aref (pgc-prefix c) i) prefix (aref (pgc-key c) i) (logxor key stage)
           (aref (pgc-hash c) i) hash (aref (pgc-start c) i) start (aref (pgc-bytes c) i) bytes
-          (aref (pgc-serial c) i) (texcache-range-now start bytes) (aref (pgc-handle c) i) handle (aref (pgc-mask c) i) mask
+          (aref (pgc-serial c) i) (texcache-range-now start bytes) (aref (pgc-entry-gen c) i) (pgc-code-gen c)
+          (aref (pgc-handle c) i) handle (aref (pgc-mask c) i) mask
           (aref (pgc-extra c) i) extra (aref (pgc-corner c) i) 0)
     (when (= found (+progs-entries+))
       (progs-ht-insert c i address prefix (logxor key stage)))

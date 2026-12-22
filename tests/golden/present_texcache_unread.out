@@ -2,6 +2,10 @@ ok unread 1000: now, bumped, skipped
 ok tex fresh before upload
 ok tex 1st write bumped, 10 repeat skipped
 ok tex invalidated after skipped repeat writes
+ok progs fast-hit immediately after store
+ok progs fast-hit cleared by invalidate-code
+ok progs check restores fast-hit on matching hash
+ok progs fast-hit after check
 ok progs check refreshes serial on full hash match
 ok progs range valid after refresh
 ok progs check invalidated by hash mismatch
