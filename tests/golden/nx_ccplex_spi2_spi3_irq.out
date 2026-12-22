@@ -1,0 +1,19 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker
+ok IRQ count (SPI2 RDY + SPI3 UNF + SPI3 RDY)
+ok IRQ 0 was SPI2 (INTID 114)
+ok IRQ 1 was SPI3 UNF (INTID 115)
+ok IRQ 2 was SPI3 RDY (INTID 115)
+ok SPI2 TRANS_STATUS RDY + BLOCK_COUNT=2
+ok SPI2 RX packets drained (floating MISO 0xFF)
+ok SPI2 W1C cleared GICD_ISPENDR3 bit 18 before EOIR
+ok SPI3 FIFO_STATUS ERR|RX_FIFO_UNF latched
+ok SPI3 UNF W1C cleared GICD_ISPENDR3 bit 19 before EOIR
+ok SPI3 TRANS_STATUS RDY + BLOCK_COUNT=1
+ok SPI3 RX packet drained (floating MISO 0xFF)
+ok SPI3 RDY W1C cleared GICD_ISPENDR3 bit 19 before EOIR
+ok SPI2/SPI3 IRQ lines cleared
+ok GICD_ISPENDR3 bits 18/19 cleared
+ok unmapped MMIO count
+nx_ccplex_spi2_spi3_irq: all passed
