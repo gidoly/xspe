@@ -1,0 +1,24 @@
+ok pc returns nil on dx12
+ok stage-cache 0 returns nil
+ok stage-cache 1 returns nil
+ok stage queries default to 0
+ok counters read from dx12gfx
+ok add-untranslated and inc-failed mutate dx12gfx
+ok vp/fp cache accessors
+ok set-vb-count updates dgx-vb-count
+ok tex-image defaults to 0
+ok srgb-by-view defaults to 0
+ok shade-debug defaults to 0
+ok topology matches triangle-list
+ok vertex-format-ok-p returns bool
+ok target-at-for defaults to 0
+ok depth-target-at-p defaults to nil
+ok record-readback defaults to 0
+ok progs-async enqueues slot
+ok progs-async pending count
+ok progs-async poll queued
+ok progs-async take-next matches slot
+ok progs-async ready handle
+ok progs-async poll ready
+ok reset clears replay counters
+[exit 0]
