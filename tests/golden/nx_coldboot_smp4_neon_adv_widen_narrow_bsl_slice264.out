@@ -1,0 +1,18 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke CCPLEX Core 0, and halted
+ok All 4 cores booted EL3 -> EL2h -> EL1h -> EL0t with FP/SIMD enabled
+ok 4-core NEON LD3/ST3 3-element RGB deinterleave + reinterleave
+ok 4-core NEON SMULL/UMULL widening + SHRN/SQXTN/UQXTN narrowing
+ok 4-core NEON CNT/RBIT/REV32/REV16 bit and byte permutes
+ok 4-core NEON BSL/BIT/BIF bitwise vector select
+ok 4-core NEON CMGT/CMEQ (4S) and FMAX/FMIN/FCMEQ (4S float32)
+ok PMC_SCRATCH3/4 completion marker, zero unexpected faults, and no unmapped SoC
+nx_coldboot_smp4_neon_adv_widen_narrow_bsl_slice264: all passed
+[exit 0]
