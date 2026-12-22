@@ -40,7 +40,7 @@
     (lle-write32 1 #x10009008 #x44556677)
     (lle-write32 1 #x10009008 #x8899AABB)
     (lle-write32 1 #x10009008 #xCCDDEEFF)
-    (check-eq 2 (lle-read32 1 #x10009004) 1)
+    (check-eq 2 (lle-read32 1 #x10009004) (ash 1 16))
     (check-eq 3 (ldb (byte 5 5) (lle-read32 1 #x10009000)) 4)
     (check-eq 4 (logand (lle-read32 1 #x10001004) (ash 1 15)) 0)
     (let ((c00 (lle-read32 1 #x1000900C))
