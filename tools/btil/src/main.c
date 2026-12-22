@@ -24,6 +24,11 @@
  *                                    FILE (single/double quotes kept, @FILE
  *                                    may nest up to 8 levels)
  *
+ * Interleaved with FILE... (positional, in load order; also allowed inside @FILE):
+ *   --package-alias FROM=TO        alias package FROM to TO (case-insensitive, uppercased) for subsequent files
+ *   --package-alias FROM=          clear the alias for FROM for subsequent files
+ *   --package-alias-clear          clear all active package aliases for subsequent files
+ *
  * Options of every mode, before it or after it (take_options; ctil reads no environment variable):
  *   --workers N        the most worker processes of a WORKER-MAP (1, the default: none)
  *   --set NAME=VALUE   a setting the Lisp reads with (%SETTING "NAME"); part of a kept run's key
@@ -68,6 +73,7 @@ static void usage(void)
 	      "       ctil --cbc|--cbc-native -o OUT.cbc [--cache DIR [--cache-max MIB] [--cache-verify]] [-P PRELUDE]\n"
 	      "                              [-R RESOLUTES] [--prefix NAME] FILE...\n"
 	      "       @FILE reads whitespace-separated arguments from FILE (quotes kept)\n"
+	      "  interleaved with FILE...: --package-alias FROM=TO, --package-alias FROM=, --package-alias-clear\n"
 	      "  options of every mode: --workers N, --set NAME=VALUE, --time, --gc-stats, --gc-stress N,\n"
 	      "                         --independent serial|workers|lanes|gpu|all, --indep-debug, --plan-debug,\n"
 	      "                         --recognise, --multi-target, --gpu-plan, --gpu-cal FILE, --profile FILE [--profile-us N]\n",
@@ -303,6 +309,184 @@ static void load_started_with(const char *path)
 	load_file(path);
 }
 
+enum load_step_kind {
+	STEP_FILE,
+	STEP_ALIAS_SET,
+	STEP_ALIAS_CLEAR_ONE,
+	STEP_ALIAS_CLEAR_ALL
+};
+
+struct load_step {
+	enum load_step_kind kind;
+	const char *path;
+	char *from;
+	char *to;
+};
+
+struct load_plan {
+	struct load_step *steps;
+	int nsteps;
+	char **files;
+	int nfiles;
+	char *alias_key;
+};
+
+static char *dup_upper_n(const char *s, size_t n)
+{
+	size_t i;
+	char *r = malloc(n + 1);
+	if (!r) {
+		fputs("ctil: out of memory parsing --package-alias\n", stderr);
+		exit(1);
+	}
+	for (i = 0; i < n; i++)
+		r[i] = (char)toupper((unsigned char)s[i]);
+	r[n] = '\0';
+	return r;
+}
+
+static void key_buf_append(char **buf, size_t *len, size_t *cap, const char *s)
+{
+	size_t sl = strlen(s);
+	if (*len + sl + 1 > *cap) {
+		size_t ncap = *cap ? *cap * 2 : 128;
+		char *nb;
+		while (ncap < *len + sl + 1)
+			ncap *= 2;
+		nb = realloc(*buf, ncap);
+		if (!nb) {
+			fputs("ctil: out of memory building alias key\n", stderr);
+			exit(1);
+		}
+		*buf = nb;
+		*cap = ncap;
+	}
+	memcpy(*buf + *len, s, sl + 1);
+	*len += sl;
+}
+
+static struct load_plan parse_load_plan(int nargv, char **args)
+{
+	struct load_plan plan = { NULL, 0, NULL, 0, NULL };
+	size_t klen = 0, kcap = 0;
+	int k;
+	if (nargv > 0) {
+		plan.steps = calloc((size_t)nargv, sizeof *plan.steps);
+		plan.files = calloc((size_t)nargv, sizeof *plan.files);
+		if (!plan.steps || !plan.files) {
+			fputs("ctil: out of memory for load plan\n", stderr);
+			exit(1);
+		}
+	}
+	for (k = 0; k < nargv; k++) {
+		if (!strcmp(args[k], "--package-alias-clear")) {
+			char line[64];
+			plan.steps[plan.nsteps++].kind = STEP_ALIAS_CLEAR_ALL;
+			snprintf(line, sizeof line, "--package-alias-clear\t%d\n", plan.nfiles);
+			key_buf_append(&plan.alias_key, &klen, &kcap, line);
+		} else if (!strcmp(args[k], "--package-alias")) {
+			const char *v, *eq;
+			char *from, *to, *line;
+			if (k + 1 >= nargv) {
+				fputs("ctil: --package-alias requires FROM=TO (or FROM= to clear)\n", stderr);
+				exit(2);
+			}
+			v = args[++k];
+			eq = strchr(v, '=');
+			if (!eq || eq == v || strchr(eq + 1, '=') != NULL) {
+				fprintf(stderr, "ctil: --package-alias %s is not FROM=TO (or FROM= to clear)\n", v);
+				exit(2);
+			}
+			from = dup_upper_n(v, (size_t)(eq - v));
+			to = dup_upper_n(eq + 1, strlen(eq + 1));
+			line = malloc(strlen(from) + strlen(to) + 48);
+			if (!line) {
+				fputs("ctil: out of memory building alias key\n", stderr);
+				exit(1);
+			}
+			if (to[0] == '\0') {
+				free(to);
+				plan.steps[plan.nsteps].kind = STEP_ALIAS_CLEAR_ONE;
+				plan.steps[plan.nsteps].from = from;
+				plan.nsteps++;
+				sprintf(line, "--package-alias\t%d\t%s=\n", plan.nfiles, from);
+			} else {
+				plan.steps[plan.nsteps].kind = STEP_ALIAS_SET;
+				plan.steps[plan.nsteps].from = from;
+				plan.steps[plan.nsteps].to = to;
+				plan.nsteps++;
+				sprintf(line, "--package-alias\t%d\t%s=%s\n", plan.nfiles, from, to);
+			}
+			key_buf_append(&plan.alias_key, &klen, &kcap, line);
+			free(line);
+		} else {
+			plan.steps[plan.nsteps].kind = STEP_FILE;
+			plan.steps[plan.nsteps].path = args[k];
+			plan.nsteps++;
+			plan.files[plan.nfiles++] = args[k];
+		}
+	}
+	return plan;
+}
+
+static void exec_load_plan(const struct load_plan *plan)
+{
+	int k;
+	for (k = 0; k < plan->nsteps; k++) {
+		const struct load_step *st = &plan->steps[k];
+		switch (st->kind) {
+		case STEP_FILE:
+			load_started_with(st->path);
+			break;
+		case STEP_ALIAS_SET:
+			pkg_alias_set(st->from, st->to);
+			ctil_note_input("pkg-alias", st->from, strlen(st->from), st->to, strlen(st->to));
+			break;
+		case STEP_ALIAS_CLEAR_ONE:
+			pkg_alias_unset(st->from);
+			ctil_note_input("pkg-alias", st->from, strlen(st->from), "", 0);
+			break;
+		case STEP_ALIAS_CLEAR_ALL:
+			pkg_alias_clear();
+			ctil_note_input("pkg-alias-clear", "", 0, "", 0);
+			break;
+		}
+	}
+}
+
+static void free_load_plan(struct load_plan *plan)
+{
+	int k;
+	for (k = 0; k < plan->nsteps; k++) {
+		free(plan->steps[k].from);
+		free(plan->steps[k].to);
+	}
+	free(plan->steps);
+	free(plan->files);
+	free(plan->alias_key);
+	plan->steps = NULL;
+	plan->files = NULL;
+	plan->alias_key = NULL;
+	plan->nsteps = plan->nfiles = 0;
+}
+
+static void append_keyed(const char *extra)
+{
+	size_t cur, add;
+	char *nb;
+	if (!extra || !*extra)
+		return;
+	cur = ctil_opt.keyed ? strlen(ctil_opt.keyed) : 0;
+	add = strlen(extra);
+	nb = realloc(ctil_opt.keyed, cur + add + 1);
+	if (!nb) {
+		fputs("ctil: no memory for the options\n", stderr);
+		exit(1);
+	}
+	memcpy(nb + cur, extra, add + 1);
+	ctil_opt.keyed = nb;
+}
+
 struct ctil_opts ctil_opt = {.workers = 1};
 int ctil_cache_verify;
 
@@ -474,20 +658,33 @@ static int run(int argc, char **argv)
 		return ctil_gpu_calibrate(argv[2]);
 	}
 	if (!strcmp(argv[1], "--read")) {
+		struct load_plan plan = parse_load_plan(argc - 2, argv + 2);
+		int k;
 		SYM_VALUE(intern("*PACKAGE*")) = pkg_user->obj;
-		for (i = 2; i < argc; i++) {
-			L forms = read_file(argv[i]);
-			for (; CONSP(forms); forms = CDR(forms)) {
-				prin1(stdout, CAR(forms));
-				putchar('\n');
+		for (k = 0; k < plan.nsteps; k++) {
+			const struct load_step *st = &plan.steps[k];
+			if (st->kind == STEP_ALIAS_SET)
+				pkg_alias_set(st->from, st->to);
+			else if (st->kind == STEP_ALIAS_CLEAR_ONE)
+				pkg_alias_unset(st->from);
+			else if (st->kind == STEP_ALIAS_CLEAR_ALL)
+				pkg_alias_clear();
+			else {
+				L forms = read_file(st->path);
+				for (; CONSP(forms); forms = CDR(forms)) {
+					prin1(stdout, CAR(forms));
+					putchar('\n');
+				}
 			}
 		}
+		free_load_plan(&plan);
 		return 0;
 	}
 	if (!strcmp(argv[1], "--eval") || !strcmp(argv[1], "--check")) {
 		int do_check = !strcmp(argv[1], "--check");
 		const char *prelude = ctil_lisp_paths[0], *cache = NULL;
 		long cache_max = 0;
+		struct load_plan plan;
 		i = 2;
 		for (;;) {
 			if (i + 1 < argc && !strcmp(argv[i], "--cache")) {
@@ -505,10 +702,15 @@ static int run(int argc, char **argv)
 			} else
 				break;
 		}
+		plan = parse_load_plan(argc - i, argv + i);
+		append_keyed(plan.alias_key);
 		verify_needs(cache);
 		if (!worker_is_child() && !ctil_opt.profile &&
-		    run_taken(cache, cache_max, do_check ? "check" : "eval", NULL, "", "", prelude, argc - i, argv + i))
+		    run_taken(cache, cache_max, do_check ? "check" : "eval", NULL, "", "", prelude, plan.nfiles,
+			      plan.files)) {
+			free_load_plan(&plan);
 			return 0;
+		}
 		eval_init();
 		builtins_init();
 		digest_init();
@@ -521,8 +723,8 @@ static int run(int argc, char **argv)
 		load_started_with(prelude);
 		load_started_with(ctil_lisp_paths[1]);
 		SYM_VALUE(intern("*PACKAGE*")) = pkg_user->obj;
-		for (; i < argc; i++)
-			load_started_with(argv[i]);
+		exec_load_plan(&plan);
+		free_load_plan(&plan);
 		fflush(stdout);
 		if (do_check) {
 			uint64_t t0 = ctil_time_on ? ctil_now_us() : 0;
@@ -541,6 +743,7 @@ static int run(int argc, char **argv)
 	if (!strcmp(argv[1], "--emit") && argc >= 3) {
 		const char *prelude = ctil_lisp_paths[0], *res = NULL, *outp = argv[2], *cache = NULL, *engine = NULL;
 		long cache_max = 0;
+		struct load_plan plan;
 		FILE *out;
 		i = 3;
 		for (;;) {
@@ -580,6 +783,8 @@ static int run(int argc, char **argv)
 			fprintf(stderr, "ctil: --emit-parts %ld cannot be used with --engine %s\n", ctil_opt.emit_parts, engine);
 			return 2;
 		}
+		plan = parse_load_plan(argc - i, argv + i);
+		append_keyed(plan.alias_key);
 		{
 			/* the engine lowered is part of the run's key: the same files give another C for another */
 			char mode[96];
@@ -589,8 +794,10 @@ static int run(int argc, char **argv)
 			 * such a run takes nothing from the cache and keeps nothing there. --gpu-cal's are its file's, one
 			 * of the key's files (run_taken) */
 			if (!worker_is_child() && !ctil_opt.profile && (!ctil_opt.gpu_plan || ctil_opt.gpu_cal) &&
-			    run_taken(cache, cache_max, mode, outp, res, ctil_prefix, prelude, argc - i, argv + i))
+			    run_taken(cache, cache_max, mode, outp, res, ctil_prefix, prelude, plan.nfiles, plan.files)) {
+				free_load_plan(&plan);
 				return 0;
+			}
 		}
 		eval_init();
 		builtins_init();
@@ -604,8 +811,8 @@ static int run(int argc, char **argv)
 		load_started_with(prelude);
 		load_started_with(ctil_lisp_paths[1]);
 		SYM_VALUE(intern("*PACKAGE*")) = pkg_user->obj;
-		for (; i < argc; i++)
-			load_started_with(argv[i]);
+		exec_load_plan(&plan);
+		free_load_plan(&plan);
 		fflush(stdout);
 		out = fopen(worker_is_child() ? "nul" : outp, "w");
 		if (!out) {
@@ -636,6 +843,7 @@ static int run(int argc, char **argv)
 		int native_mode = !strcmp(argv[1], "--cbc-native");
 		const char *prelude = ctil_lisp_paths[0], *res = "", *outp = NULL, *cache = NULL;
 		long cache_max = 0;
+		struct load_plan plan;
 		FILE *out;
 		i = 2;
 		for (;;) {
@@ -673,11 +881,15 @@ static int run(int argc, char **argv)
 			outp = argv[i++];
 		if (!outp || i >= argc)
 			usage();
+		plan = parse_load_plan(argc - i, argv + i);
+		append_keyed(plan.alias_key);
 		verify_needs(cache);
 		if (!worker_is_child() && !ctil_opt.profile &&
 		    run_taken(cache, cache_max, native_mode ? "cbc-native" : "cbc", outp, res, ctil_prefix, prelude,
-			      argc - i, argv + i))
+			      plan.nfiles, plan.files)) {
+			free_load_plan(&plan);
 			return 0;
+		}
 		eval_init();
 		builtins_init();
 		digest_init();
@@ -688,8 +900,8 @@ static int run(int argc, char **argv)
 		load_started_with(prelude);
 		load_started_with(ctil_lisp_paths[1]);
 		SYM_VALUE(intern("*PACKAGE*")) = pkg_user->obj;
-		for (; i < argc; i++)
-			load_started_with(argv[i]);
+		exec_load_plan(&plan);
+		free_load_plan(&plan);
 		fflush(stdout);
 		out = fopen(worker_is_child() ? "nul" : outp, "wb");
 		if (!out) {

@@ -1979,8 +1979,8 @@ DEF(p_package_use_list)
  * list of (package-designator symbol-name...) */
 DEF(p_defpackage)
 {
-	const char *n = STRP(A0) ? STR_P(A0) : str_arg(A0, form);
-	pkg *p = pkg_find(n);
+	const char *n = pkg_alias_resolve(STRP(A0) ? STR_P(A0) : str_arg(A0, form));
+	pkg *p = pkg_find_raw(n);
 	L l, rest = CDR(CDR(CDR(args)));
 	L exports = car(rest), shadows = car(cdr(rest)), imports = car(cdr(cdr(rest)));
 	if (!p)

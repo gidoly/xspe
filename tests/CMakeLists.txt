@@ -153,6 +153,11 @@ endif()
 # ctil @response-file expansion (tools/btil/src/main.c): quoting, nested @files, >32KB Windows cmdlines with workers, and errors
 add_test(NAME ctil_rspfile COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF -DCTIL_OPTS=@${xspe_ctil_optdir}/ctil_rspfile.rsp
     "-DCORE=${XSPE_CORE}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/rspfile -P ${xspe_tests}/eval/rspfile.cmake)
+# ctil scoped package aliasing (--package-alias / --package-alias-clear, #3592): --eval, --emit, @rsp, --cache, errors
+add_test(NAME ctil_pkg_alias COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+    -DCTIL_OPTS=@${xspe_ctil_optdir}/ctil_pkg_alias.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+    -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute "-DCORE=${XSPE_CORE}"
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/pkg_alias -P ${xspe_tests}/eval/pkg_alias.cmake)
 file(GLOB eval_rejects RELATIVE ${xspe_tests}/eval ${xspe_tests}/eval/err_*.lisp)
 foreach(f ${eval_rejects})
     get_filename_component(t ${f} NAME_WE)

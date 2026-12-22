@@ -431,7 +431,12 @@ struct pkg {
 
 extern pkg *pkg_cl, *pkg_user, *pkg_kw;
 pkg *pkg_make(const char *name);
-pkg *pkg_find(const char *name);       /* by name or nickname */
+pkg *pkg_find_raw(const char *name);   /* by name or nickname, without alias substitution */
+pkg *pkg_find(const char *name);       /* by name or nickname, through active package aliases */
+const char *pkg_alias_resolve(const char *name); /* active alias target for NAME, or NAME */
+void pkg_alias_set(const char *from, const char *to);
+void pkg_alias_unset(const char *from);
+void pkg_alias_clear(void);
 pkg *pkg_designator(L x, L form);      /* package, string or symbol */
 pkg *cur_pkg(void);                    /* the value of *PACKAGE* */
 /* status: 0 none, 1 internal, 2 external, 3 inherited */

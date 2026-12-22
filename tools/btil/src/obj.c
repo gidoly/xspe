@@ -4,6 +4,7 @@
 #include "lisp.h"
 #include "value.h"
 
+#include <ctype.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1183,6 +1184,91 @@ pkg *pkg_cl, *pkg_user, *pkg_kw;
 static pkg *packages;
 static int cl_sealed;
 
+struct pkg_alias {
+	char *from;
+	char *to;
+};
+static struct pkg_alias *pkg_aliases;
+static int pkg_alias_n, pkg_alias_cap;
+
+static char *dup_upper(const char *s)
+{
+	size_t i, n = strlen(s);
+	char *r = malloc(n + 1);
+	if (!r) {
+		fputs("ctil: out of memory in package alias\n", stderr);
+		exit(1);
+	}
+	for (i = 0; i < n; i++)
+		r[i] = (char)toupper((unsigned char)s[i]);
+	r[n] = '\0';
+	return r;
+}
+
+const char *pkg_alias_resolve(const char *name)
+{
+	int i;
+	if (!pkg_alias_n)
+		return name;
+	for (i = 0; i < pkg_alias_n; i++)
+		if (!strcmp(pkg_aliases[i].from, name))
+			return pkg_aliases[i].to;
+	return name;
+}
+
+void pkg_alias_set(const char *from, const char *to)
+{
+	char *uf = dup_upper(from);
+	char *ut = dup_upper(to);
+	int i;
+	for (i = 0; i < pkg_alias_n; i++) {
+		if (!strcmp(pkg_aliases[i].from, uf)) {
+			free(uf);
+			free(pkg_aliases[i].to);
+			pkg_aliases[i].to = ut;
+			return;
+		}
+	}
+	if (pkg_alias_n == pkg_alias_cap) {
+		int cap = pkg_alias_cap ? pkg_alias_cap * 2 : 8;
+		struct pkg_alias *nv = realloc(pkg_aliases, (size_t)cap * sizeof *nv);
+		if (!nv) {
+			fputs("ctil: out of memory in package alias\n", stderr);
+			exit(1);
+		}
+		pkg_aliases = nv;
+		pkg_alias_cap = cap;
+	}
+	pkg_aliases[pkg_alias_n].from = uf;
+	pkg_aliases[pkg_alias_n].to = ut;
+	pkg_alias_n++;
+}
+
+void pkg_alias_unset(const char *from)
+{
+	char *uf = dup_upper(from);
+	int i;
+	for (i = 0; i < pkg_alias_n; i++) {
+		if (!strcmp(pkg_aliases[i].from, uf)) {
+			free(pkg_aliases[i].from);
+			free(pkg_aliases[i].to);
+			pkg_aliases[i] = pkg_aliases[--pkg_alias_n];
+			break;
+		}
+	}
+	free(uf);
+}
+
+void pkg_alias_clear(void)
+{
+	int i;
+	for (i = 0; i < pkg_alias_n; i++) {
+		free(pkg_aliases[i].from);
+		free(pkg_aliases[i].to);
+	}
+	pkg_alias_n = 0;
+}
+
 pkg *pkg_make(const char *name)
 {
 	pkg *p = calloc(1, sizeof *p);
@@ -1196,7 +1282,7 @@ pkg *pkg_make(const char *name)
 	return p;
 }
 
-pkg *pkg_find(const char *name)
+pkg *pkg_find_raw(const char *name)
 {
 	pkg *p;
 	nview v = NV_NONE;
@@ -1210,6 +1296,11 @@ pkg *pkg_find(const char *name)
 				return p;
 	}
 	return NULL;
+}
+
+pkg *pkg_find(const char *name)
+{
+	return pkg_find_raw(pkg_alias_resolve(name));
 }
 
 /* the symbol of P named V: a name the pool does not have names no symbol */
