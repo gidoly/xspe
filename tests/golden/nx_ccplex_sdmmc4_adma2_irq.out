@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL1 init marker
+ok completion marker
+ok SDMMC4 ADMA2 IRQ count
+ok IRQ was SDMMC4 SPI 31 (INTID 63)
+ok INT_STATUS saw CMD_COMPLETE|XFER_COMPLETE|DMA_INT
+ok ADMA2 desc 0 transferred block 0 to buf0
+ok ADMA2 link desc 1 + desc 2 transferred block 1 to buf1
+ok ADMA_SYS_ADDR_LO advanced across link to tbl1
+ok BLOCK_COUNT decremented to 0
+ok SDMMC4 IRQ line cleared
+ok SDMMC4 INT_STATUS cleared
+ok GICD_ISPENDR1 bit 31 cleared
+ok unmapped MMIO count
+nx_ccplex_sdmmc4_adma2_irq: all passed
