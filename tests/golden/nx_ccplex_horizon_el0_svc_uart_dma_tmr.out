@@ -1,0 +1,13 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok SVC counts and EC (svc-uart=1, svc-dma=1, svc-tmr=1, EC=#x15, ret=0,0,0)
+ok UART-A loopback word 'HOS!' (0x21534F48)
+ok APB-DMA ch0 64-byte TX/RX matched PMC_SCRATCH0 and W1C cleared ISE_EOC
+ok TMR1 one-shot fired GICv2 SPI 0 (INTID 32) and cleared PCR bit 30
+ok TPIDRRO_EL0 preserved in EL0
+ok zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_el0_svc_uart_dma_tmr: all passed
+[exit 0]
