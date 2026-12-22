@@ -88,7 +88,7 @@
              (udec (nvn-cb-free cb +nvn-mem-event-cmd+)) " bytes free"))
       (let ((cur (nr64 (+ cb +cb-cmd-gpu-cur+))))
         (declare (type (unsigned-byte 64) cur))
-        (mx-write32 cur w)
+        (mx-write32-raw cur w)
         (nw64 (+ cb +cb-cmd-gpu-cur+) (+ cur 4))
         (nw32 (+ cb +cb-seg-words+) (+ (nr32 (+ cb +cb-seg-words+)) 1))
         (setq *nvn-words-written* (+ *nvn-words-written* 1))))

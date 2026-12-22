@@ -4889,8 +4889,47 @@ uint32_t CTIL_N(host_vkp_image_blit)(uint32_t src, uint32_t dst, uint32_t width,
 	b.srcOffsets[1].y = (int32_t)height;
 	b.srcOffsets[1].z = 1;
 	b.dstOffsets[1] = b.srcOffsets[1];
+	flush_img_barriers(P.cb[P.slot]);
 	vkCmdBlitImage(P.cb[P.slot], s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, d->image,
 		VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_NEAREST);
+	return 1;
+}
+
+/* record a GPU-to-GPU copy of WIDTH x HEIGHT texels of level 0, layer 0 of SRC onto DST (matching aspect class);
+   SRC is moved to transfer source and DST to transfer destination, then SRC's previous layout is restored and
+   DST is moved to shader-read layout -> 1 if recorded, 0 otherwise */
+uint32_t CTIL_N(host_vkp_image_copy)(uint32_t src, uint32_t dst, uint32_t width, uint32_t height)
+{
+	struct target *s, *d;
+	VkImageCopy c;
+	VkImageLayout was;
+	VkImageAspectFlags asp;
+	if (!P.open || src == 0 || src > P.nimg || !P.img[src - 1].image || dst == 0 || dst > P.nimg ||
+	    !P.img[dst - 1].image || src == dst || width == 0 || height == 0)
+		return 0;
+	s = &P.img[src - 1];
+	d = &P.img[dst - 1];
+	if (s->depth != d->depth || width > s->width || height > s->height || width > d->width || height > d->height)
+		return 0;
+	asp = aspects(s->format);
+	was = s->layout;
+	CTIL_N(host_vkp_image_use)(src, 2);
+	CTIL_N(host_vkp_image_use)(dst, 3);
+	memset(&c, 0, sizeof c);
+	c.srcSubresource.aspectMask = asp;
+	c.srcSubresource.layerCount = 1;
+	c.dstSubresource = c.srcSubresource;
+	c.extent.width = width;
+	c.extent.height = height;
+	c.extent.depth = 1;
+	flush_img_barriers(P.cb[P.slot]);
+	vkCmdCopyImage(P.cb[P.slot], s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, d->image,
+		VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+	if (was != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL && was != VK_IMAGE_LAYOUT_UNDEFINED) {
+		barrier(P.cb[P.slot], s->image, s->format, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, was);
+		s->layout = was;
+	}
+	CTIL_N(host_vkp_image_use)(dst, 1);
 	return 1;
 }
 

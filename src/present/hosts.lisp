@@ -327,6 +327,11 @@
   (present-ref-trace "image-blit" src dst width height)
   1)
 
+;; GPU-to-GPU copy of WIDTH x HEIGHT texels of level 0, layer 0 of SRC onto DST -> 1 if recorded, 0 otherwise
+(defhost host-vkp-image-copy ((src u32) (dst u32) (width u32) (height u32)) u32
+  (present-ref-trace "image-copy" src dst width height)
+  1)
+
 ;; copy level 0 of IMAGE (WIDTH x HEIGHT texels of TEXEL-BYTES; a depth
 ;; image's depth aspect) to the write-back buffer at OFFSET -> 0, -1 if it
 ;; does not fit

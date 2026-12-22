@@ -37,6 +37,7 @@
 (defun mx-comp-gmmu-read32 (ea)
   "read 32-bit little-endian word from 40-bit GMMU address EA"
   (declare (type (unsigned-byte 64) ea))
+  (when (/= (present:rtcache-dirty-p) 0) (mx-before-read ea 4))
   (if (= (logand ea 3) 0)
       (mx-read32 ea)
       (logior (mx-read8 ea) (ash (mx-read8 (+ ea 1)) 8)
@@ -57,6 +58,7 @@
 (defun mx-comp-gmmu-load-sub (ea size)
   "load subword (0 u8, 1 s8, 2 u16, 3 s16) from 40-bit GMMU address EA"
   (declare (type (unsigned-byte 64) ea) (type (unsigned-byte 32) size))
+  (when (/= (present:rtcache-dirty-p) 0) (mx-before-read ea (if (< size 2) 1 2)))
   (case size
     (0 (mx-read8 ea))
     (1 (wrap 32 (sext 8 (mx-read8 ea))))
@@ -484,7 +486,7 @@
              (defun mx-comp-launch (p ch)
                "Execute a Switch 2 GA10F SM86 compute dispatch (*MX-LAUNCH-*) on channel CH against 40-bit GMMU memory."
                ;; UNVERIFIED: Switch 2 GA10F SM86 compute dispatch runner untested on retail hardware.
-               (declare (type present:present p) (type (unsigned-byte 32) ch) (ignore ch))
+               (declare (type present:present p) (type (unsigned-byte 32) ch) (ignore p ch))
                (let* ((gx (aref *mx-launch-grid* 0)) (gy (aref *mx-launch-grid* 1)) (gz (aref *mx-launch-grid* 2))
                       (tx (aref *mx-launch-block* 0)) (ty (aref *mx-launch-block* 1)) (tz (aref *mx-launch-block* 2))
                       (n-thr (* tx ty tz))
@@ -492,7 +494,7 @@
                  (declare (type (unsigned-byte 32) gx gy gz tx ty tz n-thr) (type (unsigned-byte 64) code))
                  (when (or (= gx 0) (= gy 0) (= gz 0) (= n-thr 0) (> n-thr +mx-comp-max-threads+) (= code 0))
                    (return-from mx-comp-launch nil))
-                 (when (= (present:pr-open p) 1) (mx-flush-all-targets))
+                 (mx-i2m-flush-all)
                  (dotimes (b 8)
                    (when (logbitp b *mx-launch-cb-on*)
                      (let* ((addr (aref *mx-launch-cb-addr* b))
@@ -500,6 +502,7 @@
                             (nw (ash sz -2))
                             (base (* b ,(s "+CB-WORDS+"))))
                        (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) sz nw base))
+                       (when (/= (present:rtcache-dirty-p) 0) (mx-before-read addr sz))
                        (dotimes (k nw)
                          (setf (aref ,(s "*SM86-CB*") (+ base k)) (mx-read32 (wrap 64 (+ addr (* 4 k)))))))))
                  (let* ((st *mx-sm86-comp*)

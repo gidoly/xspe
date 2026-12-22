@@ -183,6 +183,61 @@
                 (symbol-value bytes-sym) saved-bytes
                 (symbol-value ups-sym) saved-ups))))
 
+    ;; 8. present-refresh-crop (GPU-to-GPU copy, zero waits), sRGB/UNORM + mip RT lookup, and SSBO window cbuf cache
+    (let ((copies nil) (reads 0) (waits 0)
+          (orig-copy (symbol-function 'host-vkp-image-copy))
+          (orig-read (symbol-function 'host-vkp-read-image))
+          (orig-wait (symbol-function 'host-vkp-wait)))
+      (unwind-protect
+           (progn
+             (setf (symbol-function 'host-vkp-image-copy)
+                   (lambda (src dst w h) (push (list src dst w h) copies) 1)
+                   (symbol-function 'host-vkp-read-image)
+                   (lambda (img w h off tb) (declare (ignore img w h off tb)) (incf reads) 0)
+                   (symbol-function 'host-vkp-wait)
+                   (lambda () (incf waits) nil))
+             (check "refresh-crop returns crop image" (present-refresh-crop p 7 12 640 360 4) 12)
+             (check "refresh-crop uses GPU image-copy" copies '((7 12 640 360)))
+             (check "refresh-crop zero CPU readbacks" reads 0)
+             (check "refresh-crop zero GPU waits" waits 0))
+        (setf (symbol-function 'host-vkp-image-copy) orig-copy
+              (symbol-function 'host-vkp-read-image) orig-read
+              (symbol-function 'host-vkp-wait) orig-wait)))
+    (let ((srgb-fmt (vk-value VK_FORMAT_R8G8B8A8_SRGB))
+          (unorm-fmt (vk-value VK_FORMAT_R8G8B8A8_UNORM))
+          (orig-sfmt (symbol-function 'present-surface-vk-format)))
+      (unwind-protect
+           (progn
+             (setf (symbol-function 'present-surface-vk-format)
+                   (lambda (code) (cond ((= code 1) srgb-fmt) ((= code 2) unorm-fmt) (t 0)))
+                   (pr-target-count p) 2
+                   (aref (pr-target-address p) 0) #x100000 (aref (pr-target-image p) 0) 21
+                   (aref (pr-target-width p) 0) 1280 (aref (pr-target-height p) 0) 720
+                   (aref (pr-target-layers p) 0) 1 (aref (pr-target-format p) 0) 1
+                   (aref (pr-target-address p) 1) #x200000 (aref (pr-target-image p) 1) 22
+                   (aref (pr-target-width p) 1) 1280 (aref (pr-target-height p) 1) 720
+                   (aref (pr-target-layers p) 1) 1 (aref (pr-target-format p) 1) 2)
+             (multiple-value-bind (hit img)
+                 (present-tex-rt-lookup p g #x100000 (gfx-code texture-kind d2) 1280 720 1 1 1 unorm-fmt 4 0 0)
+               (check "sRGB RT hit by UNORM sample" (list hit img) '(1 21)))
+             (multiple-value-bind (hit img)
+                 (present-tex-rt-lookup p g #x100000 (gfx-code texture-kind d2) 1280 720 1 1 4 unorm-fmt 4 0 0)
+               (check "sRGB RT hit with eff-levels=4" (list hit img) '(1 21)))
+             (multiple-value-bind (hit img)
+                 (present-tex-rt-lookup p g #x200000 (gfx-code texture-kind d2) 1280 720 1 1 2 srgb-fmt 4 0 0)
+               (check "UNORM RT hit by sRGB sample" (list hit img) '(1 22))))
+        (setf (symbol-function 'present-surface-vk-format) orig-sfmt)))
+    (present-cbuf-invalidate)
+    (present-win-reset)
+    (present-win-add #x300000 256)
+    (setf (pr-upload p) 0 (pcb-hits *present-cbufcache*) 0 (pcb-misses *present-cbufcache*) 0)
+    (multiple-value-bind (ok1 at1) (present-stage-cbufs p g #x1000000 #x10000 0 0 0 0 1)
+      (check "stage-cbufs win-used miss succeeds" ok1 1)
+      (multiple-value-bind (ok2 at2) (present-stage-cbufs p g #x1000000 #x10000 0 0 0 0 1)
+        (check "stage-cbufs win-used second call hits cache" (list ok2 (= at1 at2) (pcb-hits *present-cbufcache*)) '(1 t 1)))
+      (present-cbuf-invalidate-range #x300080 16)
+      (check "cbuf-invalidate-range clears cached SSBO window" (pcb-valid *present-cbufcache*) 0))
+
     (format t "bufcache_draw tests passed~%")))
 
 (bufcache-draw-main)
