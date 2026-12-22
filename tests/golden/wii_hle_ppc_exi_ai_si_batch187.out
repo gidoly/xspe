@@ -1,0 +1,9 @@
+exi-a: id=00000004 read=AAAA1870
+exi-b: id=00000004 read=BBBB1871
+exi2-ad16: id=04120000 rw=AD161872
+si: rumble=1 poll=00000080 pad=00808080
+ai: aicr=00000007 cnt48=48 cnt32=32
+dsp: init=80544348
+done=B187D00E unk=0 unmap=0
+batch187: done
+[exit 0]
