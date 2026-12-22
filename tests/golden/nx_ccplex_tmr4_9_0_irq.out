@@ -1,0 +1,18 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok initial TMR_IRQ reset value
+ok completion marker
+ok IRQ count (TMR4..TMR9 + TMR0)
+ok IRQ 0 was TMR4 SPI 42 (INTID 74)
+ok IRQ 1 was TMR5 SPI 121 (INTID 153)
+ok IRQ 2 was TMR6 SPI 122 (INTID 154)
+ok IRQ 3 was TMR7 SPI 123 (INTID 155)
+ok IRQ 4 was TMR8 SPI 124 (INTID 156)
+ok IRQ 5 was TMR9 SPI 125 (INTID 157)
+ok IRQ 6 was TMR0 SPI 156 (INTID 188)
+ok final TMR_IRQ cleared by PCR W1C
+ok one-shot PTV EN cleared on TMR4..TMR9 and TMR0
+ok LIC banks 1, 3, and 4 ISR cleared
+ok GICD_ISPENDR2/4/5 cleared
+ok unmapped MMIO count
+nx_ccplex_tmr4_9_0_irq: all passed
