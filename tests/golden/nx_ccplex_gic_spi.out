@@ -1,0 +1,11 @@
+ok TMR1 stays quiet before expiry
+ok TMR1 asserts LIC0 VIRQ and GIC SPI 32 on core 0 only
+ok GICC_IAR acknowledges TMR1 SPI 32
+ok TMR1 W1C and GICC_EOIR clear LIC0 and GIC SPI 32
+ok TMR3 stays quiet before expiry
+ok TMR3 asserts LIC1 VIRQ and GIC SPI 73 on core 0 only
+ok GICC_IAR acknowledges TMR3 SPI 73
+ok TMR3 W1C and GICC_EOIR clear LIC1 and GIC SPI 73
+ok no unmapped SoC accesses
+nx_ccplex_gic_spi: all passed
+[exit 0]
