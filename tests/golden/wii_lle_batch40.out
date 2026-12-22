@@ -1,0 +1,6 @@
+sdhc-dual: s0clk 00000103 c8 000001AA/00000001/0 ro 1 w 0D400800/00000200/00000003/00000000 iq 1 iso 1 eq 1 rst 1
+ohci-irq: e 00000004/80000005/80000004/00000004 q 0/1/1/0/1/0 iso 1
+gpio-dir: in 000000A5/0000005A flg 00000028/00000000
+be-srn: hi 1 lo 1 m32 12345678 b 12/78 s16 BEEF sb0 BE mir CAFEBABE/BEBAFECA
+err: unmapped 0 unknown 0
+[exit 0]
