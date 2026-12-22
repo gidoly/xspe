@@ -1,0 +1,11 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010400
+nx ccplex: core 1 starts at EL3 at 007C010400
+ok Stage 1 CNTKCTL/SCTLR traps (4) + monotonic CNTVCT + DC ZVA + JIT 0x200->0x600
+ok Stage 2 lazy FPU/NEON EL1 FPEN + EL2 TFP traps EC=0x07 & Q2=Q0+Q1
+ok Stage 3 align A/SA0/PC EC=0x24/0x26/0x22 + BRK #0x200 + DAIF
+ok Stage 4 PMUSERENR + nTWI/nTWE + dual-core SMP WFE/SEV wakeup
+ok Zero unexpected faults, EL1=12 EL2=1 traps, both cores done, unmapped == 0
+nx_ccplex_horizon_bicentennial_slice200: all passed
+[exit 0]
