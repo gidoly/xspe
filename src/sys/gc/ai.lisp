@@ -36,9 +36,14 @@
 
 (defun ai-schedule ()
   "the event at the cycle the counter reaches AIIT, while it plays"
-  (if (and (logbitp 0 *aicr*) (> *aiit* (ai-count)))
-      (sched-in ev-ai (- (ceiling (* (- *aiit* *aiscnt*) +cpu-hz+) (ai-rate)) (- *now* *ai-start*)))
-      (sched-cancel ev-ai))
+  (let ((cnt (ai-count)))
+    (declare (type u32 cnt))
+    (if (and (logbitp 0 *aicr*) (> *aiit* cnt))
+        (let* ((rem (- *aiit* cnt))
+               (cycles (ceiling (* (the u64 rem) +cpu-hz+) (ai-rate))))
+          (declare (type u32 rem) (type u64 cycles))
+          (sched-in ev-ai (max 1 cycles)))
+        (sched-cancel ev-ai)))
   nil)
 
 (defun ai-update-interrupts ()

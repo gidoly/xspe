@@ -1,0 +1,12 @@
+dsp-span: wrap NIL mem1-oob NIL mem1-ok T mem2-oob NIL mem2-ok T
+dsp: ARAM DMA (64 bytes at 017FFFE0) outside valid RAM range: skipped
+aram-oob: cnt 00000000 busy 1/0 arint 1 unmapped 0
+dsp: IFX DMA (64 bytes at 017FFFE0) outside valid RAM range: skipped
+ifx-oob: iram DEAD unmapped 0
+exi: DMA (64 bytes at 13FFFFE0) outside valid RAM range: skipped
+exi-oob: span NIL/T cr 02 tc 1 unmapped 0
+exi-romdis: data 00000000 said-bit0 0
+si-inlen: w0 00008080 w1 AABBCCDD w2 11223344
+ai-wrap: cnt 4800 armed 1 future 1
+hle-batch9: unknown 0 unmapped 0
+[exit 0]

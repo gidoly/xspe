@@ -111,7 +111,9 @@
         (declare (type u32 addr at))
         (setq *ipl-cursor* (+ *ipl-cursor* 1))
         (cond ((< addr #x200000)
-               (when (and (not write) (= (logand *ipl-said* 1) 0))
+               (when (and (not write)
+                          (not (logbitp 13 (exi-reg 0 0)))
+                          (= (logand *ipl-said* 1) 0))
                  (setq *ipl-said* (logior *ipl-said* 1))
                  (say 1 "exi: the IPL ROM is not loaded (no image is described): its bytes from "
                       (hex addr 6) " read 0"))
@@ -148,6 +150,16 @@
   (declare (type u8 ch in))
   (if (and (= ch 0) (logbitp 8 (exi-reg 0 0))) (ipl-byte in) 0))
 
+(defun exi-ram-span-ok (addr len)
+  "true when [ADDR, ADDR + LEN) fits inside MEM1 (or MEM2 on Wii) without u32 wraparound"
+  (declare (type u32 addr len))
+  (let ((end (+ (the u64 addr) (the u64 len))))
+    (declare (type u64 end))
+    (or (<= end +mem1-size+)
+        (and (= +gc-wii+ 1)
+             (>= addr +mem2-base+)
+             (<= end (+ +mem2-base+ +mem2-size+))))))
+
 (defun exi-transfer (ch)
   "the transfer channel CH's CR asks for, done at once"
   (declare (type u8 ch))
@@ -158,7 +170,13 @@
         (let ((mar (logand (exi-reg ch 1) (if (= +gc-wii+ 1) #x1FFFFFE0 #x03FFFFE0)))
               (len (logand (exi-reg ch 2) #x03FFFFE0)))
           (declare (type u32 mar len))
-          (cond ((= rw 0)
+          ;; UNVERIFIED exact hardware DMA behavior on out-of-range EXI_MAR / EXI_LENGTH
+          (cond ((and (> len 0) (not (exi-ram-span-ok mar len)))
+                 (when (= (logand *ipl-said* 4) 0)
+                   (setq *ipl-said* (logior *ipl-said* 4))
+                   (say 1 "exi: DMA (" (udec len) " bytes at " (hex mar 8)
+                        ") outside valid RAM range: skipped")))
+                ((= rw 0)
                  (dotimes (i len)
                    (gc-write8 (+ mar i) (exi-device-byte ch 0))))
                 ((= rw 1)
