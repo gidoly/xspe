@@ -180,10 +180,12 @@
           (say (intern "CTR-GPU-SAY-HOST" :sys.ctr)))
       `(progn
          (defun ,tr (g b)
-           "the batch's triangles drawn by the presenter (counted, as without it)"
+           "the batch's triangles drawn by the presenter when open, else by the reference PICA200 rasterizer"
            (declare (type isa.pica:pica-gpu g) (type isa.pica:pica-batch b))
            (setf (isa.pica:pb-triangles b) (wrap 32 (+ (isa.pica:pb-triangles b) (floor (isa.pica:pb-count b) 3))))
-           (present-pica-draw g b)
+           (if (= (pr-open *present*) 0)
+               (isa.pica:pica-raster-batch g b)
+               (present-pica-draw g b))
            nil)
          (defun ,sync (va bytes)
            "write back any dirty targets overlapping [VA, VA+BYTES)"

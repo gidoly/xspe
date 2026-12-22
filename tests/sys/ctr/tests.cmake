@@ -29,6 +29,7 @@ if(XSPE_MACHINE STREQUAL "ctr")
         xspe_eval_test(ctr_hle_milestone_batch70 ${ctr_hle_lisp} ${CMAKE_CURRENT_LIST_DIR}/hle_milestone_batch70.lisp)
         xspe_eval_test(ctr_hle_gsp_gx_pica_batch71 ${ctr_hle_lisp} ${CMAKE_CURRENT_LIST_DIR}/hle_gsp_gx_pica_batch71.lisp)
         xspe_eval_test(ctr_hle_audio_y2r_mic_mvd_batch72 ${ctr_hle_lisp} ${CMAKE_CURRENT_LIST_DIR}/hle_audio_y2r_mic_mvd_batch72.lisp)
+        xspe_eval_test(ctr_hle_pica_vsh_tev_draw_batch73 ${ctr_hle_lisp} ${CMAKE_CURRENT_LIST_DIR}/hle_pica_vsh_tev_draw_batch73.lisp)
     endif()
 endif()
 # The LCDs' glue (src/sys/ctr/gpulcd.lisp, with lcdfix.lisp standing in for the presenter's picture, so no

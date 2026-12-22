@@ -71,6 +71,14 @@
     (unless (= va 0) (mem-write 32 va v :le)))
   nil)
 
+(defun isa.pica:pica-triangles (g b)
+  "the batch's triangles drawn by the reference PICA200 rasterizer into guest VRAM/FCRAM (present.lisp
+   redefines this to use the host presenter when open, falling back here when closed)"
+  (declare (type isa.pica:pica-gpu g) (type isa.pica:pica-batch b))
+  (setf (isa.pica:pb-triangles b) (wrap 32 (+ (isa.pica:pb-triangles b) (floor (isa.pica:pb-count b) 3))))
+  (isa.pica:pica-raster-batch g b)
+  nil)
+
 (defun ctr-gsp-va->pa (va)
   "GSP's physical address of the process's VA, 0 outside the GPU's windows: the linear heap, VRAM, the New 3DS's
    linear heap [SCARLETNX] (services/gsp.c, gx_physical)"
