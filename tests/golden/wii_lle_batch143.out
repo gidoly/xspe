@@ -1,0 +1,8 @@
+sdhc1: caps=010032B2 resp0=000001AA int=00000001 irq=00000100
+usb: ehci-cap=01000010 ehci-sts=00001000 ohci0-rev=00000010 ohci0-rh=00000002 ohci0-cmd=00000000
+ppc-irq: dsp=1 dspcr=0460 aram=D5A00143 exi=2 rtc=00000000 si=1 si-csr=C0010300 si-sr=00000000 ipc=1 total=5 seen=00004058
+mem2-buf: caps=B2320001 resp0=AA010000 irq=00010000 ehci-cap=10000001 ehci-sts=00100000 ohci0-rev=10000000 match=1
+ipc: armmsg=10050000 ppc-ack=B143AC00 rst-before=1 rst-after=0 arm-done=CAFEBABE ppc-done=B143D00E
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch143: done
+[exit 0]
