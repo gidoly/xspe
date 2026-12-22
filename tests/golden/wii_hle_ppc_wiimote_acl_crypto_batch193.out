@@ -1,0 +1,8 @@
+bt-wm: cc=13/030B000B ctrl=20/40008000 intr=20/41008100 rpt=12/0B20080004008100A1300808 close=0
+aes: enc=0 ct=7649ABAC8119B246..5086CB9B917678B2 dec=0 rt=6BC1BEE245AF8E51 close=0
+sha: init=0 fin=0 dig=A9993E364706816ABA3E25717850C26C9CD0D89D close=0
+es: id=0/04000001 cert=0/00010001 view=0/1/0 add=0/0/0 cnt=1 del=0 close=0
+hw: ppcmsk=00000000 armmsk=00000000 ahb=FFFFFFFF gbo=00000000 gbi=00000000 ver=00000021
+done=B193D00E unk=0 unmap=0
+batch193: done
+[exit 0]
