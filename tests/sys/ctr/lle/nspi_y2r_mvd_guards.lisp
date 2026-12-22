@@ -1,0 +1,175 @@
+;;;; nspi_y2r_mvd_guards.lisp - Unit tests for 3DS LLE Batch 37:
+;;;;   - NSPI_FIFO (#x1014300C) generic FIFO split sub-word write lane-merge & byte-3 commit
+;;;;   - Y2R Y/U/V input FIFO (#x10102030/#x34/#x38) byte-0 lane guard ignoring upper-byte writes
+;;;;   - Y2R_CNT (#x10102000) hardware-latched IRQ_FLAG (bit 30) write-1-preserve / write-0-clear
+;;;;   - MVD swreg1 (#x10208004) hardware-latched IRQ/status bits (#x3100) write protection
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :sys.ctr.lle)
+
+(declaim (type u32 *fail*))
+(defparameter *fail* 0)
+
+(defun check-eq (id got exp)
+  (declare (type u32 id got exp))
+  (when (/= got exp)
+    (say 0 "FAIL #" (udec id) ": got " (hex got 8) " expected " (hex exp 8))
+    (setq *fail* (+ *fail* 1)))
+  nil)
+
+(defun gic-enable-spi (id)
+  (declare (type u32 id))
+  (let* ((word (ash id -5))
+         (bit  (logand id 31))
+         (tw   (logand id #xFFFFFFFC))
+         (tb   (* (logand id 3) 8)))
+    (declare (type u32 word bit tw tb))
+    (lle-write32 0 #x17E01000 1)
+    (lle-write32 0 (+ #x17E01100 (* word 4)) (ash 1 bit))
+    (lle-write32 0 (+ #x17E01800 tw) (ash 1 tb))
+    (lle-write32 0 #x17E00104 #xF0)
+    (lle-write32 0 #x17E00100 1))
+  nil)
+
+(defun gic-spi-pending-p (id)
+  (declare (type u32 id))
+  (let* ((word (ash id -5))
+         (bit  (logand id 31))
+         (v    (lle-read32 0 (+ #x17E01200 (* word 4)))))
+    (declare (type u32 word bit v))
+    (if (logbitp bit v) 1 0)))
+
+(defun test-nspi-fifo-subword-write ()
+  (lle-reset)
+  (setq *bus-master* 0)
+  ;; Split 8-bit writes to NSPI bus 2 FIFO (#x1014300C..#x1014300F) must merge lanes and push only on byte 3
+  (lle-write8 0 #x1014300C #x78)
+  (check-eq 1 (aref *nspi-fifo-n* 2) 0)
+  (lle-write8 0 #x1014300D #x56)
+  (lle-write8 0 #x1014300E #x34)
+  (check-eq 2 (aref *nspi-fifo-n* 2) 0)
+  (check-eq 3 (logand (lle-read32 0 #x10143010) 4) 4) ; still empty
+  (lle-write8 0 #x1014300F #x12)
+  (check-eq 4 (aref *nspi-fifo-n* 2) 1)
+  (check-eq 5 (logand (lle-read32 0 #x10143010) 4) 0) ; non-empty
+  ;; Split 16-bit writes to NSPI bus 2 FIFO (#x1014300C / #x1014300E)
+  (lle-write16 0 #x1014300C #xBEEF)
+  (check-eq 6 (aref *nspi-fifo-n* 2) 1)
+  (lle-write16 0 #x1014300E #xDEAD)
+  (check-eq 7 (aref *nspi-fifo-n* 2) 2)
+  ;; Read back both assembled 32-bit words
+  (check-eq 8 (lle-read32 0 #x1014300C) #x12345678)
+  (check-eq 9 (lle-read32 0 #x1014300C) #xDEADBEEF)
+  (check-eq 10 (aref *nspi-fifo-n* 2) 0)
+  nil)
+
+(defun test-y2r-yuv-fifo-lane-guard ()
+  (lle-reset)
+  (setq *bus-master* 0)
+  ;; Upper-byte / upper-halfword writes to Y/U/V FIFO ports must NOT push samples
+  (lle-write8  0 #x10102031 #x11)
+  (lle-write8  0 #x10102032 #x22)
+  (lle-write8  0 #x10102033 #x33)
+  (lle-write16 0 #x10102032 #x4455)
+  (lle-write8  0 #x10102035 #x66)
+  (lle-write16 0 #x10102036 #x7788)
+  (lle-write8  0 #x10102039 #x99)
+  (lle-write16 0 #x1010203A #xAABB)
+  (check-eq 20 *lle-y2r-y-cnt* 0)
+  (check-eq 21 *lle-y2r-u-cnt* 0)
+  (check-eq 22 *lle-y2r-v-cnt* 0)
+  ;; Byte-0 writes (8-bit and 16-bit) push low byte normally
+  (lle-write8  0 #x10102030 #x10)
+  (lle-write8  0 #x10102034 #x80)
+  (lle-write8  0 #x10102038 #x81)
+  (lle-write16 0 #x10102030 #xAA50)
+  (lle-write16 0 #x10102034 #xBB82)
+  (lle-write16 0 #x10102038 #xCC83)
+  (check-eq 23 *lle-y2r-y-cnt* 2)
+  (check-eq 24 *lle-y2r-u-cnt* 2)
+  (check-eq 25 *lle-y2r-v-cnt* 2)
+  (check-eq 26 (aref *lle-y2r-y-fifo* 0) #x10)
+  (check-eq 27 (aref *lle-y2r-y-fifo* 1) #x50)
+  (check-eq 28 (aref *lle-y2r-u-fifo* 0) #x80)
+  (check-eq 29 (aref *lle-y2r-u-fifo* 1) #x82)
+  (check-eq 30 (aref *lle-y2r-v-fifo* 0) #x81)
+  (check-eq 31 (aref *lle-y2r-v-fifo* 1) #x83)
+  nil)
+
+(defun test-y2r-cnt-irq-flag-guard ()
+  (lle-reset)
+  (setq *bus-master* 0)
+  (gic-enable-spi #x4B)
+  ;; Enable IRQ_EN (bit 29) without starting conversion
+  (lle-write32 0 #x10102000 #x20000000)
+  (check-eq 40 (lle-read32 0 #x10102000) #x20000000)
+  (check-eq 41 (gic-spi-pending-p #x4B) 0)
+  ;; Software must NOT be able to forge IRQ_FLAG (bit 30) or SPI #x4B without START
+  (lle-write32 0 #x10102000 #x60000000)
+  (check-eq 42 (lle-read32 0 #x10102000) #x20000000)
+  (check-eq 43 (gic-spi-pending-p #x4B) 0)
+  (lle-write8 0 #x10102003 #x60)
+  (check-eq 44 (lle-read32 0 #x10102000) #x20000000)
+  (check-eq 45 (gic-spi-pending-p #x4B) 0)
+  ;; START with IRQ_EN=0 and bit 30=1 must NOT set IRQ_FLAG
+  (lle-write32 0 #x10102000 #xC0000000)
+  (check-eq 46 (lle-read32 0 #x10102000) 0)
+  (check-eq 47 (gic-spi-pending-p #x4B) 0)
+  ;; START with IRQ_EN=1 latches IRQ_FLAG and asserts SPI #x4B
+  (lle-write32 0 #x10102000 #xA0000000)
+  (check-eq 48 (lle-read32 0 #x10102000) #x60000000)
+  (check-eq 49 (gic-spi-pending-p #x4B) 1)
+  ;; Masking IRQ_EN while writing 1 to bit 30 preserves IRQ_FLAG and deasserts SPI #x4B
+  (lle-write32 0 #x10102000 #x40000000)
+  (check-eq 50 (lle-read32 0 #x10102000) #x40000000)
+  (check-eq 51 (gic-spi-pending-p #x4B) 0)
+  ;; Re-enabling IRQ_EN with bit 30=1 re-asserts SPI #x4B
+  (lle-write32 0 #x10102000 #x60000000)
+  (check-eq 52 (lle-read32 0 #x10102000) #x60000000)
+  (check-eq 53 (gic-spi-pending-p #x4B) 1)
+  ;; Writing 0 to bit 30 acknowledges IRQ_FLAG and deasserts SPI #x4B
+  (lle-write32 0 #x10102000 #x20000000)
+  (check-eq 54 (lle-read32 0 #x10102000) #x20000000)
+  (check-eq 55 (gic-spi-pending-p #x4B) 0)
+  nil)
+
+(defun test-mvd-swreg1-status-guard ()
+  (lle-reset)
+  (setq *bus-master* 0)
+  (lle-write16 0 #x10140FFC 7) ; New3DS SOCINFO bit 2
+  (gic-enable-spi #x7B)
+  ;; Software must NOT be able to forge sw_dec_irq / sw_dec_rdy_int / sw_dec_bus_int (#x3100)
+  (lle-write32 0 #x10208004 #x00003100)
+  (check-eq 60 (lle-read32 0 #x10208004) 0)
+  (check-eq 61 (gic-spi-pending-p #x7B) 0)
+  (lle-write8 0 #x10208005 #x31)
+  (check-eq 62 (lle-read32 0 #x10208004) 0)
+  (check-eq 63 (gic-spi-pending-p #x7B) 0)
+  ;; Writing sw_dec_irq_dis (bit 4) + bit 8 while idle must set only bit 4
+  (lle-write32 0 #x10208004 #x00000110)
+  (check-eq 64 (lle-read32 0 #x10208004) #x00000010)
+  (check-eq 65 (gic-spi-pending-p #x7B) 0)
+  ;; Start decode (bit 0) clears bit 4, completes with #x1100, asserts SPI #x7B
+  (lle-write32 0 #x10208004 1)
+  (check-eq 66 (lle-read32 0 #x10208004) #x00001100)
+  (check-eq 67 (gic-spi-pending-p #x7B) 1)
+  ;; Writing #x0110 disables IRQ while preserving #x1100 (bit 8 written as 1)
+  (lle-write32 0 #x10208004 #x00000110)
+  (check-eq 68 (lle-read32 0 #x10208004) #x00001110)
+  (check-eq 69 (gic-spi-pending-p #x7B) 0)
+  ;; Clearing bit 8 via byte-1 write clears #x3100 while preserving bit 4
+  (lle-write8 0 #x10208005 #x00)
+  (check-eq 70 (lle-read32 0 #x10208004) #x00000010)
+  (check-eq 71 (gic-spi-pending-p #x7B) 0)
+  nil)
+
+(defun main ()
+  (test-nspi-fifo-subword-write)
+  (test-y2r-yuv-fifo-lane-guard)
+  (test-y2r-cnt-irq-flag-guard)
+  (test-mvd-swreg1-status-guard)
+  (if (= *fail* 0)
+      (progn (say 0 "ctr_lle_nspi_y2r_mvd_guards: PASS") 0)
+      1))
+
+(unless (= (main) 0) (error "ctr_lle_nspi_y2r_mvd_guards failed"))

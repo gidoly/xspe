@@ -1422,7 +1422,17 @@
                    (dotimes (i n)
                      (codec-tx-byte bus (logand (ash val (- (* i 8))) #xFF))
                      (setq *codec-tx-rem* (- *codec-tx-rem* 1)))))
-                (t (nspi-fifo-push bus (logand val mask))))))
+                (t
+                 ;; Split sub-word writes to generic NSPI_FIFO merge lanes and push on byte 3 (matches nspi-read; UNVERIFIED sub-word HW).
+                 (when (< (aref *nspi-fifo-n* bus) 16)
+                   (let* ((widx (+ (* bus 16) (aref *nspi-fifo-w* bus)))
+                          (old (aref *nspi-fifo* widx)))
+                     (declare (type u32 widx old))
+                     (setf (aref *nspi-fifo* widx)
+                           (logior (logandc2 old lmask) (logand wval lmask)))
+                     (when (>= (+ (logand a 3) width) 4)
+                       (setf (aref *nspi-fifo-w* bus) (logand (+ (aref *nspi-fifo-w* bus) 1) 15)
+                             (aref *nspi-fifo-n* bus) (+ (aref *nspi-fifo-n* bus) 1)))))))))
       (#x14 (let ((nv (logior (logandc2 (aref *nspi-autopoll* bus) lmask)
                               (logand wval lmask))))
               (declare (type u32 nv))
@@ -2505,8 +2515,13 @@
     (declare (type u32 r reg shift mask lmask wval))
     (cond
       ((= reg #x00)
-       (let ((nv (logior (logandc2 *lle-y2r-cnt* lmask) wval)))
-         (declare (type u32 nv))
+       (let* ((old *lle-y2r-cnt*)
+              ;; Preserve hardware-latched IRQ_FLAG (bit 30); software can only clear it by writing 0 (UNVERIFIED live HW).
+              (cmask (logandc2 lmask #x40000000))
+              (nv (logior (logandc2 old cmask) (logand wval cmask))))
+         (declare (type u32 old cmask nv))
+         (when (and (logbitp 30 lmask) (not (logbitp 30 wval)))
+           (setq nv (logandc2 nv #x40000000)))
          (when (and (logbitp 28 lmask) (logbitp 28 wval))
            ;; Self-clearing Y2R FIFO flush (UNVERIFIED exact hardware reset bit position).
            (setq *lle-y2r-y-cnt* 0 *lle-y2r-u-cnt* 0 *lle-y2r-v-cnt* 0
@@ -2536,16 +2551,16 @@
          (setf (aref *lle-y2r-coeff* idx)
                (logior (logandc2 (aref *lle-y2r-coeff* idx) lmask) wval))))
       ((= reg #x30)
-       (when (< *lle-y2r-y-cnt* 64)
-         (setf (aref *lle-y2r-y-fifo* *lle-y2r-y-cnt*) (logand val #xFF))
+       (when (and (/= (logand lmask #xFF) 0) (< *lle-y2r-y-cnt* 64))
+         (setf (aref *lle-y2r-y-fifo* *lle-y2r-y-cnt*) (logand wval #xFF))
          (setq *lle-y2r-y-cnt* (+ *lle-y2r-y-cnt* 1))))
       ((= reg #x34)
-       (when (< *lle-y2r-u-cnt* 64)
-         (setf (aref *lle-y2r-u-fifo* *lle-y2r-u-cnt*) (logand val #xFF))
+       (when (and (/= (logand lmask #xFF) 0) (< *lle-y2r-u-cnt* 64))
+         (setf (aref *lle-y2r-u-fifo* *lle-y2r-u-cnt*) (logand wval #xFF))
          (setq *lle-y2r-u-cnt* (+ *lle-y2r-u-cnt* 1))))
       ((= reg #x38)
-       (when (< *lle-y2r-v-cnt* 64)
-         (setf (aref *lle-y2r-v-fifo* *lle-y2r-v-cnt*) (logand val #xFF))
+       (when (and (/= (logand lmask #xFF) 0) (< *lle-y2r-v-cnt* 64))
+         (setf (aref *lle-y2r-v-fifo* *lle-y2r-v-cnt*) (logand wval #xFF))
          (setq *lle-y2r-v-cnt* (+ *lle-y2r-v-cnt* 1))))))
   nil)
 
@@ -2808,8 +2823,11 @@
       ((= idx 1)
        ;; swreg1: bit 0 = sw_dec_e (start), bit 4 = sw_dec_irq_dis, bit 8 = sw_dec_irq,
        ;; bit 12 = sw_dec_rdy_int, bit 13 = sw_dec_bus_int.
-       (let ((nv (logior (logandc2 (aref *mvd-regs* 1) lmask) wval)))
-         (declare (type u32 nv))
+       ;; Preserve hardware-latched IRQ/status bits (#x3100); software can only clear them by writing 0 to bit 8.
+       (let* ((old (aref *mvd-regs* 1))
+              (cmask (logandc2 lmask #x3100))
+              (nv (logior (logandc2 old cmask) (logand wval cmask))))
+         (declare (type u32 old cmask nv))
          (when (and (logbitp 0 lmask) (logbitp 0 wval))
            (let ((stat (mvd-run-job)))
              (declare (type u32 stat))
