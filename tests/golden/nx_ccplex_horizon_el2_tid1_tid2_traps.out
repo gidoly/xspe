@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL2=8, EL1=4)
+ok HCR_EL2.RW|TID2|TID1 armed (#x80030000)
+ok NS EL1->EL2 TID1 trap on MRS AIDR_EL1 (EC=#x18, ESR=#x623E4141)
+ok NS EL1->EL2 TID2 trap on MRS CLIDR_EL1 (EC=#x18, ESR=#x62324161)
+ok NS EL1->EL2 TID2 trap on MSR CSSELR_EL1 (EC=#x18, ESR=#x62308180)
+ok retried AIDR_EL1/CLIDR_EL1/CSSELR_EL1/CCSIDR_EL1/CTR_EL0 returned real values
+ok retried operations completed cleanly
+ok EL1 received ZERO unexpected traps (el1_cnt=0, el1_esr=0)
+ok zero unexpected EL2 faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_el2_tid1_tid2_traps: all passed
+[exit 0]

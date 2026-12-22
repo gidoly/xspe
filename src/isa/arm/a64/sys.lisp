@@ -116,6 +116,23 @@
                    pmuserenr-el0 pmovsset-el0 pmccfiltr-el0
                    pmintenset-el1 pmintenclr-el1)))
 
+  ;; ID registers trapped from Non-secure EL1 to EL2 by HCR_EL2.TID1
+  ;; (bit 16, #x10000) with EC #x18 per ARMv8-A DDI0487 D19.2.47.
+  (defun sr-tid1-reg-p (name)
+    (member name '(aidr-el1 revidr-el1)))
+
+  ;; Cache ID registers trapped from Non-secure EL1 (and EL0 for CTR_EL0)
+  ;; to EL2 by HCR_EL2.TID2 (bit 17, #x20000) with EC #x18 per ARMv8-A DDI0487 D19.2.47.
+  (defun sr-tid2-reg-p (name)
+    (member name '(ctr-el0 ccsidr-el1 clidr-el1 csselr-el1)))
+
+  ;; IMPLEMENTATION DEFINED registers (S3_x_C11/C15_*) trapped from Non-secure
+  ;; EL1 to EL2 by HCR_EL2.TIDCP (bit 20, #x100000) with EC #x18 per ARMv8-A DDI0487 D19.2.47.
+  (defun sr-tidcp-reg-p (entry)
+    (destructuring-bind (o0 op1 crn crm op2) (second entry)
+      (declare (ignore op1 crm op2))
+      (and (= o0 3) (or (= crn 11) (= crn 15)))))
+
   ;; ID registers trapped from Non-secure EL1 to EL2 by HCR_EL2.TID3
   ;; (bit 18, #x40000) with EC #x18 per ARMv8-A DDI0487 D19.2.47.
   (defun sr-tid3-reg-p (name)
@@ -313,6 +330,14 @@
                              '((when (and (= el 1) (= (hcr-bit 30) 1)) (sr-trap 2 t))))
                          ,@(when (eq (car e) 'actlr-el1)
                              '((when (and (= el 1) (= (hcr-bit 21) 1)) (sr-trap 2 t))))
+                         ,@(when (sr-tid1-reg-p (car e))
+                             '((when (and (= el 1) (= (hcr-bit 16) 1)) (sr-trap 2 t))))
+                         ,@(when (eq (car e) 'ctr-el0)
+                             '((when (and (< el 2) (= (hcr-bit 17) 1)) (sr-trap 2 t))))
+                         ,@(when (and (sr-tid2-reg-p (car e)) (not (eq (car e) 'ctr-el0)))
+                             '((when (and (= el 1) (= (hcr-bit 17) 1)) (sr-trap 2 t))))
+                         ,@(when (sr-tidcp-reg-p e)
+                             '((when (and (= el 1) (= (hcr-bit 20) 1)) (sr-trap 2 t))))
                          ,@(when (sr-tid3-reg-p (car e))
                              '((when (and (= el 1) (= (hcr-bit 18) 1)) (sr-trap 2 t))))
                          ,@(when (sr-tda-reg-p (car e))
@@ -325,9 +350,11 @@
                               '(raise :illegal)
                               `(set-x rt 64 ,(sr-read-form e)))))
        ;; the ID space not allocated in ARMv8.0 reads as zero at EL1 and above
-       (t (if (and (= o0 1) (= op1 0) (= crn 0) (>= crm 1) (>= el 1))
-              (set-x rt 64 0)
-              (raise :illegal))))))
+       (t (cond ((and (= el 1) (= (hcr-bit 20) 1) (= o0 1) (or (= crn 11) (= crn 15)))
+                 (sr-trap 2 t))
+                ((and (= o0 1) (= op1 0) (= crn 0) (>= crm 1) (>= el 1))
+                 (set-x rt 64 0))
+                (t (raise :illegal)))))))
 
 ;; MSR in a57: the register's rule, HCR_EL2.TVM / MDCR_EL2.TDA / TPM traps if applicable, then V (Xt) into it
 (defmacro a57-msr ()
@@ -340,6 +367,10 @@
                              '((when (and (= el 1) (= (hcr-bit 26) 1)) (sr-trap 2 nil))))
                          ,@(when (eq (car e) 'actlr-el1)
                              '((when (and (= el 1) (= (hcr-bit 21) 1)) (sr-trap 2 nil))))
+                         ,@(when (eq (car e) 'csselr-el1)
+                             '((when (and (= el 1) (= (hcr-bit 17) 1)) (sr-trap 2 nil))))
+                         ,@(when (sr-tidcp-reg-p e)
+                             '((when (and (= el 1) (= (hcr-bit 20) 1)) (sr-trap 2 nil))))
                          ,@(when (sr-tda-reg-p (car e))
                              '((when (and (< el 2) (= (scr-ns) 1) (= (bit-at (sreg mdcr-el2) 9) 1))
                                  (sr-trap 2 nil))))
@@ -347,7 +378,9 @@
                              '((when (and (< el 2) (= (scr-ns) 1) (= (bit-at (sreg mdcr-el2) 6) 1))
                                  (sr-trap 2 nil))))
                          ,(if (sr-prop e :ro) '(raise :illegal) (sr-write-form e))))
-       (t (raise :illegal)))))
+       (t (if (and (= el 1) (= (hcr-bit 20) 1) (= o0 1) (or (= crn 11) (= crn 15)))
+              (sr-trap 2 nil)
+              (raise :illegal))))))
 
 ;;; ---- MRS, MSR (register) -------------------------------------------------------------
 (defa64 mrs (:doc "mrs")
