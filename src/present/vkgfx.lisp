@@ -66,6 +66,7 @@
   (declare (type vkgfx c) (type u64 device))
   (stage-cache-reset (vgx-vs-cache c) device)
   (stage-cache-reset (vgx-fs-cache c) device)
+  (progs-async-reset)
   (setf (vgx-vs-slot c) 0 (vgx-pending c) 0 (vgx-wb-said c) 0 (vgx-tex-dispatches c) 0 (vgx-tex-yuv c) 0
         (vgx-no-format c) 0 (vgx-no-format-said c) 0 (vgx-tex-decoded c) 0
         (vgx-made c) 0 (vgx-failed c) 0 (vgx-untranslated c) 0
@@ -2155,3 +2156,44 @@
 (defun present-replay-record-readback (p slot bpp write-back)
   (declare (type present p) (type u32 slot bpp) (type u8 write-back))
   (present-vkgfx-record-readback p slot bpp write-back))
+
+(defun present-replay-async-enable (on)
+  "Enable (non-zero) or disable (0, deterministic synchronous default) async shader/PSO enqueueing."
+  (declare (type u32 on))
+  (setf *progs-async-enabled* (if (/= on 0) 1 0))
+  *progs-async-enabled*)
+
+(defun present-replay-async-enqueue (key-lo key-hi stage)
+  "Enqueue (KEY-LO, KEY-HI, STAGE) on the backend-neutral async compile queue -> slot or +PROGS-ASYNC-CAP+."
+  (declare (type u64 key-lo key-hi) (type u8 stage))
+  (progs-async-enqueue key-lo key-hi stage))
+
+(defun present-replay-async-poll (key-lo key-hi stage)
+  "Return the async compile state (+PROGS-ASYNC-STATE-*+) for (KEY-LO, KEY-HI, STAGE)."
+  (declare (type u64 key-lo key-hi) (type u8 stage))
+  (progs-async-poll key-lo key-hi stage))
+
+(defun present-replay-async-pump (budget)
+  "Claim up to BUDGET queued async compile jobs -> number of jobs claimed."
+  (declare (type u32 budget))
+  (let ((taken 0))
+    (declare (type u32 taken))
+    (dotimes (i budget taken)
+      (declare (ignore i))
+      (let ((slot (progs-async-take-next)))
+        (declare (type u32 slot))
+        (if (>= slot (+progs-async-cap+))
+            (return taken)
+            (setq taken (+ taken 1)))))))
+
+(defun present-replay-async-pending ()
+  "Total async shader/PSO jobs currently queued or compiling."
+  (progs-async-pending-count))
+
+(defun present-replay-async-stats ()
+  "Log summary counters for the backend-neutral async shader/PSO compile queue."
+  (progs-async-stats))
+
+(defun present-replay-async-reset ()
+  "Clear all queued/compiling/completed async shader/PSO compile entries and counters."
+  (progs-async-reset))

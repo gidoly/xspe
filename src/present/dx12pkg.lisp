@@ -73,6 +73,10 @@
     #:present-replay-topology #:present-replay-upload-indices #:present-replay-commit-draw
     #:present-replay-note-main-targets #:present-replay-target-containing #:present-replay-target-at-for
     #:present-replay-record-readback
+    #:present-replay-async-enable #:present-replay-async-enqueue
+    #:present-replay-async-poll #:present-replay-async-pump
+    #:present-replay-async-pending #:present-replay-async-stats
+    #:present-replay-async-reset
     #:present-frame #:present-frame-end #:present-wait #:present-flush
     #:present-target #:present-target-shared #:present-target-export-handle #:present-target-import-handle
     #:present-handle-close
