@@ -1,0 +1,6 @@
+ehci-rst: pre 5/1/1/1 cmd 0 sts 1000 regs 0/0/0/0/0 ports 0/0 irq 0/0/0
+ohci-rst: pre 1/1/1/1 o0 0/0/0/0/0/0/0/0/0 o1 90/10031000/8000/103 irq 0/0/1/1
+sdhc-rst: c8 1AA/0/255/1/1/1 dma 0/20000004/3 s0 0/0/0/0/0/0/0 irq 0/0/1/1/1
+otp-rst: otp 13579BDF/2468ACE0 ver 00000021 rst 1/1/1/0 hold 1/1
+err: unmapped 0 unknown 0
+[exit 0]
