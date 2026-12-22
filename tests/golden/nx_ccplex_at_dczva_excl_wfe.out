@@ -1,0 +1,19 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010100
+nx ccplex: core 1 starts at EL3 at 007C010100
+ok AT S1E1R on EL0/EL1 RW Normal WB-WA page sets PAR_EL1 PA/NS/SH/Attr
+ok AT S1E0R on EL0/EL1 RO Normal WB-WA page succeeds
+ok AT S1E0W on EL0/EL1 RO page reports F=1 L3 Permission fault (0x0F)
+ok AT S1E0R on EL1-only page reports F=1 L3 Permission fault (0x0F)
+ok AT S1E1R on EL1-only page succeeds
+ok AT S1E1R on unmapped L3 entry reports F=1 L3 Translation fault (0x07)
+ok AT S1E1R on Device-nGnRE page reports Attr=0x04
+ok DCZID_EL0 reports 64-byte block (4) and DZP=0
+ok DC ZVA zeroes only the target 64-byte granule [0x00..0x3F]
+ok DC ZVA on Device page traps EC=0x25 DFSC=0x21 Alignment fault WnR=1
+ok cross-core LDXR/STXR same-granule snoop fails, diff-granule succeeds, CLREX fails
+ok Core 1 woke from WFE on Core 0 SEV and completion sentinel set
+ok no unmapped SoC accesses
+nx_ccplex_at_dczva_excl_wfe: all passed
+[exit 0]
