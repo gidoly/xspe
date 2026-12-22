@@ -1,0 +1,6 @@
+gpiob: in0 00000002 in1 00000003 flg 00000001 irq 00000400 ack 00000000
+seeprom: init CAFE lock CAFE wr 5AA5 elock 5AA5 er FFFF
+otp: ng 04030201 ro 04030201 nolatch 04030201 s10 A1B2C3D4
+sys: ver 00000021/00000021 rst-def FFFFFFFF clk 00000043 rst FFFFFFDF
+err: starlet-unmapped 0 gc-unmapped 0 unknown 0
+[exit 0]
