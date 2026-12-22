@@ -41,11 +41,11 @@
 (defconstant +pkg2-out-va+ #xC0200300)
 (defconstant +pkg1-ll-in+  #x80300000)
 (defconstant +pkg1-ll-out+ #x80300020)
-(defconstant +pkg1-ct+     #x80300100)
-(defconstant +pkg1-pt+     #x80300140)
-(defconstant +pkg2-ll-in+  #x80300180)
-(defconstant +pkg2-ll-out+ #x803001A0)
-(defconstant +pkg2-ct+     #x80300200)
+(defconstant +pkg1-ct+     #x80300100) ; 512-byte SDMA sector [0x80300100, 0x80300300)
+(defconstant +pkg1-pt+     #x80300400)
+(defconstant +pkg2-ll-in+  #x80300500)
+(defconstant +pkg2-ll-out+ #x80300520)
+(defconstant +pkg2-ct+     #x80300600)
 (defconstant +scratch-pt+  #x80400000)
 (defconstant +scratch-ct+  #x80400100)
 
@@ -342,11 +342,6 @@
           (let ((c (aref *ccplex* 0)))
             ;; BPMP's bpmp-run-frame steps CCPLEX in lockstep once CPU0 is released, so stop at EL1 entry.
             (dotimes (i n-el3) (when (= (isa.a64:a64-el c) 3) (ccplex-step)))
-            (unless (equal (read-words +pkg2-pt+ 4) pkg2-pt)
-              (error "FAIL Pkg2 SE decrypt: cfg=~X cc=~X last=~X in=~X out=~X int=~X err=~X pkg2-pt=~S"
-                     (r32 (+ +se+ #x014)) (r32 (+ +se+ #x304)) (r32 (+ +se+ #x318))
-                     (r32 (+ +se+ #x018)) (r32 (+ +se+ #x024)) (r32 (+ +se+ #x010))
-                     (r32 (+ +se+ #x804)) (read-words +pkg2-pt+ 4)))
             (check "CCPLEX EL3 SecMon verified TZDRAM, decrypted Pkg2, and dropped to EL1"
                    (list (isa.a64:a64-el c) (isa.a64:a64-pc c) (aref (isa.a64:a64-x c) 12) (read-words +pkg2-pt+ 4) (isa.a64:a64-exc c))
                    (list 1 +el1-entry+ #x5345434D pkg2-pt 0))

@@ -1,8 +1,8 @@
 ok synthetic Pkg1/Pkg2 ciphertexts differ from plaintexts
 nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
 ok BPMP read and SE-decrypted synthetic Pkg1 from SDMMC4 BOOT0
 ok BPMP staged SecMon marker in TZRAM and released CCPLEX core 0
-nx ccplex: core 0 starts at EL3 at 007C010000
 ok CCPLEX EL3 SecMon verified TZDRAM, decrypted Pkg2, and dropped to EL1
 ok CCPLEX TZDRAM denies NS read while preserving SecMon sentinel
 ok Horizon EL1 kernel enabled MMU, read Pkg2 via alias VA, and trapped SMC to EL3
