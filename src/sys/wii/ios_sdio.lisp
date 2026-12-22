@@ -62,7 +62,7 @@
         ((and (= width 2) (<= (+ reg 2) 256))
          (setf (aref *sdio-hcreg* reg) (logand val #xFF)
                (aref *sdio-hcreg* (+ reg 1)) (logand (ash val -8) #xFF)))
-        ((<= (+ reg 4) 256)
+        ((and (= width 4) (<= (+ reg 4) 256))
          (setf (aref *sdio-hcreg* reg) (logand val #xFF)
                (aref *sdio-hcreg* (+ reg 1)) (logand (ash val -8) #xFF)
                (aref *sdio-hcreg* (+ reg 2)) (logand (ash val -16) #xFF)
@@ -77,7 +77,7 @@
                  ((and (= width 2) (<= (+ reg 2) 256))
                   (logior (the u32 (aref *sdio-hcreg* reg))
                           (ash (the u32 (aref *sdio-hcreg* (+ reg 1))) 8)))
-                 ((<= (+ reg 4) 256)
+                 ((and (= width 4) (<= (+ reg 4) 256))
                   (logior (the u32 (aref *sdio-hcreg* reg))
                           (ash (the u32 (aref *sdio-hcreg* (+ reg 1))) 8)
                           (ash (the u32 (aref *sdio-hcreg* (+ reg 2))) 16)
@@ -139,7 +139,11 @@
            (setq *sdio-clk* (gc-read32 in-pa))
            +ipc-ok+)))
     (#x07                               ; IOCTL_SDIO_SENDCMD
-     +sdio-no-card+)
+     ;; UNVERIFIED exact hardware error code for null/wrapping SDIO SENDCMD buffers
+     (if (or (and (> in-len 0) (not (ipc-range-ok in-pa (min in-len #x10000))))
+             (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000)))))
+         +ipc-einval+
+         +sdio-no-card+))
     (#x09                               ; IOCTL_SDIO_SETBUSWIDTH
      (if (or (< in-len 4) (not (ipc-range-ok in-pa 4)))
          +ipc-einval+
@@ -167,6 +171,17 @@
       +sdio-no-card+
       +ipc-einval+))
 
+(defun ios-sdio-ioctlv-checked (ioctl in-cnt out-cnt vec-pa)
+  "IOS_IOCTLV handler for /dev/sdio/slot0 with vector-count and pointer bounds validation"
+  (declare (type u32 ioctl in-cnt out-cnt vec-pa))
+  ;; UNVERIFIED exact hardware error code for invalid/wrapping SDIO IOCTLV vector arrays
+  (if (or (> in-cnt 32)
+          (> out-cnt 32)
+          (and (or (> in-cnt 0) (> out-cnt 0))
+               (not (ipc-range-ok vec-pa (* (+ in-cnt out-cnt) 8)))))
+      +ipc-einval+
+      (ios-sdio-ioctlv ioctl)))
+
 (defun ios-usbv5-ioctl (slot ioctl out-pa out-len)
   "IOS_IOCTL handler for /dev/usb/ven (slot 0) and /dev/usb/hid (slot 1)"
   (declare (type u32 slot ioctl out-pa out-len))
@@ -193,6 +208,9 @@
                  +ipc-ok+)
                +ipc-pending+))))
     (#x02                               ; USBV5_SHUTDOWN
+     (let ((idx (if (< slot 2) slot 0)))
+       (declare (type u32 idx))
+       (setf (aref *usbv5-devchg-seen* idx) 0))
      +ipc-ok+)
     (#x03                               ; USBV5_GETDEVPARAMS / GETDEVICELIST (no devices)
      (if (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000))))
@@ -360,26 +378,27 @@
          (let ((base (ash *kbd-q-head* 4)))
            (declare (type u32 base))
            (dotimes (i 16)
-             (gc-write8 (+ buf-pa i) (aref *kbd-q* (+ base i))))
+             (gc-write8 (wrap 32 (+ buf-pa i)) (aref *kbd-q* (+ base i))))
            (setq *kbd-q-head* (logand (+ *kbd-q-head* 1) 15)
                  *kbd-q-count* (- *kbd-q-count* 1))
            16))
         (t
          (dotimes (i 16)
-           (gc-write8 (+ buf-pa i) 0))
+           (gc-write8 (wrap 32 (+ buf-pa i)) 0))
          0)))
 
 (defun ios-kbd-ioctl (cmd in-pa in-len out-pa out-len)
   "IOS_Ioctl handler for /dev/usb/kbd (0x00 set LEDs, 0x01 get LEDs)"
   (declare (type u32 cmd in-pa in-len out-pa out-len))
+  ;; UNVERIFIED exact hardware error code for null/wrapping /dev/usb/kbd LED pointers
   (case cmd
     (#x00                               ; set LEDs
-     (cond ((or (= in-pa 0) (< in-len 1)) 0)
+     (cond ((= in-len 0) 0)
            ((not (ipc-range-ok in-pa in-len)) +ipc-einval+)
            (t (setq *kbd-leds* (logand (gc-read8 in-pa) #xFF))
               0)))
     (#x01                               ; get LEDs
-     (cond ((or (= out-pa 0) (< out-len 1)) 0)
+     (cond ((= out-len 0) 0)
            ((not (ipc-range-ok out-pa out-len)) +ipc-einval+)
            (t (gc-write8 out-pa *kbd-leds*)
               0)))
