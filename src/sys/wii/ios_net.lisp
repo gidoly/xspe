@@ -309,18 +309,24 @@
     (#x0F +ipc-ok+)                     ; SO_STARTUP
     (#x10 +ipc-ok+)                     ; SO_CLEANUP
     (#x14                               ; SO_GETHOSTID (offline, no IP)
-     (when (and (>= out-len 4) (ipc-range-ok out-pa 4))
-       (gc-write32 out-pa 0))
-     0)
+     ;; UNVERIFIED exact error code for u32-wrapping /dev/net/ip/top IPC pointers
+     (if (and (> out-len 0) (or (< out-len 4) (not (ipc-range-ok out-pa 4))))
+         +so-einval+
+         (progn
+           (when (>= out-len 4)
+             (gc-write32 out-pa 0))
+           0)))
     (#x15 0)                            ; SO_GETLASTERROR (offline, none latched)
     (#x1F                               ; SO_GETINTERFACEOPT
-     (when (> out-len 0)
-       (let ((n (min out-len #x10000)))
-         (declare (type u32 n))
-         (when (ipc-range-ok out-pa n)
-           (dotimes (i n)
-             (gc-write8 (+ out-pa i) 0)))))
-     +ipc-ok+)
+     (if (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000))))
+         +so-einval+
+         (progn
+           (when (> out-len 0)
+             (let ((n (min out-len #x10000)))
+               (declare (type u32 n))
+               (dotimes (i n)
+                 (gc-write8 (+ out-pa i) 0))))
+           +ipc-ok+)))
     (#x0E                               ; SO_SOCKET (offline table; UNVERIFIED live)
      (if (or (< in-len 12) (not (ipc-range-ok in-pa 12)))
          +so-einval+
@@ -391,42 +397,48 @@
     (#x07                               ; SO_GETSOCKNAME
      (let ((fd (if (and (>= in-len 4) (ipc-range-ok in-pa 4)) (gc-read32 in-pa) +so-ebadf+)))
        (declare (type u32 fd))
-       (cond ((so-valid-fd-p fd)
+       (cond ((not (so-valid-fd-p fd)) +so-ebadf+)
+             ((and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000)))) +so-einval+)
+             (t
               (when (> out-len 0)
                 (let ((n (min out-len #x10000)))
                   (declare (type u32 n))
-                  (when (ipc-range-ok out-pa n)
-                    (dotimes (i n)
-                      (gc-write8 (+ out-pa i) 0))
-                    (when (>= out-len 4)
-                      (let ((port (aref *so-port* fd)))
-                        (declare (type u16 port))
-                        (gc-write8 (+ out-pa 2) (ash port -8))
-                        (gc-write8 (+ out-pa 3) (logand port #xFF)))))))
-              0)
-             (t +so-ebadf+))))
+                  (dotimes (i n)
+                    (gc-write8 (+ out-pa i) 0))
+                  (when (>= out-len 4)
+                    (let ((port (aref *so-port* fd)))
+                      (declare (type u16 port))
+                      (gc-write8 (+ out-pa 2) (ash port -8))
+                      (gc-write8 (+ out-pa 3) (logand port #xFF))))))
+              0))))
     ((#x08 #x09)                        ; SO_GETSOCKOPT, SO_SETSOCKOPT
      (let ((fd (if (and (>= in-len 4) (ipc-range-ok in-pa 4)) (gc-read32 in-pa) +so-ebadf+)))
        (declare (type u32 fd))
-       (cond ((so-valid-fd-p fd)
+       (cond ((not (so-valid-fd-p fd)) +so-ebadf+)
+             ((and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000)))) +so-einval+)
+             (t
               (when (> out-len 0)
                 (let ((n (min out-len #x10000)))
                   (declare (type u32 n))
-                  (when (ipc-range-ok out-pa n)
-                    (dotimes (i n)
-                      (gc-write8 (+ out-pa i) 0)))))
-              0)
-             (t +so-ebadf+))))
+                  (dotimes (i n)
+                    (gc-write8 (+ out-pa i) 0))))
+              0))))
     (#x11                               ; SO_GETRESOLVER
-     (when (and (>= out-len 8) (ipc-range-ok out-pa 8))
-       (gc-write32 out-pa *so-dns1*)
-       (gc-write32 (+ out-pa 4) *so-dns2*))
-     0)
+     (if (and (> out-len 0) (or (< out-len 8) (not (ipc-range-ok out-pa 8))))
+         +so-einval+
+         (progn
+           (when (>= out-len 8)
+             (gc-write32 out-pa *so-dns1*)
+             (gc-write32 (+ out-pa 4) *so-dns2*))
+           0)))
     (#x12                               ; SO_SETRESOLVER
-     (when (and (>= in-len 8) (ipc-range-ok in-pa 8))
-       (setq *so-dns1* (gc-read32 in-pa)
-             *so-dns2* (gc-read32 (+ in-pa 4))))
-     0)
+     (if (and (> in-len 0) (or (< in-len 8) (not (ipc-range-ok in-pa 8))))
+         +so-einval+
+         (progn
+           (when (>= in-len 8)
+             (setq *so-dns1* (gc-read32 in-pa)
+                   *so-dns2* (gc-read32 (+ in-pa 4))))
+           0)))
     (t +so-enetdown+)))
 
 (defun ios-so-ioctl (ioctl in-pa in-len out-pa out-len)
@@ -487,7 +499,9 @@
             (arg-pa (if (> out-cnt 0) (ipc-vec-ptr vec-pa in-cnt) 0))
             (arg-len (if (> out-cnt 0) (ipc-vec-len vec-pa in-cnt) 0)))
         (declare (type u32 res-pa res-len arg-pa arg-len))
-        (if (and (> in-cnt 0) (or (< res-len 4) (not (ipc-range-ok res-pa 4))))
+        ;; UNVERIFIED exact error code for u32-wrapping /dev/net/ssl IPC pointers
+        (if (or (and (> in-cnt 0) (or (< res-len 4) (not (ipc-range-ok res-pa 4))))
+                (and (> out-cnt 0) (or (< arg-len 4) (not (ipc-range-ok arg-pa 4)))))
             +ipc-einval+
             (case ioctl
               (#x01                         ; IOCTLV_SSL_NEW
@@ -544,54 +558,79 @@
 (defun wd-dispatch (ioctl in-pa in-len out-pa out-len)
   "shared offline handler for /dev/net/wd/command IOCTL/IOCTLV (live games UNVERIFIED)"
   (declare (type u32 ioctl in-pa in-len out-pa out-len))
+  ;; UNVERIFIED exact error code for u32-wrapping /dev/net/wd/command IPC pointers
   (case ioctl
     (#x1001                             ; WD_GetMode
-     (when (and (>= out-len 4) (ipc-range-ok out-pa 4))
-       (gc-write32 out-pa *wd-mode*))
-     +ipc-ok+)
+     (if (and (> out-len 0) (or (< out-len 4) (not (ipc-range-ok out-pa 4))))
+         +ipc-einval+
+         (progn
+           (when (>= out-len 4)
+             (gc-write32 out-pa *wd-mode*))
+           +ipc-ok+)))
     (#x1002                             ; WD_GetLinkLevel (0 = offline)
-     (when (and (>= out-len 4) (ipc-range-ok out-pa 4))
-       (gc-write32 out-pa 0))
-     +ipc-ok+)
+     (if (and (> out-len 0) (or (< out-len 4) (not (ipc-range-ok out-pa 4))))
+         +ipc-einval+
+         (progn
+           (when (>= out-len 4)
+             (gc-write32 out-pa 0))
+           +ipc-ok+)))
     (#x1003                             ; WD_Scan (no APs found offline)
-     (wd-zero-buf out-pa out-len)
-     +ipc-ok+)
+     (if (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000))))
+         +ipc-einval+
+         (progn
+           (wd-zero-buf out-pa out-len)
+           +ipc-ok+)))
     (#x1005                             ; WD_SetConfig
-     (when (and (>= in-len 4) (ipc-range-ok in-pa 4))
-       (let ((cfg (gc-read32 in-pa)))
-         (declare (type u32 cfg))
-         (setq *wd-mode* cfg)
-         (let ((ch (logand cfg #xFFFF)))
-           (declare (type u32 ch))
-           (when (and (>= ch 1) (<= ch 14))
-             (setq *wd-channel* ch)))))
-     +ipc-ok+)
+     (if (and (> in-len 0) (or (< in-len 4) (not (ipc-range-ok in-pa 4))))
+         +ipc-einval+
+         (progn
+           (when (>= in-len 4)
+             (let ((cfg (gc-read32 in-pa)))
+               (declare (type u32 cfg))
+               (setq *wd-mode* cfg)
+               (let ((ch (logand cfg #xFFFF)))
+                 (declare (type u32 ch))
+                 (when (and (>= ch 1) (<= ch 14))
+                   (setq *wd-channel* ch)))))
+           +ipc-ok+)))
     (#x100B                             ; WD_GetRadioLevel (0 = offline)
-     (when (and (>= out-len 4) (ipc-range-ok out-pa 4))
-       (gc-write32 out-pa 0))
-     +ipc-ok+)
+     (if (and (> out-len 0) (or (< out-len 4) (not (ipc-range-ok out-pa 4))))
+         +ipc-einval+
+         (progn
+           (when (>= out-len 4)
+             (gc-write32 out-pa 0))
+           +ipc-ok+)))
     (#x1006                             ; WD_SetRadioLevel (offline no-op)
      +ipc-ok+)
     (#x100C                             ; WD_GetAssociationStatus (0 = offline)
-     (when (and (>= out-len 4) (ipc-range-ok out-pa 4))
-       (gc-write32 out-pa 0))
-     +ipc-ok+)
+     (if (and (> out-len 0) (or (< out-len 4) (not (ipc-range-ok out-pa 4))))
+         +ipc-einval+
+         (progn
+           (when (>= out-len 4)
+             (gc-write32 out-pa 0))
+           +ipc-ok+)))
     (#x100F                             ; WD_GetChannel
-     (when (and (>= out-len 4) (ipc-range-ok out-pa 4))
-       (gc-write32 out-pa *wd-channel*))
-     +ipc-ok+)
+     (if (and (> out-len 0) (or (< out-len 4) (not (ipc-range-ok out-pa 4))))
+         +ipc-einval+
+         (progn
+           (when (>= out-len 4)
+             (gc-write32 out-pa *wd-channel*))
+           +ipc-ok+)))
     (#x100E                             ; WD_GetInfo
-     (when (and (> out-len 0) (ipc-range-ok out-pa (min out-len #x90)))
-       (wd-zero-buf out-pa (min out-len #x90))
-       (when (>= out-len 6)
-         (ncd-write-mac out-pa))
-       (when (>= out-len 8)
-         (gc-write8 (+ out-pa 6) #x55)  ; 'U'
-         (gc-write8 (+ out-pa 7) #x53)) ; 'S'
-       (when (>= out-len 10)
-         (gc-write8 (+ out-pa 8) #x07)  ; enabled channels #x07FF BE
-         (gc-write8 (+ out-pa 9) #xFF)))
-     +ipc-ok+)
+     (if (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x90))))
+         +ipc-einval+
+         (progn
+           (when (> out-len 0)
+             (wd-zero-buf out-pa (min out-len #x90))
+             (when (>= out-len 6)
+               (ncd-write-mac out-pa))
+             (when (>= out-len 8)
+               (gc-write8 (+ out-pa 6) #x55)  ; 'U'
+               (gc-write8 (+ out-pa 7) #x53)) ; 'S'
+             (when (>= out-len 10)
+               (gc-write8 (+ out-pa 8) #x07)  ; enabled channels #x07FF BE
+               (gc-write8 (+ out-pa 9) #xFF)))
+           +ipc-ok+)))
     (t
      (when (= (logand *ios-net-said* 8) 0)
        (setq *ios-net-said* (logior *ios-net-said* 8))
