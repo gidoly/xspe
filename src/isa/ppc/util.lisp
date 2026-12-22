@@ -185,7 +185,7 @@
 (defmacro ppu-commit (form)
   (destructuring-bind (op file n value) form
     (unless (eq op 'set-reg) (error "ppu-commit: ~S is not a SET-REG form" form))
-    (if (ppu-model-has :oea64)
+    (if (or (ppu-model-has :oea64) (ppu-model-has :oea))
         (let ((v (gensym "V")))
           `(let ((,v ,value)) (when (= (ppu-exc cpu) 0) (set-reg ,file ,n ,v))))
         form)))

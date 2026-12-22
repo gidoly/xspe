@@ -1,0 +1,7 @@
+dsi: cnt=1 dar=20050000 dsisr=40000000 sdr1=00100000 sr2=00000123
+pte: w0=80009180 w1-init=10050002 w1-final=10050182
+aes-via-pte: w0=6BC1BEE2 w1=2E409F96 w2=E93D7E11 w3=7393172A match=1 echo=A513700D
+ipc: irq-cnt=1 armmsg=10050000 ppc-ack=B137AC00 arm-done=CAFEBABE ppc-done=B137D00E total-irqs=1
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch137: done
+[exit 0]

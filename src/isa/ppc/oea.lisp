@@ -230,6 +230,110 @@
 ;;; address translation
 
 (defconstant +ppc-no-bat+ #x100000000)
+(defconstant +ppc-fault+ #x100000001)
+
+;; DSISR bits (32-bit, MSB-0): 1 (not found), 4 (protection), 6 (store) ([PPC32PEM] 6.4.3)
+(defconstant +dsisr-notfound+ #x40000000)
+(defconstant +dsisr-protect+ #x08000000)
+(defconstant +dsisr-store+ #x02000000)
+
+;; physical memory accesses for the 32-bit hashed page table walk; the machine defines them again
+(declaim (notinline ppc32-phys-read32 ppc32-phys-write32))
+(defun ppc32-phys-read32 (pa)
+  (declare (type (unsigned-byte 32) pa) (ignore pa))
+  0)
+(defun ppc32-phys-write32 (pa v)
+  (declare (type (unsigned-byte 32) pa v) (ignore pa v))
+  nil)
+
+(defun ppc32-data-fault (cpu ea store bits)
+  "record a 32-bit DSI fault: DAR <- EA, DSISR <- BITS | (store ? DSISR_STORE : 0), ppu-exc <- +exc-dsi+"
+  (declare (type ppu cpu) (type (unsigned-byte 32) ea bits) (type (unsigned-byte 1) store))
+  (setf (aref (ppu-spr cpu) +spr-dar+) ea
+        (aref (ppu-spr cpu) +spr-dsisr+) (logior bits (if (= store 1) +dsisr-store+ 0))
+        (ppu-exc cpu) +exc-dsi+)
+  +ppc-fault+)
+
+(defun ppc32-pteg (sdr1 hash)
+  "the physical address of the 64-byte PTEG for HASH (19 bits) under SDR1 ([PPC32PEM] 7.6.1.2)"
+  (declare (type (unsigned-byte 32) sdr1 hash))
+  (let* ((htaborg (logand sdr1 #xFFFF0000))
+         (htabmask (ldb (byte 9 0) sdr1))
+         (mid9 (logand (ldb (byte 9 10) hash) htabmask))
+         (lo10 (logand hash #x3FF)))
+    (logior htaborg (ash mid9 16) (ash lo10 6))))
+
+(defun ppc32-pte-find (sdr1 hash hbit vsid api)
+  "search the 8 PTEs in the PTEG at HASH for V=1, H=HBIT, matching VSID (24 bits) and API (6 bits);
+   returns the physical address of the matching PTE, or +ppc-fault+"
+  (declare (type (unsigned-byte 32) sdr1 hash vsid api) (type (unsigned-byte 1) hbit))
+  (let ((base (ppc32-pteg sdr1 hash))
+        (found +ppc-fault+))
+    (declare (type (unsigned-byte 64) found) (type (unsigned-byte 32) base))
+    (dotimes (i 8)
+      (let* ((pte (+ base (* 8 i)))
+             (w0 (ppc32-phys-read32 pte)))
+        (when (and (= found +ppc-fault+)
+                   (= (ldb (byte 1 31) w0) 1)
+                   (= (ldb (byte 1 6) w0) hbit)
+                   (= (ldb (byte 24 7) w0) vsid)
+                   (= (ldb (byte 6 0) w0) api))
+          (setq found pte))))
+    found))
+
+(defun ppc32-pte-search (sdr1 sr ea)
+  "search the primary and secondary PTEGs for EA in segment SR under SDR1; PTE physical address or +ppc-fault+"
+  (declare (type (unsigned-byte 32) sdr1 sr ea))
+  (let* ((vsid (ldb (byte 24 0) sr))
+         (page-idx (ldb (byte 16 12) ea))
+         (api (ldb (byte 6 22) ea))
+         (h1 (logxor (logand vsid #x7FFFF) page-idx))
+         (h2 (logand (lognot h1) #x7FFFF))
+         (pte (ppc32-pte-find sdr1 h1 0 vsid api)))
+    (declare (type (unsigned-byte 64) pte))
+    (if (= pte +ppc-fault+)
+        (ppc32-pte-find sdr1 h2 1 vsid api)
+        pte)))
+
+(defun ppc32-pp-read-p (key pp)
+  (declare (type (unsigned-byte 1) key) (type (unsigned-byte 2) pp))
+  (not (and (= key 1) (= pp 0))))
+
+(defun ppc32-pp-write-p (key pp)
+  (declare (type (unsigned-byte 1) key) (type (unsigned-byte 2) pp))
+  (or (and (= key 0) (/= pp 3)) (and (= key 1) (= pp 2))))
+
+(defun ppc32-translate-data (cpu ea store)
+  "translate data effective address EA (STORE 1 for store, 0 for load):
+   real mode -> EA; DBAT hit -> PA; otherwise walk SR[EA>>28] and SDR1 hashed page table;
+   on miss or protection failure raises DSI (+exc-dsi+) with DAR/DSISR and returns +ppc-fault+"
+  (declare (type ppu cpu) (type (unsigned-byte 32) ea) (type (unsigned-byte 1) store))
+  (let ((pa (ppc-translate cpu ea 0)))
+    (declare (type (unsigned-byte 64) pa))
+    (if (/= pa +ppc-no-bat+)
+        pa
+        (let* ((msr (ppu-msr cpu))
+               (sr (aref (ppu-sr cpu) (ldb (byte 4 28) ea))))
+          (if (= (ldb (byte 1 31) sr) 1)
+              (ppc32-data-fault cpu ea store +dsisr-notfound+)
+              (let ((pte (ppc32-pte-search (aref (ppu-spr cpu) +spr-sdr1+) sr ea)))
+                (declare (type (unsigned-byte 64) pte))
+                (if (= pte +ppc-fault+)
+                    (ppc32-data-fault cpu ea store +dsisr-notfound+)
+                    (let* ((pte32 (logand pte #xFFFFFFFF))
+                           (w1 (ppc32-phys-read32 (+ pte32 4)))
+                           (pp (ldb (byte 2 0) w1))
+                           (key (if (= (ldb (byte 1 +msr-pr+) msr) 1)
+                                    (ldb (byte 1 29) sr)
+                                    (ldb (byte 1 30) sr))))
+                      (declare (type (unsigned-byte 32) pte32 w1) (type (unsigned-byte 1) key))
+                      (if (if (= store 1)
+                              (not (ppc32-pp-write-p key pp))
+                              (not (ppc32-pp-read-p key pp)))
+                          (ppc32-data-fault cpu ea store +dsisr-protect+)
+                          (let ((w1b (logior w1 (ash 1 8) (if (= store 1) (ash 1 7) 0))))
+                            (when (/= w1b w1) (ppc32-phys-write32 (+ pte32 4) w1b))
+                            (logior (logand w1 #xFFFFF000) (logand ea #xFFF))))))))))))
 
 (defun ppc-bat-lookup (cpu ea base valid-bit)
   "search four BAT pairs starting at SPR BASE for EA; physical address or +ppc-no-bat+"
