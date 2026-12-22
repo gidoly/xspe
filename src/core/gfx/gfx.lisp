@@ -956,6 +956,26 @@
   (declare (type gfx g))
   (if (< (gfx-finite-f32 (gfx-ref g viewport 0 height) 0.0) 0.0) 0 1))
 
+(defun gfx-tex-dims-valid-p (w h d layers levels is-3d is-cube max-2d max-3d max-layers max-levels)
+  "Return T when texture dimensions W x H x D, LAYERS, and LEVELS fit host limits MAX-2D / MAX-3D / MAX-LAYERS / MAX-LEVELS."
+  (declare (type u32 w h d layers levels max-2d max-3d max-layers max-levels) (type u8 is-3d is-cube))
+  (let* ((ed (if (/= is-3d 0) (if (= d 0) 1 d) 1))
+         (el (if (/= is-3d 0) 1 (if (= layers 0) 1 layers)))
+         (em (if (= levels 0) 1 levels))
+         (cur (max w h ed))
+         (lim 1))
+    (declare (type u32 ed el em cur lim))
+    (when (or (= w 0) (= h 0)) (return-from gfx-tex-dims-valid-p nil))
+    (when (if (/= is-3d 0)
+              (or (> w max-3d) (> h max-3d) (> ed max-3d))
+              (or (> w max-2d) (> h max-2d) (> el max-layers)
+                  (and (/= is-cube 0) (or (/= w h) (/= el 6)))))
+      (return-from gfx-tex-dims-valid-p nil))
+    (dotimes (i 32)
+      (when (<= cur 1) (return))
+      (setq cur (ash cur -1) lim (+ lim 1)))
+    (<= em (min lim max-levels))))
+
 (defun gfx-clamp-scissor (dst src idx pw ph)
   "Clamp scissor IDX from SRC into DST within pass bounds PW x PH."
   (declare (type gfx dst src) (type u32 idx pw ph))

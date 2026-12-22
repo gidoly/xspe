@@ -1594,6 +1594,38 @@ static uint32_t depth_copy_bytes(DXGI_FORMAT fmt, uint32_t aspect)
 	return 4u;
 }
 
+static int dx12p_texture_desc_valid(uint32_t width, uint32_t height, uint32_t depth, uint32_t layers,
+	uint32_t levels, int is_3d, int is_cube, int is_depth, DXGI_FORMAT res_fmt)
+{
+	uint32_t eff_depth = is_3d ? (depth ? depth : 1u) : 1u;
+	uint32_t eff_layers = is_3d ? 1u : (layers ? layers : 1u);
+	uint32_t eff_levels = levels ? levels : 1u;
+	uint32_t max_dim = width > height ? width : height;
+	uint32_t max_levels = 1u;
+	uint32_t m;
+
+	if (width == 0 || height == 0 || res_fmt == DXGI_FORMAT_UNKNOWN)
+		return 0;
+	if (is_depth && is_3d)
+		return 0;
+	if (is_3d) {
+		if (width > 2048u || height > 2048u || eff_depth > 2048u)
+			return 0;
+		if (eff_depth > max_dim)
+			max_dim = eff_depth;
+	} else {
+		if (width > 16384u || height > 16384u || eff_layers > 2048u)
+			return 0;
+		if (is_cube && (width != height || eff_layers != 6u))
+			return 0;
+	}
+	for (m = max_dim; m > 1u; m >>= 1)
+		max_levels++;
+	if (eff_levels > max_levels || eff_levels > 15u)
+		return 0;
+	return 1;
+}
+
 uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t depth, uint32_t layers, uint32_t levels,
 	uint32_t format, uint32_t flags)
 {
@@ -1611,9 +1643,9 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 	int is_cube = !is_3d && (flags & 4u) != 0 && (layers == 6u);
 	HRESULT hr;
 
-	if (!P.open || !P.dev || width == 0 || height == 0 || res_fmt == DXGI_FORMAT_UNKNOWN)
+	if (!P.open || !P.dev)
 		return 0;
-	if (is_depth && is_3d)
+	if (!dx12p_texture_desc_valid(width, height, depth, layers, levels, is_3d, is_cube, is_depth, res_fmt))
 		return 0;
 	idx = alloc_image_slot();
 	if (idx >= DX12P_MAX_IMAGES)

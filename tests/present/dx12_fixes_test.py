@@ -13,6 +13,7 @@ FRAME_LISP = ROOT / "src" / "present" / "dx12frame.lisp"
 GFX_LISP = ROOT / "src" / "present" / "dx12gfx.lisp"
 PRESENT_C = ROOT / "tools" / "ctil" / "resolute" / "dx12" / "present.c"
 DX12_C = ROOT / "tools" / "ctil" / "resolute" / "dx12" / "dx12.c"
+GPUPRESENT_LISP = ROOT / "src" / "sys" / "nx" / "gpupresent.lisp"
 
 
 def extract_defun(text: str, name: str) -> str:
@@ -195,6 +196,88 @@ def test_d32fs8_depth_target_format() -> None:
     assert "DXGI_FORMAT_X32_TYPELESS_G8X24_UINT" in iss
 
 
+def test_gpupresent_sweep_crash_guards() -> None:
+    text = GPUPRESENT_LISP.read_text(encoding="utf-8")
+
+    xl = extract_defun(text, "mx-dx12-translate")
+    assert "(< pl pe)" in xl, "mx-dx12-translate must guard mxgfx-part-words against pl < pe underflow"
+    assert "(mxgfx-part-words pe pl)" in xl
+
+    tex = extract_defun(text, "mx-dx12-texture-at")
+    assert "(not (gfx-tex-dims-valid-p w h d layers levels (if d3 1 0) (if is-cube 1 0) 16384 2048 2048 15))" in tex
+
+
+def test_dx12p_texture_desc_valid_unit() -> None:
+    import tempfile
+
+    text = PRESENT_C.read_text(encoding="utf-8")
+    fn = extract_c_func(text, "dx12p_texture_desc_valid")
+    ht = extract_c_func(text, "host_dx12p_texture")
+    assert "dx12p_texture_desc_valid(width, height, depth, layers, levels, is_3d, is_cube, is_depth, res_fmt)" in ht
+
+    cc = shutil.which("clang") or shutil.which("gcc")
+    if not cc:
+        return
+    harness = f"""
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+typedef uint32_t DXGI_FORMAT;
+#define DXGI_FORMAT_UNKNOWN 0u
+#define DXGI_FORMAT_R8G8B8A8_UNORM 28u
+
+static int {fn}
+
+static void check(int cond, const char *msg) {{
+    if (!cond) {{
+        fprintf(stderr, "FAIL: %s\\n", msg);
+        exit(1);
+    }}
+}}
+
+int main(void) {{
+    /* Valid 2D, array, cube, 3D */
+    check(dx12p_texture_desc_valid(1280, 720, 1, 1, 1, 0, 0, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 1, "1280x720 2D");
+    check(dx12p_texture_desc_valid(16384, 1, 1, 1, 15, 0, 0, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 1, "16384x1 15 mips");
+    check(dx12p_texture_desc_valid(256, 256, 1, 6, 9, 0, 1, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 1, "256 cube");
+    check(dx12p_texture_desc_valid(64, 64, 64, 1, 7, 1, 0, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 1, "64^3 3D");
+    check(dx12p_texture_desc_valid(2048, 2048, 2048, 1, 12, 1, 0, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 1, "2048^3 3D");
+    check(dx12p_texture_desc_valid(64, 64, 1, 2048, 1, 0, 0, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 1, "2048 layers");
+    check(dx12p_texture_desc_valid(64, 64, 0, 0, 0, 0, 0, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 1, "defaults for 0");
+
+    /* Invalid: >16384 2D (exact id=597 sweep crash widths 30720 and 65280) */
+    check(dx12p_texture_desc_valid(30720, 1, 1, 1, 1, 0, 0, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 0, "30720x1 rejected");
+    check(dx12p_texture_desc_valid(65280, 1, 1, 1, 1, 0, 0, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 0, "65280x1 rejected");
+    check(dx12p_texture_desc_valid(16385, 1, 1, 1, 1, 0, 0, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 0, "16385x1 rejected");
+    check(dx12p_texture_desc_valid(1, 16385, 1, 1, 1, 0, 0, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 0, "1x16385 rejected");
+    check(dx12p_texture_desc_valid(64, 64, 1, 2049, 1, 0, 0, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 0, "2049 layers rejected");
+
+    /* Invalid: 3D limits, cube mismatch, mip overflow, depth+3D, zero dims, UNKNOWN */
+    check(dx12p_texture_desc_valid(2049, 1, 1, 1, 1, 1, 0, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 0, "3D w=2049 rejected");
+    check(dx12p_texture_desc_valid(1, 2049, 1, 1, 1, 1, 0, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 0, "3D h=2049 rejected");
+    check(dx12p_texture_desc_valid(1, 1, 2049, 1, 1, 1, 0, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 0, "3D d=2049 rejected");
+    check(dx12p_texture_desc_valid(64, 32, 1, 6, 1, 0, 1, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 0, "non-square cube rejected");
+    check(dx12p_texture_desc_valid(64, 64, 1, 5, 1, 0, 1, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 0, "5-layer cube rejected");
+    check(dx12p_texture_desc_valid(16, 16, 1, 1, 6, 0, 0, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 0, "16x16 6 mips rejected");
+    check(dx12p_texture_desc_valid(16384, 1, 1, 1, 16, 0, 0, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 0, "16 mips rejected");
+    check(dx12p_texture_desc_valid(64, 64, 4, 1, 1, 1, 0, 1, DXGI_FORMAT_R8G8B8A8_UNORM) == 0, "depth 3D rejected");
+    check(dx12p_texture_desc_valid(0, 64, 1, 1, 1, 0, 0, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 0, "zero w rejected");
+    check(dx12p_texture_desc_valid(64, 0, 1, 1, 1, 0, 0, 0, DXGI_FORMAT_R8G8B8A8_UNORM) == 0, "zero h rejected");
+    check(dx12p_texture_desc_valid(64, 64, 1, 1, 1, 0, 0, 0, DXGI_FORMAT_UNKNOWN) == 0, "UNKNOWN fmt rejected");
+    return 0;
+}}
+"""
+    with tempfile.TemporaryDirectory() as td:
+        src = pathlib.Path(td) / "t.c"
+        exe = pathlib.Path(td) / "t.exe"
+        src.write_text(harness, encoding="utf-8")
+        res = subprocess.run([cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", str(src), "-o", str(exe)],
+                             capture_output=True, text=True)
+        assert res.returncode == 0, f"{cc} compile failed:\n{res.stderr}"
+        run = subprocess.run([str(exe)], capture_output=True, text=True)
+        assert run.returncode == 0, f"unit test failed:\n{run.stderr}"
+
+
 def main() -> int:
     test_dx12frame_arena_resets()
     print("ok test_dx12frame_arena_resets")
@@ -204,6 +287,10 @@ def main() -> int:
     print("ok test_present_c_contracts")
     test_d32fs8_depth_target_format()
     print("ok test_d32fs8_depth_target_format")
+    test_gpupresent_sweep_crash_guards()
+    print("ok test_gpupresent_sweep_crash_guards")
+    test_dx12p_texture_desc_valid_unit()
+    print("ok test_dx12p_texture_desc_valid_unit")
     test_present_c_syntax_check()
     print("ok test_present_c_syntax_check")
     return 0
