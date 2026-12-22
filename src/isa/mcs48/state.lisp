@@ -65,7 +65,7 @@
   (psw :width 8 :role :flags
        :fields ((sp0 0) (sp1 1) (sp2 2) (bs 4) (f0 5) (ac 6) (cy 7))))
 
-(defexceptions mcs48 :place (mcs48-exc cpu) :exit (return-from mcs48-sem 0)
+(defexceptions mcs48 :place (mcs48-exc cpu)
   :kinds ((:not-described +exc-refused+)))
 
 (defcontrol mcs48 :pc (mcs48-pc cpu) :npc (mcs48-npc cpu) :addr-width 12 :insn-bytes 1 :rel-base :pc)

@@ -18,6 +18,7 @@
     #:mcs48-rom-read8 #:mcs48-xram-read8 #:mcs48-xram-write8
     #:mcs48-io-read8 #:mcs48-io-write8
     ;; guest execution (exec.lisp)
+    #:mcs48-decode #:mcs48-execute
     #:mcs48-reset #:mcs48-step #:mcs48-run #:mcs48-set-t1
     ;; assembler helper (asm.lisp)
     #:mcs48-assemble))
