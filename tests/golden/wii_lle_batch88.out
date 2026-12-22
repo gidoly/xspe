@@ -1,0 +1,5 @@
+locked: def FFFFFFFF ahb 00000000 rd-ok 0/14 wr-blk 15/15 arm-ok 15/15
+matrix: devs 14 self-rd 14/14 other-rd-blk 182/182 self-wr 14/14 other-wr-blk 182/182
+ppc31: blk 10/10 en 10/10 aip 2200000F f8r 00000000 f8w 55AA55AA other-blk 14/14
+restore: ahb FFFFFFFF ehci 11000001 mem 1100000E unknown 0 unmapped 0
+[exit 0]
