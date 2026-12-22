@@ -1,0 +1,5 @@
+fiq: cnt 1 r8 F8F80248 r12 FCFC0248 spsr 00000093 fiqmask 00000000
+svc: r8 11110248 r9 22220248 r10 33330248 r11 44440248 r12 55550248
+ipc: ack A5A50248 irq A5A50248 done 1 verify 600D0248 armirq 00000000 ppcirq 00000001
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
