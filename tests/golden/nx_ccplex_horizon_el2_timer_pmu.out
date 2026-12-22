@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL2=8, EL1=4, EL0=0)
+ok CNTVOFF_EL2 readback
+ok CNTVCT_EL0 subtracts CNTVOFF_EL2 (bracketed by CNTPCT_EL0)
+ok CNTHP timer fires GICv2 PPI 26 (cnt=1, intid=26, ISTATUS=1)
+ok CNTHCTL_EL2 traps EL1PCTEN and EL1PCEN to EL2 (cnt=2, EC=#x18)
+ok PMU control regs (PMCR_EL0, PMCNTENSET_EL0, PMUSERENR_EL0)
+ok PMCCNTR_EL0 advances monotonically from EL0
+ok zero unexpected EL2 faults
+ok zero unexpected EL1 faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_el2_timer_pmu: all passed
+[exit 0]
