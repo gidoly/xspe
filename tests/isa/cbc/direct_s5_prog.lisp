@@ -13,7 +13,7 @@
 ;;;;   3. deftype / the / locally / declare transparency, array-total-size /
 ;;;;      array-dimension, char / schar / char-code / code-char, and
 ;;;;      rotatef / shiftf (on locals, array elements, and (ldb ...) places).
-;;;; Expected return value from main: 5650 (low 8 bits = 18 for cbcaot --exec).
+;;;; Expected return value from main: 5651 (low 8 bits = 19 for cbcaot --exec).
 
 (defpackage :cbc.direct.s5
   (:use :cl :core))
@@ -30,6 +30,12 @@
 (defun opt-calc (a &optional (b 10) (c (+ a b) c-p) (d (bump-default) d-p))
   (+ a (* b 2) (* c 3) (if c-p 100 0) (* d 4) (if d-p 1000 0)))
 
+(defun opt-float-default (&optional (y 2.5d0))
+  y)
+
+(defun opt-nil-sp (a &optional (b nil b-p))
+  (if b-p (+ a b) (- a)))
+
 (defun test-optional ()
   (let ((acc 0))
     (setq *opt-side-effects* 0)
@@ -37,6 +43,16 @@
     (incf acc (opt-calc 5 3))             ;; 63  (side-effects = 2)
     (incf acc (opt-calc 5 3 2))           ;; 145 (side-effects = 3)
     (incf acc (opt-calc 5 3 2 1))         ;; 1121 (side-effects = 3)
+    (unless (= (truncate (opt-float-default)) 2)
+      (return-from test-optional -1))
+    (unless (= (truncate (opt-float-default 3.5d0)) 3)
+      (return-from test-optional -2))
+    (unless (= (opt-nil-sp 5) -5)
+      (return-from test-optional -3))
+    (unless (= (opt-nil-sp 5 0) 5)
+      (return-from test-optional -4))
+    (unless (= (opt-nil-sp 5 7) 12)
+      (return-from test-optional -5))
     (flet ((loc-opt (x &optional (y (* x 2) y-p))
              (+ x y (if y-p 10 0))))
       (incf acc (loc-opt 4))              ;; 12
@@ -90,8 +106,24 @@
 (defconstant +folded-bits+
   (+ (integer-length #x100) (logcount #x55) (ldb (byte 4 4) #x73)))
 
-(defun rt-int-len (v) (integer-length v))
-(defun rt-logcnt (v) (logcount v))
+(defconstant +folded-u64-bits+
+  (+ (logcount #xFFFFFFFFFFFFFFFF) (integer-length #x8000000000000000)))
+
+(defun rt-int-len (v)
+  (declare (type (signed-byte 64) v))
+  (integer-length v))
+
+(defun rt-logcnt (v)
+  (declare (type (signed-byte 64) v))
+  (logcount v))
+
+(defun rt-u64-int-len (v)
+  (declare (type (unsigned-byte 64) v))
+  (integer-length v))
+
+(defun rt-u64-logcnt (v)
+  (declare (type (unsigned-byte 64) v))
+  (logcount v))
 
 (defun test-bitwise ()
   (let ((acc 0)
@@ -101,6 +133,21 @@
         (sh2 -2)
         (sh3 -3)
         (neg -32))
+    ;; Unsigned 64-bit literal & declared runtime logcount / integer-length
+    (unless (= +folded-u64-bits+ 128)
+      (return-from test-bitwise -1))
+    (unless (= (logcount #xFFFFFFFFFFFFFFFF) 64)
+      (return-from test-bitwise -2))
+    (unless (= (integer-length #x8000000000000000) 64)
+      (return-from test-bitwise -3))
+    (unless (= (rt-u64-logcnt #xFFFFFFFFFFFFFFFF) 64)
+      (return-from test-bitwise -4))
+    (unless (= (rt-u64-int-len #x8000000000000000) 64)
+      (return-from test-bitwise -5))
+    (unless (= (rt-u64-logcnt #x8000000000000000) 1)
+      (return-from test-bitwise -6))
+    (unless (= (rt-u64-int-len 0) 0)
+      (return-from test-bitwise -7))
     ;; Runtime integer-length (non-negative & negative signed 64-bit)
     (incf acc (+ (rt-int-len 0) (rt-int-len 1) (rt-int-len 7)
                  (rt-int-len 8) (rt-int-len #x12345)

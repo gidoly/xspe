@@ -65,6 +65,7 @@ lt *lt_k(int k);
 int lt_same(const lt *a, const lt *b);
 lt *lt_join(lt *a, lt *b);
 lt *lt_parse(L spec, L form);        /* Lisp type specifier -> lt (NULL for T) */
+L expand_deftype(L spec, L form);    /* expand deftype aliases (errors after 32 rounds) */
 const char *lt_ctype(const lt *t);   /* storage C type */
 char *lt_str(const lt *t);           /* for messages */
 

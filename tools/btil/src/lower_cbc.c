@@ -342,6 +342,7 @@ typedef struct {
 	int val_kind;
 	int elem_bytes;
 	int elem_signed;
+	int int_signed;    /* -1 unknown, 0 declared unsigned, 1 declared signed */
 	int has_len;
 	size_t arr_len;
 	L struct_type;
@@ -808,29 +809,9 @@ static char *mangle_cname(const char *prefix, L sym)
 	return out;
 }
 
-static L cbc_sym_getprop(L sym, const char *prop_name);
-
-static L cbc_expand_deftype(L spec)
-{
-	int guard = 0;
-	if (CONSP(spec) && CAR(spec) == S_QUOTE && CONSP(CDR(spec)))
-		spec = CAR(CDR(spec));
-	while (guard++ < 32) {
-		L name = CONSP(spec) ? CAR(spec) : spec;
-		L fn;
-		if (!SYMBOLP(name))
-			return spec;
-		fn = cbc_sym_getprop(name, "%DEFTYPE");
-		if (fn == NIL)
-			return spec;
-		spec = apply_fn(fn, CONSP(spec) ? CDR(spec) : NIL);
-	}
-	return spec;
-}
-
 static int parse_int_type_spec(L spec, int *out_bits, int *out_sgn)
 {
-	spec = cbc_expand_deftype(spec);
+	spec = expand_deftype(spec, spec);
 	if (SYMBOLP(spec)) {
 		const char *n = SYM_NAME(spec);
 		if (!strcmp(n, "BIT") || !strcmp(n, "U1")) { *out_bits = 1; *out_sgn = 0; return 1; }
@@ -857,7 +838,7 @@ static int parse_int_type_spec(L spec, int *out_bits, int *out_sgn)
 
 static int parse_float_type_spec(L spec)
 {
-	spec = cbc_expand_deftype(spec);
+	spec = expand_deftype(spec, spec);
 	if (SYMBOLP(spec)) {
 		const char *n = SYM_NAME(spec);
 		if (!strcmp(n, "SINGLE-FLOAT") || !strcmp(n, "SHORT-FLOAT") || !strcmp(n, "F32"))
@@ -987,7 +968,7 @@ static int parse_elem_type_spec_ex(L spec, int *elem_bytes, int *elem_signed, in
 {
 	int bits = 0, sgn = 0;
 	int fk;
-	spec = cbc_expand_deftype(spec);
+	spec = expand_deftype(spec, spec);
 	fk = parse_float_type_spec(spec);
 	if (fk != VK_INT) {
 		*elem_bytes = (fk == VK_F64) ? 8 : 4;
@@ -1024,7 +1005,7 @@ static int parse_elem_type_spec_ex(L spec, int *elem_bytes, int *elem_signed, in
 
 static L parse_struct_type_spec(L spec)
 {
-	spec = cbc_expand_deftype(spec);
+	spec = expand_deftype(spec, spec);
 	if (SYMBOLP(spec) && spec != NIL && spec != T && cbc_sym_getprop(spec, "%STRUCT-SLOTS") != NIL)
 		return spec;
 	if (CONSP(spec) && SYMBOLP(CAR(spec)) && sym_is_cl(CAR(spec), "OR")) {
@@ -1216,7 +1197,7 @@ static char sig_char_for_type(L spec, int is_ret)
 	int bits = 0, sgn = 0;
 	if (spec == NIL)
 		return is_ret ? 'v' : 'i';
-	spec = cbc_expand_deftype(spec);
+	spec = expand_deftype(spec, spec);
 	if (SYMBOLP(spec)) {
 		const char *n = SYM_NAME(spec);
 		if (!strcmp(n, "SINGLE-FLOAT") || !strcmp(n, "SHORT-FLOAT") || !strcmp(n, "F32"))
@@ -1342,6 +1323,57 @@ static int infer_expr_kind_static(cbc_mod *m, L form, L decls, int depth)
 	return VK_INT;
 }
 
+static int decls_have_type_for(L decls, L sym)
+{
+	L d, item, vs;
+	for (d = decls; CONSP(d); d = CDR(d)) {
+		if (!CONSP(CAR(d)) || CAR(CAR(d)) != S_DECLARE)
+			continue;
+		for (item = CDR(CAR(d)); CONSP(item); item = CDR(item)) {
+			L spec = CAR(item);
+			if (!CONSP(spec) || !sym_is_cl(CAR(spec), "TYPE"))
+				continue;
+			for (vs = CDR(CDR(spec)); CONSP(vs); vs = CDR(vs))
+				if (CAR(vs) == sym)
+					return 1;
+		}
+	}
+	return 0;
+}
+
+static L augment_decls_with_opt_defaults(cbc_mod *m, L params, L decls)
+{
+	L p = params;
+	L cur = decls;
+	int in_opt = 0;
+	for (; CONSP(p); p = CDR(p)) {
+		L item = CAR(p);
+		if (item == S_OPTIONAL) {
+			in_opt = 1;
+			continue;
+		}
+		if (!in_opt)
+			continue;
+		if (CONSP(item)) {
+			int olen = list_length(item);
+			L psym = CAR(item);
+			if (olen >= 2 && SYMBOLP(psym) && !decls_have_type_for(cur, psym)) {
+				int fk = infer_expr_kind_static(m, nth(1, item), cur, 0);
+				if (fk != VK_INT) {
+					L tsym = sym_in("CL", fk == VK_F64 ? "DOUBLE-FLOAT" : "SINGLE-FLOAT");
+					L type_sym = sym_in("CL", "TYPE");
+					if (tsym != ABSENT && type_sym != ABSENT) {
+						L tspec = cons(type_sym, cons(tsym, cons(psym, NIL)));
+						L decl_form = cons(S_DECLARE, cons(tspec, NIL));
+						cur = cons(decl_form, cur);
+					}
+				}
+			}
+		}
+	}
+	return cur;
+}
+
 static int infer_fn_ret_kind(cbc_mod *m, L sym, L fn)
 {
 	L ftype = cbc_sym_getprop(sym, "%FTYPE");
@@ -1353,6 +1385,7 @@ static int infer_fn_ret_kind(cbc_mod *m, L sym, L fn)
 		if (fk != VK_INT)
 			return fk;
 	}
+	decls = augment_decls_with_opt_defaults(m, FN_PARAMS(fn), decls);
 	for (p = body; CONSP(p); p = CDR(p))
 		last = CAR(p);
 	return infer_expr_kind_static(m, last, decls, 0);
@@ -1380,17 +1413,27 @@ static void parse_lambda_list_counts(L params, int *out_nreq, int *out_nopt, L f
 			nreq++;
 		} else {
 			if (SYMBOLP(item)) {
-				nopt++;
+				ctil_error(form,
+					   "cbc: &optional parameter %s in %s has default NIL without supplied-p "
+					   "(NIL and 0 are indistinguishable in CBC; provide a non-NIL default or supplied-p)",
+					   SYM_NAME(item), ctx);
 			} else if (CONSP(item)) {
 				int olen = list_length(item);
 				L var = CAR(item);
+				L init_expr = (olen >= 2) ? nth(1, item) : NIL;
+				L sup_sym = (olen >= 3) ? nth(2, item) : NIL;
 				if (olen < 1 || olen > 3 || !SYMBOLP(var))
 					ctil_error(form, "cbc: malformed &optional parameter in %s", ctx);
-				if (olen == 3) {
-					L sp = nth(2, item);
-					if (sp != NIL && !SYMBOLP(sp))
-						ctil_error(form, "cbc: non-symbol supplied-p parameter in %s", ctx);
-				}
+				if (olen == 3 && sup_sym != NIL && !SYMBOLP(sup_sym))
+					ctil_error(form, "cbc: non-symbol supplied-p parameter in %s", ctx);
+				if (sup_sym == NIL &&
+				    (init_expr == NIL ||
+				     (CONSP(init_expr) && CAR(init_expr) == S_QUOTE &&
+				      CONSP(CDR(init_expr)) && CAR(CDR(init_expr)) == NIL)))
+					ctil_error(form,
+						   "cbc: &optional parameter %s in %s has default NIL without supplied-p "
+						   "(NIL and 0 are indistinguishable in CBC; provide a non-NIL default or supplied-p)",
+						   SYM_NAME(var), ctx);
 				nopt++;
 			} else {
 				ctil_error(form, "cbc: malformed &optional parameter in %s", ctx);
@@ -1481,6 +1524,7 @@ static int add_local_fn(cbc_mod *m, L sym, L params, L raw_body, L fenv, L pkg,
 	}
 
 	body = parse_body(raw_body, &decls, NULL);
+	decls = augment_decls_with_opt_defaults(m, params, decls);
 	for (p = body; CONSP(p); p = CDR(p))
 		last = CAR(p);
 	m->fns[i].ret_kind = infer_expr_kind_static(m, last, decls, 0);
@@ -1781,6 +1825,8 @@ static cbc_local *push_local(cbc_fn_ctx *fc, L sym, int32_t off)
 	loc->val_kind = VK_INT;
 	loc->elem_bytes = 8;
 	loc->elem_signed = 1;
+	loc->int_signed = -1;
+	loc->has_len = 0;
 	loc->arr_len = 0;
 	loc->struct_type = NIL;
 	return loc;
@@ -1818,7 +1864,7 @@ static void apply_type_decls(cbc_fn_ctx *fc, L decls, int from_local)
 			int fk;
 			if (!CONSP(spec) || !sym_is_cl(CAR(spec), "TYPE"))
 				continue;
-			typespec = cbc_expand_deftype(nth(1, spec));
+			typespec = expand_deftype(nth(1, spec), spec);
 			fk = parse_float_type_spec(typespec);
 			if (fk != VK_INT) {
 				for (vs = CDR(CDR(spec)); CONSP(vs); vs = CDR(vs)) {
@@ -1827,11 +1873,29 @@ static void apply_type_decls(cbc_fn_ctx *fc, L decls, int from_local)
 					for (i = fc->nlocals - 1; i >= from_local; i--) {
 						if (fc->locals[i].sym == vsym) {
 							fc->locals[i].val_kind = fk;
+							fc->locals[i].int_signed = -1;
 							break;
 						}
 					}
 				}
 				continue;
+			}
+			{
+				int ibits = 0, isgn = 0;
+				if (parse_int_type_spec(typespec, &ibits, &isgn)) {
+					for (vs = CDR(CDR(spec)); CONSP(vs); vs = CDR(vs)) {
+						int i;
+						L vsym = CAR(vs);
+						for (i = fc->nlocals - 1; i >= from_local; i--) {
+							if (fc->locals[i].sym == vsym) {
+								fc->locals[i].val_kind = VK_INT;
+								fc->locals[i].int_signed = isgn;
+								break;
+							}
+						}
+					}
+					continue;
+				}
 			}
 			if (SYMBOLP(typespec) &&
 			    (sym_is_cl(typespec, "STRING") || sym_is_cl(typespec, "SIMPLE-STRING") ||
@@ -2021,6 +2085,31 @@ static int query_array_info(cbc_fn_ctx *fc, L arr_expr, int *elem_bytes, int *el
 	return 0;
 }
 
+static int try_const_iv(L expr, iv *out, int depth)
+{
+	if (depth > 16)
+		return 0;
+	if (INTP(expr)) {
+		*out = INT_IV(expr);
+		return 1;
+	}
+	if (SYMBOLP(expr) && expr != NIL && expr != T &&
+	    (SYM_FLAGS(expr) & SF_CONST) && (SYM_FLAGS(expr) & SF_BOUND) &&
+	    INTP(SYM_VALUE(expr))) {
+		*out = INT_IV(SYM_VALUE(expr));
+		return 1;
+	}
+	if (CONSP(expr) && SYMBOLP(CAR(expr))) {
+		L op = CAR(expr), a = CDR(expr);
+		int n = list_length(a);
+		if (op == S_QUOTE && n == 1)
+			return try_const_iv(CAR(a), out, depth + 1);
+		if (sym_is_cl(op, "THE") && n == 2)
+			return try_const_iv(CAR(CDR(a)), out, depth + 1);
+	}
+	return 0;
+}
+
 static int parse_const_int_rec(L form, int64_t *out, int depth)
 {
 	if (depth > 32)
@@ -2096,25 +2185,51 @@ static int parse_const_int_rec(L form, int64_t *out, int depth)
 			*out = (int64_t)(~(uint64_t)v0);
 			return 1;
 		}
-		if (sym_is_cl(op, "INTEGER-LENGTH") && n == 1 && parse_const_int_rec(CAR(a), &v0, depth + 1)) {
-			uint64_t u = (v0 < 0) ? ~(uint64_t)v0 : (uint64_t)v0;
-			int64_t len = 0;
-			while (u) {
-				u >>= 1;
-				len++;
+		if (sym_is_cl(op, "INTEGER-LENGTH") && n == 1) {
+			iv iv0;
+			if (try_const_iv(CAR(a), &iv0, 0)) {
+				*out = (int64_t)iv_length(iv0);
+				return 1;
 			}
-			*out = len;
-			return 1;
+			if (CONSP(CAR(a)) && SYMBOLP(CAR(CAR(a))) && sym_is_cl(CAR(CAR(a)), "THE") &&
+			    list_length(CDR(CAR(a))) == 2) {
+				int bits = 0, sgn = 0;
+				if (parse_int_type_spec(nth(1, CAR(a)), &bits, &sgn) &&
+				    parse_const_int_rec(nth(2, CAR(a)), &v0, depth + 1)) {
+					uint64_t u = (sgn && v0 < 0) ? ~(uint64_t)v0 : (uint64_t)v0;
+					int64_t len = 0;
+					while (u) {
+						u >>= 1;
+						len++;
+					}
+					*out = len;
+					return 1;
+				}
+			}
+			return 0;
 		}
-		if (sym_is_cl(op, "LOGCOUNT") && n == 1 && parse_const_int_rec(CAR(a), &v0, depth + 1)) {
-			uint64_t u = (v0 < 0) ? ~(uint64_t)v0 : (uint64_t)v0;
-			int64_t cnt = 0;
-			while (u) {
-				u &= (u - 1ULL);
-				cnt++;
+		if (sym_is_cl(op, "LOGCOUNT") && n == 1) {
+			iv iv0;
+			if (try_const_iv(CAR(a), &iv0, 0)) {
+				*out = (int64_t)iv_logcount(iv0);
+				return 1;
 			}
-			*out = cnt;
-			return 1;
+			if (CONSP(CAR(a)) && SYMBOLP(CAR(CAR(a))) && sym_is_cl(CAR(CAR(a)), "THE") &&
+			    list_length(CDR(CAR(a))) == 2) {
+				int bits = 0, sgn = 0;
+				if (parse_int_type_spec(nth(1, CAR(a)), &bits, &sgn) &&
+				    parse_const_int_rec(nth(2, CAR(a)), &v0, depth + 1)) {
+					uint64_t u = (sgn && v0 < 0) ? ~(uint64_t)v0 : (uint64_t)v0;
+					int64_t cnt = 0;
+					while (u) {
+						u &= (u - 1ULL);
+						cnt++;
+					}
+					*out = cnt;
+					return 1;
+				}
+			}
+			return 0;
 		}
 		if (sym_is_cl(op, "BYTE") && n == 2 &&
 		    parse_const_int_rec(CAR(a), &v0, depth + 1) &&
@@ -3072,22 +3187,101 @@ static void emit_mask_field(cbc_fn_ctx *fc, L bspec, L x_expr, int dst, int dept
 	}
 }
 
+static int query_int_signedness(cbc_fn_ctx *fc, L expr, int depth)
+{
+	if (depth > 16)
+		return -1;
+	if (INTP(expr))
+		return iv_negp(INT_IV(expr)) ? 1 : 0;
+	if (SYMBOLP(expr)) {
+		cbc_local *loc = find_local(fc, expr);
+		if (loc)
+			return loc->int_signed;
+		if (expr != NIL && expr != T &&
+		    (SYM_FLAGS(expr) & SF_CONST) && (SYM_FLAGS(expr) & SF_BOUND) &&
+		    INTP(SYM_VALUE(expr)))
+			return iv_negp(INT_IV(SYM_VALUE(expr))) ? 1 : 0;
+		return -1;
+	}
+	if (!CONSP(expr) || !SYMBOLP(CAR(expr)))
+		return -1;
+	{
+		L op = CAR(expr), a = CDR(expr);
+		int n = list_length(a);
+		if (op == S_QUOTE && n == 1)
+			return query_int_signedness(fc, CAR(a), depth + 1);
+		if (sym_is_cl(op, "THE") && n == 2) {
+			int bits = 0, sgn = 0;
+			if (parse_int_type_spec(CAR(a), &bits, &sgn))
+				return sgn;
+			return query_int_signedness(fc, CAR(CDR(a)), depth + 1);
+		}
+		if (sym_is_cl(op, "PROGN") && n >= 1) {
+			L p, last = NIL;
+			for (p = a; CONSP(p); p = CDR(p))
+				last = CAR(p);
+			return query_int_signedness(fc, last, depth + 1);
+		}
+		if (sym_is_cl(op, "PROG1") && n >= 1)
+			return query_int_signedness(fc, CAR(a), depth + 1);
+		if (sym_is_cl(op, "PROG2") && n >= 2)
+			return query_int_signedness(fc, CAR(CDR(a)), depth + 1);
+		if (sym_is_cl(op, "LDB") || sym_is_cl(op, "MASK-FIELD") ||
+		    sym_is_cl(op, "BYTE-SIZE") || sym_is_cl(op, "BYTE-POSITION") ||
+		    sym_is_cl(op, "INTEGER-LENGTH") || sym_is_cl(op, "LOGCOUNT") ||
+		    sym_is_cl(op, "CHAR-CODE") || sym_is_cl(op, "LENGTH") ||
+		    sym_is_cl(op, "ARRAY-TOTAL-SIZE") || sym_is_cl(op, "ARRAY-DIMENSION"))
+			return 0;
+		if ((sym_is_cl(op, "AREF") || sym_is_cl(op, "SVREF") || sym_is_cl(op, "ROW-MAJOR-AREF")) &&
+		    n >= 2) {
+			int eb = 8, es = 1, evk = VK_INT;
+			if (query_array_info(fc, CAR(a), &eb, &es, NULL, NULL, &evk) && evk == VK_INT)
+				return es ? 1 : 0;
+			return -1;
+		}
+		{
+			L ftype = cbc_sym_getprop(op, "%FTYPE");
+			if (CONSP(ftype) && sym_is_cl(CAR(ftype), "FUNCTION") &&
+			    CONSP(CDR(ftype)) && CONSP(CDR(CDR(ftype)))) {
+				int bits = 0, sgn = 0;
+				if (parse_int_type_spec(CAR(CDR(CDR(ftype))), &bits, &sgn))
+					return sgn;
+			}
+		}
+	}
+	return -1;
+}
+
 static void emit_integer_length(cbc_fn_ctx *fc, L x_expr, int dst, int depth, L form)
 {
-	int r_v = temp_reg(depth, form);
-	int lbl_nonneg = new_label(fc);
-	int lbl_done = new_label(fc);
+	iv iv0;
+	int sgn;
+	int r_v;
+	int lbl_done;
 	static const uint64_t shifts[6] = { 32, 16, 8, 4, 2, 1 };
 	int i;
 
-	compile_expr(fc, x_expr, r_v, depth);
-	emit_const64(fc->m, REG_SCR0, 0);
-	emit_word(fc->m, enc_dab(OP_LTS, W64, REG_SCR1, r_v, REG_SCR0));
-	emit_branch(fc, OP_BZ, REG_SCR1, lbl_nonneg);
-	emit_const64(fc->m, REG_SCR0, UINT64_MAX);
-	emit_word(fc->m, enc_dab(OP_XOR, W64, r_v, r_v, REG_SCR0));
+	if (try_const_iv(x_expr, &iv0, 0)) {
+		emit_const64(fc->m, dst, (uint64_t)iv_length(iv0));
+		return;
+	}
+	sgn = query_int_signedness(fc, x_expr, 0);
+	if (sgn < 0)
+		ctil_error(form, "cbc: INTEGER-LENGTH requires operand with known signedness (literal, (the ...), or declared signed/unsigned type)");
 
-	bind_label(fc, lbl_nonneg);
+	r_v = temp_reg(depth, form);
+	lbl_done = new_label(fc);
+	compile_expr(fc, x_expr, r_v, depth);
+	if (sgn == 1) {
+		int lbl_nonneg = new_label(fc);
+		emit_const64(fc->m, REG_SCR0, 0);
+		emit_word(fc->m, enc_dab(OP_LTS, W64, REG_SCR1, r_v, REG_SCR0));
+		emit_branch(fc, OP_BZ, REG_SCR1, lbl_nonneg);
+		emit_const64(fc->m, REG_SCR0, UINT64_MAX);
+		emit_word(fc->m, enc_dab(OP_XOR, W64, r_v, r_v, REG_SCR0));
+		bind_label(fc, lbl_nonneg);
+	}
+
 	emit_const64(fc->m, REG_SCR2, 0);
 	emit_branch(fc, OP_BZ, r_v, lbl_done);
 
@@ -3109,17 +3303,30 @@ static void emit_integer_length(cbc_fn_ctx *fc, L x_expr, int dst, int depth, L 
 
 static void emit_logcount(cbc_fn_ctx *fc, L x_expr, int dst, int depth, L form)
 {
-	int r_v = temp_reg(depth, form);
-	int lbl_nonneg = new_label(fc);
+	iv iv0;
+	int sgn;
+	int r_v;
 
+	if (try_const_iv(x_expr, &iv0, 0)) {
+		emit_const64(fc->m, dst, (uint64_t)iv_logcount(iv0));
+		return;
+	}
+	sgn = query_int_signedness(fc, x_expr, 0);
+	if (sgn < 0)
+		ctil_error(form, "cbc: LOGCOUNT requires operand with known signedness (literal, (the ...), or declared signed/unsigned type)");
+
+	r_v = temp_reg(depth, form);
 	compile_expr(fc, x_expr, r_v, depth);
-	emit_const64(fc->m, REG_SCR0, 0);
-	emit_word(fc->m, enc_dab(OP_LTS, W64, REG_SCR1, r_v, REG_SCR0));
-	emit_branch(fc, OP_BZ, REG_SCR1, lbl_nonneg);
-	emit_const64(fc->m, REG_SCR0, UINT64_MAX);
-	emit_word(fc->m, enc_dab(OP_XOR, W64, r_v, r_v, REG_SCR0));
+	if (sgn == 1) {
+		int lbl_nonneg = new_label(fc);
+		emit_const64(fc->m, REG_SCR0, 0);
+		emit_word(fc->m, enc_dab(OP_LTS, W64, REG_SCR1, r_v, REG_SCR0));
+		emit_branch(fc, OP_BZ, REG_SCR1, lbl_nonneg);
+		emit_const64(fc->m, REG_SCR0, UINT64_MAX);
+		emit_word(fc->m, enc_dab(OP_XOR, W64, r_v, r_v, REG_SCR0));
+		bind_label(fc, lbl_nonneg);
+	}
 
-	bind_label(fc, lbl_nonneg);
 	/* SWAR 64-bit popcount */
 	emit_const64(fc->m, REG_SCR0, 1);
 	emit_word(fc->m, enc_dab(OP_SHRU, W64, REG_SCR1, r_v, REG_SCR0));

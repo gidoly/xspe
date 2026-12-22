@@ -476,15 +476,23 @@ static int is_struct_name(L s)
 	return SYMBOLP(s) && getprop_sym(s, S_P_STRUCT_SLOTS) != NIL;
 }
 
-static L expand_deftype(L spec)
+L expand_deftype(L spec, L form)
 {
+	int guard = 0;
 	if (S_P_DEFTYPE == ABSENT)
 		lower_syms_init();
+	if (CONSP(spec) && CAR(spec) == S_QUOTE && CONSP(CDR(spec)))
+		spec = CAR(CDR(spec));
 	for (;;) {
 		L name = CONSP(spec) ? CAR(spec) : spec;
-		L fn = getprop_sym(name, S_P_DEFTYPE);
+		L fn;
+		if (!SYMBOLP(name))
+			return spec;
+		fn = getprop_sym(name, S_P_DEFTYPE);
 		if (fn == NIL)
 			return spec;
+		if (++guard > 32)
+			ctil_error(form != NIL ? form : spec, "deftype expansion limit exceeded (32 rounds)");
 		spec = apply_fn(fn, CONSP(spec) ? CDR(spec) : NIL);
 	}
 }
@@ -500,7 +508,7 @@ static int len_of_iv(iv v) { return iv_length(v); }
 
 lt *lt_parse(L spec, L form)
 {
-	spec = expand_deftype(spec);
+	spec = expand_deftype(spec, form);
 	if (spec == T)
 		return NULL;
 	if (SYMBOLP(spec)) {

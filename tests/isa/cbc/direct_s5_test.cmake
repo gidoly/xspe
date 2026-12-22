@@ -123,3 +123,27 @@ if(OUT_NATIVE_CBC)
     endif()
     file(REMOVE "${OUT_NATIVE_CBC}")
 endif()
+
+# 4. Negative refusal checks: CBC must cleanly refuse ambiguous/cyclic forms
+set(_neg_cases
+    "opt_nil_no_sp|(defpackage :cbc.neg.opt (:use :cl :core)) (in-package :cbc.neg.opt) (defun bad-opt (a &optional b) (if b (+ a b) (- a))) (define-entry main \"main\" () (bad-opt 5 0))"
+    "logcount_unknown_sgn|(defpackage :cbc.neg.lc (:use :cl :core)) (in-package :cbc.neg.lc) (defun bad-lc (v) (logcount v)) (define-entry main \"main\" () (bad-lc 5))"
+    "intlen_unknown_sgn|(defpackage :cbc.neg.il (:use :cl :core)) (in-package :cbc.neg.il) (defun bad-il (v) (integer-length v)) (define-entry main \"main\" () (bad-il 5))"
+    "deftype_cycle|(defpackage :cbc.neg.dt (:use :cl :core)) (in-package :cbc.neg.dt) (deftype cyc-a () 'cyc-b) (deftype cyc-b () 'cyc-a) (defun bad-dt (x) (declare (type cyc-a x)) x) (define-entry main \"main\" () (bad-dt 1))")
+foreach(_case IN LISTS _neg_cases)
+    string(REPLACE "|" ";" _parts "${_case}")
+    list(GET _parts 0 _name)
+    list(GET _parts 1 _src)
+    set(_neg_src "${OUT_CBC}.${_name}.lisp")
+    set(_neg_out "${OUT_CBC}.${_name}.cbc")
+    file(WRITE "${_neg_src}" "${_src}\n")
+    execute_process(
+        COMMAND ${CTIL} --cbc -o "${_neg_out}" ${CORE_MIN} "${_neg_src}"
+        OUTPUT_VARIABLE _neg_stdout
+        ERROR_VARIABLE _neg_stderr
+        RESULT_VARIABLE _neg_rc)
+    file(REMOVE "${_neg_src}" "${_neg_out}")
+    if(_neg_rc EQUAL 0)
+        message(FATAL_ERROR "ctil --cbc unexpectedly accepted negative test '${_name}':\n${_neg_stdout}\n${_neg_stderr}")
+    endif()
+endforeach()
