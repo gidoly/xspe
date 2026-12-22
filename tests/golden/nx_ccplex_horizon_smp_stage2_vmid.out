@@ -1,0 +1,12 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010400
+nx ccplex: core 1 starts at EL3 at 007C010400
+ok both cores completed EL2/EL1/EL0 execution
+ok dual-core Stage-2 VMID isolation on identical VA/IPA (guest IPA stays 0)
+ok Core 0 live VMID switch 1->3 + TLBI VMALLS12E1IS isolates VM3 & preserves VM1/VM2
+ok bidirectional GICv2 SGI IPI (SGI #1 -> Core 1, SGI #2 -> Core 0)
+ok zero unexpected EL2 and EL1 faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_smp_stage2_vmid: all passed
+[exit 0]
