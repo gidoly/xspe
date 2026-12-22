@@ -455,7 +455,10 @@
                      v)
                    (progn
                      (when (and (= *card-inserted* 0) (logbitp 23 *ntr-romctrl*))
-                       (setq *ntr-romctrl* (logandc2 *ntr-romctrl* #x00800000)))
+                       (setq *ntr-romctrl* (logandc2 *ntr-romctrl* #x00800000))
+                       ;; Absent-card Chip-ID ROMDATA completion pulses ARM9 IRQ 23 when AUXSPICNT.14 set (UNVERIFIED live HW).
+                       (when (logbitp 14 *ntr-auxspicnt*)
+                         (lle-irq9 23)))
                      #xFFFFFFFF))))
          (declare (type u32 w))
          (card-lane-read w r width)))

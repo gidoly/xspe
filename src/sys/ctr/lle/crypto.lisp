@@ -211,9 +211,11 @@
                  (lle-irq11 #x44 0))
                (when fin-p
                  (sha-finalize-eng eng mode)
-                 ;; ARM11 SHA GIC SPI #x44 on finalize when IRQ_EN (bit 2) set (UNVERIFIED live bit/edge).
-                 (when (and (= eng 0) (logbitp 2 (aref *sha-cnt* 0)))
-                   (lle-irq11 #x44 1)))
+                 ;; ARM11 SHA GIC SPI #x44 / ARM9 SHA IRQ 21 on finalize when IRQ_EN (bit 2) set (UNVERIFIED live bit/edge).
+                 (when (logbitp 2 (aref *sha-cnt* eng))
+                   (if (= eng 0)
+                       (lle-irq11 #x44 1)
+                       (lle-irq9 21))))
                (when (and (= eng 1)
                           (or init-p
                               ;; Enabling IN_DMA_EN (bit 10) after INIT pumps NDMA SHA-in channels (UNVERIFIED live ordering).

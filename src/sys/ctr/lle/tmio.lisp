@@ -661,9 +661,12 @@
 (defun tmio-exec-std-cmd (idx port slot cmd arg)
   (declare (type u8 idx) (type u32 port slot cmd arg))
   (case cmd
-    (0  (setf (aref *tmio-data-mode* idx) 0
+    (0  (tmio-cache-flush idx)
+        (setf (aref *tmio-data-mode* idx) 0
               (aref *tmio-data-rem* idx) 0
               (aref *tmio-data-src* idx) 0
+              (aref *tmio-data-multi* idx) 0
+              (aref *tmio-data-d32* idx) 0
               (aref *tmio-port-state* slot) 0
               (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0300))
         (tmio-set-resp32 idx 0 0 0 0))
@@ -857,8 +860,10 @@
             (tmio-update-irq idx)))
         b)
       (progn
-        ;; FIFO underrun when reading without active RX transfer (UNVERIFIED exact CTR err1 bit).
-        (setf (aref *tmio-err1* idx) (logior (aref *tmio-err1* idx) #x0010))
+        ;; FIFO underrun when reading without active RX transfer (UNVERIFIED exact CTR err1/stat1 bit).
+        (setf (aref *tmio-err1* idx) (logior (aref *tmio-err1* idx) #x0010)
+              (aref *tmio-stat1* idx) (logior (aref *tmio-stat1* idx) #x0010))
+        (tmio-update-irq idx)
         0)))
 
 (defun tmio-fifo-write-byte (idx b)
@@ -900,8 +905,11 @@
                   (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0200)
                   (aref *tmio-stat0* idx) (logior (aref *tmio-stat0* idx) #x0004))
             (tmio-update-irq idx))))
-      ;; FIFO overrun when writing without active TX transfer (UNVERIFIED exact CTR err1 bit).
-      (setf (aref *tmio-err1* idx) (logior (aref *tmio-err1* idx) #x0020)))
+      (progn
+        ;; FIFO overrun when writing without active TX transfer (UNVERIFIED exact CTR err1/stat1 bit).
+        (setf (aref *tmio-err1* idx) (logior (aref *tmio-err1* idx) #x0020)
+              (aref *tmio-stat1* idx) (logior (aref *tmio-stat1* idx) #x0020))
+        (tmio-update-irq idx)))
   nil)
 
 (defun tmio-read16 (idx off)
@@ -1012,7 +1020,7 @@
                (aref *tmio-sdio-stat* idx) 0
                (aref *tmio-port-state* (* idx 2)) 4
                (aref *tmio-port-state* (+ (* idx 2) 1)) 4
-               (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0340)
+               (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0370)
                (aref *tmio-stat0* idx) (logandc2 (aref *tmio-stat0* idx) #x001D))
          (when (or (= idx 1) (= idx 2))
            (let ((base (if (= idx 2) 256 0)))
