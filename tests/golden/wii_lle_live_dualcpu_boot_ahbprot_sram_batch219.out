@@ -1,0 +1,7 @@
+boot-regs: ver 00000021 srnprot FFFFFFFF compat 00000001 ahb-pre 00000000 ahb-post FFFFFFFF
+sram-alias: lo 5352414D hi 414C5431 boot0 00001000
+dual-ipc: halted-pre 1 r1 A5A50001 done1 1 r2 A5A50002 done2 1 receipt B0070219 verify 600D0219
+payload-sha: w0 B0070219 w15 B0070228 sha-ok 1 h0 FC80FAE2
+hw-irqs: nand 40000002 aes 40000004 sha 40000008 armirq 00000000 ppcirq 0000000E
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
