@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker set with zero unexpected EL1 faults
+ok kernel executed at high-half TTBR1 VA
+ok ASID 1 and ASID 2 physical pages isolated at identical VA #x00400000
+ok synchronous IPC request and reply copied through distinct TLS pages
+ok ASID switches and CNTV PPI 27 preemption tick recorded
+ok no unmapped SoC accesses
+nx_ccplex_horizon_multiproc_ipc_sched: all passed
+[exit 0]
