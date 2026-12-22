@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker set with zero unexpected EL1 faults
+ok sticky PMC_SEC_DISABLE2 cannot be cleared even in Secure EL3
+ok locked PMC_SECURE_SCRATCH0/1 enforced while unlocked PMC_SCRATCH0 is R/W
+ok RES_SEMA SET/STA/CLR and INBOX/OUTBOX round-trip matched
+ok TMRUS_CNTR_1US advanced 20 us and TMR1 SPI 0 (INTID 32) delivered via GICv2
+ok no unmapped SoC accesses
+nx_ccplex_pmc_sema_tmr_lock: all passed
+[exit 0]
