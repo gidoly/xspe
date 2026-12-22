@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker
+ok MC RO HOTRESET_STATUS and ERR regs
+ok MC GPU_ASID and GPUB_ASID hard-wired bit 31
+ok MC SMMU TLB and PTC flush counters
+ok MC VIDEO_PROTECT and IRAM sticky-1 locks
+ok EMC broadcast vs channel-local write
+ok EMC MRR mode registers and MRR_DIVLD handshake
+ok EMC STATUS, DIG_DLL_STATUS, and INTSTATUS
+ok SDMMC1 caps, version, cal self-clear, and boot ctrl
+ok Host1x MLOCK acquire/release and SYNCPT_BASE mask
+ok Host1x wraparound threshold, INTMASK gate, and GIC SPI 65 IRQ
+ok no unmapped SoC accesses
+nx_ccplex_mc_emc_sdmmc_host1x_edge: all passed
