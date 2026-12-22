@@ -1,0 +1,7 @@
+fiq-bank: pc FFFF0024 r8 11223344 r12 AABBCCDD cpsr 9F spsr 9F clr 1
+swp-ldm-tlb: swp 12345678/11111111 wb D40050C/D40050C ldm 11111111/22222222/33333333 tlb 0/1
+oh0-vec: wrp0 FFFFFC07 wrp1 FFFFFC07 keep CAFEBABE ok 0/0/0
+gc: bus +FFFFFFFC: a 8-bit read is not described, it gives 0 (pc 00000000)
+fs-vec: wrp FFFFFF96 rd 0/3 usage 0/1/12
+err: unmapped 0 unknown 1
+[exit 0]
