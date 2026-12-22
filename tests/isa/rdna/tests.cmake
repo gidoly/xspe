@@ -233,18 +233,39 @@ xspe_eval_test(rdna_fill ${XSPE_CORE} ${XSPE_RDNA_GFX1036} ${rdna_present} ${rdn
 # the same fill on the device, in growing steps (not a ctest): build the target rdna_filldev, run
 # build/tests/rdna_filldev (src/isa/rdna/README.md, "The raw AMD host")
 set(rdna_rt ${PROJECT_SOURCE_DIR}/tools/ctil/resolute)
+if(WIN32)
+    set(rdna_plat_res win32)
+    set(rdna_plat_src ${rdna_rt}/win32/win32.c)
+    set(rdna_plat_inc ${rdna_rt}/common ${rdna_rt}/unix ${rdna_rt}/win32 ${rdna_rt}/amdgpu ${rdna_rt}/screen)
+    set(rdna_plat_defs CTIL_PREFIX=${XSPE_PREFIX} CTIL_SDL3_NO_VULKAN)
+    set(rdna_plat_libs pthread gdi32)
+else()
+    set(rdna_plat_res unix)
+    set(rdna_plat_src ${rdna_rt}/unix/unix.c ${rdna_rt}/unix/media.c ${rdna_rt}/unix/oss.c)
+    set(rdna_plat_inc ${rdna_rt}/common ${rdna_rt}/unix ${rdna_rt}/amdgpu ${rdna_rt}/screen)
+    # screen.c reads the clock (clock_gettime): POSIX.1-2008 asked for, as -std=c99 gives none
+    set(rdna_plat_defs CTIL_PREFIX=${XSPE_PREFIX} CTIL_SDL3_NO_VULKAN _POSIX_C_SOURCE=200809L)
+    set(rdna_plat_libs m pthread)
+endif()
+if(WIN32)
+    add_executable(amdgpu_wddm_test ${rdna_t}/amdgpu_wddm_test.c)
+    target_include_directories(amdgpu_wddm_test PRIVATE ${rdna_rt}/amdgpu ${rdna_rt}/common ${rdna_rt}/unix)
+    target_compile_options(amdgpu_wddm_test PRIVATE -std=c11 -O2 -Wall -Wextra -Werror)
+    target_link_libraries(amdgpu_wddm_test PRIVATE gdi32)
+    add_test(NAME amdgpu_wddm_test COMMAND amdgpu_wddm_test)
+    set_tests_properties(amdgpu_wddm_test PROPERTIES TIMEOUT 30)
+endif()
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/rdna_filldev.c
-    COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/rdna_filldev.c --prefix ${XSPE_PREFIX} -R unix,amdgpu,screen
+    COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/rdna_filldev.c --prefix ${XSPE_PREFIX} -R ${rdna_plat_res},amdgpu,screen
         ${XSPE_CORE} ${XSPE_RDNA_GFX1036} ${rdna_present} ${rdna_t}/filldev.lisp
     DEPENDS ctil ${XSPE_CORE} ${XSPE_RDNA_GFX1036} ${rdna_present} ${rdna_t}/filldev.lisp
     COMMENT "the amdgpu fill run's C")
-add_executable(rdna_filldev EXCLUDE_FROM_ALL ${CMAKE_CURRENT_BINARY_DIR}/rdna_filldev.c ${rdna_rt}/unix/unix.c
-    ${rdna_rt}/unix/media.c ${rdna_rt}/unix/oss.c ${rdna_rt}/amdgpu/amdgpu.c ${rdna_rt}/screen/screen.c)
-target_include_directories(rdna_filldev PRIVATE ${rdna_rt}/common ${rdna_rt}/unix ${rdna_rt}/amdgpu ${rdna_rt}/screen)
-# screen.c reads the clock (clock_gettime): POSIX.1-2008 asked for, as -std=c99 gives none
-target_compile_definitions(rdna_filldev PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_SDL3_NO_VULKAN _POSIX_C_SOURCE=200809L)
+add_executable(rdna_filldev EXCLUDE_FROM_ALL ${CMAKE_CURRENT_BINARY_DIR}/rdna_filldev.c ${rdna_plat_src}
+    ${rdna_rt}/amdgpu/amdgpu.c ${rdna_rt}/screen/screen.c)
+target_include_directories(rdna_filldev PRIVATE ${rdna_plat_inc})
+target_compile_definitions(rdna_filldev PRIVATE ${rdna_plat_defs})
 target_compile_options(rdna_filldev PRIVATE -w)
-target_link_libraries(rdna_filldev PRIVATE m pthread)
+target_link_libraries(rdna_filldev PRIVATE ${rdna_plat_libs})
 # grv on RDNA 2 (src/isel/grvrdna.lisp): SAT-proved plans and fusions on gfx1036's forms (cmake/grvrdna.lisp)
 set(rdna_grvplans ${CMAKE_CURRENT_BINARY_DIR}/grvrdnapl.lisp)
 set(rdna_grvplans_in ${XSPE_CORE} ${XSPE_RDNA_GFX1036} ${XSPE_ISEL_CORE}
@@ -294,17 +315,16 @@ if(EXISTS ${rdna_grvplans})
     xspe_eval_test(am_raster_trace ${rdna_am_raster} ${rdna_t}/amraster.lisp)
     # C99 lowering check of amframe.lisp + amraster.lisp + grvrdna.lisp (compiles with amdgpu + screen resolutes)
     add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/am_raster_dev.c
-        COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/am_raster_dev.c --prefix ${XSPE_PREFIX} -R unix,amdgpu,screen
+        COMMAND ctil --emit ${CMAKE_CURRENT_BINARY_DIR}/am_raster_dev.c --prefix ${XSPE_PREFIX} -R ${rdna_plat_res},amdgpu,screen
             ${rdna_am_raster} ${rdna_t}/amrasterlow.lisp
         DEPENDS ctil ${rdna_am_raster} ${rdna_t}/amrasterlow.lisp
         COMMENT "the amdgpu rasterizer's lowered C99")
     add_executable(am_raster_dev EXCLUDE_FROM_ALL ${CMAKE_CURRENT_BINARY_DIR}/am_raster_dev.c
-        ${rdna_rt}/unix/unix.c ${rdna_rt}/unix/media.c ${rdna_rt}/unix/oss.c
-        ${rdna_rt}/amdgpu/amdgpu.c ${rdna_rt}/screen/screen.c)
-    target_include_directories(am_raster_dev PRIVATE ${rdna_rt}/common ${rdna_rt}/unix ${rdna_rt}/amdgpu ${rdna_rt}/screen)
-    target_compile_definitions(am_raster_dev PRIVATE CTIL_PREFIX=${XSPE_PREFIX} CTIL_SDL3_NO_VULKAN _POSIX_C_SOURCE=200809L)
+        ${rdna_plat_src} ${rdna_rt}/amdgpu/amdgpu.c ${rdna_rt}/screen/screen.c)
+    target_include_directories(am_raster_dev PRIVATE ${rdna_plat_inc})
+    target_compile_definitions(am_raster_dev PRIVATE ${rdna_plat_defs})
     target_compile_options(am_raster_dev PRIVATE -w)
-    target_link_libraries(am_raster_dev PRIVATE m pthread)
+    target_link_libraries(am_raster_dev PRIVATE ${rdna_plat_libs})
     # RDNA 3 (gfx1103, family 148) compute PM4, KMD, built-in fill/copy/rect-copy kernels, and grvrdna
     set(rdna_gfx11_base ${XSPE_CORE} ${XSPE_RDNA_GFX1103_COMPUTE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
         ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
