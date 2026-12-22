@@ -1,0 +1,18 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL1 init marker
+ok completion marker
+ok total IRQ count
+ok IRQ 0 was UART-B SPI 37
+ok IRQ 1 was APB-DMA ch1 SPI 105
+ok IRQ 2 was APB-DMA ch2 SPI 106
+ok IRQ 3 was UART-C SPI 46
+ok IRQ 4 was APB-DMA ch3 SPI 107
+ok UART-B loopback DMA word
+ok UART-C loopback byte 0
+ok UART-C loopback byte 1
+ok UART-C loopback byte 2
+ok UART-C loopback byte 3
+ok APB-DMA ch1-3 lines cleared
+ok unmapped MMIO count
+nx_ccplex_apbdma_uart_bc_irq: all passed

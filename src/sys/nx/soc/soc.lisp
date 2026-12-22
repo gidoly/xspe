@@ -1421,6 +1421,7 @@
                        (tapb-moved *apbdma* ch n)
                        (setq guard (+ guard 1)))))))
       (soc-serial))
+    (soc-dma-lines)
     nil))
 
 (defun soc-bt-reset-line ()
@@ -2416,7 +2417,8 @@
           ((and (>= w #x6001DC00) (< w #x6001E000)) (ipatch-write (logand w #x3FF) v mask))
           ((and (>= w #x60020000) (< w #x60021400))
            (tapb-write *apbdma* (- w #x60020000) v mask)
-           (soc-apbdma-run))
+           (soc-apbdma-run)
+           (soc-dma-lines))
           ((and (>= w #x70000000) (< w #x70001000)) (misc-write (logand w #xFFF) v mask))
           ((and (>= w #x70003000) (< w #x70004000)) (pinmux-write (logand w #xFFF) v mask))
           ((and (>= w #x70006000) (< w #x70006500)) (soc-uart-write (logand w #xFFF) v mask))
