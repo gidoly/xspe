@@ -308,6 +308,7 @@
 
 (defun rvz-read (h off dst len)
   (declare (type u32 h dst len) (type u64 off))
+  (when (= *rvz-work* 0) (return-from rvz-read -1))
   (let ((iso (mem-read 64 (+ *rvz-work* #x24)))
         (d-type (mem-read 32 (rvz-disc)))
         (chunk (mem-read 32 (+ (rvz-disc) 12)))

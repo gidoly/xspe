@@ -352,9 +352,12 @@
 (defun dsp-load-irom (buf bytes)
   "copy up to 4096 big-endian 16-bit words from flat guest address BUF into DSP IROM, zero-filling the rest"
   (declare (type u32 buf bytes))
-  (let ((n (min (ash bytes -1) 4096))
-        (irom (gcdsp-irom *dsp*)))
-    (declare (type u32 n)
+  (let* ((raw-n (min (ash bytes -1) 4096))
+         ;; UNVERIFIED exact hardware behavior on null or u32-wrapping IROM load spans
+         (n (if (or (= buf 0) (> (the u64 (ash raw-n 1)) (- (the u64 #x100000000) (the u64 buf))))
+                0 raw-n))
+         (irom (gcdsp-irom *dsp*)))
+    (declare (type u32 raw-n n)
              (type (simple-array (unsigned-byte 16) (4096)) irom))
     (dotimes (i 4096)
       (if (< i n)
@@ -369,9 +372,12 @@
 (defun dsp-load-coef (buf bytes)
   "copy up to 2048 big-endian 16-bit words from flat guest address BUF into DSP COEF, zero-filling the rest"
   (declare (type u32 buf bytes))
-  (let ((n (min (ash bytes -1) 2048))
-        (coef (gcdsp-coef *dsp*)))
-    (declare (type u32 n)
+  (let* ((raw-n (min (ash bytes -1) 2048))
+         ;; UNVERIFIED exact hardware behavior on null or u32-wrapping COEF load spans
+         (n (if (or (= buf 0) (> (the u64 (ash raw-n 1)) (- (the u64 #x100000000) (the u64 buf))))
+                0 raw-n))
+         (coef (gcdsp-coef *dsp*)))
+    (declare (type u32 raw-n n)
              (type (simple-array (unsigned-byte 16) (2048)) coef))
     (dotimes (i 2048)
       (if (< i n)
@@ -506,10 +512,15 @@
     crc))
 
 (defun dsp-iram-has-word16 (target)
-  "return 1 if aligned 16-bit big-endian word TARGET appears in IRAM at *dsp-iram-mm* (clamped to MEM1)"
+  "return 1 if aligned 16-bit big-endian word TARGET appears in IRAM at *dsp-iram-mm* (clamped to MEM1, or MEM2 on Wii)"
   (declare (type u16 target))
   (let* ((addr (logand *dsp-iram-mm* (if (= +gc-wii+ 1) #x1FFFFFFF #x03FFFFFF)))
-         (avail (if (< addr #x01800000) (- #x01800000 addr) 0))
+         (avail (cond ((< addr +mem1-size+) (- +mem1-size+ addr))
+                      ((and (= +gc-wii+ 1)
+                            (>= addr +mem2-base+)
+                            (< addr (+ +mem2-base+ +mem2-size+)))
+                       (- (+ +mem2-base+ +mem2-size+) addr))
+                      (t 0)))
          (n (ash (min (min *dsp-iram-len* 8192) avail) -1))
          (found 0))
     (declare (type u32 addr avail n) (type u8 found))

@@ -407,6 +407,8 @@
 (defun di-mount-handle (h size)
   "mount open host file handle H (SIZE bytes) as the inserted disc: cover reads closed"
   (declare (type s32 h) (type u64 size))
+  (when (< h 0)
+    (return-from di-mount-handle nil))
   (when (and (>= *di-fh* 0) (/= *di-fh* h))
     (host-file-close (wrap 32 *di-fh*)))
   (setq *di-fh* h *di-size* size *rvz-stride* 0 *di-error* +di-err-none+)
@@ -445,6 +447,8 @@
 (defun di-dma-read-handle (h disc-off mar len)
   "stream LEN bytes from open host file H at DISC-OFF into physical RAM at MAR -> 0 or -1"
   (declare (type u32 h mar len) (type u64 disc-off))
+  (when (> (the u64 len) (- (the u64 #x100000000) (the u64 mar)))
+    (return-from di-dma-read-handle -1))
   (when (= *di-buf* 0) (setq *di-buf* (stage-alloc +di-buf-size+)))
   (let ((done 0))
     (declare (type u32 done))
@@ -656,6 +660,9 @@
   (declare (type u32 mar dlen))
   (let ((n (if (> dlen 0) (min dlen 32) 32)))
     (declare (type u32 n))
+    ;; UNVERIFIED exact hardware behavior on u32-wrapping DIMAR in INQUIRY
+    (when (> (the u64 n) (- (the u64 #x100000000) (the u64 mar)))
+      (return-from di-cmd-inquiry (di-finish-err +di-err-out-of-range+)))
     (dotimes (i 32) (mem-write 8 (+ *di-buf* i) 0))
     (mem-write 32 *di-buf* #x00000002)         ; revision 0, device code 2
     (mem-write 32 (+ *di-buf* 4) #x20010608)   ; drive date 2001-06-08

@@ -1,0 +1,9 @@
+di-mount-neg: NIL 1
+di-dma-wrap: -1
+di-inquiry-wrap: 052100 4
+dsp-load-guards: 0000 0000
+dsp-iram-mem2: 1 0
+dsp-iram-oob: 0
+rvz-uninit: -1
+hle-batch18: done
+[exit 0]
