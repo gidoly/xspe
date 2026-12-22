@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok BPMP and CCPLEX executed live code and BPMP halted
+ok BPMP SE SHA-256 OP_DONE and ERR_STATUS=0
+ok SE SHA-256 digest matches AArch64 SHA256H/H2/SU0/SU1 and FIPS-180-4
+ok FUSE registers read consistently by BPMP and CCPLEX
+ok I2C5 MAX77620 PMIC CID4/LDO0_CFG2 and PMC_SCRATCH0..4 handoff verified
+ok no unmapped SoC accesses
+nx_bpmp_ccplex_se_sha_fuse_i2c_slice217: all passed
+[exit 0]
