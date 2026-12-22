@@ -461,20 +461,22 @@
 (defun ios-ssl-ioctlv (ioctl in-cnt out-cnt vec-pa)
   "IOS_IOCTLV handler for /dev/net/ssl (minimal offline HLE; live games UNVERIFIED)"
   (declare (type u32 ioctl in-cnt out-cnt vec-pa))
+  ;; Dolphin/IOS /dev/net/ssl convention: in_vectors[0] holds the 32-bit return code,
+  ;; io_vectors[0] (at index in-cnt) holds the 32-bit option word or context ID.
   (if (or (> in-cnt 32)
           (> out-cnt 32)
           (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0))))
       +ipc-einval+
-      (let ((in0-pa (if (> in-cnt 0) (ipc-vec-ptr vec-pa 0) 0))
-            (in0-len (if (> in-cnt 0) (ipc-vec-len vec-pa 0) 0))
-            (out0-pa (if (> out-cnt 0) (ipc-vec-ptr vec-pa in-cnt) 0))
-            (out0-len (if (> out-cnt 0) (ipc-vec-len vec-pa in-cnt) 0)))
-        (declare (type u32 in0-pa in0-len out0-pa out0-len))
-        (if (and (> out-cnt 0) (or (= out0-pa 0) (< out0-len 4)))
+      (let ((res-pa (if (> in-cnt 0) (ipc-vec-ptr vec-pa 0) 0))
+            (res-len (if (> in-cnt 0) (ipc-vec-len vec-pa 0) 0))
+            (arg-pa (if (> out-cnt 0) (ipc-vec-ptr vec-pa in-cnt) 0))
+            (arg-len (if (> out-cnt 0) (ipc-vec-len vec-pa in-cnt) 0)))
+        (declare (type u32 res-pa res-len arg-pa arg-len))
+        (if (and (> in-cnt 0) (or (= res-pa 0) (< res-len 4)))
             +ipc-einval+
             (case ioctl
               (#x01                         ; IOCTLV_SSL_NEW
-               (let ((opt (ssl-read-in0-u32 in0-pa in0-len))
+               (let ((opt (ssl-read-in0-u32 arg-pa arg-len))
                      (found 0))
                  (declare (type u32 opt found))
                  (dotimes (i +ssl-max-ctx+)
@@ -482,28 +484,28 @@
                      (setf (aref *ssl-ctx-used* i) 1
                            (aref *ssl-ctx-opt* i) opt)
                      (setq found (+ i 1))))
-                 (ssl-write-ret out0-pa out0-len
+                 (ssl-write-ret res-pa res-len
                                 (if (/= found 0) found +ssl-err-no-free-ctx+))))
               ((#x02 #x03 #x04 #x05)        ; CONNECT, DOHANDSHAKE, READ, WRITE (offline)
-               (let ((ctx (ssl-read-in0-u32 in0-pa in0-len)))
+               (let ((ctx (ssl-read-in0-u32 arg-pa arg-len)))
                  (declare (type u32 ctx))
-                 (ssl-write-ret out0-pa out0-len
+                 (ssl-write-ret res-pa res-len
                                 (if (ssl-ctx-valid-p ctx) +ssl-err-failed+ +ssl-err-id+))))
               (#x06                         ; IOCTLV_SSL_SHUTDOWN
-               (let ((ctx (ssl-read-in0-u32 in0-pa in0-len)))
+               (let ((ctx (ssl-read-in0-u32 arg-pa arg-len)))
                  (declare (type u32 ctx))
                  (cond ((ssl-ctx-valid-p ctx)
                         (setf (aref *ssl-ctx-used* (- ctx 1)) 0
                               (aref *ssl-ctx-opt* (- ctx 1)) 0)
-                        (ssl-write-ret out0-pa out0-len 0))
+                        (ssl-write-ret res-pa res-len 0))
                        (t
-                        (ssl-write-ret out0-pa out0-len +ssl-err-id+)))))
+                        (ssl-write-ret res-pa res-len +ssl-err-id+)))))
               ((#x07 #x08 #x09 #x0A #x0B #x0C #x0D #x0E)
                ;; SETCLIENTCERT, SETCLIENTCERTDEFAULT, REMOVECLIENTCERT, SETROOTCA,
                ;; SETROOTCADEFAULT, DOHANDSHAKEEX, SETBUILTINROOTCA, SETBUILTINCLIENTCERT
-               (let ((ctx (ssl-read-in0-u32 in0-pa in0-len)))
+               (let ((ctx (ssl-read-in0-u32 arg-pa arg-len)))
                  (declare (type u32 ctx))
-                 (ssl-write-ret out0-pa out0-len
+                 (ssl-write-ret res-pa res-len
                                 (if (ssl-ctx-valid-p ctx) 0 +ssl-err-id+))))
               (t
                (when (= (logand *ios-net-said* 4) 0)

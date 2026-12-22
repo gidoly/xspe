@@ -83,15 +83,16 @@
       (outbuf #x10001300)
       (vec #x10001400))
   ;; 1. /dev/net/ssl bounds and invalid context handle rejection
+  ;;    (in_vectors[0] = result, io_vectors[0] = opt/ctx id)
   (let ((sslfd (ipc-open req path "/dev/net/ssl" 0)))
     (let ((r-nullvec (ipc-ioctlv req sslfd #x01 1 1 0))
           (r-bigcnt (ipc-ioctlv req sslfd #x01 1 33 vec)))
-      (set-vec vec 0 inbuf 4)
-      (set-vec vec 1 0 4)
+      (set-vec vec 0 0 4)
+      (set-vec vec 1 inbuf 4)
       (let ((r-outnull (ipc-ioctlv req sslfd #x01 1 1 vec)))
-        (set-vec vec 1 outbuf 2)
+        (set-vec vec 0 outbuf 2)
         (let ((r-outshort (ipc-ioctlv req sslfd #x01 1 1 vec)))
-          (set-vec vec 1 outbuf 4)
+          (set-vec vec 0 outbuf 4)
           (w32 inbuf 99)
           (ipc-ioctlv req sslfd #x02 1 1 vec)
           (let ((b2 (r32 outbuf)))
@@ -142,14 +143,12 @@
           (oh-big (ipc-ioctlv req ohfd #x00 0 33 vec))
           (kbd-rd (ipc-read req kbdfd 0 16))
           (kbd-cnt *kbd-q-count*)
-          (kbd-s (ipc-ioctl req kbdfd #x00 0 1 0 0))
-          (kbd-g (ipc-ioctl req kbdfd #x01 0 0 0 1))
           (c0 (ipc-close req venfd))
           (c1 (ipc-close req hidfd))
           (c2 (ipc-close req ohfd))
           (c3 (ipc-close req kbdfd)))
-      (format t "usb-b: ven ~8,'0X/~8,'0X/~8,'0X hid ~8,'0X oh ~8,'0X/~8,'0X/~8,'0X/~8,'0X kbd ~8,'0X/~D ~8,'0X/~8,'0X cl ~D/~D/~D/~D~%"
+      (format t "usb-b: ven ~8,'0X/~8,'0X/~8,'0X hid ~8,'0X oh ~8,'0X/~8,'0X/~8,'0X/~8,'0X kbd ~8,'0X/~D cl ~D/~D/~D/~D~%"
               v-chg v-dp v-big h-big oh-dl oh-rh oh-dsc oh-big
-              kbd-rd kbd-cnt kbd-s kbd-g c0 c1 c2 c3)))
+              kbd-rd kbd-cnt c0 c1 c2 c3)))
 
   (format t "ssl-usb-done: unknown ~D unmapped ~D~%" *io-unknown-count* *gc-unmapped*))

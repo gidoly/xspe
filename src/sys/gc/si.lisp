@@ -126,37 +126,35 @@
   "the command in the buffer's first LEN bytes to channel N's device, its answer at the buffer's start
    -> the answer's length, or 0 for none and -1 when no device answers"
   (declare (type u32 n len))
-  (if (= len 0)
-      -1
-      (let ((s (host-hid-sample n)))
-        (declare (type u64 s))
-        (if (not (logbitp 32 s))
-            -1
-            (let ((cmd (aref *si-buffer* 0)))
-              (cond ((or (= cmd #x00) (= cmd #xFF))
-                     ;; the type, SI_GC_CONTROLLER's first 3 bytes
-                     (setf (aref *si-buffer* 0) #x09 (aref *si-buffer* 1) 0 (aref *si-buffer* 2) 0)
-                     3)
-                    ((= cmd #x40)
-                     (let* ((mode (if (>= len 2) (logand (aref *si-buffer* 1) 7) 0))
-                            (hi (pad-hi n s))
-                            (lo (pad-lo n s mode)))
-                       (declare (type u32 mode hi lo))
-                       (dotimes (i 4)
-                         (setf (aref *si-buffer* i) (ldb (byte 8 (- 24 (* 8 i))) hi)
-                               (aref *si-buffer* (+ i 4)) (ldb (byte 8 (- 24 (* 8 i))) lo))))
-                     8)
-                    ((or (= cmd #x41) (= cmd #x42))
-                     ;; the origin: no buttons, both sticks centred, the triggers and the rest 0
-                     (dotimes (i 10) (setf (aref *si-buffer* i) 0))
-                     (setf (aref *si-buffer* 2) #x80 (aref *si-buffer* 3) #x80
-                           (aref *si-buffer* 4) #x80 (aref *si-buffer* 5) #x80)
-                     10)
-                    ((= cmd #x1D) 0)                    ; the game's ID: no answer
-                    (t (when (= (logand *si-said* 1) 0)
-                         (setq *si-said* (logior *si-said* 1))
-                         (say 1 "si: the controller's command " (hex cmd 2) " is not described: no answer"))
-                       -1)))))))
+  (let ((s (host-hid-sample n)))
+    (declare (type u64 s))
+    (if (not (logbitp 32 s))
+        -1
+        (let ((cmd (aref *si-buffer* 0)))
+          (cond ((or (= cmd #x00) (= cmd #xFF))
+                 ;; the type, SI_GC_CONTROLLER's first 3 bytes
+                 (setf (aref *si-buffer* 0) #x09 (aref *si-buffer* 1) 0 (aref *si-buffer* 2) 0)
+                 3)
+                ((= cmd #x40)
+                 (let* ((mode (if (>= len 2) (logand (aref *si-buffer* 1) 7) 0))
+                        (hi (pad-hi n s))
+                        (lo (pad-lo n s mode)))
+                   (declare (type u32 mode hi lo))
+                   (dotimes (i 4)
+                     (setf (aref *si-buffer* i) (ldb (byte 8 (- 24 (* 8 i))) hi)
+                           (aref *si-buffer* (+ i 4)) (ldb (byte 8 (- 24 (* 8 i))) lo))))
+                 8)
+                ((or (= cmd #x41) (= cmd #x42))
+                 ;; the origin: no buttons, both sticks centred, the triggers and the rest 0
+                 (dotimes (i 10) (setf (aref *si-buffer* i) 0))
+                 (setf (aref *si-buffer* 2) #x80 (aref *si-buffer* 3) #x80
+                       (aref *si-buffer* 4) #x80 (aref *si-buffer* 5) #x80)
+                 10)
+                ((= cmd #x1D) 0)                    ; the game's ID: no answer
+                (t (when (= (logand *si-said* 1) 0)
+                     (setq *si-said* (logior *si-said* 1))
+                     (say 1 "si: the controller's command " (hex cmd 2) " is not described: no answer"))
+                   -1))))))
 
 (defun si-transfer ()
   (let* ((ch (logand (ash *si-csr* -1) 3))

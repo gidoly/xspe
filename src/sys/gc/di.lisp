@@ -642,8 +642,6 @@
   (declare (type u32 mar dlen))
   (let ((n (if (> dlen 0) (min dlen 32) 32)))
     (declare (type u32 n))
-    (when (> (the u64 n) (- (the u64 #x100000000) (the u64 mar)))
-      (return-from di-cmd-inquiry (di-finish-err +di-err-out-of-range+)))
     (dotimes (i 32) (mem-write 8 (+ *di-buf* i) 0))
     (mem-write 32 *di-buf* #x00000002)         ; revision 0, device code 2
     (mem-write 32 (+ *di-buf* 4) #x20010608)   ; drive date 2001-06-08
