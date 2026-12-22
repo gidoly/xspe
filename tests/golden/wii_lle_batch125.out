@@ -1,0 +1,9 @@
+boot: rst-before=1 rst-after=0 boot0=00001000 memprot=00010055 memrange=13FF13F0 lock-read=00000000
+ipc: irq-cnt=1 armmsg=10005040 arm-done=CAFEBABE ppc-done=B125D00E match=1 total-irqs=4
+aes-ct: F3B87F9E 7659BE5B 6481D944 AA8EA2E5
+sha1: 6AD7C89A B0637367 02BA40C2 3945D0B6 C661AEAA
+pe-vi: tok=1 fin=1 val=0125 reg=0125 vi=1 xfb=10100000
+mem-sync: arm-ct=F3B87F9E arm-h0=6AD7C89A ppc-ct=F3B87F9E ppc-h0=6AD7C89A
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch125: done
+[exit 0]
