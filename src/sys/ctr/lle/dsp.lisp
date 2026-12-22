@@ -62,7 +62,8 @@
     (let* ((base (* ch 4))
            (cnt (aref *csnd-regs* base)))
       (declare (type u32 base cnt))
-      (when (logbitp 31 cnt)
+      ;; Advance only when PLAY (bit 31) is set and PAUSE (bit 30) is clear.
+      (when (and (logbitp 31 cnt) (not (logbitp 30 cnt)))
         (let ((rem (aref *csnd-ch-rem* ch))
               (loop-mode (ldb (byte 2 10) cnt)))
           (declare (type u32 rem loop-mode))

@@ -25,8 +25,9 @@
          (type (simple-array u8 (4)) *tmio-port-hc*)
          (type (simple-array u16 (16)) *tmio-resp*)
          (type (simple-array u32 (2)) *tmio-d32-ctl* *tmio-d32-blklen* *tmio-d32-blkcnt*
-               *tmio-data-rem*)
-         (type (simple-array u8 (2)) *tmio-data-mode* *tmio-data-src* *tmio-app-cmd*))
+               *tmio-data-rem* *tmio-data-blen*)
+         (type (simple-array u8 (2)) *tmio-data-mode* *tmio-data-src* *tmio-app-cmd*
+               *tmio-data-multi* *tmio-data-d32*))
 
 (defparameter *tmio-nand-buf*     (make-array #x100000 :element-type 'u8 :initial-element 0))
 (defparameter *tmio-nand-len*     0)
@@ -67,9 +68,12 @@
 (defparameter *tmio-d32-blkcnt*   (make-array 2 :element-type 'u32 :initial-element 1))
 (defparameter *tmio-data-pos*     (make-array 2 :element-type 'u64 :initial-element 0))
 (defparameter *tmio-data-rem*     (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *tmio-data-blen*    (make-array 2 :element-type 'u32 :initial-element 512))
 (defparameter *tmio-data-mode*    (make-array 2 :element-type 'u8  :initial-element 0))
 (defparameter *tmio-data-src*     (make-array 2 :element-type 'u8  :initial-element 0))
 (defparameter *tmio-app-cmd*      (make-array 2 :element-type 'u8  :initial-element 0))
+(defparameter *tmio-data-multi*   (make-array 2 :element-type 'u8  :initial-element 0))
+(defparameter *tmio-data-d32*     (make-array 2 :element-type 'u8  :initial-element 0))
 
 (defun tmio-read-sector (idx port lba)
   "Load 512-byte sector LBA for PORT (0=SD, 1=eMMC) into controller IDX's sector cache."
@@ -216,9 +220,12 @@
           (aref *tmio-d32-blkcnt* i) 1
           (aref *tmio-data-pos* i) 0
           (aref *tmio-data-rem* i) 0
+          (aref *tmio-data-blen* i) 512
           (aref *tmio-data-mode* i) 0
           (aref *tmio-data-src* i) 0
-          (aref *tmio-app-cmd* i) 0)
+          (aref *tmio-app-cmd* i) 0
+          (aref *tmio-data-multi* i) 0
+          (aref *tmio-data-d32* i) 0)
     (tmio-refresh-live-stat0 i))
   (dotimes (i 4)
     (setf (aref *tmio-port-rca* i) 1
@@ -267,6 +274,8 @@
     (setf (aref *tmio-data-mode* idx) 0
           (aref *tmio-data-rem* idx) 0
           (aref *tmio-data-src* idx) 0
+          (aref *tmio-data-multi* idx) 0
+          (aref *tmio-data-d32* idx) 0
           (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0300)))
   (setf (aref *tmio-d32-ctl* idx) (logandc2 (logand val #xFFFF) #x0700))
   (tmio-update-irq idx)
@@ -480,6 +489,9 @@
           (aref *tmio-data-src* idx) 0
           (aref *tmio-data-pos* idx) addr
           (aref *tmio-data-rem* idx) total
+          (aref *tmio-data-blen* idx) (if (> blen 0) blen 512)
+          (aref *tmio-data-multi* idx) multi-p
+          (aref *tmio-data-d32* idx) (if d32-p 1 0)
           (aref *tmio-stat0* idx) (logandc2 (aref *tmio-stat0* idx) #x0004)
           (aref *tmio-stat1* idx)
           (if (= mode 1)
@@ -562,6 +574,8 @@
         (setf (aref *tmio-data-mode* idx) 0
               (aref *tmio-data-rem* idx) 0
               (aref *tmio-data-src* idx) 0
+              (aref *tmio-data-multi* idx) 0
+              (aref *tmio-data-d32* idx) 0
               (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0300)
               (aref *tmio-stat0* idx) (logior (aref *tmio-stat0* idx) #x0004))
         (tmio-set-resp32 idx #x00000900 0 0 0))
@@ -605,6 +619,23 @@
             (ndma-pump)))))
   nil)
 
+(defun tmio-on-block-done (idx rem)
+  "Decrement multi-block SD_BLKCNT / SD_DATA32_BLKCNT at each block boundary (UNVERIFIED live latch timing)."
+  (declare (type u8 idx) (type u32 rem))
+  (let ((blen (aref *tmio-data-blen* idx)))
+    (declare (type u32 blen))
+    (when (and (= (aref *tmio-data-multi* idx) 1)
+               (> blen 0)
+               (= (mod rem blen) 0))
+      (when (and (= (aref *tmio-data-d32* idx) 1)
+                 (> (aref *tmio-d32-blkcnt* idx) 0))
+        (setf (aref *tmio-d32-blkcnt* idx) (- (aref *tmio-d32-blkcnt* idx) 1)))
+      (when (and (or (= (aref *tmio-data-d32* idx) 0)
+                     (logbitp 8 (aref *tmio-stop* idx)))
+                 (> (aref *tmio-blkcnt* idx) 0))
+        (setf (aref *tmio-blkcnt* idx) (- (aref *tmio-blkcnt* idx) 1)))))
+  nil)
+
 (defun tmio-fifo-read-byte (idx)
   (declare (type u8 idx))
   (if (and (= (aref *tmio-data-mode* idx) 1)
@@ -625,14 +656,20 @@
                 (tmio-cache-flush idx)
                 (tmio-read-sector idx port lba))
               (setq b (aref *tmio-sec-buf* (+ (* idx 512) boff)))))
-        (setf (aref *tmio-data-pos* idx) (+ pos 1)
-              (aref *tmio-data-rem* idx) (- (aref *tmio-data-rem* idx) 1))
-        (when (= (aref *tmio-data-rem* idx) 0)
-          (setf (aref *tmio-data-mode* idx) 0
-                (aref *tmio-data-src* idx) 0
-                (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0100)
-                (aref *tmio-stat0* idx) (logior (aref *tmio-stat0* idx) #x0004))
-          (tmio-update-irq idx))
+        (let ((next-rem (- (aref *tmio-data-rem* idx) 1)))
+          (declare (type u32 next-rem))
+          (setf (aref *tmio-data-pos* idx) (+ pos 1)
+                (aref *tmio-data-rem* idx) next-rem)
+          (when (= src 0)
+            (tmio-on-block-done idx next-rem))
+          (when (= next-rem 0)
+            (setf (aref *tmio-data-mode* idx) 0
+                  (aref *tmio-data-src* idx) 0
+                  (aref *tmio-data-multi* idx) 0
+                  (aref *tmio-data-d32* idx) 0
+                  (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0100)
+                  (aref *tmio-stat0* idx) (logior (aref *tmio-stat0* idx) #x0004))
+            (tmio-update-irq idx)))
         b)
       0))
 
@@ -659,9 +696,12 @@
               (aref *tmio-data-rem* idx) next-rem)
         (when (or (= (logand (wrap 32 next-pos) 511) 0) (= next-rem 0))
           (tmio-write-sector idx port lba))
+        (tmio-on-block-done idx next-rem)
         (when (= next-rem 0)
           (setf (aref *tmio-data-mode* idx) 0
                 (aref *tmio-data-src* idx) 0
+                (aref *tmio-data-multi* idx) 0
+                (aref *tmio-data-d32* idx) 0
                 (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0200)
                 (aref *tmio-stat0* idx) (logior (aref *tmio-stat0* idx) #x0004))
           (tmio-update-irq idx)))))
@@ -716,14 +756,19 @@
          (setf (aref *tmio-data-mode* idx) 0
                (aref *tmio-data-rem* idx) 0
                (aref *tmio-data-src* idx) 0
+               (aref *tmio-data-multi* idx) 0
+               (aref *tmio-data-d32* idx) 0
                (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0300)
                (aref *tmio-stat0* idx) (logior (aref *tmio-stat0* idx) #x0004))
          (tmio-update-irq idx)))
       ((= off #x0A) (setf (aref *tmio-blkcnt* idx) v))
       ((= off #x1C)
        (setf (aref *tmio-stat0* idx) (logand (aref *tmio-stat0* idx) v))
-       (tmio-refresh-live-stat0 idx))
-      ((= off #x1E) (setf (aref *tmio-stat1* idx) (logand (aref *tmio-stat1* idx) v)))
+       (tmio-refresh-live-stat0 idx)
+       (tmio-update-irq idx))
+      ((= off #x1E)
+       (setf (aref *tmio-stat1* idx) (logand (aref *tmio-stat1* idx) v))
+       (tmio-update-irq idx))
       ((= off #x20) (setf (aref *tmio-mask0* idx) v) (tmio-update-irq idx))
       ((= off #x22) (setf (aref *tmio-mask1* idx) v) (tmio-update-irq idx))
       ((= off #x24) (setf (aref *tmio-clkctl* idx) v))
@@ -739,6 +784,8 @@
          (setf (aref *tmio-data-mode* idx) 0
                (aref *tmio-data-rem* idx) 0
                (aref *tmio-data-src* idx) 0
+               (aref *tmio-data-multi* idx) 0
+               (aref *tmio-data-d32* idx) 0
                (aref *tmio-app-cmd* idx) 0
                (aref *tmio-stat1* idx) (logandc2 (aref *tmio-stat1* idx) #x0340)
                (aref *tmio-stat0* idx) (logandc2 (aref *tmio-stat0* idx) #x001D))
