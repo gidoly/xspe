@@ -113,8 +113,8 @@
                +ipc-einval+))
          +ipc-einval+))
     (#x02                               ; IOCTL_SDIO_READHCREG
-     (if (and (/= in-pa 0) (>= in-len 16) (/= out-pa 0) (>= out-len 4)
-              (<= (+ (the u64 in-pa) 16) #x100000000))
+     ;; UNVERIFIED exact hardware error code for u32-wrapping SDIO IPC pointers
+     (if (and (>= in-len 16) (ipc-range-ok in-pa 16) (>= out-len 4) (ipc-range-ok out-pa 4))
          (let ((reg (gc-read32 in-pa))
                (width (gc-read32 (wrap 32 (+ in-pa 12)))))
            (declare (type u32 reg width))
@@ -127,13 +127,13 @@
                +ipc-einval+))
          +ipc-einval+))
     (#x04                               ; IOCTL_SDIO_RESETCARD
-     (if (or (= out-pa 0) (< out-len 4))
+     (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
          +ipc-einval+
          (progn
            (gc-write32 out-pa 0)
            +ipc-ok+)))
     (#x06                               ; IOCTL_SDIO_SETCLK
-     (if (or (= in-pa 0) (< in-len 4))
+     (if (or (< in-len 4) (not (ipc-range-ok in-pa 4)))
          +ipc-einval+
          (progn
            (setq *sdio-clk* (gc-read32 in-pa))
@@ -141,19 +141,19 @@
     (#x07                               ; IOCTL_SDIO_SENDCMD
      +sdio-no-card+)
     (#x09                               ; IOCTL_SDIO_SETBUSWIDTH
-     (if (or (= in-pa 0) (< in-len 4))
+     (if (or (< in-len 4) (not (ipc-range-ok in-pa 4)))
          +ipc-einval+
          (progn
            (setq *sdio-bus-width* (gc-read32 in-pa))
            +ipc-ok+)))
     (#x0B                               ; IOCTL_SDIO_GETSTATUS
-     (if (or (= out-pa 0) (< out-len 4))
+     (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
          +ipc-einval+
          (progn
            (gc-write32 out-pa +sdio-status-no-card+)
            +ipc-ok+)))
     (#x0C                               ; IOCTL_SDIO_GETOCR
-     (if (or (= out-pa 0) (< out-len 4))
+     (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
          +ipc-einval+
          (progn
            (gc-write32 out-pa 0)
@@ -172,13 +172,13 @@
   (declare (type u32 slot ioctl out-pa out-len))
   (case ioctl
     (#x00                               ; USBV5_GETVERSION
-     (if (or (= out-pa 0) (< out-len 4))
+     (if (or (< out-len 4) (not (ipc-range-ok out-pa 4)))
          +ipc-einval+
          (progn
            (gc-write32 out-pa +usbv5-version+)
            +ipc-ok+)))
     (#x01                               ; USBV5_GETDEVICECHANGE
-     (if (and (> out-len 0) (= out-pa 0))
+     (if (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000))))
          +ipc-einval+
          (let ((idx (if (< slot 2) slot 0)))
            (declare (type u32 idx))
@@ -195,7 +195,7 @@
     (#x02                               ; USBV5_SHUTDOWN
      +ipc-ok+)
     (#x03                               ; USBV5_GETDEVPARAMS / GETDEVICELIST (no devices)
-     (if (and (> out-len 0) (= out-pa 0))
+     (if (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000))))
          +ipc-einval+
          (progn
            (when (> out-len 0)
@@ -211,7 +211,8 @@
   (declare (type u32 ioctl in-cnt out-cnt vec-pa))
   (if (or (> in-cnt 32)
           (> out-cnt 32)
-          (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0))))
+          (and (or (> in-cnt 0) (> out-cnt 0))
+               (not (ipc-range-ok vec-pa (* (+ in-cnt out-cnt) 8)))))
       +ipc-einval+
       (case ioctl
         (#x00                           ; USBV5_GETVERSION
@@ -220,7 +221,7 @@
              (let ((out0-pa (ipc-vec-ptr vec-pa in-cnt))
                    (out0-len (ipc-vec-len vec-pa in-cnt)))
                (declare (type u32 out0-pa out0-len))
-               (if (or (= out0-pa 0) (< out0-len 4))
+               (if (or (< out0-len 4) (not (ipc-range-ok out0-pa 4)))
                    +ipc-einval+
                    (progn
                      (gc-write32 out0-pa +usbv5-version+)
@@ -237,7 +238,8 @@
   (declare (type u32 ioctl out-pa out-len))
   (case ioctl
     (#x00                               ; USBV0_GETDEVLIST
-     (if (and (> out-len 0) (= out-pa 0))
+     (if (and (> out-len 0)
+              (not (ipc-range-ok out-pa (if (>= out-len 4) 4 1))))
          +ipc-einval+
          (progn
            (when (/= out-pa 0)
@@ -245,14 +247,15 @@
                    ((>= out-len 1) (gc-write8 out-pa 0))))
            +ipc-ok+)))
     (#x01                               ; USBV0_GETRHPORTSTATUS
-     (if (and (> out-len 0) (= out-pa 0))
+     (if (and (> out-len 0)
+              (not (ipc-range-ok out-pa (if (>= out-len 4) 4 0))))
          +ipc-einval+
          (progn
            (when (and (/= out-pa 0) (>= out-len 4))
              (gc-write32 out-pa 0))
            +ipc-ok+)))
     (#x02                               ; USBV0_GETRHDESCR (zeroed, no hub devices)
-     (if (and (> out-len 0) (= out-pa 0))
+     (if (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000))))
          +ipc-einval+
          (progn
            (when (> out-len 0)
@@ -270,7 +273,8 @@
   (declare (type u32 ioctl in-cnt out-cnt vec-pa))
   (if (or (> in-cnt 32)
           (> out-cnt 32)
-          (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0))))
+          (and (or (> in-cnt 0) (> out-cnt 0))
+               (not (ipc-range-ok vec-pa (* (+ in-cnt out-cnt) 8)))))
       +ipc-einval+
       (case ioctl
         (#x00                           ; USBV0_GETDEVLIST
@@ -278,16 +282,14 @@
            (let ((out0-pa (ipc-vec-ptr vec-pa in-cnt))
                  (out0-len (ipc-vec-len vec-pa in-cnt)))
              (declare (type u32 out0-pa out0-len))
-             (when (/= out0-pa 0)
-               (cond ((>= out0-len 4) (gc-write32 out0-pa 0))
-                     ((>= out0-len 1) (gc-write8 out0-pa 0))))))
+             (cond ((and (>= out0-len 4) (ipc-range-ok out0-pa 4)) (gc-write32 out0-pa 0))
+                   ((and (>= out0-len 1) (ipc-range-ok out0-pa 1)) (gc-write8 out0-pa 0)))))
          (when (> out-cnt 1)
            (let ((out1-pa (ipc-vec-ptr vec-pa (+ in-cnt 1)))
                  (out1-len (ipc-vec-len vec-pa (+ in-cnt 1))))
              (declare (type u32 out1-pa out1-len))
-             (when (/= out1-pa 0)
-               (cond ((>= out1-len 4) (gc-write32 out1-pa 0))
-                     ((>= out1-len 1) (gc-write8 out1-pa 0))))))
+             (cond ((and (>= out1-len 4) (ipc-range-ok out1-pa 4)) (gc-write32 out1-pa 0))
+                   ((and (>= out1-len 1) (ipc-range-ok out1-pa 1)) (gc-write8 out1-pa 0)))))
          +ipc-ok+)
         ((#x03 #x04 #x05 #x06)          ; CTRL/BLK/INTR/ISO: no device attached
          +ipc-enoent+)
@@ -333,7 +335,7 @@
 (defun ios-kbd-read (buf-pa len)
   "IOS_Read handler for /dev/usb/kbd (16-byte non-blocking event dequeue)"
   (declare (type u32 buf-pa len))
-  (cond ((or (= buf-pa 0) (< len 16)) +ipc-einval+)
+  (cond ((or (< len 16) (not (ipc-range-ok buf-pa 16))) +ipc-einval+)
         ((> *kbd-q-count* 0)
          (let ((base (ash *kbd-q-head* 4)))
            (declare (type u32 base))
