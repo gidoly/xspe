@@ -1,0 +1,7 @@
+ipc: irq-cnt=1 armmsg=10050000 start=B1480001 ack=B148AC00 arm-done=CAFEBABE ppc-done=B148D00E
+seeprom: wr=A5C3 rd=A5C3 arm-match=1 ppc-rb=A5C3 ppc-ok=1 slot7=A5C3
+ppc-cas: ok-val=5A5A1234 ok-cr0=2 fail-mem=5A5A1234 fail-cr0=0
+ppc-fpscr: clr=00000000 inexact=82064000 divzero=86005000
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch148: done
+[exit 0]
