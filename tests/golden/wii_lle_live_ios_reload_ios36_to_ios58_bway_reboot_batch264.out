@@ -1,0 +1,9 @@
+ios36-boot: marker 1036B007 ios 00240001 rst FFFFFFFF ahb 00000000->FFFFFFFF
+round1-open: cmd 1 tag 45530001 fd 3 result 3
+round2-reload: cmd 6 fd 3 ioctl 08 target 58 result 0 ack 10580264 irq 40000002/40000004/40000008
+ios58-handoff: ios 00240001->003A0001 boot 1058B007 tramp 13F00100
+ios58-sha1: 5FBA0224 3D8FAEEF 49FEE8D8 86DECD05 CACE02E9 mbox 5FBA0224
+round3-esver: cmd 6 fd 3 ioctl 0B ver 003A0001 result 0 reply 00006080
+ipc-summary: rounds 3 open 1 reload 1 serve 1 verify 600D0264 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
