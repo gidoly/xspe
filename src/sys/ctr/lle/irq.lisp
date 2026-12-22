@@ -256,6 +256,7 @@
                 (if (logbitp 3 ctl)
                     (let ((cpu (arm11-core-cpu core)))
                       (setf (aref *wdt-rst* core) 1
+                            (aref *wdt-isr* core) 0
                             (aref *wdt-cnt* core) 0
                             (aref *wdt-ctl* core) (logandc2 ctl 1)
                             (aref *wdt-expired* core) 1
@@ -264,7 +265,9 @@
                             (arm-pc cpu) (arm-vbase cpu)
                             (arm-cpsr cpu) #xD3
                             (arm-halted cpu) 0
-                            (arm-exc cpu) 0))
+                            (arm-exc cpu) 0)
+                      (wdt-sync-irq core)
+                      (gic-sync-arm11))
                     (progn
                       (setf (aref *wdt-isr* core) 1)
                       (if (logbitp 1 ctl)

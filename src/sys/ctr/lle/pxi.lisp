@@ -30,6 +30,7 @@
         *pxi-11r* 0 *pxi-11w* 0 *pxi-11n* 0)
   (dotimes (i 16)
     (setf (aref *pxi-f9to11* i) 0 (aref *pxi-f11to9* i) 0))
+  (pxi-sync-irq11)
   nil)
 
 (defun pxi-cnt-value (ctrl send-n recv-n)

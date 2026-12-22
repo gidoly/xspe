@@ -745,24 +745,29 @@
     (declare (type u32 off reg shift mask lmask wval))
     (cond
       ((= reg #x00)
-       (when (and (logbitp 10 lmask) (logbitp 10 wval))
-         (setq *aes-rpos* 0 *aes-rcnt* 0 *aes-ccm-tag-ready* 0))
-       (when (and (logbitp 11 lmask) (logbitp 11 wval))
-         (setq *aes-wpos* 0 *aes-ccm-need-mac* 0))
-       (let ((cmask (logand lmask #x7BDFF000)))
-         (declare (type u32 cmask))
-         (setq *aes-cnt* (logior (logandc2 *aes-cnt* cmask)
-                                 (logand wval cmask))))
-       (when (and (logbitp 31 lmask) (logbitp 31 wval))
-         ;; Clear prior CCM MAC_VALID and pending CCM tag/MAC state on any new AES START
-         ;; (UNVERIFIED live HW on non-CCM modes).
-         (setq *aes-mac-valid* 0
-               *aes-ccm-need-mac* 0
-               *aes-ccm-tag-ready* 0)
-         (let ((mode (ldb (byte 3 27) *aes-cnt*)))
-           (declare (type u32 mode))
-           (when (or (= mode 0) (= mode 1))
-             (aes-ccm-init)))))
+       (let ((rd-flush-p (and (logbitp 10 lmask) (logbitp 10 wval)))
+             (start-p (and (logbitp 31 lmask) (logbitp 31 wval))))
+         (when rd-flush-p
+           (setq *aes-rpos* 0 *aes-rcnt* 0 *aes-ccm-tag-ready* 0))
+         (when (and (logbitp 11 lmask) (logbitp 11 wval))
+           (setq *aes-wpos* 0 *aes-ccm-need-mac* 0))
+         (let ((cmask (logand lmask #x7BDFF000)))
+           (declare (type u32 cmask))
+           (setq *aes-cnt* (logior (logandc2 *aes-cnt* cmask)
+                                   (logand wval cmask))))
+         (when start-p
+           ;; Clear prior CCM MAC_VALID and pending CCM tag/MAC state on any new AES START
+           ;; (UNVERIFIED live HW on non-CCM modes).
+           (setq *aes-mac-valid* 0
+                 *aes-ccm-need-mac* 0
+                 *aes-ccm-tag-ready* 0)
+           (let ((mode (ldb (byte 3 27) *aes-cnt*)))
+             (declare (type u32 mode))
+             (when (or (= mode 0) (= mode 1))
+               (aes-ccm-init))))
+         ;; Pump armed NDMA AES-IN channels after RDFIFO flush or AES START (UNVERIFIED live DMA pacing).
+         (when (or rd-flush-p start-p)
+           (ndma-pump))))
       ((= reg #x04)
        (let* ((old (logior (logand *aes-mac-blkcnt* #xFFFF)
                            (ash (logand *aes-blkcnt* #xFFFF) 16)))
