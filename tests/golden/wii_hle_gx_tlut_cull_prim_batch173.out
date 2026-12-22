@@ -1,0 +1,10 @@
+tlut-ci4: i0=FFFF0000 i1=FF00FF00 i2=FF0000FF i3=FFFFFF00
+tlut-ci8-rgb5a3: i0=FF0000FF i1=FFAA5500
+tlut-ci8-ia8: i0=FF7B7B7B
+tlut-ci14x2: i0=FF0000FF
+prim-line-point: l0=FF112233 l1=FF112233 lo=FF000000 p0=FF445566 po=FF000000
+gx: culling takes front faces as clockwise on the screen, unconfirmed
+genmode-cull: bk-cw=FF00FF00 bk-ccw=FF000000 fr-cw=FF000000 fr-ccw=FFFF0000 all=FF00FF00
+blend-sub-lop: sub=FF600000 xor=FF7030B0 and=FF808040
+batch173-done: unknown 0 unmapped 0
+[exit 0]
