@@ -58,17 +58,63 @@
         (write-byte (aref bytes i) f))))
   (format t "dxil_emit: ~D bytes, 5 DXBC parts, LLVM 3.7 bitcode magic ok~%" (length bytes)))
 
-;; Verify branching VS initializes all SV_Position elements in BB0 before the first branch.
+;; Verify branching VS initializes all SV_Position elements in BB0 before the first branch
+;; and returns the actual branch instruction index so patching never corrupts storeOutput.
 (let ((m (make-dxil-module)))
   (dxil-init-stage m +dxil-stage-vs+)
   (dxil-add-sig-out m +dxil-sem-sv-position+ 0 1 4 0 #x0F #x0F)
-  (let ((cond (dxil-const-i1 m 1))
-        (c0 (dxil-const-f32 m 0)))
-    (dxil-emit-br-cond m cond 1 2)
+  (let* ((cond (dxil-const-i1 m 1))
+         (c0 (dxil-const-f32 m 0))
+         (br-idx (logand (dxil-emit-br-cond m cond 0 0) #x7FFFFFFF)))
     (unless (= (dxm-svpos-written m) #x0F)
       (error "dxil_emit: expected BB0 SV_Position mask #x0F before br_cond, got #x~X"
              (dxm-svpos-written m)))
+    (unless (= (aref (dxm-ins-kind m) br-idx) +ins-br-cond+)
+      (error "dxil_emit: returned br_cond index ~D has kind ~D, expected +ins-br-cond+ (~D)"
+             br-idx (aref (dxm-ins-kind m) br-idx) +ins-br-cond+))
+    (dxil-patch-arg m br-idx 0 1)
+    (dxil-patch-arg m br-idx 1 2)
     ;; Overwriting in a branch after BB0 must succeed cleanly.
     (dotimes (col 4) (dxil-emit-store-output m 0 0 col c0))
-    (dxil-emit-br m 2)
-    (dxil-emit-ret-void m)))
+    (let ((b1 (logand (dxil-emit-br m 0) #x7FFFFFFF)))
+      (unless (= (aref (dxm-ins-kind m) b1) +ins-br+)
+        (error "dxil_emit: returned br index ~D has kind ~D" b1 (aref (dxm-ins-kind m) b1)))
+      (dxil-patch-arg m b1 0 2))
+    (dxil-emit-ret-void m)
+    ;; Verify every injected storeOutput.f32 kept DXIL opcode +dxop-storeoutput+ (5).
+    (dotimes (i br-idx)
+      (when (and (= (aref (dxm-ins-kind m) i) +ins-call+)
+                 (= (aref (dxm-ins-op m) i) +dfn-storeoutput+))
+        (let* ((c-idx (aref (dxm-ins-args m) (* i +dxil-arg-stride+)))
+               (op-val (aref (dxm-cst-val m) c-idx)))
+          (unless (= op-val +dxop-storeoutput+)
+            (error "dxil_emit: storeOutput opcode corrupted to ~D at ins ~D" op-val i)))))
+    (let ((n (dxil-finish m)))
+      (when (= n 0)
+        (error "dxil_emit: branching VS container failed (overflow=~D)" (dxm-overflow m))))))
+
+;; Verify looping VS preheader br returned index patches cleanly and never targets BB0.
+(let ((m (make-dxil-module)))
+  (dxil-init-stage m +dxil-stage-vs+)
+  (dxil-add-sig-out m +dxil-sem-sv-position+ 0 1 4 0 #x0F #x0F)
+  (let* ((cond (dxil-const-i1 m 0))
+         (b0 (logand (dxil-emit-br m 0) #x7FFFFFFF)))
+    (unless (= (aref (dxm-ins-kind m) b0) +ins-br+)
+      (error "dxil_emit: loop preheader returned index ~D has kind ~D"
+             b0 (aref (dxm-ins-kind m) b0)))
+    (dxil-patch-arg m b0 0 1)
+    (let ((be (logand (dxil-emit-br-cond m cond 1 0) #x7FFFFFFF)))
+      (dxil-patch-arg m be 1 2))
+    (dxil-emit-ret-void m)
+    (let ((n (dxil-finish m)))
+      (when (= n 0)
+        (error "dxil_emit: looping VS container failed (overflow=~D)" (dxm-overflow m))))))
+
+;; Verify dxil-finish returns 0 cleanly when overflow is set.
+(let ((m (make-dxil-module)))
+  (dxil-init-stage m +dxil-stage-vs+)
+  (dxil-add-sig-out m +dxil-sem-sv-position+ 0 1 4 0 #x0F #x0F)
+  (dxil-emit-ret-void m)
+  (setf (dxm-overflow m) 1)
+  (unless (= (dxil-finish m) 0)
+    (error "dxil_emit: expected dxil-finish to return 0 on overflow")))

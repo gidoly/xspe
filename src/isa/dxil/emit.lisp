@@ -586,7 +586,7 @@
 (defun dxil-patch-arg (m ins-idx arg-slot val)
   "Patch instruction argument ARG-SLOT of INS-IDX in M if within bounds; otherwise mark overflow."
   (declare (type dxil-module m) (type (unsigned-byte 32) ins-idx arg-slot val))
-  (if (and (< ins-idx +dxil-max-ins+) (< arg-slot +dxil-arg-stride+))
+  (if (and (= (dxm-overflow m) 0) (< ins-idx (dxm-ins-n m)) (< arg-slot +dxil-arg-stride+))
       (setf (aref (dxm-ins-args m) (+ (* ins-idx +dxil-arg-stride+) arg-slot)) val)
       (setf (dxm-overflow m) 1))
   nil)
@@ -2657,6 +2657,8 @@
   "Finalize LLVM 3.7 bitcode and wrap in a DXBC container in M's OUT buffer.
    Returns the container byte length, or 0 on overflow."
   (declare (type dxil-module m))
+  (when (/= (dxm-overflow m) 0)
+    (return-from dxil-finish 0))
   (let ((bc-bytes (dxil-emit-bitcode m)))
     (declare (type (unsigned-byte 32) bc-bytes))
     (when (/= (dxm-stage m) +dxil-stage-cs+)
