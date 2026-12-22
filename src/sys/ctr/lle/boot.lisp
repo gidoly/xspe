@@ -196,7 +196,7 @@
             (declare (type u32 hdr off addr sz cm) (type u8 arm9-p))
             (when (> sz 0)
               (dotimes (j sz)
-                (lle-write8 arm9-p (wrap 32 (+ addr j)) (mem-read 8 (+ ea off j)))))))
+                (lle-phys-write8 arm9-p (wrap 32 (+ addr j)) (mem-read 8 (+ ea off j)))))))
         (setf (arm-pc *arm11-0*) *firm-arm11-entry*
               (arm-cpsr *arm11-0*) #xD3
               (arm-halted *arm11-0*) 0
