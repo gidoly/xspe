@@ -50,6 +50,7 @@
 (defconstant +r-not-implemented+ #xF8C007F4)
 (defconstant +r-invalid-enum+ #xD8E007ED)    ; a value the call has no meaning for [AZAHAR] (errors.h)
 (defconstant +r-too-many+ #xD8600413)
+(defconstant +r-sync-cancelled+ #xC920181A)  ; ERR_SYNCHRONIZATION_CANCELED [AZAHAR]
 
 ;;; ---- objects -------------------------------------------------------------------------------------
 
@@ -72,7 +73,8 @@
          (type (simple-array u32 (512)) *obj-refs* *obj-a* *obj-b* *obj-c* *obj-d*)
          (type (simple-array u64 (512)) *obj-at* *obj-every*)
          (type (simple-array u16 (512)) *h-obj* *h-gen*)
-         (type u32 *process-obj* *limit-obj* *objects-live*))
+         (type u32 *process-obj* *limit-obj* *objects-live* *proc-ideal-cpu*)
+         (type u8 *proc-affinity*))
 (defparameter *obj-kind* (make-array 512 :element-type 'u8 :initial-element 0))
 (defparameter *obj-refs* (make-array 512 :element-type 'u32 :initial-element 0))
 (defparameter *obj-a* (make-array 512 :element-type 'u32 :initial-element 0))
@@ -87,6 +89,8 @@
 (defparameter *process-obj* 0)
 (defparameter *limit-obj* 0)
 (defparameter *objects-live* 0)
+(defparameter *proc-affinity* 1)
+(defparameter *proc-ideal-cpu* 0)
 
 (defmacro okind (o) `(aref *obj-kind* ,o))
 (defmacro oa (o) `(aref *obj-a* ,o))
@@ -178,7 +182,8 @@
 (defun handles-reset ()
   (dotimes (i +objects+) (setf (okind i) +o-free+ (aref *obj-refs* i) 0))
   (dotimes (i +handles+) (setf (aref *h-obj* i) 0 (aref *h-gen* i) 0))
-  (setq *objects-live* 0 *process-obj* (obj-new +o-process+) *limit-obj* (obj-new +o-limit+))
+  (setq *objects-live* 0 *proc-affinity* 1 *proc-ideal-cpu* 0
+        *process-obj* (obj-new +o-process+) *limit-obj* (obj-new +o-limit+))
   (obj-ref *process-obj*)
   (obj-ref *limit-obj*)
   nil)

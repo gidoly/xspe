@@ -215,6 +215,85 @@
           ((> (r 1) #x3F) +r-out-of-range+)
           (t (setf (aref *t-prio* i) (r 1)) +ok+))))
 
+(defun svc-get-process-affinity-mask ()
+  "GetProcessAffinityMask(R0 out_mask, R1 proc, R2 processor_count)"
+  (let ((out (r 0)) (proc (r 1)) (cnt (r 2)))
+    (declare (type u32 out proc cnt))
+    (cond ((= (handle-of-kind proc +o-process+) 0) +r-invalid-handle+)
+          ((or (= cnt 0) (> cnt 4)) +r-out-of-range+)
+          ((= out 0) +r-invalid-address+)
+          (t (wr8 out *proc-affinity*) +ok+))))
+
+(defun svc-set-process-affinity-mask ()
+  "SetProcessAffinityMask(R0 proc, R1 mask_ptr, R2 processor_count)"
+  (let ((proc (r 0)) (ptr (r 1)) (cnt (r 2)))
+    (declare (type u32 proc ptr cnt))
+    (cond ((= (handle-of-kind proc +o-process+) 0) +r-invalid-handle+)
+          ((or (= cnt 0) (> cnt 4)) +r-out-of-range+)
+          ((= ptr 0) +r-invalid-address+)
+          (t (let ((m (logand (rd8 ptr) #x0F)))
+               (declare (type u32 m))
+               (if (= m 0) +r-invalid-combination+
+                   (progn (setq *proc-affinity* m) +ok+)))))))
+
+(defun svc-get-process-ideal-processor ()
+  "GetProcessIdealProcessor(R1 proc) -> R1 processor_id"
+  (if (= (handle-of-kind (r 1) +o-process+) 0)
+      +r-invalid-handle+
+      (progn (setf (r 1) *proc-ideal-cpu*) +ok+)))
+
+(defun svc-set-process-ideal-processor ()
+  "SetProcessIdealProcessor(R0 proc, R1 processor_id)"
+  (cond ((= (handle-of-kind (r 0) +o-process+) 0) +r-invalid-handle+)
+        ((>= (r 1) 4) +r-out-of-range+)
+        (t (setq *proc-ideal-cpu* (r 1)) +ok+)))
+
+(defun svc-get-thread-affinity-mask ()
+  "GetThreadAffinityMask(R0 out_mask, R1 thread, R2 processor_count)"
+  (let ((out (r 0)) (i (thread-of-handle (r 1))) (cnt (r 2)))
+    (declare (type u32 out i cnt))
+    (cond ((= i 32) +r-invalid-handle+)
+          ((or (= cnt 0) (> cnt 4)) +r-out-of-range+)
+          ((= out 0) +r-invalid-address+)
+          (t (wr8 out (aref *t-affinity* i)) +ok+))))
+
+(defun svc-set-thread-affinity-mask ()
+  "SetThreadAffinityMask(R0 thread, R1 mask_ptr, R2 processor_count)"
+  (let ((i (thread-of-handle (r 0))) (ptr (r 1)) (cnt (r 2)))
+    (declare (type u32 i ptr cnt))
+    (cond ((= i 32) +r-invalid-handle+)
+          ((or (= cnt 0) (> cnt 4)) +r-out-of-range+)
+          ((= ptr 0) +r-invalid-address+)
+          (t (let ((m (logand (rd8 ptr) #x0F)))
+               (declare (type u32 m))
+               (if (= m 0) +r-invalid-combination+
+                   (progn (setf (aref *t-affinity* i) m) +ok+)))))))
+
+(defun svc-get-thread-ideal-processor ()
+  "GetThreadIdealProcessor(R1 thread) -> R1 processor_id"
+  (let ((i (thread-of-handle (r 1))))
+    (if (= i 32) +r-invalid-handle+ (progn (setf (r 1) (aref *t-ideal-cpu* i)) +ok+))))
+
+(defun svc-set-thread-ideal-processor ()
+  "SetThreadIdealProcessor(R0 thread, R1 processor_id)"
+  (let ((i (thread-of-handle (r 0))))
+    (cond ((= i 32) +r-invalid-handle+)
+          ((>= (r 1) 4) +r-out-of-range+)
+          (t (setf (aref *t-ideal-cpu* i) (r 1)) +ok+))))
+
+(defun svc-cancel-synchronization ()
+  "CancelSynchronization(R0 thread): wakes a thread blocked in WaitSynchronization1/N or ArbitrateAddress"
+  (let ((i (thread-of-handle (r 0))))
+    (declare (type u32 i))
+    (if (= i 32)
+        +r-invalid-handle+
+        (progn
+          (when (and (= (aref *t-state* i) +t-waiting+)
+                     (or (= (aref *t-wait-kind* i) +w-sync+)
+                         (= (aref *t-wait-kind* i) +w-arbiter+)))
+            (wake i +r-sync-cancelled+ #xFFFFFFFF))
+          +ok+))))
+
 ;;; ---- synchronization objects ---------------------------------------------------------------------
 
 (defun made (o)
@@ -514,12 +593,21 @@
 (defctr-svc #x02 "svc::QueryMemory" :ret :u32 :args () :clobbers ("R0" "R1" "R2" "R3" "R4" "R5") (svc-query-memory))
 (defctr-svc #x03 "svc::ExitProcess" :ret :u32 :args () :outcomes (:ended)
   (say 1 "ctr: the program exited") (cpu-stop 0) +ok+)
+(defctr-svc #x04 "svc::GetProcessAffinityMask" :ret :u32 :args () (svc-get-process-affinity-mask))
+(defctr-svc #x05 "svc::SetProcessAffinityMask" :ret :u32 :args () (svc-set-process-affinity-mask))
+(defctr-svc #x06 "svc::GetProcessIdealProcessor" :ret :u32 :args () :clobbers ("R0" "R1") (svc-get-process-ideal-processor))
+(defctr-svc #x07 "svc::SetProcessIdealProcessor" :ret :u32 :args () (svc-set-process-ideal-processor))
 (defctr-svc #x08 "svc::CreateThread" :ret :u32 :args () :clobbers ("R0" "R1") (svc-create-thread))
 (defctr-svc #x09 "svc::ExitThread" :ret :void :args () :outcomes (:ended)
   (thread-exit *cur*) #xFFFFFFFF)
 (defctr-svc #x0A "svc::SleepThread" :ret :u32 :args () :outcomes (:blocked) (svc-sleep-thread))
 (defctr-svc #x0B "svc::GetThreadPriority" :ret :u32 :args () :clobbers ("R0" "R1") (svc-get-thread-priority))
 (defctr-svc #x0C "svc::SetThreadPriority" :ret :u32 :args () (svc-set-thread-priority))
+(defctr-svc #x0D "svc::GetThreadAffinityMask" :ret :u32 :args () (svc-get-thread-affinity-mask))
+(defctr-svc #x0E "svc::SetThreadAffinityMask" :ret :u32 :args () (svc-set-thread-affinity-mask))
+(defctr-svc #x0F "svc::GetThreadIdealProcessor" :ret :u32 :args () :clobbers ("R0" "R1") (svc-get-thread-ideal-processor))
+(defctr-svc #x10 "svc::SetThreadIdealProcessor" :ret :u32 :args () (svc-set-thread-ideal-processor))
+(defctr-svc #x11 "svc::GetCurrentProcessorNumber" :ret :u32 :args () (aref *t-ideal-cpu* *cur*))
 (defctr-svc #x13 "svc::CreateMutex" :ret :u32 :args () :clobbers ("R0" "R1") (svc-create-mutex))
 (defctr-svc #x14 "svc::ReleaseMutex" :ret :u32 :args () (svc-release-mutex))
 (defctr-svc #x15 "svc::CreateSemaphore" :ret :u32 :args () :clobbers ("R0" "R1") (svc-create-semaphore))
@@ -539,6 +627,7 @@
 (defctr-svc #x23 "svc::CloseHandle" :ret :u32 :args ((hdl :u32)) (handle-close hdl))
 (defctr-svc #x24 "svc::WaitSynchronization1" :ret :u32 :args () :outcomes (:blocked) (svc-wait1))
 (defctr-svc #x25 "svc::WaitSynchronizationN" :ret :u32 :args () :clobbers ("R0" "R1") :outcomes (:blocked) (svc-wait-n))
+(defctr-svc #x26 "svc::CancelSynchronization" :ret :u32 :args () (svc-cancel-synchronization))
 (defctr-svc #x27 "svc::DuplicateHandle" :ret :u32 :args () :clobbers ("R0" "R1") (svc-duplicate-handle))
 (defctr-svc #x28 "svc::GetSystemTick" :ret :u64 :args () (put-u64 0 *ticks*) #xFFFFFFFF)
 (defctr-svc #x29 "svc::GetHandleInfo" :ret :u32 :args () :clobbers ("R0" "R1" "R2") (svc-get-handle-info))

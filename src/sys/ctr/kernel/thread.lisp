@@ -39,9 +39,9 @@
 
 (defconstant +max-wait+ 64)               ; the handles a WaitSynchronizationN takes here
 
-(declaim (type (simple-array u8 (32)) *t-state* *t-wait-kind* *t-wait-all*)
+(declaim (type (simple-array u8 (32)) *t-state* *t-wait-kind* *t-wait-all* *t-affinity*)
          (type (simple-array u32 (32)) *t-prio* *t-obj* *t-id* *t-cpsr* *t-fpscr* *t-wait-n* *t-arb-addr*
-               *t-arb-obj* *t-rw*)
+               *t-arb-obj* *t-rw* *t-ideal-cpu*)
          (type (simple-array u64 (32)) *t-ready-seq* *t-wait-seq* *t-wake-at*)
          (type (simple-array u32 (512)) *t-r*)
          (type (simple-array u64 (1024)) *t-d*)
@@ -50,12 +50,14 @@
 (defparameter *t-state* (make-array 32 :element-type 'u8 :initial-element 0))
 (defparameter *t-wait-kind* (make-array 32 :element-type 'u8 :initial-element 0))
 (defparameter *t-wait-all* (make-array 32 :element-type 'u8 :initial-element 0))
+(defparameter *t-affinity* (make-array 32 :element-type 'u8 :initial-element 1))
 (defparameter *t-prio* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *t-obj* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *t-id* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *t-cpsr* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *t-fpscr* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *t-rw* (make-array 32 :element-type 'u32 :initial-element 0))        ; TPIDRURW
+(defparameter *t-ideal-cpu* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *t-wait-n* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *t-arb-addr* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *t-arb-obj* (make-array 32 :element-type 'u32 :initial-element 0))
@@ -261,7 +263,7 @@
             (setq i 32)
             (progn
               (setf (oa o) i (aref *t-obj* i) o (aref *t-prio* i) prio (aref *t-id* i) *next-id*
-                    (aref *t-wait-n* i) 0)
+                    (aref *t-wait-n* i) 0 (aref *t-affinity* i) 1 (aref *t-ideal-cpu* i) 0)
               (setq *next-id* (+ *next-id* 1) *threads-made* (+ *threads-made* 1))
               (obj-ref o)                       ; the thread table's own reference while it runs
               (dotimes (r 16) (setf (aref *t-r* (+ b r)) 0))
@@ -341,6 +343,8 @@
   nil)
 
 (defun threads-reset ()
-  (dotimes (i 32) (setf (aref *t-state* i) +t-free+ (aref *t-wake-at* i) 0))
+  (dotimes (i 32)
+    (setf (aref *t-state* i) +t-free+ (aref *t-wake-at* i) 0
+          (aref *t-affinity* i) 1 (aref *t-ideal-cpu* i) 0))
   (setq *cur* 0 *cur-live* 0 *next-id* 1 *threads-made* 0 *seq* 0)
   nil)

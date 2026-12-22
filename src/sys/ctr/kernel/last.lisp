@@ -14,6 +14,7 @@
 (defun services-reset ()
   (srv-reset) (apt-reset) (font-reset) (fs-reset) (hid-reset) (gsp-reset) (misc-reset) (y2r-reset) (audio-reset) (dsp-service-reset) (csnd-reset)
   (soc-reset) (mic-reset) (ir-reset) (cam-reset) (applets-reset) (cro-reset) (uds-reset)
+  (boss-reset) (cecd-reset) (nfc-reset)
   (setq *ipc-count* 0 *ipc-unknown-count* 0 *ipc-todo-count* 0 *said-count* 0 *svc-unknown* 0)
   nil)
 
