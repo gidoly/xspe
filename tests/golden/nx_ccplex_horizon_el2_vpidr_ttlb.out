@@ -1,0 +1,14 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL2=8, EL1=4)
+ok HCR_EL2.RW|TTLB armed (#x82000000)
+ok NS EL1 MRS MIDR_EL1 returns VPIDR_EL2 (#x410FD034)
+ok NS EL1 MRS MPIDR_EL1 returns VMPIDR_EL2 (#x80000103)
+ok NS EL1->EL2 TTLB trap on TLBI VMALLE1 (EC=#x18, ESR=#x621023EE)
+ok retried TLBI VMALLE1 completed cleanly
+ok EL1 received ZERO unexpected traps (el1_cnt=0, el1_esr=0)
+ok zero unexpected EL2 faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_el2_vpidr_ttlb: all passed
+[exit 0]
