@@ -1378,7 +1378,8 @@
                        ((= ep #x02)
                         (bt-handle-acl-out data-pa data-len)
                         data-len)
-                       (t data-len)))))))
+                       ;; UNVERIFIED exact IOS error code for unknown USBV0 bulk endpoint
+                       (t +ipc-einval+)))))))
         ((= ioctl 2)                    ; USBV0_IOCTL_INTRMSG (EP 0x81 HCI events)
          (if (< (+ in-cnt out-cnt) 3)
              +ipc-einval+

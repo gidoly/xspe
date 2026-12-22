@@ -1,0 +1,7 @@
+bt: open 0 badio FFFFFC07 badep FFFFFC07 rst 3/6/0E:0C03:0 bd 3/12/191D
+wd: open 1 sc 0 gm 0/11 gc 0/11 gi 0/5553:07FF wi FFFFFC07 wv FFFFFC07
+fs: open 2 st0 0/12:20 cd 0 cf 0 ga1 0/1000:102:2 sa 0 ga2 0/2000:304:7 usg 0/0:2 st1 14:18 eno FFFFFF96:FFFFFF96:FFFFFF96 einv FFFFFF9B:FFFFFF9B:FFFFFF9B del 0 st2 12:20
+close-all: 0 0 0
+io-unknown: 0
+hle-batch105: done
+[exit 0]
