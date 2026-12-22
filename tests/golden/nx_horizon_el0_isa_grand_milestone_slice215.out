@@ -1,0 +1,18 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok Stage 1: AES-128 10-round FIPS-197 encrypt
+ok Stage 1: SHA-256('abc') full 64-round digest
+ok Stage 1: PMULL 64x64->128 & CRC32/CRC32C
+ok Stage 2: FP64 FMADD exact cancellation (-2^-104) vs unfused (+0.0)
+ok Stage 2: FPCR RP/RM/RZ FDIV.D(1/3) & FMAXNM/FMINNM with QNaN
+ok Stage 2: FCVTZS/FCVTZU saturation & FPSR DZC|IOC|IXC sticky flags
+ok Stage 3: LD4/ST4 RGBA8->BGRA8 swap & 2-reg TBL/TBX
+ok Stage 3: SQADD+FPSR.QC, SMLAL+SQXTN & ADDV/FADDP reductions
+ok Stage 4: 128-bit ADDS/ADCS, UMULH/SMULH & SDIV INT64_MIN/-1
+ok Stage 4: BFM/EXTR/RBIT/CLZ/CLS & 128-bit LDXP+STXP/CLREX+STLXP
+ok zero unexpected EL1 faults
+ok no unmapped SoC accesses
+nx_horizon_el0_isa_grand_milestone_slice215: all passed
+[exit 0]
