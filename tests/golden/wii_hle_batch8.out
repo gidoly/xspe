@@ -1,0 +1,7 @@
+open-part: small -1 data-ovl -1 tmd-ovl -1 ok 0
+part-bounds: wrap -1/-1 oob -1/-1 eof0 0 past0 -1 keep T/T ok 0 m0 55667788 m1 99AABBCC
+dol-bounds: ram-wrap NIL ram-mem1-wrap NIL ram-mem2 T sec-wrap NIL sec-ok T
+wii: FST (00000600, 4294967300 bytes) does not fit in MEM1
+fst-overflow: rejected T
+hle-batch8: unknown 0 unmapped 0
+[exit 0]
