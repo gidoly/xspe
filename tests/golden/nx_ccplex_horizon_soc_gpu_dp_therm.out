@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok SVC counts and EC (gpu=1, dp=1, thm=1, kfu=1, EC=#x15, ret=0,0,0,0)
+ok GM20B PMC_BOOT_0, INTR, PTIMER, PTOP & GPCPLL
+ok SOR1 PWR/SEQ/SPARE/BKSV & DPAUX1 AUXCTL/AUXSTAT/INTR_AUX
+ok SOCTHERM SENSOR_TEMP1/2, STATUS0 VALID & THERMCTL IRQ
+ok KFUSE STATE, ERRCOUNT, HDCP keys & KEYADDR auto-increment
+ok GIC ISPENDR reflects SPI 48 (SOCTHERM=1) and SPI 157 (GM20B=1)
+ok TPIDRRO_EL0 preserved in EL0
+ok zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_soc_gpu_dp_therm: all passed
+[exit 0]
