@@ -34,6 +34,10 @@
         (arm-vbase *arm9*) 0
         (aref (arm-cp15 *arm11-0*) +cp15-mpidr+) 0
         (aref (arm-cp15 *arm11-1*) +cp15-mpidr+) 1
+        ;; Default all 16 VMSA domains to Manager (11) until software writes DACR
+        ;; (UNVERIFIED: hardware reset DACR is unpredictable/0; preserves MMU tests that omit DACR).
+        (aref (arm-cp15 *arm11-0*) +cp15-dacr+) #xFFFFFFFF
+        (aref (arm-cp15 *arm11-1*) +cp15-dacr+) #xFFFFFFFF
         ;; ARM946E-S reset TCM defaults: ITCM [0, 128 MiB) and DTCM [#xFFF00000, 16 KiB)
         (aref (arm-cp15 *arm9*) +cp15-control+) #x00050000
         (aref (arm-cp15 *arm9*) +cp15-itcm+) #x00000024
