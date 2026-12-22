@@ -1,0 +1,7 @@
+gqr3-u16: ld 42480000:43480000 raw 00640190
+gqr4-s8: ld C1200000:42280000 raw F62A
+ps-est: res 3EFFF800:3E7FF800 rsqrte 3EFFF400:3E7FF400
+fpscr: set 00004001 clr 00004000
+ipc: ack A5A50251 irq A5A50251 done 1 verify 600D0251
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
