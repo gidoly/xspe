@@ -1,0 +1,10 @@
+ok multi-ASID isolation on shared IOVA 0x20000000
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+tegra mc: an SMMU fault: client 250 ASID 01 device address 020001000 (said once)
+ok Round 1 Host1x CDMA ASID 1 fault + recovery
+ok Round 2 SDMMC4 ASID 2 fault + recovery
+ok Round 3 ADSP APE ASID 3 write fault + recovery
+ok completion marker, TLB flushes, IRQ count, LIC clear, unmapped == 0
+nx_ccplex_mc_smmu_multimaster_fault: all passed
+[exit 0]
