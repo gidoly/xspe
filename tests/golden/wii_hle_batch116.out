@@ -1,0 +1,7 @@
+exi: rtc 00000000 sram 002CFFD0
+si: sr 20000000 inbufh 00808080
+aram-irq: cnt 2 match 1 last-pi 00010040 last-csr 0064 end-pi 00010000 end-csr 0044 pend 0
+mem-sync: m1 B116D00E m2 2/00000000/002CFFD0/20000000/00808080/1/B116D00E
+unmapped: 0 io-unknown: 0
+hle-batch116: done
+[exit 0]
