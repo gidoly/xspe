@@ -1,0 +1,13 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok SVC counts and EC (svc-car=1, svc-ape=1, svc-mc=1, EC=#x15, ret=0,0,0)
+ok CAR PLLP/PLLX/PLLE lock and CLK_ENB_L/RST_DEV_L set/clr readbacks
+ok APE ADMA ch0, AMISC mailbox and AGIC ISPENDR2 readbacks
+ok MC hotreset status, TZDRAM NS write block and SEC_CARVEOUT sticky lock
+ok TPIDRRO_EL0 preserved in EL0
+ok zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_el0_svc_car_ape_mc: all passed
+[exit 0]
