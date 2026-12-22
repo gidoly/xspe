@@ -140,9 +140,13 @@
     (#x09                               ; IOCTL_SDIO_SETBUSWIDTH
      (if (or (= in-pa 0) (< in-len 4))
          +ipc-einval+
-         (progn
-           (setq *sdio-bus-width* (gc-read32 in-pa))
-           +ipc-ok+)))
+         (let ((bw (gc-read32 in-pa)))
+           (declare (type u32 bw))
+           (if (or (= bw 1) (= bw 4))
+               (progn
+                 (setq *sdio-bus-width* bw)
+                 +ipc-ok+)
+               +ipc-einval+))))
     (#x0B                               ; IOCTL_SDIO_GETSTATUS
      (if (or (= out-pa 0) (< out-len 4))
          +ipc-einval+
@@ -351,11 +355,15 @@
   (declare (type u32 cmd in-pa in-len out-pa out-len))
   (case cmd
     (#x00                               ; set LEDs
-     (when (and (/= in-pa 0) (>= in-len 1))
-       (setq *kbd-leds* (logand (gc-read8 in-pa) #xFF)))
-     0)
+     (if (or (= in-pa 0) (< in-len 1))
+         +ipc-einval+
+         (progn
+           (setq *kbd-leds* (logand (gc-read8 in-pa) #xFF))
+           0)))
     (#x01                               ; get LEDs
-     (when (and (/= out-pa 0) (>= out-len 1))
-       (gc-write8 out-pa *kbd-leds*))
-     0)
-    (t 0)))
+     (if (or (= out-pa 0) (< out-len 1))
+         +ipc-einval+
+         (progn
+           (gc-write8 out-pa *kbd-leds*)
+           0)))
+    (t +ipc-einval+)))

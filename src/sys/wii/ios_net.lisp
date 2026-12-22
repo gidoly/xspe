@@ -132,8 +132,10 @@
                         +ipc-einval+
                         (progn
                           (gc-write32 out0-pa 0)
-                          (dotimes (i out1-len)
-                            (gc-write8 (+ out1-pa i) 0))
+                          (let ((zlen (min out1-len #x10000)))
+                            (declare (type u32 zlen))
+                            (dotimes (i zlen)
+                              (gc-write8 (+ out1-pa i) 0)))
                           (let ((n (if (< out1-len 256) out1-len 256)))
                             (declare (type u32 n))
                             (dotimes (i n)
@@ -142,8 +144,10 @@
                  ((or (= out0-pa 0) (= out0-len 0))
                   +ipc-einval+)
                  (t
-                  (dotimes (i out0-len)
-                    (gc-write8 (+ out0-pa i) 0))
+                  (let ((zlen (min out0-len #x10000)))
+                    (declare (type u32 zlen))
+                    (dotimes (i zlen)
+                      (gc-write8 (+ out0-pa i) 0)))
                   (let ((n (if (< out0-len 256) out0-len 256)))
                     (declare (type u32 n))
                     (dotimes (i n)
@@ -191,8 +195,9 @@
           ((#x07 #x08)                  ; NCD_GET_WIRELESS_CONFIG / NCD_GET_LINK_STATUS_EX
            (if (or (= out-cnt 0) (= out0-pa 0) (= out0-len 0))
                +ipc-einval+
-               (progn
-                 (dotimes (i out0-len)
+               (let ((zlen (min out0-len #x10000)))
+                 (declare (type u32 zlen))
+                 (dotimes (i zlen)
                    (gc-write8 (+ out0-pa i) 0))
                  +ipc-ok+)))
           (t
@@ -206,8 +211,8 @@
 (defun ios-kd-ioctl (ioctl in-pa in-len out-pa out-len)
   "IOS_IOCTL handler for /dev/net/kd/request (WiiConnect24)"
   (declare (type u32 ioctl in-pa in-len out-pa out-len))
-  (declare (ignore in-pa in-len))
-  (if (and (> out-len 0) (or (= out-pa 0) (< out-len 4)))
+  (if (or (and (> in-len 0) (= in-pa 0))
+          (and (> out-len 0) (or (= out-pa 0) (< out-len 4))))
       +ipc-einval+
       (case ioctl
         ((#x01 #x07 #x08 #x0F #x10 #x14 #x17 #x1C #x28)
@@ -516,11 +521,13 @@
 ;;; ---- /dev/net/wd/command ---------------------------------------------------------------------
 
 (defun wd-zero-buf (pa len)
-  "zero LEN bytes at guest physical address PA when non-zero"
+  "zero up to 64 KiB of LEN bytes at guest physical address PA when non-zero"
   (declare (type u32 pa len))
   (when (and (/= pa 0) (> len 0))
-    (dotimes (i len)
-      (gc-write8 (+ pa i) 0)))
+    (let ((n (min len #x10000)))
+      (declare (type u32 n))
+      (dotimes (i n)
+        (gc-write8 (+ pa i) 0))))
   nil)
 
 (defun wd-dispatch (ioctl in-pa in-len out-pa out-len)
