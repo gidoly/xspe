@@ -1,0 +1,7 @@
+ipc: irq-cnt=1 armmsg=10051000 start=B1490001 ack=B149AC00 arm-done=CAFEBABE ppc-done=B149D00E
+nand: arm-prog=1 arm-erase=1 irq-cnt=6 irq-post=0 ppc-prog=1 ppc-erase=1 rd0=DEADBEEF er0=FFFFFFFF
+ppc-bits: rlwinm=00ABCD00 rlwimi=F05A3C0F cntlzw=12 mulhwu=0B00EA4E divwu=00001000
+ppc-fma: fmadd-hi=40304000 fmsub-hi=40278000
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch149: done
+[exit 0]
