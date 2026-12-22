@@ -1,0 +1,6 @@
+parts: game 50000 upd 48000 chan 70000 none 0 data 50000
+part-io: open 0 null -1 dma 0 oob -1 d0 11223344 d3 55667788 d4 99AABBCC d5 DDEEFF00
+di: command FF000000 00000000 00000000 is not described, returning invalid command (pc 00000000)
+di-err: cvr 0/1 inv 052000 clr 000000 oor 052100
+hle-batch2-s2: unknown 0 unmapped 0
+[exit 0]
