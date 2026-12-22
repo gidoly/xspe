@@ -57,6 +57,20 @@ elseif(WIN32)
     add_test(NAME hostisa_framewait_win32 COMMAND hostisa_framewait_win32)
     set_tests_properties(hostisa_framewait_win32 PROPERTIES TIMEOUT 60)
 
+    add_executable(hostisa_framewait_win32_nt_raw ${CMAKE_CURRENT_LIST_DIR}/framewait_win32.c)
+    target_compile_definitions(hostisa_framewait_win32_nt_raw PRIVATE CTIL_WAIT_NT_RAW "CTIL_HOSTISA_TABLE=\"framekit.h\"")
+    target_compile_options(hostisa_framewait_win32_nt_raw PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    target_include_directories(hostisa_framewait_win32_nt_raw PRIVATE ${CMAKE_CURRENT_LIST_DIR}
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32 ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common)
+    add_test(NAME hostisa_framewait_win32_nt_raw COMMAND hostisa_framewait_win32_nt_raw)
+    set_tests_properties(hostisa_framewait_win32_nt_raw PROPERTIES TIMEOUT 60)
+
+    add_executable(hostisa_nt_raw ${CMAKE_CURRENT_LIST_DIR}/nt_raw.c)
+    target_compile_options(hostisa_nt_raw PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    target_include_directories(hostisa_nt_raw PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32)
+    add_test(NAME hostisa_nt_raw COMMAND hostisa_nt_raw)
+    set_tests_properties(hostisa_nt_raw PROPERTIES TIMEOUT 30)
+
     add_executable(hostisa_win32_unicode ${CMAKE_CURRENT_LIST_DIR}/win32_unicode.c)
     target_compile_options(hostisa_win32_unicode PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
     target_include_directories(hostisa_win32_unicode PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32)

@@ -30,6 +30,9 @@ const char *t_setting(const char *name)
 }
 uint64_t t_host_real_usec(void);
 
+#ifndef CTIL_HOSTISA_TABLE
+#define CTIL_HOSTISA_TABLE "framekit.h"
+#endif
 #include "framewait.h"
 
 uint64_t t_host_real_usec(void)
@@ -193,7 +196,11 @@ int main(int argc, char **argv)
 		printf("refused: child said: %s", errbuf);
 		check("refused: the table off, host_frame_on 0", rc == 0, errbuf);
 		check("refused: names wait host and pace-wait fallback",
+#ifdef CTIL_WAIT_NT_RAW
+		      strstr(errbuf, "XSPE_WAIT_HOST is nt_raw, and this host refuses") != NULL &&
+#else
 		      strstr(errbuf, "XSPE_WAIT_HOST is native, and this host refuses") != NULL &&
+#endif
 		      strstr(errbuf, "the frame table off, the run loop keeps pace-wait") != NULL,
 		      errbuf);
 	}

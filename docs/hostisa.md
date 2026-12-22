@@ -880,6 +880,13 @@ loading `src/hostisa/wait/ntsync.lisp` into the build's concurrency
 profile. At startup in host mode, `sched-conc-calibrate` runs one shared
 two-thread cross-thread wake probe for both `pthread_cond` and (when
 built with `:sync-ntsync`) `/dev/ntsync` to feed `*sched-conc-table*`.
+On Windows NT (`unix:Windows`, `win32>=500`), `-DXSPE_SYNC_HOST=nt_raw`
+(and `-DXSPE_WAIT_HOST=nt_raw`) selects direct `ntdll.dll` calls
+(`NtAlertThreadByThreadId`, `NtWaitForAlertByThreadId`, and
+`NtWaitForMultipleObjects` via `tools/ctil/resolute/win32/nt_raw.h`),
+loading `src/hostisa/wait/nt_raw.lisp` and falling back cleanly to
+`CONDITION_VARIABLE` on older Windows builds lacking
+`NtAlertThreadByThreadId`.
 
 ## Measured in kits (tests/hostisa/kitrun.sh)
 

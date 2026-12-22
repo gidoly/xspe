@@ -35,6 +35,7 @@
 #include "cpuidrt.h"   /* host_cpuid, host_auxv/a64 features (src/lib/hosts.lisp) */
 #include "cputoport.h" /* host_cputopo_* runtime cluster probe */
 #include "win32.h"
+#include "nt_raw.h"    /* raw ntdll.dll sync/wait (XSPE_SYNC_HOST=nt_raw, #3645) */
 #include "setting.h"   /* the settings the run was given: CTIL_N(setting)("FS_ROOT") */
 #include "blobcache.h" /* host_blobcache_* shared persistent blob cache */
 #include "utf8argv.h"
@@ -4698,6 +4699,11 @@ __attribute__((weak)) void CTIL_N(sched_thread)(uint32_t slot)
 
 static CRITICAL_SECTION sched_cs;
 static CONDITION_VARIABLE sched_cv[SCHED_WHO];
+#ifdef CTIL_SYNC_NT_RAW
+static DWORD sched_wait_tid[SCHED_WHO];
+static uint32_t sched_wait_cv_n[SCHED_WHO];
+static int sched_nt_raw_alert_ok;
+#endif
 static INIT_ONCE sched_once = INIT_ONCE_STATIC_INIT;
 static __thread uint32_t sched_self_1;
 static __thread uint8_t sched_held;
@@ -4711,6 +4717,12 @@ static BOOL CALLBACK sched_init_cb(PINIT_ONCE once, PVOID param, PVOID *ctx)
 	InitializeCriticalSection(&sched_cs);
 	for (i = 0; i < SCHED_WHO; i++)
 		InitializeConditionVariable(&sched_cv[i]);
+#ifdef CTIL_SYNC_NT_RAW
+	sched_nt_raw_alert_ok = ctil_nt_raw_alert_avail(ctil_nt_raw_get());
+	if (!sched_nt_raw_alert_ok)
+		fprintf(stderr, CTIL_NAME ": sync: XSPE_SYNC_HOST is nt_raw, and ntdll.dll lacks "
+			"NtAlertThreadByThreadId: falling back to CONDITION_VARIABLE\n");
+#endif
 	return TRUE;
 }
 
@@ -4818,57 +4830,319 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 	DWORD ms;
 	if (who >= SCHED_WHO)
 		return;
+#ifdef CTIL_SYNC_NT_RAW
+	if (sched_nt_raw_alert_ok && sched_wait_tid[who] == 0) {
+		const struct ctil_nt_raw_api *api = ctil_nt_raw_get();
+		sched_wait_tid[who] = GetCurrentThreadId();
+		sched_held = 0;
+		LeaveCriticalSection(&sched_cs);
+		(void)ctil_nt_raw_wait_alert(api, (void *)&sched_wait_tid[who], usec ? usec : UINT64_MAX);
+		EnterCriticalSection(&sched_cs);
+		sched_held = 1;
+		sched_wait_tid[who] = 0;
+		return;
+	}
+	if (sched_nt_raw_alert_ok)
+		sched_wait_cv_n[who]++;
+#endif
 	if (!usec) {
 		SleepConditionVariableCS(&sched_cv[who], &sched_cs, INFINITE);
+#ifdef CTIL_SYNC_NT_RAW
+		if (sched_nt_raw_alert_ok && sched_wait_cv_n[who] > 0)
+			sched_wait_cv_n[who]--;
+#endif
 		return;
 	}
 	ms = (DWORD)((usec + 999u) / 1000u);
 	if (ms == 0)
 		ms = 1;
 	SleepConditionVariableCS(&sched_cv[who], &sched_cs, ms);
+#ifdef CTIL_SYNC_NT_RAW
+	if (sched_nt_raw_alert_ok && sched_wait_cv_n[who] > 0)
+		sched_wait_cv_n[who]--;
+#endif
 }
 
 void CTIL_N(host_sched_signal)(uint32_t who)
 {
-	if (who < SCHED_WHO)
-		WakeConditionVariable(&sched_cv[who]);
+	if (who >= SCHED_WHO)
+		return;
+#ifdef CTIL_SYNC_NT_RAW
+	if (sched_nt_raw_alert_ok) {
+		DWORD tid = sched_wait_tid[who];
+		if (tid != 0)
+			(void)ctil_nt_raw_alert(ctil_nt_raw_get(), tid);
+		if (sched_wait_cv_n[who] > 0)
+			WakeConditionVariable(&sched_cv[who]);
+		return;
+	}
+#endif
+	WakeConditionVariable(&sched_cv[who]);
 }
 
 void CTIL_N(host_sched_broadcast)(void)
 {
 	int i;
+#ifdef CTIL_SYNC_NT_RAW
+	if (sched_nt_raw_alert_ok) {
+		const struct ctil_nt_raw_api *api = ctil_nt_raw_get();
+		for (i = 0; i < SCHED_WHO; i++) {
+			if (sched_wait_tid[i] != 0)
+				(void)ctil_nt_raw_alert(api, sched_wait_tid[i]);
+			if (sched_wait_cv_n[i] > 0)
+				WakeAllConditionVariable(&sched_cv[i]);
+		}
+		return;
+	}
+#endif
 	for (i = 0; i < SCHED_WHO; i++)
 		WakeAllConditionVariable(&sched_cv[i]);
 }
 
-/* ---- /dev/ntsync stubs (Linux/FreeBSD only; Win32 uses native wait primitives) ---- */
+/* ---- Kernel multi-object syncpoint wait via ntdll.dll!NtWaitForMultipleObjects (XSPE_SYNC_HOST=nt_raw) ---- */
 
-uint8_t CTIL_N(host_ntsync_avail)(void) { return 0; }
+#ifndef CTIL_WIN32_9X
+#define WIN_NTSYNC_SLOTS 256
+static CRITICAL_SECTION win_ntsync_cs;
+static INIT_ONCE win_ntsync_once = INIT_ONCE_STATIC_INIT;
+static HANDLE win_ntsync_hs[WIN_NTSYNC_SLOTS];
+static uint32_t win_ntsync_refs[WIN_NTSYNC_SLOTS];
+static uint8_t win_ntsync_closing[WIN_NTSYNC_SLOTS];
+
+static BOOL CALLBACK win_ntsync_init_cb(PINIT_ONCE once, PVOID param, PVOID *ctx)
+{
+	(void)once;
+	(void)param;
+	(void)ctx;
+	InitializeCriticalSection(&win_ntsync_cs);
+	return TRUE;
+}
+
+static void win_ntsync_ensure(void)
+{
+	InitOnceExecuteOnce(&win_ntsync_once, win_ntsync_init_cb, NULL, NULL);
+}
+
+static int32_t win_ntsync_alloc_slot(HANDLE h)
+{
+	int32_t i, slot = -1;
+	win_ntsync_ensure();
+	EnterCriticalSection(&win_ntsync_cs);
+	for (i = 0; i < WIN_NTSYNC_SLOTS; i++) {
+		if (!win_ntsync_hs[i] && win_ntsync_refs[i] == 0) {
+			win_ntsync_hs[i] = h;
+			win_ntsync_closing[i] = 0;
+			slot = i;
+			break;
+		}
+	}
+	LeaveCriticalSection(&win_ntsync_cs);
+	if (slot < 0)
+		CloseHandle(h);
+	return slot;
+}
+
+static HANDLE win_ntsync_acquire(int32_t handle)
+{
+	HANDLE h = NULL;
+	if (handle < 0 || handle >= WIN_NTSYNC_SLOTS)
+		return NULL;
+	win_ntsync_ensure();
+	EnterCriticalSection(&win_ntsync_cs);
+	if (win_ntsync_hs[handle] && !win_ntsync_closing[handle]) {
+		win_ntsync_refs[handle]++;
+		h = win_ntsync_hs[handle];
+	}
+	LeaveCriticalSection(&win_ntsync_cs);
+	return h;
+}
+
+static void win_ntsync_release(int32_t handle)
+{
+	HANDLE close_h = NULL;
+	EnterCriticalSection(&win_ntsync_cs);
+	if (handle >= 0 && handle < WIN_NTSYNC_SLOTS && win_ntsync_refs[handle] > 0) {
+		win_ntsync_refs[handle]--;
+		if (win_ntsync_refs[handle] == 0 && win_ntsync_closing[handle]) {
+			close_h = win_ntsync_hs[handle];
+			win_ntsync_hs[handle] = NULL;
+			win_ntsync_closing[handle] = 0;
+		}
+	}
+	LeaveCriticalSection(&win_ntsync_cs);
+	if (close_h)
+		CloseHandle(close_h);
+}
+#endif
+
+uint8_t CTIL_N(host_ntsync_avail)(void)
+{
+#ifndef CTIL_WIN32_9X
+	return ctil_nt_raw_wait_multi_avail(ctil_nt_raw_get()) ? 1u : 0u;
+#else
+	return 0;
+#endif
+}
+
 int32_t CTIL_N(host_ntsync_event_create)(uint8_t manual, uint8_t signaled)
 {
+#ifndef CTIL_WIN32_9X
+	HANDLE h;
+	if (!ctil_nt_raw_wait_multi_avail(ctil_nt_raw_get()))
+		return -1;
+	h = CreateEventW(NULL, manual ? TRUE : FALSE, signaled ? TRUE : FALSE, NULL);
+	if (!h)
+		return -1;
+	return win_ntsync_alloc_slot(h);
+#else
 	(void)manual; (void)signaled;
 	return -1;
+#endif
 }
+
 int32_t CTIL_N(host_ntsync_sem_create)(uint32_t count, uint32_t max_count)
 {
+#ifndef CTIL_WIN32_9X
+	HANDLE h;
+	if (!ctil_nt_raw_wait_multi_avail(ctil_nt_raw_get()) ||
+	    max_count == 0 || count > max_count || max_count > 0x7FFFFFFFu)
+		return -1;
+	h = CreateSemaphoreW(NULL, (LONG)count, (LONG)max_count, NULL);
+	if (!h)
+		return -1;
+	return win_ntsync_alloc_slot(h);
+#else
 	(void)count; (void)max_count;
 	return -1;
+#endif
 }
-int32_t CTIL_N(host_ntsync_close)(int32_t handle) { (void)handle; return -1; }
-int32_t CTIL_N(host_ntsync_event_set)(int32_t handle) { (void)handle; return -1; }
-int32_t CTIL_N(host_ntsync_event_reset)(int32_t handle) { (void)handle; return -1; }
+
+int32_t CTIL_N(host_ntsync_close)(int32_t handle)
+{
+#ifndef CTIL_WIN32_9X
+	HANDLE close_h = NULL;
+	int found = 0;
+	win_ntsync_ensure();
+	EnterCriticalSection(&win_ntsync_cs);
+	if (handle >= 0 && handle < WIN_NTSYNC_SLOTS && win_ntsync_hs[handle] && !win_ntsync_closing[handle]) {
+		found = 1;
+		if (win_ntsync_refs[handle] == 0) {
+			close_h = win_ntsync_hs[handle];
+			win_ntsync_hs[handle] = NULL;
+		} else {
+			win_ntsync_closing[handle] = 1;
+		}
+	}
+	LeaveCriticalSection(&win_ntsync_cs);
+	if (!found)
+		return -1;
+	if (close_h)
+		CloseHandle(close_h);
+	return 0;
+#else
+	(void)handle;
+	return -1;
+#endif
+}
+
+int32_t CTIL_N(host_ntsync_event_set)(int32_t handle)
+{
+#ifndef CTIL_WIN32_9X
+	HANDLE h = win_ntsync_acquire(handle);
+	int32_t r;
+	if (!h)
+		return -1;
+	r = SetEvent(h) ? 0 : -1;
+	win_ntsync_release(handle);
+	return r;
+#else
+	(void)handle;
+	return -1;
+#endif
+}
+
+int32_t CTIL_N(host_ntsync_event_reset)(int32_t handle)
+{
+#ifndef CTIL_WIN32_9X
+	HANDLE h = win_ntsync_acquire(handle);
+	int32_t r;
+	if (!h)
+		return -1;
+	r = ResetEvent(h) ? 0 : -1;
+	win_ntsync_release(handle);
+	return r;
+#else
+	(void)handle;
+	return -1;
+#endif
+}
+
 int32_t CTIL_N(host_ntsync_sem_release)(int32_t handle, uint32_t count)
 {
+#ifndef CTIL_WIN32_9X
+	HANDLE h;
+	int32_t r;
+	if (count == 0)
+		return 0;
+	if (count > 0x7FFFFFFFu)
+		return -1;
+	h = win_ntsync_acquire(handle);
+	if (!h)
+		return -1;
+	r = ReleaseSemaphore(h, (LONG)count, NULL) ? 0 : -1;
+	win_ntsync_release(handle);
+	return r;
+#else
 	(void)handle; (void)count;
 	return -1;
+#endif
 }
+
 int32_t CTIL_N(host_ntsync_wait)(uint8_t wait_all, int32_t h0, int32_t h1,
 				 int32_t h2, int32_t h3, uint32_t count,
 				 uint64_t timeout_us)
 {
+#ifndef CTIL_WIN32_9X
+	const struct ctil_nt_raw_api *api = ctil_nt_raw_get();
+	int32_t hs[4];
+	HANDLE objs[4];
+	uint32_t i, acquired = 0, idx = 0;
+	int r, ok = 1;
+	if (!ctil_nt_raw_wait_multi_avail(api) || count == 0 || count > 4)
+		return -2;
+	hs[0] = h0;
+	hs[1] = h1;
+	hs[2] = h2;
+	hs[3] = h3;
+	win_ntsync_ensure();
+	EnterCriticalSection(&win_ntsync_cs);
+	for (i = 0; i < count; i++) {
+		if (hs[i] < 0 || hs[i] >= WIN_NTSYNC_SLOTS ||
+		    !win_ntsync_hs[hs[i]] || win_ntsync_closing[hs[i]]) {
+			ok = 0;
+			break;
+		}
+		win_ntsync_refs[hs[i]]++;
+		objs[i] = win_ntsync_hs[hs[i]];
+		acquired++;
+	}
+	LeaveCriticalSection(&win_ntsync_cs);
+	if (!ok) {
+		for (i = 0; i < acquired; i++)
+			win_ntsync_release(hs[i]);
+		return -2;
+	}
+	r = ctil_nt_raw_wait_multiple(api, objs, count, wait_all ? 1u : 0u, timeout_us, &idx);
+	for (i = 0; i < count; i++)
+		win_ntsync_release(hs[i]);
+	if (r == 0)
+		return (int32_t)idx;
+	return r;
+#else
 	(void)wait_all; (void)h0; (void)h1; (void)h2; (void)h3;
 	(void)count; (void)timeout_us;
 	return -2;
+#endif
 }
 
 /* ---- waits (src/core/wait.lisp) ---- */

@@ -1505,6 +1505,7 @@ xspe_host_option(XSPE_WAIT_HOST auto
     "devpoll|unix:SunOS|Solaris's /dev/poll: DP_POLL with a millisecond timeout (declared)"
     "pollset|unix:AIX|AIX's pollset_poll (declared)"
     "native|dos,unix:Windows,win32,lv2|the platform's own: DOS polls the clock and the retrace, Windows its waitable timer and WaitForMultipleObjectsEx, the PS3 sys_timer_usleep"
+    "nt_raw|unix:Windows,win32>=500|raw ntdll.dll NtWaitForMultipleObjects with waitable timer (Windows NT)"
     "auto|${xspe_wait_auto}|the platform's best that builds")
 if(XSPE_PLATFORM STREQUAL "android" AND XSPE_WAIT_HOST STREQUAL "auto")
     message(STATUS "XSPE_WAIT_HOST=auto leaves io_uring out on Android: Android's app seccomp filter refuses it "
@@ -1536,6 +1537,18 @@ if(NOT xspe_sync_ntsync_why STREQUAL "")
     set(XSPE_HOST_AVAIL_XSPE_SYNC_HOST_ntsync OFF)
     set(XSPE_HOST_WHY_XSPE_SYNC_HOST_ntsync "${xspe_sync_ntsync_why}")
 endif()
+set(xspe_sync_nt_raw_why "")
+if(NOT XSPE_THREADS_HOST)
+    set(xspe_sync_nt_raw_why "host threads (XSPE_THREADS_HOST=ON)")
+elseif(NOT XSPE_ON_WINDOWS)
+    set(xspe_sync_nt_raw_why "Windows NT host threads")
+elseif(DEFINED XSPE_WIN32_LEVEL AND XSPE_WIN32_LEVEL LESS 500)
+    set(xspe_sync_nt_raw_why "Windows NT ntdll.dll (not Windows 9x)")
+endif()
+if(NOT xspe_sync_nt_raw_why STREQUAL "")
+    set(XSPE_HOST_AVAIL_XSPE_SYNC_HOST_nt_raw OFF)
+    set(XSPE_HOST_WHY_XSPE_SYNC_HOST_nt_raw "${xspe_sync_nt_raw_why}")
+endif()
 if(XSPE_THREADS_HOST AND xspe_host_native AND XSPE_PLATFORM STREQUAL "unix"
         AND CMAKE_SYSTEM_NAME MATCHES "^(Linux|FreeBSD)$" AND EXISTS "/dev/ntsync"
         AND xspe_sync_ntsync_why STREQUAL "")
@@ -1547,15 +1560,23 @@ xspe_host_option(XSPE_SYNC_HOST auto
     "the kernel multi-object syncpoint wait alongside futex (the default: auto, the platform's best)"
     ROWS
     "ntsync|unix:Linux,unix:FreeBSD|/dev/ntsync atomic multi-object wait-any and wait-all alongside futex"
+    "nt_raw|unix:Windows,win32>=500|raw ntdll.dll sync (NtAlertThreadByThreadId, NtWaitForAlertByThreadId, NtWaitForMultipleObjects)"
     "futex|unix,android,win32,dos,lv2|futex and condvar alone (no kernel multi-object syncpoint)"
     "auto|${xspe_sync_auto}|the platform's best that builds")
-if(XSPE_SYNC_HOST_IS STREQUAL "ntsync" AND XSPE_THREADS_HOST)
+if(XSPE_SYNC_HOST_IS MATCHES "^(ntsync|nt_raw)$" AND XSPE_THREADS_HOST)
     set(XSPE_SYNC_NTSYNC ON)
 else()
     set(XSPE_SYNC_NTSYNC OFF)
 endif()
 xspe_switch(sync-ntsync VAR XSPE_SYNC_NTSYNC
-    DOC "kernel multi-object syncpoint wait via /dev/ntsync alongside futex (XSPE_SYNC_HOST=ntsync)")
+    DOC "kernel multi-object syncpoint wait (/dev/ntsync or Windows nt_raw) alongside futex (XSPE_SYNC_HOST=ntsync|nt_raw)")
+if(XSPE_SYNC_HOST_IS STREQUAL "nt_raw" AND XSPE_THREADS_HOST)
+    set(XSPE_SYNC_NT_RAW ON)
+else()
+    set(XSPE_SYNC_NT_RAW OFF)
+endif()
+xspe_switch(sync-nt-raw VAR XSPE_SYNC_NT_RAW
+    DOC "raw Windows ntdll.dll sync (NtAlertThreadByThreadId, NtWaitForAlertByThreadId, NtWaitForMultipleObjects; XSPE_SYNC_HOST=nt_raw)")
 
 # ---- <build>/gen/build.lisp ----
 

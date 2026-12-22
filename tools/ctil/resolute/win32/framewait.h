@@ -25,6 +25,9 @@
 
 #include "hostframe.h"
 #include "setting.h"
+#ifdef CTIL_WAIT_NT_RAW
+#include "nt_raw.h"
+#endif
 
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
 #define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002u
@@ -273,6 +276,14 @@ static void hf_open(void)
 	else if (c && !strcmp(c, "fake"))
 		CTIL_N(frame_crtc)(0);
 
+#ifdef CTIL_WAIT_NT_RAW
+	if (!ctil_nt_raw_wait_multi_avail(ctil_nt_raw_get())) {
+		fprintf(stderr, "frame: XSPE_WAIT_HOST is nt_raw, and this host refuses NtWaitForMultipleObjects (ntdll.dll): "
+			"the frame table off, the run loop keeps pace-wait (KIT_FRAME_TABLE=0's order)\n");
+		return;
+	}
+#endif
+
 	hf_resolve_timers();
 	if (hf_create_timer_ex) {
 		ex_tried = 1;
@@ -297,13 +308,23 @@ static void hf_open(void)
 			HF.on = 1;
 			return;
 		}
-		fprintf(stderr, "frame: XSPE_WAIT_HOST is native, and this host refuses %s (error %lu): "
+		fprintf(stderr, "frame: XSPE_WAIT_HOST is %s, and this host refuses %s (error %lu): "
 			"the frame table off, the run loop keeps pace-wait (KIT_FRAME_TABLE=0's order)\n",
+#ifdef CTIL_WAIT_NT_RAW
+			"nt_raw",
+#else
+			"native",
+#endif
 			"CreateWaitableTimerW", (unsigned long)GetLastError());
 		return;
 	}
-	fprintf(stderr, "frame: XSPE_WAIT_HOST is native, and this host refuses %s (error %lu): "
+	fprintf(stderr, "frame: XSPE_WAIT_HOST is %s, and this host refuses %s (error %lu): "
 		"the frame table off, the run loop keeps pace-wait (KIT_FRAME_TABLE=0's order)\n",
+#ifdef CTIL_WAIT_NT_RAW
+		"nt_raw",
+#else
+		"native",
+#endif
 		ex_tried ? "CreateWaitableTimerExW" : "CreateWaitableTimerW",
 		(unsigned long)(ex_tried ? err_ex : ERROR_PROC_NOT_FOUND));
 }
@@ -330,7 +351,7 @@ static void hf_wait_until(uint64_t deadline)
 	for (;;) {
 		uint64_t now = hf_now(), d;
 		HANDLE objs[1u + HF_HANDLES];
-		DWORD nobj = 0, r;
+		DWORD nobj = 0;
 		LARGE_INTEGER due;
 		int i;
 		if (now >= deadline)
@@ -348,7 +369,42 @@ static void hf_wait_until(uint64_t deadline)
 		objs[nobj++] = HF.timer;
 		for (i = 0; i < HF.nhandle; i++)
 			objs[nobj++] = HF.handles[i];
-		r = WaitForMultipleObjectsEx(nobj, objs, FALSE, INFINITE, FALSE);
+#ifdef CTIL_WAIT_NT_RAW
+		{
+			const struct ctil_nt_raw_api *api = ctil_nt_raw_get();
+			uint32_t ready_idx = 0;
+			int ntr = ctil_nt_raw_wait_multiple(api, objs, (uint32_t)nobj, 0, UINT64_MAX, &ready_idx);
+			HF.wakes++;
+			if (ntr == 0) {
+				if (ready_idx == 0)
+					continue;
+				hf_wakes();
+				continue;
+			}
+			if (ntr == -2) {
+				int dropped = 0;
+				uint32_t probe_idx = 0;
+				for (i = 0; i < HF.nhandle; ) {
+					if (ctil_nt_raw_wait_multiple(api, &HF.handles[i], 1, 0, 0, &probe_idx) == -2) {
+						fprintf(stderr, "frame: wait on handle %p failed: the wait leaves it out\n",
+							(void *)HF.handles[i]);
+						HF.handles[i] = HF.handles[--HF.nhandle];
+						dropped = 1;
+					} else {
+						i++;
+					}
+				}
+				if (!dropped) {
+					fprintf(stderr, "frame: NtWaitForMultipleObjects failed\n");
+					return;
+				}
+				continue;
+			}
+			return;
+		}
+#else
+		{
+		DWORD r = WaitForMultipleObjectsEx(nobj, objs, FALSE, INFINITE, FALSE);
 		HF.wakes++;
 		if (r == WAIT_OBJECT_0)
 			continue;
@@ -376,6 +432,8 @@ static void hf_wait_until(uint64_t deadline)
 			continue;
 		}
 		return;
+		}
+#endif
 	}
 }
 

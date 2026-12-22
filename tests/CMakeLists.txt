@@ -1345,6 +1345,14 @@ xspe_eval_test(core_sched_loop_wait ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sch
     ${PROJECT_SOURCE_DIR}/src/core/sched/run.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
     ${xspe_tests}/core/sched_loop_wait.lisp)
+# Windows nt_raw sync/wait hostisa registration & concplan wiring (#3645)
+xspe_eval_test(sched_nt_raw ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_CORE_GRV} ${PROJECT_SOURCE_DIR}/src/isel/hostisa.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/platform/win32.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/wait/nt_raw.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/conc.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/sched/nt_raw.lisp)
 xspe_lower_test(sched_conc ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
