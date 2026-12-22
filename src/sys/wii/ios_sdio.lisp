@@ -175,29 +175,40 @@
            (gc-write32 out-pa +usbv5-version+)
            +ipc-ok+)))
     (#x01                               ; USBV5_GETDEVICECHANGE
-     (let ((idx (if (< slot 2) slot 0)))
-       (declare (type u32 idx))
-       (if (= (aref *usbv5-devchg-seen* idx) 0)
-           (progn
-             (setf (aref *usbv5-devchg-seen* idx) 1)
-             (when (and (/= out-pa 0) (> out-len 0))
-               (dotimes (i out-len)
-                 (gc-write8 (+ out-pa i) 0)))
-             +ipc-ok+)
-           +ipc-pending+)))
+     (if (and (> out-len 0) (= out-pa 0))
+         +ipc-einval+
+         (let ((idx (if (< slot 2) slot 0)))
+           (declare (type u32 idx))
+           (if (= (aref *usbv5-devchg-seen* idx) 0)
+               (progn
+                 (setf (aref *usbv5-devchg-seen* idx) 1)
+                 (when (> out-len 0)
+                   (let ((n (min out-len #x10000)))
+                     (declare (type u32 n))
+                     (dotimes (i n)
+                       (gc-write8 (+ out-pa i) 0))))
+                 +ipc-ok+)
+               +ipc-pending+))))
     (#x02                               ; USBV5_SHUTDOWN
      +ipc-ok+)
     (#x03                               ; USBV5_GETDEVPARAMS / GETDEVICELIST (no devices)
-     (when (and (/= out-pa 0) (> out-len 0))
-       (dotimes (i out-len)
-         (gc-write8 (+ out-pa i) 0)))
-     +ipc-ok+)
+     (if (and (> out-len 0) (= out-pa 0))
+         +ipc-einval+
+         (progn
+           (when (> out-len 0)
+             (let ((n (min out-len #x10000)))
+               (declare (type u32 n))
+               (dotimes (i n)
+                 (gc-write8 (+ out-pa i) 0))))
+           +ipc-ok+)))
     (t +ipc-einval+)))
 
 (defun ios-usbv5-ioctlv (ioctl in-cnt out-cnt vec-pa)
   "IOS_IOCTLV handler for /dev/usb/ven and /dev/usb/hid (IOS58 USBv5 stub, no device attached)"
   (declare (type u32 ioctl in-cnt out-cnt vec-pa))
-  (if (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0)))
+  (if (or (> in-cnt 32)
+          (> out-cnt 32)
+          (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0))))
       +ipc-einval+
       (case ioctl
         (#x00                           ; USBV5_GETVERSION
@@ -223,19 +234,30 @@
   (declare (type u32 ioctl out-pa out-len))
   (case ioctl
     (#x00                               ; USBV0_GETDEVLIST
-     (when (/= out-pa 0)
-       (cond ((>= out-len 4) (gc-write32 out-pa 0))
-             ((>= out-len 1) (gc-write8 out-pa 0))))
-     +ipc-ok+)
+     (if (and (> out-len 0) (= out-pa 0))
+         +ipc-einval+
+         (progn
+           (when (/= out-pa 0)
+             (cond ((>= out-len 4) (gc-write32 out-pa 0))
+                   ((>= out-len 1) (gc-write8 out-pa 0))))
+           +ipc-ok+)))
     (#x01                               ; USBV0_GETRHPORTSTATUS
-     (when (and (/= out-pa 0) (>= out-len 4))
-       (gc-write32 out-pa 0))
-     +ipc-ok+)
+     (if (and (> out-len 0) (= out-pa 0))
+         +ipc-einval+
+         (progn
+           (when (and (/= out-pa 0) (>= out-len 4))
+             (gc-write32 out-pa 0))
+           +ipc-ok+)))
     (#x02                               ; USBV0_GETRHDESCR (zeroed, no hub devices)
-     (when (and (/= out-pa 0) (> out-len 0))
-       (dotimes (i out-len)
-         (gc-write8 (+ out-pa i) 0)))
-     +ipc-ok+)
+     (if (and (> out-len 0) (= out-pa 0))
+         +ipc-einval+
+         (progn
+           (when (> out-len 0)
+             (let ((n (min out-len #x10000)))
+               (declare (type u32 n))
+               (dotimes (i n)
+                 (gc-write8 (+ out-pa i) 0))))
+           +ipc-ok+)))
     ((#x05 #x06)                        ; USBV0_SETRHPORTSTATUS / USBV0_SETCFG
      +ipc-ok+)
     (t +ipc-einval+)))
@@ -243,7 +265,9 @@
 (defun ios-usb-oh0-ioctlv (ioctl in-cnt out-cnt vec-pa)
   "IOS_IOCTLV handler for /dev/usb/oh0 (USBv0 minimal hub stub)"
   (declare (type u32 ioctl in-cnt out-cnt vec-pa))
-  (if (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0)))
+  (if (or (> in-cnt 32)
+          (> out-cnt 32)
+          (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0))))
       +ipc-einval+
       (case ioctl
         (#x00                           ; USBV0_GETDEVLIST
@@ -308,20 +332,18 @@
 (defun ios-kbd-read (buf-pa len)
   "IOS_Read handler for /dev/usb/kbd (16-byte non-blocking event dequeue)"
   (declare (type u32 buf-pa len))
-  (cond ((< len 16) +ipc-einval+)
+  (cond ((or (= buf-pa 0) (< len 16)) +ipc-einval+)
         ((> *kbd-q-count* 0)
          (let ((base (ash *kbd-q-head* 4)))
            (declare (type u32 base))
-           (when (/= buf-pa 0)
-             (dotimes (i 16)
-               (gc-write8 (+ buf-pa i) (aref *kbd-q* (+ base i)))))
+           (dotimes (i 16)
+             (gc-write8 (+ buf-pa i) (aref *kbd-q* (+ base i))))
            (setq *kbd-q-head* (logand (+ *kbd-q-head* 1) 15)
                  *kbd-q-count* (- *kbd-q-count* 1))
            16))
         (t
-         (when (/= buf-pa 0)
-           (dotimes (i 16)
-             (gc-write8 (+ buf-pa i) 0)))
+         (dotimes (i 16)
+           (gc-write8 (+ buf-pa i) 0))
          0)))
 
 (defun ios-kbd-ioctl (cmd in-pa in-len out-pa out-len)
@@ -329,11 +351,15 @@
   (declare (type u32 cmd in-pa in-len out-pa out-len))
   (case cmd
     (#x00                               ; set LEDs
-     (when (and (/= in-pa 0) (>= in-len 1))
-       (setq *kbd-leds* (logand (gc-read8 in-pa) #xFF)))
-     0)
+     (if (or (= in-pa 0) (< in-len 1))
+         +ipc-einval+
+         (progn
+           (setq *kbd-leds* (logand (gc-read8 in-pa) #xFF))
+           0)))
     (#x01                               ; get LEDs
-     (when (and (/= out-pa 0) (>= out-len 1))
-       (gc-write8 out-pa *kbd-leds*))
-     0)
+     (if (or (= out-pa 0) (< out-len 1))
+         +ipc-einval+
+         (progn
+           (gc-write8 out-pa *kbd-leds*)
+           0)))
     (t 0)))

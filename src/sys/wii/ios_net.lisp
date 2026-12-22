@@ -305,8 +305,10 @@
     (#x15 0)                            ; SO_GETLASTERROR (offline, none latched)
     (#x1F                               ; SO_GETINTERFACEOPT
      (when (and (/= out-pa 0) (> out-len 0))
-       (dotimes (i out-len)
-         (gc-write8 (+ out-pa i) 0)))
+       (let ((n (min out-len #x10000)))
+         (declare (type u32 n))
+         (dotimes (i n)
+           (gc-write8 (+ out-pa i) 0))))
      +ipc-ok+)
     (#x0E                               ; SO_SOCKET (offline table; UNVERIFIED live)
      (if (or (= in-pa 0) (< in-len 12))
@@ -380,8 +382,10 @@
        (declare (type u32 fd))
        (cond ((so-valid-fd-p fd)
               (when (and (/= out-pa 0) (> out-len 0))
-                (dotimes (i out-len)
-                  (gc-write8 (+ out-pa i) 0))
+                (let ((n (min out-len #x10000)))
+                  (declare (type u32 n))
+                  (dotimes (i n)
+                    (gc-write8 (+ out-pa i) 0)))
                 (when (>= out-len 4)
                   (let ((port (aref *so-port* fd)))
                     (declare (type u16 port))
@@ -394,8 +398,10 @@
        (declare (type u32 fd))
        (cond ((so-valid-fd-p fd)
               (when (and (/= out-pa 0) (> out-len 0))
-                (dotimes (i out-len)
-                  (gc-write8 (+ out-pa i) 0)))
+                (let ((n (min out-len #x10000)))
+                  (declare (type u32 n))
+                  (dotimes (i n)
+                    (gc-write8 (+ out-pa i) 0))))
               0)
              (t +so-ebadf+))))
     (#x11                               ; SO_GETRESOLVER
@@ -418,7 +424,9 @@
 (defun ios-so-ioctlv (ioctl in-cnt out-cnt vec-pa)
   "IOS_IOCTLV handler for /dev/net/ip/top (offline socket stack)"
   (declare (type u32 ioctl in-cnt out-cnt vec-pa))
-  (if (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0)))
+  (if (or (> in-cnt 32)
+          (> out-cnt 32)
+          (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0))))
       +ipc-einval+
       (let ((in0-pa (if (> in-cnt 0) (ipc-vec-ptr vec-pa 0) 0))
             (in0-len (if (> in-cnt 0) (ipc-vec-len vec-pa 0) 0))
@@ -453,46 +461,55 @@
 (defun ios-ssl-ioctlv (ioctl in-cnt out-cnt vec-pa)
   "IOS_IOCTLV handler for /dev/net/ssl (minimal offline HLE; live games UNVERIFIED)"
   (declare (type u32 ioctl in-cnt out-cnt vec-pa))
-  (let ((in0-pa (if (> in-cnt 0) (ipc-vec-ptr vec-pa 0) 0))
-        (in0-len (if (> in-cnt 0) (ipc-vec-len vec-pa 0) 0))
-        (out0-pa (if (> out-cnt 0) (ipc-vec-ptr vec-pa in-cnt) 0))
-        (out0-len (if (> out-cnt 0) (ipc-vec-len vec-pa in-cnt) 0)))
-    (declare (type u32 in0-pa in0-len out0-pa out0-len))
-    (case ioctl
-      (#x01                             ; IOCTLV_SSL_NEW
-       (let ((opt (ssl-read-in0-u32 in0-pa in0-len))
-             (found 0))
-         (declare (type u32 opt found))
-         (dotimes (i +ssl-max-ctx+)
-           (when (and (= found 0) (= (aref *ssl-ctx-used* i) 0))
-             (setf (aref *ssl-ctx-used* i) 1
-                   (aref *ssl-ctx-opt* i) opt)
-             (setq found (+ i 1))))
-         (ssl-write-ret out0-pa out0-len
-                        (if (/= found 0) found +ssl-err-no-free-ctx+))))
-      ((#x02 #x03 #x04 #x05)            ; CONNECT, DOHANDSHAKE, READ, WRITE (offline)
-       (ssl-write-ret out0-pa out0-len +ssl-err-failed+))
-      (#x06                             ; IOCTLV_SSL_SHUTDOWN
-       (let ((ctx (ssl-read-in0-u32 in0-pa in0-len)))
-         (declare (type u32 ctx))
-         (cond ((ssl-ctx-valid-p ctx)
-                (setf (aref *ssl-ctx-used* (- ctx 1)) 0
-                      (aref *ssl-ctx-opt* (- ctx 1)) 0)
-                (ssl-write-ret out0-pa out0-len 0))
-               (t
-                (ssl-write-ret out0-pa out0-len +ssl-err-id+)))))
-      ((#x07 #x08 #x09 #x0A #x0B #x0C #x0D #x0E)
-       ;; SETCLIENTCERT, SETCLIENTCERTDEFAULT, REMOVECLIENTCERT, SETROOTCA,
-       ;; SETROOTCADEFAULT, DOHANDSHAKEEX, SETBUILTINROOTCA, SETBUILTINCLIENTCERT
-       (let ((ctx (ssl-read-in0-u32 in0-pa in0-len)))
-         (declare (type u32 ctx))
-         (ssl-write-ret out0-pa out0-len
-                        (if (ssl-ctx-valid-p ctx) 0 +ssl-err-id+))))
-      (t
-       (when (= (logand *ios-net-said* 4) 0)
-         (setq *ios-net-said* (logior *ios-net-said* 4))
-         (say 1 "wii: /dev/net/ssl IOS_IOCTLV " (hex ioctl 4) " is not implemented"))
-       +ipc-einval+))))
+  (if (or (> in-cnt 32)
+          (> out-cnt 32)
+          (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0))))
+      +ipc-einval+
+      (let ((in0-pa (if (> in-cnt 0) (ipc-vec-ptr vec-pa 0) 0))
+            (in0-len (if (> in-cnt 0) (ipc-vec-len vec-pa 0) 0))
+            (out0-pa (if (> out-cnt 0) (ipc-vec-ptr vec-pa in-cnt) 0))
+            (out0-len (if (> out-cnt 0) (ipc-vec-len vec-pa in-cnt) 0)))
+        (declare (type u32 in0-pa in0-len out0-pa out0-len))
+        (if (and (> out-cnt 0) (or (= out0-pa 0) (< out0-len 4)))
+            +ipc-einval+
+            (case ioctl
+              (#x01                         ; IOCTLV_SSL_NEW
+               (let ((opt (ssl-read-in0-u32 in0-pa in0-len))
+                     (found 0))
+                 (declare (type u32 opt found))
+                 (dotimes (i +ssl-max-ctx+)
+                   (when (and (= found 0) (= (aref *ssl-ctx-used* i) 0))
+                     (setf (aref *ssl-ctx-used* i) 1
+                           (aref *ssl-ctx-opt* i) opt)
+                     (setq found (+ i 1))))
+                 (ssl-write-ret out0-pa out0-len
+                                (if (/= found 0) found +ssl-err-no-free-ctx+))))
+              ((#x02 #x03 #x04 #x05)        ; CONNECT, DOHANDSHAKE, READ, WRITE (offline)
+               (let ((ctx (ssl-read-in0-u32 in0-pa in0-len)))
+                 (declare (type u32 ctx))
+                 (ssl-write-ret out0-pa out0-len
+                                (if (ssl-ctx-valid-p ctx) +ssl-err-failed+ +ssl-err-id+))))
+              (#x06                         ; IOCTLV_SSL_SHUTDOWN
+               (let ((ctx (ssl-read-in0-u32 in0-pa in0-len)))
+                 (declare (type u32 ctx))
+                 (cond ((ssl-ctx-valid-p ctx)
+                        (setf (aref *ssl-ctx-used* (- ctx 1)) 0
+                              (aref *ssl-ctx-opt* (- ctx 1)) 0)
+                        (ssl-write-ret out0-pa out0-len 0))
+                       (t
+                        (ssl-write-ret out0-pa out0-len +ssl-err-id+)))))
+              ((#x07 #x08 #x09 #x0A #x0B #x0C #x0D #x0E)
+               ;; SETCLIENTCERT, SETCLIENTCERTDEFAULT, REMOVECLIENTCERT, SETROOTCA,
+               ;; SETROOTCADEFAULT, DOHANDSHAKEEX, SETBUILTINROOTCA, SETBUILTINCLIENTCERT
+               (let ((ctx (ssl-read-in0-u32 in0-pa in0-len)))
+                 (declare (type u32 ctx))
+                 (ssl-write-ret out0-pa out0-len
+                                (if (ssl-ctx-valid-p ctx) 0 +ssl-err-id+))))
+              (t
+               (when (= (logand *ios-net-said* 4) 0)
+                 (setq *ios-net-said* (logior *ios-net-said* 4))
+                 (say 1 "wii: /dev/net/ssl IOS_IOCTLV " (hex ioctl 4) " is not implemented"))
+               +ipc-einval+))))))
 
 ;;; ---- /dev/net/wd/command ---------------------------------------------------------------------
 
@@ -569,9 +586,13 @@
 (defun ios-wd-ioctlv (ioctl in-cnt out-cnt vec-pa)
   "IOS_IOCTLV handler for /dev/net/wd/command"
   (declare (type u32 ioctl in-cnt out-cnt vec-pa))
-  (let ((in0-pa (if (> in-cnt 0) (ipc-vec-ptr vec-pa 0) 0))
-        (in0-len (if (> in-cnt 0) (ipc-vec-len vec-pa 0) 0))
-        (out0-pa (if (> out-cnt 0) (ipc-vec-ptr vec-pa in-cnt) 0))
-        (out0-len (if (> out-cnt 0) (ipc-vec-len vec-pa in-cnt) 0)))
-    (declare (type u32 in0-pa in0-len out0-pa out0-len))
-    (wd-dispatch ioctl in0-pa in0-len out0-pa out0-len)))
+  (if (or (> in-cnt 32)
+          (> out-cnt 32)
+          (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0))))
+      +ipc-einval+
+      (let ((in0-pa (if (> in-cnt 0) (ipc-vec-ptr vec-pa 0) 0))
+            (in0-len (if (> in-cnt 0) (ipc-vec-len vec-pa 0) 0))
+            (out0-pa (if (> out-cnt 0) (ipc-vec-ptr vec-pa in-cnt) 0))
+            (out0-len (if (> out-cnt 0) (ipc-vec-len vec-pa in-cnt) 0)))
+        (declare (type u32 in0-pa in0-len out0-pa out0-len))
+        (wd-dispatch ioctl in0-pa in0-len out0-pa out0-len))))
