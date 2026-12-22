@@ -1,0 +1,6 @@
+exi: rtc=00000000 sram0=002CFFD0 sram1=B209FACE font=00000000
+aram: csr=00000864/00000844 pi=00010040/00010000 irq=2 match=64/64
+cp: sr=000C base=00180000 end=0018FFE0 hi=0000C000 lo=00004000 dist=00000080 wptr=00180100 rptr=00180080 bp=00180200
+done=B209D00E unk=0 unmap=0
+batch209: done
+[exit 0]
