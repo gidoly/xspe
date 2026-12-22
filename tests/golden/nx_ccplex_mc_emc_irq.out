@@ -1,0 +1,18 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+tegra mc: an SMMU fault: client 270 ASID 01 device address 080050000 (said once)
+ok completion marker
+ok IRQ count (MC + EMC0 + EMC1)
+ok IRQ 0 was MC SPI 77 (INTID 109)
+ok IRQ 1 was EMC0 SPI 78 (INTID 110)
+ok IRQ 2 was EMC1 SPI 78 (INTID 110)
+ok MC_INTSTATUS bit 10 latched
+ok MC_ERR_ADR captured faulting IOVA
+ok MC_ERR_STATUS captured SMMU fault for PPCS read
+ok mc-sync-irq cleared GICD_ISPENDR3 bit 13 (MC) before EOIR
+ok EMC0/EMC1 INTSTATUS bit 4 (CLKCHANGE_COMPLETE) observed
+ok emc-sync-irq cleared GICD_ISPENDR3 bit 14 (EMC) before EOIR
+ok MC/EMC0/EMC1 IRQ lines cleared
+ok GICD_ISPENDR3 bits 13/14 cleared
+ok unmapped MMIO count
+nx_ccplex_mc_emc_irq: all passed
