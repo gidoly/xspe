@@ -1,0 +1,8 @@
+ipc-irq: cnt 10 last-msg 00004100 last-pi 00014000 end-pi 00010000 pend 0
+dev-di: fd 0 inq 1 cvr 1 close 0 w0 00000002 w1 20080714 cvr-reg 00000001
+dev-sdio: fd 0 res 0 close 0 status 00000002
+dev-net: fd 0 res 0 close 0 hostid 00000000
+mem-sync: m1 B113D00E m2 10/0/1/1/0/0/0/0/0/0/0/B113D00E
+unmapped: 0 io-unknown: 0
+hle-batch113: done
+[exit 0]
