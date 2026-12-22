@@ -1,0 +1,7 @@
+quad-dir: in=FF4080C0/00000064 out=FF000000/00FFFFFF
+ztest-tri: rej=FF4080C0/00000064 pass=FFFF0000/00000032
+alpha-test: rej=FF4080C0/00000064 pass=FF00FF00/0000000A
+idx-scis: in=FF0000FF/00000005 clip=FF4080C0/00000064
+tev-blend: px=FF640031/0000000A
+batch171-done: unknown 0 unmapped 0
+[exit 0]
