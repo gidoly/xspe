@@ -1380,7 +1380,8 @@
          (wval (wrap 32 (ash (logand val mask) shift))))
     (declare (type u32 a reg shift mask lmask wval))
     (case reg
-      (#x00 (let* ((cmask (logand lmask #x7FFF))
+      ;; NSPI_CNT persistent writable bits: 2:0 clock, 7:6 device, 12 bus-mode, 13 dir (#x30C7); bit 15 START self-clears.
+      (#x00 (let* ((cmask (logand lmask #x30C7))
                    (nv (logior (logandc2 (aref *nspi-cnt* bus) cmask)
                                (logand wval cmask))))
               (declare (type u32 cmask nv))
@@ -2277,13 +2278,14 @@
                         (if (> lc0 0)
                             (setq lc0 (- lc0 1) pc (wrap 32 (- pc back)))
                             (setq pc (wrap 32 (+ pc 2)))))))
-                 ((= op #x34) ; DMASEV
+                 ((= op #x34) ; DMASEV (XDMA idx=2 implements only 8 events 0..7 matching CR3=#xFF)
                   (let ((ev (logand (ash (lle-phys-read8 arm9-p (wrap 32 (+ pc 1))) -3) 31)))
                     (declare (type u32 ev))
-                    (setf (aref *cdma-int-ris* idx)
-                          (logior (aref *cdma-int-ris* idx) (ash 1 ev)))
-                    (setq fired 1)
-                    (cdma-sync-irq idx)
+                    (when (or (< idx 2) (< ev 8))
+                      (setf (aref *cdma-int-ris* idx)
+                            (logior (aref *cdma-int-ris* idx) (ash 1 ev)))
+                      (setq fired 1)
+                      (cdma-sync-irq idx))
                     (setq pc (wrap 32 (+ pc 2)))))
                  ((or (= op #x30) (= op #x31) (= op #x32) (= op #x35) (= op #x36)) ; DMAWFP / DMAFLUSHP / DMAWFE
                   (setq pc (wrap 32 (+ pc 2))))
@@ -2375,8 +2377,11 @@
          (wval (wrap 32 (ash (logand val mask) shift))))
     (declare (type u32 r shift mask lmask wval))
     (case r
-      (#x020 (setf (aref *cdma-inten* idx)
-                   (logior (logandc2 (aref *cdma-inten* idx) lmask) wval))
+      (#x020 (let ((cmask (logand lmask (if (= idx 2) #x000000FF #xFFFFFFFF))))
+               (declare (type u32 cmask))
+               (setf (aref *cdma-inten* idx)
+                     (logior (logandc2 (aref *cdma-inten* idx) cmask)
+                             (logand wval cmask))))
              (cdma-sync-irq idx))
       (#x02C (setf (aref *cdma-int-ris* idx)
                    (logandc2 (aref *cdma-int-ris* idx) (logand wval lmask)))
@@ -2403,11 +2408,13 @@
                             (cdma-sync-irq idx))))))
                    ((= op #x34)
                     ;; PL330 manager-thread DMASEV via DBGINST0: signal event bits [31:27]
+                    ;; (XDMA idx=2 implements only 8 events 0..7 matching CR3=#xFF).
                     (let ((ev (ldb (byte 5 27) inst0)))
                       (declare (type u32 ev))
-                      (setf (aref *cdma-int-ris* idx)
-                            (logior (aref *cdma-int-ris* idx) (ash 1 ev)))
-                      (cdma-sync-irq idx)))
+                      (when (or (< idx 2) (< ev 8))
+                        (setf (aref *cdma-int-ris* idx)
+                              (logior (aref *cdma-int-ris* idx) (ash 1 ev)))
+                        (cdma-sync-irq idx))))
                    ((= op #x01)
                     (if (logbitp 0 inst0)
                         (let* ((kch (logand (ash inst0 -8) 7))
@@ -2882,11 +2889,10 @@
     (declare (type u32 reg idx shift mask lmask wval))
     (cond
       ((= idx 1)
-       ;; swreg1: bit 0 = sw_dec_e (start), bit 4 = sw_dec_irq_dis, bit 8 = sw_dec_irq,
-       ;; bit 12 = sw_dec_rdy_int, bit 13 = sw_dec_bus_int.
-       ;; Preserve hardware-latched IRQ/status bits (#x3100); software can only clear them by writing 0 to bit 8.
+       ;; swreg1: bit 0 = sw_dec_e (start, self-clears), bit 4 = sw_dec_irq_dis (#x0010, persistent RW),
+       ;; bits 8/12/13 (#x3100) = hardware-latched IRQ/status (software can only clear by writing 0 to bit 8).
        (let* ((old (aref *mvd-regs* 1))
-              (cmask (logandc2 lmask #x3100))
+              (cmask (logand lmask #x00000010))
               (nv (logior (logandc2 old cmask) (logand wval cmask))))
          (declare (type u32 old cmask nv))
          (when (and (logbitp 0 lmask) (logbitp 0 wval))

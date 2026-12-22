@@ -219,10 +219,10 @@
        (setf val (cfg-lane-read (logand *pdn-camera-cnt* #x01) addr width)))
       ((= reg #x10141230)
        (setf val (cfg-lane-read (logand *pdn-dsp-cnt* #x03) addr width)))
-      ;; MP CLKCNT / PDN_LGR_CLK_CNT (New3DS-only): #x10141300
+      ;; MP CLKCNT / PDN_LGR_SOCMODE (New3DS-only, bits 2:0): #x10141300
       ((and (= arm9-p 0) (= reg #x10141300))
        (setf val (if (logbitp 2 *cfg11-socinfo*)
-                     (cfg-lane-read *cfg11-mp-clkcnt* addr width)
+                     (cfg-lane-read (logand *cfg11-mp-clkcnt* #x07) addr width)
                      0)))
       ;; MP CNT / PDN_LGR_CNT (New3DS-only): #x10141304
       ((and (= arm9-p 0) (= reg #x10141304))
@@ -326,12 +326,12 @@
        (setf *pdn-camera-cnt* (logand (cfg-lane-merge *pdn-camera-cnt* val addr width) #x01)))
       ((= reg #x10141230)
        (setf *pdn-dsp-cnt* (logand (cfg-lane-merge *pdn-dsp-cnt* val addr width) #x03)))
-      ;; MP CLKCNT / PDN_LGR_SOCMODE (New3DS-only): #x10141300
+      ;; MP CLKCNT / PDN_LGR_SOCMODE (New3DS-only, bits 2:0 writable): #x10141300
       ;; Changing SoC clock/L2C mode bits [2:0] pulses ARM11 GIC SPI #x59 (UNVERIFIED live ACK bit 15 / transition delay).
       ((and (= arm9-p 0) (= reg #x10141300))
        (when (logbitp 2 *cfg11-socinfo*)
          (let* ((old-mode (logand *cfg11-mp-clkcnt* 7))
-                (nv (cfg-lane-merge *cfg11-mp-clkcnt* val addr width))
+                (nv (logand (cfg-lane-merge *cfg11-mp-clkcnt* val addr width) #x07))
                 (new-mode (logand nv 7)))
            (declare (type u32 old-mode nv new-mode))
            (setf *cfg11-mp-clkcnt* nv)
