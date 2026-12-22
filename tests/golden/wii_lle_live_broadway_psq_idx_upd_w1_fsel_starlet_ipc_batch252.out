@@ -1,0 +1,7 @@
+psq-w1: 40F00000:3F800000
+psq-upd: 40500000:C0900000 r14lu 80005008 r14stu 80005048
+psq-idx: 41100000:41480000
+fpu: fsel+ 4026800000000000 fsel- C036800000000000 fres 3FDFFF0000000000 rsqrte 3FDFFE8000000000
+ipc: ack A5A50252 irq A5A50252 done 1 verify 600D0252
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
