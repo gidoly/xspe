@@ -82,7 +82,10 @@ ok topo expand ok
 ok dx12 expand triangle-fan
 ok topo expand ok
 ok dx12 expand line-loop
-ok dx12 expand line-loop -> line-strip
+ok dx12 expand line-loop -> line-list
+ok topo expand ok
+ok dx12 expand line-loop restart
+ok dx12 expand line-loop restart count = 24
 ok topo expand ok
 ok dx12 expand tri-strip restart
 ok dx12 expand tri-strip restart clears restart
@@ -90,5 +93,7 @@ ok dx12 expand tri-strip restart count = 24
 ok topo expand ok
 ok dx12 expand degenerate quad empty
 ok dx12 expand degenerate quad count = 0
+ok dx12 draw after flush + reopen returns 1
+ok dx12 draw after flush + reopen bumps uploads
 PASS: dx12_opt_parity
 [exit 0]

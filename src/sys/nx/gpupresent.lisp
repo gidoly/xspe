@@ -560,6 +560,7 @@
                 (present:host-dx12p-image-use rt 1)
                 (return-from mx-dx12-texture-at rt)))))
         (dev.gpu.nvgpu:mx-before-read gva size)
+        (present:present-frame p)
         (flet ((refuse (why) (mx-dx12-tex-refuse gfx u why)))
           (multiple-value-bind (img made)
               (present:present-dx12gfx-tex-cache-upload

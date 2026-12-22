@@ -381,11 +381,16 @@
                ;; triangle-fan (5 verts = 3 tris)
                (check "dx12 expand triangle-fan" (run-topo (gfx-code topology triangle-fan) 0 5)
                       '(0 1 2 0 2 3 0 3 4))
-               ;; line-loop (4 verts = 5 indices -> line-strip)
+               ;; line-loop (4 verts = 8 indices -> line-list)
                (check "dx12 expand line-loop" (run-topo (gfx-code topology line-loop) 0 4)
-                      '(0 1 2 3 0))
-               (check "dx12 expand line-loop -> line-strip" (gfx-ref g primitive topology)
-                      (gfx-code topology line-strip))
+                      '(0 1 1 2 2 3 3 0))
+               (check "dx12 expand line-loop -> line-list" (gfx-ref g primitive topology)
+                      (gfx-code topology line-list))
+               ;; line-loop indexed with primitive restart (run1: 0..6 = 7 edges, run2: 10..14 = 5 edges, no bridge)
+               (check "dx12 expand line-loop restart" (run-topo (gfx-code topology line-loop) 1 13 1 #xFFFF 0)
+                      '(0 1 1 2 2 3 3 4 4 5 5 6 6 0
+                        10 11 11 12 12 13 13 14 14 10))
+               (check "dx12 expand line-loop restart count = 24" (gfx-ref g draw count) 24)
                ;; triangle-strip indexed with primitive restart (run1: 0..6 = 7 verts -> 5 tris, run2: 10..14 = 5 verts -> 3 tris)
                (check "dx12 expand tri-strip restart" (run-topo (gfx-code topology triangle-strip) 1 13 1 #xFFFF 0)
                       '(0 1 2  2 1 3  2 3 4  4 3 5  4 5 6
@@ -397,6 +402,52 @@
                (check "dx12 expand degenerate quad count = 0" (gfx-ref g draw count) 0))
           (setf (symbol-function 'present-guest-get) orig-get
                 (symbol-function 'present-put32) orig-put32))))
+
+    ;; 8. Draw after flush + cached texture hit (re-opens via present-frame without bumping pr-uploads) returns 1
+    (let ((orig-targets (symbol-function 'present-pass-targets))
+          (orig-vfmt (symbol-function 'present-translate-vertex-formats))
+          (orig-views (symbol-function 'present-pass-views))
+          (orig-pipe (symbol-function 'present-pipeline))
+          (orig-units (symbol-function 'present-draw-units))
+          (orig-bind (symbol-function 'present-draw-bind))
+          (orig-bu (symbol-function 'present-bind-units))
+          (orig-call (symbol-function 'present-draw-call))
+          (up-before (pr-uploads p))
+          (rc 0))
+      (setf (gfx-ref g primitive topology) (gfx-code topology triangle-list)
+            (gfx-ref g draw kind) (gfx-code draw-kind direct)
+            (gfx-ref g draw count) 3
+            (gfx-ref g draw instances) 1
+            (gfx-ref g draw first) 0)
+      (unwind-protect
+           (progn
+             (setf (symbol-function 'present-pass-targets) (lambda (pr gf) (declare (ignore pr gf)) (values 1 1))
+                   (symbol-function 'present-translate-vertex-formats) (lambda (gf) (declare (ignore gf)) 0)
+                   (symbol-function 'present-pass-views) (lambda (gf) (declare (ignore gf)) nil)
+                   (symbol-function 'present-pipeline) (lambda (gf) (declare (ignore gf)) 1)
+                   (symbol-function 'present-draw-units)
+                   (lambda (pr gf)
+                     (declare (ignore gf))
+                     (present-flush pr)
+                     (present-frame pr)
+                     0)
+                   (symbol-function 'present-draw-bind) (lambda (pr gf) (declare (ignore pr gf)) 1)
+                   (symbol-function 'present-bind-units) (lambda () nil)
+                   (symbol-function 'present-draw-call)
+                   (lambda (gf vc ic fv bi ix xc fi bv)
+                     (declare (ignore gf vc ic fv bi ix xc fi bv))
+                     (if (/= (pr-cmd p) 0) 1 0)))
+             (setq rc (present-draw p g 1 2)))
+        (setf (symbol-function 'present-pass-targets) orig-targets
+              (symbol-function 'present-translate-vertex-formats) orig-vfmt
+              (symbol-function 'present-pass-views) orig-views
+              (symbol-function 'present-pipeline) orig-pipe
+              (symbol-function 'present-draw-units) orig-units
+              (symbol-function 'present-draw-bind) orig-bind
+              (symbol-function 'present-bind-units) orig-bu
+              (symbol-function 'present-draw-call) orig-call))
+      (check "dx12 draw after flush + reopen returns 1" rc 1)
+      (check "dx12 draw after flush + reopen bumps uploads" (pr-uploads p) (+ up-before 1)))
 
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
