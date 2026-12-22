@@ -1,0 +1,17 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker
+ok PMC PWRGATE_TOGGLE self-clears and tracks RO PWRGATE/CLAMP status
+ok PMC REMOVE_CLAMPING_CMD self-clears and releases clamp bit
+ok PMC IO_DPD and IO_DPD2 req codes drive RO status
+ok PMC SEC_DISABLE sticky-1 write/read lock on SCRATCH0
+ok PMC SEC_DISABLE2 sticky-1 write/read lock on SECURE_SCRATCH0/1
+ok PMC MAIN_RST latches *soc-pmc-reset-req* and source SW_MAIN (3)
+ok PMC reboot sets RST_STATUS=3, preserves SCRATCH*, clears SEC_DISABLE locks
+ok RTC BUSY RO=0 and SHADOW_SECONDS latch on MILLI_SECONDS read
+ok RTC SEC_ALARM0/1 fire GIC SPI 2 (INTID 34) and clear via W1C
+ok APE AMC APERTURE_DATA maps to ARAM offset 0x804
+ok APE AMISC TSC high/low latch toggles DEBUG bit 31
+ok APB_MISC GP_HIDREV and PP_STRAPPING_OPT_A are read-only
+ok unmapped MMIO count
+nx_ccplex_pmc_rtc_ape_misc: all passed
