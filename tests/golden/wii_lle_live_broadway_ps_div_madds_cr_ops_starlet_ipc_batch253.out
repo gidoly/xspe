@@ -1,0 +1,8 @@
+ps-div: 40900000:C0800000
+ps-madds0: 41780000:C1700000
+ps-madds1: C1A40000:42040000
+ps-cmpo: cr 48000000
+cr-ops: cr A55BA000
+ipc: ack A5A50253 irq A5A50253 done 1 verify 600D0253
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
