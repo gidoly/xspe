@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok Part 1 CNTKCTL_EL1.EL0VCTEN trap EC=0x18 + monotonic CNTVCT_EL0
+ok Part 2 SCTLR_EL1.UCT trap EC=0x18 + CTR_EL0 retry
+ok Part 2 SCTLR_EL1.DZE trap EC=0x18 + DC ZVA zeroes 64 bytes
+ok Part 2 SCTLR_EL1.UCI trap EC=0x18 + DC CVAU/IC IVAU retry
+ok Part 3 live EL0 JIT SMC 0x196 -> 0x596
+ok Zero unexpected faults, exact trap count 4, unmapped == 0
+nx_ccplex_horizon_el0_cntkctl_jit_cache: all passed
+[exit 0]
