@@ -1,0 +1,13 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker
+ok PMC_CRYPTO_OP gates SE_OPERATION
+ok SE CTX_SAVE status and GIC SPI 58 pending
+ok CTX_SAVE SRC=6 matches SRC=0 zero block and is deterministic
+ok CTX_SAVE SRC=2 slot 5 matches SRC=0 MEM block
+ok CTX_SAVE SRC=1 sticky and SRC=4 RSA produce distinct non-zero blocks
+ok NS TZRAM denied and cookie preserved
+ok NS hides Secure AES/RSA slot 0 and allows AES slot 5
+ok NS sticky writes ignored and NS CTX_SAVE rejected
+ok no unmapped SoC accesses
+nx_ccplex_se_ctx_save_tz_ns: all passed
