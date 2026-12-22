@@ -1347,7 +1347,12 @@
              (#x00 (aref *nspi-cnt* bus))
              (#x04 0)
              (#x08 (aref *nspi-blklen* bus))
-             (#x0C (nspi-fifo-pop bus))
+             ;; Pop 32-bit NSPI_FIFO word only when reading byte 3 (matches PXI/MIC/CARD/CAM/Y2R/AES; UNVERIFIED sub-word HW).
+             (#x0C (if (>= (+ (logand a 3) width) 4)
+                       (nspi-fifo-pop bus)
+                       (if (= (aref *nspi-fifo-n* bus) 0)
+                           0
+                           (aref *nspi-fifo* (+ (* bus 16) (aref *nspi-fifo-r* bus))))))
              (#x10 (let ((n (aref *nspi-fifo-n* bus)))
                      (declare (type u8 n))
                      (logior (if (>= n 16) 2 0)
