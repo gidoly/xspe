@@ -433,7 +433,10 @@ extern pkg *pkg_cl, *pkg_user, *pkg_kw;
 pkg *pkg_make(const char *name);
 pkg *pkg_find_raw(const char *name);   /* by name or nickname, without alias substitution */
 pkg *pkg_find(const char *name);       /* by name or nickname, through active package aliases */
+pkg *pkg_find_in(L form, const char *name); /* by name or nickname, through FORM's file aliases (or active) */
 const char *pkg_alias_resolve(const char *name); /* active alias target for NAME, or NAME */
+const char *pkg_alias_resolve_file(int file_id, const char *name); /* FILE_ID's alias target, or active, or NAME */
+const char *pkg_alias_resolve_form(L form, const char *name); /* FORM's file alias target, or active, or NAME */
 void pkg_alias_set(const char *from, const char *to);
 void pkg_alias_unset(const char *from);
 void pkg_alias_clear(void);

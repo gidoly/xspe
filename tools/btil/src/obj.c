@@ -1191,6 +1191,13 @@ struct pkg_alias {
 static struct pkg_alias *pkg_aliases;
 static int pkg_alias_n, pkg_alias_cap;
 
+struct file_pkg_aliases {
+	struct pkg_alias *entries;
+	int n;
+	int scoped; /* 1 for user files (after cl_sealed); 0 for prelude/unknown -> use active aliases */
+};
+static struct file_pkg_aliases file_aliases[4096];
+
 static char *dup_upper(const char *s)
 {
 	size_t i, n = strlen(s);
@@ -1205,15 +1212,33 @@ static char *dup_upper(const char *s)
 	return r;
 }
 
-const char *pkg_alias_resolve(const char *name)
+static const char *alias_lookup(const struct pkg_alias *tab, int n, const char *name)
 {
 	int i;
+	for (i = 0; i < n; i++)
+		if (!strcmp(tab[i].from, name))
+			return tab[i].to;
+	return name;
+}
+
+const char *pkg_alias_resolve(const char *name)
+{
 	if (!pkg_alias_n)
 		return name;
-	for (i = 0; i < pkg_alias_n; i++)
-		if (!strcmp(pkg_aliases[i].from, name))
-			return pkg_aliases[i].to;
-	return name;
+	return alias_lookup(pkg_aliases, pkg_alias_n, name);
+}
+
+const char *pkg_alias_resolve_file(int file_id, const char *name)
+{
+	if (file_id > 0 && file_id < 4096 && file_aliases[file_id].scoped)
+		return alias_lookup(file_aliases[file_id].entries, file_aliases[file_id].n, name);
+	return pkg_alias_resolve(name);
+}
+
+const char *pkg_alias_resolve_form(L form, const char *name)
+{
+	int id = form != ABSENT ? (int)OBJ_FILE(form) : 0;
+	return pkg_alias_resolve_file(id, name);
 }
 
 void pkg_alias_set(const char *from, const char *to)
@@ -1221,6 +1246,31 @@ void pkg_alias_set(const char *from, const char *to)
 	char *uf = dup_upper(from);
 	char *ut = dup_upper(to);
 	int i;
+	if (!strcmp(uf, ut)) {
+		/* A=A is an identity alias; clear any prior alias for A */
+		pkg_alias_unset(uf);
+		free(uf);
+		free(ut);
+		return;
+	}
+	for (i = 0; i < pkg_alias_n; i++) {
+		const char *ef = pkg_aliases[i].from;
+		const char *et = pkg_aliases[i].to;
+		if (!strcmp(ef, uf))
+			continue;
+		if (!strcmp(ef, ut) && !strcmp(et, uf)) {
+			fprintf(stderr, "ctil: --package-alias %s=%s forms an alias ring with %s=%s\n", uf, ut, ef, et);
+			free(uf);
+			free(ut);
+			exit(2);
+		}
+		if (!strcmp(ef, ut) || !strcmp(et, uf)) {
+			fprintf(stderr, "ctil: --package-alias %s=%s forms an alias chain with %s=%s\n", uf, ut, ef, et);
+			free(uf);
+			free(ut);
+			exit(2);
+		}
+	}
 	for (i = 0; i < pkg_alias_n; i++) {
 		if (!strcmp(pkg_aliases[i].from, uf)) {
 			free(uf);
@@ -1301,6 +1351,11 @@ pkg *pkg_find_raw(const char *name)
 pkg *pkg_find(const char *name)
 {
 	return pkg_find_raw(pkg_alias_resolve(name));
+}
+
+pkg *pkg_find_in(L form, const char *name)
+{
+	return pkg_find_raw(pkg_alias_resolve_form(form, name));
 }
 
 /* the symbol of P named V: a name the pool does not have names no symbol */
@@ -1466,7 +1521,7 @@ pkg *cur_pkg(void)
 pkg *pkg_designator(L x, L form)
 {
 	pkg *p;
-	const char *n;
+	const char *n, *r;
 	if (KIND(x) == K_PKG)
 		return PKG_P(x);
 	if (STRP(x))
@@ -1475,15 +1530,19 @@ pkg *pkg_designator(L x, L form)
 		n = SYM_NAME(x)[0] == ':' ? SYM_NAME(x) + 1 : SYM_NAME(x);
 	else
 		ctil_error(form, "not a package designator");
-	p = pkg_find(n);
-	if (!p)
-		ctil_error(form, "no package named %s", n);
+	r = pkg_alias_resolve_form(form, n);
+	p = pkg_find_raw(r);
+	if (!p) {
+		if (strcmp(r, n) != 0)
+			ctil_error(form, "there is no package named %s (aliased from %s)", r, n);
+		ctil_error(form, "there is no package named %s", n);
+	}
 	return p;
 }
 
 L sym_in(const char *pkgname, const char *name)
 {
-	pkg *p = pkg_find(pkgname);
+	pkg *p = pkg_find_raw(pkgname);
 	int st;
 	if (!p)
 		return ABSENT;
@@ -1619,10 +1678,30 @@ static int nfiles = 1; /* 0 = unknown */
 
 int ctil_add_file(const char *path)
 {
+	int id;
 	if (nfiles >= 4096)
 		return 0;
-	files[nfiles] = ctil_strdup(path, strlen(path));
-	return nfiles++;
+	id = nfiles++;
+	files[id] = ctil_strdup(path, strlen(path));
+	if (cl_sealed) {
+		file_aliases[id].scoped = 1;
+		file_aliases[id].n = pkg_alias_n;
+		if (pkg_alias_n > 0) {
+			int i;
+			file_aliases[id].entries = malloc((size_t)pkg_alias_n * sizeof *file_aliases[id].entries);
+			if (!file_aliases[id].entries) {
+				fputs("ctil: out of memory snapshotting package aliases\n", stderr);
+				exit(1);
+			}
+			for (i = 0; i < pkg_alias_n; i++) {
+				file_aliases[id].entries[i].from = dup_upper(pkg_aliases[i].from);
+				file_aliases[id].entries[i].to = dup_upper(pkg_aliases[i].to);
+			}
+		} else {
+			file_aliases[id].entries = NULL;
+		}
+	}
+	return id;
 }
 
 const char *ctil_file_name(int id) { return id > 0 && id < nfiles ? files[id] : "?"; }

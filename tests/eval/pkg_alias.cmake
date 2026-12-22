@@ -9,7 +9,10 @@
 #      verify distinct mangled C identifiers, compile with -Wall -Wextra -Werror, and run.
 #   4. @rsp response file with interleaved --package-alias / --package-alias-clear.
 #   5. --cache (runcache) key isolation across different aliases and case-normalized cache hits.
-#   6. Invalid/malformed --package-alias arguments rejected with exit 2.
+#   6. Invalid/malformed --package-alias arguments, chains, and rings rejected with exit 2 (A=A allowed).
+#   7. Deferred macro expansion (intern/find-package) resolves against the defining file's alias snapshot
+#      under --eval (both after --package-alias-clear and with another alias still active) and --emit.
+#   8. Missing-package errors under DEMO=NOWHERE name both NOWHERE and DEMO (reader, in-package, intern).
 cmake_minimum_required(VERSION 3.28)
 foreach(v CTIL CC RT CORE OUT)
     if(NOT DEFINED ${v})
@@ -287,3 +290,145 @@ refuse_alias("no equals" --package-alias NOEQUALS "${OUT}/print_pkg.lisp")
 refuse_alias("empty from" --package-alias =TARGET "${OUT}/print_pkg.lisp")
 refuse_alias("only equals" --package-alias = "${OUT}/print_pkg.lisp")
 refuse_alias("extra equals" --package-alias A=B=C "${OUT}/print_pkg.lisp")
+refuse_alias("chain A=B then B=C" --package-alias A=B --package-alias B=C "${OUT}/print_pkg.lisp")
+refuse_alias("chain B=C then A=B" --package-alias B=C --package-alias A=B "${OUT}/print_pkg.lisp")
+refuse_alias("ring A=B then B=A" --package-alias A=B --package-alias B=A "${OUT}/print_pkg.lisp")
+
+# Self-alias A=A is allowed (identity)
+execute_process(COMMAND ${ctil_cmd} --eval ${ctil_cache_args}
+        --package-alias demo=demo "${OUT}/print_pkg.lisp"
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+string(REPLACE "\r\n" "\n" out_n "${out}")
+if(NOT rc EQUAL 0 OR NOT out_n STREQUAL "DEMO\n")
+    message(FATAL_ERROR "Test 6 (self-alias A=A) failed (rc=${rc}, err='${err}', out='${out_n}')")
+endif()
+
+# 7. Deferred macro expansion & runtime find-package resolve against the defining file's alias snapshot
+file(WRITE "${OUT}/macro_unit.lisp"
+"(defpackage :demo
+  (:use :cl)
+  (:export :init :part-one :use-part :my-pkg))
+(in-package :demo)
+(defvar *tbl* 0)
+(defun init (v) (setq *tbl* v))
+(defun part-one () *tbl*)
+(defmacro call-part (n)
+  (list (intern (format nil \"PART-~A\" n) :demo)))
+(defun use-part ()
+  (call-part \"ONE\"))
+(defun my-pkg ()
+  (package-name (find-package :demo)))
+")
+
+file(WRITE "${OUT}/macro_caller.lisp"
+"(in-package :cl-user)
+(demo-a:init 11)
+(demo-b:init 22)
+(demo:init 33)
+(format t \"macro:~A,~A,~A|pkgs:~A,~A,~A~%\"
+        (demo-a:use-part) (demo-b:use-part) (demo:use-part)
+        (demo-a:my-pkg) (demo-b:my-pkg) (demo:my-pkg))
+")
+
+set(expect_macro "macro:11,22,33|pkgs:DEMO-A,DEMO-B,DEMO\n")
+execute_process(
+    COMMAND ${ctil_cmd} --eval ${ctil_cache_args}
+        --package-alias demo=demo-a "${OUT}/macro_unit.lisp"
+        --package-alias demo=demo-b "${OUT}/macro_unit.lisp"
+        --package-alias-clear "${OUT}/macro_unit.lisp" "${OUT}/macro_caller.lisp"
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+string(REPLACE "\r\n" "\n" out_n "${out}")
+if(NOT rc EQUAL 0 OR NOT out_n STREQUAL "${expect_macro}")
+    message(FATAL_ERROR "Test 7a (deferred macro after clear) failed (rc=${rc}, err='${err}', out='${out_n}', want='${expect_macro}')")
+endif()
+
+# Also with last alias (demo=demo-b) still active when demo-a:use-part expands
+file(WRITE "${OUT}/macro_caller_active.lisp"
+"(in-package :cl-user)
+(demo-a:init 11)
+(demo-b:init 22)
+(format t \"active:~A,~A|pkgs:~A,~A~%\"
+        (demo-a:use-part) (demo-b:use-part)
+        (demo-a:my-pkg) (demo-b:my-pkg))
+")
+execute_process(
+    COMMAND ${ctil_cmd} --eval ${ctil_cache_args}
+        --package-alias demo=demo-a "${OUT}/macro_unit.lisp"
+        --package-alias demo=demo-b "${OUT}/macro_unit.lisp"
+        "${OUT}/macro_caller_active.lisp"
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+string(REPLACE "\r\n" "\n" out_n "${out}")
+if(NOT rc EQUAL 0 OR NOT out_n STREQUAL "active:11,22|pkgs:DEMO-A,DEMO-B\n")
+    message(FATAL_ERROR "Test 7b (deferred macro with alias still active) failed (rc=${rc}, err='${err}', out='${out_n}')")
+endif()
+
+# Deferred macro under --emit: demo_a:use-part must lower to demo_a__part_one, not demo__part_one
+file(WRITE "${OUT}/emit_macro_unit.lisp"
+"(defpackage :demo
+  (:use :cl :core)
+  (:export :init :part-one :use-part))
+(in-package :demo)
+(declaim (type (unsigned-byte 32) *tbl*))
+(defvar *tbl* 0)
+(defun init (v)
+  (declare (type (unsigned-byte 32) v))
+  (setq *tbl* v)
+  (values))
+(defun part-one ()
+  (the (unsigned-byte 32) *tbl*))
+(defmacro call-part (n)
+  (list (intern (format nil \"PART-~A\" n) :demo)))
+(defun use-part ()
+  (the (unsigned-byte 32) (call-part \"ONE\")))
+")
+file(WRITE "${OUT}/emit_macro_main.lisp"
+"(in-package :core)
+(define-entry main \"main\" ()
+  (demo-a:init 11)
+  (demo-b:init 22)
+  (demo:init 33)
+  (host-write-dec (demo-a:use-part)) (host-write-string \" \")
+  (host-write-dec (demo-b:use-part)) (host-write-string \" \")
+  (host-write-dec (demo:use-part))
+  (host-newline))
+")
+execute_process(
+    COMMAND ${ctil_cmd} --emit "${OUT}/emitted_macro.c" ${ctil_cache_args} -R ${host_res} ${ctil_prefix}
+        ${CORE}
+        --package-alias demo=demo-a "${OUT}/emit_macro_unit.lisp"
+        --package-alias demo=demo-b "${OUT}/emit_macro_unit.lisp"
+        --package-alias-clear "${OUT}/emit_macro_unit.lisp" "${OUT}/emit_macro_main.lisp"
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0 OR NOT EXISTS "${OUT}/emitted_macro.c")
+    message(FATAL_ERROR "Test 7c (--emit deferred macro) failed (rc=${rc}, err='${err}')")
+endif()
+xspe_cc_build("${OUT}/pkg_alias_macro_emit${host_exe}"
+    FLAGS -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror
+          -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter
+          -Wno-unused-function -Wno-unused-but-set-variable
+          ${cc_prefix} ${host_inc}
+    SOURCES "${OUT}/emitted_macro.c" ${host_src}
+    LINK ${host_libs})
+execute_process(COMMAND "${OUT}/pkg_alias_macro_emit${host_exe}"
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+string(REPLACE "\r\n" "\n" out_n "${out}")
+if(NOT rc EQUAL 0 OR NOT out_n STREQUAL "11 22 33\n")
+    message(FATAL_ERROR "Test 7c (emitted deferred macro binary) failed (rc=${rc}, err='${err}', out='${out_n}')")
+endif()
+
+# 8. Missing-package errors under DEMO=NOWHERE name both NOWHERE and DEMO
+file(WRITE "${OUT}/err_reader.lisp" "(in-package :cl-user)\n(print demo:foo)\n")
+file(WRITE "${OUT}/err_inpkg.lisp" "(in-package :demo)\n")
+file(WRITE "${OUT}/err_intern.lisp" "(in-package :cl-user)\n(intern \"X\" :demo)\n")
+foreach(case_name err_reader err_inpkg err_intern)
+    execute_process(
+        COMMAND ${ctil_cmd} --eval ${ctil_cache_args}
+            --package-alias DEMO=NOWHERE "${OUT}/${case_name}.lisp"
+        OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+    if(rc EQUAL 0)
+        message(FATAL_ERROR "Test 8 (${case_name}): expected error, got rc=0")
+    endif()
+    if(NOT err MATCHES "NOWHERE" OR NOT err MATCHES "DEMO")
+        message(FATAL_ERROR "Test 8 (${case_name}): expected stderr to name both NOWHERE and DEMO, got '${err}'")
+    endif()
+endforeach()

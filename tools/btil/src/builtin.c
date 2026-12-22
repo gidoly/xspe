@@ -1902,7 +1902,7 @@ DEF(p_find_package)
 	pkg *p;
 	if (KIND(A0) == K_PKG)
 		return A0;
-	p = pkg_find(STRP(A0) ? STR_P(A0) : str_arg(A0, form));
+	p = pkg_find_in(form, STRP(A0) ? STR_P(A0) : str_arg(A0, form));
 	return p ? p->obj : NIL;
 }
 
@@ -1979,7 +1979,7 @@ DEF(p_package_use_list)
  * list of (package-designator symbol-name...) */
 DEF(p_defpackage)
 {
-	const char *n = pkg_alias_resolve(STRP(A0) ? STR_P(A0) : str_arg(A0, form));
+	const char *n = pkg_alias_resolve_form(form, STRP(A0) ? STR_P(A0) : str_arg(A0, form));
 	pkg *p = pkg_find_raw(n);
 	L l, rest = CDR(CDR(CDR(args)));
 	L exports = car(rest), shadows = car(cdr(rest)), imports = car(cdr(cdr(rest)));

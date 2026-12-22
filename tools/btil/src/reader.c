@@ -279,11 +279,17 @@ static L token_to_obj(reader *r, char *buf, size_t n, int escaped)
 			rerr(r, "package name too long");
 		memcpy(pname, buf, pl);
 		pname[pl] = 0;
-		p = pkg_find(pname);
-		if (!p) {
-			char msg[300];
-			snprintf(msg, sizeof msg, "there is no package named %s", pname);
-			rerr(r, msg);
+		{
+			const char *rname = pkg_alias_resolve_file(r->file, pname);
+			p = pkg_find_raw(rname);
+			if (!p) {
+				char msg[600];
+				if (strcmp(rname, pname) != 0)
+					snprintf(msg, sizeof msg, "there is no package named %s (aliased from %s)", rname, pname);
+				else
+					snprintf(msg, sizeof msg, "there is no package named %s", pname);
+				rerr(r, msg);
+			}
 		}
 		if (p == pkg_kw)
 			return pkg_intern(pkg_kw, rest, strlen(rest));

@@ -412,7 +412,7 @@
 
 (defmacro in-package (name)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (setq *package* (or (find-package ',name) (error "there is no package named ~A" ',name)))))
+     (setq *package* (or (find-package ',name) (package-name ',name)))))
 
 (defmacro defpackage (name &rest options)
   (let ((nicknames nil) (uses nil) (exports nil) (shadows nil) (imports nil))

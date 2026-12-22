@@ -452,6 +452,22 @@ Options of every mode, before the mode or after it. ctil reads no
 environment variable: each setting is on its command line, or in a
 response file it names (`@FILE`).
 
+Positional directives interleaved with `FILE...` (in load order; also
+allowed inside `@FILE` and included in the run cache key and
+`%INPUT-DIGEST`):
+
+```
+--package-alias FROM=TO  alias package FROM to TO (case-insensitive,
+                         uppercased) for subsequent files. Active aliases
+                         are snapshotted per loaded file so deferred macro
+                         expansions and lowering resolve against the
+                         aliases of the file they came from. Chains
+                         (A=B with B=C or X=A) and rings (A=B with B=A)
+                         are rejected; A=A clears any alias on A
+--package-alias FROM=    clear the alias for FROM for subsequent files
+--package-alias-clear    clear all active package aliases for subsequent files
+```
+
 ```
 --workers N        the most worker processes of a WORKER-MAP (default 1)
 --set NAME=VALUE   a setting the Lisp reads with (%setting "NAME"), NIL when
