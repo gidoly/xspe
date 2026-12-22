@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke Core 0, and halted
+ok All 4 cores booted EL3 -> EL2h -> EL1h with distinct TPIDRRO_EL0 TLS pages
+ok Core 0 woke from WFI on GICv2 SGI #3 and served all 3 SFCI/SFCO IPC requests
+ok EL0t TPIDRRO_EL0, SFCO replies, CLREX clear, and completion records
+ok 4-core EL0t futex counter (64), SVC #0x07 ExitProcess, PMC_SCRATCH3/4, zero faults
+nx_coldboot_smp4_horizon_ipc_kthread_futex_slice269: all passed
+[exit 0]
