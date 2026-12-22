@@ -28,13 +28,12 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(+put-span-words+ +present-unit-sw+ +present-unit-vk+ *present-units*
             present-select-unit present-select-unit-name present-active-unit-name
-            present-open-selected present-finish-frame)))
+            present-select-fastest-unit present-open-selected present-finish-frame)))
 
 (defconstant +put-span-words+ 262144 "maximum u32 span words copied in one call (matching hosts.lisp)")
 (defconstant +present-unit-sw+ 0 "unit index for the software presenter (:present-sw)")
 (defconstant +present-unit-vk+ 1 "unit index for the Vulkan presenter (:present-vk)")
-(defparameter *present-units* '(:present-sw :present-vk)
-  "ordered list of presenter unit packages bound by iface_dual.lisp")
+(setq *present-units* '(:present-sw :present-vk))
 
 ;;; Bind all :open, :picture, and :raster interface operations to CASE dispatch over (present-sw present-vk)
 (define-present-dispatch (present-sw present-vk))
@@ -69,15 +68,28 @@
     (1 :present-vk)
     (otherwise :unknown)))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun present-select-fastest-unit (&optional op-or-family)
+    "Choose and select the fastest supporting unit in *PRESENT-UNITS* for OP-OR-FAMILY -> unit index or -1."
+    (let ((best (present-choose-fastest-unit op-or-family *present-units*)))
+      (if (>= best 0)
+          (progn
+            (present-select-unit best)
+            best)
+          -1))))
+
 (defun present-open-selected (width height mode)
   "Open only the currently selected presenter unit (never opening any other unit's window) -> 0 or negative."
   (declare (type u32 width height mode))
   (present-open width height mode))
 
 (defun present-finish-frame (image)
-  "End the active frame on the currently selected presenter unit with IMAGE."
+  "End the active frame on the currently selected presenter unit with IMAGE.
+   Zero timing overhead when *PRESENT-TIMING-ENABLED* is 0; records elapsed time when enabled."
   (declare (type u32 image))
   (case *present-unit*
-    (0 (present-sw:present-frame-end present-sw:*present* image))
-    (1 (present-vk:present-frame-end present-vk:*present* image))
+    (0 (with-present-unit-timing (+present-unit-sw+ :gpu-p t)
+         (present-sw:present-frame-end present-sw:*present* image)))
+    (1 (with-present-unit-timing (+present-unit-vk+ :gpu-p t)
+         (present-vk:present-frame-end present-vk:*present* image)))
     (otherwise (present-refuse *present-unit* "present-finish-frame") nil)))

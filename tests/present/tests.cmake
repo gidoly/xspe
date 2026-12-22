@@ -1185,6 +1185,16 @@ add_test(NAME present_ps2_dual_unit
         "-DTEST_INPUT=${present_t}/ps2_dual_unit.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_ps2_dual_unit
         -P ${present_t}/ps2_dual_unit.cmake)
+# Per-unit GPU & CPU busy-time measurement & planner selection (#3592 Step 6)
+add_test(NAME present_dual_timing
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/present_dual_timing.rsp
+        "-DBASE_INPUT=${XSPE_CORE};${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp;${XSPE_SPIRV};${XSPE_VK};${PROJECT_SOURCE_DIR}/src/isel/package.lisp;${XSPE_ISEL_GRV};${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp;${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp"
+        "-DSW_INPUT=${XSPE_PRESENT_SW};${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp;${PROJECT_SOURCE_DIR}/src/present/swgrvraster.lisp;${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp"
+        "-DVK_INPUT=${PROJECT_SOURCE_DIR}/src/present/package.lisp;${PROJECT_SOURCE_DIR}/src/present/iface.lisp;${PROJECT_SOURCE_DIR}/src/present/hosts.lisp;${PROJECT_SOURCE_DIR}/src/present/shader.lisp;${PROJECT_SOURCE_DIR}/src/core/gfx/state.lisp;${PROJECT_SOURCE_DIR}/src/present/vkstate.lisp;${PROJECT_SOURCE_DIR}/src/core/gfx/common.lisp;${PROJECT_SOURCE_DIR}/src/present/frame.lisp;${PROJECT_SOURCE_DIR}/src/present/picture.lisp;${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp;${PROJECT_SOURCE_DIR}/src/present/raster.lisp;${PROJECT_SOURCE_DIR}/src/present/sxspr.lisp;${PROJECT_SOURCE_DIR}/src/core/gfx/texcache.lisp;${PROJECT_SOURCE_DIR}/src/core/gfx/progs.lisp;${PROJECT_SOURCE_DIR}/src/core/gfx/input.lisp;${PROJECT_SOURCE_DIR}/src/present/vkcache.lisp"
+        "-DIFACE_INPUT=${PROJECT_SOURCE_DIR}/src/present/iface.lisp;${PROJECT_SOURCE_DIR}/src/present/iface_dual.lisp"
+        "-DTEST_INPUT=${present_t}/dual_timing.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present_dual_timing
+        -P ${present_t}/dual_timing.cmake)
 # host-neutral PS1 SX compute rasterizer (sxspr.lisp) over sxgrv + grvi915 + i9raster + euexec (no GPU needed)
 if(EXISTS ${CMAKE_CURRENT_BINARY_DIR}/grvi915pl.lisp)
     xspe_eval_test(present_ps1i9 ${XSPE_CORE} ${XSPE_PSXGPU} ${XSPE_I915_CFL}

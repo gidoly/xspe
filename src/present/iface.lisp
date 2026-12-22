@@ -20,14 +20,27 @@
 (in-package :present)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(*present-unit* *present-ops* *present-op-families* *present-no-form*
+  (export '(*present-unit* *present-units* *present-ops* *present-op-families* *present-no-form*
             *present-refused-count* *present-last-refusal*
+            +present-max-units+ +present-default-budget-ns+ +present-ema-shift+
+            +present-family-open+ +present-family-picture+ +present-family-raster+
+            *present-timing-enabled* *present-frame-budget-ns* *present-unit-count*
             defpresent-op register-present-op
             present-op-name present-op-family present-op-args present-op-result
             present-op-per-word present-op-doc
             present-find-op present-family-ops
             present-unit-op-symbol present-unit-supports-p present-unit-unsupported-reason
-            present-units-supporting present-refuse define-present-dispatch)))
+            present-units-supporting present-refuse define-present-dispatch
+            present-timing-reset present-timing-enable
+            present-set-frame-budget-ns present-frame-budget-ns
+            present-record-unit-timing present-record-gpu-ticks with-present-unit-timing
+            present-unit-busy-ns present-unit-cpu-busy-ns
+            present-unit-gpu-last-ns present-unit-cpu-last-ns
+            present-unit-gpu-total-ns present-unit-cpu-total-ns
+            present-unit-frame-count present-unit-over-budget-count
+            present-unit-load-score present-unit-count present-family-support-mask
+            present-support-mask-for present-choose-fastest-unit-mask
+            present-choose-fastest-unit)))
 
 ;;; ---- runtime unit selector & refusal tracking ----------------------------------------------------
 
@@ -55,9 +68,275 @@
   (host-newline)
   nil)
 
+;;; ---- per-unit GPU & CPU busy-time measurement for the planner (#3592 step 6) ---------------------
+
+(defconstant +present-max-units+ 8
+  "maximum number of presenter units tracked by the timing & planner layer (matches +gpu-slots-max+)")
+(defconstant +present-default-budget-ns+ 16666667
+  "default frame budget in nanoseconds (~60 Hz: 16.67 ms)")
+(defconstant +present-ema-shift+ 2
+  "EMA smoothing right-shift k: ema' = ema + (sample - ema) >> k (alpha = 1/4)")
+(defconstant +present-timing-u64-max+ #xFFFFFFFFFFFFFFFF
+  "u64 sentinel returned by PRESENT-UNIT-LOAD-SCORE for invalid/out-of-range units")
+(defconstant +present-family-open+ 0 "family index for :open in *PRESENT-FAMILY-SUPPORT-MASK*")
+(defconstant +present-family-picture+ 1 "family index for :picture in *PRESENT-FAMILY-SUPPORT-MASK*")
+(defconstant +present-family-raster+ 2 "family index for :raster in *PRESENT-FAMILY-SUPPORT-MASK*")
+
+(declaim (type u8 *present-timing-enabled*)
+         (type u32 *present-unit-count*)
+         (type u64 *present-frame-budget-ns*)
+         (type (simple-array u64 (8))
+               *present-unit-gpu-ema-ns* *present-unit-cpu-ema-ns*
+               *present-unit-gpu-last-ns* *present-unit-cpu-last-ns*
+               *present-unit-gpu-total-ns* *present-unit-cpu-total-ns*
+               *present-unit-frame-count* *present-unit-over-budget*)
+         (type (simple-array u32 (3)) *present-family-support-mask*))
+
+(defparameter *present-timing-enabled* 0
+  "0 = off (zero overhead in scoped timing hooks); non-zero = active")
+(defparameter *present-unit-count* 0
+  "number of presenter units bound by DEFINE-PRESENT-DISPATCH for :present")
+(defparameter *present-frame-budget-ns* +present-default-budget-ns+
+  "frame time budget in nanoseconds used to detect over-budget frames (0 disables budget check)")
+
+(defvar *present-unit-gpu-ema-ns*
+  (make-array 8 :element-type 'u64 :initial-element 0)
+  "per-unit EMA of GPU/rasterizer busy time per frame in nanoseconds")
+(defvar *present-unit-cpu-ema-ns*
+  (make-array 8 :element-type 'u64 :initial-element 0)
+  "per-unit EMA of CPU worker-pool/submission busy time per frame in nanoseconds")
+(defvar *present-unit-gpu-last-ns*
+  (make-array 8 :element-type 'u64 :initial-element 0)
+  "per-unit most recent raw gpu-busy-ns sample")
+(defvar *present-unit-cpu-last-ns*
+  (make-array 8 :element-type 'u64 :initial-element 0)
+  "per-unit most recent raw cpu-busy-ns sample")
+(defvar *present-unit-gpu-total-ns*
+  (make-array 8 :element-type 'u64 :initial-element 0)
+  "per-unit cumulative gpu-busy-ns across recorded frames")
+(defvar *present-unit-cpu-total-ns*
+  (make-array 8 :element-type 'u64 :initial-element 0)
+  "per-unit cumulative cpu-busy-ns across recorded frames")
+(defvar *present-unit-frame-count*
+  (make-array 8 :element-type 'u64 :initial-element 0)
+  "per-unit number of recorded frame timing samples")
+(defvar *present-unit-over-budget*
+  (make-array 8 :element-type 'u64 :initial-element 0)
+  "per-unit count of frames whose max(gpu-busy-ns, cpu-busy-ns) exceeded *PRESENT-FRAME-BUDGET-NS*")
+(defvar *present-family-support-mask*
+  (make-array 3 :element-type 'u32 :initial-element 0)
+  "per-family (:open=0, :picture=1, :raster=2) bitmask of bound units supporting that family")
+
+(defun present-timing-reset ()
+  "Reset all per-unit timing counters, EMAs, and restore the default frame budget."
+  (setq *present-frame-budget-ns* +present-default-budget-ns+)
+  (dotimes (i +present-max-units+)
+    (setf (aref *present-unit-gpu-ema-ns* i) 0
+          (aref *present-unit-cpu-ema-ns* i) 0
+          (aref *present-unit-gpu-last-ns* i) 0
+          (aref *present-unit-cpu-last-ns* i) 0
+          (aref *present-unit-gpu-total-ns* i) 0
+          (aref *present-unit-cpu-total-ns* i) 0
+          (aref *present-unit-frame-count* i) 0
+          (aref *present-unit-over-budget* i) 0))
+  nil)
+
+(defun present-timing-enable (flag)
+  "Enable (FLAG /= 0) or disable (FLAG = 0) automatic scoped timing hooks."
+  (declare (type u8 flag))
+  (setq *present-timing-enabled* (if (= flag 0) 0 1))
+  nil)
+
+(defun present-set-frame-budget-ns (budget-ns)
+  "Set the frame time budget in nanoseconds (0 disables over-budget counting)."
+  (declare (type u64 budget-ns))
+  (setq *present-frame-budget-ns* budget-ns)
+  nil)
+
+(defun present-frame-budget-ns ()
+  "Return the active frame time budget in nanoseconds."
+  *present-frame-budget-ns*)
+
+(defun present-unit-count ()
+  "Return the number of presenter units bound to :present."
+  *present-unit-count*)
+
+(defun present-family-support-mask (family-id)
+  "Return the unit bitmask supporting FAMILY-ID (0=:open, 1=:picture, 2=:raster), or 0."
+  (declare (type u32 family-id))
+  (if (< family-id 3)
+      (aref *present-family-support-mask* family-id)
+      0))
+
+(defun present-ema-step (prev sample)
+  "Update unsigned 64-bit EMA with alpha = 1/4 (shift +PRESENT-EMA-SHIFT+): prev + (sample - prev) >> 2."
+  (declare (type u64 prev sample))
+  (if (>= sample prev)
+      (wrap 64 (+ prev (ash (wrap 64 (- sample prev)) (- +present-ema-shift+))))
+      (wrap 64 (- prev (ash (wrap 64 (- prev sample)) (- +present-ema-shift+))))))
+
+(defun present-record-unit-timing (unit gpu-busy-ns cpu-busy-ns)
+  "Record one frame's GPU-BUSY-NS and CPU-BUSY-NS for UNIT (0..+PRESENT-MAX-UNITS+-1).
+   Updates EMA, last sample, totals, frame-count, and over-budget-count.
+   Returns 1 when the frame exceeded *PRESENT-FRAME-BUDGET-NS*, else 0."
+  (declare (type u32 unit) (type u64 gpu-busy-ns cpu-busy-ns))
+  (if (>= unit +present-max-units+)
+      0
+      (let* ((frames (aref *present-unit-frame-count* unit))
+             (new-gpu (if (= frames 0)
+                          gpu-busy-ns
+                          (present-ema-step (aref *present-unit-gpu-ema-ns* unit) gpu-busy-ns)))
+             (new-cpu (if (= frames 0)
+                          cpu-busy-ns
+                          (present-ema-step (aref *present-unit-cpu-ema-ns* unit) cpu-busy-ns)))
+             (frame-peak (if (>= gpu-busy-ns cpu-busy-ns) gpu-busy-ns cpu-busy-ns))
+             (over (if (and (> *present-frame-budget-ns* 0)
+                            (> frame-peak *present-frame-budget-ns*))
+                       1
+                       0)))
+        (declare (type u64 frames new-gpu new-cpu frame-peak) (type u1 over))
+        (setf (aref *present-unit-gpu-ema-ns* unit) new-gpu
+              (aref *present-unit-cpu-ema-ns* unit) new-cpu
+              (aref *present-unit-gpu-last-ns* unit) gpu-busy-ns
+              (aref *present-unit-cpu-last-ns* unit) cpu-busy-ns
+              (aref *present-unit-gpu-total-ns* unit)
+              (wrap 64 (+ (aref *present-unit-gpu-total-ns* unit) gpu-busy-ns))
+              (aref *present-unit-cpu-total-ns* unit)
+              (wrap 64 (+ (aref *present-unit-cpu-total-ns* unit) cpu-busy-ns))
+              (aref *present-unit-frame-count* unit)
+              (wrap 64 (+ frames 1)))
+        (when (/= over 0)
+          (setf (aref *present-unit-over-budget* unit)
+                (wrap 64 (+ (aref *present-unit-over-budget* unit) 1))))
+        over)))
+
+(defun present-record-gpu-ticks (unit start-ticks end-ticks ns-per-tick cpu-busy-ns)
+  "Convert GPU timestamp ticks (END-TICKS - START-TICKS) * NS-PER-TICK into gpu-busy-ns
+   and record alongside CPU-BUSY-NS for UNIT -> 1 if over budget, else 0."
+  (declare (type u32 unit) (type u64 start-ticks end-ticks ns-per-tick cpu-busy-ns))
+  (let* ((delta (if (>= end-ticks start-ticks) (wrap 64 (- end-ticks start-ticks)) 0))
+         (gpu-ns (wrap 64 (* delta ns-per-tick))))
+    (declare (type u64 delta gpu-ns))
+    (present-record-unit-timing unit gpu-ns cpu-busy-ns)))
+
+(defmacro with-present-unit-timing ((unit-idx &key (gpu-p nil)) &body body)
+  "Execute BODY, recording host elapsed monotonic time via HOST-DEV-NOW-NS for UNIT-IDX
+   when *PRESENT-TIMING-ENABLED* is non-zero. Zero clock calls and zero consing when disabled.
+   When GPU-P is true, attributes elapsed time to gpu-busy-ns; otherwise to cpu-busy-ns."
+  (let ((u (gensym "UNIT-"))
+        (t0 (gensym "T0-"))
+        (t1 (gensym "T1-"))
+        (dt (gensym "DT-"))
+        (res (gensym "RES-")))
+    `(if (= *present-timing-enabled* 0)
+         (progn ,@body)
+         (let* ((,u ,unit-idx)
+                (,t0 (host-dev-now-ns))
+                (,res (progn ,@body))
+                (,t1 (host-dev-now-ns))
+                (,dt (if (>= ,t1 ,t0) (wrap 64 (- ,t1 ,t0)) 0)))
+           (declare (type u32 ,u) (type u64 ,t0 ,t1 ,dt))
+           ,(if gpu-p
+                `(present-record-unit-timing ,u ,dt 0)
+                `(present-record-unit-timing ,u 0 ,dt))
+           ,res))))
+
+(defun present-unit-busy-ns (unit)
+  "Return the smoothed (EMA) GPU/rasterizer busy time in nanoseconds for UNIT, or 0."
+  (declare (type u32 unit))
+  (if (< unit +present-max-units+)
+      (aref *present-unit-gpu-ema-ns* unit)
+      0))
+
+(defun present-unit-cpu-busy-ns (unit)
+  "Return the smoothed (EMA) CPU worker-pool/submission busy time in nanoseconds for UNIT, or 0."
+  (declare (type u32 unit))
+  (if (< unit +present-max-units+)
+      (aref *present-unit-cpu-ema-ns* unit)
+      0))
+
+(defun present-unit-gpu-last-ns (unit)
+  "Return the most recent raw gpu-busy-ns sample for UNIT, or 0."
+  (declare (type u32 unit))
+  (if (< unit +present-max-units+)
+      (aref *present-unit-gpu-last-ns* unit)
+      0))
+
+(defun present-unit-cpu-last-ns (unit)
+  "Return the most recent raw cpu-busy-ns sample for UNIT, or 0."
+  (declare (type u32 unit))
+  (if (< unit +present-max-units+)
+      (aref *present-unit-cpu-last-ns* unit)
+      0))
+
+(defun present-unit-gpu-total-ns (unit)
+  "Return the cumulative gpu-busy-ns across all recorded frames for UNIT, or 0."
+  (declare (type u32 unit))
+  (if (< unit +present-max-units+)
+      (aref *present-unit-gpu-total-ns* unit)
+      0))
+
+(defun present-unit-cpu-total-ns (unit)
+  "Return the cumulative cpu-busy-ns across all recorded frames for UNIT, or 0."
+  (declare (type u32 unit))
+  (if (< unit +present-max-units+)
+      (aref *present-unit-cpu-total-ns* unit)
+      0))
+
+(defun present-unit-frame-count (unit)
+  "Return the number of recorded frames for UNIT, or 0."
+  (declare (type u32 unit))
+  (if (< unit +present-max-units+)
+      (aref *present-unit-frame-count* unit)
+      0))
+
+(defun present-unit-over-budget-count (unit)
+  "Return the number of over-budget frames recorded for UNIT, or 0."
+  (declare (type u32 unit))
+  (if (< unit +present-max-units+)
+      (aref *present-unit-over-budget* unit)
+      0))
+
+(defun present-unit-load-score (unit)
+  "Composite planner load score in nanoseconds for UNIT (lower is faster/less loaded).
+   Combines pipelined bottleneck max(gpu-ema, cpu-ema) plus 1/4 of min(gpu-ema, cpu-ema)
+   as CPU/GPU overlap overhead. Returns +PRESENT-TIMING-U64-MAX+ for invalid UNIT."
+  (declare (type u32 unit))
+  (if (>= unit +present-max-units+)
+      +present-timing-u64-max+
+      (let* ((gpu (aref *present-unit-gpu-ema-ns* unit))
+             (cpu (aref *present-unit-cpu-ema-ns* unit))
+             (hi (if (>= gpu cpu) gpu cpu))
+             (lo (if (>= gpu cpu) cpu gpu)))
+        (declare (type u64 gpu cpu hi lo))
+        (wrap 64 (+ hi (ash lo -2))))))
+
+(defun present-choose-fastest-unit-mask (unit-count support-mask)
+  "Static-Lisp (zero-consing, ctil-lowerable) planner selector: return the unit index in
+   0..UNIT-COUNT-1 with bit U set in SUPPORT-MASK that has the lowest PRESENT-UNIT-LOAD-SCORE.
+   Ties go to the lowest unit index. Returns -1 when no unit is eligible."
+  (declare (type u32 unit-count support-mask))
+  (let ((limit (if (< unit-count +present-max-units+) unit-count +present-max-units+))
+        (best -1)
+        (best-score +present-timing-u64-max+)
+        (u 0))
+    (declare (type u32 limit u) (type s32 best) (type u64 best-score))
+    (loop while (< u limit) do
+      (when (/= (logand support-mask (ash 1 u)) 0)
+        (let ((score (present-unit-load-score u)))
+          (declare (type u64 score))
+          (when (or (< best 0) (< score best-score))
+            (setq best u
+                  best-score score))))
+      (setq u (wrap 32 (+ u 1))))
+    best))
+
 ;;; ---- declarative operation table -----------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *present-units* nil
+    "ordered list of presenter unit package keywords bound by DEFINE-PRESENT-DISPATCH")
+
   (defparameter *present-no-form* "no form for this"
     "canonical refusal answer when a presenter unit does not implement an operation")
 
@@ -131,6 +410,37 @@
         (when (present-unit-supports-p u op-name)
           (push u out)))
       (nreverse out)))
+
+  (defun present-support-mask-for (units op-or-family)
+    "compute bitmask of unit indices in UNITS (0..N-1) that support OP-OR-FAMILY.
+     OP-OR-FAMILY may be:
+       - NIL: every unit in UNITS is eligible
+       - a family keyword (:open, :picture, :raster): units supporting at least one op in that family
+       - an operation symbol or string: units where PRESENT-UNIT-SUPPORTS-P is T."
+    (let ((mask 0)
+          (idx 0))
+      (dolist (u units mask)
+        (when (< idx +present-max-units+)
+          (let ((ok (cond ((null op-or-family) t)
+                          ((member op-or-family *present-op-families*)
+                           (let ((found nil))
+                             (dolist (op (present-family-ops op-or-family) found)
+                               (when (present-unit-supports-p u (present-op-name op))
+                                 (setq found t)))))
+                          (t (present-unit-supports-p u op-or-family)))))
+            (when ok
+              (setq mask (logior mask (ash 1 idx))))))
+        (setq idx (+ idx 1)))))
+
+  (defun present-choose-fastest-unit (&optional op-or-family (units *present-units*))
+    "choose the lowest-load unit index (0..N-1) in UNITS that supports OP-OR-FAMILY,
+     skipping unsupported units via PRESENT-UNIT-SUPPORTS-P. Returns -1 when no unit
+     in UNITS supports OP-OR-FAMILY (or UNITS is empty)."
+    (let ((n (length units)))
+      (if (= n 0)
+          -1
+          (present-choose-fastest-unit-mask
+           n (present-support-mask-for units op-or-family)))))
 
   (defun present-op-refusal-value (result)
     "typed sentinel returned on runtime refusal for RESULT type"
@@ -408,6 +718,12 @@
                     (nreverse sel))
                   *present-ops*))
          (single-p (= (length units) 1))
+         (is-present-pkg (eq pkg (find-package :present)))
+         (unit-keywords (mapcar (lambda (u) (intern (string-upcase (string u)) :keyword)) units))
+         (n-units (length units))
+         (mask-open (if is-present-pkg (present-support-mask-for units :open) 0))
+         (mask-picture (if is-present-pkg (present-support-mask-for units :picture) 0))
+         (mask-raster (if is-present-pkg (present-support-mask-for units :raster) 0))
          (forms nil)
          (exports nil))
     (dolist (op ops)
@@ -458,5 +774,12 @@
                     forms)))))
     `(progn
        (eval-when (:compile-toplevel :load-toplevel :execute)
-         (export ',(nreverse exports) ,target-pkg))
+         (export ',(nreverse exports) ,target-pkg)
+         ,@(when is-present-pkg
+             `((setq *present-units* ',unit-keywords))))
+       ,@(when is-present-pkg
+           `((setq *present-unit-count* ,n-units)
+             (setf (aref *present-family-support-mask* +present-family-open+) ,mask-open
+                   (aref *present-family-support-mask* +present-family-picture+) ,mask-picture
+                   (aref *present-family-support-mask* +present-family-raster+) ,mask-raster)))
        ,@(nreverse forms))))
