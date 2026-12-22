@@ -53,4 +53,10 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/../service/mcu.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../service/ptm_ext.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../service/ns.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../service/pxi.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../service/ir_u.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../service/nwm_ext.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../service/pm.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../service/am_sys.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../service/cfg_nor.lisp
     ${CMAKE_CURRENT_LIST_DIR}/last.lisp)

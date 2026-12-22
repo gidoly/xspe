@@ -18,6 +18,7 @@
   (news-reset) (qtm-reset) (dlp-reset) (act-reset)
   (ssl-reset) (http-reset) (ps-reset) (gsplcd-reset) (mvd-reset)
   (err-reset) (nim-reset) (mcu-reset) (ptm-ext-reset) (ns-reset)
+  (pxi-reset) (iru-reset) (nwm-ext-reset) (pm-reset) (am-sys-reset) (cfg-nor-reset)
   (setq *ipc-count* 0 *ipc-unknown-count* 0 *ipc-todo-count* 0 *said-count* 0 *svc-unknown* 0)
   nil)
 
