@@ -15,9 +15,9 @@
 ;;;; the SoC's (SOC-READ, SOC-WRITE), each access with the core's number and
 ;;;; the access's NS attribute in *SOC-CPU* and *SOC-NS* (the GIC's banked
 ;;;; registers and views), both back to the BPMP's (0, secure) after it. A
-;;;; 64-bit access is two 32-bit ones, low word first. The memory
-;;;; controller's TrustZone carve-outs are not described: a non-secure
-;;;; access reaches TZRAM and the secure carve-outs (said nowhere yet).
+;;;; 64-bit access is two 32-bit ones, low word first. The SoC enforces
+;;;; TZRAM (SE_TZRAM_SECURITY bit 0) and memory controller TrustZone carve-outs
+;;;; (tmc-dram-denied-p) against non-secure accesses (UNVERIFIED live boot).
 ;;;;
 ;;;; Interrupts: before each step a core's IRQ and FIQ inputs are the GIC's
 ;;;; outputs for its CPU interface (src/dev/irq/gic); its generic timers' outputs

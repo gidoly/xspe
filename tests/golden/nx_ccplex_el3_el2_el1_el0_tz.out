@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok EL3 enabled GICD_CTLR=3 and GICC_CTLR=3
+ok 4-EL boot reached NS EL2h (CurrentEL=0x8) and NS EL1h (CurrentEL=0x4)
+ok NS reads of TZRAM, TZDRAM, and SE keyslot 0 are RAZ
+ok NS read of SE keyslot 1 succeeds
+ok TrustZone denied counters (TZRAM=2, TZDRAM=2)
+ok trap chain ESR ECs (SVC=0x15, HVC=0x16, SMC=0x17)
+ok trap chain ESR ISS values (0x11, 0x22, 0x33)
+ok Secure EL3 secrets intact after NS tamper attempts
+ok x0 propagated cleanly back across EL3->EL2h->EL1h->EL0t (0x1234)
+ok no unmapped SoC accesses
+nx_ccplex_el3_el2_el1_el0_tz: all passed
+[exit 0]
