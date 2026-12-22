@@ -4548,7 +4548,7 @@ void CTIL_N(host_vkp_image_use)(uint32_t image, uint32_t use)
 void CTIL_N(host_vkp_tex_cpu_begin)(uint32_t offset, uint32_t bytes)
 {
 	P.tex_cpu_len = 0;
-	if (!P.open || P.up_cached || bytes == 0 || bytes > (64u * 1024u * 1024u))
+	if (!P.open || !P.host_image_copy || P.up_cached || bytes == 0 || bytes > (64u * 1024u * 1024u))
 		return;
 	if (bytes > P.tex_cpu_cap) {
 		uint32_t ncap = P.tex_cpu_cap ? P.tex_cpu_cap : (1u * 1024u * 1024u);
@@ -4599,10 +4599,18 @@ void CTIL_N(host_vkp_texture_copy_box)(uint32_t image, uint32_t level, uint32_t 
 		P.tex_cpu_len = 0;
 		return;
 	}
-	if (P.tex_cpu_len && offset >= P.tex_cpu_base && (offset - P.tex_cpu_base) < P.tex_cpu_len) {
-		from_cpu = 1;
-		cpu_off = offset - P.tex_cpu_base;
-		cpu_len = P.tex_cpu_len - cpu_off;
+	if (P.tex_cpu_len) {
+		if (offset >= P.tex_cpu_base && (offset - P.tex_cpu_base) < P.tex_cpu_len) {
+			from_cpu = 1;
+			cpu_off = offset - P.tex_cpu_base;
+			cpu_len = P.tex_cpu_len - cpu_off;
+		} else {
+			fprintf(stderr,
+				CTIL_NAME ": vkp texture copy offset %u outside staged CPU scratch [%u, +%u); refused\n",
+				(unsigned)offset, (unsigned)P.tex_cpu_base, (unsigned)P.tex_cpu_len);
+			P.tex_cpu_len = 0;
+			return;
+		}
 	}
 #if defined(VK_EXT_host_image_copy)
 	/* Direct host-to-image copy for newly allocated (UNDEFINED) eligible 2D textures,

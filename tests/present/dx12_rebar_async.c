@@ -193,6 +193,21 @@ static int run_cycle(const char *label, uint32_t mode)
 			CTIL_N(host_dx12p_close)();
 			return 1;
 		}
+		/* Out-of-range copy against active staged CPU scratch must be refused cleanly without touching tex. */
+		CTIL_N(host_dx12p_tex_cpu_begin)(512u, 64u);
+		CTIL_N(host_dx12p_put32)(512u, 0xDEADBEEFu);
+		CTIL_N(host_dx12p_texture_copy)(tex, 0u, 0u, 16u, 4u, 1u, 512u);
+		CTIL_N(host_dx12p_tex_cpu_end)();
+		if (CTIL_N(host_dx12p_read_image_rect)(tex, 0u, 0u, 16u, 4u, 0u, 4u, 0u) != 0)
+			fail("read unaligned tex after refused copy");
+		CTIL_N(host_dx12p_flush)();
+		CTIL_N(host_dx12p_wait)();
+		got0 = CTIL_N(host_dx12p_get)(0u, 4u);
+		if (got0 != 0xFF336699u) {
+			fprintf(stderr, "FAIL: %s refused out-of-range copy modified tex (got 0x%08X)\n", label, got0);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
 		CTIL_N(host_dx12p_image_free)(tex);
 	}
 

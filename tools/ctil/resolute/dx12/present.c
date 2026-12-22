@@ -2198,10 +2198,19 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 		P.tex_cpu_len = 0;
 		return;
 	}
-	if (P.tex_cpu_len && offset >= P.tex_cpu_base &&
-	    (uint64_t)(offset - P.tex_cpu_base) + copy_bytes <= P.tex_cpu_len) {
-		from_cpu = 1;
-		src_cpu = P.tex_cpu_buf + (offset - P.tex_cpu_base);
+	if (P.tex_cpu_len) {
+		if (offset >= P.tex_cpu_base &&
+		    (uint64_t)(offset - P.tex_cpu_base) + copy_bytes <= P.tex_cpu_len) {
+			from_cpu = 1;
+			src_cpu = P.tex_cpu_buf + (offset - P.tex_cpu_base);
+		} else {
+			fprintf(stderr,
+				CTIL_NAME ": dx12p texture copy [%u, +%llu) outside staged CPU scratch [%u, +%u); refused\n",
+				(unsigned)offset, (unsigned long long)copy_bytes,
+				(unsigned)P.tex_cpu_base, (unsigned)P.tex_cpu_len);
+			P.tex_cpu_len = 0;
+			return;
+		}
 	}
 
 	/* UMA direct zero-copy path: write straight into L0 CPU-accessible texture memory,
