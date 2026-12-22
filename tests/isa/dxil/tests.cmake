@@ -26,3 +26,10 @@ add_test(NAME dxil_emit_val
         -DEXPECTED=${XSPE_GOLDEN_DIR}/dxil_emit_val.dxo
         -DACCEPT=${XSPE_ACCEPT} -P ${dxil_dir}/emitval.cmake)
 set_tests_properties(dxil_emit_val PROPERTIES LABELS golden)
+
+add_test(NAME dxil_vs_svpos_val
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/dxil_emit_val.rsp -DDXC=${XSPE_DXC}
+        -DDXILVAL=${dxil_val_target} -DDXIL_DLL=${dxil_dll_path}
+        "-DINPUT=${XSPE_CORE};${XSPE_DXIL};${dxil_dir}/vs_svpos.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dxil_vs_svpos
+        -P ${dxil_dir}/vssvposval.cmake)
