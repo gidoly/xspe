@@ -1,0 +1,7 @@
+atomic: cas=18600001 cr_ok=20000000 cr_fail=00000000 cnt=10
+dcbz: zero_ok=1 guard_lo=BBBBBBBB guard_hi=BBBBBBBB
+tb: tbu=0 mono=1
+psq: hid2=A0000000 s16=001C0010 f3=40E00000 u8=6B9A0000 rn=1
+done=B186D00E unk=0 unmap=0
+batch186: done
+[exit 0]
