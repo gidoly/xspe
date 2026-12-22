@@ -1367,31 +1367,41 @@
 (defparameter *hwopus-consumed* 0)      ; the last decode's answers
 (defparameter *hwopus-samples* 0)
 
-(defun hwopus-decode (self reset in in-size out out-size)
-  "decoder object SELF: the packet behind the 8-byte header at IN (a big-endian size and the encoder's final range)
+(defun hwopus-slot-channels (slot)
+  "channel count of active hwopus pool SLOT"
+  (declare (type (unsigned-byte 32) slot))
+  (oms-channels (aref *hwopus-ms* slot)))
+
+(defun hwopus-packet-samples-slot (slot pkt size)
+  "sample count in the Opus packet at PKT of SIZE bytes for hwopus pool SLOT"
+  (declare (type (unsigned-byte 32) slot size) (type (unsigned-byte 64) pkt))
+  (opus-samples pkt size (aref *hwopus-rate* slot)))
+
+(defun hwopus-decode-slot (slot reset in in-size out out-size)
+  "decoder pool SLOT: the packet behind the 8-byte header at IN (a big-endian size and the encoder's final range)
    into OUT, OUT-SIZE bytes; the stream first reset when RESET is not 0 -> the result, the answers in
    *HWOPUS-CONSUMED* and *HWOPUS-SAMPLES*"
-  (declare (type (unsigned-byte 32) self reset) (type (unsigned-byte 64) in in-size out out-size))
-  (let* ((slot (aref *obj-data* self)) (ms (aref *hwopus-ms* slot)) (multi (aref *hwopus-multi* slot))
+  (declare (type (unsigned-byte 32) slot reset) (type (unsigned-byte 64) in in-size out out-size))
+  (let* ((ms (aref *hwopus-ms* slot)) (multi (aref *hwopus-multi* slot))
          (dec (aref *hwopus-dec* (aref (oms-dec ms) 0))) (channels (oms-channels ms)))
-    (declare (type (unsigned-byte 32) slot multi channels))
+    (declare (type (unsigned-byte 32) multi channels))
     (setq *hwopus-consumed* 0 *hwopus-samples* 0)
-    (when (or (< in-size 8) (= in 0)) (return-from hwopus-decode rc-codec-lib-opus-invalid-packet))
+    (when (or (< in-size 8) (= in 0)) (return-from hwopus-decode-slot rc-codec-lib-opus-invalid-packet))
     (let* ((size (logior (ash (wr8 in) 24) (ash (wr8 (+ in 1)) 16) (ash (wr8 (+ in 2)) 8) (wr8 (+ in 3))))
            (rng (logior (ash (wr8 (+ in 4)) 24) (ash (wr8 (+ in 5)) 16) (ash (wr8 (+ in 6)) 8) (wr8 (+ in 7))))
            (pkt (ldb (byte +aspace-bits+ 0) (+ in 8)))
            (want 0) (n 0))
       (declare (type (unsigned-byte 32) size rng want) (type (signed-byte 32) n))
-      (when (or (= size 0) (> size (- in-size 8))) (return-from hwopus-decode rc-codec-lib-opus-invalid-packet))
+      (when (or (= size 0) (> size (- in-size 8))) (return-from hwopus-decode-slot rc-codec-lib-opus-invalid-packet))
       ;; the output must hold the packet's samples before the stream changes
       (setq want (opus-samples pkt size (aref *hwopus-rate* slot)))
       (when (or (= want 0) (> (* want channels 2) out-size))
-        (return-from hwopus-decode rc-codec-lib-opus-invalid-packet))
+        (return-from hwopus-decode-slot rc-codec-lib-opus-invalid-packet))
       (when (/= reset 0) (if (= multi 1) (opus-ms-reset ms *hwopus-dec*) (opus-reset dec)))
       (setq n (if (= multi 1)
                   (opus-ms-decode ms *hwopus-dec* pkt size (ldb (byte +aspace-bits+ 0) out) want)
                   (opus-decode dec pkt size (ldb (byte +aspace-bits+ 0) out) want)))
-      (when (< n 0) (return-from hwopus-decode rc-codec-lib-opus-invalid-packet))
+      (when (< n 0) (return-from hwopus-decode-slot rc-codec-lib-opus-invalid-packet))
       ;; the header's final range is not checked: a program can leave 0 there; a difference is said once
       (let ((got (if (= multi 1) (opus-ms-final-range ms *hwopus-dec*) (opus-final-range dec))))
         (declare (type (unsigned-byte 32) got))
@@ -1400,6 +1410,11 @@
           (ipc-say 1 "hwopus: a packet's final range is " (hex got 8) ", its header says " (hex rng 8))))
       (setq *hwopus-consumed* (+ 8 size) *hwopus-samples* n)
       rc-ok)))
+
+(defun hwopus-decode (self reset in in-size out out-size)
+  "decoder object SELF: decode one packet using HWOPUS-DECODE-SLOT"
+  (declare (type (unsigned-byte 32) self reset) (type (unsigned-byte 64) in in-size out out-size))
+  (hwopus-decode-slot (aref *obj-data* self) reset in in-size out out-size))
 
 ;; a decode command's body: the answers set from HWOPUS-DECODE, PERF (a variable or nil) 0
 (defmacro hwopus-decode-command (reset &optional perf)

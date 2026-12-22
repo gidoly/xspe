@@ -1,0 +1,35 @@
+ok: hook-find resolves all 23 hwopus symbols
+ok: work buffer size 48kHz stereo
+ok: work buffer size 48kHz stereo dsp
+ok: work buffer size invalid rate
+ok: work buffer size invalid channels 3
+ok: work buffer size invalid channels 0
+ok: multi work buffer size 5.1ch
+ok: class init 48kHz stereo
+ok: class init flag set
+ok: class init rate stored
+ok: class init channels stored
+ok: class set context
+ok: class decode short input
+ok: class decode short output
+ok: class decode silence
+ok: class decode consumed
+ok: class decode samples
+ok: class finalize clears flag
+ok: class finalize frees slot
+ok: multi class init 5.1ch
+ok: multi class init flag set
+ok: multi class init streams
+ok: multi class init stereo
+ok: multi class set context
+ok: multi class finalize clears flag
+ok: multi class finalize frees slot
+ok: timed init 48kHz stereo
+ok: timed init object word set
+ok: timed reset sets flag
+ok: timed decode after reset
+ok: timed decode clears reset flag
+ok: timed decode samples
+ok: timed finalize clears header
+ok: timed finalize frees slot
+[exit 0]

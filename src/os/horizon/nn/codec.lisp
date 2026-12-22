@@ -100,8 +100,147 @@
           (aref *cod-reset* slot) 0))
   nil)
 
+(defconstant +opus-broken-data+ 4)                      ; nn::codec::OpusResult
+(defconstant +opus-short-input+ 6)
+(defconstant +opus-short-output+ 7)
+(defconstant +opus-out-of-resource+ 8)
+(defconstant +opus-header+ 8)
+(defconstant +opus-work-page+ #x1000)
+(defconstant +opus-class-type+ 8)                       ; struct offset inside class from SDK 5
+
+(declaim (type (simple-array (unsigned-byte 64) (24)) *hwopus-nn-guest*)
+         (type (unsigned-byte 8) *hwopus-nn-said*))
+(defparameter *hwopus-nn-guest* (make-array 24 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *hwopus-nn-said* 0)
+
+(defun hwopus-nn-find (guest)
+  "hwopus pool slot for guest object GUEST, or HWOPUS-MAX-DECODERS when not open"
+  (declare (type (unsigned-byte 64) guest))
+  (if (= guest 0)
+      hwopus-max-decoders
+      (dotimes (i hwopus-max-decoders hwopus-max-decoders)
+        (when (= (aref *hwopus-nn-guest* i) guest) (return i)))))
+
+(defun hwopus-nn-word-put (word addr value)
+  (declare (type (unsigned-byte 32) word) (type (unsigned-byte 64) addr value))
+  (if (= word 4)
+      (ww32 addr (ldb (byte 32 0) value))
+      (ww64 addr value))
+  nil)
+
+(defun hwopus-nn-open (guest rate channels streams stereo-streams map-ea multi
+                       obj-off flag rate-off ch-off streams-off stereo-off time-off reset-off word)
+  "open a hwopus pool decoder for GUEST and populate its SDK struct fields -> OpusResult (UNVERIFIED)"
+  (declare (type (unsigned-byte 64) guest map-ea)
+           (type (signed-byte 32) rate channels streams stereo-streams)
+           (type (unsigned-byte 32) multi obj-off flag rate-off ch-off streams-off stereo-off time-off reset-off word))
+  (let ((old (hwopus-nn-find guest)))
+    (declare (type (unsigned-byte 32) old))
+    (when (< old hwopus-max-decoders)
+      (hwopus-free old)
+      (setf (aref *hwopus-nn-guest* old) 0)))
+  (when (or (= guest 0) (<= rate 0) (< channels 1) (> channels 255) (< streams 1) (< stereo-streams 0))
+    (return-from hwopus-nn-open +opus-out-of-resource+))
+  (let ((slot (hwopus-open rate channels streams stereo-streams map-ea multi)))
+    (declare (type (unsigned-byte 32) slot))
+    (when (= slot hwopus-max-decoders)
+      (when (< *hwopus-nn-said* 4)
+        (setq *hwopus-nn-said* (+ *hwopus-nn-said* 1))
+        (say 1 "hwopus: can't open decoder for " (udec channels) " ch at " (udec rate) " Hz -> out of resource"))
+      (return-from hwopus-nn-open +opus-out-of-resource+))
+    (setf (aref *hwopus-nn-guest* slot) guest)
+    (ww32 (+ guest rate-off) rate)
+    (ww32 (+ guest ch-off) channels)
+    (when (> streams-off 0)
+      (ww32 (+ guest streams-off) streams)
+      (ww32 (+ guest stereo-off) stereo-streams))
+    (when (> time-off 0)
+      (ww64 (+ guest time-off) 0)
+      (ww8 (+ guest reset-off) 0))
+    (if (= flag 1)
+        (ww8 (+ guest obj-off) 1)
+        (hwopus-nn-word-put word (+ guest obj-off) (+ slot 1)))
+    0))
+
+(defun hwopus-nn-open-multi (guest rate channels streams stereo-streams map-ea
+                             obj-off flag rate-off ch-off streams-off stereo-off time-off reset-off word)
+  "validate multistream channel count and mapping address before HWOPUS-NN-OPEN (UNVERIFIED)"
+  (declare (type (unsigned-byte 64) guest map-ea)
+           (type (signed-byte 32) rate channels streams stereo-streams)
+           (type (unsigned-byte 32) obj-off flag rate-off ch-off streams-off stereo-off time-off reset-off word))
+  (if (or (< channels 1) (> channels 255) (= map-ea 0))
+      +opus-out-of-resource+
+      (hwopus-nn-open guest rate channels streams stereo-streams map-ea 1
+                      obj-off flag rate-off ch-off streams-off stereo-off time-off reset-off word)))
+
+(defun hwopus-nn-close (guest obj-off flag streams-off head)
+  "close hwopus pool decoder for GUEST and clear its SDK struct header (UNVERIFIED)"
+  (declare (type (unsigned-byte 64) guest) (type (unsigned-byte 32) obj-off flag streams-off head))
+  (let ((slot (hwopus-nn-find guest)))
+    (declare (type (unsigned-byte 32) slot))
+    (when (< slot hwopus-max-decoders)
+      (hwopus-free slot)
+      (setf (aref *hwopus-nn-guest* slot) 0)
+      (if (= flag 1)
+          (ww8 (+ guest obj-off) 0)
+          (progn
+            (dotimes (i head) (ww8 (+ guest i) 0))
+            (when (> streams-off 0) (ww64 (+ guest streams-off) 0))))))
+  nil)
+
+(defun hwopus-nn-decode (guest consumed samples out out-size in in-size room time-off reset-off word)
+  "decode one Opus packet behind its 8-byte header into OUT for GUEST -> OpusResult (UNVERIFIED)"
+  (declare (type (unsigned-byte 64) guest consumed samples out out-size in in-size)
+           (type (unsigned-byte 32) room time-off reset-off word))
+  (when (or (< in-size +opus-header+) (= in 0))
+    (return-from hwopus-nn-decode +opus-short-input+))
+  (let ((pkt-size (logior (ash (wr8 in) 24) (ash (wr8 (+ in 1)) 16)
+                          (ash (wr8 (+ in 2)) 8) (wr8 (+ in 3)))))
+    (declare (type (unsigned-byte 32) pkt-size))
+    (when (> (+ pkt-size +opus-header+) in-size)
+      (return-from hwopus-nn-decode +opus-short-input+))
+    (let ((slot (hwopus-nn-find guest)))
+      (declare (type (unsigned-byte 32) slot))
+      (when (= slot hwopus-max-decoders)
+        (return-from hwopus-nn-decode +opus-broken-data+))
+      (let ((want (hwopus-packet-samples-slot slot (+ in +opus-header+) pkt-size))
+            (channels (hwopus-slot-channels slot)))
+        (declare (type (unsigned-byte 32) want channels))
+        (when (= want 0)
+          (return-from hwopus-nn-decode +opus-broken-data+))
+        (when (> (* want channels 2) out-size)
+          (return-from hwopus-nn-decode (if (= room 1) +opus-short-output+ +opus-broken-data+)))
+        (when (= out 0)
+          (return-from hwopus-nn-decode +opus-broken-data+))
+        (let ((reset 0))
+          (declare (type (unsigned-byte 32) reset))
+          (when (> reset-off 0)
+            (setq reset (if (/= (wr8 (+ guest reset-off)) 0) 1 0))
+            (ww8 (+ guest reset-off) 0))
+          (when (/= (hwopus-decode-slot slot reset in in-size out out-size) 0)
+            (return-from hwopus-nn-decode +opus-broken-data+))
+          (when (/= consumed 0)
+            (hwopus-nn-word-put word consumed *hwopus-consumed*))
+          (when (/= samples 0)
+            (ww32 samples *hwopus-samples*))
+          (when (> time-off 0)
+            (ww64 (+ guest time-off) 0))
+          0)))))
+
+(defun hwopus-nn-work-size (rate channels streams stereo-streams multi option dsp)
+  "page-aligned hwopus work buffer size, or 0 when parameters are invalid (UNVERIFIED)"
+  (declare (type (signed-byte 32) rate channels streams stereo-streams option)
+           (type (unsigned-byte 32) multi dsp))
+  (if (or (<= rate 0) (< channels 1) (> channels 255) (< streams 1) (< stereo-streams 0))
+      0
+      (progn
+        (opus-work-size rate channels streams stereo-streams multi (logand option #xFFFFFFFF) dsp)
+        (if (= *opus-size* 0)
+            0
+            (logand (+ *opus-size* (- +opus-work-page+ 1)) (lognot (- +opus-work-page+ 1)))))))
+
 (defun codec-reset ()
-  "reset all nn::codec hwacod managers, decoders, and request buffers"
+  "reset all nn::codec hwacod managers, decoders, request buffers, and native hwopus slots"
   (dotimes (i +codec-managers+)
     (let ((e (aref *cod-mgr-ev* i)))
       (declare (type (unsigned-byte 32) e))
@@ -110,7 +249,11 @@
   (dotimes (i +codec-decoders+) (cod-free-decoder i))
   (dotimes (i +codec-opus-pool+) (setf (aref *cod-opus-used* i) 0))
   (dotimes (i +codec-pcm-buffers+) (setf (aref *cod-pcm-used* i) 0))
-  (setq *cod-refused-said* 0 *cod-full-said* 0)
+  (dotimes (i hwopus-max-decoders)
+    (when (/= (aref *hwopus-nn-guest* i) 0)
+      (hwopus-free i)
+      (setf (aref *hwopus-nn-guest* i) 0)))
+  (setq *cod-refused-said* 0 *cod-full-said* 0 *hwopus-nn-said* 0)
   nil)
 
 (defun cod-mgr-find (guest)
@@ -348,16 +491,19 @@
     (declare (type (unsigned-byte 32) slot))
     (if (< slot +codec-decoders+)
         (cod-free-decoder slot)
-        (hook-original cpu))))
+        (hwopus-nn-close decoder 0 0 0 #x20))))
 
 (defhook codec-decoder-reset "_ZN2nn5codec24ResetHardwareOpusDecoderEPNS0_23HardwareOpusDecoderTypeE"
   :family codec :ret :void :args ((decoder :addr))
   :a32 1
   (let ((slot (cod-decoder-find decoder)))
     (declare (type (unsigned-byte 32) slot))
-    (if (< slot +codec-decoders+)
-        (progn (cod-drop-requests slot) (setf (aref *cod-reset* slot) 1))
-        (hook-original cpu))))
+    (cond ((< slot +codec-decoders+)
+           (cod-drop-requests slot)
+           (setf (aref *cod-reset* slot) 1))
+          ((< (hwopus-nn-find decoder) hwopus-max-decoders)
+           (ww8 (+ decoder #x28) 1))
+          (t (hook-original cpu)))))
 
 (defhook codec-decoder-enqueue "_ZN2nn5codec36EnqueueOpusDataToHardwareOpusDecoderEPNS0_23HardwareOpusDecoderTypeEPmPKvm"
   :family codec :ret :u32 :args ((decoder :addr) (consumed :addr) (data :addr) (size :u64))
@@ -382,3 +528,214 @@
   (let ((slot (cod-decoder-find decoder)))
     (declare (type (unsigned-byte 32) slot))
     (if (< slot +codec-decoders+) (aref *cod-completed* slot) 0)))
+
+;;; ---- nn::codec hwopus (SDK 0 to 22, ScarletNX codec.hook) -----------------------------------------------
+;;; UNVERIFIED: live hardware paths; backed by os.horizon.service's hwopus pool and src/lib/opus.
+
+(defhook hwopus-class-init "_ZN2nn5codec19HardwareOpusDecoder10InitializeEiiPvm"
+  :family codec :ret :u32 :key :sdk :lo #x000000 :hi #x020000
+  :args ((self :addr) (rate :i32) (channels :i32) (work :addr) (size :u64))
+  (declare (ignorable work size))
+  (hwopus-nn-open self rate channels 1 (- channels 1) 0 0 8 1 #xC #x10 0 0 0 0 8))
+
+(defhook hwopus-class-init "_ZN2nn5codec19HardwareOpusDecoder10InitializeEiiPvm"
+  :family codec :ret :u32 :key :sdk :lo #x030000 :hi #x050000
+  :args ((self :addr) (rate :i32) (channels :i32) (work :addr) (size :u64)))
+
+(defhook hwopus-class-set-context "_ZN2nn5codec19HardwareOpusDecoder10SetContextEPKvm"
+  :family codec :ret :u32 :key :sdk :lo #x000000 :hi #x020000
+  :args ((self :addr) (context :addr) (size :u64))
+  (declare (ignorable self context size))
+  0)
+
+(defhook hwopus-class-set-context "_ZN2nn5codec19HardwareOpusDecoder10SetContextEPKvm"
+  :family codec :ret :u32 :key :sdk :lo #x030000 :hi #x050000
+  :args ((self :addr) (context :addr) (size :u64)))
+
+(defhook hwopus-class-finalize "_ZN2nn5codec19HardwareOpusDecoder8FinalizeEv"
+  :family codec :ret :void :key :sdk :lo #x000000 :hi #x020000
+  :args ((self :addr))
+  (hwopus-nn-close self 8 1 0 0))
+
+(defhook hwopus-class-finalize "_ZN2nn5codec19HardwareOpusDecoder8FinalizeEv"
+  :family codec :ret :void :key :sdk :lo #x030000 :hi #x050000
+  :args ((self :addr)))
+
+(defhook hwopus-type-class-finalize "_ZN2nn5codec19HardwareOpusDecoder8FinalizeEv"
+  :family codec :ret :void :key :sdk :lo #x050000 :hi #x0F0000 :a32 1
+  :args ((self :addr))
+  (hwopus-nn-close (+ self +opus-class-type+) 0 0 0 #x20))
+
+(defhook hwopus-class-work-size "_ZNK2nn5codec19HardwareOpusDecoder17GetWorkBufferSizeEii"
+  :family codec :ret :u64 :key :sdk :lo #x000000 :hi #x020000
+  :args ((self :addr) (rate :i32) (channels :i32))
+  (declare (ignorable self))
+  (hwopus-nn-work-size rate channels 1 0 0 0 0))
+
+(defhook hwopus-class-work-size "_ZNK2nn5codec19HardwareOpusDecoder17GetWorkBufferSizeEii"
+  :family codec :ret :u64 :key :sdk :lo #x030000 :hi #x050000
+  :args ((self :addr) (rate :i32) (channels :i32)))
+
+(defhook hwopus-class-work-size "_ZNK2nn5codec19HardwareOpusDecoder17GetWorkBufferSizeEii"
+  :family codec :ret :u64 :key :sdk :lo #x050000 :hi #x060000
+  :args ((self :addr) (rate :i32) (channels :i32)))
+
+(defhook hwopus-class-decode-first "_ZN2nn5codec19HardwareOpusDecoder17DecodeInterleavedEPmPiPsmPKvm"
+  :family codec :ret :u32 :key :sdk :lo #x000000 :hi #x010000
+  :args ((self :addr) (consumed :addr) (samples :addr) (out :addr) (out-size :u64) (in :addr) (in-size :u64))
+  (hwopus-nn-decode self consumed samples out out-size in in-size 0 0 0 8))
+
+(defhook hwopus-class-decode "_ZN2nn5codec19HardwareOpusDecoder17DecodeInterleavedEPmPiPsmPKvm"
+  :family codec :ret :u32 :key :sdk :lo #x010000 :hi #x020000
+  :args ((self :addr) (consumed :addr) (samples :addr) (out :addr) (out-size :u64) (in :addr) (in-size :u64))
+  (hwopus-nn-decode self consumed samples out out-size in in-size 1 0 0 8))
+
+(defhook hwopus-class-decode "_ZN2nn5codec19HardwareOpusDecoder17DecodeInterleavedEPmPiPsmPKvm"
+  :family codec :ret :u32 :key :sdk :lo #x030000 :hi #x050000
+  :args ((self :addr) (consumed :addr) (samples :addr) (out :addr) (out-size :u64) (in :addr) (in-size :u64)))
+
+(defhook hwopus-class-multi-init "_ZN2nn5codec30HardwareOpusMultiStreamDecoder10InitializeEiiiiPKhPvm"
+  :family codec :ret :u32 :key :sdk :lo #x030000 :hi #x050000
+  :args ((self :addr) (rate :i32) (channels :i32) (streams :i32) (stereo-streams :i32) (mapping :addr)
+         (work :addr) (size :u64))
+  (declare (ignorable work size))
+  (hwopus-nn-open-multi self rate channels streams stereo-streams mapping 8 1 #xC #x10 #x14 #x18 0 0 8))
+
+(defhook hwopus-class-set-context "_ZN2nn5codec30HardwareOpusMultiStreamDecoder10SetContextEPKvm"
+  :family codec :ret :u32 :key :sdk :lo #x030000 :hi #x050000
+  :args ((self :addr) (context :addr) (size :u64)))
+
+(defhook hwopus-class-multi-decode "_ZN2nn5codec30HardwareOpusMultiStreamDecoder17DecodeInterleavedEPmPiPsmPKvm"
+  :family codec :ret :u32 :key :sdk :lo #x030000 :hi #x050000
+  :args ((self :addr) (consumed :addr) (samples :addr) (out :addr) (out-size :u64) (in :addr) (in-size :u64))
+  (hwopus-nn-decode self consumed samples out out-size in in-size 1 0 0 8))
+
+(defhook hwopus-class-multi-finalize "_ZN2nn5codec30HardwareOpusMultiStreamDecoder8FinalizeEv"
+  :family codec :ret :void :key :sdk :lo #x030000 :hi #x050000
+  :args ((self :addr))
+  (hwopus-nn-close self 8 1 #x14 0))
+
+(defhook hwopus-type-class-multi-finalize "_ZN2nn5codec30HardwareOpusMultiStreamDecoder8FinalizeEv"
+  :family codec :ret :void :key :sdk :lo #x050000 :hi #x0F0000 :a32 1
+  :args ((self :addr))
+  (hwopus-nn-close (+ self +opus-class-type+) 0 0 #x20 #x20))
+
+(defhook hwopus-class-multi-work-size "_ZNK2nn5codec30HardwareOpusMultiStreamDecoder17GetWorkBufferSizeEiiii"
+  :family codec :ret :u64 :key :sdk :lo #x030000 :hi #x0C0000 :a32 1
+  :args ((self :addr) (rate :i32) (channels :i32) (streams :i32) (stereo-streams :i32))
+  (declare (ignorable self))
+  (hwopus-nn-work-size rate channels streams stereo-streams 1 0 0))
+
+(defhook hwopus-class-multi-work-size-option "_ZNK2nn5codec30HardwareOpusMultiStreamDecoder17GetWorkBufferSizeEiiii"
+  :family codec :ret :u64 :key :sdk :lo #x0C0000 :hi #x0F0000
+  :args ((self :addr) (rate :i32) (channels :i32) (streams :i32) (stereo-streams :i32))
+  (hwopus-nn-work-size rate channels streams stereo-streams 1 (wr32 (+ self #x40)) 0))
+
+(defhook hwopus-init "_ZN2nn5codec29InitializeHardwareOpusDecoderEPNS0_23HardwareOpusDecoderTypeEiiPvmi"
+  :family codec :ret :u32 :key :sdk :lo #x050000 :hi #x060000
+  :args ((decoder :addr) (rate :i32) (channels :i32) (work :addr) (size :u64) (option :i32))
+  (declare (ignorable work size option))
+  (hwopus-nn-open decoder rate channels 1 (- channels 1) 0 0 0 0 #x18 #x1C 0 0 0 0 8))
+
+(defhook hwopus-init-timed "_ZN2nn5codec29InitializeHardwareOpusDecoderEPNS0_23HardwareOpusDecoderTypeEiiPvmi"
+  :family codec :ret :u32 :key :sdk :lo #x060000 :hi #x170000
+  :args ((decoder :addr) (rate :i32) (channels :i32) (work :addr) (size :u64) (option :i32))
+  (declare (ignorable work size option))
+  (hwopus-nn-open decoder rate channels 1 (- channels 1) 0 0 0 0 #x18 #x1C 0 0 #x20 #x28 8))
+
+(defhook hwopus-init-timed32 "_ZN2nn5codec29InitializeHardwareOpusDecoderEPNS0_23HardwareOpusDecoderTypeEiiPvji"
+  :family codec :ret :u32 :key :sdk :lo #x060000 :hi #x0B0000 :a32 1
+  :args ((decoder :addr) (rate :i32) (channels :i32) (work :addr) (size :u64) (option :i32))
+  (declare (ignorable work size option))
+  (hwopus-nn-open decoder rate channels 1 (- channels 1) 0 0 0 0 #xC #x10 0 0 #x18 #x20 4))
+
+(defhook hwopus-decode "_ZN2nn5codec33DecodeOpusInterleavedWithHardwareEPNS0_23HardwareOpusDecoderTypeEPmPiPsmPKvm"
+  :family codec :ret :u32 :key :sdk :lo #x050000 :hi #x060000
+  :args ((decoder :addr) (consumed :addr) (samples :addr) (out :addr) (out-size :u64) (in :addr) (in-size :u64))
+  (hwopus-nn-decode decoder consumed samples out out-size in in-size 1 0 0 8))
+
+(defhook hwopus-decode-timed "_ZN2nn5codec33DecodeOpusInterleavedWithHardwareEPNS0_23HardwareOpusDecoderTypeEPmPiPsmPKvm"
+  :family codec :ret :u32 :key :sdk :lo #x060000 :hi #x170000
+  :args ((decoder :addr) (consumed :addr) (samples :addr) (out :addr) (out-size :u64) (in :addr) (in-size :u64))
+  (hwopus-nn-decode decoder consumed samples out out-size in in-size 1 #x20 #x28 8))
+
+(defhook hwopus-decode-timed32 "_ZN2nn5codec33DecodeOpusInterleavedWithHardwareEPNS0_23HardwareOpusDecoderTypeEPjPiPsjPKvj"
+  :family codec :ret :u32 :key :sdk :lo #x060000 :hi #x0B0000 :a32 1
+  :args ((decoder :addr) (consumed :addr) (samples :addr) (out :addr) (out-size :u64) (in :addr) (in-size :u64))
+  (hwopus-nn-decode decoder consumed samples out out-size in in-size 1 #x18 #x20 4))
+
+(defhook hwopus-multi-init "_ZN2nn5codec40InitializeHardwareOpusMultiStreamDecoderEPNS0_34HardwareOpusMultiStreamDecoderTypeEiiiiPKhPvmi"
+  :family codec :ret :u32 :key :sdk :lo #x050000 :hi #x060000
+  :args ((decoder :addr) (rate :i32) (channels :i32) (streams :i32) (stereo-streams :i32) (mapping :addr)
+         (work :addr) (size :u64))
+  (declare (ignorable work size))
+  (hwopus-nn-open-multi decoder rate channels streams stereo-streams mapping 0 0 #x18 #x1C #x20 #x24 0 0 8))
+
+(defhook hwopus-multi-init-timed "_ZN2nn5codec40InitializeHardwareOpusMultiStreamDecoderEPNS0_34HardwareOpusMultiStreamDecoderTypeEiiiiPKhPvmi"
+  :family codec :ret :u32 :key :sdk :lo #x060000 :hi #x170000
+  :args ((decoder :addr) (rate :i32) (channels :i32) (streams :i32) (stereo-streams :i32) (mapping :addr)
+         (work :addr) (size :u64))
+  (declare (ignorable work size))
+  (hwopus-nn-open-multi decoder rate channels streams stereo-streams mapping 0 0 #x18 #x1C #x20 #x24 #x28 #x30 8))
+
+(defhook hwopus-multi-init-timed32 "_ZN2nn5codec40InitializeHardwareOpusMultiStreamDecoderEPNS0_34HardwareOpusMultiStreamDecoderTypeEiiiiPKhPvji"
+  :family codec :ret :u32 :key :sdk :lo #x060000 :hi #x0B0000 :a32 1
+  :args ((decoder :addr) (rate :i32) (channels :i32) (streams :i32) (stereo-streams :i32) (mapping :addr)
+         (work :addr) (size :u64))
+  (declare (ignorable work size))
+  (hwopus-nn-open-multi decoder rate channels streams stereo-streams mapping 0 0 #xC #x10 #x14 #x18 #x20 #x28 4))
+
+(defhook hwopus-multi-decode "_ZN2nn5codec44DecodeOpusMultiStreamInterleavedWithHardwareEPNS0_34HardwareOpusMultiStreamDecoderTypeEPmPiPsmPKvm"
+  :family codec :ret :u32 :key :sdk :lo #x050000 :hi #x060000
+  :args ((decoder :addr) (consumed :addr) (samples :addr) (out :addr) (out-size :u64) (in :addr) (in-size :u64))
+  (hwopus-nn-decode decoder consumed samples out out-size in in-size 1 0 0 8))
+
+(defhook hwopus-multi-decode-timed "_ZN2nn5codec44DecodeOpusMultiStreamInterleavedWithHardwareEPNS0_34HardwareOpusMultiStreamDecoderTypeEPmPiPsmPKvm"
+  :family codec :ret :u32 :key :sdk :lo #x060000 :hi #x170000
+  :args ((decoder :addr) (consumed :addr) (samples :addr) (out :addr) (out-size :u64) (in :addr) (in-size :u64))
+  (hwopus-nn-decode decoder consumed samples out out-size in in-size 1 #x28 #x30 8))
+
+(defhook hwopus-multi-decode-timed32 "_ZN2nn5codec44DecodeOpusMultiStreamInterleavedWithHardwareEPNS0_34HardwareOpusMultiStreamDecoderTypeEPjPiPsjPKvj"
+  :family codec :ret :u32 :key :sdk :lo #x060000 :hi #x0B0000 :a32 1
+  :args ((decoder :addr) (consumed :addr) (samples :addr) (out :addr) (out-size :u64) (in :addr) (in-size :u64))
+  (hwopus-nn-decode decoder consumed samples out out-size in in-size 1 #x20 #x28 4))
+
+(defhook hwopus-multi-finalize "_ZN2nn5codec38FinalizeHardwareOpusMultiStreamDecoderEPNS0_34HardwareOpusMultiStreamDecoderTypeE"
+  :family codec :ret :void :key :sdk :lo #x050000 :hi #x170000 :a32 1
+  :args ((decoder :addr))
+  (hwopus-nn-close decoder 0 0 #x20 #x20))
+
+(defhook hwopus-work-size "_ZN2nn5codec36GetHardwareOpusDecoderWorkBufferSizeEii"
+  :family codec :ret :u64 :key :sdk :lo #x050000 :hi #x0C0000 :a32 1
+  :args ((rate :i32) (channels :i32))
+  (hwopus-nn-work-size rate channels 1 0 0 0 0))
+
+(defhook hwopus-work-size-option "_ZN2nn5codec36GetHardwareOpusDecoderWorkBufferSizeEiii"
+  :family codec :ret :u64 :key :sdk :lo #x0C0000 :hi #x100000
+  :args ((rate :i32) (channels :i32) (option :i32))
+  (hwopus-nn-work-size rate channels 1 0 0 option 0))
+
+(defhook hwopus-work-size-dsp "_ZN2nn5codec36GetHardwareOpusDecoderWorkBufferSizeEiii"
+  :family codec :ret :u64 :key :sdk :lo #x100000 :hi #x170000
+  :args ((rate :i32) (channels :i32) (option :i32))
+  (hwopus-nn-work-size rate channels 1 0 0 option 1))
+
+(defhook hwopus-multi-work-size "_ZN2nn5codec47GetHardwareOpusMultiStreamDecoderWorkBufferSizeEiiii"
+  :family codec :ret :u64 :key :sdk :lo #x050000 :hi #x100000 :a32 1
+  :args ((rate :i32) (channels :i32) (streams :i32) (stereo-streams :i32))
+  (hwopus-nn-work-size rate channels streams stereo-streams 1 0 0))
+
+(defhook hwopus-multi-work-size-dsp "_ZN2nn5codec47GetHardwareOpusMultiStreamDecoderWorkBufferSizeEiiii"
+  :family codec :ret :u64 :key :sdk :lo #x100000 :hi #x170000
+  :args ((rate :i32) (channels :i32) (streams :i32) (stereo-streams :i32))
+  (hwopus-nn-work-size rate channels streams stereo-streams 1 0 1))
+
+(defhook hwopus-multi-work-size-option "_ZN2nn5codec47GetHardwareOpusMultiStreamDecoderWorkBufferSizeEiiiii"
+  :family codec :ret :u64 :key :sdk :lo #x0C0000 :hi #x100000
+  :args ((rate :i32) (channels :i32) (streams :i32) (stereo-streams :i32) (option :i32))
+  (hwopus-nn-work-size rate channels streams stereo-streams 1 option 0))
+
+(defhook hwopus-multi-work-size-option-dsp "_ZN2nn5codec47GetHardwareOpusMultiStreamDecoderWorkBufferSizeEiiiii"
+  :family codec :ret :u64 :key :sdk :lo #x100000 :hi #x170000
+  :args ((rate :i32) (channels :i32) (streams :i32) (stereo-streams :i32) (option :i32))
+  (hwopus-nn-work-size rate channels streams stereo-streams 1 option 1))

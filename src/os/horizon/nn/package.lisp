@@ -14,7 +14,10 @@
     #:audren-started #:audren-stopped #:*ar-made* #:*ar-open* #:*ar-state* #:*ar-manual*
     #:*ar-rate* #:*ar-samples* #:*ar-mix-buffers* #:*ar-limit* #:*ar-drop* #:*ar-ev*
     #:rc-audio-invalid-revision #:rc-audio-operation-failed #:rc-audio-invalid-update-info
-    #:rc-audio-not-supported #:rc-audio-invalid-handle)
+    #:rc-audio-not-supported #:rc-audio-invalid-handle
+    #:hwopus-max-decoders #:hwopus-open #:hwopus-free #:hwopus-decode-slot
+    #:hwopus-slot-channels #:hwopus-packet-samples-slot
+    #:opus-work-size #:*opus-size* #:*hwopus-consumed* #:*hwopus-samples*)
   (:export
     ;; the forms (hook.lisp)
     #:defhook-family #:defhook-struct #:defhook #:field #:struct-size
