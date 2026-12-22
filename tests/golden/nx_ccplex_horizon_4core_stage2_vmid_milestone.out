@@ -1,0 +1,21 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010200
+nx ccplex: core 1 starts at EL3 at 007C010200
+nx soc: CCPLEX core 2 out of reset at 007C010400
+nx ccplex: core 2 starts at EL3 at 007C010400
+nx soc: CCPLEX core 3 out of reset at 007C010600
+nx ccplex: core 3 starts at EL3 at 007C010600
+ok all 4 cores completed EL2/EL1/EL0 execution
+ok 4-core Stage-2 VMID 1..4 isolation on identical VA/IPA (guest IPA stays 0)
+ok 4-core Stage-2 isolation preserved after barrier & SGI broadcast
+ok Core 0 CNTVOFF_EL2 readback
+ok Core 0 CNTVCT_EL0 subtracts CNTVOFF_EL2 (bracketed by CNTPCT_EL0)
+ok Core 0 CNTHP timer fires GICv2 PPI 26 (cnt=1, intid=26, ISTATUS=1)
+ok 4-core shared LDAXR/STLXR atomic counter == 4
+ok 4-core EL0 CRC32CX checksums match Castagnoli CRC-32C
+ok GICv2 SGI #1 broadcast (TargetListFilter=1) received by Cores 1..3 only
+ok zero unexpected EL2 and EL1 faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_4core_stage2_vmid_milestone: all passed
+[exit 0]
