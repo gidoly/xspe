@@ -2528,7 +2528,12 @@
                   ((< o #x1000) (ti2c-read *i2c4* (logand o #xFF)))
                   ((< o #x1100) (ti2c-read *i2c5* (logand o #xFF)))
                   (t (ti2c-read *i2c6* (logand o #xFF))))))
-    (when (< o #x400) (soc-pd-alert))
+    (cond ((< o #x400)  (soc-pd-alert) (soc-line 14 38 (dev-irq *i2c1*)))
+          ((< o #x500)  (soc-line 15 84 (dev-irq *i2c2*)))
+          ((< o #x700)  (soc-line 16 92 (dev-irq *i2c3*)))
+          ((< o #x1000) (soc-line 17 120 (dev-irq *i2c4*)))
+          ((< o #x1100) (soc-line 18 53 (dev-irq *i2c5*)))
+          (t            (soc-line 19 63 (dev-irq *i2c6*))))
     v))
 
 (defun soc-i2c-write (w v mask)

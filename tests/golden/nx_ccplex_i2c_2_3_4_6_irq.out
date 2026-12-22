@@ -1,0 +1,17 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker
+ok IRQ count (I2C2 + I2C3 + I2C4 + I2C6)
+ok IRQ 0 was I2C2 SPI 84 (INTID 116)
+ok IRQ 1 was I2C3 SPI 92 (INTID 124)
+ok IRQ 2 was I2C4 SPI 120 (INTID 152)
+ok IRQ 3 was I2C6 SPI 63 (INTID 95)
+ok I2C2 RX_FIFO read TMP451 local 30C / remote 40C
+ok soc-i2c-read cleared GICD_ISPENDR3 bit 20 (I2C2) before EOIR
+ok I2C3 NOACK INT_STATUS bit 3 set
+ok I2C4 NOACK INT_STATUS bit 3 set
+ok I2C6 NOACK INT_STATUS bit 3 set
+ok I2C2/3/4/6 IRQ lines cleared
+ok GICD_ISPENDR2/3/4 bits for I2C2/3/4/6 cleared
+ok unmapped MMIO count
+nx_ccplex_i2c_2_3_4_6_irq: all passed
