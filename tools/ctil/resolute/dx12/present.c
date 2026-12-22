@@ -14,6 +14,9 @@
 
 #include "dx12_priv.h"
 #include "../common/setting.h" /* --dump-frames, --shade-debug: the platform's store */
+#if defined(__has_include) && __has_include("unix.h")
+#include "unix.h"
+#endif
 
 #ifdef CTIL_HOSTISA_TABLE
 #include CTIL_HOSTISA_TABLE
@@ -2419,6 +2422,47 @@ void CTIL_N(host_dx12p_put_bytes)(uint32_t offset, const void *src, uint32_t byt
 {
 	if (P.upload_ptr && src && (uint64_t)offset + bytes <= P.upload_size)
 		memcpy(P.upload_ptr + offset, src, bytes);
+}
+
+void CTIL_N(host_dx12p_put_wmem)(uint32_t offset, uint64_t ea, uint32_t bytes)
+{
+#ifdef CTIL_WMEM_SPAN_OK
+	uint8_t *dst;
+	uint8_t *src;
+	uint32_t done = 0;
+	if (!P.upload_ptr || bytes == 0 || (uint64_t)offset + bytes > P.upload_size)
+		return;
+	dst = P.upload_ptr + offset;
+	src = CTIL_N(wmem_span)(ea, bytes);
+	if (CTIL_WMEM_SPAN_OK(src)) {
+		memcpy(dst, src, bytes);
+		return;
+	}
+	while (done < bytes) {
+		uint32_t n = 4096u - (uint32_t)((ea + done) & 4095u);
+		if (n > bytes - done)
+			n = bytes - done;
+		src = CTIL_N(wmem_span)(ea + done, n);
+		if (CTIL_WMEM_SPAN_OK(src)) {
+			memcpy(dst + done, src, n);
+		} else {
+			uint32_t i;
+			for (i = 0; i < n; i++)
+				dst[done + i] = CTIL_N(host_wmem_read8)(ea + done + i);
+		}
+		done += n;
+	}
+#else
+	(void)offset;
+	(void)ea;
+	(void)bytes;
+#endif
+}
+
+void CTIL_N(host_dx12p_zero)(uint32_t offset, uint32_t bytes)
+{
+	if (P.upload_ptr && bytes && (uint64_t)offset + bytes <= P.upload_size)
+		memset(P.upload_ptr + offset, 0, bytes);
 }
 
 void CTIL_N(host_dx12p_put_constants)(uint32_t offset, const uint32_t *words, uint32_t bytes)

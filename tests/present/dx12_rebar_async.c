@@ -151,6 +151,10 @@ static int run_cycle(const char *label, uint32_t mode)
 		CTIL_N(host_dx12p_image_free)(tex);
 	}
 
+	/* Bulk upload zero helper must clear target upload range without error. */
+	CTIL_N(host_dx12p_zero)(0u, 1024u);
+	CTIL_N(host_dx12p_put_wmem)(0u, 0u, 0u);
+
 	CTIL_N(host_dx12p_image_free)(img_def);
 	CTIL_N(host_dx12p_image_free)(img_g);
 	CTIL_N(host_dx12p_image_free)(img_r);

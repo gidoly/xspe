@@ -90,6 +90,7 @@
     #:present-align #:present-skip #:present-mix #:present-copy-gfx #:present-register-shader #:present-retire-shader
     #:present-destroy-retired #:present-drain-retired #:present-upload-slice #:present-reserve-upload #:present-bind-cbv
     #:present-upload #:present-put8 #:present-put16 #:present-put32
+    #:present-put-wmem #:present-zero #:present-paged-put-wmem
     #:present-upload-gpu-va #:present-shader-stage-arena
     #:present-pixel #:present-debug-errors
     ;; built-in DXIL shaders (dx12shader.lisp)
@@ -156,7 +157,7 @@
     #:host-dx12p-texture-slots #:host-dx12p-bind-cbv-table #:host-dx12p-bind-textures #:host-dx12p-shader-make #:host-dx12p-shader-free
     #:host-dx12p-upload-buffer #:host-dx12p-upload-gpu-va #:host-dx12p-upload-size
     #:host-dx12p-in-flight
-    #:host-dx12p-put8 #:host-dx12p-put16 #:host-dx12p-put32 #:host-dx12p-get
+    #:host-dx12p-put8 #:host-dx12p-put16 #:host-dx12p-put32 #:host-dx12p-put-wmem #:host-dx12p-zero #:host-dx12p-get
     #:host-dx12p-frame-begin #:host-dx12p-frame-end
     #:host-dx12p-wait #:host-dx12p-flush #:host-dx12p-read-image-rect
     #:host-dx12p-pixel #:host-dx12p-dump

@@ -579,6 +579,8 @@ void CTIL_N(host_dx12p_put16)(uint32_t offset, uint32_t value);
 void CTIL_N(host_dx12p_put32)(uint32_t offset, uint32_t value);
 uint32_t CTIL_N(host_dx12p_get)(uint32_t offset, uint32_t bytes);
 void CTIL_N(host_dx12p_put_bytes)(uint32_t offset, const void *src, uint32_t bytes);
+void CTIL_N(host_dx12p_put_wmem)(uint32_t offset, uint64_t ea, uint32_t bytes);
+void CTIL_N(host_dx12p_zero)(uint32_t offset, uint32_t bytes);
 void CTIL_N(host_dx12p_put_constants)(uint32_t offset, const uint32_t *words, uint32_t bytes);
 uint64_t CTIL_N(host_dx12p_frame_begin)(void);
 void CTIL_N(host_dx12p_pass_barrier)(void);

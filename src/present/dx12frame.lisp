@@ -1381,6 +1381,38 @@
 (defun present-put8 (off v) (declare (type u32 off v)) (host-dx12p-put8 off v))
 (defun present-put16 (off v) (declare (type u32 off v)) (host-dx12p-put16 off v))
 (defun present-put32 (off v) (declare (type u32 off v)) (host-dx12p-put32 off v))
+(defun present-put-wmem (off ea bytes) (declare (type u32 off bytes) (type u64 ea)) (host-dx12p-put-wmem off ea bytes))
+(defun present-zero (off bytes) (declare (type u32 off bytes)) (host-dx12p-zero off bytes))
+
+(defmacro present-paged-put-wmem (at gva bytes translate-fn unmapped-fn addr-bits)
+  "Copy BYTES from wide guest virtual address GVA to upload offset AT via coalesced HOST-DX12P-PUT-WMEM runs,
+   zeroing unmapped 4 KiB pages with HOST-DX12P-ZERO."
+  `(let ((done 0) (run-at 0) (run-a 0) (run-n 0))
+     (declare (type u32 done run-at run-n) (type u64 run-a))
+     (loop while (< done ,bytes)
+           do (let* ((va (+ ,gva done))
+                     (n (min (- ,bytes done) (- 4096 (logand va 4095))))
+                     (cpu (,translate-fn va)))
+                (declare (type u64 va cpu) (type u32 n))
+                (if (= cpu 0)
+                    (progn
+                      (when (> run-n 0)
+                        (host-dx12p-put-wmem run-at run-a run-n)
+                        (setq run-n 0))
+                      (,unmapped-fn va)
+                      (host-dx12p-zero (+ ,at done) n))
+                    (let ((a (ldb (byte ,addr-bits 0) cpu)))
+                      (declare (type u64 a))
+                      (if (and (> run-n 0) (= a (+ run-a run-n)))
+                          (setq run-n (+ run-n n))
+                          (progn
+                            (when (> run-n 0)
+                              (host-dx12p-put-wmem run-at run-a run-n))
+                            (setq run-at (+ ,at done) run-a a run-n n)))))
+                (setq done (+ done n))))
+     (when (> run-n 0)
+       (host-dx12p-put-wmem run-at run-a run-n))
+     1))
 (defun present-upload-gpu-va (off) (declare (type u32 off)) (host-dx12p-upload-gpu-va off))
 (defun present-shader-stage-arena () (pr-shader-arena *present*))
 
