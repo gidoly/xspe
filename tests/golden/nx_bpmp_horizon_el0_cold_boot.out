@@ -1,0 +1,12 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok BPMP handoff magic, RES_SEMA, and completion marker matched
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok SE keyslot 0 sticky lock (#x7C) persisted
+ok SVC/SMC counts, ECs, and nested SMC reply matched
+ok DC VBlank SPI 73 (INTID 105) acked and cleared
+ok TPIDRRO_EL0 preserved in EL0 and EL0 done marker set
+ok zero unexpected faults and gic-irq == 0
+ok no unmapped SoC accesses
+nx_bpmp_horizon_el0_cold_boot: all passed
+[exit 0]
