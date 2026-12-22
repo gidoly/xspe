@@ -373,7 +373,7 @@
   (spi-attach (tspi-bus *spi4*) 0 +lsm6ds3h+)
   (tuart-reset *uarta*) (tuart-reset *uartb*) (tuart-reset *uartc*) (tuart-reset *uartd*) (tuart-reset *uarte*)
   (tapb-reset *apbdma*)
-  (setq *soc-dma-lines* 0 *soc-host1x-irq* 0 *soc-mc-line* 0 *soc-emc-line* 0)
+  (setq *soc-dma-lines* 0 *soc-host1x-irq* 0 *soc-usb1-irq* 0 *soc-mc-line* 0 *soc-emc-line* 0)
   (serial-console-clear *cona*) (serial-console-clear *conb*) (serial-console-clear *conc*)
   (serial-console-clear *cone*)
   (bt-attach *bt* +bcm4356a3+)
@@ -509,6 +509,9 @@
 ;; T210 HOST1X_SYNCPT_CPU0 IRQ: SPI 65 (GIC IRQ 32 + 65 = 97, UNVERIFIED live boot)
 (declaim (type u8 *soc-host1x-irq*))
 (defparameter *soc-host1x-irq* 0)
+
+(declaim (type u8 *soc-usb1-irq*))
+(defparameter *soc-usb1-irq* 0)
 
 (defmacro soc-line (bit spi level)
   `(let ((l (if (/= 0 ,level) 1 0)))
@@ -712,6 +715,15 @@
       (gic-spi *gic* (+ 32 65) l)))
   nil)
 
+(defun usb1-sync-irq ()
+  "reflect USB1/USBD (logand USBSTS USBINTR) into LIC bank 0 bit 20 / GIC SPI 20 (INTID 52, UNVERIFIED live boot)"
+  (let ((l (if (/= (logand (dev-reg *usb1* #x144) (dev-reg *usb1* #x148)) 0) 1 0)))
+    (unless (= l *soc-usb1-irq*)
+      (setq *soc-usb1-irq* l)
+      (lic-set-irq 20 l)
+      (gic-spi *gic* (+ 32 20) l)))
+  nil)
+
 (defun host1x-cdma-kick ()
   "drain Host1x channel 0 CDMA pushbuffer words from DRAM between DMAGET and DMAPUT (UNVERIFIED live boot)"
   (let ((ctrl (dev-reg *host1x* +host1x-ch0-dmactrl+)))
@@ -760,6 +772,7 @@
   (soc-line 26 46 (dev-irq *uartc*))
   (soc-line 27 90 (dev-irq *uartd*))
   (host1x-sync-irq)
+  (usb1-sync-irq)
   (soc-dma-lines)
   (soc-sync-tmr-irqs)
   (soctherm-sync-irq)
@@ -1850,7 +1863,8 @@
              (setq *usb1-rcm-entered* 1)
              (say 1 "nx usb1: RCM mode entered (USBCMD.RUN=1 during iROM coldboot, strap="
                   (hex *soc-strap-opt-a* 8) ")"))))
-        ((= off #x144) (dev-w1c *usb1* #x144 v mask))
+        ((= off #x144) (dev-w1c *usb1* #x144 v mask) (usb1-sync-irq))
+        ((= off #x148) (dev-store *usb1* #x148 v mask) (usb1-sync-irq))
         ((= off #x174)
          (let* ((old (dev-reg *usb1* #x174))
                 (rw-new (logand (dev-merge old v mask) #xFFFFFED5))

@@ -1,0 +1,24 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL1 init marker
+ok GPIO2 PK4 alert IRQ count
+ok GPIO_IN_K PK4 low at alert IRQ
+ok GPIO_INT_STA_K PK4 bit set
+ok BM92T36 FW_TYPE
+ok BM92T36 MAN_ID
+ok BM92T36 DEV_ID
+ok BM92T36 initial ALERT_STATUS
+ok PK4 high after ALERT_STATUS clear
+ok PK4 low after SYS_RESET
+ok BM92T36 ALERT_STATUS after SYS_RESET
+ok USB1 USB_SUSP_CTRL bit7=0 when bit11=1
+ok USB1 USB_SUSP_CTRL bit7=1 when bit11=0
+ok USB1 USBCMD RST self-cleared
+ok USB1 ENDPTPRIME/FLUSH/STAT
+ok USB1 PORTSC1 W1C preserved RW bit
+ok USB1 SPI 20 IRQ count
+ok USB1 last INTID
+ok USB1 USBSTS W1C cleared
+ok total IRQ count
+ok completion marker
+nx_ccplex_usb1_pd_alert_irq: all passed
