@@ -177,7 +177,9 @@
    the table is full (the object is let go then)"
   (declare (type u32 o))
   (let ((h (handle-new o)))
-    (when (and (= h 0) (= (aref *obj-refs* o) 0)) (setf (okind o) +o-free+))
+    (when (and (= h 0) (= (aref *obj-refs* o) 0))
+      (setf (okind o) +o-free+)
+      (setq *objects-live* (- *objects-live* 1)))
     h))
 
 (defun handles-reset ()

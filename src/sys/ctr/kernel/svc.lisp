@@ -250,9 +250,9 @@
                      (if (= h 0) +r-out-of-handles+ (progn (setf (r 1) h) +ok+)))))))))
 
 (defun svc-sleep-thread ()
-  "SleepThread(R0, R1 nanoseconds): 0 yields"
+  "SleepThread(R0, R1 nanoseconds): 0 or negative yields"
   (let ((ns (u64-of (r 0) (r 1))))
-    (if (= ns 0)
+    (if (or (= ns 0) (logbitp 63 ns))
         (yield)
         (progn (setf (aref *t-wait-n* *cur*) 0) (block-current +w-sleep+ (deadline ns))))
     +ok+))
@@ -376,7 +376,7 @@
 
 (defun svc-create-semaphore ()
   "CreateSemaphore(R1 initial, R2 maximum) -> R1"
-  (if (> (r 1) (r 2))
+  (if (or (logbitp 31 (r 1)) (logbitp 31 (r 2)) (= (r 2) 0) (> (r 1) (r 2)))
       +r-out-of-range+
       (let ((o (obj-new +o-semaphore+)))
         (unless (= o 0) (setf (oa o) (r 1) (ob o) (r 2)))
@@ -386,7 +386,7 @@
   "ReleaseSemaphore(R1 handle, R2 count) -> R1 the count before"
   (let ((o (handle-of-kind (r 1) +o-semaphore+)) (n (r 2)))
     (cond ((= o 0) +r-invalid-handle+)
-          ((> (+ (oa o) n) (ob o)) +r-out-of-range+)
+          ((or (logbitp 31 n) (> n (- (ob o) (oa o)))) +r-out-of-range+)
           (t (setf (r 1) (oa o) (oa o) (+ (oa o) n)) (wake-waiters o) +ok+))))
 
 (defun svc-create-event (kind)
@@ -451,11 +451,17 @@
           ((> type 4) +r-invalid-combination+)
           ((not (ctr-range-mapped-p addr 4)) +r-invalid-address+)
           (t (let ((m (rd32 addr)))
-               (when (< (sext 32 m) (sext 32 value))
-                 (when (or (= type 2) (= type 4)) (wr32 addr (wrap 32 (- m 1))))
-                 (setf (aref *t-arb-addr* *cur*) addr (aref *t-arb-obj* *cur*) o (aref *t-wait-n* *cur*) 0)
-                 (block-current +w-arbiter+ (if (>= type 3) (deadline (u64-of (r 4) (r 5))) 0)))
-               +ok+)))))
+               (if (< (sext 32 m) (sext 32 value))
+                   (progn
+                     (when (or (= type 2) (= type 4)) (wr32 addr (wrap 32 (- m 1))))
+                     (let ((ns (if (>= type 3) (u64-of (r 4) (r 5)) #xFFFFFFFFFFFFFFFF)))
+                       (if (and (>= type 3) (= ns 0))
+                           +r-timed-out+
+                           (progn
+                             (setf (aref *t-arb-addr* *cur*) addr (aref *t-arb-obj* *cur*) o (aref *t-wait-n* *cur*) 0)
+                             (block-current +w-arbiter+ (if (>= type 3) (deadline ns) 0))
+                             +ok+))))
+                   +ok+))))))
 
 ;;; ---- waits ----------------------------------------------------------------------------------------
 
@@ -488,6 +494,7 @@
   (let ((n (r 2)) (bad 0))
     (declare (type u32 bad))
     (cond ((> n +max-wait+) +r-out-of-range+)
+          ((and (> n 0) (not (ctr-range-mapped-p (r 1) (* n 4)))) +r-invalid-address+)
           (t (dotimes (k n)
                (let ((o (handle-obj (rd32 (+ (r 1) (* 4 k))))))
                  (if (= o 0) (setq bad 1) (setf (aref *t-wobj* (+ (* *cur* +max-wait+) k)) o))))

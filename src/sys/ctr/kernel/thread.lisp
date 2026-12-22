@@ -153,7 +153,9 @@
 
 (defun yield ()
   "the current thread goes behind the others of its priority"
-  (when (= (aref *t-state* *cur*) +t-ready+) (setf (aref *t-ready-seq* *cur*) (next-seq)))
+  (when (= (aref *t-state* *cur*) +t-ready+)
+    (setf (aref *t-ready-seq* *cur*) (next-seq))
+    (when (= *cur-live* 1) (thread-save *cur*) (setq *cur-live* 0)))
   nil)
 
 ;;; ---- objects as waits see them --------------------------------------------------------------------
