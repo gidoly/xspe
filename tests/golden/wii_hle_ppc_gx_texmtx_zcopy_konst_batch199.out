@@ -1,0 +1,6 @@
+gx-texmtx: uv=FF00FFFF
+gx-konst: mul=FF006090
+gx-zcopy: ar=FF80FF80 gb=12341234
+done=B199D00E unk=0 unmap=0
+batch199: done
+[exit 0]
