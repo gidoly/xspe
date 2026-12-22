@@ -1965,23 +1965,39 @@ void CTIL_N(host_dx12_cmd_om_set_render_targets)(uint64_t cmd_list, uint32_t rtv
 	uint32_t i;
 	if (!cl || rtv_count > 8)
 		return;
+	CTIL_N(dx12_cmd_lock)();
 	dsv.ptr = 0;
 	if (p_dsv) {
 		dsv.ptr = (SIZE_T) * (const uint64_t *)(uintptr_t)p_dsv;
-		if (dsv.ptr != 0)
+		if (dsv.ptr != 0 && !CTIL_N(dx12p_dsv_handle_live)((uint64_t)dsv.ptr)) {
+			dsv.ptr = 0;
+			dsv_ptr = NULL;
+			dx12_note_guard_drop("OMSetRenderTargets", "stale DSV handle");
+		} else if (dsv.ptr != 0) {
 			dsv_ptr = &dsv;
+		}
 	}
 	if (!src)
 		rtv_count = 0;
 	if (single_handle) {
 		if (rtv_count > 0) {
 			rtvs[0].ptr = (SIZE_T)src[0];
-			if (rtvs[0].ptr == 0)
+			if (rtvs[0].ptr == 0) {
 				rtv_count = 0;
+			} else if (!CTIL_N(dx12p_rtv_handle_live)((uint64_t)rtvs[0].ptr)) {
+				rtvs[0].ptr = 0;
+				rtv_count = 0;
+				dx12_note_guard_drop("OMSetRenderTargets", "stale RTV handle");
+			}
 		}
 	} else {
-		for (i = 0; i < rtv_count; i++)
+		for (i = 0; i < rtv_count; i++) {
 			rtvs[i].ptr = (SIZE_T)src[i];
+			if (rtvs[i].ptr != 0 && !CTIL_N(dx12p_rtv_handle_live)((uint64_t)rtvs[i].ptr)) {
+				rtvs[i].ptr = 0;
+				dx12_note_guard_drop("OMSetRenderTargets", "stale RTV handle");
+			}
+		}
 		while (rtv_count > 0 && rtvs[rtv_count - 1].ptr == 0)
 			rtv_count--;
 		for (i = 0; i < rtv_count; i++) {
@@ -1996,7 +2012,6 @@ void CTIL_N(host_dx12_cmd_om_set_render_targets)(uint64_t cmd_list, uint32_t rtv
 			}
 		}
 	}
-	CTIL_N(dx12_cmd_lock)();
 	if (!g_dx12_state_closed) {
 		CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
 		ID3D12GraphicsCommandList_OMSetRenderTargets(cl, rtv_count, rtv_count ? rtvs : NULL,

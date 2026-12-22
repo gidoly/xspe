@@ -655,6 +655,9 @@
     (host-newline))
   nil)
 
+(declaim (type (simple-array (unsigned-byte 32) (8)) *present-pass-imgs*))
+(defvar *present-pass-imgs* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+
 (defun present-pass-targets (p g)
   "the targets of the state G found or made by their guest addresses (PRESENT-TARGET-OF; colour ones written,
    depth when G tests or writes it, written when it writes depth or tests stencil): G's attachment views and
@@ -663,7 +666,8 @@
    or 3 the depth target that cannot be made"
   (declare (type present p) (type gfx g))
   (let ((w (max 1 (gfx-ref g pass width))) (h (max 1 (gfx-ref g pass height)))
-        (n (min 8 (gfx-ref g color-target count))) (first 0))
+        (n (min 8 (gfx-ref g color-target count))) (first 0)
+        (imgs *present-pass-imgs*))
     (declare (type u32 w h n first))
     (multiple-value-bind (depth-on depth-dirty) (gfx-depth-state-info g)
       (let ((dfmt (gfx-ref g depth-target format)) (stencil (gfx-ref g depth-target stencil-format)))
@@ -671,7 +675,7 @@
         (dotimes (c 8)
           (let ((addr (gfx-ref g attachment c address)) (fmt (gfx-ref g color-target c format)))
             (declare (type u64 addr) (type u32 fmt))
-            (setf (gfx-ref g color-target c format) 0 (gfx-ref g attachment c view) 0)
+            (setf (aref imgs c) 0 (gfx-ref g color-target c format) 0 (gfx-ref g attachment c view) 0)
             (when (and (< c n) (/= addr 0) (/= fmt 0))
               (let ((dxf (present-target-format fmt 0)))
                 (declare (type u32 dxf))
@@ -683,7 +687,8 @@
                   (declare (type u32 img))
                   (when (= img 0) (return-from present-pass-targets (values 6 0)))
                   (when (= c 0) (setq first img))
-                  (setf (gfx-ref g color-target c format) dxf (gfx-ref g attachment c view) (present-target-view img))
+                  (setf (aref imgs c) img
+                        (gfx-ref g color-target c format) dxf (gfx-ref g attachment c view) (present-target-view img))
                   (unless (= (dx12-format-int-kind dxf) 0) (setf (gfx-ref g blend c enable) 0)))))))
         (setf (gfx-ref g color-target count) n (gfx-ref g blend count) n (gfx-ref g depth-target format) 0
               (gfx-ref g depth-target stencil-format) 0 (gfx-ref g depth-attachment view) 0)
@@ -699,7 +704,13 @@
               (declare (type u32 img))
               (when (= img 0) (return-from present-pass-targets (values 3 first)))
               (setf (gfx-ref g depth-target format) dxf (gfx-ref g depth-target stencil-format) (if (/= stencil 0) dxf 0)
-                    (gfx-ref g depth-attachment view) (present-target-view img)))))))
+                    (gfx-ref g depth-attachment view) (present-target-view img)))))
+        (dotimes (c 8)
+          (let ((img (aref imgs c)))
+            (declare (type u32 img))
+            (when (and (/= img 0) (= (present-target-view img) 0))
+              (setf (gfx-ref g color-target c format) 0 (gfx-ref g attachment c view) 0)
+              (when (= c 0) (setq first 0)))))))
     (values 1 first)))
 
 (defun present-pass (p g)

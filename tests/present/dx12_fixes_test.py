@@ -288,6 +288,27 @@ def test_host_dx12p_wait_queue_drain() -> None:
     assert hw.index("!P.recording || s != P.slot") < hw.index("drain_retire(s)")
 
 
+def test_pso_lib_buf_and_rtv_dsv_live_guards() -> None:
+    present_text = PRESENT_C.read_text(encoding="utf-8")
+    dx12_text = DX12_C.read_text(encoding="utf-8")
+
+    # pso_lib_buf must be retained when CreatePipelineLibrary succeeds and freed after Release
+    assert "uint8_t *pso_lib_buf;" in present_text
+    plo = extract_c_func(present_text, "pso_lib_open")
+    assert "P.pso_lib_buf = NULL;" in plo
+    assert "P.pso_lib_buf = buf;" in plo
+    assert "buf = NULL;" in plo
+    plc = extract_c_func(present_text, "pso_lib_close")
+    assert "ID3D12PipelineLibrary_Release(P.pso_lib);" in plc
+    assert "free(P.pso_lib_buf);" in plc
+    assert plc.index("ID3D12PipelineLibrary_Release(P.pso_lib);") < plc.index("free(P.pso_lib_buf);")
+
+    # host_dx12_cmd_om_set_render_targets must validate both RTV and DSV handles
+    om = extract_c_func(dx12_text, "host_dx12_cmd_om_set_render_targets")
+    assert "dx12p_rtv_handle_live" in om
+    assert "dx12p_dsv_handle_live" in om
+
+
 def main() -> int:
     test_dx12frame_arena_resets()
     print("ok test_dx12frame_arena_resets")
@@ -303,6 +324,8 @@ def main() -> int:
     print("ok test_dx12p_texture_desc_valid_unit")
     test_host_dx12p_wait_queue_drain()
     print("ok test_host_dx12p_wait_queue_drain")
+    test_pso_lib_buf_and_rtv_dsv_live_guards()
+    print("ok test_pso_lib_buf_and_rtv_dsv_live_guards")
     test_present_c_syntax_check()
     print("ok test_present_c_syntax_check")
     return 0

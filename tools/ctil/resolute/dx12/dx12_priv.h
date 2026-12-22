@@ -52,5 +52,7 @@ void CTIL_N(dx12_guard_drops_reset)(void);
 uint32_t CTIL_N(dx12_guard_drops_count)(void);
 void CTIL_N(dx12_guard_drops_report)(void);
 void CTIL_N(dx12p_flush_barriers_for_cmd)(ID3D12GraphicsCommandList *cl);
+int CTIL_N(dx12p_rtv_handle_live)(uint64_t handle);
+int CTIL_N(dx12p_dsv_handle_live)(uint64_t handle);
 
 #endif

@@ -119,6 +119,7 @@ static struct {
 	ID3D12Device *dev;
 	ID3D12Device1 *dev1;
 	ID3D12PipelineLibrary *pso_lib;
+	uint8_t *pso_lib_buf;
 	uint64_t pso_lib_key_lo;
 	uint64_t pso_lib_key_hi;
 	ID3D12CommandQueue *queue;
@@ -954,6 +955,7 @@ static void pso_lib_open(void)
 
 	P.dev1 = NULL;
 	P.pso_lib = NULL;
+	P.pso_lib_buf = NULL;
 	CTIL_N(dx12_pso_lib) = NULL;
 	CTIL_N(dx12_pso_lib_dirty) = 0;
 
@@ -981,15 +983,21 @@ static void pso_lib_open(void)
 	}
 
 	hr = E_FAIL;
-	if (got > 0)
+	if (got > 0) {
 		hr = ID3D12Device1_CreatePipelineLibrary(
 			P.dev1, buf, (SIZE_T)got, &IID_ID3D12PipelineLibrary, (void **)&P.pso_lib);
+		if (SUCCEEDED(hr) && P.pso_lib) {
+			P.pso_lib_buf = buf;
+			buf = NULL;
+		}
+	}
 	if (FAILED(hr) || !P.pso_lib) {
 		P.pso_lib = NULL;
 		hr = ID3D12Device1_CreatePipelineLibrary(
 			P.dev1, NULL, 0, &IID_ID3D12PipelineLibrary, (void **)&P.pso_lib);
 	}
-	free(buf);
+	if (buf)
+		free(buf);
 
 	if (SUCCEEDED(hr) && P.pso_lib) {
 		CTIL_N(dx12_pso_lib) = P.pso_lib;
@@ -1017,6 +1025,10 @@ static void pso_lib_close(void)
 		}
 		ID3D12PipelineLibrary_Release(P.pso_lib);
 		P.pso_lib = NULL;
+	}
+	if (P.pso_lib_buf) {
+		free(P.pso_lib_buf);
+		P.pso_lib_buf = NULL;
 	}
 	CTIL_N(dx12_pso_lib) = NULL;
 	CTIL_N(dx12_pso_lib_dirty) = 0;
@@ -1984,6 +1996,7 @@ static void materialize_headless_readback(void)
 void CTIL_N(host_dx12p_image_free)(uint32_t image)
 {
 	uint32_t s = P.slot;
+	uint32_t i;
 	struct dx12p_target *t;
 	if (image == 0 || image > P.nimg || !P.img[image - 1u].res)
 		return;
@@ -2000,11 +2013,45 @@ void CTIL_N(host_dx12p_image_free)(uint32_t image)
 			return;
 		}
 		CTIL_N(host_dx12p_wait)();
-		drain_retire(0);
-		drain_retire(1);
+		for (i = 0; i < DX12P_IN_FLIGHT; i++) {
+			if (!P.recording || i != P.slot)
+				drain_retire(i);
+		}
 	}
 	ID3D12Resource_Release(t->res);
 	memset(t, 0, sizeof *t);
+}
+
+int CTIL_N(dx12p_rtv_handle_live)(uint64_t handle)
+{
+	uint64_t base, span;
+	uint32_t idx;
+	if (handle == 0)
+		return 0;
+	if (!P.open || !P.rtv_heap || P.rtv_inc == 0)
+		return 1;
+	base = (uint64_t)ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart(P.rtv_heap).ptr;
+	span = (uint64_t)DX12P_MAX_IMAGES * (uint64_t)P.rtv_inc;
+	if (handle < base || handle >= base + span)
+		return 1;
+	idx = (uint32_t)((handle - base) / P.rtv_inc);
+	return (idx < P.nimg && P.img[idx].res != NULL && P.img[idx].has_rtv) ? 1 : 0;
+}
+
+int CTIL_N(dx12p_dsv_handle_live)(uint64_t handle)
+{
+	uint64_t base, span;
+	uint32_t idx;
+	if (handle == 0)
+		return 0;
+	if (!P.open || !P.dsv_heap || P.dsv_inc == 0)
+		return 1;
+	base = (uint64_t)ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart(P.dsv_heap).ptr;
+	span = (uint64_t)DX12P_MAX_IMAGES * (uint64_t)P.dsv_inc;
+	if (handle < base || handle >= base + span)
+		return 1;
+	idx = (uint32_t)((handle - base) / P.dsv_inc);
+	return (idx < P.nimg && P.img[idx].res != NULL && P.img[idx].has_dsv) ? 1 : 0;
 }
 
 void CTIL_N(host_dx12p_image_use)(uint32_t image, uint32_t use)

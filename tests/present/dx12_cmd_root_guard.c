@@ -309,22 +309,54 @@ int64_t CTIL_N(main)(void)
 	CTIL_N(host_dx12_release)(pso);
 	CTIL_N(host_dx12p_image_free)(img);
 
-	errs = CTIL_N(host_dx12p_debug_errors)();
-	CTIL_N(host_dx12p_close)();
 	if (lctx.draws <= 0) {
 		fprintf(stderr, "FAIL: phase 4 recorded 0 draws\n");
+		CTIL_N(host_dx12p_close)();
 		return 1;
 	}
 	if (drops_after != drops_before) {
 		fprintf(stderr, "FAIL: phase 4 dropped %u draw/cmd call(s) (before=%u after=%u)\n",
 			drops_after - drops_before, drops_before, drops_after);
+		CTIL_N(host_dx12p_close)();
 		return 1;
 	}
+
+	/* 5) Stale RTV handle after image_free + wait must be dropped, not passed to D3D12. */
+	{
+		uint32_t stale_img = CTIL_N(host_dx12p_image)(64u, 64u, DX12_FORMAT_R8G8B8A8_UNORM);
+		uint64_t stale_rtv = stale_img ? CTIL_N(host_dx12p_image_view)(stale_img) : 0u;
+		uint32_t drops5_before, drops5_after;
+		uint64_t cl5;
+		if (!stale_img || !stale_rtv) {
+			fprintf(stderr, "FAIL: phase 5 setup (img=%u rtv=%llu)\n", stale_img,
+				(unsigned long long)stale_rtv);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+		CTIL_N(host_dx12p_image_free)(stale_img);
+		CTIL_N(host_dx12p_wait)();
+		drops5_before = CTIL_N(host_dx12p_guard_drops)();
+		CTIL_N(host_dx12_cmd_lock)();
+		cl5 = CTIL_N(host_dx12p_frame_begin)();
+		if (cl5 != 0u)
+			CTIL_N(host_dx12_cmd_om_set_render_targets)(cl5, 1u, (uint64_t)(uintptr_t)&stale_rtv, 0u, 0u);
+		CTIL_N(host_dx12_cmd_unlock)();
+		drops5_after = CTIL_N(host_dx12p_guard_drops)();
+		if (cl5 == 0u || drops5_after <= drops5_before) {
+			fprintf(stderr, "FAIL: phase 5 stale RTV not dropped (cl=%llu before=%u after=%u)\n",
+				(unsigned long long)cl5, drops5_before, drops5_after);
+			CTIL_N(host_dx12p_close)();
+			return 1;
+		}
+	}
+
+	errs = CTIL_N(host_dx12p_debug_errors)();
+	CTIL_N(host_dx12p_close)();
 	if (errs != 0) {
 		fprintf(stderr, "FAIL: debug_errors=%d\n", (int)errs);
 		return 1;
 	}
-	printf("OK dx12_cmd_root_guard frames=64 locked_draws=%ld drops_phase4=0 errs=%d\n", (long)lctx.draws,
+	printf("OK dx12_cmd_root_guard frames=64 locked_draws=%ld drops_phase4=0 phase5=ok errs=%d\n", (long)lctx.draws,
 	       (int)errs);
 	return 0;
 #endif
