@@ -221,8 +221,10 @@
   (declare (type u32 off) (type u8 width))
   (let* ((a (logand off #xF))
          (reg (logand a #xC))
-         (shift (* (logand a 3) 8))
+         (byte-off (logand a 3))
+         (shift (* byte-off 8))
          (mask (io-width-mask width))
+         (pop-p (if (>= (+ byte-off width) 4) 1 0))
          (raw
            (case reg
              (#x00 (let ((st (logand *mic-cnt* #x87FF)))
@@ -234,17 +236,18 @@
                      (when (/= *mic-overrun* 0)
                        (setq st (logior st #x1000)))
                      st))
-             (#x04 ;; Sub-word reads pop a 32-bit FIFO word and extract the lane (UNVERIFIED on live HW).
+             (#x04 ;; Split sub-word reads of MIC_DATA peek the front word and pop only on byte 3 (UNVERIFIED on live HW).
                    (if (> *mic-fifo-n* 0)
                        (let ((v (aref *mic-fifo* *mic-fifo-r*)))
                          (declare (type u32 v))
-                         (setq *mic-fifo-r* (logand (+ *mic-fifo-r* 1) 15)
-                               *mic-fifo-n* (- *mic-fifo-n* 1))
-                         (mic-update-irq)
+                         (when (= pop-p 1)
+                           (setq *mic-fifo-r* (logand (+ *mic-fifo-r* 1) 15)
+                                 *mic-fifo-n* (- *mic-fifo-n* 1))
+                           (mic-update-irq))
                          v)
                        0))
              (t 0))))
-    (declare (type u32 a reg shift mask raw))
+    (declare (type u32 a reg byte-off shift mask raw) (type u8 pop-p))
     (logand (ash raw (- shift)) mask)))
 
 (defun mic-write (off val width)
@@ -429,32 +432,34 @@
 (defun ntrcard-read (off width)
   (declare (type u32 off) (type u8 width))
   (let* ((r (logand off #x1F))
-         (reg (logand r #x1C)))
-    (declare (type u32 r reg))
+         (reg (logand r #x1C))
+         (pop-p (if (>= (+ (logand r 3) width) 4) 1 0)))
+    (declare (type u32 r reg) (type u8 pop-p))
     (case reg
       (#x00 (card-lane-read (logand *ntr-auxspicnt* #xFFFF) r width))
       (#x04 (card-lane-read *ntr-romctrl* r width))
       (#x08 (card-lane-read *ntr-cmd-lo* r width))
       (#x0C (card-lane-read *ntr-cmd-hi* r width))
       (#x10
-       ;; Subword reads of ROMDATA pop one 32-bit word and extract the lane (UNVERIFIED on live HW).
+       ;; Split sub-word reads of ROMDATA peek the current 32-bit word and pop only on byte 3 (UNVERIFIED on live HW).
        (let ((w
                (if (and (= *card-inserted* 1) (> *ntr-xfer-rem* 0))
                    (let ((v (if (= *ntr-xfer-mode* 1)
                                 *card-chip-id*
                                 (card-rom-word *ntr-xfer-off*))))
                      (declare (type u32 v))
-                     (when (= *ntr-xfer-mode* 2)
-                       (setq *ntr-xfer-off* (wrap 32 (+ *ntr-xfer-off* 4))))
-                     (setq *ntr-xfer-rem* (- *ntr-xfer-rem* 1))
-                     (when (= *ntr-xfer-rem* 0)
-                       (setq *ntr-xfer-mode* 0
-                             *ntr-romctrl* (logandc2 *ntr-romctrl* #x00800000))
-                       (when (logbitp 14 *ntr-auxspicnt*)
-                         (lle-irq9 23)))
+                     (when (= pop-p 1)
+                       (when (= *ntr-xfer-mode* 2)
+                         (setq *ntr-xfer-off* (wrap 32 (+ *ntr-xfer-off* 4))))
+                       (setq *ntr-xfer-rem* (- *ntr-xfer-rem* 1))
+                       (when (= *ntr-xfer-rem* 0)
+                         (setq *ntr-xfer-mode* 0
+                               *ntr-romctrl* (logandc2 *ntr-romctrl* #x00800000))
+                         (when (logbitp 14 *ntr-auxspicnt*)
+                           (lle-irq9 23))))
                      v)
                    (progn
-                     (when (and (= *card-inserted* 0) (logbitp 23 *ntr-romctrl*))
+                     (when (and (= pop-p 1) (= *card-inserted* 0) (logbitp 23 *ntr-romctrl*))
                        (setq *ntr-romctrl* (logandc2 *ntr-romctrl* #x00800000))
                        ;; Absent-card Chip-ID ROMDATA completion pulses ARM9 IRQ 23 when AUXSPICNT.14 set (UNVERIFIED live HW).
                        (when (logbitp 14 *ntr-auxspicnt*)
@@ -539,27 +544,30 @@
       (#x0C (setq *ntr-cmd-hi* (card-lane-write *ntr-cmd-hi* r val width)))))
   nil)
 
-(defun ctrcard-read-fifo ()
+(defun ctrcard-read-fifo (pop-p)
+  (declare (type u8 pop-p))
   (if (and (= *card-inserted* 1) (> *ctr-xfer-rem* 0))
       (let ((w (if (= *ctr-xfer-mode* 1)
                    *card-chip-id*
                    (card-rom-word *ctr-xfer-off*))))
         (declare (type u32 w))
-        (when (= *ctr-xfer-mode* 2)
-          (setq *ctr-xfer-off* (wrap 32 (+ *ctr-xfer-off* 4))))
-        (setq *ctr-xfer-rem* (- *ctr-xfer-rem* 1))
-        (when (= *ctr-xfer-rem* 0)
-          (setq *ctr-xfer-mode* 0
-                *ctr-cardcnt* (logandc2 *ctr-cardcnt* #x08000000))
-          (spi-4e-sync-irq))
+        (when (= pop-p 1)
+          (when (= *ctr-xfer-mode* 2)
+            (setq *ctr-xfer-off* (wrap 32 (+ *ctr-xfer-off* 4))))
+          (setq *ctr-xfer-rem* (- *ctr-xfer-rem* 1))
+          (when (= *ctr-xfer-rem* 0)
+            (setq *ctr-xfer-mode* 0
+                  *ctr-cardcnt* (logandc2 *ctr-cardcnt* #x08000000))
+            (spi-4e-sync-irq)))
         w)
       #xFFFFFFFF))
 
 (defun ctrcard-read (off width)
   (declare (type u32 off) (type u8 width))
   (let* ((r (logand off #x3F))
-         (reg (logand r #x3C)))
-    (declare (type u32 r reg))
+         (reg (logand r #x3C))
+         (pop-p (if (>= (+ (logand r 3) width) 4) 1 0)))
+    (declare (type u32 r reg) (type u8 pop-p))
     (cond
       ((= reg #x00) (card-lane-read *ctr-cardcnt* r width))
       ((= reg #x04) (card-lane-read *ctr-cardsecctrl* r width))
@@ -567,12 +575,12 @@
       ((= reg #x0C) (card-lane-read *ctr-blkcnt* r width))
       ((= reg #x10) (card-lane-read *ctr-cmd-lo* r width))
       ((= reg #x14) (card-lane-read *ctr-cmd-hi* r width))
-      ((= reg #x18) (card-lane-read (ctrcard-read-fifo) r width))
+      ((= reg #x18) (card-lane-read (ctrcard-read-fifo pop-p) r width))
       ((and (>= reg #x20) (< reg #x30))
        (let ((idx (ash (- reg #x20) -2)))
          (declare (type u32 idx))
          (card-lane-read (aref *ctr-cmd* idx) r width)))
-      ((= reg #x30) (card-lane-read (ctrcard-read-fifo) r width))
+      ((= reg #x30) (card-lane-read (ctrcard-read-fifo pop-p) r width))
       (t 0))))
 
 (defun ctrcard-write (off val width)

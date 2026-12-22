@@ -63,44 +63,56 @@
   (declare (type u8 arm9-p width) (type u32 addr))
   (let* ((off (logand addr #xF))
          (reg (logand off #xC))
-         (shift (* (logand off 3) 8))
+         (byte-off (logand off 3))
+         (shift (* byte-off 8))
+         (pop-p (if (>= (+ byte-off width) 4) 1 0))
          (raw
            (if (= arm9-p 1)
                (case reg
                  (#x0 *pxi-sync9*)
                  (#x4 (pxi-cnt-value *pxi-cnt9* *pxi-9n* *pxi-11n*))
-                 (#xC (if (not (logbitp 15 *pxi-cnt9*))
+                 (#xC ;; Split sub-word reads of PXI_RECV peek the front word and pop only on byte 3 (UNVERIFIED live HW).
+                      (if (not (logbitp 15 *pxi-cnt9*))
                           *pxi-last9*
                           (if (> *pxi-11n* 0)
                               (let ((v (aref *pxi-f11to9* *pxi-11r*)))
                                 (declare (type u32 v))
-                                (setq *pxi-last9* v
-                                      *pxi-11r* (logand (+ *pxi-11r* 1) 15)
-                                      *pxi-11n* (- *pxi-11n* 1))
-                                (when (and (= *pxi-11n* 0) (logbitp 2 *pxi-cnt11*))
-                                  (lle-irq11 #x52 1))
+                                (when (= pop-p 1)
+                                  (setq *pxi-last9* v
+                                        *pxi-11r* (logand (+ *pxi-11r* 1) 15)
+                                        *pxi-11n* (- *pxi-11n* 1))
+                                  (when (and (= *pxi-11n* 0) (logbitp 2 *pxi-cnt11*))
+                                    (lle-irq11 #x52 1)))
                                 v)
-                              (progn (setq *pxi-cnt9* (logior *pxi-cnt9* #x4000)) *pxi-last9*))))
+                              (progn
+                                (when (= pop-p 1)
+                                  (setq *pxi-cnt9* (logior *pxi-cnt9* #x4000)))
+                                *pxi-last9*))))
                  (t 0))
                (case reg
                  (#x0 *pxi-sync11*)
                  (#x4 (pxi-cnt-value *pxi-cnt11* *pxi-11n* *pxi-9n*))
-                 (#xC (if (not (logbitp 15 *pxi-cnt11*))
+                 (#xC ;; Split sub-word reads of PXI_RECV peek the front word and pop only on byte 3 (UNVERIFIED live HW).
+                      (if (not (logbitp 15 *pxi-cnt11*))
                           *pxi-last11*
                           (if (> *pxi-9n* 0)
                               (let ((v (aref *pxi-f9to11* *pxi-9r*)))
                                 (declare (type u32 v))
-                                (setq *pxi-last11* v
-                                      *pxi-9r* (logand (+ *pxi-9r* 1) 15)
-                                      *pxi-9n* (- *pxi-9n* 1))
-                                (when (= *pxi-9n* 0)
-                                  (lle-irq11 #x53 0)
-                                  (when (logbitp 2 *pxi-cnt9*)
-                                    (lle-irq9 13)))
+                                (when (= pop-p 1)
+                                  (setq *pxi-last11* v
+                                        *pxi-9r* (logand (+ *pxi-9r* 1) 15)
+                                        *pxi-9n* (- *pxi-9n* 1))
+                                  (when (= *pxi-9n* 0)
+                                    (lle-irq11 #x53 0)
+                                    (when (logbitp 2 *pxi-cnt9*)
+                                      (lle-irq9 13))))
                                 v)
-                              (progn (setq *pxi-cnt11* (logior *pxi-cnt11* #x4000)) *pxi-last11*))))
+                              (progn
+                                (when (= pop-p 1)
+                                  (setq *pxi-cnt11* (logior *pxi-cnt11* #x4000)))
+                                *pxi-last11*))))
                  (t 0)))))
-    (declare (type u32 off reg shift raw))
+    (declare (type u32 off reg byte-off shift raw) (type u8 pop-p))
     (logand (ash raw (- shift)) (pxi-width-mask width))))
 
 (defun pxi-write (arm9-p addr val width)
