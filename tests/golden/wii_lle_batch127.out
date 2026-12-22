@@ -1,0 +1,9 @@
+exi: sram=002CFFD0
+aram-irq: cnt=2 match=1 last-pi=00014000 last-csr=0064 end-pi=00010000 end-csr=0044 pend=0
+ipc: irq-cnt=1 msg1=10006101 rst-before=1 rst-after=0 arm-done=CAFEBABE ppc-done=B127D00E match=1
+usb: ehci-cap=01000010 ehci-cmd=00000000 ohci-rev=00000010 ohci-cmdsts=00000000
+sha1: CCD9F339 7533885E 37597139 75B43AB9 EBC84689
+mem-sync: arm-h0=CCD9F339 ppc-h0=CCD9F339 arm-h4=EBC84689 ppc-h4=EBC84689
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch127: done
+[exit 0]
