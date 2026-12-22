@@ -1,0 +1,12 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok core 0 booted EL3->NS EL1h and parked in WFI with WDT0 armed
+ok TMR1 periodic SPI 0 (INTID 32) fired 4x with LIC and TIMERUS snapshots
+ok WDT0 escalated EXP 0->1 (IRQ_ACTIVE) -> 2 (FIQ_ACTIVE) and enforced unlock pattern
+ok TMR3 one-shot SPI 41 (INTID 73) fired via LIC SEC_ICTLR and auto-cleared EN
+ok TMR2 periodic SPI 1 (INTID 33) drove WDT1 to EXP=3 and PMC reset request
+ok total IRQ count is 9, last INTID 33, completion marker written
+ok all GIC SPI pending bits deasserted after W1C + EOIR
+ok no unmapped SoC accesses
+nx_ccplex_tmr_wdt_irq: all passed
+[exit 0]
