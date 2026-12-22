@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke Core 0, and halted
+ok All 4 cores booted EL3 -> EL2h -> EL1h
+ok All 4 cores hit live CNTP PPI 30 preemption (>=1), SVC #0x0B yields (>=2), and >=4 context switches
+ok Thread A & B preserved GPRs, SP_EL0, TPIDRRO_EL0, and 128-bit NEON Q0/Q1 across switches
+ok 4-core ExitThread, PMC_SCRATCH3/4, zero unexpected faults
+nx_coldboot_smp4_horizon_preempt_kthread_sched_slice272: all passed
+[exit 0]
