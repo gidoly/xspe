@@ -63,6 +63,7 @@
 (defconstant +hw-irq-gpio+  #x00000400) ; bit 10 of HW_PPCIRQFLAG/MASK: GPIOB interrupt (UNVERIFIED live)
 (defconstant +hw-irq-ipc+   #x40000000) ; bit 30 of HW_PPCIRQFLAG/MASK: IPC interrupt
 (defconstant +sdhc-caps+    #x010032B2) ; SDHC v1.0 capabilities (UNVERIFIED live)
+(defconstant +hw-sdhc-data-size+ 8192)  ; 16 * 512B sectors per channel (UNVERIFIED live)
 (defconstant +hw-timer-div+ 384)        ; 729 MHz / 384 = 243 MHz / 128 (~1.8984375 MHz)
 (defconstant +ios-max-fds+ 32)
 (defconstant +ipc-reply-q-size+ 16)
@@ -133,6 +134,7 @@
          (type (simple-array u8 (32)) *ios-fd-kind* *ios-fd-mode*)
          (type (simple-array u32 (32)) *ios-fd-slot* *ios-fd-pos*)
          (type (simple-array u8 (131072)) *hw-nand-data*)
+         (type (simple-array u8 (16384)) *hw-sdhc-data*)
          (type (simple-array u8 (4096)) *hw-nand-spare*)
          (type (simple-array u16 (128)) *hw-seeprom*))
 
@@ -223,6 +225,7 @@
 (defparameter *stm-eh-cmd* 0)
 (defparameter *hw-gpio* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *hw-sdhc* (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *hw-sdhc-data* (make-array 16384 :element-type 'u8 :initial-element 0))
 (defparameter *hw-otp* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *hw-mem-ddr* (make-array 256 :element-type 'u32 :initial-element 0))
 (defparameter *ipc-reply-q* (make-array 16 :element-type 'u32 :initial-element 0))
@@ -310,6 +313,39 @@
           ((= reg #xFC) 0)
           (t (io-unknown +dev-hw+ (logior (if (= ch 0) #x70000 #x80000) reg) 32 0 0) 0))))
 
+(defun hw-sdhc-dma (ch v)
+  "execute SDHC0/SDHC1 block SDMA transfer for TRANSFER_MODE_COMMAND value V (UNVERIFIED live)"
+  (declare (type u32 ch v))
+  (let* ((base (if (= ch 0) 0 16))
+         (cbase (if (= ch 0) 0 +hw-sdhc-data-size+))
+         (sysaddr (aref *hw-sdhc* (+ base 0)))
+         (blkreg (aref *hw-sdhc* (+ base 1)))
+         (arg (aref *hw-sdhc* (+ base 2)))
+         (blksize (logand blkreg #x0FFF))
+         (blkcnt (logand (ash blkreg -16) #xFFFF))
+         (cnt (if (/= (logand v #x02) 0) blkcnt 1))
+         (total (wrap 32 (* blksize cnt)))
+         (dir-read (/= (logand v #x10) 0))
+         (card-start (logand (ash arg 9) (- +hw-sdhc-data-size+ 1))))
+    (declare (type u32 base cbase sysaddr blkreg arg blksize blkcnt cnt total card-start))
+    (when (> total 0)
+      (dotimes (i total)
+        (let ((pa (wrap 32 (+ sysaddr i)))
+              (doff (+ cbase (logand (+ card-start i) (- +hw-sdhc-data-size+ 1)))))
+          (declare (type u32 pa doff))
+          (when (hw-dma-ram-p pa)
+            (if dir-read
+                (hw-dma-write8 pa (aref *hw-sdhc-data* doff))
+                (setf (aref *hw-sdhc-data* doff) (hw-dma-read8 pa))))))
+      (setf (aref *hw-sdhc* (+ base 0)) (wrap 32 (+ sysaddr total)))
+      (when (/= (logand v #x02) 0)
+        (setf (aref *hw-sdhc* (+ base 1)) blksize)))
+    ;; Latch TRANSFER_COMPLETE (bit 1) when enabled in INT_STATUS_EN.
+    (when (/= (logand (aref *hw-sdhc* (+ base 12)) #x02) 0)
+      (setf (aref *hw-sdhc* (+ base 11))
+            (logior (aref *hw-sdhc* (+ base 11)) #x02))))
+  nil)
+
 (defun hw-sdhc-write32 (ch reg v)
   "write 32-bit SDHC0/SDHC1 register REG (000h-FFCh; UNVERIFIED live)"
   (declare (type u32 ch reg v))
@@ -332,6 +368,10 @@
              (when (/= (logand (aref *hw-sdhc* (+ base 12)) #x01) 0)
                (setf (aref *hw-sdhc* (+ base 11))
                      (logior (aref *hw-sdhc* (+ base 11)) #x01)))
+             ;; Execute SDMA block transfer when DATA_PRESENT (bit 21) and DMA_EN (bit 0) are set.
+             (when (and (/= (logand v #x00200000) 0)
+                        (/= (logand v #x00000001) 0))
+               (hw-sdhc-dma ch v))
              (hw-sdhc-update-irq ch)))
           ((and (>= reg #x10) (<= reg #x1C)) nil)  ; RESP0..3 are read-only
           ((= reg #x24) nil)                       ; PRESENT_STATE is read-only
@@ -630,6 +670,8 @@
   (dotimes (i 32)
     (setf (aref *hw-sdhc* i) 0
           (aref *hw-otp* i) (if (= i 9) #x04030201 (wrap 32 (+ #x57494900 i)))))
+  (dotimes (i 16384)
+    (setf (aref *hw-sdhc-data* i) 0))
   ;; Hollywood MEM2/DDR controller (0D8B4000h-0D8B43FFh; UNVERIFIED live):
   ;; clear all 256 words and mark DDR init/calibration ready at 0D8B4220h & 0D8B4288h.
   (dotimes (i 256)

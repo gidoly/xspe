@@ -14,6 +14,6 @@
    ;; Starlet SRAM / boot0 / IRQ / step helpers
    #:starlet-reset #:starlet-update-irqs
    #:starlet-load-boot0 #:starlet-boot0-write32
-   #:starlet-set-otp-word #:starlet-set-seeprom-word #:starlet-nand-poke8
+   #:starlet-set-otp-word #:starlet-set-seeprom-word #:starlet-nand-poke8 #:starlet-sdhc-poke8
    #:starlet-sram-read32 #:starlet-sram-write32
    #:starlet-step #:starlet-set-ipc-lle #:starlet-step-dual))

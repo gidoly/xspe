@@ -1,0 +1,5 @@
+sd0-init: clk 000E0103 sts 00000003 irq 00000080 ack 00000000
+sd0-dma: sysaddr 10004200 blk 00000200 r1 41424344/3D3E3F40
+sd0-wr: irq 00000080 ack 00000000 r2 A0A1A2A3/9C9D9E9F line 0
+err: starlet-unmapped 0 gc-unmapped 0 unknown 0
+[exit 0]

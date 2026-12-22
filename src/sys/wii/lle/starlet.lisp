@@ -170,6 +170,15 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
     (setf (aref sys.gc::*hw-nand-data* (+ (ash (logand page 63) 11) off)) val))
   nil)
 
+(defun starlet-sdhc-poke8 (ch off val)
+  "Write byte VAL into Hollywood SDHC0/SDHC1 backing buffer at byte offset OFF (0..8191)."
+  (declare (type u32 ch off) (type u8 val))
+  (when (and (< ch 2) (< off sys.gc::+hw-sdhc-data-size+))
+    (setf (aref sys.gc::*hw-sdhc-data*
+                (+ (if (= ch 0) 0 sys.gc::+hw-sdhc-data-size+) off))
+          val))
+  nil)
+
 ;;; ---- SRAM-Capable Hollywood DMA Hooks (NAND / AES / SHA) --------------------------------
 
 (defun starlet-sram-addr-p (pa)
