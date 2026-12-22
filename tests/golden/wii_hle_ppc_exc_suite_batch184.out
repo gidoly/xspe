@@ -1,0 +1,7 @@
+fpu: cnt=1 srr1=00000032 val=3F800000
+prog: cnt=1 srr1=00022032
+trace: cnt=1 srr0=80004104 srr1=00002432 val=00000184
+isi: cnt=1 srr0=20000000 srr1=10002032
+done=B184D00E unk=0 unmap=0
+batch184: done
+[exit 0]
