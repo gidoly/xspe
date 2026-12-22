@@ -113,15 +113,20 @@
       (#x00 (setf (aref *gpio-regs* 0) v))
       (#x02 (setf (aref *gpio-regs* 1) v))
       (#x04 (setf (aref *gpio-regs* 2) v))
-      (#x06 (setf (aref *gpio-regs* 3) v))
+      (#x06 (setf (aref *gpio-regs* 3) v)
+            ;; Deassert GPIO GIC SPI when IRQ_EN bit is cleared (UNVERIFIED live edge/level ack).
+            (when (not (logbitp 0 v)) (lle-irq11 #x63 0)))
       (#x10 (setf (aref *gpio-regs* 4) v))
       (#x12 (setf (aref *gpio-regs* 5) v))
       (#x14 (setf (aref *gpio-regs* 6) v))
-      (#x16 (setf (aref *gpio-regs* 7) v))
+      (#x16 (setf (aref *gpio-regs* 7) v)
+            (when (not (logbitp 0 v)) (lle-irq11 #x61 0))
+            (when (not (logbitp 2 v)) (lle-irq11 #x60 0) (lle-irq11 #x62 0)))
       (#x20 (setf (aref *gpio-regs* 8) v))
       (#x22 (setf (aref *gpio-regs* 9) v))
       (#x24 (setf (aref *gpio-regs* 10) v))
-      (#x26 (setf (aref *gpio-regs* 11) v))))
+      (#x26 (setf (aref *gpio-regs* 11) v)
+            (when (not (logbitp 0 v)) (lle-irq11 #x64 0)))))
   nil)
 
 (defun gpio-write (off val width)
@@ -880,6 +885,15 @@
     (5 #x00)
     (t 0)))
 
+(defun i2c-pulse-irq11 (bus-idx)
+  "Latch one-shot I2C transfer-complete SPI (#x54 + BUS-IDX) via GICD_ISPENDR (UNVERIFIED bus-1/MCU sharing)."
+  (declare (type u8 bus-idx))
+  (let ((id (+ #x54 bus-idx)))
+    (declare (type u32 id))
+    (gic-dist-write *gic* 0 0 (+ #x200 (ash (ash id -5) 2)) (ash 1 (logand id 31)) #xFFFFFFFF)
+    (gic-sync-arm11))
+  nil)
+
 (defun i2c-write-cnt (bus-idx b)
   (declare (type u8 bus-idx b))
   (let ((bus (i2c-obj bus-idx)))
@@ -968,7 +982,9 @@
               (setq *i2c2-target* 0 *cstick-idx* 0)))
           ;; Clear BUSY (bit 7) on completion and latch ACK/NACK in bit 4 (UNVERIFIED live timing).
           (setf (aref *i2c-cnt* bus-idx)
-                (logior (logandc2 b #x90) (if (/= ack 0) #x10 0))))
+                (logior (logandc2 b #x90) (if (/= ack 0) #x10 0)))
+          (when (logbitp 6 b)
+            (i2c-pulse-irq11 bus-idx)))
         (setf (aref *i2c-cnt* bus-idx) b)))
   nil)
 

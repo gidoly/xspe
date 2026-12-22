@@ -466,6 +466,10 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
 
 (defun arm-cp15-written (c key v)
   (declare (type arm c) (type u32 key v))
+  ;; ARM946E-S / ARM11 MPCore WFI (c7,c0,4 and ARM9 c7,c8,2): do not stay halted if an IRQ/FIQ is already pending.
+  (when (or (= key #x0704) (and (= *bus-master* 2) (= key #x0782)))
+    (when (or (/= (arm-irq-line c) 0) (/= (arm-fiq-line c) 0))
+      (setf (arm-halted c) 0)))
   ;; Mirror ARM946E-S standard (c5,c0,0/1) <-> extended (c5,c0,2/3) MPU access permissions.
   (when (= *bus-master* 2)
     (cond

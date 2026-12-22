@@ -121,8 +121,10 @@
                 (lle-write8 arm9-p (wrap 32 (+ addr j)) (mem-read 8 (+ ea off j)))))))
         (setf (arm-pc *arm11-0*) *firm-arm11-entry*
               (arm-cpsr *arm11-0*) #xD3
+              (arm-halted *arm11-0*) 0
               (arm-pc *arm9*) *firm-arm9-entry*
-              (arm-cpsr *arm9*) #xD3)
+              (arm-cpsr *arm9*) #xD3
+              (arm-halted *arm9*) 0)
         (setq *cfg9-bootenv* 1 *bus-master* 0)
         1)))
 
