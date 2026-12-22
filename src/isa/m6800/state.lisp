@@ -59,7 +59,7 @@
       :fields ((cf 0) (vf 1) (zf 2) (nf 3) (imf 4) (hf 5)))
   (x :width 16) (sp :width 16))
 
-(defexceptions m6800 :place (m6800-exc cpu) :exit (return-from m6800-sem 0)
+(defexceptions m6800 :place (m6800-exc cpu)
   :kinds ((:not-described +exc-refused+)))
 
 (defcontrol m6800 :pc (m6800-pc cpu) :npc (m6800-npc cpu) :addr-width 16 :insn-bytes 1 :rel-base :pc)

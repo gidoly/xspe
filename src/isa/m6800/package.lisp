@@ -17,6 +17,7 @@
     ;; memory helpers
     #:m6800-rd8 #:m6800-wr8 #:m6800-rd16 #:m6800-wr16
     ;; the guest role (exec.lisp)
+    #:m6800-decode #:m6800-execute
     #:m6800-reset #:m6800-step #:m6800-run
     ;; assembler helper (asm.lisp)
     #:m6800-assemble))
