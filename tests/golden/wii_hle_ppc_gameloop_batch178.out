@@ -1,0 +1,7 @@
+gx: a display copy that scales its lines or makes fields: copied one line to one
+irq: dec-cnt=1 pe-tok=1 tok=00001780 pe-fin=1
+gfx: efb=FF4080C0 xfb-nz=1
+si: btn=03808080
+done=B178D00E unk=0 unmap=0
+batch178: done
+[exit 0]
