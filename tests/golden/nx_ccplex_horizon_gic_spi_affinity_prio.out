@@ -1,0 +1,12 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010400
+nx ccplex: core 1 starts at EL3 at 007C010400
+ok Part 1: SPI 40 routed to Core 1 only
+ok Part 2: SPI 41 routed to Core 0 only
+ok Part 3: GICC_PMR masked SPI 42 at #x40 then fired at #xF0
+ok per-core IRQ counts and zero unexpected IARs
+ok both cores completed with zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_gic_spi_affinity_prio: all passed
+[exit 0]
