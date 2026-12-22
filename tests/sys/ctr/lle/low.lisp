@@ -59,6 +59,8 @@
     (dotimes (i 18)
       (mem-write 8 (+ +dsp-code+ i) (aref *dsp-prog* i)))
     (lle-write16 0 #x10203008 0)
+    ;; Enable ARM11 PXI receive FIFO (PXI_CNT11 bit 15) so #x1016300C pops ARM9's word
+    (lle-write32 0 #x10163004 #x8000)
     (lle-run 6400)
     (say 0 "arm11=" (hex (lle-read32 0 #x1FF80104) 8)
          " arm9=" (hex (lle-read32 0 #x1FF80100) 8)

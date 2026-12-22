@@ -96,8 +96,8 @@
   (lle-reset)
   (let ((u0 *lle-unmapped*))
     (declare (type u64 u0))
-    ;; SCU enable
-    (check-eq 30 (lle-read32 0 #x17E00004) #x00000001)
+    ;; SCU enable (New3DS default SCU_CONFIG reports 4 CPUs = #x00000003)
+    (check-eq 30 (lle-read32 0 #x17E00004) #x00000003)
     (lle-write32 0 #x17E00000 #x00000001)
     (check-eq 31 (lle-read32 0 #x17E00000) #x00000001)
     ;; GIC + WDT timer mode (PPI 30)

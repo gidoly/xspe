@@ -82,7 +82,8 @@
     ;; Clear WRAM readback buffer at #x08005800 + guard at #x08005C00
     (dotimes (i 257)
       (lle-write32 1 (+ #x08005800 (* i 4)) 0))
-    ;; Issue CMD18 read of 2 blocks at LBA 1
+    ;; Reload DATA32_BLKCNT=2 (CMD25 decremented it to 0) and issue CMD18 read of 2 blocks at LBA 1
+    (lle-write32 1 #x10006108 2)
     (lle-write16 1 #x1000601C #xFFFB)
     (tmio0-cmd 18 1)
     (check-eq 9  (logand (lle-read32 1 #x10006100) #x0100) #x0100) ; DATA32 RXRDY

@@ -203,7 +203,8 @@
     (lle-write16 1 #x10009006 5)
     (check-eq 43 (lle-read16 1 #x10009004) 3)
     (check-eq 44 (lle-read16 1 #x10009006) 5)
-    (check-eq 45 (lle-read32 1 #x10009004) 5)
+    ;; 32-bit read packs AES_BLKCNT (bits 31:16) | AES_MAC_BLKCNT (bits 15:0)
+    (check-eq 45 (lle-read32 1 #x10009004) #x00050003)
     (check-eq 46 (if (= *lle-unmapped* u0) 1 0) 1))
   nil)
 

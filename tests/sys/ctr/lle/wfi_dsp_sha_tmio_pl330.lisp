@@ -130,7 +130,8 @@
         (aref (ceva-dmem *dsp*) #xF001) #x1111
         (aref (ceva-dmem *dsp*) #xF002) #x2222
         (aref (ceva-dmem *dsp*) #xF003) #x3333)
-  (check-eq 30 (lle-read32 0 #x1FF40020) 0)
+  ;; Live O(1) dsp-wram-mirror-read keeps Shared WRAM Data bank 0 coherent while DSP runs
+  (check-eq 30 (lle-read32 0 #x1FF40020) #xBABECAFE)
   ;; Stepping DSP triggers reply mailbox and syncs DMEM -> Shared WRAM (+dsp-data+)
   (dsp-step-tick 1)
   (check-eq 31 (lle-read16 0 #x10103024) #x1111)
@@ -140,7 +141,8 @@
   ;; Asserting DSP reset (DSP_PCFG bit 0: 0 -> 1) flushes DMEM writes before ceva-reset
   (setf (aref (ceva-dmem *dsp*) #x0020) #x1357
         (aref (ceva-dmem *dsp*) #x0021) #x2468)
-  (check-eq 35 (lle-read32 0 #x1FF40040) 0)
+  ;; Live O(1) coherence reflects DMEM immediately; asserting DSP reset preserves it in +dsp-data+
+  (check-eq 35 (lle-read32 0 #x1FF40040) #x24681357)
   (lle-write16 0 #x10103008 #x0003)
   (check-eq 36 (lle-read32 0 #x1FF40040) #x24681357)
   nil)

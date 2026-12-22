@@ -93,9 +93,9 @@
   (lle-write32 1 #x1000902C #xFFFFFFFF) ; will carry into word 2 on block 1!
   (lle-write32 1 #x10009004 (ash 2 16)) ; BLKCNT = 2 AES blocks (bits 16..31)
   (lle-write32 1 #x10009000 #x50000000) ; mode 2 (CTR) + IRQ enable (bit 30)
-  ;; Block 0: all zeros
+  ;; Block 0: all zeros; AES_BLKCNT is in bits 31:16 of #x10009004 (1 block left -> #x00010000)
   (dotimes (i 4) (lle-write32 1 #x10009008 0))
-  (check-eq 24 (lle-read32 1 #x10009004) 1)
+  (check-eq 24 (lle-read32 1 #x10009004) #x00010000)
   ;; Counter carried to [0, 0, 1, 0]
   (check-eq 25 (lle-read32 1 #x10009028) 1)
   (check-eq 26 (lle-read32 1 #x1000902C) 0)

@@ -1889,7 +1889,9 @@
 
 (defun pdc-match-p (off)
   (declare (type u32 off))
-  (let ((a (logand off #xFFC)))
+  ;; PDC lives strictly in #x10400400..#x104005FF (off < #x1000); preserve bit 12
+  ;; so #x10401400..#x104015FF reaches PICA200 internal registers #x100..#x17F.
+  (let ((a (logand off #x1FFC)))
     (declare (type u32 a))
     (or (and (>= a #x400) (< a #x450))
         (= a #x450) (= a #x454) (= a #x458) (= a #x45C) (= a #x460) (= a #x464)

@@ -173,20 +173,25 @@
   (lle-write32 0 #x10101000 #x0000000D)
   (check-eq 74 (logand (lle-read32 0 #x17E01208) #x10) 0)
 
-  ;; ARM9 RSA (#x1000B000): RSA_SLOTSIZE write-protected when RSA_SLOTCNT bit 1 set
-  (lle-write32 1 #x1000B104 #x00000040)
-  (check-eq 75 (lle-read32 1 #x1000B104) #x00000040)
-  (lle-write32 1 #x1000B100 #x00000002) ; WRITE_PROTECT slot 0
-  (lle-write32 1 #x1000B104 #x00000020) ; must be ignored
-  (check-eq 76 (lle-read32 1 #x1000B104) #x00000040)
-  ;; Slot 1 remains writable
-  (lle-write32 1 #x1000B114 #x00000020)
-  (check-eq 77 (lle-read32 1 #x1000B114) #x00000020)
+  ;; ARM9 RSA (#x1000B000): RSA_SLOTSIZE is RO hardware-latched by RSA_EXPFIFO and
+  ;; write-protected when RSA_SLOTCNT bit 1 (WRITE_PROTECT) is set.
+  (lle-write32 1 #x1000B000 #x00000000) ; select slot 0
+  (lle-write32 1 #x1000B200 #x00010001)
+  (lle-write32 1 #x1000B200 #x00010003)
+  (check-eq 75 (lle-read32 1 #x1000B104) #x00000002)
+  (lle-write32 1 #x1000B100 #x00000003) ; WRITE_PROTECT slot 0 (keep KEY_SET bit 0)
+  (lle-write32 1 #x1000B200 #x00010005) ; must be ignored while protected
+  (check-eq 76 (lle-read32 1 #x1000B104) #x00000002)
+  ;; Slot 1 remains writable via EXPFIFO
+  (lle-write32 1 #x1000B000 #x00000010) ; select slot 1
+  (lle-write32 1 #x1000B200 #x00000011)
+  (check-eq 77 (lle-read32 1 #x1000B114) #x00000001)
   nil)
 
 (defun test-scu-filter-and-access-regs ()
   (lle-reset)
-  (check-eq 80 (lle-read32 0 #x17E00004) #x00000001)
+  ;; SCU_CONFIG reports 4 CPUs (#x00000003) on New3DS default (CFG11_SOCINFO bit 2 set)
+  (check-eq 80 (lle-read32 0 #x17E00004) #x00000003)
   (check-eq 81 (lle-read32 0 #x17E00040) 0)
   (check-eq 82 (lle-read32 0 #x17E00044) 0)
   (check-eq 83 (lle-read32 0 #x17E00050) 0)

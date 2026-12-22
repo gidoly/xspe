@@ -14,8 +14,8 @@
   nil)
 
 (defun test-scu ()
-  ;; SCU_CFG reports 2 CPUs, SMP (#x00000001)
-  (check-eq 1 (lle-read32 0 #x17E00004) #x00000001)
+  ;; SCU_CFG reports 4 CPUs on New3DS default (#x00000003)
+  (check-eq 1 (lle-read32 0 #x17E00004) #x00000003)
   ;; SCU_CTRL R/W masked to #x1F
   (lle-write32 0 #x17E00000 #xFFFFFFFF)
   (check-eq 2 (lle-read32 0 #x17E00000) #x0000001F)

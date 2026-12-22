@@ -211,8 +211,10 @@
     (mem-write 32 (+ firm #x48) #x00002000 :le)
     (mem-write 32 (+ firm #x4C) #x00000000 :le)
     (lle-write32 0 #x20008000 #xA5A5A5A5)
-    (check-eq 62 (lle-load-firm-mem firm #x2000) 1)
-    (check-eq 63 *firm-ok* 1)
+    ;; Hardened lle-load-firm-mem rejects out-of-bounds/overflowing FIRM sections
+    ;; before mutating memory and clears *firm-ok*.
+    (check-eq 62 (lle-load-firm-mem firm #x2000) 0)
+    (check-eq 63 *firm-ok* 0)
     (check-eq 64 (lle-read32 0 #x20008000) #xA5A5A5A5)
     ;; Invalid FIRM parse clears stale *firm-ok* and entry points
     (check-eq 65 (lle-parse-firm firm #x100) 0)

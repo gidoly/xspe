@@ -181,8 +181,9 @@
   (lle-write8  0 #x10140425 #xBE)
   (lle-write16 0 #x10140426 #xDEAD)
   (check-eq 48 (lle-read32 0 #x10140424) #xDEADBE00)
+  ;; PDN_LGR_SOCMODE (#x10141300) only implements bits 2:0; reserved byte 1 (#x10141301) is masked to 0
   (lle-write8  0 #x10141301 #x05)
-  (check-eq 49 (lle-read16 0 #x10141300) #x0500)
+  (check-eq 49 (lle-read16 0 #x10141300) #x0000)
   ;; Seed flat boot9, boot11, and OTP, then test SYSPROT9/11 sticky OR-latch + lockout
   (mem-write 32 (+ +boot9+ #x0000) #xB9000001 :le)
   (mem-write 32 (+ +boot9+ #x8000) #xB9800002 :le)
@@ -242,7 +243,8 @@
   ;; SCU_CTRL (#x17E00000) and SCU_CONFIG (#x17E00004) subword R/W
   (lle-write8  0 #x17E00000 #x05)
   (check-eq 70 (lle-read8  0 #x17E00000) #x05)
-  (check-eq 71 (lle-read8  0 #x17E00004) #x01)
+  ;; SCU_CONFIG reports 4 CPUs (#x03) on New3DS default
+  (check-eq 71 (lle-read8  0 #x17E00004) #x03)
   ;; Private Timer LOAD (#x17E00600) & CTL (#x17E00608) subword R/W
   (lle-write16 0 #x17E00600 #x1234)
   (lle-write16 0 #x17E00602 #x5678)
@@ -259,8 +261,9 @@
   ;; L2C-310 (#x17E10000..#x17E10FFF) subword R/W on New3DS (default SOCINFO=7)
   (check-eq 76 (lle-read8  0 #x17E10000) #xC8)
   (check-eq 77 (lle-read8  0 #x17E10003) #x41)
+  ;; L2C_AUX_CTRL (#x17E10104) masks writes with #x7FFF3C01 (low half #xBEEF -> #x3C01)
   (lle-write16 0 #x17E10104 #xBEEF)
-  (check-eq 78 (lle-read32 0 #x17E10104) #x0202BEEF)
+  (check-eq 78 (lle-read32 0 #x17E10104) #x02023C01)
   (lle-write8  0 #x17E10214 #x55)
   (lle-write8  0 #x17E10215 #x01)
   (check-eq 79 (lle-read32 0 #x17E10214) #x00000155)

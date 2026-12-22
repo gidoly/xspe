@@ -113,8 +113,8 @@
       (check-eq (+ 40 i) (lle-read32 0 #x1016300C) (+ #xA0000000 i)))
     (check-eq 56 (lle-read32 1 #x10008004) #x8101)
     (check-eq 57 (lle-read32 0 #x10163004) #x8101)
-    ;; ARM11 underflow sets error bit 14, W1C clears
-    (check-eq 58 (lle-read32 0 #x1016300C) 0)
+    ;; ARM11 underflow sets error bit 14 and returns last popped word (#xA000000F), W1C clears
+    (check-eq 58 (lle-read32 0 #x1016300C) #xA000000F)
     (check-eq 59 (lle-read32 0 #x10163004) #xC101)
     (lle-write32 0 #x10163004 #xC000)
     (check-eq 60 (lle-read32 0 #x10163004) #x8101)
@@ -131,7 +131,8 @@
       (check-eq (+ 65 i) (lle-read32 1 #x1000800C) (+ #xB0000000 i)))
     (check-eq 81 (lle-read32 0 #x10163004) #x8101)
     (check-eq 82 (lle-read32 1 #x10008004) #x8101)
-    (check-eq 83 (lle-read32 1 #x1000800C) 0)
+    ;; ARM9 underflow sets error bit 14 and returns last popped word (#xB000000F)
+    (check-eq 83 (lle-read32 1 #x1000800C) #xB000000F)
     (check-eq 84 (lle-read32 1 #x10008004) #xC101)
     (lle-write32 1 #x10008004 #xC000)
     (check-eq 85 (lle-read32 1 #x10008004) #x8101)
