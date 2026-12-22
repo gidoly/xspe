@@ -20,11 +20,11 @@
 (defconstant +mvd-status-uninit+ 0)
 (defconstant +mvd-status-idle+ 1)
 (defconstant +mvd-status-decoded+ 2)
-(defconstant +mvd-cfg-cap+ 64)
+(defconstant +mvd-cfg-cap+ 268)
 
 (declaim (type u32 *mvd-initialized* *mvd-mode* *mvd-input-type* *mvd-output-type*
                *mvd-workbuf-size* *mvd-status* *mvd-frames-decoded* *mvd-cfg-len*)
-         (type (simple-array u8 (64)) *mvd-cfg*))
+         (type (simple-array u8 (268)) *mvd-cfg*))
 
 (defparameter *mvd-initialized* 0)
 (defparameter *mvd-mode* 0)
@@ -34,7 +34,7 @@
 (defparameter *mvd-status* +mvd-status-uninit+)
 (defparameter *mvd-frames-decoded* 0)
 (defparameter *mvd-cfg-len* 0)
-(defparameter *mvd-cfg* (make-array 64 :element-type 'u8 :initial-element 0))
+(defparameter *mvd-cfg* (make-array 268 :element-type 'u8 :initial-element 0))
 
 (defun mvd-reset ()
   (setq *mvd-initialized* 0 *mvd-mode* 0 *mvd-input-type* 0 *mvd-output-type* 0

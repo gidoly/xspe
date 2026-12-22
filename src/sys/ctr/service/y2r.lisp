@@ -188,9 +188,10 @@
 (defctr-raw-command "xspe::ctr::y2r" #x2A (2 0) (out 2 0) +ok+)
 (defctr-raw-command "xspe::ctr::y2r" #x2B (1 0)
   (let ((e (y2r-event)))
-    (setq *y2r-in* 0 *y2r-out* 0 *y2r-rotation* 0 *y2r-block* 0 *y2r-width* 1024 *y2r-lines* 1024 *y2r-alpha* 0)
+    (setq *y2r-in* 0 *y2r-out* 0 *y2r-rotation* 0 *y2r-block* 0 *y2r-width* 1024 *y2r-lines* 1024 *y2r-alpha* 0
+          *y2r-done* 0)
     (dotimes (k 8) (setf (aref *y2r-coef* k) 0))
-    (dotimes (k 4) (setf (aref *y2r-addr* k) 0 (aref *y2r-unit* k) 0 (aref *y2r-gap* k) 0))
+    (dotimes (k 4) (setf (aref *y2r-addr* k) 0 (aref *y2r-unit* k) 0 (aref *y2r-gap* k) 0 (aref *y2r-yuyv* k) 0))
     (unless (= e 0) (setf (oa e) 0)))
   +ok+)
 (defctr-raw-command "xspe::ctr::y2r" #x2C (1 0) +ok+)

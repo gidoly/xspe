@@ -65,17 +65,18 @@
            (wide (logand *mic-encoding* 1)) (signed (logand *mic-encoding* 2))
            (bytes (* units +mic-unit+ (+ wide 1))) (full nil))
       (declare (type u32 va room wide signed bytes))
-      (dotimes (k bytes)
-        (when (< *mic-offset* room)
-          ;; unsigned silence is the middle of the range: 80h, or 00h 80h for 16 bits
-          (wr8 (+ va *mic-start* *mic-offset*)
-               (if (or (/= signed 0) (and (= wide 1) (= (logand *mic-offset* 1) 0))) 0 #x80))
-          (setq *mic-offset* (+ *mic-offset* 1))
-          (when (= *mic-offset* room)
-            (setq full t)
-            (when (= *mic-loop* 1) (setq *mic-offset* 0)))))
-      (wr32 (+ va *mic-shared-size* -4) *mic-offset*)
-      (when full (signal-obj *mic-event*))))
+      (unless (= va 0)
+        (dotimes (k bytes)
+          (when (< *mic-offset* room)
+            ;; unsigned silence is the middle of the range: 80h, or 00h 80h for 16 bits
+            (wr8 (+ va *mic-start* *mic-offset*)
+                 (if (or (/= signed 0) (and (= wide 1) (= (logand *mic-offset* 1) 0))) 0 #x80))
+            (setq *mic-offset* (+ *mic-offset* 1))
+            (when (= *mic-offset* room)
+              (setq full t)
+              (when (= *mic-loop* 1) (setq *mic-offset* 0)))))
+        (wr32 (+ va *mic-shared-size* -4) *mic-offset*)
+        (when full (signal-obj *mic-event*)))))
   (setq *mic-units* (+ *mic-units* units))
   nil)
 
@@ -112,7 +113,7 @@
             (declare (type u32 size o))
             (unless (= o 0) (setq *mic-block* o *mic-shared-size* (min size (ob o))))
             (mic-reply 1 0)))
-    (#x02 (setq *mic-block* 0) (mic-reply 1 0))          ; UnmapSharedMem
+    (#x02 (setq *mic-block* 0 *mic-shared-size* 0) (mic-reply 1 0)) ; UnmapSharedMem
     (#x03 (let ((enc (in 1)) (rate (in 2)) (start (in 3)) (size (in 4)) (loop-it (logand (in 5) #xFF)))
             (declare (type u32 enc rate start size loop-it))     ; StartSampling(encoding, rate, offset, size, loop)
             (cond ((> enc 3) (mic-refuse 0 enc))
