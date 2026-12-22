@@ -1,0 +1,9 @@
+b82-stm: pwr=0/0/0/0/0 led=0/1234/FFFFFC07/1234 fl=0/56 vd=0/0/1/FFFFFC07/1 rv=0 im=0 ob=FFFFFC07
+gc: bus +FFFFFFFC: a 32-bit write of 00000008 is not described, no register holds it (pc 00000000)
+b82-eh: reg=80000001/FFFFFC07/1 rbad=FFFFFC07/1 del=0/0/1 pop=0/1 cls=0 wrp=0
+b82-di: inq=1/20080714/FFFFFC07/FFFFFC07 id=FFFFFC07/2 err=1/1/0 rd=FFFFFC07/FFFFFC07/FFFFFC07/FFFFFC07 rst=1/1 op=FFFFFC07/FFFFFC07/FFFFFC07/FFFFFC07
+wii: /dev/aes IOS_IOCTLV 0099 is not implemented
+b82-aes: bad=FFFFFC07/FFFFFC07/FFFFFC07/FFFFFC07 rt=0/0/1
+b82-sha: init=0 upd=FFFFFC07 sh19=FFFFFC07/0 sh1=FFFFFC07/0 ok=0/A9993E36
+b82-done: unmapped=1 unknown=1
+[exit 0]
