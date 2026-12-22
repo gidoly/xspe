@@ -1,0 +1,9 @@
+dsp: the audio DMA (32 bytes from 00004000) is not described: no audio goes out and no block is read
+arm-boot: start=B1510001 ver=00000021 compat=00000003 pllai-ext=000011CC pllai=000011D0 ack=B151AC00 arm-done=CAFEBABE
+arm-ohci1: rev=00000010 cmd-rst=00000000 ctrl-rst=00000000 rhdesc=00000002 port0=00000000
+ppc-ai: irq=1 cr=0000000F vr=00005678 it=4 scnt=4 ack=00000006
+ppc-dsp: irq=1 csr=00000018 ack=00000010 madrr=00004000 len=00008001
+ppc-ipc: total=3 ipc=1 msg=10050000 verify=1 ppc-done=B151D00E
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch151: done
+[exit 0]
