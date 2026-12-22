@@ -884,7 +884,7 @@
 
 (defun nca-key-u64 (arr off)
   "pack 8 little-endian bytes from U8 array ARR at OFF into a U64"
-  (declare (type (simple-array u8 (*)) arr) (type u32 off))
+  (declare (type (simple-array u8 (48)) arr) (type u32 off))
   (let ((v 0))
     (declare (type u64 v))
     (dotimes (i 8 v)
@@ -892,7 +892,7 @@
 
 (defun nca-aes128-load-key (key-arr off)
   "load expanded AES-128 round keys for KEY-ARR[OFF..OFF+15], using the 4-slot (lo, hi) LRU cache"
-  (declare (type (simple-array u8 (*)) key-arr) (type u32 off))
+  (declare (type (simple-array u8 (48)) key-arr) (type u32 off))
   (let ((lo (nca-key-u64 key-arr off))
         (hi (nca-key-u64 key-arr (+ off 8)))
         (hit #xFFFFFFFF)

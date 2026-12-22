@@ -118,6 +118,9 @@
           (setq ok 0))))
     (format t "evict20 ok=~D misses=~D hits=~D occ=~D~%"
             ok os.horizon.fs::*romfs-open-misses* os.horizon.fs::*romfs-open-hits* (lru-occupied)))
+  ;; Verify concrete (simple-array u8 (48)) signature on nca-key-u64 / nca-aes128-load-key
+  (os.horizon::nca-aes128-load-key os.horizon::*nca-key* 0)
+  (assert (integerp (os.horizon::nca-key-u64 os.horizon::*nca-key* 0)))
 
   ;; 4. f19 is hot (hit), f00 was evicted (miss)
   (hk/nnfs-read-file *cpu* out (aref handles 19) 0 buf 16)
