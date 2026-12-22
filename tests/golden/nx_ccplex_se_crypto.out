@@ -1,0 +1,19 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 SE AES-128 ECB encrypt differs from plaintext
+ok CCPLEX A57 SE OP_DONE asserts INT_STATUS bit 4 and GIC SPI 58 (IRQ 90)
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 SE W1C clears INT_STATUS bit 4
+ok CCPLEX A57 SE AES-128 ECB decrypt matches plaintext
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 SE keyslot 0 sticky lock blocks read and re-set
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 SE AES-128 CBC encrypt differs from plaintext
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 SE AES-128 CBC decrypt matches plaintext
+ok CCPLEX A57 SE SHA-256("abc") matches FIPS 180-4
+ok no unmapped SoC accesses
+nx_ccplex_se_crypto: all passed
+[exit 0]
