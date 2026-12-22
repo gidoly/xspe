@@ -74,7 +74,7 @@
   :track-handle sm53-dxr-htrack
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::f2i-r
-          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::txd))
+          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::txd isa.nvsass::ast))
 
 (let ((x (make-sm53dxr-xl)))
   (flet ((run-sm53 (label stage insns expect-win)
@@ -107,6 +107,31 @@
           (sm53dxr-unit-base x) 0
           (sm53dxr-unit-count x) 16)
     (let ((nb (sm53dxr-translate x 2 0 0)))
-      (dxr-check "sm53-dxil-ps-f2i-half-signed" (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))))
+      (dxr-check "sm53-dxil-ps-f2i-half-signed" (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))
+    ;; Verify unwritten SV_Position.w defaults to 1.0f (#x3F800000) on both DXIL and SPIR-V
+    (let* ((words (isa.nvsass::sm53-program
+                   '((isa.nvsass::mov32i :rd 0 :imm32 #x3F000000)
+                     (isa.nvsass::ast :rd 0 :ra 255 :rc 255 :offset #x70 :size 0)
+                     (isa.nvsass::ast :rd 0 :ra 255 :rc 255 :offset #x74 :size 0)
+                     (isa.nvsass::ast :rd 0 :ra 255 :rc 255 :offset #x78 :size 0)
+                     (isa.nvsass::exit))))
+           (n (length words))
+           (pos-w-is-one-p (lambda ()
+                             (let ((ok nil))
+                               (dotimes (i core:*grv-n* ok)
+                                 (when (and (= (aref core:*grv-kind* i) (core:grv-kind "output"))
+                                            (= (core:grv-imm-of i) 3))
+                                   (let ((v (core:grv-arg-of i 1)))
+                                     (when (and (= (aref core:*grv-kind* v) (core:grv-kind "const"))
+                                                (= (core:grv-imm-of v) #x3F800000))
+                                       (setq ok t)))))))))
+      (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+      (setf (sm53dxr-stage x) (gfx-code shade-stage vertex)
+            (aref (core:sif-out-kind (sm53dxr-iface x)) 0) (gfx-code shade-slot position))
+      (dotimes (c 4) (setf (aref (sm53dxr-out-word x) c) (+ 1 (ash #x70 -2) c)))
+      (let ((nb (sm53dxr-translate x n 0 0)))
+        (dxr-check "sm53-dxil-vs-unwritten-pos-w-one"
+                   (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb)
+                        (funcall pos-w-is-one-p)))))))
 
 (format t "isel_dxil_refusals: ok~%")

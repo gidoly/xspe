@@ -27,7 +27,7 @@
   :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
   :track-handle sm53-ldg-htrack
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
-  :names (isa.nvsass::exit isa.nvsass::bra
+  :names (isa.nvsass::exit isa.nvsass::bra isa.nvsass::ast
           isa.nvsass::mov32i isa.nvsass::mov-r isa.nvsass::mov-c isa.nvsass::s2r
           isa.nvsass::fadd-r isa.nvsass::ffma-r
           isa.nvsass::tex isa.nvsass::tex-b
@@ -153,4 +153,24 @@
                 (tex-b :rd 4 :ra 0 :rb 8 :mask 15 :ttype 1 :lod 1)
                 (bra :pred 0 :target (:to :loop))
                 (exit))
-              1 0)))
+              1 0)
+    ;; Verify unwritten SV_Position.w defaults to 1.0f (#x3F800000) on SPIR-V
+    (let* ((words (isa.nvsass::sm53-program
+                   '((isa.nvsass::mov32i :rd 0 :imm32 #x3F000000)
+                     (isa.nvsass::ast :rd 0 :ra 255 :rc 255 :offset #x70 :size 0)
+                     (isa.nvsass::ast :rd 0 :ra 255 :rc 255 :offset #x74 :size 0)
+                     (isa.nvsass::ast :rd 0 :ra 255 :rc 255 :offset #x78 :size 0)
+                     (isa.nvsass::exit))))
+           (n (length words)))
+      (dotimes (i n) (setf (aref (sm53ldg-code x) i) (aref words i)))
+      (setf (sm53ldg-stage x) 0
+            (aref (core:sif-out-kind (sm53ldg-iface x)) 0) (gfx-code shade-slot position))
+      (dotimes (c 4) (setf (aref (sm53ldg-out-word x) c) (+ 1 (ash #x70 -2) c)))
+      (let ((nw (sm53ldg-translate x n 0 0)) (ok nil))
+        (dotimes (i core:*grv-n*)
+          (when (and (= (aref core:*grv-kind* i) (core:grv-kind "output")) (= (core:grv-imm-of i) 3))
+            (let ((v (core:grv-arg-of i 1)))
+              (when (and (= (aref core:*grv-kind* v) (core:grv-kind "const")) (= (core:grv-imm-of v) #x3F800000))
+                (setq ok t)))))
+        (unless (and (> nw 0) (= (sm53ldg-why x) 0) (= (aref (sm53ldg-words x) 0) #x07230203) ok)
+          (error "sm53ldg: FAILED vs-unwritten-pos-w-one (nw=~D why=~D ok=~A)" nw (sm53ldg-why x) ok))))))
