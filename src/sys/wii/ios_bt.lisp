@@ -1302,16 +1302,16 @@
   "parse an outbound HCI ACL + L2CAP packet from guest RAM DATA-PA and return ACL TX credit"
   (declare (type u32 data-pa data-len))
   (when (and (/= data-pa 0) (>= data-len 8))
-    (let* ((handle (logand (logior (gc-read8 data-pa) (ash (gc-read8 (+ data-pa 1)) 8)) #x0FFF))
-           (l2cap-len (logior (gc-read8 (+ data-pa 4)) (ash (gc-read8 (+ data-pa 5)) 8)))
-           (dcid (logior (gc-read8 (+ data-pa 6)) (ash (gc-read8 (+ data-pa 7)) 8)))
+    (let* ((handle (logand (logior (gc-read8 data-pa) (ash (gc-read8 (wrap 32 (+ data-pa 1))) 8)) #x0FFF))
+           (l2cap-len (logior (gc-read8 (wrap 32 (+ data-pa 4))) (ash (gc-read8 (wrap 32 (+ data-pa 5))) 8)))
+           (dcid (logior (gc-read8 (wrap 32 (+ data-pa 6))) (ash (gc-read8 (wrap 32 (+ data-pa 7))) 8)))
            (avail (- data-len 8))
            (pay-len (if (< avail l2cap-len) avail l2cap-len)))
       (declare (type u32 l2cap-len avail pay-len) (type u16 handle dcid))
       (cond
-        ((= dcid #x0001) (bt-handle-l2cap-sig (+ data-pa 8) pay-len))
+        ((= dcid #x0001) (bt-handle-l2cap-sig (wrap 32 (+ data-pa 8)) pay-len))
         ((or (= dcid +bt-cid-ctrl+) (= dcid +bt-cid-intr+))
-         (bt-handle-wm-hid (+ data-pa 8) pay-len))
+         (bt-handle-wm-hid (wrap 32 (+ data-pa 8)) pay-len))
         (t nil))
       ;; HCI Number_Of_Completed_Packets (0x13) to replenish host ACL TX credit window
       (setf (aref *bt-tmp* 0) #x13
@@ -1327,7 +1327,7 @@
 (defun ios-bt-ioctlv (req-pa ioctl in-cnt out-cnt vec-pa)
   "handle USBV0 IOS_Ioctlv on /dev/usb/oh1/57e/305 (0=CTRLMSG, 1=BLKMSG, 2=INTRMSG)"
   (declare (type u32 req-pa ioctl in-cnt out-cnt vec-pa))
-  (if (= vec-pa 0)
+  (if (or (= vec-pa 0) (> in-cnt 32) (> out-cnt 32))
       +ipc-einval+
       (cond
         ((= ioctl 0)                    ; USBV0_IOCTL_CTRLMSG -> HCI command

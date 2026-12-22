@@ -233,10 +233,12 @@
   (declare (type isa.gx:flipper g) (type u32 pa bytes) (ignorable g pa bytes))
   (build-case
     (:interp nil)
-    (t (unless (= bytes 0)
-         (loop for ln of-type u32 from (ash pa -8) to (ash (+ pa bytes -1) -8)
-               while (< ln +code-lines+)
-               do (code-stored (ash ln 8))))))
+    (t (when (and (/= bytes 0) (< pa +mem1-size+))
+         (let ((end (min (the u64 +mem1-size+) (+ (the u64 pa) (the u64 bytes)))))
+           (declare (type u64 end))
+           (loop for ln of-type u32 from (ash pa -8) to (ash (wrap 32 (- end 1)) -8)
+                 while (< ln +code-lines+)
+                 do (code-stored (ash ln 8)))))))
   nil)
 
 (defun code-dirty-next ()
@@ -300,7 +302,7 @@
   (cond ((mem1-p pa 64) (mem1-read 64 pa))
         ((mem2-p pa 64) (mem2-read 64 pa))
         ((lc-p pa 64) (mem-read 64 pa))
-        (t (logior (ash (gc-read32 pa) 32) (gc-read32 (+ pa 4))))))
+        (t (logior (ash (gc-read32 pa) 32) (gc-read32 (wrap 32 (+ pa 4)))))))
 
 (defun gc-write32 (pa v)
   (declare (type u32 pa v))
@@ -360,7 +362,7 @@
         ((mem2-p pa 64) (mem2-write 64 pa v))
         ((lc-p pa 64) (mem-write 64 pa v))
         ((pipe-p pa) (gx-fifo-write 8 v))
-        (t (gc-write32 pa (ash v -32)) (gc-write32 (+ pa 4) (logand v #xFFFFFFFF))))
+        (t (gc-write32 pa (ash v -32)) (gc-write32 (wrap 32 (+ pa 4)) (logand v #xFFFFFFFF))))
   nil)
 
 ;;; the CPU's accesses: translated first

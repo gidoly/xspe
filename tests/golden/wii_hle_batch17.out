@@ -1,0 +1,10 @@
+bt-ioctlv-guards: FFFFFC07 FFFFFC07 FFFFFC07 FFFFFC07
+di-ioctlv-guards: FFFFFC07 FFFFFC07 FFFFFC07 FFFFFC07
+gc: bus +FFFFFFFC: a 8-bit read is not described, it gives 0 (pc 00000000)
+gc: bus +FFFFFFFD: a 8-bit read is not described, it gives 0 (pc 00000000)
+bt-acl-wrap-evt: 1
+gc: bus +FFFFFFFC: a 32-bit write of 00000000 is not described, no register holds it (pc 00000000)
+es-wrap-rc: 0 0
+bus-wrap64: 0000000055667788 NIL
+hle-batch17: done
+[exit 0]
