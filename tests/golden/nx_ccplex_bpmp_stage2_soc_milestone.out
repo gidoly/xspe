@@ -1,0 +1,13 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010400
+nx ccplex: core 1 starts at EL3 at 007C010400
+ok BPMP cold-boot handoff, IPATCH mask, and halt
+ok dual-core CCPLEX visited EL2 (8), EL1 (4), and EL0 completion
+ok Stage-2 VMID=1 vs VMID=2 isolation on VA/IPA #x80030000 (IPA stays 0)
+ok GM20B, DC-A, and TSEC probed through Stage-1 TTBR1 + Stage-2
+ok bidirectional GICv2 SGI IPI (SGI #1 -> Core 1, SGI #2 -> Core 0)
+ok zero unexpected EL2 and EL1 faults
+ok no unmapped SoC accesses
+nx_ccplex_bpmp_stage2_soc_milestone: all passed
+[exit 0]
