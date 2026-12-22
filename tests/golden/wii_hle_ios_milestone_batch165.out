@@ -1,0 +1,15 @@
+wbfs-slot: s0 0/0000/2/1/524D4745 s1 1/0000/2/1/524D4750
+di-ok: i12 1/00000002/20080714 da 1/1 r70 1/524D4750 r8d 1/524D4750
+di-bad: FFFFFC07 FFFFFC07 FFFFFC07 FFFFFC07 FFFFFC07 FFFFFC07 FFFFFC07 FFFFFC07
+di-open: r93 1/0/o1 r94 1/0/o1 oob 2/FFFFFFFF bad FFFFFC07 c 0
+wbfs-rst: slot -1 discs 0
+es-crypt: tv 0/00010000-524D4745/FFFF crypt FFFFFC07/0/0/ct1/rt1/iv11 sign 0/00010002/v0/FFFFFC07/FFFFFC07
+es-ios: init 3A/0 l1 0/24/1 v1 0/24 l2 0/24/2 rst 3A/0 c 0
+stm-eh: fn0 0 p1 1 bad FFFFFC07 rst 1/00020000/0 pwr 1/00000800/0 rel 0/00000000/0 c 0/0
+kbd: e0 0/00000000 p 1111 ev 16/0 16/2/02/04/05 16/3/04 16/1 led 0/0/05 bad FFFFFC07/FFFFFC07/FFFFFC07 c 0
+bt-hid: st 36 leds 30 ir 1 spk 1/1 m34 34/73/84/01 m36 36/FF/FF/73/84/01 cc34 CA/CD/AB
+ccp-cal: id 01/01/01 m0 FC m1 04 m14 55 m15 AA
+mp-cal: fast 1F/7F s 04 csum 4F/A4 slow 1F/7F s 01 csum 46/9B
+bb-cal: csum 75/CA temp 19/00
+milestone165-done: bt-close 0 unknown 0 unmapped 0
+[exit 0]
