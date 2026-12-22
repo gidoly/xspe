@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+tegra gm20b: BAR1 in physical mode is not described: reads 0
+tegra gm20b: BAR1 offset 000020 is not mapped: reads 0 (said once)
+ok completion marker
+ok GM20B PMC_INTR_EN_CLEAR_0 clears enable and updates INTR_0
+ok GM20B GPC_BCAST_NDIV_SLOWDOWN_DEBUG mirrors EN_DYNRAMP
+ok GM20B FB/L2 flushes and MMU_VPR_INFO FETCH self-clear
+ok GM20B PTOP RO topology and DEVICE_INFO for GR and CE2
+ok GM20B PRI ring master command, results, and RO station counts
+ok GM20B PMU Falcon STARTCPU halts with MAILBOX0=0 and MAILBOX1 kept
+ok GM20B FECS STARTCPU, MAILBOX_SET/CLEAR, and CPUCTL_ALIAS
+ok GM20B FECS METHOD_PUSH image sizes, bind, ctxsw, and default pass
+ok GM20B BAR1 physical refusal, 64 KiB big page DRAM write, and unmapped drop
+ok unmapped MMIO count
+nx_ccplex_gm20b_fecs_pmu_bar1: all passed
