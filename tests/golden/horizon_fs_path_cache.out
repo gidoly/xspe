@@ -1,0 +1,8 @@
+fs: the RomFS: made from romfs/, 4 folders, 67 files, 4651 bytes
+mount0 rc=0 gen=2 stage_ok=1
+miss_hit deep=(0 1) txt="PathCacheOK" dir=(0 0 cnt=1) neg=(202 202) m=3 h=4 occ=3
+fill64 ok=1 m=67 h=68 ev=3 occ=64
+evict66 ok=1 m=70 h=131 ev=6 occ=64
+fs: the RomFS: made from romfs/, 1 folders, 2 files, 544 bytes
+remount gen=3 extra=(0 1) p00=(16 "RemountedOK!1234") m=73 h=133 occ=2
+[exit 0]
