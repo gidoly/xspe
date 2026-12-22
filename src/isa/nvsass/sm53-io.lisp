@@ -157,9 +157,9 @@
   (if (= f48w2 3)
       (raise :not-described)
       (let* ((val (pred-neg f39w3 b42))
-             (own (ash 1 (sm53-lane cpu)))
+             (own (wrap 32 (ash 1 (sm53-lane cpu))))
              (mask (if (= val 1) own 0))
-             (res (case f48w2 (0 val) (1 val) (t 1))))
+             (res (if (= f48w2 2) 1 val)))
         (set-pred f45w3 res)
         (set-reg gpr rd mask))))
 

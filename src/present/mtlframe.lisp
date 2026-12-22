@@ -52,7 +52,7 @@
   (dotimes (i 5)
     (setf (aref (pr-cfs-lib p) i) 0 (aref (pr-cfs-fn p) i) 0))
   (setf (pr-tex-mask p) 0)
-  (dotimes (i 20)
+  (dotimes (i 32)
     (setf (aref (pr-tex-views p) i) 0 (aref (pr-tex-samplers p) i) 0))
   (present-stage-invalidate)
   nil)

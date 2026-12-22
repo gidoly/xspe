@@ -82,8 +82,9 @@
 #define DX12P_MAX_CBV_EXTRA_BANKS 18u
 #define DX12P_MAX_EXTRA_CBV 32768u
 #define DX12P_MAX_SAMPLERS 2048u
-#define DX12P_SMP_TABLES_PER_SLOT 44u
-#define DX12P_SRV_TABLES_PER_SLOT 819u
+#define DX12P_TEX_UNITS 32u
+#define DX12P_SMP_TABLES_PER_SLOT 28u
+#define DX12P_SRV_TABLES_PER_SLOT 512u
 #define DX12P_MAX_SHADERS 2048u
 #define DX12P_UPLOAD_DEFAULT (256u * 1024u * 1024u)
 #define DX12P_UPLOAD_MIN (1u * 1024u * 1024u)
@@ -148,11 +149,11 @@ static struct {
 	uint8_t srv_view_used[DX12P_MAX_SRV_VIEWS];
 	uint8_t smp_def_used[DX12P_MAX_SAMPLER_DEFS];
 	uint32_t srv_tbl_used[DX12P_IN_FLIGHT];
-	uint32_t srv_last_keys[DX12P_IN_FLIGHT][20];
+	uint32_t srv_last_keys[DX12P_IN_FLIGHT][DX12P_TEX_UNITS];
 	uint64_t srv_last_gpu[DX12P_IN_FLIGHT];
 	int srv_last_valid[DX12P_IN_FLIGHT];
 	uint32_t smp_tbl_count[DX12P_IN_FLIGHT];
-	uint32_t smp_tbl_keys[DX12P_IN_FLIGHT][DX12P_SMP_TABLES_PER_SLOT][20];
+	uint32_t smp_tbl_keys[DX12P_IN_FLIGHT][DX12P_SMP_TABLES_PER_SLOT][DX12P_TEX_UNITS];
 	uint32_t cbv_desc_used[DX12P_IN_FLIGHT];
 	uint32_t cbv_last_count[DX12P_IN_FLIGHT][2];
 	uint32_t cbv_last_off[DX12P_IN_FLIGHT][2][DX12P_MAX_CBV_EXTRA_BANKS];
@@ -2517,7 +2518,7 @@ void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint3
 
 void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, const uint32_t *smp_ids)
 {
-	uint32_t eff_srv[20], eff_smp[20], u, s, tbl_idx;
+	uint32_t eff_srv[DX12P_TEX_UNITS], eff_smp[DX12P_TEX_UNITS], u, s, tbl_idx;
 	uint32_t srv_base, smp_base;
 	D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu, smp_gpu;
 	D3D12_CPU_DESCRIPTOR_HANDLE null_srv, null_smp;
@@ -2541,7 +2542,7 @@ void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, co
 	null_srv = heap_cpu_at(P.srv_cpu_heap, P.srv_inc, DX12P_MAX_IMAGES + DX12P_MAX_SRV_VIEWS);
 	null_smp = heap_cpu_at(P.smp_cpu_heap, P.sampler_inc, DX12P_MAX_SAMPLER_DEFS);
 
-	for (u = 0; u < 20u; u++) {
+	for (u = 0; u < DX12P_TEX_UNITS; u++) {
 		uint32_t sv = ((mask & (1u << u)) && srv_ids) ? srv_ids[u] : 0u;
 		uint32_t sp = ((mask & (1u << u)) && smp_ids) ? smp_ids[u] : 0u;
 		eff_srv[u] = (sv >= 1u && sv <= DX12P_MAX_IMAGES + DX12P_MAX_SRV_VIEWS) ? sv : 0u;
@@ -2555,8 +2556,8 @@ void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, co
 			/* Overflow safety: wrap inside half-heap */
 			srv_gpu = heap_gpu_at(P.srv_heap, P.srv_inc, DX12P_MAX_IMAGES + s * (DX12P_MAX_EXTRA_SRV / 2u));
 		} else {
-			srv_base = DX12P_MAX_IMAGES + s * (DX12P_MAX_EXTRA_SRV / 2u) + P.srv_tbl_used[s] * 20u;
-			for (u = 0; u < 20u; u++) {
+			srv_base = DX12P_MAX_IMAGES + s * (DX12P_MAX_EXTRA_SRV / 2u) + P.srv_tbl_used[s] * DX12P_TEX_UNITS;
+			for (u = 0; u < DX12P_TEX_UNITS; u++) {
 				D3D12_CPU_DESCRIPTOR_HANDLE src_h =
 					eff_srv[u] ? heap_cpu_at(P.srv_cpu_heap, P.srv_inc, eff_srv[u] - 1u) : null_srv;
 				D3D12_CPU_DESCRIPTOR_HANDLE dst_h = heap_cpu_at(P.srv_heap, P.srv_inc, srv_base + u);
@@ -2581,9 +2582,9 @@ void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, co
 	if (tbl_idx == UINT32_MAX) {
 		if (P.smp_tbl_count[s] < DX12P_SMP_TABLES_PER_SLOT) {
 			tbl_idx = P.smp_tbl_count[s]++;
-			smp_base = DX12P_MAX_PERSIST_SAMPLERS + s * 896u + tbl_idx * 20u;
+			smp_base = DX12P_MAX_PERSIST_SAMPLERS + s * 896u + tbl_idx * DX12P_TEX_UNITS;
 			memcpy(P.smp_tbl_keys[s][tbl_idx], eff_smp, sizeof eff_smp);
-			for (u = 0; u < 20u; u++) {
+			for (u = 0; u < DX12P_TEX_UNITS; u++) {
 				D3D12_CPU_DESCRIPTOR_HANDLE src_h =
 					eff_smp[u] ? heap_cpu_at(P.smp_cpu_heap, P.sampler_inc, eff_smp[u] - 1u) : null_smp;
 				D3D12_CPU_DESCRIPTOR_HANDLE dst_h = heap_cpu_at(P.sampler_heap, P.sampler_inc, smp_base + u);
@@ -2594,7 +2595,7 @@ void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, co
 			tbl_idx = 0;
 		}
 	}
-	smp_base = DX12P_MAX_PERSIST_SAMPLERS + s * 896u + tbl_idx * 20u;
+	smp_base = DX12P_MAX_PERSIST_SAMPLERS + s * 896u + tbl_idx * DX12P_TEX_UNITS;
 	smp_gpu = heap_gpu_at(P.sampler_heap, P.sampler_inc, smp_base);
 
 	ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(P.cl, P.srv_root_slot, srv_gpu);

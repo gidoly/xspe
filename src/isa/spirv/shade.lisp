@@ -73,16 +73,16 @@
    :type (simple-array (unsigned-byte 32) (2)))
   ;; texture units: the variable, its OpVariable position in :types, its sampled-image type,
   ;; and whether the unit has only been declared provisionally by SPS-TEX-QUERY
-  (sampler-var (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (20)))
-  (sampler-var-pos (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (20)))
-  (sampler-type (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (20)))
-  (image-type (make-array 20 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (20)))
-  (sampler-query-only (make-array 20 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (20)))
+  (sampler-var (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (32)))
+  (sampler-var-pos (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (32)))
+  (sampler-type (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (32)))
+  (image-type (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (32)))
+  (sampler-query-only (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (32)))
   ;; provisional TXQ sites awaiting a later SPS-TEX-UNIT on the same unit (at most 32)
   (txq-n 0 :type u32)
   (txq-unit (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -173,7 +173,7 @@
     (dotimes (i 16) (setf (aref (sps-out sh) i) 0))
     (dotimes (i 96) (setf (aref (sps-half sh) i) 0))
     (dotimes (i 32) (setf (aref (sps-in-var sh) i) 0 (aref (sps-out-var sh) i) 0))
-    (dotimes (i 20) (setf (aref (sps-sampler-var sh) i) 0 (aref (sps-sampler-var-pos sh) i) 0
+    (dotimes (i 32) (setf (aref (sps-sampler-var sh) i) 0 (aref (sps-sampler-var-pos sh) i) 0
                           (aref (sps-sampler-type sh) i) 0 (aref (sps-image-type sh) i) 0
                           (aref (sps-sampler-query-only sh) i) 0))
     (dotimes (i 32) (setf (aref (sps-dim-image sh) i) 0 (aref (sps-dim-sampled sh) i) 0))
@@ -788,7 +788,7 @@
             (loop for p from vpos below end do
               (setf (aref (spvm-types m) p) (aref (spvm-types m) (+ p 4))))
             (setf (spvm-types-n m) end)
-            (dotimes (j 20)
+            (dotimes (j 32)
               (when (and (/= (aref (sps-sampler-var sh) j) 0)
                          (> (aref (sps-sampler-var-pos sh) j) vpos))
                 (setf (aref (sps-sampler-var-pos sh) j) (- (aref (sps-sampler-var-pos sh) j) 4))))
@@ -1043,7 +1043,7 @@
        (let* ((ptr (spv-op m OpTypePointer :new 'UniformConstant image))
              (var (spv-op-in m :types OpVariable ptr :new 'UniformConstant)))
         (spv-op m OpDecorate var 'DescriptorSet 0)
-        (spv-op m OpDecorate var 'Binding (+ 20 k))
+        (spv-op m OpDecorate var 'Binding (+ 32 k))
         (setf (aref (sps-storage-var sh) k) var (aref (sps-storage-type sh) k) image
               (aref (sps-storage-format sh) k) format))))
     (spv-op m OpLoad (aref (sps-storage-type sh) k) :new (aref (sps-storage-var sh) k))))
@@ -1072,7 +1072,7 @@
          (var (spv-op-in m :types OpVariable ptr :new 'UniformConstant)))
     (spv-op m OpCapability 'InputAttachment)
     (spv-op m OpDecorate var 'DescriptorSet 0)
-    (spv-op m OpDecorate var 'Binding 20)
+    (spv-op m OpDecorate var 'Binding 32)
     (spv-op m OpDecorate var 'InputAttachmentIndex 0)
     (setf (sif-reads-color (sps-iface sh)) 1)
     ;; the coordinate of a SubpassData read is the constant (0, 0) (VUID-StandaloneSpirv-SubpassData-04660)
