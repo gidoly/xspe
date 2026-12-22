@@ -300,6 +300,10 @@
   (declare (type u8 idx) (type u32 val))
   (when (logbitp 10 val)
     (tmio-cache-flush idx)
+    (when (/= (aref *tmio-data-mode* idx) 0)
+      (let ((port (logand (aref *tmio-portsel* idx) 1)))
+        (declare (type u32 port))
+        (setf (aref *tmio-port-state* (+ (* idx 2) port)) 4)))
     (setf (aref *tmio-data-mode* idx) 0
           (aref *tmio-data-rem* idx) 0
           (aref *tmio-data-src* idx) 0

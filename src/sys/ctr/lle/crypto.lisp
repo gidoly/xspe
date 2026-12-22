@@ -754,7 +754,8 @@
          (when rd-flush-p
            (setq *aes-rpos* 0 *aes-rcnt* 0 *aes-ccm-tag-ready* 0))
          (when (and (logbitp 11 lmask) (logbitp 11 wval))
-           (setq *aes-wpos* 0 *aes-ccm-need-mac* 0))
+           (setq *aes-wpos* 0 *aes-ccm-need-mac* 0)
+           (dotimes (i 4) (setf (aref *aes-win* i) 0)))
          (let ((cmask (logand lmask #x7BDFF000)))
            (declare (type u32 cmask))
            (setq *aes-cnt* (logior (logandc2 *aes-cnt* cmask)
@@ -800,7 +801,11 @@
            (when (logbitp 7 kcnt)
              (setq *aes-kfifo-pos* 0
                    *aes-kxfifo-pos* 0
-                   *aes-kyfifo-pos* 0)))))
+                   *aes-kyfifo-pos* 0)
+             (dotimes (i 4)
+               (setf (aref *aes-kfifo* i) 0
+                     (aref *aes-kxfifo* i) 0
+                     (aref *aes-kyfifo* i) 0))))))
       ((and (>= reg #x20) (< reg #x30))
        (let* ((idx (ash (- reg #x20) -2))
               (old (aref *aes-ctr* idx)))
@@ -1163,7 +1168,9 @@
                          (setq nv (logandc2 nv 1))
                          (setf (aref *rsa-slot-exp-pos* slot) 0
                                (aref *rsa-slot-exp-len* slot) 0
-                               (aref *rsa-slots* (+ idx 1)) 0))
+                               (aref *rsa-slots* (+ idx 1)) 0)
+                         (dotimes (k 64)
+                           (setf (aref *rsa-slot-exp* (+ (* slot 64) k)) 0)))
                        (setf (aref *rsa-slots* idx) nv))))))))))
       ((and (>= reg #x400) (< reg #x500))
        (let ((slot (rsa-active-slot)))
