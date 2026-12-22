@@ -1,0 +1,7 @@
+rgba6-consta: q0=AAFF8241 ca=55103455 amask=55FF0000
+early-late-z: lc=FF102030 lz=000000C8 ec=FF102030 ez=00000032
+tev-cmp: rgt=FFFFFFFF/FF000000 req=FFFFFFFF/FF000000 gr16=FFFFFFFF/FF000000 rgb8=FFFFFFFF/FF000000
+gx: culling takes front faces as clockwise on the screen, unconfirmed
+strip-fan: s0=FF00FF00 s1=FF00FF00 f0=FF0000FF f1=FF0000FF
+batch174-done: unknown 0 unmapped 0
+[exit 0]
