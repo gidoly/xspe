@@ -6,21 +6,59 @@
 
 (declaim (notinline lle-read8 lle-write8 lle-read16 lle-write16 lle-read32 lle-write32))
 
-;;; ---- HID (#x10146000) ------------------------------------------------------------------
+;;; ---- HID (#x10146000..#x10146003) ------------------------------------------------------
 
-(declaim (type u16 *hid-pad*))
-(defparameter *hid-pad* #x0FFF)
+(declaim (type u16 *hid-pad* *hid-padirq*))
+(defparameter *hid-pad*    #x0FFF)
+(defparameter *hid-padirq* 0)
+
+(defun hid-update-irq ()
+  "Evaluate HID_PADIRQ (#x10146002) OR/AND keypad condition and drive GIC SPI #x68 (UNVERIFIED live edge)."
+  (let* ((en (logbitp 14 *hid-padirq*))
+         (and-mode (logbitp 15 *hid-padirq*))
+         (mask (logand *hid-padirq* #x0FFF))
+         (pressed (logandc1 *hid-pad* #x0FFF))
+         (hit (and en (/= mask 0)
+                   (if and-mode
+                       (= (logand pressed mask) mask)
+                       (/= (logand pressed mask) 0)))))
+    (declare (type u16 mask pressed))
+    (lle-irq11 #x68 (if hit 1 0)))
+  nil)
+
+(defun hid-read (off width)
+  (declare (type u32 off) (type u8 width))
+  (cond
+    ((= off 0)
+     (if (= width 4)
+         (logior *hid-pad* (ash *hid-padirq* 16))
+         *hid-pad*))
+    ((= off 2) *hid-padirq*)
+    (t 0)))
+
+(defun hid-write (off val width)
+  (declare (type u32 off val) (type u8 width))
+  (cond
+    ((and (= off 0) (= width 4))
+     (setq *hid-padirq* (logand (ash val -16) #xCFFF))
+     (hid-update-irq))
+    ((= off 2)
+     (setq *hid-padirq* (logand val #xCFFF))
+     (hid-update-irq)))
+  nil)
 
 (defun hid-set-buttons (mask)
   "Press active-low HID_PAD button bits in MASK (1 bit = pressed -> cleared in *HID-PAD*)."
   (declare (type u32 mask))
   (setq *hid-pad* (logand (logandc2 *hid-pad* (logand mask #x0FFF)) #x0FFF))
+  (hid-update-irq)
   nil)
 
 (defun hid-clear-buttons (mask)
   "Release active-low HID_PAD button bits in MASK (1 bit = released -> set in *HID-PAD*)."
   (declare (type u32 mask))
   (setq *hid-pad* (logand (logior *hid-pad* (logand mask #x0FFF)) #x0FFF))
+  (hid-update-irq)
   nil)
 
 ;;; ---- GPIO (#x10147000..#x1014703F) -----------------------------------------------------
@@ -28,7 +66,7 @@
 (declaim (type (simple-array u16 (12)) *gpio-regs*))
 (defparameter *gpio-regs* (make-array 12 :element-type 'u16 :initial-element 0))
 
-(defun gpio-read (off)
+(defun gpio-read16 (off)
   (declare (type u32 off))
   (case (logand off #x3F)
     (#x00 (aref *gpio-regs* 0))
@@ -45,7 +83,13 @@
     (#x26 (aref *gpio-regs* 11))
     (t 0)))
 
-(defun gpio-write (off val)
+(defun gpio-read (off width)
+  (declare (type u32 off) (type u8 width))
+  (if (= width 4)
+      (logior (gpio-read16 off) (ash (gpio-read16 (+ off 2)) 16))
+      (gpio-read16 off)))
+
+(defun gpio-write16 (off val)
   (declare (type u32 off val))
   (let ((v (logand val #xFFFF)))
     (declare (type u16 v))
@@ -62,6 +106,13 @@
       (#x22 (setf (aref *gpio-regs* 9) v))
       (#x24 (setf (aref *gpio-regs* 10) v))
       (#x26 (setf (aref *gpio-regs* 11) v))))
+  nil)
+
+(defun gpio-write (off val width)
+  (declare (type u32 off val) (type u8 width))
+  (gpio-write16 off val)
+  (when (= width 4)
+    (gpio-write16 (+ off 2) (ash val -16)))
   nil)
 
 (defun gpio-set-input (bank bit level)
@@ -88,6 +139,12 @@
           (declare (type u8 rising want-rising))
           (when (= rising want-rising)
             (cond
+              ((and (= bank 0) (= bit 0))
+               ;; Shell hinge GPIO (UNVERIFIED live edge polarity)
+               (lle-irq11 #x63 1))
+              ((and (= bank 1) (= bit 0))
+               ;; Headphone jack GPIO (UNVERIFIED live edge polarity)
+               (lle-irq11 #x61 1))
               ((and (= bank 1) (= bit 2) (= rising 0))
                (lle-irq11 #x60 1))
               ((and (= bank 1) (= bit 2) (= rising 1))
@@ -1250,7 +1307,7 @@
 ;;; ---- PDC (#x10400400..#x104005FF) & PICA200 (#x10400000..#x10401FFF) -------------------
 
 (declaim (type (simple-array u32 (2)) *pdc-lt0* *pdc-lt1* *pdc-rt0* *pdc-rt1*
-               *pdc-fmt* *pdc-int* *pdc-sel* *pdc-step* *pdc-irq-stat*)
+               *pdc-fmt* *pdc-int* *pdc-sel* *pdc-step* *pdc-irq-stat* *pdc-fb-size*)
          (type (simple-array u8 (2)) *pdc-lut-idx*)
          (type (simple-array u32 (512)) *pdc-lut*))
 (defparameter *pdc-lt0*      (make-array 2 :element-type 'u32 :initial-element 0))
@@ -1262,15 +1319,24 @@
 (defparameter *pdc-sel*      (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *pdc-step*     (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *pdc-irq-stat* (make-array 2 :element-type 'u32 :initial-element 0))
+(defparameter *pdc-fb-size*  (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *pdc-lut-idx*  (make-array 2 :element-type 'u8  :initial-element 0))
 (defparameter *pdc-lut*      (make-array 512 :element-type 'u32 :initial-element 0))
 
 (defun pdc-match-p (off)
   (declare (type u32 off))
-  (or (= off #x454) (= off #x468) (= off #x46C) (= off #x470) (= off #x474)
-      (= off #x478) (= off #x480) (= off #x484) (= off #x490) (= off #x494) (= off #x498)
-      (= off #x554) (= off #x568) (= off #x56C) (= off #x570) (= off #x574)
-      (= off #x578) (= off #x580) (= off #x584) (= off #x590) (= off #x594) (= off #x598)))
+  (or (= off #x450) (= off #x454) (= off #x45C) (= off #x468) (= off #x46C) (= off #x470)
+      (= off #x474) (= off #x478) (= off #x480) (= off #x484) (= off #x490) (= off #x494) (= off #x498)
+      (= off #x550) (= off #x554) (= off #x55C) (= off #x568) (= off #x56C) (= off #x570)
+      (= off #x574) (= off #x578) (= off #x580) (= off #x584) (= off #x590) (= off #x594) (= off #x598)))
+
+(defun pdc-hcount ()
+  "Approximate horizontal scanline pixel counter 0..499 (UNVERIFIED exact dot clock)."
+  (let* ((line-ticks (floor +frame-ticks+ 413))
+         (pos (mod *lle-ticks* line-ticks))
+         (px (floor (* pos 500) line-ticks)))
+    (declare (type u64 line-ticks pos px))
+    (if (> px 499) 499 (wrap 32 px))))
 
 (defun pdc-vcount ()
   (let* ((start (if (>= *lle-next-vblank* +frame-ticks+)
@@ -1293,11 +1359,17 @@
     (lle-irq11 (if (= s 0) #x2A #x2B) (if (/= active 0) 1 0)))
   nil)
 
+(defun pdc-raise-irq (s bits)
+  "Raise PDC S interrupt status BITS (bit 0 HBlank, bit 1 VBlank, bit 2 Error) and sync GIC SPI."
+  (declare (type u8 s) (type u32 bits))
+  (when (< s 2)
+    (setf (aref *pdc-irq-stat* s) (logior (aref *pdc-irq-stat* s) (logand bits 7)))
+    (pdc-sync-irq s))
+  nil)
+
 (defun pdc-on-vblank ()
-  (setf (aref *pdc-irq-stat* 0) (logior (aref *pdc-irq-stat* 0) 2))
-  (pdc-sync-irq 0)
-  (setf (aref *pdc-irq-stat* 1) (logior (aref *pdc-irq-stat* 1) 2))
-  (pdc-sync-irq 1)
+  (pdc-raise-irq 0 2)
+  (pdc-raise-irq 1 2)
   nil)
 
 (defun pdc-read (off)
@@ -1306,7 +1378,9 @@
         (r (logand off #xFF)))
     (declare (type u8 s) (type u32 r))
     (case r
+      (#x50 (pdc-hcount))
       (#x54 (pdc-vcount))
+      (#x5C (aref *pdc-fb-size* s))
       (#x68 (aref *pdc-lt0* s))
       (#x6C (aref *pdc-lt1* s))
       (#x70 (aref *pdc-fmt* s))
@@ -1345,6 +1419,7 @@
         (r (logand off #xFF)))
     (declare (type u8 s) (type u32 r))
     (case r
+      (#x5C (setf (aref *pdc-fb-size* s) val))
       (#x68 (setf (aref *pdc-lt0* s) val) (pdc-refresh-lcd s))
       (#x6C (setf (aref *pdc-lt1* s) val) (pdc-refresh-lcd s))
       (#x70 (setf (aref *pdc-fmt* s) val) (pdc-refresh-lcd s))
@@ -1716,16 +1791,19 @@
          (c6 (y2r-lle-sext16 (aref *lle-y2r-coeff* 6)))
          (c7 (y2r-lle-sext16 (aref *lle-y2r-coeff* 7)))
          (cy (* c0 yy))
-         (r (ash (+ (ash (+ cy (* c1 v)) -3) c5 #x18) -5))
-         (g (ash (+ (ash (- cy (* c2 v) (* c3 u)) -3) c6 #x18) -5))
-         (b (ash (+ (ash (+ cy (* c4 u)) -3) c7 #x18) -5))
-         (a (logand *lle-y2r-alpha* #xFF)))
-    (declare (type s32 c0 c1 c2 c3 c4 c5 c6 c7 cy r g b)
-             (type u32 a))
-    (logior (ash (y2r-lle-clamp r) 24)
-            (ash (y2r-lle-clamp g) 16)
-            (ash (y2r-lle-clamp b) 8)
-            a)))
+         (rr (y2r-lle-clamp (ash (+ (ash (+ cy (* c1 v)) -3) c5 #x18) -5)))
+         (gg (y2r-lle-clamp (ash (+ (ash (- cy (* c2 v) (* c3 u)) -3) c6 #x18) -5)))
+         (bb (y2r-lle-clamp (ash (+ (ash (+ cy (* c4 u)) -3) c7 #x18) -5)))
+         (a (logand *lle-y2r-alpha* #xFF))
+         (fmt (ldb (byte 2 8) *lle-y2r-cnt*)))
+    (declare (type s32 c0 c1 c2 c3 c4 c5 c6 c7 cy)
+             (type u32 rr gg bb a fmt))
+    ;; Output format in Y2R_CNT bits 8..9: 0=RGBA8888, 1=RGB888, 2=RGBA5551, 3=RGB565 (UNVERIFIED live FIFO packing)
+    (case fmt
+      (1 (logior (ash rr 16) (ash gg 8) bb))
+      (2 (logior (ash (ash rr -3) 11) (ash (ash gg -3) 6) (ash (ash bb -3) 1) (if (>= a #x80) 1 0)))
+      (3 (logior (ash (ash rr -3) 11) (ash (ash gg -2) 5) (ash bb -3)))
+      (t (logior (ash rr 24) (ash gg 16) (ash bb 8) a)))))
 
 (defun y2r-lle-run ()
   (let ((n (min *lle-y2r-y-cnt* (min *lle-y2r-u-cnt* *lle-y2r-v-cnt*))))
@@ -1785,6 +1863,7 @@
        (if (logbitp 31 val)
            (let ((base (logandc2 val #x80000000)))
              (declare (type u32 base))
+             (setq *lle-y2r-cnt* base)
              (y2r-lle-run)
              (setq *lle-y2r-cnt*
                    (if (logbitp 29 val)
@@ -1824,7 +1903,7 @@
 ;;; ---- Combined IO Dispatch --------------------------------------------------------------
 
 (defun io-reset ()
-  (setq *hid-pad* #x0FFF *mic-cnt* 0
+  (setq *hid-pad* #x0FFF *hid-padirq* 0 *mic-cnt* 0
         *mic-fifo-r* 0 *mic-fifo-w* 0 *mic-fifo-n* 0 *mic-overrun* 0
         *ntr-auxspicnt* 0 *ntr-romctrl* 0 *ntr-cmd-lo* 0 *ntr-cmd-hi* 0
         *ctr-cardcnt* 0 *ctr-cardsecctrl* 0 *ctr-cardsecseed* 0 *ctr-blkcnt* 0
@@ -1848,8 +1927,11 @@
   (dotimes (i 12) (setf (aref *gpio-regs* i) 0))
   (setf (aref *gpio-regs* 0) 1)
   (lle-irq11 #x60 0)
+  (lle-irq11 #x61 0)
   (lle-irq11 #x62 0)
+  (lle-irq11 #x63 0)
   (lle-irq11 #x64 0)
+  (lle-irq11 #x68 0)
   (dotimes (i 3)
     (setf (aref *i2c-data* i) 0 (aref *i2c-cnt* i) 0 (aref *i2c-active* i) 0
           (aref *i2c-cntex* i) 0 (aref *i2c-scl* i) 0
@@ -1889,7 +1971,7 @@
           (aref *lcd-bl-lvl* i) 0 (aref *lcd-bl-pwm* i) 0
           (aref *pdc-lt0* i) 0 (aref *pdc-lt1* i) 0 (aref *pdc-rt0* i) 0 (aref *pdc-rt1* i) 0
           (aref *pdc-fmt* i) 0 (aref *pdc-int* i) 0 (aref *pdc-sel* i) 0 (aref *pdc-step* i) 0
-          (aref *pdc-irq-stat* i) 0 (aref *pdc-lut-idx* i) 0))
+          (aref *pdc-irq-stat* i) 0 (aref *pdc-fb-size* i) 0 (aref *pdc-lut-idx* i) 0))
   (dotimes (i 512) (setf (aref *pdc-lut* i) 0))
   (sdhci-reset *sdmmc* 1)
   (tmio-reset)
@@ -1910,8 +1992,8 @@
 (defun io-read (arm9-p addr width)
   (declare (type u8 arm9-p width) (type u32 addr) (ignorable width))
   (cond
-    ((= addr #x10146000) *hid-pad*)
-    ((and (>= addr #x10147000) (< addr #x10147040)) (gpio-read (logand addr #x3F)))
+    ((and (>= addr #x10146000) (< addr #x10146004)) (hid-read (logand addr 3) width))
+    ((and (>= addr #x10147000) (< addr #x10147040)) (gpio-read (logand addr #x3F) width))
     ((or (and (>= addr #x10162000) (< addr #x10162010))
          (and (>= addr #x10145000) (< addr #x10145010)))
      (mic-read (logand addr #xF)))
@@ -1959,7 +2041,8 @@
 (defun io-write (arm9-p addr val width)
   (declare (type u8 arm9-p width) (type u32 addr val) (ignorable width))
   (cond
-    ((and (>= addr #x10147000) (< addr #x10147040)) (gpio-write (logand addr #x3F) val))
+    ((and (>= addr #x10146000) (< addr #x10146004)) (hid-write (logand addr 3) val width))
+    ((and (>= addr #x10147000) (< addr #x10147040)) (gpio-write (logand addr #x3F) val width))
     ((or (and (>= addr #x10162000) (< addr #x10162010))
          (and (>= addr #x10145000) (< addr #x10145010)))
      (mic-write (logand addr #xF) val))
@@ -2013,7 +2096,7 @@
                ((and (= off #x0C18) (= val 0))
                 (setq *gpu-irq-latch* (logandc2 *gpu-irq-latch* #x10))
                 (lle-irq11 #x2E 0))
-               ((= off #x1044)
+               ((and (= off #x1044) (/= val 0))
                 (setq *gpu-irq-latch* (logandc2 *gpu-irq-latch* #x20))
                 (lle-irq11 #x2F 0)))
              (lle-poll-gpu-irq))))))
