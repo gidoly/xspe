@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke CCPLEX Core 0, and halted
+ok All 4 cores booted EL3 -> NS EL1h (MMU on) -> NS EL0t
+ok All 4 cores warmed TLB with P_OLD and handled CNTV PPI 27
+ok Cross-core TLBI VAE1IS shootdown made P_NEW visible on all 4 cores
+ok PMC_SCRATCH0/3/4 completion marker verified
+ok Zero unexpected faults/IARs and no unmapped SoC accesses
+nx_coldboot_bpmp_smp4_mmu_tlbi_cntv_slice223: all passed
+[exit 0]
