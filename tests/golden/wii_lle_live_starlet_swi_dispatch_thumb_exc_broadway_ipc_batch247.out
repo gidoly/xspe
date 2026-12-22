@@ -1,0 +1,6 @@
+thumb: res 000124C0 lr FFFF0224
+swi: r10 10002247 r11 AAAA0247 cnt 3 last 00000012 usr 000000D0 svc-post 600000D3
+und: cnt 1 spsr 000000D3 lr FFFF0230
+ipc: ack A5A50247 irq A5A50247 done 1 verify 600D0247
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
