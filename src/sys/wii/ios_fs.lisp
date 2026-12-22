@@ -41,7 +41,7 @@
          (type (simple-array u32 (32)) *nand-off* *nand-size* *nand-cap* *nand-uid*)
          (type (simple-array u16 (32)) *nand-gid*)
          (type (simple-array u8 (65536)) *nand-pool*)
-         (type (simple-array u8 (64)) *nand-path-a* *nand-path-b*)
+         (type (simple-array u8 (64)) *nand-path-a* *nand-path-b* *nand-path-tmp*)
          (type u32 *nand-pool-used* *sysconf-cur*))
 
 (defparameter *nand-kind* (make-array 32 :element-type 'u8 :initial-element 0))
@@ -58,6 +58,7 @@
 (defparameter *nand-pool* (make-array 65536 :element-type 'u8 :initial-element 0))
 (defparameter *nand-path-a* (make-array 64 :element-type 'u8 :initial-element 0))
 (defparameter *nand-path-b* (make-array 64 :element-type 'u8 :initial-element 0))
+(defparameter *nand-path-tmp* (make-array 64 :element-type 'u8 :initial-element 0))
 (defparameter *nand-pool-used* 0)
 (defparameter *sysconf-cur* 0)
 
@@ -240,6 +241,69 @@
                     (declare (type u8 c))
                     (when (= c 47) (setq res 2)))))))))
     res))
+
+(defun nand-path-b-under-a (src-len dst-len)
+  "1 if *NAND-PATH-B* is strictly under directory *NAND-PATH-A*, else 0"
+  (declare (type u32 src-len dst-len))
+  (if (and (> src-len 1)
+           (> dst-len src-len)
+           (< src-len +nand-path-max+)
+           (= (aref *nand-path-b* src-len) 47))
+      (let ((match 1))
+        (declare (type u8 match))
+        (dotimes (i src-len)
+          (when (/= (aref *nand-path-b* i) (aref *nand-path-a* i))
+            (setq match 0)))
+        match)
+      0))
+
+(defun nand-slot-path-len (slot)
+  "length of NUL-terminated path stored in virtual NAND SLOT"
+  (declare (type u32 slot))
+  (let ((base (* slot +nand-path-max+)) (n 0) (done 0))
+    (declare (type u32 base n) (type u8 done))
+    (dotimes (i +nand-path-max+)
+      (when (= done 0)
+        (if (= (aref *nand-paths* (+ base i)) 0)
+            (setq done 1)
+            (setq n (+ i 1)))))
+    n))
+
+(defun nand-check-rename-overflow (src-len dst-len)
+  "1 if renaming directory *NAND-PATH-A* descendants to *NAND-PATH-B* fits in 63 chars, else 0"
+  (declare (type u32 src-len dst-len))
+  (let ((ok 1))
+    (declare (type u8 ok))
+    (dotimes (i +nand-max-entries+)
+      (when (and (= ok 1)
+                 (/= (aref *nand-kind* i) +nand-kind-free+)
+                 (/= (nand-under-dir-a i src-len) 0))
+        (let* ((plen (nand-slot-path-len i))
+               (suf (- plen src-len)))
+          (declare (type u32 plen suf))
+          (when (>= (+ dst-len suf) +nand-path-max+)
+            (setq ok 0)))))
+    ok))
+
+(defun nand-rename-descendants (src-len dst-len)
+  "rewrite paths of all descendants under *NAND-PATH-A* to live under *NAND-PATH-B*"
+  (declare (type u32 src-len dst-len))
+  (dotimes (i +nand-max-entries+)
+    (when (and (/= (aref *nand-kind* i) +nand-kind-free+)
+               (/= (nand-under-dir-a i src-len) 0))
+      (let* ((base (* i +nand-path-max+))
+             (plen (nand-slot-path-len i))
+             (suf (- plen src-len)))
+        (declare (type u32 base plen suf))
+        (dotimes (j suf)
+          (setf (aref *nand-path-tmp* j) (aref *nand-paths* (+ base src-len j))))
+        (dotimes (j +nand-path-max+)
+          (setf (aref *nand-paths* (+ base j)) 0))
+        (dotimes (j dst-len)
+          (setf (aref *nand-paths* (+ base j)) (aref *nand-path-b* j)))
+        (dotimes (j suf)
+          (setf (aref *nand-paths* (+ base dst-len j)) (aref *nand-path-tmp* j))))))
+  nil)
 
 ;;; ---- compile-time helpers for pre-populating NAND & SYSCONF ----------------------------------
 
@@ -586,33 +650,37 @@
   (declare (type u8 kind) (type u32 in-pa in-len))
   (if (or (< in-len 74) (not (ipc-range-ok in-pa 74)))
       +fs-einval+
-      (progn
-        (nand-load-path-a (+ in-pa 6))
-        (if (/= (nand-find-a) #xFFFFFFFF)
-            +fs-eexist+
-            (let ((slot (nand-alloc-slot)))
-              (declare (type u32 slot))
-              (if (= slot #xFFFFFFFF)
-                  +fs-maxfd+
-                  (progn
-                    (nand-copy-a-to-slot slot)
-                    (setf (aref *nand-kind* slot) kind
-                          (aref *nand-off* slot) 0
-                          (aref *nand-size* slot) 0
-                          (aref *nand-cap* slot) 0
-                          (aref *nand-uid* slot) (gc-read32 in-pa)
-                          (aref *nand-gid* slot) (gc-read16 (+ in-pa 4))
-                          (aref *nand-owner-perm* slot) (gc-read8 (+ in-pa 70))
-                          (aref *nand-group-perm* slot) (gc-read8 (+ in-pa 71))
-                          (aref *nand-other-perm* slot) (gc-read8 (+ in-pa 72))
-                          (aref *nand-attr* slot) (gc-read8 (+ in-pa 73)))
-                    0)))))))
+      (let ((plen (nand-load-path-a (+ in-pa 6))))
+        (declare (type u32 plen))
+        (if (or (= plen 0) (/= (aref *nand-path-a* 0) 47))
+            +fs-einval+
+            (if (/= (nand-find-a) #xFFFFFFFF)
+                +fs-eexist+
+                (let ((slot (nand-alloc-slot)))
+                  (declare (type u32 slot))
+                  (if (= slot #xFFFFFFFF)
+                      +fs-maxfd+
+                      (progn
+                        (nand-copy-a-to-slot slot)
+                        (setf (aref *nand-kind* slot) kind
+                              (aref *nand-off* slot) 0
+                              (aref *nand-size* slot) 0
+                              (aref *nand-cap* slot) 0
+                              (aref *nand-uid* slot) (gc-read32 in-pa)
+                              (aref *nand-gid* slot) (gc-read16 (+ in-pa 4))
+                              (aref *nand-owner-perm* slot) (gc-read8 (+ in-pa 70))
+                              (aref *nand-group-perm* slot) (gc-read8 (+ in-pa 71))
+                              (aref *nand-other-perm* slot) (gc-read8 (+ in-pa 72))
+                              (aref *nand-attr* slot) (gc-read8 (+ in-pa 73)))
+                        0))))))))
 
 (defun ios-fs-ioctl (ioctl in-pa in-len out-pa out-len)
   "handle IOS_Ioctl on /dev/fs"
   (declare (type u32 ioctl in-pa in-len out-pa out-len))
   (cond
     ((= ioctl #x01)                     ; ISFS_FORMAT
+     ;; UNVERIFIED against live commercial Wii NAND format side effects
+     (ios-fs-reset)
      0)
     ((= ioctl #x02)                     ; ISFS_GETSTATS
      (if (and (>= out-len 28) (ipc-range-ok out-pa 28))
@@ -672,46 +740,75 @@
          (let* ((dir-len (nand-load-path-a in-pa))
                 (slot (nand-find-a)))
            (declare (type u32 dir-len slot))
-           (if (= slot #xFFFFFFFF)
-               +fs-enoent+
-               (progn
-                 (when (= (aref *nand-kind* slot) +nand-kind-dir+)
-                   (dotimes (i +nand-max-entries+)
-                     (when (and (/= (aref *nand-kind* i) +nand-kind-free+)
-                                (/= (nand-under-dir-a i dir-len) 0))
-                       (setf (aref *nand-kind* i) +nand-kind-free+))))
-                 (setf (aref *nand-kind* slot) +nand-kind-free+)
-                 0)))))
+           (cond ((or (= dir-len 0) (/= (aref *nand-path-a* 0) 47))
+                  +fs-einval+)
+                 ((and (= dir-len 1) (= (aref *nand-path-a* 0) 47))
+                  +fs-einval+)
+                 ((= slot #xFFFFFFFF)
+                  +fs-enoent+)
+                 (t
+                  (when (= (aref *nand-kind* slot) +nand-kind-dir+)
+                    (dotimes (i +nand-max-entries+)
+                      (when (and (/= (aref *nand-kind* i) +nand-kind-free+)
+                                 (/= (nand-under-dir-a i dir-len) 0))
+                        (setf (aref *nand-kind* i) +nand-kind-free+
+                              (aref *nand-off* i) 0
+                              (aref *nand-size* i) 0
+                              (aref *nand-cap* i) 0))))
+                  (setf (aref *nand-kind* slot) +nand-kind-free+
+                        (aref *nand-off* slot) 0
+                        (aref *nand-size* slot) 0
+                        (aref *nand-cap* slot) 0)
+                  0)))))
     ((= ioctl #x08)                     ; ISFS_RENAME
      (if (or (< in-len 128) (not (ipc-range-ok in-pa 128)))
          +fs-einval+
-         (progn
-           (nand-load-path-a in-pa)
-           (let ((dst-len (nand-load-path-b (+ in-pa 64)))
-                 (src (nand-find-a)))
-             (declare (type u32 dst-len src))
-             (if (= src #xFFFFFFFF)
-                 +fs-enoent+
-                 (let ((dst (nand-find-b))
-                       (nonempty 0))
-                   (declare (type u32 dst) (type u8 nonempty))
-                   ;; UNVERIFIED against live commercial Wii NAND rename behavior
-                   (when (and (/= dst #xFFFFFFFF)
-                              (/= dst src)
-                              (= (aref *nand-kind* dst) +nand-kind-dir+))
-                     (dotimes (i +nand-path-max+)
-                       (setf (aref *nand-path-a* i) (aref *nand-path-b* i)))
-                     (dotimes (i +nand-max-entries+)
-                       (when (and (/= (aref *nand-kind* i) +nand-kind-free+)
-                                  (/= (nand-under-dir-a i dst-len) 0))
-                         (setq nonempty 1))))
-                   (if (/= nonempty 0)
-                       +fs-enotempty+
-                       (progn
-                         (when (and (/= dst #xFFFFFFFF) (/= dst src))
-                           (setf (aref *nand-kind* dst) +nand-kind-free+))
-                         (nand-copy-b-to-slot src)
-                         0))))))))
+         (let ((src-len (nand-load-path-a in-pa))
+               (dst-len (nand-load-path-b (+ in-pa 64))))
+           (declare (type u32 src-len dst-len))
+           (if (or (= src-len 0) (/= (aref *nand-path-a* 0) 47)
+                   (= dst-len 0) (/= (aref *nand-path-b* 0) 47)
+                   (and (= src-len 1) (= (aref *nand-path-a* 0) 47))
+                   (and (= dst-len 1) (= (aref *nand-path-b* 0) 47)))
+               +fs-einval+
+               (let ((src (nand-find-a)))
+                 (declare (type u32 src))
+                 (if (= src #xFFFFFFFF)
+                     +fs-enoent+
+                     (let ((is-dir (if (= (aref *nand-kind* src) +nand-kind-dir+) 1 0)))
+                       (declare (type u8 is-dir))
+                       (if (and (= is-dir 1)
+                                (or (/= (nand-path-b-under-a src-len dst-len) 0)
+                                    (= (nand-check-rename-overflow src-len dst-len) 0)))
+                           +fs-einval+
+                           (let ((dst (nand-find-b))
+                                 (nonempty 0))
+                             (declare (type u32 dst) (type u8 nonempty))
+                             ;; UNVERIFIED against live commercial Wii NAND rename behavior
+                             (when (and (/= dst #xFFFFFFFF)
+                                        (/= dst src)
+                                        (= (aref *nand-kind* dst) +nand-kind-dir+))
+                               (dotimes (i +nand-path-max+)
+                                 (setf (aref *nand-path-tmp* i) (aref *nand-path-a* i))
+                                 (setf (aref *nand-path-a* i) (aref *nand-path-b* i)))
+                               (dotimes (i +nand-max-entries+)
+                                 (when (and (/= (aref *nand-kind* i) +nand-kind-free+)
+                                            (/= (nand-under-dir-a i dst-len) 0))
+                                   (setq nonempty 1)))
+                               (dotimes (i +nand-path-max+)
+                                 (setf (aref *nand-path-a* i) (aref *nand-path-tmp* i))))
+                             (if (/= nonempty 0)
+                                 +fs-enotempty+
+                                 (progn
+                                   (when (and (/= dst #xFFFFFFFF) (/= dst src))
+                                     (setf (aref *nand-kind* dst) +nand-kind-free+
+                                           (aref *nand-off* dst) 0
+                                           (aref *nand-size* dst) 0
+                                           (aref *nand-cap* dst) 0))
+                                   (when (and (= is-dir 1) (/= dst src))
+                                     (nand-rename-descendants src-len dst-len))
+                                   (nand-copy-b-to-slot src)
+                                   0)))))))))))
     ((= ioctl #x09)                     ; ISFS_CREATEFILE
      (ios-fs-create-entry +nand-kind-file+ in-pa in-len))
     ((= ioctl #x0D)                     ; ISFS_SHUTDOWN
