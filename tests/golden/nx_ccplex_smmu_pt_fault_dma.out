@@ -1,0 +1,20 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok SMMU TLB and PTC flush counters incremented
+ok multi-ASID translation isolated at same IOVA
+ok APBDMA read through SMMU RW page delivers word to PWM CSR0
+ok APBDMA write through SMMU RW page updates mapped DRAM
+ok ASID 1 4 MiB section read/write via tmc-translate-checked
+tegra mc: an SMMU fault: client 270 ASID 01 device address 080001000 (said once)
+ok APBDMA write to read-only page completes with ISE_EOC and preserves protected DRAM
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL1 reads and W1C clears APBDMA read-only SMMU write fault
+ok ASID 2 unmapped PTE read faults and asserts GIC SPI 77
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL1 reads and W1C clears ASID 2 unmapped PTE fault
+ok ASID 1 unmapped PDE write faults and asserts GIC SPI 77
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL1 reads and W1C clears ASID 1 unmapped PDE fault
+ok no unmapped SoC accesses
+nx_ccplex_smmu_pt_fault_dma: all passed
+[exit 0]

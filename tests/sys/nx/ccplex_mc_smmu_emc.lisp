@@ -145,14 +145,14 @@
   (dev-dma-write32 (+ #x80100000 (* 4 #x201)) (logior #xE0000000 (ash #x80C00000 -12)))
   (dev-dma-write32 (+ #x80100000 (* 4 #x200)) (logior #xF0000000 (ash #x80110000 -12)))
   (dev-dma-write32 (+ #x80110000 (* 4 3))     (logior #xE0000000 (ash #x80234000 -12)))
-  ;; Pass 1: program SMMU PTB/ASID/CONFIG and enable MC_INTMASK bit 12
+  ;; Pass 1: program SMMU PTB/ASID/CONFIG and enable MC_INTMASK bit 10 (INVALID_SMMU_PAGE)
   (emit-begin)
   (emit-imm32 0 +mc+)
   (emit-w32 #x01C 1)
   (emit-w32 #x020 (logior #xE0000000 (ash #x80100000 -12)))
   (emit-w32 #x240 (logior #x80000000 1))
   (emit-w32 #x010 1)
-  (emit-w32 #x004 #x1000)
+  (emit-w32 #x004 #x400)
   (emit-run-a64)
   (check "CCPLEX A57 SMMU 4 MiB section and 4 KiB page translate"
          (list (tmc-translate *mc* #x240 #x80401234)
@@ -175,7 +175,7 @@
   (emit-r32 2 #x00C) ; x2 = ERR_ADR
   (emit-r32 3 #x008) ; x3 = ERR_STATUS
   (emit-r32 4 #x000) ; x4 = INTSTATUS before W1C
-  (emit-w32 #x000 #x1000)
+  (emit-w32 #x000 #x400)
   (emit-r32 5 #x000) ; x5 = INTSTATUS after W1C
   (emit-run-a64)
   (sys.nx.soc::soc-irqs)
@@ -187,7 +187,7 @@
                  (aref (isa.a64:a64-x c0) 5)
                  (ldb (byte 1 13) (r32 +gicd-ispendr3+))
                  (ldb (byte 1 13) (aref sys.nx.soc::*lic-isr* 2)))
-           '(#x80801234 #x100 #x1000 0 0 0))))
+           '(#x80801234 #x60000001 #x400 0 0 0))))
 
 (defun test-ccplex-emc-and-car ()
   (reset-for-a64)

@@ -138,22 +138,51 @@
 ;;; bits 31:22, each a 4 MiB page, or a table of 1024 entries by bits 21:12,
 ;;; each a 4 KiB page.
 
+(defconstant +tmc-dir-compat+ 0)
+(defconstant +tmc-dir-read+   1)
+(defconstant +tmc-dir-write+  2)
+(defconstant +tmc-fault+      #xFFFFFFFFFFFFFFFF)
+
 (defmacro tmc-entry-valid (e) `(/= (ldb (byte 2 30) ,e) 0))
 (defmacro tmc-entry-base (e) `(ash (ldb (byte 22 0) ,e) 12))
 
-(defun tmc-record-fault (m asid va)
-  "latch MC_ERR_ADR / MC_ERR_STATUS / MC_INTSTATUS bit 12 on an SMMU translation fault (UNVERIFIED)"
-  (declare (type tegra-mc m) (type u32 asid) (type u64 va))
-  (setf (dev-reg m #x0C) (ldb (byte 32 0) va)
-        (dev-reg m #x08) (logior (ash (ldb (byte 2 32) va) 20) (ash (logand asid #x7F) 8))
-        (dev-reg m #x00) (logior (dev-reg m #x00) (ash 1 12)))
+(defun tmc-client-id (client-reg write-p)
+  "Tegra210 MC client ID from tegra210-mc.h for ASID register offset CLIENT-REG and direction WRITE-P"
+  (declare (type u32 client-reg))
+  (cond ((= client-reg #x240) 1)                  ; display0a
+        ((= client-reg #x270) (if write-p 59 29)) ; PPCS read=29 write=59
+        ((= client-reg #xA94) (if write-p 100 96)) ; SDMMC1A read=96 write=100
+        (t (logand client-reg #xFF))))
+
+(defun tmc-perm-ok (e dir)
+  "true if SMMU entry E permits transfer direction DIR (0=compat/unchecked, 1=read bit 31, 2=write bit 30)"
+  (declare (type u32 e dir))
+  (cond ((= dir +tmc-dir-write+) (logbitp 30 e))
+        ((= dir +tmc-dir-read+)  (logbitp 31 e))
+        (t t)))
+
+(defun tmc-record-fault (m client va &optional (dir +tmc-dir-compat+) (entry 0))
+  "latch MC_ERR_ADR / MC_ERR_STATUS / MC_INTSTATUS bit 10 (invalid SMMU page) per Linux drivers/memory/tegra
+   and tegra210-mc.h: ERR_STATUS bits 30:28=6 (SMMU fault), bit 27=entry R (bit 31), bit 26=entry W (bit 30),
+   bit 25=entry NS (bit 29), bits 21:20=VA[33:32], bit 16=write (access direction), bits 7:0=MC client ID"
+  (declare (type tegra-mc m) (type u32 client dir entry) (type u64 va))
+  (let ((write-p (= dir +tmc-dir-write+)))
+    (setf (dev-reg m #x0C) (ldb (byte 32 0) va)
+          (dev-reg m #x08) (logior (ash 6 28)
+                                   (ash (ldb (byte 3 29) entry) 25)
+                                   (ash (ldb (byte 2 32) va) 20)
+                                   (if write-p (ash 1 16) 0)
+                                   (tmc-client-id client write-p))
+          (dev-reg m #x00) (logior (dev-reg m #x00) (ash 1 10))))
   (tmc-update-irq m)
   nil)
 
-(defun tmc-translate (m client va)
+(defun tmc-translate-checked (m client va dir)
   "the physical address of client CLIENT's (its ASID register's offset) device address VA; VA itself when the
-   SMMU is off or does not translate the client; on a fault (said once) VA"
-  (declare (type tegra-mc m) (type u32 client) (type u64 va))
+   SMMU is off or does not translate the client. DIR is 0 (+tmc-dir-compat+: no R/W check),
+   1 (+tmc-dir-read+: check PDE/PTE bit 31 R), or 2 (+tmc-dir-write+: check PDE/PTE bit 30 W).
+   Returns +tmc-fault+ on any SMMU fault."
+  (declare (type tegra-mc m) (type u32 client dir) (type u64 va))
   (let ((reg (dev-reg m client)))
     (if (or (not (logbitp 0 (dev-reg m #x10))) (= client #xAA8) (and (not (logbitp 31 reg)) (/= client #xAAC)))
         va
@@ -162,21 +191,28 @@
                (pde (if (tmc-entry-valid ptb)
                         (dev-dma-read32 (+ (tmc-entry-base ptb) (* 4 (ldb (byte 10 22) va))))
                         0)))
-          (cond ((not (tmc-entry-valid pde))
-                 (tmc-record-fault m asid va)
+          (cond ((or (not (tmc-entry-valid pde)) (not (tmc-perm-ok pde dir)))
+                 (tmc-record-fault m client va dir (if (tmc-entry-valid pde) pde 0))
                  (dev-refuse m 1 "tegra mc: an SMMU fault: client " (hex client 3) " ASID " (hex asid 2)
                              " device address " (hex va 9) " (said once)")
-                 va)
+                 +tmc-fault+)
                 ((logbitp 28 pde)
                  (let ((pte (dev-dma-read32 (+ (tmc-entry-base pde) (* 4 (ldb (byte 10 12) va))))))
-                   (if (tmc-entry-valid pte)
+                   (if (and (tmc-entry-valid pte) (tmc-perm-ok pte dir))
                        (logior (tmc-entry-base pte) (ldb (byte 12 0) va))
                        (progn
-                         (tmc-record-fault m asid va)
+                         (tmc-record-fault m client va dir (if (tmc-entry-valid pte) pte 0))
                          (dev-refuse m 1 "tegra mc: an SMMU fault: client " (hex client 3) " ASID " (hex asid 2)
                                      " device address " (hex va 9) " (said once)")
-                         va))))
+                         +tmc-fault+))))
                 (t (+ (tmc-entry-base pde) (ldb (byte 22 0) va))))))))
+
+(defun tmc-translate (m client va)
+  "the physical address of client CLIENT's (its ASID register's offset) device address VA; VA itself when the
+   SMMU is off or does not translate the client; on a fault (said once) VA"
+  (declare (type tegra-mc m) (type u32 client) (type u64 va))
+  (let ((pa (tmc-translate-checked m client va +tmc-dir-compat+)))
+    (if (= pa +tmc-fault+) va pa)))
 
 ;; a translation keeps the page offset (bits 11:0; a 4 MiB page's base is a 4 KiB page's) and depends on the
 ;; page and the tables: computed once for each page by a loop that stores nothing (the DC's fetches,

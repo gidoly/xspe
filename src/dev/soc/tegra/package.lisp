@@ -20,7 +20,8 @@
     #:tegra-sdmmc #:make-tegra-sdmmc #:tsdmmc-reset #:tsdmmc-read #:tsdmmc-write
     ;; MC and EMC (mc.lisp)
     #:tegra-mc #:make-tegra-mc #:tmc-reset #:tmc-read #:tmc-write #:tmc-write-ns #:tmc-dram-denied-p
-    #:tmc-dram-mib #:tmc-translate #:tmc-ptb #:tmc-tlb-flushes #:tmc-ptc-flushes
+    #:tmc-dram-mib #:tmc-translate #:tmc-translate-checked #:tmc-ptb #:tmc-tlb-flushes #:tmc-ptc-flushes
+    #:+tmc-dir-compat+ #:+tmc-dir-read+ #:+tmc-dir-write+ #:+tmc-fault+
     #:tegra-emc #:make-tegra-emc #:temc-reset #:temc-read #:temc-write
     ;; DC (dc.lisp)
     #:tegra-dc #:make-tegra-dc #:tdc-read #:tdc-write #:tdc-frame #:tdc-fetch #:tdc-hash

@@ -1268,14 +1268,20 @@
             (loop while (and (logbitp 31 (dev-reg *apbdma* (+ #x1000 (* ch #x40)))) (> (tapb-left *apbdma* ch) 0)
                              (< guard 8192) (or (not flow) (soc-apbdma-dreq req to-dev)))
                   do (let* ((n (min (tapb-unit *apbdma* ch) (tapb-left *apbdma* ch)))
-                            (pa (tmc-translate *mc* #x270 (tapb-ahb *apbdma* ch))))
+                            (pa (tmc-translate-checked *mc* #x270 (tapb-ahb *apbdma* ch)
+                                                       (if to-dev +tmc-dir-read+ +tmc-dir-write+))))
+                       ;; UNVERIFIED: Linux's Tegra APBDMA driver has no channel fault/error state;
+                       ;; on an SMMU fault drop the faulting write (read 0 for to-dev) and advance
+                       ;; the transfer normally so the channel finishes and raises ISE_EOC.
                        (if to-dev
                            (let ((v 0))
                              (declare (type u32 v))
-                             (dotimes (i n) (setq v (logior v (ash (dev-dma-read8 (+ pa i)) (* 8 i)))))
+                             (unless (= pa +tmc-fault+)
+                               (dotimes (i n) (setq v (logior v (ash (dev-dma-read8 (+ pa i)) (* 8 i))))))
                              (soc-write32 apb v #xFFFFFFFF))
                            (let ((v (soc-read32 apb)))
-                             (dotimes (i n) (dev-dma-write8 (+ pa i) (ldb (byte 8 (* 8 i)) v)))))
+                             (unless (= pa +tmc-fault+)
+                               (dotimes (i n) (dev-dma-write8 (+ pa i) (ldb (byte 8 (* 8 i)) v))))))
                        (tapb-moved *apbdma* ch n)
                        (setq guard (+ guard 1)))))))
       (soc-serial))

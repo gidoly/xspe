@@ -41,22 +41,22 @@
   (w32 (+ +mc+ #x10) 1)
   (check "SMMU 4 MiB section translation" (tmc-translate *mc* #x240 #x80401234) #x80C01234)
   (check "SMMU 4 KiB page translation" (tmc-translate *mc* #x240 #x80003050) #x80234050)
-  ;; Enable MC_INTMASK bit 12 (SMMU fault) and trigger unmapped fault
-  (w32 (+ +mc+ #x04) #x1000)
+  ;; Enable MC_INTMASK bit 10 (INVALID_SMMU_PAGE) and trigger unmapped fault
+  (w32 (+ +mc+ #x04) #x400)
   (check "SMMU unmapped fault returns VA" (tmc-translate *mc* #x240 #x80801234) #x80801234)
   (check "MC fault latches ERR_ADR, ERR_STATUS, INTSTATUS"
          (list (soc-read32 (+ +mc+ #x0C))
                (soc-read32 (+ +mc+ #x08))
                (soc-read32 (+ +mc+ #x00)))
-         '(#x80801234 #x100 #x1000))
+         '(#x80801234 #x60000001 #x400))
   (soc-irqs)
   (check "MC fault asserts GIC SPI 77 and LIC bank 2 bit 13"
          (list (logbitp 13 (soc-read32 +gicd-ispendr3+))
                (logbitp 13 (aref *lic-isr* 2))
                (logbitp 13 (soc-read32 +lic2-isr+)))
          '(t t t))
-  ;; W1C clear MC_INTSTATUS bit 12 and verify deassertion
-  (w32 (+ +mc+ #x00) #x1000)
+  ;; W1C clear MC_INTSTATUS bit 10 and verify deassertion
+  (w32 (+ +mc+ #x00) #x400)
   (soc-irqs)
   (check "MC W1C clears GIC SPI 77 and LIC bank 2 bit 13"
          (list (logbitp 13 (soc-read32 +gicd-ispendr3+))

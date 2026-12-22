@@ -413,7 +413,7 @@
     (check "smmu: ASID 6's is its own" (tmc-read m #x20) 0)
     ;; SDMMC1A (A94h): an HS client, byte 0 ASID 6 (no tables), byte 1 ASID 5
     (tmc-write m #xA94 (logior #x80000000 (ash 5 8) 6) +all+)
-    (tmc-write m #x04 (ash 1 12) +all+)
+    (tmc-write m #x04 (ash 1 10) +all+)
     (check "smmu: off, an address is physical" (tmc-translate m #xA94 #x180003010) #x180003010)
     (tmc-write m #x10 1 +all+)
     (check "smmu: a 4 KiB page (the second 4 GiB: byte 1's ASID 5)" (tmc-translate m #xA94 #x180003010) #x80234010)
@@ -421,9 +421,9 @@
     (check "smmu: the first 4 GiB (ASID 6, no directory): a fault, the address as it is"
            (tmc-translate m #xA94 #x80003010) #x80003010)
     (check "smmu: fault latched MC_INTSTATUS, MC_ERR_ADR, dev-irq, and W1C clears"
-           (list (tmc-read m #x00) (tmc-read m #x0C) (dev-irq m)
-                 (progn (tmc-write m #x00 (ash 1 12) +all+) (list (tmc-read m #x00) (dev-irq m))))
-           (list (ash 1 12) #x80003010 1 '(0 0)))
+           (list (tmc-read m #x00) (tmc-read m #x08) (tmc-read m #x0C) (dev-irq m)
+                 (progn (tmc-write m #x00 (ash 1 10) +all+) (list (tmc-read m #x00) (dev-irq m))))
+           (list (ash 1 10) #x60000060 #x80003010 1 '(0 0)))
     (tmc-write m #x30 0 +all+)
     (tmc-write m #x34 0 +all+)
     (check "smmu: TLB and PTC flushes counted" (list (tmc-tlb-flushes m) (tmc-ptc-flushes m)) '(1 1))
