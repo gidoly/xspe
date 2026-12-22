@@ -375,6 +375,7 @@
   (tapb-reset *apbdma*)
   (setq *soc-dma-lines* 0 *soc-host1x-irq* 0 *soc-usb1-irq* 0 *soc-vic-irq* 0
         *soc-nvjpg-irq* 0 *soc-nvdec-irq* 0 *soc-nvenc-irq* 0 *soc-tsec-irq* 0
+        *soc-gm20b-irq* 0
         *soc-xusb-host-irq* 0 *soc-xusb-mbox-irq* 0 *soc-mc-line* 0 *soc-emc-line* 0
         *soc-dcb-line* 0)
   (serial-console-clear *cona*) (serial-console-clear *conb*) (serial-console-clear *conc*)
@@ -516,12 +517,13 @@
 (declaim (type u8 *soc-usb1-irq*))
 (defparameter *soc-usb1-irq* 0)
 
-(declaim (type u8 *soc-vic-irq* *soc-nvjpg-irq* *soc-nvdec-irq* *soc-nvenc-irq* *soc-tsec-irq*))
+(declaim (type u8 *soc-vic-irq* *soc-nvjpg-irq* *soc-nvdec-irq* *soc-nvenc-irq* *soc-tsec-irq* *soc-gm20b-irq*))
 (defparameter *soc-vic-irq* 0)
 (defparameter *soc-nvjpg-irq* 0)
 (defparameter *soc-nvdec-irq* 0)
 (defparameter *soc-nvenc-irq* 0)
 (defparameter *soc-tsec-irq* 0)
+(defparameter *soc-gm20b-irq* 0)
 
 ;; T210 XUSB host controller (SPI 39 = GIC INTID 71, LIC bank 1 bit 7) and
 ;; XUSB mailbox (SPI 40 = GIC INTID 72, LIC bank 1 bit 8) ([LINUXXHCITEGRA] tegra210.dtsi; UNVERIFIED live boot)
@@ -835,6 +837,15 @@
       (gic-spi *gic* (+ 32 69) l)))
   nil)
 
+(defun gm20b-sync-irq ()
+  "reflect GM20B NV_PMC_INTR_0 & NV_PMC_INTR_EN_0 (BAR0 +110h) into LIC bank 4 bit 29 / GIC SPI 157 (INTID 189, UNVERIFIED live boot)"
+  (let ((l (if (/= (tgm20b-read #x110) 0) 1 0)))
+    (unless (= l *soc-gm20b-irq*)
+      (setq *soc-gm20b-irq* l)
+      (lic-set-irq 157 l)
+      (gic-spi *gic* (+ 32 157) l)))
+  nil)
+
 (defun xusb-sync-irq ()
   "reflect XUSB host xHCI (SPI 39 = INTID 71, LIC bank 1 bit 7) and ARU mailbox (SPI 40 = INTID 72, LIC bank 1 bit 8) (UNVERIFIED live boot)"
   (let* ((xhci (dev.soc.tegra::txusb-xhci *xusb*))
@@ -924,6 +935,7 @@
   (nvdec-sync-irq)
   (nvenc-sync-irq)
   (tsec-sync-irq)
+  (gm20b-sync-irq)
   (xusb-sync-irq)
   (soc-dma-lines)
   (soc-sync-tmr-irqs)
@@ -2575,7 +2587,9 @@
           ((and (>= w #x702C0000) (< w #x70300000)) (ape-write32 w v mask))
           ((and (>= w #x70110000) (< w #x70110400)) (tdfll-write *dfll* (logand w #x3FF) v mask *soc-us*))
           ((and (>= w #x7D000000) (< w #x7D004000)) (usb1-write (logand w #x3FFF) v mask))
-          ((and (>= w #x57000000) (< w #x58000000)) (tgm20b-write (logand w #xFFFFFF) v mask))
+          ((and (>= w #x57000000) (< w #x58000000))
+           (tgm20b-write (logand w #xFFFFFF) v mask)
+           (gm20b-sync-irq))
           ((and (>= w #x58000000) (< w #x59000000)) (tgm20b-bar1-write *mc* (logand w #xFFFFFF) v mask))
           (t (soc-unmapped pa)
              (when (soc-mmio-plain-p w) (dev-dma-write32 w (dev-merge (dev-dma-read32 w) v mask))))))

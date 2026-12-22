@@ -1,0 +1,9 @@
+tegra gm20b: BAR1 in physical mode is not described: reads 0
+ok GM20B BAR0 BOOT_0/PTIMER/BAR1 physical-mode safety
+ok GM20B NV_PMC_INTR_0 masking, EN_SET/EN_CLEAR, and LIC bank 4 bit 29
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker
+ok GIC-400 Group 1 delivery of GM20B INT_GPU (189)
+nx_ccplex_gm20b_irq_bar0_edge: all passed
+[exit 0]
