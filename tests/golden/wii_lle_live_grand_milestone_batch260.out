@@ -1,0 +1,13 @@
+boot0-pre: reg 00000000 active 1 w0 EA00000E rst FFFFFFDF held 1 pc 80010000 was-reset 1
+stage0-boot0: seed B0070260 sha-ok 1 irq 02/04/08 boot0 00001000 active 0
+stage1-boot1: marker B0071260 sha-ok 1 irq 02/04/08
+boot1-sha1: 068419B6 DEBFDFCE 49A3A9D4 F928D001 99FF0297
+boot2-sha1: E69EBCCA 02BEDC02 A7D30BA3 8752638E 5A3F3A0C
+stage2-boot2: marker B0072260 vec18 EA000018 rst FFFFFFFF ahb 00000000->FFFFFFFF
+dev-es: fd 3 open-res 3 ioctl 0B res 0 otp 12345260 close-res 0 fd-open 0 sha1 6E1A34B4 92FB44D8 9B35C10D 89E94BCF 6C4D7EA5
+dev-fs: fd 4 open-res 4 ioctlv 03 page 2 blks 4 res 64 dol 444F4C31 80010000 00000040 00000260 tail CAFE000F close-res 0 fd-open 0 sha1 ED3FFFD0 2A2EBDE4 7A2B43BE E7971573 162303F7
+dev-di: fd 5 open-res 5 ioctl 70 off 0 len 64 res 64 disr 0000001A disc 52564C30 30310000 00000000 00000260 magic 5D1C9EA3 tail 5749490F close-res 0 fd-open 0 sha1 AD28C624 EECB9F5F 2EEE4B0C 3D7E7EC9 D23B7A33
+gx-vi: cp 0000000C tfbl 00100000 dcr 00000005 xfb-addr 00100000 pe-set 0000000F token 00000260 pe-clr 00000003 pi-pe 00000600 efb FF2080E0 xfb 6FB86F4F
+ipc-summary: rounds 9 open 3 ioctl 2 ioctlv 1 close 3 last 2 verify 600D0260 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
