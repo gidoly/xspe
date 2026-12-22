@@ -45,17 +45,21 @@
     o))
 
 (defun svc-connect-to-port ()
-  "ConnectToPort(R1 the port's name) -> R1 a session: srv: alone"
-  (let ((a (aref (arm-r *cpu*) 1)))
-    (if (and (bytes= a "srv:") (= (rd8 (+ a 4)) 0))
-        (let ((o (session-new (iface-of "snx::ctr::srv"))))
+  "ConnectToPort(R1 the port's name) -> R1 a session: srv: and err:f"
+  (let* ((a (aref (arm-r *cpu*) 1))
+         (iface (cond ((and (bytes= a "srv:") (= (rd8 (+ a 4)) 0)) (iface-of "snx::ctr::srv"))
+                      ((and (bytes= a "err:f") (= (rd8 (+ a 5)) 0)) (iface-of "xspe::ctr::err"))
+                      (t 0))))
+    (declare (type u32 a iface))
+    (if (/= iface 0)
+        (let ((o (session-new iface)))
           (if (= o 0)
               +r-out-of-memory+
               (let ((h (obj-handle o)))
                 (setf (aref (arm-r *cpu*) 1) h)
                 (if (= h 0) +r-out-of-handles+ +ok+))))
         (progn
-          (say 0 "ctr: ConnectToPort " (text a (cstr-len a 12)) ": the kit has the port srv: alone")
+          (say 0 "ctr: ConnectToPort " (text a (cstr-len a 12)) ": unknown port")
           +r-not-found+))))
 
 (defun translate-in ()
