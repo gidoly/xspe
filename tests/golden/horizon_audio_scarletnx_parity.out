@@ -1,0 +1,8 @@
+normal_sum=0 calm=200 over=0
+underrun=0 calm=0 over=0
+before=0 at2000=1 after20=24 max_cut=25
+drop201=-1 dropped=1
+shorten first=(0 0) mid=(11950 -11950) last=(23900 -23900)
+audout_doff_ignored=1
+a32_hooks_found=(1 1)
+[exit 0]

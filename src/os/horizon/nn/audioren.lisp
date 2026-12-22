@@ -358,6 +358,31 @@
   :family nn-audio-renderer :ret :u32 :args ((handle :addr) (event :addr) (param :addr) (work :addr) (size :u64))
   :key :sdk :lo #x090000 :hi #xFFFFFFFF :layouts ((nn-audio-audio-renderer-parameter 3)))
 
+;; AArch32 OpenAudioRenderer overloads (size_t = unsigned int -> mangled suffix EPvj)
+(defhook nnaudio-open-renderer32 "_ZN2nn5audio17OpenAudioRendererEPNS0_19AudioRendererHandleERKNS0_22AudioRendererParameterEPvj"
+  :family nn-audio-renderer :ret :u32 :args ((handle :addr) (param :addr) (work :addr) (size :usize))
+  :a32 1
+  :key :sdk :lo #x040000 :hi #x060000 :layouts ((nn-audio-audio-renderer-parameter 1))
+  (declare (ignore work size))
+  (nn-ar-open-impl handle 0 param (field nn-audio-audio-renderer-parameter revision) 2))
+
+(defhook nnaudio-open-renderer32 "_ZN2nn5audio17OpenAudioRendererEPNS0_19AudioRendererHandleERKNS0_22AudioRendererParameterEPvj"
+  :family nn-audio-renderer :ret :u32 :args ((handle :addr) (param :addr) (work :addr) (size :usize))
+  :a32 1
+  :key :sdk :lo #x090000 :hi #x0B0000 :layouts ((nn-audio-audio-renderer-parameter 3)))
+
+(defhook nnaudio-open-renderer-event32 "_ZN2nn5audio17OpenAudioRendererEPNS0_19AudioRendererHandleEPNS_2os11SystemEventERKNS0_22AudioRendererParameterEPvj"
+  :family nn-audio-renderer :ret :u32 :args ((handle :addr) (event :addr) (param :addr) (work :addr) (size :usize))
+  :a32 1
+  :key :sdk :lo #x040000 :hi #x060000 :layouts ((nn-audio-audio-renderer-parameter 1))
+  (declare (ignore work size))
+  (nn-ar-open-impl handle event param (field nn-audio-audio-renderer-parameter revision) 2))
+
+(defhook nnaudio-open-renderer-event32 "_ZN2nn5audio17OpenAudioRendererEPNS0_19AudioRendererHandleEPNS_2os11SystemEventERKNS0_22AudioRendererParameterEPvj"
+  :family nn-audio-renderer :ret :u32 :args ((handle :addr) (event :addr) (param :addr) (work :addr) (size :usize))
+  :a32 1
+  :key :sdk :lo #x090000 :hi #x0B0000 :layouts ((nn-audio-audio-renderer-parameter 3)))
+
 (defhook nnaudio-request-update-first "_ZN2nn5audio26RequestUpdateAudioRendererENS0_19AudioRendererHandleEPKNS0_19AudioRendererConfigE"
   :family nn-audio-renderer :ret :u32 :args ((renderer :addr) (config :addr))
   :key :sdk :lo #x000000 :hi #x010000 :layouts ((nn-audio-audio-renderer-config 0))
