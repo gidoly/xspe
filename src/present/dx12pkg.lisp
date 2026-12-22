@@ -53,6 +53,26 @@
     #:present-dx12gfx-bind-constants #:present-dx12gfx-finish-draw
     #:present-dx12gfx-dirty #:present-dx12gfx-flush #:present-dx12gfx-define-bridge
     #:present-dx12gfx-define-compute-shader
+    ;; backend-neutral presenter replay API (dx12gfx.lisp; parity with src/present/package.lisp)
+    #:present-replay-pc #:present-replay-stage-cache
+    #:present-replay-stage-inputs #:present-replay-stage-samplers #:present-replay-stage-aux
+    #:present-replay-made #:present-replay-failed #:present-replay-untranslated
+    #:present-replay-no-format #:present-replay-tex-decoded
+    #:present-replay-add-untranslated #:present-replay-inc-failed
+    #:present-replay-vp-up #:present-replay-vp-off #:present-replay-fp-up #:present-replay-fp-off
+    #:present-replay-set-vp-cache #:present-replay-set-fp-cache
+    #:present-replay-set-vb-count #:present-replay-tex-image
+    #:present-replay-srgb-by-view #:present-replay-depth-target-at-p #:present-replay-shade-debug
+    #:present-replay-stage-cache-load #:present-replay-compile-stage-cache
+    #:present-replay-put-constants #:present-replay-put32 #:present-replay-viewport-params
+    #:present-replay-bind-programs
+    #:present-replay-upload-gfx-texture #:present-replay-ensure-gfx-texture #:present-replay-prepare-gfx-unit
+    #:present-replay-texture-faces #:present-replay-texture-shadow-p
+    #:present-replay-host-block-bytes #:present-replay-convert-be #:present-replay-upload-const4
+    #:present-replay-vertex-format-ok-p #:present-replay-upload-imm4 #:present-replay-bind-vertex-attr
+    #:present-replay-topology #:present-replay-upload-indices #:present-replay-commit-draw
+    #:present-replay-note-main-targets #:present-replay-target-containing #:present-replay-target-at-for
+    #:present-replay-record-readback
     #:present-frame #:present-frame-end #:present-wait #:present-flush
     #:present-target #:present-target-shared #:present-target-export-handle #:present-target-import-handle
     #:present-handle-close
