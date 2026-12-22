@@ -1,0 +1,4 @@
+bridge: ai 0000AB12/0000AB12 si 000055AA/000055AA exi 00123440/00123440
+exi-ipl: flag 2C rb 5A3C rtc 00000000 irq 1/0
+dual-bridge: seen 4178 cnt 6 req C0DE0084 rep 657B0084 done B84D0001 hb 1 ah 0 pend 0000 unknown 0
+[exit 0]
