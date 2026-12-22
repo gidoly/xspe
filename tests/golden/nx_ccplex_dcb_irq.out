@@ -1,0 +1,19 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok DC-B STATE_CONTROL WIN_A_ACT_REQ self-cleared
+ok DC-B scanout enabled 64x64
+ok DC-B masked INT_STATUS latched FRAME_END|V_BLANK
+ok DC-B masked does not assert dev-irq or GIC SPI 74
+ok DC-A NC_DISPLAY self-stopped after one frame
+ok completion marker
+ok IRQ count (DC-B + DC-A)
+ok IRQ 0 was DC-B SPI 74 (INTID 106)
+ok IRQ 1 was DC-A SPI 73 (INTID 105)
+ok DC-B INT_STATUS observed in handler
+ok dcb-sync-irq cleared GICD_ISPENDR3 bit 10 before EOIR
+ok DC-A INT_STATUS observed in handler
+ok dc-sync-irq cleared GICD_ISPENDR3 bit 9 before EOIR
+ok DC-A/DC-B IRQ lines cleared
+ok stopped DC-A/DC-B frame counts unchanged
+ok unmapped MMIO count
+nx_ccplex_dcb_irq: all passed

@@ -375,7 +375,8 @@
   (tapb-reset *apbdma*)
   (setq *soc-dma-lines* 0 *soc-host1x-irq* 0 *soc-usb1-irq* 0 *soc-vic-irq* 0
         *soc-nvjpg-irq* 0 *soc-nvdec-irq* 0 *soc-nvenc-irq* 0 *soc-tsec-irq* 0
-        *soc-xusb-host-irq* 0 *soc-xusb-mbox-irq* 0 *soc-mc-line* 0 *soc-emc-line* 0)
+        *soc-xusb-host-irq* 0 *soc-xusb-mbox-irq* 0 *soc-mc-line* 0 *soc-emc-line* 0
+        *soc-dcb-line* 0)
   (serial-console-clear *cona*) (serial-console-clear *conb*) (serial-console-clear *conc*)
   (serial-console-clear *cone*)
   (bt-attach *bt* +bcm4356a3+)
@@ -668,9 +669,25 @@
       (setq *soc-tmr-lines* v)))
   nil)
 
-(declaim (type u32 *soc-mc-line* *soc-emc-line*))
+(declaim (type u32 *soc-mc-line* *soc-emc-line* *soc-dcb-line*))
 (defparameter *soc-mc-line* 0)
 (defparameter *soc-emc-line* 0)
+(defparameter *soc-dcb-line* 0)
+
+(defun dc-sync-irq ()
+  "reflect DC-A interrupt line into LIC bank 2 bit 9 / GIC SPI 73 (INTID 105)"
+  (soc-line 5 73 (dev-irq *dc*))
+  nil)
+
+(defun dcb-sync-irq ()
+  "reflect DC-B interrupt line into LIC bank 2 bit 10 / GIC SPI 74 (INTID 106, UNVERIFIED live boot)"
+  (let ((dcb (dev-irq *dcb*)))
+    (declare (type u32 dcb))
+    (unless (= dcb *soc-dcb-line*)
+      (setq *soc-dcb-line* dcb)
+      (lic-set-irq 74 dcb)
+      (gic-spi *gic* (+ 32 74) dcb)))
+  nil)
 
 (defun mc-sync-irq ()
   "reflect MC interrupt line into LIC bank 2 bit 13 / GIC SPI 77 (INTID 109, UNVERIFIED live boot)"
@@ -869,7 +886,8 @@
   (soc-line 2 19 (dev-irq *sdmmc3*))
   (soc-line 3 31 (dev-irq *sdmmc4*))
   (soc-line 4 58 (dev-irq *se*))
-  (soc-line 5 73 (dev-irq *dc*))
+  (dc-sync-irq)
+  (dcb-sync-irq)
   (soc-gpio-sync-irq)
   (soc-line 14 38 (dev-irq *i2c1*))
   (soc-line 15 84 (dev-irq *i2c2*))
@@ -930,6 +948,8 @@
     (soc-dc-frame *dc*)
     (soc-dc-frame *dcb*)
     (setq *soc-next-frame* (+ *soc-next-frame* +frame-us+)))
+  (dc-sync-irq)
+  (dcb-sync-irq)
   nil)
 
 ;;; ---- the small blocks ------------------------------------------------------------------------
@@ -2454,12 +2474,14 @@
            ;; DC_CMD_GENERAL_INCR_SYNCPT: its sync point now, or at a frame (dc.lisp, [T210TRM] 24.5.6)
            (when (and (= (logand w #x3FFFF) 0) (logbitp 0 mask))
              (let ((i (tdc-general-syncpt *dc* v)))
-               (unless (= i +dc-no-syncpt+) (th1x-incr *host1x* i)))))
+               (unless (= i +dc-no-syncpt+) (th1x-incr *host1x* i))))
+           (dc-sync-irq))
           ((and (>= w #x54240000) (< w #x54280000))
            (tdc-write *dcb* (logand w #x3FFFF) v mask)
            (when (and (= (logand w #x3FFFF) 0) (logbitp 0 mask))
              (let ((i (tdc-general-syncpt *dcb* v)))
-               (unless (= i +dc-no-syncpt+) (th1x-incr *host1x* i)))))
+               (unless (= i +dc-no-syncpt+) (th1x-incr *host1x* i))))
+           (dcb-sync-irq))
           ((and (>= w #x54300000) (< w #x54340000)) (tdsi-write *dsi* (logand w #x3FFFF) v mask))
           ((and (>= w #x54340000) (< w #x54350000)) (soc-media-write 0 (logand w #xFFFF) v mask))
           ((and (>= w #x54380000) (< w #x54390000)) (soc-media-write 1 (logand w #xFFFF) v mask))
