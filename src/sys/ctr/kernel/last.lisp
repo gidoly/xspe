@@ -16,6 +16,7 @@
   (soc-reset) (mic-reset) (ir-reset) (cam-reset) (applets-reset) (cro-reset) (uds-reset)
   (boss-reset) (cecd-reset) (nfc-reset)
   (news-reset) (qtm-reset) (dlp-reset) (act-reset)
+  (ssl-reset) (http-reset) (ps-reset) (gsplcd-reset) (mvd-reset)
   (setq *ipc-count* 0 *ipc-unknown-count* 0 *ipc-todo-count* 0 *said-count* 0 *svc-unknown* 0)
   nil)
 
