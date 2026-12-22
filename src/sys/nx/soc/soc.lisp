@@ -2539,14 +2539,18 @@
 (defun soc-spi-read (w)
   (declare (type u64 w))
   (let ((o (logand w #x1FF)) (n (ldb (byte 2 9) (- w #x7000D400))))
-    (cond ((= n 0) (tspi-read *spi1* o)) ((= n 1) (tspi-read *spi2* o))
-          ((= n 2) (tspi-read *spi3* o)) (t (tspi-read *spi4* o)))))
+    (cond ((= n 0) (prog1 (tspi-read *spi1* o) (soc-line 20 59 (dev-irq *spi1*))))
+          ((= n 1) (prog1 (tspi-read *spi2* o) (soc-line 21 82 (dev-irq *spi2*))))
+          ((= n 2) (prog1 (tspi-read *spi3* o) (soc-line 22 83 (dev-irq *spi3*))))
+          (t       (prog1 (tspi-read *spi4* o) (soc-line 23 93 (dev-irq *spi4*)))))))
 
 (defun soc-spi-write (w v mask)
   (declare (type u64 w) (type u32 v mask))
   (let ((o (logand w #x1FF)) (n (ldb (byte 2 9) (- w #x7000D400))))
-    (cond ((= n 0) (tspi-write *spi1* o v mask)) ((= n 1) (tspi-write *spi2* o v mask))
-          ((= n 2) (tspi-write *spi3* o v mask)) (t (tspi-write *spi4* o v mask)))))
+    (cond ((= n 0) (tspi-write *spi1* o v mask) (soc-line 20 59 (dev-irq *spi1*)))
+          ((= n 1) (tspi-write *spi2* o v mask) (soc-line 21 82 (dev-irq *spi2*)))
+          ((= n 2) (tspi-write *spi3* o v mask) (soc-line 22 83 (dev-irq *spi3*)))
+          (t       (tspi-write *spi4* o v mask) (soc-line 23 93 (dev-irq *spi4*))))))
 
 (defun sdhci-iova (h a)
   "an SDMMC controller's bus address through the MC's SMMU, by its ASID register (SDHCI-CLIENT)"

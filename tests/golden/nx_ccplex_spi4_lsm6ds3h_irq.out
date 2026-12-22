@@ -1,0 +1,14 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL1 init marker
+ok completion marker
+ok total SPI4 IRQ count
+ok all 4 IRQs were SPI4 INTID 125
+ok LSM6DS3H WHO_AM_I response
+ok LSM6DS3H CTRL1_XL write response
+ok LSM6DS3H STATUS_REG response
+ok LSM6DS3H OUTZ_XL +1g burst response
+ok SPI4 IRQ line cleared
+ok SPI4 RDY cleared
+ok unmapped MMIO count
+nx_ccplex_spi4_lsm6ds3h_irq: all passed
