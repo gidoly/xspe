@@ -1,0 +1,10 @@
+ok SDMMC1 SMMU bypass when SMMU or ASID disabled
+tegra mc: an SMMU fault: client A94 ASID 06 device address 030001000 (said once)
+ok SDMMC1 SMMU translation and unmapped fault IRQ
+ok SE SMMU IRAM passthrough, translation and unmapped fault IRQ
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker
+ok GIC-400 Group 1 delivery of SDMMC1 MC SMMU fault (109)
+nx_ccplex_sdmmc_se_smmu_irq_edge: all passed
+[exit 0]

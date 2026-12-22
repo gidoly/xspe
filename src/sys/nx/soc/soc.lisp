@@ -2642,16 +2642,28 @@
           (t       (tspi-write *spi4* o v mask) (soc-line 23 93 (dev-irq *spi4*))))))
 
 (defun sdhci-iova (h a)
-  "an SDMMC controller's bus address through the MC's SMMU, by its ASID register (SDHCI-CLIENT)"
+  "an SDMMC controller's bus address through the MC's SMMU, by its ASID register (SDHCI-CLIENT);
+   routes through tmc-translate-checked and syncs MC fault IRQ into LIC/GIC on fault (UNVERIFIED live boot)"
   (declare (type sdhci h) (type u64 a))
-  (if (= (sdhci-client h) 0) a (tmc-translate *mc* (sdhci-client h) a)))
+  (if (= (sdhci-client h) 0)
+      a
+      (let ((pa (tmc-translate-checked *mc* (sdhci-client h) a +tmc-dir-compat+)))
+        (if (= pa +tmc-fault+)
+            (progn (mc-sync-irq) a)
+            pa))))
 
 (defun tse-iova (s a)
   "the SE's bus address through the MC's SMMU (MC_SMMU_SE_ASID, ABCh: spl's device address space, its linked
    lists from 8000_0000h, [AMS] spl_api_impl.cpp); an address below DRAM (IRAM, TZRAM: the secure monitor's own
-   buffers) as it is. A model's choice, *unverified*: the T210's SE reaching the secure memories past the SMMU"
+   buffers) as it is. A model's choice, *unverified*: the T210's SE reaching the secure memories past the SMMU.
+   Routes through tmc-translate-checked and syncs MC fault IRQ into LIC/GIC on fault (UNVERIFIED live boot)"
   (declare (type tegra-se s) (type u64 a) (ignore s))
-  (if (< a #x80000000) a (tmc-translate *mc* #xABC a)))
+  (if (< a #x80000000)
+      a
+      (let ((pa (tmc-translate-checked *mc* #xABC a +tmc-dir-compat+)))
+        (if (= pa +tmc-fault+)
+            (progn (mc-sync-irq) a)
+            pa))))
 
 (defun soc-sdmmc-read (w)
   (declare (type u64 w))
