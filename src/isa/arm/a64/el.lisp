@@ -179,6 +179,17 @@
           ((and (= el 0) (= (hcr-bit 27) 1)) 2)
           (t 1))))
 
+;; the target of a debug exception (HW BP, SW step, HW WP, BRK): to EL2 from
+;; EL0/EL1 when EL2 is enabled and MDCR_EL2.TDE (bit 8) is 1, else A64-ROUTE-LOW
+(defun a64-route-debug (cpu)
+  (declare (type a64 cpu))
+  (let ((el (a64-el cpu)))
+    (if (and (< el 2)
+             (= (a64-el2-enabled cpu) 1)
+             (= (bit-at (aref (a64-sr cpu) +sr-mdcr-el2+) 8) 1))
+        2
+        (a64-route-low cpu))))
+
 (defun a64-take (cpu target vect ec iss far farv ret)
   "AArch64.TakeException: enter exception level TARGET at VBAR_ELtarget + the vector
    (VECT the type's offset: 0 synchronous, #x80 IRQ, #x100 FIQ, #x180 SError), ESR := EC:IL:ISS
@@ -218,11 +229,8 @@
            (a64-take cpu (a64-route-low cpu) 0 +ec-svc+ (bit-field insn 5 16) 0 0 (wrap 64 (+ pc 4))))
           ((= e +exc-breakpoint+)
            ;; to EL2 from EL0 and EL1 also with MDCR_EL2.TDE (AArch64.SoftwareBreakpoint)
-           (let ((el (a64-el cpu)))
-             (a64-take cpu (if (and (< el 2) (= (a64-el2-enabled cpu) 1)
-                                    (= (bit-at (aref (a64-sr cpu) +sr-mdcr-el2+) 8) 1))
-                               2 (a64-route-low cpu))
-                       0 +ec-brk+ (bit-field insn 5 16) 0 0 pc)))
+           (a64-take cpu (a64-route-debug cpu)
+                     0 +ec-brk+ (bit-field insn 5 16) 0 0 pc))
           ((= e +exc-sync+)
            (a64-take cpu (if (= (a64-xel cpu) 0) (a64-route-low cpu) (a64-xel cpu)) 0 (a64-xec cpu)
                      (a64-xiss cpu) (a64-xfar cpu) (a64-xfarv cpu)

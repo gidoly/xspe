@@ -568,7 +568,7 @@
              (off (logand va 7))
              (mask (logand (ash (- (ash 1 bytes) 1) off) #xFF)))
         (when (/= (logand bas mask) 0)
-          (a64-pend-sync cpu +ec-hw-wp+ (if (= wnr 1) #x62 #x22) 0 va)
+          (a64-pend-sync cpu +ec-hw-wp+ (if (= wnr 1) #x62 #x22) (a64-route-debug cpu) va)
           (return-from a64-hw-wp-hit t)))))
   nil)
 

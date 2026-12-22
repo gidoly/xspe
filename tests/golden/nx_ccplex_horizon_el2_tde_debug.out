@@ -1,0 +1,14 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL2=8, EL1=4)
+ok MDCR_EL2.TDE and MDSCR_EL1.MDE armed (#x100, #x8000)
+ok EL2 HW Breakpoint trap (EC=#x30, ESR=#xC2000022, ELR=+0x0C)
+ok EL2 HW Store Watchpoint trap (EC=#x34, ESR=#xD2000062, pre=0)
+ok EL2 SW Step trap (EC=#x32, ESR=#xCB000022, ELR=+0x20)
+ok EL1 received ZERO debug traps (el1_cnt=0, el1_esr=0)
+ok EL0 results (x20=60, x21=#x12345678, mem=#x12345678)
+ok zero unexpected EL2 faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_el2_tde_debug: all passed
+[exit 0]

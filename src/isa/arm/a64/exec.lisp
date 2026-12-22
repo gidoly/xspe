@@ -54,7 +54,7 @@
                             (/= (logand mdscr #x8000) 0)
                             (= (logand (aref (a64-sr cpu) +sr-dbgbcr0-el1+) 5) 5)
                             (= (a64-pc cpu) (aref (a64-sr cpu) +sr-dbgbvr0-el1+)))
-                   (a64-take cpu (a64-route-low cpu) 0 +ec-hw-bp+ #x22 0 0 (a64-pc cpu))
+                   (a64-take cpu (a64-route-debug cpu) 0 +ec-hw-bp+ #x22 0 0 (a64-pc cpu))
                    (return-from step nil))
                  (let ((tel (if (= (a64-fp-insn insn) 1) (a64-fp-trap cpu) 0)))
                    (if (and (/= tel 0) (>= (a64-decode insn) 0))
@@ -81,7 +81,7 @@
                                (when sw-step-armed
                                  ;; Clear PSTATE.SS so SPSR_EL1 captures SS=0 on Software Step exception
                                  (setf (a64-pstate cpu) (logand (a64-pstate cpu) (lognot #x200000)))
-                                 (a64-take cpu (a64-route-low cpu) 0 +ec-sw-step+ #x01000022 0 0 (a64-pc cpu))))
+                                 (a64-take cpu (a64-route-debug cpu) 0 +ec-sw-step+ #x01000022 0 0 (a64-pc cpu))))
                              (a64-take-raised cpu insn))))))))))
       (t
        (let ((insn (mem 32 (a64-pc cpu))))
