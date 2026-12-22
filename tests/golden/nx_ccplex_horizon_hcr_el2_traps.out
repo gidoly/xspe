@@ -1,0 +1,12 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL2=8, EL1=4)
+ok HCR_EL2.TSC SMC #0x56 trapped to EL2 (el2-cnt=1, el3-cnt=0, EC=#x17, reply=#xE2561560)
+ok HCR_EL2.TWI WFI trapped to EL2 (cnt=1, EC=#x01, ISS[0]=0)
+ok HCR_EL2.TWE WFE+WFE trapped to EL2 (cnt=1, EC=#x01, ISS[0]=1)
+ok HVC #1 handled by EL2 (cnt=1, EC=#x16, reply=0)
+ok zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_hcr_el2_traps: all passed
+[exit 0]
