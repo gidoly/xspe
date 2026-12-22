@@ -1,0 +1,14 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok EL0 TPIDRRO_EL0 (#xC0001530)
+ok TCR_EL1.EPD1=1 fault (F=1, FST=#x04) and EPD1=0 hit (PA=#x8003F000)
+ok MAIR_EL1 PAR_EL1[63:56] attrs (FF 00 44 04)
+ok MAIR_EL1 full PAR_EL1 values (AttrIndx=0..3)
+ok TLBI VMALLE1 post-remap EL0 reads (#x15301111, #x15302222)
+ok SVC #1 dispatch (EC=#x15, svc-cnt=1, ret=0)
+ok zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_vmalle1_mair_epd1: all passed
+[exit 0]
