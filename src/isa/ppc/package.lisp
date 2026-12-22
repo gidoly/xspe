@@ -13,7 +13,9 @@
     #:ppu-msr #:ppu-spr #:ppu-sr #:ppu-tbo #:ppu-dec-tb #:ppc-take-exception #:ppc-interrupt
     #:ppc-deliver #:ppc-translate #:+ppc-no-bat+ #:+ppc-fault+ #:ppu-dec-written #:ppu-locked-dma
     #:ppc32-phys-read32 #:ppc32-phys-write32 #:ppc32-pteg #:ppc32-pte-find #:ppc32-pte-search
-    #:ppc32-translate-data #:+dsisr-notfound+ #:+dsisr-protect+ #:+dsisr-store+
+    #:ppc32-translate-data #:ppc32-translate-insn
+    #:+dsisr-notfound+ #:+dsisr-protect+ #:+dsisr-store+
+    #:+srr1-isi-notfound+ #:+srr1-isi-noexec+ #:+srr1-isi-protect+
     #:+spr-ibat4u+ #:+spr-dbat4u+ #:+spr-hid4+ #:+spr-hid5+ #:+spr-pir+ #:+spr-upir+
     ;; a model with :oea64 (oea64.lisp, slb.lisp): its state, the exceptions, the translation, the hooks
     #:ppu-hdec-tb #:ppu-slb-e #:ppu-slb-v #:ppu-fault-srr1 #:ppc64-translate #:+ppc64-fault+

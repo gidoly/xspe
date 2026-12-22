@@ -1,0 +1,8 @@
+isi: cnt=1 srr0=30040000 srr1=40008030 code-w0=80001AC0 code-w1-init=10040002 code-w1-final=10040102
+dsi-prot: cnt=1 dar=30050000 dsisr=0A000000 data-w1-init=10050003 data-w1-new=10050002 data-w1-final=10050182
+sc: cnt=1 srr1=00004030 sdr1=00100000 sr3=00000035
+sha1: 203B0289 E9B49DF8 A5E95E40 5ED7E3E6 1DAB2496 match=1
+ipc: irq-cnt=1 armmsg=10050080 ppc-ack=B138AC00 arm-done=CAFEBABE ppc-done=B138D00E total-irqs=1
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch138: done
+[exit 0]

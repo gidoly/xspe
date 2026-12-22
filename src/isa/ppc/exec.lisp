@@ -24,10 +24,10 @@
   (let ((a (if (ppu-model-has :oea64) '(insn-pc) '(wrap 32 (insn-pc)))))
     (if *ppc-bus* `(ppc-bus-fetch32 ,a) '(mem 32 (insn-pc)))))
 
-;; the instruction runs unless its fetch faulted (a translation with :oea64 leaves ppu-exc set and
-;; the word is 0; the other models have no fetch fault)
+;; the instruction runs unless its fetch faulted (a translation with :oea64 or :oea leaves
+;; ppu-exc set and the word is 0; the other models have no fetch fault)
 (defmacro ppu-exec-fetched (cpu insn)
-  (if (ppu-model-has :oea64)
+  (if (or (ppu-model-has :oea64) (ppu-model-has :oea))
       `(when (= (ppu-exc ,cpu) 0) (ppu-execute ,cpu ,insn))
       `(ppu-execute ,cpu ,insn)))
 

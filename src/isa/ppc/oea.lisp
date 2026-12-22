@@ -216,7 +216,7 @@
           ((= code +exc-fp-unavailable+) (ppc-deliver cpu #x800 pc 0))
           ((= code +exc-alignment+) (ppc-deliver cpu #x600 pc 0))
           ((= code +exc-dsi+) (ppc-deliver cpu #x300 pc 0))
-          ((= code +exc-isi+) (ppc-deliver cpu #x400 pc #x40000000))))
+          ((= code +exc-isi+) (ppc-deliver cpu #x400 pc (ppu-fault-srr1 cpu)))))
   nil)
 
 (defun ppc-interrupt (cpu offset)
@@ -236,6 +236,11 @@
 (defconstant +dsisr-notfound+ #x40000000)
 (defconstant +dsisr-protect+ #x08000000)
 (defconstant +dsisr-store+ #x02000000)
+
+;; SRR1 bits for ISI (32-bit, MSB-0): 1 (not found), 3 (no-execute), 4 (protection) ([PPC32PEM] 6.4.4)
+(defconstant +srr1-isi-notfound+ #x40000000)
+(defconstant +srr1-isi-noexec+ #x10000000)
+(defconstant +srr1-isi-protect+ #x08000000)
 
 ;; physical memory accesses for the 32-bit hashed page table walk; the machine defines them again
 (declaim (notinline ppc32-phys-read32 ppc32-phys-write32))
@@ -334,6 +339,48 @@
                           (let ((w1b (logior w1 (ash 1 8) (if (= store 1) (ash 1 7) 0))))
                             (when (/= w1b w1) (ppc32-phys-write32 (+ pte32 4) w1b))
                             (logior (logand w1 #xFFFFF000) (logand ea #xFFF))))))))))))
+
+(defun ppc32-insn-fault (cpu bits)
+  "record a 32-bit ISI fault: fault-srr1 <- BITS, ppu-exc <- +exc-isi+"
+  (declare (type ppu cpu) (type (unsigned-byte 32) bits))
+  (setf (ppu-fault-srr1 cpu) bits
+        (ppu-exc cpu) +exc-isi+)
+  +ppc-fault+)
+
+(defun ppc32-translate-insn (cpu ea)
+  "translate instruction effective address EA:
+   real mode -> EA; IBAT hit -> PA; otherwise walk SR[EA>>28] and SDR1 hashed page table;
+   checks SR[T], SR[N] (no-execute), and PP read permission;
+   on miss or violation raises ISI (+exc-isi+) with fault-srr1 and returns +ppc-fault+;
+   on hit sets PTE.R bit"
+  (declare (type ppu cpu) (type (unsigned-byte 32) ea))
+  (let ((pa (ppc-translate cpu ea 1)))
+    (declare (type (unsigned-byte 64) pa))
+    (if (/= pa +ppc-no-bat+)
+        pa
+        (let* ((msr (ppu-msr cpu))
+               (sr (aref (ppu-sr cpu) (ldb (byte 4 28) ea))))
+          (cond ((= (ldb (byte 1 31) sr) 1)
+                 (ppc32-insn-fault cpu +srr1-isi-notfound+))
+                ((= (ldb (byte 1 28) sr) 1)
+                 (ppc32-insn-fault cpu +srr1-isi-noexec+))
+                (t
+                 (let ((pte (ppc32-pte-search (aref (ppu-spr cpu) +spr-sdr1+) sr ea)))
+                   (declare (type (unsigned-byte 64) pte))
+                   (if (= pte +ppc-fault+)
+                       (ppc32-insn-fault cpu +srr1-isi-notfound+)
+                       (let* ((pte32 (logand pte #xFFFFFFFF))
+                              (w1 (ppc32-phys-read32 (+ pte32 4)))
+                              (pp (ldb (byte 2 0) w1))
+                              (key (if (= (ldb (byte 1 +msr-pr+) msr) 1)
+                                       (ldb (byte 1 29) sr)
+                                       (ldb (byte 1 30) sr))))
+                         (declare (type (unsigned-byte 32) pte32 w1) (type (unsigned-byte 1) key))
+                         (if (not (ppc32-pp-read-p key pp))
+                             (ppc32-insn-fault cpu +srr1-isi-protect+)
+                             (let ((w1b (logior w1 (ash 1 8))))
+                               (when (/= w1b w1) (ppc32-phys-write32 (+ pte32 4) w1b))
+                               (logior (logand w1 #xFFFFF000) (logand ea #xFFF)))))))))))))
 
 (defun ppc-bat-lookup (cpu ea base valid-bit)
   "search four BAT pairs starting at SPR BASE for EA; physical address or +ppc-no-bat+"

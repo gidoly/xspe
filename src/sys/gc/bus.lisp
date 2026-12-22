@@ -448,12 +448,12 @@
       (gc-write64 pa v)))
   nil)
 
-;; a fetch: through the IBATs, from MEM1, MEM2 (on Wii) or the locked cache alone
+;; a fetch: through the IBATs or hashed page table, from MEM1, MEM2 (on Wii) or the locked cache alone
 (defun ppc-bus-fetch32 (a)
   (declare (type u32 a))
-  (let ((pa (ppc-translate *cpu* a 1)))
+  (let ((pa (ppc32-translate-insn *cpu* a)))
     (declare (type u64 pa))
-    (cond ((= pa +ppc-no-bat+) (bat-miss a 1) 0)
+    (cond ((= pa +ppc-fault+) 0)
           ((mem1-p pa 32) (mem1-read 32 (wrap 32 pa)))
           ((mem2-p pa 32) (mem2-read 32 (wrap 32 pa)))
           ((lc-p pa 32) (mem-read 32 pa))
