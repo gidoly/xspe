@@ -74,6 +74,7 @@
          (type (unsigned-byte 32) *sched-world-who* *sched-unlocked* *sched-spawn-pending*)
          (type (unsigned-byte 64) *sched-core-busy* *sched-core-turn*)
          (type (simple-array (unsigned-byte 64) (4)) *thr-core-wait* *thr-waiting-bits* *thr-ready-bits* *thr-marked-bits*)
+         (type (simple-array (unsigned-byte 64) (256)) *thr-wait-buckets*)
          (type (simple-array (signed-byte 32) (256)) *thr-held-core*))
 (defparameter *sched-world-stop* 0 "1: one host thread runs alone; the others park at their safe points")
 (defparameter *sched-world-who* 0 "that thread's who")
@@ -90,6 +91,8 @@
   "Conservative bitmask of thread slots in THREAD-READY (stale bits cleared on scan; synced when *THR-READY-DIRTY* is 1).")
 (defparameter *thr-marked-bits* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
   "Conservative bitmask of thread slots that may have a non-zero *THR-MARK* entry.")
+(defparameter *thr-wait-buckets* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
+  "64-bucket x 4-word conservative bitmask index of waiting threads keyed by (sched-wait-bucket kind obj).")
 (defparameter *thr-held-core* (make-array 256 :element-type '(signed-byte 32) :initial-element -1)
   "Virtual guest core currently held by each slot in host mode (-1 when none).")
 
@@ -228,6 +231,8 @@
           (aref *thr-waiting-bits* i) 0
           (aref *thr-ready-bits* i) 0
           (aref *thr-marked-bits* i) 0))
+  (dotimes (i (length *thr-wait-buckets*))
+    (setf (aref *thr-wait-buckets* i) 0))
   (dotimes (i thread-max)
     (setf (aref *thr-state* i) thread-free (aref *thr-fresh* i) 0 (aref *thr-wait* i) wait-none
           (aref *thr-mark* i) 0 (aref *thr-wobj* i) 0 (aref *thr-deadline* i) no-deadline

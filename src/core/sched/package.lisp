@@ -17,6 +17,7 @@
     #:*thr-state* #:*thr-fresh* #:*thr-wait* #:*thr-mark* #:*thr-wobj* #:*thr-deadline* #:*thr-seq*
     #:*thr-stamp* #:*thr-warg0* #:*thr-warg1* #:*thr-warg2* #:*thr-prio* #:*thr-core* #:*thr-mask*
     #:*thr-host* #:*thr-current* #:*thr-waiting-bits* #:*thr-ready-bits* #:*thr-ready-dirty* #:*thr-marked-bits*
+    #:*thr-wait-buckets*
     #:*sched-seq* #:*sched-switch* #:sched-threads-reset
     #:unit-max #:*unit-host* #:*unit-running* #:*unit-parked*
     ;; the clock (table.lisp)
@@ -30,6 +31,7 @@
     #:os-unit-end #:os-host-core-limit
     ;; blocking and waking (wait.lisp)
     #:sched-block #:sched-wait-bit-set #:sched-wait-bit-clear #:sched-waiting-bits-any-p
+    #:sched-wait-bucket #:sched-wait-bucket-set #:sched-wait-bucket-clear
     #:sched-ready-bit-set #:sched-ready-bit-clear #:sched-ready-bits-sync
     #:sched-mark-bit-set #:sched-mark-bit-clear #:sched-mark-set
     #:sched-signal #:sched-resume #:sched-requeue #:sched-wake #:sched-earlier #:sched-waiter
