@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok EL0 WFI trap (EC=#x01, ISS[0]=0, wfi-trap-cnt=1)
+ok EL0 WFE trap (EC=#x01, ISS[0]=1, wfe-trap-cnt=1)
+ok EL0 CNTFRQ_EL0 == 19200000
+ok EL0 CNTVCT_EL0 monotonic (t2 > t1)
+ok EL0 JIT self-modifying code (#x1470, #x2470)
+ok SVC #1 dispatch (EC=#x15, svc-cnt=1, ret=0)
+ok TPIDRRO_EL0 preserved in EL0
+ok zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_el0_wfi_jit_cntvct: all passed
+[exit 0]
