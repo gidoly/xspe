@@ -1,0 +1,7 @@
+thumb: res 740B0226 lr FFFF023C
+swi: num 00000026 spsr 000000D0 lr FFFF024C res 5C000226 usr-cpsr 000000D0 svc-post 00000053
+dabt: dfsr 00000005 far 30000000 spsr 000000D0 lr FFFF0264 recovered 1 mmu-faults 1
+ipc: ack A5A50226 irq A5A50226 done 1 verify 600D0226
+mmu-irqs: sctlr 00002079 sctlr-m 1 sctlr-v 1 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
