@@ -51,7 +51,9 @@
                  (if (and (/= tel 0) (>= (a64-decode insn) 0))
                      ;; AArch64.CheckFPAdvSIMDEnabled, first in every SIMD&FP instruction
                      (a64-take cpu tel 0 +ec-fp+ #x1E00000 0 0 (a64-pc cpu))
-                     (progn
+                     (let ((sw-step-armed (and (/= (logand (aref (a64-sr cpu) +sr-mdscr-el1+) 1) 0)
+                                               (= (bit-field (a64-pstate cpu) 2 2) 0)
+                                               (= (bit-at (a64-pstate cpu) 21) 1))))
                        (setf (a64-unpriv cpu) 0)
                        (step-begin)
                        (a64-execute cpu insn)
@@ -66,7 +68,11 @@
                                        (setf (a64-pmccntr-div cpu) d)
                                        (when (= d 0)
                                          (setf (a64-pmccntr cpu) (wrap 64 (+ (a64-pmccntr cpu) 1))))))))
-                             (step-end))
+                             (step-end)
+                             (when sw-step-armed
+                               ;; Clear PSTATE.SS so SPSR_EL1 captures SS=0 on Software Step exception
+                               (setf (a64-pstate cpu) (logand (a64-pstate cpu) (lognot #x200000)))
+                               (a64-take cpu (a64-route-low cpu) 0 +ec-sw-step+ #x01000022 0 0 (a64-pc cpu))))
                            (a64-take-raised cpu insn)))))))))
       (t
        (let ((insn (mem 32 (a64-pc cpu))))

@@ -1,0 +1,12 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4)
+ok MDSCR_EL1.SS armed (1)
+ok 3 Software Step traps (EC=#x32, ESR=#xCB000022, SPSR.SS=0)
+ok ELR_EL1 sequence (+4, +8, +12)
+ok EL0 stepped result x20 == 60
+ok zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_el0_sw_step_debug: all passed
+[exit 0]
