@@ -45,6 +45,8 @@ int CTIL_N(dx12_select_adapter)(IDXGIFactory4 **out_factory, IDXGIAdapter1 **out
 uint32_t CTIL_N(dx12_trim_rtv_formats)(const uint32_t *src, uint32_t count, DXGI_FORMAT dst[8]);
 uint32_t CTIL_N(dx12_complete_input_layout)(const void *vs_bc, uint64_t vs_sz,
 	D3D12_INPUT_ELEMENT_DESC elems[32], uint32_t num_elems, char names[32][32]);
+void CTIL_N(dx12_cmd_lock)(void);
+void CTIL_N(dx12_cmd_unlock)(void);
 void CTIL_N(dx12_cmd_state_reset)(uint64_t cmd_list);
 void CTIL_N(dx12p_flush_barriers_for_cmd)(ID3D12GraphicsCommandList *cl);
 

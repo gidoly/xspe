@@ -289,6 +289,12 @@
   (declare (ignore offset bytes))
   0)
 
+(defhost host-dx12-cmd-lock () nil
+  nil)
+
+(defhost host-dx12-cmd-unlock () nil
+  nil)
+
 (defhost host-dx12p-frame-begin () u64
   (dx12p-trace "frame-begin")
   #x9001)

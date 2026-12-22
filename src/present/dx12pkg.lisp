@@ -79,6 +79,7 @@
     #:present-replay-async-pending #:present-replay-async-stats
     #:present-replay-async-reset
     #:present-frame #:present-frame-end #:present-wait #:present-flush
+    #:present-cmd-lock #:present-cmd-unlock
     #:present-target #:present-target-shared #:present-target-export-handle #:present-target-import-handle
     #:present-handle-close
     #:present-target-free #:present-target-handle #:present-target-view #:present-target-use

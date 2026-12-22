@@ -2601,16 +2601,22 @@ uint64_t CTIL_N(host_dx12p_frame_begin)(void)
 	P.cbv_last_valid[P.slot][0] = 0;
 	P.cbv_last_valid[P.slot][1] = 0;
 
+	CTIL_N(dx12_cmd_lock)();
 	hr = ID3D12CommandAllocator_Reset(P.alloc[P.slot]);
-	if (FAILED(hr))
+	if (FAILED(hr)) {
+		CTIL_N(dx12_cmd_unlock)();
 		return 0;
+	}
 	hr = ID3D12GraphicsCommandList_Reset(P.cl, P.alloc[P.slot], NULL);
-	if (FAILED(hr))
+	if (FAILED(hr)) {
+		CTIL_N(dx12_cmd_unlock)();
 		return 0;
+	}
 	CTIL_N(dx12_cmd_state_reset)((uint64_t)(uintptr_t)P.cl);
-	CTIL_N(dx12_poll_debug_messages)("frame_begin");
 	P.pending_barrier_n = 0u;
 	P.recording = 1;
+	CTIL_N(dx12_cmd_unlock)();
+	CTIL_N(dx12_poll_debug_messages)("frame_begin");
 	return (uint64_t)(uintptr_t)P.cl;
 }
 
@@ -2778,10 +2784,13 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 			}
 		}
 
+		CTIL_N(dx12_cmd_lock)();
 		flush_pending_barriers();
 		hr = ID3D12GraphicsCommandList_Close(P.cl);
 		P.recording = 0;
+		CTIL_N(dx12_cmd_state_reset)(0);
 		if (FAILED(hr)) {
+			CTIL_N(dx12_cmd_unlock)();
 			CTIL_N(dx12_poll_debug_messages)("CommandList::Close");
 			return -1;
 		}
@@ -2789,6 +2798,7 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 		ID3D12CommandQueue_ExecuteCommandLists(P.queue, 1, lists);
 		val = ++P.next_fence_val;
 		hr = ID3D12CommandQueue_Signal(P.queue, P.fence, val);
+		CTIL_N(dx12_cmd_unlock)();
 		if (FAILED(hr)) {
 			CTIL_N(dx12_poll_debug_messages)("CommandQueue::Signal");
 			return -1;
@@ -2836,10 +2846,13 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 		const char *dump_dir = CTIL_N(setting)("PRESENT_DUMP");
 		int need_dump = (dump_dir && dump_dir[0]);
 		if (!need_dump) {
+			CTIL_N(dx12_cmd_lock)();
 			flush_pending_barriers();
 			hr = ID3D12GraphicsCommandList_Close(P.cl);
 			P.recording = 0;
+			CTIL_N(dx12_cmd_state_reset)(0);
 			if (FAILED(hr)) {
+				CTIL_N(dx12_cmd_unlock)();
 				CTIL_N(dx12_poll_debug_messages)("CommandList::Close");
 				return -1;
 			}
@@ -2847,6 +2860,7 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 			ID3D12CommandQueue_ExecuteCommandLists(P.queue, 1, lists);
 			val = ++P.next_fence_val;
 			hr = ID3D12CommandQueue_Signal(P.queue, P.fence, val);
+			CTIL_N(dx12_cmd_unlock)();
 			if (FAILED(hr)) {
 				CTIL_N(dx12_poll_debug_messages)("CommandQueue::Signal");
 				return -1;
@@ -2885,10 +2899,13 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 		}
 	}
 
+	CTIL_N(dx12_cmd_lock)();
 	flush_pending_barriers();
 	hr = ID3D12GraphicsCommandList_Close(P.cl);
 	P.recording = 0;
+	CTIL_N(dx12_cmd_state_reset)(0);
 	if (FAILED(hr)) {
+		CTIL_N(dx12_cmd_unlock)();
 		CTIL_N(dx12_poll_debug_messages)("CommandList::Close");
 		return -1;
 	}
@@ -2897,6 +2914,7 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 	ID3D12CommandQueue_ExecuteCommandLists(P.queue, 1, lists);
 	val = ++P.next_fence_val;
 	hr = ID3D12CommandQueue_Signal(P.queue, P.fence, val);
+	CTIL_N(dx12_cmd_unlock)();
 	if (FAILED(hr)) {
 		CTIL_N(dx12_poll_debug_messages)("CommandQueue::Signal");
 		return -1;
@@ -2958,11 +2976,15 @@ void CTIL_N(host_dx12p_flush)(void)
 		return;
 	}
 	s = P.slot;
+	CTIL_N(dx12_cmd_lock)();
 	flush_pending_barriers();
 	hr = ID3D12GraphicsCommandList_Close(P.cl);
 	P.recording = 0;
-	if (FAILED(hr))
+	CTIL_N(dx12_cmd_state_reset)(0);
+	if (FAILED(hr)) {
+		CTIL_N(dx12_cmd_unlock)();
 		return;
+	}
 	lists[0] = (ID3D12CommandList *)P.cl;
 	ID3D12CommandQueue_ExecuteCommandLists(P.queue, 1, lists);
 	val = ++P.next_fence_val;
@@ -2971,6 +2993,7 @@ void CTIL_N(host_dx12p_flush)(void)
 		if (P.wb_pending && P.wb_fence_val == 0)
 			P.wb_fence_val = val;
 	}
+	CTIL_N(dx12_cmd_unlock)();
 	P.slot = (s + 1u) % DX12P_IN_FLIGHT;
 }
 

@@ -465,6 +465,8 @@ void CTIL_N(host_dx12_release)(uint64_t obj);
 
 /* ---- Command list recording -------------------------------------------------------------------- */
 
+void CTIL_N(host_dx12_cmd_lock)(void);
+void CTIL_N(host_dx12_cmd_unlock)(void);
 void CTIL_N(host_dx12_cmd_set_pipeline_state)(uint64_t cmd_list, uint64_t pso);
 void CTIL_N(host_dx12_cmd_set_graphics_root_signature)(uint64_t cmd_list, uint64_t root_sig);
 void CTIL_N(host_dx12_cmd_set_compute_root_signature)(uint64_t cmd_list, uint64_t root_sig);
