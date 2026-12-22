@@ -1,0 +1,5 @@
+si-align: r0 0 r1 0 unk 4 cmd0 -1
+exi-b: cr 0A flags 2C ext 0
+di-b: dma -1 part -1
+gc-b-done: unmapped 0
+[exit 0]

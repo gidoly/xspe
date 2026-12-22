@@ -125,34 +125,38 @@
 (defun si-command (n len)
   "the command in the buffer's first LEN bytes to channel N's device, its answer at the buffer's start
    -> the answer's length, or 0 for none and -1 when no device answers"
-  (declare (type u32 n len) (ignore len))
-  (let ((s (host-hid-sample n)))
-   (declare (type u64 s))
-   (if (not (logbitp 32 s))
+  (declare (type u32 n len))
+  (if (= len 0)
       -1
-      (let ((cmd (aref *si-buffer* 0)))
-        (cond ((or (= cmd #x00) (= cmd #xFF))
-               ;; the type, SI_GC_CONTROLLER's first 3 bytes
-               (setf (aref *si-buffer* 0) #x09 (aref *si-buffer* 1) 0 (aref *si-buffer* 2) 0)
-               3)
-              ((= cmd #x40)
-               (let ((hi (pad-hi n s)) (lo (pad-lo n s (logand (aref *si-buffer* 1) 7))))
-                 (declare (type u32 hi lo))
-                 (dotimes (i 4)
-                   (setf (aref *si-buffer* i) (ldb (byte 8 (- 24 (* 8 i))) hi)
-                         (aref *si-buffer* (+ i 4)) (ldb (byte 8 (- 24 (* 8 i))) lo))))
-               8)
-              ((or (= cmd #x41) (= cmd #x42))
-               ;; the origin: no buttons, both sticks centred, the triggers and the rest 0
-               (dotimes (i 10) (setf (aref *si-buffer* i) 0))
-               (setf (aref *si-buffer* 2) #x80 (aref *si-buffer* 3) #x80
-                     (aref *si-buffer* 4) #x80 (aref *si-buffer* 5) #x80)
-               10)
-              ((= cmd #x1D) 0)                    ; the game's ID: no answer
-              (t (when (= (logand *si-said* 1) 0)
-                   (setq *si-said* (logior *si-said* 1))
-                   (say 1 "si: the controller's command " (hex cmd 2) " is not described: no answer"))
-                 -1))))))
+      (let ((s (host-hid-sample n)))
+        (declare (type u64 s))
+        (if (not (logbitp 32 s))
+            -1
+            (let ((cmd (aref *si-buffer* 0)))
+              (cond ((or (= cmd #x00) (= cmd #xFF))
+                     ;; the type, SI_GC_CONTROLLER's first 3 bytes
+                     (setf (aref *si-buffer* 0) #x09 (aref *si-buffer* 1) 0 (aref *si-buffer* 2) 0)
+                     3)
+                    ((= cmd #x40)
+                     (let* ((mode (if (>= len 2) (logand (aref *si-buffer* 1) 7) 0))
+                            (hi (pad-hi n s))
+                            (lo (pad-lo n s mode)))
+                       (declare (type u32 mode hi lo))
+                       (dotimes (i 4)
+                         (setf (aref *si-buffer* i) (ldb (byte 8 (- 24 (* 8 i))) hi)
+                               (aref *si-buffer* (+ i 4)) (ldb (byte 8 (- 24 (* 8 i))) lo))))
+                     8)
+                    ((or (= cmd #x41) (= cmd #x42))
+                     ;; the origin: no buttons, both sticks centred, the triggers and the rest 0
+                     (dotimes (i 10) (setf (aref *si-buffer* i) 0))
+                     (setf (aref *si-buffer* 2) #x80 (aref *si-buffer* 3) #x80
+                           (aref *si-buffer* 4) #x80 (aref *si-buffer* 5) #x80)
+                     10)
+                    ((= cmd #x1D) 0)                    ; the game's ID: no answer
+                    (t (when (= (logand *si-said* 1) 0)
+                         (setq *si-said* (logior *si-said* 1))
+                         (say 1 "si: the controller's command " (hex cmd 2) " is not described: no answer"))
+                       -1)))))))
 
 (defun si-transfer ()
   (let* ((ch (logand (ash *si-csr* -1) 3))
@@ -190,7 +194,7 @@
 
 (defun si-read32 (off)
   (declare (type u32 off))
-  (cond ((< off #x30)
+  (cond ((and (< off #x30) (= (mod off 4) 0))
          (let ((n (floor off #x0C)) (r (floor (mod off #x0C) 4)))
            (declare (type u32 n r))
            (when (> r 0)
@@ -201,7 +205,7 @@
         ((= off #x34) *si-csr*)
         ((= off #x38) *si-sr*)
         ((= off #x3C) *si-exilk*)
-        ((and (>= off #x80) (< off #x100))
+        ((and (>= off #x80) (< off #x100) (= (mod off 4) 0))
          (let ((i (- off #x80)))
            (declare (type u32 i))
            (logior (ash (aref *si-buffer* i) 24) (ash (aref *si-buffer* (+ i 1)) 16)
@@ -210,7 +214,7 @@
 
 (defun si-write32 (off v)
   (declare (type u32 off v))
-  (cond ((< off #x30)
+  (cond ((and (< off #x30) (= (mod off 4) 0))
          (let ((n (floor off #x0C)) (r (floor (mod off #x0C) 4)))
            (declare (type u32 n r))
            (setf (aref *si-chan* (+ (* 3 n) r)) v)
@@ -236,7 +240,7 @@
                                                    (si-sr-bit 3 4)))))
          (setq *si-sr* (logandc2 *si-sr* (ash 1 31))))
         ((= off #x3C) (setq *si-exilk* v))
-        ((and (>= off #x80) (< off #x100))
+        ((and (>= off #x80) (< off #x100) (= (mod off 4) 0))
          (let ((i (- off #x80)))
            (declare (type u32 i))
            (setf (aref *si-buffer* i) (ldb (byte 8 24) v) (aref *si-buffer* (+ i 1)) (ldb (byte 8 16) v)

@@ -461,7 +461,10 @@
 (defun di-dma-read (disc-off mar len)
   "stream LEN bytes from the mounted disc at DISC-OFF into physical RAM at MAR -> 0 or -1"
   (declare (type u64 disc-off) (type u32 mar len))
-  (if (or (< *di-fh* 0) (> disc-off *di-size*) (> len (- *di-size* disc-off)))
+  (if (or (< *di-fh* 0)
+          (> disc-off *di-size*)
+          (> len (- *di-size* disc-off))
+          (> (the u64 len) (- (the u64 #x100000000) (the u64 mar))))
       -1
       (di-dma-read-handle (wrap 32 *di-fh*) disc-off mar len)))
 
@@ -599,7 +602,10 @@
 (defun wii-part-dma-read (log-off mar len)
   "stream LEN decrypted bytes from logical offset LOG-OFF of the open Wii partition into physical RAM at MAR -> 0 or -1"
   (declare (type u64 log-off) (type u32 mar len))
-  (when (or (< *di-fh* 0) (= *wii-part-open* 0)) (return-from wii-part-dma-read -1))
+  (when (or (< *di-fh* 0)
+            (= *wii-part-open* 0)
+            (> (the u64 len) (- (the u64 #x100000000) (the u64 mar))))
+    (return-from wii-part-dma-read -1))
   (let ((done 0))
     (declare (type u32 done))
     (loop
@@ -636,6 +642,8 @@
   (declare (type u32 mar dlen))
   (let ((n (if (> dlen 0) (min dlen 32) 32)))
     (declare (type u32 n))
+    (when (> (the u64 n) (- (the u64 #x100000000) (the u64 mar)))
+      (return-from di-cmd-inquiry (di-finish-err +di-err-out-of-range+)))
     (dotimes (i 32) (mem-write 8 (+ *di-buf* i) 0))
     (mem-write 32 *di-buf* #x00000002)         ; revision 0, device code 2
     (mem-write 32 (+ *di-buf* 4) #x20010608)   ; drive date 2001-06-08
