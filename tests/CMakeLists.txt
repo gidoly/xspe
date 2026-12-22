@@ -925,6 +925,8 @@ endforeach()
 # check XSPE_MACHINE themselves
 if(XSPE_PRESENT)
     set(xspe_present_tests present)
+    # backend-neutral async shader/PSO compile job ring (src/core/gfx/progs.lisp)
+    xspe_eval_test(core_progs_async ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${xspe_tests}/core/progs_async.lisp)
 else()
     set(xspe_present_tests)
 endif()

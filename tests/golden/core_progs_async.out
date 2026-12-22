@@ -1,0 +1,56 @@
+ok default disabled returns cap
+ok sync bypass counter
+ok bypassed key polls idle
+ok pending zero after bypass
+ok first enqueue slot 0
+ok duplicate returns same slot
+ok dedup counter incremented
+ok different key-hi gets new slot
+ok different stage gets new slot
+ok pending count is 3
+ok enqueued count is 3
+ok poll queued
+ok take-next fifo slot 0
+ok slot 0 compiling
+ok pending still 3 while compiling
+ok complete slot 0 ok
+ok slot 0 ready
+ok slot 0 handle
+ok slot 0 error 0
+ok double complete rejected
+ok pending decremented to 2
+ok take-next fifo slot 1
+ok fail slot 1 ok
+ok slot 1 failed
+ok slot 1 handle cleared
+ok slot 1 error code
+ok double fail rejected
+ok invalid slot complete rejected
+ok invalid slot fail rejected
+ok pending decremented to 1
+ok take-next fifo slot 2
+ok complete slot 2 ok
+ok pending now 0
+ok take-next empty returns cap
+ok completed counter is 2
+ok failed counter is 1
+ok fill all 256 slots
+ok full pending count is 256
+ok enqueue when saturated returns cap
+ok full counter incremented
+ok drain oldest active slot 0
+ok complete drained slot 0
+ok wraparound reclaims completed slot 0
+ok evicted counter incremented
+ok evicted key polls idle
+ok new key polls queued
+ok reset clears pending
+ok reset clears enqueued
+ok reset clears dedup
+ok reset clears completed
+ok reset clears failed
+ok reset clears evicted
+ok reset clears full
+ok reset clears sync bypass
+ok reset clears lookup
+[exit 0]
