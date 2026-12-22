@@ -652,6 +652,25 @@
       (setq *soc-dma-lines* v))
     nil))
 
+(defun soctherm-sync-irq ()
+  "reflect SOCTHERM THERMCTL_INTR (status & enable) into LIC bank 1 bit 16 / GIC SPI 48 (INTID 80, UNVERIFIED live boot)"
+  (soc-line 28 48 (logand (dev-reg *soctherm* #x0E0) (dev-reg *soctherm* #x0E4)))
+  nil)
+
+(defun actmon-glb-status ()
+  "read-only ACTMON GLB_STATUS (+000h): bit i set when per-device i DEV_INTR_STATUS is nonzero (UNVERIFIED bit layout)"
+  (let ((mask 0))
+    (declare (type u32 mask))
+    (dotimes (i 7)
+      (when (/= (dev-reg *actmon* (+ #x080 (ash i 6) #x24)) 0)
+        (setq mask (logior mask (ash 1 i)))))
+    mask))
+
+(defun actmon-sync-irq ()
+  "reflect ACTMON GLB_STATUS into LIC bank 1 bit 13 / GIC SPI 45 (INTID 77, UNVERIFIED live boot)"
+  (soc-line 29 45 (actmon-glb-status))
+  nil)
+
 (defun soc-irqs ()
   (soc-pd-alert)
   (soc-line 0 14 (dev-irq *sdmmc1*))
@@ -684,6 +703,8 @@
       (gic-spi *gic* (+ 32 65) l)))
   (soc-dma-lines)
   (soc-sync-tmr-irqs)
+  (soctherm-sync-irq)
+  (actmon-sync-irq)
   (rtc-check-alarm)
   ;; MC (T210 SPI 77 = GIC IRQ 109, LIC bank 2 bit 13) and EMC0/EMC1 (SPI 78 = IRQ 110, LIC bank 2 bit 14; UNVERIFIED)
   (let ((mc (dev-irq *mc*)))
@@ -1680,7 +1701,8 @@
   "T210 SOCTHERM write: SENSOR_TEMP1/2 (088h/08Ch) and TSENSOR_STATUS0/1 RO; THERMCTL_INTR_STATUS (0E0h) W1C; THERMCTL_INTR_ENABLE (0E4h) R/W (UNVERIFIED live boot)"
   (declare (type u32 off v mask))
   (cond ((or (= off #x088) (= off #x08C) (soctherm-status-p off)) nil)
-        ((= off #x0E0) (dev-w1c *soctherm* #x0E0 v mask))
+        ((= off #x0E0) (dev-w1c *soctherm* #x0E0 v mask) (soctherm-sync-irq))
+        ((= off #x0E4) (dev-store *soctherm* off v mask) (soctherm-sync-irq))
         (t (dev-store *soctherm* off v mask)))
   nil)
 
@@ -1787,13 +1809,14 @@
 (defun actmon-read (off)
   "T210 ACTMON (6000_C800h..6000_CBFFh): GLB_STATUS (+000h RO), per-device +080h..+23Fh DEV_AVG_COUNT (+20h) (UNVERIFIED live boot)"
   (declare (type u32 off))
-  (if (and (>= off #x080) (< off #x240) (= (logand off #x3F) #x20))
-      (let ((base (logand off #xFFFFFFC0)))
-        (declare (type u32 base))
-        (if (logbitp 31 (dev-reg *actmon* base))
-            (dev-reg *actmon* (+ base #x0C))
-            (dev-read *actmon* off)))
-      (dev-read *actmon* off)))
+  (cond ((= off #x000) (actmon-glb-status))
+        ((and (>= off #x080) (< off #x240) (= (logand off #x3F) #x20))
+         (let ((base (logand off #xFFFFFFC0)))
+           (declare (type u32 base))
+           (if (logbitp 31 (dev-reg *actmon* base))
+               (dev-reg *actmon* (+ base #x0C))
+               (dev-read *actmon* off))))
+        (t (dev-read *actmon* off))))
 
 (defun actmon-write (off v mask)
   "T210 ACTMON write: +000h RO, +004h R/W, per-device +080h..+23Fh: +1Ch/+20h RO, +24h W1C, others R/W (UNVERIFIED live boot)"
@@ -1803,7 +1826,7 @@
          (let ((loc (logand off #x3F)))
            (declare (type u32 loc))
            (cond ((or (= loc #x1C) (= loc #x20)) nil)
-                 ((= loc #x24) (dev-w1c *actmon* off v mask))
+                 ((= loc #x24) (dev-w1c *actmon* off v mask) (actmon-sync-irq))
                  (t (dev-store *actmon* off v mask)))))
         (t (dev-store *actmon* off v mask)))
   nil)
