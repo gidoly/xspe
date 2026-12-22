@@ -1,0 +1,7 @@
+l2-small: l1-200=1000C011 l2-before=1000500E l2-after=10005FFE sctlr=00002179 ttbr=10008000
+dabt-perm: cnt=1 dfsr=0000000F far=20006024 boot0=00001000
+ipc: irq-cnt=1 armmsg=10006101 rst-before=1 rst-after=0 arm-done=CAFEBABE ppc-done=B132D00E match=1 total-irqs=1
+mem-sync: ppc-seed=1320CAFE va20005=1320CAFE va20006=ECDF3501 mmu-faults=1
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch132: done
+[exit 0]
