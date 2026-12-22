@@ -1,0 +1,26 @@
+ok default async disabled
+ok sync bypass enqueue returns cap
+ok sync bypass recorded
+ok sync bypass poll idle
+ok sync bypass pending 0
+ok enable returns 1
+ok enqueue key1 valid slot
+ok dedup returns same slot
+ok enqueue key2 valid slot
+ok enqueue key2 distinct
+ok pending before pump
+ok poll key1 queued
+ok pump budget 1
+ok poll key1 compiling
+ok poll key2 still queued
+ok pump budget 4 drains remaining 1
+ok pump when empty returns 0
+ok complete key1
+ok poll key1 ready
+ok pending after complete
+present: progs-async enqueued 2, dedup 1, completed 1, failed 0, pending 1, evicted 0, full 0, sync-bypass 1
+ok reset clears pending
+ok reset clears poll key1
+ok vkgfx-reset clears async pending
+ok disable returns 0
+[exit 0]
