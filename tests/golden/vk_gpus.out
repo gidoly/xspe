@@ -1,4 +1,4 @@
-2 drivers, 21 families, 69 chips, 512 devices, 12 names
+2 drivers, 22 families, 70 chips, 513 devices, 12 names
 model ad102: a committed SPIR-V model
 model g715: a committed SPIR-V model
 model ga104: a committed SPIR-V model
@@ -81,5 +81,6 @@ ok generic: deviceID 5143:44050001 -> chip ADRENO830 (no model) -> family Adreno
 ok generic: deviceID 5143:6010000 -> chip ADRENO610 (no model) -> family Adreno6 (no model) -> generic
 ok generic: deviceID 8086:5921 -> chip KBL_GT2 (no model) -> family Gen9 (no model) -> generic
 ok generic: deviceID 8086:1616 -> chip BDW_GT2 (no model) -> family Gen8 (no model) -> generic
+ok generic: deviceID 8086:a780 -> chip RPL (no model) -> family Gen12 (no model) -> generic
 ok generic: no Vulkan device -> generic
 [exit 0]

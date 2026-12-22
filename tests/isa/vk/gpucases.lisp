@@ -79,5 +79,6 @@
 (gpu-case #x5143 #x6010000 "Turnip Adreno (TM) 610" generic "deviceID 5143:6010000 -> chip ADRENO610 (no model) -> family Adreno6 (no model) -> generic")
 (gpu-case #x8086 #x5921 "Intel(R) HD Graphics 620 (KBL GT2F)" generic "deviceID 8086:5921 -> chip KBL_GT2 (no model) -> family Gen9 (no model) -> generic")
 (gpu-case #x8086 #x1616 "Intel(R) HD Graphics 5500 (BDW GT2)" generic "deviceID 8086:1616 -> chip BDW_GT2 (no model) -> family Gen8 (no model) -> generic")
+(gpu-case #x8086 #xa780 "Intel(R) Graphics (RPL-S)" generic "deviceID 8086:a780 -> chip RPL (no model) -> family Gen12 (no model) -> generic")
 ;; no device (XSPE_VK_LIMITS=spec, no vulkaninfo)
 (gpu-case nil nil "" generic "no Vulkan device -> generic")

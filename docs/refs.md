@@ -659,8 +659,9 @@ they belong to.
   src/isa/vk/gpus.lisp.
 - **[MESAPCI]** Mesa 26.2.6 (tag `mesa-26.2.6`): `include/pci_ids/iris_pci_ids.h`, Intel's GPUs by deviceID with
   their codename and name (`CHIPSET(0x1616, bdw_gt2, "BDW GT2", "Intel(R) HD Graphics 5500")`,
-  `CHIPSET(0x5921, kbl_gt2, "KBL GT2F", "Intel(R) HD Graphics 620")`), and `src/intel/dev/intel_device_info.c`, each
-  codename's graphics version (`.ver` 8 for BDW, 9 for KBL): src/isa/vk/gpus.lisp's Intel rows. The same two files
+  `CHIPSET(0x5921, kbl_gt2, "KBL GT2F", "Intel(R) HD Graphics 620")`,
+  `CHIPSET(0xa780, rpl, "RPL-S", "Intel(R) Graphics")`), and `src/intel/dev/intel_device_info.c`, each
+  codename's graphics version (`.ver` 8 for BDW, 9 for KBL, 12 for RPL): src/isa/vk/gpus.lisp's Intel rows. The same two files
   of 26.3.1 give src/isa/i915's models their devices ([MESAINTEL]).
 - **[MESAFD]** Mesa 26.2.6 (tag `mesa-26.2.6`): `src/freedreno/common/freedreno_devices.py`, the Adreno GPUs by
   chip id and generation (the 610 as GPUId 610, CHIP.A6XX; the 830 as chip id 0x44050001 from KGSL, CHIP.A8XX), and

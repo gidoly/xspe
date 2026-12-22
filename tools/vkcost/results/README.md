@@ -50,6 +50,7 @@ results being apart already.
 | qualcomm | Adreno6 | ADRENO610 | POCO M3 (Adreno 610) | 5143:6010000 | 2 | 2026-12-06 | PurpleVK public driver PurpleVK 26.3.0-devel | `qualcomm/adreno6/adreno610/sm6115/turnip/v2` | `missing` (completes `v1/reference`) | |
 | qualcomm | Adreno8 | ADRENO830 | POCO F8 Pro (Adreno 830) | 5143:44050001 | 2 | 2026-12-05 | Qualcomm Technologies Inc. Adreno Vulkan Driver | `qualcomm/adreno8/adreno830/sm8750/qualcomm/v2` | `reference` | |
 | qualcomm | Adreno8 | ADRENO830 | POCO F8 Pro (Adreno 830) | 5143:44050001 | 2 | 2026-12-05 | PurpleVK public driver PurpleVK 26.3.0-devel | `qualcomm/adreno8/adreno830/sm8750/turnip/v2` | `reference` | |
+| intel | Gen12 | RPL | Intel(R) Graphics (RPL-S) | 8086:a780:04 | 2 | 2026-12-22 | Intel open-source Mesa driver Mesa 26.3.1 | `intel/gen12/rpl/a780-04/anv/v2` | `reference` | |
 | intel | Gen9 | KBL_GT2 | Intel HD Graphics 620 | 8086:5921:06 | 2 | 2026-12-05 | Intel open-source Mesa driver Mesa 26.1.8 | `intel/gen9/kbl_gt2/5921-06/anv/v2` | `reference` | |
 | intel | Gen8 | BDW_GT2 | Intel HD Graphics 5500 | 8086:1616:09 | 2 | 2026-12-05 | Intel open-source Mesa driver Mesa 26.1.8 | `intel/gen8/bdw_gt2/1616-09/anv/v2` | `reference` | |
 

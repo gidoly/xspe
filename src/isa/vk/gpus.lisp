@@ -174,7 +174,7 @@
 ;;; families: name, vendorID, the model of a chip of it with none of its own (nil: generic). AMD's are Mesa's
 ;;; groups of its chips by graphics level (amd_family.h; GCN5 is its GFX9, Vega 10 to Renoir); NVIDIA's are the architectures the chips' first letters name;
 ;;; Qualcomm's are Mesa freedreno's generations (A6XX, A8XX) [MESAFD]; Intel's are Mesa's graphics versions
-;;; (intel_device_info's ver: 8 Broadwell, 9 Skylake and Kaby Lake) [MESAPCI]; Apple's are Metal's GPU families, each with its chips as src/isa/mtl/model/apple*.lisp gives them [MTLFST]
+;;; (intel_device_info's ver: 8 Broadwell, 9 Skylake and Kaby Lake, 12 Tiger Lake to Raptor Lake) [MESAPCI]; Apple's are Metal's GPU families, each with its chips as src/isa/mtl/model/apple*.lisp gives them [MTLFST]
 ;;; (Apple7 the M1, Apple8 the M2, Apple9 the M3 and M4, Apple10 the M5, Apple11 the M6). A model's file is
 ;;; src/isa/spirv/cost/<vendor>/<family>/<chip>.lisp, the family and chip in lower case
 (defgpufamily "GCN5" #x1002 raven)
@@ -192,6 +192,7 @@
 (defgpufamily "Adreno8" #x5143 nil)
 (defgpufamily "Gen8" #x8086 nil)
 (defgpufamily "Gen9" #x8086 nil)
+(defgpufamily "Gen12" #x8086 nil)
 (defgpufamily "Valhall" #x13b5 g715)
 (defgpufamily "Apple7" #x106b nil)
 (defgpufamily "Apple8" #x106b nil)
@@ -262,6 +263,7 @@
 (defgpuchip "ADRENO830" "Adreno8" nil)
 (defgpuchip "BDW_GT2" "Gen8" nil)
 (defgpuchip "KBL_GT2" "Gen9" nil)
+(defgpuchip "RPL" "Gen12" nil)
 (defgpuchip "G715" "Valhall" g715)
 (defgpuchip "M1" "Apple7" nil)
 (defgpuchip "M2" "Apple8" nil)
@@ -288,6 +290,7 @@
 (defgpumemory "ADRENO830" :shared)
 (defgpumemory "BDW_GT2" :shared)
 (defgpumemory "KBL_GT2" :shared)
+(defgpumemory "RPL" :shared)
 (defgpumemory "G715" :shared)
 (defgpumemory "M1" :shared)
 (defgpumemory "M2" :shared)
@@ -835,3 +838,4 @@
 (defgpudevice #x5143 #x44050001 "ADRENO830" nil "Adreno (TM) 830 (freedreno: chip_id 0x44050001, KGSL)")
 (defgpudevice #x8086 #x1616 "BDW_GT2" nil "HD Graphics 5500 (Mesa: bdw_gt2)")
 (defgpudevice #x8086 #x5921 "KBL_GT2" nil "HD Graphics 620 (Mesa: kbl_gt2, KBL GT2F)")
+(defgpudevice #x8086 #xa780 "RPL" nil "Intel(R) Graphics (Mesa: rpl, RPL-S)")
