@@ -1,0 +1,12 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010400
+nx ccplex: core 1 starts at EL3 at 007C010400
+ok Core 1 warmed TLB with old page and signalled ready via STLR
+ok Core 0 SVC #x04 remapped page under spinlock and issued GICv2 SGI 2
+ok Core 1 observed new page after cross-core TLBI VAE1IS broadcast
+ok LDAXR/STLXR atomic counter matches both cores
+ok both cores completed with zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_smp_tlbi_shootdown: all passed
+[exit 0]
