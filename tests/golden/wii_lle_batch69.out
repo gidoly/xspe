@@ -1,0 +1,2 @@
+sdhc-multi: c25 10002600/00007200/3 ac 0/0 iq 1 c8 1AA crst 0/2/10002600/1 drst 0/0 c18 1/10003600/00007200/0 s1z 10004000/00005200/3 wrap 1 iso 1 faults 0 unknown 0
+[exit 0]

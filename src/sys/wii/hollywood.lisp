@@ -387,6 +387,7 @@ UNVERIFIED against live Hollywood hardware."
           ((= reg #x30) (aref *hw-sdhc* (+ base 11)))
           ((= reg #x34) (aref *hw-sdhc* (+ base 12)))
           ((= reg #x38) (aref *hw-sdhc* (+ base 13)))
+          ((= reg #x3C) 0) ; AUTO_CMD12_ERR_STATUS (no error; UNVERIFIED live)
           ((= reg #x40) +sdhc-caps+)
           ((= reg #xFC) 0)
           (t (io-unknown +dev-hw+ (logior (if (= ch 0) #x70000 #x80000) reg) 32 0 0) 0))))
@@ -459,12 +460,27 @@ UNVERIFIED against live Hollywood hardware."
                (progn
                  (dotimes (i 16) (setf (aref *hw-sdhc* (+ base i)) 0))
                  (hw-sdhc-update-irq ch))
-               (let ((nv (logandc2 v #x07000000)))
-                 (declare (type u32 nv))
+               (let ((nv (logandc2 v #x07000000))
+                     (irq-dirty 0))
+                 (declare (type u32 nv) (type u8 irq-dirty))
+                 ;; SW_RESET_CMD (bit 25): clear RESP0..3 and COMMAND_COMPLETE (UNVERIFIED live).
+                 (when (/= (logand v #x02000000) 0)
+                   (setf (aref *hw-sdhc* (+ base 4)) 0
+                         (aref *hw-sdhc* (+ base 5)) 0
+                         (aref *hw-sdhc* (+ base 6)) 0
+                         (aref *hw-sdhc* (+ base 7)) 0
+                         (aref *hw-sdhc* (+ base 11)) (logandc2 (aref *hw-sdhc* (+ base 11)) #x01))
+                   (setq irq-dirty 1))
+                 ;; SW_RESET_DATA (bit 26): clear TRANSFER_COMPLETE (UNVERIFIED live).
+                 (when (/= (logand v #x04000000) 0)
+                   (setf (aref *hw-sdhc* (+ base 11)) (logandc2 (aref *hw-sdhc* (+ base 11)) #x02))
+                   (setq irq-dirty 1))
                  (setq nv (if (/= (logand nv #x01) 0)
                               (logior nv #x02)
                               (logandc2 nv #x02)))
-                 (setf (aref *hw-sdhc* (+ base 10)) nv))))
+                 (setf (aref *hw-sdhc* (+ base 10)) nv)
+                 (when (/= irq-dirty 0)
+                   (hw-sdhc-update-irq ch)))))
           ((= reg #x30)
            (setf (aref *hw-sdhc* (+ base 11)) (logandc2 (aref *hw-sdhc* (+ base 11)) v))
            (hw-sdhc-update-irq ch))
@@ -474,6 +490,7 @@ UNVERIFIED against live Hollywood hardware."
           ((= reg #x38)
            (setf (aref *hw-sdhc* (+ base 13)) v)
            (hw-sdhc-update-irq ch))
+          ((= reg #x3C) nil)                       ; AUTO_CMD12_ERR_STATUS is read-only (UNVERIFIED live)
           ((= reg #x40) nil)                       ; CAPABILITIES is read-only
           ((= reg #xFC) nil)                       ; HOST_VER is read-only
           (t (io-unknown +dev-hw+ (logior (if (= ch 0) #x70000 #x80000) reg) 32 1 v))))
