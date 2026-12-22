@@ -1,0 +1,6 @@
+tlb-mva: pa 00105000/00206000/00023000/00030000/00040000/00041000 fl 4F/3F/1F fcse 6 sec 0/1 lg 0/1 sm 0/1 rem 0
+boot0-mir: act 1/0 rom DEADBEEF/DEADBEEF reg 1000 hi CAFEBABE lo 00000000 mir 55AA1122
+aes-sha: dma A0/BF ptr 10034020/0D402020 irq 0/0/1/1 ctl 40000000 sha 10035040/1/11223344/1/1
+ipc-lle: arm 1/1/31/31 ack 34/1 clr 0/0/0
+err: unmapped 0 unknown 0
+[exit 0]

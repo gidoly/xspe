@@ -668,11 +668,12 @@ UNVERIFIED against live Hollywood subword bus behavior."
   (dotimes (i +starlet-boot0-size+)
     (setf (aref *starlet-boot0* i) 0))
   (arm-reset *starlet*)
+  (dotimes (i (length (arm-cp15 *starlet*)))
+    (setf (aref (arm-cp15 *starlet*) i) 0))
   (setf (arm-cpsr *starlet*) #xD3
         (arm-pc *starlet*) +starlet-high-base+
         (arm-vbase *starlet*) +starlet-high-base+
-        (aref (arm-cp15 *starlet*) +cp15-control+)
-        (logior (aref (arm-cp15 *starlet*) +cp15-control+) #x2000))
+        (aref (arm-cp15 *starlet*) +cp15-control+) #x2000)
   (setq *starlet-insns* 0
         *starlet-unmapped* 0
         *starlet-ppc-was-reset* 0
