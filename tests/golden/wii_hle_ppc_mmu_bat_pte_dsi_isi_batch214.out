@@ -1,0 +1,16 @@
+dbat3: fwd=D8A73A11 rev=8002BEEF
+sr5: 00000105
+pte-pri: val=1111AAAA remap=4444DDDD w1=00043102
+pte-sec: val=2222BBBB w1=00041182
+pte-ro: read=3333CCCC w1=00042103
+dsi: cnt=3
+dsi0: dar=50002000 dsisr=0A000000 srr1=00002032
+dsi1: dar=50003000 dsisr=40000000 srr1=00002032
+dsi2: dar=50003004 dsisr=42000000 srr1=00002032
+exec: ibat3=1B47300D ipte=4000E4EC w1=00044102
+isi: cnt=2
+isi0: srr0=40001000 srr1=40002032
+isi1: srr0=40000000 srr1=10002032
+done=B214D00E unk=0 unmap=0
+batch214: done
+[exit 0]
