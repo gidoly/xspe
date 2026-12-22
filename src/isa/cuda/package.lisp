@@ -14,4 +14,6 @@
     #:cuda-emit-reg #:cuda-emit-inst #:cuda-emit-op #:cuda-finish #:cuda-module-text
     #:*cuda-combinations* #:cuda-combination-valid-p #:cuda-combination-roles
     #:cuda-rop-depth-test #:cuda-rop-stencil-op #:cuda-rop-logic-op #:cuda-rop-color-mask
-    #:cuda-rop-plan))
+    #:cuda-rop-plan
+    #:cuda-state #:make-cuda-state #:cuda-r #:cuda-p #:cuda-exc
+    #:cuda-opcode #:cuda-encode-word #:cuda-decode #:cuda-execute))

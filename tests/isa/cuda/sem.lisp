@@ -86,4 +86,24 @@
     (check "emit-entry" (search ".visible .entry test_kern" txt))
     (check "emit-add" (search "add.u32 %r2, %r0, %r1;" txt))))
 
+;; 6. core:definsn decoder & executor sanity
+(let* ((op-add (cuda-opcode 'add))
+       (op-sub (cuda-opcode 'sub))
+       (w-add (cuda-encode-word op-add 3 1 2 0))
+       (w-sub (cuda-encode-word op-sub 4 3 2 0))
+       (w-ill (cuda-encode-word #xFF 0 0 0 0))
+       (st (make-cuda-state)))
+  (check "definsn-dec-add" (= (cuda-decode w-add) op-add))
+  (check "definsn-dec-sub" (= (cuda-decode w-sub) op-sub))
+  (check "definsn-dec-diff" (/= (cuda-decode w-add) (cuda-decode w-sub)))
+  (check "definsn-dec-ill" (= (cuda-decode w-ill) -1))
+  (setf (aref (cuda-r st) 1) 40
+        (aref (cuda-r st) 2) 2)
+  (cuda-execute st w-add)
+  (check "definsn-exec-add" (= (aref (cuda-r st) 3) 42))
+  (cuda-execute st w-sub)
+  (check "definsn-exec-sub" (= (aref (cuda-r st) 4) 40))
+  (cuda-execute st w-ill)
+  (check "definsn-exec-ill" (= (cuda-exc st) 1)))
+
 (format t "cuda_sem: all checks passed (~D instructions)~%" (length (cuda-inst-list)))
