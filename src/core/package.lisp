@@ -490,7 +490,8 @@
     #:rtcache-set-load-box #:rtcache-mark-dirty-box #:rtcache-box-inside-load-p #:rtcache-union-load-box
     #:rtcache-dirty-rows-overlap-p #:do-rtcache-uncovered-rows
     #:rtcache-slot-matches-p #:rtcache-count-stale-rows #:do-rtcache-stale-rows #:rtcache-bind-box
-    #:+gfx-writeback-limit+ #:+gfx-writeback-chunk+ #:gfx-readback-tile-w #:gfx-readback-tile-h
+    #:+gfx-writeback-limit+ #:+gfx-writeback-chunk+ #:+gfx-writeback-align+
+    #:gfx-readback-tile-w #:gfx-readback-tile-h #:gfx-writeback-batch-fit #:gfx-writeback-batch-pack
     #:gfx-direct-upload-eligible-p #:+gfx-cap-astc-ldr+ #:gfx-astc-passthrough-eligible-p
     ;; pure ISA, register, control, and expression utilities shared with instruction selection
     #:alpha-equal #:cond-as-if #:let-inline #:sublis-shared #:mentions-form-p #:plan-node-id #:vmap-param-order

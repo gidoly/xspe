@@ -35,22 +35,87 @@ uint64_t CTIL_N(host_vk_arena_base)(uint8_t *bytes)
 	return (uint64_t)(uintptr_t)bytes;
 }
 
+/* ---- Per-command-buffer state-bind dedup cache ------------------------------------------------ */
+
+#define VK_STATE_MAX_VP 16u
+#define VK_STATE_MAX_SC 16u
+
+struct vk_cmd_state {
+	uint64_t cb;
+	uint64_t gfx_pipeline;
+	uint64_t comp_pipeline;
+	VkViewport vp[VK_STATE_MAX_VP];
+	uint32_t vp_count;
+	VkRect2D sc[VK_STATE_MAX_SC];
+	uint32_t sc_count;
+	float blend[4];
+	int blend_valid;
+	uint32_t stencil_face;
+	uint32_t stencil_ref;
+	int stencil_valid;
+	uint64_t idx_buf;
+	uint64_t idx_off;
+	uint32_t idx_type;
+	int idx_valid;
+};
+
+static struct vk_cmd_state g_vk_state;
+
+void CTIL_N(vk_cmd_state_reset)(uint64_t command_buffer)
+{
+	if (!command_buffer || g_vk_state.cb == command_buffer) {
+		memset(&g_vk_state, 0, sizeof g_vk_state);
+		g_vk_state.cb = command_buffer;
+	}
+}
+
+static struct vk_cmd_state *vk_state_for(uint64_t command_buffer)
+{
+	if (g_vk_state.cb != command_buffer) {
+		memset(&g_vk_state, 0, sizeof g_vk_state);
+		g_vk_state.cb = command_buffer;
+	}
+	return &g_vk_state;
+}
+
 void CTIL_N(host_vk_cmd_set_viewport)(uint64_t command_buffer, uint32_t first_viewport,
 	uint32_t viewport_count, uint64_t p_viewports)
 {
-	if (!command_buffer || viewport_count == 0 || !p_viewports)
+	const VkViewport *vps = (const VkViewport *)(uintptr_t)p_viewports;
+	struct vk_cmd_state *st;
+	if (!command_buffer || viewport_count == 0 || !vps)
 		return;
-	vkCmdSetViewport((VkCommandBuffer)(uintptr_t)command_buffer, first_viewport, viewport_count,
-		(const VkViewport *)(uintptr_t)p_viewports);
+	st = vk_state_for(command_buffer);
+	if (first_viewport == 0 && viewport_count <= VK_STATE_MAX_VP) {
+		size_t bytes = (size_t)viewport_count * sizeof *vps;
+		if (st->vp_count == viewport_count && memcmp(st->vp, vps, bytes) == 0)
+			return;
+		memcpy(st->vp, vps, bytes);
+		st->vp_count = viewport_count;
+	} else {
+		st->vp_count = 0;
+	}
+	vkCmdSetViewport((VkCommandBuffer)(uintptr_t)command_buffer, first_viewport, viewport_count, vps);
 }
 
 void CTIL_N(host_vk_cmd_set_scissor)(uint64_t command_buffer, uint32_t first_scissor,
 	uint32_t scissor_count, uint64_t p_scissors)
 {
-	if (!command_buffer || scissor_count == 0 || !p_scissors)
+	const VkRect2D *scs = (const VkRect2D *)(uintptr_t)p_scissors;
+	struct vk_cmd_state *st;
+	if (!command_buffer || scissor_count == 0 || !scs)
 		return;
-	vkCmdSetScissor((VkCommandBuffer)(uintptr_t)command_buffer, first_scissor, scissor_count,
-		(const VkRect2D *)(uintptr_t)p_scissors);
+	st = vk_state_for(command_buffer);
+	if (first_scissor == 0 && scissor_count <= VK_STATE_MAX_SC) {
+		size_t bytes = (size_t)scissor_count * sizeof *scs;
+		if (st->sc_count == scissor_count && memcmp(st->sc, scs, bytes) == 0)
+			return;
+		memcpy(st->sc, scs, bytes);
+		st->sc_count = scissor_count;
+	} else {
+		st->sc_count = 0;
+	}
+	vkCmdSetScissor((VkCommandBuffer)(uintptr_t)command_buffer, first_scissor, scissor_count, scs);
 }
 
 void CTIL_N(host_vk_cmd_set_depth_test_enable)(uint64_t command_buffer, uint32_t depth_test_enable)
@@ -91,17 +156,30 @@ void CTIL_N(host_vk_cmd_set_front_face)(uint64_t command_buffer, uint32_t front_
 void CTIL_N(host_vk_cmd_set_stencil_reference)(uint64_t command_buffer, uint32_t face_mask,
 	uint32_t reference)
 {
+	struct vk_cmd_state *st;
 	if (!command_buffer)
 		return;
+	st = vk_state_for(command_buffer);
+	if (st->stencil_valid && st->stencil_face == face_mask && st->stencil_ref == reference)
+		return;
+	st->stencil_face = face_mask;
+	st->stencil_ref = reference;
+	st->stencil_valid = 1;
 	vkCmdSetStencilReference((VkCommandBuffer)(uintptr_t)command_buffer, face_mask, reference);
 }
 
 void CTIL_N(host_vk_cmd_set_blend_constants)(uint64_t command_buffer, uint64_t blend_constants)
 {
-	if (!command_buffer || !blend_constants)
+	const float *bc = (const float *)(uintptr_t)blend_constants;
+	struct vk_cmd_state *st;
+	if (!command_buffer || !bc)
 		return;
-	vkCmdSetBlendConstants((VkCommandBuffer)(uintptr_t)command_buffer,
-		(const float *)(uintptr_t)blend_constants);
+	st = vk_state_for(command_buffer);
+	if (st->blend_valid && memcmp(st->blend, bc, sizeof st->blend) == 0)
+		return;
+	memcpy(st->blend, bc, sizeof st->blend);
+	st->blend_valid = 1;
+	vkCmdSetBlendConstants((VkCommandBuffer)(uintptr_t)command_buffer, bc);
 }
 
 /* VK_EXT_extended_dynamic_state3's (vkexts.h: headers without it compile it out, a call then sets nothing) */
@@ -129,8 +207,19 @@ void CTIL_N(host_vk_cmd_set_color_blend_equation_ext)(uint64_t command_buffer,
 void CTIL_N(host_vk_cmd_bind_pipeline)(uint64_t command_buffer, uint32_t pipeline_bind_point,
 	uint64_t pipeline)
 {
+	struct vk_cmd_state *st;
 	if (!command_buffer || !pipeline)
 		return;
+	st = vk_state_for(command_buffer);
+	if (pipeline_bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS) {
+		if (st->gfx_pipeline == pipeline)
+			return;
+		st->gfx_pipeline = pipeline;
+	} else if (pipeline_bind_point == VK_PIPELINE_BIND_POINT_COMPUTE) {
+		if (st->comp_pipeline == pipeline)
+			return;
+		st->comp_pipeline = pipeline;
+	}
 	vkCmdBindPipeline((VkCommandBuffer)(uintptr_t)command_buffer,
 		(VkPipelineBindPoint)pipeline_bind_point, (VkPipeline)(uintptr_t)pipeline);
 }
@@ -147,8 +236,16 @@ void CTIL_N(host_vk_cmd_bind_vertex_buffers)(uint64_t command_buffer, uint32_t f
 void CTIL_N(host_vk_cmd_bind_index_buffer)(uint64_t command_buffer, uint64_t buffer, uint64_t offset,
 	uint32_t index_type)
 {
+	struct vk_cmd_state *st;
 	if (!command_buffer || !buffer)
 		return;
+	st = vk_state_for(command_buffer);
+	if (st->idx_valid && st->idx_buf == buffer && st->idx_off == offset && st->idx_type == index_type)
+		return;
+	st->idx_buf = buffer;
+	st->idx_off = offset;
+	st->idx_type = index_type;
+	st->idx_valid = 1;
 	vkCmdBindIndexBuffer((VkCommandBuffer)(uintptr_t)command_buffer, (VkBuffer)(uintptr_t)buffer,
 		offset, (VkIndexType)index_type);
 }

@@ -1763,6 +1763,7 @@
 
 (defconstant +gfx-writeback-limit+ (* 16 1024 1024))
 (defconstant +gfx-writeback-chunk+ (* 8 1024 1024))
+(defconstant +gfx-writeback-align+ 16)
 
 (defun gfx-readback-tile-w (w h px-bytes)
   "Tile width for reading back a W x H x PX-BYTES image within +GFX-WRITEBACK-LIMIT+."
@@ -1804,3 +1805,34 @@
   (declare (type u32 caps) (type u8 is-astc-fmt))
   (and (/= (logand caps +gfx-cap-astc-ldr+) 0)
        (/= is-astc-fmt 0)))
+
+(defun gfx-writeback-batch-fit (cur size &optional (align +gfx-writeback-align+) (limit +gfx-writeback-limit+))
+  "Aligned byte offset in [0, LIMIT) for a SIZE-byte readback after CUR, or #xFFFFFFFF when it does not fit."
+  (declare (type (unsigned-byte 32) cur size align limit))
+  (if (or (= size 0) (= align 0) (> size limit))
+      #xFFFFFFFF
+      (let* ((mask (1- align))
+             (aligned (logand (+ (the (unsigned-byte 64) cur) mask) (lognot (the (unsigned-byte 64) mask)))))
+        (declare (type (unsigned-byte 64) mask aligned))
+        (if (<= (+ aligned size) limit)
+            (logand aligned #xFFFFFFFF)
+            #xFFFFFFFF))))
+
+(defun gfx-writeback-batch-pack (sizes count offsets &optional (align +gfx-writeback-align+) (limit +gfx-writeback-limit+))
+  "Pack leading readback byte sizes from SIZES[0..COUNT-1] into non-overlapping ALIGN-aligned OFFSETS within LIMIT.
+Returns the number of packed items."
+  (declare (type (simple-array (unsigned-byte 32) (*)) sizes offsets)
+           (type (unsigned-byte 32) count align limit))
+  (let ((cur 0)
+        (n (min count (min (length sizes) (length offsets))))
+        (packed 0))
+    (declare (type (unsigned-byte 32) cur n packed))
+    (dotimes (i n packed)
+      (let* ((sz (aref sizes i))
+             (off (gfx-writeback-batch-fit cur sz align limit)))
+        (declare (type (unsigned-byte 32) sz off))
+        (when (= off #xFFFFFFFF)
+          (return-from gfx-writeback-batch-pack packed))
+        (setf (aref offsets i) off
+              cur (+ off sz)
+              packed (1+ packed))))))

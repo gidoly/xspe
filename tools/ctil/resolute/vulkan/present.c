@@ -3003,6 +3003,7 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 	bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 	bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 	vkBeginCommandBuffer(P.cb[s], &bi);
+	CTIL_N(vk_cmd_state_reset)((uint64_t)(uintptr_t)P.cb[s]);
 	prog_bound_valid = 0;
 	if (P.qpool[s]) {
 		if (P.q_used[s] > 0) {
@@ -5246,7 +5247,7 @@ void CTIL_N(host_vkp_raster_dispatch)(uint64_t pipeline, uint32_t offset, uint32
 	    (uint64_t)(offset % P.up_chunk) + RASTER_PARAMS_BYTES > P.up_chunk)
 		return;
 	CTIL_N(host_vkp_frame_begin)();
-	vkCmdBindPipeline(P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, (VkPipeline)(uintptr_t)pipeline);
+	CTIL_N(host_vk_cmd_bind_pipeline)((uint64_t)(uintptr_t)P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
 	{
 		uint32_t local = offset % P.up_chunk;
 		vkCmdBindDescriptorSets(P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, P.raster_layout, 0, 1,
@@ -5263,7 +5264,7 @@ void CTIL_N(host_vkp_raster_dispatch_recs)(uint64_t pipeline, uint32_t offset, u
 	    (uint64_t)(offset % P.up_chunk) + RASTER_PARAMS_BYTES > P.up_chunk)
 		return;
 	CTIL_N(host_vkp_frame_begin)();
-	vkCmdBindPipeline(P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, (VkPipeline)(uintptr_t)pipeline);
+	CTIL_N(host_vk_cmd_bind_pipeline)((uint64_t)(uintptr_t)P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
 	{
 		uint32_t k = up_index(offset);
 		uint32_t local = offset % P.up_chunk;
@@ -5549,7 +5550,7 @@ void CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, uint3
 	offsets[0] = prog_offsets[0];
 	offsets[1] = prog_offsets[1];
 	offsets[2] = offset;
-	vkCmdBindPipeline(P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, (VkPipeline)(uintptr_t)pipeline);
+	CTIL_N(host_vk_cmd_bind_pipeline)((uint64_t)(uintptr_t)P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
 	vkCmdBindDescriptorSets(P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, P.comp_layout, 0, 1, &set, 0, NULL);
 	bind_program_set(P.cb[P.slot], VK_PIPELINE_BIND_POINT_COMPUTE, P.comp_layout, offsets, up_index(offset));
 	vkCmdDispatch(P.cb[P.slot], gx, gy, gz);

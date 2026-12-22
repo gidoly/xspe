@@ -2554,6 +2554,7 @@ uint64_t CTIL_N(host_dx12p_frame_begin)(void)
 	hr = ID3D12GraphicsCommandList_Reset(P.cl, P.alloc[P.slot], NULL);
 	if (FAILED(hr))
 		return 0;
+	CTIL_N(dx12_cmd_state_reset)((uint64_t)(uintptr_t)P.cl);
 	CTIL_N(dx12_poll_debug_messages)("frame_begin");
 	P.recording = 1;
 	return (uint64_t)(uintptr_t)P.cl;

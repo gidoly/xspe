@@ -11,7 +11,8 @@
     #:present-sampler-key #:present-surface-vk-format
     #:present-image-attach #:present-max-images #:present-gpu-open #:present-gpu-close #:present-target-forget
     #:present-retire-shader #:present-texture-fs #:present-read-tile-w #:present-read-tile-h
-    #:present-read-rect #:present-read-depth-stencil-rect #:present-read-image-wait
+    #:present-read-rect #:present-read-rect-enqueue #:present-read-flush-wait
+    #:present-read-depth-stencil-rect #:present-read-image-wait
     #:present-writeback-sync-p #:present-writeback-slot #:present-writeback-display #:present-read-target-at
     #:present-clear-pass-rect #:present-reset-vertex-input #:present-reset-blend-default
     #:present-emit-rewritten-draw #:present-readback-compute-buffers

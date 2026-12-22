@@ -708,6 +708,46 @@ int32_t CTIL_N(host_dx12_command_list_close)(uint64_t cmd_list)
 	return (int32_t)hr;
 }
 
+/* ---- Per-command-list state-bind dedup cache -------------------------------------------------- */
+
+#define DX12_STATE_MAX_VP 16u
+#define DX12_STATE_MAX_SC 16u
+
+struct dx12_cmd_state {
+	uint64_t cl;
+	uint64_t pso;
+	uint64_t root_sig;
+	D3D12_VIEWPORT vp[DX12_STATE_MAX_VP];
+	uint32_t vp_count;
+	D3D12_RECT sc[DX12_STATE_MAX_SC];
+	uint32_t sc_count;
+	FLOAT blend[4];
+	int blend_valid;
+	uint32_t stencil_ref;
+	int stencil_valid;
+	uint32_t topology;
+	int topology_valid;
+};
+
+static struct dx12_cmd_state g_dx12_state;
+
+void CTIL_N(dx12_cmd_state_reset)(uint64_t cmd_list)
+{
+	if (!cmd_list || g_dx12_state.cl == cmd_list) {
+		memset(&g_dx12_state, 0, sizeof g_dx12_state);
+		g_dx12_state.cl = cmd_list;
+	}
+}
+
+static struct dx12_cmd_state *dx12_state_for(uint64_t cmd_list)
+{
+	if (g_dx12_state.cl != cmd_list) {
+		memset(&g_dx12_state, 0, sizeof g_dx12_state);
+		g_dx12_state.cl = cmd_list;
+	}
+	return &g_dx12_state;
+}
+
 int32_t CTIL_N(host_dx12_command_list_reset)(uint64_t cmd_list, uint64_t allocator, uint64_t initial_state)
 {
 	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
@@ -717,6 +757,11 @@ int32_t CTIL_N(host_dx12_command_list_reset)(uint64_t cmd_list, uint64_t allocat
 	if (!cl || !alloc)
 		return -1;
 	hr = ID3D12GraphicsCommandList_Reset(cl, alloc, pso);
+	if (SUCCEEDED(hr)) {
+		CTIL_N(dx12_cmd_state_reset)(cmd_list);
+		if (initial_state)
+			g_dx12_state.pso = initial_state;
+	}
 	CTIL_N(dx12_poll_debug_messages)("CommandList::Reset");
 	return (int32_t)hr;
 }
@@ -1544,15 +1589,27 @@ void CTIL_N(host_dx12_release)(uint64_t obj)
 void CTIL_N(host_dx12_cmd_set_pipeline_state)(uint64_t cmd_list, uint64_t pso)
 {
 	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
-	if (cl && pso)
-		ID3D12GraphicsCommandList_SetPipelineState(cl, (ID3D12PipelineState *)(uintptr_t)pso);
+	struct dx12_cmd_state *st;
+	if (!cl || !pso)
+		return;
+	st = dx12_state_for(cmd_list);
+	if (st->pso == pso)
+		return;
+	st->pso = pso;
+	ID3D12GraphicsCommandList_SetPipelineState(cl, (ID3D12PipelineState *)(uintptr_t)pso);
 }
 
 void CTIL_N(host_dx12_cmd_set_graphics_root_signature)(uint64_t cmd_list, uint64_t root_sig)
 {
 	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
-	if (cl)
-		ID3D12GraphicsCommandList_SetGraphicsRootSignature(cl, (ID3D12RootSignature *)(uintptr_t)root_sig);
+	struct dx12_cmd_state *st;
+	if (!cl)
+		return;
+	st = dx12_state_for(cmd_list);
+	if (root_sig && st->root_sig == root_sig)
+		return;
+	st->root_sig = root_sig;
+	ID3D12GraphicsCommandList_SetGraphicsRootSignature(cl, (ID3D12RootSignature *)(uintptr_t)root_sig);
 }
 
 void CTIL_N(host_dx12_cmd_set_compute_root_signature)(uint64_t cmd_list, uint64_t root_sig)
@@ -1657,15 +1714,41 @@ void CTIL_N(host_dx12_cmd_set_compute_root_unordered_access_view)(uint64_t cmd_l
 void CTIL_N(host_dx12_cmd_rs_set_viewports)(uint64_t cmd_list, uint32_t count, uint64_t p_viewports)
 {
 	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
-	if (cl && p_viewports && count > 0)
-		ID3D12GraphicsCommandList_RSSetViewports(cl, count, (const D3D12_VIEWPORT *)(uintptr_t)p_viewports);
+	const D3D12_VIEWPORT *vps = (const D3D12_VIEWPORT *)(uintptr_t)p_viewports;
+	struct dx12_cmd_state *st;
+	if (!cl || !vps || count == 0)
+		return;
+	st = dx12_state_for(cmd_list);
+	if (count <= DX12_STATE_MAX_VP) {
+		size_t bytes = (size_t)count * sizeof *vps;
+		if (st->vp_count == count && memcmp(st->vp, vps, bytes) == 0)
+			return;
+		memcpy(st->vp, vps, bytes);
+		st->vp_count = count;
+	} else {
+		st->vp_count = 0;
+	}
+	ID3D12GraphicsCommandList_RSSetViewports(cl, count, vps);
 }
 
 void CTIL_N(host_dx12_cmd_rs_set_scissor_rects)(uint64_t cmd_list, uint32_t count, uint64_t p_rects)
 {
 	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
-	if (cl && p_rects && count > 0)
-		ID3D12GraphicsCommandList_RSSetScissorRects(cl, count, (const D3D12_RECT *)(uintptr_t)p_rects);
+	const D3D12_RECT *rects = (const D3D12_RECT *)(uintptr_t)p_rects;
+	struct dx12_cmd_state *st;
+	if (!cl || !rects || count == 0)
+		return;
+	st = dx12_state_for(cmd_list);
+	if (count <= DX12_STATE_MAX_SC) {
+		size_t bytes = (size_t)count * sizeof *rects;
+		if (st->sc_count == count && memcmp(st->sc, rects, bytes) == 0)
+			return;
+		memcpy(st->sc, rects, bytes);
+		st->sc_count = count;
+	} else {
+		st->sc_count = 0;
+	}
+	ID3D12GraphicsCommandList_RSSetScissorRects(cl, count, rects);
 }
 
 void CTIL_N(host_dx12_cmd_om_set_render_targets)(uint64_t cmd_list, uint32_t rtv_count, uint64_t p_rtvs,
@@ -1717,22 +1800,44 @@ void CTIL_N(host_dx12_cmd_om_set_render_targets)(uint64_t cmd_list, uint32_t rtv
 void CTIL_N(host_dx12_cmd_om_set_blend_factor)(uint64_t cmd_list, uint64_t p_rgba)
 {
 	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
-	if (cl && p_rgba)
-		ID3D12GraphicsCommandList_OMSetBlendFactor(cl, (const FLOAT *)(uintptr_t)p_rgba);
+	const FLOAT *rgba = (const FLOAT *)(uintptr_t)p_rgba;
+	struct dx12_cmd_state *st;
+	if (!cl || !rgba)
+		return;
+	st = dx12_state_for(cmd_list);
+	if (st->blend_valid && memcmp(st->blend, rgba, sizeof st->blend) == 0)
+		return;
+	memcpy(st->blend, rgba, sizeof st->blend);
+	st->blend_valid = 1;
+	ID3D12GraphicsCommandList_OMSetBlendFactor(cl, rgba);
 }
 
 void CTIL_N(host_dx12_cmd_om_set_stencil_ref)(uint64_t cmd_list, uint32_t stencil_ref)
 {
 	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
-	if (cl)
-		ID3D12GraphicsCommandList_OMSetStencilRef(cl, stencil_ref);
+	struct dx12_cmd_state *st;
+	if (!cl)
+		return;
+	st = dx12_state_for(cmd_list);
+	if (st->stencil_valid && st->stencil_ref == stencil_ref)
+		return;
+	st->stencil_ref = stencil_ref;
+	st->stencil_valid = 1;
+	ID3D12GraphicsCommandList_OMSetStencilRef(cl, stencil_ref);
 }
 
 void CTIL_N(host_dx12_cmd_ia_set_primitive_topology)(uint64_t cmd_list, uint32_t topology)
 {
 	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
-	if (cl)
-		ID3D12GraphicsCommandList_IASetPrimitiveTopology(cl, (D3D12_PRIMITIVE_TOPOLOGY)topology);
+	struct dx12_cmd_state *st;
+	if (!cl)
+		return;
+	st = dx12_state_for(cmd_list);
+	if (st->topology_valid && st->topology == topology)
+		return;
+	st->topology = topology;
+	st->topology_valid = 1;
+	ID3D12GraphicsCommandList_IASetPrimitiveTopology(cl, (D3D12_PRIMITIVE_TOPOLOGY)topology);
 }
 
 void CTIL_N(host_dx12_cmd_ia_set_vertex_buffers)(uint64_t cmd_list, uint32_t start_slot, uint32_t count,

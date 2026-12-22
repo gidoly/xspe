@@ -1621,16 +1621,27 @@
   (declare (type u32 w h px-bytes))
   (gfx-readback-tile-h w h px-bytes))
 
-(defun present-read-rect (p img x y w h offset texel-bytes aspect)
-  "copy rectangle (X, Y, W, H) of IMG into the writeback buffer and wait for this slot -> 0 or -1"
+(defun present-read-rect-enqueue (p img x y w h offset texel-bytes aspect)
+  "record a copy of rectangle (X, Y, W, H) of IMG into the writeback buffer at OFFSET without flushing -> 0 or -1"
   (declare (type present p) (type u32 img x y w h offset texel-bytes aspect))
   (present-frame p)
   (present-end-pass p)
-  (let ((rc (host-vkp-read-image-rect img x y w h offset texel-bytes aspect)))
+  (host-vkp-read-image-rect img x y w h offset texel-bytes aspect))
+
+(defun present-read-flush-wait (p)
+  "flush queued writeback copies and wait for completion of the active frame slot"
+  (declare (type present p))
+  (present-flush p)
+  (maybe-prof-wait 0 (host-vkp-wait-last))
+  nil)
+
+(defun present-read-rect (p img x y w h offset texel-bytes aspect)
+  "copy rectangle (X, Y, W, H) of IMG into the writeback buffer and wait for this slot -> 0 or -1"
+  (declare (type present p) (type u32 img x y w h offset texel-bytes aspect))
+  (let ((rc (present-read-rect-enqueue p img x y w h offset texel-bytes aspect)))
     (declare (type s32 rc))
     (when (= rc 0)
-      (present-flush p)
-      (maybe-prof-wait 0 (host-vkp-wait-last)))
+      (present-read-flush-wait p))
     rc))
 
 (defun present-read-depth-stencil-rect (p img x y w h d-hbpp s-off s-hbpp)
