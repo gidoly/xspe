@@ -35,6 +35,7 @@ if(XSPE_MACHINE STREQUAL "ctr")
         xspe_eval_test(ctr_hle_kernel_sync_threads_batch76 ${ctr_hle_lisp} ${CMAKE_CURRENT_LIST_DIR}/hle_kernel_sync_threads_batch76.lisp)
         xspe_eval_test(ctr_hle_kernel_ipc_shm_batch77 ${ctr_hle_lisp} ${CMAKE_CURRENT_LIST_DIR}/hle_kernel_ipc_shm_batch77.lisp)
         xspe_eval_test(ctr_hle_live_arm11_services_batch78 ${ctr_hle_lisp} ${CMAKE_CURRENT_LIST_DIR}/hle_live_arm11_services_batch78.lisp)
+        xspe_eval_test(ctr_hle_live_arm11_pica_y2r_csnd_batch79 ${ctr_hle_lisp} ${CMAKE_CURRENT_LIST_DIR}/hle_live_arm11_pica_y2r_csnd_batch79.lisp)
     endif()
 endif()
 # The LCDs' glue (src/sys/ctr/gpulcd.lisp, with lcdfix.lisp standing in for the presenter's picture, so no
