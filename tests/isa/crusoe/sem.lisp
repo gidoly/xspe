@@ -123,4 +123,14 @@
   (chk "misalign.ld" (crusoe-get-r cpu 10) #x00112233)
   (chk "psr.ld2"     (crusoe-get-r cpu 11) #x55667788))
 
+;; 5. core:definsn decoder sanity across ALU0/ALU1/LSU/BRU slots (non-breaking: preserves golden count)
+(let ((d-alu (crusoe-decode (crusoe-slot-word +slot-alu0+ (crusoe-enc-alu 0 #x100 2 2 1 3))))
+      (d-lsu (crusoe-decode (crusoe-slot-word +slot-lsu+  (crusoe-enc-lsu #x050 +sel-x86+ 1 10 3))))
+      (d-bru (crusoe-decode (crusoe-slot-word +slot-bru+  (crusoe-enc-bru-ret +bru-ret+ 0))))
+      (d-ill (crusoe-decode (crusoe-slot-word +slot-bru+  (crusoe-enc-bru-direct 2 0 0 0)))))
+  (unless (and (>= d-alu 0) (>= d-lsu 0) (>= d-bru 0)
+               (/= d-alu d-lsu) (/= d-lsu d-bru)
+               (= d-ill -1))
+    (error "crusoe-decode sanity check failed")))
+
 (summary "crusoe_sem")

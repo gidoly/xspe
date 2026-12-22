@@ -21,6 +21,7 @@
    #:crusoe-get-r #:crusoe-set-r #:crusoe-sr-read #:crusoe-sr-write
    #:crusoe-commit #:crusoe-rollback #:crusoe-flush-sb #:crusoe-cond-p #:crusoe-divstep
    #:crusoe-start #:crusoe-reset #:crusoe-step #:crusoe-run
+   #:crusoe-slot-word #:crusoe-decode #:crusoe-execute
    #:crusoe-exec-alu #:crusoe-exec-lsu #:crusoe-exec-bru
 
    ;; Encoders, packers & metadata
@@ -43,4 +44,5 @@
    #:+cond-lt+ #:+cond-ge+ #:+cond-le+ #:+cond-gt+
    #:+sel-x86+ #:+sel-86a+ #:+sel-io+ #:+sel-p95+ #:+sel-ld+ #:+sel-psr+
    #:+sel-store+ #:+sel-buffered+ #:+sel-mapped+
-   #:+bru-ret+ #:+bru-ret-c1+ #:+bru-ret-c3+ #:+bru-jmp+ #:+bru-br5+ #:+bru-br7+))
+   #:+bru-ret+ #:+bru-ret-c1+ #:+bru-ret-c3+ #:+bru-jmp+ #:+bru-br5+ #:+bru-br7+
+   #:+slot-alu0+ #:+slot-alu1+ #:+slot-lsu+ #:+slot-bru+))

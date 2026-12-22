@@ -11,8 +11,8 @@
 
 (in-package :isa.crusoe)
 
-(defisa crusoe :width 32 :endian :little :state crusoe-cpu
-  :doc "Transmeta Crusoe (TM5400/TM5800/TM5900) 32-bit little-endian VLIW microcode architecture")
+(defisa crusoe :width 34 :endian :little :state crusoe-cpu
+  :doc "Transmeta Crusoe (TM5400/TM5800/TM5900) 32-bit little-endian VLIW microcode architecture (2-bit unit tag + 32-bit atom)")
 
 (defconstant +exc-none+          0)
 (defconstant +exc-illegal+       1)
@@ -62,6 +62,11 @@
 (defconstant +bru-br5+    5)
 (defconstant +bru-br7+    7)
 
+(defconstant +slot-alu0+  0)
+(defconstant +slot-alu1+  1)
+(defconstant +slot-lsu+   2)
+(defconstant +slot-bru+   3)
+
 (defconstant +crusoe-mem-size+ 8192)
 (defconstant +crusoe-sb-max+   16)
 
@@ -98,7 +103,25 @@
                 :type (simple-array (unsigned-byte 32) (64)))
   (exc          0 :type (unsigned-byte 8))
   (exc-arg      0 :type (unsigned-byte 32))
-  (stop         0 :type (unsigned-byte 8)))
+  (stop         0 :type (unsigned-byte 8))
+  ;; Per-atom VLIW dispatch staging (used by core:definsn executor)
+  (atom-snap    (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+                :type (simple-array (unsigned-byte 32) (64)))
+  (atom-imm32   0 :type (unsigned-byte 32))
+  (atom-qbit    0 :type (unsigned-byte 8))
+  (atom-qcarry  0 :type (unsigned-byte 8))
+  (atom-pc      0 :type (unsigned-byte 32))
+  (atom-bsize   0 :type (unsigned-byte 8))
+  (atom-wrote   0 :type (unsigned-byte 8))
+  (atom-wreg    0 :type (unsigned-byte 8))
+  (atom-wval    0 :type (unsigned-byte 32))
+  (atom-fkind   0 :type (unsigned-byte 8))
+  (atom-fa      0 :type (unsigned-byte 32))
+  (atom-fb      0 :type (unsigned-byte 32))
+  (atom-pubv    0 :type (unsigned-byte 8))
+  (atom-pubb    0 :type (unsigned-byte 8))
+  (atom-taken   0 :type (unsigned-byte 8))
+  (atom-target  0 :type (unsigned-byte 32)))
 
 (defexceptions crusoe :place (crusoe-exc cpu)
   :kinds ((:illegal +exc-illegal+) (:trap +exc-trap+)

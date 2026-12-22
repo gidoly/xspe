@@ -1,4 +1,4 @@
-;;;; bru.lisp - branch unit (BRU) execution for Transmeta Crusoe VLIW.
+;;;; bru.lisp - branch unit (BRU) core:definsn semantics for Transmeta Crusoe VLIW.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isa.crusoe)
@@ -10,49 +10,65 @@
 (defcrusoe bru-ret1 :bru 1 :direct   t "BRU type 1: conditional return through sr58")
 (defcrusoe bru-ret3 :bru 3 :direct   t "BRU type 3: conditional return through sr58")
 
-(defun crusoe-exec-bru (cpu word pc bsize r-snap)
-  "Execute one BRU atom. Returns (values taken target-addr)."
-  (declare (type crusoe-cpu cpu)
-           (type (unsigned-byte 32) word pc)
-           (type (unsigned-byte 8) bsize)
-           (type (simple-array (unsigned-byte 32) (64)) r-snap))
-  (let ((btype (logand (ash word -29) 7))
-        (cond-code (logand (ash word -25) #xF))
-        (ind (logand (ash word -23) 1))
-        (ra (logand (ash word -1) #x3F))
-        (target (ash (logand word #x7FFFFF) 3)))
-    (declare (type (unsigned-byte 8) btype cond-code ind ra)
-             (type (unsigned-byte 32) target))
-    (cond
-      ((= btype +bru-jmp+)
-       (let ((dest (if (/= ind 0)
-                       (if (>= ra 63) 0 (aref r-snap ra))
-                       target)))
-         (declare (type (unsigned-byte 32) dest))
-         (when (/= (logand cond-code 1) 0)
-           (crusoe-sr-write cpu 0 58 (wrap 32 (+ pc bsize))))
-         (values 1 dest)))
-      ((or (= btype +bru-br5+) (= btype +bru-br7+))
-       (if (crusoe-cond-p cpu cond-code)
-           (let ((dest (if (/= ind 0)
-                           (if (>= ra 63) 0 (aref r-snap ra))
-                           target)))
-             (declare (type (unsigned-byte 32) dest))
-             (values 1 dest))
-           (values 0 0)))
-      ((= btype +bru-ret+)
-       (when (/= (logand cond-code 1) 0)
-         (crusoe-sr-write cpu 0 58 (wrap 32 (+ pc bsize))))
-       (let ((dest (if (/= ind 0)
-                       (if (>= ra 63) 0 (aref r-snap ra))
-                       (crusoe-sr-read cpu 0 58))))
-         (declare (type (unsigned-byte 32) dest))
-         (values 1 dest)))
-      ((or (= btype +bru-ret-c1+) (= btype +bru-ret-c3+))
-       (if (crusoe-cond-p cpu cond-code)
-           (values 1 (crusoe-sr-read cpu 0 58))
-           (values 0 0)))
-      (t
-       (setf (crusoe-exc cpu) +exc-illegal+
-             (crusoe-exc-arg cpu) word)
-       (values 0 0)))))
+;;; ---- Declarative core:definsn BRU Table (34-bit: slot [33:32] = 11, btype [31:29]) --------------
+
+(definsn crusoe bru-jmp "11 100 ccode:4 - ind:1 payload:23"
+  (:doc "BRU type 4: direct/indirect jump or call")
+  (let* ((ra (logand (ash payload -1) #x3F))
+         (target (ash payload 3))
+         (dest (if (/= ind 0) (crusoe-snap-get cpu ra) target)))
+    (declare (type (unsigned-byte 8) ra) (type (unsigned-byte 32) target dest))
+    (when (/= (logand ccode 1) 0)
+      (crusoe-sr-write cpu 0 58 (wrap 32 (+ (crusoe-atom-pc cpu) (crusoe-atom-bsize cpu)))))
+    (setf (crusoe-atom-taken cpu) 1
+          (crusoe-atom-target cpu) dest))
+  nil)
+
+(definsn crusoe bru-br5 "11 101 ccode:4 - ind:1 payload:23"
+  (:doc "BRU type 5: conditional branch")
+  (when (crusoe-cond-p cpu ccode)
+    (let* ((ra (logand (ash payload -1) #x3F))
+           (target (ash payload 3))
+           (dest (if (/= ind 0) (crusoe-snap-get cpu ra) target)))
+      (declare (type (unsigned-byte 8) ra) (type (unsigned-byte 32) target dest))
+      (setf (crusoe-atom-taken cpu) 1
+            (crusoe-atom-target cpu) dest)))
+  nil)
+
+(definsn crusoe bru-br7 "11 111 ccode:4 - ind:1 payload:23"
+  (:doc "BRU type 7: conditional branch")
+  (when (crusoe-cond-p cpu ccode)
+    (let* ((ra (logand (ash payload -1) #x3F))
+           (target (ash payload 3))
+           (dest (if (/= ind 0) (crusoe-snap-get cpu ra) target)))
+      (declare (type (unsigned-byte 8) ra) (type (unsigned-byte 32) target dest))
+      (setf (crusoe-atom-taken cpu) 1
+            (crusoe-atom-target cpu) dest)))
+  nil)
+
+(definsn crusoe bru-ret "11 000 ccode:4 - ind:1 payload:23"
+  (:doc "BRU type 0: return through sr58 (or indirect jump/call)")
+  (when (/= (logand ccode 1) 0)
+    (crusoe-sr-write cpu 0 58 (wrap 32 (+ (crusoe-atom-pc cpu) (crusoe-atom-bsize cpu)))))
+  (let* ((ra (logand (ash payload -1) #x3F))
+         (dest (if (/= ind 0)
+                   (crusoe-snap-get cpu ra)
+                   (crusoe-sr-read cpu 0 58))))
+    (declare (type (unsigned-byte 8) ra) (type (unsigned-byte 32) dest))
+    (setf (crusoe-atom-taken cpu) 1
+          (crusoe-atom-target cpu) dest))
+  nil)
+
+(definsn crusoe bru-ret-c1 "11 001 ccode:4 - ind:1 payload:23"
+  (:doc "BRU type 1: conditional return through sr58")
+  (when (crusoe-cond-p cpu ccode)
+    (setf (crusoe-atom-taken cpu) 1
+          (crusoe-atom-target cpu) (crusoe-sr-read cpu 0 58)))
+  nil)
+
+(definsn crusoe bru-ret-c3 "11 011 ccode:4 - ind:1 payload:23"
+  (:doc "BRU type 3: conditional return through sr58")
+  (when (crusoe-cond-p cpu ccode)
+    (setf (crusoe-atom-taken cpu) 1
+          (crusoe-atom-target cpu) (crusoe-sr-read cpu 0 58)))
+  nil)

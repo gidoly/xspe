@@ -1,4 +1,4 @@
-;;;; alu.lisp - ALU0, ALU1, Special Register, and divstep execution for Crusoe VLIW.
+;;;; alu.lisp - ALU0, ALU1, Special Register, and divstep core:definsn semantics for Crusoe VLIW.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isa.crusoe)
@@ -58,178 +58,285 @@
   (declare (type (unsigned-byte 32) x))
   (if (/= (logand x #x80000000) 0) (- x #x100000000) x))
 
-(defun crusoe-exec-alu (cpu slot-alu1 word imm32 qbit qcarry r-snap w-idx w-reg w-val)
-  "Execute one ALU atom. Returns (values nwrites fkind fa fb pubv pubb)."
-  (declare (type crusoe-cpu cpu)
-           (type (unsigned-byte 8) slot-alu1 qbit qcarry w-idx)
-           (type (unsigned-byte 32) word imm32)
-           (type (simple-array (unsigned-byte 32) (64)) r-snap w-val)
-           (type (simple-array (unsigned-byte 8) (64)) w-reg))
-  (let* ((btype (logand (ash word -29) 7))
-         (op (logand (ash word -20) #x1FF))
-         (rd (logand (ash word -14) #x3F))
-         (ra (logand (ash word -8) #x3F))
-         (rb (logand (ash word -2) #x3F))
-         (w (logand word 3))
-         (imm8 (logand word #xFF))
-         (a (if (>= ra 63) 0 (aref r-snap ra)))
-         (b (if (>= rb 63) 0 (aref r-snap rb)))
-         (simm8 (if (>= imm8 #x80) (- imm8 #x100) imm8))
-         (si (wrap 32 simm8))
-         (cnt (logand (if (= (logand op 3) 3) imm8 b) 31))
-         (v 0)
-         (wrote 0)
-         (fkind 0)
-         (fa 0)
-         (fb 0)
-         (pubv 0)
-         (pubb 0))
-    (declare (type (unsigned-byte 8) btype rd ra rb w imm8 cnt wrote fkind pubv pubb)
-             (type (unsigned-byte 16) op)
-             (type (signed-byte 32) simm8)
-             (type (unsigned-byte 32) a b si v fa fb))
-    (when (or (= op #x14B)
-              (and (= op #x148) (= rd 0) (= ra 0) (= rb 0) (= w 3)))
-      (return-from crusoe-exec-alu (values 0 0 0 0 0 0)))
-    (cond
-      ((= op #x020)
-       (return-from crusoe-exec-alu (values 0 0 0 0 0 0)))
-      ((= op #x028)
-       (when (and (= w 3) (= a b))
-         (setf (crusoe-exc cpu) +exc-trap+
-               (crusoe-exc-arg cpu) a))
-       (return-from crusoe-exec-alu (values 0 0 0 0 0 0)))
-      ((= op #x06B)
-       (crusoe-sr-write cpu 0 ra imm8)
-       (return-from crusoe-exec-alu (values 0 0 0 0 0 0)))
-      ((or (= op #x060) (= op #x0E0) (= op #x160) (= op #x1E0))
-       (setq v (crusoe-sr-read cpu (logand (ash op -7) 3) ra)
-             wrote 1))
-      ((= op #x068)
-       (if (= rd 0)
-           (progn
-             (crusoe-sr-write cpu 0 ra b)
-             (return-from crusoe-exec-alu (values 0 0 0 0 0 0)))
-           (if (= btype 0)
-               (multiple-value-bind (rem qb) (crusoe-divstep a b qcarry)
-                 (declare (type (unsigned-byte 32) rem)
-                          (type (unsigned-byte 8) qb))
-                 (setq v rem wrote 1 pubv 1 pubb qb))
-               (return-from crusoe-exec-alu (values 0 0 0 0 0 0)))))
-      ((or (= op #x008) (= op #x009) (= op #x00A) (= op #x100) (= op #x101) (= op #x102))
-       (setq v (wrap 32 (+ a b)) wrote 1))
-      ((or (= op #x00B) (= op #x103))
-       (setq v (wrap 32 (+ a si)) wrote 1))
-      ((= op #x183)
-       (setq v (wrap 32 (+ a imm32)) wrote 1))
-      ((or (= op #x104) (= op #x105) (= op #x106) (= op #x107) (= op #x10C))
-       (let* ((bval (if (= op #x107) si b))
-              (cin (if (= op #x10C) (logand (crusoe-sr-read cpu 0 0) 1) 0)))
-         (declare (type (unsigned-byte 32) bval cin))
-         (setq v (wrap 32 (+ a bval cin))
-               wrote 1 fkind +flag-sub+ fa v fb 0)))
-      ((or (= op #x128) (= op #x12C))
-       (let ((bin (logand (crusoe-sr-read cpu 0 0) 1)))
-         (declare (type (unsigned-byte 32) bin))
-         (setq v (wrap 32 (- a b bin)) wrote 1)
-         (when (= op #x12C)
-           (setq fkind +flag-sub+ fa a fb b))))
-      ((or (= op #x130) (= op #x133))
-       (setq v (wrap 32 (- a (if (= op #x133) si b))) wrote 1))
-      ((or (= op #x134) (= op #x135) (= op #x136) (= op #x137)
-           (= op #x170) (= op #x171) (= op #x172) (= op #x173) (= op #x174)
-           (= op #x1B7) (= op #x1F3))
-       (let ((bval (cond ((or (= op #x137) (= op #x173)) si)
-                         ((or (= op #x1B7) (= op #x1F3)) imm32)
-                         (t b))))
-         (declare (type (unsigned-byte 32) bval))
-         (setq v (wrap 32 (- a bval))
-               wrote 1 fkind +flag-sub+ fa a fb bval)))
-      ((or (= op #x1A3) (= op #x1B3))
-       (if (/= slot-alu1 0)
-           (let ((sel-a (crusoe-cond-p cpu +cond-eq+)))
-             (setq v (if sel-a a b) wrote 1))
-           (if (= op #x1A3)
-               (setq v (logand a imm32) wrote 1)
-               (setq v (wrap 32 (- a imm32)) wrote 1))))
-      ((or (= op #x120) (= op #x121) (= op #x122) (= op #x123))
-       (setq v (logand a (if (= op #x123) si b)) wrote 1))
-      ((or (= op #x124) (= op #x125) (= op #x127) (= op #x163) (= op #x1A7) (= op #x1E3))
-       (let ((bval (cond ((or (= op #x127) (= op #x163)) si)
-                         ((or (= op #x1A7) (= op #x1E3)) imm32)
-                         (t b))))
-         (declare (type (unsigned-byte 32) bval))
-         (setq v (logand a bval)
-               wrote 1 fkind +flag-and+ fa a fb bval)))
-      ((= op #x110)
-       (setq v (logand a (wrap 32 (lognot b))) wrote 1))
-      ((or (= op #x118) (= op #x119) (= op #x11A) (= op #x11B) (= op #x19B) (= op #x11C))
-       (let ((bval (cond ((= op #x11B) si) ((= op #x19B) imm32) (t b))))
-         (declare (type (unsigned-byte 32) bval))
-         (setq v (logxor a bval) wrote 1)
-         (when (= op #x11C) (setq fkind +flag-and+ fa v fb v))))
-      ((or (= op #x138) (= op #x139) (= op #x13A) (= op #x13B) (= op #x1BB) (= op #x13C) (= op #x13F))
-       (let ((bval (cond ((or (= op #x13B) (= op #x13F)) si) ((= op #x1BB) imm32) (t b))))
-         (declare (type (unsigned-byte 32) bval))
-         (setq v (logior a bval) wrote 1)
-         (when (or (= op #x13C) (= op #x13F))
-           (setq fkind +flag-and+ fa v fb v))))
-      ((= op #x0C8)
-       (setq v (logand b #xFF) wrote 1))
-      ((or (= op #x0C6) (= op #x0F6))
-       (let* ((delta (if (= op #x0C6) 1 -1))
-              (low (logand (+ a delta) #xFFFF)))
-         (declare (type (signed-byte 32) delta) (type (unsigned-byte 32) low))
-         (setq v (logior (logand a #xFFFF0000) low)
-               wrote 1 fkind +flag-sub+ fa low fb 0)))
-      ((or (= op #x0C7) (= op #x0F7))
-       (let ((delta (if (= op #x0C7) 1 -1)))
-         (declare (type (signed-byte 32) delta))
-         (setq v (wrap 32 (+ a delta))
-               wrote 1 fkind +flag-sub+ fa v fb 0)))
-      ((and (/= slot-alu1 0) (or (= op #x048) (= op #x050) (= op #x058) (= op #x053)))
-       (let ((sc (cond ((= op #x048) 1) ((= op #x058) 3) (t 2)))
-             (idx (if (= op #x053) si b)))
-         (declare (type (unsigned-byte 8) sc) (type (unsigned-byte 32) idx))
-         (setq v (wrap 32 (+ a (wrap 32 (ash idx sc)))) wrote 1)))
-      ((or (= op #x088) (= op #x089) (= op #x08A) (= op #x08B) (= op #x08C))
-       (setq v (wrap 32 (ash (crusoe-sext32 a) (- cnt))) wrote 1)
-       (when (= op #x08C) (setq fkind +flag-sub+ fa v fb 0)))
-      ((or (= op #x090) (= op #x091) (= op #x092) (= op #x093) (= op #x094) (= op #x095) (= op #x096) (= op #x097))
-       (setq v (wrap 32 (ash a cnt)) wrote 1)
-       (when (= op #x097)
-         (let ((sh (if (= imm8 0) 1 (if (> imm8 32) 32 imm8))))
-           (declare (type (unsigned-byte 8) sh))
-           (setq pubv 1 pubb (logand (ash a (- (- 32 sh))) 1))))
-       (when (/= (logand op 4) 0) (setq fkind +flag-sub+ fa v fb 0)))
-      ((or (= op #x098) (= op #x099) (= op #x09A) (= op #x09B) (= op #x09C) (= op #x09F))
-       (setq v (ash a (- cnt)) wrote 1)
-       (when (/= (logand op 4) 0) (setq fkind +flag-sub+ fa v fb 0)))
-      ((or (= op #x0A0) (= op #x0A1) (= op #x0A3) (= op #x0A4))
-       (setq v (if (= cnt 0) a (wrap 32 (logior (ash a cnt) (ash a (- (- 32 cnt))))))
-             wrote 1)
-       (when (= op #x0A4) (setq fkind +flag-sub+ fa v fb 0)))
-      ((or (= op #x0A9) (= op #x0AA) (= op #x0AB) (= op #x0AC))
-       (setq v (if (= cnt 0) a (wrap 32 (logior (ash a (- cnt)) (ash a (- 32 cnt)))))
-             wrote 1)
-       (when (= op #x0AC) (setq fkind +flag-sub+ fa v fb 0)))
-      ((or (= op #x0D1) (= op #x0D2) (= op #x0D3) (= op #x0D5) (= op #x0D6) (= op #x0D7))
-       (setq v (wrap 32 (logior (ash a 1) (logand qbit 1)))
-             wrote 1)
-       (when (/= (logand op 4) 0)
-         (setq pubv 1 pubb (logand (ash a -31) 1)
-               fkind +flag-sub+ fa v fb 0)))
-      ((or (= op #x1A0) (= op #x1A8) (= op #x1AB) (= op #x1B0))
-       (let ((sel-a (crusoe-cond-p cpu +cond-eq+))
-             (other (if (= op #x1AB) si b)))
-         (declare (type (unsigned-byte 32) other))
-         (setq v (if sel-a a other) wrote 1)))
-      (t
-       (setf (crusoe-exc cpu) +exc-unimplemented+
-             (crusoe-exc-arg cpu) word)
-       (return-from crusoe-exec-alu (values 0 0 0 0 0 0))))
-    (when (and (/= wrote 0) (< rd 62))
-      (setf (aref w-reg w-idx) rd
-            (aref w-val w-idx) v)
-      (return-from crusoe-exec-alu (values 1 fkind fa fb pubv pubb)))
-    (values 0 fkind fa fb pubv pubb)))
+(defun crusoe-snap-get (cpu r)
+  "Read GPR R from the current bundle's register snapshot (%r63 -> 0)."
+  (declare (type crusoe-cpu cpu) (type (unsigned-byte 8) r))
+  (if (>= r 63) 0 (aref (crusoe-atom-snap cpu) r)))
+
+(defun crusoe-simm8 (imm8)
+  "Sign-extend 8-bit immediate to 32-bit unsigned."
+  (declare (type (unsigned-byte 8) imm8))
+  (let ((s (if (>= imm8 #x80) (- imm8 #x100) imm8)))
+    (declare (type (signed-byte 32) s))
+    (wrap 32 s)))
+
+(defun crusoe-atom-wb (cpu rd v)
+  "Stage a GPR writeback for RD if RD < 62 (%sink/%zero discard writes)."
+  (declare (type crusoe-cpu cpu) (type (unsigned-byte 8) rd) (type (unsigned-byte 32) v))
+  (when (< rd 62)
+    (setf (crusoe-atom-wrote cpu) 1
+          (crusoe-atom-wreg cpu) rd
+          (crusoe-atom-wval cpu) v))
+  nil)
+
+(defun crusoe-atom-flags (cpu kind fa fb)
+  (declare (type crusoe-cpu cpu) (type (unsigned-byte 8) kind) (type (unsigned-byte 32) fa fb))
+  (setf (crusoe-atom-fkind cpu) kind
+        (crusoe-atom-fa cpu) fa
+        (crusoe-atom-fb cpu) fb)
+  nil)
+
+(defun crusoe-atom-pub (cpu bit)
+  (declare (type crusoe-cpu cpu) (type (unsigned-byte 8) bit))
+  (setf (crusoe-atom-pubv cpu) 1
+        (crusoe-atom-pubb cpu) bit)
+  nil)
+
+;;; ---- Declarative core:definsn ALU Table (34-bit: slot [33:32] = 0-/00/01, atom [31:0]) ----------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun crusoe-alu-enc (slot-bits op)
+    (format nil "~A btype:3 ~9,'0B rd:6 ra:6 rb:6 w:2" slot-bits op))
+
+  (defun crusoe-sym (&rest parts)
+    (intern (apply #'concatenate 'string (mapcar #'string parts)) :isa.crusoe)))
+
+(defmacro def-crusoe-alu-ops (slot-bits prefix ops doc &body body)
+  "Emit one core:definsn per 9-bit ALU opcode in OPS."
+  `(progn
+     ,@(mapcar (lambda (op)
+                 (let ((name (crusoe-sym prefix "-" (format nil "~3,'0X" op))))
+                   `(definsn crusoe ,name ,(crusoe-alu-enc slot-bits op)
+                      (:doc ,(format nil "~A (#x~3,'0X)" doc op))
+                      (let* ((imm8 (logior (ash rb 2) w))
+                             (a (crusoe-snap-get cpu ra))
+                             (b (crusoe-snap-get cpu rb))
+                             (si (crusoe-simm8 imm8))
+                             (op-const ,op))
+                        (declare (type (unsigned-byte 8) imm8)
+                                 (type (unsigned-byte 16) op-const)
+                                 (type (unsigned-byte 32) a b si)
+                                 (ignorable imm8 a b si op-const))
+                        ,@body)
+                      nil)))
+               ops)))
+
+;;; NOPs and traps
+(definsn crusoe alu-nop-filler "0- --- 101001011 rd:6 ra:6 rb:6 w:2"
+  (:doc "ALU filler NOP (#x14B)")
+  nil)
+
+(definsn crusoe alu-nop2 "0- --- 101001000 000000 000000 000000 11"
+  (:doc "ALU nop.2 (#x148, rd=ra=rb=0, w=3)")
+  nil)
+
+(definsn crusoe alu-nop-020 "0- --- 000100000 rd:6 ra:6 rb:6 w:2"
+  (:doc "ALU nop (#x020)")
+  nil)
+
+(definsn crusoe alu-trap-eq "0- --- 000101000 rd:6 ra:6 rb:6 w:2"
+  (:doc "ALU trap_eq (#x028)")
+  (let ((a (crusoe-snap-get cpu ra))
+        (b (crusoe-snap-get cpu rb)))
+    (declare (type (unsigned-byte 32) a b))
+    (when (and (= w 3) (= a b))
+      (setf (crusoe-exc cpu) +exc-trap+
+            (crusoe-exc-arg cpu) a)))
+  nil)
+
+;;; Special registers and divstep
+(definsn crusoe alu-wrsri "0- --- 001101011 rd:6 ra:6 imm8:8"
+  (:doc "ALU wrsri bank 0 (#x06B)")
+  (crusoe-sr-write cpu 0 ra imm8)
+  nil)
+
+(definsn crusoe alu-rdsr "0- --- bank:2 1100000 rd:6 ra:6 rb:6 w:2"
+  (:doc "ALU rdsr banks 0..3 (#x060/#x0E0/#x160/#x1E0)")
+  (crusoe-atom-wb cpu rd (crusoe-sr-read cpu bank ra))
+  nil)
+
+(definsn crusoe alu-wrsr-divstep "0- btype:3 001101000 rd:6 ra:6 rb:6 w:2"
+  (:doc "ALU wrsr (rd=0) / divstep (rd!=0, btype=0) (#x068)")
+  (let ((a (crusoe-snap-get cpu ra))
+        (b (crusoe-snap-get cpu rb)))
+    (declare (type (unsigned-byte 32) a b))
+    (if (= rd 0)
+        (crusoe-sr-write cpu 0 ra b)
+        (when (= btype 0)
+          (multiple-value-bind (rem qb) (crusoe-divstep a b (crusoe-atom-qcarry cpu))
+            (declare (type (unsigned-byte 32) rem)
+                     (type (unsigned-byte 8) qb))
+            (crusoe-atom-wb cpu rd rem)
+            (crusoe-atom-pub cpu qb)))))
+  nil)
+
+;;; Addition / Subtraction
+(def-crusoe-alu-ops "0-" alu-add (#x008 #x009 #x00A #x100 #x101 #x102) "ALU add reg"
+  (crusoe-atom-wb cpu rd (wrap 32 (+ a b))))
+
+(def-crusoe-alu-ops "0-" alu-addi (#x00B #x103) "ALU addi"
+  (crusoe-atom-wb cpu rd (wrap 32 (+ a si))))
+
+(def-crusoe-alu-ops "0-" alu-addil (#x183) "ALU addil"
+  (crusoe-atom-wb cpu rd (wrap 32 (+ a (crusoe-atom-imm32 cpu)))))
+
+(def-crusoe-alu-ops "0-" alu-addc (#x104 #x105 #x106 #x107 #x10C) "ALU add.c / adc.c"
+  (let* ((bval (if (= op-const #x107) si b))
+         (cin (if (= op-const #x10C) (logand (crusoe-sr-read cpu 0 0) 1) 0))
+         (v (wrap 32 (+ a bval cin))))
+    (declare (type (unsigned-byte 32) bval cin v))
+    (crusoe-atom-wb cpu rd v)
+    (crusoe-atom-flags cpu +flag-sub+ v 0)))
+
+(def-crusoe-alu-ops "0-" alu-sbb (#x128 #x12C) "ALU sbb / sbb.c"
+  (let* ((bin (logand (crusoe-sr-read cpu 0 0) 1))
+         (v (wrap 32 (- a b bin))))
+    (declare (type (unsigned-byte 32) bin v))
+    (crusoe-atom-wb cpu rd v)
+    (when (= op-const #x12C)
+      (crusoe-atom-flags cpu +flag-sub+ a b))))
+
+(def-crusoe-alu-ops "0-" alu-sub (#x130 #x133) "ALU sub / subi (no flags)"
+  (crusoe-atom-wb cpu rd (wrap 32 (- a (if (= op-const #x133) si b)))))
+
+(def-crusoe-alu-ops "0-" alu-subc
+    (#x134 #x135 #x136 #x137 #x170 #x171 #x172 #x173 #x174 #x1B7 #x1F3)
+    "ALU sub.c / cmp"
+  (let* ((bval (cond ((or (= op-const #x137) (= op-const #x173)) si)
+                     ((or (= op-const #x1B7) (= op-const #x1F3)) (crusoe-atom-imm32 cpu))
+                     (t b)))
+         (v (wrap 32 (- a bval))))
+    (declare (type (unsigned-byte 32) bval v))
+    (crusoe-atom-wb cpu rd v)
+    (crusoe-atom-flags cpu +flag-sub+ a bval)))
+
+;;; Slot-specific #x1A3 / #x1B3 (ALU0 long-imm vs ALU1 conditional select)
+(def-crusoe-alu-ops "00" alu0-andil (#x1A3) "ALU0 andil"
+  (crusoe-atom-wb cpu rd (logand a (crusoe-atom-imm32 cpu))))
+
+(def-crusoe-alu-ops "00" alu0-subil (#x1B3) "ALU0 subil"
+  (crusoe-atom-wb cpu rd (wrap 32 (- a (crusoe-atom-imm32 cpu)))))
+
+(def-crusoe-alu-ops "01" alu1-sel-eq (#x1A3 #x1B3) "ALU1 sel.eq"
+  (let ((sel-a (crusoe-cond-p cpu +cond-eq+)))
+    (crusoe-atom-wb cpu rd (if sel-a a b))))
+
+;;; Bitwise logical ops
+(def-crusoe-alu-ops "0-" alu-and (#x120 #x121 #x122 #x123) "ALU and / andi"
+  (crusoe-atom-wb cpu rd (logand a (if (= op-const #x123) si b))))
+
+(def-crusoe-alu-ops "0-" alu-andc (#x124 #x125 #x127 #x163 #x1A7 #x1E3) "ALU and.c / andil.c"
+  (let* ((bval (cond ((or (= op-const #x127) (= op-const #x163)) si)
+                     ((or (= op-const #x1A7) (= op-const #x1E3)) (crusoe-atom-imm32 cpu))
+                     (t b)))
+         (v (logand a bval)))
+    (declare (type (unsigned-byte 32) bval v))
+    (crusoe-atom-wb cpu rd v)
+    (crusoe-atom-flags cpu +flag-and+ a bval)))
+
+(def-crusoe-alu-ops "0-" alu-andn (#x110) "ALU andn"
+  (crusoe-atom-wb cpu rd (logand a (wrap 32 (lognot b)))))
+
+(def-crusoe-alu-ops "0-" alu-xor (#x118 #x119 #x11A #x11B #x19B #x11C) "ALU xor / xori / xoril"
+  (let* ((bval (cond ((= op-const #x11B) si)
+                     ((= op-const #x19B) (crusoe-atom-imm32 cpu))
+                     (t b)))
+         (v (logxor a bval)))
+    (declare (type (unsigned-byte 32) bval v))
+    (crusoe-atom-wb cpu rd v)
+    (when (= op-const #x11C)
+      (crusoe-atom-flags cpu +flag-and+ v v))))
+
+(def-crusoe-alu-ops "0-" alu-or (#x138 #x139 #x13A #x13B #x1BB #x13C #x13F) "ALU or / ori / oril"
+  (let* ((bval (cond ((or (= op-const #x13B) (= op-const #x13F)) si)
+                     ((= op-const #x1BB) (crusoe-atom-imm32 cpu))
+                     (t b)))
+         (v (logior a bval)))
+    (declare (type (unsigned-byte 32) bval v))
+    (crusoe-atom-wb cpu rd v)
+    (when (or (= op-const #x13C) (= op-const #x13F))
+      (crusoe-atom-flags cpu +flag-and+ v v))))
+
+;;; Zero-extend, 16/32-bit inc/dec, ALU1 scaled index
+(def-crusoe-alu-ops "0-" alu-zxtb (#x0C8) "ALU zxtb"
+  (crusoe-atom-wb cpu rd (logand b #xFF)))
+
+(def-crusoe-alu-ops "0-" alu-incdec16c (#x0C6 #x0F6) "ALU inc16.c / dec16.c"
+  (let* ((delta (if (= op-const #x0C6) 1 -1))
+         (low (logand (+ a delta) #xFFFF))
+         (v (logior (logand a #xFFFF0000) low)))
+    (declare (type (signed-byte 32) delta) (type (unsigned-byte 32) low v))
+    (crusoe-atom-wb cpu rd v)
+    (crusoe-atom-flags cpu +flag-sub+ low 0)))
+
+(def-crusoe-alu-ops "0-" alu-incdec32c (#x0C7 #x0F7) "ALU inc32.c / dec32.c"
+  (let* ((delta (if (= op-const #x0C7) 1 -1))
+         (v (wrap 32 (+ a delta))))
+    (declare (type (signed-byte 32) delta) (type (unsigned-byte 32) v))
+    (crusoe-atom-wb cpu rd v)
+    (crusoe-atom-flags cpu +flag-sub+ v 0)))
+
+(def-crusoe-alu-ops "01" alu1-scidx (#x048 #x050 #x058 #x053) "ALU1 scaled_index"
+  (let ((sc (cond ((= op-const #x048) 1) ((= op-const #x058) 3) (t 2)))
+        (idx (if (= op-const #x053) si b)))
+    (declare (type (unsigned-byte 8) sc) (type (unsigned-byte 32) idx))
+    (crusoe-atom-wb cpu rd (wrap 32 (+ a (wrap 32 (ash idx sc)))))))
+
+;;; Shifts, rotates, shl1s, and conditional select
+(def-crusoe-alu-ops "0-" alu-sar (#x088 #x089 #x08A #x08B #x08C) "ALU sar / sari"
+  (let* ((cnt (logand (if (= (logand op-const 3) 3) imm8 b) 31))
+         (v (wrap 32 (ash (crusoe-sext32 a) (- cnt)))))
+    (declare (type (unsigned-byte 8) cnt) (type (unsigned-byte 32) v))
+    (crusoe-atom-wb cpu rd v)
+    (when (= op-const #x08C)
+      (crusoe-atom-flags cpu +flag-sub+ v 0))))
+
+(def-crusoe-alu-ops "0-" alu-shl (#x090 #x091 #x092 #x093 #x094 #x095 #x096 #x097) "ALU shl / shli"
+  (let* ((cnt (logand (if (= (logand op-const 3) 3) imm8 b) 31))
+         (v (wrap 32 (ash a cnt))))
+    (declare (type (unsigned-byte 8) cnt) (type (unsigned-byte 32) v))
+    (crusoe-atom-wb cpu rd v)
+    (when (= op-const #x097)
+      (let ((sh (if (= imm8 0) 1 (if (> imm8 32) 32 imm8))))
+        (declare (type (unsigned-byte 8) sh))
+        (crusoe-atom-pub cpu (logand (ash a (- (- 32 sh))) 1))))
+    (when (/= (logand op-const 4) 0)
+      (crusoe-atom-flags cpu +flag-sub+ v 0))))
+
+(def-crusoe-alu-ops "0-" alu-shr (#x098 #x099 #x09A #x09B #x09C #x09F) "ALU shr / shri"
+  (let* ((cnt (logand (if (= (logand op-const 3) 3) imm8 b) 31))
+         (v (ash a (- cnt))))
+    (declare (type (unsigned-byte 8) cnt) (type (unsigned-byte 32) v))
+    (crusoe-atom-wb cpu rd v)
+    (when (/= (logand op-const 4) 0)
+      (crusoe-atom-flags cpu +flag-sub+ v 0))))
+
+(def-crusoe-alu-ops "0-" alu-rol (#x0A0 #x0A1 #x0A3 #x0A4) "ALU rol"
+  (let* ((cnt (logand (if (= (logand op-const 3) 3) imm8 b) 31))
+         (v (if (= cnt 0) a (wrap 32 (logior (ash a cnt) (ash a (- (- 32 cnt))))))))
+    (declare (type (unsigned-byte 8) cnt) (type (unsigned-byte 32) v))
+    (crusoe-atom-wb cpu rd v)
+    (when (= op-const #x0A4)
+      (crusoe-atom-flags cpu +flag-sub+ v 0))))
+
+(def-crusoe-alu-ops "0-" alu-ror (#x0A9 #x0AA #x0AB #x0AC) "ALU ror"
+  (let* ((cnt (logand (if (= (logand op-const 3) 3) imm8 b) 31))
+         (v (if (= cnt 0) a (wrap 32 (logior (ash a (- cnt)) (ash a (- 32 cnt)))))))
+    (declare (type (unsigned-byte 8) cnt) (type (unsigned-byte 32) v))
+    (crusoe-atom-wb cpu rd v)
+    (when (= op-const #x0AC)
+      (crusoe-atom-flags cpu +flag-sub+ v 0))))
+
+(def-crusoe-alu-ops "0-" alu-shl1s (#x0D1 #x0D2 #x0D3 #x0D5 #x0D6 #x0D7) "ALU shl1s"
+  (let ((v (wrap 32 (logior (ash a 1) (logand (crusoe-atom-qbit cpu) 1)))))
+    (declare (type (unsigned-byte 32) v))
+    (crusoe-atom-wb cpu rd v)
+    (when (/= (logand op-const 4) 0)
+      (crusoe-atom-pub cpu (logand (ash a -31) 1))
+      (crusoe-atom-flags cpu +flag-sub+ v 0))))
+
+(def-crusoe-alu-ops "0-" alu-sel (#x1A0 #x1A8 #x1AB #x1B0) "ALU sel.c2"
+  (let ((sel-a (crusoe-cond-p cpu +cond-eq+))
+        (other (if (= op-const #x1AB) si b)))
+    (declare (type (unsigned-byte 32) other))
+    (crusoe-atom-wb cpu rd (if sel-a a other))))

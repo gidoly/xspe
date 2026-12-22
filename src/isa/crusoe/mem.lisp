@@ -1,4 +1,4 @@
-;;;; mem.lisp - load/store unit (LSU) and gated store buffer for Transmeta Crusoe VLIW.
+;;;; mem.lisp - load/store unit (LSU) core:definsn semantics and gated store buffer for Crusoe VLIW.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isa.crusoe)
@@ -56,58 +56,59 @@
                   (t (crusoe-mem-w32 cpu addr val))))))
   nil)
 
-(defun crusoe-exec-lsu (cpu word r-snap w-idx w-reg w-val)
-  "Execute one LSU atom; append any register write into W-REG/W-VAL[W-IDX] -> 0 or 1."
-  (declare (type crusoe-cpu cpu)
-           (type (unsigned-byte 32) word)
-           (type (simple-array (unsigned-byte 32) (64)) r-snap w-val)
-           (type (simple-array (unsigned-byte 8) (64)) w-reg)
-           (type (unsigned-byte 8) w-idx))
-  (let ((op (logand (ash word -20) #x1FF))
-        (rd (logand (ash word -14) #x3F))
-        (ra (logand (ash word -8) #x3F))
-        (rb (logand (ash word -2) #x3F))
-        (w (logand word 3)))
-    (declare (type (unsigned-byte 16) op)
-             (type (unsigned-byte 8) rd ra rb w))
-    (when (or (= op #x03B)
-              (and (= op #x02C) (= rd 0) (= ra 0) (= rb 0) (= w 3)))
-      (return-from crusoe-exec-lsu 0))
-    (let ((base (if (>= rb 63) 0 (aref r-snap rb)))
-          (val-ra (if (>= ra 63) 0 (aref r-snap ra))))
-      (declare (type (unsigned-byte 32) base val-ra))
-      (if (= (logand op 3) 3)
-          (let* ((imm8 (logand word #xFF))
-                 (soff (if (>= imm8 #x80) (- imm8 #x100) imm8))
-                 (eff (wrap 32 (+ base soff))))
-            (declare (type (unsigned-byte 8) imm8)
-                     (type (signed-byte 32) soff)
-                     (type (unsigned-byte 32) eff))
-            (cond ((or (= op #x043) (= op #x053) (= op #x08B))
-                   (setf (aref w-reg w-idx) rd
-                         (aref w-val w-idx) (crusoe-lsu-read cpu (logand ra 7) eff 3))
-                   1)
-                  ((or (= op #x047) (= op #x08F))
-                   (crusoe-lsu-store cpu rd eff val-ra 3)
-                   0)
-                  (t
-                   (setf (crusoe-exc cpu) +exc-unimplemented+
-                         (crusoe-exc-arg cpu) word)
-                   0)))
-          (cond ((or (= op #x050) (= op #x040) (= op #x058))
-                 (let ((v (crusoe-lsu-read cpu (logand ra 7) base w)))
-                   (declare (type (unsigned-byte 32) v))
-                   (setf (aref w-reg w-idx) rd
-                         (aref w-val w-idx) (if (= op #x058) (wrap 32 (ash v 16)) v))
-                   1))
-                ((or (= op #x044) (= op #x054))
-                 (crusoe-lsu-store cpu rd base val-ra w)
-                 0)
-                ((or (= op #x010) (= op #x008) (= op #x018))
-                 (setf (aref w-reg w-idx) rd
-                         (aref w-val w-idx) base)
-                 1)
-                (t
-                 (setf (crusoe-exc cpu) +exc-unimplemented+
-                       (crusoe-exc-arg cpu) word)
-                 0))))))
+;;; ---- Declarative core:definsn LSU Table (34-bit: slot [33:32] = 10, atom [31:0]) ----------------
+
+(defmacro def-crusoe-lsu-ops (prefix ops doc &body body)
+  `(progn
+     ,@(mapcar (lambda (op)
+                 (let ((name (crusoe-sym prefix "-" (format nil "~3,'0X" op))))
+                   `(definsn crusoe ,name ,(format nil "10 --- ~9,'0B rd:6 ra:6 rb:6 w:2" op)
+                      (:doc ,(format nil "~A (#x~3,'0X)" doc op))
+                      (let* ((imm8 (logior (ash rb 2) w))
+                             (base (crusoe-snap-get cpu rb))
+                             (val-ra (crusoe-snap-get cpu ra))
+                             (op-const ,op))
+                        (declare (type (unsigned-byte 8) imm8)
+                                 (type (unsigned-byte 16) op-const)
+                                 (type (unsigned-byte 32) base val-ra)
+                                 (ignorable imm8 base val-ra op-const))
+                        ,@body)
+                      nil)))
+               ops)))
+
+(definsn crusoe lsu-nop-filler "10 --- 000111011 rd:6 ra:6 rb:6 w:2"
+  (:doc "LSU filler NOP (#x03B)")
+  nil)
+
+(definsn crusoe lsu-nop-02c "10 --- 000101100 000000 000000 000000 11"
+  (:doc "LSU nop (#x02C, rd=ra=rb=0, w=3)")
+  nil)
+
+(def-crusoe-lsu-ops lsu-ldi (#x043 #x053 #x08B) "LSU immediate-offset load"
+  (let* ((soff (if (>= imm8 #x80) (- imm8 #x100) imm8))
+         (eff (wrap 32 (+ base soff))))
+    (declare (type (signed-byte 32) soff) (type (unsigned-byte 32) eff))
+    (setf (crusoe-atom-wrote cpu) 1
+          (crusoe-atom-wreg cpu) rd
+          (crusoe-atom-wval cpu) (crusoe-lsu-read cpu (logand ra 7) eff 3))))
+
+(def-crusoe-lsu-ops lsu-sti (#x047 #x08F) "LSU immediate-offset store"
+  (let* ((soff (if (>= imm8 #x80) (- imm8 #x100) imm8))
+         (eff (wrap 32 (+ base soff))))
+    (declare (type (signed-byte 32) soff) (type (unsigned-byte 32) eff))
+    (crusoe-lsu-store cpu rd eff val-ra 3)))
+
+(def-crusoe-lsu-ops lsu-ld (#x040 #x050 #x058) "LSU register load / ld_hi"
+  (let ((v (crusoe-lsu-read cpu (logand ra 7) base w)))
+    (declare (type (unsigned-byte 32) v))
+    (setf (crusoe-atom-wrote cpu) 1
+          (crusoe-atom-wreg cpu) rd
+          (crusoe-atom-wval cpu) (if (= op-const #x058) (wrap 32 (ash v 16)) v))))
+
+(def-crusoe-lsu-ops lsu-st (#x044 #x054) "LSU register store"
+  (crusoe-lsu-store cpu rd base val-ra w))
+
+(def-crusoe-lsu-ops lsu-xlate (#x008 #x010 #x018) "LSU xlate / probe"
+  (setf (crusoe-atom-wrote cpu) 1
+        (crusoe-atom-wreg cpu) rd
+        (crusoe-atom-wval cpu) base))
