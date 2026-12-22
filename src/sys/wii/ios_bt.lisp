@@ -1327,7 +1327,9 @@
 (defun ios-bt-ioctlv (req-pa ioctl in-cnt out-cnt vec-pa)
   "handle USBV0 IOS_Ioctlv on /dev/usb/oh1/57e/305 (0=CTRLMSG, 1=BLKMSG, 2=INTRMSG)"
   (declare (type u32 req-pa ioctl in-cnt out-cnt vec-pa))
-  (if (or (= vec-pa 0) (> in-cnt 32) (> out-cnt 32))
+  (if (or (> in-cnt 32)
+          (> out-cnt 32)
+          (not (ipc-range-ok vec-pa (* (+ in-cnt out-cnt) 8))))
       +ipc-einval+
       (cond
         ((= ioctl 0)                    ; USBV0_IOCTL_CTRLMSG -> HCI command
@@ -1339,7 +1341,7 @@
                (let ((cmd-pa (ipc-vec-ptr vec-pa idx))
                      (cmd-len (ipc-vec-len vec-pa idx)))
                  (declare (type u32 cmd-pa cmd-len))
-                 (if (or (= cmd-pa 0) (< cmd-len 3))
+                 (if (or (< cmd-len 3) (not (ipc-range-ok cmd-pa cmd-len)))
                      +ipc-einval+
                      (progn
                        (bt-handle-hci-cmd cmd-pa cmd-len)
@@ -1352,7 +1354,9 @@
                    (data-pa (ipc-vec-ptr vec-pa 2))
                    (data-len (ipc-vec-len vec-pa 2)))
                (declare (type u32 ep-pa ep-len data-pa data-len))
-               (if (or (= ep-pa 0) (= ep-len 0) (= data-pa 0))
+               (if (or (= ep-len 0)
+                       (not (ipc-range-ok ep-pa 1))
+                       (not (ipc-range-ok data-pa data-len)))
                    +ipc-einval+
                    (let ((ep (gc-read8 ep-pa)))
                      (declare (type u8 ep))
@@ -1381,7 +1385,7 @@
              (let ((out-pa (ipc-vec-ptr vec-pa 2))
                    (out-len (ipc-vec-len vec-pa 2)))
                (declare (type u32 out-pa out-len))
-               (if (or (= out-pa 0) (= out-len 0))
+               (if (or (= out-len 0) (not (ipc-range-ok out-pa out-len)))
                    +ipc-einval+
                    (if (> *bt-evt-count* 0)
                        (bt-evt-pop-to-guest out-pa out-len)
