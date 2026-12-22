@@ -319,10 +319,13 @@
     (declare (type u32 off) (type u8 core))
     (cond
       ((< off #x100)
-       (case off
-         (#x00 *scu-ctrl*)
-         (#x04 #x00000001)
-         (#x08 *scu-pwr*)
+       (cond
+         ((= off #x00) *scu-ctrl*)
+         ((= off #x04) #x00000001)
+         ((and (>= off #x08) (< off #x0C))
+          (let ((shift (* (logand off 3) 8)))
+            (declare (type u32 shift))
+            (logand (ash *scu-pwr* (- shift)) (mpcore-width-mask width))))
          (t 0)))
       ((< off #x200) (gic-cpu-read *gic* core 0 (- off #x100)))
       ((and (>= off #x600) (< off #x610))
@@ -355,10 +358,18 @@
     (declare (type u32 off) (type u8 core))
     (cond
       ((< off #x100)
-       (case off
-         (#x00 (setq *scu-ctrl* (logand val #x1F)))
-         (#x08 (setq *scu-pwr* val))
-         (#x0C nil)))
+       (cond
+         ((= off #x00) (setq *scu-ctrl* (logand val #x1F)))
+         ((and (>= off #x08) (< off #x0C))
+          ;; SCU_CPU_POWER_STATUS: 1 byte per CPU core, bits [1:0] = power mode.
+          (let* ((shift (* (logand off 3) 8))
+                 (lmask (mpcore-width-mask width))
+                 (smask (wrap 32 (ash lmask shift)))
+                 (pmask (logand #x03030303 smask))
+                 (nv (logand (wrap 32 (ash (logand val lmask) shift)) pmask)))
+            (declare (type u32 shift lmask smask pmask nv))
+            (setq *scu-pwr* (logior (logandc2 *scu-pwr* smask) nv))))
+         ((= off #x0C) nil)))
       ((and (>= off #x100) (< off #x200))
        (gic-cpu-write *gic* core 0 (- off #x100) val #xFFFFFFFF)
        (gic-sync-arm11))

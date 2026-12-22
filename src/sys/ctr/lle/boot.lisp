@@ -79,7 +79,9 @@
   "Validate FIRM header at EA of SIZE bytes; -> 1 on valid header, else 0."
   (declare (type u32 ea size))
   (if (or (< size #x200) (/= (mem-read 32 ea :le) #x4D524946))
-      0
+      (progn
+        (setq *firm-arm11-entry* 0 *firm-arm9-entry* 0 *firm-ok* 0)
+        0)
       (progn
         (setq *firm-arm11-entry* (mem-read 32 (+ ea #x08) :le)
               *firm-arm9-entry*  (mem-read 32 (+ ea #x0C) :le)
@@ -100,7 +102,7 @@
                  (cm (mem-read 32 (+ hdr #x0C) :le))
                  (arm9-p (if (= cm 1) 1 0)))
             (declare (type u32 hdr off addr sz cm) (type u8 arm9-p))
-            (when (and (> sz 0) (<= (+ off sz) size))
+            (when (and (> sz 0) (<= off size) (<= sz (- size off)))
               (dotimes (j sz)
                 (lle-write8 arm9-p (wrap 32 (+ addr j)) (mem-read 8 (+ ea off j)))))))
         (setf (arm-pc *arm11-0*) *firm-arm11-entry*

@@ -164,11 +164,11 @@
        (setf val (logand *cfg11-spi-cnt* #x07)))
       ((and (= arm9-p 0) (= addr #x10140200))
        (setf val *cfg11-cdma-periph*))
-      ;; BRK overlay: #x10140420 / #x10140424
+      ;; BRK overlay (New3DS-only; Old3DS reads 0, UNVERIFIED open-bus): #x10140420 / #x10140424
       ((and (= arm9-p 0) (= addr #x10140420))
-       (setf val *cfg11-br-ovl-cnt*))
+       (setf val (if (logbitp 2 *cfg11-socinfo*) *cfg11-br-ovl-cnt* 0)))
       ((and (= arm9-p 0) (= addr #x10140424))
-       (setf val *cfg11-br-ovl-val*))
+       (setf val (if (logbitp 2 *cfg11-socinfo*) *cfg11-br-ovl-val* 0)))
       ;; SOCINFO mirror: #x10140FFC
       ((and (= arm9-p 0) (= addr #x10140FFC))
        (setf val (logand *cfg11-socinfo* #xFF)))
@@ -194,12 +194,12 @@
        (setf val (logand *pdn-camera-cnt* #xFF)))
       ((= addr #x10141230)
        (setf val (logand *pdn-dsp-cnt* #xFF)))
-      ;; MP CLKCNT: #x10141300
+      ;; MP CLKCNT / PDN_LGR_CLK_CNT (New3DS-only): #x10141300
       ((and (= arm9-p 0) (= addr #x10141300))
-       (setf val *cfg11-mp-clkcnt*))
-      ;; MP CNT: #x10141304
+       (setf val (if (logbitp 2 *cfg11-socinfo*) *cfg11-mp-clkcnt* 0)))
+      ;; MP CNT / PDN_LGR_CNT (New3DS-only): #x10141304
       ((and (= arm9-p 0) (= addr #x10141304))
-       (setf val *cfg11-mp-cnt*))
+       (setf val (if (logbitp 2 *cfg11-socinfo*) *cfg11-mp-cnt* 0)))
       ;; MP BOOTCNT (PDN_LGR_CPU_CNT<0-3>): #x10141310 .. #x10141313
       ((and (= arm9-p 0) (>= addr #x10141310) (< addr #x10141314))
        (if (logbitp 2 *cfg11-socinfo*)
@@ -267,11 +267,13 @@
      (setf *cfg11-spi-cnt* (logand val #x07)))
     ((and (= arm9-p 0) (= addr #x10140200))
      (setf *cfg11-cdma-periph* val))
-    ;; BRK overlay
+    ;; BRK overlay (New3DS-only)
     ((and (= arm9-p 0) (= addr #x10140420))
-     (setf *cfg11-br-ovl-cnt* (logand val #xFF)))
+     (when (logbitp 2 *cfg11-socinfo*)
+       (setf *cfg11-br-ovl-cnt* (logand val #xFF))))
     ((and (= arm9-p 0) (= addr #x10140424))
-     (setf *cfg11-br-ovl-val* val))
+     (when (logbitp 2 *cfg11-socinfo*)
+       (setf *cfg11-br-ovl-val* val)))
     ;; SOCINFO mirror
     ((and (= arm9-p 0) (= addr #x10140FFC))
      (setf *cfg11-socinfo* (logand val #xFF)))
@@ -297,12 +299,14 @@
      (setf *pdn-camera-cnt* (logand val #xFF)))
     ((= addr #x10141230)
      (setf *pdn-dsp-cnt* (logand val #xFF)))
-    ;; MP CLKCNT
+    ;; MP CLKCNT / PDN_LGR_CLK_CNT (New3DS-only)
     ((and (= arm9-p 0) (= addr #x10141300))
-     (setf *cfg11-mp-clkcnt* val))
-    ;; MP CNT
+     (when (logbitp 2 *cfg11-socinfo*)
+       (setf *cfg11-mp-clkcnt* val)))
+    ;; MP CNT / PDN_LGR_CNT (New3DS-only)
     ((and (= arm9-p 0) (= addr #x10141304))
-     (setf *cfg11-mp-cnt* val))
+     (when (logbitp 2 *cfg11-socinfo*)
+       (setf *cfg11-mp-cnt* val)))
     ;; MP BOOTCNT (PDN_LGR_CPU_CNT<0-3>): #x10141310 .. #x10141313
     ((and (= arm9-p 0) (>= addr #x10141310) (< addr #x10141314))
      (when (logbitp 2 *cfg11-socinfo*)

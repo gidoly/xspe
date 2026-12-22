@@ -92,15 +92,18 @@
          (itcm-sz (arm-tcm-size itcm)))
     (declare (type u32 ctrl9 dtcm dtcm-base dtcm-sz itcm itcm-sz))
     (cond
-      ;; ARM9 regions (DTCM checked before ITCM so relocated DTCM wins inside ITCM range)
+      ;; ARM9 regions (DTCM checked before ITCM so relocated DTCM wins inside ITCM range).
+      ;; ARM946E-S CP15 c1 load-mode bits: bit 17 (DTCM) and bit 19 (ITCM) bypass TCM on reads.
       ((and (= arm9-p 1)
             (logbitp 16 ctrl9)
+            (or (= write-p 1) (not (logbitp 17 ctrl9)))
             (>= (logand (ash dtcm -1) #x1F) 3)
             (>= addr dtcm-base)
             (< (- addr dtcm-base) dtcm-sz))
        (+ +arm9-dtcm+ (logand (- addr dtcm-base) #x3FFF)))
       ((and (= arm9-p 1)
             (logbitp 18 ctrl9)
+            (or (= write-p 1) (not (logbitp 19 ctrl9)))
             (>= (logand (ash itcm -1) #x1F) 3)
             (< addr itcm-sz))
        (+ +arm9-itcm+ (logand addr #x7FFF)))
