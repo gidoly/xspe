@@ -1,0 +1,19 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker
+ok APB-DMA CHAN_WT_REG0..3 reset defaults
+ok APB-DMA AHB_DATA_SWAP to-dev byte-swaps 32-bit word
+ok APB-DMA APB_DATA_SWAP from-dev byte-swaps back
+ok APB-DMA both AHB_DATA_SWAP and APB_DATA_SWAP cancel
+ok APB-DMA CSR.HOLD pins AHB_PTR across 8-byte block
+ok APB-DMA INTR_ENB=0 routes ch3 EOC to IRQ_STA_COP only
+ok APB-DMA IRQ_MASK_CLR gates ch4 before unmask
+ok APB-DMA ch4 GIC SPI 108 (INTID 140) fired and cleared via W1C
+ok APE AMISC CPU acquired arbitrated semaphores 0 and 2
+ok APE AMISC ADSP blocked with pending requests 0 and 2
+ok APE AMISC handoff transfers bit 0 atomically to ADSP
+ok APE ADMA ch1 enable and INT_SET mirror to GLOBAL_INT_STATUS
+ok APE ADMA ch1 SOFT_RESET clears CMD, INT_STATUS, and global bit
+ok APE ADMA GLOBAL_SOFT_RESET clears global and channel INT_STATUS
+ok unmapped MMIO count
+nx_ccplex_apbdma_adv_ape_sema: all passed
