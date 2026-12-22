@@ -1,0 +1,7 @@
+si-csr: pre D8050402 b1 D8050302 b3 50050302
+si-csr-tstart: after 00020103
+si-sr: pre 08040201 b0 08040200 b3 00040200
+ai-cr: pre 0000004E b1 0000004E cnt 1234 b0 00000046
+ai-screset: cr 00000006 cnt 567
+err: unmapped 0 unknown 0
+[exit 0]

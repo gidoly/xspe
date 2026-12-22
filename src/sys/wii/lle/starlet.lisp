@@ -280,8 +280,8 @@ UNVERIFIED against live Hollywood hardware."
 
 (defun starlet-mmio-write-subword (aligned mask shifted)
   "Write a subword (byte/halfword) to Hollywood MMIO without RMW-clobbering W1C/W1S/latch bits.
-Pure W1C/W1S IRQ, GPIO, USB, and SDHC flag/enable regs (#x030/#x038/#x0D0/#x0F0/#x40014/
-#x5000C/#x50010/#x50014/#x6000C/#x60010/#x60014/#x70030/#x80030) pass SHIFTED directly.
+Pure W1C/W1S IRQ, GPIO, USB, SI, and SDHC flag/enable regs (#x030/#x038/#x0D0/#x0F0/#x6438/
+#x40014/#x5000C/#x50010/#x50014/#x6000C/#x60010/#x60014/#x70030/#x80030) pass SHIFTED directly.
 IPC control regs (#x004/#x00C) preserve R/W enable bits (#x30) outside MASK while
 masking out W1C/W1S doorbell bits (#x0F) so sibling writes do not clear X1/X2 or re-fire Y1/Y2.
 HW_OTP_CMD (#x1EC) and NAND/AES/SHA control regs (#x10000/#x20000/#x30000) mask out bit 31
@@ -294,15 +294,19 @@ without re-executing COMMAND (bits 31:16); SDHC0/1 CLOCK_CTRL/TIMEOUT_CTRL/SW_RE
 DI DISR (#x6000) preserves R/W mask bits (#x2A) while masking out W1C/BRK bits (#x55);
 DI DICVR (#x6004) preserves CVRINTMASK (#x02) while masking out RO/W1C bits;
 DI DICR (#x601C) preserves DMA/RW (#x06) while masking out TSTART (bit 0).
+SI SICOMCSR (#x6434) preserves R/W channel/length/mask bits (#x487F7F06) while masking out
+TSTART (bit 0), RDSTINT/COMERR (bits 29:28), and TCINT (bit 31).
 EXI CSR (#x6800/#x6814/#x6828) preserves per-channel R/W mask/config bits (#x27F5/#x07F5/#x03F5)
 while masking out W1C status bits (#x080A) and RO EXT (bit 12);
 EXI CR (#x680C/#x6820/#x6834) preserves DMA/RW/TLEN (#x3E) while masking out TSTART (bit 0).
+AI AICR (#x6C00) preserves R/W config/mask bits (#x57) while masking out AIINT (bit 3) and
+SCRESET (bit 5).
 UNVERIFIED against live Hollywood subword bus behavior."
   (declare (type u32 aligned mask shifted))
   (let ((off (logand aligned #xFFFFF)))
     (declare (type u32 off))
     (cond
-      ((or (= off #x030) (= off #x038) (= off #x0D0) (= off #x0F0)
+      ((or (= off #x030) (= off #x038) (= off #x0D0) (= off #x0F0) (= off #x6438)
            (= off #x40014)
            (= off #x5000C) (= off #x50010) (= off #x50014)
            (= off #x6000C) (= off #x60010) (= off #x60014)
@@ -350,6 +354,12 @@ UNVERIFIED against live Hollywood subword bus behavior."
          (starlet-mmio-write32 aligned
                                (logior (logand (logandc2 cur mask) #x06)
                                        shifted))))
+      ((= off #x6434)
+       (let ((cur (starlet-mmio-read32 aligned)))
+         (declare (type u32 cur))
+         (starlet-mmio-write32 aligned
+                               (logior (logand (logandc2 cur mask) #x487F7F06)
+                                       shifted))))
       ((= off #x6800)
        (let ((cur (starlet-mmio-read32 aligned)))
          (declare (type u32 cur))
@@ -373,6 +383,12 @@ UNVERIFIED against live Hollywood subword bus behavior."
          (declare (type u32 cur))
          (starlet-mmio-write32 aligned
                                (logior (logand (logandc2 cur mask) #x3E)
+                                       shifted))))
+      ((= off #x6C00)
+       (let ((cur (starlet-mmio-read32 aligned)))
+         (declare (type u32 cur))
+         (starlet-mmio-write32 aligned
+                               (logior (logand (logandc2 cur mask) #x57)
                                        shifted))))
       ((or (= off #x7000C) (= off #x8000C))
        (let ((base (if (= off #x7000C) 0 16)))
