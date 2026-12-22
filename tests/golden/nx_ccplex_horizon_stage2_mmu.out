@@ -1,0 +1,12 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL2=8, EL1=4, EL0=0)
+ok Stage-2 remap (VA->IPA->Host PA receives write, IPA stays 0)
+ok Stage-2 RO Data Abort routed to EL2 (cnt=1, EC=#x24, WnR=1)
+ok Stage-2 fault FAR_EL2 and HPFAR_EL2 match faulting IPA
+ok Stage-2 patched write completes to host PA (IPA stays 0)
+ok zero unexpected EL1 faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_stage2_mmu: all passed
+[exit 0]
