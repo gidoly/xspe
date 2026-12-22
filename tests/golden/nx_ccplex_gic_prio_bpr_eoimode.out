@@ -1,0 +1,14 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010100
+nx ccplex: core 1 starts at EL3 at 007C010100
+ok idle GICC_RPR is 0xFF and NS GICC_BPR switches 3 -> 5
+ok GICC_HPPIR reports highest pending SPI before ack (36, then 37)
+ok same-group SPI 37 does not preempt SPI 36 under BPR=5
+ok higher-group SPI 38 preempts SPI 36 and restores RPR on EOIR
+ok EOImodeNS splits priority drop (EOIR) from deactivation (DIR)
+ok deferred SPI 37 runs after SPI 36 DIR with ack order 36, 38, 37
+ok Core 1 receives SGI 3 from Core 0 with source=0, RPR=0x80, ISACTIVER0 bit 3
+ok no unmapped SoC accesses
+nx_ccplex_gic_prio_bpr_eoimode: all passed
+[exit 0]

@@ -363,6 +363,19 @@
 
 ;;; ---- the CPU interfaces ----------------------------------------------------------------------------
 
+(defun gic-hppir-id (g c ns)
+  "what HPPIR (NS 0 secure, 1 non-secure, as AHPPIR too) gives CPU C: highest pending regardless of PMR/running"
+  (declare (type gic g) (type u32 c ns))
+  (let ((id (gic-highest g c)))
+    (if (>= id 1020)
+        1023
+        (let ((grp (aref (gic-grp g) (gic-slot c id))) (ctl (aref (gic-cctlr g) c)))
+          (cond ((not (logbitp grp ctl)) 1023)
+                ((= ns 1) (if (= grp 1) id 1023))
+                ((= grp 0) id)
+                ((logbitp 2 ctl) id)
+                (t 1022))))))
+
 (defun gic-ack-id (g c ns)
   "what IAR (NS 0 secure, 1 non-secure, as AIAR too) would give CPU C: the id, 1022 or 1023"
   (declare (type gic g) (type u32 c ns))
@@ -434,10 +447,10 @@
                         (cond ((= r +gic-idle+) #xFF)
                               ((= ns 1) (if (< r #x80) 0 (logand (ash r 1) #xFF)))
                               (t r))))
-          ((= w #x18) (gic-ack-id g c ns))
+          ((= w #x18) (gic-hppir-id g c ns))
           ((= w #x1C) (if (= ns 1) 0 (aref (gic-abpr g) c)))
           ((= w #x20) (if (= ns 1) 1023 (gic-acknowledge g c 1)))
-          ((= w #x28) (if (= ns 1) 1023 (gic-ack-id g c 1)))
+          ((= w #x28) (if (= ns 1) 1023 (gic-hppir-id g c 1)))
           ((= w #xFC) #x0202143B)
           (t 0))))
 
