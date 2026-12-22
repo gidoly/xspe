@@ -1,0 +1,7 @@
+dom: dfsr 0000001B far 22000000 spsr 000000D3 lr FFFF0240 val D0AA0228
+perm: ro 524F0228 dfsr 0000000F far 23000000 spsr 000000D0 lr FFFF025C pa 524F0228 mmu-faults 2
+dsp: qadd 7FFFFFFF qsub 80000000 smulbb FFFFFFDD smlabb 00000041 clz 0000000B q 08000000
+ipc: ack A5A50228 irq A5A50228 done 1 verify 600D0228
+mmu-irqs: sctlr 00002079 sctlr-m 1 sctlr-v 1 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
