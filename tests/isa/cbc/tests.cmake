@@ -18,3 +18,12 @@ add_test(NAME cbc_direct
         "-DEVAL_INPUT=${XSPE_CORE};${XSPE_CBC}"
         -DRUNNER=${cbc_isa_t}/direct_run.lisp
         -P ${cbc_isa_t}/direct_test.cmake)
+add_test(NAME cbc_direct_s2
+    COMMAND ${CMAKE_COMMAND}
+        -DCTIL=$<TARGET_FILE:ctil>
+        -DOUT_CBC=${CMAKE_CURRENT_BINARY_DIR}/cbc_direct_s2_test.cbc
+        "-DCORE_MIN=${PROJECT_SOURCE_DIR}/src/core/package.lisp;${PROJECT_SOURCE_DIR}/src/core/types.lisp;${PROJECT_SOURCE_DIR}/src/core/host.lisp"
+        -DPROG=${cbc_isa_t}/direct_s2_prog.lisp
+        "-DEVAL_INPUT=${XSPE_CORE};${XSPE_CBC}"
+        -DRUNNER=${cbc_isa_t}/direct_s2_run.lisp
+        -P ${cbc_isa_t}/direct_s2_test.cmake)
