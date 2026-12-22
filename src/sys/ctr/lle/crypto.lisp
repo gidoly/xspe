@@ -89,6 +89,15 @@
           (aref h 4) (wrap 32 (+ (aref h 4) e))))
   nil)
 
+(defun sha-clear-buf (eng)
+  "Zero the 64-byte SHA staging buffer for engine ENG."
+  (declare (type u8 eng))
+  (let ((buf (+ +crypto-buf+ (* eng 128))))
+    (declare (type u32 buf))
+    (dotimes (i 64)
+      (mem-write 8 (+ buf i) 0)))
+  nil)
+
 (defun sha-init-eng (eng mode)
   "Initialize SHA engine ENG for MODE (0=SHA-256, 1=SHA-224, 2/3=SHA-1)."
   (declare (type u8 eng mode))
@@ -97,6 +106,7 @@
       ((= mode 1) (sha224-init h))
       ((>= mode 2) (sha1-init-h h))
       (t (sha256-init h))))
+  (sha-clear-buf eng)
   (setf (aref *sha-blkcnt* eng) 0
         (aref *sha-len* eng) 0
         (aref *sha-pos* eng) 0)
@@ -131,6 +141,7 @@
     (if (>= mode 2)
         (sha1-block-eng h buf)
         (sha256-block h buf))
+    (sha-clear-buf eng)
     (setf (aref *sha-pos* eng) 0
           (aref *sha-blkcnt* eng) (wrap 32 (+ (aref *sha-blkcnt* eng) 1))))
   nil)
@@ -187,6 +198,7 @@
                 (if (>= mode 2)
                     (sha1-block-eng (sha-eng-h eng) buf)
                     (sha256-block (sha-eng-h eng) buf))
+                (sha-clear-buf eng)
                 (setf (aref *sha-blkcnt* eng) (wrap 32 (+ (aref *sha-blkcnt* eng) 1)))
                 (setq pos 0))))
           (setf (aref *sha-pos* eng) pos))
@@ -1202,6 +1214,7 @@
   (sha256-init *sha0-h*)
   (sha256-init *sha1-h*)
   (dotimes (i 2)
+    (sha-clear-buf i)
     (setf (aref *sha-cnt* i) 0
           (aref *sha-blkcnt* i) 0
           (aref *sha-len* i) 0
