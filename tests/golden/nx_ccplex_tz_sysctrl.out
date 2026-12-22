@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker
+ok SE_TZRAM_SECURITY reset value
+ok NS reads of TZRAM and locked MC carveouts are RAZ
+ok NS denied counters (TZRAM=2, TZDRAM/carveouts=6)
+ok NS writes to locked MC security/carveout regs ignored
+ok ordinary NS DRAM remains read/write
+ok APB_MISC GP_HIDREV and PP_STRAPPING_OPT_A are read-only
+ok MSELECT_CONFIG_0 rw and ERROR_STATUS_0 W1C
+ok BPCACHE MAINT_REQ sets and INT_CLEAR clears INT_RAW_EVENT
+ok IPATCH_SELECT masks to 12 bits and IPATCH_REGS[0] rw
+ok SMC #0 trapped to EL3 with EC 0x17
+ok Secure EL3 sees intact TZRAM and MC carveout sentinels
+ok unmapped MMIO count
+nx_ccplex_tz_sysctrl: all passed
