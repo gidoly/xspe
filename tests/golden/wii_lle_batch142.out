@@ -1,0 +1,8 @@
+otp: ng=04030201 common=C0FFE142 nand=12345678
+gpio: dir=00000120 out=00000120 in=00000520 owner=00000030 irq=00000400 ack=00000000
+ppc-irq: vi=1 pe-tok=1 pe-fin=1 tok-val=5678 ipc=1 total=4 seen=00004700
+mem2-buf: ng=01020304 common=42E1FFC0 nand=78563412 in=20050000 owner=30000000 irq=00040000 match=1
+ipc: armmsg=10050000 ppc-ack=B142AC00 rst-before=1 rst-after=0 arm-done=CAFEBABE ppc-done=B142D00E
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch142: done
+[exit 0]
