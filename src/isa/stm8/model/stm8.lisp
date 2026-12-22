@@ -14,6 +14,7 @@
 
 (defisa stm8
   :width 8
+  :word 16
   :endian :big
   :state stm8-cpu
   :doc "STMicroelectronics STM8 8-bit MCU ISA (prefixes 72h/90h/91h/92h)")

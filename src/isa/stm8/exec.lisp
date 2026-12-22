@@ -1,7 +1,9 @@
-;;;; exec.lisp - STM8 5-page prefix decoder, effective-address evaluator, step, run, start, and reset.
+;;;; exec.lisp - STM8 5-page definsn definitions, decoder, executor, effective-address evaluator, step, run, start, and reset.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isa.stm8)
+
+;;; ---- Effective Address & Shared Execution Helpers ----------------------------------------------
 
 (defun stm8-ea (cpu page hi)
   "Compute 24-bit effective address for PREFIX PAGE and high nibble HI (#x1, #xB..#xF)."
@@ -60,363 +62,513 @@
   (setf (stm8-cpu-pc cpu) (logand (logior (logand (stm8-cpu-pc cpu) #xFF0000) ea) #xFFFFFF))
   0)
 
-(defun stm8-exec-matrix (cpu page op)
-  "Execute hi in (#x1, #xA..#xF) ALU/LD/LDW/CPW/JP/CALL/LDF instruction."
-  (declare (type stm8-cpu cpu) (type u8 page op))
-  (let ((hi (ash op -4))
-        (lo (logand op #x0F)))
-    (declare (type u8 hi lo))
-    ;; Special 0x72 page addw/subw X/Y cases
-    (when (= page #x72)
-      (cond
-        ((= op #xA2) (setf (stm8-cpu-y cpu) (stm8-subw cpu (stm8-cpu-y cpu) (stm8-fetch16 cpu))) (return-from stm8-exec-matrix 0))
-        ((= op #xA9) (setf (stm8-cpu-y cpu) (stm8-addw cpu (stm8-cpu-y cpu) (stm8-fetch16 cpu))) (return-from stm8-exec-matrix 0))
-        ((= op #xB0) (setf (stm8-cpu-x cpu) (stm8-subw cpu (stm8-cpu-x cpu) (stm8-rd16 (stm8-fetch16 cpu)))) (return-from stm8-exec-matrix 0))
-        ((= op #xB2) (setf (stm8-cpu-y cpu) (stm8-subw cpu (stm8-cpu-y cpu) (stm8-rd16 (stm8-fetch16 cpu)))) (return-from stm8-exec-matrix 0))
-        ((= op #xB9) (setf (stm8-cpu-y cpu) (stm8-addw cpu (stm8-cpu-y cpu) (stm8-rd16 (stm8-fetch16 cpu)))) (return-from stm8-exec-matrix 0))
-        ((= op #xBB) (setf (stm8-cpu-x cpu) (stm8-addw cpu (stm8-cpu-x cpu) (stm8-rd16 (stm8-fetch16 cpu)))) (return-from stm8-exec-matrix 0))
-        ((= op #xF0) (setf (stm8-cpu-x cpu) (stm8-subw cpu (stm8-cpu-x cpu) (stm8-rd16 (logand (+ (stm8-cpu-sp cpu) (stm8-fetch8 cpu)) #xFFFFFF)))) (return-from stm8-exec-matrix 0))
-        ((= op #xF2) (setf (stm8-cpu-y cpu) (stm8-subw cpu (stm8-cpu-y cpu) (stm8-rd16 (logand (+ (stm8-cpu-sp cpu) (stm8-fetch8 cpu)) #xFFFFFF)))) (return-from stm8-exec-matrix 0))
-        ((= op #xF9) (setf (stm8-cpu-y cpu) (stm8-addw cpu (stm8-cpu-y cpu) (stm8-rd16 (logand (+ (stm8-cpu-sp cpu) (stm8-fetch8 cpu)) #xFFFFFF)))) (return-from stm8-exec-matrix 0))
-        ((= op #xFB) (setf (stm8-cpu-x cpu) (stm8-addw cpu (stm8-cpu-x cpu) (stm8-rd16 (logand (+ (stm8-cpu-sp cpu) (stm8-fetch8 cpu)) #xFFFFFF)))) (return-from stm8-exec-matrix 0))
-        ((= op #xD3) (let* ((ea (logand (+ (the u32 (stm8-rd16 (stm8-fetch8 cpu))) (the u32 (stm8-cpu-x cpu))) #xFFFFFF)))
-                       (declare (type u32 ea))
-                       (stm8-subw cpu (stm8-cpu-y cpu) (stm8-rd16 ea))
-                       (return-from stm8-exec-matrix 0)))))
-
-    ;; Special page=0, hi=1 (#x10..#x1F)
-    (when (and (= page 0) (= hi 1))
-      (cond
-        ((= lo #xC) (setf (stm8-cpu-x cpu) (stm8-addw cpu (stm8-cpu-x cpu) (stm8-fetch16 cpu))) (return-from stm8-exec-matrix 0))
-        ((= lo #xD) (setf (stm8-cpu-x cpu) (stm8-subw cpu (stm8-cpu-x cpu) (stm8-fetch16 cpu))) (return-from stm8-exec-matrix 0))
-        ((= lo #x6) (let ((w (stm8-rd16 (stm8-ea cpu 0 1)))) (declare (type u16 w)) (stm8-set-cc-nz cpu w 1) (setf (stm8-cpu-y cpu) w)) (return-from stm8-exec-matrix 0))
-        ((= lo #x7) (let ((ea (stm8-ea cpu 0 1)) (y (stm8-cpu-y cpu))) (declare (type u32 ea) (type u16 y)) (stm8-set-cc-nz cpu y 1) (stm8-wr16 ea y)) (return-from stm8-exec-matrix 0))))
-
-    ;; Immediate / special hi=#xA
-    (when (= hi #xA)
-      (cond
-        ((= lo #x3) (let ((w (stm8-fetch16 cpu)))
-                      (declare (type u16 w))
-                      (stm8-subw cpu (if (= page #x90) (stm8-cpu-y cpu) (stm8-cpu-x cpu)) w)))
-        ((= lo #xE) (let ((w (stm8-fetch16 cpu)))
-                      (declare (type u16 w))
-                      (stm8-set-cc-nz cpu w 1)
-                      (if (= page #x90) (setf (stm8-cpu-y cpu) w) (setf (stm8-cpu-x cpu) w))))
-        ((= lo #xD) (let ((off (stm8-sign8 (stm8-fetch8 cpu))))
-                      (declare (type (signed-byte 64) off))
-                      (stm8-push16 cpu (logand (stm8-cpu-pc cpu) #xFFFF))
-                      (setf (stm8-cpu-pc cpu) (logand (+ (the (signed-byte 64) (stm8-cpu-pc cpu)) off) #xFFFFFF))))
-        ((= lo #xC) (let ((target (stm8-fetch24 cpu)))
-                      (declare (type u32 target))
-                      (setf (stm8-cpu-pc cpu) target)))
-        ((= lo #xF) (let* ((ext (stm8-fetch24 cpu))
-                           (idx (if (= page #x90) (stm8-cpu-y cpu) (stm8-cpu-x cpu)))
-                           (v (stm8-rd8 (logand (+ ext (the u32 idx)) #xFFFFFF))))
-                      (declare (type u32 ext) (type u16 idx) (type u8 v))
-                      (stm8-set-cc-nz cpu v 0)
-                      (setf (stm8-cpu-a cpu) v)))
-        ((= lo #x7) (let* ((ext (stm8-fetch24 cpu))
-                           (idx (if (= page #x90) (stm8-cpu-y cpu) (stm8-cpu-x cpu)))
-                           (v (stm8-cpu-a cpu)))
-                      (declare (type u32 ext) (type u16 idx) (type u8 v))
-                      (stm8-set-cc-nz cpu v 0)
-                      (stm8-wr8 (logand (+ ext (the u32 idx)) #xFFFFFF) v)))
-        (t          (stm8-exec-alu-val cpu lo (stm8-fetch8 cpu))))
-      (return-from stm8-exec-matrix 0))
-
-    ;; Special LDF longmem/extptr on hi=#xB (#xBC/#xBD) or page #x91/#x92
-    (when (and (= hi #xB) (= lo #xC))
-      (let* ((addr (if (= page #x92) (stm8-rd24 (stm8-fetch16 cpu)) (stm8-fetch24 cpu)))
-             (v (stm8-rd8 addr)))
-        (declare (type u32 addr) (type u8 v))
-        (stm8-set-cc-nz cpu v 0)
-        (setf (stm8-cpu-a cpu) v))
-      (return-from stm8-exec-matrix 0))
-    (when (and (= hi #xB) (= lo #xD))
-      (let* ((addr (if (= page #x92) (stm8-rd24 (stm8-fetch16 cpu)) (stm8-fetch24 cpu)))
-             (v (stm8-cpu-a cpu)))
-        (declare (type u32 addr) (type u8 v))
-        (stm8-set-cc-nz cpu v 0)
-        (stm8-wr8 addr v))
-      (return-from stm8-exec-matrix 0))
-
-    ;; Standard EA memory operations (hi in 1, B..F)
-    (let ((ea (stm8-ea cpu page hi)))
-      (declare (type u32 ea))
-      (case lo
-        (#x7 (let ((v (stm8-cpu-a cpu))) (declare (type u8 v)) (stm8-set-cc-nz cpu v 0) (stm8-wr8 ea v)))
-        (#xC (setf (stm8-cpu-pc cpu) (logand (logior (logand (stm8-cpu-pc cpu) #xFF0000) ea) #xFFFFFF)))
-        (#xD (stm8-call-ea cpu ea))
-        (#x3 (let* ((use-y (or (and (= page #x90) (< hi #xD))
-                               (and (= page 0) (>= hi #xD))
-                               (and (= page #x91) (= hi #xC))
-                               (and (= page #x92) (= hi #xD))))
-                    (regv (if use-y (stm8-cpu-y cpu) (stm8-cpu-x cpu))))
-               (declare (type u16 regv))
-               (stm8-subw cpu regv (if (and (= page #x92) (= hi #xD))
-                                       (stm8-rd16 (stm8-rd16 (stm8-fetch16 cpu)))
-                                       (stm8-rd16 ea)))))
-        (#xE (let ((w (stm8-rd16 ea))
-                   (dst-y (or (= page #x90) (= page #x91))))
-               (declare (type u16 w))
-               (stm8-set-cc-nz cpu w 1)
-               (if dst-y (setf (stm8-cpu-y cpu) w) (setf (stm8-cpu-x cpu) w))))
-        (#xF (let* ((src-y (or (and (= page #x92) (= hi #xD))
-                               (and (= page 0) (>= hi #xD))
-                               (and (= page #x90) (< hi #xD))
-                               (and (= page #x72) (= hi #xD))))
-                    (w (if src-y (stm8-cpu-y cpu) (stm8-cpu-x cpu))))
-               (declare (type u16 w))
-               (stm8-set-cc-nz cpu w 1)
-               (stm8-wr16 ea w)))
-        (t   (stm8-exec-alu-val cpu lo (stm8-rd8 ea))))))
+(defun stm8-exec-ea-matrix (cpu page hi lo)
+  "Execute standard EA memory matrix op (hi in 1, B..F) for PAGE, HI, LO."
+  (declare (type stm8-cpu cpu) (type u8 page hi lo))
+  (let ((ea (stm8-ea cpu page hi)))
+    (declare (type u32 ea))
+    (case lo
+      (#x7 (let ((v (stm8-cpu-a cpu))) (declare (type u8 v)) (stm8-set-cc-nz cpu v 0) (stm8-wr8 ea v)))
+      (#xC (setf (stm8-cpu-pc cpu) (logand (logior (logand (stm8-cpu-pc cpu) #xFF0000) ea) #xFFFFFF)))
+      (#xD (stm8-call-ea cpu ea))
+      (#x3 (let* ((use-y (or (and (= page #x90) (< hi #xD))
+                             (and (= page 0) (>= hi #xD))
+                             (and (= page #x91) (= hi #xC))
+                             (and (= page #x92) (= hi #xD))))
+                  (regv (if use-y (stm8-cpu-y cpu) (stm8-cpu-x cpu))))
+             (declare (type u16 regv))
+             (stm8-subw cpu regv (if (and (= page #x92) (= hi #xD))
+                                     (stm8-rd16 (stm8-rd16 (stm8-fetch16 cpu)))
+                                     (stm8-rd16 ea)))))
+      (#xE (let ((w (stm8-rd16 ea))
+                 (dst-y (or (= page #x90) (= page #x91))))
+             (declare (type u16 w))
+             (stm8-set-cc-nz cpu w 1)
+             (if dst-y (setf (stm8-cpu-y cpu) w) (setf (stm8-cpu-x cpu) w))))
+      (#xF (let* ((src-y (or (and (= page #x92) (= hi #xD))
+                             (and (= page 0) (>= hi #xD))
+                             (and (= page #x90) (< hi #xD))
+                             (and (= page #x72) (= hi #xD))))
+                  (w (if src-y (stm8-cpu-y cpu) (stm8-cpu-x cpu))))
+             (declare (type u16 w))
+             (stm8-set-cc-nz cpu w 1)
+             (stm8-wr16 ea w)))
+      (t   (stm8-exec-alu-val cpu lo (stm8-rd8 ea)))))
   0)
 
-(defun stm8-exec-rmw-group (cpu page op)
-  "Execute RMW/unary/misc rows #x0, #x3..#x7 across all 5 prefix pages."
-  (declare (type stm8-cpu cpu) (type u8 page op))
-  (let ((hi (ash op -4))
-        (lo (logand op #x0F)))
-    (declare (type u8 hi lo))
-    ;; Prefixed bit ops: 0x72 0x0x (btjt/btjf), 0x72 0x1x (bset/bres), 0x90 0x1x (bcpl/bccm)
-    (when (and (= page #x72) (= hi 0))
-      (let* ((ea (stm8-fetch16 cpu))
-             (off (stm8-sign8 (stm8-fetch8 cpu)))
-             (bit (logand (ash lo -1) 7))
-             (val (stm8-rd8 ea))
-             (bset (/= (logand val (ash 1 bit)) 0)))
-        (declare (type u32 ea) (type (signed-byte 64) off) (type u8 bit val))
-        (stm8-set-cc-flag cpu +cc-c+ (if bset 1 0))
-        (when (if (= (logand lo 1) 0) bset (not bset))
-          (setf (stm8-cpu-pc cpu) (logand (+ (the (signed-byte 64) (stm8-cpu-pc cpu)) off) #xFFFFFF))))
-      (return-from stm8-exec-rmw-group 0))
-    (when (and (= page #x72) (= hi 1))
-      (let* ((ea (stm8-fetch16 cpu))
-             (bit (logand (ash lo -1) 7))
-             (mask (ash 1 bit))
-             (val (stm8-rd8 ea)))
-        (declare (type u32 ea) (type u8 bit mask val))
-        (stm8-wr8 ea (if (= (logand lo 1) 0) (logior val mask) (logand val (logxor #xFF mask)))))
-      (return-from stm8-exec-rmw-group 0))
-    (when (and (= page #x90) (= hi 1))
-      (let* ((ea (stm8-fetch16 cpu))
-             (bit (logand (ash lo -1) 7))
-             (mask (ash 1 bit))
-             (val (stm8-rd8 ea)))
-        (declare (type u32 ea) (type u8 bit mask val))
-        (if (= (logand lo 1) 0)
-            (stm8-wr8 ea (logxor val mask))
-            (if (/= (logand (stm8-cpu-cc cpu) +cc-c+) 0)
-                (stm8-wr8 ea (logior val mask))
-                (stm8-wr8 ea (logand val (logxor #xFF mask))))))
-      (return-from stm8-exec-rmw-group 0))
-
-    ;; Special non-RMW instructions embedded inside rows 0, 3..7
-    (when (and (or (= page 0) (= page #x90)) (= op #x01)) ; RRWA X/Y, A
-      (let* ((v (if (= page #x90) (stm8-cpu-y cpu) (stm8-cpu-x cpu)))
-             (nv (logior (ash (the u16 (stm8-cpu-a cpu)) 8) (ash v -8)))
-             (na (logand v #xFF)))
-        (declare (type u16 v nv) (type u8 na))
-        (if (= page #x90) (setf (stm8-cpu-y cpu) nv) (setf (stm8-cpu-x cpu) nv))
-        (setf (stm8-cpu-a cpu) na)
-        (stm8-set-cc-nz cpu nv 1))
-      (return-from stm8-exec-rmw-group 0))
-    (when (and (or (= page 0) (= page #x90)) (= op #x02)) ; RLWA X/Y, A
-      (let* ((v (if (= page #x90) (stm8-cpu-y cpu) (stm8-cpu-x cpu)))
-             (nv (logior (ash (logand v #xFF) 8) (the u16 (stm8-cpu-a cpu))))
-             (na (logand (ash v -8) #xFF)))
-        (declare (type u16 v nv) (type u8 na))
-        (if (= page #x90) (setf (stm8-cpu-y cpu) nv) (setf (stm8-cpu-x cpu) nv))
-        (setf (stm8-cpu-a cpu) na)
-        (stm8-set-cc-nz cpu nv 1))
-      (return-from stm8-exec-rmw-group 0))
-
-    (when (and (= page 0) (= hi #x3))
-      (when (= lo #x1) ; EXG A, longmem
-        (let* ((ea (stm8-fetch16 cpu)) (t8 (stm8-cpu-a cpu))) (declare (type u32 ea) (type u8 t8))
-          (setf (stm8-cpu-a cpu) (stm8-rd8 ea)) (stm8-wr8 ea t8) (return-from stm8-exec-rmw-group 0)))
-      (when (= lo #x2) ; POP longmem
-        (let ((ea (stm8-fetch16 cpu))) (declare (type u32 ea)) (stm8-wr8 ea (stm8-pop8 cpu)) (return-from stm8-exec-rmw-group 0)))
-      (when (= lo #x5) ; MOV longmem, #imm8 (imm8 then longmem)
-        (let* ((b (stm8-fetch8 cpu)) (ea (stm8-fetch16 cpu))) (declare (type u8 b) (type u32 ea))
-          (stm8-wr8 ea b) (return-from stm8-exec-rmw-group 0)))
-      (when (= lo #xB) ; PUSH longmem
-        (stm8-push8 cpu (stm8-rd8 (stm8-fetch16 cpu))) (return-from stm8-exec-rmw-group 0)))
-
-    (when (and (= page 0) (= hi #x4))
-      (case lo
-        (#x1 (let ((a (stm8-cpu-a cpu)) (xl (logand (stm8-cpu-x cpu) #xFF))) (declare (type u8 a xl))
-               (setf (stm8-cpu-a cpu) xl (stm8-cpu-x cpu) (logior (logand (stm8-cpu-x cpu) #xFF00) a)) (return-from stm8-exec-rmw-group 0)))
-        (#x5 (let* ((s (stm8-fetch8 cpu)) (d (stm8-fetch8 cpu))) (declare (type u32 s d))
-               (stm8-wr8 d (stm8-rd8 s)) (return-from stm8-exec-rmw-group 0)))
-        (#xB (stm8-push8 cpu (stm8-fetch8 cpu)) (return-from stm8-exec-rmw-group 0))))
-
-    (when (and (or (= page 0) (= page #x90)) (= op #x42)) ; MUL X/Y, A
-      (let* ((idx (if (= page #x90) (stm8-cpu-y cpu) (stm8-cpu-x cpu)))
-             (p (* (logand idx #xFF) (the u16 (stm8-cpu-a cpu)))))
-        (declare (type u16 idx p))
-        (if (= page #x90) (setf (stm8-cpu-y cpu) p) (setf (stm8-cpu-x cpu) p))
-        (stm8-set-cc-flag cpu +cc-h+ 0)
-        (stm8-set-cc-flag cpu +cc-c+ 0))
-      (return-from stm8-exec-rmw-group 0))
-
-    (when (and (= page 0) (= hi #x5))
-      (case lo
-        (#x1 (let ((x (stm8-cpu-x cpu)) (y (stm8-cpu-y cpu))) (declare (type u16 x y))
-               (setf (stm8-cpu-x cpu) y (stm8-cpu-y cpu) x) (return-from stm8-exec-rmw-group 0)))
-        (#x2 (setf (stm8-cpu-sp cpu) (logand (- (the u32 (stm8-cpu-sp cpu)) (stm8-fetch8 cpu)) #xFFFF)) (return-from stm8-exec-rmw-group 0))
-        (#x5 (let* ((s (stm8-fetch16 cpu)) (d (stm8-fetch16 cpu))) (declare (type u32 s d))
-               (stm8-wr8 d (stm8-rd8 s)) (return-from stm8-exec-rmw-group 0)))
-        (#xB (setf (stm8-cpu-sp cpu) (logand (+ (the u32 (stm8-cpu-sp cpu)) (stm8-fetch8 cpu)) #xFFFF)) (return-from stm8-exec-rmw-group 0))))
-
-    (when (and (= page 0) (= op #x61)) ; EXG A, YL
-      (let ((a (stm8-cpu-a cpu)) (yl (logand (stm8-cpu-y cpu) #xFF)))
-        (declare (type u8 a yl))
-        (setf (stm8-cpu-a cpu) yl (stm8-cpu-y cpu) (logior (logand (stm8-cpu-y cpu) #xFF00) a)))
-      (return-from stm8-exec-rmw-group 0))
-
-    (when (and (or (= page 0) (= page #x90)) (= op #x62)) ; DIV X/Y, A
-      (let* ((d (stm8-cpu-a cpu))
-             (n (if (= page #x90) (stm8-cpu-y cpu) (stm8-cpu-x cpu))))
-        (declare (type u8 d) (type u16 n))
-        (if (= d 0)
-            (progn (if (= page #x90) (setf (stm8-cpu-y cpu) #xFFFF) (setf (stm8-cpu-x cpu) #xFFFF))
-                   (stm8-set-cc-flag cpu +cc-c+ 1)
-                   (stm8-set-cc-flag cpu +cc-v+ 0)
-                   (stm8-set-cc-flag cpu +cc-h+ 0))
-            (let ((q (truncate n d)) (r (rem n d)))
-              (declare (type u16 q) (type u8 r))
-              (if (= page #x90) (setf (stm8-cpu-y cpu) q) (setf (stm8-cpu-x cpu) q))
-              (setf (stm8-cpu-a cpu) r)
-              (stm8-set-cc-nz cpu q 1)
-              (stm8-set-cc-flag cpu +cc-c+ 0)
-              (stm8-set-cc-flag cpu +cc-v+ 0)
-              (stm8-set-cc-flag cpu +cc-h+ 0))))
-      (return-from stm8-exec-rmw-group 0))
-
-    (when (and (= page 0) (= op #x65)) ; DIVW X, Y
-      (let ((x (stm8-cpu-x cpu)) (y (stm8-cpu-y cpu)))
-        (declare (type u16 x y))
-        (if (= y 0)
-            (progn (setf (stm8-cpu-x cpu) #xFFFF) (stm8-set-cc-flag cpu +cc-c+ 1))
-            (let ((q (truncate x y)) (r (rem x y)))
-              (declare (type u16 q r))
-              (setf (stm8-cpu-x cpu) q (stm8-cpu-y cpu) r)
-              (stm8-set-cc-nz cpu q 1)
-              (stm8-set-cc-flag cpu +cc-c+ 0)
-              (stm8-set-cc-flag cpu +cc-v+ 0)
-              (stm8-set-cc-flag cpu +cc-h+ 0))))
-      (return-from stm8-exec-rmw-group 0))
-
-    (when (and (= page 0) (= op #x6B)) ; LD (off8, SP), A
-      (let ((ea (stm8-ea cpu 0 1)) (v (stm8-cpu-a cpu)))
-        (declare (type u32 ea) (type u8 v))
-        (stm8-set-cc-nz cpu v 0)
-        (stm8-wr8 ea v))
-      (return-from stm8-exec-rmw-group 0))
-
-    (when (and (= page 0) (= op #x7B)) ; LD A, (off8, SP)
-      (let ((v (stm8-rd8 (stm8-ea cpu 0 1))))
-        (declare (type u8 v))
-        (stm8-set-cc-nz cpu v 0)
-        (setf (stm8-cpu-a cpu) v))
-      (return-from stm8-exec-rmw-group 0))
-
-    ;; 16-bit RMW on X/Y: hi=#x5, page in (0 #x90)
-    (when (and (or (= page 0) (= page #x90)) (= hi #x5))
-      (if (= page #x90)
-          (setf (stm8-cpu-y cpu) (stm8-rmw16 cpu lo (stm8-cpu-y cpu)))
-          (setf (stm8-cpu-x cpu) (stm8-rmw16 cpu lo (stm8-cpu-x cpu))))
-      (return-from stm8-exec-rmw-group 0))
-
-    ;; 8-bit RMW on A: hi=#x4, page=0
-    (when (and (= page 0) (= hi #x4))
-      (setf (stm8-cpu-a cpu) (stm8-rmw8 cpu lo (stm8-cpu-a cpu)))
-      (return-from stm8-exec-rmw-group 0))
-
-    ;; Remaining 8-bit memory RMW addressing modes
-    (let ((ea 0))
-      (declare (type u32 ea))
-      (cond
-        ((= page 0)
-         (setq ea (case hi
-                    (#x0 (logand (+ (the u32 (stm8-cpu-sp cpu)) (stm8-fetch8 cpu)) #xFFFFFF))
-                    (#x3 (stm8-fetch8 cpu))
-                    (#x6 (logand (+ (the u32 (stm8-cpu-x cpu)) (stm8-fetch8 cpu)) #xFFFFFF))
-                    (t   (stm8-cpu-x cpu)))))
-        ((= page #x90)
-         (setq ea (case hi
-                    (#x4 (logand (+ (the u32 (stm8-cpu-y cpu)) (stm8-fetch16 cpu)) #xFFFFFF))
-                    (#x6 (logand (+ (the u32 (stm8-cpu-y cpu)) (stm8-fetch8 cpu)) #xFFFFFF))
-                    (t   (stm8-cpu-y cpu)))))
-        ((= page #x91)
-         (setq ea (logand (+ (the u32 (stm8-rd16 (stm8-fetch8 cpu))) (the u32 (stm8-cpu-y cpu))) #xFFFFFF)))
-        ((= page #x92)
-         (let ((ptr (stm8-rd16 (stm8-fetch8 cpu))))
-           (declare (type u16 ptr))
-           (setq ea (if (= hi #x6) (logand (+ (the u32 ptr) (the u32 (stm8-cpu-x cpu))) #xFFFFFF) ptr))))
-        ((= page #x72)
-         (setq ea (case hi
-                    (#x3 (stm8-rd16 (stm8-fetch16 cpu)))
-                    (#x4 (logand (+ (the u32 (stm8-cpu-x cpu)) (stm8-fetch16 cpu)) #xFFFFFF))
-                    (#x5 (stm8-fetch16 cpu))
-                    (t   (logand (+ (the u32 (stm8-rd16 (stm8-fetch16 cpu))) (the u32 (stm8-cpu-x cpu))) #xFFFFFF))))))
-      (let ((nv (stm8-rmw8 cpu lo (stm8-rd8 ea))))
-        (declare (type u8 nv))
-        (when (/= lo #xD) (stm8-wr8 ea nv)))))
+(defun stm8-exec-mem-rmw (cpu ea lo)
+  "Apply 8-bit RMW op LO to memory at 24-bit EA (writing back unless TNZ #xD)."
+  (declare (type stm8-cpu cpu) (type u32 ea) (type u8 lo))
+  (let ((nv (stm8-rmw8 cpu lo (stm8-rd8 ea))))
+    (declare (type u8 nv))
+    (when (/= lo #xD) (stm8-wr8 ea nv)))
   0)
 
-(defun stm8-exec-misc (cpu page op)
-  "Execute rows #x8 and #x9 control/stack/transfer instructions."
-  (declare (type stm8-cpu cpu) (type u8 page op))
-  (case op
-    (#x80 (setf (stm8-cpu-cc cpu) (stm8-pop8 cpu)
-                (stm8-cpu-a cpu)  (stm8-pop8 cpu)
-                (stm8-cpu-x cpu)  (stm8-pop16 cpu)
-                (stm8-cpu-y cpu)  (stm8-pop16 cpu)
-                (stm8-cpu-pc cpu) (stm8-pop24 cpu)))
-    (#x81 (setf (stm8-cpu-pc cpu) (logior (logand (stm8-cpu-pc cpu) #xFF0000) (stm8-pop16 cpu))))
-    (#x82 (setf (stm8-cpu-pc cpu) (stm8-fetch24 cpu)))
-    (#x83 (setf (stm8-cpu-exc cpu) +exc-trap+))
-    (#x84 (setf (stm8-cpu-a cpu) (stm8-pop8 cpu)))
-    (#x85 (if (= page #x90) (setf (stm8-cpu-y cpu) (stm8-pop16 cpu)) (setf (stm8-cpu-x cpu) (stm8-pop16 cpu))))
-    (#x86 (setf (stm8-cpu-cc cpu) (stm8-pop8 cpu)))
-    (#x87 (setf (stm8-cpu-pc cpu) (stm8-pop24 cpu)))
-    (#x88 (stm8-push8 cpu (stm8-cpu-a cpu)))
-    (#x89 (if (= page #x90) (stm8-push16 cpu (stm8-cpu-y cpu)) (stm8-push16 cpu (stm8-cpu-x cpu))))
-    (#x8A (stm8-push8 cpu (stm8-cpu-cc cpu)))
-    (#x8B (setf (stm8-cpu-exc cpu) +exc-break+))
-    (#x8C (stm8-set-cc-flag cpu +cc-c+ (if (= (logand (stm8-cpu-cc cpu) +cc-c+) 0) 1 0)))
-    (#x8D (let ((target (if (= page #x92) (stm8-rd24 (stm8-fetch16 cpu)) (stm8-fetch24 cpu))))
-            (declare (type u32 target))
-            (stm8-push24 cpu (stm8-cpu-pc cpu))
-            (setf (stm8-cpu-pc cpu) target)))
-    (#x8E (setf (stm8-cpu-exc cpu) +exc-halt+ (stm8-cpu-stop cpu) 1))
-    (#x8F (setf (stm8-cpu-exc cpu) +exc-wfi+ (stm8-cpu-stop cpu) 1))
-    (#x93 (if (= page #x90)
-              (setf (stm8-cpu-y cpu) (stm8-cpu-x cpu))
-              (setf (stm8-cpu-x cpu) (stm8-cpu-y cpu))))
-    (#x94 (setf (stm8-cpu-sp cpu) (if (= page #x90) (stm8-cpu-y cpu) (stm8-cpu-x cpu))))
-    (#x95 (if (= page #x90)
-              (setf (stm8-cpu-y cpu) (logior (ash (the u16 (stm8-cpu-a cpu)) 8) (logand (stm8-cpu-y cpu) #xFF)))
-              (setf (stm8-cpu-x cpu) (logior (ash (the u16 (stm8-cpu-a cpu)) 8) (logand (stm8-cpu-x cpu) #xFF)))))
-    (#x96 (if (= page #x90)
-              (setf (stm8-cpu-y cpu) (stm8-cpu-sp cpu))
-              (setf (stm8-cpu-x cpu) (stm8-cpu-sp cpu))))
-    (#x97 (if (= page #x90)
-              (setf (stm8-cpu-y cpu) (logior (logand (stm8-cpu-y cpu) #xFF00) (the u16 (stm8-cpu-a cpu))))
-              (setf (stm8-cpu-x cpu) (logior (logand (stm8-cpu-x cpu) #xFF00) (the u16 (stm8-cpu-a cpu))))))
-    (#x98 (stm8-set-cc-flag cpu +cc-c+ 0))
-    (#x99 (stm8-set-cc-flag cpu +cc-c+ 1))
-    (#x9A (stm8-set-cc-flag cpu +cc-i1+ 1) (stm8-set-cc-flag cpu +cc-i0+ 0)) ; RIM (level 0 enabled)
-    (#x9B (stm8-set-cc-flag cpu +cc-i1+ 1) (stm8-set-cc-flag cpu +cc-i0+ 1)) ; SIM (masked)
-    (#x9C (stm8-set-cc-flag cpu +cc-v+ 0))
-    (#x9D nil)
-    (#x9E (setf (stm8-cpu-a cpu) (logand (ash (if (= page #x90) (stm8-cpu-y cpu) (stm8-cpu-x cpu)) -8) #xFF)))
-    (#x9F (setf (stm8-cpu-a cpu) (logand (if (= page #x90) (stm8-cpu-y cpu) (stm8-cpu-x cpu)) #xFF)))
-    (t    (setf (stm8-cpu-exc cpu) +exc-illegal+
-                (stm8-cpu-illegal-op cpu) (logior (ash (the u16 page) 8) (the u16 op)))))
+;;; ---- Compile-Time Definsn Helpers --------------------------------------------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun stm8-bits16 (page op)
+    (format nil "~8,'0B ~8,'0B" page op))
+
+  (defun stm8-bits12-lo (page hi)
+    (format nil "~8,'0B ~4,'0B lo:4" page hi)))
+
+(defmacro defstm8 (page op name doc &body body)
+  `(definsn stm8 ,name ,(stm8-bits16 page op)
+     (:doc ,doc)
+     ,@body
+     0))
+
+(defmacro defstm8-row (page hi name doc &body body)
+  `(definsn stm8 ,name ,(stm8-bits12-lo page hi)
+     (:doc ,doc)
+     ,@body
+     0))
+
+;;; ---- Row 2: Conditional & Unconditional Relative Branches --------------------------------------
+
+(definsn stm8 jr-base "00000000 0010 cc:4"
+  (:asm "jr" cc)
+  (:doc "Relative conditional branch (base page 20h..2Fh)")
+  (let ((off (stm8-sign8 (stm8-fetch8 cpu))))
+    (declare (type (signed-byte 64) off))
+    (when (stm8-cond-p 0 (logior #x20 cc) (stm8-cpu-cc cpu))
+      (setf (stm8-cpu-pc cpu) (logand (+ (the (signed-byte 64) (stm8-cpu-pc cpu)) off) #xFFFFFF))))
   0)
+
+(definsn stm8 jr-90 "10010000 0010 cc:4"
+  (:asm "jr90" cc)
+  (:doc "Relative conditional branch (0x90 page: JRNH/JRH/JRNM/JRM/JRIL/JRIH)")
+  (let ((off (stm8-sign8 (stm8-fetch8 cpu))))
+    (declare (type (signed-byte 64) off))
+    (when (stm8-cond-p #x90 (logior #x20 cc) (stm8-cpu-cc cpu))
+      (setf (stm8-cpu-pc cpu) (logand (+ (the (signed-byte 64) (stm8-cpu-pc cpu)) off) #xFFFFFF))))
+  0)
+
+;;; ---- Prefixed Bit Operations (72 0x/1x, 90 1x) -------------------------------------------------
+
+(definsn stm8 btjt "01110010 0000 b:3 0"
+  (:asm "btjt" b)
+  (:doc "Bit test longmem and jump if true")
+  (let* ((ea (stm8-fetch16 cpu))
+         (off (stm8-sign8 (stm8-fetch8 cpu)))
+         (val (stm8-rd8 ea))
+         (bset (/= (logand val (ash 1 b)) 0)))
+    (declare (type u32 ea) (type (signed-byte 64) off) (type u8 val))
+    (stm8-set-cc-flag cpu +cc-c+ (if bset 1 0))
+    (when bset
+      (setf (stm8-cpu-pc cpu) (logand (+ (the (signed-byte 64) (stm8-cpu-pc cpu)) off) #xFFFFFF))))
+  0)
+
+(definsn stm8 btjf "01110010 0000 b:3 1"
+  (:asm "btjf" b)
+  (:doc "Bit test longmem and jump if false")
+  (let* ((ea (stm8-fetch16 cpu))
+         (off (stm8-sign8 (stm8-fetch8 cpu)))
+         (val (stm8-rd8 ea))
+         (bset (/= (logand val (ash 1 b)) 0)))
+    (declare (type u32 ea) (type (signed-byte 64) off) (type u8 val))
+    (stm8-set-cc-flag cpu +cc-c+ (if bset 1 0))
+    (when (not bset)
+      (setf (stm8-cpu-pc cpu) (logand (+ (the (signed-byte 64) (stm8-cpu-pc cpu)) off) #xFFFFFF))))
+  0)
+
+(definsn stm8 bset "01110010 0001 b:3 0"
+  (:asm "bset" b)
+  (:doc "Set bit B of longmem")
+  (let* ((ea (stm8-fetch16 cpu))
+         (mask (ash 1 b))
+         (val (stm8-rd8 ea)))
+    (declare (type u32 ea) (type u8 mask val))
+    (stm8-wr8 ea (logior val mask)))
+  0)
+
+(definsn stm8 bres "01110010 0001 b:3 1"
+  (:asm "bres" b)
+  (:doc "Reset bit B of longmem")
+  (let* ((ea (stm8-fetch16 cpu))
+         (mask (ash 1 b))
+         (val (stm8-rd8 ea)))
+    (declare (type u32 ea) (type u8 mask val))
+    (stm8-wr8 ea (logand val (logxor #xFF mask))))
+  0)
+
+(definsn stm8 bcpl "10010000 0001 b:3 0"
+  (:asm "bcpl" b)
+  (:doc "Complement bit B of longmem")
+  (let* ((ea (stm8-fetch16 cpu))
+         (mask (ash 1 b))
+         (val (stm8-rd8 ea)))
+    (declare (type u32 ea) (type u8 mask val))
+    (stm8-wr8 ea (logxor val mask)))
+  0)
+
+(definsn stm8 bccm "10010000 0001 b:3 1"
+  (:asm "bccm" b)
+  (:doc "Copy carry flag into bit B of longmem")
+  (let* ((ea (stm8-fetch16 cpu))
+         (mask (ash 1 b))
+         (val (stm8-rd8 ea)))
+    (declare (type u32 ea) (type u8 mask val))
+    (if (/= (logand (stm8-cpu-cc cpu) +cc-c+) 0)
+        (stm8-wr8 ea (logior val mask))
+        (stm8-wr8 ea (logand val (logxor #xFF mask)))))
+  0)
+
+;;; ---- Special Non-RMW Instructions in Rows 0, 3..7 ----------------------------------------------
+
+(defstm8 #x00 #x01 rrwa-x "RRWA X, A"
+  (let* ((v (stm8-cpu-x cpu))
+         (nv (logior (ash (the u16 (stm8-cpu-a cpu)) 8) (ash v -8)))
+         (na (logand v #xFF)))
+    (declare (type u16 v nv) (type u8 na))
+    (setf (stm8-cpu-x cpu) nv (stm8-cpu-a cpu) na)
+    (stm8-set-cc-nz cpu nv 1)))
+
+(defstm8 #x90 #x01 rrwa-y "RRWA Y, A"
+  (let* ((v (stm8-cpu-y cpu))
+         (nv (logior (ash (the u16 (stm8-cpu-a cpu)) 8) (ash v -8)))
+         (na (logand v #xFF)))
+    (declare (type u16 v nv) (type u8 na))
+    (setf (stm8-cpu-y cpu) nv (stm8-cpu-a cpu) na)
+    (stm8-set-cc-nz cpu nv 1)))
+
+(defstm8 #x00 #x02 rlwa-x "RLWA X, A"
+  (let* ((v (stm8-cpu-x cpu))
+         (nv (logior (ash (logand v #xFF) 8) (the u16 (stm8-cpu-a cpu))))
+         (na (logand (ash v -8) #xFF)))
+    (declare (type u16 v nv) (type u8 na))
+    (setf (stm8-cpu-x cpu) nv (stm8-cpu-a cpu) na)
+    (stm8-set-cc-nz cpu nv 1)))
+
+(defstm8 #x90 #x02 rlwa-y "RLWA Y, A"
+  (let* ((v (stm8-cpu-y cpu))
+         (nv (logior (ash (logand v #xFF) 8) (the u16 (stm8-cpu-a cpu))))
+         (na (logand (ash v -8) #xFF)))
+    (declare (type u16 v nv) (type u8 na))
+    (setf (stm8-cpu-y cpu) nv (stm8-cpu-a cpu) na)
+    (stm8-set-cc-nz cpu nv 1)))
+
+(defstm8 #x00 #x31 exg-a-mem "EXG A, longmem"
+  (let* ((ea (stm8-fetch16 cpu)) (t8 (stm8-cpu-a cpu)))
+    (declare (type u32 ea) (type u8 t8))
+    (setf (stm8-cpu-a cpu) (stm8-rd8 ea))
+    (stm8-wr8 ea t8)))
+
+(defstm8 #x00 #x32 pop-mem "POP longmem"
+  (let ((ea (stm8-fetch16 cpu)))
+    (declare (type u32 ea))
+    (stm8-wr8 ea (stm8-pop8 cpu))))
+
+(defstm8 #x00 #x35 mov-mem-imm "MOV longmem, #imm8"
+  (let* ((b (stm8-fetch8 cpu)) (ea (stm8-fetch16 cpu)))
+    (declare (type u8 b) (type u32 ea))
+    (stm8-wr8 ea b)))
+
+(defstm8 #x00 #x3B push-mem "PUSH longmem"
+  (stm8-push8 cpu (stm8-rd8 (stm8-fetch16 cpu))))
+
+(defstm8 #x00 #x41 exg-a-xl "EXG A, XL"
+  (let ((a (stm8-cpu-a cpu)) (xl (logand (stm8-cpu-x cpu) #xFF)))
+    (declare (type u8 a xl))
+    (setf (stm8-cpu-a cpu) xl
+          (stm8-cpu-x cpu) (logior (logand (stm8-cpu-x cpu) #xFF00) a))))
+
+(defstm8 #x00 #x42 mul-x "MUL X, A"
+  (let ((p (* (logand (stm8-cpu-x cpu) #xFF) (the u16 (stm8-cpu-a cpu)))))
+    (declare (type u16 p))
+    (setf (stm8-cpu-x cpu) p)
+    (stm8-set-cc-flag cpu +cc-h+ 0)
+    (stm8-set-cc-flag cpu +cc-c+ 0)))
+
+(defstm8 #x90 #x42 mul-y "MUL Y, A"
+  (let ((p (* (logand (stm8-cpu-y cpu) #xFF) (the u16 (stm8-cpu-a cpu)))))
+    (declare (type u16 p))
+    (setf (stm8-cpu-y cpu) p)
+    (stm8-set-cc-flag cpu +cc-h+ 0)
+    (stm8-set-cc-flag cpu +cc-c+ 0)))
+
+(defstm8 #x00 #x45 mov-sm-sm "MOV shortmem, shortmem"
+  (let* ((s (stm8-fetch8 cpu)) (d (stm8-fetch8 cpu)))
+    (declare (type u32 s d))
+    (stm8-wr8 d (stm8-rd8 s))))
+
+(defstm8 #x00 #x4B push-imm "PUSH #imm8"
+  (stm8-push8 cpu (stm8-fetch8 cpu)))
+
+(defstm8 #x00 #x51 exgw-xy "EXGW X, Y"
+  (let ((x (stm8-cpu-x cpu)) (y (stm8-cpu-y cpu)))
+    (declare (type u16 x y))
+    (setf (stm8-cpu-x cpu) y (stm8-cpu-y cpu) x)))
+
+(defstm8 #x00 #x52 subw-sp "SUBW SP, #imm8"
+  (setf (stm8-cpu-sp cpu) (logand (- (the u32 (stm8-cpu-sp cpu)) (stm8-fetch8 cpu)) #xFFFF)))
+
+(defstm8 #x00 #x55 mov-lm-lm "MOV longmem, longmem"
+  (let* ((s (stm8-fetch16 cpu)) (d (stm8-fetch16 cpu)))
+    (declare (type u32 s d))
+    (stm8-wr8 d (stm8-rd8 s))))
+
+(defstm8 #x00 #x5B addw-sp "ADDW SP, #imm8"
+  (setf (stm8-cpu-sp cpu) (logand (+ (the u32 (stm8-cpu-sp cpu)) (stm8-fetch8 cpu)) #xFFFF)))
+
+(defstm8 #x00 #x61 exg-a-yl "EXG A, YL"
+  (let ((a (stm8-cpu-a cpu)) (yl (logand (stm8-cpu-y cpu) #xFF)))
+    (declare (type u8 a yl))
+    (setf (stm8-cpu-a cpu) yl
+          (stm8-cpu-y cpu) (logior (logand (stm8-cpu-y cpu) #xFF00) a))))
+
+(defstm8 #x00 #x62 div-x "DIV X, A"
+  (let ((d (stm8-cpu-a cpu)) (n (stm8-cpu-x cpu)))
+    (declare (type u8 d) (type u16 n))
+    (if (= d 0)
+        (progn (setf (stm8-cpu-x cpu) #xFFFF)
+               (stm8-set-cc-flag cpu +cc-c+ 1)
+               (stm8-set-cc-flag cpu +cc-v+ 0)
+               (stm8-set-cc-flag cpu +cc-h+ 0))
+        (let ((q (truncate n d)) (r (rem n d)))
+          (declare (type u16 q) (type u8 r))
+          (setf (stm8-cpu-x cpu) q (stm8-cpu-a cpu) r)
+          (stm8-set-cc-nz cpu q 1)
+          (stm8-set-cc-flag cpu +cc-c+ 0)
+          (stm8-set-cc-flag cpu +cc-v+ 0)
+          (stm8-set-cc-flag cpu +cc-h+ 0)))))
+
+(defstm8 #x90 #x62 div-y "DIV Y, A"
+  (let ((d (stm8-cpu-a cpu)) (n (stm8-cpu-y cpu)))
+    (declare (type u8 d) (type u16 n))
+    (if (= d 0)
+        (progn (setf (stm8-cpu-y cpu) #xFFFF)
+               (stm8-set-cc-flag cpu +cc-c+ 1)
+               (stm8-set-cc-flag cpu +cc-v+ 0)
+               (stm8-set-cc-flag cpu +cc-h+ 0))
+        (let ((q (truncate n d)) (r (rem n d)))
+          (declare (type u16 q) (type u8 r))
+          (setf (stm8-cpu-y cpu) q (stm8-cpu-a cpu) r)
+          (stm8-set-cc-nz cpu q 1)
+          (stm8-set-cc-flag cpu +cc-c+ 0)
+          (stm8-set-cc-flag cpu +cc-v+ 0)
+          (stm8-set-cc-flag cpu +cc-h+ 0)))))
+
+(defstm8 #x00 #x65 divw-xy "DIVW X, Y"
+  (let ((x (stm8-cpu-x cpu)) (y (stm8-cpu-y cpu)))
+    (declare (type u16 x y))
+    (if (= y 0)
+        (progn (setf (stm8-cpu-x cpu) #xFFFF) (stm8-set-cc-flag cpu +cc-c+ 1))
+        (let ((q (truncate x y)) (r (rem x y)))
+          (declare (type u16 q r))
+          (setf (stm8-cpu-x cpu) q (stm8-cpu-y cpu) r)
+          (stm8-set-cc-nz cpu q 1)
+          (stm8-set-cc-flag cpu +cc-c+ 0)
+          (stm8-set-cc-flag cpu +cc-v+ 0)
+          (stm8-set-cc-flag cpu +cc-h+ 0)))))
+
+(defstm8 #x00 #x6B ld-sp-a "LD (off8, SP), A"
+  (let ((ea (stm8-ea cpu 0 1)) (v (stm8-cpu-a cpu)))
+    (declare (type u32 ea) (type u8 v))
+    (stm8-set-cc-nz cpu v 0)
+    (stm8-wr8 ea v)))
+
+(defstm8 #x00 #x7B ld-a-sp "LD A, (off8, SP)"
+  (let ((v (stm8-rd8 (stm8-ea cpu 0 1))))
+    (declare (type u8 v))
+    (stm8-set-cc-nz cpu v 0)
+    (setf (stm8-cpu-a cpu) v)))
+
+;;; ---- RMW Rows (8-bit A, 16-bit X/Y, and Memory RMW) --------------------------------------------
+
+(defstm8-row #x00 #x0 rmw-sp      "8-bit RMW (off8, SP)"       (stm8-exec-mem-rmw cpu (logand (+ (the u32 (stm8-cpu-sp cpu)) (stm8-fetch8 cpu)) #xFFFFFF) lo))
+(defstm8-row #x00 #x3 rmw-sm      "8-bit RMW shortmem"         (stm8-exec-mem-rmw cpu (stm8-fetch8 cpu) lo))
+(defstm8-row #x00 #x4 rmw-a       "8-bit RMW A"                (setf (stm8-cpu-a cpu) (stm8-rmw8 cpu lo (stm8-cpu-a cpu))))
+(defstm8-row #x00 #x5 rmw-x       "16-bit RMW X"               (setf (stm8-cpu-x cpu) (stm8-rmw16 cpu lo (stm8-cpu-x cpu))))
+(defstm8-row #x00 #x6 rmw-offx    "8-bit RMW (off8, X)"        (stm8-exec-mem-rmw cpu (logand (+ (the u32 (stm8-cpu-x cpu)) (stm8-fetch8 cpu)) #xFFFFFF) lo))
+(defstm8-row #x00 #x7 rmw-ix      "8-bit RMW (X)"              (stm8-exec-mem-rmw cpu (stm8-cpu-x cpu) lo))
+
+(defstm8-row #x90 #x4 rmw-longy   "8-bit RMW (off16, Y)"       (stm8-exec-mem-rmw cpu (logand (+ (the u32 (stm8-cpu-y cpu)) (stm8-fetch16 cpu)) #xFFFFFF) lo))
+(defstm8-row #x90 #x5 rmw-y       "16-bit RMW Y"               (setf (stm8-cpu-y cpu) (stm8-rmw16 cpu lo (stm8-cpu-y cpu))))
+(defstm8-row #x90 #x6 rmw-offy    "8-bit RMW (off8, Y)"        (stm8-exec-mem-rmw cpu (logand (+ (the u32 (stm8-cpu-y cpu)) (stm8-fetch8 cpu)) #xFFFFFF) lo))
+(defstm8-row #x90 #x7 rmw-iy      "8-bit RMW (Y)"              (stm8-exec-mem-rmw cpu (stm8-cpu-y cpu) lo))
+
+(defstm8-row #x91 #x6 rmw-ptry    "8-bit RMW ([shortptr], Y)"  (stm8-exec-mem-rmw cpu (logand (+ (the u32 (stm8-rd16 (stm8-fetch8 cpu))) (the u32 (stm8-cpu-y cpu))) #xFFFFFF) lo))
+(defstm8-row #x91 #x7 rmw-ptry-7  "8-bit RMW ([shortptr], Y)"  (stm8-exec-mem-rmw cpu (logand (+ (the u32 (stm8-rd16 (stm8-fetch8 cpu))) (the u32 (stm8-cpu-y cpu))) #xFFFFFF) lo))
+
+(defstm8-row #x92 #x3 rmw-ptr     "8-bit RMW [shortptr]"       (stm8-exec-mem-rmw cpu (stm8-rd16 (stm8-fetch8 cpu)) lo))
+(defstm8-row #x92 #x6 rmw-ptrx    "8-bit RMW ([shortptr], X)"  (stm8-exec-mem-rmw cpu (logand (+ (the u32 (stm8-rd16 (stm8-fetch8 cpu))) (the u32 (stm8-cpu-x cpu))) #xFFFFFF) lo))
+
+(defstm8-row #x72 #x3 rmw-lptr    "8-bit RMW [longptr]"        (stm8-exec-mem-rmw cpu (stm8-rd16 (stm8-fetch16 cpu)) lo))
+(defstm8-row #x72 #x4 rmw-longx   "8-bit RMW (off16, X)"       (stm8-exec-mem-rmw cpu (logand (+ (the u32 (stm8-cpu-x cpu)) (stm8-fetch16 cpu)) #xFFFFFF) lo))
+(defstm8-row #x72 #x5 rmw-lm      "8-bit RMW longmem"          (stm8-exec-mem-rmw cpu (stm8-fetch16 cpu) lo))
+(defstm8-row #x72 #x6 rmw-lptrx   "8-bit RMW ([longptr], X)"   (stm8-exec-mem-rmw cpu (logand (+ (the u32 (stm8-rd16 (stm8-fetch16 cpu))) (the u32 (stm8-cpu-x cpu))) #xFFFFFF) lo))
+
+;;; ---- Rows 8 & 9: Control, Stack & Register Transfers -------------------------------------------
+
+(defstm8 #x00 #x80 iret    "IRET"
+  (setf (stm8-cpu-cc cpu) (stm8-pop8 cpu)
+        (stm8-cpu-a cpu)  (stm8-pop8 cpu)
+        (stm8-cpu-x cpu)  (stm8-pop16 cpu)
+        (stm8-cpu-y cpu)  (stm8-pop16 cpu)
+        (stm8-cpu-pc cpu) (stm8-pop24 cpu)))
+(defstm8 #x00 #x81 ret     "RET"      (setf (stm8-cpu-pc cpu) (logior (logand (stm8-cpu-pc cpu) #xFF0000) (stm8-pop16 cpu))))
+(defstm8 #x00 #x82 int-ext "INT ext"  (setf (stm8-cpu-pc cpu) (stm8-fetch24 cpu)))
+(defstm8 #x00 #x83 trap    "TRAP"     (setf (stm8-cpu-exc cpu) +exc-trap+))
+(defstm8 #x00 #x84 pop-a   "POP A"    (setf (stm8-cpu-a cpu) (stm8-pop8 cpu)))
+(defstm8 #x00 #x85 popw-x  "POPW X"   (setf (stm8-cpu-x cpu) (stm8-pop16 cpu)))
+(defstm8 #x90 #x85 popw-y  "POPW Y"   (setf (stm8-cpu-y cpu) (stm8-pop16 cpu)))
+(defstm8 #x00 #x86 pop-cc  "POP CC"   (setf (stm8-cpu-cc cpu) (stm8-pop8 cpu)))
+(defstm8 #x00 #x87 retf    "RETF"     (setf (stm8-cpu-pc cpu) (stm8-pop24 cpu)))
+(defstm8 #x00 #x88 push-a  "PUSH A"   (stm8-push8 cpu (stm8-cpu-a cpu)))
+(defstm8 #x00 #x89 pushw-x "PUSHW X"  (stm8-push16 cpu (stm8-cpu-x cpu)))
+(defstm8 #x90 #x89 pushw-y "PUSHW Y"  (stm8-push16 cpu (stm8-cpu-y cpu)))
+(defstm8 #x00 #x8A push-cc "PUSH CC"  (stm8-push8 cpu (stm8-cpu-cc cpu)))
+(defstm8 #x00 #x8B brk     "BREAK"    (setf (stm8-cpu-exc cpu) +exc-break+))
+(defstm8 #x00 #x8C ccf     "CCF"      (stm8-set-cc-flag cpu +cc-c+ (if (= (logand (stm8-cpu-cc cpu) +cc-c+) 0) 1 0)))
+(defstm8 #x00 #x8D callf   "CALLF ext"
+  (let ((target (stm8-fetch24 cpu)))
+    (declare (type u32 target))
+    (stm8-push24 cpu (stm8-cpu-pc cpu))
+    (setf (stm8-cpu-pc cpu) target)))
+(defstm8 #x92 #x8D callf-ptr "CALLF [longptr.e]"
+  (let ((target (stm8-rd24 (stm8-fetch16 cpu))))
+    (declare (type u32 target))
+    (stm8-push24 cpu (stm8-cpu-pc cpu))
+    (setf (stm8-cpu-pc cpu) target)))
+(defstm8 #x00 #x8E halt    "HALT"     (setf (stm8-cpu-exc cpu) +exc-halt+ (stm8-cpu-stop cpu) 1))
+(defstm8 #x00 #x8F wfi     "WFI"      (setf (stm8-cpu-exc cpu) +exc-wfi+ (stm8-cpu-stop cpu) 1))
+
+(defstm8 #x00 #x93 ldw-x-y  "LDW X, Y"  (setf (stm8-cpu-x cpu) (stm8-cpu-y cpu)))
+(defstm8 #x90 #x93 ldw-y-x  "LDW Y, X"  (setf (stm8-cpu-y cpu) (stm8-cpu-x cpu)))
+(defstm8 #x00 #x94 ldw-sp-x "LDW SP, X" (setf (stm8-cpu-sp cpu) (stm8-cpu-x cpu)))
+(defstm8 #x90 #x94 ldw-sp-y "LDW SP, Y" (setf (stm8-cpu-sp cpu) (stm8-cpu-y cpu)))
+(defstm8 #x00 #x95 ld-xh-a  "LD XH, A"  (setf (stm8-cpu-x cpu) (logior (ash (the u16 (stm8-cpu-a cpu)) 8) (logand (stm8-cpu-x cpu) #xFF))))
+(defstm8 #x90 #x95 ld-yh-a  "LD YH, A"  (setf (stm8-cpu-y cpu) (logior (ash (the u16 (stm8-cpu-a cpu)) 8) (logand (stm8-cpu-y cpu) #xFF))))
+(defstm8 #x00 #x96 ldw-x-sp "LDW X, SP" (setf (stm8-cpu-x cpu) (stm8-cpu-sp cpu)))
+(defstm8 #x90 #x96 ldw-y-sp-r "LDW Y, SP" (setf (stm8-cpu-y cpu) (stm8-cpu-sp cpu)))
+(defstm8 #x00 #x97 ld-xl-a  "LD XL, A"  (setf (stm8-cpu-x cpu) (logior (logand (stm8-cpu-x cpu) #xFF00) (the u16 (stm8-cpu-a cpu)))))
+(defstm8 #x90 #x97 ld-yl-a  "LD YL, A"  (setf (stm8-cpu-y cpu) (logior (logand (stm8-cpu-y cpu) #xFF00) (the u16 (stm8-cpu-a cpu)))))
+(defstm8 #x00 #x98 rcf      "RCF"       (stm8-set-cc-flag cpu +cc-c+ 0))
+(defstm8 #x00 #x99 scf      "SCF"       (stm8-set-cc-flag cpu +cc-c+ 1))
+(defstm8 #x00 #x9A rim      "RIM"       (stm8-set-cc-flag cpu +cc-i1+ 1) (stm8-set-cc-flag cpu +cc-i0+ 0))
+(defstm8 #x00 #x9B sim      "SIM"       (stm8-set-cc-flag cpu +cc-i1+ 1) (stm8-set-cc-flag cpu +cc-i0+ 1))
+(defstm8 #x00 #x9C rvf      "RVF"       (stm8-set-cc-flag cpu +cc-v+ 0))
+(defstm8 #x00 #x9D nop      "NOP"       nil)
+(defstm8 #x00 #x9E ld-a-xh  "LD A, XH"  (setf (stm8-cpu-a cpu) (logand (ash (stm8-cpu-x cpu) -8) #xFF)))
+(defstm8 #x90 #x9E ld-a-yh  "LD A, YH"  (setf (stm8-cpu-a cpu) (logand (ash (stm8-cpu-y cpu) -8) #xFF)))
+(defstm8 #x00 #x9F ld-a-xl  "LD A, XL"  (setf (stm8-cpu-a cpu) (logand (stm8-cpu-x cpu) #xFF)))
+(defstm8 #x90 #x9F ld-a-yl  "LD A, YL"  (setf (stm8-cpu-a cpu) (logand (stm8-cpu-y cpu) #xFF)))
+
+;;; ---- Special Matrix Overrides (0x72 ADDW/SUBW/CPW, 0x00 1x, 0xA, LDF) --------------------------
+
+(defstm8 #x72 #xA2 subw-y-imm "SUBW Y, #imm16"      (setf (stm8-cpu-y cpu) (stm8-subw cpu (stm8-cpu-y cpu) (stm8-fetch16 cpu))))
+(defstm8 #x72 #xA9 addw-y-imm "ADDW Y, #imm16"      (setf (stm8-cpu-y cpu) (stm8-addw cpu (stm8-cpu-y cpu) (stm8-fetch16 cpu))))
+(defstm8 #x72 #xB0 subw-x-mem "SUBW X, longmem"     (setf (stm8-cpu-x cpu) (stm8-subw cpu (stm8-cpu-x cpu) (stm8-rd16 (stm8-fetch16 cpu)))))
+(defstm8 #x72 #xB2 subw-y-mem "SUBW Y, longmem"     (setf (stm8-cpu-y cpu) (stm8-subw cpu (stm8-cpu-y cpu) (stm8-rd16 (stm8-fetch16 cpu)))))
+(defstm8 #x72 #xB9 addw-y-mem "ADDW Y, longmem"     (setf (stm8-cpu-y cpu) (stm8-addw cpu (stm8-cpu-y cpu) (stm8-rd16 (stm8-fetch16 cpu)))))
+(defstm8 #x72 #xBB addw-x-mem "ADDW X, longmem"     (setf (stm8-cpu-x cpu) (stm8-addw cpu (stm8-cpu-x cpu) (stm8-rd16 (stm8-fetch16 cpu)))))
+(defstm8 #x72 #xF0 subw-x-sp  "SUBW X, (off8, SP)"  (setf (stm8-cpu-x cpu) (stm8-subw cpu (stm8-cpu-x cpu) (stm8-rd16 (logand (+ (stm8-cpu-sp cpu) (stm8-fetch8 cpu)) #xFFFFFF)))))
+(defstm8 #x72 #xF2 subw-y-sp  "SUBW Y, (off8, SP)"  (setf (stm8-cpu-y cpu) (stm8-subw cpu (stm8-cpu-y cpu) (stm8-rd16 (logand (+ (stm8-cpu-sp cpu) (stm8-fetch8 cpu)) #xFFFFFF)))))
+(defstm8 #x72 #xF9 addw-y-sp  "ADDW Y, (off8, SP)"  (setf (stm8-cpu-y cpu) (stm8-addw cpu (stm8-cpu-y cpu) (stm8-rd16 (logand (+ (stm8-cpu-sp cpu) (stm8-fetch8 cpu)) #xFFFFFF)))))
+(defstm8 #x72 #xFB addw-x-sp  "ADDW X, (off8, SP)"  (setf (stm8-cpu-x cpu) (stm8-addw cpu (stm8-cpu-x cpu) (stm8-rd16 (logand (+ (stm8-cpu-sp cpu) (stm8-fetch8 cpu)) #xFFFFFF)))))
+(defstm8 #x72 #xD3 cpw-y-ptrx "CPW Y, ([shortptr], X)"
+  (let ((ea (logand (+ (the u32 (stm8-rd16 (stm8-fetch8 cpu))) (the u32 (stm8-cpu-x cpu))) #xFFFFFF)))
+    (declare (type u32 ea))
+    (stm8-subw cpu (stm8-cpu-y cpu) (stm8-rd16 ea))))
+
+(defstm8 #x00 #x1C addw-x-imm "ADDW X, #imm16"      (setf (stm8-cpu-x cpu) (stm8-addw cpu (stm8-cpu-x cpu) (stm8-fetch16 cpu))))
+(defstm8 #x00 #x1D subw-x-imm "SUBW X, #imm16"      (setf (stm8-cpu-x cpu) (stm8-subw cpu (stm8-cpu-x cpu) (stm8-fetch16 cpu))))
+(defstm8 #x00 #x16 ldw-y-offsp "LDW Y, (off8, SP)"
+  (let ((w (stm8-rd16 (stm8-ea cpu 0 1))))
+    (declare (type u16 w))
+    (stm8-set-cc-nz cpu w 1)
+    (setf (stm8-cpu-y cpu) w)))
+(defstm8 #x00 #x17 ldw-offsp-y "LDW (off8, SP), Y"
+  (let ((ea (stm8-ea cpu 0 1)) (y (stm8-cpu-y cpu)))
+    (declare (type u32 ea) (type u16 y))
+    (stm8-set-cc-nz cpu y 1)
+    (stm8-wr16 ea y)))
+
+;; Immediate / special hi = #xA
+(defstm8 #x00 #xA3 cpw-x-imm  "CPW X, #imm16"       (stm8-subw cpu (stm8-cpu-x cpu) (stm8-fetch16 cpu)))
+(defstm8 #x90 #xA3 cpw-y-imm  "CPW Y, #imm16"       (stm8-subw cpu (stm8-cpu-y cpu) (stm8-fetch16 cpu)))
+(defstm8 #x00 #xAE ldw-x-imm  "LDW X, #imm16"
+  (let ((w (stm8-fetch16 cpu))) (declare (type u16 w)) (stm8-set-cc-nz cpu w 1) (setf (stm8-cpu-x cpu) w)))
+(defstm8 #x90 #xAE ldw-y-imm  "LDW Y, #imm16"
+  (let ((w (stm8-fetch16 cpu))) (declare (type u16 w)) (stm8-set-cc-nz cpu w 1) (setf (stm8-cpu-y cpu) w)))
+(defstm8 #x00 #xAD callr      "CALLR rel8"
+  (let ((off (stm8-sign8 (stm8-fetch8 cpu))))
+    (declare (type (signed-byte 64) off))
+    (stm8-push16 cpu (logand (stm8-cpu-pc cpu) #xFFFF))
+    (setf (stm8-cpu-pc cpu) (logand (+ (the (signed-byte 64) (stm8-cpu-pc cpu)) off) #xFFFFFF))))
+(defstm8 #x00 #xAC jpf-ext    "JPF ext24"           (setf (stm8-cpu-pc cpu) (stm8-fetch24 cpu)))
+(defstm8 #x00 #xAF ldf-a-extx "LDF A, (ext24, X)"
+  (let* ((ext (stm8-fetch24 cpu))
+         (v (stm8-rd8 (logand (+ ext (the u32 (stm8-cpu-x cpu))) #xFFFFFF))))
+    (declare (type u32 ext) (type u8 v))
+    (stm8-set-cc-nz cpu v 0)
+    (setf (stm8-cpu-a cpu) v)))
+(defstm8 #x90 #xAF ldf-a-exty "LDF A, (ext24, Y)"
+  (let* ((ext (stm8-fetch24 cpu))
+         (v (stm8-rd8 (logand (+ ext (the u32 (stm8-cpu-y cpu))) #xFFFFFF))))
+    (declare (type u32 ext) (type u8 v))
+    (stm8-set-cc-nz cpu v 0)
+    (setf (stm8-cpu-a cpu) v)))
+(defstm8 #x00 #xA7 ldf-extx-a "LDF (ext24, X), A"
+  (let* ((ext (stm8-fetch24 cpu)) (v (stm8-cpu-a cpu)))
+    (declare (type u32 ext) (type u8 v))
+    (stm8-set-cc-nz cpu v 0)
+    (stm8-wr8 (logand (+ ext (the u32 (stm8-cpu-x cpu))) #xFFFFFF) v)))
+(defstm8 #x90 #xA7 ldf-exty-a "LDF (ext24, Y), A"
+  (let* ((ext (stm8-fetch24 cpu)) (v (stm8-cpu-a cpu)))
+    (declare (type u32 ext) (type u8 v))
+    (stm8-set-cc-nz cpu v 0)
+    (stm8-wr8 (logand (+ ext (the u32 (stm8-cpu-y cpu))) #xFFFFFF) v)))
+(defstm8-row #x00 #xA alu-imm "ALU A, #imm8"        (stm8-exec-alu-val cpu lo (stm8-fetch8 cpu)))
+
+;; Special LDF longmem/extptr on hi = #xB
+(defstm8 #x00 #xBC ldf-a-ext  "LDF A, ext24"
+  (let ((v (stm8-rd8 (stm8-fetch24 cpu)))) (declare (type u8 v)) (stm8-set-cc-nz cpu v 0) (setf (stm8-cpu-a cpu) v)))
+(defstm8 #x92 #xBC ldf-a-ptr  "LDF A, [longptr.e]"
+  (let ((v (stm8-rd8 (stm8-rd24 (stm8-fetch16 cpu))))) (declare (type u8 v)) (stm8-set-cc-nz cpu v 0) (setf (stm8-cpu-a cpu) v)))
+(defstm8 #x00 #xBD ldf-ext-a  "LDF ext24, A"
+  (let ((addr (stm8-fetch24 cpu)) (v (stm8-cpu-a cpu))) (declare (type u32 addr) (type u8 v)) (stm8-set-cc-nz cpu v 0) (stm8-wr8 addr v)))
+(defstm8 #x92 #xBD ldf-ptr-a  "LDF [longptr.e], A"
+  (let ((addr (stm8-rd24 (stm8-fetch16 cpu))) (v (stm8-cpu-a cpu))) (declare (type u32 addr) (type u8 v)) (stm8-set-cc-nz cpu v 0) (stm8-wr8 addr v)))
+
+;;; ---- Standard EA Matrix Rows (hi in 1, B..F across pages 00/90/91/92/72) -----------------------
+
+(defstm8-row #x00 #x1 mat-00-1 "ALU/LDW (off8, SP)"          (stm8-exec-ea-matrix cpu #x00 #x1 lo))
+(defstm8-row #x00 #xB mat-00-b "ALU/LD/CPW shortmem"         (stm8-exec-ea-matrix cpu #x00 #xB lo))
+(defstm8-row #x00 #xC mat-00-c "ALU/LD/JP/CALL longmem"      (stm8-exec-ea-matrix cpu #x00 #xC lo))
+(defstm8-row #x00 #xD mat-00-d "ALU/LD/JP/CALL (off16, X)"   (stm8-exec-ea-matrix cpu #x00 #xD lo))
+(defstm8-row #x00 #xE mat-00-e "ALU/LD/JP/CALL (off8, X)"    (stm8-exec-ea-matrix cpu #x00 #xE lo))
+(defstm8-row #x00 #xF mat-00-f "ALU/LD/JP/CALL (X)"          (stm8-exec-ea-matrix cpu #x00 #xF lo))
+
+(defstm8-row #x90 #xB mat-90-b "Y-page ALU/LDW shortmem"     (stm8-exec-ea-matrix cpu #x90 #xB lo))
+(defstm8-row #x90 #xC mat-90-c "Y-page ALU/LDW longmem"      (stm8-exec-ea-matrix cpu #x90 #xC lo))
+(defstm8-row #x90 #xD mat-90-d "Y-page ALU/LD (off16, Y)"    (stm8-exec-ea-matrix cpu #x90 #xD lo))
+(defstm8-row #x90 #xE mat-90-e "Y-page ALU/LD (off8, Y)"     (stm8-exec-ea-matrix cpu #x90 #xE lo))
+(defstm8-row #x90 #xF mat-90-f "Y-page ALU/LD (Y)"           (stm8-exec-ea-matrix cpu #x90 #xF lo))
+
+(defstm8-row #x91 #xC mat-91-c "Y-ptr [shortptr]"            (stm8-exec-ea-matrix cpu #x91 #xC lo))
+(defstm8-row #x91 #xD mat-91-d "Y-ptr ([shortptr], Y)"       (stm8-exec-ea-matrix cpu #x91 #xD lo))
+
+(defstm8-row #x92 #xC mat-92-c "X-ptr [shortptr]"            (stm8-exec-ea-matrix cpu #x92 #xC lo))
+(defstm8-row #x92 #xD mat-92-d "X-ptr ([shortptr], X)"       (stm8-exec-ea-matrix cpu #x92 #xD lo))
+
+(defstm8-row #x72 #xC mat-72-c "Longptr [longptr]"           (stm8-exec-ea-matrix cpu #x72 #xC lo))
+(defstm8-row #x72 #xD mat-72-d "Longptr ([longptr], X)"      (stm8-exec-ea-matrix cpu #x72 #xD lo))
+
+;;; ---- Decoder & Executor ------------------------------------------------------------------------
+
+(defun stm8-illegal (cpu insn)
+  (declare (type stm8-cpu cpu) (type (unsigned-byte 16) insn))
+  (setf (stm8-cpu-exc cpu) +exc-illegal+
+        (stm8-cpu-illegal-op cpu) insn)
+  0)
+
+(define-decoder stm8-decode stm8)
+(define-executor stm8-execute stm8 :illegal stm8-illegal)
+
+;;; ---- Step, Run, Start & Reset ------------------------------------------------------------------
 
 (defun stm8-step (cpu)
   "Fetch, decode, and execute one STM8 instruction on CPU."
@@ -429,20 +581,7 @@
     (when (or (= op #x72) (= op #x90) (= op #x91) (= op #x92))
       (setq prefix op)
       (setq op (stm8-fetch8 cpu)))
-    (let ((hi (ash op -4)))
-      (declare (type u8 hi))
-      (cond
-        ((= hi #x2)
-         (let ((off (stm8-sign8 (stm8-fetch8 cpu))))
-           (declare (type (signed-byte 64) off))
-           (when (stm8-cond-p prefix op (stm8-cpu-cc cpu))
-             (setf (stm8-cpu-pc cpu) (logand (+ (the (signed-byte 64) (stm8-cpu-pc cpu)) off) #xFFFFFF)))))
-        ((or (and (= prefix 0) (= hi #x1)) (>= hi #xA))
-         (stm8-exec-matrix cpu prefix op))
-        ((or (= hi #x8) (= hi #x9))
-         (stm8-exec-misc cpu prefix op))
-        (t
-         (stm8-exec-rmw-group cpu prefix op))))
+    (stm8-execute cpu (logior (ash (the u16 prefix) 8) (the u16 op)))
     (setf (stm8-cpu-npc cpu) (stm8-cpu-pc cpu)
           (stm8-cpu-cycles cpu) (+ (stm8-cpu-cycles cpu) 1)))
   0)

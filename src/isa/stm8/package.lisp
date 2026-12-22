@@ -23,5 +23,6 @@
    #:+exc-none+ #:+exc-illegal+ #:+exc-trap+ #:+exc-break+ #:+exc-halt+ #:+exc-wfi+
    #:stm8-rd8 #:stm8-rd16 #:stm8-rd24 #:stm8-wr8 #:stm8-wr16
    #:stm8-cond-p
+   #:stm8-decode #:stm8-execute
    #:stm8-step #:stm8-run #:stm8-start #:stm8-reset
    #:stm8-emit8 #:stm8-emit16 #:stm8-emit24))
