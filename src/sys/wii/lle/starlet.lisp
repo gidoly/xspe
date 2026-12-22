@@ -219,7 +219,7 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
 
 (defun starlet-mmio-read32 (addr)
   (declare (type u32 addr))
-  (sys.gc::hw-read32 (logand addr #xFFFFF)))
+  (sys.gc::hw-read32-raw (logand addr #xFFFFF)))
 
 (defun starlet-reassert-level-irqs ()
   "Re-assert Hollywood level-sensitive IRQ bits in HW_ARMIRQFLAG while their sources remain active.
@@ -274,7 +274,7 @@ UNVERIFIED against live Hollywood hardware."
       ((= off #x040)
        (setq sys.gc::*hw-arm-fiq-mask* val)
        (starlet-update-irqs))
-      (t (sys.gc::hw-write32 off val)
+      (t (sys.gc::hw-write32-raw off val)
          (starlet-update-irqs))))
   nil)
 

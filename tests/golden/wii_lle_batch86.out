@@ -1,0 +1,5 @@
+regs-def: ahb FFFFFFFF aip 00000000 srn FFFFFFFF ver 00000021 compat 00000042 difl 00000013
+lock: done 8600D09E ppc 00000000/FFFFFFFF/00000000 ddr 00000000/CAFE1234 gpio 00000000/000000AA own 00000005 gbout 0000000B
+arm-gpio-irq: assert 00000800 reassert 00000800 clear 00000000
+partial: ahb 00300000 ddr CAFE1234 gpio 000000AA unknown 0 unmapped 0
+[exit 0]

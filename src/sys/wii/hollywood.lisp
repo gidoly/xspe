@@ -60,8 +60,25 @@
 (defconstant +hw-irq-sdhc+  #x00000080) ; bit 7 alias: SDHC0 interrupt (UNVERIFIED live)
 (defconstant +hw-irq-sd1+   #x00000100) ; bit 8 of HW_PPCIRQFLAG/MASK: SDHC1/Wi-Fi interrupt (UNVERIFIED live)
 (defconstant +hw-irq-sdhc1+ #x00000100) ; bit 8 alias: SDHC1/Wi-Fi interrupt (UNVERIFIED live)
-(defconstant +hw-irq-gpio+  #x00000400) ; bit 10 of HW_PPCIRQFLAG/MASK: GPIOB interrupt (UNVERIFIED live)
-(defconstant +hw-irq-ipc+   #x40000000) ; bit 30 of HW_PPCIRQFLAG/MASK: IPC interrupt
+(defconstant +hw-irq-gpio+     #x00000400) ; bit 10 of HW_PPCIRQFLAG/MASK: GPIOB interrupt (UNVERIFIED live)
+(defconstant +hw-irq-arm-gpio+ #x00000800) ; bit 11 of HW_ARMIRQFLAG/MASK: Starlet GPIO interrupt (UNVERIFIED live)
+(defconstant +hw-irq-ipc+      #x40000000) ; bit 30 of HW_PPCIRQFLAG/MASK: IPC interrupt
+;; HW_AHBPROT (0D800064h) Broadway access-enable bits (1=allowed, 0=blocked; UNVERIFIED live bit positions)
+(defconstant +hw-ahbprot-ehci+  #x00000001)
+(defconstant +hw-ahbprot-ohci0+ #x00000002)
+(defconstant +hw-ahbprot-ohci1+ #x00000004)
+(defconstant +hw-ahbprot-sd0+   #x00000008)
+(defconstant +hw-ahbprot-sd1+   #x00000010)
+(defconstant +hw-ahbprot-nand+  #x00000020)
+(defconstant +hw-ahbprot-aes+   #x00000040)
+(defconstant +hw-ahbprot-sha+   #x00000080)
+(defconstant +hw-ahbprot-di+    #x00010000)
+(defconstant +hw-ahbprot-si+    #x00020000)
+(defconstant +hw-ahbprot-exi+   #x00040000)
+(defconstant +hw-ahbprot-ai+    #x00080000)
+(defconstant +hw-ahbprot-gpio+  #x00100000)
+(defconstant +hw-ahbprot-mem+   #x00200000)
+(defconstant +hw-ahbprot-ppc+   #x80000000)
 (defconstant +sdhc-caps+    #x010032B2) ; SDHC v1.0 capabilities (UNVERIFIED live)
 (defconstant +hw-sdhc-data-size+ 8192)  ; 16 * 512B sectors per channel (UNVERIFIED live)
 (defconstant +hw-timer-div+ 384)        ; 729 MHz / 384 = 243 MHz / 128 (~1.8984375 MHz)
@@ -317,6 +334,8 @@ UNVERIFIED against live Hollywood hardware."
       (setq *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-di+))))
   (when (/= (logand (aref *hw-gpio* 4) (aref *hw-gpio* 5)) 0)
     (setq *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-gpio+)))
+  (when (/= (logand (aref *hw-gpio* 12) (aref *hw-gpio* 13)) 0)
+    (setq *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-arm-gpio+)))
   nil)
 
 (defun hw-ehci-update-irq ()
@@ -529,6 +548,75 @@ UNVERIFIED against live Hollywood hardware."
         (setf (aref *hw-gpio* 4) (logior (aref *hw-gpio* 4) hit))
         (hw-gpiob-update-irq))))
   nil)
+
+(defun hw-gpio-in ()
+  "effective HW_GPIO_IN: output pins from OUT (8), input pins from ext (10) with SEEPROM MISO (UNVERIFIED live)"
+  (let* ((dir (aref *hw-gpio* 9))
+         (ext (logior (logandc2 (aref *hw-gpio* 10) +hw-gpio-eep-miso+)
+                      (if (/= *hw-seeprom-miso* 0) +hw-gpio-eep-miso+ 0))))
+    (declare (type u32 dir ext))
+    (logior (logand (aref *hw-gpio* 8) dir)
+            (logandc2 ext dir))))
+
+(defun hw-gpio-update-irq ()
+  "drive +HW-IRQ-ARM-GPIO+ (bit 11) in HW_ARMIRQFLAG from HW_GPIO_INTFLAG & HW_GPIO_INTMASK (UNVERIFIED live)"
+  (if (/= (logand (aref *hw-gpio* 12) (aref *hw-gpio* 13)) 0)
+      (setq *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-arm-gpio+))
+      (setq *hw-arm-irq-flag* (logandc2 *hw-arm-irq-flag* +hw-irq-arm-gpio+)))
+  nil)
+
+(defun hw-gpio-drive (mask val)
+  "drive external Starlet HW_GPIO input pins selected by MASK to VAL and latch INTFLAG on matching edges (UNVERIFIED live)"
+  (declare (type u32 mask val))
+  (let ((old-in (hw-gpio-in)))
+    (declare (type u32 old-in))
+    (setf (aref *hw-gpio* 10)
+          (logior (logandc2 (aref *hw-gpio* 10) mask) (logand val mask)))
+    (let* ((new-in (hw-gpio-in))
+           (changed (logxor old-in new-in))
+           (lvl (aref *hw-gpio* 11))
+           (match (logand (lognot (logxor new-in lvl)) #xFFFFFFFF))
+           (hit (logand changed match)))
+      (declare (type u32 new-in changed lvl match hit))
+      (when (/= hit 0)
+        (setf (aref *hw-gpio* 12) (logior (aref *hw-gpio* 12) hit))
+        (hw-gpio-update-irq))))
+  nil)
+
+(defun hw-ppc-ahb-bit (off)
+  "Return the HW_AHBPROT gate bit for Hollywood register offset OFF, or 0 if ungated (UNVERIFIED live)."
+  (declare (type u32 off))
+  (cond ((and (>= off #x0E0) (< off #x100)) +hw-ahbprot-gpio+)
+        ((and (>= off #x6000) (< off #x6040)) +hw-ahbprot-di+)
+        ((and (>= off #x6400) (< off #x6500)) +hw-ahbprot-si+)
+        ((and (>= off #x6800) (< off #x6840)) +hw-ahbprot-exi+)
+        ((and (>= off #x6C00) (< off #x6C10)) +hw-ahbprot-ai+)
+        ((and (>= off #x10000) (< off #x11000)) +hw-ahbprot-nand+)
+        ((and (>= off #x20000) (< off #x21000)) +hw-ahbprot-aes+)
+        ((and (>= off #x30000) (< off #x31000)) +hw-ahbprot-sha+)
+        ((and (>= off #x40000) (< off #x41000)) +hw-ahbprot-ehci+)
+        ((and (>= off #x50000) (< off #x60000)) +hw-ahbprot-ohci0+)
+        ((and (>= off #x60000) (< off #x70000)) +hw-ahbprot-ohci1+)
+        ((and (>= off #x70000) (< off #x71000)) +hw-ahbprot-sd0+)
+        ((and (>= off #x80000) (< off #x81000)) +hw-ahbprot-sd1+)
+        ((and (>= off #xB4000) (< off #xB4400)) +hw-ahbprot-mem+)
+        (t 0)))
+
+(defun hw-ppc-ahb-read-allowed-p (off)
+  "Return 1 if Broadway may read Hollywood offset OFF under current HW_AHBPROT (UNVERIFIED live)."
+  (declare (type u32 off))
+  (let ((bit (hw-ppc-ahb-bit off)))
+    (declare (type u32 bit))
+    (if (or (= bit 0) (/= (logand *hw-ahbprot* bit) 0)) 1 0)))
+
+(defun hw-ppc-ahb-write-allowed-p (off)
+  "Return 1 if Broadway may write Hollywood offset OFF under current HW_AHBPROT (UNVERIFIED live)."
+  (declare (type u32 off))
+  (cond ((or (= off #x060) (= off #x064) (= off #x070)
+             (= off #x0D8) (= off #x0DC) (= off #x0F8)
+             (= off #x18C) (= off #x194) (= off #x1EC) (= off #x1F0))
+         (if (/= (logand *hw-ahbprot* +hw-ahbprot-ppc+) 0) 1 0))
+        (t (hw-ppc-ahb-read-allowed-p off))))
 
 (defun hw-set-seeprom-word (idx val)
   "Write 16-bit big-endian word VAL into 93C56 SEEPROM slot IDX (0..127)."
@@ -1369,8 +1457,8 @@ UNVERIFIED against live Hollywood hardware."
         (aref arr 15) (logand v #xFF))
   nil)
 
-(defun hw-read32 (off)
-  "read 32-bit Hollywood register at offset OFF (00000h-00FFCh, 10000h NAND, 20000h AES, 30000h SHA, 40000h EHCI, 50000h/60000h OHCI0/1, 70000h/80000h SDHC)"
+(defun hw-read32-raw (off)
+  "read 32-bit Hollywood register at offset OFF without Broadway AHBPROT gating (Starlet/internal path)."
   (declare (type u32 off))
   (cond ((= off #x000) *ipc-ppcmsg*)
         ((= off #x004) *ipc-ppcctrl*)
@@ -1392,13 +1480,7 @@ UNVERIFIED against live Hollywood hardware."
          (let ((i (ash (- off #x0C0) -2)))
            (declare (type u32 i))
            (cond ((= i 2) (hw-gpiob-in))
-                 ((= i 10)
-                  (let* ((dir (aref *hw-gpio* 9))
-                         (ext (logior (logandc2 (aref *hw-gpio* 10) +hw-gpio-eep-miso+)
-                                      (if (/= *hw-seeprom-miso* 0) +hw-gpio-eep-miso+ 0))))
-                    (declare (type u32 dir ext))
-                    (logior (logand (aref *hw-gpio* 8) dir)
-                            (logandc2 ext dir))))
+                 ((= i 10) (hw-gpio-in))
                  (t (aref *hw-gpio* i)))))
         ((= off #x180) *hw-spare0*)      ; HW_SPARE0 (UNVERIFIED live)
         ((= off #x184) *hw-di-flags*)    ; HW_DIFLAGS (UNVERIFIED live)
@@ -1478,8 +1560,8 @@ UNVERIFIED against live Hollywood hardware."
          (aref *hw-mem-ddr* (ash (- off #xB4000) -2)))
         (t (io-unknown +dev-hw+ off 32 0 0) 0)))
 
-(defun hw-write32 (off v)
-  "write 32-bit Hollywood register at offset OFF (000h-FFCh)"
+(defun hw-write32-raw (off v)
+  "write 32-bit Hollywood register at offset OFF without Broadway AHBPROT gating (Starlet/internal path)."
   (declare (type u32 off v))
   (cond ((= off #x000) (setq *ipc-ppcmsg* v))
         ((= off #x004)
@@ -1593,7 +1675,11 @@ UNVERIFIED against live Hollywood hardware."
                   (setf (aref *hw-gpio* 8) v)
                   (hw-seeprom-step v))
                  ((= i 12)              ; HW_GPIO_INTFLAG is W1C
-                  (setf (aref *hw-gpio* 12) (logandc2 (aref *hw-gpio* 12) v)))
+                  (setf (aref *hw-gpio* 12) (logandc2 (aref *hw-gpio* 12) v))
+                  (hw-gpio-update-irq))
+                 ((= i 13)              ; HW_GPIO_INTMASK
+                  (setf (aref *hw-gpio* 13) v)
+                  (hw-gpio-update-irq))
                  (t (setf (aref *hw-gpio* i) v)))))
         ((= off #x180) (setq *hw-spare0* v)) ; HW_SPARE0 (UNVERIFIED live)
         ((= off #x184) (setq *hw-di-flags* v)) ; HW_DIFLAGS (UNVERIFIED live)
@@ -1830,6 +1916,31 @@ UNVERIFIED against live Hollywood hardware."
   nil)
 
 ;;; ---- Broadway boot setup (hooked from src/sys/gc/dol.lisp) -----------------------------------
+
+(defun hw-read32 (off)
+  "Broadway-facing 32-bit Hollywood MMIO read with HW_AHBPROT enforcement (UNVERIFIED live)."
+  (declare (type u32 off))
+  (if (= (hw-ppc-ahb-read-allowed-p off) 1)
+      (hw-read32-raw off)
+      0))
+
+(defun hw-write32 (off v)
+  "Broadway-facing 32-bit Hollywood MMIO write with HW_AHBPROT and HW_GPIOB_OWNER enforcement (UNVERIFIED live)."
+  (declare (type u32 off v))
+  (when (= (hw-ppc-ahb-write-allowed-p off) 1)
+    (cond
+      ;; HW_GPIOB per-pin ownership mask (0DC): bits set to 1 are Starlet-exclusive (UNVERIFIED live polarity).
+      ((or (= off #x0C0) (= off #x0C4) (= off #x0CC) (= off #x0D4))
+       (let* ((i (ash (- off #x0C0) -2))
+              (owner (aref *hw-gpio* 7))
+              (merged (logior (logand (aref *hw-gpio* i) owner)
+                              (logandc2 v owner))))
+         (declare (type u32 i owner merged))
+         (hw-write32-raw off merged)))
+      ((= off #x0D0) ; HW_GPIOB_INTFLAG W1C masked by ~HW_GPIOB_OWNER
+       (hw-write32-raw off (logandc2 v (aref *hw-gpio* 7))))
+      (t (hw-write32-raw off v))))
+  nil)
 
 (defun dol-boot-more ()
   "Broadway high-BAT setup (MEM2 at 90000000h/D0000000h) and Wii low-memory globals ([DOLPHIN] Boot_BS2Emu.cpp)"
