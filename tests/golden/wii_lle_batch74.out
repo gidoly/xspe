@@ -1,0 +1,4 @@
+wbfs-di: active 1 flags 0 open 1 tid 00010000524D4745 rd 1 w CAFE0000/CAFE0004/CAFE000F raw 1 cls 1 post 2 err 1/00052100
+starlet-h0-ok: match 1 id 524D4745 mag 5D1C9EA3 h 9672BB3F ED07111C 2D448EEB irq 1 pc 10021128
+starlet-h0-bad: match 0 h B59E34BB 700F417F 2C62C3D4 pc 10021128
+[exit 0]
