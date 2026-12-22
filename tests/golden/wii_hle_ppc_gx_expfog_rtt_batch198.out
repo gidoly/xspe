@@ -1,0 +1,5 @@
+gx-expfog: f4=FF85BAD5 f5=FF94A8B4 f6=FFCB663B f7=FFBC785C
+gx-rtt: rgba8=FF204080 rgb565=22102210
+done=B198D00E unk=0 unmap=0
+batch198: done
+[exit 0]
