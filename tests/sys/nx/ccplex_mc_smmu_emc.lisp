@@ -191,6 +191,8 @@
 
 (defun test-ccplex-emc-and-car ()
   (reset-for-a64)
+  ;; Latch EMC0 INTSTATUS bit 4 (CLKCHANGE_COMPLETE) in backing reg (temc-read ORs it on read only)
+  (setf (dev-reg *emc0* #x00) #x10)
   ;; Pass 1: EMC broadcast, EMC0/EMC1 MRR & status, EMC0 IRQ mask, and CAR SET/CLR + PLL lock
   (emit-begin)
   (emit-imm32 0 +emc-bc+)

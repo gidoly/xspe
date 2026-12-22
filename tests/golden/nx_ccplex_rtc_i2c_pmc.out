@@ -1,0 +1,25 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 RTC_BUSY ignores writes (RO)
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 RTC ms read returns 400 and latches SHADOW_SECONDS = 3
+ok CCPLEX A57 RTC MSEC_ALARM0 asserts INTR_STATUS, GIC SPI 2, and LIC bank 0 bit 2
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 RTC W1C clears MSEC_ALARM0, GIC SPI 2, and LIC bank 0 bit 2
+ok CCPLEX A57 RTC SEC_ALARM0 raises INTR_STATUS bit 0, GIC SPI 2, and LIC bank 0 bit 2
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 I2C5 MAX77620 CID4 = 35h with NOACK=0
+ok CCPLEX A57 I2C5 packet complete asserts INT_STATUS, GIC SPI 53, and LIC bank 1 bit 21
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 I2C5 PMIC MAX77620 LDO0_CFG2 and MAX77621 CPU/GPU IDs
+ok CCPLEX A57 I2C5 W1C clears INT_STATUS, GIC SPI 53, and LIC bank 1 bit 21
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 PMC PWRGATE_TOGGLE self-clears and updates PWRGATE_STATUS
+ok CCPLEX A57 PMC SEC_DISABLE sticky-locks SCRATCH0 while SCRATCH1 stays writable
+ok CCPLEX A57 PMC SEC_DISABLE2 write-locks then read-locks SECURE_SCRATCH0
+ok CCPLEX A57 PMC_CNTRL MAIN_RST sets *soc-pmc-reset-req*
+ok no unmapped SoC accesses
+nx_ccplex_rtc_i2c_pmc: all passed
+[exit 0]

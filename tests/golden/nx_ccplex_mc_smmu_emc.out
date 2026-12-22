@@ -1,0 +1,24 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 MC carveout sticky REG_CTRL locks hold
+ok CCPLEX A57 MC GPU_ASID/GPUB_ASID hardwire bit 31
+ok CCPLEX A57-configured TZDRAM denies NS read/write while preserving Secure word
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 SMMU 4 MiB section and 4 KiB page translate
+tegra mc: an SMMU fault: client 240 ASID 01 device address 080801234 (said once)
+ok CCPLEX A57 SMMU unmapped fault returns VA
+ok CCPLEX A57 MC fault asserts GIC SPI 77 and LIC bank 2 bit 13
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 MC fault regs and W1C clear GIC SPI 77 / LIC bank 2 bit 13
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 EMC broadcast propagates to EMC0/EMC1 while channels stay independent
+ok CCPLEX A57 EMC0/EMC1 MRR, STATUS, and DIG_DLL_STATUS
+ok CCPLEX A57 EMC0 CLKCHANGE_COMPLETE asserts GIC SPI 78 and LIC bank 2 bit 14
+ok CCPLEX A57 CAR CLK/RST SET/CLR mirrors and PLLC/PLLM LOCK bits
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok CCPLEX A57 EMC0 W1C clears GIC SPI 78 and LIC bank 2 bit 14
+ok no unmapped SoC accesses
+nx_ccplex_mc_smmu_emc: all passed
+[exit 0]
