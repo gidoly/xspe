@@ -263,7 +263,7 @@
 (defconstant +q-submits+ 16)
 (defconstant +q-scratch-gpu+ 24)  ; small GPU scratch area (init pushbuffer + sync packets)
 
-;; NVNcommandBuffer (fits 0x90)
+;; NVNcommandBuffer (fits 0xA0)
 ;; Offset +0x10..+0x17 is left reserved: inlined SDK command-buffer wrappers write a state byte at +0x10.
 (defconstant +cb-magic+ 0)
 (defconstant +cb-recording+ 4)
@@ -287,6 +287,8 @@
 (defconstant +cb-comp-bz+ 132)       ; block z (u16) + shared (u16)
 (defconstant +cb-row-stride+ 136)    ; i32 SetCopyRowStride (cmdstate.lisp), 0 = the copy's own row bytes
 (defconstant +cb-image-stride+ 140)  ; i32 SetCopyImageStride
+(defconstant +cb-cmd-cpu-base+ 144)  ; u64 direct guest CPU VA of current command memory (0 for virtual pools)
+(defconstant +cb-cmd-cpu-cur+ 152)   ; u64 direct guest CPU VA cursor matching +cb-cmd-gpu-cur+
 
 ;; NVNprogram (fits 0x78 for Switch)
 ;; 6 stages x 8 bytes (code GPU address) at +16..+63, plus off_a (VertexA) at +64, block/shared at +72
@@ -364,6 +366,9 @@
 (defparameter *nvn-scratch-mapped* 0)
 (defparameter *nvn-refused* 0)
 (defparameter *nvn-words-written* 0)
+(declaim (type (simple-array (unsigned-byte 64) (256)) *nvn-weak-words*))
+(defparameter *nvn-weak-words* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(weak-globals :own *nvn-weak-words*)
 (defparameter *nvn-submits* 0)
 (defparameter *nvn-said* 0)    ; the messages said once (nvn-say-once): bits 0 to 63
 (defparameter *nvn-said-hi* 0) ; and bits 64 to 127
@@ -613,8 +618,9 @@
 
 (defun nvn-refuse (bit)
   (declare (type (unsigned-byte 8) bit))
-  (setq *nvn-refused* (+ *nvn-refused* 1))
-  (nvn-say-once bit))
+  (strongly (machine)
+    (setq *nvn-refused* (+ *nvn-refused* 1))
+    (nvn-say-once bit)))
 
 (defun nvn-scratch-ensure ()
   "map the internal NVN scratch region into the GMMU once"
@@ -663,6 +669,8 @@
           (aref *nvn-q-cmd-used* i) 0
           (aref *nvn-q-ctl-used* i) 0
           (aref *nvn-q-comp-used* i) 0))
+  (dotimes (i 256)
+    (setf (aref *nvn-weak-words* i) 0))
   nil)
 
 ;;; ---- NVN format -> Maxwell color/depth/vertex format codes (nvn_tic_format.inc, [SCARLETNX]) ---------------

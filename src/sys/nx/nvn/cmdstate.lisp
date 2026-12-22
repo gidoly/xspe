@@ -39,14 +39,15 @@
   (if (and (> n 0) (>= first 0) (< first 16) (<= n (- 16 first)))
       1
       (progn
-        (when (nvn-refuse 47)
-          (say-on 0 "nvn: a list of " (udec (wrap 32 n)) " from " (udec (wrap 32 first)))
-          (case what
-            (0 (say-on 0 " viewports"))
-            (1 (say-on 0 " scissors"))
-            (2 (say-on 0 " depth ranges"))
-            (otherwise (say-on 0 " viewport swizzles")))
-          (say 0 ", outside the 16 viewports: not set"))
+        (strongly (machine)
+          (when (nvn-refuse 47)
+            (say-on 0 "nvn: a list of " (udec (wrap 32 n)) " from " (udec (wrap 32 first)))
+            (case what
+              (0 (say-on 0 " viewports"))
+              (1 (say-on 0 " scissors"))
+              (2 (say-on 0 " depth ranges"))
+              (otherwise (say-on 0 " viewport swizzles")))
+            (say 0 ", outside the 16 viewports: not set")))
         0)))
 
 ;;; ---- viewports, scissors, depth ranges, swizzles ---------------------------------------------------------------
@@ -412,15 +413,16 @@
 (defun nvn-cmd-no-method (bit what)
   "say once that GM20B's class has no method for WHAT"
   (declare (type (unsigned-byte 8) bit) (type (unsigned-byte 32) what))
-  (when (nvn-refuse bit)
-    (say-on 0 "nvn: ")
-    (case what
-      (0 (say-on 0 "SetConservativeRasterDilate"))
-      (1 (say-on 0 "BindCoverageModulationTable"))
-      (2 (say-on 0 "BindShadingRateImage"))
-      (3 (say-on 0 "ShadingRateImagePalette"))
-      (otherwise (say-on 0 "SetShadingRatePaletteMode")))
-    (say 0 " has no method in GM20B's class: no effect"))
+  (strongly (machine)
+    (when (nvn-refuse bit)
+      (say-on 0 "nvn: ")
+      (case what
+        (0 (say-on 0 "SetConservativeRasterDilate"))
+        (1 (say-on 0 "BindCoverageModulationTable"))
+        (2 (say-on 0 "BindShadingRateImage"))
+        (3 (say-on 0 "ShadingRateImagePalette"))
+        (otherwise (say-on 0 "SetShadingRatePaletteMode")))
+      (say 0 " has no method in GM20B's class: no effect")))
   nil)
 
 (defun nvn-cmd-set-zcull-zf32-compression-enable (cb on)
@@ -524,31 +526,31 @@
 ;;; ---- the hooks ------------------------------------------------------------------------------------------------
 
 (defhook nvn-command-buffer-set-viewports "nvnCommandBufferSetViewports"
-  :family command-buffer :ret :void :args ((cb :addr) (first :i32) (n :i32) (v :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (first :i32) (n :i32) (v :addr)) :weak t
   (nvn-cmd-set-viewports cb first n v))
 (defhook nvn-command-buffer-set-scissors "nvnCommandBufferSetScissors"
-  :family command-buffer :ret :void :args ((cb :addr) (first :i32) (n :i32) (rects :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (first :i32) (n :i32) (rects :addr)) :weak t
   (nvn-cmd-set-scissors cb first n rects))
 (defhook nvn-command-buffer-set-depth-ranges "nvnCommandBufferSetDepthRanges"
-  :family command-buffer :ret :void :args ((cb :addr) (first :i32) (n :i32) (ranges :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (first :i32) (n :i32) (ranges :addr)) :weak t
   (nvn-cmd-set-depth-ranges cb first n ranges))
 (defhook nvn-command-buffer-set-viewport-swizzles "nvnCommandBufferSetViewportSwizzles"
-  :family command-buffer :ret :void :args ((cb :addr) (first :i32) (n :i32) (sw :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (first :i32) (n :i32) (sw :addr)) :weak t
   (nvn-cmd-set-viewport-swizzles cb first n sw))
 (defhook nvn-command-buffer-set-depth-bounds "nvnCommandBufferSetDepthBounds"
-  :family command-buffer :ret :void :args ((cb :addr) (on :bool) (lo :f32) (hi :f32))
+  :family command-buffer :ret :void :args ((cb :addr) (on :bool) (lo :f32) (hi :f32)) :weak t
   (nvn-cmd-set-depth-bounds cb on lo hi))
 (defhook nvn-command-buffer-set-depth-clamp "nvnCommandBufferSetDepthClamp"
-  :family command-buffer :ret :void :args ((cb :addr) (on :bool))
+  :family command-buffer :ret :void :args ((cb :addr) (on :bool)) :weak t
   (nvn-cmd-set-depth-clamp cb on))
 (defhook nvn-command-buffer-set-sample-mask "nvnCommandBufferSetSampleMask"
-  :family command-buffer :ret :void :args ((cb :addr) (mask :i32))
+  :family command-buffer :ret :void :args ((cb :addr) (mask :i32)) :weak t
   (nvn-cmd-set-sample-mask cb (wrap 32 mask)))
 (defhook nvn-command-buffer-set-provoking-vertex-mode "nvnCommandBufferSetProvokingVertexMode"
-  :family command-buffer :ret :void :args ((cb :addr) (mode :i32))
+  :family command-buffer :ret :void :args ((cb :addr) (mode :i32)) :weak t
   (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-provoking-vertex) (logand (wrap 32 mode) 1)))
 (defhook nvn-command-buffer-set-patch-size "nvnCommandBufferSetPatchSize"
-  :family command-buffer :ret :void :args ((cb :addr) (size :i32))
+  :family command-buffer :ret :void :args ((cb :addr) (size :i32)) :weak t
   (nvn-cmd-set-patch-size cb size))
 (defhook nvn-command-buffer-set-inner-tessellation-levels "nvnCommandBufferSetInnerTessellationLevels"
   :family command-buffer :ret :void :args ((cb :addr) (levels :addr))
@@ -557,20 +559,20 @@
   :family command-buffer :ret :void :args ((cb :addr) (levels :addr))
   (nvn-cmd-set-tess-levels cb levels 1))
 (defhook nvn-command-buffer-set-render-enable "nvnCommandBufferSetRenderEnable"
-  :family command-buffer :ret :void :args ((cb :addr) (on :bool))
+  :family command-buffer :ret :void :args ((cb :addr) (on :bool)) :weak t
   (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-render-enable-c)
                 (if (/= on 0) (mxv :3d set-render-enable-c mode true) (mxv :3d set-render-enable-c mode false))))
 (defhook nvn-command-buffer-set-render-enable-conditional "nvnCommandBufferSetRenderEnableConditional"
-  :family command-buffer :ret :void :args ((cb :addr) (mode :i32) (addr :u64))
+  :family command-buffer :ret :void :args ((cb :addr) (mode :i32) (addr :u64)) :weak t
   (nvn-cmd-set-render-enable-conditional cb (wrap 32 mode) addr))
 (defhook nvn-command-buffer-set-conservative-raster-enable "nvnCommandBufferSetConservativeRasterEnable"
-  :family command-buffer :ret :void :args ((cb :addr) (on :bool))
+  :family command-buffer :ret :void :args ((cb :addr) (on :bool)) :weak t
   (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d set-conservative-raster) (if (/= on 0) 1 0)))
 (defhook nvn-command-buffer-set-conservative-raster-dilate "nvnCommandBufferSetConservativeRasterDilate"
-  :family command-buffer :ret :void :args ((cb :addr) (dilate :f32))
+  :family command-buffer :ret :void :args ((cb :addr) (dilate :f32)) :weak t
   (nvn-cmd-set-conservative-raster-dilate cb dilate))
 (defhook nvn-command-buffer-set-subpixel-precision-bias "nvnCommandBufferSetSubpixelPrecisionBias"
-  :family command-buffer :ret :void :args ((cb :addr) (x :i32) (y :i32))
+  :family command-buffer :ret :void :args ((cb :addr) (x :i32) (y :i32)) :weak t
   (nvn-cmd-set-subpixel-precision-bias cb x y))
 (defhook nvn-command-buffer-bind-coverage-modulation-table "nvnCommandBufferBindCoverageModulationTable"
   :family command-buffer :ret :void :args ((cb :addr) (entries :addr))
@@ -656,13 +658,13 @@
 
 ;; the command buffer's own fields
 (defhook nvn-command-buffer-is-recording "nvnCommandBufferIsRecording"
-  :family command-buffer :ret :bool :args ((cb :addr))
+  :family command-buffer :ret :bool :args ((cb :addr)) :weak t
   (if (= (nr32 (+ cb +cb-recording+)) 0) 0 1))
 (defhook nvn-command-buffer-set-copy-row-stride "nvnCommandBufferSetCopyRowStride"
-  :family command-buffer :ret :void :args ((cb :addr) (stride :isize))
+  :family command-buffer :ret :void :args ((cb :addr) (stride :isize)) :weak t
   (nw32 (+ cb +cb-row-stride+) (wrap 32 stride)))
 (defhook nvn-command-buffer-set-copy-image-stride "nvnCommandBufferSetCopyImageStride"
-  :family command-buffer :ret :void :args ((cb :addr) (stride :isize))
+  :family command-buffer :ret :void :args ((cb :addr) (stride :isize)) :weak t
   (nw32 (+ cb +cb-image-stride+) (wrap 32 stride)))
 (defhook nvn-command-buffer-get-copy-row-stride "nvnCommandBufferGetCopyRowStride"
   :family command-buffer :ret :isize :args ((cb :addr))

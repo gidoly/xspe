@@ -42,17 +42,17 @@
 
 (defhook hook-memmove "memcpy"
   :family libc :ret :addr :args ((dst :addr) (src :addr) (size :u64))
-  :pure 1
+  :pure 1 :weak t
   (mem-move dst src size)
   dst)
 
 (defhook hook-memmove "memmove"
   :family libc :ret :addr :args ((dst :addr) (src :addr) (size :u64))
-  :pure 1)
+  :pure 1 :weak t)
 
 (defhook hook-memset "memset"
   :family libc :ret :addr :args ((dst :addr) (value :i32) (size :u64))
-  :pure 1
+  :pure 1 :weak t
   (let* ((b (logand value #xFF))
          (w (* (the (unsigned-byte 64) b) #x0101010101010101))
          (i 0))

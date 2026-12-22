@@ -118,6 +118,7 @@
                           :hi (or (getf plist :hi) #xFFFFFFFF) :layouts (getf plist :layouts)
                           :pure (or (getf plist :pure) 0) :check (getf plist :check)
                           :pattern (or (getf plist :pattern) 0) :a32 (or (getf plist :a32) 0)
+                          :weak (or (getf plist :weak) nil)
                           :abi :aapcs64
                           :via (hook-check-via symbol plist *hook-nx-vias* :any)
                           :install (hook-check-install symbol plist '(:thunk) :thunk)
@@ -145,6 +146,7 @@
 (defparameter *hook-site-tramp* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0)) ; 1: it has one
 (defparameter *hook-site-orig-word* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *hook-site-invalid* (make-array 2048 :element-type '(unsigned-byte 8) :initial-element 0))
+(weak-globals :frozen *hook-sites* *hook-site-entry* *hook-site-invalid*)
 (defparameter *hook-site-tramp-pc* (make-array 2048 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *hook-site* 0)        ; the site the running body was entered at
 (defparameter *hook-resumed* 0)     ; 1: the body runs again after its wait

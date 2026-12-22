@@ -14,8 +14,9 @@
   (if (<= mode 14)
       mode
       (progn
-        (when (nvn-refuse 11)
-          (say 0 "nvn: draw primitive " (udec mode) " is past 14 (PATCHES): using TRIANGLES (4)"))
+        (strongly (machine)
+          (when (nvn-refuse 11)
+            (say 0 "nvn: draw primitive " (udec mode) " is past 14 (PATCHES): using TRIANGLES (4)")))
         (mxv :3d begin op triangles))))
 
 (defun nvn-index-bytes (type)

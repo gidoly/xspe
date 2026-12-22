@@ -373,6 +373,65 @@
                      (logtest (nr32 (+ +t-ctl-mem+ #x2100)) +nvn-ctl-last+))
                '(0 t t t t))))
 
+  ;; 6. Direct CPU-backed command memory fast path:
+  ;; CPU-backed pool sets +cb-cmd-cpu-base+/+cb-cmd-cpu-cur+ and nvn-emit-word writes directly into guest memory
+  ;; while advancing both CPU and GPU cursors; virtual pool zeroes both CPU fields.
+  (let ((off #x36000)
+        (mp-cpu (nr64 (+ mp +mp-memory+)))
+        (vpool (+ +t-obj-base+ #x2800)))
+    (nvn-cmd-add-command-memory cb mp off #x100)
+    (let ((cbase (nr64 (+ cb +cb-cmd-cpu-base+)))
+          (ccur0 (nr64 (+ cb +cb-cmd-cpu-cur+)))
+          (gcur0 (nr64 (+ cb +cb-cmd-gpu-cur+))))
+      (nvn-emit-word cb #xDEADBEEF)
+      (t-check "cbmem direct cpu: cursor advance and guest write"
+               (list (= cbase (+ mp-cpu off))
+                     (= ccur0 cbase)
+                     (= (nr64 (+ cb +cb-cmd-cpu-cur+)) (+ ccur0 4))
+                     (= (nr64 (+ cb +cb-cmd-gpu-cur+)) (+ gcur0 4))
+                     (nr32 cbase))
+               '(t t t t #xDEADBEEF)))
+    (nw64 (+ vpool +mp-memory+) (+ mp-cpu off))
+    (nw64 (+ vpool +mp-gpu+) (nr64 (+ mp +mp-gpu+)))
+    (nw32 (+ vpool +mp-flags+) +nvn-pool-virtual+)
+    (nvn-cmd-add-command-memory cb vpool 0 #x100)
+    (t-check "cbmem direct cpu: virtual pool clears cpu base/cur"
+             (list (nr64 (+ cb +cb-cmd-cpu-base+))
+                   (nr64 (+ cb +cb-cmd-cpu-cur+)))
+             '(0 0)))
+
+  ;; 7. Weak-hook dispatch triggering guest memory callback (hook-call-guest from :weak t hook):
+  ;; Weak hooks bypass hook-enter (*hook-depth* = 0, *hook-on-kcpu* = 0); nvn-cb-ensure must establish
+  ;; and restore callback depth/kcpu state around hook-call-guest so command-memory growth succeeds.
+  (let ((stub-vp (lookup "nvnCommandBufferSetViewport"))
+        (ref0 *nvn-refused*)
+        (ret (+ +t-obj-base+ #x8300)))
+    (nw64 data 0)
+    (nw64 (+ data #x38) #x38000)
+    (nw64 (+ data #x40) #x400)
+    (nvn-cmd-add-command-memory cb mp #x3A000 8)
+    (nvn-cmd-add-control-memory cb (+ +t-ctl-mem+ #x2200) #x80)
+    (nvn-cmd-begin-recording cb)
+    (setf (aref (a64-x cpu) 0) cb
+          (aref (a64-x cpu) 1) 0
+          (aref (a64-x cpu) 2) 0
+          (aref (a64-x cpu) 3) 1280
+          (aref (a64-x cpu) 4) 720
+          (aref (a64-x cpu) 30) ret
+          (a64-pc cpu) stub-vp
+          (a64-npc cpu) stub-vp
+          (a64-exc cpu) +exc-none+
+          os.horizon.nn::*hook-depth* 0
+          os.horizon.nn::*hook-on-kcpu* 0)
+    (let ((r (os.horizon.kernel:hook-trap-weak sched:*thr-current* cpu stub-vp (ldb (byte 16 5) (nr32 stub-vp)))))
+      (t-check "cbmem weak: callback ran and restored hook depth/kcpu"
+               (list r
+                     (nr64 data)
+                     (= *nvn-refused* ref0)
+                     os.horizon.nn::*hook-depth*
+                     os.horizon.nn::*hook-on-kcpu*)
+               '(0 1 t 0 0))))
+
   (nvn-cmd-finalize cb)
   (nvn-queue-finalize q)
   (nvn-memory-pool-finalize mp)

@@ -139,6 +139,24 @@
                                           ((= (hook-int-bits ret) 64) '(wrap 64 v))
                                           (t `(wrap ,(hook-int-bits ret) v))))))))))))
 
+  (defun hook-run-weak-branch (k decl)
+    (let* ((p (second decl)) (ret (getf p :ret))
+           (arg-forms (mapcar (lambda (a place) (hook-arg-form (second a) place))
+                              (getf p :args) (hook-layout :aapcs64 (getf p :args))))
+           (ret-place (hook-ret-place :aapcs64 ret))
+           (call `(,(hook-fn-name (getf p :handler) (getf p :layouts)) cpu ,@arg-forms)))
+      `(,k ,(if (null ret-place)
+                `(progn ,call 0)
+                `(let ((v ,call))
+                   ,(ecase (first ret-place)
+                      (:v `(setf (aref (a64-v cpu) ,*hook-res-vreg*)
+                                 (wrap ,(if (eq ret :f32) 32 64) v)))
+                      (:x `(setf (aref (a64-x cpu) ,*hook-res-reg*)
+                                 ,(cond ((eq ret :bool) '(if (= v 0) 0 1))
+                                        ((= (hook-int-bits ret) 64) '(wrap 64 v))
+                                        (t `(wrap ,(hook-int-bits ret) v))))))
+                   0)))))
+
   (defun hook-key-code (key) (ecase key (:any 0) (:sdk 1) (:nvn 2) (:movie 3)))
 
   (defun hook-handler-weak-kind (handler)
@@ -265,7 +283,17 @@
            (case k
              ,@(loop for d in decls for i from 0 when (hook-described-decl-p d) collect (hook-run-branch i d))
              (t nil))
-           nil)))))
+           nil)
+         (defun hook-run-weak (cpu k)
+           "lock-free dispatch for :weak hook entry K -> 0 on handled, or OS-CALL-NOT-WEAK"
+           (declare (type a64 cpu) (type (unsigned-byte 32) k) (ignorable cpu k))
+           ,(if (eq (getf (find-model 'core::build nil) :rec-host :x86) :a64)
+                'os-call-not-weak
+                `(case k
+                   ,@(loop for d in decls for i from 0
+                           when (and (hook-described-decl-p d) (getf (second d) :weak))
+                             collect (hook-run-weak-branch i d))
+                   (otherwise os-call-not-weak))))))))
 
 (define-hook-dispatch)
 
@@ -992,13 +1020,24 @@
     (return-from hook-trap-weak os-call-not-weak))
   (let ((site (- n +hook-trap+ 1)))
     (declare (type (unsigned-byte 32) site))
-    (when (>= site *hook-boot-sites*)
+    (when (>= site *hook-sites*)
       (return-from hook-trap-weak os-call-not-weak))
-    (let ((kind (aref *hook-boot-weak-kind* site))
+    (let ((kind (if (< site *hook-boot-sites*) (aref *hook-boot-weak-kind* site) +hook-weak-none+))
           (base (* slot +hook-weak-stride+)))
       (declare (type (unsigned-byte 8) kind) (type (unsigned-byte 32) base))
       (cond
-        ((= kind +hook-weak-none+) os-call-not-weak)
+        ((= kind +hook-weak-none+)
+         (when (/= (aref *hook-site-invalid* site) 0)
+           (return-from hook-trap-weak os-call-not-weak))
+         (let ((r (hook-run-weak cpu (aref *hook-site-entry* site))))
+           (declare (type (unsigned-byte 16) r))
+           (when (= r os-call-not-weak)
+             (return-from hook-trap-weak os-call-not-weak))
+           (setf (aref *k-svc-pc* slot) pc
+                 (a64-exc cpu) 0
+                 (a64-pc cpu) (aref (a64-x cpu) (hook-link-reg))
+                 (aref *k-late* slot) 0)
+           0))
         ((= kind +hook-weak-cs-init+)
          (let ((cs (aref (a64-x cpu) 0)))
            (declare (type (unsigned-byte 64) cs))

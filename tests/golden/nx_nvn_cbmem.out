@@ -13,4 +13,7 @@ ok cbmem end copy: CopyCommands stops at +nvn-ctl-last+: T
 ok cbmem end call: +nvn-ctl-last+ ends caller after callee returns: (0 T T 3405691582)
 ok cbmem end jump prev: AddControlMemory < 8B flags prev seg: (0 T T T T 287454020)
 ok cbmem end jump self: AddControlMemory < 8B flags jump: (0 T T T T)
+ok cbmem direct cpu: cursor advance and guest write: (T T T T 3735928559)
+ok cbmem direct cpu: virtual pool clears cpu base/cur: (0 0)
+ok cbmem weak: callback ran and restored hook depth/kcpu: (0 1 T 0 0)
 [exit 0]

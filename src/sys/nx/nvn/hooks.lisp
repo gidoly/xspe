@@ -289,25 +289,25 @@
   :family command-buffer :ret :void :args ((cb :addr) (mem :addr) (sz :usize))
   (nvn-cmd-add-control-memory cb mem sz))
 (defhook nvn-command-buffer-get-command-memory-size "nvnCommandBufferGetCommandMemorySize"
-  :family command-buffer :ret :usize :args ((cb :addr))
+  :family command-buffer :ret :usize :args ((cb :addr)) :weak t
   (nvn-cmd-get-command-memory-size cb))
 (defhook nvn-command-buffer-get-command-memory-used "nvnCommandBufferGetCommandMemoryUsed"
-  :family command-buffer :ret :usize :args ((cb :addr))
+  :family command-buffer :ret :usize :args ((cb :addr)) :weak t
   (nvn-cmd-get-command-memory-used cb))
 (defhook nvn-command-buffer-get-command-memory-free "nvnCommandBufferGetCommandMemoryFree"
-  :family command-buffer :ret :usize :args ((cb :addr))
+  :family command-buffer :ret :usize :args ((cb :addr)) :weak t
   (nvn-cmd-get-command-memory-free cb))
 (defhook nvn-command-buffer-get-control-memory-size "nvnCommandBufferGetControlMemorySize"
-  :family command-buffer :ret :usize :args ((cb :addr))
+  :family command-buffer :ret :usize :args ((cb :addr)) :weak t
   (nvn-cmd-get-control-memory-size cb))
 (defhook nvn-command-buffer-get-control-memory-used "nvnCommandBufferGetControlMemoryUsed"
-  :family command-buffer :ret :usize :args ((cb :addr))
+  :family command-buffer :ret :usize :args ((cb :addr)) :weak t
   (nvn-cmd-get-control-memory-used cb))
 (defhook nvn-command-buffer-get-control-memory-free "nvnCommandBufferGetControlMemoryFree"
-  :family command-buffer :ret :usize :args ((cb :addr))
+  :family command-buffer :ret :usize :args ((cb :addr)) :weak t
   (nvn-cmd-get-control-memory-free cb))
 (defhook nvn-command-buffer-begin-recording "nvnCommandBufferBeginRecording"
-  :family command-buffer :ret :void :args ((cb :addr))
+  :family command-buffer :ret :void :args ((cb :addr)) :weak t
   (nvn-cmd-begin-recording cb))
 (defhook nvn-command-buffer-end-recording "nvnCommandBufferEndRecording"
   :family command-buffer :ret :u64 :args ((cb :addr))
@@ -316,7 +316,7 @@
   :family command-buffer :ret :void :args ((cb :addr) (n :i32) (handles :addr))
   (nvn-cmd-call-commands cb (wrap 32 n) handles))
 (defhook nvn-command-buffer-barrier "nvnCommandBufferBarrier"
-  :family command-buffer :ret :void :args ((cb :addr) (bits :i32))
+  :family command-buffer :ret :void :args ((cb :addr) (bits :i32)) :weak t
   (nvn-cmd-barrier cb (wrap 32 bits)))
 (defhook nvn-command-buffer-set-texture-pool "nvnCommandBufferSetTexturePool"
   :family command-buffer :ret :void :args ((cb :addr) (tp :addr))
@@ -432,73 +432,73 @@
   (nvn-vertex-stream-state-set-divisor s (wrap 32 div)))
 
 (defhook nvn-command-buffer-bind-blend-state "nvnCommandBufferBindBlendState"
-  :family command-buffer :ret :void :args ((cb :addr) (st :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (st :addr)) :weak t
   (nvn-cmd-bind-blend-state cb st))
 (defhook nvn-command-buffer-bind-color-state "nvnCommandBufferBindColorState"
-  :family command-buffer :ret :void :args ((cb :addr) (st :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (st :addr)) :weak t
   (nvn-cmd-bind-color-state cb st))
 (defhook nvn-command-buffer-bind-channel-mask-state "nvnCommandBufferBindChannelMaskState"
-  :family command-buffer :ret :void :args ((cb :addr) (st :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (st :addr)) :weak t
   (nvn-cmd-bind-channel-mask-state cb st))
 (defhook nvn-command-buffer-bind-depth-stencil-state "nvnCommandBufferBindDepthStencilState"
-  :family command-buffer :ret :void :args ((cb :addr) (st :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (st :addr)) :weak t
   (nvn-cmd-bind-depth-stencil-state cb st))
 (defhook nvn-command-buffer-bind-polygon-state "nvnCommandBufferBindPolygonState"
-  :family command-buffer :ret :void :args ((cb :addr) (st :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (st :addr)) :weak t
   (nvn-cmd-bind-polygon-state cb st))
 (defhook nvn-command-buffer-bind-multisample-state "nvnCommandBufferBindMultisampleState"
-  :family command-buffer :ret :void :args ((cb :addr) (st :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (st :addr)) :weak t
   (nvn-cmd-bind-multisample-state cb st))
 (defhook nvn-command-buffer-bind-vertex-attrib-state "nvnCommandBufferBindVertexAttribState"
-  :family command-buffer :ret :void :args ((cb :addr) (n :i32) (st :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (n :i32) (st :addr)) :weak t
   (nvn-cmd-bind-vertex-attrib-state cb (wrap 32 n) st))
 (defhook nvn-command-buffer-bind-vertex-stream-state "nvnCommandBufferBindVertexStreamState"
-  :family command-buffer :ret :void :args ((cb :addr) (n :i32) (st :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (n :i32) (st :addr)) :weak t
   (nvn-cmd-bind-vertex-stream-state cb (wrap 32 n) st))
 (defhook nvn-command-buffer-bind-vertex-buffer "nvnCommandBufferBindVertexBuffer"
-  :family command-buffer :ret :void :args ((cb :addr) (i :i32) (addr :u64) (sz :usize))
+  :family command-buffer :ret :void :args ((cb :addr) (i :i32) (addr :u64) (sz :usize)) :weak t
   (nvn-cmd-bind-vertex-buffer cb (wrap 32 i) addr sz))
 (defhook nvn-command-buffer-bind-uniform-buffer "nvnCommandBufferBindUniformBuffer"
-  :family command-buffer :ret :void :args ((cb :addr) (st :i32) (i :i32) (addr :u64) (sz :usize))
+  :family command-buffer :ret :void :args ((cb :addr) (st :i32) (i :i32) (addr :u64) (sz :usize)) :weak t
   (nvn-cmd-bind-uniform-buffer cb (wrap 32 st) (wrap 32 i) addr sz))
 (defhook nvn-command-buffer-set-viewport "nvnCommandBufferSetViewport"
-  :family command-buffer :ret :void :args ((cb :addr) (x :i32) (y :i32) (w :i32) (h :i32))
+  :family command-buffer :ret :void :args ((cb :addr) (x :i32) (y :i32) (w :i32) (h :i32)) :weak t
   (nvn-cmd-set-viewport cb x y w h))
 (defhook nvn-command-buffer-set-depth-range "nvnCommandBufferSetDepthRange"
-  :family command-buffer :ret :void :args ((cb :addr) (n :f32) (f :f32))
+  :family command-buffer :ret :void :args ((cb :addr) (n :f32) (f :f32)) :weak t
   (nvn-cmd-set-depth-range cb n f))
 (defhook nvn-command-buffer-set-scissor "nvnCommandBufferSetScissor"
-  :family command-buffer :ret :void :args ((cb :addr) (x :i32) (y :i32) (w :i32) (h :i32))
+  :family command-buffer :ret :void :args ((cb :addr) (x :i32) (y :i32) (w :i32) (h :i32)) :weak t
   (nvn-cmd-set-scissor cb x y w h))
 (defhook nvn-command-buffer-set-blend-color "nvnCommandBufferSetBlendColor"
-  :family command-buffer :ret :void :args ((cb :addr) (rgba :addr))
+  :family command-buffer :ret :void :args ((cb :addr) (rgba :addr)) :weak t
   (nvn-cmd-set-blend-color cb rgba))
 (defhook nvn-command-buffer-set-stencil-value-mask "nvnCommandBufferSetStencilValueMask"
-  :family command-buffer :ret :void :args ((cb :addr) (face :i32) (mask :i32))
+  :family command-buffer :ret :void :args ((cb :addr) (face :i32) (mask :i32)) :weak t
   (nvn-cmd-set-stencil-value-mask cb (wrap 32 face) (wrap 32 mask)))
 (defhook nvn-command-buffer-set-stencil-mask "nvnCommandBufferSetStencilMask"
-  :family command-buffer :ret :void :args ((cb :addr) (face :i32) (mask :i32))
+  :family command-buffer :ret :void :args ((cb :addr) (face :i32) (mask :i32)) :weak t
   (nvn-cmd-set-stencil-mask cb (wrap 32 face) (wrap 32 mask)))
 (defhook nvn-command-buffer-set-stencil-ref "nvnCommandBufferSetStencilRef"
-  :family command-buffer :ret :void :args ((cb :addr) (face :i32) (ref :i32))
+  :family command-buffer :ret :void :args ((cb :addr) (face :i32) (ref :i32)) :weak t
   (nvn-cmd-set-stencil-ref cb (wrap 32 face) (wrap 32 ref)))
 (defhook nvn-command-buffer-set-line-width "nvnCommandBufferSetLineWidth"
-  :family command-buffer :ret :void :args ((cb :addr) (width :f32))
+  :family command-buffer :ret :void :args ((cb :addr) (width :f32)) :weak t
   (nvn-cmd-set-line-width cb width))
 (defhook nvn-command-buffer-set-point-size "nvnCommandBufferSetPointSize"
-  :family command-buffer :ret :void :args ((cb :addr) (sz :f32))
+  :family command-buffer :ret :void :args ((cb :addr) (sz :f32)) :weak t
   (nvn-cmd-set-point-size cb sz))
 (defhook nvn-command-buffer-set-alpha-ref "nvnCommandBufferSetAlphaRef"
-  :family command-buffer :ret :void :args ((cb :addr) (ref :f32))
+  :family command-buffer :ret :void :args ((cb :addr) (ref :f32)) :weak t
   (nvn-cmd-set-alpha-ref cb ref))
 (defhook nvn-command-buffer-set-polygon-offset-clamp "nvnCommandBufferSetPolygonOffsetClamp"
-  :family command-buffer :ret :void :args ((cb :addr) (factor :f32) (units :f32) (clamp :f32))
+  :family command-buffer :ret :void :args ((cb :addr) (factor :f32) (units :f32) (clamp :f32)) :weak t
   (nvn-cmd-set-polygon-offset-clamp cb factor units clamp))
 (defhook nvn-command-buffer-set-primitive-restart "nvnCommandBufferSetPrimitiveRestart"
-  :family command-buffer :ret :void :args ((cb :addr) (on :bool) (idx :i32))
+  :family command-buffer :ret :void :args ((cb :addr) (on :bool) (idx :i32)) :weak t
   (nvn-cmd-set-primitive-restart cb (wrap 32 on) (wrap 32 idx)))
 (defhook nvn-command-buffer-set-rasterizer-discard "nvnCommandBufferSetRasterizerDiscard"
-  :family command-buffer :ret :void :args ((cb :addr) (on :bool))
+  :family command-buffer :ret :void :args ((cb :addr) (on :bool)) :weak t
   (nvn-cmd-set-rasterizer-discard cb (wrap 32 on)))
 (defhook nvn-command-buffer-set-render-targets "nvnCommandBufferSetRenderTargets"
   :family command-buffer :ret :void :args ((cb :addr) (n :i32) (colors :addr) (views :addr) (depth :addr) (dview :addr))
@@ -520,20 +520,20 @@
   (nvn-cmd-bind-program cb prog (wrap 32 stages)))
 
 (defhook nvn-command-buffer-draw-arrays "nvnCommandBufferDrawArrays"
-  :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (first :i32) (count :i32))
+  :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (first :i32) (count :i32)) :weak t
   (nvn-cmd-draw-arrays cb (wrap 32 prim) (wrap 32 first) (wrap 32 count)))
 (defhook nvn-command-buffer-draw-arrays-instanced "nvnCommandBufferDrawArraysInstanced"
-  :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (first :i32) (count :i32) (base-inst :i32) (insts :i32))
+  :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (first :i32) (count :i32) (base-inst :i32) (insts :i32)) :weak t
   (nvn-cmd-draw-arrays-instanced cb (wrap 32 prim) (wrap 32 first) (wrap 32 count)
                                  (wrap 32 base-inst) (wrap 32 insts)))
 (defhook nvn-command-buffer-draw-elements "nvnCommandBufferDrawElements"
-  :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ty :i32) (count :i32) (ib :u64))
+  :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ty :i32) (count :i32) (ib :u64)) :weak t
   (nvn-cmd-draw-elements cb (wrap 32 prim) (wrap 32 ty) (wrap 32 count) ib))
 (defhook nvn-command-buffer-draw-elements-base-vertex "nvnCommandBufferDrawElementsBaseVertex"
-  :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ty :i32) (count :i32) (ib :u64) (base-v :i32))
+  :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ty :i32) (count :i32) (ib :u64) (base-v :i32)) :weak t
   (nvn-cmd-draw-elements-base-vertex cb (wrap 32 prim) (wrap 32 ty) (wrap 32 count) ib (wrap 32 base-v)))
 (defhook nvn-command-buffer-draw-elements-instanced "nvnCommandBufferDrawElementsInstanced"
-  :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ty :i32) (count :i32) (ib :u64) (base-v :i32) (base-inst :i32) (insts :i32))
+  :family command-buffer :ret :void :args ((cb :addr) (prim :i32) (ty :i32) (count :i32) (ib :u64) (base-v :i32) (base-inst :i32) (insts :i32)) :weak t
   (nvn-cmd-draw-elements-instanced cb (wrap 32 prim) (wrap 32 ty) (wrap 32 count) ib
                                    (wrap 32 base-v) (wrap 32 base-inst) (wrap 32 insts)))
 (defhook nvn-command-buffer-clear-color "nvnCommandBufferClearColor"
