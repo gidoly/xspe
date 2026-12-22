@@ -207,6 +207,13 @@ updates *IOS-AES-IV* with final chaining IV (*AES-IV*)"
          (declare (type u32 in-pa in-len))
          (when (and (> in-len 0) (not (ipc-range-ok in-pa in-len)))
            (return-from ios-sha-ioctlv +ipc-einval+))
+         ;; UNVERIFIED exact hardware error code for u32-wrapping SHA_FINAL digest pointer
+         (when (>= out-cnt 2)
+           (let ((dig-pa (ipc-vec-ptr vec-pa (+ in-cnt 1)))
+                 (dig-len (ipc-vec-len vec-pa (+ in-cnt 1))))
+             (declare (type u32 dig-pa dig-len))
+             (when (and (>= dig-len 20) (not (ipc-range-ok dig-pa 20)))
+               (return-from ios-sha-ioctlv +ipc-einval+))))
          (when (= *ios-crypto-buf* 0)
            (setq *ios-crypto-buf* (stage-alloc +ios-crypto-buf-size+)))
          (let* ((bits (ios-sha-load-ctx ctx-pa))

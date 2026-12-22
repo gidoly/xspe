@@ -1,0 +1,6 @@
+thumb-irq: enter FFFF0100/1 pc FFFF0040 r2 440 spsr 7F r6 77 cpsr 5F clr 1
+hw-aes: dma D402010/D402110/1 enc D402020/D402220 irq 1/1 diff 1 rt 1 chain 1 ios A5/5A
+hw-sha: src D403040 irq 1/1 h DA39A3EE 5E6B4B0D 3255BFEF 95601890 AFD80709 ios DEADBEEF
+ios-crypto: init 0/67452301 wrp FFFFFC07/67452301 fin 0/DA39A3EE/AFD80709 aes-wrp FFFFFC07
+err: unmapped 0 unknown 0
+[exit 0]
