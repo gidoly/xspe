@@ -20,15 +20,26 @@
 (defconstant +usbv5-version+ #x00050001)        ; IOS58 USBv5 version
 
 (declaim (type (simple-array u8 (256)) *sdio-hcreg* *kbd-q*)
-         (type (simple-array u8 (2)) *usbv5-devchg-seen*)
+         (type (simple-array u8 (2)) *usbv5-devchg-seen*
+               *usbv5-attached* *usbv5-suspended* *usbv5-alt-iface*)
+         (type (simple-array u32 (2)) *usbv5-cancel-cnt*)
          (type u32 *sdio-clk* *sdio-bus-width*
+               *usb-oh0-port-status* *usb-oh0-cfg* *usb-oh0-cancel-cnt*
                *kbd-q-head* *kbd-q-tail* *kbd-q-count*)
-         (type u8 *kbd-leds*))
+         (type u8 *usb-oh0-suspended* *kbd-leds*))
 
 (defparameter *sdio-hcreg* (make-array 256 :element-type 'u8 :initial-element 0))
 (defparameter *usbv5-devchg-seen* (make-array 2 :element-type 'u8 :initial-element 0))
+(defparameter *usbv5-attached* (make-array 2 :element-type 'u8 :initial-element 0))
+(defparameter *usbv5-suspended* (make-array 2 :element-type 'u8 :initial-element 0))
+(defparameter *usbv5-alt-iface* (make-array 2 :element-type 'u8 :initial-element 0))
+(defparameter *usbv5-cancel-cnt* (make-array 2 :element-type 'u32 :initial-element 0))
 (defparameter *sdio-clk* 0)
 (defparameter *sdio-bus-width* 0)
+(defparameter *usb-oh0-port-status* 0)
+(defparameter *usb-oh0-cfg* 0)
+(defparameter *usb-oh0-suspended* 0)
+(defparameter *usb-oh0-cancel-cnt* 0)
 (defparameter *kbd-q* (make-array 256 :element-type 'u8 :initial-element 0))
 (defparameter *kbd-q-head* 0)
 (defparameter *kbd-q-tail* 0)
@@ -36,22 +47,39 @@
 (defparameter *kbd-leds* 0)
 
 (defun ios-sdio-reset ()
-  "reset SDHC host controller registers, clock/bus-width state, USBv5 devchange state, and /dev/usb/kbd queue"
+  "reset SDHC host controller registers, clock/bus-width state, USBv5/OH0 state, and /dev/usb/kbd queue"
   (dotimes (i 256)
     (setf (aref *sdio-hcreg* i) 0
           (aref *kbd-q* i) 0))
-  (setf (aref *usbv5-devchg-seen* 0) 0
-        (aref *usbv5-devchg-seen* 1) 0)
+  (dotimes (i 2)
+    (setf (aref *usbv5-devchg-seen* i) 0
+          (aref *usbv5-attached* i) 0
+          (aref *usbv5-suspended* i) 0
+          (aref *usbv5-alt-iface* i) 0
+          (aref *usbv5-cancel-cnt* i) 0))
   (setq *sdio-clk* 0 *sdio-bus-width* 0
+        *usb-oh0-port-status* 0 *usb-oh0-cfg* 0
+        *usb-oh0-suspended* 0 *usb-oh0-cancel-cnt* 0
         *kbd-q-head* 0 *kbd-q-tail* 0 *kbd-q-count* 0
         *kbd-leds* 0)
   nil)
 
-(defun ios-usbv5-on-open (slot)
-  "reset first-call USBV5_GETDEVICECHANGE flag when /dev/usb/ven (0) or /dev/usb/hid (1) is opened"
+(defun ios-usbv5-reset-slot (slot)
+  "reset per-slot USBv5 state for /dev/usb/ven (0) or /dev/usb/hid (1)"
   (declare (type u32 slot))
-  (when (< slot 2)
-    (setf (aref *usbv5-devchg-seen* slot) 0))
+  (let ((idx (if (< slot 2) slot 0)))
+    (declare (type u32 idx))
+    (setf (aref *usbv5-devchg-seen* idx) 0
+          (aref *usbv5-attached* idx) 0
+          (aref *usbv5-suspended* idx) 0
+          (aref *usbv5-alt-iface* idx) 0
+          (aref *usbv5-cancel-cnt* idx) 0))
+  nil)
+
+(defun ios-usbv5-on-open (slot)
+  "reset USBv5 slot state when /dev/usb/ven (0) or /dev/usb/hid (1) is opened"
+  (declare (type u32 slot))
+  (ios-usbv5-reset-slot slot)
   nil)
 
 (defun sdio-hcreg-write (reg width val)
@@ -225,9 +253,7 @@
                  +ipc-ok+)
                +ipc-pending+))))
     (#x02                               ; USBV5_SHUTDOWN
-     (let ((idx (if (< slot 2) slot 0)))
-       (declare (type u32 idx))
-       (setf (aref *usbv5-devchg-seen* idx) 0))
+     (ios-usbv5-reset-slot slot)
      +ipc-ok+)
     (#x03                               ; USBV5_GETDEVPARAMS / GETDEVICELIST (no devices)
      (if (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000))))
@@ -239,38 +265,96 @@
                (dotimes (i n)
                  (gc-write8 (wrap 32 (+ out-pa i)) 0))))
            +ipc-ok+)))
+    (#x04                               ; USBV5_ATTACH (no device attached)
+     (if (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000))))
+         +ipc-einval+
+         +ipc-enoent+))
+    (#x05                               ; USBV5_RELEASE
+     (if (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000))))
+         +ipc-einval+
+         (let ((idx (if (< slot 2) slot 0)))
+           (declare (type u32 idx))
+           (setf (aref *usbv5-attached* idx) 0)
+           +ipc-ok+)))
+    (#x06                               ; USBV5_ATTACHFINISH
+     (if (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000))))
+         +ipc-einval+
+         (let ((idx (if (< slot 2) slot 0)))
+           (declare (type u32 idx))
+           (setf (aref *usbv5-attached* idx) 1)
+           +ipc-ok+)))
+    (#x09                               ; USBV5_CANCELENDPOINT
+     (if (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000))))
+         +ipc-einval+
+         (let ((idx (if (< slot 2) slot 0)))
+           (declare (type u32 idx))
+           (setf (aref *usbv5-cancel-cnt* idx)
+                 (wrap 32 (+ (aref *usbv5-cancel-cnt* idx) 1)))
+           +ipc-ok+)))
     (t +ipc-einval+)))
 
-(defun ios-usbv5-ioctlv (ioctl in-cnt out-cnt vec-pa)
-  "IOS_IOCTLV handler for /dev/usb/ven and /dev/usb/hid (IOS58 USBv5 stub, no device attached)"
-  (declare (type u32 ioctl in-cnt out-cnt vec-pa))
+(defun ios-usbv5-ioctlv-slot (slot ioctl in-cnt out-cnt vec-pa)
+  "IOS_IOCTLV handler for /dev/usb/ven (slot 0) and /dev/usb/hid (slot 1)"
+  (declare (type u32 slot ioctl in-cnt out-cnt vec-pa))
   (if (or (> in-cnt 32)
           (> out-cnt 32)
           (and (or (> in-cnt 0) (> out-cnt 0))
                (not (ipc-range-ok vec-pa (* (+ in-cnt out-cnt) 8)))))
       +ipc-einval+
-      (case ioctl
-        (#x00                           ; USBV5_GETVERSION
-         (if (= out-cnt 0)
-             +ipc-einval+
-             (let ((out0-pa (ipc-vec-ptr vec-pa in-cnt))
-                   (out0-len (ipc-vec-len vec-pa in-cnt)))
-               (declare (type u32 out0-pa out0-len))
-               (if (or (< out0-len 4) (not (ipc-range-ok out0-pa 4)))
-                   +ipc-einval+
-                   (progn
-                     (gc-write32 out0-pa +usbv5-version+)
-                     +ipc-ok+)))))
-        (#x06 +ipc-ok+)                 ; USBV5_ATTACHFINISH
-        (#x07 +ipc-ok+)                 ; USBV5_SETALTERNATE
-        (#x08 +ipc-ok+)                 ; USBV5_SUSPEND_RESUME
-        (#x09 +ipc-ok+)                 ; USBV5_CANCELENDPOINT
-        ((#x12 #x13 #x14 #x15) +ipc-enoent+) ; CTRL/INTR/ISO/BULK: no device attached
-        (t +ipc-enoent+))))
+      (let ((idx (if (< slot 2) slot 0)))
+        (declare (type u32 idx))
+        (case ioctl
+          (#x00                         ; USBV5_GETVERSION
+           (if (= out-cnt 0)
+               +ipc-einval+
+               (let ((out0-pa (ipc-vec-ptr vec-pa in-cnt))
+                     (out0-len (ipc-vec-len vec-pa in-cnt)))
+                 (declare (type u32 out0-pa out0-len))
+                 (if (or (< out0-len 4) (not (ipc-range-ok out0-pa 4)))
+                     +ipc-einval+
+                     (progn
+                       (gc-write32 out0-pa +usbv5-version+)
+                       +ipc-ok+)))))
+          (#x04 +ipc-enoent+)           ; USBV5_ATTACH (no device attached)
+          (#x05                         ; USBV5_RELEASE
+           (setf (aref *usbv5-attached* idx) 0)
+           +ipc-ok+)
+          (#x06                         ; USBV5_ATTACHFINISH
+           (setf (aref *usbv5-attached* idx) 1)
+           +ipc-ok+)
+          (#x07                         ; USBV5_SETALTERNATE
+           (when (> in-cnt 0)
+             (let ((in0-pa (ipc-vec-ptr vec-pa 0))
+                   (in0-len (ipc-vec-len vec-pa 0)))
+               (declare (type u32 in0-pa in0-len))
+               (when (and (/= in0-pa 0) (>= in0-len 4) (ipc-range-ok in0-pa 4))
+                 (setf (aref *usbv5-alt-iface* idx)
+                       (logand (gc-read32 in0-pa) #xFF)))))
+           +ipc-ok+)
+          (#x08                         ; USBV5_SUSPEND_RESUME
+           (when (> in-cnt 0)
+             (let ((in0-pa (ipc-vec-ptr vec-pa 0))
+                   (in0-len (ipc-vec-len vec-pa 0)))
+               (declare (type u32 in0-pa in0-len))
+               (when (and (/= in0-pa 0) (>= in0-len 4) (ipc-range-ok in0-pa 4))
+                 (setf (aref *usbv5-suspended* idx)
+                       (if (/= (logand (gc-read32 in0-pa) 1) 0) 1 0)))))
+           +ipc-ok+)
+          (#x09                         ; USBV5_CANCELENDPOINT
+           (setf (aref *usbv5-cancel-cnt* idx)
+                 (wrap 32 (+ (aref *usbv5-cancel-cnt* idx) 1)))
+           +ipc-ok+)
+          ((#x12 #x13 #x14 #x15) +ipc-enoent+) ; CTRL/INTR/ISO/BULK: no device attached
+          (t +ipc-enoent+)))))
 
-(defun ios-usb-oh0-ioctl (ioctl out-pa out-len)
-  "IOS_IOCTL handler for /dev/usb/oh0 (USBv0 minimal hub stub)"
-  (declare (type u32 ioctl out-pa out-len))
+(defun ios-usbv5-ioctlv (ioctl in-cnt out-cnt vec-pa)
+  "IOS_IOCTLV handler for /dev/usb/ven and /dev/usb/hid (slot 0 default wrapper)"
+  (declare (type u32 ioctl in-cnt out-cnt vec-pa))
+  (ios-usbv5-ioctlv-slot 0 ioctl in-cnt out-cnt vec-pa))
+
+(defun ios-usb-oh0-ioctl-ex (ioctl in-pa in-len out-pa out-len)
+  "IOS_IOCTL handler for /dev/usb/oh0 with input buffer for SETRHPORTSTATUS/SETCFG"
+  (declare (type u32 ioctl in-pa in-len out-pa out-len))
   (case ioctl
     (#x00                               ; USBV0_GETDEVLIST
      (if (and (> out-len 0)
@@ -287,7 +371,7 @@
          +ipc-einval+
          (progn
            (when (and (/= out-pa 0) (>= out-len 4))
-             (gc-write32 out-pa 0))
+             (gc-write32 out-pa *usb-oh0-port-status*))
            +ipc-ok+)))
     (#x02                               ; USBV0_GETRHDESCR (zeroed, no hub devices)
      (if (and (> out-len 0) (not (ipc-range-ok out-pa (min out-len #x10000))))
@@ -299,9 +383,20 @@
                (dotimes (i n)
                  (gc-write8 (wrap 32 (+ out-pa i)) 0))))
            +ipc-ok+)))
-    ((#x05 #x06)                        ; USBV0_SETRHPORTSTATUS / USBV0_SETCFG
+    (#x05                               ; USBV0_SETRHPORTSTATUS
+     (when (and (>= in-len 4) (/= in-pa 0) (ipc-range-ok in-pa 4))
+       (setq *usb-oh0-port-status* (gc-read32 in-pa)))
+     +ipc-ok+)
+    (#x06                               ; USBV0_SETCFG
+     (when (and (>= in-len 4) (/= in-pa 0) (ipc-range-ok in-pa 4))
+       (setq *usb-oh0-cfg* (gc-read32 in-pa)))
      +ipc-ok+)
     (t +ipc-einval+)))
+
+(defun ios-usb-oh0-ioctl (ioctl out-pa out-len)
+  "IOS_IOCTL handler for /dev/usb/oh0 (USBv0 minimal hub stub)"
+  (declare (type u32 ioctl out-pa out-len))
+  (ios-usb-oh0-ioctl-ex ioctl 0 0 out-pa out-len))
 
 (defun ios-usb-oh0-ioctlv (ioctl in-cnt out-cnt vec-pa)
   "IOS_IOCTLV handler for /dev/usb/oh0 (USBv0 minimal hub stub)"
@@ -348,7 +443,14 @@
                  +ipc-ok+))))
         ((#x03 #x04 #x05 #x06)          ; CTRL/BLK/INTR/ISO: no device attached
          +ipc-enoent+)
-        ((#x07 #x08 #x09)               ; SUSPENDDEV/RESUMEDEV/CANCELENDPOINT
+        (#x07                           ; USBV0_SUSPENDDEV
+         (setq *usb-oh0-suspended* 1)
+         +ipc-ok+)
+        (#x08                           ; USBV0_RESUMEDEV
+         (setq *usb-oh0-suspended* 0)
+         +ipc-ok+)
+        (#x09                           ; USBV0_CANCELENDPOINT
+         (setq *usb-oh0-cancel-cnt* (wrap 32 (+ *usb-oh0-cancel-cnt* 1)))
          +ipc-ok+)
         (t +ipc-einval+))))
 

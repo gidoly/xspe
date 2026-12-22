@@ -1,0 +1,6 @@
+usbv5-ven-b158: io FFFFFFFA/0/1/0/0/0/1 iv FFFFFFFA/0/1/0/3/0/1/0/0/0/2/0/0 sd 0/0/0
+usbv5-hid-b158: att 0/1/0 alt 0/2/0 sus 0/1/0 sd 0/0/0/0
+oh0-b158: ps 0/00000103/00000103 cfg 0/2 sus 0/1/0/0 can 0/1
+ncd-b158: wr 0 wc1 0/A55A1234 wc2 0/0/A55A1234 ls1 0/0 ls2 0/0/0 tif 0/0 cs 0/0
+batch158-done: unknown 0 unmapped 0
+[exit 0]

@@ -1315,7 +1315,7 @@ UNVERIFIED against live Hollywood hardware."
     (14                                 ; /dev/usb/ven, /dev/usb/hid
      (ios-usbv5-ioctl (aref *ios-fd-slot* fd) ioctl out-pa out-len))
     (15                                 ; /dev/usb/oh0
-     (ios-usb-oh0-ioctl ioctl out-pa out-len))
+     (ios-usb-oh0-ioctl-ex ioctl in-pa in-len out-pa out-len))
     (17                                 ; /dev/net/wd/command
      (ios-wd-ioctl ioctl in-pa in-len out-pa out-len))
     (18                                 ; /dev/usb/kbd
@@ -1386,9 +1386,9 @@ UNVERIFIED against live Hollywood hardware."
               (say 1 "wii: /dev/di IOS_IOCTLV " (hex ioctl 4) " is not implemented"))
             +ipc-einval+))))
 
-(defun ios-handle-ioctlv (req-pa kind ioctl in-cnt out-cnt vec-pa)
+(defun ios-handle-ioctlv (req-pa fd kind ioctl in-cnt out-cnt vec-pa)
   "IOS_IOCTLV handler for device KIND"
-  (declare (type u8 kind) (type u32 req-pa ioctl in-cnt out-cnt vec-pa))
+  (declare (type u8 kind) (type u32 req-pa fd ioctl in-cnt out-cnt vec-pa))
   (case kind
     (1 (ios-es-ioctlv ioctl in-cnt out-cnt vec-pa))
     (3 (ios-fs-ioctlv ioctl in-cnt out-cnt vec-pa))
@@ -1399,7 +1399,7 @@ UNVERIFIED against live Hollywood hardware."
     (10 (ios-ncd-ioctlv ioctl in-cnt out-cnt vec-pa))
     (12 (ios-so-ioctlv ioctl in-cnt out-cnt vec-pa))
     (13 (ios-sdio-ioctlv-checked ioctl in-cnt out-cnt vec-pa))
-    (14 (ios-usbv5-ioctlv ioctl in-cnt out-cnt vec-pa))
+    (14 (ios-usbv5-ioctlv-slot (aref *ios-fd-slot* fd) ioctl in-cnt out-cnt vec-pa))
     (15 (ios-usb-oh0-ioctlv ioctl in-cnt out-cnt vec-pa))
     (16 (ios-ssl-ioctlv ioctl in-cnt out-cnt vec-pa))
     (17 (ios-wd-ioctlv ioctl in-cnt out-cnt vec-pa))
@@ -1466,7 +1466,7 @@ UNVERIFIED against live Hollywood hardware."
 
 (defwii-ios 7 "IOS_Ioctlv" :ret :i32
   :args ((ioctl :u32) (in-cnt :u32) (out-cnt :u32) (vec-pa :addr))
-  (if (/= kind +ios-dev-none+) (ios-handle-ioctlv req-pa kind ioctl in-cnt out-cnt vec-pa) +ipc-einval+))
+  (if (/= kind +ios-dev-none+) (ios-handle-ioctlv req-pa fd kind ioctl in-cnt out-cnt vec-pa) +ipc-einval+))
 
 (define-swi-dispatch wii-ios-dispatch
   :abi :ppc32-eabi
