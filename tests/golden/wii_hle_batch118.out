@@ -1,0 +1,7 @@
+prog-exc: cnt 1 srr0 80003118 srr1 00028030
+fpunavail-exc: cnt 1 srr0 8000311C srr1 00008030 msr-end 0000A030
+fp-arith: fadd 40800000 ps-add 40900000/40D00000 ps-mul 40900000/41200000
+mem-sync: m1 B118D00E m2 1/1/40800000/40900000/40D00000/40900000/41200000/B118D00E
+unmapped: 0 io-unknown: 0
+hle-batch118: done
+[exit 0]
