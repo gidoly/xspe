@@ -1,0 +1,59 @@
+ok ounce cores: 6
+ok ounce heap-region-size 12GiB: 12884901888
+ok ounce alias-region-size 128GiB: 137438953472
+ok ounce application-pool 9152MiB: 9596567552
+ok ounce aspace-bits: 39
+ok ga10f gpfifo class: 51055
+ok ga10f class 3d: 51095
+ok ga10f class compute: 51136
+ok ga10f class dma: 51125
+ok ga10f class 2d: 36909
+ok ga10f class i2m: 41280
+ok ga10f has pcas2: T
+ok ga10f has tsg: T
+ok ga10f has guest-va: T
+ok cap api-major: 231
+ok cap api-minor: 16
+ok cap workgroup-x: 1536
+ok cap workgroup-y: 1024
+ok cap workgroup-z: 64
+ok cap workgroup-threads: 1536
+ok cap dispatch-max-x: 65535
+ok cap dispatch-max-y: 65535
+ok cap dispatch-max-z: 65535
+ok cap indirect-dispatch-align: 4
+ok cap q-compute-min: 16384
+ok cap q-compute-default: 262144
+ok cap pool-page-size: 65536
+ok pool size=0 refused: 0
+ok storage pool cpu gva: 68720525312
+ok vpool init: 1
+ok vpool gva past 39-bit: T
+ok vpool map ok: 1
+ok vpool unmap ok: 1
+ok vpool map oob refused: 0
+ok vpool map u64 wrap refused: 0
+ok vpool finalized magic cleared: 0
+ok comp program set shaders: 1
+ok sync unfenced wait failed: 3
+ok sync null wait failed: 3
+ok cb comp code bound: 68720656384
+ok cb comp bx/by packed: 262152
+ok cb comp bz/shared packed: 33554433
+ok dispatch gx=0 emits 0: 0
+ok dispatch+barrier+fence emitted words: T
+ok cb fence sync signaled: 0
+ok nvrm export ok: 1
+ok nvrm kind fence: 5
+ok nvrm import ok: 1
+ok nvrm external flag: 1
+ok nvrm syncpt match: T
+ok queue fence sync signaled: 0
+ok imported sync signaled: 0
+ok event misaligned refused: 0
+ok event oob refused: 0
+ok event init ok: 1
+ok event signal write: 7
+ok event signal add: 12
+ok event finalized value 0: 0
+[exit 0]

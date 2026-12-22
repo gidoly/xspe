@@ -36,7 +36,7 @@
                (size (nr64 (+ r +mapreq-size+)))
                (phys (if (= physical 0) 0 (nr64 (+ physical +mp-memory+)))))
           (declare (type (unsigned-byte 64) r physical voff size phys))
-          (cond ((or (logbitp 63 voff) (> (+ voff size) psize))
+          (cond ((or (logbitp 63 voff) (> voff psize) (> size (- psize voff)))
                  (when (nvn-say-once 27)
                    (say 0 "nvn: a virtual pool's mapping request at " (hex voff 8) " of " (hex size 8)
                         " bytes, past its " (hex psize 8) " (the first; the others are not said)"))
