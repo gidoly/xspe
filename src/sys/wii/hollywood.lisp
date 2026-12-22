@@ -614,9 +614,46 @@ UNVERIFIED against live Hollywood hardware."
   (declare (type u32 off))
   (cond ((or (= off #x060) (= off #x064) (= off #x070)
              (= off #x0D8) (= off #x0DC) (= off #x0F8)
-             (= off #x18C) (= off #x194) (= off #x1EC) (= off #x1F0))
+             (= off #x18C) (= off #x190) (= off #x194) (= off #x198)
+             (= off #x1EC) (= off #x1F0))
          (if (/= (logand *hw-ahbprot* +hw-ahbprot-ppc+) 0) 1 0))
         (t (hw-ppc-ahb-read-allowed-p off))))
+
+(defun hw-mem-prot-enabled-p ()
+  "True if HW_MEM_PROT (0D8B420Ah, upper 16 bits of word 0D8B4208h) bit 0 is set (UNVERIFIED live)."
+  (/= (logand (ash (aref *hw-mem-ddr* #x82) -16) 1) 0))
+
+(defun hw-mem-prot-start-pa ()
+  "Start physical address from HW_MEM_PROT_START (0D8B420Ch, lower 16 bits of word 0D8B420Ch, 64 KiB granularity; UNVERIFIED live)."
+  (ash (logand (aref *hw-mem-ddr* #x83) #xFFFF) 16))
+
+(defun hw-mem-prot-end-pa ()
+  "Inclusive end physical address from HW_MEM_PROT_END (0D8B420Eh, upper 16 bits of word 0D8B420Ch, 64 KiB granularity; UNVERIFIED live)."
+  (logior (ash (logand (ash (aref *hw-mem-ddr* #x83) -16) #xFFFF) 16) #xFFFF))
+
+(defun hw-mem-prot-ppc-blocked-p (pa)
+  "True if Broadway access to physical address PA is blocked by HW_MEM_PROT (Starlet bypasses; UNVERIFIED live)."
+  (declare (type u32 pa))
+  (if (and (hw-mem-prot-enabled-p)
+           (>= pa +mem2-base+)
+           (< pa (+ +mem2-base+ +mem2-size+)))
+      (let ((start (hw-mem-prot-start-pa))
+            (end (hw-mem-prot-end-pa)))
+        (declare (type u32 start end))
+        (and (<= start end) (>= pa start) (<= pa end)))
+      nil))
+
+(defun hw-ppc-mem2-read32 (pa)
+  "Broadway-facing 32-bit MEM2 read honoring HW_MEM_PROT (returns 0 when blocked; UNVERIFIED live)."
+  (declare (type u32 pa))
+  (if (hw-mem-prot-ppc-blocked-p pa) 0 (gc-read32 pa)))
+
+(defun hw-ppc-mem2-write32 (pa val)
+  "Broadway-facing 32-bit MEM2 write honoring HW_MEM_PROT (dropped when blocked; UNVERIFIED live)."
+  (declare (type u32 pa val))
+  (unless (hw-mem-prot-ppc-blocked-p pa)
+    (gc-write32 pa val))
+  nil)
 
 (defun hw-set-seeprom-word (idx val)
   "Write 16-bit big-endian word VAL into 93C56 SEEPROM slot IDX (0..127)."

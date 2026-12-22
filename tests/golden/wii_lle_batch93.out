@@ -1,0 +1,8 @@
+boot-chain: otp=BEEF0003 sha0=91172E7C boot0=00001000 b1=B0010001 b2=B0020002 done=D00E0093
+hw-prot: resets=FFFFFFFF clocks=00000123 compat=00000456 ahbprot=00200001 memprot=00010055 memrange=13FF1340
+ahb-gate: clocks-after=00000123 compat-after=00000456 resets-after=FFFFFFFF
+mem-prot: starlet-sec=1055EC00 ppc-sec=00000000 ppc-pub=BEBAFECA
+broadway-ipc: in-reset=1 held-pc=80003100 released=1 ipc-ppc=00000004 ppc-r3=BEBAFECA
+seeprom: w2=5AA5
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+[exit 0]
