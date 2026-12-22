@@ -336,13 +336,13 @@
           (check "BPMP read and SE-decrypted synthetic Pkg1 from SDMMC4 BOOT0"
                  (read-words +pkg1-pt+ 4) pkg1-pt)
           (check "BPMP staged SecMon marker in TZRAM and released CCPLEX core 0"
-                 (list (r32 +tzram-smon+) (soc-cpu-running 0) (soc-cpu-reset-vector 0))
+                 (list (r32 +tzram-smon+) (soc-cpu-running 0) (soc-cpu-reset-vector))
                  (list #x534D4F4E 1 +tzram+))
           ;; ---- Stage 2: CCPLEX A57 EL3 SecMon -> decrypt Pkg2 -> ERET EL1 -> MMU -> SMC -> EL3 -> EL1 ----
           (let ((c (aref *ccplex* 0)))
             (dotimes (i n-el3) (ccplex-step))
             (check "CCPLEX EL3 SecMon verified TZDRAM, decrypted Pkg2, and dropped to EL1"
-                   (list (a64-el c) (a64-pc c) (aref (a64-x c) 12) (read-words +pkg2-pt+ 4) (a64-exc c))
+                   (list (isa.a64:a64-el c) (isa.a64:a64-pc c) (aref (isa.a64:a64-x c) 12) (read-words +pkg2-pt+ 4) (isa.a64:a64-exc c))
                    (list 1 +el1-entry+ #x5345434D pkg2-pt 0))
             ;; Verify TZDRAM blocks NS access while preserving Secure word
             (setf *soc-ns* 1)
@@ -353,13 +353,13 @@
             ;; Step EL1 kernel up through SMC #0 into EL3 vector
             (dotimes (i n-el1-pre) (ccplex-step))
             (check "Horizon EL1 kernel enabled MMU, read Pkg2 via alias VA, and trapped SMC to EL3"
-                   (list (a64-el c) (a64-pc c) (aref (a64-x c) 11) (r32 +pkg2-out+))
+                   (list (isa.a64:a64-el c) (isa.a64:a64-pc c) (aref (isa.a64:a64-x c) 11) (r32 +pkg2-out+))
                    (list 3 +smc-vec+ #x504B3231 #x4B45524E))
             ;; Step EL3 SMC handler (returns to EL1 via ERET) and EL1 post-SMC store
             (dotimes (i (+ n-smc 2)) (ccplex-step))
             (check "EL3 SMC handler returned to EL1 and recorded SMC result via aliased VA"
-                   (list (a64-el c) (ldb (byte 6 26) (aref (a64-x c) 14))
-                         (aref (a64-x c) 0) (r32 (+ +pkg2-out+ 4)) (a64-exc c))
+                   (list (isa.a64:a64-el c) (ldb (byte 6 26) (aref (isa.a64:a64-x c) 14))
+                         (aref (isa.a64:a64-x c) 0) (r32 (+ +pkg2-out+ 4)) (isa.a64:a64-exc c))
                    '(1 #x17 #x534D4342 #x534D4342 0))))))
   (check "no unmapped SoC accesses" *soc-unmapped* 0)))
 
