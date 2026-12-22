@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok SCTLR_EL1.UMA trap on DAIFSet + MRS DAIF after retry
+ok SCTLR_EL1.UCT trap on MRS CTR_EL0 + retry value
+ok SCTLR_EL1.DZE trap on DC ZVA + DCZID_EL0.DZP + 64B zeroed
+ok SCTLR_EL1.UCI trap on DC CVAC + IC IVAU allowed after retry
+ok CNTKCTL_EL1 EL0 traps on CNTFRQ_EL0/CNTPCT_EL0 + CNTVCT_EL0 ok
+ok EL0 trap count, done, unmapped == 0
+nx_ccplex_el0_sctlr_cntkctl_traps: all passed
+[exit 0]
