@@ -1,0 +1,14 @@
+ios-boot: marker B0070270 rst FFFFFFFF ahb 00000000->FFFFFFFF
+di-open-id: open 1/44490001 fd 5 ioctl 70 disc 52564C30 magic 5D1C9EA3 tail 5749490F disr 0000001A irq 40000004
+di-dol1: res 64 sha0 D24601C0 ran D0110270 sc-arg 00001270 sc-ret 0D011270 ps-add 40900000 40D00000
+di-dol2: res 64 disr 0000001A irq 40000004/40000004/40000008 ran D0120270 sc-cnt 2 sc-arg 00002270 sc-ret 0D012270 ps-mul 40900000 41200000
+di-dol2-sha1: 2A6BAA61 DBFECC02 E9C56F6C 82BE7FF3 6145B01C mbox 2A6BAA61 close 0 fd-open 0
+fs-write: open 1/46530001 fd 4 len 128 irq 40000004/40000002/40000008 ct-diff 1/1
+fs-wr-sha1: A45DE6AF B6736145 48BEEC45 66263173 3E4B4055 mbox A45DE6AF
+fs-read: len 128 irq 40000002/40000004/40000008 match 1 payload 53415633 00000002 00000270 p5 5A5A0010 tail 5A5A001F
+fs-rd-sha1: A45DE6AF B6736145 48BEEC45 66263173 3E4B4055 mbox A45DE6AF eq 1 close 0 fd-open 0
+atomic-commit: gen 1 cr1 20000000 cr2 00000000
+gx-vi: tfbl 00100000 dcr 0005 pe-sr 000F->0003 tok 0270 pi 0600 cp 000C efb FF2080E0 xfb 6FB86F4F
+grand-summary: rounds 9 open 2 ioctl 3 write 1 read 1 close 2 last 2 verify 600D0270 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
