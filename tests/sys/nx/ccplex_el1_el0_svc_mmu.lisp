@@ -18,7 +18,7 @@
 (defconstant +tzram+ #x7C010000)
 (defconstant +vbar-pa+ #x7C010800)
 (defconstant +vbar-va+ #xFFFFFF807C010800)
-(defconstant +pt-user+ #x80000000)
+(defconstant +mmu-pt-user+ #x80000000)
 (defconstant +pt-kern+ #x80001000)
 (defconstant +ubuf-pa+ #x80002000)
 (defconstant +klog-pa+ #x80003000)
@@ -49,8 +49,8 @@
   ;; User L1 table (TTBR0_EL1 = 0x80000000, T0SZ=25, 4 KiB granule, 1 GiB blocks):
   ;;   Entry 1 (0x40000000..0x7FFFFFFF) -> PA 0x40000000 (AF=1, AP=11 RO, AttrIndx=1)
   ;;   Entry 2 (0x80000000..0xBFFFFFFF) -> PA 0x80000000 (AF=1, AP=01 RW EL1+EL0, AttrIndx=1)
-  (w64 (+ +pt-user+ (* 1 8)) #x400004C5)
-  (w64 (+ +pt-user+ (* 2 8)) #x80000445)
+  (w64 (+ +mmu-pt-user+ (* 1 8)) #x400004C5)
+  (w64 (+ +mmu-pt-user+ (* 2 8)) #x80000445)
   ;; Kernel L1 table (TTBR1_EL1 = 0x80001000, T1SZ=25, 4 KiB granule, 1 GiB blocks):
   ;;   Entry 1 (0xFFFFFF80_40000000..7FFFFFFF) -> PA 0x40000000 (AF=1, AP=00 EL1-only RW, AttrIndx=1)
   ;;   Entry 2 (0xFFFFFF80_80000000..BFFFFFFF) -> PA 0x80000000 (AF=1, AP=00 EL1-only RW, AttrIndx=1)
