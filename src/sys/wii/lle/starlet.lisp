@@ -672,6 +672,8 @@ UNVERIFIED against live Hollywood subword bus behavior."
     (setf (aref (arm-cp15 *starlet*) i) 0))
   (setf (arm-cpsr *starlet*) #xD3
         (arm-pc *starlet*) +starlet-high-base+
+        (arm-npc *starlet*) (+ +starlet-high-base+ 4)
+        (arm-halted *starlet*) 0
         (arm-vbase *starlet*) +starlet-high-base+
         (aref (arm-cp15 *starlet*) +cp15-control+) #x2000)
   (setq *starlet-insns* 0

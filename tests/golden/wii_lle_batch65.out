@@ -1,0 +1,6 @@
+multi-dma-pipe: h 1/1 hdr 8 cnt 1 nw0 53525150 aes 1 dec 0 sha 1/1 sd 0 ist 3 cpsr 53
+dual-cpu-ipc: rst 0 reply D8CAECC6 done 1 armmsg 10004000 halted 1
+ios-crypto-guards: aes FFFFFC07/FFFFFC07/FFFFFC07 sha 0/FFFFFC07/FFFFFC07/FFFFFC07
+ios-sdio-usb: sd 0/2/FFFFFFFE/FFFFFC07/0/1 v5 0/00050001/0/80000001/FFFFFC07 kbd 1/16/FFFFFC07
+srnprot-err: srnprot FFFFFFFF bank 1 unknown 0
+[exit 0]
