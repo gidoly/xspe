@@ -1,0 +1,12 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL2=8, EL1=4)
+ok GICC_IAR returned 1022 with AckCtl=0 for Group 1 IRQ
+ok GICC_AIAR/GICC_AEOIR handled Group 1 TMR1 IRQ in EL3 (cnt=1, INTID=32)
+ok SCR_EL3.FIQ routed Group 0 TMR1 FIQ to EL3 (cnt=1, INTID=32)
+ok GIC IRQ and FIQ lines deasserted on core 0
+ok zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_gic_aiar_grp0_fiq: all passed
+[exit 0]
