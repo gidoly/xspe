@@ -882,11 +882,11 @@ two-thread cross-thread wake probe for both `pthread_cond` and (when
 built with `:sync-ntsync`) `/dev/ntsync` to feed `*sched-conc-table*`.
 On Windows NT (`unix:Windows`, `win32>=500`), `-DXSPE_SYNC_HOST=nt_raw`
 (and `-DXSPE_WAIT_HOST=nt_raw`) selects direct `ntdll.dll` calls
-(`NtAlertThreadByThreadId`, `NtWaitForAlertByThreadId`, and
-`NtWaitForMultipleObjects` via `tools/ctil/resolute/win32/nt_raw.h`),
+(`NtWaitForMultipleObjects` for scheduler per-slot semaphores, multi-object
+syncpoint waits, and frame waits, plus `NtAlertThreadByThreadId` /
+`NtWaitForAlertByThreadId` helpers in `tools/ctil/resolute/win32/nt_raw.h`),
 loading `src/hostisa/wait/nt_raw.lisp` and falling back cleanly to
-`CONDITION_VARIABLE` on older Windows builds lacking
-`NtAlertThreadByThreadId`.
+`CONDITION_VARIABLE` if `NtWaitForMultipleObjects` is unavailable or fails.
 
 ## Measured in kits (tests/hostisa/kitrun.sh)
 

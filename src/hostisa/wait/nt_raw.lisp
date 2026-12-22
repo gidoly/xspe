@@ -3,9 +3,11 @@
 ;;;;
 ;;;; Direct ntdll.dll exports bypassing kernel32/kernelbase wrappers (tools/ctil/resolute/win32/nt_raw.h,
 ;;;; tested by tests/hostisa/nt_raw.c, #3645):
-;;;;   - NtAlertThreadByThreadId / NtWaitForAlertByThreadId (Windows 8+ per-thread alert wake; clean
-;;;;     fallback to CONDITION_VARIABLE when absent on older Windows);
-;;;;   - NtWaitForMultipleObjects (atomic kernel WAIT_ANY / WAIT_ALL multi-object wait and frame wait).
+;;;;   - NtWaitForMultipleObjects (scheduler per-slot semaphore waits in win32.c with clean fallback to
+;;;;     CONDITION_VARIABLE when unavailable or on error, atomic kernel WAIT_ANY / WAIT_ALL multi-object
+;;;;     syncpoint waits, and frame wait);
+;;;;   - NtAlertThreadByThreadId / NtWaitForAlertByThreadId (Windows 8+ per-thread alert helpers exposed
+;;;;     in nt_raw.h and tested by hostisa_nt_raw).
 ;;;;
 ;;;; Measured on live Windows 11 x86-64 via `hostisa_nt_raw --bench` and
 ;;;; `hostisa_framewait_win32_nt_raw` (median / p99 in ns).

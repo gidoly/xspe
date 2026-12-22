@@ -4868,16 +4868,26 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 						      usec ? usec : UINT64_MAX, &idx, &st);
 		EnterCriticalSection(&sched_cs);
 		sched_held = 1;
-		if (sched_nt_waiters[who] > 0)
+		if (rc != 0 && sched_nt_waiters[who] > 0)
 			sched_nt_waiters[who]--;
 		if (rc != -2)
 			return;
 		{
 			static volatile LONG said;
+			int i;
 			if (InterlockedExchange(&said, 1) == 0)
 				fprintf(stderr,
 					CTIL_NAME ": sched: NtWaitForMultipleObjects failed (NTSTATUS 0x%08lX); falling back to CONDITION_VARIABLE\n",
 					(unsigned long)st);
+			/* Wake every thread already parked on a semaphore before disabling nt_raw
+			 * so none can hang forever once signals switch to CONDITION_VARIABLE. */
+			for (i = 0; i < SCHED_WHO; i++) {
+				if (sched_nt_waiters[i] > 0 && sched_nt_sem[i]) {
+					LONG n = (LONG)sched_nt_waiters[i];
+					sched_nt_waiters[i] = 0;
+					ReleaseSemaphore(sched_nt_sem[i], n, NULL);
+				}
+			}
 		}
 		sched_nt_raw_ok = 0;
 	}
@@ -4898,8 +4908,10 @@ void CTIL_N(host_sched_signal)(uint32_t who)
 		return;
 #ifdef CTIL_SYNC_NT_RAW
 	if (sched_nt_raw_ok && sched_nt_sem[who]) {
-		if (sched_nt_waiters[who] > 0)
+		if (sched_nt_waiters[who] > 0) {
+			sched_nt_waiters[who]--;
 			ReleaseSemaphore(sched_nt_sem[who], 1, NULL);
+		}
 		return;
 	}
 #endif
@@ -4912,8 +4924,11 @@ void CTIL_N(host_sched_broadcast)(void)
 #ifdef CTIL_SYNC_NT_RAW
 	if (sched_nt_raw_ok) {
 		for (i = 0; i < SCHED_WHO; i++) {
-			if (sched_nt_waiters[i] > 0 && sched_nt_sem[i])
-				ReleaseSemaphore(sched_nt_sem[i], (LONG)sched_nt_waiters[i], NULL);
+			if (sched_nt_waiters[i] > 0 && sched_nt_sem[i]) {
+				LONG n = (LONG)sched_nt_waiters[i];
+				sched_nt_waiters[i] = 0;
+				ReleaseSemaphore(sched_nt_sem[i], n, NULL);
+			}
 		}
 		return;
 	}
