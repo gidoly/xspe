@@ -1,0 +1,9 @@
+ipc: irq-cnt=2 tx1-armmsg=10006800 tx2-armmsg=10007800 arm-done=CAFEBABE ppc-done=B122D00E
+sdhc0: wr-sysaddr=10006200 rd-sysaddr=10006A00 wr-sts=00000003 irq-set=00000080 irq-clr=00000000
+sdhc0-data: w0=53444843 w1=30444D41 wlast=A55A01FF match=1
+nand: irq-set=00000002 irq-clr=00000000
+nand-data: w0=4E414E44 w1=50414745 wlast=5AA507FF match=1
+mem-sync: arm-sd0=53444843 arm-nand0=4E414E44 ppc-sd0=53444843 ppc-nand0=4E414E44
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch122: done
+[exit 0]
