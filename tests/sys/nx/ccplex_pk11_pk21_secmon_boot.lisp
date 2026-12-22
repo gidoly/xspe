@@ -1,11 +1,19 @@
 ;;;; ccplex_pk11_pk21_secmon_boot.lisp - T210 NX LLE Package1.1 -> Package2 (PK21) boot chain:
-;;;;   EL3 SecMon in TZRAM unwraps PK21 keyslot 8 from TSEC root keyslot 13 via SE KEYTABLE_DST,
-;;;;   locks keyslots 12/13 (NS-denied) and keyslot 8 (KEYREAD/KEYUPDATE-disabled, KEYUSE kept),
-;;;;   decrypts 64-byte (4-block) synthetic PK21 (header + KRN1 + INI1 + payload) via SE AES-128-CTR,
-;;;;   locks SB_CSR.NS_RST_VEC_WR_DIS, confirms SE_TZRAM_SECURITY=1, drops to NS EL1 in normal DRAM;
-;;;;   NS EL1 verifies decrypted PK21, verifies TZRAM/keyslot/SB lock enforcement, invokes real
-;;;;   Exosphere-style SMCs (SmcSetConfig, SmcGetConfig, SmcGenerateRandomBytes via SE RNG x2,
+;;;;   Exercises xspe's AArch64 CPU and Tegra X1 SoC models (UNVERIFIED live boot):
+;;;;   EL3 SecMon in TZRAM unwraps keyslot 8 from a synthetic/invented TSEC root key in keyslot 13
+;;;;   via SE KEYTABLE_DST, locks keyslots 12/13 (NS-denied) and keyslot 8 (KEYREAD/KEYUPDATE-disabled,
+;;;;   KEYUSE kept), decrypts the published 64-byte (4-block) NIST SP 800-38A F.5.1 AES-128-CTR test
+;;;;   vector via SE AES-128-CTR, locks SB_CSR.NS_RST_VEC_WR_DIS, confirms SE_TZRAM_SECURITY=1, and
+;;;;   drops to NS EL1 in normal DRAM; NS EL1 verifies decrypted plaintext, verifies TZRAM/keyslot/SB
+;;;;   lock enforcement (reading SB_AA64_RESET_LOW immediately before SmcCpuOn), and invokes
+;;;;   Atmosphere/Exosphere SMCs (SmcSetConfig, SmcGetConfig, SmcGenerateRandomBytes via SE RNG x2,
 ;;;;   SmcCpuOn powering on Core 1 via PMC/CAR/SB -> TZRAM EL3 stub -> NS EL1 DRAM entry).
+;;;; Sources:
+;;;;   - Atmosphere (secmon_smc_handler.cpp, secmon_smc_info.cpp, kern_secure_monitor.hpp) for SMC IDs,
+;;;;     argument registers, config item 65000 (ExosphereApiVersion), and result codes 0 and 2.
+;;;;   - NIST SP 800-38A Section F.5.1 (CTR-AES128.Encrypt / Decrypt) for the 4-block AES-128-CTR vector.
+;;;;   - Note: tsec-root-key is an invented/synthetic test key; the AES-128-CTR key/IV/PT/CT are
+;;;;     published NIST SP 800-38A F.5.1 test data.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; UNVERIFIED live boot.
 
@@ -58,17 +66,18 @@
 (defconstant +mb-rnd2-hi+      #x28)
 (defconstant +mb-cpuon-rc+     #x30)
 (defconstant +mb-core0-done+   #x34)
+(defconstant +mb-sb-after-ns+  #x38)
 (defconstant +mb-core1-cookie+ #x40)
 (defconstant +mb-core1-mpidr+  #x44)
 (defconstant +mb-core1-ctx+    #x48)
 
-;; Exosphere-style SMC IDs
-(defconstant +smc-set-config+  #xC3000402)
+;; Exosphere SMC IDs (Atmosphere: kern_secure_monitor.hpp, secmon_smc_handler.cpp, secmon_smc_info.cpp)
+(defconstant +smc-set-config+  #xC3000401)
 (defconstant +smc-get-config+  #xC3000002)
 (defconstant +smc-gen-random+  #xC3000006)
 (defconstant +smc-cpu-on+      #xC4000003)
 
-(defconstant +cfg-item-exo+    65001)
+(defconstant +cfg-item-exo+    65000)      ; ExosphereApiVersion (secmon_smc_info.cpp)
 (defconstant +cfg-val-exo+     #x00130000)
 (defconstant +core1-ctx-val+   #xC04E0001)
 (defconstant +core1-cookie+    #x43314F4B) ; "C1OK"
@@ -209,23 +218,27 @@
     (ccplex-step)))
 
 (defun test-pk11-pk21-secmon-boot ()
+  ;; Synthetic/invented TSEC root key + published NIST SP 800-38A F.5.1 AES-128-CTR 4-block vector
+  ;; (little-endian 32-bit words matching Tegra SE DMA byte layout).
   (let ((tsec-root-key '(#x10203040 #x50607080 #x90A0B0C0 #xD0E0F001))
-        (pk2-key       '(#xA1B2C3D4 #xE5F60718 #x293A4B5C #x6D7E8F90))
-        (pk2-iv        '(#x00112233 #x44556677 #x8899AABB #xCCDDEEFF))
-        (pk2-pt        '(;; Block 0: PK21 header
-                         #x31324B50 #x00000040 #x00000000 #x00000001
-                         ;; Block 1: KRN1 (Kernel1 section)
-                         #x314E524B #x80200800 #x00000400 #x00000000
-                         ;; Block 2: INI1 (Initial Process section)
-                         #x31494E49 #x80200C00 #x00000100 #x00000000
-                         ;; Block 3: Payload signature words
-                         #x4E58424F #x4F543439 #x5345434D #x00000000))
-        (wrapped-key nil)
-        (pk2-ct nil))
-    ;; Precompute authentic ciphertexts via SE on host before reset
+        ;; NIST SP 800-38A F.5.1 Key: 2b7e1516 28aed2a6 abf71588 09cf4f3c
+        (pk2-key       '(#x16157E2B #xA6D2AE28 #x8815F7AB #x3C4FCF09))
+        ;; NIST SP 800-38A F.5.1 Init Counter: f0f1f2f3 f4f5f6f7 f8f9fafb fcfdfeff
+        (pk2-iv        '(#xF3F2F1F0 #xF7F6F5F4 #xFBFAF9F8 #xFFFEFDFC))
+        ;; NIST SP 800-38A F.5.1 4-block Plaintext (64 bytes)
+        (pk2-pt        '(#xE2BEC16B #x969F402E #x117E3DE9 #x2A179373
+                         #x578A2DAE #x9CAC031E #xAC6FB79E #x518EAF45
+                         #x461CC830 #x11E45CA3 #x19C1FBE5 #xEF520A1A
+                         #x45249FF6 #x179B4FDF #x7B412BAD #x10376CE6))
+        ;; NIST SP 800-38A F.5.1 4-block Published Ciphertext (64 bytes, independent of SE)
+        (pk2-ct        '(#x91614D87 #x26E320B6 #x6468EF1B #xCEB60D99
+                         #x6BF60698 #xFFFD7079 #x7B181786 #xFFFDFFB9
+                         #x3EDFE45A #x5ED3D5DB #x02094F5B #xAB3EB00D
+                         #xDA1D031E #xD103BE2F #xA0702179 #xEE9C00F3))
+        (wrapped-key nil))
+    ;; Precompute wrapped key blob via SE ECB before cold reset; ciphertext is published NIST F.5.1
     (soc-reset)
     (setq wrapped-key (host-se-aes128-ecb-enc 13 tsec-root-key pk2-key +pk2-wrapped-key+))
-    (setq pk2-ct (host-se-aes128-ctr 8 pk2-key pk2-iv pk2-pt +pk2-ct+))
     ;; Full cold reset: wipe keyslots, RNG counter, mailbox, and decrypted output
     (soc-reset)
     (host-load-keyslot 13 tsec-root-key)
@@ -308,7 +321,7 @@
     (emit (a64-cmp-reg 1 10))
     (emit-bne 'smc-err)
     (emit-imm32 9 +secmon-state+)
-    (emit (a64-strw 2 9 0))
+    (emit (a64-strw 3 9 0))                  ; SmcSetConfig passes value in x3 (secmon_smc_info.cpp)
     (emit (a64-movz 0 0 0))
     (emit #xD69F03E0)
 
@@ -390,12 +403,16 @@
     (emit (a64-ldrw 10 9 #x320))
     (emit (a64-strw 10 19 +mb-key13-read+))
     ;; Attempt NS write to SB_AA64_RESET_LOW (must be ignored by NS_RST_VEC_WR_DIS)
+    ;; Read it back immediately at NS EL1 before SmcCpuOn overwrites it from EL3.
     (emit-imm32 9 +sb+)
     (emit-st32 9 #x030 #xDEADBEE1)
-    ;; SmcSetConfig + SmcGetConfig
+    (emit (a64-ldrw 10 9 #x030))
+    (emit (a64-strw 10 19 +mb-sb-after-ns+))
+    ;; SmcSetConfig(item=65000, sub=0, val=0x00130000 in x3) + SmcGetConfig
     (emit-imm32 0 +smc-set-config+)
     (emit-imm32 1 +cfg-item-exo+)
-    (emit-imm32 2 +cfg-val-exo+)
+    (emit (a64-movz 2 0 0))
+    (emit-imm32 3 +cfg-val-exo+)
     (emit #xD4000003)                        ; smc #0
     (emit-imm32 0 +smc-get-config+)
     (emit-imm32 1 +cfg-item-exo+)
@@ -432,7 +449,7 @@
     (asm-begin +core1-entry+)
     (emit-imm32 19 +mbox+)
     (emit (a64-strw 0 19 +mb-core1-ctx+))    ; x0 = context from SmcCpuOn
-    (emit #xD53800A0)                        ; mrs x1, mpidr_el1
+    (emit #xD53800A1)                        ; mrs x1, mpidr_el1
     (emit (a64-ubfx2 1 1))
     (emit (a64-strw 1 19 +mb-core1-mpidr+))
     (emit-st32 19 +mb-core1-cookie+ +core1-cookie+)
@@ -459,8 +476,10 @@
                  (r32 (+ +mbox+ +mb-key13-read+)))
            '(0 1 0))
     (check "NS EL1 SB_AA64_RESET_LOW write blocked by SB_CSR.NS_RST_VEC_WR_DIS"
-           (list (logbitp 1 (dev-reg *sb* #x200)) (soc-cpu-reset-vector))
-           (list t +core1-el3-stub+))
+           (list (logbitp 1 (dev-reg *sb* #x200))
+                 (r32 (+ +mbox+ +mb-sb-after-ns+))
+                 (soc-cpu-reset-vector))
+           (list t (logior +tzram+ 1) +core1-el3-stub+))
     (check "SmcSetConfig / SmcGetConfig round-tripped Exosphere config item"
            (list (r32 (+ +mbox+ +mb-cfg-rc+)) (r32 (+ +mbox+ +mb-cfg-val+)))
            (list 0 +cfg-val-exo+))
