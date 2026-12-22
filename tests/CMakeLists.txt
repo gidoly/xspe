@@ -48,6 +48,12 @@ endif()
 string(REPLACE ";" "\\;" xspe_cc_launcher_esc "${CMAKE_C_COMPILER_LAUNCHER}")
 list(APPEND xspe_test_caches "-DCC_LAUNCHER=${xspe_cc_launcher_esc}")
 set(xspe_lowcmp_cache "${xspe_test_caches}")
+if(XSPE_SYNC_HOST_IS STREQUAL "nt_raw")
+    list(APPEND xspe_lowcmp_cache -DSYNC_HOST=nt_raw)
+endif()
+if(XSPE_WAIT_HOST_IS STREQUAL "nt_raw")
+    list(APPEND xspe_lowcmp_cache -DWAIT_HOST=nt_raw)
+endif()
 
 # The ECL oracle (off by default): every xspe_eval_test and xspe_lower_test
 # also runs as <name>_ecl, the same files loaded in ECL, which must print the

@@ -7,29 +7,29 @@
 ;;;;     fallback to CONDITION_VARIABLE when absent on older Windows);
 ;;;;   - NtWaitForMultipleObjects (atomic kernel WAIT_ANY / WAIT_ALL multi-object wait and frame wait).
 ;;;;
-;;;; Declared initial estimates (ns; pending live Windows --bench measurement via tests/hostisa/nt_raw.c
-;;;; to override with measured median/p99 rows).
+;;;; Measured on live Windows 11 x86-64 via `hostisa_nt_raw --bench` and
+;;;; `hostisa_framewait_win32_nt_raw` (median / p99 in ns).
 
 (in-package :isel)
 
 (defhostisa sync-nt-raw :row ("XSPE_SYNC_HOST" "nt_raw"))
 
-;; uncontended no-sleep NtWaitForMultipleObjects on a signaled event, ns
-(defhostcmd sync-nt-raw nosleep :kind :wait :on :kernel :cost (:cpu 600 :p99 900))
+;; uncontended no-sleep NtWaitForMultipleObjects on a signaled event, ns (measured: med 300, p99 700)
+(defhostcmd sync-nt-raw nosleep :kind :wait :on :kernel :cost (:cpu 300 :p99 700))
 
-;; cross-thread wake via NtAlertThreadByThreadId / NtWaitForAlertByThreadId, ns
-(defhostcmd sync-nt-raw alert-wake :kind :wait :on :kernel :cost (:cpu 1800 :p99 3500))
+;; cross-thread wake via NtAlertThreadByThreadId / NtWaitForAlertByThreadId, ns (measured: med 2000, p99 6900)
+(defhostcmd sync-nt-raw alert-wake :kind :wait :on :kernel :cost (:cpu 2000 :p99 6900))
 
-;; cross-thread wake on NtWaitForMultipleObjects wait-any (1..N objects), ns
-(defhostcmd sync-nt-raw wait-any :kind :wait :on :kernel :cost (:cpu 2000 :p99 4000))
+;; cross-thread wake on NtWaitForMultipleObjects wait-any (4 objects), ns (measured: med 2100, p99 5800)
+(defhostcmd sync-nt-raw wait-any :kind :wait :on :kernel :cost (:cpu 2100 :p99 5800))
 
-;; cross-thread wake on NtWaitForMultipleObjects atomic wait-all (4 objects), ns
-(defhostcmd sync-nt-raw wait-all :kind :wait :on :kernel :cost (:cpu 2200 :p99 4400))
+;; cross-thread wake on NtWaitForMultipleObjects atomic wait-all (4 objects), ns (measured: med 2600, p99 9300)
+(defhostcmd sync-nt-raw wait-all :kind :wait :on :kernel :cost (:cpu 2600 :p99 9300))
 
-;; 1 ms deadline timeout lateness (median, p99), ns
-(defhostcmd sync-nt-raw mux-wait :kind :wait :on :kernel :late 314000 :p99 498200)
+;; 1 ms deadline timeout lateness (median, slowest/p99), ns (measured: med 7800, slowest 19500)
+(defhostcmd sync-nt-raw mux-wait :kind :wait :on :kernel :late 7800 :p99 19500)
 
 (defhostisa wait-nt-raw :row ("XSPE_WAIT_HOST" "nt_raw"))
 
-;; the frame's one wait via NtWaitForMultipleObjects + waitable timer: lateness (median, p99), ns
-(defhostcmd wait-nt-raw mux-wait :kind :wait :on :kernel :late 314000 :p99 498200)
+;; the frame's one wait via NtWaitForMultipleObjects + waitable timer: lateness (median, slowest/p99), ns
+(defhostcmd wait-nt-raw mux-wait :kind :wait :on :kernel :late 7800 :p99 19500)

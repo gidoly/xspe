@@ -4700,9 +4700,13 @@ __attribute__((weak)) void CTIL_N(sched_thread)(uint32_t slot)
 static CRITICAL_SECTION sched_cs;
 static CONDITION_VARIABLE sched_cv[SCHED_WHO];
 #ifdef CTIL_SYNC_NT_RAW
-static DWORD sched_wait_tid[SCHED_WHO];
-static uint32_t sched_wait_cv_n[SCHED_WHO];
-static int sched_nt_raw_alert_ok;
+/* Per-slot kernel semaphores waited directly via ntdll.dll!NtWaitForMultipleObjects.
+ * Windows 8+ CRITICAL_SECTION / CONDITION_VARIABLE internally share the single per-thread
+ * KTHREAD.AlertByThreadId bit, so NtAlertThreadByThreadId cannot be mixed with EnterCriticalSection
+ * on the same thread; per-slot semaphores avoid that collision while keeping multi-waiter broadcast exact. */
+static HANDLE sched_nt_sem[SCHED_WHO];
+static uint32_t sched_nt_waiters[SCHED_WHO];
+static int sched_nt_raw_ok;
 #endif
 static INIT_ONCE sched_once = INIT_ONCE_STATIC_INIT;
 static __thread uint32_t sched_self_1;
@@ -4718,10 +4722,31 @@ static BOOL CALLBACK sched_init_cb(PINIT_ONCE once, PVOID param, PVOID *ctx)
 	for (i = 0; i < SCHED_WHO; i++)
 		InitializeConditionVariable(&sched_cv[i]);
 #ifdef CTIL_SYNC_NT_RAW
-	sched_nt_raw_alert_ok = ctil_nt_raw_alert_avail(ctil_nt_raw_get());
-	if (!sched_nt_raw_alert_ok)
+	if (ctil_nt_raw_wait_multi_avail(ctil_nt_raw_get())) {
+		int all_ok = 1;
+		for (i = 0; i < SCHED_WHO; i++) {
+			sched_nt_sem[i] = CreateSemaphoreW(NULL, 0, 1024, NULL);
+			if (!sched_nt_sem[i]) {
+				all_ok = 0;
+				break;
+			}
+		}
+		if (all_ok) {
+			sched_nt_raw_ok = 1;
+		} else {
+			for (i = 0; i < SCHED_WHO; i++) {
+				if (sched_nt_sem[i]) {
+					CloseHandle(sched_nt_sem[i]);
+					sched_nt_sem[i] = NULL;
+				}
+			}
+			fprintf(stderr, CTIL_NAME ": sync: XSPE_SYNC_HOST is nt_raw, CreateSemaphoreW failed (error %lu): falling back to CONDITION_VARIABLE\n",
+				(unsigned long)GetLastError());
+		}
+	} else {
 		fprintf(stderr, CTIL_NAME ": sync: XSPE_SYNC_HOST is nt_raw, and ntdll.dll lacks "
-			"NtAlertThreadByThreadId: falling back to CONDITION_VARIABLE\n");
+			"NtWaitForMultipleObjects: falling back to CONDITION_VARIABLE\n");
+	}
 #endif
 	return TRUE;
 }
@@ -4831,36 +4856,40 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 	if (who >= SCHED_WHO)
 		return;
 #ifdef CTIL_SYNC_NT_RAW
-	if (sched_nt_raw_alert_ok && sched_wait_tid[who] == 0) {
+	if (sched_nt_raw_ok && sched_nt_sem[who]) {
 		const struct ctil_nt_raw_api *api = ctil_nt_raw_get();
-		sched_wait_tid[who] = GetCurrentThreadId();
+		ctil_ntstatus_t st = 0;
+		uint32_t idx = 0;
+		int rc;
+		sched_nt_waiters[who]++;
 		sched_held = 0;
 		LeaveCriticalSection(&sched_cs);
-		(void)ctil_nt_raw_wait_alert(api, (void *)&sched_wait_tid[who], usec ? usec : UINT64_MAX);
+		rc = ctil_nt_raw_wait_multiple_status(api, &sched_nt_sem[who], 1, 0,
+						      usec ? usec : UINT64_MAX, &idx, &st);
 		EnterCriticalSection(&sched_cs);
 		sched_held = 1;
-		sched_wait_tid[who] = 0;
-		return;
+		if (sched_nt_waiters[who] > 0)
+			sched_nt_waiters[who]--;
+		if (rc != -2)
+			return;
+		{
+			static volatile LONG said;
+			if (InterlockedExchange(&said, 1) == 0)
+				fprintf(stderr,
+					CTIL_NAME ": sched: NtWaitForMultipleObjects failed (NTSTATUS 0x%08lX); falling back to CONDITION_VARIABLE\n",
+					(unsigned long)st);
+		}
+		sched_nt_raw_ok = 0;
 	}
-	if (sched_nt_raw_alert_ok)
-		sched_wait_cv_n[who]++;
 #endif
 	if (!usec) {
 		SleepConditionVariableCS(&sched_cv[who], &sched_cs, INFINITE);
-#ifdef CTIL_SYNC_NT_RAW
-		if (sched_nt_raw_alert_ok && sched_wait_cv_n[who] > 0)
-			sched_wait_cv_n[who]--;
-#endif
 		return;
 	}
 	ms = (DWORD)((usec + 999u) / 1000u);
 	if (ms == 0)
 		ms = 1;
 	SleepConditionVariableCS(&sched_cv[who], &sched_cs, ms);
-#ifdef CTIL_SYNC_NT_RAW
-	if (sched_nt_raw_alert_ok && sched_wait_cv_n[who] > 0)
-		sched_wait_cv_n[who]--;
-#endif
 }
 
 void CTIL_N(host_sched_signal)(uint32_t who)
@@ -4868,12 +4897,9 @@ void CTIL_N(host_sched_signal)(uint32_t who)
 	if (who >= SCHED_WHO)
 		return;
 #ifdef CTIL_SYNC_NT_RAW
-	if (sched_nt_raw_alert_ok) {
-		DWORD tid = sched_wait_tid[who];
-		if (tid != 0)
-			(void)ctil_nt_raw_alert(ctil_nt_raw_get(), tid);
-		if (sched_wait_cv_n[who] > 0)
-			WakeConditionVariable(&sched_cv[who]);
+	if (sched_nt_raw_ok && sched_nt_sem[who]) {
+		if (sched_nt_waiters[who] > 0)
+			ReleaseSemaphore(sched_nt_sem[who], 1, NULL);
 		return;
 	}
 #endif
@@ -4884,13 +4910,10 @@ void CTIL_N(host_sched_broadcast)(void)
 {
 	int i;
 #ifdef CTIL_SYNC_NT_RAW
-	if (sched_nt_raw_alert_ok) {
-		const struct ctil_nt_raw_api *api = ctil_nt_raw_get();
+	if (sched_nt_raw_ok) {
 		for (i = 0; i < SCHED_WHO; i++) {
-			if (sched_wait_tid[i] != 0)
-				(void)ctil_nt_raw_alert(api, sched_wait_tid[i]);
-			if (sched_wait_cv_n[i] > 0)
-				WakeAllConditionVariable(&sched_cv[i]);
+			if (sched_nt_waiters[i] > 0 && sched_nt_sem[i])
+				ReleaseSemaphore(sched_nt_sem[i], (LONG)sched_nt_waiters[i], NULL);
 		}
 		return;
 	}

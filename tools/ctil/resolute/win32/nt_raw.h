@@ -139,18 +139,23 @@ static inline int ctil_nt_raw_alert(const struct ctil_nt_raw_api *api, DWORD tid
 	return st >= 0 ? 0 : -2;
 }
 
-/* Wait for NtAlertThreadByThreadId on the calling thread.
+/* Wait for NtAlertThreadByThreadId on the calling thread, optionally recording raw NTSTATUS.
  * timeout_us: 0 = non-blocking poll, UINT64_MAX = infinite, else relative microseconds.
  * Returns 0 when alerted/woken, -1 on timeout, -2 if unavailable or NTSTATUS error. */
-static inline int ctil_nt_raw_wait_alert(const struct ctil_nt_raw_api *api, void *addr, uint64_t timeout_us)
+static inline int ctil_nt_raw_wait_alert_status(const struct ctil_nt_raw_api *api, void *addr,
+						uint64_t timeout_us, ctil_ntstatus_t *out_status)
 {
 	LARGE_INTEGER to;
 	PLARGE_INTEGER pto;
 	ctil_ntstatus_t st;
+	if (out_status)
+		*out_status = 0;
 	if (!api || !api->avail_alert || !api->p_wait_alert_tid)
 		return -2;
 	pto = ctil_nt_raw_timeout(timeout_us, &to);
 	st = api->p_wait_alert_tid(addr, pto);
+	if (out_status)
+		*out_status = st;
 	if (st == CTIL_STATUS_ALERTED || st == CTIL_STATUS_SUCCESS)
 		return 0;
 	if (st == CTIL_STATUS_TIMEOUT)
@@ -158,16 +163,24 @@ static inline int ctil_nt_raw_wait_alert(const struct ctil_nt_raw_api *api, void
 	return -2;
 }
 
-/* Atomic kernel multi-object wait via NtWaitForMultipleObjects (wait_all=0: WaitAny, wait_all=1: WaitAll).
+static inline int ctil_nt_raw_wait_alert(const struct ctil_nt_raw_api *api, void *addr, uint64_t timeout_us)
+{
+	return ctil_nt_raw_wait_alert_status(api, addr, timeout_us, NULL);
+}
+
+/* Atomic kernel multi-object wait via NtWaitForMultipleObjects (wait_all=0: WaitAny, wait_all=1: WaitAll),
+ * optionally recording raw NTSTATUS.
  * timeout_us: 0 = non-blocking poll, UINT64_MAX = infinite, else relative microseconds.
  * Returns 0 on ready (writing *out_index to 0..count-1, or 0 for WaitAll), -1 on timeout, -2 on error/unavailable. */
-static inline int ctil_nt_raw_wait_multiple(const struct ctil_nt_raw_api *api, const HANDLE *handles,
-					    uint32_t count, uint8_t wait_all, uint64_t timeout_us,
-					    uint32_t *out_index)
+static inline int ctil_nt_raw_wait_multiple_status(const struct ctil_nt_raw_api *api, const HANDLE *handles,
+						   uint32_t count, uint8_t wait_all, uint64_t timeout_us,
+						   uint32_t *out_index, ctil_ntstatus_t *out_status)
 {
 	LARGE_INTEGER to;
 	PLARGE_INTEGER pto;
 	ctil_ntstatus_t st;
+	if (out_status)
+		*out_status = 0;
 	if (!api || !api->avail_wait_multi || !api->p_wait_multi ||
 	    !handles || count == 0 || count > CTIL_NT_RAW_MAX_WAIT_COUNT)
 		return -2;
@@ -175,6 +188,8 @@ static inline int ctil_nt_raw_wait_multiple(const struct ctil_nt_raw_api *api, c
 	st = api->p_wait_multi((ULONG)count, handles,
 			       wait_all ? CTIL_NT_WAIT_ALL : CTIL_NT_WAIT_ANY,
 			       FALSE, pto);
+	if (out_status)
+		*out_status = st;
 	if (st == CTIL_STATUS_TIMEOUT)
 		return -1;
 	if (st >= CTIL_STATUS_WAIT_0 && st < CTIL_STATUS_WAIT_0 + (ctil_ntstatus_t)count) {
@@ -188,6 +203,13 @@ static inline int ctil_nt_raw_wait_multiple(const struct ctil_nt_raw_api *api, c
 		return 0;
 	}
 	return -2;
+}
+
+static inline int ctil_nt_raw_wait_multiple(const struct ctil_nt_raw_api *api, const HANDLE *handles,
+					    uint32_t count, uint8_t wait_all, uint64_t timeout_us,
+					    uint32_t *out_index)
+{
+	return ctil_nt_raw_wait_multiple_status(api, handles, count, wait_all, timeout_us, out_index, NULL);
 }
 
 #endif

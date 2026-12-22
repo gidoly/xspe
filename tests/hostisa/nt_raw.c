@@ -221,27 +221,109 @@ static int cmp_u64(const void *a, const void *b)
 	return x < y ? -1 : x > y ? 1 : 0;
 }
 
+struct bench_wake_ctx {
+	const struct ctil_nt_raw_api *api;
+	HANDLE go;
+	HANDLE done;
+	HANDLE evs[4];
+	volatile LONG stop;
+	DWORD waiter_tid;
+	volatile uint64_t t_send;
+	volatile int mode; /* 0 = alert, 1 = wait_any, 2 = wait_all */
+};
+
+static DWORD WINAPI bench_waker_thread(LPVOID param)
+{
+	struct bench_wake_ctx *c = (struct bench_wake_ctx *)param;
+	for (;;) {
+		WaitForSingleObject(c->go, INFINITE);
+		if (InterlockedCompareExchange(&c->stop, 0, 0))
+			break;
+		c->t_send = now_ns();
+		if (c->mode == 0) {
+			ctil_nt_raw_alert(c->api, c->waiter_tid);
+		} else if (c->mode == 1) {
+			SetEvent(c->evs[2]);
+		} else {
+			SetEvent(c->evs[0]);
+			SetEvent(c->evs[1]);
+			SetEvent(c->evs[2]);
+			SetEvent(c->evs[3]);
+		}
+		WaitForSingleObject(c->done, INFINITE);
+	}
+	return 0;
+}
+
 static void run_bench(const struct ctil_nt_raw_api *api)
 {
-	enum { N = 1000 };
+	enum { N = 1000, NW = 400 };
 	uint64_t samples[N];
 	HANDLE ev = CreateEventW(NULL, TRUE, TRUE, NULL);
 	uint32_t idx = 0;
 	int i;
 
-	if (!ev)
-		return;
-	for (i = 0; i < 64; i++)
-		ctil_nt_raw_wait_multiple(api, &ev, 1, 0, 0, &idx);
-	for (i = 0; i < N; i++) {
-		uint64_t t0 = now_ns();
-		ctil_nt_raw_wait_multiple(api, &ev, 1, 0, 0, &idx);
-		samples[i] = now_ns() - t0;
+	if (ev) {
+		for (i = 0; i < 64; i++)
+			ctil_nt_raw_wait_multiple(api, &ev, 1, 0, 0, &idx);
+		for (i = 0; i < N; i++) {
+			uint64_t t0 = now_ns();
+			ctil_nt_raw_wait_multiple(api, &ev, 1, 0, 0, &idx);
+			samples[i] = now_ns() - t0;
+		}
+		qsort(samples, N, sizeof samples[0], cmp_u64);
+		printf("nt_raw_wait_any_1_nosleep: med %" PRIu64 " ns, p99 %" PRIu64 " ns\n",
+		       samples[N / 2], samples[(N * 99) / 100]);
+		CloseHandle(ev);
 	}
-	qsort(samples, N, sizeof samples[0], cmp_u64);
-	printf("nt_raw_wait_any_1_nosleep: med %" PRIu64 " ns, p99 %" PRIu64 " ns\n",
-	       samples[N / 2], samples[(N * 99) / 100]);
-	CloseHandle(ev);
+
+	{
+		struct bench_wake_ctx ctx;
+		HANDLE th;
+		int mode;
+		memset(&ctx, 0, sizeof ctx);
+		ctx.api = api;
+		ctx.waiter_tid = GetCurrentThreadId();
+		ctx.go = CreateEventW(NULL, FALSE, FALSE, NULL);
+		ctx.done = CreateEventW(NULL, FALSE, FALSE, NULL);
+		for (i = 0; i < 4; i++)
+			ctx.evs[i] = CreateEventW(NULL, FALSE, FALSE, NULL);
+		th = (ctx.go && ctx.done && ctx.evs[0] && ctx.evs[1] && ctx.evs[2] && ctx.evs[3])
+			? CreateThread(NULL, 0, bench_waker_thread, &ctx, 0, NULL) : NULL;
+		if (th) {
+			for (mode = 0; mode < 3; mode++) {
+				if (mode == 0 && !ctil_nt_raw_alert_avail(api))
+					continue;
+				ctx.mode = mode;
+				for (i = 0; i < 32 + NW; i++) {
+					uint64_t dt;
+					SetEvent(ctx.go);
+					if (mode == 0)
+						ctil_nt_raw_wait_alert(api, (void *)&ctx.waiter_tid, 5000000ull);
+					else if (mode == 1)
+						ctil_nt_raw_wait_multiple(api, ctx.evs, 4, 0, 5000000ull, &idx);
+					else
+						ctil_nt_raw_wait_multiple(api, ctx.evs, 4, 1, 5000000ull, &idx);
+					dt = now_ns() - ctx.t_send;
+					SetEvent(ctx.done);
+					if (i >= 32)
+						samples[i - 32] = dt;
+				}
+				qsort(samples, NW, sizeof samples[0], cmp_u64);
+				printf("nt_raw_%s: med %" PRIu64 " ns, p99 %" PRIu64 " ns\n",
+				       mode == 0 ? "alert_wake" : mode == 1 ? "wait_any_4" : "wait_all_4",
+				       samples[NW / 2], samples[(NW * 99) / 100]);
+			}
+			InterlockedExchange(&ctx.stop, 1);
+			SetEvent(ctx.go);
+			WaitForSingleObject(th, 5000);
+			CloseHandle(th);
+		}
+		if (ctx.go) CloseHandle(ctx.go);
+		if (ctx.done) CloseHandle(ctx.done);
+		for (i = 0; i < 4; i++)
+			if (ctx.evs[i]) CloseHandle(ctx.evs[i]);
+	}
 }
 
 int main(int argc, char **argv)
