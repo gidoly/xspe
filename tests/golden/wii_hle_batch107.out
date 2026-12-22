@@ -1,0 +1,10 @@
+ios-fd: n 32 range 0:31 full FFFFFFFA usb-full FFFFFFFA cl17 0 dbl FFFFFC07 reuse 17 clall 32
+ios-badfd: cl32 FFFFFC07 clmax FFFFFC07 rd0 FFFFFC07 wr32 FFFFFC07 skmax FFFFFC07 rd32 FFFFFC07
+es-tikview: vc 0/1 tv 0/00010001:42313037 lim 0000FFFF short FFFFFC07
+es-tmdview: sz 0/108 vw 0/00010001:42313037 cid 0000000B len 24 tc 0/0000000B
+es-cons: ok 0/0 short FFFFFC07
+es-ident: e1 FFFFFC07 e2 FFFFFC07 ok 0 tid 0/00010002:49443137
+close-all: 0
+io-unknown: 0
+hle-batch107: done
+[exit 0]
