@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok EL0 TPIDRRO_EL0 (#xC0001510)
+ok AT S1E0R/S1E0W 2 MiB L2 block #x00601234 -> PA #x80601000
+ok AT S1E0R TBI0 tagged #xAA00000000601234 -> PA #x80601000
+ok AT S1E0R/S1E0W RO page #x00406000 (hit + F=1 FST=#x0F)
+ok AT S1E0R unmapped #x00407000 (F=1 FST=#x07)
+ok AT S1E1R TTBR1 #xFFFFFFFF80020000 -> PA #x80020000
+ok EL0 2 MiB L2 block RW + TBI0 tagged read across two offsets
+ok SVC #1 dispatch (EC=#x15, svc-cnt=1, ret=0)
+ok zero unexpected faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_l2_block_at_par: all passed
+[exit 0]
