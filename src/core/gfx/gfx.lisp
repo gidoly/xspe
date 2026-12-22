@@ -1821,7 +1821,7 @@
 (defun gfx-writeback-batch-pack (sizes count offsets &optional (align +gfx-writeback-align+) (limit +gfx-writeback-limit+))
   "Pack leading readback byte sizes from SIZES[0..COUNT-1] into non-overlapping ALIGN-aligned OFFSETS within LIMIT.
 Returns the number of packed items."
-  (declare (type (simple-array (unsigned-byte 32) (*)) sizes offsets)
+  (declare (type (simple-array (unsigned-byte 32) (32)) sizes offsets)
            (type (unsigned-byte 32) count align limit))
   (let ((cur 0)
         (n (min count (min (length sizes) (length offsets))))
