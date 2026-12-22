@@ -918,43 +918,53 @@
 (defun ios-stm-ioctl (ioctl in-pa in-len out-pa out-len)
   "IOS_IOCTL handler for /dev/stm/immediate (power, LED, VI dimming, eventhook release; UNVERIFIED)"
   (declare (type u32 ioctl in-pa in-len out-pa out-len))
-  (case ioctl
-    ((#x2001 #x2002 #x2003 #x2004)      ; HOTRESET, HOTRESET_FOR_SHUTDOWN, SHUTDOWN_TO_SBY/IDL
-     (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
-     0)
-    ((#x2005 #x6002)                    ; IOCTL_STM_SET_LEDMODE / IOCTL_STM_LEDMODE
-     (when (and (/= in-pa 0) (>= in-len 4))
-       (setq *stm-led-mode* (gc-read32 in-pa)))
-     (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
-     0)
-    (#x3001                             ; IOCTL_STM_GET_IDLEMODE
-     (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
-     0)
-    (#x3002                             ; IOCTL_STM_RELEASE_EH
-     (when (= *stm-eh-pending* 1)
-       (setq *stm-eh-pending* 2))
-     (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
-     0)
-    (#x5001                             ; IOCTL_STM_VIDIMMING
-     (when (and (/= in-pa 0) (>= in-len 4))
-       (setq *stm-vi-dim* (gc-read32 in-pa)))
-     (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
-     0)
-    (#x5002                             ; IOCTL_STM_GET_VIDIMMING
-     (when (and (/= out-pa 0) (>= out-len 4))
-       (gc-write32 out-pa *stm-vi-dim*))
-     0)
-    (#x6001                             ; IOCTL_STM_LEDFLASH
-     (when (and (/= in-pa 0) (>= in-len 4))
-       (setq *stm-led-flash* (gc-read32 in-pa)))
-     (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
-     0)
-    (#x7001                             ; IOCTL_STM_READVER
-     (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
-     0)
-    (t
-     (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
-     0)))
+  (if (and (> out-len 0) (or (= out-pa 0) (< out-len 4)))
+      +ipc-einval+
+      (case ioctl
+        ((#x2001 #x2002 #x2003 #x2004)  ; HOTRESET, HOTRESET_FOR_SHUTDOWN, SHUTDOWN_TO_SBY/IDL
+         (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+         0)
+        ((#x2005 #x6002)                ; IOCTL_STM_SET_LEDMODE / IOCTL_STM_LEDMODE
+         (if (or (= in-pa 0) (< in-len 4))
+             +ipc-einval+
+             (progn
+               (setq *stm-led-mode* (gc-read32 in-pa))
+               (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+               0)))
+        (#x3001                         ; IOCTL_STM_GET_IDLEMODE
+         (if (or (= out-pa 0) (< out-len 4))
+             +ipc-einval+
+             (progn (gc-write32 out-pa 0) 0)))
+        (#x3002                         ; IOCTL_STM_RELEASE_EH
+         (when (= *stm-eh-pending* 1)
+           (setq *stm-eh-pending* 2))
+         (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+         0)
+        (#x5001                         ; IOCTL_STM_VIDIMMING
+         (if (or (= in-pa 0) (< in-len 4))
+             +ipc-einval+
+             (progn
+               (setq *stm-vi-dim* (gc-read32 in-pa))
+               (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+               0)))
+        (#x5002                         ; IOCTL_STM_GET_VIDIMMING
+         (if (or (= out-pa 0) (< out-len 4))
+             +ipc-einval+
+             (progn (gc-write32 out-pa *stm-vi-dim*) 0)))
+        (#x6001                         ; IOCTL_STM_LEDFLASH
+         (if (or (= in-pa 0) (< in-len 4))
+             +ipc-einval+
+             (progn
+               (setq *stm-led-flash* (gc-read32 in-pa))
+               (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+               0)))
+        (#x7001                         ; IOCTL_STM_READVER
+         (if (or (= out-pa 0) (< out-len 4))
+             +ipc-einval+
+             (progn (gc-write32 out-pa 0) 0)))
+        (t
+         (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+         0))))
 
 (defun ios-handle-ioctl (req-pa fd kind ioctl in-pa in-len out-pa out-len)
   "IOS_IOCTL handler for device KIND"
@@ -969,13 +979,17 @@
     (7                                  ; virtual NAND file FD
      (ios-fs-file-ioctl (aref *ios-fd-slot* fd) (aref *ios-fd-pos* fd) ioctl out-pa out-len))
     (9                                  ; /dev/stm/eventhook
-     (if (= ioctl #x1000)
-         (progn
-           (setq *stm-eh-pending* 1 *stm-eh-req* req-pa *stm-eh-cmd* (gc-read32 req-pa))
-           +ipc-pending+)
-         (progn
-           (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
-           0)))
+     (cond ((and (> out-len 0) (or (= out-pa 0) (< out-len 4)))
+            +ipc-einval+)
+           ((= ioctl #x1000)
+            (if (/= *stm-eh-pending* 0)
+                +ipc-einval+
+                (progn
+                  (setq *stm-eh-pending* 1 *stm-eh-req* req-pa *stm-eh-cmd* (gc-read32 req-pa))
+                  +ipc-pending+)))
+           (t
+            (when (and (/= out-pa 0) (>= out-len 4)) (gc-write32 out-pa 0))
+            0)))
     (11                                 ; /dev/net/kd/request
      (ios-kd-ioctl ioctl in-pa in-len out-pa out-len))
     (12                                 ; /dev/net/ip/top

@@ -99,83 +99,107 @@
 (defun ios-ncd-ioctlv (ioctl in-cnt out-cnt vec-pa)
   "IOS_IOCTLV handler for /dev/net/ncd/manage"
   (declare (type u32 ioctl in-cnt out-cnt vec-pa))
-  (let ((out0-pa (if (> out-cnt 0) (ipc-vec-ptr vec-pa in-cnt) 0))
-        (out0-len (if (> out-cnt 0) (ipc-vec-len vec-pa in-cnt) 0)))
-    (declare (type u32 out0-pa out0-len))
-    (case ioctl
-      (#x01                             ; NCD_LOCK_WIRELESS_DRIVER
-       (setq *ios-ncd-lock-id* 1)
-       (when (and (/= out0-pa 0) (>= out0-len 4))
-         (gc-write32 out0-pa 1))
-       +ipc-ok+)
-      (#x02                             ; NCD_UNLOCK_WIRELESS_DRIVER
-       (setq *ios-ncd-lock-id* 0)
-       (when (and (/= out0-pa 0) (>= out0-len 4))
-         (gc-write32 out0-pa 0))
-       +ipc-ok+)
-      (#x03                             ; NCD_READ_CONFIG
-       (cond ((> out-cnt 1)
-              (when (and (/= out0-pa 0) (>= out0-len 4))
-                (gc-write32 out0-pa 0))
-              (let ((out1-pa (ipc-vec-ptr vec-pa (+ in-cnt 1)))
-                    (out1-len (ipc-vec-len vec-pa (+ in-cnt 1))))
-                (declare (type u32 out1-pa out1-len))
-                (when (and (/= out1-pa 0) (> out1-len 0))
-                  (dotimes (i out1-len)
-                    (gc-write8 (+ out1-pa i) 0))
-                  (let ((n (if (< out1-len 256) out1-len 256)))
+  (if (or (> in-cnt 32)
+          (> out-cnt 32)
+          (and (= vec-pa 0) (or (> in-cnt 0) (> out-cnt 0))))
+      +ipc-einval+
+      (let ((out0-pa (if (> out-cnt 0) (ipc-vec-ptr vec-pa in-cnt) 0))
+            (out0-len (if (> out-cnt 0) (ipc-vec-len vec-pa in-cnt) 0)))
+        (declare (type u32 out0-pa out0-len))
+        (case ioctl
+          (#x01                         ; NCD_LOCK_WIRELESS_DRIVER
+           (if (and (> out-cnt 0) (or (= out0-pa 0) (< out0-len 4)))
+               +ipc-einval+
+               (progn
+                 (setq *ios-ncd-lock-id* 1)
+                 (when (> out-cnt 0) (gc-write32 out0-pa 1))
+                 +ipc-ok+)))
+          (#x02                         ; NCD_UNLOCK_WIRELESS_DRIVER
+           (if (and (> out-cnt 0) (or (= out0-pa 0) (< out0-len 4)))
+               +ipc-einval+
+               (progn
+                 (setq *ios-ncd-lock-id* 0)
+                 (when (> out-cnt 0) (gc-write32 out0-pa 0))
+                 +ipc-ok+)))
+          (#x03                         ; NCD_READ_CONFIG
+           (cond ((= out-cnt 0)
+                  +ipc-einval+)
+                 ((> out-cnt 1)
+                  (let ((out1-pa (ipc-vec-ptr vec-pa (+ in-cnt 1)))
+                        (out1-len (ipc-vec-len vec-pa (+ in-cnt 1))))
+                    (declare (type u32 out1-pa out1-len))
+                    (if (or (= out0-pa 0) (< out0-len 4) (= out1-pa 0) (= out1-len 0))
+                        +ipc-einval+
+                        (progn
+                          (gc-write32 out0-pa 0)
+                          (dotimes (i out1-len)
+                            (gc-write8 (+ out1-pa i) 0))
+                          (let ((n (if (< out1-len 256) out1-len 256)))
+                            (declare (type u32 n))
+                            (dotimes (i n)
+                              (gc-write8 (+ out1-pa i) (aref *ncd-cfg* i))))
+                          +ipc-ok+))))
+                 ((or (= out0-pa 0) (= out0-len 0))
+                  +ipc-einval+)
+                 (t
+                  (dotimes (i out0-len)
+                    (gc-write8 (+ out0-pa i) 0))
+                  (let ((n (if (< out0-len 256) out0-len 256)))
                     (declare (type u32 n))
                     (dotimes (i n)
-                      (gc-write8 (+ out1-pa i) (aref *ncd-cfg* i)))))))
-             (t
-              (when (and (/= out0-pa 0) (> out0-len 0))
-                (dotimes (i out0-len)
-                  (gc-write8 (+ out0-pa i) 0))
-                (let ((n (if (< out0-len 256) out0-len 256)))
-                  (declare (type u32 n))
-                  (dotimes (i n)
-                    (gc-write8 (+ out0-pa i) (aref *ncd-cfg* i)))))))
-       +ipc-ok+)
-      (#x04                             ; NCD_WRITE_CONFIG
-       (when (> in-cnt 0)
-         (let ((in0-pa (ipc-vec-ptr vec-pa 0))
-               (in0-len (ipc-vec-len vec-pa 0)))
-           (declare (type u32 in0-pa in0-len))
-           (when (and (/= in0-pa 0) (> in0-len 0))
-             (let ((n (if (< in0-len 256) in0-len 256)))
-               (declare (type u32 n))
-               (dotimes (i n)
-                 (setf (aref *ncd-cfg* i) (gc-read8 (+ in0-pa i))))))))
-       (when (and (/= out0-pa 0) (>= out0-len 4))
-         (gc-write32 out0-pa 0))
-       +ipc-ok+)
-      (#x05                             ; NCD_GET_LINK_STATUS (0 = offline)
-       (when (and (/= out0-pa 0) (>= out0-len 4))
-         (gc-write32 out0-pa 0))
-       +ipc-ok+)
-      (#x06                             ; NCD_GET_WIRELESS_MAC_ADDRESS
-       (cond ((and (/= out0-pa 0) (>= out0-len 6))
-              (ncd-write-mac out0-pa))
-             (t
-              (when (and (/= out0-pa 0) (>= out0-len 4))
-                (gc-write32 out0-pa 0))
-              (when (> out-cnt 1)
-                (let ((out1-pa (ipc-vec-ptr vec-pa (+ in-cnt 1)))
-                      (out1-len (ipc-vec-len vec-pa (+ in-cnt 1))))
-                  (declare (type u32 out1-pa out1-len))
-                  (when (and (/= out1-pa 0) (>= out1-len 6))
-                    (ncd-write-mac out1-pa))))))
-       +ipc-ok+)
-      ((#x07 #x08)                      ; NCD_GET_WIRELESS_CONFIG / NCD_GET_LINK_STATUS_EX
-       (when (and (/= out0-pa 0) (> out0-len 0))
-         (dotimes (i out0-len)
-           (gc-write8 (+ out0-pa i) 0)))
-       +ipc-ok+)
-      (t
-       (when (= (logand *ios-net-said* 1) 0)
-         (setq *ios-net-said* (logior *ios-net-said* 1))
-         (say 1 "wii: /dev/net/ncd/manage IOS_IOCTLV " (hex ioctl 4) " is not implemented"))
-       +ipc-einval+))))
+                      (gc-write8 (+ out0-pa i) (aref *ncd-cfg* i))))
+                  +ipc-ok+)))
+          (#x04                         ; NCD_WRITE_CONFIG
+           (if (or (= in-cnt 0)
+                   (and (> out-cnt 0) (or (= out0-pa 0) (< out0-len 4))))
+               +ipc-einval+
+               (let ((in0-pa (ipc-vec-ptr vec-pa 0))
+                     (in0-len (ipc-vec-len vec-pa 0)))
+                 (declare (type u32 in0-pa in0-len))
+                 (if (or (= in0-pa 0) (= in0-len 0))
+                     +ipc-einval+
+                     (let ((n (if (< in0-len 256) in0-len 256)))
+                       (declare (type u32 n))
+                       (dotimes (i n)
+                         (setf (aref *ncd-cfg* i) (gc-read8 (+ in0-pa i))))
+                       (when (> out-cnt 0) (gc-write32 out0-pa 0))
+                       +ipc-ok+)))))
+          (#x05                         ; NCD_GET_LINK_STATUS (0 = offline)
+           (if (and (> out-cnt 0) (or (= out0-pa 0) (< out0-len 4)))
+               +ipc-einval+
+               (progn
+                 (when (> out-cnt 0) (gc-write32 out0-pa 0))
+                 +ipc-ok+)))
+          (#x06                         ; NCD_GET_WIRELESS_MAC_ADDRESS
+           (cond ((= out-cnt 0)
+                  +ipc-einval+)
+                 ((> out-cnt 1)
+                  (let ((out1-pa (ipc-vec-ptr vec-pa (+ in-cnt 1)))
+                        (out1-len (ipc-vec-len vec-pa (+ in-cnt 1))))
+                    (declare (type u32 out1-pa out1-len))
+                    (if (or (= out0-pa 0) (< out0-len 4) (= out1-pa 0) (< out1-len 6))
+                        +ipc-einval+
+                        (progn
+                          (gc-write32 out0-pa 0)
+                          (ncd-write-mac out1-pa)
+                          +ipc-ok+))))
+                 ((or (= out0-pa 0) (< out0-len 6))
+                  +ipc-einval+)
+                 (t
+                  (ncd-write-mac out0-pa)
+                  +ipc-ok+)))
+          ((#x07 #x08)                  ; NCD_GET_WIRELESS_CONFIG / NCD_GET_LINK_STATUS_EX
+           (if (or (= out-cnt 0) (= out0-pa 0) (= out0-len 0))
+               +ipc-einval+
+               (progn
+                 (dotimes (i out0-len)
+                   (gc-write8 (+ out0-pa i) 0))
+                 +ipc-ok+)))
+          (t
+           (when (= (logand *ios-net-said* 1) 0)
+             (setq *ios-net-said* (logior *ios-net-said* 1))
+             (say 1 "wii: /dev/net/ncd/manage IOS_IOCTLV " (hex ioctl 4) " is not implemented"))
+           +ipc-einval+)))))
 
 ;;; ---- /dev/net/kd/request ---------------------------------------------------------------------
 
@@ -183,16 +207,18 @@
   "IOS_IOCTL handler for /dev/net/kd/request (WiiConnect24)"
   (declare (type u32 ioctl in-pa in-len out-pa out-len))
   (declare (ignore in-pa in-len))
-  (case ioctl
-    ((#x01 #x07 #x08 #x0F #x10 #x14 #x17 #x1C #x28)
-     (when (and (/= out-pa 0) (>= out-len 4))
-       (gc-write32 out-pa 0))
-     +ipc-ok+)
-    (t
-     (when (= (logand *ios-net-said* 2) 0)
-       (setq *ios-net-said* (logior *ios-net-said* 2))
-       (say 1 "wii: /dev/net/kd/request IOS_IOCTL " (hex ioctl 4) " is not implemented"))
-     +ipc-einval+)))
+  (if (and (> out-len 0) (or (= out-pa 0) (< out-len 4)))
+      +ipc-einval+
+      (case ioctl
+        ((#x01 #x07 #x08 #x0F #x10 #x14 #x17 #x1C #x28)
+         (when (and (/= out-pa 0) (>= out-len 4))
+           (gc-write32 out-pa 0))
+         +ipc-ok+)
+        (t
+         (when (= (logand *ios-net-said* 2) 0)
+           (setq *ios-net-said* (logior *ios-net-said* 2))
+           (say 1 "wii: /dev/net/kd/request IOS_IOCTL " (hex ioctl 4) " is not implemented"))
+         +ipc-einval+))))
 
 ;;; ---- /dev/net/kd/time ------------------------------------------------------------------------
 
@@ -201,39 +227,54 @@
   (declare (type u32 ioctl in-pa in-len out-pa out-len))
   (case ioctl
     (#x14                               ; KD_GET_UTC_OFFSET
-     (when (and (/= out-pa 0) (>= out-len 12))
-       (gc-write32 out-pa 0)
-       (gc-write32 (+ out-pa 4) *kd-utc-off-hi*)
-       (gc-write32 (+ out-pa 8) *kd-utc-off-lo*))
-     +ipc-ok+)
+     (if (or (= out-pa 0) (< out-len 12))
+         +ipc-einval+
+         (progn
+           (gc-write32 out-pa 0)
+           (gc-write32 (+ out-pa 4) *kd-utc-off-hi*)
+           (gc-write32 (+ out-pa 8) *kd-utc-off-lo*)
+           +ipc-ok+)))
     (#x15                               ; KD_GET_UTC_TIME
-     (when (and (/= out-pa 0) (>= out-len 12))
-       (gc-write32 out-pa 0)
-       (gc-write32 (+ out-pa 4) 0)
-       (gc-write32 (+ out-pa 8) *kd-rtc-counter*))
-     +ipc-ok+)
+     (if (or (= out-pa 0) (< out-len 12))
+         +ipc-einval+
+         (progn
+           (gc-write32 out-pa 0)
+           (gc-write32 (+ out-pa 4) 0)
+           (gc-write32 (+ out-pa 8) *kd-rtc-counter*)
+           +ipc-ok+)))
     (#x17                               ; KD_SET_RTC_COUNTER
-     (when (and (/= in-pa 0) (>= in-len 4))
-       (setq *kd-rtc-counter* (gc-read32 in-pa)))
-     (when (and (/= out-pa 0) (>= out-len 4))
-       (gc-write32 out-pa 0))
-     +ipc-ok+)
+     (if (or (= in-pa 0) (< in-len 4)
+             (and (> out-len 0) (or (= out-pa 0) (< out-len 4))))
+         +ipc-einval+
+         (progn
+           (setq *kd-rtc-counter* (gc-read32 in-pa))
+           (when (and (/= out-pa 0) (>= out-len 4))
+             (gc-write32 out-pa 0))
+           +ipc-ok+)))
     (#x18                               ; KD_SET_UTC_OFFSET
-     (when (and (/= in-pa 0) (>= in-len 8))
-       (setq *kd-utc-off-hi* (gc-read32 in-pa)
-             *kd-utc-off-lo* (gc-read32 (+ in-pa 4))))
-     (when (and (/= out-pa 0) (>= out-len 4))
-       (gc-write32 out-pa 0))
-     +ipc-ok+)
+     (if (or (= in-pa 0) (< in-len 8)
+             (and (> out-len 0) (or (= out-pa 0) (< out-len 4))))
+         +ipc-einval+
+         (progn
+           (setq *kd-utc-off-hi* (gc-read32 in-pa)
+                 *kd-utc-off-lo* (gc-read32 (+ in-pa 4)))
+           (when (and (/= out-pa 0) (>= out-len 4))
+             (gc-write32 out-pa 0))
+           +ipc-ok+)))
     (#x19                               ; KD_GET_TIME_ENABLED
-     (when (and (/= out-pa 0) (>= out-len 8))
-       (gc-write32 out-pa 0)
-       (gc-write32 (+ out-pa 4) *kd-time-enabled*))
-     +ipc-ok+)
+     (if (or (= out-pa 0) (< out-len 8))
+         +ipc-einval+
+         (progn
+           (gc-write32 out-pa 0)
+           (gc-write32 (+ out-pa 4) *kd-time-enabled*)
+           +ipc-ok+)))
     (t
-     (when (and (/= out-pa 0) (>= out-len 4))
-       (gc-write32 out-pa 0))
-     +ipc-ok+)))
+     (if (and (> out-len 0) (or (= out-pa 0) (< out-len 4)))
+         +ipc-einval+
+         (progn
+           (when (and (/= out-pa 0) (>= out-len 4))
+             (gc-write32 out-pa 0))
+           +ipc-ok+)))))
 
 ;;; ---- /dev/net/ip/top -------------------------------------------------------------------------
 
