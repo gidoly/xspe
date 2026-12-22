@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010400
+nx ccplex: core 1 starts at EL3 at 007C010400
+ok Part 1 PMUSERENR_EL0 trap EC=0x18 and live PMCCNTR_EL0
+ok Part 2 SCTLR_EL1.nTWI=0 WFI & nTWE=0 WFE traps EC=0x01
+ok Part 3 Dual-core SMP WFE/SEV wakeup and payload ack
+ok Zero unexpected faults, both cores done, unmapped == 0
+nx_ccplex_horizon_wfe_sev_pmu_traps: all passed
+[exit 0]
