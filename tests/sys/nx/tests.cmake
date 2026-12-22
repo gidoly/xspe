@@ -1038,6 +1038,10 @@ if(XSPE_BPMP)
         ${XSPE_DEV} ${XSPE_GIC} ${XSPE_I2C} ${XSPE_SPI} ${XSPE_SERIAL} ${XSPE_BT} ${XSPE_GPIO} ${XSPE_FB} ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_TEGRA}
         ${XSPE_SOC} ${XSPE_CCPLEX} ${XSPE_ADSP} ${CMAKE_CURRENT_LIST_DIR}/bpmp_present_stub.lisp
         ${XSPE_BPMP} ${CMAKE_CURRENT_LIST_DIR}/coldboot_smp4_horizon_tegra_se_aes_sha_rtc_slice277.lisp)
+    xspe_eval_test(nx_coldboot_smp4_horizon_tegra_se_ctr_ecb_gpio_car_slice278 ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64} ${XSPE_A32} ${XSPE_HORIZON} ${nx_t_machine}
+        ${XSPE_DEV} ${XSPE_GIC} ${XSPE_I2C} ${XSPE_SPI} ${XSPE_SERIAL} ${XSPE_BT} ${XSPE_GPIO} ${XSPE_FB} ${XSPE_BLK} ${XSPE_SDCARD} ${XSPE_SDHCI} ${XSPE_TEGRA}
+        ${XSPE_SOC} ${XSPE_CCPLEX} ${XSPE_ADSP} ${CMAKE_CURRENT_LIST_DIR}/bpmp_present_stub.lisp
+        ${XSPE_BPMP} ${CMAKE_CURRENT_LIST_DIR}/coldboot_smp4_horizon_tegra_se_ctr_ecb_gpio_car_slice278.lisp)
 endif()
 # The NVN hooks' layer in hle (src/sys/nx/nvn, loaded through src/os/horizon/nn):
 # per-call-family tests checking the Maxwell methods emitted and their execution
