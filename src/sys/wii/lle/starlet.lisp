@@ -683,7 +683,15 @@ UNVERIFIED against live Hollywood subword bus behavior."
         *starlet-fetch-pending* 0
         sys.gc::*starlet-ipc-lle* 0
         ;; UNVERIFIED live: clear HW_BOOT0 sticky bit 12 on Starlet reset so FFFF0000h re-exposes boot0 ROM.
-        sys.gc::*hw-boot0* 0)
+        sys.gc::*hw-boot0* 0
+        ;; UNVERIFIED live: clear Starlet ARM IRQ/FIQ flags and masks on reset so stale IRQs do not leak across IOS reload.
+        sys.gc::*hw-arm-irq-flag* 0
+        sys.gc::*hw-arm-irq-mask* 0
+        sys.gc::*hw-arm-fiq-mask* 0
+        sys.gc::*hw-iop-int-sts* 0)
+  ;; UNVERIFIED live: disable HW_MEM_PROT (0D8B420Ah bit 0) on Starlet reset so IOS A protection does not leak into IOS B.
+  (setf (aref sys.gc::*hw-mem-ddr* #x82)
+        (logand (aref sys.gc::*hw-mem-ddr* #x82) #xFFFEFFFF))
   (starlet-tlb-flush)
   (starlet-update-irqs)
   nil)

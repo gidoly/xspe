@@ -1,0 +1,6 @@
+stage1: irq=1 ipc-flag=40000000 otp=04030201 seeprom=5A3C boot0=00001000 aes=02015AA5 sha=92B404E5 sdhc=31304453 sctlr=00002079 reply=10510001
+reload: pre-boot0=00001000 pre-irq=0000000C post-boot0=00000000 post-irq=00000000 post-mask=00000000 post-mprot=0
+stage2: irq=1 ipc-flag=40000000 di=00000000 nand=9510DCEC gpio=00000020 memprot=00010000 ahbprot=FFFFFFFF sctlr=00002079 reply=10520002
+broadway: r3=01005110 r4=02005210 r5=FFFFFFFF r6=1052B002
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+[exit 0]
