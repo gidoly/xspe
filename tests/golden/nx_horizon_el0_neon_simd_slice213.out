@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok Part 1: LD4/ST4 RGBA8 -> BGRA8 channel swap
+ok Part 1: LD2/ST2 stereo L/R 16-bit swap & LD1/ST1 roundtrip
+ok Part 2: 2-reg TBL (out-of-range -> 0) & TBX (keep dest)
+ok Part 2: ZIP1/ZIP2/UZP1/UZP2/TRN1/TRN2/EXT/REV64/REV32
+ok Part 3: SQADD/UQADD/SQSUB/UQSUB/SQDMULH saturation values
+ok Part 3: FPSR.QC sticky bit latch & clean non-saturating op
+ok Part 4: SMULL/SMLAL/UMLAL widening & XTN/SQXTN/UQXTN narrowing
+ok Part 5: ADDV/SMAXV/SMINV & ADDP/UMINP/FADDP/FMAXP reductions
+ok zero unexpected EL1 faults
+ok no unmapped SoC accesses
+nx_horizon_el0_neon_simd_slice213: all passed
+[exit 0]
