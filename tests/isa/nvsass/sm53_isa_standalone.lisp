@@ -45,3 +45,11 @@
   (check "vote-vtg" (list (>= (sm53-decode w) 0) (not (null (member 'vote-vtg *sm53-xl-names*)))
                           (aref (sm53-r *cpu*) 0) (sm53-exc *cpu*))
          '(t t #x12345678 0)))
+
+;; EXIT.FCSM_TR (0xE30000000007001C, cc-test 28): hardware cull exit after VOTE.VTG is a no-op
+(setf (sm53-done *cpu*) 0
+      (sm53-exc *cpu*) 0)
+(let ((w #xE30000000007001C))
+  (sm53-execute *cpu* w)
+  (check "exit-fcsm-tr" (list (>= (sm53-decode w) 0) (sm53-done *cpu*) (sm53-exc *cpu*))
+         '(t 0 0)))

@@ -162,12 +162,16 @@
       (branch-to (logandc2 (pc-rel (+ (sext 32 (reg gpr ra)) (sext 24 target))) 7)))))
 
 ;;; ---- the ends ([SCARLETNX] execute_EXIT, execute_KIL) ---------------------------
-;; EXIT: to the nearest EXIT token if one is pushed, else the lane ends
+;; EXIT: to the nearest EXIT token if one is pushed, else the lane ends.
+;; EXIT.FCSM_TR (cc-test 28 = #x1C), emitted after VOTE.VTG, is the hardware
+;; vertex-cull exit; in single-lane translation/execution it is a no-op so the
+;; vertex program continues and writes its position ([SCARLETNX] decode.c:41).
 (defsm53 exit (:doc "EXIT: pop an exit token if present, else the lane ends")
-  (when-flow cc-test
-    (crs-pop +crs-exit+)
-    (setf (sm53-done cpu) 1)
-    nil))
+  (when (/= cc-test 28)
+    (when-flow cc-test
+      (crs-pop +crs-exit+)
+      (setf (sm53-done cpu) 1)
+      nil)))
 
 ;; LLE override: EXIT without an enclosing PEXIT ends the lane instead of trapping :crs,
 ;; while keeping guest-flow's (:pop +crs-exit+) + (:end) summary from DEFSM53 EXIT above.
@@ -176,17 +180,18 @@
   (let ((cc-test (ldb (byte 5 0) insn)))
     (declare (type (unsigned-byte 5) cc-test))
     (with-isa (sm53)
-      (when-flow cc-test
-        (let ((at 0) (found 0))
-          (declare (type u32 at) (type (unsigned-byte 1) found))
-          (dotimes (i (sm53-crs-depth cpu))
-            (when (= (aref (sm53-crs-kind cpu) i) +crs-exit+)
-              (setf at i found 1)))
-          (if (= found 1)
-              (progn (setf (sm53-crs-depth cpu) at)
-                     (branch-to (aref (sm53-crs-target cpu) at)))
-              (setf (sm53-done cpu) 1)))
-        nil))))
+      (when (/= cc-test 28)
+        (when-flow cc-test
+          (let ((at 0) (found 0))
+            (declare (type u32 at) (type (unsigned-byte 1) found))
+            (dotimes (i (sm53-crs-depth cpu))
+              (when (= (aref (sm53-crs-kind cpu) i) +crs-exit+)
+                (setf at i found 1)))
+            (if (= found 1)
+                (progn (setf (sm53-crs-depth cpu) at)
+                       (branch-to (aref (sm53-crs-target cpu) at)))
+                (setf (sm53-done cpu) 1)))
+          nil)))))
 ;; KIL: the fragment is discarded and the lane ends. The hardware keeps it
 ;; as a helper lane for its quad's derivatives, which only an instruction
 ;; that reads other lanes sees (not described yet)
