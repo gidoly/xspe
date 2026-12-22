@@ -241,6 +241,41 @@
   (pi-set +int-acr+ (if (/= (logand *hw-ppc-irq-flag* *hw-ppc-irq-mask*) 0) 1 0))
   nil)
 
+(defun hw-reassert-ppc-level-irqs ()
+  "Re-assert Hollywood level-sensitive IRQ bits in HW_PPCIRQFLAG while their sources remain active.
+Mirrors hw-ehci-update-irq / hw-ohci-update-irq / hw-sdhc-update-irq / hw-gpiob-update-irq / IPC level logic.
+UNVERIFIED against live Hollywood hardware."
+  (when (or (and (/= (logand *ipc-ppcctrl* #x04) 0) (/= (logand *ipc-ppcctrl* #x10) 0))
+            (and (/= (logand *ipc-ppcctrl* #x02) 0) (/= (logand *ipc-ppcctrl* #x20) 0)))
+    (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+)))
+  (when (/= (logand (logand *hw-ehci-sts* #x3F) *hw-ehci-intr*) 0)
+    (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ehci+)))
+  (when (and (logbitp 31 (aref *hw-ohci-intena* 0))
+             (/= (logand (aref *hw-ohci-intsts* 0)
+                         (aref *hw-ohci-intena* 0)
+                         #x7FFFFFFF)
+                 0))
+    (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ohci0+)))
+  (when (and (logbitp 31 (aref *hw-ohci-intena* 1))
+             (/= (logand (aref *hw-ohci-intsts* 1)
+                         (aref *hw-ohci-intena* 1)
+                         #x7FFFFFFF)
+                 0))
+    (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ohci1+)))
+  (when (/= (logand (aref *hw-sdhc* 11)
+                    (aref *hw-sdhc* 12)
+                    (aref *hw-sdhc* 13))
+            0)
+    (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-sd0+)))
+  (when (/= (logand (aref *hw-sdhc* 27)
+                    (aref *hw-sdhc* 28)
+                    (aref *hw-sdhc* 29))
+            0)
+    (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-sd1+)))
+  (when (/= (logand (aref *hw-gpio* 4) (aref *hw-gpio* 5)) 0)
+    (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-gpio+)))
+  nil)
+
 (defun hw-ehci-update-irq ()
   "drive +HW-IRQ-EHCI+ (bit 4) from EHCI USBSTS & USBINTR (UNVERIFIED live)"
   (if (/= (logand (logand *hw-ehci-sts* #x3F) *hw-ehci-intr*) 0)
@@ -1362,9 +1397,14 @@
                (declare (type u32 ctrl))
                (setq *ipc-ppcctrl* ctrl
                      *ipc-armctrl* (logior (logand *ipc-armctrl* #x30) (logand ctrl #x0F)))
-               (when (or (and (/= (logand v #x01) 0) (/= (logand *ipc-armctrl* #x10) 0))
-                         (and (/= (logand v #x08) 0) (/= (logand *ipc-armctrl* #x20) 0)))
+               ;; UNVERIFIED live: level-assert HW_ARMIRQFLAG.IPC when X1/X2 is latched and ARM IY1/IY2 is enabled.
+               (when (or (and (/= (logand ctrl #x01) 0) (/= (logand *ipc-armctrl* #x10) 0))
+                         (and (/= (logand ctrl #x08) 0) (/= (logand *ipc-armctrl* #x20) 0)))
                  (setq *hw-arm-irq-flag* (logior *hw-arm-irq-flag* +hw-irq-ipc+)))
+               ;; UNVERIFIED live: level-assert HW_PPCIRQFLAG.IPC when IY1/IY2 is enabled while Y1/Y2 is latched.
+               (when (or (and (/= (logand ctrl #x04) 0) (/= (logand ctrl #x10) 0))
+                         (and (/= (logand ctrl #x02) 0) (/= (logand ctrl #x20) 0)))
+                 (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+)))
                (hw-update-irqs))
              ;; HLE IPC mode (default): IY1 (bit 4) and IY2 (bit 5) are R/W; Y2 (bit 1) and Y1 (bit 2) are W1C
              (let ((ctrl (logior (logandc2 (logand *ipc-ppcctrl* #x06) (logand v #x06))
@@ -1426,9 +1466,8 @@
          (hw-check-alarm))
         ((= off #x030)
          (setq *hw-ppc-irq-flag* (logandc2 *hw-ppc-irq-flag* v))
-         (when (or (and (/= (logand *ipc-ppcctrl* #x04) 0) (/= (logand *ipc-ppcctrl* #x10) 0))
-                   (and (/= (logand *ipc-ppcctrl* #x02) 0) (/= (logand *ipc-ppcctrl* #x20) 0)))
-           (setq *hw-ppc-irq-flag* (logior *hw-ppc-irq-flag* +hw-irq-ipc+)))
+         ;; UNVERIFIED live: re-assert level-sensitive Hollywood IRQs while their sources remain active.
+         (hw-reassert-ppc-level-irqs)
          (hw-update-irqs))
         ((= off #x034)
          (setq *hw-ppc-irq-mask* v)
