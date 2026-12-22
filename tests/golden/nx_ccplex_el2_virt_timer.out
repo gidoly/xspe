@@ -1,0 +1,10 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok EL2h/EL1h privilege transition and CNTHCTL_EL2 trap (EC=0x18)
+ok CNTVCT_EL0 reflects CNTVOFF_EL2 = 1000 offset
+ok CNTHP PPI 26 routed to EL2h via HCR_EL2.IMO over EL1h PSTATE.I=1
+ok ISR_EL1.I=1 virtual IRQ delivery and HVC #0x44 (EC=0x16) clear
+ok CNTV PPI 27 preempts NS EL0t (SPSR_EL2.M=0) to EL2h via HCR_EL2.IMO
+ok no unmapped SoC accesses
+nx_ccplex_el2_virt_timer: all passed
+[exit 0]
