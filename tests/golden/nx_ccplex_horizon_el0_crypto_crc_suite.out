@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker (+done-mark+)
+ok privilege levels visited (EL3=12, EL1=4, EL0=0)
+ok AES-128 10-round encrypt matches NIST CT
+ok AES-128 10-round decrypt round-trip matches PT
+ok SHA-256('abc') full 64-round FIPS 180-4 digest
+ok PMULL 64x64->128 low-half carry-less multiply
+ok PMULL2 64x64->128 high-half carry-less multiply
+ok CRC32B/W/X IEEE 802.3('123456789') == #xCBF43926
+ok CRC32CB/W/X Castagnoli('123456789') == #xE3069283
+ok zero unexpected EL1 faults
+ok no unmapped SoC accesses
+nx_ccplex_horizon_el0_crypto_crc_suite: all passed
+[exit 0]
