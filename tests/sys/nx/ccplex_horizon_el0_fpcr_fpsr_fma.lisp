@@ -1,0 +1,693 @@
+;;;; ccplex_horizon_el0_fpcr_fpsr_fma.lisp - Slice 176: Horizon Kernel
+;;;;   Live EL0 Cortex-A57 AArch64 Scalar FP:
+;;;;   - FPCR Rounding Modes (RN / RP / RM / RZ) with FRINTI and FADD
+;;;;   - FPSR Cumulative Exception Flags (IOC, DZC, OFC, UFC, IXC)
+;;;;   - Fused Multiply-Add/Sub (FMADD, FMSUB, FNMADD, FNMSUB) single rounding
+;;;;   - FSQRT (f32 and f64)
+;;;;   - FCMP, FCCMP, FCSEL (LT, GT, EQ, unordered QNaN)
+;;;;   - Core 0 boots in Secure EL3 (TZRAM +tzram-c0+ = #x7C010000), ERETs to
+;;;;     NS EL1h, enables 4 KiB-granule split MMU (TTBR0 ASID=1 + TTBR1),
+;;;;     enables CPACR_EL1.FPEN=3, drops to NS EL0t.
+;;;;   - NS EL0t never executes MRS CurrentEL; writes 0 to +off-el0-cur+.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; UNVERIFIED live boot.
+
+(in-package :sys.nx.ccplex)
+
+(defun check (label got want)
+  (if (equal got want)
+      (format t "ok ~A~%" label)
+      (error "FAIL ~A: got ~S, want ~S" label got want)))
+
+(defconstant +all+             #xFFFFFFFF)
+(defconstant +car+             #x60006000)
+(defconstant +flow+            #x60007000)
+(defconstant +sb+              #x6000C000)
+(defconstant +pmc-base+        #x7000E400)
+
+;; TZRAM layout (Secure EL3)
+(defconstant +tzram-c0+        #x7C010000)
+(defconstant +sp-el3-c0+       #x7C013000)
+
+;; Physical DRAM layout (EL1 code shares 4 KiB page #x80010000, slot #x10)
+(defconstant +el1-boot-pa+     #x80010000)
+(defconstant +el1-high-pa+     #x80010400)
+(defconstant +vbar-el1-pa+     #x80014000)
+(defconstant +sp-el1-pa+       #x80016800)
+(defconstant +shared-pa+       #x80020000)
+
+;; EL0 backing physical pages
+(defconstant +el0-code-pa+     #x80032000)
+(defconstant +el0-stk-pa+      #x80034000)
+
+;; Split Stage-1 MMU page tables (4 KiB granule, T0SZ=25, T1SZ=25, AS=0)
+(defconstant +pt0-l1+          #x80040000)
+(defconstant +pt0-l2-lo+       #x80041000)
+(defconstant +pt0-l3-lo+       #x80042000)
+(defconstant +pt0-l2-id+       #x80043000)
+(defconstant +pt0-l3-id+       #x80044000)
+(defconstant +pt1-l1+          #x80060000)
+(defconstant +pt1-l2+          #x80061000)
+(defconstant +pt1-l3+          #x80062000)
+(defconstant +ttbr0-asid1+     #x0001000080040000)
+
+;; Virtual addresses (unique (va >> 12) & #x3F TLB slots:
+;;   EL0: #x02 (code), #x04 (stack), #x05 (shared)
+;;   EL1: #x10 (boot/high), #x14 (VBAR_EL1), #x16 (SP_EL1), #x20 (shared))
+(defconstant +va-el1-high+     #xFFFFFFFF80010400)
+(defconstant +va-vbar-el1+     #xFFFFFFFF80014000)
+(defconstant +va-sp-el1+       #xFFFFFFFF80016800)
+(defconstant +va-shared+       #xFFFFFFFF80020000)
+
+(defconstant +va-el0-code+     #x0000000000402000)
+(defconstant +va-el0-sp+       #x0000000000404F00)
+(defconstant +va-el0-shared+   #x0000000000405000)
+
+;; Page-table descriptor attributes (4 KiB granule, SH=3 IS, AF=1)
+(defconstant +pte-table+       #x003)
+(defconstant +pte-el1-rw+      #x703)
+(defconstant +pte-el1-ro+      #x783)
+(defconstant +pte-el0-rw-ng+   #xF43)
+
+;; System register constants
+(defconstant +cntfrq-19m2+     19200000)
+(defconstant +tcr-val+         #x0000000080190019)
+(defconstant +mair-val+        #x00000000000000FF)
+(defconstant +sctlr-on+        #x00001005)
+(defconstant +scr-el3-ns+      #x00000501) ; RW=1 | HCE=1 | NS=1
+(defconstant +hcr-el2-rw+      #x80000000)
+(defconstant +spsr-el1h+       #x000003C5)
+(defconstant +spsr-el0t+       #x00000000)
+(defconstant +cpacr-fpen-on+   #x00300000) ; FPEN = 0b11
+(defconstant +done-mark+       #xD1760000)
+
+;; FPCR RMode encodings (bits [23:22])
+(defconstant +fpcr-rn+         #x00000000)
+(defconstant +fpcr-rp+         #x00400000)
+(defconstant +fpcr-rm+         #x00800000)
+(defconstant +fpcr-rz+         #x00C00000)
+
+;; IEEE 754 bit patterns (verified with Python struct/math)
+(defconstant +f32-zero+        #x00000000)
+(defconstant +f32-1p0+         #x3F800000)
+(defconstant +f32-m1p0+        #xBF800000)
+(defconstant +f32-1p25+        #x3FA00000)
+(defconstant +f32-m1p25+       #xBFA00000)
+(defconstant +f32-1p5+         #x3FC00000)
+(defconstant +f32-1p75+        #x3FE00000)
+(defconstant +f32-2p0+         #x40000000)
+(defconstant +f32-m2p0+        #xC0000000)
+(defconstant +f32-3p0+         #x40400000)
+(defconstant +f32-9p0+         #x41100000)
+(defconstant +f32-10p0+        #x41200000)
+(defconstant +f32-20p0+        #x41A00000)
+(defconstant +f32-2m24+        #x33800000) ; 2^-24 (0.5 ulp at 1.0)
+(defconstant +f32-m2m24+       #xB3800000) ; -2^-24
+(defconstant +f32-1p-ulp+      #x3F800001) ; 1.0 + 2^-23
+(defconstant +f32-m1m-ulp+     #xBF800001) ; -(1.0 + 2^-23)
+(defconstant +f32-1p-2ulp+     #x3F800002) ; 1.0 + 2^-22
+(defconstant +f32-m1m-2ulp+    #xBF800002) ; -(1.0 + 2^-22)
+(defconstant +f32-p2m46+       #x28800000) ; +2^-46
+(defconstant +f32-m2m46+       #xA8800000) ; -2^-46
+(defconstant +f32-flt-max+     #x7F7FFFFF)
+(defconstant +f32-flt-min+     #x00800000) ; smallest normal f32
+(defconstant +f32-qnan+        #x7FC00000)
+(defconstant +f32-sqrt2+       #x3FB504F3)
+(defconstant +f64-2p0+         #x4000000000000000)
+(defconstant +f64-sqrt2+       #x3FF6A09E667F3BCD)
+
+;; Shared RAM mailbox offsets
+(defconstant +off-el3-cur+       #x000)
+(defconstant +off-el1-cur+       #x004)
+(defconstant +off-el0-cur+       #x008)
+(defconstant +off-fault-cnt+     #x00C)
+(defconstant +off-fault-esr+     #x010)
+(defconstant +off-done+          #x014)
+
+;; Rounding-mode output blocks: 5 x u32 each (frinti 1.25, 1.75, -1.25; fadd +1+ulp/2, -1-ulp/2)
+(defconstant +off-rm-rn+         #x020)
+(defconstant +off-rm-rp+         #x034)
+(defconstant +off-rm-rm+         #x048)
+(defconstant +off-rm-rz+         #x05C)
+
+;; FPSR exception flag outputs (low 5 bits masked)
+(defconstant +off-fpsr-ioc+      #x080)
+(defconstant +off-fpsr-dzc+      #x084)
+(defconstant +off-fpsr-ofc+      #x088)
+(defconstant +off-fpsr-ufc+      #x08C)
+(defconstant +off-fpsr-ixc+      #x090)
+(defconstant +off-fpsr-all+      #x094)
+
+;; Fused multiply-add/sub outputs (4 x u32)
+(defconstant +off-fmadd+         #x0A0)
+(defconstant +off-fmsub+         #x0A4)
+(defconstant +off-fnmadd+        #x0A8)
+(defconstant +off-fnmsub+        #x0AC)
+
+;; FSQRT outputs
+(defconstant +off-sqrt2-s+       #x0B0)
+(defconstant +off-sqrt9-s+       #x0B4)
+(defconstant +off-sqrt2-d+       #x0B8) ; u64 (8-byte aligned)
+
+;; FCMP / FCCMP / FCSEL outputs
+(defconstant +off-nzcv-lt+       #x0C0)
+(defconstant +off-nzcv-gt+       #x0C4)
+(defconstant +off-nzcv-eq+       #x0C8)
+(defconstant +off-nzcv-unord+    #x0CC)
+(defconstant +off-nzcv-fccmp-t+  #x0D0)
+(defconstant +off-nzcv-fccmp-f+  #x0D4)
+(defconstant +off-fcsel-t+       #x0D8)
+(defconstant +off-fcsel-f+       #x0DC)
+
+(defun w32 (pa v)
+  (declare (type u64 pa) (type u32 v))
+  (soc-write32 pa v +all+))
+
+(defun r32 (pa)
+  (declare (type u64 pa))
+  (soc-read32 pa))
+
+(defun w64 (pa v)
+  (declare (type u64 pa v))
+  (w32 pa (logand v +all+))
+  (w32 (+ pa 4) (logand (ash v -32) +all+)))
+
+(defun r64 (pa)
+  (declare (type u64 pa))
+  (logior (r32 pa) (ash (r32 (+ pa 4)) 32)))
+
+;; Minimal AArch64 instruction encoders
+(defun a64-movz (rd imm16 hw)
+  (declare (type u32 rd imm16 hw))
+  (logior #xD2800000 (ash (logand hw 3) 21) (ash (logand imm16 #xFFFF) 5) rd))
+(defun a64-movk (rd imm16 hw)
+  (declare (type u32 rd imm16 hw))
+  (logior #xF2800000 (ash (logand hw 3) 21) (ash (logand imm16 #xFFFF) 5) rd))
+(defun a64-mov-sp (rt)
+  (declare (type u32 rt))
+  (logior #x9100001F (ash rt 5)))
+(defun a64-addw-imm (rd rn imm)
+  (declare (type u32 rd rn imm))
+  (logior #x11000000 (ash (logand imm #xFFF) 10) (ash rn 5) rd))
+(defun a64-andw-imm-1f (rd rn)
+  ;; AND Wd, Wn, #0x1F (immr=0, imms=4, N=0)
+  (declare (type u32 rd rn))
+  (logior #x12001000 (ash rn 5) rd))
+(defun a64-b (off-words)
+  (declare (type integer off-words))
+  (logior #x14000000 (logand off-words #x3FFFFFF)))
+(defun a64-br (rn)
+  (declare (type u32 rn))
+  (logior #xD61F0000 (ash rn 5)))
+(defun a64-strw (rt rn off)
+  (declare (type u32 rt rn off))
+  (logior #xB9000000 (ash (ash off -2) 10) (ash rn 5) rt))
+(defun a64-ldrw (rt rn off)
+  (declare (type u32 rt rn off))
+  (logior #xB9400000 (ash (ash off -2) 10) (ash rn 5) rt))
+(defun a64-strx (rt rn off)
+  (declare (type u32 rt rn off))
+  (logior #xF9000000 (ash (ash off -3) 10) (ash rn 5) rt))
+
+;; System register encoders
+(defun a64-mrs-currentel (rt)   (declare (type u32 rt)) (logior #xD5384240 rt))
+(defun a64-msr-sp-el0 (rt)      (declare (type u32 rt)) (logior #xD5184100 rt))
+(defun a64-msr-cntfrq-el0 (rt)  (declare (type u32 rt)) (logior #xD51BE000 rt))
+(defun a64-msr-scr-el3 (rt)     (declare (type u32 rt)) (logior #xD51E1100 rt))
+(defun a64-msr-spsr-el3 (rt)    (declare (type u32 rt)) (logior #xD51E4000 rt))
+(defun a64-msr-elr-el3 (rt)     (declare (type u32 rt)) (logior #xD51E4020 rt))
+(defun a64-msr-hcr-el2 (rt)     (declare (type u32 rt)) (logior #xD51C1100 rt))
+(defun a64-msr-cpacr-el1 (rt)   (declare (type u32 rt)) (logior #xD5181040 rt))
+(defun a64-msr-vbar-el1 (rt)    (declare (type u32 rt)) (logior #xD518C000 rt))
+(defun a64-msr-spsr-el1 (rt)    (declare (type u32 rt)) (logior #xD5184000 rt))
+(defun a64-msr-elr-el1 (rt)     (declare (type u32 rt)) (logior #xD5184020 rt))
+(defun a64-mrs-esr-el1 (rt)     (declare (type u32 rt)) (logior #xD5385200 rt))
+(defun a64-msr-mair-el1 (rt)    (declare (type u32 rt)) (logior #xD518A200 rt))
+(defun a64-msr-ttbr0-el1 (rt)   (declare (type u32 rt)) (logior #xD5182000 rt))
+(defun a64-msr-ttbr1-el1 (rt)   (declare (type u32 rt)) (logior #xD5182020 rt))
+(defun a64-msr-tcr-el1 (rt)     (declare (type u32 rt)) (logior #xD5182040 rt))
+(defun a64-msr-sctlr-el1 (rt)   (declare (type u32 rt)) (logior #xD5181000 rt))
+(defun a64-msr-fpcr (rt)        (declare (type u32 rt)) (logior #xD51B4400 rt))
+(defun a64-msr-fpsr (rt)        (declare (type u32 rt)) (logior #xD51B4420 rt))
+(defun a64-mrs-fpsr (rt)        (declare (type u32 rt)) (logior #xD53B4420 rt))
+(defun a64-mrs-nzcv (rt)        (declare (type u32 rt)) (logior #xD53B4200 rt))
+
+;; Scalar FP encoders (verified against src/isa/arm/a64/gen/enc.lisp)
+(defun a64-fmov-w2s (sd wn)
+  (declare (type u32 sd wn))
+  (logior #x1E270000 (ash wn 5) sd))
+(defun a64-fmov-s2w (wd sn)
+  (declare (type u32 wd sn))
+  (logior #x1E260000 (ash sn 5) wd))
+(defun a64-fmov-x2d (dd xn)
+  (declare (type u32 dd xn))
+  (logior #x9E670000 (ash xn 5) dd))
+(defun a64-fmov-d2x (xd dn)
+  (declare (type u32 xd dn))
+  (logior #x9E660000 (ash dn 5) xd))
+(defun a64-fadd-s (sd sn sm)
+  (declare (type u32 sd sn sm))
+  (logior #x1E202800 (ash sm 16) (ash sn 5) sd))
+(defun a64-fdiv-s (sd sn sm)
+  (declare (type u32 sd sn sm))
+  (logior #x1E201800 (ash sm 16) (ash sn 5) sd))
+(defun a64-fsqrt-s (sd sn)
+  (declare (type u32 sd sn))
+  (logior #x1E21C000 (ash sn 5) sd))
+(defun a64-fsqrt-d (dd dn)
+  (declare (type u32 dd dn))
+  (logior #x1E61C000 (ash dn 5) dd))
+(defun a64-frinti-s (sd sn)
+  (declare (type u32 sd sn))
+  (logior #x1E27C000 (ash sn 5) sd))
+(defun a64-fmadd-s (sd sn sm sa)
+  (declare (type u32 sd sn sm sa))
+  (logior #x1F000000 (ash sm 16) (ash sa 10) (ash sn 5) sd))
+(defun a64-fmsub-s (sd sn sm sa)
+  (declare (type u32 sd sn sm sa))
+  (logior #x1F008000 (ash sm 16) (ash sa 10) (ash sn 5) sd))
+(defun a64-fnmadd-s (sd sn sm sa)
+  (declare (type u32 sd sn sm sa))
+  (logior #x1F200000 (ash sm 16) (ash sa 10) (ash sn 5) sd))
+(defun a64-fnmsub-s (sd sn sm sa)
+  (declare (type u32 sd sn sm sa))
+  (logior #x1F208000 (ash sm 16) (ash sa 10) (ash sn 5) sd))
+(defun a64-fcmp-s (sn sm)
+  (declare (type u32 sn sm))
+  (logior #x1E202000 (ash sm 16) (ash sn 5)))
+(defun a64-fccmp-s (sn sm nzcv cond)
+  (declare (type u32 sn sm nzcv cond))
+  (logior #x1E200400 (ash sm 16) (ash cond 12) (ash sn 5) (logand nzcv #xF)))
+(defun a64-fcsel-s (sd sn sm cond)
+  (declare (type u32 sd sn sm cond))
+  (logior #x1E200C00 (ash sm 16) (ash cond 12) (ash sn 5) sd))
+
+(defconstant +insn-dsb-ish+ #xD5033B9F)
+(defconstant +insn-isb+     #xD5033FDF)
+(defconstant +insn-eret+    #xD69F03E0)
+(defconstant +insn-wfi+     #xD503207F)
+
+(defparameter *emit-pc* 0)
+
+(defun emit-at (addr)
+  (declare (type u64 addr))
+  (setq *emit-pc* addr))
+
+(defun emit (insn)
+  (declare (type u32 insn))
+  (w32 *emit-pc* insn)
+  (setq *emit-pc* (+ *emit-pc* 4)))
+
+(defun emit-imm32 (rd val)
+  (declare (type u32 rd val))
+  (emit (a64-movz rd (logand val #xFFFF) 0))
+  (let ((hi (logand (ash val -16) #xFFFF)))
+    (declare (type u32 hi))
+    (when (/= hi 0)
+      (emit (a64-movk rd hi 1)))))
+
+(defun emit-imm64 (rd val)
+  (declare (type u32 rd) (type u64 val))
+  (emit (a64-movz rd (logand val #xFFFF) 0))
+  (dolist (hw '(1 2 3))
+    (let ((chunk (logand (ash val (* -16 hw)) #xFFFF)))
+      (when (/= chunk 0)
+        (emit (a64-movk rd chunk hw))))))
+
+(defun emit-load-s (sd tmp-w val)
+  (declare (type u32 sd tmp-w val))
+  (emit-imm32 tmp-w val)
+  (emit (a64-fmov-w2s sd tmp-w)))
+
+(defun emit-store-s (sn tmp-w off)
+  (declare (type u32 sn tmp-w off))
+  (emit (a64-fmov-s2w tmp-w sn))
+  (emit (a64-strw tmp-w 19 off)))
+
+(defun emit-clear-fpsr ()
+  (emit-imm32 20 0)
+  (emit (a64-msr-fpsr 20)))
+
+(defun emit-store-fpsr-flags (off)
+  (declare (type u32 off))
+  (emit (a64-mrs-fpsr 20))
+  (emit (a64-andw-imm-1f 20 20))
+  (emit (a64-strw 20 19 off)))
+
+(defun emit-rm-block (fpcr-val base-off)
+  ;; Expects: s0=+1.25, s1=+1.75, s2=-1.25, s3=+1.0, s4=+2^-24, s5=-1.0, s6=-2^-24
+  (declare (type u32 fpcr-val base-off))
+  (emit-imm32 20 fpcr-val)
+  (emit (a64-msr-fpcr 20))
+  (emit (a64-frinti-s 10 0))
+  (emit-store-s 10 20 base-off)
+  (emit (a64-frinti-s 10 1))
+  (emit-store-s 10 20 (+ base-off 4))
+  (emit (a64-frinti-s 10 2))
+  (emit-store-s 10 20 (+ base-off 8))
+  (emit (a64-fadd-s 10 3 4))
+  (emit-store-s 10 20 (+ base-off 12))
+  (emit (a64-fadd-s 10 5 6))
+  (emit-store-s 10 20 (+ base-off 16)))
+
+(defun emit-fault-park (shared-va esr-insn)
+  (declare (type u64 shared-va) (type u32 esr-insn))
+  (emit-imm64 10 shared-va)
+  (emit (a64-ldrw 11 10 +off-fault-cnt+))
+  (emit (a64-addw-imm 11 11 1))
+  (emit (a64-strw 11 10 +off-fault-cnt+))
+  (emit esr-insn)
+  (emit (a64-strw 11 10 +off-fault-esr+))
+  (emit +insn-dsb-ish+)
+  (emit +insn-wfi+)
+  (emit (a64-b -1)))
+
+(defun build-page-tables ()
+  (dotimes (i 512)
+    (declare (type u32 i))
+    (w64 (+ +pt0-l1+    (* i 8)) 0)
+    (w64 (+ +pt0-l2-lo+ (* i 8)) 0)
+    (w64 (+ +pt0-l3-lo+ (* i 8)) 0)
+    (w64 (+ +pt0-l2-id+ (* i 8)) 0)
+    (w64 (+ +pt0-l3-id+ (* i 8)) 0)
+    (w64 (+ +pt1-l1+    (* i 8)) 0)
+    (w64 (+ +pt1-l2+    (* i 8)) 0)
+    (w64 (+ +pt1-l3+    (* i 8)) 0))
+  ;; TTBR0_EL1 (ASID=1): EL0 code/stack/shared + temp EL1 identity page
+  (w64 (+ +pt0-l1+    (* 0 8))    (logior +pt0-l2-lo+  +pte-table+))
+  (w64 (+ +pt0-l2-lo+ (* 2 8))    (logior +pt0-l3-lo+  +pte-table+))
+  (w64 (+ +pt0-l3-lo+ (* 2 8))    (logior +el0-code-pa+ +pte-el0-rw-ng+))
+  (w64 (+ +pt0-l3-lo+ (* 4 8))    (logior +el0-stk-pa+  +pte-el0-rw-ng+))
+  (w64 (+ +pt0-l3-lo+ (* 5 8))    (logior +shared-pa+   +pte-el0-rw-ng+))
+  (w64 (+ +pt0-l1+    (* 2 8))    (logior +pt0-l2-id+  +pte-table+))
+  (w64 (+ +pt0-l2-id+ (* 0 8))    (logior +pt0-l3-id+  +pte-table+))
+  (w64 (+ +pt0-l3-id+ (* #x10 8)) (logior +el1-boot-pa+ +pte-el1-ro+))
+  ;; TTBR1_EL1 (T1SZ=25): kernel high VA #xFFFFFFFF_80000000 is L1[#x1FE]
+  (w64 (+ +pt1-l1+ (* #x1FE 8)) (logior +pt1-l2+      +pte-table+))
+  (w64 (+ +pt1-l2+ (* 0 8))     (logior +pt1-l3+      +pte-table+))
+  (w64 (+ +pt1-l3+ (* #x10 8))  (logior +el1-boot-pa+ +pte-el1-ro+))
+  (w64 (+ +pt1-l3+ (* #x14 8))  (logior +vbar-el1-pa+ +pte-el1-ro+))
+  (w64 (+ +pt1-l3+ (* #x16 8))  (logior #x80016000    +pte-el1-rw+))
+  (w64 (+ +pt1-l3+ (* #x20 8))  (logior +shared-pa+   +pte-el1-rw+)))
+
+(defun emit-el3 ()
+  (emit-at +tzram-c0+)
+  (emit-imm32 10 +sp-el3-c0+)
+  (emit (a64-mov-sp 10))
+  (emit (a64-mrs-currentel 10))
+  (emit-imm32 23 +shared-pa+)
+  (emit (a64-strw 10 23 +off-el3-cur+))
+  (emit-imm32 10 +cntfrq-19m2+)
+  (emit (a64-msr-cntfrq-el0 10))
+  (emit-imm32 10 +hcr-el2-rw+)
+  (emit (a64-msr-hcr-el2 10))
+  (emit-imm32 10 +scr-el3-ns+)
+  (emit (a64-msr-scr-el3 10))
+  (emit-imm32 10 +spsr-el1h+)
+  (emit (a64-msr-spsr-el3 10))
+  (emit-imm32 10 +el1-boot-pa+)
+  (emit (a64-msr-elr-el3 10))
+  (emit +insn-isb+)
+  (emit +insn-eret+))
+
+(defun emit-el1 ()
+  ;; Identity boot stub: record CurrentEL, enable split MMU, jump to high VA
+  (emit-at +el1-boot-pa+)
+  (emit (a64-mrs-currentel 10))
+  (emit-imm32 11 +shared-pa+)
+  (emit (a64-strw 10 11 +off-el1-cur+))
+  (emit-imm64 0 +mair-val+)
+  (emit (a64-msr-mair-el1 0))
+  (emit-imm64 0 +tcr-val+)
+  (emit (a64-msr-tcr-el1 0))
+  (emit-imm64 0 +ttbr0-asid1+)
+  (emit (a64-msr-ttbr0-el1 0))
+  (emit-imm64 0 +pt1-l1+)
+  (emit (a64-msr-ttbr1-el1 0))
+  (emit +insn-isb+)
+  (emit-imm32 0 +sctlr-on+)
+  (emit (a64-msr-sctlr-el1 0))
+  (emit +insn-isb+)
+  (emit-imm64 5 +va-el1-high+)
+  (emit (a64-br 5))
+
+  ;; High-VA EL1h setup: install VBAR_EL1/SP_EL1, enable FPEN=3, drop to EL0t
+  (emit-at +el1-high-pa+)
+  (emit-imm64 10 +va-vbar-el1+)
+  (emit (a64-msr-vbar-el1 10))
+  (emit-imm64 10 +va-sp-el1+)
+  (emit (a64-mov-sp 10))
+  (emit-imm32 10 +cpacr-fpen-on+)
+  (emit (a64-msr-cpacr-el1 10))
+  (emit +insn-isb+)
+  (emit-imm64 10 +va-el0-sp+)
+  (emit (a64-msr-sp-el0 10))
+  (emit-imm32 10 +spsr-el0t+)
+  (emit (a64-msr-spsr-el1 10))
+  (emit-imm64 10 +va-el0-code+)
+  (emit (a64-msr-elr-el1 10))
+  (emit +insn-isb+)
+  (emit +insn-eret+)
+
+  ;; VBAR_EL1: all 16 vector slots fault-park on unexpected exceptions
+  (dotimes (slot 16)
+    (declare (type u32 slot))
+    (emit-at (+ +vbar-el1-pa+ (* slot #x80)))
+    (emit-fault-park +va-shared+ (a64-mrs-esr-el1 11))))
+
+(defun emit-el0 ()
+  (emit-at +el0-code-pa+)
+  ;; x19 = EL0 shared mailbox VA
+  (emit-imm64 19 +va-el0-shared+)
+  ;; Record EL0 privilege level (0) without executing MRS CurrentEL at EL0
+  (emit-imm32 20 0)
+  (emit (a64-strw 20 19 +off-el0-cur+))
+
+  ;; 1) FPCR Rounding Modes (RN / RP / RM / RZ) with FRINTI and FADD
+  (emit-load-s 0 20 +f32-1p25+)
+  (emit-load-s 1 20 +f32-1p75+)
+  (emit-load-s 2 20 +f32-m1p25+)
+  (emit-load-s 3 20 +f32-1p0+)
+  (emit-load-s 4 20 +f32-2m24+)
+  (emit-load-s 5 20 +f32-m1p0+)
+  (emit-load-s 6 20 +f32-m2m24+)
+
+  (emit-rm-block +fpcr-rn+ +off-rm-rn+)
+  (emit-rm-block +fpcr-rp+ +off-rm-rp+)
+  (emit-rm-block +fpcr-rm+ +off-rm-rm+)
+  (emit-rm-block +fpcr-rz+ +off-rm-rz+)
+
+  ;; Restore RN for remaining tests
+  (emit-imm32 20 +fpcr-rn+)
+  (emit (a64-msr-fpcr 20))
+
+  ;; 2) FPSR Cumulative Exception Flags (IOC, DZC, OFC|IXC, UFC|IXC, IXC, all sticky)
+  (emit-load-s 7  20 +f32-m1p0+)
+  (emit-load-s 8  20 +f32-zero+)
+  (emit-load-s 9  20 +f32-flt-max+)
+  (emit-load-s 11 20 +f32-flt-min+)
+  (emit-load-s 12 20 +f32-3p0+)
+
+  ;; Individual IOC: FSQRT(-1.0)
+  (emit-clear-fpsr)
+  (emit (a64-fsqrt-s 13 7))
+  (emit-store-fpsr-flags +off-fpsr-ioc+)
+
+  ;; Individual DZC: FDIV(1.0, 0.0)
+  (emit-clear-fpsr)
+  (emit (a64-fdiv-s 13 3 8))
+  (emit-store-fpsr-flags +off-fpsr-dzc+)
+
+  ;; Individual OFC | IXC: FADD(FLT_MAX, FLT_MAX)
+  (emit-clear-fpsr)
+  (emit (a64-fadd-s 13 9 9))
+  (emit-store-fpsr-flags +off-fpsr-ofc+)
+
+  ;; Individual UFC | IXC: FDIV(FLT_MIN_NORM, 3.0)
+  (emit-clear-fpsr)
+  (emit (a64-fdiv-s 13 11 12))
+  (emit-store-fpsr-flags +off-fpsr-ufc+)
+
+  ;; Individual IXC: FDIV(1.0, 3.0)
+  (emit-clear-fpsr)
+  (emit (a64-fdiv-s 13 3 12))
+  (emit-store-fpsr-flags +off-fpsr-ixc+)
+
+  ;; Cumulative sticky: clear once, trigger all 5 without clearing
+  (emit-clear-fpsr)
+  (emit (a64-fsqrt-s 13 7))
+  (emit (a64-fdiv-s 13 3 8))
+  (emit (a64-fadd-s 13 9 9))
+  (emit (a64-fdiv-s 13 11 12))
+  (emit (a64-fdiv-s 13 3 12))
+  (emit-store-fpsr-flags +off-fpsr-all+)
+
+  ;; 3) Fused Multiply-Add/Sub (single rounding: +/- 2^-46)
+  (emit-load-s 14 20 +f32-1p-ulp+)   ; 1 + 2^-23
+  (emit-load-s 15 20 +f32-m1m-2ulp+) ; -(1 + 2^-22)
+  (emit-load-s 16 20 +f32-1p-2ulp+)  ; +(1 + 2^-22)
+
+  (emit (a64-fmadd-s 17 14 14 15))   ; c_neg + a*b     = +2^-46
+  (emit-store-s 17 20 +off-fmadd+)
+  (emit (a64-fmsub-s 17 14 14 16))   ; c_pos - a*b     = -2^-46
+  (emit-store-s 17 20 +off-fmsub+)
+  (emit (a64-fnmadd-s 17 14 14 15))  ; -(c_neg + a*b)  = -2^-46
+  (emit-store-s 17 20 +off-fnmadd+)
+  (emit (a64-fnmsub-s 17 14 14 16))  ; a*b - c_pos     = +2^-46
+  (emit-store-s 17 20 +off-fnmsub+)
+
+  ;; 4) FSQRT (f32 2.0, f32 9.0, f64 2.0)
+  (emit-load-s 18 20 +f32-2p0+)
+  (emit (a64-fsqrt-s 17 18))
+  (emit-store-s 17 20 +off-sqrt2-s+)
+  (emit-load-s 18 20 +f32-9p0+)
+  (emit (a64-fsqrt-s 17 18))
+  (emit-store-s 17 20 +off-sqrt9-s+)
+  (emit-imm64 21 +f64-2p0+)
+  (emit (a64-fmov-x2d 18 21))
+  (emit (a64-fsqrt-d 17 18))
+  (emit (a64-fmov-d2x 21 17))
+  (emit (a64-strx 21 19 +off-sqrt2-d+))
+
+  ;; 5) FCMP, FCCMP, FCSEL
+  (emit-load-s 20 21 +f32-1p0+)
+  (emit-load-s 21 21 +f32-2p0+)
+  (emit-load-s 22 21 +f32-1p5+)
+  (emit-load-s 23 21 +f32-qnan+)
+  (emit-load-s 24 21 +f32-10p0+)
+  (emit-load-s 25 21 +f32-20p0+)
+
+  ;; LT: 1.0 vs 2.0 -> NZCV = 0x80000000
+  (emit (a64-fcmp-s 20 21))
+  (emit (a64-mrs-nzcv 22))
+  (emit (a64-strw 22 19 +off-nzcv-lt+))
+  ;; FCSEL LT (cond=11, true -> 10.0), GT (cond=12, false -> 20.0)
+  (emit (a64-fcsel-s 26 24 25 11))
+  (emit-store-s 26 22 +off-fcsel-t+)
+  (emit (a64-fcsel-s 26 24 25 12))
+  (emit-store-s 26 22 +off-fcsel-f+)
+
+  ;; GT: 2.0 vs 1.0 -> NZCV = 0x20000000
+  (emit (a64-fcmp-s 21 20))
+  (emit (a64-mrs-nzcv 22))
+  (emit (a64-strw 22 19 +off-nzcv-gt+))
+
+  ;; EQ: 1.5 vs 1.5 -> NZCV = 0x60000000
+  (emit (a64-fcmp-s 22 22))
+  (emit (a64-mrs-nzcv 22))
+  (emit (a64-strw 22 19 +off-nzcv-eq+))
+
+  ;; FCCMP cond=EQ (0, true) compares 1.0 vs 2.0 -> NZCV = 0x80000000
+  (emit (a64-fcmp-s 22 22))
+  (emit (a64-fccmp-s 20 21 #b0101 0))
+  (emit (a64-mrs-nzcv 22))
+  (emit (a64-strw 22 19 +off-nzcv-fccmp-t+))
+
+  ;; FCCMP cond=NE (1, false) sets imm #b0101 -> NZCV = 0x50000000
+  (emit (a64-fcmp-s 22 22))
+  (emit (a64-fccmp-s 20 21 #b0101 1))
+  (emit (a64-mrs-nzcv 22))
+  (emit (a64-strw 22 19 +off-nzcv-fccmp-f+))
+
+  ;; Unordered: QNaN vs 1.0 -> NZCV = 0x30000000
+  (emit (a64-fcmp-s 23 20))
+  (emit (a64-mrs-nzcv 22))
+  (emit (a64-strw 22 19 +off-nzcv-unord+))
+
+  ;; Completion marker and park
+  (emit-imm32 20 +done-mark+)
+  (emit (a64-strw 20 19 +off-done+))
+  (emit (a64-b 0)))
+
+(defun r5-list (pa)
+  (declare (type u64 pa))
+  (list (r32 pa) (r32 (+ pa 4)) (r32 (+ pa 8)) (r32 (+ pa 12)) (r32 (+ pa 16))))
+
+(defun test-horizon-el0-fpcr-fpsr-fma ()
+  (sys.nx.soc:soc-reset)
+  (ccplex-reset)
+  (setq sys.nx.soc::*soc-cpu* 0 sys.nx.soc::*soc-ns* 0)
+
+  ;; Zero shared mailbox page prefix
+  (dotimes (i 96)
+    (w32 (+ +shared-pa+ (* i 4)) 0))
+
+  (build-page-tables)
+  (emit-el3)
+  (emit-el1)
+  (emit-el0)
+
+  ;; Power on Core 0 at +tzram-c0+ (Secure EL3: CRAIL=0, C0NC=15, CE0=14)
+  (w32 (+ +pmc-base+ #x30) (logior #x100 0))
+  (w32 (+ +pmc-base+ #x30) (logior #x100 15))
+  (w32 (+ +pmc-base+ #x30) (logior #x100 14))
+  (w32 (+ +flow+ #x040) 1)
+  (w32 (+ +sb+ #x230) +tzram-c0+)
+  (w32 (+ +sb+ #x234) 0)
+  (w32 (+ +car+ #x454) (logior 1 (ash 1 16) (ash 1 29)))
+
+  (let ((steps 0))
+    (declare (type u32 steps))
+    (loop while (and (< steps 6000)
+                     (= (r32 (+ +shared-pa+ +off-done+)) 0))
+          do (ccplex-step)
+             (setq steps (+ steps 1))))
+
+  (check "completion marker (+done-mark+)"
+         (r32 (+ +shared-pa+ +off-done+)) +done-mark+)
+  (check "privilege levels visited (EL3=12, EL1=4, EL0=0)"
+         (list (r32 (+ +shared-pa+ +off-el3-cur+))
+               (r32 (+ +shared-pa+ +off-el1-cur+))
+               (r32 (+ +shared-pa+ +off-el0-cur+)))
+         '(12 4 0))
+  (check "FPCR RMode RN (FRINTI + FADD tie-to-even)"
+         (r5-list (+ +shared-pa+ +off-rm-rn+))
+         (list +f32-1p0+ +f32-2p0+ +f32-m1p0+ +f32-1p0+ +f32-m1p0+))
+  (check "FPCR RMode RP (FRINTI + FADD +inf)"
+         (r5-list (+ +shared-pa+ +off-rm-rp+))
+         (list +f32-2p0+ +f32-2p0+ +f32-m1p0+ +f32-1p-ulp+ +f32-m1p0+))
+  (check "FPCR RMode RM (FRINTI + FADD -inf)"
+         (r5-list (+ +shared-pa+ +off-rm-rm+))
+         (list +f32-1p0+ +f32-1p0+ +f32-m2p0+ +f32-1p0+ +f32-m1m-ulp+))
+  (check "FPCR RMode RZ (FRINTI + FADD toward zero)"
+         (r5-list (+ +shared-pa+ +off-rm-rz+))
+         (list +f32-1p0+ +f32-1p0+ +f32-m1p0+ +f32-1p0+ +f32-m1p0+))
+  (check "FPSR individual flags (IOC, DZC, OFC|IXC, UFC|IXC, IXC)"
+         (list (r32 (+ +shared-pa+ +off-fpsr-ioc+))
+               (r32 (+ +shared-pa+ +off-fpsr-dzc+))
+               (r32 (+ +shared-pa+ +off-fpsr-ofc+))
+               (r32 (+ +shared-pa+ +off-fpsr-ufc+))
+               (r32 (+ +shared-pa+ +off-fpsr-ixc+)))
+         '(#x01 #x02 #x14 #x18 #x10))
+  (check "FPSR cumulative sticky flags (all 5 set)"
+         (r32 (+ +shared-pa+ +off-fpsr-all+)) #x1F)
+  (check "FMADD/FMSUB/FNMADD/FNMSUB single-rounding fused (+/-2^-46)"
+         (list (r32 (+ +shared-pa+ +off-fmadd+))
+               (r32 (+ +shared-pa+ +off-fmsub+))
+               (r32 (+ +shared-pa+ +off-fnmadd+))
+               (r32 (+ +shared-pa+ +off-fnmsub+)))
+         (list +f32-p2m46+ +f32-m2m46+ +f32-m2m46+ +f32-p2m46+))
+  (check "FSQRT (f32 2.0, f32 9.0, f64 2.0)"
+         (list (r32 (+ +shared-pa+ +off-sqrt2-s+))
+               (r32 (+ +shared-pa+ +off-sqrt9-s+))
+               (r64 (+ +shared-pa+ +off-sqrt2-d+)))
+         (list +f32-sqrt2+ +f32-3p0+ +f64-sqrt2+))
+  (check "FCMP/FCCMP/FCSEL (LT, GT, EQ, unordered, FCCMP T/F, FCSEL T/F)"
+         (list (r32 (+ +shared-pa+ +off-nzcv-lt+))
+               (r32 (+ +shared-pa+ +off-nzcv-gt+))
+               (r32 (+ +shared-pa+ +off-nzcv-eq+))
+               (r32 (+ +shared-pa+ +off-nzcv-unord+))
+               (r32 (+ +shared-pa+ +off-nzcv-fccmp-t+))
+               (r32 (+ +shared-pa+ +off-nzcv-fccmp-f+))
+               (r32 (+ +shared-pa+ +off-fcsel-t+))
+               (r32 (+ +shared-pa+ +off-fcsel-f+)))
+         (list #x80000000 #x20000000 #x60000000 #x30000000
+               #x80000000 #x50000000 +f32-10p0+ +f32-20p0+))
+  (check "zero unexpected EL1 faults"
+         (list (r32 (+ +shared-pa+ +off-fault-cnt+))
+               (r32 (+ +shared-pa+ +off-fault-esr+)))
+         '(0 0))
+  (check "no unmapped SoC accesses" sys.nx.soc::*soc-unmapped* 0))
+
+(test-horizon-el0-fpcr-fpsr-fma)
+(format t "nx_ccplex_horizon_el0_fpcr_fpsr_fma: all passed~%")
