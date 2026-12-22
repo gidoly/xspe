@@ -2145,6 +2145,8 @@
         (fired 0) (done 0) (faulted 0) (steps 0))
     (declare (type u8 arm9-p fired done faulted)
              (type u32 pc sar dar ccr lc0 lc1 fifo-r fifo-w steps))
+    (dotimes (i 256)
+      (setf (aref *pl330-fifo* i) 0))
     (let ((slot (+ (* idx 8) (logand ch 7))))
       (declare (type u32 slot))
       (setf (aref *cdma-fsrc* idx) (logandc2 (aref *cdma-fsrc* idx) (ash 1 (logand ch 7)))
@@ -2346,8 +2348,8 @@
       (#x02C (setf (aref *cdma-int-ris* idx)
                    (logandc2 (aref *cdma-int-ris* idx) (logand wval lmask)))
              (cdma-sync-irq idx))
-      (#xD04 ;; PL330 DBGCMD (#xD04) is 32-bit word-only per PL330 TRM; ignore sub-word writes.
-             (when (= lmask #xFFFFFFFF)
+      (#xD04 ;; PL330 DBGCMD (#xD04) is 32-bit word-only and executes only when bits [1:0] = 0b00 per PL330 TRM.
+             (when (and (= lmask #xFFFFFFFF) (= (logand wval 3) 0))
                (let* ((inst0 (aref *cdma-dbginst0* idx))
                       (op    (logand (ash inst0 -16) #xFF))
                       (ch    (logand (ash inst0 -24) #xFF)))

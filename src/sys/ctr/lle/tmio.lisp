@@ -339,7 +339,13 @@
          (setf (aref *tmio-data-mode* 0) 0
                (aref *tmio-data-rem* 0) 0
                (aref *tmio-data-src* 0) 0
+               (aref *tmio-data-multi* 0) 0
+               (aref *tmio-data-d32* 0) 0
+               (aref *tmio-port-state* 0) 4
                (aref *tmio-stat1* 0) (logandc2 (aref *tmio-stat1* 0) #x0300)))
+       (when (and (= (aref *tmio-sec-valid* 0) 1) (= (aref *tmio-sec-port* 0) 0))
+         (setf (aref *tmio-sec-valid* 0) 0
+               (aref *tmio-sec-dirty* 0) 0))
        (tmio-refresh-live-stat0 0)
        (tmio-update-irq 0))
       ((and (= old 0) (= nv 1))

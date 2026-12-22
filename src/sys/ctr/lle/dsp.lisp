@@ -475,6 +475,7 @@
                                 (when (< a17 #x10000)
                                   (setf (aref (ceva-dmem *dsp*) a17) nv))
                                 (mem-write 16 (+ +dsp-data+ (* a17 2)) nv :le)))
+                          (setq *dsp-pdata* 0)
                           (when (logbitp 1 *dsp-pcfg*)
                             (setq *dsp-padr* (logand (+ *dsp-padr* 1) #xFFFF)))))))
               (#x04 (setq *dsp-padr* (logand (logior (logandc2 *dsp-padr* cmask)
