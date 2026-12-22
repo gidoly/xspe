@@ -23,4 +23,5 @@
     #:dxbc-space-read #:dxbc-space-write #:dxbc-barrier
     #:dxbc-cf-reset #:dxbc-cf-active-p #:dxbc-cf-if #:dxbc-cf-else #:dxbc-cf-endif
     #:dxbc-cf-loop #:dxbc-cf-endloop #:dxbc-cf-break #:dxbc-cf-continue #:dxbc-cf-ret
-    #:dxbc-decls-reset #:dxbc-decl-record #:dxbc-decl-get))
+    #:dxbc-decls-reset #:dxbc-decl-record #:dxbc-decl-get
+    #:dxbc #:dxbc-decode #:dxbc-execute))
