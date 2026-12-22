@@ -1,0 +1,11 @@
+ios-boot: marker B0070263 rst FFFFFFFF ahb 00000000->FFFFFFFF
+round1-open: cmd 1 tag 45530001 fd 3 result 3
+round2-es: cmd 6 fd 3 ioctl 08 tid 00010001_48414B45 entry 80020000 result 0 irq 40000002/40000004
+round2-globals: ios 003A0001 tid 00010001_48414B45
+round2-sha1: A5EB5453 CDF52939 6E414784 DB682B9D DE7C7BFC mbox A5EB5453
+dol-exec: ran D01B0263 sc-cnt 1 sc-arg 00000263 sc-ret 0D010263 ps 40900000 40D00000
+mmu-dsi: ro BA730263 cnt 1 dar 50002000 dsisr 0A000000 after BA730263
+round3-close: cmd 2 fd 3 result 0 reply 00006080 fd-open 0
+ipc-summary: rounds 3 open 1 ioctl 1 close 1 last 2 verify 600D0263 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
