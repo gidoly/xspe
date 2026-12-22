@@ -1,0 +1,14 @@
+ok FLOW core 1 mode 2 event wake
+ok FLOW core 2 mode 4 IRQ wake and W1C preserve
+ok FLOW core 3 mode 1 IRQ_REQ wake
+ok FLOW core 3 WFI powergate and PMC status restore
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker
+ok KFUSE state, errcount, hold, wraparound, and OOB
+ok FUSE PRIVATEKEYDISABLE and DISABLEREGPROGRAM sticky locks
+ok ACTMON AVG_ENABLE mux, RO guards, and dual-device SPI 45 IRQ
+ok APE ADMA GLOBAL_INT_SET/CLEAR and ch 5 SOFT_RESET
+ok APE AMISC arbitrated semaphore direct CPU->ADSP handoff
+ok no unmapped SoC accesses
+nx_ccplex_flow_kfuse_actmon_adma_edge: all passed
