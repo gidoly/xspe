@@ -699,6 +699,16 @@
        nil)))
 (define-present-format-pick)
 
+(defun present-rtcache-drop-image (img)
+  "Clear any *RTCACHE* slot referencing freed render-target image IMG in O(1)."
+  (declare (type u32 img))
+  (when (/= img 0)
+    (let ((slot (rtcache-slot-of img)))
+      (declare (type u32 slot))
+      (when (< slot (+rtcache-entries+))
+        (rtcache-clear-slot *rtcache* slot))))
+  nil)
+
 (defun present-target-layers (p address width height format layers)
   "the image of the surface at ADDRESS with at least LAYERS array layers -> its number, 0 when it cannot be made"
   (declare (type present p) (type u64 address) (type u32 width height format layers))
@@ -722,6 +732,7 @@
         (when (= (pr-pass-depth p) old) (setf (pr-pass-depth p) 0))
         (when (< old (present-max-images)) (setf (aref (pr-sampled p) old) 0))
         (setf (pr-pass-cached p) 0)
+        (present-rtcache-drop-image old)
         (unless (= old 0) (host-vkp-image-free old))))
     (let ((image (if (<= need 1)
                      (host-vkp-image width height vkfmt)
@@ -740,6 +751,7 @@
             (declare (type u32 evicted))
             (unless (= evicted 0)
               (setf (pr-pass-cached p) 0)
+              (present-rtcache-drop-image evicted)
               (host-vkp-image-free evicted))))
       image)))
 
@@ -765,6 +777,7 @@
             (dotimes (k 4) (when (= (aref (pr-pass-color p) k) image) (setf (aref (pr-pass-color p) k) 0)))
             (when (= (pr-pass-depth p) image) (setf (pr-pass-depth p) 0))
             (when (< image (present-max-images)) (setf (aref (pr-sampled p) image) 0))
+            (present-rtcache-drop-image image)
             (unless (= image 0) (host-vkp-image-free image))
             (setf (aref (pr-target-address p) i) (aref (pr-target-address p) last)
                   (aref (pr-target-format p) i) (aref (pr-target-format p) last)
@@ -1768,11 +1781,6 @@
             (,colors (if ,deferred (pr-pclear-color ,pv) (pr-pass-color ,pv)))
             (,pass-d (if ,deferred (pr-pclear-depth ,pv) (pr-pass-depth ,pv))))
        (declare (type (unsigned-byte 32) ,n ,pw ,ph ,pass-d))
-       (dotimes (,i (+rtcache-entries+))
-         (let ((,rimg (aref (rtc-image ,rc) ,i)))
-           (declare (type (unsigned-byte 32) ,rimg))
-           (when (and (/= ,rimg 0) (not (present-has-target-image-p ,pv ,rimg)))
-             (rtcache-clear-slot ,rc ,i))))
        (flet ((,rec (,img ,addr ,fmt ,layout ,pitch ,tile ,depth-p)
                 (declare (type (unsigned-byte 32) ,img ,fmt ,pitch) (type (unsigned-byte 64) ,addr)
                          (type (unsigned-byte 8) ,layout ,tile ,depth-p))
