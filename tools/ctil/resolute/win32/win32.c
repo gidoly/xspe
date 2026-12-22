@@ -4890,6 +4890,9 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 			}
 		}
 		sched_nt_raw_ok = 0;
+		/* Return to caller so it re-checks its condition before sleeping on CONDITION_VARIABLE;
+		 * a concurrent signaller may have already consumed our waiter count during the failed wait. */
+		return;
 	}
 #endif
 	if (!usec) {
