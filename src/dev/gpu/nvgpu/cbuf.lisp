@@ -29,10 +29,14 @@
 
 (declaim (type (simple-array (unsigned-byte 64) (11520)) *mx-cb-addr*)
          (type (simple-array (unsigned-byte 32) (11520)) *mx-cb-size*)
+         (type (simple-array (unsigned-byte 8) (128)) *mx-cb-dirty*)
+         (type (unsigned-byte 32) *mx-cb-last-ch*)
          (type (simple-array (unsigned-byte 32) (65536)) *mx-root-3d* *mx-root-comp*)
          (type (simple-array (unsigned-byte 32) (128)) *mx-root-tbl-3d* *mx-root-off-3d*
                *mx-root-tbl-comp* *mx-root-off-comp*))
 (defparameter *mx-cb-addr* (make-array 11520 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-cb-dirty* (make-array 128 :element-type '(unsigned-byte 8) :initial-element #x1F))
+(defparameter *mx-cb-last-ch* #xFFFFFFFF)
 (defparameter *mx-cb-size* (make-array 11520 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-root-3d* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-root-comp* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -100,6 +104,8 @@
 (defun mx-cb-reset (ch)
   (declare (type (unsigned-byte 32) ch))
   (dotimes (i 90) (setf (aref *mx-cb-addr* (+ (* ch 90) i)) 0 (aref *mx-cb-size* (+ (* ch 90) i)) 0))
+  (setf (aref *mx-cb-dirty* ch) #x1F)
+  (when (= ch *mx-cb-last-ch*) (setq *mx-cb-last-ch* #xFFFFFFFF))
   (mx-root-reset ch)
   nil)
 
@@ -109,6 +115,7 @@
   (let ((k (mxf :3d bind-group-constant-buffer shader-slot v)))
     (declare (type (unsigned-byte 32) k))
     (when (< k +mx-cb-slots+)
+      (setf (aref *mx-cb-dirty* ch) (logior (aref *mx-cb-dirty* ch) (ash 1 s)))
       (if (mx-is :3d bind-group-constant-buffer valid true v)
           (setf (aref *mx-cb-addr* (mx-cb-at ch s k))
                 (logior (ash (mxf :3d set-constant-buffer-selector-b address-upper
@@ -137,11 +144,24 @@
     (mx-root-load ch 0 v))))
 
 (defun mx-derive-constants (ch gfx)
-  "the abstract state's constant buffers from channel CH's bindings"
+  "the abstract state's constant buffers from channel CH's bindings (dirty groups only)"
   (declare (type (unsigned-byte 32) ch) (type gfx gfx))
-  (dotimes (i 90)
-    (setf (gs constant-buffer i address) (aref *mx-cb-addr* (+ (* ch 90) i))
-          (gs constant-buffer i size) (aref *mx-cb-size* (+ (* ch 90) i))
-          (gs constant-buffer i buffer) 0
-          (gs constant-buffer i offset) 0))
+  (let ((mask (if (= ch *mx-cb-last-ch*) (aref *mx-cb-dirty* ch) #x1F)))
+    (declare (type (unsigned-byte 8) mask))
+    (when (= mask 0) (return-from mx-derive-constants nil))
+    (let ((base (* ch 90)))
+      (declare (type (unsigned-byte 32) base))
+      (dotimes (s +mx-cb-groups+)
+        (when (logbitp s mask)
+          (let ((gbase (* s +mx-cb-slots+)))
+            (declare (type (unsigned-byte 32) gbase))
+            (dotimes (k +mx-cb-slots+)
+              (let ((i (+ gbase k)))
+                (declare (type (unsigned-byte 32) i))
+                (setf (gs constant-buffer i address) (aref *mx-cb-addr* (+ base i))
+                      (gs constant-buffer i size) (aref *mx-cb-size* (+ base i))
+                      (gs constant-buffer i buffer) 0
+                      (gs constant-buffer i offset) 0)))))))
+    (setf (aref *mx-cb-dirty* ch) 0
+          *mx-cb-last-ch* ch))
   nil)

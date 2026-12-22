@@ -41,12 +41,14 @@
 
 (in-package :present)
 
-(declaim (type u32 *present-draw-why* *present-draw-idx-count*)
-         (type u8 *present-draw-idx-type* *present-draw-idx-used*))
+(declaim (type u32 *present-draw-why* *present-draw-idx-count* *present-draw-attr-mask*)
+         (type u8 *present-draw-idx-type* *present-draw-idx-used* *present-draw-repack-any*))
 (defparameter *present-draw-why* 0)     ; the last skipped draw's reason (PRESENT-SKIP's numbering)
 (defparameter *present-draw-idx-count* 0)
 (defparameter *present-draw-idx-type* 0)
 (defparameter *present-draw-idx-used* 0)
+(defparameter *present-draw-attr-mask* 0)
+(defparameter *present-draw-repack-any* 0)
 
 (defun present-draw-finite-f32-p (x)
   "non-nil when single-float X is finite (neither NaN nor Inf)"
@@ -456,14 +458,20 @@
 (defun present-draw-validate-verts (gfx)
   "0 when every enabled vertex attribute has a native or repackable Vulkan format, else 3"
   (declare (type gfx gfx))
-  (dotimes (i 16 0)
-    (when (= (gfx-ref gfx vertex-attribute i enable) 1)
-      (let* ((code (gfx-ref gfx vertex-attribute i format))
-             (xfm (vk-format-transform code :vertex)))
-        (declare (type u32 code xfm))
-        (when (or (= (vk-format-of code :vertex) 0)
-                  (and (/= xfm 0) (or (/= xfm 1) (= (vk-format-host-bytes code :vertex) 0))))
-          (return-from present-draw-validate-verts 3))))))
+  (let ((amask 0) (rany 0))
+    (declare (type u32 amask) (type u8 rany))
+    (dotimes (i 16)
+      (when (= (gfx-ref gfx vertex-attribute i enable) 1)
+        (let* ((code (gfx-ref gfx vertex-attribute i format))
+               (xfm (vk-format-transform code :vertex)))
+          (declare (type u32 code xfm))
+          (when (or (= (vk-format-of code :vertex) 0)
+                    (and (/= xfm 0) (or (/= xfm 1) (= (vk-format-host-bytes code :vertex) 0))))
+            (return-from present-draw-validate-verts 3))
+          (setq amask (logior amask (ash 1 i)))
+          (when (= xfm 1) (setq rany 1)))))
+    (setq *present-draw-attr-mask* amask *present-draw-repack-any* rany)
+    0))
 
 (defmacro define-present-draw-key-fn ()
   "Define (PRESENT-DRAW-KEY p gfx vs fs): exact FNV-1a key of PRESENT-PIPELINE-KEY without copying GFX"
@@ -809,8 +817,9 @@
                 0
                 (min (gfx-ref gfx vertex-buffer b size) +present-input-most+))))
     (present-draw-expand-divisors p gfx)
-    (when (/= (present-draw-repack-verts p gfx) 0)
-      (return-from present-draw (present-draw-skip p 3)))
+    (when (/= *present-draw-repack-any* 0)
+      (when (/= (present-draw-repack-verts p gfx) 0)
+        (return-from present-draw (present-draw-skip p 3))))
     ;; every enabled attribute's binding has a staged buffer covering its accessed range
     (when (/= (present-draw-check-verts p gfx indexed at) 0)
       (return-from present-draw (present-draw-skip p 3)))

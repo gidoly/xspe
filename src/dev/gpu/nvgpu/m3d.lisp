@@ -250,6 +250,38 @@
        (mx-model-case (:ga10f (/= m (mxr :3d load-root-table))) (t t))
        (not (and (>= m (mxr :3d load-constant-buffer 0)) (<= m (mxr :3d load-constant-buffer 15))))))
 
+(declaim (type (simple-array (unsigned-byte 8) (128)) *mx-3d-dirty*)
+         (type (unsigned-byte 32) *mx-3d-last-ch*))
+(defparameter *mx-3d-dirty* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 1))
+(defparameter *mx-3d-last-ch* #xFFFFFFFF)
+
+(defun mx-3d-state-method-p (m)
+  "non-nil when 3D method M can alter derived targets/viewports/raster/tests/blend state"
+  (declare (type (unsigned-byte 32) m))
+  (not (or (= m (mxr :3d begin))
+           (= m (mxr :3d end))
+           (= m (mxr :3d draw-vertex-array))
+           (= m (mxr :3d draw-index-buffer))
+           (= m (mxr :3d set-vertex-array-start))
+           (= m (mxr :3d set-index-buffer-f))
+           (= m (mxr :3d set-global-base-vertex-index))
+           (= m (mxr :3d set-global-base-instance-index))
+           (and (>= m (mxr :3d draw-vertex-array-begin-end-instance-first))
+                (<= m (mxr :3d draw-vertex-array-begin-end-instance-subsequent)))
+           (and (>= m (mxr :3d draw-index-buffer32-begin-end-instance-first))
+                (<= m (mxr :3d draw-index-buffer8-begin-end-instance-subsequent)))
+           (= m (mxr :3d set-constant-buffer-selector-a))
+           (= m (mxr :3d set-constant-buffer-selector-b))
+           (= m (mxr :3d set-constant-buffer-selector-c))
+           (= m (mxr :3d load-constant-buffer-offset))
+           (and (>= m (mxr :3d load-constant-buffer 0))
+                (<= m (mxr :3d load-constant-buffer 15)))
+           (= m (mxr :3d bind-group-constant-buffer 0))
+           (= m (mxr :3d bind-group-constant-buffer 1))
+           (= m (mxr :3d bind-group-constant-buffer 2))
+           (= m (mxr :3d bind-group-constant-buffer 3))
+           (= m (mxr :3d bind-group-constant-buffer 4)))))
+
 (defun mx-3d-method (ch m v last)
   "a 3D engine method of channel CH: the shadow RAM's part, then the store and the method's body"
   (declare (type (unsigned-byte 32) ch m v) (type (unsigned-byte 8) last))
@@ -260,6 +292,8 @@
         (declare (type (unsigned-byte 8) mode))
         (cond ((= mode 3) (setq v (mx-r3d-shadow ch m)))
               ((<= mode 1) (setf (mx-r3d-shadow ch m) v)))))
+    (when (mx-3d-state-method-p m)
+      (setf (aref *mx-3d-dirty* ch) 1))
     (mx-3d-dispatch ch m v last))
   nil)
 
@@ -286,6 +320,8 @@
 (defun mx-3d-reset (ch)
   "channel CH's 3D and 2D registers as a channel starts them, and its shadow RAM the same"
   (declare (type (unsigned-byte 32) ch))
+  (setf (aref *mx-3d-dirty* ch) 1)
+  (when (= ch *mx-3d-last-ch*) (setq *mx-3d-last-ch* #xFFFFFFFF))
   (mx-cb-reset ch)                      ; cbuf.lisp: no constant buffer bound
   (setf (aref *mx-xfb-reload* ch) 0)
   (dotimes (i 16)

@@ -257,6 +257,10 @@
     (check "upload-local fast path (< chunk)" (present-upload-local p 256) 256)
     (check "upload-buffer-of chunk 1 (>= chunk)" (present-upload-buffer-of p 4352) #xB000)
     (check "upload-local chunk 1 (>= chunk)" (present-upload-local p 4352) 256)
+    (dotimes (i 16) (setf (gfx-ref g vertex-attribute i enable) 0))
+    (check "validate-verts sets repack-any=0 when no attr enabled"
+           (list (present-draw-validate-verts g) *present-draw-attr-mask* *present-draw-repack-any*)
+           '(0 0 0))
 
     (format t "bufcache_draw tests passed~%")))
 
