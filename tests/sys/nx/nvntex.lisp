@@ -301,6 +301,8 @@
 (trap "nvnTextureBuilderSetFormat" +b+ #x25)
 (show "BUFFER 100 RGBA8 align and size" (trap "nvnTextureBuilderGetStorageAlignment" +b+)
       (trap "nvnTextureBuilderGetStorageSize" +b+))
+(apply #'show "default block-height log2 (10 11 14 20 21 22 42 43 72 85 86)"
+       (mapcar #'nvn-tex-block-height-log2 '(10 11 14 20 21 22 42 43 72 85 86)))
 
 ;;; ---- the lookups ------------------------------------------------------------------------------------------
 

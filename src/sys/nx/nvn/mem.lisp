@@ -260,13 +260,15 @@
   nil)
 
 (defun nvn-tex-block-height-log2 (h)
-  "default GM20B block height (log2 GOBs, 0..4) for a texture of height H"
+  "default GM20B block height (log2 GOBs, 0..4) for a texture of H block rows ([SCARLETNX] nvn_tex.c:66,231)"
   (declare (type (unsigned-byte 32) h))
-  (cond ((<= h 8) 0)
-        ((<= h 16) 1)
-        ((<= h 32) 2)
-        ((<= h 64) 3)
-        (t 4)))
+  (let ((gobs (ash (* h 3) -4)))
+    (declare (type (unsigned-byte 32) gobs))
+    (cond ((>= gobs 16) 4)
+          ((>= gobs 8) 3)
+          ((>= gobs 4) 2)
+          ((>= gobs 2) 1)
+          (t 0))))
 
 (defun nvn-tex-linear-p (flags)
   (declare (type (unsigned-byte 32) flags))
