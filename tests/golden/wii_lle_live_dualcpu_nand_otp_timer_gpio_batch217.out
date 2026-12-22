@@ -1,0 +1,7 @@
+dual-ipc-hw: halted-pre 1 status A5A50002 status-irq A5A50002 done 1 verify 600D0217
+hw-irqs: nand-seen 40000002 timer-flag 40000001 timer-cnt 1 alarm 00000102 armirq 40000000 ppcirq 00000003
+nand-w0-3: 4E414E00 4E414E01 4E414E02 4E414E03 w15 4E414E0F
+otp0-3: 11223344 55667788 99AABBCC DDEEFF00
+gpio: out 0000005A dir 000000FF in 0000035A
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
