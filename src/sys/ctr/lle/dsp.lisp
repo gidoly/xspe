@@ -370,7 +370,9 @@
                                                  (aref (ceva-dmem *dsp*) a17)
                                                  (mem-read 16 (+ +dsp-data+ (* a17 2)) :le))))))
                                (declare (type u32 memsel bank a v))
-                               (when (logbitp 1 *dsp-pcfg*)
+                               ;; Split byte-lane reads advance PADR on high-byte or >=16-bit read (matches dsp-write; UNVERIFIED live HW).
+                               (when (and (logbitp 1 *dsp-pcfg*)
+                                          (or (>= width 2) (= byte-off 1)))
                                  (setq *dsp-padr* (logand (+ *dsp-padr* 1) #xFFFF)))
                                v)
                              0))

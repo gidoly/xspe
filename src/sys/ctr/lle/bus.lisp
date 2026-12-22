@@ -452,6 +452,105 @@ UNVERIFIED: denies silently via *LLE-UNMAPPED* instead of raising a live Data/Pr
                     (setq *lle-unmapped* (+ *lle-unmapped* 1))))))))
   nil)
 
+;;; ---- Direct Physical-Bus Helpers (DMA / MVD Bus Masters) -------------------------------
+;;; Hardware DMA/MVD masters access physical RAM and MMIO directly, bypassing ARM11 VMSA
+;;; MMU/FCSE translation and ARM946E-S MPU region checks.
+
+(defun lle-phys-read8 (arm9-p addr)
+  (declare (type u8 arm9-p) (type u32 addr))
+  (cond
+    ((and (>= addr #x10000000) (< addr #x18000000)
+          (not (and (= arm9-p 1) (>= addr #x10012000) (< addr #x10012100))))
+     (logand (lle-io-read arm9-p addr 1) #xFF))
+    (t
+     (let ((flat (lle-paddr->flat arm9-p addr 0)))
+       (declare (type s64 flat))
+       (if (>= flat 0)
+           (progn
+             (dsp-wram-mirror-read (wrap 32 flat) 1)
+             (mem-read 8 (wrap 32 flat)))
+           (progn (setq *lle-unmapped* (+ *lle-unmapped* 1)) 0))))))
+
+(defun lle-phys-read16 (arm9-p addr)
+  (declare (type u8 arm9-p) (type u32 addr))
+  (let ((a (logand addr #xFFFFFFFE)))
+    (declare (type u32 a))
+    (cond
+      ((and (>= a #x10000000) (< a #x18000000)
+            (not (and (= arm9-p 1) (>= a #x10012000) (< a #x10012100))))
+       (logand (lle-io-read arm9-p a 2) #xFFFF))
+      (t
+       (let ((flat (lle-paddr->flat arm9-p a 0)))
+         (declare (type s64 flat))
+         (if (>= flat 0)
+             (progn
+               (dsp-wram-mirror-read (wrap 32 flat) 2)
+               (mem-read 16 (wrap 32 flat) :le))
+             (progn (setq *lle-unmapped* (+ *lle-unmapped* 1)) 0)))))))
+
+(defun lle-phys-read32 (arm9-p addr)
+  (declare (type u8 arm9-p) (type u32 addr))
+  (let ((a (logand addr #xFFFFFFFC)))
+    (declare (type u32 a))
+    (cond
+      ((and (>= a #x10000000) (< a #x18000000)
+            (not (and (= arm9-p 1) (>= a #x10012000) (< a #x10012100))))
+       (lle-io-read arm9-p a 4))
+      (t
+       (let ((flat (lle-paddr->flat arm9-p a 0)))
+         (declare (type s64 flat))
+         (if (>= flat 0)
+             (progn
+               (dsp-wram-mirror-read (wrap 32 flat) 4)
+               (mem-read 32 (wrap 32 flat) :le))
+             (progn (setq *lle-unmapped* (+ *lle-unmapped* 1)) 0)))))))
+
+(defun lle-phys-write8 (arm9-p addr val)
+  (declare (type u8 arm9-p val) (type u32 addr))
+  (if (and (>= addr #x10000000) (< addr #x18000000)
+           (not (and (= arm9-p 1) (>= addr #x10012000) (< addr #x10012100))))
+      (lle-io-write arm9-p addr val 1)
+      (let ((flat (lle-paddr->flat arm9-p addr 1)))
+        (declare (type s64 flat))
+        (if (>= flat 0)
+            (progn
+              (mem-write 8 (wrap 32 flat) val)
+              (dsp-wram-mirror-write (wrap 32 flat) 1))
+            (setq *lle-unmapped* (+ *lle-unmapped* 1)))))
+  nil)
+
+(defun lle-phys-write16 (arm9-p addr val)
+  (declare (type u8 arm9-p) (type u16 val) (type u32 addr))
+  (let ((a (logand addr #xFFFFFFFE)))
+    (declare (type u32 a))
+    (if (and (>= a #x10000000) (< a #x18000000)
+             (not (and (= arm9-p 1) (>= a #x10012000) (< a #x10012100))))
+        (lle-io-write arm9-p a val 2)
+        (let ((flat (lle-paddr->flat arm9-p a 1)))
+          (declare (type s64 flat))
+          (if (>= flat 0)
+              (progn
+                (mem-write 16 (wrap 32 flat) val :le)
+                (dsp-wram-mirror-write (wrap 32 flat) 2))
+              (setq *lle-unmapped* (+ *lle-unmapped* 1))))))
+  nil)
+
+(defun lle-phys-write32 (arm9-p addr val)
+  (declare (type u8 arm9-p) (type u32 addr val))
+  (let ((a (logand addr #xFFFFFFFC)))
+    (declare (type u32 a))
+    (if (and (>= a #x10000000) (< a #x18000000)
+             (not (and (= arm9-p 1) (>= a #x10012000) (< a #x10012100))))
+        (lle-io-write arm9-p a val 4)
+        (let ((flat (lle-paddr->flat arm9-p a 1)))
+          (declare (type s64 flat))
+          (if (>= flat 0)
+              (progn
+                (mem-write 32 (wrap 32 flat) val :le)
+                (dsp-wram-mirror-write (wrap 32 flat) 4))
+              (setq *lle-unmapped* (+ *lle-unmapped* 1))))))
+  nil)
+
 ;;; ---- isa.a32 Bus Callbacks (XSPE_A32_BUS) ----------------------------------------------
 
 (defun arm-bus-read8 (addr)

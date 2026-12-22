@@ -4,7 +4,9 @@
 
 (in-package :sys.ctr.lle)
 
-(declaim (notinline lle-read8 lle-write8 lle-read16 lle-write16 lle-read32 lle-write32 spi-4e-sync-irq))
+(declaim (notinline lle-read8 lle-write8 lle-read16 lle-write16 lle-read32 lle-write32
+                    lle-phys-read8 lle-phys-write8 lle-phys-read16 lle-phys-write16
+                    lle-phys-read32 lle-phys-write32 spi-4e-sync-irq))
 
 (defun io-width-mask (width)
   (declare (type u8 width))
@@ -358,7 +360,7 @@
         *ctr-xfer-mode* 0 *ctr-xfer-off* 0 *ctr-xfer-rem* 0
         *ntr-romctrl* (logandc2 *ntr-romctrl* #x00800000)
         *ctr-cardcnt* (logandc2 *ctr-cardcnt* #x08000000))
-  (lle-irq11 #x4E 0)
+  (spi-4e-sync-irq)
   nil)
 
 (defun card-set-chip-id (chip-id)
@@ -1458,9 +1460,9 @@
          (dst (aref *ndma-cur-dad* ch)))
     (declare (type u32 base fill cnt dst-mode src-mode src dst))
     (dotimes (i count)
-      (let ((val (if (= src-mode 3) fill (lle-read32 1 src))))
+      (let ((val (if (= src-mode 3) fill (lle-phys-read32 1 src))))
         (declare (type u32 val))
-        (lle-write32 1 dst val)
+        (lle-phys-write32 1 dst val)
         (cond ((= src-mode 0) (setq src (wrap 32 (+ src 4))))
               ((= src-mode 1) (setq src (wrap 32 (- src 4)))))
         (cond ((= dst-mode 0) (setq dst (wrap 32 (+ dst 4))))
@@ -2010,14 +2012,14 @@
     (if (> c 4) 16 (ash 1 c))))
 
 (defun pl330-fifo-load-beat (arm9-p addr bsz fifo-w)
-  "Read one BSZ-byte beat from ADDR using matching bus width into *PL330-FIFO*; returns updated FIFO-W."
+  "Read one BSZ-byte beat from physical ADDR using matching bus width into *PL330-FIFO*; returns updated FIFO-W."
   (declare (type u8 arm9-p) (type u32 addr bsz fifo-w))
   (cond
     ((= bsz 1)
-     (setf (aref *pl330-fifo* (logand fifo-w #xFF)) (lle-read8 arm9-p addr))
+     (setf (aref *pl330-fifo* (logand fifo-w #xFF)) (lle-phys-read8 arm9-p addr))
      (logand (+ fifo-w 1) #xFF))
     ((= bsz 2)
-     (let ((v (lle-read16 arm9-p addr)))
+     (let ((v (lle-phys-read16 arm9-p addr)))
        (declare (type u32 v))
        (setf (aref *pl330-fifo* (logand fifo-w #xFF)) (logand v #xFF)
              (aref *pl330-fifo* (logand (+ fifo-w 1) #xFF)) (logand (ash v -8) #xFF))
@@ -2027,7 +2029,7 @@
            (fw fifo-w))
        (declare (type u32 nwords fw))
        (dotimes (w nwords)
-         (let ((v (lle-read32 arm9-p (wrap 32 (+ addr (* w 4))))))
+         (let ((v (lle-phys-read32 arm9-p (wrap 32 (+ addr (* w 4))))))
            (declare (type u32 v))
            (setf (aref *pl330-fifo* (logand fw #xFF)) (logand v #xFF)
                  (aref *pl330-fifo* (logand (+ fw 1) #xFF)) (logand (ash v -8) #xFF)
@@ -2037,17 +2039,17 @@
        fw))))
 
 (defun pl330-fifo-store-beat (arm9-p addr dsz fifo-r)
-  "Write one DSZ-byte beat from *PL330-FIFO* to ADDR using matching bus width; returns updated FIFO-R."
+  "Write one DSZ-byte beat from *PL330-FIFO* to physical ADDR using matching bus width; returns updated FIFO-R."
   (declare (type u8 arm9-p) (type u32 addr dsz fifo-r))
   (cond
     ((= dsz 1)
-     (lle-write8 arm9-p addr (aref *pl330-fifo* (logand fifo-r #xFF)))
+     (lle-phys-write8 arm9-p addr (aref *pl330-fifo* (logand fifo-r #xFF)))
      (logand (+ fifo-r 1) #xFF))
     ((= dsz 2)
      (let ((v (logior (aref *pl330-fifo* (logand fifo-r #xFF))
                       (ash (aref *pl330-fifo* (logand (+ fifo-r 1) #xFF)) 8))))
        (declare (type u32 v))
-       (lle-write16 arm9-p addr v)
+       (lle-phys-write16 arm9-p addr (logand v #xFFFF))
        (logand (+ fifo-r 2) #xFF)))
     (t
      (let ((nwords (ash dsz -2))
@@ -2059,21 +2061,21 @@
                           (ash (aref *pl330-fifo* (logand (+ fr 2) #xFF)) 16)
                           (ash (aref *pl330-fifo* (logand (+ fr 3) #xFF)) 24))))
            (declare (type u32 v))
-           (lle-write32 arm9-p (wrap 32 (+ addr (* w 4))) v)
+           (lle-phys-write32 arm9-p (wrap 32 (+ addr (* w 4))) v)
            (setq fr (logand (+ fr 4) #xFF))))
        fr))))
 
 (defun pl330-store-zero-beat (arm9-p addr dsz)
-  "Write one DSZ-byte zero beat to ADDR using matching bus width (for DMASTZ)."
+  "Write one DSZ-byte zero beat to physical ADDR using matching bus width (for DMASTZ)."
   (declare (type u8 arm9-p) (type u32 addr dsz))
   (cond
-    ((= dsz 1) (lle-write8 arm9-p addr 0))
-    ((= dsz 2) (lle-write16 arm9-p addr 0))
+    ((= dsz 1) (lle-phys-write8 arm9-p addr 0))
+    ((= dsz 2) (lle-phys-write16 arm9-p addr 0))
     (t
      (let ((nwords (ash dsz -2)))
        (declare (type u32 nwords))
        (dotimes (w nwords)
-         (lle-write32 arm9-p (wrap 32 (+ addr (* w 4))) 0)))))
+         (lle-phys-write32 arm9-p (wrap 32 (+ addr (* w 4))) 0)))))
   nil)
 
 (defun pl330-exec (idx ch start-pc)
@@ -2094,7 +2096,7 @@
             (aref *cdma-ch-csr* slot) 0
             (aref *cdma-ch-ftr* slot) 0))
     (loop while (and (= done 0) (< steps 4096))
-          do (let ((op (lle-read8 arm9-p pc)))
+          do (let ((op (lle-phys-read8 arm9-p pc)))
                (declare (type u8 op))
                (setq steps (+ steps 1))
                (cond
@@ -2103,11 +2105,11 @@
                  ((= op #x01) ; DMAKILL (clean channel terminate inside microcode)
                   (setq done 1))
                  ((= op #xBC) ; DMAMOV rd, imm32
-                  (let ((rd (lle-read8 arm9-p (wrap 32 (+ pc 1))))
-                        (imm (logior (lle-read8 arm9-p (wrap 32 (+ pc 2)))
-                                     (ash (lle-read8 arm9-p (wrap 32 (+ pc 3))) 8)
-                                     (ash (lle-read8 arm9-p (wrap 32 (+ pc 4))) 16)
-                                     (ash (lle-read8 arm9-p (wrap 32 (+ pc 5))) 24))))
+                  (let ((rd (lle-phys-read8 arm9-p (wrap 32 (+ pc 1))))
+                        (imm (logior (lle-phys-read8 arm9-p (wrap 32 (+ pc 2)))
+                                     (ash (lle-phys-read8 arm9-p (wrap 32 (+ pc 3))) 8)
+                                     (ash (lle-phys-read8 arm9-p (wrap 32 (+ pc 4))) 16)
+                                     (ash (lle-phys-read8 arm9-p (wrap 32 (+ pc 5))) 24))))
                     (declare (type u8 rd) (type u32 imm))
                     (cond
                       ((= rd 0) (setq sar imm pc (wrap 32 (+ pc 6))))
@@ -2147,16 +2149,16 @@
                         (setq dar (wrap 32 (+ dar dsz)))))
                     (setq pc (wrap 32 (+ pc 1)))))
                  ((or (= op #x54) (= op #x56)) ; DMAADDH SAR/DAR, imm16
-                  (let ((imm16 (logior (lle-read8 arm9-p (wrap 32 (+ pc 1)))
-                                       (ash (lle-read8 arm9-p (wrap 32 (+ pc 2))) 8))))
+                  (let ((imm16 (logior (lle-phys-read8 arm9-p (wrap 32 (+ pc 1)))
+                                       (ash (lle-phys-read8 arm9-p (wrap 32 (+ pc 2))) 8))))
                     (declare (type u32 imm16))
                     (if (= op #x54)
                         (setq sar (wrap 32 (+ sar imm16)))
                         (setq dar (wrap 32 (+ dar imm16))))
                     (setq pc (wrap 32 (+ pc 3)))))
                  ((or (= op #x5C) (= op #x5E)) ; DMAADNH SAR/DAR, imm16 (negative offset)
-                  (let* ((imm16 (logior (lle-read8 arm9-p (wrap 32 (+ pc 1)))
-                                        (ash (lle-read8 arm9-p (wrap 32 (+ pc 2))) 8)))
+                  (let* ((imm16 (logior (lle-phys-read8 arm9-p (wrap 32 (+ pc 1)))
+                                        (ash (lle-phys-read8 arm9-p (wrap 32 (+ pc 2))) 8)))
                          (neg (logior #xFFFF0000 imm16)))
                     (declare (type u32 imm16 neg))
                     (if (= op #x5C)
@@ -2164,7 +2166,7 @@
                         (setq dar (wrap 32 (+ dar neg))))
                     (setq pc (wrap 32 (+ pc 3)))))
                  ((or (= op #x20) (= op #x22)) ; DMALP
-                  (let ((iter (lle-read8 arm9-p (wrap 32 (+ pc 1)))))
+                  (let ((iter (lle-phys-read8 arm9-p (wrap 32 (+ pc 1)))))
                     (declare (type u8 iter))
                     (if (= op #x22)
                         (setq lc1 iter)
@@ -2172,12 +2174,12 @@
                     (setq pc (wrap 32 (+ pc 2)))))
                  ((or (= op #x28) (= op #x29) (= op #x2B)
                       (= op #x2C) (= op #x2D) (= op #x2F)) ; DMALPEND nf=0 (DMALPFE loop-forever)
-                  (let ((back (lle-read8 arm9-p (wrap 32 (+ pc 1)))))
+                  (let ((back (lle-phys-read8 arm9-p (wrap 32 (+ pc 1)))))
                     (declare (type u8 back))
                     (setq pc (wrap 32 (- pc back)))))
                  ((or (= op #x38) (= op #x39) (= op #x3B)
                       (= op #x3C) (= op #x3D) (= op #x3F)) ; DMALPEND nf=1
-                  (let ((back (lle-read8 arm9-p (wrap 32 (+ pc 1)))))
+                  (let ((back (lle-phys-read8 arm9-p (wrap 32 (+ pc 1)))))
                     (declare (type u8 back))
                     (if (logbitp 2 op)
                         (if (> lc1 0)
@@ -2187,7 +2189,7 @@
                             (setq lc0 (- lc0 1) pc (wrap 32 (- pc back)))
                             (setq pc (wrap 32 (+ pc 2)))))))
                  ((= op #x34) ; DMASEV
-                  (let ((ev (logand (ash (lle-read8 arm9-p (wrap 32 (+ pc 1))) -3) 31)))
+                  (let ((ev (logand (ash (lle-phys-read8 arm9-p (wrap 32 (+ pc 1))) -3) 31)))
                     (declare (type u32 ev))
                     (setf (aref *cdma-int-ris* idx)
                           (logior (aref *cdma-int-ris* idx) (ash 1 ev)))
@@ -2709,10 +2711,10 @@
            (declare (type u32 pairs out-stride))
            (dotimes (p pairs)
              (let* ((sa (wrap 32 (+ in-y (* p 4))))
-                    (y0 (lle-read8 0 sa))
-                    (u  (lle-read8 0 (wrap 32 (+ sa 1))))
-                    (y1 (lle-read8 0 (wrap 32 (+ sa 2))))
-                    (v  (lle-read8 0 (wrap 32 (+ sa 3))))
+                    (y0 (lle-phys-read8 0 sa))
+                    (u  (lle-phys-read8 0 (wrap 32 (+ sa 1))))
+                    (y1 (lle-phys-read8 0 (wrap 32 (+ sa 2))))
+                    (v  (lle-phys-read8 0 (wrap 32 (+ sa 3))))
                     (c0 (mvd-yuv->rgb y0 u v mode))
                     (c1 (mvd-yuv->rgb y1 u v mode))
                     (da0 (wrap 32 (+ out (* (* p 2) out-stride))))
@@ -2720,29 +2722,29 @@
                (declare (type u32 sa c0 c1 da0 da1) (type u8 y0 u y1 v))
                (if (= mode 1)
                    (progn
-                     (lle-write16 0 da0 (logand c0 #xFFFF))
-                     (lle-write16 0 da1 (logand c1 #xFFFF)))
+                     (lle-phys-write16 0 da0 (logand c0 #xFFFF))
+                     (lle-phys-write16 0 da1 (logand c1 #xFFFF)))
                    (progn
-                     (lle-write32 0 da0 c0)
-                     (lle-write32 0 da1 c1)))))))
+                     (lle-phys-write32 0 da0 c0)
+                     (lle-phys-write32 0 da1 c1)))))))
         ((= mode 3)
          ;; YUV420p (in-v != 0) or NV12 interleaved UV (in-v == 0) -> RGBA8888
          (let ((cw (ash (+ w 1) -1)))
            (declare (type u32 cw))
            (dotimes (row h)
              (dotimes (col w)
-               (let* ((y-val (lle-read8 0 (wrap 32 (+ in-y (* row w) col))))
+               (let* ((y-val (lle-phys-read8 0 (wrap 32 (+ in-y (* row w) col))))
                       (cidx (+ (* (ash row -1) cw) (ash col -1)))
                       (u-val (if (/= in-v 0)
-                                 (lle-read8 0 (wrap 32 (+ in-u cidx)))
-                                 (lle-read8 0 (wrap 32 (+ in-u (* cidx 2))))))
+                                 (lle-phys-read8 0 (wrap 32 (+ in-u cidx)))
+                                 (lle-phys-read8 0 (wrap 32 (+ in-u (* cidx 2))))))
                       (v-val (if (/= in-v 0)
-                                 (lle-read8 0 (wrap 32 (+ in-v cidx)))
-                                 (lle-read8 0 (wrap 32 (+ in-u (* cidx 2) 1)))))
+                                 (lle-phys-read8 0 (wrap 32 (+ in-v cidx)))
+                                 (lle-phys-read8 0 (wrap 32 (+ in-u (* cidx 2) 1)))))
                       (rgba (mvd-yuv->rgb y-val u-val v-val 3))
                       (da (wrap 32 (+ out (* (+ (* row w) col) 4)))))
                  (declare (type u32 cidx rgba da) (type u8 y-val u-val v-val))
-                 (lle-write32 0 da rgba)))))))
+                 (lle-phys-write32 0 da rgba)))))))
       #x1100)))
 
 (defun mvd-write (off val width)

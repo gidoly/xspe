@@ -38,6 +38,8 @@
    #:tmio-read-sector #:tmio-write-sector #:tmio-sdio-raise-irq
    #:lle-io-read #:lle-io-write #:lle-read8 #:lle-read16 #:lle-read32
    #:lle-write8 #:lle-write16 #:lle-write32
+   #:lle-phys-read8 #:lle-phys-read16 #:lle-phys-read32
+   #:lle-phys-write8 #:lle-phys-write16 #:lle-phys-write32
    ;; Boot & Execution Loop
    #:lle-reset #:lle-coldboot-reset #:lle-parse-firm #:lle-verify-firm-hashes
    #:lle-load-firm-mem #:lle-verify-and-load-firm-mem
