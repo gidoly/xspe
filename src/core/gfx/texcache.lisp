@@ -53,19 +53,19 @@
 
 (in-package :present)
 
-(defmacro +texcache-entries+ () 1024)
-(defmacro +texcache-ht-cap+ () 2048)
-(defmacro +texcache-ht-mask+ () 2047)
-(defmacro +texcache-buckets+ () 4096)
+(defmacro +texcache-entries+ () 2048)
+(defmacro +texcache-ht-cap+ () 4096)
+(defmacro +texcache-ht-mask+ () 4095)
+(defmacro +texcache-buckets+ () 16384)
 
 (defmacro define-texcache-struct ()
   "Define texcache SoA struct with DRAM channel-decorrelating array padding (core:dram-decorrelated-length)."
   (let* ((pad-fn (and (fboundp 'dram-decorrelated-length) #'dram-decorrelated-length))
-         (e64 (if pad-fn (funcall pad-fn 1024 8) 1024))
-         (e32 (if pad-fn (funcall pad-fn 1024 4) 1024))
-         (e8  (if pad-fn (funcall pad-fn 1024 1) 1024))
-         (b64 (if pad-fn (funcall pad-fn 4096 8) 4096))
-         (b8  (if pad-fn (funcall pad-fn 4096 1) 4096)))
+         (e64 (if pad-fn (funcall pad-fn 2048 8) 2048))
+         (e32 (if pad-fn (funcall pad-fn 2048 4) 2048))
+         (e8  (if pad-fn (funcall pad-fn 2048 1) 2048))
+         (b64 (if pad-fn (funcall pad-fn 16384 8) 16384))
+         (b8  (if pad-fn (funcall pad-fn 16384 1) 16384)))
     `(defstruct (texcache (:conc-name tcx-))
        (address (make-array ,e64 :element-type '(unsigned-byte 64) :initial-element 0)
         :type (simple-array (unsigned-byte 64) (,e64)))
@@ -104,8 +104,8 @@
         :type (simple-array (unsigned-byte 64) (,b64)))
        (asked (make-array ,b8 :element-type '(unsigned-byte 8) :initial-element 0)
         :type (simple-array (unsigned-byte 8) (,b8)))
-       (ht (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 1024)
-        :type (simple-array (unsigned-byte 32) (2048)))
+       (ht (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 2048)
+        :type (simple-array (unsigned-byte 32) (4096)))
        (count 0 :type (unsigned-byte 32)) (next 0 :type (unsigned-byte 32))
        (now 1 :type (unsigned-byte 64))      ; the write serial: the next write's is one more
        (hits 0 :type (unsigned-byte 32)) (uploads 0 :type (unsigned-byte 32)) (written 0 :type (unsigned-byte 32))
@@ -564,33 +564,11 @@
     (host-newline))
   nil)
 
-(defun rtcache-finish-writeback (slot gva)
-  "Notify texcache of GPU writeback at GVA and clear dirty flag for target SLOT."
+(defun rtcache-finish-writeback (slot gva &optional (mark-dirty t))
+  "Notify texcache of GPU writeback at GVA (unless MARK-DIRTY is nil because caller already invalidated with translation) and clear dirty flag for target SLOT."
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) gva))
   (let ((rc *rtcache*))
-    (texcache-mark-dirty-range gva (aref (rtc-span-bytes rc) slot))
+    (when mark-dirty
+      (texcache-mark-dirty-range gva (aref (rtc-span-bytes rc) slot)))
     (setf (aref (rtc-dirty rc) slot) 0))
   nil)
-
-(defconstant +gfx-writeback-limit+ (* 16 1024 1024))
-(defconstant +gfx-writeback-chunk+ (* 8 1024 1024))
-
-(defun gfx-readback-tile-w (w h px-bytes)
-  "Tile width for reading back a W x H x PX-BYTES image within +GFX-WRITEBACK-LIMIT+."
-  (declare (type (unsigned-byte 32) w h px-bytes))
-  (let ((w64 w) (h64 h) (px64 (max 1 px-bytes)))
-    (declare (type (unsigned-byte 64) w64 h64 px64))
-    (if (<= (* w64 h64 px64) +gfx-writeback-limit+)
-        w
-        (max 1 (min w (floor +gfx-writeback-chunk+ px64))))))
-
-(defun gfx-readback-tile-h (w h px-bytes)
-  "Tile height paired with GFX-READBACK-TILE-W."
-  (declare (type (unsigned-byte 32) w h px-bytes))
-  (let ((w64 w) (h64 h) (px64 (max 1 px-bytes)))
-    (declare (type (unsigned-byte 64) w64 h64 px64))
-    (if (<= (* w64 h64 px64) +gfx-writeback-limit+)
-        h
-        (let ((tw64 (gfx-readback-tile-w w h px-bytes)))
-          (declare (type (unsigned-byte 64) tw64))
-          (max 1 (min h (floor +gfx-writeback-chunk+ (* tw64 px64))))))))

@@ -1,0 +1,22 @@
+ok bl 2048x4096 bh=4 single glyph in strip 4
+ok bl 2048x4096 bh=4 straddling strips 4..5
+ok bl 2048x4096 bh=2 single glyph in strip 5
+ok bl 2048x4096 bh=0 first byte
+ok bl non-aligned height clamps row1 to lrows
+ok bl padding past lrows yields empty band
+ok pitch single row
+ok pitch multi-row straddle
+ok pitch=0 safe fallback to full level
+ok compressed block-row 1 of 2
+ok disjoint before level
+ok disjoint after level
+ok empty dirty range dlo >= dhi
+ok full-dirty sentinel returns full level
+ok zero lrows returns empty
+ok dirty range unions two writes
+ok clear resets dirty range
+ok hit before recheck
+ok recheck-hash mismatch invalidates and marks full dirty
+ok rtcache writeback marks texcache dirty range
+ok rtcache writeback mark-dirty nil skips redundant mark
+[exit 0]

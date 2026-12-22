@@ -129,6 +129,22 @@
     (rtcache-finish-writeback 0 base)
     (check "rtcache writeback marks texcache dirty range"
            (list (texcache-dirty-lo tslot) (texcache-dirty-hi tslot))
-           (list base (+ base size)))))
+           (list base (+ base size))))
+
+  ;; 7. rtcache-finish-writeback with mark-dirty nil clears rtc-dirty without re-marking texcache
+  (texcache-reset)
+  (rtcache-reset)
+  (let* ((base #x61000000)
+         (size #x10000)
+         (tslot (texcache-find base #x18116 64 64 1 1 0 0 256 size)))
+    (rtcache-record 0 100 1 base 64 64 0 #x18116 0 256 0 size 0)
+    (texcache-set-image tslot 78)
+    (texcache-uploaded tslot)
+    (texcache-clear-dirty tslot)
+    (rtcache-mark-dirty 0)
+    (rtcache-finish-writeback 0 base nil)
+    (check "rtcache writeback mark-dirty nil skips redundant mark"
+           (list (rtcache-dirty-p) (texcache-dirty-lo tslot) (texcache-dirty-hi tslot))
+           (list 0 #xFFFFFFFFFFFFFFFF 0))))
 
 (dirty-band-main)

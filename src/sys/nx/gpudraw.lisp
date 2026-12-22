@@ -349,7 +349,7 @@
             (return-from mx-vk-texture-at rt-img)))
         (mx-before-read taddr total-bytes)
         (present:present-frame p)
-        (let ((gen (present:texcache-sync-gen (present:pr-uploads p) *mx-jobs* *mx-now*))
+        (let ((gen (present:texcache-sync-gen (wrap 32 (present:pr-frames p)) *mx-jobs* *mx-now*))
               (layout (gs texture u layout)))
           (declare (type (unsigned-byte 64) gen) (type (unsigned-byte 8) layout))
           (flet ((refuse (why)
@@ -496,7 +496,7 @@
             (present:texcache-mark-dirty-range gva span gmmu-translate)
             (present:present-stage-invalidate-range gva span)
             (present:present-cbuf-invalidate-range gva span)))))
-    (present:rtcache-finish-writeback slot gva))
+    (present:rtcache-finish-writeback slot gva nil))
   nil)
 
 (defun mx-vk-writeback-u32-fast (p img w h gva wb bh bd linear-p)
@@ -574,7 +574,7 @@
             (present:texcache-mark-dirty-range gva span gmmu-translate)
             (present:present-stage-invalidate-range gva span)
             (present:present-cbuf-invalidate-range gva span))))
-      (present:rtcache-finish-writeback slot gva)))
+      (present:rtcache-finish-writeback slot gva nil)))
   nil)
 
 (defun mx-vk-sync-targets (p gva bytes &optional (force 1))
