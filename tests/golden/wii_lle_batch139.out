@@ -1,0 +1,7 @@
+isi-noexec: cnt=1 srr0=30040000 srr1=10008030 sr3-init=10000035 sr3-new=00000035 code-w1-final=10040102
+prog-priv: cnt=1 srr0=3004000C srr1=00044030 sc-cnt=1 sc-srr1=00004030 sdr1=00100000
+nand: page=5 ctrl-post=10300800 w0=B1390001 w1=B1390002 w2=B1390003 w3=B1390004 match=1 data-w1-final=10050102
+ipc: irq-cnt=1 armmsg=10050000 ppc-ack=B139AC00 arm-done=CAFEBABE ppc-done=B139D00E total-irqs=1
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch139: done
+[exit 0]
