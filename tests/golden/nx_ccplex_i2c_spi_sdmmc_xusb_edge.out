@@ -1,0 +1,13 @@
+nx soc: no device described at 7000C000: its registers hold what is written
+nx soc: nothing at 30000000: reads 0, writes dropped
+ok I2C1..6 gap guards, out-of-window 30000000h, and isolation
+ok SPI1..4 isolation and SPI1 RX_FIFO underflow -> LIC bank 1 bit 27
+ok SDMMC1..4 isolation, SMMU ASID clients, and sdhci-iova identity
+tegra xusb: the host's Falcon started at boot vector 00000000, firmware at 0000000000000000 size 00000000 (HLE: not run; the xHCI made ready)
+ok XUSB block decode, Falcon HLE up, and ARU mailbox -> LIC bank 1 bit 8
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker
+ok GIC-400 Group 1 delivery of XUSB mbox (72) and SPI1 (91)
+nx_ccplex_i2c_spi_sdmmc_xusb_edge: all passed
+[exit 0]
