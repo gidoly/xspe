@@ -1221,15 +1221,127 @@ static void dx12_pso_key_from_desc(const D3D12_GRAPHICS_PIPELINE_STATE_DESC *d, 
 	out[len] = L'\0';
 }
 
+static uint32_t dx12_read_u32_le(const uint8_t *p)
+{
+	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static int dx12_ascii_ieq(const char *a, const char *b)
+{
+	if (!a || !b)
+		return 0;
+	for (;;) {
+		unsigned char ca = (unsigned char)*a++;
+		unsigned char cb = (unsigned char)*b++;
+		if (ca >= 'A' && ca <= 'Z')
+			ca = (unsigned char)(ca + ('a' - 'A'));
+		if (cb >= 'A' && cb <= 'Z')
+			cb = (unsigned char)(cb + ('a' - 'A'));
+		if (ca != cb)
+			return 0;
+		if (ca == 0)
+			return 1;
+	}
+}
+
+uint32_t CTIL_N(dx12_trim_rtv_formats)(const uint32_t *src, uint32_t count, DXGI_FORMAT dst[8])
+{
+	uint32_t i, n = count < 8u ? count : 8u, active = 0u;
+	for (i = 0; i < 8u; i++)
+		dst[i] = DXGI_FORMAT_UNKNOWN;
+	if (!src)
+		return 0u;
+	for (i = 0; i < n; i++) {
+		dst[i] = (DXGI_FORMAT)src[i];
+		if (dst[i] != DXGI_FORMAT_UNKNOWN)
+			active = i + 1u;
+	}
+	return active;
+}
+
+uint32_t CTIL_N(dx12_complete_input_layout)(const void *vs_bc, uint64_t vs_sz,
+	D3D12_INPUT_ELEMENT_DESC elems[32], uint32_t num_elems, char names[32][32])
+{
+	const uint8_t *b = (const uint8_t *)vs_bc;
+	uint32_t chunk_count, ci;
+	if (!b || vs_sz < 32u || memcmp(b, "DXBC", 4) != 0)
+		return num_elems;
+	chunk_count = dx12_read_u32_le(b + 28u);
+	if (chunk_count > 64u || 32u + (uint64_t)chunk_count * 4u > vs_sz)
+		return num_elems;
+	for (ci = 0; ci < chunk_count; ci++) {
+		uint32_t off = dx12_read_u32_le(b + 32u + (size_t)ci * 4u);
+		uint32_t csz, elem_count, rec_sz, k;
+		const uint8_t *data;
+		int is_isg1;
+		if ((uint64_t)off + 8u > vs_sz)
+			continue;
+		is_isg1 = (memcmp(b + off, "ISG1", 4) == 0);
+		if (!is_isg1 && memcmp(b + off, "ISGN", 4) != 0)
+			continue;
+		csz = dx12_read_u32_le(b + off + 4u);
+		if (csz < 8u || (uint64_t)off + 8u + (uint64_t)csz > vs_sz)
+			continue;
+		data = b + off + 8u;
+		elem_count = dx12_read_u32_le(data);
+		rec_sz = is_isg1 ? 32u : 24u;
+		if (elem_count > 64u || 8u + (uint64_t)elem_count * rec_sz > csz)
+			continue;
+		for (k = 0; k < elem_count && num_elems < 32u; k++) {
+			const uint8_t *rec = data + 8u + (size_t)k * rec_sz;
+			uint32_t name_off = dx12_read_u32_le(rec + (is_isg1 ? 4u : 0u));
+			uint32_t sem_idx = dx12_read_u32_le(rec + (is_isg1 ? 8u : 4u));
+			uint32_t sysval = dx12_read_u32_le(rec + (is_isg1 ? 12u : 8u));
+			uint32_t comp_ty = dx12_read_u32_le(rec + (is_isg1 ? 16u : 12u));
+			char sem_buf[32];
+			uint32_t nlen = 0, ei;
+			int found = 0;
+			if (sysval != 0u || name_off >= csz)
+				continue;
+			while (name_off + nlen < csz && nlen < 31u && data[name_off + nlen] != 0) {
+				sem_buf[nlen] = (char)data[name_off + nlen];
+				nlen++;
+			}
+			sem_buf[nlen] = 0;
+			if (nlen == 0u)
+				continue;
+			for (ei = 0; ei < num_elems; ei++) {
+				if (elems[ei].SemanticIndex == sem_idx &&
+				    dx12_ascii_ieq(elems[ei].SemanticName, sem_buf)) {
+					found = 1;
+					break;
+				}
+			}
+			if (found)
+				continue;
+			memcpy(names[num_elems], sem_buf, (size_t)nlen + 1u);
+			elems[num_elems].SemanticName = names[num_elems];
+			elems[num_elems].SemanticIndex = sem_idx;
+			elems[num_elems].Format =
+				(comp_ty == 1u) ? DXGI_FORMAT_R32G32B32A32_UINT
+						: ((comp_ty == 2u) ? DXGI_FORMAT_R32G32B32A32_SINT
+								   : DXGI_FORMAT_R32G32B32A32_FLOAT);
+			elems[num_elems].InputSlot = 0u;
+			elems[num_elems].AlignedByteOffset = 0u;
+			elems[num_elems].InputSlotClass = D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
+			elems[num_elems].InstanceDataStepRate = 0u;
+			num_elems++;
+		}
+		break;
+	}
+	return num_elems;
+}
+
 uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint64_t p_desc)
 {
 	ID3D12Device *dev = (ID3D12Device *)(uintptr_t)device;
 	const Dx12GraphicsPipelineDesc *d = (const Dx12GraphicsPipelineDesc *)(uintptr_t)p_desc;
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC pso_desc;
 	D3D12_INPUT_ELEMENT_DESC elems[32];
+	char extra_sem_names[32][32];
 	ID3D12PipelineState *pso = NULL;
 	void *owned_vs = NULL, *owned_ps = NULL;
-	uint32_t i;
+	uint32_t i, num_elems = 0;
 	HRESULT hr;
 
 	if (!dev || !d || d->num_input_elements > 32)
@@ -1252,8 +1364,14 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 			elems[i].InputSlotClass = (D3D12_INPUT_CLASSIFICATION)d->input_elements[i].input_slot_class;
 			elems[i].InstanceDataStepRate = d->input_elements[i].instance_data_step_rate;
 		}
+		num_elems = d->num_input_elements;
+	}
+	num_elems = CTIL_N(dx12_complete_input_layout)(
+		pso_desc.VS.pShaderBytecode, (uint64_t)pso_desc.VS.BytecodeLength,
+		elems, num_elems, extra_sem_names);
+	if (num_elems > 0) {
 		pso_desc.InputLayout.pInputElementDescs = elems;
-		pso_desc.InputLayout.NumElements = d->num_input_elements;
+		pso_desc.InputLayout.NumElements = num_elems;
 	}
 
 	pso_desc.BlendState.AlphaToCoverageEnable = d->alpha_to_coverage != 0;
@@ -1321,9 +1439,8 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 	pso_desc.PrimitiveTopologyType = d->primitive_topology_type
 						 ? (D3D12_PRIMITIVE_TOPOLOGY_TYPE)d->primitive_topology_type
 						 : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-	pso_desc.NumRenderTargets = d->num_render_targets;
-	for (i = 0; i < d->num_render_targets && i < 8; i++)
-		pso_desc.RTVFormats[i] = (DXGI_FORMAT)d->rtv_formats[i];
+	pso_desc.NumRenderTargets =
+		CTIL_N(dx12_trim_rtv_formats)(d->rtv_formats, d->num_render_targets, pso_desc.RTVFormats);
 	pso_desc.DSVFormat = (DXGI_FORMAT)d->dsv_format;
 	pso_desc.SampleDesc.Count = d->sample_count ? d->sample_count : 1u;
 	pso_desc.SampleDesc.Quality = 0;

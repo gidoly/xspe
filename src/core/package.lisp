@@ -50,7 +50,7 @@
     #:gfx-depth-swizzle-component #:gfx-map-swizzle
     #:gfx-zero-table #:gfx-clear-table #:gfx-drop-matching #:gfx-ring-store
     #:gfx-clear-vb-slot #:gfx-clear-targets #:gfx-depth-state-info
-    #:gfx-write-overlay-quad-cbv #:gfx-hash-graphics-pipeline
+    #:gfx-write-overlay-quad-cbv #:gfx-trim-rtv-count #:gfx-hash-graphics-pipeline
     #:gfx-align-up-u32 #:gfx-align-up-u64 #:gfx-pack4 #:gfx-surface-row-bytes
     #:gfx-texture-3d-p #:gfx-texture-cube-p #:gfx-texture-d2-array-p #:gfx-texture-cube-array-p
     #:gfx-cbuf-span-ok-p #:gfx-clamp-edge-p #:gfx-fit-rect #:gfx-put-4x32

@@ -40,5 +40,8 @@ int32_t CTIL_N(dx12_poll_debug_messages)(const char *context);
 int32_t CTIL_N(dx12_total_debug_errors)(void);
 int CTIL_N(dx12_select_adapter)(IDXGIFactory4 **out_factory, IDXGIAdapter1 **out_adapter, char *name_buf,
 	size_t name_cap);
+uint32_t CTIL_N(dx12_trim_rtv_formats)(const uint32_t *src, uint32_t count, DXGI_FORMAT dst[8]);
+uint32_t CTIL_N(dx12_complete_input_layout)(const void *vs_bc, uint64_t vs_sz,
+	D3D12_INPUT_ELEMENT_DESC elems[32], uint32_t num_elems, char names[32][32]);
 
 #endif

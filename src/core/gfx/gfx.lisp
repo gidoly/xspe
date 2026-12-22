@@ -1259,11 +1259,21 @@
        (put-f 32 ,alpha-ref))
      (dotimes (k 3) (,put32-fn (wrap 32 (+ ,cb-off 36 (* 4 k))) 0))))
 
+(defun gfx-trim-rtv-count (g)
+  "Return active color-target count for G, trimming trailing UNKNOWN (0) RTV formats."
+  (declare (type gfx g))
+  (let ((raw (min (gfx-color-target-count g) 8))
+        (active 0))
+    (declare (type u32 raw active))
+    (dotimes (c raw active)
+      (when (/= (gfx-ref g color-target c format) 0)
+        (setq active (+ c 1))))))
+
 (defun gfx-hash-graphics-pipeline (g topo-val sample-count)
   "Compute a 64-bit FNV-1a key covering every baked graphics pipeline field of G."
   (declare (type gfx g) (type u32 topo-val sample-count))
   (let ((h +gfx-fnv-offset+)
-        (nrtv (min (gfx-color-target-count g) 8))
+        (nrtv (gfx-trim-rtv-count g))
         (db-en (if (/= (gfx-depth-bias-enable g) 0) 1 0)))
     (declare (type u64 h) (type u32 nrtv db-en))
     (setq h (gfx-mix h (gfx-ref g program 0 identity)))

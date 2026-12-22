@@ -267,6 +267,7 @@
   (num-threads-z 1 :type (unsigned-byte 32))
   ;; Graphics shader stage & input/output signatures (stage 0=cs, 1=vs, 2=ps)
   (stage 0 :type (unsigned-byte 8))
+  (svpos-written 0 :type (unsigned-byte 8))
   (sig-in-n 0 :type (unsigned-byte 8))
   (sig-in-sem (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (32)))
@@ -749,6 +750,19 @@
 
 (defun dxil-emit-ret-void (m)
   (declare (type dxil-module m))
+  (when (= (dxm-stage m) +dxil-stage-vs+)
+    (dotimes (i (dxm-sig-out-n m))
+      (when (= (aref (dxm-sig-out-sem m) i) +dxil-sem-sv-position+)
+        (let ((need (aref (dxm-sig-out-rw m) i)))
+          (declare (type (unsigned-byte 8) need))
+          (when (and (= need 0) (/= (dxm-svpos-written m) 0))
+            (setq need #x0F))
+          (when (/= need 0)
+            (dotimes (col 4)
+              (when (and (/= (logand need (ash 1 col)) 0)
+                         (= (logand (dxm-svpos-written m) (ash 1 col)) 0))
+                (dxil-emit-store-output m i 0 col
+                                        (dxil-const-f32 m (if (= col 3) #x3F800000 0))))))))))
   (setf (dxm-has-ret m) 1
         (dxm-term-n m) (wrap 32 (+ (dxm-term-n m) 1)))
   (dxil-push-ins m +ins-ret+ 0 +ty-void+ 0 0 0 0 0 0 0 0 0 0 0))
@@ -813,6 +827,7 @@
         (dxm-uses-i64 m) 0
         (dxm-term-n m) 0
         (dxm-stage m) stage
+        (dxm-svpos-written m) 0
         (dxm-sig-in-n m) 0
         (dxm-sig-out-n m) 0
         (dxm-res-n m) 0
@@ -954,6 +969,11 @@
 (defun dxil-emit-store-output (m sig-id row col val)
   "Emit dx.op.storeOutput.f32 storing f32 VAL to SIG-ID, ROW, COL (0..3)."
   (declare (type dxil-module m) (type (unsigned-byte 32) sig-id row val) (type (unsigned-byte 8) col))
+  (when (and (= (dxm-stage m) +dxil-stage-vs+)
+             (< sig-id (dxm-sig-out-n m))
+             (= (aref (dxm-sig-out-sem m) sig-id) +dxil-sem-sv-position+)
+             (< col 4))
+    (setf (dxm-svpos-written m) (logior (dxm-svpos-written m) (ash 1 col))))
   (let ((c-op (dxil-const-i32 m +dxop-storeoutput+))
         (c-sig (dxil-const-i32 m sig-id))
         (c-row (dxil-const-i32 m row))
@@ -965,6 +985,11 @@
 (defun dxil-emit-store-output-i32 (m sig-id row col val)
   "Emit dx.op.storeOutput.i32 storing i32 VAL to SIG-ID, ROW, COL (0..3)."
   (declare (type dxil-module m) (type (unsigned-byte 32) sig-id row val) (type (unsigned-byte 8) col))
+  (when (and (= (dxm-stage m) +dxil-stage-vs+)
+             (< sig-id (dxm-sig-out-n m))
+             (= (aref (dxm-sig-out-sem m) sig-id) +dxil-sem-sv-position+)
+             (< col 4))
+    (setf (dxm-svpos-written m) (logior (dxm-svpos-written m) (ash 1 col))))
   (setf (dxm-has-ext m) 1)
   (let ((c-op (dxil-const-i32 m +dxop-storeoutput+))
         (c-sig (dxil-const-i32 m sig-id))

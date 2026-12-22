@@ -224,4 +224,36 @@
   (unless (equal bind-calls '((100 . 42)))
     (error "dx12_pso_fixes: bind-pipeline calls ~S, expected ((100 . 42))" bind-calls)))
 
-(format t "dx12_pso_fixes: alpha blend sanitization, topology resolution, input layout alignment, and PSO guards ok~%")
+;; ---- 5. RTV count trimming (NumRenderTargets vs UNKNOWN RTVFormats, id=925 guard) ----
+
+(dolist (case '((8 () 0)
+                (8 ((0 . #x1C)) 1)
+                (8 ((1 . #x1C)) 2)))
+  (let ((a (make-dx12-arena))
+        (g (make-gfx))
+        (captured-nrtv -1)
+        (raw-count (first case))
+        (entries (second case))
+        (want-nrtv (third case)))
+    (dx12a-init a)
+    (let ((gfx g))
+      (setf (gs color-target count) raw-count
+            (gs primitive topology) (gfx-code topology triangle-list))
+      (dolist (e entries)
+        (setf (gs color-target (car e) format) (cdr e))))
+    (let ((*dx12-reference-model* nil)
+          (orig (symbol-function 'host-dx12-create-graphics-pipeline-state)))
+      (unwind-protect
+           (progn
+             (setf (symbol-function 'host-dx12-create-graphics-pipeline-state)
+                   (lambda (dev desc)
+                     (declare (ignore dev))
+                     (setq captured-nrtv (dx12-read a "Dx12GraphicsPipelineDesc" desc :num-render-targets))
+                     1))
+             (dx12-emit-graphics-pipeline a 1 2 g 64 64))
+        (setf (symbol-function 'host-dx12-create-graphics-pipeline-state) orig)))
+    (unless (= captured-nrtv want-nrtv)
+      (error "dx12_pso_fixes: RTV trim count=~D entries=~S -> ~D, expected ~D"
+             raw-count entries captured-nrtv want-nrtv))))
+
+(format t "dx12_pso_fixes: alpha blend sanitization, topology resolution, input layout alignment, RTV trim, and PSO guards ok~%")

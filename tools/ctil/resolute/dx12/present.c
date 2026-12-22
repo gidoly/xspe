@@ -440,7 +440,7 @@ static void finish_pending_wb(void)
 static void transition_target(struct dx12p_target *t, D3D12_RESOURCE_STATES want)
 {
 	D3D12_RESOURCE_BARRIER b;
-	if (!t || !t->res || t->state == want)
+	if (!P.recording || !P.cl || !t || !t->res || t->state == want)
 		return;
 	memset(&b, 0, sizeof b);
 	b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -1932,8 +1932,8 @@ void CTIL_N(host_dx12p_image_use)(uint32_t image, uint32_t use)
 	}
 	if (t->state == want)
 		return;
-	if (!P.recording)
-		CTIL_N(host_dx12p_frame_begin)();
+	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0)
+		return;
 	transition_target(t, want);
 }
 
@@ -1990,8 +1990,8 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 	}
 	if ((uint64_t)offset + (uint64_t)src_row_bytes * row_count * d > P.upload_size)
 		return;
-	if (!P.recording)
-		CTIL_N(host_dx12p_frame_begin)();
+	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0)
+		return;
 
 	staged_off = (P.tex_stage_used + 511u) & ~511u;
 	if (staged_off + total_bytes > DX12P_TEX_STAGE_SIZE) {
@@ -2048,8 +2048,8 @@ void CTIL_N(host_dx12p_copy_image_rect)(uint32_t dst_image, uint32_t src_image, 
 	src = &P.img[src_image - 1u];
 	if (!dst->res || !src->res)
 		return;
-	if (!P.recording)
-		CTIL_N(host_dx12p_frame_begin)();
+	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0)
+		return;
 	prev_dst = dst->state;
 	prev_src = src->state;
 	transition_target(dst, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -2455,8 +2455,8 @@ void CTIL_N(host_dx12p_pass_barrier)(void)
 	D3D12_RESOURCE_BARRIER b;
 	if (!P.open)
 		return;
-	if (!P.recording)
-		CTIL_N(host_dx12p_frame_begin)();
+	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0)
+		return;
 	memset(&b, 0, sizeof b);
 	b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
 	b.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
@@ -2507,8 +2507,8 @@ int32_t CTIL_N(host_dx12p_frame_end)(uint32_t image)
 			return 0;
 		}
 	}
-	if (!P.recording)
-		CTIL_N(host_dx12p_frame_begin)();
+	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0)
+		return -1;
 	s = P.slot;
 
 #if DX12P_WINDOW
@@ -2862,8 +2862,8 @@ int32_t CTIL_N(host_dx12p_read_image_rect)(uint32_t image, uint32_t x, uint32_t 
 	if (ensure_wb_staging(total_bytes) != 0)
 		return -1;
 
-	if (!P.recording)
-		CTIL_N(host_dx12p_frame_begin)();
+	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0)
+		return -1;
 	prev = t->state;
 	transition_target(t, D3D12_RESOURCE_STATE_COPY_SOURCE);
 	memset(&dst_loc, 0, sizeof dst_loc);
