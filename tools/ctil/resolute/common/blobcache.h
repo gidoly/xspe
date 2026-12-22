@@ -330,7 +330,8 @@ static inline void blobcache_each(const char *dir, int dirs, void (*fn)(void *, 
 #ifdef _WIN32
 	WIN32_FIND_DATAA e;
 	HANDLE h;
-	snprintf(path, sizeof path, "%s/*", dir);
+	if (snprintf(path, sizeof path, "%s/*", dir) >= (int)sizeof path)
+		return;
 	h = FindFirstFileA(path, &e);
 	if (h == INVALID_HANDLE_VALUE)
 		return;
