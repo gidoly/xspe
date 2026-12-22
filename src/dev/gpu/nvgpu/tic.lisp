@@ -470,7 +470,7 @@
 (defun mx-stage-unit-range (stage)
   "Texture unit window (values base count) for Maxwell shader STAGE."
   (declare (type (unsigned-byte 8) stage))
-  (if (= stage (gfx-code shade-stage vertex)) (values 16 4) (values 0 16)))
+  (if (= stage (gfx-code shade-stage vertex)) (values 28 4) (values 0 28)))
 
 (defmacro mx-pack-stage-tex-key ((stage u-var word-var unit-word-form bit-base) &body nk-body)
   "Accumulate 2-bit per-unit texture numeric kinds for STAGE starting at BIT-BASE."
@@ -487,7 +487,11 @@
                (let ((,nk (progn ,@nk-body)))
                  (declare (type (unsigned-byte 8) ,nk))
                  (unless (= ,nk 0)
-                   (setq ,key (logior ,key (ash ,nk (+ ,bit-base (* 2 ,k))))))))))))))
+                   (let ((sh (+ ,bit-base (* 2 ,k))))
+                     (declare (type (unsigned-byte 32) sh))
+                     (setq ,key (if (< sh 64)
+                                    (logior ,key (ash ,nk sh))
+                                    (logxor ,key (ash ,nk (+ 32 (logand (* 2 ,k) 30))))))))))))))))
 
 (defmacro +mx-corner-wrap+ () 0)
 (defmacro +mx-corner-filter+ () 1)

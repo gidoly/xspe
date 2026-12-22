@@ -212,7 +212,7 @@
           nw))))
 
 (defmacro present-vkgfx-module
-    ((ctx p key stage &key (sb-set 1) (sb-base 2) (sb-readonly 1) (img-set 0) (img-base 20)
+    ((ctx p key stage &key (sb-set 1) (sb-base 2) (sb-readonly 1) (img-set 0) (img-base 32)
                            (lds-dwords 0) (local-x 0) (local-y 0) (local-z 0)
                            translate copy-iface failed-code on-fail spv-key-var spv-n-var on-spv))
   "Look up or compile a core:grv -> grvspv shader module into CTX's pair-cache -> VkShaderModule handle or 0."
@@ -498,7 +498,7 @@
            (return-from vkgfx-pmod (if (= (progs-handle ,found) 0) 0 (+ ,found 1))))
          (let* ((,sc (if (= ,stv 0) (gfx-code shade-stage vertex) (gfx-code shade-stage fragment)))
                 (,sbs ,sb-set) (,sbb ,sb-base) (,sbr ,sb-readonly)
-                (,lim (present-vkgfx-disk-limits 3 ,sbs ,sbb ,sbr 0 20 0 0 0 0 0))
+                (,lim (present-vkgfx-disk-limits 3 ,sbs ,sbb ,sbr 0 32 0 0 0 0 0))
                 (,klo (progs-disk-key-lo (present-vkgfx-disk-backend) ,lim (ldb (byte 8 0) ,sc) ,kv ,hash ,sv))
                 (,khi (progs-disk-key-hi (present-vkgfx-disk-backend) ,lim (ldb (byte 8 0) ,sc) ,kv ,hash ,sv))
                 (,n (present-vkgfx-disk-load-spv ,klo ,khi))
@@ -1031,7 +1031,7 @@
   (declare (type vkgfx ctx) (type present p) (type stage-cache sc)
            (type u1 frag-p allow-fpow) (type u64 hash state-key guest-hash guest-bytes))
   (let* ((st (if (= frag-p 1) (gfx-code shade-stage fragment) (gfx-code shade-stage vertex)))
-         (lim (present-vkgfx-disk-limits 1 0 0 1 0 20 0 0 0 0 allow-fpow))
+         (lim (present-vkgfx-disk-limits 1 0 0 1 0 32 0 0 0 0 allow-fpow))
          (klo (progs-disk-key-lo (present-vkgfx-disk-backend) lim (ldb (byte 8 0) st) state-key guest-hash guest-bytes))
          (khi (progs-disk-key-hi (present-vkgfx-disk-backend) lim (ldb (byte 8 0) st) state-key guest-hash guest-bytes))
          (nw (present-vkgfx-disk-load-spv klo khi)))
@@ -1069,7 +1069,7 @@
            (nbytes (present-vkgfx-spv-to-payload isel:*gs-words* nw)))
       (declare (type u32 inputs samplers slot nbytes) (type u64 gh gb))
       (when (> nbytes 0)
-        (let* ((lim (present-vkgfx-disk-limits 1 0 0 1 0 20 0 0 0 0 allow-fpow))
+        (let* ((lim (present-vkgfx-disk-limits 1 0 0 1 0 32 0 0 0 0 allow-fpow))
                (klo (progs-disk-key-lo (present-vkgfx-disk-backend) lim (ldb (byte 8 0) st) state-key gh gb))
                (khi (progs-disk-key-hi (present-vkgfx-disk-backend) lim (ldb (byte 8 0) st) state-key gh gb)))
           (declare (type u64 lim klo khi))

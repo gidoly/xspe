@@ -152,7 +152,7 @@ extern void (*CTIL_N(vk_flush_barriers_fn))(VkCommandBuffer cb);
 #define HASH_AREA_SIZE (4u << 20)
 #define HASH_AREA(s) (WRITEBACK_SIZE / 2 + (s) * HASH_AREA_SIZE)
 #define HASH_RING 8 /* the hashes made and not yet taken */
-#define TEXTURE_BINDINGS 20
+#define TEXTURE_BINDINGS 32
 
 struct target {
 	VkImage image;

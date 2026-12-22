@@ -1071,8 +1071,8 @@
   (smp-key (make-array 64 :element-type 'u64 :initial-element 0) :type (simple-array u64 (64)))
   (smp-id (make-array 64 :element-type 'u32 :initial-element 0) :type (simple-array u32 (64)))
   (smp-next 0 :type u32)
-  (unit-srvs (make-array 20 :element-type 'u32 :initial-element 0) :type (simple-array u32 (20)))
-  (unit-smps (make-array 20 :element-type 'u32 :initial-element 0) :type (simple-array u32 (20)))
+  (unit-srvs (make-array 32 :element-type 'u32 :initial-element 0) :type (simple-array u32 (32)))
+  (unit-smps (make-array 32 :element-type 'u32 :initial-element 0) :type (simple-array u32 (32)))
   (unit-mask 0 :type u32))
 (declaim (type present-units *present-units*))
 (defparameter *present-units* (make-present-units))
@@ -1085,7 +1085,7 @@
     (gfx-clear-table i (+present-samplers+) (aref (pu-smp-id c) i) host-dx12p-sampler-free
                      ((aref (pu-smp-key c) i) (aref (pu-smp-id c) i)))
     (setf (pu-srv-next c) 0 (pu-smp-next c) 0 (pu-unit-mask c) 0)
-    (gfx-zero-table i 20 ((aref (pu-unit-srvs c) i) (aref (pu-unit-smps c) i))))
+    (gfx-zero-table i 32 ((aref (pu-unit-srvs c) i) (aref (pu-unit-smps c) i))))
   nil)
 
 (defun present-srvs-drop (image)
@@ -1249,7 +1249,7 @@
 (defun present-unit-bind (u srv smp)
   "texture unit U of the next draw bound to view SRV and sampler SMP, or unbound when SRV is 0"
   (declare (type u32 u srv smp))
-  (when (< u 20)
+  (when (< u 32)
     (let ((c *present-units*))
       (setf (aref (pu-unit-srvs c) u) srv (aref (pu-unit-smps c) u) smp
             (pu-unit-mask c) (if (= srv 0) (logand (pu-unit-mask c) (lognot (ash 1 u))) (logior (pu-unit-mask c) (ash 1 u))))))

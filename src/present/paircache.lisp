@@ -52,9 +52,9 @@
   (view-count 0 :type u32) (view-next 0 :type u32)
   (dummy 0 :type u32)
   ;; a draw's textures: per binding its view, sampler and layout
-  (views (make-array 20 :element-type 'u64 :initial-element 0) :type (simple-array u64 (20)))
-  (samplers (make-array 20 :element-type 'u64 :initial-element 0) :type (simple-array u64 (20)))
-  (layouts (make-array 20 :element-type 'u32 :initial-element 0) :type (simple-array u32 (20)))
+  (views (make-array 32 :element-type 'u64 :initial-element 0) :type (simple-array u64 (32)))
+  (samplers (make-array 32 :element-type 'u64 :initial-element 0) :type (simple-array u64 (32)))
+  (layouts (make-array 32 :element-type 'u32 :initial-element 0) :type (simple-array u32 (32)))
   ;; a compute dispatch's storage images and buffer upload offsets
   (sto-image (make-array 4 :element-type 'u32 :initial-element 0) :type (simple-array u32 (4)))
   (sto-target (make-array 4 :element-type 'u32 :initial-element 0) :type (simple-array u32 (4)))
@@ -618,7 +618,7 @@
   (declare (type pair-cache c) (type present p) (type u32 mask) (type u64 color-view))
   (let ((m mask) (ok 1))
     (declare (type u32 m ok))
-    (dotimes (u 20)
+    (dotimes (u 32)
       (when (or (= (aref (pc-views c) u) 0) (= (aref (pc-samplers c) u) 0))
         (setq m (logand m (lognot (ash 1 u))))))
     (unless (and (= m 0) (= color-view 0))

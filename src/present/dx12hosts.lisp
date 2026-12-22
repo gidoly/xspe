@@ -228,8 +228,8 @@
   nil)
 
 (defhost host-dx12p-bind-textures ((mask u32)
-                                   (srv-ids (simple-array (unsigned-byte 32) (20)))
-                                   (smp-ids (simple-array (unsigned-byte 32) (20))))
+                                   (srv-ids (simple-array (unsigned-byte 32) (32)))
+                                   (smp-ids (simple-array (unsigned-byte 32) (32))))
     nil
   (declare (ignore srv-ids smp-ids))
   (dx12p-trace "bind-textures" mask)

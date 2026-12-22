@@ -165,7 +165,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *sm53-xl-names*
-    '(exit nop depbar vote-vtg mov-r mov-c mov-i mov32i iadd-r iadd-c iadd-i iadd32i iadd3-r iadd3-c iadd3-i
+    '(exit nop depbar vote-vtg vote mov-r mov-c mov-i mov32i iadd-r iadd-c iadd-i iadd32i iadd3-r iadd3-c iadd3-i
       iscadd-r iscadd-c iscadd-i iscadd32i lop-r lop-c lop-i lop32i lop3-r lop3-c lop3-i sel-r sel-c sel-i
       iset-r iset-c iset-i isetp-r isetp-c isetp-i imnmx-r imnmx-c imnmx-i shl-r shl-c shl-i shr-r shr-c shr-i
       shf-lr shf-li shf-rr shf-ri popc-r popc-c popc-i flo-r flo-c flo-i
@@ -186,6 +186,6 @@
       hfma2-r hfma2-cr hfma2-rc hfma2-i hfma2-32i
       hset2-r hset2-c hset2-i hsetp2-r hsetp2-c hsetp2-i
       vadd vmnmx vabsdiff vmad vset vsetp vshl vshr
-      ldc ldg stg ldl stl al2p ald ast ipa isberd
+      ldc ldg stg ldl stl red al2p ald ast ipa isberd
       texs tlds tld4s tex tld tld4 txq txd tmml tex-b tld-b tld4-b txq-b txd-b tmml-b)
     "Host-neutral SM53 instruction list lowered by runtime shader translators (shared by SPIR-V and DXIL)."))

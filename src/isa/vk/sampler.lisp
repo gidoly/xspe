@@ -166,8 +166,8 @@
    GENERAL: the pass's, src/present/frame.lisp). Their set left to who
    writes them; 0 when there is none or A is full"
   (declare (type vk-arena a) (type u32 mask) (type (unsigned-byte 64) color-view)
-           (type (simple-array (unsigned-byte 64) (20)) views samplers)
-           (type (simple-array (unsigned-byte 32) (20)) layouts))
+           (type (simple-array (unsigned-byte 64) (32)) views samplers)
+           (type (simple-array (unsigned-byte 32) (32)) layouts))
   (let* ((n (+ (logcount mask) (if (= color-view 0) 0 1)))
          (writes (vk-alloc a VkWriteDescriptorSet n))
          (infos (vk-alloc a VkDescriptorImageInfo n))
@@ -175,7 +175,7 @@
     (declare (type u32 n k))
     (when (or (= n 0) (= (vka-overflow a) 1))
       (return-from vk-texture-writes 0))
-    (dotimes (b 20)
+    (dotimes (b 32)
       (when (logbitp b mask)
         (let ((info (vk-elt VkDescriptorImageInfo infos k)))
           (vk-set a VkDescriptorImageInfo info
@@ -190,7 +190,7 @@
         (vk-set a VkDescriptorImageInfo info :sampler 0 :image-view color-view
                 :image-layout (vk-value VK_IMAGE_LAYOUT_GENERAL))
         (vk-set a VkWriteDescriptorSet (vk-elt VkWriteDescriptorSet writes k)
-                :dst-binding 20 :descriptor-count 1
+                :dst-binding 32 :descriptor-count 1
                 :descriptor-type (vk-value VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT) :p-image-info info)))
     writes))
 

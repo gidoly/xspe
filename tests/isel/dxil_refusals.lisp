@@ -74,9 +74,10 @@
   :track-handle sm53-dxr-htrack
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r
-          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::txd))
+          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::ldl isa.nvsass::stl
+          isa.nvsass::red isa.nvsass::vote isa.nvsass::txd isa.nvsass::texs))
 
-(let ((x (make-sm53dxr-xl)))
+(let ((x (make-sm53dxr-xl)) (fails 0))
   (flet ((run-sm53 (label stage insns expect-win)
            (let* ((words (isa.nvsass::sm53-program
                           (mapcar (lambda (it)
@@ -86,20 +87,40 @@
              (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
              (setf (sm53dxr-stage x) stage
                    (sm53dxr-unit-base x) 0
-                   (sm53dxr-unit-count x) 16)
+                   (sm53dxr-unit-count x) 28)
              (let ((nb (sm53dxr-translate x n 0 0)))
-               (dxr-check label
-                          (and (> nb 0)
-                               (= (sm53dxr-why x) 0)
-                               (dxr-dxbc-p (sm53dxr-words x) nb)
-                               (if expect-win (= (sm53dxr-win-used x) 1) t)))))))
+               (unless (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb)
+                            (if expect-win (= (sm53dxr-win-used x) 1) t))
+                 (format t "FAIL ~A: nb=~D why=~D win=~D fail-pc=~D~%" label nb (sm53dxr-why x) (sm53dxr-win-used x) (sm53dxr-fail-pc x))
+                 (incf fails))))))
     (run-sm53 "sm53-dxil-vs-ldg64" (gfx-code shade-stage vertex)
               '((ldg :rd 4 :ra 12 :offset 16 :size 4 :e 1) (exit)) t)
     (run-sm53 "sm53-dxil-ps-ldg64" (gfx-code shade-stage fragment)
               '((ldg :rd 4 :ra 12 :offset 16 :size 4 :e 1) (exit)) t)
     (run-sm53 "sm53-dxil-ps-stg64" (gfx-code shade-stage fragment)
               '((stg :rd 4 :ra 12 :offset 0 :size 4 :e 1) (exit)) t)
+    (run-sm53 "sm53-dxil-ps-stg-e-64" (gfx-code shade-stage fragment)
+              '((stg :rd 28 :ra 30 :offset 320 :size 5 :e 1) (exit)) t)
+    (run-sm53 "sm53-dxil-vs-stg-e-128" (gfx-code shade-stage vertex)
+              '((stg :rd 4 :ra 0 :offset 0 :size 6 :e 1) (exit)) t)
+    (run-sm53 "sm53-dxil-ps-stl-ldl-64" (gfx-code shade-stage fragment)
+              '((stl :rd 12 :ra 15 :offset 0 :size 5)
+                (ldl :rd 16 :ra 15 :offset 0 :size 5) (exit)) nil)
+    (run-sm53 "sm53-dxil-ps-red-max-u32" (gfx-code shade-stage fragment)
+              '((red :rd 6 :ra 8 :offset 0 :e 1 :f23w3 2 :f20w3 0) (exit)) t)
+    (run-sm53 "sm53-dxil-ps-red-min-u32" (gfx-code shade-stage fragment)
+              '((red :rd 6 :ra 8 :offset 0 :e 1 :f23w3 1 :f20w3 0) (exit)) t)
+    (run-sm53 "sm53-dxil-ps-vote-all" (gfx-code shade-stage fragment)
+              '((vote :rd 14 :f48w2 0 :f45w3 7 :b42 0 :f39w3 7) (exit)) nil)
+    (run-sm53 "sm53-dxil-ps-vote-any" (gfx-code shade-stage fragment)
+              '((vote :rd 2 :f48w2 1 :f45w3 1 :b42 1 :f39w3 0) (exit)) nil)
     (run-sm53 "sm53-dxil-ps-txd-2d" (gfx-code shade-stage fragment)
-              '((txd :rd 4 :ra 0 :rb 2 :offset 1 :mask 15 :ttype 1 :array 0) (exit)) nil)))
+              '((txd :rd 4 :ra 0 :rb 2 :offset 1 :mask 15 :ttype 1 :array 0) (exit)) nil)
+    (run-sm53 "sm53-dxil-ps-20-texs" (gfx-code shade-stage fragment)
+              (append (loop for u from 0 below 20
+                            collect `(texs :rd 4 :rd2 255 :ra 0 :rb 2 :offset ,(+ 1 u) :fp32 1 :ttype 1 :swz 0))
+                      '((exit)))
+              nil)
+    (dxr-check "all-sm53" (= fails 0))))
 
 (format t "isel_dxil_refusals: ok~%")

@@ -592,7 +592,7 @@
   ;; presenter's: textures 0..19, 20 colour attachment 0 read in place). BOUND
   ;; 0: none. A sampled image's VIEW, SAMPLER and the image's LAYOUT (a
   ;; VkImageLayout). However the commands put it there (GFX-DESCRIPTOR)
-  (descriptor (:index 21 :binding t)
+  (descriptor (:index 33 :binding t)
     (bound u1) (type (enum descriptor-type)) (view u64) (sampler u64) (layout u32))
   ;; textures: element i is texture unit i (a guest's numbering; the RSX:
   ;; 0..15 fragment, 16..19 vertex). FORMAT is a format code, ADDRESS guest
@@ -608,7 +608,7 @@
   ;; without alpha gets ALPHA1, or ALPHA0 for a clear 1-bit alpha, and with
   ;; BLACK-CLEAR 0 when its colour is black (the GS's TEXA); TILE-MODE the amd-tiled layout's mode, or the
   ;; block-linear layout's block (TEXTURE-LAYOUT)
-  (texture (:index 20 :binding t)
+  (texture (:index 32 :binding t)
     (enable u1) (kind (enum texture-kind)) (format u32) (address u64) (layout (enum texture-layout))
     (pitch u32) (width u16) (height u16) (depth u16 1) (levels u8 1) (border u1)
     (layers u16 1) (base-layer u16) (base-level u8) (samples u8 1)
@@ -618,7 +618,7 @@
     (clut-format u32) (clut-address u64) (clut-layout (enum texture-layout)) (clut-pitch u32)
     (clut-offset u16) (function (enum texture-function) 1) (use-alpha u1 1) (zero-discard u1)
     (alpha0 u8) (alpha1 u8 #x80) (black-clear u1) (tile-mode u8))
-  (sampler (:index 20 :binding t)                       ; element i samples texture i
+  (sampler (:index 32 :binding t)                       ; element i samples texture i
     (address-u (enum address-mode)) (address-v (enum address-mode)) (address-w (enum address-mode))
     (min-filter (enum filter)) (mag-filter (enum filter)) (mipmap-mode (enum mipmap-mode))
     (lod-bias f32) (min-lod f32) (max-lod f32 1000.0) (anisotropy f32 1.0)
