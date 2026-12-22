@@ -281,7 +281,8 @@ UNVERIFIED against live Hollywood hardware."
 (defun starlet-mmio-write-subword (aligned mask shifted)
   "Write a subword (byte/halfword) to Hollywood MMIO without RMW-clobbering W1C/W1S/latch bits.
 Pure W1C/W1S IRQ, GPIO, USB, SI, and SDHC flag/enable regs (#x030/#x038/#x0D0/#x0F0/#x6438/
-#x40014/#x5000C/#x50010/#x50014/#x6000C/#x60010/#x60014/#x70030/#x80030) pass SHIFTED directly.
+#x40014/#x5000C/#x50010/#x50014/#x6000C/#x60010/#x60014/#x70030/#x80030) and write-only AES
+KEY/IV FIFO push regs (#x2000C/#x20010) pass SHIFTED directly.
 IPC control regs (#x004/#x00C) preserve R/W enable bits (#x30) outside MASK while
 masking out W1C/W1S doorbell bits (#x0F) so sibling writes do not clear X1/X2 or re-fire Y1/Y2.
 HW_OTP_CMD (#x1EC) and NAND/AES/SHA control regs (#x10000/#x20000/#x30000) mask out bit 31
@@ -310,6 +311,7 @@ UNVERIFIED against live Hollywood subword bus behavior."
     (declare (type u32 off))
     (cond
       ((or (= off #x030) (= off #x038) (= off #x0D0) (= off #x0F0) (= off #x6438)
+           (= off #x2000C) (= off #x20010)
            (= off #x40014)
            (= off #x5000C) (= off #x50010) (= off #x50014)
            (= off #x6000C) (= off #x60010) (= off #x60014)

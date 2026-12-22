@@ -1,0 +1,7 @@
+nand-flash: id 9510DCEC sts E0 d0 30 s0 0A e0 0A
+aes-fifo: k0 55 k15 BE rk 00000000 riv 00000000 iv15 7F
+ddr-ready: r1 00000011 r2 00000001 r3 00000001
+usb-ro-halted: cap 01000010 hcs 00001114 hcc 00000006 orev 00000010 orhd 00000002 fri 00003FFF sts 00001000/00000000/00001000
+hw-prot-ro: def FFFFFFFF/FFFFFFFF/00000000 wr 12345678/00000001 gpin 00000000 ver 00000021
+err: unmapped 0 unknown 0
+[exit 0]
