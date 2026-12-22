@@ -235,7 +235,11 @@
     ((and (= arm9-p 1) (= addr #x10000001))
      (setf *cfg9-sysprot11* (logand (logior *cfg9-sysprot11* val) #xFF)))
     ((and (= arm9-p 1) (= addr #x10000010))
-     (setf *cfg9-cardpower* (logand val #xFFFF)))
+     ;; CFG9_CARDPOWER state machine: write 1 (power-on req) -> 2 (powered on);
+     ;; write 3 (power-off req) -> 0 (powered off); 0 -> 0; 2 -> 2 (UNVERIFIED live delay).
+     (let ((req (logand val 3)))
+       (declare (type u32 req))
+       (setf *cfg9-cardpower* (if (or (= req 1) (= req 2)) 2 0))))
     ((and (= arm9-p 1) (= addr #x10000200))
      (setf *cfg9-extmemcnt9* (logand val #xFF)))
     ;; ARM11 writes

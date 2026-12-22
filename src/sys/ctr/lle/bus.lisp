@@ -167,7 +167,11 @@
                 (declare (type u32 l1 l1-type))
                 (cond
                   ((= l1-type 2)
-                   (logior (logand l1 #xFFF00000) (logand va #x000FFFFF)))
+                   (if (logbitp 18 l1)
+                       ;; ARMv6 VMSA 16 MiB Supersection (bit 18 = 1): PA[31:24] | VA[23:0]
+                       (logior (logand l1 #xFF000000) (logand va #x00FFFFFF))
+                       ;; 1 MiB Section (bit 18 = 0): PA[31:20] | VA[19:0]
+                       (logior (logand l1 #xFFF00000) (logand va #x000FFFFF))))
                   ((= l1-type 1)
                    (let* ((l2-pa (logior (logand l1 #xFFFFFC00)
                                          (ash (ldb (byte 8 12) va) 2)))

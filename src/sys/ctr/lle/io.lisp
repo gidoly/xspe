@@ -160,7 +160,7 @@
 
 (defconstant +card-rom-max+ #x10000)
 
-(declaim (type u16 *ntr-auxspicnt*)
+(declaim (type u16 *ntr-auxspicnt* *ctr-blkcnt*)
          (type u32 *ntr-romctrl* *ntr-cmd-lo* *ntr-cmd-hi*
                *ntr-xfer-mode* *ntr-xfer-off* *ntr-xfer-rem*
                *ctr-cardcnt* *ctr-cardsecctrl* *ctr-cardsecseed*
@@ -171,6 +171,7 @@
          (type (simple-array u8 (#x10000)) *card-rom*)
          (type (simple-array u32 (4)) *ctr-cmd*))
 (defparameter *ntr-auxspicnt*   0)
+(defparameter *ctr-blkcnt*      0)
 (defparameter *ntr-romctrl*     0)
 (defparameter *ntr-cmd-lo*      0)
 (defparameter *ntr-cmd-hi*      0)
@@ -219,7 +220,7 @@
   (setq *card-rom-len* 0 *card-inserted* 0 *card-is-ctr* 0 *card-chip-id* #xC2000090
         *ntr-auxspicnt* 0 *ntr-romctrl* 0 *ntr-cmd-lo* 0 *ntr-cmd-hi* 0
         *ntr-xfer-mode* 0 *ntr-xfer-off* 0 *ntr-xfer-rem* 0
-        *ctr-cardcnt* 0 *ctr-cardsecctrl* 0 *ctr-cardsecseed* 0
+        *ctr-cardcnt* 0 *ctr-cardsecctrl* 0 *ctr-cardsecseed* 0 *ctr-blkcnt* 0
         *ctr-cmd-lo* 0 *ctr-cmd-hi* 0
         *ctr-xfer-mode* 0 *ctr-xfer-off* 0 *ctr-xfer-rem* 0)
   (dotimes (i 4) (setf (aref *ctr-cmd* i) 0))
@@ -382,6 +383,7 @@
     (#x00 *ctr-cardcnt*)
     (#x04 *ctr-cardsecctrl*)
     (#x08 *ctr-cardsecseed*)
+    (#x0C *ctr-blkcnt*)
     (#x10 *ctr-cmd-lo*)
     (#x14 *ctr-cmd-hi*)
     (#x18 (ctrcard-read-fifo))
@@ -423,9 +425,11 @@
                                          (logior (ash (ldb (byte 8 8) w0) 24)
                                                  (ash (ldb (byte 8 16) w0) 16)
                                                  (ash (ldb (byte 8 24) w0) 8)
-                                                 (ldb (byte 8 0) w1)))))
-                           (declare (type u32 addr))
-                           (setq *ctr-xfer-mode* 2 *ctr-xfer-off* addr *ctr-xfer-rem* 128
+                                                 (ldb (byte 8 0) w1))))
+                               ;; REG_CTRCARD_BLKCNT (+0x0C): (blkcnt + 1) 512-byte sectors (UNVERIFIED live timing).
+                               (words (* (+ (logand *ctr-blkcnt* #xFFFF) 1) 128)))
+                           (declare (type u32 addr words))
+                           (setq *ctr-xfer-mode* 2 *ctr-xfer-off* addr *ctr-xfer-rem* words
                                  *ctr-cardcnt* (logior base #x08000000))
                            (when (logbitp 30 val)
                              (lle-irq11 #x4E 1)
@@ -437,6 +441,7 @@
               (setq *ctr-cardcnt* val)))
     (#x04 (setq *ctr-cardsecctrl* val))
     (#x08 (setq *ctr-cardsecseed* val))
+    (#x0C (setq *ctr-blkcnt* (logand val #xFFFF)))
     (#x10 (setq *ctr-cmd-lo* val) (setf (aref *ctr-cmd* 0) val))
     (#x14 (setq *ctr-cmd-hi* val) (setf (aref *ctr-cmd* 1) val))
     (#x20 (setf (aref *ctr-cmd* 0) val) (setq *ctr-cmd-lo* val))
@@ -447,13 +452,17 @@
 
 ;;; ---- I2C (#x10161000 bus 0, #x10144000 bus 1, #x10148000 bus 2) ------------------------
 
-(declaim (type (simple-array u8 (3)) *i2c-data* *i2c-cnt*)
+(declaim (type (simple-array u8 (3)) *i2c-data* *i2c-cnt* *i2c-active*)
+         (type (simple-array u16 (3)) *i2c-cntex* *i2c-scl*)
          (type u8 *i2c1-target* *mcu-reg* *mcu-idx*
                *mcu-volume* *mcu-shell-open* *mcu-lcd-power*
                *mcu-power-led* *mcu-wifi-led* *mcu-cam-led* *mcu-3d-led*)
          (type u32 *mcu-irq-status* *mcu-irq-mask*))
 (defparameter *i2c-data*       (make-array 3 :element-type 'u8 :initial-element 0))
 (defparameter *i2c-cnt*        (make-array 3 :element-type 'u8 :initial-element 0))
+(defparameter *i2c-active*     (make-array 3 :element-type 'u8 :initial-element 0))
+(defparameter *i2c-cntex*      (make-array 3 :element-type 'u16 :initial-element 0))
+(defparameter *i2c-scl*        (make-array 3 :element-type 'u16 :initial-element 0))
 (defparameter *i2c1-target*    0)
 (defparameter *mcu-reg*        0)
 (defparameter *mcu-idx*        0)
@@ -567,48 +576,88 @@
       ((= reg #x2C) (setq *mcu-3d-led* val))))
   nil)
 
-(defun i2c-mmio-read (bus-idx off)
-  (declare (type u8 bus-idx) (type u32 off))
+(defun i2c-mmio-read (bus-idx off width)
+  (declare (type u8 bus-idx width) (type u32 off))
   (case off
-    (#x0 (aref *i2c-data* bus-idx))
+    (#x0 (if (= width 2)
+             (logior (aref *i2c-data* bus-idx)
+                     (ash (logandc2 (aref *i2c-cnt* bus-idx) #x80) 8))
+             (aref *i2c-data* bus-idx)))
     (#x1 (logandc2 (aref *i2c-cnt* bus-idx) #x80))
+    (#x2 (let ((v (aref *i2c-cntex* bus-idx)))
+           (declare (type u16 v))
+           (if (= width 1) (logand v #xFF) v)))
+    (#x3 (logand (ash (aref *i2c-cntex* bus-idx) -8) #xFF))
+    (#x4 (let ((v (aref *i2c-scl* bus-idx)))
+           (declare (type u16 v))
+           (if (= width 1) (logand v #xFF) v)))
+    (#x5 (logand (ash (aref *i2c-scl* bus-idx) -8) #xFF))
     (t 0)))
 
-(defun i2c-mmio-write (bus-idx off val)
-  (declare (type u8 bus-idx) (type u32 off val))
+(defun i2c-mmio-write (bus-idx off val width)
+  (declare (type u8 bus-idx width) (type u32 off val))
   (let ((b (logand val #xFF))
         (bus (i2c-obj bus-idx)))
     (declare (type u8 b))
     (case off
       (#x0 (setf (aref *i2c-data* bus-idx) b))
-      (#x1 (setf (aref *i2c-cnt* bus-idx) b)
-           (when (logbitp 7 b)
-             (let ((start-bit (logbitp 1 b))
-                   (stop-bit  (logbitp 0 b))
-                   (dir-read  (logbitp 5 b))
-                   (d         (aref *i2c-data* bus-idx)))
-               (declare (type u8 d))
-               (when start-bit
-                 (setq *mcu-idx* 0)
-                 (when (= bus-idx 1) (setq *i2c1-target* (ash d -1)))
-                 (i2c-start bus (ash d -1) (if (logbitp 0 d) 1 0)))
-               (when (and (not start-bit) dir-read)
-                 (setf (aref *i2c-data* bus-idx)
-                       (if (and (= bus-idx 1) (= *i2c1-target* #x4A))
-                           (let ((v (mcu-rtc-read *mcu-reg*)))
-                             (declare (type u8 v))
-                             (setq *mcu-reg* (logand (+ *mcu-reg* 1) #xFF))
-                             v)
-                           (i2c-get bus))))
-               (when (and (not start-bit) (not dir-read))
-                 (if (and (= bus-idx 1) (= *i2c1-target* #x4A))
-                     (if (= *mcu-idx* 0)
-                         (setq *mcu-reg* d *mcu-idx* 1)
-                         (progn (mcu-rtc-write *mcu-reg* d)
-                                (setq *mcu-reg* (logand (+ *mcu-reg* 1) #xFF))))
-                     (i2c-put bus d)))
-               (when stop-bit
-                 (i2c-stop bus)))))))
+      (#x1 (if (logbitp 7 b)
+               (let ((start-bit (logbitp 1 b))
+                     (stop-bit  (logbitp 0 b))
+                     (dir-read  (logbitp 5 b))
+                     (d         (aref *i2c-data* bus-idx))
+                     (ack       0))
+                 (declare (type u8 d) (type u32 ack))
+                 (when start-bit
+                   (when (= bus-idx 1)
+                     (setq *mcu-idx* 0
+                           *i2c1-target* (ash d -1)))
+                   (setq ack (i2c-start bus (ash d -1) (if (logbitp 0 d) 1 0)))
+                   (setf (aref *i2c-active* bus-idx) (if (/= ack 0) 1 0)))
+                 (when (and (not start-bit) dir-read)
+                   (if (/= (aref *i2c-active* bus-idx) 0)
+                       (progn
+                         (setf (aref *i2c-data* bus-idx)
+                               (if (and (= bus-idx 1) (= *i2c1-target* #x4A))
+                                   (let ((v (mcu-rtc-read *mcu-reg*)))
+                                     (declare (type u8 v))
+                                     (setq *mcu-reg* (logand (+ *mcu-reg* 1) #xFF))
+                                     v)
+                                   (i2c-get bus)))
+                         (setq ack (if (logbitp 4 b) 1 0)))
+                       (progn
+                         (setf (aref *i2c-data* bus-idx) #xFF)
+                         (setq ack 0))))
+                 (when (and (not start-bit) (not dir-read))
+                   (if (and (= bus-idx 1) (= *i2c1-target* #x4A) (/= (aref *i2c-active* bus-idx) 0))
+                       (progn
+                         (if (= *mcu-idx* 0)
+                             (setq *mcu-reg* d *mcu-idx* 1)
+                             (progn (mcu-rtc-write *mcu-reg* d)
+                                    (setq *mcu-reg* (logand (+ *mcu-reg* 1) #xFF))))
+                         (setq ack 1))
+                       (setq ack (i2c-put bus d))))
+                 (when stop-bit
+                   (i2c-stop bus)
+                   (setf (aref *i2c-active* bus-idx) 0)
+                   (when (= bus-idx 1)
+                     (setq *i2c1-target* 0 *mcu-idx* 0)))
+                 ;; Clear BUSY (bit 7) on completion and latch ACK/NACK in bit 4 (UNVERIFIED live timing).
+                 (setf (aref *i2c-cnt* bus-idx)
+                       (logior (logandc2 b #x90) (if (/= ack 0) #x10 0))))
+               (setf (aref *i2c-cnt* bus-idx) b)))
+      (#x2 (if (= width 1)
+               (setf (aref *i2c-cntex* bus-idx)
+                     (logior (logand (aref *i2c-cntex* bus-idx) #xFF00) b))
+               (setf (aref *i2c-cntex* bus-idx) (logand val #xFFFF))))
+      (#x3 (setf (aref *i2c-cntex* bus-idx)
+                 (logior (logand (aref *i2c-cntex* bus-idx) #x00FF) (ash b 8))))
+      (#x4 (if (= width 1)
+               (setf (aref *i2c-scl* bus-idx)
+                     (logior (logand (aref *i2c-scl* bus-idx) #xFF00) b))
+               (setf (aref *i2c-scl* bus-idx) (logand val #xFFFF))))
+      (#x5 (setf (aref *i2c-scl* bus-idx)
+                 (logior (logand (aref *i2c-scl* bus-idx) #x00FF) (ash b 8))))))
   nil)
 
 ;;; ---- NSPI (#x10160000 bus 0, #x10142000 bus 1, #x10143000 bus 2, +0x800 mirrors) --------
@@ -621,7 +670,7 @@
          (type u8 *nvram-sr* *codec-page* *codec-reg* *codec-step* *codec-rw*
                *codec-fb-idx* *codec-touch-down*)
          (type u16 *codec-touch-x* *codec-touch-y* *codec-cpad-x* *codec-cpad-y*)
-         (type (simple-array u8 (256)) *nvram-mem*)
+         (type (simple-array u8 (8192)) *nvram-mem*)
          (type (simple-array u8 (128)) *codec-p00* *codec-p01* *codec-p03* *codec-p67*))
 (defparameter *nspi-cnt*         (make-array 3 :element-type 'u32 :initial-element 0))
 (defparameter *nspi-blklen*      (make-array 3 :element-type 'u32 :initial-element 0))
@@ -636,7 +685,7 @@
 (defparameter *nvram-addr*       0)
 (defparameter *nvram-step*       0)
 (defparameter *nvram-sr*         0)
-(defparameter *nvram-mem*        (make-array 256 :element-type 'u8 :initial-element 0))
+(defparameter *nvram-mem*        (make-array 8192 :element-type 'u8 :initial-element 0))
 (defparameter *codec-page*       0)
 (defparameter *codec-reg*        0)
 (defparameter *codec-step*       0)
@@ -806,14 +855,15 @@
          (nwords (ash (+ nbytes 3) -2)))
     (declare (type u32 bl nbytes nwords))
     (dotimes (i nwords)
-      (let ((a (logand (+ *nvram-addr* (* i 4)) #xFF)))
+      (let ((a (logand (+ *nvram-addr* (* i 4)) #x1FFF)))
         (declare (type u32 a))
         (nspi-fifo-push
          1
          (logior (aref *nvram-mem* a)
-                 (ash (aref *nvram-mem* (logand (+ a 1) #xFF)) 8)
-                 (ash (aref *nvram-mem* (logand (+ a 2) #xFF)) 16)
-                 (ash (aref *nvram-mem* (logand (+ a 3) #xFF)) 24))))))
+                 (ash (aref *nvram-mem* (logand (+ a 1) #x1FFF)) 8)
+                 (ash (aref *nvram-mem* (logand (+ a 2) #x1FFF)) 16)
+                 (ash (aref *nvram-mem* (logand (+ a 3) #x1FFF)) 24)))))
+    (setq *nvram-addr* (logand (+ *nvram-addr* (* nwords 4)) #x1FFF)))
   nil)
 
 (defun nvram-tx-byte (b)
@@ -826,8 +876,10 @@
        ((= b #x06) (setq *nvram-sr* (logior *nvram-sr* 2)))
        ((= b #x04) (setq *nvram-sr* (logandc2 *nvram-sr* 2)))
        ((= b #x05) (nspi-fifo-push 1 *nvram-sr*))
-       ((or (= b #x03) (= b #x02) (= b #x20)) (setq *nvram-addr* 0))))
-    ((or (= *nvram-cmd* #x03) (= *nvram-cmd* #x02) (= *nvram-cmd* #x20))
+       ((or (= b #x03) (= b #x0B) (= b #x02) (= b #x0A) (= b #x20))
+        (setq *nvram-addr* 0))))
+    ((or (= *nvram-cmd* #x03) (= *nvram-cmd* #x0B)
+         (= *nvram-cmd* #x02) (= *nvram-cmd* #x0A) (= *nvram-cmd* #x20))
      (cond
        ((= *nvram-step* 1) (setq *nvram-addr* (ash b 16) *nvram-step* 2))
        ((= *nvram-step* 2) (setq *nvram-addr* (logior *nvram-addr* (ash b 8)) *nvram-step* 3))
@@ -836,11 +888,21 @@
         (cond
           ((= *nvram-cmd* #x03) (nvram-queue-read))
           ((= *nvram-cmd* #x20)
-           (dotimes (i 256) (setf (aref *nvram-mem* i) #xFF))
+           ;; Erase only the addressed 4 KiB sector (UNVERIFIED live WIP timing).
+           (let ((sec (logand *nvram-addr* #x1000)))
+             (declare (type u32 sec))
+             (dotimes (i 4096) (setf (aref *nvram-mem* (+ sec i)) #xFF)))
            (setq *nvram-sr* (logandc2 *nvram-sr* 2)))))
-       ((= *nvram-cmd* #x02)
-        (setf (aref *nvram-mem* (logand *nvram-addr* #xFF)) b)
-        (setq *nvram-addr* (logand (+ *nvram-addr* 1) #xFF))))))
+       ((and (= *nvram-cmd* #x0B) (= *nvram-step* 4))
+        ;; FAST_READ skips 1 dummy byte after the 24-bit address.
+        (setq *nvram-step* 5)
+        (nvram-queue-read))
+       ((or (= *nvram-cmd* #x02) (= *nvram-cmd* #x0A))
+        ;; PP/PW wraps within the 256-byte page boundary (UNVERIFIED live WIP timing).
+        (setf (aref *nvram-mem* (logand *nvram-addr* #x1FFF)) b)
+        (setq *nvram-addr*
+              (logior (logand *nvram-addr* #x1F00)
+                      (logand (+ *nvram-addr* 1) #xFF)))))))
   nil)
 
 (defun nspi-read (bus off)
@@ -1765,7 +1827,7 @@
   (setq *hid-pad* #x0FFF *mic-cnt* 0
         *mic-fifo-r* 0 *mic-fifo-w* 0 *mic-fifo-n* 0 *mic-overrun* 0
         *ntr-auxspicnt* 0 *ntr-romctrl* 0 *ntr-cmd-lo* 0 *ntr-cmd-hi* 0
-        *ctr-cardcnt* 0 *ctr-cardsecctrl* 0 *ctr-cardsecseed* 0
+        *ctr-cardcnt* 0 *ctr-cardsecctrl* 0 *ctr-cardsecseed* 0 *ctr-blkcnt* 0
         *ctr-cmd-lo* 0 *ctr-cmd-hi* 0
         *lle-y2r-cnt* 0 *lle-y2r-dim* 0 *lle-y2r-alpha* 0
         *lle-y2r-y-cnt* 0 *lle-y2r-u-cnt* 0 *lle-y2r-v-cnt* 0
@@ -1789,11 +1851,13 @@
   (lle-irq11 #x62 0)
   (lle-irq11 #x64 0)
   (dotimes (i 3)
-    (setf (aref *i2c-data* i) 0 (aref *i2c-cnt* i) 0
+    (setf (aref *i2c-data* i) 0 (aref *i2c-cnt* i) 0 (aref *i2c-active* i) 0
+          (aref *i2c-cntex* i) 0 (aref *i2c-scl* i) 0
           (aref *nspi-cnt* i) 0 (aref *nspi-blklen* i) 0
           (aref *nspi-int-mask* i) 0 (aref *nspi-int-stat* i) 0
           (aref *nspi-autopoll* i) 0
           (aref *nspi-fifo-r* i) 0 (aref *nspi-fifo-w* i) 0 (aref *nspi-fifo-n* i) 0)
+    (i2c-stop (i2c-obj i))
     (nspi-update-irq i))
   (dotimes (i 48) (setf (aref *nspi-fifo* i) 0))
   (setq *nvram-cmd* 0 *nvram-addr* 0 *nvram-step* 0 *nvram-sr* 0
@@ -1801,7 +1865,7 @@
         *codec-fb-idx* 0 *codec-tx-rem* 0
         *codec-touch-x* 0 *codec-touch-y* 0 *codec-touch-down* 0
         *codec-cpad-x* #x0800 *codec-cpad-y* #x0800)
-  (dotimes (i 256) (setf (aref *nvram-mem* i) 0))
+  (dotimes (i 8192) (setf (aref *nvram-mem* i) 0))
   (codec-soft-reset)
   (dotimes (i 56) (setf (aref *ndma-ch* i) 0))
   (dotimes (i 8)
@@ -1839,7 +1903,8 @@
   (lle-irq11 #x2E 0)
   (lle-irq11 #x2F 0)
   (rtc-reset *rtc*)
-  (i2c-attach *i2c1* #x4A +i2c-generic+)
+  (when (= (i2c-find *i2c1* #x4A) #xFF)
+    (i2c-attach *i2c1* #x4A +i2c-generic+))
   nil)
 
 (defun io-read (arm9-p addr width)
@@ -1863,9 +1928,9 @@
     ((or (and (>= addr #x10143000) (< addr #x10143020))
          (and (>= addr #x10143800) (< addr #x10143820)))
      (nspi-read 2 (logand addr #x1F)))
-    ((and (>= addr #x10161000) (< addr #x10161010)) (i2c-mmio-read 0 (logand addr #xF)))
-    ((and (>= addr #x10144000) (< addr #x10144010)) (i2c-mmio-read 1 (logand addr #xF)))
-    ((and (>= addr #x10148000) (< addr #x10148010)) (i2c-mmio-read 2 (logand addr #xF)))
+    ((and (>= addr #x10161000) (< addr #x10161010)) (i2c-mmio-read 0 (logand addr #xF) width))
+    ((and (>= addr #x10144000) (< addr #x10144010)) (i2c-mmio-read 1 (logand addr #xF) width))
+    ((and (>= addr #x10148000) (< addr #x10148010)) (i2c-mmio-read 2 (logand addr #xF) width))
     ((and (= arm9-p 1) (>= addr #x10006000) (< addr #x10006200))
      (tmio-read 0 (logand addr #x1FF) width))
     ((and (= arm9-p 1) (>= addr #x10007000) (< addr #x10007200))
@@ -1911,9 +1976,9 @@
     ((or (and (>= addr #x10143000) (< addr #x10143020))
          (and (>= addr #x10143800) (< addr #x10143820)))
      (nspi-write 2 (logand addr #x1F) val))
-    ((and (>= addr #x10161000) (< addr #x10161010)) (i2c-mmio-write 0 (logand addr #xF) val))
-    ((and (>= addr #x10144000) (< addr #x10144010)) (i2c-mmio-write 1 (logand addr #xF) val))
-    ((and (>= addr #x10148000) (< addr #x10148010)) (i2c-mmio-write 2 (logand addr #xF) val))
+    ((and (>= addr #x10161000) (< addr #x10161010)) (i2c-mmio-write 0 (logand addr #xF) val width))
+    ((and (>= addr #x10144000) (< addr #x10144010)) (i2c-mmio-write 1 (logand addr #xF) val width))
+    ((and (>= addr #x10148000) (< addr #x10148010)) (i2c-mmio-write 2 (logand addr #xF) val width))
     ((and (= arm9-p 1) (>= addr #x10006000) (< addr #x10006200))
      (tmio-write 0 (logand addr #x1FF) val width))
     ((and (= arm9-p 1) (>= addr #x10007000) (< addr #x10007200))
