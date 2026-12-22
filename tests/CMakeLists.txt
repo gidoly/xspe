@@ -1264,6 +1264,16 @@ xspe_eval_test(core_sched_bits ${XSPE_CORE} ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/core/sched/run.lisp
     ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
     ${xspe_tests}/core/sched_bits.lisp)
+xspe_eval_test(core_sched_wait_buckets ${XSPE_CORE} ${XSPE_LIB}
+    ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/table.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hooks.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/conc.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/wait.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/run.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
+    ${xspe_tests}/core/sched_wait_buckets.lisp)
 xspe_lower_test(sched_conc ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostweak.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}
     ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp

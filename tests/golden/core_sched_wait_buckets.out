@@ -1,0 +1,7 @@
+1-reset: PASS
+2-spread-and-collisions: PASS
+3-fifo-and-priority: PASS
+4-requeue-and-stale: PASS
+5-clear-paths: PASS
+PASS core_sched_wait_buckets
+[exit 0]
