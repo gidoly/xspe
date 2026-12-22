@@ -1,0 +1,7 @@
+prog: cnt 1 srr1 00022032
+fpu: cnt 1 srr1 00000032 f1 400921FB54442D18
+isi: cnt 1 srr0 60000000 srr1 10002032
+tlbie: before AAAA0237 after BBBB0237
+ipc: ack A5A50237 irq A5A50237 done 1 verify 600D0237
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
