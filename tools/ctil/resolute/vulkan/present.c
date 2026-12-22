@@ -159,6 +159,7 @@ struct target {
 	uint32_t width, height, format, depth;
 	VkImageLayout layout;
 	uint32_t extent, layers, levels, flags;  /* textures: depth (3D), layers, levels, host_vkp_texture flags */
+	uint32_t host_transfer;                  /* 1: created with VK_IMAGE_USAGE_HOST_TRANSFER_BIT_EXT */
 };
 
 #define RASTER_PIPES 16 /* the rasterizers' compute pipelines kept (raster.lisp makes 4, gsvk.lisp 9) */
@@ -216,6 +217,11 @@ static struct {
 	uint32_t in_flight, slot, last_submit_slot;
 	uint32_t width, height, frames;
 	uint32_t vram_visible, frame_dump, use_direct, sync_wb;
+	uint32_t host_image_copy, hic_uploads;
+#if defined(VK_EXT_host_image_copy)
+	PFN_vkCopyMemoryToImageEXT copy_mem_to_image;
+	PFN_vkTransitionImageLayoutEXT transition_image_layout;
+#endif
 	uint32_t last_shown_img, read_stale;
 	/* lazy display/surface write-back: deferred until readback/pixel/dump/free or superseded by next flip */
 	struct {
@@ -1503,6 +1509,9 @@ static int make_device(void)
 #if XSPE_VK_HAS_KHR_DYNAMIC_RENDERING_LOCAL_READ
 	VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR lr;
 #endif
+#if defined(VK_EXT_host_image_copy)
+	VkPhysicalDeviceHostImageCopyFeaturesEXT hic_f;
+#endif
 	VkPhysicalDeviceDepthClipControlFeaturesEXT dcc;
 #ifdef PRESENT_WINDOW
 	VkPhysicalDevicePresentIdFeaturesKHR pid_f;
@@ -1642,6 +1651,28 @@ static int make_device(void)
 		lr.pNext = NULL;
 	}
 #endif
+	P.host_image_copy = 0;
+#if defined(VK_EXT_host_image_copy)
+	memset(&hic_f, 0, sizeof hic_f);
+	hic_f.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_IMAGE_COPY_FEATURES_EXT;
+	if (!key_off("VK_EXT_host_image_copy") && has_extension(ext, next_n, "VK_EXT_host_image_copy")) {
+		VkPhysicalDeviceHostImageCopyPropertiesEXT hic_p;
+		VkPhysicalDeviceProperties2 p2;
+		memset(&f2, 0, sizeof f2);
+		f2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+		f2.pNext = &hic_f;
+		vkGetPhysicalDeviceFeatures2(P.pd, &f2);
+		memset(&hic_p, 0, sizeof hic_p);
+		hic_p.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_IMAGE_COPY_PROPERTIES_EXT;
+		memset(&p2, 0, sizeof p2);
+		p2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+		p2.pNext = &hic_p;
+		vkGetPhysicalDeviceProperties2(P.pd, &p2);
+		if (hic_f.hostImageCopy && want_extension(ext, next_n, "VK_EXT_host_image_copy", names, &next))
+			P.host_image_copy = 1;
+		hic_f.pNext = NULL;
+	}
+#endif
 
 	memset(&qi, 0, sizeof qi);
 	qi.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
@@ -1728,6 +1759,13 @@ static int make_device(void)
 		f2.pNext = &lr;
 	}
 #endif
+#if defined(VK_EXT_host_image_copy)
+	if (P.host_image_copy) {
+		hic_f.hostImageCopy = VK_TRUE;
+		hic_f.pNext = f2.pNext;
+		f2.pNext = &hic_f;
+	}
+#endif
 	if (dcc.depthClipControl) {
 		dcc.pNext = f2.pNext;
 		f2.pNext = &dcc;
@@ -1775,6 +1813,16 @@ static int make_device(void)
 		return -1;
 	}
 	CTIL_N(vk_record_device)(P.pd, &di);
+#if defined(VK_EXT_host_image_copy)
+	if (P.host_image_copy) {
+		P.copy_mem_to_image =
+			(PFN_vkCopyMemoryToImageEXT)vkGetDeviceProcAddr(P.dev, "vkCopyMemoryToImageEXT");
+		P.transition_image_layout =
+			(PFN_vkTransitionImageLayoutEXT)vkGetDeviceProcAddr(P.dev, "vkTransitionImageLayoutEXT");
+		if (!P.copy_mem_to_image || !P.transition_image_layout)
+			P.host_image_copy = 0;
+	}
+#endif
 #ifdef PRESENT_WINDOW
 	if (P.present_wait) {
 		P.wait_present = (PFN_vkWaitForPresentKHR)vkGetDeviceProcAddr(P.dev, "vkWaitForPresentKHR");
@@ -2742,6 +2790,12 @@ uint32_t CTIL_N(host_vkp_upload_cached)(void)
 uint32_t CTIL_N(host_vkp_vram_visible)(void)
 {
 	return P.open ? P.vram_visible : 0u;
+}
+
+/* 1 when VK_EXT_host_image_copy is enabled on the active device */
+uint32_t CTIL_N(host_vkp_host_image_copy)(void)
+{
+	return P.open ? P.host_image_copy : 0u;
 }
 
 uint32_t CTIL_N(host_vkp_present_direct)(void)
@@ -4110,6 +4164,22 @@ uint32_t CTIL_N(host_vkp_texture)(uint32_t width, uint32_t height, uint32_t dept
 	   cannot be a storage image) */
 	if (!(flags & 7) && storage_ok(format))
 		ii.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+#if defined(VK_EXT_host_image_copy)
+	if (P.host_image_copy && !is_depth(format) && !(flags & 3u)) {
+		VkFormatProperties3 fp3;
+		VkFormatProperties2 fp2;
+		memset(&fp3, 0, sizeof fp3);
+		fp3.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3;
+		memset(&fp2, 0, sizeof fp2);
+		fp2.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2;
+		fp2.pNext = &fp3;
+		vkGetPhysicalDeviceFormatProperties2(P.pd, (VkFormat)format, &fp2);
+		if (fp3.optimalTilingFeatures & VK_FORMAT_FEATURE_2_HOST_IMAGE_TRANSFER_BIT_EXT) {
+			ii.usage |= VK_IMAGE_USAGE_HOST_TRANSFER_BIT_EXT;
+			t->host_transfer = 1;
+		}
+	}
+#endif
 	ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 	if (vkCreateImage(P.dev, &ii, NULL, &t->image) != VK_SUCCESS) {
 		memset(t, 0, sizeof *t);
@@ -4221,6 +4291,53 @@ void CTIL_N(host_vkp_texture_copy_box)(uint32_t image, uint32_t level, uint32_t 
 	if (level >= t->levels || layer >= t->layers ||
 	    (uint64_t)x + width > mw || (uint64_t)y + height > mh || (uint64_t)z + eff_d > md)
 		return;
+#if defined(VK_EXT_host_image_copy)
+	/* Direct host-to-image copy for newly allocated (UNDEFINED) eligible 2D textures,
+	   skipping the GPU staging buffer copy and command-buffer barrier. */
+	if (t->host_transfer && P.host_image_copy && !t->depth && !aspect && !(t->flags & 3u) &&
+	    eff_d == 1u && t->levels == 1u && t->layers == 1u && t->layout == VK_IMAGE_LAYOUT_UNDEFINED) {
+		const uint8_t *src_ptr = P.up_ptr[up_index(offset)] + (offset % P.up_chunk);
+		VkHostImageLayoutTransitionInfoEXT tr;
+		VkMemoryToImageCopyEXT region;
+		VkCopyMemoryToImageInfoEXT ci;
+		memset(&tr, 0, sizeof tr);
+		tr.sType = VK_STRUCTURE_TYPE_HOST_IMAGE_LAYOUT_TRANSITION_INFO_EXT;
+		tr.image = t->image;
+		tr.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+		tr.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		tr.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+		tr.subresourceRange.baseMipLevel = 0;
+		tr.subresourceRange.levelCount = t->levels;
+		tr.subresourceRange.baseArrayLayer = 0;
+		tr.subresourceRange.layerCount = t->layers;
+		if (P.transition_image_layout(P.dev, 1, &tr) == VK_SUCCESS) {
+			t->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+			memset(&region, 0, sizeof region);
+			region.sType = VK_STRUCTURE_TYPE_MEMORY_TO_IMAGE_COPY_EXT;
+			region.pHostPointer = src_ptr;
+			region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+			region.imageSubresource.mipLevel = level;
+			region.imageSubresource.baseArrayLayer = layer;
+			region.imageSubresource.layerCount = 1;
+			region.imageOffset.x = (int32_t)x;
+			region.imageOffset.y = (int32_t)y;
+			region.imageOffset.z = (int32_t)z;
+			region.imageExtent.width = width;
+			region.imageExtent.height = height;
+			region.imageExtent.depth = eff_d;
+			memset(&ci, 0, sizeof ci);
+			ci.sType = VK_STRUCTURE_TYPE_COPY_MEMORY_TO_IMAGE_INFO_EXT;
+			ci.dstImage = t->image;
+			ci.dstImageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+			ci.regionCount = 1;
+			ci.pRegions = &region;
+			if (P.copy_mem_to_image(P.dev, &ci) == VK_SUCCESS) {
+				P.hic_uploads++;
+				return;
+			}
+		}
+	}
+#endif
 	CTIL_N(host_vkp_image_use)(image, 3);
 	memset(&c, 0, sizeof c);
 	c.bufferOffset = offset % P.up_chunk;

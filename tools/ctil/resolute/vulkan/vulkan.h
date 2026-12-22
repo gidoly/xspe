@@ -96,6 +96,7 @@ uint64_t CTIL_N(host_vkp_upload_buffer)(uint32_t k);
 uint32_t CTIL_N(host_vkp_upload_chunk)(void);
 uint32_t CTIL_N(host_vkp_upload_cached)(void);
 uint32_t CTIL_N(host_vkp_vram_visible)(void);
+uint32_t CTIL_N(host_vkp_host_image_copy)(void);
 uint32_t CTIL_N(host_vkp_present_direct)(void);
 void CTIL_N(host_vkp_set_present_direct)(uint32_t on);
 uint32_t CTIL_N(host_vkp_frame_dump)(void);

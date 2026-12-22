@@ -103,6 +103,7 @@ struct dx12p_target {
 	int has_rtv;
 	int has_dsv;
 	int has_srv;
+	int is_uma_direct;
 	uint32_t flags;
 };
 
@@ -172,6 +173,8 @@ static struct {
 	ID3D12Resource *tex_stage_buf;
 	uint8_t *tex_stage_ptr;
 	uint32_t tex_stage_used;
+	uint32_t uma_uploads;
+	uint32_t uma_readbacks;
 	/* Writeback staging + host mirror */
 	ID3D12Resource *wb_staging;
 	uint64_t wb_staging_cap;
@@ -1031,13 +1034,16 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 		return -1;
 	}
 	CTIL_N(dx12_device) = P.dev;
+	CTIL_N(dx12_query_architecture)(P.dev);
 	if (CTIL_N(dx12_attach_info_queue)(P.dev) != 0) {
 		CTIL_N(host_dx12p_close)();
 		return -1;
 	}
 	pso_lib_open();
-	fprintf(stderr, CTIL_NAME ": D3D12 adapter \"%s\" (debug layer: %s)\n", P.adapter_name,
-		CTIL_N(host_dx12_debug_active)() ? "active" : "off");
+	fprintf(stderr, CTIL_NAME ": D3D12 adapter \"%s\" (debug layer: %s, UMA: %u, CC-UMA: %u)\n", P.adapter_name,
+		CTIL_N(host_dx12_debug_active)() ? "active" : "off",
+		(unsigned)CTIL_N(host_dx12_is_uma)(),
+		(unsigned)CTIL_N(host_dx12_is_cc_uma)());
 
 	memset(&qd, 0, sizeof qd);
 	qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
@@ -1286,6 +1292,7 @@ void CTIL_N(host_dx12p_close)(void)
 		ID3D12Fence_Release(P.fence);
 		P.fence = NULL;
 	}
+	CTIL_N(dx12_reset_architecture)();
 	if (P.cl) {
 		ID3D12GraphicsCommandList_Release(P.cl);
 		P.cl = NULL;
@@ -1644,7 +1651,8 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 	uint32_t idx;
 	int is_3d = (flags & 2u) != 0 || depth > 1u;
 	int is_cube = !is_3d && (flags & 4u) != 0 && (layers == 6u);
-	HRESULT hr;
+	int is_uma_direct = 0;
+	HRESULT hr = E_FAIL;
 
 	if (!P.open || !P.dev)
 		return 0;
@@ -1654,10 +1662,6 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 	if (idx >= DX12P_MAX_IMAGES)
 		return 0;
 
-	memset(&hp, 0, sizeof hp);
-	hp.Type = D3D12_HEAP_TYPE_DEFAULT;
-	hp.CreationNodeMask = 1;
-	hp.VisibleNodeMask = 1;
 	memset(&rd, 0, sizeof rd);
 	rd.Dimension = is_3d ? D3D12_RESOURCE_DIMENSION_TEXTURE3D : D3D12_RESOURCE_DIMENSION_TEXTURE2D;
 	rd.Width = width;
@@ -1673,9 +1677,36 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 	else if (flags & 1u)
 		rd.Flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 
-	hr = ID3D12Device_CreateCommittedResource(P.dev, &hp, D3D12_HEAP_FLAG_NONE, &rd,
-						  D3D12_RESOURCE_STATE_COPY_DEST, NULL, &IID_ID3D12Resource,
-						  (void **)&res);
+	/* On UMA adapters, try a direct CPU-accessible CUSTOM L0 heap so eligible
+	   2D sampled textures can use WriteToSubresource without a staging copy. */
+	if (CTIL_N(host_dx12_is_uma)() && !is_depth && !(flags & 1u) && !is_3d && !is_cube) {
+		memset(&hp, 0, sizeof hp);
+		hp.Type = D3D12_HEAP_TYPE_CUSTOM;
+		hp.CPUPageProperty = CTIL_N(host_dx12_is_cc_uma)()
+			? D3D12_CPU_PAGE_PROPERTY_WRITE_BACK
+			: D3D12_CPU_PAGE_PROPERTY_WRITE_COMBINE;
+		hp.MemoryPoolPreference = D3D12_MEMORY_POOL_L0;
+		hp.CreationNodeMask = 1;
+		hp.VisibleNodeMask = 1;
+		hr = ID3D12Device_CreateCommittedResource(P.dev, &hp, D3D12_HEAP_FLAG_NONE, &rd,
+							  D3D12_RESOURCE_STATE_COPY_DEST, NULL, &IID_ID3D12Resource,
+							  (void **)&res);
+		if (SUCCEEDED(hr) && res) {
+			is_uma_direct = 1;
+		} else {
+			res = NULL;
+		}
+	}
+
+	if (!res) {
+		memset(&hp, 0, sizeof hp);
+		hp.Type = D3D12_HEAP_TYPE_DEFAULT;
+		hp.CreationNodeMask = 1;
+		hp.VisibleNodeMask = 1;
+		hr = ID3D12Device_CreateCommittedResource(P.dev, &hp, D3D12_HEAP_FLAG_NONE, &rd,
+							  D3D12_RESOURCE_STATE_COPY_DEST, NULL, &IID_ID3D12Resource,
+							  (void **)&res);
+	}
 	CTIL_N(dx12_poll_debug_messages)("host_dx12p_texture");
 	if (FAILED(hr) || !res)
 		return 0;
@@ -1691,6 +1722,7 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 	t->fmt = fmt;
 	t->state = D3D12_RESOURCE_STATE_COPY_DEST;
 	t->is_depth = is_depth;
+	t->is_uma_direct = is_uma_direct;
 	t->flags = flags | 8u;
 
 	memset(&srv, 0, sizeof srv);
@@ -1993,6 +2025,27 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 	}
 	if ((uint64_t)offset + (uint64_t)src_row_bytes * row_count * d > P.upload_size)
 		return;
+
+	/* UMA direct zero-copy path: write straight into L0 CPU-accessible texture memory,
+	   skipping the staging buffer copy and GPU CopyTextureRegion. */
+	if (t->is_uma_direct && !t->is_depth && !aspect && d == 1u) {
+		D3D12_BOX dst_box;
+		UINT subres = level + layer * t->levels;
+		dst_box.left = x;
+		dst_box.top = y;
+		dst_box.front = z;
+		dst_box.right = x + width;
+		dst_box.bottom = y + height;
+		dst_box.back = z + d;
+		if (SUCCEEDED(ID3D12Resource_WriteToSubresource(t->res, subres, &dst_box,
+								P.upload_ptr + offset,
+								src_row_bytes,
+								src_row_bytes * row_count))) {
+			P.uma_uploads++;
+			return;
+		}
+	}
+
 	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0)
 		return;
 

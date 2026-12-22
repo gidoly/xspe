@@ -67,7 +67,14 @@
 (defhost host-dx12p-root-signature () u64 #x1003)
 
 (defhost host-dx12p-debug-errors () s32 0)
+(defhost host-dx12-is-uma () u32 0)
+(defhost host-dx12-is-cc-uma () u32 0)
 (defhost host-dx12p-poll () s32 0)
+
+(defun present-cap-uma-direct ()
+  "Non-zero when the active DX12 adapter supports UMA direct texture uploads."
+  (declare (values u32))
+  (host-dx12-is-uma))
 
 (defhost host-dx12p-title ((c u32)) nil
   (declare (ignore c))

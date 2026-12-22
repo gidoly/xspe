@@ -491,6 +491,7 @@
     #:rtcache-dirty-rows-overlap-p #:do-rtcache-uncovered-rows
     #:rtcache-slot-matches-p #:rtcache-count-stale-rows #:do-rtcache-stale-rows #:rtcache-bind-box
     #:+gfx-writeback-limit+ #:+gfx-writeback-chunk+ #:gfx-readback-tile-w #:gfx-readback-tile-h
+    #:gfx-direct-upload-eligible-p
     ;; pure ISA, register, control, and expression utilities shared with instruction selection
     #:alpha-equal #:cond-as-if #:let-inline #:sublis-shared #:mentions-form-p #:plan-node-id #:vmap-param-order
     #:dag-tree-size #:dag-hoist #:dag-plan-fill #:dag-mentions-p #:dag-cover

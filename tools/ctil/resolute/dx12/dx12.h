@@ -597,5 +597,7 @@ uint32_t CTIL_N(host_dx12p_format_features)(uint32_t format);
 void CTIL_N(host_dx12p_say_depth_formats)(void);
 uint32_t CTIL_N(host_dx12p_shade_debug)(void);
 void CTIL_N(host_dx12p_say)(const char *s);
+uint32_t CTIL_N(host_dx12_is_uma)(void);
+uint32_t CTIL_N(host_dx12_is_cc_uma)(void);
 
 #endif

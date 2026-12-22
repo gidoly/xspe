@@ -85,7 +85,13 @@
 (defhost host-vkp-upload-chunk () u32 #x2000000)
 (defhost host-vkp-upload-cached () u32 0)
 (defhost host-vkp-vram-visible () u32 0)
+(defhost host-vkp-host-image-copy () u32 0)
 (defhost host-vkp-present-direct () u32 0)
+
+(defun present-cap-uma-direct ()
+  "Non-zero when the active Vulkan device supports direct host-to-image uploads or unified visible VRAM."
+  (declare (values u32))
+  (if (or (/= (host-vkp-vram-visible) 0) (/= (host-vkp-host-image-copy) 0)) 1 0))
 (defhost host-vkp-set-present-direct ((on u32)) nil nil)
 (defhost host-vkp-frame-dump () u32 0)
 (defhost host-vkp-set-frame-dump ((on u32)) nil nil)

@@ -44,6 +44,45 @@ static ID3D12InfoQueue *g_info_queue = NULL;
 static int g_debug_requested = 0;
 static int g_debug_enabled = 0;
 static int32_t g_debug_errors = 0;
+static uint32_t g_is_uma = 0;
+static uint32_t g_is_cc_uma = 0;
+
+void CTIL_N(dx12_reset_architecture)(void)
+{
+	g_is_uma = 0;
+	g_is_cc_uma = 0;
+}
+
+void CTIL_N(dx12_query_architecture)(ID3D12Device *dev)
+{
+	D3D12_FEATURE_DATA_ARCHITECTURE1 arch1;
+	D3D12_FEATURE_DATA_ARCHITECTURE arch;
+	g_is_uma = 0;
+	g_is_cc_uma = 0;
+	if (!dev)
+		return;
+	memset(&arch1, 0, sizeof arch1);
+	if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, D3D12_FEATURE_ARCHITECTURE1, &arch1, sizeof arch1))) {
+		g_is_uma = arch1.UMA ? 1u : 0u;
+		g_is_cc_uma = (arch1.UMA && arch1.CacheCoherentUMA) ? 1u : 0u;
+		return;
+	}
+	memset(&arch, 0, sizeof arch);
+	if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, D3D12_FEATURE_ARCHITECTURE, &arch, sizeof arch))) {
+		g_is_uma = arch.UMA ? 1u : 0u;
+		g_is_cc_uma = (arch.UMA && arch.CacheCoherentUMA) ? 1u : 0u;
+	}
+}
+
+uint32_t CTIL_N(host_dx12_is_uma)(void)
+{
+	return g_is_uma;
+}
+
+uint32_t CTIL_N(host_dx12_is_cc_uma)(void)
+{
+	return g_is_cc_uma;
+}
 
 static ID3D12DescriptorHeap *g_null_rtv_heap = NULL;
 static ID3D12Device *g_null_rtv_dev = NULL;

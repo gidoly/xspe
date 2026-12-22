@@ -1783,3 +1783,15 @@
         (let ((tw64 (gfx-readback-tile-w w h px-bytes)))
           (declare (type (unsigned-byte 64) tw64))
           (max 1 (min h (floor +gfx-writeback-chunk+ (* tw64 px64))))))))
+
+(defun gfx-direct-upload-eligible-p (has-direct-upload is-depth is-rt is-3d is-cube format-ok)
+  "Non-nil when a texture may use a backend's direct CPU-to-GPU upload path
+   (UMA WriteToSubresource, Vulkan VK_EXT_host_image_copy, Metal shared storage,
+   or unified memory) without an intermediate staging copy."
+  (declare (type u8 has-direct-upload is-depth is-rt is-3d is-cube format-ok))
+  (and (/= has-direct-upload 0)
+       (= is-depth 0)
+       (= is-rt 0)
+       (= is-3d 0)
+       (= is-cube 0)
+       (/= format-ok 0)))
