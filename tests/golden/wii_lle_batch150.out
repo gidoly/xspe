@@ -1,0 +1,7 @@
+arm-boot: sctlr=00002079 ttbr=10008000 start=B1500001 ack=B150AC00 arm-done=CAFEBABE
+arm-io: otp=C0FFE150 see-wr=B150 see-rd=B150 see-ok=1 nand-irq=3 nand-ok=1 nand-rd0=ACAB4976
+ppc-mmu-irq: isi=1 srr0=30040000 stub=B150C0DE dec=2 tb-adv=1 vi=1 tok-cnt=1 tok=1500 fin=1 ipc=1
+ppc-compute: fp=1 ps=000AFFEC 001AFFD4 cas-val=5A5A1234 cas-ok=2 cas-fail=0 verify=1 ppc-done=B150D00E
+bus-health: arm-unmap=0 gc-unmap=0 unk=0
+lle-batch150: done
+[exit 0]
