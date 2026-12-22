@@ -1,0 +1,10 @@
+trap: cnt=2 srr1=00022032
+ill: cnt=1 srr1=00082032
+priv: cnt=1 srr1=00046032
+fpu: cnt=1 srr1=00000032 val=3F800000
+dec: cnt=1 srr1=0000A032
+sc: cnt=1 srr1=00002032 ret=0C005CA1
+trace: cnt=1 srr0=80010104 srr1=00002432 val=00000213
+done=B213D00E unk=0 unmap=0
+batch213: done
+[exit 0]
