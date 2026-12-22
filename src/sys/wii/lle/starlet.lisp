@@ -223,56 +223,9 @@ and executes LE instructions only; this hook selects BE/LE bus data byte order."
 
 (defun starlet-reassert-level-irqs ()
   "Re-assert Hollywood level-sensitive IRQ bits in HW_ARMIRQFLAG while their sources remain active.
-Matches hw-ehci-update-irq / hw-ohci-update-irq / hw-sdhc-update-irq / hw-gpiob-update-irq / IPC level logic.
+Delegates to sys.gc::hw-reassert-arm-level-irqs so Broadway and Starlet W1C paths stay symmetric.
 UNVERIFIED against live Hollywood hardware."
-  (when (or (and (/= (logand sys.gc::*ipc-armctrl* #x01) 0)
-                 (/= (logand sys.gc::*ipc-armctrl* #x10) 0))
-            (and (/= (logand sys.gc::*ipc-armctrl* #x08) 0)
-                 (/= (logand sys.gc::*ipc-armctrl* #x20) 0)))
-    (setq sys.gc::*hw-arm-irq-flag*
-          (logior sys.gc::*hw-arm-irq-flag* sys.gc::+hw-irq-ipc+)))
-  (when (/= (logand (logand sys.gc::*hw-ehci-sts* #x3F) sys.gc::*hw-ehci-intr*) 0)
-    (setq sys.gc::*hw-arm-irq-flag*
-          (logior sys.gc::*hw-arm-irq-flag* sys.gc::+hw-irq-ehci+)))
-  (when (and (logbitp 31 (aref sys.gc::*hw-ohci-intena* 0))
-             (/= (logand (aref sys.gc::*hw-ohci-intsts* 0)
-                         (aref sys.gc::*hw-ohci-intena* 0)
-                         #x7FFFFFFF)
-                 0))
-    (setq sys.gc::*hw-arm-irq-flag*
-          (logior sys.gc::*hw-arm-irq-flag* sys.gc::+hw-irq-ohci0+)))
-  (when (and (logbitp 31 (aref sys.gc::*hw-ohci-intena* 1))
-             (/= (logand (aref sys.gc::*hw-ohci-intsts* 1)
-                         (aref sys.gc::*hw-ohci-intena* 1)
-                         #x7FFFFFFF)
-                 0))
-    (setq sys.gc::*hw-arm-irq-flag*
-          (logior sys.gc::*hw-arm-irq-flag* sys.gc::+hw-irq-ohci1+)))
-  (when (/= (logand (aref sys.gc::*hw-sdhc* 11)
-                    (aref sys.gc::*hw-sdhc* 12)
-                    (aref sys.gc::*hw-sdhc* 13))
-            0)
-    (setq sys.gc::*hw-arm-irq-flag*
-          (logior sys.gc::*hw-arm-irq-flag* sys.gc::+hw-irq-sd0+)))
-  (when (/= (logand (aref sys.gc::*hw-sdhc* 27)
-                    (aref sys.gc::*hw-sdhc* 28)
-                    (aref sys.gc::*hw-sdhc* 29))
-            0)
-    (setq sys.gc::*hw-arm-irq-flag*
-          (logior sys.gc::*hw-arm-irq-flag* sys.gc::+hw-irq-sd1+)))
-  (let ((di-sr (aref sys.gc::*di-regs* 0))
-        (di-cvr (aref sys.gc::*di-regs* 1)))
-    (declare (type u32 di-sr di-cvr))
-    (when (or (and (logbitp 2 di-sr) (logbitp 1 di-sr))
-              (and (logbitp 4 di-sr) (logbitp 3 di-sr))
-              (and (logbitp 6 di-sr) (logbitp 5 di-sr))
-              (and (logbitp 2 di-cvr) (logbitp 1 di-cvr)))
-      (setq sys.gc::*hw-arm-irq-flag*
-            (logior sys.gc::*hw-arm-irq-flag* sys.gc::+hw-irq-di+))))
-  (when (/= (logand (aref sys.gc::*hw-gpio* 4) (aref sys.gc::*hw-gpio* 5)) 0)
-    (setq sys.gc::*hw-arm-irq-flag*
-          (logior sys.gc::*hw-arm-irq-flag* sys.gc::+hw-irq-gpio+)))
-  nil)
+  (sys.gc::hw-reassert-arm-level-irqs))
 
 (defun starlet-mmio-write32 (addr val)
   "Starlet-side Hollywood MMIO write with bidirectional IPC control and ARM IRQ update."
@@ -341,6 +294,9 @@ without re-executing COMMAND (bits 31:16); SDHC0/1 CLOCK_CTRL/TIMEOUT_CTRL/SW_RE
 DI DISR (#x6000) preserves R/W mask bits (#x2A) while masking out W1C/BRK bits (#x55);
 DI DICVR (#x6004) preserves CVRINTMASK (#x02) while masking out RO/W1C bits;
 DI DICR (#x601C) preserves DMA/RW (#x06) while masking out TSTART (bit 0).
+EXI CSR (#x6800/#x6814/#x6828) preserves per-channel R/W mask/config bits (#x27F5/#x07F5/#x03F5)
+while masking out W1C status bits (#x080A) and RO EXT (bit 12);
+EXI CR (#x680C/#x6820/#x6834) preserves DMA/RW/TLEN (#x3E) while masking out TSTART (bit 0).
 UNVERIFIED against live Hollywood subword bus behavior."
   (declare (type u32 aligned mask shifted))
   (let ((off (logand aligned #xFFFFF)))
@@ -393,6 +349,30 @@ UNVERIFIED against live Hollywood subword bus behavior."
          (declare (type u32 cur))
          (starlet-mmio-write32 aligned
                                (logior (logand (logandc2 cur mask) #x06)
+                                       shifted))))
+      ((= off #x6800)
+       (let ((cur (starlet-mmio-read32 aligned)))
+         (declare (type u32 cur))
+         (starlet-mmio-write32 aligned
+                               (logior (logand (logandc2 cur mask) #x27F5)
+                                       shifted))))
+      ((= off #x6814)
+       (let ((cur (starlet-mmio-read32 aligned)))
+         (declare (type u32 cur))
+         (starlet-mmio-write32 aligned
+                               (logior (logand (logandc2 cur mask) #x07F5)
+                                       shifted))))
+      ((= off #x6828)
+       (let ((cur (starlet-mmio-read32 aligned)))
+         (declare (type u32 cur))
+         (starlet-mmio-write32 aligned
+                               (logior (logand (logandc2 cur mask) #x03F5)
+                                       shifted))))
+      ((or (= off #x680C) (= off #x6820) (= off #x6834))
+       (let ((cur (starlet-mmio-read32 aligned)))
+         (declare (type u32 cur))
+         (starlet-mmio-write32 aligned
+                               (logior (logand (logandc2 cur mask) #x3E)
                                        shifted))))
       ((or (= off #x7000C) (= off #x8000C))
        (let ((base (if (= off #x7000C) 0 16)))

@@ -1,0 +1,7 @@
+exi0-csr: pre 0000280F b2 0000280F b0 00002807
+exi1-csr: pre 00000C0F b2 00000C0F
+exi2-csr: pre 0000000F b2 0000000F
+exi0-cr: after 00000036 csr 00000000
+arm-flag-ppc-w1c: f0 00000004/1 f1 00000004/1 f2 00000000/0
+err: unmapped 0 unknown 0
+[exit 0]
