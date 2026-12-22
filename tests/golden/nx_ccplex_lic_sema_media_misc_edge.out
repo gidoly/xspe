@@ -1,0 +1,15 @@
+ok LIC bank 0 FIR/IEP_CLASS CPU vs COP IRQ/FIQ isolation
+ok LIC bank 5 FIR_SET/CLR
+ok EVP COP vector readback
+ok FLOW_CTLR COP halt and wake
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker
+ok RES_SEMA RO, W1S/W1C mirrors, and INBOX/OUTBOX
+ok ARB_SEMA RO guards and GET/PUT W1S/W1C
+ok BPCACHE MAINT_REQ/INT_CLEAR and MSELECT CONFIG_0/ERROR_STATUS_0
+ok Falcon media regs and STARTCPU self-clear across VIC/NVDEC/NVJPG/NVENC
+ok SOCTHERM VALID/STOP/RO/W1C, PINMUX sticky LOCK, PWM, and APB_MISC RO
+ok Falcon media GIC-400 Group 1 SPI 72/76/98/68 masking and delivery order
+ok no unmapped SoC accesses
+nx_ccplex_lic_sema_media_misc_edge: all passed
