@@ -25,12 +25,14 @@ ok cap indirect-dispatch-align: 4
 ok cap q-compute-min: 16384
 ok cap q-compute-default: 262144
 ok cap pool-page-size: 65536
+nvn: memory pool initialize refused: size 0 given, need at least 4096
 ok pool size=0 refused: 0
 ok storage pool cpu gva: 68720525312
 ok vpool init: 1
 ok vpool gva past 39-bit: T
 ok vpool map ok: 1
 ok vpool unmap ok: 1
+nvn: a virtual pool's mapping request at 0000E000 of 00004000 bytes, past its 00010000 (the first; the others are not said)
 ok vpool map oob refused: 0
 ok vpool map u64 wrap refused: 0
 ok vpool finalized magic cleared: 0
