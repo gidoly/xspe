@@ -1,0 +1,8 @@
+ap-sec: r3 A5A51234 pa A5A51234 exc 5 dfsr 0000001D far 20000100 faults 1
+ap-4k-u: uro 13579BDF pa 13579BDF exc 5 dfsr 0000001F far 30000010 faults 2
+ap-4k-s: pro 2468ACE0 exc 5 dfsr 0000001F far 30001020 faults 3
+ap-sub: s0 DEADBEEF s1 5A5AA5A5 exc 5 dfsr 0000001F far 30002400 faults 4
+vec-dabt: pc FFFF0010 mode 17 lr FFFF005C dfsr 0000001D far 21000000 faults 5
+vec-pabt: pc FFFF000C mode 17 lr 40001004 ifsr 00000005 far 40001000 faults 6
+err: unmapped 0 unknown 0
+[exit 0]

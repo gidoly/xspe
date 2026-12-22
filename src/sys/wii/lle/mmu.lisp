@@ -8,8 +8,9 @@
 ;;;;       type 1: Coarse L2 table at (L1 & FFFFFC00h) | (((VA >> 12) & FFh) << 2):
 ;;;;                 type 1: 64 KiB Large page -> (L2 & FFFF0000h) | (VA & 0000FFFFh)
 ;;;;                 type 2/3: 4 KiB Small / Extended Small page -> (L2 & FFFFF000h) | (VA & 00000FFFh)
-;;;;       type 0 or domain 00/10 (no-access): record DFSR/IFSR & FAR and raise Data/Prefetch abort.
-;;;;   - 64-entry direct-mapped 4 KiB software TLB flushed on CP15 c8 / TTBR0 / DACR / SCTLR write.
+;;;;       type 0 or domain 00/10 (no-access) or client AP deny: record DFSR/IFSR & FAR and raise Data/Prefetch abort.
+;;;;   - 64-entry direct-mapped 4 KiB software TLB (caching domain + R/W/priv/user permissions)
+;;;;     flushed on CP15 c8 / TTBR0 / DACR / SCTLR write.
 ;;;;   - Zero overhead when SCTLR.M = 0 (identity VA -> PA).
 
 (in-package :sys.wii.lle)
@@ -18,11 +19,13 @@
 (defconstant +starlet-tlb-mask+ 63)
 
 (declaim (type u64 *starlet-mmu-faults*)
-         (type (simple-array u8 (64)) *starlet-tlb-valid*)
+         (type (simple-array u8 (64)) *starlet-tlb-valid* *starlet-tlb-flags* *starlet-tlb-dom*)
          (type (simple-array u32 (64)) *starlet-tlb-vpage* *starlet-tlb-ppage*))
 
 (defparameter *starlet-mmu-faults* 0)
 (defparameter *starlet-tlb-valid* (make-array 64 :element-type 'u8 :initial-element 0))
+(defparameter *starlet-tlb-flags* (make-array 64 :element-type 'u8 :initial-element 0))
+(defparameter *starlet-tlb-dom*   (make-array 64 :element-type 'u8 :initial-element 0))
 (defparameter *starlet-tlb-vpage* (make-array 64 :element-type 'u32 :initial-element 0))
 (defparameter *starlet-tlb-ppage* (make-array 64 :element-type 'u32 :initial-element 0))
 
@@ -31,6 +34,37 @@
   (dotimes (i +starlet-tlb-size+)
     (setf (aref *starlet-tlb-valid* i) 0))
   nil)
+
+(defun starlet-mmu-perm-mask (ap sctlr)
+  "ARMv5TEJ client-domain AP/S/R permission bitmask:
+bit 0=priv-R, bit 1=priv-W, bit 2=user-R, bit 3=user-W (UNVERIFIED live)."
+  (declare (type u32 ap sctlr))
+  (cond
+    ((= ap 0)
+     (let ((s (logand (ash sctlr -8) 1))
+           (r (logand (ash sctlr -9) 1)))
+       (declare (type u32 s r))
+       (cond
+         ((and (= s 1) (= r 0)) 1)  ; priv RO, user no access
+         ((and (= s 0) (= r 1)) 5)  ; priv RO, user RO
+         (t 0))))                   ; S=0,R=0 no access or S=1,R=1 reserved
+    ((= ap 1) 3)                    ; priv RW, user no access
+    ((= ap 2) 7)                    ; priv RW, user RO
+    (t 15)))                        ; AP=3: priv RW, user RW
+
+(defun starlet-mmu-access-bit (cpu write-p)
+  "Return the permission mask bit for CPU's current privilege mode and WRITE-P."
+  (declare (type arm cpu) (type u8 write-p))
+  (if (= (logand (arm-cpsr cpu) #x1F) #x10)
+      (if (= write-p 1) 8 4)
+      (if (= write-p 1) 2 1)))
+
+(defun starlet-mmu-uniform-ap-p (l2)
+  "1 if all four subpage AP fields (bits [11:4]) of L2 descriptor are equal."
+  (declare (type u32 l2))
+  (let ((ap-all (logand (ash l2 -4) #xFF)))
+    (declare (type u32 ap-all))
+    (if (= (logand ap-all #x3F) (ash ap-all -2)) 1 0)))
 
 (defun starlet-mmu-ptw-read32 (pa sram)
   "Read a 32-bit little-endian page-table descriptor from physical address PA (MEM1, MEM2, or Starlet SRAM)."
@@ -77,23 +111,31 @@
   (setq *starlet-mmu-faults* (+ *starlet-mmu-faults* 1))
   -1)
 
-(defun starlet-mmu-translate (cpu sram va fetch-p)
-  "Translate Starlet virtual address VA using ARM926EJ-S 2-level MMU.
-Returns translated 32-bit PA as s64 (>= 0), or -1 on translation/domain fault."
+(defun starlet-mmu-translate-access (cpu sram va fetch-p write-p)
+  "Translate Starlet virtual address VA using ARM926EJ-S 2-level MMU with client-domain AP/S/R checks.
+Returns translated 32-bit PA as s64 (>= 0), or -1 on translation/domain/permission fault."
   (declare (type arm cpu)
            (type (simple-array u8 (#x18000)) sram)
            (type u32 va)
-           (type u8 fetch-p))
+           (type u8 fetch-p write-p))
   (let ((sctlr (aref (arm-cp15 cpu) +cp15-control+)))
     (declare (type u32 sctlr))
     (if (= (logand sctlr 1) 0)
         va
         (let* ((vpn (ash va -12))
-               (idx (logand vpn +starlet-tlb-mask+)))
-          (declare (type u32 vpn idx))
+               (idx (logand vpn +starlet-tlb-mask+))
+               (acc-bit (starlet-mmu-access-bit cpu write-p)))
+          (declare (type u32 vpn idx acc-bit))
           (if (and (= (aref *starlet-tlb-valid* idx) 1)
                    (= (aref *starlet-tlb-vpage* idx) vpn))
-              (logior (ash (aref *starlet-tlb-ppage* idx) 12) (logand va #xFFF))
+              (let ((flags (aref *starlet-tlb-flags* idx)))
+                (declare (type u8 flags))
+                (if (/= (logand flags acc-bit) 0)
+                    (logior (ash (aref *starlet-tlb-ppage* idx) 12) (logand va #xFFF))
+                    (starlet-mmu-fault cpu va
+                                       (logior (ash (aref *starlet-tlb-dom* idx) 4)
+                                               (if (/= (logand flags 16) 0) #x0F #x0D))
+                                       fetch-p)))
               (let* ((ttbr0 (logand (aref (arm-cp15 cpu) +cp15-ttbr0+) #xFFFFC000))
                      (l1-pa (logior ttbr0 (ash (ash va -20) 2)))
                      (l1 (starlet-mmu-ptw-read32 l1-pa sram))
@@ -107,12 +149,19 @@ Returns translated 32-bit PA as s64 (>= 0), or -1 on translation/domain fault."
                   ((= l1-type 2)
                    (if (or (= dom-acc 0) (= dom-acc 2))
                        (starlet-mmu-fault cpu va (logior (ash domain 4) #x09) fetch-p)
-                       (let ((pa (logior (logand l1 #xFFF00000) (logand va #x000FFFFF))))
-                         (declare (type u32 pa))
+                       (let* ((pmask (if (= dom-acc 3)
+                                         15
+                                         (starlet-mmu-perm-mask (logand (ash l1 -10) 3) sctlr)))
+                              (pa (logior (logand l1 #xFFF00000) (logand va #x000FFFFF))))
+                         (declare (type u32 pmask pa))
                          (setf (aref *starlet-tlb-valid* idx) 1
+                               (aref *starlet-tlb-flags* idx) pmask
+                               (aref *starlet-tlb-dom* idx) domain
                                (aref *starlet-tlb-vpage* idx) vpn
                                (aref *starlet-tlb-ppage* idx) (ash pa -12))
-                         pa)))
+                         (if (/= (logand pmask acc-bit) 0)
+                             pa
+                             (starlet-mmu-fault cpu va (logior (ash domain 4) #x0D) fetch-p)))))
                   ;; Type 1: Coarse L2 page table (256 x 4B entries)
                   ((= l1-type 1)
                    (let* ((l2-pa (logior (logand l1 #xFFFFFC00)
@@ -126,21 +175,46 @@ Returns translated 32-bit PA as s64 (>= 0), or -1 on translation/domain fault."
                        ((or (= dom-acc 0) (= dom-acc 2))
                         (starlet-mmu-fault cpu va (logior (ash domain 4) #x0B) fetch-p))
                        ((= l2-type 1)
-                        ;; 64 KiB Large page
-                        (let ((pa (logior (logand l2 #xFFFF0000) (logand va #x0000FFFF))))
-                          (declare (type u32 pa))
-                          (setf (aref *starlet-tlb-valid* idx) 1
-                                (aref *starlet-tlb-vpage* idx) vpn
-                                (aref *starlet-tlb-ppage* idx) (ash pa -12))
-                          pa))
+                        ;; 64 KiB Large page (4 x 16 KiB subpages)
+                        (let* ((sub (logand (ash va -14) 3))
+                               (ap (logand (ash l2 (- (+ 4 (ash sub 1)))) 3))
+                               (pmask (if (= dom-acc 3) 15 (starlet-mmu-perm-mask ap sctlr)))
+                               (pa (logior (logand l2 #xFFFF0000) (logand va #x0000FFFF))))
+                          (declare (type u32 sub ap pmask pa))
+                          (when (or (= dom-acc 3) (= (starlet-mmu-uniform-ap-p l2) 1))
+                            (setf (aref *starlet-tlb-valid* idx) 1
+                                  (aref *starlet-tlb-flags* idx) (logior pmask 16)
+                                  (aref *starlet-tlb-dom* idx) domain
+                                  (aref *starlet-tlb-vpage* idx) vpn
+                                  (aref *starlet-tlb-ppage* idx) (ash pa -12)))
+                          (if (/= (logand pmask acc-bit) 0)
+                              pa
+                              (starlet-mmu-fault cpu va (logior (ash domain 4) #x0F) fetch-p))))
                        (t
-                        ;; Type 2 (4 KiB Small page) or Type 3 (Extended Small page)
-                        (let ((pa (logior (logand l2 #xFFFFF000) (logand va #x00000FFF))))
-                          (declare (type u32 pa))
-                          (setf (aref *starlet-tlb-valid* idx) 1
-                                (aref *starlet-tlb-vpage* idx) vpn
-                                (aref *starlet-tlb-ppage* idx) (ash pa -12))
-                          pa)))))
+                        ;; Type 2 (4 KiB Small page, 4 x 1 KiB subpages) or Type 3 (Extended Small page)
+                        (let* ((ext-p (= l2-type 3))
+                               (sub (if ext-p 0 (logand (ash va -10) 3)))
+                               (ap (logand (ash l2 (- (+ 4 (ash sub 1)))) 3))
+                               (pmask (if (= dom-acc 3) 15 (starlet-mmu-perm-mask ap sctlr)))
+                               (pa (logior (logand l2 #xFFFFF000) (logand va #x00000FFF))))
+                          (declare (type u32 sub ap pmask pa))
+                          (when (or (= dom-acc 3) ext-p (= (starlet-mmu-uniform-ap-p l2) 1))
+                            (setf (aref *starlet-tlb-valid* idx) 1
+                                  (aref *starlet-tlb-flags* idx) (logior pmask 16)
+                                  (aref *starlet-tlb-dom* idx) domain
+                                  (aref *starlet-tlb-vpage* idx) vpn
+                                  (aref *starlet-tlb-ppage* idx) (ash pa -12)))
+                          (if (/= (logand pmask acc-bit) 0)
+                              pa
+                              (starlet-mmu-fault cpu va (logior (ash domain 4) #x0F) fetch-p)))))))
                   ;; Type 0 (or unsupported Type 3): Section Translation Fault
                   (t
                    (starlet-mmu-fault cpu va #x05 fetch-p)))))))))
+
+(defun starlet-mmu-translate (cpu sram va fetch-p)
+  "Translate Starlet virtual address VA for read/fetch access (wrapper for STARLET-MMU-TRANSLATE-ACCESS)."
+  (declare (type arm cpu)
+           (type (simple-array u8 (#x18000)) sram)
+           (type u32 va)
+           (type u8 fetch-p))
+  (starlet-mmu-translate-access cpu sram va fetch-p 0))

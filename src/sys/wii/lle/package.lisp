@@ -10,7 +10,7 @@
    ;; Starlet CPU & counters
    #:*starlet* #:*starlet-insns* #:*starlet-unmapped* #:*starlet-mmu-faults*
    ;; Starlet MMU / TLB helpers
-   #:starlet-tlb-flush #:starlet-mmu-translate
+   #:starlet-tlb-flush #:starlet-mmu-translate #:starlet-mmu-translate-access
    ;; Starlet SRAM / boot0 / IRQ / step helpers
    #:starlet-reset #:starlet-update-irqs
    #:starlet-load-boot0 #:starlet-boot0-write32
