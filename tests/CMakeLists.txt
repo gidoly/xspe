@@ -681,6 +681,8 @@ xspe_eval_test(core_streamexec ${XSPE_CORE} ${xspe_tests}/core/streamexec.lisp)
 set(xspe_gpusync ${PROJECT_SOURCE_DIR}/src/core/gfx/gpusync.lisp)
 xspe_eval_test(core_gpusync ${XSPE_CORE} ${xspe_gpusync} ${xspe_tests}/core/gpusync.lisp)
 xspe_eval_test(core_gpusync_plan ${XSPE_CORE} ${xspe_gpusync} ${xspe_tests}/core/gpusync_plan.lisp)
+# per-resource-range submission-epoch hazard tracker and uniform snapshot ring allocator
+xspe_eval_test(core_gfx_epoch_usnap ${XSPE_CORE} ${xspe_tests}/core/gfx_epoch_usnap.lisp)
 # declarative raw GPU state-shadow, context-roll elimination, draw-batch grouping & fast-clear metadata
 # state machine across all six backend profiles (:rdna, :adreno, :i915, :d3dkmt-nvidia, :mali, :rsx)
 xspe_eval_test(core_gpustate ${XSPE_CORE} ${xspe_tests}/core/gpustate.lisp)

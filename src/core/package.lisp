@@ -431,6 +431,23 @@
     #:sx-rec-sync-signal #:sx-rec-sync-wait
     #:sx-pass-elide-syncs #:sx-pass-hoist-bubbles #:sx-pass-multiplex #:sx-plan-stream
     #:sx-stream->streamplan-ops #:sx-result->streamplan-plan #:sx-verify-live-plan
+    ;; per-resource-range submission-epoch hazard tracker (core/gfx/epoch.lisp)
+    #:+gfx-epoch-max-ranges+
+    #:gfx-epoch-tracker #:make-gfx-epoch-tracker #:*gfx-epoch*
+    #:gxe-base #:gxe-size #:gxe-write-epoch #:gxe-read-epoch
+    #:gxe-count #:gxe-submit-epoch #:gxe-completed-epoch
+    #:gxe-overflow-write-epoch #:gxe-overflow-read-epoch
+    #:gfx-epoch-reset #:gfx-epoch-count #:gfx-epoch-advance #:gfx-epoch-complete
+    #:gfx-epoch-record-write #:gfx-epoch-record-read
+    #:gfx-epoch-wait-needed-for-cpu-read #:gfx-epoch-wait-needed-for-cpu-write
+    ;; backend-neutral in-pass uniform snapshot ring allocator (core/gfx/usnap.lisp)
+    #:+gfx-usnap-max-frames+ #:+gfx-usnap-default-cap+ #:+gfx-usnap-default-align+
+    #:gfx-usnap-ring #:make-gfx-usnap-ring #:*gfx-usnap*
+    #:gxu-capacity #:gxu-align #:gxu-head #:gxu-tail #:gxu-used
+    #:gxu-cur-epoch #:gxu-cur-slot #:gxu-slot-count #:gxu-slot-head #:gxu-slot-tail
+    #:gxu-slot-epoch #:gxu-slot-start #:gxu-slot-bytes
+    #:gxu-alloc-count #:gxu-wrap-count #:gxu-fail-count
+    #:gfx-usnap-init #:gfx-usnap-begin-frame #:gfx-usnap-retire #:gfx-usnap-alloc
     ;; declarative raw GPU state-shadow, context-roll elimination, batching & fast-clear metadata (gpustate.lisp)
     #:define-gpu-state-profile #:*gpu-state-profiles* #:gpu-state-profile #:gpu-state-profiles
     #:gpu-state-group-index #:gpu-state-group-slot-base #:gpu-state-group-slot-count #:gpu-state-batch-rules
