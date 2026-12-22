@@ -1,0 +1,19 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+ok completion marker
+ok CAR OSC_FREQ_DET win=0 self-clear and RO status 0x0493
+ok CAR OSC_FREQ_DET win=3 status 0x124F and RO write ignored
+ok CAR PLLE_MISC.LOCK (bit 11) tracks PLLE_BASE enable
+ok CAR RST_DEV_L, CLK_ENB_L, and CLK_ENB_X SET/CLR pairs
+ok FLOW RAM_REPAIR REQ sets STS bit 1
+ok FLOW HALT_COP_EVENTS latched and flow-cop-wake clears it
+ok FLOW HALT_CPU1..3_EVENTS latched in flow-cpu-halted-p
+ok FLOW CPU1..3_CSR W1C EVENT_FLAG/INTR_FLAG preserve R/W bits
+ok EVP COP vectors 0..7 match evp-cop-vector
+ok RES_SEMA SHRD_SMP_STA RO, SET W1S, and CLR W1C
+ok ARB_SEMA SMP_GNT_ST RO, REQ_ST RO=0, GET W1S, and PUT W1C
+ok FUSE BYPASS gates direct write to cached fuse word
+ok FUSE_CTRL WRITE ORs into +1DCh and READ returns 0xA555
+ok FUSE_WRITE_ACCESS_SW sticky-1 bit 0 reports bit 16 and blocks writes
+ok unmapped MMIO count
+nx_ccplex_car_flow_fuse_evp: all passed
