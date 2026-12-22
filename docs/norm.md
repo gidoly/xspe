@@ -471,6 +471,7 @@ Two different things, never confused:
 | `(undefined w)` | the architecture leaves this W-bit value undefined ("the result is undefined", an undefined flag) | 0, and `*undefined*` <- 1 | a guest's may be covered by any host value; a host's never covers a defined guest value |
 | `(undefined-behavior)` | nothing is guaranteed, not even a value (SPIR-V's "behavior is undefined") | 0, and `*undefined*` <- 2 | never matched |
 | `(unsourced "why")` | *we* do not know what the instruction does here: no source says it. WHY says what the source gives (`"[KEY]: name and encoding only"`) | none: the run stops with the instruction's name and WHY | a guest instruction is refused with WHY in the cases that reach it; a host's makes no tile there |
+| `(no-core-body "why")` | a source describes the instruction, but it has no body in the core's words yet (distinct from `unsourced` so `isa-sweep --list` does not count described instructions as lacking a source) | none: the run stops with the instruction's name and WHY | not lowered until given a core body |
 | `(model-choice x)` / `(model-choice x "source")` | implementation-defined (or architecturally undefined) and *this model* gives X, as observed or as its manual says; cite the source | X | exactly X (it is a real value: `canon` strips the marker) |
 
 `unsourced` is a whole body, or the part of one that no source covers:

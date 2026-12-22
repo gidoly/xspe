@@ -3,11 +3,11 @@
 
 (in-package :isa.spirv)
 
-;; 1. Structural & Rule 11 invariants across all 877 core + 81 GLSL.std.450 core:definsns
+;; 1. Structural invariants across all 877 core + 81 GLSL.std.450 core:definsns
 (let ((core-insns (isa-insn-list 'spirv))
       (glsl-insns (isa-insn-list 'spirv-glsl450))
-      (core-src 0) (core-uns 0)
-      (glsl-src 0) (glsl-uns 0))
+      (core-src 0) (core-nob 0) (core-uns 0)
+      (glsl-src 0) (glsl-nob 0) (glsl-uns 0))
   (unless (and (find-isa 'spirv) (= (length core-insns) 877))
     (error "core:definsn spirv count mismatch: got ~D, want 877" (length core-insns)))
   (unless (and (find-isa 'spirv-glsl450) (= (length glsl-insns) 81))
@@ -16,19 +16,27 @@
     (let ((b (insn-body i)))
       (unless (and (consp b) (consp (car b)))
         (error "core:definsn spirv ~A has bare nil or empty body: ~S" (insn-name i) b))
-      (if (and (= (length b) 1) (eq (caar b) 'unsourced) (stringp (cadar b)))
-          (incf core-uns)
-          (incf core-src))))
+      (cond
+        ((and (= (length b) 1) (eq (caar b) 'unsourced) (stringp (cadar b)))
+         (incf core-uns))
+        ((and (= (length b) 1) (eq (caar b) 'no-core-body) (stringp (cadar b)))
+         (incf core-nob))
+        (t (incf core-src)))))
   (dolist (i glsl-insns)
     (let ((b (insn-body i)))
       (unless (and (consp b) (consp (car b)))
         (error "core:definsn spirv-glsl450 ~A has bare nil or empty body: ~S" (insn-name i) b))
-      (if (and (= (length b) 1) (eq (caar b) 'unsourced) (stringp (cadar b)))
-          (incf glsl-uns)
-          (incf glsl-src))))
-  (unless (and (> core-src 100) (> core-uns 700) (= glsl-src 53) (= glsl-uns 28))
-    (error "unexpected SPIR-V sourced/unsourced split: core=(~D/~D) glsl=(~D/~D)"
-           core-src core-uns glsl-src glsl-uns)))
+      (cond
+        ((and (= (length b) 1) (eq (caar b) 'unsourced) (stringp (cadar b)))
+         (incf glsl-uns))
+        ((and (= (length b) 1) (eq (caar b) 'no-core-body) (stringp (cadar b)))
+         (incf glsl-nob))
+        (t (incf glsl-src)))))
+  (unless (and (= core-uns 0) (= glsl-uns 0)
+               (> core-src 100) (> core-nob 700)
+               (= glsl-src 53) (= glsl-nob 28))
+    (error "unexpected SPIR-V body split: core=(~D/~D/~D) glsl=(~D/~D/~D)"
+           core-src core-nob core-uns glsl-src glsl-nob glsl-uns)))
 
 ;; 2. Decoder round-trip across all 877 core and 81 GLSL.std.450 opcodes
 (unless (= (spv-decode (spv-encode-header 1 65535)) -1)
@@ -45,10 +53,10 @@
         do (error "spv-glsl450-decode mismatch for ~A (op ~D): got ~D, want ~D"
                   (spvi-name inst) (spvi-opcode inst) (spv-glsl450-decode (spvi-opcode inst)) idx))
 
-;; 3. Oracle value-comparison against spv-eval on concrete inputs
+;; 3. Oracle value-comparison against spv-eval on concrete inputs (8/16/32/64-bit)
 (defvar *spv-oracle-checks* 0)
 
-(defmacro check-spv-gpr (op rtype ops args &key (ext nil))
+(defmacro check-spv-gpr (op rtype ops args &key (ext nil) (width 32))
   (let* ((sym (if ext
                   (intern (format nil "GLSL-~A" (string-upcase (string op))) :isa.spirv)
                   (intern (string-upcase (string op)) :isa.spirv)))
@@ -58,22 +66,24 @@
          (inst-op (spvi-opcode (spv-find-inst op (and ext "GLSL.std.450"))))
          (word (if ext inst-op (spv-encode-header 4 inst-op))))
     `(let ((st (make-spv-state)))
+       (setf (spvst-width st) ,width)
        ,@(loop for a in args for idx from 1
                collect `(setf (aref (spvst-r st) ,idx) ,a))
        (,fn st ,word)
        (let ((got (aref (spvst-r st) 0))
              (want (spv-eval (,op-desig ,rtype ,@(when ops `(:ops ,ops))) ,@args)))
          (unless (= got want)
-           (error "SPIR-V oracle mismatch for ~A: definsn=~X vs spv-eval=~X"
-                  ',op got want))
+           (error "SPIR-V oracle mismatch for ~A (w=~D): definsn=~X vs spv-eval=~X"
+                  ',op ,width got want))
          (incf *spv-oracle-checks*)))))
 
-(defmacro check-spv-pred (op ops args &key (bool-args nil))
+(defmacro check-spv-pred (op ops args &key (bool-args nil) (width 32))
   (let* ((sym (intern (string-upcase (string op)) :isa.spirv))
          (fn (insn-fn-name 'spirv sym))
          (inst-op (spvi-opcode (spv-find-inst op nil)))
          (word (spv-encode-header 4 inst-op)))
     `(let ((st (make-spv-state)))
+       (setf (spvst-width st) ,width)
        ,@(loop for a in args for idx from 1
                collect (if bool-args
                            `(setf (aref (spvst-p st) ,idx) ,a)
@@ -82,32 +92,42 @@
        (let ((got (aref (spvst-p st) 0))
              (want (spv-eval (,op bool :ops ,ops) ,@args)))
          (unless (= got want)
-           (error "SPIR-V pred oracle mismatch for ~A: definsn=~D vs spv-eval=~D"
-                  ',op got want))
+           (error "SPIR-V pred oracle mismatch for ~A (w=~D): definsn=~D vs spv-eval=~D"
+                  ',op ,width got want))
          (incf *spv-oracle-checks*)))))
 
-;; Integer ALU & bitfield ops
-(check-spv-gpr OpIAdd i32 (i32 i32) (#xFFFFFFFF 5))
-(check-spv-gpr OpISub i32 (i32 i32) (10 25))
-(check-spv-gpr OpIMul i32 (i32 i32) (#x12345 7))
+;; Integer ALU & bitfield ops: 32-bit AND 64-bit (plus 8-bit & 16-bit)
+(check-spv-gpr OpIAdd i32 (i32 i32) (#xFFFFFFFF 1) :width 32)
+(check-spv-gpr OpIAdd i64 (i64 i64) (#xFFFFFFFF 1) :width 64)
+(check-spv-gpr OpIAdd i16 (i16 i16) (#xFFFF 1) :width 16)
+(check-spv-gpr OpIAdd i8  (i8  i8)  (#xFF 1) :width 8)
+(check-spv-gpr OpISub i32 (i32 i32) (10 25) :width 32)
+(check-spv-gpr OpISub i64 (i64 i64) (10 25) :width 64)
+(check-spv-gpr OpIMul i32 (i32 i32) (#x12345 7) :width 32)
+(check-spv-gpr OpIMul i64 (i64 i64) (#x100000001 3) :width 64)
 (check-spv-gpr OpBitwiseXor i32 (i32 i32) (#xFF00AA55 #x0F0F0F0F))
+(check-spv-gpr OpBitwiseXor i64 (i64 i64) (#xF0F0F0F0AA55AA55 #x0F0F0F0F0F0F0F0F) :width 64)
 (check-spv-gpr OpShiftLeftLogical i32 (i32 i32) (#x1234 8))
+(check-spv-gpr OpShiftLeftLogical i64 (i64 i64) (#x1234 40) :width 64)
 (check-spv-gpr OpShiftRightArithmetic i32 (i32 i32) (#x80000000 4))
+(check-spv-gpr OpShiftRightArithmetic i64 (i64 i64) (#x8000000000000000 4) :width 64)
 (check-spv-gpr OpBitFieldUExtract i32 (i32 i32 i32) (#x12345678 8 12))
 (check-spv-gpr OpBitFieldSExtract i32 (i32 i32 i32) (#x0000F000 12 4))
 (check-spv-gpr OpIAddCarry (:struct i32 i32) (i32 i32) (#xFFFFFFFF 3))
 (check-spv-gpr OpUMulExtended (:struct i32 i32) (i32 i32) (#xFFFFFFFF #xFFFFFFFF))
-;; Float ALU
-(check-spv-gpr OpFAdd f32 (f32 f32) ((f32-bits 1.5) (f32-bits 2.25)))
+;; Float ALU: f32 AND f64
+(check-spv-gpr OpFAdd f32 (f32 f32) ((f32-bits 1.5) (f32-bits 2.25)) :width 32)
+(check-spv-gpr OpFAdd f64 (f64 f64) ((f64-bits 1.5d0) (f64-bits 2.25d0)) :width 64)
 (check-spv-gpr OpFSub f32 (f32 f32) ((f32-bits 5.5) (f32-bits 2.25)))
 (check-spv-gpr OpFMul f32 (f32 f32) ((f32-bits -2.0) (f32-bits 3.5)))
 (check-spv-gpr OpFDiv f32 (f32 f32) ((f32-bits 7.0) (f32-bits 2.0)))
-;; Conversions, bitcast, copy
+;; Conversions, bitcast, copy (32-bit & 64-bit)
 (check-spv-gpr OpConvertFToS i32 (f32) ((f32-bits -2.75)))
 (check-spv-gpr OpConvertSToF f32 (i32) (#xFFFFFFFB))
 (check-spv-gpr OpBitcast i32 (f32) ((f32-bits 1.5)))
-(check-spv-gpr OpCopyObject i32 (i32) (#xCAFEBABE))
-;; OpSelect (predicate + two gpr operands)
+(check-spv-gpr OpCopyObject i32 (i32) (#xCAFEBABE) :width 32)
+(check-spv-gpr OpCopyObject i64 (i64) (#x0123456789ABCDEF) :width 64)
+;; OpSelect (predicate + two gpr operands, 32-bit & 64-bit)
 (dolist (cond-bit '(1 0))
   (let ((st (make-spv-state))
         (w (spv-encode-header 6 (spvi-opcode (spv-find-inst 'OpSelect nil)))))
@@ -120,15 +140,18 @@
       (unless (= got want)
         (error "SPIR-V OpSelect mismatch (cond=~D): definsn=~X vs spv-eval=~X" cond-bit got want))
       (incf *spv-oracle-checks*))))
-;; Relational & logical
+;; Relational & logical (32-bit & 64-bit)
 (check-spv-pred OpIEqual (i32 i32) (42 42))
 (check-spv-pred OpIEqual (i32 i32) (42 7))
+(check-spv-pred OpIEqual (i64 i64) (#x100000000 #x200000000) :width 64)
 (check-spv-pred OpSLessThan (i32 i32) (#xFFFFFFFB 3))
+(check-spv-pred OpSLessThan (i64 i64) (#xFFFFFFFFFFFFFFFB 3) :width 64)
 (check-spv-pred OpFOrdLessThan (f32 f32) ((f32-bits 1.0) (f32-bits 2.0)))
+(check-spv-pred OpFOrdLessThan (f64 f64) ((f64-bits 1.0d0) (f64-bits 2.0d0)) :width 64)
 (check-spv-pred OpLogicalAnd (bool bool) (1 0) :bool-args t)
 (check-spv-pred OpAny (v4bool) (#b0100))
 (check-spv-pred OpAll (v4bool) (#b1111))
-;; Dot products (128-bit v4f32 and 32-bit v4i8)
+;; Dot products (128-bit v4f32)
 (let* ((st (make-spv-state))
        (w (spv-encode-header 5 (spvi-opcode (spv-find-inst 'OpDot nil))))
        (a0 (logior (ash (f32-bits 1.0) 32) (f32-bits 2.0)))
@@ -158,14 +181,16 @@
     (unless (and (= got #xDEADBEEF) (= got want))
       (error "SPIR-V OpStore/OpLoad mismatch: definsn=~X vs spv-eval=~X" got want))
     (incf *spv-oracle-checks*)))
-;; GLSL.std.450 extended instructions
+;; GLSL.std.450 extended instructions (32-bit & 64-bit)
 (check-spv-gpr Fma f32 (f32 f32 f32) ((f32-bits 2.0) (f32-bits 3.0) (f32-bits 0.5)) :ext t)
+(check-spv-gpr Fma f64 (f64 f64 f64) ((f64-bits 2.0d0) (f64-bits 3.0d0) (f64-bits 0.5d0)) :ext t :width 64)
 (check-spv-gpr FAbs f32 (f32) ((f32-bits -3.25)) :ext t)
 (check-spv-gpr FMin f32 (f32 f32) ((f32-bits 4.0) (f32-bits -1.5)) :ext t)
 (check-spv-gpr FMax f32 (f32 f32) ((f32-bits 4.0) (f32-bits -1.5)) :ext t)
 (check-spv-gpr Floor f32 (f32) ((f32-bits -1.25)) :ext t)
 (check-spv-gpr Trunc f32 (f32) ((f32-bits -2.75)) :ext t)
 (check-spv-gpr SAbs i32 (i32) (#xFFFFFFF6) :ext t)
+(check-spv-gpr SAbs i64 (i64) (#xFFFFFFFFFFFFFFF6) :ext t :width 64)
 (check-spv-gpr SMin i32 (i32 i32) (#xFFFFFFF6 5) :ext t)
 (check-spv-gpr SMax i32 (i32 i32) (#xFFFFFFF6 5) :ext t)
 (check-spv-gpr UClamp i32 (i32 i32 i32) (100 10 50) :ext t)

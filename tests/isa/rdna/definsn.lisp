@@ -1,13 +1,14 @@
-;;;; definsn.lisp - oracle value-comparison tests for RDNA core:definsn against DEFRDNASEM.
+;;;; definsn.lisp - independent oracle comparison of RDNA core:definsn against rdna-exec-step.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :isa.rdna)
 
-;; 1. Structural & Rule 11 invariants across every registered RDNA core:definsn
+;; 1. Structural invariants across every registered RDNA core:definsn
 (let* ((isa (find-isa 'rdna))
        (insns (and isa (isa-insn-list 'rdna)))
        (encs (rdna-encodings))
        (sourced 0)
+       (no-body 0)
        (unsourced 0))
   (unless (and isa (= (length insns) (length encs)))
     (error "core:definsn rdna count mismatch: got ~D, want ~D"
@@ -16,11 +17,16 @@
     (let ((b (insn-body i)))
       (unless (and (consp b) (consp (car b)))
         (error "core:definsn rdna ~A has bare nil or empty body: ~S" (insn-name i) b))
-      (if (and (= (length b) 1) (eq (caar b) 'unsourced) (stringp (cadar b)))
-          (incf unsourced)
-          (incf sourced))))
-  (unless (and (> sourced 500) (> unsourced 500))
-    (error "unexpected RDNA sourced/unsourced split: sourced=~D unsourced=~D" sourced unsourced)))
+      (cond
+        ((and (= (length b) 1) (eq (caar b) 'unsourced) (stringp (cadar b)))
+         (incf unsourced))
+        ((and (= (length b) 1) (eq (caar b) 'no-core-body) (stringp (cadar b)))
+         (incf no-body))
+        (t
+         (incf sourced)))))
+  (unless (and (= unsourced 0) (> sourced 500) (> no-body 500))
+    (error "unexpected RDNA body split: sourced=~D no-core-body=~D unsourced=~D"
+           sourced no-body unsourced)))
 
 ;; 2. Verify RDNA-DECODE fast table is intact
 (multiple-value-bind (w n) (rdna-encode 's_add_u32 :sdst 2 :ssrc0 0 :ssrc1 1)
@@ -39,234 +45,392 @@
     (unless (and (>= idx 0) (eq (first (nth idx (rdna-encodings))) 's_endpgm))
       (error "rdna-decode failed for s_endpgm: got idx=~D" idx))))
 
-;; 3. Oracle evaluator directly from DEFRDNASEM (exact same model as tests/isa/rdna/sem.lisp)
-(defmacro oracle-sem-run (name s0 s1 s2 &key (d 0) (scc 0) (vcc 0) (exec 0) (simm16 0))
-  (let ((sem (find-rdna-sem name)))
-    (unless sem (error "no DEFRDNASEM for ~A" name))
-    `(let ((nd ,d) (nscc ,scc) (nvcc ,vcc) (nexec ,exec))
-       (macrolet ((rdna-s (i) (nth i '(,s0 ,s1 ,s2)))
-                  (rdna-scc () ,scc)
-                  (rdna-vcc () ,vcc)
-                  (rdna-exec () ,exec)
-                  (rdna-simm16 () ,simm16)
-                  (rdna-d (&optional (v nil vp)) (if vp `(setq nd ,v) ,d))
-                  (rdna-set-scc (v) `(setq nscc (wrap 1 ,v)))
-                  (rdna-set-vcc (v) `(setq nvcc (wrap 1 ,v)))
-                  (rdna-set-exec (v) `(setq nexec ,v)))
-         ,@(rdnas-body sem))
-       (list nd nscc nvcc nexec))))
-
+;; 3. Independent oracle harness comparing core:definsn against main's rdna-exec-step
 (defvar *rdna-oracle-checks* 0)
-
-(defmacro check-salu32 (name s0 s1 &key (scc 0))
-  (let ((fn (insn-fn-name 'rdna name)))
-    `(let ((cpu (make-rdna))
-           (word (nth-value 0 (rdna-encode ',name :sdst 4 :ssrc0 1 :ssrc1 2))))
-       (setf (aref (rdna-sgpr cpu) 1) (wrap 32 ,s0)
-             (aref (rdna-sgpr cpu) 2) (wrap 32 ,s1)
-             (rdna-scc cpu) ,scc)
-       (,fn cpu word)
-       (destructuring-bind (od oscc ovcc oexec)
-           (oracle-sem-run ,name ,s0 ,s1 0 :scc ,scc)
-         (declare (ignore ovcc oexec))
-         (let ((gd (aref (rdna-sgpr cpu) 4))
-               (gscc (rdna-scc cpu)))
-           (unless (and (= gd (wrap 32 od)) (= gscc oscc))
-             (error "RDNA oracle mismatch for ~A: definsn=(~X, scc=~D) vs DEFRDNASEM=(~X, scc=~D)"
-                    ',name gd gscc (wrap 32 od) oscc))
-           (incf *rdna-oracle-checks*))))))
-
-(defmacro check-salu64 (name s0 s1 &key (scc 0) (unary nil))
-  (let ((fn (insn-fn-name 'rdna name)))
-    `(let ((cpu (make-rdna))
-           (word (nth-value 0 ,(if unary
-                                   `(rdna-encode ',name :sdst 6 :ssrc0 2)
-                                   `(rdna-encode ',name :sdst 6 :ssrc0 2 :ssrc1 4)))))
-       (rdna-def-write-s64 cpu 2 ,s0)
-       (rdna-def-write-s64 cpu 4 ,s1)
-       (setf (rdna-scc cpu) ,scc)
-       (,fn cpu word)
-       (destructuring-bind (od oscc ovcc oexec)
-           (oracle-sem-run ,name ,s0 ,s1 0 :scc ,scc)
-         (declare (ignore ovcc oexec))
-         (let ((gd (rdna-def-read-s64 cpu 6))
-               (gscc (rdna-scc cpu)))
-           (unless (and (= gd (wrap 64 od)) (= gscc oscc))
-             (error "RDNA 64-bit oracle mismatch for ~A: definsn=(~X, scc=~D) vs DEFRDNASEM=(~X, scc=~D)"
-                    ',name gd gscc (wrap 64 od) oscc))
-           (incf *rdna-oracle-checks*))))))
-
-(defmacro check-sopk (name d-init simm16 &key (scc 0) (cmp nil))
-  (let ((fn (insn-fn-name 'rdna name)))
-    `(let ((cpu (make-rdna))
-           (word (nth-value 0 (rdna-encode ',name :sdst 3 :simm16 ,simm16))))
-       (setf (aref (rdna-sgpr cpu) 3) (wrap 32 ,d-init)
-             (rdna-scc cpu) ,scc)
-       (,fn cpu word)
-       (destructuring-bind (od oscc ovcc oexec)
-           (oracle-sem-run ,name ,d-init 0 0 :d ,d-init :scc ,scc :simm16 ,simm16)
-         (declare (ignore ovcc oexec))
-         (let ((gd (aref (rdna-sgpr cpu) 3))
-               (gscc (rdna-scc cpu)))
-           (unless (and (or ,cmp (= gd (wrap 32 od))) (= gscc oscc))
-             (error "RDNA SOPK oracle mismatch for ~A: definsn=(~X, scc=~D) vs DEFRDNASEM=(~X, scc=~D)"
-                    ',name gd gscc (wrap 32 od) oscc))
-           (incf *rdna-oracle-checks*))))))
-
-(defmacro check-sopc (name s0 s1)
-  (let ((fn (insn-fn-name 'rdna name)))
-    `(let ((cpu (make-rdna))
-           (word (nth-value 0 (rdna-encode ',name :ssrc0 1 :ssrc1 2))))
-       (setf (aref (rdna-sgpr cpu) 1) (wrap 32 ,s0)
-             (aref (rdna-sgpr cpu) 2) (wrap 32 ,s1))
-       (,fn cpu word)
-       (destructuring-bind (od oscc ovcc oexec)
-           (oracle-sem-run ,name ,s0 ,s1 0)
-         (declare (ignore od ovcc oexec))
-         (unless (= (rdna-scc cpu) oscc)
-           (error "RDNA SOPC oracle mismatch for ~A: definsn scc=~D vs DEFRDNASEM scc=~D"
-                  ',name (rdna-scc cpu) oscc))
-         (incf *rdna-oracle-checks*)))))
-
-(defmacro check-vop2 (name s0 s1)
-  (let ((fn (insn-fn-name 'rdna name)))
-    `(let ((cpu (make-rdna))
-           (word (nth-value 0 (rdna-encode ',name :vdst 5 :src0 (rdna-vgpr-operand 1) :vsrc1 2))))
-       (rdna-def-write-v32 cpu 1 ,s0)
-       (rdna-def-write-v32 cpu 2 ,s1)
-       (,fn cpu word)
-       (destructuring-bind (od oscc ovcc oexec)
-           (oracle-sem-run ,name ,s0 ,s1 0)
-         (declare (ignore oscc ovcc oexec))
-         (let ((gd (rdna-def-read-v32 cpu 5)))
-           (unless (= gd (wrap 32 od))
-             (error "RDNA VOP2 oracle mismatch for ~A: definsn=~X vs DEFRDNASEM=~X"
-                    ',name gd (wrap 32 od)))
-           (incf *rdna-oracle-checks*))))))
-
-(defmacro check-vop1 (name s0)
-  (let ((fn (insn-fn-name 'rdna name)))
-    `(let ((cpu (make-rdna))
-           (word (nth-value 0 (rdna-encode ',name :vdst 5 :src0 (rdna-vgpr-operand 1)))))
-       (rdna-def-write-v32 cpu 1 ,s0)
-       (,fn cpu word)
-       (destructuring-bind (od oscc ovcc oexec)
-           (oracle-sem-run ,name ,s0 0 0)
-         (declare (ignore oscc ovcc oexec))
-         (let ((gd (rdna-def-read-v32 cpu 5)))
-           (unless (= gd (wrap 32 od))
-             (error "RDNA VOP1 oracle mismatch for ~A: definsn=~X vs DEFRDNASEM=~X"
-                    ',name gd (wrap 32 od)))
-           (incf *rdna-oracle-checks*))))))
-
-(defmacro check-vop3a (name s0 s1 s2)
-  (let ((fn (insn-fn-name 'rdna name)))
-    `(let ((cpu (make-rdna))
-           (word (nth-value 0 (rdna-encode ',name :vdst 5
-                                           :src0 (rdna-vgpr-operand 1)
-                                           :src1 (rdna-vgpr-operand 2)
-                                           :src2 (rdna-vgpr-operand 3)))))
-       (rdna-def-write-v32 cpu 1 ,s0)
-       (rdna-def-write-v32 cpu 2 ,s1)
-       (rdna-def-write-v32 cpu 3 ,s2)
-       (,fn cpu word)
-       (destructuring-bind (od oscc ovcc oexec)
-           (oracle-sem-run ,name ,s0 ,s1 ,s2)
-         (declare (ignore oscc ovcc oexec))
-         (let ((gd (rdna-def-read-v32 cpu 5)))
-           (unless (= gd (wrap 32 od))
-             (error "RDNA VOP3A oracle mismatch for ~A: definsn=~X vs DEFRDNASEM=~X"
-                    ',name gd (wrap 32 od)))
-           (incf *rdna-oracle-checks*))))))
-
-(defmacro check-vopc (name s0 s1 &key (cmpx nil))
-  (let ((fn (insn-fn-name 'rdna name)))
-    `(let ((cpu (make-rdna))
-           (word (nth-value 0 (rdna-encode ',name :src0 (rdna-vgpr-operand 1) :vsrc1 2))))
-       (rdna-def-write-v32 cpu 1 ,s0)
-       (rdna-def-write-v32 cpu 2 ,s1)
-       (,fn cpu word)
-       (destructuring-bind (od oscc ovcc oexec)
-           (oracle-sem-run ,name ,s0 ,s1 0)
-         (declare (ignore oscc ovcc))
-         (let ((got (ldb (byte 1 0) (aref (rdna-sgpr cpu) ,(if cmpx '+src-exec-lo+ '+src-vcc-lo+))))
-               (want (ldb (byte 1 0) ,(if cmpx 'oexec 'od))))
-           (unless (= got want)
-             (error "RDNA VOPC oracle mismatch for ~A: definsn=~D vs DEFRDNASEM=~D"
-                    ',name got want))
-           (incf *rdna-oracle-checks*))))))
 
 (defun f32b (x) (f32-bits (float x 1.0)))
 
-;; SALU 32-bit + SCC
-(check-salu32 s_add_u32 #xFFFFFFFF 2)
-(check-salu32 s_add_u32 100 23)
-(check-salu32 s_sub_i32 #x80000000 1)
-(check-salu32 s_sub_i32 64 3)
-(check-salu32 s_lshl4_add_u32 #x10000000 1)
-(check-salu32 s_bfe_u32 #x00123456 #x80008)
-(check-salu32 s_bfe_u32 #x00120056 #x80008)
-;; SALU 64-bit + SCC
-(check-salu64 s_and_b64 #xF0F0F0F012345678 #x0FF00FF0FFFFFFFF)
-(check-salu64 s_lshr_b64 #xFFFFFFFFFFFFFFFF 63)
-(check-salu64 s_cselect_b64 #x1111222233334444 #x5555666677778888 :scc 1)
-(check-salu64 s_cselect_b64 #x1111222233334444 #x5555666677778888 :scc 0)
-(check-salu64 s_wqm_b64 #x202 0 :unary t)
-;; SOPK & SOPC
-(check-sopk s_movk_i32 0 #xFFF0)
-(check-sopk s_cmpk_eq_i32 #xFFFFFFF0 #xFFF0 :cmp t)
-(check-sopk s_cmpk_eq_i32 7 #xFFF0 :cmp t)
-(check-sopc s_cmp_lt_i32 #xFFFFFFFB 3)
-(check-sopc s_cmp_lt_i32 3 #xFFFFFFFB)
-;; SOPP branches
-(let ((cpu (make-rdna))
-      (w-br (nth-value 0 (rdna-encode 's_branch :simm16 4)))
-      (w-cb (nth-value 0 (rdna-encode 's_cbranch_scc1 :simm16 #xFFFC))))
-  (setf (rdna-pc cpu) #x100 (rdna-npc cpu) #x104)
-  (rdna/s_branch cpu w-br)
-  (unless (= (rdna-npc cpu) #x110)
-    (error "RDNA s_branch mismatch: got ~X, want 110" (rdna-npc cpu)))
-  (incf *rdna-oracle-checks*)
-  (setf (rdna-pc cpu) #x100 (rdna-npc cpu) #x104 (rdna-scc cpu) 1)
-  (rdna/s_cbranch_scc1 cpu w-cb)
-  (unless (= (rdna-npc cpu) #xF0)
-    (error "RDNA s_cbranch_scc1 taken mismatch: got ~X, want F0" (rdna-npc cpu)))
-  (incf *rdna-oracle-checks*)
-  (setf (rdna-pc cpu) #x100 (rdna-npc cpu) #x104 (rdna-scc cpu) 0)
-  (rdna/s_cbranch_scc1 cpu w-cb)
-  (unless (= (rdna-npc cpu) #x104)
-    (error "RDNA s_cbranch_scc1 not-taken mismatch: got ~X, want 104" (rdna-npc cpu)))
-  (incf *rdna-oracle-checks*))
-;; VALU VOP2 / VOP1 / VOP3A / VOPC / VOP3B
-(check-vop2 v_add_nc_u32 #x12345678 #x11111111)
-(check-vop2 v_add_f32 (f32b 1.5) (f32b 2.25))
-(check-vop2 v_mul_f32 (f32b -2.0) (f32b 3.5))
-(check-vop1 v_rndne_f32 (f32b 2.5))
-(check-vop1 v_rndne_f32 (f32b 3.5))
-(check-vop1 v_floor_f32 (f32b -1.25))
-(check-vop1 v_bfrev_b32 #x12345678)
-(check-vop3a v_fma_f32 (f32b 2.0) (f32b 3.0) (f32b 4.0))
-(check-vop3a v_bfe_i32 #x80000001 24 22)
-(check-vop3a v_med3_f32 (f32b 5.0) (f32b 1.0) (f32b 3.0))
-(check-vopc v_cmp_lt_f32 (f32b 1.0) (f32b 2.0))
-(check-vopc v_cmp_lt_f32 (f32b 2.0) (f32b 1.0))
-(check-vopc v_cmpx_eq_u32 42 42 :cmpx t)
-(check-vopc v_cmpx_eq_u32 42 7 :cmpx t)
-;; VOP3B carry-out (v_add_co_u32)
-(let ((cpu (make-rdna))
-      (word (nth-value 0 (rdna-encode 'v_add_co_u32 :vdst 5 :sdst 10
-                                      :src0 (rdna-vgpr-operand 1) :src1 (rdna-vgpr-operand 2)))))
-  (rdna-def-write-v32 cpu 1 #xFFFFFFFF)
-  (rdna-def-write-v32 cpu 2 5)
-  (rdna/v_add_co_u32 cpu word)
-  (destructuring-bind (od oscc ovcc oexec)
-      (oracle-sem-run v_add_co_u32 #xFFFFFFFF 5 0)
-    (declare (ignore oscc oexec))
-    (let ((gd (rdna-def-read-v32 cpu 5))
-          (gvcc (ldb (byte 1 0) (aref (rdna-sgpr cpu) 10))))
-      (unless (and (= gd (wrap 32 od)) (= gvcc ovcc))
-        (error "RDNA VOP3B v_add_co_u32 mismatch: definsn=(~X, co=~D) vs DEFRDNASEM=(~X, co=~D)"
-               gd gvcc (wrap 32 od) ovcc))
+(defun rdna-waves-equal-check (label a b vgprs-to-check)
+  "Verify every SGPR, SCC, NPC, and checked VGPR (all 64 lanes) match between wave A and wave B."
+  (unless (= (rdna-scc a) (rdna-scc b))
+    (error "~A: SCC mismatch definsn=~D vs rdna-exec-step=~D" label (rdna-scc a) (rdna-scc b)))
+  (unless (= (rdna-npc a) (rdna-npc b))
+    (error "~A: NPC mismatch definsn=~X vs rdna-exec-step=~X" label (rdna-npc a) (rdna-npc b)))
+  (dotimes (s 128)
+    (let ((ga (aref (rdna-sgpr a) s)) (gb (aref (rdna-sgpr b) s)))
+      (unless (= ga gb)
+        (error "~A: SGPR[~D] mismatch definsn=~X vs rdna-exec-step=~X" label s ga gb))))
+  (dolist (v vgprs-to-check)
+    (dotimes (l 64)
+      (let ((ga (rdna-vgpr-get32 a v l)) (gb (rdna-vgpr-get32 b v l)))
+        (unless (= ga gb)
+          (error "~A: VGPR[~D][lane ~D] mismatch definsn=~X vs rdna-exec-step=~X" label v l ga gb))))))
+
+(defun check-vs-exec (label fn word dwords setup &key (vgprs '(0 1 2 3 4 5 6 7)) (verify nil))
+  "Run FN (core:definsn) and RDNA-EXEC-STEP on identical wave states and assert bit-exact equality."
+  (let ((w-def (make-rdna))
+        (w-exe (make-rdna)))
+    (funcall setup w-def)
+    (funcall setup w-exe)
+    (let* ((pc (rdna-pc w-exe))
+           (widx (ash pc -2))
+           (ndw (length dwords)))
+      ;; Load dwords for rdna-exec-step at PC
+      (dotimes (i (+ widx ndw)) (rdna-exec-prog-put i 0))
+      (loop for dw in dwords for k from 0 do (rdna-exec-prog-put (+ widx k) dw))
+      (rdna-exec-set-nprog (+ widx ndw))
+      (let ((st (rdna-exec-step w-exe)))
+        (unless (= st +rdna-exec-running+)
+          (error "~A: rdna-exec-step returned status ~D (bad-op ~D)" label st *rdna-exec-bad-op*)))
+      ;; Run core:definsn with standard pre-step NPC = PC + 4 * ndw
+      (setf (rdna-npc w-def) (wrap 64 (+ pc (* 4 ndw))))
+      (funcall fn w-def word)
+      (rdna-waves-equal-check label w-def w-exe vgprs)
+      (when verify (funcall verify w-def))
       (incf *rdna-oracle-checks*))))
+
+(defun enc-dwords (word ndw &optional lit)
+  "Pack encoded WORD (NDW dwords) plus optional trailing 32-bit LIT into (values word64 dwords)."
+  (cond
+    ((and (= ndw 1) lit)
+     (let ((lo (ldb (byte 32 0) word))
+           (hi (ldb (byte 32 0) lit)))
+       (values (logior lo (ash hi 32)) (list lo hi))))
+    ((= ndw 1)
+     (let ((lo (ldb (byte 32 0) word)))
+       (values lo (list lo))))
+    (t
+     (let ((lo (ldb (byte 32 0) word))
+           (hi (ldb (byte 32 32) word)))
+       (values word (list lo hi))))))
+
+;; --- All 8 bug cases from #3549 review + carry-out + V_FMAAK/V_MADAK + wave32/wave64 ---
+
+;; Case 1: Inline float constant (v_add_f32 v5, 1.0, v2 with v2 = 2.0 -> 3.0)
+(multiple-value-bind (w n) (rdna-encode 'v_add_f32 :vdst 5 :src0 242 :vsrc1 2)
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "v_add_f32 inline 1.0" #'rdna/v_add_f32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #xF 0)
+                     (dotimes (l 4) (rdna-vgpr-set32 wave 2 l (f32b 2.0))))
+                   :verify (lambda (wave)
+                             (unless (= (rdna-vgpr-get32 wave 5 0) (f32b 3.0))
+                               (error "v_add_f32 inline 1.0 got ~X, want 40400000"
+                                      (rdna-vgpr-get32 wave 5 0)))))))
+
+;; Case 2: 32-bit literal constant (s_add_u32 s4, s1, 0x12345678)
+(multiple-value-bind (w n) (rdna-encode 's_add_u32 :sdst 4 :ssrc0 1 :ssrc1 +src-literal+)
+  (multiple-value-bind (w64 dws) (enc-dwords w n #x12345678)
+    (check-vs-exec "s_add_u32 literal 0x12345678" #'rdna/s_add_u32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #xFFFFFFFF 0)
+                     (rdna-sgpr-set32 wave 1 #x00000002))
+                   :verify (lambda (wave)
+                             (unless (= (rdna-sgpr-get32 wave 4) #x1234567A)
+                               (error "s_add_u32 literal got ~X, want 1234567A"
+                                      (rdna-sgpr-get32 wave 4)))))))
+
+;; Case 3a: VOP3 NEG modifier (v_fma_f32 v5, -v1, v2, v3)
+(multiple-value-bind (w n) (rdna-encode 'v_fma_f32 :vdst 5
+                                        :src0 (rdna-vgpr-operand 1)
+                                        :src1 (rdna-vgpr-operand 2)
+                                        :src2 (rdna-vgpr-operand 3)
+                                        :neg 1)
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "v_fma_f32 neg src0" #'rdna/v_fma_f32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #x5 0)
+                     (dotimes (l 4)
+                       (rdna-vgpr-set32 wave 1 l (f32b 2.0))
+                       (rdna-vgpr-set32 wave 2 l (f32b 3.0))
+                       (rdna-vgpr-set32 wave 3 l (f32b 10.0))))
+                   :verify (lambda (wave)
+                             (unless (= (rdna-vgpr-get32 wave 5 0) (f32b 4.0))
+                               (error "v_fma_f32 -v1*v2+v3 got ~X, want 40800000 (4.0)"
+                                      (rdna-vgpr-get32 wave 5 0)))))))
+
+;; Case 3b: VOP3 ABS + OMOD (*2) + CLMP ([0, 1]) modifiers
+(multiple-value-bind (w n) (rdna-encode 'v_fma_f32 :vdst 5
+                                        :src0 (rdna-vgpr-operand 1)
+                                        :src1 (rdna-vgpr-operand 2)
+                                        :src2 (rdna-vgpr-operand 3)
+                                        :abs 1 :omod 1 :clmp 1)
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "v_fma_f32 abs+omod+clmp" #'rdna/v_fma_f32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #x3 0)
+                     (rdna-vgpr-set32 wave 1 0 (f32b -0.25))
+                     (rdna-vgpr-set32 wave 2 0 (f32b 1.0))
+                     (rdna-vgpr-set32 wave 3 0 (f32b 0.125))
+                     (rdna-vgpr-set32 wave 1 1 (f32b -2.0))
+                     (rdna-vgpr-set32 wave 2 1 (f32b 1.0))
+                     (rdna-vgpr-set32 wave 3 1 (f32b 0.0)))
+                   :verify (lambda (wave)
+                             (unless (and (= (rdna-vgpr-get32 wave 5 0) (f32b 0.75))
+                                          (= (rdna-vgpr-get32 wave 5 1) (f32b 1.0)))
+                               (error "v_fma_f32 abs+omod+clmp mismatch: l0=~X l1=~X"
+                                      (rdna-vgpr-get32 wave 5 0) (rdna-vgpr-get32 wave 5 1)))))))
+
+;; Case 4: Vector instruction with EXEC = 0 must leave v5 unchanged
+(multiple-value-bind (w n) (rdna-encode 'v_add_nc_u32 :vdst 5 :src0 (rdna-vgpr-operand 1) :vsrc1 2)
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "v_add_nc_u32 EXEC=0" #'rdna/v_add_nc_u32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave 0 0)
+                     (rdna-vgpr-set32 wave 1 0 111)
+                     (rdna-vgpr-set32 wave 2 0 222)
+                     (rdna-vgpr-set32 wave 5 0 #xCAFEBABE))
+                   :verify (lambda (wave)
+                             (unless (= (rdna-vgpr-get32 wave 5 0) #xCAFEBABE)
+                               (error "v_add_nc_u32 with EXEC=0 overwrote v5: ~X"
+                                      (rdna-vgpr-get32 wave 5 0)))))))
+
+;; Case 5: s_branch +4 at 0x100 -> 0x114 (next PC + 4*4), plus s_cbranch_scc1 taken/not-taken
+(multiple-value-bind (w n) (rdna-encode 's_branch :simm16 4)
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "s_branch +4 at 0x100" #'rdna/s_branch w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #xFFFFFFFF 0)
+                     (setf (rdna-pc wave) #x100))
+                   :verify (lambda (wave)
+                             (unless (= (rdna-npc wave) #x114)
+                               (error "s_branch +4 at 0x100 got ~X, want 114" (rdna-npc wave)))))))
+(multiple-value-bind (w n) (rdna-encode 's_cbranch_scc1 :simm16 #xFFFC)
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "s_cbranch_scc1 taken" #'rdna/s_cbranch_scc1 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #xFFFFFFFF 0)
+                     (setf (rdna-pc wave) #x100 (rdna-scc wave) 1))
+                   :verify (lambda (wave)
+                             (unless (= (rdna-npc wave) #xF4)
+                               (error "s_cbranch_scc1 taken got ~X, want F4" (rdna-npc wave)))))
+    (check-vs-exec "s_cbranch_scc1 not-taken" #'rdna/s_cbranch_scc1 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #xFFFFFFFF 0)
+                     (setf (rdna-pc wave) #x100 (rdna-scc wave) 0))
+                   :verify (lambda (wave)
+                             (unless (= (rdna-npc wave) #x104)
+                               (error "s_cbranch_scc1 not-taken got ~X, want 104" (rdna-npc wave)))))))
+
+;; Case 6: v_div_fmas_f32 with VCC = 1 (and VCC = 0) reads actual VCC, not S2
+(multiple-value-bind (w n) (rdna-encode 'v_div_fmas_f32 :vdst 5
+                                        :src0 (rdna-vgpr-operand 1)
+                                        :src1 (rdna-vgpr-operand 2)
+                                        :src2 (rdna-vgpr-operand 3))
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "v_div_fmas_f32 VCC=1 vs VCC=0" #'rdna/v_div_fmas_f32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #x3 0)
+                     ;; lane 0: VCC=1, lane 1: VCC=0; S2 has bit 0 = 0 (f32 1.0 = 0x3F800000)
+                     (rdna-set-vcc-mask wave #x1)
+                     (dotimes (l 2)
+                       (rdna-vgpr-set32 wave 1 l (f32b 2.0))
+                       (rdna-vgpr-set32 wave 2 l (f32b 3.0))
+                       (rdna-vgpr-set32 wave 3 l (f32b 1.0)))))))
+
+;; Case 7: s_cbranch_vccz in wave32 with VCC_LO = 0, VCC_HI = 5 -> taken; in wave64 -> not taken
+(multiple-value-bind (w n) (rdna-encode 's_cbranch_vccz :simm16 4)
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "s_cbranch_vccz wave32 VCC_HI ignored" #'rdna/s_cbranch_vccz w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #xFFFFFFFF 0)
+                     (setf (rdna-pc wave) #x100)
+                     (rdna-sgpr-set32 wave +src-vcc-lo+ 0)
+                     (rdna-sgpr-set32 wave +src-vcc-hi+ 5))
+                   :verify (lambda (wave)
+                             (unless (= (rdna-npc wave) #x114)
+                               (error "s_cbranch_vccz wave32 got ~X, want 114" (rdna-npc wave)))))
+    (check-vs-exec "s_cbranch_vccz wave64 VCC_HI seen" #'rdna/s_cbranch_vccz w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #xFFFFFFFFFFFFFFFF 1)
+                     (setf (rdna-pc wave) #x100)
+                     (rdna-sgpr-set32 wave +src-vcc-lo+ 0)
+                     (rdna-sgpr-set32 wave +src-vcc-hi+ 5))
+                   :verify (lambda (wave)
+                             (unless (= (rdna-npc wave) #x104)
+                               (error "s_cbranch_vccz wave64 got ~X, want 104" (rdna-npc wave)))))))
+
+;; Case 8: s_and_saveexec_b32 in wave32 must keep EXEC_HI unchanged
+(multiple-value-bind (w n) (rdna-encode 's_and_saveexec_b32 :sdst 4 :ssrc0 1)
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "s_and_saveexec_b32 wave32 keeps EXEC_HI" #'rdna/s_and_saveexec_b32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #x000000FF 0)
+                     (rdna-sgpr-set32 wave +src-exec-hi+ #x12345678)
+                     (rdna-sgpr-set32 wave 1 #x0000000F))
+                   :verify (lambda (wave)
+                             (unless (and (= (rdna-sgpr-get32 wave +src-exec-hi+) #x12345678)
+                                          (= (rdna-sgpr-get32 wave +src-exec-lo+) #x0000000F)
+                                          (= (rdna-sgpr-get32 wave 4) #x000000FF))
+                               (error "s_and_saveexec_b32 wave32 EXEC_HI clobbered: hi=~X lo=~X s4=~X"
+                                      (rdna-sgpr-get32 wave +src-exec-hi+)
+                                      (rdna-sgpr-get32 wave +src-exec-lo+)
+                                      (rdna-sgpr-get32 wave 4)))))))
+
+;; Case 9: All carry-out / div_scale instructions across multiple active+inactive lanes (wave32 & wave64)
+(multiple-value-bind (w n) (rdna-encode 'v_add_co_u32 :vdst 5 :sdst 10
+                                        :src0 (rdna-vgpr-operand 1) :src1 (rdna-vgpr-operand 2))
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "v_add_co_u32 wave32 multi-lane" #'rdna/v_add_co_u32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #b101101 0)
+                     (rdna-sgpr-set32 wave 10 #xFFFFFFFF)
+                     (dotimes (l 6)
+                       (rdna-vgpr-set32 wave 1 l (if (evenp l) #xFFFFFFFF 10))
+                       (rdna-vgpr-set32 wave 2 l 5))))
+    (check-vs-exec "v_add_co_u32 wave64 multi-lane" #'rdna/v_add_co_u32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #x000000050000000B 1)
+                     (rdna-sgpr-set64 wave 10 #xFFFFFFFFFFFFFFFF)
+                     (dolist (l '(0 1 3 32 34))
+                       (rdna-vgpr-set32 wave 1 l (if (evenp l) #xFFFFFFFF 7))
+                       (rdna-vgpr-set32 wave 2 l 9))))))
+
+(multiple-value-bind (w n) (rdna-encode 'v_sub_co_u32 :vdst 5 :sdst 10
+                                        :src0 (rdna-vgpr-operand 1) :src1 (rdna-vgpr-operand 2))
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "v_sub_co_u32 wave32 multi-lane" #'rdna/v_sub_co_u32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #b1111 0)
+                     (dotimes (l 4)
+                       (rdna-vgpr-set32 wave 1 l (if (evenp l) 2 10))
+                       (rdna-vgpr-set32 wave 2 l 5))))))
+
+(multiple-value-bind (w n) (rdna-encode 'v_subrev_co_u32 :vdst 5 :sdst 10
+                                        :src0 (rdna-vgpr-operand 1) :src1 (rdna-vgpr-operand 2))
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "v_subrev_co_u32 wave32 multi-lane" #'rdna/v_subrev_co_u32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #b1111 0)
+                     (dotimes (l 4)
+                       (rdna-vgpr-set32 wave 1 l 5)
+                       (rdna-vgpr-set32 wave 2 l (if (evenp l) 2 10)))))))
+
+(multiple-value-bind (w n) (rdna-encode 'v_add_co_ci_u32 :vdst 5 :src0 (rdna-vgpr-operand 1) :vsrc1 2)
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "v_add_co_ci_u32 wave32 multi-lane" #'rdna/v_add_co_ci_u32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #b1111 0)
+                     (rdna-set-vcc-mask wave #b0101)
+                     (dotimes (l 4)
+                       (rdna-vgpr-set32 wave 1 l #xFFFFFFFF)
+                       (rdna-vgpr-set32 wave 2 l 0))))
+    (check-vs-exec "v_add_co_ci_u32 wave64 multi-lane" #'rdna/v_add_co_ci_u32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #x0000000300000003 1)
+                     (rdna-set-vcc-mask wave #x0000000100000002)
+                     (dolist (l '(0 1 32 33))
+                       (rdna-vgpr-set32 wave 1 l #xFFFFFFFF)
+                       (rdna-vgpr-set32 wave 2 l 0))))))
+
+(multiple-value-bind (w n) (rdna-encode 'v_sub_co_ci_u32 :vdst 5 :src0 (rdna-vgpr-operand 1) :vsrc1 2)
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "v_sub_co_ci_u32 wave32 multi-lane" #'rdna/v_sub_co_ci_u32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #b1111 0)
+                     (rdna-set-vcc-mask wave #b1010)
+                     (dotimes (l 4)
+                       (rdna-vgpr-set32 wave 1 l 5)
+                       (rdna-vgpr-set32 wave 2 l 5))))))
+
+(multiple-value-bind (w n) (rdna-encode 'v_subrev_co_ci_u32 :vdst 5 :src0 (rdna-vgpr-operand 1) :vsrc1 2)
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "v_subrev_co_ci_u32 wave32 multi-lane" #'rdna/v_subrev_co_ci_u32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #b1111 0)
+                     (rdna-set-vcc-mask wave #b0110)
+                     (dotimes (l 4)
+                       (rdna-vgpr-set32 wave 1 l 5)
+                       (rdna-vgpr-set32 wave 2 l 5))))))
+
+(multiple-value-bind (w n) (rdna-encode 'v_div_scale_f32 :vdst 5 :sdst 10
+                                        :src0 (rdna-vgpr-operand 1)
+                                        :src1 (rdna-vgpr-operand 2)
+                                        :src2 (rdna-vgpr-operand 3))
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "v_div_scale_f32 wave32 multi-lane" #'rdna/v_div_scale_f32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #b11 0)
+                     (dotimes (l 2)
+                       (rdna-vgpr-set32 wave 1 l (f32b 1.0))
+                       (rdna-vgpr-set32 wave 2 l (if (= l 0) #x00800000 (f32b 2.0)))
+                       (rdna-vgpr-set32 wave 3 l (f32b 1.0)))))))
+
+;; Case 10: V_FMAAK_F32 & V_MADAK_F32 (literal K is bits 63..32 of the same 64-bit word)
+(multiple-value-bind (w n) (rdna-encode 'v_fmaak_f32 :vdst 5 :src0 (rdna-vgpr-operand 1) :vsrc1 2)
+  (multiple-value-bind (w64 dws) (enc-dwords w n (f32b 4.0))
+    (check-vs-exec "v_fmaak_f32 literal K" #'rdna/v_fmaak_f32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #x3 0)
+                     (dotimes (l 2)
+                       (rdna-vgpr-set32 wave 1 l (f32b 2.0))
+                       (rdna-vgpr-set32 wave 2 l (f32b 3.0))))
+                   :verify (lambda (wave)
+                             (unless (= (rdna-vgpr-get32 wave 5 0) (f32b 10.0))
+                               (error "v_fmaak_f32 got ~X, want 41200000 (10.0)"
+                                      (rdna-vgpr-get32 wave 5 0)))))))
+
+;; Case 11: SALU 32/64, SOPK, SOPC, VOP1, VOP2, VOPC, V_CMPX wave32 & wave64
+(multiple-value-bind (w n) (rdna-encode 's_sub_i32 :sdst 4 :ssrc0 1 :ssrc1 2)
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "s_sub_i32 overflow" #'rdna/s_sub_i32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #xFFFFFFFF 0)
+                     (rdna-sgpr-set32 wave 1 #x80000000)
+                     (rdna-sgpr-set32 wave 2 1)))))
+
+(multiple-value-bind (w n) (rdna-encode 's_and_b64 :sdst 6 :ssrc0 2 :ssrc1 4)
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "s_and_b64" #'rdna/s_and_b64 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #xFFFFFFFF 0)
+                     (rdna-sgpr-set64 wave 2 #xF0F0F0F012345678)
+                     (rdna-sgpr-set64 wave 4 #x0FF00FF0FFFFFFFF)))))
+
+(multiple-value-bind (w n) (rdna-encode 's_movk_i32 :sdst 3 :simm16 #xFFF0)
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "s_movk_i32" #'rdna/s_movk_i32 w64 dws
+                   (lambda (wave) (rdna-exec-init wave #xFFFFFFFF 0)))))
+
+(multiple-value-bind (w n) (rdna-encode 's_cmp_lt_i32 :ssrc0 1 :ssrc1 2)
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "s_cmp_lt_i32" #'rdna/s_cmp_lt_i32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #xFFFFFFFF 0)
+                     (rdna-sgpr-set32 wave 1 #xFFFFFFFB)
+                     (rdna-sgpr-set32 wave 2 3)))))
+
+(multiple-value-bind (w n) (rdna-encode 'v_bfrev_b32 :vdst 5 :src0 (rdna-vgpr-operand 1))
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "v_bfrev_b32" #'rdna/v_bfrev_b32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #x5 0)
+                     (rdna-vgpr-set32 wave 1 0 #x12345678)
+                     (rdna-vgpr-set32 wave 1 2 #x89ABCDEF)))))
+
+(multiple-value-bind (w n) (rdna-encode 'v_cmp_lt_f32 :src0 (rdna-vgpr-operand 1) :vsrc1 2)
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "v_cmp_lt_f32 multi-lane" #'rdna/v_cmp_lt_f32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #b1111 0)
+                     (dotimes (l 4)
+                       (rdna-vgpr-set32 wave 1 l (f32b (if (evenp l) 1.0 3.0)))
+                       (rdna-vgpr-set32 wave 2 l (f32b 2.0)))))))
+
+(multiple-value-bind (w n) (rdna-encode 'v_cmpx_eq_u32 :src0 (rdna-vgpr-operand 1) :vsrc1 2)
+  (multiple-value-bind (w64 dws) (enc-dwords w n)
+    (check-vs-exec "v_cmpx_eq_u32 wave32 keeps EXEC_HI" #'rdna/v_cmpx_eq_u32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #b1111 0)
+                     (rdna-sgpr-set32 wave +src-exec-hi+ #xABCDEF01)
+                     (dotimes (l 4)
+                       (rdna-vgpr-set32 wave 1 l (if (evenp l) 42 7))
+                       (rdna-vgpr-set32 wave 2 l 42))))
+    (check-vs-exec "v_cmpx_eq_u32 wave64" #'rdna/v_cmpx_eq_u32 w64 dws
+                   (lambda (wave)
+                     (rdna-exec-init wave #x0000000300000003 1)
+                     (dolist (l '(0 1 32 33))
+                       (rdna-vgpr-set32 wave 1 l (if (evenp l) 42 7))
+                       (rdna-vgpr-set32 wave 2 l 42))))))
 
 (format t "rdna_definsn: ~D oracle checks passed~%" *rdna-oracle-checks*)

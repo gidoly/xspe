@@ -13,6 +13,10 @@
 ;;;;                          says it (WHY: what the source gives, "[KEY]: name and
 ;;;;                          encoding only"). A whole body, or the part of one that
 ;;;;                          no source covers: (if (= m 1) (unsourced "...") BODY)
+;;;;   (no-core-body "why")   a source describes the instruction, but it has no body
+;;;;                          in the core's words yet (distinct from UNSOURCED so
+;;;;                          isa-sweep does not count described instructions as
+;;;;                          lacking a source)
 ;;;;
 ;;;; isel: a guest's (undefined w) may be covered by any host value, a host's
 ;;;; never covers a defined guest value, (undefined-behavior) never matches,
@@ -57,6 +61,16 @@
   (unless (and (stringp why) (string/= why "")) (error "(unsourced ~S): a string that says what the source gives" why))
   `(progn (host-console-error 1)
           (host-write-string ,(format nil "~@[~(~A~) ~]~@[~(~A~): ~]unsourced: ~A" (second (macroexpand-1 '(%isa) env))
+                                      (second (macroexpand-1 '(%insn) env)) why))
+          (host-newline)
+          (aref *unsourced-end* *unsourced-at*)))
+
+(defmacro no-core-body (why &environment env)
+  "the instruction is described in a source, but has no body in the core's words yet: run, it names the
+   instruction and WHY (a constant string) and stops; it never gives a value"
+  (unless (and (stringp why) (string/= why "")) (error "(no-core-body ~S): a string that says what is missing" why))
+  `(progn (host-console-error 1)
+          (host-write-string ,(format nil "~@[~(~A~) ~]~@[~(~A~): ~]no-core-body: ~A" (second (macroexpand-1 '(%isa) env))
                                       (second (macroexpand-1 '(%insn) env)) why))
           (host-newline)
           (aref *unsourced-end* *unsourced-at*)))

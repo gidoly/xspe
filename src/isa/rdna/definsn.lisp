@@ -1,196 +1,28 @@
 ;;;; definsn.lisp - declarative core:definsn registration for RDNA/GFX9-GFX12 derived strictly from DEFRDNASEM.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Loaded after sem.lisp and gen/sem-*.lisp so *RDNA-SEMS* is already populated.
+;;;; Loaded after rdnaexec.lisp so *RDNA-SEMS* and the executor's operand readers,
+;;;; modifiers, EXEC/VCC/wave-size helpers, width predicates, and GFX11/GFX12
+;;;; opcode renames are shared directly with zero duplication.
 ;;;; Leaves RDNA-DECODE (decode.lisp) untouched.
 ;;;;
 ;;;; Every instruction in (rdna-encodings) is registered via core:definsn on the
-;;;; 64-bit normalized encoding word (low 32 bits for 32-bit formats, full 64
-;;;; bits for 64-bit formats):
-;;;;   - Instructions with an executable core DEFRDNASEM body (single-lane ALU
-;;;;     semantics passing RDNA-ALU-SEM-P without trailing literal K, or SOPP
-;;;;     branch semantics over PC/SCC/VCC/EXEC) have their DEFRDNASEM body
-;;;;     rewritten directly into core vocabulary over RDNA wave state (lane 0
-;;;;     for VALU, no dotimes, no guessed bodies).
-;;;;   - All other instructions (memory/DS/MIMG/SMEM/system/wait/trailing-K or
-;;;;     opcodes without a DEFRDNASEM entry) use (unsourced "[RDNA-ISA]: ...").
+;;;; 64-bit normalized encoding word (low 32 bits + upper 32-bit trailing literal
+;;;; `lit:32` for 32-bit formats; full 64 bits for 64-bit formats):
+;;;;   - Instructions with an executable core DEFRDNASEM body (SALU, VALU VOP1/
+;;;;     VOP2/VOPC/VOP3A/VOP3B including V_MADAK/V_FMAAK/V_MADMK/V_FMAMK whose
+;;;;     literal K is bits 63..32 of the same 64-bit word, and pure SOPP branches)
+;;;;     are lowered directly into core vocabulary over full-wave RDNA state
+;;;;     (respecting EXEC, VCC, wave32/wave64, inline float constants, 32-bit
+;;;;     literals, and VOP3 abs/neg/omod/clmp modifiers). Uncovered encodings
+;;;;     (DPP/SDWA, VOP3 3rd-dword literals, OPSEL, non-float VOP3 modifiers) are
+;;;;     refused by name via (no-core-body ...).
+;;;;   - Described non-ALU / VOP3P / VOPD instructions use (no-core-body ...).
+;;;;   - Only opcodes lacking any DEFRDNASEM description use (unsourced ...).
 
 (in-package :isa.rdna)
 
-;;; ---- run-time wave register helpers (static subset, lane 0 for VALU) ---------------------------
-
-(defun rdna-def-read-s32 (cpu code)
-  "Read 32-bit RDNA operand CODE (0..127 SGPR, 128..208 inline int, 251..253 flags, 256..511 lane-0 VGPR)."
-  (declare (type rdna cpu) (type u32 code))
-  (cond ((>= code +src-vgpr0+)
-         (aref (rdna-vgpr cpu) (rdna-vgpr-index (logand (- code +src-vgpr0+) #xFF) 0)))
-        ((< code 128)
-         (if (= code +src-null+) 0 (aref (rdna-sgpr cpu) code)))
-        ((<= code 192) (- code 128))
-        ((<= code 208) (wrap 32 (- 192 code)))
-        ((= code +src-scc+) (rdna-scc cpu))
-        ((= code +src-vccz+) (b2i (= (aref (rdna-sgpr cpu) +src-vcc-lo+) 0)))
-        ((= code +src-execz+) (b2i (= (aref (rdna-sgpr cpu) +src-exec-lo+) 0)))
-        (t 0)))
-
-(defun rdna-def-read-s64 (cpu code)
-  "Read 64-bit RDNA operand pair starting at CODE (lane 0 for VGPRs)."
-  (declare (type rdna cpu) (type u32 code))
-  (cond ((>= code +src-vgpr0+)
-         (let ((v (logand (- code +src-vgpr0+) #xFF)))
-           (logior (aref (rdna-vgpr cpu) (rdna-vgpr-index v 0))
-                   (ash (aref (rdna-vgpr cpu) (rdna-vgpr-index (logand (+ v 1) #xFF) 0)) 32))))
-        ((< code 127)
-         (if (= code +src-null+)
-             0
-             (logior (aref (rdna-sgpr cpu) code)
-                     (ash (if (= (+ code 1) +src-null+) 0 (aref (rdna-sgpr cpu) (+ code 1))) 32))))
-        ((= code 127) (aref (rdna-sgpr cpu) 127))
-        ((<= code 192) (- code 128))
-        ((<= code 208) (wrap 64 (- 192 code)))
-        ((= code +src-scc+) (rdna-scc cpu))
-        ((= code +src-vccz+) (b2i (= (aref (rdna-sgpr cpu) +src-vcc-lo+) 0)))
-        ((= code +src-execz+) (b2i (= (aref (rdna-sgpr cpu) +src-exec-lo+) 0)))
-        (t 0)))
-
-(defun rdna-def-write-s32 (cpu n val)
-  "Write 32-bit VAL to SGPR N (ignoring NULL)."
-  (declare (type rdna cpu) (type u32 n) (type u64 val))
-  (when (and (< n 128) (/= n +src-null+))
-    (setf (aref (rdna-sgpr cpu) n) (wrap 32 val)))
-  nil)
-
-(defun rdna-def-write-s64 (cpu n val)
-  "Write 64-bit VAL to SGPR pair (N, N+1) (ignoring NULL)."
-  (declare (type rdna cpu) (type u32 n) (type u64 val))
-  (when (and (< n 128) (/= n +src-null+))
-    (setf (aref (rdna-sgpr cpu) n) (wrap 32 val)))
-  (when (and (< (+ n 1) 128) (/= (+ n 1) +src-null+))
-    (setf (aref (rdna-sgpr cpu) (+ n 1)) (ldb (byte 32 32) val)))
-  nil)
-
-(defun rdna-def-read-v32 (cpu n)
-  "Read lane 0 of 32-bit VGPR N."
-  (declare (type rdna cpu) (type u32 n))
-  (aref (rdna-vgpr cpu) (rdna-vgpr-index (logand n #xFF) 0)))
-
-(defun rdna-def-read-v64 (cpu n)
-  "Read lane 0 of 64-bit VGPR pair (N, N+1)."
-  (declare (type rdna cpu) (type u32 n))
-  (let ((v (logand n #xFF)))
-    (logior (aref (rdna-vgpr cpu) (rdna-vgpr-index v 0))
-            (ash (aref (rdna-vgpr cpu) (rdna-vgpr-index (logand (+ v 1) #xFF) 0)) 32))))
-
-(defun rdna-def-write-v32 (cpu n val)
-  "Write 32-bit VAL to lane 0 of VGPR N."
-  (declare (type rdna cpu) (type u32 n) (type u64 val))
-  (setf (aref (rdna-vgpr cpu) (rdna-vgpr-index (logand n #xFF) 0)) (wrap 32 val))
-  nil)
-
-(defun rdna-def-write-v64 (cpu n val)
-  "Write 64-bit VAL to lane 0 of VGPR pair (N, N+1)."
-  (declare (type rdna cpu) (type u32 n) (type u64 val))
-  (let ((v (logand n #xFF)))
-    (setf (aref (rdna-vgpr cpu) (rdna-vgpr-index v 0)) (wrap 32 val)
-          (aref (rdna-vgpr cpu) (rdna-vgpr-index (logand (+ v 1) #xFF) 0)) (ldb (byte 32 32) val)))
-  nil)
-
-(defun rdna-def-set-bit0-s (cpu n bit)
-  "Set bit 0 (lane 0) of SGPR N to (wrap 1 BIT), ignoring NULL."
-  (declare (type rdna cpu) (type u32 n) (type u64 bit))
-  (when (and (< n 128) (/= n +src-null+))
-    (setf (aref (rdna-sgpr cpu) n)
-          (logior (logand (aref (rdna-sgpr cpu) n) #xFFFFFFFE)
-                  (logand bit 1))))
-  nil)
-
-;;; ---- compile-time DEFRDNASEM -> core:definsn lowering ------------------------------------------
-
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun rdna-def-str-prefix-p (s pre)
-    (let ((ls (length s)) (lp (length pre)))
-      (and (>= ls lp) (string= s pre :end1 lp))))
-
-  (defun rdna-def-str-suffix-p (s suf)
-    (let ((ls (length s)) (lu (length suf)))
-      (and (>= ls lu) (string= s suf :start1 (- ls lu)))))
-
-  (defun rdna-def-float-width (name)
-    (let ((s (string-downcase (symbol-name name))))
-      (cond ((or (rdna-def-str-suffix-p s "_f64") (search "_f64_" s)) 64)
-            ((or (rdna-def-str-suffix-p s "_f16") (search "_f16_" s)) 16)
-            ((or (rdna-def-str-suffix-p s "_f32") (search "_f32_" s)) 32)
-            (t 0))))
-
-  (defun rdna-def-cmp-p (name)
-    (let ((s (string-downcase (symbol-name name))))
-      (or (rdna-def-str-prefix-p s "v_cmp_") (rdna-def-str-prefix-p s "v_cmpx_"))))
-
-  (defun rdna-def-cmpx-p (name)
-    (rdna-def-str-prefix-p (string-downcase (symbol-name name)) "v_cmpx_"))
-
-  (defun rdna-def-salu-dst64-p (name width)
-    (let ((s (string-downcase (symbol-name name))))
-      (and (= width 64)
-           (not (rdna-def-str-prefix-p s "s_cmp_"))
-           (not (rdna-def-str-prefix-p s "s_bitcmp"))
-           (not (search "_i32_" s))
-           (not (search "_u32_" s)))))
-
-  (defun rdna-def-salu-src64-p (name width idx)
-    (let ((s (string-downcase (symbol-name name))))
-      (cond ((/= width 64) nil)
-            ((= idx 0) (not (rdna-def-str-suffix-p s "_b32")))
-            ((= idx 1)
-             (not (or (rdna-def-str-prefix-p s "s_lshl_")
-                      (rdna-def-str-prefix-p s "s_lshr_")
-                      (rdna-def-str-prefix-p s "s_ashr_")
-                      (rdna-def-str-prefix-p s "s_bfe_")
-                      (rdna-def-str-prefix-p s "s_bfm_")
-                      (rdna-def-str-prefix-p s "s_bitcmp"))))
-            (t nil))))
-
-  (defun rdna-def-valu-dst64-p (name width)
-    (let ((s (string-downcase (symbol-name name))))
-      (and (= width 64)
-           (not (rdna-def-cmp-p name))
-           (not (rdna-def-str-prefix-p s "v_cvt_i32_"))
-           (not (rdna-def-str-prefix-p s "v_cvt_u32_"))
-           (not (rdna-def-str-prefix-p s "v_cvt_f32_"))
-           (not (rdna-def-str-prefix-p s "v_frexp_exp_")))))
-
-  (defun rdna-def-valu-src64-p (name width idx)
-    (let ((s (string-downcase (symbol-name name))))
-      (cond ((/= width 64) nil)
-            ((= idx 0)
-             (not (or (rdna-def-str-prefix-p s "v_cvt_f64_i32")
-                      (rdna-def-str-prefix-p s "v_cvt_f64_u32")
-                      (rdna-def-str-prefix-p s "v_cvt_f64_f32")
-                      (rdna-def-str-prefix-p s "v_lshlrev_b64")
-                      (rdna-def-str-prefix-p s "v_lshrrev_b64")
-                      (rdna-def-str-prefix-p s "v_ashrrev_i64"))))
-            ((= idx 1)
-             (not (or (rdna-def-str-prefix-p s "v_ldexp_f64")
-                      (search "_class_f64" s))))
-            (t t))))
-
-  (defun rdna-def-find-sem (name)
-    "Look up DEFRDNASEM for NAME (with GFX11/GFX12 opcode renames to RDNA 2 names)."
-    (or (find-rdna-sem name)
-        (when (>= (rdna-gfx) 11)
-          (let ((alias (case name
-                         (s_add_co_u32 's_add_u32) (s_sub_co_u32 's_sub_u32)
-                         (s_add_co_i32 's_add_i32) (s_sub_co_i32 's_sub_i32)
-                         (s_add_co_ci_u32 's_addc_u32) (s_sub_co_ci_u32 's_subb_u32)
-                         (s_and_not1_b32 's_andn2_b32) (s_and_not1_b64 's_andn2_b64)
-                         (s_or_not1_b32 's_orn2_b32) (s_or_not1_b64 's_orn2_b64)
-                         (v_clz_i32_u32 'v_ffbh_u32) (v_ctz_i32_b32 'v_ffbl_b32)
-                         (v_cvt_pk_rtz_f16_f32 'v_cvt_pkrtz_f16_f32)
-                         (v_min_num_f32 'v_min_f32) (v_max_num_f32 'v_max_f32)
-                         (v_min_num_f64 'v_min_f64) (v_max_num_f64 'v_max_f64)
-                         (t nil))))
-            (when alias (find-rdna-sem alias))))))
-
   (defun rdna-def-body-has-head-p (body head-name)
     (labels ((walk (x)
                (cond ((atom x) nil)
@@ -231,7 +63,9 @@
            ((string= h "RDNA-VCC") 'vcc-in)
            ((string= h "RDNA-EXEC") 'exec-in)
            ((string= h "RDNA-SIMM16") 'simm16)
-           ((string= h "RDNA-PC") '(rdna-pc cpu))
+           ((string= h "RDNA-K") 'lit)
+           ;; sem.lisp:1243: (rdna-pc) reads the next PC (current PC + 4 for 32-bit SOPP)
+           ((string= h "RDNA-PC") '(wrap 64 (+ (rdna-pc cpu) 4)))
            ((string= h "RDNA-SET-PC")
             `(setf (rdna-npc cpu) ,(rdna-def-rewrite-sem (second form) ffmt)))
            ((string= h "RDNA-SET-SCC")
@@ -262,58 +96,69 @@
       (t (mapcar (lambda (a) (rdna-def-rewrite-sem a ffmt)) form))))
 
   (defun rdna-def-encoding-64 (name fmt)
-    "64-bit encoding string for RDNA instruction NAME in format FMT."
+    "64-bit encoding string for RDNA instruction NAME in format FMT.
+     32-bit formats bind bits 63..32 as `lit:32` for trailing 32-bit literals."
     (let* ((enc (rdna-encoding name))
            (w (second (rdna-format fmt))))
       (if (= w 32)
-          (concatenate 'string "................................ " enc)
+          (concatenate 'string "lit:32 " enc)
           enc)))
 
   (defun rdna-definsn-body (name fmt enc64)
-    "Build core:definsn body for RDNA instruction NAME from DEFRDNASEM, or (unsourced ...)."
-    (let* ((sem (rdna-def-find-sem name))
+    "Build core:definsn body for RDNA instruction NAME from DEFRDNASEM, or (no-core-body / unsourced ...)."
+    (let* ((sem (rdna-exec-find-sem name))
            (fields (mapcar #'first (nth-value 2 (parse-encoding enc64 64)))))
       (flet ((hasf (s) (find s fields :test #'string=)))
         (cond
           ((null sem)
-           `((unsourced "[RDNA-ISA]: no DEFRDNASEM body yet")))
+           `((unsourced "[RDNA-ISA]: no DEFRDNASEM description")))
           ;; Pure SOPP branches (s_branch, s_cbranch_scc0/1/vccz/vccnz/execz/execnz)
           ((and (string= fmt 'sopp) (rdna-def-sopp-branch-p (rdnas-body sem)) (hasf "SIMM16"))
            (let ((rewritten (mapcar (lambda (f) (rdna-def-rewrite-sem f :f32)) (rdnas-body sem))))
              `((let ((scc-in (rdna-scc cpu))
-                     (vcc-in (rdna-def-read-s64 cpu +src-vcc-lo+))
-                     (exec-in (rdna-def-read-s64 cpu +src-exec-lo+)))
+                     (vcc-in (rdna-vcc-mask cpu))
+                     (exec-in (rdna-exec-mask cpu)))
                  (declare (type u8 scc-in) (type u64 vcc-in exec-in)
                           (ignorable scc-in vcc-in exec-in))
                  ,@rewritten))))
-          ;; Non-ALU symbolic heads (memory/DS/MIMG/SMEM/system/wait/etc.)
+          ;; Non-ALU symbolic heads (memory/DS/MIMG/SMEM/system/wait/lane-transfer/etc.)
           ((not (rdna-alu-sem-p (rdnas-body sem)))
-           `((unsourced "[RDNA-ISA]: non-ALU symbolic DEFRDNASEM, no core body yet")))
-          ;; Trailing 32-bit literal K (V_MADAK/V_MADMK/V_FMAAK/V_FMAMK) is outside the 64-bit word
-          ((rdna-def-body-has-head-p (rdnas-body sem) "RDNA-K")
-           `((unsourced "[RDNA-ISA]: trailing 32-bit literal dword K is outside 64-bit encoding")))
+           `((no-core-body "[RDNA-ISA]: described in DEFRDNASEM, non-ALU core body not yet lowered")))
           ;; SALU: SOP1, SOP2, SOPC, SOPK
           ((member fmt '(sop1 sop2 sopc sopk) :test #'string=)
            (let* ((w (rdnas-width sem))
                   (body (rdnas-body sem))
-                  (ffmt (case (rdna-def-float-width name) (64 :f64) (16 :f16) (t :f32)))
-                  (d64 (rdna-def-salu-dst64-p name w))
-                  (s0-64 (rdna-def-salu-src64-p name w 0))
-                  (s1-64 (rdna-def-salu-src64-p name w 1))
+                  (fw (rdna-exec-float-width name))
+                  (ffmt (case fw (64 :f64) (16 :f16) (t :f32)))
+                  (flt16 (if (= fw 16) 1 0))
+                  (is-flt (if (> fw 0) 1 0))
+                  (d64 (rdna-exec-salu-dst64-p name w))
+                  (s0-64 (rdna-exec-salu-src64-p name w 0))
+                  (s1-64 (rdna-exec-salu-src64-p name w 1))
                   (f-sdst (hasf "SDST"))
                   (f-ssrc0 (hasf "SSRC0"))
                   (f-ssrc1 (hasf "SSRC1"))
+                  (f-lit (hasf "LIT"))
+                  (lit-expr (or f-lit 0))
                   (writes-d (and f-sdst (rdna-def-body-writes-d-p body)))
                   (writes-scc (rdna-def-body-has-head-p body "RDNA-SET-SCC"))
                   (writes-exec (rdna-def-body-has-head-p body "RDNA-SET-EXEC"))
-                  (s0-expr (cond (f-ssrc0 (if s0-64 `(rdna-def-read-s64 cpu ,f-ssrc0) `(rdna-def-read-s32 cpu ,f-ssrc0)))
-                                 (f-sdst (if s0-64 `(rdna-def-read-s64 cpu ,f-sdst) `(rdna-def-read-s32 cpu ,f-sdst)))
+                  (s0-expr (cond (f-ssrc0
+                                  (if s0-64
+                                      `(rdna-read-src64 cpu ,f-ssrc0 0 ,lit-expr ,is-flt)
+                                      `(rdna-read-src32 cpu ,f-ssrc0 0 ,lit-expr ,flt16)))
+                                 (f-sdst
+                                  (if s0-64
+                                      `(rdna-sgpr-get64 cpu ,f-sdst)
+                                      `(rdna-sgpr-get32 cpu ,f-sdst)))
                                  (t 0)))
                   (s1-expr (if f-ssrc1
-                               (if s1-64 `(rdna-def-read-s64 cpu ,f-ssrc1) `(rdna-def-read-s32 cpu ,f-ssrc1))
+                               (if s1-64
+                                   `(rdna-read-src64 cpu ,f-ssrc1 0 ,lit-expr ,is-flt)
+                                   `(rdna-read-src32 cpu ,f-ssrc1 0 ,lit-expr ,flt16))
                                0))
                   (din-expr (if f-sdst
-                                (if d64 `(rdna-def-read-s64 cpu ,f-sdst) `(rdna-def-read-s32 cpu ,f-sdst))
+                                (if d64 `(rdna-sgpr-get64 cpu ,f-sdst) `(rdna-sgpr-get32 cpu ,f-sdst))
                                 0))
                   (rewritten (mapcar (lambda (f) (rdna-def-rewrite-sem f ffmt)) body)))
              `((let* ((s0 ,s0-expr)
@@ -322,7 +167,7 @@
                       (d-in ,din-expr)
                       (scc-in (rdna-scc cpu))
                       (vcc-in 0)
-                      (exec-in (rdna-def-read-s64 cpu +src-exec-lo+))
+                      (exec-in (rdna-exec-mask cpu))
                       (nd d-in)
                       (nscc scc-in)
                       (nvcc 0)
@@ -332,82 +177,191 @@
                           (ignorable s0 s1 s2 d-in scc-in vcc-in exec-in nd nscc nvcc nexec))
                  ,@rewritten
                  ,@(when writes-d
-                     (list (if d64 `(rdna-def-write-s64 cpu ,f-sdst nd)
-                                   `(rdna-def-write-s32 cpu ,f-sdst nd))))
+                     (list (if d64 `(rdna-sgpr-set64 cpu ,f-sdst nd)
+                                   `(rdna-sgpr-set32 cpu ,f-sdst (wrap 32 nd)))))
                  ,@(when writes-scc
                      (list `(setf (rdna-scc cpu) (wrap 1 nscc))))
                  ,@(when writes-exec
-                     (list `(rdna-def-write-s64 cpu +src-exec-lo+ nexec)))))))
-          ;; VALU: VOP1, VOP2, VOPC, VOP3A, VOP3B, VOP3P (single-lane lane 0)
-          ((member fmt '(vop1 vop2 vopc vop3a vop3b vop3p) :test #'string=)
+                     (list `(rdna-set-exec-mask cpu nexec)))))))
+          ;; VALU: VOP1, VOP2, VOPC, VOP3A, VOP3B (full wave32/wave64, EXEC-masked, modifiers)
+          ((member fmt '(vop1 vop2 vopc vop3a vop3b) :test #'string=)
            (let* ((w (rdnas-width sem))
                   (body (rdnas-body sem))
-                  (ffmt (case (rdna-def-float-width name) (64 :f64) (16 :f16) (t :f32)))
-                  (d64 (rdna-def-valu-dst64-p name w))
-                  (s0-64 (rdna-def-valu-src64-p name w 0))
-                  (s1-64 (rdna-def-valu-src64-p name w 1))
-                  (s2-64 (rdna-def-valu-src64-p name w 2))
+                  (fw (rdna-exec-float-width name))
+                  (ffmt (case fw (64 :f64) (16 :f16) (t :f32)))
+                  (flt16 (if (= fw 16) 1 0))
+                  (is-flt (if (> fw 0) 1 0))
+                  (is-vop3 (and (member fmt '(vop3a vop3b) :test #'string=) t))
+                  (d64 (rdna-exec-valu-dst64-p name w))
+                  (s0-64 (rdna-exec-valu-src64-p name w 0))
+                  (s1-64 (rdna-exec-valu-src64-p name w 1))
+                  (s2-64 (rdna-exec-valu-src64-p name w 2))
                   (f-vdst (hasf "VDST"))
                   (f-sdst (hasf "SDST"))
                   (f-src0 (hasf "SRC0"))
                   (f-src1 (hasf "SRC1"))
                   (f-vsrc1 (hasf "VSRC1"))
                   (f-src2 (hasf "SRC2"))
-                  (is-cmp (rdna-def-cmp-p name))
-                  (is-cmpx (rdna-def-cmpx-p name))
-                  (writes-d (rdna-def-body-writes-d-p body))
-                  (writes-vcc (rdna-def-body-has-head-p body "RDNA-SET-VCC"))
-                  (s0-expr (if f-src0
-                               (if s0-64 `(rdna-def-read-s64 cpu ,f-src0) `(rdna-def-read-s32 cpu ,f-src0))
-                               0))
-                  (s1-expr (cond (f-src1 (if s1-64 `(rdna-def-read-s64 cpu ,f-src1) `(rdna-def-read-s32 cpu ,f-src1)))
-                                 (f-vsrc1 (if s1-64 `(rdna-def-read-v64 cpu ,f-vsrc1) `(rdna-def-read-v32 cpu ,f-vsrc1)))
-                                 (t 0)))
-                  (s2-expr (if f-src2
-                               (if s2-64 `(rdna-def-read-s64 cpu ,f-src2) `(rdna-def-read-s32 cpu ,f-src2))
-                               0))
-                  (din-expr (if (and f-vdst (not is-cmp))
-                                (if d64 `(rdna-def-read-v64 cpu ,f-vdst) `(rdna-def-read-v32 cpu ,f-vdst))
-                                0))
-                  (vcc-in-expr (if (and f-src2 (member fmt '(vop3a vop3b) :test #'string=)
-                                        (rdna-def-body-has-head-p body "RDNA-VCC"))
-                                   `(ldb (byte 1 0) s2)
-                                   `(ldb (byte 1 0) (aref (rdna-sgpr cpu) +src-vcc-lo+))))
-                  (rewritten (mapcar (lambda (f) (rdna-def-rewrite-sem f ffmt)) body)))
-             `((let* ((s0 ,s0-expr)
-                      (s1 ,s1-expr)
-                      (s2 ,s2-expr)
-                      (d-in ,din-expr)
-                      (scc-in (rdna-scc cpu))
-                      (vcc-in ,vcc-in-expr)
-                      (exec-in (ldb (byte 1 0) (aref (rdna-sgpr cpu) +src-exec-lo+)))
-                      (nd d-in)
-                      (nscc scc-in)
-                      (nvcc vcc-in)
-                      (nexec exec-in))
-                 (declare (type u64 s0 s1 s2 d-in exec-in nd nexec)
-                          (type u8 scc-in vcc-in nscc nvcc)
-                          (ignorable s0 s1 s2 d-in scc-in vcc-in exec-in nd nscc nvcc nexec))
-                 ,@rewritten
+                  (f-abs (hasf "ABS"))
+                  (f-neg (hasf "NEG"))
+                  (f-omod (hasf "OMOD"))
+                  (f-clmp (hasf "CLMP"))
+                  (f-opsel (hasf "OPSEL"))
+                  (f-lit (hasf "LIT"))
+                  (lit-expr (if is-vop3 0 (or f-lit 0)))
+                  (is-cmp (rdna-exec-cmp-p name))
+                  (is-cmpx (rdna-exec-cmpx-p name))
+                  (uses-vcc (rdna-exec-uses-vcc-p name))
+                  (writes-vcc (rdna-exec-writes-vcc-p name))
+                  (s0-raw (if f-src0
+                              (if s0-64
+                                  `(rdna-read-src64 cpu ,f-src0 l ,lit-expr ,is-flt)
+                                  `(rdna-read-src32 cpu ,f-src0 l ,lit-expr ,flt16))
+                              0))
+                  (s1-raw (cond (f-src1
+                                 (if s1-64
+                                     `(rdna-read-src64 cpu ,f-src1 l ,lit-expr ,is-flt)
+                                     `(rdna-read-src32 cpu ,f-src1 l ,lit-expr ,flt16)))
+                                (f-vsrc1
+                                 (if s1-64
+                                     `(rdna-vgpr-get64 cpu ,f-vsrc1 l)
+                                     `(rdna-vgpr-get32 cpu ,f-vsrc1 l)))
+                                (t 0)))
+                  (s2-raw (if f-src2
+                              (if s2-64
+                                  `(rdna-read-src64 cpu ,f-src2 l ,lit-expr ,is-flt)
+                                  `(rdna-read-src32 cpu ,f-src2 l ,lit-expr ,flt16))
+                              0))
+                  (abs0 (if f-abs `(bit-at ,f-abs 0) 0))
+                  (abs1 (if f-abs `(bit-at ,f-abs 1) 0))
+                  (abs2 (if f-abs `(bit-at ,f-abs 2) 0))
+                  (neg0 (if f-neg `(bit-at ,f-neg 0) 0))
+                  (neg1 (if f-neg `(bit-at ,f-neg 1) 0))
+                  (neg2 (if f-neg `(bit-at ,f-neg 2) 0))
+                  (omod-e (or f-omod 0))
+                  (clmp-e (or f-clmp 0))
+                  (vmask-expr (if (and is-vop3 uses-vcc f-src2)
+                                  `(if (= (rdna-wave64 cpu) 1)
+                                       (rdna-read-src64 cpu ,f-src2 0 0 0)
+                                       (rdna-read-src32 cpu ,f-src2 0 0 0))
+                                  `(rdna-vcc-mask cpu)))
+                  (rewritten (mapcar (lambda (f) (rdna-def-rewrite-sem f ffmt)) body))
+                  (guards
+                    (append
+                      ;; VOP1/VOP2/VOPC: refuse DPP/SDWA modifier dwords by name
+                      (when (and (not is-vop3) f-src0)
+                        `((when (or (= ,f-src0 +src-dpp8+) (= ,f-src0 +src-dpp8fi+)
+                                    (= ,f-src0 +src-sdwa+) (= ,f-src0 +src-dpp16+))
+                            (no-core-body "[RDNA-ISA]: DPP/SDWA modifier dword not yet lowered"))))
+                      ;; VOP3: trailing 32-bit literal is a 3rd dword outside the 64-bit word
+                      (when is-vop3
+                        (let ((lit-checks (loop for f in (list f-src0 f-src1 f-src2)
+                                                when f collect `(= ,f +src-literal+))))
+                          (when lit-checks
+                            `((when (or ,@lit-checks)
+                                (no-core-body "[RDNA-ISA]: VOP3 32-bit literal is a third dword outside 64-bit word"))))))
+                      ;; VOP3A: refuse non-zero OPSEL by name until lowered
+                      (when (and is-vop3 f-opsel)
+                        `((when (/= ,f-opsel 0)
+                            (no-core-body "[RDNA-ISA]: VOP3 OPSEL modifier not yet lowered"))))
+                      ;; VOP3: refuse modifiers on non-float ops, and OMOD/CLMP on f16 ops
+                      (when (and is-vop3 (= fw 0))
+                        (let ((mod-checks (loop for f in (list f-abs f-neg f-omod f-clmp)
+                                                when f collect `(/= ,f 0))))
+                          (when mod-checks
+                            `((when (or ,@mod-checks)
+                                (no-core-body "[RDNA-ISA]: VOP3 modifier on non-float op not yet lowered"))))))
+                      (when (and is-vop3 (= fw 16))
+                        (let ((dst-checks (loop for f in (list f-omod f-clmp)
+                                                when f collect `(/= ,f 0))))
+                          (when dst-checks
+                            `((when (or ,@dst-checks)
+                                (no-core-body "[RDNA-ISA]: VOP3 OMOD/CLMP on f16 op not yet lowered")))))))))
+             `(,@guards
+               (let ((lanes (if (= (rdna-wave64 cpu) 1) 64 32))
+                     (emask (rdna-exec-mask cpu))
+                     (vmask ,vmask-expr)
+                     (out-mask 0)
+                     (out-vcc 0)
+                     (out-exec 0)
+                     (scc-in (rdna-scc cpu)))
+                 (declare (type u32 lanes)
+                          (type u64 emask vmask out-mask out-vcc out-exec)
+                          (type u8 scc-in)
+                          (ignorable vmask out-mask out-vcc out-exec scc-in))
+                 (dotimes (l lanes)
+                   (when (/= (bit-at emask l) 0)
+                     (let* ((raw0 ,s0-raw)
+                            (raw1 ,s1-raw)
+                            (raw2 ,s2-raw)
+                            (s0 ,(if (and is-vop3 (> fw 0))
+                                     `(rdna-apply-src-mod raw0 ,fw ,abs0 ,neg0)
+                                     'raw0))
+                            (s1 ,(if (and is-vop3 (> fw 0))
+                                     `(rdna-apply-src-mod raw1 ,fw ,abs1 ,neg1)
+                                     'raw1))
+                            (s2 ,(if (and is-vop3 (> fw 0))
+                                     `(rdna-apply-src-mod raw2 ,fw ,abs2 ,neg2)
+                                     'raw2))
+                            (d-in ,(if (or is-cmp (not f-vdst))
+                                       0
+                                       (if d64
+                                           `(rdna-vgpr-get64 cpu ,f-vdst l)
+                                           `(rdna-vgpr-get32 cpu ,f-vdst l))))
+                            (vcc-in (bit-at vmask l))
+                            (exec-in 1)
+                            (nd d-in)
+                            (nscc scc-in)
+                            (nvcc vcc-in)
+                            (nexec 1))
+                       (declare (type u64 raw0 raw1 raw2 s0 s1 s2 d-in exec-in nd nexec)
+                                (type u8 vcc-in nscc nvcc)
+                                (ignorable raw0 raw1 raw2 s0 s1 s2 d-in vcc-in exec-in nd nscc nvcc nexec))
+                       ,@rewritten
+                       ,@(cond
+                           (is-cmpx
+                            `((when (/= nexec 0) (setq out-exec (logior out-exec (ash 1 l))))))
+                           (is-cmp
+                            `((when (/= nd 0) (setq out-mask (logior out-mask (ash 1 l))))))
+                           (t
+                            (let ((res (if (and is-vop3 (> fw 0))
+                                           `(rdna-apply-dst-mod nd ,fw ,omod-e ,clmp-e)
+                                           'nd)))
+                              `((let ((r ,res))
+                                  (setf (aref *rdna-tmp-lo* l) (wrap 32 r)
+                                        (aref *rdna-tmp-hi* l) (bit-field r 32 32)))
+                                ,@(when writes-vcc
+                                    `((when (/= nvcc 0) (setq out-vcc (logior out-vcc (ash 1 l)))))))))))))
                  ,@(cond
-                     ((and writes-d is-cmpx)
-                      (list `(rdna-def-set-bit0-s cpu +src-exec-lo+ nd)))
-                     ((and writes-d is-cmp)
-                      (if (and f-vdst (string= fmt 'vop3a))
-                          (list `(rdna-def-set-bit0-s cpu (logand ,f-vdst 127) nd))
-                          (list `(rdna-def-set-bit0-s cpu +src-vcc-lo+ nd))))
-                     ((and writes-d f-vdst)
-                      (list (if d64 `(rdna-def-write-v64 cpu ,f-vdst nd)
-                                    `(rdna-def-write-v32 cpu ,f-vdst nd)))))
-                 ,@(when writes-vcc
-                     (if f-sdst
-                         (list `(rdna-def-set-bit0-s cpu ,f-sdst nvcc))
-                         (list `(rdna-def-set-bit0-s cpu +src-vcc-lo+ nvcc))))
-                 ,@(when (rdna-def-body-has-head-p body "RDNA-SET-EXEC")
-                     (list `(rdna-def-set-bit0-s cpu +src-exec-lo+ nexec)))))))
+                     (is-cmpx
+                      `((rdna-set-exec-mask cpu out-exec)))
+                     (is-cmp
+                      (if (and is-vop3 f-vdst)
+                          `((if (= (rdna-wave64 cpu) 1)
+                                (rdna-sgpr-set64 cpu (logand ,f-vdst 127) out-mask)
+                                (rdna-sgpr-set32 cpu (logand ,f-vdst 127) (wrap 32 out-mask))))
+                          `((rdna-set-vcc-mask cpu out-mask))))
+                     (t
+                      `(,@(when f-vdst
+                            `((dotimes (l lanes)
+                                (when (/= (bit-at emask l) 0)
+                                  ,(if d64
+                                       `(rdna-vgpr-set64 cpu ,f-vdst l
+                                                         (logior (aref *rdna-tmp-lo* l)
+                                                                 (ash (aref *rdna-tmp-hi* l) 32)))
+                                       `(rdna-vgpr-set32 cpu ,f-vdst l (aref *rdna-tmp-lo* l)))))))
+                        ,@(when writes-vcc
+                            (if (and is-vop3 f-sdst)
+                                `((if (= (rdna-wave64 cpu) 1)
+                                      (rdna-sgpr-set64 cpu ,f-sdst out-vcc)
+                                      (rdna-sgpr-set32 cpu ,f-sdst (wrap 32 out-vcc))))
+                                `((rdna-set-vcc-mask cpu out-vcc)))))))))))
+          ;; VOP3P packed modifiers
+          ((string= fmt 'vop3p)
+           `((no-core-body "[RDNA-ISA]: described in DEFRDNASEM, VOP3P packed modifiers not yet lowered")))
           ;; Any other format (vopd, etc.)
           (t
-           `((unsourced "[RDNA-ISA]: format not in single-lane core DEFRDNASEM set"))))))))
+           `((no-core-body "[RDNA-ISA]: described in DEFRDNASEM, format has no core body yet"))))))))
 
 (defmacro define-rdna-definsns ()
   (let ((forms nil))

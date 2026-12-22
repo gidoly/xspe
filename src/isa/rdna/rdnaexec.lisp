@@ -445,6 +445,21 @@
                       (search "_class_f64" s))))
             (t t))))
 
+  (defun rdna-exec-uses-vcc-p (name)
+    "True when VALU instruction NAME reads a carry/condition mask from SRC2 in VOP3 (else VCC)."
+    (or (string-equal (symbol-name name) "v_cndmask_b32")
+        (string-equal (symbol-name name) "v_addc_co_u32")
+        (string-equal (symbol-name name) "v_subb_co_u32")
+        (string-equal (symbol-name name) "v_subbrev_co_u32")
+        (search "_co_ci_" (string-downcase (symbol-name name)))))
+
+  (defun rdna-exec-writes-vcc-p (name)
+    "True when VALU instruction NAME writes a per-lane carry/scale bitmask to SDST (VOP3B) or VCC."
+    (or (rdna-exec-vop3b-p name)
+        (search "_co_" (string-downcase (symbol-name name)))
+        (string-equal (symbol-name name) "v_div_scale_f32")
+        (string-equal (symbol-name name) "v_div_scale_f64")))
+
   (defun rdna-exec-body-safe-p (body)
     "Verify BODY contains only forms supported by the static lane evaluator."
     (rdna-alu-sem-p body))
@@ -597,16 +612,8 @@
                            (s2-64 (rdna-exec-valu-src64-p name w 2))
                            (is-cmp (rdna-exec-cmp-p name))
                            (is-cmpx (rdna-exec-cmpx-p name))
-                           (is-v3b (rdna-exec-vop3b-p name))
-                           (uses-vcc (or (string-equal (symbol-name name) "v_cndmask_b32")
-                                         (string-equal (symbol-name name) "v_addc_co_u32")
-                                         (string-equal (symbol-name name) "v_subb_co_u32")
-                                         (string-equal (symbol-name name) "v_subbrev_co_u32")
-                                         (search "_co_ci_" (string-downcase (symbol-name name)))))
-                           (writes-vcc (or is-v3b
-                                           (search "_co_" (string-downcase (symbol-name name)))
-                                           (string-equal (symbol-name name) "v_div_scale_f32")
-                                           (string-equal (symbol-name name) "v_div_scale_f64")))
+                           (uses-vcc (rdna-exec-uses-vcc-p name))
+                           (writes-vcc (rdna-exec-writes-vcc-p name))
                            (flt16 (if (= fw 16) 1 0))
                            (is-flt (if (> fw 0) 1 0)))
                       (push
