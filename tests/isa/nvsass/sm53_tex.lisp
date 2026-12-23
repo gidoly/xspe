@@ -514,3 +514,38 @@
             dev.gpu.nvgpu:*mx-launch-tex-bank* saved-bank))))
 
 (check-surf-compute)
+
+;;; Exhaustively verify all 16 4-bit write masks on TEX (including all 11 gapped masks
+;;; such as #b0101 .x,.z, #b1001 .x,.w, #b1010 .y,.w, #b1101 .x,.z,.w): active components
+;;; pack into consecutive Rd..Rd+popcount-1 without clobbering Rd+1 or untouched lanes.
+(defun check-tex-mask-all16 ()
+  (let ((d2 (tex-code 'shade-dim 'dim-2d)))
+    (dotimes (mask 16)
+      (destructuring-bind (exc l0 log)
+          (run-one-tex (list 'tex :rd 4 :ra 10 :rb 255 :offset 3 :ttype 1 :mask mask)
+                       (lambda (l0)
+                         (setf (aref *sm53-th* 3) #x00200033
+                               (aref (sm53-r l0) 10) #x3F000000
+                               (aref (sm53-r l0) 11) #x3E800000
+                               (aref (sm53-r l0) 4) #xA0000000
+                               (aref (sm53-r l0) 5) #xA0000001
+                               (aref (sm53-r l0) 6) #xA0000002
+                               (aref (sm53-r l0) 7) #xA0000003)))
+        (declare (ignore log))
+        (unless (= exc 0)
+          (error "TEX mask=~D failed: exc=~S" mask exc))
+        (let ((out 0))
+          (dotimes (k 4)
+            (when (logbitp k mask)
+              (let ((want (logior (ash k 28) (ash d2 24) (ash 0 20) (ash 0 16) (ash #x33 8) #x00)))
+                (unless (= (aref (sm53-r l0) (+ 4 out)) want)
+                  (error "TEX mask=~D lane ~D (comp ~D) expected ~X got ~X"
+                         mask out k want (aref (sm53-r l0) (+ 4 out)))))
+              (setq out (+ out 1))))
+          (loop for u from out below 4 do
+            (let ((sentinel (+ #xA0000000 u)))
+              (unless (= (aref (sm53-r l0) (+ 4 u)) sentinel)
+                (error "TEX mask=~D clobbered untouched R~D: expected ~X got ~X"
+                       mask (+ 4 u) sentinel (aref (sm53-r l0) (+ 4 u)))))))))))
+
+(check-tex-mask-all16)
