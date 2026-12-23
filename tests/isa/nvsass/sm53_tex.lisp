@@ -342,6 +342,7 @@
     (dotimes (i (length prog))
       (with-isa (sm53) (set-mem 64 (+ +org+ #x2000 (* 8 i)) (aref prog i))))
     (funcall setup-fn l0)
+    (sm53-launch-handles)
     (sm53-warp-start w 1 (+ +org+ #x2000) 0)
     (sm53-warp-run w 100)
     (unless (= (sm53-warp-exc w) 0)

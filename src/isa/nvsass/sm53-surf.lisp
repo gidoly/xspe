@@ -1,4 +1,4 @@
-;;;; surf.lisp - SM53 GPU engine surface implementations: TIC/GMMU backing for sm53-surf-load and sm53-surf-store.
+;;;; surf.lisp - SM53 GPU engine surface implementations: TIC/GMMU backing for shade-surf-load and sm53-surf-store.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; HYPOTHESIS: derived from [SCARLETNX] sm53_texture.sail, emit_texture.c, and forms.c (unverified against GM20B hardware captures).
 
@@ -7,12 +7,10 @@
 (declaim (type (unsigned-byte 64) dev.gpu.nvgpu:*mx-launch-code* dev.gpu.nvgpu:*mx-launch-tex-pool*)
          (type (unsigned-byte 32) dev.gpu.nvgpu:*mx-launch-tex-max* dev.gpu.nvgpu:*mx-launch-tex-bank*))
 
-(defun sm53-launch-surf-handle-p ()
-  (if (/= dev.gpu.nvgpu:*mx-launch-code* 0) 1 0))
-
-(defun sm53-launch-surf-handle (off)
-  (declare (type (unsigned-byte 32) off))
-  (cbuf dev.gpu.nvgpu:*mx-launch-tex-bank* (* off 4)))
+(defun sm53-launch-handles ()
+  "the launch's bound handles: the words of its texture constant buffer into *SM53-TH*, once, after the constant buffers are in"
+  (dotimes (i 8192)
+    (setf (aref *sm53-th* i) (cbuf dev.gpu.nvgpu:*mx-launch-tex-bank* (* i 4)))))
 
 ;;; Compute-shader surface helpers reading TIC entries (gen/tex.lisp bit positions) from GMMU.
 (defun sm53-surf-tic-addr (handle)
@@ -277,7 +275,7 @@
       (7 #x3F800000)
       (otherwise (sm53-surf-read-channel addr comps dtype k)))))
 
-(defun sm53-surf-load (k handle dim raw x y z)
+(defun core:shade-surf-load (k handle dim raw x y z)
   "Component K of surface HANDLE at X Y Z (DIM: 1 buffer, 3 2d, 4 2d-array, 5 3d; RAW 1 for unformatted) -> its bits"
   (declare (type (unsigned-byte 8) k dim raw)
            (type (unsigned-byte 32) handle x y z))

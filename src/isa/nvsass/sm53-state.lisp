@@ -107,8 +107,8 @@
 (defvar *sm53-shared* (make-array 12288 :element-type '(unsigned-byte 32) :initial-element 0))
 
 ;;; the bound texture handles (tex.lisp): word i is c[tex-bank][4 i], the handle of a texture instruction's OFFSET i,
-;;; tex-bank the constant buffer that the draw names for them (the 3D engine's SET_BINDLESS_TEXTURE). The draw
-;;; fills it; the lanes share it, so the file's slot is this array for every lane (SM53-TH)
+;;; tex-bank the constant buffer that the draw or the launch names for them (SET_BINDLESS_TEXTURE). The draw
+;;; fills it, or the launch (SM53-LAUNCH-HANDLES); the lanes share it, so the file's slot is this array for every lane (SM53-TH)
 (declaim (type (simple-array (unsigned-byte 32) (8192)) *sm53-th*))
 (defvar *sm53-th* (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 0))
 (defun sm53-th (cpu)

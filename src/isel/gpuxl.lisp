@@ -189,6 +189,7 @@
       (parts 1 :type u8) ,(gpuxl-arr-slot 'part-entry :u32 4)
       ,(gpuxl-arr-slot 'part-end :u32 4) ,(gpuxl-arr-slot 'part-last :u32 4)
       (unit-base 0 :type u8) (unit-count ,unit-count :type u8) (tex-used 0 :type u32) (tex-id 0 :type u32)
+      (surf-formats 0 :type u32) ; storage images the caller binds: image-load4's format, 4 bits a slot, 0 none
       ,(gpuxl-arr-slot 'tex-word :u32 20 #xFFFFFFFF) ,(gpuxl-arr-slot 'tex-bindless :u64 20)))
 
   (defun gpuxl-table-def-forms (tab vals)

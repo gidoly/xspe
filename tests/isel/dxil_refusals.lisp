@@ -106,22 +106,23 @@
           isa.nvsass::shfl isa.nvsass::fswzadd))
 
 (let ((x (make-sm53dxr-xl)))
-  (flet ((run-sm53 (label stage insns expect-win)
-           (let* ((words (isa.nvsass::sm53-program
-                          (mapcar (lambda (it)
-                                    (if (symbolp it) it (cons (intern (symbol-name (car it)) :isa.nvsass) (cdr it))))
-                                  insns)))
-                  (n (length words)))
-             (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
-             (setf (sm53dxr-stage x) stage
-                   (sm53dxr-unit-base x) 0
-                   (sm53dxr-unit-count x) 16)
-             (let ((nb (sm53dxr-translate x n 0 0)))
-               (dxr-check label
-                          (and (> nb 0)
-                               (= (sm53dxr-why x) 0)
-                               (dxr-dxbc-p (sm53dxr-words x) nb)
-                               (if expect-win (= (sm53dxr-win-used x) 1) t)))))))
+  (labels ((sm53-load (insns)
+             (let ((words (isa.nvsass::sm53-program
+                           (mapcar (lambda (it)
+                                     (if (symbolp it) it (cons (intern (symbol-name (car it)) :isa.nvsass) (cdr it))))
+                                   insns))))
+               (dotimes (i (length words) (length words)) (setf (aref (sm53dxr-code x) i) (aref words i)))))
+           (run-sm53 (label stage insns expect-win)
+             (let ((n (sm53-load insns)))
+               (setf (sm53dxr-stage x) stage
+                     (sm53dxr-unit-base x) 0
+                     (sm53dxr-unit-count x) 16)
+               (let ((nb (sm53dxr-translate x n 0 0)))
+                 (dxr-check label
+                            (and (> nb 0)
+                                 (= (sm53dxr-why x) 0)
+                                 (dxr-dxbc-p (sm53dxr-words x) nb)
+                                 (if expect-win (= (sm53dxr-win-used x) 1) t)))))))
     (run-sm53 "sm53-dxil-vs-ldg64" (gfx-code shade-stage vertex)
               '((ldg :rd 4 :ra 12 :offset 16 :size 4 :e 1) (exit)) t)
     (run-sm53 "sm53-dxil-ps-ldg64" (gfx-code shade-stage fragment)
@@ -176,10 +177,24 @@
               '((stl :rd 4 :ra 255 :offset 8 :size 4) (exit)) nil)
     (run-sm53 "sm53-dxil-ps-ldl-u16" (gfx-code shade-stage fragment)
               '((ldl :rd 6 :ra 255 :offset 2 :size 2) (exit)) nil)
-    (run-sm53 "sm53-dxil-ps-suld-2d-raw" (gfx-code shade-stage fragment)
-              '((suld :rd 16 :ra 18 :mask 4 :dim 3 :bound 1 :raw 1 :offset 8) (exit)) nil)
-    (run-sm53 "sm53-dxil-ps-suld-2d-fmt" (gfx-code shade-stage fragment)
-              '((suld :rd 16 :ra 18 :mask 15 :dim 3 :bound 1 :raw 0 :offset 8) (exit)) nil)
+    ;; SULD: a storage image where the caller binds one on the slot, one read for the four components
+    (flet ((refused (label insns why)
+             (let ((n (sm53-load insns)))
+               (dxr-check label (and (= (sm53dxr-translate x n 0 0) 0) (= (sm53dxr-why x) why)))))
+           (reads ()
+             (loop for i below core:*grv-n*
+                   count (and (core:grv-live-p i) (= (aref core:*grv-kind* i) (core:grv-kind "image-load4"))))))
+      (let ((fmt '((suld :rd 16 :ra 18 :mask 15 :dim 3 :bound 1 :raw 0 :offset 8) (mov32i :rd 0 :imm 0) (exit)))
+            (raw '((suld :rd 16 :ra 18 :mask 4 :dim 3 :bound 1 :raw 1 :offset 8) (exit)))
+            (both '((ldg :rd 4 :ra 12 :offset 16 :size 4 :e 1) (suld :rd 16 :ra 18 :mask 15 :dim 3 :bound 1 :raw 0 :offset 8)
+                    (stg :rd 16 :ra 12 :offset 0 :size 4 :e 1) (exit))))
+        (refused "sm53-dxil-ps-suld-2d-no-image" fmt +gpuxl-why-texture+)
+        (setf (sm53dxr-surf-formats x) 4)
+        (run-sm53 "sm53-dxil-ps-suld-2d-fmt" (gfx-code shade-stage fragment) fmt nil)
+        (run-sm53 "sm53-dxil-ps-suld-2d-stg" (gfx-code shade-stage fragment) both t)
+        (dxr-check "sm53-dxil-ps-suld-2d-one-read" (= (reads) 1))
+        (refused "sm53-dxil-ps-suld-2d-raw" raw +gpuxl-why-plan+)
+        (setf (sm53dxr-surf-formats x) 0)))
     (run-sm53 "sm53-dxil-ps-txd-2d" (gfx-code shade-stage fragment)
               '((txd :rd 4 :ra 0 :rb 2 :offset 1 :mask 15 :ttype 1 :array 0) (exit)) nil)
     (setf (aref (sm53dxr-code x) 0) #x5CB0038000071602

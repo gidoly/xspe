@@ -368,7 +368,7 @@
 ;;; ---- Batch C hooks and helpers (surfaces, gradients, LOD query, gather) ----
 ;;; HYPOTHESIS: derived from [SCARLETNX] sm53_texture.sail, emit_texture.c, and forms.c (unverified against GM20B hardware captures).
 
-(declaim (notinline sm53-tex-lod sm53-surf-load sm53-surf-store sm53-surf-atom sm53-launch-surf-handle-p sm53-launch-surf-handle))
+(declaim (notinline sm53-tex-lod sm53-surf-store sm53-surf-atom))
 
 (defun sm53-tex-lod (k handle dim flags x y z)
   "HYPOTHESIS: component K (0 mip level, 1 lambda in 24.8 fixed point, 2..3 zero) of TMML for HANDLE -> its bits. Here 0"
@@ -377,13 +377,6 @@
            (ignorable k handle dim flags x y z))
   0)
 
-
-(defun sm53-surf-load (k handle dim raw x y z)
-  "Component K of surface HANDLE at X Y Z (DIM: 1 buffer, 3 2d, 4 2d-array, 5 3d; RAW 1 for unformatted) -> its bits. Here 0"
-  (declare (type (unsigned-byte 8) k dim raw)
-           (type (unsigned-byte 32) handle x y z)
-           (ignorable k handle dim raw x y z))
-  0)
 
 (defun sm53-surf-store (handle dim mask x y z c0 c1 c2 c3)
   "Store components C0..C3 masked by MASK into surface HANDLE at X Y Z -> nil"
@@ -564,15 +557,6 @@
   (tmml-dispatch (reg gpr rb)))
 
 ;;; ---- SULD, SUST, SURED, SUATOM ([SCARLETNX] execute_SURFACE, shader_tex_surface) -
-(defun sm53-launch-surf-handle-p ()
-  "Non-zero when a compute launch overrides bound surface handles from its texture constant buffer. Here 0"
-  0)
-
-(defun sm53-launch-surf-handle (off)
-  "Bound surface handle for OFF when SM53-LAUNCH-SURF-HANDLE-P is non-zero. Here 0"
-  (declare (type (unsigned-byte 32) off) (ignorable off))
-  0)
-
 (defmacro surf-handle (bound-p off)
   `(if ,bound-p (reg th ,off) (reg gpr (bit-field ,off 3 8))))
 

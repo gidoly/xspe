@@ -56,7 +56,7 @@ Package `ISA.NVSASS` (consolidated from the retired `src/isa/sm53/` area). The S
 | `sm53-tex.lisp` | TEXS, TLDS, TLD4S, TEX, TLD: the handle word `offset` of the bound handles (`th`), the coordinates from the registers, the sample, fetch or gather by the core's `shade-tex-*` (one component each), the components to the registers as each form puts them; the bindless forms, TLD4, TXQ, TMML, TXD, the surfaces, AOFFI, MS and the level clamps refused |
 | `sm53-exec.lisp` | the executor, the decoder, one lane's step (the guard, the scheduling words skipped), one warp's step with the reconvergence (the live lanes at the lowest pc run), `sm53-warp-start`, `sm53-warp-run` |
 | `sm53-asm.lisp` | the assembler of test programs from `gen/sm53-enc.lisp`: a word with the default guard and test, a program's layout with its scheduling words and labels, a word listed back |
-| `sm53-surf.lisp` | the GPU engine's surface backing (`sm53-surf-load`, `sm53-surf-store`, `sm53-launch-surf-handle*`) over [`src/dev/gpu/nvgpu/`](../../dev/gpu/nvgpu/README.md) GMMU/TIC memory (decoupled from the standalone shader ISA `XSPE_NVSASS_SM53`, loaded via `XSPE_NVSASS_SM53_SURF`) |
+| `sm53-surf.lisp` | the GPU engine's surface backing (`shade-surf-load`, `sm53-surf-store`, `sm53-launch-handles`) over [`src/dev/gpu/nvgpu/`](../../dev/gpu/nvgpu/README.md) GMMU/TIC memory (decoupled from the standalone shader ISA `XSPE_NVSASS_SM53`, loaded via `XSPE_NVSASS_SM53_SURF`) |
 
 Field names are the manual's where it has them (`rd`, `ra`, `rb`,
 `cbuf-bank`, `cbuf-offset`, `imm`, `imm-sign`, `pred`, `pred-not`), else

@@ -106,7 +106,7 @@ its characteristics, and opens the TSG device under `:tsg`.
 | `dma.lisp` | the copy engine: pitch and block linear operands, one line through a block linear PTE kind, the remap, the completion semaphore |
 | `dispatch.lisp` | each class's dispatch, from the table; `maxwell-method` by the class's low byte |
 
-Shader surface backing over GMMU/TIC memory (`sm53-surf-load`, `sm53-surf-store`, `sm53-launch-surf-handle*`) lives separately in [`src/isa/nvsass/sm53-surf.lisp`](../../../isa/nvsass/sm53-surf.lisp) (`XSPE_NVSASS_SM53_SURF`), so `XSPE_DEV_GPU_NVGPU_<MODEL>` has zero shader ISA dependency.
+Shader surface backing over GMMU/TIC memory (`shade-surf-load`, `sm53-surf-store`, `sm53-launch-handles`) lives separately in [`src/isa/nvsass/sm53-surf.lisp`](../../../isa/nvsass/sm53-surf.lisp) (`XSPE_NVSASS_SM53_SURF`), so `XSPE_DEV_GPU_NVGPU_<MODEL>` has zero shader ISA dependency.
 
 ### The channels
 

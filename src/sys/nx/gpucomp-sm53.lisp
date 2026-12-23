@@ -714,6 +714,7 @@
                  (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) sz nw base))
                  (dotimes (k nw)
                    (setf (aref isa.nvsass::*sm53-cb* (+ base k)) (mx-read32 (wrap 64 (+ addr (* 4 k)))))))))
+           (isa.nvsass::sm53-launch-handles)
            (let* ((st *mx-comp*)
                   (region (mx-addr (reg-comp ch set-program-region-a) (reg-comp ch set-program-region-b)))
                   (n-warps (floor (+ n-thr 31) 32))
