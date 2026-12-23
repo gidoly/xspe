@@ -178,12 +178,15 @@ static struct {
 	void *shaders[DX12P_MAX_SHADERS];
 	uint32_t nshaders;
 	ID3D12RootSignature *root_sig;
-	/* Upload ring */
+	/* Upload ring (Tier 1 UMA, Tier 2 ReBAR GPU_UPLOAD, Tier 3 sysmem + VRAM mirror) */
 	ID3D12Resource *upload_buf;
+	ID3D12Resource *upload_mirror;
 	uint8_t *upload_ptr;
 	uint64_t upload_gpu_va;
 	uint32_t upload_size;
 	uint32_t upload_chunk;
+	uint32_t up_dirty_lo;
+	uint32_t up_dirty_hi;
 	int up_want_local;
 	int up_local;
 	/* Aligned texture upload staging buffer */
@@ -532,7 +535,33 @@ static void flush_pending_barriers(void)
 
 void CTIL_N(dx12p_flush_barriers_for_cmd)(ID3D12GraphicsCommandList *cl)
 {
-	if (P.recording && P.cl && P.cl == cl && P.pending_barrier_n > 0u)
+	if (!P.recording || !P.cl || P.cl != cl)
+		return;
+	if (P.upload_mirror && P.up_dirty_lo < P.up_dirty_hi) {
+		uint32_t lo = P.up_dirty_lo & ~15u;
+		uint32_t hi = (P.up_dirty_hi + 15u) & ~15u;
+		if (hi > P.upload_size)
+			hi = P.upload_size;
+		P.up_dirty_lo = P.upload_size;
+		P.up_dirty_hi = 0u;
+		if (hi > lo) {
+			D3D12_RESOURCE_BARRIER b;
+			if (P.pending_barrier_n > 0u)
+				flush_pending_barriers();
+			memset(&b, 0, sizeof b);
+			b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+			b.Transition.pResource = P.upload_mirror;
+			b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+			b.Transition.StateBefore = D3D12_RESOURCE_STATE_GENERIC_READ;
+			b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+			ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &b);
+			ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.upload_mirror, lo, P.upload_buf, lo, hi - lo);
+			b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
+			b.Transition.StateAfter = D3D12_RESOURCE_STATE_GENERIC_READ;
+			ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &b);
+		}
+	}
+	if (P.pending_barrier_n > 0u)
 		flush_pending_barriers();
 }
 
@@ -656,6 +685,8 @@ static int try_make_upload_ring(const D3D12_HEAP_PROPERTIES *hp, int is_local)
 				P.upload_gpu_va = (uint64_t)ID3D12Resource_GetGPUVirtualAddress(buf);
 				P.upload_size = sz;
 				P.upload_chunk = sz;
+				P.up_dirty_lo = sz;
+				P.up_dirty_hi = 0u;
 				P.up_local = is_local;
 				return 0;
 			}
@@ -697,7 +728,9 @@ static int make_upload_ring(void)
 			    arch1.UMA) {
 				memset(&hp, 0, sizeof hp);
 				hp.Type = D3D12_HEAP_TYPE_CUSTOM;
-				hp.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_WRITE_COMBINE;
+				hp.CPUPageProperty = arch1.CacheCoherentUMA
+					? D3D12_CPU_PAGE_PROPERTY_WRITE_BACK
+					: D3D12_CPU_PAGE_PROPERTY_WRITE_COMBINE;
 				hp.MemoryPoolPreference = D3D12_MEMORY_POOL_L0;
 				hp.CreationNodeMask = 1;
 				hp.VisibleNodeMask = 1;
@@ -711,7 +744,20 @@ static int make_upload_ring(void)
 	hp.Type = D3D12_HEAP_TYPE_UPLOAD;
 	hp.CreationNodeMask = 1;
 	hp.VisibleNodeMask = 1;
-	return try_make_upload_ring(&hp, 0);
+	if (try_make_upload_ring(&hp, 0) != 0)
+		return -1;
+	/* Tier 3 (non-ReBAR dGPU): allocate a persistent VRAM mirror (D3D12_HEAP_TYPE_DEFAULT) so GPU draws read VRAM. */
+	{
+		ID3D12Resource *mbuf = NULL;
+		if (create_committed_buf(P.upload_size, D3D12_HEAP_TYPE_DEFAULT,
+					 D3D12_RESOURCE_STATE_GENERIC_READ, &mbuf) == 0 && mbuf) {
+			P.upload_mirror = mbuf;
+			P.upload_gpu_va = (uint64_t)ID3D12Resource_GetGPUVirtualAddress(mbuf);
+			P.up_dirty_lo = P.upload_size;
+			P.up_dirty_hi = 0u;
+		}
+	}
+	return 0;
 }
 
 static int make_default_root_signature(void)
@@ -1425,6 +1471,10 @@ void CTIL_N(host_dx12p_close)(void)
 	P.tex_cpu_cap = 0;
 	P.tex_cpu_base = 0;
 	P.tex_cpu_len = 0;
+	if (P.upload_mirror) {
+		ID3D12Resource_Release(P.upload_mirror);
+		P.upload_mirror = NULL;
+	}
 	if (P.upload_buf) {
 		ID3D12Resource_Unmap(P.upload_buf, 0, NULL);
 		ID3D12Resource_Release(P.upload_buf);
@@ -2992,8 +3042,15 @@ static inline uint8_t *upload_write_ptr(uint32_t offset, uint32_t bytes)
 	if (P.tex_cpu_len && offset >= P.tex_cpu_base &&
 	    (uint64_t)(offset - P.tex_cpu_base) + bytes <= P.tex_cpu_len)
 		return P.tex_cpu_buf + (offset - P.tex_cpu_base);
-	if (P.upload_ptr && (uint64_t)offset + bytes <= P.upload_size)
+	if (P.upload_ptr && (uint64_t)offset + bytes <= P.upload_size) {
+		if (P.upload_mirror && bytes > 0u) {
+			if (offset < P.up_dirty_lo)
+				P.up_dirty_lo = offset;
+			if (offset + bytes > P.up_dirty_hi)
+				P.up_dirty_hi = offset + bytes;
+		}
 		return P.upload_ptr + offset;
+	}
 	return NULL;
 }
 
@@ -3086,8 +3143,9 @@ void CTIL_N(host_dx12p_zero)(uint32_t offset, uint32_t bytes)
 
 void CTIL_N(host_dx12p_put_constants)(uint32_t offset, const uint32_t *words, uint32_t bytes)
 {
-	if (P.upload_ptr && words && (uint64_t)offset + bytes <= P.upload_size)
-		memcpy(P.upload_ptr + offset, words, bytes);
+	uint8_t *dst = words ? upload_write_ptr(offset, bytes) : NULL;
+	if (dst)
+		memcpy(dst, words, bytes);
 }
 
 /* ---- Frame lifecycle --------------------------------------------------------------------------- */
