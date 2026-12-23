@@ -1,0 +1,16 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke Core 0, and halted
+ok All 4 cores booted EL3 -> EL2h (CNTVOFF_EL2) -> EL1h with ASID=1 and distinct TPIDRRO_EL0
+ok Stage 1: Multi-process ASID=1/ASID=2 isolation, GetProcessInfo & cross-VA SharedMemory
+ok Stage 2: Cross-ASID debugger Attach/Break/Query/RW/GetCtx/SetCtx/Continue & isolation
+ok Stage 3: Cross-ASID IPC (gm35), SHM unmap, TerminateDebugProcess & SGI #3/#6/#7
+ok 4-core ExitProcess, PMC_SCRATCH3/4, zero unexpected faults
+nx_coldboot_smp4_horizon_multiproc_debug_ipc_grand_milestone_slice305: all passed
+[exit 0]
