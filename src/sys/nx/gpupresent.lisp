@@ -823,7 +823,7 @@
       (setq ps (resolve-stage (gfx-code shade-stage fragment) (mxgfx-bound-rt-types gfx) 1 0))
       (when (= ps 0) (return-from mx-dx12-draw nil))
       (let ((pg *mx-dx12-gfx*))
-        (present::present-copy-gfx pg gfx)
+        (core:gfx-copy-draw-state pg gfx)
         (dotimes (c (min 8 (gs color-target count)))
           (unless (or (= (gfx-ref gfx attachment c address) 0) (= (gs color-target c format) 0)
                       (mx-dx12-valid-va-p (gfx-ref gfx attachment c address)))
