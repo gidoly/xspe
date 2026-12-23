@@ -74,7 +74,8 @@
   :track-handle sm53-dxr-htrack
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::f2i-r
-          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::txd isa.nvsass::ast))
+          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::txd isa.nvsass::ast
+          isa.nvsass::fswzadd-q99 isa.nvsass::fswzadd-qa5 isa.nvsass::fset-i))
 
 (let ((x (make-sm53dxr-xl)))
   (flet ((run-sm53 (label stage insns expect-win)
@@ -132,6 +133,23 @@
       (let ((nb (sm53dxr-translate x n 0 0)))
         (dxr-check "sm53-dxil-vs-unwritten-pos-w-one"
                    (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb)
-                        (funcall pos-w-is-one-p)))))))
+                        (funcall pos-w-is-one-p)))))
+    ;; Verify FSWZADD 0x99 / 0xA5 (2x2 fragment quad diff via FragCoord.xy parity) and FSET-I (ftz bf abs-a)
+    (dotimes (c 4) (setf (aref (sm53dxr-out-word x) c) 0 (aref (sm53dxr-out-reg x) c) 0))
+    (setf (sm53dxr-stage x) (gfx-code shade-stage fragment)
+          (aref (core:sif-in-kind (sm53dxr-iface x)) 0) (gfx-code shade-slot frag-coord)
+          (aref (core:sif-out-kind (sm53dxr-iface x)) 0) (gfx-code shade-slot color)
+          (aref (sm53dxr-in-map x) (ash #x70 -2)) 1
+          (aref (sm53dxr-in-map x) (ash #x74 -2)) 2)
+    (dolist (spec '(("sm53-dxil-ps-fswzadd-q99" #x50F8000990871515 22)
+                    ("sm53-dxil-ps-fswzadd-qa5" #x50F8000A50870513 20)
+                    ("sm53-dxil-ps-fset-i-ftz-bf-absa" #x30D3003F80070D0D 14)))
+      (destructuring-bind (label word oreg) spec
+        (setf (aref (sm53dxr-code x) 0) 0
+              (aref (sm53dxr-code x) 1) word
+              (aref (sm53dxr-code x) 2) #xE30000000007000F
+              (aref (sm53dxr-out-reg x) 0) oreg)
+        (let ((nb (sm53dxr-translate x 3 0 0)))
+          (dxr-check label (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))))))
 
 (format t "isel_dxil_refusals: ok~%")

@@ -545,6 +545,36 @@
 ;;; HYPOTHESIS: derived from [SCARLETNX] sm53_float.sail and forms.c; single-lane
 ;;; operands with quad-lane mode selection from bits 28-35 (cross-lane quad
 ;;; exchange unmodeled). Modes: 0 a+b, 1 -a+b, 2 a-b, 3 b (no sum).
+(defmacro sm53-fswzadd-quad (fc-off invert)
+  "2x2 fragment quad difference for FSWZADD via FragCoord parity: even -> a-b (or b-a if INVERT), odd -> b-a (or a-b)."
+  `(let* ((a (daz32 (reg gpr ra) b44))
+          (b (daz32 (reg gpr rb) b44))
+          (odd (logand (fcvt-to-int :f32 :rtz (ain-word ,fc-off) 0 4294967295) 1))
+          (v ,(if invert
+                  '(if (= odd 0) (fsub :f32 :rne b a) (fsub :f32 :rne a b))
+                  '(if (= odd 0) (fsub :f32 :rne a b) (fsub :f32 :rne b a)))))
+     (set-reg gpr rd (ftz32 (canon :f32 v) b44))))
+
+(definsn sm53 fswzadd-q99
+  "0101000011111...... b44:1 ........ 10011001 rb:8 pred-not:1 pred:3 ra:8 rd:8"
+  (:doc "FSWZADD 0x99: 2x2 quad horizontal diff (+a-b on even x, -a+b on odd x)")
+  (sm53-fswzadd-quad #x70 nil))
+
+(definsn sm53 fswzadd-qa5
+  "0101000011111...... b44:1 ........ 10100101 rb:8 pred-not:1 pred:3 ra:8 rd:8"
+  (:doc "FSWZADD 0xA5: 2x2 quad vertical diff (+a-b on even y, -a+b on odd y)")
+  (sm53-fswzadd-quad #x74 nil))
+
+(definsn sm53 fswzadd-q66
+  "0101000011111...... b44:1 ........ 01100110 rb:8 pred-not:1 pred:3 ra:8 rd:8"
+  (:doc "FSWZADD 0x66: 2x2 quad inverted horizontal diff (-a+b on even x, +a-b on odd x)")
+  (sm53-fswzadd-quad #x70 t))
+
+(definsn sm53 fswzadd-q5a
+  "0101000011111...... b44:1 ........ 01011010 rb:8 pred-not:1 pred:3 ra:8 rd:8"
+  (:doc "FSWZADD 0x5A: 2x2 quad inverted vertical diff (-a+b on even y, +a-b on odd y)")
+  (sm53-fswzadd-quad #x74 t))
+
 (defsm53 fswzadd (:doc "FSWZADD")
   (let* ((a (daz32 (reg gpr ra) b44))
          (b (daz32 (reg gpr rb) b44))

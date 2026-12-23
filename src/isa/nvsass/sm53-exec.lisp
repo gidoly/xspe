@@ -151,7 +151,7 @@
     (fmz sat) (fmz neg-b) (fmz neg-c) (abs-a neg-b) (neg-b neg-c)
     (neg-b neg-c sat) (neg-b neg-c ftz) (neg-b neg-c sat ftz)
     (fmz neg-b sat) (fmz neg-c sat) (fmz neg-b neg-c) (fmz neg-b neg-c sat)
-    (ftz bf) (ftz bf neg-a) (ftz bf neg-b)
+    (ftz bf) (ftz bf abs-a) (ftz bf neg-a) (ftz bf neg-b)
     (ftz cc) (rd cc) (rd ftz cc) (rd ftz abs-a cc)
     (signed cc rd) (cc src-signed dst-signed) (rd cc src-signed dst-signed) (bop pred-s-not)
     (fp32 rd2) (mode sat) (idx sat) (idx mode) (idx mode sat) (output size) (dyn size)
@@ -179,7 +179,7 @@
       fadd-r fadd-c fadd-i fadd32i fmul-r fmul-c fmul-i fmul32i
       ffma-r ffma-rc ffma-cr ffma-i ffma32i fmnmx-r fmnmx-c fmnmx-i fset-r fset-c fset-i fsetp-r fsetp-c fsetp-i
       fcmp-r fcmp-rc fcmp-cr fcmp-i fchk-r fchk-c fchk-i rro-r rro-c rro-i mufu
-      f2f-r f2f-c f2f-i f2i-r f2i-c f2i-i
+      f2f-r f2f-c f2f-i f2i-r f2i-c f2i-i fswzadd-q99 fswzadd-qa5 fswzadd-q66 fswzadd-q5a
       dadd-r dadd-c dadd-i dmul-r dmul-c dmul-i dfma-r dfma-rc dfma-cr dfma-i
       dmnmx-r dmnmx-c dmnmx-i dset-r dset-c dset-i dsetp-r dsetp-c dsetp-i
       hadd2-r hadd2-c hadd2-i hadd2-32i hmul2-r hmul2-c hmul2-i hmul2-32i
