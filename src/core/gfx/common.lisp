@@ -676,6 +676,7 @@
       (dotimes (i (+present-bufcache-cap+))
         (setf (aref (pbc-valid bc) i) 0))
       (setf (pbc-active bc) 0)))
+  (present-ibmax-invalidate)
   nil)
 
 (defun present-stage-invalidate-range (address bytes)
@@ -699,6 +700,7 @@
                 (setf (aref (pbc-valid bc) i) 0
                       (pbc-active bc) (- (pbc-active bc) 1)
                       (pbc-invalidated bc) (+ (pbc-invalidated bc) 1)))))))))
+  (when (> bytes 0) (present-ibmax-invalidate-range address bytes))
   nil)
 
 (defun present-stage-slot (address bytes)
@@ -753,3 +755,83 @@
           (aref (pbc-offset bc) slot) at
           (pbc-last-upload bc) (pr-upload p))
     at))
+
+;;; ---- indexed-draw max-vertex cache (shared across all backends) -------------------------------------------
+(defmacro +present-ibmax-cap+ () 256)
+(defmacro +present-ibmax-mask+ () 255)
+
+(defstruct (present-ibmax (:conc-name ibmx-))
+  (addr (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (256)))
+  (icnt (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (256)))
+  (elem (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (256)))
+  (maxv (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (256)))
+  (gen (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (256)))
+  (epoch 1 :type (unsigned-byte 32)))
+
+(declaim (type present-ibmax *present-ibmax*))
+(defparameter *present-ibmax* (make-present-ibmax))
+
+(defun present-ibmax-invalidate ()
+  "Invalidate all cached index-buffer max-vertex entries in O(1)."
+  (let* ((c *present-ibmax*)
+         (e (wrap 32 (+ (ibmx-epoch c) 1))))
+    (declare (type u32 e))
+    (when (= e 0)
+      (dotimes (i (+present-ibmax-cap+)) (setf (aref (ibmx-gen c) i) 0))
+      (setq e 1))
+    (setf (ibmx-epoch c) e))
+  nil)
+
+(defun present-ibmax-invalidate-range (address bytes)
+  "Invalidate cached index-buffer max-vertex entries overlapping [ADDRESS, ADDRESS + BYTES)."
+  (declare (type u64 address bytes))
+  (let* ((c *present-ibmax*)
+         (ep (ibmx-epoch c))
+         (end (if (> bytes (- #xFFFFFFFFFFFFFFFF address)) #xFFFFFFFFFFFFFFFF (+ address bytes))))
+    (declare (type u32 ep) (type u64 end))
+    (dotimes (i (+present-ibmax-cap+))
+      (when (= (aref (ibmx-gen c) i) ep)
+        (let* ((ea (aref (ibmx-addr c) i))
+               (eb (* (the u64 (aref (ibmx-icnt c) i)) (aref (ibmx-elem c) i)))
+               (ee (if (> eb (- #xFFFFFFFFFFFFFFFF ea)) #xFFFFFFFFFFFFFFFF (+ ea eb))))
+          (declare (type u64 ea eb ee))
+          (when (and (< ea end) (< address ee))
+            (setf (aref (ibmx-gen c) i) 0))))))
+  nil)
+
+(defun present-ibmax-slot (addr icnt elem)
+  (declare (type u64 addr) (type u32 icnt elem))
+  (logand (logxor (wrap 32 (ash addr -4)) (wrap 32 (ash addr -14)) icnt (ash elem 24))
+          (+present-ibmax-mask+)))
+
+(defun present-ibmax-lookup (addr icnt elem)
+  "Look up cached max index for (ADDR, ICNT, ELEM) -> max index or #xFFFFFFFF on miss."
+  (declare (type u64 addr) (type u32 icnt elem))
+  (let* ((c *present-ibmax*)
+         (s (present-ibmax-slot addr icnt elem))
+         (ep (ibmx-epoch c)))
+    (declare (type u32 s ep))
+    (if (and (= (aref (ibmx-gen c) s) ep)
+             (= (aref (ibmx-addr c) s) addr)
+             (= (aref (ibmx-icnt c) s) icnt)
+             (= (aref (ibmx-elem c) s) elem))
+        (aref (ibmx-maxv c) s)
+        #xFFFFFFFF)))
+
+(defun present-ibmax-store (addr icnt elem maxv)
+  "Store cached max index MAXV for (ADDR, ICNT, ELEM) -> MAXV."
+  (declare (type u64 addr) (type u32 icnt elem maxv))
+  (let* ((c *present-ibmax*)
+         (s (present-ibmax-slot addr icnt elem)))
+    (declare (type u32 s))
+    (setf (aref (ibmx-addr c) s) addr
+          (aref (ibmx-icnt c) s) icnt
+          (aref (ibmx-elem c) s) elem
+          (aref (ibmx-maxv c) s) maxv
+          (aref (ibmx-gen c) s) (ibmx-epoch c))
+    maxv))

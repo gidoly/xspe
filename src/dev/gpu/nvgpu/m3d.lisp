@@ -138,12 +138,14 @@
   (setf (reg-3d ch set-mme-shadow-scratch 0) 1))
 
 (defmethod-mx :3d (load-constant-buffer 16) (ch v i last)
-  (mx-write32 (+ (logior (ash (mxf :3d set-constant-buffer-selector-b address-upper
+  (let ((addr (+ (logior (ash (mxf :3d set-constant-buffer-selector-b address-upper
                                    (reg-3d ch set-constant-buffer-selector-b))
                               32)
                          (reg-3d ch set-constant-buffer-selector-c))
-                 (reg-3d ch load-constant-buffer-offset))
-               v)
+                 (reg-3d ch load-constant-buffer-offset))))
+    (declare (type (unsigned-byte 64) addr))
+    (unless (= (mx-read32 addr) v)
+      (mx-write32 addr v)))
   (setf (reg-3d ch load-constant-buffer-offset) (wrap 32 (+ (reg-3d ch load-constant-buffer-offset) 4))))
 
 (defun mx-mme-flush (ch)

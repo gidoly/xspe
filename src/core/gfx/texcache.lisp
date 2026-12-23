@@ -571,5 +571,5 @@
     (when mark-dirty
       (texcache-mark-dirty-range gva (aref (rtc-span-bytes rc) slot)))
     (setf (aref (rtc-dirty rc) slot) 0)
-    (rtcache-dirty-remove rc slot))
+    (core:rtcache-dirty-remove rc slot))
   nil)

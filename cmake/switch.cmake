@@ -1752,6 +1752,28 @@ math(EXPR xspe_rt_targets_pow2 "${XSPE_MACHINE_RT_TARGETS} & (${XSPE_MACHINE_RT_
 if(NOT xspe_rt_targets_pow2 EQUAL 0)
     message(FATAL_ERROR "XSPE_MACHINE_RT_TARGETS=${XSPE_MACHINE_RT_TARGETS}: must be a power of 2")
 endif()
+# :present-views / :present-samplers, per-machine texture view/SRV and sampler cache capacities
+# (src/present/vkcache.lisp, src/present/dx12frame.lisp): default 64 for retro kits, larger on modern 3D consoles
+if(NOT XSPE_MACHINE_PRESENT_VIEWS)
+    set(XSPE_MACHINE_PRESENT_VIEWS 64)
+endif()
+if(NOT XSPE_MACHINE_PRESENT_VIEWS MATCHES "^[1-9][0-9]*$")
+    message(FATAL_ERROR "XSPE_MACHINE_PRESENT_VIEWS=${XSPE_MACHINE_PRESENT_VIEWS}: a count of views")
+endif()
+math(EXPR xspe_pv_pow2 "${XSPE_MACHINE_PRESENT_VIEWS} & (${XSPE_MACHINE_PRESENT_VIEWS} - 1)")
+if(NOT xspe_pv_pow2 EQUAL 0)
+    message(FATAL_ERROR "XSPE_MACHINE_PRESENT_VIEWS=${XSPE_MACHINE_PRESENT_VIEWS}: must be a power of 2")
+endif()
+if(NOT XSPE_MACHINE_PRESENT_SAMPLERS)
+    set(XSPE_MACHINE_PRESENT_SAMPLERS 64)
+endif()
+if(NOT XSPE_MACHINE_PRESENT_SAMPLERS MATCHES "^[1-9][0-9]*$")
+    message(FATAL_ERROR "XSPE_MACHINE_PRESENT_SAMPLERS=${XSPE_MACHINE_PRESENT_SAMPLERS}: a count of samplers")
+endif()
+math(EXPR xspe_ps_pow2 "${XSPE_MACHINE_PRESENT_SAMPLERS} & (${XSPE_MACHINE_PRESENT_SAMPLERS} - 1)")
+if(NOT xspe_ps_pow2 EQUAL 0)
+    message(FATAL_ERROR "XSPE_MACHINE_PRESENT_SAMPLERS=${XSPE_MACHINE_PRESENT_SAMPLERS}: must be a power of 2")
+endif()
 # :display-fourcc, the machine's display buffers' DRM format (XSPE_MACHINE_DISPLAY_FOURCC, 4 characters, from its
 # machine.cmake) as the number DRM gives it, the first character the low byte; 0 for a machine that names none
 set(xspe_display_fourcc 0)
@@ -1971,6 +1993,7 @@ string(CONCAT xspe_build_text
     "  :rec (${xspe_rec_lisp}) :rec-host :${XSPE_HOST}\n"
     "  :host \"${xspe_host_words}\" :host-map ${xspe_host_map_lisp} :mem-size ${xspe_mem_size} :mem-regions ${xspe_mem_regions_lisp}\n"
     "  :net-sockets ${XSPE_MACHINE_NET_SOCKETS} :rt-targets ${XSPE_MACHINE_RT_TARGETS} :display-fourcc ${xspe_display_fourcc}\n"
+    "  :present-views ${XSPE_MACHINE_PRESENT_VIEWS} :present-samplers ${XSPE_MACHINE_PRESENT_SAMPLERS}\n"
     "  :abi ${xspe_abi_lisp} :stack-ram ${xspe_stack_ram_lisp}\n"
     "  :platform :${xspe_platform_lisp} :os :${xspe_os_lisp} :input-host :${XSPE_INPUT_HOST_IS} :hid-paths (${xspe_hid_paths_lisp})\n"
     "  :pt-forms (${xspe_pt_forms_lisp})${xspe_cntfrq_lisp}${xspe_pac_lisp}\n"
