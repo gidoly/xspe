@@ -393,7 +393,7 @@
     (run1 cpu 'tld4-b :rd 52 :ra 61 :rb 66 :min-lod 1 :mask 1)
     (want "tld4.b min-lod 1: refused" (sm53-exc cpu) +exc-refused+)
     (run1 cpu 'tld4 :rd 52 :ra 62 :rb 65 :offset 4 :aoffi 1 :mask 1)
-    (want "tld4 aoffi 1: refused" (sm53-exc cpu) +exc-refused+)
+    (want "tld4 aoffi 1: ok" (sm53-exc cpu) 0)
     (run1 cpu 'tld4 :rd 52 :ra 62 :rb 65 :offset 4 :aoffi 3 :mask 1)
     (want "tld4 aoffi 3: illegal" (sm53-exc cpu) +exc-illegal+)
     (setr 68 #x01) (setr 69 #x02) (setr 70 #x04) (setr 71 #x08)

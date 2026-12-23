@@ -75,7 +75,7 @@
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::f2i-r
           isa.nvsass::ldg isa.nvsass::stg isa.nvsass::txd isa.nvsass::ast
-          isa.nvsass::s2r isa.nvsass::shr-i))
+          isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::vmnmx isa.nvsass::tld4))
 
 (let ((x (make-sm53dxr-xl)))
   (flet ((run-sm53 (label stage insns expect-win)
@@ -141,6 +141,18 @@
           (sm53dxr-stage x) (gfx-code shade-stage fragment))
     (let ((nb (sm53dxr-translate x 3 0 0)))
       (dxr-check "sm53-dxil-ps-shr-i-w-signed" (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))
+    ;; Verify VMNMX (imm-sign b50) and TLD4 (aoffi=2 PTP)
+    (setf (sm53dxr-stage x) (gfx-code shade-stage fragment)
+          (sm53dxr-unit-base x) 0
+          (sm53dxr-unit-count x) 16)
+    (dolist (spec '(("sm53-dxil-ps-vmnmx-imm-sign" #x3B34186061F71A26)
+                    ("sm53-dxil-ps-tld4-aoffi2-ptp" #xC8B800E7A0470204)))
+      (destructuring-bind (label word) spec
+        (setf (aref (sm53dxr-code x) 0) 0
+              (aref (sm53dxr-code x) 1) word
+              (aref (sm53dxr-code x) 2) #xE30000000007000F)
+        (let ((nb (sm53dxr-translate x 3 0 0)))
+          (dxr-check label (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))))
     ;; S2R R2, SR_Y_DIRECTION (#x12) with origin-bottom 0 and 1; route R2 (1-based 3) to color output 0
     (shade-iface-reset (sm53dxr-iface x) (gfx-code shade-stage fragment))
     (shade-iface-input (sm53dxr-iface x) 0 (gfx-code shade-slot y-direction) 0 0)
