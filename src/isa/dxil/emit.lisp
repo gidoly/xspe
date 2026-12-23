@@ -56,7 +56,8 @@
 (defconstant +dxil-shape-tex2d+      2)
 (defconstant +dxil-shape-tex3d+      4)
 (defconstant +dxil-shape-texcube+    5)
-(defconstant +dxil-shape-tex2darray+ 7)
+(defconstant +dxil-shape-tex2darray+   7)
+(defconstant +dxil-shape-texcubearray+ 9)
 
 ;; Canonical type indices in TYPE_BLOCK (dxil-emit-types)
 (defconstant +ty-void+     0)
@@ -147,15 +148,21 @@
 (defconstant +ty-texcube-u32-struct+    82)
 (defconstant +ty-texcube-u32-ptr+       83)
 (defconstant +ty-tex2darray-u32-struct+ 84)
-(defconstant +ty-tex2darray-u32-ptr+    85)
-(defconstant +ty-fn-u0i+                86) ; waveGetLaneIndex : i32 (i32)
-(defconstant +ty-fn-qop-i32+            87) ; quadOp.i32 : i32 (i32, i32, i8)
-(defconstant +ty-local-arr+             88) ; [4096 x i32]
-(defconstant +ty-local-ptr+             89) ; [4096 x i32]*
-(defconstant +ty-v4f32+                 90) ; <4 x float>
-(defconstant +ty-rwtex2d-struct+        91) ; %class.RWTexture2D<vector<float, 4> >
-(defconstant +ty-rwtex2d-ptr+           92)
-(defconstant +ty-gfx-ext-count+         93)
+(defconstant +ty-tex2darray-u32-ptr+      85)
+(defconstant +ty-fn-u0i+                  86) ; waveGetLaneIndex : i32 (i32)
+(defconstant +ty-fn-qop-i32+              87) ; quadOp.i32 : i32 (i32, i32, i8)
+(defconstant +ty-local-arr+               88) ; [4096 x i32]
+(defconstant +ty-local-ptr+               89) ; [4096 x i32]*
+(defconstant +ty-v4f32+                   90) ; <4 x float>
+(defconstant +ty-rwtex2d-struct+          91) ; %class.RWTexture2D<vector<float, 4> >
+(defconstant +ty-rwtex2d-ptr+             92)
+(defconstant +ty-texcubearray-struct+     93) ; %class.TextureCubeArray
+(defconstant +ty-texcubearray-ptr+        94)
+(defconstant +ty-texcubearray-i32-struct+ 95)
+(defconstant +ty-texcubearray-i32-ptr+    96)
+(defconstant +ty-texcubearray-u32-struct+ 97)
+(defconstant +ty-texcubearray-u32-ptr+    98)
+(defconstant +ty-gfx-ext-count+           99)
 
 ;; Intrinsic slot IDs (in dxm-fn-used bitmask, indices 0..36)
 (defconstant +dfn-createhandle+    0)
@@ -1469,7 +1476,17 @@
       (dxil-rec2 m +type-vector+ 4 +ty-f32+)
       (dxil-rec-str m +type-struct-name+ "class.RWTexture2D<vector<float, 4> >")
       (dxil-rec2 m +type-struct-named+ 0 +ty-v4f32+)
-      (dxil-rec2 m +type-pointer+ +ty-rwtex2d-struct+ 0)))
+      (dxil-rec2 m +type-pointer+ +ty-rwtex2d-struct+ 0)
+      ;; 93..98: TextureCubeArray float/int/uint structs & pointers
+      (dxil-rec-str m +type-struct-name+ "class.TextureCubeArray")
+      (dxil-rec5 m +type-struct-named+ 0 +ty-f32+ +ty-f32+ +ty-f32+ +ty-f32+)
+      (dxil-rec2 m +type-pointer+ +ty-texcubearray-struct+ 0)
+      (dxil-rec-str m +type-struct-name+ "class.TextureCubeArray<vector<int, 4> >")
+      (dxil-rec5 m +type-struct-named+ 0 +ty-i32+ +ty-i32+ +ty-i32+ +ty-i32+)
+      (dxil-rec2 m +type-pointer+ +ty-texcubearray-i32-struct+ 0)
+      (dxil-rec-str m +type-struct-name+ "class.TextureCubeArray<vector<unsigned int, 4> >")
+      (dxil-rec5 m +type-struct-named+ 0 +ty-i32+ +ty-i32+ +ty-i32+ +ty-i32+)
+      (dxil-rec2 m +type-pointer+ +ty-texcubearray-u32-struct+ 0)))
     (dxil-exit-block m)))
 
 (defun dxil-emit-fn-decl (m fn-ty is-proto paramattr)
@@ -1647,6 +1664,7 @@
              (4 +ty-tex3d-i32-ptr+)
              (5 +ty-texcube-i32-ptr+)
              (7 +ty-tex2darray-i32-ptr+)
+             (9 +ty-texcubearray-i32-ptr+)
              (t +ty-tex2d-i32-ptr+)))
           ((= tag +dxil-elem-u32+)
            (case shape
@@ -1654,6 +1672,7 @@
              (4 +ty-tex3d-u32-ptr+)
              (5 +ty-texcube-u32-ptr+)
              (7 +ty-tex2darray-u32-ptr+)
+             (9 +ty-texcubearray-u32-ptr+)
              (t +ty-tex2d-u32-ptr+)))
           (t
            (case shape
@@ -1661,6 +1680,7 @@
              (4 +ty-tex3d-ptr+)
              (5 +ty-texcube-ptr+)
              (7 +ty-tex2darray-ptr+)
+             (9 +ty-texcubearray-ptr+)
              (t +ty-tex2d-ptr+))))))
 
 (defun dxil-prep-gfx-consts (m)

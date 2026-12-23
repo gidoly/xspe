@@ -674,8 +674,8 @@
           ((member (car x) '(aes-sub-word aes-rot-word)) 32)
           ((eq (car x) 'core:host-tsc) 64)
           ;; a texture's component or quad exchange (src/core/shade.lisp): one 32-bit word
-          ((member (car x) '(shade-tex-sample shade-tex-fetch shade-tex-gather shade-tex-query shade-tex-grad
-                             shade-tex-lod shade-surf-load shade-quad-swap shade-quad-bcast)) 32)
+          ((member (car x) '(shade-tex-sample shade-tex-sample4 shade-tex-fetch shade-tex-gather shade-tex-query
+                             shade-tex-grad shade-tex-lod shade-surf-load shade-quad-swap shade-quad-bcast)) 32)
           ;; a float primitive's result is a pattern of its format
           ((and (member (car x) '(fconst fadd fsub fmul fdiv ffma fsqrt fround-int int-to-f fcvt fquiet
                                   fneg fabs fdefault-nan fapprox fmin fmax fexp2 flog2 fsin fcos))

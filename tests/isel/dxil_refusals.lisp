@@ -22,6 +22,10 @@
 (dxr-check "txd-shadow-refused" (= (grvxl-tex-invalid-p 4 (gfx-code shade-dim dim-2d) 0 +shade-sample-shadow+ 1 0 0) 1))
 (dxr-check "txd-project-refused" (= (grvxl-tex-invalid-p 4 (gfx-code shade-dim dim-2d) 0 +shade-sample-project+ 1 0 0) 1))
 (dxr-check "txd-3d-array-refused" (= (grvxl-tex-invalid-p 4 (gfx-code shade-dim dim-3d) 0 +shade-sample-array+ 1 0 0) 1))
+(dxr-check "tex-cube-array-shadow-refused"
+           (= (grvxl-tex-invalid-p 0 (gfx-code shade-dim dim-cube) 0
+                                   (logior +shade-sample-array+ +shade-sample-shadow+) 1 0 0)
+              1))
 
 ;; 2. isa.dxil capacity: >48 resources and 32x32 viewIdState (514 words > 256)
 (let ((m (isa.dxil:make-dxil-module)))
@@ -134,7 +138,7 @@
   :track-handle sm53-dxr-htrack
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::f2i-r
-          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::txd isa.nvsass::ast
+          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::tex isa.nvsass::txd isa.nvsass::ast
           isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::vmnmx isa.nvsass::tld4
           isa.nvsass::shfl isa.nvsass::fswzadd))
 
@@ -291,6 +295,48 @@
               (aref (sm53dxr-code x) 2) #xE30000000007000F)
         (let ((nb (sm53dxr-translate x 3 0 0)))
           (dxr-check label (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))))
+    ;; Non-DCE'd SM53 cube-array TEX (#xC1BA0087F0970400, writes R0..R3) -> DXIL TextureCubeArray SRV + non-undef c3
+    (shade-iface-reset (sm53dxr-iface x) (gfx-code shade-stage fragment))
+    (shade-iface-output (sm53dxr-iface x) 0 (gfx-code shade-slot color) 0)
+    (dotimes (c 4) (setf (aref (sm53dxr-out-reg x) c) (+ c 1)))
+    (setf (aref (sm53dxr-code x) 0) 0
+          (aref (sm53dxr-code x) 1) #xC1BA0087F0970400
+          (aref (sm53dxr-code x) 2) #xE30000000007000F
+          (sm53dxr-stage x) (gfx-code shade-stage fragment)
+          (sm53dxr-unit-base x) 0
+          (sm53dxr-unit-count x) 16)
+    (let* ((nb (sm53dxr-translate x 3 0 0))
+           (m *gd-m*)
+           (has-cube-arr-srv nil)
+           (has-non-undef-c3 nil)
+           (undef-f32 (isa.dxil::dxil-const-undef m isa.dxil:+ty-f32+)))
+      (dotimes (r (isa.dxil::dxm-res-n m))
+        (when (and (= (aref (isa.dxil::dxm-res-kind m) r) isa.dxil:+dxil-res-srv+)
+                   (= (aref (isa.dxil::dxm-res-shape m) r) isa.dxil:+dxil-shape-texcubearray+))
+          (setq has-cube-arr-srv t)))
+      (dotimes (i (isa.dxil::dxm-ins-n m))
+        (when (and (= (aref (isa.dxil::dxm-ins-kind m) i) isa.dxil::+ins-call+)
+                   (member (aref (isa.dxil::dxm-ins-op m) i)
+                           (list isa.dxil::+dfn-sample+ isa.dxil::+dfn-sample-bias+ isa.dxil::+dfn-sample-level+)))
+          (let ((c3 (aref (isa.dxil::dxm-ins-args m) (+ (* i isa.dxil::+dxil-arg-stride+) 6))))
+            (when (/= c3 undef-f32)
+              (setq has-non-undef-c3 t)))))
+      (dxr-check "sm53-dxil-ps-tex-cube-array"
+                 (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb)
+                      has-cube-arr-srv has-non-undef-c3)))
+    ;; Negative test: mixing TEX CUBE (array=0) and TEX CUBE_ARRAY (array=1) on unit 0 must refuse (why=11)
+    (let* ((wmix (isa.nvsass::sm53-program
+                  '((isa.nvsass::tex :rd 0 :ra 4 :rb 0 :offset 1 :mask 15 :ttype 3 :array 1)
+                    (isa.nvsass::tex :rd 0 :ra 4 :rb 0 :offset 1 :mask 15 :ttype 3 :array 0)
+                    (isa.nvsass::exit))))
+           (nmix (length wmix)))
+      (dotimes (i nmix) (setf (aref (sm53dxr-code x) i) (aref wmix i)))
+      (let ((nb-mix (sm53dxr-translate x nmix 0 0)))
+        (dxr-check "sm53-dxil-ps-tex-cube-array-conflict"
+                   (and (= nb-mix 0) (= (sm53dxr-why x) +gpuxl-why-texture+)))))
+    (setf (aref (sm53dxr-out-reg x) 1) 0
+          (aref (sm53dxr-out-reg x) 2) 0
+          (aref (sm53dxr-out-reg x) 3) 0)
     ;; S2R R2, SR_Y_DIRECTION (#x12) with origin-bottom 0 and 1; route R2 (1-based 3) to color output 0
     (shade-iface-reset (sm53dxr-iface x) (gfx-code shade-stage fragment))
     (shade-iface-input (sm53dxr-iface x) 0 (gfx-code shade-slot y-direction) 0 0)

@@ -113,24 +113,24 @@
     (or *grv-gpu-tex-tiles*
         (setq *grv-gpu-tex-tiles*
               (let ((extra nil))
-                (flet ((tile (op params kind body)
-                         (push (list :op op :rkind :u32 :lanes 1 :params (cons 'h params)
-                                     :okinds (cons :handle (mapcar (constantly kind) params)) :body body)
-                               extra)))
+                (flet ((tile (op-pfx params kind fn-and-args)
+                         (dotimes (k 4)
+                           (push (list :op (append op-pfx (list k)) :rkind :u32 :lanes 1 :params (cons 'h params)
+                                       :okinds (cons :handle (mapcar (constantly kind) params))
+                                       :body (list* (car fn-and-args) k 'h (cdr fn-and-args)))
+                                 extra))))
                   (dotimes (dim 4)
                     (dolist (flags '(0 4))
-                      (dotimes (k 4)
-                        (tile (list :tex :grad dim 0 flags k) '(x y z dx0 dx1 dx2 dy0 dy1 dy2) :f32
-                              `(shade-tex-grad ,k h ,dim ,flags x y z dx0 dx1 dx2 dy0 dy1 dy2))
-                        (tile (list :tex :lod dim 0 flags k) '(x y z) :f32 `(shade-tex-lod ,k h ,dim ,flags x y z)))))
-                  (dolist (dim '(0 1 2))
+                      (tile (list :tex :grad dim 0 flags) '(x y z dx0 dx1 dx2 dy0 dy1 dy2) :f32
+                            `(shade-tex-grad ,dim ,flags x y z dx0 dx1 dx2 dy0 dy1 dy2))
+                      (tile (list :tex :lod dim 0 flags) '(x y z) :f32 `(shade-tex-lod ,dim ,flags x y z))))
+                  (dotimes (dim 3)
                     (dolist (flags '(8 12))
-                      (dotimes (k 4)
-                        (tile (list :tex :fetch dim 0 flags k) '(x y z lod) :u32
-                              `(shade-tex-fetch ,k h ,dim ,flags x y z lod)))))
+                      (tile (list :tex :fetch dim 0 flags) '(x y z lod) :u32 `(shade-tex-fetch ,dim ,flags x y z lod))))
+                  (dotimes (mode 3)
+                    (tile (list :tex :sample4 3 mode 4) '(x y z w lod) :f32 `(shade-tex-sample4 3 ,mode 4 x y z w 0 lod)))
                   ;; a 2D surface, formatted; a raw load reads the texel's own bits, which IMAGE-LOAD4 does not give
-                  (dotimes (k 4)
-                    (tile (list :surf :load 3 k) '(x y z) :u32 `(shade-surf-load ,k h 3 0 x y z))))
+                  (tile '(:surf :load 3) '(x y z) :u32 '(shade-surf-load 3 0 x y z)))
                 (append (gpu-tex-tiles) (nreverse extra))))))
 
   (defun grv-gpu-f64-tiles (fenv)
@@ -667,7 +667,7 @@
                    `(,(s "SURF-LOAD") x ,(fourth op) a b c))
                   ((and (consp op) (eq (car op) :tex))
                    (destructuring-bind (what dim mode flags comp) (cdr op)
-                     (let ((wcode (ecase what (:sample 0) (:fetch 1) (:gather 2) (:query 3) (:grad 4) (:lod 5)))
+                     (let ((wcode (ecase what ((:sample :sample4) 0) (:fetch 1) (:gather 2) (:query 3) (:grad 4) (:lod 5)))
                            (rest-args (loop for sym in (subseq '(b c d e f a6 a7 a8 a9) 0 (max 0 (- nargs 1)))
                                             collect `(if (= ,sym 0) 0 (- ,sym 1)))))
                        `(,(s "TEX") x ,wcode ,dim ,mode ,flags ,comp a
@@ -1344,7 +1344,7 @@
                                        (logtest flags (logior +shade-sample-shadow+ +shade-sample-array+ +shade-sample-project+ 8)))
                                (setf (,(s "TEX-CORNER-UNFIT") x) (logior (,(s "TEX-CORNER-UNFIT") x) (ash 1 slot))))))
                        (unless (= what 3)
-                         (let ((mask ,(if spv-p `(logior +shade-sample-shadow+ +shade-sample-array+ 8) `+shade-sample-shadow+)))
+                         (let ((mask ,(if spv-p `(logior +shade-sample-shadow+ +shade-sample-array+ 8) `(logior +shade-sample-shadow+ +shade-sample-array+))))
                            (declare (type u32 mask))
                            (when (and (= (aref (,(s "TEX-HAS-DIM") x) slot) 1)
                                       (or (/= (aref (,(s "TEX-DIM") x) slot) dim)

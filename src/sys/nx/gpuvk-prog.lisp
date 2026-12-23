@@ -120,6 +120,9 @@
                    ;; SPIR-V 1.3: the program swaps values within its quad
                    (when (and (/= n 0) (= (aref (,(slot "WORDS") x) 1) #x00010300) (= (mx-vk-quad-ok-p stage) 0))
                      (setf n 0 (,(slot "WHY") x) 253))
+                   ;; SampledCubeArray requires VkPhysicalDeviceFeatures.imageCubeArray
+                   (when (and (/= n 0) (/= isel:*gs-cap-cube-arr* 0) (= (present:host-vkp-image-cube-array) 0))
+                     (setf n 0 (,(slot "WHY") x) 253))
                    (unless (= n 0)
                      (setq h (present:present-vk-module (present:pr-device p) (,(slot "WORDS") x) n))
                      (when (= h 0) (setf (,(slot "WHY") x) 254))))))

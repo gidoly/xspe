@@ -301,7 +301,7 @@
   (export '(grvspv-compile grvspv-compile-stage grvspv-compile-iface grvspv-compile-spvxl grvspv-compile-vs grvspv-compile-fs
             *gs-iface* *gs-use-iface* *gs-harness* *gs-nan-preserve* *gs-denorm-preserve* *gs-allow-fpow*
             *gs-sb-set* *gs-sb-base* *gs-sb-readonly* *gs-sb-flat* *gs-const-pool-data* *gs-const-pool-words*
-            *gs-priv-words* *gs-raster-mem-bits* *gs-int64* *gs-float64* *gs-img-set* *gs-img-base*
+            *gs-priv-words* *gs-raster-mem-bits* *gs-int64* *gs-float64* *gs-cap-cube-arr* *gs-img-set* *gs-img-base*
             *gs-lds-dwords* *gs-local-x* *gs-local-y* *gs-local-z* *gs-approx*
             *gs-words* *gs-words-n* *grvspv-why* *grvspv-why-kind*)))
 
@@ -975,11 +975,11 @@
   (let ((m *gs-m*))
     (if (= *gs-spvxl* 1)
         (let ((y (if (= dim (gfx-code shade-dim dim-1d)) (gs-const 2 #x3F000000) tt))
-              (three (or (= dim (gfx-code shade-dim dim-3d)) (= dim (gfx-code shade-dim dim-cube)) (= arrayed 1))))
+              (cube (= dim (gfx-code shade-dim dim-cube))))
           (declare (type u32 y))
-          (if three
-              (isa.spirv:spv-op m isa.spirv::OpCompositeConstruct (gs-v3f32) :new s y r)
-              (isa.spirv:spv-op m isa.spirv::OpCompositeConstruct (gs-v2f32) :new s y)))
+          (cond ((and cube (= arrayed 1)) (isa.spirv:spv-op m isa.spirv::OpCompositeConstruct (gs-v4f32) :new s y r q))
+                ((or (= dim (gfx-code shade-dim dim-3d)) cube (= arrayed 1)) (isa.spirv:spv-op m isa.spirv::OpCompositeConstruct (gs-v3f32) :new s y r))
+                (t (isa.spirv:spv-op m isa.spirv::OpCompositeConstruct (gs-v2f32) :new s y))))
         (cond ((= dim (gfx-code shade-dim dim-1d))
                (if (= arrayed 1) (isa.spirv:spv-op m isa.spirv::OpCompositeConstruct (gs-v2f32) :new s tt) s))
               ((= dim (gfx-code shade-dim dim-2d))

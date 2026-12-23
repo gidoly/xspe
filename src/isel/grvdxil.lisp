@@ -658,7 +658,7 @@
   (cond ((= dim 0) isa.dxil:+dxil-shape-tex1d+)
         ((= dim 1) (if (logtest flags 4) isa.dxil:+dxil-shape-tex2darray+ isa.dxil:+dxil-shape-tex2d+))
         ((= dim 2) isa.dxil:+dxil-shape-tex3d+)
-        ((= dim 3) isa.dxil:+dxil-shape-texcube+)
+        ((= dim 3) (if (logtest flags 4) isa.dxil:+dxil-shape-texcubearray+ isa.dxil:+dxil-shape-texcube+))
         (t 0)))
 
 (defun gd-setup-gfx-sigs-iface (stage)
@@ -1063,7 +1063,7 @@
                          r (isa.dxil:dxil-emit-binop m (gd-inst-code "fdiv") isa.dxil:+ty-f32+ r q)))
                  (cond ((= dim 0) (setq c0 s c1 (if (= *gd-use-iface* 1) (isa.dxil:dxil-const-f32 m #x3F000000) uf)))
                        ((= dim 1) (setq c0 s c1 tt c2 (if (logtest flags 4) r uf)))
-                       (t (setq c0 s c1 tt c2 r)))
+                       (t (setq c0 s c1 tt c2 r c3 (if (and (= dim 3) (logtest flags 4)) q uf))))
                  (let ((eff-lod (if (= what 4) 3 (if (and (= *gd-use-iface* 1) (= frag 0) (<= lod 1)) 2 lod))))
                    (declare (type u32 eff-lod))
                    (if (logtest flags 2)

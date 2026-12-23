@@ -273,6 +273,18 @@
                               ,(if (= l 1) 'm0 0))
          (tex-mask-write c0 c1 c2 c3)))))
 
+(defmacro tex-form-cube-arr (handle rb-off lod-kind l flags a)
+  (let ((lod-code (tex-code 'shade-lod lod-kind)))
+    `(let* ((h ,handle) (tl ,(if (= l 1) `(reg gpr ,(if (= rb-off 0) 'rb `(tex-reg rb ,rb-off))) 0))
+            (tw (tex-layer ,a)) (tx (reg gpr (tex-reg ,a 1)))
+            (ty (reg gpr (tex-reg ,a 2))) (tz (reg gpr (tex-reg ,a 3)))
+            (c0 (shade-tex-sample4 0 h ,(tex-code 'shade-dim 'dim-cube) ,lod-code ,flags tx ty tz tw 0 tl))
+            (c1 (shade-tex-sample4 1 h ,(tex-code 'shade-dim 'dim-cube) ,lod-code ,flags tx ty tz tw 0 tl))
+            (c2 (shade-tex-sample4 2 h ,(tex-code 'shade-dim 'dim-cube) ,lod-code ,flags tx ty tz tw 0 tl))
+            (c3 (shade-tex-sample4 3 h ,(tex-code 'shade-dim 'dim-cube) ,lod-code ,flags tx ty tz tw 0 tl)))
+       (declare (type (unsigned-byte 32) h tl tw tx ty tz c0 c1 c2 c3))
+       (tex-mask-write c0 c1 c2 c3))))
+
 ;;; TEX's forms for one level mode: a dimension and the array and depth compare bits
 (defmacro tex-forms (handle rb-off lod-kind l has-aoffi)
   `(case (logior (ash ttype 2) (ash array 1) dc)
@@ -288,7 +300,8 @@
      (#b1000 (tex-form ,handle ,rb-off dim-3d 3 ,lod-kind ,l 0 ra ,has-aoffi))
      (#b1100 (tex-form ,handle ,rb-off dim-cube 3 ,lod-kind ,l 0 ra ,has-aoffi))
      (#b1101 (tex-form ,handle ,rb-off dim-cube 3 ,lod-kind ,l 2 ra ,has-aoffi))
-     ;; a cube array (its layer and three coordinates) and the 3D forms with an array or a compare
+     (#b1110 (tex-form-cube-arr ,handle ,rb-off ,lod-kind ,l 4 ra))
+     ;; cube-array depth compare and 3D array/compare forms
      (t (raise :not-described))))
 
 (defmacro tex-body (handle rb-off)

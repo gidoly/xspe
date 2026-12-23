@@ -18,7 +18,7 @@
     #:+dxil-sem-psize+ #:+dxil-sem-sv-vertexid+ #:+dxil-sem-sv-instanceid+
     #:+dxil-res-srv+ #:+dxil-res-uav+ #:+dxil-res-cbv+ #:+dxil-res-smp+
     #:+dxil-shape-tex1d+ #:+dxil-shape-tex2d+ #:+dxil-shape-tex3d+ #:+dxil-shape-texcube+
-    #:+dxil-shape-tex2darray+
+    #:+dxil-shape-tex2darray+ #:+dxil-shape-texcubearray+
     #:+ty-i1+ #:+ty-i8+ #:+ty-i32+ #:+ty-i64+ #:+ty-f32+ #:+ty-f32-ptr+ #:+ty-i32-ptr+
     #:+dxil-cty-default+ #:+dxil-cty-f32+ #:+dxil-cty-u32+ #:+dxil-cty-i32+
     #:+dxil-elem-f32+ #:+dxil-elem-i32+ #:+dxil-elem-u32+

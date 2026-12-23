@@ -334,6 +334,7 @@ static struct {
 	int provoking_vertex, list_restart, patch_list_restart;
 	int tex_bc, tex_astc_ldr, tex_etc2; /* compressed texture features enabled on P.dev */
 	int int64;                        /* shaderInt64 on: 64-bit integers in the rasterizers' shaders */
+	int image_cube_array;             /* imageCubeArray on: SampledCubeArray / VK_IMAGE_VIEW_TYPE_CUBE_ARRAY */
 	int float64;                      /* shaderFloat64 on: 64-bit floats in them (the GS's HLE depth) */
 	/* without VK_KHR_push_descriptor: each draw's textures are a set of
 	   tex_pool[slot], which frame_begin empties once that slot's fence completes */
@@ -1863,11 +1864,12 @@ static int make_device(void)
 	f2.features.shaderFloat64 = has.shaderFloat64;
 	P.float64 = has.shaderFloat64 == VK_TRUE;
 	f2.features.fragmentStoresAndAtomics = has.fragmentStoresAndAtomics;
+	f2.features.imageCubeArray = has.imageCubeArray;
+	P.image_cube_array = has.imageCubeArray == VK_TRUE;
 #if defined(KIT_VK_FORMAT_PICK) && !defined(KIT_VK_DYNAMIC)
 	/* a spec or profile build samples the compressed formats the device has (present-pick-formats): enable them */
 	f2.features.textureCompressionBC = !key_off("textureCompressionBC") ? has.textureCompressionBC : VK_FALSE;
-	f2.features.textureCompressionASTC_LDR =
-		!key_off("textureCompressionASTC_LDR") ? has.textureCompressionASTC_LDR : VK_FALSE;
+	f2.features.textureCompressionASTC_LDR = !key_off("textureCompressionASTC_LDR") ? has.textureCompressionASTC_LDR : VK_FALSE;
 	f2.features.textureCompressionETC2 = !key_off("textureCompressionETC2") ? has.textureCompressionETC2 : VK_FALSE;
 #endif
 	P.tex_bc = f2.features.textureCompressionBC == VK_TRUE;
@@ -5696,6 +5698,12 @@ uint32_t CTIL_N(host_vkp_shader_float64)(void)
 uint32_t CTIL_N(host_vkp_shader_int64)(void)
 {
 	return P.open && P.int64 ? 1u : 0u;
+}
+
+/* 1 when the device was made with imageCubeArray (SampledCubeArray / VK_IMAGE_VIEW_TYPE_CUBE_ARRAY) */
+uint32_t CTIL_N(host_vkp_image_cube_array)(void)
+{
+	return P.open && P.image_cube_array ? 1u : 0u;
 }
 
 /* a compute pipeline of shader MODULE (entry "main") in the raster layout -> its handle, 0 on failure.

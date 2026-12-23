@@ -199,9 +199,19 @@
       (when (= (aref (vkc-crop-image c) i) image)
         (return t)))))
 
+(declaim (type (unsigned-byte 32) *vkcache-cube-arr-refused*))
+(defparameter *vkcache-cube-arr-refused* 0 "cube-array image views refused when the device lacks imageCubeArray")
+
 (defun present-tex-view (p image format view-type swizzle aspect &optional (levels 1) (layers 1))
   "cached or newly created VkImageView of IMAGE, by its number and that number's generation -> handle, 0 on failure"
   (declare (type present p) (type (unsigned-byte 32) image format view-type swizzle aspect levels layers))
+  (when (and (= view-type (vk-value VK_IMAGE_VIEW_TYPE_CUBE_ARRAY))
+             (= (host-vkp-image-cube-array) 0))
+    (when (= *vkcache-cube-arr-refused* 0)
+      (host-write-string "present: a cube-array image view is refused, for the device has no imageCubeArray")
+      (host-newline))
+    (setq *vkcache-cube-arr-refused* (+ *vkcache-cube-arr-refused* 1))
+    (return-from present-tex-view 0))
   (let* ((c *present-vkcache*)
          (eff-lv (if (and (> levels 1)
                           (or (present-has-target-image-p p image)

@@ -1739,7 +1739,9 @@
   "1 when texture operation (WHAT 0=sample,1=fetch,2=gather,3=query,4=grad,5=lod) violates rules."
   (declare (type u32 what dim mode flags) (type u8 frag int-p full-p))
   (if (or (and (= full-p 0) (/= int-p 0) (logtest flags +shade-sample-shadow+))
-          (and (= full-p 0) (/= what 3) (logtest flags +shade-sample-array+) (/= dim (gfx-code shade-dim dim-2d)))
+          (and (= dim (gfx-code shade-dim dim-cube)) (logtest flags +shade-sample-array+) (logtest flags +shade-sample-shadow+))
+          (and (= full-p 0) (/= what 3) (logtest flags +shade-sample-array+)
+               (not (or (= dim (gfx-code shade-dim dim-2d)) (and (= what 0) (= dim (gfx-code shade-dim dim-cube))))))
           (case what
             (0 (or (and (= full-p 0) (/= int-p 0) (= dim (gfx-code shade-dim dim-cube)))
                    (= mode (gfx-code shade-lod gradient))))
