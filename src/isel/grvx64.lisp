@@ -539,6 +539,10 @@
                               unless (and (consp a) (eq (car a) :imm)) collect `(gx-unpin-release ,v))
                       d)))))))
 
+  (defun grvx64-kind-form (name plan)
+    (declare (ignore name))
+    (grvx64-plan-code plan))
+
   (defun grvx64-fuse-call (plan x bind)
     `(gx-def ,x ,(grvx64-plan-code plan bind))))
 
@@ -612,14 +616,9 @@
          "print the active CPU vector/FMA profile tag"
          (host-write-string ,(grvx64-profile-tag))
          nil)
-       (defun gx-emit-kind (x)
-         (declare (type u32 x))
-         (let ((k (aref *grv-kind* x)))
-           (declare (type u32 k))
-           (cond ,@(loop for (name plan) in all
-                         collect `((= k ,(grv-kind-number name)) ,(grvx64-plan-code plan)))
-                 (t +grv-none+))))
-       (define-grv-fuse-switches grvx64 ,resolved-fusions grvx64-fuse-call))))
+       (define-grv-plans grvx64 :x64 ,(loop for (name plan price) in all collect (list name price plan))
+         ,resolved-fusions nil :kind-fn grvx64-kind-form :fuse-fn grvx64-fuse-call
+         :emit-name gx-emit-kind :default +grv-none+ :return-one nil :populate nil))))
 
 ;;; ---- run time: the state of one compile
 

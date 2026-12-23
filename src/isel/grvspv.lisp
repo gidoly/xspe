@@ -250,10 +250,7 @@
            (want (if (eq (getf tl :spv-rkind) :bool) :bool :u32)))
       `(setf (aref *gs-id* ,x) ,(grvspv-gen plan want (lambda (n) `(gs-val ,(funcall bind n))) nil)))))
 
-(defconstant +grvspv-expand-slot+ (grv-reserve-expand-slot :spv))
-(declaim (type (simple-array (unsigned-byte 8) (256)) *grvspv-expanded*))
-(defvar *grvspv-expanded* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
-  "the kinds the SPIR-V back end expands (grvexp.lisp), registered as :spv")
+(define-grv-expand-table grvspv :spv)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(grvspv-plan-cost grvspv-kind-cost))
@@ -286,24 +283,13 @@
             c)))))
 
 (defmacro define-grvspv-plans (host kinds fusions &optional expand)
-  "the back end's switches from grvrules.lisp's plans (the file cmake/grvspv.lisp writes); EXPAND the kinds of
-   no form that grvexp.lisp expands; a kind of no plan and no expansion is refused (*GRVSPV-WHY* 1)"
   (declare (ignore host))
   `(progn
      (eval-when (:compile-toplevel :load-toplevel :execute)
        (setq *grvspv-kind-plans* ',(loop for (name cost plan) in kinds when plan collect (cons name plan))
              *grvspv-kind-cost-memo* nil))
-     (grv-populate-backend-tables *grvspv-expanded* :spv ,kinds ,expand)
-     (defun grvspv-emit-kind (x)
-       "node X by its kind's plan -> 1, or 0: no plan"
-       (declare (type u32 x))
-       (let ((k (aref *grv-kind* x)))
-         (declare (type u32 k))
-         (cond ,@(loop for (name cost plan) in kinds
-                       when plan
-                         collect `((= k ,(grv-kind-number name)) ,(grvspv-kind-form name plan) 1))
-               (t 0))))
-     (define-grv-fuse-switches grvspv ,fusions grvspv-fuse-form)))
+     (define-grv-plans grvspv :spv ,kinds ,fusions ,expand
+       :kind-fn grvspv-kind-form :fuse-fn grvspv-fuse-form)))
 
 ;;; ---- the run time's state
 

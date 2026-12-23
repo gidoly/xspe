@@ -86,28 +86,11 @@
 
   nil)
 
-(defconstant +grvi915-expand-slot+ (grv-reserve-expand-slot :i915))
-(declaim (type (simple-array (unsigned-byte 8) (256)) *grvi915-expanded*))
-(defvar *grvi915-expanded* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
-  "the kinds the i915 back end expands")
+(define-grv-expand-table grvi915 :i915)
 
 (defmacro define-grv-host-plans (host kinds fusions &optional expand)
-  "the back end's switches from grvrules.lisp's plans (the file cmake/grvi915.lisp writes); EXPAND the
-   kinds of no form that grvexp.lisp expands (per-backend :i915 table, set when the kit is built)"
   (declare (ignore host))
-  `(progn
-     (grv-populate-backend-tables *grvi915-expanded* :i915 ,kinds ,expand)
-     (defun grvi915-emit-kind (x)
-       "node X by its kind's form -> 1, or 0: no form"
-       (declare (type u32 x))
-       (let ((k (aref *grv-kind* x)))
-         (declare (type u32 k))
-         (cond ,@(loop for (name cost plan) in kinds
-                       collect `((= k ,(grv-kind-number name))
-                                 ,(grvi915-emit-call plan 'x (lambda (n) `(grv-arg-of x ,n)))
-                                 1))
-               (t 0))))
-     (define-grv-fuse-switches grvi915 ,fusions grvi915-emit-call)))
+  `(define-grv-plans grvi915 :i915 ,kinds ,fusions ,expand :emit-fn grvi915-emit-call))
 
 ;;; ---- the run time's state
 

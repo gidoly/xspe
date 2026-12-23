@@ -103,30 +103,12 @@
 
   nil)
 
-(defconstant +grvadreno-expand-slot+ (grv-reserve-expand-slot :adreno))
-(declaim (type (simple-array (unsigned-byte 8) (256)) *grvadreno-expanded*))
-(defvar *grvadreno-expanded* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
-  "the kinds the Adreno back end expands")
+(define-grv-expand-table grvadreno :adreno)
 
 (defmacro define-grvadreno-plans (host kinds fusions &optional expand)
-  "the back end's switches from grvrules.lisp's plans (the file cmake/grvadreno.lisp writes); EXPAND the kinds of
-   no form that grvexp.lisp expands (division, popcnt, clz); a kind of no plan and no expansion has no form here
-   (the back end's own: mul; else refused)"
   (declare (ignore host))
-  `(progn
-     (grv-populate-backend-tables *grvadreno-expanded* :adreno ,kinds ,expand :extra-var isa.adreno:*adreno-grv-own-costs*)
-     (defun grvadreno-emit-kind (x)
-       "node X by its kind's form -> 1, or 0: no form"
-       (declare (type u32 x))
-       (let ((k (aref *grv-kind* x)))
-         (declare (type u32 k))
-         (cond ,@(loop for (name cost plan) in kinds
-                       when plan
-                         collect `((= k ,(grv-kind-number name))
-                                   ,(ad-emit-call plan 'x (lambda (n) `(grv-arg-of x ,n)))
-                                   1))
-               (t 0))))
-     (define-grv-fuse-switches grvadreno ,fusions ad-emit-call)))
+  `(define-grv-plans grvadreno :adreno ,kinds ,fusions ,expand
+     :emit-fn ad-emit-call :extra-var isa.adreno:*adreno-grv-own-costs*))
 
 ;;; ---- the run time's state
 

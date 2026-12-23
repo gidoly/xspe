@@ -132,28 +132,13 @@
       (ldb (byte 32 0) (rd-base-enc sym))
       (rd-base-enc sym)))
 
-(defconstant +grvrdna-expand-slot+ (grv-reserve-expand-slot :rdna))
-(declaim (type (simple-array (unsigned-byte 8) (256)) *grvrdna-expanded*))
-(defvar *grvrdna-expanded* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
-  "the kinds the RDNA back end expands")
+(define-grv-expand-table grvrdna :rdna)
 
 (defmacro define-grvrdna-plans (host kinds fusions &optional expand)
   (declare (ignore host))
-  `(progn
-     (grv-populate-backend-tables *grvrdna-expanded* :rdna ,kinds ,expand :extra-var isa.rdna:*rdna-grv-own-costs*
-                                  :leaf-fn isa.rdna:rdna-grv-leaf-cost :leaf-key :rdna-inline-u32)
-     (defun grvrdna-emit-kind (x)
-       "node X by its proved RDNA plan -> 1, or 0: handled by back end's own emitters"
-       (declare (type u32 x))
-       (let ((k (aref *grv-kind* x)))
-         (declare (type u32 k))
-         (cond ,@(loop for (name cost plan) in kinds
-                       when plan
-                         collect `((= k ,(grv-kind-number name))
-                                   ,(rd-emit-call plan 'x (lambda (n) `(grv-arg-of x ,n)))
-                                   1))
-               (t 0))))
-     (define-grv-fuse-switches grvrdna ,fusions rd-emit-call)))
+  `(define-grv-plans grvrdna :rdna ,kinds ,fusions ,expand
+     :emit-fn rd-emit-call :extra-var isa.rdna:*rdna-grv-own-costs*
+     :leaf-fn isa.rdna:rdna-grv-leaf-cost :leaf-key :rdna-inline-u32))
 
 ;;; ---- run-time state (Data-Oriented, zero dynamic allocation) -------------------------------------
 

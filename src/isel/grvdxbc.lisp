@@ -97,6 +97,12 @@
 
   (defmacro gx-code (name) "DXBC's opcode of NAME" (gx-code-of name))
 
+  (defun grvdxbc-kind-form (name plan)
+    `(setf (aref *gx-id* x)
+           ,(if (and (not (eq *grv-float-model* :unsafe)) (grvdxbc-nan-p name))
+                `(gx-canon-nan ,(grvdxbc-gen plan))
+                (grvdxbc-gen plan))))
+
   (defparameter *grvdxbc-not-lowered*
     '("gamma" "theta" "out" "arg" "param" "group-id" "local-id" "barrier" "atomic-add" "atomic-and" "atomic-or"
       "image-load" "image-store" "input" "output" "cbank" "kill" "sample" "ddx" "ddy")
@@ -104,30 +110,11 @@
 
 (defmacro gx-not-lowered-p (k) `(or ,@(mapcar (lambda (n) `(= ,k ,(grv-kind-number n))) *grvdxbc-not-lowered*)))
 
-(defconstant +grvdxbc-expand-slot+ (grv-reserve-expand-slot :dxbc))
-(declaim (type (simple-array (unsigned-byte 8) (256)) *grvdxbc-expanded*))
-(defvar *grvdxbc-expanded* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
-  "the kinds the DXBC back end expands (grvexp.lisp), registered as :dxbc")
+(define-grv-expand-table grvdxbc :dxbc)
 
 (defmacro define-grvdxbc-plans (host kinds fusions &optional expand)
-  "GRVDXBC-EMIT-KIND from the proved plans KINDS; the fusions are not used (a straight line of plans)"
   (declare (ignore host fusions))
-  `(progn
-     (grv-populate-backend-tables *grvdxbc-expanded* :dxbc ,kinds ,expand)
-     (defun grvdxbc-emit-kind (x)
-       "node X's value by its kind's plan -> 1, or 0 when the kind has none"
-       (declare (type u32 x))
-       (let ((k (aref *grv-kind* x)))
-         (declare (type u32 k))
-         (cond ,@(loop for (name cost plan) in kinds
-                       when plan
-                         collect `((= k ,(grv-kind-number name))
-                                   (setf (aref *gx-id* x)
-                                         ,(if (and (not (eq *grv-float-model* :unsafe)) (grvdxbc-nan-p name))
-                                              `(gx-canon-nan ,(grvdxbc-gen plan))
-                                              (grvdxbc-gen plan)))
-                                   1))
-               (t 0))))))
+  `(define-grv-plans grvdxbc :dxbc ,kinds nil ,expand :kind-fn grvdxbc-kind-form))
 
 ;;; ---- run time
 

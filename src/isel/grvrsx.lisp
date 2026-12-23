@@ -489,31 +489,21 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun grx-plans-form (prog prefix emit-call kinds fusions expand)
     "PROG's switches from grvrules.lisp's plans, their functions' names from PREFIX"
-    (let ((special (grx-special-kinds prog kinds expand)))
-      `(progn
-         (grv-populate-backend-tables ,(intern (format nil "*~A-EXPANDED*" prefix) :isel) ,prog ,kinds
-                                      ,(remove-if (lambda (n) (find n special :key #'first :test #'string=)) expand))
-         (defun ,(intern (format nil "~A-EMIT-KIND" prefix) :isel) (x)
-           "node X by its kind's form -> 1, or 0: no form"
-           (declare (type u32 x))
-           (let ((k (aref *grv-kind* x)))
-             (declare (type u32 k))
-             (cond ,@(loop for (name nil plan) in kinds
-                           when plan
-                             collect `((= k ,(grv-kind-number name)) ,(grx-emit-call-of prog plan 'x (lambda (n) `(grv-arg-of x ,n))) 1))
-                   ,@(loop for (name how at left op) in special
-                           collect (let ((node `(grv-arg-of x ,at)))
-                                     `((and (= k ,(grv-kind-number name))
-                                            ,(if (eq how :one)
-                                                 `(and (grv-const-p ,node) (= (grx-word-value ,node) ,*rsxfp-one*))
-                                                 `(and (grv-ra-direct-p ,node) (= (grx-sign-node (grv-ra-node-of ,node)) 2))))
-                                       ;; what is made absolute, the instruction makes so itself
-                                       ,(grx-emit-call-of prog (list op 0) 'x (lambda (n) (declare (ignore n))
-                                                                                (if (eq how :one) `(grv-arg-of x ,left)
-                                                                                    `(grv-arg-of (grv-ra-node-of ,node) 0))))
-                                       1)))
-                   (t 0))))
-         (define-grv-fuse-switches ,prefix ,fusions ,emit-call)))))
+    (let* ((special (grx-special-kinds prog kinds expand))
+           (extra (loop for (name how at left op) in special
+                        collect (let ((node `(grv-arg-of x ,at)))
+                                  `((and (= (aref *grv-kind* x) ,(grv-kind-number name))
+                                         ,(if (eq how :one)
+                                              `(and (grv-const-p ,node) (= (grx-word-value ,node) ,*rsxfp-one*))
+                                              `(and (grv-ra-direct-p ,node) (= (grx-sign-node (grv-ra-node-of ,node)) 2))))
+                                    ;; what is made absolute, the instruction makes so itself
+                                    ,(grx-emit-call-of prog (list op 0) 'x (lambda (n) (declare (ignore n))
+                                                                             (if (eq how :one) `(grv-arg-of x ,left)
+                                                                                 `(grv-arg-of (grv-ra-node-of ,node) 0))))
+                                    1)))))
+      `(define-grv-plans ,prefix ,prog ,kinds ,fusions
+         ,(remove-if (lambda (n) (find n special :key #'first :test #'string=)) expand)
+         :emit-fn ,emit-call :extra-clauses ,extra))))
 
 (defmacro define-grvrsx-vp-plans (host kinds fusions &optional expand)
   "the vertex program's switches from grvrules.lisp's plans (the file cmake/grvrsx.lisp writes)"

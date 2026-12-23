@@ -204,26 +204,12 @@
            (want (if (eq (getf tl :dxil-rkind) :bool) :bool :u32)))
       `(setf (aref *gd-id* ,x) ,(grvdxil-gen plan want (lambda (n) `(gd-val ,(funcall bind n))) nil)))))
 
-(defconstant +grvdxil-expand-slot+ (grv-reserve-expand-slot :dxil))
-(declaim (type (simple-array (unsigned-byte 8) (256)) *grvdxil-expanded*))
-(defvar *grvdxil-expanded* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
-  "The kinds the DXIL back end expands (grvexp.lisp), registered as :dxil.")
+(define-grv-expand-table grvdxil :dxil)
 
 (defmacro define-grvdxil-plans (host kinds fusions &optional expand)
-  "Generate GRVDXIL-EMIT-KIND and fusion switch functions from proved DXIL plans."
   (declare (ignore host))
-  `(progn
-     (grv-populate-backend-tables *grvdxil-expanded* :dxil ,kinds ,expand)
-     (defun grvdxil-emit-kind (x)
-       "Emit DXIL instructions for node X by its proved kind plan -> 1, or 0 if unmapped."
-       (declare (type u32 x))
-       (let ((k (aref *grv-kind* x)))
-         (declare (type u32 k))
-         (cond ,@(loop for (name cost plan) in kinds
-                       when plan
-                         collect `((= k ,(grv-kind-number name)) ,(grvdxil-kind-form name plan) 1))
-               (t 0))))
-     (define-grv-fuse-switches grvdxil ,fusions grvdxil-fuse-form)))
+  `(define-grv-plans grvdxil :dxil ,kinds ,fusions ,expand
+     :kind-fn grvdxil-kind-form :fuse-fn grvdxil-fuse-form))
 
 ;;; ---- runtime state & helpers (static subset) ---------------------------------------------------
 

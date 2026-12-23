@@ -90,6 +90,12 @@
       (and (consp body) (eq (second body) :f32)
            (member (car body) '(fadd fsub fmul ffma fdiv fsqrt fminnum fmaxnum fexp2 flog2 fsin fcos fround-int fpow)))))
 
+  (defun grvcuda-kind-form (name plan)
+    `(setf (aref *gc-id* x)
+           ,(if (and (not (eq *grv-float-model* :unsafe)) (grvcuda-nan-p name))
+                `(gc-canon-nan ,(grvcuda-gen plan (grv-kind-prop name :type)))
+                (grvcuda-gen plan (grv-kind-prop name :type)))))
+
   (defparameter *grvcuda-not-lowered*
     '("gamma" "theta" "out" "arg" "param" "group-id" "local-id" "barrier" "atomic-add" "atomic-and" "atomic-or"
       "image-load" "image-store" "input" "output" "cbank" "kill" "sample" "ddx" "ddy")
@@ -97,30 +103,11 @@
 
 (defmacro gc-not-lowered-p (k) `(or ,@(mapcar (lambda (n) `(= ,k ,(grv-kind-number n))) *grvcuda-not-lowered*)))
 
-(defconstant +grvcuda-expand-slot+ (grv-reserve-expand-slot :cuda))
-(declaim (type (simple-array (unsigned-byte 8) (256)) *grvcuda-expanded*))
-(defvar *grvcuda-expanded* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
-  "the kinds the CUDA/PTX back end expands (grvexp.lisp), registered as :cuda")
+(define-grv-expand-table grvcuda :cuda)
 
 (defmacro define-grvcuda-plans (host kinds fusions &optional expand)
-  "GRVCUDA-EMIT-KIND from the proved plans KINDS; the fusions are not used (a straight line of plans)"
   (declare (ignore host fusions))
-  `(progn
-     (grv-populate-backend-tables *grvcuda-expanded* :cuda ,kinds ,expand)
-     (defun grvcuda-emit-kind (x)
-       "node X's value by its kind's plan -> 1, or 0 when the kind has none"
-       (declare (type u32 x))
-       (let ((k (aref *grv-kind* x)))
-         (declare (type u32 k))
-         (cond ,@(loop for (name cost plan) in kinds
-                       when plan
-                         collect `((= k ,(grv-kind-number name))
-                                   (setf (aref *gc-id* x)
-                                         ,(if (and (not (eq *grv-float-model* :unsafe)) (grvcuda-nan-p name))
-                                              `(gc-canon-nan ,(grvcuda-gen plan (grv-kind-prop name :type)))
-                                              (grvcuda-gen plan (grv-kind-prop name :type))))
-                                   1))
-               (t 0))))))
+  `(define-grv-plans grvcuda :cuda ,kinds nil ,expand :kind-fn grvcuda-kind-form))
 
 ;;; ---- run time
 

@@ -292,3 +292,8 @@
   (setq tiles (list (list* :op "add" :body '(wrap 32 (- a b)) (cddr (first tiles)))))
   (when (equal (second before) (second (funcall plans))) (setq ok 0))
   (grtr-say "keys of the kept rules and plans hold what kinds and tiles mean" ok))
+
+;; 9. Shared define-grv-plans and define-grv-expand-table macros exist (zero golden churn)
+(unless (and (macro-function 'core:define-grv-plans)
+             (macro-function 'core:define-grv-expand-table))
+  (error "missing shared define-grv-plans / define-grv-expand-table macros"))

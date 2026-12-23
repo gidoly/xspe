@@ -299,6 +299,54 @@
                                                   (t +grv-none+)))))
                (t +grv-none+))))))
 
+(defmacro define-grv-expand-table (prefix backend)
+  "Declare +<PREFIX>-EXPAND-SLOT+ and *<PREFIX>-EXPANDED* for BACKEND."
+  (let* ((pkg (symbol-package prefix))
+         (slot-sym (intern (format nil "+~A-EXPAND-SLOT+" prefix) pkg))
+         (exp-sym (intern (format nil "*~A-EXPANDED*" prefix) pkg)))
+    `(progn
+       (defconstant ,slot-sym (grv-reserve-expand-slot ,backend))
+       (declaim (type (simple-array (unsigned-byte 8) (256)) ,exp-sym))
+       (defvar ,exp-sym (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)))))
+
+(defmacro define-grv-plans (prefix backend kinds fusions expand
+                            &key kind-fn emit-fn (fuse-fn :default)
+                                 emit-name (default 0) (return-one t)
+                                 extra-clauses (populate t)
+                                 extra-var leaf-fn leaf-key)
+  "Define <PREFIX>-EMIT-KIND (or EMIT-NAME), optionally populate *<PREFIX>-EXPANDED* and backend cost
+   tables, and optionally emit <PREFIX>-FUSE-* switches from proved KINDS, FUSIONS, and EXPAND."
+  (let* ((pkg (symbol-package prefix))
+         (exp-sym (intern (format nil "*~A-EXPANDED*" prefix) pkg))
+         (fn-sym (or emit-name (intern (format nil "~A-EMIT-KIND" prefix) pkg)))
+         (x-sym (intern "X" pkg))
+         (k-sym (gensym "K"))
+         (eff-fuse (if (eq fuse-fn :default) emit-fn fuse-fn)))
+    `(progn
+       ,@(when populate
+           `((grv-populate-backend-tables ,exp-sym ,backend ,kinds ,expand
+                                          ,@(when extra-var `(:extra-var ,extra-var))
+                                          ,@(when leaf-fn `(:leaf-fn ,leaf-fn))
+                                          ,@(when leaf-key `(:leaf-key ,leaf-key)))))
+       (defun ,fn-sym (,x-sym)
+         "node X by its proved plan -> 1 (or value), or DEFAULT when unmapped"
+         (declare (type u32 ,x-sym))
+         (let ((,k-sym (aref *grv-kind* ,x-sym)))
+           (declare (type u32 ,k-sym))
+           (cond ,@(loop for (name cost plan) in kinds
+                         when plan
+                           collect (let ((body (if kind-fn
+                                                   (funcall kind-fn name plan)
+                                                   (funcall emit-fn plan x-sym
+                                                            (lambda (n) `(grv-arg-of ,x-sym ,n))))))
+                                     (if return-one
+                                         `((= ,k-sym ,(grv-kind-number name)) ,body 1)
+                                         `((= ,k-sym ,(grv-kind-number name)) ,body))))
+                 ,@extra-clauses
+                 (t ,default))))
+       ,@(when eff-fuse
+           `((define-grv-fuse-switches ,prefix ,fusions ,eff-fuse))))))
+
 (defmacro grv-p-fuse (match-fn inner-fn)
   "match back-end fusions across live nodes in reverse topological order; absorb single-use
    same-region inner nodes while skipping nodes already absorbed into an outer fusion"
@@ -4770,7 +4818,7 @@
                 *grv-p-umin64* *grv-p-umax64* *grv-p-k0-64* *grv-p-k1-64* *grv-p-smin* *grv-p-smax* grv-p-s32
                 grv-p-smin grv-p-smax grv-p-atomic-kind-p grv-p-out-type grv-p-out grv-p-own-out-p grv-p-theta-out
                 grv-p-alias grv-p-compress-aliases grv-p-outs grv-p-count-uses grv-p-fuse-pattern-tests
-                define-grv-fuse-switches grv-p-fuse grv-p-uses-of grv-p-liveness-reset grv-p-def-pos grv-p-use-pos
+                define-grv-fuse-switches define-grv-expand-table define-grv-plans grv-p-fuse grv-p-uses-of grv-p-liveness-reset grv-p-def-pos grv-p-use-pos
                 grv-p-theta-extend grv-p-gamma-states-same-p grv-p-gamma-sel-p grv-p-theta-carry-p
                 grv-p-theta-move-kind grv-p-theta-pred-clobbered-p grv-p-theta-max-carry grv-p-ctz32 grv-p-ctz64
                 grv-p-lo-mask grv-p-lo-mask64 grv-p-bset-narrower grv-p-bset grv-p-sset grv-p-bset64 grv-p-bcopy64 grv-p-bjoin64
