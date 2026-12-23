@@ -42,4 +42,5 @@ ok deferred compute UBO reads post-record range and writes bank 0: (138412032 10
 ok coverage modulation table writes TIR coeffs and toggles linear/table: (1 1090486272 0)
 ok shader scratch memory sets 3D local memory base and size: (T 65536)
 ok ZCull criteria, storage, discard and blend-opt control: (4284088322 T T 17 1)
+ok XFB layout metadata emitted on bind, preserved across FS bind, cleared on VS unbind: ((1 0 6 24 538844444 8737 1 2 8 9727) 24 0 0 0 0)
 [exit 0]
