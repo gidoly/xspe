@@ -375,3 +375,8 @@ xspe_eval_test(nx_nvn_pq ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_M
 xspe_eval_test(nx_nvn_cbmem ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B}
     ${nx_nvn_hz} ${nx_nvn_kern} ${nx_nvn_nn} ${CMAKE_CURRENT_LIST_DIR}/nvnhelp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvncbmem.lisp)
+# Switch shipped-shader container scanner (src/sys/nx/shipped.lisp)
+xspe_eval_test(nx_shipped_shaders ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_HORIZON}
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/shipped.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/shipped_shaders.lisp)

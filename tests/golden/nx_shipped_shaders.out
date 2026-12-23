@@ -1,0 +1,12 @@
+kind 1 2 3 0 0
+container 7
+  0 stage=1 wrap=#x0 sph=#x30 code=#x80 bytes=#x80
+  1 stage=5 wrap=#x100 sph=#x130 code=#x180 bytes=#x80
+  2 stage=7 wrap=#x200 sph=#x230 code=#x280 bytes=#x80
+  3 stage=4 wrap=#x300 sph=#x330 code=#x380 bytes=#x280
+  4 stage=6 wrap=#x600 sph=#x0 code=#x630 bytes=#x90
+  5 stage=5 wrap=#x808 sph=#x838 code=#x888 bytes=#x78
+  6 stage=6 wrap=#x900 sph=#x0 code=#x930 bytes=#x6D0
+truncated 0
+bare 1 stage=5 sph=#xB50 code=#xBA0 bytes=#xB0
+[exit 0]
