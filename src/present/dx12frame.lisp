@@ -147,14 +147,17 @@
 (defparameter *present-cbufcache* (make-present-cbufcache))
 
 (declaim (type u8 *dx12-root-const-valid*)
-         (type u32 *dx12-root-const-bi* *dx12-root-const-dn1*))
+         (type u32 *dx12-root-const-bi* *dx12-root-const-dn1*)
+         (type u64 *dx12-u1-bound-cmd*))
 (defparameter *dx12-root-const-valid* 0)
 (defparameter *dx12-root-const-bi* 0)
 (defparameter *dx12-root-const-dn1* 0)
+(defparameter *dx12-u1-bound-cmd* 0)
 
 (defun present-cbuf-reset-bound ()
   "Clear cached root-slot CBV bindings (required whenever cmd list or root signature changes)."
-  (setq *dx12-root-const-valid* 0)
+  (setq *dx12-root-const-valid* 0
+        *dx12-u1-bound-cmd* 0)
   (let ((cc *present-cbufcache*))
     (setf (pcb-bound-cmd cc) 0)
     (dotimes (i 32)
@@ -970,8 +973,11 @@
         (present-put32 (+ at (* 4 310)) *present-dx12-gwin-count*)
         (present-put32 (+ at (* 4 311)) 0)
         (host-dx12p-bind-uav-u1 0 at hdr-bytes)
-        (setq *present-dx12-gwin-dirty* 0)))
-    (host-dx12p-bind-uav-u1 0 0 0))
+        (setq *present-dx12-gwin-dirty* 0
+              *dx12-u1-bound-cmd* (pr-cmd p))))
+    (when (/= *dx12-u1-bound-cmd* (pr-cmd p))
+      (host-dx12p-bind-uav-u1 0 0 0)
+      (setq *dx12-u1-bound-cmd* (pr-cmd p))))
   1)
 
 (defun present-bind-constants (p g first count mask root-base)
@@ -1353,10 +1359,15 @@
               (off #xFFFFFFFF))
           (declare (type u32 bytes32 off))
           (if u8-p
-              (progn
-                (setq off (present-reserve-upload p bytes32 4 0))
-                (when (or (= off #xFFFFFFFF) (= (present-widen-u8-indices off iaddr icnt) 0))
-                  (return-from present-stage-input-buffers 0)))
+              (multiple-value-bind (hit vr-slot) (present-vrepack-lookup p iaddr 1 #x90000000 icnt)
+                (declare (type u32 hit vr-slot))
+                (if (/= hit #xFFFFFFFF)
+                    (setq off hit)
+                    (let ((at (present-reserve-upload p bytes32 4 0)))
+                      (declare (type u32 at))
+                      (when (or (= at #xFFFFFFFF) (= (present-widen-u8-indices at iaddr icnt) 0))
+                        (return-from present-stage-input-buffers 0))
+                      (setq off (present-vrepack-store p iaddr icnt 1 #x90000000 icnt at vr-slot)))))
               (multiple-value-bind (hit slot) (present-bufcache-lookup p iaddr bytes32)
                 (declare (type u32 hit slot))
                 (if (/= hit #xFFFFFFFF)

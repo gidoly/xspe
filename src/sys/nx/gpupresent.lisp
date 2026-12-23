@@ -801,7 +801,7 @@
                                              (/= sc 0) (= swz-r sc))
                                         1 (mxgfx-texfmt-num-kind code))))
                           (declare (type (unsigned-byte 32) rt tdxf dxf sc res))
-                          (when (= rt 0) (present:present-tkind-store tkey mframe res))
+                          (present:present-tkind-store tkey mframe res)
                           res))))))))))
 
 (defun mx-dx12-unit (p ch stage entry u word)

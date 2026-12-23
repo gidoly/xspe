@@ -398,9 +398,26 @@
         ((= indexed 1)
          (cond
            ((= type (gfx-code index-type uint8))
-            (if (= (present-guest-get (+ addr from) count) 0)
-                #xFFFFFFFF
-                (present-draw-widen-u8 p gfx count)))
+            (let* ((gaddr (+ addr from))
+                   (restart (gfx-ref gfx primitive restart))
+                   (r8 (logand (gfx-ref gfx primitive restart-index) #xFF))
+                   (u8-code (logior #x90000000 (if (= restart 1) (logior #x100 r8) 0))))
+              (declare (type u64 gaddr) (type u8 restart) (type u32 r8 u8-code))
+              (multiple-value-bind (hit vr-slot) (present-vrepack-lookup p gaddr 1 u8-code count)
+                (declare (type u32 hit vr-slot))
+                (if (/= hit #xFFFFFFFF)
+                    (progn
+                      (setq *present-draw-idx-count* count
+                            *present-draw-idx-type* (gfx-code index-type uint16)
+                            *present-draw-idx-used* 1)
+                      hit)
+                    (if (= (present-guest-get gaddr count) 0)
+                        #xFFFFFFFF
+                        (let ((at (present-draw-widen-u8 p gfx count)))
+                          (declare (type u32 at))
+                          (when (/= at #xFFFFFFFF)
+                            (present-vrepack-store p gaddr count 1 u8-code count at vr-slot))
+                          at))))))
            ((and (= type (gfx-code index-type uint16))
                  (= (gfx-ref gfx primitive restart) 1)
                  (/= (logand (gfx-ref gfx primitive restart-index) #xFFFF) #xFFFF))

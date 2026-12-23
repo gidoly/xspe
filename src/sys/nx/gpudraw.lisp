@@ -755,8 +755,7 @@
                             1
                             (present:present-format-numeric-kind vkf))))
               (declare (type (unsigned-byte 32) sc res))
-              (when (= (present:present-target-at p taddr) 0)
-                (present:present-tkind-store tkey mframe res))
+              (present:present-tkind-store tkey mframe res)
               res))))))
 
 (defun mx-vk-stage-tex-key (p ch stage entry)
