@@ -525,26 +525,42 @@
   nil)
 
 (defun present-cbuf-invalidate-range (address bytes)
-  "invalidate *PRESENT-CBUFCACHE* if any cached active constant bank overlaps [ADDRESS, ADDRESS + BYTES)"
+  "invalidate *PRESENT-CBUFCACHE* if any cached active constant bank or SSBO overlaps [ADDRESS, ADDRESS + BYTES)"
   (declare (type u64 address bytes))
   (let ((cc *present-cbufcache*))
-    (when (and (= (pcb-valid cc) 1) (> bytes 0))
+    (when (> bytes 0)
       (let ((end (if (> bytes (- #xFFFFFFFFFFFFFFFF address))
                      #xFFFFFFFFFFFFFFFF
-                     (+ address bytes)))
-            (n (pcb-bank-count cc)))
-        (declare (type u64 end) (type u32 n))
-        (dotimes (i n)
-          (let* ((ba (aref (pcb-bank-addr cc) i))
-                 (bs (aref (pcb-bank-size cc) i))
-                 (be (if (> (the u64 bs) (- #xFFFFFFFFFFFFFFFF ba))
-                         #xFFFFFFFFFFFFFFFF
-                         (+ ba (the u64 bs)))))
-            (declare (type u64 ba be) (type u32 bs))
-            (when (and (< ba end) (< address be))
-              (setf (pcb-valid cc) 0
-                    (pcb-invalidated cc) (+ (pcb-invalidated cc) 1))
-              (return)))))))
+                     (+ address bytes))))
+        (declare (type u64 end))
+        (when (= (pcb-valid cc) 1)
+          (let ((n (pcb-bank-count cc)))
+            (declare (type u32 n))
+            (dotimes (i n)
+              (let* ((ba (aref (pcb-bank-addr cc) i))
+                     (bs (aref (pcb-bank-size cc) i))
+                     (be (if (> (the u64 bs) (- #xFFFFFFFFFFFFFFFF ba))
+                             #xFFFFFFFFFFFFFFFF
+                             (+ ba (the u64 bs)))))
+                (declare (type u64 ba be) (type u32 bs))
+                (when (and (< ba end) (< address be))
+                  (setf (pcb-valid cc) 0
+                        (pcb-invalidated cc) (+ (pcb-invalidated cc) 1))
+                  (return))))))
+        (let ((sc (pcb-ssbo-count cc)))
+          (declare (type u32 sc))
+          (dotimes (j sc)
+            (let ((ss (aref (pcb-ssbo-size cc) j)))
+              (declare (type u32 ss))
+              (when (> ss 0)
+                (let* ((sa (aref (pcb-ssbo-addr cc) j))
+                       (se (if (> (the u64 ss) (- #xFFFFFFFFFFFFFFFF sa))
+                               #xFFFFFFFFFFFFFFFF
+                               (+ sa (the u64 ss)))))
+                  (declare (type u64 sa se))
+                  (when (and (< sa end) (< address se))
+                    (setf (aref (pcb-ssbo-size cc) j) 0
+                          (pcb-valid cc) 0))))))))))
   nil)
 
 (defun present-cbuf-match-p (cc p gfx va-limit max-cbuf-bytes mask0 mask1 fixed-data corner-mask ps-bits aref-bits win-used wcount)
