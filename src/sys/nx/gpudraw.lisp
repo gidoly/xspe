@@ -590,21 +590,23 @@
   nil)
 
 (defun mx-vk-sync-targets (p gva bytes &optional (force 1))
-  "write back dirty render targets overlapping [GVA, GVA + BYTES) (all if BYTES = 0); batches fitting 4-bpp targets into one fence wait"
+  "write back dirty render targets overlapping [GVA, GVA + BYTES) (all if BYTES = 0); batches fitting color targets into one fence wait"
   (declare (type present:present p) (type (unsigned-byte 64) gva bytes) (type (unsigned-byte 8) force))
   (mx-sync-targets-batched p gva bytes force rc slot gva-s span
-    (let ((fmt (aref (present:rtc-guest-fmt rc) slot)))
-      (mx-wb-u32-batch-bytes rc slot
-                             (isel:mxgfx-texfmt-bytes fmt)
-                             (present:present-tex-host-bytes fmt)
-                             (present:present-tex-host-transform fmt)))
+    (let* ((fmt (aref (present:rtc-guest-fmt rc) slot))
+           (bpp (isel:mxgfx-texfmt-bytes fmt))
+           (hbpp (present:present-tex-host-bytes fmt))
+           (xfm (present:present-tex-host-transform fmt)))
+      (values (mx-wb-color-batch-bytes rc slot bpp hbpp xfm) bpp hbpp xfm))
     mx-vk-writeback-slot
     present:present-readback-get
     (progn
       (present:texcache-mark-dirty-range gva-s span gmmu-translate)
       (present:present-stage-invalidate-range gva-s span)
       (present:present-cbuf-invalidate-range gva-s span)
-      (present:rtcache-finish-writeback slot gva-s nil)))
+      (present:rtcache-finish-writeback slot gva-s nil))
+    fmt bpp hbpp xfm dst src
+    (mx-vk-writeback-pixel fmt src dst bpp hbpp xfm))
   nil)
 
 (defun mx-vk-note-target-writes (p)

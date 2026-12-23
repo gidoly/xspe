@@ -1039,7 +1039,7 @@
 (defun mxgfx-tex-shape (kind)
   "Decode canonical texture KIND -> (values d3-p cube-p)."
   (declare (type (unsigned-byte 8) kind))
-  (values (gfx-texture-3d-p kind) (gfx-texture-cube-p kind)))
+  (values (gfx-texture-3d-p kind) (or (gfx-texture-cube-p kind) (gfx-texture-cube-array-p kind))))
 
 (defun mxgfx-tex-comps (code)
   "TIC components code for canonical texture format CODE."
@@ -1327,8 +1327,8 @@
   (cond (d3 2) (is-cube 4) (t 0)))
 
 (defun mxgfx-tex-view-type (d3 is-cube is-array)
-  "Encode SRV view-type (0=2D, 1=3D, 2=cube, 4=2D-array)."
-  (cond (d3 1) (is-cube 2) (is-array 4) (t 0)))
+  "Encode SRV view-type (0=2D, 1=3D, 2=cube, 4=2D-array, 5=cube-array)."
+  (cond (d3 1) ((and is-cube is-array) 5) (is-cube 2) (is-array 4) (t 0)))
 
 (defun mxgfx-tex-cache-key (tile layers srgb-bit is-cube)
   "Pack texcache tile-key from TILE mode, LAYERS, SRGB-BIT, and IS-CUBE."
@@ -1416,7 +1416,7 @@
 (defun mxgfx-tex-layers (d3 is-cube raw-d)
   "Layer count of a texture given D3, IS-CUBE, and RAW-D depth/layers field."
   (declare (type (unsigned-byte 32) raw-d))
-  (cond (is-cube 6) ((not d3) (max 1 raw-d)) (t 1)))
+  (cond (is-cube (max 6 raw-d)) ((not d3) (max 1 raw-d)) (t 1)))
 
 (defun mxgfx-unit-dim-ok-p (d3 is-cube is-array dim &optional (arrayed is-array))
   "Non-nil when texture shape (D3, IS-CUBE, IS-ARRAY) matches shader sample dimension DIM and ARRAYED."

@@ -140,5 +140,13 @@ ok depth-negative-one z=-2.0 w=2.0 -> 0.0
 ok depth-negative-one z=-1.0 w=2.0 -> 0.25
 ok depth-negative-one z=0.0 w=2.0 -> 0.5
 ok depth-negative-one z=2.0 w=2.0 -> 1.0
+ok dx12 bufcache cap = 1024
+ok dx12 bufcache prefix base staged
+ok dx12 bufcache prefix smaller range hits
+ok dx12 bufcache prefix larger range misses
+ok dx12 bufcache prefix larger range reuses slot
+ok dx12 rt-snapshot allocates image
+ok dx12 rt-snapshot reuses matching (rt,w,h,dxf)
+ok dx12 rt-snapshot separates different dxf
 PASS: dx12_opt_parity
 [exit 0]

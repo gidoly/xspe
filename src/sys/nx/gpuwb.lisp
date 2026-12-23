@@ -10,6 +10,9 @@
 
 (defparameter *mx-wb-slots* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-wb-sizes* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-wb-bpp*   (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-wb-hbpp*  (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-wb-xfm*   (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-wb-tail*  (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-wb-offs*  (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-wb-ok*    (make-array 32 :element-type '(unsigned-byte 8)  :initial-element 0))
@@ -331,6 +334,21 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
         (logand sz64 #xFFFFFFFF)
         0)))
 
+(defun mx-wb-color-batch-bytes (rc slot bpp host-bpp xfm)
+  "Host byte size of dirty color render target SLOT when eligible for writeback batching, else 0."
+  (declare (type present:rtcache rc) (type (unsigned-byte 32) slot bpp host-bpp xfm))
+  (when (/= (aref (present:rtc-depth-p rc) slot) 0)
+    (return-from mx-wb-color-batch-bytes 0))
+  (let* ((gva (aref (present:rtc-address rc) slot))
+         (w (aref (present:rtc-width rc) slot))
+         (h (aref (present:rtc-height rc) slot))
+         (sz64 (* (the (unsigned-byte 64) w) (the (unsigned-byte 64) h) (the (unsigned-byte 64) host-bpp))))
+    (declare (type (unsigned-byte 32) w h) (type (unsigned-byte 64) gva sz64))
+    (if (and (= (mx-valid-gva-p gva) 1) (> bpp 0) (> host-bpp 0) (/= xfm 1)
+             (> w 0) (> h 0) (<= sz64 core:+gfx-writeback-limit+))
+        (logand sz64 #xFFFFFFFF)
+        0)))
+
 (defmacro mx-do-copy-u32-tile ((tx ty tw th h gva wb bh bd linear-p wb-base) get-fn)
   "Copy a TW x TH 4-bpp identity-transform rectangle at (TX, TY) from writeback offset WB-BASE into guest RAM."
   `(let ((last-pg #xFFFFFFFFFFFFFFFF)
@@ -378,11 +396,13 @@ Returns 1 if at least one owned entry overlapped PA, else 0."
                  (isel:mxgfx-write32 dst val)))
            (setq x (+ x 1)))))))
 
-(defmacro mx-sync-targets-batched (p gva bytes force rc-sym slot-sym gva-sym span-sym batch-bytes-form single-wb-fn get-fn after-wb-form)
+(defmacro mx-sync-targets-batched (p gva bytes force rc-sym slot-sym gva-sym span-sym batch-bytes-form single-wb-fn get-fn after-wb-form
+                                    &optional fmt-sym bpp-sym hbpp-sym xfm-sym dst-sym src-sym unpack-form)
   "Write back dirty render targets overlapping [GVA, GVA + BYTES) (all if BYTES = 0).
-Batches eligible 4-bpp identity targets via CORE:GFX-WRITEBACK-BATCH-PACK into one submit and fence wait.
+Batches eligible color targets via CORE:GFX-WRITEBACK-BATCH-PACK into one submit and fence wait.
 Returns the number of targets synchronized."
   (let ((blk (gensym "SYNC")) (pv (gensym "P")) (slots (gensym "SLOTS")) (sizes (gensym "SIZES"))
+        (bpps (gensym "BPPS")) (hbpps (gensym "HBPPS")) (xfms (gensym "XFMS"))
         (tail (gensym "TAIL")) (offs (gensym "OFFS")) (ok-arr (gensym "OK"))
         (nbatch (gensym "NBATCH")) (nsync (gensym "NSYNC")) (cap (gensym "CAP"))
         (pos (gensym "POS")) (rem (gensym "REM")) (packed (gensym "PACKED"))
@@ -392,13 +412,16 @@ Returns the number of targets synchronized."
               (,rc-sym present:*rtcache*)
               (,slots *mx-wb-slots*)
               (,sizes *mx-wb-sizes*)
+              (,bpps *mx-wb-bpp*)
+              (,hbpps *mx-wb-hbpp*)
+              (,xfms *mx-wb-xfm*)
               (,tail *mx-wb-tail*)
               (,offs *mx-wb-offs*)
               (,ok-arr *mx-wb-ok*)
               (,nbatch 0)
               (,nsync 0)
               (,cap (length ,slots)))
-         (declare (type (unsigned-byte 32) ,nbatch ,nsync ,cap))
+         (declare (type (unsigned-byte 32) ,nbatch ,nsync ,cap) (ignorable ,bpps ,hbpps ,xfms))
          (when (= (present:pr-open ,pv) 0)
            (return-from ,blk 0))
          (present:do-rtcache-overlapping (,slot-sym ,gva ,bytes :dirty-only t)
@@ -407,16 +430,33 @@ Returns the number of targets synchronized."
                           (= (mx-gpuown-owned-p ,slot-sym (aref (present:rtc-address ,rc-sym) ,slot-sym)) 0)))
              (when (= ,force 1)
                (mx-gpuown-release-slot ,slot-sym))
-             (let ((sz ,batch-bytes-form))
-               (declare (type (unsigned-byte 32) sz))
-               (if (and (> sz 0) (< ,nbatch ,cap))
-                   (progn
-                     (setf (aref ,slots ,nbatch) ,slot-sym
-                           (aref ,sizes ,nbatch) sz)
-                     (setq ,nbatch (1+ ,nbatch)))
-                   (progn
-                     (,single-wb-fn ,pv ,slot-sym)
-                     (setq ,nsync (1+ ,nsync)))))))
+             ,(if unpack-form
+                  `(multiple-value-bind (sz bpp hbpp xfm) ,batch-bytes-form
+                     (declare (type (unsigned-byte 32) sz bpp hbpp xfm))
+                     (if (and (> sz 0) (< ,nbatch ,cap))
+                         (progn
+                           (setf (aref ,slots ,nbatch) ,slot-sym
+                                 (aref ,sizes ,nbatch) sz
+                                 (aref ,bpps ,nbatch) bpp
+                                 (aref ,hbpps ,nbatch) hbpp
+                                 (aref ,xfms ,nbatch) xfm)
+                           (setq ,nbatch (1+ ,nbatch)))
+                         (progn
+                           (,single-wb-fn ,pv ,slot-sym)
+                           (setq ,nsync (1+ ,nsync)))))
+                  `(let ((sz ,batch-bytes-form))
+                     (declare (type (unsigned-byte 32) sz))
+                     (if (and (> sz 0) (< ,nbatch ,cap))
+                         (progn
+                           (setf (aref ,slots ,nbatch) ,slot-sym
+                                 (aref ,sizes ,nbatch) sz
+                                 (aref ,bpps ,nbatch) 4
+                                 (aref ,hbpps ,nbatch) 4
+                                 (aref ,xfms ,nbatch) 0)
+                           (setq ,nbatch (1+ ,nbatch)))
+                         (progn
+                           (,single-wb-fn ,pv ,slot-sym)
+                           (setq ,nsync (1+ ,nsync))))))))
          (let ((,pos 0))
            (declare (type (unsigned-byte 32) ,pos))
            (loop while (< ,pos ,nbatch) do
@@ -444,8 +484,9 @@ Returns the number of targets synchronized."
                                     (img (aref (present:rtc-image ,rc-sym) ,slot-sym))
                                     (w (aref (present:rtc-width ,rc-sym) ,slot-sym))
                                     (h (aref (present:rtc-height ,rc-sym) ,slot-sym))
-                                    (rc-enq (present:present-read-rect-enqueue ,pv img 0 0 w h (aref ,offs k) 4 0)))
-                               (declare (type (unsigned-byte 32) ,slot-sym img w h) (type (signed-byte 32) rc-enq))
+                                    (hb (aref ,hbpps (+ ,pos k)))
+                                    (rc-enq (present:present-read-rect-enqueue ,pv img 0 0 w h (aref ,offs k) hb 0)))
+                               (declare (type (unsigned-byte 32) ,slot-sym img w h hb) (type (signed-byte 32) rc-enq))
                                (if (= rc-enq 0)
                                    (progn
                                      (setf (aref ,ok-arr k) 1)
@@ -458,12 +499,35 @@ Returns the number of targets synchronized."
                                (declare (type (unsigned-byte 32) ,slot-sym))
                                (if (= (aref ,ok-arr k) 1)
                                    (present:with-rtcache-slot (,rc-sym ,slot-sym img ,gva-sym w h fmt hfmt layout pitch tile bh bd linear-p)
-                                     (let ((wb (isel:mxgfx-surface-row-bytes w pitch linear-p 4)))
-                                       (declare (type (unsigned-byte 32) wb))
-                                       (mx-do-copy-u32-tile (0 0 w h h ,gva-sym wb bh bd linear-p (aref ,offs k)) ,get-fn)
-                                       (let ((,span-sym (aref (present:rtc-span-bytes ,rc-sym) ,slot-sym)))
-                                         (declare (type (unsigned-byte 64) ,span-sym))
-                                         ,after-wb-form)))
+                                     (let ((bpp-v (aref ,bpps (+ ,pos k)))
+                                           (hb-v (aref ,hbpps (+ ,pos k)))
+                                           (xfm-v (aref ,xfms (+ ,pos k)))
+                                           (wb-base (aref ,offs k)))
+                                       (declare (type (unsigned-byte 32) bpp-v hb-v xfm-v wb-base))
+                                       (let ((wb (isel:mxgfx-surface-row-bytes w pitch linear-p bpp-v)))
+                                         (declare (type (unsigned-byte 32) wb))
+                                         ,(if unpack-form
+                                              `(if (and (= bpp-v 4) (= hb-v 4) (= xfm-v 0))
+                                                   (mx-do-copy-u32-tile (0 0 w h h ,gva-sym wb bh bd linear-p wb-base) ,get-fn)
+                                                   (let ((,fmt-sym fmt) (,bpp-sym bpp-v) (,hbpp-sym hb-v) (,xfm-sym xfm-v))
+                                                     (declare (ignorable ,fmt-sym ,bpp-sym ,hbpp-sym ,xfm-sym))
+                                                     (dotimes (y h)
+                                                       (let ((row-off (if (= linear-p 1)
+                                                                          (wrap 64 (* (the (unsigned-byte 64) y) wb))
+                                                                          (mx-bl-yz y 0 wb h bh bd)))
+                                                             (src-row (wrap 32 (+ wb-base (* y w ,hbpp-sym)))))
+                                                         (declare (type (unsigned-byte 64) row-off) (type (unsigned-byte 32) src-row))
+                                                         (dotimes (x w)
+                                                           (let ((,dst-sym (if (= linear-p 1)
+                                                                               (wrap 64 (+ ,gva-sym row-off (* (the (unsigned-byte 64) x) ,bpp-sym)))
+                                                                               (wrap 64 (+ ,gva-sym row-off (mx-bl-x (* x ,bpp-sym) bh bd)))))
+                                                                 (,src-sym (wrap 32 (+ src-row (* x ,hbpp-sym)))))
+                                                             (declare (type (unsigned-byte 64) ,dst-sym) (type (unsigned-byte 32) ,src-sym))
+                                                             ,unpack-form))))))
+                                              `(mx-do-copy-u32-tile (0 0 w h h ,gva-sym wb bh bd linear-p wb-base) ,get-fn))
+                                         (let ((,span-sym (aref (present:rtc-span-bytes ,rc-sym) ,slot-sym)))
+                                           (declare (type (unsigned-byte 64) ,span-sym))
+                                           ,after-wb-form))))
                                    (,single-wb-fn ,pv ,slot-sym))
                                (setq ,nsync (1+ ,nsync))))
                            (setq ,pos (+ ,pos ,packed)))))))))

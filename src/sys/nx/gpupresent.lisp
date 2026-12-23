@@ -238,18 +238,21 @@
                       (present:rtcache-finish-writeback slot gva)))))))))) nil)
 
 (defun mx-dx12-sync-targets (p gva bytes &optional (force 1))
-  "write back dirty render targets overlapping [GVA, GVA + BYTES) (all if BYTES = 0); batches fitting 4-bpp targets via dev.gpu.nvgpu::mx-sync-targets-batched"
+  "write back dirty render targets overlapping [GVA, GVA + BYTES) (all if BYTES = 0); batches fitting color targets via dev.gpu.nvgpu::mx-sync-targets-batched"
   (declare (type present:present p) (type (unsigned-byte 64) gva bytes) (type (unsigned-byte 8) force))
   (dev.gpu.nvgpu::mx-sync-targets-batched p gva bytes force rc slot gva-s span
     (let* ((fmt (aref (present:rtc-guest-fmt rc) slot))
-           (bpp (present:present-dx12gfx-color-bytes fmt)))
-      (dev.gpu.nvgpu::mx-wb-u32-batch-bytes rc slot bpp bpp (present:present-dx12gfx-color-xfm fmt)))
+           (bpp (present:present-dx12gfx-color-bytes fmt))
+           (xfm (present:present-dx12gfx-color-xfm fmt)))
+      (values (dev.gpu.nvgpu::mx-wb-color-batch-bytes rc slot bpp bpp xfm) bpp bpp xfm))
     mx-dx12-writeback-slot
     present:present-dx12gfx-wb-get
     (progn
       (present:present-stage-invalidate-range gva-s span)
       (present:present-cbuf-invalidate-range gva-s span)
-      (present:rtcache-finish-writeback slot gva-s))))
+      (present:rtcache-finish-writeback slot gva-s))
+    fmt bpp hbpp xfm dst src
+    (mxgfx-wb-color-texel bpp xfm present:present-dx12gfx-wb-get dst src)))
 
 (defun mx-dx12-non-resident-p (addr)
   (declare (type (unsigned-byte 64) addr))
@@ -546,7 +549,7 @@
   (let ((gfx *mx-gfx*))
     (when (= (mx-derive-texture ch u handle) 0) (return-from mx-dx12-texture-at 0))
     (multiple-value-bind (d3 is-cube) (mxgfx-tex-shape (gs texture u kind))
-      (let* ((code (gs texture u format)) (raw-d (gs texture u depth)) (d (if d3 raw-d 1))
+      (let* ((code (gs texture u format)) (raw-d (if d3 (gs texture u depth) (gs texture u layers))) (d (if d3 raw-d 1))
              (layers (mxgfx-tex-layers d3 is-cube raw-d)) (comps (mxgfx-tex-comps code))
              (ds-repack (mxgfx-ds-repack-p comps)) (srgb-bit (if (/= (gs texture u srgb) 0) 1 0))
              (host-dxf (mx-dx12-tex-dxf code comps srgb-bit))
@@ -576,24 +579,29 @@
                  (type (unsigned-byte 64) gva layer-stride size))
         (cond ((or (not (mx-dx12-valid-va-p gva)) (= host-dxf 0) (= w 0) (= h 0) (= wb 0) (= rows 0) (= size 0)
                    (> size (- +mxgfx-va-limit+ gva))
-                   (not (gfx-tex-dims-valid-p w h d layers levels (if d3 1 0) (if is-cube 1 0) 16384 2048 2048 15))
+                   (not (gfx-tex-dims-valid-p w h d layers levels (if d3 1 0) (if (and is-cube (= layers 6)) 1 0) 16384 2048 2048 15))
                    (and (/= dec-kind 0) (or (= dec-bbytes 0) (= copy-bpp 0)))
                    (and (/= xfm 0) (or (= gbytes 0) (= copy-bpp 0))))
                (when (and (mx-dx12-valid-va-p gva) (= host-dxf 0) (/= code 0))
                  (present:present-dx12gfx-texture-no-format present:*dx12gfx* code 0))
                (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 0)))
-              ((and is-cube (or (/= w h) (/= raw-d 1))) (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 1)))
+              ((and is-cube (or (/= w h) (= raw-d 0) (/= (rem raw-d 6) 0))) (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 1)))
               ((not (present:present-tex-slice-fits-p host-wb host-rows w h has-st))
                (return-from mx-dx12-texture-at (mx-dx12-tex-refuse gfx u 2))))
         (let ((rt (present:rtcache-at gva)))
           (declare (type (unsigned-byte 32) rt))
-          (when (and (/= rt 0) (not d3) (not is-cube) (= d 1) (= layers 1)
-                     (not (present:rtcache-attached-p gfx rt nil)))
+          (when (and (/= rt 0) (not d3) (not is-cube) (= d 1) (= layers 1) (= levels 1))
             (multiple-value-bind (rw rh) (present:rtcache-dims rt)
               (declare (type (unsigned-byte 32) rw rh))
               (when (and (= rw w) (= rh h))
-                (present:host-dx12p-image-use rt 1)
-                (return-from mx-dx12-texture-at rt)))))
+                (cond ((not (present:rtcache-attached-p gfx rt nil))
+                       (present:host-dx12p-image-use rt 1)
+                       (return-from mx-dx12-texture-at rt))
+                      ((= (present:rtcache-host-fmt rt) host-dxf)
+                       (let ((snap (present:present-dx12gfx-rt-snapshot rt w h host-dxf)))
+                         (declare (type (unsigned-byte 32) snap))
+                         (unless (= snap 0)
+                           (return-from mx-dx12-texture-at snap)))))))))
         (dev.gpu.nvgpu:mx-before-read gva size)
         (present:present-frame p)
         (flet ((refuse (why) (mx-dx12-tex-refuse gfx u why)))
@@ -625,7 +633,9 @@
     (mx-pack-stage-tex-key (stage u word (present::progs-unit entry u) (if (= stage (gfx-code shade-stage vertex)) 32 0))
       (let ((flags (ldb (byte 8 16) word)) (dim (ldb (byte 8 24) word)))
         (declare (type (unsigned-byte 32) flags dim))
-        (if (and (logtest flags +shade-sample-array+) (/= dim (gfx-code shade-dim dim-2d)))
+        (if (and (logtest flags +shade-sample-array+)
+                 (/= dim (gfx-code shade-dim dim-2d))
+                 (/= dim (gfx-code shade-dim dim-cube)))
             0
             (let ((handle (mxgfx-unit-handle gfx ch stage (present::progs-unit-bindless entry u) word)))
               (declare (type (unsigned-byte 32) handle))
@@ -647,7 +657,10 @@
   (declare (type present:present p) (type (unsigned-byte 32) ch entry u word) (type (unsigned-byte 8) stage))
   (let* ((gfx *mx-gfx*) (flags (ldb (byte 8 16) word)) (dim (ldb (byte 8 24) word))
          (shadow (logtest flags +shade-sample-shadow+)) (is-array (logtest flags +shade-sample-array+))
-         (image (if (and is-array (/= dim (gfx-code shade-dim dim-2d))) 0
+         (image (if (and is-array
+                         (/= dim (gfx-code shade-dim dim-2d))
+                         (/= dim (gfx-code shade-dim dim-cube)))
+                    0
                     (mx-dx12-texture-at p ch u (mxgfx-unit-handle gfx ch stage (present::progs-unit-bindless entry u) word)))))
     (declare (type (unsigned-byte 32) flags dim image))
     (when (= image 0) (return-from mx-dx12-unit 7))

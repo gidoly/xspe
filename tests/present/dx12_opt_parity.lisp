@@ -627,6 +627,27 @@
                (got (/ (* 0.5 (+ z w)) w)))
           (check (format nil "depth-negative-one z=~A w=~A -> ~A" z w want) (= got want) t))))
 
+    ;; 10. bufcache 1024 prefix-match/grow-in-place + DX12 RT snapshot reuse
+    (check "dx12 bufcache cap = 1024" (+present-bufcache-cap+) 1024)
+    (present-stage-invalidate)
+    (present-reset-upload p)
+    (let* ((at (present-reserve-upload p 512 16 0))
+           (off1 (multiple-value-bind (h s) (present-bufcache-lookup p #x700000 512)
+                   (declare (ignore h))
+                   (present-bufcache-store p #x700000 512 at s))))
+      (check "dx12 bufcache prefix base staged" (not (= off1 #xFFFFFFFF)) t)
+      (multiple-value-bind (hit-off hit-slot) (present-bufcache-lookup p #x700000 128)
+        (check "dx12 bufcache prefix smaller range hits" hit-off off1)
+        (multiple-value-bind (grow-off grow-slot) (present-bufcache-lookup p #x700000 1024)
+          (check "dx12 bufcache prefix larger range misses" grow-off #xFFFFFFFF)
+          (check "dx12 bufcache prefix larger range reuses slot" grow-slot hit-slot))))
+    (let* ((s1 (present-dx12gfx-rt-snapshot 7 64 64 28))
+           (s2 (present-dx12gfx-rt-snapshot 7 64 64 28))
+           (s3 (present-dx12gfx-rt-snapshot 7 64 64 24)))
+      (check "dx12 rt-snapshot allocates image" (/= s1 0) t)
+      (check "dx12 rt-snapshot reuses matching (rt,w,h,dxf)" s2 s1)
+      (check "dx12 rt-snapshot separates different dxf" (/= s3 s1) t))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

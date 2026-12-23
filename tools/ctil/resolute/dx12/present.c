@@ -219,7 +219,7 @@ static struct {
 		uint32_t h;
 		uint32_t texel_bytes;
 		uint32_t pitch;
-	} wb_entries[16];
+	} wb_entries[32];
 	uint32_t wb_count;
 	uint64_t wb_stage_used;
 	/* Offscreen frame readback buffer + host copy */
@@ -2461,6 +2461,10 @@ uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t v
 		srv.Texture2DArray.MipLevels = levels ? levels : t->levels;
 		srv.Texture2DArray.ArraySize = t->layers;
 		srv.Texture2DArray.PlaneSlice = is_stencil ? 1u : 0u;
+	} else if (view_type == 5u && t->layers >= 6u) {
+		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBEARRAY;
+		srv.TextureCubeArray.MipLevels = levels ? levels : t->levels;
+		srv.TextureCubeArray.NumCubes = t->layers / 6u;
 	} else {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
 		srv.Texture2D.MipLevels = levels ? levels : t->levels;
@@ -3475,7 +3479,7 @@ int32_t CTIL_N(host_dx12p_read_image_rect)(uint32_t image, uint32_t x, uint32_t 
 	stage_off = (P.wb_pending && P.wb_fence_val == 0)
 		? ((P.wb_stage_used + 511ull) & ~511ull) : 0ull;
 	if (P.wb_pending && P.wb_fence_val == 0 &&
-	    (P.wb_count >= 16u || stage_off + total_bytes > P.wb_staging_cap)) {
+	    (P.wb_count >= 32u || stage_off + total_bytes > P.wb_staging_cap)) {
 		CTIL_N(host_dx12p_flush)();
 		if (P.wb_fence_val > 0)
 			wait_fence_value(P.wb_fence_val);
