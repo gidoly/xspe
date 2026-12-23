@@ -1,0 +1,10 @@
+gx: culling takes front faces as clockwise on the screen, unconfirmed
+ios-boot: marker B0070290 rst FFFFFFFF ahb 00000000->FFFFFFFF
+gx-f0: tfbl 00100000 dcr 0005 pe-sr 000F->0003 tok 0290 pi 0600 cp 000C xfb 6FB86F4F
+gx-f0-px: dl FF2080E0/FFE04020 fan FF2080E0/FF20E040/FF2080E0/FFE0A020 cull 1 xfmtx 1 clr FF102030 cleared 1
+gx-f1: tfbl 00200000 pe-sr 000F->0003 tok 0291 pi 0600 xfb 8E9E8E75 xfb0-after 6FB86F4F diff 1
+gx-f1-px: ci8 FFFF1010/FFFFA600 bg FF2040C0 ia8 FF8090D0 ci4 FFC850A6/FF00FF42/FFCE803A/FF0808FF distinct 1
+stm-sync: f0 6FB8ED7F f1 71DEF27D comb 1E661F02 ack 5A5A0290 bway-ack 1E661F02 eq 1
+ipc-summary: rounds 4 open 1 ioctl 2 close 1 last 2 reply 000060C0 fd-open 0 verify 600D0290 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
