@@ -688,16 +688,17 @@
 (defparameter *present-bufcache* (make-present-bufcache))
 
 (defun present-bufcache-reset-ring ()
-  "Clear host-upload-ring entries in *PRESENT-BUFCACHE* without wiping guest-memory IB max-vertex cache."
+  "Clear host-upload-ring entries in *PRESENT-BUFCACHE* and *PRESENT-VREPACK* without wiping guest-memory IB max-vertex cache."
   (let ((bc *present-bufcache*))
     (when (> (pbc-active bc) 0)
       (dotimes (i (+present-bufcache-cap+))
         (setf (aref (pbc-valid bc) i) 0))
       (setf (pbc-active bc) 0)))
+  (present-vrepack-reset-ring)
   nil)
 
 (defun present-stage-invalidate ()
-  "invalidate all cached staged-buffer entries in *PRESENT-BUFCACHE* and *PRESENT-IBMAX*"
+  "invalidate all cached staged-buffer entries in *PRESENT-BUFCACHE*, *PRESENT-VREPACK*, and *PRESENT-IBMAX*"
   (present-bufcache-reset-ring)
   (present-ibmax-invalidate)
   nil)
@@ -723,19 +724,29 @@
                 (setf (aref (pbc-valid bc) i) 0
                       (pbc-active bc) (- (pbc-active bc) 1)
                       (pbc-invalidated bc) (+ (pbc-invalidated bc) 1)))))))))
-  (when (> bytes 0) (present-ibmax-invalidate-range address bytes))
+  (when (> bytes 0)
+    (present-vrepack-invalidate-range address bytes)
+    (present-ibmax-invalidate-range address bytes))
   nil)
 
 (defun present-stage-slot (address bytes)
-  "hash slot in [0, 64) for guest range (ADDRESS, BYTES)"
+  "hash slot for guest range (ADDRESS, BYTES)"
   (declare (type u64 address) (type u32 bytes))
   (logand (logxor (wrap 32 (ash address -6))
                   (wrap 32 (ash address -18))
                   bytes)
           (+present-bufcache-mask+)))
 
+(defun present-bufcache-slot (address)
+  "hash slot for guest buffer base ADDRESS (size-agnostic so prefix matches hit the same bucket)"
+  (declare (type u64 address))
+  (logand (logxor (wrap 32 (ash address -6))
+                  (wrap 32 (ash address -18)))
+          (+present-bufcache-mask+)))
+
 (defun present-bufcache-lookup (p address bytes)
   "Look up (ADDRESS, BYTES) in *PRESENT-BUFCACHE* for P's current upload epoch -> (values offset free-slot).
+   Reuses any cached entry at ADDRESS whose staged byte span is >= BYTES.
    OFFSET is #xFFFFFFFF on miss (and FREE-SLOT is a preferred insertion slot)."
   (declare (type present p) (type u64 address) (type u32 bytes))
   (let* ((bc *present-bufcache*)
@@ -746,29 +757,41 @@
       (present-bufcache-reset-ring)
       (setf (pbc-uploads bc) up-gen
             (pbc-last-upload bc) cur-up))
-    (let ((base (present-stage-slot address bytes))
-          (free #xFFFFFFFF))
-      (declare (type u32 base free))
+    (let ((base (present-bufcache-slot address))
+          (free #xFFFFFFFF)
+          (same #xFFFFFFFF))
+      (declare (type u32 base free same))
       (when (> (pbc-active bc) 0)
         (dotimes (k 4)
           (let ((s (logand (+ base k) (+present-bufcache-mask+))))
             (declare (type u32 s))
             (if (= (aref (pbc-valid bc) s) 1)
                 (when (and (= (aref (pbc-address bc) s) address)
-                           (= (aref (pbc-bytes bc) s) bytes)
                            (< (aref (pbc-offset bc) s) cur-up))
-                  (setf (pbc-hits bc) (+ (pbc-hits bc) 1)
-                        *present-input-hits* (+ *present-input-hits* 1))
-                  (return-from present-bufcache-lookup (values (aref (pbc-offset bc) s) s)))
+                  (if (>= (aref (pbc-bytes bc) s) bytes)
+                      (progn
+                        (setf (pbc-hits bc) (+ (pbc-hits bc) 1)
+                              *present-input-hits* (+ *present-input-hits* 1))
+                        (return-from present-bufcache-lookup (values (aref (pbc-offset bc) s) s)))
+                      (when (= same #xFFFFFFFF)
+                        (setq same s))))
                 (when (= free #xFFFFFFFF)
                   (setq free s))))))
       (setf (pbc-misses bc) (+ (pbc-misses bc) 1))
-      (values #xFFFFFFFF (if (= free #xFFFFFFFF) base free)))))
+      (values #xFFFFFFFF (cond ((/= same #xFFFFFFFF) same)
+                               ((/= free #xFFFFFFFF) free)
+                               (t base))))))
 
 (defun present-bufcache-store (p address bytes at slot)
   "Store staged guest buffer (ADDRESS, BYTES) -> upload offset AT in *PRESENT-BUFCACHE* at SLOT."
   (declare (type present p) (type u64 address) (type u32 bytes at slot))
-  (let ((bc *present-bufcache*))
+  (let* ((bc *present-bufcache*)
+         (up-gen (pr-uploads p))
+         (cur-up (pr-upload p)))
+    (declare (type u32 up-gen cur-up))
+    (when (or (/= (pbc-uploads bc) up-gen) (< cur-up (pbc-last-upload bc)))
+      (present-bufcache-reset-ring)
+      (setf (pbc-uploads bc) up-gen))
     (if (= (aref (pbc-valid bc) slot) 0)
         (setf (pbc-active bc) (+ (pbc-active bc) 1))
         (setf (pbc-evicts bc) (+ (pbc-evicts bc) 1)))
@@ -776,7 +799,128 @@
           (aref (pbc-address bc) slot) address
           (aref (pbc-bytes bc) slot) bytes
           (aref (pbc-offset bc) slot) at
-          (pbc-last-upload bc) (pr-upload p))
+          (pbc-last-upload bc) cur-up)
+    at))
+
+;;; ---- shared repacked vertex buffer cache (all backends, prefix-matched by element count) ------------------
+(defmacro +present-vrepack-cap+ () 256)
+(defmacro +present-vrepack-mask+ () 255)
+
+(defstruct (present-vrepack (:conc-name pvr-))
+  (valid (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (256)))
+  (addr (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (256)))
+  (gbytes (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (256)))
+  (stride (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (256)))
+  (code (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (256)))
+  (elems (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (256)))
+  (offset (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (256)))
+  (uploads 0 :type (unsigned-byte 32))
+  (last-upload 0 :type (unsigned-byte 32))
+  (active 0 :type (unsigned-byte 32)))
+
+(declaim (type present-vrepack *present-vrepack*))
+(defparameter *present-vrepack* (make-present-vrepack))
+
+(defun present-vrepack-reset-ring ()
+  "Clear all cached repacked vertex buffer entries on host upload-ring reset."
+  (let ((vr *present-vrepack*))
+    (when (> (pvr-active vr) 0)
+      (dotimes (i (+present-vrepack-cap+))
+        (setf (aref (pvr-valid vr) i) 0))
+      (setf (pvr-active vr) 0)))
+  nil)
+
+(defun present-vrepack-invalidate-range (address bytes)
+  "Invalidate cached repacked vertex buffers whose guest span overlaps [ADDRESS, ADDRESS + BYTES)."
+  (declare (type u64 address bytes))
+  (let ((vr *present-vrepack*))
+    (when (and (> (pvr-active vr) 0) (> bytes 0))
+      (let ((end (if (> bytes (- #xFFFFFFFFFFFFFFFF address))
+                     #xFFFFFFFFFFFFFFFF
+                     (+ address bytes))))
+        (declare (type u64 end))
+        (dotimes (i (+present-vrepack-cap+))
+          (when (= (aref (pvr-valid vr) i) 1)
+            (let* ((ea (aref (pvr-addr vr) i))
+                   (eb (aref (pvr-gbytes vr) i))
+                   (ee (if (> (the u64 eb) (- #xFFFFFFFFFFFFFFFF ea))
+                           #xFFFFFFFFFFFFFFFF
+                           (+ ea (the u64 eb)))))
+              (declare (type u64 ea ee) (type u32 eb))
+              (when (and (< ea end) (< address ee))
+                (setf (aref (pvr-valid vr) i) 0
+                      (pvr-active vr) (- (pvr-active vr) 1)))))))))
+  nil)
+
+(defun present-vrepack-slot (gbase stride code)
+  (declare (type u64 gbase) (type u32 stride code))
+  (logand (logxor (wrap 32 (ash gbase -4))
+                  (wrap 32 (ash gbase -14))
+                  (wrap 32 (* stride #x9E3779B1))
+                  (wrap 32 (* code #x85EBCA6B)))
+          (+present-vrepack-mask+)))
+
+(defun present-vrepack-lookup (p gbase stride code elems)
+  "Look up cached repacked vertex stream (GBASE, STRIDE, CODE) with >= ELEMS elements -> (values offset slot)."
+  (declare (type present p) (type u64 gbase) (type u32 stride code elems))
+  (let* ((vr *present-vrepack*)
+         (up-gen (pr-uploads p))
+         (cur-up (pr-upload p)))
+    (declare (type u32 up-gen cur-up))
+    (when (or (/= (pvr-uploads vr) up-gen) (< cur-up (pvr-last-upload vr)))
+      (present-vrepack-reset-ring)
+      (setf (pvr-uploads vr) up-gen
+            (pvr-last-upload vr) cur-up))
+    (let ((base (present-vrepack-slot gbase stride code))
+          (free #xFFFFFFFF)
+          (same #xFFFFFFFF))
+      (declare (type u32 base free same))
+      (when (> (pvr-active vr) 0)
+        (dotimes (k 4)
+          (let ((s (logand (+ base k) (+present-vrepack-mask+))))
+            (declare (type u32 s))
+            (if (= (aref (pvr-valid vr) s) 1)
+                (when (and (= (aref (pvr-addr vr) s) gbase)
+                           (= (aref (pvr-stride vr) s) stride)
+                           (= (aref (pvr-code vr) s) code)
+                           (< (aref (pvr-offset vr) s) cur-up))
+                  (if (>= (aref (pvr-elems vr) s) elems)
+                      (return-from present-vrepack-lookup (values (aref (pvr-offset vr) s) s))
+                      (when (= same #xFFFFFFFF)
+                        (setq same s))))
+                (when (= free #xFFFFFFFF)
+                  (setq free s))))))
+      (values #xFFFFFFFF (cond ((/= same #xFFFFFFFF) same)
+                               ((/= free #xFFFFFFFF) free)
+                               (t base))))))
+
+(defun present-vrepack-store (p gbase gbytes stride code elems at slot)
+  "Store repacked vertex stream (GBASE, GBYTES, STRIDE, CODE, ELEMS) -> upload offset AT at SLOT."
+  (declare (type present p) (type u64 gbase) (type u32 gbytes stride code elems at slot))
+  (let* ((vr *present-vrepack*)
+         (up-gen (pr-uploads p))
+         (cur-up (pr-upload p)))
+    (declare (type u32 up-gen cur-up))
+    (when (or (/= (pvr-uploads vr) up-gen) (< cur-up (pvr-last-upload vr)))
+      (present-vrepack-reset-ring)
+      (setf (pvr-uploads vr) up-gen))
+    (when (= (aref (pvr-valid vr) slot) 0)
+      (setf (pvr-active vr) (+ (pvr-active vr) 1)))
+    (setf (aref (pvr-valid vr) slot) 1
+          (aref (pvr-addr vr) slot) gbase
+          (aref (pvr-gbytes vr) slot) gbytes
+          (aref (pvr-stride vr) slot) stride
+          (aref (pvr-code vr) slot) code
+          (aref (pvr-elems vr) slot) elems
+          (aref (pvr-offset vr) slot) at
+          (pvr-last-upload vr) cur-up)
     at))
 
 ;;; ---- indexed-draw max-vertex cache (shared across all backends) -------------------------------------------

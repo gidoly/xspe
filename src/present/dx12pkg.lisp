@@ -19,6 +19,7 @@
     #:+present-dyn-stencil+ #:+present-dyn-blend+ #:+present-dyn-all+
     #:*present-input-hits* #:*present-bufcache* #:pbc-active #:pbc-hits #:pbc-misses #:pbc-invalidated #:pbc-evicts
     #:present-stage-invalidate #:present-stage-invalidate-range
+    #:present-vrepack-lookup #:present-vrepack-store
     #:present-tmemo-invalidate #:present-tmemo-lookup #:present-tmemo-store
     #:present-tkind-lookup #:present-tkind-store
     #:*present-cbufcache* #:pcb-active #:pcb-hits #:pcb-misses #:pcb-dedups #:pcb-bind-skipped #:pcb-invalidated
