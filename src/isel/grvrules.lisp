@@ -344,7 +344,11 @@
      :trees, a tree of forms: SPIR-V's) of exact tiles, or of approximate ones (:approx: gen 9's MATH) for a
      kind of :approx-ok under the unsafe float model"
     (and (consp plan)
-         (or trees (every (lambda (x) (or (not (consp x)) (eq (car x) :const))) (rest plan)))
+         (or trees
+             (and (every (lambda (x) (or (not (consp x)) (eq (car x) :const))) (rest plan))
+                  (let ((tl (grv-plan-tile plan tiles)) (oks (grv-kind-prop name :okinds)))
+                    (and tl (every (lambda (tk a) (or (not (integerp a)) (eq tk (nth a oks)) (and (eq tk :u32) (eq (nth a oks) :bool))))
+                                   (getf tl :okinds) (rest plan))))))
          (labels ((ok (p)
                     (or (not (consp p)) (eq (car p) :const)
                         (and (let ((tl (grv-plan-tile p tiles)))

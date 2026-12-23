@@ -1205,6 +1205,18 @@ MUFU takes turns, and radians over 2 pi round, so no tile proves them (grvnv.lis
 
   (defun sm89-f64-host () (isel-host :sm89-f64))
 
+  (defun sm89-grv-tiles ()
+    "Combined SM89 scalar, FP32, and FP64 tiles with float kinds mapped to u32/u64 for grvrules.lisp."
+    (flet ((bits (k) (cond ((eq k :f32) :u32) ((eq k :f64) :u64) (t k))))
+      (loop for tl in (append (sm89-scalar-tiles) (sm89-float-tiles) (sm89-f64-tiles))
+            unless (and (consp (getf tl :op)) (eql (cdr (assoc :nan (rest (getf tl :op)))) 1))
+              collect (append (list :op (getf tl :op) :rkind (bits (getf tl :rkind))
+                                    :okinds (mapcar #'bits (getf tl :okinds)))
+                              (when (or (mentions-p (getf tl :body) '(fapprox))
+                                        (and (consp (getf tl :op)) (eq (first (getf tl :op)) 'isa.nvsass::mufu-rr)))
+                                (list :approx t))
+                              (loop for (k v) on tl by #'cddr unless (member k '(:op :rkind :okinds)) append (list k v))))))
+
   (defun sm89-match-f64 (def-body rkind params)
     "Match normalized FP64/wide core body DEF-BODY onto :sm89-f64 via BURS COVER -> (values cost plan status)."
     (let ((host (sm89-f64-host)))

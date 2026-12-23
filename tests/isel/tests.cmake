@@ -1732,11 +1732,11 @@ xspe_eval_test(isel_sm89 ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_ISEL_CORE} ${XS
 xspe_eval_test(isel_prove_sm89 ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
     ${CMAKE_CURRENT_LIST_DIR}/provesm89.lisp)
 xspe_eval_test(isel_grvsm89_opt ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89} ${XSPE_ISEL_GRV}
-    ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp ${CMAKE_CURRENT_LIST_DIR}/grvsm89opt.lisp)
+    ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp ${grvnv_plans} ${CMAKE_CURRENT_LIST_DIR}/grvsm89opt.lisp)
 
 # CUDA/PTX <-> SM89 through grv (grvop.lisp lift; grvnv.lisp and grvcuda.lisp lowering)
 xspe_eval_test(isel_cudasm89 ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_CUDA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
-    ${XSPE_ISEL_CUDA} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp
+    ${XSPE_ISEL_CUDA} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp ${grvnv_plans}
     ${PROJECT_SOURCE_DIR}/src/isel/grvop.lisp ${CMAKE_CURRENT_LIST_DIR}/cudasm89.lisp)
 xspe_eval_test(isel_sm89cuda ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_CUDA} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
     ${XSPE_ISEL_CUDA} ${grvcuda_grv} ${CMAKE_CURRENT_LIST_DIR}/sm89cuda.lisp)

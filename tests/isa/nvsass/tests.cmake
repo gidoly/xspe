@@ -20,9 +20,22 @@ xspe_eval_test(sm61_sem ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM61} ${nvsass_t}
 xspe_eval_test(sm61_asm ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM61} ${nvsass_t}/sm53_asm.lisp)
 xspe_eval_test(sm61_prog ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM61} ${nvsass_t}/sm61_prog.lisp ${nvsass_t}/sm53_run.lisp)
 xspe_lower_test(sm61 ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM61} ${nvsass_t}/sm61_prog.lisp)
+# NVIDIA SASS GRV plans from sm89.lisp's proved tiles (#3988)
+set(grvnv_plans ${CMAKE_CURRENT_BINARY_DIR}/grvnvpl.lisp)
+set(grvnv_plans_in ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89}
+    ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp)
+add_custom_command(OUTPUT ${grvnv_plans}
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+        "-DINPUT=${grvnv_plans_in}" -DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/grvnv.lisp
+        -DOUT=${grvnv_plans} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+    DEPENDS ctil ${grvnv_plans_in} ${PROJECT_SOURCE_DIR}/cmake/grvnv.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+    COMMENT "isel: grv's plans on NVIDIA SASS (sm89.lisp's proved tiles)"
+    JOB_POOL isel_plan
+    VERBATIM)
+add_custom_target(grvnv_plans DEPENDS ${grvnv_plans})
 foreach(_m 60 61)
     xspe_eval_test(sm${_m}_grv ${XSPE_CORE} ${XSPE_NVSASS_SM${_m}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV}
-        ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp ${nvsass_t}/grvtchk.lisp ${nvsass_t}/sm6x_grv.lisp ${nvsass_t}/grvkern.lisp)
+        ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp ${grvnv_plans} ${nvsass_t}/grvtchk.lisp ${nvsass_t}/sm6x_grv.lisp ${nvsass_t}/grvkern.lisp)
 endforeach()
 xspe_eval_test(nvsass_sidl_isa ${XSPE_CORE} ${XSPE_NVSASS_SM86} ${XSPE_NVSASS_ALL_SIDL} ${nvsass_t}/sidl_isa.lisp)
 xspe_eval_test(sass128 ${XSPE_CORE} ${XSPE_NVSASS_SM90} ${nvsass_t}/sass128.lisp)
@@ -54,7 +67,7 @@ xspe_eval_test(sm89_asm ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${nvsass_t}/sm89_asm.li
 xspe_eval_test(sm89_cost ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${nvsass_t}/sm89_cost.lisp)
 xspe_eval_test(sm89_emit ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${nvsass_t}/sm89_emit.lisp)
 xspe_eval_test(sm89_grv ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89} ${XSPE_ISEL_GRV}
-    ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp ${nvsass_t}/grvtchk.lisp ${nvsass_t}/sm89_grv.lisp ${nvsass_t}/grvkern.lisp)
+    ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp ${grvnv_plans} ${nvsass_t}/grvtchk.lisp ${nvsass_t}/sm89_grv.lisp ${nvsass_t}/grvkern.lisp)
 
 # SM53 (Maxwell) encodings, semantics, guest warp/lane execution, assembler, and texture surface hooks
 xspe_eval_test(sm53_isa_standalone ${XSPE_CORE} ${XSPE_LIB} ${XSPE_NVSASS_SM53} ${nvsass_t}/sm53_isa_standalone.lisp)

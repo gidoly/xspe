@@ -23,7 +23,7 @@ add_test(NAME nvrm_sm61_hw
         "-DINPUT=${XSPE_CORE};${XSPE_HOSTISA_NVRM};${nvrm_t}/sm61_hw.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/nvrm_sm61_hw -P ${nvrm_t}/sm61_hw.cmake)
 set_tests_properties(nvrm_sm61_hw PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE)
-set(nvrm_gen ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp ${nvrm_t}/grvgen.lisp)
+set(nvrm_gen ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp ${grvnv_plans} ${nvrm_t}/grvgen.lisp)
 add_test(NAME nvrm_exec_hw
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
         -DCTIL_OPTS=@${xspe_ctil_optdir}/nvrm_exec_hw.rsp
@@ -42,7 +42,7 @@ xspe_eval_test(nvrm_present ${XSPE_CORE} ${XSPE_NVSASS_SM61} ${XSPE_HOSTISA_NVRM
     ${XSPE_PRESENT_NVRM} ${PROJECT_SOURCE_DIR}/src/core/gfx/noraster.lisp
     ${nvrm_t}/present.lisp)
 xspe_eval_test(nvrm_present_grv ${XSPE_CORE} ${XSPE_NVSASS_SM89} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SM89} ${XSPE_ISEL_GRV}
-    ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp ${XSPE_HOSTISA_NVRM}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvnv.lisp ${grvnv_plans} ${XSPE_HOSTISA_NVRM}
     ${XSPE_PRESENT_NVRM} ${PROJECT_SOURCE_DIR}/src/core/gfx/noraster.lisp
     ${nvrm_t}/present_grv.lisp)
 add_test(NAME nvrm_present_hw
