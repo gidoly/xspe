@@ -167,7 +167,7 @@ struct target {
 
 #define RASTER_PIPES 16 /* the rasterizers' compute pipelines kept (raster.lisp makes 4, gsvk.lisp 9) */
 #define FRAMES_IN_FLIGHT 2 /* double-buffered command buffers, fences, pools, and retire lists */
-#define QUERY_POOL_CAP 256 /* occlusion queries per frame-in-flight slot */
+#define QUERY_POOL_CAP 8192 /* occlusion queries per frame-in-flight slot */
 #define PIPE_CACHE_MAX_BYTES (32u << 20) /* 32 MiB cap for persisted VkPipelineCache blobs */
 
 /* The queue has two users in a window, the frame's thread and the display's (show_thread), and Vulkan wants
@@ -1033,14 +1033,20 @@ static void slot_done(uint32_t s)
 	drain_retire(s);
 	if (P.qpool[s] && P.q_used[s] > 0) {
 		if (P.q_slot_gen[s] == P.q_gen && P.q_base[s] < P.q_used[s]) {
-			uint32_t n = P.q_used[s] - P.q_base[s];
-			uint64_t vals[QUERY_POOL_CAP];
-			if (vkGetQueryPoolResults(P.dev, P.qpool[s], P.q_base[s], n,
-						  (size_t)n * sizeof(uint64_t), vals, sizeof(uint64_t),
-						  VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) == VK_SUCCESS) {
-				uint32_t k;
-				for (k = 0; k < n; k++)
-					P.q_accum += vals[k];
+			uint32_t off = P.q_base[s];
+			uint32_t rem = P.q_used[s] - off;
+			uint64_t vals[256];
+			while (rem > 0) {
+				uint32_t chunk = rem > 256u ? 256u : rem;
+				if (vkGetQueryPoolResults(P.dev, P.qpool[s], off, chunk,
+							  (size_t)chunk * sizeof(uint64_t), vals, sizeof(uint64_t),
+							  VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) == VK_SUCCESS) {
+					uint32_t k;
+					for (k = 0; k < chunk; k++)
+						P.q_accum += vals[k];
+				}
+				off += chunk;
+				rem -= chunk;
 			}
 		}
 		P.q_used[s] = 0;
