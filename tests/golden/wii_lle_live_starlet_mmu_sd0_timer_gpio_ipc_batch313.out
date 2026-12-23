@@ -1,0 +1,8 @@
+ios-boot: marker B0070313 rst FFFFFFFF ahb 00000000->FFFFFFFF
+mmu-cfg: ttbr0 13F00000 dacr 00000001 sctlr 00002079 sctlr-m 1 sctlr-v 1 l1-200 13E00C02 mmu-faults 0
+timer: alarm 00000102 delta 2 irq 00000001
+gpio: dir 000000FF in 0000035A gpiob-in 00000C3C
+sd0: caps 010032B2 clk 00000003 r7 000001AA rd0 C0DE0313 rd1 0000035A irq 00000080 ok 1
+ipc-summary: rounds 4 open 1 ioctl 2 close 1 last 2 reply 000060C0 fd-open 0 verify 600D0313 armirq 00000000 ppcirq 00000001
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
