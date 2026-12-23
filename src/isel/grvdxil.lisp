@@ -213,7 +213,8 @@
          (type u32 *grvdxil-why* *grvdxil-why-kind* *gd-stage* *gd-float* *gd-approx*
                *gd-int64* *gd-cbv* *gd-cbv-used* *gd-slot-n* *gd-bytes*
                *gd-use-iface* *gd-in-attr-types* *gd-out-rt-types* *gd-relaxed* *gd-cbank-range*
-               *gd-flip-y* *gd-origin-bottom* *gd-depth-neg-one* *gd-pos-slot* *gd-pos-z* *gd-pos-w* *gd-local-ptr*))
+               *gd-flip-y* *gd-origin-bottom* *gd-depth-neg-one* *gd-pos-slot* *gd-pos-z* *gd-pos-w* *gd-local-ptr*
+               *gd-local-x* *gd-local-y* *gd-local-z* *gd-lds-dwords*))
 (defvar *gd-m* (isa.dxil:make-dxil-module))
 (defvar *gd-iface* (make-shade-iface))
 (define-grv-tables u32 +gd-unset+ (*gd-id* 65536) (*gd-slot-base* 65536))
@@ -233,41 +234,21 @@
 (defparameter *gd-flip-y* 0) (defparameter *gd-origin-bottom* 0) (defparameter *gd-depth-neg-one* 0)
 (defparameter *gd-pos-slot* +gd-unset+) (defparameter *gd-pos-z* +gd-unset+) (defparameter *gd-pos-w* +gd-unset+)
 (defparameter *gd-local-ptr* 0)
+(defparameter *gd-local-x* 0) (defparameter *gd-local-y* 0) (defparameter *gd-local-z* 0) (defparameter *gd-lds-dwords* 0)
 
-(defun gd-refuse (why kind)
-  (declare (type u32 why kind))
-  (when (= *grvdxil-why* 0) (setq *grvdxil-why* why *grvdxil-why-kind* kind))
-  nil)
-
-(defun gd-val (x)
-  (declare (type u32 x))
-  (let ((id (aref *gd-id* x)))
-    (declare (type u32 id))
-    (when (= id +gd-unset+) (gd-refuse 5 (aref *grv-kind* x)))
-    id))
-
-(defun gd-bitcast (dst-ty val)
-  (declare (type u32 dst-ty val))
-  (isa.dxil:dxil-emit-cast *gd-m* isa.dxil::+cast-bitcast+ dst-ty val))
-
+(defun gd-refuse (why kind) (declare (type u32 why kind)) (when (= *grvdxil-why* 0) (setq *grvdxil-why* why *grvdxil-why-kind* kind)) nil)
+(defun gd-val (x) (declare (type u32 x)) (let ((id (aref *gd-id* x))) (declare (type u32 id)) (when (= id +gd-unset+) (gd-refuse 5 (aref *grv-kind* x))) id))
+(defun gd-bitcast (dst-ty val) (declare (type u32 dst-ty val)) (isa.dxil:dxil-emit-cast *gd-m* isa.dxil::+cast-bitcast+ dst-ty val))
 (defun gd-canon-nan (id mag inf qnan)
   (declare (type u32 id mag inf qnan))
-  (let* ((a (isa.dxil:dxil-emit-binop *gd-m* (gd-inst-code "and") isa.dxil:+ty-i32+ id
-                                      (isa.dxil:dxil-const-i32 *gd-m* mag)))
-         (nan (isa.dxil:dxil-emit-cmp2 *gd-m* (gd-inst-code "icmp.ugt") isa.dxil:+ty-i1+ a
-                                       (isa.dxil:dxil-const-i32 *gd-m* inf))))
-    (declare (type u32 a nan))
-    (isa.dxil:dxil-emit-select *gd-m* isa.dxil:+ty-i32+ nan (isa.dxil:dxil-const-i32 *gd-m* qnan) id)))
-
+  (let* ((a (isa.dxil:dxil-emit-binop *gd-m* (gd-inst-code "and") isa.dxil:+ty-i32+ id (isa.dxil:dxil-const-i32 *gd-m* mag)))
+         (nan (isa.dxil:dxil-emit-cmp2 *gd-m* (gd-inst-code "icmp.ugt") isa.dxil:+ty-i1+ a (isa.dxil:dxil-const-i32 *gd-m* inf))))
+    (declare (type u32 a nan)) (isa.dxil:dxil-emit-select *gd-m* isa.dxil:+ty-i32+ nan (isa.dxil:dxil-const-i32 *gd-m* qnan) id)))
 (defun gd-nan-keep-a (res a)
-  "Guard fmin2/fmax2 against D3D12 driver FMNMX peephole folding: when A is NaN, return A unchanged."
   (declare (type u32 res a))
-  (let* ((mag (isa.dxil:dxil-emit-binop *gd-m* (gd-inst-code "and") isa.dxil:+ty-i32+ a
-                                        (isa.dxil:dxil-const-i32 *gd-m* #x7FFFFFFF)))
-         (nan (isa.dxil:dxil-emit-cmp2 *gd-m* (gd-inst-code "icmp.ugt") isa.dxil:+ty-i1+ mag
-                                       (isa.dxil:dxil-const-i32 *gd-m* #x7F800000))))
-    (declare (type u32 mag nan))
-    (isa.dxil:dxil-emit-select *gd-m* isa.dxil:+ty-i32+ nan a res)))
+  (let* ((mag (isa.dxil:dxil-emit-binop *gd-m* (gd-inst-code "and") isa.dxil:+ty-i32+ a (isa.dxil:dxil-const-i32 *gd-m* #x7FFFFFFF)))
+         (nan (isa.dxil:dxil-emit-cmp2 *gd-m* (gd-inst-code "icmp.ugt") isa.dxil:+ty-i1+ mag (isa.dxil:dxil-const-i32 *gd-m* #x7F800000))))
+    (declare (type u32 mag nan)) (isa.dxil:dxil-emit-select *gd-m* isa.dxil:+ty-i32+ nan a res)))
 
 (defun gd-type-of (x)
   (declare (type u32 x))
@@ -1149,8 +1130,16 @@
                  (isa.dxil:dxil-emit-texture-load m (gd-uav (logand (grv-imm-of x) #xFF))
                                                   (isa.dxil:dxil-const-undef m isa.dxil:+ty-i32+) (gd-val (grv-arg-of x 1))
                                                   (gd-val (grv-arg-of x 2)) (isa.dxil:dxil-const-i32 m 0))))
-          ((= k (grv-kind "barrier"))
-           (isa.dxil:dxil-emit-barrier m 3))
+          ((or (= k (grv-kind "lds-load")) (= k (grv-kind "lds-store")))
+           (if (or (/= *gd-stage* isa.dxil:+dxil-stage-cs+) (= *gd-lds-dwords* 0))
+               (gd-refuse 2 k)
+               (let* ((dw (gd-word-idx (gd-val (grv-arg-of x 1))))
+                      (lim (isa.dxil:dxil-const-i32 m (- *gd-lds-dwords* 1)))
+                      (idx (isa.dxil:dxil-emit-select m isa.dxil:+ty-i32+ (isa.dxil:dxil-emit-cmp2 m (gd-inst-code "icmp.ult") isa.dxil:+ty-i1+ dw lim) dw lim))
+                      (ptr (isa.dxil:dxil-emit-gep-lds m idx)))
+                 (declare (type u32 dw lim idx ptr))
+                 (if (= k (grv-kind "lds-load")) (setf (aref *gd-id* x) (isa.dxil:dxil-emit-load m isa.dxil:+ty-i32+ ptr)) (isa.dxil:dxil-emit-store m ptr (gd-val (grv-arg-of x 2)))))))
+          ((= k (grv-kind "barrier")) (isa.dxil:dxil-emit-barrier m (if (> *gd-lds-dwords* 0) 11 3)))
           ((= (grv-p-atomic-kind-p k) 1) (gd-atomic x))
           ((= k (grv-kind "input"))
            (let* ((imm (grv-imm-of x)) (slot (ash imm -2)) (comp (logand imm 3)))
@@ -1249,9 +1238,10 @@
     (setq *gd-stage* stage)
     (isa.dxil:dxil-init-stage m stage)
     (when (= stage isa.dxil:+dxil-stage-cs+)
-      (setf (isa.dxil::dxm-num-threads-x m) (ash 1 *grv-group-log2*)
-            (isa.dxil::dxm-num-threads-y m) 1
-            (isa.dxil::dxm-num-threads-z m) 1))
+      (setf (isa.dxil::dxm-num-threads-x m) (if (> *gd-local-x* 0) *gd-local-x* (ash 1 *grv-group-log2*))
+            (isa.dxil::dxm-num-threads-y m) (if (> *gd-local-y* 0) *gd-local-y* 1)
+            (isa.dxil::dxm-num-threads-z m) (if (> *gd-local-z* 0) *gd-local-z* 1)
+            (isa.dxil::dxm-lds-dwords m) *gd-lds-dwords*))
     (dotimes (i +gd-bindings+) (setf (aref *gd-uav* i) 0 (aref *gd-uav-used* i) 0 (aref *gd-uav-shape* i) 0))
     (dotimes (i +gd-cbanks+) (setf (aref *gd-cbank* i) 0 (aref *gd-cbank-used* i) 0))
     (dotimes (i +gd-textures+)
@@ -1462,10 +1452,10 @@
   (let ((n (grvdxil-compile-stage stage)))
     (declare (type u32 n))
     (setq *gd-use-iface* 0 *gd-in-attr-types* 0 *gd-out-rt-types* 0 *gd-tex-types* 0
-          *gd-relaxed* 0 *gd-cbank-range* 65536 *gd-flip-y* 0 *gd-origin-bottom* 0 *gd-depth-neg-one* 0)
+          *gd-relaxed* 0 *gd-cbank-range* 65536 *gd-flip-y* 0 *gd-origin-bottom* 0 *gd-depth-neg-one* 0 *gd-local-x* 0 *gd-local-y* 0 *gd-local-z* 0 *gd-lds-dwords* 0)
     n))
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(grvdxil-compile-stage grvdxil-compile grvdxil-compile-vs grvdxil-compile-ps
             grvdxil-copy-iface grvdxil-compile-iface
-            *gd-m* *gd-iface* *gd-bytes* *grvdxil-why* *grvdxil-why-kind* *gd-relaxed* *gd-flip-y* *gd-origin-bottom* *gd-depth-neg-one*
+            *gd-m* *gd-iface* *gd-bytes* *grvdxil-why* *grvdxil-why-kind* *gd-relaxed* *gd-flip-y* *gd-origin-bottom* *gd-depth-neg-one* *gd-local-x* *gd-local-y* *gd-local-z* *gd-lds-dwords*
             grv-reset grv grv-root)))

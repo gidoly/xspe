@@ -136,6 +136,7 @@ void CTIL_N(host_mtlp_compute_texture)(uint64_t table, uint32_t slot, uint64_t t
 void CTIL_N(host_mtlp_compute_sampler)(uint64_t table, uint32_t slot, uint64_t sampler);
 void CTIL_N(host_mtlp_compute_address)(uint64_t table, uint32_t slot, uint64_t address);
 void CTIL_N(host_mtlp_compute_dispatch)(uint32_t gx, uint32_t gy, uint32_t gz);
+void CTIL_N(host_mtlp_compute_dispatch_tg)(uint32_t gx, uint32_t gy, uint32_t gz, uint32_t tx, uint32_t ty, uint32_t tz);
 void CTIL_N(host_mtlp_compute_end)(void);
 int32_t CTIL_N(host_mtlp_read_texture)(uint32_t image, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
 	uint32_t offset, uint32_t texel_bytes);

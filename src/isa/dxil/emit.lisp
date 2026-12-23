@@ -156,6 +156,11 @@
 (defconstant +ty-rwtex2d-struct+        91) ; %class.RWTexture2D<vector<float, 4> >
 (defconstant +ty-rwtex2d-ptr+           92)
 (defconstant +ty-gfx-ext-count+         93)
+(defconstant +ty-lds-arr+               93) ; [lds-dwords x i32] (when lds-dwords > 0)
+(defconstant +ty-lds-ptr+               94) ; [lds-dwords x i32] addrspace(3)*
+(defconstant +ty-i32-lds-ptr+           95) ; i32 addrspace(3)*
+(defconstant +ty-gfx-lds-count+         96)
+(defconstant +mod-globalvar+             7)
 
 ;; Intrinsic slot IDs (in dxm-fn-used bitmask, indices 0..36)
 (defconstant +dfn-createhandle+    0)
@@ -225,6 +230,7 @@
 ;;   bit 31 = 0 -> constant index (0..+dxil-max-cst+-1)
 ;;   bit 31 = 1 -> instruction index (0..+dxil-max-ins+-1)
 (defconstant +vref-ins-bit+ #x80000000)
+(defconstant +vref-lds-bit+ #x40000000)
 
 (defstruct (dxil-module (:conc-name dxm-))
   ;; Bitcode output buffer and bitstream writer state
@@ -283,6 +289,8 @@
   (num-threads-x 1 :type (unsigned-byte 32))
   (num-threads-y 1 :type (unsigned-byte 32))
   (num-threads-z 1 :type (unsigned-byte 32))
+  (lds-dwords 0 :type (unsigned-byte 32))
+  (lds-vid 0 :type (unsigned-byte 32))
   ;; Graphics shader stage & input/output signatures (stage 0=cs, 1=vs, 2=ps)
   (stage 0 :type (unsigned-byte 8))
   (svpos-written 0 :type (unsigned-byte 8))
@@ -829,6 +837,13 @@
   (let ((c-0 (dxil-const-i32 m 0)))
     (dxil-push-ins m +ins-gep+ +ty-local-arr+ +ty-i32-ptr+ 1 3 ptr-vref c-0 idx-vref 0 0 0 0 0 0)))
 
+(defun dxil-emit-gep-lds (m idx-vref)
+  "Emit inbounds GEP [N x i32] addrspace(3)* @lds, i32 0, i32 IDX-VREF -> i32 addrspace(3)* vref."
+  (declare (type dxil-module m) (type (unsigned-byte 32) idx-vref))
+  (setf (dxm-has-ext m) 1)
+  (let ((c-0 (dxil-const-i32 m 0)))
+    (dxil-push-ins m +ins-gep+ +ty-lds-arr+ +ty-i32-lds-ptr+ 1 3 +vref-lds-bit+ c-0 idx-vref 0 0 0 0 0 0)))
+
 (defun dxil-emit-load (m elem-ty ptr-vref)
   (declare (type dxil-module m) (type (unsigned-byte 32) elem-ty ptr-vref))
   (setf (dxm-has-ext m) 1)
@@ -879,7 +894,9 @@
         (dxm-sig-in-n m) 0
         (dxm-sig-out-n m) 0
         (dxm-res-n m) 0
-        (dxm-viewid-n m) 0)
+        (dxm-viewid-n m) 0
+        (dxm-lds-dwords m) 0
+        (dxm-lds-vid m) 0)
   (dotimes (i 32)
     (setf (aref (dxm-sig-in-cty m) i) 0
           (aref (dxm-sig-out-cty m) i) 0))
@@ -1238,10 +1255,12 @@
 (defun dxil-emit-types (m)
   (declare (type dxil-module m))
   (let* ((gfx (/= (dxm-stage m) +dxil-stage-cs+))
-         (ext (= (dxm-has-ext m) 1)))
+         (lds (> (dxm-lds-dwords m) 0))
+         (ext (or (= (dxm-has-ext m) 1) lds)))
     (dxil-enter-block m +bc-type+ (if (or gfx ext) 6 5))
     (dxil-rec1 m +type-numentry+
-               (cond (ext +ty-gfx-ext-count+)
+               (cond (lds +ty-gfx-lds-count+)
+                     (ext +ty-gfx-ext-count+)
                      (gfx +ty-gfx-count+)
                      (t +ty-count+)))
   (dxil-rec0 m +type-void+)
@@ -1469,7 +1488,12 @@
       (dxil-rec2 m +type-vector+ 4 +ty-f32+)
       (dxil-rec-str m +type-struct-name+ "class.RWTexture2D<vector<float, 4> >")
       (dxil-rec2 m +type-struct-named+ 0 +ty-v4f32+)
-      (dxil-rec2 m +type-pointer+ +ty-rwtex2d-struct+ 0)))
+      (dxil-rec2 m +type-pointer+ +ty-rwtex2d-struct+ 0)
+      (when lds
+        ;; 93: [lds-dwords x i32]; 94: addrspace(3)*; 95: i32 addrspace(3)*
+        (dxil-rec2 m +type-array+ (dxm-lds-dwords m) +ty-i32+)
+        (dxil-rec2 m +type-pointer+ +ty-lds-arr+ 3)
+        (dxil-rec2 m +type-pointer+ +ty-i32+ 3))))
     (dxil-exit-block m)))
 
 (defun dxil-emit-fn-decl (m fn-ty is-proto paramattr)
@@ -1575,9 +1599,11 @@
 
 (defun dxil-resolve-vref (m vref cst-base)
   (declare (type dxil-module m) (type (unsigned-byte 32) vref cst-base))
-  (if (/= (logand vref +vref-ins-bit+) 0)
-      (aref (dxm-ins-vid m) (logand vref #x7FFFFFFF))
-      (+ cst-base vref)))
+  (cond ((/= (logand vref +vref-ins-bit+) 0)
+         (aref (dxm-ins-vid m) (logand vref #x7FFFFFFF)))
+        ((= vref +vref-lds-bit+)
+         (dxm-lds-vid m))
+        (t (+ cst-base vref))))
 
 (defun dxil-md-sysval (sv)
   (declare (type (unsigned-byte 8) sv))
@@ -2097,6 +2123,16 @@
         (setf (aref (dxm-fn-vid m) slot) next-vid)
         (setq next-vid (wrap 32 (+ next-vid 1)))
         (dxil-emit-fn-decl m (dxil-fn-type-of slot) 1 (dxil-fn-attr-of slot))))
+    (when (> (dxm-lds-dwords m) 0)
+      (setf (dxm-lds-vid m) next-vid)
+      (setq next-vid (wrap 32 (+ next-vid 1)))
+      (dxil-rec-hdr m +mod-globalvar+ 9)
+      (dxil-rec-op m +ty-lds-arr+)
+      (dxil-rec-op m 14) ; explicitType=2 | (addrspace=3 << 2)
+      (dxil-rec-op m 0)  ; initid=0 (uninitialized groupshared)
+      (dxil-rec-op m 7)  ; InternalLinkage
+      (dxil-rec-op m 3)  ; align 4
+      (dxil-rec-op m 0) (dxil-rec-op m 0) (dxil-rec-op m 0) (dxil-rec-op m 0))
 
     ;; Constants Block (11)
     (let ((cst-base next-vid)

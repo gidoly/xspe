@@ -49,7 +49,7 @@
 
        (,def-mac bar (:doc "BAR: CTA workgroup barrier (BAR.SYNC 0 only)")
          (if (and (= mode 0) (= bar-hi 0) (= bar-lo 0))
-             nil
+             (smem-write nil 1 32 0 0 :barrier)
              (raise :not-described)))
 
        ,@(if is-sm89

@@ -7,7 +7,7 @@
     ;; the presenter (mtlframe.lisp, common.lisp): open it, render the state's targets, clears, pipelines, show
     #:present #:*present* #:*present-arena* #:*present-gfx* #:present-open #:present-close #:present-poll
     #:present-frame #:present-frame-end #:present-end-pass #:present-pass #:present-clear #:present-clear-masked
-    #:present-pipeline #:present-pipeline-key #:present-depth-stencil #:present-draw #:present-dispatch
+    #:present-pipeline #:present-pipeline-key #:present-depth-stencil #:present-draw #:present-dispatch #:present-compute-dispatch
     #:present-dispatch-address #:present-guest-pinned #:present-guest-address #:present-guest-import-address
     #:present-guest-window-address #:pr-data-buffer
     #:pr-tex-mask #:pr-tex-views #:pr-tex-samplers
@@ -46,6 +46,7 @@
     ;; the compute bridge (mtlhosts.lisp, present.m)
     #:host-mtlp-compute-pipeline #:host-mtlp-argument-table #:host-mtlp-compute-begin
     #:host-mtlp-compute-texture #:host-mtlp-compute-sampler #:host-mtlp-compute-address #:host-mtlp-compute-dispatch
+    #:host-mtlp-compute-dispatch-tg
     #:host-mtlp-compute-end #:host-mtlp-read-texture #:host-mtlp-upload-texture
     ;; texture cache (texcache.lisp)
     #:texcache-reset #:texcache-wrote #:texcache-range-valid #:texcache-now #:texcache-range-now #:texcache-find

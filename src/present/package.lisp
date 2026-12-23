@@ -16,7 +16,7 @@
     #:present-read-depth-stencil-rect #:present-read-image-wait
     #:present-writeback-sync-p #:present-writeback-slot #:present-writeback-display #:present-read-target-at
     #:present-clear-pass-rect #:present-reset-vertex-input #:present-reset-blend-default
-    #:present-emit-rewritten-draw #:present-readback-compute-buffers
+    #:present-emit-rewritten-draw #:present-readback-compute-buffers #:present-compute-dispatch
     #:define-present-skip #:present-valid-viewport-p #:present-set-sampler
     #:present-reserve-gcn-data #:present-prepare-pipeline-gfx
     #:present-reserve-upload #:present-upload-block #:present-with-image-upload

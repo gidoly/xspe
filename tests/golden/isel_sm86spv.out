@@ -27,9 +27,9 @@ imad-ru: 6 plans, verified 48/48
 uimad-rr: 5 plans, verified 40/40
 uimad-wide-rr: 5 plans, verified 40/40
 imad-hi-rr: 7 plans, verified 56/56
-imnmx-rr: 4 plans, verified 12/12
+imnmx-rr: 4 plans, verified 4/4
 imnmx-ur: 4 plans, verified 8/8
-uimnmx-rr: 3 plans, verified 3/3
+uimnmx-rr: 3 plans, verified 12/12
 flo-rr: 5 plans, verified 40/40
 uflo-rr: 4 plans, verified 32/32
 sgxt-rr: 3 plans, verified 24/24
@@ -49,15 +49,15 @@ prmt-rr: 2 plans, verified 16/16
 prmt-ur: 2 plans, verified 16/16
 uprmt-rr: 1 plans, verified 8/8
 r2p-ir: 1 plans, verified 8/8
-cs2r: 3 plans, verified 21/21
+cs2r: 3 plans, verified 15/15
 isetp-rr: 4 plans, verified 32/32
 isetp-ur: 4 plans, verified 32/32
 uisetp-rr: 4 plans, verified 32/32
 plop3: 5 plans, verified 40/40
 uplop3: 4 plans, verified 32/32
 psetp: 4 plans, verified 32/32
-s2r: 2 plans, verified 13/13
-s2ur: 1 plans, verified 7/7
+s2r: 2 plans, verified 11/11
+s2ur: 1 plans, verified 8/8
 i2f64-rr: 3 plans, verified 24/24
 sel-rr: proved
 sel-rr/2: proved
@@ -282,7 +282,7 @@ f2i64-rr: 5 plans, verified 40/40
 f2i64-ir: 3 plans, verified 24/24
 f2i64-cr: 5 plans, verified 40/40
 f2i64-ur: 5 plans, verified 40/40
-hsetp2-rr: 6 plans, verified 36/36
+hsetp2-rr: 6 plans, verified 42/42
 i2fp-rr: 3 plans, verified 24/24
 :spv-float proofs: proved 65, unsupported 10, not proved 20
 :spv-float no plan:
@@ -292,14 +292,14 @@ fmul-rr: 2 plans, verified 16/16
 :spv-float-flush proofs: proved 4, unsupported 0, not proved 0
 :spv-float-flush no plan:
 == :spv-float-any
-ffma-rr: 10 plans, verified 76/80
+ffma-rr: 10 plans, verified 80/80
 fmnmx-rr: 8 plans, verified 64/64
-mufu-rr: 5 plans, verified 29/40
+mufu-rr: 5 plans, verified 32/40
 f2f-ir: 2 plans, verified 16/16
 hadd2-rr: 8 plans, verified 58/64
-hmul2-rr: 7 plans, verified 51/56
+hmul2-rr: 7 plans, verified 56/56
 hmnmx2-rr: 7 plans, verified 56/56
-hfma2-rr: 11 plans, verified 87/88
+hfma2-rr: 11 plans, verified 88/88
 f2fp-rr: 6 plans, verified 48/48
 hfma2-mma-rr: 4 plans, verified 0/0
 hfma2-mma-ri: 2 plans, verified 0/0

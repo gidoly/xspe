@@ -141,7 +141,7 @@
 
   (defun gpuxl-collect-ufiles (isa io)
     "Uniform multi-register files of ISA outside GPR and IO: ((name count zero base) ...)."
-    (let ((base 0) (io-names (list (getf io :in) (getf io :out) (getf io :handles))))
+    (let ((base 0) (io-names (list (getf io :in) (getf io :out) (getf io :handles) (getf io :sv))))
       (loop for f in (core::find-regs isa nil)
             when (and (core::rf-count f) (core::rf-uniform f)
                       (not (eq (core::rf-role f) :gpr))
@@ -214,7 +214,7 @@
             ((and (consp x) (eq (car x) :slot) (not (gpuxl-slot-p (second x))))
              `(,(s "FAIL") x ,(if (string= (symbol-name (second x)) "NPC") +gpuxl-why-flow+ end-why)))
             ((and (consp x) (eq (car x) :slot)) `(,(s "SLOT-LOAD") x ,(gpuxl-slot-index name (second x))))
-            ((and io-p (consp x) (eq (car x) :rf) (cddr x) (gpuxl-io-file-p (second x) :in)
+            ((and io-p (consp x) (eq (car x) :rf) (cddr x) (or (gpuxl-io-file-p (second x) :in) (gpuxl-io-file-p (second x) :sv))
                   (not (mentions-p (third x) '(:reg :rf :slot))))
              `(,(s "IN-LOAD") x (wrap 32 ,(third x))))
             ((and io-p (consp x) (eq (car x) :rf) (cddr x) (gpuxl-ufile-entry (second x))

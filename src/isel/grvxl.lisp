@@ -24,14 +24,9 @@
 
   ;; ---- build time: host-neutral core:grv GPU host views -------------------------------------------
 
-  (defvar *grv-gpu-int-tiles* nil)
-  (defvar *grv-gpu-window-tiles* nil)
-  (defvar *grv-gpu-window64-tiles* nil)
-  (defvar *grv-gpu-mem-tiles* nil)
-  (defvar *grv-gpu-mem64-tiles* nil)
-  (defvar *grv-gpu-tex-tiles* nil)
-  (defvar *grv-gpu-f64-tiles* nil)
-  (defvar *grv-gpu-float-tiles* nil)
+  (defvar *grv-gpu-int-tiles* nil) (defvar *grv-gpu-window-tiles* nil) (defvar *grv-gpu-window64-tiles* nil)
+  (defvar *grv-gpu-mem-tiles* nil) (defvar *grv-gpu-mem64-tiles* nil) (defvar *grv-gpu-tex-tiles* nil)
+  (defvar *grv-gpu-f64-tiles* nil) (defvar *grv-gpu-float-tiles* nil)
 
   (defun grv-gpu-int-tiles ()
     "32-bit integer and boolean core:grv kinds (from GRV-OP-TILES) plus bounded bitfield and mulhi tiles."
@@ -84,7 +79,10 @@
                     (list :op '(:window :store8) :rkind :effect :params '(addr value) :okinds '(:u32 :u32) :lanes 1 :body '(le-store 8 (wrap 32 addr) (wrap 8 value)))
                     (list :op '(:window :store16) :rkind :effect :params '(addr value) :okinds '(:u32 :u32) :lanes 1 :body '(le-store 16 (wrap 32 addr) (wrap 16 value)))
                     (list :op '(:window :local-load) :rkind :u32 :params '(addr) :okinds '(:u32) :lanes 1 :body '(smem-read 32 (logand (wrap 32 addr) #xFFFFFFFC) 14))
-                    (list :op '(:window :local-store) :rkind :effect :params '(addr value) :okinds '(:u32 :u32) :lanes 1 :body '(smem-write 32 (logand (wrap 32 addr) #xFFFFFFFC) (wrap 32 value) 14))))))
+                    (list :op '(:window :local-store) :rkind :effect :params '(addr value) :okinds '(:u32 :u32) :lanes 1 :body '(smem-write 32 (logand (wrap 32 addr) #xFFFFFFFC) (wrap 32 value) 14))
+                    (list :op '(:window :lds-load) :rkind :u32 :params '(addr) :okinds '(:u32) :lanes 1 :body '(smem-read 32 (logand (wrap 32 addr) #xFFFFFFFC) 16))
+                    (list :op '(:window :lds-store) :rkind :effect :params '(addr value) :okinds '(:u32 :u32) :lanes 1 :body '(smem-write 32 (logand (wrap 32 addr) #xFFFFFFFC) (wrap 32 value) 16))
+                    (list :op '(:window :barrier) :rkind :effect :params '() :okinds '() :lanes 1 :body '(smem-write 32 0 0 1))))))
 
   (defun grv-gpu-window64-tiles ()
     "Host-neutral 64-bit global loads/stores (split 32-bit lo/hi + signed offset; 8/16-bit stores atomic)."
@@ -95,15 +93,8 @@
                     (list :op '(:window :store64-8) :rkind :effect :params '(lo hi off value) :okinds '(:u32 :u32 :u32 :u32) :lanes 1 :body '(le-store 8 (wrap 64 (+ (logior (wrap 32 lo) (ash (wrap 32 hi) 32)) (sext 32 off))) (wrap 8 value)))
                     (list :op '(:window :store64-16) :rkind :effect :params '(lo hi off value) :okinds '(:u32 :u32 :u32 :u32) :lanes 1 :body '(le-store 16 (wrap 64 (+ (logior (wrap 32 lo) (ash (wrap 32 hi) 32)) (sext 32 off))) (wrap 16 value)))))))
 
-  (defun grv-gpu-mem-tiles ()
-    "32-bit integer core:grv tiles plus global window load/store tiles."
-    (or *grv-gpu-mem-tiles*
-        (setq *grv-gpu-mem-tiles* (append (grv-gpu-int-tiles) (grv-gpu-window-tiles)))))
-
-  (defun grv-gpu-mem64-tiles ()
-    "32-bit integer core:grv tiles plus 32-bit and 64-bit global window load/store tiles."
-    (or *grv-gpu-mem64-tiles*
-        (setq *grv-gpu-mem64-tiles* (append (grv-gpu-mem-tiles) (grv-gpu-window64-tiles)))))
+  (defun grv-gpu-mem-tiles () (or *grv-gpu-mem-tiles* (setq *grv-gpu-mem-tiles* (append (grv-gpu-int-tiles) (grv-gpu-window-tiles)))))
+  (defun grv-gpu-mem64-tiles () (or *grv-gpu-mem64-tiles* (setq *grv-gpu-mem64-tiles* (append (grv-gpu-mem-tiles) (grv-gpu-window64-tiles)))))
 
   (defparameter *grvxl-tex-key* '(what dim mode flags u a b c d e a6 a7 a8 a9)
     "what tells one sample from another, in the order of TEX-KEY's words")
@@ -655,10 +646,13 @@
                      (:store16 `(,(s "WINDOW-STORE") x a b 16)) (:store64 `(,(s "WINDOW-STORE64") x a b c d 32))
                      (:store64-8 `(,(s "WINDOW-STORE64") x a b c d 8)) (:store64-16 `(,(s "WINDOW-STORE64") x a b c d 16))
                      (:local-load `(if (= (,(s "DRY") x) 1) 1 (,(s "NOTE-LOAD") x (grvxl-local-load (,(s "MEM") x) (- a 1)))))
-                     (otherwise `(progn (when (= (,(s "DRY") x) 0)
-                                          (,(s "FLUSH-WIN-LDS") x)
-                                          (setf (,(s "MEM") x) (grvxl-guarded-local-store (,(s "MEM") x) (,(s "GUARD-NODE") x) (- a 1) (- b 1))))
-                                        1))))
+                     (:local-store `(progn (when (= (,(s "DRY") x) 0)
+                                             (,(s "FLUSH-WIN-LDS") x)
+                                             (setf (,(s "MEM") x) (grvxl-guarded-local-store (,(s "MEM") x) (,(s "GUARD-NODE") x) (- a 1) (- b 1))))
+                                           1))
+                     (:lds-load `(if (= (,(s "DRY") x) 1) 1 (,(s "NOTE-LOAD") x (grv "lds-load" (,(s "MEM") x) (- a 1)))))
+                     (:lds-store `(if (= (,(s "DRY") x) 1) 1 (progn (,(s "FLUSH-WIN-LDS") x) (setf (,(s "MEM") x) (grvxl-guarded-lds-store (,(s "MEM") x) (,(s "GUARD-NODE") x) (- a 1) (- b 1))) 1)))
+                     (otherwise `(if (= (,(s "DRY") x) 1) 1 (progn (,(s "FLUSH-WIN-LDS") x) (setf (,(s "MEM") x) (grvxl-emit-barrier (,(s "MEM") x))) 1)))))
                   ((and (consp op) (eq (car op) :array))
                    (let ((k (position (second op) *gpuxl-arrays* :key #'car)))
                      (unless k (error "define-grv-translator ~S: undeclared array ~S" name (second op)))
@@ -843,11 +837,10 @@
                                    ((= (,(s "STAGE") x) (gfx-code shade-stage vertex)) ,vs)
                                    ((= (,(s "STAGE") x) (gfx-code shade-stage fragment)) ,ps)
                                    (t ,cs)))
-                   (rel ,(if any-nan-envs
-                             `(if (or ,@(mapcar (lambda (e) `(= (,(s "ENV") x) ,e)) any-nan-envs)) 1 0)
-                             0))
-                   (nb (grvdxil-compile-iface dx-stage (,(s "IFACE") x) (,(s "IN-ATTR-TYPES") x)
-                                              (,(s "OUT-RT-TYPES") x) (,(s "TEX-TYPES") x) rel ,range (,(s "FLIP-Y") x) (,(s "ORIGIN-BOTTOM") x) (,(s "DEPTH-NEG-ONE") x))))
+                   (rel ,(if any-nan-envs `(if (or ,@(mapcar (lambda (e) `(= (,(s "ENV") x) ,e)) any-nan-envs)) 1 0) 0))
+                   (nb (progn (when (and (= dx-stage ,cs) (= (,(s "HARNESS") x) 0))
+                                (setq *gd-local-x* (,(s "CS-X") x) *gd-local-y* (,(s "CS-Y") x) *gd-local-z* (,(s "CS-Z") x) *gd-lds-dwords* (,(s "CS-LDS") x)))
+                              (grvdxil-compile-iface dx-stage (,(s "IFACE") x) (,(s "IN-ATTR-TYPES") x) (,(s "OUT-RT-TYPES") x) (,(s "TEX-TYPES") x) rel ,range (,(s "FLIP-Y") x) (,(s "ORIGIN-BOTTOM") x) (,(s "DEPTH-NEG-ONE") x)))))
               (declare (type u32 dx-stage rel nb))
               (if (= nb 0)
                   (,(s "FAIL") x (cond ((= *grvdxil-why* 1) ,+gpuxl-why-float+)
@@ -885,10 +878,9 @@
                            `(if (or ,@(mapcar (lambda (e) `(= env ,e)) any-nan-envs)) 1 0)
                            0))
                  (st-code (if (= (,(s "HARNESS") x) 1) (gfx-code shade-stage compute) (,(s "STAGE") x)))
-                 (nw (grvspv-compile-spvxl st-code (,(s "SH") x) (,(s "WORDS") x) (,(s "HARNESS") x)
-                                           ,(or corner-set 1) ,(or corner-storage 0) 1 1
-                                           ,(or cbank-set 1) ,range nan-p den fma rel
-                                           (,(s "RECONVERGE") x) has-fl (,(s "ORIGIN-BOTTOM") x))))
+                 (nw (progn (when (and (= st-code (gfx-code shade-stage compute)) (= (,(s "HARNESS") x) 0))
+                              (setq *gs-local-x* (,(s "CS-X") x) *gs-local-y* (,(s "CS-Y") x) *gs-local-z* (,(s "CS-Z") x) *gs-lds-dwords* (,(s "CS-LDS") x)))
+                            (grvspv-compile-spvxl st-code (,(s "SH") x) (,(s "WORDS") x) (,(s "HARNESS") x) ,(or corner-set 1) ,(or corner-storage 0) 1 1 ,(or cbank-set 1) ,range nan-p den fma rel (,(s "RECONVERGE") x) has-fl (,(s "ORIGIN-BOTTOM") x)))))
             (declare (type u8 env) (type u32 has-fl nan-p den fma rel st-code nw) (ignorable env))
             (when (= has-fl 0)
               (setf (,(s "MODES-MISSING") x) 0 (,(s "FLUSH-MISSING") x) 0))
@@ -1003,7 +995,7 @@
                      ,(gpuxl-arr-slot 'uf-used :u8 (max uf-count 1)) ,(gpuxl-arr-slot 'uf-wr :u8 (max uf-count 1))
                      ,(gpuxl-arr-slot 'slot-used :u8 (max nslots 1)) ,(gpuxl-arr-slot 'slot-wr :u8 (max nslots 1))
                      ,(gpuxl-arr-slot 'out-used :u8 (max out-count 1)) ,(gpuxl-arr-slot 'out-wr :u8 (max out-count 1))
-                     (in-attr-types 0 :type u32) (out-rt-types 0 :type u32) (tex-types 0 :type u64) (flip-y 0 :type u1) (origin-bottom 0 :type u1) (depth-neg-one 0 :type u1)
+                     (in-attr-types 0 :type u32) (out-rt-types 0 :type u32) (tex-types 0 :type u64) (flip-y 0 :type u1) (origin-bottom 0 :type u1) (depth-neg-one 0 :type u1) (cs-x 1 :type u32) (cs-y 1 :type u32) (cs-z 1 :type u32) (cs-lds 0 :type u32)
                      ,(gpuxl-arr-slot 'tex-dim :u8 20) ,(gpuxl-arr-slot 'tex-flags :u8 20)
                      ,(gpuxl-arr-slot 'tex-has-dim :u8 20) ,(gpuxl-arr-slot 'tex-key :u32 15)
                      (win-used 0 :type u1) ,(gpuxl-arr-slot 'win-lds :u32 64) (nwin-ld 0 :type u32)
@@ -1134,8 +1126,12 @@
                                 (f (,(s "IFACE") x))
                                 (is-i32 (grvxl-in-i32-p f (,(s "STAGE") x) (,(s "IN-ATTR-TYPES") x) slot0)))
                            (declare (type u32 e k slot0) (type shade-iface f) (type u8 is-i32))
-                           (when (or (>= slot0 32) (= (aref (sif-in-kind f) slot0) (gfx-code shade-slot none)))
-                             (return-from ,(s "IN-LOAD") (,(s "FAIL") x ,+gpuxl-why-interface+)))
+                           (let ((sk (if (< slot0 32) (aref (sif-in-kind f) slot0) (gfx-code shade-slot none))))
+                             (declare (type u32 sk))
+                             (when (= sk (gfx-code shade-slot none))
+                               (return-from ,(s "IN-LOAD") (,(s "FAIL") x ,+gpuxl-why-interface+)))
+                             (when (or (= sk (gfx-code shade-slot local-id)) (= sk (gfx-code shade-slot group-id)))
+                               (return-from ,(s "IN-LOAD") (if (= (,(s "DRY") x) 1) 1 (+ 1 (grvxl-compute-id sk (logand e 3)))))))
                            (when (/= k 0)
                              (when (or (> k ,(max in-count 1)) (= (aref (,(s "IN-MAP") x) (- k 1)) 0))
                                (return-from ,(s "IN-LOAD") (,(s "FAIL") x ,+gpuxl-why-interface+)))

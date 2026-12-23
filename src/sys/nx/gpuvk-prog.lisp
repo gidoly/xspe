@@ -188,6 +188,120 @@
 
 (mx-define-vk-translate)
 
+(defmacro mx-define-vk-comp-translate ()
+  "Define MX-VK-COMP-TRANSLATE and MX-VK-COMP-DISPATCH over the active SPIR-V translator (SM86VK or SM53 MXSPV)."
+  (let* ((pkg (find-package :sm86vk))
+         (sm86 (not (null pkg)))
+         (pfx (if sm86 "SM86SPV-" "MXSPV-"))
+         (xl (if sm86 (or (find-symbol "*SM86VK-XL*" pkg) (error "sm86vk lacks *SM86VK-XL*"))
+                      (or (find-symbol "*MX-XL*" :isa.nvsass) (error "isa.nvsass lacks *MX-XL*")))))
+    (flet ((slot (name) (or (find-symbol (concatenate 'string pfx name) :isel) (error "isel lacks ~A~A" pfx name))))
+      `(progn
+         (defun mx-vk-comp-translate (p code tx ty tz lds-dwords)
+           "Translate SM53 or SM86 compute shader at GPU VA CODE to SPIR-V and store in progs cache -> cache idx."
+           (declare (type present:present p) (type (unsigned-byte 64) code) (type (unsigned-byte 32) tx ty tz lds-dwords))
+           (let* ((x ,xl)
+                  (stage (gfx-code shade-stage compute))
+                  (key (mx-comp-key tx ty tz lds-dwords))
+                  (h 0) (loaded 0))
+             (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 64) key h) (type (unsigned-byte 32) loaded))
+             (setf (,(slot "STAGE") x) stage
+                   (,(slot "ARRAY-BASE") x) 0
+                   (,(slot "UNIT-BASE") x) 0
+                   (,(slot "UNIT-COUNT") x) 28
+                   (,(slot "CORNER-SLOTS") x) 0
+                   (,(slot "FIXED-POINT-SIZE") x) 0
+                   (,(slot "ALPHA-TEST") x) 0
+                   (,(slot "CS-X") x) tx (,(slot "CS-Y") x) ty (,(slot "CS-Z") x) tz
+                   (,(slot "CS-LDS") x) lds-dwords)
+             (mx-comp-iface (,(slot "IFACE") x) (,(slot "IN-MAP") x) (,(slot "IN-SCALE") x)
+                            (,(slot "OUT-WORD") x) (,(slot "OUT-REG") x))
+             (setq loaded ,(if sm86 `(mx-comp-load-code128 code (,(slot "CODE") x) 4096)
+                                    `(mx-comp-load-code64 code (,(slot "CODE") x) 8192)))
+             (if (= loaded 0)
+                 (setf (,(slot "WHY") x) 255)
+                 (progn
+                   (setf (,(slot "PARTS") x) 1
+                         (aref (,(slot "PART-ENTRY") x) 0) 0
+                         (aref (,(slot "PART-END") x) 0) loaded)
+                   (let ((n (,(slot "TRANSLATE-PARTS") x 0)))
+                     (declare (type (unsigned-byte 32) n))
+                     (unless (= n 0)
+                       (setq h (present:present-vk-module (present:pr-device p) (,(slot "WORDS") x) n))
+                       (when (= h 0) (setf (,(slot "WHY") x) 254))))))
+             (let* ((pl (aref (,(slot "PART-LAST") x) 0))
+                    (wb (if (or (= h 0) (= pl 0)) (min 256 (max 16 (* 2 loaded)))
+                            (min 16384 (* ,(if sm86 4 2) (+ pl 1)))))
+                    (idx (present:progs-store code 0 stage key (mx-program-hash code wb 0 0) code (* 4 wb) h
+                                              (logior (,(slot "BANK-MASK") x)
+                                                      (if (= (,(slot "WIN-USED") x) 1) (ash 1 63) 0)
+                                                      (if (/= (,(slot "TEX-USED") x) 0) (ash 1 62) 0))
+                                              wb)))
+               (declare (type (unsigned-byte 32) pl wb idx))
+               (unless (= h 0)
+                 (let ((f (isa.spirv::sps-iface (,(slot "SH") x))))
+                   (dotimes (k 28)
+                     (let ((w (aref (,(slot "TEX-WORD") x) k))
+                           (bt (aref (,(slot "TEX-BINDLESS") x) k)))
+                       (declare (type (unsigned-byte 32) w) (type (unsigned-byte 64) bt))
+                       (unless (= w #xFFFFFFFF)
+                         (present::progs-set-unit-bindless idx k bt)
+                         (present::progs-set-unit idx k (isel:mxgfx-pack-unit-word w (aref (sif-sampler-flags f) k)
+                                                                                   (aref (sif-sampler-dim f) k))))))))
+               (when (and (= h 0) (>= lib:*fmt-verbose* 2))
+                 (say 2 "maxwell: compute at 0x" (hex code 10) " refused: reason " (udec (,(slot "WHY") x))
+                      " at word " (udec (,(slot "FAIL-PC") x)) " gswhy=" (udec isel::*grvspv-why*)
+                      " gsk=" (udec isel::*grvspv-why-kind*)))
+               idx)))
+
+         (defun mx-vk-comp-dispatch (p ch)
+           "Offload *MX-LAUNCH-* compute dispatch to Vulkan via shared core:grv -> SPIR-V -> present-compute-dispatch -> 1/0."
+           (declare (type present:present p) (type (unsigned-byte 32) ch))
+           (let* ((gx (aref *mx-launch-grid* 0)) (gy (aref *mx-launch-grid* 1)) (gz (aref *mx-launch-grid* 2))
+                  (tx (aref *mx-launch-block* 0)) (ty (aref *mx-launch-block* 1)) (tz (aref *mx-launch-block* 2))
+                  (n-thr (* tx ty tz))
+                  (code *mx-launch-code*)
+                  (lds-dw (floor (+ *mx-launch-shared* 3) 4)))
+             (declare (type (unsigned-byte 32) gx gy gz tx ty tz n-thr lds-dw) (type (unsigned-byte 64) code))
+             (when (or (= (present:pr-open p) 0) (= gx 0) (= gy 0) (= gz 0)
+                       (= n-thr 0) (> n-thr 1024) (= code 0) (> lds-dw 12288))
+               (return-from mx-vk-comp-dispatch 0))
+             (let* ((stage (gfx-code shade-stage compute))
+                    (key (mx-comp-key tx ty tz lds-dw))
+                    (idx (present:progs-find code 0 stage key)))
+               (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 64) key) (type (unsigned-byte 32) idx))
+               (when (or (>= idx (present:+progs-entries+))
+                         (and (= (present:progs-fast-hit-p idx) 0)
+                              (= (present:progs-check idx (mx-program-hash code (present:progs-extra idx) 0 0)) 0)))
+                 (setq idx (mx-vk-comp-translate p code tx ty tz lds-dw)))
+               (let ((h (present:progs-handle idx))
+                     (mask (present:progs-mask idx)))
+                 (declare (type (unsigned-byte 64) h mask))
+                 (when (= h 0) (return-from mx-vk-comp-dispatch 0))
+                 (let ((has-ssbo (if (logbitp 63 mask) 1 0))
+                       (cb-mask (logand (logior *mx-launch-cb-on* (logand mask #xFF)) #xFF))
+                       (tex-mask 0)
+                       (tex-ok 1))
+                   (declare (type (unsigned-byte 32) has-ssbo cb-mask tex-mask tex-ok))
+                   (when (logbitp 62 mask)
+                     (mx-comp-install-cbufs)
+                     (dotimes (u 28)
+                       (let ((w (present::progs-unit idx u)))
+                         (declare (type (unsigned-byte 32) w))
+                         (unless (= w 0)
+                           (if (= (mx-vk-unit p ch stage idx u w) 0)
+                               (setq tex-mask (logior tex-mask (ash 1 u)))
+                               (progn (setq tex-ok 0) (return))))))
+                     (mx-comp-restore-cbufs)
+                     (when (= tex-ok 0) (return-from mx-vk-comp-dispatch 0)))
+                   (when (/= has-ssbo 0)
+                     (present:present-win-reset)
+                     (mx-comp-collect-ssbos present:present-win-add))
+                   (present:present-compute-dispatch p h gx gy gz cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
+                                                     +gmmu-va-limit+ has-ssbo tex-mask))))))))))
+
+(mx-define-vk-comp-translate)
+
 (defun mx-vk-program (p ch stage &optional (key 0))
   "the module of channel CH's program of STAGE in *MX-GFX* -> its handle, 0 when refused (counted by reason); its
    banks in *MX-VK-MASK*"

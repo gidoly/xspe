@@ -155,7 +155,9 @@
   (ain :count 256 :width 32 :slot sm53-ain)
   (aout :count 256 :width 32 :slot sm53-aout)
   ;; the bound texture handles (tex.lisp), read as a file: a translator binds a texture for each word it reads
-  (th :count 8192 :width 32 :slot sm53-th))
+  (th :count 8192 :width 32 :slot sm53-th)
+  ;; system registers (io.lisp): S2R reads TID/CTAID and other system values
+  (sv :count 256 :width 32 :slot sm53-sv))
 
 (defexceptions sm53 :place (sm53-exc cpu)
   :kinds ((:illegal +exc-illegal+) (:crs +exc-crs+) (:not-described +exc-refused+) (:misaligned +exc-misaligned+)))

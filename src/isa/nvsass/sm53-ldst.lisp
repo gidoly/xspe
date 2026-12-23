@@ -86,19 +86,26 @@
 ;; in words of the block's shared memory
 (defmacro shared-address () `(wrap 32 (+ (reg gpr ra) (sext 24 offset))))
 
+(defmacro sts-words (n base)
+  `(progn ,@(loop for k below n collect `(smem-write *sm53-shared* 16 32 (wrap 32 (+ ,base ,(* k 4))) (reg gpr (reg+ rd ,k)) :word))))
+
 (defsm53 lds (:doc "LDS")
   (let ((a (shared-address)))
     (if (< size 4)
-        (set-reg gpr rd (subword-get (shared-word (ash a -2)) a size))
-        (dotimes (k (size-words size))
-          (set-reg gpr (reg+ rd k) (shared-word (+ (ash a -2) k)))))))
+        (set-reg gpr rd (subword-get (smem-read *sm53-shared* 16 32 (logand a (lognot 3)) :word) a size))
+        (let ((base (logand a (lognot 3))))
+          (dotimes (k (size-words size))
+            (set-reg gpr (reg+ rd k) (smem-read *sm53-shared* 16 32 (wrap 32 (+ base (* k 4))) :word)))))))
 
 (defsm53 sts (:doc "STS")
   (let ((a (shared-address)))
-    (if (< size 4)
-        (setf (shared-word (ash a -2)) (subword-put (shared-word (ash a -2)) a size (reg gpr rd)))
-        (dotimes (k (size-words size))
-          (setf (shared-word (+ (ash a -2) k)) (reg gpr (reg+ rd k)))))))
+    (cond
+      ((< size 4)
+       (let ((base (logand a (lognot 3))))
+         (smem-write *sm53-shared* 16 32 base (subword-put (smem-read *sm53-shared* 16 32 base :word) a size (reg gpr rd)) :word)))
+      ((= size 4) (smem-write *sm53-shared* 16 32 (logand a (lognot 3)) (reg gpr rd) :word))
+      ((= size 5) (let ((base (logand a (lognot 3)))) (sts-words 2 base)))
+      (t (let ((base (logand a (lognot 3)))) (sts-words 4 base))))))
 
 ;;; ---- LDL, STL: the lane's local memory ([sm53_memory.sail] execute_LDL) -----
 (defmacro stl-words (n base)

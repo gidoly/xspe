@@ -1636,6 +1636,38 @@
             (grv-region-close re 1)
             (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+))))))
 
+(defun grvxl-guarded-lds-store (mem guard addr val)
+  "Emit a workgroup lds-store of VAL to byte address ADDR, predicated by 1-based GUARD (0 = unconditional) -> state node."
+  (declare (type u32 mem guard addr val))
+  (if (= guard 0)
+      (grv "lds-store" mem addr val)
+      (let ((rt (grv-region-open)))
+        (declare (type u32 rt))
+        (grv-stage 0 (grv "lds-store" mem addr val))
+        (grv-region-close rt 1)
+        (let ((re (grv-region-open)))
+          (declare (type u32 re))
+          (grv-stage 0 mem)
+          (grv-region-close re 1)
+          (grv-out (grv-gamma (- guard 1) rt re) 0 +grv-state+)))))
+
+(defun grvxl-emit-barrier (mem)
+  "Emit a workgroup barrier on state MEM -> new state node."
+  (declare (type u32 mem))
+  (grv-stage 0 mem)
+  (grv-out (grv-barrier 1) 0 +grv-state+))
+
+(defun grvxl-compute-id (kind comp)
+  "Emit compute thread/group ID node for SHADE-SLOT KIND (local-id or group-id) and component COMP (0..3)."
+  (declare (type u32 kind comp))
+  (if (= kind (gfx-code shade-slot group-id))
+      (if (< comp 3) (grv "group-id" :imm comp) (grv "const" :imm 0))
+      (if (< comp 3)
+          (grv "local-id" :imm comp)
+          (grv "or" (grv "or" (grv "and" (grv "local-id" :imm 0) (grv "const" :imm #xFFFF))
+                              (grv "shl" (grv "and" (grv "local-id" :imm 1) (grv "const" :imm #x3FF)) (grv "const" :imm 16)))
+               (grv "shl" (grv "and" (grv "local-id" :imm 2) (grv "const" :imm #x3F)) (grv "const" :imm 26))))))
+
 (defun grvxl-window-store64 (mem guard lo hi off val &optional (bits 32))
   "Emit pure-32-bit core:grv store of VAL (BITS 8/16/32; sub-word via atomic AND+OR) to 64-bit byte address
    (LO + (HI<<32) + sext32(OFF)) against the descriptor table at words 310.. in binding 1 -> updated state node."
@@ -1791,6 +1823,7 @@
                 grv-live-p grv-has-store-p grv-write-kind grv-write-node
                 grvxl-aligned-word64 grvxl-byte-addr64 grvxl-ubfe32 grvxl-ibfe32 grvxl-bfi grvxl-umulhi grvxl-smulhi grvxl-flush-f32
                 grvxl-storage-at grvxl-storage-word grvxl-subword-store grvxl-guarded-store grvxl-guarded-local-store grvxl-local-load grvxl-local-form
+                grvxl-guarded-lds-store grvxl-emit-barrier grvxl-compute-id
                 define-grv-tables grvxl-window-load64 grvxl-window-store64
                 grvxl-corner-coord grvxl-in-i32-p
                 grvxl-tex-invalid-p grvxl-array-at-cbank)))

@@ -54,6 +54,30 @@
 (declaim (type mx-comp-state *mx-comp*))
 (defparameter *mx-comp* (make-mx-comp-state))
 
+(declaim (type (simple-array (unsigned-byte 64) (64)) *mx-comp-seen-code*)
+         (type (unsigned-byte 32) *mx-comp-seen-n*))
+(defparameter *mx-comp-seen-code* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-comp-seen-n* 0)
+
+(defun mx-comp-log-shader (st code gx gy gz tx ty tz sh cb-on)
+  (declare (type mx-comp-state st) (type (unsigned-byte 64) code)
+           (type (unsigned-byte 32) gx gy gz tx ty tz sh cb-on))
+  (when (>= *fmt-verbose* 2)
+    (let ((seen 0))
+      (declare (type (unsigned-byte 8) seen))
+      (dotimes (i *mx-comp-seen-n*)
+        (when (= (aref *mx-comp-seen-code* i) code) (setq seen 1) (return)))
+      (when (and (= seen 0) (< *mx-comp-seen-n* 64))
+        (setf (aref *mx-comp-seen-code* *mx-comp-seen-n*) code
+              *mx-comp-seen-n* (+ *mx-comp-seen-n* 1))
+        (say 2 "mx-comp: code=0x" (hex code 10)
+             " grid=" (udec gx) "x" (udec gy) "x" (udec gz)
+             " blk=" (udec tx) "x" (udec ty) "x" (udec tz)
+             " sh=" (udec sh) " cb=0x" (hex cb-on 2)
+             " insns=" (udec (mxc-prog-max st))
+             " wr=0x" (hex (mxc-wr-lo st) 10) "..0x" (hex (mxc-wr-hi st) 10)))))
+  nil)
+
 (defun mx-comp-step-pc (pc)
   "advance word index PC by 1, skipping any scheduling word (PC & 3 == 0)"
   (declare (type (unsigned-byte 32) pc))
@@ -779,7 +803,8 @@
                            (setf (aref bar-arr ti) 0)
                            (setq any-bar 1)))
                        (when (= any-bar 0) (return)))))))
-             (mx-comp-wrote (mxc-wr-lo st) (mxc-wr-hi st))))
+             (mx-comp-wrote (mxc-wr-lo st) (mxc-wr-hi st))
+             (mx-comp-log-shader st code gx gy gz tx ty tz *mx-launch-shared* *mx-launch-cb-on*)))
          nil))))
 
 (mx-model-case

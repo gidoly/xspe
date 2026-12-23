@@ -990,6 +990,23 @@
     (present-dispatch-address p pipeline table addr tex0 tex1 buffer-slot gx gy gz))
   nil)
 
+(defun present-compute-dispatch (p pipeline table data-at gx gy gz tx ty tz)
+  "Dispatch Metal 4 compute PIPELINE over (GX, GY, GZ) threadgroups of size (TX, TY, TZ) with DATA-AT at slot 0 -> 1/0."
+  (declare (type present p) (type u64 pipeline table) (type u32 data-at gx gy gz tx ty tz))
+  (when (or (= (pr-open p) 0) (= pipeline 0) (= gx 0) (= gy 0) (= gz 0) (= tx 0) (= ty 0) (= tz 0))
+    (return-from present-compute-dispatch 0))
+  (present-frame p)
+  (present-end-pass p)
+  (let ((addr (+ (present-upload-buffer-of p data-at) (present-upload-local p data-at))))
+    (declare (type u64 addr))
+    (host-mtlp-compute-begin pipeline table)
+    (host-mtlp-compute-address table 0 addr)
+    (host-mtlp-compute-dispatch-tg gx gy gz tx ty tz)
+    (maybe-prof-dispatch)
+    (host-mtlp-compute-end)
+    (host-mtlp-pass-barrier)
+    1))
+
 ;;; ---- CPU-drawn pictures --------------------------------------------------------------------------
 
 (defun present-picture (width height)

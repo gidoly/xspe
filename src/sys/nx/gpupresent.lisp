@@ -25,7 +25,7 @@
     #:*mx-gfx* #:*mx-tsc* #:mx-derive-texture #:mx-pack-stage-tex-key #:mx-say-once
     #:mx-tex-bh #:mx-tex-block-rows #:mx-tex-row-bytes)
   (:export
-    #:mx-dx12-clear #:mx-dx12-draw #:mx-dx12-target-at #:mx-dx12-wrote #:mx-dx12-before-read #:mx-dx12-flush-targets
+    #:mx-dx12-clear #:mx-dx12-draw #:mx-dx12-comp-dispatch #:mx-dx12-target-at #:mx-dx12-wrote #:mx-dx12-before-read #:mx-dx12-flush-targets
     #:*mx-dx12-last-image* #:*mx-dx12-root-sig* #:*mx-dx12-unshaded* #:*mx-dx12-drawn* #:*mx-dx12-why*
     #:*mx-dx12-mask* #:*mx-dx12-tex-refused* #:*mx-dx12-tex-made*))
 
@@ -47,7 +47,7 @@
            (define-grv-translator mxdxil :isa isa.nvsass::sm53 :hosts ,dxil-hosts
              :backend :dxil :uniform-range 65536
              :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
-             :combine isa.nvsass::*sm53-modifier-sets* :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
+             :combine isa.nvsass::*sm53-modifier-sets* :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th :sv isa.nvsass::sv)
              :track-handle mxdx12::mx-dx12-track-handle :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
              :const-read dev.gpu.nvgpu:mx-vk-const-word
              :code-words 8192
@@ -185,6 +185,117 @@
     (present::progs-resolve b a stage key mxgfx-program-hash
                             (mx-dx12-translate stage a b base-key tex-types flip-y origin-bottom depth-neg-one)
                             *mx-dx12-mask* *mx-dx12-entry* (isel::mxdxil-why *mx-dx12-xl*) mx-dx12-unshaded)))
+
+(defun mx-dx12-comp-translate (code tx ty tz lds-dwords)
+  "Translate SM53 or SM86 compute shader at GPU VA CODE into DXIL and store in progs cache -> cache idx."
+  (declare (type (unsigned-byte 64) code) (type (unsigned-byte 32) tx ty tz lds-dwords))
+  (let* ((x *mx-dx12-xl*)
+         (stage (gfx-code shade-stage compute))
+         (key (dev.gpu.nvgpu::mx-comp-key tx ty tz lds-dwords))
+         (h 0) (loaded 0))
+    (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 64) key h) (type (unsigned-byte 32) loaded))
+    (setf (isel::mxdxil-stage x) stage (isel::mxdxil-tex-types x) 0
+          (isel::mxdxil-unit-base x) 0 (isel::mxdxil-unit-count x) 32
+          (isel::mxdxil-in-attr-types x) 0 (isel::mxdxil-out-rt-types x) 0
+          (isel::mxdxil-flip-y x) 0
+          (isel::mxdxil-cs-x x) tx (isel::mxdxil-cs-y x) ty (isel::mxdxil-cs-z x) tz
+          (isel::mxdxil-cs-lds x) lds-dwords)
+    (dev.gpu.nvgpu::mx-comp-iface (isel::mxdxil-iface x) (isel::mxdxil-in-map x) (isel::mxdxil-in-scale x)
+                                  (isel::mxdxil-out-word x) (isel::mxdxil-out-reg x))
+    (setq loaded (isel::mx-dx12-sm53
+                  (dev.gpu.nvgpu::mx-comp-load-code64 code (isel::mxdxil-code x) 8192)
+                  (dev.gpu.nvgpu::mx-comp-load-code128 code (isel::mxdxil-code x) 4096)))
+    (if (= loaded 0)
+        (setf (isel::mxdxil-why x) 255)
+        (progn
+          (setf (isel::mxdxil-parts x) 1
+                (aref (isel::mxdxil-part-entry x) 0) 0
+                (aref (isel::mxdxil-part-end x) 0) loaded)
+          (let ((len (isel::mxdxil-translate-parts x 0)))
+            (declare (type (unsigned-byte 32) len))
+            (when (> len 0)
+              (if (/= (logand (isel::mxdxil-bank-mask x) #xFFFFFF00) 0)
+                  (setf (isel::mxdxil-why x) 253)
+                  (when (= (setq h (present:present-dx12gfx-make-shader (isel::mxdxil-words x) len)) 0)
+                    (setf (isel::mxdxil-why x) 254)))))))
+    (let* ((pl (aref (isel::mxdxil-part-last x) 0))
+           (wb (if (or (= h 0) (= pl 0)) (min 256 (max 16 (* 2 loaded)))
+                   (min 16384 (* (isel::mx-dx12-sm53 2 4) (+ pl 1)))))
+           (idx (present:present-dx12gfx-store-prog
+                 code 0 stage key (mxgfx-program-hash code wb 0 0)
+                 h (logior (isel::mxdxil-bank-mask x)
+                           (if (= (isel::mxdxil-win-used x) 1) (ash 1 63) 0)
+                           (if (/= (isel::mxdxil-tex-used x) 0) (ash 1 62) 0))
+                 wb)))
+      (declare (type (unsigned-byte 32) pl wb idx))
+      (when (/= h 0)
+        (dotimes (u 32)
+          (let ((tw (aref (isel::mxdxil-tex-word x) u)))
+            (declare (type (unsigned-byte 32) tw))
+            (when (and (/= tw #xFFFFFFFF) (logbitp u (isel::mxdxil-tex-used x)))
+              (present::progs-set-unit idx u (mxgfx-pack-unit-word tw (aref (isel::mxdxil-tex-flags x) u)
+                                                                   (aref (isel::mxdxil-tex-dim x) u)))
+              (present::progs-set-unit-bindless idx u (aref (isel::mxdxil-tex-bindless x) u))))))
+      (when (and (= h 0) (>= lib:*fmt-verbose* 2))
+        (mx-dx12-log-refusal x stage code))
+      idx)))
+
+(defun mx-dx12-comp-dispatch (p ch)
+  "Offload *MX-LAUNCH-* compute dispatch to DX12 via shared core:grv -> DXIL -> present-compute-dispatch -> 1/0."
+  (declare (type present:present p) (type (unsigned-byte 32) ch))
+  (let* ((gx (aref *mx-launch-grid* 0)) (gy (aref *mx-launch-grid* 1)) (gz (aref *mx-launch-grid* 2))
+         (tx (aref *mx-launch-block* 0)) (ty (aref *mx-launch-block* 1)) (tz (aref *mx-launch-block* 2))
+         (n-thr (* tx ty tz))
+         (code *mx-launch-code*)
+         (lds-dw (floor (+ *mx-launch-shared* 3) 4)))
+    (declare (type (unsigned-byte 32) gx gy gz tx ty tz n-thr lds-dw) (type (unsigned-byte 64) code))
+    (when (or (= (present:pr-open p) 0) (= gx 0) (= gy 0) (= gz 0)
+              (= n-thr 0) (> n-thr 1024) (= code 0) (> lds-dw 12288))
+      (return-from mx-dx12-comp-dispatch 0))
+    (let* ((stage (gfx-code shade-stage compute))
+           (key (dev.gpu.nvgpu::mx-comp-key tx ty tz lds-dw))
+           (idx (present:progs-find code 0 stage key)))
+      (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 64) key) (type (unsigned-byte 32) idx))
+      (when (or (>= idx (present:+progs-entries+))
+                (and (= (present:progs-fast-hit-p idx) 0)
+                     (= (present:progs-check idx (mxgfx-program-hash code (present:progs-extra idx) 0 0)) 0)))
+        (setq idx (mx-dx12-comp-translate code tx ty tz lds-dw)))
+      (let ((h (present:progs-handle idx))
+            (mask (present:progs-mask idx)))
+        (declare (type (unsigned-byte 64) h mask))
+        (when (= h 0) (return-from mx-dx12-comp-dispatch 0))
+        (let ((has-ssbo (if (logbitp 63 mask) 1 0))
+              (cb-mask (logand (logior *mx-launch-cb-on* (logand mask #xFF)) #xFF))
+              (has-tex 0)
+              (tex-ok 1))
+          (declare (type (unsigned-byte 32) has-ssbo cb-mask has-tex tex-ok))
+          (when (logbitp 62 mask)
+            (present:present-units-unbind)
+            (dev.gpu.nvgpu::mx-comp-install-cbufs)
+            (dotimes (u 32)
+              (let ((w (present::progs-unit idx u)))
+                (declare (type (unsigned-byte 32) w))
+                (unless (= w 0)
+                  (if (= (mx-dx12-unit p ch stage idx u w) 0)
+                      (setq has-tex 1)
+                      (progn (setq tex-ok 0) (return))))))
+            (dev.gpu.nvgpu::mx-comp-restore-cbufs)
+            (when (= tex-ok 0)
+              (present:present-units-unbind)
+              (return-from mx-dx12-comp-dispatch 0))
+            (when (/= has-tex 0)
+              (present::present-bind-units)))
+          (when (/= has-ssbo 0)
+            (present:present-dx12-win-reset)
+            (dev.gpu.nvgpu::mx-comp-collect-ssbos present:present-dx12-win-add))
+          (let ((ok (present:present-compute-dispatch p h gx gy gz cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
+                                                      dev.gpu.nvgpu::+gmmu-va-limit+ has-ssbo has-tex)))
+            (declare (type (unsigned-byte 32) ok))
+            (when (/= has-tex 0) (present:present-units-unbind))
+            (when (and (= ok 0) (>= lib:*fmt-verbose* 2))
+              (say 2 "maxwell: dx12 compute dispatch failed at 0x" (hex code 10)
+                   " ssbo=" (udec has-ssbo) " cb=0x" (hex cb-mask 2)))
+            ok))))))
 
 (defun mx-dx12-writeback-slot (p slot)
   (declare (type present:present p) (type (unsigned-byte 32) slot))
@@ -894,8 +1005,12 @@
 (defun mx-event (ch kind)
   (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 8) kind))
   (let ((p present:*present*))
-    (when (and p (/= (present:pr-open p) 0))
-      (case kind (#.+mx-event-clear+ (mxdx12:mx-dx12-clear p ch)) (#.+mx-event-draw+ (mxdx12:mx-dx12-draw p ch))))) nil)
+    (cond ((= kind +mx-event-launch+)
+           (unless (= (mxdx12:mx-dx12-comp-dispatch p ch) 1)
+             (mx-comp-launch p ch)))
+          ((and p (/= (present:pr-open p) 0))
+           (case kind (#.+mx-event-clear+ (mxdx12:mx-dx12-clear p ch)) (#.+mx-event-draw+ (mxdx12:mx-dx12-draw p ch))))))
+  nil)
 (defun mx-show (gva width height)
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) width height) (ignorable width height))
   (core:gpuown-advance-present core:*gpuown*)

@@ -1088,8 +1088,8 @@ uint64_t CTIL_N(host_mtlp_compute_pipeline)(uint64_t library, const char *name)
 			fd.library = lib;
 			fd.name = [NSString stringWithUTF8String:name];
 			pd.computeFunctionDescriptor = fd;
-			pd.maxTotalThreadsPerThreadgroup = MTLP_RASTER_TG_THREADS;
-			pd.threadGroupSizeIsMultipleOfThreadExecutionWidth = YES;
+			pd.maxTotalThreadsPerThreadgroup = 1024;
+			pd.threadGroupSizeIsMultipleOfThreadExecutionWidth = NO;
 			ps = [P.comp newComputePipelineStateWithDescriptor:pd compilerTaskOptions:nil error:&err];
 		}
 		if (fd) [fd release];
@@ -1166,6 +1166,15 @@ void CTIL_N(host_mtlp_compute_dispatch)(uint32_t gx, uint32_t gy, uint32_t gz)
 		return;
 	[g_raster_comp dispatchThreadgroups:MTLSizeMake((NSUInteger)gx, (NSUInteger)gy, (NSUInteger)gz)
 	       threadsPerThreadgroup:MTLSizeMake(MTLP_RASTER_TG_W, MTLP_RASTER_TG_H, MTLP_RASTER_TG_D)];
+}
+
+void CTIL_N(host_mtlp_compute_dispatch_tg)(uint32_t gx, uint32_t gy, uint32_t gz,
+	uint32_t tx, uint32_t ty, uint32_t tz)
+{
+	if (!g_raster_comp || tx == 0 || ty == 0 || tz == 0)
+		return;
+	[g_raster_comp dispatchThreadgroups:MTLSizeMake((NSUInteger)gx, (NSUInteger)gy, (NSUInteger)gz)
+	       threadsPerThreadgroup:MTLSizeMake((NSUInteger)tx, (NSUInteger)ty, (NSUInteger)tz)];
 }
 
 void CTIL_N(host_mtlp_compute_end)(void)
