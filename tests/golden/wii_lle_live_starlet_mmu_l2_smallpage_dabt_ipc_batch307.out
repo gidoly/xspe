@@ -1,0 +1,6 @@
+ios-boot: marker B0070307 rst FFFFFFFF ahb 00000000->FFFFFFFF
+mmu-cfg: ttbr0 13F00000 dacr 55555555 sctlr 00002079 sctlr-m 1 sctlr-v 1 mmu-faults 1
+l2-dabt: l1-201 13F10001 l2-0 13E10FF2 l2-1 00000000 pa-read 10500307 pa-fault 00000000 dfsr 00000007 far 20101000 cnt 1
+ipc-summary: rounds 4 open 1 ioctl 2 close 1 last 2 reply 000060C0 fd-open 0 verify 600D0307 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
