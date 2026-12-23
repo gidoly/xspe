@@ -1,27 +1,33 @@
 ;;;; shipped.lisp - Switch shipped-shader container scanner (pre-translation discovery).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Scans guest program or archive byte buffers for NVN/Switch 0x30-byte
-;;;; shader wrappers + 0x50-byte Maxwell SPH headers (and bare NVN shader
-;;;; files), extracting (wrap-off, sph-off, code-off, code-bytes, stage)
-;;;; descriptors without consing.  Host-backend neutral: Vulkan, DX12, and
-;;;; raw GPU translators can feed discovered shaders into their program
-;;;; caches ahead of the first draw.
+;;;; Scans guest program or archive byte buffers (including SARC archives) for
+;;;; NVN/Switch 0x30-byte shader wrappers + 0x50-byte Maxwell SPH headers (and
+;;;; bare NVN shader files), extracting (wrap-off, sph-off, code-off, code-bytes,
+;;;; stage, hash) descriptors without consing and deduplicating identical shaders
+;;;; using mx-program-hash-compatible 64-bit FNV-1a (core:gfx-mix).
+;;;; Host-backend neutral: Vulkan, DX12, and raw GPU translators can feed
+;;;; discovered shaders into their program caches ahead of the first draw.
 
 (in-package :sys.nx)
 
 (export '(+nx-shipped-skip+ +nx-shipped-scan+ +nx-shipped-yaz0+ +nx-shipped-zstd+
           +nx-shipped-nvn-wrap+ +nx-shipped-nvn-compute-wrap+ +nx-shipped-nvn-file+
           +nx-shipped-wrap-bytes+ +nx-shipped-sph-bytes+ +nx-shipped-nvn-file-sph+
+          +nx-shipped-no-sph+
           +nx-shipped-stage-none+ +nx-shipped-stage-vs+ +nx-shipped-stage-tcs+
           +nx-shipped-stage-tes+ +nx-shipped-stage-gs+ +nx-shipped-stage-fs+
           +nx-shipped-stage-cs+ +nx-shipped-stage-vertex-a+
           +nx-shipped-max+
           nx-shipped-scan make-nx-shipped-scan
           nx-shipped-scan-reset nx-shipped-kind nx-shipped-sph-stage
-          nx-shipped-scan-buffer
+          nx-shipped-shader-hash
+          nx-shipped-scan-range nx-shipped-scan-buffer
+          nx-shipped-scan-sarc nx-shipped-scan-container
           nx-shipped-count nx-shipped-stage nx-shipped-wrap-off
-          nx-shipped-sph-off nx-shipped-code-off nx-shipped-code-bytes))
+          nx-shipped-sph-off nx-shipped-code-off nx-shipped-code-bytes
+          nx-shipped-hash nx-shipped-dedup-hits
+          nx-ss-hash nx-ss-dedup-hits))
 
 ;; Container classification results
 (defconstant +nx-shipped-skip+ 0)
@@ -36,6 +42,7 @@
 (defconstant +nx-shipped-wrap-bytes+ #x30)
 (defconstant +nx-shipped-sph-bytes+ #x50)
 (defconstant +nx-shipped-nvn-file-sph+ #xB50)
+(defconstant +nx-shipped-no-sph+ #xFFFFFFFF)
 
 ;; Decoded shader stage codes
 (defconstant +nx-shipped-stage-none+ 0)
@@ -50,8 +57,9 @@
 ;; Descriptor table capacity per scan
 (defconstant +nx-shipped-max+ 4096)
 
-(defstruct nx-shipped-scan
+(defstruct (nx-shipped-scan (:conc-name nx-ss-))
   (count 0 :type (unsigned-byte 32))
+  (dedup-hits 0 :type (unsigned-byte 32))
   (stage (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)
          :type (simple-array (unsigned-byte 8) (4096)))
   (wrap-off (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -63,7 +71,21 @@
   (code-bytes (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
               :type (simple-array (unsigned-byte 32) (4096)))
   (sized (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)
-         :type (simple-array (unsigned-byte 8) (4096))))
+         :type (simple-array (unsigned-byte 8) (4096)))
+  (hash (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0)
+        :type (simple-array (unsigned-byte 64) (4096))))
+
+(defun nx-shipped-le16 (buf off)
+  "Read a 16-bit little-endian halfword from BUF at OFF."
+  (declare (type (unsigned-byte 32) off))
+  (logior (aref buf off)
+          (ash (aref buf (+ off 1)) 8)))
+
+(defun nx-shipped-be16 (buf off)
+  "Read a 16-bit big-endian halfword from BUF at OFF."
+  (declare (type (unsigned-byte 32) off))
+  (logior (ash (aref buf off) 8)
+          (aref buf (+ off 1))))
 
 (defun nx-shipped-le32 (buf off)
   "Read a 32-bit little-endian word from BUF at OFF."
@@ -73,10 +95,27 @@
           (ash (aref buf (+ off 2)) 16)
           (ash (aref buf (+ off 3)) 24)))
 
+(defun nx-shipped-be32 (buf off)
+  "Read a 32-bit big-endian word from BUF at OFF."
+  (declare (type (unsigned-byte 32) off))
+  (logior (ash (aref buf off) 24)
+          (ash (aref buf (+ off 1)) 16)
+          (ash (aref buf (+ off 2)) 8)
+          (aref buf (+ off 3))))
+
+(defun nx-shipped-u16 (buf off be-p)
+  (declare (type (unsigned-byte 32) off) (type (unsigned-byte 8) be-p))
+  (if (/= be-p 0) (nx-shipped-be16 buf off) (nx-shipped-le16 buf off)))
+
+(defun nx-shipped-u32 (buf off be-p)
+  (declare (type (unsigned-byte 32) off) (type (unsigned-byte 8) be-p))
+  (if (/= be-p 0) (nx-shipped-be32 buf off) (nx-shipped-le32 buf off)))
+
 (defun nx-shipped-scan-reset (scan)
-  "Reset SCAN's descriptor count to 0 without reallocating."
+  "Reset SCAN's descriptor count and dedup counter to 0 without reallocating."
   (declare (type nx-shipped-scan scan))
-  (setf (nx-shipped-scan-count scan) 0)
+  (setf (nx-ss-count scan) 0
+        (nx-ss-dedup-hits scan) 0)
   0)
 
 (defun nx-shipped-kind (buf len)
@@ -125,122 +164,256 @@
          (t +nx-shipped-stage-none+)))
       (t +nx-shipped-stage-none+))))
 
-(defun nx-shipped-push (scan stage wrap-off sph-off code-off code-bytes sized-p)
-  "Append one discovered shader descriptor to SCAN, closing the prior open span."
+(defun nx-shipped-shader-hash (buf sph-off code-off code-bytes)
+  "Compute mx-program-hash-compatible 64-bit FNV-1a hash (core:gfx-mix) over little-endian
+u32 words: 20 SPH words (when SPH-OFF /= +NX-SHIPPED-NO-SPH+) followed by CODE-BYTES/4 code words."
+  (declare (type (unsigned-byte 32) sph-off code-off code-bytes))
+  (let ((acc +gfx-fnv-offset+)
+        (words (ash code-bytes -2)))
+    (declare (type (unsigned-byte 64) acc)
+             (type (unsigned-byte 32) words))
+    (when (/= sph-off +nx-shipped-no-sph+)
+      (dotimes (i 20)
+        (setq acc (gfx-mix acc (nx-shipped-le32 buf (+ sph-off (ash i 2)))))))
+    (dotimes (i words)
+      (setq acc (gfx-mix acc (nx-shipped-le32 buf (+ code-off (ash i 2))))))
+    acc))
+
+(defun nx-shipped-finalize-last (scan buf start-n)
+  "Hash the last provisional descriptor (if COUNT > START-N) and drop it on (stage, hash) dedup."
+  (declare (type nx-shipped-scan scan)
+           (type (unsigned-byte 32) start-n))
+  (let ((n (nx-ss-count scan)))
+    (declare (type (unsigned-byte 32) n))
+    (when (> n start-n)
+      (let* ((idx (- n 1))
+             (st (aref (nx-ss-stage scan) idx))
+             (h (nx-shipped-shader-hash buf
+                                        (aref (nx-ss-sph-off scan) idx)
+                                        (aref (nx-ss-code-off scan) idx)
+                                        (aref (nx-ss-code-bytes scan) idx)))
+             (dup 0)
+             (k 0))
+        (declare (type (unsigned-byte 32) idx k)
+                 (type (unsigned-byte 8) st dup)
+                 (type (unsigned-byte 64) h))
+        (setf (aref (nx-ss-hash scan) idx) h)
+        (do () ((or (>= k idx) (/= dup 0)))
+          (when (and (= (aref (nx-ss-stage scan) k) st)
+                     (= (aref (nx-ss-hash scan) k) h))
+            (setq dup 1))
+          (setq k (+ k 1)))
+        (when (/= dup 0)
+          (setf (nx-ss-count scan) idx
+                (nx-ss-dedup-hits scan) (+ (nx-ss-dedup-hits scan) 1))))))
+  (nx-ss-count scan))
+
+(defun nx-shipped-push (scan buf start-n stage wrap-off sph-off code-off code-bytes sized-p)
+  "Close & dedup the prior provisional descriptor in this range, then append a new descriptor."
   (declare (type nx-shipped-scan scan)
            (type (unsigned-byte 8) stage sized-p)
-           (type (unsigned-byte 32) wrap-off sph-off code-off code-bytes))
-  (let ((n (nx-shipped-scan-count scan)))
+           (type (unsigned-byte 32) start-n wrap-off sph-off code-off code-bytes))
+  (let ((n (nx-ss-count scan)))
     (declare (type (unsigned-byte 32) n))
-    (when (> n 0)
+    (when (> n start-n)
       (let* ((prev (- n 1))
-             (prev-code (aref (nx-shipped-scan-code-off scan) prev))
-             (prev-bytes (aref (nx-shipped-scan-code-bytes scan) prev))
+             (prev-code (aref (nx-ss-code-off scan) prev))
+             (prev-bytes (aref (nx-ss-code-bytes scan) prev))
              (avail (if (> wrap-off prev-code) (- wrap-off prev-code) 0)))
         (declare (type (unsigned-byte 32) prev prev-code prev-bytes avail))
-        (when (or (= (aref (nx-shipped-scan-sized scan) prev) 0)
+        (when (or (= (aref (nx-ss-sized scan) prev) 0)
                   (< avail prev-bytes))
-          (setf (aref (nx-shipped-scan-code-bytes scan) prev) avail))))
+          (setf (aref (nx-ss-code-bytes scan) prev) avail)))
+      (nx-shipped-finalize-last scan buf start-n)))
+  (let ((n (nx-ss-count scan)))
+    (declare (type (unsigned-byte 32) n))
     (when (< n +nx-shipped-max+)
-      (setf (aref (nx-shipped-scan-stage scan) n) stage)
-      (setf (aref (nx-shipped-scan-wrap-off scan) n) wrap-off)
-      (setf (aref (nx-shipped-scan-sph-off scan) n) sph-off)
-      (setf (aref (nx-shipped-scan-code-off scan) n) code-off)
-      (setf (aref (nx-shipped-scan-code-bytes scan) n) code-bytes)
-      (setf (aref (nx-shipped-scan-sized scan) n) sized-p)
-      (setf (nx-shipped-scan-count scan) (+ n 1)))
-    (nx-shipped-scan-count scan)))
+      (setf (aref (nx-ss-stage scan) n) stage)
+      (setf (aref (nx-ss-wrap-off scan) n) wrap-off)
+      (setf (aref (nx-ss-sph-off scan) n) sph-off)
+      (setf (aref (nx-ss-code-off scan) n) code-off)
+      (setf (aref (nx-ss-code-bytes scan) n) code-bytes)
+      (setf (aref (nx-ss-sized scan) n) sized-p)
+      (setf (aref (nx-ss-hash scan) n) 0)
+      (setf (nx-ss-count scan) (+ n 1)))
+    (nx-ss-count scan)))
+
+(defun nx-shipped-scan-range (scan buf beg end)
+  "Scan BUF[BEG..END) for Switch NVN wrapped shaders and bare NVN shader files,
+appending deduplicated descriptors into SCAN without resetting existing entries."
+  (declare (type nx-shipped-scan scan)
+           (type (unsigned-byte 32) beg end))
+  (when (<= end beg)
+    (return-from nx-shipped-scan-range (nx-ss-count scan)))
+  (let ((span (- end beg))
+        (start-n (nx-ss-count scan)))
+    (declare (type (unsigned-byte 32) span start-n))
+    (cond
+      ;; Bare NVN shader file at BEG: single graphics program with SPH at BEG + 0xB50
+      ((and (>= span (+ +nx-shipped-nvn-file-sph+ +nx-shipped-sph-bytes+))
+            (= (nx-shipped-le32 buf beg) +nx-shipped-nvn-file+))
+       (let* ((sph-off (+ beg +nx-shipped-nvn-file-sph+))
+              (stage (nx-shipped-sph-stage buf sph-off)))
+         (declare (type (unsigned-byte 32) sph-off)
+                  (type (unsigned-byte 8) stage))
+         (when (/= stage +nx-shipped-stage-none+)
+           (let ((code-off (+ sph-off +nx-shipped-sph-bytes+)))
+             (declare (type (unsigned-byte 32) code-off))
+             (nx-shipped-push scan buf start-n stage beg sph-off
+                              code-off (- end code-off) 0)
+             (nx-shipped-finalize-last scan buf start-n))))
+       (nx-ss-count scan))
+      ;; Container / executable byte scan on 4-byte word boundaries
+      ((< span +nx-shipped-wrap-bytes+)
+       (nx-ss-count scan))
+      (t
+       (let ((at beg)
+             (limit (- end +nx-shipped-wrap-bytes+)))
+         (declare (type (unsigned-byte 32) at limit))
+         (do ()
+             ((or (> at limit) (>= (nx-ss-count scan) +nx-shipped-max+)))
+           (let ((w (nx-shipped-le32 buf at)))
+             (declare (type (unsigned-byte 32) w))
+             (cond
+               ;; Graphics program wrapper: 0x30-byte header + 0x50-byte Maxwell SPH
+               ((and (= w +nx-shipped-nvn-wrap+)
+                     (<= (+ at +nx-shipped-wrap-bytes+ +nx-shipped-sph-bytes+) end))
+                (let* ((sph-off (+ at +nx-shipped-wrap-bytes+))
+                       (stage (nx-shipped-sph-stage buf sph-off)))
+                  (declare (type (unsigned-byte 32) sph-off)
+                           (type (unsigned-byte 8) stage))
+                  (if (/= stage +nx-shipped-stage-none+)
+                      (let ((code-off (+ sph-off +nx-shipped-sph-bytes+)))
+                        (declare (type (unsigned-byte 32) code-off))
+                        (nx-shipped-push scan buf start-n stage at sph-off code-off
+                                         (- end code-off) 0)
+                        (setf at code-off))
+                      (setf at (+ at 4)))))
+               ;; Compute program wrapper: 0x30-byte header, reserved qword at +8..+15 = 0,
+               ;; declared code size at +4 (0 or 8-byte-aligned <= remaining bytes), no SPH
+               ((and (= w +nx-shipped-nvn-compute-wrap+)
+                     (= (nx-shipped-le32 buf (+ at 8)) 0)
+                     (= (nx-shipped-le32 buf (+ at 12)) 0))
+                (let* ((code-off (+ at +nx-shipped-wrap-bytes+))
+                       (avail (- end code-off))
+                       (declared (nx-shipped-le32 buf (+ at 4))))
+                  (declare (type (unsigned-byte 32) code-off avail declared))
+                  (cond
+                    ((and (> declared 0)
+                          (= (logand declared 7) 0)
+                          (<= declared avail))
+                     (nx-shipped-push scan buf start-n +nx-shipped-stage-cs+ at
+                                      +nx-shipped-no-sph+ code-off declared 1)
+                     (setf at (+ code-off declared)))
+                    ((and (= declared 0) (>= avail 16))
+                     (nx-shipped-push scan buf start-n +nx-shipped-stage-cs+ at
+                                      +nx-shipped-no-sph+ code-off avail 0)
+                     (setf at code-off))
+                    (t
+                     (setf at (+ at 4))))))
+               (t
+                (setf at (+ at 4)))))))
+       (nx-shipped-finalize-last scan buf start-n)
+       (nx-ss-count scan)))))
 
 (defun nx-shipped-scan-buffer (scan buf len)
-  "Scan BUF[0..LEN) for Switch NVN wrapped shaders and bare NVN shader files.
-Populates SCAN and returns the number of descriptors discovered."
+  "Reset SCAN and scan BUF[0..LEN) for Switch NVN wrapped shaders and bare NVN shader files."
   (declare (type nx-shipped-scan scan)
            (type (unsigned-byte 32) len))
   (nx-shipped-scan-reset scan)
+  (nx-shipped-scan-range scan buf 0 len))
+
+(defun nx-shipped-scan-sarc (scan buf len)
+  "Validate a SARC archive in BUF[0..LEN) (little- or big-endian), walk all SFAT members,
+and scan each member range into SCAN with cross-member deduplication. Returns descriptor count."
+  (declare (type nx-shipped-scan scan)
+           (type (unsigned-byte 32) len))
+  (nx-shipped-scan-reset scan)
+  (when (< len #x20) (return-from nx-shipped-scan-sarc 0))
+  (when (/= (nx-shipped-le32 buf 0) #x43524153) ; "SARC"
+    (return-from nx-shipped-scan-sarc 0))
+  (let* ((b6 (aref buf 6))
+         (b7 (aref buf 7))
+         (be-p (cond ((and (= b6 #xFF) (= b7 #xFE)) 0)
+                     ((and (= b6 #xFE) (= b7 #xFF)) 1)
+                     (t 2))))
+    (declare (type (unsigned-byte 8) b6 b7 be-p))
+    (when (= be-p 2) (return-from nx-shipped-scan-sarc 0))
+    (let ((hdr-sz (nx-shipped-u16 buf 4 be-p))
+          (data-off (nx-shipped-u32 buf #x0C be-p)))
+      (declare (type (unsigned-byte 32) hdr-sz data-off))
+      (when (or (/= hdr-sz #x14) (> data-off len))
+        (return-from nx-shipped-scan-sarc 0))
+      (when (/= (nx-shipped-le32 buf #x14) #x54414653) ; "SFAT"
+        (return-from nx-shipped-scan-sarc 0))
+      (let ((sfat-sz (nx-shipped-u16 buf #x18 be-p))
+            (node-count (nx-shipped-u16 buf #x1A be-p)))
+        (declare (type (unsigned-byte 32) sfat-sz node-count))
+        (when (or (/= sfat-sz #x0C)
+                  (> node-count 65536)
+                  (> (+ #x20 (ash (the (unsigned-byte 64) node-count) 4))
+                     (the (unsigned-byte 64) data-off)))
+          (return-from nx-shipped-scan-sarc 0))
+        ;; Pre-validate all member spans before scanning so malformed archives fail cleanly
+        (dotimes (k node-count)
+          (let* ((noff (+ #x20 (ash k 4)))
+                 (nbeg (nx-shipped-u32 buf (+ noff 8) be-p))
+                 (nend (nx-shipped-u32 buf (+ noff 12) be-p))
+                 (abs-end (+ (the (unsigned-byte 64) data-off) (the (unsigned-byte 64) nend))))
+            (declare (type (unsigned-byte 32) noff nbeg nend)
+                     (type (unsigned-byte 64) abs-end))
+            (when (or (> nbeg nend) (> abs-end (the (unsigned-byte 64) len)))
+              (return-from nx-shipped-scan-sarc 0))))
+        (dotimes (k node-count)
+          (let* ((noff (+ #x20 (ash k 4)))
+                 (nbeg (nx-shipped-u32 buf (+ noff 8) be-p))
+                 (nend (nx-shipped-u32 buf (+ noff 12) be-p)))
+            (declare (type (unsigned-byte 32) noff nbeg nend))
+            (nx-shipped-scan-range scan buf (+ data-off nbeg) (+ data-off nend)))))))
+  (nx-ss-count scan))
+
+(defun nx-shipped-scan-container (scan buf len)
+  "Top-level container dispatcher: walks SARC archives, scans BNSH/FSHA/BAHS/NVN containers,
+and skips unrecognized or compressed headers cleanly."
+  (declare (type nx-shipped-scan scan)
+           (type (unsigned-byte 32) len))
   (cond
-    ;; Bare NVN shader file: single graphics program with SPH at 0xB50
-    ((and (>= len (+ +nx-shipped-nvn-file-sph+ +nx-shipped-sph-bytes+))
-          (= (nx-shipped-le32 buf 0) +nx-shipped-nvn-file+))
-     (let ((stage (nx-shipped-sph-stage buf +nx-shipped-nvn-file-sph+)))
-       (declare (type (unsigned-byte 8) stage))
-       (when (/= stage +nx-shipped-stage-none+)
-         (let ((code-off (+ +nx-shipped-nvn-file-sph+ +nx-shipped-sph-bytes+)))
-           (declare (type (unsigned-byte 32) code-off))
-           (nx-shipped-push scan stage 0 +nx-shipped-nvn-file-sph+
-                            code-off (- len code-off) 0))))
-     (nx-shipped-scan-count scan))
-    ;; Container / executable byte scan on 4-byte word boundaries
-    ((< len +nx-shipped-wrap-bytes+)
-     0)
+    ((and (>= len #x20) (= (nx-shipped-le32 buf 0) #x43524153))
+     (nx-shipped-scan-sarc scan buf len))
+    ((= (nx-shipped-kind buf len) +nx-shipped-scan+)
+     (nx-shipped-scan-buffer scan buf len))
     (t
-     (let ((at 0)
-           (limit (- len +nx-shipped-wrap-bytes+)))
-       (declare (type (unsigned-byte 32) at limit))
-       (do ()
-           ((or (> at limit) (>= (nx-shipped-scan-count scan) +nx-shipped-max+)))
-         (let ((w (nx-shipped-le32 buf at)))
-           (declare (type (unsigned-byte 32) w))
-           (cond
-             ;; Graphics program wrapper: 0x30-byte header + 0x50-byte Maxwell SPH
-             ((and (= w +nx-shipped-nvn-wrap+)
-                   (<= (+ at +nx-shipped-wrap-bytes+ +nx-shipped-sph-bytes+) len))
-              (let* ((sph-off (+ at +nx-shipped-wrap-bytes+))
-                     (stage (nx-shipped-sph-stage buf sph-off)))
-                (declare (type (unsigned-byte 32) sph-off)
-                         (type (unsigned-byte 8) stage))
-                (if (/= stage +nx-shipped-stage-none+)
-                    (let ((code-off (+ sph-off +nx-shipped-sph-bytes+)))
-                      (declare (type (unsigned-byte 32) code-off))
-                      (nx-shipped-push scan stage at sph-off code-off
-                                       (- len code-off) 0)
-                      (setf at code-off))
-                    (setf at (+ at 4)))))
-             ;; Compute program wrapper: 0x30-byte header, reserved qword at +8..+15 = 0,
-             ;; declared code size at +4 (0 or 8-byte-aligned <= remaining bytes), no SPH
-             ((and (= w +nx-shipped-nvn-compute-wrap+)
-                   (= (nx-shipped-le32 buf (+ at 8)) 0)
-                   (= (nx-shipped-le32 buf (+ at 12)) 0))
-              (let* ((code-off (+ at +nx-shipped-wrap-bytes+))
-                     (avail (- len code-off))
-                     (declared (nx-shipped-le32 buf (+ at 4))))
-                (declare (type (unsigned-byte 32) code-off avail declared))
-                (cond
-                  ((and (> declared 0)
-                        (= (logand declared 7) 0)
-                        (<= declared avail))
-                   (nx-shipped-push scan +nx-shipped-stage-cs+ at 0 code-off
-                                    declared 1)
-                   (setf at (+ code-off declared)))
-                  ((and (= declared 0) (>= avail 16))
-                   (nx-shipped-push scan +nx-shipped-stage-cs+ at 0 code-off
-                                    avail 0)
-                   (setf at code-off))
-                  (t
-                   (setf at (+ at 4))))))
-             (t
-              (setf at (+ at 4)))))))
-     (nx-shipped-scan-count scan))))
+     (nx-shipped-scan-reset scan)
+     0)))
 
 (defun nx-shipped-count (scan)
   (declare (type nx-shipped-scan scan))
-  (nx-shipped-scan-count scan))
+  (nx-ss-count scan))
 
 (defun nx-shipped-stage (scan i)
   (declare (type nx-shipped-scan scan) (type (unsigned-byte 32) i))
-  (aref (nx-shipped-scan-stage scan) i))
+  (aref (nx-ss-stage scan) i))
 
 (defun nx-shipped-wrap-off (scan i)
   (declare (type nx-shipped-scan scan) (type (unsigned-byte 32) i))
-  (aref (nx-shipped-scan-wrap-off scan) i))
+  (aref (nx-ss-wrap-off scan) i))
 
 (defun nx-shipped-sph-off (scan i)
   (declare (type nx-shipped-scan scan) (type (unsigned-byte 32) i))
-  (aref (nx-shipped-scan-sph-off scan) i))
+  (aref (nx-ss-sph-off scan) i))
 
 (defun nx-shipped-code-off (scan i)
   (declare (type nx-shipped-scan scan) (type (unsigned-byte 32) i))
-  (aref (nx-shipped-scan-code-off scan) i))
+  (aref (nx-ss-code-off scan) i))
 
 (defun nx-shipped-code-bytes (scan i)
   (declare (type nx-shipped-scan scan) (type (unsigned-byte 32) i))
-  (aref (nx-shipped-scan-code-bytes scan) i))
+  (aref (nx-ss-code-bytes scan) i))
+
+(defun nx-shipped-hash (scan i)
+  (declare (type nx-shipped-scan scan) (type (unsigned-byte 32) i))
+  (aref (nx-ss-hash scan) i))
+
+(defun nx-shipped-dedup-hits (scan)
+  (declare (type nx-shipped-scan scan))
+  (nx-ss-dedup-hits scan))
