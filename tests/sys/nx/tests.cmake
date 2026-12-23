@@ -401,3 +401,12 @@ xspe_eval_test(nx_gpuown_wb ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMM
     ${PROJECT_SOURCE_DIR}/src/present/package.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuwb.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gpuown_wb.lisp)
+xspe_lower_run(lower_nx_gpuown_wb nx_gpuown_wb_lower NO_ECL
+    ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B}
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/mxgfx.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/vk/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuwb.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gpuown_wb_lower.lisp)
