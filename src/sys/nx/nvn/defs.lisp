@@ -115,6 +115,7 @@
 (defconstant +nvn-tex-flag-sparse+ #x20)
 (defconstant +nvn-tex-flag-linear+ #x10)
 (defconstant +nvn-tex-flag-linear-rt+ #x40)
+(defconstant +nvn-tex-flag-minimal-layout+ #x200)
 (defconstant +nvn-tex-target-1d+ 0)
 (defconstant +nvn-tex-target-2d+ 1)
 (defconstant +nvn-tex-target-3d+ 2)

@@ -291,7 +291,7 @@
         (declare (type (unsigned-byte 32) bw al row))
         (logand (+ row al -1) (lognot (- al 1))))))
 
-(defun nvn-tex-view-offset (fmt flags stride bits w h v &optional (depth 1))
+(defun nvn-tex-view-offset (fmt flags stride bits w h v &optional (depth 1) is-3d-p)
   "where view V's first level and layer start in the storage (ScarletNX's view_offset); 0 for no view"
   (declare (type (unsigned-byte 32) fmt flags stride bits w h depth) (type (unsigned-byte 64) v))
   (if (= v 0)
@@ -300,7 +300,7 @@
              (lvl (if (logbitp 0 vs) (nr8 (+ v 2)) 0))
              (lay (if (logbitp 1 vs) (nr16 (+ v 6)) 0)))
         (declare (type (unsigned-byte 8) vs) (type (unsigned-byte 32) lvl lay))
-        (if (> depth 1)
+        (if (or is-3d-p (> depth 1))
             (nvn-tex-3d-slice-offset fmt flags stride bits w h depth lvl lay)
             (+ (if (> lvl 0) (nvn-tex-level-offset fmt flags bits w h lvl) 0)
                (if (> lay 0) (* lay (nvn-tex-layer-size fmt flags stride bits w h)) 0))))))
@@ -367,10 +367,11 @@
 
 (defun nvn-texture-builder-get-view-offset (b v)
   (declare (type (unsigned-byte 64) b v))
-  (let ((d (if (= (nr32 (+ b +texb-target+)) +nvn-tex-target-3d+) (max 1 (nr32 (+ b +texb-depth+))) 1)))
+  (let* ((is-3d (= (nr32 (+ b +texb-target+)) +nvn-tex-target-3d+))
+         (d (if is-3d (max 1 (nr32 (+ b +texb-depth+))) 1)))
     (declare (type (unsigned-byte 32) d))
     (nvn-tex-view-offset (nr32 (+ b +texb-format+)) (nr32 (+ b +texb-flags+)) (nr32 (+ b +texb-stride+))
-                         (nr8 (+ b +texb-bits+)) (nr32 (+ b +texb-width+)) (nr32 (+ b +texb-height+)) v d)))
+                         (nr8 (+ b +texb-bits+)) (nr32 (+ b +texb-width+)) (nr32 (+ b +texb-height+)) v d is-3d)))
 
 ;;; ---- NVNtexture --------------------------------------------------------------------------------------------
 
@@ -381,10 +382,11 @@
 
 (defun nvn-texture-get-view-offset (tex v)
   (declare (type (unsigned-byte 64) tex v))
-  (let ((d (if (= (nr32 (+ tex +tex-target+)) +nvn-tex-target-3d+) (max 1 (nr32 (+ tex +tex-depth+))) 1)))
+  (let* ((is-3d (= (nr32 (+ tex +tex-target+)) +nvn-tex-target-3d+))
+         (d (if is-3d (max 1 (nr32 (+ tex +tex-depth+))) 1)))
     (declare (type (unsigned-byte 32) d))
     (nvn-tex-view-offset (nr32 (+ tex +tex-format+)) (nr32 (+ tex +tex-flags+)) (nr32 (+ tex +tex-stride+))
-                         (nr8 (+ tex +tex-bits+)) (nr32 (+ tex +tex-width+)) (nr32 (+ tex +tex-height+)) v d)))
+                         (nr8 (+ tex +tex-bits+)) (nr32 (+ tex +tex-width+)) (nr32 (+ tex +tex-height+)) v d is-3d)))
 
 (defun nvn-texture-compare (a b)
   "the same texture: the same description, channels and storage (games register a descriptor again only when the
@@ -421,10 +423,12 @@
         (+ base (* y (if (> stride 0) stride (* w (nvn-fmt-bpp fmt)))) x)
         (let* ((lw (max 1 (ash w (- level))))
                (lh (max 1 (ash h (- level))))
-               (lbh (nvn-tex-level-bh bits h lh)))
-          (declare (type (unsigned-byte 32) lw lh lbh))
+               (ld (max 1 (ash d (- level))))
+               (lbh (if is-3d 0 (nvn-tex-level-bh bits h lh)))
+               (lbd (if is-3d (nvn-tex-level-bd flags d ld) 0)))
+          (declare (type (unsigned-byte 32) lw lh ld lbh lbd))
           (+ base (if is-3d 0 (nvn-tex-level-offset fmt flags bits w h level 1))
-             (mx-bl-offset x y 0 (* lw (nvn-fmt-bpp fmt)) lh lbh 0))))))
+             (mx-bl-offset x y 0 (* lw (nvn-fmt-bpp fmt)) lh lbh lbd))))))
 
 (defun nvn-texture-texels (tex v region buf row image write)
   "copy REGION (an NVNcopyRegion: x, y, z, width, height, depth) of TEX through view V between the texture's
@@ -643,8 +647,9 @@
                 (when (or (= target 0) (= target 3)) (setq h 1))
                 (let* ((bhp (ldb (byte 8 8) (nvn-tex-block-wh (nr32 (+ tex +tex-format+)))))
                        (uh (max 1 (floor (+ (max 1 h) bhp -1) bhp)))
-                       (bh (nvn-tex-bh tbits uh)))
-                  (declare (type (unsigned-byte 32) bhp uh bh))
+                       (bh (if (= target +nvn-tex-target-3d+) 0 (nvn-tex-bh tbits uh)))
+                       (bd (if (= target +nvn-tex-target-3d+) (nvn-tex-bd tflags d) 0)))
+                  (declare (type (unsigned-byte 32) bhp uh bh bd))
                   (if (= (nvn-tex-linear-p tflags) 1)
                       (progn                               ; pitch: TWO_D_NO_MIPMAP, the sampler's border
                         (setq o2 (ash 2 21))
@@ -655,7 +660,7 @@
                         (when (and (= image 1) (or (= tt 3) (= tt 8))) (setq tt 5))
                         (setq o2 (logior (ash 3 21) (ash image 24)))
                         (setq o4 (logior o4 (ash tt 23) (ash 1 27) (ash 7 29)))
-                        (setq o3 (logior (ash (logand bh 7) 3) (ash 1 16) (ash 1 17) (ash 1 18)))
+                        (setq o3 (logior (ash (logand bh 7) 3) (ash (logand bd 7) 6) (ash 1 16) (ash 1 17) (ash 1 18)))
                         (setq o6 (logior (ash 2 23) (ash 1 25)))))
                   (setq o5 (if (= target 7) 0 (ash 1 31)))
                   (setq o7 (ash (case (nr32 (+ tex +tex-samples+)) (2 5) (4 2) (8 4) (otherwise 0)) 8))

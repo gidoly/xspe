@@ -289,7 +289,7 @@
         (t-check "block-texel view RT ASTC 8x5 level 1"
                  (list width-reg lw lh fmt)
                  (list 7 7 4 (nvn-fmt-color #x2F)))))
-    ;; 3D render target view slices: 16x16x16 RGBA8 (#x25) laid out with bd=0 (1024 B/slice at L0, 512 B/slice at L1).
+    ;; 3D render target view slices: 16x16x16 RGBA8 (#x25) with th=0, td=4 at L0 (512 B/slice in 16-slice block) and td=3 at L1.
     (let ((t3d (+ +t-obj-base+ #x3D00))
           (v3d (+ +t-obj-base+ #x3E00)))
       (nvn-zero t3d +tex-size+)
@@ -306,14 +306,14 @@
                (nw16 (+ v3d 6) z)
                (nw16 (+ v3d 8) cnt)
                (multiple-value-bind (gva width-reg lw lh layers fmt mem) (nvn-rt-view-plane t3d v3d nil)
-                 (declare (ignore width-reg fmt mem))
-                 (list (- gva #x20000000) lw lh layers))))
+                 (declare (ignore width-reg fmt))
+                 (list (- gva #x20000000) lw lh layers mem))))
         (t-check "3D RT view L0 slices 0, 1, 15"
                  (list (probe-slice 0 0 1) (probe-slice 0 1 1) (probe-slice 0 15 1))
-                 '((0 16 16 1) (1024 16 16 1) (15360 16 16 1)))
+                 '((0 16 16 1 #x10400) (512 16 16 1 #x10400) (7680 16 16 1 #x10400)))
         (t-check "3D RT view L1 slices 0, 1, 7"
                  (list (probe-slice 1 0 1) (probe-slice 1 1 1) (probe-slice 1 7 1))
-                 '((16384 8 8 1) (16896 8 8 1) (19968 8 8 1)))
+                 '((16384 8 8 1 #x10300) (16896 8 8 1 #x10300) (19968 8 8 1 #x10300)))
         (let ((reg3d (+ +t-obj-base+ #x3E40)))
           (nvn-zero reg3d 24)
           (nw32 (+ reg3d 12) 8) (nw32 (+ reg3d 16) 8) (nw32 (+ reg3d 20) 8)
@@ -321,10 +321,11 @@
           (nw8 v3d 1) (nw8 (+ v3d 2) 1)
           (multiple-value-bind (rt-gva _w _lw _lh _ly _f _m) (nvn-rt-view-plane t3d v3d nil)
             (declare (ignore _w _lw _lh _ly _f _m))
-            (multiple-value-bind (c-base _i3d _lin _p _bpb _uw _uh _ld _lbh c-off _lsz _bl _ef _ux _uy _rz _urw _urh _rd)
+            (multiple-value-bind (c-base _i3d _lin _p _bpb _uw _uh _ld _lbh c-off _lsz _bl _ef _ux _uy _rz _urw _urh _rd _lbd)
                 (nvn-copy-tex-plane t3d v3d reg3d)
               (declare (ignore _i3d _lin _p _bpb _uw _uh _ld _lbh _lsz _bl _ef _ux _uy _rz _urw _urh _rd))
               (t-check "3D copy L1 address matches RT L1 address" (+ c-base c-off) rt-gva)
+              (t-check "3D copy L1 block depth" _lbd 3)
               (t-check "3D view offset L1 matches RT L1 offset"
                        (nvn-texture-get-view-offset t3d v3d) (- rt-gva #x20000000))
               (nw8 v3d 3) (nw8 (+ v3d 2) 1) (nw16 (+ v3d 6) 2) (nw16 (+ v3d 8) 1)
@@ -332,7 +333,34 @@
                        (nvn-texture-get-view-offset t3d v3d) 17408)
               (nw64 (+ t3d +tex-memory+) #x20000000)
               (t-check "3D texel-at L1 slice 1 matches RT L1 slice 1"
-                       (- (nvn-texture-texel-at t3d 1 1 0 0) #x20000000) 16896)))))))
+                       (- (nvn-texture-texel-at t3d 1 1 0 0) #x20000000) 16896)
+              (t-check "3D texel-at L0 row 8 slice 1 matches bd=4 layout"
+                       (- (nvn-texture-texel-at t3d 0 1 0 8) #x20000000) 8704)
+              ;; 3D depth-1 (117x150x1, 2 B/texel #x05) uses 3D layout (bh=0): level 4 == 53248, not 88064
+              (let ((t3d1 (+ +t-obj-base+ #x3E80)))
+                (nvn-zero t3d1 +tex-size+)
+                (nw32 (+ t3d1 +tex-width+) 117)
+                (nw32 (+ t3d1 +tex-height+) 150)
+                (nw32 (+ t3d1 +tex-depth+) 1)
+                (nw32 (+ t3d1 +tex-target+) +nvn-tex-target-3d+)
+                (nw32 (+ t3d1 +tex-format+) #x05)
+                (nvn-zero v3d 16)
+                (nw8 v3d 1) (nw8 (+ v3d 2) 4)
+                (t-check "3D depth-1 117x150x1 2B level 4 offset"
+                         (list (nvn-tex-level-offset #x05 0 0 117 150 4 1 t)
+                               (nvn-texture-get-view-offset t3d1 v3d))
+                         '(53248 53248)))
+              ;; NPOT depth 12 across levels 0..4 and MINIMAL_LAYOUT keeping equal bd=4 for depth 16
+              (t-check "3D NPOT depth 12 level bd 0..4"
+                       (list (nvn-tex-level-bd 0 12 12)
+                             (nvn-tex-level-bd 0 12 6)
+                             (nvn-tex-level-bd 0 12 3)
+                             (nvn-tex-level-bd 0 12 1))
+                       '(4 3 2 0))
+              (t-check "3D MINIMAL_LAYOUT keeps bd=4 for depth 16, drops for 12"
+                       (list (nvn-tex-bd +nvn-tex-flag-minimal-layout+ 16)
+                             (nvn-tex-bd +nvn-tex-flag-minimal-layout+ 12))
+                       '(4 0))))))))
 
   ;; 32 vertex attributes, BGRA8 swap bit, expanded formats, negative count guard, negative viewport clamp
   (let ((va32 (+ +t-obj-base+ #x800)))

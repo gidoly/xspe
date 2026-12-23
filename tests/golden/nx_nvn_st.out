@@ -23,12 +23,17 @@ ok 3D color target view level/layer/fmt/bh: (268615680 32 32 214 32 3)
 ok 3D depth target view level/bh: (268779520 32 32 32)
 ok block-texel view RT sized in blocks: (16 16 16 194)
 ok block-texel view RT ASTC 8x5 level 1: (7 7 4 194)
-ok 3D RT view L0 slices 0, 1, 15: ((0 16 16 1) (1024 16 16 1) (15360 16 16 1))
-ok 3D RT view L1 slices 0, 1, 7: ((16384 8 8 1) (16896 8 8 1) (19968 8 8 1))
+ok 3D RT view L0 slices 0, 1, 15: ((0 16 16 1 66560) (512 16 16 1 66560) (7680 16 16 1 66560))
+ok 3D RT view L1 slices 0, 1, 7: ((16384 8 8 1 66304) (16896 8 8 1 66304) (19968 8 8 1 66304))
 ok 3D copy L1 address matches RT L1 address: 536887296
+ok 3D copy L1 block depth: 3
 ok 3D view offset L1 matches RT L1 offset: 16384
 ok 3D view offset L1 slice 2 matches L1 slice stride: 17408
 ok 3D texel-at L1 slice 1 matches RT L1 slice 1: 16896
+ok 3D texel-at L0 row 8 slice 1 matches bd=4 layout: 8704
+ok 3D depth-1 117x150x1 2B level 4 offset: (53248 53248)
+ok 3D NPOT depth 12 level bd 0..4: (4 3 2 0)
+ok 3D MINIMAL_LAYOUT keeps bd=4 for depth 16, drops for 12: (4 0)
 ok 3D 32 vattrs 0, 16 (BGRA8 swap), 31 (RGB10A2SN): (941621248 1363156992 234896911)
 ok expanded vertex formats non-zero: (T T T)
 ok negative viewport clip clamped: (6553600 13107200)

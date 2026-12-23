@@ -289,6 +289,33 @@
     (loop while (and (> bh 0) (<= lh (ash 8 (- bh 1)))) do (setq bh (- bh 1)))
     bh))
 
+(defun nvn-tex-block-depth-log2 (d)
+  "block depth in log2 GOBs for a 3D texture D slices deep (ScarletNX nvn_tex.c: pick_tile(d + d/2))"
+  (declare (type (unsigned-byte 32) d))
+  (let ((g (+ d (ash d -1))))
+    (declare (type (unsigned-byte 32) g))
+    (cond ((>= g 16) 4) ((>= g 8) 3) ((>= g 4) 2) ((>= g 2) 1) (t 0))))
+
+(defun nvn-tex-bd (flags d)
+  "block depth (log2 GOBs) for a 3D texture with FLAGS and depth D;
+   under MINIMAL_LAYOUT, drop to 0 only when 1-GOB blocks make the texture strictly smaller"
+  (declare (type (unsigned-byte 32) flags d))
+  (let* ((d1 (max 1 d))
+         (bd (nvn-tex-block-depth-log2 d1)))
+    (declare (type (unsigned-byte 32) d1 bd))
+    (if (and (/= (logand flags +nvn-tex-flag-minimal-layout+) 0)
+             (/= (logand d1 (- (ash 1 bd) 1)) 0))
+        0
+        bd)))
+
+(defun nvn-tex-level-bd (flags d ld)
+  "block depth (log2 GOBs) of a 3D level LD slices deep inside a texture of depth D"
+  (declare (type (unsigned-byte 32) flags d ld))
+  (let ((bd (nvn-tex-bd flags d)))
+    (declare (type (unsigned-byte 32) bd))
+    (loop while (and (> bd 0) (<= ld (ash 1 (- bd 1)))) do (setq bd (- bd 1)))
+    bd))
+
 (defun nvn-tex-sample-xy (target samples)
   "MSAA sample grid factors (values sx sy) for TARGET and sample count SAMPLES"
   (declare (type (unsigned-byte 32) target samples))
@@ -311,8 +338,8 @@
         (* (if (> stride 0) stride (* uw bpb)) uh)
         (mx-bl-size (* uw bpb) uh 1 (nvn-tex-bh bits uh) 0))))
 
-(defun nvn-tex-level-offset (fmt flags bits w h level &optional (depth 1))
-  "where LEVEL starts in a layer (or 3D texture when DEPTH > 1): the levels before it, each with its own
+(defun nvn-tex-level-offset (fmt flags bits w h level &optional (depth 1) is-3d-p)
+  "where LEVEL starts in a layer (or 3D texture when IS-3D-P or DEPTH > 1): the levels before it, each with its own
    block height (the texture's, shrunk to the level's block rows) and (max 1 (ash depth (- i))) slices; 0 for pitch"
   (declare (type (unsigned-byte 32) fmt flags bits w h level depth))
   (if (= (nvn-tex-linear-p flags) 1)
@@ -322,6 +349,7 @@
              (bhp (ldb (byte 8 8) bwh))
              (bpb (nvn-tex-block-bytes fmt))
              (uh0 (max 1 (floor (+ (max 1 h) bhp -1) bhp)))
+             (is-3d (or is-3d-p (> depth 1)))
              (off 0))
         (declare (type (unsigned-byte 32) bwh bw bhp bpb uh0) (type (unsigned-byte 64) off))
         (dotimes (i (min level 15))
@@ -330,27 +358,40 @@
                  (ld (max 1 (ash depth (- i))))
                  (ulw (max 1 (floor (+ lw bw -1) bw)))
                  (ulh (max 1 (floor (+ lh bhp -1) bhp)))
-                 (lbh (nvn-tex-level-bh bits uh0 ulh)))
-            (declare (type (unsigned-byte 32) lw lh ld ulw ulh lbh))
-            (setq off (+ off (* (mx-bl-size (* ulw bpb) ulh 1 lbh 0) ld)))))
+                 (lbh (if is-3d 0 (nvn-tex-level-bh bits uh0 ulh)))
+                 (lbd (if is-3d (nvn-tex-level-bd flags depth ld) 0)))
+            (declare (type (unsigned-byte 32) lw lh ld ulw ulh lbh lbd))
+            (setq off (+ off (if is-3d
+                                 (mx-bl-size (* ulw bpb) ulh ld lbh lbd)
+                                 (mx-bl-size (* ulw bpb) ulh 1 lbh 0))))))
         off)))
 
+(defun nvn-tex-3d-level-slice-off (ulw ulh bpb lbh lbd slice)
+  "byte offset of SLICE within a block-linear 3D level of ULW x ULH blocks"
+  (declare (type (unsigned-byte 32) ulw ulh bpb lbh lbd slice))
+  (let* ((gobs-x (ash (+ (* ulw bpb) 63) -6))
+         (rows (ash (+ ulh (ash 8 lbh) -1) (- (+ 3 lbh))))
+         (slab (* gobs-x rows (ash 512 (+ lbh lbd)))))
+    (declare (type (unsigned-byte 32) gobs-x rows) (type (unsigned-byte 64) slab))
+    (+ (* (ash slice (- lbd)) slab)
+       (* (logand slice (- (ash 1 lbd) 1)) (ash 512 lbh)))))
+
 (defun nvn-tex-3d-slice-offset (fmt flags stride bits w h d level min-layer)
-  "byte offset of slice MIN-LAYER at LEVEL of a 3D texture laid out with bd=0 (contiguous 2D slices per mip)"
+  "byte offset of slice MIN-LAYER at LEVEL of a 3D texture (ScarletNX nvn_tex.c: nvn_tex_slice_offset with th=0, td=level_bd)"
   (declare (type (unsigned-byte 32) fmt flags stride bits w h d level min-layer))
-  (let ((off (nvn-tex-level-offset fmt flags bits w h level d)))
+  (let ((off (nvn-tex-level-offset fmt flags bits w h level d t)))
     (declare (type (unsigned-byte 64) off))
     (if (= min-layer 0)
         off
         (let* ((bwh (nvn-tex-block-wh fmt)) (bw (ldb (byte 8 0) bwh)) (bhp (ldb (byte 8 8) bwh))
-               (bpb (nvn-tex-block-bytes fmt)) (uh0 (max 1 (floor (+ (max 1 h) bhp -1) bhp)))
+               (bpb (nvn-tex-block-bytes fmt))
                (ulw (max 1 (floor (+ (max 1 (ash w (- level))) bw -1) bw)))
                (ulh (max 1 (floor (+ (max 1 (ash h (- level))) bhp -1) bhp)))
-               (slice-sz (if (= (nvn-tex-linear-p flags) 1)
-                             (* (if (> stride 0) stride (* ulw bpb)) ulh)
-                             (mx-bl-size (* ulw bpb) ulh 1 (nvn-tex-level-bh bits uh0 ulh) 0))))
-          (declare (type (unsigned-byte 32) bwh bw bhp bpb uh0 ulw ulh) (type (unsigned-byte 64) slice-sz))
-          (+ off (* min-layer slice-sz))))))
+               (ld (max 1 (ash d (- level)))))
+          (declare (type (unsigned-byte 32) bwh bw bhp bpb ulw ulh ld))
+          (if (= (nvn-tex-linear-p flags) 1)
+              (+ off (* min-layer (if (> stride 0) stride (* ulw bpb)) ulh))
+              (+ off (nvn-tex-3d-level-slice-off ulw ulh bpb 0 (nvn-tex-level-bd flags d ld) min-layer)))))))
 
 (defun nvn-texture-builder-get-storage-alignment (b)
   (declare (type (unsigned-byte 64) b))
@@ -416,14 +457,12 @@
                       (ulw (max 1 (floor (+ lw bw -1) bw)))
                       (ulh (max 1 (floor (+ lh bhp -1) bhp)))
                       (ld (if is-3d (max 1 (ash d0 (- i))) 1))
-                      (lbh bh))
-                 (declare (type (unsigned-byte 32) lw lh ulw ulh ld lbh))
-                 (loop while (and (> lbh 0) (<= ulh (ash 8 (- lbh 1)))) do (setq lbh (- lbh 1)))
-                 (let* ((gob-rows (ash 8 lbh))
-                        (wb (logand (+ (* ulw bpb) 63) (lognot 63)))
-                        (rh (* (ash (+ ulh (- gob-rows 1)) (- (+ 3 lbh))) gob-rows)))
-                   (declare (type (unsigned-byte 32) gob-rows wb rh))
-                   (setq layer-sz (+ layer-sz (* wb rh ld))))))
+                      (lbh (if is-3d 0 bh))
+                      (lbd (if is-3d (nvn-tex-level-bd flags d0 ld) 0)))
+                 (declare (type (unsigned-byte 32) lw lh ulw ulh ld lbh lbd))
+                 (unless is-3d
+                   (loop while (and (> lbh 0) (<= ulh (ash 8 (- lbh 1)))) do (setq lbh (- lbh 1))))
+                 (setq layer-sz (+ layer-sz (mx-bl-size (* ulw bpb) ulh ld lbh lbd)))))
              (let* ((total (* layer-sz layers))
                     (mask (if (/= (logand flags +nvn-tex-flag-sparse+) 0) #xFFFF #x1FF)))
                (declare (type (unsigned-byte 64) total mask))

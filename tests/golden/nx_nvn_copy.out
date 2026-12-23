@@ -14,4 +14,6 @@ ok src-tex unchanged after rejected copies: 2684354560
 ok BC1 8x8 B2T -> BL -> T2B roundtrip words: (2952790017 2952790020 2952790021 2952790024)
 ok B2B and UBO invalid args emit nothing: 0
 ok UBO update clamped to buffer-size leaves sentinel intact: (3735928559 1432778632)
+ok 3D slice 3 T2T 2D source words: (3539992576 3539992831)
+ok 3D slice 3 MIRROR_X T2B 2D source words: (3539992591 3539992576)
 [exit 0]

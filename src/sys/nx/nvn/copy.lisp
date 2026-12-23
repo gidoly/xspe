@@ -112,30 +112,32 @@
              (uw (max 1 (floor (+ lw bw -1) bw)))
              (uh (max 1 (floor (+ lh bhp -1) bhp)))
              (uh0 (max 1 (floor (+ mh bhp -1) bhp)))
-             (lbh (nvn-tex-bh tbits uh0))
+             (lbh (if is-3d 0 (nvn-tex-bh tbits uh0)))
+             (lbd (if is-3d (nvn-tex-level-bd tflags d ld) 0))
              (pitch (nvn-tex-pitch eff-fmt tflags tstride lw))
-             (level-off (nvn-tex-level-offset fmt tflags tbits mw mh level (if is-3d d 1)))
+             (level-off (nvn-tex-level-offset fmt tflags tbits mw mh level (if is-3d d 1) is-3d))
              (layer-sz (nvn-tex-layer-size fmt tflags tstride tbits mw mh))
              (ux (floor (* (max 0 rx) (the (signed-byte 32) sx)) bw))
              (uy (floor (* (max 0 ry) (the (signed-byte 32) sy)) bhp))
              (urw (if (> rw 0) (floor (+ (* rw (the (signed-byte 32) sx)) bw -1) bw) 0))
              (urh (if (> rh 0) (floor (+ (* rh (the (signed-byte 32) sy)) bhp -1) bhp) 0)))
-        (declare (type (unsigned-byte 32) mw mh lw lh ld bwh bw bhp bpb uw uh uh0 lbh pitch base-layer)
+        (declare (type (unsigned-byte 32) mw mh lw lh ld bwh bw bhp bpb uw uh uh0 lbh lbd pitch base-layer)
                  (type (unsigned-byte 64) level-off layer-sz)
                  (type (signed-byte 32) ux uy urw urh))
-        (loop while (and (> lbh 0) (<= uh (ash 8 (- lbh 1)))) do (setq lbh (- lbh 1)))
+        (unless is-3d
+          (loop while (and (> lbh 0) (<= uh (ash 8 (- lbh 1)))) do (setq lbh (- lbh 1))))
         (values base-gva is-3d linear pitch bpb uw uh ld lbh level-off layer-sz base-layer eff-fmt
-                ux uy rz urw urh (max 0 rd))))))
+                ux uy rz urw urh (max 0 rd) lbd)))))
 
-(defun nvn-copy-emit-2d-surface (cb base-reg format linear bh depth layer pitch w h gva)
+(defun nvn-copy-emit-2d-surface (cb base-reg format linear bh bd depth layer pitch w h gva)
   "emit 10 consecutive Maxwell 2D destination or source surface methods starting at BASE-REG"
   (declare (type (unsigned-byte 64) cb gva)
-           (type (unsigned-byte 32) base-reg format bh depth layer pitch w h))
+           (type (unsigned-byte 32) base-reg format bh bd depth layer pitch w h))
   (nvn-emit-inc cb +nvn-sub-2d+ base-reg 10)
   (nvn-emit-word cb format)
   (nvn-emit-word cb (if linear (mxv :2d set-dst-memory-layout v pitch)
                         (mxv :2d set-dst-memory-layout v blocklinear)))
-  (nvn-emit-word cb (ash bh 4))
+  (nvn-emit-word cb (logior (ash bh 4) (ash bd 8)))
   (nvn-emit-word cb depth)
   (nvn-emit-word cb layer)
   (nvn-emit-word cb pitch)
@@ -145,12 +147,12 @@
   (nvn-emit-word cb (ldb (byte 32 0) gva))
   nil)
 
-(defun nvn-copy-emit-2d (cb sfmt slin sbh sd sl spitch sw sh sgva sx sy srw srh
-                            dfmt dlin dbh dd dl dpitch dw dh dgva dx dy drw drh flags)
+(defun nvn-copy-emit-2d (cb sfmt slin sbh sbd sd sl spitch sw sh sgva sx sy srw srh
+                            dfmt dlin dbh dbd dd dl dpitch dw dh dgva dx dy drw drh flags)
   "emit one Maxwell 2D blit with mirror-X/Y and optional bilinear filter"
   (declare (type (unsigned-byte 64) cb sgva dgva)
-           (type (unsigned-byte 32) sfmt sbh sd sl spitch sw sh sx sy srw srh
-                 dfmt dbh dd dl dpitch dw dh dx dy drw drh flags))
+           (type (unsigned-byte 32) sfmt sbh sbd sd sl spitch sw sh sx sy srw srh
+                 dfmt dbh dbd dd dl dpitch dw dh dx dy drw drh flags))
   (let* ((mir-x (/= (logand flags +nvn-copy-mirror-x+) 0))
          (mir-y (/= (logand flags +nvn-copy-mirror-y+) 0))
          (du0 (floor (ash (wrap 64 srw) 32) drw))
@@ -162,8 +164,8 @@
     (declare (type (unsigned-byte 64) du0 dv0 du dv)
              (type (unsigned-byte 32) sx0 sy0))
     (nvn-emit-imm cb +nvn-sub-2d+ (mxr :2d set-operation) (mxv :2d set-operation v srccopy))
-    (nvn-copy-emit-2d-surface cb (mxr :2d set-dst-format) dfmt dlin dbh dd dl dpitch dw dh dgva)
-    (nvn-copy-emit-2d-surface cb (mxr :2d set-src-format) sfmt slin sbh sd sl spitch sw sh sgva)
+    (nvn-copy-emit-2d-surface cb (mxr :2d set-dst-format) dfmt dlin dbh dbd dd dl dpitch dw dh dgva)
+    (nvn-copy-emit-2d-surface cb (mxr :2d set-src-format) sfmt slin sbh sbd sd sl spitch sw sh sgva)
     (nvn-emit-imm cb +nvn-sub-2d+ (mxr :2d set-pixels-from-memory-sample-mode)
                   (if (/= (logand flags +nvn-copy-linear-filter+) 0)
                       (mxw :2d set-pixels-from-memory-sample-mode (origin center) (filter bilinear))
@@ -183,11 +185,11 @@
     (nvn-emit-word cb sy0))
   nil)
 
-(defun nvn-copy-emit-dma-slice (cb to-tex-p buf-gva buf-pitch tex-gva tex-pitch bpb linear lbh
+(defun nvn-copy-emit-dma-slice (cb to-tex-p buf-gva buf-pitch tex-gva tex-pitch bpb linear lbh lbd
                                    uw uh td tl ux uy row-bytes rows flip-buf-y-p)
   "emit one DMA copy between linear buffer BUF-GVA and linear or block-linear texture slice TEX-GVA"
   (declare (type (unsigned-byte 64) cb buf-gva tex-gva)
-           (type (unsigned-byte 32) buf-pitch tex-pitch bpb lbh uw uh td tl ux uy row-bytes rows))
+           (type (unsigned-byte 32) buf-pitch tex-pitch bpb lbh lbd uw uh td tl ux uy row-bytes rows))
   (let* ((b-off (if flip-buf-y-p (* (- rows 1) buf-pitch) 0))
          (b-gva (+ buf-gva b-off))
          (b-pitch (if flip-buf-y-p (wrap 32 (- buf-pitch)) buf-pitch))
@@ -217,7 +219,7 @@
         (progn
           (nvn-emit-inc cb +nvn-sub-dma+
                         (if to-tex-p (mxr :dma set-dst-block-size) (mxr :dma set-src-block-size)) 6)
-          (nvn-emit-word cb (ash lbh 4))
+          (nvn-emit-word cb (logior (ash lbh 4) (ash lbd 8)))
           (nvn-emit-word cb (* uw bpb))
           (nvn-emit-word cb uh)
           (nvn-emit-word cb td)
@@ -242,10 +244,10 @@
   (declare (type (unsigned-byte 64) cb tex view region buf) (type (unsigned-byte 32) flags))
   (when (and (/= cb 0) (/= tex 0) (/= region 0) (/= buf 0))
     (multiple-value-bind (base-gva is-3d linear pitch bpb uw uh ld lbh level-off layer-sz base-layer eff-fmt
-                          ux uy rz urw urh rd)
+                          ux uy rz urw urh rd lbd)
         (nvn-copy-tex-plane tex view region)
       (declare (type (unsigned-byte 64) base-gva level-off layer-sz)
-               (type (unsigned-byte 32) pitch bpb uw uh ld lbh base-layer eff-fmt)
+               (type (unsigned-byte 32) pitch bpb uw uh ld lbh lbd base-layer eff-fmt)
                (type (signed-byte 32) ux uy rz urw urh rd)
                (ignore eff-fmt))
       (when (and (/= base-gva 0) (> bpb 0) (> urw 0) (> urh 0) (> rd 0))
@@ -283,16 +285,16 @@
                              (type (unsigned-byte 32) tslice td tl))
                     (if use-2d
                         (if to-tex-p
-                            (nvn-copy-emit-2d cb fmt-2d t 0 1 0 buf-pitch urw urh buf-gva 0 0 urw urh
-                                              fmt-2d linear lbh td tl pitch uw uh tex-base ux uy urw urh flags)
-                            (let ((s-gva (if (and is-3d (not linear) (> tl 0))
-                                             (+ tex-base (* tl (mx-bl-size (* uw bpb) uh 1 lbh 0)))
-                                             tex-base)))
-                              (declare (type (unsigned-byte 64) s-gva))
-                              (nvn-copy-emit-2d cb fmt-2d linear lbh 1 0 pitch uw uh s-gva ux uy urw urh
-                                                fmt-2d t 0 1 0 buf-pitch urw urh buf-gva 0 0 urw urh flags)))
+                            (nvn-copy-emit-2d cb fmt-2d t 0 0 1 0 buf-pitch urw urh buf-gva 0 0 urw urh
+                                              fmt-2d linear lbh lbd td tl pitch uw uh tex-base ux uy urw urh flags)
+                            (let ((s2d-base (if (and is-3d (not linear))
+                                                (+ tex-base (nvn-tex-3d-level-slice-off uw uh bpb lbh lbd tslice))
+                                                tex-base)))
+                              (declare (type (unsigned-byte 64) s2d-base))
+                              (nvn-copy-emit-2d cb fmt-2d linear lbh lbd td 0 pitch uw uh s2d-base ux uy urw urh
+                                                fmt-2d t 0 0 1 0 buf-pitch urw urh buf-gva 0 0 urw urh flags)))
                         (nvn-copy-emit-dma-slice cb to-tex-p buf-gva buf-pitch tex-base
-                                                 (if linear pitch row-bytes) bpb linear lbh
+                                                 (if linear pitch row-bytes) bpb linear lbh lbd
                                                  uw uh td tl ux uy row-bytes urh mir-y)))))))))))
   nil)
 
@@ -312,17 +314,16 @@
            (type (unsigned-byte 32) flags))
   (when (and (/= cb 0) (/= src-tex 0) (/= src-region 0) (/= dst-tex 0) (/= dst-region 0))
     (multiple-value-bind (s-base s-3d s-lin s-pitch s-bpb s-uw s-uh s-ld s-lbh s-lvl-off s-lay-sz s-base-l s-fmt
-                          sx sy sz sw sh sd)
+                          sx sy sz sw sh sd s-lbd)
         (nvn-copy-tex-plane src-tex src-view src-region)
       (declare (type (unsigned-byte 64) s-base s-lvl-off s-lay-sz)
-               (type (unsigned-byte 32) s-pitch s-bpb s-uw s-uh s-ld s-lbh s-base-l s-fmt)
-               (type (signed-byte 32) sx sy sz sw sh sd)
-               (ignore s-ld))
+               (type (unsigned-byte 32) s-pitch s-bpb s-uw s-uh s-ld s-lbh s-lbd s-base-l s-fmt)
+               (type (signed-byte 32) sx sy sz sw sh sd))
       (multiple-value-bind (d-base d-3d d-lin d-pitch d-bpb d-uw d-uh d-ld d-lbh d-lvl-off d-lay-sz d-base-l d-fmt
-                            dx dy dz dw dh dd)
+                            dx dy dz dw dh dd d-lbd)
           (nvn-copy-tex-plane dst-tex dst-view dst-region)
         (declare (type (unsigned-byte 64) d-base d-lvl-off d-lay-sz)
-                 (type (unsigned-byte 32) d-pitch d-bpb d-uw d-uh d-ld d-lbh d-base-l d-fmt)
+                 (type (unsigned-byte 32) d-pitch d-bpb d-uw d-uh d-ld d-lbh d-lbd d-base-l d-fmt)
                  (type (signed-byte 32) dx dy dz dw dh dd))
         (when (and (/= s-base 0) (/= d-base 0) (> sw 0) (> sh 0) (> sd 0) (> dw 0) (> dh 0) (> dd 0))
           (let* ((sc (nvn-fmt-color s-fmt))
@@ -336,21 +337,22 @@
                 (let* ((idx (if (= sd dd) slice (floor (* slice sd) dd)))
                        (ss (+ sz (if mir-z (- sd 1 idx) idx)))
                        (ds (+ dz slice))
-                       (sgva (if s-3d
-                                 (if s-lin
-                                     (nvn-copy-bl-addr s-base s-lvl-off ss s-lay-sz)
-                                     (+ s-base s-lvl-off (* ss (mx-bl-size (* s-uw s-bpb) s-uh 1 s-lbh 0))))
-                                 (nvn-copy-bl-addr s-base s-lvl-off (+ s-base-l ss) s-lay-sz)))
+                       (sgva (if (and s-3d (not s-lin))
+                                 (+ s-base s-lvl-off
+                                    (nvn-tex-3d-level-slice-off s-uw s-uh s-bpb s-lbh s-lbd ss))
+                                 (nvn-copy-bl-addr s-base s-lvl-off (if s-3d ss (+ s-base-l ss)) s-lay-sz)))
+                       (sl-depth (if (and s-3d (not s-lin)) s-ld 1))
+                       (sl-layer 0)
                        (dgva (if (and d-3d (not d-lin))
                                  (+ d-base d-lvl-off)
                                  (nvn-copy-bl-addr d-base d-lvl-off
                                                    (if d-3d ds (+ d-base-l ds)) d-lay-sz)))
                        (dl-depth (if (and d-3d (not d-lin)) d-ld 1))
                        (dl-layer (if (and d-3d (not d-lin)) ds 0)))
-                  (declare (type (unsigned-byte 32) idx ss ds dl-depth dl-layer)
+                  (declare (type (unsigned-byte 32) idx ss ds sl-depth sl-layer dl-depth dl-layer)
                            (type (unsigned-byte 64) sgva dgva))
-                  (nvn-copy-emit-2d cb sfmt s-lin s-lbh 1 0 s-pitch s-uw s-uh sgva sx sy sw sh
-                                    dfmt d-lin d-lbh dl-depth dl-layer d-pitch d-uw d-uh dgva dx dy dw dh
+                  (nvn-copy-emit-2d cb sfmt s-lin s-lbh s-lbd sl-depth sl-layer s-pitch s-uw s-uh sgva sx sy sw sh
+                                    dfmt d-lin d-lbh d-lbd dl-depth dl-layer d-pitch d-uw d-uh dgva dx dy dw dh
                                     flags)))))))))
   nil)
 

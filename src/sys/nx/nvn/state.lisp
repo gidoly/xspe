@@ -835,10 +835,14 @@
                             (if (> min-layer 0) (* min-layer (nvn-tex-layer-size raw-fmt flags stride bits mw mh)) 0)))))))
          (mem (if linear-p
                   (ash 1 12)
-                  (multiple-value-bind (sx sy)
-                      (nvn-tex-sample-xy target (max 1 (nr32 (+ tex +tex-samples+))))
-                    (declare (type (unsigned-byte 32) sx sy) (ignore sx))
-                    (ash (nvn-tex-level-bh bits (* bh-h sy) (* lh sy)) 4))))
+                  (if is-3d
+                      (let ((td (nvn-tex-level-bd flags d (max 1 (ash d (- level))))))
+                        (declare (type (unsigned-byte 32) td))
+                        (logior (ash td 8) (ash 1 16)))
+                      (multiple-value-bind (sx sy)
+                          (nvn-tex-sample-xy target (max 1 (nr32 (+ tex +tex-samples+))))
+                        (declare (type (unsigned-byte 32) sx sy) (ignore sx))
+                        (ash (nvn-tex-level-bh bits (* bh-h sy) (* lh sy)) 4)))))
          (width-reg (if linear-p (if (> stride 0) stride (* lw (nvn-fmt-bpp eff-fmt))) lw)))
     (declare (type (unsigned-byte 8) vs)
              (type (unsigned-byte 32) w h d target raw-fmt flags stride bits level eff-fmt fmt raw-bwh rbw rbh bw bh lw lh bh-h
