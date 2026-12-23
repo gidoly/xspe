@@ -152,9 +152,10 @@
 (defconstant +ty-fn-qop-i32+            87) ; quadOp.i32 : i32 (i32, i32, i8)
 (defconstant +ty-local-arr+             88) ; [4096 x i32]
 (defconstant +ty-local-ptr+             89) ; [4096 x i32]*
-(defconstant +ty-rwtex2d-struct+        90) ; %class.RWTexture2D<vector<float, 4> >
-(defconstant +ty-rwtex2d-ptr+           91)
-(defconstant +ty-gfx-ext-count+         92)
+(defconstant +ty-v4f32+                 90) ; <4 x float>
+(defconstant +ty-rwtex2d-struct+        91) ; %class.RWTexture2D<vector<float, 4> >
+(defconstant +ty-rwtex2d-ptr+           92)
+(defconstant +ty-gfx-ext-count+         93)
 
 ;; Intrinsic slot IDs (in dxm-fn-used bitmask, indices 0..36)
 (defconstant +dfn-createhandle+    0)
@@ -1464,9 +1465,10 @@
       ;; 88: [4096 x i32]; 89: its pointer
       (dxil-rec2 m +type-array+ 4096 +ty-i32+)
       (dxil-rec2 m +type-pointer+ +ty-local-arr+ 0)
-      ;; 90: RWTexture2D<float4>; 91: its pointer
+      ;; 90: <4 x float>; 91: RWTexture2D<float4>, one vector, from which the validator knows a load of several components; 92: its pointer
+      (dxil-rec2 m +type-vector+ 4 +ty-f32+)
       (dxil-rec-str m +type-struct-name+ "class.RWTexture2D<vector<float, 4> >")
-      (dxil-rec5 m +type-struct-named+ 0 +ty-i32+ +ty-i32+ +ty-i32+ +ty-i32+)
+      (dxil-rec2 m +type-struct-named+ 0 +ty-v4f32+)
       (dxil-rec2 m +type-pointer+ +ty-rwtex2d-struct+ 0)))
     (dxil-exit-block m)))
 
@@ -2031,7 +2033,7 @@
                    (dxil-const-undef m (dxil-tex-ptr-ty sh extra)))
                   ((= k +dxil-res-smp+) (dxil-const-undef m +ty-smp-ptr+)))))))
   (let* ((has-raw-uav nil)
-         (has-any-uav nil)
+         (has-tex-uav nil)
          (c-1    (dxil-const-i32 m 1))
          (c-0    (dxil-const-i32 m 0))
          (c-8    (if (= (dxm-stage m) +dxil-stage-cs+) (dxil-const-i32 m 8) (dxil-const-i32 m 7)))
@@ -2042,11 +2044,10 @@
          (c-shf  (progn
                    (dotimes (r (dxm-res-n m))
                      (when (= (aref (dxm-res-kind m) r) +dxil-res-uav+)
-                       (setq has-any-uav t)
-                       (when (/= (aref (dxm-res-shape m) r) +dxil-shape-tex2d+)
-                         (setq has-raw-uav t))))
+                       (if (= (aref (dxm-res-shape m) r) +dxil-shape-tex2d+) (setq has-tex-uav t) (setq has-raw-uav t))))
                    (let ((shf (logior (if (or (> (dxm-uav-count m) 0) has-raw-uav) 16 0)
-                                      (if (and (or (> (dxm-uav-count m) 0) has-any-uav)
+                                      (if has-tex-uav #x2000 0) ; typed UAV load, additional formats
+                                      (if (and (or (> (dxm-uav-count m) 0) has-raw-uav has-tex-uav)
                                                (= (dxm-stage m) +dxil-stage-vs+))
                                           #x10000 0)
                                       (if (= (dxm-uses-i64 m) 1) #x100000 0)
@@ -2663,12 +2664,14 @@
     ;; SFI0
     (dxil-out-fourcc m 83 70 73 48)
     (dxil-out-u32 m 8)
-    (let ((has-uav (> (dxm-uav-count m) 0)))
+    (let ((has-uav (> (dxm-uav-count m) 0)) (has-tex-uav nil))
       (dotimes (r n-res)
         (when (= (aref (dxm-res-kind m) r) +dxil-res-uav+)
-          (setq has-uav t)))
+          (setq has-uav t)
+          (when (= (aref (dxm-res-shape m) r) +dxil-shape-tex2d+) (setq has-tex-uav t))))
       (dxil-out-u32 m (logior (if (= (dxm-uses-i64 m) 1) #x8000 0)
                               (if (= (dxm-uses-wave m) 1) #x4000 0)
+                              (if has-tex-uav #x0800 0)
                               (if (and has-uav (= (dxm-stage m) +dxil-stage-vs+)) #x0004 0))))
     (dxil-out-u32 m 0)
     ;; ISG1 & OSG1

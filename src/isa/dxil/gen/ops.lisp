@@ -47,6 +47,7 @@
   (defconstant +type-pointer+         8)
   (defconstant +type-half+            10)
   (defconstant +type-array+           11)
+  (defconstant +type-vector+          12)
   (defconstant +type-metadata+        16)
   (defconstant +type-struct-anon+     18)
   (defconstant +type-struct-name+     19)

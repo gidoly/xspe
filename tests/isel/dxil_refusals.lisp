@@ -9,6 +9,11 @@
 (defun dxr-dxbc-p (buf len)
   (and (>= len 32) (= (aref buf 0) 68) (= (aref buf 1) 88) (= (aref buf 2) 66) (= (aref buf 3) 67)))
 
+(defun dxr-features (buf)
+  "the container's feature word (part SFI0): #x0800 a typed UAV load of additional formats, #x0004 a UAV before the pixel stage"
+  (let ((at (+ 8 (loop for k below 4 sum (ash (aref buf (+ 32 k)) (* 8 k))))))
+    (loop for k below 4 sum (ash (aref buf (+ at k)) (* 8 k)))))
+
 ;; 1. core:grv grvxl-tex-invalid-p allows gradient sampling (what=4) for DXIL (full-p=0)
 (dxr-check "txd-2d-dxil" (= (grvxl-tex-invalid-p 4 (gfx-code shade-dim dim-2d) 0 0 1 0 0) 0))
 (dxr-check "txd-3d-dxil" (= (grvxl-tex-invalid-p 4 (gfx-code shade-dim dim-3d) 0 0 1 0 0) 0))
@@ -87,6 +92,21 @@
         (let ((n (grvdxil-compile-ps)))
           (dxr-check "grvdxil-theta-dead-arg-live-out"
                      (and (> n 0) (= *grvdxil-why* 0) (dxr-dxbc-p (isa.dxil:dxm-out *gd-m*) n))))))))
+
+;; 4c. one UAV register is a buffer or an image: a program with both on it is refused, whichever comes first
+(flet ((compiles (label image-first slot ok)
+         (grv-reset)
+         (let* ((s (grv "state0" :imm 0)) (z (grv "const" :imm 0)) (a 0) (b 0))
+           (flet ((image () (setq a (grv-out (grv-node (grv-kind "image-load4") +grv-tuple+ (logior slot (ash 4 8)) s z z 3)
+                                             3 +grv-u32+)))
+                  (buffer () (setq b (grv "load" s z :imm 1))))
+             (if image-first (progn (image) (buffer)) (progn (buffer) (image)))
+             (grv-root (grv "store" s z (grv "add" a b) :imm 2))
+             (let ((n (grvdxil-compile-ps)))
+               (dxr-check label (if ok (and (> n 0) (= *grvdxil-why* 0)) (and (= n 0) (= *grvdxil-why* 3)))))))))
+  (compiles "grvdxil-image-beside-buffer" t 0 t)
+  (compiles "grvdxil-image-then-buffer" t 1 nil)
+  (compiles "grvdxil-buffer-then-image" nil 1 nil))
 
 ;; 5. SM53 -> DXIL translator: LDG.E (why=5), STG.E (why=5), and TXD (why=11)
 (define-handle-tracker sm53-dxr-htrack :isa isa.nvsass::sm53
@@ -187,13 +207,21 @@
       (let ((fmt '((suld :rd 16 :ra 18 :mask 15 :dim 3 :bound 1 :raw 0 :offset 8) (mov32i :rd 0 :imm 0) (exit)))
             (raw '((suld :rd 16 :ra 18 :mask 4 :dim 3 :bound 1 :raw 1 :offset 8) (exit)))
             (both '((ldg :rd 4 :ra 12 :offset 16 :size 4 :e 1) (suld :rd 16 :ra 18 :mask 15 :dim 3 :bound 1 :raw 0 :offset 8)
-                    (stg :rd 16 :ra 12 :offset 0 :size 4 :e 1) (exit))))
+                    (stg :rd 16 :ra 12 :offset 0 :size 6 :e 1) (exit)))) ; all four components are read
         (refused "sm53-dxil-ps-suld-2d-no-image" fmt +gpuxl-why-texture+)
         (setf (sm53dxr-surf-formats x) 4)
         (run-sm53 "sm53-dxil-ps-suld-2d-fmt" (gfx-code shade-stage fragment) fmt nil)
         (run-sm53 "sm53-dxil-ps-suld-2d-stg" (gfx-code shade-stage fragment) both t)
         (dxr-check "sm53-dxil-ps-suld-2d-one-read" (= (reads) 1))
+        (dxr-check "sm53-dxil-ps-suld-2d-feature" (= (dxr-features (sm53dxr-words x)) #x0800))
+        (run-sm53 "sm53-dxil-vs-suld-2d-stg" (gfx-code shade-stage vertex) both t)
+        (dxr-check "sm53-dxil-vs-suld-2d-feature" (= (dxr-features (sm53dxr-words x)) #x0804))
+        (setf (sm53dxr-stage x) (gfx-code shade-stage fragment))
         (refused "sm53-dxil-ps-suld-2d-raw" raw +gpuxl-why-plan+)
+        ;; the image on the register of the guest memory's buffer
+        (setf (sm53dxr-unit-base x) 1 (sm53dxr-surf-formats x) #x40)
+        (refused "sm53-dxil-ps-suld-2d-on-buffer" both +gpuxl-why-range+)
+        (setf (sm53dxr-unit-base x) 0)
         (setf (sm53dxr-surf-formats x) 0)))
     (run-sm53 "sm53-dxil-ps-txd-2d" (gfx-code shade-stage fragment)
               '((txd :rd 4 :ra 0 :rb 2 :offset 1 :mask 15 :ttype 1 :array 0) (exit)) nil)
