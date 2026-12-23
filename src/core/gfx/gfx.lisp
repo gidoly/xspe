@@ -1299,6 +1299,7 @@
     (setq h (gfx-mix h (gfx-raster-cull-mode g)))
     (setq h (gfx-mix h (gfx-raster-front-face g)))
     (setq h (gfx-mix h (if (zerop (gfx-raster-depth-clip g)) 1 0)))
+    (setq h (gfx-mix h (if (zerop (gfx-ref g raster depth-negative-one)) 0 1)))
     (setq h (gfx-mix h db-en))
     (when (/= db-en 0)
       (setq h (gfx-mix h (f32-bits (gfx-depth-bias-constant g))))

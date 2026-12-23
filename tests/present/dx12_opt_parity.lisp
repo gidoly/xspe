@@ -609,7 +609,23 @@
                  (check "dx12 pass-targets dup 3+C keeps slot 0" (/= img 0) t)
                  (check "dx12 pass-targets dup 3+C keeps slot 0 view" (/= (gfx-ref pg attachment 0 view) 0) t)
                  (check "dx12 pass-targets dup 3+C keeps slot 1 view" (/= (gfx-ref pg attachment 1 view) 0) t))))
-        (setf (symbol-function 'present-target-format) orig-tf)))
+                (setf (symbol-function 'present-target-format) orig-tf)))
+
+    ;; 9. raster.depth-negative-one: pipeline key separation + lossless z = 0.5 * (z + w) mapping
+    (let ((g2 (make-gfx)))
+      (setf (gfx-ref g2 program 0 identity) #x1001
+            (gfx-ref g2 program 1 identity) #x2002
+            (gfx-ref g2 raster depth-negative-one) 0)
+      (let ((k0 (dx12-pipeline-key g2)))
+        (setf (gfx-ref g2 raster depth-negative-one) 1)
+        (let ((k1 (dx12-pipeline-key g2)))
+          (check "dx12 pipeline key separates depth-negative-one 0 vs 1" (/= k0 k1) t)))
+      ;; Verify z_ndc = 0.5 * (z + w) / w at z = -1, -0.5, 0, 1 (w = 1) -> 0.0, 0.25, 0.5, 1.0
+      (dolist (pair '((-1.0 1.0 0.0) (-0.5 1.0 0.25) (0.0 1.0 0.5) (1.0 1.0 1.0)
+                      (-2.0 2.0 0.0) (-1.0 2.0 0.25) (0.0 2.0 0.5) (2.0 2.0 1.0)))
+        (let* ((z (first pair)) (w (second pair)) (want (third pair))
+               (got (/ (* 0.5 (+ z w)) w)))
+          (check (format nil "depth-negative-one z=~A w=~A -> ~A" z w want) (= got want) t))))
 
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))

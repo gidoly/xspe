@@ -131,5 +131,14 @@ ok dx12 pass-targets dup 3+C succeeds
 ok dx12 pass-targets dup 3+C keeps slot 0
 ok dx12 pass-targets dup 3+C keeps slot 0 view
 ok dx12 pass-targets dup 3+C keeps slot 1 view
+ok dx12 pipeline key separates depth-negative-one 0 vs 1
+ok depth-negative-one z=-1.0 w=1.0 -> 0.0
+ok depth-negative-one z=-0.5 w=1.0 -> 0.25
+ok depth-negative-one z=0.0 w=1.0 -> 0.5
+ok depth-negative-one z=1.0 w=1.0 -> 1.0
+ok depth-negative-one z=-2.0 w=2.0 -> 0.0
+ok depth-negative-one z=-1.0 w=2.0 -> 0.25
+ok depth-negative-one z=0.0 w=2.0 -> 0.5
+ok depth-negative-one z=2.0 w=2.0 -> 1.0
 PASS: dx12_opt_parity
 [exit 0]
