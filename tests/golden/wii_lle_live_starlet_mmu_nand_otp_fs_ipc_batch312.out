@@ -1,0 +1,8 @@
+ios-boot: marker B0070312 rst FFFFFFFF ahb 00000000->FFFFFFFF
+mmu-cfg: ttbr0 13F00000 dacr 00000001 sctlr 00002079 sctlr-m 1 sctlr-v 1 l1-200 13E00C02 mmu-faults 0
+otp: w0 57494900 w9 04030201
+nand-wr: w0 C0DE0312 w1 04030201 prog-irq 00000002
+nand-rd: w0 C0DE0312 w1 04030201 last 312001FF read-irq 00000002 bad 0 ok 1
+ipc-summary: rounds 4 open 1 ioctl 2 close 1 last 2 reply 000060C0 fd-open 0 verify 600D0312 armirq 00000000 ppcirq 00000002
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
