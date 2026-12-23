@@ -750,7 +750,7 @@ static int g_dx12_state_closed;
 static uint64_t g_dx12_guard_drops;
 static INIT_ONCE g_dx12_cmd_lock_once = INIT_ONCE_STATIC_INIT;
 static CRITICAL_SECTION g_dx12_cmd_lock;
-static _Thread_local uint32_t g_dx12_cmd_lock_depth = 0;
+static CTIL_TLS uint32_t g_dx12_cmd_lock_depth = 0;
 
 static BOOL CALLBACK dx12_cmd_lock_init(PINIT_ONCE once, PVOID param, PVOID *ctx)
 {
@@ -771,6 +771,8 @@ void CTIL_N(dx12_cmd_lock)(void)
 
 void CTIL_N(dx12_cmd_unlock)(void)
 {
+	if (g_dx12_cmd_lock_depth == 0)
+		return;
 	if (--g_dx12_cmd_lock_depth > 0)
 		return;
 	LeaveCriticalSection(&g_dx12_cmd_lock);

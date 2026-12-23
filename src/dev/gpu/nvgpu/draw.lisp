@@ -812,15 +812,19 @@
   (if (not (mx-render-on-p ch))
       (setq *mx-render-off* (+ *mx-render-off* 1))
       (progn
-        (setq *mx-draws* (+ *mx-draws* 1))
+        (setq *mx-3d-last-ch* #xFFFFFFFF
+              *mx-draws* (+ *mx-draws* 1))
         (mx-stream-note-draw 4 0 (mx-gfx-rt-write-mask *mx-gfx*))
         (mx-i2m-flush-all)
         (mx-event ch +mx-event-draw-texture+))))
 
 (defun mx-draw-reset ()
   "the draws' state as at power on (maxwell-reset)"
-  (dotimes (c 128) (setf (aref *mx-instance* c) 0))
-  (setq *mx-draws* 0 *mx-clears* 0 *mx-render-off* 0 *mx-odd-values* 0 *mx-undrawn* 0)
+  (dotimes (c 128)
+    (setf (aref *mx-instance* c) 0
+          (aref *mx-3d-dirty* c) #xFF))
+  (setq *mx-3d-last-ch* #xFFFFFFFF
+        *mx-draws* 0 *mx-clears* 0 *mx-render-off* 0 *mx-odd-values* 0 *mx-undrawn* 0)
   nil)
 
 (defun mx-fixed-point-size-p (ch gfx)

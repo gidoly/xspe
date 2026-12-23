@@ -143,22 +143,22 @@ static int input_open(void)
 	return input_ready > 0;
 }
 
+static int any_pad_connected(void)
+{
+	int i;
+	for (i = 0; i < CTIL_HID_SLOTS; i++)
+		if (pads[i])
+			return 1;
+	return 0;
+}
+
 static uint64_t last_pump_ns;
 
-void CTIL_N(hidb_pump)(void)
+static void hidb_pump_now(void)
 {
-	uint64_t now, interval;
 	if (!input_open())
 		return;
-	now = SDL_GetTicksNS();
-#ifdef CTIL_WINRAW_KB
-	interval = 16000000ULL;
-#else
-	interval = CTIL_N(sdl3_window)() ? 4000000ULL : 16000000ULL;
-#endif
-	if (last_pump_ns != 0 && (now - last_pump_ns) < interval)
-		return;
-	last_pump_ns = now;
+	last_pump_ns = SDL_GetTicksNS();
 #ifdef CTIL_WINRAW_KB
 	{
 		SDL_Event ev;
@@ -169,6 +169,25 @@ void CTIL_N(hidb_pump)(void)
 	SDL_PumpEvents();
 	CTIL_N(sdl3_poll)();
 #endif
+}
+
+void CTIL_N(hidb_pump)(void)
+{
+	uint64_t now, interval;
+	if (!input_open())
+		return;
+	now = SDL_GetTicksNS();
+	if (any_pad_connected())
+		interval = 4000000ULL;
+	else
+#ifdef CTIL_WINRAW_KB
+		interval = 16000000ULL;
+#else
+		interval = CTIL_N(sdl3_window)() ? 4000000ULL : 16000000ULL;
+#endif
+	if (last_pump_ns != 0 && (now - last_pump_ns) < interval)
+		return;
+	hidb_pump_now();
 }
 
 enum { SELECT = CTIL_HID_SELECT, L3 = CTIL_HID_L3, R3 = CTIL_HID_R3, START = CTIL_HID_START, UP = CTIL_HID_UP,
@@ -236,7 +255,7 @@ int CTIL_N(hidb_key_event)(uint32_t *event)
 	if (!CTIL_N(sdl3_window)())
 		return -1;
 	if (!keys_n)
-		CTIL_N(hidb_pump)();
+		hidb_pump_now();
 	if (!keys_n)
 		return -1;
 	*event = keys_queued[keys_at];

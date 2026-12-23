@@ -314,7 +314,9 @@
          (= m (mxr :3d set-vertex-array-start))
          (= m (mxr :3d draw-vertex-array))
          (= m (mxr :3d set-index-buffer-a)) (= m (mxr :3d set-index-buffer-b))
-         (= m (mxr :3d set-index-buffer-c)) (= m (mxr :3d set-index-buffer-d))
+         (mx-model-case
+          (:ga10f (or (= m (mxr :3d set-index-buffer-size-a)) (= m (mxr :3d set-index-buffer-size-b))))
+          (t (or (= m (mxr :3d set-index-buffer-c)) (= m (mxr :3d set-index-buffer-d)))))
          (= m (mxr :3d set-index-buffer-e))
          (and (>= m (mxr :3d set-vertex-attribute-a 0)) (<= m (mxr :3d set-vertex-attribute-a 31)))
          (and (>= m (mxr :3d set-vertex-stream-a-format 0)) (<= m (mxr :3d set-vertex-stream-a-frequency 15)))
@@ -327,8 +329,7 @@
          (= m (mxr :3d bind-group-constant-buffer 1))
          (= m (mxr :3d bind-group-constant-buffer 2))
          (= m (mxr :3d bind-group-constant-buffer 3))
-         (= m (mxr :3d bind-group-constant-buffer 4))
-         (= m (mxr :3d bind-group-constant-buffer 5)))
+         (= m (mxr :3d bind-group-constant-buffer 4)))
      #x40)
     (t #xFF)))
 
