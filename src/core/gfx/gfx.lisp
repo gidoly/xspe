@@ -1131,6 +1131,7 @@
 (defconstant +gfx-fnv-offset+ #xCBF29CE484222325 "64-bit FNV-1a offset basis.")
 (defconstant +gfx-fnv-prime+ #x100000001B3 "64-bit FNV-1a prime.")
 
+(declaim (inline gfx-mix))
 (defun gfx-mix (h v)
   "64-bit FNV-1a step mixing V into accumulator H."
   (declare (type u64 h v))

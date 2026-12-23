@@ -56,7 +56,7 @@
 (defmacro +texcache-entries+ () 2048)
 (defmacro +texcache-ht-cap+ () 4096)
 (defmacro +texcache-ht-mask+ () 4095)
-(defmacro +texcache-buckets+ () 16384)
+(defmacro +texcache-buckets+ () 65536)
 
 (defmacro define-texcache-struct ()
   "Define texcache SoA struct with DRAM channel-decorrelating array padding (core:dram-decorrelated-length)."
@@ -64,8 +64,8 @@
          (e64 (if pad-fn (funcall pad-fn 2048 8) 2048))
          (e32 (if pad-fn (funcall pad-fn 2048 4) 2048))
          (e8  (if pad-fn (funcall pad-fn 2048 1) 2048))
-         (b64 (if pad-fn (funcall pad-fn 16384 8) 16384))
-         (b8  (if pad-fn (funcall pad-fn 16384 1) 16384)))
+         (b64 (if pad-fn (funcall pad-fn 65536 8) 65536))
+         (b8  (if pad-fn (funcall pad-fn 65536 1) 65536)))
     `(defstruct (texcache (:conc-name tcx-))
        (address (make-array ,e64 :element-type '(unsigned-byte 64) :initial-element 0)
         :type (simple-array (unsigned-byte 64) (,e64)))

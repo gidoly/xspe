@@ -744,7 +744,10 @@
 
 (defun present::present-guest-put (at address bytes)
   (declare (type (unsigned-byte 32) at bytes) (type (unsigned-byte 64) address))
-  (if (mx-dx12-valid-va-p address) (progn (mxgfx-guest-put present:present-put32 present:present-put8 at address bytes) 1) 0))
+  (if (mx-dx12-valid-va-p address)
+      (flet ((no-unmap (va) (declare (type (unsigned-byte 64) va) (ignore va)) nil))
+        (present:present-paged-put-wmem at address bytes dev.gpu.nvgpu:gmmu-translate no-unmap 39))
+      0))
 (defun present::present-guest-get (address bytes)
   (declare (type (unsigned-byte 64) address) (type (unsigned-byte 32) bytes))
   (if (mx-dx12-valid-va-p address)

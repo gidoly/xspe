@@ -670,6 +670,7 @@
        (uploads 0 :type u32)
        (last-upload 0 :type u32)
        (active 0 :type u32)
+       (bloom 0 :type u64)
        (valid (make-array ,n :element-type '(unsigned-byte 8) :initial-element 0)
         :type (simple-array (unsigned-byte 8) (,n)))
        (address (make-array ,n :element-type '(unsigned-byte 64) :initial-element 0)
@@ -687,13 +688,29 @@
 (declaim (type present-bufcache *present-bufcache*))
 (defparameter *present-bufcache* (make-present-bufcache))
 
+(defun present-range-bloom-mask (address bytes)
+  "64-bit page-index bloom mask for guest range [ADDRESS, ADDRESS + BYTES) (4 KiB pages, #xFFFFFFFFFFFFFFFF if >16 pages)."
+  (declare (type u64 address bytes))
+  (when (= bytes 0) (return-from present-range-bloom-mask 0))
+  (let* ((p0 (ash address -12))
+         (end (if (> bytes (- #xFFFFFFFFFFFFFFFF address)) #xFFFFFFFFFFFFFFFF (+ address bytes -1)))
+         (p1 (ash end -12))
+         (np (+ (- p1 p0) 1)))
+    (declare (type u64 p0 end p1 np))
+    (when (> np 16) (return-from present-range-bloom-mask #xFFFFFFFFFFFFFFFF))
+    (let ((m 0))
+      (declare (type u64 m))
+      (dotimes (k (wrap 32 np) m)
+        (setq m (logior m (ash 1 (logand (+ p0 k) 63))))))))
+
 (defun present-bufcache-reset-ring ()
   "Clear host-upload-ring entries in *PRESENT-BUFCACHE* and *PRESENT-VREPACK* without wiping guest-memory IB max-vertex cache."
   (let ((bc *present-bufcache*))
     (when (> (pbc-active bc) 0)
       (dotimes (i (+present-bufcache-cap+))
         (setf (aref (pbc-valid bc) i) 0))
-      (setf (pbc-active bc) 0)))
+      (setf (pbc-active bc) 0))
+    (setf (pbc-bloom bc) 0))
   (present-vrepack-reset-ring)
   nil)
 
@@ -706,8 +723,11 @@
 (defun present-stage-invalidate-range (address bytes)
   "invalidate cached staged-buffer entries overlapping [ADDRESS, ADDRESS + BYTES)"
   (declare (type u64 address bytes))
-  (let ((bc *present-bufcache*))
-    (when (and (> (pbc-active bc) 0) (> bytes 0))
+  (when (= bytes 0) (return-from present-stage-invalidate-range nil))
+  (let ((bc *present-bufcache*)
+        (bmask (present-range-bloom-mask address bytes)))
+    (declare (type u64 bmask))
+    (when (and (> (pbc-active bc) 0) (/= (logand (pbc-bloom bc) bmask) 0))
       (let ((end (if (> bytes (- #xFFFFFFFFFFFFFFFF address))
                      #xFFFFFFFFFFFFFFFF
                      (+ address bytes))))
@@ -723,10 +743,11 @@
               (when (and (< ea end) (< address ee))
                 (setf (aref (pbc-valid bc) i) 0
                       (pbc-active bc) (- (pbc-active bc) 1)
-                      (pbc-invalidated bc) (+ (pbc-invalidated bc) 1)))))))))
-  (when (> bytes 0)
-    (present-vrepack-invalidate-range address bytes)
-    (present-ibmax-invalidate-range address bytes))
+                      (pbc-invalidated bc) (+ (pbc-invalidated bc) 1))))))
+        (when (= (pbc-active bc) 0)
+          (setf (pbc-bloom bc) 0))))
+    (present-vrepack-invalidate-range address bytes bmask)
+    (present-ibmax-invalidate-range address bytes bmask))
   nil)
 
 (defun present-stage-slot (address bytes)
@@ -799,7 +820,8 @@
           (aref (pbc-address bc) slot) address
           (aref (pbc-bytes bc) slot) bytes
           (aref (pbc-offset bc) slot) at
-          (pbc-last-upload bc) cur-up)
+          (pbc-last-upload bc) cur-up
+          (pbc-bloom bc) (logior (pbc-bloom bc) (present-range-bloom-mask address bytes)))
     at))
 
 ;;; ---- shared repacked vertex buffer cache (all backends, prefix-matched by element count) ------------------
@@ -823,7 +845,8 @@
    :type (simple-array (unsigned-byte 32) (256)))
   (uploads 0 :type (unsigned-byte 32))
   (last-upload 0 :type (unsigned-byte 32))
-  (active 0 :type (unsigned-byte 32)))
+  (active 0 :type (unsigned-byte 32))
+  (bloom 0 :type (unsigned-byte 64)))
 
 (declaim (type present-vrepack *present-vrepack*))
 (defparameter *present-vrepack* (make-present-vrepack))
@@ -834,14 +857,15 @@
     (when (> (pvr-active vr) 0)
       (dotimes (i (+present-vrepack-cap+))
         (setf (aref (pvr-valid vr) i) 0))
-      (setf (pvr-active vr) 0)))
+      (setf (pvr-active vr) 0))
+    (setf (pvr-bloom vr) 0))
   nil)
 
-(defun present-vrepack-invalidate-range (address bytes)
+(defun present-vrepack-invalidate-range (address bytes bmask)
   "Invalidate cached repacked vertex buffers whose guest span overlaps [ADDRESS, ADDRESS + BYTES)."
-  (declare (type u64 address bytes))
+  (declare (type u64 address bytes bmask))
   (let ((vr *present-vrepack*))
-    (when (and (> (pvr-active vr) 0) (> bytes 0))
+    (when (and (> (pvr-active vr) 0) (/= (logand (pvr-bloom vr) bmask) 0))
       (let ((end (if (> bytes (- #xFFFFFFFFFFFFFFFF address))
                      #xFFFFFFFFFFFFFFFF
                      (+ address bytes))))
@@ -856,7 +880,9 @@
               (declare (type u64 ea ee) (type u32 eb))
               (when (and (< ea end) (< address ee))
                 (setf (aref (pvr-valid vr) i) 0
-                      (pvr-active vr) (- (pvr-active vr) 1)))))))))
+                      (pvr-active vr) (- (pvr-active vr) 1))))))
+        (when (= (pvr-active vr) 0)
+          (setf (pvr-bloom vr) 0)))))
   nil)
 
 (defun present-vrepack-slot (gbase stride code)
@@ -920,7 +946,8 @@
           (aref (pvr-code vr) slot) code
           (aref (pvr-elems vr) slot) elems
           (aref (pvr-offset vr) slot) at
-          (pvr-last-upload vr) cur-up)
+          (pvr-last-upload vr) cur-up
+          (pvr-bloom vr) (logior (pvr-bloom vr) (present-range-bloom-mask gbase gbytes)))
     at))
 
 ;;; ---- indexed-draw max-vertex cache (shared across all backends) -------------------------------------------
@@ -938,7 +965,8 @@
    :type (simple-array (unsigned-byte 32) (256)))
   (gen (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (256)))
-  (epoch 1 :type (unsigned-byte 32)))
+  (epoch 1 :type (unsigned-byte 32))
+  (bloom 0 :type (unsigned-byte 64)))
 
 (declaim (type present-ibmax *present-ibmax*))
 (defparameter *present-ibmax* (make-present-ibmax))
@@ -951,24 +979,26 @@
     (when (= e 0)
       (dotimes (i (+present-ibmax-cap+)) (setf (aref (ibmx-gen c) i) 0))
       (setq e 1))
-    (setf (ibmx-epoch c) e))
+    (setf (ibmx-epoch c) e
+          (ibmx-bloom c) 0))
   nil)
 
-(defun present-ibmax-invalidate-range (address bytes)
+(defun present-ibmax-invalidate-range (address bytes bmask)
   "Invalidate cached index-buffer max-vertex entries overlapping [ADDRESS, ADDRESS + BYTES)."
-  (declare (type u64 address bytes))
-  (let* ((c *present-ibmax*)
-         (ep (ibmx-epoch c))
-         (end (if (> bytes (- #xFFFFFFFFFFFFFFFF address)) #xFFFFFFFFFFFFFFFF (+ address bytes))))
-    (declare (type u32 ep) (type u64 end))
-    (dotimes (i (+present-ibmax-cap+))
-      (when (= (aref (ibmx-gen c) i) ep)
-        (let* ((ea (aref (ibmx-addr c) i))
-               (eb (* (the u64 (aref (ibmx-icnt c) i)) (aref (ibmx-elem c) i)))
-               (ee (if (> eb (- #xFFFFFFFFFFFFFFFF ea)) #xFFFFFFFFFFFFFFFF (+ ea eb))))
-          (declare (type u64 ea eb ee))
-          (when (and (< ea end) (< address ee))
-            (setf (aref (ibmx-gen c) i) 0))))))
+  (declare (type u64 address bytes bmask))
+  (let ((c *present-ibmax*))
+    (when (/= (logand (ibmx-bloom c) bmask) 0)
+      (let ((ep (ibmx-epoch c))
+            (end (if (> bytes (- #xFFFFFFFFFFFFFFFF address)) #xFFFFFFFFFFFFFFFF (+ address bytes))))
+        (declare (type u32 ep) (type u64 end))
+        (dotimes (i (+present-ibmax-cap+))
+          (when (= (aref (ibmx-gen c) i) ep)
+            (let* ((ea (aref (ibmx-addr c) i))
+                   (eb (* (the u64 (aref (ibmx-icnt c) i)) (aref (ibmx-elem c) i)))
+                   (ee (if (> eb (- #xFFFFFFFFFFFFFFFF ea)) #xFFFFFFFFFFFFFFFF (+ ea eb))))
+              (declare (type u64 ea eb ee))
+              (when (and (< ea end) (< address ee))
+                (setf (aref (ibmx-gen c) i) 0))))))))
   nil)
 
 (defun present-ibmax-slot (addr icnt elem)
@@ -1000,7 +1030,8 @@
           (aref (ibmx-icnt c) s) icnt
           (aref (ibmx-elem c) s) elem
           (aref (ibmx-maxv c) s) maxv
-          (aref (ibmx-gen c) s) (ibmx-epoch c))
+          (aref (ibmx-gen c) s) (ibmx-epoch c)
+          (ibmx-bloom c) (logior (ibmx-bloom c) (present-range-bloom-mask addr (* (the u64 icnt) elem))))
     maxv))
 
 ;;; ---- shared per-unit texture-handle memoization cache (non-RT sampled textures) ----------------------------

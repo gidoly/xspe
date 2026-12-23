@@ -411,11 +411,11 @@
        (unless (= present:*texcache-evicted* 0)
          (present:present-srvs-drop present:*texcache-evicted*)
          (present:host-dx12p-image-free present:*texcache-evicted*))
-       (present:texcache-recheck-hash ,iv ,sz ,sg ,hash-form (* 16 1024 1024))
+       (present:texcache-recheck-hash ,iv ,sz ,sg ,hash-form (* 4 1024 1024))
        (when (and (= present:*texcache-fresh* 1)
                   (/= (present:texcache-image ,iv) 0)
                   (>= (present:texcache-dirty-lo ,iv) (present:texcache-dirty-hi ,iv)))
-         (if (<= ,sz (* 16 1024 1024))
+         (if (<= ,sz (* 4 1024 1024))
              (if (= ,hash-form (present:texcache-hash ,iv))
                  (progn
                    (present:texcache-uploaded ,iv)
@@ -436,7 +436,7 @@
                    (values (,on-refuse why) 0)
                    (progn (present:texcache-clear-dirty ,iv)
                           (present:texcache-reset-clean ,iv ,sg)
-                          (present:texcache-set-hash ,iv (if (<= ,sz (* 16 1024 1024)) ,hash-form 0))
+                          (present:texcache-set-hash ,iv (if (<= ,sz (* 4 1024 1024)) ,hash-form 0))
                           (values (present:texcache-image ,iv) 1)))))
            (values (present:texcache-image ,iv) 0)))))
 

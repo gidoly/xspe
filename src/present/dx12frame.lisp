@@ -120,6 +120,7 @@
        (last-upload 0 :type u32)
        (draw-serial 0 :type u32)
        (active 0 :type u32)
+       (bloom 0 :type u64)
        (valid (make-array ,n :element-type '(unsigned-byte 8) :initial-element 0)
         :type (simple-array (unsigned-byte 8) (,n)))
        (address (make-array ,n :element-type '(unsigned-byte 64) :initial-element 0)
@@ -166,7 +167,8 @@
     (when (> (pcb-active cc) 0)
       (dotimes (i (+present-cbufcache-cap+))
         (setf (aref (pcb-valid cc) i) 0))
-      (setf (pcb-active cc) 0)))
+      (setf (pcb-active cc) 0))
+    (setf (pcb-bloom cc) 0))
   (present-cbuf-reset-bound)
   nil)
 
@@ -174,7 +176,8 @@
   "Invalidate cached staged constant-buffer entries overlapping [ADDRESS, ADDRESS + BYTES)."
   (declare (type u64 address bytes))
   (let ((cc *present-cbufcache*))
-    (when (and (> (pcb-active cc) 0) (> bytes 0))
+    (when (and (> (pcb-active cc) 0) (> bytes 0)
+               (/= (logand (pcb-bloom cc) (present-range-bloom-mask address bytes)) 0))
       (let ((end (if (> bytes (- #xFFFFFFFFFFFFFFFF address))
                      #xFFFFFFFFFFFFFFFF
                      (+ address bytes))))
@@ -190,7 +193,9 @@
               (when (and (< ea end) (< address ee))
                 (setf (aref (pcb-valid cc) i) 0
                       (pcb-active cc) (- (pcb-active cc) 1)
-                      (pcb-invalidated cc) (+ (pcb-invalidated cc) 1)))))))))
+                      (pcb-invalidated cc) (+ (pcb-invalidated cc) 1))))))
+        (when (= (pcb-active cc) 0)
+          (setf (pcb-bloom cc) 0)))))
   nil)
 
 (defun present-reset (p)
@@ -857,7 +862,8 @@
                 (aref (pcb-bytes cc) slot) csz
                 (aref (pcb-offset cc) slot) off
                 (aref (pcb-staged-draw cc) slot) dser
-                (pcb-last-upload cc) (pr-upload p))
+                (pcb-last-upload cc) (pr-upload p)
+                (pcb-bloom cc) (logior (pcb-bloom cc) (present-range-bloom-mask addr csz)))
           off)))))
 
 (declaim (type (simple-array (unsigned-byte 32) (18)) *present-cbv-tbl-off* *present-cbv-tbl-sz*))
