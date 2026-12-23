@@ -116,10 +116,18 @@ static int input_open(void)
 	return input_ready > 0;
 }
 
+static uint64_t last_pump_ns;
+
 void CTIL_N(hidb_pump)(void)
 {
+	uint64_t now, interval;
 	if (!input_open())
 		return;
+	now = SDL_GetTicksNS();
+	interval = CTIL_N(sdl3_window)() ? 4000000ULL : 16000000ULL;
+	if (last_pump_ns != 0 && (now - last_pump_ns) < interval)
+		return;
+	last_pump_ns = now;
 	SDL_PumpEvents();
 	CTIL_N(sdl3_poll)();
 }

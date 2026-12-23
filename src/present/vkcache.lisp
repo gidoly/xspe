@@ -491,6 +491,9 @@
   (ssbo-frame #xFFFFFFFFFFFFFFFF :type (unsigned-byte 64))
   (ssbo-used 0 :type (unsigned-byte 32))
   (ssbo-count 0 :type (unsigned-byte 32))
+  (ssbo-pbm-all 0 :type (unsigned-byte 8))
+  (ssbo-pbm (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64)))
   (ssbo-addr (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (128)))
   (ssbo-size (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -511,6 +514,9 @@
   (tcb-off (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (512)))
   (bank-count 0 :type (unsigned-byte 32))
+  (bank-pbm-all 0 :type (unsigned-byte 8))
+  (bank-pbm (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64)))
   (bank-e (make-array 36 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (36)))
   (bank-addr (make-array 36 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -558,7 +564,8 @@
                      #xFFFFFFFFFFFFFFFF
                      (+ address bytes))))
         (declare (type u64 end))
-        (when (= (pcb-valid cc) 1)
+        (when (and (= (pcb-valid cc) 1)
+                   (/= (present-pbm-hit-p (pcb-bank-pbm cc) (pcb-bank-pbm-all cc) address bytes) 0))
           (let ((n (pcb-bank-count cc)))
             (declare (type u32 n))
             (dotimes (i n)
@@ -591,18 +598,20 @@
             (setf (pcb-tcb-pbm-all cc) 0)))
         (let ((sc (pcb-ssbo-count cc)))
           (declare (type u32 sc))
-          (dotimes (j sc)
-            (let ((ss (aref (pcb-ssbo-size cc) j)))
-              (declare (type u32 ss))
-              (when (> ss 0)
-                (let* ((sa (aref (pcb-ssbo-addr cc) j))
-                       (se (if (> (the u64 ss) (- #xFFFFFFFFFFFFFFFF sa))
-                               #xFFFFFFFFFFFFFFFF
-                               (+ sa (the u64 ss)))))
-                  (declare (type u64 sa se))
-                  (when (and (< sa end) (< address se))
-                    (setf (aref (pcb-ssbo-size cc) j) 0
-                          (pcb-valid cc) 0))))))))))
+          (when (and (> sc 0)
+                     (/= (present-pbm-hit-p (pcb-ssbo-pbm cc) (pcb-ssbo-pbm-all cc) address bytes) 0))
+            (dotimes (j sc)
+              (let ((ss (aref (pcb-ssbo-size cc) j)))
+                (declare (type u32 ss))
+                (when (> ss 0)
+                  (let* ((sa (aref (pcb-ssbo-addr cc) j))
+                         (se (if (> (the u64 ss) (- #xFFFFFFFFFFFFFFFF sa))
+                                 #xFFFFFFFFFFFFFFFF
+                                 (+ sa (the u64 ss)))))
+                    (declare (type u64 sa se))
+                    (when (and (< sa end) (< address se))
+                      (setf (aref (pcb-ssbo-size cc) j) 0
+                            (pcb-valid cc) 0)))))))))))
   nil)
 
 (defun present-vk-ssbo-has-p (p addr sz)
@@ -704,7 +713,9 @@
       (when (and (= use-ssbo 1) (/= (pcb-ssbo-frame cc) (pr-frames p)))
         (setf (pcb-ssbo-frame cc) (pr-frames p)
               (pcb-ssbo-used cc) 0
-              (pcb-ssbo-count cc) 0)
+              (pcb-ssbo-count cc) 0
+              (pcb-ssbo-pbm-all cc) 0)
+        (present-pbm-clear (pcb-ssbo-pbm cc))
         (present-tcb-reset cc))
       (present-upload-room p (+ 256 bytes))
       (let* ((at (gfx-align-up-u32 (pr-upload p) 256))
@@ -835,7 +846,9 @@
                                   (aref (pcb-ssbo-size cc) cnt) sz32
                                   (aref (pcb-ssbo-off cc) cnt) found
                                   (pcb-ssbo-count cc) (+ cnt 1)
-                                  (pcb-ssbo-used cc) (+ used need)))))
+                                  (pcb-ssbo-used cc) (+ used need))
+                            (when (/= (present-pbm-add (pcb-ssbo-pbm cc) addr sz32) 0)
+                              (setf (pcb-ssbo-pbm-all cc) 1)))))
                       (when (and (/= found #xFFFFFFFF) (>= found at))
                         (setq first-word (ash (- found at) -2)
                               placed 1))))
@@ -877,7 +890,15 @@
                     (pcb-aref-bits cc) aref-bits
                     (pcb-win-used cc) win-used
                     (pcb-win-count cc) wcount
-                    (pcb-bank-count cc) bank-n))
+                    (pcb-bank-count cc) bank-n
+                    (pcb-bank-pbm-all cc) 0)
+              (present-pbm-clear (pcb-bank-pbm cc))
+              (dotimes (bi bank-n)
+                (when (/= (present-pbm-add (pcb-bank-pbm cc)
+                                           (aref (pcb-bank-addr cc) bi)
+                                           (aref (pcb-bank-size cc) bi))
+                          0)
+                  (setf (pcb-bank-pbm-all cc) 1))))
             (setf (pcb-valid cc) 0))
         (host-vkp-bind-gcn at)
         (values 1 at)))))
