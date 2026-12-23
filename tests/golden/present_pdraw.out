@@ -48,4 +48,19 @@ ok divisor u64 overflow clears vb buffer
 ok divisor u64 overflow clears staged size
 ok valid draw succeeds
 ok bound vertex buffer exact size
+ok vk pass dup 0+F opens
+ok vk pass dup 0+F drops silent slot 0
+ok vk pass dup 0+F keeps writing slot 1
+ok vk pass dup 3+C reopens on mask change
+ok vk pass dup 3+C did not reuse cached pass
+ok vk pass dup 3+C keeps slot 0
+ok vk pass dup 3+C keeps slot 1
+ok found <=4B vk repack vertex format
+ok repack nonzero offset succeeds
+ok repack nonzero offset keeps all 4 verts
+ok repack divisor=2 succeeds
+ok repack divisor=2 staged 4 instances
+ok repack divisor=2 inst 0 == inst 1
+ok repack divisor=2 inst 2 == inst 3
+ok repack divisor=2 inst 0 != inst 2
 [exit 0]

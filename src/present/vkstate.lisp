@@ -25,6 +25,7 @@
    :type (simple-array (unsigned-byte 64) (4)))
   (pass-cfmt (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (4)))
+  (pass-wmask 0 :type u8)
   (pass-daddr 0 :type u64)
   (pass-dfmt 0 :type u32)
   (pass-layers 1 :type u32)

@@ -62,7 +62,7 @@
   "reset Vulkan presenter continuation, pass-memo, dynamic-state, and index-bind state"
   (declare (type present p))
   (setf (pr-pass-serial p) 0 (pr-pass-cached p) 0 (pr-pass-daddr p) 0 (pr-pass-dfmt p) 0
-        (pr-pass-layers p) 1 (pr-pass-hits p) 0
+        (pr-pass-layers p) 1 (pr-pass-hits p) 0 (pr-pass-wmask p) 0
         (pr-kept-valid p) 0 (pr-kept-key p) 0 (pr-kept-pipeline p) 0 (pr-kept-vs p) 0 (pr-kept-fs p) 0
         (pr-kept-pass-serial p) 0 (pr-cont-taken p) 0 (pr-dyn-valid p) 0
         (pr-dyn-draws p) 0 (pr-dyn-emitted p) 0 (pr-dyn-skipped p) 0 (pr-vb-valid p) 0
@@ -801,6 +801,13 @@
     (when (= (gfx-ref g attachment i address) daddr)
       (return 1))))
 
+(defun present-slot-writes-p (g i)
+  "1 when colour slot I has write-enable and a non-zero write-mask"
+  (declare (type gfx g) (type u32 i))
+  (if (and (/= (gfx-ref g blend i write-enable) 0)
+           (/= (logand (gfx-ref g blend i write-mask) #xF) 0))
+      1 0))
+
 (defun present-pass (p g)
   "the rendering to the colour and depth targets of the state G, open -> 1, or 0 when there is
    nothing to render to"
@@ -813,13 +820,17 @@
          (d-aliased (present-depth-aliased-p g n raw-daddr))
          (daddr (if (= d-aliased 1) 0 raw-daddr))
          (dfmt (if (= d-aliased 1) 0 (gfx-ref g depth-target format)))
-         (depth 0) (any 0) (same 1))
-    (declare (type u32 layers dfmt depth) (type u64 raw-daddr daddr) (type u1 d-aliased any same))
+         (wmask 0) (depth 0) (any 0) (same 1))
+    (declare (type u32 layers dfmt depth) (type u64 raw-daddr daddr) (type u8 wmask) (type u1 d-aliased any same))
     (when (or (= w 0) (= h 0))
       (return-from present-pass 0))
+    (dotimes (i n)
+      (when (= (present-slot-writes-p g i) 1)
+        (setq wmask (logior wmask (ash 1 i)))))
     (when (and (= (pr-pass-open p) 1) (= (pr-pass-cached p) 1)
                (= n (pr-pass-count p)) (= w (pr-pass-width p)) (= h (pr-pass-height p))
                (= layers (pr-pass-layers p))
+               (= wmask (pr-pass-wmask p))
                (or (= (pr-want-read p) 0) (= (pr-pass-read p) 1) (= (present-read-restarts) 0))
                (= (pr-pass-daddr p) daddr)
                (= (pr-pass-dfmt p) dfmt))
@@ -836,12 +847,17 @@
     (dotimes (i 4)
       (setf (aref want i) 0)
       (when (< i n)
-        (let ((address (gfx-ref g attachment i address)) (format (gfx-ref g color-target i format)) (dup 0))
-          (declare (type u64 address) (type u32 format dup))
+        (let ((address (gfx-ref g attachment i address)) (format (gfx-ref g color-target i format))
+              (writes (present-slot-writes-p g i)) (dup 0))
+          (declare (type u64 address) (type u32 format) (type u1 writes dup))
           (unless (or (= address 0) (= format 0))
-            (dotimes (k i)
-              (when (and (/= (aref want k) 0) (= (gfx-ref g attachment k address) address))
-                (setq dup 1)))
+            (when (= writes 0)
+              (dotimes (k n)
+                (when (and (/= k i)
+                           (= (gfx-ref g attachment k address) address)
+                           (/= (gfx-ref g color-target k format) 0)
+                           (or (= (present-slot-writes-p g k) 1) (< k i)))
+                  (setq dup 1))))
             (when (= dup 0)
               (setf (aref want i) (present-target-layers p address w h format layers))
               (unless (= (aref want i) 0) (setq any 1)))))))
@@ -850,12 +866,14 @@
       (unless (= depth 0) (setq any 1)))
     (dotimes (i 4)
       (let ((img (aref want i)) (bad 0))
-        (declare (type u32 img bad))
+        (declare (type u32 img) (type u1 bad))
         (when (/= img 0)
           (when (= (host-vkp-image-view img) 0) (setq bad 1))
-          (when (= bad 0)
-            (dotimes (k i)
-              (when (= (aref want k) img) (setq bad 1))))
+          (when (and (= bad 0) (= (present-slot-writes-p g i) 0))
+            (dotimes (k 4)
+              (when (and (/= k i) (= (aref want k) img)
+                         (or (= (present-slot-writes-p g k) 1) (< k i)))
+                (setq bad 1))))
           (when (/= bad 0) (setf (aref want i) 0)))))
     (setq any (if (/= depth 0) 1 0))
     (dotimes (i 4) (unless (= (aref want i) 0) (setq any 1)))
@@ -918,6 +936,7 @@
             (aref (pr-pass-cfmt p) i) (if (< i n) (gfx-ref g color-target i format) 0)))
     (setf (pr-pass-daddr p) daddr
           (pr-pass-dfmt p) dfmt
+          (pr-pass-wmask p) wmask
           (pr-pass-cached p) 1)
     1))
 
@@ -983,13 +1002,18 @@
     (let* ((raw-daddr (gfx-ref g depth-attachment address))
            (d-aliased (present-depth-aliased-p g n raw-daddr))
            (daddr (if (= d-aliased 1) 0 raw-daddr))
-           (dfmt (if (= d-aliased 1) 0 (gfx-ref g depth-target format))))
-      (declare (type u64 raw-daddr daddr) (type u32 dfmt) (type u1 d-aliased))
+           (dfmt (if (= d-aliased 1) 0 (gfx-ref g depth-target format)))
+           (wmask 0))
+      (declare (type u64 raw-daddr daddr) (type u32 dfmt) (type u8 wmask) (type u1 d-aliased))
+      (dotimes (i n)
+        (when (= (present-slot-writes-p g i) 1)
+          (setq wmask (logior wmask (ash 1 i)))))
       (when (= (pr-pass-open p) 1)
         (when (= (pr-pass-cached p) 0)
           (return-from present-try-defer-clear 0))
         (when (and (= n (pr-pass-count p)) (= w (pr-pass-width p)) (= h (pr-pass-height p))
                    (= layers (pr-pass-layers p))
+                   (= wmask (pr-pass-wmask p))
                    (= (pr-pass-daddr p) daddr)
                    (= (pr-pass-dfmt p) dfmt))
           (let ((same 1))

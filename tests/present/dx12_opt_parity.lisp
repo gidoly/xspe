@@ -568,25 +568,47 @@
           (check "dx12 repacked binding stride set to host bytes" (gfx-ref vg vertex-binding 1 stride)
                  (dx12-format-host-bytes repack-code :vertex)))))
 
-    ;; 11. Duplicate color target address deduplication in present-pass-targets
+    ;; 11. Duplicate color target address deduplication in present-pass-targets (write-mask aware)
     (let ((orig-tf (symbol-function 'present-target-format))
           (pg (make-gfx)))
       (unwind-protect
            (progn
              (setf (symbol-function 'present-target-format)
                    (lambda (format depth-p) (declare (ignore format depth-p)) 28))
-             (setf (gfx-ref pg pass width) 64
-                   (gfx-ref pg pass height) 64
-                   (gfx-ref pg color-target count) 2
-                   (gfx-ref pg attachment 0 address) #x400000
-                   (gfx-ref pg color-target 0 format) 1
-                   (gfx-ref pg attachment 1 address) #x400000
-                   (gfx-ref pg color-target 1 format) 1)
-             (multiple-value-bind (why img) (present-pass-targets p pg)
-               (check "dx12 pass-targets dup addr succeeds" why 1)
-               (check "dx12 pass-targets slot 0 bound" (/= img 0) t)
-               (check "dx12 pass-targets slot 1 deduped to format 0" (gfx-ref pg color-target 1 format) 0)
-               (check "dx12 pass-targets slot 1 deduped to view 0" (gfx-ref pg attachment 1 view) 0)))
+             (flet ((setup-dup (m0 m1)
+                      (setf (gfx-ref pg pass width) 64
+                            (gfx-ref pg pass height) 64
+                            (gfx-ref pg color-target count) 2
+                            (gfx-ref pg attachment 0 address) #x400000
+                            (gfx-ref pg color-target 0 format) 1
+                            (gfx-ref pg attachment 1 address) #x400000
+                            (gfx-ref pg color-target 1 format) 1
+                            (gfx-ref pg blend count) 2
+                            (gfx-ref pg blend 0 write-enable) 1
+                            (gfx-ref pg blend 0 write-mask) m0
+                            (gfx-ref pg blend 1 write-enable) 1
+                            (gfx-ref pg blend 1 write-mask) m1)))
+               ;; F + 0: keep slot 0, drop silent duplicate slot 1
+               (setup-dup #xF 0)
+               (multiple-value-bind (why img) (present-pass-targets p pg)
+                 (check "dx12 pass-targets dup F+0 succeeds" why 1)
+                 (check "dx12 pass-targets dup F+0 keeps slot 0" (/= img 0) t)
+                 (check "dx12 pass-targets dup F+0 drops slot 1 fmt" (gfx-ref pg color-target 1 format) 0)
+                 (check "dx12 pass-targets dup F+0 drops slot 1 view" (gfx-ref pg attachment 1 view) 0))
+               ;; 0 + F: drop silent slot 0, keep writing slot 1
+               (setup-dup 0 #xF)
+               (multiple-value-bind (why img) (present-pass-targets p pg)
+                 (check "dx12 pass-targets dup 0+F succeeds" why 1)
+                 (check "dx12 pass-targets dup 0+F returns bound img" (/= img 0) t)
+                 (check "dx12 pass-targets dup 0+F drops slot 0 fmt" (gfx-ref pg color-target 0 format) 0)
+                 (check "dx12 pass-targets dup 0+F keeps slot 1 view" (/= (gfx-ref pg attachment 1 view) 0) t))
+               ;; 3 + C: both slots write disjoint channels, keep both
+               (setup-dup 3 #xC)
+               (multiple-value-bind (why img) (present-pass-targets p pg)
+                 (check "dx12 pass-targets dup 3+C succeeds" why 1)
+                 (check "dx12 pass-targets dup 3+C keeps slot 0" (/= img 0) t)
+                 (check "dx12 pass-targets dup 3+C keeps slot 0 view" (/= (gfx-ref pg attachment 0 view) 0) t)
+                 (check "dx12 pass-targets dup 3+C keeps slot 1 view" (/= (gfx-ref pg attachment 1 view) 0) t))))
         (setf (symbol-function 'present-target-format) orig-tf)))
 
     (present-close)

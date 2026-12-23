@@ -270,7 +270,110 @@
         ;; 8g. Valid draw succeeds and binds exact staged vertex byte range on reference model
         (setup-valid-draw)
         (check "valid draw succeeds" (present-draw p g (pr-vs p) (pr-fs p)) 1)
-        (check "bound vertex buffer exact size" (gfx-ref mg vertex-buffer 0 size) 48))
+        (check "bound vertex buffer exact size" (gfx-ref mg vertex-buffer 0 size) 48)
+
+        ;; 8h. Duplicate color target write-mask awareness & pass-cache invalidation
+        (setup-valid-draw)
+        (setf (gfx-ref g color-target count) 2
+              (gfx-ref g attachment 0 address) #x1000
+              (gfx-ref g color-target 0 format) #x1F200
+              (gfx-ref g attachment 1 address) #x1000
+              (gfx-ref g color-target 1 format) #x1F200
+              (gfx-ref g blend count) 2
+              (gfx-ref g blend 0 write-enable) 1
+              (gfx-ref g blend 0 write-mask) 0
+              (gfx-ref g blend 1 write-enable) 1
+              (gfx-ref g blend 1 write-mask) #xF)
+        (check "vk pass dup 0+F opens" (present-pass p g) 1)
+        (check "vk pass dup 0+F drops silent slot 0" (aref (pr-pass-color p) 0) 0)
+        (check "vk pass dup 0+F keeps writing slot 1" (/= (aref (pr-pass-color p) 1) 0) t)
+        (let ((ser-before (pr-pass-serial p)))
+          (setf (gfx-ref g blend 0 write-mask) 3
+                (gfx-ref g blend 1 write-mask) #xC)
+          (check "vk pass dup 3+C reopens on mask change" (present-pass p g) 1)
+          (check "vk pass dup 3+C did not reuse cached pass" (> (pr-pass-serial p) ser-before) t)
+          (check "vk pass dup 3+C keeps slot 0" (/= (aref (pr-pass-color p) 0) 0) t)
+          (check "vk pass dup 3+C keeps slot 1" (/= (aref (pr-pass-color p) 1) 0) t))
+
+        ;; 8i. Repack non-zero offset keeps last vertex (4 verts * 20B, off=16, size=80) and honors divisor=2
+        (let ((rcode (loop for f in *texfmts*
+                           when (and (not (tf-host f)) (member :vertex (tf-usage f))
+                                     (/= (vk-format-of (tf-code f) :vertex) 0)
+                                     (= (vk-format-transform (tf-code f) :vertex) 1)
+                                     (> (vk-format-host-bytes (tf-code f) :vertex) 0)
+                                     (> (present-draw-format-bytes (tf-code f)) 0)
+                                     (<= (present-draw-format-bytes (tf-code f)) 4))
+                           return (tf-code f))))
+          (check "found <=4B vk repack vertex format" (not (null rcode)) t)
+          (let ((hbytes (vk-format-host-bytes rcode :vertex))
+                (sbytes (present-draw-format-bytes rcode)))
+            (declare (ignorable sbytes))
+            ;; 4 verts * 20B = 80B, attribute at offset 16 -> must repack all 4 vertices
+            (setup-valid-draw)
+            (setf (gfx-ref g vertex-binding 0 stride) 20
+                  (gfx-ref g vertex-buffer 0 address) #x100
+                  (gfx-ref g vertex-buffer 0 size) 80
+                  (aref (pr-vb-staged p) 0) 80
+                  (gfx-ref g vertex-attribute 0 offset) 16
+                  (gfx-ref g vertex-attribute 0 format) rcode)
+            (check "repack nonzero offset succeeds" (present-draw-repack-verts p g) 0)
+            (check "repack nonzero offset keeps all 4 verts" (aref (pr-vb-staged p) 0) (* 4 hbytes))
+            ;; divisor = 2 with 4 instances over 2 guest elements -> [elem0, elem0, elem1, elem1]
+            (dotimes (k 8)
+              (setf (aref *test-guest* (+ #x200 k)) (+ #x11 k)
+                    (aref *test-guest* (+ #x208 k)) (+ #xA1 k)))
+            (setup-valid-draw)
+            (setf (gfx-ref g draw instances) 4
+                  (gfx-ref g draw first-instance) 0
+                  (gfx-ref g vertex-binding 0 input-rate) (gfx-code input-rate instance)
+                  (gfx-ref g vertex-binding 0 divisor) 2
+                  (gfx-ref g vertex-binding 0 stride) 8
+                  (gfx-ref g vertex-buffer 0 address) #x200
+                  (gfx-ref g vertex-buffer 0 size) 16
+                  (gfx-ref g vertex-attribute 0 offset) 0
+                  (gfx-ref g vertex-attribute 0 format) rcode)
+            (present-draw-expand-divisors p g)
+            (let ((cap (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+                  (base nil)
+                  (orig8 (symbol-function 'host-vkp-put8))
+                  (orig16 (symbol-function 'host-vkp-put16))
+                  (orig32 (symbol-function 'host-vkp-put32)))
+              (unwind-protect
+                   (progn
+                     (setf (symbol-function 'host-vkp-put8)
+                           (lambda (off v)
+                             (unless base (setq base off))
+                             (let ((idx (- off base)))
+                               (when (and (>= idx 0) (< idx 256)) (setf (aref cap idx) (logand v #xFF))))
+                             (funcall orig8 off v))
+                           (symbol-function 'host-vkp-put16)
+                           (lambda (off v)
+                             (unless base (setq base off))
+                             (let ((idx (- off base)))
+                               (when (and (>= idx 0) (< (+ idx 1) 256))
+                                 (setf (aref cap idx) (logand v #xFF)
+                                       (aref cap (+ idx 1)) (logand (ash v -8) #xFF))))
+                             (funcall orig16 off v))
+                           (symbol-function 'host-vkp-put32)
+                           (lambda (off v)
+                             (unless base (setq base off))
+                             (let ((idx (- off base)))
+                               (when (and (>= idx 0) (< (+ idx 3) 256))
+                                 (dotimes (b 4)
+                                   (setf (aref cap (+ idx b)) (logand (ash v (* -8 b)) #xFF)))))
+                             (funcall orig32 off v)))
+                     (check "repack divisor=2 succeeds" (present-draw-repack-verts p g) 0))
+                (setf (symbol-function 'host-vkp-put8) orig8
+                      (symbol-function 'host-vkp-put16) orig16
+                      (symbol-function 'host-vkp-put32) orig32))
+              (check "repack divisor=2 staged 4 instances" (aref (pr-vb-staged p) 0) (* 4 hbytes))
+              (let ((e0 (subseq cap 0 hbytes))
+                    (e1 (subseq cap hbytes (* 2 hbytes)))
+                    (e2 (subseq cap (* 2 hbytes) (* 3 hbytes)))
+                    (e3 (subseq cap (* 3 hbytes) (* 4 hbytes))))
+                (check "repack divisor=2 inst 0 == inst 1" (equalp e0 e1) t)
+                (check "repack divisor=2 inst 2 == inst 3" (equalp e2 e3) t)
+                (check "repack divisor=2 inst 0 != inst 2" (not (equalp e0 e2)) t))))))
       (present-frame-end p 0)
       (present-close)
       (setq isa.vk:*vk-reference-model* nil)))

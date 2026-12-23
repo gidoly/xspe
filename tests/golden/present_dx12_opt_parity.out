@@ -119,9 +119,17 @@ ok origin-bottom=1 scissor oob clamp
 ok found align-4 native dx12 vertex format
 ok dx12 stage-inputs pads stride 6
 ok dx12 unaligned stride 6 padded to 8
-ok dx12 pass-targets dup addr succeeds
-ok dx12 pass-targets slot 0 bound
-ok dx12 pass-targets slot 1 deduped to format 0
-ok dx12 pass-targets slot 1 deduped to view 0
+ok dx12 pass-targets dup F+0 succeeds
+ok dx12 pass-targets dup F+0 keeps slot 0
+ok dx12 pass-targets dup F+0 drops slot 1 fmt
+ok dx12 pass-targets dup F+0 drops slot 1 view
+ok dx12 pass-targets dup 0+F succeeds
+ok dx12 pass-targets dup 0+F returns bound img
+ok dx12 pass-targets dup 0+F drops slot 0 fmt
+ok dx12 pass-targets dup 0+F keeps slot 1 view
+ok dx12 pass-targets dup 3+C succeeds
+ok dx12 pass-targets dup 3+C keeps slot 0
+ok dx12 pass-targets dup 3+C keeps slot 0 view
+ok dx12 pass-targets dup 3+C keeps slot 1 view
 PASS: dx12_opt_parity
 [exit 0]
