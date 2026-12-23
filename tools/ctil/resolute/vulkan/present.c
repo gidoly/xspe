@@ -2182,7 +2182,10 @@ static void bind_program_set(VkCommandBuffer cb, VkPipelineBindPoint point, VkPi
 		local[0] = 0;
 	if (FP_BANK_BYTES > P.up_chunk || (uint64_t)local[1] + FP_BANK_BYTES > P.up_chunk)
 		local[1] = 0;
-	if ((uint64_t)local[2] + gcn_range > P.up_chunk)
+	if (P.up_n == 1 && P.up_chunk >= (128u << 20)) {
+		if (local[2] >= P.up_chunk)
+			local[2] = 0;
+	} else if ((uint64_t)local[2] + gcn_range > P.up_chunk)
 		local[2] = 0;
 	if (point == VK_PIPELINE_BIND_POINT_GRAPHICS) {
 		if (prog_bound_valid && prog_bound_chunk == chunk &&
@@ -2246,7 +2249,9 @@ static int make_program_set(void)
 		bi[0].offset = bi[1].offset = bi[2].offset = 0;
 		bi[0].range = VP_BANK_BYTES < P.up_chunk ? VP_BANK_BYTES : P.up_chunk;
 		bi[1].range = FP_BANK_BYTES < P.up_chunk ? FP_BANK_BYTES : P.up_chunk;
-		bi[2].range = GCN_DATA_BYTES < P.up_chunk ? GCN_DATA_BYTES : P.up_chunk;
+		bi[2].range = (P.up_n == 1 && P.up_chunk >= (128u << 20))
+			? VK_WHOLE_SIZE
+			: (GCN_DATA_BYTES < P.up_chunk ? GCN_DATA_BYTES : P.up_chunk);
 		memset(w, 0, sizeof w);
 		w[0].sType = w[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 		w[0].dstSet = w[1].dstSet = P.prog_set[i];
@@ -2475,7 +2480,7 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 			return -1;
 		CTIL_N(vk_record_pipeline_layout)(P.layout, &li);
 	}
-	if (make_buffer(WRITEBACK_SIZE, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &P.wb_buf, &P.wb_mem, &P.wb_ptr))
+	if (make_buffer(WRITEBACK_SIZE, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, &P.wb_buf, &P.wb_mem, &P.wb_ptr))
 		return -1;
 #ifdef PRESENT_WINDOW
 	if (P.window) {
@@ -2897,7 +2902,7 @@ uint64_t CTIL_N(host_vkp_upload_buffer)(uint32_t k)
 
 uint32_t CTIL_N(host_vkp_upload_size)(void)
 {
-	return UPLOAD_SIZE;
+	return (P.up_n == 1 && P.up_chunk >= (128u << 20)) ? (UPLOAD_SIZE - (64u << 20)) : UPLOAD_SIZE;
 }
 
 uint32_t CTIL_N(host_vkp_in_flight)(void)
@@ -3365,7 +3370,8 @@ void CTIL_N(host_vkp_pass_barrier_domains)(uint32_t domains)
 			| VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
 	}
 	if (domains & 4u) { /* :shader / :texture */
-		src_stage |= VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+		src_stage |= VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+			| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
 		mb.srcAccessMask |= VK_ACCESS_SHADER_WRITE_BIT;
 		dst_stage |= VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
 			| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
@@ -4976,8 +4982,62 @@ uint32_t CTIL_N(host_vkp_image_blit)(uint32_t src, uint32_t dst, uint32_t width,
 	b.srcOffsets[1].y = (int32_t)height;
 	b.srcOffsets[1].z = 1;
 	b.dstOffsets[1] = b.srcOffsets[1];
+	flush_img_barriers(P.cb[P.slot]);
 	vkCmdBlitImage(P.cb[P.slot], s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, d->image,
 		VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_NEAREST);
+	return 1;
+}
+
+/* GPU-to-GPU copy of WIDTH x HEIGHT texels of level 0, layer 0 from SRC to DST -> 1 if recorded, 0 on aspect/bounds mismatch */
+uint32_t CTIL_N(host_vkp_copy_image_rect)(uint32_t dst, uint32_t src, uint32_t width, uint32_t height)
+{
+	struct target *s, *d;
+	VkImageCopy c;
+	VkImageAspectFlags aspect;
+	if (!P.open || !P.recording || src == 0 || src > P.nimg || !P.img[src - 1].image ||
+	    dst == 0 || dst > P.nimg || !P.img[dst - 1].image || src == dst || width == 0 || height == 0)
+		return 0;
+	s = &P.img[src - 1];
+	d = &P.img[dst - 1];
+	if (width > s->width || height > s->height || width > d->width || height > d->height)
+		return 0;
+	CTIL_N(host_vkp_image_use)(src, 2);
+	CTIL_N(host_vkp_image_use)(dst, 3);
+	flush_img_barriers(P.cb[P.slot]);
+	if (s->depth == d->depth) {
+		aspect = s->depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+		memset(&c, 0, sizeof c);
+		c.srcSubresource.aspectMask = aspect;
+		c.srcSubresource.layerCount = 1;
+		c.dstSubresource.aspectMask = aspect;
+		c.dstSubresource.layerCount = 1;
+		c.extent.width = width;
+		c.extent.height = height;
+		c.extent.depth = 1;
+		vkCmdCopyImage(P.cb[P.slot], s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, d->image,
+			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+	} else {
+		VkBufferImageCopy bc;
+		VkMemoryBarrier mb;
+		if ((uint64_t)width * height * 4 > WRITEBACK_SIZE)
+			return 0;
+		memset(&bc, 0, sizeof bc);
+		bc.imageSubresource.aspectMask = s->depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+		bc.imageSubresource.layerCount = 1;
+		bc.imageExtent.width = width;
+		bc.imageExtent.height = height;
+		bc.imageExtent.depth = 1;
+		vkCmdCopyImageToBuffer(P.cb[P.slot], s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, P.wb_buf, 1, &bc);
+		memset(&mb, 0, sizeof mb);
+		mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+		mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		mb.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+		vkCmdPipelineBarrier(P.cb[P.slot], VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+			0, 1, &mb, 0, NULL, 0, NULL);
+		bc.imageSubresource.aspectMask = d->depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+		vkCmdCopyBufferToImage(P.cb[P.slot], P.wb_buf, d->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bc);
+	}
+	CTIL_N(host_vkp_image_use)(dst, 1);
 	return 1;
 }
 

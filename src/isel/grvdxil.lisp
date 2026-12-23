@@ -251,7 +251,7 @@
          (type u32 *grvdxil-why* *grvdxil-why-kind* *gd-stage* *gd-float* *gd-approx*
                *gd-int64* *gd-cbv* *gd-cbv-used* *gd-slot-n* *gd-bytes*
                *gd-use-iface* *gd-in-attr-types* *gd-out-rt-types* *gd-relaxed* *gd-cbank-range*
-               *gd-flip-y* *gd-pos-slot* *gd-local-used* *gd-local-ptr* *gd-inst-slot* *gd-inst-cbv*))
+               *gd-flip-y* *gd-pos-slot* *gd-pos-z* *gd-local-used* *gd-local-ptr* *gd-inst-slot* *gd-inst-cbv*))
 (defvar *gd-m* (isa.dxil:make-dxil-module)) (defvar *gd-iface* (make-shade-iface))
 (defvar *gd-id* (make-array 65536 :element-type 'u32 :initial-element +gd-unset+))
 (defvar *gd-slot-base* (make-array 65536 :element-type 'u32 :initial-element +gd-unset+))
@@ -271,7 +271,7 @@
 (defparameter *gd-cbv* 0) (defparameter *gd-cbv-used* 0) (defparameter *gd-slot-n* 0) (defparameter *gd-bytes* 0)
 (defparameter *gd-use-iface* 0) (defparameter *gd-in-attr-types* 0) (defparameter *gd-out-rt-types* 0)
 (defparameter *gd-tex-types* 0) (defparameter *gd-relaxed* 0) (defparameter *gd-cbank-range* 65536)
-(defparameter *gd-flip-y* 0) (defparameter *gd-pos-slot* +gd-unset+) (defparameter *gd-local-used* 0) (defparameter *gd-local-ptr* 0)
+(defparameter *gd-flip-y* 0) (defparameter *gd-pos-slot* +gd-unset+) (defparameter *gd-pos-z* +gd-unset+) (defparameter *gd-local-used* 0) (defparameter *gd-local-ptr* 0)
 (defparameter *gd-inst-slot* +gd-unset+) (defparameter *gd-inst-cbv* 0)
 
 (defun gd-refuse (why kind)
@@ -1205,7 +1205,23 @@
                        (declare (type u32 v))
                        (when (and (= *gd-flip-y* 1) (= *gd-stage* isa.dxil:+dxil-stage-vs+) (= comp 1) (= slot *gd-pos-slot*))
                          (setq v (isa.dxil:dxil-emit-binop m (gd-inst-code "xor") isa.dxil:+ty-i32+ v (isa.dxil:dxil-const-i32 m #x80000000))))
-                       (isa.dxil:dxil-emit-store-output m (aref *gd-out-sig* slot) 0 comp (gd-bitcast isa.dxil:+ty-f32+ v)))))))
+                       (cond
+                         ((and (= *gd-stage* isa.dxil:+dxil-stage-vs+) (= slot *gd-pos-slot*) (/= *gd-inst-cbv* 0) (= comp 2))
+                          (setq *gd-pos-z* (gd-bitcast isa.dxil:+ty-f32+ v)))
+                         ((and (= *gd-stage* isa.dxil:+dxil-stage-vs+) (= slot *gd-pos-slot*) (/= *gd-inst-cbv* 0) (= comp 3))
+                          (let ((wf (gd-bitcast isa.dxil:+ty-f32+ v)))
+                            (declare (type u32 wf))
+                            (when (/= *gd-pos-z* +gd-unset+)
+                              (let* ((rt (isa.dxil:dxil-emit-cbuf-load m *gd-inst-cbv* (isa.dxil:dxil-const-i32 m 0)))
+                                     (kf (isa.dxil:dxil-emit-extractval m isa.dxil:+ty-f32+ rt 1))
+                                     (df (isa.dxil:dxil-emit-binop m (gd-inst-code "fsub") isa.dxil:+ty-f32+ wf *gd-pos-z*))
+                                     (ad (isa.dxil:dxil-emit-binop m (gd-inst-code "fmul") isa.dxil:+ty-f32+ kf df))
+                                     (zf (isa.dxil:dxil-emit-binop m (gd-inst-code "fadd") isa.dxil:+ty-f32+ *gd-pos-z* ad)))
+                                (declare (type u32 rt kf df ad zf))
+                                (isa.dxil:dxil-emit-store-output m (aref *gd-out-sig* slot) 0 2 zf)
+                                (setq *gd-pos-z* +gd-unset+)))
+                            (isa.dxil:dxil-emit-store-output m (aref *gd-out-sig* slot) 0 3 wf)))
+                         (t (isa.dxil:dxil-emit-store-output m (aref *gd-out-sig* slot) 0 comp (gd-bitcast isa.dxil:+ty-f32+ v)))))))))
           ((= k (grv-kind "cbank")) (gd-cbank x))
           ((= k (grv-kind "kill"))
            (if (/= *gd-stage* isa.dxil:+dxil-stage-ps+)
@@ -1284,7 +1300,7 @@
       (setf (aref *gd-in-mask* i) 0 (aref *gd-out-mask* i) 0 (aref *gd-in-sig* i) 0 (aref *gd-out-sig* i) 0
             (aref *gd-in-sig-i32* i) 0 (aref *gd-out-sig-i32* i) 0))
     (dotimes (x *grv-n*) (setf (aref *gd-id* x) +gd-unset+ (aref *gd-slot-base* x) +gd-unset+))
-    (setq *gd-float* 0 *gd-approx* 0 *gd-int64* 0 *gd-cbv* 0 *gd-cbv-used* 0 *gd-slot-n* 0 *gd-local-used* 0 *gd-local-ptr* 0 *gd-inst-slot* +gd-unset+ *gd-inst-cbv* 0
+    (setq *gd-float* 0 *gd-approx* 0 *gd-int64* 0 *gd-cbv* 0 *gd-cbv-used* 0 *gd-slot-n* 0 *gd-local-used* 0 *gd-local-ptr* 0 *gd-inst-slot* +gd-unset+ *gd-inst-cbv* 0 *gd-pos-z* +gd-unset+
           *gd-pos-slot* (if (and (= *gd-use-iface* 0) (= stage isa.dxil:+dxil-stage-vs+)) 0 +gd-unset+))
     ;; Pre-scan used UAV/CBV/SRV/Sampler bindings, signatures, and gamma/theta slots so handles & allocas live in entry block 0
     (dotimes (x *grv-n*)
@@ -1393,7 +1409,9 @@
               ((= (aref *gd-cbank-used* b) 1)
                (isa.dxil:dxil-add-res m isa.dxil:+dxil-res-cbv+ cid b 0 *gd-cbank-range*)
                (setf (aref *gd-cbank* b) (isa.dxil:dxil-emit-create-handle m isa.dxil:+dxil-res-cbv+ cid b) cid (+ cid 1)))))
-      (when (and (/= *gd-inst-slot* +gd-unset+) (= (aref *gd-cbank-used* 19) 0))
+      (when (and (= *gd-stage* isa.dxil:+dxil-stage-vs+)
+                 (or (/= *gd-inst-slot* +gd-unset+) (/= *gd-pos-slot* +gd-unset+))
+                 (= (aref *gd-cbank-used* 19) 0))
         (isa.dxil:dxil-add-res m isa.dxil:+dxil-res-cbv+ cid 19 0 16)
         (setq *gd-inst-cbv* (isa.dxil:dxil-emit-create-handle m isa.dxil:+dxil-res-cbv+ cid 19) cid (+ cid 1)))
       (dotimes (u +gd-textures+)
@@ -1413,6 +1431,9 @@
   nil)
 
 (defun gd-finish ()
+  (when (and (/= *gd-pos-z* +gd-unset+) (/= *gd-pos-slot* +gd-unset+))
+    (isa.dxil:dxil-emit-store-output *gd-m* (aref *gd-out-sig* *gd-pos-slot*) 0 2 *gd-pos-z*)
+    (setq *gd-pos-z* +gd-unset+))
   (isa.dxil:dxil-emit-ret-void *gd-m*)
   (let ((n (isa.dxil:dxil-finish *gd-m*)))
     (declare (type u32 n))

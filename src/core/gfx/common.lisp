@@ -133,7 +133,7 @@
         (pr-mod-retired-count p) 0 (pr-mod-retired-prev-count p) 0)
   (present-pipe-ht-reset p)
   (dotimes (i 8) (setf (aref (pr-skip-why p) i) 0 (aref (pr-no-format-codes p) i) 0))
-  (dotimes (i 4) (setf (aref (pr-pass-color p) i) 0))
+  (dotimes (i 8) (setf (aref (pr-pass-color p) i) 0))
   (dotimes (i (present-targets))
     (setf (aref (pr-target-layers p) i) 1 (aref (pr-target-use p) i) 0))
   (dotimes (i (present-max-images)) (setf (aref (pr-sampled p) i) 0))

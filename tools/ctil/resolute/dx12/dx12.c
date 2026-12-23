@@ -1630,6 +1630,37 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 	pso_desc.SampleDesc.Count = d->sample_count ? d->sample_count : 1u;
 	pso_desc.SampleDesc.Quality = 0;
 
+	/* Side-effect-only VS (PSV0 OutputPositionPresent == 0) cannot legally enable the D3D12
+	 * Rasterization Unit (id=666/id=682); disable PS + depth/stencil + RTVs so STG-only VS runs cleanly. */
+	if (pso_desc.VS.pShaderBytecode && pso_desc.VS.BytecodeLength >= 32) {
+		const uint8_t *vsb = (const uint8_t *)pso_desc.VS.pShaderBytecode;
+		size_t vslen = pso_desc.VS.BytecodeLength;
+		if (vsb[0] == 'D' && vsb[1] == 'X' && vsb[2] == 'B' && vsb[3] == 'C') {
+			uint32_t nchunks = 0;
+			memcpy(&nchunks, vsb + 28, 4);
+			for (uint32_t ci = 0; ci < nchunks && 32 + (size_t)(ci + 1) * 4 <= vslen; ci++) {
+				uint32_t coff = 0;
+				memcpy(&coff, vsb + 32 + ci * 4, 4);
+				if ((size_t)coff + 16 <= vslen &&
+				    vsb[coff] == 'P' && vsb[coff + 1] == 'S' &&
+				    vsb[coff + 2] == 'V' && vsb[coff + 3] == '0') {
+					uint32_t out_pos = 1;
+					memcpy(&out_pos, vsb + coff + 12, 4);
+					if (out_pos == 0) {
+						pso_desc.PS.pShaderBytecode = NULL;
+						pso_desc.PS.BytecodeLength = 0;
+						pso_desc.DepthStencilState.DepthEnable = FALSE;
+						pso_desc.DepthStencilState.StencilEnable = FALSE;
+						pso_desc.NumRenderTargets = 0;
+						memset(pso_desc.RTVFormats, 0, sizeof pso_desc.RTVFormats);
+						pso_desc.DSVFormat = DXGI_FORMAT_UNKNOWN;
+					}
+					break;
+				}
+			}
+		}
+	}
+
 	{
 		ID3D12PipelineLibrary *lib = (dev == CTIL_N(dx12_device)) ? CTIL_N(dx12_pso_lib) : NULL;
 		wchar_t pso_key[24];
@@ -1677,10 +1708,14 @@ uint64_t CTIL_N(host_dx12_create_compute_pipeline_state)(uint64_t device, uint64
 	return SUCCEEDED(hr) ? (uint64_t)(uintptr_t)pso : 0;
 }
 
+static uint64_t g_dx12_last_gfx_root_sig = 0;
+
 void CTIL_N(host_dx12_release)(uint64_t obj)
 {
 	if (obj) {
 		IUnknown *u = (IUnknown *)(uintptr_t)obj;
+		if (obj == g_dx12_last_gfx_root_sig)
+			g_dx12_last_gfx_root_sig = 0;
 		IUnknown_Release(u);
 	}
 }
@@ -1727,9 +1762,24 @@ void CTIL_N(host_dx12_cmd_set_graphics_root_signature)(uint64_t cmd_list, uint64
 	}
 	if (st->root_sig != root_sig) {
 		st->root_sig = root_sig;
+		g_dx12_last_gfx_root_sig = root_sig;
 		ID3D12GraphicsCommandList_SetGraphicsRootSignature(cl, (ID3D12RootSignature *)(uintptr_t)root_sig);
 	}
 	CTIL_N(dx12_cmd_unlock)();
+}
+
+void CTIL_N(dx12_ensure_gfx_root_sig)(uint64_t cmd_list)
+{
+	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
+	struct dx12_cmd_state *st;
+	if (!cl || g_dx12_state_closed || !g_dx12_last_gfx_root_sig)
+		return;
+	st = dx12_state_for(cmd_list);
+	if (!st->root_sig) {
+		st->root_sig = g_dx12_last_gfx_root_sig;
+		ID3D12GraphicsCommandList_SetGraphicsRootSignature(
+			cl, (ID3D12RootSignature *)(uintptr_t)g_dx12_last_gfx_root_sig);
+	}
 }
 
 void CTIL_N(host_dx12_cmd_set_compute_root_signature)(uint64_t cmd_list, uint64_t root_sig)

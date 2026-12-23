@@ -115,7 +115,7 @@
              (lbh (nvn-tex-bh tbits uh0))
              (pitch (nvn-tex-pitch eff-fmt tflags tstride lw))
              (level-off (nvn-tex-level-offset fmt tflags tbits mw mh level))
-             (layer-sz (nvn-tex-layer-size fmt tflags tstride tbits mw mh))
+             (layer-sz (nvn-tex-layer-size fmt tflags tstride tbits mw mh (nr32 (+ tex +tex-levels+))))
              (ux (floor (* (max 0 rx) (the (signed-byte 32) sx)) bw))
              (uy (floor (* (max 0 ry) (the (signed-byte 32) sy)) bhp))
              (urw (if (> rw 0) (floor (+ (* rw (the (signed-byte 32) sx)) bw -1) bw) 0))

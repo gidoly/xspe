@@ -354,7 +354,7 @@
               (when (= base-gpu 0)
                 (return-from nvn-cmd-clear-texture nil))
               (let* ((level-off (nvn-tex-level-offset tex-fmt flags bits tex-w tex-h level))
-                     (layer-sz (nvn-tex-layer-size tex-fmt flags stride bits tex-w tex-h))
+                     (layer-sz (nvn-tex-layer-size tex-fmt flags stride bits tex-w tex-h (nr32 (+ tex +tex-levels+))))
                      (lbh (nvn-tex-bh bits tex-h))
                      (cs (if (/= cfmt 0)
                              (logior (if (logbitp 0 cmask) (ash 1 2) 0)

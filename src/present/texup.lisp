@@ -236,6 +236,14 @@
                (= vkf (vk-value VK_FORMAT_D32_SFLOAT_S8_UINT))))
       1 0))
 
+(defun present-vk-depth-rt-alias-p (tvkf host-vkf d24s8-alias-p)
+  "non-nil when depth RT format TVKF may be sampled as guest texture format HOST-VKF"
+  (declare (type u32 tvkf host-vkf) (type u8 d24s8-alias-p))
+  (or (and (= d24s8-alias-p 1) (= tvkf (vk-value VK_FORMAT_D24_UNORM_S8_UINT)))
+      (and (= tvkf (vk-value VK_FORMAT_D32_SFLOAT)) (= host-vkf (vk-value VK_FORMAT_R32_SFLOAT)))
+      (and (= tvkf (vk-value VK_FORMAT_D16_UNORM)) (= host-vkf (vk-value VK_FORMAT_R16_UNORM)))
+      (and (= tvkf (vk-value VK_FORMAT_D32_SFLOAT_S8_UINT)) (= host-vkf (vk-value VK_FORMAT_R32_SFLOAT)))))
+
 (defun present-resolve-tex-format (p code taddr image srgb-flag d24s8-alias-p)
   "Resolve Vulkan format for guest texture format CODE at TADDR / IMAGE with SRGB-FLAG and optional
    D24S8-ALIAS-P (1 allows aliasing a D24_UNORM_S8_UINT render target) -> (values vkf depth has-stencil)."
@@ -248,7 +256,7 @@
          (srgb-cand (if (/= srgb-flag 0) (vk-srgb-format vkf1) 0))
          (srgb (if (and (/= srgb-cand 0) (or (= target 0) (/= image rt-img) (= tvkf srgb-cand))) srgb-cand 0))
          (vkf2 (if (/= srgb 0) srgb vkf1))
-         (vkf (if (and (= d24s8-alias-p 1) (= tvkf (vk-value VK_FORMAT_D24_UNORM_S8_UINT))) tvkf vkf2))
+         (vkf (if (and (/= target 0) (present-vk-depth-rt-alias-p tvkf vkf2 d24s8-alias-p)) tvkf vkf2))
          (depth (vk-depth-format-p vkf))
          (has-stencil (or (= vkf (vk-value VK_FORMAT_D24_UNORM_S8_UINT))
                           (= vkf (vk-value VK_FORMAT_D32_SFLOAT_S8_UINT)))))
@@ -359,7 +367,7 @@
              (rh (aref (pr-target-height p) (- target 1)))
              (rlayers (aref (pr-target-layers p) (- target 1)))
              (tvkf (present-surface-vk-format (aref (pr-target-format p) (- target 1))))
-             (alias-vkf (if (and (= d24s8-alias-p 1) (= tvkf (vk-value VK_FORMAT_D24_UNORM_S8_UINT)))
+             (alias-vkf (if (present-vk-depth-rt-alias-p tvkf host-vkf d24s8-alias-p)
                             tvkf host-vkf)))
         (declare (type u32 rt-image rw rh rlayers tvkf alias-vkf))
         (when (and (gfx-texture-d2-array-p kind) (= d 1) (= eff-levels 1) (/= tvkf 0) (= tvkf alias-vkf)

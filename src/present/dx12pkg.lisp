@@ -87,7 +87,7 @@
     #:present-target-free #:present-target-handle #:present-target-view #:present-target-use
     #:present-clear #:present-clear-images #:present-clear-masked #:present-pass #:present-pass-targets #:present-pass-views #:present-pipeline #:present-draw #:present-draw-call #:present-stage-inputs #:present-bind-constants
     #:present-units-reset #:present-srvs-drop #:present-srv #:present-sampler #:present-stencil-srv-format
-    #:present-target-crop #:present-crops-drop
+    #:present-target-crop #:present-target-array-get #:present-crops-drop
     #:present-unit-bind #:present-units-unbind #:*present-units* #:pu-unit-mask
     #:present-texture-upload #:present-reserve-tex-upload #:present-tex-slice-fits-p
     #:present-invalidate-targets #:present-dx12-tex-swizzle
@@ -157,7 +157,7 @@
     #:host-dx12p-image-format #:host-dx12p-image-size
     #:host-dx12p-image-view
     #:host-dx12p-texture #:host-dx12p-image-handle #:host-dx12p-image-free #:host-dx12p-image-use
-    #:host-dx12p-texture-copy #:host-dx12p-texture-copy-box #:host-dx12p-copy-image-rect #:host-dx12p-tex-stage-used
+    #:host-dx12p-texture-copy #:host-dx12p-texture-copy-box #:host-dx12p-copy-image-rect #:host-dx12p-copy-image-slice #:host-dx12p-tex-stage-used
     #:host-dx12p-tex-cpu-begin #:host-dx12p-tex-cpu-end
     #:host-dx12p-srv-make #:host-dx12p-srv-free #:host-dx12p-sampler-make #:host-dx12p-sampler-free
     #:host-dx12p-texture-slots #:host-dx12p-bind-cbv-table #:host-dx12p-bind-textures #:host-dx12p-bind-uav-u1 #:host-dx12p-shader-make #:host-dx12p-shader-free

@@ -828,7 +828,7 @@
                   (declare (type (unsigned-byte 32) mw mh))
                   (+ (nr64 (+ tex +tex-gpu+))
                      (nvn-tex-level-offset raw-fmt flags bits mw mh level)
-                     (if (> min-layer 0) (* min-layer (nvn-tex-layer-size raw-fmt flags stride bits mw mh)) 0)))))
+                     (if (> min-layer 0) (* min-layer (nvn-tex-layer-size raw-fmt flags stride bits mw mh (nr32 (+ tex +tex-levels+)))) 0)))))
          (mem (if linear-p
                   (ash 1 12)
                   (multiple-value-bind (sx sy)

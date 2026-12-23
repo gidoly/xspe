@@ -291,15 +291,15 @@
         (declare (type (unsigned-byte 32) bw al row))
         (logand (+ row al -1) (lognot (- al 1))))))
 
-(defun nvn-tex-view-offset (fmt flags stride bits w h v)
+(defun nvn-tex-view-offset (fmt flags stride bits w h levels v)
   "where view V's first level and layer start in the storage (ScarletNX's view_offset); 0 for no view"
-  (declare (type (unsigned-byte 32) fmt flags stride bits w h) (type (unsigned-byte 64) v))
+  (declare (type (unsigned-byte 32) fmt flags stride bits w h levels) (type (unsigned-byte 64) v))
   (if (= v 0)
       0
       (let ((vs (nr8 v)) (off 0))
         (declare (type (unsigned-byte 8) vs) (type (unsigned-byte 64) off))
         (when (logbitp 0 vs) (setq off (nvn-tex-level-offset fmt flags bits w h (nr8 (+ v 2)))))
-        (when (logbitp 1 vs) (setq off (+ off (* (nr16 (+ v 6)) (nvn-tex-layer-size fmt flags stride bits w h)))))
+        (when (logbitp 1 vs) (setq off (+ off (* (nr16 (+ v 6)) (nvn-tex-layer-size fmt flags stride bits w h levels)))))
         off)))
 
 ;;; ---- NVNtextureBuilder -------------------------------------------------------------------------------------
@@ -365,7 +365,8 @@
 (defun nvn-texture-builder-get-view-offset (b v)
   (declare (type (unsigned-byte 64) b v))
   (nvn-tex-view-offset (nr32 (+ b +texb-format+)) (nr32 (+ b +texb-flags+)) (nr32 (+ b +texb-stride+))
-                       (nr8 (+ b +texb-bits+)) (nr32 (+ b +texb-width+)) (nr32 (+ b +texb-height+)) v))
+                       (nr8 (+ b +texb-bits+)) (nr32 (+ b +texb-width+)) (nr32 (+ b +texb-height+))
+                       (nr32 (+ b +texb-levels+)) v))
 
 ;;; ---- NVNtexture --------------------------------------------------------------------------------------------
 
@@ -377,7 +378,8 @@
 (defun nvn-texture-get-view-offset (tex v)
   (declare (type (unsigned-byte 64) tex v))
   (nvn-tex-view-offset (nr32 (+ tex +tex-format+)) (nr32 (+ tex +tex-flags+)) (nr32 (+ tex +tex-stride+))
-                       (nr8 (+ tex +tex-bits+)) (nr32 (+ tex +tex-width+)) (nr32 (+ tex +tex-height+)) v))
+                       (nr8 (+ tex +tex-bits+)) (nr32 (+ tex +tex-width+)) (nr32 (+ tex +tex-height+))
+                       (nr32 (+ tex +tex-levels+)) v))
 
 (defun nvn-texture-compare (a b)
   "the same texture: the same description, channels and storage (games register a descriptor again only when the
@@ -404,7 +406,7 @@
          (h (if (or (= target +nvn-tex-target-1d+) (= target +nvn-tex-target-1d-array+))
                 1
                 (max 1 (nr32 (+ tex +tex-height+)))))
-         (base (+ (nr64 (+ tex +tex-memory+)) (* z (nvn-tex-layer-size fmt flags stride bits w h)))))
+         (base (+ (nr64 (+ tex +tex-memory+)) (* z (nvn-tex-layer-size fmt flags stride bits w h (nr32 (+ tex +tex-levels+)))))))
     (declare (type (unsigned-byte 32) target fmt flags stride bits w h) (type (unsigned-byte 64) base))
     (if (= (nvn-tex-linear-p flags) 1)
         (+ base (* y (if (> stride 0) stride (* w (nvn-fmt-bpp fmt)))) x)
@@ -650,7 +652,7 @@
                   (setq o7 (ash (case (nr32 (+ tex +tex-samples+)) (2 5) (4 2) (8 4) (otherwise 0)) 8))
                   (when (logbitp 1 vs) (setq layer (nr16 (+ v 6))))
                   (setq address (+ address (* layer (nvn-tex-layer-size fmt tflags (nr32 (+ tex +tex-stride+)) tbits
-                                                                         w h))))
+                                                                         w h (nr32 (+ tex +tex-levels+))))))
                 (cond ((or (= target 3) (= target 4) (= target 6) (= target 9))
                        (let ((layers (if (and (logbitp 1 vs) (/= (nr16 (+ v 8)) 0)) (nr16 (+ v 8)) (wrap 32 (- d layer)))))
                          (declare (type (unsigned-byte 32) layers))
