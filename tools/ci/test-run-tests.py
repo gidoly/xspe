@@ -92,8 +92,9 @@ def write(repo, name, text):
         f.write(text)
 
 
-# CMake's and CTest's parallel levels: none from the shell this runs in, only those a case gives
-JOB_VARS = ('CMAKE_BUILD_PARALLEL_LEVEL', 'CTEST_PARALLEL_LEVEL')
+# CMake's and CTest's parallel levels and make's flags (a jobserver): none from the shell this runs in, only those a
+# case gives
+JOB_VARS = ('CMAKE_BUILD_PARALLEL_LEVEL', 'CTEST_PARALLEL_LEVEL', 'MAKEFLAGS')
 
 
 def tool(build, *args, env=None):
@@ -185,6 +186,29 @@ def main():
         rc, out = tool(build, '-j', '3', 't_made', 't_pass',
                        env={'CMAKE_BUILD_PARALLEL_LEVEL': '5', 'CTEST_PARALLEL_LEVEL': '5'})
         case('-j over the variables', rc, out, 0, 'jobs: -j 3', '--parallel 3', ' -j 3 ', '2 of 2 passed')
+        # a jobserver in MAKEFLAGS (POSIX: a fifo of tokens): the build gets no -j, which takes ninja out of it, ctest
+        # does, and every token is back at the end; a -j goes to both; one of two descriptors is none
+        if hasattr(os, 'mkfifo'):
+            fifo = os.path.join(top, 'tokens')
+            os.mkfifo(fifo)
+            fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
+            os.write(fd, b'++')
+            flags = {'MAKEFLAGS': '--jobserver-auth=3,4 --jobserver-auth=fifo:' + fifo}
+            rc, out = tool(build, 't_made', 't_pass', 't_serial1', env=flags)
+            case('a jobserver', rc, out, 0, 'jobs: from the jobserver fifo:%s: no -j to the build' % fifo, '3 of 3 passed')
+            if not steps(out, '--target') or any('--parallel' in l for l in steps(out, '--target')) or \
+                    not steps(out, '--output-junit') or not all(' -j ' in l for l in steps(out, '--output-junit')):
+                bad += 1
+                print('FAIL with a jobserver, the build gets a -j or a ctest none:\n%s' % out)
+            back = os.read(fd, 16)  # their count: ctest gives back a '.' for whatever it took
+            if len(back) != 2:
+                bad += 1
+                print('FAIL the jobserver has %r back, not the 2 tokens it gave:\n%s' % (back, out))
+            os.close(fd)
+            rc, out = tool(build, '-j', '3', 't_made', 't_pass', env=flags)
+            case('-j over a jobserver', rc, out, 0, 'jobs: -j 3', '--parallel 3', ' -j 3 ', '2 of 2 passed')
+        rc, out = tool(build, 't_made', 't_pass', env={'MAKEFLAGS': '-j --jobserver-auth=3,4'})
+        case('a jobserver of two descriptors is none', rc, out, 0, 'jobs: %d, the CPUs' % (os.cpu_count() or 1), '--parallel')
         rc, out = tool(build, '-R', '^t_pass$', env={'CMAKE_BUILD_PARALLEL_LEVEL': 'x'})
         case('a CMAKE_BUILD_PARALLEL_LEVEL that is no number', rc, out, 2,
              "CMAKE_BUILD_PARALLEL_LEVEL='x' is not a whole number of jobs from 1")

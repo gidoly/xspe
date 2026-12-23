@@ -1,8 +1,8 @@
 216 pairs, 214 of 128-bit vectors alone
   30 left: it is longer than 256 bits
   204 left: its rounding is in the word
-  6 left: its semantics cannot be compared
-  145 left: no VEX form has its opcode
+  13 left: its semantics cannot be compared
+  177 left: no VEX form has its opcode
   12 left: the VEX form asks for a CPU feature of its own
   1 left: the VEX form has other operands
   7 left: the VEX form is another instruction

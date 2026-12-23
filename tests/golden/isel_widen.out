@@ -1,13 +1,13 @@
-a product's high word through binary64: 58 forms, cost 21098; byte gathers 0
+a product's high word through binary64: 29 forms, cost 11377; byte gathers 0
   the last forms:
-  (%56 ISA.X86::VPSRLQ.XMM.XMM/M128.IMM8 %55 32)
-  (%57 ISA.X86::VPSLLQ.XMM.XMM/M128.IMM8 %56 32)
-  (%58 ISA.X86::VPOR.XMM.XMM.XMM/M128 %28 %57)
-a product of singles through doubles: 76 forms, cost 29476; byte gathers 0
+  (%27 ISA.X86::VPOR.YMM.YMM.YMM/M256 %25 %26)
+  (%28 ISA.X86::VPSRLQ.YMM.YMM.IMM8 %27 32)
+  (%29 ISA.X86::VPMOVQD.XMM/M128.YMM %28)
+a product of singles through doubles: 38 forms, cost 17044; byte gathers 0
   the last forms:
-  (%74 ISA.X86::VPOR.XMM.XMM.XMM/M128 %71 %73)
-  (%75 ISA.X86::VPSLLQ.XMM.XMM/M128.IMM8 %74 32)
-  (%76 ISA.X86::VPOR.XMM.XMM.XMM/M128 %37 %75)
+  (%36 ISA.X86::VPAND.YMM.YMM.YMM/M256 %35 %24)
+  (%37 ISA.X86::VPOR.YMM.YMM.YMM/M256 %34 %36)
+  (%38 ISA.X86::VPMOVQD.XMM/M128.YMM %37)
 even lanes: (:OP ISA.X86::VPANDQ.XMM.XMM.XMM/M128 :V128 (:V128 :V128) (:LEAF (VSPLAT 64 4294967295)) (:LEAF (:REG A)))
 odd lanes: (:OP ISA.X86::VPSRLQ.XMM.XMM/M128.IMM8 :V128 (:V128 (:IMM 8 :ZEXT)) (:LEAF (:REG A)) (:LEAF 32))
 packed: (:OP ISA.X86::VPOR.XMM.XMM.XMM/M128 :V128 (:V128 :V128) (:LEAF (:REG A)) (:OP ISA.X86::VPSLLQ.XMM.XMM/M128.IMM8 :V128 (:V128 (:IMM 8 :ZEXT)) (:LEAF (:REG B)) (:LEAF 32)))

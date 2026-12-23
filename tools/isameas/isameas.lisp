@@ -240,7 +240,9 @@
         ((numberp x) (format s "~A" (im-num x)))
         (t (format s "(")
            (let ((first t))
-             (dolist (e x) (unless first (format s " ")) (setq first nil) (im-print s e)))
+             (loop while (consp x)
+                   do (unless first (format s " ")) (setq first nil) (im-print s (pop x)))
+             (when x (format s " . ") (im-print s x))) ; a pair, as :FEATURE-ALIASES' are
            (format s ")"))))
 
 (defun im-model (base in name doc out)

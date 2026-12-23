@@ -164,10 +164,9 @@
 ;;; a copy, a transfer from the CPU: X, Y may wrap, W and H at most 1024 and 512).
 
 (declaim (notinline gpu-drawn gpu-written))
-
-(defun gpu-drawn (gpu)
-  "a primitive was drawn: (gpu-gfx gpu) holds it"
-  (declare (type gpu gpu) (ignorable gpu))
+(defun gpu-drawn (gpu command)
+  "a primitive whose first word is COMMAND was drawn: (gpu-gfx gpu) holds it, and GPU, a PRIM, what PX-TAKE took"
+  (declare (type gpu gpu) (type u32 command) (ignorable gpu command))
   nil)
 
 (defun gpu-written (gpu x y w h)

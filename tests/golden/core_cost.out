@@ -53,7 +53,7 @@ generic-cpu: generic cpu, median of skl skx glc rpl znver1 znver2 znver3 znver4
   vinsert from vinsr: lat 3.5 rtp 1.5 uops 2 median-8 units 1504 (:y units 1504)
   vmovmsk from vmovmsk: lat 4 rtp 1 uops 1 median-8 units 1004 (:y units 1004)
   vtest from vtest: lat 3.5 rtp 1 uops 2 median-8 units 1004 (:y units 1004)
-  vwiden from vpmovx: lat 1 rtp 0.5 uops 1 median-8 units 501 (:y units 1004)
+  vwiden from vpmovx vpmovn: lat 1 rtp 0.5 uops 1 median-8 units 501 (:y units 1004)
   vhadd from vhadd: lat 2.5 rtp 1.5 uops 3 median-8 units 1502 (:y units 1502)
   vsad from vsad: lat 3 rtp 0.75 uops 1 median-8 units 753 (:y units 753)
   vcvt from vcvt: lat 3.5 rtp 0.5 uops 1 median-8 units 504 (:y units 504)

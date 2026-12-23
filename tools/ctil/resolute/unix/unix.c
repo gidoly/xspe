@@ -490,6 +490,50 @@ int32_t CTIL_N(host_file_remove)(uint32_t path, uint32_t len)
 	return 0;
 }
 
+/* a file with the N bytes at EA in one step (src/lib/hosts.lisp): written beside it, then renamed over it */
+int32_t CTIL_N(host_file_replace)(uint32_t path, uint32_t len, uint32_t ea, uint32_t n)
+{
+	char name[4096], beside[4096 + 8], *real = NULL;
+	uint8_t buf[65536];
+	struct stat st;
+	uint32_t done = 0;
+	int fd, old, r = 0;
+	if (!guest_string(path, len, name, sizeof name))
+		return -1;
+	old = stat(name, &st) == 0;
+	if (old && access(name, W_OK) != 0)
+		return -2;
+	if (old)
+		real = realpath(name, NULL); /* (a link to it stays a link) */
+	snprintf(beside, sizeof beside, "%s.new", real && strlen(real) < sizeof name ? real : name);
+	fd = open(beside, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+	if (fd < 0)
+		r = -1;
+	while (r == 0 && done < n) {
+		uint32_t chunk = n - done > sizeof buf ? (uint32_t)sizeof buf : n - done;
+		ssize_t w;
+		CTIL_N(mem_copy_from)(buf, ea + done, chunk);
+		w = write(fd, buf, chunk);
+		if (w < 0 && errno == EINTR)
+			continue;
+		if (w <= 0)
+			r = -5;
+		else
+			done += (uint32_t)w;
+	}
+	if (r == 0 && old && fchmod(fd, st.st_mode & 0777) != 0)
+		r = -2;
+	if (fd >= 0 && close(fd) != 0 && r == 0)
+		r = -5;
+	if (r == 0 && rename(beside, real && strlen(real) < sizeof name ? real : name) != 0)
+		r = -2;
+	if (r != 0 && fd >= 0)
+		unlink(beside);
+	free(real);
+	dir_cache_bump();
+	return r;
+}
+
 /* the time of a file's last change in seconds since 1970, -1 when it is not there */
 int64_t CTIL_N(host_file_time)(uint32_t path, uint32_t len)
 {
@@ -1351,6 +1395,8 @@ static int64_t cbc_sys_ext(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, ui
 		/* those that every unix host has, with the same constants */
 		if (a0 == 73)
 			return flock((int)a1, (int)a2) < 0 ? cbc_err(errno) : 0;
+		if (a0 == 91)
+			return fchmod((int)a1, (mode_t)(a2 & 07777)) < 0 ? cbc_err(errno) : 0;
 		if (a0 == 102)
 			return (int64_t)getuid();
 		if (a0 == 109)
@@ -8670,6 +8716,8 @@ int32_t CTIL_N(host_dev_fence_wait)(int32_t fd, uint64_t deadline)
         return n > 0 ? 1 : 0;
     }
 }
+
+int32_t CTIL_N(host_dev_fence_ready)(int32_t fd) { return CTIL_N(host_dev_fence_wait)(fd, 0); }
 
 #if defined(__linux__)
 /* <linux/sync_file.h>'s SYNC_IOC_MERGE, a frozen ABI, under names of our own as ntsync.h does: xcc's C library has not that

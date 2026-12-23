@@ -40,13 +40,16 @@ set(rec_auto_gen ${CMAKE_CURRENT_BINARY_DIR}/gen/rec)
 # to C with -m32 -march=i486 where the compiler can (XSPE_HAVE_I486, tests/CMakeLists.txt), so the blocks
 # are i486 code; the machine's part is tests/rec/vrn64.lisp's, the build it stands in tests/rec/vrbuild.lisp's (first,
 # as a build's gen/build.lisp: the MIPS description reads the build as its macros expand)
+# what stands for the N64 in every test of src/rec/n64.lisp: its stand-in, and the machine's own files that need no device
+set(rec_n64_stand ${XSPE_CORE_WAITTURN} ${CMAKE_CURRENT_LIST_DIR}/vrn64.lisp ${PROJECT_SOURCE_DIR}/src/sys/n64/libultra.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/n64/waits.lisp)
 if(NOT DEFINED XSPE_HAVE_I486)
     message(FATAL_ERROR "XSPE_HAVE_I486 is not defined: its check (tests/CMakeLists.txt, check_c_source_runs) must run before the i486 tests read it")
 endif()
 if(XSPE_HAVE_I486)
     xspe_mips_files(rec_vr vr4300 ON)
     i386_files(rec_vr_i386 i486 ${PROJECT_SOURCE_DIR}/tests/isa/x86/ia32/feat0.lisp)
-    set(rec_vr_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/vrbuild.lisp ${rec_vr} ${CMAKE_CURRENT_LIST_DIR}/vrn64.lisp ${PROJECT_SOURCE_DIR}/src/sys/n64/libultra.lisp ${rec_vr_i386}
+    set(rec_vr_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/vrbuild.lisp ${rec_vr} ${rec_n64_stand} ${rec_vr_i386}
         ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/i486.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp
         ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${XSPE_ISEL_MIPSI386})
     foreach(f package regmap)
@@ -69,7 +72,7 @@ endif()
 # programs (vrdiff.lisp), in any build on an x86-64 machine: the blocks are x86-64 code
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     xspe_mips_files(rec_vr vr4300 ON)
-    set(rec_vr_x86_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/vrbuild.lisp ${rec_vr} ${CMAKE_CURRENT_LIST_DIR}/vrn64.lisp ${PROJECT_SOURCE_DIR}/src/sys/n64/libultra.lisp ${XSPE_X86_BUILD}
+    set(rec_vr_x86_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/vrbuild.lisp ${rec_vr} ${rec_n64_stand} ${XSPE_X86_BUILD}
         ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_MIPSX86})
     foreach(f package regmap)
         list(APPEND rec_vr_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
@@ -83,7 +86,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
             "-DINPUT=${rec_vr_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/vrdiff.lisp" -DNAME=rec_vr4300_x86
             -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_vr4300_x86.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
-    # its emitters' search in workers (src/isel/guest-mips.lisp, MIPS-REC-VARIANTS), as a kit's: the same plans
+    # its emitters' search in workers (src/isel/guest-mips.lisp, MIPS-REC-ROWS), as a kit's: the same plans
     # as the other MIPS rec tests' one process
     set_tests_properties(rec_vr4300_x86 PROPERTIES LABELS golden ${xspe_rec_props})
     xspe_ctil_opts(TESTS rec_vr4300_x86 OPTS --workers ${xspe_rec_workers})
@@ -100,7 +103,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
 # whose macros it takes) against its interpreter (rspdiff.lisp): both MIPS models, its code in IMEM
 # kept by content (lcode.lisp)
     xspe_mips_files(rec_rsp "vr4300;rsp" ON)
-    set(rec_rsp_x86_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/vrbuild.lisp ${rec_rsp} ${CMAKE_CURRENT_LIST_DIR}/vrn64.lisp ${PROJECT_SOURCE_DIR}/src/sys/n64/libultra.lisp
+    set(rec_rsp_x86_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/vrbuild.lisp ${rec_rsp} ${rec_n64_stand}
         ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_MIPSX86})
     foreach(f package regmap)
         list(APPEND rec_rsp_x86_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
@@ -131,7 +134,7 @@ block(PROPAGATE rec_n64_a64_rec)
     set(rec_n64_a64_rec ${XSPE_LISP})
 endblock()
 set(rec_n64_a64_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/vrbuild.lisp ${rec_n64_a64_mips}
-    ${CMAKE_CURRENT_LIST_DIR}/vrn64.lisp ${PROJECT_SOURCE_DIR}/src/sys/n64/libultra.lisp
+    ${rec_n64_stand}
     ${XSPE_A64_EL0} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${XSPE_ISEL_MIPSA64} ${rec_n64_a64_rec})
 xspe_lower_run(rec_n64_a64 rec_n64_a64 NO_ECL
     ${rec_n64_a64_lisp} ${CMAKE_CURRENT_LIST_DIR}/n64a64.lisp)
@@ -170,7 +173,7 @@ block(PROPAGATE rec_n64_ppc_rec)
     set(rec_n64_ppc_rec ${XSPE_LISP})
 endblock()
 set(rec_n64_ppc_lisp ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/vrbuild.lisp ${rec_n64_ppc_mips}
-    ${CMAKE_CURRENT_LIST_DIR}/vrn64.lisp ${PROJECT_SOURCE_DIR}/src/sys/n64/libultra.lisp
+    ${rec_n64_stand}
     ${rec_r3k_ppc_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_PPC} ${XSPE_ISEL_MIPSPPC} ${rec_n64_ppc_rec})
 xspe_lower_run(rec_n64_ppc rec_n64_ppc NO_ECL
     ${rec_n64_ppc_lisp} ${CMAKE_CURRENT_LIST_DIR}/n64ppc.lisp)
@@ -720,10 +723,42 @@ xspe_eval_test(rec_slots ${XSPE_CORE} ${XSPE_X86} ${XSPE_A64_EL0} ${XSPE_SPU} ${
 # executor (spuloop.lisp: the loop, for the tests that run it)
 xspe_eval_test(rec_spublock ${XSPE_CORE} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC}
     ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${CMAKE_CURRENT_LIST_DIR}/spuloop.lisp ${CMAKE_CURRENT_LIST_DIR}/spublock.lisp)
+# random straight pieces of the SPU's instructions, as SPU-EMIT-PLAN writes them and after SPU-TIDY, against their bodies
+xspe_eval_test(rec_sputidy ${XSPE_CORE} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC}
+    ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${CMAKE_CURRENT_LIST_DIR}/sputidy.lisp)
 # the RSP's loads and stores in its DMEM out of aligned quadwords, at each of the 4096 addresses against the RSP's own
 xspe_mips_files(rec_spumem_rsp rsp OFF)
 xspe_eval_test(rec_spumem ${XSPE_CORE} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${rec_spumem_rsp}
     ${PROJECT_SOURCE_DIR}/src/rec/package.lisp ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${CMAKE_CURRENT_LIST_DIR}/spumem.lisp)
+# the RSP's blocks written for the SPU by the kit's own recompiler (spukit.lisp): the bytes, and each block run against
+# the RSP's own step and against genspu.lisp's program of the same words; then the writer lowered to C, whose bytes are
+# the evaluator's
+set(rec_spukit ${XSPE_CORE} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${rec_spumem_rsp} ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp)
+foreach(f package emitspu spujobs spuguest genspu regmap)
+    list(APPEND rec_spukit ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+endforeach()
+foreach(f rspspum hosts emit spurun vec space gen spurungen)
+    list(APPEND rec_spukit ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+endforeach()
+list(APPEND rec_spukit ${CMAKE_CURRENT_LIST_DIR}/spukitplans.lisp ${PROJECT_SOURCE_DIR}/src/rec/rspspu.lisp ${CMAKE_CURRENT_LIST_DIR}/spukitword.lisp)
+set(rec_spukit_judge ${CMAKE_CURRENT_LIST_DIR}/rspstate.lisp ${CMAKE_CURRENT_LIST_DIR}/rspspu.lisp ${CMAKE_CURRENT_LIST_DIR}/spukitjudge.lisp)
+xspe_eval_test(rec_spukit ${rec_spukit} ${CMAKE_CURRENT_LIST_DIR}/spukit.lisp ${rec_spukit_judge} ${CMAKE_CURRENT_LIST_DIR}/spukitrun.lisp)
+xspe_lower_run(rec_spukitc rec_spukitc NO_ECL ${rec_spukit} ${CMAKE_CURRENT_LIST_DIR}/spukit.lisp)
+# every form of an access at every place; genspu.lisp's programs with branches; and the plans, proved as a kit takes them
+xspe_eval_test(rec_spuplaces ${rec_spukit} ${CMAKE_CURRENT_LIST_DIR}/spukit.lisp ${rec_spukit_judge} ${CMAKE_CURRENT_LIST_DIR}/spuplaces.lisp)
+xspe_eval_test(rec_spugen ${rec_spukit} ${rec_spukit_judge} ${CMAKE_CURRENT_LIST_DIR}/rspmix.lisp ${CMAKE_CURRENT_LIST_DIR}/spugen.lisp)
+xspe_eval_test(rec_spuplans ${XSPE_CORE} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${rec_spumem_rsp} ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/spuplans.lisp)
+set_tests_properties(rec_spuplans PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS} TIMEOUT 3600)
+xspe_ctil_opts(TESTS rec_spuplans OPTS --workers ${XSPE_CTIL_WORKERS})
+# and programs with branches, which grow piece by piece (spuprog.lisp), the same two ways
+xspe_eval_test(rec_spuprog ${rec_spukit} ${CMAKE_CURRENT_LIST_DIR}/spuprog.lisp ${rec_spukit_judge} ${CMAKE_CURRENT_LIST_DIR}/spuprogrun.lisp)
+xspe_lower_run(rec_spuprogc rec_spuprogc NO_ECL ${rec_spukit} ${CMAKE_CURRENT_LIST_DIR}/spuprog.lisp)
+# the program that takes jobs on an SPU, written from their description (src/rec/spujobs.lisp): two devices' jobs, and the
+# RSP's programs through it as a kit runs them
+xspe_eval_test(rec_spujobs ${XSPE_CORE} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${PROJECT_SOURCE_DIR}/src/rec/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/emitspu.lisp ${PROJECT_SOURCE_DIR}/src/rec/spujobs.lisp ${CMAKE_CURRENT_LIST_DIR}/spujobs.lisp)
+xspe_eval_test(rec_spujobsrsp ${rec_spukit} ${CMAKE_CURRENT_LIST_DIR}/spukit.lisp ${rec_spukit_judge} ${CMAKE_CURRENT_LIST_DIR}/spujobsrsp.lisp)
 
 if(NOT "ppc" IN_LIST XSPE_GUESTS)
     return()
@@ -745,6 +780,10 @@ block(PROPAGATE rec_x86)
 endblock()
 set(rec_lisp_pinned ${XSPE_CORE} ${XSPE_PPC} ${XSPE_SPU} ${XSPE_SPIRV} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_X86} ${isel_ppu_start} ${XSPE_ISEL_PPCX86} ${XSPE_ISEL_SPUX86} ${isel_ppu_plans} ${rec_x86})
 xspe_eval_test(rec_enc ${rec_lisp_pinned} ${rec_t}/enc.lisp)
+# what a word of the N64's RSP writes as registers of an SPU (spuguest.lisp), against the RSP's own executor
+xspe_mips_files(rec_spuguest_rsp rsp OFF)
+xspe_eval_test(rec_spuguest ${XSPE_CORE} ${rec_spuguest_rsp} ${XSPE_ISEL_CORE} ${rec_core}/package.lisp ${rec_core}/spuguest.lisp
+    ${rec_t}/spuguest.lisp)
 # the A64 emitter's composite forms word by word (the halfword store with REV16, the 7-bit shifts, NEON/FP glue & pool), on any host
 set(rec_a64emit_regmap)
 xspe_rec_auto_regmap(rec_a64emit_regmap "${rec_auto_gen}" ppc a64)

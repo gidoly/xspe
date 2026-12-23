@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Each form of devregslips.lisp alone after the devices of devregbox.lisp: ctil stops with its reason.
 #   cmake -DCTIL=... "-DFILES=a.lisp|b.lisp" -DSLIPS=devregslips.lisp -DGOLDEN=... -DOUT=DIR -P devregslips.cmake
+cmake_minimum_required(VERSION 3.28)
 string(REPLACE "|" ";" files "${FILES}")
 file(STRINGS ${SLIPS} slips REGEX "^\\(")
 file(MAKE_DIRECTORY ${OUT})

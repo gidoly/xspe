@@ -4,12 +4,14 @@
 ;;;; Loaded by the binary only (XSPE_MACHINE_MAIN), after the presenter.
 ;;;;
 ;;;; With *VK-RASTER* 1 (--raster 1) the presenter keeps a copy of VRAM on
-;;;; the GPU (src/present/raster.lisp): every primitive the GPU draws, said
-;;;; in the abstract state, is drawn there exactly by compute shaders, and
-;;;; what VRAM gets otherwise (fills, copies, transfers from the CPU) is
-;;;; uploaded from the machine's VRAM; the display area is shown from that
-;;;; copy. The machine's VRAM stays the reference rasterizer's, the one the
-;;;; CPU reads and the frame hashes are made of: --raster-check N compares
+;;;; the GPU (src/present/raster.lisp): every primitive the GPU draws is
+;;;; drawn there from the GPU's own rules (src/isa/psxgpu/prim.lisp and
+;;;; pixel.lisp, by src/present/pixeldraws.lisp), and what VRAM gets
+;;;; otherwise (fills, copies, transfers from the CPU) is uploaded from the
+;;;; machine's VRAM; the display area is shown from that copy. The
+;;;; processor draws every primitive as well (src/isa/psxgpu/draw.lisp):
+;;;; the machine's VRAM is what the CPU reads and what the frame hashes are
+;;;; made of. --raster-check N compares
 ;;;; the two every N frames.
 ;;;;
 ;;;; In a build whose GPU host is the Voodoo (src/present/vdraster.lisp) the
@@ -115,17 +117,24 @@
             (setq n (+ n 1))))))
     n))
 
-(defun gpu-drawn (gpu)
-  "the primitive the reference drew, to the presenter: 2 is its CPU side (a Voodoo build's
-   hybrid, src/present/vdraster.lisp): the rectangle it wants uploaded from VRAM"
+(macrolet ((px-card () `(present:define-pixel-draws (px-card ,@(first *px-draws*)) ,@(rest *px-draws*)))) (px-card))
+
+(defun gpu-drawn (gpu command)
+  "the primitive the processor drew, to the presenter: by its rules, or said in the abstract state to a card with other
+   means (src/present/vdraster.lisp), whose 2 is the part that the processor does: the rectangle it wants from VRAM"
+  (declare (type prim gpu) (type u32 command) (ignorable command))
   (when (= *vk-raster* 1)
-    (let ((r (present:present-raster-draw (gpu-gfx gpu))))
-      (declare (type u8 r))
-      (if (= r 2)
-          (gpu-written gpu (present:present-raster-want-x) (present:present-raster-want-y)
-                       (present:present-raster-want-w) (present:present-raster-want-h))
-          (when (and (= r 1) (> *raster-check-draws* 0))
-            (ps1-draw-check gpu)))))
+    (build-case
+      ((:gpu-voodoo :gpu-pica)
+       (let ((r (present:present-raster-draw (gpu-gfx gpu))))
+         (declare (type u8 r))
+         (if (= r 2)
+             (gpu-written gpu (present:present-raster-want-x) (present:present-raster-want-y)
+                          (present:present-raster-want-w) (present:present-raster-want-h))
+             (when (and (= r 1) (> *raster-check-draws* 0))
+               (ps1-draw-check gpu)))))
+      (t (do-px-draws (gpu command from to) (px-card gpu command from to)
+           (gpu-written gpu 0 (wrap 32 from) 1024 (wrap 32 (max 0 (- to from))))))))
   nil)
 
 (defun gpu-written (gpu x y w h)

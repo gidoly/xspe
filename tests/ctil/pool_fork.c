@@ -66,6 +66,7 @@ int main(void)
 	if (pid == 0) {
 		in_child = 1;
 		alarm(5);
+#ifndef CTIL_POOL_ALONE /* the pool of a processor with no atomic access to 8 bytes is its caller: nothing is left of it */
 		for (i = 0; i < CTIL_POOL_SLOTS; i++) {
 			if (ctil_pool_jobs[i].used != 0 || ctil_pool_jobs[i].word != 0) {
 				fprintf(stderr, "pool_fork: ctil_pool_forget left slot %u (used=%u word=%llx)\n", i,
@@ -81,6 +82,7 @@ int main(void)
 		/* Start the child's pool before submitting a child job, so that a job of the
 		 * parent's that is still there runs now, and not after child_job. */
 		ctil_pool_make(4);
+#endif
 		{
 			struct timespec ts = { 0, 20000000L };
 			nanosleep(&ts, NULL);

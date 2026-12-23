@@ -23,7 +23,7 @@ vxor: SPU 2 + 1, VMX 2 + 1
 vmov: SPU 2 + 2, VMX 2 + 2
 vrcph: SPU 12 + 12, VMX 5 + 5
 PowerPC with VMX: 0 otherwise than VMX alone
-its scalar tiles: addu 2 + 0, sll 2 + 0, sltu 1 + 0, ori 1 + 0
+its scalar tiles: addu 2 + 0, sll 1 + 0, sltu 1 + 0, ori 1 + 0
 proved on ppc: vmudl vmrg vadd vlt
 proved on spu-vec: vmudl vmrg vadd vlt
 [exit 0]

@@ -48,26 +48,26 @@
 (defun present::amr-on-submit (ib-dwords)
   "execute every PKT3_DISPATCH_DIRECT in the submitted PM4 IB on rdnaexec.lisp against *AM*'s BOs"
   (declare (type u32 ib-dwords))
-  (let* ((g present::*am*)
-         (ib-m (aref (amdgpu-bo-map g) present::*amr-bo-ib*))
+  (let* ((g (present::am-device))
+         (ib-m (aref (amdgpu-bo-map g) (present::amr-slot-of present::*amr-bo-ib*)))
          (ib-base (rdna-ib-base present::*amr-ib*))
-         (sh-m (aref (amdgpu-bo-map g) present::*amr-bo-sh*))
-         (sh-base (aref (amdgpu-bo-va g) present::*amr-bo-sh*))
-         (mem-m (aref (amdgpu-bo-map g) present::*amr-bo-mem*))
-         (mem-h (aref (amdgpu-bo-handle g) present::*amr-bo-mem*))
-         (mem-va (aref (amdgpu-bo-va g) present::*amr-bo-mem*))
-         (ka-m (aref (amdgpu-bo-map g) present::*amr-bo-ka*))
-         (ka-va (aref (amdgpu-bo-va g) present::*amr-bo-ka*))
-         (ka-sz (aref (amdgpu-bo-bytes g) present::*amr-bo-ka*))
-         (up-m (aref (amdgpu-bo-map g) present::*amr-bo-up*))
-         (up-va (aref (amdgpu-bo-va g) present::*amr-bo-up*))
-         (up-sz (aref (amdgpu-bo-bytes g) present::*amr-bo-up*))
-         (out-m (aref (amdgpu-bo-map g) present::*amr-bo-out*))
-         (out-va (aref (amdgpu-bo-va g) present::*amr-bo-out*))
-         (out-sz (aref (amdgpu-bo-bytes g) present::*amr-bo-out*))
-         (rb-m (aref (amdgpu-bo-map g) present::*amr-bo-rb*))
-         (rb-va (aref (amdgpu-bo-va g) present::*amr-bo-rb*))
-         (rb-sz (aref (amdgpu-bo-bytes g) present::*amr-bo-rb*))
+         (sh-m (aref (amdgpu-bo-map g) (present::amr-slot-of present::*amr-bo-sh*)))
+         (sh-base (aref (amdgpu-bo-va g) (present::amr-slot-of present::*amr-bo-sh*)))
+         (mem-m (aref (amdgpu-bo-map g) (present::amr-slot-of present::*amr-bo-mem*)))
+         (mem-h (aref (amdgpu-bo-handle g) (present::amr-slot-of present::*amr-bo-mem*)))
+         (mem-va (aref (amdgpu-bo-va g) (present::amr-slot-of present::*amr-bo-mem*)))
+         (ka-m (aref (amdgpu-bo-map g) (present::amr-slot-of present::*amr-bo-ka*)))
+         (ka-va (aref (amdgpu-bo-va g) (present::amr-slot-of present::*amr-bo-ka*)))
+         (ka-sz (aref (amdgpu-bo-bytes g) (present::amr-slot-of present::*amr-bo-ka*)))
+         (up-m (aref (amdgpu-bo-map g) (present::amr-slot-of present::*amr-bo-up*)))
+         (up-va (aref (amdgpu-bo-va g) (present::amr-slot-of present::*amr-bo-up*)))
+         (up-sz (aref (amdgpu-bo-bytes g) (present::amr-slot-of present::*amr-bo-up*)))
+         (out-m (aref (amdgpu-bo-map g) (present::amr-slot-of present::*amr-bo-out*)))
+         (out-va (aref (amdgpu-bo-va g) (present::amr-slot-of present::*amr-bo-out*)))
+         (out-sz (aref (amdgpu-bo-bytes g) (present::amr-slot-of present::*amr-bo-out*)))
+         (rb-m (aref (amdgpu-bo-map g) (present::amr-slot-of present::*amr-bo-rb*)))
+         (rb-va (aref (amdgpu-bo-va g) (present::amr-slot-of present::*amr-bo-rb*)))
+         (rb-sz (aref (amdgpu-bo-bytes g) (present::amr-slot-of present::*amr-bo-rb*)))
          (pgm-lo 0) (pgm-hi 0) (local-x 32) (ka-lo 0) (ka-hi 0) (pos 0))
     (rdna-exec-reset-mem)
     (rdna-exec-map-va mem-va +draw-bytes+)
@@ -149,7 +149,7 @@
 
 ;;; ---- PS1 GPU hooks (reference rasterizer + sxspr on amdgpu) --------------------------------------
 
-(defvar *g* (make-gpu))
+(defvar *g* (make-prim))
 (defparameter *seed* #x13572468)
 
 (defun rnd (n)
@@ -163,10 +163,6 @@
         (present-raster-put16 (+ at o) (vram-ref *g* (+ x i) (+ y j)))
         (incf o 2)))
     (present-raster-upload x y w h at)))
-
-(defun isa.psxgpu::gpu-drawn (gpu)
-  (present-raster-draw (gpu-gfx gpu))
-  nil)
 
 (defun isa.psxgpu::gpu-written (gpu x y w h)
   (declare (ignorable gpu))
@@ -196,7 +192,7 @@
 
 (defun check-show (ox oy w h wide)
   (let ((rc (present-raster-show ox oy w h wide))
-        (out-m (aref (amdgpu-bo-map present::*am*) present::*amr-bo-out*))
+        (out-m (aref (amdgpu-bo-map (present::am-device)) (present::amr-slot-of present::*amr-bo-out*)))
         (apart 0))
     (unless (= rc 0)
       (error "present_ps1am: present-raster-show failed (~D)" rc))
@@ -291,7 +287,7 @@
 (put #x42FFFF00) (put (xy 2 28)) (put (xy 61 3))
 
 (format t "draws (tri+quad+rect+line): ~D halfwords apart (drawn ~D, skipped ~D)~%"
-        (compare-rect 0 0 64 32) (rs-draws *raster*) (rs-skipped *raster*))
+        (compare-rect 0 0 64 32) *drawn* (+ *nothing* *left*))
 
 ;; 6. Display show: 15-bit and 24-bit output pictures
 (format t "show 15-bit 32x16: ~D pixels apart~%" (check-show 0 0 32 16 0))

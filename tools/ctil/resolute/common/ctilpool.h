@@ -47,7 +47,9 @@
 #define CTIL_POOL_FN static
 #endif
 
-#if defined(__x86_64__) || defined(__i386__)
+#if defined(__xspe_cc__)
+#define CTIL_POOL_PAUSE() ((void)0) /* xcc (tools/xcc) has no built-in for it */
+#elif defined(__x86_64__) || defined(__i386__)
 #define CTIL_POOL_PAUSE() __builtin_ia32_pause()
 #elif defined(__aarch64__)
 #define CTIL_POOL_PAUSE() __asm__ __volatile__("yield")
@@ -55,18 +57,65 @@
 #define CTIL_POOL_PAUSE() ((void)0)
 #endif
 
+#if defined(__GCC_ATOMIC_LLONG_LOCK_FREE) && __GCC_ATOMIC_LLONG_LOCK_FREE != 2
+/* A processor with no atomic access to 8 bytes (an i486, 32-bit PowerPC and MIPS): the slots' words need one. The machines
+ * of these have one core, so their pool is its caller: each loop is a C loop, and the lock keeps two threads from outside
+ * from being worker 0 at once, as below. */
+#define CTIL_POOL_ALONE 1
+
+typedef void (*ctil_pool_fn)(void *ctx, uint32_t i);
+
+static pthread_mutex_t ctil_pool_lock = PTHREAD_MUTEX_INITIALIZER; /* the loop from outside */
+static CTIL_POOL_OWN uint32_t ctil_pool_inside;                    /* 1 in an iteration */
+
+CTIL_POOL_FN void ctil_pool_for(ctil_pool_fn fn, void *ctx, uint32_t n, uint32_t w)
+{
+	uint32_t i, outside = !ctil_pool_inside;
+	(void)w;
+	if (n == 0)
+		return;
+	if (outside) {
+		pthread_mutex_lock(&ctil_pool_lock);
+		ctil_pool_inside = 1;
+	}
+	for (i = 0; i < n; i++)
+		fn(ctx, i);
+	if (outside) {
+		ctil_pool_inside = 0;
+		pthread_mutex_unlock(&ctil_pool_lock);
+	}
+}
+
+CTIL_POOL_FN uint32_t ctil_pool_self(void) { return 0; }
+
+CTIL_POOL_FN void ctil_pool_forget(void)
+{
+	static const pthread_mutex_t m0 = PTHREAD_MUTEX_INITIALIZER;
+	ctil_pool_lock = m0;
+	ctil_pool_inside = 0;
+}
+
+#else
+
 #define CTIL_POOL_SLOTS 64
 #define CTIL_POOL_SPIN 4096 /* a free thread's looks for work before it sleeps */
 
 typedef void (*ctil_pool_fn)(void *ctx, uint32_t i);
 
+/* 32-bit x86 has a structure's 8-byte fields on 4 bytes, and its atomic access to them wants 8 */
+#if defined(__GNUC__)
+#define CTIL_POOL_WHOLE8 __attribute__((aligned(8)))
+#else
+#define CTIL_POOL_WHOLE8
+#endif
+
 typedef struct ctil_pool_job {
-	uint64_t word;      /* generation << 32 | the next iteration */
+	uint64_t word CTIL_POOL_WHOLE8; /* generation << 32 | the next iteration */
 	uint32_t used;      /* 0 free, 2 claimed and its job not yet whole, 1 while its loop runs */
 	uint32_t n;         /* the iterations */
 	uint32_t left;      /* the iterations not yet done */
 	uint32_t depth;     /* 0: a loop outside any; 1 + the depth of the iteration that met it */
-	uint64_t up;        /* the slots of the loops that it lies in, a bit each */
+	uint64_t up CTIL_POOL_WHOLE8;   /* the slots of the loops that it lies in, a bit each */
 	ctil_pool_fn fn;
 	void *ctx;
 } ctil_pool_job;
@@ -344,5 +393,7 @@ CTIL_POOL_FN void ctil_pool_forget(void)
 	ctil_pool_up = 0;
 	ctil_pool_me = 0;
 }
+
+#endif /* CTIL_POOL_ALONE */
 
 #endif

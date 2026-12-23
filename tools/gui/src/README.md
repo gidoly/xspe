@@ -16,13 +16,43 @@ it is there, else on the C menu's file, `$XDG_CONFIG_HOME/xspe/xmb.cfg` or
 `~/.config/xspe/xmb.cfg` (on Windows with no `HOME`, `%APPDATA%/xspe/xmb.cfg`), else on
 a new `xspe.conf`, where a system has no such folder, as a console. The browser starts
 in the user's own folder and goes up to the root of it all. Below, `xspe.conf` stands
-for that file. Left and right switch categories.
+for that file. A save writes it whole beside itself and renames it, and keeps what
+another menu or an editor changed in it meanwhile, but for what was changed here too.
+Left and right switch categories.
 Use up and down to select a row, Enter to open it, and Escape to return or
 quit. Activating a game row resolves its kit path (`kit.<machine>` in
 `xspe.conf`, else a sibling `kit.<machine>[.<model>][.<mode>]` executable), adds
 the machine's options out of `xspe.conf` (`opt.<machine>.<mode>.<option>`, the C
 menu's keys) and either launches it via `host-exec-run` or writes a cross-platform `machine`/`kit`/`game`
 handoff file when `--launch-out PATH` (or `launch.out` in `xspe.conf`) is set.
+
+## On Windows
+
+A build by a Windows toolchain takes the same option. A release is made on another
+system: the menu is lowered to C there, once for every CPU, and the target's compiler
+makes the programs of it (`release.cmake`).
+
+```sh
+cmake -S . -B build -G Ninja -DXSPE_MACHINE=cbc -DXSPE_XMB_RELEASE=windows
+cmake --build build --target xspe_xmb_release
+x86_64-w64-mingw32-clang -O2 @build/xmb-windows/menu.rsp -o xspe.exe
+x86_64-w64-mingw32-clang -O2 @build/xmb-windows/builder.rsp -o xmbtools.exe
+```
+
+What each needs beside itself:
+
+- `xspe.exe` needs nothing but Windows: `kernel32`, `user32`, `gdi32`, the Universal C
+  Runtime, and `xinput1_4.dll` for the pads where it is there. The compiler's own
+  runtime is linked in.
+- Its letters are Windows' own, read in place: `C:/Windows/Fonts/segoeui.ttf` and
+  `segoeuib.ttf`, else `ui.font` and `ui.font.bold`. With neither, they are the menu's
+  5 by 8 dots, ASCII alone, and the log says so.
+- "Make it" and "Update xspe sources" need `xmbtools.exe` in the same folder. Without
+  it both rows are grey and say so. The sources need libgit2 in it, which the caller
+  links (`XSPE_HAVE_LIBGIT2`), and an emulator needs a C compiler: a system's own or
+  xspe's `xcc`.
+
+## Touch
 
 The raw RGBA touch controller overlay (`src/lib/touch.lisp`, shared by both the
 cross-bar and every console kit presenter) draws hollow 1-2 px geometric
@@ -65,6 +95,13 @@ other's emulators, and its `gui/log.txt` has every line that Messages shows. One
 emulator is made at a time, and the menu stays in use meanwhile. Where there is no
 compiler, no sources or no builder, the row is grey and says so.
 
+The same builder fetches the sources and brings them up to date, in Settings
+(`sources.lisp`): "Download" where there are none, into `src=FOLDER` or where the
+builder would put them, else "Update", and "Sources branch" for the branch that they
+follow (`sync.branch`, `main` without it). It needs libgit2, which CMake takes where
+pkg-config knows it; a builder without it leaves both rows grey. A folder with changes
+or commits of the user's own is not touched, and the row says so.
+
 A computer's memory, cards and disks are rows too (`own.lisp`), and a copy of all
 choices can be kept as a machine of the user's own, `mine.N`. The keys are the C
 menu's. A disk marked to be committed is committed by the next run only while it has
@@ -99,6 +136,7 @@ same dot for dot, drawn with one set of letters.
 | `rows.lisp` | the table of rows that the picture, the keys, a press and the text cases read |
 | `kits.lisp` | the emulators that are here, and the options that each takes |
 | `making.lisp` | the builder beside the menu, the messages |
+| `sources.lisp` | xspe's sources fetched and brought up to date, and their branch |
 | `lists.lisp` | what the lists hold, the settings, the look, the dialogs, what the keys do |
 | `own.lisp` | a machine's memory, cards and disks, and the user's own machines |
 | `machine.lisp` | a machine's page |

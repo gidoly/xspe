@@ -14,8 +14,8 @@
 
 (in-package :present-raster-test)
 
-(declaim (type gpu *g*) (type u32 *seed*))
-(defvar *g* (make-gpu))
+(declaim (type prim *g*) (type u32 *seed*))
+(defvar *g* (make-prim))
 (defparameter *seed* #x2545F491)
 
 (defun rnd (n)
@@ -33,10 +33,6 @@
         (host-vkp-put16 (+ at o) (vram-ref *g* (+ x i) (+ y j)))
         (setq o (+ o 2))))
     (present-raster-upload x y w h at)))
-
-(defun gpu-drawn (gpu)
-  (present-raster-draw (gpu-gfx gpu))
-  nil)
 
 (defun gpu-written (gpu x y w h)
   (declare (type u32 x y w h) (ignorable gpu))
@@ -177,6 +173,6 @@
               (t (transfer))))
           (check (+ round 1)))
         (check-corner)
-        (host-write-string "drawn ") (host-write-udec (rs-draws *raster*))
-        (host-write-string " skipped ") (host-write-udec (rs-skipped *raster*)) (host-newline)
+        (host-write-string "drawn ") (host-write-udec *drawn*) (host-write-string ", cover nothing ") (host-write-udec *nothing*)
+        (host-write-string ", left to the processor ") (host-write-udec *left*) (host-newline)
         (present-close))))

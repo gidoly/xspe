@@ -38,8 +38,10 @@ MARK: 40 of 40 words as the executor
 STEP: 40 of 40 words as the executor
 OWN: 40 of 40 words as the executor
 random programs: 289 of 300 as the executor, 11 that are no graph, 0 wrong
+with the fields from a node: 291 of 300 as the executor, 9 that are no graph, 0 wrong
 a store read back by the other name, and by its own: T
 with an instruction left out of the graph: seen
+fields of 6 widths at 96 places of a word of 128 bits: 0 wrong
 a read after a write, by the other name: (a read after a write of the same memory MEM (LOGAND %AT2 63))
 the same by one name: (a read after a write of the same memory MEM (LOGAND %AT2 63))
 two files of one slot: (two files of one :slot, the second should be a view (:alias) TWIN SPARE)
@@ -60,4 +62,10 @@ two places of a memory that this program does not store to: a graph
 one place by the same field: a graph
 two places by one name: no graph, a second place
 a neighbour's word by a view's name: a graph
+two rows: proved
+one row: FETCH can read MEM outside of the reach declared for it: (0 (ASH B 1) 8 1)
+seven words of them: FETCH can read MEM outside of the reach declared for it: (0 (ASH B 1) 7 2)
+not declared: FETCH reads MEM, and its reach is not declared
+two rows again: proved
+boxes of the memory that meet the two rows: 1440 of 2304, 0 wrong; an instruction that reads nothing: 0
 [exit 0]

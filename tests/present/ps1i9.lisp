@@ -10,7 +10,7 @@
 
 (in-package :present-ps1i9-test)
 
-(defvar *g* (make-gpu))
+(defvar *g* (make-prim))
 (defparameter *seed* #x13572468)
 
 (defun rnd (n)
@@ -24,10 +24,6 @@
         (present-raster-put16 (+ at o) (vram-ref *g* (+ x i) (+ y j)))
         (incf o 2)))
     (present-raster-upload x y w h at)))
-
-(defun isa.psxgpu::gpu-drawn (gpu)
-  (present-raster-draw (gpu-gfx gpu))
-  nil)
 
 (defun isa.psxgpu::gpu-written (gpu x y w h)
   (declare (ignorable gpu))
@@ -168,7 +164,7 @@
 (put #x42FFFF00) (put (xy 2 28)) (put (xy 61 3))
 
 (format t "draws (tri+quad+rect+line): ~D halfwords apart (drawn ~D, skipped ~D)~%"
-        (compare-rect 0 0 64 32) (rs-draws *raster*) (rs-skipped *raster*))
+        (compare-rect 0 0 64 32) *drawn* (+ *nothing* *left*))
 
 ;; 6. Display show: 15-bit and 24-bit output pictures
 (format t "show 15-bit 32x16: ~D pixels apart~%" (check-show 0 0 32 16 0))

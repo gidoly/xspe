@@ -180,13 +180,7 @@
     (let ((i (config-index ui key)))
       (declare (type u32 i))
       (when (/= i 0)
-        (loop for k from i below (ui-keys ui) do
-          (macrolet ((down (slots)
-                       `(let ((from (slot-address ui (+ ,slots k))))
-                          (declare (type u32 from))
-                          (copy-text (slot-address ui (+ ,slots -1 k)) from (cstr-len from slot-size)))))
-            (down key-slots) (down value-slots)))
-        (setf (ui-keys ui) (- (ui-keys ui) 1))))
+        (key-drop ui (- i 1))))
     1))
 
 (defun save-reason ()
@@ -196,12 +190,32 @@
         ((= *save-end* save-no-beside) (line-more "as no file can be made beside it"))
         ((= *save-end* save-no-room) (line-more "as the disk has no room for it"))
         ((= *save-end* save-no-file) (line-more "as it may not be changed"))
+        ((= *save-end* save-theirs-long)
+         (line-more "as another program put a setting of ") (add-number *save-over*)
+         (line-more " bytes into it, and there is room for ") (add-number (- slot-size 1)))
+        ((= *save-end* save-theirs-many)
+         (line-more "as it would have ") (add-number *save-over*)
+         (line-more " settings with those of another program, and there is room for ") (add-number max-entries))
+        ((= *save-end* save-theirs-odd) (line-more "as another program put a line into it that is no setting"))
         (t (line-more "as it would be too long")))
   nil)
 
 (defmacro say-unsaved (ui what)
   "WHAT did not come to pass with the reason, in the menu, and once in the messages until a save comes through"
   `(progn (line-parts ,what ": " (save-reason)) (say-status ,ui) (log-unsaved ,ui)))
+
+(defun say-not-kept (ui) (declare (type xmb ui)) (say-unsaved ui "Not kept") nil)
+
+(defun say-cut (ui)
+  "that another program emptied or cut the settings' file"
+  (declare (type xmb ui))
+  (line-parts "== another program emptied or cut " (:text (slot-address ui 1)) " (" (:number *cut-size*) " bytes, and it had "
+              (:number *cut-had*) "): what is set here is kept")
+  (when (= *cut-kept* 1) (line-more ", and what is left of it is in ") (add-text (slot-address ui 1)) (line-more ".was"))
+  (log-add *line* *line-n*)
+  (line-parts "Another program emptied or cut the settings file. What is set here is kept.")
+  (say-status ui)
+  nil)
 
 (defun log-unsaved (ui)
   (declare (type xmb ui))
@@ -216,6 +230,8 @@
    which is said, and this one setting is what it was. Nothing is read again: what memory has is all there is, when the
    file could not be written"
   (declare (type xmb ui) (type u32 n))
+  ;; what others changed comes in first: then what a failed save puts back is what the file has
+  (when (= 1 (ui-writable ui)) (config-merge ui))
   (let* ((was (config-get ui (slot-address ui 3))) (was-n (if (= was 0) 0 (cstr-len was slot-size))))
     (declare (type u32 was was-n))
     (when (/= was 0) (copy-text (slot-address ui 12) was was-n))
@@ -244,7 +260,9 @@
       (declare (type u32 key))
       (copy-text key new (cstr-len new slot-size))
       (when (= 1 (config-save ui)) (return-from setting-rename 1))
-      (copy-text key old (cstr-len old slot-size))
+      ;; (what others changed came in before the write, so it may stand elsewhere)
+      (setq i (config-index ui new))
+      (when (/= i 0) (copy-text (slot-address ui (+ key-slots -1 i)) old (cstr-len old slot-size)))
       (say-unsaved ui "Not kept")
       0)))
 
@@ -435,10 +453,9 @@
                         (line-more "The messages of the build.")
                         (add-text (slot-address ui 7))))))))
       ((= c cat-messages)
-       (item (act-messages) icon-page ("All messages") ((plural *log-n* " line")) ("Output from builds and running games.")
-             :needs (can-build can-make))
-       (item (act-clear) icon-trash ("Clear messages") () ("The file log.txt of each build keeps them.")
-             :needs (can-build can-make)))
+       ;; (on every system: a game's words and the menu's own come here too, with no sources and no builder)
+       (item (act-messages) icon-page ("All messages") ((plural *log-n* " line")) ("Output from builds and running games."))
+       (item (act-clear) icon-trash ("Clear messages") () ("The file log.txt of each build keeps them.")))
       ((= c cat-settings)
        (item (act-jobs) icon-jobs ("Jobs at once")
              ((edit-words ui act-jobs 0
@@ -459,8 +476,7 @@
        (item (act-picker) icon-folder ("File picker")
              ((edit-words ui act-picker 0 (picker-word (edited ui act-picker set-picker))))
              ((edit-help ui act-picker 0 "How xspe chooses files and folders. Auto uses the system dialog, or the built-in browser when unavailable.")) :needs can-ask)
-       (item (act-fetch) icon-again ("Update xspe sources") () () :needs can-fetch)
-       (item (act-branch) icon-wrench ("Sources branch") () () :needs can-fetch)
+       (sources-items ui)
        (item (act-look) icon-settings ("Look") ((theme-word (aref *set* set-theme)))
              ("The colours, the background, and the categories of the bar."))
        (item (act-quit) icon-quit ("Quit") () ("Close xspe.")))
@@ -537,10 +553,12 @@
         ((= panel panel-browser)
          (let ((file (if (= (ui-pick ui) pick-option-file) 1 0)))
            (declare (type u32 file))
-           (title (if (= file 1) (line-more "Choose file: ") (line-more "Choose folder: ")) (:text (slot-address ui 2)))
+           (title (if (= file 1) (line-more "Choose file: ") (line-more "Choose folder: "))
+                  (if (= 0 (ui-length ui)) (line-more "Drives") (add-text (slot-address ui 2))))
            (status (if (= file 1) (plural (ui-entries ui) " item") (plural (ui-entries ui) " folder")))
-           (when (= file 0) (item (act-use) icon-check ("Use this folder") ("Select") ((:text (slot-address ui 2)))))
-           (item (act-up) icon-back ("..") ("Parent folder") ())
+           (when (> (ui-length ui) 0)
+             (when (= file 0) (item (act-use) icon-check ("Use this folder") ("Select") ((:text (slot-address ui 2)))))
+             (item (act-up) icon-back ("..") ("Parent folder") ()))
            ;; (there may be thousands: each row has the name where it is, and the words are once in the table)
            (macrolet ((kept (text) `(progn (line-parts ,text) (table-text *rows*))))
              (let ((folder (kept "Folder")) (open (kept "Press Enter to open.")) (a-file (kept "File"))
@@ -553,6 +571,7 @@
            (when (= 0 (ui-entries ui))
              (item (act-none) icon-info ((if (= file 1) (line-more "Empty folder") (line-more "No subfolders"))) ()
                    ("This folder is empty.") :state row-info))))
+        ((= panel panel-branch) (branch-rows ui))
         ((= panel panel-machine) (machine-rows ui))
         ((= panel panel-log)
          (title "Messages") (status (plural *log-n* " line"))
@@ -618,6 +637,15 @@
 (defun lists-make (ui)
   "both tables as things are now"
   (declare (type xmb ui))
+  ;; what another menu changed in the settings, and the last save here took over
+  (when (= *merged* 1)
+    (setq *merged* 0)
+    (folders-count ui)
+    (settings-load ui)
+    (scan-games ui))
+  (when (= *cut-say* 1)
+    (setq *cut-say* 0)
+    (say-cut ui))
   (make-items ui (cat-now ui))
   (when (/= 0 (ui-panel ui)) (make-rows ui))
   nil)
@@ -655,6 +683,20 @@
 
 (defun table-spare () "a slot's worth of room behind the rows' words" (+ (tb-at *rows*) (- rows-room slot-size)))
 
+(defun folder-again (ui i)
+  "the place of the folder I (from 0) after what others changed in the list meanwhile, or MAX-FOLDERS: it is there no more, which
+   is said"
+  (declare (type xmb ui) (type u32 i))
+  (let ((path (slot-address ui 769)) (at (folder-at ui (+ i 1))))
+    (declare (type u32 path at))
+    (when (= at 0) (return-from folder-again max-folders))
+    (copy-text path at (cstr-len at slot-size))
+    (config-again ui)
+    (dotimes (k (ui-folders ui)) (when (= 1 (same-text path (folder-at ui (+ k 1)))) (return-from folder-again k)))
+    (line-parts "This folder is not in the list any more: " (:text path))
+    (say-status ui))
+  max-folders)
+
 (defun folder-drop (ui i)
   "the folder I (from 0) goes out of the list, those behind it one place up"
   (declare (type xmb ui) (type u32 i))
@@ -686,8 +728,10 @@
   (let ((d (ui-dialog ui)) (k (ui-dialog-arg ui)))
     (declare (type u32 d k))
     (setf (ui-dialog ui) dialog-none)
+    (when (and (= d dialog-folder) (< i 3)) (setq k (folder-again ui k)))
     (cond ((= d dialog-quit) (when (= i 0) (setf (ui-quit ui) 1)))
           ((= d dialog-disk) (disk-press ui i))
+          ((= k max-folders) nil)
           ((and (= i 0) (> k 0)) (when (= 1 (folder-move ui k (- k 1))) (setf (ui-row ui) k)))
           ((and (= i 1) (< (+ k 1) (ui-folders ui)))
            (when (= 1 (folder-move ui k (+ k 1))) (setf (ui-row ui) (+ k 2))))
@@ -736,6 +780,7 @@
             ((= act act-category) (edit-start ui act arg (- 1 (aref *cat-hidden* (aref *cat-order* arg)))))
             ((= act act-look) (open-list ui panel-look))
             ((= act act-quit) (setf (ui-dialog ui) dialog-quit (ui-dialog-row ui) 0))
+            ((or (= act act-fetch) (= act act-branch) (= act act-branches-again) (= act act-branch-take)) (sources-press ui act arg))
             (t (machine-press ui act arg)))))
   nil)
 

@@ -6,8 +6,10 @@
 # lowered (n64_low, lower_n64_low); the run's stop at a refusal of the
 # CPU's description (n64_refuse); an idle loop's turns counted at once
 # against each one run (n64_idle); in an hle build, the graphics microcode
-# in HLE on hand-made display lists (n64_gfx); with host threads, the RSP
-# on its own thread against the RSP in step (n64_rspthr, lower_n64_rspthr).
+# in HLE on hand-made display lists (n64_gfx); the RSP on an SPU of a PS3
+# (n64_rspspu); with host threads, the RSP on its own thread against the
+# RSP in step (n64_rspthr, lower_n64_rspthr); without them, the RSP in
+# turns with the CPU (lower_n64_rspturns).
 if(XSPE_MACHINE STREQUAL "n64")
     set(n64_t ${CMAKE_CURRENT_LIST_DIR})
     set(n64_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_RDP} ${XSPE_N64})
@@ -35,8 +37,8 @@ if(XSPE_MACHINE STREQUAL "n64")
         else()
             add_test(NAME n64_gpu_state COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>
                 -DMC=${XSPE_LLVM_MC} -DOBJCOPY=${XSPE_LLVM_OBJCOPY} -DASM=${n64_t}/gpustate.s
-                -DTRIPLE=mips-unknown-unknown -DMCPU=mips3 "-DDREW=rdpgrv: draws [^\n]*direct [1-9]"
-                "-DDEVICE=present: on the amdgpu"
+                -DTRIPLE=mips-unknown-unknown -DMCPU=mips3 "-DDREW=rdpgrv: draws [^\n]*by the card [1-9][^\n]*direct [1-9]"
+                "-DDEVICE=present: on the amdgpu" "-DOFF=it does not draw on a GFX9 card yet"
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/n64_gpustate -P ${PROJECT_SOURCE_DIR}/tests/run/gpustate.cmake)
             set_tests_properties(n64_gpu_state PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: " RUN_SERIAL TRUE TIMEOUT 600)
         endif()
@@ -55,12 +57,28 @@ if(XSPE_MACHINE STREQUAL "n64")
     xspe_eval_test(n64_rdpgrv ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_BUILD_LISP} ${n64_t}/rdpgrvsw.lisp
         ${XSPE_LIB} ${XSPE_RDP} ${XSPE_PRESENT_SW} ${PROJECT_SOURCE_DIR}/src/sys/n64/rdpgrv.lisp
         ${PROJECT_SOURCE_DIR}/tests/isa/rdp/asm.lisp ${n64_t}/rdpgrv.lisp)
-    # an idle loop's turns counted at once against each one run (src/sys/n64/loop.lisp, *IDLE-SKIP*): the same end
+    # an idle loop's turns counted at once against each one run (src/sys/n64/waits.lisp, *IDLE-SKIP*): the same end
     xspe_eval_test(n64_idle ${n64_lisp} ${n64_t}/idle.lisp)
+    # a loop that only waits for a device (core/waitturn.lisp): one turn proved and the others counted, against each one run;
+    # and loops of which no turn may be counted
+    xspe_eval_test(n64_waits ${n64_lisp} ${n64_t}/waits.lisp)
     if(XSPE_HLE AND XSPE_N64_GFX_HLE)
         # the graphics microcode in HLE (src/sys/n64/gfx) on hand-made display lists
         xspe_eval_test(n64_gfx ${n64_lisp} ${XSPE_GFX} ${n64_t}/gfx.lisp)
     endif()
+    # the RSP on one of the PS3's SPUs (rspspu.lisp) with an LV2 of the test's own: a kit's second recompiler, its loop of
+    # jobs and its programs, the link and the machine, against the RSP's own steps; and what is said where there is no SPU
+    set(n64_rec ${PROJECT_SOURCE_DIR}/src/rec)
+    set(n64_rspspu ${n64_lisp} ${XSPE_SPU} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp)
+    list(REMOVE_DUPLICATES n64_rspspu)
+    list(APPEND n64_rspspu --package-alias rec=rec-spu)
+    foreach(f package emitspu spujobs spuguest genspu regmap rspspum hosts emit spurun vec space gen spurungen)
+        list(APPEND n64_rspspu ${n64_rec}/${f}.lisp)
+    endforeach()
+    include(${PROJECT_SOURCE_DIR}/tools/lv2/lv2prog.cmake)
+    xspe_lv2_lisp_host(n64_lv2_host ${PROJECT_SOURCE_DIR})
+    xspe_eval_test(n64_rspspu ${n64_rspspu} ${PROJECT_SOURCE_DIR}/tests/rec/spukitplans.lisp ${n64_rec}/rspspu.lisp --package-alias-clear
+        ${PROJECT_SOURCE_DIR}/src/run/package.lisp ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${n64_lv2_host} ${PROJECT_SOURCE_DIR}/src/sys/n64/rspspu.lisp ${PROJECT_SOURCE_DIR}/tests/rec/rspstate.lisp ${n64_t}/rspspu.lisp)
     if(XSPE_THREADS_HOST)
         # the RSP on its own thread ends where the RSP in step ends (src/sys/n64/rspthr.lisp): evaluated, the
         # reference has no thread and says so; lowered, the RSP's thread runs
@@ -76,6 +94,11 @@ if(XSPE_MACHINE STREQUAL "n64")
             # a hundred runs of a few hundred thousand PClocks: seconds; a lock that never comes ends it
             set_tests_properties(lower_n64_rsprec PROPERTIES TIMEOUT 600)
         endif()
+    elseif(NOT XSPE_MACHINE_INTERP AND EXISTS ${PROJECT_SOURCE_DIR}/src/rec/n64.lisp)
+        # a build without host threads is the one whose RSP always takes turns: rsprec.lisp's last part alone
+        xspe_lower_test(n64_rspturns ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_RDP}
+            ${XSPE_X86_BUILD} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_MIPSX86} ${XSPE_N64} ${XSPE_REC}
+            ${n64_t}/rspturns.lisp ${n64_t}/rspturnsrun.lisp)
     endif()
 endif()
 

@@ -89,7 +89,7 @@ as an hle build:
   a double times 2 against its sum with itself: unknown "the counterexample is the model's: both sides"
   a double against 1, its product by 2 assumed 2: proved
   a double against 1, its product by 3 assumed 3: unknown "the counterexample is the model's: its inputs do not hold the question's assumption"
-  a difference against the sum (wrong): refuted, values differ T, the guest's is the primitive's T
+  a difference against the sum (wrong): refuted, values differ T, the guest's is the primitive's T, by a sampled input
   a product toward zero against to nearest even, plain doubles (wrong): refuted, values differ T, the guest's is the primitive's T, by a sampled input
   a product against the sum (wrong): refuted, values differ T, the guest's is the primitive's T
   an unsigned word converted against the signed one (wrong): refuted, values differ T, the guest's is the primitive's T, by a sampled input

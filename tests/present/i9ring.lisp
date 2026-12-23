@@ -78,6 +78,8 @@
 
 ;;; ---- Setup compact BO sizes for reference kernel + euexec ----------------------------------------
 
+;; a batch is still running at every look at its sync file, until a test says otherwise (Test 7)
+(setq isa.i915::*drm-ref-late* (lambda (file) (declare (ignore file)) t))
 (setq isa.i915::*drm-trace* nil
       *i9r-batch-bytes* 65536
       *i9r-code-bytes*  16384
@@ -427,6 +429,88 @@
           (unless (= (present-raster-get (* x 4) 4) 30) (incf bad)))
         (ring-check "pr10 mixed pass add exact (30)" bad 0)))))
 (present-close)
+
+;;; ---- Test 7: a look at the sync files retires and shows what is done, with no wait -----------------------------
+
+(format t "--- Test 7: each slot's own sync file, and the look that does not wait ---~%")
+(defun look-frames (pipe seeds)
+  "a frame for each of SEEDS, its hash asked for later -> how many hashes were ready and right"
+  (let ((right 0))
+    (dolist (seed seeds right)
+      (let ((img (render-pic-frame pipe seed 16 8)))
+        (present-raster-hash-later img 16 8)
+        (present-frame-end *present* img))
+      (loop while (> (present-raster-hashes) 0)
+            do (when (= (present-raster-hash-take) (cpu-pic-hash (pop *look-want*) 16 8)) (incf right))))))
+(defvar *look-want* nil "the seeds of the frames whose hashes are still to come, the oldest first")
+(dolist (no-file '(nil t))
+  (setq isa.i915::*drm-ref-no-file* no-file
+        isa.i915::*drm-ref-late* (lambda (file) (declare (ignore file)) t)
+        *look-want* (list 11 22 33 44 55 66)
+        *i9r-ring-slots* 3)
+  (format t "a kernel that gives ~:[a sync file with each batch~;none~]~%" no-file)
+  (present-open 32 16 2)
+  (ring-check "look open" (present-raster-memory 64 64 32) 0)
+  (build-pic-shader)
+  (let ((pipe (present-raster-module-pipeline)) (tr gputrack:*gputrack*))
+    (ring-check "look three frames, all still running: none shown" (+ (look-frames pipe '(11 22 33)) *i9r-outputs*) 0)
+    (ring-check "look three files, each its own"
+                (length (remove-duplicates (remove-if #'minusp (coerce *i9r-slot-file* 'list)))) (if no-file 0 3))
+    ;; the two oldest are done, the newest is not
+    (let ((newest (aref *i9r-slot-file* 2)))
+      (setq isa.i915::*drm-ref-late* (lambda (file) (= file newest))))
+    (ring-check "look fourth frame: hashes that came" (look-frames pipe '(44)) (if no-file 1 2))
+    (ring-check "look fourth frame: waits" (gputrack:gt-waits tr) (if no-file 1 0))
+    (ring-check "look fourth frame: shown" *i9r-outputs* (if no-file 1 2))
+    (setq isa.i915::*drm-ref-late* nil)
+    (ring-check "look fifth frame: waits" (progn (look-frames pipe '(55)) (gputrack:gt-waits tr)) (if no-file 2 0))
+    ;; the processor's touch waits for what is left, by its own reason
+    (setq isa.i915::*drm-ref-late* (lambda (file) (declare (ignore file)) t))
+    (look-frames pipe '(66))
+    (present-raster-read 0 0 16 1)
+    (ring-check "look the processor's touch waited" (aref *i9r-wait-n* 1) 1)
+    (ring-check "look no slot free waited" (aref *i9r-wait-n* 0) (if no-file 3 0))
+    (ring-check "look nothing in flight, no file open"
+                (+ (gputrack:gt-slot-in-flight tr) (count-if-not #'minusp (coerce *i9r-slot-file* 'list))) 0)
+    (ring-check "look all six shown" *i9r-outputs* 6))
+  (present-close))
+(setq isa.i915::*drm-ref-no-file* nil)
+
+;;; ---- Test 8: one cached map for what the processor writes and reads, where the last-level cache is shared --------
+
+(format t "--- Test 8: upload, draw, read, upload over it, read: by one map or by two ---~%")
+(defun map-upload (x y w h seed)
+  "W x H 16-bit pixels from SEED on at (X, Y), by the element as a machine's upload does it"
+  (let ((at (present-raster-upload-begin w h)))
+    (dotimes (i (* w h)) (present-raster-put16 (+ at (* 2 i)) (logand (+ seed i) #xFFFF)))
+    (present-raster-upload x y w h at)))
+(defun map-apart (x y w h seed)
+  "how many pixels at (X, Y, W, H) are not SEED's"
+  (present-raster-read x y w h)
+  (count-if-not (lambda (i) (= (present-raster-get (* 2 i) 2) (logand (+ seed i) #xFFFF)))
+                (loop for i below (* w h) collect i)))
+(dolist (llc '(1 0))
+  (setq *i9r-ring-slots* 2 isa.i915::*drm-ref-llc* llc)
+  (present-open 32 16 2)
+  (setq isa.i915::*drm-ref-alloc-wb* 0 isa.i915::*drm-ref-alloc-wc* 0)   ; the raster's own from here
+  (ring-check "map open" (present-raster-memory 64 16 16) 0)
+  (build-vram-add-shader)
+  (let ((pipe (present-raster-module-pipeline)))
+    (map-upload 5 3 17 6 #x1230)
+    (ring-check "map upload read back, apart" (map-apart 5 3 17 6 #x1230) 0)
+    (let ((blk (present-raster-block)))
+      (present-raster-put32 (+ blk 20) #x4000)
+      (present-raster-dispatch pipe blk 64 16))
+    (ring-check "map drawn over it, apart" (map-apart 5 3 17 6 #x5230) 0)
+    (map-upload 5 3 17 6 #x0777)
+    (ring-check "map uploaded over that, apart" (map-apart 5 3 17 6 #x0777) 0)
+    (ring-check "map read through the map that is written"
+                (if (= (i9r-read-map) (aref (drm-map *i9*) *i9r-bo-data*)) 1 0) llc)
+    (ring-check "map cached maps" isa.i915::*drm-ref-alloc-wb* 1)
+    ;; the two batches and the state, and the picture memory where the cache is not shared
+    (ring-check "map write-combined maps" isa.i915::*drm-ref-alloc-wc* (- 4 llc)))
+  (present-close))
+(setq isa.i915::*drm-ref-llc* nil)
 
 (ring-check "total failures" *ring-fail* 0)
 (when (/= *ring-fail* 0) (error "i9_raster_ring: ~D checks failed" *ring-fail*))

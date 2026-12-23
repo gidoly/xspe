@@ -212,6 +212,7 @@
     #:set-reg-load #:end-block #:step-begin #:step-end
     ;; lanes (vec.lisp): docs/norm.md, topic 5; LSB-0 canonical, big-endian a view
     #:lane-le #:set-lane-le #:vlanes-le #:lane-be #:set-lane-be #:vlanes-be #:lanes-at-once #:lanes-one-by-one #:gather-bits #:vext #:vext-form #:lane-sub-kind
+    #:lane-kind #:lane-kind-width #:lane-plan-v128 #:*v128-plan-memo* #:*lane-constant* #:cheapest-tile #:vec-wide-plan
     #:iota-p #:lane-as-field #:narrowing-vlanes-vmap
     #:field-of #:field-low-zeros #:field-merge
     #:sat-single-top-rewrite #:sat-flags-differ-form #:sat-value-alts #:sat-flag-alts #:mulh-double-alts
@@ -350,7 +351,7 @@
     #:state-read-width #:declared-call-width #:remainder-divisor #:quotient-remainder-width #:zero-test-facts #:width-by-arms
     #:alpha-norm-gensyms #:subst-call-head #:pair-32-64-results #:seed-fold-rf-call
     #:view-chain #:view-maps-p #:flatten-symbols #:tuples-of #:lane-leaf-p #:truth-table-form
-    #:range-facts-bounds #:merge-range-bounds #:filter-new-range-facts #:test-ranges #:decide-comparison-from-bounds
+    #:range-facts-bounds #:merge-range-bounds #:filter-new-range-facts #:test-ranges #:bounded-counts #:decide-comparison-from-bounds
     ;; zero copy as a solver strategy: a backend's buffer facts, the plan's branch, the run's class (bufplan.lisp)
     #:define-buffer-host #:define-buffer #:define-buffer-flow #:define-buffer-copy #:define-buffer-pass
     #:bufplan-case #:bufplan-copy-case #:bufplan-runs-case #:bufplan-read-case #:bufplan-memory-case #:bufplan-set-class

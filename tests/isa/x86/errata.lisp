@@ -289,6 +289,9 @@
               (format t "FAIL vex-mem-width ~A: got ~D want ~D (~A)~%"
                       (x86f-name f) (x86-mem-width m) want asm)))))))
   (echeck "vex-mem sweep mismatches" vex-mem-bad 0)
+  ;; a plan file has the forms' bodies: they must read the same in every run
+  (echeck "a 256-bit map reads the same each time"
+          (equal (macroexpand-1 '(x86-vmap256 64 f a b)) (macroexpand-1 '(x86-vmap256 64 f a b))) t)
   (format t "x86 errata [CRYPTONOTES-15]: ~D checks, ~D failed, ~D VEX memory forms verified~%"
           *checks* *failed* vex-mem-checked))
 

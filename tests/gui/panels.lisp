@@ -123,7 +123,8 @@ jobs=4
     (keys key-esc) (dotimes (i 12) (xmb-event ui key-right))
     (keys key-home key-enter key-right key-enter) (tell)
     (setf (ui-writable ui) 1)
-    ;; no file can be made: every handle is in use. What is in memory stays, and the next save that works has all of it
+    ;; no file can be made: the settings' folder is gone for a while. What is in memory stays, and the next save that works has all
+    ;; of it
     (file "WORK/case.cfg" "games.0=WORK/g1
 games.1=WORK/g2
 jobs=4
@@ -131,16 +132,13 @@ ui.theme=Forest
 ")
     (start ui)
     (dotimes (i 12) (xmb-event ui key-right))
-    (let ((held 0))
-      (declare (type u32 held))
-      (put-literal #x3000 "WORK/case.cfg")
-      (dotimes (i 64) (if (>= (host-file-open #x3000 13) 0) (setq held (+ held 1)) (return)))
-      (keys key-enter key-right key-enter) (tell)
-      ;; a folder that would go, and one that would move
-      (dotimes (i 12) (xmb-event ui key-left))
-      (keys key-end key-enter key-enter key-right key-right key-enter)
-      (write-rows *rows* (ui-row ui) 1 0)
-      (dotimes (i held) (host-file-close i)))
+    (label-at ui 1 "WORK/gone/case.cfg")
+    (keys key-enter key-right key-enter) (tell)
+    ;; a folder that would go, and one that would move
+    (dotimes (i 12) (xmb-event ui key-left))
+    (keys key-end key-enter key-enter key-right key-right key-enter)
+    (write-rows *rows* (ui-row ui) 1 0)
+    (label-at ui 1 "WORK/case.cfg")
     (write-file "a save that failed")
     (keys key-esc) (dotimes (i 12) (xmb-event ui key-right))
     (keys key-enter key-right key-right key-enter) (tell))
@@ -553,6 +551,35 @@ opt.gba.hle.--by-hand=7
     (case-of "discs_by_one" ("games.0=GAMES/disc")))
   nil)
 
+(defun drives (ui)
+  "Windows' drives in the browser: from a folder of games up to its drive, up to the drives, down another one, and a file on it. (Here
+   C: and D: are folders of the test's own)"
+  (declare (type xmb ui))
+  (setq *system* (system-number "windows"))
+  (folder "C:") (folder "C:/games") (folder "D:") (folder "D:/discs")
+  (file "C:/games/One.gba") (file "D:/discs/Two.cue") (file "D:/firmware.bin")
+  (macrolet ((walk (name &rest keys)
+               `(progn ,@(loop for k in keys collect `(key-press ,k))
+                       (host-write-string ,(format nil "-- ~a" name)) (host-newline)
+                       (write-text *list-title*) (host-write-string ": ") (write-text *list-status*) (host-newline)
+                       (write-rows *rows* (ui-row ui) 1 0))))
+    (case-to ("games.0=C:/games") pgdn enter pgdn enter)
+    (walk "the folder of games")
+    (walk "its drive" key-down key-enter)
+    (walk "the drives" key-down key-enter)
+    (walk "the other drive" key-down key-enter)
+    (walk "a folder on it" key-pgdn key-enter)
+    (walk "taken" key-enter)
+    (host-write-udec (ui-games ui)) (host-write-string " games") (host-newline)
+    ;; a file on a drive's root: the browser comes back to C:/ and not to C:, which is another folder there
+    (label-at ui 9 "D:/firmware.bin")
+    (setf (ui-pick ui) pick-option-file)
+    (browse-from ui (slot-address ui 9))
+    (list-folders ui)
+    (host-write-string "from a file on the root: ") (write-text (slot-address ui 2)) (host-newline))
+  (setq *system* (system-number "unix"))
+  nil)
+
 (define-entry main "main" ()
   (setq *system* (system-number "unix"))
   (test-files)
@@ -571,6 +598,7 @@ opt.gba.hle.--by-hand=7
   (fitted *menu*)
   (many-names *menu*)
   (all-games *menu*)
+  (drives *menu*)
   (systems *menu*)
   0)
 

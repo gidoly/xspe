@@ -7,6 +7,8 @@ xspe_eval_test(isel_masknarrow ${XSPE_CORE} ${XSPE_ISEL_CORE} ${CMAKE_CURRENT_LI
 # a lane body's LETs put in as a DAG, the lane cover's walks reading it once, the search's memos bounded
 xspe_eval_test(isel_lanedag ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/lanedag.lisp)
 xspe_eval_test(isel_x86vec_dedup ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${CMAKE_CURRENT_LIST_DIR}/x86vec_dedup.lisp)
+# a plan of lanes on registers twice as wide: each form's on a ymm proved, a table that is wrong refused
+xspe_eval_test(isel_ymmlanes ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles} ${CMAKE_CURRENT_LIST_DIR}/ymmlanes.lisp)
 # a value assembled field by field: fields of one value merged, a constant added once, a common term out of a
 # choice (tile.lisp's FIELD-SUM-ALTERNATIVES ...), each spelling proved, the x86-64 lane cover of a float's fields
 xspe_eval_test(isel_lanefields ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${CMAKE_CURRENT_LIST_DIR}/lanefields.lisp)
@@ -884,7 +886,7 @@ xspe_ctil_opts(TESTS isel_vr4300x86 OPTS --workers ${XSPE_CTIL_WORKERS})
 # VR4300 -> A64 (el0 baseline), an HLE build's: a guest register a host register (guest-mips.lisp); the
 # branches' conditions and the loads from RDRAM a block holds; every plan proved
 xspe_eval_test(isel_vr4300a64 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/mips/vrhle.lisp ${isel_vr} ${XSPE_A64_EL0}
-    ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp ${CMAKE_CURRENT_LIST_DIR}/vr4300a64.lisp)
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${XSPE_ISEL_MIPSA64} ${CMAKE_CURRENT_LIST_DIR}/vr4300a64.lisp)
 set_tests_properties(isel_vr4300a64 PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_vr4300a64 OPTS --workers ${XSPE_CTIL_WORKERS})
 # R3000A -> x86-64 (the tests' znver4 and every feature), a PS1 build's: its loads through a machine's bus
@@ -896,6 +898,12 @@ xspe_eval_test(isel_r3000ax86 ${XSPE_CORE} ${isel_r3k} ${XSPE_X86}
     ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_MIPSX86} ${CMAKE_CURRENT_LIST_DIR}/r3000ax86.lisp)
 set_tests_properties(isel_r3000ax86 PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_r3000ax86 OPTS --workers ${XSPE_CTIL_WORKERS})
+# R3000A -> IA-32 (i486), a PS1 build's for the Windows 98 kit: the same plans in 32-bit registers
+xspe_eval_test(isel_r3000ai386 ${XSPE_CORE} ${isel_r3k} ${isel_vr_i386}
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/i486.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_I386} ${XSPE_ISEL_MIPSI386} ${CMAKE_CURRENT_LIST_DIR}/r3000ai386.lisp)
+set_tests_properties(isel_r3000ai386 PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+xspe_ctil_opts(TESTS isel_r3000ai386 OPTS --workers ${XSPE_CTIL_WORKERS})
 # R3000A -> A64 with no pair file (src/isel/autopair.lisp): every instruction searched alone, sampled and proved on
 # the A64 host's isel table; which have a proved plan, and each refusal's reason (the plans only: no recompiler yet)
 xspe_eval_test(isel_r3ka64auto ${XSPE_CORE} ${isel_r3k} ${XSPE_A64_EL0} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
@@ -1036,7 +1044,11 @@ xspe_ctil_opts(TESTS isel_planset OPTS --workers 2 --set plan-set=${CMAKE_CURREN
     --set search-cache=${CMAKE_CURRENT_BINARY_DIR}/planset/cache)
 add_test(NAME isel_plansetauto COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/plansetauto
     -P ${CMAKE_CURRENT_LIST_DIR}/plansetauto.cmake)
-# the recompiler's rows (MIPS-REC-ROWS): a partial auto row never takes a whole hand row's place
+if(Python3_EXECUTABLE)
+    add_test(NAME isel_plansetslow COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/plansetslow.py ${PROJECT_SOURCE_DIR}
+        ${CMAKE_CURRENT_BINARY_DIR}/plansetslow ${CMAKE_COMMAND})
+endif()
+# the recompiler's rows (MIPS-REC-ROWS): a partial row under its guard, and the r0 form alone
 xspe_eval_test(isel_eerows ${XSPE_CORE} ${isel_eebus} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86}
     ${XSPE_ISEL_MIPSX86} ${CMAKE_CURRENT_LIST_DIR}/eerows.lisp)
 # verify-plans :join views (unfolding reads, splitting outputs, hi[zero]=0 sampling) and R5900 gprq variants
@@ -1061,7 +1073,7 @@ xspe_ctil_opts(TESTS isel_rspx86 OPTS --workers ${XSPE_CTIL_WORKERS})
 # The N64's RSP -> A64 (el0 baseline): each instruction with one GPR result, the conditions of the branches a
 # block holds, and the loads and stores of DMEM (a window, guest-mips.lisp); every plan proved
 xspe_eval_test(isel_rspa64 ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/isa/mips/vrhle.lisp ${isel_rsp} ${XSPE_A64_EL0}
-    ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${PROJECT_SOURCE_DIR}/src/isel/guest-mips.lisp ${CMAKE_CURRENT_LIST_DIR}/rspa64.lisp)
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${XSPE_ISEL_MIPSA64} ${CMAKE_CURRENT_LIST_DIR}/rspa64.lisp)
 set_tests_properties(isel_rspa64 PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_ctil_opts(TESTS isel_rspa64 OPTS --workers ${XSPE_CTIL_WORKERS})
 # and its vector instructions -> the Cell's vector hosts: the SPU, VMX, and PowerPC with VMX's tiles beside its own
@@ -1760,7 +1772,7 @@ set_tests_properties(isel_dxilrdna_llvm PROPERTIES LABELS golden SKIP_REGULAR_EX
 # Direct3D 12 (src/isa/dx12/stream.lisp) -> RDNA 2 on the raw amdgpu host (src/present/amframe.lisp + grvrdna)
 # against the reference kmd: the clears' packing and fills, a DXIL dispatch's IB, the draws refused
 xspe_eval_test(dx12rdna_trace ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DXIL} ${XSPE_DX12} ${XSPE_RDNA_GFX1036} ${XSPE_ISEL_CORE}
-    ${XSPE_ISEL_DXIL} ${dxilrdna_grv} ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
+    ${XSPE_ISEL_DXIL} ${dxilrdna_grv} ${XSPE_PRESENT_AMPKG}
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12rdna.lisp)
 # Direct3D 12 as a guest (cmake/guests.cmake): a machine that names dx12 (the Xbox Series, a Windows API layer)
@@ -1770,7 +1782,7 @@ add_test(NAME isel_dx12_guest COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DI
 # (src/isa/rdna/README.md, "Direct3D 12 on the raw AMD host")
 set(xspe_dx12rdna_rt ${PROJECT_SOURCE_DIR}/tools/ctil/resolute)
 set(xspe_dx12rdna_dev_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DXIL} ${XSPE_DX12} ${XSPE_RDNA_GFX1036} ${XSPE_ISEL_CORE}
-    ${XSPE_ISEL_DXIL} ${dxilrdna_grv} ${PROJECT_SOURCE_DIR}/src/present/ampkg.lisp
+    ${XSPE_ISEL_DXIL} ${dxilrdna_grv} ${XSPE_PRESENT_AMPKG}
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12rdnadev.lisp)
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/dx12rdna_dev.c

@@ -1404,6 +1404,9 @@ xspe_lower_run(lower_wmem_guard wmem_guard NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_S
 xspe_lower_test(gzero ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gzero.lisp)
 # simple-vector globals: the element type from the value, no declaim needed (lower_gvec)
 xspe_lower_test(gvec ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gvec.lisp)
+# a place inside a global named by a macro, one array by two names in a loop (lower_gplace); by a second global the
+# same is refused (tests/reject/gshare*.lisp)
+xspe_lower_test(gplace ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/gplace.lisp)
 # a trap runs the program's entry on_trap once before its abort; one inside it aborts at once (resolute/unix/unix.c)
 if(UNIX)
     xspe_lower_test(ontrap ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/ontrap.lisp ${CMAKE_CURRENT_SOURCE_DIR}/lower/ontrap.c)
@@ -2269,6 +2272,10 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME claude_ste100_checker COMMAND sh ${PROJECT_SOURCE_DIR}/.claude/skills/ste100/test/test-check.sh)
     add_test(NAME claude_guard COMMAND sh ${PROJECT_SOURCE_DIR}/.claude/hooks/test-guard.sh)
     # the CI's choice of machines and heavy tests for a change (tools/ci/suite-set.py), on fixed trees
+    # ctil's static containers against the largest program that Windows starts, on every host
+    if(TARGET ctil)
+        add_test(NAME ctil_image_size COMMAND ${Python3_EXECUTABLE} ${xspe_tests}/ctil/imagesize.py $<TARGET_FILE:ctil> ${CMAKE_NM})
+    endif()
     add_test(NAME ci_suite_set COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-suite-set.py)
     # the tests a commit range reaches in a configured tree (tools/ci/affected-tests.py), on a throwaway project
     # configured with this build's CMake, and its Ninja where the build has one

@@ -9,7 +9,8 @@
 
   -j N            jobs for the build and for ctest. Without it, with CMAKE_BUILD_PARALLEL_LEVEL set, neither gets
                   one (cmake --build reads that, ctest its own CTEST_PARALLEL_LEVEL) and that value is the budget of
-                  the RUN_SERIAL split; else the CPUs
+                  the RUN_SERIAL split; else, with a jobserver in MAKEFLAGS, none for the build, which takes its jobs
+                  from it, and the CPUs for ctest, which takes a token a test; else the CPUs
   --timeout S     each test's limit in seconds (default 1800)
   --accept        write the selected tests' goldens (-DXSPE_ACCEPT=ON), then configure back to OFF and run them
                   again as the check; the goldens that changed are listed, and each selected test whose command does
@@ -294,25 +295,37 @@ def report(tree, names, states):
     return failed + blocked
 
 
+def jobserver():
+    """the jobserver that MAKEFLAGS names (a make above this, or one that the whole machine shares), or None. One
+    given by two descriptors is None: ninja does not take part in it"""
+    named = re.findall(r'--jobserver-auth=(\S+)', os.environ.get('MAKEFLAGS', ''))
+    return named[-1] if named and not re.fullmatch(r'-?\d+,-?\d+', named[-1]) else None
+
+
 def jobs_given(a):
-    """a.jobs, the budget of jobs, and a.pass_jobs, whether -j goes to cmake --build and to ctest. -j N goes to both.
+    """a.jobs, the budget of jobs, and a.pass_jobs and a.pass_build, whether -j goes to ctest and to cmake --build. -j N
+    goes to both.
     Without it, with CMake's CMAKE_BUILD_PARALLEL_LEVEL set (not empty), neither gets one: cmake --build reads that
     variable, and ctest reads its own (CTEST_PARALLEL_LEVEL) from the environment by itself; its value is the budget
-    of the RUN_SERIAL split. With it unset, the CPUs, passed to both. A CMAKE_BUILD_PARALLEL_LEVEL that is not a whole
-    number from 1 is refused, named"""
+    of the RUN_SERIAL split. With it unset and a jobserver, the CPUs, passed to ctest alone: a -j takes ninja out of the
+    jobserver, and ctest, which runs one test at a time without one, stays in it. Else the CPUs, passed to both. A
+    CMAKE_BUILD_PARALLEL_LEVEL that is not a whole number from 1 is refused, named"""
     if a.jobs is not None:
         if a.jobs < 1:
             raise Refused('-j %d is not a number of jobs from 1' % a.jobs)
-        a.pass_jobs = True
+        a.pass_jobs = a.pass_build = True
         return '-j %d' % a.jobs
     level = os.environ.get('CMAKE_BUILD_PARALLEL_LEVEL', '')
     if not level:
-        a.jobs, a.pass_jobs = os.cpu_count() or 1, True
+        shared = jobserver()
+        a.jobs, a.pass_jobs, a.pass_build = os.cpu_count() or 1, True, shared is None
+        if shared is not None:
+            return 'from the jobserver %s: no -j to the build, -j %d at most to ctest' % (shared, a.jobs)
         return '%d, the CPUs' % a.jobs
     if not re.fullmatch(r'[1-9][0-9]*', level):
         raise Refused('CMAKE_BUILD_PARALLEL_LEVEL=%r is not a whole number of jobs from 1: unset it, or give -j N'
                       % level)
-    a.jobs, a.pass_jobs = int(level), False
+    a.jobs, a.pass_jobs, a.pass_build = int(level), False, False
     return ('CMAKE_BUILD_PARALLEL_LEVEL=%d: no -j to the build or ctest (ctest reads CTEST_PARALLEL_LEVEL itself)'
             % a.jobs)
 
@@ -392,7 +405,7 @@ def main(argv):
         if a.dry_run:
             return 0
         if targets and not a.no_build:
-            call([tree.cmake, '--build', tree.build] + (['--parallel', str(a.jobs)] if a.pass_jobs else []) +
+            call([tree.cmake, '--build', tree.build] + (['--parallel', str(a.jobs)] if a.pass_build else []) +
                  ['--target'] + targets, wrap)
         if a.accept:
             before = changed(tree)

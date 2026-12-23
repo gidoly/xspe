@@ -16,7 +16,8 @@ command line shows, so a run cannot be repeated from what it says. This check fi
 A read is allowed when its name is one of the platform's (ALLOWED: where the user's files are, the display the
 session has and its X authority file, whether the session is a remote one (SSH_TTY), the search path, MS-DOS's sound
 cards) or one a host program owns and that xspe reads to talk to it (the Vulkan loader's VK_DRIVER_FILES, SDL's
-SDL_VIDEODRIVER, Metal's validation and capture switches). Every other read is refused.
+SDL_VIDEODRIVER, Metal's validation and capture switches, make's MAKEFLAGS, where its jobserver is). Every other read
+is refused.
 
 A read names its variable where it is made: a string literal, or in C CTIL_ENV("NAME") or CTIL_ENV_PREFIX "NAME"
 (a resolute's KIT_NAME). A read of any other argument (a variable, a name built at run time) is refused whatever
@@ -51,7 +52,7 @@ ALLOWED = re.compile(
     r'VK_DRIVER_FILES|VK_ICD_FILENAMES|VK_LAYER_PATH|VK_ADD_LAYER_PATH|VULKAN_SDK|'
     r'MTL_DEBUG_LAYER|MTL_DEBUG_LAYER_[A-Z_]+|MTL_SHADER_VALIDATION|MTL_CAPTURE_ENABLED|'
     r'SDL_ORIENTATIONS|SDL_VIDEODRIVER|BLASTER|ULTRASND|'
-    r'CCACHE_DIR|CPM_SOURCE_CACHE|CPM_DONT_UPDATE_MODULE_PATH|CMAKE_BUILD_PARALLEL_LEVEL|'
+    r'CCACHE_DIR|CPM_SOURCE_CACHE|CPM_DONT_UPDATE_MODULE_PATH|CMAKE_BUILD_PARALLEL_LEVEL|MAKEFLAGS|'
     r'CLAUDE_PROJECT_DIR)$'
 )
 

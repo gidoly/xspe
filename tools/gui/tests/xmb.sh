@@ -176,6 +176,49 @@ one save_full win "$CO/win.img
 one save_full_set win ''; ln -s /dev/full "$work/save_full_set.cfg.new"
 run save_full_set $T --save --key enter --key right --key enter; kept save_full_set
 
+# the settings changed by another program while the menu is open: the emulator of this case does it. A setting changed here after
+# that keeps what the other one did, and the folder that it added is in the list. In the second case both change the same one
+other() { printf '#!/bin/sh\necho "kit: $*"\ncat > "%s" <<X\n%s\nX\n' "$work/$1.cfg" "$2" > "$other_kit"; }
+other_kit=$tree/build-kit/xpsh266.lle/kit.xpsh266.pentium2.lle; cp "$other_kit" "$work/kit"
+mkdir -p "$work/tree/d2"; : > "$work/tree/d2/Epsilon.gba"
+J="--key up --key enter --key right --key right --key right --key right --key enter --key right --key enter" # Start it, then the jobs
+one other_changes win "games.0=$work/g1
+jobs=4
+ui.theme=Forest
+opt.ps1.hle.--bios=/a/bios.bin
+"; other other_changes "opt.xpsh266.lle.--hda=$work/d/win.img
+ui.picker=builtin
+games.0=$work/g1
+games.1=$work/tree/d2
+jobs=4
+ui.theme=Sunset"
+run other_changes $T --save $J --key home --key left --key left --key left --key left --key left --key left --key left --key left \
+	--key left; kept other_changes
+one other_same win 'jobs=4
+'; other other_same "opt.xpsh266.lle.--hda=$work/d/data.img
+ui.picker=builtin
+jobs=9"
+run other_same $T --save $J; kept other_same
+# a file that is emptied, cut or damaged is nobody's change: what the menu holds is kept, Messages say so, and what is left of the
+# file is beside it. A file where there was none at the start: all that is in it is kept
+for c in emptied cut zero; do one other_$c win 'jobs=4
+ui.theme=Forest
+opt.ps1.hle.--bios=/a/bios.bin
+'; done
+breaks() { printf '#!/bin/sh\necho "kit: $*"\n%s\n' "$1" > "$other_kit"; }
+was() { if [ -e "$work/$1.cfg.was" ]; then tr '\000\n' '0 ' < "$work/$1.cfg.was" | sed 's/^/was: /'; echo; else echo "was: none"; fi; }
+Q="$J --key home --key left --key enter" # and then the messages
+{ # (how long the paths are and how many CPUs there are is not the same on each computer)
+breaks ": > '$work/other_emptied.cfg'"; run other_emptied $T --save $Q; kept other_emptied; was other_emptied
+breaks "echo jobs=7 > '$work/other_cut.cfg'"; run other_cut $T --save $Q; kept other_cut; was other_cut
+breaks "printf 'jobs=7\\nui.theme=Sunset\\n\\000\\000\\nopt.xpsh266.lle.--hda=/no/disk/of/that/name\\n' > '$work/other_zero.cfg'"
+run other_zero $T --save $Q; kept other_zero; was other_zero
+other other_first "games.0=$work/g1
+ui.theme=Sunset"
+run other_first $T --save $J; kept other_first
+} | sed -e 's/it had [0-9]*/it had N/' -e 's/at once = [0-9]*/at once = N/' -e '/theme=Sunset/s/jobs=[0-9]* /jobs=N /'
+cp "$work/kit" "$other_kit"
+
 # the RAM from the board's table (its banks in the row's words) and the cards: changed after ENTER, given to the run
 mem() { printf 'opt.xpsh266.lle.-m=24\n' > "$work/$1.cfg"; }
 M4="$D --key down --key down --key down --key down"

@@ -977,6 +977,14 @@
              *rec-pos*)
     :i386 (0)))
 
+(defun rec-wide-leave ()
+  "before the block calls C code or is left, where an instruction of it has values in ymm registers (*REC-WIDE*;
+   none lives past its instruction): their upper halves cleared, which a legacy SSE form would merge into every
+   register it writes. Every form of a block with such values is a VEX or EVEX one"
+  (when (= *rec-wide* 1)
+    (rec-host-case :x86-64 ((rec-x86 (rec-form vzeroupper) 0 0 0 0)) :i386 (nil)))
+  nil)
+
 (defun rec-emit-link-guard-call (fn-addr)
   "link guard that calls C predicate FN-ADDR(context, cell-index), preserving membase, context, chain record
    and cell registers, and branches out when the returned C bool is nonzero -> where that branch ends"
@@ -994,6 +1002,7 @@
              (rec-mov 7 (rec-reg :context))                                ; rdi: the state
              (rec-x86 (rec-form mov.r64.imm64) 0 0 0 fn-addr)
              (rec-bytes-address 8)
+             (rec-wide-leave)
              (rec-x86 (rec-form call.r/m64) 0 0 0 0)
              (rec-x86 (rec-form pop.r64) 0 2 0 0)
              (rec-x86 (rec-form pop.r64) 0 1 0 0)
@@ -1153,6 +1162,7 @@
     (rec-x86-at (rec-form add.r32.r/m32) +x86-ret0+ 1 0 0))                ; eax += its total
   (when (and (= *rec-aot* 0) (/= *rec-fp-chain-word* +rec-fp-reset+))
     (rec-fp-mode-load (rec-fp-reset-word)))
+  (rec-wide-leave)
   (rec-emit-pops)
   (rec-x86 (rec-glue :return) 0 0 0 0))
 
@@ -1453,6 +1463,7 @@
                     (rec-x86 (rec-form add.r/m64.imm8) 0 0 0
                              (+ (rec-x86-chain-entry-off)
                                 (if (/= *rec-fp-chain-word* +rec-fp-reset+) 7 0)))
+                    (rec-wide-leave)
                     (rec-x86 (rec-glue :jump-reg) 0 0 0 0))
         :advance-way1 (rec-x86 (rec-form add.r/m64.imm8) 0 2 0 32)
         :store-missed (rec-x86-at (rec-glue :store 64) 2 1 8 0)
@@ -1610,10 +1621,12 @@
    noted as KIND (rec-aot-note)"
   (declare (type u64 addr) (type u8 kind))
   (if (= *rec-aot* 1)
-      (progn (rec-x86 (rec-form call.rel32) 0 0 0 0)
+      (progn (rec-wide-leave)
+             (rec-x86 (rec-form call.rel32) 0 0 0 0)
              (rec-aot-note addr kind))
       (progn (rec-x86 (rec-form mov.r64.imm64) 0 0 0 addr)
              (rec-bytes-address (rec-host-case :x86-64 (8) :i386 (4)))
+             (rec-wide-leave)
              (rec-x86 (rec-glue :call-reg) 0 0 0 0)))
   nil)
 
@@ -1723,6 +1736,7 @@
               (rec-insn-arg *rec-insn-word*)
               (rec-x86 (rec-form mov.r64.imm64) 0 0 0 *rec-call-hook*)
               (rec-bytes-address 8)
+              (rec-wide-leave)
               (rec-x86 (rec-glue :call-reg) 0 0 0 0)
               (when (oddp ,nargs) (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 8)))
      :i386 (nil)))
@@ -2623,6 +2637,7 @@
       (rec-x86 (rec-form mov.r32.imm32) 0 2 0 ,bytes-expr)
       (rec-x86 (rec-form mov.r64.imm64) 0 0 0 (entry-address rec-space-wrote))
       (rec-bytes-address 8)
+      (rec-wide-leave)
       (rec-x86 (rec-glue :call-reg) 0 0 0 0)
       (rec-x86 (rec-glue :pop) 0 (rec-reg :context) 0 0)
       (rec-x86 (rec-glue :pop) 0 (rec-reg :membase) 0 0)))
@@ -2638,6 +2653,7 @@
           (rec-mov 7 (rec-reg :context))
           (rec-x86 (rec-form mov.r64.imm64) 0 0 0 (entry-address rec-space-wrote))
           (rec-bytes-address 8)
+          (rec-wide-leave)
           (rec-x86 (rec-glue :call-reg) 0 0 0 0)
           (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 8)
           (rec-x86 (rec-glue :pop) 0 (rec-reg :context) 0 0)
@@ -2767,6 +2783,10 @@
   "the x86-64 128-bit move forms, best first: EVEX (reaches xmm16..xmm31),
    VEX, legacy SSE; a build takes the first tier whose forms its CPU runs")
 
+(defparameter *rec-wide-move-forms*
+  '((:load . vmovdqu.ymm.ymm/m256) (:store . vmovdqu.ymm/m256.ymm) (:mov . vmovdqa.ymm.ymm/m256))
+  "the same of a :v256 value, which is only ever in a scratch register, below ymm16")
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun rec-x86-build-features ()
     "the *REC-HOST-FEATURES* of the build's CPU (model HOST): a feature of *REC-X86-FEATURE-BITS* it lacks is off, so
@@ -2791,10 +2811,11 @@
                 (when b (setq m (logior m (ash 1 b)))))))
           m)))
 
-  (defun rec-vmove-form-name (kind)
-    "the name of the x86-64 128-bit move form for KIND (:load, :store, or :mov) on the build's host: of the
-     first tier of *REC-VMOVE-FORMS* whose forms the build loaded (a build without avx512vl.lisp has no EVEX
-     moves) and its CPU runs, each form's own :cpuid features (X86-FORM-HOST-P)"
+  (defun rec-vmove-form-name (kind &optional (value :v128))
+    "the name of the x86-64 move form for KIND (:load, :store, or :mov) of a value of the kind VALUE on the
+     build's host: of the first tier of *REC-VMOVE-FORMS* whose forms the build loaded (a build without
+     avx512vl.lisp has no EVEX moves) and its CPU runs, each form's own :cpuid features (X86-FORM-HOST-P)"
+    (when (eq value :v256) (return-from rec-vmove-form-name (cdr (assoc kind *rec-wide-move-forms*))))
     (let* ((tier (find-if (lambda (row)
                             (every (lambda (k) (let ((f (isa.x86::x86-form-named (cdr k))))
                                                  (and f (isa.x86::x86-form-host-p f))))
@@ -2895,6 +2916,49 @@
         (rec-host-case
           :x86-64 ((rec-emit-m form reg 16 (rec-no-index) 1 0 vvvv imm)))
         (rec-pool-read hi lo imm-bytes))
+
+      ;; a value of 256 bits (gen.lisp, KIND-CLASS): in a scratch register for as long as its instruction's plans
+      ;; run, in two slots of the spill area, and its constants (both halves the same) in two entries of the pool
+
+      (defun rec-x86-pool-wide (form reg hi lo vvvv imm imm-bytes)
+        "as REC-X86-POOL, the memory operand 256 bits: the constant HI:LO twice, two entries one after the other"
+        (declare (type u32 form) (type u8 reg vvvv imm-bytes) (type u64 hi lo imm))
+        (rec-host-case
+          :x86-64 ((setq *rec-pos* (x86-emit-mem *rec-code* *rec-pos* form reg 16 16 1 0 vvvv imm))))
+        (rec-pool-read-twice hi lo imm-bytes))
+
+      (defun rec-wide-const-in (hi lo)
+        "a temporary whose two halves are the constant HI:LO"
+        (declare (type u64 hi lo))
+        (let ((r (rec-vtemp)))
+          (declare (type u8 r))
+          (rec-x86-pool-wide (rec-vform vmovdqu.ymm.ymm/m256) r hi lo 0 0 0)
+          r))
+
+      (defun rec-wide-dest (want rwin o1 o2)
+        "as REC-VDEST: where a form RWIN's value is tied to writes over it, the copy is of all 256 bits"
+        (declare (type u8 want rwin o1 o2) (ignore want))
+        (let ((r (if (and (/= rwin +no-reg+) (rec-vtemp-p rwin) (not (rec-vpinned-p rwin)) (/= rwin o1) (/= rwin o2))
+                     rwin
+                     (rec-vtemp))))
+          (declare (type u8 r))
+          (when (and (/= rwin +no-reg+) (/= r rwin))
+            (rec-x86 (rec-vform vmovdqa.ymm.ymm/m256) r rwin 0 0))
+          r))
+
+      (defun rec-wide-spill-out (slot r)
+        "spill slots SLOT and SLOT + 1 = the 256 bits of vector register R"
+        (declare (type u32 slot) (type u8 r))
+        (rec-x86-ctx (rec-vform vmovdqu.ymm/m256.ymm) r (rec-spill-off slot))
+        nil)
+
+      (defun rec-wide-spill-in (slot)
+        "a temporary loaded with spill slots SLOT and SLOT + 1"
+        (declare (type u32 slot))
+        (let ((r (rec-vtemp)))
+          (declare (type u8 r))
+          (rec-x86-ctx (rec-vform vmovdqu.ymm.ymm/m256) r (rec-spill-off slot))
+          r))
 
       (defun rec-vconst-cheap-p (hi lo)
         "true on x86: a 128-bit constant loads in one RIP-relative memory operand, so reserving a

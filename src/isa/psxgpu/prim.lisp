@@ -12,7 +12,7 @@
 ;;;; the drawing command's first word, which says what primitive it is, whether Gouraud, whether textured. PX-SETUP and
 ;;;; PX-ROW run on the processor, which needs PAST - FIRST for the drawing time too; a graph is made of PX.
 ;;;;
-;;;; The rules are the reference's (raster.lisp): a row's span goes from the ceiling of its left edge to the ceiling of
+;;;; The rules are [XPS1EMU]'s, which compare exactly (tests/isa/psxgpu, psxgpu_rastdiff): a row's span goes from the ceiling of its left edge to the ceiling of
 ;;;; its right one, that one out; an edge starts at its upper vertex and adds, a row, its slope cut to 16.16; a value's
 ;;;; steps are cut to 20.12. The errors of the cuts are part of the rule: an exact quotient gives other pixels. A
 ;;;; triangle without an area, 1024 pixels wide or 512 high draws nothing, and so does a line as long.
@@ -160,8 +160,8 @@
   (:doc "a rectangle's: from side to side")
   (set-span (signed ex 0) (signed ex 1)))
 (defprim px-row row-line 0 "010 ----- ------------------------"
-  (:doc "a line's: the drawing area's; which of these pixels are its own, COVER-LINE says")
-  (set-span (reg left) (+ (reg right) 1)))
+  (:doc "a line's: from its one end to the other; which of these pixels are its own, COVER-LINE says")
+  (set-span (min (signed vx 0) (signed vx 1)) (+ (max (signed vx 0) (signed vx 1)) 1)))
 
 (defun prim-illegal (cpu insn)
   (declare (type prim cpu) (type (unsigned-byte 40) insn) (ignore cpu))
@@ -169,6 +169,57 @@
   nil)
 (define-executor px-setup-step px-setup :illegal prim-illegal)
 (define-executor px-row-step px-row :illegal prim-illegal)
+
+;;; ---- a primitive of the machine -----------------------------------------------------------------------
+
+(defun px-take (p command)
+  "the primitive of P's abstract state, whose first word is COMMAND: its vertices, and its CLUT as it is now"
+  (declare (type prim p) (type u32 command) (ignorable command))
+  (let* ((gfx (gpu-gfx p)) (clut (ash (gs texture 0 clut-address) -1)))
+    (declare (type u32 clut))
+    (dotimes (i (gs immediate count))
+      (setf (aref (prim-vx p) i) (wrap 32 (gs immediate i x)) (aref (prim-vy p) i) (wrap 32 (gs immediate i y))
+            (aref (prim-vc p) i) (logand (gs immediate i color) #xFFFFFF)
+            (aref (prim-vu p) i) (wrap 32 (gs immediate i u)) (aref (prim-vv p) i) (wrap 32 (gs immediate i v))))
+    (when (= (gs texture 0 enable) 1)
+      (px-bind-clut p (logior (ash (logand clut 1023) -4) (ash (logand (ash clut -10) 511) 6)))))
+  nil)
+
+(defmacro do-px-parts ((p command from to) &body body)
+  "BODY for each part of the primitive that PX-TAKE took: a polygon's one or two triangles, a rectangle or a line, set up,
+   with its rows FROM to before TO that the drawing area has"
+  `(let ((parts (if (= (bit-field ,command 29 3) 1) (let ((gfx (gpu-gfx ,p))) (- (gs immediate count) 2)) 1)))
+     (declare (type u32 parts))
+     (dotimes (part parts)
+       (setf (prim-i0 ,p) part (prim-i1 ,p) (+ part 1) (prim-i2 ,p) (+ part 2))
+       (px-setup-run ,p ,command)
+       (let ((,from (max (sext 32 (prim-row0 ,p)) (the s32 (gpu-ay1 ,p)))) (,to (min (sext 32 (prim-row1 ,p)) (the s32 (+ (gpu-ay2 ,p) 1)))))
+         (declare (type s32 ,from ,to))
+         ,@body))))
+
+(defmacro do-px-draws ((p command from to) card &body processor)
+  "the primitive that PX-TAKE took, part by part, by the form CARD, whose 2 leaves the part to the processor: PROCESSOR sends
+   rows FROM to before TO of its picture. That has the later parts in it already, so they are the processor's as well: a
+   half-transparent one would be blended twice"
+  (let ((left (gensym "LEFT")))
+    `(let ((,left 0))
+       (declare (type u8 ,left))
+       (px-assemble ,p ,command 1)
+       (do-px-parts (,p ,command ,from ,to)
+         (when (= ,left 0) (setq ,left (if (= ,card 2) 1 0)))
+         (when (= ,left 1) ,@processor)))))
+
+;;; what a graphics chip needs to know of these programs to run PX over a primitive's box (PRESENT:DEFINE-PIXEL-DRAWS, whose
+;;; arguments these are; S is the machine, COMMAND the primitive's first word)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *px-draws*
+    `(((s prim) command)
+      :nodes core::psxgpu-px-nodes
+      :words (12 k (aref (pixel-program s) k)) :steps (pixel-steps s)
+      :primitive (x0 y0 ,@(loop for f in '(at dx dy) append (loop for k below 5 collect (list f k))) steps-of steep run-x run-y)
+      :rows (first past) :row (y (setf (pixel-y s) (wrap 32 y)) (px-row-step s command))
+      :reach px-reach :start ((keep 1)) :x x :y y
+      :memories ((vram :card 1024) (clut :table 256 i (aref (pixel-clut s) i))))))
 
 ;;; ---- the two programs --------------------------------------------------------------------------------
 

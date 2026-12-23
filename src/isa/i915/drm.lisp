@@ -14,7 +14,7 @@
 ;;;;   (i915-drm-open d)           the first render node (renderD128 to renderD191) whose driver is i915 or xe:
 ;;;;                               1, or 0 (DRM-DRIVER: +DRM-I915+ or +DRM-XE+)
 ;;;;   (i915-drm-check-chip d)     the device id (i915: I915_PARAM_CHIPSET_ID; xe: DEVICE_QUERY's CONFIG) against
-;;;;                               the model's :device-id: 1, or 0 with both named; then the chip's own counts of
+;;;;                               the model's (:device-id, :more-device-ids): 1, or 0 with all named; then the chip's own counts of
 ;;;;                               subslices and EUs (DRM-SUBSLICES, DRM-EUS) in place of the model's
 ;;;;   (i915-drm-context d)        i915: a context (GEM_CONTEXT_CREATE_EXT, no extension), not recoverable
 ;;;;                               and bannable (CONTEXT_SETPARAM: a hang resets and bans it alone); xe: a VM, the system
@@ -23,6 +23,12 @@
 ;;;;   (i915-drm-alloc d size)     a buffer (GEM_CREATE), mapped write-combined (GEM_MMAP_OFFSET, mmap), at a
 ;;;;                               GPU address of its own (xe: VM_BIND there, the model's :pat-wc, waited for):
 ;;;;                               its number from 0, or -1
+;;;;   (i915-drm-alloc-rw d size)  the same for a buffer that the processor writes and reads: where an i915 shares its
+;;;;                               last-level cache, one map for both, which the processor caches
+;;;;   (i915-drm-read-map d bo)    the map to read through what the GPU wrote: the buffer's own where that is cached, else
+;;;;                               a second one of the buffer, which the processor caches. A word read through a
+;;;;                               write-combined map takes about 100 ns, for the processor caches none of it (a Kaby
+;;;;                               Lake: 65,536 words in 6 ms, and in 0.06 cached)
 ;;;;   (i915-drm-uses-none d) (i915-drm-uses d bo mode)   what the next batches do with each buffer: +DRM-UNUSED+
 ;;;;                               (not given to them: an address in it is refused), +DRM-READ+ or +DRM-WRITTEN+, a
 ;;;;                               new buffer's. The driver orders two batches only where one writes what the
@@ -46,6 +52,11 @@
 ;;;;                               batches that touch one buffer (its implicit fences) is not taken for shared ones: the
 ;;;;                               sync file is the order (a GPU with no shared last-level cache keeps it, for the CPU's
 ;;;;                               cache is flushed with it)
+;;;;   (i915-drm-exec-file d bo dwords engine)   as I915-DRM-EXEC, and the sync file of its end for the CPU alone (the caller
+;;;;                               closes it): i915's by the batch, xe's from the syncobj right after it, so that each batch
+;;;;                               has its own. -1: the batch does not run. -2: it runs and the kernel gives no file, which
+;;;;                               is said once, and the wait is I915-DRM-WAIT's
+;;;;   (i915-drm-fence-ready fence)         is it signalled? 1, 0 not yet, or -errno; no wait
 ;;;;   (i915-drm-fence-wait fence)          the CPU waits for a sync file, any driver's, one second at most: 1, or 0 said
 ;;;; A way a unit does not have is refused with its reason, never done by a copy here: the planner prices the copy.
 ;;;;
@@ -63,7 +74,18 @@
 
 (in-package :isa.i915)
 
-(defconstant +drm-device-id+ (model-prop (i915-model) :device-id) "the model's PCI device id")
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun drm-model-ids ()
+    "the PCI device ids the model takes: its :device-id, then its :more-device-ids"
+    (cons (model-prop (i915-model) :device-id) (getf (find-model (i915-model)) :more-device-ids))))
+(defmacro drm-model-id-p (id)
+  "ID, a variable, is one of the model's device ids"
+  `(or ,@(loop for i in (drm-model-ids) collect `(= ,id ,i))))
+(defmacro drm-say-model-ids ()
+  "the model's device ids, said: 3E98 or 3E9B"
+  `(progn ,@(loop for i in (drm-model-ids) for first = t then nil
+                  unless first collect '(host-write-string " or ")
+                  collect `(host-write-hex ,i 4))))
 (defconstant +drm-pat-wc+ (getf (find-model (i915-model)) :pat-wc #xFFFF)
   "the model's write-combined PAT index for xe's VM_BIND (FFFFh: the model has none, xe is refused)")
 (defconstant +drm-model-subslices+ (getf (find-model (i915-model)) :num-subslices 0)
@@ -121,12 +143,15 @@
   ;; 1: the batch checked last ends with writes still in the data cache (bcheck.lisp)
   (unflushed 0 :type (unsigned-byte 8))
   (size-said 0 :type (unsigned-byte 8))        ; 1: said that the system gives no dma-buf's size
+  (no-file 0 :type (unsigned-byte 8))          ; 1: the kernel refused a batch's sync file, and that is said
   (use (make-array 32 :element-type '(unsigned-byte 8) :initial-element +drm-written+)
    :type (simple-array (unsigned-byte 8) (32)))
   (handle (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (32)))
   (gpu (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (32)))
   (bytes (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (32)))
-  (map (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (32))))
+  (map (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (32)))
+  ;; the map to read through (I915-DRM-READ-MAP), 0 while nobody asked for one
+  (rmap (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (32))))
 
 (defun drm-say-failed (what e)
   "\"i915: WHAT: <strerror> (errno E)\""
@@ -254,16 +279,16 @@
         (if (< rc 0) (progn (drm-say-failed "I915_PARAM_CHIPSET_ID" (- rc)) 0) 1))))
 
 (defun i915-drm-check-chip (d)
-  "the device id the driver reports against the model's: 1 when they agree, else 0 with both named"
+  "the device id the driver reports against the model's: 1 when it is one of them, else 0 with it and all of them named"
   (declare (type i915-drm d))
-  (let ((ok (drm-chip-id d)))
-    (declare (type (unsigned-byte 32) ok))
+  (let* ((ok (drm-chip-id d)) (chip (drm-chip d)))
+    (declare (type (unsigned-byte 32) ok chip))
     (cond ((= ok 0) 0)
-          ((/= (drm-chip d) +drm-device-id+)
+          ((not (drm-model-id-p chip))
            (host-write-string "i915: the GPU is device ")
-           (host-write-hex (drm-chip d) 4)
+           (host-write-hex chip 4)
            (host-write-string ", the build's model ")
-           (host-write-hex +drm-device-id+ 4)
+           (drm-say-model-ids)
            (host-newline)
            0)
           (t (drm-topology d) (drm-facts d) 1))))
@@ -450,6 +475,7 @@
                  (if (= m 0)
                      (progn (drm-say-failed "its mapping" (host-dev-errno)) -1)
                      (progn (drm-take d (aref (drm-handle d) i) size m 0)
+                            (when (= wb 1) (setf (aref (drm-rmap d) i) m))   ; it is read through its own map
                             (if (and (= (drm-driver d) +drm-xe+) (= (drm-xe-bind d i) 0)) -1 i)))))))))
 
 (defun i915-drm-alloc (d size)
@@ -461,6 +487,39 @@
   "a buffer of SIZE bytes (a multiple of 4096), mapped CPU-cached WRITEBACK: its number (from 0), or -1"
   (declare (type i915-drm d) (type (unsigned-byte 64) size))
   (i915-drm-alloc-mode d size 1))
+
+(defun i915-drm-alloc-rw (d size)
+  "a buffer of SIZE bytes that the processor both writes and reads: its number (from 0), or -1. Where an i915 shares the
+   processor's last-level cache (DRM-LLC 1) its one map is cached: the GPU sees what is written there, and no page has
+   two memory types, which Intel does not support (the software developer's manual, volume 3, Programming the PAT: a
+   write-combined page must never be aliased to a cacheable one, since such writes may not check the caches). Else as
+   I915-DRM-ALLOC, and I915-DRM-READ-MAP. xe too: DRM-XE-BIND's PAT index is write-combined, and xe_drm.h has the kernel
+   refuse that for a cached buffer"
+  (declare (type i915-drm d) (type (unsigned-byte 64) size))
+  (i915-drm-alloc-mode d size (if (and (= (drm-driver d) +drm-i915+) (= (drm-llc d) 1)) 1 0)))
+
+(defun i915-drm-read-map (d bo)
+  "the map of buffer BO for the processor's reading: cached, made when it is first asked for; the buffer's own where
+   that is cached (I915-DRM-ALLOC-RW, I915-DRM-ALLOC-WB) or there is no other (xe, whose buffers have one kind of
+   map; a kernel that refuses it, which is said once). What the processor writes goes through the buffer's own map.
+   Where the GPU does not share the processor's last-level cache (DRM-LLC 0), I915-DRM-SYNC-CACHE with 2 comes before
+   each reading"
+  (declare (type i915-drm d) (type (unsigned-byte 8) bo))
+  (when (/= (aref (drm-rmap d) bo) 0) (return-from i915-drm-read-map (aref (drm-rmap d) bo)))
+  (let ((m (aref (drm-map d) bo)))
+    (declare (type (unsigned-byte 32) m))
+    (when (and (/= m 0) (= (drm-driver d) +drm-i915+))
+      (host-dev-arg-clear)
+      (drm-put 0 "drm_i915_gem_mmap_offset" "handle" (aref (drm-handle d) bo))
+      (drm-put 0 "drm_i915_gem_mmap_offset" "flags" (i915-kmd-const "I915_MMAP_OFFSET_WB"))
+      (let ((rc (host-dev-ioctl (drm-fd d) (drm-ioctl "DRM_IOCTL_I915_GEM_MMAP_OFFSET"))) (c 0))
+        (declare (type (signed-byte 32) rc) (type (unsigned-byte 32) c))
+        (when (= rc 0)
+          (setq c (host-dev-map (drm-fd d) (drm-get 0 "drm_i915_gem_mmap_offset" "offset") (aref (drm-bytes d) bo))))
+        (if (= c 0)
+            (drm-say-failed "a cached map to read through" (if (< rc 0) (- rc) (host-dev-errno)))
+            (setq m c))))
+    (setf (aref (drm-rmap d) bo) m)))
 
 (defun i915-drm-sync-cache (d bo op)
   "PR 9 non-coherent cache maintenance on buffer BO: OP 1 clean (CPU writes -> GPU via GEM_SET_DOMAIN GTT),
@@ -576,6 +635,58 @@
          (host-newline)
          -1)
         (t (drm-exec d bo dwords engine fence-in 1))))
+
+(defun drm-no-sync-file (d)
+  "the kernel gives no sync file: said once -> -2"
+  (declare (type i915-drm d))
+  (when (= (drm-no-file d) 0)
+    (setf (drm-no-file d) 1)
+    (host-write-string "i915: no sync file of a batch from this kernel: its end is waited for in the driver")
+    (host-newline))
+  -2)
+
+(defun drm-xe-sync-file (d)
+  "xe: what the syncobj stands for now, the batch given last, as a sync file of its own (SYNCOBJ_HANDLE_TO_FD), or -2"
+  (declare (type i915-drm d))
+  (when (= (drm-no-file d) 1) (return-from drm-xe-sync-file -2))
+  (host-dev-arg-clear)
+  (drm-put 0 "drm_syncobj_handle" "handle" (drm-sync d))
+  (drm-put 0 "drm_syncobj_handle" "flags" (i915-kmd-const "DRM_SYNCOBJ_HANDLE_TO_FD_FLAGS_EXPORT_SYNC_FILE"))
+  (let ((rc (host-dev-ioctl (drm-fd d) (drm-ioctl "DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD"))))
+    (declare (type (signed-byte 32) rc))
+    (cond ((< rc 0) (drm-say-failed "a batch's sync file" (- rc)) (drm-no-sync-file d))
+          (t (sext 32 (drm-get 0 "drm_syncobj_handle" "fd"))))))
+
+(defun i915-drm-exec-file (d bo dwords engine)
+  "DWORDS of buffer BO run as I915-DRM-EXEC does -> the sync file of the batch's end (the caller closes it), -1 when the
+   batch does not run, and why, or -2 when it runs and there is no file (I915-DRM-WAIT then)"
+  (declare (type i915-drm d) (type (unsigned-byte 8) bo) (type (unsigned-byte 32) dwords engine))
+  (cond ((= (i915-batch-check d bo dwords) 0) -1)
+        ((= (drm-driver d) +drm-xe+) (if (= (drm-xe-exec d bo) 0) -1 (drm-xe-sync-file d)))
+        ((= (drm-no-file d) 1) (if (< (drm-exec d bo dwords engine -1 0) 0) -1 -2))
+        (t (let ((fence (drm-exec d bo dwords engine -1 1)))
+             (declare (type (signed-byte 32) fence))
+             ;; refused with the file asked for: the batch alone says which of the two it was
+             (cond ((>= fence 0) fence)
+                   ((< (drm-exec d bo dwords engine -1 0) 0) -1)
+                   (t (drm-no-sync-file d)))))))
+
+;; Three host primitives beside core's (src/core/kmd.lisp), whose file every plan search reads: tools/ctil/resolute/unix
+;;   (host-dev-fence-ready fd)   HOST-DEV-FENCE-WAIT that does not wait: 1 signalled, 0 not yet, or -errno
+;;   (host-dev-watch fd)         the run loop's one wait between two frames wakes when the sync file FD is signalled, once, and
+;;                               runs the kit's entry PRESENT-LOOK -> 1; 0: this run has no such wait, or it takes no more or
+;;                               not this kind
+;;   (host-dev-unwatch fd)       before FD is closed
+(defvar *drm-ref-late* nil "a function of a sync file: true when a look at it finds its batch still running, on the reference kernel")
+(defhost host-dev-fence-ready ((fd (signed-byte 32))) (signed-byte 32)
+  (cond ((< fd 0) -9) ((and *drm-ref-late* (funcall *drm-ref-late* fd)) 0) (t 1)))
+(defhost host-dev-watch ((fd (signed-byte 32))) (unsigned-byte 32) (declare (ignore fd)) 0)
+(defhost host-dev-unwatch ((fd (signed-byte 32))) nil (declare (ignore fd)) nil)
+
+(defun i915-drm-fence-ready (fence)
+  "is the sync file FENCE signalled? 1, 0 not yet, or -errno; it does not wait"
+  (declare (type (signed-byte 32) fence))
+  (host-dev-fence-ready fence))
 
 (defun i915-drm-fence-wait (fence)
   "the CPU waits for the sync file FENCE, any driver's, one second at most: 1, or 0 and why"
@@ -724,6 +835,9 @@
   (declare (type i915-drm d))
   (dotimes (i (drm-nbos d))
     (host-dev-unmap (aref (drm-map d) i))
+    (unless (or (= (aref (drm-rmap d) i) 0) (= (aref (drm-rmap d) i) (aref (drm-map d) i)))
+      (host-dev-unmap (aref (drm-rmap d) i)))
+    (setf (aref (drm-rmap d) i) 0)
     (host-dev-arg-clear)
     (drm-put 0 "drm_gem_close" "handle" (aref (drm-handle d) i))
     (host-dev-ioctl (drm-fd d) (drm-ioctl "DRM_IOCTL_GEM_CLOSE")))
@@ -766,6 +880,7 @@
 (defvar *drm-ref-user* nil "((handle address . size) ...): the buffers that are guest memory's own pages")
 (defvar *drm-ref-same* nil "((handle . another's) ...): the buffers imported from a dma-buf")
 (defvar *drm-ref-files* nil "((handle . fd) ...): the buffers that live, each in the open file it was made for")
+(defvar *drm-ref-no-file* nil "true: the reference kernel gives no sync file with a batch or of a syncobj")
 (defvar *drm-ref-no-size* nil "true: the reference system gives no dma-buf's size")
 (defvar *drm-ref-fds* nil "((fd . handle) ...) the dma-bufs, ((fd . :fence) ...) the sync files, given so far")
 (defvar *drm-ref-binds* nil "xe: ((address . handle) ...), the VM's binds")
@@ -869,6 +984,12 @@
            fd))
         (t (setq *dev-errno* 2) -2)))
 
+(defun dev-ref-map (fd offset size)
+  "a buffer mapped a second time, cached beside write-combined, has the same bytes"
+  (declare (ignore fd))
+  (let ((before (find offset *dev-maps* :key #'second)))
+    (if before (cddr before) (make-array size :element-type '(unsigned-byte 8) :initial-element 0))))
+
 (defun dev-ref-fence-merge (a b)
   (let ((x (cdr (assoc a *drm-ref-fds*))) (y (cdr (assoc b *drm-ref-fds*))))
     (cond ((or (null x) (null y)) -9)
@@ -949,6 +1070,8 @@
                      (loop for k below n for at = (+ base (* k (kmd-sizeof "drm_i915_gem_exec_object2")))
                            collect (cons (dev-ref-get at 4)
                                          (dev-ref-get (+ at (first (kmd-field "drm_i915_gem_exec_object2" "flags"))) 8))))
+               (when (and *drm-ref-no-file* (logtest flags (i915-kmd-constant "I915_EXEC_FENCE_OUT")))
+                 (return-from dev-ref-ioctl -22))
                ;; a buffer listed twice: EINVAL
                (unless (= (length *drm-ref-objects*) (length (remove-duplicates *drm-ref-objects* :key #'car)))
                  (return-from dev-ref-ioctl -22))
@@ -982,6 +1105,10 @@
                  (error "a queue on engine class ~D" (dev-ref-get inst 2)))
                (put "exec_queue_id" 1)))
             ((string= name "DRM_IOCTL_SYNCOBJ_CREATE") (put "handle" 7))
+            ((string= name "DRM_IOCTL_SYNCOBJ_HANDLE_TO_FD")
+             (unless (= (dev-ref-get (first (kmd-field struct "flags")) 4) 1) (error "a syncobj given as itself, not as a sync file"))
+             (when *drm-ref-no-file* (return-from dev-ref-ioctl -22))
+             (put "fd" (drm-ref-fd :fence)))
             ((string= name "DRM_IOCTL_XE_GEM_CREATE") (put "handle" (drm-ref-new-handle fd)))
             ((string= name "DRM_IOCTL_XE_GEM_MMAP_OFFSET") (put "offset" (* (dev-ref-get 8 4) #x100000)))
             ((string= name "DRM_IOCTL_XE_VM_BIND")

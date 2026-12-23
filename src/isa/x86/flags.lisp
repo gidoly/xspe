@@ -21,9 +21,11 @@
   `(lane-le ,w ,v ,i))
 
 ;; VMAP over a 256-bit (ymm) vector: core's VMAP on each 128-bit half. A
-;; lane-wise map doesn't depend on how lanes are numbered.
+;; lane-wise map doesn't depend on how lanes are numbered. The names are
+;; fixed, not GENSYM's: a plan file has these bodies, and a number in them
+;; would be another one in each run. VECTORS stand outside of the LET.
 (defmacro x86-vmap256 (w fn &rest vectors)
-  (let ((vars (loop for v in vectors collect (gensym "Y"))))
+  (let ((vars (subseq '(%half1 %half2 %half3 %half4) 0 (length vectors))))
     `(let ,(mapcar #'list vars vectors)
        (dpb (vmap ,w ,fn ,@(loop for v in vars collect `(bit-field ,v 128 128))) (byte 128 128)
             (vmap ,w ,fn ,@(loop for v in vars collect `(wrap 128 ,v)))))))

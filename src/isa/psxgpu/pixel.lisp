@@ -4,8 +4,8 @@
 ;;;; What the GPU does to one pixel of a primitive ([PSXSPX] "GPU Rendering Attributes") is a chain of rules: its
 ;;;; colour, its texel's place, the texture window, the texel, the texture function, dithering, the narrowing to 5
 ;;;; bits, semi-transparency, the mask bits. Each is an instruction here, so that one text gives the processor's
-;;;; code and a GPU's graph (docs/plan.md, "Every machine's graphics as grv graphs, both ways"). The reference
-;;;; rasterizer (raster.lisp) is still what draws; the test psxgpu_pixel compares the two.
+;;;; code and a GPU's graph (docs/plan.md, "Every machine's graphics as grv graphs, both ways"). A graphics chip draws by
+;;;; them (src/present/pixeldraws.lisp) and so does the processor (draw.lisp, line.lisp).
 ;;;;
 ;;;; An instruction's word is the number of its stage (*PX-STAGES*, 8 bits) above a register of the machine, 32 bits
 ;;;; as the machine holds them. The register's bits choose the instruction and are its fields:
@@ -33,8 +33,7 @@
 ;;;; ALONG it gives.
 ;;;;
 ;;;; The CLUT is read when the primitive begins (PX-BIND-CLUT), into a table of its own as the GPU has a CLUT cache
-;;;; ([BEETLEPSX] charges its loads); the reference reads it from VRAM at each pixel. The two differ where a primitive
-;;;; draws over its own CLUT.
+;;;; ([BEETLEPSX] charges its loads): a primitive that draws over its own CLUT still has the old one.
 
 (in-package :isa.psxgpu)
 
@@ -51,7 +50,7 @@
   (steps-of 0 :type u32) (steep 0 :type u32) (run-x 0 :type u32) (run-y 0 :type u32)
   ;; the pixel's
   (x 0 :type u32) (y 0 :type u32) (along 0 :type u32)
-  (color 0 :type u32) (u 0 :type u32) (v 0 :type u32) (texel 0 :type u32)
+  (color 0 :type u32) (u 0 :type u32) (v 0 :type u32) (tu 0 :type u32) (tv 0 :type u32) (texel 0 :type u32)
   (r 0 :type u32) (g 0 :type u32) (b 0 :type u32) (r5 0 :type u32) (g5 0 :type u32) (b5 0 :type u32)
   (semi 0 :type u32) (bit15 0 :type u32) (keep 0 :type u32)
   ;; its program: at most one instruction a stage
@@ -68,12 +67,33 @@
   (run-x :width 32 :slot pixel-run-x) (run-y :width 32 :slot pixel-run-y)   ; what a step adds to its place: 16.16
   (x :width 32 :slot pixel-x) (y :width 32 :slot pixel-y) (along :width 32 :slot pixel-along)
   (color :width 24 :slot pixel-color)    ; #xBBGGRR
-  (u :width 32 :slot pixel-u) (v :width 32 :slot pixel-v) (texel :width 16 :slot pixel-texel)
+  (u :width 32 :slot pixel-u) (v :width 32 :slot pixel-v) (tu :width 8 :slot pixel-tu) (tv :width 8 :slot pixel-tv) (texel :width 16 :slot pixel-texel)
   (r :width 32 :slot pixel-r) (g :width 32 :slot pixel-g) (b :width 32 :slot pixel-b)
   (r5 :width 5 :slot pixel-r5) (g5 :width 5 :slot pixel-g5) (b5 :width 5 :slot pixel-b5)
   (semi :width 1 :slot pixel-semi)       ; 1: the pixel blends where its primitive is semi-transparent
   (bit15 :width 1 :slot pixel-bit15)     ; the mask bit it is written with
   (keep :width 1 :slot pixel-keep))      ; 0: it is not written
+
+;;; ---- what the instructions share ------------------------------------------------------------------
+
+(defmacro dither-offset (x y)
+  "the dither matrix at pixel (X, Y): -4..3 ([PSXSPX] \"Dithering\")"
+  `(- (logand (ash (if (logbitp 1 ,y) #x26374051 #x37265140) (- (logior (ash (logand ,y 1) 4) (ash (logand ,x 3) 2)))) 15) 4))
+
+(defmacro sat5 (v)
+  "an 8-bit channel value (maybe out of range) as 5 bits, saturated"
+  `(satu 5 (ash ,v -3)))
+
+(defmacro clamp31 (v) `(satu 5 ,v))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *psx-semi-modes*
+    '((source destination fixed destination 64)   ; 0 B/2 + F/2
+      (source zero fixed destination 128)          ; 1 B + F
+      (zero source fixed destination 128)          ; 2 B - F
+      (source zero fixed destination 32))          ; 3 B + F/4
+    "the semi-transparency modes as the combine equation ((A - B) * C >> 7) + D on 5-bit channels: (A B C D
+     FIXED), B the destination, F the source (docs/gfx.md, \"Combining\")"))
 
 ;;; ---- the instructions -----------------------------------------------------------------------------
 
@@ -128,11 +148,11 @@
 (defpx window window "------------ oy:5 ox:5 my:5 mx:5"
   (:doc "\"Texcoord = (Texcoord AND (NOT (Mask*8))) OR ((Offset AND Mask)*8)\", in the page's 256 texels")
   (let* ((u1 (windowed (reg u) mx ox)) (v1 (windowed (reg v) my oy)))
-    (set-reg u u1) (set-reg v v1)))
+    (set-reg tu u1) (set-reg tv v1)))
 
 (defmacro page (k)
   "the halfword of the page that holds the pixel's texel, 2^K texels a halfword"
-  `(reg vram (halfword (+ (ash tbx 6) (ash (reg u) ,(- k))) (+ (ash tby 8) (reg v)))))
+  `(reg vram (halfword (+ (ash tbx 6) (ash (reg tu) ,(- k))) (+ (ash tby 8) (reg tv)))))
 (defmacro set-texel (form)
   "the texel FORM; 0000h is no pixel"
   `(let* ((p ,form) (k (if (= p 0) 0 (reg keep))))
@@ -140,11 +160,11 @@
 
 (defpx texel-4 texel "----------------------- 00 -- tby:1 tbx:4"
   (:doc "a 4-bit texel, the leftmost lowest, through the CLUT")
-  (set-texel (reg clut (logand (ash (page 2) (- (ash (logand (reg u) 3) 2))) 15))))
+  (set-texel (reg clut (logand (ash (page 2) (- (ash (logand (reg tu) 3) 2))) 15))))
 
 (defpx texel-8 texel "----------------------- 01 -- tby:1 tbx:4"
   (:doc "an 8-bit texel through the CLUT")
-  (set-texel (reg clut (logand (ash (page 1) (- (ash (logand (reg u) 1) 3))) 255))))
+  (set-texel (reg clut (logand (ash (page 1) (- (ash (logand (reg tu) 1) 3))) 255))))
 
 (defpx texel-15 texel "----------------------- 1- -- tby:1 tbx:4"
   (:doc "a 15-bit texel; depth 3 is reserved and draws the same")
@@ -167,9 +187,9 @@
   (let* ((r1 (chan5 (reg texel) 0)) (g1 (chan5 (reg texel) 1)) (b1 (chan5 (reg texel) 2)) (s (bit-at (reg texel) 15)))
     (set-reg r5 r1) (set-reg g5 g1) (set-reg b5 b1) (set-reg semi s) (set-reg bit15 s)))
 
-(defpx dither dither "---------------------- 1 ---------"
-  (:doc "the 4 x 4 matrix added to each channel")
-  (let* ((d (dither-offset (reg x) (reg y)))
+(defpx dither dither "---------------------- on:1 ---------"
+  (:doc "the 4 x 4 matrix added to each channel, where it is on")
+  (let* ((d (if (= on 1) (dither-offset (reg x) (reg y)) 0))
          (r1 (wrap 32 (+ (reg r) d))) (g1 (wrap 32 (+ (reg g) d))) (b1 (wrap 32 (+ (reg b) d))))
     (set-reg r r1) (set-reg g g1) (set-reg b b1)))
 
@@ -178,30 +198,27 @@
   (let* ((r1 (sat5 (sext 32 (reg r)))) (g1 (sat5 (sext 32 (reg g)))) (b1 (sat5 (sext 32 (reg b)))))
     (set-reg r5 r1) (set-reg g5 g1) (set-reg b5 b1)))
 
-(defmacro define-px-blends (&rest names)
-  "semi-transparency, an instruction for each of *PSX-SEMI-MODES*: ((A - B) * FIXED >> 7) + D on 5-bit channels"
-  `(progn
-     ,@(loop for name in names for (a b nil d fixed) in *psx-semi-modes* for mode from 0
-             collect
-             (flet ((channel (file k)
+(defmacro blended (file k)
+  "channel K after semi-transparency: ((A - B) * FIXED >> 7) + D on 5-bit channels, by the MODE of *PSX-SEMI-MODES*"
+  (flet ((arm (row) (destructuring-bind (a b nothing d fixed) row
+                      (declare (ignore nothing))
                       (flet ((term (x) (ecase x (source `(reg ,file)) (destination `(chan5 old ,k)) (zero 0))))
-                        `(if (= (reg semi) 1)
-                             (clamp31 (+ (ash (* (- ,(term a) ,(term b)) ,fixed) -7) ,(term d)))
-                             (reg ,file)))))
-               `(defpx ,name blend ,(format nil "------------------------- ~2,'0B -----" mode)
-                  (:doc ,(format nil "semi-transparency mode ~D" mode))
-                  (let* ((old (reg target (halfword (reg x) (reg y))))
-                         (r1 ,(channel 'r5 0)) (g1 ,(channel 'g5 1)) (b1 ,(channel 'b5 2)))
-                    (set-reg r5 r1) (set-reg g5 g1) (set-reg b5 b1)))))))
-(define-px-blends blend-average blend-add blend-subtract blend-add-quarter)
+                        `(clamp31 (+ (ash (* (- ,(term a) ,(term b)) ,fixed) -7) ,(term d)))))))
+    `(if (= (reg semi) 1)
+         (case mode ,@(loop for row in (butlast *psx-semi-modes*) for m from 0 collect (list m (arm row))) (t ,(arm (car (last *psx-semi-modes*)))))
+         (reg ,file))))
+(defpx blend blend "------------------------- mode:2 -----"
+  (:doc "semi-transparency: 0 the average, 1 the sum, 2 the difference, 3 the sum with a quarter")
+  (let* ((old (reg target (halfword (reg x) (reg y)))) (r1 (blended r5 0)) (g1 (blended g5 1)) (b1 (blended b5 2)))
+    (set-reg r5 r1) (set-reg g5 g1) (set-reg b5 b1)))
 
-(defpx mask-test mask-test "------------------- 1 ------------"
-  (:doc "a pixel whose mask bit is set is not written")
-  (set-reg keep (if (logbitp 15 (reg target (halfword (reg x) (reg y)))) 0 (reg keep))))
+(defpx mask-test mask-test "------------------- on:1 ------------"
+  (:doc "a pixel whose mask bit is set is not written, where that is asked")
+  (set-reg keep (if (= (logand on (ash (reg target (halfword (reg x) (reg y))) -15)) 1) 0 (reg keep))))
 
-(defpx mask-set mask-set "-------------------- 1 -----------"
-  (:doc "every pixel is written with its mask bit set")
-  (set-reg bit15 1))
+(defpx mask-set mask-set "-------------------- on:1 -----------"
+  (:doc "every pixel is written with its mask bit set, where that is asked")
+  (set-reg bit15 (logior (reg bit15) on)))
 
 (defpx put put "--------------------------------"
   (:doc "the pixel into the target")
@@ -212,16 +229,20 @@
 (defpx cover-span cover "-------- ------------------------"
   (:doc "a polygon's or a rectangle's pixel: one of its row's")
   (set-reg keep (if (and (>= (sext 32 (reg x)) (sext 32 (reg first))) (< (sext 32 (reg x)) (sext 32 (reg past)))) (reg keep) 0)))
-(defmacro stepped-to (from run) "where step ALONG of a line lies on an axis: from the pixel's middle, 16.16"
-  `(ash (sext 32 (wrap 32 (+ (ash (reg ,from) 16) 32768 (* (reg ,run) i)))) -16))
+(defmacro stepped-to (from run i) "where step I of a line lies on an axis: from the pixel's middle, 16.16"
+  `(ash (sext 32 (wrap 32 (+ (ash ,from 16) 32768 (* ,run ,i)))) -16))
 (defpx cover-line cover "010 ----- ------------------------"
   (:doc "a line's pixel: its longer axis moves by one pixel a step, so the pixel names the step, and is covered where that
          step's place is the pixel")
-  (let* ((i (abs (if (= (reg steep) 1) (- (sext 32 (reg y)) (sext 32 (reg y0))) (- (sext 32 (reg x)) (sext 32 (reg x0))))))
-         (on (and (<= i (reg steps-of)) (= (stepped-to x0 run-x) (sext 32 (reg x))) (= (stepped-to y0 run-y) (sext 32 (reg y)))
+  (let* ((d (wrap 32 (if (= (reg steep) 1) (- (reg y) (reg y0)) (- (reg x) (reg x0))))) (i (if (logbitp 31 d) (wrap 32 (- d)) d))
+         (on (and (<= i (reg steps-of)) (= (stepped-to (reg x0) (reg run-x) i) (sext 32 (reg x))) (= (stepped-to (reg y0) (reg run-y) i) (sext 32 (reg y)))
                   (>= (sext 32 (reg x)) (sext 32 (reg first))) (< (sext 32 (reg x)) (sext 32 (reg past)))))
          (k (if on (reg keep) 0)))
-    (set-reg along (wrap 32 i)) (set-reg keep k)))
+    (set-reg along i) (set-reg keep k)))
+
+;; a page is 256 texels each way from its corner: 64, 128 or 256 halfwords across. The CLUT is read before the primitive begins
+(define-pixel-reach px-reach px (vram 1024 512)
+  (texel-4 (ash tbx 6) (ash tby 8) 64 256) (texel-8 (ash tbx 6) (ash tby 8) 128 256) (texel-15 (ash tbx 6) (ash tby 8) 256 256))
 
 (defun px-illegal (cpu insn)
   (declare (type pixel cpu) (type (unsigned-byte 40) insn) (ignore cpu))
@@ -248,7 +269,8 @@
 
 (defun px-assemble (px command box)
   "the program of a primitive whose first word is COMMAND (a polygon's, a line's or a rectangle's), from it, GPUSTAT
-   and the texture window; a rule that changes nothing has no instruction in it. BOX 1: it runs at every pixel of a box,
+   and the texture window; a rule that can change nothing for such a primitive has no instruction in it; one that GPUSTAT switches
+   has, so that a switch is no other program. BOX 1: it runs at every pixel of a box,
    covered or not; 0: from FIRST to PAST alone"
   (declare (type pixel px) (type u32 command) (type u8 box))
   (let* ((stat (gpu-stat px)) (class (bit-field command 29 3))
@@ -264,11 +286,11 @@
       (px-emit texel stat))
     (px-emit function command)
     ;; "affects ONLY polygons that do use gouraud shading or modulation", and Gouraud lines; never a rectangle
-    (when (and (logbitp 9 stat) (not raw) (/= class 3) (or gouraud textured))
+    (when (and (not raw) (/= class 3) (or gouraud textured))
       (px-emit dither stat))
     (unless raw (px-emit narrow command))
     (when (logbitp 25 command) (px-emit blend stat))
-    (when (logbitp 12 stat) (px-emit mask-test stat))
-    (when (logbitp 11 stat) (px-emit mask-set stat))
+    (px-emit mask-test stat)
+    (px-emit mask-set stat)
     (px-emit put stat))
   nil)

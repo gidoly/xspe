@@ -15,6 +15,7 @@
   (mem-write 8 (slot-address ui 1152) 0)
   (mem-write 8 (slot-address ui 14) 0)
   (dotimes (i 6) (mem-write 8 (slot-address ui (+ 4 i)) 0))
+  (dotimes (i 6) (mem-write 8 (slot-address ui (+ sync-part-slot i)) 0))
   (mem-write 8 (slot-address ui 1154) 0)
   (mem-write 8 (slot-address ui 1155) 0)
   (setf (ui-root ui) n (ui-length ui) n
@@ -86,8 +87,8 @@
   (declare (type xmb ui) (type u32 root config) (type s32 n m))
   (when (= 0 (xmb-init ui root (if (< n 0) (start-folder root) (wrap 32 n)) config (if (< m 0) (start-settings config) (wrap 32 m))))
     (return-from xmb-start 0))
-  ;; a folder that was asked for is all that the browser shows; else it goes up to the stroke of the whole path
-  (when (and (< n 0) (separator (mem-read 8 root))) (setf (ui-root ui) 1))
+  ;; a folder that was asked for is all that the browser shows; else it goes up to the root of the whole path, / or C:/
+  (when (< n 0) (let ((k (path-root root (cstr-len root slot-size)))) (declare (type u32 k)) (when (> k 0) (setf (ui-root ui) k))))
   1)
 
 (defun tap (ui x y)
