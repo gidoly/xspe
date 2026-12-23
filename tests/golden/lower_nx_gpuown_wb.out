@@ -1,4 +1,6 @@
 armed 1
 val CAFEBABE
 wb 1
+split AABBCCDD 55667788
 owners 0
+ufails 0

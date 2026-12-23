@@ -129,7 +129,19 @@
   "Mark the texture physical-address bloom dirty on GMMU remap/unmap. Defined again by puller.lisp."
   nil)
 
+(declaim (notinline mx-gpuown-on-gmmu-reset mx-gpuown-on-gmmu-change))
+
+(defun mx-gpuown-on-gmmu-reset ()
+  "Release GPU-resident ownership on GMMU reset. Defined again by gpuwb.lisp."
+  nil)
+
+(defun mx-gpuown-on-gmmu-change (gva size own cpu)
+  "Release GPU-resident ownership overlapping [GVA, GVA + SIZE) before GMMU unmap/remap. Defined again by gpuwb.lisp."
+  (declare (type (unsigned-byte 64) gva size cpu) (type (unsigned-byte 8) own) (ignore gva size own cpu))
+  nil)
+
 (defun gmmu-reset ()
+  (mx-gpuown-on-gmmu-reset)
   (pt-reset gmmu)
   (pt-set-layout gmmu 0)
   (setq *gmmu-said* 0)
@@ -147,6 +159,7 @@
 
 (defun gmmu-map (gva cpu size kind)
   (declare (type (unsigned-byte 64) gva cpu size) (type (unsigned-byte 32) kind))
+  (mx-gpuown-on-gmmu-change gva size 0 0)
   (let ((r (pt-map gmmu gva cpu size :attrs ((kind (logand kind #xFF))))))
     (mx-invalidate-shader-cache)
     (mx-tex-pa-bloom-invalidate)
@@ -154,6 +167,7 @@
 
 (defun gmmu-unmap (gva size own cpu)
   (declare (type (unsigned-byte 64) gva size cpu) (type (unsigned-byte 8) own))
+  (mx-gpuown-on-gmmu-change gva size own cpu)
   (mx-invalidate-shader-cache)
   (if (= own 0) (pt-unmap gmmu gva size) (pt-unmap gmmu gva size :only-target cpu))
   (mx-tex-pa-bloom-invalidate)

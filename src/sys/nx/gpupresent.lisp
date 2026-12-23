@@ -90,9 +90,15 @@
 
 (defun present::present-gpu-open (p)
   (declare (type present:present p))
+  (dev.gpu.nvgpu::mx-gpuown-release-all)
   (setq present:*progs-verbose* (if (>= lib:*fmt-verbose* 2) 1 0)
         *mx-dx12-last-image* 0
         *mx-dx12-root-sig* (present:present-dx12gfx-open-root-sig p 18 20))
+  nil)
+
+(defun present::present-rtcache-evicted (slot)
+  (declare (type (unsigned-byte 32) slot))
+  (dev.gpu.nvgpu::mx-gpuown-release-slot slot)
   nil)
 
 (defun present::present-gpu-close (p)
@@ -277,7 +283,14 @@
                      (if (= depth-p 1) (mxgfx-depth-bpp format) (present:present-dx12gfx-color-bytes format))))
 (defun present::present-target-evicted (p slot address)
   (declare (type present:present p) (type (unsigned-byte 32) slot) (type (unsigned-byte 64) address))
-  (dev.gpu.nvgpu::mx-gpuown-release-slot slot)
+  (let ((rc present:*rtcache*))
+    (if (and (< slot (present:+rtcache-entries+))
+             (/= (aref (present:rtc-dirty rc) slot) 0)
+             (/= (aref (present:rtc-address rc) slot) address))
+        (dev.gpu.nvgpu::mx-gpuown-prepare-writeback slot
+                                                    (aref (present:rtc-address rc) slot)
+                                                    (aref (present:rtc-span-bytes rc) slot))
+        (dev.gpu.nvgpu::mx-gpuown-release-slot slot)))
   (present:present-dx12gfx-evict-target p slot address mx-dx12-writeback-slot))
 (defun mx-dx12-note-rt-bloom (gfx)
   (declare (type gfx gfx))

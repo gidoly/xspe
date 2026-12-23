@@ -1019,8 +1019,14 @@
         *mx-vk-corner-in-place* 0 *mx-vk-corner-copy* 0 *mx-vk-fs-corner* 0 *mx-vk-fixed-data* 0 *mx-vk-data-at* 0)
   (dotimes (i 8) (setf (aref *mx-vk-corner-why* i) 0))
   (present:present-reset-caches)
+  (mx-gpuown-release-all)
   (mx-bloom-reset)
   (present:present-cov-open)
+  nil)
+
+(defun present::present-rtcache-evicted (slot)
+  (declare (type (unsigned-byte 32) slot))
+  (mx-gpuown-release-slot slot)
   nil)
 
 (defun present::present-gpu-close (p)

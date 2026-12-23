@@ -3,6 +3,13 @@ arm-fallback 0 0 owners=1 keep4=1 owned5=0
 shared-pg trap-mid=1 own-b=1 trap-end=0
 land-reent land=1 wb=2 cool=1 owners=0
 touch-multi owners=0 gva12=0 pa12=0 gva13=0 pa13=0
-release-unmapped owners=0 pa7=0 unowned-land=0
+gmmu-reset-rel owners=0 pa7=0 unowned-land=0
 release-all owners=0 gva=0 pa=0
+transitive land=1 wb=2 owners=0 trapped=0
+gmmu-unmap-rel owners=0 pa16=0
+split-and-prep split=(0 0) prep=(0 0 1)
+split-land land=1 wb=2 owners=0 trapped=0
+unowned-interior wb=1 owners=0 trapped=0
+gmmu-own keep=2 drop=0 remap=0 traps-eq=1 cool=(0 0)
+sync-batched f0=(2 own1=1 own3=0 mask=#xC) f1=(3 enq=3 sibmask=#x0 owners=0)
 [exit 0]

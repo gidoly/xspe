@@ -629,7 +629,11 @@
 ;;; pitch and tile mode are the state's own (core:gfx); a machine whose surfaces span memory otherwise, or are
 ;;; written back to it, defines PRESENT-TARGET-SPAN and PRESENT-TARGET-EVICTED again.
 
-(declaim (notinline present-target-span present-target-evicted))
+(declaim (notinline present-target-span present-target-evicted present-rtcache-evicted))
+(defun present-rtcache-evicted (slot)
+  "Called before *RTCACHE* slot SLOT is cleared on invalidation. A machine may define it again."
+  (declare (type u32 slot) (ignore slot))
+  nil)
 (defun present-target-span (width height pitch layout tile-mode format depth-p)
   "the guest bytes of a surface of FORMAT (core:gfx), WIDTH x HEIGHT: rows of PITCH bytes, or of WIDTH blocks"
   (declare (type u32 width height pitch format) (type u8 layout tile-mode depth-p) (ignorable layout tile-mode))
@@ -1690,6 +1694,7 @@
         (declare (type u32 img))
         (present-srvs-drop img)
         (present-target-free img)
+        (present-rtcache-evicted i)
         (rtcache-clear-slot rc i))))
   (present-cmd-unlock)
   nil)
