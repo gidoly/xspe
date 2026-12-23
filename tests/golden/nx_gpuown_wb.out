@@ -1,0 +1,6 @@
+contig #x100010000 scattered #x0 unmapped #x0
+arm-fallback 0 owners=0 owned=0
+own 1 0 land=1 after=0 cool=1 wb=1 #x10000000 #x4000
+unowned-land 0
+release-all owners=0 gva=0
+[exit 0]

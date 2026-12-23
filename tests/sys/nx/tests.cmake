@@ -392,3 +392,12 @@ xspe_eval_test(nx_shader_hosts_lle ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/mode_l
     ${CMAKE_CURRENT_LIST_DIR}/shader_hosts_stub.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk-sm53.lisp ${CMAKE_CURRENT_LIST_DIR}/shader_hosts_sm53.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/ounce/gpuvk-sm86.lisp ${CMAKE_CURRENT_LIST_DIR}/shader_hosts.lisp)
+# Switch gpuwb.lisp + core:gpuown ownership wiring (Row 1 Slice 4)
+xspe_eval_test(nx_gpuown_wb ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B}
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/mxgfx.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/vk/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuwb.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gpuown_wb.lisp)

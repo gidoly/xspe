@@ -198,6 +198,7 @@
   (present:present-stage-invalidate-range gva bytes)
   (present:present-cbuf-invalidate-range gva bytes)
   (when (/= (mx-rt-bloom-hit-p gva bytes) 0)
+    (mx-gpuown-touch-range gva bytes 1)
     (present:present-invalidate-targets present:*present* gva bytes present:present-tex-views-drop))
   nil)
 
@@ -1028,6 +1029,7 @@
   (present:present-cov-close p)
   (mx-bl-detile-close p)
   (present:texdec-close p)
+  (mx-gpuown-release-all)
   (present:rtcache-reset)
   (present:present-close-progs p)
   nil)
@@ -1084,6 +1086,7 @@
    VI-SHOW-GPU, for NVN's QueuePresentTexture), the frame ended there -> 1; black when there is no such target
    (GVA 0, or one the GPU did not draw: a copy or the CPU wrote it) -> 0"
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) width height))
+  (core:gpuown-advance-present core:*gpuown*)
   (present:present-show-target present:*present* gva width height))
 
 (defun mx-vk-target-for-cpu (p cpu-addr width height)
