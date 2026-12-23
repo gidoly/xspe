@@ -877,7 +877,7 @@ static int try_commit_in(uintptr_t addr, uint8_t *base, uint64_t size, int has_p
 	AcquireSRWLockExclusive(&mem_commit_lock);
 	if (VirtualQuery((void *)pg4, &mbi, sizeof mbi)) {
 		if (mbi.State == MEM_COMMIT) {
-			ok = 1;
+			ok = (mbi.Protect & 0xFFu) != PAGE_NOACCESS;
 		} else if (!has_ph || mbi.Type == MEM_MAPPED || mbi.AllocationProtect == PAGE_READWRITE) {
 			ok = VirtualAlloc((void *)pg4, 0x1000u, MEM_COMMIT, PAGE_READWRITE) != NULL;
 		} else if (mbi.Type == MEM_PRIVATE && mbi.State == MEM_RESERVE && page >= lo && page + chunk <= hi) {
@@ -4449,6 +4449,8 @@ static uint8_t *code_wide_base(const char *who)
 	return CTIL_N(wmem);
 }
 
+static __thread uint32_t code_inside;
+
 static uint32_t code_run(uint32_t entry, void *cpu, uint8_t *mem)
 {
 #if defined(__x86_64__)
@@ -4457,8 +4459,12 @@ static uint32_t code_run(uint32_t entry, void *cpu, uint8_t *mem)
 	uint32_t (*fn)(void *, uint8_t *);
 #endif
 	void *p = code_base + entry;
+	uint32_t r;
 	memcpy(&fn, &p, sizeof fn);
-	return fn(cpu, mem);
+	code_inside++;
+	r = fn(cpu, mem);
+	code_inside--;
+	return r;
 }
 
 uint32_t CTIL_N(host_code_run)(uint32_t entry, void *cpu)
@@ -4475,8 +4481,12 @@ uint32_t CTIL_N(host_code_run_upto)(uint32_t entry, void *cpu, uint32_t fit)
 	uint32_t (*fn)(void *, uint8_t *, uint32_t);
 #endif
 	void *p = code_base + entry;
+	uint32_t r;
 	memcpy(&fn, &p, sizeof fn);
-	return fn(cpu, CTIL_N(mem), fit);
+	code_inside++;
+	r = fn(cpu, CTIL_N(mem), fit);
+	code_inside--;
+	return r;
 }
 
 uint32_t CTIL_N(host_code_run_spu)(uint32_t entry, void *cpu)
@@ -4638,7 +4648,6 @@ static struct code_link *code_links_get(void)
 static SRWLOCK code_link_lock = SRWLOCK_INIT;
 static uint32_t code_runners;
 static __thread int code_runner;
-static __thread uint32_t code_inside;
 #ifdef CTIL_HAVE_HOST_VAR_CODE_CHAIN
 #define code_chain CTIL_N(code_chain)
 typedef struct CTIL_N(code_chain_s) code_chain_t;
@@ -4791,6 +4800,7 @@ static LONG CALLBACK guard_fault(EXCEPTION_POINTERS *ep)
 {
 	DWORD last_err;
 	uintptr_t fault_addr, base, off;
+	MEMORY_BASIC_INFORMATION mbi;
 	uint32_t resets;
 	code_chain_t chain;
 	if (!ep || !ep->ExceptionRecord ||
@@ -4806,6 +4816,10 @@ static LONG CALLBACK guard_fault(EXCEPTION_POINTERS *ep)
 	off = fault_addr - base;
 	if (off > (uintptr_t)CTIL_MEM_TOP)
 		return EXCEPTION_CONTINUE_SEARCH;
+	/* Only handle committed PAGE_NOACCESS pages; let uncommitted pages fall through to mem_veh. */
+	if (!VirtualQuery((LPCVOID)fault_addr, &mbi, sizeof mbi) ||
+	    mbi.State != MEM_COMMIT || (mbi.Protect & 0xFFu) != PAGE_NOACCESS)
+		return EXCEPTION_CONTINUE_SEARCH;
 	last_err = GetLastError();
 	chain = code_chain;
 	resets = CTIL_N(host_code_resets)();
@@ -4817,28 +4831,75 @@ static LONG CALLBACK guard_fault(EXCEPTION_POINTERS *ep)
 		SetLastError(last_err);
 		return EXCEPTION_CONTINUE_EXECUTION;
 	}
+	code_chain = chain;
 	SetLastError(last_err);
 	return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static int guard_restore_rw(uintptr_t start, uintptr_t end, uint32_t page)
+{
+	uintptr_t cur = start;
+	while (cur < end) {
+		MEMORY_BASIC_INFORMATION mbi;
+		uintptr_t next;
+		DWORD old_prot = 0;
+		if (!VirtualQuery((void *)cur, &mbi, sizeof mbi))
+			return -1;
+		next = (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
+		if (next > end)
+			next = end;
+		if (next <= cur)
+			next = cur + page;
+		if (mbi.State == MEM_COMMIT) {
+			if (!VirtualProtect((void *)cur, (SIZE_T)(next - cur), PAGE_READWRITE, &old_prot))
+				return -1;
+		}
+		cur = next;
+	}
+	return 0;
 }
 
 int32_t CTIL_N(host_mem_guard)(uint32_t ea, uint32_t size, uint8_t on)
 {
 	SYSTEM_INFO si;
 	uint32_t page;
-	DWORD old_prot = 0;
+	uintptr_t start, end, cur;
 	if (size == 0)
 		return 0;
 	GetSystemInfo(&si);
 	page = (uint32_t)si.dwPageSize;
 	if (!CTIL_N(mem) || (ea | size) & (page - 1) || (uint64_t)ea + size - 1 > CTIL_MEM_TOP)
 		return -1;
-	if (on && !guard_on) {
-		guard_veh = AddVectoredExceptionHandler(1, guard_fault);
-		if (!guard_veh)
+	start = (uintptr_t)CTIL_N(mem) + ea;
+	end = start + size;
+	if (!on)
+		return guard_restore_rw(start, end, page);
+	/* Windows commits guest memory in 64 KiB placeholder chunks; commit and protect per chunk. */
+	cur = start;
+	while (cur < end) {
+		uintptr_t chunk_end = (cur & ~(uintptr_t)0xFFFFu) + 0x10000u;
+		uintptr_t next = chunk_end < end ? chunk_end : end;
+		DWORD old_prot = 0;
+		mem_ensure_committed_in(cur, next, CTIL_N(mem), mem_alloc_bytes, mem_has_ph);
+		if (!VirtualProtect((void *)cur, (SIZE_T)(next - cur), PAGE_NOACCESS, &old_prot)) {
+			guard_restore_rw(start, cur, page);
 			return -1;
+		}
+		cur = next;
+	}
+	/* Install the VEH only after protecting the range succeeded. */
+	AcquireSRWLockExclusive(&mem_commit_lock);
+	if (!guard_on) {
+		guard_veh = AddVectoredExceptionHandler(1, guard_fault);
+		if (!guard_veh) {
+			ReleaseSRWLockExclusive(&mem_commit_lock);
+			guard_restore_rw(start, end, page);
+			return -1;
+		}
 		guard_on = 1;
 	}
-	return VirtualProtect(CTIL_N(mem) + ea, size, on ? PAGE_NOACCESS : PAGE_READWRITE, &old_prot) ? 0 : -1;
+	ReleaseSRWLockExclusive(&mem_commit_lock);
+	return 0;
 }
 #endif
 

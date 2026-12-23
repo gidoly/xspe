@@ -1,4 +1,6 @@
-guard 0 0
+guard 0 0 0 0
 read 12345678
 write CAFEBABE
-faults 2
+read1m DEADBEEF
+fresh 00000000 13579BDF
+faults 3
