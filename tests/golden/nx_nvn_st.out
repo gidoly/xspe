@@ -26,6 +26,9 @@ ok block-texel view RT ASTC 8x5 level 1: (7 7 4 194)
 ok 3D RT view L0 slices 0, 1, 15: ((0 16 16 1) (1024 16 16 1) (15360 16 16 1))
 ok 3D RT view L1 slices 0, 1, 7: ((16384 8 8 1) (16896 8 8 1) (19968 8 8 1))
 ok 3D copy L1 address matches RT L1 address: 536887296
+ok 3D view offset L1 matches RT L1 offset: 16384
+ok 3D view offset L1 slice 2 matches L1 slice stride: 17408
+ok 3D texel-at L1 slice 1 matches RT L1 slice 1: 16896
 ok 3D 32 vattrs 0, 16 (BGRA8 swap), 31 (RGB10A2SN): (941621248 1363156992 234896911)
 ok expanded vertex formats non-zero: (T T T)
 ok negative viewport clip clamped: (6553600 13107200)

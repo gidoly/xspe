@@ -324,7 +324,15 @@
             (multiple-value-bind (c-base _i3d _lin _p _bpb _uw _uh _ld _lbh c-off _lsz _bl _ef _ux _uy _rz _urw _urh _rd)
                 (nvn-copy-tex-plane t3d v3d reg3d)
               (declare (ignore _i3d _lin _p _bpb _uw _uh _ld _lbh _lsz _bl _ef _ux _uy _rz _urw _urh _rd))
-              (t-check "3D copy L1 address matches RT L1 address" (+ c-base c-off) rt-gva)))))))
+              (t-check "3D copy L1 address matches RT L1 address" (+ c-base c-off) rt-gva)
+              (t-check "3D view offset L1 matches RT L1 offset"
+                       (nvn-texture-get-view-offset t3d v3d) (- rt-gva #x20000000))
+              (nw8 v3d 3) (nw8 (+ v3d 2) 1) (nw16 (+ v3d 6) 2) (nw16 (+ v3d 8) 1)
+              (t-check "3D view offset L1 slice 2 matches L1 slice stride"
+                       (nvn-texture-get-view-offset t3d v3d) 17408)
+              (nw64 (+ t3d +tex-memory+) #x20000000)
+              (t-check "3D texel-at L1 slice 1 matches RT L1 slice 1"
+                       (- (nvn-texture-texel-at t3d 1 1 0 0) #x20000000) 16896)))))))
 
   ;; 32 vertex attributes, BGRA8 swap bit, expanded formats, negative count guard, negative viewport clamp
   (let ((va32 (+ +t-obj-base+ #x800)))
