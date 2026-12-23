@@ -1125,7 +1125,7 @@
   (let ((p present:*present*))
     (cond ((= kind +mx-event-launch+)
            (unless (= (with-prof-phase (10) (mx-vk-comp-dispatch p ch)) 1)
-             (mx-comp-launch p ch)))
+             (mx-comp-on-cpu p ch)))
           ((= (present:pr-open p) 1)
            (cond ((= kind +mx-event-clear+) (mx-vk-clear p ch))
                  ((= kind +mx-event-draw+) (mx-vk-draw p ch))

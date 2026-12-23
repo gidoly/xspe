@@ -195,7 +195,7 @@
          (h 0) (loaded 0))
     (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 64) key h) (type (unsigned-byte 32) loaded))
     (setf (isel::mxdxil-stage x) stage (isel::mxdxil-tex-types x) 0
-          (isel::mxdxil-unit-base x) 0 (isel::mxdxil-unit-count x) 32
+          (isel::mxdxil-unit-base x) 0 (isel::mxdxil-unit-count x) 20
           (isel::mxdxil-in-attr-types x) 0 (isel::mxdxil-out-rt-types x) 0
           (isel::mxdxil-flip-y x) 0
           (isel::mxdxil-cs-x x) tx (isel::mxdxil-cs-y x) ty (isel::mxdxil-cs-z x) tz
@@ -214,7 +214,8 @@
           (let ((len (isel::mxdxil-translate-parts x 0)))
             (declare (type (unsigned-byte 32) len))
             (when (> len 0)
-              (if (/= (logand (isel::mxdxil-bank-mask x) #xFFFFFF00) 0)
+              (if (or (/= (isel::mxdxil-win-used x) 0)
+                      (/= (logand (isel::mxdxil-bank-mask x) #xFFFFFF00) 0))
                   (setf (isel::mxdxil-why x) 253)
                   (when (= (setq h (present:present-dx12gfx-make-shader (isel::mxdxil-words x) len)) 0)
                     (setf (isel::mxdxil-why x) 254)))))))
@@ -229,7 +230,7 @@
                  wb)))
       (declare (type (unsigned-byte 32) pl wb idx))
       (when (/= h 0)
-        (dotimes (u 32)
+        (dotimes (u 20)
           (let ((tw (aref (isel::mxdxil-tex-word x) u)))
             (declare (type (unsigned-byte 32) tw))
             (when (and (/= tw #xFFFFFFFF) (logbitp u (isel::mxdxil-tex-used x)))
@@ -237,7 +238,7 @@
                                                                    (aref (isel::mxdxil-tex-dim x) u)))
               (present::progs-set-unit-bindless idx u (aref (isel::mxdxil-tex-bindless x) u))))))
       (when (and (= h 0) (>= lib:*fmt-verbose* 2))
-        (mx-dx12-log-refusal x stage code))
+        (say 2 "compute: DXIL translation refused, reason " (udec (isel::mxdxil-why x))))
       idx)))
 
 (defun mx-dx12-comp-dispatch (p ch)
@@ -272,7 +273,7 @@
           (when (logbitp 62 mask)
             (present:present-units-unbind)
             (dev.gpu.nvgpu::mx-comp-install-cbufs)
-            (dotimes (u 32)
+            (dotimes (u 20)
               (let ((w (present::progs-unit idx u)))
                 (declare (type (unsigned-byte 32) w))
                 (unless (= w 0)
@@ -282,12 +283,7 @@
             (dev.gpu.nvgpu::mx-comp-restore-cbufs)
             (when (= tex-ok 0)
               (present:present-units-unbind)
-              (return-from mx-dx12-comp-dispatch 0))
-            (when (/= has-tex 0)
-              (present::present-bind-units)))
-          (when (/= has-ssbo 0)
-            (present:present-dx12-win-reset)
-            (dev.gpu.nvgpu::mx-comp-collect-ssbos present:present-dx12-win-add))
+              (return-from mx-dx12-comp-dispatch 0)))
           (let ((ok (present:present-compute-dispatch p h gx gy gz cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
                                                       dev.gpu.nvgpu::+gmmu-va-limit+ has-ssbo has-tex)))
             (declare (type (unsigned-byte 32) ok))
@@ -1007,7 +1003,7 @@
   (let ((p present:*present*))
     (cond ((= kind +mx-event-launch+)
            (unless (= (mxdx12:mx-dx12-comp-dispatch p ch) 1)
-             (mx-comp-launch p ch)))
+             (mx-comp-on-cpu p ch)))
           ((and p (/= (present:pr-open p) 0))
            (case kind (#.+mx-event-clear+ (mxdx12:mx-dx12-clear p ch)) (#.+mx-event-draw+ (mxdx12:mx-dx12-draw p ch))))))
   nil)

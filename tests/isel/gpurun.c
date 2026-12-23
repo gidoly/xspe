@@ -11,6 +11,7 @@
  * per invocation). NAME.st, when there is one, is the storage table of the constant banks (set 1
  * binding 2, a storage buffer: bank e's first word at word 2 e, its size in words at 2 e + 1, then the banks'
  * words; tests/isel/sm53gpu.lisp writes it for a program whose LDC reads a bank at an index read at run time).
+ * A zero mask compares the whole storage table with NAME.st.want after dispatch.
  * The slots of COMPARE-MASK (bit k: slot 32 + k) of every
  * invocation must agree within ABS + REL * |want|, where the reference is
  * finite and below 1e30; with ABS below 0, bit for bit (an integer case:
@@ -500,6 +501,15 @@ static int run_case(const char *dir, const char *name, uint32_t invocations, uin
 	vkQueueSubmit(queue, 1, &sub, VK_NULL_HANDLE);
 	vkQueueWaitIdle(queue);
 
+	if (!mask) {
+		size_t nref = 0;
+		void *ref = slurp(dir, name, ".st.want", &nref);
+		if (!st || nref != nst || memcmp(bt.p, ref, nst) != 0) {
+			fprintf(stderr, "%s: storage table differs after dispatch\n", name);
+			bad++;
+		}
+		free(ref);
+	}
 	if (dump_ext) {
 		char path[1024];
 		FILE *df;

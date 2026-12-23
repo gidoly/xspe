@@ -31,7 +31,7 @@
   "Forward 3D and compute engine events over the backend-neutral presenter interface."
   (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 8) kind))
   (let ((p present:*present*))
-    (cond ((= kind +mx-event-launch+) (mx-comp-launch p ch))
+    (cond ((= kind +mx-event-launch+) (mx-comp-on-cpu p ch))
           ((= (present:pr-open p) 1)
            (cond ((= kind +mx-event-clear+) (nx-present-clear p *mx-gfx*))
                  ((= kind +mx-event-draw+) (nx-present-draw p *mx-gfx*))

@@ -226,7 +226,7 @@
                          (aref (,(slot "PART-END") x) 0) loaded)
                    (let ((n (,(slot "TRANSLATE-PARTS") x 0)))
                      (declare (type (unsigned-byte 32) n))
-                     (unless (= n 0)
+                     (when (and (/= n 0) (= (,(slot "WIN-WRITTEN") x) 0))
                        (setq h (present:present-vk-module (present:pr-device p) (,(slot "WORDS") x) n))
                        (when (= h 0) (setf (,(slot "WHY") x) 254))))))
              (let* ((pl (aref (,(slot "PART-LAST") x) 0))

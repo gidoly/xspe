@@ -199,6 +199,33 @@
 (dolist (p (xl-ldc-programs)) (xg-ldc-case (car p) (cdr p)))
 
 (defvar *xg-io* (make-sm53io-xl))
+;; Each invocation reads its opposite lane after the group barrier.
+(let* ((x (make-sm53io-xl))
+       (words (isa.nvsass::sm53-program
+               '((isa.nvsass::s2r :rd 0 :sr #x21)
+                 (isa.nvsass::shl-i :rd 1 :ra 0 :imm 2)
+                 (isa.nvsass::sts :rd 0 :ra 1 :offset 0 :size 4)
+                 (isa.nvsass::bar :mode #x80 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                 (isa.nvsass::lop32i :rd 3 :ra 1 :imm32 252 :op 2)
+                 (isa.nvsass::lds :rd 2 :ra 3 :offset 0 :size 4)
+                 (isa.nvsass::stg :rd 2 :ra 1 :offset 4096 :size 4 :e 0)
+                 (isa.nvsass::exit)))))
+  (shade-iface-reset (sm53io-iface x) (gfx-code shade-stage compute))
+  (shade-iface-input (sm53io-iface x) 0 (gfx-code shade-slot local-id) 0 0)
+  (setf (aref (sm53io-in-map x) #x21) 1 (sm53io-stage x) (gfx-code shade-stage compute)
+        (sm53io-cs-x x) 64 (sm53io-cs-lds x) 64)
+  (dotimes (i (length words)) (setf (aref (sm53io-code x) i) (aref words i)))
+  (let ((m (sm53io-translate x (length words) 0 0)))
+    (unless (and (> m 0) (= (sm53io-win-written x) 1))
+      (error "compute window store missing, reason ~D" (sm53io-why x)))
+    (xg-write "cs_shared" "spv" (loop for i below m collect (aref (sm53io-words x) i))))
+  ;; The storage table has one 256-byte window at guest address 4096.
+  (let ((header (append (make-list 310 :initial-element 0) '(1 0 4096 0 256 316))))
+    (xg-write "cs_shared" "st" (append header (make-list 64 :initial-element #xFFFFFFFF)))
+    (xg-write "cs_shared" "st.want" (append header (loop for i below 64 collect (- 63 i)))))
+  (dolist (ext '("u0" "u1" "in" "want")) (xg-write "cs_shared" ext '(0 0 0 0)))
+  (push "cs_shared 64 00000000 -1 0" *xg-cases*))
+
 (when (boundp '*usseval-dir*)
   (dolist (p (xl-io-programs))
     (let* ((a (xl-program (third p))) (b (and (fourth p) (xl-program (fourth p)))) (x *xg-io*))

@@ -350,17 +350,14 @@
   (declare (ignore x y))
   0)
 
-(defhost host-dx12p-bind-uav-u1 ((dst-off u32) (upload-off u32) (bytes u32)) nil
-  (dx12p-trace "bind-uav-u1" dst-off upload-off bytes)
+(defhost host-dx12p-cs-bind-textures ((mask u32)
+                                   (srv-ids (simple-array (unsigned-byte 32) (20)))
+                                   (smp-ids (simple-array (unsigned-byte 32) (20))))
+    nil
+  (declare (ignore srv-ids smp-ids))
+  (dx12p-trace "cs-bind-textures" mask)
   nil)
 
-(defhost host-dx12p-cs-bind-tables ((srv-slot u32) (smp-slot u32) (uav-slot u32) (has-tex u32)) nil
-  (dx12p-trace "cs-bind-tables" srv-slot smp-slot uav-slot has-tex)
-  nil)
-
-(defhost host-dx12p-cs-barrier () nil
-  (dx12p-trace "cs-barrier")
-  nil)
 (defhost host-dx12p-dump ((path string)) s32
   (dx12p-trace "dump" path)
   0)

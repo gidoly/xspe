@@ -2012,7 +2012,7 @@
   nil)
 
 (defun present-dx12-ensure-cs-root-sig (p)
-  "Create and cache the shared DX12 compute root signature (b0..b7 CBVs, t0..t31 SRV, s0..s31 SMP, u0..u15 UAV) -> rs or 0."
+  "Create and cache the shared DX12 compute root signature (b0..b7 CBVs, t0..t19 SRV, s0..s19 SMP, u0..u15 UAV) -> rs or 0."
   (declare (type present p))
   (when (/= (pr-cs-root-sig p) 0)
     (return-from present-dx12-ensure-cs-root-sig (pr-cs-root-sig p)))
@@ -2034,7 +2034,7 @@
       (dotimes (dt 3)
         (let ((rng (case dt (0 srv-rng) (1 smp-rng) (otherwise uav-rng)))
               (rtype (case dt (0 0) (1 3) (otherwise 1)))
-              (ndesc (if (= dt 2) 16 32)))
+              (ndesc (if (= dt 2) 16 20)))
           (declare (type u64 rng) (type u32 rtype ndesc))
           (dx12-set ar "Dx12DescriptorRangeDesc" rng
                     :range-type rtype :num-descriptors ndesc
@@ -2081,10 +2081,12 @@
 (defvar *present-cs-cb-va* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
 
 (defun present-compute-dispatch (p cs-handle gx gy gz cb-mask cb-addrs cb-sizes va-limit has-ssbo has-tex)
-  "Dispatch cached DXIL compute shader CS-HANDLE over (GX, GY, GZ) workgroups with CBs b0..b7 and u1 SSBOs -> 1/0."
+  "Dispatch cached DXIL compute shader CS-HANDLE over (GX, GY, GZ) workgroups with CBs b0..b7 and sampled textures -> 1/0."
   (declare (type present p) (type u64 cs-handle va-limit) (type u32 gx gy gz cb-mask has-ssbo has-tex)
            (type (simple-array (unsigned-byte 64) (8)) cb-addrs)
            (type (simple-array (unsigned-byte 32) (8)) cb-sizes))
+  ;; This presenter only has null UAV descriptors for the window.
+  (unless (= has-ssbo 0) (return-from present-compute-dispatch 0))
   (when (or (= (pr-open p) 0) (= cs-handle 0) (= gx 0) (= gy 0) (= gz 0))
     (return-from present-compute-dispatch 0))
   (when (= (pr-cmd p) 0) (present-frame p))
@@ -2093,10 +2095,6 @@
     (declare (type u64 rs pso))
     (when (or (= (pr-cmd p) 0) (= rs 0) (= pso 0))
       (return-from present-compute-dispatch 0))
-    ;; Stage SSBOs and constant buffers BEFORE binding compute state (uploads may flush and rotate pr-cmd).
-    (when (/= has-ssbo 0)
-      (when (= (present-dx12-stage-ssbos p va-limit) 0)
-        (return-from present-compute-dispatch 0)))
     (dotimes (b 8)
       (if (logbitp b cb-mask)
           (let* ((addr (aref cb-addrs b))
@@ -2120,9 +2118,9 @@
           (declare (type u64 va))
           (unless (= va 0)
             (host-dx12-cmd-set-compute-root-constant-buffer-view cmd b va))))
-      (host-dx12p-cs-bind-tables 8 9 10 has-tex)
+      (let ((c *present-units*))
+        (host-dx12p-cs-bind-textures (if (= has-tex 0) 0 (pu-unit-mask c)) (pu-unit-srvs c) (pu-unit-smps c)))
       (host-dx12-cmd-dispatch cmd gx gy gz)
-      (host-dx12p-cs-barrier)
       (setf (pr-pipeline p) 0)
       (maybe-prof-dispatch)
       1)))

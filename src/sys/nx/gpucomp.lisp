@@ -44,6 +44,18 @@
               (return-from mx-vk-const-word (wmem-read 32 (ldb (byte 39 0) pa))))))))
     #xFFFFFFFFFFFFFFFF))
 
+;; The presenter uploads copies of guest windows. A device barrier cannot
+;; copy a changed word back to the guest before the next CPU access.
+(declaim (type (unsigned-byte 64) *mx-comp-cpu-launches*))
+(defparameter *mx-comp-cpu-launches* 0)
+
+(defmacro mx-comp-on-cpu (p ch)
+  `(progn
+     (setq *mx-comp-cpu-launches* (+ *mx-comp-cpu-launches* 1))
+     (when (= *mx-comp-cpu-launches* 1)
+       (say 1 "compute: running a launch on the CPU (counted)"))
+     (mx-comp-launch ,p ,ch)))
+
 (defun mx-comp-iface (iface in-map in-scale out-word out-reg)
   "Configure SHADE-IFACE and IN-MAP for a compute shader (S2R TID/CTAID -> local-id/group-id) -> 1."
   (declare (type shade-iface iface)

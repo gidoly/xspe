@@ -155,6 +155,8 @@
                             (and (> nb 0)
                                  (= (sm53dxr-why x) 0)
                                  (dxr-dxbc-p (sm53dxr-words x) nb)
+                                 (= (sm53dxr-win-written x)
+                                    (if (some (lambda (it) (and (consp it) (eq (car it) 'stg))) insns) 1 0))
                                  (if expect-win (= (sm53dxr-win-used x) 1) t)))))))
     (run-sm53 "sm53-dxil-vs-ldg64" (gfx-code shade-stage vertex)
               '((ldg :rd 4 :ra 12 :offset 16 :size 4 :e 1) (exit)) t)
@@ -477,6 +479,16 @@
     (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
     (let ((nb (sm53dxr-translate x n 0 0)))
       (dxr-check "sm53-dxil-cs-s2r-lds-bar-stg"
-                 (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))))
+                 (and (> nb 0) (= (sm53dxr-why x) 0) (= (sm53dxr-win-written x) 1)
+                      (dxr-dxbc-p (sm53dxr-words x) nb)))))
+  ;; A conditional rendezvous must not become an unconditional barrier.
+  (dolist (op '((isa.nvsass::bar :pred 0 :mode #x80 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                (isa.nvsass::sts :rd 0 :ra 255 :offset 1 :size 0)
+                (isa.nvsass::sts :rd 0 :ra 255 :offset 2 :size 2)))
+    (let* ((words (isa.nvsass::sm53-program (list op '(isa.nvsass::exit))))
+           (n (length words)))
+      (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+      (dxr-check (format nil "sm53-dxil-cs-refuse ~S" op)
+                 (and (= (sm53dxr-translate x n 0 0) 0) (/= (sm53dxr-why x) 0))))))
 
 (format t "isel_dxil_refusals: ok~%")

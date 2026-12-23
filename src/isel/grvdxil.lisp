@@ -1139,7 +1139,9 @@
                       (ptr (isa.dxil:dxil-emit-gep-lds m idx)))
                  (declare (type u32 dw lim idx ptr))
                  (if (= k (grv-kind "lds-load")) (setf (aref *gd-id* x) (isa.dxil:dxil-emit-load m isa.dxil:+ty-i32+ ptr)) (isa.dxil:dxil-emit-store m ptr (gd-val (grv-arg-of x 2)))))))
-          ((= k (grv-kind "barrier")) (isa.dxil:dxil-emit-barrier m (if (> *gd-lds-dwords* 0) 11 3)))
+          ((= k (grv-kind "barrier"))
+           ;; A compute interface synchronises one group (1), its UAV accesses (4) and any shared words (8).
+           (isa.dxil:dxil-emit-barrier m (if (= *gd-use-iface* 1) (if (> *gd-lds-dwords* 0) 13 5) 3)))
           ((= (grv-p-atomic-kind-p k) 1) (gd-atomic x))
           ((= k (grv-kind "input"))
            (let* ((imm (grv-imm-of x)) (slot (ash imm -2)) (comp (logand imm 3)))

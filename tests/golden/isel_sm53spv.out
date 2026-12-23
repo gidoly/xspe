@@ -421,7 +421,7 @@ i2i-c [24957] (:SLOT CC 4): 114 steps (:GPR ISA.NVSASS::RD): 31 steps when 13 gu
 i2i-c [20953] (:SLOT CC 4): 153 steps when 7 guards verified 8/8
 i2i-c [5029] (:GPR ISA.NVSASS::RD): 42 steps when 10 guards verified 8/8
 i2i-c [19075] (:GPR ISA.NVSASS::RD): 479 steps when 8 guards verified 8/8
-i2i-c [13991] (:GPR ISA.NVSASS::RD): 63 steps when 13 guards verified 8/8
+i2i-c [13991] (:GPR ISA.NVSASS::RD): 63 steps when 13 guards verified 7/7
 i2i-c [20953] (:SLOT CC 4): 114 steps when 10 guards verified 8/8
 i2i-i [0] (:GPR ISA.NVSASS::RD): 11 steps when 7 guards verified 8/8
 i2i-i [0] (:GPR ISA.NVSASS::RD): 29 steps when 8 guards verified 8/8
@@ -996,20 +996,20 @@ dadd-r: 19 plans, verified 152/152
 :spv-float-flush no plan: ffma-r mufu
 == :spv-float-any
 fadd-r: 33 plans, verified 264/264
-fadd-c: 33 plans, verified 263/264
-fadd-i: 33 plans, verified 264/264
-fadd32i: 22 plans, verified 176/176
+fadd-c: 33 plans, verified 262/264
+fadd-i: 33 plans, verified 261/264
+fadd32i: 22 plans, verified 173/176
 fmul-r: 5 plans, verified 40/40
 fmul32i: 3 plans, verified 24/24
-ffma-r: 9 plans, verified 71/72
+ffma-r: 9 plans, verified 72/72
 fmnmx-r: 22 plans, verified 176/176
 fsetp-r: 21 plans, verified 168/168
 fset-r: 44 plans, verified 352/352
-mufu: 9 plans, verified 62/72
+mufu: 9 plans, verified 65/72
 rro-r: 5 plans, verified 40/40
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8
-dadd-r: 19 plans, verified 152/152
+dadd-r: 19 plans, verified 151/152
 :spv-float-any proofs: proved 104, unsupported 8, not proved 150
 :spv-float-any no plan:
 fadd-r's plan: proved

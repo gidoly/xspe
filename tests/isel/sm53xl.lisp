@@ -68,10 +68,11 @@
 
 (define-spv-translator sm53io :isa isa.nvsass::sm53 :hosts (:spv-float-flush :spv-float)
   :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p :combine isa.nvsass::*sm53-modifier-sets*
-  :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
+  :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th :sv isa.nvsass::sv)
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::mov-c isa.nvsass::fadd-r isa.nvsass::fadd-c isa.nvsass::fmul-r
           isa.nvsass::lop32i isa.nvsass::ldc
+          isa.nvsass::s2r isa.nvsass::shl-i isa.nvsass::sts isa.nvsass::lds isa.nvsass::bar isa.nvsass::stg
           isa.nvsass::ald isa.nvsass::ast isa.nvsass::ipa
           isa.nvsass::texs isa.nvsass::tlds isa.nvsass::tld4s isa.nvsass::tex isa.nvsass::tld))
 

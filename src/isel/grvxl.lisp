@@ -652,7 +652,10 @@
                                            1))
                      (:lds-load `(if (= (,(s "DRY") x) 1) 1 (,(s "NOTE-LOAD") x (grv "lds-load" (,(s "MEM") x) (- a 1)))))
                      (:lds-store `(if (= (,(s "DRY") x) 1) 1 (progn (,(s "FLUSH-WIN-LDS") x) (setf (,(s "MEM") x) (grvxl-guarded-lds-store (,(s "MEM") x) (,(s "GUARD-NODE") x) (- a 1) (- b 1))) 1)))
-                     (otherwise `(if (= (,(s "DRY") x) 1) 1 (progn (,(s "FLUSH-WIN-LDS") x) (setf (,(s "MEM") x) (grvxl-emit-barrier (,(s "MEM") x))) 1)))))
+                     (:barrier `(cond ((/= (,(s "GUARD-NODE") x) 0) (,(s "FAIL") x ,+gpuxl-why-guard+))
+                                      ((= (,(s "DRY") x) 1) 1)
+                                      (t (,(s "FLUSH-WIN-LDS") x) (setf (,(s "MEM") x) (grvxl-emit-barrier (,(s "MEM") x))) 1)))
+                     (otherwise `(,(s "FAIL") x ,+gpuxl-why-memory+))))
                   ((and (consp op) (eq (car op) :array))
                    (let ((k (position (second op) *gpuxl-arrays* :key #'car)))
                      (unless k (error "define-grv-translator ~S: undeclared array ~S" name (second op)))
@@ -998,7 +1001,7 @@
                      (in-attr-types 0 :type u32) (out-rt-types 0 :type u32) (tex-types 0 :type u64) (flip-y 0 :type u1) (origin-bottom 0 :type u1) (depth-neg-one 0 :type u1) (cs-x 1 :type u32) (cs-y 1 :type u32) (cs-z 1 :type u32) (cs-lds 0 :type u32)
                      ,(gpuxl-arr-slot 'tex-dim :u8 20) ,(gpuxl-arr-slot 'tex-flags :u8 20)
                      ,(gpuxl-arr-slot 'tex-has-dim :u8 20) ,(gpuxl-arr-slot 'tex-key :u32 15)
-                     (win-used 0 :type u1) ,(gpuxl-arr-slot 'win-lds :u32 64) (nwin-ld 0 :type u32)
+                     (win-used 0 :type u1) (win-written 0 :type u1) ,(gpuxl-arr-slot 'win-lds :u32 64) (nwin-ld 0 :type u32)
                      (hbase 0 :type u32) (mem 0 :type u32) (cur-part 0 :type u8)
                      ,(gpuxl-arr-slot 'live-kind :u8 256) ,(gpuxl-arr-slot 'live-idx :u32 256)
                      (nvars 0 :type u32) ,(gpuxl-arr-slot 'save-vals :u32 3072)
@@ -1303,7 +1306,7 @@
 
                    (defun ,(s "WINDOW-STORE") (x addr-ref val-ref bits)
                      (declare (type ,(s "XL") x) (type u32 addr-ref val-ref bits) (ignorable addr-ref val-ref bits))
-                     (if (= (,(s "DRY") x) 1) (progn (setf (,(s "WIN-USED") x) 1) 1)
+                     (if (= (,(s "DRY") x) 1) (progn (setf (,(s "WIN-USED") x) 1 (,(s "WIN-WRITTEN") x) 1) 1)
                          (progn (,(s "FLUSH-WIN-LDS") x)
                                 (setf (,(s "MEM") x)
                                       ,(if spv-p
@@ -1314,7 +1317,7 @@
                    (defun ,(s "WINDOW-STORE64") (x lo-ref hi-ref off-ref val-ref bits)
                      (declare (type ,(s "XL") x) (type u32 lo-ref hi-ref off-ref val-ref bits) (ignorable lo-ref hi-ref off-ref val-ref bits))
                      ,(if (or spv-p (eq backend :dxil))
-                          `(if (= (,(s "DRY") x) 1) (progn (setf (,(s "WIN-USED") x) 1) 1)
+                          `(if (= (,(s "DRY") x) 1) (progn (setf (,(s "WIN-USED") x) 1 (,(s "WIN-WRITTEN") x) 1) 1)
                                (progn (,(s "FLUSH-WIN-LDS") x)
                                       (setf (,(s "MEM") x) (grvxl-window-store64 (,(s "MEM") x) (,(s "GUARD-NODE") x) (- lo-ref 1) (- hi-ref 1) (- off-ref 1) (- val-ref 1) bits))
                                       1))
@@ -1769,7 +1772,7 @@
                            (,(s "COUNT") x) 0 (,(s "WHY") x) 0 (,(s "FAIL-PC") x) 0 (,(s "FAIL-OP") x) -1
                            (,(s "PC") x) 0 (,(s "OP") x) -1 (,(s "DYNAMIC") x) 0 (,(s "ANY-DYNAMIC") x) 0
                            (,(s "FLOATS") x) 0 (,(s "RELAXED") x) 0 (,(s "BANK-MASK") x) 0
-                           (,(s "TEX-USED") x) 0 (,(s "TEX-ID") x) 0 (,(s "WIN-USED") x) 0
+                           (,(s "TEX-USED") x) 0 (,(s "TEX-ID") x) 0 (,(s "WIN-USED") x) 0 (,(s "WIN-WRITTEN") x) 0
                            (,(s "DRY") x) 1 (,(s "GUARD-NODE") x) 0 (,(s "NVARS") x) 0 (,(s "DEPTH") x) 0
                            ,@(when spv-p
                                `((,(s "TEX-CORNER-MASK") x) 0 (,(s "TEX-CORNER-UNFIT") x) 0

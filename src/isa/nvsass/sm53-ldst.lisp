@@ -101,8 +101,9 @@
   (let ((a (shared-address)))
     (cond
       ((< size 4)
-       (let ((base (logand a (lognot 3))))
-         (smem-write *sm53-shared* 16 32 base (subword-put (smem-read *sm53-shared* 16 32 base :word) a size (reg gpr rd)) :word)))
+       ;; Two lanes can update different bytes of one word. Keep the
+       ;; serial form until the workgroup store can update only its lane.
+       (setf (shared-word (ash a -2)) (subword-put (shared-word (ash a -2)) a size (reg gpr rd))))
       ((= size 4) (smem-write *sm53-shared* 16 32 (logand a (lognot 3)) (reg gpr rd) :word))
       ((= size 5) (let ((base (logand a (lognot 3)))) (sts-words 2 base)))
       (t (let ((base (logand a (lognot 3)))) (sts-words 4 base))))))
