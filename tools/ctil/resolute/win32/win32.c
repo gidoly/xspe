@@ -1929,14 +1929,7 @@ void CTIL_N(host_fmem_unalias)(uint32_t to, uint32_t size)
 	alias_unmap_chunks(CTIL_N(mem), to, size, "CTIL_N(host_fmem_unalias)");
 }
 
-/* guest memory with nothing behind it (src/core/mem.lisp, HOST-MEM-GUARD): not written for Win32 (VirtualProtect and the vectored handler could do it) */
-#ifndef CTIL_HOST_BODY_HOST_MEM_GUARD
-int32_t CTIL_N(host_mem_guard)(uint32_t ea, uint32_t size, uint8_t on)
-{
-	(void)ea, (void)size, (void)on;
-	return -1;
-}
-#endif
+/* host_mem_guard is defined below code_chain so the VEH handler can save/restore code_chain. */
 
 /* ---- atomics ---- */
 
@@ -4645,11 +4638,13 @@ static struct code_link *code_links_get(void)
 static SRWLOCK code_link_lock = SRWLOCK_INIT;
 static uint32_t code_runners;
 static __thread int code_runner;
+static __thread uint32_t code_inside;
 #ifdef CTIL_HAVE_HOST_VAR_CODE_CHAIN
 #define code_chain CTIL_N(code_chain)
-CTIL_CHAIN_LAYOUT(struct CTIL_N(code_chain_s));
+typedef struct CTIL_N(code_chain_s) code_chain_t;
+CTIL_CHAIN_LAYOUT(code_chain_t);
 #else
-static __thread struct {
+typedef struct code_chain {
 	uint32_t total, left;
 	uint64_t last;
 	uint32_t native;
@@ -4660,7 +4655,8 @@ static __thread struct {
 	uint32_t inst;
 	uint32_t unused2;
 	uint64_t stamps;
-} code_chain = {0, 0, 0, 0, CODE_FULL, 0, 0, 0, 0, 0, 0};
+} code_chain_t;
+static __thread code_chain_t code_chain = {0, 0, 0, 0, CODE_FULL, 0, 0, 0, 0, 0, 0};
 #endif
 
 uint64_t CTIL_N(host_code_link_at)(uint32_t cell)
@@ -4771,8 +4767,80 @@ static uint32_t code_run_chain(uint32_t entry, void *cpu, uint32_t left, uint8_t
 	code_chain.native = 0;
 	code_chain.probed = 0;
 	memcpy(&fn, &p, sizeof fn);
-	return fn(cpu, mem, &code_chain);
+	code_inside++;
+	{
+		uint32_t r = fn(cpu, mem, &code_chain);
+		code_inside--;
+		return r;
+	}
 }
+
+/* ---- guest memory with nothing behind it (src/core/mem.lisp, HOST-MEM-GUARD) ---- */
+#ifndef CTIL_HOST_BODY_HOST_MEM_GUARD
+/* the entry that an access to a guarded page runs; weak: a program that guards nothing has none */
+__attribute__((weak)) uint32_t CTIL_N(mem_fault)(uint32_t ea)
+{
+	(void)ea;
+	return 0;
+}
+
+static PVOID guard_veh;
+static int guard_on;
+
+static LONG CALLBACK guard_fault(EXCEPTION_POINTERS *ep)
+{
+	DWORD last_err;
+	uintptr_t fault_addr, base, off;
+	uint32_t resets;
+	code_chain_t chain;
+	if (!ep || !ep->ExceptionRecord ||
+	    ep->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION ||
+	    ep->ExceptionRecord->NumberParameters < 2)
+		return EXCEPTION_CONTINUE_SEARCH;
+	base = (uintptr_t)CTIL_N(mem);
+	if (!base)
+		return EXCEPTION_CONTINUE_SEARCH;
+	fault_addr = (uintptr_t)ep->ExceptionRecord->ExceptionInformation[1];
+	if (fault_addr < base)
+		return EXCEPTION_CONTINUE_SEARCH;
+	off = fault_addr - base;
+	if (off > (uintptr_t)CTIL_MEM_TOP)
+		return EXCEPTION_CONTINUE_SEARCH;
+	last_err = GetLastError();
+	chain = code_chain;
+	resets = CTIL_N(host_code_resets)();
+	if (CTIL_N(mem_fault)((uint32_t)off)) {
+		if (code_inside && CTIL_N(host_code_resets)() != resets)
+			CTIL_N(trap)("the recompiled code was dropped while its block waited in the middle of an access",
+				     "the page fault");
+		code_chain = chain;
+		SetLastError(last_err);
+		return EXCEPTION_CONTINUE_EXECUTION;
+	}
+	SetLastError(last_err);
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
+int32_t CTIL_N(host_mem_guard)(uint32_t ea, uint32_t size, uint8_t on)
+{
+	SYSTEM_INFO si;
+	uint32_t page;
+	DWORD old_prot = 0;
+	if (size == 0)
+		return 0;
+	GetSystemInfo(&si);
+	page = (uint32_t)si.dwPageSize;
+	if (!CTIL_N(mem) || (ea | size) & (page - 1) || (uint64_t)ea + size - 1 > CTIL_MEM_TOP)
+		return -1;
+	if (on && !guard_on) {
+		guard_veh = AddVectoredExceptionHandler(1, guard_fault);
+		if (!guard_veh)
+			return -1;
+		guard_on = 1;
+	}
+	return VirtualProtect(CTIL_N(mem) + ea, size, on ? PAGE_NOACCESS : PAGE_READWRITE, &old_prot) ? 0 : -1;
+}
+#endif
 
 uint32_t CTIL_N(host_code_run_chain)(uint32_t entry, void *cpu, uint32_t left)
 {

@@ -1,0 +1,4 @@
+guard 0 0
+read 12345678
+write CAFEBABE
+faults 2
