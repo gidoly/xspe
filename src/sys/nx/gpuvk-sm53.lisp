@@ -45,7 +45,7 @@
                             (and (isa.vk:vk-extension "VK_KHR_shader_fma") (isa.vk:vk-feature isa.vk::shader-fma-float32)
                                  '(:fma)))
      :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
-     :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
+     :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th :sv isa.nvsass::sv)
      :track-handle isa.nvsass::mx-sm53-track-handle
      :const-read dev.gpu.nvgpu:mx-vk-const-word
      :code-words 8192

@@ -1095,7 +1095,9 @@
   "the 3D and compute engines' events: clears, draws, texture draws and compute launches"
   (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 8) kind))
   (let ((p present:*present*))
-    (cond ((= kind +mx-event-launch+) (mx-comp-launch p ch))
+    (cond ((= kind +mx-event-launch+)
+           (unless (= (with-prof-phase (10) (mx-vk-comp-dispatch p ch)) 1)
+             (mx-comp-launch p ch)))
           ((= (present:pr-open p) 1)
            (cond ((= kind +mx-event-clear+) (mx-vk-clear p ch))
                  ((= kind +mx-event-draw+) (mx-vk-draw p ch))

@@ -134,6 +134,7 @@
          (exc-slot (%sass128-sym isa-sym "-EXC"))
          (ain-slot (%sass128-sym isa-sym "-AIN"))
          (aout-slot (%sass128-sym isa-sym "-AOUT"))
+         (sv-slot (%sass128-sym isa-sym "-SV"))
          (ur-slot (%sass128-sym isa-sym "-UR"))
          (up-slot (%sass128-sym isa-sym "-UP"))
          (ur (%sass128-gvar isa-sym "-UR"))
@@ -219,7 +220,8 @@
          ,@(unless (eq isa-sym 'sm89)
              `((killed :width 1 :role :discard :slot ,killed-slot)
                (ain :count 256 :width 32 :slot ,ain-slot)
-               (aout :count 256 :width 32 :slot ,aout-slot))))
+               (aout :count 256 :width 32 :slot ,aout-slot)
+               (sv :count 256 :width 32 :slot ,sv-slot))))
 
        (defexceptions ,isa-sym :place (,exc-slot cpu)
          :kinds ((:illegal +exc-illegal+) (:not-described +exc-refused+)))

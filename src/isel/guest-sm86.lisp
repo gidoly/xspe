@@ -30,11 +30,12 @@
                      ,(s "PARTS") ,(s "PART-ENTRY") ,(s "PART-END") ,(s "PART-LAST")
                      ,(s "ARRAY-BASE") ,(s "BANK-MASK") ,(s "UNIT-BASE") ,(s "UNIT-COUNT")
                      ,(s "TEX-USED") ,(s "TEX-WORD") ,(s "TEX-BINDLESS")
-                     ,(s "SH") ,(s "CORNER-SLOTS") ,(s "TEX-CORNER-MASK")
+                     ,(s "SH") ,(s "CORNER-SLOTS") ,(s "TEX-CORNER-MASK") ,(s "WIN-USED")
+                     ,(s "CS-X") ,(s "CS-Y") ,(s "CS-Z") ,(s "CS-LDS")
                      ,(s "SETUP-SPH4") ,(s "SETUP-DUAL-VS"))))
          (,(if spv 'define-spv-translator 'define-dxil-translator) ,name :isa isa.nvsass::sm86
           :combine isa.nvsass:*sm86-modifier-sets* :decode isa.nvsass:sm86-decode :guard isa.nvsass:sm86-guard
-          :io (:in isa.nvsass::ain :out isa.nvsass::aout) :track-handle isa.nvsass:sm86-track-handle
+          :io (:in isa.nvsass::ain :out isa.nvsass::aout :sv isa.nvsass::sv) :track-handle isa.nvsass:sm86-track-handle
           :names ,isa.nvsass:*sm86-xl-names*
           :hosts ,(or hosts (if spv '(:spv-float-flush-any :spv-float-any) '(:dxil-float-flush-any :dxil-float-any)))
           ,@(if spv `(:device-modes ,device-modes :uniform-range 16384

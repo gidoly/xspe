@@ -881,7 +881,7 @@
       ;; constant buffers and stage I/O
       ldc uldc uldc-idx ald ast ipa ipa-u isberd
       ;; barriers and memory
-      bar membar ldg ldg-nou stg stg-nou
+      bar membar ldg ldg-nou stg stg-nou lds sts sts-nou
       ;; textures (bound, bindless via sm86-track-handle, uniform queries and uniform handles)
       txq txq-b txq-u tmml tex tex-b tex-u tld tld-u tld4 tld4-b tld4-u txd txd-u)
     "Host-neutral list of SM86 instructions lowered by runtime shader translators."))
