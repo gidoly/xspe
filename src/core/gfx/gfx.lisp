@@ -886,8 +886,8 @@
 
 ;;; ---- shared core:gfx state copy, format translation, and geometry helpers --------------------
 
-(defmacro define-gfx-copy-fn (name &key fmt-fn src-first skip-groups doc)
-  "Define (NAME ...) copying core:gfx fields from source to destination (optionally skipping SKIP-GROUPS and converting format fields via FMT-FN)."
+(defmacro define-gfx-copy-fn (name &key fmt-fn src-first skip-groups only-groups doc)
+  "Define (NAME ...) copying core:gfx fields from source to destination (optionally filtering by ONLY-GROUPS/SKIP-GROUPS and converting format fields via FMT-FN)."
   (let* ((params (if src-first '(src dst) '(dst src)))
          (fmt-fields '(("COLOR-TARGET" "FORMAT")
                        ("DEPTH-TARGET" "FORMAT")
@@ -897,22 +897,31 @@
        ,@(when doc (list doc))
        (declare (type gfx dst src))
        ,@(loop for f in *gfx-fields*
-               unless (member (symbol-name (gff-group f)) skip-groups :test #'string=)
+               for gname = (symbol-name (gff-group f))
+               when (and (or (null only-groups) (member gname only-groups :test #'string=))
+                         (not (member gname skip-groups :test #'string=)))
                collect (let* ((acc (gfx-sym 'gfx (gff-slot f)))
                               (conv (and fmt-fn
-                                         (member (list (symbol-name (gff-group f)) (symbol-name (gff-name f)))
+                                         (member (list gname (symbol-name (gff-name f)))
                                                  fmt-fields :test #'equal))))
                          (if (and (gff-index f) (not (gff-count f)))
-                             `(dotimes (i ,(gff-index f))
-                                (setf (aref (,acc dst) i)
-                                      ,(if conv `(,fmt-fn (aref (,acc src) i)) `(aref (,acc src) i))))
+                             `(let ((da (,acc dst)) (sa (,acc src)))
+                                (dotimes (i ,(gff-index f))
+                                  (setf (aref da i)
+                                        ,(if conv `(,fmt-fn (aref sa i)) `(aref sa i)))))
                              `(setf (,acc dst)
                                     ,(if conv `(,fmt-fn (,acc src)) `(,acc src))))))
        ,(if src-first 0 nil))))
 
 (define-gfx-copy-fn gfx-copy-state :doc "Copy every field of core:gfx state SRC into DST.")
-(define-gfx-copy-fn gfx-copy-draw-state :skip-groups ("TEXTURE" "SAMPLER" "COMPUTE")
-  :doc "Copy draw/pipeline/target/input fields of core:gfx state SRC into DST (skipping TEXTURE/SAMPLER/COMPUTE).")
+(define-gfx-copy-fn gfx-copy-draw-state
+  :only-groups ("PRIMITIVE" "PROGRAM" "VERTEX-BINDING" "VERTEX-ATTRIBUTE"
+                "VIEWPORT" "SCISSOR" "RASTER" "COORDINATES" "DEPTH-BIAS"
+                "DEPTH" "STENCIL" "ALPHA-TEST" "STENCIL-FACE" "MULTISAMPLE"
+                "BLEND" "BLEND-CONSTANT" "LOGIC-OP" "COLOR-TARGET" "DEPTH-TARGET"
+                "ATTACHMENT" "DEPTH-ATTACHMENT" "PASS"
+                "VERTEX-BUFFER" "INDEX" "CONSTANT-BUFFER" "DRAW")
+  :doc "Copy programmable-pipeline draw/target/input fields of core:gfx state SRC into DST.")
 
 (defun gfx-finite-f32 (v fallback)
   "Return single-float V when finite, else FALLBACK."
