@@ -208,7 +208,9 @@
   (declare (type (unsigned-byte 64) gva bytes))
   (mx-i2m-flush-all)
   (let ((p present:*present*))
-    (when (and (= (present:pr-open p) 1) (> bytes 0) (/= (present:rtcache-dirty-p) 0))
+    (when (and (= (present:pr-open p) 1) (> bytes 0)
+               (/= (present:rtcache-dirty-p) 0)
+               (/= (mx-rt-bloom-hit-p gva bytes) 0))
       (mx-vk-sync-targets p gva bytes 1)))
   nil)
 
