@@ -2,7 +2,9 @@
 CMAKE_BUILD_TYPE:STRING
 // a32 CPU models: src/isa/a32/model/<model>.lisp, a list, in load order (the first keeps the names)
 XSPE_A32_MODELS:STRING
-// AArch64 CPU model: src/isa/a64/model/<model>.lisp (el0, a78c, a57)
+// A64 host features instruction selection may use: native (HWCAP of the building CPU), all, or a list
+XSPE_A64_FEATURES:STRING
+// AArch64 CPU model: src/isa/arm/a64/model/<model>.lisp (el0, a78c, a57, g4)
 XSPE_A64_MODEL:STRING
 // Adreno model: src/isa/adreno/model/<model>.lisp
 XSPE_ADRENO_MODEL:STRING
@@ -24,12 +26,14 @@ XSPE_AMD29K_MODELS:STRING
 XSPE_ANYPS5_DIR:PATH
 // ARC model: src/isa/arc/model/<model>.lisp
 XSPE_ARC_MODEL:STRING
-// the audio host (the default: auto): auto, pcm, android, sb, gus, opl2, opl3, speaker, sdl3, oss, alsa, pulse, pipewire, asio, aaudio, opensles, tinyalsa, none
+// the audio host (the default: auto): auto, pcm, android, sb, gus, opl2, opl3, speaker, sdl3, oss, alsa, pulse, pipewire, asio, aaudio, opensles, tinyalsa, lv2_audio, none
 XSPE_AUDIO_HOST:STRING
 // device (the device paces the machine) or free (no wait in the build: the tests' kits; the default with XSPE_ENABLE_TESTING)
 XSPE_AUDIO_PACE:STRING
 // AVR model: src/isa/avr/model/<model>.lisp
 XSPE_AVR_MODEL:STRING
+// beam CPU models: src/isa/beam/model/<model>.lisp, a list, in load order (the first keeps the names)
+XSPE_BEAM_MODELS:STRING
 // Blackfin model: src/isa/bfin/model/<model>.lisp
 XSPE_BFIN_MODEL:STRING
 // bf CPU models: src/isa/bf/model/<model>.lisp, a list, in load order (the first keeps the names)
@@ -42,6 +46,8 @@ XSPE_BUILD_MODEL:STRING
 XSPE_BUILD_VKCOST:BOOL
 // build tools/xcc, the C compiler to the C bitcode of src/isa/cbc
 XSPE_BUILD_XCC:BOOL
+// Build the standalone Lisp cross-bar on native kit resolutes
+XSPE_BUILD_XMB_LISP:BOOL
 // c6x CPU models: src/isa/c6x/model/<model>.lisp, a list, in load order (the first keeps the names)
 XSPE_C6X_MODELS:STRING
 // compile through ccache (ON when ccache is installed and no CMAKE_C_COMPILER_LAUNCHER is set; OFF; empty: auto)
@@ -68,6 +74,8 @@ XSPE_CDC60_IO:BOOL
 XSPE_CDC60_MODELS:STRING
 // CEVA model: src/isa/ceva/model/<model>.lisp
 XSPE_CEVA_MODEL:STRING
+// cil CPU models: src/isa/cil/model/<model>.lisp, a list, in load order (the first keeps the names)
+XSPE_CIL_MODELS:STRING
 // AIR GPU cost model: generic or apple-m5
 XSPE_COST_AIR:STRING
 // x86-64 cost model: src/isa/x86/cost/<model>.lisp, generic, or auto
@@ -76,20 +84,32 @@ XSPE_COST_CPU:STRING
 XSPE_COST_GPU:STRING
 // the CPU the build is for: native (probe), a level (x86-64-v2, armv8.2-a ...), or dynamic
 XSPE_CPU_MODEL:STRING
+// the CPU sysfs root for the processor's clusters: empty (the building CPU), a path (a pulled tree) or adb (the attached Android device)
+XSPE_CPU_SYSFS:STRING
 // CRIS model: src/isa/cris/model/<model>.lisp
 XSPE_CRIS_MODEL:STRING
+// Crusoe model: src/isa/crusoe/model/<model>.lisp
+XSPE_CRUSOE_MODEL:STRING
+// CRX configuration: src/isa/crx/model/<model>.lisp
+XSPE_CRX_MODEL:STRING
 // csky CPU models: src/isa/csky/model/<model>.lisp, a list, in load order (the first keeps the names)
 XSPE_CSKY_MODELS:STRING
 // the folder of ctil's run cache (empty: <build>/ctil-cache; OFF: none)
 XSPE_CTIL_CACHE:STRING
 // the most ctil's run cache may take, in MiB (0: no limit)
 XSPE_CTIL_CACHE_MAX:STRING
+// the back ends ctil may open a GPU by: all, none, or a list with commas of vk,amdgpu,amdgpu_gfx9,d3dkmt_nv
+XSPE_CTIL_GPU_BACKENDS:STRING
+// a calibration (ctil --gpu-calibrate) the engines' GPU plans come from; empty: none
+XSPE_CTIL_GPU_CAL:FILEPATH
 // the workers of ctil's plan searches in the build (ctil --workers)
 XSPE_CTIL_WORKERS:STRING
 // CDC Cyber 180 model: src/isa/cy180/model/<model>.lisp
 XSPE_CY180_MODEL:STRING
 // CDC Cyber 200 model: src/isa/cy200/model/<model>.lisp
 XSPE_CY200_MODEL:STRING
+// DocumentSASS extracted sm_*_instructions.txt directory ([DOCUMENTSASS]): with XSPE_REGEN, regenerates src/isa/nvsass/gen/sidl-sm*.lisp
+XSPE_DOCUMENTSASS_DIR:PATH
 // Direct3D 12 feature level model: src/isa/dx12/model/<model>.lisp
 XSPE_DX12_MODEL:STRING
 // Epiphany model: src/isa/epiphany/model/<model>.lisp
@@ -98,20 +118,26 @@ XSPE_EPIPHANY_MODEL:STRING
 XSPE_EZ80_MODEL:STRING
 // f8 CPU models: src/isa/f8/model/<model>.lisp, a list, in load order (the first keeps the names)
 XSPE_F8_MODELS:STRING
-// how a host file that the run opened is read (the default: auto): pread, mmap, io_uring_raw, io_uring, iocp, int21, auto
+// how a host file that the run opened is read (the default: auto): pread, mmap, io_uring_raw, io_uring, iocp, int21, lv2_fs, auto
 XSPE_FILE_HOST:STRING
 // grv's float model: exact (each float kind its core meaning) or unsafe
 XSPE_FLOAT_MODEL:STRING
 // FR-V model: src/isa/frv/model/<model>.lisp
 XSPE_FRV_MODEL:STRING
+// Fujitsu FR model: src/isa/fr/model/<model>.lisp
+XSPE_FR_MODEL:STRING
+// FTDI FT32 model: src/isa/ft32/model/<model>.lisp
+XSPE_FT32_MODEL:STRING
 // Fetch SingleStepTests/sm83 for the gbsm83_sst tests
 XSPE_GBSM83_SST:BOOL
-// the GPU host: auto (raw GPUs first on native builds, widest API on non-native/CI, falling back to sw), vk (Vulkan + SPIR-V), mtl (Metal 4 + AIR), vk-cuda (Vulkan + SPIR-V + CUDA), cuda (CUDA standalone, emulated ROPs), vk-cuda-rop (Vulkan + CUDA only, emulated ROPs), vk-rocm (Vulkan + SPIR-V + ROCm: RDNA code objects for compute, Vulkan's ROPs), rocm (ROCm standalone, emulated ROPs), d3dkmt_nv (Windows NVIDIA WDDM D3DKMT + nvlddmkm.sys), voodoo (a 3dfx Voodoo), sgx (the Vita's SGX: SceGxm and USSE), pica (the 3DS's PICA200), dx12 (Direct3D 12 + DXIL), i915 (an Intel GPU through the freebsd-drm host: src/isa/i915/drm.lisp), amdgpu (an AMD GPU through Linux's amdgpu driver, no Mesa, libdrm or ROCm: src/isa/rdna/kmd.lisp), sw (the CPU: the software rasterizer, src/present/swraster.lisp), dx8 (Direct3D 8 on Windows: its fixed-function calls planned, src/hostisa/d3d8), adreno or agx
+// the GPU host: auto (raw GPUs first on native builds, widest API on non-native/CI, falling back to sw), vk (Vulkan + SPIR-V), mtl (Metal 4 + AIR), vk-cuda (Vulkan + SPIR-V + CUDA), cuda (CUDA standalone, emulated ROPs), vk-cuda-rop (Vulkan + CUDA only, emulated ROPs), vk-rocm (Vulkan + SPIR-V + ROCm: RDNA code objects for compute, Vulkan's ROPs), rocm (ROCm standalone, emulated ROPs), d3dkmt_nv (Windows NVIDIA WDDM D3DKMT + nvlddmkm.sys), nvrm (Linux NVIDIA RM /dev/nvidia*: raw compute, the pictures drawn by the CPU's software rasterizer), voodoo (a 3dfx Voodoo), sgx (the Vita's SGX: SceGxm and USSE), pica (the 3DS's PICA200), dx12 (Direct3D 12 + DXIL), i915 (an Intel GPU through the freebsd-drm host: src/isa/i915/drm.lisp), amdgpu (an AMD GPU through Linux's amdgpu driver, no Mesa, libdrm or ROCm: src/isa/rdna/kmd.lisp), sw (the CPU: the software rasterizer, src/present/swraster.lisp), dx8 (Direct3D 8 on Windows: its fixed-function calls planned, src/hostisa/d3d8), adreno or agx
 XSPE_GPU:STRING
 // the slots of the build's work, the first GPU presents: auto (sw and every GPU of this machine), or HOST[:MODEL][@DDDD:BB:DD.F][=COST] each (docs/multigpu.md)
 XSPE_GPUS:STRING
 // the GPU the build is for: native (probe), a profile (vk-1.3-desktop ...), or dynamic
 XSPE_GPU_MODEL:STRING
+// the bits of a 64-bit guest's address space: auto, or a number up to 39 (cmake/guestspace.cmake)
+XSPE_GUEST_SPACE_BITS:STRING
 // h8300 CPU models: src/isa/h8300/model/<model>.lisp, a list, in load order (the first keeps the names)
 XSPE_H8300_MODELS:STRING
 // hexagon CPU models: src/isa/hexagon/model/<model>.lisp, a list, in load order (the first keeps the names)
@@ -120,11 +146,13 @@ XSPE_HEXAGON_MODELS:STRING
 XSPE_HID_PATHS:STRING
 // the CPU host ISA: src/isa/<host>
 XSPE_HOST:STRING
+// the device whose measured rows override its host's table (src/hostisa/<option>/<host>-<device>.lisp), e.g. tensor-g4 for Android; empty: this processor's when they are there and the kit is for it; none: the table's own
+XSPE_HOSTISA_DEVICE:STRING
 // the build's estimate of a guest frame's host microseconds for the frame's schedule (docs/hostisa.md); the run's measure replaces it
 XSPE_HOSTISA_GUEST_US:STRING
 // the host map: flat, r4o28 or xor:<hex> (src/core/mem.lisp)
 XSPE_HOST_MAP:STRING
-// an i386 host's guest memory: window or regions (cmake/i386host.cmake)
+// an i386 host's guest memory: window or regions (cmake/i386host.cmake); a PS3 host's is a window
 XSPE_HOST_MEM:STRING
 // XSPE_HOST_MEM=regions on win32: the regions not at their own address, G:H or G:H/BITS (hex regions)
 XSPE_HOST_MEM_PLACE:STRING
@@ -132,6 +160,8 @@ XSPE_HOST_MEM_PLACE:STRING
 XSPE_HOST_MEM_REGIONS:STRING
 // XSPE_HOST_MEM=window: its bytes (a power of two)
 XSPE_HOST_MEM_WINDOW:STRING
+// the bits of address space the host gives in one piece: auto (asked of the building system), or a number (cmake/guestspace.cmake)
+XSPE_HOST_SPACE_BITS:STRING
 // hppa CPU models: src/isa/hppa/model/<model>.lisp, a list, in load order (the first keeps the names)
 XSPE_HPPA_MODELS:STRING
 // IA-32 host cost model: ia32/cost/<name>.lisp, or empty for the build model's
@@ -148,20 +178,42 @@ XSPE_IA64_MODEL:STRING
 XSPE_IA64_OUT_OF_FRAME_READ:STRING
 // IA-64 unaligned accesses: fault (all fault) or hardware (those the model's chip does are done)
 XSPE_IA64_UNALIGNED:STRING
-// the input host (the default: auto, pairing with XSPE_WINDOW_HOST; raw/lightweight first on native builds): auto, sdl3, sdl, rawinput, rawinput_xinput, rawinput_xinput_dll, winmm, dos, x11_raw, x11_raw_xi2, x11_raw_core, x11_xinput, x11_core, ainput, evdev, android, x11, none
+// the input host (the default: auto, pairing with XSPE_WINDOW_HOST; raw/lightweight first on native builds): auto, sdl3, sdl, rawinput, rawinput_xinput, rawinput_xinput_dll, winmm, dos, x11_raw, x11_raw_xi2, x11_raw_core, x11_xinput, x11_core, ainput, evdev, android, x11, lv2_pad, none
 XSPE_INPUT_HOST:STRING
 // IP2K model: src/isa/ip2k/model/<model>.lisp
 XSPE_IP2K_MODEL:STRING
 // IQ2000 model: src/isa/iq2000/model/<model>.lisp
 XSPE_IQ2000_MODEL:STRING
+// tools/isameas: the model whose rows the measured one starts from (znver4)
+XSPE_ISAMEAS_BASE:STRING
+// tools/isameas: the CPU the target's runs are pinned to
+XSPE_ISAMEAS_CPU:STRING
+// tools/isameas: the model's :doc
+XSPE_ISAMEAS_DOC:STRING
+// tools/isameas: the model the target isameas writes (znver5)
+XSPE_ISAMEAS_NAME:STRING
+// STOKE's chains in the build's searches, 1 to 256 (empty: the solve's, within the effort spent)
+XSPE_ISEL_STOKE_CHAINS:STRING
+// Intel IXP model: src/isa/ixp/model/<model>.lisp
+XSPE_IXP_MODEL:STRING
 // jvm CPU models: src/isa/jvm/model/<model>.lisp, a list, in load order (the first keeps the names)
 XSPE_JVM_MODELS:STRING
 // the compiler of the kit's C: cc (the build's C compiler) or xcc (tools/xcc and tools/cbcaot)
 XSPE_KIT_CC:STRING
+// execution character set of kit.c: ascii (default) or ebcdic (IBM-1047)
+XSPE_KIT_CHARSET:STRING
+// ThinLTO across split kit parts (auto: enable when Clang + ThinLTO linker works; ON; OFF)
+XSPE_KIT_LTO:STRING
+// parallel C translation units for the kit (0: auto up to 8 from XSPE_CTIL_WORKERS when cc + ThinLTO; 1: single kit.c)
+XSPE_KIT_PARTS:STRING
+// parallel ThinLTO backend jobs inside ld.lld (0: auto capped by host RAM and part count)
+XSPE_KIT_THINLTO_JOBS:STRING
 // a KytyPS5 checkout: with XSPE_REGEN, an input of src/os/orbis/gen/nids.lisp
 XSPE_KYTY_DIR:PATH
 // Path to a library.
 XSPE_LIBM:FILEPATH
+// Target Linux kernel MAJOR.MINOR (auto: native host, otherwise 6.12)
+XSPE_LINUX_VERSION:STRING
 // Path to a program.
 XSPE_LLD:FILEPATH
 // LatticeMico32 model: src/isa/lm32/model/<model>.lisp
@@ -182,7 +234,7 @@ XSPE_MACHINE:STRING
 XSPE_MALBOLGE_MODELS:STRING
 // Mali model: src/isa/mali/model/<model>.lisp
 XSPE_MALI_MODEL:STRING
-// the media host (the default: auto, ffmpeg where it builds, else none): auto, ffmpeg, i915, none
+// the media host (the default: auto, i915 on Intel GPU else pure-Lisp lisp, ffmpeg is explicit opt-in): auto, lisp, ffmpeg, i915, none
 XSPE_MEDIA_HOST:STRING
 // the most slice threads an H.264 stream with several slices a picture is decoded with, 1 for none (the default: the build host's physical cores)
 XSPE_MEDIA_SLICE_THREADS:STRING
@@ -218,6 +270,10 @@ XSPE_NET_HOST:STRING
 XSPE_NIOS2_MODELS:STRING
 // ns32k CPU models: src/isa/ns32k/model/<model>.lisp, a list, in load order (the first keeps the names)
 XSPE_NS32K_MODELS:STRING
+// NVIDIA macro unit model: src/isa/nvmme/model/<model>.lisp (mme, mme2)
+XSPE_NVMME_MODEL:STRING
+// NVIDIA SASS shader ISA model: src/isa/nvsass/model/<model>.lisp (sm53, sm75..sm121f)
+XSPE_NVSASS_MODEL:STRING
 // an nxdk checkout: with XSPE_REGEN, the input of src/sys/xbox/kernel/gen/exports.lisp
 XSPE_NXDK_DIR:PATH
 // fetch RFC 6716 and the Opus test vectors of RFC 8251, and add the Opus decoder's conformance tests (tests/lib/opus)
@@ -226,7 +282,15 @@ XSPE_OPUS_VECTORS:BOOL
 XSPE_OR1K_MODEL:STRING
 // pdp11 CPU models: src/isa/pdp11/model/<model>.lisp, a list, in load order (the first keeps the names)
 XSPE_PDP11_MODELS:STRING
-// the platform: unix, dos (MS-DOS, XSPE_HOST=i386; cmake/dosplat.cmake), android (cmake/android.cmake) or win32 (Windows by mingw-w64; cmake/win32plat.cmake)
+// PIC configuration: src/isa/pic/model/<model>.lisp
+XSPE_PIC_MODEL:STRING
+// the plan set that the kit's plans are taken from and proved again: auto, OFF or a set's folder (cmake/planset.cmake)
+XSPE_PLAN_SET:STRING
+// a folder where the kit's plan searches write their set (empty: none)
+XSPE_PLAN_SET_OUT:STRING
+// where XSPE_PLAN_SET=auto looks for published plan sets
+XSPE_PLAN_SET_URL:STRING
+// the platform: unix, dos (MS-DOS, XSPE_HOST=i386; cmake/dosplat.cmake), android (cmake/android.cmake), win32 (Windows by mingw-w64; cmake/win32plat.cmake) or lv2 (the PS3's GameOS, XSPE_HOST=ppc; cmake/lv2plat.cmake)
 XSPE_PLATFORM:STRING
 // the folder of Horizon's shared font stand-ins (NotoSans{JP,SC,TC,KR}-Subset.ttf, font_nintendo_extended.cpp); empty: XSPE_SCARLETNX_DIR/.cache/cpm or cpmfile.json
 XSPE_PL_FONT_DIR:PATH
@@ -234,20 +298,28 @@ XSPE_PL_FONT_DIR:PATH
 XSPE_PPC_MODEL:STRING
 // the C prefix of the generated code and the resolutes
 XSPE_PREFIX:STRING
+// TI PRU model: src/isa/pru/model/<model>.lisp
+XSPE_PRU_MODEL:STRING
 // Fetch pspautotests' VFPU outputs (exact, vrnd) for mips_vfpufn and mips_vfpurnd
 XSPE_PSPAUTOTESTS:BOOL
 // Fetch pspautotests (83 MB) for a PSP build's psp_auto_* tests
 XSPE_PSPAUTOTESTS_SUITE:BOOL
 // the page tables whose form is not pt-sparse's: name=fine|sparse;... (src/core/pt.lisp)
 XSPE_PT_FORMS:STRING
+// Path to a program.
+XSPE_PYTHON3:FILEPATH
 // the RDNA cost model: src/isa/rdna/cost/<vendor>/<family>/<chip>.lisp
 XSPE_RDNA_COST:STRING
 // RDNA model: src/isa/rdna/model/<model>.lisp
 XSPE_RDNA_MODEL:STRING
 // Fetch generator inputs (SPIR-V grammar, Intel SDM, Vulkan registry and profiles, DirectX-Headers, riscv-opcodes, open-gpu-doc, nvgpu, binutils, the GameCube DSP manual, AMD's R700 guide, gb-opcodes, Mesa) and test the generated Lisp
 XSPE_REGEN:BOOL
+// AMD RISC86 model: src/isa/risc86/model/<model>.lisp
+XSPE_RISC86_MODEL:STRING
 // a ROCm prefix with lib/libhsa-runtime64.so.1 and include/hsa/hsa.h (the ROCm host's kit and GPU tests)
 XSPE_ROCM_DIR:PATH
+// Rogue USC configuration: src/isa/rogue/model/<model>.lisp
+XSPE_ROGUE_MODEL:STRING
 // an RPCS3 checkout: with XSPE_REGEN, the input of src/sys/ps3/gen/funcs.lisp
 XSPE_RPCS3_DIR:PATH
 // Path to a program.
@@ -272,14 +344,16 @@ XSPE_SDL3_LIBRARY:FILEPATH
 XSPE_SEARCH_CACHE:STRING
 // sh CPU models: src/isa/sh/model/<model>.lisp, a list, in load order (the first keeps the names)
 XSPE_SH_MODELS:STRING
-// SM53/Maxwell GPU model: src/dev/gpu/nvgpu/model/<model>.lisp (gm20b, ga10f)
-XSPE_SM53_MODEL:STRING
 // SPARC model: src/isa/sparc/model/<model>.lisp
 XSPE_SPARC_MODEL:STRING
 // spu CPU models: src/isa/spu/model/<model>.lisp, a list, in load order (the first keeps the names)
 XSPE_SPU_MODELS:STRING
+// STM8 configuration: src/isa/stm8/model/<model>.lisp
+XSPE_STM8_MODEL:STRING
 // subleq CPU models: src/isa/subleq/model/<model>.lisp, a list, in load order (the first keeps the names)
 XSPE_SUBLEQ_MODELS:STRING
+// the kernel multi-object syncpoint wait alongside futex (the default: auto, the platform's best): ntsync, nt_raw, futex, auto
+XSPE_SYNC_HOST:STRING
 // the Tegra X1 TRM, a PDF ([T210TRM]): with XSPE_REGEN, the input of src/dev/soc/tegra/gen/xusb.lisp
 XSPE_T210_TRM:FILEPATH
 // Tilera model: src/isa/tile/model/<model>.lisp
@@ -300,10 +374,16 @@ XSPE_UCOM4_MODEL:STRING
 XSPE_V810_MODEL:STRING
 // VAX CPU models: src/isa/vax/model/<model>.lisp, a list
 XSPE_VAX_MODELS:STRING
+// VideoCore IV configuration: src/isa/videocore/model/<model>.lisp
+XSPE_VIDEOCORE_MODEL:STRING
+// Vivante configuration: src/isa/vivante/model/<model>.lisp
+XSPE_VIVANTE_MODEL:STRING
 // the Vulkan core version the build targets (its spec requirements apply)
 XSPE_VK_API:STRING
 // the driver the Vulkan bans are matched against, "NAME VERSION" (nvidia 621.01); empty: the build's device's
 XSPE_VK_DRIVER:STRING
+// Vulkan extensions taken as absent from the headers, as VK_KHR_shader_fma (a test of the paths compiled out)
+XSPE_VK_EXT_OFF:STRING
 // the GPU (vulkaninfo's index) a device build takes its limits from: among XSPE_VK_ICD's devices when that is set
 XSPE_VK_GPU:STRING
 // the Vulkan ICD manifest (JSON) of the build's GPU: probes and tests see this driver alone, XSPE_VK_GPU counts its devices
@@ -320,9 +400,9 @@ XSPE_VULKANINFO:FILEPATH
 XSPE_VULKAN_INCLUDE:PATH
 // Path to a library.
 XSPE_VULKAN_LIB:FILEPATH
-// the run loop's deadline wait (the default: auto, the platform's best): kevent, epoll, io_uring, poll, select, port, devpoll, pollset, native, auto
+// the run loop's deadline wait (the default: auto, the platform's best): kevent, epoll, io_uring, poll, select, port, devpoll, pollset, native, nt_raw, auto
 XSPE_WAIT_HOST:STRING
-// the window host (the default: auto, raw/lightweight first on native builds, widest coverage on CI/non-native): auto, sdl3, x11_xcb, x11_xlib, x11_raw, x11_raw_iouring, wayland_raw, wayland_raw_iouring, wayland_lease, win_raw, win_gdi, android_sc, android_ndk, android_kms, android_fbdev, none, sdl, x11, wayland, win, android
+// the window host (the default: auto, raw/lightweight first on native builds, widest coverage on CI/non-native): auto, sdl3, x11_xcb, x11_xlib, x11_raw, x11_raw_iouring, wayland_raw, wayland_raw_iouring, wayland_lease, win_raw, win_gdi, android_sc, android_ndk, android_kms, android_fbdev, lv2_rsx, none, sdl, x11, wayland, win, android
 XSPE_WINDOW_HOST:STRING
 // the window system's facts: native (probe at configure time) or dynamic (asked at run time)
 XSPE_WINDOW_MODEL:STRING
@@ -338,16 +418,16 @@ XSPE_WITH_SDL3:BOOL
 XSPE_WITH_VULKAN:BOOL
 // the X server to probe (XSPE_WINDOW_MODEL=native): a DISPLAY; empty: DISPLAY's
 XSPE_X11_DISPLAY:STRING
-// tools/x86meas: the model whose rows the measured one starts from
-XSPE_X86MEAS_BASE:STRING
-// tools/x86meas: the CPU the target's runs are pinned to
-XSPE_X86MEAS_CPU:STRING
-// tools/x86meas: the model's :doc
-XSPE_X86MEAS_DOC:STRING
-// tools/x86meas: the model the target x86meas writes (znver5)
-XSPE_X86MEAS_NAME:STRING
 // x86-64 features instruction selection may use: native (CPUID of the building CPU), all, or a list
 XSPE_X86_FEATURES:STRING
+// an AArch64 C compiler that links static executables, for cbcaot_exe_a64 (tools/xcc/README.md, N6)
+XSPE_XCC_A64_CC:STRING
+// a Windows x86-64 C cross-compiler (llvm-mingw / MinGW-w64) for cbcaot_exe_win64.exe and xcc-win64/
+XSPE_XCC_WIN64_CC:STRING
+// a Windows ARM64 C cross-compiler (llvm-mingw) for cbcaot_exe_winarm64.exe and xcc-winarm64/
+XSPE_XCC_WINARM64_CC:STRING
+// The Lisp cross-bar as C for the releases of other systems: windows (tools/gui/src/release.cmake)
+XSPE_XMB_RELEASE:STRING
 // Xstormy16 configuration: src/isa/xstormy16/model/<model>.lisp
 XSPE_XSTORMY16_MODEL:STRING
 // Xtensa configuration: src/isa/xtensa/model/<model>.lisp

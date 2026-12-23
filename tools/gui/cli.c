@@ -31,10 +31,11 @@ void cli_usage(FILE *f, const char *prog)
 		"                                              NAME (main) only, its last N commits (1; 0: all, as a\n"
 		"                                              local URL needs); branches lists the remote's\n"
 		"       %s -P SCRIPT | -E COMMAND...          the build's own `cmake -P` and `cmake -E`\n"
+		"       %s --unknown FILE...                 the commands of CMake files that this program cannot do\n"
 		"The source tree is --src, else the working folder or one above it that has src/sys, else ./src or\n"
 		"<program>/src, else the tree the program was built in. The build folder is --out, else\n"
 		"SRC/build-kit/MACHINE.MODE.\n",
-		p, p, p, p, p, p, p, p, p);
+		p, p, p, p, p, p, p, p, p, p);
 }
 
 /* the tool's word, if ARG is one */
@@ -98,6 +99,8 @@ int cli_run(int argc, char **argv, const char *prog, const char *self)
 	/* the build calls this program as cmake: -P SCRIPT, -E COMMAND, and -DNAME=VALUE... -P SCRIPT */
 	if (argc > 1 && argv[1][0] == '-' && argv[1][1] && strchr("DPE", argv[1][1]))
 		return cmk_main(argc, argv, self);
+	if (argc > 1 && !strcmp(argv[1], "--unknown"))
+		return cmk_unknown(argc - 2, argv + 2);
 	int tool = 0;
 	for (int i = 1; i < argc && !tool; i++)
 		tool = is_tool(argv[i]);

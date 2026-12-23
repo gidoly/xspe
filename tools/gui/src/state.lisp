@@ -259,7 +259,7 @@
 
 ;;; what the file has when it is read again: each setting's two sums, and where its name and its value are in the buffer
 (declaim (type (simple-array u64 (257)) *now-key* *now-value*) (type (simple-array u32 (257)) *now-at* *now-value-at*)
-         (type u32 *now-n* *cut* *cut-say* *cut-size* *cut-had* *cut-kept*))
+         (type u32 *now-n* *cut* *cut-say* *cut-size* *cut-had* *cut-kept* *unsaved-say*) (type u64 *cut-sum*))
 (defparameter *now-key* (make-array 257 :element-type 'u64 :initial-element 0))
 (defparameter *now-value* (make-array 257 :element-type 'u64 :initial-element 0))
 (defparameter *now-at* (make-array 257 :element-type 'u32 :initial-element 0))
@@ -271,6 +271,8 @@
 (defparameter *cut-size* 0)
 (defparameter *cut-had* 0)
 (defparameter *cut-kept* 0 "1 when what was left of it is in the file .was")
+(defparameter *cut-sum* 0 "and the sum of that")
+(defparameter *unsaved-say* 0 "1 when the settings could not be written again after that, which lists.lisp says each time")
 
 (defun now-index (sum)
   "as BASE-INDEX, in what the file has now"
@@ -310,11 +312,27 @@
     (declare (type u32 buf))
     (if (< (* 2 size) *file-size*) 1 (dotimes (i size 0) (when (= 0 (mem-read 8 (+ buf i))) (return 1))))))
 
-(defun config-merge (ui)
+(defun was-keep (ui size sum)
+  "the SIZE bytes in the file's buffer, whose sum is SUM, into the file .was: whole or not at all, and once for each cut, for what is
+   in it may be all that somebody has of them -> 1, or 0: they are not there"
+  (declare (type xmb ui) (type u32 size) (type u64 sum))
+  (when (= size 0) (return-from was-keep 0))
+  (when (and (= *cut* 1) (= *cut-kept* 1) (= sum *cut-sum*)) (return-from was-keep 1))
+  (let ((n (beside-name ui 1)) (name (slot-address ui 31)) (buf (slot-address ui file-slots)))
+    (declare (type u32 n name buf))
+    (when (= n 0) (return-from was-keep 0))
+    (let ((r (host-file-replace name n buf size)))
+      (declare (type s32 r))
+      ;; (-3: the system renames nothing over a file that is there)
+      (when (or (= r 0) (and (= r -3) (= 1 (write-whole name n buf size)))) (setq *cut-sum* sum) (return-from was-keep 1))))
+  0)
+
+(defun config-merge (ui save)
   "what others changed in the file since it was read or written here, into the settings, and then this is what the file has ->
    SAVE-FINE, or why there is no room for it here: then nothing of it is taken over, and the file may not be written.
-   Of a file that was cut nothing is taken over either, but the next save writes it. What it had is kept beside it, as .was"
-  (declare (type xmb ui))
+   Of a file that was cut nothing is taken over either. With SAVE 1, from where there may be no other save, what is held here is
+   written again at once, and *CUT* stays 1 when that failed. What it had is kept beside it, as .was"
+  (declare (type xmb ui) (type u32 save))
   (let* ((name (slot-address ui 1)) (buf (slot-address ui file-slots)) (got (config-read ui name (cstr-len name slot-size)))
          (size 0) (sum 0) (new 0) (i 0))
     (declare (type u32 name buf size new i) (type s32 got) (type u64 sum))
@@ -323,11 +341,12 @@
     (setq size (wrap 32 got) sum (bytes-sum buf size))
     (when (and (= size *file-size*) (= sum *file-sum*)) (return-from config-merge save-fine))
     (when (= 1 (file-cut ui size))
-      (let ((was (if (= size 0) 0 (beside-name ui 1))))
-        (declare (type u32 was))
-        (when (= *cut* 0) (setq *cut-say* 1))
-        (setq *cut* 1 *cut-size* size *cut-had* *file-size*
-              *cut-kept* (if (and (/= was 0) (= 1 (write-whole (slot-address ui 31) was buf size))) 1 0)))
+      (setq *cut-kept* (was-keep ui size sum))
+      (when (= *cut* 0) (setq *cut-say* 1))
+      (setq *cut* 1 *cut-size* size *cut-had* *file-size*)
+      (when (= save 1)
+        (setq *save-end* (config-write ui 0))
+        (when (/= *save-end* save-fine) (setq *unsaved-say* 1)))
       (return-from config-merge save-fine))
     (let ((end (now-take ui size)))
       (declare (type u32 end))
@@ -376,14 +395,13 @@
    it was. *SAVE-END* is why"
   (declare (type xmb ui))
   (setq *save-end* (config-write ui 1))
-  (when (= *save-end* save-fine) (setq *save-said* 0))
   (if (= *save-end* save-fine) 1 0))
 
 (defun config-again (ui)
   "what others changed in the file, before something here goes by the whole of it: the list of the folders, the numbers of the user's
    own machines"
   (declare (type xmb ui))
-  (when (= 1 (ui-writable ui)) (config-merge ui) (folders-count ui))
+  (when (= 1 (ui-writable ui)) (config-merge ui 1) (folders-count ui))
   nil)
 
 (defun config-write (ui merge)
@@ -391,7 +409,7 @@
   (declare (type xmb ui) (type u32 merge))
   (when (= 0 (ui-writable ui)) (return-from config-write save-unread))
   (when (= merge 1)
-    (let ((end (config-merge ui)))
+    (let ((end (config-merge ui 0)))
       (declare (type u32 end))
       (when (/= end save-fine) (return-from config-write end))))
   (let* ((p (slot-address ui 1)) (p-n (cstr-len p slot-size)) (buf (slot-address ui file-slots)) (n 0))
@@ -409,7 +427,7 @@
                       (t save-no-room))))
       (declare (type s32 r) (type u32 end))
       (when (= end save-fine)
-        (setq *file-size* n *file-sum* (bytes-sum buf n) *cut* 0)
+        (setq *file-size* n *file-sum* (bytes-sum buf n) *cut* 0 *save-said* 0)
         (base-take ui))
       end)))
 

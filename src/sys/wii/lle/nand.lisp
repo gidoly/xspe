@@ -21,17 +21,32 @@
 (declaim (type (simple-array u64 (200)) *nand-disks*))
 (defparameter *nand-disks* (make-array 200 :element-type 'u64 :initial-element 0)) ; the medium's *BLK-DISKS*, for the state
 
+(declaim (type u8 *otp-given* *otp-noted*))
+(defparameter *otp-given* 0)            ; 1: the one-time memory is the user's, 0 the made-up console's
+(defparameter *otp-noted* 0)            ; *OTP-GIVEN* as the state was made: the keys themselves are in no state
+(define-run-variables *otp-given*)
+
 (defun gc-media-note ()
-  "DI.LISP's: which flash the state is made with"
+  "DI.LISP's: which flash the state is made with, and whether with the user's one-time memory"
+  (setq *otp-noted* *otp-given*)
   (dev.storage.blk:blk-state-note)
   (dotimes (i 200) (setf (aref *nand-disks* i) (aref dev.storage.blk:*blk-disks* i)))
   nil)
 (defun gc-media-forget ()
   (dotimes (i 200) (setf (aref *nand-disks* i) 0))
+  (setq *otp-noted* 0)
   nil)
 (defun gc-media-check (r)
-  "DI.LISP's: a state made with another flash is refused, said"
+  "DI.LISP's: a state made with another flash, or with the one-time memory where this run has none, is refused, said"
   (declare (type s32 r))
+  (when (and (= r 0) (= *otp-noted* 1) (= *otp-given* 0))
+    (say 0 "wii: the state was made with the one-time memory of a console, which no state keeps, and this run has none:"
+         " give it with --otp, or a --nand with its keys. The state is not loaded")
+    (return-from gc-media-check -4))
+  (when (and (= r 0) (= *otp-noted* 0) (= *otp-given* 1))
+    (say 0 "wii: the state was made without a console's one-time memory, and this run has one: leave --otp out."
+         " The state is not loaded")
+    (return-from gc-media-check -4))
   (dotimes (i 200) (setf (aref dev.storage.blk:*blk-disks* i) (aref *nand-disks* i)))
   (dev.storage.blk:blk-state-check r))
 
@@ -39,6 +54,7 @@
   "the one-time memory := the 128 bytes at EA"
   (declare (type u32 ea))
   (dotimes (i 32) (setf (aref *hw-otp* i) (mem-read 32 (+ ea (* 4 i)))))
+  (setq *otp-given* 1)
   nil)
 
 (defun otp-load (path len)
@@ -47,8 +63,10 @@
   (declare (type u32 path len))
   (let* ((b (stage-alloc +nand-keys+)) (n (title-read-file path len b +nand-keys+)))
     (declare (type u32 b n))
-    (cond ((= n 128) (otp-set b) 0)
-          ((= n +nand-keys+) (otp-set (+ b #x100)) 0)
+    (cond ((= n 128) (otp-set b))
+          ((= n +nand-keys+) (otp-set (+ b #x100))))
+    (guest-zero b +nand-keys+)          ; a state holds the stage
+    (cond ((or (= n 128) (= n +nand-keys+)) 0)
           (t (say 0 "wii: --otp " (text path len) ": not there, or not of 128 or 1024 bytes") -1))))
 
 (defun nand-open (path len rw)
@@ -58,7 +76,8 @@
     (declare (type s32 h) (type s64 size) (type u32 keys))
     (when (= size (+ +nand-bytes+ +nand-keys+))
       (host-file-read (wrap 32 h) +nand-bytes+ keys +nand-keys+)
-      (otp-set (+ keys #x100)))
+      (otp-set (+ keys #x100))
+      (guest-zero keys +nand-keys+))
     (when (>= h 0) (host-file-close (wrap 32 h)))
     (cond ((< size 0) (say 0 "wii: --nand " (text path len) " could not be opened") -1)
           ((and (>= size 0) (< size +nand-bytes+))

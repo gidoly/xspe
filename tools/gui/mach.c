@@ -152,8 +152,7 @@ static Cmk *eval(const char *src, const char *machine, const char *mode, const c
 	cmk_set(m, "CMAKE_SYSTEM_VERSION", u.release);
 	cmk_set(m, "CMAKE_C_COMPILER_ID", "Clang");
 	cmk_set(m, "CMAKE_C_COMPILER_VERSION", "0");
-	cmk_set(m, "CMAKE_HOST_UNIX", "1");
-	cmk_set(m, "UNIX", "1");
+	cmk_host(m, u.sysname);
 	cmk_set(m, "CMAKE_BUILD_TYPE", "RelWithDebInfo");
 	cmk_cache(m, "XSPE_MACHINE", machine);
 	cmk_cache(m, "XSPE_HOST", "x86");

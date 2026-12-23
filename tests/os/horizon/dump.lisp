@@ -173,4 +173,8 @@
 (format t "  result ~D~%" (load-image "/nsp/sparse0.nsp"))
 (format t "  result ~D~%" (load-image "/nsp/sparsenotik.nsp" :title "/nsp/wrongtk.keys"))
 
+(format t "the states:~%")
+(dolist (v '(*nca-key* *tik-key* *nca-aes-key-lo* *nca-aes-key-hi* *nca-aes-rk* *nca-aes-rk32*))
+  (check (format nil "  ~(~A~), which has a key or its rounds, is in none" v) (member v core::*ctil-state-except*)))
+
 (format t "~:[~D FAILED~;all checks pass~*~]~%" (= *fails* 0) *fails*)

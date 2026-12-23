@@ -62,6 +62,7 @@ repository, shows how much of each ISA and machine is described.
 | [docs/transcode.md](docs/transcode.md) | Plan: texture codecs and transcoders derived by the solver from formats as data (BC1 first), not written by hand |
 | [docs/tools.md](docs/tools.md) | Every tool of `tools/`: the transpilers, the generators and what each reads and writes, the cost and measurement tools, and the projects beside xspe (ucas, Amberlith, ScarletNX) |
 | [docs/tests.md](docs/tests.md) | Tests: golden files, accepting output, the ECL oracle, generated files, the documentation's check |
+| [docs/landing.md](docs/landing.md) | How a change lands: reading, the train on demand, plan groups as release candidates, what holds a change |
 | [docs/refs.md](docs/refs.md) | References: specifications, papers and projects the description relies on |
 | `src/isa/*/README.md`, `src/sys/*/README.md`, `src/sys/ps3/*/README.md`, `src/os/horizon/*/README.md`, `src/present/README.md`, `src/core/sched/README.md`, `src/lib/README.md` | Each ISA, each machine, the PS3's firmware and loader, Horizon's areas, the presenter, the thread machinery the OS areas share, the formats and codecs |
 | `tools/*/README.md` | The tools with a page of their own: `xcc`, `vkcost`, `dosload` ([docs/tools.md](docs/tools.md) lists every tool) |

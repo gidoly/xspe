@@ -573,7 +573,13 @@ files and does not copy any of them.
    the compiler makes a program of a small C file in `<build>/CMakeFiles`
    (`cctest.c`), as CMake's `project()` checks it: the log says
    `Check for working C compiler: CC - works`, or the compiler's messages
-   and its exit status, and the build stops there.
+   and its exit status, and the build stops there. So every check of the
+   CMake files has a compiler to ask, as under CMake
+   (`CMAKE_C_COMPILER_LOADED`): `try_compile`, the `modules/`, and with them
+   the headers of the system that the kit is for (`cmake/hostos.cmake`, the
+   network). The size of a pointer (`CMAKE_SIZEOF_VOID_P`) is read out of that
+   first program. `WIN32`, or `UNIX` and on macOS `APPLE` too, are set for the
+   system that the builder runs on, and the kit is for that system.
 2. **Configure.** `cmk.c` reads the CMake language ([CMAKE]) and runs the
    top `CMakeLists.txt`. It starts with the cache that a first
    `cmake -S SRC -B OUT` would have, plus these settings:
@@ -635,15 +641,21 @@ plan searches and the icon.
 
 The GUI's CMake reader can do what the build's files do. It is not a full
 CMake: if a file uses a command the reader does not have, the run stops with
-that command's name and its place, and the reader must be extended. Only the
+that command's name and its place, and the reader must be extended.
+`--unknown FILE...` lists such commands with no run, and the test
+`gui_builder_commands` (`tests/gui/builder.cmake`) does so for every CMake file
+of `cmake/`, `src/` and `tools/`: a command that no kit of the menu comes to
+stands there with the reason. `gui_builder_trycompile` configures one small
+project with CMake and with the reader and compares the answers. Only the
 target types the kit uses are built: executables, OBJECT and STATIC
-libraries, and custom commands and targets.
+libraries, and custom commands and targets. A SHARED library is known, and
+refused by name when something that is built waits for it.
 
 ## Files
 
 | File | What it is |
 |---|---|
-| `cli.c`, `cli.h` | The tools of the command line: `--build`, `--options`, `--list`, `--describe`, `--machine-options`, `--accuracy`, `--isa-list`, `--sync`, `-P`, `-E` |
+| `cli.c`, `cli.h` | The tools of the command line: `--build`, `--options`, `--list`, `--describe`, `--machine-options`, `--accuracy`, `--isa-list`, `--sync`, `--unknown`, `-P`, `-E` |
 | `front.c`, `front.h` | What the front ends share: the program's path, the source tree and the build folder, the kits built, the children, `--build`, `--accuracy`, `--sync` and `--machine-options`; friendly accuracy presets (`Fast (HLE)` / `Balanced (MLE)` / `Accurate (LLE)`); and the shell of xmb: the consoles and kits, the games and their file extensions, the configuration, the build, source sync, a game and the options child, a file that a mode needs |
 | `sync.c`, `sync.h` | Source-tree auto-clone of one branch into `src/` (shallow by default), its update or switch to another branch, and the remote's branches, via `libgit2` (`#ifdef XSPE_HAVE_LIBGIT2`), with an offline/no-libgit2 fallback for MS-DOS and minimal builds |
 | `xplat.h` | What xmb needs of a system: the screen, the events, the time and the file dialogs. One back end is in each build |
@@ -670,6 +682,6 @@ libraries, and custom commands and targets.
 | `isa.c`, `isa.h` | `--isa-list`'s reading of `src/isa/<isa>`: the definers, the encodings, the contents |
 | `tests/` | `make check`: `regex.cmake` run by the GUI against `regex.txt`, which is what cmake 3.31.12 prints; `relpath.cmake` against `relpath.txt`, what cmake 4.5.1 prints for `file(RELATIVE_PATH)`; `proc.cmake` against `proc.txt`, what cmake prints for `execute_process` (its pipes, its status, a folder); `cmakepath.cmake` against `cmakepath.txt`, what cmake 4.3.4 prints for `cmake_path` (`SET` with `NORMALIZE`, `GET`, `ABSOLUTE_PATH`); `srccheck.cmake` against `srccheck.txt`, what CMake 4.3.4's modules answer for `check_c_source_compiles` and `cmake_push_check_state`; `mopts.sh` against `mopts.txt`, the options read from the fixture `mopts/src/sys/t1/main.lisp` for three sets of switches; `options/`, the cache entries `cmake -LH` gives for nx, ps3 and n64 (`golden.sh` makes them), compared with `xmbtools --options`. `pathtest.c`, `port.h`'s split of a path into its folder and last name as POSIX and as Windows and MS-DOS read it (`\` and a drive's `C:`), for `--src` and the local URLs of the sync. `make check-ui`: `uitest.c` against `ui.txt`, the Lisp logic lowered. `make check-xmb`: `xmb.sh` against `xmb.txt`, the cross-bar GUI on the tree `tree/` |
 | `build.c`, `build.h` | The configure, the build graph and its jobs |
-| `modules/` | The CMake modules the build includes (`CheckCCompilerFlag`, `CheckIncludeFile`, `CheckCSourceCompiles`, `CMakePushCheckState`), written for the reader |
+| `modules/` | The CMake modules the build includes (`CheckCCompilerFlag`, `CheckIncludeFile`, `CheckCSourceCompiles`, `CheckSymbolExists`, `CMakePushCheckState`), written for the reader |
 | `fontgen.c` | Makes `font.h` from the misc-fixed 5x8 PCF file |
 | `Makefile` | POSIX make: `xmb`, `xmbtools`, `xmbflat`, `win-xmb`, `dos`, `check`, `check-xmb`, `check-ui`, `fonts` |

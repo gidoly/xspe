@@ -96,8 +96,8 @@
 (defmacro nx-define-state ()
   ;; a dump's keys (src/os/horizon/loader/nca.lisp, keys.lisp) are left out: a state is a file
   (if (build-has :services)
-      `(,(find-symbol "DEFINE-MACHINE-STATE" "SCHED") :packages (:os.horizon :sys.nx) :except (*nca-key* *tik-key*))
-      `(define-state :packages (:os.horizon :sys.nx) :except (*nca-key* *tik-key*))))
+      `(,(find-symbol "DEFINE-MACHINE-STATE" "SCHED") :packages (:os.horizon :sys.nx))
+      `(define-state :packages (:os.horizon :sys.nx))))
 
 (nx-define-state)
 

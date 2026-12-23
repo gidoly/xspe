@@ -104,8 +104,9 @@
       :type (simple-array (unsigned-byte 32) (,rt-ht-cap)))
      (target-stamp 0 :type u32)
      (target-count 0 :type u32)
-     (target-next 0 :type u32)            ; the slot to replace when the cache is full
+     (target-next 0 :type u32)            ; moves when a target gives way to another: what was resolved for a pass has it in its key
      (target-made 0 :type u32) (target-evicted 0 :type u32)  ; targets stored in all, and those another replaced
+     (target-lost 0 :type u32)            ; ... of those, drawn and never written back (PRESENT-TARGET-DRAWN's machines)
      (target-forgotten 0 :type u32) (target-relayered 0 :type u32)  ; ... forgotten, and made again with more layers
      (target-last ,rt-cap :type u32)          ; MRU slot hint (present-targets = none)
      (target-probe-steps 0 :type u64)         ; cumulative HT probe iterations across target lookups

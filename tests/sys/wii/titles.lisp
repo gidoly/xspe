@@ -57,6 +57,9 @@
 (right +a+)
 (right #x0000000100000C03)
 (right #x0000000100000D04)
+(title-load-id 1 #xA01)
+(format t "its key made: ~D, left in the stage: ~A~%" (title-key-make)
+        (equal (get-octets (+ *title-work* 16) 16) *made-up-title-key*))
 
 ;; a piece from the middle, across blocks, and the last bytes; past the end nothing
 (title-load-id 1 #xA01)

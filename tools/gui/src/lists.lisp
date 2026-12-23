@@ -231,7 +231,7 @@
    file could not be written"
   (declare (type xmb ui) (type u32 n))
   ;; what others changed comes in first: then what a failed save puts back is what the file has
-  (when (= 1 (ui-writable ui)) (config-merge ui))
+  (when (= 1 (ui-writable ui)) (config-merge ui 1))
   (let* ((was (config-get ui (slot-address ui 3))) (was-n (if (= was 0) 0 (cstr-len was slot-size))))
     (declare (type u32 was was-n))
     (when (/= was 0) (copy-text (slot-address ui 12) was was-n))
@@ -645,7 +645,11 @@
     (scan-games ui))
   (when (= *cut-say* 1)
     (setq *cut-say* 0)
-    (say-cut ui))
+    (say-cut ui)
+    (when (= *cut* 1) (setq *unsaved-say* 1)))
+  (when (= *unsaved-say* 1)
+    (setq *unsaved-say* 0)
+    (say-unsaved ui "The settings are not saved"))
   (make-items ui (cat-now ui))
   (when (/= 0 (ui-panel ui)) (make-rows ui))
   nil)

@@ -21,13 +21,14 @@
 
 (defconstant iso-max-regions 255)
 
-(declaim (type u32 *iso-regions* *iso-key*)
+(declaim (type u32 *iso-regions*)
+         (type (simple-array u8 (16)) *iso-key*)
          (type (unsigned-byte 1) *iso-crypt*)
          (type (simple-array u32 (255)) *iso-region-end*))
 (defparameter *iso-regions* 0)         ; regions in the table (0: not a PS3 table)
 (defparameter *iso-region-end* (make-array 255 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *iso-crypt* 0)           ; 1: encrypted sectors are decrypted on reading
-(defparameter *iso-key* 0)             ; the guest address of the disc key
+(defparameter *iso-key* (make-array 16 :element-type 'u8 :initial-element 0)) ; the disc key: not in the stage, which a state holds
 
 (defun iso-sector-encrypted (s)
   "T when sector S lies in an encrypted region"
@@ -45,7 +46,7 @@
     (let ((r (iso-read-raw lba (* sectors iso-sector) ea)))
       (when (< r 0) (return-from iso-read r)))
     (when (= *iso-crypt* 1)
-      (aes-set-key *iso-key* 128)
+      (aes-set-key-table *iso-key* 0 128)
       (dotimes (i sectors)
         (when (iso-sector-encrypted (+ lba i))
           ;; CBC decrypts from the start: only the blocks up to byte N
@@ -85,7 +86,6 @@
   (declare (type s32 h))
   (setq *iso-crypt* 0)
   (iso-attach h)
-  (setq *iso-key* (stage-alloc 16))
   (when (< *iso-sectors* 18) (return-from iso-open ldr-e-format))
   (when (< (iso-read-raw 0 4096 *iso-buf*) 0) (return-from iso-open ldr-e-io))
   (iso-read-regions)
@@ -100,9 +100,13 @@
             (iso-magic-hidden "PS3_GAME/USRDIR/EBOOT.BIN" "SCE"))
         (progn
           (say 1 "iso: the image is encrypted")
-          (when (/= (host-disc-key *iso-key*) 0)
-            (say 1 "iso: no disc key given (a .dkey for this image is needed)")
-            (return-from iso-open ldr-e-nokey))
+          (let ((k (stage-alloc 16)))
+            (declare (type u32 k))
+            (when (/= (host-disc-key k) 0)
+              (say 1 "iso: no disc key given (a .dkey for this image is needed)")
+              (return-from iso-open ldr-e-nokey))
+            (dotimes (i 16) (setf (aref *iso-key* i) (mem-read 8 (+ k i))))
+            (guest-zero k 16))
           (setq *iso-crypt* 1)
           (unless (and (iso-magic-decrypts "PS3_GAME/LICDIR/LIC.DAT" "PS3LICDA")
                        (iso-magic-decrypts "PS3_GAME/USRDIR/EBOOT.BIN" "SCE"))

@@ -92,5 +92,12 @@ dump: the program: the NCA ffffffffffffffffffffffffffffffff.nca, title 010000000
 dump: the NCA ffffffffffffffffffffffffffffffff.nca: the bucket tree at 0000000000 (1 entries) is not valid
 dump: the NCA ffffffffffffffffffffffffffffffff.nca has no ExeFS (a PFS0 section)
   result -4
+the states:
+  *nca-key*, which has a key or its rounds, is in none       yes
+  *tik-key*, which has a key or its rounds, is in none       yes
+  *nca-aes-key-lo*, which has a key or its rounds, is in none yes
+  *nca-aes-key-hi*, which has a key or its rounds, is in none yes
+  *nca-aes-rk*, which has a key or its rounds, is in none    yes
+  *nca-aes-rk32*, which has a key or its rounds, is in none  yes
 all checks pass
 [exit 0]

@@ -87,6 +87,13 @@ if(XSPE_MACHINE STREQUAL "wii")
     xspe_eval_test(wii_hle_batch7 ${wii_lisp} ${wii_t}/titles_made.lisp ${wii_t}/wii_hle_batch7.lisp)
     xspe_eval_test(wii_low ${wii_lisp} ${wii_t}/low.lisp ${wii_t}/run.lisp)
     xspe_lower_test(wii_low ${wii_lisp} ${wii_t}/low.lisp)
+    # no key in a save state: the first run is this test's own, the others are keystate.cmake's
+    xspe_lower_run(lower_wii_keystate wii_keystate NO_ECL ${wii_lisp} ${wii_t}/keystate.lisp
+        ARGS save ${CMAKE_CURRENT_BINARY_DIR}/lower/wii_keystate.img 1 0 --load-state ${CMAKE_CURRENT_BINARY_DIR}/lower/wii_keystate.state)
+    set_tests_properties(lower_wii_keystate PROPERTIES FIXTURES_SETUP wii_keystate)
+    add_test(NAME wii_keystate COMMAND ${CMAKE_COMMAND} -DEXE=${CMAKE_CURRENT_BINARY_DIR}/lower/wii_keystate${CMAKE_EXECUTABLE_SUFFIX}
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/wii_keystate -P ${wii_t}/keystate.cmake)
+    set_tests_properties(wii_keystate PROPERTIES FIXTURES_REQUIRED wii_keystate)
     if(XSPE_MODE STREQUAL "lle")
         set(wii_lle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_PPC_MACHINE} ${XSPE_A32} ${XSPE_GX} ${XSPE_GCDSP} ${XSPE_GC} ${XSPE_WII}
             ${PROJECT_SOURCE_DIR}/src/sys/wii/lle/package.lisp
@@ -117,6 +124,9 @@ if(XSPE_MACHINE STREQUAL "wii")
         xspe_eval_test(wii_lle_starlet ${wii_lle_lisp} ${wii_t}/starlet_lle.lisp)
         xspe_eval_test(wii_lle_run ${wii_lle_lisp} ${wii_t}/broadway_start.lisp ${wii_t}/starlet_run.lisp)
         xspe_eval_test(wii_lle_flash_image ${wii_lle_lisp} ${wii_t}/titles_made.lisp ${wii_t}/flash_image.lisp)
+        # no state keeps the one-time memory, and one made with it is refused where there is none
+        xspe_eval_test(wii_lle_otp_state ${wii_lle_lisp} ${PROJECT_SOURCE_DIR}/src/sys/wii/lle/nand.lisp
+            ${wii_t}/titles_made.lisp ${wii_t}/otp_state.lisp)
         xspe_eval_test(wii_lle_ipc ${wii_lle_lisp} ${wii_t}/starlet_lle_ipc.lisp)
         xspe_eval_test(wii_lle_boot0 ${wii_lle_lisp} ${wii_t}/broadway_start.lisp ${wii_t}/starlet_lle_boot0.lisp)
         xspe_eval_test(wii_lle_mmu_ddr ${wii_lle_lisp} ${wii_t}/starlet_lle_mmu_ddr.lisp)

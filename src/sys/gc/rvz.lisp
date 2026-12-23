@@ -19,6 +19,9 @@
 (defparameter *rvz-work* 0)
 (defparameter *rvz-stride* 0)           ; 0 raw file, 8 WIA, 12 RVZ
 (defparameter *rvz-cache* #xFFFFFFFF)   ; group index
+(declaim (type (simple-array u8 (512)) *rvz-keys*))
+(defparameter *rvz-keys* (make-array 512 :element-type 'u8 :initial-element 0)) ; the 32 partitions' keys, 16 bytes each
+(define-run-variables *rvz-keys*)       ; the image's: RVZ-OPEN reads them again after a load
 (defmacro rvz-disc () `(+ *rvz-work* #x48))
 (defmacro rvz-part (i) `(+ *rvz-work* #x1900 (* ,i 48)))
 (defmacro rvz-raw (i) `(+ *rvz-work* #x2000 (* ,i 24)))
@@ -70,6 +73,14 @@
               (declare (type s32 got))
               (if (and (>= got 0) (= *zstd-used* size)) got -1))))))
 
+(defun rvz-keys-take (n)
+  "the keys of the N partitions of the table just read, out of the stage, which a state holds"
+  (declare (type u32 n))
+  (dotimes (i n)
+    (dotimes (j 16) (setf (aref *rvz-keys* (+ (* 16 i) j)) (mem-read 8 (+ (rvz-part i) j))))
+    (guest-zero (rvz-part i) 16))
+  nil)
+
 (defun rvz-open (h size)
   "Validate headers and indexes before exposing the logical disc. Return its size or zero."
   (declare (type u32 h) (type u64 size))
@@ -102,14 +113,15 @@
                     (and (= d-type 2) (<= n-part 32)))
           (return-from rvz-open 0))
         (when (> n-part 0)
-          (let ((part-bytes (* n-part 48)))
+          (let* ((part-bytes (* n-part 48))
+                 (good (and (= part-entry-sz 48)
+                            (<= part-off size)
+                            (<= part-bytes (- size part-off))
+                            (= (host-file-read h part-off (rvz-part 0) part-bytes) part-bytes)
+                            (rvz-hash-p (rvz-part 0) part-bytes (+ d #xA0)))))
             (declare (type u32 part-bytes))
-            (unless (and (= part-entry-sz 48)
-                         (<= part-off size)
-                         (<= part-bytes (- size part-off))
-                         (= (host-file-read h part-off (rvz-part 0) part-bytes) part-bytes)
-                         (rvz-hash-p (rvz-part 0) part-bytes (+ d #xA0)))
-              (return-from rvz-open 0))))
+            (rvz-keys-take n-part)
+            (unless good (return-from rvz-open 0))))
         (unless (and (or (= method 0) (and rvz (= method 5)))
                      (<= #x8000 chunk +rvz-chunk-max+)
                      (or (= (logand chunk #x1FFFFF) 0) (and rvz (= (logand chunk (- chunk 1)) 0)))
@@ -217,7 +229,7 @@
     (setq *rvz-cache* index)
     t))
 
-(defun rvz-fetch-part (h index n-sec key-ea)
+(defun rvz-fetch-part (h index n-sec part)
   "Decode one Wii pd[1] partition group, rebuild H0 hashes, apply exceptions, and AES-128-CBC encrypt."
   (declare (type u32 h index n-sec key-ea))
   (when (= index *rvz-cache*) (return-from rvz-fetch-part t))
@@ -290,7 +302,7 @@
                 (guest-move (+ (rvz-data) (* (+ base-sec s-local) #x8000) in-sec)
                             (+ ep 2) 20)))
             (setq at (+ at 2 (* cnt 22)))))))
-    (aes-set-key key-ea 128)
+    (aes-set-key-table *rvz-keys* (* 16 part) 128)
     (dotimes (s n-sec)
       (let ((sec-dst (+ (rvz-data) (* s #x8000))))
         (declare (type u32 sec-dst))
@@ -357,7 +369,7 @@
                                     (n (* n-sec-grp #x8000))
                                     (take (min (- len done) (wrap 32 (- (the u64 n) (- pos at))))))
                                (declare (type u32 j sec-per-chunk n-sec-grp n take) (type u64 at))
-                               (unless (rvz-fetch-part h (+ grp j) n-sec-grp part-ea)
+                               (unless (rvz-fetch-part h (+ grp j) n-sec-grp i)
                                  (return-from rvz-read -1))
                                (guest-move (+ dst done) (+ (rvz-data) (wrap 32 (- pos at))) take)
                                (setq pos (+ pos take) done (+ done take) found t)

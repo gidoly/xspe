@@ -7,6 +7,10 @@
 ;;;; .wbfs, which are globals. After a load the reader's caches are dropped and a compressed image's tables read again, from
 ;;;; the image that this run has. It may be compressed another way than the one the state was made with, or not at all.
 ;;;;
+;;;; No key is in a state, which is a file that a user gives away: not the common key, not the open partition's, and none that
+;;;; a compressed image brings. After a load the partition is opened again, from this run's image and the user's common key.
+;;;; What is decrypted in the stage is zeroed there once it is in its global.
+;;;;
 ;;;; The state itself is described in main.lisp (DEFINE-STATE), with its version: a change of what it holds raises that.
 ;;;;
 ;;;; Where the stage ends is the library's and not in a state: it is kept beside, and what is asked of the stage after a load
@@ -35,4 +39,7 @@
     (when (= (rvz-open (wrap 32 *di-fh*) (the u64 (max 0 (host-file-size (wrap 32 *di-fh*))))) 0)
       (say 0 "gc: the compressed disc image could not be read again after the state was loaded: no disc")
       (di-unmount)))
+  (when (and (= *wii-part-open* 1) (/= (wii-open-partition *wii-part-off*) 0))
+    (say 0 "wii: the disc's partition that was open in the state cannot be opened again from this run's disc and keys:"
+         " the disc's reads fail"))
   nil)

@@ -195,6 +195,7 @@
                  (return-from edat-open -1))
                (rap-to-klicensee klic)
                (edat-key-from slot klic)
+               (guest-zero klic 16)     ; the user's licence: a state holds the stage
                (when (and (> plain 0) (< (edat-block slot 0) 0)) (return-from edat-open -1)))))
       plain)))
 

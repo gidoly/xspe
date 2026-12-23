@@ -1,0 +1,8 @@
+--otp: 0, its words read T, left in the stage NIL, in a state NIL
+made with it, loaded with: 0
+wii: the state was made without a console's one-time memory, and this run has one: leave --otp out. The state is not loaded
+made without it, loaded with: -4
+wii: the state was made with the one-time memory of a console, which no state keeps, and this run has none: give it with --otp, or a --nand with its keys. The state is not loaded
+made with it, loaded without: -4
+made without it, loaded without: 0
+[exit 0]

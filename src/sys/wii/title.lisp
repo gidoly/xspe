@@ -379,6 +379,7 @@
              (aes-set-iv w)
              (aes-cbc-decrypt (+ w 16) 16)
              (dotimes (i 16) (setf (aref *title-key* i) (mem-read 8 (+ w 16 i))))
+             (guest-zero (+ w 16) 16)   ; a state holds the stage
              (setq *title-key-ready* 1)
              1))))
 

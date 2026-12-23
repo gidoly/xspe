@@ -112,6 +112,8 @@
 (defparameter *nca-aes-clock* 0)
 (defparameter *nca-aes-hits* 0)
 (defparameter *nca-aes-misses* 0)
+;; keys are in no state, which is a file: neither these nor what is made of them. The cache fills again after a load
+(define-run-variables *nca-key* *nca-aes-valid* *nca-aes-key-lo* *nca-aes-key-hi* *nca-aes-used* *nca-aes-rk* *nca-aes-rk32*)
 (defparameter *nca-sparse-state* (make-array 12 :element-type 'u32 :initial-element 0))
 (defparameter *nca-sparse-tbl* (make-array 12 :element-type 'u32 :initial-element 0))
 (defparameter *nca-sparse-count* (make-array 12 :element-type 'u32 :initial-element 0))

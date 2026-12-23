@@ -372,10 +372,20 @@ static Node *rule_node(Graph *g, Rule *r)
 	return n;
 }
 
+/* what the C compiler makes an object of: C, and macOS's Objective-C (the Metal host) */
 static int is_c(const char *s)
 {
 	size_t n = strlen(s);
-	return n > 2 && !strcmp(s + n - 2, ".c");
+	return n > 2 && (!strcmp(s + n - 2, ".c") || !strcmp(s + n - 2, ".m"));
+}
+
+/* the words of S, which spaces part */
+static void words(const char *s, Strs *out)
+{
+	char *t = xstrdup(s ? s : "");
+	for (char *w = strtok(t, " "); w; w = strtok(NULL, " "))
+		strs_push(out, w);
+	free(t);
 }
 
 static char *obj_path(Graph *g, Target *t, const char *src)
@@ -424,6 +434,10 @@ static Node *target_node(Graph *g, Target *t)
 	}
 	Node *n = node_new(g, t->kind == TGT_EXE ? N_LINK : N_GROUP);
 	n->tg = t;
+	if (t->kind == TGT_SHARED) {
+		printf("error: %s is a shared library, which the GUI does not make: only OBJECT and STATIC ones\n", t->name);
+		n->state = S_FAILED;
+	}
 	/* what the target waits for: its add_dependencies, and the rules that make its generated sources */
 	Node *pre = node_new(g, N_GROUP);
 	for (size_t i = 0; i < t->deps.n; i++) {
@@ -447,7 +461,9 @@ static Node *target_node(Graph *g, Target *t)
 	for (size_t i = 0; i < t->libs.n; i++) {
 		const char *l = t->libs.v[i];
 		Target *lt = cmk_target(g->m, l);
-		if (lt && lt->kind == TGT_OBJLIB) {
+		if (lt && lt->kind == TGT_SHARED) {
+			dep_add(n, target_node(g, lt), 0);
+		} else if (lt && lt->kind == TGT_OBJLIB) {
 			Node *ln = target_node(g, lt);
 			dep_add(n, ln, 0);
 			for (size_t k = 0; k < ln->objs.n; k++)
@@ -465,8 +481,10 @@ static Node *target_node(Graph *g, Target *t)
 				strs_push(&libs, lt->libs.v[k]);
 		} else if (!strcmp(l, "Threads::Threads"))
 			strs_push(&libs, "-pthread");
-		else if (l[0] == '/' || l[0] == '-')
+		else if (l[0] == '/')
 			strs_push(&libs, l);
+		else if (l[0] == '-') /* ("-framework Metal" is two words of the command, as CMake writes it there) */
+			words(l, &libs);
 		else if (strstr(l, "::")) {
 			printf("error: the target %s links %s, an imported target the GUI does not make\n", t->name, l);
 			n->state = S_FAILED;
@@ -962,9 +980,12 @@ const char *kit_unhonoured(const char *name)
 
 static char conf_err[1024]; /* configure's last error */
 
+static int cc_ptr; /* the bytes of a pointer in what the compiler makes, CMake's CMAKE_SIZEOF_VOID_P */
+
 /* CC makes a program of a small C file in OUT/CMakeFiles before the CMake files are read, as CMake's project()
    checks its compiler: one that cannot (xcc with no cbcaot or library beside it, a sandbox that refuses its
-   programs) is said here with its exit status, before a check or a file of the kit. Once a process: the GPUs of
+   programs) is said here with its exit status, before a check or a file of the kit. The program is not run (cc_ptr is read
+   out of its file, as CMake does it). Once a process: the GPUs of
    kit_options configure again with the same compiler. 0 when it works */
 static int cc_works(const char *cc, const char *out)
 {
@@ -974,11 +995,18 @@ static int cc_works(const char *cc, const char *out)
 		return rc;
 	char src[PATH_MAX], exe[PATH_MAX];
 	snprintf(src, sizeof src, "%s/CMakeFiles/cctest.c", out);
+#if defined(_WIN32) || defined(__DJGPP__) /* (the compiler would put .exe behind another name) */
+	snprintf(exe, sizeof exe, "%s/CMakeFiles/cctest.exe", out);
+#else
 	snprintf(exe, sizeof exe, "%s/CMakeFiles/cctest", out);
+#endif
 	printf("-- Check for working C compiler: %s\n", cc);
 	fflush(stdout);
 	FILE *f = fopen(src, "w");
-	if (!f || fputs("#include <stdio.h>\nint main(void)\n{\n\tputs(\"hello\");\n\treturn 0;\n}\n", f) < 0) {
+	static const char mark[] = "XSPE_SIZEOF_VOID_P[";
+	if (!f || fprintf(f, "#include <stdio.h>\nstatic const struct {\n\tchar name[%d];\n\tchar size[3];\n} ptr = {\"%s\", "
+			     "{'0' + sizeof(void *), ']', 0}};\nint main(void)\n{\n\tputs(ptr.size);\n\treturn 0;\n}\n",
+			  (int)sizeof mark - 1, mark) < 0) {
 		snprintf(conf_err, sizeof conf_err, "cannot write CMakeFiles/cctest.c: %s", strerror(errno));
 		printf("error: %s (%s)\n", conf_err, src);
 		if (f)
@@ -994,6 +1022,18 @@ static int cc_works(const char *cc, const char *out)
 		printf("error: %s (%s, its messages are above)\n", conf_err, cc);
 	} else {
 		printf("-- Check for working C compiler: %s - works\n", cc);
+		cc_ptr = 0;
+		f = fopen(exe, "rb");
+		for (int c, k = 0; f && !cc_ptr && (c = fgetc(f)) != EOF;) {
+			if (!mark[k] && (c == '2' || c == '4' || c == '8'))
+				cc_ptr = c - '0';
+			k = mark[k] && c == mark[k] ? k + 1 : c == mark[0];
+		}
+		if (f)
+			fclose(f);
+		if (!cc_ptr)
+			printf("warning: the size of a pointer is not in the program that %s made: CMAKE_SIZEOF_VOID_P is not "
+			       "set, and the CMake files take their own default for it\n", cc);
 	}
 	fflush(stdout);
 	remove(exe);
@@ -1071,14 +1111,16 @@ static Cmk *configure(const BuildOpts *o, char **ccp)
 	cmk_set(m, "PROJECT_NAME", "xspe");
 	cmk_set(m, "CMAKE_COMMAND", o->self);
 	cmk_set(m, "CMAKE_C_COMPILER", cc);
+	cmk_set(m, "CMAKE_C_COMPILER_LOADED", "1"); /* it works: the CMake files ask it what this system has */
 	cmk_set(m, "CMAKE_C_COMPILER_ID", id);
 	cmk_set(m, "CMAKE_C_COMPILER_VERSION", ver);
+	if (cc_ptr)
+		cmk_set(m, "CMAKE_SIZEOF_VOID_P", cc_ptr == 8 ? "8" : cc_ptr == 4 ? "4" : "2");
 	cmk_set(m, "CMAKE_SYSTEM_NAME", u.sysname);
 	cmk_set(m, "CMAKE_HOST_SYSTEM_NAME", u.sysname);
 	cmk_set(m, "CMAKE_SYSTEM_VERSION", u.release);
 	cmk_set(m, "CMAKE_SYSTEM_PROCESSOR", u.machine);
-	cmk_set(m, "CMAKE_HOST_UNIX", "1");
-	cmk_set(m, "UNIX", "1");
+	cmk_host(m, u.sysname);
 	cmk_set(m, "CMAKE_VERSION", "3.28.0");
 	cmk_set(m, "CMAKE_C_FLAGS", "");
 	cmk_set(m, "CMAKE_C_FLAGS_RELWITHDEBINFO", "-O2 -g -DNDEBUG");
@@ -1429,14 +1471,8 @@ int kit_build(const BuildOpts *o)
 	snprintf(key, sizeof key, "CMAKE_C_FLAGS_%s", bt && *bt ? bt : "RELWITHDEBINFO");
 	for (char *p = key; *p; p++)
 		*p = (char)(*p >= 'a' && *p <= 'z' ? *p - 32 : *p);
-	const char *tf = cmk_get(m, key);
 	Strs fl = {0};
-	if (tf) {
-		char *t = xstrdup(tf);
-		for (char *s = strtok(t, " "); s; s = strtok(NULL, " "))
-			strs_push(&fl, s);
-		free(t);
-	}
+	words(cmk_get(m, key), &fl);
 	g.cflags_type = list_join(&fl, ";");
 	strs_free(&fl);
 	const char *std = cmk_get(m, "CMAKE_C_STANDARD"), *ext = cmk_get(m, "CMAKE_C_EXTENSIONS");

@@ -132,6 +132,8 @@ if(present_rsx)
     xspe_eval_test(present_depthpick ${present_lisp_pinned} ${present_t}/depthpick.lisp)
     # the pipeline cache: retired pipelines destroyed when the next frame begins
     xspe_eval_test(present_cache ${present_lisp_pinned} ${present_t}/cache.lisp)
+    # the table of render targets when it is full: the one used longest ago gives way (targetlru.lisp)
+    xspe_eval_test(present_targetlru ${present_lisp_pinned} ${present_t}/targetlru.lisp)
     # RSX samplers stay normalised in Vulkan even on unnormalised textures (SPIR-V divides by size)
     xspe_eval_test(present_rsxsampler ${present_lisp_pinned} ${present_t}/rsxsampler.lisp)
 endif()

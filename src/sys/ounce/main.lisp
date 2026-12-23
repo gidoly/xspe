@@ -74,8 +74,8 @@
 (defmacro ounce-define-state ()
   ;; a dump's keys (src/os/horizon/loader/nca.lisp, keys.lisp) are left out: a state is a file
   (if (build-has :services)
-      `(,(find-symbol "DEFINE-MACHINE-STATE" "SCHED") :packages (:os.horizon :sys.ounce) :except (*nca-key* *tik-key*))
-      `(define-state :packages (:os.horizon :sys.ounce) :except (*nca-key* *tik-key*))))
+      `(,(find-symbol "DEFINE-MACHINE-STATE" "SCHED") :packages (:os.horizon :sys.ounce))
+      `(define-state :packages (:os.horizon :sys.ounce))))
 
 (ounce-define-state)
 

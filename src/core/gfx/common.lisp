@@ -150,7 +150,7 @@
   (declare (type present p))
   (setf (pr-open p) 0 (pr-quit p) 0 (pr-cb p) 0 (pr-upload p) 0 (pr-pass-open p) 0 (pr-pass-count p) 0
         (pr-pass-depth p) 0 (pr-pass-width p) 0 (pr-pass-height p) 0
-        (pr-target-made p) 0 (pr-target-evicted p) 0 (pr-target-forgotten p) 0 (pr-target-relayered p) 0
+        (pr-target-made p) 0 (pr-target-evicted p) 0 (pr-target-lost p) 0 (pr-target-forgotten p) 0 (pr-target-relayered p) 0
         (pr-pipe-count p) 0 (pr-pipe-next p) 0 (pr-pipeline p) 0 (pr-frames p) 0 (pr-uploads p) 0
         (pr-draws p) 0 (pr-clears p) 0 (pr-skipped p) 0 (pr-dyn-draws p) 0 (pr-dyn-emitted p) 0 (pr-dyn-skipped p) 0
         (pr-pic-image p) 0 (pr-pic-width p) 0
@@ -481,13 +481,41 @@
         (setq b (logand (+ b 1) (present-target-ht-mask))))))
   nil)
 
+(defun present-target-oldest (p)
+  "the slot whose target was made or drawn to longest ago"
+  (declare (type present p))
+  (let ((slot 0) (age 0) (stamp (pr-target-stamp p)))
+    (declare (type u32 slot age stamp))
+    (dotimes (i (present-targets) slot)
+      (let ((a (wrap 32 (- stamp (aref (pr-target-use p) i)))))
+        (declare (type u32 a))
+        (when (> a age) (setq slot i age a))))))
+
+(defun present-target-lose (p slot)
+  "SLOT's target gives way: one that was drawn and never written back is counted, and said the first time"
+  (declare (type present p) (type u32 slot))
+  (when (= (aref (pr-target-new p) slot) 1)
+    (setf (pr-target-lost p) (wrap 32 (+ (pr-target-lost p) 1)))
+    (when (= (pr-target-lost p) 1)
+      (host-write-string "present: the table of render targets is full (")
+      (host-write-udec (present-targets))
+      (host-write-string "), and one that was drawn and never written back gave way, ")
+      (host-write-udec (aref (pr-target-width p) slot))
+      (host-write-string "x")
+      (host-write-udec (aref (pr-target-height p) slot))
+      (host-write-string " at #x")
+      (host-write-hex (aref (pr-target-address p) slot) 8)
+      (host-write-string ": what reads it from memory now gets what was there before. More are counted at the end")
+      (host-newline)))
+  nil)
+
 (defun present-target-store (p address width height format image &optional (layers 1))
   "Store IMAGE in render target cache -> evicted image id or 0"
   (declare (type present p) (type u64 address) (type u32 width height format image layers))
   (let* ((slot (if (< (pr-target-count p) (present-targets))
                    (prog1 (pr-target-count p) (setf (pr-target-count p) (+ (pr-target-count p) 1)))
-                   (prog1 (pr-target-next p)
-                     (setf (pr-target-next p) (mod (+ (pr-target-next p) 1) (present-targets))))))
+                   (progn (setf (pr-target-next p) (mod (+ (pr-target-next p) 1) (present-targets)))
+                          (present-target-oldest p))))
          (old-addr (aref (pr-target-address p) slot))
          (evicted (aref (pr-target-image p) slot)))
     (declare (type u32 slot evicted) (type u64 old-addr))
@@ -496,7 +524,9 @@
     (setf (pr-target-made p) (wrap 32 (+ (pr-target-made p) 1)))
     ;; what was a texture at ADDRESS is this target from now on
     (present-tmemo-invalidate)
-    (unless (= evicted 0) (setf (pr-target-evicted p) (wrap 32 (+ (pr-target-evicted p) 1))))
+    (unless (= evicted 0)
+      (setf (pr-target-evicted p) (wrap 32 (+ (pr-target-evicted p) 1)))
+      (present-target-lose p slot))
     (let ((stamp (wrap 32 (+ (pr-target-stamp p) 1))))
       (setf (pr-target-stamp p) stamp
             (aref (pr-target-address p) slot) address

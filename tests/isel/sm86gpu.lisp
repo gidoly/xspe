@@ -194,7 +194,7 @@
   (check-refusal "bar-mode1" *x86g-x* '((bar :mode 1 :bar-hi 0 :bar-lo 0) (exit))
                  +gpuxl-why-plan+ #'sm86xl-translate #'sm86xl-code #'sm86xl-why)
   (check-refusal "ldg-mem" *x86g-x* '((ldg :rd 0 :ra 1 :kind 4 :e 0 :ue 0 :ur 63 :offset 0) (exit))
-                 +gpuxl-why-memory+ #'sm86xl-translate #'sm86xl-code #'sm86xl-why)
+                 +gpuxl-why-plan+ #'sm86xl-translate #'sm86xl-code #'sm86xl-why)
   (x86g-tex-setup *x86g-tex* 1)
   (check-refusal "txq-b-untracked" *x86g-tex* '((txq-b :rd 0 :ra 1 :rd2 255 :query 0 :mask 15) (exit))
                  +gpuxl-why-texture+ #'sm86tex-translate #'sm86tex-code #'sm86tex-why)

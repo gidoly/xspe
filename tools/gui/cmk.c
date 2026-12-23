@@ -31,6 +31,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
 #include <time.h>
 #include "spawn.h"
@@ -2591,40 +2592,56 @@ static int cm_file(Cmk *m, Strs *a)
 	if (!strcmp(op, "STRINGS")) {
 		if (need(m, a, 3))
 			return ST_FATAL;
+		Rx *r = NULL;
+		size_t most = (size_t)-1;
+		int utf8 = 0;
+		for (size_t i = 3; i < a->n; i += 2) {
+			const char *v = i + 1 < a->n ? a->v[i + 1] : "(without a value)";
+			if (!strcmp(a->v[i], "REGEX") && i + 1 < a->n) {
+				if (!(r = rx(m, v)))
+					return ST_FATAL;
+			} else if (!strcmp(a->v[i], "LIMIT_COUNT") && *v && strspn(v, "0123456789") == strlen(v))
+				most = strtoul(v, NULL, 10);
+			else if (!strcmp(a->v[i], "ENCODING") && !strcmp(v, "UTF-8"))
+				utf8 = 1;
+			else
+				return fail(m, "file(STRINGS): %s %s is not read here", a->v[i], v);
+		}
+		size_t n;
 		char *p = path_join(cur_src(m), a->v[1]);
-		char *t = slurp(p, NULL);
+		char *t = slurp(p, &n);
 		if (!t) {
 			int rc = fail(m, "file(STRINGS): %s: %s", p, strerror(errno));
 			free(p);
 			return rc;
 		}
-		Rx *r = NULL;
-		for (size_t i = 3; i + 1 < a->n; i++)
-			if (!strcmp(a->v[i], "REGEX"))
-				r = rx(m, a->v[i + 1]);
+		/* a string is a run of ASCII letters and tabs (ENCODING UTF-8: and of bytes above them), so that a binary
+		   file gives the texts in it. A line's end closes one too, and only there an empty one counts */
 		Strs out = {0};
-		for (char *s = t; *s;) {
-			char *e = strchr(s, '\n');
-			if (e)
-				*e = 0;
-			size_t n = strlen(s);
-			if (n && s[n - 1] == '\r')
-				s[n - 1] = 0;
-			if (*s && (!r || rx_exec(r, s, NULL, 0))) {
-				/* a semicolon in a line stays in it */
-				Buf b = {0};
-				for (char *q = s; *q; q++) {
-					if (*q == ';')
-						buf_putc(&b, '\\');
-					buf_putc(&b, *q);
-				}
-				strs_push(&out, buf_str(&b));
-				free(b.p);
+		Buf b = {0};
+		for (size_t i = 0; i <= n && out.n < most; i++) {
+			unsigned char c = i < n ? (unsigned char)t[i] : 0;
+			if (c == '\r')
+				continue;
+			if ((c >= ' ' && c < 127) || c == '\t' || (utf8 && c > 127)) {
+				buf_putc(&b, (char)c);
+				continue;
 			}
-			if (!e)
-				break;
-			s = e + 1;
+			if ((b.n || c == '\n') && (!r || rx_exec(r, buf_str(&b), NULL, 0))) {
+				/* a semicolon in a string stays in it */
+				Buf e = {0};
+				for (const char *q = buf_str(&b); *q; q++) {
+					if (*q == ';')
+						buf_putc(&e, '\\');
+					buf_putc(&e, *q);
+				}
+				strs_push(&out, buf_str(&e));
+				free(e.p);
+			}
+			free(b.p);
+			b = (Buf){0};
 		}
+		free(b.p);
 		list_put(m, a->v[2], &out);
 		strs_free(&out);
 		free(t);
@@ -3227,6 +3244,79 @@ static int cm_execute_process(Cmk *m, Strs *a)
 	return ST_OK;
 }
 
+/* try_compile(<var> [<folder>] SOURCES <file> [COMPILE_DEFINITIONS <flag>...] [COPY_FILE <file>] [OUTPUT_VARIABLE <var>]):
+   the C compiler of the build (build.c starts none without one that works) with CMAKE_C_FLAGS. With
+   CMAKE_TRY_COMPILE_TARGET_TYPE at STATIC_LIBRARY nothing is linked, and COPY_FILE gets the object, which CMake would
+   put into an archive first. What else CMake's takes is refused by name */
+static int cm_try_compile(Cmk *m, Strs *a)
+{
+	static const char *const kws[] = {"SOURCES", "COMPILE_DEFINITIONS", "COPY_FILE", "OUTPUT_VARIABLE", NULL};
+	const char *cc = lookup(m, "CMAKE_C_COMPILER"), *type = lookup(m, "CMAKE_TRY_COMPILE_TARGET_TYPE");
+	const char *flags = lookup(m, "CMAKE_C_FLAGS"), *one[4] = {NULL};
+	if (need(m, a, 3))
+		return ST_FATAL;
+	if (!cc || !*cc)
+		return fail(m, "no C compiler (CMAKE_C_COMPILER is not set)");
+	int object = type && !strcmp(type, "STATIC_LIBRARY");
+	if (type && *type && !object && strcmp(type, "EXECUTABLE"))
+		return fail(m, "CMAKE_TRY_COMPILE_TARGET_TYPE %s is not read here", type);
+	Strs argv = {0};
+	strs_push(&argv, "COMMAND");
+	strs_push(&argv, cc);
+	char *t = xstrdup(flags ? flags : "");
+	for (char *s = strtok(t, " \t\n"); s; s = strtok(NULL, " \t\n"))
+		strs_push(&argv, s);
+	free(t);
+	for (size_t i = 1, kw = 4; i < a->n; i++) {
+		const char *x = a->v[i];
+		size_t k = 0;
+		while (kws[k] && strcmp(x, kws[k]))
+			k++;
+		if (kws[k])
+			kw = k;
+		else if (kw == 1 && x[0] == '-')
+			strs_push(&argv, x);
+		else if (kw < 4 && kw != 1 && !one[kw])
+			one[kw] = x;
+		else if (kw < 4 || i > 1) { /* (the folder, the old form's, is not needed: there is no project in it) */
+			strs_free(&argv);
+			return fail(m, "%s is not read here", x);
+		}
+	}
+	if (!one[0]) {
+		strs_free(&argv);
+		return fail(m, "no SOURCES");
+	}
+	char *src = path_join(cur_src(m), one[0]);
+	char *out = path_join(cur_bin(m), one[2] ? one[2] : "CMakeFiles/try_compile.out");
+	char *dir = xstrdup(out), *slash = strrchr(dir, '/');
+	if (slash && slash != dir) {
+		*slash = 0;
+		mkdir_p(dir);
+	}
+	remove(out);
+	if (object)
+		strs_push(&argv, "-c");
+	const char *rest[] = {src, "-o", out, "RESULT_VARIABLE", "__gui_try_rc", "OUTPUT_VARIABLE", "__gui_try_out",
+			      "ERROR_VARIABLE", "__gui_try_out"};
+	for (size_t i = 0; i < sizeof rest / sizeof *rest; i++)
+		strs_push(&argv, rest[i]);
+	int rc = cm_execute_process(m, &argv);
+	const char *st = lookup(m, "__gui_try_rc");
+	map_put(&m->cache, a->v[0], st && !strcmp(st, "0") ? "TRUE" : "FALSE");
+	if (one[3])
+		setvar(m, one[3], lookup(m, "__gui_try_out"));
+	setvar(m, "__gui_try_rc", NULL);
+	setvar(m, "__gui_try_out", NULL);
+	if (!one[2])
+		remove(out);
+	strs_free(&argv);
+	free(src);
+	free(out);
+	free(dir);
+	return rc;
+}
+
 static int cm_cmake_parse_arguments(Cmk *m, Strs *a)
 {
 	if (need(m, a, 4))
@@ -3704,6 +3794,10 @@ static int cm_find_package(Cmk *m, Strs *a)
 		strs_push(&f, "git");
 		int rc = cm_find(m, &f, 0);
 		strs_free(&f);
+		Strs adv = {0};
+		strs_push(&adv, "GIT_EXECUTABLE");
+		cm_mark_as_advanced(m, &adv);
+		strs_free(&adv);
 		const char *g = lookup(m, "GIT_EXECUTABLE");
 		setvar(m, "GIT_FOUND", g && !false_const(g) ? "TRUE" : "FALSE");
 		setvar(m, "Git_FOUND", g && !false_const(g) ? "TRUE" : "FALSE");
@@ -3939,9 +4033,12 @@ static int cm_add_target(Cmk *m, Strs *a, int lib)
 	size_t i = 1;
 	int kind = lib ? TGT_OBJLIB : TGT_EXE;
 	if (lib && i < a->n) {
-		if (!strcmp(a->v[i], "INTERFACE") || !strcmp(a->v[i], "SHARED") || !strcmp(a->v[i], "MODULE"))
+		if (!strcmp(a->v[i], "INTERFACE") || !strcmp(a->v[i], "MODULE"))
 			return fail(m, "add_library(%s): only OBJECT and STATIC libraries are made here", a->v[i]);
-		if (!strcmp(a->v[i], "OBJECT") || !strcmp(a->v[i], "STATIC"))
+		/* (tools/cbcaot has one on macOS and on AArch64, which no kit of the menu waits for) */
+		if (!strcmp(a->v[i], "SHARED"))
+			kind = TGT_SHARED;
+		if (!strcmp(a->v[i], "OBJECT") || !strcmp(a->v[i], "STATIC") || kind == TGT_SHARED)
 			i++;
 	}
 	Target *t = new_target(m, a->v[0], kind);
@@ -4122,8 +4219,10 @@ static int cm_add_custom_target(Cmk *m, Strs *a)
 
 /* add_compile_options and friends: the directory's own, kept in a variable of its scope so that a subdirectory
    inherits them and its own stay in it */
-static int cm_dir_list(Cmk *m, Strs *a, const char *var)
+static int cm_dir_list(Cmk *m, Strs *a, int what)
 {
+	static const char *const vars[] = {"__gui_compile_options", "__gui_compile_definitions", "__gui_include_directories"};
+	const char *var = vars[what];
 	Strs l = {0};
 	list_split(lookup(m, var), &l);
 	for (size_t i = 0; i < a->n; i++) {
@@ -4321,6 +4420,7 @@ static const struct {
 	{"include_guard", cm_include_guard},
 	{"add_subdirectory", cm_add_subdirectory},
 	{"execute_process", cm_execute_process},
+	{"try_compile", cm_try_compile},
 	{"cmake_parse_arguments", cm_cmake_parse_arguments},
 	{"configure_file", cm_configure_file},
 	{"find_package", cm_find_package},
@@ -4345,6 +4445,33 @@ static const struct {
 	{"cmake_host_system_information", cm_host_info},
 };
 
+/* those of one function by kinds */
+static const struct {
+	const char *name;
+	int (*fn)(Cmk *m, Strs *a, int kind);
+	int kind;
+} kinds[] = {
+	{"get_property", cm_property, 1},
+	{"set_property", cm_property, 0},
+	{"find_program", cm_find, 0},
+	{"find_path", cm_find, 1},
+	{"find_file", cm_find, 1},
+	{"find_library", cm_find, 2},
+	{"add_executable", cm_add_target, 0},
+	{"add_library", cm_add_target, 1},
+	{"target_sources", cm_target_add, 0},
+	{"target_compile_options", cm_target_add, 1},
+	{"target_compile_definitions", cm_target_add, 2},
+	{"target_include_directories", cm_target_add, 3},
+	{"target_link_libraries", cm_target_add, 4},
+	{"target_link_options", cm_target_add, 5},
+	{"add_dependencies", cm_target_add, 6},
+	{"add_compile_options", cm_dir_list, 0},
+	{"add_compile_definitions", cm_dir_list, 1},
+	{"add_definitions", cm_dir_list, 1},
+	{"include_directories", cm_dir_list, 2},
+};
+
 static int call(Cmk *m, Cmd *c)
 {
 	const char *n = c->name;
@@ -4357,50 +4484,17 @@ static int call(Cmk *m, Cmd *c)
 			strs_free(&a);
 			return rc;
 		}
-	size_t nb = sizeof builtins / sizeof *builtins, i;
-	for (i = 0; i < nb; i++)
-		if (!strcmp(builtins[i].name, n)) {
-			rc = builtins[i].fn(m, &a);
-			break;
-		}
-	if (i == nb) {
-		if (!strcmp(n, "get_property"))
-			rc = cm_property(m, &a, 1);
-		else if (!strcmp(n, "set_property"))
-			rc = cm_property(m, &a, 0);
-		else if (!strcmp(n, "find_program"))
-			rc = cm_find(m, &a, 0);
-		else if (!strcmp(n, "find_path") || !strcmp(n, "find_file"))
-			rc = cm_find(m, &a, 1);
-		else if (!strcmp(n, "find_library"))
-			rc = cm_find(m, &a, 2);
-		else if (!strcmp(n, "add_executable"))
-			rc = cm_add_target(m, &a, 0);
-		else if (!strcmp(n, "add_library"))
-			rc = cm_add_target(m, &a, 1);
-		else if (!strcmp(n, "target_sources"))
-			rc = cm_target_add(m, &a, 0);
-		else if (!strcmp(n, "target_compile_options"))
-			rc = cm_target_add(m, &a, 1);
-		else if (!strcmp(n, "target_compile_definitions"))
-			rc = cm_target_add(m, &a, 2);
-		else if (!strcmp(n, "target_include_directories"))
-			rc = cm_target_add(m, &a, 3);
-		else if (!strcmp(n, "target_link_libraries"))
-			rc = cm_target_add(m, &a, 4);
-		else if (!strcmp(n, "target_link_options"))
-			rc = cm_target_add(m, &a, 5);
-		else if (!strcmp(n, "add_dependencies"))
-			rc = cm_target_add(m, &a, 6);
-		else if (!strcmp(n, "add_compile_options"))
-			rc = cm_dir_list(m, &a, "__gui_compile_options");
-		else if (!strcmp(n, "add_compile_definitions") || !strcmp(n, "add_definitions"))
-			rc = cm_dir_list(m, &a, "__gui_compile_definitions");
-		else if (!strcmp(n, "include_directories"))
-			rc = cm_dir_list(m, &a, "__gui_include_directories");
-		else
-			rc = fail(m, "the GUI's reader of CMake has no command %s", n);
-	}
+	size_t b = 0, k = 0;
+	while (b < sizeof builtins / sizeof *builtins && strcmp(builtins[b].name, n))
+		b++;
+	while (k < sizeof kinds / sizeof *kinds && strcmp(kinds[k].name, n))
+		k++;
+	if (b < sizeof builtins / sizeof *builtins)
+		rc = builtins[b].fn(m, &a);
+	else if (k < sizeof kinds / sizeof *kinds)
+		rc = kinds[k].fn(m, &a, kinds[k].kind);
+	else
+		rc = fail(m, "the GUI's reader of CMake has no command %s", n);
 	strs_free(&a);
 	return rc;
 }
@@ -4605,6 +4699,57 @@ static int run_file(Cmk *m, const char *path)
 	free(old_d);
 	free(dir);
 	return rc == ST_FATAL ? ST_FATAL : ST_OK;
+}
+
+void cmk_host(Cmk *m, const char *sysname)
+{
+	int win = !strcmp(sysname, "Windows");
+	cmk_set(m, win ? "WIN32" : "UNIX", "1");
+	cmk_set(m, win ? "CMAKE_HOST_WIN32" : "CMAKE_HOST_UNIX", "1");
+	if (!strcmp(sysname, "Darwin")) {
+		cmk_set(m, "APPLE", "1");
+		cmk_set(m, "CMAKE_HOST_APPLE", "1");
+	}
+}
+
+/* FILE:LINE: COMMAND for each command that neither this reader nor a function or macro of the
+   FILEs has: where a kit's configure would stop if it came there. 1 when a FILE cannot be read */
+int cmk_unknown(int n, char **paths)
+{
+	static const char *const control[] = {"if", "elseif", "else", "endif", "foreach", "endforeach", "while", "endwhile",
+					      "function", "endfunction", "macro", "endmacro", "return", "break", "continue"};
+	Cmk *m = cmk_new(NULL, NULL);
+	Map have = {0};
+	for (size_t i = 0; i < sizeof control / sizeof *control; i++)
+		map_put(&have, control[i], "");
+	for (size_t i = 0; i < sizeof builtins / sizeof *builtins; i++)
+		map_put(&have, builtins[i].name, "");
+	for (size_t i = 0; i < sizeof kinds / sizeof *kinds; i++)
+		map_put(&have, kinds[i].name, "");
+	int bad = 0;
+	for (int pass = 0; pass < 2 && !bad; pass++)
+		for (int i = 0; i < n && !bad; i++) {
+			File *f = parse(m, paths[i]); /* (kept after the first pass) */
+			if (!f) {
+				fprintf(stderr, "error: %s\n", m->err ? m->err : paths[i]);
+				bad = 1;
+			}
+			for (int k = 0; f && k < f->n; k++) {
+				const Cmd *c = &f->c[k];
+				if (pass && !map_find(&have, c->name))
+					printf("%s:%d: %s\n", f->path, c->line, c->name);
+				if (pass || !c->na || (strcmp(c->name, "function") && strcmp(c->name, "macro")))
+					continue;
+				char *d = xstrdup(c->a[0].text);
+				for (char *q = d; *q; q++)
+					*q = (char)tolower((unsigned char)*q);
+				map_put(&have, d, "");
+				free(d);
+			}
+		}
+	map_free(&have);
+	cmk_free(m);
+	return bad;
 }
 
 int cmk_include(Cmk *m, const char *path) { return run_file(m, path) == ST_FATAL ? -1 : 0; }
@@ -4828,8 +4973,9 @@ int cmk_main(int argc, char **argv, const char *self)
 	cmk_set(m, "CMAKE_COMMAND", self);
 	cmk_set(m, "CMAKE_CURRENT_SOURCE_DIR", cwd);
 	cmk_set(m, "CMAKE_CURRENT_BINARY_DIR", cwd);
-	cmk_set(m, "CMAKE_HOST_UNIX", "1");
-	cmk_set(m, "UNIX", "1");
+	struct utsname u;
+	uname(&u);
+	cmk_host(m, u.sysname);
 	cmk_set(m, "CMAKE_SCRIPT_MODE_FILE", abs);
 	int rc = cmk_include(m, abs);
 	if (rc)

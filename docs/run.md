@@ -1102,6 +1102,16 @@ finds the card as it is now. When that is not as it was at the save, the slot
 is empty for a second and the card is a changed one to the game; a save that
 it was in the middle of at that moment fails, and what is on the card stays.
 
+No state holds one of the user's keys, for a state is a file that is given away: not
+the Wii's common key, a disc's title key or the console's one-time memory (`--otp`),
+not the PS3's disc key or a `.rap` licence, and none that the Switch's and the 3DS's
+key files give. After a load they are this run's, from the user's own files, and the
+Wii opens the disc's partition with them again; without them the reads fail, and the
+kit says so. A state of the Wii from before version 5, or of the PS3 from before
+version 3, can have such a key in it: it is refused, and is better deleted than given
+away. What a console's own software has put into the machine's memory in `lle` is the
+machine's, keys too, and is in the state.
+
 A state is for the build that wrote it and the ones whose machine is the
 same: loading checks each global by name and size, refuses a state whose
 globals changed size (it was saved by another version of this machine's kit), and reports (keeping the booted value) a global that
@@ -1123,7 +1133,7 @@ for the state is in by then. The Game
 Boy, the Game Boy Advance, the Mega Drive and the Atari 2600 are at version 2,
 the first that holds their sound devices (`tests/run/statesnd.cmake`). The DS is at
 version 1: its 2D engines say which kind they are. The PS3 is at
-version 1: a flip that waits for the vblank has the RSX's FIFO past it. The guest's
+version 3, the first without the disc's key in it; from version 1 on a flip that waits for the vblank has the RSX's FIFO past it. The guest's
 clock (the timebase, which reads the host's monotonic clock) goes on from the
 one the state recorded, so a state saved before a reboot does not see time go
 back by the host's uptime. The PS3 also checks its HLE function list: guest memory

@@ -110,7 +110,7 @@
                *hw-seeprom-cmd* *hw-seeprom-addr* *hw-seeprom-data*
                *hw-spare0* *hw-di-flags* *hw-spare1* *hw-clocks* *hw-resets* *hw-compat*
                *hw-pll-ai-ext* *hw-pll-ai*
-               *hw-boot0* *hw-otp-cmd* *hw-otp-data*
+               *hw-boot0* *hw-otp-cmd* *hw-otp-at*
                *hw-aes-ctrl* *hw-aes-src* *hw-aes-dst*
                *hw-sha-ctrl* *hw-sha-src*
                *hw-ehci-cmd* *hw-ehci-sts* *hw-ehci-intr* *hw-ehci-frindex*
@@ -174,7 +174,7 @@
 (declaim (type (simple-array u32 (16)) *hw-boot-code*))
 (defparameter *hw-boot-code* (make-array 16 :element-type 'u32 :initial-element 0)) ; 0D806840h: what Broadway starts with
 (defparameter *hw-otp-cmd* 0)
-(defparameter *hw-otp-data* 0)
+(defparameter *hw-otp-at* 32)           ; the word HW_OTP_CMD latched last; 32: none yet
 (defparameter *hw-aes-ctrl* 0)
 (defparameter *hw-aes-src* 0)
 (defparameter *hw-aes-dst* 0)
@@ -217,6 +217,7 @@
 (defparameter *hw-sdhc* (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *hw-sdhc-data* (make-array 16384 :element-type 'u8 :initial-element 0))
 (defparameter *hw-otp* (make-array 32 :element-type 'u32 :initial-element 0))
+(define-run-variables *hw-otp*)         ; the user's console's keys, from --otp or --nand: no state keeps them
 (defparameter *hw-mem-ddr* (make-array 256 :element-type 'u32 :initial-element 0))
 (defparameter *ipc-reply-q* (make-array 16 :element-type 'u32 :initial-element 0))
 (defparameter *ipc-reply-cmd-q* (make-array 16 :element-type 'u32 :initial-element 0))
@@ -663,7 +664,7 @@
         *hw-spare0* 0 *hw-di-flags* 0 *hw-spare1* 0
         *hw-clocks* 0 *hw-resets* #xFFFFFFFF *hw-compat* 0
         *hw-pll-ai-ext* 0 *hw-pll-ai* 0
-        *hw-boot0* 0 *hw-otp-cmd* 0 *hw-otp-data* 0
+        *hw-boot0* 0 *hw-otp-cmd* 0 *hw-otp-at* 32
         *hw-aes-ctrl* 0 *hw-aes-src* 0 *hw-aes-dst* 0
         *hw-sha-ctrl* 0 *hw-sha-src* 0
         *hw-ehci-cmd* 0 *hw-ehci-sts* 0 *hw-ehci-intr* 0 *hw-ehci-frindex* 0
@@ -1329,7 +1330,7 @@
         ((= off #x1CC) *hw-pll-ai-ext*)  ; HW_PLLAIEXT (UNVERIFIED live)
         ((= off #x1D0) *hw-pll-ai*)      ; HW_PLLAI (UNVERIFIED live)
         ((= off #x1EC) *hw-otp-cmd*)
-        ((= off #x1F0) *hw-otp-data*)
+        ((= off #x1F0) (if (< *hw-otp-at* 32) (aref *hw-otp* *hw-otp-at*) 0))
         ((= off #x214) #x00000021)      ; Hollywood revision 2.1
         ;; Hollywood DI MMIO window (0D806000h-0D80603Fh / 0D006000h-0D00603Fh)
         ((and (>= off #x6000) (< off #x6040)) (di-read32 (- off #x6000)))
@@ -1506,7 +1507,7 @@
         ((= off #x1EC)                  ; HW_OTP_CMD: bit 31 latches *hw-otp*[v & 31] (UNVERIFIED live)
          (setq *hw-otp-cmd* v)
          (when (/= (logand v #x80000000) 0)
-           (setq *hw-otp-data* (aref *hw-otp* (logand v #x1F)))))
+           (setq *hw-otp-at* (logand v #x1F))))
         ((= off #x1F0) nil)             ; HW_OTP_DATA is read-only
         ((= off #x214) nil)             ; HW_VERSION is read-only
         ;; the flash's controller (flash.lisp)

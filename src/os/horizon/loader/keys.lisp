@@ -79,6 +79,7 @@
 ;; the common tickets' rights IDs and their title keys as stored (encrypted with titlekek), TIK-MAX of 16 bytes
 (defparameter *tik-rights* (make-array 4096 :element-type 'u8 :initial-element 0))
 (defparameter *tik-key* (make-array 4096 :element-type 'u8 :initial-element 0))
+(define-run-variables *tik-key*)        ; in no state
 (defparameter *tik-count* 0)
 (defparameter *tik-personal* 0)     ; personalized tickets seen
 

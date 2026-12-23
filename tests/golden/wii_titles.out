@@ -32,6 +32,7 @@ wii: titles: t/0000000100000C03/1: its contents are encrypted, and there is no t
   00000001 content 0: 0
 wii: titles: t/0000000100000D04/1: its contents are encrypted, and its ticket (tik) is under the common key 1, and only key 0 is known: not read
   00000001 content 0: 0
+its key made: 1, left in the stage: NIL
 piece: 1 T
 end: 1 T
 wii: titles: t/0000000100000A01/10: 16 bytes from 70016 of its content 00000010 are asked for, and it has 70000, read at most 32752 at once: not read

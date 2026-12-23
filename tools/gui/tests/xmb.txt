@@ -1100,6 +1100,39 @@ list: Messages (4 lines)
 said: Another program emptied or cut the settings file. What is set here is kept.
 file: jobs=5 opt.ps1.hle.--bios=/a/bios.bin opt.xpsh266.lle.--hda=WORK/d/win.img ui.picker=builtin ui.theme=Forest 
 was: jobs=N ui.theme=Sunset 00 opt.xpsh266.lle.--hda=/no/disk/of/that/name 
+== other_twice
+bar: Games Home consoles Handhelds Arcade Computers Other machines Making [Messages] Settings
+> item All messages = 7 lines
+  item Clear messages
+list: Messages (7 lines)
+  log 
+  log $ WORK/tree/build-kit/xpsh266.lle/kit.xpsh266.pentium2.lle --hda WORK/d/win.img
+  log kit: --hda WORK/d/win.img
+  log == another program emptied or cut WORK/other_twice.cfg (0 bytes, and it had N): what is set here is kept
+  log 
+  log $ WORK/tree/build-kit/xpsh266.lle/kit.xpsh266.pentium2.lle --hda WORK/d/win.img
+  log kit: --hda WORK/d/win.img
+said: XPS H266 of the tests has stopped.
+file: jobs=4 opt.ps1.hle.--bios=/a/bios.bin opt.xpsh266.lle.--hda=WORK/d/win.img ui.picker=builtin ui.theme=Forest 
+== other_full
+bar: Games Home consoles Handhelds Arcade Computers Other machines Making [Messages] Settings
+> item All messages = 11 lines
+  item Clear messages
+list: Messages (11 lines)
+  log 
+  log $ WORK/tree/build-kit/xpsh266.lle/kit.xpsh266.pentium2.lle --hda WORK/d/win.img
+  log kit: --hda WORK/d/win.img
+  log == another program emptied or cut WORK/other_full.cfg (7 bytes, and it had N): what is set here is kept, and what is left of it is in WORK/other_full.cfg.was
+  log == WORK/other_full.cfg could not be written (No space left on device): it is as it was, and what is chosen now holds until the menu closes
+  log 
+  log $ WORK/tree/build-kit/xpsh266.lle/kit.xpsh266.pentium2.lle --hda WORK/d/win.img
+  log kit: --hda WORK/d/win.img
+  log 
+  log $ WORK/tree/build-kit/xpsh266.lle/kit.xpsh266.pentium2.lle --hda WORK/d/win.img
+  log kit: --hda WORK/d/win.img
+said: XPS H266 of the tests has stopped.
+file: jobs=7 
+was: jobs=7 seen=1 
 == other_first
 bar: Games Home consoles Handhelds Arcade Computers Other machines Making Messages [Settings]
 > item Jobs at once = N

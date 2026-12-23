@@ -60,6 +60,7 @@ elf: entry OPD 00020000 -> 00010200 toc 00028000
 elf: 4 imports from 2 libraries, 2 not in the HLE
 boot: main thread 01000000 stack D0000000+010000 r13 2E017030 pc 00010200
 ok encrypted, key
+ok the disc key is not left in the stage, which a save state holds
 hle: unknown NID sysPrxForUser 0x12345678
 run: 21 instructions, stop 3 at pc 00010214 call of unknown NID 12345678 lr 00010214
 hle: unknown NID ? 0xDEADBEEF

@@ -201,7 +201,7 @@ jobs=9"
 run other_same $T --save $J; kept other_same
 # a file that is emptied, cut or damaged is nobody's change: what the menu holds is kept, Messages say so, and what is left of the
 # file is beside it. A file where there was none at the start: all that is in it is kept
-for c in emptied cut zero; do one other_$c win 'jobs=4
+for c in emptied cut zero twice full; do one other_$c win 'jobs=4
 ui.theme=Forest
 opt.ps1.hle.--bios=/a/bios.bin
 '; done
@@ -213,6 +213,12 @@ breaks ": > '$work/other_emptied.cfg'"; run other_emptied $T --save $Q; kept oth
 breaks "echo jobs=7 > '$work/other_cut.cfg'"; run other_cut $T --save $Q; kept other_cut; was other_cut
 breaks "printf 'jobs=7\\nui.theme=Sunset\\n\\000\\000\\nopt.xpsh266.lle.--hda=/no/disk/of/that/name\\n' > '$work/other_zero.cfg'"
 run other_zero $T --save $Q; kept other_zero; was other_zero
+# (nothing is changed here after it: the second start finds the file emptied, and writes it again)
+breaks "[ -e '$work/once' ] || : > '$work/other_twice.cfg'; : > '$work/once'"; run other_twice $T --save --key up $R; kept other_twice
+# (on a full disk it can't: the third start finds it as it was, and does not write .was again, which has a line of its own by then)
+breaks "c='$work/other_full.cfg'; echo >> '$work/starts'; case \$(wc -l < '$work/starts') in *1) echo jobs=7 > \$c;; *2) echo seen=1 >> \$c.was;; *) exit;; esac
+ln -s /dev/full \$c.new"
+run other_full $T --save --key up $R --key esc --key left --key left --key left --key enter $S7 $G; kept other_full; was other_full
 other other_first "games.0=$work/g1
 ui.theme=Sunset"
 run other_first $T --save $J; kept other_first

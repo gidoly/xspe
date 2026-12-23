@@ -49,6 +49,10 @@
 (check "encrypted, wrong key" (ldr-boot-literal *cpu* "/test/enc.iso") ldr-e-decrypt)
 (setq *ref-disc-key* *disc-key*)
 (check "encrypted, key" (ldr-boot-literal *cpu* "/test/enc.iso") 0)
+(check "the disc key is not left in the stage, which a save state holds"
+       (loop for at from lib::stage-base below *stage-top* by 64   ; an allocation starts at each 64
+             thereis (loop for i below 16 always (= (mem-read 8 (+ at i)) (elt *disc-key* i))))
+       nil)
 (ldr-run *cpu* 1000) (ldr-run *cpu* 1000) (ldr-run *cpu* 1000)
 (check "exit" (list *run-stop* (aref (ppu-gpr *cpu*) 31)) (list run-exit 5))
 

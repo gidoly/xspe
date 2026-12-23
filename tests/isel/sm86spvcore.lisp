@@ -338,8 +338,9 @@
     (check-refusal "tld-u-unresolved" '((tld-u :rd 0 :ra 6 :rb 7 :rd2 255 :mask 15 :dim 1 :lod 1 :f16 0 :ms 0 :aoffi 0 :scr 0 :ua 0) (exit)) +gpuxl-why-texture+)
     (check-refusal "tld4-u-unresolved" '((tld4-u :rd 0 :ra 4 :rb 5 :rd2 255 :mask 15 :dim 1 :comp 0 :f16 0 :dc 0 :aoffi 0 :scr 0 :ua 0) (exit)) +gpuxl-why-texture+)
     (check-refusal "f2fp-bf16-float" '((f2fp-rr :rd 4 :ra 1 :rb 2 :b78 0 :b76 1) (exit)) +gpuxl-why-float+)
-    (check-refusal "ldg-memory" '((ldg :rd 0 :ra 1 :kind 4 :e 0 :ue 0 :ur 63 :offset 0) (exit)) +gpuxl-why-memory+)
-    (check-refusal "stg-memory" '((stg :ra 1 :data 2 :kind 4 :e 0 :ue 0 :ur 63 :offset 0) (exit)) +gpuxl-why-memory+)
+    ;; global memory has plans for 64-bit addresses (GRV-GPU-WINDOW64-TILES); without .E there is none
+    (check-refusal "ldg-memory" '((ldg :rd 0 :ra 1 :kind 4 :e 0 :ue 0 :ur 63 :offset 0) (exit)) +gpuxl-why-plan+)
+    (check-refusal "stg-memory" '((stg :ra 1 :data 2 :kind 4 :e 0 :ue 0 :ur 63 :offset 0) (exit)) +gpuxl-why-plan+)
     (check-refusal "hmma-unlisted" '((hmma) (exit)) +gpuxl-why-unlisted+)
     (check-refusal "hfma2-f32src-float" '((hfma2-rr :rd 4 :ra 1 :rb 2 :rc 3 :f74w2 1 :f60w2 0 :f81w2 0) (exit)) +gpuxl-why-float+)
     (check-refusal "s2r-non-srz" '((s2r :rd 4 :sr 0) (exit)) +gpuxl-why-plan+)

@@ -1162,11 +1162,44 @@ static int fe_conf_index(const Fe *a, const char *key)
 	return i;
 }
 
+/* the N bytes at TEXT into the file P: whole into one beside it first, which then takes its name, so that a full disk or a
+   crash leaves the old file as it was -> 0, or errno */
+static int conf_write(const char *p, const char *text, size_t n)
+{
+	char real[PATH_MAX], tmp[PATH_MAX + 32];
+	struct stat st;
+	int old = !stat(p, &st), e = 0;
+	errno = 0;
+	/* (a link to the file stays a link) */
+	if (old && realpath(p, real))
+		p = real;
+	if (old && access(p, W_OK))
+		return CONF_ERR;
+	conf_beside(tmp, sizeof tmp, p, ".new");
+	FILE *f = fopen(tmp, "w");
+	if (!f)
+		return CONF_ERR;
+	if (fwrite(text, 1, n, f) != n)
+		e = CONF_ERR;
+	/* (no fsync: the menu's window would stand still until a busy disk answers, which can take minutes) */
+	if (!e && fflush(f))
+		e = CONF_ERR;
+	if (fclose(f) && !e)
+		e = CONF_ERR;
+	if (!e && old && chmod(tmp, st.st_mode & 0777))
+		e = CONF_ERR;
+	if (!e && rename(tmp, p))
+		e = CONF_ERR;
+	if (e)
+		remove(tmp);
+	return e;
+}
+
 /* What somebody else changed in the file P since it was read or written here (a second menu, this one or the one in Lisp, or an
    editor) is taken over, but for what was changed here too: each writes the whole file, and the last one would undo the other.
    A program that writes the file in place empties it first, and may stop there. So a file of less than half of what it was,
-   or with a zero in it, is nobody's change: nothing of it is taken over, and the next save here writes what is held here.
-   What it had is kept beside it, as .was */
+   or with a zero in it, is nobody's change: nothing of it is taken over, and what is held here is written again.
+   What it had is kept beside it, as .was: once for each cut, for what is in .was may be all that somebody has of it */
 static void conf_merge(Fe *a, const char *p)
 {
 	size_t n = 0;
@@ -1176,10 +1209,13 @@ static void conf_merge(Fe *a, const char *p)
 	int save = a->saveconf;
 	if (now && (strlen(now) != n || 2 * n < strlen(base))) {
 		conf_beside(was_file, sizeof was_file, p, ".was");
-		FILE *f = n ? fopen(was_file, "w") : NULL;
-		int kept = f && fwrite(now, 1, n, f) == n;
-		if (f && fclose(f))
-			kept = 0;
+		int kept = a->conf_cut && a->conf_was && a->conf_was_n == n && !memcmp(a->conf_was, now, n);
+		if (!kept && n && !conf_write(was_file, now, n)) {
+			kept = 1;
+			free(a->conf_was);
+			a->conf_was = now, a->conf_was_n = n;
+			now = NULL;
+		}
 		if (!a->conf_cut) {
 			a->say(a->ui, "Another program emptied or cut the settings file. What is set here is kept.", FE_SAY);
 			snprintf(s, sizeof s, "== another program emptied or cut %s (%zu bytes, and it had %zu): what is set here is "
@@ -1229,39 +1265,6 @@ static void conf_merge(Fe *a, const char *p)
 	a->conf_base = now;
 }
 
-/* the settings into the file P: whole into one beside it first, which then takes its name, so that a full disk or a
-   crash leaves the old file as it was -> 0, or errno */
-static int conf_write(const char *p, const char *text)
-{
-	char real[PATH_MAX], tmp[PATH_MAX + 32];
-	struct stat st;
-	int old = !stat(p, &st), e = 0;
-	errno = 0;
-	/* (a link to the file stays a link) */
-	if (old && realpath(p, real))
-		p = real;
-	if (old && access(p, W_OK))
-		return CONF_ERR;
-	conf_beside(tmp, sizeof tmp, p, ".new");
-	FILE *f = fopen(tmp, "w");
-	if (!f)
-		return CONF_ERR;
-	if (fputs(text, f) < 0)
-		e = CONF_ERR;
-	/* (no fsync: the menu's window would stand still until a busy disk answers, which can take minutes) */
-	if (!e && fflush(f))
-		e = CONF_ERR;
-	if (fclose(f) && !e)
-		e = CONF_ERR;
-	if (!e && old && chmod(tmp, st.st_mode & 0777))
-		e = CONF_ERR;
-	if (!e && rename(tmp, p))
-		e = CONF_ERR;
-	if (e)
-		remove(tmp);
-	return e;
-}
-
 /* -> 1, or 0: the settings have a file and it could not be written. That is said, once in the messages until a save
    works again, and the file is as it was. (Without a file, a scripted run or no home folder, there is nothing to fail) */
 static int fe_conf_save(Fe *a)
@@ -1272,7 +1275,7 @@ static int fe_conf_save(Fe *a)
 	if (!a->conf_hold)
 		conf_merge(a, p);
 	char *text = conf_compose(a);
-	int e = conf_write(p, text);
+	int e = conf_write(p, text, strlen(text));
 	if (!e) {
 		free(a->conf_base);
 		a->conf_base = text;
@@ -1404,6 +1407,12 @@ static void fe_conf_again(Fe *a)
 	if (!a->saveconf || !fe_conf_path(a, p, sizeof p, 0))
 		return;
 	conf_merge(a, p);
+	/* (what is said to be kept is in the file too, though nothing is changed here) */
+	if (a->conf_cut) {
+		a->conf_hold = 1; /* (the file was read just now) */
+		fe_conf_save(a);
+		a->conf_hold = 0;
+	}
 	if (a->gdirs_moved)
 		gdirs_load(a);
 }

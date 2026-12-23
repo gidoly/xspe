@@ -1,0 +1,5 @@
+4 others a frame: gone in 0 of 360 frames, 1313 put out
+18 others a frame: gone in 0 of 360 frames, 6353 put out
+present: the table of render targets is full (128), and one that was drawn and never written back gave way, 64x64 at #x02000000: what reads it from memory now gets what was there before. More are counted at the end
+six more: 6 put out, 2 of them drawn and not written back; the cursor stood still 0 times
+[exit 0]

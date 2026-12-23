@@ -177,6 +177,7 @@
     (aes-set-key-table *np-klic-key* 0 128)
     (aes-ecb-decrypt klic 16)
     (aes-set-key klic 128)
+    (guest-zero klic 16)                ; the user's licence: a state holds the stage
     (aes-set-iv-zero)
     (aes-cbc-decrypt info 64)
     0))

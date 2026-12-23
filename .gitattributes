@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Two branches that each add a file to a list: both lines stay, no conflict. Where each adds an if() block at one place, git keeps one endif()
+# of the two; CMake stops at that, and the block is mended by hand. So not for tests.cmake, which is made of such blocks.
+files.cmake merge=union

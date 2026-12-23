@@ -421,6 +421,8 @@
   (let ((found (present-target-find p address width height format)))
     (declare (type u32 found))
     (unless (= found 0)
+      (let ((stamp (wrap 32 (+ (pr-target-stamp p) 1))))
+        (setf (pr-target-stamp p) stamp (aref (pr-target-use p) (pr-target-last p)) stamp))
       (return-from present-target found)))
   (let ((mfmt (present-surface-mtl-format format)))
     (declare (type u32 mfmt))

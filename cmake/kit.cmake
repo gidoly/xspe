@@ -552,6 +552,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
                 get_filename_component(_xspe_cc_dir "${CMAKE_C_COMPILER}" DIRECTORY)
                 find_program(XSPE_KIT_LLD NAMES ld.lld ld.lld-23 ld.lld-22 ld.lld-21 ld.lld-20 ld.lld-19
                     HINTS "${_xspe_cc_dir}")
+                mark_as_advanced(XSPE_KIT_LLD)
                 if(XSPE_KIT_LLD)
                     set(_xspe_lto_link "-flto=thin" "-fuse-ld=lld" "--ld-path=${XSPE_KIT_LLD}")
                     set(_xspe_lto_is_lld ON)
@@ -1075,6 +1076,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         else()
             find_program(kit_report_gcc gcc)
         endif()
+        mark_as_advanced(kit_report_clang kit_report_gcc)
         add_custom_target(kit_cc_report
             COMMAND ${XSPE_PYTHON3} ${PROJECT_SOURCE_DIR}/tools/xcc/kitreport.py --kitc ${kit_c}
                 --xcc $<TARGET_FILE:xcc> --cbcaot $<TARGET_FILE:cbcaot> --clang ${kit_report_clang}

@@ -30,7 +30,7 @@ typedef struct {
 	int done; /* build.c: run or found up to date */
 } Rule;
 
-enum { TGT_EXE, TGT_OBJLIB, TGT_CUSTOM, TGT_IMPORTED };
+enum { TGT_EXE, TGT_OBJLIB, TGT_CUSTOM, TGT_IMPORTED, TGT_SHARED }; /* TGT_SHARED: known, and refused when it is to be built */
 
 typedef struct {
 	char *name;
@@ -58,6 +58,9 @@ void cmk_free(Cmk *m);
 /* a normal variable of the top scope, a cache entry */
 void cmk_set(Cmk *m, const char *name, const char *value);
 void cmk_cache(Cmk *m, const char *name, const char *value);
+/* the names that CMake sets for the system it runs on, SYSNAME by uname: WIN32, or UNIX and on macOS APPLE too, and the same
+   as CMAKE_HOST_. (The builder makes kits for the system it runs on) */
+void cmk_host(Cmk *m, const char *sysname);
 /* the value a reference ${name} gives (NULL: not defined) */
 const char *cmk_get(Cmk *m, const char *name);
 /* run a file as include() does (0), or as a directory's CMakeLists.txt (add_subdirectory). -1: an error,
@@ -76,6 +79,9 @@ Rule *cmk_rule_for(Cmk *m, const char *output);
 const char *cmk_source_opts(Cmk *m, const char *path);
 /* what its object waits for besides (OBJECT_DEPENDS, a list of files), or NULL */
 const char *cmk_source_depends(Cmk *m, const char *path);
+/* --unknown FILE...: the commands in N CMake files that the reader has not, as FILE:LINE: COMMAND. Not 0: a file that it
+   cannot read */
+int cmk_unknown(int n, char **paths);
 /* run `cmake [-D NAME=VALUE]... -P SCRIPT` or `cmake -E ...` as the CMake binary would: the exit status */
 int cmk_main(int argc, char **argv, const char *self);
 

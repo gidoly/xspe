@@ -99,6 +99,7 @@
 (defparameter *wii-part-tmd-off* 0)      ; physical disc offset of open partition's TMD
 (defparameter *wii-part-tmd-size* 0)     ; byte size of open partition's TMD
 (defparameter *wii-title-key* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(define-run-variables *wii-title-key*)   ; a state is a file, and keeps no key: STATE-LOADED makes it again
 (defparameter *wii-title-id-hi* 0)       ; high 32 bits of open partition's Title ID
 (defparameter *wii-title-id-lo* 0)       ; low 32 bits of open partition's Title ID
 ;; WBFS container state (UNVERIFIED on live games): WLBA block map under di-image-read
@@ -576,6 +577,7 @@
         (aes-set-iv iv-ea)
         (aes-cbc-decrypt key-ea 16))
       (dotimes (i 16) (setf (aref *wii-title-key* i) (mem-read 8 (+ key-ea i))))
+      (guest-zero key-ea 16)            ; a state holds the stage
       (setq *wii-title-id-hi* (mem-read 32 (+ *di-sec-buf* #x1DC))
             *wii-title-id-lo* (mem-read 32 (+ *di-sec-buf* #x1E0))
             *wii-part-off* part-off

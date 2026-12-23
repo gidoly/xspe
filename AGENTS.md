@@ -74,6 +74,11 @@ benchmarks live in `.claude/rules/`.
     user data or hang a machine.
   - After a rebase without a conflict, run no test again. After a conflict, run the tests of the files in conflict.
   - `docs/tests.md`, "Who can test on what", tells whom to ask for hardware. Do not build the same kit two times.
+- **Read [docs/landing.md](docs/landing.md) for how a change lands.** The reader writes `lands at <commit>` and adds `train-next`. The train
+  takes it at once.
+  - Plan searches read `src/isel/`, most of `src/core/`, the descriptions in `src/isa/` and ctil.
+  - A change to one of these gets the label `plan-group` and goes into the next release candidate.
+  - Do not change a searched file in a PR that does not need it.
 - **Every fix needs a test that fails without it.** Assemble or generate the test program. Never copy game content.
 - **Refuse, count or name what the kit cannot do, one time.** A silent wrong result is a bug (PRs #25, #30, #48, #53).
 - **Golden tests use Vulkan `spec` limits (`xspe_vk_test_limits`).** Test optional features in a separate test with

@@ -187,6 +187,8 @@ typedef struct Fe {
 	Game *gv;
 	int ng, gsel, saveconf;
 	int conf_bad; /* the settings could not be written the last time */
+	char *conf_was; /* what of a cut file is in the one beside it, .was */
+	size_t conf_was_n;
 	int conf_cut; /* the file is emptied or cut by another program, which is said, and not written here since */
 	int gdirs_moved; /* somebody else changed the folders of games in it: the list here is an older one */
 	int conf_hold; /* a start goes by pointers into the settings: nothing of others is taken over meanwhile */
