@@ -148,7 +148,9 @@
 (defconstant +ty-texcube-u32-ptr+       83)
 (defconstant +ty-tex2darray-u32-struct+ 84)
 (defconstant +ty-tex2darray-u32-ptr+    85)
-(defconstant +ty-gfx-ext-count+         86)
+(defconstant +ty-local-arr+             86) ; [4096 x i32]
+(defconstant +ty-local-ptr+             87) ; [4096 x i32]*
+(defconstant +ty-gfx-ext-count+         88)
 
 ;; Intrinsic slot IDs (in dxm-fn-used bitmask, indices 0..36)
 (defconstant +dfn-createhandle+    0)
@@ -203,6 +205,8 @@
 (defconstant +ins-store+       10)
 (defconstant +ins-br+          11)
 (defconstant +ins-br-cond+     12)
+(defconstant +ins-gep+         13)
+(defconstant +func-inst-gep+   43) ; LLVM 3.7 LLVMBitCodes.h FUNC_CODE_INST_GEP
 
 ;; Value reference encoding in buffered ops:
 ;;   bit 31 = 0 -> constant index (0..+dxil-max-cst+-1)
@@ -789,6 +793,20 @@
   (let ((ptr-ty (if (= elem-ty +ty-i32+) +ty-i32-ptr+ +ty-f32-ptr+))
         (c-1 (dxil-const-i32 m 1)))
     (dxil-push-ins m +ins-alloca+ elem-ty ptr-ty 1 1 c-1 0 0 0 0 0 0 0 0)))
+
+(defun dxil-emit-alloca-local (m)
+  "Emit stack array alloca [4096 x i32] for per-invocation local memory, return pointer vref."
+  (declare (type dxil-module m))
+  (setf (dxm-has-ext m) 1)
+  (let ((c-1 (dxil-const-i32 m 1)))
+    (dxil-push-ins m +ins-alloca+ +ty-local-arr+ +ty-local-ptr+ 1 1 c-1 0 0 0 0 0 0 0 0)))
+
+(defun dxil-emit-gep-local (m ptr-vref idx-vref)
+  "Emit inbounds GEP [4096 x i32]* PTR-VREF, i32 0, i32 IDX-VREF -> i32* vref."
+  (declare (type dxil-module m) (type (unsigned-byte 32) ptr-vref idx-vref))
+  (setf (dxm-has-ext m) 1)
+  (let ((c-0 (dxil-const-i32 m 0)))
+    (dxil-push-ins m +ins-gep+ +ty-local-arr+ +ty-i32-ptr+ 1 3 ptr-vref c-0 idx-vref 0 0 0 0 0 0)))
 
 (defun dxil-emit-load (m elem-ty ptr-vref)
   (declare (type dxil-module m) (type (unsigned-byte 32) elem-ty ptr-vref))
@@ -1400,7 +1418,9 @@
       (dxil-rec2 m +type-pointer+ +ty-texcube-u32-struct+ 0)
       (dxil-rec-str m +type-struct-name+ "class.Texture2DArray<vector<unsigned int, 4> >")
       (dxil-rec5 m +type-struct-named+ 0 +ty-i32+ +ty-i32+ +ty-i32+ +ty-i32+)
-      (dxil-rec2 m +type-pointer+ +ty-tex2darray-u32-struct+ 0)))
+      (dxil-rec2 m +type-pointer+ +ty-tex2darray-u32-struct+ 0)
+      (dxil-rec2 m +type-array+ 4096 +ty-i32+)
+      (dxil-rec2 m +type-pointer+ +ty-local-arr+ 0)))
     (dxil-exit-block m)))
 
 (defun dxil-emit-fn-decl (m fn-ty is-proto paramattr)
@@ -2290,6 +2310,11 @@
             ((= kind +ins-alloca+)
              (let ((sz (dxil-resolve-vref m (aref (dxm-ins-args m) base) cst-base)))
                (dxil-rec4 m +func-inst-alloca+ op +ty-i32+ sz 67)))
+            ((= kind +ins-gep+)
+             (let ((a0 (dxil-resolve-vref m (aref (dxm-ins-args m) base) cst-base))
+                   (a1 (dxil-resolve-vref m (aref (dxm-ins-args m) (+ base 1)) cst-base))
+                   (a2 (dxil-resolve-vref m (aref (dxm-ins-args m) (+ base 2)) cst-base)))
+               (dxil-rec5 m +func-inst-gep+ 1 op (- cur a0) (- cur a1) (- cur a2))))
             ((= kind +ins-load+)
              (let ((p (dxil-resolve-vref m (aref (dxm-ins-args m) base) cst-base)))
                (dxil-rec4 m +func-inst-load+ (- cur p) ty 3 0)))
