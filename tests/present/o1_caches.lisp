@@ -123,7 +123,34 @@
     (o1-check "target mru updated to 0" (pr-target-last p) 0)
     (o1-check "target miss" (present-target-find-slot p #x40000 64 64 1) -1)
     (present-reset-common p)
-    (o1-check "target reset mru" (pr-target-last p) (present-targets))))
+    (o1-check "target reset mru" (pr-target-last p) (present-targets))
+    ;; Verify full configured target capacity stays resident without eviction
+    (let ((p2 (make-present))
+          (cap (present-targets)))
+      (present-reset-common p2)
+      (dotimes (i cap)
+        (present-target-store p2 (+ #x100000 (* i #x10000)) 64 64 1 (+ 100 i)))
+      (o1-check "target cap count" (pr-target-count p2) cap)
+      (o1-check "target cap zero evicted" (pr-target-evicted p2) 0)
+      (o1-check "target cap keeps slot 0" (present-target-find-slot p2 #x100000 64 64 1) 0)
+      (o1-check "target cap keeps last"
+                (present-target-find-slot p2 (+ #x100000 (* (- cap 1) #x10000)) 64 64 1)
+                (- cap 1))
+      ;; Evict slot 0 and verify re-insert + O(1) image HT
+      (o1-check "target evict returns slot 0 image"
+                (present-target-store p2 #x9900000 64 64 1 999) 100)
+      (o1-check "target evict count" (pr-target-evicted p2) 1)
+      (o1-check "target evicted image gone" (present-has-target-image-p p2 100) nil)
+      (o1-check "target reinserted image found" (present-has-target-image-p p2 999) t)
+      (o1-check "target reinserted addr found" (present-target-find-slot p2 #x9900000 64 64 1) 0)
+      ;; Same-address different-dimension chain
+      (present-reset-common p2)
+      (present-target-store p2 #x50000 64 64 1 301)
+      (present-target-store p2 #x50000 128 128 1 302)
+      (present-target-store p2 #x50000 64 64 2 303)
+      (o1-check "target chain 0" (present-target-find-slot p2 #x50000 64 64 1) 0)
+      (o1-check "target chain 1" (present-target-find-slot p2 #x50000 128 128 1) 1)
+      (o1-check "target chain 2" (present-target-find-slot p2 #x50000 64 64 2) 2))))
 
 (defun o1-test-pair-views ()
   (let ((p (make-present))
