@@ -1,0 +1,9 @@
+ios-boot: marker B0070300 rst FFFFFFFF ahb 00000000->FFFFFFFF
+gx-f0: tfbl 00100000 dcr 0005 pe-sr 000F->0003 tok 0300 pi 0600 cp 000C xfb 297767AC
+gx-f0-px: tex FFAAAAAA/FF5C5C5C/FF7C8AC6/FF21E7A6 prim FFFF2030/FF20EE40/FFFFE020/FF20EE40 bg FF102030/FF102030 clr FF102030 cleared 1
+gx-f1: tfbl 00200000 pe-sr 000F->0003 tok 0301 pi 0600 xfb 93659335 xfb0-after 297767AC diff 1
+gx-f1-px: ops FF9C70D4/FF14F028/FF3C4600/FF7C40B8 zpre FF102030 zeq FF20E060/FF102030 tex565 270C270C rtt FF21E363 ok 1
+stm-sync: f0 2923E7D0 f1 9384A35B comb BAA7448B ack 5A5A0300 bway-ack BAA7448B eq 1
+ipc-summary: rounds 4 open 1 ioctl 2 close 1 last 2 reply 000060C0 fd-open 0 verify 600D0300 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
