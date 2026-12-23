@@ -66,7 +66,8 @@
   instance-id                           ; vertex input: InstanceIndex (uint bits in every component)
   point-coord                           ; fragment input: PointCoord (x, y, 0, 1)
   local-id                              ; compute input: LocalInvocationId (x, y, z, packed)
-  group-id)                             ; compute input: WorkgroupId (x, y, z, 0)
+  group-id                              ; compute input: WorkgroupId (x, y, z, 0)
+  lane-id)                              ; compute input: SubgroupLocalInvocationId (0..31)
 
 (defgfxenum shade-interp smooth flat noperspective)
 

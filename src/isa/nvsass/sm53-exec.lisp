@@ -54,7 +54,8 @@
 (defun sm53-lane-step (cpu insn)
   (declare (type sm53 cpu) (type (unsigned-byte 64) insn))
   (with-isa (sm53)
-    (setf (sm53-exc cpu) 0)
+    (setf (sm53-exc cpu) 0
+          (aref (sm53-sv cpu) 0) (sm53-lane cpu))
     (step-begin)
     (when (= (sm53-guard insn) 1)
       (sm53-execute cpu insn))
@@ -161,11 +162,13 @@
     (abs-b signed) (neg-b signed) (abs-b neg-b signed) (half signed)
     (ftz neg-b signed) (ftz abs-b signed) (ftz abs-b neg-b signed)
     (abs-b src-signed) (neg-b src-signed) (abs-b neg-b src-signed)
-    (hi a-signed b-signed) (e size) (imm-sign f51w3 b50 f28w3)))
+    (hi a-signed b-signed) (e size) (imm-sign f51w3 b50 f28w3)
+    (signed w) (neg-a neg-c) (neg-a neg-b neg-c)
+    (b28 b29) (b28 f30w2) (b29 f30w2) (b28 b29 f30w2)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *sm53-xl-names*
-    '(exit nop depbar vote-vtg vote mov-r mov-c mov-i mov32i iadd-r iadd-c iadd-i iadd32i iadd3-r iadd3-c iadd3-i
+    '(exit nop depbar vote-vtg vote shfl mov-r mov-c mov-i mov32i iadd-r iadd-c iadd-i iadd32i iadd3-r iadd3-c iadd3-i
       iscadd-r iscadd-c iscadd-i iscadd32i lop-r lop-c lop-i lop32i lop3-r lop3-c lop3-i sel-r sel-c sel-i
       iset-r iset-c iset-i isetp-r isetp-c isetp-i imnmx-r imnmx-c imnmx-i shl-r shl-c shl-i shr-r shr-c shr-i
       shf-lr shf-li shf-rr shf-ri popc-r popc-c popc-i flo-r flo-c flo-i
