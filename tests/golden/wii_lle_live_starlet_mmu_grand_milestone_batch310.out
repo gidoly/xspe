@@ -1,0 +1,10 @@
+ios-boot: marker B0070310 rst FFFFFFFF ahb 00000000->FFFFFFFF
+mmu-cfg: ttbr0 13F00000 dacr-init 00000001 dacr-post 00000005 sctlr 00002079 sctlr-m 1 sctlr-v 1 mmu-faults 4
+b306-va-alias: l1-200 13E00C02 pa-read 10500310 va-exec 10510310 xor 00010000
+b307-l2-dabt: l1-201 13F10001 l2-0 13E10FF2 l2-1 00000000 pa-read 10500310 dfsr 00000007 far 20101000
+b308-dom-pabt: l1-202 13F11021 l2-0 13E20FF2 dfsr 0000001B far 20200000 pa-rw 10500310 l1-203 00000000 ifsr 00000005 pfar 20300000 lr-abt 20300004
+b309-usr-svc: l1-204 13F12001 l2-0 13E40AA2 usr-pre 10500310 pa-pre 10500310 dfsr 0000000F far 20400000 cpsr-usr 00000050 cpsr-svc 00000053 usr-post C0DE0310 pa-post C0DE0310 swi-last 2 swi-cnt 2
+counters: dabt-cnt 3 pabt-cnt 1 swi-cnt 2
+ipc-summary: rounds 4 open 1 ioctl 2 close 1 last 2 reply 000060C0 fd-open 0 verify 600D0310 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
