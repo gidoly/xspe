@@ -375,3 +375,15 @@ xspe_eval_test(nx_nvn_pq ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_M
 xspe_eval_test(nx_nvn_cbmem ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${XSPE_NVMME_MME} ${XSPE_DEV_GPU_NVGPU_GM20B}
     ${nx_nvn_hz} ${nx_nvn_kern} ${nx_nvn_nn} ${CMAKE_CURRENT_LIST_DIR}/nvnhelp.lisp
     ${CMAKE_CURRENT_LIST_DIR}/nvncbmem.lisp)
+# Exact-mode shader host policy (gpuvk-sm53.lisp, ounce/gpuvk-sm86.lisp): :hle uses *-any*, :mle and :lle use exact
+xspe_eval_test(nx_shader_hosts_hle ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/shader_hosts_stub.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk-sm53.lisp ${CMAKE_CURRENT_LIST_DIR}/shader_hosts_sm53.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/ounce/gpuvk-sm86.lisp ${CMAKE_CURRENT_LIST_DIR}/shader_hosts.lisp)
+xspe_eval_test(nx_shader_hosts_mle ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/mode_mle.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/shader_hosts_stub.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk-sm53.lisp ${CMAKE_CURRENT_LIST_DIR}/shader_hosts_sm53.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/ounce/gpuvk-sm86.lisp ${CMAKE_CURRENT_LIST_DIR}/shader_hosts.lisp)
+xspe_eval_test(nx_shader_hosts_lle ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/mode_lle.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/shader_hosts_stub.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuvk-sm53.lisp ${CMAKE_CURRENT_LIST_DIR}/shader_hosts_sm53.lisp
+    ${PROJECT_SOURCE_DIR}/src/sys/ounce/gpuvk-sm86.lisp ${CMAKE_CURRENT_LIST_DIR}/shader_hosts.lisp)
