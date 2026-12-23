@@ -20,6 +20,9 @@
     #:+present-dyn-stencil+ #:+present-dyn-blend+ #:+present-dyn-all+
     #:*present-input-hits* #:*present-bufcache* #:pbc-active #:pbc-hits #:pbc-misses #:pbc-invalidated #:pbc-evicts
     #:present-stage-invalidate #:present-stage-invalidate-range
+    #:present-vrepack-lookup #:present-vrepack-store
+    #:present-tmemo-invalidate #:present-tmemo-lookup #:present-tmemo-store
+    #:present-tkind-lookup #:present-tkind-store
     #:*present-cbufcache* #:pcb-active #:pcb-hits #:pcb-misses #:pcb-dedups #:pcb-bind-skipped #:pcb-invalidated
     #:present-cbuf-invalidate #:present-cbuf-invalidate-range
     #:present-emit-dynamic-state #:present-invalidate-dyn-state
@@ -114,6 +117,7 @@
     #:texcache-pitch-find #:texcache-pitch-alloc #:texcache-pitch-drop
     #:texcache-pitch-nbands #:texcache-pitch-hash #:texcache-set-pitch-hash
     #:texcache-mark-dirty-range #:texcache-sync-gen
+    #:texcache-needs-recheck-p #:texcache-note-clean #:texcache-reset-clean
     #:tcx-count #:tcx-uploads #:tcx-hits #:tcx-written #:tcx-evicted #:tcx-bumped #:tcx-skipped
     #:+rtcache-entries+ #:*rtcache* #:rtcache #:rtc-address #:rtc-width #:rtc-height #:rtc-host-fmt
     #:rtc-guest-fmt #:rtc-image #:rtc-layout #:rtc-pitch #:rtc-tile-mode #:rtc-span-bytes

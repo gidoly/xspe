@@ -34,9 +34,46 @@
 (defconstant +mx-comp-max-insns+ 8192)
 (defconstant +mx-comp-max-threads+ 1024)
 
+(declaim (type (simple-array (unsigned-byte 64) (64)) *mx-comp-clean-pg*)
+         (type (simple-array (unsigned-byte 32) (64)) *mx-comp-clean-gen*)
+         (type (unsigned-byte 32) *mx-comp-clean-epoch*))
+(defparameter *mx-comp-clean-pg* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-comp-clean-gen* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-comp-clean-epoch* 1)
+
+(defun mx-comp-clean-reset ()
+  "Invalidate the per-dispatch clean-page cache in O(1) by advancing the epoch."
+  (let ((e (wrap 32 (+ *mx-comp-clean-epoch* 1))))
+    (declare (type (unsigned-byte 32) e))
+    (when (= e 0)
+      (dotimes (i 64) (setf (aref *mx-comp-clean-gen* i) 0))
+      (setq e 1))
+    (setq *mx-comp-clean-epoch* e))
+  nil)
+
+(defun mx-comp-before-read (ea bytes)
+  "Lazily synchronize only dirty render targets overlapping [EA, EA + BYTES) before a compute read."
+  (declare (type (unsigned-byte 64) ea bytes))
+  (when (= (core:rtcache-dirty-p) 0)
+    (return-from mx-comp-before-read nil))
+  (let* ((pg (ash ea -12))
+         (end-pg (ash (wrap 64 (+ ea (max 1 bytes) -1)) -12))
+         (idx (logand pg 63))
+         (ep *mx-comp-clean-epoch*))
+    (declare (type (unsigned-byte 64) pg end-pg) (type (unsigned-byte 32) idx ep))
+    (when (and (= pg end-pg) (= (aref *mx-comp-clean-gen* idx) ep) (= (aref *mx-comp-clean-pg* idx) pg))
+      (return-from mx-comp-before-read nil))
+    (when (/= (mx-rt-bloom-hit-p ea bytes) 0)
+      (mx-before-read ea bytes))
+    (when (= pg end-pg)
+      (setf (aref *mx-comp-clean-pg* idx) pg
+            (aref *mx-comp-clean-gen* idx) ep)))
+  nil)
+
 (defun mx-comp-gmmu-read32 (ea)
   "read 32-bit little-endian word from 40-bit GMMU address EA"
   (declare (type (unsigned-byte 64) ea))
+  (mx-comp-before-read ea 4)
   (if (= (logand ea 3) 0)
       (mx-read32 ea)
       (logior (mx-read8 ea) (ash (mx-read8 (+ ea 1)) 8)
@@ -57,6 +94,7 @@
 (defun mx-comp-gmmu-load-sub (ea size)
   "load subword (0 u8, 1 s8, 2 u16, 3 s16) from 40-bit GMMU address EA"
   (declare (type (unsigned-byte 64) ea) (type (unsigned-byte 32) size))
+  (mx-comp-before-read ea (if (< size 2) 1 2))
   (case size
     (0 (mx-read8 ea))
     (1 (wrap 32 (sext 8 (mx-read8 ea))))
@@ -484,7 +522,7 @@
              (defun mx-comp-launch (p ch)
                "Execute a Switch 2 GA10F SM86 compute dispatch (*MX-LAUNCH-*) on channel CH against 40-bit GMMU memory."
                ;; UNVERIFIED: Switch 2 GA10F SM86 compute dispatch runner untested on retail hardware.
-               (declare (type present:present p) (type (unsigned-byte 32) ch) (ignore ch))
+               (declare (type present:present p) (type (unsigned-byte 32) ch) (ignore p ch))
                (let* ((gx (aref *mx-launch-grid* 0)) (gy (aref *mx-launch-grid* 1)) (gz (aref *mx-launch-grid* 2))
                       (tx (aref *mx-launch-block* 0)) (ty (aref *mx-launch-block* 1)) (tz (aref *mx-launch-block* 2))
                       (n-thr (* tx ty tz))
@@ -492,7 +530,8 @@
                  (declare (type (unsigned-byte 32) gx gy gz tx ty tz n-thr) (type (unsigned-byte 64) code))
                  (when (or (= gx 0) (= gy 0) (= gz 0) (= n-thr 0) (> n-thr +mx-comp-max-threads+) (= code 0))
                    (return-from mx-comp-launch nil))
-                 (when (= (present:pr-open p) 1) (mx-flush-all-targets))
+                 (mx-i2m-flush-all)
+                 (mx-comp-clean-reset)
                  (dotimes (b 8)
                    (when (logbitp b *mx-launch-cb-on*)
                      (let* ((addr (aref *mx-launch-cb-addr* b))
@@ -500,6 +539,7 @@
                             (nw (ash sz -2))
                             (base (* b ,(s "+CB-WORDS+"))))
                        (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) sz nw base))
+                       (when (> sz 0) (mx-comp-before-read addr sz))
                        (dotimes (k nw)
                          (setf (aref ,(s "*SM86-CB*") (+ base k)) (mx-read32 (wrap 64 (+ addr (* 4 k)))))))))
                  (let* ((st *mx-sm86-comp*)

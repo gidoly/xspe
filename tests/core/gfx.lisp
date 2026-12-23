@@ -276,3 +276,25 @@
                (= (texfmt-rgb565-to-abgr1555 (texfmt-pack-rgb565 31 0 0) 0) #x001F)
                (= (texfmt-555-to-rgb24 31 0 0) #xFF0000))
     (error "core_gfx: texfmt pack check failed")))
+
+;; 12. gfx-copy-draw-state and gfx-hash-graphics-pipeline inline FNV-1a (including depth-negative-one)
+(let ((src (make-gfx))
+      (dst (make-gfx)))
+  (setf (gfx-ref src program 0 identity) #x123456789ABCDEF0
+        (gfx-ref src program 1 identity) #x0FEDCBA987654321
+        (gfx-ref src raster cull-mode) (gfx-code cull-mode back)
+        (gfx-ref src raster depth-negative-one) 0
+        (gfx-ref src color-target count) 2
+        (gfx-ref src color-target 0 format) #xD5
+        (gfx-ref src viewport count) 1)
+  (gfx-copy-draw-state dst src)
+  (let ((k0 (gfx-hash-graphics-pipeline src (gfx-code topology triangle-list) 1))
+        (kd (gfx-hash-graphics-pipeline dst (gfx-code topology triangle-list) 1)))
+    (unless (and (= k0 kd)
+                 (= (gfx-ref dst raster cull-mode) (gfx-code cull-mode back))
+                 (= (gfx-ref dst color-target count) 2))
+      (error "core_gfx: gfx-copy-draw-state / gfx-hash-graphics-pipeline mismatch"))
+    (setf (gfx-ref src raster depth-negative-one) 1)
+    (let ((k1 (gfx-hash-graphics-pipeline src (gfx-code topology triangle-list) 1)))
+      (when (= k0 k1)
+        (error "core_gfx: gfx-hash-graphics-pipeline ignored depth-negative-one")))))

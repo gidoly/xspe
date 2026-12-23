@@ -68,15 +68,15 @@
      ;; the rendering open in the frame
      (pass-open 0 :type u1)
      (pass-count 0 :type u8)
-     (pass-color (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
-      :type (simple-array (unsigned-byte 32) (4)))
+     (pass-color (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+      :type (simple-array (unsigned-byte 32) (8)))
      (pass-depth 0 :type u32)
      (pass-width 0 :type u32)
      (pass-height 0 :type u32)
      (pass-read 0 :type u1)               ; colour target 0 is read in place by draws
      (want-read 0 :type u1)               ; the next draw reads its pixel's colour (present-pass)
-     (want-color (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
-      :type (simple-array (unsigned-byte 32) (4)))
+     (want-color (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
+      :type (simple-array (unsigned-byte 32) (8)))
      ;; render targets: guest surface -> image
      (target-address (make-array ,rt-cap :element-type '(unsigned-byte 64) :initial-element 0)
       :type (simple-array (unsigned-byte 64) (,rt-cap)))

@@ -103,6 +103,38 @@
       (present-note-input-cut size +present-vb-most+)
       size))
 
+(defun present-vk-max-vertex (gfx)
+  "Upper bound on vertices referenced by GFX's draw (at most #x100000), scanning up to 65536 indices when indexed."
+  (declare (type gfx gfx))
+  (if (/= (gfx-ref gfx draw kind) (gfx-code draw-kind indexed))
+      (the u32 (min #x100000 (+ (the u64 (gfx-ref gfx draw first)) (max 1 (gfx-ref gfx draw count)))))
+      (let* ((elem (gfx-index-bytes (gfx-ref gfx index type)))
+             (icnt (gfx-ref gfx draw count))
+             (base (wrap 64 (+ (gfx-ref gfx index address) (* (the u64 (gfx-ref gfx draw first)) elem))))
+             (s *present-idx-scratch*)
+             (mx 0))
+        (declare (type u32 elem icnt mx) (type u64 base))
+        (cond ((= icnt 0) 1)
+              ((> (* (the u64 icnt) elem) 65536) 65536)
+              (t (let ((hit (present-ibmax-lookup base icnt elem)))
+                   (declare (type u32 hit))
+                   (if (/= hit #xFFFFFFFF)
+                       (setq mx hit)
+                       (progn
+                         (when (= (present-guest-get base (* icnt elem)) 0)
+                           (return-from present-vk-max-vertex 1))
+                         (dotimes (k icnt)
+                           (let* ((o (* k elem))
+                                  (idx (case elem
+                                         (1 (aref s o))
+                                         (2 (logior (aref s o) (ash (aref s (+ o 1)) 8)))
+                                         (otherwise (logior (aref s o) (ash (aref s (+ o 1)) 8)
+                                                            (ash (aref s (+ o 2)) 16) (ash (aref s (+ o 3)) 24))))))
+                             (declare (type u32 o idx))
+                             (when (> idx mx) (setq mx idx))))
+                         (present-ibmax-store base icnt elem mx))))
+                 (the u32 (min #x100000 (+ (the u64 (max 0 (gfx-ref gfx draw vertex-offset))) mx 1))))))))
+
 (defun present-stage-vertices (p gfx)
   "the vertex buffers of the bindings in use of GFX staged: their BUFFER and OFFSET set -> the number staged"
   (declare (type present p) (type gfx gfx))

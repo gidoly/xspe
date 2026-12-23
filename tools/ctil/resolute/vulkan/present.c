@@ -5115,6 +5115,45 @@ uint32_t CTIL_N(host_vkp_image_blit)(uint32_t src, uint32_t dst, uint32_t level,
 	return 1;
 }
 
+/* GPU-to-GPU copy of WIDTH x HEIGHT texels of level 0, layer 0 from SRC into level 0, layer DST_SLICE of DST -> 1 if recorded */
+uint32_t CTIL_N(host_vkp_copy_image_slice)(uint32_t dst, uint32_t dst_slice, uint32_t src, uint32_t width, uint32_t height)
+{
+	struct target *s, *d;
+	VkImageCopy c;
+	VkImageAspectFlags aspect;
+	if (!P.open || !P.recording || src == 0 || src > P.nimg || !P.img[src - 1].image ||
+	    dst == 0 || dst > P.nimg || !P.img[dst - 1].image || src == dst || width == 0 || height == 0)
+		return 0;
+	s = &P.img[src - 1];
+	d = &P.img[dst - 1];
+	if (dst_slice >= (d->layers ? d->layers : 1u) ||
+	    width > s->width || height > s->height || width > d->width || height > d->height ||
+	    s->depth != d->depth || s->format != d->format)
+		return 0;
+	CTIL_N(host_vkp_image_use)(src, 2);
+	CTIL_N(host_vkp_image_use)(dst, 3);
+	flush_img_barriers(P.cb[P.slot]);
+	aspect = s->depth ? ((s->format == VK_FORMAT_D24_UNORM_S8_UINT ||
+			      s->format == VK_FORMAT_D32_SFLOAT_S8_UINT ||
+			      s->format == VK_FORMAT_D16_UNORM_S8_UINT)
+				     ? (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
+				     : VK_IMAGE_ASPECT_DEPTH_BIT)
+			  : VK_IMAGE_ASPECT_COLOR_BIT;
+	memset(&c, 0, sizeof c);
+	c.srcSubresource.aspectMask = aspect;
+	c.srcSubresource.baseArrayLayer = 0;
+	c.srcSubresource.layerCount = 1;
+	c.dstSubresource.aspectMask = aspect;
+	c.dstSubresource.baseArrayLayer = dst_slice;
+	c.dstSubresource.layerCount = 1;
+	c.extent.width = width;
+	c.extent.height = height;
+	c.extent.depth = 1;
+	vkCmdCopyImage(P.cb[P.slot], s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, d->image,
+		VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+	return 1;
+}
+
 /* record a copy of WIDTH x HEIGHT texels of level 0, layer 0 of IMAGE (ASPECT 0 = default depth/color,
    else VkImageAspectFlags) to the write-back buffer at OFFSET -> 0, or -1 when it does not fit */
 int32_t CTIL_N(host_vkp_read_image_aspect)(uint32_t image, uint32_t width, uint32_t height, uint32_t offset,

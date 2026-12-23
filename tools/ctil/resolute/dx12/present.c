@@ -2421,12 +2421,61 @@ void CTIL_N(host_dx12p_copy_image_rect)(uint32_t dst_image, uint32_t src_image, 
 	CTIL_N(dx12_cmd_unlock)();
 }
 
+void CTIL_N(host_dx12p_copy_image_slice)(uint32_t dst_image, uint32_t dst_slice, uint32_t src_image,
+	uint32_t width, uint32_t height)
+{
+	struct dx12p_target *dst, *src;
+	D3D12_TEXTURE_COPY_LOCATION dloc, sloc;
+	D3D12_RESOURCE_STATES prev_dst, prev_src;
+	if (!P.open || dst_image == 0 || dst_image > P.nimg || src_image == 0 || src_image > P.nimg || width == 0 ||
+	    height == 0)
+		return;
+	dst = &P.img[dst_image - 1u];
+	src = &P.img[src_image - 1u];
+	if (!dst->res || !src->res || dst_slice >= (dst->layers ? dst->layers : 1u) ||
+	    dst->w != width || dst->h != height || src->w != width || src->h != height ||
+	    dst->is_depth != src->is_depth)
+		return;
+	if (dst->fmt != src->fmt &&
+	    (dst->is_depth || color_typeless_format(dst->fmt) != color_typeless_format(src->fmt)))
+		return;
+	CTIL_N(dx12_cmd_lock)();
+	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
+	prev_dst = dst->state;
+	prev_src = src->state;
+	transition_target(dst, D3D12_RESOURCE_STATE_COPY_DEST);
+	transition_target(src, D3D12_RESOURCE_STATE_COPY_SOURCE);
+	memset(&dloc, 0, sizeof dloc);
+	dloc.pResource = dst->res;
+	dloc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	dloc.SubresourceIndex = dst_slice * (dst->levels ? dst->levels : 1u);
+	memset(&sloc, 0, sizeof sloc);
+	sloc.pResource = src->res;
+	sloc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	flush_pending_barriers();
+	ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dloc, 0, 0, 0, &sloc, NULL);
+	if (dst->is_depth && src->is_depth &&
+	    (dst->fmt == DXGI_FORMAT_D24_UNORM_S8_UINT || dst->fmt == DXGI_FORMAT_D32_FLOAT_S8X24_UINT) &&
+	    dst->fmt == src->fmt) {
+		uint32_t lv = dst->levels ? dst->levels : 1u;
+		uint32_t ly = dst->layers ? dst->layers : 1u;
+		dloc.SubresourceIndex = ly * lv + dst_slice * lv;
+		sloc.SubresourceIndex = 1;
+		ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dloc, 0, 0, 0, &sloc, NULL);
+	}
+	transition_target(dst, prev_dst);
+	transition_target(src, prev_src);
+	CTIL_N(dx12_cmd_unlock)();
+}
 uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t view_type, uint32_t mapping,
 	uint32_t levels)
 {
 	struct dx12p_target *t;
 	D3D12_SHADER_RESOURCE_VIEW_DESC srv;
-	uint32_t s;
+	uint32_t s, max_lv, lv;
 	DXGI_FORMAT fmt;
 	int is_stencil;
 	if (!P.open || !P.dev || !P.srv_cpu_heap || image == 0 || image > P.nimg || !P.img[image - 1u].res)
@@ -2438,6 +2487,8 @@ uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t v
 	if (s >= DX12P_MAX_SRV_VIEWS)
 		return 0;
 	t = &P.img[image - 1u];
+	max_lv = t->levels ? t->levels : 1u;
+	lv = (levels && levels <= max_lv) ? levels : max_lv;
 	fmt = format ? (is_stencil_srv_format((DXGI_FORMAT)format) ? (DXGI_FORMAT)format
 								   : srv_format_for_depth((DXGI_FORMAT)format))
 		     : srv_format_for_depth(t->fmt);
@@ -2449,21 +2500,21 @@ uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t v
 	srv.Shader4ComponentMapping = mapping ? mapping : D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 	if (view_type == 1u) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
-		srv.Texture3D.MipLevels = levels ? levels : t->levels;
+		srv.Texture3D.MipLevels = lv;
 	} else if (view_type == 2u) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
-		srv.TextureCube.MipLevels = levels ? levels : t->levels;
+		srv.TextureCube.MipLevels = lv;
 	} else if (view_type == 3u) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE1D;
-		srv.Texture1D.MipLevels = levels ? levels : t->levels;
+		srv.Texture1D.MipLevels = lv;
 	} else if (view_type == 4u) {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
-		srv.Texture2DArray.MipLevels = levels ? levels : t->levels;
-		srv.Texture2DArray.ArraySize = t->layers;
+		srv.Texture2DArray.MipLevels = lv;
+		srv.Texture2DArray.ArraySize = t->layers ? t->layers : 1u;
 		srv.Texture2DArray.PlaneSlice = is_stencil ? 1u : 0u;
 	} else {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-		srv.Texture2D.MipLevels = levels ? levels : t->levels;
+		srv.Texture2D.MipLevels = lv;
 		srv.Texture2D.PlaneSlice = is_stencil ? 1u : 0u;
 	}
 	ID3D12Device_CreateShaderResourceView(

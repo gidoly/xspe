@@ -36,6 +36,7 @@
     #:texcache-pitch-find #:texcache-pitch-alloc #:texcache-pitch-drop
     #:texcache-pitch-nbands #:texcache-pitch-hash #:texcache-set-pitch-hash
     #:texcache-wrote #:texcache-mark-dirty-range #:texcache-sync-gen
+    #:texcache-needs-recheck-p #:texcache-note-clean #:texcache-reset-clean
     ;; generic render-target cache (rtcache.lisp)
     #:+rtcache-entries+ #:*rtcache* #:rtcache #:rtc-address #:rtc-width #:rtc-height #:rtc-host-fmt
     #:rtc-guest-fmt #:rtc-image #:rtc-layout #:rtc-pitch #:rtc-tile-mode #:rtc-span-bytes
@@ -69,6 +70,9 @@
     #:present-stage-cbufs #:present-win-reset #:present-win-add #:present-reset-caches #:present-close-progs
     #:*present-input-hits* #:*present-bufcache* #:pbc-active #:pbc-hits #:pbc-misses #:pbc-invalidated #:pbc-evicts
     #:present-stage-invalidate #:present-stage-invalidate-range
+    #:present-vrepack-lookup #:present-vrepack-store
+    #:present-tmemo-invalidate #:present-tmemo-lookup #:present-tmemo-store
+    #:present-tkind-lookup #:present-tkind-store
     #:*present-cbufcache* #:pcb-valid #:pcb-hits #:pcb-misses #:pcb-dedups #:pcb-invalidated
     #:present-cbuf-invalidate #:present-cbuf-invalidate-range
     #:present-paged-put #:present-paged-put-wmem #:present-paged-get #:present-texpart-resolve
