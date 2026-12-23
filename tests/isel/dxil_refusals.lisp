@@ -108,6 +108,19 @@
   (compiles "grvdxil-image-then-buffer" t 1 nil)
   (compiles "grvdxil-buffer-then-image" nil 1 nil))
 
+;; 4d. a compute shader that loads the four components of an image names the feature too, in a container of its own
+(flet ((features (image)
+         (grv-reset)
+         (let* ((s (grv "state0" :imm 0)) (z (grv "const" :imm 0)) (v z)
+                (ld (if image (grv-node (grv-kind "image-load4") +grv-tuple+ (ash 4 8) s z z 3) 0)))
+           (when image (dotimes (c 4) (setq v (grv "xor" v (grv-out ld c +grv-u32+)))))
+           (grv-root (grv "store" s z v :imm 2))
+           (let ((n (grvdxil-compile)))
+             (dxr-check "grvdxil-cs-image" (and (> n 0) (= *grvdxil-why* 0)))
+             (dxr-features (isa.dxil:dxm-out *gd-m*))))))
+  (dxr-check "grvdxil-cs-image-feature" (= (features t) #x0800))
+  (dxr-check "grvdxil-cs-no-image-feature" (= (features nil) 0)))
+
 ;; 5. SM53 -> DXIL translator: LDG.E (why=5), STG.E (why=5), and TXD (why=11)
 (define-handle-tracker sm53-dxr-htrack :isa isa.nvsass::sm53
   :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
