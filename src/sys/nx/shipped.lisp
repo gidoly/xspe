@@ -24,6 +24,7 @@
           nx-shipped-shader-hash
           nx-shipped-scan-range nx-shipped-scan-buffer
           nx-shipped-scan-sarc nx-shipped-scan-container
+          nx-shipped-yaz0-decompress nx-shipped-scan-yaz0
           nx-shipped-count nx-shipped-stage nx-shipped-wrap-off
           nx-shipped-sph-off nx-shipped-code-off nx-shipped-code-bytes
           nx-shipped-hash nx-shipped-dedup-hits
@@ -385,6 +386,74 @@ and skips unrecognized or compressed headers cleanly."
     (t
      (nx-shipped-scan-reset scan)
      0)))
+
+(defun nx-shipped-yaz0-decompress (src src-len dst dst-cap)
+  "Decompress a Yaz0 stream in SRC[0..SRC-LEN) into DST[0..DST-CAP).
+Returns uncompressed byte count on success, or 0 on any malformed/truncated/oversized input."
+  (declare (type (unsigned-byte 32) src-len dst-cap))
+  (when (< src-len 16) (return-from nx-shipped-yaz0-decompress 0))
+  (when (/= (nx-shipped-le32 src 0) #x307A6159) ; "Yaz0"
+    (return-from nx-shipped-yaz0-decompress 0))
+  (let ((uncomp (nx-shipped-be32 src 4)))
+    (declare (type (unsigned-byte 32) uncomp))
+    (when (or (= uncomp 0) (> uncomp dst-cap))
+      (return-from nx-shipped-yaz0-decompress 0))
+    (let ((sp 16)
+          (dp 0))
+      (declare (type (unsigned-byte 32) sp dp))
+      (do () ((>= dp uncomp))
+        (when (>= sp src-len) (return-from nx-shipped-yaz0-decompress 0))
+        (let ((flags (aref src sp))
+              (bit 0))
+          (declare (type (unsigned-byte 8) flags)
+                   (type (unsigned-byte 32) bit))
+          (setq sp (+ sp 1))
+          (do () ((or (>= bit 8) (>= dp uncomp)))
+            (if (/= (logand flags #x80) 0)
+                (progn
+                  (when (>= sp src-len) (return-from nx-shipped-yaz0-decompress 0))
+                  (setf (aref dst dp) (aref src sp))
+                  (setq sp (+ sp 1) dp (+ dp 1)))
+                (progn
+                  (when (> (+ (the (unsigned-byte 64) sp) 2) (the (unsigned-byte 64) src-len))
+                    (return-from nx-shipped-yaz0-decompress 0))
+                  (let* ((b0 (aref src sp))
+                         (b1 (aref src (+ sp 1)))
+                         (dist (+ (logior (ash (logand b0 #x0F) 8) b1) 1))
+                         (nib (ash b0 -4))
+                         (mlen 0))
+                    (declare (type (unsigned-byte 8) b0 b1)
+                             (type (unsigned-byte 32) dist nib mlen))
+                    (setq sp (+ sp 2))
+                    (if (= nib 0)
+                        (progn
+                          (when (>= sp src-len) (return-from nx-shipped-yaz0-decompress 0))
+                          (setq mlen (+ (aref src sp) #x12)
+                                sp (+ sp 1)))
+                        (setq mlen (+ nib 2)))
+                    (when (or (> dist dp)
+                              (> (+ (the (unsigned-byte 64) dp) (the (unsigned-byte 64) mlen))
+                                 (the (unsigned-byte 64) uncomp)))
+                      (return-from nx-shipped-yaz0-decompress 0))
+                    (dotimes (k mlen)
+                      (setf (aref dst dp) (aref dst (- dp dist)))
+                      (setq dp (+ dp 1))))))
+            (setq flags (logand (ash flags 1) #xFF)
+                  bit (+ bit 1)))))
+      uncomp)))
+
+(defun nx-shipped-scan-yaz0 (scan src src-len scratch scratch-cap)
+  "Decompress a Yaz0 container in SRC[0..SRC-LEN) into SCRATCH[0..SCRATCH-CAP) and scan
+the resulting container (SARC/BNSH/FSHA/BAHS/NVN) into SCAN."
+  (declare (type nx-shipped-scan scan)
+           (type (unsigned-byte 32) src-len scratch-cap))
+  (let ((out-len (nx-shipped-yaz0-decompress src src-len scratch scratch-cap)))
+    (declare (type (unsigned-byte 32) out-len))
+    (if (> out-len 0)
+        (nx-shipped-scan-container scan scratch out-len)
+        (progn
+          (nx-shipped-scan-reset scan)
+          0))))
 
 (defun nx-shipped-count (scan)
   (declare (type nx-shipped-scan scan))

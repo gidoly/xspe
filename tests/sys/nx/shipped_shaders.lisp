@@ -15,6 +15,66 @@
         (aref buf (+ off 2)) (logand (ash v -16) #xFF)
         (aref buf (+ off 3)) (logand (ash v -24) #xFF)))
 
+(defun test-put-be32 (buf off v)
+  (declare (type (unsigned-byte 32) off v))
+  (setf (aref buf off) (logand (ash v -24) #xFF)
+        (aref buf (+ off 1)) (logand (ash v -16) #xFF)
+        (aref buf (+ off 2)) (logand (ash v -8) #xFF)
+        (aref buf (+ off 3)) (logand v #xFF)))
+
+(defun test-yaz0-encode (src src-len dst)
+  "Simple Yaz0 encoder emitting literals, 2-byte back-refs, overlapping RLE (dist=1),
+and 3-byte extended-length matches (>= 18 bytes) to exercise every decoder path."
+  (test-put32 dst 0 #x307A6159) ; "Yaz0"
+  (test-put-be32 dst 4 src-len)
+  (test-put32 dst 8 0)
+  (test-put32 dst 12 0)
+  (let ((sp 0) (dp 16))
+    (do () ((>= sp src-len))
+      (let ((flag-pos dp)
+            (flags 0)
+            (bit 0))
+        (setq dp (+ dp 1))
+        (do () ((or (>= bit 8) (>= sp src-len)))
+          (let ((best-len 0)
+                (best-dist 0))
+            ;; Check overlapping RLE (dist = 1) first for long zero runs (exercises 3-byte extended length)
+            (when (> sp 0)
+              (let ((b (aref src (- sp 1)))
+                    (run 0))
+                (do () ((or (>= (+ sp run) src-len) (>= run 273) (/= (aref src (+ sp run)) b)))
+                  (setq run (+ run 1)))
+                (when (>= run 3)
+                  (setq best-len run best-dist 1))))
+            ;; Also check a 2-byte match at dist = #x100 (for repeated blocks) if RLE didn't beat it
+            (when (and (< best-len 16) (>= sp #x100))
+              (let ((run 0))
+                (do () ((or (>= (+ sp run) src-len) (>= run 17)
+                            (/= (aref src (+ sp run)) (aref src (+ (- sp #x100) run)))))
+                  (setq run (+ run 1)))
+                (when (> run best-len)
+                  (setq best-len run best-dist #x100))))
+            (if (>= best-len 3)
+                (let ((d (- best-dist 1)))
+                  (if (>= best-len #x12)
+                      (progn
+                        (setf (aref dst dp) (logand (ash d -8) #x0F)
+                              (aref dst (+ dp 1)) (logand d #xFF)
+                              (aref dst (+ dp 2)) (- best-len #x12))
+                        (setq dp (+ dp 3)))
+                      (progn
+                        (setf (aref dst dp) (logior (ash (- best-len 2) 4) (logand (ash d -8) #x0F))
+                              (aref dst (+ dp 1)) (logand d #xFF))
+                        (setq dp (+ dp 2))))
+                  (setq sp (+ sp best-len)))
+                (progn
+                  (setq flags (logior flags (ash #x80 (- bit))))
+                  (setf (aref dst dp) (aref src sp))
+                  (setq sp (+ sp 1) dp (+ dp 1)))))
+          (setq bit (+ bit 1)))
+        (setf (aref dst flag-pos) flags)))
+    dp))
+
 (defun test-sph-word (sph-type shader &optional (version 3))
   (logior sph-type (ash version 5) (ash shader 10)))
 
@@ -155,9 +215,33 @@
                   (nx-shipped-wrap-off scan i)
                   (nx-shipped-sph-off scan i)
                   (nx-shipped-code-off scan i)
-                  (nx-shipped-code-bytes scan i))))
+                  (nx-shipped-code-bytes scan i)))
 
-      ;; 6. Malformed SARC: OOB node-data-end > len -> 0 cleanly
+        ;; 6. Yaz0 -> SARC -> NVN pipeline: compress the valid SARC with Yaz0 (exercising
+        ;;    literals, 2-byte back-refs, overlapping RLE, and 3-byte extended length)
+        (let* ((comp (make-array #x600 :element-type '(unsigned-byte 8) :initial-element 0))
+               (scratch (make-array #x400 :element-type '(unsigned-byte 8) :initial-element 0))
+               (comp-len (test-yaz0-encode sarc #x400 comp))
+               (yn (nx-shipped-scan-yaz0 scan comp comp-len scratch #x400)))
+          (format t "yaz0 ~D dedup=~D hash-match=~D ~D~%"
+                  yn
+                  (nx-shipped-dedup-hits scan)
+                  (if (= (nx-shipped-hash scan 0) expect-h0) 1 0)
+                  (if (= (nx-shipped-hash scan 1) expect-h1) 1 0))
+          ;; Malformed Yaz0: truncated stream, oversized uncomp-size, and OOB dist > dp
+          (let ((y-trunc (nx-shipped-yaz0-decompress comp 20 scratch #x400))
+                (y-over (nx-shipped-yaz0-decompress comp comp-len scratch #x100))
+                (bad-dist (make-array 24 :element-type '(unsigned-byte 8) :initial-element 0)))
+            (test-put32 bad-dist 0 #x307A6159)
+            (test-put-be32 bad-dist 4 16)
+            (setf (aref bad-dist 16) 0  ; bit 7 = 0 (back-ref at dp = 0 -> dist >= 1 > dp)
+                  (aref bad-dist 17) #x10
+                  (aref bad-dist 18) #x00)
+            (format t "yaz0-bad ~D ~D ~D~%"
+                    y-trunc y-over
+                    (nx-shipped-yaz0-decompress bad-dist 24 scratch #x400)))))
+
+      ;; 7. Malformed SARC: OOB node-data-end > len -> 0 cleanly
       (test-put32 sarc (+ #x30 12) #x500)
       (let ((bad-node (nx-shipped-scan-container scan sarc #x400)))
         ;; OOB data-off > len -> 0 cleanly
