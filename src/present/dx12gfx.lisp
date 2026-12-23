@@ -419,12 +419,12 @@
              (if (= ,hash-form (present:texcache-hash ,iv))
                  (progn
                    (present:texcache-uploaded ,iv)
-                   (present:texcache-set-check-serial ,iv ,sg)
+                   (present:texcache-note-clean ,iv ,sg)
                    (setq present:*texcache-fresh* 0))
                  (present:texcache-mark-dirty ,iv 0 #xFFFFFFFFFFFFFFFF))
              (progn
                (present:texcache-uploaded ,iv)
-               (present:texcache-set-check-serial ,iv ,sg)
+               (present:texcache-note-clean ,iv ,sg)
                (setq present:*texcache-fresh* 0))))
        (if (= present:*texcache-fresh* 1)
            (progn
@@ -435,7 +435,7 @@
                (if (= ok 0)
                    (values (,on-refuse why) 0)
                    (progn (present:texcache-clear-dirty ,iv)
-                          (present:texcache-set-check-serial ,iv ,sg)
+                          (present:texcache-reset-clean ,iv ,sg)
                           (present:texcache-set-hash ,iv (if (<= ,sz (* 16 1024 1024)) ,hash-form 0))
                           (values (present:texcache-image ,iv) 1)))))
            (values (present:texcache-image ,iv) 0)))))

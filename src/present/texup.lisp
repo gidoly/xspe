@@ -439,7 +439,7 @@
   (host-vkp-image-use image 1)
   (texcache-uploaded slot)
   (texcache-set-hash slot tex-hash)
-  (texcache-set-check-serial slot gen)
+  (texcache-reset-clean slot gen)
   (texcache-clear-dirty slot)
   nil)
 
@@ -576,16 +576,18 @@
             (tex-hash 0))
        (declare (type u32 i) (type u8 has-ds-stencil)
                 (type u64 w64 wb64 pitch64 out-bpp64 host-bpp64 tex-hash))
-       ;; Small textures (<= 4 MiB): revalidate CPU writes via full-content hash once per sync-gen
-       (when (and (= *texcache-fresh* 0) check-hash-p (/= (texcache-check-serial i) ,gen))
+       ;; Small textures (<= 4 MiB): revalidate CPU writes via full-content hash with exponential backoff
+       (when (and (= *texcache-fresh* 0) check-hash-p (/= (texcache-needs-recheck-p i ,gen) 0))
          (setq tex-hash (,hash-fn ,gva (wrap 32 ,total-bytes)))
-         (when (/= (texcache-hash i) tex-hash)
-           (texcache-mark-dirty i 0 #xFFFFFFFFFFFFFFFF)
-           (texcache-invalidate i))
-         (texcache-set-check-serial i ,gen))
+         (if (/= (texcache-hash i) tex-hash)
+             (progn
+               (texcache-mark-dirty i 0 #xFFFFFFFFFFFFFFFF)
+               (texcache-invalidate i)
+               (texcache-reset-clean i ,gen))
+             (texcache-note-clean i ,gen)))
        ;; Large pitch-linear textures (> 4 MiB): revalidate band-by-band so only modified bands upload
        (when (and pitch-banded-p (/= (texcache-image i) 0)
-                  (or (= *texcache-fresh* 1) (/= (texcache-check-serial i) ,gen)))
+                  (or (= *texcache-fresh* 1) (/= (texcache-needs-recheck-p i ,gen) 0)))
          (let* ((image (texcache-image i))
                 (step (logand ,band-plan0 #x7FFFFFFF))
                 (nbands (floor (+ ,rows step -1) step))
@@ -633,7 +635,9 @@
              (texcache-uploaded i)
              (setq *texcache-fresh* 0))
            (texcache-clear-dirty i)
-           (texcache-set-check-serial i ,gen)))
+           (if (= uploaded-any 1)
+               (texcache-reset-clean i ,gen)
+               (texcache-note-clean i ,gen))))
        (when (= *texcache-fresh* 1)
          (let* ((image (texcache-image i))
                 (dlo (texcache-dirty-lo i))
@@ -654,7 +658,7 @@
            (if (= skip-upload-p 1)
                (progn
                  (texcache-uploaded i)
-                 (texcache-set-check-serial i ,gen))
+                 (texcache-note-clean i ,gen))
                (progn
                  (present-end-pass ,p)
                  (when (and check-hash-p (= tex-hash 0))
