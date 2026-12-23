@@ -197,8 +197,8 @@
       (mx-vk-tex-bloom-sync)))
   (present:present-stage-invalidate-range gva bytes)
   (present:present-cbuf-invalidate-range gva bytes)
+  (mx-gpuown-touch-range gva bytes 1)
   (when (/= (mx-rt-bloom-hit-p gva bytes) 0)
-    (mx-gpuown-touch-range gva bytes 1)
     (present:present-invalidate-targets present:*present* gva bytes present:present-tex-views-drop))
   nil)
 

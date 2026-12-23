@@ -1,6 +1,8 @@
-contig #x100010000 scattered #x0 unmapped #x0
-arm-fallback 0 owners=0 owned=0
-own 1 0 land=1 after=0 cool=1 wb=1 #x10000000 #x4000
-unowned-land 0
-release-all owners=0 gva=0
+contig #x100010000 scattered #x0 unmapped #x0 tail-ok #x100010F00 tail-scat #x0
+arm-fallback 0 0 owners=1 keep4=1 owned5=0
+shared-pg trap-mid=1 own-b=1 trap-end=0
+land-reent land=1 wb=2 cool=1 owners=0
+touch-multi owners=0 gva12=0 pa12=0 gva13=0 pa13=0
+release-unmapped owners=0 pa7=0 unowned-land=0
+release-all owners=0 gva=0 pa=0
 [exit 0]

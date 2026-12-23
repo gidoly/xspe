@@ -18,6 +18,7 @@ if(NOT DEFINED XSPE_GRVSPV_PLANS)
 endif()
 set(XSPE_PRESENT_VK
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rtcache.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpuown.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/bufplan.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
     ${PROJECT_SOURCE_DIR}/src/core/fmodelunsafe.lisp
@@ -79,6 +80,7 @@ set(XSPE_PRESENT_PC
 # on Direct3D 12 (XSPE_GPU=dx12): dedicated presenter over dx12/dxil and tools/ctil/resolute/dx12
 set(XSPE_PRESENT_DX12
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/rtcache.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/gpuown.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12pkg.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dx12hosts.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../core/gfx/state.lisp

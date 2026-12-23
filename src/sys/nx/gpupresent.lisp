@@ -97,6 +97,7 @@
 
 (defun present::present-gpu-close (p)
   (declare (type present:present p))
+  (dev.gpu.nvgpu::mx-gpuown-release-all)
   (setq *mx-dx12-last-image* 0 *mx-dx12-root-sig* (present:present-dx12gfx-close-root-sig p)) nil)
 
 (defun mx-dx12-load (x stage a b half)
@@ -273,6 +274,7 @@
                      (if (= depth-p 1) (mxgfx-depth-bpp format) (present:present-dx12gfx-color-bytes format))))
 (defun present::present-target-evicted (p slot address)
   (declare (type present:present p) (type (unsigned-byte 32) slot) (type (unsigned-byte 64) address))
+  (dev.gpu.nvgpu::mx-gpuown-release-slot slot)
   (present:present-dx12gfx-evict-target p slot address mx-dx12-writeback-slot))
 (defun mx-dx12-note-rt-bloom (gfx)
   (declare (type gfx gfx))
@@ -777,8 +779,8 @@
       (mxdx12::mx-dx12-tex-bloom-sync)))
   (present:present-stage-invalidate-range gva bytes)
   (present:present-cbuf-invalidate-range gva bytes)
+  (mx-gpuown-touch-range gva bytes 1)
   (when (/= (mx-rt-bloom-hit-p gva bytes) 0)
-    (mx-gpuown-touch-range gva bytes 1)
     (mxdx12:mx-dx12-wrote gva bytes))
   nil)
 (defun mx-invalidate-shader-cache ()
