@@ -1,0 +1,8 @@
+ios-boot: marker B0070291 rst FFFFFFFF ahb 00000000->FFFFFFFF
+efb-copy: clr FF102030 cleared 1 tex-w0 FFE0FFE0 tex-w8 20402040
+gx-resample: tl FFE02040 tr FF20D050 bl FF1848F0 br FFF0B010 distinct 1
+gx-xfb: tfbl 00100000 dcr 0005 pe-sr 000F->0003 tok 0291 pi 0600 cp 000C xfb 607260D2
+stm-sync: tl FFE02040 br FFF0B010 comb 00109050 ack 5A5A0291 bway-ack 00109050 eq 1
+ipc-summary: rounds 4 open 1 ioctl 2 close 1 last 2 reply 000060C0 fd-open 0 verify 600D0291 armirq 00000000 ppcirq 00000000
+faults: arm-unmap 0 gc-unmap 0 io-unknown 0
+[exit 0]
