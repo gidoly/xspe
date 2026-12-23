@@ -101,7 +101,7 @@
   :track-handle sm53-dxr-htrack
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::f2i-r
-          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::txd isa.nvsass::ast
+          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::txd isa.nvsass::ast
           isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::vmnmx isa.nvsass::tld4
           isa.nvsass::shfl isa.nvsass::fswzadd))
 
@@ -176,6 +176,10 @@
               '((stl :rd 4 :ra 255 :offset 8 :size 4) (exit)) nil)
     (run-sm53 "sm53-dxil-ps-ldl-u16" (gfx-code shade-stage fragment)
               '((ldl :rd 6 :ra 255 :offset 2 :size 2) (exit)) nil)
+    (run-sm53 "sm53-dxil-ps-suld-2d-raw" (gfx-code shade-stage fragment)
+              '((suld :rd 16 :ra 18 :mask 4 :dim 3 :bound 1 :raw 1 :offset 8) (exit)) nil)
+    (run-sm53 "sm53-dxil-ps-suld-2d-fmt" (gfx-code shade-stage fragment)
+              '((suld :rd 16 :ra 18 :mask 15 :dim 3 :bound 1 :raw 0 :offset 8) (exit)) nil)
     (run-sm53 "sm53-dxil-ps-txd-2d" (gfx-code shade-stage fragment)
               '((txd :rd 4 :ra 0 :rb 2 :offset 1 :mask 15 :ttype 1 :array 0) (exit)) nil)
     (setf (aref (sm53dxr-code x) 0) #x5CB0038000071602

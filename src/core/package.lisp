@@ -188,7 +188,7 @@
     #:shade-iface #:make-shade-iface #:shade-iface-reset #:shade-iface-copy #:shade-iface-input #:shade-iface-output
     #:shade-slots #:shade-samplers #:+shade-sample-project+ #:+shade-sample-shadow+ #:+shade-sample-array+ #:+shade-sample-texels+
     #:shade #:make-shade #:shade-reset #:shade-sample #:shade-tex-sample #:shade-tex-fetch #:shade-tex-gather
-    #:shade-tex-query #:shade-tex-grad #:shade-tex-lod #:shade-derivative #:shade-temps #:shade-consts
+    #:shade-tex-query #:shade-tex-grad #:shade-tex-lod #:shade-surf-load #:shade-derivative #:shade-temps #:shade-consts
     #:*shade-lane* #:*shade-warp-lanes* #:*shade-warp-vals* #:shade-quad-swap #:shade-quad-bcast
     #:shade-stack #:shade-pack-unorm8 #:shade-pack-snorm8 #:shade-pack-unorm16 #:shade-pack-half
     #:shade-unpack-unorm8 #:shade-unpack-snorm8 #:shade-unpack-unorm16 #:shade-unpack-half

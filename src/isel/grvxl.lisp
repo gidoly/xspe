@@ -113,22 +113,15 @@
                 (dotimes (dim 4)
                   (dolist (flags '(0 4))
                     (dotimes (k 4)
-                      (push (list :op (list :tex :grad dim 0 flags k) :rkind :u32 :lanes 1
-                                  :params '(h x y z dx0 dx1 dx2 dy0 dy1 dy2)
-                                  :okinds '(:handle :f32 :f32 :f32 :f32 :f32 :f32 :f32 :f32 :f32)
-                                  :body `(shade-tex-grad ,k h ,dim ,flags x y z dx0 dx1 dx2 dy0 dy1 dy2))
-                            extra)
-                      (push (list :op (list :tex :lod dim 0 flags k) :rkind :u32 :lanes 1
-                                  :params '(h x y z) :okinds '(:handle :f32 :f32 :f32)
-                                  :body `(shade-tex-lod ,k h ,dim ,flags x y z))
-                            extra))))
+                      (push (list :op (list :tex :grad dim 0 flags k) :rkind :u32 :lanes 1 :params '(h x y z dx0 dx1 dx2 dy0 dy1 dy2) :okinds '(:handle :f32 :f32 :f32 :f32 :f32 :f32 :f32 :f32 :f32) :body `(shade-tex-grad ,k h ,dim ,flags x y z dx0 dx1 dx2 dy0 dy1 dy2)) extra)
+                      (push (list :op (list :tex :lod dim 0 flags k) :rkind :u32 :lanes 1 :params '(h x y z) :okinds '(:handle :f32 :f32 :f32) :body `(shade-tex-lod ,k h ,dim ,flags x y z)) extra))))
                 (dolist (dim '(0 1 2))
                   (dolist (flags '(8 12))
                     (dotimes (k 4)
-                      (push (list :op (list :tex :fetch dim 0 flags k) :rkind :u32 :lanes 1
-                                  :params '(h x y z lod) :okinds '(:handle :u32 :u32 :u32 :u32)
-                                  :body `(shade-tex-fetch ,k h ,dim ,flags x y z lod))
-                            extra))))
+                      (push (list :op (list :tex :fetch dim 0 flags k) :rkind :u32 :lanes 1 :params '(h x y z lod) :okinds '(:handle :u32 :u32 :u32 :u32) :body `(shade-tex-fetch ,k h ,dim ,flags x y z lod)) extra))))
+                (dolist (raw '(0 1))
+                  (dotimes (k 4)
+                    (push (list :op (list :surf :load 3 raw k) :rkind :u32 :lanes 1 :params '(h x y z) :okinds '(:handle :u32 :u32 :u32) :body `(shade-surf-load ,k h 3 ,raw x y z)) extra)))
                 (append (gpu-tex-tiles) (nreverse extra))))))
 
   (defun grv-gpu-f64-tiles (fenv)
@@ -685,6 +678,8 @@
                    (let ((k (position (second op) *gpuxl-arrays* :key #'car)))
                      (unless k (error "define-grv-translator ~S: undeclared array ~S" name (second op)))
                      `(,(s "ARRAY-AT") x ,k a)))
+                  ((and (consp op) (eq (car op) :surf))
+                   `(,(s "SURF-LOAD") x ,(fifth op) a b c))
                   ((and (consp op) (eq (car op) :tex))
                    (destructuring-bind (what dim mode flags comp) (cdr op)
                      (let ((wcode (ecase what (:sample 0) (:fetch 1) (:gather 2) (:query 3) (:grad 4) (:lod 5)))
@@ -1377,6 +1372,14 @@
                        (setf (,(s "TEX-USED") x) (logior (,(s "TEX-USED") x) (ash 1 slot))))
                      1)
 
+                   (defun ,(s "SURF-LOAD") (x comp u a b)
+                     (declare (type ,(s "XL") x) (type u32 comp u a b))
+                     (when (= (,(s "DRY") x) 1) (return-from ,(s "SURF-LOAD") (if (and (> u 0) (<= u 16)) 1 (,(s "FAIL") x ,+gpuxl-why-texture+))))
+                     (when (or (= u 0) (> u 16)) (return-from ,(s "SURF-LOAD") (,(s "FAIL") x ,+gpuxl-why-texture+)))
+                     (let ((slot (- u 1))) (declare (type u32 slot))
+                       (grv-stage 0 (,(s "MEM") x)) (grv-stage 1 (- a 1)) (grv-stage 2 (- b 1))
+                       (+ 1 (grv-out (grv-make-n (grv-kind "image-load4") +grv-tuple+ slot 3) comp +grv-u32+))))
+
                    (defun ,(s "TEX") (x what dim mode flags comp u a b c d e a6 a7 a8 a9)
                      "Emit or reuse component COMP of core:grv sample node WHAT on 1-based unit U -> encoded ref."
                      (declare (type ,(s "XL") x) (type u32 what dim mode flags comp u a b c d e a6 a7 a8 a9))
@@ -1402,15 +1405,9 @@
                                             (logbitp slot (,(s "CORNER-SLOTS") x)))
                                    (setq ca (grvxl-corner-coord slot 0 a)
                                          cb (grvxl-corner-coord slot 1 b)))))
-                           (grv-stage 0 ca)
-                           (when (> na 1) (grv-stage 1 cb))
-                           (when (> na 2) (grv-stage 2 c))
-                           (when (> na 3) (grv-stage 3 d))
-                           (when (> na 4) (grv-stage 4 e))
-                           (when (> na 5) (grv-stage 5 a6))
-                           (when (> na 6) (grv-stage 6 a7))
-                           (when (> na 7) (grv-stage 7 a8))
-                           (when (> na 8) (grv-stage 8 a9))
+                           (grv-stage 0 ca) (when (> na 1) (grv-stage 1 cb)) (when (> na 2) (grv-stage 2 c))
+                           (when (> na 3) (grv-stage 3 d)) (when (> na 4) (grv-stage 4 e)) (when (> na 5) (grv-stage 5 a6))
+                           (when (> na 6) (grv-stage 6 a7)) (when (> na 7) (grv-stage 7 a8)) (when (> na 8) (grv-stage 8 a9))
                            (setf (aref key 0) what (aref key 1) dim (aref key 2) mode (aref key 3) flags
                                  (aref key 4) u (aref key 5) a (aref key 6) b (aref key 7) c (aref key 8) d
                                  (aref key 9) e (aref key 10) a6 (aref key 11) a7 (aref key 12) a8 (aref key 13) a9

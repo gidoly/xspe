@@ -49,7 +49,7 @@
   (declare (type (unsigned-byte 8) dim k) (type (unsigned-byte 32) handle x y z))
   (logand (+ (* (logand handle 3) 16) (* (+ dim (logand x 3) (logand y 3) (logand z 3)) 4) k) 63))
 
-(defun sm53-surf-load (k handle dim raw x y z)
+(defun core::shade-surf-load (k handle dim raw x y z)
   (declare (type (unsigned-byte 8) k dim raw) (type (unsigned-byte 32) handle x y z) (ignore raw))
   (aref *test-surf* (surf-slot handle dim x y z k)))
 

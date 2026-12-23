@@ -171,7 +171,7 @@
     (ftz neg-b signed) (ftz abs-b signed) (ftz abs-b neg-b signed)
     (abs-b src-signed) (neg-b src-signed) (abs-b neg-b src-signed) (w signed)
     (hi a-signed b-signed) (imm-sign b50)
-    (b28 b29 f34w13) (b28 b29 f34w13 f30w2)))
+    (b28 b29 f34w13) (b28 b29 f34w13 f30w2) (dim bound raw)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *sm53-xl-names*
@@ -197,5 +197,5 @@
       hset2-r hset2-c hset2-i hsetp2-r hsetp2-c hsetp2-i
       vadd vmnmx vabsdiff vmad vset vsetp vshl vshr
       ldc ldg stg ldl stl al2p ald ast ipa isberd
-      texs tlds tld4s tex tld tld4 txq txd tmml tex-b tld-b tld4-b txq-b txd-b tmml-b)
+      texs tlds tld4s tex tld tld4 txq txd tmml tex-b tld-b tld4-b txq-b txd-b tmml-b suld)
     "Host-neutral SM53 instruction list lowered by runtime shader translators (shared by SPIR-V and DXIL)."))

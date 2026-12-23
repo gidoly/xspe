@@ -598,7 +598,12 @@
 ;;; are pure: the same arguments give the same bits, so a translator takes
 ;;; the four components of one sample from one host sample. Here each is 0;
 ;;; a harness with textures defines them again.
-(declaim (notinline shade-tex-sample shade-tex-fetch shade-tex-gather shade-tex-query shade-tex-grad shade-tex-lod))
+(declaim (notinline shade-tex-sample shade-tex-fetch shade-tex-gather shade-tex-query shade-tex-grad shade-tex-lod shade-surf-load))
+
+(defun shade-surf-load (k handle dim raw x y z)
+  "component K of surface HANDLE at integer X Y Z (DIM: 1 buffer, 3 2d, 4 2d-array, 5 3d; RAW 1 for unformatted) -> its bits. Here 0"
+  (declare (type u8 k dim raw) (type u32 handle x y z) (ignorable k handle dim raw x y z))
+  0)
 
 (defun shade-tex-sample (k handle dim lod-kind flags x y z ref lod)
   "component K of texture HANDLE sampled at X Y Z (REF, LOD: above) -> its bits. Here 0"
