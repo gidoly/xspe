@@ -126,6 +126,8 @@
 (defgrv-kind "param" () :u32 :uniform :always :fold nil :hoist t 0)          ; word IMM of the dispatch's parameters
 (defgrv-kind "group-id" () :u32 :uniform :always :fold nil :hoist t 0)       ; component IMM of the work group's id
 (defgrv-kind "local-id" () :u32 :uniform :never :fold nil :hoist t 0)        ; component IMM of the invocation's id in it
+(defgrv-kind "lane-id" () :u32 :uniform :never :fold nil :hoist t 0)         ; subgroup lane index (0..31)
+(defgrv-kind "shfl" (val src) :u32 :uniform :never :fold nil 0)              ; subgroup shuffle: val from lane (src & 31)
 (defgrv-kind "add" (a b) :u32 (wrap 32 (+ a b)))
 (defgrv-kind "sub" (a b) :u32 (wrap 32 (- a b)))
 (defgrv-kind "mul" (a b) :u32 (wrap 32 (* a b)))
@@ -1564,15 +1566,17 @@
   (grv-out (grv-barrier 1) 0 +grv-state+))
 
 (defun grvxl-compute-id (kind comp)
-  "Emit compute thread/group ID node for SHADE-SLOT KIND (local-id or group-id) and component COMP (0..3)."
+  "Emit compute thread/group/lane ID node for SHADE-SLOT KIND (local-id, group-id, or lane-id) and component COMP."
   (declare (type u32 kind comp))
-  (if (= kind (gfx-code shade-slot group-id))
-      (if (< comp 3) (grv "group-id" :imm comp) (grv "const" :imm 0))
-      (if (< comp 3)
-          (grv "local-id" :imm comp)
-          (grv "or" (grv "or" (grv "and" (grv "local-id" :imm 0) (grv "const" :imm #xFFFF))
-                              (grv "shl" (grv "and" (grv "local-id" :imm 1) (grv "const" :imm #x3FF)) (grv "const" :imm 16)))
-               (grv "shl" (grv "and" (grv "local-id" :imm 2) (grv "const" :imm #x3F)) (grv "const" :imm 26))))))
+  (cond ((= kind (gfx-code shade-slot lane-id)) (grv "lane-id"))
+        ((= kind (gfx-code shade-slot group-id))
+         (if (< comp 3) (grv "group-id" :imm comp) (grv "const" :imm 0)))
+        (t
+         (if (< comp 3)
+             (grv "local-id" :imm comp)
+             (grv "or" (grv "or" (grv "and" (grv "local-id" :imm 0) (grv "const" :imm #xFFFF))
+                                 (grv "shl" (grv "and" (grv "local-id" :imm 1) (grv "const" :imm #x3FF)) (grv "const" :imm 16)))
+                  (grv "shl" (grv "and" (grv "local-id" :imm 2) (grv "const" :imm #x3F)) (grv "const" :imm 26)))))))
 
 (defun grvxl-window-store64 (mem guard lo hi off val)
   "Emit pure-32-bit core:grv store of VAL to 64-bit byte address (LO + (HI<<32) + sext32(OFF)) & ~3

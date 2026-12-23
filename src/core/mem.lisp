@@ -243,7 +243,7 @@
   (defun mem-order-key (order env)
     "ORDER (:be, :le, :big, :little, or a form that expands to one in ENV) as :be or :le"
     (let ((o (if (keywordp order) order (static-value order env))))
-      (ecase o ((:be :big) :be) ((:le :little :word :barrier) :le))))
+      (ecase o ((:be :big) :be) ((:le :little :word :barrier :lane) :le))))
 
   (defun mem-swap-p (n order env)
     (and (> n 8) (not (eq (mem-order-key order env) *mem-layout*))))
@@ -313,10 +313,15 @@
 ;; (smem-read slot bits n ea [order]) / (smem-write slot bits n ea value [order] [hook]):
 ;; an n-bit access of a per-state byte-array secondary space (SLOT cpu) of
 ;; size 2^BITS (e.g. the SPU's 256 KiB local store), wrapping modulo 2^BITS
-(defmacro smem-read (slot bits n ea &optional (order :le) &environment env)
+(defmacro smem-read (slot bits n ea &optional (order :le) mask &environment env)
   (when (eq order :word)
     (return-from smem-read
       `(aref ,slot (mod (ash (wrap 32 ,ea) -2) (length ,slot)))))
+  (when (eq order :lane)
+    (let ((v (gensym "EA")) (l (gensym "L")))
+      (return-from smem-read
+        `(let* ((,v ,ea) (,l (ldb (byte 5 32) ,v)))
+           (if (= (bit-at ,mask ,l) 1) (aref ,slot ,l) (ldb (byte 32 0) ,v))))))
   (let ((mask (1- (ash 1 bits)))
         (k (floor n 8))
         (be (eq (mem-order-key order env) :be))

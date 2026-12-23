@@ -53,7 +53,9 @@
   (dotimes (i 128) (setf (aref out-word i) 0 (aref out-reg i) 0))
   (shade-iface-input iface 0 (gfx-code shade-slot local-id) 0 0)
   (shade-iface-input iface 1 (gfx-code shade-slot group-id) 0 0)
-  (setf (aref in-map #x21) 1 (aref in-map #x22) 2 (aref in-map #x23) 3 (aref in-map #x20) 4
+  (shade-iface-input iface 2 (gfx-code shade-slot lane-id) 0 0)
+  (setf (aref in-map #x00) 9
+        (aref in-map #x21) 1 (aref in-map #x22) 2 (aref in-map #x23) 3 (aref in-map #x20) 4
         (aref in-map #x25) 5 (aref in-map #x26) 6 (aref in-map #x27) 7)
   1)
 
@@ -155,23 +157,33 @@
 
 (defvar *mx-comp-saved-cb-addr* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
 (defvar *mx-comp-saved-cb-size* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(declaim (type (unsigned-byte 32) *mx-comp-saved-bindless*))
+(defparameter *mx-comp-saved-bindless* 0)
 
-(defun mx-comp-install-cbufs ()
-  "Temporarily install *MX-LAUNCH-CB-* into *MX-GFX* group 0 (slots 0..7) for compute texture handle resolution."
+(defun mx-comp-install-cbufs (ch)
+  "Temporarily install *MX-LAUNCH-CB-* into *MX-GFX* group 0 (slots 0..7) and compute TIC/TSC/bindless state."
+  (declare (type (unsigned-byte 32) ch))
   (let ((gfx *mx-gfx*))
     (dotimes (b 8)
       (setf (aref *mx-comp-saved-cb-addr* b) (gfx-ref gfx constant-buffer b address)
             (aref *mx-comp-saved-cb-size* b) (gfx-ref gfx constant-buffer b size)
             (gfx-ref gfx constant-buffer b address) (if (logbitp b *mx-launch-cb-on*) (aref *mx-launch-cb-addr* b) 0)
-            (gfx-ref gfx constant-buffer b size) (if (logbitp b *mx-launch-cb-on*) (aref *mx-launch-cb-size* b) 0))))
+            (gfx-ref gfx constant-buffer b size) (if (logbitp b *mx-launch-cb-on*) (aref *mx-launch-cb-size* b) 0)))
+    (setq *mx-comp-saved-bindless* (reg-3d ch set-bindless-texture)
+          *mx-comp-pool-active* 1)
+    (when (/= *mx-launch-tex-pool* 0)
+      (setf (reg-3d ch set-bindless-texture) (reg-comp ch set-bindless-texture))))
   nil)
 
-(defun mx-comp-restore-cbufs ()
-  "Restore *MX-GFX* group 0 (slots 0..7) constant buffers after compute texture handle resolution."
+(defun mx-comp-restore-cbufs (ch)
+  "Restore *MX-GFX* group 0 (slots 0..7) constant buffers and 3D TIC/TSC/bindless state."
+  (declare (type (unsigned-byte 32) ch))
   (let ((gfx *mx-gfx*))
     (dotimes (b 8)
       (setf (gfx-ref gfx constant-buffer b address) (aref *mx-comp-saved-cb-addr* b)
-            (gfx-ref gfx constant-buffer b size) (aref *mx-comp-saved-cb-size* b))))
+            (gfx-ref gfx constant-buffer b size) (aref *mx-comp-saved-cb-size* b)))
+    (setf (reg-3d ch set-bindless-texture) *mx-comp-saved-bindless*
+          *mx-comp-pool-active* 0))
   nil)
 
 (defconstant +mx-comp-max-insns+ 8192)

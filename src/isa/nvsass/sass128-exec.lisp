@@ -26,6 +26,8 @@
          (done-slot (%sass128-sym isa-sym "-DONE"))
          (killed-slot (%sass128-sym isa-sym "-KILLED"))
          (exc-slot (%sass128-sym isa-sym "-EXC"))
+         (lane-slot (%sass128-sym isa-sym "-LANE"))
+         (sv-slot (%sass128-sym isa-sym "-SV"))
          (w-lanes (%sass128-sym isa-sym "-WARP-LANES"))
          (w-mask (%sass128-sym isa-sym "-WARP-MASK"))
          (w-pc (%sass128-sym isa-sym "-WARP-PC"))
@@ -73,7 +75,8 @@
        (defun ,lane-step-fn (cpu insn pc)
          (declare (type ,isa-sym cpu) (type (unsigned-byte 128) insn) (type (unsigned-byte 64) pc))
          (with-isa (,isa-sym)
-           (setf (,pc-slot cpu) pc (,exc-slot cpu) 0)
+           (setf (,pc-slot cpu) pc (,exc-slot cpu) 0
+                 (aref (,sv-slot cpu) 0) (,lane-slot cpu))
            (step-begin)
            (when (= (,guard-mac insn) 1)
              (,exec-fn cpu insn))

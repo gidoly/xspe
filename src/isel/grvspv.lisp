@@ -345,7 +345,7 @@
                *gs-glsl* *gs-t-void* *gs-t-fn* *gs-t-u32* *gs-t-i32* *gs-t-u64* *gs-t-bool* *gs-t-f32* *gs-t-f64* *gs-t-v2f32*
                *gs-t-v3f32* *gs-t-v4f32* *gs-t-v2u32* *gs-t-v3u32* *gs-t-v4u32* *gs-t-v4i32* *gs-t-pair* *gs-p-sb-u32* *gs-p-uni-u32*
                *gs-p-uni-v4f32* *gs-p-uni-f32* *gs-p-in-v3u32* *gs-p-in-v4f32* *gs-p-in-v2f32* *gs-p-in-bool*
-               *gs-p-in-u32* *gs-p-out-v4f32* *gs-p-out-f32* *gs-p-img-u32* *gs-params* *gs-wgid* *gs-lid* *gs-gid* *gs-harness-sb* *gs-p-harness-u32*
+               *gs-p-in-u32* *gs-p-out-v4f32* *gs-p-out-f32* *gs-p-img-u32* *gs-params* *gs-wgid* *gs-lid* *gs-gid* *gs-sg-lid* *gs-cap-shfl* *gs-harness-sb* *gs-p-harness-u32*
                *gs-clip-var* *gs-stage* *gs-use-iface* *gs-harness* *gs-nan-preserve* *gs-denorm-preserve* *gs-denorm*
                *gs-spvxl* *gs-fma* *gs-cap-fma* *gs-relaxed* *gs-reconverge* *gs-sb-clamp* *gs-cbank-set* *gs-cbank-range*
                *gs-allow-fpow* *gs-depth-out* *gs-clip-cap* *gs-demote* *gs-cap-1d* *gs-cap-cube-arr*
@@ -380,7 +380,7 @@
   *gs-t-v2f32* *gs-t-v3f32* *gs-t-v4f32* *gs-t-v2u32* *gs-t-v3u32* *gs-t-v4u32* *gs-t-v4i32* *gs-t-pair*
   *gs-p-sb-u32* *gs-p-uni-u32* *gs-p-uni-v4f32* *gs-p-uni-f32*
   *gs-p-in-v3u32* *gs-p-in-v4f32* *gs-p-in-v2f32* *gs-p-in-bool* *gs-p-in-u32* *gs-p-out-v4f32* *gs-p-out-f32* *gs-p-img-u32*
-  *gs-params* *gs-wgid* *gs-lid* *gs-gid* *gs-harness-sb* *gs-p-harness-u32* *gs-clip-var* *gs-use-iface* *gs-harness* *gs-allow-fpow*
+  *gs-params* *gs-wgid* *gs-lid* *gs-gid* *gs-sg-lid* *gs-cap-shfl* *gs-harness-sb* *gs-p-harness-u32* *gs-clip-var* *gs-use-iface* *gs-harness* *gs-allow-fpow*
   *gs-denorm* *gs-spvxl* *gs-fma* *gs-cap-fma* *gs-relaxed* *gs-reconverge* *gs-sb-clamp* *gs-cbank-range*
   *gs-depth-out* *gs-clip-cap* *gs-demote* *gs-cap-1d* *gs-cap-cube-arr* *gs-cap-query* *gs-cap-ext-img* *gs-last-deriv*
   *gs-sb-readonly* *gs-sb-flat* *gs-const-pool-words* *gs-priv-words* *gs-pool-var* *gs-priv-var* *gs-p-priv-u32*
@@ -1537,6 +1537,14 @@
           ((= k (grv-kind "param")) (setf (aref *gs-id* x) (gs-param (grv-imm-of x))))
           ((= k (grv-kind "group-id")) (setf (aref *gs-id* x) (gs-builtin 0 (grv-imm-of x))))
           ((= k (grv-kind "local-id")) (setf (aref *gs-id* x) (gs-builtin 1 (grv-imm-of x))))
+          ((= k (grv-kind "lane-id"))
+           (setq *gs-cap-shfl* 1)
+           (when (= *gs-sg-lid* 0)
+             (when (= *gs-p-in-u32* 0) (setq *gs-p-in-u32* (isa.spirv:spv-op m isa.spirv::OpTypePointer :new 'isa.spirv::Input *gs-t-u32*)))
+             (setq *gs-sg-lid* (isa.spirv:spv-op-in m :types isa.spirv::OpVariable *gs-p-in-u32* :new 'isa.spirv::Input))
+             (isa.spirv:spv-op m isa.spirv::OpDecorate *gs-sg-lid* 'isa.spirv::BuiltIn 'isa.spirv::SubgroupLocalInvocationId))
+           (setf (aref *gs-id* x) (isa.spirv:spv-op m isa.spirv::OpLoad *gs-t-u32* :new *gs-sg-lid*)))
+          ((= k (grv-kind "shfl")) (setq *gs-cap-shfl* 1) (setf (aref *gs-id* x) (isa.spirv:spv-op m isa.spirv::OpGroupNonUniformShuffle *gs-t-u32* :new (gs-u32 3) (gs-val (grv-arg-of x 0)) (gs-val (grv-arg-of x 1)))))
           ((= k (grv-kind "load"))
            (let ((b (grv-imm-of x)) (a (gs-val (grv-arg-of x 1))))
              (declare (type u32 b a))
@@ -1730,7 +1738,7 @@
           *gs-t-i32* 0 *gs-t-v2f32* 0 *gs-t-v3f32* 0 *gs-t-v4f32* 0 *gs-t-v2u32* 0 *gs-t-v3u32* 0 *gs-t-v4u32* 0 *gs-t-v4i32* 0
           *gs-t-pair* 0 *gs-t-u64* 0 *gs-t-f64* 0 *gs-p-sb-u32* 0 *gs-p-uni-u32* 0 *gs-p-uni-v4f32* 0 *gs-p-uni-f32* 0
           *gs-p-in-v3u32* 0 *gs-p-in-v4f32* 0 *gs-p-in-v2f32* 0 *gs-p-in-bool* 0 *gs-p-in-u32* 0
-          *gs-p-out-v4f32* 0 *gs-p-out-f32* 0 *gs-p-img-u32* 0 *gs-params* 0 *gs-wgid* 0 *gs-lid* 0 *gs-gid* 0 *gs-harness-sb* 0 *gs-p-harness-u32* 0 *gs-clip-var* 0
+          *gs-p-out-v4f32* 0 *gs-p-out-f32* 0 *gs-p-img-u32* 0 *gs-params* 0 *gs-wgid* 0 *gs-lid* 0 *gs-gid* 0 *gs-sg-lid* 0 *gs-cap-shfl* 0 *gs-harness-sb* 0 *gs-p-harness-u32* 0 *gs-clip-var* 0
           *gs-depth-out* 0 *gs-clip-cap* 0 *gs-demote* 0 *gs-cap-1d* 0 *gs-cap-cube-arr* 0 *gs-cap-query* 0 *gs-cap-ext-img* 0
           *gs-cap-fma* 0 *gs-last-deriv* 0 *gs-color-in-var* 0 *gs-color-in-img* 0 *gs-lds-var* 0 *gs-p-wg-u32* 0
           *gs-pool-var* 0 *gs-priv-var* 0 *gs-p-priv-u32* 0 *gs-rmem-img* 0 *gs-rmem-var* 0 *gs-rout-img* 0 *gs-rout-var* 0)
@@ -1822,6 +1830,7 @@
       (unless (= *gs-wgid* 0) (isa.spirv::spv-put m :entry *gs-wgid*))
       (unless (= *gs-lid* 0) (isa.spirv::spv-put m :entry *gs-lid*))
       (unless (= *gs-gid* 0) (isa.spirv::spv-put m :entry *gs-gid*))
+      (unless (= *gs-sg-lid* 0) (isa.spirv::spv-put m :entry *gs-sg-lid*))
       (dotimes (i 32)
         (let ((v (aref *gs-in-var* i)))
           (declare (type u32 v))
@@ -1860,15 +1869,10 @@
       (cap *gs-cap-ext-img* isa.spirv::StorageImageExtendedFormats) (cap *gs-clip-cap* isa.spirv::ClipDistance)
       (cap *gs-cap-1d* isa.spirv::Sampled1D) (cap *gs-cap-cube-arr* isa.spirv::SampledCubeArray)
       (cap *gs-cap-query* isa.spirv::ImageQuery))
-    (when (= *gs-demote* 1)
-      (isa.spirv:spv-op m isa.spirv::OpCapability 'isa.spirv::DemoteToHelperInvocation)
-      (isa.spirv:spv-op m isa.spirv::OpExtension "SPV_EXT_demote_to_helper_invocation"))
-    (when (= *gs-cap-fma* 1)
-      (isa.spirv:spv-op m isa.spirv::OpCapability 'isa.spirv::FMAKHR)
-      (isa.spirv:spv-op m isa.spirv::OpExtension "SPV_KHR_fma"))
-    (when (= *gs-reconverge* 1)
-      (isa.spirv:spv-op m isa.spirv::OpExtension "SPV_KHR_maximal_reconvergence")
-      (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::MaximallyReconvergesKHR))
+    (when (= *gs-cap-shfl* 1) (isa.spirv:spv-op m isa.spirv::OpCapability 'isa.spirv::GroupNonUniform) (isa.spirv:spv-op m isa.spirv::OpCapability 'isa.spirv::GroupNonUniformShuffle))
+    (when (= *gs-demote* 1) (isa.spirv:spv-op m isa.spirv::OpCapability 'isa.spirv::DemoteToHelperInvocation) (isa.spirv:spv-op m isa.spirv::OpExtension "SPV_EXT_demote_to_helper_invocation"))
+    (when (= *gs-cap-fma* 1) (isa.spirv:spv-op m isa.spirv::OpCapability 'isa.spirv::FMAKHR) (isa.spirv:spv-op m isa.spirv::OpExtension "SPV_KHR_fma"))
+    (when (= *gs-reconverge* 1) (isa.spirv:spv-op m isa.spirv::OpExtension "SPV_KHR_maximal_reconvergence") (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::MaximallyReconvergesKHR))
     (if (= *gs-spvxl* 1)
         (when (and (= *gs-float* 1) (or (= *gs-nan-preserve* 1) (/= *gs-denorm* 0)))
           (when (= *gs-nan-preserve* 1)
@@ -1889,7 +1893,7 @@
           (isa.spirv:spv-op m isa.spirv::OpExtension "SPV_KHR_float_controls")
           (when (= *gs-denorm-preserve* 1) (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::DenormPreserve 32))
           (when (= *gs-nan-preserve* 1) (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::SignedZeroInfNanPreserve 32))))
-    (isa.spirv:spv-finish m *gs-words* (if (= *gs-spvxl* 1) #x00010000 #x00010300))))
+    (isa.spirv:spv-finish m *gs-words* (if (and (= *gs-spvxl* 1) (= *gs-cap-shfl* 0)) #x00010000 #x00010300))))
 
 (defun grvspv-compile-stage-raw (stage spec-wg spec-wg-id spec-wg-default)
   "lower the active grv graph for STAGE (shade-stage code) -> words in *GS-WORDS*, or 0 (*GRVSPV-WHY*)"
