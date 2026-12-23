@@ -90,7 +90,9 @@ and 3-byte extended-length matches (>= 18 bytes) to exercise every decoder path.
   (test-put32 buf (+ off 8) rsv)
   (test-put32 buf (+ off 12) 0)
   (when (/= code-tag 0)
-    (test-put32 buf (+ off +nx-shipped-wrap-bytes+) code-tag)))
+    ;; Place sentinel padding in +0x30..+0xFF to prove compute code starts at +0x100
+    (test-put32 buf (+ off #x30) #xDEADBEEF)
+    (test-put32 buf (+ off +nx-shipped-compute-wrap-bytes+) code-tag)))
 
 (defun test-direct-gfx-hash (buf sph-off code-off code-bytes)
   (let ((acc +gfx-fnv-offset+)
@@ -131,17 +133,17 @@ and 3-byte extended-length matches (>= 18 bytes) to exercise every decoder path.
     (test-put-gfx buf #x400 (test-sph-word 2 1))
     ;; Malformed: SPH version 2 (not Maxwell version 3) -> rejected
     (test-put-gfx buf #x500 (test-sph-word 1 1 2))
-    ;; Valid sized CS at 0x600 (no SPH, code 0x630, declared 0x090)
-    (test-put-cs buf #x600 #x090 0 #xBB01)
-    ;; False-positive CS magic at 0x700 with non-zero reserved word -> rejected
-    (test-put-cs buf #x700 #x040 #x11223344)
-    ;; False-positive CS magic at 0x740 with unaligned declared size (5) -> rejected
-    (test-put-cs buf #x740 5)
-    ;; False-positive CS magic at 0x780 with declared size past buffer end -> rejected
-    (test-put-cs buf #x780 #x2000)
-    ;; Valid unaligned-to-16 FS at 0x808 (SPH 0x838, code 0x888, span 0x078 -> next at 0x900)
+    ;; Valid sized CS at 0x600 (no SPH, code 0x700, declared 0x080)
+    (test-put-cs buf #x600 #x080 0 #xBB01)
+    ;; False-positive CS magic at 0x780 with non-zero reserved word -> rejected
+    (test-put-cs buf #x780 #x040 #x11223344)
+    ;; False-positive CS magic at 0x7A0 with unaligned declared size (5) -> rejected
+    (test-put-cs buf #x7A0 5)
+    ;; False-positive CS magic at 0x7C0 with declared size past buffer end -> rejected
+    (test-put-cs buf #x7C0 #x2000)
+    ;; Valid unaligned-to-16 (8-byte aligned) FS at 0x808 (SPH 0x838, code 0x888, span 0x078 -> next at 0x900)
     (test-put-gfx buf #x808 (test-sph-word 2 5) #xAA05)
-    ;; Valid unsized CS at 0x900 (no SPH, code 0x930, span 0x6D0 -> end of 0x1000)
+    ;; Valid unsized CS at 0x900 (no SPH, code 0xA00, span 0x600 -> end of 0x1000)
     (test-put-cs buf #x900 0 0 #xBB02)
     (let ((n (nx-shipped-scan-buffer scan buf #x1000)))
       (format t "container ~D dedup=~D~%" n (nx-shipped-dedup-hits scan))
@@ -247,6 +249,24 @@ and 3-byte extended-length matches (>= 18 bytes) to exercise every decoder path.
         ;; OOB data-off > len -> 0 cleanly
         (test-put32 sarc #x0C #x900)
         (let ((bad-data (nx-shipped-scan-container scan sarc #x400)))
-          (format t "sarc-bad ~D ~D~%" bad-node bad-data))))))
+          (format t "sarc-bad ~D ~D~%" bad-node bad-data))))
+
+    ;; 8. Misaligned graphics wrapper (at = 4 -> code-off = 0x84, mod 8 = 4) -> rejected
+    (let ((mis (make-array #x200 :element-type '(unsigned-byte 8) :initial-element 0)))
+      (test-put-gfx mis 4 (test-sph-word 1 1) #x1234)
+      (format t "misaligned ~D~%" (nx-shipped-scan-buffer scan mis #x200)))
+
+    ;; 9. False compute wrapper with large declared size does NOT skip a real shader behind it
+    (let ((shadow (make-array #x400 :element-type '(unsigned-byte 8) :initial-element 0)))
+      (test-put-cs shadow #x000 #x200 0 #xCC01)
+      (test-put-gfx shadow #x180 (test-sph-word 1 1) #xCC02)
+      (let ((n (nx-shipped-scan-buffer scan shadow #x400)))
+        (format t "cs-no-skip ~D ovf=~D" n (nx-shipped-overflow-p scan))
+        (dotimes (i n)
+          (format t " [~D:#x~X:#x~X]"
+                  (nx-shipped-stage scan i)
+                  (nx-shipped-code-off scan i)
+                  (nx-shipped-code-bytes scan i)))
+        (format t "~%")))))
 
 (test-shipped-shaders)

@@ -13,7 +13,8 @@
 
 (export '(+nx-shipped-skip+ +nx-shipped-scan+ +nx-shipped-yaz0+ +nx-shipped-zstd+
           +nx-shipped-nvn-wrap+ +nx-shipped-nvn-compute-wrap+ +nx-shipped-nvn-file+
-          +nx-shipped-wrap-bytes+ +nx-shipped-sph-bytes+ +nx-shipped-nvn-file-sph+
+          +nx-shipped-wrap-bytes+ +nx-shipped-compute-wrap-bytes+
+          +nx-shipped-sph-bytes+ +nx-shipped-nvn-file-sph+
           +nx-shipped-no-sph+
           +nx-shipped-stage-none+ +nx-shipped-stage-vs+ +nx-shipped-stage-tcs+
           +nx-shipped-stage-tes+ +nx-shipped-stage-gs+ +nx-shipped-stage-fs+
@@ -27,8 +28,8 @@
           nx-shipped-yaz0-decompress nx-shipped-scan-yaz0
           nx-shipped-count nx-shipped-stage nx-shipped-wrap-off
           nx-shipped-sph-off nx-shipped-code-off nx-shipped-code-bytes
-          nx-shipped-hash nx-shipped-dedup-hits
-          nx-ss-hash nx-ss-dedup-hits))
+          nx-shipped-hash nx-shipped-dedup-hits nx-shipped-overflow-p
+          nx-ss-hash nx-ss-dedup-hits nx-ss-overflow))
 
 ;; Container classification results
 (defconstant +nx-shipped-skip+ 0)
@@ -36,11 +37,13 @@
 (defconstant +nx-shipped-yaz0+ 2)
 (defconstant +nx-shipped-zstd+ 3)
 
-;; NVN/Switch wrapper and file magics (little-endian 32-bit words)
+;; NVN/Switch wrapper and file magics (little-endian 32-bit words).
+;; [SCARLETNX] src/nx/gpu/shader/shipped.c, src/nx/gpu/vk/compute.c, docs/layers/gpu/nvn.md
 (defconstant +nx-shipped-nvn-wrap+ #x12345678)         ; graphics wrapper, 0x30 bytes before SPH
-(defconstant +nx-shipped-nvn-compute-wrap+ #x12345679) ; compute wrapper, 0x30 bytes before code
+(defconstant +nx-shipped-nvn-compute-wrap+ #x12345679) ; compute wrapper, 0x100 bytes before code
 (defconstant +nx-shipped-nvn-file+ #x19866891)         ; bare NVN shader file, SPH at 0xB50
 (defconstant +nx-shipped-wrap-bytes+ #x30)
+(defconstant +nx-shipped-compute-wrap-bytes+ #x100)
 (defconstant +nx-shipped-sph-bytes+ #x50)
 (defconstant +nx-shipped-nvn-file-sph+ #xB50)
 (defconstant +nx-shipped-no-sph+ #xFFFFFFFF)
@@ -61,6 +64,7 @@
 (defstruct (nx-shipped-scan (:conc-name nx-ss-))
   (count 0 :type (unsigned-byte 32))
   (dedup-hits 0 :type (unsigned-byte 32))
+  (overflow 0 :type (unsigned-byte 8))
   (stage (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)
          :type (simple-array (unsigned-byte 8) (4096)))
   (wrap-off (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -113,10 +117,11 @@
   (if (/= be-p 0) (nx-shipped-be32 buf off) (nx-shipped-le32 buf off)))
 
 (defun nx-shipped-scan-reset (scan)
-  "Reset SCAN's descriptor count and dedup counter to 0 without reallocating."
+  "Reset SCAN's descriptor count, dedup counter, and overflow flag to 0 without reallocating."
   (declare (type nx-shipped-scan scan))
   (setf (nx-ss-count scan) 0
-        (nx-ss-dedup-hits scan) 0)
+        (nx-ss-dedup-hits scan) 0
+        (nx-ss-overflow scan) 0)
   0)
 
 (defun nx-shipped-kind (buf len)
@@ -157,6 +162,8 @@
        (if (= shader 5) +nx-shipped-stage-fs+ +nx-shipped-stage-none+))
       ((= sph-type 1)
        (cond
+         ;; [SCARLETNX] shader = 0 is observed as paired VertexA in Switch titles
+         ;; (beyond the published Maxwell SPH header table).
          ((= shader 0) +nx-shipped-stage-vertex-a+)
          ((= shader 1) +nx-shipped-stage-vs+)
          ((= shader 2) +nx-shipped-stage-tcs+)
@@ -181,36 +188,42 @@ u32 words: 20 SPH words (when SPH-OFF /= +NX-SHIPPED-NO-SPH+) followed by CODE-B
     acc))
 
 (defun nx-shipped-finalize-last (scan buf start-n)
-  "Hash the last provisional descriptor (if COUNT > START-N) and drop it on (stage, hash) dedup."
+  "Validate, hash, and dedup the last provisional descriptor (if COUNT > START-N).
+Drops descriptors with zero or non-8-byte-aligned code-bytes, or matching an earlier (stage, hash)."
   (declare (type nx-shipped-scan scan)
            (type (unsigned-byte 32) start-n))
   (let ((n (nx-ss-count scan)))
     (declare (type (unsigned-byte 32) n))
     (when (> n start-n)
       (let* ((idx (- n 1))
-             (st (aref (nx-ss-stage scan) idx))
-             (h (nx-shipped-shader-hash buf
-                                        (aref (nx-ss-sph-off scan) idx)
-                                        (aref (nx-ss-code-off scan) idx)
-                                        (aref (nx-ss-code-bytes scan) idx)))
-             (dup 0)
-             (k 0))
-        (declare (type (unsigned-byte 32) idx k)
-                 (type (unsigned-byte 8) st dup)
-                 (type (unsigned-byte 64) h))
-        (setf (aref (nx-ss-hash scan) idx) h)
-        (do () ((or (>= k idx) (/= dup 0)))
-          (when (and (= (aref (nx-ss-stage scan) k) st)
-                     (= (aref (nx-ss-hash scan) k) h))
-            (setq dup 1))
-          (setq k (+ k 1)))
-        (when (/= dup 0)
-          (setf (nx-ss-count scan) idx
-                (nx-ss-dedup-hits scan) (+ (nx-ss-dedup-hits scan) 1))))))
+             (cb (aref (nx-ss-code-bytes scan) idx)))
+        (declare (type (unsigned-byte 32) idx cb))
+        (if (or (= cb 0) (/= (logand cb 7) 0))
+            (setf (nx-ss-count scan) idx)
+            (let* ((st (aref (nx-ss-stage scan) idx))
+                   (h (nx-shipped-shader-hash buf
+                                              (aref (nx-ss-sph-off scan) idx)
+                                              (aref (nx-ss-code-off scan) idx)
+                                              cb))
+                   (dup 0)
+                   (k 0))
+              (declare (type (unsigned-byte 32) k)
+                       (type (unsigned-byte 8) st dup)
+                       (type (unsigned-byte 64) h))
+              (setf (aref (nx-ss-hash scan) idx) h)
+              (do () ((or (>= k idx) (/= dup 0)))
+                (when (and (= (aref (nx-ss-stage scan) k) st)
+                           (= (aref (nx-ss-hash scan) k) h))
+                  (setq dup 1))
+                (setq k (+ k 1)))
+              (when (/= dup 0)
+                (setf (nx-ss-count scan) idx
+                      (nx-ss-dedup-hits scan) (+ (nx-ss-dedup-hits scan) 1))))))))
   (nx-ss-count scan))
 
 (defun nx-shipped-push (scan buf start-n stage wrap-off sph-off code-off code-bytes sized-p)
-  "Close & dedup the prior provisional descriptor in this range, then append a new descriptor."
+  "Close & dedup the prior provisional descriptor in this range, then append a new descriptor
+or set nx-ss-overflow = 1 if the table is full."
   (declare (type nx-shipped-scan scan)
            (type (unsigned-byte 8) stage sized-p)
            (type (unsigned-byte 32) start-n wrap-off sph-off code-off code-bytes))
@@ -228,15 +241,17 @@ u32 words: 20 SPH words (when SPH-OFF /= +NX-SHIPPED-NO-SPH+) followed by CODE-B
       (nx-shipped-finalize-last scan buf start-n)))
   (let ((n (nx-ss-count scan)))
     (declare (type (unsigned-byte 32) n))
-    (when (< n +nx-shipped-max+)
-      (setf (aref (nx-ss-stage scan) n) stage)
-      (setf (aref (nx-ss-wrap-off scan) n) wrap-off)
-      (setf (aref (nx-ss-sph-off scan) n) sph-off)
-      (setf (aref (nx-ss-code-off scan) n) code-off)
-      (setf (aref (nx-ss-code-bytes scan) n) code-bytes)
-      (setf (aref (nx-ss-sized scan) n) sized-p)
-      (setf (aref (nx-ss-hash scan) n) 0)
-      (setf (nx-ss-count scan) (+ n 1)))
+    (if (< n +nx-shipped-max+)
+        (progn
+          (setf (aref (nx-ss-stage scan) n) stage)
+          (setf (aref (nx-ss-wrap-off scan) n) wrap-off)
+          (setf (aref (nx-ss-sph-off scan) n) sph-off)
+          (setf (aref (nx-ss-code-off scan) n) code-off)
+          (setf (aref (nx-ss-code-bytes scan) n) code-bytes)
+          (setf (aref (nx-ss-sized scan) n) sized-p)
+          (setf (aref (nx-ss-hash scan) n) 0)
+          (setf (nx-ss-count scan) (+ n 1)))
+        (setf (nx-ss-overflow scan) 1))
     (nx-ss-count scan)))
 
 (defun nx-shipped-scan-range (scan buf beg end)
@@ -260,9 +275,10 @@ appending deduplicated descriptors into SCAN without resetting existing entries.
          (when (/= stage +nx-shipped-stage-none+)
            (let ((code-off (+ sph-off +nx-shipped-sph-bytes+)))
              (declare (type (unsigned-byte 32) code-off))
-             (nx-shipped-push scan buf start-n stage beg sph-off
-                              code-off (- end code-off) 0)
-             (nx-shipped-finalize-last scan buf start-n))))
+             (when (= (logand code-off 7) 0)
+               (nx-shipped-push scan buf start-n stage beg sph-off
+                                code-off (- end code-off) 0)
+               (nx-shipped-finalize-last scan buf start-n)))))
        (nx-ss-count scan))
       ;; Container / executable byte scan on 4-byte word boundaries
       ((< span +nx-shipped-wrap-bytes+)
@@ -272,13 +288,16 @@ appending deduplicated descriptors into SCAN without resetting existing entries.
              (limit (- end +nx-shipped-wrap-bytes+)))
          (declare (type (unsigned-byte 32) at limit))
          (do ()
-             ((or (> at limit) (>= (nx-ss-count scan) +nx-shipped-max+)))
+             ((or (> at limit) (/= (nx-ss-overflow scan) 0)))
            (let ((w (nx-shipped-le32 buf at)))
              (declare (type (unsigned-byte 32) w))
              (cond
-               ;; Graphics program wrapper: 0x30-byte header + 0x50-byte Maxwell SPH
+               ;; Graphics program wrapper: 0x30-byte header + 0x50-byte Maxwell SPH;
+               ;; code-off must be 8-byte aligned (SASS instruction alignment).
                ((and (= w +nx-shipped-nvn-wrap+)
-                     (<= (+ at +nx-shipped-wrap-bytes+ +nx-shipped-sph-bytes+) end))
+                     (= (logand (+ at +nx-shipped-wrap-bytes+ +nx-shipped-sph-bytes+) 7) 0)
+                     (<= (+ (the (unsigned-byte 64) at) +nx-shipped-wrap-bytes+ +nx-shipped-sph-bytes+)
+                         (the (unsigned-byte 64) end)))
                 (let* ((sph-off (+ at +nx-shipped-wrap-bytes+))
                        (stage (nx-shipped-sph-stage buf sph-off)))
                   (declare (type (unsigned-byte 32) sph-off)
@@ -290,12 +309,17 @@ appending deduplicated descriptors into SCAN without resetting existing entries.
                                          (- end code-off) 0)
                         (setf at code-off))
                       (setf at (+ at 4)))))
-               ;; Compute program wrapper: 0x30-byte header, reserved qword at +8..+15 = 0,
-               ;; declared code size at +4 (0 or 8-byte-aligned <= remaining bytes), no SPH
+               ;; Compute program wrapper: 0x100-byte header ([SCARLETNX] compute.c:1301),
+               ;; reserved qword at +8..+15 = 0, declared code size at +4 (0 or 8-byte-aligned
+               ;; <= remaining bytes), no SPH. Always advance at by 4 so a false compute magic
+               ;; can never hide real shaders behind its declared size.
                ((and (= w +nx-shipped-nvn-compute-wrap+)
+                     (= (logand at 7) 0)
+                     (<= (+ (the (unsigned-byte 64) at) +nx-shipped-compute-wrap-bytes+)
+                         (the (unsigned-byte 64) end))
                      (= (nx-shipped-le32 buf (+ at 8)) 0)
                      (= (nx-shipped-le32 buf (+ at 12)) 0))
-                (let* ((code-off (+ at +nx-shipped-wrap-bytes+))
+                (let* ((code-off (+ at +nx-shipped-compute-wrap-bytes+))
                        (avail (- end code-off))
                        (declared (nx-shipped-le32 buf (+ at 4))))
                   (declare (type (unsigned-byte 32) code-off avail declared))
@@ -304,14 +328,11 @@ appending deduplicated descriptors into SCAN without resetting existing entries.
                           (= (logand declared 7) 0)
                           (<= declared avail))
                      (nx-shipped-push scan buf start-n +nx-shipped-stage-cs+ at
-                                      +nx-shipped-no-sph+ code-off declared 1)
-                     (setf at (+ code-off declared)))
+                                      +nx-shipped-no-sph+ code-off declared 1))
                     ((and (= declared 0) (>= avail 16))
                      (nx-shipped-push scan buf start-n +nx-shipped-stage-cs+ at
-                                      +nx-shipped-no-sph+ code-off avail 0)
-                     (setf at code-off))
-                    (t
-                     (setf at (+ at 4))))))
+                                      +nx-shipped-no-sph+ code-off avail 0)))
+                  (setf at (+ at 4))))
                (t
                 (setf at (+ at 4)))))))
        (nx-shipped-finalize-last scan buf start-n)
@@ -486,3 +507,7 @@ the resulting container (SARC/BNSH/FSHA/BAHS/NVN) into SCAN."
 (defun nx-shipped-dedup-hits (scan)
   (declare (type nx-shipped-scan scan))
   (nx-ss-dedup-hits scan))
+
+(defun nx-shipped-overflow-p (scan)
+  (declare (type nx-shipped-scan scan))
+  (nx-ss-overflow scan))

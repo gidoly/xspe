@@ -4,9 +4,9 @@ container 7 dedup=0
   1 stage=5 wrap=#x100 sph=#x130 code=#x180 bytes=#x80
   2 stage=7 wrap=#x200 sph=#x230 code=#x280 bytes=#x80
   3 stage=4 wrap=#x300 sph=#x330 code=#x380 bytes=#x280
-  4 stage=6 wrap=#x600 sph=#xFFFFFFFF code=#x630 bytes=#x90
+  4 stage=6 wrap=#x600 sph=#xFFFFFFFF code=#x700 bytes=#x80
   5 stage=5 wrap=#x808 sph=#x838 code=#x888 bytes=#x78
-  6 stage=6 wrap=#x900 sph=#xFFFFFFFF code=#x930 bytes=#x6D0
+  6 stage=6 wrap=#x900 sph=#xFFFFFFFF code=#xA00 bytes=#x600
 truncated 0
 bare 1 stage=5 sph=#xB50 code=#xBA0 bytes=#xB0
 sarc 2 dedup=1 hash-match=1 1
@@ -15,4 +15,6 @@ sarc 2 dedup=1 hash-match=1 1
 yaz0 2 dedup=1 hash-match=1 1
 yaz0-bad 0 0 0
 sarc-bad 0 0
+misaligned 0
+cs-no-skip 2 ovf=0 [6:#x100:#x80] [1:#x200:#x200]
 [exit 0]
