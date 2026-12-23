@@ -1,0 +1,15 @@
+nx soc: CCPLEX core 0 out of reset at 007C010000
+nx ccplex: core 0 starts at EL3 at 007C010000
+nx soc: CCPLEX core 1 out of reset at 007C010000
+nx soc: CCPLEX core 2 out of reset at 007C010000
+nx soc: CCPLEX core 3 out of reset at 007C010000
+nx ccplex: core 1 starts at EL3 at 007C010000
+nx ccplex: core 2 starts at EL3 at 007C010000
+nx ccplex: core 3 starts at EL3 at 007C010000
+ok BPMP wrote boot seed, woke Core 0, and halted
+ok All 4 cores booted EL3 -> EL2h (CNTVOFF_EL2) -> EL1h with ASID=1/2 and distinct TPIDRRO_EL0
+ok ASID=1 Host1x/TMRUS/RTC/FUSE mapped, ASID=2 unmapped, cross-ASID SharedMemory lifecycle clean
+ok Cross-ASID nvd: IPC + live Host1x syncpts (3,6,9), FUSE, TMRUS & RTC verified
+ok 4-core ExitProcess, PMC_SCRATCH3/4, zero unexpected faults
+nx_coldboot_smp4_horizon_cross_asid_nvdrv_host1x_fuse_ipc_slice307: all passed
+[exit 0]
