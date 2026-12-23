@@ -161,3 +161,23 @@ Returns the number of targets synchronized."
                                (setq ,nsync (1+ ,nsync))))
                            (setq ,pos (+ ,pos ,packed)))))))))
          ,nsync))))
+
+;;; ---- a compute program and the targets (gpucomp.lisp) ------------------------------------------------------------
+
+(defun mx-targets-dirty-p () (present:rtcache-dirty-p))
+
+(defun mx-comp-sync-page (ea)
+  "write back the dirty render targets that have memory in EA's page, also those that a program draws by another address of it: a
+   pool's plain mapping and the one for its block-linear images are the same memory"
+  (declare (type (unsigned-byte 64) ea))
+  (mx-before-read ea 4096)
+  (let ((pa (gmmu-translate ea)))
+    (declare (type (unsigned-byte 64) pa))
+    (unless (or (= pa 0) (= (present:rtcache-dirty-p) 0))
+      (present:do-rtcache-overlapping (slot 0 0 :dirty-only t)
+        (let* ((base (aref (present:rtc-address present:*rtcache*) slot)) (span (aref (present:rtc-span-bytes present:*rtcache*) slot))
+               (at (gmmu-translate base)))
+          (declare (type (unsigned-byte 64) base span at))
+          (when (and (/= at 0) (< at (+ pa 4096)) (< pa (+ at span)))
+            (mx-before-read base span))))))
+  nil)

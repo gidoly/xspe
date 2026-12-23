@@ -386,6 +386,11 @@
       (setq *mx-jobs* (+ *mx-jobs* 1))
       (mxdx12-draw-direct)
       (assert (= mxdx12:*mx-dx12-tex-made* (+ made 1))))
+    ;; the ring of views is full: the oldest one's number is given back, and no unit may still be resolved to it
+    (present:present-tmemo-store 5 7 1 1 1)
+    (assert (= (present:present-tmemo-lookup 5 7 1) 1))
+    (dotimes (k (+ (present::+present-srvs+) 1)) (present::present-srv 1 28 4 (+ k 1) 1))
+    (assert (= (present:present-tmemo-lookup 5 7 1) 0))
     (present:present-close)
     (assert (= mxdx12:*mx-dx12-root-sig* 0))
     (assert (= present:*present-dx12-shader-double-freed* 0))

@@ -35,7 +35,7 @@
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
     ;; frame, target, state & drawing API (for Direct3D 12 & dx12gfx)
     #:dx12gfx #:make-dx12gfx #:*dx12gfx* #:dgx-gfx #:dgx-color-img #:dgx-depth-img
-    #:dgx-root-sig #:dgx-saved-root-sig #:dgx-sync-gen #:dgx-last-image
+    #:dgx-root-sig #:dgx-saved-root-sig #:dgx-last-image
     #:dgx-refusal #:dgx-tex-decoded
     #:present-dx12gfx-texture-no-format #:present-dx12gfx-texture-decoded
     #:present-dx12gfx-plan-fields #:present-dx12gfx-reset #:present-dx12gfx-set-targets
@@ -118,6 +118,7 @@
     #:texcache-pitch-nbands #:texcache-pitch-hash #:texcache-set-pitch-hash
     #:texcache-mark-dirty-range #:texcache-sync-gen
     #:texcache-needs-recheck-p #:texcache-note-clean #:texcache-reset-clean
+    #:texcache-signal #:texcache-look-gen #:texcache-look-epoch
     #:tcx-count #:tcx-uploads #:tcx-hits #:tcx-written #:tcx-evicted #:tcx-bumped #:tcx-skipped
     #:+rtcache-entries+ #:*rtcache* #:rtcache #:rtc-address #:rtc-width #:rtc-height #:rtc-host-fmt
     #:rtc-guest-fmt #:rtc-image #:rtc-layout #:rtc-pitch #:rtc-tile-mode #:rtc-span-bytes

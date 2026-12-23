@@ -494,6 +494,8 @@
     (unless (= old-addr 0) (present-target-ht-remove p slot old-addr))
     (unless (= evicted 0) (present-target-img-ht-remove p slot evicted))
     (setf (pr-target-made p) (wrap 32 (+ (pr-target-made p) 1)))
+    ;; what was a texture at ADDRESS is this target from now on
+    (present-tmemo-invalidate)
     (unless (= evicted 0) (setf (pr-target-evicted p) (wrap 32 (+ (pr-target-evicted p) 1))))
     (let ((stamp (wrap 32 (+ (pr-target-stamp p) 1))))
       (setf (pr-target-stamp p) stamp
@@ -763,7 +765,7 @@
         (setq m (logior m (ash 1 (logand (+ p0 k) 63))))))))
 
 (defun present-bufcache-reset-ring ()
-  "Clear host-upload-ring entries in *PRESENT-BUFCACHE* and *PRESENT-VREPACK* without wiping guest-memory IB max-vertex cache."
+  "Clear host-upload-ring entries in *PRESENT-BUFCACHE* and *PRESENT-VREPACK*. *PRESENT-IBMAX* sees to its own frame."
   (let ((bc *present-bufcache*))
     (when (> (pbc-active bc) 0)
       (dotimes (i (+present-bufcache-cap+))
@@ -1010,6 +1012,8 @@
     at))
 
 ;;; ---- indexed-draw max-vertex cache (shared across all backends) -------------------------------------------
+;;; An index buffer's largest index holds for one upload epoch, as the staged copy of the buffer does: a program's
+;;; processor writes the next frame's indices to the same place, and nobody hears of it.
 (defmacro +present-ibmax-cap+ () 256)
 (defmacro +present-ibmax-mask+ () 255)
 
@@ -1025,6 +1029,7 @@
   (gen (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (256)))
   (epoch 1 :type (unsigned-byte 32))
+  (uploads 0 :type (unsigned-byte 32))
   (bloom 0 :type (unsigned-byte 64)))
 
 (declaim (type present-ibmax *present-ibmax*))
@@ -1065,9 +1070,12 @@
   (logand (logxor (wrap 32 (ash addr -4)) (wrap 32 (ash addr -14)) icnt (ash elem 24))
           (+present-ibmax-mask+)))
 
-(defun present-ibmax-lookup (addr icnt elem)
-  "Look up cached max index for (ADDR, ICNT, ELEM) -> max index or #xFFFFFFFF on miss."
-  (declare (type u64 addr) (type u32 icnt elem))
+(defun present-ibmax-lookup (p addr icnt elem)
+  "Look up cached max index for (ADDR, ICNT, ELEM) in P's current upload epoch -> max index or #xFFFFFFFF on miss."
+  (declare (type present p) (type u64 addr) (type u32 icnt elem))
+  (unless (= (ibmx-uploads *present-ibmax*) (pr-uploads p))
+    (present-ibmax-invalidate)
+    (setf (ibmx-uploads *present-ibmax*) (pr-uploads p)))
   (let* ((c *present-ibmax*)
          (s (present-ibmax-slot addr icnt elem))
          (ep (ibmx-epoch c)))

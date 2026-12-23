@@ -224,6 +224,31 @@
     (mx-invalidate-shader-cache))
   nil)
 
+;; The GPU keeps the texture headers and samplers that it read until a program says that they changed, or sets another pool
+(defmacro define-mx-tex-units-forget (&rest methods)
+  `(progn ,@(mapcar (lambda (m) `(defmethod-mx :3d ,m (ch v i last) (declare (ignore ch v i last)) (mx-tex-units-forget 0) nil)) methods)))
+(define-mx-tex-units-forget invalidate-texture-header-cache invalidate-texture-header-cache-no-wfi
+                            invalidate-sampler-cache invalidate-sampler-cache-no-wfi)
+(mx-model-case (:ga10f nil)
+               (t (define-mx-tex-units-forget invalidate-texture-header-cache-all invalidate-sampler-cache-all)))
+
+(declaim (type (simple-array (unsigned-byte 64) (7)) *mx-pools-seen*))
+(defparameter *mx-pools-seen* (make-array 7 :element-type '(unsigned-byte 64) :initial-element 0)
+  "the channel and the value of the last write to each register that says where a handle's header and sampler are")
+(defmacro define-mx-pool-methods (&rest methods)
+  "a pool that is set again as it was is the same pool: programs do so at the start of each command buffer"
+  `(progn ,@(loop for m in methods for k from 0
+                  collect `(defmethod-mx :3d ,m (ch v i last)
+                             (declare (ignore i last))
+                             (let ((now (logior v (ash (the (unsigned-byte 64) ch) 32))))
+                               (declare (type (unsigned-byte 64) now))
+                               (unless (= (aref *mx-pools-seen* ,k) now)
+                                 (setf (aref *mx-pools-seen* ,k) now)
+                                 (mx-tex-units-forget 0)))
+                             nil))))
+(define-mx-pool-methods set-tex-header-pool-a set-tex-header-pool-b set-tex-header-pool-c
+                        set-tex-sampler-pool-a set-tex-sampler-pool-b set-tex-sampler-pool-c set-sampler-binding)
+
 ;; Methods that MAXWELL_B's header leaves as holes, which Eden's Maxwell3D::Regs and ScarletNX's
 ;; maxwell_3d_regs.h ([SCARLETNX]) name: DRAW_TEXTURE's 12 registers (the destination's x, y, width and height
 ;; in 20.12, du and dv in 32.32 with the low word first, the texture and the sampler, the source's x and y in

@@ -118,7 +118,7 @@
   :fault mx-gmmu-fault :miss mx-gmmu-miss :full gmmu-full :target (:wide 39))
 
 (declaim (type u8 *gmmu-said*)
-         (notinline mx-invalidate-shader-cache mx-tex-pa-bloom-invalidate))
+         (notinline mx-invalidate-shader-cache mx-tex-pa-bloom-invalidate mx-tex-units-forget))
 (defparameter *gmmu-said* 0)
 
 (defun mx-invalidate-shader-cache ()
@@ -127,6 +127,13 @@
 
 (defun mx-tex-pa-bloom-invalidate ()
   "Mark the texture physical-address bloom dirty on GMMU remap/unmap. Defined again by puller.lisp."
+  nil)
+
+(defun mx-tex-units-forget (remapped)
+  "What a handle stood for may be another texture now: the headers or samplers of a pool changed, or another pool was set, or a
+   render target came to lie where a texture is. REMAPPED 1: other memory may lie behind any address. A presenter that remembers
+   what it resolved defines it again."
+  (declare (type (unsigned-byte 8) remapped) (ignore remapped))
   nil)
 
 (defun gmmu-reset ()
@@ -150,6 +157,7 @@
   (let ((r (pt-map gmmu gva cpu size :attrs ((kind (logand kind #xFF))))))
     (mx-invalidate-shader-cache)
     (mx-tex-pa-bloom-invalidate)
+    (mx-tex-units-forget 1)
     r))
 
 (defun gmmu-unmap (gva size own cpu)
@@ -157,6 +165,7 @@
   (mx-invalidate-shader-cache)
   (if (= own 0) (pt-unmap gmmu gva size) (pt-unmap gmmu gva size :only-target cpu))
   (mx-tex-pa-bloom-invalidate)
+  (mx-tex-units-forget 1)
   nil)
 
 (defun gmmu-set-kind (gva size kind)

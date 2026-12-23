@@ -51,29 +51,37 @@
     (setq *mx-comp-clean-epoch* e))
   nil)
 
-(defun mx-comp-before-read (ea bytes)
-  "Lazily synchronize only dirty render targets overlapping [EA, EA + BYTES) before a compute read."
+(declaim (notinline mx-targets-dirty-p mx-comp-sync-page))
+(defun mx-targets-dirty-p ()
+  "1 while a render target has pixels that guest memory has not. Without a card's presenter none has; gpuwb.lisp defines both again"
+  0)
+(defun mx-comp-sync-page (ea) (declare (type (unsigned-byte 64) ea) (ignore ea)) nil)
+
+(defun mx-comp-before-access (ea bytes)
+  "before a compute program reads or writes [EA, EA + BYTES): the dirty render targets of those pages are written back, once a
+   dispatch for each page. A write needs it as well: the target is dropped for it, with all that it alone has"
   (declare (type (unsigned-byte 64) ea bytes))
-  (when (= (core:rtcache-dirty-p) 0)
-    (return-from mx-comp-before-read nil))
-  (let* ((pg (ash ea -12))
-         (end-pg (ash (wrap 64 (+ ea (max 1 bytes) -1)) -12))
-         (idx (logand pg 63))
-         (ep *mx-comp-clean-epoch*))
-    (declare (type (unsigned-byte 64) pg end-pg) (type (unsigned-byte 32) idx ep))
-    (when (and (= pg end-pg) (= (aref *mx-comp-clean-gen* idx) ep) (= (aref *mx-comp-clean-pg* idx) pg))
-      (return-from mx-comp-before-read nil))
-    (when (/= (mx-rt-bloom-hit-p ea bytes) 0)
-      (mx-before-read ea bytes))
-    (when (= pg end-pg)
-      (setf (aref *mx-comp-clean-pg* idx) pg
-            (aref *mx-comp-clean-gen* idx) ep)))
+  (unless (= (mx-targets-dirty-p) 0)
+    (loop for pg from (ash ea -12) to (ash (wrap 64 (+ ea (max 1 bytes) -1)) -12) do
+      (let ((idx (logand pg 63)))
+        (declare (type (unsigned-byte 32) idx))
+        (unless (and (= (aref *mx-comp-clean-gen* idx) *mx-comp-clean-epoch*) (= (aref *mx-comp-clean-pg* idx) pg))
+          (mx-comp-sync-page (ash pg 12))
+          (setf (aref *mx-comp-clean-pg* idx) pg (aref *mx-comp-clean-gen* idx) *mx-comp-clean-epoch*)))))
+  nil)
+
+(defun mx-comp-wrote (lo hi)
+  "a dispatch's stores lie in [LO, HI). MX-WROTE drops the targets there, also those that it did not touch: they are written back first"
+  (declare (type (unsigned-byte 64) lo hi))
+  (when (< lo hi)
+    (mx-before-read lo (- hi lo))
+    (mx-wrote lo (- hi lo)))
   nil)
 
 (defun mx-comp-gmmu-read32 (ea)
   "read 32-bit little-endian word from 40-bit GMMU address EA"
   (declare (type (unsigned-byte 64) ea))
-  (mx-comp-before-read ea 4)
+  (mx-comp-before-access ea 4)
   (if (= (logand ea 3) 0)
       (mx-read32 ea)
       (logior (mx-read8 ea) (ash (mx-read8 (+ ea 1)) 8)
@@ -82,6 +90,7 @@
 (defun mx-comp-gmmu-write32 (ea v)
   "write 32-bit little-endian word V to 40-bit GMMU address EA"
   (declare (type (unsigned-byte 64) ea) (type (unsigned-byte 32) v))
+  (mx-comp-before-access ea 4)
   (if (= (logand ea 3) 0)
       (mx-write32 ea v)
       (progn
@@ -94,7 +103,7 @@
 (defun mx-comp-gmmu-load-sub (ea size)
   "load subword (0 u8, 1 s8, 2 u16, 3 s16) from 40-bit GMMU address EA"
   (declare (type (unsigned-byte 64) ea) (type (unsigned-byte 32) size))
-  (mx-comp-before-read ea (if (< size 2) 1 2))
+  (mx-comp-before-access ea (if (< size 2) 1 2))
   (case size
     (0 (mx-read8 ea))
     (1 (wrap 32 (sext 8 (mx-read8 ea))))
@@ -191,6 +200,7 @@
              (defun mx-sm86-gmmu-store-sub (st ea size v)
                "Store 8-bit (size < 2) or 16-bit (size >= 2) value V to 40-bit GMMU address EA."
                (declare (type mx-sm86-comp-state st) (type (unsigned-byte 64) ea) (type (unsigned-byte 32) size v))
+               (mx-comp-before-access ea (if (< size 2) 1 2))
                (if (< size 2)
                    (progn
                      (mx-write8 ea (logand v #xFF))
@@ -539,7 +549,7 @@
                             (nw (ash sz -2))
                             (base (* b ,(s "+CB-WORDS+"))))
                        (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) sz nw base))
-                       (when (> sz 0) (mx-comp-before-read addr sz))
+                       (when (> sz 0) (mx-comp-before-access addr sz))
                        (dotimes (k nw)
                          (setf (aref ,(s "*SM86-CB*") (+ base k)) (mx-read32 (wrap 64 (+ addr (* 4 k)))))))))
                  (let* ((st *mx-sm86-comp*)
@@ -600,8 +610,7 @@
                                  (setf (aref bar-arr ti) 0)
                                  (setq any-bar 1)))
                              (when (= any-bar 0) (return)))))))
-                   (when (< (mxs-wr-lo st) (mxs-wr-hi st))
-                     (mx-wrote (mxs-wr-lo st) (- (mxs-wr-hi st) (mxs-wr-lo st)))))
+                   (mx-comp-wrote (mxs-wr-lo st) (mxs-wr-hi st)))
                  nil)))))))))
 
 (mx-model-case

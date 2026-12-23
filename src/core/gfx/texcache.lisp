@@ -533,29 +533,58 @@
   (setf (aref (tcx-check-serial *texcache*) i) serial)
   nil)
 
+(declaim (type (unsigned-byte 8) *texcache-all-due*))
+(defparameter *texcache-all-due* 0 "1: other memory may lie behind the textures' addresses, so each is looked at when it is used next")
+
 (defun texcache-needs-recheck-p (i gen)
-  "1 when texcache entry I is due for a CPU-write hash recheck at monotonic SYNC-GEN GEN, else 0."
+  "1 when texcache entry I is due for a CPU-write hash recheck at the time GEN (TEXCACHE-LOOK-GEN), else 0."
   (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gen))
+  (when (= *texcache-all-due* 1)
+    (setq *texcache-all-due* 0)
+    (dotimes (k (+texcache-entries+))
+      (setf (aref (tcx-clean *texcache*) k) 0 (aref (tcx-check-serial *texcache*) k) 0)))
   (let ((next (aref (tcx-check-serial *texcache*) i)))
     (declare (type (unsigned-byte 64) next))
     (if (or (= next 0) (>= gen next)) 1 0)))
 
+;;; When a texture's memory is looked at again. A program's processor writes into it without a word to anybody, but only once the
+;;; card has said that it is done with it: after a signal, a job's end or a frame. So the time counts those (TEXCACHE-LOOK-GEN):
+;;; the frame above, the signals and jobs below. A texture that is new or was just written is looked at after each of them. One
+;;; that stayed the same is looked at every few frames.
+
+(declaim (type (unsigned-byte 64) *texcache-signals*))
+(defparameter *texcache-signals* 0 "how often the card has said that it is done with something")
+(defun texcache-signal () (setq *texcache-signals* (wrap 64 (+ *texcache-signals* 1))) nil)
+
+(defun texcache-look-gen (frames jobs)
+  "the time now: FRAMES so far, JOBS so far -> a number that only grows, never 0"
+  (declare (type (unsigned-byte 32) frames) (type (unsigned-byte 64) jobs))
+  (max 1 (logior (ash (the (unsigned-byte 64) frames) 32) (wrap 32 (+ jobs *texcache-signals*)))))
+
+(defun texcache-look-epoch (frames jobs)
+  "the same in 32 bits, for who only asks whether it is another time"
+  (declare (type (unsigned-byte 32) frames) (type (unsigned-byte 64) jobs))
+  (wrap 32 (+ frames jobs *texcache-signals*)))
+
+(defconstant +texcache-recheck-most+ 8
+  "the most frames between two looks at a texture whose memory did not change: as long can its old picture stay")
+
 (defun texcache-note-clean (i gen)
-  "Record an unchanged hash check for entry I at GEN and schedule the next check with exponential backoff."
+  "entry I was looked at at the time GEN and is as it was. The next look: after the next signal, job or frame at first, then in 2, 4
+   and at most +TEXCACHE-RECHECK-MOST+ frames"
   (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gen))
   (let* ((c *texcache*)
-         (n (min 64 (+ (aref (tcx-clean c) i) 1)))
-         (step (cond ((< n 4) 1)
-                     ((< n 8) 8)
-                     ((< n 12) 32)
-                     (t 128))))
-    (declare (type (unsigned-byte 8) n) (type (unsigned-byte 64) step))
+         (n (min 64 (+ (aref (tcx-clean c) i) 1))))
+    (declare (type (unsigned-byte 8) n))
     (setf (aref (tcx-clean c) i) n
-          (aref (tcx-check-serial c) i) (+ gen step)))
+          (aref (tcx-check-serial c) i)
+          (if (< n 4)
+              (+ gen 1)
+              (ash (+ (ash gen -32) (min +texcache-recheck-most+ (ash 1 (min 8 (- n 3))))) 32))))
   nil)
 
 (defun texcache-reset-clean (i gen)
-  "Reset clean-check streak for entry I after an upload or modification, scheduling next check at GEN + 1."
+  "Reset clean-check streak for entry I after an upload or modification: looked at after the next signal, job or frame."
   (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gen))
   (let ((c *texcache*))
     (setf (aref (tcx-clean c) i) 0

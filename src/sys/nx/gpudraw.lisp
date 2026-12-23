@@ -205,6 +205,13 @@
   (present:progs-invalidate-code)
   nil)
 
+(defun mx-tex-units-forget (remapped)
+  "the resolved texture units are asked for again; with other memory behind the addresses, each cached texture is looked at too"
+  (declare (type (unsigned-byte 8) remapped))
+  (present:present-tmemo-invalidate)
+  (when (= remapped 1) (setq present::*texcache-all-due* 1))
+  nil)
+
 (defun mx-before-read (gva bytes)
   "flush any pending upload invalidation and any dirty render target overlapping [GVA, GVA + BYTES) back to guest memory"
   (declare (type (unsigned-byte 64) gva bytes))
@@ -217,8 +224,9 @@
   nil)
 
 (defun mx-flush-targets ()
-  "flush pending upload invalidation and any dirty non-GPU-resident render target back to guest memory"
+  "flush pending upload invalidation and any dirty non-GPU-resident render target back to guest memory: before a signal"
   (mx-i2m-flush-all)
+  (present:texcache-signal)
   (let ((p present:*present*))
     (when (and (= (present:pr-open p) 1) (/= (present:rtcache-dirty-p) 0))
       (mx-vk-sync-targets p 0 0 0)))
@@ -227,6 +235,7 @@
 (defun mx-flush-all-targets ()
   "flush pending upload invalidation and all dirty render targets (including GPU-resident pools) back to guest memory"
   (mx-i2m-flush-all)
+  (present:texcache-signal)
   (let ((p present:*present*))
     (when (and (= (present:pr-open p) 1) (/= (present:rtcache-dirty-p) 0))
       (mx-vk-sync-targets p 0 0 1)))
@@ -374,13 +383,16 @@
       (let ((taddr (gs texture u address)))
         (declare (type (unsigned-byte 64) taddr))
         (multiple-value-bind (rt-hit rt-img)
-            (present:present-tex-rt-lookup p gfx taddr kind w h d layers eff-levels host-vkf bpp corner d24s8-alias layer-stride)
+            ;; a target has level 0 alone: it stands for a texture of more levels where the sampler reaches no other
+            (present:present-tex-rt-lookup p gfx taddr kind w h d layers (if (<= (gs sampler u max-lod) 0.0) 1 eff-levels)
+                                           host-vkf bpp corner d24s8-alias layer-stride)
           (declare (type (unsigned-byte 8) rt-hit) (type (unsigned-byte 32) rt-img))
           (when (= rt-hit 1)
             (return-from mx-vk-texture-at rt-img)))
         (mx-before-read taddr total-bytes)
+        (setq *mx-tex-apart* (if (= (mx-rt-bloom-hit-p taddr total-bytes) 0) 1 0))
         (present:present-frame p)
-        (let ((gen (present:texcache-sync-gen (wrap 32 (present:pr-frames p)) 0 0))
+        (let ((gen (present:texcache-look-gen (wrap 32 (present:pr-frames p)) *mx-jobs*))
               (layout (gs texture u layout)))
           (declare (type (unsigned-byte 64) gen) (type (unsigned-byte 8) layout))
           (flet ((refuse (why)
@@ -742,7 +754,7 @@
   (declare (type present:present p) (type (unsigned-byte 32) ch entry u word) (type (unsigned-byte 8) stage))
   (let* ((tic (logand (mx-unit-handle ch stage entry u word) #xFFFFF))
          (tkey (logior tic (ash ch 20)))
-         (mframe (wrap 32 (present:pr-frames p)))
+         (mframe (present:texcache-look-epoch (wrap 32 (present:pr-frames p)) *mx-jobs*))
          (cached (present:present-tkind-lookup tkey mframe)))
     (declare (type (unsigned-byte 32) tic tkey mframe cached))
     (when (/= cached 255) (return-from mx-vk-unit-numeric-kind cached))
@@ -777,7 +789,7 @@
          (corner (if (and (= stage (gfx-code shade-stage fragment)) (< u 16) (logbitp u *mx-vk-fs-corner*)) 1 0))
          (handle (mx-unit-handle ch stage entry u word))
          (mtag (logior flags (ash dim 8) (ash ch 16) (ash corner 24)))
-         (mframe (wrap 32 (present:pr-frames p))))
+         (mframe (present:texcache-look-epoch (wrap 32 (present:pr-frames p)) *mx-jobs*)))
     (declare (type (unsigned-byte 32) flags dim corner handle mtag mframe))
     (multiple-value-bind (mhit mview msmp) (present:present-tmemo-lookup handle mtag mframe)
       (declare (type (unsigned-byte 8) mhit) (type (unsigned-byte 64) mview msmp))
@@ -823,7 +835,8 @@
                                 (setf (aref *mx-vk-corner-why* why) (+ (aref *mx-vk-corner-why* why) 1)))))))))
                    (if (mx-vk-unit-bind p u image (if arrayed 1 0))
                        (progn
-                         (when (and (= target 0)
+                         ;; memory that a target is drawn into has to be looked at each time
+                         (when (and (= target 0) (= *mx-tex-apart* 1)
                                     (not (present:present-has-target-image-p p image)))
                            (let ((vkc present::*present-vkcache*))
                              (present:present-tmemo-store handle mtag mframe

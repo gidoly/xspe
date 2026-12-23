@@ -53,6 +53,7 @@
     #:texcache-dirty-lo #:texcache-dirty-hi #:texcache-clear-dirty #:texcache-mark-dirty
     #:texcache-mark-dirty-range #:texcache-dirty-row-band
     #:texcache-needs-recheck-p #:texcache-note-clean #:texcache-reset-clean
+    #:texcache-signal #:texcache-look-gen #:texcache-look-epoch
     #:tcx-bumped #:tcx-skipped
     ;; Metal device layer (mtlhosts.lisp, tools/ctil/resolute/metal/present.m)
     #:host-mtlp-open #:host-mtlp-close #:host-mtlp-device #:host-mtlp-queue #:host-mtlp-residency-set

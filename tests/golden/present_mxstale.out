@@ -1,0 +1,48 @@
+present: depth attachments: VK_FORMAT_D24_UNORM_S8_UINT, the first the device has of the spec's "one of" (VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT)
+ok   a new texture, looked at again at once: 0
+ok   after a signal: 1
+ok   after a job: 1
+ok   frames between two looks at a texture that does not change, at most: 8
+ok   and in the frame after new memory was mapped: 1
+ok   a unit, nothing happened: 1
+ok   a signal: 0
+ok   a job's end: 0
+ok   the header cache invalidated: 0
+ok   the sampler cache invalidated: 0
+ok   another header pool: 0
+ok   the same header pool again: 1
+ok   another sampler pool: 0
+ok   memory mapped: 0
+ok   memory unmapped: 0
+ok   a target on pages that had none: 0
+ok   the same target again: 1
+maxwell: a compare function 0x0000 is no value the class header names: using always
+ok   a target made: 0
+ok   an index buffer's largest vertex, in the same frame: 99
+ok   and in the next: 4294967295
+stores before and behind a target:
+vkp image-use 3 0
+vkp pass-barrier-domains 1
+vkp read-image-rect 3 0 0 16 16 0 4 0
+vkp flush
+vkp wait-last
+vkp image-free 3
+a store into a target:
+vkp image-use 4 0
+vkp pass-barrier-domains 1
+vkp read-image-rect 4 0 0 16 16 0 4 0
+vkp flush
+vkp wait-last
+vkp image-free 4
+a read of a target by another mapping:
+vkp image-use 5 0
+vkp pass-barrier-domains 1
+vkp read-image-rect 5 0 0 16 16 0 4 0
+vkp flush
+vkp wait-last
+a read beside it:
+ok   an array of two slices, one of them a target: 0
+ok   both of them targets: 1
+ok   with four levels, of which a target has one: 0
+0 failed
+[exit 0]

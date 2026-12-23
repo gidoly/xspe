@@ -88,6 +88,7 @@
 (defun mx-comp-gmmu-store-sub (st ea size v)
   "store subword (0/1 byte, 2/3 halfword) V to 40-bit GMMU address EA"
   (declare (type mx-comp-state st) (type (unsigned-byte 64) ea) (type (unsigned-byte 32) size v))
+  (mx-comp-before-access ea (if (< size 2) 1 2))
   (if (< size 2)
       (progn (mx-write8 ea (logand v #xFF)) (mx-comp-note-write st ea 1))
       (progn
@@ -713,7 +714,7 @@
                       (nw (ash sz -2))
                       (base (* b isa.nvsass::+cb-words+)))
                  (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) sz nw base))
-                 (when (> sz 0) (mx-comp-before-read addr sz))
+                 (when (> sz 0) (mx-comp-before-access addr sz))
                  (dotimes (k nw)
                    (setf (aref isa.nvsass::*sm53-cb* (+ base k)) (mx-read32 (wrap 64 (+ addr (* 4 k)))))))))
            (let* ((st *mx-comp*)
@@ -776,8 +777,7 @@
                            (setf (aref bar-arr ti) 0)
                            (setq any-bar 1)))
                        (when (= any-bar 0) (return)))))))
-             (when (< (mxc-wr-lo st) (mxc-wr-hi st))
-               (mx-wrote (mxc-wr-lo st) (- (mxc-wr-hi st) (mxc-wr-lo st))))))
+             (mx-comp-wrote (mxc-wr-lo st) (mxc-wr-hi st))))
          nil))))
 
 (mx-model-case

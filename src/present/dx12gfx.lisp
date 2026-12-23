@@ -21,7 +21,7 @@
   (gfx (make-gfx) :type gfx)
   (clear-serial 0 :type u32) (draw-serial 0 :type u32) (pso-dirty 1 :type u1)
   (color-img 0 :type u32) (depth-img 0 :type u32)
-  (root-sig 0 :type u64) (saved-root-sig 0 :type u64) (sync-gen 1 :type u64) (last-image 0 :type u32)
+  (root-sig 0 :type u64) (saved-root-sig 0 :type u64) (last-image 0 :type u32)
   (made 0 :type u32) (failed 0 :type u32) (untranslated 0 :type u32)
   ;; shared refusal record for texture format refusals and decoded formats
   (refusal (make-texrefusal) :type texrefusal) (tex-decoded 0 :type u32)
@@ -36,7 +36,7 @@
   (progs-disk-reset)
   (progs-async-reset)
   (setf (dgx-clear-serial s) 0 (dgx-draw-serial s) 0 (dgx-pso-dirty s) 1
-        (dgx-color-img s) 0 (dgx-depth-img s) 0 (dgx-sync-gen s) 1 (dgx-last-image s) 0
+        (dgx-color-img s) 0 (dgx-depth-img s) 0 (dgx-last-image s) 0
         (dgx-made s) 0 (dgx-failed s) 0 (dgx-untranslated s) 0
         (dgx-tex-decoded s) 0
         (dgx-vp-up s) 0 (dgx-vp-off s) 0 (dgx-fp-up s) 0 (dgx-fp-off s) 0
@@ -49,7 +49,7 @@
   (declare (type present p) (type u32 cb-banks tex-units) (type dx12gfx s))
   (texcache-reset)
   (texrefusal-reset (dgx-refusal s))
-  (setf (dgx-sync-gen s) 1 (dgx-last-image s) 0 (dgx-tex-decoded s) 0)
+  (setf (dgx-last-image s) 0 (dgx-tex-decoded s) 0)
   (multiple-value-bind (rs saved) (present-dx12-build-gfx-root-sig p cb-banks tex-units)
     (declare (type u64 rs saved))
     (setf (dgx-root-sig s) rs (dgx-saved-root-sig s) saved) rs))
@@ -58,11 +58,12 @@
   "Tear down the dedicated DX12 graphics root signature and reset cached state -> 0."
   (declare (type present p) (type dx12gfx s))
   (present-dx12-gpu-teardown p (dgx-root-sig s) (dgx-saved-root-sig s))
-  (setf (dgx-sync-gen s) 1 (dgx-last-image s) 0 (dgx-root-sig s) 0 (dgx-saved-root-sig s) 0) 0)
+  (setf (dgx-last-image s) 0 (dgx-root-sig s) 0 (dgx-saved-root-sig s) 0) 0)
 
 (defun present-dx12gfx-bump-sync (&optional (s *dx12gfx*))
-  (declare (type dx12gfx s))
-  (setf (dgx-sync-gen s) (+ (dgx-sync-gen s) 1)))
+  "the card has said that it is done with something: the processor may write into textures now"
+  (declare (type dx12gfx s) (ignore s))
+  (texcache-signal))
 
 (defun present-dx12gfx-make-shader (words len)
   (declare (type (simple-array (unsigned-byte 8) (1048576)) words) (type u32 len))
@@ -415,7 +416,7 @@
   (let ((iv (gensym "I")) (sg (gensym "SG")) (sz (gensym "SZ")))
     `(let* ((,sz ,size)
             (,iv (present:texcache-find ,gva ,code ,w ,h ,d ,levels ,layout ,key ,pitch ,sz))
-            (,sg (present:texcache-sync-gen (core:wrap 32 (present:pr-frames ,p)) 0 0)))
+            (,sg (present:texcache-look-gen (core:wrap 32 (present:pr-frames ,p)) ,job-gen)))
        (declare (type (unsigned-byte 32) ,iv) (type (unsigned-byte 64) ,sg ,sz))
        (unless (= present:*texcache-evicted* 0)
          (present:present-srvs-drop present:*texcache-evicted*)

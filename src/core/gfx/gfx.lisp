@@ -900,6 +900,10 @@
                        ("DEPTH-TARGET" "FORMAT")
                        ("DEPTH-TARGET" "STENCIL-FORMAT")
                        ("VERTEX-ATTRIBUTE" "FORMAT"))))
+    ;; a field that is new is copied; a group that is left out has to be one
+    (dolist (s skip-groups)
+      (unless (find s *gfx-fields* :key (lambda (f) (symbol-name (gff-group f))) :test #'string=)
+        (error "define-gfx-copy-fn ~S: no field is of the group ~S" name s)))
     `(defun ,name ,params
        ,@(when doc (list doc))
        (declare (type gfx dst src))
@@ -918,8 +922,8 @@
        ,(if src-first 0 nil))))
 
 (define-gfx-copy-fn gfx-copy-state :doc "Copy every field of core:gfx state SRC into DST.")
-(define-gfx-copy-fn gfx-copy-draw-state :skip-groups ("TEXTURE" "SAMPLER" "COMPUTE")
-  :doc "Copy draw/pipeline/target/input fields of core:gfx state SRC into DST (skipping TEXTURE/SAMPLER/COMPUTE).")
+(define-gfx-copy-fn gfx-copy-draw-state :skip-groups ("TEXTURE" "SAMPLER")
+  :doc "Copy draw/pipeline/target/input fields of core:gfx state SRC into DST (skipping TEXTURE and SAMPLER).")
 
 (defun gfx-finite-f32 (v fallback)
   "Return single-float V when finite, else FALLBACK."
