@@ -116,5 +116,12 @@ ok origin-bottom=1 double-flip norm h=720
 ok origin-bottom=1 scissor partial
 ok origin-bottom=1 scissor sentinel
 ok origin-bottom=1 scissor oob clamp
+ok found align-4 native dx12 vertex format
+ok dx12 stage-inputs pads stride 6
+ok dx12 unaligned stride 6 padded to 8
+ok dx12 pass-targets dup addr succeeds
+ok dx12 pass-targets slot 0 bound
+ok dx12 pass-targets slot 1 deduped to format 0
+ok dx12 pass-targets slot 1 deduped to view 0
 PASS: dx12_opt_parity
 [exit 0]

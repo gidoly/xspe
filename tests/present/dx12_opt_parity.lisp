@@ -526,6 +526,69 @@
                    (gfx-ref od scissor 0 width) (gfx-ref od scissor 0 height))
              '(0 0 95 20)))
 
+    ;; 11. Unaligned vertex stride padding (6 -> 8) and repacked vertex attribute (xfm=1) when present
+    (present-frame p)
+    (let ((repack-code (loop for f in *texfmts*
+                             when (and (not (tf-host f)) (member :vertex (tf-usage f))
+                                       (/= (dx12-format-of (tf-code f) :vertex) 0)
+                                       (= (dx12-format-transform (tf-code f) :vertex) 1)
+                                       (> (dx12-format-host-bytes (tf-code f) :vertex) 0))
+                             return (tf-code f)))
+          (native-code (loop for f in *texfmts*
+                             when (and (not (tf-host f)) (member :vertex (tf-usage f))
+                                       (/= (dx12-format-of (tf-code f) :vertex) 0)
+                                       (= (dx12-format-transform (tf-code f) :vertex) 0)
+                                       (= (dx12-vertex-format-align (dx12-format-of (tf-code f) :vertex)) 4))
+                             return (tf-code f))))
+      (check "found align-4 native dx12 vertex format" (not (null native-code)) t)
+      (let ((vg (make-gfx)))
+        (setf (gfx-ref vg draw kind) (gfx-code draw-kind direct)
+              (gfx-ref vg draw count) 4
+              (gfx-ref vg draw first) 0
+              (gfx-ref vg draw instances) 1
+              (gfx-ref vg vertex-binding count) (if repack-code 2 1)
+              (gfx-ref vg vertex-binding 0 stride) 6
+              (gfx-ref vg vertex-attribute 0 enable) 1
+              (gfx-ref vg vertex-attribute 0 binding) 0
+              (gfx-ref vg vertex-attribute 0 format) native-code
+              (gfx-ref vg vertex-buffer 0 address) #x300000
+              (gfx-ref vg vertex-buffer 0 size) 64)
+        (when repack-code
+          (setf (gfx-ref vg vertex-binding 1 stride) 4
+                (gfx-ref vg vertex-attribute 1 enable) 1
+                (gfx-ref vg vertex-attribute 1 binding) 1
+                (gfx-ref vg vertex-attribute 1 format) repack-code
+                (gfx-ref vg vertex-buffer 1 address) #x310000
+                (gfx-ref vg vertex-buffer 1 size) 64))
+        (check "dx12 stage-inputs pads stride 6" (present-stage-inputs p vg) 1)
+        (check "dx12 unaligned stride 6 padded to 8" (gfx-ref vg vertex-binding 0 stride) 8)
+        (when repack-code
+          (check "dx12 repacked attr format translated" (gfx-ref vg vertex-attribute 1 format)
+                 (dx12-format-of repack-code :vertex))
+          (check "dx12 repacked binding stride set to host bytes" (gfx-ref vg vertex-binding 1 stride)
+                 (dx12-format-host-bytes repack-code :vertex)))))
+
+    ;; 11. Duplicate color target address deduplication in present-pass-targets
+    (let ((orig-tf (symbol-function 'present-target-format))
+          (pg (make-gfx)))
+      (unwind-protect
+           (progn
+             (setf (symbol-function 'present-target-format)
+                   (lambda (format depth-p) (declare (ignore format depth-p)) 28))
+             (setf (gfx-ref pg pass width) 64
+                   (gfx-ref pg pass height) 64
+                   (gfx-ref pg color-target count) 2
+                   (gfx-ref pg attachment 0 address) #x400000
+                   (gfx-ref pg color-target 0 format) 1
+                   (gfx-ref pg attachment 1 address) #x400000
+                   (gfx-ref pg color-target 1 format) 1)
+             (multiple-value-bind (why img) (present-pass-targets p pg)
+               (check "dx12 pass-targets dup addr succeeds" why 1)
+               (check "dx12 pass-targets slot 0 bound" (/= img 0) t)
+               (check "dx12 pass-targets slot 1 deduped to format 0" (gfx-ref pg color-target 1 format) 0)
+               (check "dx12 pass-targets slot 1 deduped to view 0" (gfx-ref pg attachment 1 view) 0)))
+        (setf (symbol-function 'present-target-format) orig-tf)))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 
