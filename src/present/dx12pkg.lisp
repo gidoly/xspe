@@ -21,7 +21,8 @@
     #:present-stage-invalidate #:present-stage-invalidate-range
     #:present-vrepack-lookup #:present-vrepack-store
     #:present-tmemo-invalidate #:present-tmemo-lookup #:present-tmemo-store
-    #:present-tkind-lookup #:present-tkind-store
+    #:present-rt-tmemo-invalidate #:present-rt-tmemo-lookup #:present-rt-tmemo-store
+    #:present-tkind-lookup #:present-tkind-store #:present-dx12-gwin-has-p
     #:*present-cbufcache* #:pcb-active #:pcb-hits #:pcb-misses #:pcb-dedups #:pcb-bind-skipped #:pcb-invalidated
     #:present-cbuf-invalidate #:present-cbuf-invalidate-range
     #:present-emit-dynamic-state #:present-invalidate-dyn-state

@@ -71,7 +71,8 @@
     #:present-stage-invalidate #:present-stage-invalidate-range
     #:present-vrepack-lookup #:present-vrepack-store
     #:present-tmemo-invalidate #:present-tmemo-lookup #:present-tmemo-store
-    #:present-tkind-lookup #:present-tkind-store
+    #:present-rt-tmemo-invalidate #:present-rt-tmemo-lookup #:present-rt-tmemo-store
+    #:present-tkind-lookup #:present-tkind-store #:present-vk-ssbo-has-p
     #:*present-cbufcache* #:pcb-valid #:pcb-hits #:pcb-misses #:pcb-dedups #:pcb-invalidated
     #:present-cbuf-invalidate #:present-cbuf-invalidate-range
     #:present-paged-put #:present-paged-put-wmem #:present-paged-get #:present-texpart-resolve

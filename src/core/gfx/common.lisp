@@ -670,7 +670,9 @@
        (uploads 0 :type u32)
        (last-upload 0 :type u32)
        (active 0 :type u32)
-       (bloom 0 :type u64)
+       (pbm-all 0 :type u8)
+       (pbm (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+        :type (simple-array (unsigned-byte 64) (64)))
        (valid (make-array ,n :element-type '(unsigned-byte 8) :initial-element 0)
         :type (simple-array (unsigned-byte 8) (,n)))
        (address (make-array ,n :element-type '(unsigned-byte 64) :initial-element 0)
@@ -688,20 +690,47 @@
 (declaim (type present-bufcache *present-bufcache*))
 (defparameter *present-bufcache* (make-present-bufcache))
 
-(defun present-range-bloom-mask (address bytes)
-  "64-bit page-index bloom mask for guest range [ADDRESS, ADDRESS + BYTES) (4 KiB pages, #xFFFFFFFFFFFFFFFF if >16 pages)."
-  (declare (type u64 address bytes))
-  (when (= bytes 0) (return-from present-range-bloom-mask 0))
+(defun present-pbm-clear (bm)
+  "Clear a 4096-bit (64 x u64) page-hash bitmap BM."
+  (declare (type (simple-array (unsigned-byte 64) (64)) bm))
+  (dotimes (i 64) (setf (aref bm i) 0))
+  nil)
+
+(defun present-pbm-add (bm address bytes)
+  "Mark 4 KiB pages of [ADDRESS, ADDRESS + BYTES) in 4096-bit page-hash bitmap BM -> 1 if overflow (>64 pages), else 0."
+  (declare (type (simple-array (unsigned-byte 64) (64)) bm) (type u64 address bytes))
+  (when (= bytes 0) (return-from present-pbm-add 0))
   (let* ((p0 (ash address -12))
          (end (if (> bytes (- #xFFFFFFFFFFFFFFFF address)) #xFFFFFFFFFFFFFFFF (+ address bytes -1)))
          (p1 (ash end -12))
          (np (+ (- p1 p0) 1)))
     (declare (type u64 p0 end p1 np))
-    (when (> np 16) (return-from present-range-bloom-mask #xFFFFFFFFFFFFFFFF))
-    (let ((m 0))
-      (declare (type u64 m))
-      (dotimes (k (wrap 32 np) m)
-        (setq m (logior m (ash 1 (logand (+ p0 k) 63))))))))
+    (when (> np 64) (return-from present-pbm-add 1))
+    (dotimes (k (wrap 32 np) 0)
+      (let* ((pg (+ p0 k))
+             (w (logand (ash pg -6) 63))
+             (b (logand pg 63)))
+        (declare (type u64 pg) (type u32 w b))
+        (setf (aref bm w) (logior (aref bm w) (ash 1 b)))))))
+
+(defun present-pbm-hit-p (bm all-flag address bytes)
+  "1 when [ADDRESS, ADDRESS + BYTES) hits 4096-bit page-hash bitmap BM (or ALL-FLAG /= 0), else 0."
+  (declare (type (simple-array (unsigned-byte 64) (64)) bm) (type u8 all-flag) (type u64 address bytes))
+  (when (/= all-flag 0) (return-from present-pbm-hit-p 1))
+  (when (= bytes 0) (return-from present-pbm-hit-p 0))
+  (let* ((p0 (ash address -12))
+         (end (if (> bytes (- #xFFFFFFFFFFFFFFFF address)) #xFFFFFFFFFFFFFFFF (+ address bytes -1)))
+         (p1 (ash end -12))
+         (np (+ (- p1 p0) 1)))
+    (declare (type u64 p0 end p1 np))
+    (when (> np 64) (return-from present-pbm-hit-p 1))
+    (dotimes (k (wrap 32 np) 0)
+      (let* ((pg (+ p0 k))
+             (w (logand (ash pg -6) 63))
+             (b (logand pg 63)))
+        (declare (type u64 pg) (type u32 w b))
+        (when (logbitp b (aref bm w))
+          (return-from present-pbm-hit-p 1))))))
 
 (defun present-bufcache-reset-ring ()
   "Clear host-upload-ring entries in *PRESENT-BUFCACHE* and *PRESENT-VREPACK* without wiping guest-memory IB max-vertex cache."
@@ -710,7 +739,8 @@
       (dotimes (i (+present-bufcache-cap+))
         (setf (aref (pbc-valid bc) i) 0))
       (setf (pbc-active bc) 0))
-    (setf (pbc-bloom bc) 0))
+    (present-pbm-clear (pbc-pbm bc))
+    (setf (pbc-pbm-all bc) 0))
   (present-vrepack-reset-ring)
   nil)
 
@@ -724,10 +754,9 @@
   "invalidate cached staged-buffer entries overlapping [ADDRESS, ADDRESS + BYTES)"
   (declare (type u64 address bytes))
   (when (= bytes 0) (return-from present-stage-invalidate-range nil))
-  (let ((bc *present-bufcache*)
-        (bmask (present-range-bloom-mask address bytes)))
-    (declare (type u64 bmask))
-    (when (and (> (pbc-active bc) 0) (/= (logand (pbc-bloom bc) bmask) 0))
+  (let ((bc *present-bufcache*))
+    (when (and (> (pbc-active bc) 0)
+               (/= (present-pbm-hit-p (pbc-pbm bc) (pbc-pbm-all bc) address bytes) 0))
       (let ((end (if (> bytes (- #xFFFFFFFFFFFFFFFF address))
                      #xFFFFFFFFFFFFFFFF
                      (+ address bytes))))
@@ -745,9 +774,10 @@
                       (pbc-active bc) (- (pbc-active bc) 1)
                       (pbc-invalidated bc) (+ (pbc-invalidated bc) 1))))))
         (when (= (pbc-active bc) 0)
-          (setf (pbc-bloom bc) 0))))
-    (present-vrepack-invalidate-range address bytes bmask)
-    (present-ibmax-invalidate-range address bytes bmask))
+          (present-pbm-clear (pbc-pbm bc))
+          (setf (pbc-pbm-all bc) 0))))
+    (present-vrepack-invalidate-range address bytes)
+    (present-ibmax-invalidate-range address bytes))
   nil)
 
 (defun present-stage-slot (address bytes)
@@ -820,8 +850,9 @@
           (aref (pbc-address bc) slot) address
           (aref (pbc-bytes bc) slot) bytes
           (aref (pbc-offset bc) slot) at
-          (pbc-last-upload bc) cur-up
-          (pbc-bloom bc) (logior (pbc-bloom bc) (present-range-bloom-mask address bytes)))
+          (pbc-last-upload bc) cur-up)
+    (when (/= (present-pbm-add (pbc-pbm bc) address bytes) 0)
+      (setf (pbc-pbm-all bc) 1))
     at))
 
 ;;; ---- shared repacked vertex buffer cache (all backends, prefix-matched by element count) ------------------
@@ -846,7 +877,9 @@
   (uploads 0 :type (unsigned-byte 32))
   (last-upload 0 :type (unsigned-byte 32))
   (active 0 :type (unsigned-byte 32))
-  (bloom 0 :type (unsigned-byte 64)))
+  (pbm-all 0 :type (unsigned-byte 8))
+  (pbm (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64))))
 
 (declaim (type present-vrepack *present-vrepack*))
 (defparameter *present-vrepack* (make-present-vrepack))
@@ -858,14 +891,16 @@
       (dotimes (i (+present-vrepack-cap+))
         (setf (aref (pvr-valid vr) i) 0))
       (setf (pvr-active vr) 0))
-    (setf (pvr-bloom vr) 0))
+    (present-pbm-clear (pvr-pbm vr))
+    (setf (pvr-pbm-all vr) 0))
   nil)
 
-(defun present-vrepack-invalidate-range (address bytes bmask)
+(defun present-vrepack-invalidate-range (address bytes)
   "Invalidate cached repacked vertex buffers whose guest span overlaps [ADDRESS, ADDRESS + BYTES)."
-  (declare (type u64 address bytes bmask))
+  (declare (type u64 address bytes))
   (let ((vr *present-vrepack*))
-    (when (and (> (pvr-active vr) 0) (/= (logand (pvr-bloom vr) bmask) 0))
+    (when (and (> (pvr-active vr) 0)
+               (/= (present-pbm-hit-p (pvr-pbm vr) (pvr-pbm-all vr) address bytes) 0))
       (let ((end (if (> bytes (- #xFFFFFFFFFFFFFFFF address))
                      #xFFFFFFFFFFFFFFFF
                      (+ address bytes))))
@@ -882,7 +917,8 @@
                 (setf (aref (pvr-valid vr) i) 0
                       (pvr-active vr) (- (pvr-active vr) 1))))))
         (when (= (pvr-active vr) 0)
-          (setf (pvr-bloom vr) 0)))))
+          (present-pbm-clear (pvr-pbm vr))
+          (setf (pvr-pbm-all vr) 0)))))
   nil)
 
 (defun present-vrepack-slot (gbase stride code)
@@ -946,8 +982,9 @@
           (aref (pvr-code vr) slot) code
           (aref (pvr-elems vr) slot) elems
           (aref (pvr-offset vr) slot) at
-          (pvr-last-upload vr) cur-up
-          (pvr-bloom vr) (logior (pvr-bloom vr) (present-range-bloom-mask gbase gbytes)))
+          (pvr-last-upload vr) cur-up)
+    (when (/= (present-pbm-add (pvr-pbm vr) gbase gbytes) 0)
+      (setf (pvr-pbm-all vr) 1))
     at))
 
 ;;; ---- indexed-draw max-vertex cache (shared across all backends) -------------------------------------------
@@ -966,7 +1003,9 @@
   (gen (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (256)))
   (epoch 1 :type (unsigned-byte 32))
-  (bloom 0 :type (unsigned-byte 64)))
+  (pbm-all 0 :type (unsigned-byte 8))
+  (pbm (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64))))
 
 (declaim (type present-ibmax *present-ibmax*))
 (defparameter *present-ibmax* (make-present-ibmax))
@@ -980,14 +1019,15 @@
       (dotimes (i (+present-ibmax-cap+)) (setf (aref (ibmx-gen c) i) 0))
       (setq e 1))
     (setf (ibmx-epoch c) e
-          (ibmx-bloom c) 0))
+          (ibmx-pbm-all c) 0)
+    (present-pbm-clear (ibmx-pbm c)))
   nil)
 
-(defun present-ibmax-invalidate-range (address bytes bmask)
+(defun present-ibmax-invalidate-range (address bytes)
   "Invalidate cached index-buffer max-vertex entries overlapping [ADDRESS, ADDRESS + BYTES)."
-  (declare (type u64 address bytes bmask))
+  (declare (type u64 address bytes))
   (let ((c *present-ibmax*))
-    (when (/= (logand (ibmx-bloom c) bmask) 0)
+    (when (/= (present-pbm-hit-p (ibmx-pbm c) (ibmx-pbm-all c) address bytes) 0)
       (let ((ep (ibmx-epoch c))
             (end (if (> bytes (- #xFFFFFFFFFFFFFFFF address)) #xFFFFFFFFFFFFFFFF (+ address bytes))))
         (declare (type u32 ep) (type u64 end))
@@ -1030,8 +1070,9 @@
           (aref (ibmx-icnt c) s) icnt
           (aref (ibmx-elem c) s) elem
           (aref (ibmx-maxv c) s) maxv
-          (aref (ibmx-gen c) s) (ibmx-epoch c)
-          (ibmx-bloom c) (logior (ibmx-bloom c) (present-range-bloom-mask addr (* (the u64 icnt) elem))))
+          (aref (ibmx-gen c) s) (ibmx-epoch c))
+    (when (/= (present-pbm-add (ibmx-pbm c) addr (* (the u64 icnt) elem)) 0)
+      (setf (ibmx-pbm-all c) 1))
     maxv))
 
 ;;; ---- shared per-unit texture-handle memoization cache (non-RT sampled textures) ----------------------------
@@ -1059,10 +1100,64 @@
    :type (simple-array (unsigned-byte 32) (512)))
   (tk-kind (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (512)))
-  (epoch 1 :type (unsigned-byte 32)))
+  (epoch 1 :type (unsigned-byte 32))
+  ;; per-pass RT texture-unit memoization (256 entries, invalidated in O(1) when render pass changes)
+  (rt-handle (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (256)))
+  (rt-tag (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (256)))
+  (rt-view (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (256)))
+  (rt-smp (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (256)))
+  (rt-gen (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (256)))
+  (rt-epoch 1 :type (unsigned-byte 32)))
 
 (declaim (type present-tmemo *present-tmemo*))
 (defparameter *present-tmemo* (make-present-tmemo))
+
+(defun present-rt-tmemo-invalidate ()
+  "Invalidate per-pass RT texture-unit memoization in O(1)."
+  (let* ((c *present-tmemo*)
+         (e (wrap 32 (+ (ptm-rt-epoch c) 1))))
+    (declare (type u32 e))
+    (when (= e 0)
+      (dotimes (i 256) (setf (aref (ptm-rt-gen c) i) 0))
+      (setq e 1))
+    (setf (ptm-rt-epoch c) e))
+  nil)
+
+(defun present-rt-tmemo-lookup (handle tag)
+  "Look up cached per-pass RT (VIEW, SMP) for (HANDLE, TAG) -> (values hit view smp)."
+  (declare (type u32 handle tag))
+  (let* ((c *present-tmemo*)
+         (s (logand (logxor handle (ash handle -8) (wrap 32 (* tag #x9E3779B1))) 255))
+         (ep (ptm-rt-epoch c)))
+    (declare (type u32 s ep))
+    (if (and (/= ep 0)
+             (= (aref (ptm-rt-gen c) s) ep)
+             (= (aref (ptm-rt-handle c) s) handle)
+             (= (aref (ptm-rt-tag c) s) tag))
+        (values 1 (aref (ptm-rt-view c) s) (aref (ptm-rt-smp c) s))
+        (values 0 0 0))))
+
+(defun present-rt-tmemo-store (handle tag view smp)
+  "Store resolved (VIEW, SMP) for a non-attached RT sampled texture within the current pass."
+  (declare (type u32 handle tag) (type u64 view smp))
+  (let* ((c *present-tmemo*)
+         (s (logand (logxor handle (ash handle -8) (wrap 32 (* tag #x9E3779B1))) 255))
+         (ep (ptm-rt-epoch c)))
+    (declare (type u32 s ep))
+    (when (= ep 0)
+      (setq ep 1)
+      (setf (ptm-rt-epoch c) 1))
+    (setf (aref (ptm-rt-handle c) s) handle
+          (aref (ptm-rt-tag c) s) tag
+          (aref (ptm-rt-view c) s) view
+          (aref (ptm-rt-smp c) s) smp
+          (aref (ptm-rt-gen c) s) ep))
+  nil)
 
 (defun present-tmemo-invalidate ()
   "Invalidate all cached texture-unit handle resolutions and TIC numeric kinds in O(1)."
@@ -1075,6 +1170,7 @@
               (aref (ptm-tk-gen c) i) 0))
       (setq e 1))
     (setf (ptm-epoch c) e))
+  (present-rt-tmemo-invalidate)
   nil)
 
 (defun present-tkind-lookup (tic frame)

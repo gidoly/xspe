@@ -36,6 +36,7 @@
     #:present-stage-invalidate #:present-stage-invalidate-range
     #:present-bufcache-lookup #:present-bufcache-store
     #:present-vrepack-lookup #:present-vrepack-store
+    #:present-rt-tmemo-invalidate #:present-rt-tmemo-lookup #:present-rt-tmemo-store
     ;; pictures a machine makes itself (mtlframe.lisp)
     #:present-picture #:present-picture-put #:present-picture-guest #:present-show #:present-show-black
     #:present-shot

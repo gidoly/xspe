@@ -120,7 +120,9 @@
        (last-upload 0 :type u32)
        (draw-serial 0 :type u32)
        (active 0 :type u32)
-       (bloom 0 :type u64)
+       (pbm-all 0 :type u8)
+       (pbm (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+        :type (simple-array (unsigned-byte 64) (64)))
        (valid (make-array ,n :element-type '(unsigned-byte 8) :initial-element 0)
         :type (simple-array (unsigned-byte 8) (,n)))
        (address (make-array ,n :element-type '(unsigned-byte 64) :initial-element 0)
@@ -171,7 +173,8 @@
       (dotimes (i (+present-cbufcache-cap+))
         (setf (aref (pcb-valid cc) i) 0))
       (setf (pcb-active cc) 0))
-    (setf (pcb-bloom cc) 0))
+    (present-pbm-clear (pcb-pbm cc))
+    (setf (pcb-pbm-all cc) 0))
   (present-cbuf-reset-bound)
   nil)
 
@@ -180,7 +183,7 @@
   (declare (type u64 address bytes))
   (let ((cc *present-cbufcache*))
     (when (and (> (pcb-active cc) 0) (> bytes 0)
-               (/= (logand (pcb-bloom cc) (present-range-bloom-mask address bytes)) 0))
+               (/= (present-pbm-hit-p (pcb-pbm cc) (pcb-pbm-all cc) address bytes) 0))
       (let ((end (if (> bytes (- #xFFFFFFFFFFFFFFFF address))
                      #xFFFFFFFFFFFFFFFF
                      (+ address bytes))))
@@ -198,7 +201,8 @@
                       (pcb-active cc) (- (pcb-active cc) 1)
                       (pcb-invalidated cc) (+ (pcb-invalidated cc) 1))))))
         (when (= (pcb-active cc) 0)
-          (setf (pcb-bloom cc) 0)))))
+          (present-pbm-clear (pcb-pbm cc))
+          (setf (pcb-pbm-all cc) 0)))))
   nil)
 
 (defun present-reset (p)
@@ -865,8 +869,9 @@
                 (aref (pcb-bytes cc) slot) csz
                 (aref (pcb-offset cc) slot) off
                 (aref (pcb-staged-draw cc) slot) dser
-                (pcb-last-upload cc) (pr-upload p)
-                (pcb-bloom cc) (logior (pcb-bloom cc) (present-range-bloom-mask addr csz)))
+                (pcb-last-upload cc) (pr-upload p))
+          (when (/= (present-pbm-add (pcb-pbm cc) addr csz) 0)
+            (setf (pcb-pbm-all cc) 1))
           off)))))
 
 (declaim (type (simple-array (unsigned-byte 32) (18)) *present-cbv-tbl-off* *present-cbv-tbl-sz*))
@@ -893,6 +898,16 @@
         *present-dx12-gwin-next* 440
         *present-dx12-gwin-dirty* 1)
   nil)
+
+(defun present-dx12-gwin-has-p (addr sz)
+  "1 when [ADDR, ADDR + min(SZ, 4 MiB)) is already staged in this frame's persistent DX12 SSBO window cache."
+  (declare (type u64 addr sz))
+  (let ((need (min sz (* 4 1024 1024))))
+    (declare (type u64 need))
+    (dotimes (gi *present-dx12-gwin-count* 0)
+      (when (and (= (aref *present-dx12-gwin-addr* gi) addr)
+                 (<= need (the u64 (aref *present-dx12-gwin-size* gi))))
+        (return 1)))))
 
 (defun present-dx12-win-reset ()
   "Clear pending DX12 graphics SSBO window ranges for the next draw."
@@ -2341,6 +2356,7 @@
   (declare (type u32 color-img depth-img stencil x y w h aspects)
            (type single-float r g b a depth))
   (present-cmd-lock)
+  (present-rt-tmemo-invalidate)
   (let* ((p *present*)
          (cmd (if (/= (pr-cmd p) 0) (pr-cmd p) (present-frame p)))
          (ar (pr-arena p)))
@@ -2371,6 +2387,7 @@
           (setq dirty 1)
           (return))))
     (when (= dirty 1)
+      (present-rt-tmemo-invalidate)
       (dx12-emit-render-targets ar cmd g)
       (setf (pr-dyn-rt-valid p) 1
             (pr-dyn-rt-count p) n

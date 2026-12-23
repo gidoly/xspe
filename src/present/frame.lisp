@@ -618,7 +618,8 @@
             (setf (pr-pp-barriers-surgical p) (+ (pr-pp-barriers-surgical p) 1)))
           (setf (pr-pp-barriers-elided p) (+ (pr-pp-barriers-elided p) 1)))
       (setf (pr-pass-open p) 0 (pr-pass-cached p) 0 (pr-kept-valid p) 0
-            (pr-pass-serial p) (+ (pr-pass-serial p) 1))))
+            (pr-pass-serial p) (+ (pr-pass-serial p) 1))
+      (present-rt-tmemo-invalidate)))
   nil)
 
 (defun present-end-pass (p)
@@ -961,7 +962,8 @@
         (vka-reset *present-arena*)
         (setf (pr-pass-open p) 1 (pr-pass-count p) n (pr-pass-depth p) depth
               (pr-pass-width p) w (pr-pass-height p) h (pr-pass-layers p) layers
-              (pr-pass-serial p) (+ (pr-pass-serial p) 1))))
+              (pr-pass-serial p) (+ (pr-pass-serial p) 1))
+        (present-rt-tmemo-invalidate)))
     (setf (gfx-ref pg color-target count) n)
     (dotimes (i 8)
       (setf (aref (pr-pass-caddr p) i) (if (< i n) (gfx-ref g attachment i address) 0)
@@ -995,7 +997,8 @@
     (let ((gfx pg))
       (vk-emit-begin-rendering *present-arena* (pr-cb p) gfx 0))
     (vka-reset *present-arena*)
-    (setf (pr-pass-open p) 1 (pr-pass-cached p) 0 (pr-pass-serial p) (+ (pr-pass-serial p) 1)))
+    (setf (pr-pass-open p) 1 (pr-pass-cached p) 0 (pr-pass-serial p) (+ (pr-pass-serial p) 1))
+    (present-rt-tmemo-invalidate))
   nil)
 
 (defun present-try-defer-clear (p g)

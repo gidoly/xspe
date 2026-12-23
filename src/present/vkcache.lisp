@@ -499,7 +499,9 @@
    :type (simple-array (unsigned-byte 32) (128)))
   ;; per-frame 512-entry tail constant-buffer cache (reused across draws via VK_WHOLE_SIZE dynamic offset)
   (tcb-active 0 :type (unsigned-byte 32))
-  (tcb-bloom 0 :type (unsigned-byte 64))
+  (tcb-pbm-all 0 :type (unsigned-byte 8))
+  (tcb-pbm (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64)))
   (tcb-valid (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (512)))
   (tcb-addr (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -536,7 +538,8 @@
   (when (> (pcb-tcb-active cc) 0)
     (dotimes (i 512) (setf (aref (pcb-tcb-valid cc) i) 0))
     (setf (pcb-tcb-active cc) 0))
-  (setf (pcb-tcb-bloom cc) 0)
+  (present-pbm-clear (pcb-tcb-pbm cc))
+  (setf (pcb-tcb-pbm-all cc) 0)
   nil)
 
 (defun present-cbuf-invalidate ()
@@ -553,9 +556,8 @@
     (when (> bytes 0)
       (let ((end (if (> bytes (- #xFFFFFFFFFFFFFFFF address))
                      #xFFFFFFFFFFFFFFFF
-                     (+ address bytes)))
-            (bmask (present-range-bloom-mask address bytes)))
-        (declare (type u64 end bmask))
+                     (+ address bytes))))
+        (declare (type u64 end))
         (when (= (pcb-valid cc) 1)
           (let ((n (pcb-bank-count cc)))
             (declare (type u32 n))
@@ -570,7 +572,8 @@
                   (setf (pcb-valid cc) 0
                         (pcb-invalidated cc) (+ (pcb-invalidated cc) 1))
                   (return))))))
-        (when (and (> (pcb-tcb-active cc) 0) (/= (logand (pcb-tcb-bloom cc) bmask) 0))
+        (when (and (> (pcb-tcb-active cc) 0)
+                   (/= (present-pbm-hit-p (pcb-tcb-pbm cc) (pcb-tcb-pbm-all cc) address bytes) 0))
           (dotimes (i 512)
             (when (= (aref (pcb-tcb-valid cc) i) 1)
               (let* ((ta (aref (pcb-tcb-addr cc) i))
@@ -584,7 +587,8 @@
                         (pcb-tcb-active cc) (- (pcb-tcb-active cc) 1)
                         (pcb-valid cc) 0)))))
           (when (= (pcb-tcb-active cc) 0)
-            (setf (pcb-tcb-bloom cc) 0)))
+            (present-pbm-clear (pcb-tcb-pbm cc))
+            (setf (pcb-tcb-pbm-all cc) 0)))
         (let ((sc (pcb-ssbo-count cc)))
           (declare (type u32 sc))
           (dotimes (j sc)
@@ -600,6 +604,20 @@
                     (setf (aref (pcb-ssbo-size cc) j) 0
                           (pcb-valid cc) 0))))))))))
   nil)
+
+(defun present-vk-ssbo-has-p (p addr sz)
+  "1 when [ADDR, ADDR + min(SZ, 16 MiB)) is already staged in this frame's persistent Vulkan SSBO cache."
+  (declare (type present p) (type u64 addr sz))
+  (let ((cc *present-cbufcache*))
+    (when (/= (pcb-ssbo-frame cc) (pr-frames p))
+      (return-from present-vk-ssbo-has-p 0))
+    (let ((need (min sz (* 16 1024 1024)))
+          (cnt (pcb-ssbo-count cc)))
+      (declare (type u64 need) (type u32 cnt))
+      (dotimes (j cnt 0)
+        (when (and (= (aref (pcb-ssbo-addr cc) j) addr)
+                   (<= need (the u64 (aref (pcb-ssbo-size cc) j))))
+          (return 1))))))
 
 (defun present-cbuf-match-p (cc p gfx va-limit max-cbuf-bytes mask0 mask1 fixed-data corner-mask ps-bits aref-bits win-used wcount)
   "1 when *PRESENT-CBUFCACHE* matches the current command buffer, upload epoch, active constant banks, and SSBO windows"
@@ -756,8 +774,9 @@
                                         (aref (pcb-tcb-addr cc) tslot) address
                                         (aref (pcb-tcb-size cc) tslot) sz32
                                         (aref (pcb-tcb-off cc) tslot) toff
-                                        (pcb-tcb-bloom cc) (logior (pcb-tcb-bloom cc) (present-range-bloom-mask address sz32))
-                                        (pcb-ssbo-used cc) (+ used need))))))
+                                        (pcb-ssbo-used cc) (+ used need))
+                                  (when (/= (present-pbm-add (pcb-tcb-pbm cc) address sz32) 0)
+                                    (setf (pcb-tcb-pbm-all cc) 1))))))
                           (when (and (/= toff #xFFFFFFFF) (>= toff at))
                             (setq found-word (ash (- toff at) -2)))))
                       (cond
