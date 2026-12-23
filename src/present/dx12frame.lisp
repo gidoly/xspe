@@ -1553,7 +1553,7 @@
                                              (gfx-ref g draw first) (gfx-ref g draw first-instance)
                                              (if (= (gfx-ref g draw kind) (gfx-code draw-kind indexed)) 1 0)
                                              (gfx-ref g draw count) (gfx-ref g draw first)
-                                             (gfx-ref g draw vertex-offset))
+                                             (gfx-ref g draw vertex-offset) 1)
                           0)
                        (progn (maybe-prof-dispatch-skip 7) (values 7 img))
                        (progn (maybe-prof-dispatch) (values 1 img)))))
@@ -2539,10 +2539,10 @@
               (aref (pr-dyn-sc-h p) i) (gfx-ref g scissor i height))))
     dirty))
 
-(defun present-emit-dynamic-state (p ar cmd g)
+(defun present-emit-dynamic-state (p ar cmd g &optional (skip-views 0))
   "Emit only the dynamic Direct3D 12 command-list states that differ from what is already set on CMD.
    Returns the dirty-group bitmask (+PRESENT-DYN-*) that was emitted and updates PR-DYN-* counters."
-  (declare (type present p) (type dx12-arena ar) (type u64 cmd) (type core:gfx g))
+  (declare (type present p) (type dx12-arena ar) (type u64 cmd) (type core:gfx g) (type u8 skip-views))
   (let ((dv (pr-dyn-valid p))
         (dirty 0)
         (emitted 0)
@@ -2552,10 +2552,11 @@
         (ref0 (gfx-ref g stencil-face 0 reference)))
     (declare (type u1 dv) (type u32 dirty emitted topo ref0)
              (type single-float bcr bcg bcb bca))
-    (when (= (present-emit-viewports-if-dirty p ar cmd g) 1)
-      (setq dirty (logior dirty +present-dyn-vp+) emitted (+ emitted 1)))
-    (when (= (present-emit-scissors-if-dirty p ar cmd g) 1)
-      (setq dirty (logior dirty +present-dyn-sc+) emitted (+ emitted 1)))
+    (when (= skip-views 0)
+      (when (= (present-emit-viewports-if-dirty p ar cmd g) 1)
+        (setq dirty (logior dirty +present-dyn-vp+) emitted (+ emitted 1)))
+      (when (= (present-emit-scissors-if-dirty p ar cmd g) 1)
+        (setq dirty (logior dirty +present-dyn-sc+) emitted (+ emitted 1))))
     (when (or (= dv 0) (/= (pr-dyn-topo p) topo))
       (dx12-emit-topology cmd topo)
       (setf (pr-dyn-topo p) topo)
@@ -2624,7 +2625,8 @@
                     (pr-dyn-ib-loc p) ib-loc
                     (pr-dyn-ib-size p) ib-sz
                     (pr-dyn-ib-type p) ib-ty))))))
-    (present-emit-render-targets-if-dirty p ar cmd g)
+    (when (= skip-views 0)
+      (present-emit-render-targets-if-dirty p ar cmd g))
     (setf (pr-dyn-valid p) 1
           (pr-dyn-draws p) (+ (pr-dyn-draws p) 1)
           (pr-dyn-emitted p) (+ (pr-dyn-emitted p) emitted)
@@ -2694,11 +2696,11 @@
         (host-dx12-cmd-set-pipeline-state cmd pso))
       pso)))
 
-(defun present-draw-call (g vertex-count instance-count first-vertex base-instance indexed index-count first-index base-vertex)
+(defun present-draw-call (g vertex-count instance-count first-vertex base-instance indexed index-count first-index base-vertex &optional (skip-views 0))
   "Bind dirty dynamic state matching G and issue DrawInstanced or DrawIndexedInstanced."
   (declare (type core:gfx g)
            (type u32 vertex-count instance-count first-vertex base-instance indexed index-count first-index)
-           (type s32 base-vertex))
+           (type s32 base-vertex) (type u8 skip-views))
   (let* ((p *present*)
          (ar (pr-arena p))
          (pso (if (/= (pr-pipeline p) 0) (pr-pipeline p) (present-pipeline g)))
@@ -2706,7 +2708,7 @@
     (declare (type u64 pso cmd))
     (when (or (= pso 0) (= (pr-pipeline p) 0) (= cmd 0))
       (return-from present-draw-call 0))
-    (present-emit-dynamic-state p ar cmd g)
+    (present-emit-dynamic-state p ar cmd g skip-views)
     (dx12a-reset ar)
     (let ((bslot (pr-base-inst-slot p))
           (dn1 (if (= (gfx-ref g raster depth-negative-one) 1) #x3F000000 0)))
