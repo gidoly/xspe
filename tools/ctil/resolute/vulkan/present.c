@@ -302,6 +302,8 @@ static struct {
 	/* images freed while a frame is recording or in flight: destroyed once that slot's fence completes */
 	struct target retire[FRAMES_IN_FLIGHT][MAX_IMAGES];
 	uint32_t nretire[FRAMES_IN_FLIGHT];
+	struct target rt_pool[64];
+	uint32_t rt_pool_n;
 	/* image views and samplers freed while a frame is recording or in flight */
 	VkImageView *retire_views[FRAMES_IN_FLIGHT];
 	uint32_t nretire_views[FRAMES_IN_FLIGHT], cap_retire_views[FRAMES_IN_FLIGHT];
@@ -938,8 +940,15 @@ static void destroy_image(struct target *t)
 static void drain_retire(uint32_t s)
 {
 	uint32_t i;
-	for (i = 0; i < P.nretire[s]; i++)
-		destroy_image(&P.retire[s][i]);
+	for (i = 0; i < P.nretire[s]; i++) {
+		struct target *rt = &P.retire[s][i];
+		if (rt->image && !(rt->flags & 8u) && rt->extent <= 1u && rt->levels <= 1u && P.rt_pool_n < 64u) {
+			P.rt_pool[P.rt_pool_n++] = *rt;
+			memset(rt, 0, sizeof *rt);
+		} else {
+			destroy_image(rt);
+		}
+	}
 	P.nretire[s] = 0;
 	for (i = 0; i < P.nretire_views[s]; i++)
 		if (P.retire_views[s][i])
@@ -2552,6 +2561,9 @@ void CTIL_N(host_vkp_close)(void)
 		P.cap_retire_views[i] = 0;
 		P.cap_retire_samplers[i] = 0;
 	}
+	for (i = 0; i < P.rt_pool_n; i++)
+		destroy_image(&P.rt_pool[i]);
+	P.rt_pool_n = 0;
 	for (i = 0; i < P.nimg; i++)
 		destroy_image(&P.img[i]);
 	destroy_image(&P.out);
@@ -2814,34 +2826,50 @@ uint32_t CTIL_N(host_vkp_image_layers)(uint32_t width, uint32_t height, uint32_t
 	if (storage_ok(format))
 		usage |= VK_IMAGE_USAGE_STORAGE_BIT;     /* a compute program may store to it */
 	t = &P.img[slot];
-	if (make_layered_image(t, width, height, format, layers, usage)) {
-		destroy_image(t);
-		return 0;
-	}
 	{
-		VkImageSubresourceRange range;
-		memset(&range, 0, sizeof range);
-		range.aspectMask = aspects(format);
-		range.levelCount = 1;
-		range.layerCount = layers;
-		cb = (VkCommandBuffer)(uintptr_t)CTIL_N(host_vkp_frame_begin)();
-		if (!cb) {
+		uint32_t pi;
+		int pooled = 0;
+		for (pi = 0; pi < P.rt_pool_n; pi++) {
+			struct target *pt = &P.rt_pool[pi];
+			if (pt->image && pt->width == width && pt->height == height &&
+			    pt->format == format && pt->layers == layers) {
+				*t = *pt;
+				P.rt_pool[pi] = P.rt_pool[--P.rt_pool_n];
+				memset(&P.rt_pool[P.rt_pool_n], 0, sizeof P.rt_pool[0]);
+				pooled = 1;
+				break;
+			}
+		}
+		if (!pooled && make_layered_image(t, width, height, format, layers, usage)) {
 			destroy_image(t);
 			return 0;
 		}
-		barrier(cb, t->image, format, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-		flush_img_barriers(cb);
-		if (is_depth(format)) {
-			VkClearDepthStencilValue dz;
-			dz.depth = 1.0f;
-			dz.stencil = 0;
-			vkCmdClearDepthStencilImage(cb, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &dz, 1, &range);
-		} else {
-			VkClearColorValue zero;
-			memset(&zero, 0, sizeof zero);
-			vkCmdClearColorImage(cb, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &range);
+		{
+			VkImageSubresourceRange range;
+			memset(&range, 0, sizeof range);
+			range.aspectMask = aspects(format);
+			range.levelCount = 1;
+			range.layerCount = layers;
+			cb = (VkCommandBuffer)(uintptr_t)CTIL_N(host_vkp_frame_begin)();
+			if (!cb) {
+				destroy_image(t);
+				return 0;
+			}
+			barrier(cb, t->image, format, pooled ? t->layout : VK_IMAGE_LAYOUT_UNDEFINED,
+				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+			flush_img_barriers(cb);
+			if (is_depth(format)) {
+				VkClearDepthStencilValue dz;
+				dz.depth = 1.0f;
+				dz.stencil = 0;
+				vkCmdClearDepthStencilImage(cb, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &dz, 1, &range);
+			} else {
+				VkClearColorValue zero;
+				memset(&zero, 0, sizeof zero);
+				vkCmdClearColorImage(cb, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &range);
+			}
+			barrier(cb, t->image, format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, attachment_layout(format));
 		}
-		barrier(cb, t->image, format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, attachment_layout(format));
 	}
 	t->layout = attachment_layout(format);
 	t->levels = t->extent = 1;

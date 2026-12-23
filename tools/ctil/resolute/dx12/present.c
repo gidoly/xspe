@@ -227,8 +227,19 @@ static struct {
 	/* Tracked images & deferred retirement */
 	struct dx12p_target img[DX12P_MAX_IMAGES];
 	uint32_t nimg;
-	ID3D12Resource *retire[DX12P_IN_FLIGHT][DX12P_MAX_IMAGES];
+	struct dx12p_retired {
+		ID3D12Resource *res;
+		uint32_t w;
+		uint32_t h;
+		DXGI_FORMAT fmt;
+		D3D12_RESOURCE_STATES state;
+		int is_depth;
+		int is_rt;
+		int is_typeless;
+	} retire[DX12P_IN_FLIGHT][DX12P_MAX_IMAGES];
 	uint32_t nretire[DX12P_IN_FLIGHT];
+	struct dx12p_retired rt_pool[64];
+	uint32_t rt_pool_n;
 	/* Title / show rect state */
 	char title_buf[256];
 	size_t title_len;
@@ -451,8 +462,15 @@ static void drain_retire(uint32_t s)
 {
 	uint32_t i;
 	for (i = 0; i < P.nretire[s]; i++) {
-		if (P.retire[s][i])
-			ID3D12Resource_Release(P.retire[s][i]);
+		struct dx12p_retired *r = &P.retire[s][i];
+		if (!r->res)
+			continue;
+		if (r->is_rt && P.rt_pool_n < 64u) {
+			P.rt_pool[P.rt_pool_n++] = *r;
+		} else {
+			ID3D12Resource_Release(r->res);
+		}
+		r->res = NULL;
 	}
 	P.nretire[s] = 0;
 }
@@ -1361,6 +1379,13 @@ void CTIL_N(host_dx12p_close)(void)
 #endif
 	for (i = 0; i < DX12P_IN_FLIGHT; i++)
 		drain_retire(i);
+	for (i = 0; i < P.rt_pool_n; i++) {
+		if (P.rt_pool[i].res) {
+			ID3D12Resource_Release(P.rt_pool[i].res);
+			P.rt_pool[i].res = NULL;
+		}
+	}
+	P.rt_pool_n = 0;
 	for (i = 0; i < P.nimg; i++) {
 		if (P.img[i].res) {
 			ID3D12Resource_Release(P.img[i].res);
@@ -1665,6 +1690,20 @@ static uint32_t dx12p_image_create_ex(uint32_t width, uint32_t height, uint32_t 
 	if (idx >= DX12P_MAX_IMAGES)
 		return 0;
 	depth = is_depth_format(fmt);
+	if (!shared && !clear_val) {
+		uint32_t pi;
+		for (pi = 0; pi < P.rt_pool_n; pi++) {
+			struct dx12p_retired *r = &P.rt_pool[pi];
+			if (r->res && r->w == width && r->h == height && r->fmt == fmt && r->is_depth == depth) {
+				struct dx12p_retired hit = *r;
+				P.rt_pool[pi] = P.rt_pool[--P.rt_pool_n];
+				uint32_t id = dx12p_register_image_slot(idx, hit.res, width, height, fmt, hit.state, depth);
+				if (id)
+					P.img[id - 1u].is_typeless = hit.is_typeless;
+				return id;
+			}
+		}
+	}
 	heap_flags = shared ? D3D12_HEAP_FLAG_SHARED : D3D12_HEAP_FLAG_NONE;
 	init_state = shared ? D3D12_RESOURCE_STATE_COMMON
 			    : (depth ? D3D12_RESOURCE_STATE_DEPTH_WRITE : D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -2105,19 +2144,34 @@ void CTIL_N(host_dx12p_image_free)(uint32_t image)
 		P.last_shown_img = 0;
 	}
 	t = &P.img[image - 1u];
-	if (P.recording || P.slot_fence_val[0] > 0 || P.slot_fence_val[1] > 0) {
-		if (P.nretire[s] < DX12P_MAX_IMAGES) {
-			P.retire[s][P.nretire[s]++] = t->res;
-			memset(t, 0, sizeof *t);
-			return;
+	{
+		struct dx12p_retired r;
+		r.res = t->res;
+		r.w = t->w;
+		r.h = t->h;
+		r.fmt = t->fmt;
+		r.state = t->state;
+		r.is_depth = t->is_depth;
+		r.is_typeless = t->is_typeless;
+		r.is_rt = (!t->is_uma_direct && t->d <= 1u && t->layers <= 1u && t->levels <= 1u &&
+			   (t->has_rtv || t->has_dsv) && !(t->flags & 8u)) ? 1 : 0;
+		if (P.recording || P.slot_fence_val[0] > 0 || P.slot_fence_val[1] > 0) {
+			if (P.nretire[s] < DX12P_MAX_IMAGES) {
+				P.retire[s][P.nretire[s]++] = r;
+				memset(t, 0, sizeof *t);
+				return;
+			}
+			CTIL_N(host_dx12p_wait)();
+			for (i = 0; i < DX12P_IN_FLIGHT; i++) {
+				if (!P.recording || i != P.slot)
+					drain_retire(i);
+			}
 		}
-		CTIL_N(host_dx12p_wait)();
-		for (i = 0; i < DX12P_IN_FLIGHT; i++) {
-			if (!P.recording || i != P.slot)
-				drain_retire(i);
-		}
+		if (r.is_rt && P.rt_pool_n < 64u)
+			P.rt_pool[P.rt_pool_n++] = r;
+		else
+			ID3D12Resource_Release(r.res);
 	}
-	ID3D12Resource_Release(t->res);
 	memset(t, 0, sizeof *t);
 }
 
