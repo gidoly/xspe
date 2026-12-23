@@ -16,6 +16,8 @@ TREE = {
     '(defun once (x)\n  "a text with ( and ; and\n(a line that begins as a form does"\n  (list x #\\( #\\; \'|a (b| "\\"(")) ; a (comment\n'
     '#| (((\n#| nested |# ( |#\n(defconstant +wide+ #.(* 2 +nobody-knows+))\n',
     'src/z/c.lisp': "(in-package :a)\n(export '(later))\n(defun later () 1)\n(in-package :b)\n(defun f () (a:later))\n",
+    # one name alone, not in a list
+    'src/z/d.lisp': "(in-package :a)\n(eval-when (:compile-toplevel :load-toplevel :execute)\n  (export 'alone))\n(in-package :b)\n(defun h () (a:alone))\n",
     'tools/t.lisp': '(in-package :b)\n(defun g () (b::unseen))\n',
 }
 # what is planted: (file, the text, what is in its place, what the check must say)
@@ -24,6 +26,7 @@ FAULTS = (
     ('src/z/a.lisp', '"\\"("))', '"\\"(")))', 'src/z/a.lisp:6: one closing parenthesis too many'),
     ('src/z/c.lisp', '(a:later)', '(nosuch:later)', 'src/z/c.lisp:5: there is no package named NOSUCH'),
     ('src/z/c.lisp', "'(later)", "'(other)", 'src/z/c.lisp:5: symbol LATER is not external in package A'),
+    ('src/z/d.lisp', "'alone", "'other", 'src/z/d.lisp:5: symbol ALONE is not external in package A'),
     ('tools/t.lisp', '(in-package :b)', '(in-package :nosuch)', 'there is no package named NOSUCH'),
     ('tools/t.lisp', '(b::unseen))', '"no end))', 'tools/t.lisp:'),
 )

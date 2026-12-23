@@ -3,7 +3,7 @@
 
 (defpackage :present-rsx-scene
   (:use :cl :core :isa.rsx :present)
-  (:export #:+w+ #:+h+ #:run-scene #:snap-pixels #:hash-pixels))
+  (:export #:+w+ #:+h+ #:+control+ #:scene-memory #:scene-start #:run-scene #:snap-pixels #:hash-pixels))
 
 (in-package :present-rsx-scene)
 
@@ -62,9 +62,17 @@
   '(0.0 0.0 0.0 1.0  1.0 0.0 0.0 1.0  1.0 1.0 0.0 1.0
     0.0 0.0 0.0 1.0  1.0 1.0 0.0 1.0  0.0 1.0 0.0 1.0))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun scissor (x w y h)
+    "a scissor's two words, given for a picture of 32 x 24 and made as large as this one"
+    (list (logior (floor (* x +w+) 32) (ash (floor (* w +w+) 32) 16)) (logior (floor (* y +h+) 24) (ash (floor (* h +h+) 24) 16))))
+  (defun depth-offset ()
+    "where the depth surface is: past the colour surface, the programs (#x20000) and the texture (#x30000)"
+    (if (> (* 4 +w+ +h+) #x10000) #x40000 #x10000)))
+
 (defparameter *scene-src*
   `((NV4097_SET_CONTEXT_DMA_COLOR_A #xFEED0000 #xFEED0000)
-    (NV4097_SET_SURFACE_CLIP_HORIZONTAL ,(ash +w+ 16) ,(ash +h+ 16) #x148 ,(* 4 +w+) 0 #x10000)
+    (NV4097_SET_SURFACE_CLIP_HORIZONTAL ,(ash +w+ 16) ,(ash +h+ 16) #x148 ,(* 4 +w+) 0 ,(depth-offset))
     (NV4097_SET_SURFACE_PITCH_Z ,(* 4 +w+))
     (NV4097_SET_SURFACE_COLOR_TARGET 1)
     (NV4097_SET_VIEWPORT_HORIZONTAL ,(ash +w+ 16) ,(ash +h+ 16))
@@ -96,7 +104,7 @@
     ,@(draw 12 3)
     ;; 5: scissored triangle
     (NV4097_SET_BLEND_ENABLE 0)
-    (NV4097_SET_SCISSOR_HORIZONTAL ,(logior 24 (ash 6 16)) ,(logior 12 (ash 6 16)))
+    (NV4097_SET_SCISSOR_HORIZONTAL ,@(scissor 24 6 12 6))
     ,@(draw 15 3)
     (NV4097_SET_SCISSOR_HORIZONTAL ,(ash +w+ 16) ,(ash +h+ 16))
     ;; 6: flat shaded triangle
@@ -120,46 +128,49 @@
     (NV4097_SET_SHADER_PROGRAM #x21001)
     (NV4097_SET_VERTEX_DATA_ARRAY_OFFSET #x80100000 0 0 0 0 0 0 0 #x80102000)
     (NV4097_SET_VERTEX_DATA_ARRAY_FORMAT #x1042 0 0 0 0 0 0 0 #x1042)
-    (NV4097_SET_SCISSOR_HORIZONTAL ,(logior 16 (ash 8 16)) ,(logior 0 (ash 12 16)))
+    (NV4097_SET_SCISSOR_HORIZONTAL ,@(scissor 16 8 0 12))
     ,@(draw 21 6)
     ;; Use the bilinear filter on right half of textured quad
     (NV4097_SET_TEXTURE_FILTER ,(logior (ash 2 16) (ash 2 24)))
-    (NV4097_SET_SCISSOR_HORIZONTAL ,(logior 24 (ash 8 16)) ,(logior 0 (ash 12 16)))
+    (NV4097_SET_SCISSOR_HORIZONTAL ,@(scissor 24 8 0 12))
     ,@(draw 21 6)
     (NV4097_SET_SCISSOR_HORIZONTAL ,(ash +w+ 16) ,(ash +h+ 16))
     (GCM_FLIP_COMMAND 0)
     done
     (:jump done)))
 
+;; compiled programs take the scene as a table (am3ddraw.lisp)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun scene-memory ()
+    "what the scene has in memory -> a list of (address . word), and the end of its commands"
+    (let ((cmds (rsx-assemble #x1000 *scene-src*)) (all '()))
+      (flet ((words (at list) (loop for w in list for i from 0 do (push (cons (+ at (* 4 i)) w) all))))
+        ;; 2x2 A8R8G8B8 linear texture at local #xC0030000: Red, Green / Blue, White
+        (words #xC0030000 '(#xFFFF0000 #xFF00FF00 #xFF0000FF #xFFFFFFFF))
+        ;; Vertex arrays: positions at +io+#x100000, colours at +io+#x101000, UVs at +io+#x102000 (for verts 21..26)
+        (loop for (x y z w col) in *verts* for i from 0
+              do (words (+ +io+ #x100000 (* 16 i)) (mapcar #'f32-bits (list x y z w)))
+                 (words (+ +io+ #x101000 (* 4 i)) (list col)))
+        (words (+ +io+ #x102000 (* 16 21)) (mapcar #'f32-bits *uvs*))
+        (words #xC0020000 (fp-col0))
+        (words #xC0021000 (fp-tex0))
+        (words (+ +io+ #x1000) cmds))
+      (values (nreverse all) (cdr (assoc 'done (rsx-assemble-labels #x1000 *scene-src*)))))))
+
+(defun scene-start (r)
+  "the RSX as the scene finds it"
+  (setf (rsx-io-base r) +io+ (rsx-io-size r) #x1000000
+        (rsx-control r) +control+ (rsx-label-base r) +labels+
+        (aref (rsx-display-width r) 0) +w+ (aref (rsx-display-height r) 0) +h+
+        (aref (rsx-display-pitch r) 0) (* 4 +w+) (rsx-display-count r) 1)
+  r)
+
 (defun run-scene ()
-  (let ((r (make-rsx))
-        (cmds (rsx-assemble #x1000 *scene-src*))
-        (end (cdr (assoc 'done (rsx-assemble-labels #x1000 *scene-src*))))
-        (fp0 (fp-col0))
-        (fp1 (fp-tex0)))
-    (setf (rsx-io-base r) +io+ (rsx-io-size r) #x1000000
-          (rsx-control r) +control+ (rsx-label-base r) +labels+
-          (aref (rsx-display-width r) 0) +w+ (aref (rsx-display-height r) 0) +h+
-          (aref (rsx-display-pitch r) 0) (* 4 +w+) (rsx-display-count r) 1)
-    ;; 2x2 A8R8G8B8 linear texture at local #xC0030000: Red, Green / Blue, White
-    (mem-write 32 #xC0030000 #xFFFF0000)
-    (mem-write 32 #xC0030004 #xFF00FF00)
-    (mem-write 32 #xC0030008 #xFF0000FF)
-    (mem-write 32 #xC003000C #xFFFFFFFF)
-    ;; Vertex arrays: positions at +io+#x100000, colours at +io+#x101000, UVs at +io+#x102000 (for verts 21..26)
-    (loop for (x y z w col) in *verts* for i from 0
-          do (mem-write 32 (+ +io+ #x100000 (* 16 i) 0) (f32-bits x))
-             (mem-write 32 (+ +io+ #x100000 (* 16 i) 4) (f32-bits y))
-             (mem-write 32 (+ +io+ #x100000 (* 16 i) 8) (f32-bits z))
-             (mem-write 32 (+ +io+ #x100000 (* 16 i) 12) (f32-bits w))
-             (mem-write 32 (+ +io+ #x101000 (* 4 i)) col))
-    (loop for u in *uvs* for k from 0
-          do (mem-write 32 (+ +io+ #x102000 (* 16 21) (* 4 k)) (f32-bits u)))
-    (loop for w in fp0 for i from 0 do (mem-write 32 (+ #xC0020000 (* 4 i)) w))
-    (loop for w in fp1 for i from 0 do (mem-write 32 (+ #xC0021000 (* 4 i)) w))
-    (loop for w in cmds for i from 0 do (mem-write 32 (+ +io+ #x1000 (* 4 i)) w))
-    (mem-write 32 (+ +control+ 4) #x1000)
-    (mem-write 32 +control+ end)
+  (let ((r (scene-start (make-rsx))))
+    (multiple-value-bind (words end) (scene-memory)
+      (loop for (at . w) in words do (mem-write 32 at w))
+      (mem-write 32 (+ +control+ 4) #x1000)
+      (mem-write 32 +control+ end))
     (rsx-run r 1000)))
 
 (defun snap-pixels ()

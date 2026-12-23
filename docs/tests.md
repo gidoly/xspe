@@ -96,7 +96,8 @@ tools/ci/run-tests.py --build build --accept -R '^isel_'  # write their goldens,
   nor ctest gets a job count from run-tests: `cmake --build` reads that variable and ctest its own,
   `CTEST_PARALLEL_LEVEL` (unset, one test at a time), and its value is the budget of the `RUN_SERIAL` split. With it
   unset and a jobserver in `MAKEFLAGS` (`--jobserver-auth=fifo:PATH`, a make's or the machine's), the build gets no job
-  count, for one takes ninja out of the jobserver, and ctest the CPUs: it takes a token for each test. Else the CPUs.
+  count, for one takes ninja out of the jobserver, and ctest the CPUs: it takes a token for each test but its first.
+  So the ctests of the `RUN_SERIAL` tests, side by side, take one more each, but one of them. Else the CPUs.
 
 Exit 0 when each selected test passed, 1 when one did not, 2 when refused. `ci_run_tests` runs it on a
 throwaway project.

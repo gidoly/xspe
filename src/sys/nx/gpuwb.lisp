@@ -4,14 +4,320 @@
 ;;;; Shared by gpudraw.lisp (Vulkan) and gpupresent.lisp (DirectX 12): their presenters keep a guest's targets in images
 ;;;; and read them back (PRESENT-READ-RECT-ENQUEUE). A build on the software rasterizer does not load this file: its
 ;;;; surfaces are the rasterizer's, whose own write-back (PRESENT-SW-WRITE-BACK) raster.lisp does not ask for yet.
+;;;; GPU-resident ownership policy and writeback gating derive from [SCARLETNX] (docs/refs.md).
 
 (in-package :dev.gpu.nvgpu)
 
 (defparameter *mx-wb-slots* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-wb-sizes* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-wb-bpp*   (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-wb-hbpp*  (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-wb-xfm*   (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-wb-tail*  (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-wb-offs*  (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-wb-ok*    (make-array 32 :element-type '(unsigned-byte 8)  :initial-element 0))
+
+;;; ---- GPU-resident target ownership + host-wmem-guard (Row 1 Slice 4) ----
+
+(declaim (type (simple-array (unsigned-byte 64) (512))
+               *mx-gpuown-gva* *mx-gpuown-span* *mx-gpuown-pa*
+               *mx-gpuown-snap-gva* *mx-gpuown-snap-span*
+               *mx-gpuown-snap-base* *mx-gpuown-snap-size*)
+         (type (unsigned-byte 64) *mx-gpuown-gen* *mx-gpuown-unguard-fails*)
+         (type (unsigned-byte 8) *mx-gpuown-trap-enabled*))
+(defparameter *mx-gpuown-gva*        (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-gpuown-span*       (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-gpuown-pa*         (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-gpuown-snap-gva*   (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-gpuown-snap-span*  (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-gpuown-snap-base*  (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-gpuown-snap-size*  (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *mx-gpuown-gen* 0)
+(defparameter *mx-gpuown-unguard-fails* 0)
+;; Gated off by default until multi-threaded GPU-thread mailbox handoff lands in Slice 5.
+(defparameter *mx-gpuown-trap-enabled* 0)
+
+(defun mx-gpuown-page-size ()
+  "Host page size used for guard alignment (at least 4 KiB)."
+  (let ((ps (core:go-page-size core:*gpuown*)))
+    (declare (type (unsigned-byte 64) ps))
+    (if (> ps 0) ps #x1000)))
+
+(defun mx-gpuown-contiguous-pa (gva span)
+  "Translate [GVA, GVA + SPAN) via GMMU; return base wide PA if every 4 KiB page is contiguous, else 0."
+  (declare (type (unsigned-byte 64) gva span))
+  (when (or (= gva 0) (= span 0))
+    (return-from mx-gpuown-contiguous-pa 0))
+  (let ((pa0 (gmmu-translate gva)))
+    (declare (type (unsigned-byte 64) pa0))
+    (when (= pa0 0)
+      (return-from mx-gpuown-contiguous-pa 0))
+    (let* ((gva-pg0 (logand gva #xFFFFFFFFFFFFF000))
+           (pa-pg0 (logand pa0 #xFFFFFFFFFFFFF000))
+           (end-pg (logand (wrap 64 (+ gva span #xFFF)) #xFFFFFFFFFFFFF000)))
+      (declare (type (unsigned-byte 64) gva-pg0 pa-pg0 end-pg))
+      (when (<= end-pg gva-pg0)
+        (return-from mx-gpuown-contiguous-pa 0))
+      (let ((cur (wrap 64 (+ gva-pg0 #x1000))))
+        (declare (type (unsigned-byte 64) cur))
+        (loop while (< cur end-pg) do
+          (when (/= (gmmu-translate cur) (wrap 64 (+ pa-pg0 (- cur gva-pg0))))
+            (return-from mx-gpuown-contiguous-pa 0))
+          (setq cur (wrap 64 (+ cur #x1000))))))
+    pa0))
+
+(defun mx-gpuown-guard-span (pa span on)
+  "Arm (ON = 1) or lower (ON = 0) host-wmem-guard on the page-aligned wide-memory span [PA, PA + SPAN)."
+  (declare (type (unsigned-byte 64) pa span) (type (unsigned-byte 8) on))
+  (when (= span 0)
+    (return-from mx-gpuown-guard-span 0))
+  (let* ((ps (mx-gpuown-page-size))
+         (pmask (logxor #xFFFFFFFFFFFFFFFF (- ps 1)))
+         (pg-start (logand pa pmask))
+         (pg-end (logand (wrap 64 (+ pa span (- ps 1))) pmask)))
+    (declare (type (unsigned-byte 64) ps pmask pg-start pg-end))
+    (when (<= pg-end pg-start)
+      (return-from mx-gpuown-guard-span -1))
+    (core:host-wmem-guard pg-start (- pg-end pg-start) on)))
+
+(defun mx-gpuown-unguard-span (pa span)
+  "Lower host-wmem-guard on each host page of [PA, PA + SPAN) that has no surviving owner in core:*gpuown*.
+Coalesces contiguous untrapped page runs into a single host-wmem-guard call."
+  (declare (type (unsigned-byte 64) pa span))
+  (when (= span 0)
+    (return-from mx-gpuown-unguard-span nil))
+  (let* ((ps (mx-gpuown-page-size))
+         (pmask (logxor #xFFFFFFFFFFFFFFFF (- ps 1)))
+         (pg-start (logand pa pmask))
+         (pg-end (logand (wrap 64 (+ pa span (- ps 1))) pmask)))
+    (declare (type (unsigned-byte 64) ps pmask pg-start pg-end))
+    (when (<= pg-end pg-start)
+      (return-from mx-gpuown-unguard-span nil))
+    (let ((pg pg-start)
+          (run-start 0)
+          (run-len 0))
+      (declare (type (unsigned-byte 64) pg run-start run-len))
+      (loop while (< pg pg-end) do
+        (if (= (core:gpuown-trapped-p core:*gpuown* pg ps) 0)
+            (if (= run-len 0)
+                (setq run-start pg run-len ps)
+                (setq run-len (wrap 64 (+ run-len ps))))
+            (when (> run-len 0)
+              (when (< (core:host-wmem-guard run-start run-len 0) 0)
+                (setq *mx-gpuown-unguard-fails* (wrap 64 (+ *mx-gpuown-unguard-fails* 1))))
+              (setq run-start 0 run-len 0)))
+        (setq pg (wrap 64 (+ pg ps))))
+      (when (> run-len 0)
+        (when (< (core:host-wmem-guard run-start run-len 0) 0)
+          (setq *mx-gpuown-unguard-fails* (wrap 64 (+ *mx-gpuown-unguard-fails* 1)))))))
+  nil)
+
+(defun mx-gpuown-release-slot (slot)
+  "Release GPU-resident ownership for RT SLOT and lower its wide-memory page guard where unshared."
+  (declare (type (unsigned-byte 32) slot))
+  (when (< slot 512)
+    (let ((pa (aref *mx-gpuown-pa* slot))
+          (span (aref *mx-gpuown-span* slot)))
+      (declare (type (unsigned-byte 64) pa span))
+      (when (and (> (core:gpuown-release core:*gpuown* slot) 0)
+                 (/= (core:go-lower-trap core:*gpuown*) 0)
+                 (> pa 0) (> span 0))
+        (mx-gpuown-unguard-span pa span))
+      (setf (aref *mx-gpuown-gva* slot) 0
+            (aref *mx-gpuown-span* slot) 0
+            (aref *mx-gpuown-pa* slot) 0)))
+  nil)
+
+(defun mx-gpuown-arm (slot gva span)
+  "Claim GPU-resident ownership of RT SLOT over [GVA, GVA + SPAN) and arm host-wmem-guard.
+Releases any prior entry for SLOT first and arms host-wmem-guard before mutating core:*gpuown* so
+displaced overlapping owners are never lost on guard failure. Returns 1 on success, else 0."
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) gva span))
+  (when (or (= *mx-gpuown-trap-enabled* 0) (>= slot 512) (= span 0))
+    (return-from mx-gpuown-arm 0))
+  (mx-gpuown-release-slot slot)
+  (let ((pa (mx-gpuown-contiguous-pa gva span)))
+    (declare (type (unsigned-byte 64) pa))
+    (when (or (= pa 0) (/= (core:gpuown-granule-cooldown-p core:*gpuown* pa span) 0))
+      (return-from mx-gpuown-arm 0))
+    (when (< (mx-gpuown-guard-span pa span 1) 0)
+      (return-from mx-gpuown-arm 0))
+    (setq *mx-gpuown-gen* (wrap 64 (+ *mx-gpuown-gen* 1)))
+    (when (= (core:gpuown-begin core:*gpuown* pa span slot 0 *mx-gpuown-gen*) 0)
+      (mx-gpuown-unguard-span pa span)
+      (return-from mx-gpuown-arm 0))
+    (setf (aref *mx-gpuown-gva* slot) gva
+          (aref *mx-gpuown-span* slot) span
+          (aref *mx-gpuown-pa* slot) pa)
+    1))
+
+(defun mx-gpuown-owned-p (slot gva)
+  "Return 1 when RT SLOT currently holds active GPU-resident ownership covering GVA, else 0."
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) gva))
+  (when (or (>= slot 512) (= gva 0))
+    (return-from mx-gpuown-owned-p 0))
+  (let ((pa (gmmu-translate gva)))
+    (declare (type (unsigned-byte 64) pa))
+    (when (= pa 0)
+      (return-from mx-gpuown-owned-p 0))
+    (let ((s (core:gpuown-lookup core:*gpuown* pa 4)))
+      (declare (type (unsigned-byte 32) s))
+      (if (and (< s core:+gpuown-max+)
+               (= (aref (core:go-resource core:*gpuown*) s) slot))
+          1
+          0))))
+
+(defun mx-gpuown-release-all ()
+  "Lower all active wide-memory guards and reset core:*gpuown* (on presenter close)."
+  (let ((o core:*gpuown*)
+        (n (core:go-active-count core:*gpuown*)))
+    (declare (type core:gpuown o) (type (unsigned-byte 32) n))
+    (dotimes (i n)
+      (let* ((s (aref (core:go-active o) i))
+             (eb (aref (core:go-base o) s))
+             (es (aref (core:go-size o) s)))
+        (declare (type (unsigned-byte 32) s) (type (unsigned-byte 64) eb es))
+        (when (> es 0)
+          (mx-gpuown-guard-span eb es 0))))
+    (core:gpuown-reset o))
+  (dotimes (i 512)
+    (setf (aref *mx-gpuown-gva* i) 0
+          (aref *mx-gpuown-span* i) 0
+          (aref *mx-gpuown-pa* i) 0))
+  nil)
+
+(defun mx-gpuown-touch-pa-run (pa len is-write)
+  "Touch a contiguous PA run [PA, PA + LEN) in core:*gpuown*, clearing slot tables and unguarding unshared pages."
+  (declare (type (unsigned-byte 64) pa len) (type (unsigned-byte 32) is-write))
+  (when (and (> pa 0) (> len 0))
+    (let* ((o core:*gpuown*)
+           (lc (core:gpuown-touch o pa len is-write)))
+      (declare (type core:gpuown o) (type (unsigned-byte 32) lc))
+      (when (> lc 0)
+        (dotimes (i lc)
+          (when (= (aref (core:go-land-kind o) i) core:+gpuown-kind-owner+)
+            (let ((slot (aref (core:go-land-resource o) i)))
+              (declare (type (unsigned-byte 32) slot))
+              (when (< slot 512)
+                (setf (aref *mx-gpuown-gva* slot) 0
+                      (aref *mx-gpuown-span* slot) 0
+                      (aref *mx-gpuown-pa* slot) 0)))))
+        (dotimes (i lc)
+          (mx-gpuown-unguard-span (aref (core:go-land-base o) i)
+                                  (aref (core:go-land-size o) i))))))
+  nil)
+
+(defun mx-gpuown-touch-range (gva bytes is-write)
+  "Invalidate GPU ownership overlapping [GVA, GVA + BYTES) (per 4 KiB page, coalescing contiguous PA runs)."
+  (declare (type (unsigned-byte 64) gva bytes) (type (unsigned-byte 32) is-write))
+  (when (and (> gva 0) (> bytes 0) (> (core:go-active-count core:*gpuown*) 0))
+    (let ((cur gva)
+          (rem bytes)
+          (run-pa 0)
+          (run-len 0))
+      (declare (type (unsigned-byte 64) cur rem run-pa run-len))
+      (loop while (> rem 0) do
+        (let* ((pg-rem (- #x1000 (logand cur #xFFF)))
+               (chunk (if (< rem pg-rem) rem pg-rem))
+               (pa (gmmu-translate cur)))
+          (declare (type (unsigned-byte 64) pg-rem chunk pa))
+          (cond
+            ((= pa 0)
+             (when (> run-len 0)
+               (mx-gpuown-touch-pa-run run-pa run-len is-write)
+               (setq run-pa 0 run-len 0)))
+            ((and (> run-len 0) (= pa (wrap 64 (+ run-pa run-len))))
+             (setq run-len (wrap 64 (+ run-len chunk))))
+            (t
+             (when (> run-len 0)
+               (mx-gpuown-touch-pa-run run-pa run-len is-write))
+             (setq run-pa pa run-len chunk)))
+          (setq cur (wrap 64 (+ cur chunk))
+                rem (- rem chunk))))
+      (when (> run-len 0)
+        (mx-gpuown-touch-pa-run run-pa run-len is-write))))
+  nil)
+
+(defun mx-gpuown-collect-landed (o lc nsnap)
+  "Append LC landed entries from core:*gpuown* O into snapshot arrays starting at NSNAP -> new NSNAP."
+  (declare (type core:gpuown o) (type (unsigned-byte 32) lc nsnap))
+  (dotimes (i lc nsnap)
+    (let ((lb (aref (core:go-land-base o) i))
+          (ls (aref (core:go-land-size o) i))
+          (gva 0)
+          (span 0))
+      (declare (type (unsigned-byte 64) lb ls gva span))
+      (when (= (aref (core:go-land-kind o) i) core:+gpuown-kind-owner+)
+        (let ((slot (aref (core:go-land-resource o) i)))
+          (declare (type (unsigned-byte 32) slot))
+          (when (< slot 512)
+            (setq gva (aref *mx-gpuown-gva* slot)
+                  span (aref *mx-gpuown-span* slot))
+            (setf (aref *mx-gpuown-gva* slot) 0
+                  (aref *mx-gpuown-span* slot) 0
+                  (aref *mx-gpuown-pa* slot) 0))))
+      (when (< nsnap 512)
+        (setf (aref *mx-gpuown-snap-base* nsnap) lb
+              (aref *mx-gpuown-snap-size* nsnap) ls
+              (aref *mx-gpuown-snap-gva* nsnap) gva
+              (aref *mx-gpuown-snap-span* nsnap) span)
+        (setq nsnap (+ nsnap 1))))))
+
+(defun mx-gpuown-land (pa &optional (is-write 0))
+  "Handle a CPU wide-memory landing at PA: land overlapping owners plus any sibling owners sharing
+an outer host-page boundary, unguard all landed pages, then force writeback from the local snapshot.
+Returns 1 if at least one owned entry overlapped PA, else 0."
+  (declare (type (unsigned-byte 64) pa) (type (unsigned-byte 32) is-write))
+  (let* ((o core:*gpuown*)
+         (lc (core:gpuown-touch o pa 4 is-write)))
+    (declare (type core:gpuown o) (type (unsigned-byte 32) lc))
+    (when (= lc 0)
+      (return-from mx-gpuown-land 0))
+    (let* ((ps (mx-gpuown-page-size))
+           (pmask (logxor #xFFFFFFFFFFFFFFFF (- ps 1)))
+           (nsnap (mx-gpuown-collect-landed o lc 0))
+           (idx 0))
+      (declare (type (unsigned-byte 64) ps pmask) (type (unsigned-byte 32) nsnap idx))
+      ;; Also land any sibling owner sharing an outer host-page boundary so writeback cannot re-fault.
+      (loop while (< idx nsnap) do
+        (let ((lb (aref *mx-gpuown-snap-base* idx))
+              (ls (aref *mx-gpuown-snap-size* idx)))
+          (declare (type (unsigned-byte 64) lb ls))
+          (when (> ls 0)
+            (let* ((pg-start (logand lb pmask))
+                   (pg-end (logand (wrap 64 (+ lb ls (- ps 1))) pmask)))
+              (declare (type (unsigned-byte 64) pg-start pg-end))
+              (when (/= (core:gpuown-trapped-p o pg-start ps) 0)
+                (let ((lc2 (core:gpuown-touch o pg-start ps is-write)))
+                  (declare (type (unsigned-byte 32) lc2))
+                  (when (> lc2 0)
+                    (setq nsnap (mx-gpuown-collect-landed o lc2 nsnap)))))
+              (when (and (> pg-end (wrap 64 (+ pg-start ps)))
+                         (/= (core:gpuown-trapped-p o (- pg-end ps) ps) 0))
+                (let ((lc3 (core:gpuown-touch o (- pg-end ps) ps is-write)))
+                  (declare (type (unsigned-byte 32) lc3))
+                  (when (> lc3 0)
+                    (setq nsnap (mx-gpuown-collect-landed o lc3 nsnap))))))))
+        (setq idx (+ idx 1)))
+      ;; Unguard all landed spans (now guaranteed untrapped) before calling mx-before-read.
+      (mx-gpuown-unguard-span pa 4)
+      (dotimes (i nsnap)
+        (mx-gpuown-unguard-span (aref *mx-gpuown-snap-base* i)
+                                (aref *mx-gpuown-snap-size* i)))
+      (dotimes (i nsnap)
+        (let ((gva (aref *mx-gpuown-snap-gva* i))
+              (span (aref *mx-gpuown-snap-span* i)))
+          (declare (type (unsigned-byte 64) gva span))
+          (when (and (> gva 0) (> span 0))
+            (mx-before-read gva span)))))
+    1))
+
+(core:define-entry mx-wmem-fault "wmem_fault" (ea)
+  (declare (type (unsigned-byte 64) ea))
+  (the (unsigned-byte 32)
+       (if (= *mx-gpuown-trap-enabled* 0)
+           0
+           (mx-gpuown-land ea 0))))
 
 (defun mx-wb-u32-batch-bytes (rc slot bpp host-bpp xfm)
   "Byte size of dirty render target SLOT when eligible for 4-bpp identity writeback batching, else 0."
@@ -24,6 +330,21 @@
          (sz64 (* (the (unsigned-byte 64) w) (the (unsigned-byte 64) h) 4)))
     (declare (type (unsigned-byte 32) w h) (type (unsigned-byte 64) gva sz64))
     (if (and (= (mx-valid-gva-p gva) 1) (= bpp 4) (= host-bpp 4) (= xfm 0)
+             (> w 0) (> h 0) (<= sz64 core:+gfx-writeback-limit+))
+        (logand sz64 #xFFFFFFFF)
+        0)))
+
+(defun mx-wb-color-batch-bytes (rc slot bpp host-bpp xfm)
+  "Host byte size of dirty color render target SLOT when eligible for writeback batching, else 0."
+  (declare (type present:rtcache rc) (type (unsigned-byte 32) slot bpp host-bpp xfm))
+  (when (/= (aref (present:rtc-depth-p rc) slot) 0)
+    (return-from mx-wb-color-batch-bytes 0))
+  (let* ((gva (aref (present:rtc-address rc) slot))
+         (w (aref (present:rtc-width rc) slot))
+         (h (aref (present:rtc-height rc) slot))
+         (sz64 (* (the (unsigned-byte 64) w) (the (unsigned-byte 64) h) (the (unsigned-byte 64) host-bpp))))
+    (declare (type (unsigned-byte 32) w h) (type (unsigned-byte 64) gva sz64))
+    (if (and (= (mx-valid-gva-p gva) 1) (> bpp 0) (> host-bpp 0) (/= xfm 1)
              (> w 0) (> h 0) (<= sz64 core:+gfx-writeback-limit+))
         (logand sz64 #xFFFFFFFF)
         0)))
@@ -75,11 +396,13 @@
                  (isel:mxgfx-write32 dst val)))
            (setq x (+ x 1)))))))
 
-(defmacro mx-sync-targets-batched (p gva bytes force rc-sym slot-sym gva-sym span-sym batch-bytes-form single-wb-fn get-fn after-wb-form)
+(defmacro mx-sync-targets-batched (p gva bytes force rc-sym slot-sym gva-sym span-sym batch-bytes-form single-wb-fn get-fn after-wb-form
+                                    &optional fmt-sym bpp-sym hbpp-sym xfm-sym dst-sym src-sym unpack-form)
   "Write back dirty render targets overlapping [GVA, GVA + BYTES) (all if BYTES = 0).
-Batches eligible 4-bpp identity targets via CORE:GFX-WRITEBACK-BATCH-PACK into one submit and fence wait.
+Batches eligible color targets via CORE:GFX-WRITEBACK-BATCH-PACK into one submit and fence wait.
 Returns the number of targets synchronized."
   (let ((blk (gensym "SYNC")) (pv (gensym "P")) (slots (gensym "SLOTS")) (sizes (gensym "SIZES"))
+        (bpps (gensym "BPPS")) (hbpps (gensym "HBPPS")) (xfms (gensym "XFMS"))
         (tail (gensym "TAIL")) (offs (gensym "OFFS")) (ok-arr (gensym "OK"))
         (nbatch (gensym "NBATCH")) (nsync (gensym "NSYNC")) (cap (gensym "CAP"))
         (pos (gensym "POS")) (rem (gensym "REM")) (packed (gensym "PACKED"))
@@ -89,27 +412,51 @@ Returns the number of targets synchronized."
               (,rc-sym present:*rtcache*)
               (,slots *mx-wb-slots*)
               (,sizes *mx-wb-sizes*)
+              (,bpps *mx-wb-bpp*)
+              (,hbpps *mx-wb-hbpp*)
+              (,xfms *mx-wb-xfm*)
               (,tail *mx-wb-tail*)
               (,offs *mx-wb-offs*)
               (,ok-arr *mx-wb-ok*)
               (,nbatch 0)
               (,nsync 0)
               (,cap (length ,slots)))
-         (declare (type (unsigned-byte 32) ,nbatch ,nsync ,cap))
+         (declare (type (unsigned-byte 32) ,nbatch ,nsync ,cap) (ignorable ,bpps ,hbpps ,xfms))
          (when (= (present:pr-open ,pv) 0)
            (return-from ,blk 0))
          (present:do-rtcache-overlapping (,slot-sym ,gva ,bytes :dirty-only t)
-           (when (or (= ,force 1) (= (mx-gpu-resident-p (aref (present:rtc-address ,rc-sym) ,slot-sym)) 0))
-             (let ((sz ,batch-bytes-form))
-               (declare (type (unsigned-byte 32) sz))
-               (if (and (> sz 0) (< ,nbatch ,cap))
-                   (progn
-                     (setf (aref ,slots ,nbatch) ,slot-sym
-                           (aref ,sizes ,nbatch) sz)
-                     (setq ,nbatch (1+ ,nbatch)))
-                   (progn
-                     (,single-wb-fn ,pv ,slot-sym)
-                     (setq ,nsync (1+ ,nsync)))))))
+           (when (or (= ,force 1)
+                     (and (= (mx-gpu-resident-p (aref (present:rtc-address ,rc-sym) ,slot-sym)) 0)
+                          (= (mx-gpuown-owned-p ,slot-sym (aref (present:rtc-address ,rc-sym) ,slot-sym)) 0)))
+             (when (= ,force 1)
+               (mx-gpuown-release-slot ,slot-sym))
+             ,(if unpack-form
+                  `(multiple-value-bind (sz bpp hbpp xfm) ,batch-bytes-form
+                     (declare (type (unsigned-byte 32) sz bpp hbpp xfm))
+                     (if (and (> sz 0) (< ,nbatch ,cap))
+                         (progn
+                           (setf (aref ,slots ,nbatch) ,slot-sym
+                                 (aref ,sizes ,nbatch) sz
+                                 (aref ,bpps ,nbatch) bpp
+                                 (aref ,hbpps ,nbatch) hbpp
+                                 (aref ,xfms ,nbatch) xfm)
+                           (setq ,nbatch (1+ ,nbatch)))
+                         (progn
+                           (,single-wb-fn ,pv ,slot-sym)
+                           (setq ,nsync (1+ ,nsync)))))
+                  `(let ((sz ,batch-bytes-form))
+                     (declare (type (unsigned-byte 32) sz))
+                     (if (and (> sz 0) (< ,nbatch ,cap))
+                         (progn
+                           (setf (aref ,slots ,nbatch) ,slot-sym
+                                 (aref ,sizes ,nbatch) sz
+                                 (aref ,bpps ,nbatch) 4
+                                 (aref ,hbpps ,nbatch) 4
+                                 (aref ,xfms ,nbatch) 0)
+                           (setq ,nbatch (1+ ,nbatch)))
+                         (progn
+                           (,single-wb-fn ,pv ,slot-sym)
+                           (setq ,nsync (1+ ,nsync))))))))
          (let ((,pos 0))
            (declare (type (unsigned-byte 32) ,pos))
            (loop while (< ,pos ,nbatch) do
@@ -137,8 +484,9 @@ Returns the number of targets synchronized."
                                     (img (aref (present:rtc-image ,rc-sym) ,slot-sym))
                                     (w (aref (present:rtc-width ,rc-sym) ,slot-sym))
                                     (h (aref (present:rtc-height ,rc-sym) ,slot-sym))
-                                    (rc-enq (present:present-read-rect-enqueue ,pv img 0 0 w h (aref ,offs k) 4 0)))
-                               (declare (type (unsigned-byte 32) ,slot-sym img w h) (type (signed-byte 32) rc-enq))
+                                    (hb (aref ,hbpps (+ ,pos k)))
+                                    (rc-enq (present:present-read-rect-enqueue ,pv img 0 0 w h (aref ,offs k) hb 0)))
+                               (declare (type (unsigned-byte 32) ,slot-sym img w h hb) (type (signed-byte 32) rc-enq))
                                (if (= rc-enq 0)
                                    (progn
                                      (setf (aref ,ok-arr k) 1)
@@ -151,12 +499,35 @@ Returns the number of targets synchronized."
                                (declare (type (unsigned-byte 32) ,slot-sym))
                                (if (= (aref ,ok-arr k) 1)
                                    (present:with-rtcache-slot (,rc-sym ,slot-sym img ,gva-sym w h fmt hfmt layout pitch tile bh bd linear-p)
-                                     (let ((wb (isel:mxgfx-surface-row-bytes w pitch linear-p 4)))
-                                       (declare (type (unsigned-byte 32) wb))
-                                       (mx-do-copy-u32-tile (0 0 w h h ,gva-sym wb bh bd linear-p (aref ,offs k)) ,get-fn)
-                                       (let ((,span-sym (aref (present:rtc-span-bytes ,rc-sym) ,slot-sym)))
-                                         (declare (type (unsigned-byte 64) ,span-sym))
-                                         ,after-wb-form)))
+                                     (let ((bpp-v (aref ,bpps (+ ,pos k)))
+                                           (hb-v (aref ,hbpps (+ ,pos k)))
+                                           (xfm-v (aref ,xfms (+ ,pos k)))
+                                           (wb-base (aref ,offs k)))
+                                       (declare (type (unsigned-byte 32) bpp-v hb-v xfm-v wb-base))
+                                       (let ((wb (isel:mxgfx-surface-row-bytes w pitch linear-p bpp-v)))
+                                         (declare (type (unsigned-byte 32) wb))
+                                         ,(if unpack-form
+                                              `(if (and (= bpp-v 4) (= hb-v 4) (= xfm-v 0))
+                                                   (mx-do-copy-u32-tile (0 0 w h h ,gva-sym wb bh bd linear-p wb-base) ,get-fn)
+                                                   (let ((,fmt-sym fmt) (,bpp-sym bpp-v) (,hbpp-sym hb-v) (,xfm-sym xfm-v))
+                                                     (declare (ignorable ,fmt-sym ,bpp-sym ,hbpp-sym ,xfm-sym))
+                                                     (dotimes (y h)
+                                                       (let ((row-off (if (= linear-p 1)
+                                                                          (wrap 64 (* (the (unsigned-byte 64) y) wb))
+                                                                          (mx-bl-yz y 0 wb h bh bd)))
+                                                             (src-row (wrap 32 (+ wb-base (* y w ,hbpp-sym)))))
+                                                         (declare (type (unsigned-byte 64) row-off) (type (unsigned-byte 32) src-row))
+                                                         (dotimes (x w)
+                                                           (let ((,dst-sym (if (= linear-p 1)
+                                                                               (wrap 64 (+ ,gva-sym row-off (* (the (unsigned-byte 64) x) ,bpp-sym)))
+                                                                               (wrap 64 (+ ,gva-sym row-off (mx-bl-x (* x ,bpp-sym) bh bd)))))
+                                                                 (,src-sym (wrap 32 (+ src-row (* x ,hbpp-sym)))))
+                                                             (declare (type (unsigned-byte 64) ,dst-sym) (type (unsigned-byte 32) ,src-sym))
+                                                             ,unpack-form))))))
+                                              `(mx-do-copy-u32-tile (0 0 w h h ,gva-sym wb bh bd linear-p wb-base) ,get-fn))
+                                         (let ((,span-sym (aref (present:rtc-span-bytes ,rc-sym) ,slot-sym)))
+                                           (declare (type (unsigned-byte 64) ,span-sym))
+                                           ,after-wb-form))))
                                    (,single-wb-fn ,pv ,slot-sym))
                                (setq ,nsync (1+ ,nsync))))
                            (setq ,pos (+ ,pos ,packed)))))))))

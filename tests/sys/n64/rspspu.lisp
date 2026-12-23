@@ -117,12 +117,25 @@
     '(top (lw 2 #x100 0) (addi 3 3 1) (andi 4 3 7) (addu 6 6 4) (sll 7 6 2) (xor 6 6 7) (beq 2 0 top) (addi 5 5 1) (sw 6 #x104 0) (break 0 0))
     0))
 (defparameter *link-wait-turns* 3000)
+(defparameter *link-work*
+  ;; and one whose jobs pay: no instruction of the PPU's before its end
+  (isa.mips::mips-assemble :rsp
+    '((addi 10 0 500) (ori 3 0 #x400)
+      top
+      (lqv 1 0 0 3) (vmudh 4 1 8 8) (vmadh 4 1 1 9) (vaddc 8 8 4 0) (sqv 4 0 1 3) (addi 3 3 16) (andi 3 3 #x7F0)
+      (addi 10 10 -1) (bne 10 0 top) (vadd 9 8 1 0) (break 0 0))
+    0))
+
+(defun link-program (words)
+  "WORDS in IMEM in the place of the main program"
+  (link-start)
+  (loop for w in words for i from 0 do (mem-write 32 (+ +imem+ (* 4 i)) w))
+  (rsp-imem-changed 0 4096)
+  nil)
 
 (defun link-wait-run ()
   "the program that waits, 4 PClocks a turn, then what it waits for -> what is seen every 500 turns and at the end"
-  (link-start)
-  (loop for w in *link-wait* for i from 0 do (mem-write 32 (+ +imem+ (* 4 i)) w))
-  (rsp-imem-changed 0 4096)
+  (link-program *link-wait*)
   (mem-write 32 (+ +dmem+ #x100) 0)
   (append (loop for i below *link-wait-turns* do (rsp-run-cycles 4) when (= (mod i 500) 499) collect (link-look))
           (progn (mem-write 32 (+ +dmem+ #x100) 1) (loop repeat 20 do (rsp-run-cycles 4)) (list (link-look)))))
@@ -137,7 +150,8 @@
 
 (defun link-say (what steps on)
   (format t "~A: ~:[the PPU~;an SPU~], ~A of ~D instructions the SPU's; ~D windows, ~:[STILL RUNNING~;halted~]; ~A~%"
-          what (= *rsp-runner* 1) (cond ((= *spu-ran* 0) "none") ((> (* 100 *spu-ran*) (* 80 *rsp-insns*)) "more than 80 %") (t "some")) *rsp-insns*
+          what (/= *rsp-runner* 0)
+          (cond ((= *spu-ran* 0) "none") ((> (* 100 *spu-ran*) (* 80 *rsp-insns*)) "more than 80 %") ((> (* 2 *spu-ran*) *rsp-insns*) "more than half") (t "some")) *rsp-insns*
           (length on) (/= (logand *sp-status* sp-halt) 0)
           (let ((bad (loop for a in steps for b in on for i from 0 unless (equal a b) collect i)))
             (if bad (format nil "WINDOWS THAT DIFFER ~A, the first ~S for ~S" bad (nth (first bad) on) (nth (first bad) steps)) "as the RSP's own steps"))))
@@ -148,10 +162,10 @@
   (when *link-spu*
     (isa.spu::spu-run *link-spu* 2000)
     (format t "the thread ended with ~X~%" (isa.spu::spu-stop-code *link-spu*)))
-  (setq *spu-no-run* 0 *spu-whiles* 0 *link-spu* nil *link-asleep* nil *link-last* nil *n64-stop* 0 *rsp-runner* 0 *spu-seq* 0 *spu-ran* 0 *spu-runs* 0))
+  (setq *spu-no-run* 0 *spu-whiles* 0 *spu-while-ran* 0 *link-spu* nil *link-asleep* nil *link-last* nil *n64-stop* 0 *rsp-runner* 0 *spu-seq* 0 *spu-ran* 0 *spu-runs* 0))
 
 (setq *fmt-verbose* 0)                                ; what a user sees without asking for more
-(let ((waits (link-wait-run)) (steps (progn (link-start) (link-run))) (*print-pretty* nil))
+(let ((waits (link-wait-run)) (works (progn (link-program *link-work*) (link-run))) (steps (progn (link-start) (link-run))) (*print-pretty* nil))
   (link-start)
   (format t "open: ~D~%" (rsp-spu-open 0))
   (link-say "by itself" steps (link-run))
@@ -164,10 +178,17 @@
   (link-start)
   (rsp-spu-open 0)
   (link-say "a program that waits" waits (link-wait-run))
-  (format t "~:[MORE THAN 20~;at most 20~] jobs for it, ~D in which nothing ran; the PPU ran it by itself ~:[NEVER~;for a while~]~%" (<= *spu-runs* 20) *spu-no-run* (> *spu-whiles* 0))
-  (link-start)
+  (spu-while-over)                                     ; the last while is counted
+  (format t "~:[MORE THAN 20~;at most 20~] jobs for it, ~D in which nothing ran; the PPU ran it by itself ~D times, ~:[LESS THAN A THIRD~;more than a third~] of it~%"
+          (<= *spu-runs* 20) *spu-no-run* *spu-whiles* (> (* 3 *spu-while-ran*) *rsp-insns*))
+  (link-program *link-work*)
   (setq *spu-ran* 0)
-  (link-say "and one that works after it" steps (link-run))
+  (link-say "and one that works after it" works (link-run))
+  ;; the same while the CPU has nothing to do, in one long run: the PPU's while ends in it, not after it
+  (link-program *link-work*)
+  (setq *spu-ran* 0 *rsp-runner* 2 *rsp-host-until* 500)
+  (let ((n (rsp-run-until-obs 4000 0 1)))
+    (format t "one run of ~D instructions in a while of 500: ~:[NONE~;the rest~] the SPU's~%" n (> *spu-ran* 2500)))
   (link-close)
   (dolist (refused '(169 170 172))
     (link-start)

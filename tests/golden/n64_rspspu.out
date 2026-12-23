@@ -6,9 +6,10 @@ open with a comparison: 0
 compared: an SPU, more than 80 % of 5234 instructions the SPU's; 15 windows, halted; as the RSP's own steps
 all of them compared, 0 jobs differ
 the thread ended with 102
-a program that waits: an SPU, none of 8010 instructions the SPU's; 7 windows, halted; as the RSP's own steps
-at most 20 jobs for it, 0 in which nothing ran; the PPU ran it by itself for a while
-and one that works after it: an SPU, some of 5234 instructions the SPU's; 15 windows, halted; as the RSP's own steps
+a program that waits: an SPU, some of 8010 instructions the SPU's; 7 windows, halted; as the RSP's own steps
+at most 20 jobs for it, 0 in which nothing ran; the PPU ran it by itself 2 times, more than a third of it
+and one that works after it: an SPU, more than 80 % of 5003 instructions the SPU's; 15 windows, halted; as the RSP's own steps
+one run of 4000 instructions in a while of 500: the rest the SPU's
 the thread ended with 102
 rsp: LV2 gives it no SPU: the PPU runs it
 LV2 refuses 169: open 0, its calls (169)

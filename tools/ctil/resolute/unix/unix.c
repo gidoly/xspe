@@ -5598,6 +5598,17 @@ static int anon_fd(const char *tag)
  * from a page another thread runs (as an mprotect of it would) */
 static pthread_once_t code_map_once = PTHREAD_ONCE_INIT;
 
+/* the view code runs from. macOS refuses PROT_EXEC in the mmap of a file, but takes it from mprotect */
+static void *map_rx(int fd, size_t n)
+{
+	void *p = mmap(NULL, n, PROT_READ, MAP_SHARED, fd, 0);
+	if (p != MAP_FAILED && mprotect(p, n, PROT_READ | PROT_EXEC) != 0) {
+		munmap(p, n);
+		return MAP_FAILED;
+	}
+	return p;
+}
+
 static void code_map_do(void)
 {
 	int fd = anon_fd("xspe-code");
@@ -5607,7 +5618,7 @@ static void code_map_do(void)
 	if (ftruncate(fd, (off_t)CODE_SIZE) != 0)
 		CTIL_TRAP_HOST("ftruncate of the code cache failed", "code_map");
 	rw = mmap(NULL, CODE_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-	rx = mmap(NULL, CODE_SIZE, PROT_READ | PROT_EXEC, MAP_SHARED, fd, 0);
+	rx = map_rx(fd, CODE_SIZE);
 	if (rw == MAP_FAILED || rx == MAP_FAILED)
 		CTIL_TRAP_HOST("mmap of the code cache failed", "code_map");
 	close(fd);
@@ -5638,7 +5649,7 @@ uint64_t CTIL_N(host_code_stub)(const uint8_t *buf, uint32_t len)
 		if (ftruncate(fd, (off_t)CODE_STUB_SIZE) != 0)
 			CTIL_TRAP_HOST("ftruncate of the code stubs failed", "host_code_stub");
 		rw = mmap(NULL, CODE_STUB_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-		rx = mmap(NULL, CODE_STUB_SIZE, PROT_READ | PROT_EXEC, MAP_SHARED, fd, 0);
+		rx = map_rx(fd, CODE_STUB_SIZE);
 		if (rw == MAP_FAILED || rx == MAP_FAILED)
 			CTIL_TRAP_HOST("mmap of the code stubs failed", "host_code_stub");
 		close(fd);
@@ -5814,11 +5825,14 @@ uint32_t CTIL_N(host_code_run_spu)(uint32_t entry, void *cpu)
 
 /* the wide space's base for a block's membase (define-rec-wide-space, src/rec/space.lisp): a block reads the
  * space at [membase + address], so the space must be reserved and its pages the host's own (no 4 KiB
- * software page table of aliases, which only wmem_at reads) */
+ * software page table of aliases, which only wmem_at reads, so its presence stops the run) */
 static uint8_t *code_wide_base(const char *who)
 {
 #if CTIL_SOFT_ALIAS
-	CTIL_TRAP_HOST("recompiled code reads the wide space at its base, which a host of soft aliases (CTIL_SOFT_ALIAS) cannot give", who);
+	/* a block reads the base, not the table. A late stop for a wrong configuration: XSPE_SHM_ALIAS=OFF makes
+	 * no alias, and a thread already in a chain sees this only at its next entry */
+	if (__atomic_load_n(&CTIL_N(wmem_soft), __ATOMIC_ACQUIRE) != NULL)
+		CTIL_TRAP_HOST("recompiled code cannot read an aliased page of the wide space: build with -DXSPE_SHM_ALIAS=OFF", who);
 #endif
 	if (!CTIL_N(wmem))
 		CTIL_TRAP_HOST("a block of the wide space run before host_wmem_reserve", who);

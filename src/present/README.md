@@ -442,7 +442,7 @@ The raw AMD host: the GPU's render node through Linux's amdgpu driver (`src/isa/
 amdgpu resolute's system calls), with no Mesa, libdrm, ROCm or Vulkan. `amframe.lisp` reaches the card through
 `src/core/gfx/gpucard.lisp` alone, as the raw NVIDIA presenter does. `amraster.lisp` does so too, but for guest memory
 used in place, buffers shared with the screen, card memory that the processor writes, and copies of many words.
-`am3d.lisp` still calls the driver itself, on the device that `amframe.lisp` opened. It provides:
+`am3d.lisp` calls the driver itself only for copies of many words and for what it says of the chip. It provides:
 
 - Guest-memory fills and compute kernels (`amframe.lisp`, wave32 kernels on the compute ring),
   and flips shown on the platform's screen (a window, or offscreen with `--headless`, `--shot`

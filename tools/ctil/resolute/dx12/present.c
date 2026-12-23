@@ -219,7 +219,7 @@ static struct {
 		uint32_t h;
 		uint32_t texel_bytes;
 		uint32_t pitch;
-	} wb_entries[16];
+	} wb_entries[32];
 	uint32_t wb_count;
 	uint64_t wb_stage_used;
 	/* Offscreen frame readback buffer + host copy */
@@ -2421,55 +2421,6 @@ void CTIL_N(host_dx12p_copy_image_rect)(uint32_t dst_image, uint32_t src_image, 
 	CTIL_N(dx12_cmd_unlock)();
 }
 
-void CTIL_N(host_dx12p_copy_image_slice)(uint32_t dst_image, uint32_t dst_slice, uint32_t src_image,
-	uint32_t width, uint32_t height)
-{
-	struct dx12p_target *dst, *src;
-	D3D12_TEXTURE_COPY_LOCATION dloc, sloc;
-	D3D12_RESOURCE_STATES prev_dst, prev_src;
-	if (!P.open || dst_image == 0 || dst_image > P.nimg || src_image == 0 || src_image > P.nimg || width == 0 ||
-	    height == 0)
-		return;
-	dst = &P.img[dst_image - 1u];
-	src = &P.img[src_image - 1u];
-	if (!dst->res || !src->res || dst_slice >= (dst->layers ? dst->layers : 1u) ||
-	    dst->w != width || dst->h != height || src->w != width || src->h != height ||
-	    dst->is_depth != src->is_depth)
-		return;
-	if (dst->fmt != src->fmt &&
-	    (dst->is_depth || color_typeless_format(dst->fmt) != color_typeless_format(src->fmt)))
-		return;
-	CTIL_N(dx12_cmd_lock)();
-	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
-		CTIL_N(dx12_cmd_unlock)();
-		return;
-	}
-	prev_dst = dst->state;
-	prev_src = src->state;
-	transition_target(dst, D3D12_RESOURCE_STATE_COPY_DEST);
-	transition_target(src, D3D12_RESOURCE_STATE_COPY_SOURCE);
-	memset(&dloc, 0, sizeof dloc);
-	dloc.pResource = dst->res;
-	dloc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-	dloc.SubresourceIndex = dst_slice * (dst->levels ? dst->levels : 1u);
-	memset(&sloc, 0, sizeof sloc);
-	sloc.pResource = src->res;
-	sloc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-	flush_pending_barriers();
-	ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dloc, 0, 0, 0, &sloc, NULL);
-	if (dst->is_depth && src->is_depth &&
-	    (dst->fmt == DXGI_FORMAT_D24_UNORM_S8_UINT || dst->fmt == DXGI_FORMAT_D32_FLOAT_S8X24_UINT) &&
-	    dst->fmt == src->fmt) {
-		uint32_t lv = dst->levels ? dst->levels : 1u;
-		uint32_t ly = dst->layers ? dst->layers : 1u;
-		dloc.SubresourceIndex = ly * lv + dst_slice * lv;
-		sloc.SubresourceIndex = 1;
-		ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dloc, 0, 0, 0, &sloc, NULL);
-	}
-	transition_target(dst, prev_dst);
-	transition_target(src, prev_src);
-	CTIL_N(dx12_cmd_unlock)();
-}
 uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t view_type, uint32_t mapping,
 	uint32_t levels)
 {
@@ -2512,6 +2463,10 @@ uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t v
 		srv.Texture2DArray.MipLevels = lv;
 		srv.Texture2DArray.ArraySize = t->layers ? t->layers : 1u;
 		srv.Texture2DArray.PlaneSlice = is_stencil ? 1u : 0u;
+	} else if (view_type == 5u && t->layers >= 6u) {
+		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBEARRAY;
+		srv.TextureCubeArray.MipLevels = levels ? levels : t->levels;
+		srv.TextureCubeArray.NumCubes = t->layers / 6u;
 	} else {
 		srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
 		srv.Texture2D.MipLevels = lv;
@@ -3526,7 +3481,7 @@ int32_t CTIL_N(host_dx12p_read_image_rect)(uint32_t image, uint32_t x, uint32_t 
 	stage_off = (P.wb_pending && P.wb_fence_val == 0)
 		? ((P.wb_stage_used + 511ull) & ~511ull) : 0ull;
 	if (P.wb_pending && P.wb_fence_val == 0 &&
-	    (P.wb_count >= 16u || stage_off + total_bytes > P.wb_staging_cap)) {
+	    (P.wb_count >= 32u || stage_off + total_bytes > P.wb_staging_cap)) {
 		CTIL_N(host_dx12p_flush)();
 		if (P.wb_fence_val > 0)
 			wait_fence_value(P.wb_fence_val);

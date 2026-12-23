@@ -27,10 +27,10 @@
 (defun present::am3d-on-submit (ib-dwords)
   (declare (type u32 ib-dwords))
   (let* ((g (present::am-device))
-         (ib-m (aref (amdgpu-bo-map g) present::*am3d-bo-ib*))
-         (up-m (aref (amdgpu-bo-map g) present::*am3d-bo-up*))
-         (up-va (aref (amdgpu-bo-va g) present::*am3d-bo-up*))
-         (up-sz (aref (amdgpu-bo-bytes g) present::*am3d-bo-up*))
+         (ib-m (aref (amdgpu-bo-map g) (present::am-slot-of present::*am3d-bo-ib*)))
+         (up-m (aref (amdgpu-bo-map g) (present::am-slot-of present::*am3d-bo-up*)))
+         (up-va (aref (amdgpu-bo-va g) (present::am-slot-of present::*am3d-bo-up*)))
+         (up-sz (aref (amdgpu-bo-bytes g) (present::am-slot-of present::*am3d-bo-up*)))
          (base (* present::*am3d-ring-cur* present::*am3d-ring-ib-slot*))
          (pos 0)
          (ps-ka-lo 0) (ps-ka-hi 0))
@@ -63,9 +63,9 @@
                                  (setq ps-ka-hi v)
                                  ;; Inspect PS kernarg binding 1 (T#/S# table) when it lies in *am3d-bo-up*
                                  (let* ((ka-va (logior ps-ka-lo (ash ps-ka-hi 32)))
-                                        (ka-m (aref (amdgpu-bo-map g) present::*am3d-bo-ka*))
-                                        (ka-base (aref (amdgpu-bo-va g) present::*am3d-bo-ka*))
-                                        (ka-sz (aref (amdgpu-bo-bytes g) present::*am3d-bo-ka*)))
+                                        (ka-m (aref (amdgpu-bo-map g) (present::am-slot-of present::*am3d-bo-ka*)))
+                                        (ka-base (aref (amdgpu-bo-va g) (present::am-slot-of present::*am3d-bo-ka*)))
+                                        (ka-sz (aref (amdgpu-bo-bytes g) (present::am-slot-of present::*am3d-bo-ka*))))
                                    (when (and (>= ka-va ka-base) (< (+ ka-va 16) (+ ka-base ka-sz)))
                                      (let* ((koff (- ka-va ka-base))
                                             (tva (host-amdgpu-map-read64 ka-m (+ koff 16))))
@@ -335,7 +335,7 @@
       (error "present_am3d_opt: hoisted active-mask vertex fetcher mismatch (~D)" mism)))
 
   ;; Check 3: BC1/BC2/BC3 fast block decode in *am3d-bo-tex* matches sw-texel-3d bit-for-bit
-  (let ((tm (aref (amdgpu-bo-map (present::am-device)) present::*am3d-bo-tex*))
+  (let ((tm (aref (amdgpu-bo-map (present::am-device)) (present::am-slot-of present::*am3d-bo-tex*)))
         (bc-mism 0))
     (dolist (spec `((#x30000 #xA6 8 1 #x60A)   ; BC1 with BGRA swizzle
                     (#x30100 #xA7 16 2 #x360)  ; BC2 with (R, 0, 1, G) swizzle

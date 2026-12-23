@@ -1,4 +1,4 @@
-;;;; i9f_scene.lisp - the size of rsxscene.lisp's picture for i9f_lanes.lisp: five tiles of the rasterizer by four.
+;;;; rsxscene_big.lisp - a larger rsxscene.lisp for i9f_lanes.lisp and am3ddraw.lisp: 160 x 120, five tiles of the rasterizer by four.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :core)

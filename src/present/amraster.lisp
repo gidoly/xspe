@@ -514,7 +514,7 @@
     (return-from amr-hash-rgb-at 0))
   (let* ((bytes (wrap 64 (* (wrap 64 w) (wrap 64 h) 4)))
          (t0 (host-amdgpu-now-ns))
-         (h (host-amdgpu-map-to-host (amr-map *amr-bo-out*) pic-off 0 (* w h)
+         (h (host-amdgpu-map-to-host (am-map *amr-bo-out*) pic-off 0 (* w h)
                                      *amr-out-bgrx* *amr-out-bgrx* 1))
          (t1 (host-amdgpu-now-ns)))
     (declare (type u64 bytes t0 h t1))
@@ -583,27 +583,10 @@
 
 ;;; ---- the blocks (src/core/gfx/gpucard.lisp), and what its calls do not have yet -------------------
 
-(defun amr-map (b)
-  "block B's mapping, for the calls that move many words of an array of this program at once: the shared calls have
-   none for these yet"
-  (declare (type u32 b))
-  (hostisa.amdgpu::block-map gpucard::*card-0* b))
-
 (defun amr-taken (slot)
   "a buffer that was made or taken over by the driver's own calls, as a block's number, or 0"
   (declare (type s32 slot))
   (if (< slot 0) 0 (wrap 32 (+ slot 1))))
-
-(defun amr-slot-of (b)
-  "and back, for those calls"
-  (declare (type u32 b))
-  (sext 32 (- b 1)))
-
-(defun amr-write64 (b offset v)
-  (declare (type u32 b offset) (type u64 v))
-  (block-write32 +am-card+ b offset (wrap 32 v))
-  (block-write32 +am-card+ b (+ offset 4) (wrap 32 (ash v -32)))
-  nil)
 
 (defmacro amr-block (name bytes kind)
   "a block of BYTES for the plan's buffer NAME, or 0. KIND :READS, :WRITES (the processor only writes it) or :CARD. A
@@ -645,7 +628,7 @@
           (dotimes (i n)
             (host-scr-put i (amr-rgba (block-read32 +am-card+ m (+ pic-off (* i 4)))))))
         (when (or (/= dst 0) (/= fuse 0))
-          (setq hash (host-amdgpu-map-to-host (amr-map m) pic-off dst n *amr-out-bgrx* (host-scr-bgrx) fuse))))
+          (setq hash (host-amdgpu-map-to-host (am-map m) pic-off dst n *amr-out-bgrx* (host-scr-bgrx) fuse))))
       (am-screen-show w h)
       (let ((t1 (host-amdgpu-now-ns)))
         (declare (type u64 t1))
@@ -656,7 +639,7 @@
   "export *AMR-BO-OUT* as PRIME dma-buf and show slot S slice via win_dmabuf_import/show -> 1 ok, 0 fallback"
   (declare (type u32 s pic-off w h))
   (when (and (< *amr-out-dmabuf-fd* 0) (/= *amr-bo-out* 0))
-    (setq *amr-out-dmabuf-fd* (amdgpu-bo-export-dmabuf (am-device) (amr-slot-of *amr-bo-out*))))
+    (setq *amr-out-dmabuf-fd* (amdgpu-bo-export-dmabuf (am-device) (am-slot-of *amr-bo-out*))))
   (when (< *amr-out-dmabuf-fd* 0)
     (return-from amr-show-dmabuf 0))
   (unless (and (= (aref *amr-dmabuf-w* s) w) (= (aref *amr-dmabuf-h* s) h))
@@ -769,7 +752,7 @@
     (when (= off #xFFFFFFFF)
       (return-from amr-ensure-ib (am-gpu-failed)))
     (amr-drain-retired-shows)
-    (rdna-ib-reset-at *amr-ib* (amr-map *amr-bo-ib*) off)
+    (rdna-ib-reset-at *amr-ib* (am-map *amr-bo-ib*) off)
     (setq *amr-ib-cur-off* off
           *amr-ib-open* 1
           *amr-ib-uses-userptr* 0
@@ -820,7 +803,7 @@
                (aref *amr-slot-show-fence* s) 0)
          (setq *amr-slot* s
                *amr-bo-ib* (aref *amr-bo-ibs* s))
-         (rdna-ib-reset *amr-ib* (amr-map *amr-bo-ib*))
+         (rdna-ib-reset *amr-ib* (am-map *amr-bo-ib*))
          (setq *amr-ka-pos* 0 *amr-up-pos* 0 *amr-pending* 0 *amr-last-pass* 0 *amr-slot-work* 0
                *amr-slot-up-bytes* 0 *amr-slot-up-only* 1)
          1)))
@@ -1142,7 +1125,7 @@
             (declare (type s32 sfd))
             (if (and (>= sfd 0) (= (host-scr-scanout-info 0 2) 0))
                 (setq has-scanout 1)
-                (let ((efd (amdgpu-bo-export-dmabuf (am-device) (amr-slot-of *amr-bo-out*))))
+                (let ((efd (amdgpu-bo-export-dmabuf (am-device) (am-slot-of *amr-bo-out*))))
                   (declare (type s32 efd))
                   (when (>= efd 0)
                     (setq *amr-out-dmabuf-fd* efd)
@@ -1519,7 +1502,7 @@
   "write 64-bit little-endian word V into *AMR-BO-UP* at byte offset AT (PR 6 written-in-place transfer words)"
   (declare (type u32 at) (type u64 v))
   (when (and (= *amr-open* 1) (<= (+ at 8) *amr-up-total*))
-    (amr-write64 *amr-bo-up* at v))
+    (am-write64 *amr-bo-up* at v))
   nil)
 
 (defun present-raster-up-get64 (at)
@@ -1745,13 +1728,13 @@
                (declare (type u64 t1))
                (bufplan-sample (:amdgpu gs-pages-up :word) bytes (if (>= t1 t0) (- t1 t0) 0))))
             (:span
-             (host-amdgpu-map-put-span (amr-map m) at words from count)
+             (host-amdgpu-map-put-span (am-map m) at words from count)
              (let ((t1 (host-amdgpu-now-ns)))
                (declare (type u64 t1))
                (bufplan-sample (:amdgpu gs-pages-up :span) bytes (if (>= t1 t0) (- t1 t0) 0))))
             (:in-place
              ;; present-raster-put-span carries non-gsm-mem records/states; span-copy into upload ring
-             (host-amdgpu-map-put-span (amr-map m) at words from count)
+             (host-amdgpu-map-put-span (am-map m) at words from count)
              (let ((t1 (host-amdgpu-now-ns)))
                (declare (type u64 t1))
                (bufplan-sample (:amdgpu gs-pages-up :span) bytes (if (>= t1 t0) (- t1 t0) 0)))))))))
@@ -1778,7 +1761,7 @@
                (bufplan-sample (:amdgpu gs-pages-up :word) bytes (if (>= t1 t0) (- t1 t0) 0)))))
           (:span
            (when (<= (+ (wrap 64 at) bytes) *amr-up-total*)
-             (host-amdgpu-map-put-pages (amr-map m) at words from count)
+             (host-amdgpu-map-put-pages (am-map m) at words from count)
              (let ((t1 (host-amdgpu-now-ns)))
                (declare (type u64 t1))
                (bufplan-sample (:amdgpu gs-pages-up :span) bytes (if (>= t1 t0) (- t1 t0) 0)))))
@@ -1802,7 +1785,7 @@
                  (bufplan-count (:amdgpu gs-pages-up :in-place) bytes))
                ;; Clean fallback if userptr import was refused by kernel
                (when (<= (+ (wrap 64 at) bytes) *amr-up-total*)
-                 (host-amdgpu-map-put-pages (amr-map m) at words from count)
+                 (host-amdgpu-map-put-pages (am-map m) at words from count)
                  (let ((t1 (host-amdgpu-now-ns)))
                    (declare (type u64 t1))
                    (bufplan-sample (:amdgpu gs-pages-up :span) bytes (if (>= t1 t0) (- t1 t0) 0))))))))))
@@ -1821,18 +1804,18 @@
           (bufplan-copy-case (:amdgpu gs-pages-up bytes)
             (:word
              (dotimes (i count)
-               (amr-write64 m (+ at (* i 8)) (aref words (+ from i))))
+               (am-write64 m (+ at (* i 8)) (aref words (+ from i))))
              (let ((t1 (host-amdgpu-now-ns)))
                (declare (type u64 t1))
                (bufplan-sample (:amdgpu gs-pages-up :word) bytes (if (>= t1 t0) (- t1 t0) 0))))
             (:span
-             (host-amdgpu-map-put-span64 (amr-map m) at words from count)
+             (host-amdgpu-map-put-span64 (am-map m) at words from count)
              (let ((t1 (host-amdgpu-now-ns)))
                (declare (type u64 t1))
                (bufplan-sample (:amdgpu gs-pages-up :span) bytes (if (>= t1 t0) (- t1 t0) 0))))
             (:in-place
              ;; present-raster-put-span64 carries transfer words (gv-buf), not gsm-mem; span-copy into upload ring
-             (host-amdgpu-map-put-span64 (amr-map m) at words from count)
+             (host-amdgpu-map-put-span64 (am-map m) at words from count)
              (let ((t1 (host-amdgpu-now-ns)))
                (declare (type u64 t1))
                (bufplan-sample (:amdgpu gs-pages-up :span) bytes (if (>= t1 t0) (- t1 t0) 0)))))))))
@@ -1948,10 +1931,10 @@
     ;; Populate 128-byte kernarg block:
     ;;   bytes  0..31: binding 0 (mem), binding 1 (upload base), binding 2 (out or scanout VA), binding 3 (b3-va)
     ;;   bytes 64..95: param 0 = at (byte offset in binding 1), params 1..7 = upload[at + 0..24] (or shadow)
-    (amr-write64 ka-m (+ ka-off 0)  (block-address +am-card+ *amr-bo-mem*))
-    (amr-write64 ka-m (+ ka-off 8)  up-va)
-    (amr-write64 ka-m (+ ka-off 16) out-va)
-    (amr-write64 ka-m (+ ka-off 24) b3-va)
+    (am-write64 ka-m (+ ka-off 0)  (block-address +am-card+ *amr-bo-mem*))
+    (am-write64 ka-m (+ ka-off 8)  up-va)
+    (am-write64 ka-m (+ ka-off 16) out-va)
+    (am-write64 ka-m (+ ka-off 24) b3-va)
     (block-write32 +am-card+ ka-m (+ ka-off 64) at)
     (bufplan-read-case (:amdgpu upload :param-words)
       (:in-place
@@ -2028,8 +2011,8 @@
     (declare (type u32 ka-m ka-off gx) (type u64 ka-va sh-va))
     (when (= ka-off #xFFFFFFFF)
       (return-from amr-record-rect-copy-k 0))
-    (amr-write64 ka-m (+ ka-off 0)  src-va)
-    (amr-write64 ka-m (+ ka-off 8)  dst-va)
+    (am-write64 ka-m (+ ka-off 0)  src-va)
+    (am-write64 ka-m (+ ka-off 8)  dst-va)
     (block-write32 +am-card+ ka-m (+ ka-off 16) dst-x)
     (block-write32 +am-card+ ka-m (+ ka-off 20) dst-y)
     (block-write32 +am-card+ ka-m (+ ka-off 24) src-x)
@@ -2481,13 +2464,13 @@
                (declare (type u64 t1))
                (bufplan-sample (:amdgpu gs-pages-back :word) bytes (if (>= t1 t0) (- t1 t0) 0))))
             (:span
-             (host-amdgpu-map-get-span (amr-map m) at words from count)
+             (host-amdgpu-map-get-span (am-map m) at words from count)
              (let ((t1 (host-amdgpu-now-ns)))
                (declare (type u64 t1))
                (bufplan-sample (:amdgpu gs-pages-back :span) bytes (if (>= t1 t0) (- t1 t0) 0))))
             (:in-place
              ;; Legacy 2-step caller (present-raster-read + present-raster-get-span): copy out of readback BO
-             (host-amdgpu-map-get-span (amr-map m) at words from count)
+             (host-amdgpu-map-get-span (am-map m) at words from count)
              (let ((t1 (host-amdgpu-now-ns)))
                (declare (type u64 t1))
                (bufplan-sample (:amdgpu gs-pages-back :span) bytes (if (>= t1 t0) (- t1 t0) 0)))))))))

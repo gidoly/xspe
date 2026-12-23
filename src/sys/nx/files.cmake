@@ -18,7 +18,9 @@ if(XSPE_GPU_HAS_VK)
         ${CMAKE_CURRENT_LIST_DIR}/gpudraw.lisp
         ${CMAKE_CURRENT_LIST_DIR}/gpuvk-prog.lisp)
 elseif(XSPE_GPU_HAS_DX12)
-    list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/gpuwb.lisp ${CMAKE_CURRENT_LIST_DIR}/gpupresent.lisp)
+    list(APPEND XSPE_LISP
+        ${CMAKE_CURRENT_LIST_DIR}/gpuwb.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/gpupresent.lisp)
 elseif(XSPE_PRESENT_SWRASTER)
     list(APPEND XSPE_LISP ${CMAKE_CURRENT_LIST_DIR}/swshow.lisp ${CMAKE_CURRENT_LIST_DIR}/raster.lisp)
 else()

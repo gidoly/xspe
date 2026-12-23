@@ -29,7 +29,8 @@ A fixture whose setup did not pass is said once, as the cause: "fixture X failed
 test(s) not run because of it: ...". Each of those tests counts as one that did not pass, never as a pass; the count
 line names the tests that failed themselves and only counts those a fixture held back. A skipped test (its
 SKIP_RETURN_CODE or SKIP_REGULAR_EXPRESSION, or DISABLED) is named as skipped, and counts as neither."""
-import argparse, concurrent.futures, importlib.util, json, os, re, shlex, signal, subprocess, sys
+import argparse, concurrent.futures, contextlib, importlib.util, json, os, re, select, shlex, signal, subprocess, sys
+import threading
 import xml.etree.ElementTree as ET
 
 sys.dont_write_bytecode = True  # the source tree stays as it is
@@ -183,7 +184,8 @@ def run(tree, names, a, wrap):
     """ctest on NAMES, named one by one; {name: (state, why)} for every test the ctests ran (junit_states), each of
     NAMES among them. The tests with RUN_SERIAL (ctest runs each alone, every other CPU idle: the GPU's) each get a
     ctest of their own, up to -j of them side by side, beside the ctest of the others: they share the GPU as
-    correctness tests do. Each ctest writes its own JUnit file, so no run reads another's results"""
+    correctness tests do. Each ctest writes its own JUnit file, so no run reads another's results. Beside a jobserver
+    each ctest runs its first test without a token, so those side by side need one each but one of them (Slots)"""
     listed = json.loads(call([tree.ctest, '--test-dir', tree.build, '--show-only=json-v1', '-R',
                               at.ctest_regex(names)], capture=True).stdout).get('tests', [])
     serial = sorted(t['name'] for t in listed if t['name'] in names and any(
@@ -241,9 +243,15 @@ def run(tree, names, a, wrap):
                 if cause:
                     states[n] = (BLOCKED, cause)
                     serial.remove(n)
+    slots = Slots()
+
+    def in_slot(group, tag):
+        with slots.one():
+            return one(group, tag)
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=1 + side) as pool:
-        jobs = ([pool.submit(one, plain, 'plain')] if plain else []) + \
-               [pool.submit(one, [n], 'serial-' + n) for n in serial]
+        jobs = ([pool.submit(in_slot, plain, 'plain')] if plain else []) + \
+               [pool.submit(in_slot, [n], 'serial-' + n) for n in serial]
         for j in jobs:
             merge(states, j.result())
     return states
@@ -300,6 +308,31 @@ def jobserver():
     given by two descriptors is None: ninja does not take part in it"""
     named = re.findall(r'--jobserver-auth=(\S+)', os.environ.get('MAKEFLAGS', ''))
     return named[-1] if named and not re.fullmatch(r'-?\d+,-?\d+', named[-1]) else None
+
+
+class Slots:
+    """the slots of the ctests that run side by side. Beside a jobserver given by a fifo one of them has the slot that
+    run-tests was started on, and each other one a token, which goes back when it ends; without one, no limit here"""
+
+    def __init__(self):
+        server = jobserver() or ''
+        self.own = threading.Lock()
+        self.fifo = os.open(server[5:], os.O_RDWR | os.O_NONBLOCK) if server.startswith('fifo:') else None
+
+    @contextlib.contextmanager
+    def one(self):
+        token = b''
+        while self.fifo is not None and not token and not self.own.acquire(blocking=False):
+            if select.select([self.fifo], [], [], 0.2)[0]:
+                with contextlib.suppress(BlockingIOError):  # another one was faster
+                    token = os.read(self.fifo, 1)
+        try:
+            yield
+        finally:
+            if token:
+                os.write(self.fifo, token)
+            elif self.fifo is not None:
+                self.own.release()
 
 
 def jobs_given(a):

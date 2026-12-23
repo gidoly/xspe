@@ -5,7 +5,7 @@ that fails, a golden test that -DXSPE_ACCEPT=ON writes, and one that reads a fil
 CMake and Ninja; prints OK, or each case that differs.
 
   test-run-tests.py [CMAKE [NINJA]]   (default: cmake and ninja on PATH)"""
-import os, re, shutil, subprocess, sys, tempfile
+import os, re, select, shutil, subprocess, sys, tempfile
 
 sys.dont_write_bytecode = True  # the source tree stays as it is
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -200,10 +200,27 @@ def main():
                     not steps(out, '--output-junit') or not all(' -j ' in l for l in steps(out, '--output-junit')):
                 bad += 1
                 print('FAIL with a jobserver, the build gets a -j or a ctest none:\n%s' % out)
-            back = os.read(fd, 16)  # their count: ctest gives back a '.' for whatever it took
+            # their count: ctest gives back a '.' for whatever it took
+            back = os.read(fd, 16) if select.select([fd], [], [], 0)[0] else b''
             if len(back) != 2:
                 bad += 1
                 print('FAIL the jobserver has %r back, not the 2 tokens it gave:\n%s' % (back, out))
+            # the ctests side by side, each held for a moment by its wrapper: one at a time with no token, two with one
+            log = os.path.join(top, 'side')
+            hold = "sh -c 'echo + >> %s; sleep 0.4; \"$@\"; r=$?; echo - >> %s; exit $r' x" % (log, log)
+            for tokens in (b'', b'+'):
+                open(log, 'w').close()
+                os.write(fd, tokens)
+                rc, out = tool(build, '--no-build', '--wrap', hold, 't_pass', 't_serial1', 't_serial2', env=flags)
+                case('RUN_SERIAL beside %d tokens' % len(tokens), rc, out, 1, 'did not pass: t_serial2')
+                at_once = most = 0
+                for line in open(log):
+                    at_once += 1 if line[0] == '+' else -1
+                    most = max(most, at_once)
+                back = os.read(fd, 16) if select.select([fd], [], [], 0)[0] else b''
+                if most != 1 + len(tokens) or len(back) != len(tokens):
+                    bad += 1
+                    print('FAIL %d tokens: %d ctests side by side, %d tokens back:\n%s' % (len(tokens), most, len(back), out))
             os.close(fd)
             rc, out = tool(build, '-j', '3', 't_made', 't_pass', env=flags)
             case('-j over a jobserver', rc, out, 0, 'jobs: -j 3', '--parallel 3', ' -j 3 ', '2 of 2 passed')

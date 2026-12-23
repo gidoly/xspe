@@ -183,6 +183,10 @@
   (dx12p-trace "texture-copy-box" image level layer x y z width height depth offset aspect)
   nil)
 
+(defhost host-dx12p-copy-image-rect ((dst-image u32) (src-image u32) (sx u32) (sy u32) (width u32) (height u32)) nil
+  (dx12p-trace "copy-image-rect" dst-image src-image sx sy width height)
+  nil)
+
 (defhost host-dx12p-tex-stage-used () u32 0)
 
 (defhost host-dx12p-tex-cpu-begin ((offset u32) (bytes u32)) nil

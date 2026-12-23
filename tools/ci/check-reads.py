@@ -36,7 +36,8 @@ MACRO_EXPORTS = (
 
 IN_PACKAGE = re.compile(rb'^[ \t]*\(in-package\s+[:#"]*([^\s)"]+)', re.M | re.I)
 DEFPACKAGE = re.compile(rb'^[ \t]*(\((?:cl:)?defpackage\s+([^\s()]+))', re.M | re.I)
-EXPORT = re.compile(rb"\(export\s+'(?=\()", re.I)
+EXPORT = re.compile(rb"\(export\s+'(?=[^\s'`,])", re.I)  # a list, or one name alone
+NAME = re.compile(rb'[^\s()"]+')
 EXPORT_TO = re.compile(rb'\s+[:\'"#]+([^\s()"]+)', re.I)
 COMMENT = re.compile(r';.*')
 
@@ -134,8 +135,10 @@ def packages_text(texts):
         make(name)
     for b in texts.values():
         for m in EXPORT.finditer(b):
-            end = form_end(b, m.end())
+            one = NAME.match(b, m.end())
+            end = one.end() if one else form_end(b, m.end())
             names = b[m.end() : end].decode('utf-8', 'replace')
+            names = f'({names})' if one else names
             to = EXPORT_TO.match(b[end : end + 80])
             before = [x for x in IN_PACKAGE.finditer(b, 0, m.start())]
             package = name_of((to.group(1) if to else before[-1].group(1) if before else b'CL-USER').decode())

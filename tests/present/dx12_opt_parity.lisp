@@ -420,6 +420,8 @@
           (orig-views (symbol-function 'present-pass-views))
           (orig-pipe (symbol-function 'present-pipeline))
           (orig-units (symbol-function 'present-draw-units))
+          (orig-stage (symbol-function 'present-stage-input-buffers))
+          (targets 0) (stages 0) (pipes 0)
           (orig-bind (symbol-function 'present-draw-bind))
           (orig-bu (symbol-function 'present-bind-units))
           (orig-call (symbol-function 'present-draw-call))
@@ -448,7 +450,22 @@
                    (lambda (gf vc ic fv bi ix xc fi bv)
                      (declare (ignore gf vc ic fv bi ix xc fi bv))
                      (if (/= (pr-cmd p) 0) 1 0)))
-             (setq rc (present-draw p g 1 2)))
+             (setq rc (present-draw p g 1 2))
+             (check "dx12 draw after flush + reopen returns 1" rc 1)
+             (check "dx12 draw after flush + reopen bumps uploads" (pr-uploads p) (+ up-before 1))
+             (setf (symbol-function 'present-pass-targets)
+                   (lambda (pr gf) (declare (ignore pr gf)) (incf targets) (values 1 1))
+                   (symbol-function 'present-pipeline)
+                   (lambda (gf) (declare (ignore gf)) (incf pipes) 1)
+                   (symbol-function 'present-stage-input-buffers)
+                   (lambda (pr gf mask)
+                     (declare (ignore pr gf mask))
+                     (incf stages)
+                     (setq *dx12-upload-full* (if (= stages 1) 1 0))
+                     (if (= stages 1) 0 1)))
+             (check "dx12 retry succeeds after upload exhaustion" (present-draw p g 1 2) 1)
+             (check "dx12 retry translates targets once" targets 1)
+             (check "dx12 retry rebinds after both texture flushes" pipes 4))
         (setf (symbol-function 'present-pass-targets) orig-targets
               (symbol-function 'present-translate-vertex-formats) orig-vfmt
               (symbol-function 'present-pass-views) orig-views
@@ -456,9 +473,8 @@
               (symbol-function 'present-draw-units) orig-units
               (symbol-function 'present-draw-bind) orig-bind
               (symbol-function 'present-bind-units) orig-bu
-              (symbol-function 'present-draw-call) orig-call))
-      (check "dx12 draw after flush + reopen returns 1" rc 1)
-      (check "dx12 draw after flush + reopen bumps uploads" (pr-uploads p) (+ up-before 1)))
+              (symbol-function 'present-stage-input-buffers) orig-stage
+              (symbol-function 'present-draw-call) orig-call)))
 
     ;; 9. present-target-free resyncs Lisp command-list state when host-dx12p-image-free closes recording
     (let ((orig-rec (symbol-function 'host-dx12p-recording))
@@ -626,6 +642,34 @@
         (let* ((z (first pair)) (w (second pair)) (want (third pair))
                (got (/ (* 0.5 (+ z w)) w)))
           (check (format nil "depth-negative-one z=~A w=~A -> ~A" z w want) (= got want) t))))
+
+    ;; 11. bufcache 1024 prefix-match/grow-in-place + DX12 RT snapshot reuse
+    (check "dx12 bufcache cap = 1024" (+present-bufcache-cap+) 1024)
+    (present-stage-invalidate)
+    (present-reset-upload p)
+    (let* ((at (present-reserve-upload p 512 16 0))
+           (off1 (multiple-value-bind (h s) (present-bufcache-lookup p #x700000 512)
+                   (declare (ignore h))
+                   (present-bufcache-store p #x700000 512 at s))))
+      (check "dx12 bufcache prefix base staged" (not (= off1 #xFFFFFFFF)) t)
+      (multiple-value-bind (hit-off hit-slot) (present-bufcache-lookup p #x700000 128)
+        (check "dx12 bufcache prefix smaller range hits" hit-off off1)
+        (multiple-value-bind (grow-off grow-slot) (present-bufcache-lookup p #x700000 1024)
+          (check "dx12 bufcache prefix larger range misses" grow-off #xFFFFFFFF)
+          (check "dx12 bufcache prefix larger range reuses slot" grow-slot hit-slot))))
+    (let* ((s1 (present-dx12gfx-rt-snapshot 7 64 64 28))
+           (s2 (present-dx12gfx-rt-snapshot 7 64 64 28))
+           (s3 (present-dx12gfx-rt-snapshot 7 64 64 24)))
+      (check "dx12 rt-snapshot allocates image" (/= s1 0) t)
+      (check "dx12 rt-snapshot reuses matching (rt,w,h,dxf)" s2 s1)
+      (check "dx12 rt-snapshot separates different dxf" (/= s3 s1) t)
+      ;; Wrap to the first slot, then select its image before a miss on another unit.
+      (dotimes (i 14) (present-dx12gfx-rt-snapshot (+ i 20) 64 64 28))
+      (setf (dgx-snap-used *dx12gfx*) 0)
+      (present-dx12gfx-rt-snapshot 7 64 64 28)
+      (check "dx12 snapshot miss can replace an unused slot" (/= (present-dx12gfx-rt-snapshot 40 64 64 28) 0) t)
+      (check "dx12 snapshot keeps earlier unit on wrap" (aref (dgx-snap-dst *dx12gfx*) 0) s1)
+      (check "dx12 snapshot skips the selected slot" (aref (dgx-snap-src *dx12gfx*) 1) 40))
 
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))

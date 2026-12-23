@@ -915,7 +915,8 @@ xspe_switch(n64-gfx-check VAR XSPE_N64_GFX_CHECK
     DOC "each graphics task the HLE does also runs on the RSP first; their RDP commands are compared (src/sys/n64/gfx)")
 # Horizon's choices that differ by mode (the maintainer's answers of 2026-12-05): mle keeps what a
 # traditional emulator guarantees, hle does what is enough for a commercial game
-if(XSPE_ON_WINDOWS)
+# macOS on arm64 has 16 KiB pages: a 4 KiB alias goes into a software table that recompiled code does not read
+if(XSPE_ON_WINDOWS OR (CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND XSPE_HOST STREQUAL "a64"))
     set(xspe_shm_alias_hle OFF)
 else()
     set(xspe_shm_alias_hle ON)
@@ -1821,16 +1822,6 @@ math(EXPR xspe_ps_pow2 "${XSPE_MACHINE_PRESENT_SAMPLERS} & (${XSPE_MACHINE_PRESE
 if(NOT xspe_ps_pow2 EQUAL 0)
     message(FATAL_ERROR "XSPE_MACHINE_PRESENT_SAMPLERS=${XSPE_MACHINE_PRESENT_SAMPLERS}: must be a power of 2")
 endif()
-if(NOT XSPE_MACHINE_PRESENT_BUFCACHE)
-    set(XSPE_MACHINE_PRESENT_BUFCACHE 64)
-endif()
-if(NOT XSPE_MACHINE_PRESENT_BUFCACHE MATCHES "^[1-9][0-9]*$")
-    message(FATAL_ERROR "XSPE_MACHINE_PRESENT_BUFCACHE=${XSPE_MACHINE_PRESENT_BUFCACHE}: a count of entries")
-endif()
-math(EXPR xspe_pb_pow2 "${XSPE_MACHINE_PRESENT_BUFCACHE} & (${XSPE_MACHINE_PRESENT_BUFCACHE} - 1)")
-if(NOT xspe_pb_pow2 EQUAL 0)
-    message(FATAL_ERROR "XSPE_MACHINE_PRESENT_BUFCACHE=${XSPE_MACHINE_PRESENT_BUFCACHE}: must be a power of 2")
-endif()
 # :display-fourcc, the machine's display buffers' DRM format (XSPE_MACHINE_DISPLAY_FOURCC, 4 characters, from its
 # machine.cmake) as the number DRM gives it, the first character the low byte; 0 for a machine that names none
 set(xspe_display_fourcc 0)
@@ -2085,7 +2076,7 @@ string(CONCAT xspe_build_text
     "  :rec (${xspe_rec_lisp}) :rec-host :${XSPE_HOST}\n"
     "  :host-map ${xspe_host_map_lisp} :mem-size ${xspe_mem_size} :mem-regions ${xspe_mem_regions_lisp}${xspe_code_size_lisp}\n"
     "  :net-sockets ${XSPE_MACHINE_NET_SOCKETS} :rt-targets ${XSPE_MACHINE_RT_TARGETS} :display-fourcc ${xspe_display_fourcc}\n"
-    "  :present-views ${XSPE_MACHINE_PRESENT_VIEWS} :present-samplers ${XSPE_MACHINE_PRESENT_SAMPLERS} :present-bufcache ${XSPE_MACHINE_PRESENT_BUFCACHE}\n"
+    "  :present-views ${XSPE_MACHINE_PRESENT_VIEWS} :present-samplers ${XSPE_MACHINE_PRESENT_SAMPLERS}\n"
     "  :abi ${xspe_abi_lisp} :stack-ram ${xspe_stack_ram_lisp}\n"
     "  :platform :${xspe_platform_lisp} :os :${xspe_os_lisp} :input-host :${XSPE_INPUT_HOST_IS} :hid-paths (${xspe_hid_paths_lisp})\n"
     "  :pt-forms (${xspe_pt_forms_lisp})${xspe_cntfrq_lisp}${xspe_pac_lisp}${xspe_space_lisp}\n"
