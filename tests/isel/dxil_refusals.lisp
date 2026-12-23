@@ -187,4 +187,23 @@
       (let ((n (grvdxil-compile-iface isa.dxil:+dxil-stage-ps+ f 0 0 0 0 65536 0 0)))
         (dxr-check "grvdxil-ydir-value" (equalp (car c) (subseq (isa.dxil:dxm-out *gd-m*) 0 n)))))))
 
+;; 7. isa.dxil instruction & byte-buffer caps (131072 insns, 1 MiB buf) + distinct overflow codes
+(let ((m (isa.dxil:make-dxil-module)))
+  (dxr-check "dxil-max-ins-131k" (>= isa.dxil::+dxil-max-ins+ 131072))
+  (dxr-check "dxil-buf-cap-1m" (>= isa.dxil::+dxil-buf-cap+ 1048576))
+  (isa.dxil:dxil-init-stage m isa.dxil:+dxil-stage-cs+)
+  (let* ((c (isa.dxil:dxil-const-i32 m 1)) (acc c))
+    (dotimes (i 66000)
+      (setq acc (isa.dxil:dxil-emit-binop m 0 isa.dxil:+ty-i32+ acc c)))
+    (isa.dxil:dxil-emit-ret-void m)
+    (let ((nb (isa.dxil:dxil-finish m)))
+      (dxr-check "dxil-66k-ins-finish-ok"
+                 (and (> nb 262144) (= (isa.dxil:dxm-overflow m) 0)
+                      (dxr-dxbc-p (isa.dxil:dxm-out m) nb)))))
+  ;; Table overflow reports code 2 (distinct from byte-buffer overflow code 1)
+  (isa.dxil:dxil-init-stage m isa.dxil:+dxil-stage-cs+)
+  (dotimes (i (+ isa.dxil::+dxil-max-cst+ 2))
+    (isa.dxil:dxil-const-i32 m i))
+  (dxr-check "dxil-table-overflow-code-2" (= (isa.dxil:dxm-overflow m) 2)))
+
 (format t "isel_dxil_refusals: ok~%")

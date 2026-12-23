@@ -273,7 +273,7 @@
 (defvar *gd-in-sig-i32* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *gd-out-sig-i32* (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *gd-slots* (make-array 16384 :element-type 'u32 :initial-element 0))
-(defparameter *grvdxil-why* 0 "0 on success, else refusal reason (1..5 matching *grvspv-why*)")
+(defparameter *grvdxil-why* 0 "0 on success, else refusal reason (1..5 matching *grvspv-why*; 4=buf overflow, 6=table overflow)")
 (defparameter *grvdxil-why-kind* 0)
 (defparameter *gd-stage* isa.dxil:+dxil-stage-cs+)
 (defparameter *gd-float* 0) (defparameter *gd-approx* 0) (defparameter *gd-int64* 0)
@@ -1458,7 +1458,7 @@
   (when (/= *grvdxil-why* 0) (return-from grvdxil-compile-stage 0))
   (let ((n (gd-finish)))
     (declare (type u32 n))
-    (when (= n 0) (gd-refuse 4 0))
+    (when (= n 0) (gd-refuse (if (= (isa.dxil:dxm-overflow *gd-m*) 2) 6 4) (isa.dxil:dxm-overflow *gd-m*)))
     (setq *gd-bytes* n)
     n))
 

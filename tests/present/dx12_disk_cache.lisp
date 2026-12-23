@@ -8,7 +8,7 @@
 (defparameter *test-dxil-len* 0)
 
 (defun test-hash-bytes (buf len)
-  (declare (type (simple-array (unsigned-byte 8) (262144)) buf) (type u32 len))
+  (declare (type (simple-array (unsigned-byte 8) (1048576)) buf) (type u32 len))
   (let ((h #xCBF29CE484222325))
     (declare (type u64 h))
     (dotimes (i len h)
@@ -57,8 +57,8 @@
     (check "limits varies with cbank-range" (/= l1 l-cb) t))
 
   ;; 2. DXBC/DXIL payload pack/unpack validation
-  (let ((src (make-array 262144 :element-type '(unsigned-byte 8) :initial-element 0))
-        (dst (make-array 262144 :element-type '(unsigned-byte 8) :initial-element 0)))
+  (let ((src (make-array 1048576 :element-type '(unsigned-byte 8) :initial-element 0))
+        (dst (make-array 1048576 :element-type '(unsigned-byte 8) :initial-element 0)))
     (setf (aref src 0) #x44 (aref src 1) #x58 (aref src 2) #x42 (aref src 3) #x43)
     (dotimes (i 60) (setf (aref src (+ i 4)) (logand (+ (* i 13) 5) #xFF)))
     (check "dxil-to-payload valid" (present-dx12gfx-dxil-to-payload src 64) 64)

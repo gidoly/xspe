@@ -9,9 +9,9 @@
 
 (in-package :isa.dxil)
 
-(defconstant +dxil-buf-cap+ 262144)
+(defconstant +dxil-buf-cap+ 1048576)
 (defconstant +dxil-max-cst+ 4096)
-(defconstant +dxil-max-ins+ 65536)
+(defconstant +dxil-max-ins+ 131072)
 (defconstant +dxil-arg-stride+ 18)
 (defconstant +dxil-max-blk+ 8)
 (defconstant +dxil-max-bb+  1024)
@@ -211,8 +211,8 @@
 
 (defstruct (dxil-module (:conc-name dxm-))
   ;; Bitcode output buffer and bitstream writer state
-  (bc (make-array 262144 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (262144)))
+  (bc (make-array 1048576 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (1048576)))
   (bc-len 0 :type (unsigned-byte 32))
   (bitbuf 0 :type (unsigned-byte 64))
   (bitcnt 0 :type (unsigned-byte 8))
@@ -223,10 +223,10 @@
   (blk-pos (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (8)))
   ;; Final DXBC container buffer
-  (out (make-array 262144 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (262144)))
+  (out (make-array 1048576 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (1048576)))
   (out-len 0 :type (unsigned-byte 32))
-  (overflow 0 :type (unsigned-byte 1))
+  (overflow 0 :type (unsigned-byte 8)) ; 0=ok, 1=byte-buffer overflow, 2=table overflow
   ;; Constant pool: kind (0=int, 1=float, 2=null, 3=undef), ty, 64-bit value
   (cst-n 0 :type (unsigned-byte 32))
   (cst-kind (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -237,20 +237,20 @@
    :type (simple-array (unsigned-byte 64) (4096)))
   ;; Buffered instructions in @main
   (ins-n 0 :type (unsigned-byte 32))
-  (ins-kind (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (65536)))
-  (ins-op (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (65536)))
-  (ins-ty (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (65536)))
-  (ins-nargs (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (65536)))
-  (ins-args (make-array 1179648 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (1179648)))
-  (ins-has-res (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0)
-   :type (simple-array (unsigned-byte 8) (65536)))
-  (ins-vid (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (65536)))
+  (ins-kind (make-array 131072 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (131072)))
+  (ins-op (make-array 131072 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (131072)))
+  (ins-ty (make-array 131072 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (131072)))
+  (ins-nargs (make-array 131072 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (131072)))
+  (ins-args (make-array 2359296 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (2359296)))
+  (ins-has-res (make-array 131072 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (131072)))
+  (ins-vid (make-array 131072 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (131072)))
   ;; Function usage & UAV state
   (fn-used 0 :type (unsigned-byte 64))
   (fn-vid (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -513,7 +513,7 @@
                 (aref (dxm-cst-val m) n) val
                 (dxm-cst-n m) (wrap 32 (+ n 1)))
           n)
-        (progn (setf (dxm-overflow m) 1) 0))))
+        (progn (setf (dxm-overflow m) 2) 0))))
 
 (defun dxil-const-i32 (m v)
   (declare (type dxil-module m) (type (unsigned-byte 32) v))
@@ -575,7 +575,7 @@
                 (aref args (+ base 17)) a17
                 (dxm-ins-n m) (wrap 32 (+ n 1)))
           (logior +vref-ins-bit+ n))
-        (progn (setf (dxm-overflow m) 1) 0))))
+        (progn (setf (dxm-overflow m) 2) 0))))
 
 (defun dxil-push-ins (m kind op ty has-res nargs a0 a1 a2 a3 a4 a5 a6 a7 a8)
   (declare (type dxil-module m) (type (unsigned-byte 8) kind has-res nargs)
@@ -588,7 +588,7 @@
   (declare (type dxil-module m) (type (unsigned-byte 32) ins-idx arg-slot val))
   (if (and (= (dxm-overflow m) 0) (< ins-idx (dxm-ins-n m)) (< arg-slot +dxil-arg-stride+))
       (setf (aref (dxm-ins-args m) (+ (* ins-idx +dxil-arg-stride+) arg-slot)) val)
-      (setf (dxm-overflow m) 1))
+      (when (= (dxm-overflow m) 0) (setf (dxm-overflow m) 2)))
   nil)
 
 (defun dxil-mark-fn (m fn-slot)
@@ -866,7 +866,7 @@
                 (aref (dxm-res-extra m) i) extra
                 (dxm-res-n m) (wrap 8 (+ i 1)))
           i)
-        (progn (setf (dxm-overflow m) 1) 0))))
+        (progn (setf (dxm-overflow m) 2) 0))))
 
 (defun dxil-add-sig-in (m sem idx sysval interp reg mask rw)
   (declare (type dxil-module m) (type (unsigned-byte 8) sem sysval interp mask rw)
@@ -2655,7 +2655,7 @@
     (dxil-out-u32 m bc-bytes)
     (dotimes (i bc-bytes)
       (dxil-out-byte m (aref (dxm-bc m) i)))
-    (if (= (dxm-overflow m) 1) 0 (dxm-out-len m))))
+    (if (/= (dxm-overflow m) 0) 0 (dxm-out-len m))))
 
 (defun dxil-finish (m)
   "Finalize LLVM 3.7 bitcode and wrap in a DXBC container in M's OUT buffer.
@@ -2763,7 +2763,7 @@
       (dxil-out-u32 m bc-bytes)
       (dotimes (i bc-bytes)
         (dxil-out-byte m (aref (dxm-bc m) i)))
-      (if (= (dxm-overflow m) 1) 0 (dxm-out-len m)))))
+      (if (/= (dxm-overflow m) 0) 0 (dxm-out-len m)))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 

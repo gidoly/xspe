@@ -61,7 +61,7 @@
   (setf (dgx-sync-gen s) (+ (dgx-sync-gen s) 1)))
 
 (defun present-dx12gfx-make-shader (words len)
-  (declare (type (simple-array (unsigned-byte 8) (262144)) words) (type u32 len))
+  (declare (type (simple-array (unsigned-byte 8) (1048576)) words) (type u32 len))
   (let ((h (host-dx12p-shader-make words len)))
     (declare (type u64 h))
     (when (/= h 0) (present-register-shader h len nil)) h))
@@ -89,7 +89,7 @@
 
 (defun present-dx12gfx-dxil-to-payload (bytes len)
   "Copy LEN DXBC/DXIL bytes from BYTES into *PROGS-DISK-PAYLOAD* -> byte length, or 0 if invalid/too large."
-  (declare (type (simple-array (unsigned-byte 8) (262144)) bytes)
+  (declare (type (simple-array (unsigned-byte 8) (1048576)) bytes)
            (type u32 len))
   (when (or (< len 32) (> len (+progs-disk-payload-cap+)))
     (return-from present-dx12gfx-dxil-to-payload 0))
@@ -105,7 +105,7 @@
 
 (defun present-dx12gfx-payload-to-dxil (bytes nbytes)
   "Copy NBYTES of DXBC/DXIL from *PROGS-DISK-PAYLOAD* into BYTES -> byte length, or 0 if invalid."
-  (declare (type (simple-array (unsigned-byte 8) (262144)) bytes)
+  (declare (type (simple-array (unsigned-byte 8) (1048576)) bytes)
            (type u32 nbytes))
   (when (or (< nbytes 32) (> nbytes (+progs-disk-payload-cap+)))
     (return-from present-dx12gfx-payload-to-dxil 0))
@@ -136,7 +136,7 @@
   "Persist *PROGS* slot SLOT metadata and DXBC/DXIL BYTES[0..LEN-1] under (KEY-LO, KEY-HI) -> 1 or 0."
   (declare (type u64 key-lo key-hi)
            (type u32 slot nunits len)
-           (type (simple-array (unsigned-byte 8) (262144)) bytes))
+           (type (simple-array (unsigned-byte 8) (1048576)) bytes))
   (let ((nb (present-dx12gfx-dxil-to-payload bytes len)))
     (declare (type u32 nb))
     (if (= nb 0)
