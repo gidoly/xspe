@@ -69,6 +69,7 @@
     #:*present-input-hits* #:*present-bufcache* #:pbc-active #:pbc-hits #:pbc-misses #:pbc-invalidated #:pbc-evicts
     #:present-stage-invalidate #:present-stage-invalidate-range
     #:present-tmemo-invalidate #:present-tmemo-lookup #:present-tmemo-store
+    #:present-tkind-lookup #:present-tkind-store
     #:*present-cbufcache* #:pcb-valid #:pcb-hits #:pcb-misses #:pcb-dedups #:pcb-invalidated
     #:present-cbuf-invalidate #:present-cbuf-invalidate-range
     #:present-paged-put #:present-paged-put-wmem #:present-paged-get #:present-texpart-resolve

@@ -221,6 +221,7 @@
       (setf (aref (tcx-dirty-lo c) i) lo))
     (when (> hi (aref (tcx-dirty-hi c) i))
       (setf (aref (tcx-dirty-hi c) i) hi)))
+  (present-tmemo-invalidate)
   nil)
 
 (defun texcache-dirty-row-band (dlo dhi level-gva level-bytes lrows bl lwb bh lpitch)

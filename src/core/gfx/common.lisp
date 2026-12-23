@@ -864,21 +864,61 @@
    :type (simple-array (unsigned-byte 64) (512)))
   (gen (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (512)))
+  (tk-tic (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (512)))
+  (tk-frame (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (512)))
+  (tk-gen (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (512)))
+  (tk-kind (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)
+   :type (simple-array (unsigned-byte 8) (512)))
   (epoch 1 :type (unsigned-byte 32)))
 
 (declaim (type present-tmemo *present-tmemo*))
 (defparameter *present-tmemo* (make-present-tmemo))
 
 (defun present-tmemo-invalidate ()
-  "Invalidate all cached texture-unit handle resolutions in O(1)."
+  "Invalidate all cached texture-unit handle resolutions and TIC numeric kinds in O(1)."
   (let* ((c *present-tmemo*)
          (e (wrap 32 (+ (ptm-epoch c) 1))))
     (declare (type u32 e))
     (when (= e 0)
-      (dotimes (i (+present-tmemo-cap+)) (setf (aref (ptm-gen c) i) 0))
+      (dotimes (i (+present-tmemo-cap+))
+        (setf (aref (ptm-gen c) i) 0
+              (aref (ptm-tk-gen c) i) 0))
       (setq e 1))
     (setf (ptm-epoch c) e))
   nil)
+
+(defun present-tkind-lookup (tic frame)
+  "Look up cached TIC numeric kind (0..2) for (TIC, FRAME) -> kind or 255 on miss."
+  (declare (type u32 tic frame))
+  (let* ((c *present-tmemo*)
+         (s (logand (logxor tic (ash tic -9)) (+present-tmemo-mask+)))
+         (ep (ptm-epoch c)))
+    (declare (type u32 s ep))
+    (if (and (/= ep 0)
+             (= (aref (ptm-tk-gen c) s) ep)
+             (= (aref (ptm-tk-frame c) s) frame)
+             (= (aref (ptm-tk-tic c) s) tic))
+        (aref (ptm-tk-kind c) s)
+        255)))
+
+(defun present-tkind-store (tic frame kind)
+  "Store cached TIC numeric kind KIND (0..2) for (TIC, FRAME) -> KIND."
+  (declare (type u32 tic frame kind))
+  (let* ((c *present-tmemo*)
+         (s (logand (logxor tic (ash tic -9)) (+present-tmemo-mask+)))
+         (ep (ptm-epoch c)))
+    (declare (type u32 s ep))
+    (when (= ep 0)
+      (setq ep 1)
+      (setf (ptm-epoch c) 1))
+    (setf (aref (ptm-tk-tic c) s) tic
+          (aref (ptm-tk-frame c) s) frame
+          (aref (ptm-tk-kind c) s) (ldb (byte 8 0) kind)
+          (aref (ptm-tk-gen c) s) ep))
+  kind)
 
 (defun present-tmemo-slot (handle tag)
   (declare (type u32 handle tag))

@@ -191,13 +191,11 @@
     (mx-vk-tex-bloom-sync))
   (when (/= (mx-tex-bloom-hit-p gva bytes) 0)
     (present:texcache-mark-dirty-range gva bytes gmmu-translate)
-    (present:present-tmemo-invalidate)
     (when (/= *mx-tex-pa-bloom-dirty* 0)
       (mx-vk-tex-bloom-sync)))
   (present:present-stage-invalidate-range gva bytes)
   (present:present-cbuf-invalidate-range gva bytes)
   (when (/= (mx-rt-bloom-hit-p gva bytes) 0)
-    (present:present-tmemo-invalidate)
     (present:present-invalidate-targets present:*present* gva bytes present:present-tex-views-drop))
   nil)
 
@@ -738,19 +736,26 @@
 (defun mx-vk-unit-numeric-kind (p ch stage entry u word)
   "numeric kind of unit U's texture view without modifying *MX-GFX*: 0 float/norm/depth, 1 UINT/stencil, 2 SINT"
   (declare (type present:present p) (type (unsigned-byte 32) ch entry u word) (type (unsigned-byte 8) stage))
-  (let ((tic (logand (mx-unit-handle ch stage entry u word) #xFFFFF)))
-    (declare (type (unsigned-byte 32) tic))
+  (let* ((tic (logand (mx-unit-handle ch stage entry u word) #xFFFFF))
+         (tkey (logior tic (ash ch 20)))
+         (mframe (wrap 32 (present:pr-frames p)))
+         (cached (present:present-tkind-lookup tkey mframe)))
+    (declare (type (unsigned-byte 32) tic tkey mframe cached))
+    (when (/= cached 255) (return-from mx-vk-unit-numeric-kind cached))
     (multiple-value-bind (ok code comps taddr swz-r) (mx-tic-peek ch tic *mx-tic*)
       (declare (type (unsigned-byte 32) code comps swz-r) (type (unsigned-byte 64) taddr))
       (if (or (not ok) (= code 0))
           0
           (multiple-value-bind (vkf depth has-stencil) (mx-vk-resolve-tex-format p code comps taddr 0 0)
             (declare (type (unsigned-byte 32) vkf))
-            (let ((sc (isel:mxgfx-stencil-component comps)))
-              (declare (type (unsigned-byte 32) sc))
-              (if (and depth has-stencil (/= sc 0) (= swz-r sc))
-                  1
-                  (present:present-format-numeric-kind vkf))))))))
+            (let* ((sc (isel:mxgfx-stencil-component comps))
+                   (res (if (and depth has-stencil (/= sc 0) (= swz-r sc))
+                            1
+                            (present:present-format-numeric-kind vkf))))
+              (declare (type (unsigned-byte 32) sc res))
+              (when (= (present:present-target-at p taddr) 0)
+                (present:present-tkind-store tkey mframe res))
+              res))))))
 
 (defun mx-vk-stage-tex-key (p ch stage entry)
   "bitmask of texture numeric kinds for STAGE's active units in ENTRY (2 bits each at bits 32..63)"
