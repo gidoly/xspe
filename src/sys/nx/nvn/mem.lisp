@@ -311,10 +311,10 @@
         (* (if (> stride 0) stride (* uw bpb)) uh)
         (mx-bl-size (* uw bpb) uh 1 (nvn-tex-bh bits uh) 0))))
 
-(defun nvn-tex-level-offset (fmt flags bits w h level)
-  "where LEVEL starts in a layer: the levels before it, each with its own block height (the texture's, shrunk to
-   the level's block rows), as the GPU lays out the levels a header describes; 0 for a pitch texture"
-  (declare (type (unsigned-byte 32) fmt flags bits w h level))
+(defun nvn-tex-level-offset (fmt flags bits w h level &optional (depth 1))
+  "where LEVEL starts in a layer (or 3D texture when DEPTH > 1): the levels before it, each with its own
+   block height (the texture's, shrunk to the level's block rows) and (max 1 (ash depth (- i))) slices; 0 for pitch"
+  (declare (type (unsigned-byte 32) fmt flags bits w h level depth))
   (if (= (nvn-tex-linear-p flags) 1)
       0
       (let* ((bwh (nvn-tex-block-wh fmt))
@@ -327,12 +327,30 @@
         (dotimes (i (min level 15))
           (let* ((lw (max 1 (ash w (- i))))
                  (lh (max 1 (ash h (- i))))
+                 (ld (max 1 (ash depth (- i))))
                  (ulw (max 1 (floor (+ lw bw -1) bw)))
                  (ulh (max 1 (floor (+ lh bhp -1) bhp)))
                  (lbh (nvn-tex-level-bh bits uh0 ulh)))
-            (declare (type (unsigned-byte 32) lw lh ulw ulh lbh))
-            (setq off (+ off (mx-bl-size (* ulw bpb) ulh 1 lbh 0)))))
+            (declare (type (unsigned-byte 32) lw lh ld ulw ulh lbh))
+            (setq off (+ off (* (mx-bl-size (* ulw bpb) ulh 1 lbh 0) ld)))))
         off)))
+
+(defun nvn-tex-3d-slice-offset (fmt flags stride bits w h d level min-layer)
+  "byte offset of slice MIN-LAYER at LEVEL of a 3D texture laid out with bd=0 (contiguous 2D slices per mip)"
+  (declare (type (unsigned-byte 32) fmt flags stride bits w h d level min-layer))
+  (let ((off (nvn-tex-level-offset fmt flags bits w h level d)))
+    (declare (type (unsigned-byte 64) off))
+    (if (= min-layer 0)
+        off
+        (let* ((bwh (nvn-tex-block-wh fmt)) (bw (ldb (byte 8 0) bwh)) (bhp (ldb (byte 8 8) bwh))
+               (bpb (nvn-tex-block-bytes fmt)) (uh0 (max 1 (floor (+ (max 1 h) bhp -1) bhp)))
+               (ulw (max 1 (floor (+ (max 1 (ash w (- level))) bw -1) bw)))
+               (ulh (max 1 (floor (+ (max 1 (ash h (- level))) bhp -1) bhp)))
+               (slice-sz (if (= (nvn-tex-linear-p flags) 1)
+                             (* (if (> stride 0) stride (* ulw bpb)) ulh)
+                             (mx-bl-size (* ulw bpb) ulh 1 (nvn-tex-level-bh bits uh0 ulh) 0))))
+          (declare (type (unsigned-byte 32) bwh bw bhp bpb uh0 ulw ulh) (type (unsigned-byte 64) slice-sz))
+          (+ off (* min-layer slice-sz))))))
 
 (defun nvn-texture-builder-get-storage-alignment (b)
   (declare (type (unsigned-byte 64) b))
