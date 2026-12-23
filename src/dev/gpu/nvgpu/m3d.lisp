@@ -294,6 +294,44 @@
        (mx-model-case (:ga10f (/= m (mxr :3d load-root-table))) (t t))
        (not (and (>= m (mxr :3d load-constant-buffer 0)) (<= m (mxr :3d load-constant-buffer 15))))))
 
+(declaim (type (simple-array (unsigned-byte 8) (128)) *mx-3d-dirty*)
+         (type (unsigned-byte 32) *mx-3d-last-ch*))
+(defparameter *mx-3d-dirty* (make-array 128 :element-type '(unsigned-byte 8) :initial-element #xFF))
+(defparameter *mx-3d-last-ch* #xFFFFFFFF)
+
+(defun mx-3d-method-dirty-bits (m)
+  "Dirty group bitmask for 3D method M: 0 for draw/inline-CB/input-only (always derived), #x40 for CB binds, #xFF otherwise."
+  (declare (type (unsigned-byte 32) m))
+  (cond
+    ((or (>= m (mxr :3d call-mme-macro))
+         (and (>= m (mxr :3d load-constant-buffer 0)) (<= m (mxr :3d load-constant-buffer 15)))
+         (= m (mxr :3d load-constant-buffer-offset))
+         (= m (mxr :3d begin)) (= m (mxr :3d end))
+         (= m (mxr :3d draw-index-buffer))
+         (= m (mxr :3d set-index-buffer-f))
+         (= m (mxr :3d set-global-base-vertex-index))
+         (= m (mxr :3d set-global-base-instance-index))
+         (= m (mxr :3d set-vertex-array-start))
+         (= m (mxr :3d draw-vertex-array))
+         (= m (mxr :3d set-index-buffer-a)) (= m (mxr :3d set-index-buffer-b))
+         (= m (mxr :3d set-index-buffer-c)) (= m (mxr :3d set-index-buffer-d))
+         (= m (mxr :3d set-index-buffer-e))
+         (and (>= m (mxr :3d set-vertex-attribute-a 0)) (<= m (mxr :3d set-vertex-attribute-a 31)))
+         (and (>= m (mxr :3d set-vertex-stream-a-format 0)) (<= m (mxr :3d set-vertex-stream-a-frequency 15)))
+         (and (>= m (mxr :3d set-vertex-stream-instance-a 0)) (<= m (mxr :3d set-vertex-stream-instance-a 15))))
+     0)
+    ((or (= m (mxr :3d set-constant-buffer-selector-a))
+         (= m (mxr :3d set-constant-buffer-selector-b))
+         (= m (mxr :3d set-constant-buffer-selector-c))
+         (= m (mxr :3d bind-group-constant-buffer 0))
+         (= m (mxr :3d bind-group-constant-buffer 1))
+         (= m (mxr :3d bind-group-constant-buffer 2))
+         (= m (mxr :3d bind-group-constant-buffer 3))
+         (= m (mxr :3d bind-group-constant-buffer 4))
+         (= m (mxr :3d bind-group-constant-buffer 5)))
+     #x40)
+    (t #xFF)))
+
 (defun mx-3d-method (ch m v last)
   "a 3D engine method of channel CH: the shadow RAM's part, then the store and the method's body"
   (declare (type (unsigned-byte 32) ch m v) (type (unsigned-byte 8) last))
@@ -304,6 +342,11 @@
         (declare (type (unsigned-byte 8) mode))
         (cond ((= mode 3) (setq v (mx-r3d-shadow ch m)))
               ((<= mode 1) (setf (mx-r3d-shadow ch m) v)))))
+    (let ((bits (mx-3d-method-dirty-bits m)))
+      (declare (type (unsigned-byte 8) bits))
+      (when (and (/= bits 0)
+                 (or (= bits #x40) (/= (mx-r3d ch m) v)))
+        (setf (aref *mx-3d-dirty* ch) (logior (aref *mx-3d-dirty* ch) bits))))
     (mx-3d-dispatch ch m v last))
   nil)
 
@@ -333,7 +376,8 @@
   (mx-cb-reset ch)                      ; cbuf.lisp: no constant buffer bound
   (mx-tic-cache-reset)
   (mx-invalidate-shader-cache)
-  (setf (aref *mx-xfb-reload* ch) 0)
+  (setf (aref *mx-xfb-reload* ch) 0
+        (aref *mx-3d-dirty* ch) #xFF)
   (dotimes (i 16)
     (setf (reg-3d ch set-viewport-clip-max-z i) +mx-f32-one+
           (reg-3d ch set-viewport-coordinate-swizzle i)

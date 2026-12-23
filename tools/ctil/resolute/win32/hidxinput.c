@@ -146,26 +146,27 @@ static void xinput_map(const struct xinput_gamepad *g, uint32_t *digital, int16_
 	*digital = d;
 }
 
+static uint64_t pad_probe_ns[XINPUT_SLOTS];
+
 void CTIL_N(ctil_xinput_pump)(void)
 {
 	DWORD i;
-	uint64_t now = 0;
-	int have_now = 0;
+	uint64_t now = CTIL_N(win_now_ns)();
 	for (i = 0; i < XINPUT_SLOTS; i++) {
 		struct xinput_state st;
+		if (!pad_connected[i] && pad_probe_ns[i] != 0 && (now - pad_probe_ns[i]) < 250000000ULL)
+			continue;
 		if (xinput_read(i, &st) == 0) {
 			if (!pad_connected[i] || st.packet_number != pad_packet[i]) {
-				if (!have_now) {
-					now = CTIL_N(win_now_ns)();
-					have_now = 1;
-				}
 				pad_connected[i] = 1;
 				pad_packet[i] = st.packet_number;
 				pad_stamp[i] = now;
 			}
+			pad_probe_ns[i] = 0;
 			pad_state[i] = st.gamepad;
 		} else {
 			pad_connected[i] = 0;
+			pad_probe_ns[i] = now;
 		}
 	}
 }

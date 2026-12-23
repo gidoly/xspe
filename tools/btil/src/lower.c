@@ -12587,8 +12587,15 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 		fputs(structs_out.p ? structs_out.p : "", tmp);
 		fputs(wprotos.p ? wprotos.p : "", tmp);
 		free(wprotos.p);
-		for (s = specs; s; s = s->next)
-			fprintf(tmp, "extern CTIL_PART_VIS %s%s;\n", spec_sec_attr(s), spec_proto_nostatic(s));
+		for (s = specs; s; s = s->next) {
+			int inl = (!s->par && s->code && spec_sec_attr(s)[0] == '\0' &&
+				   strlen(s->code) <= 256 && strstr(s->code, "static ") == NULL &&
+				   strstr(s->code, "__attribute__") == NULL);
+			if (inl)
+				fprintf(tmp, "static inline %s;\n", spec_proto_nostatic(s));
+			else
+				fprintf(tmp, "extern CTIL_PART_VIS %s%s;\n", spec_sec_attr(s), spec_proto_nostatic(s));
+		}
 		fprintf(tmp, "\n");
 		for (g = gvars; g; g = g->next) {
 			uint32_t galign = 0;
@@ -12620,6 +12627,14 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 			emit_tls_struct_def(tmp);
 			fprintf(tmp, "extern CTIL_TLS CTIL_PART_VIS ctil_tls_state_t ctil_tls;\n");
 		}
+		fprintf(tmp, "\n");
+		for (s = specs; s; s = s->next) {
+			int inl = (!s->par && s->code && spec_sec_attr(s)[0] == '\0' &&
+				   strlen(s->code) <= 256 && strstr(s->code, "static ") == NULL &&
+				   strstr(s->code, "__attribute__") == NULL);
+			if (inl)
+				fprintf(tmp, "static inline %s\n{\n%s}\n\n", spec_proto_nostatic(s), s->code);
+		}
 		shf = fopen(sh_path, "wb");
 		if (!shf) {
 			fclose(tmp);
@@ -12629,15 +12644,26 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 		fclose(tmp);
 		if (fclose(shf) != 0)
 			ctil_error(ABSENT, "cannot write %s", sh_path);
-		/* 2. Partition specs into N contiguous byte-balanced slices (preserving DFS call locality) */
-		for (s = specs; s; s = s->next)
-			nspecs++;
+		/* 2. Partition non-inline specs into N contiguous byte-balanced slices (preserving DFS call locality) */
+		for (s = specs; s; s = s->next) {
+			int inl = (!s->par && s->code && spec_sec_attr(s)[0] == '\0' &&
+				   strlen(s->code) <= 256 && strstr(s->code, "static ") == NULL &&
+				   strstr(s->code, "__attribute__") == NULL);
+			if (!inl)
+				nspecs++;
+		}
 		sarr = malloc((nspecs ? nspecs : 1) * sizeof(spec *));
 		sbytes = malloc((nspecs ? nspecs : 1) * sizeof(size_t));
-		for (i = 0, s = specs; s; s = s->next, i++) {
+		for (i = 0, s = specs; s; s = s->next) {
+			int inl = (!s->par && s->code && spec_sec_attr(s)[0] == '\0' &&
+				   strlen(s->code) <= 256 && strstr(s->code, "static ") == NULL &&
+				   strstr(s->code, "__attribute__") == NULL);
+			if (inl)
+				continue;
 			sarr[i] = s;
 			sbytes[i] = strlen(s->code) + (s->par ? strlen(s->par) : 0) + 128;
 			total_bytes += sbytes[i];
+			i++;
 		}
 		{
 			size_t cur = 0, rem_bytes = total_bytes;

@@ -181,7 +181,7 @@ struct target {
 #define RASTER_PIPES 64 /* the rasterizers' compute pipelines kept (raster.lisp makes 4, gsvk.lisp 9; a machine's
 			   picture made from its rules one a program, 32 at most: pixelpicture.lisp) */
 #define FRAMES_IN_FLIGHT 2 /* double-buffered command buffers, fences, pools, and retire lists */
-#define QUERY_POOL_CAP 256 /* occlusion queries per frame-in-flight slot */
+#define QUERY_POOL_CAP 8192 /* occlusion queries per frame-in-flight slot */
 #define PIPE_CACHE_MAX_BYTES (32u << 20) /* 32 MiB cap for persisted VkPipelineCache blobs */
 
 /* The queue has two users in a window, the frame's thread and the display's (show_thread), and Vulkan wants
@@ -316,6 +316,8 @@ static struct {
 	/* images freed while a frame is recording or in flight: destroyed once that slot's fence completes */
 	struct target retire[FRAMES_IN_FLIGHT][MAX_IMAGES];
 	uint32_t nretire[FRAMES_IN_FLIGHT];
+	struct target rt_pool[64];
+	uint32_t rt_pool_n;
 	/* image views and samplers freed while a frame is recording or in flight */
 	VkImageView *retire_views[FRAMES_IN_FLIGHT];
 	uint32_t nretire_views[FRAMES_IN_FLIGHT], cap_retire_views[FRAMES_IN_FLIGHT];
@@ -955,8 +957,15 @@ static void destroy_image(struct target *t)
 static void drain_retire(uint32_t s)
 {
 	uint32_t i;
-	for (i = 0; i < P.nretire[s]; i++)
-		destroy_image(&P.retire[s][i]);
+	for (i = 0; i < P.nretire[s]; i++) {
+		struct target *rt = &P.retire[s][i];
+		if (rt->image && !(rt->flags & 8u) && rt->extent <= 1u && rt->levels <= 1u && P.rt_pool_n < 64u) {
+			P.rt_pool[P.rt_pool_n++] = *rt;
+			memset(rt, 0, sizeof *rt);
+		} else {
+			destroy_image(rt);
+		}
+	}
 	P.nretire[s] = 0;
 	for (i = 0; i < P.nretire_views[s]; i++)
 		if (P.retire_views[s][i])
@@ -1051,16 +1060,25 @@ static void slot_done(uint32_t s)
 	drain_retire(s);
 	if (P.qpool[s] && P.q_used[s] > 0) {
 		if (P.q_slot_gen[s] == P.q_gen && P.q_base[s] < P.q_used[s]) {
-			uint32_t n = P.q_used[s] - P.q_base[s];
-			uint64_t vals[QUERY_POOL_CAP];
-			if (vkGetQueryPoolResults(P.dev, P.qpool[s], P.q_base[s], n,
-						  (size_t)n * sizeof(uint64_t), vals, sizeof(uint64_t),
-						  VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) == VK_SUCCESS) {
-				uint32_t k;
-				for (k = 0; k < n; k++)
-					P.q_accum += vals[k];
-				VKP_STATE_SYNC();
+			uint32_t off = P.q_base[s];
+			uint32_t rem = P.q_used[s] - off;
+			uint64_t vals[256];
+			int got = 0;
+			while (rem > 0) {
+				uint32_t chunk = rem > 256u ? 256u : rem;
+				if (vkGetQueryPoolResults(P.dev, P.qpool[s], off, chunk,
+							  (size_t)chunk * sizeof(uint64_t), vals, sizeof(uint64_t),
+							  VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) == VK_SUCCESS) {
+					uint32_t k;
+					for (k = 0; k < chunk; k++)
+						P.q_accum += vals[k];
+					got = 1;
+				}
+				off += chunk;
+				rem -= chunk;
 			}
+			if (got)
+				VKP_STATE_SYNC();
 		}
 		P.q_used[s] = 0;
 		P.q_base[s] = 0;
@@ -2626,6 +2644,9 @@ void CTIL_N(host_vkp_close)(void)
 		P.cap_retire_views[i] = 0;
 		P.cap_retire_samplers[i] = 0;
 	}
+	for (i = 0; i < P.rt_pool_n; i++)
+		destroy_image(&P.rt_pool[i]);
+	P.rt_pool_n = 0;
 	for (i = 0; i < P.nimg; i++)
 		destroy_image(&P.img[i]);
 	destroy_image(&P.out);
@@ -2889,34 +2910,50 @@ uint32_t CTIL_N(host_vkp_image_layers)(uint32_t width, uint32_t height, uint32_t
 	if (storage_ok(format))
 		usage |= VK_IMAGE_USAGE_STORAGE_BIT;     /* a compute program may store to it */
 	t = &P.img[slot];
-	if (make_layered_image(t, width, height, format, layers, usage)) {
-		destroy_image(t);
-		return 0;
-	}
 	{
-		VkImageSubresourceRange range;
-		memset(&range, 0, sizeof range);
-		range.aspectMask = aspects(format);
-		range.levelCount = 1;
-		range.layerCount = layers;
-		cb = (VkCommandBuffer)(uintptr_t)CTIL_N(host_vkp_frame_begin)();
-		if (!cb) {
+		uint32_t pi;
+		int pooled = 0;
+		for (pi = 0; pi < P.rt_pool_n; pi++) {
+			struct target *pt = &P.rt_pool[pi];
+			if (pt->image && pt->width == width && pt->height == height &&
+			    pt->format == format && pt->layers == layers) {
+				*t = *pt;
+				P.rt_pool[pi] = P.rt_pool[--P.rt_pool_n];
+				memset(&P.rt_pool[P.rt_pool_n], 0, sizeof P.rt_pool[0]);
+				pooled = 1;
+				break;
+			}
+		}
+		if (!pooled && make_layered_image(t, width, height, format, layers, usage)) {
 			destroy_image(t);
 			return 0;
 		}
-		barrier(cb, t->image, format, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-		flush_img_barriers(cb);
-		if (is_depth(format)) {
-			VkClearDepthStencilValue dz;
-			dz.depth = 1.0f;
-			dz.stencil = 0;
-			vkCmdClearDepthStencilImage(cb, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &dz, 1, &range);
-		} else {
-			VkClearColorValue zero;
-			memset(&zero, 0, sizeof zero);
-			vkCmdClearColorImage(cb, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &range);
+		{
+			VkImageSubresourceRange range;
+			memset(&range, 0, sizeof range);
+			range.aspectMask = aspects(format);
+			range.levelCount = 1;
+			range.layerCount = layers;
+			cb = (VkCommandBuffer)(uintptr_t)CTIL_N(host_vkp_frame_begin)();
+			if (!cb) {
+				destroy_image(t);
+				return 0;
+			}
+			barrier(cb, t->image, format, pooled ? t->layout : VK_IMAGE_LAYOUT_UNDEFINED,
+				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+			flush_img_barriers(cb);
+			if (is_depth(format)) {
+				VkClearDepthStencilValue dz;
+				dz.depth = 1.0f;
+				dz.stencil = 0;
+				vkCmdClearDepthStencilImage(cb, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &dz, 1, &range);
+			} else {
+				VkClearColorValue zero;
+				memset(&zero, 0, sizeof zero);
+				vkCmdClearColorImage(cb, t->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &range);
+			}
+			barrier(cb, t->image, format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, attachment_layout(format));
 		}
-		barrier(cb, t->image, format, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, attachment_layout(format));
 	}
 	t->layout = attachment_layout(format);
 	t->levels = t->extent = 1;

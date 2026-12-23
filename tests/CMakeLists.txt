@@ -165,6 +165,11 @@ add_test(NAME ctil_pkg_alias COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
     -DCTIL_OPTS=@${xspe_ctil_optdir}/ctil_pkg_alias.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
     -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute "-DCORE=${XSPE_CORE}"
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/pkg_alias -P ${xspe_tests}/eval/pkg_alias.cmake)
+# multi-part lowering (--emit-parts): trivial <=256B functions and defstruct accessors emitted as static inline in _shared.h
+add_test(NAME lower_emit_parts_inline COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+    -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_emit_parts_inline.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+    -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute "-DCORE=${XSPE_CORE}"
+    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/emit_parts_inline -P ${xspe_tests}/lower/emit_parts_inline.cmake)
 file(GLOB eval_rejects RELATIVE ${xspe_tests}/eval ${xspe_tests}/eval/err_*.lisp)
 foreach(f ${eval_rejects})
     get_filename_component(t ${f} NAME_WE)
