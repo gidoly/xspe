@@ -50,7 +50,7 @@
               (#x3b (wrap 32 (lognot (- (ash 2 lane) 1))))
               (#x3c (wrap 32 (lognot (- (ash 1 lane) 1))))
               ,@(unless ,is-sm89 `((#xff 0)))
-              (t (aref (,',sv-slot cpu) n)))))
+              (t ,(if ,is-sm89 `(aref (,',sv-slot cpu) n) `(reg sv n))))))
 
        (defmacro cbuf-typed (b a kind)
          `(let* ((w (cbuf ,b ,a)) (k ,kind))

@@ -357,6 +357,14 @@
   (dx12p-trace "bind-uav-u1" dst-off upload-off bytes)
   nil)
 
+(defhost host-dx12p-cs-bind-tables ((srv-slot u32) (smp-slot u32) (uav-slot u32) (has-tex u32)) nil
+  (dx12p-trace "cs-bind-tables" srv-slot smp-slot uav-slot has-tex)
+  nil)
+
+(defhost host-dx12p-cs-barrier () nil
+  (dx12p-trace "cs-barrier")
+  nil)
+
 (defhost host-dx12p-dump ((path string)) s32
   (dx12p-trace "dump" path)
   0)

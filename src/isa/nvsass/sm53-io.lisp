@@ -139,7 +139,7 @@
                    (#x3a (wrap 32 (- (ash 2 lane) 1)))
                    (#x3b (wrap 32 (lognot (- (ash 2 lane) 1))))
                    (#x3c (wrap 32 (lognot (- (ash 1 lane) 1))))
-                   (t (aref (sm53-sv cpu) sr)))))))
+                   (t (reg sv sr)))))))
 
 ;;; ---- PIXLD ([SCARLETNX] execute_PIXLD) -----------------------------------------
 (defsm53 pixld (:doc "PIXLD: a pixel value")
@@ -199,7 +199,7 @@
   (if (and (= (logand mode #x9B) #x80)
            (= ra (if (= bar-imm 1) 0 255))
            (= count (if (= count-imm 1) 0 255)))
-      nil
+      (smem-write nil 1 32 0 0 :barrier)
       (raise :not-described)))
 
 ;; CS2R: 64-bit system register pair into Rd and Rd + 1 (or zero pair for

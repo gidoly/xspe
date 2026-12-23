@@ -70,11 +70,12 @@
   :hosts (:dxil-float-flush-any :dxil-float-any)
   :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
   :combine isa.nvsass::*sm53-modifier-sets*
-  :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
+  :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th :sv isa.nvsass::sv)
   :track-handle sm53-dxr-htrack
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::f2i-r
-          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::txd))
+          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::txd
+          isa.nvsass::s2r isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar))
 
 (let ((x (make-sm53dxr-xl)))
   (flet ((run-sm53 (label stage insns expect-win)
@@ -107,6 +108,20 @@
           (sm53dxr-unit-base x) 0
           (sm53dxr-unit-count x) 16)
     (let ((nb (sm53dxr-translate x 2 0 0)))
-      (dxr-check "sm53-dxil-ps-f2i-half-signed" (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))))
+      (dxr-check "sm53-dxil-ps-f2i-half-signed" (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))
+    ;; 6. SM53 compute shader: S2R (tid.x, ctaid.x) + STS + BAR.SYNC 0 + LDS + STG.E -> DXIL cs_6_0 with LDS
+    (shade-iface-reset (sm53dxr-iface x) (gfx-code shade-stage compute))
+    (dotimes (i 256) (setf (aref (sm53dxr-in-map x) i) 0 (aref (sm53dxr-in-scale x) i) 0))
+    (shade-iface-input (sm53dxr-iface x) 0 (gfx-code shade-slot local-id) 0 0)
+    (shade-iface-input (sm53dxr-iface x) 1 (gfx-code shade-slot group-id) 0 0)
+    (setf (aref (sm53dxr-in-map x) #x21) 1 (aref (sm53dxr-in-map x) #x25) 5
+          (sm53dxr-cs-x x) 8 (sm53dxr-cs-y x) 4 (sm53dxr-cs-z x) 1 (sm53dxr-cs-lds x) 64)
+    (run-sm53 "sm53-dxil-cs-s2r-lds-bar-stg" (gfx-code shade-stage compute)
+              '((s2r :rd 0 :sr #x21) (s2r :rd 1 :sr #x25)
+                (sts :rd 0 :ra 255 :offset 0 :size 4)
+                (bar :mode #x80 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                (lds :rd 2 :ra 255 :offset 0 :size 4)
+                (stg :rd 2 :ra 12 :offset 0 :size 4 :e 1)
+                (exit)) t)))
 
 (format t "isel_dxil_refusals: ok~%")

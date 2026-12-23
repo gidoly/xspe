@@ -1980,8 +1980,9 @@
                *gs-sb-flat* 0 *gs-const-pool-words* 0 *gs-priv-words* 0 *gs-raster-mem-bits* 0
                *gs-cbank-set* cbank-set *gs-cbank-range* cbank-range
                *gs-nan-preserve* nan-preserve *gs-denorm* denorm *gs-denorm-preserve* (if (= denorm 1) 1 0)
-               *gs-fma* fma *gs-relaxed* relaxed *gs-reconverge* reconverge
-               *gs-allow-fpow* relaxed *gs-lds-dwords* 0 *gs-local-x* 0 *gs-local-y* 0 *gs-local-z* 0)
+               *gs-fma* fma *gs-relaxed* relaxed *gs-reconverge* reconverge *gs-allow-fpow* relaxed)
+         (unless (and (= stage (gfx-code shade-stage compute)) (= harness 0))
+           (setq *gs-lds-dwords* 0 *gs-local-x* 0 *gs-local-y* 0 *gs-local-z* 0))
          (setq *grvspv-why* 0 *grvspv-why-kind* 0 *gs-words-n* 0)
          (grv-expand-graph *grvspv-expanded* +grvspv-expand-slot+)
          (cond
@@ -2028,9 +2029,9 @@
              (setf (aref (isa.spirv::sps-sampler-var sh) i) (aref *gs-smp-var* i)
                    (aref (isa.spirv::sps-sampler-type sh) i) (aref *gs-smp-type* i)
                    (aref (isa.spirv::sps-image-type sh) i) (aref *gs-smp-img* i))))
-         (setq *gs-spvxl* 0 *gs-use-iface* 0
-               *gs-harness* 0 *gs-sb-clamp* 0 *gs-cbank-set* 1 *gs-cbank-range* 0
-               *gs-fma* 0 *gs-relaxed* 0 *gs-reconverge* 0 *gs-denorm* 0 *gs-denorm-preserve* 1)
+         (setq *gs-spvxl* 0 *gs-use-iface* 0 *gs-harness* 0 *gs-sb-clamp* 0 *gs-cbank-set* 1 *gs-cbank-range* 0
+               *gs-fma* 0 *gs-relaxed* 0 *gs-reconverge* 0 *gs-denorm* 0 *gs-denorm-preserve* 1
+               *gs-lds-dwords* 0 *gs-local-x* 0 *gs-local-y* 0 *gs-local-z* 0)
          n))))
 (define-grvspv-spvxl)
 
