@@ -35,8 +35,7 @@ ok invalid index type refused
 ok invalid index type reason 2
 ok index span wrap refused
 ok index span wrap reason 2
-ok attr offset past buffer refused
-ok attr offset past buffer reason 3
+ok attr offset past buffer allowed
 ok non-indexed first past buffer refused
 ok non-indexed first past buffer reason 3
 ok oob attribute binding refused
@@ -63,4 +62,14 @@ ok repack divisor=2 staged 4 instances
 ok repack divisor=2 inst 0 == inst 1
 ok repack divisor=2 inst 2 == inst 3
 ok repack divisor=2 inst 0 != inst 2
+ok vb cap allows 128 KiB
+ok vb cap allows 1 MiB
+ok vb cap clamps > 1 MiB
+ok cb cap stays 64 KiB
+ok non-scratch u16 IB > 64 KiB alloc
+ok non-scratch u16 IB > 64 KiB count
+ok quad-list IB > 64 KiB refused
+ok u16 custom restart IB > 64 KiB refused
+ok check-verts allows attr offset > vsize
+ok check-verts still refuses vsize=0
 [exit 0]

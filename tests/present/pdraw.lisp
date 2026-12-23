@@ -226,13 +226,12 @@
         (check "index span wrap refused" (present-draw p g (pr-vs p) (pr-fs p)) 0)
         (check "index span wrap reason 2" *present-draw-why* 2)
 
-        ;; 8c. Vertex attribute offset + format bytes past staged size (reason 3)
+        ;; 8c. Vertex attribute offset + format bytes past staged size succeeds safely (robustBufferAccess)
         (setup-valid-draw)
         (setf (gfx-ref g vertex-buffer 0 size) 16
               (gfx-ref g vertex-attribute 0 offset) 4
               (gfx-ref g draw count) 1)
-        (check "attr offset past buffer refused" (present-draw p g (pr-vs p) (pr-fs p)) 0)
-        (check "attr offset past buffer reason 3" *present-draw-why* 3)
+        (check "attr offset past buffer allowed" (present-draw p g (pr-vs p) (pr-fs p)) 1)
 
         ;; 8d. Non-indexed draw first vertex past staged size (reason 3)
         (setup-valid-draw)
@@ -373,7 +372,47 @@
                     (e3 (subseq cap (* 3 hbytes) (* 4 hbytes))))
                 (check "repack divisor=2 inst 0 == inst 1" (equalp e0 e1) t)
                 (check "repack divisor=2 inst 2 == inst 3" (equalp e2 e3) t)
-                (check "repack divisor=2 inst 0 != inst 2" (not (equalp e0 e2)) t))))))
+                (check "repack divisor=2 inst 0 != inst 2" (not (equalp e0 e2)) t)))))
+
+        ;; 11. Vertex/index 1 MiB staging cap (64 KiB scratch paths stay guarded) and robust check-verts
+        (check "vb cap allows 128 KiB" (present-stage-vb-bytes #x20000) #x20000)
+        (check "vb cap allows 1 MiB" (present-stage-vb-bytes #x100000) #x100000)
+        (check "vb cap clamps > 1 MiB" (present-stage-vb-bytes #x200000) #x100000)
+        (check "cb cap stays 64 KiB" (present-stage-bytes #x20000) #x10000)
+        (let ((orig-put (symbol-function 'present-guest-put)))
+          (unwind-protect
+               (progn
+                 (setf (symbol-function 'present-guest-put)
+                       (lambda (at addr bytes)
+                         (declare (type u32 at bytes) (type u64 addr) (ignorable at))
+                         (if (and (/= addr 0) (<= bytes +present-vb-most+)) 1 0)))
+                 (setf (pr-upload p) 0
+                       (gfx-ref g primitive topology) (gfx-code topology triangle-list)
+                       (gfx-ref g primitive restart) 0
+                       (gfx-ref g index address) #x1000
+                       (gfx-ref g index size) 160000
+                       (gfx-ref g index type) (gfx-code index-type uint16)
+                       (gfx-ref g draw count) 40000
+                       (gfx-ref g draw first) 0)
+                 (let ((at (present-draw-indices p g 1)))
+                   (check "non-scratch u16 IB > 64 KiB alloc" (not (= at #xFFFFFFFF)) t)
+                   (check "non-scratch u16 IB > 64 KiB count" *present-draw-idx-count* 40000))
+                 (setf (gfx-ref g primitive topology) (gfx-code topology quad-list))
+                 (check "quad-list IB > 64 KiB refused" (present-draw-indices p g 1) #xFFFFFFFF)
+                 (setf (gfx-ref g primitive topology) (gfx-code topology triangle-strip)
+                       (gfx-ref g primitive restart) 1
+                       (gfx-ref g primitive restart-index) 8)
+                 (check "u16 custom restart IB > 64 KiB refused" (present-draw-indices p g 1) #xFFFFFFFF))
+            (setf (symbol-function 'present-guest-put) orig-put)))
+        (setup-valid-draw)
+        (setf (gfx-ref g vertex-binding 0 stride) 12
+              (gfx-ref g vertex-buffer 0 size) 36
+              (gfx-ref g vertex-buffer 0 buffer) 1
+              (aref (pr-vb-staged p) 0) 36
+              (gfx-ref g vertex-attribute 0 offset) 56)
+        (check "check-verts allows attr offset > vsize" (present-draw-check-verts p g 0 0) 0)
+        (setf (aref (pr-vb-staged p) 0) 0)
+        (check "check-verts still refuses vsize=0" (present-draw-check-verts p g 0 0) 3))
       (present-frame-end p 0)
       (present-close)
       (setq isa.vk:*vk-reference-model* nil)))

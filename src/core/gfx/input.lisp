@@ -26,6 +26,7 @@
 (in-package :present)
 
 (defconstant +present-input-most+ #x10000)
+(defconstant +present-vb-most+ #x100000)
 
 (declaim (type u32 *present-input-staged* *present-input-refused* *present-input-cut*))
 (defparameter *present-input-staged* 0) ; buffers staged
@@ -81,6 +82,13 @@
       (progn (setq *present-input-cut* (+ *present-input-cut* 1)) +present-input-most+)
       size))
 
+(defun present-stage-vb-bytes (size)
+  "the bytes a vertex buffer of SIZE is staged for: at most +PRESENT-VB-MOST+ (counted when cut)"
+  (declare (type u64 size))
+  (if (> size +present-vb-most+)
+      (progn (setq *present-input-cut* (+ *present-input-cut* 1)) +present-vb-most+)
+      size))
+
 (defun present-stage-vertices (p gfx)
   "the vertex buffers of the bindings in use of GFX staged: their BUFFER and OFFSET set -> the number staged"
   (declare (type present p) (type gfx gfx))
@@ -91,7 +99,7 @@
         (declare (type u64 size address))
         (setf (gfx-ref gfx vertex-buffer b buffer) 0 (gfx-ref gfx vertex-buffer b offset) 0)
         (unless (or (= size 0) (= address 0))
-          (let ((at (present-stage p address (present-stage-bytes size))))
+          (let ((at (present-stage p address (present-stage-vb-bytes size))))
             (declare (type u32 at))
             (unless (= at #xFFFFFFFF)
               (setf (gfx-ref gfx vertex-buffer b buffer) (present-upload-buffer-of p at)
