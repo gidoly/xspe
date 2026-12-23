@@ -301,7 +301,7 @@ its code is compiled in:
 | `sdl` | | an alias: `sdl3` |
 | `android` | | an alias: `ainput` in an app, `evdev` rooted |
 | `x11` | | an alias: `x11_raw`, then `x11_xinput`, then `x11_core` (the first that pairs with the window) |
-| `auto` | | the default: pairs with `XSPE_WINDOW_HOST` — raw/lightweight first on native builds (`x11_raw_xi2` -> `x11_raw_core` -> `x11_raw` with `x11_raw`, `rawinput_xinput` -> `rawinput_xinput_dll` -> `rawinput` with `win_raw`, `winmm` with `win_gdi`, `evdev` with Wayland, `dos` on DOS, `ainput`/`evdev` on Android, `sdl3` with `sdl3`), broadest coverage on non-native/CI builds (`x11_raw` with `x11_raw`, `rawinput_xinput_dll` with `win_raw`, `sdl3` with `sdl3`), falling back to `none` |
+| `auto` | | the default: pairs with `XSPE_WINDOW_HOST` — raw/lightweight first on native builds (`x11_raw_xi2` -> `x11_raw_core` -> `x11_raw` with `x11_raw`, `sdl3` -> `rawinput_xinput` -> `rawinput_xinput_dll` -> `rawinput` with `win_raw`, `winmm` with `win_gdi`, `evdev` with Wayland, `dos` on DOS, `ainput`/`evdev` on Android, `sdl3` with `sdl3`), broadest coverage on non-native/CI builds (`x11_raw` with `x11_raw`, `sdl3` -> `rawinput_xinput_dll` with `win_raw`, `sdl3` with `sdl3`), falling back to `none` |
 
 Default: `auto` on every platform. An X11 input back end reads its window's connection, and the `rawinput*` back ends read `win_raw`'s window messages, so configure refuses a mismatched pair: the
 `x11_raw*` input needs the `x11_raw` or `x11_raw_iouring` window, and `x11_xinput` / `x11_core` need `x11_xcb` or `x11_xlib` (XCB's
@@ -440,7 +440,8 @@ up), slot 1 (no stick) and slot 0 connected.
 ### The rawinput back end
 
 tools/ctil/resolute/win32/hidraw.c (`XSPE_INPUT_HOST=rawinput`, `rawinput_xinput`, or `rawinput_xinput_dll`;
-`auto` resolves to `rawinput_xinput` when an XInput library is found, else `rawinput`). It needs the `win_raw`
+`auto` with `win_raw` resolves to `sdl3` when SDL3 is available — pairing `hidraw.c` keyboard/mouse with SDL3
+gamepads — and falls back to `rawinput_xinput` when an XInput library is found, else `rawinput`). It needs the `win_raw`
 window host (configure refuses another): `WM_INPUT` comes to winwin.c's window procedure, on its pump thread
 [W32-RAW].
 - **The devices**: the keyboard (usage page 01h, usage 06h) and the mouse (02h), registered for window 0 with

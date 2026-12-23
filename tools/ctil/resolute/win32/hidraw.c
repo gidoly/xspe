@@ -97,6 +97,19 @@ void CTIL_N(winraw_input)(HWND hwnd, LPARAM lparam, uint64_t ns)
 	}
 }
 
+#ifdef CTIL_WINRAW_KB
+/* Paired with sdl3/hidsdl.c on win_raw: hidraw.c provides WM_INPUT keyboard/mouse (hidwin.h) and
+ * exports the slot-0 keypad overlay + keyboard stamp for hidsdl.c to merge with SDL3 gamepads. */
+void CTIL_N(ctil_winraw_keypad)(uint32_t *digital, int16_t axis[6])
+{
+	ctil_hid_keypad(kb_down, digital, axis);
+}
+
+uint64_t CTIL_N(ctil_winraw_stamp)(void)
+{
+	return __atomic_load_n(&stamp, __ATOMIC_ACQUIRE);
+}
+#else
 void CTIL_N(hidb_pump)(void)
 {
 #ifdef CTIL_XINPUT
@@ -131,3 +144,4 @@ uint64_t CTIL_N(hidb_stamp)(uint32_t slot)
 	uint64_t k = slot == 0 ? __atomic_load_n(&stamp, __ATOMIC_ACQUIRE) : 0;
 	return k > p ? k : p;
 }
+#endif

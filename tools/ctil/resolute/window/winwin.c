@@ -71,7 +71,7 @@
 void CTIL_N(winmsg_key)(WPARAM wp, LPARAM lp, uint64_t ns);
 void CTIL_N(winmsg_button)(uint32_t panel, int down, uint64_t ns);
 #endif
-#ifdef CTIL_INPUT_RAWINPUT
+#if defined(CTIL_INPUT_RAWINPUT) || defined(CTIL_WINRAW_KB)
 /* hidraw.c's: the devices registered for window HWND (the pump thread), a WM_INPUT read */
 void CTIL_N(winraw_register)(HWND hwnd);
 void CTIL_N(winraw_input)(HWND hwnd, LPARAM lparam, uint64_t ns);
@@ -680,7 +680,7 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 				      msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN, CTIL_N(win_now_ns)());
 		break;
 #endif
-#ifdef CTIL_INPUT_RAWINPUT
+#if defined(CTIL_INPUT_RAWINPUT) || defined(CTIL_WINRAW_KB)
 	case WM_INPUT:
 		CTIL_N(winraw_input)(hwnd, lp, CTIL_N(win_now_ns)());
 		break; /* DefWindowProc frees the input [W32-RAW] */
@@ -824,7 +824,7 @@ static void make_window(void)
 		set_mode(i, CTIL_WIN_BORDERLESS);
 	GetClientRect(window[i], &r);
 	note(i, CTIL_WIN_EV_RESIZE, (uint32_t)(r.right & 0xFFFF) | (uint32_t)(r.bottom & 0xFFFF) << 16);
-#ifdef CTIL_INPUT_RAWINPUT
+#if defined(CTIL_INPUT_RAWINPUT) || defined(CTIL_WINRAW_KB)
 	if (i == 0)
 		CTIL_N(winraw_register)(window[0]);
 #endif

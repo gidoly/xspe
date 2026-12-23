@@ -24,6 +24,27 @@
 #include "../hid/hid.h"
 #include "../window/window.h"
 
+#ifdef CTIL_WINRAW_KB
+void CTIL_N(ctil_winraw_keypad)(uint32_t *digital, int16_t axis[6]);
+uint64_t CTIL_N(ctil_winraw_stamp)(void);
+uint64_t CTIL_N(win_now_ns)(void);
+#endif
+
+static uint64_t sdl_to_hid_stamp(uint64_t ev_ts)
+{
+#ifdef CTIL_WINRAW_KB
+	uint64_t now_win = CTIL_N(win_now_ns)();
+	uint64_t now_sdl = SDL_GetTicksNS();
+	if (ev_ts <= now_sdl) {
+		uint64_t age = now_sdl - ev_ts;
+		return age <= now_win ? now_win - age : 0;
+	}
+	return now_win;
+#else
+	return ev_ts;
+#endif
+}
+
 static SDL_Gamepad *pads[CTIL_HID_SLOTS];
 static uint64_t pad_stamp[CTIL_HID_SLOTS];
 static int input_ready;
@@ -89,12 +110,12 @@ void CTIL_N(sdl3_hid_event)(const SDL_Event *e)
 	case SDL_EVENT_GAMEPAD_BUTTON_UP:
 		s = slot_of(e->gbutton.which);
 		if (s >= 0)
-			pad_stamp[s] = e->gbutton.timestamp;
+			pad_stamp[s] = sdl_to_hid_stamp(e->gbutton.timestamp);
 		return;
 	case SDL_EVENT_GAMEPAD_AXIS_MOTION:
 		s = slot_of(e->gaxis.which);
 		if (s >= 0)
-			pad_stamp[s] = e->gaxis.timestamp;
+			pad_stamp[s] = sdl_to_hid_stamp(e->gaxis.timestamp);
 		return;
 	default:
 		return;
@@ -104,6 +125,12 @@ void CTIL_N(sdl3_hid_event)(const SDL_Event *e)
 static int input_open(void)
 {
 	if (!input_ready) {
+#ifdef CTIL_WINRAW_KB
+		/* Preserve console Ctrl+C handling (win_raw does not link winsdl.c) and allow SDL3 HIDAPI/gamepad
+		   events when the foreground window is win_raw's HWND rather than an SDL_Window. */
+		SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+		SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+#endif
 		input_ready = SDL_InitSubSystem(SDL_INIT_GAMEPAD) ? 1 : -1;
 		if (input_ready > 0) {
 			int n = 0, i;
@@ -120,8 +147,16 @@ void CTIL_N(hidb_pump)(void)
 {
 	if (!input_open())
 		return;
+#ifdef CTIL_WINRAW_KB
+	{
+		SDL_Event ev;
+		while (SDL_PollEvent(&ev))
+			CTIL_N(sdl3_hid_event)(&ev);
+	}
+#else
 	SDL_PumpEvents();
 	CTIL_N(sdl3_poll)();
+#endif
 }
 
 enum { SELECT = CTIL_HID_SELECT, L3 = CTIL_HID_L3, R3 = CTIL_HID_R3, START = CTIL_HID_START, UP = CTIL_HID_UP,
@@ -145,7 +180,9 @@ int CTIL_N(hidb_pad)(uint32_t slot, uint32_t *digital, int16_t axis[6])
 {
 	uint32_t d = 0;
 	SDL_Gamepad *g = slot < CTIL_HID_SLOTS ? pads[slot] : NULL;
+#ifndef CTIL_WINRAW_KB
 	SDL_Window *window = CTIL_N(sdl3_window)();
+#endif
 	size_t i;
 	for (i = 0; i < 6; i++)
 		axis[i] = 0;
@@ -164,12 +201,18 @@ int CTIL_N(hidb_pad)(uint32_t slot, uint32_t *digital, int16_t axis[6])
 		if (axis[5] > 16384)
 			d |= R2;
 	}
+#ifdef CTIL_WINRAW_KB
+	if (slot == 0)
+		CTIL_N(ctil_winraw_keypad)(&d, axis);
+#else
 	if (slot == 0 && window)
 		ctil_hid_keypad((const unsigned char *)SDL_GetKeyboardState(NULL), &d, axis);
+#endif
 	*digital = d;
 	return slot == 0 || g ? 0 : -1;
 }
 
+#ifndef CTIL_WINRAW_KB
 /* SDL's own array of the keys down, by scancode = usage: the state's keyboard, read in place */
 const unsigned char *CTIL_N(hidb_keys)(void)
 {
@@ -222,8 +265,15 @@ uint64_t CTIL_N(hidb_now)(void)
 {
 	return SDL_GetTicksNS();
 }
+#endif
 
 uint64_t CTIL_N(hidb_stamp)(uint32_t slot)
 {
-	return slot < CTIL_HID_SLOTS ? pad_stamp[slot] : 0;
+	uint64_t p = slot < CTIL_HID_SLOTS ? pad_stamp[slot] : 0;
+#ifdef CTIL_WINRAW_KB
+	uint64_t k = slot == 0 ? CTIL_N(ctil_winraw_stamp)() : 0;
+	return k > p ? k : p;
+#else
+	return p;
+#endif
 }

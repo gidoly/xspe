@@ -28,6 +28,16 @@ uint64_t CTIL_N(hid_clock_ns)(void)
 	return SDL_GetTicksNS();
 }
 
+#ifdef CTIL_WINRAW_KB
+/* Offset win_now_ns() by +1000s relative to SDL_GetTicksNS() so this test exercises two distinct clock domains
+   (matching Windows QPC uptime vs SDL init ticks) and fails if pad stamps are not translated into win_now_ns(). */
+#define HIDLAT_WIN_CLOCK_OFFSET_NS 1000000000000ULL
+uint64_t CTIL_N(win_now_ns)(void)
+{
+	return SDL_GetTicksNS() + HIDLAT_WIN_CLOCK_OFFSET_NS;
+}
+#endif
+
 /* the window layer the kit links beside hidsdl.c (window.c, winsdl.c), for its mouse as a pointer: this test opens
    no window, so there is none whose picture a click could fall in */
 void *CTIL_N(win_native)(uint32_t w, uint32_t what)
@@ -112,6 +122,17 @@ int main(int argc, char **argv)
 	       (unsigned long long)l->n, l->min_ns / 1e3, l->n ? (double)l->sum_ns / (double)l->n / 1e3 : 0.0,
 	       l->max_ns / 1e3);
 	printf("queued: %d changes not seen at the first read after them\n", queued);
+#ifdef CTIL_WINRAW_KB
+	{
+		uint64_t stamp0 = CTIL_N(hidb_stamp)(0);
+		if (stamp0 < HIDLAT_WIN_CLOCK_OFFSET_NS || l->n == 0 || l->max_ns >= HIDLAT_WIN_CLOCK_OFFSET_NS / 2) {
+			fprintf(stderr, "hidlat: clock mismatch (stamp=%llu, n=%llu, max_ns=%llu)\n",
+				(unsigned long long)stamp0, (unsigned long long)l->n,
+				(unsigned long long)l->max_ns);
+			queued++;
+		}
+	}
+#endif
 	SDL_CloseJoystick(js);
 	SDL_DetachVirtualJoystick(id);
 	SDL_Quit();

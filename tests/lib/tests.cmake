@@ -401,6 +401,17 @@ if(XSPE_SDL3_INCLUDE AND XSPE_SDL3_LIBRARY)
     add_test(NAME hid_latency_sdl3 COMMAND hid_latency_sdl3 2000)
     set_tests_properties(hid_latency_sdl3 PROPERTIES LABELS bench ENVIRONMENT "SDL_VIDEODRIVER=dummy"
         PASS_REGULAR_EXPRESSION "queued: 0 changes")
+    if(WIN32)
+        add_executable(hid_win32_sdl3_winraw ${CMAKE_CURRENT_LIST_DIR}/hidlat.c
+            ${hid_rt}/sdl3/hidsdl.c ${hid_rt}/win32/hidraw.c)
+        target_compile_definitions(hid_win32_sdl3_winraw PRIVATE CTIL_INPUT_SDL3 CTIL_WINRAW_KB CTIL_INPUT_EXTERN)
+        target_include_directories(hid_win32_sdl3_winraw PRIVATE ${hid_rt}/common ${hid_rt}/sdl3 ${hid_rt}/win32 ${XSPE_SDL3_INCLUDE})
+        target_link_libraries(hid_win32_sdl3_winraw PRIVATE ${XSPE_SDL3_LIBRARY} user32)
+        add_test(NAME hid_win32_sdl3_winraw COMMAND hid_win32_sdl3_winraw 200)
+        set_tests_properties(hid_win32_sdl3_winraw PROPERTIES
+            ENVIRONMENT "SDL_JOYSTICK_HIDAPI=0;SDL_JOYSTICK_RAWINPUT=0;SDL_JOYSTICK_WGI=0;SDL_JOYSTICK_DIRECTINPUT=0;SDL_JOYSTICK_XINPUT=0"
+            PASS_REGULAR_EXPRESSION "queued: 0 changes")
+    endif()
 endif()
 # the abstract HID state (src/lib/hid.lisp): the solver's assignment against brute force, pads solved, their
 # transforms proved by SAT (hidprove.lisp), the reference's sample through them
