@@ -100,6 +100,9 @@ ok dx12 expand degenerate quad empty
 ok dx12 expand degenerate quad count = 0
 ok dx12 draw after flush + reopen returns 1
 ok dx12 draw after flush + reopen bumps uploads
+ok dx12 retry succeeds after upload exhaustion
+ok dx12 retry translates targets once
+ok dx12 retry rebinds after both texture flushes
 ok dx12 target-free resync starts recording
 ok dx12 target-free keeps pr-cmd when recording=1
 ok dx12 target-free clears pr-cmd when recording=0
@@ -148,5 +151,8 @@ ok dx12 bufcache prefix larger range reuses slot
 ok dx12 rt-snapshot allocates image
 ok dx12 rt-snapshot reuses matching (rt,w,h,dxf)
 ok dx12 rt-snapshot separates different dxf
+ok dx12 snapshot miss can replace an unused slot
+ok dx12 snapshot keeps earlier unit on wrap
+ok dx12 snapshot skips the selected slot
 PASS: dx12_opt_parity
 [exit 0]
