@@ -6,6 +6,28 @@
 (defvar *test-wb-calls* 0)
 (defvar *test-wb-gva* 0)
 (defvar *test-wb-span* 0)
+(defvar *test-single-wbs* 0)
+(defvar *test-single-mask* 0)
+(defvar *test-batch-enq* 0)
+
+(defun present::pr-open (p) (declare (ignore p)) 1)
+(defun present::present-read-rect-enqueue (p img x y w h off bpp f)
+  (declare (ignore p img x y w h off bpp f))
+  (setq *test-batch-enq* (+ *test-batch-enq* 1))
+  0)
+(defun present::present-read-flush-wait (p) (declare (ignore p)) nil)
+(defun test-get-u32 (off bytes) (declare (ignore off bytes)) #x11223344)
+(defun test-clear-dirty (slot)
+  (declare (type (unsigned-byte 32) slot))
+  (setf (aref (present:rtc-dirty present:*rtcache*) slot) 0)
+  (core::rtcache-dirty-remove present:*rtcache* slot)
+  nil)
+(defun test-single-wb (p slot)
+  (declare (ignore p))
+  (setq *test-single-wbs* (+ *test-single-wbs* 1)
+        *test-single-mask* (logior *test-single-mask* (ash 1 slot)))
+  (test-clear-dirty slot)
+  nil)
 
 (defun mx-before-read (gva span)
   (declare (type (unsigned-byte 64) gva span))
@@ -98,15 +120,14 @@
           (aref *mx-gpuown-gva* 12) (aref *mx-gpuown-pa* 12)
           (aref *mx-gpuown-gva* 13) (aref *mx-gpuown-pa* 13))
 
-  ;; 5. Release-slot after GMMU unmap uses saved PA cleanly
+  ;; 5. GMMU reset automatically releases active owners cleanly
   (core:gpuown-reset core:*gpuown*)
   (core:gpuown-begin core:*gpuown* #x100010000 #x4000 7 0 6)
   (setf (aref *mx-gpuown-gva* 7) #x10000000
         (aref *mx-gpuown-span* 7) #x4000
         (aref *mx-gpuown-pa* 7) #x100010000)
   (gmmu-reset)
-  (mx-gpuown-release-slot 7)
-  (format t "release-unmapped owners=~D pa7=~D unowned-land=~D~%"
+  (format t "gmmu-reset-rel owners=~D pa7=~D unowned-land=~D~%"
           (core:go-owners-active core:*gpuown*)
           (aref *mx-gpuown-pa* 7)
           (mx-gpuown-land #x100050000 0))
@@ -120,6 +141,161 @@
   (format t "release-all owners=~D gva=~D pa=~D~%"
           (core:go-owners-active core:*gpuown*)
           (aref *mx-gpuown-gva* 8)
-          (aref *mx-gpuown-pa* 8)))
+          (aref *mx-gpuown-pa* 8))
+
+  ;; 7. Transitive multi-page boundary landing: A [#x100010000, #x100011800) + B [#x100011800, #x100012000)
+  (gmmu-map #x10000000 #x100010000 #x10000 0)
+  (core:gpuown-reset core:*gpuown*)
+  (let ((wb0 *test-wb-calls*))
+    (core:gpuown-begin core:*gpuown* #x100010000 #x1800 14 0 8)
+    (setf (aref *mx-gpuown-gva* 14) #x10000000
+          (aref *mx-gpuown-span* 14) #x1800
+          (aref *mx-gpuown-pa* 14) #x100010000)
+    (core:gpuown-begin core:*gpuown* #x100011800 #x800 15 0 9)
+    (setf (aref *mx-gpuown-gva* 15) #x10001800
+          (aref *mx-gpuown-span* 15) #x800
+          (aref *mx-gpuown-pa* 15) #x100011800)
+    (let ((landt (mx-gpuown-land #x100010100 0)))
+      (format t "transitive land=~D wb=~D owners=~D trapped=~D~%"
+              landt (- *test-wb-calls* wb0)
+              (core:go-owners-active core:*gpuown*)
+              (core:gpuown-trapped-p core:*gpuown* #x100010000 #x2000))))
+
+  ;; 8. GMMU unmap releases overlapping owners before unmapping
+  (core:gpuown-reset core:*gpuown*)
+  (core:gpuown-begin core:*gpuown* #x100010000 #x4000 16 0 10)
+  (setf (aref *mx-gpuown-gva* 16) #x10000000
+        (aref *mx-gpuown-span* 16) #x4000
+        (aref *mx-gpuown-pa* 16) #x100010000)
+  (gmmu-unmap #x10000000 #x10000 0 0)
+  (format t "gmmu-unmap-rel owners=~D pa16=~D~%"
+          (core:go-owners-active core:*gpuown*)
+          (aref *mx-gpuown-pa* 16))
+
+  ;; 9. Split-owner release-slot + prepare-writeback shared-boundary landing
+  (gmmu-map #x10000000 #x100010000 #x10000 0)
+  (core:gpuown-reset core:*gpuown*)
+  (core:gpuown-begin core:*gpuown* #x100010000 #x1000 17 0 11)
+  (core:gpuown-begin core:*gpuown* #x100014000 #x1000 17 0 12)
+  (setf (aref *mx-gpuown-gva* 17) #x10000000
+        (aref *mx-gpuown-span* 17) #x1000
+        (aref *mx-gpuown-pa* 17) #x100010000)
+  (mx-gpuown-release-slot 17)
+  (let ((split-owners (core:go-owners-active core:*gpuown*))
+        (split-trap (core:gpuown-trapped-p core:*gpuown* #x100010000 #x5000))
+        (wb1 *test-wb-calls*))
+    (core:gpuown-begin core:*gpuown* #x100010000 #x1800 18 0 13)
+    (setf (aref *mx-gpuown-gva* 18) #x10000000
+          (aref *mx-gpuown-span* 18) #x1800
+          (aref *mx-gpuown-pa* 18) #x100010000)
+    (core:gpuown-begin core:*gpuown* #x100011800 #x800 19 0 14)
+    (setf (aref *mx-gpuown-gva* 19) #x10001800
+          (aref *mx-gpuown-span* 19) #x800
+          (aref *mx-gpuown-pa* 19) #x100011800)
+    (mx-gpuown-prepare-writeback 18)
+    (format t "split-and-prep split=(~D ~D) prep=(~D ~D ~D)~%"
+            split-owners split-trap
+            (core:go-owners-active core:*gpuown*)
+            (core:gpuown-trapped-p core:*gpuown* #x100010000 #x2000)
+            (- *test-wb-calls* wb1)))
+
+  ;; 10. Split-owner mx-gpuown-land: intervening owner + second split piece both landed & unguarded
+  (core:gpuown-reset core:*gpuown*)
+  (let ((wb2 *test-wb-calls*))
+    (core:gpuown-begin core:*gpuown* #x100010000 #x1000 20 0 15)
+    (core:gpuown-begin core:*gpuown* #x100012000 #x1000 20 0 16)
+    (setf (aref *mx-gpuown-gva* 20) #x10000000
+          (aref *mx-gpuown-span* 20) #x3000
+          (aref *mx-gpuown-pa* 20) #x100010000)
+    (core:gpuown-begin core:*gpuown* #x100011000 #x1000 21 0 17)
+    (setf (aref *mx-gpuown-gva* 21) #x10001000
+          (aref *mx-gpuown-span* 21) #x1000
+          (aref *mx-gpuown-pa* 21) #x100011000)
+    (let ((land-sp (mx-gpuown-land #x100010100 0)))
+      (format t "split-land land=~D wb=~D owners=~D trapped=~D~%"
+              land-sp (- *test-wb-calls* wb2)
+              (core:go-owners-active core:*gpuown*)
+              (core:gpuown-trapped-p core:*gpuown* #x100010000 #x3000))))
+
+  ;; 11. Interior-overlap & unowned mx-gpuown-prepare-writeback
+  (core:gpuown-reset core:*gpuown*)
+  (let ((wb3 *test-wb-calls*))
+    (core:gpuown-begin core:*gpuown* #x100011000 #x1000 23 0 18)
+    (setf (aref *mx-gpuown-gva* 23) #x10001000
+          (aref *mx-gpuown-span* 23) #x1000
+          (aref *mx-gpuown-pa* 23) #x100011000)
+    (mx-gpuown-prepare-writeback 22 #x10000000 #x3000)
+    (format t "unowned-interior wb=~D owners=~D trapped=~D~%"
+            (- *test-wb-calls* wb3)
+            (core:go-owners-active core:*gpuown*)
+            (core:gpuown-trapped-p core:*gpuown* #x100010000 #x3000)))
+
+  ;; 12. gmmu-unmap own=1 (non-matching vs matching cpu) + gmmu-map remap without cooldown poisoning
+  (core:gpuown-reset core:*gpuown*)
+  (let ((traps0 (core:go-cpu-traps core:*gpuown*)))
+    (core:gpuown-begin core:*gpuown* #x100010000 #x1000 24 0 19)
+    (core:gpuown-begin core:*gpuown* #x100013000 #x1000 24 0 20)
+    (setf (aref *mx-gpuown-gva* 24) #x10000000
+          (aref *mx-gpuown-span* 24) #x4000
+          (aref *mx-gpuown-pa* 24) #x100010000)
+    (gmmu-unmap #x10000000 #x10000 1 #x100090000)
+    (let ((keep-n (core:go-owners-active core:*gpuown*)))
+      (gmmu-unmap #x10000000 #x10000 1 #x100010000)
+      (let ((drop-n (core:go-owners-active core:*gpuown*))
+            (cool1 (core:gpuown-granule-cooldown-p core:*gpuown* #x100010000 #x4000)))
+        (gmmu-map #x10000000 #x100010000 #x10000 0)
+        (core:gpuown-begin core:*gpuown* #x100010000 #x2000 25 0 21)
+        (setf (aref *mx-gpuown-gva* 25) #x10000000
+              (aref *mx-gpuown-span* 25) #x2000
+              (aref *mx-gpuown-pa* 25) #x100010000)
+        (gmmu-map #x10000000 #x100020000 #x10000 0)
+        (format t "gmmu-own keep=~D drop=~D remap=~D traps-eq=~D cool=(~D ~D)~%"
+                keep-n drop-n
+                (core:go-owners-active core:*gpuown*)
+                (if (= (core:go-cpu-traps core:*gpuown*) traps0) 1 0)
+                cool1
+                (core:gpuown-granule-cooldown-p core:*gpuown* #x100010000 #x2000)))))
+
+  ;; 13. mx-sync-targets-batched: force=0 skips owned slot & flushes unowned + sibling; force=1 batches multi-slot + sibling
+  (gmmu-reset)
+  (gmmu-map #x10000000 #x100010000 #x20000 0)
+  (core:gpuown-reset core:*gpuown*)
+  (present:rtcache-reset)
+  (setq *test-single-wbs* 0 *test-single-mask* 0 *test-batch-enq* 0)
+  ;; Slot 1: owned at GVA #x10000000 (PA #x100010000, 16x16x4 = #x400)
+  ;; Slot 2: unowned at GVA #x10004000 (PA #x100014000, span #x1800)
+  ;; Slot 3: owned sibling sharing page #x100015000 boundary at GVA #x10005800 (PA #x100015800, span #x800)
+  (present:rtcache-record 1 1 1 #x10000000 16 16 0 0 1 64 0 #x400 0)
+  (present:rtcache-record 2 2 1 #x10004000 16 16 0 0 1 64 0 #x1800 0)
+  (present:rtcache-record 3 3 1 #x10005800 16 16 0 0 1 64 0 #x800 0)
+  (present:rtcache-mark-dirty 1)
+  (present:rtcache-mark-dirty 2)
+  (present:rtcache-mark-dirty 3)
+  (core:gpuown-begin core:*gpuown* #x100010000 #x400 1 0 30)
+  (setf (aref *mx-gpuown-gva* 1) #x10000000 (aref *mx-gpuown-span* 1) #x400 (aref *mx-gpuown-pa* 1) #x100010000)
+  (core:gpuown-begin core:*gpuown* #x100015800 #x800 3 0 31)
+  (setf (aref *mx-gpuown-gva* 3) #x10005800 (aref *mx-gpuown-span* 3) #x800 (aref *mx-gpuown-pa* 3) #x100015800)
+  ;; force=0 over all: slot 1 skipped (owned!), slot 2 written & lands sibling slot 3 on shared page #x100015000
+  (let ((n0 (mx-sync-targets-batched nil 0 0 0 rc sl gv sp
+                                     #x400 test-single-wb test-get-u32
+                                     (test-clear-dirty sl))))
+    (let ((own1-after-f0 (mx-gpuown-owned-p 1 #x10000000))
+          (own3-after-f0 (mx-gpuown-owned-p 3 #x10005800))
+          (mask0 *test-single-mask*))
+      ;; Now re-mark slots 1 & 2 dirty + arm slot 1 & sibling slot 4 on page #x100015000; force=1 batches slots 1+2 and flushes sibling 4
+      (present:rtcache-mark-dirty 1)
+      (present:rtcache-mark-dirty 2)
+      (present:rtcache-record 4 4 1 #x10005800 16 16 0 0 1 64 0 #x800 0)
+      (present:rtcache-mark-dirty 4)
+      (core:gpuown-begin core:*gpuown* #x100015800 #x800 4 0 32)
+      (setf (aref *mx-gpuown-gva* 4) #x10005800 (aref *mx-gpuown-span* 4) #x800 (aref *mx-gpuown-pa* 4) #x100015800)
+      (setq *test-single-mask* 0 *test-batch-enq* 0)
+      (let ((n1 (mx-sync-targets-batched nil 0 0 1 rc sl gv sp
+                                         #x400 test-single-wb test-get-u32
+                                         (test-clear-dirty sl))))
+        (format t "sync-batched f0=(~D own1=~D own3=~D mask=#x~X) f1=(~D enq=~D sibmask=#x~X owners=~D)~%"
+                n0 own1-after-f0 own3-after-f0 mask0
+                n1 *test-batch-enq* *test-single-mask*
+                (core:go-owners-active core:*gpuown*))))))
 
 (test-gpuown-wb)
