@@ -315,6 +315,6 @@ bfi.cc 32 bits zero clears C/O   00000001
 i2i.cc clears C/O                00000000
 pset.cc clears C/O               00000002
 cset.cc clears C/O               00000002
-255 encodings, 255 with semantics
+255 encodings, 257 with semantics
 PASS
 [exit 0]

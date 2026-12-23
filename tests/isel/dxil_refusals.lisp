@@ -74,7 +74,8 @@
   :track-handle sm53-dxr-htrack
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::f2i-r
-          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::txd isa.nvsass::ast))
+          isa.nvsass::ldg isa.nvsass::stg isa.nvsass::txd isa.nvsass::ast
+          isa.nvsass::shfl-bfly-q1 isa.nvsass::shfl-bfly-q2))
 
 (let ((x (make-sm53dxr-xl)))
   (flet ((run-sm53 (label stage insns expect-win)
@@ -132,6 +133,28 @@
       (let ((nb (sm53dxr-translate x n 0 0)))
         (dxr-check "sm53-dxil-vs-unwritten-pos-w-one"
                    (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb)
-                        (funcall pos-w-is-one-p)))))))
+                        (funcall pos-w-is-one-p)))))
+    ;; Verify SM53 SHFL.BFLY 1/2, 0x1C03 lowers via core:grv ddx/ddy + FragCoord.xy parity to valid DXIL
+    (flet ((has-grv-kind-p (kind)
+             (dotimes (i core:*grv-n* nil)
+               (when (= (aref core:*grv-kind* i) kind) (return t)))))
+      (dotimes (c 4) (setf (aref (sm53dxr-out-word x) c) 0 (aref (sm53dxr-out-reg x) c) 0))
+      (setf (sm53dxr-stage x) (gfx-code shade-stage fragment)
+            (aref (core:sif-in-kind (sm53dxr-iface x)) 0) (gfx-code shade-slot frag-coord)
+            (aref (core:sif-out-kind (sm53dxr-iface x)) 0) (gfx-code shade-slot color)
+            (aref (sm53dxr-in-map x) (ash #x70 -2)) 1
+            (aref (sm53dxr-in-map x) (ash #x74 -2)) 2)
+      (dolist (spec `(("sm53-dxil-ps-shfl-bfly-1" #xEF17700CF0170815 22 ,(core:grv-kind "ddx"))
+                      ("sm53-dxil-ps-shfl-bfly-2" #xEF17700CF0270805 6 ,(core:grv-kind "ddy"))))
+        (destructuring-bind (label word oreg kind) spec
+          (setf (aref (sm53dxr-code x) 0) 0
+                (aref (sm53dxr-code x) 1) word
+                (aref (sm53dxr-code x) 2) #xE30000000007000F
+                (aref (sm53dxr-out-reg x) 0) oreg)
+          (let* ((nb (sm53dxr-translate x 3 0 0))
+                 (has-k (has-grv-kind-p kind)))
+            (dxr-check label (and (> nb 0) (= (sm53dxr-why x) 0)
+                                  (dxr-dxbc-p (sm53dxr-words x) nb)
+                                  has-k))))))))
 
 (format t "isel_dxil_refusals: ok~%")

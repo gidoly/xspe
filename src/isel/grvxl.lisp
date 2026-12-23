@@ -97,12 +97,10 @@
     "32-bit integer core:grv tiles plus global window load/store tiles."
     (or *grv-gpu-mem-tiles*
         (setq *grv-gpu-mem-tiles* (append (grv-gpu-int-tiles) (grv-gpu-window-tiles)))))
-
   (defun grv-gpu-mem64-tiles ()
     "32-bit integer core:grv tiles plus 32-bit and 64-bit global window load/store tiles."
     (or *grv-gpu-mem64-tiles*
         (setq *grv-gpu-mem64-tiles* (append (grv-gpu-mem-tiles) (grv-gpu-window64-tiles)))))
-
   (defun grv-gpu-tex-tiles ()
     "Host-neutral texture tiles: GPU-TEX-TILES plus explicit-gradient, LOD-query, and multisampled fetch."
     (or *grv-gpu-tex-tiles*
@@ -128,7 +126,6 @@
                                   :body `(shade-tex-fetch ,k h ,dim ,flags x y z lod))
                             extra))))
                 (append (gpu-tex-tiles) (nreverse extra))))))
-
   (defun grv-gpu-f64-tiles (fenv)
     "Host-neutral binary64 core:grv tiles under FENV (used by double-precision guest ops)."
     (or (cdr (assoc fenv *grv-gpu-f64-tiles* :test #'equal))
@@ -234,6 +231,8 @@
                              :body (grv-gpu-float-body '(fneg :f32 a) '(a) '(:f32) :f32 fenv))
                        (list :op "select" :rkind :f32 :params '(c a b) :okinds '(:bool :f32 :f32) :lanes 1
                              :body '(if (= c 1) a b))
+                       (list :op "ddx" :rkind :f32 :params '(a) :okinds '(:f32) :lanes 1 :body '(shade-deriv-f32 0 a))
+                       (list :op "ddy" :rkind :f32 :params '(a) :okinds '(:f32) :lanes 1 :body '(shade-deriv-f32 1 a))
                        (list :op :bitcast :rkind :u32 :params '(a) :okinds '(:f32) :lanes 1
                              :body 'a))
                       (grv-gpu-f64-tiles fenv)
@@ -597,7 +596,7 @@
   (defun grvxl-f32-exact-op-p (op)
     "True when f32 operation OP preserves non-subnormal invariants without explicit FTZ."
     (or (member op '(:fabs :fneg))
-        (member op '("select" "i2f" "u2f" "h2f" "ftrunc" "ffloor" "fceil" "fround") :test #'equal)))
+        (member op '("select" "i2f" "u2f" "h2f" "ftrunc" "ffloor" "fceil" "fround" "ddx" "ddy") :test #'equal)))
 
   (defun grvxl-leaf-form (name x kind arrays)
     "Form emitting an encoded core:grv node (+ id 1, 0 = none) for gpuxl leaf X of KIND."

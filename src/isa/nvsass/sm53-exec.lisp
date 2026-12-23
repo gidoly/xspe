@@ -173,7 +173,7 @@
       imul-r imul-c imul-i imul32i imad-r imad-rc imad-cr imad-i imad32i xmad-r xmad-rc xmad-cr xmad-i
       lea-lr lea-lc lea-li lea-hr lea-hc
       icmp-r icmp-rc icmp-cr icmp-i i2i-r i2i-c i2i-i i2f-r i2f-c i2f-i pset psetp cset csetp
-      p2r-r p2r-c p2r-i r2p-r r2p-c r2p-i s2r cs2r
+      p2r-r p2r-c p2r-i r2p-r r2p-c r2p-i s2r cs2r shfl-bfly-q1 shfl-bfly-q2
       bra brx jmp jmx ssy sync pbk brk cal jcal pret ret pcnt pexit cont kil
       bar membar cctl cctll bpt ide
       fadd-r fadd-c fadd-i fadd32i fmul-r fmul-c fmul-i fmul32i

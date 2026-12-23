@@ -550,6 +550,12 @@
   (declare (type shade sh) (type vec4 v) (type u1 axis) (ignorable sh v axis))
   0)
 
+(declaim (notinline shade-deriv-f32))
+(defun shade-deriv-f32 (axis a)
+  "Scalar f32 bit-pattern derivative along AXIS (0=x, 1=y) for a single lane (0 in lone-lane reference)."
+  (declare (type (unsigned-byte 8) axis) (type (unsigned-byte 32) a) (ignore axis a))
+  0)
+
 ;; the accessors of the two structs are vocabulary too
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(sif-stage sif-in-kind sif-in-index sif-in-interp sif-in-used sif-out-kind sif-out-index

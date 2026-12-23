@@ -170,6 +170,25 @@
 ;; not valid or does not run the instruction. A lane stepped with no warp reads
 ;; its own ([SCARLETNX] sm53_thread.sail); the warp step gives the others'
 ;; (*SM53-SHFL-RA*, exec.lisp). SHFL.BFLY across a warp: a GTX 1050 (nvrm_sm61_hw)
+(defmacro sm53-shfl-quad-swap (axis fc-off)
+  "2x2 fragment quad butterfly swap via scalar derivative and FragCoord parity."
+  `(let* ((a (reg gpr ra))
+          (d (shade-deriv-f32 ,axis a))
+          (odd (logand (fcvt-to-int :f32 :rtz (ain-word ,fc-off) 0 4294967295) 1))
+          (v (if (= odd 0) (fadd :f32 :rne a d) (fsub :f32 :rne a d))))
+     (set-pred f48w3 1)
+     (set-reg gpr rd v)))
+
+(definsn sm53 shfl-bfly-q1
+  "1110111100010 f48w3:3 . 1110000000011 .. 11 1 1 ... 00001 pred-not:1 pred:3 ra:8 rd:8"
+  (:doc "SHFL.BFLY 1, 0x1C03: 2x2 fragment quad horizontal swap")
+  (sm53-shfl-quad-swap 0 #x70))
+
+(definsn sm53 shfl-bfly-q2
+  "1110111100010 f48w3:3 . 1110000000011 .. 11 1 1 ... 00010 pred-not:1 pred:3 ra:8 rd:8"
+  (:doc "SHFL.BFLY 2, 0x1C03: 2x2 fragment quad vertical swap")
+  (sm53-shfl-quad-swap 1 #x74))
+
 (defsm53 shfl (:doc "SHFL: warp lane shuffle")
   (let* ((index (if (= b28 1) (bit-field rb 0 5) (reg gpr rb)))
          (mask (if (= b29 1) f34w13 (reg gpr (bit-field f34w13 5 8))))
