@@ -149,6 +149,7 @@
     (setf (aref (pr-target-address p) i) 0 (aref (pr-target-image p) i) 0
           (aref (pr-target-layers p) i) 1 (aref (pr-target-use p) i) 0))
   (dotimes (i (present-max-images)) (setf (aref (pr-sampled p) i) 0))
+  (present-tmemo-invalidate)
   nil)
 
 (defun present-upload-chunk-at (p at)
@@ -845,3 +846,74 @@
           (aref (ibmx-maxv c) s) maxv
           (aref (ibmx-gen c) s) (ibmx-epoch c))
     maxv))
+
+;;; ---- shared per-unit texture-handle memoization cache (non-RT sampled textures) ----------------------------
+(defmacro +present-tmemo-cap+ () 512)
+(defmacro +present-tmemo-mask+ () 511)
+
+(defstruct (present-tmemo (:conc-name ptm-))
+  (handle (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (512)))
+  (tag (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (512)))
+  (frame (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (512)))
+  (view (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (512)))
+  (smp (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (512)))
+  (gen (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (512)))
+  (epoch 1 :type (unsigned-byte 32)))
+
+(declaim (type present-tmemo *present-tmemo*))
+(defparameter *present-tmemo* (make-present-tmemo))
+
+(defun present-tmemo-invalidate ()
+  "Invalidate all cached texture-unit handle resolutions in O(1)."
+  (let* ((c *present-tmemo*)
+         (e (wrap 32 (+ (ptm-epoch c) 1))))
+    (declare (type u32 e))
+    (when (= e 0)
+      (dotimes (i (+present-tmemo-cap+)) (setf (aref (ptm-gen c) i) 0))
+      (setq e 1))
+    (setf (ptm-epoch c) e))
+  nil)
+
+(defun present-tmemo-slot (handle tag)
+  (declare (type u32 handle tag))
+  (logand (logxor handle (ash handle -9) (wrap 32 (* tag #x9E3779B1)))
+          (+present-tmemo-mask+)))
+
+(defun present-tmemo-lookup (handle tag frame)
+  "Look up cached (VIEW, SMP) for (HANDLE, TAG, FRAME) -> (values hit view smp)."
+  (declare (type u32 handle tag frame))
+  (let* ((c *present-tmemo*)
+         (s (present-tmemo-slot handle tag))
+         (ep (ptm-epoch c)))
+    (declare (type u32 s ep))
+    (if (and (/= ep 0)
+             (= (aref (ptm-gen c) s) ep)
+             (= (aref (ptm-frame c) s) frame)
+             (= (aref (ptm-handle c) s) handle)
+             (= (aref (ptm-tag c) s) tag))
+        (values 1 (aref (ptm-view c) s) (aref (ptm-smp c) s))
+        (values 0 0 0))))
+
+(defun present-tmemo-store (handle tag frame view smp)
+  "Store resolved (VIEW, SMP) for non-RT sampled texture (HANDLE, TAG, FRAME)."
+  (declare (type u32 handle tag frame) (type u64 view smp))
+  (let* ((c *present-tmemo*)
+         (s (present-tmemo-slot handle tag))
+         (ep (ptm-epoch c)))
+    (declare (type u32 s ep))
+    (when (= ep 0)
+      (setq ep 1)
+      (setf (ptm-epoch c) 1))
+    (setf (aref (ptm-handle c) s) handle
+          (aref (ptm-tag c) s) tag
+          (aref (ptm-frame c) s) frame
+          (aref (ptm-view c) s) view
+          (aref (ptm-smp c) s) smp
+          (aref (ptm-gen c) s) ep))
+  nil)

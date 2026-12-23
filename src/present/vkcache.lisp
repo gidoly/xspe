@@ -189,6 +189,7 @@
         (vk-destroy-image-view dev (aref (vkc-view-handle c) i))
         (setf (aref (vkc-view-handle c) i) 0 (aref (vkc-view-image c) i) 0 (aref (vkc-view-key c) i) 0))))
   (present-vkcache-invalidate-binds)
+  (present-tmemo-invalidate)
   nil)
 
 (defun present-crop-image-p (image)
@@ -436,6 +437,7 @@
     (dotimes (i (+vkcache-smp-ht-cap+)) (setf (aref (vkc-sampler-ht c) i) 0))
     (setf (vkc-view-next c) 0 (vkc-sampler-next c) 0 (vkc-crop-next c) 0))
   (present-vkcache-invalidate-binds)
+  (present-tmemo-invalidate)
   nil)
 
 (defconstant +present-win-cap+ 32)
@@ -920,6 +922,7 @@
   (present-stage-invalidate)
   (present-cbuf-invalidate)
   (present-vkcache-invalidate-binds)
+  (present-tmemo-invalidate)
   nil)
 
 (defun present-close-progs (p)

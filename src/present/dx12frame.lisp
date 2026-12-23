@@ -610,6 +610,7 @@
                             (unless (= old 0)
                               (present-target-evicted p slot address)
                               (present-target-free old))
+                            (present-tmemo-invalidate)
                             (rtcache-record slot new 1 address width height dxf format layout pitch tile-mode
                                             span depth-p)))))))
       (declare (type (unsigned-byte 64) span) (type u32 hit img))
@@ -1641,6 +1642,7 @@
     (dotimes (i (+present-smp-ht-cap+)) (setf (aref (pu-smp-ht c) i) 0))
     (setf (pu-srv-next c) 0 (pu-smp-next c) 0 (pu-unit-mask c) 0)
     (gfx-zero-table i 32 ((aref (pu-unit-srvs c) i) (aref (pu-unit-smps c) i))))
+  (present-tmemo-invalidate)
   nil)
 
 (defun present-srvs-drop (image)
@@ -1652,6 +1654,7 @@
         (pu-srv-ht-remove c i image (aref (pu-srv-key c) i))
         (host-dx12p-srv-free (aref (pu-srv-id c) i))
         (setf (aref (pu-srv-id c) i) 0 (aref (pu-srv-image c) i) 0 (aref (pu-srv-key c) i) 0))))
+  (present-tmemo-invalidate)
   nil)
 
 (defun present-srv (image format view-type mapping levels)

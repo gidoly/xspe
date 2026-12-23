@@ -667,31 +667,50 @@
   (declare (type present:present p) (type (unsigned-byte 32) ch entry u word) (type (unsigned-byte 8) stage))
   (let* ((gfx *mx-gfx*) (flags (ldb (byte 8 16) word)) (dim (ldb (byte 8 24) word))
          (shadow (logtest flags +shade-sample-shadow+)) (is-array (logtest flags +shade-sample-array+))
-         (image (if (and is-array (/= dim (gfx-code shade-dim dim-2d))) 0
-                    (mx-dx12-texture-at p ch u (mxgfx-unit-handle gfx ch stage (present::progs-unit-bindless entry u) word)))))
-    (declare (type (unsigned-byte 32) flags dim image))
-    (when (= image 0) (return-from mx-dx12-unit 7))
-    (multiple-value-bind (d3 is-cube) (mxgfx-tex-shape (gs texture u kind))
-      (let* ((code (gs texture u format)) (comps (mxgfx-tex-comps code))
-             (host-dxf (mx-dx12-tex-dxf code comps (if (/= (gs texture u srgb) 0) 1 0))))
-        (declare (type (unsigned-byte 32) code comps host-dxf))
-        (multiple-value-bind (base-dxf depth st-dxf) (present:present-dx12gfx-tex-format-info image host-dxf)
-          (let* ((reads-st (and depth (/= st-dxf 0) (mxgfx-reads-stencil-p gfx u comps)))
-                 (int-p (if (or reads-st (/= (mxgfx-texfmt-num-kind code) 0)) 1 0))
-                 (mapping (if depth
-                              (mxgfx-map-swizzle gfx u s present:present-dx12gfx-swizzle-mapping
-                                (mxgfx-depth-swizzle-component s (mxgfx-stencil-component comps) reads-st))
-                              (present:present-dx12-tex-swizzle code gfx u)))
-                 (levels (if (/= (present:rtcache-host-fmt image) 0) 1
-                             (gpu-tex-levels (gs texture u width) (gs texture u height) (gs texture u depth) is-cube (gs texture u levels))))
-                 (fc (if shadow 1 0)))
-            (declare (type (unsigned-byte 8) int-p fc) (type (unsigned-byte 32) base-dxf st-dxf mapping levels))
-            (if (or (and shadow (or (not depth) (/= int-p 0))) (not (mxgfx-unit-dim-ok-p d3 is-cube is-array dim)))
-                7
-                (mxgfx-with-clamped-sampler gfx u fc int-p
-                  (present:present-dx12gfx-bind-sampled-unit
-                   p gfx u image (if reads-st st-dxf base-dxf) (mxgfx-tex-view-type d3 is-cube is-array)
-                   mapping levels fc int-p (mxgfx-tsc-sampler-key fc int-p *mx-tsc*))))))))))
+         (handle (if (and is-array (/= dim (gfx-code shade-dim dim-2d))) 0
+                     (mxgfx-unit-handle gfx ch stage (present::progs-unit-bindless entry u) word)))
+         (mtag (logior flags (ash dim 8) (ash ch 16)))
+         (mframe (wrap 32 (present:pr-frames p))))
+    (declare (type (unsigned-byte 32) flags dim handle mtag mframe))
+    (when (and is-array (/= dim (gfx-code shade-dim dim-2d))) (return-from mx-dx12-unit 7))
+    (multiple-value-bind (mhit msrv msmp) (present:present-tmemo-lookup handle mtag mframe)
+      (declare (type (unsigned-byte 8) mhit) (type (unsigned-byte 64) msrv msmp))
+      (when (= mhit 1)
+        (present:present-unit-bind u (ldb (byte 32 0) msrv) (ldb (byte 32 0) msmp))
+        (return-from mx-dx12-unit 0)))
+    (let ((image (mx-dx12-texture-at p ch u handle)))
+      (declare (type (unsigned-byte 32) image))
+      (when (= image 0) (return-from mx-dx12-unit 7))
+      (multiple-value-bind (d3 is-cube) (mxgfx-tex-shape (gs texture u kind))
+        (let* ((code (gs texture u format)) (comps (mxgfx-tex-comps code))
+               (host-dxf (mx-dx12-tex-dxf code comps (if (/= (gs texture u srgb) 0) 1 0))))
+          (declare (type (unsigned-byte 32) code comps host-dxf))
+          (multiple-value-bind (base-dxf depth st-dxf) (present:present-dx12gfx-tex-format-info image host-dxf)
+            (let* ((reads-st (and depth (/= st-dxf 0) (mxgfx-reads-stencil-p gfx u comps)))
+                   (int-p (if (or reads-st (/= (mxgfx-texfmt-num-kind code) 0)) 1 0))
+                   (mapping (if depth
+                                (mxgfx-map-swizzle gfx u s present:present-dx12gfx-swizzle-mapping
+                                  (mxgfx-depth-swizzle-component s (mxgfx-stencil-component comps) reads-st))
+                                (present:present-dx12-tex-swizzle code gfx u)))
+                   (levels (if (/= (present:rtcache-host-fmt image) 0) 1
+                               (gpu-tex-levels (gs texture u width) (gs texture u height) (gs texture u depth) is-cube (gs texture u levels))))
+                   (fc (if shadow 1 0)))
+              (declare (type (unsigned-byte 8) int-p fc) (type (unsigned-byte 32) base-dxf st-dxf mapping levels))
+              (if (or (and shadow (or (not depth) (/= int-p 0))) (not (mxgfx-unit-dim-ok-p d3 is-cube is-array dim)))
+                  7
+                  (let ((rc (mxgfx-with-clamped-sampler gfx u fc int-p
+                              (present:present-dx12gfx-bind-sampled-unit
+                               p gfx u image (if reads-st st-dxf base-dxf) (mxgfx-tex-view-type d3 is-cube is-array)
+                               mapping levels fc int-p (mxgfx-tsc-sampler-key fc int-p *mx-tsc*)))))
+                    (declare (type (unsigned-byte 32) rc))
+                    (when (and (= rc 0)
+                               (= (present:rtcache-host-fmt image) 0)
+                               (= (present:rtcache-at (gs texture u address)) 0))
+                      (let ((pu present::*present-units*))
+                        (present:present-tmemo-store handle mtag mframe
+                          (aref (present::pu-unit-srvs pu) u)
+                          (aref (present::pu-unit-smps pu) u))))
+                    rc)))))))))
 
 (defun present::present-guest-put (at address bytes)
   (declare (type (unsigned-byte 32) at bytes) (type (unsigned-byte 64) address))
@@ -787,11 +806,13 @@
     (mxdx12::mx-dx12-tex-bloom-sync))
   (when (/= (mx-tex-bloom-hit-p gva bytes) 0)
     (present:texcache-mark-dirty-range gva bytes gmmu-translate)
+    (present:present-tmemo-invalidate)
     (when (/= *mx-tex-pa-bloom-dirty* 0)
       (mxdx12::mx-dx12-tex-bloom-sync)))
   (present:present-stage-invalidate-range gva bytes)
   (present:present-cbuf-invalidate-range gva bytes)
   (when (/= (mx-rt-bloom-hit-p gva bytes) 0)
+    (present:present-tmemo-invalidate)
     (mxdx12:mx-dx12-wrote gva bytes))
   nil)
 (defun mx-invalidate-shader-cache ()
