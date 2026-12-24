@@ -4,18 +4,10 @@
 ;;;; [VUUM] ch. 6 "VIF Commands"; PCSX2 [PCSX2] (pcsx2/Vif_Codes.cpp,
 ;;;; Vif_Unpack.cpp at v2.2.0) where it settles what the manual calls
 ;;;; indeterminate. A VIF code is a word: CMD in bits 24-30, the interrupt
-;;;; bit 31, NUM 16-23, IMMEDIATE 0-15; some are followed by data words:
+;;;; bit 31, NUM 16-23, IMMEDIATE 0-15; some are followed by data words. Each
+;;;; is declared below (VIFCODE, src/core/commands.lisp).
 ;;;;
-;;;;   #x00 NOP          #x10 FLUSHE   #x20 STMASK (1 word)   #x4A MPG (NUM x 2 words)
-;;;;   #x01 STCYCL       #x11 FLUSH    #x30 STROW (4)         #x50 DIRECT (IMM x 4)
-;;;;   #x02 OFFSET (1)   #x13 FLUSHA   #x31 STCOL (4)         #x51 DIRECTHL
-;;;;   #x03 BASE (1)     #x14 MSCAL                           #x60-#x7F UNPACK
-;;;;   #x04 ITOP         #x15 MSCALF   (1): VIF1 only
-;;;;   #x05 STMOD        #x17 MSCNT
-;;;;   #x06 MSKPATH3 (1) #x07 MARK
-;;;;
-;;;; UNPACK (CMD = #x60 | m << 4 | vn << 2 | vl; IMM: ADDR 0-9, USN 14,
-;;;; FLG 15 adds TOPS) writes NUM quadwords from packed vectors of vn + 1
+;;;; UNPACK (FLG adds TOPS) writes NUM quadwords from packed vectors of vn + 1
 ;;;; elements of 32 >> vl bits (vn 3 vl 3: 5-5-5-1 colours), signed unless
 ;;;; USN: S fills x y z w with one value, V2 writes v0 v1 v0 v1, V3 is read
 ;;;; as V4 (its w the next element: real hardware, PCSX2's note). With
@@ -134,20 +126,14 @@
       (t nil)))
   nil)
 
-(defun vif-unpack (v u)
-  "UNPACK, its data in BUF"
-  (declare (type vif v) (type vu u))
-  (let* ((cmd (vif-cmd v)) (imm (ldb (byte 16 0) cmd)) (code (ldb (byte 7 24) cmd))
-         (vn (ldb (byte 2 2) code)) (vl (ldb (byte 2 0) code)) (domask (ldb (byte 1 4) code))
-         (usn (ldb (byte 1 14) imm))
-         (num (let ((n (ldb (byte 8 16) cmd))) (if (= n 0) 256 n)))
-         (cl (ldb (byte 8 0) (vreg v +vif-cycle+))) (wl (max 1 (ldb (byte 8 8) (vreg v +vif-cycle+))))
+(defun vif-unpack (v u vn vl domask usn num addr)
+  "UNPACK's NUM quadwords from ADDR, its data in BUF"
+  (declare (type vif v) (type vu u) (type (unsigned-byte 8) vn vl domask usn) (type (unsigned-byte 32) num addr))
+  (let* ((cl (ldb (byte 8 0) (vreg v +vif-cycle+))) (wl (max 1 (ldb (byte 8 8) (vreg v +vif-cycle+))))
          (filling (< cl wl)) (mode (if (and (= vn 3) (= vl 3)) 0 (logand (vreg v +vif-mode+) 3)))
-         (bits (if (= vl 3) 16 (ash 32 (- vl)))) (vbytes (ash (vif-unpack-bits code) -3))
-         (addr (logand (+ (ldb (byte 10 0) imm) (if (and (= (vif-id v) 1) (logbitp 15 imm)) (vreg v +vif-tops+) 0))
-                       #x3FF))
+         (bits (if (= vl 3) 16 (ash 32 (- vl)))) (vbytes (ash (vif-unpack-bits (logior (ash vn 2) vl)) -3))
          (data 0) (c 0))
-    (declare (type (unsigned-byte 32) addr data c))
+    (declare (type (unsigned-byte 32) data c))
     (setf (vif-unpacks v) (wrap 64 (+ (vif-unpacks v) 1)))
     (dotimes (i num)
       (if (and (= vn 3) (= vl 3))
@@ -194,65 +180,56 @@
   (vif-start-micro v u pc)
   nil)
 
-(defun vif-code (v u w)
-  "a VIF code: run it, or note the data words it takes"
-  (declare (type vif v) (type vu u) (type (unsigned-byte 32) w))
-  (let ((code (ldb (byte 7 24) w)) (imm (ldb (byte 16 0) w)) (num (ldb (byte 8 16) w)))
-    (setf (vreg v +vif-code+) w (vif-cmd v) w (vif-pos v) 0 (vif-left v) 0
-          (vif-codes v) (wrap 64 (+ (vif-codes v) 1)))
-    (cond
-      ((= code #x00))
-      ((= code #x01) (setf (vreg v +vif-cycle+) imm))
-      ((= code #x02) (setf (vreg v +vif-ofst+) (logand imm #x3FF)
-                           (vreg v +vif-stat+) (logand (vreg v +vif-stat+) (lognot #x80))
-                           (vreg v +vif-tops+) (vreg v +vif-base+)))
-      ((= code #x03) (setf (vreg v +vif-base+) (logand imm #x3FF)))
-      ((= code #x04) (setf (vreg v +vif-itops+) (logand imm #x3FF)))
-      ((= code #x05) (setf (vreg v +vif-mode+) (logand imm 3)))
-      ((= code #x06) (vif-mskpath3 v (ldb (byte 1 15) imm)))
-      ((= code #x07) (setf (vreg v +vif-mark+) imm (vreg v +vif-stat+) (logior (vreg v +vif-stat+) #x40)))
-      ((or (= code #x10) (= code #x11)))
-      ((= code #x13) (vif-flusha v))
-      ((or (= code #x14) (= code #x15)) (vif-micro v u (* 8 imm)))
-      ((= code #x17) (vif-micro v u (vu-tpc u)))
-      ((= code #x20) (setf (vif-left v) 1))
-      ((or (= code #x30) (= code #x31)) (setf (vif-left v) 4))
-      ((= code #x4A) (setf (vif-left v) (* 2 (if (= num 0) 256 num)) (vif-addr v) (* 8 imm)))
-      ((or (= code #x50) (= code #x51)) (setf (vif-left v) (* 4 (if (= imm 0) 65536 imm))))
-      ((>= code #x60)
-       (let ((n (if (= num 0) 256 num)))
-         (setf (vreg v +vif-num+) num
-               (vif-left v) (vif-unpack-words v code n))
-         (when (= (vif-left v) 0)
-           (vif-unpack v u))))
-      (t (setf (vif-unknown v) (wrap 32 (+ (vif-unknown v) 1)))))
-    (when (and (logbitp 31 w) (= (vif-left v) 0))
-      (vif-interrupt v)))
-  nil)
+(defcommands vifcode
+  :width 32 :state (vif v) :with ((u vu))
+  :item w :word (vif-cmd v) :left (vif-left v) :at (vif-pos v)
+  :begin ((setf (vreg v +vif-code+) insn (vif-codes v) (wrap 64 (+ (vif-codes v) 1))))
+  :done ((when (logbitp 31 insn) (vif-interrupt v)))
+  :unknown ((setf (vif-unknown v) (wrap 32 (+ (vif-unknown v) 1))))
+  :doc "the VIF codes: the interrupt bit, CMD, NUM, IMMEDIATE, [VUUM] ch. 6")
 
-(defun vif-data (v u w)
-  "a data word of the current code"
-  (declare (type vif v) (type vu u) (type (unsigned-byte 32) w))
-  (let ((code (ldb (byte 7 24) (vif-cmd v))) (pos (vif-pos v)))
-    (cond
-      ((= code #x20) (setf (vreg v +vif-mask+) w))
-      ((= code #x30) (setf (vreg v (+ +vif-r0+ (logand pos 3))) w))
-      ((= code #x31) (setf (vreg v (+ +vif-c0+ (logand pos 3))) w))
-      ((= code #x4A) (mem-write 32 (+ (vu-micro-base u) (logand (vif-addr v) (vu-micro-mask u))) (bswap 32 w))
-                     (setf (vif-addr v) (wrap 32 (+ (vif-addr v) 4))))
-      ((or (= code #x50) (= code #x51))
-       (setf (aref (vif-qacc v) (logand pos 3)) w)
-       (when (= (logand pos 3) 3)
-         (vif-direct-qword v (logior (aref (vif-qacc v) 0) (ash (aref (vif-qacc v) 1) 32))
-                           (logior (aref (vif-qacc v) 2) (ash (aref (vif-qacc v) 3) 32)))))
-      (t (setf (aref (vif-buf v) (logand pos 1023)) w)))
-    (setf (vif-pos v) (+ pos 1) (vif-left v) (- (vif-left v) 1))
-    (when (= (vif-left v) 0)
-      (when (>= code #x60)
-        (vif-unpack v u))
-      (when (logbitp 31 (vif-cmd v))
-        (vif-interrupt v))))
-  nil)
+(defmacro num-or (n most) "a count whose 0 is MOST" `(if (= ,n 0) ,most ,n))
+
+(definsn vifcode nop      "- 0000000 -------- ----------------")
+(definsn vifcode stcycl   "- 0000001 -------- imm:16" (setf (vreg v +vif-cycle+) imm))
+(definsn vifcode offset   "- 0000010 -------- ------ ofst:10"
+  (setf (vreg v +vif-ofst+) ofst
+        (vreg v +vif-stat+) (logand (vreg v +vif-stat+) (lognot #x80))
+        (vreg v +vif-tops+) (vreg v +vif-base+)))
+(definsn vifcode base     "- 0000011 -------- ------ base:10" (setf (vreg v +vif-base+) base))
+(definsn vifcode itop     "- 0000100 -------- ------ addr:10" (setf (vreg v +vif-itops+) addr))
+(definsn vifcode stmod    "- 0000101 -------- -------------- mode:2" (setf (vreg v +vif-mode+) mode))
+(definsn vifcode mskpath3 "- 0000110 -------- on:1 ---------------" (vif-mskpath3 v on))
+(definsn vifcode mark     "- 0000111 -------- mark:16"
+  (setf (vreg v +vif-mark+) mark (vreg v +vif-stat+) (logior (vreg v +vif-stat+) #x40)))
+(definsn vifcode flushe   "- 0010000 -------- ----------------")
+(definsn vifcode flush    "- 0010001 -------- ----------------")
+(definsn vifcode flusha   "- 0010011 -------- ----------------" (vif-flusha v))
+(definsn vifcode mscal    "- 001010- -------- pc:16" (:doc "MSCAL, MSCALF (GIF paths waited for)") (vif-micro v u (* 8 pc)))
+(definsn vifcode mscnt    "- 0010111 -------- ----------------" (vif-micro v u (vu-tpc u)))
+(definsn vifcode stmask   "- 0100000 -------- ----------------" (:then ((setf (vreg v +vif-mask+) w))))
+(definsn vifcode strow    "- 0110000 -------- ----------------" (:then (:times 4 (setf (vreg v (+ +vif-r0+ i)) w))))
+(definsn vifcode stcol    "- 0110001 -------- ----------------" (:then (:times 4 (setf (vreg v (+ +vif-c0+ i)) w))))
+(definsn vifcode mpg      "- 1001010 num:8 addr:16"
+  (:doc "NUM instructions of two words into the micro memory")
+  (:then (:times (* 2 (num-or num 256))
+           (mem-write 32 (+ (vu-micro-base u) (logand (vif-addr v) (vu-micro-mask u))) (bswap 32 w))
+           (setf (vif-addr v) (wrap 32 (+ (vif-addr v) 4)))))
+  (setf (vif-addr v) (* 8 addr)))
+(definsn vifcode direct   "- 101000- -------- qwords:16"
+  (:doc "DIRECT, DIRECTHL (which waits for PATH3's image data): quadwords for the GIF")
+  (:then (:times (* 4 (num-or qwords 65536))
+           (setf (aref (vif-qacc v) (logand i 3)) w)
+           (when (= (logand i 3) 3)
+             (vif-direct-qword v (logior (aref (vif-qacc v) 0) (ash (aref (vif-qacc v) 1) 32))
+                               (logior (aref (vif-qacc v) 2) (ash (aref (vif-qacc v) 3) 32)))))))
+(definsn vifcode unpack   "- 11 m:1 vn:2 vl:2 num:8 flg:1 usn:1 ---- addr:10"
+  (:then (:times (vif-unpack-words v (logior (ash vn 2) vl) (num-or num 256))
+           (setf (aref (vif-buf v) (logand i 1023)) w))
+         (:end (vif-unpack v u vn vl m usn (num-or num 256)
+                           (logand (+ addr (if (and (= (vif-id v) 1) (= flg 1)) (vreg v +vif-tops+) 0)) #x3FF))))
+  (setf (vreg v +vif-num+) num))
+(define-commands vifcode :take vif-take)
 
 (defun vif-interrupt (v)
   "a code with the interrupt bit has ended: unless ERR's MII masks it, STAT's INT and VIS, the stall, the line"
@@ -260,13 +237,6 @@
   (unless (logbitp 0 (vreg v +vif-err+))
     (setf (vreg v +vif-stat+) (logior (vreg v +vif-stat+) #xC00) (vif-stall v) 1)
     (vif-raise v))
-  nil)
-
-(defun vif-take (v u w)
-  (declare (type vif v) (type vu u) (type (unsigned-byte 32) w))
-  (if (> (vif-left v) 0)
-      (vif-data v u w)
-      (vif-code v u w))
   nil)
 
 (defun vif-word (v u w)
