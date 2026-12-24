@@ -76,7 +76,7 @@ list(APPEND cbcaot_lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/uti
     ${CMAKE_CURRENT_SOURCE_DIR}/dosexe.lisp ${CMAKE_CURRENT_SOURCE_DIR}/dwarf.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/elfso.lisp ${CMAKE_CURRENT_SOURCE_DIR}/machoexe.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/win64-x86.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp ${PROJECT_SOURCE_DIR}/src/rec/aotehx.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_SOURCE_DIR}/recolour.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/switch.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp
@@ -107,7 +107,7 @@ list(APPEND cbcaot_a64_lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib
     ${PROJECT_SOURCE_DIR}/src/core/crypto/sha256.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/dosexe.lisp ${CMAKE_CURRENT_SOURCE_DIR}/dwarf.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/elfso.lisp ${CMAKE_CURRENT_SOURCE_DIR}/machoexe.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp ${PROJECT_SOURCE_DIR}/src/rec/aotehno.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_SOURCE_DIR}/recolour.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/switch.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp
@@ -139,7 +139,7 @@ list(APPEND cbcaot_rv64_lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/li
     ${PROJECT_SOURCE_DIR}/src/core/crypto/sha256.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/dosexe.lisp ${CMAKE_CURRENT_SOURCE_DIR}/dwarf.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/elfso.lisp ${CMAKE_CURRENT_SOURCE_DIR}/machoexe.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp
+    ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp ${PROJECT_SOURCE_DIR}/src/rec/aotehno.lisp
     ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_SOURCE_DIR}/recolour.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/switch.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp
