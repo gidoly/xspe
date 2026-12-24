@@ -110,21 +110,24 @@
 
 (define-picture-states md-picture
   :size (320 224) :states 28
-  :state ((k)
-          (vdp-power-on)
-          (setq *said-mode4* 1 *said-v30* 1 *said-ilace* 1 *said-size* 1 *picture-changes* (if (< k 24) (logand k 1) 0)
-                *picture-crowd* (cond ((>= k 24) 2) ((and (>= k 6) (>= (logand k 7) 5)) 1) (t 0)))
-          ;; the registers that say where things lie, then the memories
-          (picture-reg 1 4)
-          (picture-reg 12 (logior (if (or (= (logand k 3) 3) (= k 25)) 0 1) (if (logbitp 2 k) 8 0)))
-          (dotimes (n 14) (when (logbitp n #x20BC) (picture-reg n (random-bits))))  ; 2 3 4 5 7 13
-          (picture-reg 16 (random-bits))
-          (picture-reg 0 (random-bits))
-          (picture-scroll)
-          (picture-vram)
-          (picture-memories)
-          (picture-sprites (+ 128 (random-below 224)))
-          (picture-reg 1 (if (= (logand k 15) 15) 4 #x44)))
+  ;; the states after the 28th are of the same kinds: a graph's judge asks for more, and takes the pictures that no write changes
+  :state ((n)
+          (let ((k (mod n 28)))
+            (declare (type u32 k))
+            (vdp-power-on)
+            (setq *said-mode4* 1 *said-v30* 1 *said-ilace* 1 *said-size* 1 *picture-changes* (if (< k 24) (logand k 1) 0)
+                  *picture-crowd* (cond ((>= k 24) 2) ((and (>= k 6) (>= (logand k 7) 5)) 1) (t 0)))
+            ;; the registers that say where things lie, then the memories
+            (picture-reg 1 4)
+            (picture-reg 12 (logior (if (or (= (logand k 3) 3) (= k 25)) 0 1) (if (logbitp 2 k) 8 0)))
+            (dotimes (n 14) (when (logbitp n #x20BC) (picture-reg n (random-bits))))  ; 2 3 4 5 7 13
+            (picture-reg 16 (random-bits))
+            (picture-reg 0 (random-bits))
+            (picture-scroll)
+            (picture-vram)
+            (picture-memories)
+            (picture-sprites (+ 128 (random-below 224)))
+            (picture-reg 1 (if (= (logand k 15) 15) 4 #x44))))
   :line ((y)
          (when (= *picture-changes* 0)
            (case (random-below 24)
