@@ -111,3 +111,10 @@
   (format t "the forms of the EVEX tiles the build CPU runs: ~D~%"
           (count-if (lambda (tl) (isa.x86:x86-form-host-p (getf tl :op))) (remove-if-not #'evex-tile-p *all-tiles*)))
   (format t "the other tiles, the same: ~A~%" (if (equal tiles kept) "yes" "NO")))
+
+;; x86-same-on-samples-p refuses expressions reading free symbols outside VARS (such as sysforms.lisp's CPU) or :unknown
+(format t "samples pure=~(~S~) free=~(~S~) unknown=~(~S~)~%"
+        (x86-same-on-samples-p '(wrap 32 (logxor isa.x86::dest isa.x86::dest)) 0 '(isa.x86::dest))
+        (x86-same-on-samples-p '(if (logbitp 32 (isa.x86::x86-sys isa.x86::cpu 38 (wrap 16 isa.x86::dest) 0 0))
+                                    isa.x86::dest 0) 0 '(isa.x86::dest))
+        (x86-same-on-samples-p ':unknown 0 '(isa.x86::dest)))

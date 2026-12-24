@@ -555,20 +555,16 @@
   (defun x86-same-on-samples-p (a b vars)
     "do expressions A and B over the symbols VARS (one or two: operands, registers, each its 64 bits)
      give the same value on each of *X86-DIV-CHECK-VALUES* (each pair of them)? Nil when either
-     mentions another operand, register or flag"
-    (let ((leaves (lambda (e) (remove-if-not (lambda (x) (or (x86-flag-p x) (x86-implicit-gpr-p x)
-                                                             (member (symbol-name x) '("SRC" "DEST" "SRC1" "SRC2" "SRC3")
-                                                                     :test #'string=)))
-                                             (flatten-symbols e)))))
-      (and (subsetp (funcall leaves a) vars) (subsetp (funcall leaves b) vars)
-           (let ((fa (eval `(function (lambda ,vars (declare (ignorable ,@vars)) ,a))))
-                 (fb (eval `(function (lambda ,vars (declare (ignorable ,@vars)) ,b))))
-                 (xs (mapcar (lambda (x) (ldb (byte 64 0) x)) *x86-div-check-values*)))
-             (every (lambda (x)
-                      (if (= (length vars) 1)
-                          (= (funcall fa x) (funcall fb x))
-                          (every (lambda (y) (= (funcall fa x y) (funcall fb x y))) xs)))
-                    xs)))))
+     reads anything outside VARS, calls an impure form, or holds :unknown"
+    (and (pure-form-p a vars) (pure-form-p b vars) (not (mentions-p (list a b) '(:unknown)))
+         (let ((fa (eval `(function (lambda ,vars (declare (ignorable ,@vars)) ,a))))
+               (fb (eval `(function (lambda ,vars (declare (ignorable ,@vars)) ,b))))
+               (xs (mapcar (lambda (x) (ldb (byte 64 0) x)) *x86-div-check-values*)))
+           (every (lambda (x)
+                    (if (= (length vars) 1)
+                        (= (funcall fa x) (funcall fb x))
+                        (every (lambda (y) (= (funcall fa x y) (funcall fb x y))) xs)))
+                  xs))))
 
   (defun x86-fixed-p (f)
     "does form F read or write a register its encoding does not name?"

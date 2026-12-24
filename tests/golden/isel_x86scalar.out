@@ -301,4 +301,5 @@ steps (:cc isa.x86::cmp.r/m64.r64 isa.x86::cmovb.r64.r/m64):
 without AVX-512F (Zen 3's features): 80 scalar float tiles, 0 of them EVEX
 the forms of the EVEX tiles the build CPU runs: 0
 the other tiles, the same: yes
+samples pure=t free=nil unknown=nil
 [exit 0]
