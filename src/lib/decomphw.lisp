@@ -1,4 +1,4 @@
-;;;; decomphw.lisp - SIMD-accelerated guest-memory LZ4 & Inflate runtime dispatch.
+;;;; decomphw.lisp - SIMD-accelerated guest-memory Inflate and Zstandard runtime dispatch.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Native host DEFINSN kernels generated at build time from core:decomp-plan
@@ -20,23 +20,18 @@
 ;;; ---- pre-generated native kernel descriptors (populated by <build>/gen/decomphwpl.lisp) ---
 
 (declaim (type u32 *decomp-hw-kind* *decomp-hw-epoch* *decomp-hw-caps-probed*
-               *decomp-lz4-hw-req* *decomp-lz4-hw-pad* *decomp-lz4-hw-len* *decomp-lz4-hw-entry*
                *decomp-inf-hw-req* *decomp-inf-hw-pad* *decomp-inf-hw-len* *decomp-inf-hw-entry*
                *decomp-xxh64-hw-req* *decomp-xxh64-hw-pad* *decomp-xxh64-hw-len* *decomp-xxh64-hw-entry*
                *decomp-zst-huf4x-hw-req* *decomp-zst-huf4x-hw-pad* *decomp-zst-huf4x-hw-len* *decomp-zst-huf4x-hw-entry*
                *decomp-zst-seq-hw-req* *decomp-zst-seq-hw-pad* *decomp-zst-seq-hw-len* *decomp-zst-seq-hw-entry*)
          (type u64 *decomp-hw-caps*)
-         (type (simple-array u8 (4096)) *decomp-lz4-hw-code* *decomp-inf-hw-code*
+         (type (simple-array u8 (4096)) *decomp-inf-hw-code*
                *decomp-xxh64-hw-code* *decomp-zst-huf4x-hw-code* *decomp-zst-seq-hw-code*)
-         (type (simple-array u8 (8192)) *decomp-lz4-tbl* *decomp-inf-tbl*
+         (type (simple-array u8 (8192)) *decomp-inf-tbl*
                *decomp-xxh64-tbl* *decomp-zst-hf-tbl* *decomp-zst-seq-tbl*)
          (type (simple-array u64 (16)) *decomp-hw-state*))
 
 (defvar *decomp-hw-kind* 0)
-(defvar *decomp-lz4-hw-req* 0)
-(defvar *decomp-lz4-hw-pad* 0)
-(defvar *decomp-lz4-hw-len* 0)
-(defvar *decomp-lz4-hw-code* (make-array 4096 :element-type 'u8 :initial-element 0))
 (defvar *decomp-inf-hw-req* 0)
 (defvar *decomp-inf-hw-pad* 0)
 (defvar *decomp-inf-hw-len* 0)
@@ -57,27 +52,11 @@
 (defparameter *decomp-hw-epoch* #xFFFFFFFF)
 (defparameter *decomp-hw-caps-probed* 0)
 (defparameter *decomp-hw-caps* 0)
-(defparameter *decomp-lz4-hw-entry* #xFFFFFFFF)
 (defparameter *decomp-inf-hw-entry* #xFFFFFFFF)
 (defparameter *decomp-xxh64-hw-entry* #xFFFFFFFF)
 (defparameter *decomp-zst-huf4x-hw-entry* #xFFFFFFFF)
 (defparameter *decomp-zst-seq-hw-entry* #xFFFFFFFF)
 (defparameter *decomp-hw-state* (make-array 16 :element-type 'u64 :initial-element 0))
-
-;;; ---- shared 16-byte small-offset permutation masks (off = 1..15) ---------------------------
-;;; For 1 <= off <= 15:
-;;;   mask[off][i] = i mod off (i = 0..15)
-;;;   step[off]    = floor(16 / off) * off (largest multiple of off <= 16; always in 9..16)
-
-(defmacro make-decomp-lz4-tbl ()
-  (let ((v (make-array 8192 :element-type 'u8 :initial-element 0)))
-    (loop for off from 1 to 15 do
-      (dotimes (i 16)
-        (setf (aref v (+ (* off 16) i)) (mod i off)))
-      (setf (aref v (+ 256 off)) (* (floor 16 off) off)))
-    `(make-array 8192 :element-type 'u8 :initial-contents ',(coerce v 'list))))
-
-(defparameter *decomp-lz4-tbl* (make-decomp-lz4-tbl))
 
 ;;; Inflate 8192-byte runtime table layout (shared by x86-64 and AArch64 DEFINSN kernels):
 ;;;   [   0..2047]: lfast[512]  x u32 LE (pre-packed 9-bit root litlen LUT, populated by inf-build-lit)
@@ -219,26 +198,12 @@
   (let ((ep (host-code-epoch-kern)))
     (declare (type u32 ep))
     (when (/= ep *decomp-hw-epoch*)
-      (setq *decomp-lz4-hw-entry* #xFFFFFFFF
-            *decomp-inf-hw-entry* #xFFFFFFFF
+      (setq *decomp-inf-hw-entry* #xFFFFFFFF
             *decomp-xxh64-hw-entry* #xFFFFFFFF
             *decomp-zst-huf4x-hw-entry* #xFFFFFFFF
             *decomp-zst-seq-hw-entry* #xFFFFFFFF
             *decomp-hw-epoch* ep)))
   nil)
-
-(defun decomp-lz4-hw-commit ()
-  "Return committed native host code entry for LZ4 interior, or #xFFFFFFFF if unavailable."
-  (decomp-hw-check-epoch)
-  (let ((entry *decomp-lz4-hw-entry*))
-    (declare (type u32 entry))
-    (when (= entry #xFFFFFFFF)
-      (when (and (> *decomp-lz4-hw-len* 0)
-                 (= (decomp-hw-gate-ok *decomp-lz4-hw-req*) 1))
-        (setq entry (host-code-commit-kern *decomp-lz4-hw-code* *decomp-lz4-hw-len*))
-        (when (/= entry #xFFFFFFFF)
-          (setq *decomp-lz4-hw-entry* entry))))
-    entry))
 
 (defun decomp-inf-hw-commit ()
   "Return committed native host code entry for Inflate interior, or #xFFFFFFFF if unavailable."
@@ -252,24 +217,6 @@
         (when (/= entry #xFFFFFFFF)
           (setq *decomp-inf-hw-entry* entry))))
     entry))
-
-(defun decomp-lz4-hw-run (src size dst max)
-  "Run native DEFINSN LZ4 interior over flat [SRC, SRC+SIZE) -> [DST, DST+MAX).
-   Returns 1 if ran (results in *DECOMP-HW-STATE*[2..4]: in-done, out-done, err), else 0."
-  (declare (type u32 src size dst max))
-  (if (or (< size 48) (< max 64))
-      0
-      (let ((entry (decomp-lz4-hw-commit)))
-        (declare (type u32 entry))
-        (if (= entry #xFFFFFFFF)
-            0
-            (progn
-              (setf (aref *decomp-hw-state* 0) (the u64 size)
-                    (aref *decomp-hw-state* 1) (the u64 max)
-                    (aref *decomp-hw-state* 2) 0
-                    (aref *decomp-hw-state* 3) 0
-                    (aref *decomp-hw-state* 4) 0)
-              (host-code-run-spans entry src size dst max 0 0 *decomp-lz4-tbl* *decomp-hw-state*))))))
 
 (defun decomp-xxh64-hw-commit ()
   "Return committed native host code entry for XXH64, or #xFFFFFFFF if unavailable."

@@ -1,12 +1,10 @@
-;;;; decomphw_run.lisp - lowered native SIMD LZ4 & Inflate verification against exact references.
+;;;; decomphw_run.lisp - lowered native SIMD Inflate and Zstandard verification against exact references.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Compiled to native C with <build>/gen/decomphwpl.lisp loaded before src/lib/decomphw.lisp.
-;;;; Runs the real emitted host DEFINSN LZ4 and Inflate kernels via host-code-run-spans and
+;;;; Runs the real emitted host DEFINSN Inflate and Zstandard kernels via host-code-run-spans and
 ;;;; verifies bit-exactness, strict zero-overrun canary safety, and corrupt-stream refusal across:
 ;;;;  1. Native SIMD LZ4 & Inflate kernels active check
-;;;;  2. LZ4 exhaustive offsets 1..64 x lengths 4..300 + long literals (>300B) + long matches (>300B)
-;;;;  3. LZ4 exact-capacity & padded-capacity untouched #xA5 canary verification + corrupt refusals
 ;;;;  4. Inflate exhaustive offsets 1..64 x lengths 3..258 + literal bursts + exact canary safety
 ;;;;  5. Inflate 15-bit deep Huffman tree (>11b litlen slow fallback) & multi-block stored+fixed
 ;;;;  6. Inflate corrupt-stream refusals (distance > out, reserved symbol 286, invalid block type 3)
@@ -52,98 +50,6 @@
     (declare (type u32 r))
     (dotimes (i n) (when (logbitp i v) (setq r (logior r (ash 1 (wrap 32 (- (- n 1) i)))))))
     r))
-
-(defun dhw-emit-ext (blk rem)
-  (declare (type u32 blk rem))
-  (let ((r rem))
-    (declare (type u32 r))
-    (loop while (>= r 255) do
-      (dhw-emit-b blk 255)
-      (setq r (wrap 32 (- r 255))))
-    (dhw-emit-b blk r)))
-
-(defun dhw-emit-lz4-seq (blk exp lit-n off match-n)
-  (declare (type u32 blk exp lit-n off match-n))
-  (let ((tlit (if (> lit-n 15) 15 lit-n))
-        (tml (if (> (wrap 32 (- match-n 4)) 15) 15 (wrap 32 (- match-n 4)))))
-    (declare (type u32 tlit tml))
-    (dhw-emit-b blk (logior (ash tlit 4) tml))
-    (when (= tlit 15) (dhw-emit-ext blk (wrap 32 (- lit-n 15))))
-    (dotimes (i lit-n)
-      (let ((v (logand (wrap 32 (+ (* (wrap 32 (+ *dhw-ep* 1)) 37) 19)) #xFF)))
-        (declare (type u32 v))
-        (dhw-emit-b blk v)
-        (dhw-emit-exp exp v)))
-    (dhw-emit-b blk (logand off #xFF))
-    (dhw-emit-b blk (logand (ash off -8) #xFF))
-    (when (= tml 15) (dhw-emit-ext blk (wrap 32 (- match-n 19))))
-    (dotimes (i match-n)
-      (let ((v (mem-read 8 (wrap 32 (+ exp (wrap 32 (- *dhw-ep* off)))))))
-        (declare (type u32 v))
-        (dhw-emit-exp exp v)))))
-
-;; Pure-Lisp LZ4 tail finisher matching src/os/horizon/loader/lz4.lisp semantics
-(defun dhw-lz4-decode (src slen dst dmax)
-  (declare (type u32 src slen dst dmax))
-  (let ((in 0) (out 0) (bad 0))
-    (declare (type u32 in out bad))
-    (when (> slen 40)
-      (let ((rc (decomp-lz4-hw-run src slen dst dmax)))
-        (declare (type u32 rc))
-        (if (= rc 2)
-            (setq bad 1)
-            (when (= rc 1)
-              (setq in (ldb (byte 32 0) (aref *decomp-hw-state* 2))
-                    out (ldb (byte 32 0) (aref *decomp-hw-state* 3)))))))
-    (loop while (and (= bad 0) (< in slen)) do
-      (let* ((tok (mem-read 8 (wrap 32 (+ src in))))
-             (ll (ash tok -4))
-             (ml (logand tok 15)))
-        (declare (type u32 tok ll ml))
-        (setq in (wrap 32 (+ in 1)))
-        (when (= ll 15)
-          (let ((more 1))
-            (declare (type u32 more))
-            (loop while (= more 1) do
-              (if (>= in slen)
-                  (setq bad 1 more 0)
-                  (let ((b (mem-read 8 (wrap 32 (+ src in)))))
-                    (declare (type u32 b))
-                    (setq in (wrap 32 (+ in 1)) ll (wrap 32 (+ ll b)))
-                    (when (< b 255) (setq more 0)))))))
-        (if (or (= bad 1) (> ll (wrap 32 (- slen in))) (> ll (wrap 32 (- dmax out))))
-            (setq bad 1)
-            (progn
-              (dotimes (i ll)
-                (mem-write 8 (wrap 32 (+ dst out i)) (mem-read 8 (wrap 32 (+ src in i)))))
-              (setq in (wrap 32 (+ in ll)) out (wrap 32 (+ out ll)))
-              (when (< in slen)
-                (if (> 2 (wrap 32 (- slen in)))
-                    (setq bad 1)
-                    (let ((off (logior (mem-read 8 (wrap 32 (+ src in)))
-                                       (ash (mem-read 8 (wrap 32 (+ src in 1))) 8))))
-                      (declare (type u32 off))
-                      (setq in (wrap 32 (+ in 2)))
-                      (when (= ml 15)
-                        (let ((more 1))
-                          (declare (type u32 more))
-                          (loop while (= more 1) do
-                            (if (>= in slen)
-                                (setq bad 1 more 0)
-                                (let ((b (mem-read 8 (wrap 32 (+ src in)))))
-                                  (declare (type u32 b))
-                                  (setq in (wrap 32 (+ in 1)) ml (wrap 32 (+ ml b)))
-                                  (when (< b 255) (setq more 0)))))))
-                      (setq ml (wrap 32 (+ ml 4)))
-                      (if (or (= bad 1) (= off 0) (> off out) (> ml (wrap 32 (- dmax out))))
-                          (setq bad 1)
-                          (progn
-                            (dotimes (i ml)
-                              (let ((p (wrap 32 (+ dst out i))))
-                                (declare (type u32 p))
-                                (mem-write 8 p (mem-read 8 (wrap 32 (- p off))))))
-                            (setq out (wrap 32 (+ out ml))))))))))))
-    (if (= bad 1) -1 (the s32 out))))
 
 (defun dhw-fill-canary (ea n)
   (declare (type u32 ea n))
@@ -206,9 +112,8 @@
         (zbuf (stage-alloc #x120000)))
     (declare (type u32 blk exp out zbuf))
 
-    ;; 1. Native SIMD LZ4, Inflate & Zstd kernels active check
+    ;; 1. Native SIMD Inflate & Zstd kernels active check
     (let ((ok (if (and (> *decomp-hw-kind* 0)
-                       (> *decomp-lz4-hw-len* 0)
                        (> *decomp-inf-hw-len* 0)
                        (> *decomp-xxh64-hw-len* 0)
                        (> *decomp-zst-huf4x-hw-len* 0)
@@ -216,67 +121,8 @@
                   1 0)))
       (declare (type u32 ok))
       (when (= ok 0) (setq *dhw-fails* (+ *dhw-fails* 1)))
-      (host-write-string (if (= ok 1) "Native SIMD LZ4, Inflate & Zstd kernels active: ok"
-                             "Native SIMD LZ4, Inflate & Zstd kernels active: FAIL"))
-      (host-newline))
-
-    ;; 2. LZ4 exhaustive offsets 1..64 x varying lengths + long literals (>300B) + long matches (>300B)
-    (let ((ok 1))
-      (declare (type u32 ok))
-      (setq *dhw-bp* 0 *dhw-ep* 0)
-      (dhw-emit-lz4-seq blk exp 70 1 8)
-      (dotimes (k 64)
-        (let* ((off (wrap 32 (+ k 1)))
-               (lit (if (= (mod k 9) 0) 310 (if (= (mod k 4) 0) 24 (mod k 14))))
-               (ml (if (= (mod k 11) 0) 310 (wrap 32 (+ 4 (mod (* k 13) 65))))))
-          (declare (type u32 off lit ml))
-          (dhw-emit-lz4-seq blk exp lit off ml)))
-      ;; 48-byte final literal tail
-      (dhw-emit-b blk #xF0)
-      (dhw-emit-ext blk 33)
-      (dotimes (i 48)
-        (let ((v (logand (wrap 32 (+ (* i 41) 7)) #xFF)))
-          (declare (type u32 v))
-          (dhw-emit-b blk v)
-          (dhw-emit-exp exp v)))
-      ;; Run with exact capacity AND with +16 padded capacity; verify untouched #xA5 canary at +ep
-      (dhw-fill-canary out (wrap 32 (+ *dhw-ep* 64)))
-      (let ((got1 (dhw-lz4-decode blk *dhw-bp* out *dhw-ep*)))
-        (declare (type s32 got1))
-        (when (or (/= got1 (the s32 *dhw-ep*))
-                  (= (dhw-check-eq out exp *dhw-ep*) 0)
-                  (= (dhw-check-canary (wrap 32 (+ out *dhw-ep*)) 64) 0))
-          (setq ok 0)))
-      (dhw-fill-canary out (wrap 32 (+ *dhw-ep* 64)))
-      (let ((got2 (dhw-lz4-decode blk *dhw-bp* out (wrap 32 (+ *dhw-ep* 16)))))
-        (declare (type s32 got2))
-        (when (or (/= got2 (the s32 *dhw-ep*))
-                  (= (dhw-check-eq out exp *dhw-ep*) 0)
-                  (= (dhw-check-canary (wrap 32 (+ out *dhw-ep*)) 64) 0))
-          (setq ok 0)))
-      (when (= ok 0) (setq *dhw-fails* (+ *dhw-fails* 1)))
-      (host-write-string (if (= ok 1) "LZ4 offsets 1..64 + long lit/match + canary: ok"
-                             "LZ4 offsets 1..64 + long lit/match + canary: FAIL"))
-      (host-newline))
-
-    ;; 3. LZ4 corrupt-stream refusals (offset 0, offset > out, output overflow)
-    (let ((ok 1))
-      (declare (type u32 ok))
-      ;; offset = 0 inside interior zone
-      (dotimes (i 80) (mem-write 8 (wrap 32 (+ blk i)) #x22))
-      (mem-write 8 blk #x40)
-      (mem-write 8 (wrap 32 (+ blk 5)) 0)
-      (mem-write 8 (wrap 32 (+ blk 6)) 0)
-      (when (/= (dhw-lz4-decode blk 80 out 512) -1) (setq ok 0))
-      ;; offset > out
-      (mem-write 8 (wrap 32 (+ blk 5)) 99)
-      (mem-write 8 (wrap 32 (+ blk 6)) 0)
-      (when (/= (dhw-lz4-decode blk 80 out 512) -1) (setq ok 0))
-      ;; output capacity too small by 1 byte
-      (when (/= (dhw-lz4-decode blk 80 out 3) -1) (setq ok 0))
-      (when (= ok 0) (setq *dhw-fails* (+ *dhw-fails* 1)))
-      (host-write-string (if (= ok 1) "LZ4 corrupt-stream refusals: ok"
-                             "LZ4 corrupt-stream refusals: FAIL"))
+      (host-write-string (if (= ok 1) "Native SIMD Inflate & Zstd kernels active: ok"
+                             "Native SIMD Inflate & Zstd kernels active: FAIL"))
       (host-newline))
 
     ;; 4. Inflate exhaustive offsets 1..64 x lengths 3..258 + exact canary safety
@@ -588,8 +434,6 @@
     ;; 9. Dynamic capability probe sanity
     (let ((caps (decomp-hw-probe-caps)) (ok 1))
       (declare (type u32 caps ok))
-      (when (= (logand caps *decomp-lz4-hw-req*) *decomp-lz4-hw-req*)
-        (when (= (decomp-hw-gate-ok *decomp-lz4-hw-req*) 0) (setq ok 0)))
       (when (= (logand caps *decomp-inf-hw-req*) *decomp-inf-hw-req*)
         (when (= (decomp-hw-gate-ok *decomp-inf-hw-req*) 0) (setq ok 0)))
       (when (= (logand caps *decomp-xxh64-hw-req*) *decomp-xxh64-hw-req*)

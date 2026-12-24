@@ -20,7 +20,15 @@ set(XSPE_LISP ${XSPE_LISP_SAVED})
 # LZ4 edge-case suite (src/os/horizon/loader/lz4.lisp): wide and flat decoders across literals 0..600,
 # overlapping distances 1..7 and non-overlapping 8..128, multi-byte extensions, canaries and corrupt refusals.
 xspe_eval_test(horizon_lz4_edge ${hz_files} ${hz_area} ${hz_t}/lz4_edge.lisp ${hz_t}/wmaliasr.lisp)
-xspe_lower_run(lower_horizon_lz4_edge horizon_lz4_edge ${hz_files} ${hz_area} ${hz_t}/lz4_edge.lisp)
+# lowered as a kit has it, with the instructions that the build found for the decoders' steps (src/core/step.lisp)
+include(${PROJECT_SOURCE_DIR}/cmake/steps.cmake)
+set(hz_lz4_files ${hz_files} ${hz_area})
+xspe_insert_step_plans(hz_lz4_files)
+set(hz_lz4_resolutes)
+if(XSPE_STEP_PLANS)
+    set(hz_lz4_resolutes RESOLUTES unix,step)
+endif()
+xspe_lower_run(lower_horizon_lz4_edge horizon_lz4_edge ${hz_lz4_files} ${hz_t}/lz4_edge.lisp ${hz_lz4_resolutes})
 # Missing host image paths vs an existing directory without ExeFS modules (#969):
 # missing paths report fmt-e-io (-1), an existing empty folder reports fmt-e-notfound (-8).
 xspe_eval_test(horizon_missing ${hz_files} ${hz_area} ${hz_t}/missing.lisp ${hz_t}/missingr.lisp)

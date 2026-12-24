@@ -1,7 +1,13 @@
+a CPU with the instructions of the decoders runs them: ok
 lz4-decode-flat: literals 0..600 + canary + bounds: ok
 lz4-decode (wide): literals 0..600 + canary + bounds: ok
 lz4-decode-flat: matches off 1..128 x len 4..600 + canary: ok
 lz4-decode (wide): matches off 1..128 x len 4..600 + canary: ok
 lz4 (flat + wide): corrupt block refusals: ok
+lz4-decode-flat: random and damaged blocks, against a byte-by-byte decoder: ok
+lz4-decode (wide): random and damaged blocks, against a byte-by-byte decoder: ok
+lz4 (flat + wide): offsets at and before the output's start: ok
+lz4 (flat + wide): matches that end at and near the room's end: ok
+lz4 (flat + wide): literal runs that the input cuts short: ok
 all ok
 [exit 0]

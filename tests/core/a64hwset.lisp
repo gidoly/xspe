@@ -20,5 +20,4 @@
 (kernel "ghash" (isa.a64::a64-emit-ghash (ghash-plan 'isa.a64::a64 :a78c)))
 (kernel "aes-gcm" (isa.a64::a64-emit-aes-gcm (aes-gcm-plan 'isa.a64::a64 :a78c :rounds 10)))
 (kernel "adler32" (isa.a64::a64-emit-adler32 (adler-plan 'isa.a64::a64 :a78c)))
-(kernel "lz4" (isa.a64::a64-emit-decomp-lz4 (decomp-plan 'isa.a64::a64 :a78c)))
 (kernel "xxh64" (isa.a64::a64-emit-decomp-xxh64 (decomp-plan 'isa.a64::a64 :a78c)))

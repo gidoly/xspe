@@ -1,4 +1,5 @@
 x86
+  bytes-pick: pshufb.xmm.xmm/m128; 0 of 270 inputs differ; 18 of 18 planted faults seen
   sha-add4: paddd.xmm.xmm/m128; 0 of 314 inputs differ; 10 of 10 planted faults seen
   sha256-round: sha256rnds2.xmm.xmm/m128.xmm0; 0 of 348 inputs differ; 9 of 9 planted faults seen; 6 words not beside the one before them
   sha256-rounds2: sha256rnds2.xmm.xmm/m128.xmm0; 0 of 450 inputs differ; 12 of 12 planted faults seen; 6 words not beside the one before them
@@ -31,6 +32,7 @@ x86
   step-wrong-s0: its text
   step-wrong-rounds: its text
 a64
+  bytes-pick: (tbl-advsimd 1 0); 0 of 270 inputs differ; 18 of 18 planted faults seen
   sha-add4: (add-advsimd-single-simd 1 2); 0 of 314 inputs differ; 10 of 10 planted faults seen
   sha256-round: sha256h-advsimd, sha256h2-advsimd; 0 of 348 inputs differ; 13 of 14 planted faults seen
   sha256-rounds2: sha256h-advsimd, sha256h2-advsimd; 0 of 450 inputs differ; 19 of 19 planted faults seen
@@ -63,7 +65,7 @@ a64
   step-wrong-s0: its text
   step-wrong-rounds: its text
 what every x86-64 CPU has: sha-add4 (paddd.xmm.xmm/m128), sha1-next-x2 (xorps.xmm.xmm/m128)
-what every A64 CPU has: sha-add4 ((add-advsimd-single-simd 1 2)), sha1-next-x2 ((eor-advsimd 1)), sha-order4 ((rev32-advsimd 1 0)), step-pick ((tbl-advsimd 1 0))
+what every A64 CPU has: bytes-pick ((tbl-advsimd 1 0)), sha-add4 ((add-advsimd-single-simd 1 2)), sha1-next-x2 ((eor-advsimd 1)), sha-order4 ((rev32-advsimd 1 0)), step-pick ((tbl-advsimd 1 0))
 kernels against their text, 16 cases of 0 to 3 blocks: sha256 x86, a64 (0 0); sha1 x86, a64 (0 0)
 sha256 0 bytes: ok
 sha256 3 bytes: ok

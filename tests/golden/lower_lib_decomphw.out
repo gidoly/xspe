@@ -1,6 +1,4 @@
-Native SIMD LZ4, Inflate & Zstd kernels active: ok
-LZ4 offsets 1..64 + long lit/match + canary: ok
-LZ4 corrupt-stream refusals: ok
+Native SIMD Inflate & Zstd kernels active: ok
 Inflate offsets 1..64 + lengths 3..258 + canary: ok
 Inflate deep 15b litlen + 13b dist subtables + canary: ok
 Inflate corrupt-stream refusals: ok

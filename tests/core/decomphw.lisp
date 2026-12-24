@@ -4,11 +4,11 @@
 ;;;; Checks:
 ;;;;  1. Arch-neutral semantic discovery (core:decomp-tiles, core:decomp-plan) on
 ;;;;     x86 (:znver4 VEX+BMI2, :skl VEX+BMI2, :core2 SSSE3) and A64 (:a78c TBL AdvSIMD).
-;;;;  2. x86-64 emitted LZ4 and Inflate kernels decoded end-to-end by isa.x86::x86-decode
+;;;;  2. x86-64 emitted Inflate kernels decoded end-to-end by isa.x86::x86-decode
 ;;;;     across VEX+BMI2 and SSSE3 tiers.
-;;;;  3. A64 emitted LZ4 and Inflate kernels executed directly on xspe's A64 interpreter
+;;;;  3. A64 emitted Inflate kernels executed directly on xspe's A64 interpreter
 ;;;;     (isa.a64::a64-run) bit-exact against reference data across offsets 1..32,
-;;;;     lengths 3..258, long literals, untouched canary bytes, and corrupt stream refusals.
+;;;;     lengths 3..258, literal bursts, untouched canary bytes, and corrupt stream refusals.
 
 (in-package :core)
 
@@ -47,8 +47,6 @@
                  (eq (not (null (getf strat :use-vex))) want-vex)
                  (eq (not (null (getf strat :use-bmi2))) want-bmi2))
       (error "x86 ~S decomp-plan mismatch: got ~S" m strat))
-    (multiple-value-bind (c n r pd) (isa.x86::x86-emit-decomp-lz4 plan)
-      (check-x86-decomp-kernel (format nil "x86 ~S LZ4" m) c n r pd))
     (multiple-value-bind (c n r pd) (isa.x86::x86-emit-decomp-inflate plan)
       (check-x86-decomp-kernel (format nil "x86 ~S INF" m) c n r pd))
     (multiple-value-bind (c n r pd) (isa.x86::x86-emit-decomp-xxh64 plan)
@@ -62,8 +60,6 @@
   (unless (and (consp (getf plan :strategy))
                (eq (getf (getf plan :strategy) :kind) :simd-128))
     (error "x86 :znver4 :prefer :legacy did not select :simd-128: ~S" (getf plan :strategy)))
-  (multiple-value-bind (c n r pd) (isa.x86::x86-emit-decomp-lz4 plan)
-    (check-x86-decomp-kernel "x86 :znver4 :legacy LZ4" c n r pd))
   (multiple-value-bind (c n r pd) (isa.x86::x86-emit-decomp-inflate plan)
     (check-x86-decomp-kernel "x86 :znver4 :legacy INF" c n r pd))
   (multiple-value-bind (c n r pd) (isa.x86::x86-emit-decomp-xxh64 plan)
@@ -106,132 +102,11 @@
         (error "A64 ~A halted early: pc=#x~X exc=~D steps=~D"
                label (isa.a64::a64-pc cpu) (isa.a64::a64-exc cpu) steps)))))
 
-;; Build a synthetic LZ4 block with a 40-byte seed literal, matches across offsets 1..32
-;; and lengths 4..48, plus a 44-byte trailing literal tail so interior fast-zone processes every match.
-(defun build-test-lz4-block ()
-  (let ((blk (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
-        (exp (make-array 8192 :element-type '(unsigned-byte 8) :initial-element 0))
-        (bp 0) (ep 0))
-    (labels ((emit-b (x) (setf (aref blk bp) (logand x #xFF)) (setq bp (+ bp 1)))
-             (emit-exp (x) (setf (aref exp ep) (logand x #xFF)) (setq ep (+ ep 1)))
-             (emit-ext (rem)
-               (loop while (>= rem 255) do (emit-b 255) (setq rem (- rem 255)))
-               (emit-b rem))
-             (emit-seq (lit-n off match-n)
-               (let ((tlit (min lit-n 15))
-                     (tml (min (- match-n 4) 15)))
-                 (emit-b (logior (ash tlit 4) tml))
-                 (when (= tlit 15) (emit-ext (- lit-n 15)))
-                 (dotimes (i lit-n)
-                   (let ((v (logand (+ (* (+ ep 1) 37) 11) #xFF)))
-                     (emit-b v)
-                     (emit-exp v)))
-                 (emit-b (logand off #xFF))
-                 (emit-b (logand (ash off -8) #xFF))
-                 (when (= tml 15) (emit-ext (- match-n 19)))
-                 (dotimes (i match-n)
-                   (let ((v (aref exp (- ep off))))
-                     (emit-exp v))))))
-      ;; Initial seed >= 32 bytes so every offset 1..32 is valid
-      (emit-seq 36 1 4)
-      ;; Exercise every offset 1..32 with varying literal and match lengths (including >15)
-      (dotimes (k 32)
-        (let* ((off (+ k 1))
-               (lit-n (if (= (mod k 5) 0) 20 (mod k 7)))
-               (ml (+ 4 (mod (* k 7) 41))))
-          (emit-seq lit-n off ml)))
-      ;; Final literal-only tail (44 bytes so all prior matches are well inside interior zone)
-      (emit-b #xF0)
-      (emit-ext (- 44 15))
-      (dotimes (i 44)
-        (let ((v (logand (+ (* i 53) 7) #xFF)))
-          (emit-b v)
-          (emit-exp v)))
-      (values blk bp exp ep))))
-
-;; Reference pure-Lisp LZ4 tail finisher (finishes remaining bytes after A64 kernel exits)
-(defun finish-lz4-ref (blk bp in-done dst-addr out-done max-out)
-  (let ((ip in-done) (op out-done))
-    (loop while (< ip bp) do
-      (let* ((tok (aref blk ip))
-             (ll (ash tok -4))
-             (ml (logand tok 15)))
-        (setq ip (+ ip 1))
-        (when (= ll 15)
-          (loop do
-            (let ((b (aref blk ip)))
-              (setq ip (+ ip 1) ll (+ ll b))
-              (when (< b 255) (return)))))
-        (dotimes (i ll)
-          (with-isa (isa.a64::a64) (set-mem 8 (+ dst-addr op) (aref blk ip)))
-          (setq ip (+ ip 1) op (+ op 1)))
-        (when (>= ip bp) (return))
-        (let ((off (logior (aref blk ip) (ash (aref blk (+ ip 1)) 8))))
-          (setq ip (+ ip 2))
-          (when (= ml 15)
-            (loop do
-              (let ((b (aref blk ip)))
-                (setq ip (+ ip 1) ml (+ ml b))
-                (when (< b 255) (return)))))
-          (setq ml (+ ml 4))
-          (dotimes (i ml)
-            (with-isa (isa.a64::a64)
-              (let ((v (mem 8 (+ dst-addr (- op off)))))
-                (set-mem 8 (+ dst-addr op) v)))
-            (setq op (+ op 1))))))
-    (unless (<= op max-out) (error "LZ4 tail overflow ~D > ~D" op max-out))
-    op))
-
-;; 3. Test A64 :a78c planner + live A64 interpreter execution for BOTH LZ4 and Inflate
+;; 3. Test A64 :a78c planner + live A64 interpreter execution for Inflate
 (let* ((plan (decomp-plan 'isa.a64::a64 :a78c))
        (strat (getf plan :strategy)))
   (unless (and (consp strat) (eq (getf strat :shuf-form) 'isa.a64::tbl-advsimd))
     (error "A64 :a78c decomp-plan mismatch: ~S" strat))
-  ;; 3a. A64 LZ4 execution + canary + corrupt refusal
-  (multiple-value-bind (c n r pd) (isa.a64::a64-emit-decomp-lz4 plan)
-    (unless (and c (> n 0) (= r 0))
-      (error "bad A64 LZ4 emit: len=~D req=~D" n r))
-    (multiple-value-bind (blk bp exp ep) (build-test-lz4-block)
-      (let ((src-addr #x40000) (dst-addr #x50000) (tbl-addr #x30000) (st-addr #x38000)
-            (dst-cap (+ ep 16)))
-        (a64-decomp-put-bytes src-addr blk bp)
-        (with-isa (isa.a64::a64)
-          (dotimes (i (+ dst-cap 16)) (set-mem 8 (+ dst-addr i) #xA5)))
-        (a64-decomp-put-bytes tbl-addr lib:*decomp-lz4-tbl* 512)
-        (a64-decomp-put-u64 (+ st-addr 0) bp)
-        (a64-decomp-put-u64 (+ st-addr 8) dst-cap)
-        (a64-decomp-put-u64 (+ st-addr 16) 0)
-        (a64-decomp-put-u64 (+ st-addr 24) 0)
-        (a64-decomp-put-u64 (+ st-addr 32) 99)
-        (a64-decomp-exec "A64 LZ4" c n src-addr dst-addr tbl-addr st-addr)
-        (let ((in-done (a64-decomp-get-u64 (+ st-addr 16)))
-              (out-done (a64-decomp-get-u64 (+ st-addr 24)))
-              (err (a64-decomp-get-u64 (+ st-addr 32))))
-          (unless (and (= err 0) (> in-done 100) (> out-done 200))
-            (error "A64 LZ4 bad exit: in=~D out=~D err=~D" in-done out-done err))
-          (let ((tot (finish-lz4-ref blk bp in-done dst-addr out-done dst-cap)))
-            (unless (= tot ep)
-              (error "A64 LZ4 length mismatch: got ~D want ~D" tot ep))
-            (with-isa (isa.a64::a64)
-              (dotimes (i ep)
-                (let ((g (mem 8 (+ dst-addr i))) (w (aref exp i)))
-                  (unless (= g w)
-                    (error "A64 LZ4 byte ~D mismatch: got #x~2,'0X want #x~2,'0X" i g w))))
-              ;; Verify untouched #xA5 canary immediately at dst + ep
-              (dotimes (k 16)
-                (unless (= (mem 8 (+ dst-addr ep k)) #xA5)
-                  (error "A64 LZ4 canary clobbered at +~D" k))))))
-        ;; Corrupt offset 0 refusal
-        (let ((bad (make-array 64 :element-type '(unsigned-byte 8) :initial-element #x11)))
-          (setf (aref bad 0) #x40 (aref bad 5) 0 (aref bad 6) 0)
-          (a64-decomp-put-bytes src-addr bad 64)
-          (a64-decomp-put-u64 (+ st-addr 0) 64)
-          (a64-decomp-put-u64 (+ st-addr 8) 256)
-          (a64-decomp-exec "A64 LZ4 corrupt" c n src-addr dst-addr tbl-addr st-addr)
-          (unless (= (a64-decomp-get-u64 (+ st-addr 32)) 1)
-            (error "A64 LZ4 failed to refuse offset=0")))))
-    (format t "a64 :A78C LZ4: pad=~D req=~D bytes=~D exec+canary ok~%" pd r n))
-
   ;; 3b. A64 Inflate execution against real lib:deflate-encode stream (fixed Huffman) + canary
   (multiple-value-bind (c n r pd) (isa.a64::a64-emit-decomp-inflate plan)
     (unless (and c (> n 0) (= r 0))
