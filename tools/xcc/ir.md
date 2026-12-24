@@ -211,7 +211,11 @@ Refused: another target or ABI, `-c`, a link by xcc, `setjmp`, and `cbcaot --exe
 
 Limits:
 
-* The stack limit of the bitcode's calls is not tested in such an image: a deep recursion faults.
+* A deep recursion raises. No frame is dropped, so a call tests the thread's native stack and, past its limit,
+  raises a foreign exception (class `CBCAOTSO`): the cleanups run, and a C++ `catch (...)` takes it. One that
+  nothing takes runs the cleanups too and ends the process: `cbcaot: native stack overflow`. A stack that is not
+  the thread's own (a signal's, a coroutine's) is not tested, nor are a constructor's calls. The bitcode's own
+  stack has no test: a large frame can fault there first.
 * An unwind ends at a frame without a table: a call that the blocks make into the runtime for one instruction,
   and a function that `__xspe_cc__` entered.
 * The tables are for calls only. A signal handler cannot unwind from an arbitrary instruction.

@@ -17,10 +17,13 @@
 ;;;;                      exception object in rax) made into what the landing pad's block takes: the pushes
 ;;;;                      made before the call popped (:context, :membase, r255's register), r0 the object.
 ;;;;
-;;;; What an unwinding image may not do is refused: a frame dropped under a running function (the native stack's
-;;;; limit is not tested, and no setjmp), another object format or ABI than x86-64 System V ELF, a call outside a
-;;;; function's frame. A call the blocks make into the runtime for one instruction (aot_rec_step, sys) has no
-;;;; table: an unwind that starts below one ends there.
+;;;; No frame is dropped under a running function here. A call that may take the native stack past its limit
+;;;; tests it inside its record, and past it the runtime raises from the call (cbc_aot_overflow, runtime.c): the
+;;;; cleanups run, and the host may catch it.
+;;;;
+;;;; What an unwinding image may not do is refused: setjmp, another object format or ABI than x86-64 System V ELF,
+;;;; a call outside a function's frame. A call the blocks make into the runtime for one instruction (aot_rec_step,
+;;;; sys) has no table: an unwind that starts below one ends there.
 
 (in-package :rec)
 
@@ -241,6 +244,7 @@
     (elfout:elf-reloc elfout:+elf-data+ at (aot-symbol "__gcc_personality_v0" elfout:+elf-undef+ 0 0 elfout:+elf-func+ 1)
                       (aot-abs64) 0)
     (setq *aot-eh-ref-sym* (aot-symbol "DW.ref.__gcc_personality_v0" elfout:+elf-data+ at 8 elfout:+elf-object+ 0)))
+  (setq *rec-eh-overflow* (aot-symbol "cbc_aot_overflow" elfout:+elf-undef+ 0 0 elfout:+elf-func+ 1))
   ;; the object says that it unwinds, and needs the runtime that goes with it (runtime.c)
   (aot-symbol "cbc_aot_unwinds" elfout:+elf-data+ elfout:*elf-ndata* 1 elfout:+elf-object+ 1)
   (elfout:elf-data-byte 1)

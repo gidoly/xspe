@@ -3,6 +3,8 @@
 // functions they call, catches what comes out, and ends threads inside them. It prints each case's log, the
 // numbers the cleanups said in the order they ran.
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <pthread.h>
 #include <unistd.h>
 
@@ -17,6 +19,10 @@ void eh_in_cleanup(long);
 void eh_exit(void);
 void eh_cancelled(void);
 void eh_spawn(void);
+long eh_bottomless(long);
+long eh_by_pointer(long);
+long eh_bounce(long);
+long eh_bounded(long);
 }
 
 struct Thrown {
@@ -73,6 +79,53 @@ extern "C" void eh_wait(void)
 		pause();
 }
 
+static long entered, left;
+
+extern "C" void eh_in(void) { entered++; }
+extern "C" void eh_out(void) { left++; }
+extern "C" long eh_back(long (*f)(long), long n) { return f(n); }
+
+// the recursion that has no end, caught: each frame's cleanup ran; -> how deep it came
+static long bottom(const char *name, long (*f)(long), long least)
+{
+	entered = left = 0;
+	try {
+		f(0);
+		std::printf("%s: returned\n", name);
+	} catch (...) {
+		std::printf("%s: caught, %s, %s\n", name, entered == left ? "every frame left" : "frames not left",
+			    entered > least ? "deep" : "shallow");
+	}
+	return entered;
+}
+
+// on a thread of 1 MiB: each way twice, the second as deep as the first (the limit is what it was), then a
+// recursion that does end
+static void *deep(void *)
+{
+	struct {
+		const char *name;
+		long (*f)(long);
+		long least;
+	} ways[] = {{"name", eh_bottomless, 4000}, {"pointer", eh_by_pointer, 4000}, {"host", eh_bounce, 100}};
+
+	for (auto &w : ways) {
+		long a = bottom(w.name, w.f, w.least), b = bottom(w.name, w.f, w.least);
+
+		std::printf("%s: %s\n", w.name, a - b < 3 && b - a < 3 ? "as deep again" : "another depth");
+	}
+	entered = left = 0;
+	long r = eh_bounded(5000);
+	std::printf("bounded: %ld, %s\n", r, entered == left ? "every frame left" : "frames not left");
+	return nullptr;
+}
+
+static void *uncaught(void *)
+{
+	eh_bottomless(0);
+	return nullptr;
+}
+
 static void log(const char *name, long r)
 {
 	std::printf("%s: %ld |", name, r);
@@ -112,10 +165,22 @@ static void *waits(void *)
 	return nullptr;
 }
 
-int main()
+int main(int argc, char **argv)
 {
 	pthread_t t;
 	void *r;
+
+	if (argc > 1) {
+		pthread_attr_t a;
+
+		std::atexit([] { std::printf("at exit: %s, %s\n", entered == left ? "every frame left" : "frames not left",
+					     entered > 4000 ? "deep" : "shallow"); });
+		pthread_attr_init(&a);
+		pthread_attr_setstacksize(&a, 1 << 20);
+		pthread_create(&t, &a, std::strcmp(argv[1], "deep") ? uncaught : deep, nullptr);
+		pthread_join(t, nullptr);
+		return 0;
+	}
 
 	run("returns", [] { return eh_one(0); });
 	run("throws", [] { return eh_one(9); });

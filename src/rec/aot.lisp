@@ -1613,9 +1613,8 @@
           ;; a dispatch target's first byte is what the runtime patches; its winner takes r254 from the state
           (setq *rec-eh-pad-pc* (aot-eh-landing ret-pc))
           (rec-aot-emit-call-direct target ret-pc (if (= known 1) 3 8)
-                                    (if (or (= *rec-eh* 1)
-                                            (and (= *rec-aot-frame* 1) (not (aot-dispatched-p target))
-                                                 (aot-call-free-p (aot-fn-word *aot-fn-lo*) word)))
+                                    (if (and (= *rec-aot-frame* 1) (not (aot-dispatched-p target))
+                                             (aot-call-free-p (aot-fn-word *aot-fn-lo*) word))
                                         0 1))
           (aot-call-returns ret-pc))))
   nil)
