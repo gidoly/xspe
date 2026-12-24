@@ -49,6 +49,9 @@
 #ifdef CTIL_AUDIO_ASIO
 #include "asio.h"
 #endif
+#ifdef CTIL_AUDIO_WASAPI
+#include "wasapi.h"
+#endif
 
 uint8_t *CTIL_N(mem);
 uint8_t *CTIL_N(wmem);
@@ -658,6 +661,7 @@ static FILE *setting_file(const char *setting, const char *path, const char *mod
 	return f;
 }
 
+#ifndef CTIL_AUDIO_WASAPI
 /* V, the value of the setting NAME, when it is the one word WORD it takes: 1. Another word is said once, with what
  * the run does WITH it as it is */
 static int setting_word(const char *name, const char *v, const char *word, int *said, const char *with)
@@ -673,6 +677,7 @@ static int setting_word(const char *name, const char *v, const char *word, int *
 	}
 	return 0;
 }
+#endif
 
 /* ---- clocks & sleep ---- */
 
@@ -3655,12 +3660,78 @@ uint64_t CTIL_N(host_control_arg)(void)
 static float audio_mix[256][2];
 static FILE *audio_out;
 static int audio_sdl;
+static int audio_wasapi;
 static int audio_opened;
+#ifdef CTIL_AUDIO_WASAPI
+static struct wasapi_out aout_wasapi;
+static uint64_t aout_wasapi_shift;
+
+static uint32_t aout_wasapi_period_opt(void)
+{
+	const char *v = CTIL_N(setting)("AUDIO_PERIOD");
+	char *end;
+	unsigned long n;
+	if (!v || !*v)
+		return 0;
+	n = strtoul(v, &end, 10);
+	if (*end || n < 16 || n > 8192) {
+		fprintf(stderr, CTIL_NAME ": %s %s: a number of 16 to 8192 is wanted: the device's own is taken\n",
+			CTIL_N(setting_said)("AUDIO_PERIOD"), v);
+		return 0;
+	}
+	return (uint32_t)n;
+}
+
+static void aout_wasapi_close(void)
+{
+	if (audio_wasapi) {
+		if (aout_wasapi.stalled)
+			fprintf(stderr, CTIL_NAME ": audio: WASAPI stopped: %s\n", aout_wasapi.why);
+		wasapi_close(&aout_wasapi);
+		audio_wasapi = 0;
+	}
+}
+#endif
 
 static void audio_open(void)
 {
 	static int said;
 	const char *path = CTIL_N(setting)("AUDIO_OUT");
+#ifdef CTIL_AUDIO_WASAPI
+	const char *host = CTIL_N(setting)("AUDIO");
+	int want_dev;
+	audio_opened = 1;
+	if (path && *path)
+		audio_out = setting_file("AUDIO_OUT", path, "wb", "the audio is neither written nor played");
+	if (host && !strcmp(host, "none")) {
+		want_dev = 0;
+	} else if (host && !strcmp(host, "wasapi")) {
+		want_dev = 1;
+	} else {
+		if (host && *host && !said) {
+			said = 1;
+			fprintf(stderr, CTIL_NAME ": %s %s: this build's audio host is wasapi "
+				"(XSPE_AUDIO_HOST): none or wasapi is wanted: the default is taken\n",
+				CTIL_N(setting_said)("AUDIO"), host);
+		}
+#ifdef CTIL_AUDIO_PACE_FREE
+		want_dev = 0;
+#else
+		want_dev = !(path && *path);
+#endif
+	}
+	if (want_dev) {
+		char line[256];
+		if (wasapi_open(&aout_wasapi, aout_wasapi_period_opt()) != 0) {
+			fprintf(stderr, CTIL_NAME ": audio: WASAPI: %s: no audio\n", aout_wasapi.why);
+		} else {
+			wasapi_describe(&aout_wasapi, line, sizeof line);
+			fprintf(stderr, CTIL_NAME ": audio: WASAPI granted %s\n", line);
+			audio_wasapi = 1;
+			atexit(aout_wasapi_close);
+		}
+	}
+#else
 	int none = setting_word("AUDIO", CTIL_N(setting)("AUDIO"), "none", &said, "the audio plays");
 	audio_opened = 1;
 	if (path && *path) {
@@ -3683,6 +3754,7 @@ static void audio_open(void)
 #else
 	(void)none;
 #endif
+#endif /* CTIL_AUDIO_WASAPI */
 }
 
 static float audio_sample(uint32_t ea)
@@ -3700,7 +3772,7 @@ void CTIL_N(host_audio_block)(uint32_t port, uint32_t ea, uint32_t channels, uin
 	(void)port;
 	if (!audio_opened)
 		audio_open();
-	if (!audio_out && !audio_sdl)
+	if (!audio_out && !audio_sdl && !audio_wasapi)
 		return;
 	memcpy(&lv, &level, sizeof lv);
 	for (i = 0; i < 256; i++) {
@@ -3722,35 +3794,58 @@ void CTIL_N(host_audio_block)(uint32_t port, uint32_t ea, uint32_t channels, uin
 
 void CTIL_N(host_audio_period)(uint64_t counter)
 {
-	unsigned char out[256 * 4];
+	int16_t out[256 * 2];
+	unsigned char *outb = (unsigned char *)out;
 	int i, c;
 	(void)counter;
-	if (!audio_out && !audio_sdl)
+	if (!audio_out && !audio_sdl && !audio_wasapi)
 		return;
 	for (i = 0; i < 256; i++)
 		for (c = 0; c < 2; c++) {
 			float x = audio_mix[i][c] * 32767.0f;
 			long v = x > 32767.0f ? 32767 : x < -32768.0f ? -32768 : (long)x;
-			out[4 * i + 2 * c] = (unsigned char)(v & 0xFF);
-			out[4 * i + 2 * c + 1] = (unsigned char)((v >> 8) & 0xFF);
+			outb[4 * i + 2 * c] = (unsigned char)(v & 0xFF);
+			outb[4 * i + 2 * c + 1] = (unsigned char)((v >> 8) & 0xFF);
 			audio_mix[i][c] = 0;
 		}
 	if (audio_out) {
-		fwrite(out, 1, sizeof out, audio_out);
+		fwrite(outb, 1, sizeof out, audio_out);
 		fflush(audio_out);
 	}
 #ifdef CTIL_AUDIO_SDL3
 	if (audio_sdl)
-		CTIL_N(sdl3_audio_push)(out, sizeof out, AUDIO_MAX_QUEUED_MS);
+		CTIL_N(sdl3_audio_push)(outb, sizeof out, AUDIO_MAX_QUEUED_MS);
+#endif
+#ifdef CTIL_AUDIO_WASAPI
+	if (audio_wasapi)
+		wasapi_write_48k_s16(&aout_wasapi, out, 256u, AUDIO_MAX_QUEUED_MS);
 #endif
 }
 
 #ifndef CTIL_AUDIO_ASIO
-/* the audio state's output (src/lib/audout.lisp): a ring at 48 kHz written to --audio-out's file a period at a time (a
- * copy through host_mem_read8: the resolute has no pointer into guest memory); no device */
+/* the audio state's output (src/lib/audout.lisp): a ring written to --audio-out's file, SDL 3, or
+ * Windows WASAPI a period at a time (a copy through host_mem_read8: the resolute has no pointer into guest memory) */
 uint32_t CTIL_N(host_audio_info)(uint32_t what)
 {
+#ifdef CTIL_AUDIO_WASAPI
+	if (!audio_opened)
+		audio_open();
+	switch (what) {
+	case 0: return audio_wasapi ? aout_wasapi.rate : 48000;
+	case 1: return audio_wasapi ? aout_wasapi.ring_frames : 2048;
+	case 2: return audio_wasapi ? aout_wasapi.period : 256;
+	case 3: return 2;
+	case 4: return 255;
+#ifdef CTIL_AUDIO_PACE_FREE
+	case 6: return 0;
+#else
+	case 6: return audio_wasapi ? 1 : 0;
+#endif
+	default: return 0;
+	}
+#else
 	return what == 0 ? 48000 : what == 1 ? 2048 : what == 2 ? 256 : what == 3 ? 2 : what == 4 ? 255 : 0;
+#endif
 }
 
 uint32_t CTIL_N(host_audio_open)(uint32_t ea, uint32_t rate)
@@ -3758,18 +3853,18 @@ uint32_t CTIL_N(host_audio_open)(uint32_t ea, uint32_t rate)
 	(void)rate;
 	if (!audio_opened)
 		audio_open();
-	return (audio_out || audio_sdl) ? ea : 0;
+	return (audio_out || audio_sdl || audio_wasapi) ? ea : 0;
 }
 
 static uint64_t audio_played;
 
 uint64_t CTIL_N(host_audio_commit)(uint32_t ea, uint32_t frames, uint64_t end)
 {
-	(void)end;
-	unsigned char b[1024];
+	int16_t s[256 * 2];
+	unsigned char *b = (unsigned char *)s;
 	uint32_t i, n = frames * 4;
-	while ((audio_out || audio_sdl) && n) {
-		uint32_t k = n < sizeof b ? n : (uint32_t)sizeof b;
+	while ((audio_out || audio_sdl || audio_wasapi) && n) {
+		uint32_t k = n < sizeof s ? n : (uint32_t)sizeof s;
 		for (i = 0; i < k; i++)
 			b[i] = CTIL_N(host_mem_read8)(ea + i);
 		if (audio_out)
@@ -3778,16 +3873,53 @@ uint64_t CTIL_N(host_audio_commit)(uint32_t ea, uint32_t frames, uint64_t end)
 		if (audio_sdl)
 			CTIL_N(sdl3_audio_push)(b, k, AUDIO_MAX_QUEUED_MS);
 #endif
+#ifdef CTIL_AUDIO_WASAPI
+		if (audio_wasapi)
+			wasapi_write_s16(&aout_wasapi, s, k / 4u, 0);
+#endif
 		ea += k;
 		n -= k;
 	}
+#ifdef CTIL_AUDIO_WASAPI
+	if (audio_wasapi) {
+		aout_wasapi_shift = end - (aout_wasapi.written + aout_wasapi.dropped);
+		return wasapi_played(&aout_wasapi) + aout_wasapi_shift;
+	}
+#else
+	(void)end;
+#endif
 	audio_played += frames;
 	return audio_played;
 }
 
-uint64_t CTIL_N(host_audio_played)(void) { return audio_played; }
-/* no pacing (HOST-AUDIO-INFO 6 is 0): the mixer never asks */
-uint64_t CTIL_N(host_audio_wait)(uint64_t frames) { (void)frames; return audio_played; }
+uint64_t CTIL_N(host_audio_played)(void)
+{
+#ifdef CTIL_AUDIO_WASAPI
+	if (audio_wasapi)
+		return wasapi_played(&aout_wasapi) + aout_wasapi_shift;
+#endif
+	return audio_played;
+}
+
+uint64_t CTIL_N(host_audio_wait)(uint64_t frames)
+{
+#if defined(CTIL_AUDIO_WASAPI) && !defined(CTIL_AUDIO_PACE_FREE)
+	if (audio_wasapi) {
+		uint64_t want = frames > aout_wasapi_shift ? frames - aout_wasapi_shift : 0;
+		uint32_t ms = (uint32_t)(4000.0 * aout_wasapi.period / (aout_wasapi.rate ? aout_wasapi.rate : 48000u));
+		if (ms < 1000u)
+			ms = 1000u;
+		return wasapi_wait(&aout_wasapi, want, ms) + aout_wasapi_shift;
+	}
+#else
+	(void)frames;
+#endif
+#ifdef CTIL_AUDIO_WASAPI
+	if (audio_wasapi)
+		return wasapi_played(&aout_wasapi) + aout_wasapi_shift;
+#endif
+	return audio_played;
+}
 
 #else /* CTIL_AUDIO_ASIO */
 

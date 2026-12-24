@@ -1068,6 +1068,9 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         target_link_libraries(${XSPE_PREFIX} PRIVATE aaudio)
     elseif(XSPE_AUDIO_HOST_IS STREQUAL "opensles")
         target_link_libraries(${XSPE_PREFIX} PRIVATE OpenSLES)
+    elseif(XSPE_AUDIO_HOST_IS STREQUAL "wasapi")
+        target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/win32/wasapi.c)
+        target_link_libraries(${XSPE_PREFIX} PRIVATE ole32)
     elseif(XSPE_AUDIO_HOST_IS STREQUAL "asio")
         # win32.c's ring functions the driver's, win32.h's HOST-AUDIO-STORE the mixer's write into its buffers;
         # COM (CoCreateInstance, CLSIDFromString), the registry, GetDesktopWindow

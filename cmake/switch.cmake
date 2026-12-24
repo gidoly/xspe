@@ -728,8 +728,8 @@ elseif(XSPE_PLATFORM STREQUAL "win32")
     set(xspe_pcm_plats =none)
     set(xspe_audio_auto =none)
 elseif(WIN32)
-    set(xspe_pcm_plats =sdl3,asio,none)
-    set(xspe_audio_auto =sdl3,asio,none)
+    set(xspe_pcm_plats =sdl3,wasapi,asio,none)
+    set(xspe_audio_auto =sdl3,wasapi,asio,none)
 else()
     set(xspe_pcm_plats =sdl3,none)
     set(xspe_audio_auto =sdl3,none)
@@ -748,13 +748,14 @@ xspe_host_option(XSPE_AUDIO_HOST auto "the audio host (the default: auto)" COLUM
     "alsa|unix:Linux,unix:FreeBSD,unix:DragonFly|store|an ALSA PCM (alsa-lib, on FreeBSD through alsa-plugins' OSS bridge): mmap'd, each period stored into snd_pcm_mmap_begin's area (alsa.c)"
     "pulse|unix:Linux,unix:FreeBSD,unix:DragonFly,unix:NetBSD,unix:OpenBSD|store|a PulseAudio stream (libpulse's asynchronous API): each period stored into pa_stream_begin_write's memory (pulse.c)"
     "pipewire|unix:Linux,unix:FreeBSD,unix:DragonFly|store|a PipeWire stream (pw_stream): each period stored into a dequeued pw_buffer (pipewire.c)"
+    "wasapi|unix:Windows|ring|Windows WASAPI shared-mode audio (IMMDevice/IAudioClient/IAudioRenderClient): plays both the audio state's ring and f32 blocks (tools/ctil/resolute/win32/wasapi.c)"
     "asio|unix:Windows|store|an ASIO driver: its double buffers the ring, the mixer storing into them in the driver's format (tools/ctil/resolute/win32/asio.c)"
     "aaudio|android>=26+app|ring|an AAudio stream, low latency and exclusive (MMAP NOIRQ where the HAL has it, API 27): its data callback reads the ring's period into AAudio's buffer (tools/ctil/resolute/android/aaudio.c)"
     "opensles|android+app|ring|an OpenSL ES buffer queue (Android 5.0 to 7.1 in an app, where AAudio is not): each period enqueued from the ring in place (android/opensles.c)"
     "tinyalsa|android+root,unix:Linux|ring|an ALSA PCM through the kernel's ioctls alone, no alsa-lib (tinyalsa's way): the hw device's buffer mapped as the ring, its position read from the mapped status page (unix/tinyalsa.c)"
     "lv2_audio|lv2|store|a stereo port of the PS3's cellAudio, 48 kHz: each period a block of the port, stored into as floats (tools/ctil/resolute/lv2/audlv2.c)"
     "none|unix,dos,android,win32,lv2,horizon|ring|no audio device: KIT_AUDIO_OUT's file alone")
-foreach(xspe_ah opl2 opl3 speaker sdl3 oss alsa pulse pipewire asio aaudio opensles tinyalsa none)
+foreach(xspe_ah opl2 opl3 speaker sdl3 oss alsa pulse pipewire wasapi asio aaudio opensles tinyalsa none)
     string(TOUPPER ${xspe_ah} xspe_ah_u)
     if(DEFINED CACHE{XSPE_AUDIO_${xspe_ah_u}})
         message(FATAL_ERROR "XSPE_AUDIO_${xspe_ah_u} follows XSPE_AUDIO_HOST: give -DXSPE_AUDIO_HOST=${xspe_ah}")
@@ -780,6 +781,7 @@ xspe_switch(audio-oss VAR XSPE_AUDIO_OSS DOC "the audio host is an OSS device, i
 xspe_switch(audio-alsa VAR XSPE_AUDIO_ALSA DOC "the audio host is an ALSA PCM (XSPE_AUDIO_HOST=alsa)")
 xspe_switch(audio-pulse VAR XSPE_AUDIO_PULSE DOC "the audio host is a PulseAudio stream (XSPE_AUDIO_HOST=pulse)")
 xspe_switch(audio-pipewire VAR XSPE_AUDIO_PIPEWIRE DOC "the audio host is a PipeWire stream (XSPE_AUDIO_HOST=pipewire)")
+xspe_switch(audio-wasapi VAR XSPE_AUDIO_WASAPI DOC "the audio host is Windows WASAPI shared mode (XSPE_AUDIO_HOST=wasapi, Windows)")
 xspe_switch(audio-asio VAR XSPE_AUDIO_ASIO DOC "the audio host is an ASIO driver, its buffers the ring (XSPE_AUDIO_HOST=asio, Windows)")
 xspe_switch(audio-aaudio VAR XSPE_AUDIO_AAUDIO DOC "the audio host is an AAudio stream (XSPE_AUDIO_HOST=aaudio, Android 8.0 apps)")
 xspe_switch(audio-opensles VAR XSPE_AUDIO_OPENSLES DOC "the audio host is an OpenSL ES buffer queue (XSPE_AUDIO_HOST=opensles, Android 5.0 to 7.1 apps)")

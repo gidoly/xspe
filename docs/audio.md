@@ -244,13 +244,14 @@ table says the platforms each value builds on.
 
 | `XSPE_AUDIO_HOST` | Platforms | The host |
 |---|---|---|
-| `auto` (the default) | all | raw/lightweight first on native builds (FreeBSD/DragonFly `oss`, NetBSD `oss`, Linux `pipewire`/`alsa`/`tinyalsa`/`pulse`/`oss`/`sdl3`, Windows `sdl3`/`asio`, macOS `sdl3`, DOS `pcm`, Android `aaudio`/`opensles`/`tinyalsa`), widest coverage on non-native/CI builds (`oss` on FreeBSD/DragonFly, `sdl3` first on Linux/Windows/macOS/NetBSD/OpenBSD), always falling back cleanly to `none` |
+| `auto` (the default) | all | raw/lightweight first on native builds (FreeBSD/DragonFly `oss`, NetBSD `oss`, Linux `pipewire`/`alsa`/`tinyalsa`/`pulse`/`oss`/`sdl3`, Windows `sdl3`/`wasapi`/`asio`, macOS `sdl3`, DOS `pcm`, Android `aaudio`/`opensles`/`tinyalsa`), widest coverage on non-native/CI builds (`oss` on FreeBSD/DragonFly, `sdl3` first on Linux/Windows/macOS/NetBSD/OpenBSD), always falling back cleanly to `none` |
 | `pcm` | all | alias for the platform's PCM hosts (on DOS, runtime-detected Sound Blaster or GUS) |
 | `sdl3` | unix | SDL 3's stream (`sdl3.c`): its queue, its resampler, behind the OS mixer; does not pace |
 | `oss` | FreeBSD, DragonFly, Linux, NetBSD | an OSS device (`oss.c`), its buffer the ring |
 | `alsa` | Linux, FreeBSD, DragonFly | an ALSA PCM (`alsa.c`), mmap'd; its buffer the ring, kept by the host |
 | `pulse` | Linux, the BSDs | a PulseAudio stream (`pulse.c`), the asynchronous API; the stream's buffer the ring, kept by the host |
 | `pipewire` | Linux, FreeBSD, DragonFly | a PipeWire stream (`pipewire.c`); its queued buffers the ring, kept by the host |
+| `wasapi` | Windows | Windows WASAPI shared-mode audio (the win32 resolute's `wasapi.c`), plays both the audio state's ring and `f32` blocks with no SDL 3 dependency |
 | `asio` | Windows | an ASIO driver (the win32 resolute's `asio.c`), its double buffers the ring, kept by the host ([ASIO](#asio)) |
 | `lv2_audio` | the PS3's GameOS | a stereo port of the firmware's `cellAudio` (the lv2 resolute's `audlv2.c`): 16 blocks of floats in the program's memory, which hold the ring of 8, kept by the host |
 | `sb`, `gus` | DOS | that card alone ([Synth hosts](#synth-hosts)) |
@@ -276,7 +277,7 @@ that is available so. At run time `--audio none` turns the sound off,
 `--audio-out` writes a file instead of playing, and `--audio` naming the
 build's host plays and writes the file both (a check); `--audio-dev`
 names the host's device. The switches `audio-sdl3`, `audio-oss`,
-`audio-alsa`, `audio-pulse`, `audio-pipewire`, `audio-asio` and `audio-none` tell the
+`audio-alsa`, `audio-pulse`, `audio-pipewire`, `audio-wasapi`, `audio-asio` and `audio-none` tell the
 builds apart in `gen/build.lisp`; `audio-store` is on for the hosts that
 keep the ring (alsa, pulse, pipewire, asio, lv2_audio), and `audio-free` in a build
 with no wait ([Pacing](#pacing)).

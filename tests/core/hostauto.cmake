@@ -154,10 +154,10 @@ check_hosts(linux-ci-nosdl
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${no_sdl}"
     "HOSTS: win=(x11_xcb|x11_xlib|x11_raw) in=(x11_xinput|x11_core|x11_raw) aud=(pipewire|pulse|alsa|tinyalsa|none) med=lisp net=sockets file=mmap wait=poll")
 
-# Windows native (dx12) without SDL3: raw Win32 window + rawinput + asio (with warning naming SDL 3) + iocp + wsapoll
+# Windows native (dx12) without SDL3: raw Win32 window + rawinput + wasapi + iocp + wsapoll
 check_hosts(win-native-dx12
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sys_sdl}"
-    "XSPE_AUDIO_HOST=auto resolved to asio because SDL 3 was not found.*HOSTS: win=win_raw in=rawinput_xinput_dll aud=asio med=lisp net=wsapoll file=iocp wait=native")
+    "HOSTS: win=win_raw in=rawinput_xinput_dll aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
 
 # Windows native (sw) with archive SDL 3 bundle: resolves all three SDL 3 hosts from archive
 check_hosts(win-native-sw-bundle

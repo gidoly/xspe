@@ -333,7 +333,7 @@
   :when (:any (:os :unix) :audio-asio))
 (define-host-setting "AUDIO_PERIOD" "FRAMES"
   "the audio state's ring period, 16 to 8192 frames (default 256)"
-  :when (:any (:os :unix) :audio-asio))
+  :when (:any (:os :unix) :audio-asio :audio-wasapi))
 (define-host-setting "AUDIO_PERIODS" "N"
   "the periods in the audio state's ring, 2 to 64: the most the mixer runs ahead of the device (default 8)"
   :when (:os :unix))
