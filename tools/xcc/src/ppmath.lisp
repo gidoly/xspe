@@ -232,6 +232,7 @@
 (defparameter *math-preludes*
   (list (list "math.h" (ph-math-h))
         (list "float.h" (ph-float-h))
+        (list "stdbit.h" (ph-stdbit-h))
         (list "fenv.h"
               (concatenate
                'string
