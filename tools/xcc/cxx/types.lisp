@@ -19,6 +19,7 @@
 (defconstant +tk-func+ 9 "A: +FN-...+; the list: the result and the parameters")
 (defconstant +tk-class+ 10 "A: the class's entity")
 (defconstant +tk-enum+ 11 "A: the enumeration's entity")
+(defconstant +tk-tparam+ 13 "A: the place of a template's type parameter")
 
 ;; the arithmetic types; the integral ones in the order of their ranks
 (defconstant +a-bool+ 0)

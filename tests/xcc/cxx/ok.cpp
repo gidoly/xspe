@@ -89,3 +89,31 @@ struct A { int v; A &operator=(int x) { v = x; return *this; } int operator()(in
 void f(long); void f(int); void g(short s, char c) { f(s); f(c); f(1u + 1L); }
 //-- accept_15
 using F = void(int); F *p; void q(int) {} void r() { p = q; p = nullptr; if (p) p(1); }
+//-- template_adl
+namespace N { struct S { int v; }; int get(const S &s) { return s.v; } } template <class T> int call(const T &t) { return get(t); } int f() { N::S s{1}; return call(s); }
+//-- template_array
+template <class T> int len(const T (&)[3]) { return 3; } int a[3]; int n = len(a);
+//-- template_explicit
+template <class R, class A> R conv(A a) { return static_cast<R>(a); } long x = conv<long>(1);
+//-- template_fwd
+template <class T> int f(T &&) { return 1; } void g() { int x = 0; const int c = 0; f(x); f(c); f(2); }
+//-- template_ifc
+template <class T> int k(T v) { if constexpr (sizeof(T) > 4) return 8; else return 4; } int a = k(1) + k(1L);
+//-- template_inmember
+template <class T> T id(T t) { return t; } struct A { int f() { return id(n); } int n; }; 
+//-- template_max
+template <class T> T mx(T a, T b) { return a < b ? b : a; } int i = mx(1, 2); long l = mx(1L, 2L); double d = mx<double>(1, 2.5);
+//-- template_member
+struct V { int x; int get() const { return x; } }; template <class T> int g(const T &t) { return t.get() + t.x; } int f() { V v{1}; return g(v); }
+//-- template_nested
+template <class T> T id(T t) { return t; } template <class T> T twice(T t) { return id(t) + id<T>(t); } int x = twice(3);
+//-- template_prefer
+template <class T> int f(T) { return 1; } int f(int) { return 2; } int a = f(1) + f(1L);
+//-- template_ptr
+template <class T> T deref(const T *p) { return *p; } int x = 4; int y = deref(&x);
+//-- template_qual
+namespace N { template <class T> T one() { return T(1); } } int x = N::one<int>();
+//-- template_recursive
+template <class T> T fact(T n) { return n > 1 ? n * fact(n - 1) : 1; } int x = fact(5);
+//-- template_refs
+template <typename T> void sw(T &a, T &b) { T t = a; a = b; b = t; } void f() { int x = 1, y = 2; sw(x, y); }

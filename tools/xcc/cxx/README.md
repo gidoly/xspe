@@ -26,7 +26,7 @@ set it also reads raw strings, literal suffixes, `::`, `.*`, `->*` and `<=>`.
 | `conv.lisp`, `over.lisp` | Implicit conversion sequences, overload resolution, access, argument-dependent lookup |
 | `expr.lisp`, `init.lisp`, `stmt.lisp` | Expressions, initializers, statements |
 | `declare.lisp`, `class.lisp` | Declarators and declarations; enumerations and classes |
-| `tmpl.lisp`, `check.lisp` | Templates (refused); the translation unit |
+| `tmpl.lisp`, `check.lisp` | Function templates and their instances; the translation unit |
 | `ckmain.lisp` | The program `cxxcheck` |
 
 ## Name knowledge
@@ -114,8 +114,14 @@ Checked:
   layout that would use tail padding is refused.
 - `if`, `if constexpr`, `switch`, `for`, `while`, `do`, range-`for` over
   arrays, `break`, `continue`, `return`.
+- Function templates of type parameters in namespace scope: deduction from the
+  call, explicit arguments, and each instance checked whole. A template with no
+  instance is not checked, and the unit is then not `ok`. The same holds for an
+  `if constexpr` branch that every instance discards.
 
-Refused, by name: templates, virtual functions, more than one base, unions,
+Refused, by name: class, member and operator templates, specializations,
+partial ordering, packs, non-type and defaulted template parameters, a
+template argument that does not fit a signature, virtual functions, more than one base, unions,
 destructors and copy or move members, conversion functions, `new` and `delete`,
 lambdas, exceptions, coroutines, `goto`, linkage specifications, inline and
 unnamed namespaces, `friend`, `decltype`, `volatile`, `long double`,

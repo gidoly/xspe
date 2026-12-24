@@ -175,12 +175,18 @@
     (declare (type (unsigned-byte 32) j))
     (if (= (aref *n2-scope* j) 0) 0 (aref *n2-ent* j))))
 
+(defvar *tscope* 0 "in an instance, the scope of its template's parameters")
+(declaim (type (unsigned-byte 32) *tscope*))
+
 (defun scope-add (scope e tag)
   "E at the end of its name's chain in SCOPE"
   (declare (type (unsigned-byte 32) scope e tag))
   (let* ((key (+ (* (esym e) 2) tag)) (j (n2-slot scope key)))
     (declare (type (unsigned-byte 32) key j))
     (setf (aref *en-scope* e) scope)
+    ;; a template parameter's name is not declared again inside the template ([temp.local])
+    (when (and (/= *tscope* 0) (= (sk scope) +s-block+) (/= (scope-first *tscope* (esym e) 0) 0))
+      (fail-name +r-redefinition+ 0 (esym e)))
     (cond ((= (aref *n2-scope* j) 0)
            (if (>= *n2-used* (ash +n2-cap+ -1))
                (fail +r-full+ 0)

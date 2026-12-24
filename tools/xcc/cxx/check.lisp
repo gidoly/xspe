@@ -27,6 +27,18 @@
                    (aref *q-vis* *nq*) 0)
              (setq *nq* (+ *nq* 1)))))
 
+(defun queue-instance (f params body spec vis n)
+  "the body of an instance waits: it sees the namespace scopes up to its template, VIS"
+  (declare (type (unsigned-byte 32) f params body spec vis n))
+  (let ((instance *instance*))
+    (declare (type (unsigned-byte 32) instance))
+    (setq *instance* spec)
+    (queue-body f params body)
+    (setq *instance* instance)
+    (if (= *bad* 0)
+        (setf (aref *q-vis* (- *nq* 1)) vis)
+        (fail +r-full+ n))))
+
 (defun close-queue (from)
   "the bodies queued from FROM see what is declared until here"
   (declare (type (unsigned-byte 32) from))
@@ -39,6 +51,7 @@
     (declare (type (unsigned-byte 32) f body params))
     (setq *scope* (aref *en-scope* f) *vis* (aref *q-vis* i) *instance* (aref *q-instance* i)
           *this* 0 *cur-fn* 0
+          *tscope* (if (= (sk *scope*) +s-param+) *scope* 0)
           *cur-class* (if (= (sk *scope*) +s-class+) (aref *s2-entity* *scope*) 0))
     (cond ((/= body 0) (check-body f params body))
           (t (check-defaulted f)))

@@ -701,7 +701,7 @@
                  (let ((d (deduce f args nargs targs n)))
                    (declare (type (unsigned-byte 32) d))
                    (when (/= d 0)
-                     (add-candidate f (substitute-type (etype f) d) d obj args nargs))))))))
+                     (add-candidate f (instance-type d) d obj args nargs))))))))
     (setq *found-naming* naming)))
 
 (defun functions-found-p ()

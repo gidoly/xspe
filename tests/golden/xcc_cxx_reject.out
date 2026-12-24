@@ -352,3 +352,48 @@ voiduse.cpp:1:19: error: no conversion to the needed type
 == zero
 zero.cpp:1:7: error: an array bound must be a positive integral constant
 [exit 1]
+== template_bodytype
+template_bodytype.cpp:1:53: error: no matching function for this call
+[exit 1]
+== template_conflict
+template_conflict.cpp:1:57: error: no matching function for this call: mx
+[exit 1]
+== template_constT
+template_constT.cpp:1:35: error: assignment to a const object
+[exit 1]
+== template_dupparam
+template_dupparam.cpp:1:20: error: a redefinition: T
+[exit 1]
+== template_hidden_later
+template_hidden_later.cpp:1:34: error: a name that is not declared: g
+[exit 1]
+== template_member
+template_member.cpp:1:42: error: no such member: nope
+[exit 1]
+== template_nodeduce
+template_nodeduce.cpp:1:53: error: no matching function for this call: make
+[exit 1]
+== template_nondep
+template_nondep.cpp:1:41: error: no conversion to the needed type
+[exit 1]
+== template_redef
+template_redef.cpp:1:33: error: a redefinition: f
+[exit 1]
+== template_retinst
+template_retinst.cpp:1:34: error: no conversion to the needed type
+[exit 1]
+== template_shadow
+template_shadow.cpp:1:35: error: a redefinition: T
+[exit 1]
+== template_shadownest
+template_shadownest.cpp:1:38: error: a redefinition: T
+[exit 1]
+== template_shadowp
+template_shadowp.cpp:1:27: error: a redefinition: T
+[exit 1]
+== template_toomany
+template_toomany.cpp:1:44: error: no matching function for this call: f
+[exit 1]
+== template_twophase
+template_twophase.cpp:1:32: error: a name that is not declared: later
+[exit 1]

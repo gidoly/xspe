@@ -236,3 +236,33 @@ int x; x y;
 void g(); int x = g();
 //-- zero
 int a[0];
+//-- template_bodytype
+struct S {}; template <class T> int f(T t) { return t + 1; } S s; int x = f(s);
+//-- template_conflict
+template <class T> T mx(T a, T b) { return a; } int x = mx(1, 2L);
+//-- template_constT
+template <class T> void f(T &a) { a = 0; } const int c = 1; void g() { f(c); }
+//-- template_dupparam
+template <class T, class T> void f(T) {} void g() { f(1,2); }
+//-- template_hidden_later
+template <class T> void f(T t) { g(1); } void g(int); void h() { f(1); }
+//-- template_member
+template <class T> int f(T t) { return t.nope; } struct S {}; int x = f(S{});
+//-- template_nodeduce
+template <class T> T make() { return T(); } int x = make();
+//-- template_nondep
+template <class T> void f(T) { int *p = 1; } void g() { f(1); }
+//-- template_redef
+template <class T> void f(T) {} template <class U> void f(U) {} void g() { f(1); }
+//-- template_retinst
+template <class T> int *f(T t) { return t; } void g() { f(1); }
+//-- template_shadow
+template <class T> void f() { int T = 0; } void g() { f<int>(); }
+//-- template_shadownest
+template <class T> void f(T) { { int T = 0; } } void g() { f(1); }
+//-- template_shadowp
+template <class T> void f(T T) {} void g() { f(1); }
+//-- template_toomany
+template <class T> void f(T) {} void g() { f<int, int>(1); }
+//-- template_twophase
+template <class T> void f(T) { later(); } void later(); void g() { f(1); }

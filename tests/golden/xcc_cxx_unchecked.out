@@ -47,7 +47,7 @@ new.cpp:1:10: not checked: new and delete
 std.cpp:1:31: not checked: the standard library (no headers yet)
 [exit 1]
 == tmpl_unused
-tmpl_unused.cpp:1:1: not checked: this form of template
+tmpl_unused.cpp:1:1: not checked: a template with no instance (its body is not checked)
 [exit 1]
 == union
 union.cpp:1:1: not checked: unions
@@ -72,4 +72,52 @@ block_extern.cpp:1:34: not checked: linkage specifications
 [exit 1]
 == decltype
 decltype.cpp:1:56: not checked: decltype
+[exit 1]
+== template_autoret
+template_autoret.cpp:1:25: not checked: this form of template
+[exit 1]
+== template_classtmpl
+template_classtmpl.cpp:1:1: not checked: this form of template
+[exit 1]
+== template_declonly
+template_declonly.cpp:1:1: not checked: this form of template
+[exit 1]
+== template_defarg
+template_defarg.cpp:1:11: not checked: this form of template
+[exit 1]
+== template_dependentname
+template_dependentname.cpp:1:1: not checked: a template with no instance (its body is not checked)
+[exit 1]
+== template_discarded
+template_discarded.cpp:1:63: not checked: a statement of a template that every instance discards
+[exit 1]
+== template_membertmpl
+template_membertmpl.cpp:1:12: not checked: this form of template
+[exit 1]
+== template_nontype
+template_nontype.cpp:1:11: not checked: this form of template
+[exit 1]
+== template_optmpl
+template_optmpl.cpp:1:38: not checked: this form of template
+[exit 1]
+== template_pack
+template_pack.cpp:1:11: not checked: this form of template
+[exit 1]
+== template_partial
+template_partial.cpp:1:84: not checked: partial ordering of templates: f
+[exit 1]
+== template_requires
+template_requires.cpp:1:20: not checked: this form of template
+[exit 1]
+== template_sfinae
+template_sfinae.cpp:1:71: not checked: a template argument that does not fit the signature
+[exit 1]
+== template_special
+template_special.cpp:1:33: not checked: explicit and partial specializations and explicit instantiation
+[exit 1]
+== template_unused
+template_unused.cpp:1:1: not checked: a template with no instance (its body is not checked)
+[exit 1]
+== template_ifc_nondep
+template_ifc_nondep.cpp:1:69: not checked: a statement of a template that every instance discards
 [exit 1]
