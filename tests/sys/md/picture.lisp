@@ -117,7 +117,7 @@
           ;; the registers that say where things lie, then the memories
           (picture-reg 1 4)
           (picture-reg 12 (logior (if (or (= (logand k 3) 3) (= k 25)) 0 1) (if (logbitp 2 k) 8 0)))
-          (dolist (n '(2 3 4 5 7 13)) (picture-reg n (random-bits)))
+          (dotimes (n 14) (when (logbitp n #x20BC) (picture-reg n (random-bits))))  ; 2 3 4 5 7 13
           (picture-reg 16 (random-bits))
           (picture-reg 0 (random-bits))
           (picture-scroll)

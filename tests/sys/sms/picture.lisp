@@ -36,7 +36,7 @@
           (dotimes (i 32) (vdp-write-data (logand (random-bits) 255)))
           (picture-reg 0 (logand (random-bits) 255))
           (picture-reg 1 (logior (if (= (logand k 7) 7) 0 #x40) (logand (random-bits) #x3F)))
-          (dolist (n '(2 5 6 7 8 9)) (picture-reg n (logand (random-bits) 255)))
+          (dotimes (n 10) (when (logbitp n #x3E4) (picture-reg n (logand (random-bits) 255))))  ; 2 5 6 7 8 9
           (picture-sprites (random-below 256)))
   :line ((y)
          ;; every third state changes on its way
