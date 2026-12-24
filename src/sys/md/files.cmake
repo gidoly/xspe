@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The Mega Drive's hardware around its 68000 (src/sys/md/README.md): the clocks and the memories' places
-# (sched.lisp), the cartridge (cart.lisp), the picture (present.lisp), the VDP (vdp.lisp) and its lines' picture
+# (sched.lisp), the cartridge (cart.lisp), the picture (present.lisp), the VDP (vdp.lisp) and its picture
 # (render.lisp), the I/O chip and the pads (io.lisp), the YM2612's timers (ym.lisp), the memory map and the bus's
 # cycles (mem.lisp), power on (boot.lisp) and the run loop (loop.lisp). Each file's globals are defined before a
 # later file reads them.

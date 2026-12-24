@@ -88,10 +88,48 @@
 ;;; ---- the memories --------------------------------------------------------------------------------
 
 (defun vram8 (a) (declare (type u32 a)) (mem-read 8 (+ +vram+ (logand a #xFFFF))))
-(defun set-vram8 (a v) (declare (type u32 a) (type u8 v)) (mem-write 8 (+ +vram+ (logand a #xFFFF)) v) nil)
+(defun vsram16 (i) (declare (type u32 i)) (if (< i 40) (mem-read 16 (+ +vsram+ (* 2 i)) :be) 0))
+(defun set-vram8 (a v)
+  (declare (type u32 a) (type u8 v))
+  (let ((a (logand a #xFFFF)))
+    (declare (type u32 a))
+    (mem-write 8 (+ +vram+ a) v)
+    (mark-picture-page *md-vram-marks* 512 a))
+  nil)
 (defun vram16 (a) (declare (type u32 a)) (mem-read 16 (+ +vram+ (logand a #xFFFE)) :be))
 (defun cram16 (i) (declare (type u32 i)) (mem-read 16 (+ +cram+ (* 2 (logand i #x3F))) :be))
-(defun vsram16 (i) (declare (type u32 i)) (if (< i 40) (mem-read 16 (+ +vsram+ (* 2 i)) :be) 0))
+;; what the picture copies anew (render.lisp): pages of 512 bytes of VRAM, VSRAM whole, and the colours' three shades
+(declaim (type (simple-array (unsigned-byte 8) (128)) *md-vram-marks*) (type (simple-array (unsigned-byte 8) (1)) *md-vsram-marks*)
+         (type (simple-array (unsigned-byte 8) (4)) *md-colour-marks*))
+(defparameter *md-vram-marks* (make-array 128 :element-type '(unsigned-byte 8) :initial-element 1))
+(defparameter *md-vsram-marks* (make-array 1 :element-type '(unsigned-byte 8) :initial-element 1))
+(defparameter *md-colour-marks* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 1))
+(define-run-variables *md-vram-marks* *md-vsram-marks* *md-colour-marks*)
+
+(defun set-vram16 (a v)
+  (declare (type u32 a) (type u16 v))
+  (let ((a (logand a #xFFFE)))
+    (declare (type u32 a))
+    (mem-write 16 (+ +vram+ a) v :be)
+    (mark-picture-page *md-vram-marks* 512 a))
+  nil)
+
+(defun set-cram16 (i v)
+  "CRAM's colour I"
+  (declare (type u32 i) (type u16 v))
+  (let ((i (logand i #x3F)))
+    (declare (type u32 i))
+    (mem-write 16 (+ +cram+ (* 2 i)) v :be)
+    (dotimes (shade 3) (mark-picture-page *md-colour-marks* 64 (+ i (* 64 shade)))))
+  nil)
+
+(defun set-vsram16 (i v)
+  "VSRAM's word I; there are 40"
+  (declare (type u32 i) (type u16 v))
+  (when (< i 40)
+    (mem-write 16 (+ +vsram+ (* 2 i)) v :be)
+    (mark-picture-page *md-vsram-marks* 64 i))
+  nil)
 
 (defun cram-bgr (i)
   "CRAM's colour I as BGR333 (the word's 0000BBB0GGG0RRR0)"
@@ -175,12 +213,9 @@
   "the data port's word V written where the code and the address say; the address moves"
   (declare (type u16 v))
   (case (logand *vcode* #xF)
-    (1 (mem-write 16 (+ +vram+ (logand *vaddr* #xFFFE))
-                  (if (logbitp 0 *vaddr*) (logior (ash (logand v #xFF) 8) (ash v -8)) v) :be))
-    (3 (mem-write 16 (+ +cram+ (* 2 (logand (ash *vaddr* -1) #x3F))) (logand v #x0EEE) :be))
-    (5 (let ((i (logand (ash *vaddr* -1) #x3F)))
-         (declare (type u8 i))
-         (when (< i 40) (mem-write 16 (+ +vsram+ (* 2 i)) (logand v #x7FF) :be))))
+    (1 (set-vram16 *vaddr* (if (logbitp 0 *vaddr*) (logior (ash (logand v #xFF) 8) (ash v -8)) v)))
+    (3 (set-cram16 (ash *vaddr* -1) (logand v #x0EEE)))
+    (5 (set-vsram16 (logand (ash *vaddr* -1) #x3F) (logand v #x7FF)))
     (t nil))
   (vdp-step-addr))
 
@@ -225,10 +260,8 @@
     (dotimes (k n)
       (case c
         (1 (set-vram8 *vaddr* (ash v -8)))
-        (3 (mem-write 16 (+ +cram+ (* 2 (logand (ash *vaddr* -1) #x3F))) (logand v #x0EEE) :be))
-        (5 (let ((i (logand (ash *vaddr* -1) #x3F)))
-             (declare (type u8 i))
-             (when (< i 40) (mem-write 16 (+ +vsram+ (* 2 i)) (logand v #x7FF) :be))))
+        (3 (set-cram16 (ash *vaddr* -1) (logand v #x0EEE)))
+        (5 (set-vsram16 (logand (ash *vaddr* -1) #x3F) (logand v #x7FF)))
         (t nil))
       (vdp-step-addr))
     (dma-done 0)
@@ -381,9 +414,8 @@
 (defun vdp-power-on ()
   "the VDP at power on: its registers, memories and flags 0, the first line due now"
   (dotimes (r 32) (setf (vreg r) 0))
-  (dotimes (k #x10000) (mem-write 8 (+ +vram+ k) 0))
-  (dotimes (k 128) (mem-write 8 (+ +cram+ k) 0) (mem-write 8 (+ +vsram+ k) 0))
-  (dotimes (k (* 320 240)) (mem-write 16 (+ +screen+ (* 2 k)) 0 :le))
+  (dotimes (k #x10000) (set-vram8 k 0))
+  (dotimes (k 64) (set-cram16 k 0) (set-vsram16 k 0))
   (setq *vcode* 0 *vaddr* 0 *vpending* 0 *vfill* 0 *vint-pending* 0 *hint-pending* 0 *vcol* 0 *vovr* 0
         *hint-counter* 0 *lines* (if (= *pal* 1) 313 262) *vline* (- *lines* 1) *line-start* 0
         *said-mode4* 0 *said-ilace* 0 *said-v30* 0 *screen-w* 320 *screen-h* 224)
