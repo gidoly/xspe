@@ -19,12 +19,14 @@
 (defvar *sfx-base* 0 "for suffixes: the type under the suffixes")
 (defvar *sfx-want* 0)
 (defvar *pl-ret* 0 "for parameter-list: the result's type")
+(defvar *kr* 0 "1 while the declaration's function declarator has an old-style identifier list")
+(defvar *kr-fn* 0 "for kr-declarations: the function's type, whose parameters they declare")
 (defvar *pl-want* 0)
 (defvar *init-ty* 0 "for initializer: the type it initialises")
 (defvar *skind* 0 "for struct-specifier: struct or union")
 (defvar *st-ty* 0 "for struct-declaration: the struct or union whose members these are")
 (declaim (type (unsigned-byte 32) *v* *top* *n0* *pt0* *d-base* *d-want* *d-named* *sfx-base* *sfx-want*
-               *pl-ret* *pl-want* *init-ty* *skind* *st-ty*))
+               *pl-ret* *pl-want* *init-ty* *skind* *st-ty* *kr* *kr-fn*))
 
 ;;; ---- the lexer's hooks ----------------------------------------------------------------------------------
 
@@ -632,8 +634,8 @@
 (defact a-pl0 (setq saved-attr (ps attr) mk (ps nstk)))
 (defact a-pl-empty
   (setq ty (ct-new +ct-func+))
-  ;; f(): unspecified parameters
-  (setf (ct base ty) ret (ct variadic ty) 1 (ct fst ty) (ct nfl))
+  ;; f(): unspecified parameters, variadic 2: the arguments go as named ones, promoted
+  (setf (ct base ty) ret (ct variadic ty) 2 (ct fst ty) (ct nfl))
   (when (= want 1) (setf (ps np) 0))
   (setq *v* ty))
 (defact a-pl-void
@@ -644,7 +646,7 @@
 (defact a-variadic (setq variadic 1 done 1))
 (defact a-param0 (setf (ps attr) 0))
 (defact a-param-type
-  (unless (starts-type (ps i)) (perr "expected a parameter type (K&R definitions are not supported)")))
+  (unless (starts-type (ps i)) (perr "expected a parameter type")))
 (defact a-param-declare (setq *d-base* (ds ty) *d-want* 0 *d-named* 1))
 (defact a-param-ty (setq pty *v* name (ds name) nt (ds ntok)))
 (defact a-param
@@ -657,6 +659,21 @@
     (setf (ps prm np) nt (ps pattr np) (ps attr)))
   (setq np (+ np 1)))
 (defact a-pl-restore (setf (ps attr) saved-attr))
+;; an old-style definition's identifier list: each a parameter whose type the declarations after it give (0
+;; until then), and the function's type has no prototype
+(defpred q-identifier-list
+  (and (= (tkk (ps i)) +ck-id+) (not (starts-type (ps i)))
+       (or (is-at (+ (ps i) 1) ",") (is-at (+ (ps i) 1) ")"))))
+(defact a-kr-name
+  (let ((id (tks (- (ps i) 1))))
+    (declare (type (unsigned-byte 32) id))
+    (dotimes (k np) (when (= (ps stk (+ mk (* 2 k) 1)) id) (perr "the parameter " (:name id) " is named twice")))
+    (when (= np +params-max+) (perr "too many parameters"))
+    (spush 0) (spush id)
+    (when (and (= want 1) (< np +params-max+))
+      (setf (ps prm np) (- (ps i) 1) (ps pattr np) 0))
+    (setq np (+ np 1) variadic 2)
+    (when (= want 1) (setq *kr* 1))))
 (defact a-pl-fn
   (setq ty (ct-new +ct-func+))
   (setf (ct base ty) ret (ct variadic ty) variadic (ct fst ty) (ct nfl))
@@ -737,7 +754,7 @@
   (setq dty (ds ty) stc (ds stc) dreg (ds reg) tls (ds tls) dinl (ds inl) noret (ds noret) cexpr (ds cexpr)
         spec-attr (ps attr) spec-align (max (ds align) (ps align))))
 (defact a-id-reset
-  (setq dt0 (ps i) asm-name 0 isdef 0 takes 0)
+  (setq dt0 (ps i) asm-name 0 isdef 0 takes 0 *kr* 0)
   (setf (ps attr) spec-attr (ps align) spec-align (ps np) 0)
   (setq *d-base* dty *d-want* 1 *d-named* 1))
 (defact a-id-decl (setq ty *v* name (ds name) nt (ds ntok) np (ps np)))
@@ -766,10 +783,10 @@
      (setq s (declare-function name asm-name ty stc tls dinl noret))
      (when (/= nt 0) (setf (sy ntok s) nt))
      (when (/= (ps ctor) 0)
-       (when (or (/= (ct nf ty) 0) (/= (ct variadic ty) 0))
+       (when (or (/= (ct nf ty) 0) (= (ct variadic ty) 1))
          (perr "the constructor " (:name name) " takes arguments"))
        (setf (sy ctor s) (ps ctor)))
-     (if (and (= top 1) (is "{"))
+     (if (and (= top 1) (or (is "{") (and (= *kr* 1) (not (is ";")) (not (is ",")) (not (is "=")))))
          (progn
            ;; GNU C `extern inline __attribute__((gnu_inline))`: inline-only definition, never an external
            ;; symbol definition (so headers in multiple TUs do not collide and uncalled intrinsics are
@@ -806,25 +823,42 @@
     (unless (= (ct kind ty) +ct-func+) (setf (ca t1 dn) (- (ps i) 1))))
   (lpush dn))
 (defact a-fn-open
-  (setq fn (node +ca-func+ t0) fsc (ps nsc) mkp (lmark))
-  (setf (sy ty s) ty (sy decl s) fn (ps depth) (+ (ps depth) 1))
-  (dotimes (k (ct nf ty))
-    (let ((p (psym-new (ct fname (+ (ct fst ty) k)) (ct fty (+ (ct fst ty) k)) +cs-param+)))
-      (declare (type (unsigned-byte 32) p))
-      (when (and (< k np) (< k +params-max+))
-        (setf (sy ntok p) (ps prm k) (sy attr p) (ps pattr k)))
-      (when (/= (ct fname (+ (ct fst ty) k)) 0) (sc-bind (ct fname (+ (ct fst ty) k)) p 0))
-      (lpush p)))
-  (setf (ps fn-sym) s)
-  (setq *top* 0))
+  (let ((proto (definition-prototype s ty)))
+    (declare (type (unsigned-byte 32) proto))
+    (setq fn (node +ca-func+ t0) fsc (ps nsc) mkp (lmark) kept (ps nstk))
+    (setf (sy decl s) fn (ps depth) (+ (ps depth) 1))
+    (dotimes (k (ct nf ty))
+      (let* ((f (+ (ct fst ty) k)) (name (ct fname f)) (ptok (if (and (< k np) (< k +params-max+)) (ps prm k) 0))
+             (own (if (= (ct fty f) 0) (implicit-param name) (ct fty f)))
+             (passed (passed-type own (= *kr* 1) proto k))
+             (p (psym-new name passed +cs-param+)))
+        (declare (type (unsigned-byte 32) f name ptok own passed p))
+        (setf (ct fty f) passed)
+        (when (and (< k np) (< k +params-max+)) (setf (sy ntok p) ptok (sy attr p) (ps pattr k)))
+        (lpush p)
+        (cond ((= (ct uq passed) (ct uq own)) (when (/= name 0) (sc-bind name p 0)))
+              ;; the caller passes another type: an object of the declared type takes the parameter's value
+              (t (spush (converted-param p name own ptok t0))))))
+    (setf (sy ty s) (if (/= proto 0) proto ty))
+    (setf (ps fn-sym) s)
+    (setq *top* 0)))
 (defact a-fn-done
-  (let ((body *v*))
-    (declare (type (unsigned-byte 32) body))
+  (let ((body *v*) (params (lfinish mkp)) (np *lcount*))
+    (declare (type (unsigned-byte 32) body params np))
+    (when (> (ps nstk) kept) (setq body (with-conversions body kept t0)))
     (setf (ps depth) (- (ps depth) 1))
     (sc-pop fsc)
-    (setf (ca iv fn) s (ca a fn) body (ca c fn) (lfinish mkp) (ca d fn) *lcount* (ca t1 fn) (- (ps i) 1)
-          (ca ty fn) ty)
+    (setf (ca iv fn) s (ca a fn) body (ca c fn) params (ca d fn) np (ca t1 fn) (- (ps i) 1)
+          (ca ty fn) (sy ty s))
     (setq isfn 1 done 1 *v* fn)))
+;; the declarations between an old-style definition's ")" and its body
+(defact a-kr-open (setq *kr-fn* ty))
+(defpred q-kr-more (and (= *kr* 1) (ps-ok) (not (is "{")) (/= (tkk (ps i)) +ck-eof+)))
+(defact a-kr-base
+  (setq kbase (ds ty))
+  (unless (= (ds stc) 0) (perr "an old-style parameter takes no storage class but register")))
+(defact a-kr-next (setq *d-base* kbase *d-want* 0 *d-named* 1))
+(defact a-kr-declared (kr-declare *kr-fn* (ds name) *v*))
 (defact a-d-end
   (when (= isfn 0)
     (if (= (- (ps nlbuf) mk) 1)
@@ -949,9 +983,12 @@ declaration =
       | ~ { ~ ? q-more-declarators ? < a-id-reset > declarator < a-id-decl > attributes
               [ 'asm' '(' < a-asm-str > ')' attributes < a-asm-reg > ] < a-declare >
               [ ? q-takes-init ? '=' < a-d-init-ty > initializer < a-d-init > ]
-              ( ? q-definition ? < a-fn-open > compound-statement < a-fn-done >
+              ( ? q-definition ? < a-kr-open > kr-declarations < a-fn-open > compound-statement < a-fn-done >
               | ~ < a-d-push > ( ',' | ';' < a-done > | ~ ^ a-no-semi ^ ) ) }
           < a-d-end > ) ;
+kr-declarations =
+    { ~ ? q-kr-more ? declaration-specifiers < a-kr-base > < a-kr-next > declarator < a-kr-declared >
+        { ',' < a-kr-next > declarator < a-kr-declared > } ';' } ;
 static-assert-declaration =
     ( '_Static_assert' | 'static-assert23' < a-c23 > ) < a-sa0 >
     '(' conditional-expression < a-sa-value > [ ',' < a-sa-msg > ] ')' ';' < a-sa-check > ;
@@ -1036,6 +1073,8 @@ suffixes =
 parameter-list = < a-pl0 >
     ( ')' < a-pl-empty >
     | ~ ? q-void-only ? 'void' ')' < a-pl-void >
+    | ~ ? q-identifier-list ? { ~ ? q-more-params ? IDENT < a-kr-name > ( ',' | ~ < a-done > ) }
+        < a-pl-restore > ')' < a-pl-fn >
     | ~ { ~ ? q-more-params ?
             ( '...' < a-variadic >
             | ~ < a-param0 > attributes < a-param-type > declaration-specifiers < a-param-declare >
@@ -1101,6 +1140,7 @@ initializer =
                   (et 0) (desig 0) (last 0) (cur 0) (dn 0) (ix 0 (signed-byte 64)))
                  ("declaration" (top *top*) (t0 (ps i)) (mk (lmark)) (dty 0) (stc 0) (dreg 0) (tls 0) (dinl 0)
                   (noret 0) (cexpr 0) (spec-attr 0) (spec-align 0) (done 0) (isfn 0) (name 0) (asm-name 0)
-                  (nt 0) (ty 0) (s 0) (dn 0) (np 0) (dt0 0) (isdef 0) (takes 0) (fn 0) (fsc 0) (mkp 0)))
+                  (nt 0) (ty 0) (s 0) (dn 0) (np 0) (dt0 0) (isdef 0) (takes 0) (fn 0) (fsc 0) (mkp 0) (kept 0))
+                 ("kr-declarations" (kbase 0)))
                 (:text ,*c-grammar*))))
   (g))

@@ -219,7 +219,14 @@
   (let ((prev (sc-find name 0)) (s 0))
     (declare (type (unsigned-byte 32) prev s))
     (if (and (/= prev 0) (= (sy kind prev) +cs-func+))
-        (setq s prev)
+        (progn
+          (setq s prev)
+          ;; a prototype gives a function declared without one its parameters (C23 6.2.7's composite type)
+          (let ((was (sy ty s)))
+            (declare (type (unsigned-byte 32) was))
+            (when (and (= (ct variadic was) 2) (= (ct nf was) 0) (= (ct kind ty) +ct-func+)
+                       (/= (ct variadic ty) 2))
+              (setf (sy ty s) ty))))
         (progn (setq s (psym-new (if (/= asm-name 0) asm-name name) ty +cs-func+))
                (setf (sy cname s) name)
                (sc-bind name s 0)))
@@ -252,3 +259,64 @@
     (when (and (= s prev) (/= (sy tls s) tls)) (perr (:name name) " is declared thread-local and not"))
     (setf (sy tls s) tls)
     s))
+
+;;; ---- a function definition's parameters ---------------------------------------------------------------------
+
+(defun definition-prototype (s ty)
+  "the prototype already declared for the function S, which its definition of type TY keeps (0 none)"
+  (declare (type (unsigned-byte 32) s ty))
+  (let ((was (sy ty s)))
+    (declare (type (unsigned-byte 32) was))
+    (if (and (/= was ty) (= (ct kind was) +ct-func+) (/= (ct variadic was) 2) (= (ct nf was) (ct nf ty))
+             (= (ct variadic ty) 2) (> (ct nf ty) 0))
+        was
+        0)))
+
+(defun implicit-param (name)
+  "the type of an old-style parameter NAME that no declaration names"
+  (declare (type (unsigned-byte 32) name))
+  (perr "the parameter " (:name name) " has no declaration (C99 has no implicit int)")
+  (ct-basic +ct-int+))
+
+(defun passed-type (own old proto k)
+  "the type the caller passes for parameter K, declared OWN: the prototype PROTO's, or, in an old-style
+   definition (OLD), OWN after the default argument promotions (C23 6.5.3.3)"
+  (declare (type (unsigned-byte 32) own proto k))
+  (cond ((/= proto 0) (ct fty (+ (ct fst proto) k)))
+        ((not old) own)
+        ((= (ct kind own) +ct-float+) (ct-basic +ct-double+))
+        ((ct-is-int own) (ct-promote own))
+        (t own)))
+
+(defun converted-param (p name own ptok t0)
+  "declare the object NAME of type OWN that takes the value of the parameter P: its declaration's node"
+  (declare (type (unsigned-byte 32) p name own ptok t0))
+  (let ((s (declare-object name 0 own 0 0 0)) (dn (node +ca-decl+ t0)) (x (node +ca-id+ t0)))
+    (declare (type (unsigned-byte 32) s dn x))
+    (setf (ca iv x) p (ca ty x) (sy ty p))
+    (setf (sy ntok s) ptok (ca iv dn) s (sy decl s) dn (ca a dn) (mk-cast-node x (ct-unqual own) t0))
+    dn))
+
+(defun with-conversions (body mk t0)
+  "BODY after the declarations that the stack holds from MK"
+  (declare (type (unsigned-byte 32) body mk t0))
+  (let ((n (node +ca-block+ t0)) (lm (lmark)))
+    (declare (type (unsigned-byte 32) n lm))
+    (loop for k from mk below (ps nstk) do (lpush (ps stk k)))
+    (lpush body)
+    (setf (ps nstk) mk (ca a n) (lfinish lm) (ca b n) *lcount* (ca iv n) 1)
+    n))
+
+(defun kr-declare (ft name ty)
+  "the declaration of the old-style parameter NAME of type TY, of the function type FT"
+  (declare (type (unsigned-byte 32) ft name ty))
+  (let ((f 0) (pty ty))
+    (declare (type (unsigned-byte 32) f pty))
+    ;; arrays and functions become pointers, as in a prototype
+    (cond ((= (ct kind pty) +ct-array+) (setq pty (ct-qualified (ct-ptr (ct base pty)) (ct qual pty))))
+          ((= (ct kind pty) +ct-func+) (setq pty (ct-ptr pty))))
+    (when (= (ct kind pty) +ct-void+) (perr "a parameter of type void"))
+    (dotimes (k (ct nf ft)) (when (= (ct fname (+ (ct fst ft) k)) name) (setq f (+ (ct fst ft) k))))
+    (cond ((= f 0) (perr (:name name) " is declared and is not in the parameter list"))
+          ((/= (ct fty f) 0) (perr "the parameter " (:name name) " is declared twice"))
+          (t (setf (ct fty f) pty)))))

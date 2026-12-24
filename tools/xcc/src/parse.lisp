@@ -892,6 +892,8 @@
              (and (= kb +ct-enum+) (/= ka +ct-enum+) (ct-is-int a)))
          (perr "__builtin_types_compatible_p of an enumerated type and an integer type is not taken") 0)
         ((/= ka kb) 0)
+        ((and (= ka +ct-func+) (or (= (ct variadic a) 2) (= (ct variadic b) 2)))
+         (perr "__builtin_types_compatible_p of a function type without a prototype is not taken") 0)
         ((= ka +ct-ptr+)
          (if (= (ct qual (ct base a)) (ct qual (ct base b))) (type-compatible (ct base a) (ct base b)) 0))
         ((= ka +ct-array+)
@@ -1076,7 +1078,8 @@
 (defun node-call (n mk ft k t0)
   "the call of N, of type FT, with the K arguments listed from MK"
   (declare (type (unsigned-byte 32) n mk ft k t0))
-  (when (or (< k (ct nf ft)) (and (> k (ct nf ft)) (= (ct variadic ft) 0) (> (ct nf ft) 0)))
+  (when (and (/= (ct variadic ft) 2)   ; no prototype: the count is not checked
+             (or (< k (ct nf ft)) (and (> k (ct nf ft)) (= (ct variadic ft) 0) (> (ct nf ft) 0))))
     (perr "wrong number of arguments (" (:udec k) ", expected " (:udec (ct nf ft)) ")"))
   (let ((m (node +ca-call+ t0)))
     (declare (type (unsigned-byte 32) m))
