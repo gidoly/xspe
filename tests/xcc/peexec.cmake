@@ -228,6 +228,102 @@ if(CBCAOT_A64 AND EXISTS "${CBCAOT_A64}")
     endif()
 endif()
 
+# 8. PE32+ DLL import directory + IAT + FF 25 thunks (both COFF Short Import and GNU dlltool Long COFF archives,
+#    including a 7-argument Win64 host call exercising stack arguments above the 32-byte shadow space)
+file(MAKE_DIRECTORY "${OUT}/implibs")
+execute_process(COMMAND "${PYTHON}" "${pepy}" make-short-lib "${OUT}/implibs/libtestshort.a" x64
+    TESTSHORT.dll ext_seven_args ext_two_args
+    OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    string(APPEND bad "make-short-lib failed:\n${o}${e}\n")
+endif()
+execute_process(COMMAND "${PYTHON}" "${pepy}" make-long-lib "${OUT}/implibs/libtestlong.a" x64
+    TESTLONG.dll ext_long_fn
+    OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+    string(APPEND bad "make-long-lib failed:\n${o}${e}\n")
+endif()
+file(WRITE "${OUT}/imp_prog.c"
+    "extern int ext_seven_args(int a, int b, int c, int d, int e, int f, int g);\n"
+    "extern int ext_two_args(int a, int b);\n"
+    "extern int ext_long_fn(int x);\n"
+    "int main(void) {\n"
+    "    return ext_seven_args(1, 2, 3, 4, 5, 6, 7) + ext_two_args(8, 9) + ext_long_fn(10);\n"
+    "}\n")
+execute_process(COMMAND "${XCC}" -t x86_64-win64 --native --exe "${OUT}/imp_x64.img" "${OUT}/imp_prog.c" ${libc_srcs}
+    OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+if(NOT rc EQUAL 0)
+    string(APPEND bad "xcc -t x86_64-win64 --native --exe imp_prog.c failed (${rc}):\n${o}${e}\n")
+else()
+    execute_process(COMMAND "${CBCAOT}" --format=coff --runtime "${OUT}/tpl_x64_dyn.exe"
+        --import-lib "${OUT}/implibs/libtestshort.a" --import-lib "${OUT}/implibs/libtestlong.a"
+        --exec "${OUT}/out_x64_imp.exe" "${OUT}/imp_x64.img"
+        OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+    if(NOT rc EQUAL 0)
+        string(APPEND bad "cbcaot --format=coff --import-lib --exec failed (${rc}):\n${o}${e}\n")
+    else()
+        execute_process(COMMAND "${PYTHON}" "${pepy}" verify "${OUT}/out_x64_imp.exe" x64 dyn
+            OUTPUT_VARIABLE vo ERROR_VARIABLE ve RESULT_VARIABLE vrc)
+        if(NOT vrc EQUAL 0)
+            string(APPEND bad "verify out_x64_imp.exe failed (${vrc}):\n${vo}${ve}\n")
+        endif()
+        execute_process(COMMAND "${PYTHON}" "${pepy}" verify-imports "${OUT}/out_x64_imp.exe"
+            TESTSHORT.dll:ext_seven_args TESTSHORT.dll:ext_two_args TESTLONG.dll:ext_long_fn
+            OUTPUT_VARIABLE vo ERROR_VARIABLE ve RESULT_VARIABLE vrc)
+        if(NOT vrc EQUAL 0)
+            string(APPEND bad "verify-imports out_x64_imp.exe failed (${vrc}):\n${vo}${ve}\n")
+        endif()
+        if(LLVM_READOBJ)
+            execute_process(COMMAND "${LLVM_READOBJ}" --coff-imports "${OUT}/out_x64_imp.exe"
+                OUTPUT_VARIABLE ro ERROR_VARIABLE re RESULT_VARIABLE rrc TIMEOUT 60)
+            if(NOT rrc EQUAL 0 OR NOT ro MATCHES "TESTSHORT\\.dll" OR NOT ro MATCHES "TESTLONG\\.dll"
+               OR NOT ro MATCHES "ext_seven_args" OR NOT ro MATCHES "ext_long_fn")
+                string(APPEND bad "llvm-readobj --coff-imports failed on out_x64_imp.exe (${rrc}):\n${re}\n${ro}\n")
+            endif()
+        endif()
+    endif()
+endif()
+
+# 9. On native Windows hosts with MinGW-w64 import libraries beside CC, link and EXECUTE a real
+#    KERNEL32.dll program via one-shot xcc -lkernel32 (0-arg, 6-arg, and 7-arg Win64 calls live!)
+if(WIN32 AND CC)
+    get_filename_component(_cc_bin "${CC}" DIRECTORY)
+    get_filename_component(_cc_root "${_cc_bin}" DIRECTORY)
+    set(_k32_imp "${_cc_root}/lib/libkernel32.a")
+    if(EXISTS "${_k32_imp}")
+        file(WRITE "${OUT}/live_k32.c"
+            "#include <stddef.h>\n"
+            "#include <stdint.h>\n"
+            "extern uint32_t GetCurrentProcessId(void);\n"
+            "extern int MultiByteToWideChar(uint32_t cp, uint32_t flags, const char *s, int slen, uint16_t *w, int wlen);\n"
+            "extern void *CreateFileA(const char *name, uint32_t acc, uint32_t share, void *sa,\n"
+            "                         uint32_t disp, uint32_t attr, void *tmpl);\n"
+            "extern int CloseHandle(void *h);\n"
+            "int main(void) {\n"
+            "    if (GetCurrentProcessId() == 0) return 1;\n"
+            "    uint16_t wb[16];\n"
+            "    int n = MultiByteToWideChar(65001u, 0u, \"hello\", 5, wb, 16);\n"
+            "    if (n != 5 || wb[0] != 'h' || wb[4] != 'o') return 2;\n"
+            "    void *h = CreateFileA(\"NUL\", 0x40000000u, 3u, NULL, 3u, 0x80u, NULL);\n"
+            "    if (h == (void *)(uintptr_t)(intptr_t)-1) return 3;\n"
+            "    if (!CloseHandle(h)) return 4;\n"
+            "    return 0;\n"
+            "}\n")
+        execute_process(COMMAND "${XCC}" -t x86_64-win64 --cbcaot "${CBCAOT}"
+            -L "${_cc_root}/lib" "${OUT}/live_k32.c" -lkernel32 -o "${OUT}/live_k32.exe"
+            OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+        if(NOT rc EQUAL 0)
+            string(APPEND bad "one-shot xcc -lkernel32 live_k32.c failed (${rc}):\n${o}${e}\n")
+        else()
+            execute_process(COMMAND "${OUT}/live_k32.exe"
+                OUTPUT_VARIABLE ro ERROR_VARIABLE re RESULT_VARIABLE rrc TIMEOUT 30)
+            if(NOT rrc EQUAL 0)
+                string(APPEND bad "live_k32.exe returned ${rrc} (expected 0):\n${ro}${re}\n")
+            endif()
+        endif()
+    endif()
+endif()
+
 if(bad)
     message(FATAL_ERROR "${bad}")
 endif()

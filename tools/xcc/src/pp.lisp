@@ -162,6 +162,7 @@
   ;; incdir-sys: 0 for -I, 1 for -isystem, 2 for -iquote ("..." only); mmd: 1 for -MMD/-MM (omit -isystem deps)
   (nincdirs) (incdir-nstart +incdirs-cap+) (incdir-nlen +incdirs-cap+) (incdir-sys +incdirs-cap+ (unsigned-byte 8))
   (mmd) (inc-sys) (inc-dir nil (signed-byte 32)) (win-p nil (unsigned-byte 8)) (x86-p nil (unsigned-byte 8))
+  (force-builtin nil (unsigned-byte 8))
   ;; per-file include-directory index (-1 main/user, 0..nincdirs-1 searched dir, 1000000 built-in prelude)
   (f-incdir +files-cap+ (signed-byte 32))
   ;; #pragma pack state and per-unit token-indexed transition history

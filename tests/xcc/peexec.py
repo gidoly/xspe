@@ -303,6 +303,124 @@ def verify_pe(pe_path, want_machine, expect_dynbase, expect_veneers=False):
           f".aottxt=0x{t_rva:x}(0x{t_vsz:x}) .aotdat=0x{d_rva:x}(0x{d_vsz:x}) dyn={expect_dynbase}")
 
 
+def ar_member(name, body):
+    hdr = f"{name:<16}{0:<12}{0:<6}{0:<6}{100644:<8}{len(body):<10}`\n".encode("ascii")
+    assert len(hdr) == 60
+    return hdr + body + (b"\n" if (len(body) & 1) else b"")
+
+
+def make_short_import_lib(out_path, machine, dll_name, syms):
+    """Build a COFF Short Import archive (00 00 FF FF, llvm-mingw/MSVC format)."""
+    out = bytearray(b"!<arch>\n")
+    dll_b = dll_name.encode("ascii") + b"\x00"
+    for idx, sym in enumerate(syms):
+        sym_b = sym.encode("ascii") + b"\x00"
+        payload = sym_b + dll_b
+        # sig1=0, sig2=0xFFFF, version=0, machine, timestamp=0, sizeOfData, hint, type=(name_type=1<<2 | code=0)
+        hdr = struct.pack("<HHHHIIHH", 0, 0xFFFF, 0, machine, 0, len(payload), idx + 1, 1 << 2)
+        out += ar_member(f"s{idx}.o/", hdr + payload)
+    with open(out_path, "wb") as f:
+        f.write(out)
+
+
+def make_long_import_lib(out_path, machine, dll_name, syms):
+    """Build a GNU dlltool Long COFF Import archive (.idata$7 trailer + .idata$6 stubs)."""
+    out = bytearray(b"!<arch>\n")
+    # Trailer object with .idata$7 containing DLL name
+    dll_b = dll_name.encode("ascii") + b"\x00"
+    if len(dll_b) & 1:
+        dll_b += b"\x00"
+    t_coff = struct.pack("<HHIIIHH", machine, 1, 0, 0, 0, 0, 0)
+    t_sh = struct.pack("<8sIIIIIIHHI", b".idata$7", len(dll_b), 0, len(dll_b), 60, 0, 0, 0, 0, 0xC0300040)
+    out += ar_member("dllt.o/", t_coff + t_sh + dll_b)
+    # One stub object per symbol with .idata$6 = [u16 hint][name\0]
+    for idx, sym in enumerate(syms):
+        imp = struct.pack("<H", idx + 10) + sym.encode("ascii") + b"\x00"
+        if len(imp) & 1:
+            imp += b"\x00"
+        s_coff = struct.pack("<HHIIIHH", machine, 1, 0, 0, 0, 0, 0)
+        s_sh = struct.pack("<8sIIIIIIHHI", b".idata$6", len(imp), 0, len(imp), 60, 0, 0, 0, 0, 0xC0300040)
+        out += ar_member(f"d{idx}.o/", s_coff + s_sh + imp)
+    with open(out_path, "wb") as f:
+        f.write(out)
+
+
+def verify_imports(pe_path, want_pairs):
+    """Verify PE32+ DataDirectory[1] Import Directory, ILT/IAT, Hint/Name table, and .aottxt thunks."""
+    with open(pe_path, "rb") as f:
+        data = f.read()
+    pe_off = struct.unpack_from("<I", data, 0x3C)[0]
+    mach, nsec, _, _, _, opt_sz, _ = struct.unpack_from("<HHIIIHH", data, pe_off + 4)
+    opt = pe_off + 24
+    ndirs = struct.unpack_from("<I", data, opt + 108)[0]
+    assert ndirs >= 2, "missing Import Directory"
+    imp_rva, imp_sz = struct.unpack_from("<II", data, opt + 112 + 8)
+    assert imp_rva != 0 and imp_sz >= 40, f"bad Import Directory rva=0x{imp_rva:x} sz={imp_sz}"
+
+    sh_off = opt + opt_sz
+    secs = []
+    sec_by_name = {}
+    for i in range(nsec):
+        sh = sh_off + 40 * i
+        nm = data[sh:sh + 8].rstrip(b"\x00").decode("ascii", errors="replace")
+        vsize, vaddr, rsize, roff, _, _, _, _, flags = struct.unpack_from("<IIIIIIHHI", data, sh + 8)
+        entry = (nm, vsize, vaddr, rsize, roff, flags)
+        secs.append(entry)
+        sec_by_name[nm] = entry
+
+    imp_f = rva_to_file(secs, imp_rva)
+    assert imp_f is not None, f"Import Directory RVA 0x{imp_rva:x} unmapped"
+
+    found = {}
+    iat_rvas = set()
+    pos = 0
+    while pos + 20 <= imp_sz:
+        ilt_rva, ts, fwd, name_rva, iat_rva = struct.unpack_from("<IIIII", data, imp_f + pos)
+        if ilt_rva == 0 and name_rva == 0 and iat_rva == 0:
+            break
+        nf = rva_to_file(secs, name_rva)
+        assert nf is not None
+        end = data.index(b"\x00", nf)
+        dll = data[nf:end].decode("ascii")
+        ilt_f = rva_to_file(secs, ilt_rva)
+        iat_f = rva_to_file(secs, iat_rva)
+        assert ilt_f is not None and iat_f is not None
+        k = 0
+        while True:
+            iv = struct.unpack_from("<Q", data, ilt_f + 8 * k)[0]
+            av = struct.unpack_from("<Q", data, iat_f + 8 * k)[0]
+            assert iv == av, f"ILT != IAT for {dll} slot {k}"
+            if iv == 0:
+                break
+            assert (iv >> 63) == 0, "expected import by name"
+            hnf = rva_to_file(secs, iv)
+            assert hnf is not None and (iv & 1) == 0, "Hint/Name entry must be 2-byte aligned"
+            nend = data.index(b"\x00", hnf + 2)
+            sym = data[hnf + 2:nend].decode("ascii")
+            found.setdefault(dll.lower(), set()).add(sym)
+            iat_rvas.add(iat_rva + 8 * k)
+            k += 1
+        pos += 20
+
+    for pair in want_pairs:
+        dll, sym = pair.split(":", 1)
+        assert sym in found.get(dll.lower(), set()), f"missing import {dll}:{sym} (got {found})"
+
+    # Verify .aottxt contains FF 25 <rel32> thunks targeting the IAT slots on x86-64
+    if mach == MACHINE_AMD64:
+        _, t_vsz, t_rva, _, t_roff, _ = sec_by_name[".aottxt"]
+        hit_iat = set()
+        for off in range(0, t_vsz - 6):
+            if data[t_roff + off] == 0xFF and data[t_roff + off + 1] == 0x25:
+                disp = struct.unpack_from("<i", data, t_roff + off + 2)[0]
+                target_rva = (t_rva + off + 6 + disp) & 0xFFFFFFFF
+                if target_rva in iat_rvas:
+                    hit_iat.add(target_rva)
+        assert len(hit_iat) >= len(want_pairs), f"expected >= {len(want_pairs)} FF 25 IAT thunks, found {len(hit_iat)}"
+
+    print(f"OK imports {pe_path}: {sorted((d, sorted(s)) for d, s in found.items())}")
+
+
 def main():
     cmd = sys.argv[1]
     if cmd == "make":
@@ -313,12 +431,20 @@ def main():
         bss_mb = int(sys.argv[6]) if len(sys.argv) > 6 else 0
         tight_hdr = (len(sys.argv) > 7 and sys.argv[7] == "tight")
         make_template(out_path, mach, mode=mode, dynbase=dynbase, bss_mb=bss_mb, tight_hdr=tight_hdr)
+    elif cmd == "make-short-lib":
+        mach = MACHINE_AMD64 if sys.argv[3] == "x64" else MACHINE_ARM64
+        make_short_import_lib(sys.argv[2], mach, sys.argv[4], sys.argv[5:])
+    elif cmd == "make-long-lib":
+        mach = MACHINE_AMD64 if sys.argv[3] == "x64" else MACHINE_ARM64
+        make_long_import_lib(sys.argv[2], mach, sys.argv[4], sys.argv[5:])
     elif cmd == "verify":
         pe_path = sys.argv[2]
         mach = MACHINE_AMD64 if sys.argv[3] == "x64" else MACHINE_ARM64
         expect_dynbase = sys.argv[4] == "dyn"
         expect_veneers = (len(sys.argv) > 5 and sys.argv[5] == "veneers")
         verify_pe(pe_path, mach, expect_dynbase, expect_veneers=expect_veneers)
+    elif cmd == "verify-imports":
+        verify_imports(sys.argv[2], sys.argv[3:])
     else:
         raise SystemExit(f"unknown cmd: {cmd}")
 

@@ -102,7 +102,7 @@
              (type (unsigned-byte 8) found))
     (cond
       ((= sys-p 1)
-       (cond ((and (= next-p 0) (= (pp win-p) 0) (/= (prelude-find-scr ns nl) #xFFFFFFFF)) (setq found 1))
+       (cond ((and (= next-p 0) (or (= (pp win-p) 0) (= (pp force-builtin) 1)) (/= (prelude-find-scr ns nl) #xFFFFFFFF)) (setq found 1))
              ((and (> nl 0) (= (tx scr ns) 47)) (setq found (pp-file-exists-p ns nl)))
              ((= (pp-probe-dirs mark ns nl 0 start-dir) 1) (setq found 1))
              ((and (< cur-dir 1000000) (/= (prelude-find-scr ns nl) #xFFFFFFFF)) (setq found 1))))
@@ -430,7 +430,7 @@
          (cur-dir (if (= next-p 1) (pp f-incdir (tk file at)) -1))
          (start-dir (if (= next-p 1) (+ cur-dir 1) 0)))
     (declare (type (unsigned-byte 32) k) (type (signed-byte 32) cur-dir start-dir))
-    (cond ((and (= next-p 0) (= (pp win-p) 0) (/= k #xFFFFFFFF))
+    (cond ((and (= next-p 0) (or (= (pp win-p) 0) (= (pp force-builtin) 1)) (/= k #xFFFFFFFF))
            (when (= (pp known-hdr k) 0)
              (setf (pp known-hdr k) 1)
              (include-builtin-text ns nl k 1)))
