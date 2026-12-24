@@ -137,3 +137,24 @@
     st  = 'if' st [ 'else' <act-decl> st ]! | ID <act-assign> ;
   "))
 
+
+;;; ---- 6. precedence levels with a rule's variable; an open sequence and an error exit -------------------
+
+(declaim (type (unsigned-byte 32) *no-atom*))
+(defvar *no-atom* 0 "the times the error exit said what was wanted")
+(defun is-paren () (if (= (tk-peek 0) +k-lp+) 1 0))
+(defun no-atom () (setq *no-atom* (+ *no-atom* 1)))
+(defmacro act-op () '(setq op (aref *kind* (- *pos* 1))))
+(defmacro act-bin ()
+  '(cond ((= op +k-plus+) (act-add)) ((= op +k-minus+) (act-sub)) (t (act-mul))))
+
+(defgrammar ops
+  (:prefix ops) (:peek tk-peek) (:next tk-next) (:fail tk-fail)
+  (:tokens (num +k-num+) (eof +k-eof+))
+  (:literals ("+" +k-plus+) ("-" +k-minus+) ("*" +k-star+) ("(" +k-lp+) (")" +k-rp+))
+  (:locals ("sum" (op 0)))
+  (:text "
+    whole = sum EOF ;
+    sum   = atom { @left '+' '-' ; '*' : <act-op> : <act-bin> } ;
+    atom  = NUM <act-num> | ~ ? is-paren ? '(' sum ')' | ~ ^no-atom^ ;
+  "))

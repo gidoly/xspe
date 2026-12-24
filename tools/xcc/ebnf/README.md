@@ -30,6 +30,23 @@ a sequence are optional. The additions:
 | `? name ?` | A predicate: the call `(name)` must give 1. At the front of an alternative, it is part of the decision |
 | `< name >` | An action: the call `(name)`. It consumes nothing |
 | `rule @memo = ...` | The rule keeps its result for each state, for an ordered choice |
+| `~ x` | An open sequence: lookahead does not choose it. It is taken when its front predicate gives 1, or, as the last alternative of `\|`, when no earlier one is taken |
+| `^ name ^` | An error exit, after `~`: the call `(name)` says what was wanted, and the match fails |
+| `a { @left L : x : y }` | Left-associative infix operators (below) |
+
+## Precedence levels
+
+`rule = a { @left L : x : y } b ;` reads the infix operators of `L`. `L`
+gives the levels from the loosest to the tightest, parted by `;`, and each
+level names its operator tokens. After each operator the parser calls `x`,
+reads the rule again with the tighter levels only as the right operand, and
+calls `y`. `b` ends each operand. One function climbs all the levels, so
+one level costs no extra stack frame. The analyses read the braces as the
+equal repetition, so an operator in two levels is a conflict. `@left`
+stands once in a rule, in its top sequence.
+
+The `:locals` option gives a rule its variables. An action that is a macro
+reads and sets them.
 
 ## The decisions
 

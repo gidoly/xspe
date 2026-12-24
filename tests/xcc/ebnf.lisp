@@ -59,6 +59,14 @@
 (run "if if a else b" 'ifs-top (list +k-if+ +k-if+ (id 1) +k-else+ (id 2)) 'ifs-expected-count 'ifs-expected-at)
 (format t "  elses ~D ids ~D~%" *decls* *assigns*)
 
+(run "2*3+4*5-6" 'ops-whole (list (n 2) +k-star+ (n 3) +k-plus+ (n 4) +k-star+ (n 5) +k-minus+ (n 6))
+     'ops-expected-count 'ops-expected-at)
+(run "10-4-3" 'ops-whole (list (n 10) +k-minus+ (n 4) +k-minus+ (n 3)) 'ops-expected-count 'ops-expected-at)
+(run "(1+2)*3" 'ops-whole (list +k-lp+ (n 1) +k-plus+ (n 2) +k-rp+ +k-star+ (n 3))
+     'ops-expected-count 'ops-expected-at)
+(run "1+*" 'ops-whole (list (n 1) +k-plus+ +k-star+) 'ops-expected-count 'ops-expected-at)
+(format t "  no-atom ~D~%" *no-atom*)
+
 ;;; ---- what DEFGRAMMAR refuses --------------------------------------------------------------------
 
 (defun problems (what text &rest options)
@@ -77,6 +85,11 @@
 (problems "an unknown rule and token" "s = t '+' ;")
 (problems "the dangling else, not greedy" "st = 'if' st [ 'else' st ] | ID ;")
 (problems "a repetition and what follows" "s = { ID } ID ;")
+(problems "an open sequence with no predicate before an alternative" "s = ~ ID | NUM ;")
+(problems "an open sequence in an ordered choice" "s = ~ ID / NUM ;")
+(problems "an open sequence with no predicate as a body" "s = [ ~ ID ] NUM ;")
+(problems "an open sequence alone" "s = ~ ID ;")
+(problems "an operator in two levels" "s = NUM { @left '=' ; '=' 'if' : : } ;")
 (problems "fine" "s = { ID '=' } NUM ;")
 (format t "~A" (grammar-report 'calc '(:text "e = t { '=' t } ; t = ID | '(' e ;")
                                '(:tokens (id +k-id+)) '(:literals ("=" +k-eq+) ("(" +k-lp+))))

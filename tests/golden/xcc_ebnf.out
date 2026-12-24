@@ -17,6 +17,11 @@ a !: ok 1
   decls 1 assigns 0, words ran 1 time
 if if a else b: ok
   elses 1 ids 2
+2*3+4*5-6: ok 20
+10-4-3: ok 3
+(1+2)*3: ok 9
+1+*: fails at 0, expected (0)
+  no-atom 1
 LL(1) conflict:
   the rule s: alternatives 1 and 2 both start with ID at k = 1
 the same at k = 2:
@@ -36,6 +41,17 @@ the dangling else, not greedy:
   the rule st, [ ]: its body and what follows both start with "else" at k = 1
 a repetition and what follows:
   the rule s, { }: its body and what follows both start with ID at k = 1
+an open sequence with no predicate before an alternative:
+  the rule s: ~ without a predicate before another alternative
+an open sequence in an ordered choice:
+  the rule s: ~ without a predicate before another alternative
+  the rule s: ~ in an ordered choice
+an open sequence with no predicate as a body:
+  the rule s: ~ without a predicate as the body of [ ] or { }
+an open sequence alone:
+  the rule s: ~ with no alternative before it
+an operator in two levels:
+  the rule s: alternatives 1 and 2 both start with "=" at k = 1
 fine:
 e
   first  ID "("

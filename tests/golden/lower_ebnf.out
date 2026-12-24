@@ -5,3 +5,5 @@ typed 1 top 0 fail 0 decls 1 assigns 1 runs 0
 two 1 top 0 fail 0 decls 1 assigns 0 runs 0
 tried 1 top 3 fail 3 decls 0 assigns 1 runs 1
 ifs 1 top 0 fail 0 decls 1 assigns 2 runs 0
+ops 1 top 20 fail 0 decls 0 assigns 0 runs 0
+ops-bad 0 top 1 fail 0 decls 0 assigns 0 runs 0

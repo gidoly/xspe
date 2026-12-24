@@ -54,6 +54,13 @@
   (say "tried " (tried-shout))
   ;; if if a else b
   (start) (put 0 +k-if+ 0) (put 1 +k-if+ 0) (put 2 +k-id+ 1) (put 3 +k-else+ 0) (put 4 +k-id+ 2)
-  (say "ifs " (ifs-top)))
+  (say "ifs " (ifs-top))
+  ;; 2*3+4*5-6
+  (start) (put 0 +k-num+ 2) (put 1 +k-star+ 0) (put 2 +k-num+ 3) (put 3 +k-plus+ 0) (put 4 +k-num+ 4)
+  (put 5 +k-star+ 0) (put 6 +k-num+ 5) (put 7 +k-minus+ 0) (put 8 +k-num+ 6)
+  (say "ops " (ops-whole))
+  ;; 1+* : the error exit
+  (start) (put 0 +k-num+ 1) (put 1 +k-plus+ 0) (put 2 +k-star+ 0)
+  (say "ops-bad " (ops-whole)))
 
 #-ctil (main)

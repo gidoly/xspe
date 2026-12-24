@@ -13,6 +13,8 @@
 ;;;;   (:memo-size N)                 with @memo: the slots of the memo, a power of two (default 4096)
 ;;;;   (:tokens (NAME CONSTANT)...)   the token classes: the name in the text, its kind's constant
 ;;;;   (:literals ("x" CONSTANT)...)  the literal tokens
+;;;;   (:locals ("rule" (V INIT [TYPE])...)...)  variables of one rule's function, bound in order on entry
+;;;;                                  (u32 when no TYPE). An action or a predicate that is a macro sees them.
 ;;;;   (:text "..."))                 the grammar, in EBNF (read.lisp)
 ;;;;
 ;;;; Every kind's constant must be defined when the form is expanded: the decisions compare the values.
@@ -56,7 +58,8 @@
     (:seq (cons :seq (mapcar (lambda (x) (resolve g x options)) (rest node))))
     (:alt (list* :alt (second node) (mapcar (lambda (x) (resolve g x options)) (cddr node))))
     ((:opt :rep) (list (first node) (resolve g (second node) options) (third node)))
-    ((:pred :act) node)))
+    (:open (list :open (resolve g (second node) options)))
+    ((:pred :act :err) node)))
 
 (defun make-grammar (name options)
   (let* ((text (or (option options :text) (ebnf-error "the grammar ~A has no :text" name)))
@@ -67,10 +70,14 @@
     (setf (g-start g) (let ((s (option options :start)))
                         (if s (string-downcase (string s)) (first (first (g-rules g))))))
     (unless (gethash (g-start g) (g-table g)) (ebnf-error "the grammar ~A: no start rule ~A" name (g-start g)))
+    (dolist (l (cdr (assoc :locals options)))
+      (unless (gethash (first l) (g-table g))
+        (push (format nil "the rule ~A of :locals is not defined" (first l)) (g-problems g))))
     (setf (g-rules g) (mapcar (lambda (r) (list (first r) (second r) (resolve g (third r) options) (fourth r)))
                               (g-rules g)))
     (dolist (r (g-rules g)) (setf (gethash (first r) (g-table g)) r))
     (unless (g-problems g)
+      (check-open g)
       (collect-occurrences g)
       (check-left-recursion g)
       (check-empty-loops g))
@@ -126,12 +133,14 @@
   "a form that matches NODE, true when it did: CONTEXT is what follows it in RULE"
   (let ((g (e-g e)))
     (ecase (first node)
+      (:open (emit-node e rule (second node) context))
       (:t `(cond ((= (,(hook e :peek) 0) ,(second node)) (,(hook e :next)) t)
                  (t ,@(cdr (fail-form e (list (second node)))))))
       (:n `(/= (,(rule-fn e (second node))) 0))
       (:pred `(cond ((/= (,(intern (string-upcase (second node)) (e-pkg e))) 0) t)
                     (t ,@(cdr (fail-form e nil)))))
       (:act `(progn (,(intern (string-upcase (second node)) (e-pkg e))) t))
+      (:err `(progn (,(intern (string-upcase (second node)) (e-pkg e))) nil))
       (:seq (cond ((null (rest node)) t)
                   ((null (cddr node)) (emit-node e rule (second node) context))
                   (t `(and ,@(loop for (x . rest) on (rest node)
@@ -159,22 +168,31 @@
 (defun strip-guard (node)
   "NODE without its front predicate, which the decision has called"
   (cond ((eq (first node) :pred) '(:seq))
+        ((eq (first node) :open) (strip-guard (second node)))
         ((and (eq (first node) :seq) (rest node) (guard-of (second node)))
          (cons :seq (cons (strip-guard (second node)) (cddr node))))
         (t node)))
 
 (defun alt-test (e node set d)
   (declare (ignore d))
-  (let ((test (la-test e set 0)) (guard (guard-of node)))
+  (let ((test (if (eq (first node) :open) t (la-test e set 0))) (guard (guard-of node)))
     (cond ((null guard) test)
           ((eq test t) `(/= (,(intern (string-upcase guard) (e-pkg e))) 0))
           (t `(and ,test (/= (,(intern (string-upcase guard) (e-pkg e))) 0))))))
 
 (defun emit-choice (e rule alts context greedy where)
   (let* ((d (decide (e-g e) where alts context greedy)) (sets (cdr d)))
-    `(cond ,@(loop for a in alts for s in sets
-                   collect `(,(alt-test e a s d) ,(emit-node e rule (strip-guard a) context)))
-           (t ,@(cdr (fail-form e (heads sets)))))))
+    ;; the alternatives are tested on one look at the token at hand: nothing between them moves
+    (let* ((la (gensym "LA"))
+           (peek0 (list (hook e :peek) 0))
+           (clauses (loop for a in alts for s in sets
+                          collect `(,(subst la peek0 (alt-test e a s d) :test #'equal)
+                                     ,(emit-node e rule (strip-guard a) context)))))
+      `(let ((,la ,peek0))
+         (declare (type (unsigned-byte 32) ,la) (ignorable ,la))
+         (cond ,@clauses
+               ,@(unless (eq (first (first (last clauses))) t)
+                   `((t ,@(cdr (fail-form e (heads sets)))))))))))
 
 (defun emit-try (e rule alts context)
   "an ordered choice: each alternative from the same state, until one matches"
@@ -185,13 +203,63 @@
                      collect `((cond (,(emit-node e rule a context) t) (t (,(hook e :reset) ,m) nil)) t))
              (t nil)))))
 
+(defun emit-left (e name node sizes locals)
+  "a rule with { @left }: one function climbs the levels. P-NAME-AT takes the operators of the levels MIN
+   and tighter"
+  (let* ((items (rest node))
+         (rep (find :rep items :key #'first))
+         (inner (rest (second rep)))
+         (kinds (mapcar #'second (cddr (first inner))))
+         (before (second inner)) (after (fourth inner))
+         (at (sym e "~A-~A-at" (e-prefix e) name))
+         (context (list (list :follow name)))
+         (level (gensym "LEVEL")) (ok (gensym "OK")) (min (gensym "MIN"))
+         (table (loop for n in sizes for l from 1
+                      collect (list (loop repeat n collect (pop kinds)) l)))
+         (head (ldiff items (member rep items)))
+         (tail (rest (member rep items)))
+         (seq (lambda (xs) (emit-node e name (cons :seq xs) context))))
+    ;; the repetition's conflicts are found as for any other
+    (unless (e-dry e) (emit-node e name rep (append tail context)))
+    `(progn
+       (defun ,at (,min)
+         (declare (type (unsigned-byte 32) ,min))
+         (let* ,(mapcar (lambda (l) (list (first l) (second l))) locals)
+           (declare ,@(mapcar (lambda (l) `(type ,(or (third l) '(unsigned-byte 32)) ,(first l))) locals)
+                    (ignorable ,@(mapcar #'first locals)))
+           (if (and ,(funcall seq head)
+                    (let ((,ok 1))
+                      (declare (type (unsigned-byte 32) ,ok))
+                      (loop while (= ,ok 1)
+                            do (let ((,level (case (,(hook e :peek) 0) ,@table (t 0))))
+                                 (declare (type (unsigned-byte 32) ,level))
+                                 (when (< ,level ,min) (return))
+                                 (,(hook e :next))
+                                 (unless (and ,(funcall seq (list before))
+                                              (/= (,at (+ ,level 1)) 0)
+                                              ,(funcall seq (list after)))
+                                   (setq ,ok 0))))
+                      (= ,ok 1))
+                    ,(funcall seq tail))
+               1 0)))
+       (defun ,(rule-fn e name) () (,at 1)))))
+
 (defun emit-rule (e r index)
   (destructuring-bind (name attrs node line) r
     (declare (ignore line))
-    (let ((body (emit-node e name node (list (list :follow name)))))
-      (if (member :memo attrs)
-          (emit-memo e name index body)
-          `(defun ,(rule-fn e name) () (if ,body 1 0))))))
+    (let ((left (assoc :left (remove-if-not #'consp attrs)))
+          (locals (cdr (assoc name (cdr (assoc :locals (e-options e))) :test #'string=))))
+      (when left (return-from emit-rule (emit-left e name node (rest left) locals))))
+    (let ((body (emit-node e name node (list (list :follow name))))
+          (locals (cdr (assoc name (cdr (assoc :locals (e-options e))) :test #'string=))))
+      (cond ((member :memo attrs) (emit-memo e name index body))
+            (locals
+             `(defun ,(rule-fn e name) ()
+                (let* ,(mapcar (lambda (l) (list (first l) (second l))) locals)
+                  (declare ,@(mapcar (lambda (l) `(type ,(or (third l) '(unsigned-byte 32)) ,(first l))) locals)
+                           (ignorable ,@(mapcar #'first locals)))
+                  (if ,body 1 0))))
+            (t `(defun ,(rule-fn e name) () (if ,body 1 0)))))))
 
 (defun memo-var (e what) (sym e "*~A-memo-~A*" (e-prefix e) what))
 

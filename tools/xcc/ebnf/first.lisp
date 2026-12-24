@@ -67,6 +67,7 @@
     (:n (or (gethash (cons k (second node)) (g-first g)) nil))
     (:follow (or (gethash (cons k (second node)) (g-follow g)) nil))
     (:seq (first-k-seq g (rest node) k))
+    (:open (first-k g (second node) k))
     (:alt (reduce (lambda (s x) (set-union s (first-k g x k))) (cddr node) :initial-value nil))
     (:opt (set-union (list nil) (first-k g (second node) k)))
     (:rep (let ((x (first-k g (second node) k)) (r (list nil)))
@@ -74,7 +75,8 @@
             (loop (let ((r2 (set-union (list nil) (concat-k x r k))))
                     (when (set-equal r2 r) (return r))
                     (setq r r2)))))
-    ((:pred :act) (list nil))))
+    ((:pred :act) (list nil))
+    (:err nil)))
 
 (defun first-k-seq (g nodes k)
   (let ((s (list nil)))
@@ -103,7 +105,7 @@
     (:seq (loop for (x . rest) on (rest node)
                 do (walk-contexts x (append rest context) fn)))
     (:alt (dolist (x (cddr node)) (walk-contexts x context fn)))
-    (:opt (walk-contexts (second node) context fn))
+    ((:opt :open) (walk-contexts (second node) context fn))
     (:rep (walk-contexts (second node) (cons node context) fn))))
 
 (defun collect-occurrences (g)
@@ -138,7 +140,32 @@
   (case (first node)
     (:pred (second node))
     (:seq (and (rest node) (guard-of (second node))))
+    (:open (guard-of (second node)))
     (t nil)))
+
+(defun open-p (node)
+  (eq (first node) :open))
+
+(defun check-open (g)
+  "~ stands only where the order of the text says what it takes: as the last alternative of |, or in front of
+   a predicate that says when"
+  (dolist (r (g-rules g))
+    (walk-contexts (third r) nil
+                   (lambda (node context)
+                     (declare (ignore context))
+                     (flet ((bad (what)
+                              (push (format nil "the rule ~A: ~~ ~A" (first r) what) (g-problems g))))
+                       (case (first node)
+                         (:alt (loop for (a . rest) on (cddr node)
+                                     do (when (and rest (open-p a) (not (guard-of a)))
+                                          (bad "without a predicate before another alternative"))
+                                        (when (and (eq (second node) :try) (open-p a))
+                                          (bad "in an ordered choice"))))
+                         ((:opt :rep) (when (and (open-p (second node)) (not (guard-of (second node))))
+                                        (bad "without a predicate as the body of [ ] or { }"))))))))
+  (dolist (r (g-rules g))
+    (when (open-p (third r))
+      (push (format nil "the rule ~A: ~~ with no alternative before it" (first r)) (g-problems g)))))
 
 (defun tuple-text (g tuple)
   (format nil "~{~A~^ ~}" (mapcar (lambda (kind) (kind-name g kind)) tuple)))
@@ -155,7 +182,9 @@
                (loop for (si . rest) on sets for i from 0
                      do (loop for sj in rest for j from (1+ i)
                               do (let ((o (sets-overlap si sj)))
-                                   (when (and o (not (nth i guards)) (not (and greedy (= i 0))))
+                                   (when (and o (not (nth i guards)) (not (and greedy (= i 0)))
+                                              ;; an open alternative takes what the earlier ones leave
+                                              (not (open-p (nth j alts))))
                                      (push (list i j o) bad)))))
                (setq last (list k sets (nreverse bad)))
                (unless (third last) (return-from decide (cons k sets)))))
@@ -183,6 +212,7 @@
                            (setq out (append out (lefts x)))
                            (unless (nullable x) (return out)))))
                  (:alt (loop for x in (cddr node) append (lefts x)))
+                 (:open (lefts (second node)))
                  ((:opt :rep) (lefts (second node)))
                  (t nil))))
       (dolist (r (g-rules g)) (setf (gethash (first r) left) (remove-duplicates (lefts (third r)) :test #'string=)))
@@ -205,6 +235,8 @@
     (walk-contexts (third r) nil
                    (lambda (node context)
                      (declare (ignore context))
-                     (when (and (eq (first node) :rep) (member nil (first-k g (second node) 1)))
+                     ;; an open body's guard says when another round starts: it has to consume
+                     (when (and (eq (first node) :rep) (not (open-p (second node)))
+                                (member nil (first-k g (second node) 1)))
                        (push (format nil "the rule ~A: a repetition { } whose body can consume nothing" (first r))
                              (g-problems g)))))))
