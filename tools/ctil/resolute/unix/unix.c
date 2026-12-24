@@ -4014,6 +4014,11 @@ int64_t CTIL_N(host_file_dirent_size)(uint32_t path, uint32_t len, uint32_t inde
 	return dir_entry_size(p, index);
 }
 
+uint32_t CTIL_N(host_file_drives)(void)
+{
+	return 0u;
+}
+
 int64_t CTIL_N(host_fs_mtime)(uint32_t path, uint32_t len)
 {
 	char p[4096];

@@ -4336,6 +4336,9 @@ static int bench_wave(App *a, int n)
 
 int main(int argc, char **argv)
 {
+#ifdef _WIN32
+	win_utf8_argv(&argc, &argv);
+#endif
 	App *a = calloc(1, sizeof *a);
 	XpArgs o = {0};
 	o.w = 1280, o.h = 720;

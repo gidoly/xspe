@@ -17,6 +17,8 @@
 char *realpath(const char *path, char *resolved);
 /* this program's file, as realpath gives a path -> 0 when Windows does not say it */
 int win_self(char *out, size_t size);
+/* replace ANSI argv from the CRT with UTF-8 argv parsed from GetCommandLineW() */
+void win_utf8_argv(int *argc, char ***argv);
 int setenv(const char *name, const char *value, int overwrite);
 int unsetenv(const char *name);
 char *strndup(const char *s, size_t n);

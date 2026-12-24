@@ -312,6 +312,8 @@
                  (setq k (+ k 1)))
                (if (= (aref *dir-text* (- at 1)) 1) (+ k #x10000) k))))))
 
+(defhost-body lib:host-file-drives () 0)
+
 ;;; ---- another program ---------------------------------------------------------------------------
 
 ;; The program comes in the place of this one, so nothing waits for its end: a program that is not its folder's EBOOT.BIN

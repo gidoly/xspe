@@ -155,6 +155,7 @@ xmb.exe: $(XMBDOSSRCS) ui.c *.h ui/xmbhost.h $(STATEH)
 # Windows: one code path for each system, chosen when it is compiled (proc.c, wwin.c, win/winport.c); win/ holds
 # the POSIX headers that Windows' C library has not
 WINCC = x86_64-w64-mingw32-gcc
+WINRC = x86_64-w64-mingw32-windres
 WINPKG = x86_64-w64-mingw32-pkg-config
 WINCORE = front.c build.c cmk.c proc.c sync.c mach.c rx.c sexp.c mopts.c cli.c isa.c win/winport.c ../state/state.c
 WINFLAGS = $(CFLAGS) -Iwin -DGUI_SRC=\"\" -DGUI_VERSION=\"`$(GUI_VER_SH)`\"
@@ -163,11 +164,12 @@ win-xmb: w64/xmb.exe
 
 # xspe_icon.h: Wimsy for the window's icon and the boot (sdlfe.c's xp_mark), drawn on this machine as sdlfe.o's
 w64/xmb.exe: xmb.c ui.c uihost.c xargs.c sdlfe.c draw.c metro.c ftext.c ftlay.c icons.c wave.c $(WINCORE) *.h win/*.h win/sys/*.h $(STATEH) \
-		xspe_icon.h
+		win/utf8.rc win/utf8.manifest xspe_icon.h
 	mkdir -p w64
+	$(WINRC) -I win -O coff -i win/utf8.rc -o w64/utf8-rc.obj
 	$(WINCC) $(WINFLAGS) `$(WINPKG) --cflags sdl3 freetype2` `test -f xspe_icon.h && echo -DGUI_HAVE_ICON` \
 		`test "$(USE_LIBGIT2)" != 0 && $(WINPKG) --exists libgit2 && echo -DXSPE_HAVE_LIBGIT2 && $(WINPKG) --cflags libgit2` \
-		-I$(CTILRT) -o w64/xmb.exe xmb.c ui.c uihost.c xargs.c sdlfe.c draw.c metro.c ftext.c ftlay.c icons.c wave.c $(WINCORE) \
+		-I$(CTILRT) -o w64/xmb.exe xmb.c ui.c uihost.c xargs.c sdlfe.c draw.c metro.c ftext.c ftlay.c icons.c wave.c $(WINCORE) w64/utf8-rc.obj \
 		`$(WINPKG) --libs sdl3 freetype2` \
 		`test "$(USE_LIBGIT2)" != 0 && $(WINPKG) --exists libgit2 && $(WINPKG) --libs libgit2` -lm
 

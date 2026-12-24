@@ -112,6 +112,7 @@ uint64_t CTIL_N(host_time_usec)(uint32_t clock);
 void CTIL_N(host_process_exit)(int32_t status);
 int32_t CTIL_N(host_file_dirent)(uint32_t path, uint32_t len, uint32_t index, uint32_t name, uint32_t max);
 int64_t CTIL_N(host_file_dirent_size)(uint32_t path, uint32_t len, uint32_t index);
+uint32_t CTIL_N(host_file_drives)(void);
 uint32_t CTIL_N(host_control_wait)(uint64_t frame, uint32_t usec);
 uint32_t CTIL_N(host_control_read)(uint64_t frame);
 uint64_t CTIL_N(host_control_arg)(void);

@@ -14,12 +14,17 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 
+#include "ctilrt.h"
 #include "utf8argv.h"
+
+const struct ctil_state_var wuni_state[] = {{0}};
+extern uint32_t wuni_host_file_drives(void);
 
 static int failed;
 
@@ -168,6 +173,23 @@ cleanup:
 	RemoveDirectoryW(dir);
 }
 
+static void test_logical_drives(void)
+{
+	uint32_t mask = wuni_host_file_drives();
+	DWORD raw = GetLogicalDrives() & 0x3ffffffu;
+	wchar_t tmp[MAX_PATH];
+	check("host_file_drives non-zero", mask != 0, mask != 0 ? "ok" : "0");
+	check("host_file_drives matches GetLogicalDrives", mask == (uint32_t)raw,
+	      mask == (uint32_t)raw ? "matches" : "mismatch");
+	if (GetTempPathW(MAX_PATH, tmp) >= 2 && tmp[1] == L':') {
+		wchar_t ch = tmp[0];
+		int idx = (ch >= L'A' && ch <= L'Z') ? (int)(ch - L'A')
+			  : (ch >= L'a' && ch <= L'z') ? (int)(ch - L'a') : -1;
+		check("temp drive bit present in host_file_drives", idx >= 0 && ((mask >> idx) & 1u) != 0,
+		      idx >= 0 ? "present" : "invalid drive");
+	}
+}
+
 int main(int argc, char **argv)
 {
 	win32_utf8_argv(&argc, &argv);
@@ -175,5 +197,6 @@ int main(int argc, char **argv)
 		return run_child(argc, argv);
 	test_parser();
 	test_child_process();
+	test_logical_drives();
 	return failed ? 1 : 0;
 }

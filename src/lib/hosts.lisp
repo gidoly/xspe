@@ -217,6 +217,20 @@
           (t (let ((data (gethash (concatenate 'string dir "/" (car e)) *ref-host-files*)))
                (if data (length data) host-file-enoent))))))
 
+;; 26-bit mask of logical drive letters A..Z (bit 0 = A:, ..., bit 25 = Z:), without probing any disk
+;; (win32: GetLogicalDrives(); 0 on systems without drive letters). Reference: drives whose X:/ prefix
+;; appears in *REF-HOST-FILES*.
+(defhost host-file-drives () u32
+  (let ((mask 0))
+    (maphash (lambda (k v)
+               (declare (ignore v))
+               (when (and (>= (length k) 3) (char= #\: (char k 1)) (char= #\/ (char k 2)))
+                 (let ((c (char-code (char-upcase (char k 0)))))
+                   (when (and (>= c 65) (<= c 90))
+                     (setq mask (logior mask (ash 1 (- c 65))))))))
+             *ref-host-files*)
+    mask))
+
 ;;; ---- the host's CPU ------------------------------------------------------------------
 
 ;; 1 where the resolute reads the host's CPUID (an x86 host, its C compiler with <cpuid.h>), 0 elsewhere

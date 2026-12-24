@@ -13,12 +13,40 @@
 #include "fnmatch.h"
 #include "glob.h"
 #include "sys/utsname.h"
+#include "../../ctil/resolute/win32/utf8argv.h"
+
+void win_utf8_argv(int *argc, char ***argv)
+{
+	win32_utf8_argv(argc, argv);
+}
+
+static int win_to_wide(const char *s, wchar_t *out, int cap)
+{
+	int n;
+	if (!s || cap <= 0)
+		return 0;
+	n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, out, cap);
+	if (n <= 0)
+		n = MultiByteToWideChar(CP_ACP, 0, s, -1, out, cap);
+	return n > 0;
+}
+
+static int win_from_wide(const wchar_t *w, char *out, int cap)
+{
+	int n;
+	if (!w || cap <= 0)
+		return 0;
+	n = WideCharToMultiByte(CP_UTF8, 0, w, -1, out, cap, NULL, NULL);
+	return n > 0;
+}
 
 char *realpath(const char *path, char *resolved)
 {
+	wchar_t wp[PATH_MAX], wf[PATH_MAX];
+	struct _stat64 st;
 	char t[PATH_MAX];
-	struct stat st;
-	if (!_fullpath(t, path, sizeof t) || stat(t, &st)) {
+	if (!win_to_wide(path, wp, PATH_MAX) || !_wfullpath(wf, wp, PATH_MAX) || _wstat64(wf, &st) != 0 ||
+	    !win_from_wide(wf, t, sizeof t)) {
 		errno = ENOENT;
 		return NULL;
 	}
@@ -36,9 +64,10 @@ char *realpath(const char *path, char *resolved)
 
 int win_self(char *out, size_t size)
 {
+	wchar_t wt[PATH_MAX];
 	char t[PATH_MAX], r[PATH_MAX];
-	DWORD n = GetModuleFileNameA(NULL, t, sizeof t);
-	if (!n || n >= sizeof t || !realpath(t, r) || strlen(r) >= size)
+	DWORD n = GetModuleFileNameW(NULL, wt, PATH_MAX);
+	if (!n || n >= PATH_MAX || !win_from_wide(wt, t, sizeof t) || !realpath(t, r) || strlen(r) >= size)
 		return 0;
 	strcpy(out, r);
 	return 1;
@@ -68,7 +97,9 @@ char *strndup(const char *s, size_t n)
 
 int win_rename(const char *from, const char *to)
 {
-	if (MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING))
+	wchar_t wf[PATH_MAX], wt[PATH_MAX];
+	if (win_to_wide(from, wf, PATH_MAX) && win_to_wide(to, wt, PATH_MAX) &&
+	    MoveFileExW(wf, wt, MOVEFILE_REPLACE_EXISTING))
 		return 0;
 	DWORD e = GetLastError();
 	errno = e == ERROR_DISK_FULL ? ENOSPC : e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ? ENOENT : EACCES;
@@ -184,32 +215,39 @@ static void expand(glob_t *g, const char *dir, const char *rest)
 	char path[PATH_MAX];
 	if (!strpbrk(name, "*?[")) {
 		snprintf(path, sizeof path, "%s%s%s", dir, *dir && dir[strlen(dir) - 1] != '/' ? "/" : "", name);
-		struct stat st;
+		wchar_t wp[PATH_MAX];
+		struct _stat64 st;
 		if (sl)
 			expand(g, path, sl + 1);
-		else if (!stat(path, &st))
+		else if (win_to_wide(path, wp, PATH_MAX) && _wstat64(wp, &st) == 0)
 			push(g, path);
 		return;
 	}
 	char find[PATH_MAX];
+	wchar_t wfind[PATH_MAX];
 	snprintf(find, sizeof find, "%s%s*", dir, *dir && dir[strlen(dir) - 1] != '/' ? "/" : "");
-	WIN32_FIND_DATAA f;
-	HANDLE h = FindFirstFileA(find, &f);
+	if (!win_to_wide(find, wfind, PATH_MAX))
+		return;
+	WIN32_FIND_DATAW f;
+	HANDLE h = FindFirstFileW(wfind, &f);
 	if (h == INVALID_HANDLE_VALUE)
 		return;
 	do {
-		if (f.cFileName[0] == '.' && name[0] != '.')
+		char entry[PATH_MAX];
+		if (!win_from_wide(f.cFileName, entry, sizeof entry))
 			continue;
-		if (fnmatch(name, f.cFileName, 0))
+		if (entry[0] == '.' && name[0] != '.')
 			continue;
-		snprintf(path, sizeof path, "%s%s%s", dir, *dir && dir[strlen(dir) - 1] != '/' ? "/" : "", f.cFileName);
+		if (fnmatch(name, entry, 0))
+			continue;
+		snprintf(path, sizeof path, "%s%s%s", dir, *dir && dir[strlen(dir) - 1] != '/' ? "/" : "", entry);
 		if (sl) {
 			if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
 				expand(g, path, sl + 1);
 		} else {
 			push(g, path);
 		}
-	} while (FindNextFileA(h, &f));
+	} while (FindNextFileW(h, &f));
 	FindClose(h);
 }
 

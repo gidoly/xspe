@@ -130,9 +130,16 @@ elseif(WIN32)
     add_test(NAME hostisa_nt_raw COMMAND hostisa_nt_raw)
     set_tests_properties(hostisa_nt_raw PROPERTIES TIMEOUT 30)
 
-    add_executable(hostisa_win32_unicode ${CMAKE_CURRENT_LIST_DIR}/win32_unicode.c)
-    target_compile_options(hostisa_win32_unicode PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
-    target_include_directories(hostisa_win32_unicode PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32)
+    add_executable(hostisa_win32_unicode ${CMAKE_CURRENT_LIST_DIR}/win32_unicode.c
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32/win32.c)
+    target_compile_definitions(hostisa_win32_unicode PRIVATE CTIL_NO_MAIN CTIL_PREFIX=wuni CTIL_AUDIO_NONE CTIL_WINDOW_NO_VULKAN)
+    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/win32_unicode.c PROPERTIES COMPILE_OPTIONS "-std=c99;-O2;-Wall;-Wextra;-Werror")
+    set_source_files_properties(${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32/win32.c PROPERTIES COMPILE_OPTIONS "-std=gnu99;-O2")
+    target_include_directories(hostisa_win32_unicode PRIVATE
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/unix
+        ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32)
+    target_link_libraries(hostisa_win32_unicode PRIVATE user32 gdi32 winmm)
     add_test(NAME hostisa_win32_unicode COMMAND hostisa_win32_unicode)
     set_tests_properties(hostisa_win32_unicode PROPERTIES TIMEOUT 30)
 

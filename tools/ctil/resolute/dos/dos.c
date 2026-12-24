@@ -667,6 +667,11 @@ int64_t CTIL_N(host_file_dirent_size)(uint32_t path, uint32_t len, uint32_t inde
 	return -1;
 }
 
+uint32_t CTIL_N(host_file_drives)(void)
+{
+	return 0u;
+}
+
 void CTIL_N(host_write_bytes)(uint32_t ea, uint32_t len)
 {
 	uint32_t i;
