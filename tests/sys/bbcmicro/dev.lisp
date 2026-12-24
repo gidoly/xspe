@@ -19,6 +19,15 @@
   (bbc-write8 #x3000 #xFF) ; Mode 1 all 4 pixels = logical 10 (Cyan)
   (vula-render-line 0)
   (chk "vula-cyan" (vula-pixel 0 0) #x00FFFF)
+  ;; a line shows memory and pens as they were when it was drawn
+  (vula-render-line 1)
+  (bbc-write8 #x3000 0)
+  (vula-render-line 2)
+  (bbc-write8 #xFE21 #x06)            ; logical 0 -> physical 1 (red)
+  (vula-render-line 3)
+  (chk "line-1-stays" (vula-pixel 0 1) #x00FFFF)
+  (chk "line-2-written" (vula-pixel 0 2) 0)
+  (chk "line-3-pen" (vula-pixel 0 3) #xFF0000)
 
   ;; 2. System VIA IC32 slow bus write to SN76489
   (bbc-write8 #xFE43 #xFF) ; DDRA = out

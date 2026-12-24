@@ -6,7 +6,7 @@
   (:export
     #:*cpu* #:*cycles* #:*insns* #:*frames* #:*zx-stop* #:*frame-limit* #:*insn-limit*
     #:*scanline* #:*ula-border* #:*ula-ear* #:*rom-size* #:*sna-loaded*
-    #:+ram+ #:+rom+ #:+screen+
+    #:+ram+ #:+rom+
     #:zx-clock-usec #:zx-power-on #:zx-step #:zx-run
     #:zx-peek8 #:zx-key-row-set #:zx-kempston-set
     #:*audio-on* #:*audio-samples* #:*audio-nonzero*

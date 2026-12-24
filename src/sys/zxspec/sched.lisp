@@ -20,7 +20,6 @@
 ;; Guest flat-memory regions (well below stage-base 60000000h)
 (defconstant +ram+    #x00000000)       ; 64 KiB unified space (4000h-FFFFh is 48 KiB RAM)
 (defconstant +rom+    #x00010000)       ; 16 KiB System ROM (0000h-3FFFh)
-(defconstant +screen+ #x00020000)       ; 320 x 240 x 4 bytes (#x00RRGGBB)
 
 (declaim (type z80 *cpu*))
 (defvar *cpu* (make-z80))

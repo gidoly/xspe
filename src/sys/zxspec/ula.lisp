@@ -1,23 +1,9 @@
-;;;; ula.lisp - ZX Spectrum 48K ULA: 320x240 scanline renderer and 1-bit EAR beeper audio.
+;;;; ula.lisp - ZX Spectrum 48K ULA: what each line of the 320x240 picture sees, and 1-bit EAR beeper audio.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Non-linear bitmap layout at 4000h-57FFh:
-;;;;   bitmap_addr(x_byte, y) = 4000h | ((y & C0h) << 5) | ((y & 07h) << 8) | ((y & 38h) << 2) | x_byte
-;;;; Colour attribute layout at 5800h-5AFFh:
-;;;;   attr_addr(x_byte, y) = 5800h + ((y >> 3) * 32) + x_byte
-;;;;   bits 2..0 = INK, bits 5..3 = PAPER, bit 6 = BRIGHT, bit 7 = FLASH (16-frame phase)
+;;;; A pixel is src/isa/zxula/pixel.lisp's.
 
 (in-package :sys.zxspec)
-
-(declaim (type (simple-array u32 (16)) *zx-palette*))
-
-;; Authentic 16-colour ZX Spectrum palette: 0..7 normal, 8..15 bright (#x00RRGGBB)
-(defparameter *zx-palette*
-  (make-array 16 :element-type 'u32
-              :initial-contents '(#x000000 #x0000D7 #xD70000 #xD700D7
-                                  #x00D700 #x00D7D7 #xD7D700 #xD7D7D7
-                                  #x000000 #x0000FF #xFF0000 #xFF00FF
-                                  #x00FF00 #x00FFFF #xFFFF00 #xFFFFFF)))
 
 ;; The beeper swings 0.7 of the host's full scale about 0: the EAR bit is 0 or 7 tenths, less 0.35.
 (define-machine-sound ula-audio
@@ -27,53 +13,36 @@
   (:full 10 -0.35))
 
 (defun ula-power-on ()
-  "reset ULA border, beeper, framebuffer and 48 kHz resampler"
+  "reset ULA border, beeper and 48 kHz resampler"
   (setq *ula-border* 7 *ula-ear* 0 *ula-mic* 0)
   (ula-audio-power-on)
-  (let ((white (aref *zx-palette* 7)))
-    (declare (type u32 white))
-    (dotimes (i (* +screen-w+ +screen-h+))
-      (mem-write 32 (+ +screen+ (* i 4)) white :le)))
   nil)
 
+;; A line's registers are kept as it begins, and the bytes that it reads of the 16 KiB from 4000h (LIB:DEFINE-PICTURE-ROWS):
+;; its 32 of the bitmap and the 32 of its row of cells. The bus map (mem.lisp) marks the pages that are written.
+(declaim (type (simple-array u8 (64)) *vram-marks*) (type u32 *ula-py*))
+(defvar *vram-marks* (make-array 64 :element-type 'u8 :initial-element 0))    ; a page of 256 bytes was written
+(defparameter *ula-py* 0 "the line's place in the paper: 192 or more is border")
+(define-run-variables *vram-marks* *ula-py*)
+
+(define-picture-rows zx-rows
+  :isa isa.zxula:screen :step isa.zxula:screen-step :state (isa.zxula:make-screen)
+  :size (320 240) :x isa.zxula::x :y isa.zxula::y :colour isa.zxula::rgb
+  :program (4 k (isa.zxula:screen-insn k))
+  :values ((isa.zxula::border *ula-border*) (isa.zxula::flash (isa.zxula:zx-flash *frames*)))
+  :memories ((isa.zxula::memory 16384 i (if (< i isa.zxula:+screen-bytes+) (mem-read 8 (+ +ram+ #x4000 i)) 0)
+                                 :page 256 :marks *vram-marks*
+                                 :seen (p (and (< *ula-py* 192)
+                                               (or (= p (logior (ash (logand *ula-py* #xC0) -3) (logand *ula-py* 7)))
+                                                   (= p (+ 24 (ash *ula-py* -6)))))))))
+
 (defun ula-render-line (scanline)
-  "render PAL scanline SCANLINE (0..311) into 320x240 framebuffer when visible (40..279)"
+  "PAL scanline SCANLINE (0..311) begins: a line of the 320x240 picture when visible (40..279), the first of them first"
   (declare (type u16 scanline))
-  (when (or (< scanline +first-vis-line+)
-            (>= scanline (+ +first-vis-line+ +screen-h+)))
-    (return-from ula-render-line nil))
-  (let* ((y (- scanline +first-vis-line+))
-         (row-ea (+ +screen+ (* y +screen-w+ 4)))
-         (bcol (aref *zx-palette* (logand *ula-border* 7))))
-    (declare (type u32 y row-ea bcol))
-    (if (or (< y +border-y+) (>= y (+ +border-y+ 192)))
-        ;; Top or bottom border scanline
-        (dotimes (x +screen-w+)
-          (mem-write 32 (+ row-ea (* x 4)) bcol :le))
-        ;; Active scanline: 32px left border + 256px paper + 32px right border
-        (let* ((py (- y +border-y+))
-               (bmp-base (logior #x4000
-                                 (ash (logand py #xC0) 5)
-                                 (ash (logand py #x07) 8)
-                                 (ash (logand py #x38) 2)))
-               (attr-base (+ #x5800 (* (ash py -3) 32)))
-               (flash-inv (logand (ash *frames* -4) 1)))
-          (declare (type u32 py bmp-base attr-base) (type u64 flash-inv))
-          (dotimes (x +border-x+)
-            (mem-write 32 (+ row-ea (* x 4)) bcol :le)
-            (mem-write 32 (+ row-ea (* (+ +border-x+ 256 x) 4)) bcol :le))
-          (dotimes (col 32)
-            (let* ((bits (mem-read 8 (+ +ram+ bmp-base col)))
-                   (attr (mem-read 8 (+ +ram+ attr-base col)))
-                   (bright (if (logbitp 6 attr) 8 0))
-                   (ink-i (logior (logand attr 7) bright))
-                   (pap-i (logior (logand (ash attr -3) 7) bright))
-                   (swap (and (logbitp 7 attr) (= flash-inv 1)))
-                   (fg (aref *zx-palette* (if swap pap-i ink-i)))
-                   (bg (aref *zx-palette* (if swap ink-i pap-i)))
-                   (x0 (+ +border-x+ (* col 8))))
-              (declare (type u8 bits attr bright ink-i pap-i) (type u32 fg bg x0))
-              (dotimes (px 8)
-                (mem-write 32 (+ row-ea (* (+ x0 px) 4))
-                           (if (logbitp (- 7 px) bits) fg bg) :le)))))))
+  (when (and (>= scanline +first-vis-line+)
+             (< scanline (+ +first-vis-line+ +screen-h+)))
+    (let ((y (- scanline +first-vis-line+)))
+      (declare (type u32 y))
+      (setq *ula-py* (wrap 32 (- y +border-y+)))
+      (zx-rows-line y)))
   nil)

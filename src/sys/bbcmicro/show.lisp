@@ -3,4 +3,4 @@
 
 (in-package :sys.bbcmicro)
 
-(define-picture-show bbc-show (bbc-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+(define-picture-show bbc-show (bbc-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::bbcvula-screen-nodes :rows bbc-rows)

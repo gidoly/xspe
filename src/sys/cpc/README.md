@@ -16,7 +16,7 @@ scanout, 52-line HSync 300 Hz IRQ divider, 128 KiB RAM & ROM banking), AY-3-8912
 | `package.lisp` | `:sys.cpc` package and exports |
 | `sched.lisp` | PAL 4.00 MHz timing (256 T-states/line, 312 lines/frame) and 128 KiB RAM layout |
 | `audio.lisp` | AY-3-8912 (1 MHz) resampled to 48 kHz stereo f32 blocks |
-| `ga.lisp` | Gate Array hardware palette, Modes 0/1/2 640x200 renderer, and 52-line IRQ divider |
+| `ga.lisp` | Gate Array pens and inks, the picture's lines over `src/isa/cpcga`'s pixel, and the 52-line IRQ divider |
 | `mem.lisp` | 128 KiB RAM/ROM banking, PPI-to-PSG bridge, and high-byte Z80 I/O decode |
 | `loader.lisp` | CPCEMU `.sna` snapshot, raw Z80 binary, and optional `--lrom`/`--urom` loader |
 | `present.lisp`, `show.lisp` | 640x200 picture hashing and presenter hook |

@@ -18,7 +18,7 @@ binary / optional MOS OS ROM loader.
 | `package.lisp` | `:sys.bbcmicro` package and exports |
 | `sched.lisp` | PAL 2.00 MHz timing (128 cycles/line, 312 lines/frame) and flat memory layout |
 | `audio.lisp` | SN76489 PSG (4 MHz) resampled to 48 kHz stereo f32 blocks |
-| `vula.lisp` | Video ULA palette & 640x256 Modes 0/1/2/4/5 scanline renderer |
+| `vula.lisp` | Video ULA control and palette, and the picture's lines over `src/isa/bbcvula`'s pixel |
 | `mem.lisp` | SHEILA I/O decode, IC32 slow bus, dual 6522 VIAs, and 6502 bus hooks |
 | `loader.lisp` | 4-byte `addr+len` binary, flat binary, and optional `--os`/`--srom` loader |
 | `present.lisp`, `show.lisp` | 640x256 picture hashing and presenter hook |

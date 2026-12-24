@@ -3,4 +3,4 @@
 
 (in-package :sys.cpc)
 
-(define-picture-show cpc-show (cpc-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+(define-picture-show cpc-show (cpc-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::cpcga-screen-nodes :rows cpc-rows)

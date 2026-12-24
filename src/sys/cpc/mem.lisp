@@ -44,6 +44,12 @@
       (setf (aref *cpc-keys* 9) j)))
   nil)
 
+(defun cpc-ram-mark (page off)
+  "byte OFF of the RAM's 16 KiB page PAGE is written: a line of the picture may read it"
+  (declare (type u8 page) (type u32 off))
+  (when (< page 4) (mark-picture-page *vram-marks* 256 (+ (* page #x4000) off)))
+  nil)
+
 ;;; ---- the Gate Array's RAM banking --------------------------------------------------------------
 
 (defun cpc-ram-page (bank)
@@ -87,6 +93,8 @@
   (lower #x0000 #x4000 :rom +lrom+ :wraps *lrom-size* :when (and (not (logbitp 2 *ga-rmr*)) (> *lrom-size* 0)))
   (upper #xC000 #x4000 :rom +urom+ :wraps *urom-size*
          :when (and (not (logbitp 3 *ga-rmr*)) (= *cpc-urom-sel* 0) (> *urom-size* 0)))
+  ;; the picture reads the base 64 KiB, pages 0 to 3
+  (marks #x0000 #x4000 :count 4 :also t :write (cpc-ram-mark (cpc-ram-page i) off))
   (ram0  #x0000 #x4000 :ram +ram+ :from (* (cpc-ram-page 0) #x4000))
   (ram1  #x4000 #x4000 :ram +ram+ :from (* (cpc-ram-page 1) #x4000))
   (ram2  #x8000 #x4000 :ram +ram+ :from (* (cpc-ram-page 2) #x4000))

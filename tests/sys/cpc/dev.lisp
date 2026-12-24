@@ -21,6 +21,16 @@
   (cpc-write8 #xC000 #xFF)            ; all 4 pixels in byte 0 = pen 3
   (ga-render-line 0)
   (chk "mode1-pix0" (ga-pixel 0 0) #xFF0000)
+  ;; a line shows memory and inks as they were when it was drawn
+  (ga-render-line 1)
+  (cpc-write8 #xC000 0)
+  (ga-render-line 2)
+  (isa.z80::z80-io-write8 #x7F00 #x00) ; select pen 0
+  (isa.z80::z80-io-write8 #x7F00 #x4B) ; ink = bright white
+  (ga-render-line 3)
+  (chk "line-1-stays" (ga-pixel 0 1) #xFF0000)
+  (chk "line-2-written" (ga-pixel 0 2) #x000080)
+  (chk "line-3-inked" (ga-pixel 0 3) #xFFFFFF)
 
   ;; 2. 128 KiB CPC 6128 RAM banking (C4h maps Bank 4 into 4000h-7FFFh)
   (cpc-write8 #x4010 #x11)            ; bank 1

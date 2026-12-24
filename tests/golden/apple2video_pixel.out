@@ -1,0 +1,4 @@
+apple2video: lines of a wrong kind, 8 sets of switches: 0
+apple2video-judge: 24 states, 26880 pixels; differ: the instructions 0, the graph 0, the optimized graph 0
+apple2video-judge: 6 instructions left out one by one, not missed: 0
+[exit 0]

@@ -5,7 +5,8 @@
 # - apple2_mkbin / apple2_kit: runs a generated binary in kit.apple2.mos6502.hle.
 if(XSPE_MACHINE STREQUAL "apple2")
     set(apple2_t ${CMAKE_CURRENT_LIST_DIR})
-    set(apple2_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502} ${XSPE_APPLE2})
+    set(apple2_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502} ${XSPE_APPLE2VIDEO} ${XSPE_APPLE2})
+    xspe_picture_tests(apple2 ${apple2_lisp})
     xspe_eval_test(apple2_dev ${apple2_lisp} ${apple2_t}/dev.lisp)
     xspe_eval_test(apple2_low ${apple2_lisp} ${apple2_t}/low.lisp ${apple2_t}/run.lisp)
     xspe_lower_test(apple2_low ${apple2_lisp} ${apple2_t}/low.lisp)
