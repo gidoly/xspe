@@ -690,6 +690,10 @@ int32_t CTIL_N(host_dx12p_read_image_rect)(uint32_t image, uint32_t x, uint32_t 
 	uint32_t offset, uint32_t texel_bytes, uint32_t plane);
 uint32_t CTIL_N(host_dx12p_pixel)(uint32_t x, uint32_t y);
 int32_t CTIL_N(host_dx12p_dump)(const char *path);
+uint64_t CTIL_N(host_dx12p_so_buf_make)(uint64_t bytes);
+void CTIL_N(host_dx12p_so_buf_free)(uint64_t gpu_va);
+void CTIL_N(host_dx12p_so_barrier)(uint64_t gpu_va, uint32_t to_uav);
+uint32_t CTIL_N(host_dx12p_so_bind)(uint64_t b0, uint64_t b1, uint64_t b2, uint64_t b3, uint32_t param_off);
 uint32_t CTIL_N(host_dx12p_format_features)(uint32_t format);
 void CTIL_N(host_dx12p_say_depth_formats)(void);
 uint32_t CTIL_N(host_dx12p_shade_debug)(void);

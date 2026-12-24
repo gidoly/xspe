@@ -439,6 +439,18 @@
 (defhost host-dx12p-dump ((path string)) s32
   (dx12p-trace "dump" path)
   0)
+(defhost host-dx12p-so-buf-make ((bytes u64)) u64
+  (declare (ignore bytes))
+  0)
+(defhost host-dx12p-so-buf-free ((gpu-va u64)) nil
+  (declare (ignore gpu-va))
+  nil)
+(defhost host-dx12p-so-barrier ((gpu-va u64) (to-uav u32)) nil
+  (declare (ignore gpu-va to-uav))
+  nil)
+(defhost host-dx12p-so-bind ((b0 u64) (b1 u64) (b2 u64) (b3 u64) (param-off u32)) u32
+  (declare (ignore b0 b1 b2 b3 param-off))
+  0)
 
 ;; Run-layer title compatibility (src/run/machine.lisp)
 (defun host-vkp-title (c)

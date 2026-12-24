@@ -581,7 +581,11 @@
     (buffer u64) (offset u64) (size u64) (type (enum index-type)) (address u64))
   ;; transform feedback / stream-out target buffers (up to 4 streams)
   (stream-out-buffer (:index 4 :binding t)
-    (buffer u64) (offset u64) (size u64) (address u64) (stride u32))
+    (buffer u64) (offset u64) (size u64) (address u64) (stride u32)
+    (comp-count u8) (stream u8))
+  ;; abstract per-component stream-out capture layout (4 buffers x 128 dwords; kind = #xFF skips)
+  (stream-out-slot (:index 512 :binding t)
+    (kind u8 #xFF) (index u8 #xFF) (comp u8 #xFF))
   ;; conditional rendering / predication: skips draws and clears based on memory/query state
   (condition (:binding t)
     (mode (enum condition-mode)) (invert u1) (address u64) (buffer u64) (offset u64))
@@ -1928,3 +1932,195 @@ Returns the number of packed items."
     "Derived host-visible BAR upload ring cap in bytes for MODEL, defaulting to DEFAULT when uncapped."
     (let ((cap (gfx-bar-upload-cap-bytes model shared-p)))
       (if cap (min default cap) default))))
+
+;;; ---- Shared GPU-resident stream-out buffer table (used by Vulkan, DX12, Metal) -------------------------------
+
+(defconstant +gfx-so-entries+ 16)
+(declaim (type (simple-array (unsigned-byte 64) (16)) *gfx-so-va* *gfx-so-size* *gfx-so-write-ptr* *gfx-so-hi*
+               *gfx-so-host-buf* *gfx-so-host-sz*)
+         (type (simple-array (unsigned-byte 32) (16)) *gfx-so-stride*)
+         (type (simple-array (unsigned-byte 8) (16)) *gfx-so-valid* *gfx-so-dirty*)
+         (type (unsigned-byte 32) *gfx-so-next*))
+(defparameter *gfx-so-va* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *gfx-so-size* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *gfx-so-write-ptr* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *gfx-so-hi* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *gfx-so-stride* (make-array 16 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *gfx-so-host-buf* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *gfx-so-host-sz* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *gfx-so-valid* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *gfx-so-dirty* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *gfx-so-next* 0)
+
+(defun gfx-so-find (va size)
+  "Find live stream-out table slot covering [VA, VA + SIZE), or +GFX-SO-ENTRIES+."
+  (declare (type (unsigned-byte 64) va size))
+  (when (> size (- #xFFFFFFFFFFFFFFFF va))
+    (return-from gfx-so-find +gfx-so-entries+))
+  (let ((end (+ va size)))
+    (declare (type (unsigned-byte 64) end))
+    (dotimes (i +gfx-so-entries+ +gfx-so-entries+)
+      (when (= (aref *gfx-so-valid* i) 1)
+        (let* ((sva (aref *gfx-so-va* i))
+               (ssz (aref *gfx-so-size* i))
+               (send (if (> ssz (- #xFFFFFFFFFFFFFFFF sva)) #xFFFFFFFFFFFFFFFF (+ sva ssz))))
+          (declare (type (unsigned-byte 64) sva ssz send))
+          (when (and (<= sva va) (>= send end))
+            (return-from gfx-so-find i)))))))
+
+(defun gfx-so-lookup-vb (va &optional (stride 0))
+  "Find live stream-out table slot whose written range contains vertex buffer VA (matching STRIDE when > 0), or +GFX-SO-ENTRIES+."
+  (declare (type (unsigned-byte 64) va) (type (unsigned-byte 32) stride))
+  (let ((best +gfx-so-entries+)
+        (best-sz #xFFFFFFFFFFFFFFFF))
+    (declare (type (unsigned-byte 32) best) (type (unsigned-byte 64) best-sz))
+    (dotimes (i +gfx-so-entries+ best)
+      (when (and (= (aref *gfx-so-valid* i) 1)
+                 (/= (aref *gfx-so-host-buf* i) 0)
+                 (>= (aref *gfx-so-dirty* i) 1)
+                 (<= (aref *gfx-so-va* i) va)
+                 (< va (+ (aref *gfx-so-va* i) (aref *gfx-so-hi* i)))
+                 (or (= stride 0) (= (aref *gfx-so-stride* i) 0) (= (aref *gfx-so-stride* i) stride)))
+        (let ((sz (aref *gfx-so-size* i)))
+          (declare (type (unsigned-byte 64) sz))
+          (when (or (= (aref *gfx-so-va* i) va) (< sz best-sz))
+            (setq best i best-sz sz)
+            (when (= (aref *gfx-so-va* i) va)
+              (return-from gfx-so-lookup-vb i))))))))
+
+(defun gfx-so-alloc (va size)
+  "Reuse matching slot for [VA, VA + SIZE) or allocate a fresh/evicted slot index 0..15."
+  (declare (type (unsigned-byte 64) va size))
+  (let ((hit (gfx-so-find va size)))
+    (declare (type (unsigned-byte 32) hit))
+    (when (< hit +gfx-so-entries+)
+      (return-from gfx-so-alloc hit)))
+  (dotimes (i +gfx-so-entries+)
+    (when (= (aref *gfx-so-valid* i) 0)
+      (setf (aref *gfx-so-valid* i) 1
+            (aref *gfx-so-va* i) va
+            (aref *gfx-so-size* i) size
+            (aref *gfx-so-write-ptr* i) 0
+            (aref *gfx-so-hi* i) 0
+            (aref *gfx-so-stride* i) 0
+            (aref *gfx-so-dirty* i) 0)
+      (return-from gfx-so-alloc i)))
+  (let ((slot (logand *gfx-so-next* 15)))
+    (declare (type (unsigned-byte 32) slot))
+    (setq *gfx-so-next* (logand (+ *gfx-so-next* 1) 15))
+    (let ((keep-vb (if (and (/= (aref *gfx-so-host-buf* slot) 0) (= (aref *gfx-so-dirty* slot) 2)) 2 0)))
+      (declare (type (unsigned-byte 8) keep-vb))
+      (setf (aref *gfx-so-valid* slot) 1
+            (aref *gfx-so-va* slot) va
+            (aref *gfx-so-size* slot) size
+            (aref *gfx-so-write-ptr* slot) 0
+            (aref *gfx-so-hi* slot) 0
+            (aref *gfx-so-stride* slot) 0
+            (aref *gfx-so-dirty* slot) keep-vb))
+    slot))
+
+(defun gfx-so-clear-slot (i)
+  "Clear metadata for stream-out slot I (caller releases host buffer handle if non-zero)."
+  (declare (type (unsigned-byte 32) i))
+  (when (< i +gfx-so-entries+)
+    (setf (aref *gfx-so-valid* i) 0
+          (aref *gfx-so-dirty* i) 0
+          (aref *gfx-so-va* i) 0
+          (aref *gfx-so-size* i) 0
+          (aref *gfx-so-write-ptr* i) 0
+          (aref *gfx-so-hi* i) 0
+          (aref *gfx-so-stride* i) 0
+          (aref *gfx-so-host-buf* i) 0
+          (aref *gfx-so-host-sz* i) 0))
+  nil)
+
+(defun gfx-so-reset ()
+  "Clear all stream-out table metadata (call after freeing host buffers)."
+  (dotimes (i +gfx-so-entries+) (gfx-so-clear-slot i))
+  (setq *gfx-so-next* 0)
+  nil)
+
+(defun gfx-so-overlaps-p (i va bytes)
+  "1 when live stream-out slot I overlaps guest range [VA, VA + BYTES), else 0."
+  (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) va bytes))
+  (if (and (< i +gfx-so-entries+) (= (aref *gfx-so-valid* i) 1) (> bytes 0))
+      (let* ((a (aref *gfx-so-va* i))
+             (asz (aref *gfx-so-size* i))
+             (ae (if (> asz (- #xFFFFFFFFFFFFFFFF a)) #xFFFFFFFFFFFFFFFF (+ a asz)))
+             (be (if (> bytes (- #xFFFFFFFFFFFFFFFF va)) #xFFFFFFFFFFFFFFFF (+ va bytes))))
+        (declare (type (unsigned-byte 64) a asz ae be))
+        (if (and (< a be) (< va ae)) 1 0))
+      0))
+
+(defun gfx-so-invalidate-range (va bytes)
+  "Invalidate any live stream-out slot overlapping guest write [VA, VA + BYTES) without freeing host buffers.
+   Preserves dirty=2 (VB-read state) so the next SO write still emits a WaR barrier; hi=0 blocks VB lookup."
+  (declare (type (unsigned-byte 64) va bytes))
+  (when (> bytes 0)
+    (dotimes (i +gfx-so-entries+)
+      (when (= (gfx-so-overlaps-p i va bytes) 1)
+        (when (= (aref *gfx-so-dirty* i) 1)
+          (setf (aref *gfx-so-dirty* i) 0))
+        (setf (aref *gfx-so-hi* i) 0))))
+  nil)
+
+(defun gfx-so-decode-hw-attr (attr)
+  "Decode stream-out layout byte ATTR to (values shade-slot-kind index comp), or (#xFF #xFF #xFF)."
+  (declare (type (unsigned-byte 32) attr))
+  (cond ((= attr #xFF) (values #xFF #xFF #xFF))
+        ((and (>= attr #x1C) (<= attr #x1F)) (values (gfx-code shade-slot position) 0 (- attr #x1C)))
+        ((= attr #x1B) (values (gfx-code shade-slot point-size) 0 0))
+        ((and (>= attr #x20) (<= attr #x9F))
+         (let ((d (- attr #x20)))
+           (declare (type (unsigned-byte 32) d))
+           (values (gfx-code shade-slot varying) (ash d -2) (logand d 3))))
+        ((and (>= attr #xB0) (<= attr #xB7)) (values (gfx-code shade-slot clip-distance) (- attr #xB0) 0))
+        (t (values #xFF #xFF #xFF))))
+
+(defun gfx-so-put-layout-word (gfx buf w word cc)
+  "Unpack up to 4 layout bytes from WORD into GFX stream-out-slot for buffer BUF word W (up to CC)."
+  (declare (type gfx gfx) (type (unsigned-byte 32) buf w word cc))
+  (let ((sbase (* buf 128)))
+    (declare (type (unsigned-byte 32) sbase))
+    (dotimes (c 4)
+      (let ((k (+ (ash w 2) c)))
+        (declare (type (unsigned-byte 32) k))
+        (when (< k cc)
+          (multiple-value-bind (sk si sc) (gfx-so-decode-hw-attr (logand (ash word (* -8 c)) #xFF))
+            (setf (gfx-ref gfx stream-out-slot (+ sbase k) kind) sk
+                  (gfx-ref gfx stream-out-slot (+ sbase k) index) si
+                  (gfx-ref gfx stream-out-slot (+ sbase k) comp) sc))))))
+  nil)
+
+(defun gfx-so-layout-hash (gfx)
+  "FNV-1a 64-bit hash of GFX's active stream-out layout (0 when stream-out disabled or empty)."
+  (declare (type gfx gfx))
+  (when (= (gfx-ref gfx stream-out enable) 0)
+    (return-from gfx-so-layout-hash 0))
+  (let ((h #xCBF29CE484222325) (any 0))
+    (declare (type (unsigned-byte 64) h) (type (unsigned-byte 32) any))
+    (dotimes (b 4)
+      (let ((st (gfx-ref gfx stream-out-buffer b stride))
+            (cc (gfx-ref gfx stream-out-buffer b comp-count)))
+        (declare (type (unsigned-byte 32) st cc))
+        (when (and (> st 0) (> cc 0))
+          (setq any 1
+                h (wrap 64 (* (logxor h (the (unsigned-byte 64) (logior b (ash st 8) (ash cc 40)))) #x100000001B3)))
+          (let ((base (* b 128)))
+            (declare (type (unsigned-byte 32) base))
+            (dotimes (k (min 128 cc))
+              (let ((idx (+ base k)))
+                (declare (type (unsigned-byte 32) idx))
+                (setq h (wrap 64 (* (logxor h (the (unsigned-byte 64)
+                                                   (logior (gfx-ref gfx stream-out-slot idx kind)
+                                                           (ash (gfx-ref gfx stream-out-slot idx index) 8)
+                                                           (ash (gfx-ref gfx stream-out-slot idx comp) 16))))
+                                    #x100000001B3)))))))))
+    (if (= any 0) 0 (if (= h 0) 1 h))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export '(+gfx-so-entries+ *gfx-so-va* *gfx-so-size* *gfx-so-write-ptr* *gfx-so-hi* *gfx-so-stride*
+            *gfx-so-host-buf* *gfx-so-host-sz* *gfx-so-valid* *gfx-so-dirty*
+            gfx-so-find gfx-so-lookup-vb gfx-so-alloc gfx-so-clear-slot gfx-so-reset
+            gfx-so-overlaps-p gfx-so-invalidate-range gfx-so-decode-hw-attr gfx-so-put-layout-word gfx-so-layout-hash)
+          :core))

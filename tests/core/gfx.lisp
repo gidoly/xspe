@@ -325,3 +325,66 @@
           (let ((kb3 (gfx-hash-graphics-pipeline dst (gfx-code topology triangle-list) 1)))
             (when (= kb2 kb3)
               (error "core_gfx: gfx-hash-graphics-pipeline ignored vertex attribute / divisor"))))))))
+
+;; 13. stream-out table aliasing (dirty=1 and dirty=2), layout decode, and hash
+(progn
+  (gfx-so-reset)
+  (let ((s (gfx-so-alloc #x262803D0 #x8CA00))
+        (g (make-gfx)))
+    (setf (aref *gfx-so-host-buf* s) #xCAFE0001
+          (aref *gfx-so-host-sz* s) #x8CA00
+          (aref *gfx-so-hi* s) #x4380
+          (aref *gfx-so-stride* s) 24
+          (aref *gfx-so-dirty* s) 1)
+    (unless (and (= (gfx-so-lookup-vb #x26280A60 24) s)
+                 (= (gfx-so-lookup-vb #x26281870 24) s)
+                 (= (gfx-so-lookup-vb #x26280A60 20) +gfx-so-entries+)
+                 (= (gfx-so-lookup-vb #x26290000 24) +gfx-so-entries+)
+                 (= (gfx-so-overlaps-p s #x26280A60 64) 1)
+                 (= (gfx-so-overlaps-p s #x1000 64) 0))
+      (error "core_gfx: stream-out dirty=1 lookup failed"))
+    (setf (aref *gfx-so-dirty* s) 2)
+    (unless (= (gfx-so-lookup-vb #x26281870 24) s)
+      (error "core_gfx: stream-out dirty=2 lookup failed"))
+    (gfx-so-invalidate-range #x26280A60 64)
+    (unless (and (= (aref *gfx-so-dirty* s) 2)
+                 (= (aref *gfx-so-hi* s) 0)
+                 (= (gfx-so-lookup-vb #x26281870 24) +gfx-so-entries+))
+      (error "core_gfx: stream-out invalidate-range (dirty=2) failed"))
+    (setf (aref *gfx-so-dirty* s) 1 (aref *gfx-so-hi* s) #x4380)
+    (gfx-so-invalidate-range #x26280A60 64)
+    (unless (and (= (aref *gfx-so-dirty* s) 0)
+                 (= (aref *gfx-so-hi* s) 0)
+                 (= (gfx-so-lookup-vb #x26281870 24) +gfx-so-entries+))
+      (error "core_gfx: stream-out invalidate-range (dirty=1) failed"))
+    (unless (and (= (gfx-so-find #xFFFFFFFFFFFFFFF0 #x100) +gfx-so-entries+)
+                 (= (gfx-so-overlaps-p s #xFFFFFFFFFFFFFFF0 #x100) 0))
+      (error "core_gfx: stream-out u64 wrap guard failed"))
+    (setf (gfx-ref g stream-out enable) 1
+          (gfx-ref g stream-out-buffer 0 stride) 24
+          (gfx-ref g stream-out-buffer 0 comp-count) 6)
+    (gfx-so-put-layout-word g 0 0 #x201E1D1C 6)
+    (gfx-so-put-layout-word g 0 1 #x00002221 6)
+    (unless (and (= (gfx-ref g stream-out-slot 0 kind) (gfx-code shade-slot position))
+                 (= (gfx-ref g stream-out-slot 0 comp) 0)
+                 (= (gfx-ref g stream-out-slot 3 kind) (gfx-code shade-slot varying))
+                 (= (gfx-ref g stream-out-slot 3 index) 0)
+                 (= (gfx-ref g stream-out-slot 3 comp) 0)
+                 (= (gfx-ref g stream-out-slot 5 comp) 2)
+                 (/= (gfx-so-layout-hash g) 0))
+      (error "core_gfx: stream-out layout decode/hash failed"))
+    ;; Eviction preserves dirty=2 (VB-read state) on reused host buffer while hi=0 blocks stale aliasing
+    (gfx-so-reset)
+    (dotimes (i +gfx-so-entries+)
+      (let ((k (gfx-so-alloc (+ #x100000 (* i #x1000)) #x1000)))
+        (setf (aref *gfx-so-host-buf* k) (+ #xBEEF0000 k)
+              (aref *gfx-so-host-sz* k) #x1000
+              (aref *gfx-so-hi* k) #x100
+              (aref *gfx-so-dirty* k) 2)))
+    (let ((ev (gfx-so-alloc #x200000 #x1000)))
+      (unless (and (= ev 0)
+                   (= (aref *gfx-so-dirty* ev) 2)
+                   (= (aref *gfx-so-hi* ev) 0)
+                   (= (gfx-so-lookup-vb #x200000 0) +gfx-so-entries+))
+        (error "core_gfx: stream-out eviction dirty=2 preservation failed")))
+    (gfx-so-reset)))

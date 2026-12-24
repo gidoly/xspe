@@ -167,6 +167,7 @@
   (present-tmemo-invalidate)
   (gfx-win-reset)
   (gfx-win-wb-reset)
+  (gfx-so-reset)
   nil)
 
 (defun present-upload-chunk-at (p at)

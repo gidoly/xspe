@@ -611,6 +611,41 @@
                               (otherwise (gfx-code index-type uint32))))))
   nil)
 
+(defun mx-derive-stream-out (ch gfx)
+  "Sync Maxwell stream-out enable, buffers, and layout select of channel CH into GFX."
+  (declare (type (unsigned-byte 32) ch) (type gfx gfx))
+  (let ((en (mxf :3d set-stream-output enable (reg-3d ch set-stream-output))))
+    (declare (type (unsigned-byte 32) en))
+    (setf (gfx-ref gfx stream-out enable) en)
+    (when (/= en 0)
+      (dotimes (i 4)
+        (let* ((on (mxf :3d set-stream-out-buffer-enable v (reg-3d ch set-stream-out-buffer-enable i)))
+               (addr (mx-addr (reg-3d ch set-stream-out-buffer-address-a i)
+                              (reg-3d ch set-stream-out-buffer-address-b i)))
+               (sz (reg-3d ch set-stream-out-buffer-size i))
+               (off (reg-3d ch set-stream-out-buffer-load-write-pointer i))
+               (stride (reg-3d ch set-stream-out-control-stride i))
+               (cc (mxf :3d set-stream-out-control-component-count max
+                        (reg-3d ch set-stream-out-control-component-count i)))
+               (stm (mxf :3d set-stream-out-control-stream select
+                         (reg-3d ch set-stream-out-control-stream i)))
+               (active (and (= on 1) (/= addr 0) (> sz 0)))
+               (cc-act (if active (min 128 cc) 0)))
+          (declare (type (unsigned-byte 32) on sz off stride cc stm cc-act) (type (unsigned-byte 64) addr))
+          (setf (gfx-ref gfx stream-out-buffer i buffer) (if active addr 0)
+                (gfx-ref gfx stream-out-buffer i address) (if active addr 0)
+                (gfx-ref gfx stream-out-buffer i offset) (if active (min off sz) 0)
+                (gfx-ref gfx stream-out-buffer i size) (if active sz 0)
+                (gfx-ref gfx stream-out-buffer i stride) (if active stride 0)
+                (gfx-ref gfx stream-out-buffer i comp-count) cc-act
+                (gfx-ref gfx stream-out-buffer i stream) (if active stm 0))
+          (when (> cc-act 0)
+            (let ((lb (+ (mxr :3d set-stream-out-layout-select 0) (* i 32))))
+              (declare (type (unsigned-byte 32) lb))
+              (dotimes (w (ash (+ cc-act 3) -2))
+                (gfx-so-put-layout-word gfx i w (mx-r3d ch (+ lb w)) cc-act))))))))
+  nil)
+
 (defun mx-3d-derive (ch topology)
   "the abstract state *MX-GFX* from channel CH's 3D registers, for a draw of TOPOLOGY (a canonical code)"
   (declare (type (unsigned-byte 32) ch topology))
@@ -621,7 +656,8 @@
     (mx-derive-tests ch gfx)
     (mx-derive-blend ch gfx)
     (mx-derive-input ch gfx topology)
-    (mx-derive-constants ch gfx))
+    (mx-derive-constants ch gfx)
+    (mx-derive-stream-out ch gfx))
   (setf (aref *mx-3d-dirty* ch) 0
         *mx-3d-last-ch* ch)
   nil)
@@ -641,6 +677,7 @@
     (mx-derive-input ch gfx topology)
     (when (/= (logand dirty #x40) 0)
       (mx-derive-constants ch gfx))
+    (mx-derive-stream-out ch gfx)
     (setf (aref *mx-3d-dirty* ch) 0
           *mx-3d-last-ch* ch))
   nil)

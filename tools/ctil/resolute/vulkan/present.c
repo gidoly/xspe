@@ -389,6 +389,8 @@ static struct {
 	uint32_t nretire_views[FRAMES_IN_FLIGHT], cap_retire_views[FRAMES_IN_FLIGHT];
 	VkSampler *retire_samplers[FRAMES_IN_FLIGHT];
 	uint32_t nretire_samplers[FRAMES_IN_FLIGHT], cap_retire_samplers[FRAMES_IN_FLIGHT];
+	struct { VkBuffer buf; VkDeviceMemory mem; } *retire_so[FRAMES_IN_FLIGHT];
+	uint32_t nretire_so[FRAMES_IN_FLIGHT], cap_retire_so[FRAMES_IN_FLIGHT];
 	/* textures: the write-back buffer, the texture set layout */
 	VkBuffer wb_buf;
 	VkDeviceMemory wb_mem;
@@ -466,6 +468,18 @@ static struct {
 	uint64_t q_gen;
 	uint64_t q_accum;
 	uint32_t q_active;
+	/* transform feedback / stream-out (set 2: bindings 8..11 SO buffers, binding 12 dynamic params) */
+	int so_vertex_stores;
+	VkDescriptorSetLayout so_layout;
+	VkDescriptorPool so_pool[FRAMES_IN_FLIGHT];
+	VkBuffer so_dummy;
+	VkDeviceMemory so_dummy_mem;
+	struct { VkBuffer buf; VkDeviceMemory mem; VkDeviceSize sz; } so_bufs[16];
+	VkBuffer so_last_buf[4];
+	uint32_t so_last_chunk;
+	uint32_t so_last_slot;
+	int so_last_valid;
+	VkDescriptorSet so_last_set;
 } P;
 
 static void fail(const char *what, VkResult r)
@@ -544,14 +558,16 @@ static int make_buffer_in(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryP
 		return -1;
 	}
 	vkBindBufferMemory(P.dev, *buf, *mem, 0);
-	if (vkMapMemory(P.dev, *mem, 0, size, 0, &p) != VK_SUCCESS) {
-		vkDestroyBuffer(P.dev, *buf, NULL);
-		vkFreeMemory(P.dev, *mem, NULL);
-		*buf = VK_NULL_HANDLE;
-		*mem = VK_NULL_HANDLE;
-		return -1;
+	if (ptr) {
+		if (vkMapMemory(P.dev, *mem, 0, size, 0, &p) != VK_SUCCESS) {
+			vkDestroyBuffer(P.dev, *buf, NULL);
+			vkFreeMemory(P.dev, *mem, NULL);
+			*buf = VK_NULL_HANDLE;
+			*mem = VK_NULL_HANDLE;
+			return -1;
+		}
+		*ptr = p;
 	}
-	*ptr = p;
 	return 0;
 }
 
@@ -1102,6 +1118,13 @@ static void drain_retire(uint32_t s)
 		if (P.retire_samplers[s][i])
 			vkDestroySampler(P.dev, P.retire_samplers[s][i], NULL);
 	P.nretire_samplers[s] = 0;
+	for (i = 0; i < P.nretire_so[s]; i++) {
+		if (P.retire_so[s][i].buf)
+			vkDestroyBuffer(P.dev, P.retire_so[s][i].buf, NULL);
+		if (P.retire_so[s][i].mem)
+			vkFreeMemory(P.dev, P.retire_so[s][i].mem, NULL);
+	}
+	P.nretire_so[s] = 0;
 }
 
 static uint32_t active_retire_slot(void)
@@ -2109,6 +2132,8 @@ static int make_device(void)
 	f2.features.fragmentStoresAndAtomics = has.fragmentStoresAndAtomics;
 	f2.features.imageCubeArray = has.imageCubeArray;
 	P.image_cube_array = has.imageCubeArray == VK_TRUE;
+	f2.features.vertexPipelineStoresAndAtomics = has.vertexPipelineStoresAndAtomics;
+	P.so_vertex_stores = has.vertexPipelineStoresAndAtomics == VK_TRUE;
 #if defined(KIT_VK_FORMAT_PICK) && !defined(KIT_VK_DYNAMIC)
 	/* a spec or profile build samples the compressed formats the device has (present-pick-formats): enable them */
 	f2.features.textureCompressionBC = !key_off("textureCompressionBC") ? has.textureCompressionBC : VK_FALSE;
@@ -2819,7 +2844,43 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	if (make_upload())
 		goto open_fail_1;
 	{
-		VkDescriptorSetLayout sets[2];
+		VkDescriptorSetLayout sets[3];
+		VkDescriptorSetLayoutBinding sob[5];
+		VkDescriptorSetLayoutCreateInfo sdl;
+		VkDescriptorPoolSize sps[2];
+		VkDescriptorPoolCreateInfo spi;
+		uint32_t si;
+		memset(sob, 0, sizeof sob);
+		for (si = 0; si < 5; si++) {
+			sob[si].binding = 8u + si;
+			sob[si].descriptorType = si < 4 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+							: VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+			sob[si].descriptorCount = 1;
+			sob[si].stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+		}
+		memset(&sdl, 0, sizeof sdl);
+		sdl.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+		sdl.bindingCount = 5;
+		sdl.pBindings = sob;
+		if (vkCreateDescriptorSetLayout(P.dev, &sdl, NULL, &P.so_layout) != VK_SUCCESS)
+			goto open_fail_1;
+		CTIL_N(vk_record_set_layout)(P.so_layout, &sdl);
+		sps[0].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+		sps[0].descriptorCount = 4u * 256u;
+		sps[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+		sps[1].descriptorCount = 256u;
+		memset(&spi, 0, sizeof spi);
+		spi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+		spi.maxSets = 256u;
+		spi.poolSizeCount = 2;
+		spi.pPoolSizes = sps;
+		for (si = 0; si < FRAMES_IN_FLIGHT; si++)
+			if (vkCreateDescriptorPool(P.dev, &spi, NULL, &P.so_pool[si]) != VK_SUCCESS)
+				goto open_fail_1;
+		if (make_buffer_in(256, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+					VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+				   VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &P.so_dummy, &P.so_dummy_mem, NULL))
+			goto open_fail_1;
 		memset(&li, 0, sizeof li);
 		li.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 		if (make_texture_set_layout()) {
@@ -2830,7 +2891,8 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 		if (make_program_set())
 			goto open_fail_1;
 		sets[1] = P.prog_layout;            /* set 1: the programs' constants (src/present/program.lisp) */
-		li.setLayoutCount = 2;
+		sets[2] = P.so_layout;              /* set 2: stream-out buffers (8..11) + dynamic params (12) */
+		li.setLayoutCount = 3;
 		li.pSetLayouts = sets;
 		if (vkCreatePipelineLayout(P.dev, &li, NULL, &P.layout) != VK_SUCCESS)
 			goto open_fail_1;
@@ -3019,6 +3081,35 @@ void CTIL_N(host_vkp_close)(void)
 		vkDestroyDescriptorSetLayout(P.dev, P.raster_set_layout, NULL);
 	}
 	vkDestroyPipelineLayout(P.dev, P.layout, NULL);
+	for (i = 0; i < FRAMES_IN_FLIGHT; i++) {
+		drain_retire(i);
+		free(P.retire_so[i]);
+		P.retire_so[i] = NULL;
+		P.cap_retire_so[i] = 0;
+	}
+	for (i = 0; i < 16; i++)
+		if (P.so_bufs[i].buf) {
+			vkDestroyBuffer(P.dev, P.so_bufs[i].buf, NULL);
+			vkFreeMemory(P.dev, P.so_bufs[i].mem, NULL);
+			P.so_bufs[i].buf = VK_NULL_HANDLE;
+			P.so_bufs[i].mem = VK_NULL_HANDLE;
+			P.so_bufs[i].sz = 0;
+		}
+	if (P.so_dummy) {
+		vkDestroyBuffer(P.dev, P.so_dummy, NULL);
+		vkFreeMemory(P.dev, P.so_dummy_mem, NULL);
+		P.so_dummy = VK_NULL_HANDLE;
+		P.so_dummy_mem = VK_NULL_HANDLE;
+	}
+	for (i = 0; i < FRAMES_IN_FLIGHT; i++)
+		if (P.so_pool[i]) {
+			vkDestroyDescriptorPool(P.dev, P.so_pool[i], NULL);
+			P.so_pool[i] = VK_NULL_HANDLE;
+		}
+	if (P.so_layout) {
+		vkDestroyDescriptorSetLayout(P.dev, P.so_layout, NULL);
+		P.so_layout = VK_NULL_HANDLE;
+	}
 	vkDestroyDescriptorPool(P.dev, P.dpool, NULL);
 	vkDestroyDescriptorSetLayout(P.dev, P.prog_layout, NULL);
 	for (i = 0; i < FRAMES_IN_FLIGHT; i++)
@@ -3743,6 +3834,9 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 		vkResetDescriptorPool(P.dev, P.comp_pool[s], 0);
 		P.comp_sets[s] = 0;
 	}
+	if (P.so_pool[s])
+		vkResetDescriptorPool(P.dev, P.so_pool[s], 0);
+	P.so_last_valid = 0;
 	vkResetCommandBuffer(P.cb[s], 0);
 	memset(&bi, 0, sizeof bi);
 	bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -7006,3 +7100,164 @@ uint64_t CTIL_N(host_vkp_query_read)(void)
 	return P.q_accum;
 }
 #endif
+
+uint64_t CTIL_N(host_vkp_so_buf_make)(uint64_t bytes)
+{
+	uint32_t i;
+	VkDeviceSize sz = (bytes + 255u) & ~255ull;
+	if (!P.open || !P.so_vertex_stores || sz == 0)
+		return 0;
+	for (i = 0; i < 16; i++)
+		if (!P.so_bufs[i].buf) {
+			VkCommandBuffer zcb;
+			if (make_buffer_in(sz,
+					   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+					   VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+					   VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+					   &P.so_bufs[i].buf, &P.so_bufs[i].mem, NULL))
+				return 0;
+			zcb = one_shot_begin();
+			if (zcb) {
+				VkBufferMemoryBarrier zbb;
+				memset(&zbb, 0, sizeof zbb);
+				vkCmdFillBuffer(zcb, P.so_bufs[i].buf, 0, sz, 0);
+				zbb.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+				zbb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+				zbb.dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
+				zbb.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+				zbb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+				zbb.buffer = P.so_bufs[i].buf;
+				zbb.offset = 0;
+				zbb.size = sz;
+				vkCmdPipelineBarrier(zcb, VK_PIPELINE_STAGE_TRANSFER_BIT,
+						     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+						     0, 0, NULL, 1, &zbb, 0, NULL);
+				one_shot_end(zcb);
+			}
+			P.so_bufs[i].sz = sz;
+			return (uint64_t)(uintptr_t)P.so_bufs[i].buf;
+		}
+	return 0;
+}
+
+void CTIL_N(host_vkp_so_buf_free)(uint64_t buf_h)
+{
+	VkBuffer b = (VkBuffer)(uintptr_t)buf_h;
+	uint32_t i;
+	if (!b || !P.open)
+		return;
+	for (i = 0; i < 16; i++)
+		if (P.so_bufs[i].buf == b) {
+			VkBuffer old_buf = P.so_bufs[i].buf;
+			VkDeviceMemory old_mem = P.so_bufs[i].mem;
+			P.so_bufs[i].buf = VK_NULL_HANDLE;
+			P.so_bufs[i].mem = VK_NULL_HANDLE;
+			P.so_bufs[i].sz = 0;
+			P.so_last_valid = 0;
+			if (P.recording || P.submitted[0] || P.submitted[1]) {
+				uint32_t s = active_retire_slot();
+				if (P.nretire_so[s] == P.cap_retire_so[s]) {
+					uint32_t ncap = P.cap_retire_so[s] ? P.cap_retire_so[s] * 2u : 16u;
+					void *np = realloc(P.retire_so[s], (size_t)ncap * sizeof *P.retire_so[s]);
+					if (!np) {
+						device_wait_idle();
+						drain_retire(0);
+						drain_retire(1);
+						vkDestroyBuffer(P.dev, old_buf, NULL);
+						vkFreeMemory(P.dev, old_mem, NULL);
+						return;
+					}
+					P.retire_so[s] = np;
+					P.cap_retire_so[s] = ncap;
+				}
+				P.retire_so[s][P.nretire_so[s]].buf = old_buf;
+				P.retire_so[s][P.nretire_so[s]].mem = old_mem;
+				P.nretire_so[s]++;
+			} else {
+				vkDestroyBuffer(P.dev, old_buf, NULL);
+				vkFreeMemory(P.dev, old_mem, NULL);
+			}
+			return;
+		}
+}
+
+uint32_t CTIL_N(host_vkp_so_bind)(uint64_t cb_h, uint64_t b0, uint64_t b1, uint64_t b2, uint64_t b3, uint32_t param_off)
+{
+	VkCommandBuffer cb = (VkCommandBuffer)(uintptr_t)cb_h;
+	VkBuffer bufs[4];
+	uint32_t chunk, local, i;
+	if (!P.open || !P.so_vertex_stores || !cb || !P.so_layout || !P.up_chunk) {
+		return 0;
+	}
+	chunk = param_off / P.up_chunk;
+	local = param_off % P.up_chunk;
+	if (chunk >= P.up_n)
+		return 0;
+	bufs[0] = b0 ? (VkBuffer)(uintptr_t)b0 : P.so_dummy;
+	bufs[1] = b1 ? (VkBuffer)(uintptr_t)b1 : P.so_dummy;
+	bufs[2] = b2 ? (VkBuffer)(uintptr_t)b2 : P.so_dummy;
+	bufs[3] = b3 ? (VkBuffer)(uintptr_t)b3 : P.so_dummy;
+	if (!P.so_last_valid || P.so_last_slot != P.slot || P.so_last_chunk != chunk ||
+	    memcmp(P.so_last_buf, bufs, sizeof bufs) != 0) {
+		VkDescriptorSetAllocateInfo ai;
+		VkDescriptorSet set = VK_NULL_HANDLE;
+		VkDescriptorBufferInfo bi[5];
+		VkWriteDescriptorSet w[2];
+		memset(&ai, 0, sizeof ai);
+		ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+		ai.descriptorPool = P.so_pool[P.slot];
+		ai.descriptorSetCount = 1;
+		ai.pSetLayouts = &P.so_layout;
+		if (vkAllocateDescriptorSets(P.dev, &ai, &set) != VK_SUCCESS)
+			return 0;
+		for (i = 0; i < 4; i++) {
+			bi[i].buffer = bufs[i];
+			bi[i].offset = 0;
+			bi[i].range = VK_WHOLE_SIZE;
+		}
+		bi[4].buffer = P.up_buf[chunk];
+		bi[4].offset = 0;
+		bi[4].range = 32;
+		memset(w, 0, sizeof w);
+		w[0].sType = w[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		w[0].dstSet = w[1].dstSet = set;
+		w[0].dstBinding = 8;
+		w[0].descriptorCount = 4;
+		w[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+		w[0].pBufferInfo = bi;
+		w[1].dstBinding = 12;
+		w[1].descriptorCount = 1;
+		w[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+		w[1].pBufferInfo = &bi[4];
+		vkUpdateDescriptorSets(P.dev, 2, w, 0, NULL);
+		memcpy(P.so_last_buf, bufs, sizeof bufs);
+		P.so_last_chunk = chunk;
+		P.so_last_slot = P.slot;
+		P.so_last_set = set;
+		P.so_last_valid = 1;
+	}
+	vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, P.layout, 2, 1, &P.so_last_set, 1, &local);
+	return 1;
+}
+
+void CTIL_N(host_vkp_so_barrier)(uint64_t cb_h, uint64_t buf_h)
+{
+	VkCommandBuffer cb = (VkCommandBuffer)(uintptr_t)cb_h;
+	VkBuffer b = (VkBuffer)(uintptr_t)buf_h;
+	VkBufferMemoryBarrier bb;
+	if (!P.open || !cb || !b)
+		return;
+	memset(&bb, 0, sizeof bb);
+	bb.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+	bb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
+	bb.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+	bb.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	bb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	bb.buffer = b;
+	bb.offset = 0;
+	bb.size = VK_WHOLE_SIZE;
+	vkCmdPipelineBarrier(cb,
+			     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+			     VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
+			     0, 0, NULL, 1, &bb, 0, NULL);
+}

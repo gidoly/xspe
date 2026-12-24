@@ -190,6 +190,11 @@ void CTIL_N(host_vkp_query_end)(void);
 uint32_t CTIL_N(host_vkp_query_room)(void);
 void CTIL_N(host_vkp_query_clear)(void);
 uint64_t CTIL_N(host_vkp_query_read)(void);
+/* stream-out device-local buffers (set 2 bindings 8..12) */
+uint64_t CTIL_N(host_vkp_so_buf_make)(uint64_t bytes);
+void CTIL_N(host_vkp_so_buf_free)(uint64_t buf_h);
+uint32_t CTIL_N(host_vkp_so_bind)(uint64_t cb_h, uint64_t b0, uint64_t b1, uint64_t b2, uint64_t b3, uint32_t param_off);
+void CTIL_N(host_vkp_so_barrier)(uint64_t cb_h, uint64_t buf_h);
 /* the rasterizers' memory (src/present/raster.lisp) */
 int32_t CTIL_N(host_vkp_raster_open)(uint32_t width, uint32_t height, uint32_t bits);
 int32_t CTIL_N(host_vkp_recs_open)(uint32_t size, uint32_t kind);

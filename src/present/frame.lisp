@@ -1022,7 +1022,7 @@
     (when (> (gfx-ref g color-target count) (present-max-color-targets)) (present-note-targets-cut g))
     (setq any (if (/= depth 0) 1 0))
     (dotimes (i 8) (unless (= (aref want i) 0) (setq any 1)))
-    (when (= any 0)
+    (when (and (= any 0) (= (gfx-ref g stream-out enable) 0))
       (return-from present-pass 0))
     (unless (and (= (pr-pass-open p) 1) (= (pr-pass-count p) n) (= (pr-pass-depth p) depth)
                  (= (pr-pass-width p) w) (= (pr-pass-height p) h) (= (pr-pass-layers p) layers))

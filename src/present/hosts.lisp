@@ -480,6 +480,19 @@
   nil)
 (defhost host-vkp-query-read () u64
   0)
+;; stream-out device-local buffers (set 2 bindings 8..11 + dynamic params binding 12)
+(defhost host-vkp-so-buf-make ((bytes u64)) u64
+  (declare (ignore bytes))
+  0)
+(defhost host-vkp-so-buf-free ((buf u64)) nil
+  (declare (ignore buf))
+  nil)
+(defhost host-vkp-so-bind ((cb u64) (b0 u64) (b1 u64) (b2 u64) (b3 u64) (param-off u32)) u32
+  (declare (ignore cb b0 b1 b2 b3 param-off))
+  0)
+(defhost host-vkp-so-barrier ((cb u64) (buf u64)) nil
+  (declare (ignore cb buf))
+  nil)
 
 ;; a front end's waits and occlusion queries, as neutral entries (src/sys/nx/gpudraw.lisp): over the calls above
 (defmacro present-gpu-wait ()
