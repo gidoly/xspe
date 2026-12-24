@@ -232,6 +232,7 @@
 (defparameter *math-preludes*
   (list (list "math.h" (ph-math-h))
         (list "float.h" (ph-float-h))
+        (list "tgmath.h" (ph-tgmath-h))
         (list "stdbit.h" (ph-stdbit-h))
         (list "stdckdint.h"
               (ph-lines "#define __STDC_VERSION_STDCKDINT_H__ 202311L"
