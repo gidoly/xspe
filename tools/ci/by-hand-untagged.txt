@@ -35,7 +35,6 @@ picture src/sys/galaxian/video.lisp
 picture src/sys/jaguar/tom.lisp
 picture src/sys/mac/quadra800/dafb.lisp
 picture src/sys/neogeo/lspc.lisp
-picture src/sys/nes/render.lisp
 picture src/sys/odyssey2/vdc.lisp
 picture src/sys/pacman/video.lisp
 picture src/sys/pce/vdc.lisp

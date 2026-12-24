@@ -7,6 +7,7 @@
 if(XSPE_MACHINE STREQUAL "nes")
     set(nes_t ${CMAKE_CURRENT_LIST_DIR})
     set(nes_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502} ${XSPE_NES})
+    xspe_picture_tests(nes ${nes_lisp})     # the picture (src/isa/ppu2c02) while its registers are written: its hashes, its graph
     xspe_eval_test(nes_dev ${nes_lisp} ${nes_t}/dev.lisp)
     # the battery RAM's file: none, whole, longer, half, a full disk, one that cannot be read (tests/lib/onefile.lisp)
     xspe_eval_test(nes_save_file ${nes_lisp} ${PROJECT_SOURCE_DIR}/tests/lib/onefile.lisp ${nes_t}/saves.lisp)

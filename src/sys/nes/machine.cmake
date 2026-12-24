@@ -6,7 +6,9 @@
 set(XSPE_MACHINE_NAME "Nintendo Entertainment System")
 set(XSPE_MACHINE_MAKER "Nintendo")
 set(XSPE_MACHINE_KIND home)
-set(XSPE_GUESTS m6502)
+set(XSPE_GUESTS m6502 ppu2c02)
+# the picture's pixels on a graphics chip
+set(XSPE_MACHINE_PIXELS ppu2c02:picture)
 xspe_machine_models(m6502 rp2a03 REQUIRE rp2a03)
 set(XSPE_MACHINE_MODES hle mle lle)
 set(XSPE_M6502_BUS ON)

@@ -216,17 +216,18 @@
 (wr #x2001 #x1E)                        ; background and sprites, no left clip
 (to-dot 0 1)
 (to-dot 0 20)
-(check "a tile: pixel (0,0) is background colour 3, $30" (logand (mem-read 16 +screen+ :le) #x3F) #x30)
-(check "pixel (8,0) is the backdrop, $0F" (logand (mem-read 16 (+ +screen+ 16) :le) #x3F) #x0F)
 ;; the flags a dot makes show from the next dot [ACCURACYCOIN $2002 flag timing, 2]
 (to-dot 1 240)
+;; line 0 is over, so its pixels are there
+(check "a tile: pixel (0,0) is background colour 3, $30" (screen-pixel 0 0) (aref *rgb* #x30))
+(check "pixel (8,0) is the backdrop, $0F" (screen-pixel 8 0) (aref *rgb* #x0F))
 (loop until (= *ppu-dot* 256) do (ppu-dot))
 (check "pixel (254,1) made at dot 255: its sprite 0 hit not in PPUSTATUS yet" *s0hit* 0)
 (ppu-dot)
 (check "sprite 0 hit from dot 256 on, the dot after its pixel's" *s0hit* 1)
 (to-dot 1 260)
 (check "sprite 0 at X 254 on line 1: pixel (254,1) is the sprite's, $16"
-       (logand (mem-read 16 (+ +screen+ (* 2 (+ 254 256))) :le) #x3F) #x16)
+       (screen-pixel 254 1) (aref *rgb* #x16))
 (check "sprite 0 hit at X 254 [ACCURACYCOIN Sprite 0 Hit behavior, 6]" *s0hit* 1)
 
 ;; nine sprites on line 0: the ninth's range check is dot 130's (each copied sprite takes 8 dots from 65), and the
@@ -305,11 +306,15 @@
   (check (format nil "DMC: $4010 written ~A: the timer at ~D" (second c) (third c)) *dmc-timer* (third c)))
 (setq *dmc-dma* 0 *dmc-abort* 0 *dmc-left* 0)
 
+;; one of the chip's actions (src/isa/ppu2c02/actions.lisp) by itself
+(defun act (name &optional (field 0))
+  (isa.ppu2c02::run-action isa.ppu2c02::*chip* (isa.ppu2c02::action-word name field)))
+
 ;; the background shifters' serial inputs: 0 into the low plane, 1 into the high one, the attribute latch into the
 ;; attribute's [ACCURACYCOIN BG Serial In]
 (fresh)
 (setq *bg-lo* 0 *bg-hi* 0 *at-lo* 0 *at-hi* 0 *at-latch* 2)
-(bg-shift)
+(act 'shift)
 (check "BG shifters: one shift brings in low 0, high 1, attribute 0 and 1 (the latch's %10)"
        (logior (ash (logand *bg-lo* 1) 3) (ash (logand *bg-hi* 1) 2) (ash (logand *at-lo* 1) 1) (logand *at-hi* 1)) 5)
 
@@ -318,23 +323,24 @@
 (fresh)
 (mem-write 8 (+ +chr+ 16 5) #x80)       ; tile 1, row 5: its left pixel
 (setq *nunits* 2 *spr-y* 0 *spr-tile* 1 *spr-attr* 0 *spr-x* 40)
-(sprite-fetch-lo 261)
-(sprite-fetch-hi 261)
-(sprite-load 0 261)
+(setq *at-line* 261)
+(act 'sprite-low)
+(act 'sprite-high)
+(act 'load-unit 0)
 (setq *spr-y* 200)
-(sprite-fetch-lo 261)
-(sprite-fetch-hi 261)
-(sprite-load 1 261)
+(act 'sprite-low)
+(act 'sprite-high)
+(act 'load-unit 1)
 (check "pre-render fetch: Y 0 is in range of line 5, its row 5" (aref *unit-lo* 0) #x80)
 (check "pre-render fetch: Y 200 is out of range, transparent" (aref *unit-lo* 1) 0)
 
 ;; secondary OAM's address: its wrap past 31 raises the flag that holds it at 0 [ACCURACYCOIN Frozen OAM2 Increment]
 (fresh)
 (setq *oam2-addr* 30 *oam2-full* 0)
-(oam2-step)
-(oam2-step)
+(act 'oam2-next)
+(act 'oam2-next)
 (check "OAM2 address: 30, 31, then the wrap to 0 raises the flag" (+ *oam2-addr* (* 64 *oam2-full*)) 64)
-(oam2-step)
+(act 'oam2-next)
 (check "... and with the flag up it stays at 0" (+ *oam2-addr* (* 64 *oam2-full*)) 64)
 
 ;; a PPUMASK write takes effect 3 dots later [ACCURACYCOIN Frozen OAM2 Increment, Misaligned OAM2 Address]
@@ -351,12 +357,12 @@
 (fresh)
 (dotimes (i 8) (setf (aref *unit-x* i) 200 (aref *unit-on* i) 0))
 (setf (aref *unit-x* 0) 2 (aref *unit-lo* 0) #x80)
-(units-step 0)
-(units-step 0)
+(act 'units-step 0)
+(act 'units-step 0)
 (check "sprite unit: rendering off, its counter 2 counted to 0" (aref *unit-x* 0) 0)
-(units-step 0)
+(act 'units-step 0)
 (check "... then it draws, its shifter held while rendering is off" (+ (* 256 (aref *unit-on* 0)) (aref *unit-lo* 0)) #x180)
-(units-step 1)
+(act 'units-step 1)
 (check "... and shifts once rendering is on" (aref *unit-lo* 0) 0)
 
 ;; with secondary OAM's writes off (OAMADDR past the end), the even dots read OAM2[OAM2 address] into the buffer
@@ -364,7 +370,8 @@
 (fresh)
 (setq *eval-state* 3 *oam2-addr* 2 *oam-addr* 0 *oam-buf* 0)
 (oam2-write 2 #x03)
-(eval-dot 10 100)
+(setq *at-line* 10)
+(act 'eval-write 0)
 (check "evaluation done: an even dot's buffer is secondary OAM's byte at its address" *oam-buf* #x03)
 
 ;;; ---- sprite evaluation from a misaligned OAMADDR ----------------------------------------------------------

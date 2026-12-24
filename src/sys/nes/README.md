@@ -20,7 +20,7 @@ firmware the games call: hle, mle and lle are the same machine.
 | `mapper.lisp` | the mappers (NROM, MMC1, UxROM, CNROM, MMC3): the PRG and CHR banks, PRG RAM, the nametables' wiring, the MMC3's IRQ on the PPU's A12 |
 | `present.lisp` | the 512 colours from the 2C02's signal, the screen's hash (`--frame-hash`), a frame's end |
 | `ppu.lisp` | the PPU's registers, its I/O latch and its decay, its memory, VBlank and the NMI, dot by dot |
-| `render.lisp` | the picture dot by dot: the background's fetches and shifters, sprite evaluation, the sprite units, the pixel, sprite 0 hit |
+| `render.lisp` | what `src/isa/ppu2c02` is given: its memories, the screen's lines, the dot's run |
 | `apu.lisp` | the frame counter and its IRQ, the channels' length counters, envelopes, sweeps and linear counter, the DMC (timer, output unit, reader, IRQ), `$4015`, the channels' sound and the mixer at 48 kHz |
 | `pad.lisp` | the two controllers' shift registers and their strobe |
 | `mem.lisp` | the memory map, the data bus, a CPU cycle's clocks and the NMI's sampling, the sprite DMA and the DMC's |

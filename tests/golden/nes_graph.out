@@ -1,0 +1,3 @@
+nes-judge: 2 pictures, passed over: 0
+nes-judge: 16 states, 12288 pixels; differ: the graph 0, the optimized graph 0; no instructions were run
+[exit 0]

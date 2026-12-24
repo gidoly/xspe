@@ -1,8 +1,8 @@
 ;;;; present.lisp - the NES's picture: its colours from the 2C02's signal, the screen's hash and hand-off, a frame's end.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The screen (+SCREEN+) holds each pixel as the PPU sends it: its palette
-;;;; entry (6 bits) and PPUMASK's three emphasis bits above them. The colours are
+;;;; The screen's pixels are src/isa/ppu2c02's (render.lisp keeps its lines): a
+;;;; palette entry (6 bits) and PPUMASK's three emphasis bits above them. The colours are
 ;;;; worked out at power on from the composite signal the 2C02 makes for each of
 ;;;; the 512, as a television decodes it [NESDEV "NTSC video"]: twelve samples of
 ;;;; one colour cycle at the measured levels (each luma level's low and high, the
@@ -74,7 +74,7 @@
 (defun screen-pixel (x y)
   "the screen's pixel at X, Y as #xRRGGBB"
   (declare (type u32 x y))
-  (aref *rgb* (logand (mem-read 16 (+ +screen+ (* 2 (+ x (* 256 y)))) :le) #x1FF)))
+  (nes-picture-pixel x y))
 
 ;; a 64-bit FNV-1a hash of the screen's RGB, row by row (src/lib/picture.lisp)
 (define-picture-hash nes-frame-hash +screen-size+ (x y) (screen-pixel x y))
