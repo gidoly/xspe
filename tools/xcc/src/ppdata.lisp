@@ -230,6 +230,7 @@ extern int errno;
 #define EOVERFLOW 75
 #define EFAULT 14
 #define EPERM 1
+#define EILSEQ 84
 #define ESRCH 3
 #define E2BIG 7
 #define ECHILD 10
@@ -321,7 +322,13 @@ int __cf_signbit(double x);
 #define isunordered(x, y) __builtin_isunordered(x, y)
 ")
         ("assert.h"
-         "#define assert(e) ((void)0)
+         "#undef assert
+#ifdef NDEBUG
+#define assert(...) ((void)0)
+#else
+_Noreturn void __assert_fail(const char *e, const char *file, unsigned line, const char *func);
+#define assert(...) ((__VA_ARGS__) ? (void)0 : __assert_fail(#__VA_ARGS__, __FILE__, __LINE__, \"?\"))
+#endif
 #ifndef static_assert
 #define static_assert _Static_assert
 #endif

@@ -88,6 +88,14 @@ abort(void)
 	_Exit(134);
 }
 
+/* assert's end ([C23] 7.2.1.1): the expression and its place, then abort */
+void
+__assert_fail(const char *e, const char *file, unsigned line, const char *func)
+{
+	fprintf(stderr, "%s:%u: %s: Assertion `%s' failed.\n", file, line, func, e);
+	abort();
+}
+
 /* a sys call's answer as POSIX gives it: -1 with errno set for a negative one */
 static long long
 sys_ret(long long r)

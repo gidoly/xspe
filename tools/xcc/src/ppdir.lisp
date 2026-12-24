@@ -433,7 +433,8 @@
          (start-dir (if (= next-p 1) (+ cur-dir 1) 0)))
     (declare (type (unsigned-byte 32) k) (type (signed-byte 32) cur-dir start-dir))
     (cond ((and (= next-p 0) (or (= (pp win-p) 0) (= (pp force-builtin) 1)) (/= k #xFFFFFFFF))
-           (when (= (pp known-hdr k) 0)
+           ;; <assert.h> is read at each inclusion: it defines assert anew, by NDEBUG then ([C23] 7.2)
+           (when (or (= (pp known-hdr k) 0) (= k #.(position "assert.h" *preludes* :key #'first :test #'string=)))
              (setf (pp known-hdr k) 1)
              (include-builtin-text ns nl k 1)))
           (t
