@@ -1009,3 +1009,18 @@ if(TARGET cxxparse)
     xcc_cxx_test(xcc_cxx_refuse OFF
         "syntax.cpp;modules.cpp;body.cpp;fold.cpp;notype.cpp;delims.cpp;literal.cpp;badchar.cpp")
 endif()
+# the C++ checker: the units it accepts (xcc_cxx_accept), the errors it names (xcc_cxx_reject) and what it
+# refuses as not checked (xcc_cxx_unchecked)
+if(TARGET cxxcheck)
+    function(xcc_cxxck_test name cases)
+        add_test(NAME ${name}
+            COMMAND ${CMAKE_COMMAND} -DCXXCHECK=$<TARGET_FILE:cxxcheck> -DCASES=${cases}
+                -DWORK=${CMAKE_CURRENT_BINARY_DIR}/${name}
+                -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/${name}.out -DACCEPT=${XSPE_ACCEPT}
+                -P ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/cxx/cases.cmake)
+        set_tests_properties(${name} PROPERTIES LABELS golden)
+    endfunction()
+    xcc_cxxck_test(xcc_cxx_accept ok.cpp)
+    xcc_cxxck_test(xcc_cxx_reject bad.cpp)
+    xcc_cxxck_test(xcc_cxx_unchecked unchk.cpp)
+endif()

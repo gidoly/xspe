@@ -1,0 +1,75 @@
+== arrow
+arrow.cpp:1:22: not checked: this operator overload
+[exit 1]
+== attr
+attr.cpp:1:1: not checked: attributes
+[exit 1]
+== bitfield
+bitfield.cpp:1:18: not checked: bit-fields
+[exit 1]
+== conv
+conv.cpp:1:1: not checked: this construct is not checked yet
+[exit 1]
+== copyctor
+copyctor.cpp:1:12: not checked: a class whose special member functions need more than member-wise trivial code
+[exit 1]
+== dtor
+dtor.cpp:1:12: not checked: a class whose special member functions need more than member-wise trivial code
+[exit 1]
+== emptydecl
+emptydecl.cpp:1:28: not checked: a declaration without a name
+[exit 1]
+== except
+except.cpp:1:12: not checked: exceptions
+[exit 1]
+== friend
+friend.cpp:1:11: not checked: friend declarations
+[exit 1]
+== goto
+goto.cpp:1:12: not checked: goto
+[exit 1]
+== lambda
+lambda.cpp:1:21: not checked: lambda expressions
+[exit 1]
+== linkage
+linkage.cpp:1:1: not checked: linkage specifications
+[exit 1]
+== longdouble
+longdouble.cpp:1:1: not checked: long double
+[exit 1]
+== multi
+multi.cpp:1:41: not checked: more than one base class
+[exit 1]
+== new
+new.cpp:1:10: not checked: new and delete
+[exit 1]
+== std
+std.cpp:1:31: not checked: the standard library (no headers yet)
+[exit 1]
+== tmpl_unused
+tmpl_unused.cpp:1:1: not checked: this form of template
+[exit 1]
+== union
+union.cpp:1:1: not checked: unions
+[exit 1]
+== virtual
+virtual.cpp:1:12: not checked: virtual functions
+[exit 1]
+== volatile
+volatile.cpp:1:1: not checked: volatile
+[exit 1]
+== inline_namespace
+inline_namespace.cpp:1:1: not checked: inline and unnamed namespaces
+[exit 1]
+== braced_return
+braced_return.cpp:1:88: not checked: this initializer (braces for this type, designators, initializer_list)
+[exit 1]
+== float_constant
+float_constant.cpp:1:101: not checked: a floating constant expression
+[exit 1]
+== block_extern
+block_extern.cpp:1:34: not checked: linkage specifications
+[exit 1]
+== decltype
+decltype.cpp:1:56: not checked: decltype
+[exit 1]

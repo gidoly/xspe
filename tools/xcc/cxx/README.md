@@ -1,8 +1,8 @@
-# The C++ front end: lexer, grammar, tree
+# The C++ front end: lexer, grammar, tree, checker
 
-C++23 [N4950](../../../docs/refs.md) with GNU extensions. This is a parser
-only: there is no typing, no template instantiation and no lowering, and the
-`xcc` binary does not take C++ files. Everything is in the static subset
+C++23 [N4950](../../../docs/refs.md) with GNU extensions. There is a parser and
+a semantic checker for a subset. There is no lowering, and the `xcc` binary
+does not take C++ files. Everything is in the static subset
 ([docs/lisp.md](../../../docs/lisp.md#the-static-subset)). `cxxparse [--tree]
 FILE` writes `ok`, the tree, or the place and the reason (exit 0, 1 refused or
 a syntax error, 2 the file or the preprocessor).
@@ -21,6 +21,13 @@ set it also reads raw strings, literal suffixes, `::`, `.*`, `->*` and `<=>`.
 | `gram.lisp` | The grammar, for [the generator](../ebnf/README.md), LL(1) with predicates |
 | `parse.lisp` | Held-back member bodies, `cxx-parse`, the report and the dump |
 | `main.lisp`, `cxx.cmake` | The program `cxxparse` |
+| `sem.lisp`, `types.lisp`, `decl.lisp` | The checker's reasons, types, entities, scopes and name lookup |
+| `sir.lisp` | The checked tree, with each conversion explicit, and constant evaluation |
+| `conv.lisp`, `over.lisp` | Implicit conversion sequences, overload resolution, access, argument-dependent lookup |
+| `expr.lisp`, `init.lisp`, `stmt.lisp` | Expressions, initializers, statements |
+| `declare.lisp`, `class.lisp` | Declarators and declarations; enumerations and classes |
+| `tmpl.lisp`, `check.lisp` | Templates (refused); the translation unit |
+| `ckmain.lisp` | The program `cxxcheck` |
 
 ## Name knowledge
 
@@ -81,7 +88,43 @@ have their own reasons. Anything else is `no rule takes`.
 - Semantic rules are not checked. The parser accepts some ill-formed programs
   that need typing to refuse.
 
+## The checker
+
+`cxxcheck FILE` writes `ok`, or one place with `error:` (the program breaks a
+rule) or `not checked:` (the checker refuses it). The exit status is 0 only for
+`ok`. It stops at the first finding. `ok` says that each construct in the file
+was checked: a construct that the checker does not know is `not checked`.
+
+Checked:
+
+- Namespaces and aliases, using declarations and directives, block and class
+  scopes, unqualified and qualified lookup, argument-dependent lookup.
+- `void`, `nullptr_t`, the integer, character and floating types without
+  `long double`, pointers, references, arrays, function types, enumerations,
+  `const`, `auto` in variables, references and return types.
+- Variables, functions, overloads, default arguments, `static_assert`,
+  `constexpr` integral variables (not `constexpr` function calls).
+- Expressions with the built-in operators, the standard conversions, the usual
+  arithmetic conversions, the named casts and C casts, `sizeof`, `alignof`.
+- Overload resolution with ranked conversion sequences, converting
+  constructors, and member, non-member and reversed `==` operators.
+- Classes with at most one non-virtual base: data members, member functions,
+  static members, access, constructors, mem-initializers, default member
+  initializers, aggregate initialization. The layout is the Itanium one; a
+  layout that would use tail padding is refused.
+- `if`, `if constexpr`, `switch`, `for`, `while`, `do`, range-`for` over
+  arrays, `break`, `continue`, `return`.
+
+Refused, by name: templates, virtual functions, more than one base, unions,
+destructors and copy or move members, conversion functions, `new` and `delete`,
+lambdas, exceptions, coroutines, `goto`, linkage specifications, inline and
+unnamed namespaces, `friend`, `decltype`, `volatile`, `long double`,
+attributes, bit-fields, the standard library.
+
 ## Test
 
-`ctest -R '^xcc_cxx_'` (`tests/xcc/cxx/`): trees in `xcc_cxx_tree`, refusals in
-`xcc_cxx_refuse`.
+`ctest -R '^xcc_cxx_'` (`tests/xcc/cxx/`): the parser's trees in
+`xcc_cxx_tree` and refusals in `xcc_cxx_refuse`; the checker's accepted units in
+`xcc_cxx_accept`, errors in `xcc_cxx_reject` and refusals in
+`xcc_cxx_unchecked`. `ok.cpp`, `bad.cpp` and `unchk.cpp` hold one unit after
+each `//--` line.

@@ -6,23 +6,6 @@
 
 (in-package :xcc.cxx)
 
-(defun arg-read (i)
-  "argument I's bytes after xcc's scratch -> its length"
-  (declare (type (unsigned-byte 32) i))
-  (let ((n (lib::host-arg i xcc::+io+ 4000)) (at (xcc::tx xcc::nscr)))
-    (declare (type (signed-byte 32) n) (type (unsigned-byte 32) at))
-    (if (< n 0)
-        0
-        (progn
-          (dotimes (k n) (xcc::scr-byte (mem-read 8 (+ xcc::+io+ k))))
-          (- (xcc::tx xcc::nscr) at)))))
-
-(defun host-target ()
-  (let ((s (xcc::tx xcc::nscr)))
-    (declare (type (unsigned-byte 32) s))
-    (xcc::scr-lit "x86_64-sysv")
-    (prog1 (xcc::target-find-scr s (- (xcc::tx xcc::nscr) s)) (setf (xcc::tx xcc::nscr) s))))
-
 (defun cxxparse ()
   (let ((tree 0) (at 0) (s (xcc::tx xcc::nscr)) (n 0))
     (declare (type (unsigned-byte 32) tree at s n))

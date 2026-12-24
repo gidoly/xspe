@@ -1,0 +1,354 @@
+== amb_name
+amb_name.cpp:1:93: error: an ambiguous name: x
+[exit 1]
+== ambig
+ambig.cpp:1:41: error: an ambiguous call: f
+[exit 1]
+== ambig2
+ambig2.cpp:1:78: error: an ambiguous call: f
+[exit 1]
+== arith_ptr
+arith_ptr.cpp:1:19: error: invalid operands for this operator
+[exit 1]
+== arrayassign
+arrayassign.cpp:1:28: error: a modifiable lvalue is needed
+[exit 1]
+== autodiff
+autodiff.cpp:1:35: error: auto deduces conflicting or no types
+[exit 1]
+== bound
+bound.cpp:1:14: error: not a constant expression
+[exit 1]
+== breakout
+breakout.cpp:1:12: error: break, continue, case or default outside what it belongs to
+[exit 1]
+== call_nonfn
+call_nonfn.cpp:1:19: error: this is not a function or a function pointer
+[exit 1]
+== casts
+casts.cpp:1:27: error: this cast is not allowed
+[exit 1]
+== conflict
+conflict.cpp:1:15: error: a declaration that conflicts with an earlier one: f
+[exit 1]
+== constassign
+constassign.cpp:1:29: error: assignment to a const object
+[exit 1]
+== constmember
+constmember.cpp:1:36: error: assignment to a const object
+[exit 1]
+== defarg
+defarg.cpp:1:6: error: a default argument is missing or given twice
+[exit 1]
+== deleted
+deleted.cpp:1:34: error: a use of a deleted function
+[exit 1]
+== divzero
+divzero.cpp:1:1: error: division by zero in a constant expression
+[exit 1]
+== dupcase
+dupcase.cpp:1:38: error: a duplicate case value
+[exit 1]
+== explicit
+explicit.cpp:1:38: error: no conversion to the needed type
+[exit 1]
+== incomplete
+incomplete.cpp:1:13: error: an object of an incomplete type
+[exit 1]
+== intenum
+intenum.cpp:1:21: error: no conversion to the needed type
+[exit 1]
+== jumpinit
+jumpinit.cpp:1:41: error: a case or default label past an initialized variable
+[exit 1]
+== lvalue
+lvalue.cpp:1:12: error: a modifiable lvalue is needed
+[exit 1]
+== main
+main.cpp:1:1: error: an ill-formed main
+[exit 1]
+== memberfn_later
+memberfn_later.cpp:1:29: error: a name that is not declared: later
+[exit 1]
+== name_later
+name_later.cpp:1:18: error: a name that is not declared: later
+[exit 1]
+== narrow
+narrow.cpp:1:6: error: a narrowing conversion in braces
+[exit 1]
+== narrow2
+narrow2.cpp:1:23: error: a narrowing conversion in braces
+[exit 1]
+== needinit
+needinit.cpp:1:22: error: this declaration needs an initializer
+[exit 1]
+== noreturnvalue
+noreturnvalue.cpp:1:11: error: a return that does not fit the function's return type
+[exit 1]
+== noviable
+noviable.cpp:1:26: error: no matching function for this call: f
+[exit 1]
+== overflow
+overflow.cpp:1:15: error: not a constant expression
+[exit 1]
+== private
+private.cpp:1:44: error: a member that is not accessible here: x
+[exit 1]
+== protected
+protected.cpp:1:71: error: a member that is not accessible here: x
+[exit 1]
+== ptrconv
+ptrconv.cpp:1:26: error: no conversion to the needed type
+[exit 1]
+== redef
+redef.cpp:1:16: error: a redefinition: x
+[exit 1]
+== refbind
+refbind.cpp:1:10: error: a reference cannot bind to this value
+[exit 1]
+== refcv
+refcv.cpp:1:27: error: a reference cannot bind to this value
+[exit 1]
+== scopedenum
+scopedenum.cpp:1:29: error: no conversion to the needed type
+[exit 1]
+== staticassert
+staticassert.cpp:1:1: error: a static assertion failed
+[exit 1]
+== thisstatic
+thisstatic.cpp:1:43: error: this, or a non-static member, outside a non-static member function
+[exit 1]
+== twotypes
+twotypes.cpp:1:10: error: these type specifiers cannot be combined
+[exit 1]
+== undeclared
+undeclared.cpp:1:18: error: a name that is not declared: y
+[exit 1]
+== voidobj
+voidobj.cpp:1:6: error: an object, parameter or reference of type void
+[exit 1]
+== voidret
+voidret.cpp:1:12: error: a return that does not fit the function's return type
+[exit 1]
+== agg
+agg.cpp:1:24: error: too many initializers
+[exit 1]
+== arrinit
+arrinit.cpp:1:12: error: too many initializers
+[exit 1]
+== arrowonobj
+arrowonobj.cpp:1:33: not checked: this operator overload
+[exit 1]
+== auto_noinit
+auto_noinit.cpp:1:6: error: this declaration needs an initializer
+[exit 1]
+== auto_param_list
+auto_param_list.cpp:1:13: error: auto deduces conflicting or no types
+[exit 1]
+== base_access
+base_access.cpp:1:60: error: a member that is not accessible here: x
+[exit 1]
+== base_conv
+base_conv.cpp:1:43: error: a member that is not accessible here
+[exit 1]
+== bigbound
+bigbound.cpp:1:7: error: an array bound must be a positive integral constant
+[exit 1]
+== block_hide
+block_hide.cpp:1:39: error: no matching function for this call: f
+[exit 1]
+== case_nonconst
+case_nonconst.cpp:1:37: error: not a constant expression
+[exit 1]
+== charmulti
+charmulti.cpp:1:10: not checked: this literal (a suffix or a form that is not checked yet)
+[exit 1]
+== condtypes
+condtypes.cpp:1:30: not checked: this conversion
+[exit 1]
+== constexpr_if
+constexpr_if.cpp:1:17: error: not a constant expression
+[exit 1]
+== constexprnonconst
+constexprnonconst.cpp:1:22: error: not a constant expression
+[exit 1]
+== constmember_uninit
+constmember_uninit.cpp:1:30: error: this declaration needs an initializer
+[exit 1]
+== constref_mod
+constref_mod.cpp:1:24: error: assignment to a const object
+[exit 1]
+== constthis
+constthis.cpp:1:55: error: no matching function for this call: m
+[exit 1]
+== ctor_order
+ctor_order.cpp:1:23: error: no such member
+[exit 1]
+== ctor_ret
+ctor_ret.cpp:1:18: error: a return that does not fit the function's return type
+[exit 1]
+== cvinit
+cvinit.cpp:1:25: error: no conversion to the needed type
+[exit 1]
+== deepconst
+deepconst.cpp:1:41: error: no conversion to the needed type
+[exit 1]
+== default_on_ref
+default_on_ref.cpp:1:17: error: a reference cannot bind to this value
+[exit 1]
+== deref
+deref.cpp:1:17: error: indirection needs a pointer to an object or function
+[exit 1]
+== dotonptr
+dotonptr.cpp:1:34: error: a member of something that is not a class
+[exit 1]
+== dupmember
+dupmember.cpp:1:23: error: a redefinition: x
+[exit 1]
+== dupparam
+dupparam.cpp:1:15: error: a redefinition: a
+[exit 1]
+== elab
+elab.cpp:1:13: error: a declaration that conflicts with an earlier one: A
+[exit 1]
+== enum_range
+enum_range.cpp:1:17: error: a narrowing conversion in braces
+[exit 1]
+== enumarith
+enumarith.cpp:1:37: error: invalid operands for this operator
+[exit 1]
+== explicit_bool
+explicit_bool.cpp:1:31: error: this condition does not convert to bool or an integer
+[exit 1]
+== fnredef
+fnredef.cpp:1:22: error: a redefinition: f
+[exit 1]
+== forredef
+forredef.cpp:1:36: error: a redefinition: i
+[exit 1]
+== hidden
+hidden.cpp:1:46: error: no matching function for this call: f
+[exit 1]
+== ifredef
+ifredef.cpp:1:33: error: a redefinition: a
+[exit 1]
+== inclass_dup_init
+inclass_dup_init.cpp:1:23: not checked: this construct is not checked yet
+[exit 1]
+== incr_bool
+incr_bool.cpp:1:18: error: invalid operands for this operator
+[exit 1]
+== literal_suffix
+literal_suffix.cpp:1:9: not checked: this literal (a suffix or a form that is not checked yet)
+[exit 1]
+== localredef
+localredef.cpp:1:21: error: a redefinition: a
+[exit 1]
+== logic_struct
+logic_struct.cpp:1:34: error: this condition does not convert to bool or an integer
+[exit 1]
+== memberptr_call
+memberptr_call.cpp:1:47: no rule takes .
+[exit 1]
+== modfloat
+modfloat.cpp:1:12: error: invalid operands for this operator
+[exit 1]
+== nodefarr
+nodefarr.cpp:1:27: error: no matching function for this call: A
+[exit 1]
+== nodefault
+nodefault.cpp:1:27: error: no matching function for this call: A
+[exit 1]
+== ns_reopen_dup
+ns_reopen_dup.cpp:1:42: error: a redefinition: x
+[exit 1]
+== null_arith
+null_arith.cpp:1:18: error: invalid operands for this operator
+[exit 1]
+== octal
+octal.cpp:1:9: not checked: this literal (a suffix or a form that is not checked yet)
+[exit 1]
+== order
+order.cpp:1:25: not checked: this initializer (braces for this type, designators, initializer_list)
+[exit 1]
+== overload_ret
+overload_ret.cpp:1:27: error: a redefinition: f
+[exit 1]
+== privctor
+privctor.cpp:1:23: error: a member that is not accessible here
+[exit 1]
+== ptr_add
+ptr_add.cpp:1:26: error: invalid operands for this operator
+[exit 1]
+== ptr_cmp
+ptr_cmp.cpp:1:27: error: invalid operands for this operator
+[exit 1]
+== ptrbool
+ptrbool.cpp:1:7: error: a narrowing conversion in braces
+[exit 1]
+== ptrint
+ptrint.cpp:1:10: error: no conversion to the needed type
+[exit 1]
+== qualnotfound
+qualnotfound.cpp:1:24: error: a name that is not declared: y
+[exit 1]
+== refmember_uninit
+refmember_uninit.cpp:1:25: error: this declaration needs an initializer
+[exit 1]
+== refrv
+refrv.cpp:1:32: error: no matching function for this call: f
+[exit 1]
+== retlocal_conv
+retlocal_conv.cpp:1:28: error: no conversion to the needed type
+[exit 1]
+== retref
+retref.cpp:1:12: error: a reference cannot bind to this value
+[exit 1]
+== shift
+shift.cpp:1:1: error: not a constant expression
+[exit 1]
+== sizeof_fn
+sizeof_fn.cpp:1:19: error: sizeof or alignof of a function or an incomplete type
+[exit 1]
+== static_def_twice
+static_def_twice.cpp:1:43: error: a redefinition: x
+[exit 1]
+== static_redecl
+static_redecl.cpp:1:19: error: a redefinition: x
+[exit 1]
+== str
+str.cpp:1:13: error: too many initializers
+[exit 1]
+== strptr
+strptr.cpp:1:11: error: no conversion to the needed type
+[exit 1]
+== structcmp
+structcmp.cpp:1:45: error: no matching function for this call
+[exit 1]
+== switch_float
+switch_float.cpp:1:28: error: this condition does not convert to bool or an integer
+[exit 1]
+== this_outside
+this_outside.cpp:1:10: error: this, or a non-static member, outside a non-static member function
+[exit 1]
+== two_default
+two_default.cpp:1:40: error: two default labels
+[exit 1]
+== type_as_value
+type_as_value.cpp:1:22: no rule takes ;
+[exit 1]
+== undecl_member
+undecl_member.cpp:1:29: error: no such member: zz
+[exit 1]
+== using_conflict
+using_conflict.cpp:1:37: error: a declaration that conflicts with an earlier one: x
+[exit 1]
+== value_as_type
+value_as_type.cpp:1:8: no rule takes x
+[exit 1]
+== voiduse
+voiduse.cpp:1:19: error: no conversion to the needed type
+[exit 1]
+== zero
+zero.cpp:1:7: error: an array bound must be a positive integral constant
+[exit 1]
