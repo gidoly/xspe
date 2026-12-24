@@ -32,7 +32,8 @@
   (defun ph-const-p (name)
     "true for a function that only reads through its pointers, but for the first of canonicalize"
     (let ((found nil))
-      (dolist (n '("getpayload" "getpayloadl" "totalorder" "totalorderl" "totalordermag" "totalordermagl"))
+      (dolist (n '("getpayload" "getpayloadf" "getpayloadl" "totalorder" "totalorderf" "totalorderl"
+                   "totalordermag" "totalordermagf" "totalordermagl"))
         (when (string= n name) (setq found t)))
       found))
 
@@ -41,7 +42,8 @@
       (dolist (a args)
         (let* ((type (ph-type (second a)))
                (const (and (or (ph-const-p name)
-                               (and (= i 1) (or (string= name "canonicalize") (string= name "canonicalizel"))))
+                               (and (= i 1) (or (string= name "canonicalize") (string= name "canonicalizef")
+                                                (string= name "canonicalizel"))))
                            (member (second a) '(:dplace :splace))))
                (text (if const (concatenate 'string "const " type) type)))
           (setq list (if (= i 0) text (concatenate 'string list ", " text))))

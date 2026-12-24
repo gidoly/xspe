@@ -1611,6 +1611,11 @@ static uint64_t exact(void)
 		OK(setpayload(&s, 5.0) == 0 && getpayload(&s) == 5 && totalorder(&v, &w) && !totalorder(&w, &v));
 		OK(setpayloadsig(&s, 0.0) == 1 && canonicalize(&s, &v) == 0 && signbit(s));
 	}
+	{
+		float s, v = -0.0f, w = 0.0f;
+		OK(setpayloadf(&s, 5.0f) == 0 && getpayloadf(&s) == 5 && totalorderf(&v, &w) && !totalorderf(&w, &v));
+		OK(setpayloadsigf(&s, 0.0f) == 1 && getpayloadf(&s) == -1 && totalordermagf(&v, &w) && canonicalizef(&s, &v) == 0 && signbit(s));
+	}
 	return bad;
 }
 
