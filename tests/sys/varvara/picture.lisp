@@ -11,6 +11,8 @@
 ;; given: *rma* F7: the address's step is 0 or 8
 ;; given: *rml* F0: the sprite's count is 4 bits
 ;; given: *blend-lut* FF: a constant table
+;; equal: 32 as 33 in (set-reg left (wrap 32: the register has 32 bits
+;; equal: 32 as 33 in (set-reg src (wrap 32: the register has 32 bits
 
 (in-package :sys.varvara)
 
@@ -25,7 +27,7 @@
   (declare (type u32 size))
   (wrap 16 (case (random-below 4)
              (0 (- (random-below 20) 12))
-             (1 (+ size (- (random-below 20) 10)))
+             (1 (if (= (random-below 3) 0) size (+ size (- (random-below 20) 10))))
              (2 (random-below 34))
              (t (if (= (random-below 4) 0) (random-below 65536) (- (random-below 4) 2))))))
 
