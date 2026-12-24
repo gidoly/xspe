@@ -14,7 +14,7 @@ foreach(f src/core/package.lisp src/core/types.lisp src/core/abi.lisp src/core/b
         src/lib/libc/package.lisp src/lib/libc/form.lisp src/lib/libc/glibc.lisp src/lib/libc/string.lisp
         src/lib/libc/strsys.lisp src/lib/libc/posix.lisp src/lib/libc/ctype.lisp src/lib/libc/stdlib.lisp
         src/lib/libc/locale.lisp src/lib/libc/time.lisp src/lib/libc/mathform.lisp src/lib/libc/mathkit.lisp
-        src/lib/libc/math.lisp
+        src/lib/libc/math.lisp src/lib/libc/fenv.lisp
         tools/xcc/src/ppmath.lisp tools/xcc/src/ppdata.lisp tools/xcc/src/pp.lisp tools/xcc/src/ppexpr.lisp
         tools/xcc/src/ppdir.lisp tools/xcc/src/ar.lisp tools/xcc/src/ctype.lisp tools/xcc/src/ast.lisp
         tools/xcc/src/parse.lisp tools/xcc/src/pdecl.lisp tools/xcc/src/clex.lisp

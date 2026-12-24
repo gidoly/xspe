@@ -231,4 +231,14 @@
 
 (defparameter *math-preludes*
   (list (list "math.h" (ph-math-h))
-        (list "float.h" (ph-float-h))))
+        (list "float.h" (ph-float-h))
+        (list "fenv.h"
+              (concatenate
+               'string
+               (ph-lines "#define __STDC_VERSION_FENV_H__ 202311L"
+                         "typedef unsigned char fenv_t; typedef unsigned char femode_t; typedef unsigned char fexcept_t;"
+                         "#define FE_TONEAREST 0"
+                         "#define FE_ALL_EXCEPT 0"
+                         "#define FE_DFL_ENV ((const fenv_t *)0)"
+                         "#define FE_DFL_MODE ((const femode_t *)0)")
+               (ph-protos "7.6")))))
