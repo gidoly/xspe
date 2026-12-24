@@ -133,8 +133,9 @@
 
 ;;; ---- what a line of the 2D engines reads, as marked by its writers ----------------------------------
 ;;; A bit for each 16 KiB of the VRAM store (0-40), one for the palettes, one for OAM, one for the spaces' pages. The
-;;; CPUs, their DMA and the sound capture mark (the maps of bus.lisp and bus7.lisp), and VRAMCNT-WRITE; the display
-;;; capture does not: the engine that writes there has the bytes. bands.lisp takes the marks.
+;;; CPUs, their DMA and the sound capture mark (the maps of bus.lisp and bus7.lisp), and VRAMCNT-WRITE. The display
+;;; capture marks for compose.lisp's copies alone (COPIES-CHANGED): the engine that writes there has the bytes, so
+;;; bands.lisp, which takes the marks, needs none.
 
 (declaim (type u64 *picture-changed*))
 (defconstant +changed-pal+ 41)
@@ -143,7 +144,24 @@
 (defconstant +changed-all+ (- (ash 1 44) 1))
 (defparameter *picture-changed* +changed-all+)
 
-(defmacro picture-changed (bit) `(setq *picture-changed* (logior *picture-changed* (wrap 64 (ash 1 ,bit)))))
+;; The board's copies of what the engines compose from (compose.lisp) take the same marks, on their own: the live
+;; memories' in *COMPOSE-CHANGED*, those that bands.lisp has moved into its copy in *COMPOSE-COPIED*. *COMPOSE-BANDS*
+;; is 1 while the lines of that copy are made.
+(declaim (type u64 *compose-changed* *compose-copied*) (type u8 *compose-bands*))
+(defparameter *compose-changed* +changed-all+)
+(defparameter *compose-copied* +changed-all+)
+(defparameter *compose-bands* 0)
+
+(defmacro picture-changed (bit)
+  `(setq *picture-changed* (logior *picture-changed* (wrap 64 (ash 1 ,bit)))
+         *compose-changed* (logior *compose-changed* (wrap 64 (ash 1 ,bit)))))
+
+;; A write that the engine which makes it needs no mark for, as it has the bytes, marked for compose.lisp's copies
+;; alone: A is the store's address of what VRAM-ADDR gave, in bands.lisp's copy while *COMPOSE-BANDS* is 1
+(defmacro copies-changed (a)
+  `(let ((bit (wrap 64 (ash 1 (ash (- ,a (if (= *compose-bands* 1) +bands-store+ +vram-store+)) -14)))))
+     (declare (type u64 bit))
+     (setq *compose-changed* (logior *compose-changed* bit) *compose-copied* (logior *compose-copied* bit))))
 
 (declaim (type u8 *textures-changed*))
 (defparameter *textures-changed* 0)     ; 1: a bank became or was the 3D engine's since it last drew

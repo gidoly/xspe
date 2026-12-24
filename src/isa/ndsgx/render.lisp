@@ -19,8 +19,8 @@
 ;;;; | the picture | `color-target 0` (R G B 6 bits, A 5), 256 x 192 |
 ;;;;
 ;;;; The DS's own concepts the state has none for stay in the polygon's
-;;;; attributes and the rendering registers, which the rasterizer reads
-;;;; (raster.lisp): polygon IDs (translucency, edges, shadows), the toon,
+;;;; attributes and the rendering registers, which the rules read
+;;;; (pixel.lisp, pass.lisp): polygon IDs (translucency, edges, shadows), the toon,
 ;;;; edge and fog density tables, the rear plane, edge marking.
 
 (in-package :isa.ndsgx)
@@ -53,8 +53,8 @@
 
 (defun polygon-gfx (gx p)
   "polygon P of polygon RAM said in the abstract state, then drawn"
-  (declare (type gx gx) (type u32 p))
-  (let* ((gfx (gx-gfx gx)) (rp *rp*) (rr (gx-rraw gx)) (dc (gx-render-disp-cnt gx))
+  (declare (type prim gx) (type u32 p))
+  (let* ((gfx (gx-gfx gx)) (rr (gx-rraw gx)) (dc (gx-render-disp-cnt gx))
          (attr (aref (gx-p-attr gx) p)) (texp (aref (gx-p-texp gx) p)) (flags (aref (gx-p-flags gx) p))
          (n (aref (gx-p-n gx) p)) (alpha (bit-field attr 16 5)) (mode (bit-field attr 4 2))
          (fmt (if (= (bit-at dc 0) 1) (bit-field texp 26 3) 0))
@@ -92,38 +92,23 @@
           (gs fog r) (bit-field (raw16 rr #x358) 0 5) (gs fog g) (bit-field (raw16 rr #x358) 5 5)
           (gs fog b) (bit-field (raw16 rr #x358) 10 5))
     (gfx-draw gfx (gfx-code draw-kind direct) n 1 0 0 0)
-    ;; what the rasterizer reads: the state, and the DS's own
-    (setf (rp-attr rp) attr (rp-id rp) (bit-field attr 24 6) (rp-mode rp) mode (rp-alpha rp) alpha
-          (rp-translucent rp) (- 1 opaque) (rp-wbuf rp) (bit-at flags 6) (rp-line rp) (bit-at flags 5)
-          (rp-tex rp) (gs texture 0 enable) (rp-fmt rp) fmt (rp-addr rp) (gs texture 0 address)
-          (rp-pal rp) (gs texture 0 clut-address) (rp-tw rp) (gs texture 0 width) (rp-th rp) (gs texture 0 height)
-          (rp-zero rp) (gs texture 0 zero-discard)
-          (rp-su rp) (address-code (gs sampler 0 address-u)) (rp-sv rp) (address-code (gs sampler 0 address-v))
-          (rp-func rp) func (rp-atest rp) (gs alpha-test enable) (rp-aref rp) (logand (raw8 rr #x340) 31)
-          (rp-blend rp) (gs blend 0 enable)
-          (rp-equal rp) (if (= (gs depth compare) (gfx-code compare-op equal)) 1 0))
-    (raster-polygon gx))
+    (gx-polygon gx p))
   nil)
-
-(defun address-code (m)
-  "an abstract address mode as the rasterizer's: 0 clamp, 1 repeat, 2 mirror"
-  (declare (type u8 m))
-  (cond ((= m (gfx-code address-mode repeat)) 1)
-        ((= m (gfx-code address-mode mirrored-repeat)) 2)
-        (t 0)))
 
 (defun gx-render (gx)
   "the picture of the render list: the rear plane, every polygon (degenerate ones and those
    past the screen's bottom are not drawn), edge marking, fog"
-  (declare (type gx gx))
-  (raster-clear gx)
+  (declare (type prim gx))
+  (when (= (prim-bound gx) 0) (px-bind-textures gx) (setf (prim-bound gx) 1))
+  (px-bind-toon gx)
+  (pass-bind gx)
+  (gx-pass gx 0)
   (dotimes (k (gx-render-count gx))
     (let ((p (aref (gx-rlist gx) k)))
       (unless (logbitp 0 (aref (gx-p-flags gx) p))
         (polygon-gfx gx p))))
+  (gx-pass gx 1)
   (let ((dc (gx-render-disp-cnt gx)))
-    (when (logbitp 5 dc) (raster-edges gx))
-    (when (logbitp 7 dc) (raster-fog gx))
     (when (logbitp 4 dc) (gx-gap gx +gap-antialias+)))
   nil)
 

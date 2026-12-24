@@ -57,16 +57,27 @@
 #   as Thumb and as ARM from one BX: each time the block of that state.
 # Without llvm-mc or llvm-objcopy they are not added.
 include(${PROJECT_SOURCE_DIR}/tests/input.cmake)
+# the line's composition as written by hand, for the tests whose memories take no marks (tests/isa/nds2d/before.lisp)
+set(nds2d_before ${PROJECT_SOURCE_DIR}/tests/isa/nds2d/before.lisp)
 if(XSPE_MACHINE STREQUAL "gba")
     xspe_test_input(XSPE_GBA_TESTS_DIR PATH "a jsmolka/gba-tests checkout ([GBATESTS], docs/refs.md)" gba_jsmolka_*)
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
-    xspe_eval_test(gba_hidpad ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDS2D}
+    xspe_eval_test(gba_hidpad ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDS2D} ${nds2d_before}
         ${XSPE_PSG} ${XSPE_GBADS} ${XSPE_GBA} ${XSPE_HID_PROVE} ${CMAKE_CURRENT_LIST_DIR}/hidpad.lisp)
     # the save memory's file: none, whole, longer, half, a full disk, one that cannot be read (tests/lib/onefile.lisp)
-    xspe_eval_test(gba_save_file ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDS2D} ${XSPE_PSG}
+    xspe_eval_test(gba_save_file ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDS2D} ${nds2d_before} ${XSPE_PSG}
         ${XSPE_GBADS} ${XSPE_GBA} ${PROJECT_SOURCE_DIR}/tests/lib/onefile.lisp ${CMAKE_CURRENT_LIST_DIR}/saves.lisp)
+    # the machine's own E2D-COMPOSE over frames whose memories change between their lines (compose.lisp): the golden
+    # is what the composition written by hand draws from the same writes
+    set(gba_compose ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDS2D} ${XSPE_ISEL_CORE}
+        ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH} ${XSPE_PIXEL_LOOPS} ${PROJECT_SOURCE_DIR}/src/isa/nds2d/loops.lisp ${PROJECT_SOURCE_DIR}/src/isa/nds2d/objloops.lisp
+        ${PROJECT_SOURCE_DIR}/src/isa/nds2d/lines.lisp ${PROJECT_SOURCE_DIR}/src/isa/nds2d/objlines.lisp ${XSPE_PSG} ${XSPE_GBADS} ${XSPE_GBA}
+        ${PROJECT_SOURCE_DIR}/src/sys/gba/compose.lisp ${PROJECT_SOURCE_DIR}/src/sys/gba/bios/calls.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/compose.lisp)
+    xspe_eval_test(gba_compose ${gba_compose} ${CMAKE_CURRENT_LIST_DIR}/runcompose.lisp)
+    xspe_lower_test(gba_compose ${gba_compose})
     # the sound's 48 kHz blocks: their count, their periods and each frame's two levels (sndout.lisp)
-    xspe_eval_test(gba_sound_out ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDS2D} ${XSPE_PSG}
+    xspe_eval_test(gba_sound_out ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDS2D} ${nds2d_before} ${XSPE_PSG}
         ${XSPE_GBADS} ${XSPE_GBA} ${PROJECT_SOURCE_DIR}/tests/lib/soundcatch.lisp ${CMAKE_CURRENT_LIST_DIR}/sndout.lisp)
     # a store over a word the recompiler read code from, at each size: queued, and a running block stopped
     xspe_eval_test(gba_codewatch ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDS2D} ${XSPE_PSG}

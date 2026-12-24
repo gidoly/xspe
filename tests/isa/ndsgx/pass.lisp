@@ -85,7 +85,7 @@
   (declare (type u32 x y))
   (let* ((p *made*) (i (+ x (* 256 y))) (c (aref (gx-col p) i)) (z (aref (gx-dep p) i)) (att (aref (gx-att p) i)) (new 0))
     (declare (type u32 i c z att new))
-    (setf (picture-x p) x (picture-y p) y)
+    (setf (pixel-x p) x (pixel-y p) y)
     (dotimes (k (pixel-steps p))
       (let ((w (aref (pixel-program p) k)))
         (unless (judge-left-out-p (wrap 32 (- (pass-number w) *first*))) (pass-step p w))))

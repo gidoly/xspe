@@ -45,5 +45,8 @@ set(XSPE_MACHINE_PICTURE_PIXELS 38400)
 # channels before it, shared with the Game Boy (src/dev/audio/psg)
 set(XSPE_MACHINE_BASE dev/audio/psg sys/gbads)
 set(XSPE_GBADS_PARAMS ${CMAKE_CURRENT_LIST_DIR}/base.lisp)
-set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/gpushow.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp
+# the 2D engine's line by the rules of a pixel (src/isa/nds2d), and this machine's hook that draws by them
+set(XSPE_MACHINE_LOOPS nds2d:p2-loops:src/isa/nds2d/loops.lisp nds2d:p2o-loops:src/isa/nds2d/objloops.lisp)
+set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/../../isa/nds2d/lines.lisp ${CMAKE_CURRENT_LIST_DIR}/../../isa/nds2d/objlines.lisp ${CMAKE_CURRENT_LIST_DIR}/compose.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/gpushow.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../gbads/runmain.lisp)

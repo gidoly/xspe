@@ -53,7 +53,8 @@
 
 ;; the options are the run's, not the machine's state. Version 1 has the 2D engines' AGB (src/isa/nds2d/state.lisp),
 ;; which took a byte that was free: a state from before it would be read one byte off. Version 2
-;; has the saves' names where the game code is none (*SAVE-SUM*, *GBASAVE-SUM*)
+;; has the saves' names where the game code is none (*SAVE-SUM*, *GBASAVE-SUM*). Version 3 has the 3D engine's rules' registers
+;; (src/isa/ndsgx/prim.lisp)
 (define-state :packages (:sys.gbads :sys.nds) :variables (*state-version*)
               :except (*opt-hashes* *opt-state-hash* *trail-said*))
 (define-state-version 3 :before-load ((sys.nds::saves-before-load)))

@@ -32,10 +32,10 @@
 
 (in-package :sys.nds)
 
-(declaim (type isa.ndsgx:gx *nds-gx*) (type isa.nds2d:e2d *nds-ea* *nds-eb*)
+(declaim (type isa.ndsgx:prim *nds-gx*) (type isa.nds2d:e2d *nds-ea* *nds-eb*)
          (type (simple-array (unsigned-byte 32) (98304)) *nds-frame*)
          (type u64 *gpu-frames*))
-(defvar *nds-gx* (isa.ndsgx:make-gx))
+(defvar *nds-gx* (isa.ndsgx:make-prim))
 (defvar *nds-ea* (isa.nds2d:make-e2d))
 (defvar *nds-eb* (isa.nds2d:make-e2d :id 1))
 (defvar *nds-frame* (make-array 98304 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -65,6 +65,9 @@
 
 (defun isa.nds2d:e2d-vram-write (e width space offset value)
   (declare (type isa.nds2d:e2d e) (type u8 width space) (type u32 offset value) (ignore e space))
+  (let ((a (vram-addr +vram-lcdc+ offset)))
+    (declare (type u32 a))
+    (unless (= a 0) (copies-changed a)))
   (nds-vram-write width +vram-lcdc+ offset value))
 
 (defun isa.nds2d:e2d-pal (e width offset)

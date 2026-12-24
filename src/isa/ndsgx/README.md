@@ -14,8 +14,9 @@ as BG0 (src/isa/nds2d).
 The command set is an ISA, as the PS1's GP0 is (src/isa/psxgpu): `defisa
 gx` on the command byte, `defgx` a command and the parameters it takes.
 Each polygon of the rendering engine is a draw of the abstract graphics
-state (src/core/gfx/gfx.lisp, docs/gfx.md), and the reference rasterizer
-(raster.lisp) draws what the state says.
+state (src/core/gfx/gfx.lisp, docs/gfx.md), and it is drawn by its rules,
+which are instructions too: once for the polygon, once for each row, once
+for each pixel.
 
 Package `ISA.NDSGX` (uses `CL` and `CORE`). Pair name: `ndsgx`.
 
@@ -25,17 +26,19 @@ Package `ISA.NDSGX` (uses `CL` and `CORE`). Pair name: `ndsgx`.
 | `state.lisp` | the machine (`gx`): matrices, stacks, the command port, the vertex store and polygon RAM (SoA), the rendering registers, the picture; the hooks `gx-tex-read`, `gx-texpal-read`; the gaps |
 | `mat.lisp` | the matrix arithmetic (20.12, the 64-bit sums) |
 | `poly.lisp` | vertices, polygon modes and strips, culling, clipping, the viewport, polygon RAM; lighting; the box, position and vector tests |
-| `format.lisp` | the seven texture formats (`deftexfmt`, codes #x16000 and up where core has none) and `gx-texel` |
-| `raster.lisp` | the reference rasterizer: spans, perspective-correct interpolation, textures, the texture functions, depth, translucency by polygon ID, shadows, the rear plane, edge marking, fog |
+| `format.lisp` | the seven texture formats (`deftexfmt`, codes #x16000 and up where core has none) |
 | `render.lisp` | each polygon said in the abstract state and drawn (`gx-render`); the picture's hash |
 | `cmd.lisp` | `defisa gx`, `defgx`, every command, `gx-execute`, `gx-params`; the FIFO and the ports; the registers (`gx-io-read`, `gx-io-write`); the swap, `gx-vblank` and `gx-draw-frame` |
 | `pixel.lisp` | `defisa px`, `defpx`: the rules of a pixel as instructions, and the program a polygon's registers give |
 | `pass.lisp` | `defisa pass`, `defpass`: the passes over the whole picture as instructions: the rear plane, edge marking, fog |
+| `prim.lisp` | `prim`, `defisa px-setup` and `px-row`, `defprim`: a polygon's rows and sides, and a row's ends, as instructions |
+| `draw.lisp` | the processor draws by them: `gx-polygon`, `gx-pass`, `px-draw-part` |
+| `loops.lisp`, `line.lisp` | the pixel's and the passes' rules as loops over 64 pixels, which a kit's build writes out, and the drawing by them |
 
 ## The interface for the machine
 
 ```lisp
-(make-gx) (gx-reset g)                 ; power on
+(make-prim) (gx-reset g)               ; power on
 (gx-io-read g width addr)              ; addr: offset from 4000000h (060h, 320h-6A3h)
 (gx-io-write g width addr value)
 (setf (gx-powcnt g) v)                 ; POWCNT1: bit 2 rendering, bit 3 geometry
@@ -70,24 +73,37 @@ time.
 | the rasterization | `raster rules` `nds-spans`, `coordinates` (uv-fraction 4, perspective) |
 
 The DS's own concepts, which the state has no group for, stay in the
-polygon's attributes and the rendering registers that the rasterizer
-reads: polygon IDs, shadows, the toon, edge and fog tables, the rear
+polygon's attributes and the rendering registers that the rules
+read: polygon IDs, shadows, the toon, edge and fog tables, the rear
 plane. The texture-function enumerants `toon` and `toon-highlight`, the
 fog source `depth-table`, the rules `nds-spans`, the immediate field `w`
 and 10 immediate vertices were added to core for it.
 
-## A pixel as instructions (`pixel.lisp`)
+## A polygon as instructions (`prim.lisp`, `pixel.lisp`)
 
-What the rendering engine does to one pixel is a chain of rules, and each
-is an instruction of the ISA `px`: 31 of them in 15 stages. They are the
-text from which the processor's code and a GPU's graph are to be generated
-(docs/plan.md, "Every machine's graphics as grv graphs, both ways"); today
-`raster.lisp` draws, and the test `ndsgx_pixel` holds the two equal. The
-word is the stage's number above a register of the machine, as the machine
-holds it:
+Three programs, one for each rate, run on one state, as the PS1's do
+(src/isa/psxgpu/README.md): what a slower one writes, a faster one reads
+by the registers' names. A word is a stage's number above a register of
+the machine, as the machine holds it.
+
+`px-setup`, once for a polygon: `rows` (the rows it covers; a flat one's
+ends), `side0` to `side9` (a side's upper and lower corner).
+
+`px-row`, once for a row: `start`, `cross0` to `cross9` (a side that
+crosses the row is its left or right end), and for both ends `share` (how
+far down the side, by W), `weight`, `depth` or `depth-by-w`, `colour`,
+`texel`; then `pixels`, the row's first one and how many.
+
+`px`, once for a pixel, 37 instructions in 20 stages. It is a GPU's graph
+as well as the processor's code (docs/plan.md, "Every machine's graphics
+as grv graphs, both ways"), so all of it fits 32 bits:
 
 | Stage | Register | Instructions |
 |---|---|---|
+| `cover` | none of its bits | `cover`: is the pixel the row's, and is it on the polygon's edge |
+| `share` | none of its bits | `share`: how far between the ends, by W |
+| `deep` | SWAP_BUFFERS 1 | `depth-between`, `depth-by-w` |
+| `between`, `place` | none of its bits | `colour-between`, `texel-between` |
 | `depth` | POLYGON_ATTR 14 | `depth-less`, `depth-equal` |
 | `shadow` | POLYGON_ATTR 4-5, 24-29 | `shadow-mask`, `shadow-draw` |
 | `alpha` | POLYGON_ATTR 16-20 | `solid`, `wireframe` |
@@ -118,8 +134,8 @@ in the picture is said by X and Y, `(place x y)`, a neighbour's as well,
 behind the test that it is in the picture. No instruction reads at another
 place what its pass writes, so all pixels of a pass may run at once.
 
-Not instructions yet: which pixels a polygon covers and the interpolation
-of its values (the spans, which are not the console's: below).
+The tests' judge is the same drawn by hand, as it was before the rules
+(`tests/isa/ndsgx/before.lisp`).
 
 ## Not described: the gaps
 
@@ -141,6 +157,7 @@ blank, not line by line through the next frame.
 |---|---|
 | `ndsgx_cmd` | hand-made cases, each label with the value worked out by hand: matrices, stacks and the error bit, the packed FIFO, the tests, lighting, the viewport, the RAM counts, the swap's queue, the pixels of a triangle, a textured quad and a translucent triangle |
 | `ndsgx_frame`, `lower_ndsgx_frame` | one frame through every part (strips, clipping, the seven formats, toon, translucency, a shadow, edge marking, fog; then the W-buffer), evaluated and lowered: the same counts and picture hash |
-| `ndsgx_pixel`, `lower_ndsgx_pixel` | the instructions of a pixel against `plot` on random states: colour, depth and attributes, with each of the 31 instructions left out in turn, which must be missed; and what the instructions share with the reference (a channel's 5 bits as 6, a register from its bytes) against the manual's values |
+| `ndsgx_pixel`, `lower_ndsgx_pixel` | the instructions of a pixel against the same by hand (`plot`, `raster-span`) on random states: colour, depth and attributes, each of the 37 instructions left out in turn, which must be missed; a row's pixels also by the graph made of the whole program; and what the instructions share with the judge (a channel of 5 bits as 6, the registers' bytes) against the manual |
 | `ndsgx_pass`, `lower_ndsgx_pass` | the passes' instructions on random pictures and registers: the rear plane and the clear image against `raster-clear`, edges and fog against `raster-edges` and `raster-fog`, with each of the 10 instructions left out in turn, which must be missed |
-| `ndsgx_place` | the places the reference draws at, over 400 random polygons with corners on and past the screen's edges: none outside the picture, which the instructions' `at` takes for granted |
+| `ndsgx_draw`, `lower_ndsgx_draw`, `lower_ndsgx_lines` | whole random polygons and pictures by the rules, a pixel at a time and in lines of pixels, against the same by hand: every pixel, and the counts |
+| `ndsgx_place` | the places a polygon is drawn at, over 400 random ones with corners on and past the screen's edges: none outside the picture |

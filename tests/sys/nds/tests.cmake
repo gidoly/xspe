@@ -17,7 +17,9 @@ endif()
 # machine build is needed): engine A and B's lines, the 3D picture as BG0,
 # POWCNT1's screen swap, GXFIFO's IRQ, the frame of both screens.
 set(nds_t ${CMAKE_CURRENT_LIST_DIR})
-set(nds_gpu_board ${XSPE_CORE} ${XSPE_LIB} ${XSPE_CORE_DEVREG} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds_t}/boardfix.lisp
+# the line's composition as written by hand, for the tests whose memories take no marks (tests/isa/nds2d/before.lisp)
+set(nds2d_before ${PROJECT_SOURCE_DIR}/tests/isa/nds2d/before.lisp)
+set(nds_gpu_board ${XSPE_CORE} ${XSPE_LIB} ${XSPE_CORE_DEVREG} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before} ${nds_t}/boardfix.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/nds/gpu.lisp ${nds_t}/gpuboard.lisp)
 xspe_eval_test(nds_gpu_board ${nds_gpu_board} ${nds_t}/runboard.lisp)
 xspe_lower_test(nds_gpu_board ${nds_gpu_board})
@@ -28,7 +30,7 @@ xspe_eval_test(nds_ownmem_1g ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/lib/win1g.
 # The board on a program of its own (boot.lisp, in a build of the DS: XSPE_MACHINE=nds), no card image:
 # the direct boot's MAC address, the IPC send FIFO's bits, its interrupt and the ARM7's latency.
 if(XSPE_MACHINE STREQUAL "nds")
-    set(nds_boot ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${XSPE_GBADS}
+    set(nds_boot ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before} ${XSPE_GBADS}
         ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/boot.lisp)
     # its IPC half is the HLE ARM7's answer, so the hle mode's alone
     if(XSPE_HLE)
@@ -37,7 +39,7 @@ if(XSPE_MACHINE STREQUAL "nds")
     endif()
     # The HLE ARM7 on requests of its own (arm7.lisp): the sound commands' numbering by SDK build, power request 61h.
     if(XSPE_HLE)
-        set(nds_arm7 ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${XSPE_GBADS}
+        set(nds_arm7 ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before} ${XSPE_GBADS}
             ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/arm7.lisp)
         xspe_eval_test(nds_arm7 ${nds_arm7} ${nds_t}/runarm7.lisp)
         xspe_lower_test(nds_arm7 ${nds_arm7})
@@ -46,56 +48,64 @@ if(XSPE_MACHINE STREQUAL "nds")
     add_test(NAME nds_screens_option COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --help)
     set_tests_properties(nds_screens_option PROPERTIES PASS_REGULAR_EXPRESSION "--screens LAYOUT")
     # the card's save chip, each kind (savechip.lisp)
-    set(nds_save_chip ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${XSPE_GBADS}
+    set(nds_save_chip ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before} ${XSPE_GBADS}
         ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/savechip.lisp)
     xspe_eval_test(nds_save_chip ${nds_save_chip} ${nds_t}/runboot.lisp)
     xspe_lower_test(nds_save_chip ${nds_save_chip})
+    # the machine's own E2D-COMPOSE, on the writers' marks, over frames whose memories change between their lines and a
+    # bank that moves (compose.lisp): the golden is what the composition written by hand draws from the same writes
+    set(nds_compose ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
+        ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH} ${XSPE_PIXEL_LOOPS}
+        ${PROJECT_SOURCE_DIR}/src/isa/nds2d/loops.lisp ${PROJECT_SOURCE_DIR}/src/isa/nds2d/objloops.lisp ${PROJECT_SOURCE_DIR}/src/isa/nds2d/lines.lisp ${PROJECT_SOURCE_DIR}/src/isa/nds2d/objlines.lisp ${XSPE_GBADS}
+        ${XSPE_NDS} ${PROJECT_SOURCE_DIR}/src/sys/nds/compose.lisp ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/compose.lisp)
+    xspe_eval_test(nds_compose ${nds_compose} ${nds_t}/runboot.lisp)
+    xspe_lower_test(nds_compose ${nds_compose})
     # a store over a word the recompiler read code from, by the ARM9, a DMA or the ARM7: queued, a running block stopped
     xspe_eval_test(nds_codewatch ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
         ${XSPE_GBADS} ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/codewatch.lisp)
     # --check-bands: frames whose memories change between their lines, made a second time in bands (bands.lisp)
-    set(nds_bands ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${XSPE_GBADS}
+    set(nds_bands ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before} ${XSPE_GBADS}
         ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/bands.lisp)
     xspe_eval_test(nds_bands ${nds_bands} ${nds_t}/runboot.lisp)
     xspe_lower_test(nds_bands ${nds_bands})
     # what of the save files is the run's and in no save state (staterun.lisp)
-    xspe_eval_test(nds_state_run ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
+    xspe_eval_test(nds_state_run ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before}
         ${XSPE_GBADS} ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/savechip.lisp ${nds_t}/staterun.lisp)
     # the rest of a save file longer than the save memory, on a host that cannot give it (savetail.lisp)
-    set(nds_save_tail ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${XSPE_GBADS}
+    set(nds_save_tail ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before} ${XSPE_GBADS}
         ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7})
     xspe_eval_test(nds_save_tail ${nds_save_tail} ${nds_t}/savetail.lisp)
     # sleep: HALTCNT's mode 3 stops the board, the ARM7's interrupts wake it (sleep.lisp)
-    set(nds_sleep ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${XSPE_GBADS}
+    set(nds_sleep ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before} ${XSPE_GBADS}
         ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/sleep.lisp)
     xspe_eval_test(nds_sleep ${nds_sleep} ${nds_t}/runboot.lisp)
     xspe_lower_test(nds_sleep ${nds_sleep})
     # lle: a card's start from its reset (cardstart.lisp), on a table and a card of our own
     if(NOT XSPE_SERVICES)
-        set(nds_card_start ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
+        set(nds_card_start ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before}
             ${XSPE_GBADS} ${XSPE_NDS} ${nds_t}/cardstart.lisp)
         xspe_eval_test(nds_card_start ${nds_card_start} ${nds_t}/runboot.lisp)
         xspe_lower_test(nds_card_start ${nds_card_start})
     endif()
     # The sound output's sources on channels of its own (sndout.lisp): SOUNDCNT bits 8-13.
-    set(nds_sndo ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${XSPE_GBADS}
+    set(nds_sndo ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before} ${XSPE_GBADS}
         ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/sndout.lisp)
     xspe_eval_test(nds_sound_out ${nds_sndo} ${nds_t}/runsndo.lisp)
     xspe_lower_test(nds_sound_out ${nds_sndo})
     # the BIOS7's sound tables through its calls (bios7snd.lisp): the BIOSes that xspe answers for
     if(XSPE_SERVICES)
-        set(nds_bios7_sound ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
+        set(nds_bios7_sound ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before}
             ${XSPE_GBADS} ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/bios7snd.lisp)
         xspe_eval_test(nds_bios7_sound ${nds_bios7_sound} ${nds_t}/runboot.lisp)
         xspe_lower_test(nds_bios7_sound ${nds_bios7_sound})
         # CpuFastSet of both BIOSes (bioscopy.lisp)
-        set(nds_bios_copy ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
+        set(nds_bios_copy ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before}
             ${XSPE_GBADS} ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/bioscopy.lisp)
         xspe_eval_test(nds_bios_copy ${nds_bios_copy} ${nds_t}/runboot.lisp)
         xspe_lower_test(nds_bios_copy ${nds_bios_copy})
     endif()
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
-    xspe_eval_test(nds_hidpad ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
+    xspe_eval_test(nds_hidpad ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before}
         ${XSPE_GBADS} ${XSPE_NDS} ${XSPE_HID_PROVE} ${nds_t}/hidpad.lisp)
 endif()
 # Both CPUs on a card of our own (card.s, card9.s, card7.s; mkcard.cmake: llvm-mc and llvm-objcopy), which has no

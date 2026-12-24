@@ -27,10 +27,13 @@ Package `ISA.NDS2D` (uses `CL` and `CORE`). Pair name: `nds2d`.
 |---|---|
 | `package.lisp` | the package and its exports |
 | `state.lisp` | the engine (`e2d`): its registers, BG2's and BG3's reference points, the main memory display's frame; the hooks; `e2d-io-read`, `e2d-io-write`, `e2d-frame-start` |
-| `obj.lisp` | the objects of a line: normal, affine and double-size, 16 and 256 colours (extended palettes), bitmap objects, the object window, mosaic |
+| `obj.lisp` | what objects are and their shapes; drawn by `objpixel.lisp`'s rules |
 | `cap.lisp` | engine A's display capture: its graphics or the 3D picture, VRAM or the main memory display, or the two blended, into an LCDC bank |
-| `line.lisp` | `e2d-line`: each shown background's line made once (text, affine, extended map and bitmap, large, the 3D BG0), the windows' masks once a line, then at each pixel the two front layers by priority, the blends and BLDCNT's effects; the display modes, the master brightness |
-| `pixel.lisp` | `defisa p2`: the rules of a pixel as instructions, every kind of background among them, and the program a line's registers give, for the DS and the GBA; nothing draws by them yet |
+| `cappixel.lisp` | `defisa p2c`: a captured pixel's rules; `cap.lisp` runs its program a pixel |
+| `line.lisp` | `e2d-line`: the objects' line, the board's `e2d-compose`, the display modes, the master brightness, the capture |
+| `pixel.lisp` | `defisa p2`: the rules of a pixel as instructions, every kind of background among them, and the program a line's registers give, for the DS and the GBA |
+| `lines.lisp`, `loops.lisp` | `p2-compose`: a line by those rules as loops over 64 pixels, from the board's copy of the memories (`p2-sync`); the boards' `e2d-compose` calls it (src/sys/nds/compose.lisp, src/sys/gba/compose.lisp) |
+| `objpixel.lisp`, `objlines.lisp`, `objloops.lisp` | the same for an object's pixel (`p2o-sync`, `p2o-line`); the boards' `e2d-draw-objects` calls them |
 
 ## The interface for the machine
 
@@ -47,6 +50,7 @@ Package `ISA.NDS2D` (uses `CL` and `CORE`). Pair name: `nds2d`.
 (e2d-vram-write e width space offset value)
 (e2d-pal e width offset) (e2d-oam e width offset)
 (e2d-3d e x y)                         ; the 3D picture: R G B 6 bits, alpha 5 bits in byte 3
+(e2d-compose e line)                   ; the backgrounds, windows and effects of LINE into e2d-shown: by p2-compose
 ```
 
 ## Not described

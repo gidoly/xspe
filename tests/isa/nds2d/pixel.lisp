@@ -211,7 +211,3 @@
   :made ((x y) (by-program x))
   :graph ((graph))
   :without (and *p2-without* (length (kind-numbers t))))
-
-(define-entry main "main" ()
-  (fill-memories)
-  (if (= (+ (ds-2d-pixel) (gba-2d-pixel)) 0) 0 1))

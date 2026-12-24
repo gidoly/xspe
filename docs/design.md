@@ -443,6 +443,8 @@ app's folders are the system's, given at run time
 
 ```
 src/core          the shared vocabulary: types, bits, floats, vectors, memory, ISAs, gfx, audio, crypto, costs, host
+                  layers.lisp: DEFLAYERS, a picture of layers and sprites; (:chip NAME COUNT WIDTH :dot) is a table
+                  that a dot reads at its own place and the program may write mid-line (a palette)
 src/lib           file formats any machine may use: ELF, ISO 9660, inflate, guest structs (cryptographic modes in src/core/crypto); the audio
                   state's output (audout.lisp)
 src/isa/ppc       PowerPC (64-bit + VMX) and its CPU models (model/cell.lisp)
@@ -457,6 +459,7 @@ src/isa/rv64      RISC-V RV32/RV64/RV128: full RV32G (118/118), RV64G (156/156),
                   riscv-opcodes and QEMU insn32.decode; worked example of isa.md)
 src/isa/rop       the recompiler's own operations as instructions: compare two registers and branch
 src/isa/cbc       the C bitcode: what tools/xcc lowers C to (a guest so far)
+src/isa/mdvdp     the picture of the Mega Drive's VDP in mode 5: two planes, a window and linked sprites, shadow and highlight (DEFLAYERS)
 src/isa/mips      MIPS: the PS1's R3000A, PS2's R5900, N64's VR4300/RSP, PSP's Allegrex, and Cavium Octeon as models of one description (gen/ from binutils)
 src/isa/m68k      the Motorola 680x0: the 68000 to the 68060, the CPU32 and the SCC68070 as models of one
                   description (gen/ from binutils, tools/isagen/m68k.lisp); used by src/sys/md
@@ -503,6 +506,8 @@ src/isa/subleq    SUBLEQ, the one-instruction computer: 8- to 64-bit cells, the 
 src/isa/uxn       Uxn, the 8-bit stack machine of Varvara: the 256 opcodes from 31 stack effects and their
                   modes, a Uxntal assembler; a guest (its machine: src/sys/varvara), and a host for C
                   (src/isel/aot.lisp + src/isel/uxn.lisp)
+src/isa/uxnscreen what Varvara's Screen draws by a control byte: rectangles and sprites as instructions
+src/isa/vecbeam   a vector screen's beam: the integrators' step, a segment's walk and its dots as instructions
 src/isa/bf        brainfuck: the cell width, the tape length and the end of input as models of one
                   description (Müller's compiler and interpreter, and three others); a guest, the CPU only
 src/isa/malbolge  Malbolge: the 10-trit machine of 1998 and Malbolge Unshackled (3-adic values to a bound of
@@ -531,14 +536,22 @@ src/isa/f8        the Fairchild F8: the 3850 CPU with the 3851 PSU or a 3852/385
 src/isa/avm1      ActionScript 1/2 (AVM1): SWF 3..8+ ActionRecord bytecode, tagged stack, registers, heap objects
 src/isa/avm2      ActionScript 3 (AVM2): ABC v46.16 bytecode, tagged frame/scope stacks, multiname boundary
 src/isa/psxgpu    the PS1's GPU: GP0/GP1 commands on the abstract graphics state and VRAM, the rules of what it draws
+src/isa/gbppu     the picture of the Game Boy's PPU, the Color's too: a map, its window and 10 objects a line (DEFLAYERS)
 src/isa/mc6847    Motorola's MC6847: a pixel of its picture as instructions, the CoCo's and the MC-10's; no letters yet
 src/isa/tms9918a  Texas Instruments' TMS9918A: a pixel of its picture as instructions, for MSX1, ColecoVision, SG-1000, TI-99
+src/isa/segavdp   the pictures of the 315-5124 and its kin as layers and sprites (DEFLAYERS); so far mode 4 of the 315-5124
+src/isa/ppu2c02   the NES PPU's picture: its dots as instructions on a schedule, shown as layers over a beam
+src/isa/tia       the TIA's picture as layers over a beam: its registers are written while a line is drawn
 src/isa/mw8080    the picture of Midway's 8080 boards: a pixel of their 7 KiB of bits as instructions
+src/isa/apple2video  the Apple II's video: a pixel of its picture as instructions
+src/isa/bbcvula     the BBC Micro's Video ULA: a pixel of its picture as instructions
+src/isa/cpcga       the CPC's Gate Array: a pixel of its picture as instructions
+src/isa/zxula     the ZX Spectrum's ULA: a pixel of its picture as instructions
 src/isa/scanout   a frame buffer in memory: a pixel as a display controller reads it, as instructions; N-Gage, Zeebo, iOS
 src/isa/gs        the PS2's GS: its registers as an ISA, local memory layouts, GIF packets, a reference rasterizer
 src/isa/rdp       the N64's RDP: its commands as an ISA, TMEM, the rasteriser and pixel pipeline drawing into RDRAM
-src/isa/ndsgx     the DS's 3D engine: geometry commands as an ISA, polygon RAM, polygons on the abstract graphics
-                  state and its reference rasterizer, the seven texture formats
+src/isa/ndsgx     the DS's 3D engine: geometry commands as an ISA, polygon RAM, polygons, a row's and a
+                  pixel's rules as instructions, the seven texture formats
 src/isa/nds2d     the DS's 2D engines A and B: backgrounds, objects, windows, effects, display modes, master
                   brightness, a line at a time
 src/isa/gcn       AMD GCN (gfx7, the PS4's GPU): formats and opcodes (gen/ from AMD's guide, tools/gcngen)

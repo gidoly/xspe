@@ -32,8 +32,8 @@
   (declare (type gx gx) (type u8 width) (type u32 offset) (ignore gx))
   (fmem *fp* width offset))
 
-(declaim (type gx *fg*))
-(defvar *fg* (make-gx))
+(declaim (type prim *fg*))
+(defvar *fg* (make-prim))
 
 (defun port (c p)
   (declare (type u32 c p))
