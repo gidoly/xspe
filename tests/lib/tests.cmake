@@ -417,7 +417,8 @@ foreach(one 0 1)
     add_test(NAME hid_players_${one} COMMAND hid_players_${one})
 endforeach()
 # the sdl3 input back end's latency (hidlat.c, docs/hid.md "Latency"): a virtual gamepad of SDL's own, its button
-# changed 2000 times, each seen by the guest's first read after it; the times printed (label bench)
+# changed 2000 times, each seen by the guest's first read after it, and a slot with no device read without a pump
+# each time (the exit status says both); the times printed (label bench)
 if(XSPE_SDL3_INCLUDE AND XSPE_SDL3_LIBRARY)
     set(hid_rt ${PROJECT_SOURCE_DIR}/tools/ctil/resolute)
     add_executable(hid_latency_sdl3 ${CMAKE_CURRENT_LIST_DIR}/hidlat.c ${hid_rt}/sdl3/hidsdl.c ${hid_rt}/sdl3/sdl3.c)
@@ -430,8 +431,7 @@ if(XSPE_SDL3_INCLUDE AND XSPE_SDL3_LIBRARY)
         target_link_libraries(hid_latency_sdl3 PRIVATE ${XSPE_LIBM})
     endif()
     add_test(NAME hid_latency_sdl3 COMMAND hid_latency_sdl3 2000)
-    set_tests_properties(hid_latency_sdl3 PROPERTIES LABELS bench ENVIRONMENT "SDL_VIDEODRIVER=dummy"
-        PASS_REGULAR_EXPRESSION "queued: 0 changes")
+    set_tests_properties(hid_latency_sdl3 PROPERTIES LABELS bench ENVIRONMENT "SDL_VIDEODRIVER=dummy")
     if(WIN32)
         add_executable(hid_win32_sdl3_winraw ${CMAKE_CURRENT_LIST_DIR}/hidlat.c
             ${hid_rt}/sdl3/hidsdl.c ${hid_rt}/win32/hidraw.c)

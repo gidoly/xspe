@@ -256,6 +256,8 @@ The path, from a press to the guest's read:
 No queue is kept between the host and the guest: a state change is seen by
 the first sample after it. The only queue is the key events'
 (`host_key_event`), as a guest's keyboard controller is a FIFO itself.
+A guest reads all of its slots, and most are empty: in the sdl3 back end a
+slot with no device pumps at most each 16 ms, to find a pad plugged in.
 
 Each sample that finds a newer event than the slot's last sample adds the
 time from the event's stamp to the sample to `ctil_hid_latency` (count, sum,

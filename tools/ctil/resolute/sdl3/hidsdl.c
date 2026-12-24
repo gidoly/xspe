@@ -143,14 +143,8 @@ static int input_open(void)
 	return input_ready > 0;
 }
 
-static int any_pad_connected(void)
-{
-	int i;
-	for (i = 0; i < CTIL_HID_SLOTS; i++)
-		if (pads[i])
-			return 1;
-	return 0;
-}
+/* A guest reads every slot it has, and most are empty: they look for a pad plugged in this often. */
+#define EMPTY_SLOT_PUMP_NS 16000000ull
 
 static uint64_t last_pump_ns;
 
@@ -171,23 +165,23 @@ static void hidb_pump_now(void)
 #endif
 }
 
+/* for the slots with no device; a slot that has one pumps in hidb_pad at each read, for the guest waits on its state */
 void CTIL_N(hidb_pump)(void)
 {
-	uint64_t now, interval;
-	if (!input_open())
-		return;
-	now = SDL_GetTicksNS();
-	if (any_pad_connected())
-		interval = 4000000ULL;
-	else
-#ifdef CTIL_WINRAW_KB
-		interval = 16000000ULL;
-#else
-		interval = CTIL_N(sdl3_window)() ? 4000000ULL : 16000000ULL;
+	if (last_pump_ns == 0 || SDL_GetTicksNS() - last_pump_ns >= EMPTY_SLOT_PUMP_NS)
+		hidb_pump_now();
+}
+
+/* SLOT has a device: its gamepad, or the window's keyboard as slot 0 */
+static int slot_has_device(uint32_t slot)
+{
+	if (slot >= CTIL_HID_SLOTS)
+		return 0;
+#ifndef CTIL_WINRAW_KB
+	if (slot == 0 && CTIL_N(sdl3_window)())
+		return 1;
 #endif
-	if (last_pump_ns != 0 && (now - last_pump_ns) < interval)
-		return;
-	hidb_pump_now();
+	return pads[slot] != NULL;
 }
 
 enum { SELECT = CTIL_HID_SELECT, L3 = CTIL_HID_L3, R3 = CTIL_HID_R3, START = CTIL_HID_START, UP = CTIL_HID_UP,
@@ -210,11 +204,14 @@ static const struct { SDL_GamepadButton b; unsigned bit; } buttons[] = {
 int CTIL_N(hidb_pad)(uint32_t slot, uint32_t *digital, int16_t axis[6])
 {
 	uint32_t d = 0;
-	SDL_Gamepad *g = slot < CTIL_HID_SLOTS ? pads[slot] : NULL;
+	SDL_Gamepad *g;
 #ifndef CTIL_WINRAW_KB
 	SDL_Window *window = CTIL_N(sdl3_window)();
 #endif
 	size_t i;
+	if (slot_has_device(slot))
+		hidb_pump_now();
+	g = slot < CTIL_HID_SLOTS ? pads[slot] : NULL; /* after the pump, which closes a pad that was unplugged */
 	for (i = 0; i < 6; i++)
 		axis[i] = 0;
 	if (g) {

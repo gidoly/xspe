@@ -10,9 +10,12 @@
  *   event to read  from the event's stamp (SDL_GamepadButtonEvent's timestamp, set when SDL's pump read the
  *                  device) to the same read: hid.c's latency count;
  *   queued         reads that did not see the change at the first sample after it (must be 0: nothing is
- *                  queued between the host and the guest).
+ *                  queued between the host and the guest);
+ *   empty slot     the same number of reads of a slot with no device, and the pumps that they cost: one each
+ *                  16 ms is enough to find a pad plugged in.
  *
- * Exit status 0 when every change was seen at once, 1 otherwise. The times are printed, not checked.
+ * Exit status 0 when every change was seen at once and the empty slot did not pump more often than that, 1
+ * otherwise. The times are printed, not checked.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -74,15 +77,27 @@ static int cmp_u64(const void *a, const void *b)
 	return x < y ? -1 : x > y;
 }
 
+/* SDL asks a virtual gamepad for its state each time that it pumps, twice in one pump of the back end (SDL_PumpEvents,
+   then sdl3.c's poll of the queue) */
+static unsigned pumps;
+static void SDLCALL count_pump(void *userdata)
+{
+	(void)userdata;
+	pumps++;
+}
+
 int main(int argc, char **argv)
 {
 	int n = argc > 1 ? atoi(argv[1]) : 2000, i, queued = 0;
-	uint64_t *d = calloc((size_t)n, sizeof *d), sum = 0;
+	uint64_t *d = calloc((size_t)n, sizeof *d), sum = 0, empty_ns;
+	unsigned empty_pumps;
 	SDL_VirtualJoystickDesc desc;
 	SDL_JoystickID id;
 	SDL_Joystick *js;
 	struct ctil_hid_latency *l = &CTIL_N(hid_latency);
 	SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+	/* the virtual pad alone (it has no ids): a real one on this machine would take slot 0 */
+	SDL_SetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT, "0x0000/0x0000");
 	if (!d || !SDL_Init(SDL_INIT_GAMEPAD)) {
 		fprintf(stderr, "hidlat: SDL_Init: %s\n", SDL_GetError());
 		return 2;
@@ -92,6 +107,7 @@ int main(int argc, char **argv)
 	desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
 	desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
 	desc.name = "hidlat virtual pad";
+	desc.Update = count_pump;
 	id = SDL_AttachVirtualJoystick(&desc);
 	js = id ? SDL_OpenJoystick(id) : NULL;
 	if (!js) {
@@ -113,6 +129,12 @@ int main(int argc, char **argv)
 		d[i] = t1 - t0;
 		sum += d[i];
 	}
+	pumps = 0;
+	empty_ns = SDL_GetTicksNS();
+	for (i = 0; i < n; i++)
+		CTIL_N(host_hid_sample)(1);
+	empty_ns = SDL_GetTicksNS() - empty_ns;
+	empty_pumps = pumps;
 	qsort(d, (size_t)n, sizeof *d, cmp_u64);
 	printf("hidlat: SDL %d.%d.%d, %d changes of a virtual gamepad's button\n", SDL_MAJOR_VERSION, SDL_MINOR_VERSION,
 	       SDL_MICRO_VERSION, n);
@@ -121,6 +143,7 @@ int main(int argc, char **argv)
 	printf("event to read: %llu reads after a newer event: min %.1f us, mean %.1f us, max %.1f us\n",
 	       (unsigned long long)l->n, l->min_ns / 1e3, l->n ? (double)l->sum_ns / (double)l->n / 1e3 : 0.0,
 	       l->max_ns / 1e3);
+	printf("empty slot: %d reads in %.1f us, %u pumps\n", n, empty_ns / 1e3, empty_pumps);
 	printf("queued: %d changes not seen at the first read after them\n", queued);
 #ifdef CTIL_WINRAW_KB
 	{
@@ -137,5 +160,5 @@ int main(int argc, char **argv)
 	SDL_DetachVirtualJoystick(id);
 	SDL_Quit();
 	free(d);
-	return queued ? 1 : 0;
+	return queued || empty_pumps > 2 * (empty_ns / 16000000 + 1) ? 1 : 0;
 }
