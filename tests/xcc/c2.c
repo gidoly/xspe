@@ -209,6 +209,15 @@ struct wide {
 	unsigned long long a : 8, b : 32;
 };
 
+/* a constant converted to _Bool is 1 when it is not 0, not its low bit */
+struct flags {
+	unsigned char pad : 2;
+	_Bool f : 1;
+};
+static _Bool fold_a = -380, fold_b = (_Bool)4;
+static int fold_c = (_Bool)256;
+static struct flags fold_d = {1, -380};
+
 static uint64_t
 gnucheck(int k)
 {
@@ -242,6 +251,8 @@ gnucheck(int k)
 		w.b = 0xcdef1234;
 		return (uint64_t)w.a * 1000000000000ULL + w.b;
 	}
+	case 8:
+		return fold_a * 1000 + fold_b * 100 + fold_c * 10 + fold_d.f;
 	case 5:
 		evals = 0;
 		i = once(4) ?: once(9);
@@ -284,4 +295,4 @@ check(int k)
 	}
 }
 
-const int ncheck = 25;
+const int ncheck = 26;
