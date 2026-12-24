@@ -7895,8 +7895,9 @@ to FFmpeg's reading of the same streams (tests/media/fmt.c), which is how a tran
 - **[SYMMERGE]** P.-S. Kim, A. Kutzner. Stable Minimum Storage Merging by
   Symmetric Comparisons. *Algorithms - ESA 2004*, LNCS 3221, Springer,
   pp. 714-723 (cited from memory, not read again). The merge of two sorted
-  runs in place by rotations: tools/xcc/libc/stdlib.c's `qsort` (Go's
-  `sort.Stable` merges the same way).
+  runs in place by rotations (Go's `sort.Stable` merges the same way). xcc's
+  `qsort` used it until its declaration in src/lib/libc replaced
+  tools/xcc/libc/stdlib.c.
 - **[RAMSEY22]** N. Ramsey. Beyond Relooper: recursive translation of
   unstructured control flow to structured control flow (functional pearl).
   *Proc. ACM Program. Lang.* 6(ICFP), 2022, pp. 1–22. doi:10.1145/3547621

@@ -14,10 +14,8 @@ standard and IEEE 754 allow, not bit for bit another library's.
 
 | File | What it gives |
 | --- | --- |
-| `ctype.c` | `<ctype.h>` in the "C" locale, the only one: ASCII |
-| `stdlib.c` | `strtol` and its family (C23's `0b` too), `atoi`, `abs`, `qsort`, `bsearch`, `errno` (with `--native` the host's, which the resolute gives) |
 | `malloc.c` | `malloc`, `free`, `calloc`, `realloc`: size classes in slabs of 64 KiB, no header on a small block |
-| `sys.c` | the page source of `malloc` (the sys call map), `exit`, `_Exit`, `atexit`, `abort`, `getpid`, `getenv`, `clock_gettime`, `time`, and `open`, `read`, `write`, `close`, `lseek`, `unlink` over the sys call's files |
+| `sys.c` | the page source of `malloc` (the sys call map), `exit`, `_Exit`, `atexit`, `abort`, `__assert_fail`, `getpid`, `getenv`, `clock_gettime`, `clock`, `timespec_get`, `time`, and `open`, `read`, `write`, `close`, `lseek`, `unlink` over the sys call's files |
 | `start.c` | a program's start: its arguments, `main`, `exit` (only a program with a `main` takes it) |
 | `math.c` | the `<math.h>` functions ctil calls, within the error the file states |
 | `strtod.c` | `strtod`, `strtof`, `atof`, correctly rounded ([CLINGER90]) |
@@ -28,19 +26,17 @@ A program takes the library by naming its files with its own:
 `xcc --bitcode prog.c tools/xcc/libc/*.c`. The declarations are xcc's
 built-in headers (`tools/xcc/src/ppdata.lisp`).
 
-`<string.h>`, `<stdio.h>`, `<wchar.h>`, `<wctype.h>` and `<uchar.h>` are not files here: they are declared in Lisp
-([src/lib/libc](../../../src/lib/libc/README.md)) and built into xcc, which adds
-to a program the functions that it uses and no file of it defines. No file is
-read or parsed for them. A function that a file of the program defines is that
-file's. `-nostdlib` leaves the built-in ones out, and so does a link with the
-host's shared libraries.
+`<string.h>`, `<stdio.h>`, `<wchar.h>`, `<wctype.h>`, `<uchar.h>`,
+`<ctype.h>`, `<inttypes.h>`, `<locale.h>`, the calendar of `<time.h>` and what
+`<stdlib.h>` does without the system are not files here: they are declared in
+Lisp ([src/lib/libc](../../../src/lib/libc/README.md)) and built into xcc,
+which adds to a program the functions that it uses and no file of it defines.
+No file is read or parsed for them. A function that a file of the program
+defines is that file's. `-nostdlib` leaves the built-in ones out, and so does
+a link with the host's shared libraries.
 
 ## Choices
 
-* `qsort` is stable and sorts in place: insertion sort on runs of 16, then
-  merges by rotations (SymMerge, [SYMMERGE] in `docs/refs.md`), O(n log^2 n)
-  comparisons and no memory. A stable sort's order is unique, so it is the
-  order of any other stable sort (glibc's merge sort's) whatever the ties.
 * `malloc` keeps no header on a block up to 16 KiB: a slab of 64 KiB,
   aligned to its size, holds one size class and says which in its first 16
   bytes, with the slab's index, so `free` finds both from the address. It

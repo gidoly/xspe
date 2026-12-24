@@ -307,7 +307,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     add_test(NAME xcc_fold_listing
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t} -P ${cc_t}/fold.cmake)
     xcc_program(link link_a.c link_b.c)
-    xcc_program(libc libc.c)
+    # malloc.c and what it needs: qsort merges through allocated storage
+    xcc_program(libc libc.c libc/sys.c libc/malloc.c)
     xcc_program(libc_ext libc_ext.c libc/proc.c libc/pthread.c libc/sys.c libc/malloc.c)
     # NO_KIT: its own __xcc_pages stands for libc/sys.c's, which the kit's program holds
     xcc_program(malloc malloc.c libc/malloc.c NO_KIT)
@@ -317,9 +318,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xcc_program(wchar wchar.c -std=gnu2x libc/strtod.c libc/sys.c libc/malloc.c)
     # <string.h>, the library's own, built into xcc (src/lib/libc): no file of the program names it
     xcc_program(strings strings.c)
+    # the rest of the headers declared in src/lib/libc; sys.c for abort and the clocks, malloc.c for qsort
+    xcc_program(cstd cstd.c -std=gnu2x libc/sys.c libc/malloc.c)
     xcc_program(scanf scanf.c libc/strtod.c libc/sys.c libc/malloc.c)
-    xcc_program(errno errno.c libc/sys.c libc/malloc.c
-        NATIVE_ONLY)
+    xcc_program(errno errno.c libc/sys.c libc/malloc.c NATIVE_ONLY)
     xcc_program(fork fork.c libc/sys.c libc/malloc.c NATIVE_ONLY)
     xcc_program(unistd unistd.c libc/sys.c libc/malloc.c)
     xcc_program(jmp jmp.c)

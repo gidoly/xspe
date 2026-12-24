@@ -11,6 +11,10 @@ speed: report a gap with numbers, do not change the definition.
 | `form.lisp` | `deflibc`, the words that a body can use, the choices of the implementation (`libc-choose`) |
 | `string.lisp` | `<string.h>` over the objects given (ISO C) |
 | `strsys.lisp` | `strerror`, `strdup`, `strndup`: they need a text or storage of the system |
+| `ctype.lisp` | `<ctype.h>` in the "C" locale |
+| `stdlib.lisp` | `<stdlib.h>` and `<inttypes.h>` that need no system: integer conversions, `rand`, `bsearch`, `qsort` |
+| `locale.lisp` | `<locale.h>`: the "C" locale |
+| `time.lisp` | `<time.h>`'s calendar (local time is UTC) and `strftime` |
 | `cform.lisp` | `defcfun`, `defcvar`, `defcdecl`: declarations that need structures, variable arguments, streams or the system, in a typed s-expression form of C's abstract machine |
 | `stdio.lisp` | `<stdio.h>`'s streams and files, and POSIX's `fdopen`, `fileno`, `fseeko`, `ftello` |
 | `printf.lisp`, `scanf.lisp` | the formatted output and input, narrow and wide, each one engine |
@@ -20,15 +24,27 @@ speed: report a gap with numbers, do not change the definition.
 | `posix.lisp` | the layer of POSIX and GNU: `strnlen`, `strtok_r`, `memmem`, `strcasecmp`, `strncasecmp`, `strcasestr`, `ffs` |
 | `glibc.lisp` | the choices of xcc's library |
 
+`<assert.h>`, `<errno.h>`, `<stdarg.h>`, `<setjmp.h>` and `<stdatomic.h>` have no function here: they are the
+headers of `tools/xcc/src/ppdata.lisp`. `errno` is the library's object where a program or a declaration
+refers to it and nothing defines it (the host's with `--native`). `<stdatomic.h>` holds `atomic_flag`,
+`memory_order` and the fences alone: xcc has no `_Atomic`.
+
 "C" locale choices: a multibyte character is one byte of codes up to 127, and
-anything above is `EILSEQ`, as GNU's C library has it. Refused: `wcsftime`
-(there is no `strftime`), `wcstold`, the `L` conversions (`%Lf` writes
-`<long double>`; a scan stops), and POSIX's `%m` allocation and `%1$d`.
+anything above is `EILSEQ`, as GNU's C library has it. Refused: `wcsftime`,
+`wcstold`, the `L` conversions (`%Lf` writes `<long double>`; a scan stops),
+and POSIX's `%m` allocation and `%1$d`.
 
 A `defcfun` becomes C text in a table of the xcc binary
 (`tools/xcc/src/libcc.lisp`): the declarations a program uses, and those they
 use, are one unit in memory for the preprocessor and the parser. No file is
 read. These have no HLE binding.
+
+Not declared here yet: `strtod`, `strtof`, `atof` (`tools/xcc/libc/strtod.c`), memory management
+(`malloc.c`), what needs the system (`sys.c`, `proc.c`), `div`, `ldiv`, `lldiv`, `imaxdiv`, `aligned_alloc`,
+`free_aligned_sized`, `quick_exit`, `at_quick_exit` and `<threads.h>`.
+
+`qsort` is a stable merge sort through allocated storage, and a heap sort where none is to be had. Its
+throughput and `bsearch`'s against the C file that they replaced are in the commit that removed it.
 
 Users:
 
