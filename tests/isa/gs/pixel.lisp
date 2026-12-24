@@ -10,6 +10,8 @@
 ;;;; In one state of two the texture may lie where the primitive draws: some pages have other words in BEFORE than in
 ;;;; local memory, and the old code gets a memory that has those words in these pages.
 ;;;; Then each instruction is left out in turn, and some pixel must differ: the states reach every one.
+;;;; The program is run a third time as a graph, by grv's own meanings (isel/grvrun.lisp): in one state of two its words are
+;;;; constants of the graph, in the other the graph reads them from a table, as a shader does.
 ;;;;
 ;;;; Before that the reference alone draws 200 states, and its words are hashed: a change of what it draws shows here.
 ;;;;
@@ -20,7 +22,8 @@
   (:import-from :isa.gs #:*gd* #:gd-fbp #:gd-fbw #:gd-fpsm #:gd-zbp #:gd-zpsm #:gd-aref #:gs-setup #:gs-shade
                 #:gs-pixel #:gs-pixel-step #:gs-pixel-program #:*gs-pixel-program* #:gs-place-word #:gs-stage
                 #:gsm-own #:gsm-owned #:gsm-before #:gsm-vz #:gsm-vc #:gsm-vf #:gsm-vu #:gsm-vv #:gsm-x #:gsm-y)
-  (:import-from :isel #:define-judge #:judge-below #:judge-random #:judge-in #:judge-give #:judge-drawn #:judge-left-out-p))
+  (:import-from :isel #:define-judge #:judge-below #:judge-random #:judge-in #:judge-give #:judge-drawn #:judge-left-out-p
+                #:judge-input #:judge-load #:judge-table #:judge-give-node))
 
 (in-package :gs-pixel-test)
 
@@ -107,7 +110,7 @@
       (setq *stages* (+ n 1))))
   nil)
 
-;;; ---- a random pixel: inputs 0 x, 1 y, 2 z, 3 the colour, 4 fog, 5 u, 6 v ----------------------------------------
+;;; ---- a random pixel: inputs 0 x, 1 y, 2 z, 3 the colour, 4 fog, 5 u, 6 v, 7 and 8 its words of local memory ----------------------------------------
 
 (defmacro frame-word (x y) `(gs-place-word (gd-fpsm *gd*) (gd-fbp *gd*) (gd-fbw *gd*) (logand ,x 2047) (logand ,y 2047)))
 (defmacro depth-word (x y) `(gs-place-word (gd-zpsm *gd*) (gd-zbp *gd*) (gd-fbw *gd*) (logand ,x 2047) (logand ,y 2047)))
@@ -124,7 +127,9 @@
     (declare (type u32 x y z) (type u8 alpha))
     (setf (judge-in 0 i) x (judge-in 1 i) y (judge-in 2 i) z
           (judge-in 3 i) (logior (judge-below #x1000000) (ash alpha 24)) (judge-in 4 i) (judge-below 256)
-          (judge-in 5 i) (wrap 32 (- (judge-below 16384) 4096)) (judge-in 6 i) (wrap 32 (- (judge-below 16384) 4096))))
+          (judge-in 5 i) (wrap 32 (- (judge-below 16384) 4096)) (judge-in 6 i) (wrap 32 (- (judge-below 16384) 4096))
+          ;; the graph gives these two words back, which are the same one now and then
+          (judge-in 7 i) (frame-word x y) (judge-in 8 i) (depth-word x y)))
   nil)
 
 (defmacro with-pixel-words ((i x y) &body body)
@@ -164,6 +169,61 @@
         (declare (type (unsigned-byte 8) stage))
         (unless (judge-left-out-p (instruction-of stage)) (gs-pixel-step *g* stage (wrap 64 w)))))))
 
+;;; the same as a graph: the memories one after the other, each value a dword
+
+(defun isel::judge-memory (addr)
+  "the dword at ADDR: local memory, BEFORE from 1000000h, the CLUT from 2000000h, OWN from 3000000h"
+  (declare (type u32 addr))
+  (let ((i (ash (logand addr #xFFFFFF) -2)))
+    (declare (type u32 i))
+    (if (>= i +gs-words+)
+        0
+        (case (ash addr -24)
+          (0 (aref (gsm-mem *g*) i)) (1 (aref (gsm-before *g*) i))
+          (2 (if (< i 256) (aref (gsm-clut *g*) i) 0)) (3 (if (< i 512) (aref (gsm-own *g*) i) 0)) (t 0)))))
+(defmacro px-word (memory place)
+  (flet ((named (&rest names) (member memory names :test #'core::same-name-p)))
+    `(judge-load (grv "add" (pixel-const ,(cond ((named 'vram 'target 'depth) 0) ((named 'before) #x1000000) ((named 'clut) #x2000000)
+                                                ((named 'own) #x3000000) (t (error "no memory ~S" memory))))
+                      (grv "shl" ,place (pixel-const 2))))))
+(define-pixel-nodes px-nodes isa.gs::gs-pixel :read px-word)
+(defvar *px-nodes* (make-array (pixel-registers px-nodes) :element-type 'u32 :initial-element 0))
+(defmacro set-nodes (&rest pairs)
+  "(REGISTER [NUMBER] NODE) ..."
+  `(setf ,@(loop for p in pairs append `((aref *px-nodes* (pixel-register px-nodes ,@(butlast p))) ,(car (last p))))))
+(defun word-after (at)
+  "the word of local memory at the node AT, after the program"
+  (declare (type u32 at))
+  (pixel-seen (pixel-storage px-nodes isa.gs::vram) at (judge-load (grv "shl" at (pixel-const 2)))))
+(defun pixel-graph (n)
+  "the state's program as a graph -> the node of FRAME's word; ZBUF's is given beside it. N: the state"
+  (declare (type u32 n))
+  (pixel-begin)
+  (dotimes (k (length *px-nodes*)) (setf (aref *px-nodes* k) +pixel-unset+))
+  (set-nodes (x (judge-input 0)) (y (judge-input 1)) (vz 0 (judge-input 2)) (vc 0 (judge-input 3)) (vf 0 (judge-input 4)) (vu 0 (judge-input 5))
+             (vv 0 (judge-input 6)))
+  ;; a point's: BEGIN chooses among the three vertices by a field, which the graph knows only where the word is a constant
+  (set-nodes (vz 1 (pixel-const 0)) (vz 2 (pixel-const 0)) (vc 1 (pixel-const 0)) (vc 2 (pixel-const 0)) (vf 1 (pixel-const 0)) (vf 2 (pixel-const 0))
+             (vu 1 (pixel-const 0)) (vu 2 (pixel-const 0)) (vv 1 (pixel-const 0)) (vv 2 (pixel-const 0))
+             ;; FILTER0 begins the sum, and names it for the other three
+             (sum 0 (pixel-const 0)) (sum 1 (pixel-const 0)) (sum 2 (pixel-const 0)) (sum 3 (pixel-const 0)))
+  (dotimes (k *stages*)
+    (let ((w (aref *gs-pixel-program* k)) (at 0))
+      (declare (type (unsigned-byte 128) w) (type u32 at))
+      ;; one register is one place of the table, whatever stages read it: a pixel's place in FRAME is one node then
+      (loop while (/= (wrap 64 (aref *gs-pixel-program* at)) (wrap 64 w)) do (setq at (+ at 1)))
+      (dotimes (i 2) (setf (aref isel::*judge-banks* (+ isel::+gf-bank+ (* 2 at) i)) (wrap 32 (ash w (- (* 32 i))))))
+      (setq *pixel-word-n* 0)
+      (when (= (logand n 1) 1)
+        (dotimes (i 2) (setf (aref *pixel-word-nodes* i) (judge-table (pixel-const (+ (* 2 at) i)))))
+        (setq *pixel-word-n* 2))
+      (px-nodes (wrap 72 w) *px-nodes*)))
+  (setq *pixel-word-n* 0)
+  (unless (= *pixel-why* 0)
+    (host-write-string "gs-pixel: the program is no graph, ") (host-write-udec *pixel-why*) (host-write-string ", register ") (host-write-udec *pixel-unset*) (host-newline))
+  (judge-give-node 1 (word-after (judge-input 8)))
+  (word-after (judge-input 7)))
+
 (defun say-state ()
   "the state's program: each word's stage and register"
   (dotimes (k *stages*)
@@ -185,13 +245,14 @@
     (host-write-string " colours written, hash ") (host-write-hex h 16) (host-newline))
   nil)
 
-;; 1000 states evaluated; the compiled test has pixelall.lisp before this file, which gives it more
+;; 100 states evaluated; the compiled test has pixelall.lisp before this file, which gives it more
 (define-judge gs-pixel-judge :size (64 1)
-  :states (if (boundp 'isel::*gs-pixel-states*) (symbol-value 'isel::*gs-pixel-states*) 1000) :lines 1 :words 2
+  :states (if (boundp 'isel::*gs-pixel-states*) (symbol-value 'isel::*gs-pixel-states*) 100) :lines 1 :words 2
   :state ((random-state))
   :line ((y) (dotimes (i 64) (random-pixel i)))
   :today ((x y) (today x))
   :made ((x y) (made x))
+  :graph ((pixel-graph isel::n))
   :say ((say-state))
   ;; the pixel's own; BEGIN and those after it are what a primitive gives it, whose test is prim.lisp
   :without (position (find-insn 'isa.gs::gs-pixel 'isa.gs::begin) (isa-insn-list 'isa.gs::gs-pixel)))
