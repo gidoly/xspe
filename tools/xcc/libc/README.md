@@ -17,7 +17,6 @@ standard and IEEE 754 allow, not bit for bit another library's.
 | `malloc.c` | `malloc`, `free`, `calloc`, `realloc`: size classes in slabs of 64 KiB, no header on a small block |
 | `sys.c` | the page source of `malloc` (the sys call map), `exit`, `_Exit`, `atexit`, `abort`, `__assert_fail`, `getpid`, `getenv`, `clock_gettime`, `clock`, `timespec_get`, `time`, and `open`, `read`, `write`, `close`, `lseek`, `unlink` over the sys call's files |
 | `start.c` | a program's start: its arguments, `main`, `exit` (only a program with a `main` takes it) |
-| `math.c` | the `<math.h>` functions ctil calls, within the error the file states |
 | `strtod.c` | `strtod`, `strtof`, `atof`, correctly rounded ([CLINGER90]) |
 | `proc.c` | POSIX's calls of a process over the sys calls 14 to 32: `fork` (with `pthread_atfork`'s handlers), `execv`, `execvp`, `waitpid`, `umask`, `chmod`, `fchmod`, `shmget`, `shmat`, `shmdt`, `shmctl`, `gethostname`, `getcwd`, pipes, `dup2`, `kill`, `poll`, `alarm`, `signal` and `sigaction` (a handler is a function of the image), the signal sets, `prctl`'s `PR_SET_PDEATHSIG`, `sysconf`'s processors, `stat`, a directory's names, `realpath`, `futimens`, `_exit`, `getrlimit`, `setrlimit` ([POSIX]) |
 | `pthread.c` | `<pthread.h>` of one thread: `pthread_create` gives `EAGAIN` (B3 in `tools/xcc/README.md`), a mutex is a word, a wait that could never end ends the program with 134 and a line |
@@ -27,13 +26,14 @@ A program takes the library by naming its files with its own:
 built-in headers (`tools/xcc/src/ppdata.lisp`).
 
 `<string.h>`, `<stdio.h>`, `<wchar.h>`, `<wctype.h>`, `<uchar.h>`,
-`<ctype.h>`, `<inttypes.h>`, `<locale.h>`, the calendar of `<time.h>` and what
-`<stdlib.h>` does without the system are not files here: they are declared in
-Lisp ([src/lib/libc](../../../src/lib/libc/README.md)) and built into xcc,
-which adds to a program the functions that it uses and no file of it defines.
-No file is read or parsed for them. A function that a file of the program
-defines is that file's. `-nostdlib` leaves the built-in ones out, and so does
-a link with the host's shared libraries.
+`<ctype.h>`, `<inttypes.h>`, `<locale.h>`, `<math.h>`, `<fenv.h>`,
+`<stdbit.h>`, the calendar of `<time.h>` and what `<stdlib.h>` does without
+the system are not files here: they are declared in Lisp
+([src/lib/libc](../../../src/lib/libc/README.md)) and built into xcc, which
+adds to a program the functions that it uses and no file of it defines. No
+file is read or parsed for them. A function that a file of the program defines
+is that file's. `-nostdlib` leaves the built-in ones out, and so does a link
+with the host's shared libraries.
 
 ## Choices
 
@@ -71,7 +71,8 @@ the host's C library: one golden file for both (`xcc_libc`, `xcc_malloc`).
 `tests/xcc/printf.c`, `tests/xcc/scanf.c`, `tests/xcc/strtod.c` and `tests/xcc/unistd.c` (the file calls,
 `time`, `strerror`) the same way, against glibc;
 `tests/xcc/math.c` checks each function within its bound of a table of
-glibc's values.
+glibc's values, and `tests/xcc/cmath.c` (`xcc_cmath`) against correctly rounded
+values.
 `tests/xcc/sys.c` (`xcc_sys`) is lowered only: its calls go to the unix
 resolute.
 
@@ -81,6 +82,3 @@ resolute.
   (B1 to B8: the files, `mmap`, threads, signals, `ioctl`, sockets):
   `tools/xcc/README.md`, "The C library of xcc for a kit".
 
-* The rest of `<math.h>`,
-  `pow`'s error for an exponent that is not an integer (it grows with
-  |y log x|).

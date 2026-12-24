@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* xcc's <math.h> (tools/xcc/libc/math.c) within the error it promises of the
+/* xcc's <math.h> (src/lib/libc/math.lisp) within a bound of the
  * values glibc gives: the table was written once with Python's math module on
  * glibc 2.43 (the values, as hex floats), not made by the build. check(k) is
  * how many values of function k are further off than its bound, in units of

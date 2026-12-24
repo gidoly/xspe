@@ -23,6 +23,11 @@ speed: report a gap with numbers, do not change the definition.
 | `wctype.lisp` | `<wctype.h>` in the "C" locale |
 | `posix.lisp` | the layer of POSIX and GNU: `strnlen`, `strtok_r`, `memmem`, `strcasecmp`, `strncasecmp`, `strcasestr`, `ffs` |
 | `glibc.lisp` | the choices of xcc's library |
+| `mathform.lisp` | the words that compute: core's IEEE 754 primitives on bit patterns, 64-bit integers, constants worked out from their definitions |
+| `mathkit.lisp` | pairs of doubles, errors, the macros of `math.lisp` |
+| `math.lisp` | `<math.h>` over binary64 and binary32 |
+| `fenv.lisp` | `<fenv.h>` of an environment with no exception flags |
+| `stdbit.lisp` | `<stdbit.h>` |
 
 `<assert.h>`, `<errno.h>`, `<stdarg.h>`, `<setjmp.h>` and `<stdatomic.h>` have no function here: they are the
 headers of `tools/xcc/src/ppdata.lisp`. `errno` is the library's object where a program or a declaration
@@ -55,6 +60,40 @@ Users:
   declarations, gives the primitives over guest memory. Each declaration is then
   the function `libc:lc-NAME`.
 - **Test** (`tests/lib/libc6.lisp`): a binding with 6-bit characters.
+
+## <math.h> and its kin
+
+The headers are xcc's (`tools/xcc/src/ppmath.lisp`): the prototypes come from
+the declarations, and `<float.h>` from the formats' widths.
+
+Accuracy: an exact function and one IEEE 754 operation is exact or correctly
+rounded (`fma` and the narrowing functions too). Every other function works its
+value out as a pair of doubles, relative error below 2^-70, and rounds it once:
+under 0.51 ulp. A subnormal result can be 1 ulp off, `lgamma` near its zeros
+below -2 is bounded in absolute terms only (2^-70), and a result exactly half
+way between two doubles can go to either. Over 100000 inputs for each of 48
+`double` functions, against libquadmath at 113 bits (2026-12-24, one x86-64
+host), the results that were not the correctly rounded one were ties of
+`compoundn` and subnormal results of `atanpi` and `atan2pi` (0.89 ulp). The
+`float` forms round the double result once more.
+
+Speed: the functions are written for accuracy. On that host `exp`, `log` and
+`sin` take about 150 to 200 ns a call built by `xcc --native` (`pow` 420,
+`erf` 1300), against 7 to 90 ns for glibc's.
+
+Refused, or not there:
+
+* `<complex.h>`: xcc has no `_Complex` arithmetic. `__STDC_NO_COMPLEX__` is 1.
+  The header declares its names, and a call is refused when it is lowered.
+* The exception flags and the rounding directions other than to nearest:
+  `<fenv.h>` defines no `FE_` exception, `FE_TONEAREST` alone. So
+  `math_errhandling` is `MATH_ERRNO`.
+* A `long double` function where `long double` is not binary64 (x86's 80 bits,
+  binary128): a call is refused.
+* The decimal floating types, and the `_FloatN` forms of Annex H.
+
+The library is all doubles: `float` forms are not faster than the `double`
+ones.
 
 Speed gaps of xcc's library against the word-wide C it replaced, as new/old
 throughput in a native executable on a Zen 4 host (2026-12-24, medians of 7

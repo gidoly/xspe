@@ -39,7 +39,7 @@ lines.
 | `ebnf/` | The EBNF parser generator of the front ends, in Lisp ([ebnf/README.md](ebnf/README.md)): the C parser in Lisp, and later Rust and C++, are built on it |
 | `rust/`, `src/rsfront.lisp` | The Rust front end: parser, checker, borrow checker and the lowering of a part to the IR; the link takes one `.rs` file ([rust/README.md](rust/README.md#programs)) |
 | `cxx/` | The C++23 and GNU front end: lexer, grammar and tree, parsing only ([cxx/README.md](cxx/README.md)) |
-| `libc/` | xcc's C library (`start.c`, `sys.c`, `malloc.c`, `strtod.c`, `math.c`, `proc.c`, `pthread.c`); `<string.h>`, `<stdio.h>`, `<wchar.h>`, `<wctype.h>`, `<uchar.h>`, `<ctype.h>` and much of `<stdlib.h>` and `<time.h>` are built into xcc from `src/lib/libc` |
+| `libc/` | xcc's C library (`start.c`, `sys.c`, `malloc.c`, `strtod.c`, `proc.c`, `pthread.c`); `<string.h>`, `<stdio.h>`, `<wchar.h>`, `<wctype.h>`, `<uchar.h>`, `<ctype.h>`, `<math.h>`, `<fenv.h>`, `<stdbit.h>` and much of `<stdlib.h>` and `<time.h>` are built into xcc from `src/lib/libc` |
 
 The preprocessor and the parser come from ucas's cfront ([UCAS-CFRONT] in
 `docs/refs.md`), without the parts that rewrite C into C.
@@ -518,7 +518,7 @@ or other output):
 
 1. Each file, C or an object of `xcc -c`, and the files of xcc's C library
    (`tools/xcc/libc`: `start.c`, `sys.c`, `malloc.c`,
-   `strtod.c`, `math.c`, and the functions built into xcc
+   `strtod.c`, and the functions built into xcc
    ([src/lib/libc](../../src/lib/libc/README.md)); none with
    `-nostdlib`) are lowered as one program. The library's directory is
    `--libc-dir DIR`'s, else `XCC_LIBC_DIR`, which `tools/xcc/CMakeLists.txt`

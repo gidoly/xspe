@@ -840,6 +840,9 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     add_test(NAME xcc_bss_size
         COMMAND ${CMAKE_COMMAND} -DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/xcc_bss.bin -DMAX=65536 -P ${cc_t}/imagesize.cmake)
     xcc_program(math math.c)
+    # <math.h> and its kin from src/lib/libc alone, against correctly rounded values: no host's C library has all of
+    # C23's, or rounds them so
+    xcc_program(cmath cmath.c XCC_ONLY)
     # stage 3 of #214, in a build of the C bitcode's machine: ctil's C and the
     # library built by xcc, run by the kit, lower lower_cbc's files to the C
     # the ctil of the build's C compiler writes, byte for byte
