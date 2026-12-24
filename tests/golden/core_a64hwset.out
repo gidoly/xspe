@@ -5,6 +5,4 @@ aes-gcm: 2148 bytes, ok
 adler32: 280 bytes, ok
 lz4: 584 bytes, ok
 xxh64: 556 bytes, ok
-sha256: 784 bytes, ok
-sha1: 560 bytes, ok
 [exit 0]

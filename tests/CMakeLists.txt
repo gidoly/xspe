@@ -1019,8 +1019,9 @@ set(XSPE_BE_RUN "" CACHE STRING "what runs XSPE_BE_CC's programs here (qemu-ppc6
 # GOLDEN file: the expected output, where it is not the golden directory's <test>.out
 # KEEP regex: compare only the golden file's records that match it (goldcmp.cmake), for a build that runs part
 # ONLY regex: compare only the program's lines that match it (lowcmp.cmake), for a test of lines of its own
+# RESOLUTES list: ctil's -R (unix,step), where the program needs more than the unix resolute
 function(xspe_lower_run test name)
-    cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL;APART" "GOLDEN;KEEP;ONLY;PARTS;DROP;STDERR_DROP" "ARGS;ECL_ARGS;RUN")
+    cmake_parse_arguments(PARSE_ARGV 2 run "NO_ECL;APART" "GOLDEN;KEEP;ONLY;PARTS;DROP;STDERR_DROP;RESOLUTES" "ARGS;ECL_ARGS;RUN")
     xspe_dedup_inputs(run_UNPARSED_ARGUMENTS) # as in xspe_eval_test
     if(NOT run_GOLDEN)
         set(run_GOLDEN ${XSPE_GOLDEN_DIR}/${test}.out)
@@ -1034,6 +1035,9 @@ function(xspe_lower_run test name)
     endif()
     if(run_DROP)
         list(APPEND keep "-DDROP=${run_DROP}")
+    endif()
+    if(run_RESOLUTES)
+        list(APPEND keep "-DRESOLUTES=${run_RESOLUTES}")
     endif()
     if(run_STDERR_DROP)
         list(APPEND keep "-DSTDERR_DROP=${run_STDERR_DROP}")
@@ -1297,19 +1301,14 @@ xspe_eval_test(core_decomphw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78
     ${PROJECT_SOURCE_DIR}/src/isa/x86/decomphw.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/zstdhw.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/decomphw.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/zstdhw.lisp
     ${xspe_tests}/core/decomphw.lisp)
-# native SHA-256 and SHA-1 kernels emitted from core:sha256-block-plan / sha1-block-plan
-# (src/core/crypto/shaplan.lisp + src/isa/{x86,a64}/shahw.lisp): x86-64 bytes decoded end-to-end by
-# x86-decode (:znver4, :skl/:core2 fallback), and A64 kernels executed on xspe's own A64 interpreter
-# bit-exact against NIST FIPS 180-4 and :lib across empty, multi-block, and boundary lengths
-xspe_eval_test(core_shahw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
-    ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/a57.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/g4.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/core2.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/skl.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/shahw.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/shahw.lisp
-    ${xspe_tests}/core/shahw.lisp)
 # the A64 host's kernel files loaded together, as one ctil run makes them all for an A64 host (cmake/hosthw.cmake):
 # a name defined in two of them stops that build, and the tests above load each alone
-set(core_a64hwset_kernels aesctr crchw aesgcm adlerhw decomphw zstdhw shahw)
+# which instructions of x86 and A64 the steps of the kernels are (src/core/stepplan.lisp, by what both do), each plan against
+# the step's text with planted faults, and SHA-256 and SHA-1 with both ISAs' plans against their text
+xspe_eval_test(core_steps ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C} ${PROJECT_SOURCE_DIR}/src/core/stepplan.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/stephost.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/stephost.lisp
+    ${xspe_tests}/core/steps.lisp)
+set(core_a64hwset_kernels aesctr crchw aesgcm adlerhw decomphw zstdhw)
 list(TRANSFORM core_a64hwset_kernels REPLACE "(.+)" "${PROJECT_SOURCE_DIR}/src/isa/arm/a64/\\1.lisp")
 xspe_eval_test(core_a64hwset ${XSPE_CORE} ${XSPE_A64_A78C} ${core_a64hwset_kernels} ${xspe_tests}/core/a64hwset.lisp)
 # signature patterns written in the A64 description's terms (src/core/sigmatch.lisp, SIGMATCH-INSNS) over
@@ -2503,7 +2502,7 @@ endforeach()
 get_property(xspe_all_tests DIRECTORY PROPERTY TESTS)
 set(xspe_made_texdec_grvspv_plans ${XSPE_GRVSPV_PLANS})
 set(xspe_made_texdec_spv ${XSPE_TEXDEC_SPV_LISP})
-set(xspe_made_hosthw_plans ${XSPE_AESCTR_PLANS} ${XSPE_AESCTR_PLANS_DYN} ${XSPE_SHAHW_PLANS} ${XSPE_CRCHW_PLANS}
+set(xspe_made_hosthw_plans ${XSPE_AESCTR_PLANS} ${XSPE_AESCTR_PLANS_DYN} ${XSPE_STEP_PLANS} ${XSPE_CRCHW_PLANS}
     ${XSPE_ADLERHW_PLANS} ${XSPE_DECOMPHW_PLANS} ${XSPE_AESGCM_PLANS})
 set(xspe_made_kit_plans ${kit_bulk_outs})
 set(xspe_made_vdgfx_keys ${vdgfx_keys})

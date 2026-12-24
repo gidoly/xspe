@@ -521,7 +521,8 @@
     (let* ((info (find-isa isa))
            (fields (nth-value 2 (parse-encoding encoding (isa-word-bits info))))
            (fn (insn-fn-name isa name))
-           (full-props (append (when order (list :order order))
+           (full-props (append (when features (list :feature features))
+                               (when order (list :order order))
                                (when atomic (list :atomic atomic))
                                props)))
       `(progn

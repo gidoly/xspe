@@ -1,0 +1,10 @@
+a CPU with the instructions of a kernel runs them: ok
+sha256, the published vectors: ok
+sha1, the published vectors: ok
+sha256, each length from 0 to 300: ok
+sha1, each length from 0 to 300: ok
+sha256 as its text: ok
+sha1 as its text: ok
+sha256, 2 MiB in pieces: ok
+sha1, 2 MiB in pieces: ok
+16 bytes at once, and past the memory's top: ok

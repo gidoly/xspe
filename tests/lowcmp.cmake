@@ -61,6 +61,14 @@ foreach(h ${extra_h})
     get_filename_component(d ${h} DIRECTORY)
     list(APPEND extra_h_dirs -I${d})
 endforeach()
+# RESOLUTES, when given, is what ctil's -R takes in place of its default, and the folders of all are looked in
+if(RESOLUTES)
+    list(APPEND ctil_prefix -R ${RESOLUTES})
+    string(REPLACE "," ";" resolutes "${RESOLUTES}")
+    foreach(r IN LISTS resolutes)
+        list(APPEND extra_h_dirs -I${RT}/${r})
+    endforeach()
+endif()
 list(REMOVE_DUPLICATES extra_h_dirs)
 
 # lowcmp_compile_run(stem c_file out_var err_var [headers_var]): compile and run; with HEADERS_VAR, the compiler

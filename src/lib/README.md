@@ -43,7 +43,7 @@ uses it and adds what is its own.
 | `fxup.lisp` | the FidelityFX upscaler's CPU passes on RGBA8 images in guest memory: the 4x4 Lanczos upscale with the jitter, RCAS sharpening in place, the FNV-1a frame hash (the facts of [BLACKWALL2]; `src/os/xbox/hle/xffx.lisp` runs them; `tests/lib/fxup.lisp`) |
 | `loopnet.lisp` | a console's network with none, the state's `loop` backend: as many sockets as the state that reach the console itself alone (127.0.0.0/8), streams (a connect made at once into the listener's backlog) and datagrams, in rings of 64 KiB in the staging area, each taken at its socket's first open; Linux's error numbers, a machine's service laying its own call and numbers over it |
 
-The cryptographic algorithms in package `LIB` (`sha1.lisp`, `aes-modes.lisp`, `mac.lisp`, `sha256.lisp`) live in
+The cryptographic algorithms in package `LIB` (`sha1.lisp`, `sha1blocks.lisp`, `aes-modes.lisp`, `mac.lisp`, `sha256.lisp`) live in
 `src/core/crypto` (its [README](../core/crypto/README.md)) and are loaded by `src/lib/files.cmake` in the same order
 after `media.lisp`. The Opus decoder is an area of its own, `src/lib/opus` (package `LIB.OPUS`, its [README](opus/README.md)), loaded
 only by the machines that decode Opus; so is the Mii, `src/lib/mii` (package `LIB.MII`, its [README](mii/README.md)),

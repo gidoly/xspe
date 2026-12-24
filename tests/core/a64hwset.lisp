@@ -2,8 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; An A64 host's build makes all its SIMD and crypto kernels in one ctil run, so a name two of the files
-;;;; define stops the build. Each file's own test (core_shahw, core_crchw ...) loads that file alone and
-;;;; cannot see it. Here the seven are loaded together, and each emits from the :a78c model's plan after all
+;;;; define stops the build. Each file's own test (core_adlerhw, core_crchw ...) loads that file alone and
+;;;; cannot see it. Here the six are loaded together, and each emits from the :a78c model's plan after all
 ;;;; the others are in: the bytes it gives, a whole number of instructions.
 
 (in-package :core)
@@ -22,5 +22,3 @@
 (kernel "adler32" (isa.a64::a64-emit-adler32 (adler-plan 'isa.a64::a64 :a78c)))
 (kernel "lz4" (isa.a64::a64-emit-decomp-lz4 (decomp-plan 'isa.a64::a64 :a78c)))
 (kernel "xxh64" (isa.a64::a64-emit-decomp-xxh64 (decomp-plan 'isa.a64::a64 :a78c)))
-(kernel "sha256" (isa.a64::a64-emit-sha256 (sha256-block-plan 'isa.a64::a64 :a78c)))
-(kernel "sha1" (isa.a64::a64-emit-sha1 (sha1-block-plan 'isa.a64::a64 :a78c)))

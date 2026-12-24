@@ -4716,9 +4716,10 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
   The A64 SHA1C, SHA1P, SHA1M, SHA1H, SHA1SU0, SHA1SU1, SHA256H, SHA256H2,
   SHA256SU0, SHA256SU1 (src/isa/a64/crypto.lisp) follow its round
   functions through [SAILARM]'s SHA1hash and SHA256hash.
-  SHA-1 for NIDs (src/core/crypto/sha1.lisp); SHA-256 at run time, section 6.2 with
+  SHA-1 for NIDs (src/core/crypto/sha1.lisp) and at run time (src/core/crypto/sha1blocks.lisp);
+  SHA-256 at run time, section 6.2 with
   the constants of 4.2.2 and 5.3.3 worked out from their definitions
-  (src/core/crypto/sha256.lisp), for Tegra's SE (src/dev/soc/tegra/se.lisp); the
+  (src/core/crypto/sha256.lisp; the steps of both: src/core/crypto/shastep.lisp), for Tegra's SE (src/dev/soc/tegra/se.lisp); the
   examples "abc" and the two-block message are tests/dev/soc/tegra's expected
   digests (also what OpenSSL 3 and FreeBSD's sha256(1) give).
   SHA-512 (section 6.4, the constants of 4.2.3 and 5.3.5) for the kit

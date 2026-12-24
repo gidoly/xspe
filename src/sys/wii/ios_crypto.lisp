@@ -9,7 +9,7 @@
 ;;;;     with the final ciphertext block as the chaining IV.
 ;;;;   - /dev/sha IOS_IOCTLV #x00 (SHA_INIT), #x01 (SHA_UPDATE), #x02 (SHA_FINAL):
 ;;;;     streaming SHA-1 over the 28-byte big-endian IOS context (state[5] +
-;;;;     64-bit bit_count), reusing src/core/crypto/sha1.lisp.
+;;;;     64-bit bit_count), reusing src/core/crypto/sha1blocks.lisp.
 ;;;;
 ;;;; Live Wii game behavior: UNVERIFIED (covered by unit test wii_net_crypto).
 

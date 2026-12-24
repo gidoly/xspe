@@ -1171,6 +1171,7 @@ The resolutes, each described in the comment at the top of its header:
 | `sdl3` | SDL 3's audio out, its event queue drained for the input back end (hidsdl.c), the icon |
 | `window` | the abstract window state (docs/window.md) and its back end, XSPE_WINDOW_HOST's: included by the platform resolutes, not given to `-R` |
 | `screen` | a picture in memory shown on the platform: the output of a build whose GPU host has no window of its own |
+| `step` | the build host's instructions for the kernels' steps (`src/core/step.lisp`), each a function that the build writes into `<build>/gen/stepgen.h`, and the CPU's own word on which of them it has |
 | `voodoo` | a 3dfx Voodoo's functions (`src/isa/voodoo/host.lisp`) on a unix build; the dos resolute has its own |
 | `adreno` | the system calls an Adreno's kernel driver takes (`src/isa/adreno/kmd.lisp`) |
 | `hsa` | an AMD GPU through ROCm's HSA runtime (`src/isa/rdna/host.lisp`) |

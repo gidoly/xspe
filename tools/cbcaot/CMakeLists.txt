@@ -71,7 +71,7 @@ xspe_rec_auto_guest(cbcaot_lisp "${cbcaot_gen}" cbc x86)
 foreach(f elfout elfexe coffout peexe machout)
     list(APPEND cbcaot_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
-list(APPEND cbcaot_lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/core/crypto/sha1.lisp
+list(APPEND cbcaot_lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${XSPE_STEPS}
     ${PROJECT_SOURCE_DIR}/src/core/crypto/sha256.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/dosexe.lisp ${CMAKE_CURRENT_SOURCE_DIR}/dwarf.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/elfso.lisp ${CMAKE_CURRENT_SOURCE_DIR}/machoexe.lisp
@@ -103,7 +103,7 @@ xspe_rec_auto_guest(cbcaot_a64_lisp "${cbcaot_gen}" cbc a64)
 foreach(f elfout elfexe coffout peexe machout)
     list(APPEND cbcaot_a64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
-list(APPEND cbcaot_a64_lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/core/crypto/sha1.lisp
+list(APPEND cbcaot_a64_lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${XSPE_STEPS}
     ${PROJECT_SOURCE_DIR}/src/core/crypto/sha256.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/dosexe.lisp ${CMAKE_CURRENT_SOURCE_DIR}/dwarf.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/elfso.lisp ${CMAKE_CURRENT_SOURCE_DIR}/machoexe.lisp
@@ -135,7 +135,7 @@ xspe_rec_auto_guest(cbcaot_rv64_lisp "${cbcaot_gen}" cbc rv64)
 foreach(f elfout elfexe coffout peexe machout)
     list(APPEND cbcaot_rv64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
 endforeach()
-list(APPEND cbcaot_rv64_lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${PROJECT_SOURCE_DIR}/src/core/crypto/sha1.lisp
+list(APPEND cbcaot_rv64_lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${XSPE_STEPS}
     ${PROJECT_SOURCE_DIR}/src/core/crypto/sha256.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/dosexe.lisp ${CMAKE_CURRENT_SOURCE_DIR}/dwarf.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/elfso.lisp ${CMAKE_CURRENT_SOURCE_DIR}/machoexe.lisp

@@ -68,9 +68,6 @@
                          (:serialize 40 40 20 ("p0" "p1" "p5") :serializing t)))
    (znver4 :ctr-layout (:gpr-budget 8 :branch-bytes 6 :vector-budget 12 :fixed-bytes 30 :lane-overhead 6)
            :requires-key :cpuid :aes-costs ((:round :aes) (:last :aes))
-           :sha-features (:sha)
-           :sha-costs ((:sha256-rnds2 6 2 2) (:sha256-msg0 2 1 1) (:sha256-msg2 4 2 2)
-                       (:sha1-rnds4 6 2 2) (:sha1-nexte 1 0.5 1) (:sha1-msg1 2 1 1) (:sha1-msg2 4 2 2))
            :crc-costs ((:clmul :pclmul) (:crc32 :crc32))
            :feature-aliases ((:pclmulqdq . "pclmul") (:sse4-2 . "sse4.2") (:sse4-1 . "sse4.1"))
            :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 32768 :l1d-ways 8
@@ -95,9 +92,6 @@
                           (:serialize 35 35 46 ("ALU0" "ALU1" "ALU2" "ALU3") :serializing t)))
    (znver5 :ctr-layout (:gpr-budget 8 :branch-bytes 6 :vector-budget 12 :fixed-bytes 30 :lane-overhead 6)
            :requires-key :cpuid :aes-costs ((:round :aes) (:last :aes))
-           :sha-features (:sha)
-           :sha-costs ((:sha256-rnds2 6 2 2) (:sha256-msg0 2 1 1) (:sha256-msg2 4 2 2)
-                       (:sha1-rnds4 6 2 2) (:sha1-nexte 1 0.5 1) (:sha1-msg1 2 1 1) (:sha1-msg2 4 2 2))
            :crc-costs ((:clmul :pclmul) (:crc32 :crc32))
            :feature-aliases ((:pclmulqdq . "pclmul") (:sse4-2 . "sse4.2") (:sse4-1 . "sse4.1"))
            :cache-line 64 :l1i-size 32768 :l1i-ways 8 :l1d-size 49152 :l1d-ways 12

@@ -251,6 +251,9 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/layers.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/kmd.lisp)
 set(XSPE_CORE ${XSPE_LISP})
+# kernels of one text for every host (core/step.lisp), and the steps they are written in; the kernels are XSPE_LIB's. What
+# the build found of its host (cmake/hosthw.cmake, XSPE_STEP_PLANS) comes behind them. No plan search reads them
+set(XSPE_STEPS ${CMAKE_CURRENT_LIST_DIR}/core/step.lisp ${CMAKE_CURRENT_LIST_DIR}/core/crypto/shastep.lisp)
 # the registers of devices, each declared once (core/devreg.lisp): the machines and devices that use it name it, and no
 # plan search reads it
 set(XSPE_CORE_DEVREG ${CMAKE_CURRENT_LIST_DIR}/core/devreg.lisp)

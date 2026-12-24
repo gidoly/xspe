@@ -180,26 +180,15 @@ if(XSPE_DECOMPHW_PLANS)
     endif()
     xspe_lower_run(lower_lib_decomphw lib_decomphw NO_ECL ${lib_decomphw_files} ${CMAKE_CURRENT_LIST_DIR}/decomphw_run.lisp)
 endif()
-# Lowered native hardware SHA-256 and SHA-1 execution (core:sha256-block-plan / sha1-block-plan ->
-# <build>/gen/shahwpl.lisp): runs the emitted host DEFINSN kernels on the host CPU and verifies bit-exactness
-# against NIST FIPS 180-4 vectors and software fallbacks across boundary lengths, unaligned offsets, and 2 MiB streaming.
-include(${PROJECT_SOURCE_DIR}/cmake/shahw.cmake)
-if(XSPE_SHAHW_PLANS)
-    set(lib_shahw_files ${XSPE_CORE} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB})
-    set(_sha_at -1)
-    set(_sha_idx 0)
-    foreach(_f IN LISTS lib_shahw_files)
-        if(_f MATCHES "/core/crypto/sha1\\.lisp$")
-            set(_sha_at ${_sha_idx})
-            break()
-        endif()
-        math(EXPR _sha_idx "${_sha_idx} + 1")
-    endforeach()
-    if(_sha_at GREATER_EQUAL 0)
-        list(INSERT lib_shahw_files ${_sha_at} ${XSPE_SHAHW_PLANS})
-    endif()
-    xspe_lower_run(lower_lib_shahw lib_shahw NO_ECL ${lib_shahw_files} ${CMAKE_CURRENT_LIST_DIR}/shahw_run.lisp)
+# The kernels that are written in steps (src/core/step.lisp: SHA-256, SHA-1) as a kit has them, on this machine's CPU with the
+# instructions that the build found for it: published vectors, each length to 300, each kernel against its text, 2 MiB in pieces
+include(${PROJECT_SOURCE_DIR}/cmake/steps.cmake)
+set(lib_steps_files ${XSPE_CORE} ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB})
+xspe_insert_step_plans(lib_steps_files)
+if(XSPE_STEP_PLANS)
+    set(lib_steps_resolutes RESOLUTES unix,step)
 endif()
+xspe_lower_run(lower_lib_steps lib_steps NO_ECL ${lib_steps_files} ${CMAKE_CURRENT_LIST_DIR}/steps_run.lisp ${lib_steps_resolutes})
 # The FidelityFX upscaler's CPU passes (src/lib/fxup.lisp, the Xbox HLE's generic dispatch) on hand-built images: a
 # 1x1 and a flat 2x2 upscale with a jitter, RCAS of a flat image and at sharpness 0, FNV-1a; evaluated and lowered
 # (both print the same)

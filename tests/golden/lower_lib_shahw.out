@@ -1,6 +1,0 @@
-FIPS 180-4 SHA-256 vectors: ok
-FIPS 180-4 SHA-1 vectors: ok
-Boundary lengths + unaligned vs sw: ok
-Multi-MiB streaming SHA-256 + SHA-1: ok
-Software fallback path: ok
-Hardware dispatch + caps cache check: ok
