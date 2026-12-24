@@ -1,5 +1,14 @@
 ;;;; picture.lisp - random states of the Vectrex's phosphor (tests/grv/picstates.lisp): beam steps and segments.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;; equal: 32 as 33 in (wrap 32 (screen-x from-x)): the register has 32 bits
+;; equal: 32 as 33 in (wrap 32 (screen-x nx)): the register has 32 bits
+;; equal: 32 as 33 in (wrap 32 across): the register has 32 bits
+;; equal: 255 as 256 in (min 255 (* z 2)): Z has 7 bits, so twice Z is 254 at the most
+;; equal: 255 as 254 in (min 255 (* z 2)): twice Z is 254 at the most, and even
+;; equal: < as <= in (if (< ax bx) 1 -1): where both ends have the same column, or the same row, the walk never steps that way
+;; equal: 1 as 2 in (set-reg done 1): the walk stays at its last dot, which is drawn again
+;; equal: < as <= in (< at-x (reg w)): outside the screen the machine gives 255 as what is lit there, and nothing is brighter
+;; equal: > as >= in (> (reg bright) (reg cur)): the byte that is there is written again
 
 (in-package :sys.vectrex)
 
