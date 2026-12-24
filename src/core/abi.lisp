@@ -365,6 +365,11 @@
   :gprs ("EAX" "ECX" "EDX" "EBX" "ESP" "EBP" "ESI" "EDI")
   :dwarf ("EAX" "ECX" "EDX" "EBX" "ESP" "EBP" "ESI" "EDI"))
 
+;; [SYSVSPARC] figures 3-14 and 3-15: %g0-%g7, %o0-%o7, %l0-%l7 and %i0-%i7 are r0-r31
+(defabi-isa sparc
+  :gprs ("G0" "G1" "G2" "G3" "G4" "G5" "G6" "G7" "O0" "O1" "O2" "O3" "O4" "O5" "O6" "O7"
+         "L0" "L1" "L2" "L3" "L4" "L5" "L6" "L7" "I0" "I1" "I2" "I3" "I4" "I5" "I6" "I7"))
+
 ;; X31 is SP or the zero register by the form; DWARF's 31 is SP ([AADWARF64])
 (defabi-isa a64
   :gprs ("X0" "X1" "X2" "X3" "X4" "X5" "X6" "X7" "X8" "X9" "X10" "X11" "X12" "X13" "X14" "X15" "X16" "X17"
@@ -539,6 +544,18 @@
    :names ("1" "2" "3" "4" "5" "6" "7" "8" "9" "N" "S" "Z")
    :untyped-vtables t
    :symbols (:vtable "_ZTV" :typeinfo "_ZTI" :name "_ZTS")))
+
+;; 32-bit SPARC, as the caller sees it: the callee's window has the arguments in %i0-%i5 and its result in %i0
+;; ([SYSVSPARC] 3, "Function Calling Sequence"). No C or C++ model: tools/xcc has no SPARC target
+(defabi sysv-sparc :isa sparc :ref "[SYSVSPARC] 3, \"Function Calling Sequence\""
+  :unwind :flag
+  :word-bits 32
+  :sp "O6" :grows :down :align 8 :red-zone 0
+  :fp "I6" :link "O7"
+  :args (:int ("O0" "O1" "O2" "O3" "O4" "O5"))
+  :results (:int ("O0") :float ("F0" "F1"))
+  :callee-saved ("O6" "L0" "L1" "L2" "L3" "L4" "L5" "L6" "L7" "I0" "I1" "I2" "I3" "I4" "I5" "I6" "I7")
+  :reserved ((:zero "G0")))
 
 ;; 32-bit PowerPC EABI / SVR4: GameCube (Gekko), Wii (Broadway), Wii U (Espresso). R1 is SP (8-byte
 ;; aligned under EABI, 16 under SVR4), LR is the link register, R2/R13 are the small-data bases

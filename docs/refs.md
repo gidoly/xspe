@@ -10414,6 +10414,19 @@ code is never translated or copied. Cite the file and the commit.
   `NSUserDefaults`. Logs is macOS's own place for a program's log
   *(unverified: the table does not name it)*. `$TMPDIR` is the user's, set by
   launchd. The macOS row of tools/ctil/resolute/statedir.h.
+- **[SOLINTRO]** Oracle. *Oracle Solaris 11.4 Reference Library, man pages section 2: System Calls*, Intro(2),
+  updated 2022-07-27, https://docs.oracle.com/cd/E88353_01/html/E37841/intro-2.html, SHA-256
+  `806bb8ce2a083a89150856dddd4cff1dd6499c2db7b43dbf1fe64f18aedd35c4`, read 2026-12-24. The system calls as C library
+  functions, and the errno numbers and names (src/os/solaris). Facts only.
+- **[SOLLIBC]** Oracle. *Oracle Solaris 11.4 Reference Library, man pages section 3: Library Interfaces and
+  Headers*, libc(3LIB), updated 2022-07-27, https://docs.oracle.com/cd/E88353_01/html/E37842/libc-3lib.html, SHA-256
+  `f46d89652424814496b76ac93d323639b4e057cda48ada11196577a538718936`, read 2026-12-24. The public interfaces of
+  `libc.so.1` (src/os/solaris). Facts only.
+- **[SYSVSPARC]** The Santa Cruz Operation. *System V Application Binary Interface, SPARC Processor Supplement*,
+  Third Edition (1996), https://sparc.org/wp-content/uploads/2014/01/psABI3rd.pdf.gz, SHA-256
+  `6f356c16b045aa300481c271610b1384205cfa66060800b7dc5df211b44dccfe`, read 2026-12-24. Chapter 3: the registers and
+  the calling sequence (src/core/abi.lisp); figures 6-7 and 6-17: the open and mapping constants (src/os/solaris).
+  Facts only.
 
 ## MS-DOS (src/os/dos)
 
