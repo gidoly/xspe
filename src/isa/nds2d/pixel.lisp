@@ -12,6 +12,8 @@
 ;;;;   BGxCNT    texel (bit 7: 256 colours)
 ;;;;   BLDCNT    effect (bits 6 and 7), and THREE (bit 28), 1 where background 0 is the 3D picture
 ;;;;
+;;;; Where BLDCNT lets no colour effect show on the line, whatever its dots are, the program ends in FRONT and not in an effect.
+;;;;
 ;;;; A program is known by its words, and a GPU has a pipeline for each. So the rest of the registers are values (BGCNT,
 ;;;; BLDCNT, BLDALPHA, ...): a game moves a map, changes a priority or fades with the same program.
 ;;;;
@@ -100,7 +102,7 @@ bits and alpha in bits 24 to 28")
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *p2-stages* '(blank begin window objects place map texel colour colour-extended layer picture effect
                               turn hold-map hold-bitmap hold-large map-turned map-turned-wide texel-bitmap direct
-                              blank-agb objects-agb layer-agb effect-agb screen-agb direct-agb)
+                              blank-agb objects-agb layer-agb effect-agb screen-agb direct-agb front)
     "a pixel's stages; a stage's place is its number")
   (defun p2-stage (name)
     (or (position name *p2-stages*) (error "no pixel stage ~S (the stages: ~{~(~A~)~^ ~})" name *p2-stages*))))
@@ -310,6 +312,10 @@ bits and alpha in bits 24 to 28")
   (brighter-effect "10" "toward white by BLDY" (each-channel (ch-max) (logand (+ a (ash (+ (* (- (ch-max) a) ey) (agb-or 0 8)) -4)) (ch-max))))
   (darker-effect "11" "toward black by BLDY" (each-channel (ch-max) (logand (- a (ash (+ (* a ey) (agb-or 0 7)) -4)) (ch-max)))))
 
+(defp2 front-alone front "00 --------------------------------"
+  (:doc "no effect can show: the front layer")
+  (set-reg out (reg top)))
+
 (defun p2-illegal (cpu insn)
   (declare (type p2 cpu) (type (unsigned-byte 40) insn) (ignore cpu))
   (host-write-string "nds2d: no instruction of a pixel has the word ") (host-write-hex insn 10) (host-newline)
@@ -422,7 +428,11 @@ bits and alpha in bits 24 to 28")
               ((= agb 1) (p2-emit layer-agb n 0))
               ((= kind 6) (p2-emit picture 0 0))
               (t (p2-emit layer n 0)))))
-    (let ((effect (logior (logand (p2-bldcnt p) #xC0) (ash three 28))))
-      (declare (type u32 effect))
-      (if (= agb 1) (p2-emit effect-agb 0 effect) (p2-emit effect 0 effect))))
+    (let* ((bld (p2-bldcnt p)) (effect (logior (logand bld #xC0) (ash three 28))))
+      (declare (type u32 bld effect))
+      ;; every blend needs a second target; a brightness needs a first one, and more than 0 of BLDY
+      (cond ((and (= (bit-field bld 8 6) 0) (or (= (bit-at bld 7) 0) (= (bit-field bld 0 6) 0) (= (p2-evy p) 0)))
+             (p2-emit front 0 0))
+            ((= agb 1) (p2-emit effect-agb 0 effect))
+            (t (p2-emit effect 0 effect)))))
   nil)
