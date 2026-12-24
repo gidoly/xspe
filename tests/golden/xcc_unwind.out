@@ -21,5 +21,14 @@ check 7 301 trace 0
 check 8 134 trace 0 ended
 check 9 104 trace 6
 aarch64-aapcs
-: not lowered: unwinding for a target whose ABI declares no way to unwind (src/core/abi.lisp, :unwind)
+check 0 21006 trace 0
+check 1 21102 trace 0
+check 2 6 trace 4
+check 3 7103 trace 235
+check 4 42 trace 0
+check 5 55 trace 0
+check 6 134 trace 6 ended
+check 7 301 trace 0
+check 8 134 trace 0 ended
+check 9 104 trace 6
 [exit 0]

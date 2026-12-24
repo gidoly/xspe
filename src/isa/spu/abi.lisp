@@ -12,6 +12,7 @@
 ;; the Cell's SPUs, for an SPE's own programs and for what the recompiler writes for one (src/rec/spurun.lisp): a register of 128
 ;; bits each, a number in its first word; the caller's R2 is nobody's across a call, R75 to R79 neither
 (defabi cell-spu :isa spu :ref "[SPUABI] *(unverified: from memory)*"
+  :unwind :flag
   :host t
   :word-bits 32
   :sp "R1" :grows :down :align 16 :red-zone 0
