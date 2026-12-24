@@ -81,6 +81,7 @@
   (vf (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0) :type (simple-array (unsigned-byte 8) (4)))
   (vn 0 :type (unsigned-byte 8))          ; vertices queued since the last primitive (or PRIM)
   (vstrip 0 :type (unsigned-byte 32))     ; vertices of the strip or fan so far
+  (voff 0 :type (unsigned-byte 64))       ; the XYOFFSET that the queue's X and Y are less
   (cur-c #x80000000 :type (unsigned-byte 32))   ; RGBAQ's colour
   (cur-q 1.0 :type single-float)          ; RGBAQ's Q
   (cur-s 0.0 :type single-float)
@@ -169,6 +170,7 @@
   (vu :count 4 :width 14 :storage 32) (vv :count 4 :width 14 :storage 32) (vf :count 4 :width 8)
   (vn :width 8 :doc "vertices queued since the last primitive")
   (vstrip :width 32 :doc "vertices of the strip or fan so far")
+  (voff :width 64 :doc "the XYOFFSET that the queue's VX and VY are less")
   ;; what the next vertex takes
   (cur-c :width 32) (cur-q :width 32) (cur-s :width 32) (cur-t :width 32)
   (cur-u :width 14 :storage 32) (cur-v :width 14 :storage 32) (cur-f :width 8) (packed-q :width 32)

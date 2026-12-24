@@ -44,10 +44,16 @@
                           (kick (unsigned-byte 1)))
   "queue a vertex at (X, Y) (12.4) with depth Z and fog F, and draw when the primitive is complete and KICK is 1:
    the queue then keeps what the next primitive of a strip or fan shares. The reserved primitive type 7 takes no
-   vertex"
+   vertex. XYOFFSET is the one that counts when a primitive is drawn, for all its vertices ([PCSX2] GSState.cpp, whose
+   queue has them as given): those that wait are moved when it changes"
   (let* ((attr (gs-prim-attr cpu)) (p (logand attr 7)) (off (reg gen (+ #x18 (gs-field PRIM ctxt attr)))) (i (reg vn))
-         (need (gs-prim-vertices p)))
+         (need (gs-prim-vertices p)) (old (reg voff)))
     (unless (= need 0)
+      (unless (= old off)
+        (dotimes (j i)
+          (set-reg vx j (sext 32 (wrap 32 (+ (reg vx j) (- (gs-field XYOFFSET ofx old) (gs-field XYOFFSET ofx off))))))
+          (set-reg vy j (sext 32 (wrap 32 (+ (reg vy j) (- (gs-field XYOFFSET ofy old) (gs-field XYOFFSET ofy off)))))))
+        (set-reg voff off))
       (set-reg vx i (- (logand x #xFFFF) (gs-field XYOFFSET ofx off)))
       (set-reg vy i (- (logand y #xFFFF) (gs-field XYOFFSET ofy off)))
       (set-reg vz i z)
