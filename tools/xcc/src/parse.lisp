@@ -77,12 +77,17 @@
         0
         (ps sc-sym (- (ps sc-head key) 1)))))
 
+;; the unit's dialect, set before its parse: -std=gnu89, and gnu89's inline (gnu89 has it, and -fgnu89-inline)
+(defvar *gnu89* 0 "1 when the unit is GNU C90")
+(defvar *gnu89-inline* 0 "1 when the unit has GNU C90's inline")
+(declaim (type (unsigned-byte 32) *gnu89* *gnu89-inline*))
+
 (defmacro kw23 (i text)
   "a word that C23 made a keyword and C99 left to programs: token I, unless it is declared in scope"
   (let ((v (gensym)))
     `(let ((,v ,i))
        (declare (type (unsigned-byte 32) ,v))
-       (and (< ,v (ps n)) (= (tkk ,v) +ck-id+) (name-is (tks ,v) ,text) (= (sc-find (tks ,v) 0) 0)))))
+       (and (< ,v (ps n)) (= *gnu89* 0) (= (tkk ,v) +ck-id+) (name-is (tks ,v) ,text) (= (sc-find (tks ,v) 0) 0)))))
 
 (defun unit-c23-now ()
   "the text uses C23 (cf_unit's c23)"
@@ -244,9 +249,15 @@
       "no_sanitize_undefined" "no_sanitize_thread" "no_profile_instrument_function" "nomips16" "nocf_check"
       "simd" "access" "null_terminated_string_arg" "expected_throw" "assume_aligned" "alloc_align")))
 
+(defun gnu89-name-p (i)
+  "token I is a word that GNU C90 leaves to programs: restrict, without underscores"
+  (declare (type (unsigned-byte 32) i))
+  (and (= *gnu89* 1) (name-is (tks i) "restrict")))
+
 (defun starts-type (i)
   (declare (type (unsigned-byte 32) i))
   (and (= (tkk i) +ck-id+)
+       (not (gnu89-name-p i))
        (macrolet ((words () `(or ,@(loop for w in *tyspec-words* collect `(name-is (tks i) ,w))
                                  ,@(loop for w in *tyspec-c23* collect `(kw23 i ,w)))))
          (or (words)
@@ -510,6 +521,10 @@
                               (declare (type (unsigned-byte 32) w) (type (unsigned-byte 64) mx))
                               (when (or (= ,kk +ct-int+) (= ,kk +ct-long+) (= ,kk +ct-llong+)) (setq mx (ash mx -1)))
                               (when (<= v mx) (setf (ca ty n) (ct-basic ,kk) done 1))))))
+              ;; C90's decimal constant that long does not hold is unsigned long, before long long (6.1.3.2)
+              (when (and (= dec 1) (= *gnu89* 1) (= u 0) (< l 2))
+                (when (= l 0) (try +ct-int+))
+                (try +ct-long+) (try +ct-ulong+))
               (if (= dec 1)
                   (case row
                     (0 (try +ct-int+) (try +ct-long+) (try +ct-llong+))
@@ -970,12 +985,17 @@
        (setf (ps i) (+ (ps i) 1))
        (setq s (sc-find (tks t0) 0))
        (cond
-         ((and (= s 0) (or (is-at t0 "true") (is-at t0 "false") (is-at t0 "nullptr")))
+         ((and (= s 0) (= *gnu89* 0) (or (is-at t0 "true") (is-at t0 "false") (is-at t0 "nullptr")))
           ;; C23's constants, where no declaration or macro of theirs stands
           (unit-c23-now)
           (setq n (node +ca-num+ t0))
           (setf (ca iv n) (if (is-at t0 "true") 1 0)
                 (ca ty n) (if (is-at t0 "nullptr") (ct-ptr (ct-basic +ct-void+)) (ct-basic +ct-bool+)))
+          n)
+         ((and (= s 0) (= *gnu89* 1) (is "("))
+          (setq s (implicit-function (tks t0))
+                n (node +ca-id+ t0))
+          (setf (ca iv n) s (ca ty n) (sy ty s))
           n)
          ((= s 0)
           (when (is "(")

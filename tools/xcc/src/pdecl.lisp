@@ -25,7 +25,7 @@
            (type (signed-byte 32) base) (type (signed-byte 64) bitn))
   (let ((ty ty0))
     (declare (type (unsigned-byte 32) ty))
-    (when (= any 0) (perr "expected a declaration"))
+    (when (and (= any 0) (= *gnu89* 0)) (perr "expected a declaration"))   ; C90: no specifier is int
     (when (> bitn 0)
       (when (and (= nunsigned 0) (< bitn 2)) (perr "_BitInt(" (:dec bitn) "): a signed one needs 2 bits or more"))
       (setq ty (ct-bitint bitn nunsigned)))
@@ -275,7 +275,7 @@
 (defun implicit-param (name)
   "the type of an old-style parameter NAME that no declaration names"
   (declare (type (unsigned-byte 32) name))
-  (perr "the parameter " (:name name) " has no declaration (C99 has no implicit int)")
+  (when (= *gnu89* 0) (perr "the parameter " (:name name) " has no declaration (C99 has no implicit int)"))
   (ct-basic +ct-int+))
 
 (defun passed-type (own old proto k)
@@ -320,3 +320,24 @@
     (cond ((= f 0) (perr (:name name) " is declared and is not in the parameter list"))
           ((/= (ct fty f) 0) (perr "the parameter " (:name name) " is declared twice"))
           (t (setf (ct fty f) pty)))))
+
+(defun implicit-function (name)
+  "GNU C90's implicit declaration of the function NAME that a call names first: extern int NAME(), or, for a
+   library function with a built-in form, its type, as GCC has it"
+  (declare (type (unsigned-byte 32) name))
+  (let ((at (tx nscr)) (builtin 0) (ty 0))
+    (declare (type (unsigned-byte 32) at builtin ty))
+    (scr-lit "__builtin_")
+    (scr-name name)
+    (setq builtin (sc-find (sym-intern-scr at (- (tx nscr) at)) 0))
+    (setf (tx nscr) at)
+    (if (and (/= builtin 0) (= (sy kind builtin) +cs-func+))
+        (setq ty (sy ty builtin))
+        (progn (setq ty (ct-new +ct-func+))
+               (setf (ct base ty) (ct-basic +ct-int+) (ct variadic ty) 2 (ct fst ty) (ct nfl))))
+    ;; a symbol of the file, though the call's block is the first to name it
+    (let ((s (psym-new name ty +cs-func+)))
+      (declare (type (unsigned-byte 32) s))
+      (setf (sy cname s) name (sy stclass s) 101)
+      (sc-bind name s 0)
+      s)))

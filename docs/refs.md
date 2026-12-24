@@ -4920,6 +4920,13 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
   `i386-sysv` has; `-Woverflow` warns of a signed constant past the
   unsigned type of the width only (2147483648 to `int` is silent, and
   200 to `signed char` is `-Wconversion`'s).
+- **[GCC16-MANUAL]** Free Software Foundation. "Using the GNU Compiler
+  Collection (GCC)", for GCC 16 (https://gcc.gnu.org/onlinedocs/gcc-16.1.0/gcc/),
+  from memory *(unverified)*: "An Inline Function is As Fast As a Macro"
+  (`-std=gnu89` inline: `inline` alone defines the symbol, `extern inline`
+  is for this file's calls only), "C Dialect Options" (`-std=gnu89`,
+  `-fgnu89-inline`), and "Other Built-in Functions". tools/xcc/src/parse.lisp
+  and pdecl.lisp; `xcc_gnu89` holds each difference against the build's GCC.
 - **[GCC15-CPUINFO]** Free Software Foundation. GCC 15.2.0,
   `gcc/common/config/i386/cpuinfo.h` (tag `releases/gcc-15.2.0`,
   GPL-3.0-or-later WITH GCC-exception-3.1), read on 2026-12-13 for facts

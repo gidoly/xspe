@@ -40,7 +40,7 @@
   (tg) (to) (want-tree) (want-code) (dry-run) (want-q) (want-help-target) (base nil (unsigned-byte 64))
   (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (link-mode) (link-out)
   (cbcaot) (cbcaot-a64) (libc-given) (nuser) (self-dir) (host-os) (os-given)
-  (want-c) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (no-libc) (no-start)
+  (want-c) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (no-libc) (no-start) (ginl)
   (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (no-opt) (tune-model) (standalone) (static-link))
 (defaccess mn *mn*)
 
@@ -324,7 +324,10 @@
     '(("c99" "199901L") ("gnu99" "199901L") ("c9x" "199901L") ("gnu9x" "199901L")
       ("c11" "201112L") ("gnu11" "201112L") ("c1x" "201112L") ("gnu1x" "201112L")
       ("c17" "201710L") ("gnu17" "201710L") ("c18" "201710L") ("gnu18" "201710L")
-      ("c23" "202311L") ("gnu23" "202311L") ("c2x" "202311L") ("gnu2x" "202311L")))
+      ("c23" "202311L") ("gnu23" "202311L") ("c2x" "202311L") ("gnu2x" "202311L")
+      ;; GNU C90, which has no __STDC_VERSION__
+      ("gnu89" "") ("gnu90" "")))
+  (defconstant +std-gnu89+ (+ 1 (position "gnu89" *stds* :key #'first :test #'string=)))
   ;; main.c's cc_warn_names
   (defparameter *warn-names*
     '(("all" 109) ("extra" 2) ("unused" 15) ("unused-variable" 1) ("unused-parameter" 2) ("unused-function" 4)
@@ -360,7 +363,7 @@
       ("-idirafter" 1 "a directory of headers: not there yet (-I is there)")
       ("--sysroot" 1 "a system root: xcc has its own headers, and no linker yet")
       ("-B" 1 "a directory of the compiler's parts: not there yet")
-      ("-std=" 1 "this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms")
+      ("-std=" 1 "this version of C: xcc takes -std=c99, c11, c17, c18 and c23, their gnu forms, gnu89 and gnu90")
       ("-O" 1 "this level of optimisation: xcc takes -O, -O0, -O1, -O2, -O3 and -Os")))
   ;; main.c's cc_refused_ext
   (defparameter *refused-ext*
@@ -498,7 +501,7 @@
 
 (defstore oh *oh*
   ;; main.c's struct objhead: the target, march and mtune (strings, 0 for none), native, debug
-  (tg) (march) (mtune) (native) (debug))
+  (tg) (march) (mtune) (native) (debug) (gnu89) (ginl))
 (defaccess oh *oh*)
 
 (defun obj-byte (start off)
@@ -523,6 +526,8 @@
              (is (text) `(and (= n ,(length text)) ,@(loop for c across text for k from 0 collect `(= (at ,k) ,(char-code c)))))
              (starts (text) `(and ,@(loop for c across text for k from 0 collect `(= (at ,k) ,(char-code c))))))
     (cond ((is "native") (setf (oh native) 1) 1)
+          ((is "gnu89") (setf (oh gnu89) 1) 1)
+          ((is "gnu89-inline") (setf (oh ginl) 1) 1)
           ((and (= n 1) (= (at 0) 103)) (setf (oh debug) 1) 1)
           ((and (> n 6) (< (- n 6) 64) (starts "march=")) (setf (oh march) (obj-st start s 6 n)) 1)
           ((and (> n 6) (< (- n 6) 64) (starts "mtune=")) (setf (oh mtune) (obj-st start s 6 n)) 1)
@@ -532,7 +537,7 @@
   "the text at START (or streamed when +stream-start+) is an object of xcc -c: 1, its head in *oh*;
    0 for C; #xFFFFFFFF for the head of an object that xcc cannot read (main.c's cc_object)"
   (declare (type (unsigned-byte 32) start))
-  (setf (oh tg) 0 (oh march) 0 (oh mtune) 0 (oh native) 0 (oh debug) 0)
+  (setf (oh tg) 0 (oh march) 0 (oh mtune) 0 (oh native) 0 (oh debug) 0 (oh gnu89) 0 (oh ginl) 0)
   (macrolet ((starts (text) `(and ,@(loop for c across text for k from 0 collect `(= (obj-byte start ,k) ,(char-code c))))))
     (cond ((not (starts "#pragma xcc object ")) 0)
           ((not (starts "#pragma xcc object 1 ")) #xFFFFFFFF)
@@ -605,6 +610,9 @@
             (t (out-lit "x86-64"))))
     (when (/= (mn mtune-given) 0) (out-lit " mtune=") (out-st (mn mtune-given)))
     (if (= (mn debug-info) 1) (out-lit " g") nil)
+    ;; the dialect the parser reads the object's text in
+    (cond ((>= (mn std-value) +std-gnu89+) (out-lit " gnu89"))
+          ((= (mn ginl) 1) (out-lit " gnu89-inline")))
     (out-byte 10)
     (loop while (and (= ok 1) (< i ntok) (/= (tk kind (+ tb0 i)) +ck-eof+))
           do (let* ((ti (+ tb0 i)) (f (tk file ti)) (len (tk len ti))
@@ -1652,6 +1660,7 @@
                      ((st-is h "-nostdinc") (setf (pp nostdinc) 1))
                      ((st-is h "-ffreestanding") (setf (pp freestanding) 1))
                      ((st-is h "-fhosted") (setf (pp freestanding) 0))
+                     ((st-is h "-fgnu89-inline") (setf (mn ginl) 1))
                      ((st-is h "-O0") (setf (mn no-opt) 1))
                      ((or (st-is h "-O") (st-is h "-O1") (st-is h "-O2") (st-is h "-O3") (st-is h "-Os"))
                       (setf (mn no-opt) 0))
@@ -1989,9 +1998,11 @@
     (setf (bf nall) 0)
     (when (/= (mn std-value) 0)
       (bytes-lit all-byte "#undef __STDC_VERSION__
-#define __STDC_VERSION__ ")
-      (all-std (mn std-value))
-      (all-byte 10))
+")
+      (when (< (mn std-value) +std-gnu89+)
+        (bytes-lit all-byte "#define __STDC_VERSION__ ")
+        (all-std (mn std-value))
+        (all-byte 10)))
     (dotimes (k (cpu ndefs)) (all-byte (cpu defs k)))
     (dotimes (k (bf ndefs)) (all-byte (bf defs k)))
     ;; -iquote first ("..." only), then -I, then -isystem, as GCC searches them ([GCC16])
@@ -2098,6 +2109,11 @@
                 (return-from run 1))
               ;; -E and -M/-MM: no parse; -c: the parse finds errors before the object is written
               (when (and (= (mn want-e) 0) (= (mn want-m) 0))
+                ;; the dialect is of the user's files: the library the link adds is C99's
+                (let ((own (if (and (= (mn link-mode) 1) (>= i (mn nuser))) 0 1)))
+                  (declare (type (unsigned-byte 32) own))
+                  (setq *gnu89* (if (= obj 0) (if (and (= own 1) (>= (mn std-value) +std-gnu89+)) 1 0) (oh gnu89))
+                        *gnu89-inline* (if (= (if (= obj 0) (if (= own 1) (mn ginl) 0) (oh ginl)) 1) 1 *gnu89*)))
                 (let ((ok (cf-parse ntok (mn tg))) (k (un cur)))
                   (declare (type (unsigned-byte 32) ok k))
                   (setf (cw inhibit) saved-inh)

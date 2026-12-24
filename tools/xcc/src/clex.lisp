@@ -90,8 +90,9 @@
           (t (let* ((s (tks i)) (w (g-word s)))
                (declare (type (unsigned-byte 32) s w))
                (cond ((= w +g-other+) (if (= k +ck-id+) +g-ident+ +g-other+))
-                     ((< w +g-first-c23+) w)
-                     ((< w +g-first-win+) (if (= (sc-find s 0) 0) w +g-ident+))
+                     ((and (< w +g-first-c23+) (not (and (= w +g-restrict+) (gnu89-name-p i)))) w)
+                     ((< w +g-first-c23+) +g-ident+)
+                     ((< w +g-first-win+) (if (and (= *gnu89* 0) (= (sc-find s 0) 0)) w +g-ident+))
                      ((tg-win-p (ct tg)) w)
                      (t +g-ident+)))))))
 

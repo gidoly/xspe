@@ -960,6 +960,14 @@ All planned Track 3 roadmap items (`C3`–`R3`, `P1`, `X1`, `N2b`/`N2c`, `N3b`, 
 - `-std=c99`, `c11`, `c17`, `c18`, `c23` and their `gnu` forms set
   `__STDC_VERSION__`; xcc still reads C23 (a newer keyword is a name where
   the program declares it). `-U` and `-D` act in their order.
+- `-std=gnu89` and `gnu90` are GNU C90 ([GCC16-MANUAL]): no
+  `__STDC_VERSION__`; implicit `int`; a call declares its function, with the
+  built-in type for a library function; `restrict` and C23's words are names;
+  a decimal constant that `long` does not hold is `unsigned long`; and
+  gnu89's `inline`, which `-fgnu89-inline` gives the other versions. The
+  C library that the link adds stays C99's. xcc also takes what C99 added
+  where GCC refuses it in gnu89 (`for (int ...)`). `-std=c89` and `c90` are
+  refused. An object of `xcc -c` names its dialect in its head.
 - `-MD`, `-MMD`, `-M`, and `-MM` write each file the unit read from the disk,
   its includes and `#embed`s, with gcc's names for the file and the target
   ([GCC16]); `-M`/`-MM` emit only the dependency rule (to `-MF`, `-o`, or

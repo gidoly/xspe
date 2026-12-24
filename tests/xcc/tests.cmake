@@ -79,6 +79,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     # NATIVE_ONLY: only the native build and the ahead-of-time one (the program calls the host by name, which only
     # --native lowers)
     macro(xcc_program name)
+        set(cc_flags)   # -std=: for xcc and the build's C compiler alike
         set(cc_srcs)
         set(cc_lib)
         set(cc_native ON)
@@ -91,6 +92,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 set(cc_kit OFF)
             elseif(f STREQUAL "NATIVE_ONLY")
                 set(cc_lowered OFF)
+            elseif(f MATCHES "^-std=")
+                list(APPEND cc_flags ${f})
             elseif(f MATCHES "^libc/")
                 list(APPEND cc_lib ${PROJECT_SOURCE_DIR}/tools/xcc/${f})
             else()
@@ -100,7 +103,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         if(cc_lowered)
             set(cc_image ${CMAKE_CURRENT_BINARY_DIR}/xcc_${name}.lisp)
             add_custom_command(OUTPUT ${cc_image} ${CMAKE_CURRENT_BINARY_DIR}/xcc_${name}.bin
-                COMMAND xcc --lisp -o ${cc_image} --image ${CMAKE_CURRENT_BINARY_DIR}/xcc_${name}.bin
+                COMMAND xcc ${cc_flags} --lisp -o ${cc_image} --image ${CMAKE_CURRENT_BINARY_DIR}/xcc_${name}.bin
                     ${cc_srcs} ${cc_lib}
                 DEPENDS xcc ${cc_srcs} ${cc_lib}
                 COMMENT "xcc: tests/xcc ${ARGN} as bitcode"
@@ -115,7 +118,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         endif()
         if(cc_native AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
             add_executable(xcc_${name}_cc ${cc_t}/driver.c ${cc_srcs})
-            target_compile_options(xcc_${name}_cc PRIVATE -w)
+            target_compile_options(xcc_${name}_cc PRIVATE -w ${cc_flags})
             target_link_libraries(xcc_${name}_cc PRIVATE m Threads::Threads)
             # FreeBSD's C library answers some cases another way than glibc and ours: these programs, built with
             # it, have a golden of their own there, with every line. The differences are the library's to
@@ -144,7 +147,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             list(REMOVE_DUPLICATES cc_kit_lib)
             set(cc_exe ${CMAKE_CURRENT_BINARY_DIR}/xcc_${name}.exe)
             add_custom_command(OUTPUT ${cc_exe}
-                COMMAND xcc --exe ${cc_exe} ${cc_t}/driver.c ${cc_srcs} ${cc_kit_lib}
+                COMMAND xcc ${cc_flags} --exe ${cc_exe} ${cc_t}/driver.c ${cc_srcs} ${cc_kit_lib}
                 DEPENDS xcc ${cc_t}/driver.c ${cc_srcs} ${cc_kit_lib}
                 COMMENT "xcc: tests/xcc ${ARGN} with driver.c as a program for the kit"
                 VERBATIM)
@@ -164,7 +167,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             list(REMOVE_DUPLICATES cc_aot_lib)
             set(cc_aot ${CMAKE_CURRENT_BINARY_DIR}/xcc_${name}_aot.exe)
             add_custom_command(OUTPUT ${cc_aot}
-                COMMAND xcc --native --exe ${cc_aot} ${cc_t}/driver.c ${cc_srcs} ${cc_aot_lib}
+                COMMAND xcc ${cc_flags} --native --exe ${cc_aot} ${cc_t}/driver.c ${cc_srcs} ${cc_aot_lib}
                 DEPENDS xcc ${cc_t}/driver.c ${cc_srcs} ${cc_aot_lib}
                 COMMENT "xcc: tests/xcc ${ARGN} with driver.c as a native program for cbcaot"
                 VERBATIM)
@@ -259,9 +262,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         xcc_aot_only(mallocmax mallocmax.c -DXCC_MALLOC_SLABS=8)
     endif()
     xcc_program(agg agg.c)
-    # old-style definitions: C23 takes `int f();` for f(void), so the build's C compiler reads this one as gnu17
-    set_source_files_properties(${cc_t}/knr.c PROPERTIES COMPILE_OPTIONS -std=gnu17)
-    xcc_program(knr knr.c)
+    # old-style definitions: C23 takes `int f();` for f(void), so this one is read as gnu17
+    xcc_program(knr knr.c -std=gnu17)
+    # GNU C90, in two files
+    xcc_program(gnu89 gnu89.c gnu89i.c -std=gnu89 NO_KIT)
     xcc_program(libfn libfn.c libc/math.c libc/stdlib.c libc/ctype.c)
     xcc_program(builtins builtins.c)
     xcc_program(flt flt.c)

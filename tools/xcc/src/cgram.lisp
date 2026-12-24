@@ -791,7 +791,8 @@
            ;; GNU C `extern inline __attribute__((gnu_inline))`: inline-only definition, never an external
            ;; symbol definition (so headers in multiple TUs do not collide and uncalled intrinsics are
            ;; dead-stripped)
-           (when (and (= stc 101) (/= (logand (sy inl s) +cs-inl-gnu+) 0))
+           (when (and (= stc 101) (or (/= (logand (sy inl s) +cs-inl-gnu+) 0)
+                                      (and (= *gnu89-inline* 1) (= dinl 1))))
              (setf (sy stclass s) 115))
            (setq isdef 1))
          (progn (setq dn (node +ca-decl+ dt0))
