@@ -1185,6 +1185,59 @@ static inline void CTIL_N(host_wmem_write128)(uint64_t ea, CTIL_N(u128) v)
 	CTIL_N(host_wmem_write64)(ea + 8, v.hi);
 }
 
+/* guest memory by the host's addresses, for a kernel (src/core/span.lisp): the N bytes at EA where they are one piece, or
+ * 0; then plain accesses, the byte at P the lowest. 0 is no address here, though flat memory's byte 0 may have it */
+CTIL_INLINE uint64_t CTIL_N(host_mem_span)(uint32_t ea, uint32_t n)
+{
+	const uint8_t *p;
+	if (n == 0 || n > CTIL_N(mem_room)(ea))
+		return 0;
+	p = CTIL_N(mem_span)(ea, n);
+	return CTIL_MEM_SPAN_OK(p) ? (uint64_t)(uintptr_t)p : 0;
+}
+CTIL_INLINE uint64_t CTIL_N(host_wmem_span)(uint64_t ea, uint32_t n)
+{
+	const uint8_t *p;
+	if (n == 0)
+		return 0;
+	p = CTIL_N(wmem_span)(ea, n);
+	return CTIL_WMEM_SPAN_OK(p) ? (uint64_t)(uintptr_t)p : 0;
+}
+CTIL_INLINE uint8_t CTIL_N(host_span_read8)(uint64_t p) { return ctil_peek8(p); }
+CTIL_INLINE uint16_t CTIL_N(host_span_read16)(uint64_t p) { return CTIL_WMEM_LE16(ctil_peek16(p)); }
+CTIL_INLINE uint32_t CTIL_N(host_span_read32)(uint64_t p) { return CTIL_WMEM_LE32(ctil_peek32(p)); }
+CTIL_INLINE uint64_t CTIL_N(host_span_read64)(uint64_t p) { return CTIL_WMEM_LE64(ctil_peek64(p)); }
+CTIL_INLINE void CTIL_N(host_span_write8)(uint64_t p, uint8_t v) { ctil_poke8(p, v); }
+CTIL_INLINE void CTIL_N(host_span_write16)(uint64_t p, uint16_t v) { ctil_poke16(p, CTIL_WMEM_LE16(v)); }
+CTIL_INLINE void CTIL_N(host_span_write32)(uint64_t p, uint32_t v) { ctil_poke32(p, CTIL_WMEM_LE32(v)); }
+CTIL_INLINE void CTIL_N(host_span_write64)(uint64_t p, uint64_t v) { ctil_poke64(p, CTIL_WMEM_LE64(v)); }
+/* 16 bytes are a vector to the compiler, where it has them: as two words they come and go in two halves, and a load of 16
+ * bytes waits for both stores of the 16 before it */
+#if defined(__GNUC__) && !defined(__xspe_cc__) && (defined(__x86_64__) || defined(__aarch64__)) && !defined(__AARCH64EB__)
+typedef uint64_t CTIL_N(spanv) __attribute__((vector_size(16)));
+CTIL_INLINE CTIL_N(u128) CTIL_N(host_span_read128)(uint64_t p)
+{
+	CTIL_N(spanv) v;
+	memcpy(&v, (const void *)(uintptr_t)p, 16);
+	return CTIL_N(mk128)(v[1], v[0]);
+}
+CTIL_INLINE void CTIL_N(host_span_write128)(uint64_t p, CTIL_N(u128) v)
+{
+	const CTIL_N(spanv) w = { v.lo, v.hi };
+	memcpy((void *)(uintptr_t)p, &w, 16);
+}
+#else
+CTIL_INLINE CTIL_N(u128) CTIL_N(host_span_read128)(uint64_t p)
+{
+	return CTIL_N(mk128)(CTIL_N(host_span_read64)(p + 8), CTIL_N(host_span_read64)(p));
+}
+CTIL_INLINE void CTIL_N(host_span_write128)(uint64_t p, CTIL_N(u128) v)
+{
+	CTIL_N(host_span_write64)(p, v.lo);
+	CTIL_N(host_span_write64)(p + 8, v.hi);
+}
+#endif
+
 /* Horizon's shared fonts (src/os/horizon/service/pl.lisp): the stand-in of each type that a build with
  * CTIL_PL_FONTS compiles in, from the file tools/plfont writes (cmake/plfont.cmake), and no font in another build
  * (the lowered tests, the dos resolute, a kit built with no font files). host_pl_font_size gives the bytes of
