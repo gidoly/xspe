@@ -7,4 +7,4 @@
 
 (in-package :isa.gs)
 
-(define-pixel-loops gs-loops gs-pixel :pixel (x y first aq ar af ew w) :words ((unsigned-byte 128) 48) :apart (vram target depth))
+(define-pixel-loops gs-loops gs-pixel :pixel (x y aq ar af ew) :words ((unsigned-byte 128) 48) :apart (vram target depth))

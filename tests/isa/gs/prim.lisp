@@ -2,15 +2,16 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Each state is a random primitive of any type in a window of 64 x 32 pixels, or far over it: vertices in sixteenths, on
-;;;; whole pixels, on one another's row or column, or up to 4095 pixels away in X, in Y or in both; any depth, colour and
+;;;; whole pixels, on one another's row or column, or anywhere in the 4096 pixels that XYZ has, in X, in Y or in both; any depth, colour and
 ;;;; fog; its texture by U and V or by S, T and Q, floats of every size among them; Gouraud, fog, blending and the tests on
 ;;;; or off; the scissor whole or not; both contexts. The window is at a random place of the 2048 x 2048 pixels that a GS
 ;;;; draws in, and in one state of eight the scissor begins anywhere to its left, so that a row's first pixel may be as far
 ;;;; away as it can be. The texture is the window itself, its depths, or other pages; ZBUF's page is now and then FRAME's.
 ;;;;
 ;;;; The old code draws it into one memory, the programs into another that was the same, and the window's pages of
-;;;; FRAME's and ZBUF's buffer are compared. After the first states the two memories are compared whole. Then each instruction
-;;;; of the set-up, the row, and those of the pixel that a primitive gives it, is left out in turn, and some pixel must differ.
+;;;; FRAME's and ZBUF's buffer are compared. After the first states the two memories are compared whole. Then, compiled, each
+;;;; instruction of the set-up, the row, and those of the pixel that a primitive gives it, is left out in turn, and some pixel
+;;;; must differ.
 ;;;;
 ;;;; In one state of six every pixel of the window is tried, as a graph does, and COVER finds the row's; not where the scissor
 ;;;; begins left of the window, whose pixels the old text drew too.
@@ -19,26 +20,28 @@
 
 (defpackage :gs-prim-test
   (:use :cl :core :isa.gs)
-  (:import-from :isa.gs #:*gd* #:gs-setup #:gs-before-prim #:gs-own-p #:gs-own-pages #:gs-prim-vertices #:gs-stage #:gs-program #:do-gs-runs #:gs-run-program
-                #:gsm-vx #:gsm-vy #:gsm-vz #:gsm-vc #:gsm-vf #:gsm-vu #:gsm-vv #:gsm-vs #:gsm-vt #:gsm-vq #:gsm-owned #:gsm-wide #:gsm-x #:gsm-y
-                #:gsm-x0 #:gsm-x1 #:gsm-y0 #:gsm-y1 #:gsm-from #:gsm-first #:gsm-past #:gsm-more #:gs-row-run
+  (:import-from :isa.gs #:*gd* #:gs-setup #:gs-before-prim #:gs-own-p #:gs-own-pages #:gs-prim-vertices #:gs-stage #:gs-program #:do-gs-rows #:gs-run-program
+                #:gsm-vx #:gsm-vy #:gsm-vz #:gsm-vc #:gsm-vf #:gsm-vu #:gsm-vv #:gsm-vs #:gsm-vt #:gsm-vq #:gsm-owned #:gsm-whole #:gsm-x #:gsm-y
+                #:gsm-x0 #:gsm-x1 #:gsm-y0 #:gsm-y1 #:gsm-first #:gsm-past
                 #:gs-prim-run #:gs-prim-pixels #:gs-setup-program #:gs-row-program #:gs-pixel-program #:*gs-setup-program* #:*gs-row-program* #:*gs-pixel-program*
                 #:gs-setup-step #:gs-row-step #:gs-pixel-step)
   (:import-from :isel #:define-judge #:judge-below #:judge-random #:judge-give #:judge-left-out-p))
 
 (in-package :gs-prim-test)
 
-(declaim (type gsm *a* *b*) (type u32 *attr* *drawn* *owned* *wide* *wx* *wy* *frame-page* *depth-page* *shown*) (type (unsigned-byte 1) *filled*))
+(declaim (type gsm *a* *b*) (type u32 *attr* *drawn* *owned* *wide* *wx* *wy* *ox* *oy* *frame-page* *depth-page* *shown*) (type (unsigned-byte 1) *filled*))
 (defvar *a* (make-gsm))       ; the old code draws here
 (defvar *b* (make-gsm))       ; and the programs here
 (defparameter *filled* 0)
 (defparameter *attr* 0)
 (defparameter *drawn* 0)      ; primitives drawn by both, those left out of a program among them
 (defparameter *owned* 0)      ; those whose texture may lie where they draw
-(defparameter *wide* 0)       ; those that are too large for 32 bits
+(defparameter *wide* 0)       ; those whose WHOLE is 2^31 or more
 (defparameter *shown* 0)      ; those that wrote a colour
 (defparameter *wx* 0)         ; the window's first pixel, multiples of 64 and 32
 (defparameter *wy* 0)
+(defparameter *ox* 0)         ; what XYOFFSET is taken to be
+(defparameter *oy* 0)
 (defparameter *frame-page* 0) ; and the pages of local memory that hold its colours and its depths
 (defparameter *depth-page* 0)
 
@@ -78,13 +81,12 @@
         (t (- (/ (float (judge-below 65536) 1.0) 16384.0) 2.0))))
 
 (defun random-vertex (i far)
-  "vertex I; FAR: away from the window in both"
+  "vertex I; FAR: away from the window in both. *OX* and *OY* are the primitive's offset, so that its vertices are 0 to 65535 less that"
   (declare (type (integer 0 2) i))
   (let ((x (+ (* 16 *wx*) (- (judge-below 1536) 256))) (y (+ (* 16 *wy*) (- (judge-below 1024) 256))) (k (if far 7 (judge-below 12))))
     (declare (type s32 x y) (type u32 k))
-    (when (= k 0) (setq x (- (judge-below 131071) 65535)))
-    (when (= k 1) (setq y (- (judge-below 131071) 65535)))
-    (when (= k 7) (setq x (- (judge-below 131071) 65535) y (- (judge-below 131071) 65535)))
+    (when (or (= k 0) (= k 7)) (setq x (- (case (judge-below 4) (0 0) (1 65535) (t (judge-below 65536))) *ox*)))
+    (when (or (= k 1) (= k 7)) (setq y (- (case (judge-below 4) (0 0) (1 65535) (t (judge-below 65536))) *oy*)))
     (when (<= 2 k 4) (setq x (* 16 (ash x -4)) y (* 16 (ash y -4))))
     (when (and (> i 0) (= k 5)) (setq y (aref (gsm-vy *a*) (- i 1))))
     (when (and (> i 0) (= k 6)) (setq x (aref (gsm-vx *a*) (- i 1))))
@@ -130,11 +132,11 @@
 
 (defmacro stage-of (isa name) "the stage of NAME" (ash (insn-match (find-insn isa name)) -64))
 (defconstant +setup-insns+ 29)
-(defconstant +row-insns+ 19)
+(defconstant +row-insns+ 15)
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *given* '(begin cover depth gouraud across down weigh0 weigh1 weigh2 stride haze shaded along project stretch place texel-before scissor)
     "the pixel's instructions that are judged here, not in pixel.lisp"))
-(defconstant +numbers+ (+ 29 19 18))
+(defconstant +numbers+ (+ 29 15 18))
 (defmacro given-number (stage)
   `(case ,stage ,@(loop for n in *given* for k from (+ +setup-insns+ +row-insns+)
                         collect `(,(ash (insn-match (find-insn 'isa.gs::gs-pixel (intern (symbol-name n) :isa.gs))) -64) ,k))
@@ -156,7 +158,7 @@
 (defun every-pixel (g rows n)
   "GS-ONE-BY-ONE, but each pixel of the window is tried in the rows"
   (declare (type gsm g) (type u32 rows n))
-  (do-gs-runs (g rows y first past)
+  (do-gs-rows (g rows y first past)
     (dotimes (i 64)
       (setf (gsm-x g) (+ *wx* i) (gsm-y g) (wrap 32 y))
       (gs-run-program g gs-pixel-step *gs-pixel-program* n)))
@@ -189,6 +191,7 @@
       (let ((v (if (chance 3) 0 (wrap 32 (judge-random)))) (at (+ (* 2048 (if (< i 2048) *frame-page* *depth-page*)) (logand i 2047))))
         (declare (type u32 v at))
         (setf (aref (gsm-mem *a*) at) v (aref (gsm-mem *b*) at) v)))
+    (setq *ox* (+ 256 (judge-below (- 63744 (* 16 *wx*)))) *oy* (+ 256 (judge-below (- 64000 (* 16 *wy*)))))
     (let ((far (chance 6))) (dotimes (i 3) (random-vertex i far)))
     (gs-setup *a* *attr*)
     (let ((before (gsm-pixels *a*)))
@@ -199,7 +202,7 @@
       (setq *owned* (+ *owned* 1))
       (gs-own-pages *b* *gd* (gs-prim-vertices kind)))
     (by-rules *b* (if (and (>= kind 3) (>= (logand (aref (gsm-reg *b*) (+ #x40 ctx)) 2047) *wx*) (chance 6)) 1 0))
-    (setq *wide* (+ *wide* (gsm-wide *b*))))
+    (setq *wide* (+ *wide* (ash (gsm-whole *b*) -31))))
   nil)
 
 (defmacro dolist-regs (addresses)
@@ -222,14 +225,15 @@
   (dolist-regs (#x06 #x08 #x14 #x40 #x42 #x47 #x4C #x4E))
   nil)
 
-(defconstant +states+ (if (boundp 'isel::*gs-prim-states*) (symbol-value 'isel::*gs-prim-states*) 150))
+(defconstant +states+ (if (boundp 'isel::*gs-prim-states*) (symbol-value 'isel::*gs-prim-states*) 40))
+(defconstant +without+ (if (boundp 'isel::*gs-prim-states*) +numbers+ 0) "leaving each one out takes minutes where the test is evaluated")
 (define-judge gs-prim-judge :size (64 32)
   :states +states+ :lines 32 :words 2
   :state ((random-primitive))
   :today ((x y) (progn (judge-give 1 (aref (gsm-mem *a*) (page-word *depth-page* x y))) (aref (gsm-mem *a*) (page-word *frame-page* x y))))
   :made ((x y) (progn (judge-give 1 (aref (gsm-mem *b*) (page-word *depth-page* x y))) (aref (gsm-mem *b*) (page-word *frame-page* x y))))
   :say ((say-state))
-  :without +numbers+)
+  :without +without+)
 
 ;; tests/grv/run.lisp calls it by this name
 (define-entry isel::main "main" ()

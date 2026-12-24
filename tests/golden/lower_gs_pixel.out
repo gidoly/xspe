@@ -1,5 +1,5 @@
 the reference: 200 states, 12800 pixels, 5358 colours written, hash 86F4802E1B1BC091
-gs-pixel-judge: 100000 states, 6400000 pixels, 2578006 of them drawn; differ: the instructions 0; no graph was compared
+gs-pixel-judge: 20000 states, 1280000 pixels, 513962 of them drawn; differ: the instructions 0, the graph 0, the optimized graph 0
 gs-pixel-judge: 30 instructions left out one by one, not missed: 0
 words of local memory that are not what they were: 0
 stages of no instruction: 0

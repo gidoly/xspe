@@ -132,23 +132,20 @@ read by the next by its name.
 | Program | Runs | Gives |
 | --- | --- | --- |
 | `gs-setup` | once a primitive | its rows and columns, a triangle's edges, each bound as a line of the row, each value as a plane |
-| `gs-row` | once a row, or a run of 2048 of its pixels | the first and last pixel (`first`, `past`), each value at the first |
+| `gs-row` | once a row | the first pixel and the one past the last (`first`, `past`), each value there |
 | `gs-pixel` | once a pixel | `begin` to `place`: the values there; then the pixel's own rules |
 
 A pixel is covered by its top left corner, in the 12.4 coordinates less XYOFFSET: a triangle has those on its
 top and left edges, a sprite `[x0, x1)` rounded up. A line is one row of steps, whose place the pixel's
 program finds.
 
-Only the last program becomes a GPU's graph; the other two run on the
-processor and divide in numbers as wide as they need. A value in whole numbers (a
-triangle's depth, colour, U and V; a sprite's U and V; a line's depth) stays in
-32 bits: it is the exact quotient by twice the triangle's area, guessed in
-20 bits of fraction and put right by the sign of its remainder
-(`isel_gsplane` has the solver prove it, for every area and every place in a
-run). That holds up to an area of 2^31 in square sixteenths, about 2900
-pixels each way. A larger primitive is `wide`: its runs are one pixel long, and
-the row works out each to the end. Fog, S, T and Q are weighed by the vertices in floats of 32
-bits.
+Only `gs-setup` divides, on the processor, in numbers as wide as it needs. The
+row and the pixel add and multiply in 32 bits, so that a GPU's graph can be made
+of both. A value in whole numbers (a triangle's depth, colour, U and V; a
+sprite's U and V; a line's depth) is the exact quotient by twice the triangle's
+area, guessed in 18 bits of fraction and put right by the sign of its remainder
+(`gs-quotient`; `isel_gsplane` has the solver prove it for every area and every
+place). Fog, S, T and Q are weighed by the vertices in floats of 32 bits.
 
 `gs-prim-pixels` runs the pixel's program one pixel at a time. A machine whose
 build writes the loops (`XSPE_MACHINE_LOOPS` in its `machine.cmake`) loads `line.lisp`, which draws in lines of 64

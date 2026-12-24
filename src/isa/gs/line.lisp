@@ -56,11 +56,9 @@
                `(let ((v ,(if n `(aref (,slot g) ,n) `(,slot g))))
                   (loop for i from from below to do (setf (gs-loops-at i ,file ,@(when n (list n))) v))))
              (a-value (n) `(when (logbitp ,n values) (fill aq gsm-aq ,n) (fill ar gsm-ar ,n) (fill af gsm-af ,n))))
-    (fill first gsm-first)
     (a-value 0) (a-value 1) (a-value 2) (a-value 3) (a-value 4) (a-value 5) (a-value 6)
     (when (= weighed 1)
-      (fill ew gsm-ew 0) (fill ew gsm-ew 1) (fill ew gsm-ew 2)
-      (fill w gsm-w 0) (fill w gsm-w 1) (fill w gsm-w 2)))
+      (fill ew gsm-ew 0) (fill ew gsm-ew 1) (fill ew gsm-ew 2)))
   nil)
 
 (defun gs-prim-pixels (g attr rows words)
@@ -72,7 +70,7 @@
               (weighed (if (or (= (gs-field PRIM fge attr) 1) (and (= (gs-field PRIM tme attr) 1) (= (gs-field PRIM fst attr) 0))) 1 0)))
           (declare (type (integer 0 64) n) (type (unsigned-byte 1) on sprite-t weighed) (type (unsigned-byte 32) values))
           (when (= sprite-t 1) (setq values (logior values #b1000000)))
-          (do-gs-runs (g rows y first past)
+          (do-gs-rows (g rows y first past)
             (let ((x first))
               (declare (type (signed-byte 32) x))
               (loop while (< x past) do

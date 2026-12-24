@@ -1,8 +1,9 @@
-(FR + FX K) A = N 2^20 + W, with W = U + V K: proved
-A 2^11 - W = (A - U) + A (2047 - K) + (A - V) K: proved
+(FR + FX X + FY Y) A = N 2^18 + W, with W = U + V X + S Y: proved
+A 2^13 - W = (A - U) + (A - V) X + (A - S) Y + A (8191 - X - Y): proved
 EST is T or T + 1: EST A is above (T - 1) A and below (T + 2) A: proved
-N - EST A is at least -A and below A: bit 31 of it in 32 bits is its sign: proved
-FR + FX K stays in 32 bits: proved
-the sign, with an A of 32 bits (false): refuted
-EST, in a row of 2^21 pixels (false): refuted
+it is no more than T where PART is 2^13 or above: proved
+below it, bit 31 of N - EST A in 32 bits is its sign: proved
+FR + FX X + FY Y stays in 32 bits: proved
+the sign alone, whatever PART is (false): refuted
+EST, where X + Y goes to 2^19 (false): refuted
 [exit 0]

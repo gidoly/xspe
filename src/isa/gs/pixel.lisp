@@ -263,38 +263,46 @@
 ;;; ---- what a primitive gives the pixel -----------------------------------------------------------------
 ;;; PRIM is the word of most: a primitive's type chooses its stages, and only BEGIN reads it once more.
 
+(defmacro gs-kicked (file)
+  "FILE's of the vertex that kicked, the last of them"
+  `(case prim (0 (reg ,file 0)) ((1 2 6) (reg ,file 1)) (t (reg ,file 2))))
 (defgspixel begin #x40 PRIM "what the vertex that kicked gives every pixel alike, and nothing tested yet"
-  (let ((i (case prim (0 0) ((1 2 6) 1) (t 2))))
-    (declare (type (unsigned-byte 2) i))
-    (set-registers (z (reg vz i)) (f (reg vf i)) (u (reg vu i)) (v (reg vv i))
-                   ((c 0) (ldb (byte 8 0) (reg vc i))) ((c 1) (ldb (byte 8 8) (reg vc i)))
-                   ((c 2) (ldb (byte 8 16) (reg vc i))) ((c 3) (ldb (byte 8 24) (reg vc i)))
+  (let ((rgba (gs-kicked vc)))
+    (declare (type (unsigned-byte 32) rgba))
+    (set-registers (z (gs-kicked vz)) (f (gs-kicked vf)) (u (gs-kicked vu)) (v (gs-kicked vv))
+                   ((c 0) (ldb (byte 8 0) rgba)) ((c 1) (ldb (byte 8 8) rgba)) ((c 2) (ldb (byte 8 16) rgba)) ((c 3) (ldb (byte 8 24) rgba))
                    (keep 1) (wc 1) (wa 1) (wz 1) (mix 1))))
 
-(defgspixel cover #x41 PRIM "is the pixel one of those that its row's run covers? For who tries others as well"
+(defgspixel cover #x41 PRIM "is the pixel one of those that its row covers? For who tries others as well"
   (set-registers (keep (if (and (<= (sext 32 (reg first)) (sext 32 (reg x))) (< (sext 32 (reg x)) (sext 32 (reg past)))) (reg keep) 0))))
 
-;;; A value at the pixel, K after its run's first, is the quotient (N + NX K) / AREA of whole numbers, rounded down. ROW and
-;;; SET-UP have divided: N = AQ AREA + AR and NX = AQX AREA + ARX. What is left is floor((AR + ARX K) / AREA), and 32
-;;; bits give it exactly:
+;;; A value at pixel X of row Y is the quotient of whole numbers N / WHOLE, rounded down, N linear in X and Y. SET-UP has divided: the
+;;; steps to the right and down and what stands at (0, 0) are each a whole part and a rest below WHOLE. ROW has added Y's. What
+;;; is left is floor((AR + ARX X) / WHOLE), and 32 bits give it exactly:
 ;;;
-;;;   EST = (AF + AFX K) >> 20       the same in 20 bits of fraction. AF and AFX are rounded up, each by at most one
-;;;                                  unit, so the sum is above the true quotient, by at most K + 1 units: 2^11 of the
-;;;                                  2^20 that make one. So EST is the quotient or one more, never two
-;;;   REST = AR + ARX K - EST AREA   below 0, and at least -AREA, exactly where it is one more; else below AREA. AREA is
-;;;                                  below 2^31, so the 32 bits of REST have its sign, whatever was cut above them
+;;;   PART = AF + AFX X              the same in 18 bits of fraction. What it is the sum of was rounded up, each by at most one
+;;;                                  unit, so it is above the true quotient, by at most 1 + X + Y units: 2^13 of the 2^18 that
+;;;                                  make one. So EST, its whole part, is the quotient or one more, never two, and one more
+;;;                                  only where its fraction is below 2^13
+;;;   REST = AR + ARX X - EST WHOLE  there it is within WHOLE / 2^5 of 0, and below 0 exactly where EST is one more. WHOLE is below
+;;;                                  2^32, so the 32 bits of REST have its sign, whatever was cut above them
 ;;;
-;;; isel_gsplane (tests/isel/gsplane.lisp) has the solver prove each step for every AREA below 2^31 and K below 2^11. In a
-;;; WIDE primitive a run is one pixel: K is 0, and the value is AQ.
+;;; isel_gsplane (tests/isel/gsplane.lisp) has the solver prove each step for every WHOLE below 2^32 and X + Y below 2^13: a picture
+;;; has 2048 pixels each way, and a line up to 8191 steps in one row. Twice a triangle's area is at most the square that its
+;;; vertices' 16 bits span.
 
-(defmacro gs-steps () "the pixel's place in its run" '(wrap 11 (- (reg x) (reg first))))
+(defmacro gs-quotient (whole part rest by)
+  "WHOLE + floor(REST / BY) in 32 bits, PART the quotient in 18 bits of fraction, rounded up as said above"
+  `(let* ((part (wrap 32 ,part)) (est (ash part -18)) (rest (wrap 32 (- ,rest (* est ,by)))))
+     (declare (type (unsigned-byte 32) part rest) (type (unsigned-byte 14) est))
+     (wrap 32 (- (+ ,whole est) (if (< (logand part #x3FFFF) 8192) (ash rest -31) 0)))))
+
+(defmacro gs-steps () "the pixel's place in its row" '(wrap 13 (reg x)))
 
 (defmacro gs-value (n)
   "value N at the pixel, in 32 bits"
-  `(let* ((k (gs-steps)) (est (ash (+ (reg af ,n) (* (reg afx ,n) k)) -20))
-          (rest (wrap 32 (- (+ (reg ar ,n) (* (reg arx ,n) k)) (* est (reg area))))))
-     (declare (type (unsigned-byte 11) k) (type (unsigned-byte 12) est) (type (unsigned-byte 32) rest))
-     (wrap 32 (- (+ (reg aq ,n) (* (reg aqx ,n) k) est) (ash rest -31)))))
+  `(gs-quotient (+ (reg aq ,n) (* (reg aqx ,n) (gs-steps))) (+ (reg af ,n) (* (reg afx ,n) (gs-steps)))
+                (+ (reg ar ,n) (* (reg arx ,n) (gs-steps))) (reg whole)))
 
 (defgspixel depth #x42 PRIM "the depth across a triangle, or along a line"
   (set-registers (z (gs-value 0))))
@@ -328,10 +336,10 @@
 (defmacro gs-fsize (n) "how many sixteenths of a texel a texture of 2^N has" `(gs-f (ash 16 (min 10 ,n))))
 
 (defgspixel-each (weigh n 3) #x48 PRIM "vertex N's weight: its area of a triangle; a sprite's right side has weight 1's"
-  (set-registers ((w n) (gs-f/ (gs-f (sext 32 (wrap 32 (+ (reg ew n) (* (reg ewx n) (gs-steps)))))) (gs-f (reg area))))))
+  (set-registers ((w n) (gs-f/ (gs-f (wrap 32 (+ (reg ew n) (* (reg ewx n) (gs-steps))))) (gs-f (reg whole))))))
 
 (defgspixel stride #x4B PRIM "the weights of a line's two ends at the pixel's step"
-  (let ((w1 (gs-f/ (gs-f (reg x)) (gs-f (reg area)))))
+  (let ((w1 (gs-f/ (gs-f (reg x)) (gs-f (reg whole)))))
     (declare (type (unsigned-byte 32) w1))
     (set-registers ((w 0) (gs-f- #x3F800000 w1)) ((w 1) w1) ((w 2) 0))))
 
@@ -383,7 +391,7 @@
 (defun gs-pixel-program (g attr others)
   "the program of a primitive of attributes ATTR, from the registers of its context and what its set-up said of it, into
    *GS-PIXEL-PROGRAM* -> its words. A stage that its register switches off is left out. OTHERS 1: pixels are tried that the
-   row's run does not cover"
+   row does not cover"
   (declare (type gsm g) (type (unsigned-byte 32) attr) (type (unsigned-byte 1) others))
   (let* ((n 0) (ctx (gs-field PRIM ctxt attr)) (tex0 (greg tex0 ctx)) (tex1 (greg tex1 ctx)) (test (greg test ctx))
          (frame (greg frame ctx)) (fpsm (gs-field FRAME psm frame)) (zte (gs-field TEST zte test))
@@ -401,8 +409,8 @@
                          (stage texa (greg texa)))))
       (stage begin attr)
       (when (= others 1) (stage cover attr))
-      ;; what differs from pixel to pixel in it. A wide triangle's weights are its row's
-      (when (and triangle (= (gsm-wide g) 0) (or fogged (and textured (not uv)))) (stage weigh0 attr) (stage weigh1 attr) (stage weigh2 attr))
+      ;; what differs from pixel to pixel in it
+      (when (and triangle (or fogged (and textured (not uv)))) (stage weigh0 attr) (stage weigh1 attr) (stage weigh2 attr))
       (when (and sprite textured (not uv)) (stage weigh1 attr))
       (when line (stage stride attr))
       (when (and (or triangle line) (= zte 1)) (stage depth attr))
