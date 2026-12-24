@@ -44,7 +44,6 @@ picture src/sys/pce/vdc.lisp
 picture src/sys/pcfx/vdc.lisp
 picture src/sys/saturn/vdp.lisp
 picture src/sys/segas16/video.lisp
-picture src/sys/sms/vdp.lisp
 picture src/sys/st/shifter.lisp
 picture src/sys/taitof2/video.lisp
 picture src/sys/threedo/vdl.lisp

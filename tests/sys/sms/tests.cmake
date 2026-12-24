@@ -2,7 +2,8 @@
 # Sega Master System (src/sys/sms), in a build of it (XSPE_MACHINE=sms).
 if(XSPE_MACHINE STREQUAL "sms")
     set(sms_t ${CMAKE_CURRENT_LIST_DIR})
-    set(sms_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_Z80} ${XSPE_SN76489} ${XSPE_SMS})
+    set(sms_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_Z80} ${XSPE_SEGAVDP} ${XSPE_SN76489} ${XSPE_SMS})
+    xspe_picture_tests(sms ${sms_lisp})
     xspe_eval_test(sms_dev ${sms_lisp} ${sms_t}/dev.lisp)
     xspe_eval_test(sms_low ${sms_lisp} ${sms_t}/low.lisp ${sms_t}/run.lisp)
     xspe_lower_test(sms_low ${sms_lisp} ${sms_t}/low.lisp)
