@@ -1845,6 +1845,10 @@ if(WIN32)
         COMMAND ${CMAKE_COMMAND} -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
             -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
             -DTESTS=${xspe_tests} -P ${xspe_tests}/core/win32ph.cmake)
+    add_test(NAME win32_guard
+        COMMAND ${CMAKE_COMMAND} -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            -DTESTS=${xspe_tests} -P ${xspe_tests}/core/win32guard.cmake)
 endif()
 xspe_lower_test(pt ${XSPE_CORE} ${xspe_tests}/core/pt.lisp)
 xspe_lower_test(pt486 ${XSPE_CORE} ${xspe_tests}/core/pt486.lisp)

@@ -1062,7 +1062,19 @@ static int mem_veh_try(EXCEPTION_POINTERS *ep, uintptr_t addr, uint8_t *base, ui
 			guard_declined = 0;
 			*out = EXCEPTION_CONTINUE_SEARCH;
 		} else if (guard_on) {
-			*out = guard_fault(ep);
+			LONG gres = guard_fault(ep);
+			if (gres == EXCEPTION_CONTINUE_EXECUTION) {
+				*out = EXCEPTION_CONTINUE_EXECUTION;
+			} else if (guard_declined) {
+				guard_declined = 0;
+				*out = EXCEPTION_CONTINUE_SEARCH;
+			} else if ((base == CTIL_N(mem) && (addr - (uintptr_t)base) <= (uintptr_t)CTIL_MEM_TOP) ||
+				   (base == CTIL_N(wmem) && (uint64_t)(addr - (uintptr_t)base) < wmem_size)) {
+				/* guard_fault saw the page already opened by another thread; retry the access. */
+				*out = EXCEPTION_CONTINUE_EXECUTION;
+			} else {
+				*out = EXCEPTION_CONTINUE_SEARCH;
+			}
 		} else {
 			*out = EXCEPTION_CONTINUE_SEARCH;
 		}
@@ -4891,7 +4903,7 @@ static LONG CALLBACK guard_fault(EXCEPTION_POINTERS *ep)
 		is_flat = 1;
 		off = (uint64_t)(fault_addr - base);
 	} else if (CTIL_N(wmem) && fault_addr >= (uintptr_t)CTIL_N(wmem) &&
-		   (uint64_t)(fault_addr - (uintptr_t)CTIL_N(wmem)) < wmem_alloc_bytes) {
+		   (uint64_t)(fault_addr - (uintptr_t)CTIL_N(wmem)) < wmem_size) {
 		is_wide = 1;
 		off = (uint64_t)(fault_addr - (uintptr_t)CTIL_N(wmem));
 	} else {
@@ -4942,13 +4954,31 @@ static int guard_restore_rw(uintptr_t start, uintptr_t end, uint32_t page)
 	return 0;
 }
 
+static void guard_rollback_pages(uintptr_t start, uint64_t done_pages, uint32_t page, const uint64_t *changed)
+{
+	uint64_t i = 0;
+	while (i < done_pages) {
+		if (!(changed[i >> 6] & (UINT64_C(1) << (i & 63)))) {
+			i++;
+			continue;
+		}
+		{
+			uint64_t run = i;
+			while (i < done_pages && (changed[i >> 6] & (UINT64_C(1) << (i & 63))))
+				i++;
+			guard_restore_rw(start + (uintptr_t)(run * page), start + (uintptr_t)(i * page), page);
+		}
+	}
+}
+
 static int32_t guard_range(uint8_t *base, uint64_t alloc_bytes, int has_ph, uint64_t ea, uint64_t size, uint8_t on)
 {
 	SYSTEM_INFO si;
 	uint32_t page;
 	uintptr_t start, end, cur;
-	uint64_t changed[64];
-	uint32_t nchunks = 0;
+	uint64_t npages, words;
+	uint64_t stack_changed[64];
+	uint64_t *changed = stack_changed;
 	if (size == 0)
 		return 0;
 	GetSystemInfo(&si);
@@ -4970,33 +5000,59 @@ static int32_t guard_range(uint8_t *base, uint64_t alloc_bytes, int has_ph, uint
 		guard_on = 1;
 	}
 	ReleaseSRWLockExclusive(&mem_commit_lock);
-	memset(changed, 0, sizeof changed);
-	/* Windows commits guest memory in 64 KiB placeholder chunks; commit and protect per chunk. */
+	npages = size / page;
+	words = (npages + 63u) >> 6;
+	if (words <= 64u) {
+		memset(stack_changed, 0, (size_t)words * sizeof(uint64_t));
+	} else {
+		changed = (uint64_t *)calloc((size_t)words, sizeof(uint64_t));
+		if (!changed)
+			return -1;
+	}
+	/* Windows commits guest memory in 64 KiB placeholder chunks; commit per chunk and track
+	 * each sub-range's prior protection so rollback never reopens pages that were already guarded. */
 	cur = start;
 	while (cur < end) {
 		uintptr_t chunk_end = (cur & ~(uintptr_t)0xFFFFu) + 0x10000u;
 		uintptr_t next = chunk_end < end ? chunk_end : end;
-		DWORD old_prot = 0;
+		uintptr_t p = cur;
 		mem_ensure_committed_in(cur, next, base, alloc_bytes, has_ph);
-		if (!VirtualProtect((void *)cur, (SIZE_T)(next - cur), PAGE_NOACCESS, &old_prot)) {
-			/* Restore only chunks that were not already PAGE_NOACCESS before this call. */
-			uintptr_t rcur = start;
-			uint32_t k = 0;
-			while (rcur < cur) {
-				uintptr_t rce = (rcur & ~(uintptr_t)0xFFFFu) + 0x10000u;
-				uintptr_t rnext = rce < cur ? rce : cur;
-				if (k >= 4096 || (changed[k >> 6] & (UINT64_C(1) << (k & 63))))
-					guard_restore_rw(rcur, rnext, page);
-				rcur = rnext;
-				k++;
+		while (p < next) {
+			MEMORY_BASIC_INFORMATION mbi;
+			uintptr_t run_end;
+			DWORD old_prot = 0;
+			if (!VirtualQuery((void *)p, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT) {
+				guard_rollback_pages(start, (uint64_t)(p - start) / page, page, changed);
+				if (changed != stack_changed)
+					free(changed);
+				return -1;
 			}
-			return -1;
+			run_end = (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
+			if (run_end > next)
+				run_end = next;
+			if (run_end <= p)
+				run_end = p + page;
+			if ((mbi.Protect & 0xFFu) != PAGE_NOACCESS) {
+				uint64_t idx, idx_end;
+				if (!VirtualProtect((void *)p, (SIZE_T)(run_end - p), PAGE_NOACCESS, &old_prot)) {
+					guard_rollback_pages(start, (uint64_t)(p - start) / page, page, changed);
+					if (changed != stack_changed)
+						free(changed);
+					return -1;
+				}
+				idx = (uint64_t)(p - start) / page;
+				idx_end = (uint64_t)(run_end - start) / page;
+				while (idx < idx_end) {
+					changed[idx >> 6] |= UINT64_C(1) << (idx & 63);
+					idx++;
+				}
+			}
+			p = run_end;
 		}
-		if (nchunks < 4096 && (old_prot & 0xFFu) != PAGE_NOACCESS)
-			changed[nchunks >> 6] |= UINT64_C(1) << (nchunks & 63);
-		nchunks++;
 		cur = next;
 	}
+	if (changed != stack_changed)
+		free(changed);
 	return 0;
 }
 
@@ -5014,6 +5070,10 @@ int32_t CTIL_N(host_mem_guard)(uint32_t ea, uint32_t size, uint8_t on)
 #ifndef CTIL_HOST_BODY_HOST_WMEM_GUARD
 int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on)
 {
+	if (size == 0)
+		return 0;
+	if (ea >= wmem_size || size > wmem_size - ea)
+		return -1;
 	return guard_range(CTIL_N(wmem), wmem_alloc_bytes, wmem_has_ph, ea, size, on);
 }
 #endif
