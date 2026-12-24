@@ -29,25 +29,30 @@
   (vdp-write-ctrl #x00) (vdp-write-ctrl #xC0) ; CRAM addr 0
   (vdp-write-data #x30) (vdp-write-data #x0F)
   (vdp-write-ctrl #x11) (vdp-write-ctrl #xC0) ; CRAM addr 17
-  (vdp-write-data #x03)
+  (vdp-write-data #x03) (vdp-write-data #x0C) ; CRAM[18] = green #00FF00
   ;; Tile 1 (VRAM 0020h): plane 0 = FFh across 8 rows -> colour index 1
   (vdp-write-ctrl #x20) (vdp-write-ctrl #x40)
   (dotimes (r 8)
     (vdp-write-data #xFF) (vdp-write-data #x00) (vdp-write-data #x00) (vdp-write-data #x00))
+  ;; Tile 2: plane 1 -> colour index 2
+  (dotimes (r 8)
+    (vdp-write-data #x00) (vdp-write-data #xFF) (vdp-write-data #x00) (vdp-write-data #x00))
   ;; Name table (3800h): tile 1 at (0,0)
   (vdp-write-ctrl #x00) (vdp-write-ctrl #x78)
   (vdp-write-data #x01) (vdp-write-data #x00)
-  ;; SAT (3F00h): Sprite 0 at y=15 (renders at y=16), x=32, tile=1; terminator D0h
+  ;; SAT (3F00h): Sprite 0 at y=15 (renders at y=16), x=32, tile=1; sprite 1 half behind it, x=36, tile=2; terminator D0h
   (vdp-write-ctrl #x00) (vdp-write-ctrl #x7F)
-  (vdp-write-data #x0F) (vdp-write-data #xD0)
+  (vdp-write-data #x0F) (vdp-write-data #x0F) (vdp-write-data #xD0)
   (vdp-write-ctrl #x80) (vdp-write-ctrl #x7F)
-  (vdp-write-data #x20) (vdp-write-data #x01)
+  (vdp-write-data #x20) (vdp-write-data #x01) (vdp-write-data #x24) (vdp-write-data #x02)
   ;; R1 = 40h (display enable)
   (vdp-write-ctrl #x40) (vdp-write-ctrl #x81)
   (dotimes (y 17) (vdp-line y))
   (chk "tile-px" (= (vdp-pixel 0 0) #xFFFF00))
   (chk "bg-px"   (= (vdp-pixel 100 0) #x0000FF))
   (chk "spr-px"  (= (vdp-pixel 32 16) #xFF0000))
+  (chk "spr-front" (= (vdp-pixel 36 16) #xFF0000)) ; two sprites with a dot there: the one before in the table
+  (chk "spr-behind" (= (vdp-pixel 40 16) #x00FF00))
   (format t "sms-dev: ~D failures~%" *fails*)
   (if (= *fails* 0) (format t "PASS~%") (format t "FAIL~%")))
 

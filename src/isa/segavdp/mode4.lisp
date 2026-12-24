@@ -27,7 +27,7 @@
     (:shows t)
     (:colour (+ dot (if (logbitp 11 entry) 16 0)))
     (:rank (if (and (logbitp 12 entry) (/= dot 0)) 1 3)))
-  (:sprites sprite (n 64 :last)
+  (:sprites sprite (n 64)               ; "a lower-entry sprite is displayed over" a higher one [MSVDP]
     (:when on)
     (:let (table (ash (logand (r 5) #x7E) 7)) (tall (logbitp 1 (r 1))) (top (vram (+ table n))))
     (:end (= top #xD0))
