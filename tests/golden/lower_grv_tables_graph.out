@@ -1,0 +1,3 @@
+tables-judge: 32 pictures, passed over: 0
+tables-judge: 256 states, 30720 pixels; differ: the graph 0, the optimized graph 0; no instructions were run
+[exit 0]

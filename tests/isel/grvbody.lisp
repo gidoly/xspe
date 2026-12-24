@@ -20,7 +20,9 @@
                ((floor a b) (floor a b) :signed :divisor)
                ((+ a b) (+ a b) :any :any)
                ((= a b) (b2i (= a b)) :any :any)
-               ((mod a b) (mod a b) :signed :divisor)))
+               ((mod a b) (mod a b) :signed :divisor)
+               ((flt :f32 a b) (fle :f32 a b) :unsigned :unsigned)
+               ((int-to-f :f32 :rne a) (int-to-f :f32 :rne a) :signed)))
   (let ((r (body-prove-row (first row) (second row) (cddr row))))
     (format t "wrong row ~S ~S: ~A~%" (first row) (cddr row) (if (eq r t) "PROVED" (car (second r))))))
 
@@ -59,7 +61,7 @@
                                   append (if (< lo 0) `((<= ,lo ,e) (<= ,e ,hi)) `((<= ,lo ,e) (<= ,e ,hi)))))))
     (format t "~A: ~:[no plan~;~:*~D nodes~], the points that are the body: ~A; its steps, the body written out: ~A~%" name (and plan (gbt-nodes plan))
             (and steps (gbt-agrees x steps ranges))
-            (and steps (car (op-prove-plan-eq `(wrap 32 ,(sublis value (body-expand x))) steps
+            (and steps (car (op-prove-plan-eq `(wrap 32 ,(sublis value (body-expand x))) `(wrap 32 ,steps)
                                               (mapcar (lambda (r) (cons (first r) 32)) ranges) assume 32))))))
 
 (defun gbt-here (x)
@@ -122,6 +124,17 @@
 (gbt-body "a quotient by a number" '(floor p q) '((p 0 1000) (q 1 63)))
 (gbt-body "one of a number below zero, held" '(max -100 (min 100 (truncate p q))) '((p -512 511) (q 1 31)))
 (gbt-body "what is left" '(mod p q) '((p 0 255) (q 1 15)))
+;; what is left is below its divisor, so the next digit of a long division stays in 32 bits
+(gbt-body "a second digit" '(floor (* 64 (mod (* p 4) q)) q) '((p 0 63) (q 1 15)))
+
+;;; ---- floats, each its 32 bits: a kind for each word, and what stands around them in whole numbers
+(gbt-body "a weight: a whole number over another, in floats" '(fdiv :f32 :rne (int-to-f :f32 :rne (- e 5)) (int-to-f :f32 :rne a)) '((e 0 1000) (a 1 #x7FFFFFFF)))
+(gbt-body "two values weighed" '(fadd :f32 :rne (fmul :f32 :rne p s) (fmul :f32 :rne (fsub :f32 :rne #x3F800000 p) q)) '((p 0 #xFFFFFFFF) (q 0 #xFFFFFFFF) (s 0 #xFFFFFFFF)))
+(gbt-body "rounded down and held" '(max -64 (min 64 (fcvt-to-int :f32 :rtz (fround-int :f32 :rdn s) -2147483648 2147483647))) '((s 0 #xFFFFFFFF)))
+(gbt-body "a choice by a float's order" '(if (= (flt :f32 s q) 1) (fneg :f32 s) (if (= (feq :f32 s 0) 1) 7 (fcvt-to-int :f32 :rtz q 0 4294967295))) '((s 0 #xFFFFFFFF) (q 0 #xFFFFFFFF)))
+(gbt-body "a float compared, as a number" '(feq :f32 s 0) '((s 0 #xFFFFFFFF)))
+(gbt-body "a colour between a line's two ends" '(max 0 (min 255 (fcvt-to-int :f32 :rtz (fround-int :f32 :rdn (fadd :f32 :rne (int-to-f :f32 :rne a) (fmul :f32 :rne w (int-to-f :f32 :rne (- b a))))) -2147483648 2147483647)))
+          '((a 0 255) (b 0 255) (w 0 #x3F800000)))
 
 ;;; ---- past 32 bits, and names: what a body is before the pass writes it out
 (gbt-body "shifted right by 32" '(ash p -32) '((p 0 #xFFFFFFFF)))
@@ -136,7 +149,8 @@
              ("a floor below zero" (floor (- p 5) 3) ((p 0 9)))
              ("a bit put into a number below zero, compared" (if (< (dpb 1 (byte 1 0) q) 0) 1 0) ((q -1024 1023)))
              ("a wide product, a field put into it, shifted down" (ash (dpb 1 (byte 8 0) (* p q)) -16) ((p 0 #xFFFFF) (q 0 #xFFFFF)))
-             ("a float's operation" (fadd :f32 :rne p q) ((p 0 #xFFFFFFFF) (q 0 #xFFFFFFFF)))
+             ("a float's operation of no row: another rounding" (fadd :f32 :rtz p q) ((p 0 #xFFFFFFFF) (q 0 #xFFFFFFFF)))
+             ("a float of 64 bits" (fadd :f64 :rne p q) ((p 0 #xFFFFFFFF) (q 0 #xFFFFFFFF)))
              ("a divisor that can be 0" (floor p q) ((p 0 9) (q 0 9)))
              ("a word of no rule" (integer-length p) ((p 0 255)))))
   (destructuring-bind (name x ranges) e

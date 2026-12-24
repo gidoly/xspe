@@ -2,4 +2,5 @@ random programs: 2000, 85940 pixels, refused 243, differ 0
 instructions left out that nothing shows: 0
 refused: a word of no instruction 1, a read of what is stored before 1, the read first 0, a store that reads its own word 0
 programs that differ with other lines: 0
+two parts of one storage: programs that differ 0, refused where the read is of the part stored into 1
 [exit 0]

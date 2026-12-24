@@ -53,5 +53,5 @@
 ;; a line that is left out: said once, and the picture ends there
 (dolist (last '(3 9)) (dolist (y (list 0 1 last)) (dot-rows-line y)) (format t "lines 0, 1 and ~D: ~D lines~%" last *dot-rows-next*))
 (shown "a cell and the tone" 0 7 9)
-(dolist (m '((cells 16 i 0) (cells 15 i 0) (cells 16 i 0 :page 6) (cells 16 i 0 :page 2) (cells 16 i 0 :page 4 :copies 3) (cells 16 i 0 :page 4 :words 8)))
+(dolist (m '((cells 16 i 0) (cells 15 i 0) (cells 16 i 0 :page 6) (cells 16 i 0 :page 2) (cells 16 i 0 :page 4 :copies 3) (cells 16 i 0 :page 4 :words 8) (cells 16 i 0 :page 4 :still 1)))
   (format t "~A~%" (or (lib::rows-memory-wrong 'dot-rows 'dot m) "right")))

@@ -1,10 +1,12 @@
-rows proved (words, rules): (36 54)
+rows proved (words, rules): (36 69)
 wrong row (< A B) (:SIGNED :SIGNED): REFUTED
 wrong row (ASH A (- B)) (:SIGNED :COUNT): REFUTED
 wrong row (FLOOR A B) (:SIGNED :DIVISOR): REFUTED
 wrong row (+ A B) (:ANY :ANY): REFUTED
 wrong row (= A B) (:ANY :ANY): REFUTED
 wrong row (MOD A B) (:SIGNED :DIVISOR): REFUTED
+wrong row (FLT :F32 A B) (:UNSIGNED :UNSIGNED): REFUTED
+wrong row (INT-TO-F :F32 :RNE A) (:SIGNED): REFUTED
 pica stage, operation 0: 0 nodes, the points that are the body: 208 of 208; its steps, the body written out: PROVED
 pica stage, operation 1: 2 nodes, the points that are the body: 208 of 208; its steps, the body written out: PROVED
 pica stage, operation 2: 3 nodes, the points that are the body: 208 of 208; its steps, the body written out: PROVED
@@ -39,6 +41,13 @@ the whole word put: 0 nodes, the points that are the body: 204 of 204; its steps
 a quotient by a number: 4 nodes, the points that are the body: 204 of 204; its steps, the body written out: PROVED
 one of a number below zero, held: 8 nodes, the points that are the body: 204 of 204; its steps, the body written out: PROVED
 what is left: 4 nodes, the points that are the body: 204 of 204; its steps, the body written out: PROVED
+a second digit: 7 nodes, the points that are the body: 204 of 204; its steps, the body written out: PROVED
+a weight: a whole number over another, in floats: 4 nodes, the points that are the body: 204 of 204; its steps, the body written out: PROVED
+two values weighed: 3 nodes, the points that are the body: 208 of 208; its steps, the body written out: PROVED
+rounded down and held: 6 nodes, the points that are the body: 202 of 202; its steps, the body written out: PROVED
+a choice by a float's order: 6 nodes, the points that are the body: 204 of 204; its steps, the body written out: PROVED
+a float compared, as a number: 2 nodes, the points that are the body: 202 of 202; its steps, the body written out: PROVED
+a colour between a line's two ends: 11 nodes, the points that are the body: 208 of 208; its steps, the body written out: PROVED
 shifted right by 32: 0 nodes, the points that are the body: 202 of 202; its steps, the body written out: PROVED
 a field above the word: 0 nodes, the points that are the body: 202 of 202; its steps, the body written out: PROVED
 shifted right by 40, with a sign: 1 nodes, the points that are the body: 202 of 202; its steps, the body written out: PROVED
@@ -49,7 +58,8 @@ a product past 32 bits, compared: refused, ((< (* (WRAP 32 P) (WRAP 32 Q)) 9) (0
 a floor below zero: refused, ((FLOOR (- (WRAP 32 P) 5) 3) (-5 4) (3 3))
 a bit put into a number below zero, compared: refused, ((< (LOGIOR (LOGAND (SEXT 32 Q) -2) 1) 0) (NIL) (0 0))
 a wide product, a field put into it, shifted down: refused, ((ASH (LOGIOR (LOGAND (* (WRAP 32 P) (WRAP 32 Q)) -256) 1) (- 16)) (0 1099511627775) (16 16))
-a float's operation: refused, ((CORE::IEEE-ADD 8585960 0 (WRAP 32 P) (WRAP 32 Q) 0))
+a float's operation of no row: another rounding: refused, ((FADD :F32 :RTZ (WRAP 32 P) (WRAP 32 Q)))
+a float of 64 bits: refused, ((FADD :F64 :RNE (WRAP 32 P) (WRAP 32 Q)))
 a divisor that can be 0: refused, ((FLOOR (WRAP 32 P) (WRAP 32 Q)) (0 9) (0 9))
 a word of no rule: refused, ((INTEGER-LENGTH (WRAP 32 P)))
 six values, each read twice: 24 forms, as a tree 252

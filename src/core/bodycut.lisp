@@ -46,7 +46,7 @@
                  (when (and (not (eq f g)) (same-name-p (rf-slot f) (rf-slot g)))
                    (body-cut-refuse "two files of one :slot, the second should be a view (:alias)" (rf-name f) (rf-name g))))))))
 
-  (defparameter *body-cut-kept* '(let let* progn when unless if cond case and or not reg set-reg wrap sext satu sats)
+  (defparameter *body-cut-kept* (append '(let let* progn when unless if cond case and or not reg set-reg wrap sext satu sats) *body-floats*)
     "the operators read as they stand, here or by bodysteps.lisp; another macro is written out")
 
   (defun body-cut (forms key)

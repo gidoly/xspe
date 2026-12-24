@@ -1054,6 +1054,17 @@ endfunction()
 function(xspe_lower_test name)
     xspe_lower_run(lower_${name} ${name} ${ARGN})
 endfunction()
+# xspe_picture_tests(name files...): the picture that FILES, a machine, make of random states, which picture.lisp beside
+# the caller gives (tests/grv/picstates.lisp). NAME_picture: the hashes of a few, whose golden the text before a change
+# made (tools/ci/picture-sweep.py compares many). NAME_graph: a graphics chip's graph against them (graph.lisp)
+function(xspe_picture_tests name)
+    set(grv ${xspe_tests}/grv)
+    set(states ${grv}/picstates.lisp ${CMAKE_CURRENT_LIST_DIR}/picture.lisp)
+    set(judge ${ARGN} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/grvrun.lisp ${grv}/judge.lisp ${XSPE_PIXEL_SEARCH} ${states})
+    xspe_eval_test(${name}_picture ${ARGN} ${states} ${grv}/sums.lisp)
+    xspe_eval_test(${name}_graph ${judge} ${grv}/rowsfew.lisp ${grv}/rowsjudge.lisp ${CMAKE_CURRENT_LIST_DIR}/graph.lisp ${grv}/run.lisp)
+    xspe_lower_test(${name}_graph ${judge} ${grv}/rowsall.lisp ${grv}/rowsjudge.lisp ${CMAKE_CURRENT_LIST_DIR}/graph.lisp)
+endfunction()
 # A plan search that tests share (PAIR-SEARCH: the same files read up to it, so the same entry of the build's
 # search cache): xspe_search_fixture(fixture TESTS tests... [WORKERS n] [OPTS opts...] INPUT files...) searches
 # once a run, in WORKERS (default XSPE_CTIL_WORKERS) workers, as the fixture's setup, which evaluates INPUT (the
@@ -2489,6 +2500,8 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME ci_suite_set COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-suite-set.py)
     # what a release of tools/dist/publish.py keeps, takes out and refuses
     add_test(NAME ci_dist_publish COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-dist-publish.py)
+    # what the comparison of pictures (tools/ci/picture-sweep.py) plants, and leaves out, on fixed texts
+    add_test(NAME ci_picture_sweep COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tools/ci/test-picture-sweep.py)
     # the tests a commit range reaches in a configured tree (tools/ci/affected-tests.py), on a throwaway project
     # configured with this build's CMake, and its Ninja where the build has one
     if(CMAKE_GENERATOR MATCHES "Ninja")

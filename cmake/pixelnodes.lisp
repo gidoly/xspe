@@ -15,15 +15,21 @@
 
   (defun written-names (form &optional (each (constantly nil)))
     "FORM with a name in CORE for each symbol without a home, by its place in the text, so that one text gives one file: such a
-     symbol reads as another one each time it stands there. EACH, of a part of FORM and what names its parts, gives what
-     stands there in its place, or nil"
-    (let ((names nil))
-      (labels ((named (x)
+     symbol reads as another one each time it stands there. No name is given that FORM has already, which would hide its value.
+     EACH, of a part of FORM and what names its parts, gives what stands there in its place, or nil"
+    (let ((names nil) (taken (make-hash-table :test 'equal)) (n -1))
+      (labels ((note (x)
+                 (cond ((consp x) (note (car x)) (note (cdr x)))
+                       ((and (symbolp x) (symbol-package x)) (setf (gethash (symbol-name x) taken) t))))
+               (another ()
+                 (loop (let ((s (format nil "%N~D" (incf n)))) (unless (gethash s taken) (return (intern s :core))))))
+               (named (x)
                  (cond ((funcall each x #'named))
                        ((consp x) (cons (named (car x)) (named (cdr x))))
                        ((and (symbolp x) x (null (symbol-package x)))
-                        (or (cdr (assoc x names)) (let ((s (intern (format nil "%N~D" (length names)) :core))) (push (cons x s) names) s)))
+                        (or (cdr (assoc x names)) (let ((s (another))) (push (cons x s) names) s)))
                        (t x))))
+        (note form)
         (named form))))
 
   (defun written-pixel-nodes (name isa)

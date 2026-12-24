@@ -244,7 +244,7 @@
   ;; the DS's 3D engine: convex polygons of up to 10 vertices drawn as spans between their left and
   ;; right edges, a line at a time, colours and texel coordinates interpolated along the edges then
   ;; across the span with the vertices' W (perspective-correct), depth Z linear or W
-  ;; (src/isa/ndsgx/raster.lisp)
+  ;; (src/isa/ndsgx/prim.lisp)
   nds-spans)
 ;; how dithering narrows an 8-bit channel: ADD the matrix value to it, then truncate (the PS1's);
 ;; ORDERED, the channel scaled to the narrow levels against a threshold of 16 steps (the Voodoo's)
@@ -281,7 +281,7 @@
 ;; modulate Ct * Cf / 128 (saturated), decal Ct, highlight Ct * Cf / 128 + Af, highlight2 the same
 ;; with the texel's alpha; channels as integers (128 is 1.0). TOON: the fragment's colour is a table's
 ;; entry by its red channel, then modulated; TOON-HIGHLIGHT: the red channel as grey, modulated, plus
-;; the table's entry (the DS's polygon modes 2, by DISP3DCNT bit 1; src/isa/ndsgx/raster.lisp)
+;; the table's entry (the DS's polygon modes 2, by DISP3DCNT bit 1; src/isa/ndsgx/pixel.lisp)
 (defgfxenum texture-function modulate decal highlight highlight2 toon toon-highlight)
 ;; the combine equation's operands: colours A B D, the factor C (below)
 (defgfxenum combine-color source destination zero)

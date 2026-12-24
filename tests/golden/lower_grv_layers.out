@@ -1,0 +1,4 @@
+picture rows: beamed's line, in spans of the same registers, has room for 6 and is given 7: the rest is left out
+picture rows: listed-rows is given line 3 where line 16 comes next: the picture stays as it is from there on
+picture rows: beamed-rows is given line 3 where line 16 comes next: the picture stays as it is from there on
+layers: 280 pictures, differ 0; a fifth sprite told 8388, lines with two that meet 484, dots of equal order 826, dots over the line's 20 told 7354, pairs 21206, sprites hung on another 229

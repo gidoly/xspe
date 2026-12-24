@@ -19,13 +19,21 @@
 ;;;; for none (:ANY) reads low bits alone; its proof has operands of 40 bits, and that wider ones are no different follows
 ;;;; from what +, -, *, ASH to the left and the bitwise words are, not from the proof.
 ;;;;
+;;;; A float of 32 bits is its bits, a whole number from 0 to 2^32 - 1, and float.lisp's word for an operation on such
+;;;; numbers ((fadd :f32 :rne a b), (flt :f32 a b) ...) is one step, which is not opened: grv has a kind for each, and a
+;;;; processor an instruction. Which words and roundings: *BODY-RULES*' rows. What a body says of floats by bits, FNEG or
+;;;; FABS, opens to LOGXOR and LOGAND.
+;;;;
 ;;;; A body is right only where the caller's ranges are: a range that is too narrow gives a wrong step, and no proof of a
 ;;;; row can see it.
 
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(body-steps body-bounds body-expand body-value body-widths body-row-operands *body-rules* *body-words* *body-why* *body-range*))
+  (export '(body-steps body-bounds body-expand body-value body-widths body-row-operands *body-rules* *body-words* *body-floats* *body-why* *body-range*))
+
+  (defparameter *body-floats* '(fadd fsub fmul fdiv fsqrt fround-int int-to-f fcvt-to-int flt fle feq)
+    "float.lisp's words that a body keeps, though each is a macro")
 
   (defparameter *body-words*
     '(((1+ a) (+ a 1)) ((1- a) (- a 1))
@@ -64,9 +72,26 @@
       ((> a b) (b2i (< b a)) :unsigned :unsigned)
       ((> a b) (b2i (< (sext 32 b) (sext 32 a))) :signed :signed)
       ((>= a b) (b2i (<= b a)) :unsigned :unsigned)
-      ((>= a b) (b2i (<= (sext 32 b) (sext 32 a))) :signed :signed))
+      ((>= a b) (b2i (<= (sext 32 b) (sext 32 a))) :signed :signed)
+      ;; floats, by their bits
+      ((fadd :f32 :rne a b) (fadd :f32 :rne a b) :unsigned :unsigned)
+      ((fsub :f32 :rne a b) (fsub :f32 :rne a b) :unsigned :unsigned)
+      ((fmul :f32 :rne a b) (fmul :f32 :rne a b) :unsigned :unsigned)
+      ((fdiv :f32 :rne a b) (fdiv :f32 :rne a b) :unsigned :unsigned)
+      ((fsqrt :f32 :rne a) (fsqrt :f32 :rne a) :unsigned)
+      ((fround-int :f32 :rdn a) (fround-int :f32 :rdn a) :unsigned)
+      ((fround-int :f32 :rtz a) (fround-int :f32 :rtz a) :unsigned)
+      ((fround-int :f32 :rne a) (fround-int :f32 :rne a) :unsigned)
+      ((flt :f32 a b) (flt :f32 a b) :unsigned :unsigned)
+      ((fle :f32 a b) (fle :f32 a b) :unsigned :unsigned)
+      ((feq :f32 a b) (feq :f32 a b) :unsigned :unsigned)
+      ((int-to-f :f32 :rne a) (int-to-f :f32 :rne a) :unsigned)
+      ((int-to-f :f32 :rne a) (int-to-f :f32 :rne (sext 32 a)) :signed)
+      ((fcvt-to-int :f32 :rtz a -2147483648 2147483647) (wrap 32 (fcvt-to-int :f32 :rtz a -2147483648 2147483647)) :unsigned)
+      ((fcvt-to-int :f32 :rtz a 0 4294967295) (fcvt-to-int :f32 :rtz a 0 4294967295) :unsigned))
     "((form operand ...) step class ...): FORM's low 32 bits, or a test's bit, as STEP on its operands' 32 bits, where
-     each operand is of its CLASS (*BODY-CLASSES*); :ANY needs no range, only the low bits are read")
+     each operand is of its CLASS (*BODY-CLASSES*); :ANY needs no range, only the low bits are read. A keyword or a number
+     in FORM is that one, and no operand")
 
   (defvar *body-lane* 32 "the bits of a step's result: 32, or 16 where a host has twice the lanes for it (BODY-STEPS' third argument)")
 
@@ -77,9 +102,10 @@
                    (:divisor (values 1 (1- (ash n -1)))))))
 
   (defun body-lane-rules ()
-    "*BODY-RULES* for lanes of *BODY-LANE* bits: the table is written for 32, and says 31 for a lane's highest bit"
+    "*BODY-RULES* for lanes of *BODY-LANE* bits: the table is written for 32, and says 31 for a lane's highest bit. A float
+     has 32, and no step in others"
     (labels ((lane (x) (cond ((consp x) (cons (lane (car x)) (lane (cdr x)))) ((eql x 32) *body-lane*) ((eql x 31) (1- *body-lane*)) (t x))))
-      (if (= *body-lane* 32) *body-rules* (lane *body-rules*))))
+      (if (= *body-lane* 32) *body-rules* (lane (remove-if (lambda (row) (member (car (first row)) *body-floats*)) *body-rules*)))))
 
   (defun body-value (a class)
     "the whole number that the lane A stands for in an operand of CLASS; of :ANY, one of 8 bits more with A its low ones and
@@ -88,9 +114,11 @@
 
   (defun body-above (a) "the name of what :ANY's operand A has above its 32 bits" (intern (format nil "~A-ABOVE" a) :core))
 
+  (defun body-fixed-p (x) "is X, a part of a row's form, itself and no operand's name?" (or (keywordp x) (integerp x)))
+
   (defun body-row-operands (form)
     "the operands of a row's FORM, in their order; (- b) is a shift's count to the right"
-    (mapcar (lambda (x) (if (consp x) (second x) x)) (cdr form)))
+    (mapcar (lambda (x) (if (consp x) (second x) x)) (remove-if #'body-fixed-p (cdr form))))
 
   (defun body-widths (form w)
     "FORM with (mask w) and (top w) of :W's value W as numbers"
@@ -195,6 +223,7 @@
            (plain (y)
              (let ((w (word y)))
                (cond (w (walk w))
+                     ((member (car y) *body-floats*) (cons (car y) (mapcar #'walk (cdr y))))
                      ;; WRAP and SEXT of 32 and more: BODY-BITS reads them
                      ((and (member (car y) '(wrap sext)) (integerp (second y)) (>= (second y) 32)) (list (car y) (second y) (walk (third y))))
                      ;; a function read in place: an ISA's (DEFSEMANTICS), whose first argument is the machine and no
@@ -210,18 +239,23 @@
     (funcall *body-range* x *body-facts*))
 
   (defun body-division-facts (x)
-    "the ranges of X's divisions, the innermost first, as *BODY-FACTS*: the caller's ranges may have no rule for them. A
-     quotient's ends are among those of the ends"
+    "the ranges of X's divisions and floats, the innermost first, as *BODY-FACTS*: the caller's ranges may have no rule for
+     them. A quotient's ends are among those of the ends; a remainder is below its divisor, and not above what is divided
+     where that is not negative. A float is 32 bits, and a conversion to a whole number says its own ends"
     (let ((seen nil))
       (labels ((walk (y)
                  (when (consp y)
                    (mapc #'walk (cdr y))
-                   (when (and (member (car y) '(floor truncate)) (not (assoc y seen :test #'equal)))
+                   (when (and (member (car y) *body-floats*) (not (member (car y) '(flt fle feq))) (not (assoc y seen :test #'equal)))
+                     (push (if (eq (car y) 'fcvt-to-int) (list* y (fifth y) (sixth y)) (list* y 0 (1- (ash 1 32)))) seen))
+                   (when (and (member (car y) '(floor truncate mod)) (not (assoc y seen :test #'equal)))
                      (let ((*body-facts* (append seen *body-facts*)))
                        (multiple-value-bind (lo hi) (body-range (second y))
                          (multiple-value-bind (dl dh) (if (integerp (third y)) (values (third y) (third y)) (body-range (third y)))
                            (when (and lo dl (> dl 0))
-                             (let ((ends (loop for a in (list lo hi) append (loop for d in (list dl dh) collect (values (funcall (car y) a d))))))
+                             (let ((ends (if (eq (car y) 'mod)
+                                             (list 0 (if (>= lo 0) (min hi (1- dh)) (1- dh)))
+                                             (loop for a in (list lo hi) append (loop for d in (list dl dh) collect (values (funcall (car y) a d)))))))
                                (push (list* y (reduce #'min ends) (reduce #'max ends)) seen))))))))))
         (walk x))
       seen))
@@ -263,7 +297,9 @@
         (destructuring-bind (form step &rest classes) row
           (when (and (eq (car form) (car x)) (= (length form) (length x)))
             (let ((args (loop for p in (cdr form) for v in (cdr x)
-                              collect (cond ((symbolp p) v)
+                              unless (and (body-fixed-p p) (eql p v))
+                              collect (cond ((body-fixed-p p) :none)
+                                            ((symbolp p) v)
                                             ;; (- b) in a row: a shift right
                                             ((and (consp v) (eq (car v) '-) (null (cddr v))) (second v))
                                             (t :none)))))

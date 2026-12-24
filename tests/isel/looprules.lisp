@@ -212,7 +212,14 @@
   (defparameter *lr-given*
     '((set-reg keep (if (< (wrap 16 (reg d)) 30000) 1 0)) (set-reg c (max 7 (wrap 16 (reg d)))) (set-reg g (if (< (sext 16 (reg d)) 0) 1 2))
       (set-reg c (ash (ldb (byte 16 0) (reg d)) -3)) (set-reg e (if (= (wrap 16 (reg d)) 65535) 1 (case k (0 (reg e)) (t 2))))
-      (set-reg part 0 (logand 511 (+ (reg at) (reg c) (reg g) (reg keep) (reg part 1) (reg part 2) (reg part 0)))))))
+      (set-reg part 0 (logand 511 (+ (reg at) (reg c) (reg g) (reg keep) (reg part 1) (reg part 2) (reg part 0))))
+      ;; floats: of a pixel's numbers and of what is the same for all, held in a whole number, compared
+      (let* ((w (fdiv :f32 :rne (int-to-f :f32 :rne (- (reg d) 7)) (int-to-f :f32 :rne (+ 1 (reg tint)))))
+             (a (fadd :f32 :rne (fmul :f32 :rne w (reg full (ldb (byte 3 0) (reg c)))) (fsub :f32 :rne #x3F800000 (int-to-f :f32 :rne (sext 16 (reg c)))))))
+        (set-reg d (ash a -12)) (set-reg c (logand a 65535)))
+      (set-reg g (max 0 (min 4095 (fcvt-to-int :f32 :rtz (fround-int :f32 :rdn (fmul :f32 :rne (int-to-f :f32 :rne (reg part 0)) (fsqrt :f32 :rne (int-to-f :f32 :rne (- (reg tone) 9)))))
+                                               -2147483648 2147483647))))
+      (set-reg keep (if (or (= (flt :f32 (reg full (ldb (byte 3 0) (reg c))) (reg huge)) 1) (= (feq :f32 (int-to-f :f32 :rne (reg e)) (int-to-f :f32 :rne n)) 1)) 1 0)))))
 
 (defmacro lr-define-rules ()
   (let ((taken 0) (tried 0))
