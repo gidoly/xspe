@@ -23,23 +23,21 @@
     (declare (type u32 a b c d e))
     (macrolet
         ((rounds ()
-           ;; S0 to S3 the schedule words of the four rounds to come, S0 always summed with E; after the last four
-           ;; rounds there are none
-           `(let ((s0 (sha-sum e ,(sha-w 0))) (s1 ,(sha-w 1)) (s2 ,(sha-w 2)) (s3 ,(sha-w 3)))
-              (declare (type u32 s0 s1 s2 s3))
+           ;; PA to PD the working words of four rounds before, of which PA is E; four rounds use up four words of the
+           ;; schedule, whose variables take the four words after the latest
+           `(let ((pa (rotl 32 e 2)) (pb 0) (pc 0) (pd 0))
+              (declare (type u32 pa pb pc pd))
               ,@(loop for i below 80 by 4
                       collect (labels ((w (n) (sha-w (+ i n))))
-                                `(multiple-value-bind (n0 n1 n2 n3)
-                                     (sha1-e-sum a b c d ,@(if (< i 76) (mapcar #'w '(4 5 6 7)) '(0 0 0 0)))
-                                   (declare (type u32 n0 n1 n2 n3))
-                                   (multiple-value-setq (a b c d)
+                                `(multiple-value-bind (na nb nc nd)
                                      (,(nth (floor i 20) '(sha1-rounds4-ch sha1-rounds4-parity1 sha1-rounds4-maj sha1-rounds4-parity2))
-                                      a b c d s0 s1 s2 s3))
-                                   (setq s0 n0 s1 n1 s2 n2 s3 n3)
+                                      a b c d pa pb pc pd ,@(mapcar #'w '(0 1 2 3)))
+                                   (declare (type u32 na nb nc nd))
+                                   (setq pa a pb b pc c pd d a na b nb c nc d nd)
                                    ,@(when (< i 64)
                                        `((multiple-value-setq (,(w 0) ,(w 1) ,(w 2) ,(w 3))
                                            (sha1-next4 ,@(loop for n below 16 collect (w n)))))))))
-              (setq e s0))))
+              (setq e (sha1-e pa pb pc pd)))))
       (dotimes (n nblocks)
         (let ((p (wrap 32 (+ ea (* 64 n)))) (a0 a) (b0 b) (c0 c) (d0 d) (e0 e))
           (declare (type u32 p a0 b0 c0 d0 e0))

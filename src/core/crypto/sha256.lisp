@@ -33,10 +33,8 @@
   (defun sha256-k-list () (mapcar (lambda (p) (sha256-frac-root p 3)) (sha256-primes 64)))
   (defun sha256-h-list () (mapcar (lambda (p) (sha256-frac-root p 2)) (sha256-primes 8))))
 
-(declaim (type (simple-array (unsigned-byte 32) (64)) *sha256-k*)
-         (type (simple-array (unsigned-byte 32) (8)) *sha256-h0*)
+(declaim (type (simple-array (unsigned-byte 32) (8)) *sha256-h0*)
          (type (simple-array (unsigned-byte 32) (8)) *sha256-msg*))
-(defparameter *sha256-k* (make-array 64 :element-type '(unsigned-byte 32) :initial-contents (sha256-k-list)))
 (defparameter *sha256-h0* (make-array 8 :element-type '(unsigned-byte 32) :initial-contents (sha256-h-list)))
 (defparameter *sha256-msg* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
 
@@ -56,12 +54,14 @@
         ((rounds ()
            ;; four rounds use up four words of the schedule, whose variables take the four words after the latest
            `(progn
-              ,@(loop for i below 64 by 4
-                      collect (labels ((w (n) (sha-w (+ i n)))
-                                       (kw (n) `(sha-sum (aref *sha256-k* ,(+ i n)) ,(w n))))
-                                `(progn
-                                   (multiple-value-setq (a b c d e f g hh)
-                                     (sha256-rounds4 a b c d e f g hh ,(kw 0) ,(kw 1) ,(kw 2) ,(kw 3)))
+              ,@(loop with k = (sha256-k-list) for i below 64 by 4
+                      collect (labels ((w (n) (sha-w (+ i n))) (k (n) (nth (+ i n) k)))
+                                `(multiple-value-bind (k0 k1 k2 k3)
+                                     (if-step sha256-rounds2
+                                         (sha-add4 ,@(mapcar #'w '(0 1 2 3)) ,@(mapcar #'k '(0 1 2 3)))
+                                         (values ,@(loop for n below 4 collect `(sha-sum ,(k n) ,(w n)))))
+                                   (declare (type u32 k0 k1 k2 k3))
+                                   (multiple-value-setq (a b c d e f g hh) (sha256-rounds4 a b c d e f g hh k0 k1 k2 k3))
                                    ,@(when (< i 48)
                                        `((multiple-value-setq (,(w 0) ,(w 1) ,(w 2) ,(w 3))
                                            (sha256-next4 ,@(loop for n below 16 collect (w n))))))))))))

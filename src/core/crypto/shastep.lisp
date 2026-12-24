@@ -11,6 +11,12 @@
 (eval-when (:compile-toplevel :load-toplevel :execute) (export 'sha-sum))
 (defmacro sha-sum (&rest words) `(wrap 32 (+ ,@words)))
 
+;; four schedule words with their rounds' constants. A kernel names it where the host has the rounds that take the sums in
+;; one register (IF-STEP): a C compiler that is given the four sums makes them in two halves of a register. Where the
+;; rounds are text, each sum is a word's
+(define-step sha-add4 (32 (w0 w1 w2 w3) (k0 k1 k2 k3))
+  (values (sha-sum w0 k0) (sha-sum w1 k1) (sha-sum w2 k2) (sha-sum w3 k3)))
+
 ;; ---- SHA-256 ----
 
 ;; 6.2.2 step 3: the working words after one round; K is the round's constant and its schedule word, summed
@@ -55,11 +61,17 @@
 
 ;; ---- SHA-1 ----
 
-;; 6.1.2 step 3, four rounds with the function F of one of the hash's four parts: the working words A to D after them
-;; (E is then A as it was, turned by 30). NAME-SUM takes each round's constant and schedule word summed; NAME has the
-;; constant K in it, and the first word summed with E
+;; E after four rounds, from the working words before them; and summed with the first of the next four schedule words
+(define-step sha1-e (32 (a b c d)) (values (rotl 32 a 30)))
+(define-step sha1-e-sum (32 (a b c d) (w0 w1 w2 w3)) (values (sha-sum (sha1-e a b c d) w0) w1 w2 w3))
+
+;; 6.1.2 step 3, four rounds with the function F of one of the hash's four parts: the working words A to D after them,
+;; from those before them, those four rounds earlier (PA to PD: E is PA turned by 30) and the schedule words. The hosts cut
+;; them in two ways. NAME-SUM takes E by itself, and each round's constant and schedule word summed; NAME-E has the constant
+;; K in it, and takes the first word summed with E. NAME goes the first way where the host has it: to put E into the sum of
+;; the words there is a word out of its vector and back
 (defmacro define-sha1-rounds4 (name k f)
-  (let ((sum (intern (format nil "~A-SUM" name) :core)))
+  (let ((sum (intern (format nil "~A-SUM" (if f name 'sha1-rounds4-parity1)) :core)) (with-e (intern (format nil "~A-E" name) :core)))
     `(progn
        ,@(when f
            `((define-step ,sum (32 (a b c d) e (k0 k1 k2 k3))
@@ -68,8 +80,16 @@
                                   (declare (type u32 n))
                                   (setq e d d c c (rotl 32 b 30) b a a n)))
                (values a b c d))))
-       (define-step ,name (32 (a b c d) (ew0 w1 w2 w3))
-         (,(if f sum 'sha1-rounds4-parity1-sum) a b c d 0 (sha-sum ew0 ,k) (sha-sum w1 ,k) (sha-sum w2 ,k) (sha-sum w3 ,k))))))
+       (define-step ,with-e (32 (a b c d) (ew0 w1 w2 w3))
+         (,sum a b c d 0 (sha-sum ew0 ,k) (sha-sum w1 ,k) (sha-sum w2 ,k) (sha-sum w3 ,k)))
+       (define-step ,name (32 (a b c d) (pa pb pc pd) (w0 w1 w2 w3))
+         (if-step ,sum
+             (multiple-value-bind (k0 k1 k2 k3) (sha-add4 w0 w1 w2 w3 ,k ,k ,k ,k)
+               (declare (type u32 k0 k1 k2 k3))
+               (,sum a b c d (sha1-e pa pb pc pd) k0 k1 k2 k3))
+             (multiple-value-bind (ew0 w1 w2 w3) (sha1-e-sum pa pb pc pd w0 w1 w2 w3)
+               (declare (type u32 ew0 w1 w2 w3))
+               (,with-e a b c d ew0 w1 w2 w3)))))))
 (defmacro sha1-ch (x y z) `(logxor (logand ,x ,y) (logand (logxor ,x #xFFFFFFFF) ,z)))
 (defmacro sha1-parity (x y z) `(logxor ,x ,y ,z))
 (defmacro sha1-maj (x y z) `(logxor (logand ,x ,y) (logand ,x ,z) (logand ,y ,z)))
@@ -77,10 +97,6 @@
 (define-sha1-rounds4 sha1-rounds4-parity1 #x6ED9EBA1 sha1-parity)
 (define-sha1-rounds4 sha1-rounds4-maj #x8F1BBCDC sha1-maj)
 (define-sha1-rounds4 sha1-rounds4-parity2 #xCA62C1D6 nil)
-
-;; E after four rounds, from the working words before them; and summed with the first of the next four schedule words
-(define-step sha1-e (32 (a b c d)) (values (rotl 32 a 30)))
-(define-step sha1-e-sum (32 (a b c d) (w0 w1 w2 w3)) (values (sha-sum (sha1-e a b c d) w0) w1 w2 w3))
 
 ;; 6.1.2 step 1: W16 = W13 ^ W8 ^ W2 ^ W0 turned by 1, for four words at once. W19 needs W16
 (define-step sha1-next-x2 (32 (w0 w1 w2 w3) (w4 w5 w6 w7))

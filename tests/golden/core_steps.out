@@ -1,0 +1,93 @@
+x86
+  sha-add4: paddd.xmm.xmm/m128; 0 of 314 inputs differ; 10 of 10 planted faults seen
+  sha256-round: sha256rnds2.xmm.xmm/m128.xmm0; 0 of 348 inputs differ; 9 of 9 planted faults seen; 6 words not beside the one before them
+  sha256-rounds2: sha256rnds2.xmm.xmm/m128.xmm0; 0 of 450 inputs differ; 12 of 12 planted faults seen; 6 words not beside the one before them
+  sha256-rounds4: its text
+  sha256-next-s0: sha256msg1.xmm.xmm/m128; 0 of 314 inputs differ; 8 of 8 planted faults seen
+  sha256-next-s1: sha256msg2.xmm.xmm/m128; 0 of 314 inputs differ; 9 of 9 planted faults seen
+  sha256-next-sum: its text
+  sha256-next4: its text
+  sha1-e: (vprold.xmm.xmm/m128.imm8 30); 0 of 178 inputs differ; 2 of 2 planted faults seen
+  sha1-e-sum: sha1nexte.xmm.xmm/m128; 0 of 314 inputs differ; 8 of 8 planted faults seen; 6 words not beside the one before them
+  sha1-rounds4-ch-sum: its text
+  sha1-rounds4-ch-e: (sha1rnds4.xmm.xmm/m128.imm8 0); 0 of 314 inputs differ; 10 of 10 planted faults seen; 6 words not beside the one before them
+  sha1-rounds4-ch: its text
+  sha1-rounds4-parity1-sum: its text
+  sha1-rounds4-parity1-e: (sha1rnds4.xmm.xmm/m128.imm8 1); 0 of 314 inputs differ; 10 of 10 planted faults seen; 6 words not beside the one before them
+  sha1-rounds4-parity1: its text
+  sha1-rounds4-maj-sum: its text
+  sha1-rounds4-maj-e: (sha1rnds4.xmm.xmm/m128.imm8 2); 0 of 314 inputs differ; 10 of 10 planted faults seen; 6 words not beside the one before them
+  sha1-rounds4-maj: its text
+  sha1-rounds4-parity2-e: (sha1rnds4.xmm.xmm/m128.imm8 3); 0 of 314 inputs differ; 10 of 10 planted faults seen; 6 words not beside the one before them
+  sha1-rounds4-parity2: its text
+  sha1-next-x2: xorps.xmm.xmm/m128; 0 of 314 inputs differ; 10 of 10 planted faults seen
+  sha1-next-x3: (vpternlogd.xmm.xmm.xmm/m128.imm8 150); 0 of 450 inputs differ; 13 of 13 planted faults seen
+  sha1-next-turn: sha1msg2.xmm.xmm/m128; 0 of 314 inputs differ; 10 of 10 planted faults seen; 6 words not beside the one before them
+  sha1-next4: its text
+  sha-order4: its text
+  step-pick: pshufb.xmm.xmm/m128; 0 of 298 inputs differ; 46 of 46 planted faults seen
+  step-crc32c: crc32.r64.r/m64; 0 of 142 inputs differ; 1 of 1 planted faults seen
+  step-wrong-s0: its text
+  step-wrong-rounds: its text
+a64
+  sha-add4: (add-advsimd-single-simd 1 2); 0 of 314 inputs differ; 10 of 10 planted faults seen
+  sha256-round: sha256h-advsimd, sha256h2-advsimd; 0 of 348 inputs differ; 13 of 14 planted faults seen
+  sha256-rounds2: sha256h-advsimd, sha256h2-advsimd; 0 of 450 inputs differ; 19 of 19 planted faults seen
+  sha256-rounds4: sha256h-advsimd, sha256h2-advsimd; 0 of 450 inputs differ; 26 of 26 planted faults seen
+  sha256-next-s0: sha256su0-advsimd; 0 of 314 inputs differ; 8 of 8 planted faults seen
+  sha256-next-s1: its text
+  sha256-next-sum: sha256su1-advsimd; 0 of 450 inputs differ; 13 of 13 planted faults seen
+  sha256-next4: its text
+  sha1-e: sha1h-advsimd; 0 of 178 inputs differ; 2 of 2 planted faults seen
+  sha1-e-sum: its text
+  sha1-rounds4-ch-sum: sha1c-advsimd; 0 of 348 inputs differ; 11 of 11 planted faults seen
+  sha1-rounds4-ch-e: its text
+  sha1-rounds4-ch: its text
+  sha1-rounds4-parity1-sum: sha1p-advsimd; 0 of 348 inputs differ; 11 of 11 planted faults seen
+  sha1-rounds4-parity1-e: its text
+  sha1-rounds4-parity1: its text
+  sha1-rounds4-maj-sum: sha1m-advsimd; 0 of 348 inputs differ; 11 of 11 planted faults seen
+  sha1-rounds4-maj-e: its text
+  sha1-rounds4-maj: its text
+  sha1-rounds4-parity2-e: its text
+  sha1-rounds4-parity2: its text
+  sha1-next-x2: (eor-advsimd 1); 0 of 314 inputs differ; 10 of 10 planted faults seen
+  sha1-next-x3: sha1su0-advsimd; 0 of 450 inputs differ; 12 of 12 planted faults seen
+  sha1-next-turn: sha1su1-advsimd; 0 of 314 inputs differ; 10 of 10 planted faults seen
+  sha1-next4: its text
+  sha-order4: (rev32-advsimd 1 0); 0 of 178 inputs differ; 7 of 7 planted faults seen
+  step-pick: (tbl-advsimd 1 0); 0 of 298 inputs differ; 46 of 46 planted faults seen
+  step-crc32c: (crc32c-64 3); 0 of 142 inputs differ; 1 of 1 planted faults seen
+  step-wrong-s0: its text
+  step-wrong-rounds: its text
+what every x86-64 CPU has: sha-add4 (paddd.xmm.xmm/m128), sha1-next-x2 (xorps.xmm.xmm/m128)
+what every A64 CPU has: sha-add4 ((add-advsimd-single-simd 1 2)), sha1-next-x2 ((eor-advsimd 1)), sha-order4 ((rev32-advsimd 1 0)), step-pick ((tbl-advsimd 1 0))
+kernels against their text, 16 cases of 0 to 3 blocks: sha256 x86, a64 (0 0); sha1 x86, a64 (0 0)
+sha256 0 bytes: ok
+sha256 3 bytes: ok
+sha256 56 bytes: ok
+sha256 112 bytes: ok
+sha1 0 bytes: ok
+sha1 3 bytes: ok
+sha1 56 bytes: ok
+sha1 112 bytes: ok
+a kit for x86-64-v2
+  sha1-blocks: sha1-e-sum, sha1-rounds4-ch-e, sha1-rounds4-parity1-e, sha1-rounds4-maj-e, sha1-rounds4-parity2-e, sha1-next-x2, sha1-next-turn; it asks sha, else: sha1-next-x2
+  sha256-blocks: sha256-rounds2, sha-add4, sha256-next-s0, sha256-next-s1; it asks sha, else: its text
+a kit for x86-64-v3
+  sha1-blocks: sha1-e-sum, sha1-rounds4-ch-e, sha1-rounds4-parity1-e, sha1-rounds4-maj-e, sha1-rounds4-parity2-e, sha1-next-x2, sha1-next-turn; it asks sha, else: sha1-next-x2
+  sha256-blocks: sha256-rounds2, sha-add4, sha256-next-s0, sha256-next-s1; it asks sha, else: its text
+a kit for znver2, made on it
+  sha1-blocks: sha1-e-sum, sha1-rounds4-ch-e, sha1-rounds4-parity1-e, sha1-rounds4-maj-e, sha1-rounds4-parity2-e, sha1-next-x2, sha1-next-turn
+  sha256-blocks: sha256-rounds2, sha-add4, sha256-next-s0, sha256-next-s1
+a kit for skx, made on it
+  sha1-blocks: sha1-e, sha1-next-x3
+  sha256-blocks: its text
+a kit for any A64 CPU
+  sha1-blocks: sha1-rounds4-ch-sum, sha-add4, sha1-e, sha1-rounds4-parity1-sum, sha1-rounds4-maj-sum, sha1-next-x3, sha1-next-turn, sha-order4; it asks sha1, else: sha1-next-x2, sha-order4
+  sha256-blocks: sha256-rounds2, sha-add4, sha256-rounds4, sha256-next-s0, sha256-next-sum, sha-order4; it asks sha2, else: sha-order4
+a kit for a Cortex-A73, made on it
+  sha1-blocks: sha1-rounds4-ch-sum, sha-add4, sha1-e, sha1-rounds4-parity1-sum, sha1-rounds4-maj-sum, sha1-next-x3, sha1-next-turn, sha-order4
+  sha256-blocks: sha256-rounds2, sha-add4, sha256-rounds4, sha256-next-s0, sha256-next-sum, sha-order4
+not varied: the state's own place, a message over the end of a guest page, a CPU (lower_lib_steps)
+[exit 0]

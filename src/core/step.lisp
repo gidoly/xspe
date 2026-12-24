@@ -20,8 +20,8 @@
 ;;;; A width that no lane has (7) says what the words' values can be: they stand in the next lane that holds them. A step
 ;;;; whose words all stand alone, as the first, may be an instruction on general registers as well.
 ;;;;   (define-kernel name (params) body...)   the function NAME, its steps as this build found them
-;;;;   (if-step name form other)               in a kernel: FORM where the build found NAME, else OTHER, for work that is
-;;;;                                           done another way without the instruction (a checksum by a table)
+;;;;   (if-step name form other)               in a kernel or a step: FORM where the build found NAME, else OTHER, for work
+;;;;                                           that the hosts cut in two ways (SHA-1's E, alone or summed)
 ;;;;
 ;;;; A plan (what the search answers, <build>/gen/stepspl.lisp) is
 ;;;;   (:calls ((insn operand ...) ...)      each instruction and its operands: (width word ...) the words of a vector's
