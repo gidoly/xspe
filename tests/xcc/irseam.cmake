@@ -6,7 +6,7 @@
 #   cmake -DSRC=<tools/xcc/src> -P irseam.cmake
 set(bad "")
 foreach(f lexpr lstmt linl lreg lobj lctype)
-    file(STRINGS ${SRC}/${f}.lisp lines REGEX "\\+o-|\\+r-(res|va)\\+|put-le|ir-data-room|\\(lw (data|tls|ndata|ndata-fixed|dataalign|nbss|ntls|ntinit|tlsalign|codewords|base|ctoroff|nctor|ctor-fn|hostoff)[ )]|\\((word|imm32|lmem|branch|konst|address|move|setlab|newlab)[ )]|\\(ra (reg|decl|hi|weight|n|sym|regsym|fregs|kept)[ )]")
+    file(STRINGS ${SRC}/${f}.lisp lines REGEX "\\+o-|\\+r-(res|va)\\+|put-le|ir-data-room|\\(lw (unwinds|region|nregion|nsite)[ )]|\\(lw (data|tls|ndata|ndata-fixed|dataalign|nbss|ntls|ntinit|tlsalign|codewords|base|ctoroff|nctor|ctor-fn|hostoff)[ )]|\\((word|imm32|lmem|branch|konst|address|move|setlab|newlab)[ )]|\\(ra (reg|decl|hi|weight|n|sym|regsym|fregs|kept)[ )]")
     foreach(l IN LISTS lines)
         string(APPEND bad "${f}.lisp: ${l}\n")
     endforeach()

@@ -106,15 +106,15 @@
           (if p (+ p 1) 0))
         0))
 
-  (defun isa-name (isa)
+  (defun model-isa-name (isa)
     (and (> isa 0) (<= isa (length *cc-model-isas*)) (nth (- isa 1) *cc-model-isas*)))
 
   (defun model-find-ct (name isa)
     "cpu.c's model_find on names the build knows -> the model's index, or nil"
-    (or (position-if (lambda (m) (and (or (string= (first m) (isa-name isa)) (string= (first m) "generic"))
+    (or (position-if (lambda (m) (and (or (string= (first m) (model-isa-name isa)) (string= (first m) "generic"))
                                       (or (string= (second m) name) (and (third m) (string= (third m) name)))))
                      *cc-models*)
-        (when (and (isa-name isa) (string= (isa-name isa) "x86"))
+        (when (and (model-isa-name isa) (string= (model-isa-name isa) "x86"))
           (let ((g (find name *cc-gccnames* :key #'first :test #'string=)))
             (when g (model-find-ct (second g) isa))))))
 
@@ -122,11 +122,11 @@
     "cpu.c's model_names: the models of ISA and their cores, a \", \" between two"
     (let ((s (if tune "generic" "")))
       (dolist (m *cc-models*)
-        (when (string= (first m) (isa-name isa))
+        (when (string= (first m) (model-isa-name isa))
           (setq s (concatenate 'string s (if (string= s "") "" ", ") (second m)))
           (when (and (third m) (string/= (third m) (second m)))
             (setq s (concatenate 'string s " (" (third m) ")")))))
-      (when (and tune (isa-name isa) (string= (isa-name isa) "x86"))
+      (when (and tune (model-isa-name isa) (string= (model-isa-name isa) "x86"))
         (dolist (g *cc-gccnames*)
           (let ((m (nth (model-find-ct (second g) isa) *cc-models*)))
             (when (and (string/= (second m) (first g)) (or (null (third m)) (string/= (third m) (first g))))

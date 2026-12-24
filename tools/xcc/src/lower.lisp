@@ -52,6 +52,10 @@
 (defconstant +funcs-cap+ (cap "funcs" 65536) "the functions of a program")
 (defconstant +hosts-cap+ (cap "hosts" 16384) "the host table's entries")
 (defconstant +ctors-cap+ (cap "ctors" 16384) "the constructors")
+(defconstant +regions-cap+ 64 "unwind regions within one another")
+(defconstant +sites-cap+ (cap "sites" 1048576) "the calls of an image that unwinds")
+(defconstant +stubs-cap+ (cap "stubs" 65536) "the landings of a function's calls")
+(defconstant +stubw-cap+ (cap "stubw" 1048576) "their words")
 (defconstant +undef-cap+ (cap "undef" 65536) "the names no unit defines (-k)")
 (defconstant +gotos-cap+ (cap "gotos" 262144) "the labels of a function and its bodies in place")
 (defconstant +calls-cap+ (cap "calls" 1048576) "the calls of a function")
@@ -93,6 +97,13 @@
   (ntinit) (ntls) (tlsalign) (in-tls) (tls +tls-cap+ (unsigned-byte 8))
   (host-const) (tls-const)
   (nctor) (ctoroff) (ctor-prio +ctors-cap+) (ctor-fn +ctors-cap+)
+  ;; unwinding (irunwind.lisp): whether the image does, its slot in the thread block, the trampoline, the
+  ;; termination and the table; the function's exit, its regions' pads and its calls' landings
+  (unwinds nil (unsigned-byte 8)) (eh-off) (tramp-lab) (term-lab) (site-off)
+  (exit-lab) (outermost nil (unsigned-byte 8)) (nregion) (region +regions-cap+)
+  (nsite) (site-ra +sites-cap+) (site-land +sites-cap+) (site-exit +sites-cap+)
+  (nstub) (stub-lab +stubs-cap+) (stub-pad +stubs-cap+) (stub-at +stubs-cap+) (stub-len +stubs-cap+)
+  (nstubw) (stubw +stubw-cap+ (unsigned-byte 64))
   ;; the function being lowered (FI its index), each function's frame, saved values and big flag
   (nfn) (fi) (floc) (fhigh) (fsave) (fty) (retlab) (fres) (fva) (fname) (big-new)
   (locs +funcs-cap+) (saves +funcs-cap+) (big +funcs-cap+ (unsigned-byte 8))

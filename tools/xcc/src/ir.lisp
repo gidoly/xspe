@@ -50,6 +50,7 @@
 (defconstant +r-va+ (abi-number xcc :stack-args) "the area of the arguments that are not in registers")
 (defconstant +r-t+ 16 "the first expression register")
 (defconstant +maxd+ 60 "the deepest expression value")
+(defmacro rr (d) "the register of the value at depth D" `(+ +r-t+ ,d))
 ;; the register file of cbc (src/isa/cbc/state.lisp's DEFREGS: tests/xcc/irseam.cmake compares them), one class
 (defconstant +reg-count+ 256)
 (defconstant +reg-width+ 64)

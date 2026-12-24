@@ -8,7 +8,7 @@
 
 (in-package :xcc)
 
-(defmacro rr (d) `(+ +r-t+ ,d))
+
 
 (defmacro name-starts (id text)
   "does name ID start with the literal TEXT"
@@ -1242,9 +1242,12 @@
     ;; no way on: what follows is reached by its labels alone (opt.lisp drops the rest), and no pass counts this way
     ;; into what is live or known there
     (when (noreturn-call-p n)
+      (unless host-call (ir-call-away d))
       (ir-halt)
       (return-from call 0))
-    (ir-bring-back d (keep n +ir-restore+)))
+    (if host-call
+        (ir-bring-back d (keep n +ir-restore+))
+        (ir-call-back d (keep n +ir-restore+))))
   0)
 
 ;;; ---- expressions ----------------------------------------------------------------------------------------

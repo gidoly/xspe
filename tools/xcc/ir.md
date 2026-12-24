@@ -28,7 +28,7 @@ optimizer makes it (`src/opttail.lisp`).
 | Layer | Files | Knows |
 | --- | --- | --- |
 | Front end (C) | `parse.lisp` and its parts, `lctype.lisp`, `lexpr.lisp`, `lstmt.lisp`, `linl.lisp`, `lreg.lisp`, `lobj.lisp` | the language: its types, conversions, names, built-ins and refusals |
-| IR | `ir.lisp`, `irconv.lisp`, `irmem.lisp`, `irflow.lisp`, `irint.lisp`, `iratom.lisp`, `ircall.lisp`, `irreg.lisp`, `irdata.lisp` | widths, classes, signs, blocks, labels, the calling convention, the image |
+| IR | `ir.lisp`, `irconv.lisp`, `irmem.lisp`, `irflow.lisp`, `irint.lisp`, `iratom.lisp`, `ircall.lisp`, `irreg.lisp`, `irdata.lisp`, `irunwind.lisp` | widths, classes, signs, blocks, labels, the calling convention, the image, unwinding |
 | Words | `lower.lisp`, `lout.lisp` | the encoding, big frames, labels and their offsets, listings, images |
 | Optimizers | `opt.lisp`, `optframe.lisp`, `opttail.lisp` | cbc words, whatever language made them |
 
@@ -129,7 +129,6 @@ expression, and its order by position, are the language's.
 
 ## Left out for now
 
-* **Unwinding.** Designed below, not built. It waits for C++.
 * **SSA values and inlining.** The IR has none. C inlines from its tree (`linl.lisp`).
 * **Temporaries** are not allocated: they are the front end's stack of registers.
 * **COMDAT folding** of templates' objects and functions. All units are lowered as one program, so a front end that
@@ -138,26 +137,49 @@ expression, and its order by position, are the language's.
 * **Vectors, 128-bit values, `long double`, big-endian targets.** xcc refuses them today.
 * **Debug types.** Only source lines.
 
-## Unwinding (designed, not built)
+## Unwinding
 
 The maintainer's decision: how a stack unwinds is a fact of the ABI, not of the IR. xcc's targets go down to
 machines with words and ones' complement (the CDC 6600), where no table format or unwinder exists. So the IR says
-only what must happen:
+only what must happen, and a front end never names a table, a personality routine or a flag:
 
-* a **cleanup**: code that runs when control leaves a region by unwinding (a destructor, a Rust drop);
-* a **handler**: a place that takes control when an unwind leaves the region, with the filter that selects it (the
-  front end's type identity, opaque to the IR);
-* an **unwind edge**: this call can leave by unwinding, to the innermost region's cleanup or handler;
-* **raise** and **resume**: start an unwind, and continue one after a cleanup.
+| Say | With |
+| --- | --- |
+| a region with a cleanup or a handler, whose landing pad is a label | `ir-region-begin`, `ir-region-end` |
+| the landing pad starts | `ir-pad`, with 16 bytes of the frame for what was raised |
+| a handler's filter, the value raised | `ir-pad-match`, `ir-pad-value` |
+| go on unwinding | `ir-resume` |
+| raise an identity and a word | `ir-raise` |
+| the unwind edge of a call | `ir-call-back` (in place of `ir-bring-back`), `ir-call-away` for one that never returns |
+| a function's exit, and that no caller of it takes an unwind over | `ir-exit-new`, `ir-exit-here`, `ir-outermost` |
 
-A front end writes these. It never names a table, a personality routine or a flag. Each target and ABI declares how
-they are realised, in its own description:
+A filter is an identity that is only compared, and a handler of everything makes no comparison. A front end with a
+richer rule (C++ base classes) takes every unwind, tests in its own code and resumes. There is one phase: the
+cleanups of a frame run before an outer frame is asked, so an unwind that nothing takes has run them. It ends the
+program with status 134.
 
-| Realisation | For | The path that does not unwind |
+The C front end writes the edge of each call, because a C frame can be between a raise and its handler. In an image
+where no front end raises or catches, these operations write no word. The first region or raise starts the first
+pass again, so that each call of the image has its edge.
+
+An ABI declares its realisation as `:unwind` in `src/core/abi.lisp`. A target whose ABI declares none is refused.
+
+| `:unwind` | ABI | The path that does not unwind |
 | --- | --- | --- |
-| Tables that the unwinder reads | Itanium C++ ABI, x86-64, the first one | no instruction |
-| A flag that each call that can unwind tests | a target with no unwinder or table support | one test and branch a call |
+| `:tables` | `sysv-x86-64` | no instruction |
+| `:flag` | `mips-o32` | a load and a branch for each call |
 
-A further ABI declares its own (Windows' tables, ARM's EHABI). The edges are in the IR in both cases, so the
-optimizers keep a landing that no branch reaches, whatever realises it. A realisation assumes no byte addresses and
-no two's complement: a flag is a truth value, and a filter is an identity that is only compared.
+A further ABI declares its own (Windows' tables, ARM's EHABI). The realisations assume no byte addresses and no
+two's complement of a front end: a flag is a truth value and a filter an identity.
+
+The tables are xcc's own, for the bitcode's frames, in the image's data: for each call its return address, the
+caller's landing and the caller's exit. They are not the `.eh_frame` and LSDA of the Itanium ABI: a cbc frame is no
+frame of the host, and the host's unwinder cannot walk it. A frame with no landing leaves by its own epilogue, so
+the tables hold no register or frame description. A landing puts back the objects that the call kept in the frame.
+A foreign unwinder cannot unwind these frames, and these tables cannot unwind a host's frames (`hcall`).
+
+Gaps of the tables realisation, because the optimizers do not see its unwind edges:
+
+* A function with a landing pad is not optimised.
+* In an image that unwinds, the exit of each function is pinned, so tail calls, constant sinking and local
+  colouring are off.

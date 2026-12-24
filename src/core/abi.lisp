@@ -58,6 +58,9 @@
 ;;;;                             optional :char-bits N, the bits of a char, C's CHAR_BIT ([C23] 5.2.5.3.2),
 ;;;;                             8 when absent; <limits.h>'s limits are derived from it and the sizes)
 ;;;;     :object-model PLIST     the C++ object model (below), nil when the ABI's programs have none known
+;;;;     :unwind :tables | :flag how tools/xcc realises unwinding for the ABI (tools/xcc/ir.md, "Unwinding"):
+;;;;                             tables that an unwinder reads, or a flag that each call that can unwind tests;
+;;;;                             nil: it refuses it
 ;;;;
 ;;;; The C++ object model is the ABI's too: where an object keeps its
 ;;;; virtual table pointer (vptr), the vtable's layout, how its entries and a
@@ -429,6 +432,9 @@
 ;; System V AMD64: the PS4/PS5 (orbis) guest, and the x86-64 host on unix
 (defabi sysv-x86-64 :isa x86-64 :ref "[X86PSABI] \"Function Calling Sequence\""
   :host t
+  ;; [ITANIUMCXX]'s zero-cost model: tables, and no instruction on the path that returns. The tables are xcc's own,
+  ;; for the bitcode's frames, not .eh_frame and LSDAs (tools/xcc/ir.md)
+  :unwind :tables
   :frame (:linkage 0 :param-save 0)
   :word-bits 64
   :sp "RSP" :grows :down :align 16 :red-zone 128
@@ -600,6 +606,8 @@
 ;; the MIPS o32 convention: the PS1's (PsyQ's compiler), the N64's (libultra's) and the PS2 IOP's programs. $26/$27
 ;; (k0, k1) are the kernel's, $1 (at) the assembler's, $28 (gp) the small data's base
 (defabi mips-o32 :isa mips :ref "[SYSVMIPS] 3, \"Function Calling Sequence\""
+  ;; [SYSVMIPS] declares no unwinding tables and no unwinder *(unverified: from memory)*
+  :unwind :flag
   :word-bits 32
   :sp "R29" :grows :down :align 8 :red-zone 0
   :fp "R30" :fp-optional t :link "R31"

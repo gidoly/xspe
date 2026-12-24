@@ -126,6 +126,7 @@
 (defun ir-prologue (frame)
   "a function's start: its frame of FRAME bytes, the return address kept"
   (declare (type (signed-byte 64) frame))
+  (ir-unwind-function)
   (ir-lea +r-sp+ +r-sp+ (- frame))
   (ir-store 3 +r-lr+ +r-sp+ 0)
   0)
@@ -136,6 +137,7 @@
   (ir-load 3 +r-lr+ +r-sp+ 0)
   (ir-lea +r-sp+ +r-sp+ frame)
   (ir-jump +r-lr+)
+  (ir-stubs)
   0)
 
 (defun ir-callee-saved (mask base way)

@@ -280,13 +280,36 @@
   (ir-host-add name 1))
 
 ;;; ---- the image ------------------------------------------------------------------------------------------
-;;; Two passes: the first sizes the code, so that the second knows where the data is.
+;;; Two passes: the first sizes the code, so that the second knows where the data is. A front end sets (LW PASS)
+;;; to 1 and, while it is at most 2: IR-PASS-BEGIN, its functions, its objects' initialisers, IR-PASS-END.
 
 (defun ir-image-reset ()
   "no data, thread block, constructor or host entry"
+  (ir-unwind-reset)
   (setf (lw hostoff) +nooff+ (lw nhost) 0 (lw nsigs) 0 (lw codewords) 0 (lw ndata) 0 (lw ndata-fixed) 0
         (lw dataalign) 1 (lw nbss) 0 (lw ntinit) 0 (lw ntls) 0 (lw tlsalign) 1 (lw in-tls) 0 (lw nctor) 0
         (lw ctoroff) 0))
+
+(defun ir-pass-begin ()
+  "a pass over the program starts: no word, label or function yet"
+  (setf (lw nw) 0 (lw nlab) 0 (lw fi) 0 (lw nfstart) 0 (lw ndbgf) 0 (lw dbgf-last-id) 0 (lw ndbg) 0)
+  (ir-unwind-pass-begin))
+
+(defun ir-next-pass ()
+  "the first pass again when something found in it changes what it writes (a big frame, unwinding), else the next"
+  (if (and (= (lw pass) 1) (= (lw big-new) 1))
+      (setf (lw big-new) 0)
+      (progn (when (= (lw pass) 1) (ir-code-sized))
+             (setf (lw pass) (+ (lw pass) 1)))))
+
+(defmacro ir-pass-end ((fn) address)
+  "a pass's end: the constructors' table (ADDRESS as IR-CTORS-FILL has it), the host table, the unwinder; then
+   the next pass"
+  `(progn
+     (ir-ctors-fill (,fn) ,address)
+     (ir-host-end-pass)
+     (ir-unwind-end-pass)
+     (when (lw-ok) (ir-next-pass))))
 
 (defun ir-code-sized ()
   "the first pass is over: the code's words, padded, and the data it left. With --native and in the link the

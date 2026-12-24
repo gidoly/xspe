@@ -926,5 +926,18 @@ xspe_eval_test(xcc_ir ${xcc_ir_lisp} ${CMAKE_CURRENT_LIST_DIR}/ir.lisp)
 xspe_eval_test(xcc_ir_refuse ${xcc_ir_lisp} ${CMAKE_CURRENT_LIST_DIR}/err_ir.lisp)
 add_test(NAME xcc_ir_seam
     COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}/tools/xcc/src -P ${CMAKE_CURRENT_LIST_DIR}/irseam.cmake)
+# the IR's unwinding (irunwind.lisp), from a front end of the test's own: xcc's sources but its command line, in
+# small tables, run by the C bitcode's interpreter
+if(XCC_LISP_SRCS)
+    set(xcc_unwind_lisp ${XCC_LISP_SRCS})
+    list(FILTER xcc_unwind_lisp EXCLUDE REGEX "/src/core/|/xcc/src/main\\.lisp$")
+    xspe_eval_test(xcc_unwind ${XSPE_CORE} ${XSPE_CBC} ${xcc_unwind_lisp} ${CMAKE_CURRENT_LIST_DIR}/unwind.lisp)
+    set(xcc_unwind_opts)
+    foreach(c words=65536 labels=8192 data=65536 tls=4096 funcs=64 hosts=64 ctors=64 undef=64 gotos=64 calls=256
+            lerr=4096 inits=256 dbg=64 sites=256 stubs=64 stubw=4096 text=65536 sbuf=4096 tok-t=256 nodes=256 lists=256)
+        list(APPEND xcc_unwind_opts --set xcc-${c})
+    endforeach()
+    xspe_ctil_opts(TESTS xcc_unwind OPTS ${xcc_unwind_opts})
+endif()
 xspe_eval_test(xcc_ebnf ${xcc_ebnf_lisp} ${CMAKE_CURRENT_LIST_DIR}/ebnfgram.lisp ${CMAKE_CURRENT_LIST_DIR}/ebnf.lisp)
 xspe_lower_test(ebnf ${xcc_ebnf_lisp} ${CMAKE_CURRENT_LIST_DIR}/ebnfgram.lisp ${CMAKE_CURRENT_LIST_DIR}/ebnflow.lisp)
