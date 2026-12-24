@@ -360,7 +360,8 @@ flight, so its line comes a picture or two later, in order), with no wait of its
 check` and the summary's last picture hash read theirs back at once. A triangle's colour and
 depth, and a triangle's and a sprite's U and V, are whole numbers on both sides, the exact
 quotients of its planes rounded down (the
-maintainer's choice of 2026-12-22): the reference divides (`gs-plane`, src/isa/gs/draw.lisp), and
+maintainer's choice of 2026-12-22): the reference divides (`gs-row` and
+`gs-value`, src/isa/gs/prim.lisp and pixel.lisp), and
 the shader guesses the quotient in floats and puts it right by the remainder, so every device
 gives the same ones. Floats had missed the colour by one step in about one value of 100000, and
 doubles the depth in one of 20 million; a sprite drawn texel for pixel by U and V had 3.8 % of
