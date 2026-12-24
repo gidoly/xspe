@@ -57,7 +57,9 @@
 (defstore ca *ca*
   (n) (kind +nodes-cap+ (unsigned-byte 8)) (ty +nodes-cap+) (a +nodes-cap+) (b +nodes-cap+) (c +nodes-cap+)
   (d +nodes-cap+) (t0 +nodes-cap+) (t1 +nodes-cap+) (iv +nodes-cap+ (signed-byte 64))
-  (nlst) (lst +lst-cap+))
+  (nlst) (lst +lst-cap+)
+  ;; const-int's answer, kept: 0 not asked, 1 no constant, 2 the constant CVAL
+  (cst +nodes-cap+ (unsigned-byte 8)) (cval +nodes-cap+ (signed-byte 64)))
 (defaccess ca *ca*)
 
 (defun ca-fv (n)
@@ -108,7 +110,7 @@
       (progn (xcc-full +full-ast+) 0)
       (let ((i (ca n)))
         (declare (type (unsigned-byte 32) i))
-        (setf (ca n) (+ i 1) (ca kind i) kind (ca ty i) (ct-basic +ct-void+) (ca a i) 0 (ca b i) 0 (ca c i) 0
+        (setf (ca cst i) 0 (ca n) (+ i 1) (ca kind i) kind (ca ty i) (ct-basic +ct-void+) (ca a i) 0 (ca b i) 0 (ca c i) 0
               (ca d i) 0 (ca t0 i) 0 (ca t1 i) 0 (ca iv i) 0)
         i)))
 

@@ -32,6 +32,14 @@ refused([[int f(int n) { struct s { char b[n]; }; return sizeof(struct s); }]] "
 refused([[char big[1L << 33];]] "an array of 4 GiB or more")
 refused([[struct s { unsigned long long e : 40; } x; unsigned long long f(void) { return x.e * 3; }]]
     "arithmetic in the width of an unsigned bit-field above 32 bits")
+# a long expression compiles in linear time: quadratic constant evaluation took a minute here
+string(REPEAT "+a" 60000 sum)
+string(REPEAT "+1" 60000 ones)
+file(WRITE ${OUT}/long.c "int f(int a) { return 0${sum}; }\nint g(void) { return 0${ones}; }\n")
+execute_process(COMMAND ${XCC} --bitcode ${OUT}/long.c OUTPUT_QUIET ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 30)
+if(NOT rc EQUAL 0)
+    set(bad "${bad}a long expression (${rc}):\n${e}\n")
+endif()
 if(bad)
     message(FATAL_ERROR "${bad}")
 endif()
