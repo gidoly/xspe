@@ -148,8 +148,8 @@ time(time_t *t)
 	return ts.tv_sec;
 }
 
-/* The sys call opens with the access mode, O_CREAT, O_TRUNC and O_APPEND, close-on-exec where the host has an
- * exec; any other flag (O_EXCL, O_NONBLOCK...) is refused with EINVAL rather than dropped. */
+/* The sys call opens with the access mode, O_CREAT, O_EXCL, O_TRUNC and O_APPEND, close-on-exec where the host
+ * has an exec; any other flag (O_NONBLOCK...) is refused with EINVAL rather than dropped. */
 int
 open(const char *p, int f, ...)
 {
@@ -162,7 +162,7 @@ open(const char *p, int f, ...)
 		mode = va_arg(a, int);
 		va_end(a);
 	}
-	if ((f & O_ACCMODE) == O_ACCMODE || (f & ~(O_ACCMODE | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC))) {
+	if ((f & O_ACCMODE) == O_ACCMODE || (f & ~(O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC | O_APPEND | O_CLOEXEC))) {
 		errno = EINVAL;
 		return -1;
 	}

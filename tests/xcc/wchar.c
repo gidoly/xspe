@@ -174,12 +174,16 @@ multibyte(void)
 uint64_t
 check(int k)
 {
+	uint64_t r;
+
 	switch (k) {
-	case 0: return scans();
-	case 1: return formats();
-	case 2: return strings();
-	case 3: return numbers();
-	case 4: return classes();
-	default: return multibyte();
+	case 0: r = scans(); break;
+	case 1: r = formats(); break;
+	case 2: r = strings(); break;
+	case 3: r = numbers(); break;
+	case 4: r = classes(); break;
+	default: r = multibyte(); break;
 	}
+	fflush(stdout);
+	return r;
 }

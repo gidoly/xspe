@@ -65,19 +65,30 @@ check(int k)
 		    (uint64_t)(t.tv_nsec >= 0 && t.tv_nsec < 1000000000) * 100;
 	}
 	case 9:
-		/* an open flag the sys call does not carry, O_EXCL (#x80), and access mode 3: refused by the host with
-		 * EINVAL, never opened without it; the path would be made */
-		r = __xcc_sys(XCC_SYS_OPEN, (long long)(uintptr_t)"xcc-sys-excl.tmp", 0x41 | 0x80, 0644, 0, 0, 0);
+		/* an open flag the sys call does not carry, O_NONBLOCK (#x800), and access mode 3: refused by the host
+		 * with EINVAL, never opened without it; the path would be made */
+		r = __xcc_sys(XCC_SYS_OPEN, (long long)(uintptr_t)"xcc-sys-excl.tmp", 0x41 | 0x800, 0644, 0, 0, 0);
 		return (uint64_t)(r == -EINVAL) +
 		    (uint64_t)(__xcc_sys(XCC_SYS_OPEN, (long long)(uintptr_t)"xcc-sys-excl.tmp", 3, 0, 0, 0, 0) == -EINVAL) * 10;
 	case 10:
 		/* a seek origin past 2: EINVAL, not the end */
 		return (uint64_t)(__xcc_sys(XCC_SYS_SEEK, 0, 0, 3, 0, 0, 0) == -EINVAL);
-	case 11:
-		/* the library's open refuses O_EXCL itself, with errno EINVAL */
+	case 11: {
+		/* the library's open refuses O_NONBLOCK with EINVAL, and carries O_EXCL */
+		int fd, dup, excl_ok;
+
+		unlink("xcc-sys-excl.tmp");
+		fd = open("xcc-sys-excl.tmp", O_WRONLY | O_CREAT | O_EXCL, 0644);
 		errno = 0;
-		return (uint64_t)(open("xcc-sys-excl.tmp", O_WRONLY | O_CREAT | O_EXCL, 0644) == -1) +
+		dup = open("xcc-sys-excl.tmp", O_WRONLY | O_CREAT | O_EXCL, 0644);
+		excl_ok = fd >= 0 && dup == -1 && errno == EEXIST;
+		if (fd >= 0)
+			close(fd);
+		unlink("xcc-sys-excl.tmp");
+		errno = 0;
+		return (uint64_t)(excl_ok && open("xcc-sys-excl.tmp", O_WRONLY | O_CREAT | O_NONBLOCK, 0644) == -1) +
 		    (uint64_t)(errno == EINVAL) * 10;
+	}
 	}
 	return 0;
 }
