@@ -550,7 +550,7 @@
    current position, which GCM-ROOM-P made room at"
   (declare (type (unsigned-byte 32) context method count a b))
   (let ((at (guest-ref cell-gcm-context-data current context)))
-    (mem-write 32 at (logior (ash count 18) method))
+    (mem-write 32 at (command-word rsx-fifo methods (count count) (method (ash method -2))))
     (mem-write 32 (+ at 4) a)
     (when (= count 2) (mem-write 32 (+ at 8) b))
     (guest-set cell-gcm-context-data current context (+ at 4 (* 4 count)))))

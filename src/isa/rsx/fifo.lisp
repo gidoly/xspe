@@ -3,16 +3,8 @@
 ;;;;
 ;;;; The PPU writes commands into the command buffer (IO memory) and moves
 ;;;; PUT; the RSX reads from GET up to PUT and moves GET. Both are IO offsets
-;;;; in the control registers (state.lisp). A command is a header word and
-;;;; its arguments:
-;;;;
-;;;;   method      0 n:11 0 0 sub:3 method:11 0 0   N arguments to METHOD, METHOD+4, ...
-;;;;   method, non-increment     bit 30 set          N arguments to METHOD
-;;;;   (headers with N = 0 are no-ops)
-;;;;   jump        001 offset:27 00                  GET = offset (the old form, 29-bit)
-;;;;   jump        offset:30 01                      GET = offset (the new form)
-;;;;   call        offset:30 10                      return = GET + 4, GET = offset
-;;;;   return      0x00020000                        GET = return
+;;;; in the control registers (state.lisp). A command is a header word, one of
+;;;; RSX-FIFO's below, and its arguments.
 ;;;;
 ;;;; The method field is the byte address in the 64 KiB method space; its
 ;;;; top three bits are the subchannel, and the RSX's classes sit one per
@@ -43,47 +35,44 @@
   (setf (rsx-status rsx) +rsx-error+)
   nil)
 
+;;; the headers, each at GET with the commands' end at PUT -> the next GET, GET itself where the run stops at the command
+(defcommands rsx-fifo :width 32 :state (rsx rsx) :with ((get u32) (put u32)) :answers u32
+  :unknown ((rsx-fail rsx) get))
+(defun rsx-jump (rsx get target)
+  "-> TARGET; a jump to itself stops the run"
+  (declare (type rsx rsx) (type u32 get target))
+  (when (= target get)
+    (setf (rsx-status rsx) +rsx-spin+))
+  target)
+(definsn rsx-fifo old-jump "001 target:27 00" (rsx-jump rsx get (ash target 2)))
+(definsn rsx-fifo jump "000 target:27 01" (rsx-jump rsx get (ash target 2)))
+(definsn rsx-fifo call "--- target:27 10" (:doc "one level: 3, no address, says that no call is open")
+  (cond ((= (rsx-call-return rsx) 3) (setf (rsx-call-return rsx) (wrap 32 (+ get 4))) (ash target 2))
+        (t (rsx-fail rsx) get)))
+(definsn rsx-fifo return "0000000000000010 -------------- 00"
+  (cond ((= (rsx-call-return rsx) 3) (rsx-fail rsx) get)
+        (t (let ((target (rsx-call-return rsx)))
+             (setf (rsx-call-return rsx) 3)
+             target))))
+(definsn rsx-fifo methods "0 ni:1 0 count:11 00 method:14 00"
+  (:doc "COUNT arguments to METHOD, the next 4 up unless NI; none is a no-op")
+  (cond ((and (>= put get) (> (+ get 4 (* 4 count)) put))
+         (setf (rsx-status rsx) +rsx-idle+)       ; the arguments are not all there yet
+         get)
+        (t (dotimes (i count (wrap 32 (+ get 4 (* 4 count))))
+             (rsx-method rsx (ldb (byte 16 0) (* 4 (+ method (if (= ni 1) 0 i))))
+                         (mem-read 32 (rsx-fifo-address rsx (+ get 4 (* 4 i)))))
+             (unless (= (rsx-status rsx) +rsx-running+)
+               (return get))))))
+(define-commands rsx-fifo :run rsx-run-header)
+
 (defun rsx-command (rsx get put)
   "run the command at GET (a FIFO offset, PUT the end of the commands) -> the next GET"
   (declare (type rsx rsx) (type u32 get put))
-  (let* ((at (rsx-fifo-address rsx get)) (cmd (if (= at 0) 0 (mem-read 32 at))))
-    (declare (type u32 at cmd))
-    (cond
-      ((= at 0) (rsx-fail rsx) get)
-      ((or (= (logand cmd #xE0000003) #x20000000) (= (logand cmd #xE0000003) 1))
-       (let ((target (if (= (logand cmd 3) 1) (logand cmd #xFFFFFFFC) (logand cmd #x1FFFFFFC))))
-         (when (= target get)
-           (setf (rsx-status rsx) +rsx-spin+))
-         target))
-      ((= (logand cmd 3) 2)
-       (if (= (rsx-call-return rsx) 3)
-           (progn (setf (rsx-call-return rsx) (wrap 32 (+ get 4)))
-                  (logand cmd #x1FFFFFFC))
-           (progn (rsx-fail rsx) get)))
-      ((= (logand cmd #xFFFF0003) #x00020000)
-       (if (= (rsx-call-return rsx) 3)
-           (progn (rsx-fail rsx) get)
-           (let ((target (rsx-call-return rsx)))
-             (setf (rsx-call-return rsx) 3)
-             target)))
-      ((/= (logand cmd #xA0030003) 0)
-       (rsx-fail rsx)
-       get)
-      (t
-       (let ((count (ldb (byte 11 18) cmd))
-             (method (logand cmd #xFFFC))
-             (step (if (logbitp 30 cmd) 0 4)))
-         (cond
-           ((and (>= put get) (> (+ get 4 (* 4 count)) put))
-            (setf (rsx-status rsx) +rsx-idle+)       ; the arguments are not all there yet
-            get)
-           (t
-            (dotimes (i count)
-              (rsx-method rsx (ldb (byte 16 0) (+ method (* step i)))
-                          (mem-read 32 (rsx-fifo-address rsx (+ get 4 (* 4 i)))))
-              (unless (= (rsx-status rsx) +rsx-running+)
-                (return-from rsx-command get)))
-            (wrap 32 (+ get 4 (* 4 count))))))))))
+  (let ((at (rsx-fifo-address rsx get)))
+    (declare (type u32 at))
+    (cond ((= at 0) (rsx-fail rsx) get)
+          (t (rsx-run-header rsx get put (mem-read 32 at))))))
 
 (defconstant +rsx-get-every+ 16 "commands between two times that GET goes to memory within a run")
 
@@ -134,12 +123,12 @@
 (defun rsx-emit-header (rsx io address count)
   "emit an incrementing method header (COUNT words starting at byte ADDRESS) -> next IO offset"
   (declare (type rsx rsx) (type u32 io) (type u16 address count))
-  (rsx-emit-word rsx io (logior (ash (ldb (byte 11 0) count) 18) (logand address #xFFFC))))
+  (rsx-emit-word rsx io (command-word rsx-fifo methods (count count) (method (ash address -2)))))
 
 (defun rsx-emit-ni-header (rsx io address count)
   "emit a non-incrementing method header (COUNT words all written to ADDRESS) -> next IO offset"
   (declare (type rsx rsx) (type u32 io) (type u16 address count))
-  (rsx-emit-word rsx io (logior #x40000000 (ash (ldb (byte 11 0) count) 18) (logand address #xFFFC))))
+  (rsx-emit-word rsx io (command-word rsx-fifo methods (ni 1) (count count) (method (ash address -2)))))
 
 (defun rsx-emit-method1 (rsx io address value)
   "emit a single-argument method write (header + VALUE) -> next IO offset (IO + 8)"
@@ -150,22 +139,22 @@
 (defun rsx-emit-jump (rsx io target)
   "emit a new-form FIFO jump to IO offset TARGET -> next IO offset"
   (declare (type rsx rsx) (type u32 io target))
-  (rsx-emit-word rsx io (logior (logand target #xFFFFFFFC) 1)))
+  (rsx-emit-word rsx io (command-word rsx-fifo jump (target (ash target -2)))))
 
 (defun rsx-emit-call (rsx io target)
   "emit a FIFO call to IO offset TARGET -> next IO offset"
   (declare (type rsx rsx) (type u32 io target))
-  (rsx-emit-word rsx io (logior (logand target #x1FFFFFFC) 2)))
+  (rsx-emit-word rsx io (command-word rsx-fifo call (target (ash target -2)))))
 
 (defun rsx-emit-return (rsx io)
   "emit a FIFO subroutine return -> next IO offset"
   (declare (type rsx rsx) (type u32 io))
-  (rsx-emit-word rsx io #x00020000))
+  (rsx-emit-word rsx io (command-word rsx-fifo return)))
 
 (defun rsx-emit-nop (rsx io)
   "emit a FIFO NOP (method count 0) -> next IO offset"
   (declare (type rsx rsx) (type u32 io))
-  (rsx-emit-word rsx io 0))
+  (rsx-emit-word rsx io (command-word rsx-fifo methods)))
 
 ;;; ---- an assembler and disassembler for command buffers (compile time) ------------------------------
 
@@ -193,7 +182,7 @@
           (t (length item))))
 
   (defun rsx-header (address count non-increment)
-    (logior (if non-increment #x40000000 0) (ash count 18) address))
+    (isa-encode 'rsx-fifo 'methods :ni (if non-increment 1 0) :count count :method (ash address -2)))
 
   (defun rsx-assemble-labels (origin items)
     "the labels of ITEMS assembled at ORIGIN: ((label . offset) ...)"
@@ -211,9 +200,9 @@
         (dolist (item items (nreverse out))
           (unless (symbolp item)
             (case (car item)
-              (:jump (push (logior (target (second item)) 1) out))
-              (:call (push (logior (target (second item)) 2) out))
-              (:return (push #x00020000 out))
+              (:jump (push (isa-encode 'rsx-fifo 'jump :target (ash (target (second item)) -2)) out))
+              (:call (push (isa-encode 'rsx-fifo 'call :target (ash (target (second item)) -2)) out))
+              (:return (push (isa-encode 'rsx-fifo 'return) out))
               (:nop (push 0 out))
               (:ni (push (rsx-header (rsx-item-address (second item)) (length (cddr item)) t) out)
                (dolist (a (cddr item)) (push (rsx-item-arg a) out)))
@@ -228,34 +217,27 @@
            (len (length vec))
            (off (+ origin (* 4 pos)))
            (cmd (aref vec pos)))
-      (cond
-        ((or (= (logand cmd #xE0000003) #x20000000) (= (logand cmd #xE0000003) 1))
-         (let ((target (if (= (logand cmd 3) 1) (logand cmd #xFFFFFFFC) (logand cmd #x1FFFFFFC))))
-           (values (list :kind :jump :offset off :words 1 :target target :old-form (/= (logand cmd 3) 1))
-                   (+ pos 1))))
-        ((= (logand cmd 3) 2)
-         (values (list :kind :call :offset off :words 1 :target (logand cmd #x1FFFFFFC))
-                 (+ pos 1)))
-        ((= (logand cmd #xFFFF0003) #x00020000)
-         (values (list :kind :return :offset off :words 1) (+ pos 1)))
-        ((/= (logand cmd #xA0030003) 0)
-         (values (list :kind :invalid :offset off :words 1 :raw cmd) (+ pos 1)))
-        (t
-         (let* ((count (ldb (byte 11 18) cmd))
-                (addr (logand cmd #xFFFC))
-                (ni (logbitp 30 cmd)))
-           (cond
-             ((and (= count 0) (= addr 0) (not ni))
-              (values (list :kind :nop :offset off :words 1) (+ pos 1)))
-             ((> (+ pos 1 count) len)
-              (values (list :kind :truncated :offset off :words (- len pos) :address addr
-                            :method (rsx-method-name-at addr) :expected count)
-                      len))
-             (t
-              (let ((args (loop for i below count collect (aref vec (+ pos 1 i)))))
-                (values (list :kind (if ni :ni :method) :offset off :words (+ 1 count)
-                              :address addr :method (rsx-method-name-at addr) :args args)
-                        (+ pos 1 count))))))))))
+      (multiple-value-bind (command fields) (command-of 'rsx-fifo cmd)
+        (flet ((one (kind &rest more) (values (list* :kind kind :offset off :words 1 more) (+ pos 1)))
+               (target () (ash (getf fields :target) 2)))
+          (case command
+            ((jump old-jump) (one :jump :target (target) :old-form (eq command 'old-jump)))
+            (call (one :call :target (target)))
+            (return (one :return))
+            (methods
+             (let* ((count (getf fields :count)) (addr (ash (getf fields :method) 2)) (ni (= (getf fields :ni) 1)))
+               (cond
+                 ((and (= count 0) (= addr 0) (not ni)) (one :nop))
+                 ((> (+ pos 1 count) len)
+                  (values (list :kind :truncated :offset off :words (- len pos) :address addr
+                                :method (rsx-method-name-at addr) :expected count)
+                          len))
+                 (t
+                  (let ((args (loop for i below count collect (aref vec (+ pos 1 i)))))
+                    (values (list :kind (if ni :ni :method) :offset off :words (+ 1 count)
+                                  :address addr :method (rsx-method-name-at addr) :args args)
+                            (+ pos 1 count)))))))
+            (t (one :invalid :raw cmd)))))))
 
   (defun rsx-disassemble-fifo (origin words)
     "decode pushbuffer WORDS (list or vector of u32 at IO offset ORIGIN) into RSX-ASSEMBLE items.

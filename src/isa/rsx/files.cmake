@@ -13,6 +13,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/texture.lisp
     ${CMAKE_CURRENT_LIST_DIR}/xfer.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dispatch.lisp
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/fifo.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cost.lisp
     ${CMAKE_CURRENT_LIST_DIR}/effects.lisp)

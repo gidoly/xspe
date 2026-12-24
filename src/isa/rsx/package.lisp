@@ -51,7 +51,7 @@
     #:fp-src-bits #:fp-assemble #:fp-disassemble #:fp-constant #:fp-swap-word #:fp-memory-words
     #:fp-encode-words #:fp-decode-words
     ;; the command processor (fifo.lisp, dispatch.lisp)
-    #:rsx-method #:rsx-command #:rsx-run #:rsx-assemble #:rsx-assemble-labels
+    #:rsx-fifo #:rsx-method #:rsx-command #:rsx-run #:rsx-assemble #:rsx-assemble-labels
     #:rsx-decode-command #:rsx-disassemble-fifo
     #:rsx-emit-word #:rsx-emit-header #:rsx-emit-ni-header #:rsx-emit-method1
     #:rsx-emit-jump #:rsx-emit-call #:rsx-emit-return #:rsx-emit-nop
