@@ -7,4 +7,6 @@ psx-rectangle: 100 states, 409600 pixels, 4488 of them drawn; differ: the instru
 psx-rectangle: 4 instructions left out one by one, not missed: 0
 psx-line: 220 states, 901120 pixels, 2240 of them drawn; differ: the instructions 0; no graph was compared
 psx-line: 7 instructions left out one by one, not missed: 0
+psx-block: 90 states, 368640 pixels, 54300 of them drawn; differ: the instructions 0; no graph was compared
+psx-block: 7 instructions left out one by one, not missed: 0
 [exit 0]

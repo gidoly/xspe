@@ -39,21 +39,21 @@ LEGACY_HOST_EMITTING_FILES = frozenset()
 
 # Built-in guest/host/pair tokens so checks also catch pairings in small synthetic test trees.
 KNOWN_GUEST_TOKENS = frozenset({
-    'a32', 'a64', 'adreno', 'agc', 'agx', 'air', 'alpha', 'amd', 'amd29k', 'arc', 'arm',
-    'avm1', 'avm2', 'avr', 'bf', 'bfin', 'bpf', 'c12', 'c16', 'c48', 'c60', 'c6x',
-    'cbc', 'cdc12', 'cdc16', 'cdc48', 'cdc60', 'clipper', 'cris', 'crusoe', 'crx', 'csky', 'cuda',
+    'a32', 'a64', 'adreno', 'agc', 'agx', 'air', 'alpha', 'amd', 'amd29k', 'apple2video', 'arc', 'arm',
+    'avm1', 'avm2', 'avr', 'bbcvula', 'bf', 'bfin', 'bpf', 'c12', 'c16', 'c48', 'c60', 'c6x',
+    'cbc', 'cdc12', 'cdc16', 'cdc48', 'cdc60', 'clipper', 'cpcga', 'cris', 'crusoe', 'crx', 'csky', 'cuda',
     'cy180', 'cy200', 'dex', 'dx12', 'dxbc', 'dxil', 'epiphany', 'ez80', 'f8',
-    'frv', 'gbsm83', 'gcdsp', 'gcn', 'gs', 'gx', 'gxm', 'h8300', 'hexagon', 'hppa',
+    'frv', 'gbppu', 'mdvdp', 'gbsm83', 'gcdsp', 'gcn', 'gs', 'gx', 'gxm', 'h8300', 'hexagon', 'hppa',
     'hps', 'i386', 'i432', 'i915', 'ia64', 'ip2k', 'iq2000', 'jvm', 'lm32',
     'loongarch', 'm32r', 'm65', 'm6502', 'm6800', 'm6809', 'm68k', 'malbolge',
     'mali', 'mc6847', 'mcs48', 'microblaze', 'mips', 'mn10300', 'msp430', 'mtl',
     'mw8080', 'mx', 'n64', 'nds2d', 'nds32', 'ndsgx', 'nios2', 'ns32k', 'nv2a', 'nvmme', 'nvsass', 'or1k',
-    'p11', 'pdp11', 'pic', 'pica', 'pm4', 'ppc', 'prop1', 'ps2', 'psxgpu', 'r700', 'rdna',
-    'rdp', 'risc86', 'rogue', 'rsx', 'rv64', 'rx', 's2650', 's390', 'saturn', 'scanout', 'score', 'sh',
+    'p11', 'pdp11', 'pic', 'pica', 'pm4', 'ppc', 'prop1', 'ps2', 'ppu2c02', 'psxgpu', 'r700', 'rdna', 'rdp', 'risc86', 'rogue', 'rsx',
+    'rv64', 'rx', 's2650', 's390', 'saturn', 'scanout', 'score', 'segavdp', 'sh',
     'sm86', 'sm89', 'sparc', 'spc700', 'spirv', 'spu', 'spv', 'sq', 'stm8', 'subleq',
-    'tile', 'tms9900', 'tms9918a', 'tpu', 'tricore', 'u1100', 'u1219', 'ucom4', 'univac1',
-    'usse', 'uxn', 'v810', 'vax', 'vd', 'videocore', 'vivante', 'vk', 'voodoo', 'vu', 'wasm', 'x86',
-    'xstormy16', 'xtensa', 'z80',
+    'tia', 'tile', 'tms9900', 'tms9918a', 'tpu', 'tricore', 'u1100', 'u1219', 'ucom4', 'univac1',
+    'usse', 'uxn', 'uxnscreen', 'v810', 'vax', 'vd', 'vecbeam', 'videocore', 'vivante', 'vk', 'voodoo', 'vu', 'wasm', 'x86',
+    'xstormy16', 'xtensa', 'z80', 'zxula',
 })
 
 KNOWN_HOST_TOKENS = frozenset({

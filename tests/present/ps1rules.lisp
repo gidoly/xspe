@@ -25,7 +25,8 @@
 
 (defvar *reached* nil "((rule or (rule setting)) . primitives that had it and drew something)")
 (defparameter *wanted*
-  (append (mapcar #'insn-name (isa-insn-list 'isa.psxgpu::px))
+  ;; a fill's and a copy's own two are not here: the processor draws those, and no polygon, rectangle or line has them
+  (append (set-difference (mapcar #'insn-name (isa-insn-list 'isa.psxgpu::px)) '(isa.psxgpu::fetch isa.psxgpu::whole))
           (loop for (name . settings) in '((isa.psxgpu::blend 0 1 2 3) (isa.psxgpu::dither 0 1) (isa.psxgpu::mask-test 0 1) (isa.psxgpu::mask-set 0 1))
                 append (loop for s in settings collect (list name s)))))
 (defun reach ()

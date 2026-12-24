@@ -16,6 +16,9 @@
 ;;;; its right one, that one out; an edge starts at its upper vertex and adds, a row, its slope cut to 16.16; a value's
 ;;;; steps are cut to 20.12. The errors of the cuts are part of the rule: an exact quotient gives other pixels. A
 ;;;; triangle without an area, 1024 pixels wide or 512 high draws nothing, and so does a line as long.
+;;;;
+;;;; A fill and a transfer are rectangles too ([PSXSPX] "GPU Memory Transfer Commands"), with roundings of their own and without
+;;;; the drawing area. Their vertex 0 is the place and vertex 1 the size, as the command has them; a copy's source is vertex 0's U V.
 
 (in-package :isa.psxgpu)
 
@@ -93,6 +96,20 @@
     (set-reg row0 from) (set-reg row1 to)
     (set-reg ex 0 a) (set-reg ex 1 b)))
 
+(defprim px-setup order-fill 0 "000 ----- ------------------------"
+  (:doc "a fill's rows and sides: from a column of 16 on, as many whole columns of 16 as its width begins")
+  (let* ((a (logand (reg vx 0) #x3F0)) (w (logand (+ (logand (reg vx 1) #x3FF) 15) #x7F0)) (from (logand (reg vy 0) #x1FF))
+         (h (logand (reg vy 1) #x1FF)))
+    (set-reg row0 from) (set-reg row1 (+ from h))
+    (set-reg ex 0 a) (set-reg ex 1 (+ a w))))
+
+(defprim px-setup order-transfer 0 "1-- ----- ------------------------"
+  (:doc "a transfer's rows and sides, within VRAM, to it or from it: a size of 0 is all of it")
+  (let* ((a (logand (reg vx 0) #x3FF)) (w (+ (logand (- (reg vx 1) 1) #x3FF) 1)) (from (logand (reg vy 0) #x1FF))
+         (h (+ (logand (- (reg vy 1) 1) #x1FF) 1)))
+    (set-reg row0 from) (set-reg row1 (+ from h))
+    (set-reg ex 0 a) (set-reg ex 1 (+ a w))))
+
 (defprim px-setup order-line 0 "010 ----- ------------------------"
   (:doc "a line's steps, one a pixel of its longer axis, both ends drawn; and what a step adds")
   (let* ((w (- (signed vx 1) (signed vx 0))) (h (- (signed vy 1) (signed vy 0))) (n (max (abs w) (abs h)))
@@ -163,6 +180,11 @@
   (:doc "a line's: from its one end to the other; which of these pixels are its own, COVER-LINE says")
   (set-span (min (signed vx 0) (signed vx 1)) (+ (max (signed vx 0) (signed vx 1)) 1)))
 
+(defprim px-row row-block 0 "--- ----- ------------------------"
+  (:doc "a fill's or a transfer's: from side to side, wherever the drawing area is")
+  (let* ((a (reg ex 0)) (b (if (and (>= (signed y) (signed row0)) (< (signed y) (signed row1))) (reg ex 1) a)))
+    (set-reg first a) (set-reg past b)))
+
 (defun prim-illegal (cpu insn)
   (declare (type prim cpu) (type (unsigned-byte 40) insn) (ignore cpu))
   (host-write-string "psxgpu: no instruction of a primitive has the word ") (host-write-hex insn 10) (host-newline)
@@ -229,7 +251,7 @@
   (declare (type u32 stage command))
   (let ((class (bit-field command 29 3)))
     (cond ((< stage 2) 1)
-          ((= class 3) 0)
+          ((or (= class 0) (>= class 3)) 0)
           ((< stage 5) (if (= class 1) 1 0))
           ((< stage 8) (bit-at command 28))
           (t (if (= class 1) (bit-at command 26) 0)))))
@@ -239,4 +261,14 @@
   (declare (type prim p) (type u32 command))
   (dotimes (stage 10)
     (when (= (px-setup-has stage command) 1) (px-setup-step p (logior (ash stage 32) command))))
+  nil)
+
+(defun px-block (p command to from size)
+  "the rectangle of the fill or the transfer COMMAND, set up from its words: the place TO, where a copy takes it FROM, the SIZE"
+  (declare (type prim p) (type u32 command to from size))
+  (setf (prim-i0 p) 0 (aref (prim-vc p) 0) (logand command #xFFFFFF)
+        (aref (prim-vx p) 0) (ldb (byte 16 0) to) (aref (prim-vy p) 0) (ldb (byte 16 16) to)
+        (aref (prim-vu p) 0) (ldb (byte 16 0) from) (aref (prim-vv p) 0) (ldb (byte 16 16) from)
+        (aref (prim-vx p) 1) (ldb (byte 16 0) size) (aref (prim-vy p) 1) (ldb (byte 16 16) size))
+  (px-setup-run p command)
   nil)

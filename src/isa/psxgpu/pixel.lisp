@@ -10,7 +10,7 @@
 ;;;; An instruction's word is the number of its stage (*PX-STAGES*, 8 bits) above a register of the machine, 32 bits
 ;;;; as the machine holds them. The register's bits choose the instruction and are its fields:
 ;;;;
-;;;;   the drawing command's first word   colour, place, function  (class, IIP, TME, TGE, the flat colour)
+;;;;   the drawing command's first word   colour, place, fetch, function  (class, IIP, TME, TGE, the flat colour)
 ;;;;   GP0(E2h)'s bits 0-19 (GPU-WINDOW)  window
 ;;;;   GPUSTAT's bits 0-12 (GPU-STAT)     texel, dither, blend, mask-test, mask-set
 ;;;;
@@ -98,7 +98,7 @@
 ;;; ---- the instructions -----------------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *px-stages* '(cover colour place window texel function dither narrow blend mask-test mask-set put)
+  (defparameter *px-stages* '(cover colour place window texel fetch function dither narrow blend mask-test mask-set put)
     "a pixel's stages, in their order; a stage's place is its number")
   (defun px-stage (name)
     (or (position name *px-stages*) (error "no pixel stage ~S (the stages: ~{~(~A~)~^ ~})" name *px-stages*))))
@@ -170,22 +170,32 @@
   (:doc "a 15-bit texel; depth 3 is reserved and draws the same")
   (set-texel (page 0)))
 
+(defpx fetch fetch "100 ----- ------------------------"
+  (:doc "a copy's halfword: as far from the source's corner as the pixel is from the target's, around VRAM's edges; 0000h is a
+         pixel as any other")
+  (set-reg texel (reg vram (halfword (wrap 32 (+ (reg at 3) (- (reg x) (reg x0)))) (wrap 32 (+ (reg at 4) (- (reg y) (reg y0))))))))
+
 (defpx untextured function "-------- ------------------------"
   (:doc "no texture: the colour's channels, 8 bits each; all of its pixels blend")
   (let* ((r1 (chan8 (reg color) 0)) (g1 (chan8 (reg color) 1)) (b1 (chan8 (reg color) 2)))
     (set-reg r r1) (set-reg g g1) (set-reg b b1) (set-reg semi 1) (set-reg bit15 0)))
 
-(defpx modulate function "class:3!010 -- 1 - 0 ------------------------"
+(defpx modulate function "0-1 -- 1 - 0 ------------------------"
   (:doc "texel times colour / 128 at 8 bits a channel; the texel's bit 15 says whether it blends, and is kept")
   (let* ((r1 (ash (* (chan5 (reg texel) 0) (chan8 (reg color) 0)) -4))
          (g1 (ash (* (chan5 (reg texel) 1) (chan8 (reg color) 1)) -4))
          (b1 (ash (* (chan5 (reg texel) 2) (chan8 (reg color) 2)) -4)) (s (bit-at (reg texel) 15)))
     (set-reg r r1) (set-reg g g1) (set-reg b b1) (set-reg semi s) (set-reg bit15 s)))
 
-(defpx raw function "class:3!010 -- 1 - 1 ------------------------"
+(defpx raw function "0-1 -- 1 - 1 ------------------------"
   (:doc "the texel as it is, 5 bits a channel already")
   (let* ((r1 (chan5 (reg texel) 0)) (g1 (chan5 (reg texel) 1)) (b1 (chan5 (reg texel) 2)) (s (bit-at (reg texel) 15)))
     (set-reg r5 r1) (set-reg g5 g1) (set-reg b5 b1) (set-reg semi s) (set-reg bit15 s)))
+
+(defpx whole function "1-- ----- ------------------------"
+  (:doc "a transfer's halfword is the pixel, its bit 15 too")
+  (let* ((r1 (chan5 (reg texel) 0)) (g1 (chan5 (reg texel) 1)) (b1 (chan5 (reg texel) 2)) (s (bit-at (reg texel) 15)))
+    (set-reg r5 r1) (set-reg g5 g1) (set-reg b5 b1) (set-reg bit15 s)))
 
 (defpx dither dither "---------------------- on:1 ---------"
   (:doc "the 4 x 4 matrix added to each channel, where it is on")
@@ -240,9 +250,11 @@
          (k (if on (reg keep) 0)))
     (set-reg along i) (set-reg keep k)))
 
-;; a page is 256 texels each way from its corner: 64, 128 or 256 halfwords across. The CLUT is read before the primitive begins
+;; a page is 256 texels each way from its corner: 64, 128 or 256 halfwords across. The CLUT is read before the primitive begins.
+;; A copy's word does not say where its source is: anywhere (PX-READS-OWN-P, line.lisp, knows better)
 (define-pixel-reach px-reach px (vram 1024 512)
-  (texel-4 (ash tbx 6) (ash tby 8) 64 256) (texel-8 (ash tbx 6) (ash tby 8) 128 256) (texel-15 (ash tbx 6) (ash tby 8) 256 256))
+  (texel-4 (ash tbx 6) (ash tby 8) 64 256) (texel-8 (ash tbx 6) (ash tby 8) 128 256) (texel-15 (ash tbx 6) (ash tby 8) 256 256)
+  (fetch 0 0 1024 512))
 
 (defun px-illegal (cpu insn)
   (declare (type pixel cpu) (type (unsigned-byte 40) insn) (ignore cpu))
@@ -268,8 +280,8 @@
          (pixel-steps px) (+ (pixel-steps px) 1)))
 
 (defun px-assemble (px command box)
-  "the program of a primitive whose first word is COMMAND (a polygon's, a line's or a rectangle's), from it, GPUSTAT
-   and the texture window; a rule that can change nothing for such a primitive has no instruction in it; one that GPUSTAT switches
+  "the program of a primitive whose first word is COMMAND (a polygon's, a line's, a rectangle's, a fill's, a transfer's), from it,
+   GPUSTAT and the texture window; a rule that can change nothing for such a primitive has no instruction in it; one that GPUSTAT switches
    has, so that a switch is no other program. BOX 1: it runs at every pixel of a box,
    covered or not; 0: from FIRST to PAST alone"
   (declare (type pixel px) (type u32 command) (type u8 box))
@@ -279,6 +291,14 @@
     (declare (type u32 stat class))
     (setf (pixel-steps px) 0)
     (when (or (= box 1) (= class 2)) (px-emit cover command))
+    ;; a fill is a flat colour, without the mask bits; a transfer is halfwords as they are, with them. An upload's are sent
+    (when (= class 0)
+      (px-emit colour command) (px-emit function command) (px-emit narrow command) (px-emit put stat)
+      (return-from px-assemble nil))
+    (when (>= class 4)
+      (when (= class 4) (px-emit fetch command))
+      (px-emit function command) (px-emit mask-test stat) (px-emit mask-set stat) (px-emit put stat)
+      (return-from px-assemble nil))
     (unless raw (px-emit colour command))
     (when textured
       (px-emit place command)

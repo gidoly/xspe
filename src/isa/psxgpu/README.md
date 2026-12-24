@@ -15,12 +15,11 @@ Package `ISA.PSXGPU` (uses `CL` and `CORE`). Pair name: `psxgpu`.
 | `package.lisp` | the package and its exports |
 | `state.lisp` | the machine (`gpu`): VRAM, GPUSTAT, the command FIFO, transfers, the display registers; `gpu-status`, the display's size and format, `display-rgb`, `gpu-vram-hash` |
 | `defgpu.lisp` | `defisa gp0`, `defgp0` (a command's first-word encoding and the number of words it takes), the generated `gp0-words` |
-| `raster.lisp` | fills and copies |
 | `gp0.lisp` | the GP0 commands, `gp0-execute`, the GP0 port (`gp0-write`, polylines, CPU-to-VRAM data), GPUREAD (`gpu-read`) |
 | `gp1.lisp` | `defisa gp1`, the GP1 commands, `gpu-reset`, `gp1-write` |
 | `pixel.lisp` | `defisa px`, `defpx`: the rules of a pixel as instructions, and the program a primitive's registers give |
 | `prim.lisp` | `defisa px-setup`, `defisa px-row`: what is worked out once for a primitive, and once for each of its rows |
-| `draw.lisp` | `gpu-draw`: a primitive into VRAM by those rules, and the time it takes |
+| `draw.lisp` | `gpu-draw`: a primitive into VRAM by those rules, and the time it takes; `gpu-block`: a fill or a copy; `gpu-transfer`, `gpu-upload-pixel`: what goes between the CPU and VRAM |
 | `loops.lisp`, `line.lisp` | the pixel's rules as loops over lines of 64 pixels, and `px-draw-part` through them, for a kit |
 
 ## The command form
@@ -68,7 +67,7 @@ what never changes. GPUSTAT keeps the bits that are not drawing state
 (drawing to the display area, texture disable); GP1(10h) reads the texture
 window back as written (`gpu-window`).
 
-## Drawing (`draw.lisp`, `line.lisp`, `raster.lisp`)
+## Drawing (`draw.lisp`, `line.lisp`)
 
 Every drawing command draws at once into VRAM (`gpu-draw`), by the
 instructions of the next two sections: the set-up once, a row's covered
@@ -86,15 +85,21 @@ are interpolated over the triangle's plane in 20.12 fixed point, as
 the last bit at places (not modelled).
 
 Fills ignore the drawing area, offset and mask; copies and CPU-to-VRAM
-transfers honour the mask bits and wrap at VRAM's edges ("Wrapping",
-"Masking for COPY Commands parameters"). xps1emu clips copies at the
+transfers honour the mask bits, and all wrap at VRAM's edges ("Wrapping",
+"Masking for COPY Commands parameters"). They are rectangles by the same
+three programs: `order-fill` and `order-transfer` say the rounding of
+places and sizes, `row-block` leaves the drawing area out, and a pixel is
+`fetch` (a copy's halfword, from as far within the source) or what the CPU
+sent, then `whole`, `mask-test`, `mask-set` and `put`. A copy whose two
+rectangles meet reads what it has just written, in the GPU's order, so it
+goes a pixel at a time. xps1emu clips copies at the
 edges and does not apply the mask bits to them: the differential test
 avoids those cases.
 
 ## A pixel as instructions (`pixel.lisp`)
 
 What the GPU does to one pixel is a chain of rules, and each is an
-instruction of the ISA `px`, in 12 stages. They are the text from which
+instruction of the ISA `px`, in 13 stages. They are the text from which
 the processor's code and a GPU's graph are made (docs/plan.md, "Every
 machine's graphics as grv graphs, both ways"). The word is the stage's number above a register of the machine, as
 the machine holds it:
@@ -106,7 +111,8 @@ the machine holds it:
 | `place` | the command's first word | `place-plane`, `place-rectangle` |
 | `window` | GP0(E2h) | `window` |
 | `texel` | GPUSTAT 0-4, 7-8 | `texel-4`, `texel-8`, `texel-15` |
-| `function` | the command's first word | `untextured`, `modulate`, `raw` |
+| `fetch` | the command's first word | `fetch`, a copy's |
+| `function` | the command's first word | `untextured`, `modulate`, `raw`; `whole`, a transfer's |
 | `dither` | GPUSTAT 9 | `dither` |
 | `narrow` | none of its bits | `narrow` |
 | `blend` | GPUSTAT 5-6 | `blend`, its mode a field (made from `*psx-semi-modes*`) |
@@ -129,8 +135,8 @@ The PS2's triangle has the same form (src/isa/gs/README.md).
 
 | Program | Runs | Gives | Instructions |
 |---|---|---|---|
-| `px-setup` | once a primitive | its rows (`row0`, `row1`), its edges, the first vertex's values (`at`) and their steps (`dx`, `dy`) | `order-polygon`, `order-rectangle`, `order-line`, `start`, `edge0` to `edge2`, `step0` to `step4`, `run0` to `run2` |
-| `px-row` | once a row | the pixels covered there, `first` to `past` | `row-polygon`, `row-rectangle`, `row-line` |
+| `px-setup` | once a primitive | its rows (`row0`, `row1`), its edges, the first vertex's values (`at`) and their steps (`dx`, `dy`) | `order-polygon`, `order-rectangle`, `order-line`, `order-fill`, `order-transfer`, `start`, `edge0` to `edge2`, `step0` to `step4`, `run0` to `run2` |
+| `px-row` | once a row | the pixels covered there, `first` to `past` | `row-polygon`, `row-rectangle`, `row-line`, `row-block` |
 | `px` | once a pixel | the pixel | above |
 
 A quad is two triangles, each with its own set-up: `i0`, `i1` and `i2` name
@@ -145,8 +151,10 @@ not share the PS2's exact plane.
 `psxgpu_pixel` draws random triangles, rectangles and lines both ways and
 compares every pixel around them.
 
-Not instructions yet: fills, copies and transfers; the display's reading
-of VRAM.
+Not instructions yet: VRAM-to-CPU's packing into words (`gpu-read`); the
+display's reading of VRAM. A graphics chip has the instructions of fills and
+copies in its graph but is not asked for them yet: the presenter's copy gets
+those rectangles from the processor (`gpu-written`).
 
 ## GPUSTAT and GP1
 
@@ -164,8 +172,8 @@ window, drawing area, offset) and 7 (version 2).
 | Test | What |
 |---|---|
 | `psxgpu_cmd` | hand-made cases: transfers (wrapping, the download's packing), fills (masking, rounding), copies with the mask bits, GPUSTAT's bits, GP1(10h), display modes, IRQ1, the words of every command |
-| `psxgpu_pixel`, `lower_psxgpu_pixel` | the instructions of a pixel against the same drawn by hand (`before.lisp`, the text that drew before them) on random states: pixels alone against `plot`, with each of the 18 instructions left out in turn (which must be missed), then polygons, rectangles and lines; and what the instructions share with that text (the dither matrix, the blends' table, the narrowing) against the manual's values. Not in it: a primitive that draws over its own texels or CLUT |
-| `psxgpu_draw`, `lower_psxgpu_draw`, `lower_psxgpu_lines` | 400 random primitives drawn by `gpu-draw` and by hand, half of them with their texture where they draw: VRAM, the counters and the drawing time are the same. A pixel at a time, compiled, and in lines. A colour table under its own primitive is the one thing in which the two are meant to differ, and has its case |
+| `psxgpu_pixel`, `lower_psxgpu_pixel` | the instructions of a pixel against the same drawn by hand (`before.lisp`, the text that drew before them) on random states: pixels alone against `plot`, with each of the 18 instructions left out in turn (which must be missed), then polygons, rectangles and lines, then fills, copies and uploads; and what the instructions share with that text (the dither matrix, the blends' table, the narrowing) against the manual's values. Not in it: a primitive that draws over its own texels or CLUT |
+| `psxgpu_draw`, `lower_psxgpu_draw`, `lower_psxgpu_lines` | 400 random primitives drawn by `gpu-draw` and by hand, half of them with their texture where they draw: VRAM, the counters and the drawing time are the same. A pixel at a time, compiled, and in lines. A colour table under its own primitive is the one thing in which the two are meant to differ, and has its case. Then 160 random fills, copies (often over their own source), uploads and downloads, some around VRAM's edges and some of size 0, their unused bits random; all of VRAM is compared at the end |
 | `psxgpu_rastdiff`, `lower_psxgpu_rastdiff` | random command streams (every polygon, line and rectangle flag; environment commands; fills; copies) from `rastdiff.c`, run on xps1emu's GPU built on the host from `XSPE_XPS1EMU_DIR` and through `gp0-write`; all of VRAM compared at checkpoints. Larger runs: `rastdiff N SEED EVERY` (2000 commands over five seeds, a checkpoint after each, match) |
 
 ## Not described yet

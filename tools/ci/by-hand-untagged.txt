@@ -13,7 +13,6 @@ picture src/isa/nds2d/cap.lisp
 picture src/isa/ndsgx/poly.lisp
 picture src/isa/pica/frag.lisp
 picture src/isa/pica/raster.lisp
-picture src/isa/psxgpu/raster.lisp
 picture src/isa/rdp/geom.lisp
 picture src/isa/rdp/raster.lisp
 picture src/isa/voodoo/raster.lisp

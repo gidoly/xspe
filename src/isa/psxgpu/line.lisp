@@ -10,6 +10,11 @@
 (defun px-reads-own-p (p command from to)
   "can a pixel of the part read a texel that another one of it stores?"
   (declare (type prim p) (type u32 command) (type s32 from to))
+  (when (= (bit-field command 29 3) 4)          ; a copy: its two rectangles
+    (let* ((x (aref (prim-ex p) 0)) (y (wrap 32 from)) (w (- (aref (prim-ex p) 1) x)) (h (- to from))
+           (u (aref (prim-vu p) 0)) (v (aref (prim-vv p) 0)))
+      (declare (type s32 w h) (type u32 x y u v))
+      (return-from px-reads-own-p (and (pixel-spans-meet x w u w 1024) (pixel-spans-meet y h v h 512)))))
   (and (logbitp 26 command) (/= (bit-field command 29 3) 2)
        (let* ((polygon (= (bit-field command 29 3) 1))
               (a (sext 32 (aref (prim-vx p) (prim-i0 p)))) (b (sext 32 (aref (prim-vx p) (prim-i1 p)))) (c (if polygon (sext 32 (aref (prim-vx p) (prim-i2 p))) b))
