@@ -1,4 +1,4 @@
-;;;; mxops.lisp - Maxwell SM53 -> SPIR-V -> Vulkan draw covering TXQ, TXQ.B, ISBERD, PRET/RET, SHL.C, IMUL32I, FLO.I, IMNMX.C, IADD3.C, POPC.I, AL2P, CS2R, BAR, MEMBAR, CCTL, CCTLL, IDE.
+;;;; mxops.lisp - Maxwell SM53 -> SPIR-V -> Vulkan draw covering TXQ, TXQ.B, ISBERD, PRET/RET, SHL.C, IMUL32I, FLO.I, IMNMX.C, IADD3.C, POPC.I, AL2P, CS2R, MEMBAR, CCTL, CCTLL, IDE.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (defpackage :present-mxops-test
@@ -82,7 +82,6 @@
                                        (popc-i :rd 21 :imm #x55 :pred 7)
                                        (mov-c :rd 28 :cbuf-bank 2 :cbuf-offset 1 :mask 15)
                                        (mov32i :rd 29 :imm32 0)
-                                       (bar :mode #x80 :count 255 :ra 255 :bar-imm 0 :count-imm 0 :pred 7)
                                        (membar :f8w2 0 :pred 7)
                                        (cctl :pred 7)
                                        (cctll :pred 7)

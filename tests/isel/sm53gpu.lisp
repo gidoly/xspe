@@ -219,6 +219,19 @@
     (unless (and (> m 0) (= (sm53io-win-written x) 1))
       (error "compute window store missing, reason ~D" (sm53io-why x)))
     (xg-write "cs_shared" "spv" (loop for i below m collect (aref (sm53io-words x) i))))
+  ;; Fragment stage (stage 1) must refuse BAR with +gpuxl-why-flow+ (reason 3).
+  (let ((fx (make-sm53io-xl))
+        (fwords (isa.nvsass::sm53-program
+                 '((isa.nvsass::bar :mode #x80 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                   (isa.nvsass::exit)))))
+    (shade-iface-reset (sm53io-iface fx) (gfx-code shade-stage fragment))
+    (setf (sm53io-stage fx) (gfx-code shade-stage fragment))
+    (dotimes (i (length fwords)) (setf (aref (sm53io-code fx) i) (aref fwords i)))
+    (let ((fm (sm53io-translate fx (length fwords) 0 0)))
+      (unless (= fm 0)
+        (error "sm53 bar in fragment stage must be refused, got ~D words" fm))
+      (unless (= (sm53io-why fx) +gpuxl-why-flow+)
+        (error "sm53 bar in fragment stage refused with reason ~D, want ~D" (sm53io-why fx) +gpuxl-why-flow+))))
   ;; The storage table has one 256-byte window at guest address 4096.
   (let ((header (append (make-list 310 :initial-element 0) '(1 0 4096 0 256 316))))
     (xg-write "cs_shared" "st" (append header (make-list 64 :initial-element #xFFFFFFFF)))
