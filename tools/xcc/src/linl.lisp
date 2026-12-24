@@ -225,6 +225,8 @@
                      (= (logand (sy inl ds) +cs-inl-never+) 0))
             (setq s ds fn dfn xunit (+ (lw def-unit dk) 1))))))
     (when (or (= fn 0) (/= (ca kind fn) +ca-func+) (/= (logand (sy inl s) +cs-inl-never+) 0)
+              ;; a body's label addresses are one place, not one a copy
+              (/= (logand (sy attr s) +cs-attr-cgoto+) 0)
               (and (= xunit 0)
                    (= (logand (sy inl s) (logior +cs-inl-always+ +cs-inl-keyword+)) 0)
                    (/= (sy stclass s) +st-static+)))

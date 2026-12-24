@@ -3,7 +3,8 @@
 # hostcall_a.c's calls of functions no file defines are hcall 0, 1, 2 and the
 # listing names each entry with its signature; with hostcall_b.c too, the
 # second signature of host_put is refused by name; hostcall_v.c's call with
-# variable arguments has their classes; without --native, a call of
+# variable arguments has their classes, and a second shape has an entry of its
+# own; without --native, a call of
 # a function no file defines is refused as before. hostobj.c's object no file
 # defines is the host's, an entry of signature *; a host thread-local and an
 # initialiser with a host object's address are refused by name.
@@ -27,7 +28,7 @@ if(rc EQUAL 0 OR NOT e MATCHES "the function host_note, which no file defines")
     string(APPEND bad "a call of the host without --native gave ${rc}:\n${o}${e}\n")
 endif()
 foreach(case "|0|host 0 host_sys i:iiii," "FLT|1|host_sys, which takes variable arguments and is given one that is no integer or pointer"
-        "TWO|1|the host function host_sys is called as i:ii here and as i:iiii before")
+        "TWO|0|host 1 host_sys i:ii,")
     string(REPLACE "|" ";" case "${case}")
     list(POP_FRONT case def ends want)
     if(def)

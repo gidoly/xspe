@@ -663,7 +663,12 @@
                             (when (< np 32)
                               (setf (pp mac-param (+ (* m 32) np)) (pp s-va) (pp mac-nparam m) (+ np 1))))
                            ((and (= (tk kind (+ start i)) +ck-id+) (< np 32))
-                            (setf (pp mac-param (+ (* m 32) np)) (tk sym (+ start i)) (pp mac-nparam m) (+ np 1))))
+                            (setf (pp mac-param (+ (* m 32) np)) (tk sym (+ start i)) (pp mac-nparam m) (+ np 1))
+                            ;; GNU "name...": NAME is the variable arguments' own name, no parameter before
+                            ;; __VA_ARGS__ ([GCC16-MANUAL], "Variadic Macros")
+                            (when (and (< (+ i 1) n) (= (tk sym (+ start i 1)) (pp s-ellipsis)))
+                              (setf (pp mac-variadic m) 1)
+                              (setq i (+ i 1)))))
                      (setq i (+ i 1))
                      (when (and (< i n) (= (tk sym (+ start i)) (pp s-comma))) (setq i (+ i 1)))))
           (setq i (+ i 1)))

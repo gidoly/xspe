@@ -1188,13 +1188,29 @@
 (defparameter *aot-host-sym* (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0)
   "each host table entry's symbol, 0 before its first call")
 
+(defun aot-same-string (a b)
+  "whether the image's strings at A and B are equal"
+  (declare (type u64 a b))
+  (let ((n (aot-strlen a)))
+    (declare (type u32 n))
+    (and (= n (aot-strlen b))
+         (dotimes (i n t)
+           (unless (= (mem-read 8 (+ a i)) (mem-read 8 (+ b i))) (return nil))))))
+
 (defun aot-host-symbol (k)
   "the symbol of host function K (its name from the image's table)"
   (declare (type u32 k))
   (when (= (aref *aot-host-sym* k) 0)
     (let* ((e (aot-image-at (+ *aot-hosts* (* 24 k)))) (name (aot-image-at (aot-word e))))
-      (setf (aref *aot-host-sym* k)
-            (elfout:elf-symbol name (aot-strlen name) elfout:+elf-undef+ 0 0 elfout:+elf-func+ 1))))
+      ;; a function with variable arguments has an entry a signature: all of them one symbol
+      (dotimes (j k)
+        (when (and (/= (aref *aot-host-sym* j) 0)
+                   (aot-same-string name (aot-image-at (aot-word (aot-image-at (+ *aot-hosts* (* 24 j)))))))
+          (setf (aref *aot-host-sym* k) (aref *aot-host-sym* j))
+          (return)))
+      (when (= (aref *aot-host-sym* k) 0)
+        (setf (aref *aot-host-sym* k)
+              (elfout:elf-symbol name (aot-strlen name) elfout:+elf-undef+ 0 0 elfout:+elf-func+ 1)))))
   (aref *aot-host-sym* k))
 
 ;;; ---- blocks that go on to each other ------------------------------------------------------------
