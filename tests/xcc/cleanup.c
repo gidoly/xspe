@@ -193,6 +193,21 @@ static void deep(int n)
 		deep(n - 2);
 }
 
+/* cleanups that stay calls, which leave their own values in the result's register */
+static __attribute__((noinline)) int other(int x) { return x * 3; }
+static __attribute__((noinline)) void busy(int *p) { say(other(*p) & 15); }
+static int kept(void)
+{
+	__attribute__((cleanup(busy))) int a = 4;
+	return a + 1;
+}
+static struct big keptbig(void)
+{
+	__attribute__((cleanup(busy))) int a = 5;
+	struct big b = {7, 8, 9};
+	return b;
+}
+
 uint64_t check(int k)
 {
 	struct big b;
@@ -212,8 +227,9 @@ uint64_t check(int k)
 	case 10: jumps(); break;
 	case 11: kinds(); break;
 	case 12: deep(5); break;
+	case 13: { int v = kept(); say(v); } b = keptbig(); say((int)(b.x + b.z)); break;
 	}
 	return trace;
 }
 
-const int ncheck = 13;
+const int ncheck = 14;

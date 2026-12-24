@@ -452,12 +452,12 @@
   (* (floor (+ 8 (* 8 saves) locs 15) 16) 16))
 
 (defun return-past-cleanups ()
-  "the result is in R(0): the cleanups run with it kept in the frame"
+  "the result is in the result register, r0: the cleanups run with it kept in the frame"
   (let ((floc (lw floc)) (at (ir-frame-alloc 8 8)))
     (declare (type (unsigned-byte 32) floc at))
-    (ir-store 3 (rr 0) +r-sp+ (ir-frame-off at))
+    (ir-store 3 0 +r-sp+ (ir-frame-off at))
     (cu-run 0)
-    (ir-load 3 (rr 0) +r-sp+ (ir-frame-off at))
+    (ir-load 3 0 +r-sp+ (ir-frame-off at))
     (setf (lw floc) floc))
   0)
 
