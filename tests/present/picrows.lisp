@@ -7,7 +7,8 @@
 ;;;; or the hash, is compared. Some pictures change more than there is room for, or ask for too many draws: those are the
 ;;;; processor's, and have to be right too. Then the same where the picture has only the first half of the memory without pages, and where each
 ;;;; picture has a size of its own.
-;;;; A change that is not marked has to be missed.
+;;;; A change that is not marked has to be missed. Last the same chip with its paint as a memory that is STILL: a change is seen
+;;;; when its number changes too, and is missed by the processor's picture when it does not.
 
 (defpackage :picture-rows-test (:use :cl :core :lib :present))
 (in-package :picture-rows-test)
@@ -111,3 +112,32 @@
 (setq *few* nil *unmarked* t *wide* 16)
 (multiple-value-bind (b how) (one-picture 1000)
   (format t "a change that nobody marked: ~A by the processor's, ~A by the graphics chip's~%" (if (> b 0) "missed" "NOT MISSED") (if (eq how :other) "missed" how)))
+
+;;; a memory that is still
+(defvar *paint-at* 0) (defvar *paint-reads* 0)
+(define-picture-rows still-rows
+  :isa dot :step dot-step :state (make-dot) :size (16 32) :x x :y y :colour rgb
+  :program (2 k (if (= k 0) 0 2))
+  :values ((shift 0) ((add 0) 0) ((add 1) 0))
+  :memories ((cells 64 i (aref *cells* i)) (tones 32 i 0)
+             (paint 16 i (progn (incf *paint-reads*) (logand (+ (paint i) *add1*) 255)) :still *paint-at*)))
+(setq *few* nil *unmarked* nil *wide* 16 *high* 32 *mode* 0 *shift* 0 *add0* 0)
+(defun still-picture ()
+  "-> the pixels that are not as the paints are now, and how many paints were read"
+  (setq *paint-reads* 0)
+  (dotimes (y 32) (still-rows-line y))
+  (still-rows-finish)
+  (let ((bad 0))
+    (dotimes (y 32)
+      (dotimes (x 16)
+        (let ((d (aref *cells* (logand (+ x (* 4 y)) 63))))
+          (unless (= (still-rows-pixel x y) (* #x10203 (logand (+ (paint (logand d 15)) *add1*) 63))) (incf bad)))))
+    (list bad *paint-reads*)))
+(setq *add1* 1)
+(format t "a memory that is still: the first picture ~A" (still-picture))
+(dotimes (i 64) (write-cell i (below 256)))
+(format t ", the second ~A" (still-picture))
+(setq *add1* 2 *paint-at* 7)
+(format t ", with other paints and their number ~A" (still-picture))
+(setq *add1* 3)
+(format t "~%its number was forgotten: ~A~%" (if (> (first (still-picture)) 0) "missed" "NOT MISSED"))

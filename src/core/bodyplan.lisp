@@ -49,24 +49,42 @@
           (when (and (same (first row) x) (not (integerp (cdr (assoc 'b env)))))
             (return (values row (cdr (assoc 'a env)) (cdr (assoc 'b env)))))))))
 
+  (defparameter *body-rounded*
+    '((wrap 32 (fcvt-to-int :f32 :rtz a -2147483648 2147483647)) (fcvt-to-int :f32 :rtz a 0 4294967295))
+    "the steps from a float to a whole number: what is worked out before one, in floats, and what is after it have a plan each")
+
+  (defun body-rounded (x)
+    "the row of *BODY-ROUNDED* that the step X is, of more than a name, and its operand"
+    (dolist (row *body-rounded*)
+      (let ((of nil))
+        (labels ((same (p y) (cond ((eq p 'a) (setq of y) t) ((atom p) (eql p y)) (t (and (consp y) (= (length p) (length y)) (every #'same p y))))))
+          (when (and (same row x) (consp of)) (return (values row of)))))))
+
   (defun body-plan (x ranges)
     "the body X's plan on grv's kinds (*BODY-COVER* of its steps), its operands RANGES' in their order; nil when none. A
-     division has a plan of its own, in which its divisor is an operand, and the plans are put together"
+     division has a plan of its own, in which its divisor is an operand, and so has a float before it is a whole number;
+     the plans are put together"
     (let ((b (body-steps x ranges)) (names (mapcar #'first ranges)) (cuts nil))
       (labels ((cut (y)
                  "Y with each division a name; CUTS ((name form plan) ...), the last first"
                  (if (atom y) y
-                     (multiple-value-bind (row n d) (body-quotient y)
-                       (if (null row)
-                           (cons (car y) (mapcar #'cut (cdr y)))
-                           (let ((e (find y cuts :key #'second :test #'equal)))
-                             (if e (first e)
-                                 (let* ((n (cut n)) (d (cut d)) (known (append (mapcar #'first cuts) names))
-                                        (whole (funcall *body-cover* `(lambda (a b) ,(second row)) '(:u32 :u32)))
-                                        (pn (body-cover n known)) (pd (body-cover d known)) (name (gensym "Q")))
-                                   (unless (and whole pn pd) (return-from body-plan nil))
-                                   (push (list name y (sublis (list (cons '(:leaf a) pn) (cons '(:leaf b) pd)) whole :test #'equal)) cuts)
-                                   name))))))))
+                     (let ((e (find y cuts :key #'second :test #'equal)))
+                       (if e (first e)
+                           (multiple-value-bind (row n d) (body-quotient y)
+                             (multiple-value-bind (rounded of) (body-rounded y)
+                               (cond (row (piece y (second row) (list 'a (cut n)) (list 'b (cut d))))
+                                     (rounded (piece y rounded (list 'a (cut of))))
+                                     (t (cons (car y) (mapcar #'cut (cdr y)))))))))))
+               (piece (y meaning &rest operands)
+                 "a name for Y, whose plan is that of MEANING with the plans of its OPERANDS ((name form) ...)"
+                 (let* ((known (append (mapcar #'first cuts) names)) (name (gensym "Q"))
+                        (whole (funcall *body-cover* `(lambda ,(mapcar #'first operands) ,meaning) (mapcar (constantly :u32) operands)))
+                        (plans (mapcar (lambda (o) (cons (list :leaf (first o)) (body-cover (second o) known))) operands)))
+                   (unless (and whole (every #'cdr plans)) (return-from body-plan nil))
+                   (push (list name y (sublis plans whole :test #'equal)) cuts)
+                   name)))
+        ;; a comparison of floats is a bit to its kind, and a number here
+        (when (and (consp b) (member (car b) '(flt fle feq))) (setq b `(if (= ,b 1) 1 0)))
         (when b
           (let* ((x (cut b)) (plan (body-cover x (append (mapcar #'first cuts) names))))
             (and plan (reduce (lambda (p c) (subst (third c) (list :leaf (first c)) p :test #'equal)) cuts :initial-value plan)))))))
@@ -78,7 +96,10 @@
            (fields (loop for x in operands for c in classes
                          collect (cons x (if (eq c :count) (1- (integer-length *body-lane*)) *body-lane*)) when (eq c :any) collect (cons (body-above x) 8)))
            (assume (loop for x in operands for c in classes when (eq c :divisor) return `(and (< 0 ,x) (< ,x ,(ash 1 (1- *body-lane*))))))
-           (r (funcall *body-prover* (if (member (car form) '(= /= < <= > >=)) `(b2i ,whole) `(wrap ,*body-lane* ,whole)) step fields assume (+ *body-lane* 8))))
+           (low (lambda (x) `(wrap ,*body-lane* ,x)))
+           ;; a float's word is its lane already: both sides so, that the two are read as one form
+           (r (funcall *body-prover* (if (member (car form) '(= /= < <= > >=)) `(b2i ,whole) (funcall low whole))
+                       (if (member (car form) *body-floats*) (funcall low step) step) fields assume (+ *body-lane* 8))))
       (if (eq (car r) :proved) t (list whole r))))
 
   (defun body-prove-word (word form)

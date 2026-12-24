@@ -54,6 +54,10 @@
 ;;;; instruction reads a memory, by the storage behind its name, that an earlier one stores into. The other half is the
 ;;;; host's to know, because it lies in the places: each pixel reads, of a memory that the program stores into, only
 ;;;; words that no other pixel of the line stores, and two pixels do not store at one place in two instructions.
+;;;;
+;;;; (define-pixel-loops ... :apart (file ...)): views of one storage that lie in different parts of it, a picture and its
+;;;; depth in one video memory. That is the host's to know too: it looks at their places before NAME-load, which then takes
+;;;; a store into one and a read of another for two memories.
 
 (in-package :core)
 
@@ -145,7 +149,7 @@
                                            ((>= (or (catch 'body-cut (nth-value 1 (loops-form lp y y 32))) -1) 0) (loops-alone lp y))
                                            (t y))))
                    (count (third x)))))
-          ((and (member (car x) '(+ - * ash logand logior logxor lognot min max wrap sext ldb if case)) (loops-alike-p lp x))
+          ((and (or (member (car x) '(+ - * ash logand logior logxor lognot min max wrap sext ldb if case)) (member (car x) *body-floats*)) (loops-alike-p lp x))
            (or (loops-same lp x) x))
           ((eq (car x) 'case)
            (list* 'case (loops-alone lp (second x)) (mapcar (lambda (c) (list (first c) (loops-alone lp (second c)))) (cddr x))))
@@ -246,7 +250,8 @@
                      (narrow place) (narrow-bits (rf-width (regs-file key memory)))
                      (push (list v 0 (1- (regs-limit key (body-storage key memory)))) (lp-ranges lp))
                      (put :reads (list v `(reg ,memory ,place)))))
-            (:write (held (second s) (third s) (ash 1 (pixel-width key (car (second s))))) (narrow (third s)) (push s writes))
+            ;; what is read later has the range that its register says: a write has to keep to it
+            (:write (held (second s) (third s) (regs-limit key (car (second s)))) (narrow (third s)) (push s writes))
             (:store (destructuring-bind (memory place v when) (cdr s)
                       (declare (ignore when))
                       (inside memory place) (held memory v (ash 1 (pixel-width key memory))) (narrow place) (narrow v))
@@ -257,7 +262,7 @@
         (setq groups (mapcar (lambda (g) (reverse (cdr g))) (reverse groups)))
         (if alone (list (reduce #'append groups)) groups))))
 
-  (defparameter *loops-whole* '(wrap b2i ldb logand logior logxor loops-choice)
+  (defparameter *loops-whole* (append '(wrap b2i ldb logand logior logxor loops-choice) (remove 'fcvt-to-int *body-floats*))
     "the steps whose value is a number of 32 bits without a sign, whatever stands around them")
 
   (defun loops-keep (lp x)
@@ -284,7 +289,7 @@
              (lp nil) (groups nil) (past nil))
         (dolist (lane '(16 32))
           (setq lp (make-loops :key key :line line :lane lane
-                               :ranges (append (loop for ((file) . v) in operands collect (list v 0 (1- (ash 1 (pixel-width key file)))))
+                               :ranges (append (loop for ((file) . v) in operands collect (list v 0 (1- (regs-limit key file))))
                                                (loop for (f nil w) in fields collect (list f 0 (1- (ash 1 w)))))
                                :lines (loop for (r . v) in operands when (funcall line r) collect (cons v (car (funcall line r))))
                                :alike (append (loop for (r . v) in operands unless (funcall line r) collect v) (mapcar #'first fields)))
@@ -445,7 +450,7 @@
              ,@(mapcan #'code groups)
              nil))))))
 
-(defmacro pixel-loops-code (name isa &key pixel wide words (span 64))
+(defmacro pixel-loops-code (name isa &key pixel wide words apart (span 64))
   "what DEFINE-PIXEL-LOOPS defines"
   (unless (and (= (mod span +loops-block+) 0) (= (logcount span) 1))
     (error "~S: a line of ~D pixels is given; a power of two from ~D on is taken" name span +loops-block+))
@@ -454,9 +459,13 @@
          (written (loop for (nil steps) in cuts append (loop for s in steps when (eq (car s) :write) collect (second s))))
          (read (loop for (nil nil operands) in cuts append (mapcar #'car operands)))
          (registers (remove-duplicates (append written (remove-if-not (lambda (r) (member (car r) pixel :test #'same-name-p)) read)) :test #'equal))
+         ;; the memories that a word's store and a later one's read may meet in: a storage, and each part of it that is apart
+         (views (loop for f in apart collect (cons (rf-name (regs-file key f)) (body-storage key f))))
+         (parts (lambda (file) (let ((storage (body-storage key file)) (view (find file views :key #'car :test #'same-name-p)))
+                                 (if view (list (car view)) (cons storage (loop for (v . s) in views when (and (eq s storage) (not (eq v s))) collect v))))))
          (storages (remove-duplicates (loop for (nil steps) in cuts
-                                            append (loop for s in steps when (eq (car s) :read) collect (body-storage key (third s))
-                                                                        when (eq (car s) :store) collect (body-storage key (second s))))))
+                                            append (loop for s in steps when (eq (car s) :read) append (funcall parts (third s))
+                                                                        when (eq (car s) :store) append (funcall parts (second s))))))
          (n (list (cons 16 0) (cons 32 0)))
          ;; a register's line: the bits of its values, and its number among the lines of that size
          (line-of (loop for r in registers
@@ -487,8 +496,8 @@
                (let ((mask 0))
                  (dolist (s (second cut) mask)
                    (when (member (car s) '(:read :store))
-                     (let ((bit (position (body-storage key (if (eq (car s) :read) (third s) (second s))) storages)))
-                       (setq mask (logior mask (ash 1 (+ bit (if (eq (car s) :read) 0 16)))))))))))
+                     (dolist (part (funcall parts (if (eq (car s) :read) (third s) (second s))))
+                       (setq mask (logior mask (ash 1 (+ (position part storages) (if (eq (car s) :read) 0 16)))))))))))
       `(progn
          (declaim (type (simple-array (unsigned-byte 16) (,+loops-places+)) ,from) (type (simple-array u32 (,(* 2 steps))) ,code)
                   (type (integer 0 ,steps) ,length) (type (unsigned-byte 1) ,full))

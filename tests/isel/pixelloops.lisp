@@ -13,6 +13,8 @@
 ;;;; 3. What NAME-load refuses: a word of no instruction, and a read of what an earlier instruction stored.
 ;;;; 4. The same machine with two registers in lines of 32 bits where 16 would do (:WIDE), and with lines of 32 pixels: the
 ;;;;    same values as the first one's.
+;;;; 5. The same machine with the memory and the target as two parts of one storage (:APART): a store and then a read, which the
+;;;;    others refuse, over places that are apart; a read of the part itself that was stored into is refused there too.
 
 (in-package :isel)
 
@@ -64,6 +66,7 @@
 (define-pixel-loops pl plix :pixel (at c keep part))
 ;; the same with some lines of 32 bits, shorter ones, and a program of eight words in wider elements
 (define-pixel-loops wide plix :pixel (at c keep part) :wide (c keep) :words ((unsigned-byte 64) 8) :span 32)
+(define-pixel-loops two plix :pixel (at c keep part) :apart (mem target))
 
 (declaim (type plx *pl-x* *pl-y*) (type u64 *pl-seed*) (type (simple-array u32 (448)) *pl-in*))
 (defvar *pl-x* (make-plx) "the loops' machine")
@@ -164,6 +167,29 @@
         (setq wrong (+ wrong bad))))
     wrong))
 
+(defun pl-apart (count)
+  "COUNT times 32 pixels whose stores are in the storage's upper half and whose reads in the lower one, through a store, a
+   read and a store -> of how many a register or a word differs"
+  (declare (type u32 count))
+  (let ((wrong 0))
+    (declare (type u32 wrong))
+    (dotimes (r count)
+      (pl-start 32)
+      (dotimes (i 32)
+        (let* ((at (+ 32 (logand (+ (* i 5) r) 31))) (part (logand (- (+ 128 (pl-any 32)) at) 127)))
+          (declare (type u32 at part))
+          (setf (aref *pl-in* i) at (aref *pl-in* (+ 192 i)) part
+                (two-at i at) at (two-at i c) (aref *pl-in* (+ 64 i)) (two-at i keep) (aref *pl-in* (+ 128 i)) (two-at i part 0) part
+                (two-at i part 1) (aref *pl-in* (+ 256 i)) (two-at i part 2) (aref *pl-in* (+ 320 i)) (two-at i part 3) (aref *pl-in* (+ 384 i)))))
+      (dotimes (k 3) (setf (aref (plx-words *pl-x*) k) (pl-word (if (= k 1) 6 7)) (aref (plx-words *pl-y*) k) (aref (plx-words *pl-x*) k)))
+      (cond ((= (two-load *pl-x* (plx-words *pl-x*) 3) 0) (setq wrong (+ wrong 1)))
+            (t (two-run *pl-x* 32)
+               (dotimes (i 32)
+                 (setf (pl-at i c) (two-at i c) (pl-at i keep) (two-at i keep) (pl-at i part 0) (two-at i part 0) (pl-at i part 1) (two-at i part 1)
+                       (pl-at i part 2) (two-at i part 2) (pl-at i part 3) (two-at i part 3)))
+               (when (> (pl-differ 3 32) 0) (setq wrong (+ wrong 1))))))
+    wrong))
+
 (defun pl-refused (first second)
   "is the program of these two words refused?"
   (declare (type (unsigned-byte 16) first second))
@@ -184,5 +210,11 @@
       (host-write-string ", the read first ") (host-write-udec after) (host-write-string ", a store that reads its own word ") (host-write-udec byte) (host-newline)
       (setq wide (pl-same 500))
       (host-write-string "programs that differ with other lines: ") (host-write-udec wide) (host-newline)
-      (if (and (= bad 0) (= wide 0) (= unseen 0) (= none 1) (= again 1) (= after 0) (= byte 0)) 0 1))))
+      (let ((apart (pl-apart 200)) (own 0))
+        (declare (type u32 apart own))
+        (setf (aref (plx-words *pl-x*) 0) (pl-word 7) (aref (plx-words *pl-x*) 1) (pl-word 8))
+        (setq own (- 1 (two-load *pl-x* (plx-words *pl-x*) 2)))
+        (host-write-string "two parts of one storage: programs that differ ") (host-write-udec apart)
+        (host-write-string ", refused where the read is of the part stored into ") (host-write-udec own) (host-newline)
+        (if (and (= bad 0) (= wide 0) (= unseen 0) (= none 1) (= again 1) (= after 0) (= byte 0) (= apart 0) (= own 1)) 0 1)))))
 #-ctil (main)

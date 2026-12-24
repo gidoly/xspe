@@ -20,4 +20,6 @@ picture rows: dot-rows's line has room for 16 and is given 17: the rest is left 
 17 pixels a line: 16 are made
 none: no picture
 a change that nobody marked: missed by the processor's, missed by the graphics chip's
+a memory that is still: the first picture (0 16), the second (0 0), with other paints and their number (0 16)
+its number was forgotten: missed
 [exit 0]

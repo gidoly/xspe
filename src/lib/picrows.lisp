@@ -11,6 +11,7 @@
 ;;;;                                                ; of the picture's size, read as its line 0 begins
 ;;;;     :x isa.mc6847::x :y isa.mc6847::y :colour isa.mc6847::rgb
 ;;;;     :program (4 k WORD)                       ; a line's program: so many instructions, number K the form WORD
+;;;;     :idle 0                                   ; the word that does nothing: where a line's program has it, it is over
 ;;;;     :values ((isa.mc6847::base FORM) ...)     ; a line's registers; one of a file of several is (file number)
 ;;;;     :memories ((isa.mc6847::memory 65536 i FORM :page 512 :marks ARRAY :seen (p FORM))
 ;;;;                (isa.mc6847::palette 16 i FORM)))
@@ -33,7 +34,8 @@
 ;;;; one when it is left out; too many cost a copy, one too few is a wrong picture. A memory with :PAGE and no :MARKS is kept
 ;;;; as the first line that sees a page finds it, and once more when the room was full. One without :PAGE is never changed
 ;;;; while a picture is on its way: it is read when the picture is made; :WORDS is how many of its words the picture has then,
-;;;; when they are fewer, and no pixel may read past them.
+;;;; when they are fewer, and no pixel may read past them. A big one that hardly ever changes, as a cartridge's cells, says
+;;;; :STILL FORM, a number that is another one after each change: the processor's picture then keeps the words of the last one.
 ;;;;
 ;;;; There is room for twice the pages of a memory (:copies). When it is full, the processor makes the lines so far, and the
 ;;;; room is free again: such a picture is right, but no graphics chip makes it (*NAME-PARTLY*).
@@ -47,11 +49,12 @@
 
   (defun rows-memory-wrong (name key m)
     "what is wrong with M of :MEMORIES, or nil"
-    (destructuring-bind (file count var form &key page marks seen copies words) m
+    (destructuring-bind (file count var form &key page marks seen copies words still) m
       (declare (ignore var form marks seen))
       (let* ((all (core::rf-count (core::regs-file key file))) (width (core::rf-width (core::regs-file key file))))
         (flet ((say (fmt &rest args) (format nil "define-picture-rows ~A: the memory ~A ~?" name (symbol-name file) fmt args)))
           (cond ((/= count all) (say "has ~D words, ~D are given" all count))
+                ((and page still) (say "has pages, and :MARKS say what of it changed: no :STILL"))
                 ((and page words) (say "has pages, and what the picture has of it is their matter: no :WORDS"))
                 ((null page) nil)
                 ((not (and (= (logcount page) 1) (= (mod count page) 0) (<= (if (<= width 8) 4 (if (<= width 16) 2 1)) page) (<= (/ count page) 4096)))
@@ -68,10 +71,11 @@
     "M of :MEMORIES -> a plist: its file, words, form, and for one that has pages their size, the elements of a packed word,
      how many there are, and the room"
     (let ((wrong (rows-memory-wrong name key m))) (when wrong (error "~A" wrong)))
-    (destructuring-bind (file count var form &key page marks seen copies words) m
+    (destructuring-bind (file count var form &key page marks seen copies words still) m
       (let ((width (core::rf-width (core::regs-file key file))))
         (append (list :file file :count count :var var :form form :width width :per (if (<= width 8) 4 (if (<= width 16) 2 1)))
                 (when words (list :words words))
+                (when still (list :still still))
                 (when page
                   (list :page page :pages (/ count page) :marks marks :seen (or seen '(p t)) :copies (or copies (* 2 (/ count page))))))))))
 
@@ -112,10 +116,10 @@
           (when (>= ,count ,lines) (setq ,count 0 ,address (wrap 16 (+ ,address ,bytes))))
           nil))
 
-(defmacro define-picture-rows (name &key isa step state size now x y colour program values memories)
+(defmacro define-picture-rows (name &key isa step state size now x y colour program idle values memories)
   (let* ((key (isa-state (find-isa isa))) (w (eval (first size))) (h (eval (second size))) (nw (first program))
          (mems (loop for m in memories for i from 0 collect (append (rows-memory name key m) (list :number i))))
-         (paged (remove-if-not (lambda (m) (getf m :page)) mems)) (np (length paged)) (stride (+ np (length values))))
+         (paged (remove-if-not (lambda (m) (getf m :page)) mems)) (still (remove-if-not (lambda (m) (getf m :still)) mems)) (np (length paged)) (stride (+ np (length values))))
     (labels ((sym (fmt &rest args) (intern (string-upcase (apply #'format nil fmt name args))))
              (global (fmt &rest args) (intern (string-upcase (apply #'format nil (concatenate 'string "*~A-" fmt "*") name args))))
              (slot (r) (core::rf-slot (core::regs-file key r)))
@@ -140,6 +144,7 @@
                     (type (simple-array u32 (,(+ h 1))) ,*first*) (type (simple-array u32 (,(* h nw))) ,*words*)
                     (type (simple-array u32 (,(* w h))) ,*picture*) (type u32 ,*draws* ,*next* ,*from* ,*partly* ,*said* ,*late* ,*more* ,@(when now (list *wide* *high*)))
                     (type ,key ,*state*)
+                    ,@(loop for m in still collect `(type u64 ,(of m "still")))
                     ,@(loop for m in paged
                             append `((type (simple-array (unsigned-byte 16) (,(* h (getf m :pages)))) ,(of m "table"))
                                      (type (simple-array u32 (,(* (getf m :copies) (/ (getf m :page) (getf m :per))))) ,(of m "pool"))
@@ -161,16 +166,23 @@
                    append `((defvar ,(of m "table") (make-array ,(* h (getf m :pages)) :element-type '(unsigned-byte 16) :initial-element 0)) ; band, page: 0 or its copy and 1
                             (defvar ,(of m "pool") (make-array ,(* (getf m :copies) (/ (getf m :page) (getf m :per))) :element-type 'u32 :initial-element 0))
                             (defparameter ,(of m "bands") 0) (defparameter ,(of m "used") 0)))
+           ,@(loop for m in still collect `(defparameter ,(of m "still") #xFFFFFFFFFFFFFFFF "the :STILL whose words the state has, none yet"))
            ;; made anew with each picture: no part of a state
            (define-run-variables ,*state* ,*rows* ,*draw* ,*first* ,*words* ,*picture* ,*draws* ,*next* ,*from* ,*partly* ,*said* ,*late* ,*more* ,@(when now (list *wide* *high*))
-             ,@(loop for m in paged append (list (of m "table") (of m "pool") (of m "bands") (of m "used"))))
+             ,@(loop for m in paged append (list (of m "table") (of m "pool") (of m "bands") (of m "used")))
+             ,@(loop for m in still collect (of m "still")))
 
            (defun ,make-lines (a b)
              "the processor makes the lines from A to before B"
              (declare (type u32 a b))
              (let ((s ,*state*))
                ,@(loop for m in mems unless (getf m :page)
-                       collect `(dotimes (,(getf m :var) ,(rows-words name m *more*)) (setf (aref (,(slot (getf m :file)) s) ,(getf m :var)) ,(getf m :form))))
+                       collect (let ((copy `(dotimes (,(getf m :var) ,(rows-words name m *more*)) (setf (aref (,(slot (getf m :file)) s) ,(getf m :var)) ,(getf m :form)))))
+                                 (if (getf m :still)
+                                     `(let ((now ,(getf m :still)))
+                                        (declare (type u32 now))
+                                        (unless (= now ,(of m "still")) ,copy (setq ,(of m "still") now)))
+                                     copy)))
                (loop for y from a below b do
                  (let ((r (* y ,stride)) (d (* (aref ,*draw* y) ,nw)))
                    (declare (type u32 r d) (ignorable r))
@@ -193,7 +205,10 @@
                    ,(put y 'y)
                    (dotimes (x ,*wide*)
                      ,(put x 'x)
-                     (dotimes (k ,nw) (,step s (aref ,*words* (+ d k))))
+                     (dotimes (k ,nw)
+                       ,(if idle
+                            `(let ((word (aref ,*words* (+ d k)))) (when (= word ,idle) (return)) (,step s word))
+                            `(,step s (aref ,*words* (+ d k)))))
                      (setf (aref ,*picture* (+ (* y ,*wide*) x)) (,(slot colour) s))))))
              nil)
 

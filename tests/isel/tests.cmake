@@ -566,6 +566,9 @@ xspe_lower_test(isel_pixelloops ${isel_pixelloops})
 list(REMOVE_ITEM isel_pixelloops ${CMAKE_CURRENT_LIST_DIR}/pixelloops.lisp)
 xspe_eval_test(isel_looprules ${isel_pixelloops} ${CMAKE_CURRENT_LIST_DIR}/looprules.lisp ${PROJECT_SOURCE_DIR}/tests/grv/run.lisp)
 xspe_lower_test(isel_looprules ${isel_pixelloops} ${CMAKE_CURRENT_LIST_DIR}/looprulesmany.lisp ${CMAKE_CURRENT_LIST_DIR}/looprules.lisp)
+# what a build writes out for the kit (cmake/pixelnodes.lisp, pixelloops.lisp) means the same when it is read
+xspe_eval_test(isel_writtennames ${XSPE_CORE} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH}
+    ${CMAKE_CURRENT_LIST_DIR}/writtennames.lisp)
 # whole numbers held in floats, for a host without integers (src/core/grvwhole.lisp; XSPE_CORE does not have it): random graphs,
 # each number against its float by GRVRUN, and the cases at the limit
 xspe_eval_test(isel_grvwhole ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}

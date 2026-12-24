@@ -48,7 +48,7 @@ two files of one slot: (two files of one :slot, the second should be a view (:al
 a view of a part of a word: (a view of a part of a word LOW MEM)
 a place outside: (a place that can leave its memory: from, to, the memory's words 0 127 MEM 64)
 a place outside, held by a test of another: (a place that can leave its memory: from, to, the memory's words 0 127 MEM 64)
-a write wider than its register: (a write wider than its register: from, to, the register's bits 0 65535 PART 9)
+a write wider than its register: (a write wider than its register: from, to, the register, its values are below 0 65535 PART 512)
 a call that writes nobody knows what: (neither a value nor a write (GO-ON))
 a value that has no plan: (no plan for a value, and the form that has none (INTEGER-LENGTH %C1) ((INTEGER-LENGTH (WRAP 32 %C1))))
 a write inside a value: (a value of more than one form (LET ((V (REG AT))) (SET-REG KEEP 1) (LOGAND V 255)))

@@ -248,6 +248,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/bus.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/wait.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/pt.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/layers.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/kmd.lisp)
 set(XSPE_CORE ${XSPE_LISP})
 # the registers of devices, each declared once (core/devreg.lisp): the machines and devices that use it name it, and no
