@@ -24,7 +24,7 @@ vectors at 0 and 4.
 | `cart.lisp` | the cartridge ROM image read in, its header (regions, battery RAM), `--saves` persistence |
 | `present.lisp` | BGR333 and shadow/highlight to RGB, the screen's hash (`--frame-hash`), a frame's end |
 | `vdp.lisp` | the 315-5313 VDP's registers, data and control ports, DMA (68000 transfer, fill, copy), status register, HV counter, H and V interrupts |
-| `render.lisp` | the line-by-line reference renderer: planes A and B, scroll modes, window, sprites (H40/H32 limits, collision, overflow, X=0 masking), priority, shadow/highlight |
+| `render.lisp` | the picture's machine side: what each line of `src/isa/mdvdp`'s description reads, overflow and collision |
 | `io.lisp` | the I/O chip: version register, ports 1 and 2, 3-button and 6-button TH protocol |
 | `psg.lisp` | the PSG in the VDP: the shared device `src/dev/audio/sn76489`, model `segapsg`, on the machine's clock |
 | `ym.lisp` | the YM2612: status register, timers A and B, 6-channel 4-op FM synthesis (with DT1, KSR, SSG-EG, Channel 3 special mode and LFO AM/PM), DAC, and the 48 kHz stereo mixer |
