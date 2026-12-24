@@ -113,7 +113,8 @@
 
 ;; TMS-LINE, the line that begins, and TMS-PIXEL, a pixel of the picture as #x00RRGGBB
 (define-layer-rows tms isa.tms9918a:picture
-  (vram i (aref *tms-vram* i) :page 256 :marks *tms-marks*)
+  ;; every line counts as one that sees all 64 pages: room for a page written before each line, and as many again
+  (vram i (aref *tms-vram* i) :page 256 :marks *tms-marks* :copies 512)
   (r i (aref *tms-regs* i))
   (colours i (aref *tms-palette* i))
   ;; the first one, and none while the frame flag is set ([TMS9918A-DM] 2.3.3)

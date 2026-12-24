@@ -16,7 +16,7 @@
 
 (define-layer-rows md-vdp isa.mdvdp:mode5
   (vram i (mem-read 8 (+ +vram+ i)) :page 512 :marks *md-vram-marks*)
-  (vsram i (if (< i 40) (mem-read 16 (+ +vsram+ (* 2 i)) :be) 0) :page 64 :marks *md-vsram-marks*)
+  (vsram i (vsram16 i) :page 64 :marks *md-vsram-marks*)
   (r i (vreg i))
   (colours i (colour-rgb i) :page 64 :marks *md-colour-marks*)
   (overflow n (setq *vovr* 1))

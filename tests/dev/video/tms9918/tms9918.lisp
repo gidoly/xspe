@@ -133,6 +133,13 @@
   (check-line "bars" 65 "bbbbbbbbWWWWbbWWWWbb")
   (chk "bars-end" (logior (if (= (tms-pixel 245 65) #xFFFFFF) 1 0) (if (= (tms-pixel 246 65) #x5455ED) 2 0) (if (= (tms-pixel 248 65) #x5455ED) 4 0)) 7)
 
+  ;; 10. A program that writes two pages of the memory before every line: the picture has room for what its lines saw, so none of it
+  ;; is left to the processor's
+  (dotimes (y 192)
+    (dotimes (k 2) (set-vram-wr (ash (logand (+ (* 2 y) k) 63) 8)) (tms-write-data y))
+    (tms-line y))
+  (chk "written-each-line" *tms-rows-partly* 0)
+
   (format t "dev_tms9918: ~D failures~%" *fails*))
 
 (run-tests)
