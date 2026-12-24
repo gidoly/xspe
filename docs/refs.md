@@ -67,6 +67,7 @@
   * [Xbox 360 (src/sys/x360, src/isa/ppc/model/xenon.lisp)](#xbox-360-srcsysx360-srcisappcmodelxenonlisp)
   * [Microsoft Xbox Series X|S (src/os/xbox, src/sys/xsx, tools/xgdkgen)](#microsoft-xbox-series-xs-srcosxbox-srcsysxsx-toolsxgdkgen)
   * [Sega Mega Drive / Genesis (src/sys/md)](#sega-mega-drive--genesis-srcsysmd)
+  * [Sega Master System's VDP (src/isa/segavdp, src/sys/sms)](#sega-master-systems-vdp-srcisasegavdp-srcsyssms)
   * [The SN76489 PSG and Sega's (src/dev/audio/sn76489)](#the-sn76489-psg-and-segas-srcdevaudiosn76489)
   * [The flattened devicetree (src/lib/fdt, tools/fdt)](#the-flattened-devicetree-srclibfdt-toolsfdt)
   * [Two arcade boards' maps (src/sys/toaplan1, src/sys/cave)](#two-arcade-boards-maps-srcsystoaplan1-srcsyscave)
@@ -5530,6 +5531,19 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
   unprefixed, CB, DD/FD, DD CB/FD CB and ED instructions, T-state
   counts, NMI and interrupt modes 0, 1 and 2 (`src/isa/z80`).
   *(unverified: read from memory.)*
+
+### Sega Master System's VDP (src/isa/segavdp, src/sys/sms)
+
+- **[MSVDP]** Charles MacDonald. *Sega Master System VDP documentation*, 12
+  November 2002, https://www.smspower.org/uploads/Development/msvdp-20021112.txt
+  (read 2026-12-24). "Sprites": a line's sprites go into a buffer of eight in
+  the table's order, and "an opaque pixel from a lower-entry sprite is
+  displayed over any opaque pixel from a higher-entry sprite". The maker's
+  manual, as typed at https://www.smspower.org/Development/SMSOfficialDocs,
+  says the opposite ("the higher numbered sprite will be displayed on top").
+  [MAME] draws a line's sprites from the last to the first
+  (`src/devices/video/315_5124.cpp`), as [MSVDP] has it. No console has been
+  asked here.
 
 ### The SN76489 PSG and Sega's (src/dev/audio/sn76489)
 
