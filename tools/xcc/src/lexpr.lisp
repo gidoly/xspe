@@ -425,6 +425,10 @@
       ((or (name-is nm "setjmp") (name-is nm "_setjmp") (name-is nm "sigsetjmp"))
        (let ((want (if (name-is nm "sigsetjmp") 2 1)) (kept 0) (back 0))
          (declare (type (unsigned-byte 32) want kept back))
+         (when (= (lw eh-native) 1)
+           ;; a longjmp would skip the frames' native unwinding
+           (lrefuse (:name nm) " with -fexceptions")
+           (return-from jmp-call 1))
          (when (/= na want)
            (lrefuse (:name nm) " with " (:udec na) " arguments: it takes " (:udec want))
            (return-from jmp-call 1))
@@ -1242,10 +1246,11 @@
     ;; no way on: what follows is reached by its labels alone (opt.lisp drops the rest), and no pass counts this way
     ;; into what is live or known there
     (when (noreturn-call-p n)
-      (unless host-call (ir-call-away d))
+      (unless (and host-call (not (ir-native-p))) (ir-call-away d))
       (ir-halt)
       (return-from call 0))
-    (if host-call
+    ;; a host call unwinds only where the host's own unwinder goes through these frames
+    (if (and host-call (not (ir-native-p)))
         (ir-bring-back d (keep n +ir-restore+))
         (ir-call-back d (keep n +ir-restore+))))
   0)

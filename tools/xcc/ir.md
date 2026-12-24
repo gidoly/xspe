@@ -174,6 +174,9 @@ An ABI declares its realisation as `:unwind` in its `defabi`. An ABI that declar
 An ABI changes to `:tables` when xcc has its tables (Windows' tables, ARM's EHABI). The realisations assume no
 byte addresses and no two's complement of a front end: a flag is a truth value and a filter an identity.
 
+`xcc --native -fexceptions --exe` for `sysv-x86-64` has a second realisation, the host's: see "Native images"
+below. The rest of this section is the bitcode's.
+
 The tables are xcc's own, for the bitcode's frames, in the image's data: for each call its return address, the
 caller's landing and the caller's exit. They are not the `.eh_frame` and LSDA of the Itanium ABI: a cbc frame is no
 frame of the host, and the host's unwinder cannot walk it. A frame with no landing leaves by its own epilogue, so
@@ -185,3 +188,33 @@ Gaps of the tables realisation, because the optimizers do not see its unwind edg
 * A function with a landing pad is not optimised.
 * In an image that unwinds, the exit of each function is pinned, so tail calls, constant sinking and local
   colouring are off.
+
+### Native images
+
+With `-fexceptions`, cbcaot makes each bitcode call a host call, and the image gets the host's tables
+(`.eh_frame` and `.gcc_except_table`, src/rec/aoteh.lisp) with GCC's C personality, `__gcc_personality_v0`
+[ITANIUMEH] [LSB-EH]. A C++ exception or a forced unwind (`pthread_exit`, cancellation) of a host function that
+the image calls runs the image's cleanups and goes on into the host. There are two phases here: the host's
+unwinder decides.
+
+| IR | Native image |
+| --- | --- |
+| a call inside a region | a call-site record with its landing stub |
+| `ir-pad` | the exception object, from the result register |
+| `ir-resume` | a branch to the enclosing pad, or `_Unwind_Resume` |
+| `ir-raise`, `ir-pad-match` | refused |
+
+The runtime (`cbc_aot_call`, built with `-fexceptions`) puts the thread's bitcode state back when an unwind
+leaves a call into the image. An object that unwinds needs that runtime: its link fails with another one.
+
+Refused: another target or ABI, `-c`, a link by xcc, `setjmp`, and `cbcaot --exec` or `--format=coff`.
+
+Limits:
+
+* The stack limit of the bitcode's calls is not tested in such an image: a deep recursion faults.
+* An unwind ends at a frame without a table: a call that the blocks make into the runtime for one instruction,
+  and a function that `__xspe_cc__` entered.
+* The tables are for calls only. A signal handler cannot unwind from an arbitrary instruction.
+* `longjmp` of the host through the image runs no cleanup.
+* A thread is the host's (`pthread_create` of the host): cbcaot refuses the runtime's own thread calls in an
+  image that the host enters.
