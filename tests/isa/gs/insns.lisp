@@ -105,6 +105,13 @@
     (w #x05 #x56781234)
     (want "PRMODE's context, PRIM's type" (wrap 32 (aref (gsm-vx g) 0)) #x34)
     (want "  a vertex of three" (gsm-vn g) 1)
+    ;; XYOFFSET counts when the primitive is drawn: the vertex that waits moves with it
+    (w #x19 (word #x5600 #x1000))
+    (want "XYOFFSET alone moves none" (wrap 32 (aref (gsm-vx g) 0)) #x34)
+    (w #x05 #x56781234)
+    (want "  the next vertex does: X of the one before" (wrap 32 (aref (gsm-vx g) 0)) #x234)
+    (want "  and its Y" (wrap 32 (aref (gsm-vy g) 0)) #x78)
+    (want "  as the new one's" (wrap 32 (aref (gsm-vx g) 1)) #x234)
     (w #x1A 1)
     (w #x18 0))
   nil)

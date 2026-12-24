@@ -20,6 +20,10 @@ ok context 2: OFX of XYOFFSET_2 34
 ok context 2: OFY of XYOFFSET_2 0
 ok PRMODE's context, PRIM's type 34
 ok   a vertex of three 1
+ok XYOFFSET alone moves none 34
+ok   the next vertex does: X of the one before 234
+ok   and its Y 78
+ok   as the new one's 234
 ok points of 3 vertices 3
 ok   left in the queue 0
 ok lines of 5 2
