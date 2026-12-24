@@ -53,6 +53,17 @@
     (declare (type (unsigned-byte 32) dk))
     (if (= dk 0) 0 (lw fnlab (lw def-sym dk)))))
 
+(defun rs-mark-externs ()
+  "mark the C functions that the Rust file's extern blocks name as used, so the built-in C library provides them"
+  (when (/= *rs-file* 0)
+    (dotimes (i xcc.rust::*nitems*)
+      (let ((d (aref xcc.rust::*items* i)))
+        (declare (type (unsigned-byte 32) d))
+        (when (and (xcc.rust::rl-user-fn d) (xcc.rust::df-is d xcc.rust::+df-foreign+))
+          (let ((nm (rs-name (aref xcc.rust::*df-sym* d))))
+            (declare (type (unsigned-byte 32) nm))
+            (setf (lk mark nm) (logior (lk mark nm) 2))))))))
+
 (defun rs-roots ()
   "the C functions that the Rust file's extern blocks name are reached"
   (when (/= *rs-file* 0)

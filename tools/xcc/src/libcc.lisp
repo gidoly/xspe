@@ -308,6 +308,7 @@
       (cio-intern (cio-field i 1) (cio-field i 2)))
     (dotimes (i (tx nnames)) (setf (lk mark i) 0))
     (dotimes (k (un n)) (unit-names-mark k))
+    (rs-mark-externs)
     (dotimes (i +cio-n+)
       (when (and (/= (cio-field i 0) 0) (= (cio-mark-of i) 2))
         (setf (aref *cio-take* i) 1 n (+ n 1))))
