@@ -18,7 +18,7 @@ foreach(o -O0 -O2)
     endif()
 endforeach()
 set(lib)
-foreach(f start.c sys.c malloc.c stdlib.c)
+foreach(f start.c sys.c malloc.c)
     list(APPEND lib "${LIBC}/${f}")
 endforeach()
 execute_process(COMMAND "${XCC}" -O2 --native --exe "${OUT}/coldblocks.cbc" "${SRC}" ${lib}

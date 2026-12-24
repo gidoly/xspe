@@ -96,6 +96,37 @@
 #define PRIoPTR __PRIPTR \"o\"
 #define PRIxPTR __PRIPTR \"x\"
 #define PRIXPTR __PRIPTR \"X\"
+#define SCNd8 \"hhd\"
+#define SCNi8 \"hhi\"
+#define SCNu8 \"hhu\"
+#define SCNo8 \"hho\"
+#define SCNx8 \"hhx\"
+#define SCNd16 \"hd\"
+#define SCNi16 \"hi\"
+#define SCNu16 \"hu\"
+#define SCNo16 \"ho\"
+#define SCNx16 \"hx\"
+#define SCNd32 __PRI32 \"d\"
+#define SCNi32 __PRI32 \"i\"
+#define SCNu32 __PRI32 \"u\"
+#define SCNo32 __PRI32 \"o\"
+#define SCNx32 __PRI32 \"x\"
+#define SCNd64 __PRI64 \"d\"
+#define SCNi64 __PRI64 \"i\"
+#define SCNu64 __PRI64 \"u\"
+#define SCNo64 __PRI64 \"o\"
+#define SCNx64 __PRI64 \"x\"
+#define SCNdMAX SCNd64
+#define SCNiMAX SCNi64
+#define SCNuMAX SCNu64
+#define SCNoMAX SCNo64
+#define SCNxMAX SCNx64
+#define SCNdPTR __PRIPTR \"d\"
+#define SCNiPTR __PRIPTR \"i\"
+#define SCNuPTR __PRIPTR \"u\"
+#define SCNoPTR __PRIPTR \"o\"
+#define SCNxPTR __PRIPTR \"x\"
+intmax_t imaxabs(intmax_t x); intmax_t strtoimax(const char *__restrict s, char **__restrict e, int b); uintmax_t strtoumax(const char *__restrict s, char **__restrict e, int b);
 ")
         ("stddef.h"
          "typedef __SIZE_TYPE__ size_t; typedef __PTRDIFF_TYPE__ ptrdiff_t; typedef __WCHAR_TYPE__ wchar_t; typedef void *nullptr_t;
@@ -149,7 +180,7 @@ void *memcpy(void *__restrict d, const void *__restrict s, size_t n); void *memm
 ")
         ("stdlib.h"
          "#include <stddef.h>
-void *malloc(size_t n); void *calloc(size_t n, size_t m); void *realloc(void *p, size_t n); void free(void *p); void *alloca(size_t n); void abort(void); void exit(int s); void _Exit(int s); int atexit(void (*f)(void)); int abs(int x); long labs(long x); long long llabs(long long x); int rand(void); void srand(unsigned s); int atoi(const char *s); long atol(const char *s); long long atoll(const char *s); double atof(const char *s); long strtol(const char *__restrict s, char **__restrict e, int b); unsigned long strtoul(const char *__restrict s, char **__restrict e, int b); long long strtoll(const char *__restrict s, char **__restrict e, int b); unsigned long long strtoull(const char *__restrict s, char **__restrict e, int b); double strtod(const char *__restrict s, char **__restrict e); float strtof(const char *__restrict s, char **__restrict e); long double strtold(const char *__restrict s, char **__restrict e); void qsort(void *b, size_t n, size_t sz, int (*cmp)(const void *, const void *)); void *bsearch(const void *k, const void *b, size_t n, size_t sz, int (*cmp)(const void *, const void *)); char *getenv(const char *name); int setenv(const char *name, const char *v, int over); int unsetenv(const char *name); int system(const char *cmd); char *realpath(const char *__restrict p, char *__restrict r); char *mkdtemp(char *t); int mkstemp(char *t); int mkstemps(char *t, int suffixlen);
+void *malloc(size_t n); void *calloc(size_t n, size_t m); void *realloc(void *p, size_t n); void free(void *p); void *alloca(size_t n); void abort(void); void exit(int s); void _Exit(int s); int atexit(void (*f)(void)); int abs(int x); long labs(long x); long long llabs(long long x); int rand(void); void srand(unsigned s); int atoi(const char *s); long atol(const char *s); long long atoll(const char *s); double atof(const char *s); long strtol(const char *__restrict s, char **__restrict e, int b); unsigned long strtoul(const char *__restrict s, char **__restrict e, int b); long long strtoll(const char *__restrict s, char **__restrict e, int b); unsigned long long strtoull(const char *__restrict s, char **__restrict e, int b); double strtod(const char *__restrict s, char **__restrict e); float strtof(const char *__restrict s, char **__restrict e); long double strtold(const char *__restrict s, char **__restrict e); void qsort(void *b, size_t n, size_t sz, int (*cmp)(const void *, const void *)); void *bsearch(const void *k, const void *b, size_t n, size_t sz, int (*cmp)(const void *, const void *)); char *getenv(const char *name); int setenv(const char *name, const char *v, int over); int unsetenv(const char *name); int system(const char *cmd); char *realpath(const char *__restrict p, char *__restrict r); char *mkdtemp(char *t); int mkstemp(char *t); int mkstemps(char *t, int suffixlen); size_t memalignment(const void *p); void free_sized(void *p, size_t n);
 #define EXIT_SUCCESS 0
 #define EXIT_FAILURE 1
 #define RAND_MAX 2147483647

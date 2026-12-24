@@ -6,7 +6,7 @@
 # cmake -DKIT=... -DXCC=... -DSRC=<the source tree> -DOUT=dir -P kithost.cmake
 cmake_minimum_required(VERSION 3.28)
 set(lib)
-foreach(f start.c sys.c malloc.c stdlib.c)
+foreach(f start.c sys.c malloc.c)
     list(APPEND lib ${SRC}/tools/xcc/libc/${f})
 endforeach()
 execute_process(COMMAND ${XCC} --native --exe ${OUT}/xcc_kithost.exe ${SRC}/tests/xcc/hostcall_a.c ${lib}

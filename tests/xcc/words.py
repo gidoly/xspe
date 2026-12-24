@@ -283,7 +283,7 @@ def main():
     with open(path("words.c"), "w") as f:
         f.write(carrier())
     run(xcc, "-O2", "--native", "--exe", path("base.img"), path("words.c"),
-        *(os.path.join(libc, x) for x in ("start.c", "sys.c", "malloc.c", "stdlib.c")))
+        *(os.path.join(libc, x) for x in ("start.c", "sys.c", "malloc.c")))
     with open(path("base.img"), "rb") as f:
         base = f.read()
     places, wrong = functions(base), 0

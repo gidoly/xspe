@@ -27,7 +27,7 @@ if(NOT OBJDUMP)
     return()
 endif()
 set(lib)
-foreach(f start.c sys.c malloc.c stdlib.c proc.c)
+foreach(f start.c sys.c malloc.c proc.c)
     list(APPEND lib ${LIBC}/${f})
 endforeach()
 execute_process(COMMAND ${XCC} -O2 --native --exe ${OUT}/native_cost.cbc ${SRC} ${lib}

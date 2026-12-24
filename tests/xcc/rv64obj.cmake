@@ -8,7 +8,7 @@
 cmake_minimum_required(VERSION 3.28)
 file(MAKE_DIRECTORY "${OUT}")
 set(lib)
-foreach(f start.c sys.c malloc.c stdlib.c)
+foreach(f start.c sys.c malloc.c)
     list(APPEND lib "${SRC}/tools/xcc/libc/${f}")
 endforeach()
 set(img "${OUT}/rv64obj.exe")
