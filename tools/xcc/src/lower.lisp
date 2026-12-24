@@ -16,45 +16,6 @@
 
 (in-package :xcc)
 
-;;; ---- the instructions -----------------------------------------------------------------------------------
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *cbc-insns*
-    ;; lower.c's insn[]: the opcode, its name, its shape, 1 when its width is written after the name
-    '((#x01 "add" :dab 1) (#x02 "sub" :dab 1) (#x03 "mul" :dab 1) (#x04 "divu" :dab 1) (#x05 "divs" :dab 1)
-      (#x06 "remu" :dab 1) (#x07 "rems" :dab 1) (#x08 "and" :dab 1) (#x09 "or" :dab 1) (#x0A "xor" :dab 1)
-      (#x0B "shl" :dab 1) (#x0C "shru" :dab 1) (#x0D "shrs" :dab 1)
-      (#x10 "eq" :dab 1) (#x11 "ne" :dab 1) (#x12 "ltu" :dab 1) (#x13 "lts" :dab 1) (#x14 "leu" :dab 1)
-      (#x15 "les" :dab 1)
-      (#x18 "zext" :da 1) (#x19 "sext" :da 1) (#x1A "li" :di 0) (#x1B "lih" :di 0) (#x1C "addi" :dai 0)
-      (#x20 "ld" :dai 1) (#x21 "st" :iab 1) (#x22 "lda" :da 1) (#x23 "stl" :ab 1) (#x24 "cas" :dab 1)
-      (#x25 "amoadd" :dab 1) (#x26 "amoand" :dab 1) (#x27 "amoor" :dab 1) (#x28 "amoxor" :dab 1)
-      (#x29 "amoxchg" :dab 1) (#x2A "fence" :none 0)
-      (#x30 "br" :i 0) (#x31 "bnz" :ai 0) (#x32 "bz" :ai 0) (#x33 "call" :i 0) (#x34 "callr" :a 0)
-      (#x35 "jr" :a 0) (#x36 "sys" :k 0) (#x37 "hcall" :k 0) (#x38 "tail" :i 0)
-      (#x40 "fadd" :dab 1) (#x41 "fsub" :dab 1) (#x42 "fmul" :dab 1) (#x43 "fdiv" :dab 1) (#x44 "fsqrt" :da 1)
-      (#x48 "feq" :dab 1) (#x49 "fne" :dab 1) (#x4A "flt" :dab 1) (#x4B "fle" :dab 1) (#x4C "fcvt" :da 1)
-      (#x4D "itof" :da 1) (#x4E "utof" :da 1) (#x4F "ftoi" :da 1) (#x50 "ftou" :da 1))))
-
-(macrolet ((ops ()
-             `(progn ,@(loop for (op name) in *cbc-insns*
-                             collect `(defconstant ,(intern (format nil "+O-~A+" (string-upcase name))) ,op)))))
-  (ops))
-(defconstant +o-halt+ #x3F)
-
-(defconstant +r-lr+ 254 "the return address")
-(defconstant +r-sp+ 255 "the stack pointer")
-(defconstant +r-res+ 8 "where a struct or union result goes")
-(defconstant +r-va+ 9 "the area of the variable arguments")
-(defconstant +r-t+ 16 "the first expression register")
-(defconstant +maxd+ 60 "the deepest expression value")
-(defconstant +r-obj+ 80 "the first register of an object")
-(defconstant +r-obj-end+ 252 "one past the last")
-(defconstant +nobj+ (- +r-obj-end+ +r-obj+))
-(defconstant +r-tp+ 252 "the thread pointer: the host sets it per thread")
-(defconstant +r-scr+ 253 "a big frame's offsets, past 16 bits")
-(defconstant +maxarg+ 8)
-(defconstant +host-maxarg+ 12 "hcall uses r0..r11 for scalars, with no aggregate result or va area")
 (defun host-arg-limit ()
   (if (= (lw tg) +tg-x86-64+) +host-maxarg+ +maxarg+))
 (defconstant +nooff+ #xFFFFFFFF)

@@ -494,8 +494,8 @@
     (setf (lw symoff s) *own-off*)
     (setq at (local-off s))
     (setf (lw symoff s) now)
-    (lmem op (tw (sy ty s)) *own-reg* +r-sp+ at)
-    (opt-mark-last (logior +of-save+ +of-keep+))))
+    (ir-transfer op (tw (sy ty s)) *own-reg* +r-sp+ at)
+    (ir-kept-slot)))
 
 (defun keep (n op)
   "the objects in registers that are live at the call N: kept in their frame slots while the callee runs"
