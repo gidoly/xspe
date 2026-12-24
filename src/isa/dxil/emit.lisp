@@ -156,10 +156,10 @@
 (defconstant +ty-rwtex2d-struct+        91) ; %class.RWTexture2D<vector<float, 4> >
 (defconstant +ty-rwtex2d-ptr+           92)
 (defconstant +ty-gfx-ext-count+         93)
-(defconstant +ty-lds-arr+               93) ; [lds-dwords x i32] (when lds-dwords > 0)
-(defconstant +ty-lds-ptr+               94) ; [lds-dwords x i32] addrspace(3)*
-(defconstant +ty-i32-lds-ptr+           95) ; i32 addrspace(3)*
-(defconstant +ty-gfx-lds-count+         96)
+(defconstant +ty-lds-arr+               +ty-gfx-ext-count+)       ; [lds-dwords x i32] (when lds-dwords > 0)
+(defconstant +ty-lds-ptr+               (+ +ty-gfx-ext-count+ 1)) ; [lds-dwords x i32] addrspace(3)*
+(defconstant +ty-i32-lds-ptr+           (+ +ty-gfx-ext-count+ 2)) ; i32 addrspace(3)*
+(defconstant +ty-gfx-lds-count+         (+ +ty-gfx-ext-count+ 3))
 (defconstant +mod-globalvar+             7)
 
 ;; Intrinsic slot IDs (in dxm-fn-used bitmask, indices 0..36)
@@ -1490,7 +1490,7 @@
       (dxil-rec2 m +type-struct-named+ 0 +ty-v4f32+)
       (dxil-rec2 m +type-pointer+ +ty-rwtex2d-struct+ 0)
       (when lds
-        ;; 93: [lds-dwords x i32]; 94: addrspace(3)*; 95: i32 addrspace(3)*
+        ;; +ty-lds-arr+: [lds-dwords x i32]; +ty-lds-ptr+: addrspace(3)*; +ty-i32-lds-ptr+: i32 addrspace(3)*
         (dxil-rec2 m +type-array+ (dxm-lds-dwords m) +ty-i32+)
         (dxil-rec2 m +type-pointer+ +ty-lds-arr+ 3)
         (dxil-rec2 m +type-pointer+ +ty-i32+ 3))))

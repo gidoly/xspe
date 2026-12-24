@@ -653,6 +653,8 @@
                      (:lds-load `(if (= (,(s "DRY") x) 1) 1 (,(s "NOTE-LOAD") x (grv "lds-load" (,(s "MEM") x) (- a 1)))))
                      (:lds-store `(if (= (,(s "DRY") x) 1) 1 (progn (,(s "FLUSH-WIN-LDS") x) (setf (,(s "MEM") x) (grvxl-guarded-lds-store (,(s "MEM") x) (,(s "GUARD-NODE") x) (- a 1) (- b 1))) 1)))
                      (:barrier `(cond ((/= (,(s "GUARD-NODE") x) 0) (,(s "FAIL") x ,+gpuxl-why-guard+))
+                                      ((and (= (,(s "HARNESS") x) 0) (/= (,(s "STAGE") x) (gfx-code shade-stage compute)))
+                                       (,(s "FAIL") x ,+gpuxl-why-flow+))
                                       ((= (,(s "DRY") x) 1) 1)
                                       (t (,(s "FLUSH-WIN-LDS") x) (setf (,(s "MEM") x) (grvxl-emit-barrier (,(s "MEM") x))) 1)))
                      (otherwise `(,(s "FAIL") x ,+gpuxl-why-memory+))))

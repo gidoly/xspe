@@ -712,18 +712,18 @@ dadd-r: 1 plans, verified 8/8
 == :dxil-float-any
 fadd-r: 8 plans, verified 64/64
 fadd-c: 8 plans, verified 63/64
-fadd-i: 8 plans, verified 64/64
-fadd32i: 7 plans, verified 56/56
+fadd-i: 8 plans, verified 63/64
+fadd32i: 7 plans, verified 55/56
 fmul-r: 4 plans, verified 32/32
 fmul32i: 3 plans, verified 24/24
 ffma-r: 5 plans, verified 40/40
 fmnmx-r: 7 plans, verified 56/56
 fsetp-r: 6 plans, verified 48/48
 fset-r: 9 plans, verified 72/72
-f2f-r: 25 plans, verified 200/200
+f2f-r: 25 plans, verified 199/200
 f2i-r: 31 plans, verified 248/248
 i2f-r: 19 plans, verified 152/152
-mufu: 5 plans, verified 35/40
+mufu: 5 plans, verified 36/40
 rro-r: 4 plans, verified 32/32
 fcmp-r: 3 plans, verified 24/24
 fchk-r: 1 plans, verified 8/8
