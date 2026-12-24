@@ -25,6 +25,20 @@
           (when (< p +tls-cap+) (setf (lw tls p) b))
           (when (< p +data-cap+) (setf (lw data p) b))))))
 
+(defun ir-data-bits (v w at shift to-tls)
+  "the W low bits of V, from bit SHIFT of the byte at AT up, in the data or (TO-TLS 1) the thread copies; the
+   other bits of those bytes stay"
+  (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) w at shift to-tls))
+  (dotimes (i w)
+    (let* ((bit (+ shift i)) (p (+ at (ash bit -3))) (m (ash 1 (logand bit 7)))
+           (on (logbitp i v)))
+      (declare (type (unsigned-byte 32) bit p m))
+      (if (= to-tls 1)
+          (when (< p +tls-cap+)
+            (setf (lw tls p) (if on (logior (lw tls p) m) (logand (lw tls p) (logxor m 255)))))
+          (when (< p +data-cap+)
+            (setf (lw data p) (if on (logior (lw data p) m) (logand (lw data p) (logxor m 255)))))))))
+
 (defun ir-data-get32 (at)
   (declare (type (unsigned-byte 32) at))
   (logior (lw data at) (ash (lw data (+ at 1)) 8) (ash (lw data (+ at 2)) 16) (ash (lw data (+ at 3)) 24)))
@@ -248,11 +262,13 @@
         (ir-data-put (+ at b) 8 (+ e 8) 0)
         (ir-data-put 0 8 (+ e 16) 0)))))
 
-(defun ir-host-function (name at)
-  "the host table's entry of the function NAME with the signature at (LW SIGS AT), made at its first call"
-  (declare (type (unsigned-byte 32) name at))
+(defun ir-host-function (name at variadic)
+  "the host table's entry of the function NAME with the signature at (LW SIGS AT), made at its first call. A
+   function with variable arguments (VARIADIC 1) has an entry for each signature it is called with, all of them
+   the one host symbol"
+  (declare (type (unsigned-byte 32) name at variadic))
   (dotimes (i (lw nhost))
-    (when (= (lw hostname i) name)
+    (when (and (= (lw hostname i) name) (or (= variadic 0) (ir-sig-same (lw hostsig i) at)))
       (unless (ir-sig-same (lw hostsig i) at)
         (lrefuse "the host function " (:name name) " is called as " (:sig at) " here and as "
                 (:sig (lw hostsig i)) " before: one host function, one signature")

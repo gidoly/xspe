@@ -1066,8 +1066,10 @@
                      ((and (= op +o-and+)
                            (or (and (= kb 1) (or (= ub #xFF) (= ub #xFFFF) (= ub #xFFFFFFFF)))
                                (and (= ka 1) (or (= ua #xFF) (= ua #xFFFF) (= ua #xFFFFFFFF)))))
-                      (let* ((src (if (= kb 1) a b))
-                             (msk (if (= kb 1) ub ua))
+                      ;; the source is the operand that is not the mask: both can be constants
+                      (let* ((bmask (and (= kb 1) (or (= ub #xFF) (= ub #xFFFF) (= ub #xFFFFFFFF))))
+                             (src (if bmask a b))
+                             (msk (if bmask ub ua))
                              (zw (cond ((= msk #xFF) 0) ((= msk #xFFFF) 1) (t 2))))
                         (declare (type (unsigned-byte 32) src zw) (type (unsigned-byte 64) msk))
                         (when (< zw w)

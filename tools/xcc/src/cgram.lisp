@@ -99,6 +99,11 @@
 
 (defpred q-more (and (ps-ok) (/= (tkk (ps i)) +ck-eof+)))
 (defpred q-paren-type (and (is "(") (starts-type (+ (ps i) 1))))
+(defpred q-stmt-expr (and (is "(") (is-at (+ (ps i) 1) "{")))
+(defpred q-goto-ptr (is "*"))
+(defpred q-elvis (is ":"))
+(defpred q-case-range (is "..."))
+(defpred q-old-desig (and (= (tkk (ps i)) +ck-id+) (is-at (+ (ps i) 1) ":")))
 (defpred q-starts-type (starts-type (ps i)))
 (defpred q-at-lbrace (is "{"))
 (defpred q-at-rbrace (is "}"))
@@ -176,6 +181,7 @@
 (defpred q-empty-scalar (and (is "}") (ct-is-scalar ty)))
 (defpred q-at-desig (and (ps-ok) (or (is "[") (is "."))))
 (defpred q-has-desig (/= desig 0))
+(defpred q-colon-desig (= colon 1))
 (defpred q-in-init (and (ps-ok) (not (is "}"))))
 (defpred q-asm-qual (and (ps-ok) (at-asm-qual (ps i))))
 (defpred q-asm-nop (asm-nop-p))
@@ -203,8 +209,10 @@
     (when (= (ca kind l) +ca-id+) (setf (sy assigned (ca iv l)) 1))
     (setq l n)))
 (defact a-cnd-mid (setq a *v*))
+(defact a-cnd-elvis (setq a 0))
 (defact a-cnd
-  (let* ((b *v*) (n (node +ca-cond+ t0)) (ta (rty a)) (tb (rty b)))
+  ;; GNU a ?: b has no middle (A 0): a's value, worked out once
+  (let* ((b *v*) (n (node +ca-cond+ t0)) (ta (rty (if (= a 0) l a))) (tb (rty b)))
     (declare (type (unsigned-byte 32) b n ta tb))
     (setf (ca a n) l (ca b n) a (ca c n) b
           (ca ty n) (cond ((and (ct-is-arith ta) (ct-is-arith tb)) (ct-usual ta tb))
@@ -218,7 +226,8 @@
     (if (or (= op 1) (= op 2))
         (progn (setq n (node (if (= op 1) +ca-lor+ +ca-land+) t0))
                (setf (ca ty n) (ct-basic +ct-int+)))
-        (progn (setq n (node +ca-bin+ t0))
+        (progn (wide-bf-check op l r)
+               (setq n (node +ca-bin+ t0))
                (setf (ca iv n) op (ca ty n) (bin-type op l r))))
     (setf (ca a n) l (ca b n) r)
     (setq l n)))
@@ -274,11 +283,13 @@
         (progn
           (when (or (not (ct-is-arith (rty a))) (and (= op 126) (not (ct-is-int (rty a)))))
             (perr "bad operand of unary " (:chr op)))
+          (wide-bf-check op a 0)
           (setf (ca ty n) (ct-promote (rty a)))))
     (setq *v* n)))
 (defact a-type-value (setq ty *v*))
 (defact a-sizeof-expr (mark-uneval *v*) (setq ty (ca ty *v*)))
 (defact a-sizeof
+  (when (ct-vla-p ty) (perr "sizeof of a variable length array is not taken: its size is known only when it runs"))
   (when (and (= (ct complete ty) 0) (/= (ct kind ty) +ct-array+)) (perr "sizeof of an incomplete type"))
   (setq n (node +ca-num+ t0))
   (setf (ca iv n) (ct size ty) (ca ty n) (ct-basic +ct-ulong+))
@@ -321,6 +332,36 @@
 (defact a-choice (setq n (need-choice *v*)))
 (defact a-choose-first (setq pick *v*))
 (defact a-choose-second (when (= n 0) (setq pick *v*)) (setq *v* pick))
+(defact a-stmt0
+  (when (= (ps depth) 0) (perr "a statement expression outside a function"))
+  (setq cp *chain*))
+(defact a-stmt-expr
+  (let* ((blk *v*) (nb (ca b blk)) (last (if (= nb 0) 0 (ca lst (+ (ca a blk) nb -1)))) (ty (ct-basic +ct-void+)))
+    (declare (type (unsigned-byte 32) blk nb last ty))
+    (when (and (/= last 0) (= (ca kind last) +ca-expr+)) (setq last (ca a last)))
+    ;; its value and type are those of a last statement that is an expression
+    (when (and (/= last 0) (< (ca kind last) +ca-block+) (ps-ok))
+      (setq ty (rty last)))
+    (setq *chain* cp)
+    (setq n (node +ca-stmtexpr+ t0))
+    (setf (ca a n) blk (ca ty n) ty)
+    (setq *v* n)))
+(defact a-labaddr
+  (when (= (ps depth) 0) (perr "a label's address outside a function"))
+  (let ((name (tks (- (ps i) 1))))
+    (declare (type (unsigned-byte 32) name))
+    (setq n (node +ca-labaddr+ t0))
+    (setf (ca iv n) name (ca ty n) (ct-ptr (ct-basic +ct-void+)))
+    (setf (sy attr (ps fn-sym)) (logior (sy attr (ps fn-sym)) +cs-attr-cgoto+))
+    (setq *v* n)))
+(defact a-goto-ptr-node
+  (setq n (node +ca-goto+ t0))
+  (setf (sy attr (ps fn-sym)) (logior (sy attr (ps fn-sym)) +cs-attr-cgoto+)))
+(defact a-goto-ptr
+  (let ((x *v*))
+    (declare (type (unsigned-byte 32) x))
+    (when (/= (ct kind (rty x)) +ct-ptr+) (perr "goto * of what is no pointer"))
+    (setf (ca a n) x)))
 (defact a-paren
   ;; keep the parentheses in the span
   (setf (ca t0 *v*) t0 (ca t1 *v*) (- (ps i) 1)))
@@ -417,10 +458,20 @@
   (setf (ca t1 n) (- (ps i) 1))
   (setq *v* n))
 (defact a-case-value
+  (setq c 0)
   (if (= (const-int *v*) 1) (setq v *cv*) (perr "a case label needs an integer constant")))
+(defact a-case-range
+  ;; GNU case A ... B: the values from V, C more
+  (if (= (const-int *v*) 1)
+      (let ((span (ldb (byte 64 0) (- *cv* v))))
+        (declare (type (unsigned-byte 64) span))
+        (if (> span 4095)
+            (perr "a case range of more than 4096 values (or an empty one) is not taken")
+            (setq c (ldb (byte 32 0) span))))
+      (perr "a case label needs an integer constant")))
 (defact a-case-node
   (setq n (node +ca-case+ t0))
-  (setf (ca iv n) v))
+  (setf (ca iv n) v (ca c n) c))
 (defact a-default-node (setq n (node +ca-default+ t0)))
 (defact a-adv (cg-advance))
 (defact a-asm (setq *v* (node +ca-asm+ t0)))
@@ -646,10 +697,14 @@
 (defact a-named (setf (ds name) name (ds ntok) ntok))
 
 (defact a-arr-bound
-  ;; a VLA: unknown size
-  (setq n (if (= (const-int *v*) 1) *cv* -1)))
+  ;; a VLA: its size is not known here, -2 ([] is -1)
+  (setq n (if (= (const-int *v*) 1) *cv* -2)))
 (defact a-sfx-next (setq *sfx-base* base *sfx-want* 0))
-(defact a-array (setq *v* (ct-array *v* n)))
+(defact a-array
+  ;; a type's size is 32 bits here: a larger one would wrap
+  (when (and (> n 0) (> (ct size *v*) 0) (> n (floor #xFFFFFFFF (ct size *v*))))
+    (perr "an array of 4 GiB or more is not taken"))
+  (setq *v* (ct-array *v* n)))
 (defact a-fn (setq *pl-ret* 0 *pl-want* want))
 (defact a-fn-ty (setq ty *v*) (setq *sfx-base* base *sfx-want* 0))
 (defact a-fn-end
@@ -732,7 +787,7 @@
   (setq mk (lmark)))
 ;; pos: the place of the next element in the array or the struct ([C23] 6.7.11): after the last one, or after
 ;; what a designator named; end: one past the last place given
-(defact a-item0 (setq *chain* 0) (setq et ty desig 0 last 0 cur at))
+(defact a-item0 (setq *chain* 0) (setq et ty desig 0 last 0 cur at colon 0))
 (defact a-desig0 (setq dn (node +ca-desig+ (ps i))))
 (defact a-desig-check
   (when (/= (ct kind cur) +ct-array+)
@@ -754,6 +809,7 @@
 (defact a-desig-link
   (if (/= last 0) (setf (ca a last) dn) (setq desig dn))
   (setq last dn))
+(defact a-desig-colon (setq colon 1))
 (defact a-desig-set (setq pos (ldb (byte 32 0) (ca iv desig)) et cur))
 (defact a-element
   (cond ((= (ct kind at) +ct-array+) (setq et (ct base at)))
@@ -918,7 +974,8 @@ expression = assignment-expression < a-lhs > { ',' assignment-expression < a-com
 assignment-expression = conditional-expression < a-lhs >
     [ ( '=' | '+=' ) < a-asg-op > < a-deeper > assignment-expression < a-shallower > < a-asg > ]! < a-ret > ;
 conditional-expression = logical-or-expression < a-lhs >
-    [ '?' < a-deeper > expression < a-cnd-mid > ':' conditional-expression < a-shallower > < a-cnd > ]! < a-ret > ;
+    [ '?' < a-deeper > ( ? q-elvis ? < a-cnd-elvis > | ~ expression < a-cnd-mid > ) ':' conditional-expression
+      < a-shallower > < a-cnd > ]! < a-ret > ;
 (* the binary operators by precedence (C23 6.5.6 to 6.5.15), the loosest first *)
 logical-or-expression = cast-expression < a-lhs >
     { @left '||' ; '&&' ; '|' ; '^' ; '&' ; '==' '!=' ; '<' '>' '<=' '>=' ; '<<' '>>' ; '+' '-' ; '*' '/' '%'
@@ -941,11 +998,14 @@ unary-expression =
       ( ? q-paren-type ? '(' type-name < a-type-value > ')' < a-alignof >
       | ~ < a-deeper > unary-expression < a-shallower > < a-alignof-expr > )
   | '__extension__' < a-deeper > unary-expression < a-shallower >
+  (* GNU: a label's address *)
+  | '&&' IDENT < a-labaddr >
   | ~ primary-expression < a-postfix-of > postfix-tail ;
 primary-expression =
     NUMBER < a-num >
   | CHARACTER < a-char >
   | STRING < a-str-piece > { STRING < a-str-piece > }! < a-str >
+  | ? q-stmt-expr ? '(' < a-stmt0 > compound-statement ')' < a-stmt-expr >
   | '(' expression ')' < a-paren >
   | IDENT < a-name >
   (* GNU's built-in forms that take a type, or choose by a constant [GCC16] *)
@@ -980,9 +1040,10 @@ statement-in = < a-s-at > attributes < a-s0 >
   | 'return' [ ~ ? q-not-semi ? expression < a-ret-expr > ] ';' < a-return >
   | 'break' ';' < a-break >
   | 'continue' ';' < a-continue >
-  | 'goto' < a-goto-node > ';' < a-goto >
+  | 'goto' ( ? q-goto-ptr ? '*' < a-goto-ptr-node > expression < a-goto-ptr > | ~ < a-goto-node > ) ';' < a-goto >
   | 'switch' '(' expression < a-s-cond > ')' statement < a-switch >
-  | 'case' conditional-expression < a-case-value > ':' < a-case-node >
+  | 'case' conditional-expression < a-case-value >
+        [ ? q-case-range ? '...' conditional-expression < a-case-range > ]! ':' < a-case-node >
         ( ~ ? q-at-rbrace ? < a-empty-here > | ~ statement ) < a-labelled >
   | 'default' ':' < a-default-node > ( ~ ? q-at-rbrace ? < a-empty-here > | ~ statement ) < a-labelled >
   | 'asm' { ~ ? q-asm-qual ? < a-adv > }
@@ -1132,7 +1193,9 @@ initializer-in =
                 { ~ ? q-at-desig ? < a-desig0 >
                     ( '[' < a-desig-check > conditional-expression < a-desig-value > ']' < a-desig-index >
                     | '.' < a-desig-member > ) < a-desig-link > }
-                ( ? q-has-desig ? '=' < a-desig-set > | ~ < a-element > )
+                (* GNU's old form, name: value *)
+                [ ~ ? q-old-desig ? < a-desig0 > < a-desig-member > ':' < a-desig-link > < a-desig-colon > ]
+                ( ? q-has-desig ? ( ? q-colon-desig ? < a-desig-set > | ~ '=' < a-desig-set > ) | ~ < a-element > )
                 < a-item-init > initializer < a-item > ( ',' | ~ < a-need-rbrace > ) }
             '}' < a-list > )
   | ~ assignment-expression < a-init-expr > ;
@@ -1181,7 +1244,7 @@ initializer-in =
                  ("parameter-list" (ret *pl-ret*) (want *pl-want*) (saved-attr 0) (variadic 0) (np 0) (mk 0)
                   (ty 0) (pty 0) (name 0) (nt 0) (done 0))
                  ("initializer-in" (t0 (ps i)) (ty *init-ty*) (mk 0) (pos 0) (end 0) (at (ct-unqual *init-ty*))
-                  (et 0) (desig 0) (last 0) (cur 0) (dn 0) (ix 0 (signed-byte 64)))
+                  (et 0) (desig 0) (last 0) (cur 0) (dn 0) (ix 0 (signed-byte 64)) (colon 0))
                  ("declaration" (top *top*) (t0 (ps i)) (mk (lmark)) (dty 0) (stc 0) (dreg 0) (tls 0) (dinl 0)
                   (noret 0) (cexpr 0) (spec-attr 0) (spec-align 0) (done 0) (isfn 0) (name 0) (asm-name 0)
                   (nt 0) (ty 0) (s 0) (dn 0) (np 0) (dt0 0) (isdef 0) (takes 0) (fn 0) (fsc 0) (mkp 0) (kept 0))

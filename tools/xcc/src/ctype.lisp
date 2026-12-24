@@ -158,6 +158,14 @@
           (dt-add +dt-ptr+ i)
           i))))
 
+(defun ct-vla-p (ty)
+  "whether TY is an array of a bound that is no constant (count -2), or an array of such arrays"
+  (declare (type (unsigned-byte 32) ty))
+  (loop while (= (ct kind ty) +ct-array+)
+        do (when (= (ct count ty) -2) (return-from ct-vla-p t))
+           (setq ty (ct base ty)))
+  nil)
+
 (defun ct-array (base n)
   (declare (type (unsigned-byte 32) base) (type (signed-byte 64) n))
   (let ((f (dt-find +dt-array+ base (ldb (byte 64 0) n))))
@@ -169,7 +177,7 @@
           (setf (ct base i) base (ct count i) n)
           (dt-add +dt-array+ i)
           (setf (ct size i) (if (>= n 0) (ldb (byte 32 0) (* n (ct size base))) 0)
-                (ct align i) (ct align base) (ct complete i) (if (>= n 0) 1 0))
+                (ct align i) (ct align base) (ct complete i) (if (and (>= n 0) (not (ct-vla-p base))) 1 0))
           i))))
 
 (defun ct-bitint (n uns)

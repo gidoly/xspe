@@ -32,7 +32,7 @@ lines.
 | `src/ppdata.lisp`, `src/pp.lisp`, `src/ppexpr.lisp`, `src/ppdir.lisp` | The preprocessor and the lexer: macros, conditions, `#include` of the user's files, and built-in texts for the standard headers |
 | `src/ctype.lisp`, `src/ast.lisp`, `src/parse.lisp`, `src/pdecl.lisp`, `src/clex.lisp`, `src/cgram.lisp`, `src/pwarn.lisp` | The parser, type checker, and warnings: the C grammar in EBNF with its actions (`cgram.lisp`), the grammar's token kinds (`clex.lisp`), the tree, each expression with its C type, constants folded where C wants a constant |
 | `src/ir.lisp`, `src/irconv.lisp`, `src/irmem.lisp`, `src/irflow.lisp`, `src/irint.lisp`, `src/iratom.lisp`, `src/ircall.lisp`, `src/irreg.lisp`, `src/irdata.lisp`, `src/irunwind.lisp` | The shared IR of the front ends: each operation declared once, with its typing and its lowering ([ir.md](ir.md)) |
-| `src/lctype.lisp`, `src/lobj.lisp`, `src/lreg.lisp`, `src/lexpr.lisp`, `src/linl.lisp`, `src/lstmt.lisp` | The C front end: the tree to the IR's operations, and the C data |
+| `src/lctype.lisp`, `src/lobj.lisp`, `src/lreg.lisp`, `src/lexpr.lisp`, `src/lbitf.lisp`, `src/linl.lisp`, `src/lstmt.lisp` | The C front end: the tree to the IR's operations, and the C data |
 | `src/lower.lisp`, `src/lout.lisp` | The words of `src/isa/cbc`, their listings and `--exe` images |
 | `src/text.lisp`, `src/str.lisp`, `src/target.lisp`, `src/cpu.lisp`, `src/ar.lisp` | Static stores, interned names, derived targets, CPU cost models and feature flags, and `ar(5)` archives |
 | `src/main.lisp` | The command line and link driver (`-E`, `-c`, `--tree`, `--bitcode`, `--lisp`, `--image`, `--exe`, and `-o` via `cbcaot --exec`) |
@@ -271,9 +271,24 @@ and the elements after it the next ones, leaving the aggregate once all of
 it is given (braces left out, [C23] 6.7.11).
 
 `lower.c` refuses, with a message that names the function and the reason:
-`long double`, bit-fields, a string literal with a prefix (`L""`), a
+`long double`, a string literal with a prefix (`L""`), a
 function or object that no file defines, an offset past 16 bits from a register other than the stack
 pointer, and a big-endian target.
+
+A bit-field (`src/lbitf.lisp`) is read and written through the bytes that
+hold it, 8 at most, with the shared IR's loads, stores, shifts and masks. Its
+value promotes as GCC's does. A field wider than `int` keeps its declared
+type, so arithmetic that GCC would cut to the field's width (above 32 and
+below 64 bits, unsigned) is refused.
+
+## GNU C
+
+The front end takes statement expressions, `a ?: b`, `case a ... b:` (4096
+values at most), label addresses and `goto *`, the designator `name:` and
+named variadic macros (`args...`). A function with a computed goto is lowered
+as written: its objects stay in the frame, the optimisers pass it by and no
+call of it is inlined. A variable length array has no `sizeof` and is no
+struct's member; both are refused.
 
 ## Calls of the host
 
@@ -289,7 +304,10 @@ bytes says its width and sign, as SysV leaves the bits above it unset and
 the caller extends it: `b` and `B` a signed and unsigned byte, `h` and `H`
 two bytes, `w` and `W` four (`int host_put(const char *, int)` is `w:ii`). An ahead-of-time object calls the function by the SysV
 convention from it. A function called with two signatures is refused by name,
-with both. Host calls accept up to 12 scalar arguments on x86-64 SysV
+with both; one with variable arguments has an entry a signature, all of them
+the one host symbol. A call of a host function that takes a `va_list`
+(`vprintf`, `vsnprintf` and the others) is refused by name: xcc's `va_list`
+is not the host's. Host calls accept up to 12 scalar arguments on x86-64 SysV
 and 8 on other targets. The x86-64 SysV caller uses CBC registers r0
 through r11 and places excess integer or floating arguments on the native
 stack. A call with variable arguments has its own arguments' classes, when
@@ -1139,7 +1157,7 @@ modes. `libc/` stays C.
 | Command line, `@FILE`, `-E`, `-MD`, objects of `xcc -c` as input | `src/main.lisp` | `xcc_ccline`, `xcc_cmake` |
 | Archives of the link, `-l` | `src/ar.lisp`, `src/main.lisp` | `xcc_cclink` |
 | Types, tree, symbols, parser, warnings, `-c`, `--tree` | `src/ctype.lisp`, `src/ast.lisp`, `src/parse.lisp`, `src/pdecl.lisp`, `src/clex.lisp`, `src/cgram.lisp`, `src/pwarn.lisp`, `src/main.lisp` | `xcc_tree`, `xcc_refuse`, `xcc_warn`, `xcc_ccline` |
-| Lowering, `--bitcode`, `--lisp`, `--image`, `--exe`, `-k`, `--frame`, `--native` | `src/ir*.lisp`, `src/lower.lisp`, `src/lctype.lisp`, `src/lobj.lisp`, `src/lreg.lisp`, `src/lexpr.lisp`, `src/linl.lisp`, `src/lstmt.lisp`, `src/lout.lisp` | `xcc_bitcode`, `xcc_run_*`, `xcc_*_aot`, `xcc_aotlib`, `xcc_resolute` |
+| Lowering, `--bitcode`, `--lisp`, `--image`, `--exe`, `-k`, `--frame`, `--native` | `src/ir*.lisp`, `src/lower.lisp`, `src/lctype.lisp`, `src/lobj.lisp`, `src/lreg.lisp`, `src/lexpr.lisp`, `src/lbitf.lisp`, `src/linl.lisp`, `src/lstmt.lisp`, `src/lout.lisp` | `xcc_bitcode`, `xcc_run_*`, `xcc_*_aot`, `xcc_aotlib`, `xcc_resolute` |
 | Link (`-o`, `-nostdlib`, `--cbcaot`, `--cbcaot-a64`, `--libc-dir`, archive member selection, `cbcaot --exec`) | `src/main.lisp`, `src/ar.lisp` | `xcc_cclink`, `xcc_march`, `xcc_exec`, `xcc_nocc` |
 
 The store is a structure of arrays of fixed size: no allocation as it runs. pp.c's token buffers are ranges of one
