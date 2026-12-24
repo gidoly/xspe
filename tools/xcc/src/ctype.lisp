@@ -334,7 +334,7 @@
   (declare (type (unsigned-byte 32) ty) (type (signed-byte 64) v))
   (let ((w (logand ty 255)) (k (ash ty -8)))
     (declare (type (unsigned-byte 32) w k))
-    (cond ((= k +k-bool+) (logand v 1))
+    (cond ((= k +k-bool+) (if (/= v 0) 1 0))
           ((and (= k +k-uint+) (< w 64)) (ldb (byte w 0) v))
           ((and (= k +k-sint+) (< w 64))
            (let ((x (ldb (byte w 0) v)))
