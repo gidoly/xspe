@@ -230,4 +230,5 @@
                   collect (ph-lines (format nil "#define stdc_~A(x) __sb(stdc_~A, x)" n n))))))))
 
 (defparameter *math-preludes*
-  (list (list "math.h" (ph-math-h))))
+  (list (list "math.h" (ph-math-h))
+        (list "float.h" (ph-float-h))))
