@@ -70,8 +70,7 @@ front end, because an argument's kind (a promoted variadic one, a copy the calle
 
 ## Left out for now
 
-* **Unwinding.** No landing pads and no unwind tables. C++ exceptions and Rust's unwinding panic need them: a
-  table in the image, a lookup in the C library and edges that the optimizers keep. See the choice below.
+* **Unwinding.** Designed below, not built. It waits for C++.
 * **Values of its own.** The IR has no SSA values and no register allocator. The C front end keeps objects in
   registers by its own analysis of the C tree (`lreg.lisp`), and inlines from the tree (`linl.lisp`). A second
   front end has neither. See the choice below.
@@ -81,17 +80,26 @@ front end, because an argument's kind (a promoted variadic one, a copy the calle
 * **Vectors, 128-bit values, `long double`, big-endian targets.** xcc refuses them today.
 * **Debug types.** Only source lines.
 
-## For the maintainer
+## Unwinding (designed, not built)
 
-Unwinding, before C++ starts:
+The maintainer's decision: how a stack unwinds is a fact of the ABI, not of the IR. xcc's targets go down to
+machines with words and ones' complement (the CDC 6600), where no table format or unwinder exists. So the IR says
+only what must happen:
 
-* (a) Tables, with no cost on the path that does not throw. Recommended: the two others cost run time.
-* (b) A flag that each call returns and the caller tests.
-* (c) `setjmp` at each `try` and each object with a destructor.
+* a **cleanup**: code that runs when control leaves a region by unwinding (a destructor, a Rust drop);
+* a **handler**: a place that takes control when an unwind leaves the region, with the filter that selects it (the
+  front end's type identity, opaque to the IR);
+* an **unwind edge**: this call can leave by unwinding, to the innermost region's cleanup or handler;
+* **raise** and **resume**: start an unwind, and continue one after a cleanup.
 
-Values, before the second front end:
+A front end writes these. It never names a table, a personality routine or a flag. Each target and ABI declares how
+they are realised, in its own description:
 
-* (a) Keep value slots. Each front end allocates its own objects' registers.
-* (b) Give the IR virtual registers and move `lreg.lisp`'s allocation below it, from the words or from a list of
-  uses that each front end gives. Recommended. It changes xcc's output, so it is its own change, with its own
-  measurements.
+| Realisation | For | The path that does not unwind |
+| --- | --- | --- |
+| Tables that the unwinder reads | Itanium C++ ABI, x86-64, the first one | no instruction |
+| A flag that each call that can unwind tests | a target with no unwinder or table support | one test and branch a call |
+
+A further ABI declares its own (Windows' tables, ARM's EHABI). The edges are in the IR in both cases, so the
+optimizers keep a landing that no branch reaches, whatever realises it. A realisation assumes no byte addresses and
+no two's complement: a flag is a truth value, and a filter is an identity that is only compared.
