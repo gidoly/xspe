@@ -109,6 +109,29 @@ extern const uint64_t cbc_aot_fns[];
 uint64_t CTIL_N(aot_call)(uint32_t slot, uint64_t pc, uint64_t sig, uint64_t regs, uint64_t fault);
 uint32_t CTIL_N(aot_tls_reset)(uint32_t slot);
 
+/* An object of an image that unwinds (xcc -fexceptions, src/rec/aoteh.lisp) defines cbc_aot_unwinds, and needs
+ * cbc_aot_eh_runtime: this file built with -fexceptions, so that a call into the image that the host's unwinder
+ * leaves puts the thread's state back, and with the unwind tables that the unwinder reads. Another build of the
+ * runtime leaves the name undefined, and the link says it */
+#if defined(__ELF__) && defined(__EXCEPTIONS) && !defined(__xspe_cc__)
+#define CBC_AOT_EH 1
+const char cbc_aot_eh_runtime = 1;
+extern const char cbc_aot_unwinds[] __attribute__((weak));
+void CTIL_N(aot_eh_save)(uint32_t slot, uint64_t at);
+void CTIL_N(aot_eh_restore)(uint32_t slot, uint64_t at);
+
+struct eh_guard {
+	uint32_t slot, armed;
+	uint64_t state[17];
+};
+
+static void eh_leave(struct eh_guard *g)
+{
+	if (g->armed)
+		CTIL_N(aot_eh_restore)(g->slot, (uint64_t)(uintptr_t)g->state);
+}
+#endif
+
 #define CBC_AOT_THREADS 256u /* runtime.lisp's +aot-threads+ */
 #define CBC_AOT_SIGNAL_SLOT (CBC_AOT_THREADS - 1) /* the state of a signal's handler (signal_run) */
 
@@ -361,10 +384,15 @@ __asm__(".text\n"
 	".hidden cbc_aot_enter\n"
 	".type cbc_aot_enter, @function\n"
 	"cbc_aot_enter:\n"
+	"	.cfi_startproc\n"
+	/* the stub's call pushed its place, popped at once: the host caller's return is below it */
+	"	.cfi_def_cfa_offset 16\n"
 	"	pop %r11\n"
+	"	.cfi_def_cfa_offset 8\n"
 	"	movslq -4(%r11), %rax\n"
 	"	mov 8(%r11,%rax), %rax\n"
 	"	sub $120, %rsp\n"
+	"	.cfi_def_cfa_offset 128\n"
 	"	mov %rdi, 0(%rsp)\n"
 	"	mov %rsi, 8(%rsp)\n"
 	"	mov %rdx, 16(%rsp)\n"
@@ -384,7 +412,9 @@ __asm__(".text\n"
 	"	call cbc_aot_call@PLT\n"
 	"	movq %rax, %xmm0\n"
 	"	add $120, %rsp\n"
+	"	.cfi_def_cfa_offset 8\n"
 	"	ret\n"
+	"	.cfi_endproc\n"
 	".size cbc_aot_enter, .-cbc_aot_enter\n");
 #elif defined(__aarch64__)
 /* AArch64: the `adrp x17, stub; br x17` that load wrote over the function's first word (ways.h) went to its stub
@@ -2066,8 +2096,22 @@ CBCAOT_EXPORT uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs)
 		regs = packed;
 	}
 #endif
-	r = CTIL_N(aot_call)(slot, pc, (uint64_t)(uintptr_t)(desc + 8), (uint64_t)(uintptr_t)regs,
-			     (uint64_t)(uintptr_t)&fault);
+	{
+#ifdef CBC_AOT_EH
+		/* armed until the call comes back: an unwind through it runs eh_leave on the way */
+		struct eh_guard g __attribute__((cleanup(eh_leave)));
+
+		g.slot = slot;
+		g.armed = cbc_aot_unwinds != 0;
+		if (g.armed)
+			CTIL_N(aot_eh_save)(slot, (uint64_t)(uintptr_t)g.state);
+#endif
+		r = CTIL_N(aot_call)(slot, pc, (uint64_t)(uintptr_t)(desc + 8), (uint64_t)(uintptr_t)regs,
+				     (uint64_t)(uintptr_t)&fault);
+#ifdef CBC_AOT_EH
+		g.armed = 0;
+#endif
+	}
 	call_end(fault);
 	return r;
 }

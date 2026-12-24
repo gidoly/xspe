@@ -14,7 +14,15 @@
 ;;;; The unwind slot, at the thread pointer: the flag, the raised identity, the raised value, and the return
 ;;;; address that the trampoline looks up.
 ;;;;
-;;;; An image in which no front end raises or catches has none of this: every operation here then writes no word.
+;;;; NATIVE (EH-NATIVE) is a third way, for an image that the host enters and that an ahead-of-time translator
+;;; makes (tools/cbcaot): the frames get the host ABI's own unwind tables, so that the host's unwinder, its
+;;; exceptions and its forced unwinds go through them. The image holds, for each call inside a region, its return
+;;; address and the landing pad, which the translator enters with the host's exception object in R(0); it gives
+;;; the frame its registers back itself. A function with a pad saves every callee-saved register, as the frames an
+;;; unwind skipped did not give theirs back. There is no raise and no handler here: a front end of such an image
+;;; has cleanups only.
+;;;
+;;; An image in which no front end raises or catches has none of this: every operation here then writes no word.
 ;;;; The first raise or region found starts the first pass again, so that the calls before it have their edges.
 ;;;; The optimizers do not see a table's unwind edge yet, so with tables a function with a landing pad is not
 ;;;; optimised, and a pinned exit keeps the passes that leave a function with a pinned label alone out of every
@@ -30,8 +38,8 @@
 (defconstant +eh-status+ 134 "the status of a program that ends by an unwind that nothing takes")
 
 (defun ir-unwind-reset ()
-  "a new image: nothing unwinds"
-  (setf (lw unwinds) 0 (lw site-off) +nooff+ (lw eh-off) 0 (lw tramp-lab) 0))
+  "a new image: nothing unwinds, but with native unwinding every frame may be unwound"
+  (setf (lw unwinds) (if (= (lw eh-native) 1) 2 0) (lw site-off) +nooff+ (lw eh-off) 0 (lw tramp-lab) 0))
 
 (defun ir-uses-unwind ()
   "a front end raises or catches: the target's ABI must say how"
@@ -43,6 +51,23 @@
           (setf (lw unwinds) 1 (lw eh-off) at (lw big-new) 1)))))
 
 (defun ir-tables-p () (= (tg-unwind (lw tg)) 1))
+
+;;; a front end that lowers a region's cleanup on another path says how many of the regions it is in enclose it
+(defun ir-region-keep (n)
+  "with native unwinding, only the outermost N regions enclose what follows -> what IR-REGION-BACK takes"
+  (declare (type (unsigned-byte 32) n))
+  (let ((was (lw nregion)))
+    (declare (type (unsigned-byte 32) was))
+    (when (ir-native-p) (setf (lw nregion) n))
+    was))
+
+(defun ir-region-back (was)
+  "the regions that IR-REGION-KEEP left out enclose what follows again"
+  (declare (type (unsigned-byte 32) was))
+  (setf (lw nregion) was)
+  0)
+
+(defun ir-native-p () (= (lw unwinds) 2))
 
 (defun ir-eh-slot (way r field)
   "R to the unwind slot's FIELD (+ir-save+) or from it (+ir-restore+)"
@@ -91,7 +116,7 @@
       (lrefuse "unwind regions " (:udec +regions-cap+) " deep")
       (setf (lw region (lw nregion)) pad (lw nregion) (+ (lw nregion) 1)))
   ;; a flag's edges are branches, which the optimizers follow; a table's are not
-  (when (and (lw-ok) (ir-tables-p)) (setf (opt active) 0)))
+  (when (and (lw-ok) (or (ir-native-p) (ir-tables-p))) (setf (opt active) 0)))
 
 (defun ir-region-end ()
   (when (> (lw nregion) 0) (setf (lw nregion) (- (lw nregion) 1))))
@@ -104,7 +129,7 @@
 
 (defun ir-site-here ()
   "just after a call's word: its return address, where the table needs it"
-  (if (and (= (lw unwinds) 1) (ir-tables-p))
+  (if (or (and (= (lw unwinds) 1) (ir-tables-p)) (and (ir-native-p) (/= (ir-pad-here) 0)))
       (let ((l (ir-new-label)))
         (declare (type (unsigned-byte 32) l))
         (ir-label l)
@@ -160,6 +185,9 @@
   "the call whose return address is SITE (IR-SITE-HERE) can leave by unwinding. The words from FROM to here
    brought its values back; R(d + 1) is free"
   (declare (type (unsigned-byte 32) site from d))
+  ;; native: the pad itself is the landing, as no value of the call is brought back there
+  (when (and (ir-native-p) (/= (ir-pad-here) 0))
+    (ir-site-add site (ir-pad-here) 0))
   (when (= (lw unwinds) 1)
     (let ((pad (ir-pad-here)))
       (declare (type (unsigned-byte 32) pad))
@@ -208,6 +236,8 @@
    it. R(d) is free"
   (declare (type (unsigned-byte 32) identity value d))
   (ir-uses-unwind)
+  (when (ir-native-p)
+    (lrefuse "a raise in an image with native unwinding, whose front end has cleanups only"))
   (when (lw-ok)
     (ir-eh-slot +ir-save+ identity +eh-identity+)
     (ir-eh-slot +ir-save+ value +eh-value+)
@@ -218,6 +248,10 @@
    frame's place AT, and no unwind runs until IR-RESUME. R(d) is free"
   (declare (type (unsigned-byte 32) pad at d))
   (ir-label pad)
+  (when (ir-native-p)
+    ;; the host's exception object, which IR-RESUME gives back to the host's unwinder
+    (ir-store 3 0 +r-sp+ (ir-frame-off at))
+    (return-from ir-pad 0))
   (ir-eh-slot +ir-restore+ (rr d) +eh-identity+)
   (ir-store 3 (rr d) +r-sp+ (ir-frame-off at))
   (ir-eh-slot +ir-restore+ (rr d) +eh-value+)
@@ -230,6 +264,8 @@
   "a handler's filter: to the label OTHER unless what was raised at AT has the identity in the register FILTER,
    which is not R(d). A handler of everything says nothing here"
   (declare (type (unsigned-byte 32) at filter other d))
+  (when (ir-native-p)
+    (lrefuse "a handler in an image with native unwinding, whose front end has cleanups only"))
   (ir-load 3 (rr d) +r-sp+ (ir-frame-off at))
   (ir-eq 3 (rr d) (rr d) filter)
   (ir-br-z (rr d) other))
@@ -242,11 +278,33 @@
 (defun ir-resume (at d)
   "after a cleanup, or a handler that does not take it: the unwind of the pad at AT goes on. R(d) is free"
   (declare (type (unsigned-byte 32) at d))
+  (when (ir-native-p)
+    (ir-native-resume at)
+    (return-from ir-resume 0))
   (ir-load 3 (rr d) +r-sp+ (ir-frame-off at))
   (ir-eh-slot +ir-save+ (rr d) +eh-identity+)
   (ir-load 3 (rr d) +r-sp+ (ir-frame-off (+ at 8)))
   (ir-eh-slot +ir-save+ (rr d) +eh-value+)
   (ir-unwind-go d))
+
+(defun ir-native-resume (at)
+  "the host's unwind goes on: to the enclosing region's pad, or out of the function by the host's _Unwind_Resume,
+   which comes back to no one"
+  (declare (type (unsigned-byte 32) at))
+  (let ((pad (ir-pad-here)))
+    (declare (type (unsigned-byte 32) pad))
+    (ir-load 3 0 +r-sp+ (ir-frame-off at))
+    (if (/= pad 0)
+        (ir-br pad)
+        (let ((sig (lw nsigs)) (name (lit-sym "_Unwind_Resume")))
+          (declare (type (unsigned-byte 32) sig name))
+          (if (> (+ sig 4) +sigs-cap+)
+              (lw-full)
+              (progn
+                (setf (lw sigs sig) 118 (lw sigs (+ sig 1)) 58 (lw sigs (+ sig 2)) 105 (lw sigs (+ sig 3)) 0)
+                (ir-call-host (ir-host-function name sig))
+                (ir-halt))))))
+  0)
 
 ;;; ---- the image ------------------------------------------------------------------------------------------
 

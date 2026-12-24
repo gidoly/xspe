@@ -148,6 +148,28 @@
 (defparameter *rec-aot-stub-indjump* 0 "offset in cold stub buffer of shared indirect-jump lookup stub")
 (defparameter *rec-aot-stub-limit* 0 "offset in cold stub buffer of a call's way past the native stack's limit")
 (defparameter *rec-aot-stub-indmiss* 0 "offset in cold stub buffer of shared indirect-miss exit stub")
+
+;; unwind tables (aoteh.lisp): the block's calls that one describes, and where the stubs and a thunk change the frame
+(declaim (type u8 *rec-eh*)
+         (type u32 *rec-eh-n* *rec-aot-stub-frame* *rec-aot-stub-frame-end* *rec-aot-thunk-sub* *rec-aot-thunk-add*)
+         (type u64 *rec-eh-pad-pc*)
+         (type (simple-array u32 (4)) *rec-eh-start* *rec-eh-end* *rec-eh-a* *rec-eh-b*)
+         (type (simple-array u8 (4)) *rec-eh-kind*) (type (simple-array u64 (4)) *rec-eh-pad*))
+(defparameter *rec-eh* 0 "1: the ahead-of-time object has unwind tables")
+(defparameter *rec-eh-pad-pc* 0 "the landing pad of the call being written, 0 for none")
+(defparameter *rec-eh-n* 0)
+(defparameter *rec-eh-start* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
+  "each call's first byte in *rec-code*")
+(defparameter *rec-eh-end* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-eh-kind* (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0)
+  "0: the CFA is rsp + A at the call; 1: it is *(rsp + A) + B, a call into C")
+(defparameter *rec-eh-a* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-eh-b* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *rec-eh-pad* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *rec-aot-stub-frame* 0 "the frame stub's call in the stubs' buffer, and past it")
+(defparameter *rec-aot-stub-frame-end* 0)
+(defparameter *rec-aot-thunk-sub* 0 "past a thunk's SUB of rsp, and past its ADD")
+(defparameter *rec-aot-thunk-add* 0)
 (defparameter *rec-aot-stub-epilogue* 0 "offset in cold stub buffer of shared block epilogue stub")
 (defparameter *rec-aot-plan* (make-array 16 :element-type '(unsigned-byte 16) :initial-element 65535)
   "the frame's guest GPR of each alias register (*rec-alias-regs*' order), 65535 none")
@@ -1212,7 +1234,7 @@
 (defun rec-prologue-begin ()
   "reset block emission state, choose callee-saved registers, emit the early-exit epilogue at offset 0 -> entry offset.
    Ahead of time (*rec-aot* = 1) blocks share one cold epilogue at the end of .text instead of repeating it at 0."
-  (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0
+  (setq *rec-pos* 0 *rec-dirty* 0 *rec-exit* 0 *rec-npc-set* 0 *rec-aot-nrel* 0 *rec-aot-ended* 0 *rec-eh-n* 0
         *rec-scold-n* 0 *rec-tcold-n* 0 *rec-fp-cur-word* *rec-fp-chain-word*
         *rec-exit-probes* 0 *rec-exit-ntargets* 0 *rec-exit-target0* 0 *rec-exit-target1* 0
         *rec-blk-known* 0 *rec-blk-exit-n* 0 *rec-blk-exit-t0* 0 *rec-blk-exit-t1* 0)
@@ -1777,6 +1799,13 @@
 (defmacro define-rec-fixed-frame-aot (ind-target-reg)
   "host-neutral fixed-frame save helper and non-native-call AOT hooks shared by emit{a64,rv64,ppc}.lisp"
   `(progn
+     ;; no unwind tables without the host's calls
+     (defun rec-aot-eh-enter () nil)
+     (defun rec-aot-eh-leave () nil)
+     (defun rec-aot-eh-note (start kind a b)
+       (declare (type u32 start a b) (type u8 kind) (ignore start kind a b)) nil)
+     (defun rec-aot-emit-landing (kind a pad)
+       (declare (type u8 kind) (type u32 a) (type u64 pad) (ignore kind a pad)) nil)
      (defun rec-choose-saved ()
        "fixed-frame host saves all callee-saved registers in prologue; no dynamic push list"
        (setq *rec-npush* 0)

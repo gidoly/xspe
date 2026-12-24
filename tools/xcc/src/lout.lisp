@@ -169,7 +169,8 @@
   (let* ((start 0)
          (has-dbg (if (and (= (mn debug-info) 1) (> (lw ndbg) 0)) 1 0))
          (native (logior (if (or (= (mn native-memory) 1) (= (mn link-mode) 1)) 3 0)
-                         (if (= has-dbg 1) 4 0))))
+                         (if (= has-dbg 1) 4 0)
+                         (if (= (lw unwinds) 2) 8 0))))
     (declare (type (unsigned-byte 64) start) (type (unsigned-byte 32) has-dbg native))
     (dotimes (i (lw nisy))
       (when (and (= (lw isy-func i) 1) (/= (lw isy-name i) +nooff+) (name-is (lw isy-name i) "__xcc_start"))
@@ -210,6 +211,15 @@
         (dotimes (k (- (* 8 (ceiling nlen 8)) nlen)) (out-byte 0))
         (out-sig sg)
         (dotimes (k (- (* 8 (ceiling slen 8)) slen)) (out-byte 0))
+        (lo-line)))
+    (when (= (lw unwinds) 2)
+      ;; CBCUNWD1, the calls inside regions, for an ahead-of-time translator's unwind tables (irunwind.lisp):
+      ;; magic, n, then each call's return address and landing pad as word indices
+      (out-le #x3144574E55434243 8)
+      (out-le (lw nsite) 8)
+      (dotimes (i (lw nsite))
+        (out-le (lw lab (lw site-ra i)) 8)
+        (out-le (lw lab (lw site-land i)) 8)
         (lo-line)))
     (when (= has-dbg 1)
       ;; CBCLINE1 debug line trailer (C4): magic, nfiles, nentries, file table, (word, file_id, line) triples

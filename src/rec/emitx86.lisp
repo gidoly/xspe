@@ -2165,6 +2165,8 @@
    there, to come back to RET-PC through the table"
   (declare (type u64 ret-pc) (ignorable ret-pc))
   (x86-64-only
+    ;; frames under a running function are never dropped where there are unwind tables
+    (when (= *rec-eh* 1) (return-from rec-aot-emit-limit-check nil))
     (rec-x86-ctx (rec-form cmp.r64.r/m64) 4 #x830)
     (rec-x86 (rec-form jae.rel32) 0 0 0 0)
     (let ((over *rec-pos*))
@@ -2189,8 +2191,13 @@
         (rec-aot-note target kind)
         (rec-aot-emit-jump 0 12)
         (rec-patch-rel32 over)))
-    (rec-x86 (rec-form call.rel32) 0 0 0 0)
-    (rec-aot-note target kind))
+    (rec-aot-eh-enter)
+    (let ((start *rec-pos*))
+      (declare (type u32 start))
+      (rec-x86 (rec-form call.rel32) 0 0 0 0)
+      (rec-aot-note target kind)
+      (rec-aot-eh-note start 0 (if (= *rec-eh-pad-pc* 0) 8 40) 0))
+    (rec-aot-eh-leave))
   nil)
 
 (defun rec-aot-emit-leaf-marker ()
@@ -2260,7 +2267,12 @@
       (when (= in-frame 1) (rec-aot-callr-flush-csave))
       (rec-store-u64 (rec-gpr-off 254) ret-pc)
       (rec-aot-emit-limit-check ret-pc)
-      (rec-x86 (rec-glue :call-reg) 0 2 0 0)))
+      (rec-aot-eh-enter)
+      (let ((start *rec-pos*))
+        (declare (type u32 start))
+        (rec-x86 (rec-glue :call-reg) 0 2 0 0)
+        (rec-aot-eh-note start 0 (if (= *rec-eh-pad-pc* 0) 8 40) 0))
+      (rec-aot-eh-leave)))
   nil)
 
 (defun rec-aot-emit-ret (kept)
@@ -2376,7 +2388,9 @@
       ;; the address after it and a jump: the host pairs each return with a call, and one without puts every return
       ;; after it off by one
       (setq frame *rec-pos*)
+      (setq *rec-aot-stub-frame* *rec-pos*)
       (rec-x86 (rec-form call.r/m64) 0 0 0 0)
+      (setq *rec-aot-stub-frame-end* *rec-pos*)
       ;; the frame's return comes here
       (rec-x86 (rec-glue :pop) 0 0 0 0)
       ;; slow return (kind 9): the native frames dropped, the block of the pc in rax; r254 is in the state
@@ -2526,6 +2540,56 @@
     :i386 (nil))
   nil)
 
+;;; ---- unwind tables (aoteh.lisp) ----------------------------------------------------------------------
+
+(defun rec-aot-eh-enter ()
+  "before a call with a landing pad (*rec-eh-pad-pc*): what the pad needs and the host's unwinder does not give
+   back, pushed: :context, :membase, r255's register, and 8 bytes for rsp's alignment"
+  (x86-64-only
+    (when (/= *rec-eh-pad-pc* 0)
+      (rec-x86 (rec-form push.r64) 0 (rec-reg :context) 0 0)
+      (rec-x86 (rec-form push.r64) 0 (rec-reg :membase) 0 0)
+      (rec-x86 (rec-form push.r64) 0 (rec-aot-sp-reg) 0 0)
+      (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 8)))
+  nil)
+
+(defun rec-aot-eh-leave ()
+  "after that call came back"
+  (x86-64-only
+    (when (/= *rec-eh-pad-pc* 0)
+      (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 32)))
+  nil)
+
+(defun rec-aot-eh-note (start kind a b)
+  "the call from START to here, its frame KIND with A and B (*rec-eh-kind*), lands at *rec-eh-pad-pc*"
+  (declare (type u32 start a b) (type u8 kind))
+  (when (and (= *rec-eh* 1) (< *rec-eh-n* 4))
+    (let ((i *rec-eh-n*))
+      (declare (type u32 i))
+      (setf (aref *rec-eh-start* i) start (aref *rec-eh-end* i) *rec-pos* (aref *rec-eh-kind* i) kind
+            (aref *rec-eh-a* i) a (aref *rec-eh-b* i) b (aref *rec-eh-pad* i) *rec-eh-pad-pc*)
+      (setq *rec-eh-n* (+ i 1))))
+  nil)
+
+(defun rec-aot-emit-landing (kind a pad)
+  "the landing stub of a call of KIND (rec-aot-eh-note): rsp is the call's, rax the exception object. A call into C
+   is undone first (its stack arguments, then REC-AOT-HCALL-RESTORE), then the pushes of REC-AOT-EH-ENTER; r0 is
+   the object, and on to the pad's block at PAD by its own way in"
+  (declare (type u8 kind) (type u32 a) (type u64 pad) (ignorable kind a pad))
+  (x86-64-only
+    (when (= kind 1)
+      ;; A = 24 + the bytes of the stack arguments
+      (when (> a 24) (rec-x86 (rec-form add.r/m64.imm32) 0 4 0 (- a 24)))
+      (rec-aot-hcall-restore))
+    (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 8)
+    (rec-x86 (rec-form pop.r64) 0 (rec-aot-sp-reg) 0 0)
+    (rec-x86 (rec-form pop.r64) 0 (rec-reg :membase) 0 0)
+    (rec-x86 (rec-form pop.r64) 0 (rec-reg :context) 0 0)
+    (rec-x86-ctx (rec-glue :store 64) 0 (rec-gpr-off 0))
+    (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
+    (rec-aot-note pad 8))
+  nil)
+
 (defun rec-aot-stack-args (mask count)
   "Push spilled scalar arguments right to left, with any alignment padding above the last argument."
   (declare (type u32 mask count) (ignorable mask count))
@@ -2586,6 +2650,7 @@
   (rec-host-case
     :x86-64 (
       (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 120)
+      (setq *rec-aot-thunk-sub* *rec-pos*)
       (rec-x86-aot-save-int-args)
       (dotimes (k 8)
         (rec-x86-at (rec-form movsd.xmm/m64.xmm) k 4 (+ 48 (* 8 k)) 0))
@@ -2596,6 +2661,7 @@
       (rec-aot-note 0 0)
       (rec-x86 (rec-form movq.xmm.r/m64) 0 0 0 0)
       (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 120)
+      (setq *rec-aot-thunk-add* *rec-pos*)
       (rec-x86 (rec-form ret) 0 0 0 0))
     :i386 (nil))
   nil)
