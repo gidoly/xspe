@@ -46,7 +46,7 @@
 ;; of each memory of the program being made
 (defvar *pixel-memory-at* (make-array 16 :element-type 'u32 :initial-element 0) "where it begins in the data, in words; of one that has pages the block's word that tells it")
 (defvar *pixel-page* (make-array 16 :element-type 'u32 :initial-element 0) "a page's words, or 0: it has no pages")
-(defvar *pixel-band* (make-array 16 :element-type 'u32 :initial-element 0) "the node of the first word of the line's table, when it has")
+(defvar *pixel-band* (make-array 16 :element-type 'u32 :initial-element 0) "the node of the first word of the line's table, when it has; of one on the card the node of its first row, or 0")
 
 (defun pixel-data (at)
   "the node of the data's word at the node AT"
@@ -54,14 +54,16 @@
   (sxg-up (sxg-node "add" (sxg-param (sxg-const 0)) at)))
 
 (defconstant +pixel-card+ #xFFFFFFFF "*PIXEL-PAGE* of a memory that stays on the card: *PIXEL-MEMORY-AT* is its rows' words, as a power of two")
+(defconstant +pixel-no-memory+ #xFFFFFFFE "*PIXEL-PAGE* of a memory that nothing gives: reading it is no graph, *PIXEL-WHY* 6")
 
 (defun core:pixel-word (memory width place)
   (declare (type u32 memory width place))
   (when (= (aref *pixel-page* memory) +pixel-card+)
-    (let ((k (aref *pixel-memory-at* memory)))
-      (declare (type u32 k))
+    (let* ((k (aref *pixel-memory-at* memory)) (first (aref *pixel-band* memory)) (row (sxg-node "shr" place (sxg-const k))))
+      (declare (type u32 k first row))
       (return-from core:pixel-word
-        (sx-mem-read (sxg-node "and" place (sxg-const (- (ash 1 k) 1))) (sxg-node "shr" place (sxg-const k))))))
+        (sx-mem-read (sxg-node "and" place (sxg-const (- (ash 1 k) 1))) (if (= first 0) row (sxg-node "add" row first))))))
+  (when (= (aref *pixel-page* memory) +pixel-no-memory+) (setq *pixel-why* 6) (return-from core:pixel-word (sxg-const 0)))
   (let* ((k (if (<= width 8) 2 (if (<= width 16) 1 0))) (page (aref *pixel-page* memory)) (at (aref *pixel-memory-at* memory))
          (w (if (= page 0)
                 (pixel-data (sxg-node "add" (sxg-const at) (sxg-node "shr" place (sxg-const k))))

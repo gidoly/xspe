@@ -11,6 +11,8 @@
 ;;;;   *PIXEL-STORE-N*                            how many stores the program made since (PIXEL-BEGIN), in their order, and of
 ;;;;                                              each *PIXEL-STORE-PLACE*, -VALUE* and -WHEN*, a node (WHEN 0 or 1), and
 ;;;;                                              *PIXEL-STORE-STORAGE*, the number of its memory
+;;;;   *PIXEL-STORE-KEEP*                         and of each the bits of its word that are not this pixel's, a node: 0 where
+;;;;                                              the word is all its own (*PIXEL-MERGE*)
 ;;;;   (pixel-storage NAME file)                  that number for a memory, by any of its names
 ;;;;
 ;;;;   (NAME-kind word)                           which instruction WORD is, a number, or -1
@@ -39,6 +41,11 @@
 ;;;; that reads that storage, by whatever name, must see it (the GS's depth and colour may be one word): the read is then
 ;;;; the value stored where the places are equal and the store is made.
 ;;;;
+;;;; A pixel can be a part of a word, whose other pixels a graphics chip draws at the same time. A rule says so by its value,
+;;;; (logior (logand OLD KEEP) NEW), OLD the word read at the store's own place. *PIXEL-MERGE* 1 has OLD be 0 there: the value
+;;;; is NEW, and the host changes the word's other bits in one step with whoever else does (an AND and an OR), or stores the
+;;;; whole word where KEEP is 0.
+;;;;
 ;;;; Another pixel's store is another matter, since a graphics chip runs them at once. A memory that is stored to is read by
 ;;;; the same name only at the store's own place; at any other it has another name, a view, and is what it was before the
 ;;;; program began (the PS1 draws into TARGET and reads its texels from VRAM). So all the places of a program under a name
@@ -47,18 +54,21 @@
 (in-package :core)
 
 (defconstant +pixel-stores+ 8 "the stores of one pixel's program at most")
-(declaim (type (simple-array u32 (8)) *pixel-store-storage* *pixel-store-place* *pixel-store-value* *pixel-store-when*)
+(declaim (type (simple-array u32 (8)) *pixel-store-storage* *pixel-store-place* *pixel-store-value* *pixel-store-when* *pixel-store-keep*)
+         (type bit *pixel-merge*)
          (type (simple-array u32 (16)) *pixel-own-place* *pixel-own-use*) (type u32 *pixel-store-n* *pixel-why*))
 (defvar *pixel-store-storage* (make-array 8 :element-type 'u32 :initial-element 0))
 (defvar *pixel-store-place* (make-array 8 :element-type 'u32 :initial-element 0))
 (defvar *pixel-store-value* (make-array 8 :element-type 'u32 :initial-element 0))
 (defvar *pixel-store-when* (make-array 8 :element-type 'u32 :initial-element 0))
+(defvar *pixel-store-keep* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *pixel-merge* 0 "1: the host puts a store's value and the word's other bits together, so the rules do not read them")
 (defvar *pixel-own-place* (make-array 16 :element-type 'u32 :initial-element 0) "the place of each memory name that is stored by, its node + 1")
 (defvar *pixel-own-use* (make-array 16 :element-type 'u32 :initial-element 0) "bit 0 the program stores by that name, bit 1 it has two places")
 (defparameter *pixel-store-n* 0)
 (defparameter *pixel-why* 0 "0, or why a program is no graph: 1 a word of no instruction, 2 too many stores, 3 a memory that it stores
  to has a second place under the same name, 4 no host reads its memories, 5 it reads
- a register that has no value, *PIXEL-UNSET*")
+ a register that has no value, *PIXEL-UNSET*, 6 the place it draws by does not give it a memory that it reads")
 (defconstant +pixel-unset+ #xFFFFFFFF "what NODES has for a register without a value, where the caller wants that seen")
 (declaim (type u32 *pixel-unset*))
 (defparameter *pixel-unset* 0 "the number (PIXEL-REGISTER) of the register that was read without a value")
@@ -89,14 +99,14 @@
     (when (and (= (aref *pixel-own-use* name) 3) (= *pixel-why* 0)) (setq *pixel-why* 3)))
   nil)
 
-(defun pixel-store (storage place value when)
-  (declare (type u32 storage place value when))
+(defun pixel-store (storage place value when keep)
+  (declare (type u32 storage place value when keep))
   (if (>= *pixel-store-n* +pixel-stores+)
       (setq *pixel-why* 2)
       (let ((i *pixel-store-n*))
         (declare (type u32 i))
         (setf (aref *pixel-store-storage* i) storage (aref *pixel-store-place* i) place
-              (aref *pixel-store-value* i) value (aref *pixel-store-when* i) when)
+              (aref *pixel-store-value* i) value (aref *pixel-store-when* i) when (aref *pixel-store-keep* i) keep)
         (setq *pixel-store-n* (+ i 1))))
   nil)
 
@@ -150,9 +160,11 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(define-pixel-nodes pixel-register pixel-registers pixel-storage *pixel-store-storage* pixel-begin pixel-const pixel-word pixel-field pixel-seen *pixel-word-nodes* *pixel-word-n* pixel-given +pixel-unset+ *pixel-unset* pixel-buffer-word *pixel-store-n*
-            *pixel-store-place* *pixel-store-value* *pixel-store-when* *pixel-why*))
+            *pixel-store-place* *pixel-store-value* *pixel-store-when* *pixel-store-keep* *pixel-merge* *pixel-why*))
 
-  (defvar *pixel-programs* nil "((name isa ((file . number) ...) (storage ...)) ...): DEFINE-PIXEL-NODES's")
+  (defvar *pixel-programs* nil "((name isa ((file . number) ...) (storage ...) ((instruction kind word reads writes fields) ...)) ...): DEFINE-PIXEL-NODES's.
+   KIND is NAME-KIND's number, WORD the instruction with its fields 0, READS and WRITES are places in the registers' list, and FIELDS
+   ((field at width) ...), a part of the word that has no name among them, or nil: the rule reads nothing of its word")
 
   (defun pixel-stored-names (cuts)
     "the memory names that the instructions of CUTS store by"
@@ -168,6 +180,16 @@
 
   (defvar *pixel-stored* nil "PIXEL-STORED-NAMES of the program being made")
 
+  (defun pixel-kept (old v steps)
+    "KEEP where the value V of STEPS is (logior (logand OLD KEEP) NEW) and nothing else has OLD, or nil"
+    (labels ((times (x) (cond ((consp x) (reduce #'+ (mapcar #'times x))) ((eq x old) 1) (t 0))))
+      (let ((x (third (find-if (lambda (s) (and (eq (first s) :value) (eq (second s) v))) steps))))
+        (and (consp x) (eq (first x) 'logior) (= (length x) 3)
+             (let ((kept (second x)))
+               (and (consp kept) (eq (first kept) 'logand) (= (length kept) 3) (eq (second kept) old)
+                    ;; once where it is read, and once here
+                    (= (times steps) 2) (third kept)))))))
+
   (defun pixel-insn-form-1 (cut isa registers storages read)
     "PIXEL-INSN-FORM's, thrown out of by BODY-CUT-REFUSE"
     (destructuring-bind (insn steps operands) cut
@@ -177,7 +199,11 @@
                              (loop for (f nil w) in fields collect (list f 0 (1- (ash 1 w))))))
              (binds (append (loop for (r . v) in operands collect (let ((n (position r registers :test #'equal))) (list v `(pixel-given (aref nodes ,n) ,n))))
                             (loop for (f at w) in fields collect (list f `(pixel-field (ldb (byte ,w ,at) insn) ,at ,w)))))
-             (writes nil))
+             (writes nil)
+             ;; ((v old keep) ...): the store of V is what it keeps of OLD, the word read at its place, and what is new
+             (merges (loop for (kind memory place v) in steps when (eq kind :store)
+                           append (loop for (k old m p) in steps when (and (eq k :read) (same-name-p m memory) (eql p place))
+                                        append (let ((keep (pixel-kept old v steps))) (when keep (list (list v old keep))))))))
         (labels ((in-p (v x) (if (consp x) (some (lambda (y) (in-p v y)) x) (eq v x)))
                  (node (v) (if (integerp v) `(pixel-const ,(ldb (byte 32 0) v)) v))
                  (range (v) (if (integerp v) (list v v) (cdr (assoc v ranges))))
@@ -218,12 +244,16 @@
                              (value at `(if ,(whole when) ,(whole place) 0))
                              (setq place at)))
                          (inside memory place)
-                         (add v `(pixel-seen ,(storage memory) ,(node place) (,read ,memory ,(node place))) 0 (1- (ash 1 (pixel-width key memory))))))
+                         (let ((seen `(pixel-seen ,(storage memory) ,(node place) (,read ,memory ,(node place)))))
+                           (add v (if (find v merges :key #'second) `(if (= *pixel-merge* 1) (pixel-const 0) ,seen) seen)
+                                0 (1- (ash 1 (pixel-width key memory)))))))
                 (:write (fits (car (second s)) (third s)) (push s writes))
                 (:store (destructuring-bind (memory place v when) (cdr s)
                           (inside memory place) (fits memory v)
                           (push `(pixel-own ,(position memory *pixel-stored* :test #'same-name-p) ,(node place) 1) writes)
-                          (push `(pixel-store ,(storage memory) ,(node place) ,(node v) ,(node (or when 1))) writes)))))
+                          (let ((merge (find v merges :key #'first)) (kept (intern (format nil "~A-KEPT" v) :core)))
+                            (when merge (value kept (third merge)))
+                            (push `(pixel-store ,(storage memory) ,(node place) ,(node v) ,(node (or when 1)) ,(node (if merge kept 0))) writes))))))
             `(let* ,binds
                (declare (type u32 ,@(mapcar #'first binds)) (ignorable ,@(mapcar #'first binds)))
                ,@(loop for w in (reverse writes)
@@ -267,13 +297,21 @@
                                             append (loop for s in steps
                                                          when (eq (car s) :read) collect (body-storage key (third s))
                                                          when (eq (car s) :store) collect (body-storage key (second s))))))
+         (instructions (loop for (i steps operands) in cuts
+                             collect (labels ((number (r) (position r registers :test #'equal))
+                                              (has (f x) (if (consp x) (some (lambda (y) (has f y)) x) (and x (symbolp x) (same-name-p f x)))))
+                                       (destructuring-bind (parts seen) (multiple-value-list (pixel-word-fields steps))
+                                         (let ((fields (append (insn-fields i) parts)))
+                                           (list (insn-name i) (insn-index i) (insn-match i) (mapcar (lambda (o) (number (car o))) operands)
+                                                 (loop for s in steps when (eq (car s) :write) collect (number (second s)))
+                                                 (when (some (lambda (f) (has (first f) (remove :write seen :key #'car))) fields) fields)))))))
          (both (find-if (lambda (r) (member (car r) storages)) registers)))
     (dolist (c cuts) (let ((wrong (pixel-reach-wrong isa key c))) (when wrong (error "~S: ~A" isa wrong))))
     ;; a memory read or written at a constant number is a register to BODY-CUT: a computed place would not see it
     (when both (error "~S: the file ~S is used both as registers (~S) and at computed places" isa (car both) both))
     `(progn
        (eval-when (:compile-toplevel :load-toplevel :execute)
-         (setq *pixel-programs* (cons '(,name ,isa ,registers ,storages) (remove ',name *pixel-programs* :key #'first))))
+         (setq *pixel-programs* (cons '(,name ,isa ,registers ,storages ,instructions) (remove ',name *pixel-programs* :key #'first))))
        (defun ,name (insn nodes)
          ,(format nil "what the instruction INSN of ~(~A~) writes, as nodes in NODES (PIXEL-REGISTER)" isa)
          (declare (type (unsigned-byte ,(isa-word-bits (find-isa isa))) insn) (type (simple-array u32 (,(length registers))) nodes))
@@ -293,7 +331,7 @@
                 :test (lambda (a b) (and (same-name-p (car a) (car b)) (eql (cdr a) (cdr b)))))
       (error "~S has no register ~S ~@[~S ~]that an instruction reads or writes" name file number)))
 (defmacro pixel-storage (name file)
-  (destructuring-bind (isa registers storages) (cdr (assoc name *pixel-programs*))
-    (declare (ignore registers))
+  (destructuring-bind (isa registers storages instructions) (cdr (assoc name *pixel-programs*))
+    (declare (ignore registers instructions))
     (or (position (body-storage (isa-state (find-isa isa)) file) storages)
         (error "~S has no memory ~S that an instruction reads or writes" name file))))

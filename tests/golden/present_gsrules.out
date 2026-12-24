@@ -1,0 +1,6 @@
+160 primitives, 101 of them drawn there in 87 dispatches, 7 in bands, 12 page by page or pixel by pixel, 2 from a copy of their pages, 0 left to the processor
+103 of them queued, in 33 batches; ended by a sampled page 0, a page of another layout 6
+words apart 0, in all of local memory 0
+65 rules and ways, the rarest in 1 primitives; never there: none
+present: sw: draws 0, skipped 0, clears 0, triangles 0, fragments 0, flips 0, written back 0
+[exit 0]

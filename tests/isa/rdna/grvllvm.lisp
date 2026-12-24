@@ -1,4 +1,4 @@
-;;;; grvllvm.lisp - emit grvrdna.lisp compiled kernels (grvk1/2/4/5 + all 9 PS2 GS shaders) as hex byte lines for llvm-mc -mcpu=gfx1036 disassembly check.
+;;;; grvllvm.lisp - emit grvrdna.lisp compiled kernels (grvk1/2/4/5 + all PS2 GS shaders) as hex byte lines for llvm-mc -mcpu=gfx1036 disassembly check.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :present)
@@ -26,11 +26,8 @@
                 ("gs-clut" ,#'gsvk:gsvk-clut-shader)
                 ("gs-picture" ,#'gsvk:gsvk-picture-shader)
                 ("gs-copy" ,#'gsvk:gsvk-copy-shader)
-                ("gs-sprite" ,#'gsvk:gs-sprite-shader)
-                ("gs-triangle" ,#'gsvk:gs-triangle-shader)
-                ("gs-line" ,#'gsvk:gs-line-shader)
-                ("gs-batch" ,#'gsvk:gsvk-batch-shader)
-                ("gs-paged" ,#'gsvk:gs-paged-shader)))
+                ("gs-batch" ,#'gsvk:gs-batch-shader)
+                ("gs-batch-walk" ,#'gsvk:gs-batch-walk-shader)))
   (funcall (second spec))
   (let ((n (isel::grvrdna-compile)))
     (when (= n 0) (error "grvllvm: ~A refused (why ~D)" (first spec) isel::*grvrdna-why*))

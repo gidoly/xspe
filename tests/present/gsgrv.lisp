@@ -1,9 +1,9 @@
 ;;;; gsgrv.lisp - the PS2 GS shaders (src/isel/guest-gs.lisp) built as grv graphs through sxgrv.lisp and run on grvrun against the CPU GS reference (no GPU hardware needed).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Builds all nine GS shaders (transfer, CLUT load, picture, copy, sprite, triangle, line, batch walker,
-;;;; paged walker) from the shared sink-neutral bodies in src/isel/guest-gs.lisp through src/present/sxgrv.lisp,
-;;;; runs each on src/isel/grvrun.lisp (8 lanes, 64-bit i64/f64, compute bindings 0..3 and atomics), and checks
+;;;; Builds the GS shaders (transfer, CLUT load, picture, copy, and the two of the rules that draw) from
+;;;; src/isel/guest-gs.lisp through src/present/sxgrv.lisp, runs the first four on src/isel/grvrun.lisp (8 lanes, 64-bit
+;;;; i64/f64, compute bindings 0..3 and atomics; what draws is present_gsrules' matter), and checks
 ;;;; bit-exact agreement (0 words apart) with the CPU GS reference (src/isa/gs).
 
 (defpackage :present-gsgrv-test
@@ -136,7 +136,7 @@
   (host-write-string ", words apart ") (host-write-udec apart)
   (host-newline))
 
-;;; ---- 1. Build check: all 9 GS shaders build cleanly through sxgrv (no overflow) -------------------------
+;;; ---- 1. Build check: all GS shaders build cleanly through sxgrv (no overflow) -------------------------
 
 (defun test-build-all ()
   (setq isel::*grv-group-log2* 3)
@@ -147,11 +147,8 @@
     (one "clut" #'gsvk-clut-shader)
     (one "picture" #'gsvk-picture-shader)
     (one "copy" #'gsvk-copy-shader)
-    (one "sprite" #'gs-sprite-shader)
-    (one "triangle" #'gs-triangle-shader)
-    (one "line" #'gs-line-shader)
-    (one "batch" #'gsvk-batch-shader)
-    (one "paged" #'gs-paged-shader))
+    (one "batch" #'gs-batch-shader)
+    (one "batch-walk" #'gs-batch-walk-shader))
   nil)
 
 ;;; ---- 2. Transfer shader across 9 GS formats (including 24-bit cross-word & sub-word atomics) ------------
@@ -313,316 +310,8 @@
     (say-check "copy (snap rows)" why apart))
   nil)
 
-;;; ---- 6. Drawing setup helper (shared by sprite, triangle, line, batch, paged) ---------------------------
-
-(defun setup-draw-context (fb-page z-page tex-page clut-row tme)
-  "configure *REF* context 1 and mirror into *G-PARAMS*: PSMCT32 FB at FB-PAGE, PSMZ32 ZBUF at Z-PAGE,
-   ZTE=1 GEQUAL, ABE=1 src-alpha blend, optional PSMT8 texture at TEX-PAGE with CLUT-ROW"
-  (declare (type u32 fb-page z-page tex-page clut-row tme))
-  (let ((fbp (* 32 fb-page)) (zbp (* 32 z-page)) (tbp (* 32 tex-page)))
-    (declare (type u32 fbp zbp tbp))
-    (gs-write *ref* #x1A 1)
-    (gs-write *ref* #x18 (logior (ash 2048 4) (ash (ash 2048 4) 32)))
-    (gs-write *ref* #x40 (logior 0 (ash 63 16) (ash 0 32) (ash 31 48)))
-    (gs-write *ref* #x4C (logior fb-page (ash 1 16) (ash #x00 24)))
-    (gs-write *ref* #x4E (logior z-page (ash #x00 24)))
-    ;; TEST: ZTE=1, ZTST=2 (GEQUAL)
-    (gs-write *ref* #x47 (logior (ash 1 16) (ash 2 17)))
-    ;; ALPHA: (Cs - Cd) * As >> 7 + Cd
-    (gs-write *ref* #x42 (logior 0 (ash 1 2) (ash 0 4) (ash 1 6) (ash #x40 32)))
-    (gs-write *ref* #x45 0) (gs-write *ref* #x46 1) (gs-write *ref* #x49 0) (gs-write *ref* #x4A 0)
-    (gs-write *ref* #x22 0) (gs-write *ref* #x3D #x204060)
-    (gs-write *ref* #x14 0) (gs-write *ref* #x08 (logior 1 (ash 1 2)))
-    ;; TEX0: PSMT8 at tbp, bw=2 (128 wide), 64x64, MODULATE (TFX=0), TCC=1, CLUT PSMCT32 from page 0, CLD=0 (already loaded in row 1024)
-    (gs-write *ref* #x06 (logior tbp (ash 2 14) (ash #x13 20) (ash 6 26) (ash 6 30) (ash 1 34) (ash 0 35)
-                                 (ash 0 37) (ash 0 51) (ash 0 61)))
-    (clear-params)
-    (p! :gd-fbp fbp) (p! :gd-fbw 1) (p! :gd-fkind 0) (p! :gd-fs 0) (p! :gd-fpsm #x00) (p! :gd-fbmsk 0)
-    (p! :gd-zbp zbp) (p! :gd-zkind 0) (p! :gd-zs 0) (p! :gd-zpsm #x30)
-    (p! :gd-zwrite 1) (p! :gd-zte 1) (p! :gd-ztst 2)
-    (p! :gd-ate 0) (p! :gd-atst 0) (p! :gd-aref 0) (p! :gd-afail 0)
-    (p! :gd-date 0) (p! :gd-datm 0)
-    (p! :gd-abe 1) (p! :gd-ba 0) (p! :gd-bb 1) (p! :gd-bc 0) (p! :gd-bd 1) (p! :gd-bfix #x40)
-    (p! :gd-pabe 0) (p! :gd-fba 0) (p! :gd-clamp 1) (p! :gd-dthe 0) (p! :gd-dimx-lo 0) (p! :gd-dimx-hi 0)
-    (p! :gd-fge 0) (p! :gd-fogcol #x204060)
-    (p! :gd-tme tme) (p! :gd-tfx 0) (p! :gd-tcc 1)
-    (p! :gd-tbp tbp) (p! :gd-tbw 2) (p! :gd-tkind (gs-psm-kind #x13)) (p! :gd-tz 0) (p! :gd-ts 0)
-    (p! :gd-tshift 0) (p! :gd-tmask #xFF) (p! :gd-tpsm #x13) (p! :gd-trow 0)
-    (p! :gd-tw 64) (p! :gd-th 64) (p! :gd-cpsm 0) (p! :gd-csa 0)
-    (p! :gd-wms 1) (p! :gd-wmt 1) (p! :gd-minu 0) (p! :gd-maxu 0) (p! :gd-minv 0) (p! :gd-maxv 0)
-    (p! :gd-ta0 0) (p! :gd-ta1 #x80) (p! :gd-aem 0) (p! :gd-fst 1) (p! :gd-iip 1) (p! :gd-mmag 0)
-    (p! :gd-scx0 0) (p! :gd-scx1 63) (p! :gd-scy0 0) (p! :gd-scy1 31) (p! :gd-scanmsk 0)
-    (p! :pv-tw16 (f32-bits 1024.0)) (p! :pv-th16 (f32-bits 1024.0)) (p! :pv-crow clut-row))
-  nil)
-
-;;; ---- 7. Sprite shader (f32 UV interp, PSMT8 texture + CLUT, alpha blend, Z test) -----------------------
-
-(defun test-sprite ()
-  ;; FB at page 10, ZBUF at page 11, texture at page 4 (PSMT8), CLUT row 1025 (*REF*'s current CLUT after Case B)
-  (setup-draw-context 10 11 4 1025 1)
-  ;; clear FB page 10 to #x80102030, Z page 11 to #x00001000
-  (let ((m (gsm-mem *ref*)))
-    (dotimes (i 2048)
-      (setf (aref m (+ (* 10 2048) i)) #x80102030
-            (aref *g-mem* (+ (* 10 2048) i)) #x80102030
-            (aref m (+ (* 11 2048) i)) #x00001000
-            (aref *g-mem* (+ (* 11 2048) i)) #x00001000)))
-  ;; draw sprite (2,3)..(18,15) with FST=1, ABE=1, TME=1, UV 1:1 at texel centres
-  (let ((x0 (* 2 16)) (y0 (* 3 16)) (x1 (* 18 16)) (y1 (* 15 16))
-        (u0 (+ (* 4 16) 8)) (v0 (+ (* 2 16) 8)) (u1 (+ (* 20 16) 8)) (v1 (+ (* 14 16) 8))
-        (col #x60A080C0) (zv #x00005000))
-    (gs-write *ref* #x00 (logior 6 (ash 1 4) (ash 1 6) (ash 1 8)))
-    (gs-write *ref* #x01 col)
-    (gs-write *ref* #x03 (logior u0 (ash v0 16)))
-    (gs-write *ref* #x05 (logior (+ (* 2048 16) x0) (ash (+ (* 2048 16) y0) 16) (ash zv 32)))
-    (gs-write *ref* #x03 (logior u1 (ash v1 16)))
-    (gs-write *ref* #x05 (logior (+ (* 2048 16) x1) (ash (+ (* 2048 16) y1) 16) (ash zv 32)))
-    (p! :gd-ox 2) (p! :gd-oy 3)
-    (p! :pv-x0 x0) (p! :pv-y0 y0) (p! :pv-x1 x1) (p! :pv-y1 y1)
-    (p! :pv-z1 zv) (p! :pv-c1 col) (p! :pv-f1 0)
-    (p! :pv-fu0 (f32-bits (float u0 1.0))) (p! :pv-fu1 (f32-bits (float u1 1.0)))
-    (p! :pv-fv0 (f32-bits (float v0 1.0))) (p! :pv-fv1 (f32-bits (float v1 1.0)))
-    (p! :pv-fdx (f32-bits (float (- x1 x0) 1.0))) (p! :pv-fdy (f32-bits (float (- y1 y0) 1.0)))
-    (gs-sprite-shader)
-    (let ((why (dispatch-grv 16 12)))
-      (say-check "sprite (f32+tex+blend+z)" why (diff-pages 10 2))))
-  nil)
-
-;;; ---- 8. Triangle shader (i64 edge functions, f64 depth interpolation, f32 Gouraud + UV) -----------------
-
-(defun top-left-p (ax ay bx by)
-  (declare (type s32 ax ay bx by))
-  (or (< by ay) (and (= by ay) (> bx ax))))
-
-(defun setup-triangle-params (x0 y0 z0 c0 u0 v0 x1 y1 z1 c1 u1 v1 x2 y2 z2 c2 u2 v2)
-  "set up triangle vertex params in *G-PARAMS* (assumes positive area winding) -> (values bx0 by0 w h)"
-  (declare (type s32 x0 y0 x1 y1 x2 y2) (type u32 z0 c0 u0 v0 z1 c1 u1 v1 z2 c2 u2 v2))
-  (let* ((area (- (* (- x1 x0) (- y2 y0)) (* (- y1 y0) (- x2 x0))))
-         (bx0 (ash (+ (min x0 x1 x2) 15) -4)) (bx1 (ash (max x0 x1 x2) -4))
-         (by0 (ash (+ (min y0 y1 y2) 15) -4)) (by1 (ash (max y0 y1 y2) -4)))
-    (declare (type s64 area) (type s32 bx0 bx1 by0 by1))
-    (p! :gd-ox bx0) (p! :gd-oy by0)
-    (p! :pv-x0 x0) (p! :pv-y0 y0) (p! :pv-x1 x1) (p! :pv-y1 y1) (p! :pv-x2 x2) (p! :pv-y2 y2)
-    (p! :pv-z0 z0) (p! :pv-z1 z1) (p! :pv-z2 z2)
-    (p! :pv-c0 c0) (p! :pv-c1 c1) (p! :pv-c2 c2)
-    (p! :pv-u0 u0) (p! :pv-u1 u1) (p! :pv-u2 u2)
-    (p! :pv-v0 v0) (p! :pv-v1 v1) (p! :pv-v2 v2)
-    (p! :pv-f0 0) (p! :pv-f1 0) (p! :pv-f2 0)
-    (p! :pv-tl0 (if (top-left-p x1 y1 x2 y2) 1 0))
-    (p! :pv-tl1 (if (top-left-p x2 y2 x0 y0) 1 0))
-    (p! :pv-tl2 (if (top-left-p x0 y0 x1 y1) 1 0))
-    (p! :pv-area-lo (ldb (byte 32 0) area)) (p! :pv-area-hi (ldb (byte 32 32) area))
-    (p! :pv-cf c2)
-    (values bx0 by0 (+ 1 (- bx1 bx0)) (+ 1 (- by1 by0)))))
-
-(defun test-triangle ()
-  ;; FB at page 12, ZBUF at page 13, Gouraud + Z (32-bit values exercising full f64 precision!)
-  (setup-draw-context 12 13 4 1024 0)
-  (p! :gd-abe 0)
-  (let ((m (gsm-mem *ref*)))
-    (dotimes (i 2048)
-      (setf (aref m (+ (* 12 2048) i)) #x80000000
-            (aref *g-mem* (+ (* 12 2048) i)) #x80000000
-            (aref m (+ (* 13 2048) i)) #x00000000
-            (aref *g-mem* (+ (* 13 2048) i)) #x00000000)))
-  ;; Positive area triangle: (2,2), (18,4), (6,18) in 12.4, large 32-bit Z values (0x10000000..0xF0000000)
-  (let ((x0 (* 2 16)) (y0 (* 2 16)) (z0 #x10000000) (c0 #x80FF2010)
-        (x1 (* 18 16)) (y1 (* 4 16)) (z1 #x80000000) (c1 #x8010FF20)
-        (x2 (* 6 16)) (y2 (* 18 16)) (z2 #xF0000000) (c2 #x802010FF))
-    ;; PRIM = 3 (triangle), IIP=1 (bit 3)
-    (gs-write *ref* #x00 (logior 3 (ash 1 3)))
-    (gs-write *ref* #x01 c0)
-    (gs-write *ref* #x05 (logior (+ (* 2048 16) x0) (ash (+ (* 2048 16) y0) 16) (ash z0 32)))
-    (gs-write *ref* #x01 c1)
-    (gs-write *ref* #x05 (logior (+ (* 2048 16) x1) (ash (+ (* 2048 16) y1) 16) (ash z1 32)))
-    (gs-write *ref* #x01 c2)
-    (gs-write *ref* #x05 (logior (+ (* 2048 16) x2) (ash (+ (* 2048 16) y2) 16) (ash z2 32)))
-    (multiple-value-bind (bx0 by0 bw bh)
-        (setup-triangle-params x0 y0 z0 c0 0 0 x1 y1 z1 c1 0 0 x2 y2 z2 c2 0 0)
-      (declare (ignore bx0 by0))
-      (gs-triangle-shader)
-      (let ((why (dispatch-grv bw bh)))
-        (say-check "triangle (i64 edge + f64 z + f32 gouraud)" why (diff-pages 12 2)))))
-  nil)
-
-;; tests/isa/gs/gs.lisp's triangles whose colour or depth this shader's floats miss by one: whole numbers put them right
-(defun exact-triangle (x y want-color want-depth x0 y0 z0 c0 x1 y1 z1 c1 x2 y2 z2 c2)
-  "pixel (X, Y) alone, by the reference and by the shader: how many of its two words are not WANT-COLOR and WANT-DEPTH"
-  (declare (type u32 x y want-color want-depth z0 c0 z1 c1 z2 c2) (type s32 x0 y0 x1 y1 x2 y2))
-  (setup-draw-context 0 128 4 1024 0)
-  (gs-write *ref* #x4C (ash 8 16)) (gs-write *ref* #x47 (logior (ash 1 16) (ash 1 17))) (gs-write *ref* #x18 0)
-  (gs-write *ref* #x40 (logior x (ash x 16) (ash y 32) (ash y 48)))
-  (p! :gd-fbw 8) (p! :gd-ztst 1) (p! :gd-abe 0) (p! :gd-scx0 x) (p! :gd-scx1 x) (p! :gd-scy0 y) (p! :gd-scy1 y)
-  (gs-write *ref* #x00 (logior 3 (ash 1 3)))
-  (gs-write *ref* #x01 c0) (gs-write *ref* #x05 (logior x0 (ash y0 16) (ash z0 32)))
-  (gs-write *ref* #x01 c1) (gs-write *ref* #x05 (logior x1 (ash y1 16) (ash z1 32)))
-  (gs-write *ref* #x01 c2) (gs-write *ref* #x05 (logior x2 (ash y2 16) (ash z2 32)))
-  (setup-triangle-params x0 y0 z0 c0 0 0 x1 y1 z1 c1 0 0 x2 y2 z2 c2 0 0)
-  (p! :gd-ox x) (p! :gd-oy y)
-  (gs-triangle-shader)
-  (let* ((why (dispatch-grv 1 1)) (m (gsm-mem *ref*)) (f (texfmt-gs-addr32 0 8 x y 0)) (d (texfmt-gs-addr32 (* 128 32) 8 x y 1)) (bad (* 100 why)))
-    (declare (type u32 why f d bad))
-    (unless (and (= (aref *g-mem* f) want-color) (= (aref m f) want-color)) (setq bad (+ bad 1)))
-    (unless (and (= (aref *g-mem* d) want-depth) (= (aref m d) want-depth)) (setq bad (+ bad 1)))
-    bad))
-
-(defun test-triangle-exact ()
-  ;; the vertices in the order that has the inside on the right hand, as the queue's set-up gives them
-  (say-check "triangle (colours and depths that floats miss by one)" 0
-             (+ (exact-triangle 15 13 #x77B03B6E 0 93 299 0 #x6FEED5E9 184 24 0 #xDDF33BCB 317 297 0 #x3A750F12)
-                (exact-triangle 9 8 #x2CBEB6A7 0 153 7 0 #xBD403CBA 179 115 0 #x20BEB2DC 36 188 0 #x38D6DA05)
-                (exact-triangle 14 12 #xB173C78C 0 18 291 0 #x7DF0EF6C 313 147 0 #xC83FB799 93 345 0 #x9A91D299)
-                (exact-triangle 255 374 0 #xC355717E 1307 5266 #xDD4F6906 0 5838 4707 #x71A223A8 0 5929 7869 #xE6F87300 0)
-                (exact-triangle 402 197 0 #x89302276 7340 8189 #x7E163635 0 2394 3576 #xDF746A2D 0 7504 3 #x6D609BAF 0))))
-
-;; tests/isa/gs/gs.lisp's other finding: texel for pixel from U V 0, 37 x 29, this shader's floats alone miss texels
-(defun test-uv-exact ()
-  (dotimes (triangle 2)
-    (setup-draw-context 10 11 4 1025 1)
-    (p! :gd-abe 0) (p! :gd-ztst 1)
-    (gs-write *ref* #x47 (logior (ash 1 16) (ash 1 17)))
-    (gs-write *ref* #x00 (logior (if (= triangle 1) 3 6) (ash 1 4) (ash 1 8))) (gs-write *ref* #x01 #x80808080)
-    (gs-write *ref* #x03 0) (gs-write *ref* #x05 (logior (* 2048 16) (ash (* 2048 16) 16)))
-    (when (= triangle 1) (gs-write *ref* #x03 592) (gs-write *ref* #x05 (logior (+ (* 2048 16) 592) (ash (* 2048 16) 16))))
-    (gs-write *ref* #x03 (logior (if (= triangle 1) 0 592) (ash 464 16)))
-    (gs-write *ref* #x05 (logior (+ (* 2048 16) (if (= triangle 1) 0 592)) (ash (+ (* 2048 16) 464) 16)))
-    (if (= triangle 1)
-        (progn (setup-triangle-params 0 0 0 #x80808080 0 0 592 0 0 #x80808080 592 0 0 464 0 #x80808080 0 464) (gs-triangle-shader))
-        (progn (p! :gd-ox 0) (p! :gd-oy 0) (p! :pv-x0 0) (p! :pv-y0 0) (p! :pv-x1 592) (p! :pv-y1 464)
-               (p! :pv-z1 0) (p! :pv-c1 #x80808080) (p! :pv-f1 0) (p! :pv-fu0 0) (p! :pv-fv0 0)
-               (p! :pv-fu1 (f32-bits 592.0)) (p! :pv-fv1 (f32-bits 464.0)) (p! :pv-fdx (f32-bits 592.0)) (p! :pv-fdy (f32-bits 464.0))
-               (gs-sprite-shader)))
-    (let ((why (dispatch-grv 37 (if (= triangle 1) 30 29))))
-      (if (= triangle 1) (say-check "triangle (texel for pixel)" why (diff-pages 10 2)) (say-check "sprite (texel for pixel)" why (diff-pages 10 2)))))
-  nil)
-
-;;; ---- 9. Line shader (f64 depth + f32 step) --------------------------------------------------------------
-
-(defun test-line ()
-  (setup-draw-context 14 15 4 1024 0)
-  (p! :gd-abe 0)
-  (let ((m (gsm-mem *ref*)))
-    (dotimes (i 2048)
-      (setf (aref m (+ (* 14 2048) i)) 0 (aref *g-mem* (+ (* 14 2048) i)) 0
-            (aref m (+ (* 15 2048) i)) 0 (aref *g-mem* (+ (* 15 2048) i)) 0)))
-  (let ((x0 (* 1 16)) (y0 (* 2 16)) (z0 #x20000000) (c0 #x80FF0040)
-        (x1 (* 17 16)) (y1 (* 10 16)) (z1 #xD0000000) (c1 #x8000FF80) (steps 16))
-    ;; PRIM = 1 (line), IIP=1
-    (gs-write *ref* #x00 (logior 1 (ash 1 3)))
-    (gs-write *ref* #x01 c0)
-    (gs-write *ref* #x05 (logior (+ (* 2048 16) x0) (ash (+ (* 2048 16) y0) 16) (ash z0 32)))
-    (gs-write *ref* #x01 c1)
-    (gs-write *ref* #x05 (logior (+ (* 2048 16) x1) (ash (+ (* 2048 16) y1) 16) (ash z1 32)))
-    (p! :pv-x0 x0) (p! :pv-y0 y0) (p! :pv-z0 z0) (p! :pv-c0 c0) (p! :pv-f0 0)
-    (p! :pv-x1 x1) (p! :pv-y1 y1) (p! :pv-z1 z1) (p! :pv-c1 c1) (p! :pv-f1 0)
-    (p! :pv-n steps)
-    (gs-line-shader)
-    (let ((why (dispatch-grv steps 1)))
-      (say-check "line (f64 z + f32 step)" why (diff-pages 14 2))))
-  nil)
-
-;;; ---- 10. Batch walker shader (loop + nested ctl-if + privs + up records: sprite + triangle + point) -----
-
-(defun emit-batch-record (rec-at kind x0 y0 x1 y1 state-idx)
-  (declare (type u32 rec-at kind x0 y0 x1 y1 state-idx))
-  (setf (aref *g-up* rec-at) kind
-        (aref *g-up* (+ rec-at 1)) x0
-        (aref *g-up* (+ rec-at 2)) y0
-        (aref *g-up* (+ rec-at 3)) x1
-        (aref *g-up* (+ rec-at 4)) y1
-        (aref *g-up* (+ rec-at 5)) state-idx)
-  (let ((pv0 (sx-param-index :pv-x0))
-        (n (+ 1 (- (sx-param-index :pv-crow) (sx-param-index :pv-x0)))))
-    (declare (type u32 pv0 n))
-    (dotimes (k n)
-      (setf (aref *g-up* (+ rec-at +gb-head+ k)) (aref *g-params* (+ pv0 k)))))
-  nil)
-
-(defun test-batch ()
-  ;; Draw 3 overlapping primitives (sprite, triangle, point) on page 10/11 in one batch dispatch
-  (setup-draw-context 10 11 4 1024 0)
-  (p! :gd-abe 0)
-  (let ((m (gsm-mem *ref*)))
-    (dotimes (i 2048)
-      (setf (aref m (+ (* 10 2048) i)) #x80010203 (aref *g-mem* (+ (* 10 2048) i)) #x80010203
-            (aref m (+ (* 11 2048) i)) #x00000100 (aref *g-mem* (+ (* 11 2048) i)) #x00000100)))
-  ;; copy state block 0 into *G-UP* starting at 0
-  (let ((sb0 (sx-param-index :gd-fbp)) (rec0 +gb-state-words+))
-    (declare (type u32 sb0 rec0))
-    (dotimes (k +gb-state-words+) (setf (aref *g-up* k) (aref *g-params* (+ sb0 k))))
-    ;; Record 0: sprite (0,0)..(12,10), z=#x00002000, col=#x80304050
-    (gs-write *ref* #x00 6)
-    (gs-write *ref* #x01 #x80304050)
-    (gs-write *ref* #x05 (logior (* 2048 16) (ash (* 2048 16) 16) (ash #x00002000 32)))
-    (gs-write *ref* #x05 (logior (* (+ 2048 12) 16) (ash (* (+ 2048 10) 16) 16) (ash #x00002000 32)))
-    (p! :pv-x0 0) (p! :pv-y0 0) (p! :pv-x1 (* 12 16)) (p! :pv-y1 (* 10 16))
-    (p! :pv-z1 #x00002000) (p! :pv-c1 #x80304050) (p! :pv-f1 0)
-    (p! :pv-fu0 0) (p! :pv-fu1 0) (p! :pv-fv0 0) (p! :pv-fv1 0)
-    (p! :pv-fdx (f32-bits 192.0)) (p! :pv-fdy (f32-bits 160.0))
-    (emit-batch-record rec0 +gb-sprite+ 0 0 12 10 0)
-    ;; Record 1: triangle (2,1), (14,3), (4,11), overlapping the sprite with higher Z
-    (let ((x0 (* 2 16)) (y0 (* 1 16)) (z0 #x00004000) (c0 #x80E02010)
-          (x1 (* 14 16)) (y1 (* 3 16)) (z1 #x00006000) (c1 #x8020E010)
-          (x2 (* 4 16)) (y2 (* 11 16)) (z2 #x00008000) (c2 #x801020E0))
-      (gs-write *ref* #x00 (logior 3 (ash 1 3)))
-      (gs-write *ref* #x01 c0)
-      (gs-write *ref* #x05 (logior (+ (* 2048 16) x0) (ash (+ (* 2048 16) y0) 16) (ash z0 32)))
-      (gs-write *ref* #x01 c1)
-      (gs-write *ref* #x05 (logior (+ (* 2048 16) x1) (ash (+ (* 2048 16) y1) 16) (ash z1 32)))
-      (gs-write *ref* #x01 c2)
-      (gs-write *ref* #x05 (logior (+ (* 2048 16) x2) (ash (+ (* 2048 16) y2) 16) (ash z2 32)))
-      (setup-triangle-params x0 y0 z0 c0 0 0 x1 y1 z1 c1 0 0 x2 y2 z2 c2 0 0)
-      (emit-batch-record (+ rec0 +gb-rec-words+) +gb-triangle+ 2 1 15 12 0))
-    ;; Record 2: point at (5,4) with Z=#x0000FFFF, col=#x80FFFFFF
-    (gs-write *ref* #x00 0)
-    (gs-write *ref* #x01 #x80FFFFFF)
-    (gs-write *ref* #x05 (logior (* (+ 2048 5) 16) (ash (* (+ 2048 4) 16) 16) (ash #x0000FFFF 32)))
-    (p! :pv-x0 (* 5 16)) (p! :pv-y0 (* 4 16)) (p! :pv-z0 #x0000FFFF) (p! :pv-c0 #x80FFFFFF)
-    (p! :pv-u0 0) (p! :pv-v0 0) (p! :pv-f0 0) (p! :pv-n 0)
-    (emit-batch-record (+ rec0 (* 2 +gb-rec-words+)) +gb-point+ 5 4 6 5 0)
-    ;; Dispatch batch walker over 16 x 12
-    (clear-params)
-    (p! :gb-n 3) (p! :gb-base rec0) (p! :gb-sbase 0) (p! :gb-ox 0) (p! :gb-oy 0)
-    (gsvk-batch-shader)
-    (let ((why (dispatch-grv 16 12)))
-      (say-check "batch (sprite+triangle+point)" why (diff-pages 10 2))))
-  nil)
-
-;;; ---- 11. Paged walker shader (nested y/x loops) ---------------------------------------------------------
-
-(defun test-paged ()
-  (setup-draw-context 10 11 4 1024 0)
-  (p! :gd-abe 0)
-  (let ((m (gsm-mem *ref*)))
-    (dotimes (i 2048)
-      (setf (aref m (+ (* 10 2048) i)) 0 (aref *g-mem* (+ (* 10 2048) i)) 0
-            (aref m (+ (* 11 2048) i)) 0 (aref *g-mem* (+ (* 11 2048) i)) 0)))
-  (let ((x0 (* 1 16)) (y0 (* 1 16)) (z0 #x30000000) (c0 #x80AA5511)
-        (x1 (* 9 16)) (y1 (* 2 16)) (z1 #x60000000) (c1 #x8011AA55)
-        (x2 (* 3 16)) (y2 (* 8 16)) (z2 #x90000000) (c2 #x805511AA))
-    (gs-write *ref* #x00 (logior 3 (ash 1 3)))
-    (gs-write *ref* #x01 c0)
-    (gs-write *ref* #x05 (logior (+ (* 2048 16) x0) (ash (+ (* 2048 16) y0) 16) (ash z0 32)))
-    (gs-write *ref* #x01 c1)
-    (gs-write *ref* #x05 (logior (+ (* 2048 16) x1) (ash (+ (* 2048 16) y1) 16) (ash z1 32)))
-    (gs-write *ref* #x01 c2)
-    (gs-write *ref* #x05 (logior (+ (* 2048 16) x2) (ash (+ (* 2048 16) y2) 16) (ash z2 32)))
-    (setup-triangle-params x0 y0 z0 c0 0 0 x1 y1 z1 c1 0 0 x2 y2 z2 c2 0 0)
-    (p! :ps-x1 10) (p! :ps-y1 9) (p! :ps-kind +gb-triangle+)
-    (gs-paged-shader)
-    (let ((why (dispatch-grv 1 1)))
-      (say-check "paged (nested loops triangle)" why (diff-pages 10 2))))
-  nil)
-
 (test-build-all)
 (test-xfer)
 (test-clut)
 (test-picture)
 (test-copy)
-(test-sprite)
-(test-triangle)
-(test-triangle-exact)
-(test-uv-exact)
-(test-line)
-(test-batch)
-(test-paged)

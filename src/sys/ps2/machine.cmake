@@ -36,7 +36,10 @@ set(XSPE_MACHINE_BASE dev/timer/rcnt dev/audio/spu dev/audio/spu2 dev/dev dev/us
 # the binary only: the picture shown through the presenter, the entry
 set(XSPE_MACHINE_GPUS vk mtl)
 if(XSPE_GPU_HAS_RASTER)
-    set(xspe_ps2_show ${CMAKE_CURRENT_LIST_DIR}/show.lisp)
+    # the GS on the graphics chip: its programs of the nodes that the kit's build writes, then the queue
+    set(XSPE_MACHINE_PIXELS gs:gs-row gs:gs-pixel)
+    set(xspe_ps2_show ${CMAKE_CURRENT_LIST_DIR}/../../isel/guest-gs.lisp ${CMAKE_CURRENT_LIST_DIR}/gsqueue.lisp
+        ${CMAKE_CURRENT_LIST_DIR}/show.lisp)
 else()
     set(xspe_ps2_show ${CMAKE_CURRENT_LIST_DIR}/showgen.lisp)
 endif()

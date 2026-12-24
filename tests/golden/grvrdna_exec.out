@@ -2,18 +2,10 @@ compile xfer: 1539 dwords, 37 vgprs, 55 sgprs, why 0, decode bad 0
 compile clut: 700 dwords, 34 vgprs, 56 sgprs, why 0, decode bad 0
 compile picture: 4229 dwords, 34 vgprs, 57 sgprs, why 0, decode bad 0
 compile copy: 77 dwords, 17 vgprs, 55 sgprs, why 0, decode bad 0
-compile sprite: 6430 dwords, 105 vgprs, 74 sgprs, why 0, decode bad 0
-compile triangle: 7758 dwords, 105 vgprs, 74 sgprs, why 0, decode bad 0
-compile line: 6660 dwords, 105 vgprs, 74 sgprs, why 0, decode bad 0
-compile batch: 7900 dwords, 132 vgprs, 76 sgprs, why 0, decode bad 0
-compile paged: 8671 dwords, 156 vgprs, 77 sgprs, why 0, decode bad 0
+compile batch: 8784 dwords, 130 vgprs, 76 sgprs, why 0, decode bad 0
+compile batch-walk: 8796 dwords, 133 vgprs, 76 sgprs, why 0, decode bad 0
 check xfer (9 formats): why 0, words apart 0
 check clut (CSM1 256 + 16): why 0, words apart 0
 check picture (merged C1+C2): why 0, words apart 0
 check copy (snap rows): why 0, words apart 0
-check sprite (f32+tex+blend+z): why 0, words apart 0
-check triangle (i64 edge + f64 z + f32 gouraud): why 0, words apart 0
-check line (f64 z + f32 step): why 0, words apart 0
-check batch (sprite+triangle+point): why 0, words apart 0
-check paged (nested loops triangle): why 0, words apart 0
 [exit 0]

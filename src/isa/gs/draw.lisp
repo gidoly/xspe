@@ -80,6 +80,7 @@
 ;;; Decoded once per primitive from the context's registers.
 
 (defstruct (gd (:conc-name gd-))
+  (attr 0 :type (unsigned-byte 32))     ; PRIM's bits as they count for it
   (fbp 0 :type (unsigned-byte 32)) (fbw 0 :type (unsigned-byte 32)) (fpsm 0 :type (unsigned-byte 8))
   (fbmsk 0 :type (unsigned-byte 32))
   (zbp 0 :type (unsigned-byte 32)) (zpsm 0 :type (unsigned-byte 8)) (zmsk 0 :type (unsigned-byte 1))
@@ -117,7 +118,8 @@
          (frame (greg frame ctx)) (zbuf (greg zbuf ctx)) (test (greg test ctx)) (alpha (greg alpha ctx))
          (tex0 (greg tex0 ctx)) (clamp (greg clamp ctx)) (sc (greg scissor ctx)) (texa (greg texa))
          (fpsm (gs-field FRAME psm frame)))
-    (setf (gd-fbp d) (* 32 (gs-field FRAME fbp frame)) (gd-fbw d) (gs-field FRAME fbw frame) (gd-fpsm d) fpsm
+    (setf (gd-attr d) attr
+          (gd-fbp d) (* 32 (gs-field FRAME fbp frame)) (gd-fbw d) (gs-field FRAME fbw frame) (gd-fpsm d) fpsm
           (gd-fbmsk d) (gs-field FRAME fbmsk frame)
           (gd-zbp d) (* 32 (gs-field ZBUF zbp zbuf)) (gd-zpsm d) (logior #x30 (gs-field ZBUF psm zbuf))
           (gd-zmsk d) (gs-field ZBUF zmsk zbuf)
