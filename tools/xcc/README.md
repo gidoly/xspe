@@ -30,7 +30,7 @@ lines.
 | File | What it does |
 | --- | --- |
 | `src/ppdata.lisp`, `src/pp.lisp`, `src/ppexpr.lisp`, `src/ppdir.lisp` | The preprocessor and the lexer: macros, conditions, `#include` of the user's files, and built-in texts for the standard headers |
-| `src/ctype.lisp`, `src/ast.lisp`, `src/parse.lisp`, `src/pdecl.lisp`, `src/pwarn.lisp` | The parser, type checker, and warnings: the tree, each expression with its C type, constants folded where C wants a constant |
+| `src/ctype.lisp`, `src/ast.lisp`, `src/parse.lisp`, `src/pdecl.lisp`, `src/clex.lisp`, `src/cgram.lisp`, `src/pwarn.lisp` | The parser, type checker, and warnings: the C grammar in EBNF with its actions (`cgram.lisp`), the grammar's token kinds (`clex.lisp`), the tree, each expression with its C type, constants folded where C wants a constant |
 | `src/ir.lisp`, `src/irconv.lisp`, `src/irmem.lisp`, `src/irflow.lisp`, `src/irint.lisp`, `src/iratom.lisp`, `src/ircall.lisp`, `src/irreg.lisp`, `src/irdata.lisp`, `src/irunwind.lisp` | The shared IR of the front ends: each operation declared once, with its typing and its lowering ([ir.md](ir.md)) |
 | `src/lctype.lisp`, `src/lobj.lisp`, `src/lreg.lisp`, `src/lexpr.lisp`, `src/linl.lisp`, `src/lstmt.lisp` | The C front end: the tree to the IR's operations, and the C data |
 | `src/lower.lisp`, `src/lout.lisp` | The words of `src/isa/cbc`, their listings and `--exe` images |
@@ -1096,7 +1096,7 @@ modes. `libc/` stays C.
 | Preprocessor | `src/ppdata.lisp`, `src/pp.lisp`, `src/ppexpr.lisp`, `src/ppdir.lisp` | `xcc_options`, `xcc_ccline`, `xcc_march` |
 | Command line, `@FILE`, `-E`, `-MD`, objects of `xcc -c` as input | `src/main.lisp` | `xcc_ccline`, `xcc_cmake` |
 | Archives of the link, `-l` | `src/ar.lisp`, `src/main.lisp` | `xcc_cclink` |
-| Types, tree, symbols, parser, warnings, `-c`, `--tree` | `src/ctype.lisp`, `src/ast.lisp`, `src/parse.lisp`, `src/pdecl.lisp`, `src/pwarn.lisp`, `src/main.lisp` | `xcc_tree`, `xcc_refuse`, `xcc_warn`, `xcc_ccline` |
+| Types, tree, symbols, parser, warnings, `-c`, `--tree` | `src/ctype.lisp`, `src/ast.lisp`, `src/parse.lisp`, `src/pdecl.lisp`, `src/clex.lisp`, `src/cgram.lisp`, `src/pwarn.lisp`, `src/main.lisp` | `xcc_tree`, `xcc_refuse`, `xcc_warn`, `xcc_ccline` |
 | Lowering, `--bitcode`, `--lisp`, `--image`, `--exe`, `-k`, `--frame`, `--native` | `src/ir*.lisp`, `src/lower.lisp`, `src/lctype.lisp`, `src/lobj.lisp`, `src/lreg.lisp`, `src/lexpr.lisp`, `src/linl.lisp`, `src/lstmt.lisp`, `src/lout.lisp` | `xcc_bitcode`, `xcc_run_*`, `xcc_*_aot`, `xcc_aotlib`, `xcc_resolute` |
 | Link (`-o`, `-nostdlib`, `--cbcaot`, `--cbcaot-a64`, `--libc-dir`, archive member selection, `cbcaot --exec`) | `src/main.lisp`, `src/ar.lisp` | `xcc_cclink`, `xcc_march`, `xcc_exec`, `xcc_nocc` |
 
@@ -1108,8 +1108,11 @@ The host's CPU comes from the host functions `host-cpuid` and `host-xgetbv0` (`s
 `tools/ctil/resolute/common/cpuidrt.h`), which give 0 on a host that is not x86. The host's system and CPU are build
 constants (`--set xcc-host-linux=1`, `--set xcc-host-aarch64=1`), as `XCC_HOST_LINUX` and `__aarch64__` are to the C.
 
-The parser is parse.c step for step, a recursive descent: parse.c stops at its first error by `longjmp`, and
-`parse.lisp` keeps the first message and reads every token after it as the end, so that each loop stops. The
+The C23 and GNU grammar is one `defgrammar` of `ebnf/` in `cgram.lisp`, with named predicates (a typedef name,
+the start of a type) and actions that call the meaning of each construct in `parse.lisp` and `pdecl.lisp`.
+`clex.lisp` gives each token its kind. The parser stops at its first error: it keeps the first message and reads
+every token after it as the end, so that each loop stops. A rule that nests takes stack, so a source with some
+ten thousand nested parentheses ends the program (C11 asks for 63 levels). The
 types are made once in a run, by its target; the nodes, the lists and the symbols of every unit are one pool
 each, and a unit keeps its tokens' state (`ast.lisp`), as the link wants every unit at once. `strtod` and `strtof`
 of a floating constant are the host's (`host-strtod`), and `--tree` prints a double as glibc's `%a` does.
@@ -1124,7 +1127,7 @@ The link uses four host interfaces in `src/lib/hosts.lisp` (`host-self-dir`, `ho
 `host-file-chmod-exec`) and build-time settings (`--set xcc-libc-dir=...`, `--set xcc-cbcaot=...`,
 `--set xcc-cbcaot-a64=...`), with automatic dist discovery beside the running binary when those settings are omitted.
 
-Not done yet: moving the parser onto the `ebnf/` grammar generator. All runtime modes of `xcc` (`-E`, `-c`,
+All runtime modes of `xcc` (`-E`, `-c`,
 `--tree`, `--bitcode`, `--lisp`, `--image`, `--exe`, and the link) run in Lisp (`tools/xcc/src/`).
 
 ## Not done

@@ -469,8 +469,7 @@
     ;; builtins the lowering knows: __builtin_popcount ... are not declared (they are GNU); the prelude covers
     ;; the headers
     (setq mk (lmark))
-    (loop while (and (ps-ok) (/= (tkk (ps i)) +ck-eof+))
-          do (unless (accept ";") (lpush (c-declaration 1))))
+    (cg-translation-unit)
     (sc-pop 0)
     (setf (un nsym k) (sy n) (un c23 k) (pp c23))
     (if (not (ps-ok))
