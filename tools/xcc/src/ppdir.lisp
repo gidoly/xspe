@@ -1133,6 +1133,8 @@
   (predefine "__ORDER_LITTLE_ENDIAN__" "1234")
   (predefine "__ORDER_BIG_ENDIAN__" "4321")
   (predefine "__xspe_cc__" "1")
+  ;; [C23] 6.10.10.4: no <complex.h>, as ppmath.lisp says
+  (predefine "__STDC_NO_COMPLEX__" "1")
   (if (= (tg-big-endian tg) 1) (predefine "__BYTE_ORDER__" "4321") (predefine "__BYTE_ORDER__" "1234"))
   ;; the sizes, the limits, and the type of each width: the built-in <stdint.h>, <stddef.h> and <limits.h>
   (let ((size (make-array 5 :element-type '(unsigned-byte 32) :initial-element 1)) (ptr 5)
