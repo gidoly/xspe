@@ -4,8 +4,8 @@
 ;;;; A line, a primitive whose depth lies in another row of its own pages, and one that has colour and depth on one page are not
 ;;;; put into a batch (src/sys/ps2/gsqueue.lisp). Here their records are written in place, as a card has them, with room for a few
 ;;;; (*SWG-RECS-BYTES*, src/present/swgrvraster.lisp), and nothing batched is drawn between them: each has to ask for its room
-;;;; itself. The lines are blended and end at the middle between two pixels, where two steps of a line can be one pixel, so that
-;;;; their order shows.
+;;;; itself. The lines are blended and end at the middle between two pixels, where two steps of a line can be one pixel, and are
+;;;; long, so that their order shows: of short ones no two steps met.
 
 (in-package :gs-rules-test)
 
@@ -40,7 +40,7 @@
 
 (buffers 4 nil 1)
 (several "lines, blended" 0 24
-         (lambda () (w #x00 (logior 1 (ash (rnd 2) 3) 64)) (vertex (near 0 28) (near 0 20)) (vertex (near 0 28) (near 0 20))))
+         (lambda () (w #x00 (logior 1 (ash (rnd 2) 3) 64)) (vertex (near 0 200) (near 0 120)) (vertex (near 0 200) (near 0 120))))
 (buffers 1 1 2)
 (several "triangles whose depth is a row of pages below" 1 8
          (lambda () (w #x00 (logior 3 8)) (vertex (near 0 12) (near 24 6)) (vertex (near 0 12) (near 34 8)) (vertex (near 0 12) (near 34 8))))
