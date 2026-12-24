@@ -11,8 +11,24 @@ speed: report a gap with numbers, do not change the definition.
 | `form.lisp` | `deflibc`, the words that a body can use, the choices of the implementation (`libc-choose`) |
 | `string.lisp` | `<string.h>` over the objects given (ISO C) |
 | `strsys.lisp` | `strerror`, `strdup`, `strndup`: they need a text or storage of the system |
+| `cform.lisp` | `defcfun`, `defcvar`, `defcdecl`: declarations that need structures, variable arguments, streams or the system, in a typed s-expression form of C's abstract machine |
+| `stdio.lisp` | `<stdio.h>`'s streams and files, and POSIX's `fdopen`, `fileno`, `fseeko`, `ftello` |
+| `printf.lisp`, `scanf.lisp` | the formatted output and input, narrow and wide, each one engine |
+| `wchar.lisp` | `<wchar.h>`'s strings, numbers and wide streams |
+| `uchar.lisp` | `<uchar.h>` and the multibyte conversions of `<wchar.h>` in the "C" locale |
+| `wctype.lisp` | `<wctype.h>` in the "C" locale |
 | `posix.lisp` | the layer of POSIX and GNU: `strnlen`, `strtok_r`, `memmem`, `strcasecmp`, `strncasecmp`, `strcasestr`, `ffs` |
 | `glibc.lisp` | the choices of xcc's library |
+
+"C" locale choices: a multibyte character is one byte of codes up to 127, and
+anything above is `EILSEQ`, as GNU's C library has it. Refused: `wcsftime`
+(there is no `strftime`), `wcstold`, the `L` conversions (`%Lf` writes
+`<long double>`; a scan stops), and POSIX's `%m` allocation and `%1$d`.
+
+A `defcfun` becomes C text in a table of the xcc binary
+(`tools/xcc/src/libcc.lisp`): the declarations a program uses, and those they
+use, are one unit in memory for the preprocessor and the parser. No file is
+read. These have no HLE binding.
 
 Users:
 
@@ -30,6 +46,13 @@ alternated runs): `memcmp` 0.36 at 16 bytes, 0.20 at 256 and 0.19 at 64 KiB
 (2.2 against 11.4 GB/s); at 16 bytes `memset` 0.63, `strlen` 0.68 and
 `memcpy` 0.81. cbcaot has no idiom for a compare or a scan loop; the
 maintainer accepts the gap until it has them.
+
+`<stdio.h>`, against the C it replaced, both compiled by xcc with `-O2` and
+run natively on the same host (2026-12-24, medians of 5 alternated runs,
+load average 15, so take 10% as noise): new/old time per call is 1.07 for
+`snprintf` of integers, 1.00 of strings, 1.15 to 1.19 of doubles, 0.99 for
+`fprintf`, 1.00 for `fgetc`, 1.08 for `fputc`, 1.14 for `fgets`, and 0.69
+for `sscanf` of a double and a word.
 
 The Horizon copy and set hooks (`memcpy`, `memmove`, `memset`) move one byte
 for each guest access, where the hand-written ones moved eight. Their speed

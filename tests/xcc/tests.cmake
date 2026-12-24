@@ -315,6 +315,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xcc_program(sys sys.c libc/sys.c libc/malloc.c libc/ctype.c libc/stdlib.c XCC_ONLY)
     xcc_program(printf printf.c libc/sys.c libc/malloc.c libc/ctype.c libc/stdlib.c)
     xcc_program(strtod strtod.c libc/strtod.c libc/ctype.c libc/stdlib.c)
+    xcc_program(wchar wchar.c -std=gnu2x libc/strtod.c libc/sys.c libc/malloc.c libc/ctype.c libc/stdlib.c)
     # <string.h>, the library's own, built into xcc (src/lib/libc): no file of the program names it
     xcc_program(strings strings.c)
     xcc_program(scanf scanf.c libc/strtod.c libc/sys.c libc/malloc.c
