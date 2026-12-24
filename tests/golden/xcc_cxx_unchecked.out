@@ -16,9 +16,6 @@ copyctor.cpp:1:12: not checked: a class whose special member functions need more
 == dtor
 dtor.cpp:1:12: not checked: a class whose special member functions need more than member-wise trivial code
 [exit 1]
-== emptydecl
-emptydecl.cpp:1:28: not checked: a declaration without a name
-[exit 1]
 == except
 except.cpp:1:12: not checked: exceptions
 [exit 1]
@@ -32,7 +29,7 @@ goto.cpp:1:12: not checked: goto
 lambda.cpp:1:21: not checked: lambda expressions
 [exit 1]
 == linkage
-linkage.cpp:1:1: not checked: linkage specifications
+linkage.cpp:1:16: not checked: linkage specifications
 [exit 1]
 == longdouble
 longdouble.cpp:1:1: not checked: long double

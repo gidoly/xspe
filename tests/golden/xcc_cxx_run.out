@@ -1,0 +1,70 @@
+basics: status 0
+-7
+260
+-42
+-6
+1000
+2
+-4
+255
+-1
+1
+0
+0
+1
+1
+5
+7
+10
+30
+50
+3
+155
+105
+18
+123
+1322
+120
+12
+6
+15
+34
+273
+253
+259
+81
+28
+209
+done
+classes: status 0
+123
+246
+123
+57
+23
+57
+17
+9
+11
+1
+1
+71
+131
+20
+33
+13
+8
+45
+77
+42
+1234567
+40
+80
+flt: xcc 1
+flt.cpp:2:25: not lowered: floating point
+
+undef: xcc 1
+undef.cpp:3:21: not lowered: a function that this file does not define
+
+bad: xcc 1
+bad.cpp:2:23: error: no conversion to the needed type

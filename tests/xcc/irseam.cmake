@@ -7,7 +7,7 @@
 cmake_minimum_required(VERSION 3.28)
 set(bad "")
 set(seam "\\+o-|\\+r-(res|va)\\+|put-le|ir-data-room|\\(lw (unwinds|region|nregion|nsite)[ )]|\\(lw (data|tls|ndata|ndata-fixed|dataalign|nbss|ntls|ntinit|tlsalign|codewords|base|ctoroff|nctor|ctor-fn|hostoff)[ )]|\\((word|imm32|lmem|branch|konst|address|move|setlab|newlab)[ )]|\\(ra (reg|decl|hi|weight|n|sym|regsym|fregs|kept)[ )]")
-foreach(f lexpr lstmt linl lreg lobj lctype rsfront ../rust/toir)
+foreach(f lexpr lstmt linl lreg lobj lctype front rsfront cxfront ../rust/toir ../cxx/toir)
     file(STRINGS ${SRC}/${f}.lisp lines REGEX "${seam}")
     foreach(l IN LISTS lines)
         # the Rust flow graph's kinds of operand are no opcodes

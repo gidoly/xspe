@@ -7,14 +7,14 @@
 
 (in-package :xcc)
 
-(defvar *rs-file* 0 "the .rs file of this link, 0 when there is none")
-(defvar *rs-no-opt* 0)
-
 (defun rs-unit (pn start len)
   "check the Rust file PN, whose LEN bytes are at START of the texts -> 1, or 0 after saying why"
   (declare (type (unsigned-byte 32) pn start len))
   (when (/= *rs-file* 0)
     (say "xcc: " (:st pn) ": only one .rs file, a crate, is taken in a link")
+    (return-from rs-unit 0))
+  (when (/= *cx-file* 0)
+    (say "xcc: " (:st pn) ": a link takes a Rust file or a C++ file, not both")
     (return-from rs-unit 0))
   (setq *rs-file* pn)
   (when (>= len (- xcc.rust::+src-cap+ 8))
@@ -49,9 +49,7 @@
 (defun rs-c-label (sym)
   "the label of the C function of the Rust name SYM, 0 when no file defines it"
   (declare (type (unsigned-byte 32) sym))
-  (let ((dk (def-find (rs-name sym))))
-    (declare (type (unsigned-byte 32) dk))
-    (if (= dk 0) 0 (lw fnlab (lw def-sym dk)))))
+  (fe-c-label (rs-name sym)))
 
 (defun rs-mark-externs ()
   "mark the C functions that the Rust file's extern blocks name as used, so the built-in C library provides them"
@@ -79,42 +77,16 @@
   "at a pass's start, after the C functions have their labels: main's label, which the C start calls -> 1,
    or 0 after saying why"
   (when (= *rs-file* 0) (return-from rs-link 1))
-  (let ((lab (xcc.rust::rl-pass-begin)) (s (tx nscr)) (main 0))
-    (declare (type (unsigned-byte 32) lab s main))
-    (scr-lit "main")
-    (setq main (sym-intern-scr s 4))
-    (setf (tx nscr) s)
+  (let ((lab (xcc.rust::rl-pass-begin)))
+    (declare (type (unsigned-byte 32) lab))
     (when (= lab 0)
       (lerr-lit "not lowered: a .rs file without fn main")
       (return-from rs-link 0))
-    (when (/= (def-find main) 0)
+    (when (= (fe-bind-main lab) 2)
       (lerr-lit "main is defined by the .rs file and by a .c file")
-      (return-from rs-link 0))
-    (dotimes (k (un n))
-      (loop for i from (un sym0 k) below (un nsym k)
-            do (when (and (= (sy kind i) +cs-func+) (= (sy name i) main) (/= (sy stclass i) +st-static+))
-                 (setf (lw fnlab i) lab)))))
+      (return-from rs-link 0)))
   1)
 
 (defun rs-lower ()
   "the Rust functions' words -> 1, or 0"
   (if (= *rs-file* 0) 1 (xcc.rust::rl-lower)))
-
-(defun rs-function-begin ()
-  ;; the optimizer is the C front end's: these words are as they are written
-  (setq *rs-no-opt* (lw no-opt))
-  (setf (lw no-opt) 1 (lw floc) 0 (lw fhigh) 0 (lw fsave) 0 (lw fname) 0)
-  (ir-function-begin))
-
-(defun rs-frame-bytes ()
-  (if (= (lw pass) 2) (frame-bytes (lw saves (lw fi)) (lw locs (lw fi))) 16))
-
-(defun rs-function-end ()
-  (ir-function-end (lw ndbg))
-  (let ((fi (lw fi)))
-    (declare (type (unsigned-byte 32) fi))
-    (when (= (lw pass) 1)
-      (setf (lw locs fi) (lw fhigh) (lw saves fi) 0)
-      (when (and (> (frame-bytes 0 (lw fhigh)) 32752) (= (lw big fi) 0))
-        (setf (lw big fi) 1 (lw big-new) 1)))
-    (setf (lw fi) (+ fi 1) (lw no-opt) *rs-no-opt*)))

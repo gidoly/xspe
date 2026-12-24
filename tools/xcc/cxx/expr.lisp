@@ -149,14 +149,38 @@
                  (setq i (+ i *esc-len*) count (+ count 1)))
         count)))
 
+(defconstant +str-cap+ (let ((s (build-setting "xcc-cxx-str"))) (if s (parse-integer s) 131072)))
+(defarray *str-pool* +str-cap+)
+(defvar *nstr* 0)
+(declaim (type (unsigned-byte 32) *nstr*))
+
+(defun str-byte (b)
+  (declare (type (unsigned-byte 32) b))
+  (if (>= *nstr* +str-cap+)
+      (fail +r-full+ 0)
+      (progn (setf (aref *str-pool* *nstr*) b) (setq *nstr* (+ *nstr* 1)))))
+
 (defun string-literal (n)
-  "a string literal, with those that follow it: an lvalue of const char[N]"
+  "a string literal, with those that follow it: an lvalue of const char[N]. Its bytes are kept: *X-B* is
+   their place in *STR-POOL*, *X-VAL* their count"
   (declare (type (unsigned-byte 32) n))
-  (let ((len 1))
-    (declare (type (unsigned-byte 32) len))
+  (let ((len 1) (at *nstr*))
+    (declare (type (unsigned-byte 32) len at))
     (dotimes (i (nn n))
-      (setq len (+ len (string-length (t0 (kid n i)) n))))
-    (x0 +x-str+ (array-of (add-cv (t-char) +const+) len) +lvalue+ n)))
+      (let ((tok (t0 (kid n i))))
+        (declare (type (unsigned-byte 32) tok))
+        (setq len (+ len (string-length tok n)))
+        (when (= *bad* 0)
+          (let ((j 1) (end (- (tlen tok) 1)))
+            (declare (type (unsigned-byte 32) j end))
+            (loop while (< j end)
+                  do (str-byte (escape-value tok j n))
+                     (setq j (+ j *esc-len*)))))))
+    (str-byte 0)
+    (let ((x (x0 +x-str+ (array-of (add-cv (t-char) +const+) len) +lvalue+ n)))
+      (declare (type (unsigned-byte 32) x))
+      (setf (aref *x-b* x) at (aref *x-val* x) len)
+      x)))
 
 ;;; ---- names --------------------------------------------------------------------------------------
 

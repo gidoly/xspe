@@ -1034,4 +1034,9 @@ if(TARGET cbcaot AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${CMAKE_CURRENT_LIST_DIR}/rust/run
             -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/golden/xcc_rust_run.out -DACCEPT=${XSPE_ACCEPT}
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_rust_run -P ${CMAKE_CURRENT_LIST_DIR}/rust/run.cmake)
+    add_test(NAME xcc_cxx_run
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCXX=${CMAKE_CXX_COMPILER}
+            -DSRC=${CMAKE_CURRENT_LIST_DIR}/cxx/run
+            -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/golden/xcc_cxx_run.out -DACCEPT=${XSPE_ACCEPT}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_cxx_run -P ${CMAKE_CURRENT_LIST_DIR}/cxx/exec.cmake)
 endif()

@@ -1,11 +1,12 @@
 # The C++ front end: lexer, grammar, tree, checker
 
-C++23 [N4950](../../../docs/refs.md) with GNU extensions. There is a parser and
-a semantic checker for a subset. There is no lowering, and the `xcc` binary
-does not take C++ files. Everything is in the static subset
-([docs/lisp.md](../../../docs/lisp.md#the-static-subset)). `cxxparse [--tree]
-FILE` writes `ok`, the tree, or the place and the reason (exit 0, 1 refused or
-a syntax error, 2 the file or the preprocessor).
+C++23 [N4950](../../../docs/refs.md) with GNU extensions. There is a parser,
+a semantic checker and lowering of the checked non-floating subset through
+the shared IR (`toir.lisp`, `../src/cxfront.lisp`); `xcc -o` and `--exe` take
+one `.cpp`, `.cc` or `.cxx` file beside C files. Everything is in the static
+subset ([docs/lisp.md](../../../docs/lisp.md#the-static-subset)). `cxxparse
+[--tree] FILE` writes `ok`, the tree, or the place and the reason (exit 0, 1
+refused or a syntax error, 2 the file or the preprocessor).
 
 The preprocessor is xcc's (`src/pp.lisp`, `src/ppdir.lisp`). With `(pp cxx)`
 set it also reads raw strings, literal suffixes, `::`, `.*`, `->*` and `<=>`.
@@ -27,6 +28,7 @@ set it also reads raw strings, literal suffixes, `::`, `.*`, `->*` and `<=>`.
 | `expr.lisp`, `init.lisp`, `stmt.lisp` | Expressions, initializers, statements |
 | `declare.lisp`, `class.lisp` | Declarators and declarations; enumerations and classes |
 | `tmpl.lisp`, `check.lisp` | Function templates and their instances; the translation unit |
+| `toir.lisp`, `../src/cxfront.lisp` | Checked C++ tree to the shared IR, linked beside C units |
 | `ckmain.lisp` | The program `cxxcheck` |
 
 ## Name knowledge
@@ -127,10 +129,22 @@ lambdas, exceptions, coroutines, `goto`, linkage specifications, inline and
 unnamed namespaces, `friend`, `decltype`, `volatile`, `long double`,
 attributes, bit-fields, the standard library.
 
+## Programs
+
+`xcc -o` and `--exe` take one `.cpp`, `.cc` or `.cxx` file beside C files: it
+is preprocessed, parsed and checked, and what `main` and the initializers of
+static variables reach is lowered through the shared IR (`../ir.md`). Global
+`extern "C"` function declarations resolve against C units and the built-in C
+library. Floating point, variadic functions, dynamic initializers of static
+local variables, more than 8 parameters/arguments and undefined functions are
+refused by name.
+
 ## Test
 
 `ctest -R '^xcc_cxx_'` (`tests/xcc/cxx/`): the parser's trees in
 `xcc_cxx_tree` and refusals in `xcc_cxx_refuse`; the checker's accepted units in
 `xcc_cxx_accept`, errors in `xcc_cxx_reject` and refusals in
-`xcc_cxx_unchecked`. `ok.cpp`, `bad.cpp` and `unchk.cpp` hold one unit after
+`xcc_cxx_unchecked`; `xcc_cxx_run` compiles and runs `.cpp` programs through
+`xcc -o`, compares passing ones with the host C++ compiler (`-std=c++23`),
+and checks refusals. `ok.cpp`, `bad.cpp` and `unchk.cpp` hold one unit after
 each `//--` line.

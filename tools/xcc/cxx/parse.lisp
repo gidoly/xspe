@@ -10,7 +10,7 @@
 ;;; ---- deferred bodies -----------------------------------------------------------------------------
 
 (defconstant +def-cap+ 65536)
-(defconstant +pool-cap+ 1048576)
+(defconstant +pool-cap+ (let ((s (build-setting "xcc-cxx-pool"))) (if s (parse-integer s) 262144)))
 (defarray *def-pos* +def-cap+)
 (defarray *def-node* +def-cap+)
 (defarray *def-ss* +def-cap+)        ; the open scopes: *DEF-NSS* entries of *POOL* from here
@@ -173,6 +173,10 @@
         (put "#undef __STDC_VERSION__
 #define __cplusplus 202302L
 "))
+      ;; then the definitions of the command line, which the C units keep
+      (dotimes (i (xcc::pp xcc::defs-len))
+        (setf (xcc::tx xcc::text (+ at n)) (xcc::tx xcc::text (+ (xcc::pp xcc::defs-start) i))
+              n (+ n 1)))
       (setf (xcc::tx xcc::text (+ at n)) 0 (xcc::tx xcc::ntext) (+ at n 1)
             (xcc::pp xcc::defs-start) at (xcc::pp xcc::defs-len) n)))
   (xcc::cf-preprocess nstart nlen tstart tlen tg))

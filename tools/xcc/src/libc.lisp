@@ -702,6 +702,7 @@
     (dotimes (i (tx nnames)) (setf (lk mark i) 0))
     (dotimes (k (un n)) (unit-names-mark k))
     (rs-mark-externs)
+    (cx-mark-externs)
     (loop while (= more 1)
           do (setq more 0)
              (dotimes (f +lc-nfn+)

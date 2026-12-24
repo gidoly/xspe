@@ -38,7 +38,8 @@ lines.
 | `src/main.lisp` | The command line and link driver (`-E`, `-c`, `--tree`, `--bitcode`, `--lisp`, `--image`, `--exe`, and `-o` via `cbcaot --exec`) |
 | `ebnf/` | The EBNF parser generator of the front ends, in Lisp ([ebnf/README.md](ebnf/README.md)): the C parser in Lisp, and later Rust and C++, are built on it |
 | `rust/`, `src/rsfront.lisp` | The Rust front end: parser, checker, borrow checker and the lowering of a part to the IR; the link takes one `.rs` file ([rust/README.md](rust/README.md#programs)) |
-| `cxx/` | The C++23 and GNU front end: lexer, grammar and tree, parsing only ([cxx/README.md](cxx/README.md)) |
+| `cxx/`, `src/cxfront.lisp` | The C++23 and GNU front end: parser, checker and the lowering of a part to the IR; the link takes one `.cpp`/`.cc`/`.cxx` file ([cxx/README.md](cxx/README.md#programs)) |
+| `src/front.lisp` | Shared link and IR bookkeeping for the non-C front ends (`rsfront.lisp`, `cxfront.lisp`) |
 | `libc/` | xcc's C library (`start.c`, `sys.c`, `malloc.c`, `strtod.c`, `proc.c`, `pthread.c`); `<string.h>`, `<stdio.h>`, `<wchar.h>`, `<wctype.h>`, `<uchar.h>`, `<ctype.h>`, `<math.h>`, `<fenv.h>`, `<stdbit.h>` and much of `<stdlib.h>` and `<time.h>` are built into xcc from `src/lib/libc` |
 
 The preprocessor and the parser come from ucas's cfront ([UCAS-CFRONT] in

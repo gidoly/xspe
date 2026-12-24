@@ -68,6 +68,11 @@
   (when stack (ir-lea +r-va+ +r-sp+ (ir-frame-off area)))
   (when block (ir-lea +r-res+ +r-sp+ (ir-frame-off res))))
 
+(defun ir-pass-result-ptr (at)
+  "just before a call: the address in the frame's place AT is where the aggregate result goes"
+  (declare (type (unsigned-byte 32) at))
+  (ir-load 3 +r-res+ +r-sp+ (ir-frame-off at)))
+
 ;;; ---- the callee's side ----------------------------------------------------------------------------------
 
 (defun ir-param (i w)

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // ok.cpp: units that the checker accepts. Each case after a //-- line is one unit (cases.cmake).
 //-- calls
+extern "C" int ext_c(int);
+using I = int;
 int g = 3;
-int add(int a, int b) { return a + b; }
+int add(int a, int b) { I(3); return a + b; }
 int main() { int x = add(g, 2); return x - 5; }
 //-- declarations
 namespace N { int x = 1; using T = long; int twice(int v) { return v * 2; } }

@@ -12,8 +12,6 @@ struct A { operator int() const; };
 struct A { A(const A&); };
 //-- dtor
 struct A { ~A(); };
-//-- emptydecl
-using I = int; void f() { I(3); }
 //-- except
 void f() { throw 1; }
 //-- friend
@@ -23,7 +21,7 @@ void f() { L: goto L; }
 //-- lambda
 void f() { auto l = []{}; }
 //-- linkage
-extern "C" int f();
+extern "C" int x;
 //-- longdouble
 long double x;
 //-- multi

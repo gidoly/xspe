@@ -42,6 +42,7 @@
 (defconstant +ef-local+ 32768 "of automatic storage duration")
 (defconstant +ef-used+ 65536)
 (defconstant +ef-instance+ 131072 "an instance of a template")
+(defconstant +ef-cname+ 262144 "a function of C language linkage")
 
 (defconstant +cf-user-ctor+ 1 "a constructor is declared")
 (defconstant +cf-not-aggregate+ 2)

@@ -27,6 +27,7 @@ foreach(f src/core/package.lisp src/core/types.lisp src/core/abi.lisp src/core/b
         tools/xcc/src/opt.lisp tools/xcc/src/optframe.lisp tools/xcc/src/opttail.lisp
         tools/xcc/src/lobj.lisp tools/xcc/src/lreg.lisp
         tools/xcc/src/lbitf.lisp tools/xcc/src/lexpr.lisp tools/xcc/src/linl.lisp
+        tools/xcc/src/front.lisp
         src/lib/libcore/package.lisp src/lib/libcore/form.lisp src/lib/libcore/marker.lisp src/lib/libcore/cmp.lisp
         src/lib/libcore/option.lisp src/lib/libcore/ops.lisp src/lib/libcore/iter.lisp src/lib/libcore/prelude.lisp
         tools/xcc/rust/package.lisp tools/xcc/rust/lex.lisp tools/xcc/rust/tree.lisp tools/xcc/rust/gram.lisp
@@ -35,6 +36,12 @@ foreach(f src/core/package.lisp src/core/types.lisp src/core/abi.lisp src/core/b
         tools/xcc/rust/core.lisp tools/xcc/rust/region.lisp tools/xcc/rust/mir.lisp tools/xcc/rust/build.lisp
         tools/xcc/rust/flow.lisp tools/xcc/rust/borrow.lisp tools/xcc/rust/konst.lisp tools/xcc/rust/check.lisp
         tools/xcc/rust/toir.lisp tools/xcc/src/rsfront.lisp
+        tools/xcc/cxx/package.lisp tools/xcc/cxx/lex.lisp tools/xcc/cxx/tree.lisp tools/xcc/cxx/names.lisp
+        tools/xcc/cxx/sema.lisp tools/xcc/cxx/gram.lisp tools/xcc/cxx/parse.lisp tools/xcc/cxx/sem.lisp
+        tools/xcc/cxx/types.lisp tools/xcc/cxx/decl.lisp tools/xcc/cxx/sir.lisp tools/xcc/cxx/conv.lisp
+        tools/xcc/cxx/over.lisp tools/xcc/cxx/expr.lisp tools/xcc/cxx/declare.lisp tools/xcc/cxx/init.lisp
+        tools/xcc/cxx/stmt.lisp tools/xcc/cxx/class.lisp tools/xcc/cxx/tmpl.lisp tools/xcc/cxx/check.lisp
+        tools/xcc/cxx/toir.lisp tools/xcc/src/cxfront.lisp
         tools/xcc/src/lstmt.lisp tools/xcc/src/lout.lisp tools/xcc/src/main.lisp
         tools/xcc/src/libcm.lisp tools/xcc/src/libc.lisp
         src/lib/libc/cform.lisp src/lib/libc/stdio.lisp src/lib/libc/printf.lisp src/lib/libc/scanf.lisp

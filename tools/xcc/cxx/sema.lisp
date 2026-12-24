@@ -524,7 +524,9 @@
 (defpred at-initializer
   (let ((k (cur)))
     (declare (type (unsigned-byte 32) k))
-    (or (= k +k-eq+) (= k +k-lbrace+) (= k +k-colon+) (= k +k-lparen+))))
+    (or (= k +k-eq+) (= k +k-lbrace+) (= k +k-colon+)
+        ;; a parenthesized initializer follows a name: I(3); is an expression ([stmt.ambig])
+        (and (= k +k-lparen+) (/= (cxf +x-dname+) 0)))))
 (defpred at-defaulted
   (and (or (= (cur) +k-default+) (= (cur) +k-delete+))
        (or (= (nxt) +k-semi+) (= (nxt) +k-comma+))))
