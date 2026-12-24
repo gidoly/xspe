@@ -35,8 +35,8 @@ carry `_exit`, `read`, `write`, `open`, `openat`, `close`, `lseek`, `getpid` and
 
 ## Refusals
 
-A routine with no server gets `MIG_BAD_ID`, an item of the wrong type `MIG_BAD_ARGUMENTS`, and a trap that is not
-served `KERN_INVALID_ARGUMENT`, each with its name or number in the log. A name that is no port is
+A routine with no server gets `MIG_BAD_ID`, an item of the wrong type `MIG_BAD_ARGUMENTS` (one of a fixed size out of
+line too), and a trap that is not served `KERN_INVALID_ARGUMENT`, each with its name or number in the log. A name that is no port is
 `MACH_SEND_INVALID_DEST`.
 
 ## Gaps

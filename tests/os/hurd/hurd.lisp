@@ -133,6 +133,16 @@
   (bytes (+ +msg+ 1080) "02200020010000000000000000000000")
   (call 10 :send 1096 :rcv 1112)
   (say 0 "host flags " (oct *opened* 6) " first " (udec *path0*))
+  ;; dir_lookup from the root with its name out of line, which no stub sends: refused, no file is opened, and the
+  ;; byte before the name, the guest's own, stays
+  (mem-write 8 #x201FF 85) (mem-write 8 #x20200 97) (mem-write 8 #x20201 0)
+  (clear)
+  (bytes +msg+ "13150080500000000306000000000000030100000000000000000000324e0000")
+  (bytes (+ +msg+ 32) "0c080000000400000002020000000000")
+  (bytes (+ +msg+ 48) "02200020010000001200010000000000")
+  (bytes (+ +msg+ 64) "0220002001000000a401000000000000")
+  (call 21 :send 80 :rcv 1112)
+  (say 0 "host flags " (oct *opened* 6) " before " (udec (mem-read 8 #x201FF)))
   ;; proc_getpids, then mach_port_deallocate(task, fd 3's port) twice
   (clear)
   (bytes +msg+ "13150000200000000305000000000000030100000000000000000000d05d0000")

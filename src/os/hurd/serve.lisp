@@ -125,7 +125,7 @@
       ((>= (cstr-len file_name file_name-cnt) file_name-cnt)
        (hurd-error "EINVAL"))
       (t
-       ;; the name is below the port's directory; the byte before it is its type's, read already
+       ;; the name is below the port's directory; it is inline, so the byte before it is its type's, read already
        (when (= (hurd-kind port) +kind-root+)
          (setq path (wrap 32 (- file_name 1)))
          (mem-write 8 path 47))
@@ -184,19 +184,21 @@
                     (inline (logand w +type-inline+)))
                (declare (type u32 w n inline))
                (cond
+                 ;; an item of a fixed size comes inline; only an array of a variable size may be out of line
                  ((or (/= (logand w #x00FFFFFF) ,(logior code (ash bits 8)))
-                      ,(if var `(and (/= inline 0) (> n #x100000)) `(/= n ,most))
+                      ,(if var `(and (/= inline 0) (> n #x100000)) `(or (= inline 0) (/= n ,most)))
                       (< (wrap 32 (- end p))
                          (if (/= inline 0) (wrap 32 (+ 8 (msg-align (wrap 32 (ash (* n ,bits) -3))))) 16)))
                   (setq ok 0))
                  (t
                   (let ((at (wrap 32 (+ p 8))))
                     (declare (type u32 at))
-                    (if (= inline 0)
-                        (let ((a (msg-r64 at)))
-                          (declare (type u64 a))
-                          (if (> a #xFFFFFFFF) (setq ok 0) (setq at (wrap 32 a))))
-                        nil)
+                    ,@(when var
+                        `((if (= inline 0)
+                              (let ((a (msg-r64 at)))
+                                (declare (type u64 a))
+                                (if (> a #xFFFFFFFF) (setq ok 0) (setq at (wrap 32 a))))
+                              nil)))
                     ,@(if scalar
                           `((setq ,symbol ,(if (= bits 64) '(msg-r64 at) `(wrap 64 (msg-r32 at)))))
                           `((setq ,symbol at ,cnt n)))
