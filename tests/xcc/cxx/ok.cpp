@@ -119,3 +119,15 @@ namespace N { template <class T> T one() { return T(1); } } int x = N::one<int>(
 template <class T> T fact(T n) { return n > 1 ? n * fact(n - 1) : 1; } int x = fact(5);
 //-- template_refs
 template <typename T> void sw(T &a, T &b) { T t = a; a = b; b = t; } void f() { int x = 1, y = 2; sw(x, y); }
+//-- template_unused_ok
+template <class T> T add(T a, T b) { return a + b; }
+//-- template_dependentname
+template <class T> void f(T) { typename T::type x; }
+//-- template_dep_inst
+template <class T> void f(T) { typename T::type x = 1; } struct A { using type = int; }; void g() { f(A{}); }
+//-- template_ifc_dep_discard
+template <class T> int f(T t) { if constexpr (sizeof(T) > 4) return t.big(); else return t; } int x = f(1);
+//-- template_ifc_sa_false
+template <class T> void f(T) { if constexpr (sizeof(T) > 4) { static_assert(false); } } void g() { f(1); }
+//-- template_dep_constexpr
+template <class T> void f(T) { constexpr int n = sizeof(T); int a[n]; if constexpr (n > 4) {} }

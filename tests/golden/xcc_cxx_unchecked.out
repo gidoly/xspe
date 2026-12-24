@@ -43,9 +43,6 @@ new.cpp:1:10: not checked: new and delete
 == std
 std.cpp:1:31: not checked: the standard library (no headers yet)
 [exit 1]
-== tmpl_unused
-tmpl_unused.cpp:1:1: not checked: a template with no instance (its body is not checked)
-[exit 1]
 == union
 union.cpp:1:1: not checked: unions
 [exit 1]
@@ -82,11 +79,11 @@ template_declonly.cpp:1:1: not checked: this form of template
 == template_defarg
 template_defarg.cpp:1:11: not checked: this form of template
 [exit 1]
-== template_dependentname
-template_dependentname.cpp:1:1: not checked: a template with no instance (its body is not checked)
+== template_dep_sig
+template_dep_sig.cpp:1:29: not checked: this dependent name
 [exit 1]
-== template_discarded
-template_discarded.cpp:1:63: not checked: a statement of a template that every instance discards
+== template_discarded_refuse
+template_discarded_refuse.cpp:1:65: not checked: exceptions
 [exit 1]
 == template_membertmpl
 template_membertmpl.cpp:1:12: not checked: this form of template
@@ -112,9 +109,6 @@ template_sfinae.cpp:1:71: not checked: a template argument that does not fit the
 == template_special
 template_special.cpp:1:33: not checked: explicit and partial specializations and explicit instantiation
 [exit 1]
-== template_unused
-template_unused.cpp:1:1: not checked: a template with no instance (its body is not checked)
-[exit 1]
-== template_ifc_nondep
-template_ifc_nondep.cpp:1:69: not checked: a statement of a template that every instance discards
+== template_unused_refuse
+template_unused_refuse.cpp:1:32: not checked: exceptions
 [exit 1]

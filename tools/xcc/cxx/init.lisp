@@ -23,6 +23,7 @@
     (cond
       ((= k +tk-lref+) (fail +r-need-init+ n) 0)
       ((= k +tk-rref+) (fail +r-need-init+ n) 0)
+      ((dependent-p ty) 0)
       (t
        (loop while (array-p x) do (setq x (elem x)))
        (cond
@@ -44,6 +45,8 @@
   "value-initialization: zero, or a construction"
   (declare (type (unsigned-byte 32) ty n))
   (cond
+    ((ref-p ty) (fail +r-need-init+ n) (bad-x))
+    ((dependent-p ty) (dep-typed-x ty))
     ((class-p ty)
      (let ((c (ta ty)))
        (declare (type (unsigned-byte 32) c))
@@ -78,7 +81,8 @@
   (declare (type (unsigned-byte 32) x to n))
   (let ((from (value-type x)) (ty (unqual to)))
     (declare (type (unsigned-byte 32) from ty))
-    (when (and (= *bad* 0) (/= from ty) (arith-p ty))
+    (when (and (= *bad* 0) (/= from ty) (arith-p ty)
+               (not (dependent-p from)) (not (dependent-p ty)))
       (cond
         ((or (ptr-p from) (= (tkind from) +tk-nullptr+)) (fail +r-narrowing+ n))
         ((float-p from)
@@ -89,10 +93,12 @@
          (let ((a (int-arith from)) (v (rvalue x)))
            (declare (type (unsigned-byte 32) a v))
            (setq *cfail* 0)
-           (let ((value (ceval v 0)) (constant (= *cfail* 0)))
+           (let ((value (ceval v 0)) (constant (= *cfail* 0))
+                 (dep (and (= *cfail* +cf-dep+) (= *in-template* 1))))
              (declare (type (unsigned-byte 64) value))
              (setq *cfail* 0)
              (cond
+               (dep)
                ((float-p ty)
                 (unless (and constant (< (magnitude value) (if (= (ta ty) +a-float+) 16777216 9007199254740992)))
                   (fail +r-narrowing+ n)))
@@ -123,6 +129,7 @@
          (setq *cur-node* item)
          (cond
            ((/= *bad* 0) x)
+           ((or (dependent-p (xty x)) (dependent-p ty)) (dep-typed-x ty))
            ((ref-p ty) (convert x ty))
            ;; an aggregate member from an expression that is not of its class would elide braces
            ((and (class-p ty) (aggregate-class-p (ta ty))
@@ -154,6 +161,16 @@
     (declare (type (unsigned-byte 32) count k))
     (cond
       ((/= *bad* 0) (bad-x))
+      ((dependent-p ty)
+       (dotimes (i count)
+         (let ((it (kid b i)))
+           (declare (type (unsigned-byte 32) it))
+           (if (= (nk it) +n-braced+)
+               (init-braced +t-dep+ it)
+               (check-expr it))))
+       (if (and (= k +tk-array+) (= (ta ty) +no-bound+))
+           (dep-typed-x (array-of (elem ty) (if (> count 0) count +dep-bound+)))
+           (dep-typed-x ty)))
       ((= k +tk-array+)
        (cond
          ((and (= count 1) (= (nk (kid b 0)) +n-string-list+) (arith-p (elem ty))) (init-string ty (kid b 0)))
@@ -200,6 +217,8 @@
               (when (and (= count 1) (/= (nk (kid b 0)) +n-braced+))
                 (let ((x (check-expr (kid b 0))))
                   (declare (type (unsigned-byte 32) x))
+                  (when (and (= *bad* 0) (dependent-p (xty x)))
+                    (return-from init-braced-class (dep-typed-x ty)))
                   (when (and (= *bad* 0) (class-p (xty x)) (< (base-depth (ta (xty x)) c) 100))
                     (return-from init-braced-class (convert x (unqual ty))))))
               (when (/= (class-base c) 0) (fail +r-init-list+ b))
@@ -226,6 +245,7 @@
              (setq *cur-node* b)
              (cond
                ((/= *bad* 0) (bad-x))
+               ((and (= *in-template* 1) (args-dep-p args count)) (dep-typed-x ty))
                (t (let ((r (construct (unqual ty) args count 0 b)))
                     (declare (type (unsigned-byte 32) r))
                     ;; the conversions of the arguments may not narrow
@@ -260,11 +280,16 @@
          ((and copy (= (nn init) 1) (= (nk (kid init 0)) +n-braced+)) (init-list-form ty (kid init 0)))
          (copy (init-expr ty (kid init 0) 1))
          ((array-p ty) (fail +r-init-list+ init) 0)
+         ((dependent-p ty)
+          (check-args init 0)
+          (if (/= *bad* 0) 0 (dep-typed-x ty)))
          ((class-p ty)
           (let ((args (check-args init 0)) (nargs (nn init)))
             (declare (type (unsigned-byte 32) args nargs))
             (setq *cur-node* init)
-            (if (/= *bad* 0) 0 (construct (unqual ty) args nargs 0 init))))
+            (cond ((/= *bad* 0) 0)
+                  ((and (= *in-template* 1) (args-dep-p args nargs)) (dep-typed-x ty))
+                  (t (construct (unqual ty) args nargs 0 init)))))
          ((/= (nn init) 1) (fail +r-excess-init+ init) 0)
          (t (init-expr ty (kid init 0) 0)))))))
 
@@ -287,7 +312,10 @@
   "an object of type TY from the expression node E"
   (declare (type (unsigned-byte 32) ty e copy))
   (cond
-    ((and (array-p ty) (= (nk e) +n-string-list+)) (init-string ty e))
+    ((and (array-p ty) (= (nk e) +n-string-list+))
+     (if (dependent-p ty)
+         (progn (check-expr e) (dep-typed-x ty))
+         (init-string ty e)))
     ((array-p ty) (fail +r-init-list+ e) 0)
     (t (let ((x (check-expr e)))
          (declare (type (unsigned-byte 32) x))

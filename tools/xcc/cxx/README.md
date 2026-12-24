@@ -116,10 +116,11 @@ Checked:
   layout that would use tail padding is refused.
 - `if`, `if constexpr`, `switch`, `for`, `while`, `do`, range-`for` over
   arrays, `break`, `continue`, `return`.
-- Function templates of type parameters in namespace scope: deduction from the
-  call, explicit arguments, and each instance checked whole. A template with no
-  instance is not checked, and the unit is then not `ok`. The same holds for an
-  `if constexpr` branch that every instance discards.
+- Function templates of type parameters in namespace scope: argument-independent
+  parts (including both branches of `if constexpr`) are checked at the
+  definition, deduction and explicit arguments pick instances, and each
+  instance is checked whole. An unused template whose argument-independent
+  parts are valid is accepted.
 
 Refused, by name: class, member and operator templates, specializations,
 partial ordering, packs, non-type and defaulted template parameters, a

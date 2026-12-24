@@ -53,8 +53,6 @@
       (template-form 0 "this form of template")
       (deduction 0 "this template argument deduction")
       (specialization 0 "explicit and partial specializations and explicit instantiation")
-      (uninstantiated 0 "a template with no instance (its body is not checked)")
-      (discarded 0 "a statement of a template that every instance discards")
       (substitution 0 "a template argument that does not fit the signature")
       (partial-order 0 "partial ordering of templates")
       (dependent-call 0 "this dependent name")

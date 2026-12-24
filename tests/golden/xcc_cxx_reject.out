@@ -397,3 +397,36 @@ template_toomany.cpp:1:44: error: no matching function for this call: f
 == template_twophase
 template_twophase.cpp:1:32: error: a name that is not declared: later
 [exit 1]
+== template_unused
+template_unused.cpp:1:32: error: a name that is not declared: nothing
+[exit 1]
+== template_discarded
+template_discarded.cpp:1:65: error: a name that is not declared: whatever
+[exit 1]
+== template_ifc_nondep
+template_ifc_nondep.cpp:1:71: error: a name that is not declared: undeclared
+[exit 1]
+== template_unused_nondep
+template_unused_nondep.cpp:1:41: error: no conversion to the needed type
+[exit 1]
+== template_unused_jump
+template_unused_jump.cpp:1:32: error: break, continue, case or default outside what it belongs to
+[exit 1]
+== template_unused_ret
+template_unused_ret.cpp:1:32: error: a return that does not fit the function's return type
+[exit 1]
+== template_unused_member_arg
+template_unused_member_arg.cpp:1:40: error: a name that is not declared: undeclared
+[exit 1]
+== template_unused_fcast_arg
+template_unused_fcast_arg.cpp:1:40: error: a name that is not declared: undeclared
+[exit 1]
+== template_unused_ptr_qual
+template_unused_ptr_qual.cpp:1:56: error: a member of something that is not a class: P
+[exit 1]
+== template_unused_shadow
+template_unused_shadow.cpp:1:36: error: a redefinition: T
+[exit 1]
+== template_dep_inst_bad
+template_dep_inst_bad.cpp:1:41: error: a name that is not declared: type
+[exit 1]

@@ -1,56 +1,54 @@
 ;;;; tmpl.lisp - the C++ checker's function templates and their instances [N4950] 13
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; A function template of type parameters. Its declaration is checked with each parameter standing for
-;;;; a type of its own; each instance is checked whole, its parameters standing for the deduced or given
-;;;; types, with the names that the template's place sees. A template without an instance, a discarded
-;;;; statement that no instance takes, class templates, specializations, packs, non-type parameters and
+;;;; A function template of type parameters. Its declaration and the argument-independent parts of its
+;;;; body are checked at its definition, with each parameter standing for a type of its own; each
+;;;; instance is checked whole, its parameters standing for the deduced or given types, with the names
+;;;; that the template's place sees. Class templates, specializations, packs, non-type parameters and
 ;;;; default template arguments are refused.
 
 (in-package :xcc.cxx)
 
 (defconstant +tp-cap+ 8 "the parameters of one template")
-(defconstant +tm-cap+ 256)
 (defconstant +sp-cap+ 512)
-(defconstant +br-cap+ 512)
 (defarray *deduced* 16)
-(defarray *tm-ent* +tm-cap+)
-(defarray *tm-used* +tm-cap+)
 (defarray *sp-tmpl* +sp-cap+)
 (defarray *sp-args* +sp-cap+)
 (defarray *sp-ent* +sp-cap+)
 (defarray *sp-params* +sp-cap+)
 (defarray *sp-scope* +sp-cap+)
 (defarray *sp-queued* +sp-cap+)
-(defarray *br-node* +br-cap+)
-(defarray *br-checked* +br-cap+)
-(defvar *ntm* 0)
 (defvar *nsp* 0)
-(defvar *nbr* 0)
-(declaim (type (unsigned-byte 32) *ntm* *nsp* *nbr*))
+(declaim (type (unsigned-byte 32) *nsp*))
 
-(defun templates-reset () (setq *ntm* 0 *nsp* 0 *nbr* 0 *tscope* 0))
+(defun templates-reset () (setq *nsp* 0 *tscope* 0 *in-template* 0))
 
-(defun dependent-p (ty) (declare (type (unsigned-byte 32) ty)) (and (= ty 0) nil))
+(defun dependent-p (ty)
+  "does the type TY depend on a template parameter"
+  (declare (type (unsigned-byte 32) ty))
+  (let ((k (tkind ty)))
+    (declare (type (unsigned-byte 32) k))
+    (cond ((or (= k +tk-tparam+) (= k +tk-dep+)) t)
+          ((= k +tk-array+) (or (= (ta ty) +dep-bound+) (dependent-p (elem ty))))
+          ((or (= k +tk-ptr+) (= k +tk-lref+) (= k +tk-rref+)) (dependent-p (elem ty)))
+          ((= k +tk-func+)
+           (dotimes (i (tn ty))
+             (when (dependent-p (targ ty i)) (return-from dependent-p t)))
+           nil)
+          (t nil))))
 
-(defun note-branch (node checked)
-  "a branch of an if constexpr of an instance, CHECKED when this instance takes it"
-  (declare (type (unsigned-byte 32) node checked))
-  (let ((at *nbr*))
-    (declare (type (unsigned-byte 32) at))
-    (dotimes (i *nbr*) (when (= (aref *br-node* i) node) (setq at i)))
-    (when (= at *nbr*)
-      (cond ((>= *nbr* +br-cap+) (fail +r-full+ node) (setq at 0))
-            (t (setf (aref *br-node* at) node (aref *br-checked* at) 0)
-               (setq *nbr* (+ *nbr* 1)))))
-    (when (= checked 1) (setf (aref *br-checked* at) 1))))
+(defun dep-x ()
+  "a type-dependent expression in a template body"
+  (x0 +x-depval+ +t-dep+ +lvalue+ 0))
 
-(defun check-templates ()
-  "what of the unit's templates no instance has checked"
-  (dotimes (i *ntm*)
-    (when (= (aref *tm-used* i) 0) (fail +r-uninstantiated+ (aref *en-node* (aref *tm-ent* i)))))
-  (dotimes (i *nbr*)
-    (when (= (aref *br-checked* i) 0) (fail +r-discarded+ (aref *br-node* i)))))
+(defun dep-typed-x (ty)
+  "a value-dependent expression of type TY"
+  (declare (type (unsigned-byte 32) ty))
+  (x0 +x-depval+ (deref-type ty)
+      (cond ((= (tkind ty) +tk-lref+) +lvalue+)
+            ((= (tkind ty) +tk-rref+) +xvalue+)
+            (t +prvalue+))
+      0))
 
 (defun class-specialization (e targs n)
   (declare (type (unsigned-byte 32) e targs n))
@@ -122,7 +120,10 @@
                         (declare (type (unsigned-byte 32) p))
                         (when (and (= (nk p) +n-param+) (/= (param-default p) 0))
                           (fail +r-template-form+ p))))
-                    (add-template ns sym ty count n))))))))))
+                    (let ((f (add-template ns sym ty count n)))
+                      (declare (type (unsigned-byte 32) f))
+                      (when (and (/= f 0) (= *bad* 0))
+                        (check-template-def f params body *scope*))))))))))))
 
 (defun add-template (ns sym ty count n)
   (declare (type (unsigned-byte 32) ns sym ty count n))
@@ -134,14 +135,41 @@
                       (fail-name +r-redefinition+ n sym)))
                    ((/= (ek e) +e-func+) (fail-name +r-conflict+ n sym)))
              (setq e (aref *en-next* e))))
-  (cond ((>= *ntm* +tm-cap+) (fail +r-full+ n))
-        ((= *bad* 0)
-         (let ((f (new-entity +e-ftmpl+ sym ty n)))
-           (declare (type (unsigned-byte 32) f))
-           (scope-add ns f 0)
-           (set-eflag f +ef-defined+)
-           (setf (aref *en-size* f) count (aref *tm-ent* *ntm*) f (aref *tm-used* *ntm*) 0)
-           (setq *ntm* (+ *ntm* 1))))))
+  (if (/= *bad* 0)
+      0
+      (let ((f (new-entity +e-ftmpl+ sym ty n)))
+        (declare (type (unsigned-byte 32) f))
+        (scope-add ns f 0)
+        (set-eflag f +ef-defined+)
+        (setf (aref *en-size* f) count)
+        f)))
+
+(defun check-template-def (f params body tscope)
+  "check the argument-independent parts of the function template F at its definition"
+  (declare (type (unsigned-byte 32) f params body tscope))
+  (let ((scope *scope*) (tscope0 *tscope*) (in *in-template*) (this *this*) (class *cur-class*)
+        (fn *cur-fn*) (ret *ret*) (pat *ret-pattern*) (loops *loops*) (switches *switches*)
+        (inits *inits*) (depth *depth*) (from *ntmp*) (ty (etype f)))
+    (declare (type (unsigned-byte 32) scope tscope0 in this class fn ret pat loops switches
+                   inits depth from ty))
+    (setq *in-template* 1 *tscope* tscope *this* 0 *cur-class* 0 *cur-fn* f
+          *ret* (fn-ret ty) *ret-pattern* (fn-ret ty) *loops* 0 *switches* 0 *inits* 0 *depth* 0
+          *scope* (new-scope +s-block+ tscope 0))
+    (declare-params f params)
+    (let ((compound 0))
+      (declare (type (unsigned-byte 32) compound))
+      (dotimes (i (nn body))
+        (let ((c (kid body i)))
+          (declare (type (unsigned-byte 32) c))
+          (cond ((= (nk c) +n-compound+) (setq compound c))
+                ((= (nk c) +n-try+) (fail +r-exception+ c))
+                (t (fail +r-construct+ c)))))
+      (when (= compound 0) (fail +r-construct+ body))
+      (when (= *bad* 0) (check-block compound)))
+    (setf (aref *en-params* f) 0 (aref *en-init* f) 0)
+    (setq *ntmp* from *scope* scope *tscope* tscope0 *in-template* in *this* this
+          *cur-class* class *cur-fn* fn *ret* ret *ret-pattern* pat *loops* loops
+          *switches* switches *inits* inits *depth* depth)))
 
 ;;; ---- instances ----------------------------------------------------------------------------------
 
@@ -169,13 +197,14 @@
     (let ((args (lp-take from))
           (scope *scope*) (vis *vis*) (this *this*) (class *cur-class*) (fn *cur-fn*) (node *cur-node*)
           (naming *found-naming*) (tag *ds-tag*) (flags *ds-flags*) (type *ds-type*) (name *dn-name*)
-          (params *dn-params*) (tscope *tscope*))
+          (params *dn-params*) (tscope *tscope*) (in *in-template*))
       (declare (type (unsigned-byte 32) args scope vis this class fn node naming tag flags type name
-                     params tscope))
+                     params tscope in))
       ;; its place is taken before its signature, which may name another instance
       (setf (aref *sp-tmpl* i) f (aref *sp-args* i) args (aref *sp-ent* i) 0 (aref *sp-queued* i) 0)
       (setq *nsp* (+ *nsp* 1))
-      (setq *scope* (aref *en-scope* f) *vis* f *this* 0 *cur-fn* 0 *cur-class* 0 *tscope* 0)
+      (setq *scope* (aref *en-scope* f) *vis* f *this* 0 *cur-fn* 0 *cur-class* 0 *tscope* 0
+            *in-template* 0)
       (let ((s (new-scope +s-param+ *scope* 0)))
         (declare (type (unsigned-byte 32) s))
         (dotimes (j count)
@@ -196,7 +225,7 @@
       (when (/= *bad* 0) (setq *bad* +r-substitution+))
       (setq *scope* scope *vis* vis *this* this *cur-class* class *cur-fn* fn *cur-node* node
             *found-naming* naming *ds-tag* tag *ds-flags* flags *ds-type* type *dn-name* name
-            *dn-params* params *tscope* tscope)
+            *dn-params* params *tscope* tscope *in-template* in)
       (if (= *bad* 0) (+ i 1) 0))))
 
 (defun instance-type (spec)
@@ -210,7 +239,6 @@
     (declare (type (unsigned-byte 32) i g))
     (when (= (aref *sp-queued* i) 0)
       (setf (aref *sp-queued* i) 1)
-      (dotimes (j *ntm*) (when (= (aref *tm-ent* j) f) (setf (aref *tm-used* j) 1)))
       (let* ((tn (aref *en-node* f)) (decl (kid tn (aref *en-size* f))))
         (declare (type (unsigned-byte 32) tn decl))
         (queue-instance g (aref *sp-params* i) (last-kid decl) spec f n)))

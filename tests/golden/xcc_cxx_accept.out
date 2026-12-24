@@ -82,3 +82,21 @@ ok
 == template_refs
 ok
 [exit 0]
+== template_unused_ok
+ok
+[exit 0]
+== template_dependentname
+ok
+[exit 0]
+== template_dep_inst
+ok
+[exit 0]
+== template_ifc_dep_discard
+ok
+[exit 0]
+== template_ifc_sa_false
+ok
+[exit 0]
+== template_dep_constexpr
+ok
+[exit 0]

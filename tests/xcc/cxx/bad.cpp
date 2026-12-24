@@ -266,3 +266,25 @@ template <class T> void f(T T) {} void g() { f(1); }
 template <class T> void f(T) {} void g() { f<int, int>(1); }
 //-- template_twophase
 template <class T> void f(T) { later(); } void later(); void g() { f(1); }
+//-- template_unused
+template <class T> void f(T) { nothing(); }
+//-- template_discarded
+template <class T> void f(T) { if constexpr (sizeof(T) > 100) { whatever(); } } void g() { f(1); }
+//-- template_ifc_nondep
+template <class T> void f(T) { if constexpr (sizeof(T) > 0) {} else { undeclared(); } } void g() { f(1); }
+//-- template_unused_nondep
+template <class T> void f(T) { int *p = 1; }
+//-- template_unused_jump
+template <class T> void f(T) { break; }
+//-- template_unused_ret
+template <class T> void f(T) { return 1; }
+//-- template_unused_member_arg
+template <class T> void f(T t) { t.foo(undeclared); }
+//-- template_unused_fcast_arg
+template <class T> void f(T) { T x = T(undeclared); }
+//-- template_unused_ptr_qual
+template <class T> void f(T) { using P = T *; typename P::type x; }
+//-- template_unused_shadow
+template <class T> void f(T) { int T = 0; }
+//-- template_dep_inst_bad
+template <class T> void f(T) { typename T::type x; } struct A {}; void g() { f(A{}); }

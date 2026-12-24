@@ -20,6 +20,7 @@
 (defconstant +tk-class+ 10 "A: the class's entity")
 (defconstant +tk-enum+ 11 "A: the enumeration's entity")
 (defconstant +tk-tparam+ 13 "A: the place of a template's type parameter")
+(defconstant +tk-dep+ 14 "a type-dependent type or expression in a template body")
 
 ;; the arithmetic types; the integral ones in the order of their ranks
 (defconstant +a-bool+ 0)
@@ -48,6 +49,7 @@
 (defconstant +fn-rref+ 16)
 
 (defconstant +no-bound+ #xFFFFFFFF)
+(defconstant +dep-bound+ #xFFFFFFFE "a value-dependent array bound in a template body")
 
 (defconstant +const+ 1)
 
@@ -118,13 +120,15 @@
 (defconstant +t-error+ 4 "the first entry")
 (defconstant +t-void+ 8)
 (defconstant +t-nullptr+ 12)
+(defconstant +t-dep+ 16)
 
 (defun types-reset ()
   (dotimes (i +ty-hash+) (setf (aref *ty-hash* i) 0))
   (setq *nty* 0)
   (mk0 +tk-error+ 0)
   (mk0 +tk-void+ 0)
-  (mk0 +tk-nullptr+ 0))
+  (mk0 +tk-nullptr+ 0)
+  (mk0 +tk-dep+ 0))
 
 (defun arith (a) (declare (type (unsigned-byte 32) a)) (mk0 +tk-arith+ a))
 (defun t-int () (arith +a-int+))

@@ -30,8 +30,6 @@ struct A {}; struct B {}; struct C : A, B {};
 int *p = new int;
 //-- std
 void f(int *p) { for (int x : p) ; }
-//-- tmpl_unused
-template <class T> void f(T) { nothing(); }
 //-- union
 union U { int a; };
 //-- virtual
@@ -56,10 +54,10 @@ template <class T> struct B { T v; };
 template <class T> void f(T); void g() { f(1); }
 //-- template_defarg
 template <class T = int> void f() {} void g() { f(); }
-//-- template_dependentname
-template <class T> void f(T) { typename T::type x; }
-//-- template_discarded
-template <class T> void f(T) { if constexpr (sizeof(T) > 100) { whatever(); } } void g() { f(1); }
+//-- template_dep_sig
+template <class T> typename T::type f(T) { return 0; }
+//-- template_discarded_refuse
+template <class T> void f(T) { if constexpr (sizeof(T) > 100) { throw 1; } } void g() { f(1); }
 //-- template_membertmpl
 struct A { template <class T> void f(T) {} };
 //-- template_nontype
@@ -76,7 +74,5 @@ template <class T> requires true void f(T) {} void g() { f(1); }
 template <class T> void f(T, T *) {} template <class T> void g(T &, T *) {} void h(int &r) { g<int&>(r, 0); }
 //-- template_special
 template <class T> void f(T) {} template <> void f<int>(int) {}
-//-- template_unused
-template <class T> void f(T) { nothing(); }
-//-- template_ifc_nondep
-template <class T> void f(T) { if constexpr (sizeof(T) > 0) {} else { undeclared(); } } void g() { f(1); }
+//-- template_unused_refuse
+template <class T> void f(T) { throw 1; }

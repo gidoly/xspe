@@ -82,7 +82,8 @@
   (setq *bad* 0 *bad-tok* 0 *bad-sym* 0 *cur-node* 0 *nlp* 1 *ntmp* 0 *nx* 0 *ncand* 0 *nics* 0
         *cur-class* 0 *cur-fn* 0 *this* 0 *depth* 0 *nq* 0 *nq-done* 0 *instance* 0 *ncases* 0
         *no-user* 0 *found-naming* 0 *found-class* 0 *access* 0 *ret* 0 *ret-pattern* 0 *loops* 0
-        *switches* 0 *inits* 0 *sub-scope* 0 *head-scope* 0 *list-auto* 0 *ndd* 0 *c-linkage* 0 *nstr* 0 *ngl* 0)
+        *switches* 0 *inits* 0 *sub-scope* 0 *head-scope* 0 *list-auto* 0 *ndd* 0 *c-linkage* 0 *nstr* 0 *ngl* 0
+        *dep-qual* 0)
   (types-reset)
   (scopes-reset)
   (templates-reset)
@@ -103,8 +104,7 @@
              (run-queued i)))
   ;; a default argument that no call used is checked all the same
   (dotimes (i *ndd*)
-    (when (= *bad* 0) (default-arg (aref *dd-fn* i) (aref *dd-i* i))))
-  (when (= *bad* 0) (check-templates)))
+    (when (= *bad* 0) (default-arg (aref *dd-fn* i) (aref *dd-i* i)))))
 
 (defconstant +ck-ok+ 0)
 (defconstant +ck-error+ 1 "the program breaks a rule")

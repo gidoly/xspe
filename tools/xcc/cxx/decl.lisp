@@ -43,6 +43,7 @@
 (defconstant +ef-used+ 65536)
 (defconstant +ef-instance+ 131072 "an instance of a template")
 (defconstant +ef-cname+ 262144 "a function of C language linkage")
+(defconstant +ef-depconst+ 524288 "a const or constexpr variable with a value-dependent initializer")
 
 (defconstant +cf-user-ctor+ 1 "a constructor is declared")
 (defconstant +cf-not-aggregate+ 2)
@@ -177,7 +178,8 @@
     (if (= (aref *n2-scope* j) 0) 0 (aref *n2-ent* j))))
 
 (defvar *tscope* 0 "in an instance, the scope of its template's parameters")
-(declaim (type (unsigned-byte 32) *tscope*))
+(defvar *in-template* 0 "1 while checking a template body at its definition")
+(declaim (type (unsigned-byte 32) *tscope* *in-template*))
 
 (defun scope-add (scope e tag)
   "E at the end of its name's chain in SCOPE"
@@ -360,9 +362,13 @@
     (when (= (nk (kid n i)) +n-targs+) (setq i (- i 1)))
     i))
 
+(defvar *dep-qual* 0 "1 when the last qualified lookup crossed a dependent type")
+(declaim (type (unsigned-byte 32) *dep-qual*))
+
 (defun qid-qualifier (n)
   "the scope that the nested-name-specifier of the qualified name N names, 0 when it has none"
   (declare (type (unsigned-byte 32) n))
+  (setq *dep-qual* 0)
   (let ((s 0) (last (qid-last n)))
     (declare (type (unsigned-byte 32) s last))
     (when (= (first-tk n) +k-coloncolon+) (setq s +global2+))
@@ -372,12 +378,19 @@
         (when (= *bad* 0)
           (cond ((or (/= (leaf-tk c) +k-ident+) (= (nk (kid n (+ i 1))) +n-targs+))
                  (fail +r-template-form+ c))
+                ((= *dep-qual* 1))
                 (t (let ((sym (leaf-sym c)))
                      (declare (type (unsigned-byte 32) sym))
                      (if (= s 0) (lookup-name sym c) (lookup-qualified s sym c))
                      (let ((e (found-one)))
                        (declare (type (unsigned-byte 32) e))
                        (cond ((= e 0) (fail-name +r-undeclared+ c sym))
+                             ((and (= (ek e) +e-alias+)
+                                   (or (= (tkind (etype e)) +tk-tparam+)
+                                       (= (tkind (etype e)) +tk-dep+)))
+                              (if (= *in-template* 1)
+                                  (setq *dep-qual* 1)
+                                  (fail +r-dependent-call+ c)))
                              ((= (entity-scope e) 0) (fail-name +r-not-class+ c sym))
                              (t (setq s (entity-scope e)))))))))))
     s))
@@ -385,12 +398,14 @@
 (defun lookup-id (n)
   "lookup of the name that the node N is: a qualified name, or a leaf -> the scope that qualified it, or 0"
   (declare (type (unsigned-byte 32) n))
+  (setq *dep-qual* 0)
   (if (= (nk n) +n-qid+)
       (let* ((q (qid-qualifier n)) (c (kid n (qid-last n))))
         (declare (type (unsigned-byte 32) q c))
         (setq *nfound* 0)
         (cond ((/= *bad* 0))
               ((/= (leaf-tk c) +k-ident+) (fail +r-operator+ c))
+              ((= *dep-qual* 1))
               ((= q 0) (lookup-name (leaf-sym c) c))
               (t (lookup-qualified q (leaf-sym c) c)))
         q)

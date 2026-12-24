@@ -309,6 +309,7 @@
   (declare (type (unsigned-byte 32) x to))
   (cond
     ((/= *bad* 0) x)
+    ((or (dependent-p (xty x)) (dependent-p to)) (dep-typed-x to))
     ((= (ics x to) +rk-none+)
      (fail (if (ref-p to) +r-ref-bind+ +r-no-convert+) 0)
      x)
@@ -332,6 +333,7 @@
   (let ((from (value-type x)))
     (declare (type (unsigned-byte 32) from))
     (cond ((/= *bad* 0) x)
+          ((dependent-p from) (dep-typed-x (t-bool)))
           ((and (= (tkind from) +tk-arith+) (= (ta from) +a-bool+)) (rvalue x))
           ((or (= (tkind from) +tk-arith+) (ptr-p from) (and (enum-p from) (not (eflag (ta from) +ef-explicit+)))
                (= (tkind from) +tk-nullptr+))
