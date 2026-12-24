@@ -624,7 +624,7 @@
         ((= k +ca-bnot+) (ok (int-norm (ct-scalar ty) (lognot (sub (ca a n))))))
         ((= k +ca-lnot+) (ok (if (= (sub (ca a n)) 0) 1 0)))
         ((= k +ca-cond+)
-         (let* ((a (sub (ca a n))) (b (sub (ca b n))) (c (sub (ca c n))))
+         (let* ((a (sub (ca a n))) (b (if (= (ca b n) 0) a (sub (ca b n)))) (c (sub (ca c n))))
            (declare (type (signed-byte 64) a b c))
            (ok (if (/= a 0) b c))))
         ((or (= k +ca-land+) (= k +ca-lor+))
@@ -1139,6 +1139,17 @@
     (setf (ca ty m) (generic-type m (ct base ft)))
     m))
 
+(defun bf-type (ty w)
+  "the type of the value of a bit-field of W bits declared TY, qualifiers kept: the integer promotions of its W
+   bits, as GCC's (an unsigned type of less than int's width is int, and so is a signed one of at most it)"
+  (declare (type (unsigned-byte 32) ty w))
+  (let ((u (ct-unqual ty)) (iw (* 8 (tg-size-int (ct tg)))) (to 0))
+    (declare (type (unsigned-byte 32) u iw to))
+    (cond ((or (not (ct-is-int u)) (= (ct kind u) +ct-bool+) (> w iw)) (return-from bf-type ty))
+          ((< w iw) (setq to +ct-int+))
+          (t (setq to (if (ct-is-signed u) +ct-int+ +ct-uint+))))
+    (if (= (ct qual ty) 0) (ct-basic to) (ct-qualified (ct-basic to) (ct qual ty)))))
+
 (defun node-member (n t0)
   "N \".\" or \"->\" (the token before PS.i) and the member's name at PS.i"
   (declare (type (unsigned-byte 32) n t0))
@@ -1153,6 +1164,8 @@
     (setf (ps i) (+ (ps i) 1))
     (setq m (node (if arrow +ca-arrow+ +ca-member+) t0))
     (setf (ca a m) n (ca iv m) f (ca ty m) *fty*)
+    (when (and (ps-ok) (/= (ct fbits f) 0))
+      (setf (ca ty m) (bf-type *fty* (ct fbits f))))
     m))
 
 (defun node-postinc (n t0)
@@ -1182,6 +1195,27 @@
           (ops ("||" 1 1) ("&&" 2 2) ("|" 124 3) ("^" 94 4) ("&" 38 5) ("==" +co-eq+ 6) ("!=" +co-ne+ 6)
                ("<" 60 7) (">" 62 7) ("<=" +co-le+ 7) (">=" +co-ge+ 7) ("<<" +co-shl+ 8) (">>" +co-shr+ 8)
                ("+" 43 9) ("-" 45 9) ("*" 42 10) ("/" 47 10) ("%" 37 10))))))
+
+(defun wide-bf-p (n)
+  "whether N is an unsigned bit-field of more than 32 bits and fewer than 64: GCC's arithmetic on it wraps at its
+   width, which its declared type does not say"
+  (declare (type (unsigned-byte 32) n))
+  (let ((k (ca kind n)))
+    (declare (type (unsigned-byte 32) k))
+    (and (or (= k +ca-member+) (= k +ca-arrow+))
+         (let ((f (ldb (byte 32 0) (ca iv n))))
+           (declare (type (unsigned-byte 32) f))
+           (and (> (ct fbits f) 32) (< (ct fbits f) 64) (not (ct-is-signed (ct-unqual (ct fty f)))))))))
+
+(defun wide-bf-check (op a b)
+  "refuse the arithmetic A OP B (B 0: a unary one on A) that GCC cuts to a wide bit-field's width: one whose
+   operands are that field's type or narrower"
+  (declare (type (unsigned-byte 32) op a b))
+  (when (and (ps-ok) (or (= op 43) (= op 45) (= op 42) (= op +co-shl+) (= op 126)))
+    (let ((wa (wide-bf-p a)) (wb (and (/= b 0) (wide-bf-p b))))
+      (when (or (and wa (or (= b 0) wb (= op +co-shl+) (< (ct-width (ct-promote (rty b))) 64)))
+                (and wb (/= op +co-shl+) (< (ct-width (ct-promote (rty a))) 64)))
+        (perr "arithmetic in the width of an unsigned bit-field above 32 bits is not taken: convert the field first")))))
 
 (defun bin-type (op a b)
   "the type of A OP B; also for a compound assignment"

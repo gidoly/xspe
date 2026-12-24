@@ -302,7 +302,7 @@
               (lw-full)
               (progn
                 (setf (lw sigs sig) 118 (lw sigs (+ sig 1)) 58 (lw sigs (+ sig 2)) 105 (lw sigs (+ sig 3)) 0)
-                (ir-call-host (ir-host-function name sig))
+                (ir-call-host (ir-host-function name sig 0))
                 (ir-halt))))))
   0)
 

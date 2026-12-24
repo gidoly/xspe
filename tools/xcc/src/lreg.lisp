@@ -8,13 +8,15 @@
 
 (in-package :xcc)
 
+(defvar *cgoto* nil "whether the function being analysed has a computed goto: no object of it takes a register")
+
 (defun candidate (s)
   (declare (type (unsigned-byte 32) s))
   (let* ((t1 (ct-unqual (sy ty s))) (k (ct kind t1)))
     (declare (type (unsigned-byte 32) t1 k))
     ;; no object of a function with cleanups has a register: a cleanup's call is written at each exit, where
     ;; the allocator's walk, which follows the tree, has no call
-    (and (= (lw hascu) 0)
+    (and (= (lw hascu) 0) (not *cgoto*)
          (or (= (sy kind s) +cs-local+) (= (sy kind s) +cs-param+)) (= (sy addr-taken s) 0)
          (/= k +ct-array+) (/= k +ct-func+) (>= (tw t1) 0) (<= (ash 8 (tw t1)) +reg-width+)
          (= (logand (ct qual (sy ty s)) +cq-volatile+) 0))))
@@ -196,7 +198,7 @@
       ((= k +ca-label+)
        (ir-ra-label (ca iv n) pos)
        (an-walk (ca a n) depth))
-      ((= k +ca-goto+) (ir-ra-goto (ca iv n) pos))
+      ((= k +ca-goto+) (if (/= (ca a n) 0) (an-walk (ca a n) depth) (ir-ra-goto (ca iv n) pos)))
       ((= k +ca-id+) (ir-vreg-use (ca iv n) pos depth))
       ((or (= k +ca-decl+) (= k +ca-gdecl+))
        (let ((s (ca iv n)) (a (ca a n)))
@@ -261,6 +263,8 @@
   (declare (type (unsigned-byte 32) fn))
   (ir-ra-begin)
   (setf (lw hascu) (if (/= (sy cleanup (ca iv fn)) 0) 1 0))
+  ;; a function with a computed goto keeps its objects in the frame: where it goes is not known here
+  (setq *cgoto* (/= (logand (sy attr (ca iv fn)) +cs-attr-cgoto+) 0))
   (an-loops (ca a fn))
   (ir-ra-scan-end)
   (dotimes (i (ca d fn))

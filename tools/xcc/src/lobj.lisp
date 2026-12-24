@@ -37,10 +37,44 @@
     (when (= a 0) (setq a 1))
     (if (> sa a) sa a)))
 
+(defun flex-extra (s)
+  "the bytes past sizeof that the initialiser of the object S gives its flexible array member (GNU): the elements
+   of the member's braces or string. A list whose other elements may reach the member is refused"
+  (declare (type (unsigned-byte 32) s))
+  (let ((t1 (ct-unqual (sy ty s))) (init (lw cinit s)))
+    (declare (type (unsigned-byte 32) t1 init))
+    (when (or (= init 0) (/= (ct kind t1) +ct-struct+) (= (ct nf t1) 0)
+              (/= (ca kind init) +ca-init+))
+      (return-from flex-extra 0))
+    (let* ((nf (ct nf t1)) (m (ct-unqual (ct fty (+ (ct fst t1) (- nf 1)))))
+           (len (ca b init)) (desig 0) (named 0) (e 0))
+      (declare (type (unsigned-byte 32) nf m len desig named e))
+      (when (or (/= (ct kind m) +ct-array+) (>= (ct count m) 0) (= len 0))
+        (return-from flex-extra 0))
+      (dotimes (i len)
+        (let ((dn (ca d (ca lst (+ (ca a init) i)))))
+          (declare (type (unsigned-byte 32) dn))
+          (when (/= dn 0)
+            (setq desig 1)
+            (when (and (= (ca c dn) 46) (= (ca iv dn) (- nf 1)))
+              (setq named (+ i 1))))))
+      (setq e (ca lst (+ (ca a init) (- len 1))))
+      (cond ((and (= desig 0) (< len nf)) (return-from flex-extra 0))
+            ((and (= desig 1) (= named 0)) (return-from flex-extra 0))
+            ((and (or (and (= desig 0) (= len nf)) (= named len))
+                  (or (= (ca kind e) +ca-init+) (= (ca kind e) +ca-str+))
+                  (or (= (ca d e) 0) (= (ca a (ca d e)) 0)))
+             (let ((size (objsize (ct base m) "an element")))
+               (declare (type (unsigned-byte 32) size))
+               (* size (the (unsigned-byte 32)
+                            (if (= (ca kind e) +ca-str+) (ct count (ca ty e)) (ca c e))))))
+            (t (lrefuse "a flexible array member's initialiser other than its own braces or string, at the end")
+               0)))))
+
 (defun data-alloc (s)
   "the place of the object S with static storage: the data, or the zeroed data when nothing initialises it"
   (declare (type (unsigned-byte 32) s))
-  (let* ((t0 (sy ty s)) (size (objsize t0 "an object")) (al (sym-align s)) (at 0))
+  (let* ((t0 (sy ty s)) (size (+ (objsize t0 "an object") (flex-extra s))) (al (sym-align s)) (at 0))
     (declare (type (unsigned-byte 32) t0 size al) (type (unsigned-byte 64) at))
     (unless (lw-ok) (return-from data-alloc 0))
     (setq at (ir-data-place size al (= (lw hasinit s) 0) (sy name s)))
@@ -134,7 +168,7 @@
                             (or (= (sy stclass i) +st-static+)
                                 (not (or (= dk 0) (/= (lw def-unit dk) k) (/= (lw def-sym dk) i)))))
                    (setf (lw fname) (+ (sy name i) 1))
-                   (let ((size (objsize t0 "a thread-local object")) (al (sym-align i)))
+                   (let ((size (+ (objsize t0 "a thread-local object") (flex-extra i))) (al (sym-align i)))
                      (declare (type (unsigned-byte 32) size al))
                      (unless (lw-ok) (return-from tls-layout 0))
                      (let ((at (ir-tls-place size al)))
@@ -256,14 +290,27 @@
     (setf (lw sigs (+ at 2 (ct nf ft))) 0)
     0))
 
-(defun host-index (s ft)
-  "the host table's entry of the function S of type FT, made at its first call"
-  (declare (type (unsigned-byte 32) s ft))
+(defun va-list-taker (name)
+  "whether the library function NAME takes a va_list, which in a program of xcc is not the host's"
+  (declare (type (unsigned-byte 32) name))
+  (and (= (name-byte name 0) 118)  ; v
+       (or (name-is name "vprintf") (name-is name "vfprintf") (name-is name "vsprintf")
+           (name-is name "vsnprintf") (name-is name "vdprintf") (name-is name "vasprintf")
+           (name-is name "vscanf") (name-is name "vfscanf") (name-is name "vsscanf")
+           (name-is name "vsyslog"))))
+
+(defun host-index (s ft variadic)
+  "the host table's entry of the function S of type FT, made at its first call; VARIADIC 1 where S takes
+   variable arguments"
+  (declare (type (unsigned-byte 32) s ft variadic))
   (unless (lw-ok) (return-from host-index 0))
   (let ((name (sy name s)) (why (fn-sig ft)) (at (lw nsigs)))
     (declare (type (unsigned-byte 32) name why at))
     (unless (lw-ok) (return-from host-index 0))
-    (cond ((= why 1)
+    (cond ((va-list-taker name)
+           (lrefuse "a call of the host function " (:name name)
+                   ", which takes a va_list: xcc's is not the host's (-static takes xcc's library)"))
+          ((= why 1)
            (lrefuse "a call of the host function " (:name name)
                    ", which takes variable arguments and is given one that is no integer or pointer"))
           ((= why 2)
@@ -276,7 +323,7 @@
            (lrefuse "a call of the host function " (:name name) ", whose argument " (:udec (- why 3))
                    " is no integer, pointer or floating value")))
     (unless (lw-ok) (return-from host-index 0))
-    (ir-host-function name at)))
+    (ir-host-function name at variadic)))
 
 (defun host-object-p (s)
   "an object no unit defines, with --native: the host's"
@@ -377,6 +424,12 @@
     (when (or (= tk1 +ct-array+) (= tk1 +ct-func+)) (return-from const-addr (lvalue-addr n)))
     (cond
       ((= k +ca-str+) (setq *av* (string-addr n)) 1)
+      ((= k +ca-labaddr+)
+       (let ((l (goto-label (ca iv n))))
+         (declare (type (unsigned-byte 32) l))
+         (if (lw-ok)
+             (progn (ir-pin-label l) (setq *av* (ir-code-address l)) 1)
+             0)))
       ((= k +ca-addr+) (lvalue-addr (ca a n)))
       ((= k +ca-cast+)
        (let ((a (ca a n)))
@@ -493,6 +546,9 @@
 
 ;;; ---- initialisers ---------------------------------------------------------------------------------------
 
+(defvar *sbf* 0 "the bit-field that subobject found, 0 for none")
+(declaim (type (unsigned-byte 32) *sbf*))
+
 (defun subobject (t0 k designated)
   "the subobject K of an object of type T0 (C23 6.7.11): its type, and its offset in *SOFF*; CC_NONE past the
    last. A union has one subobject in order, its first member, and each by its designator; a scalar is its
@@ -500,7 +556,7 @@
   (declare (type (unsigned-byte 32) t0 k designated))
   (let ((t1 (ct-unqual t0)))
     (declare (type (unsigned-byte 32) t1))
-    (setq *soff* 0)
+    (setq *soff* 0 *sbf* 0)
     (cond
       ((= (ct kind t1) +ct-array+)
        (if (and (>= (ct count t1) 0) (>= k (ct count t1)))
@@ -514,10 +570,9 @@
            0
            (let ((f (+ (ct fst t1) k)))
              (declare (type (unsigned-byte 32) f))
-             (when (/= (ct fbits f) 0)
-               (lrefuse "a bit-field")
-               (return-from subobject 0))
              (setq *soff* (ct foff f))
+             (when (/= (ct fbits f) 0)
+               (setq *sbf* f *soff* (+ (ct foff f) (ash (ct fbit f) -3))))
              (ct-unqual (ct fty f)))))
       (t (if (= k 0) t1 0)))))
 
@@ -597,9 +652,10 @@
                        (lrefuse "an element for an aggregate with nothing in it")
                        (return-from items))
                      (setq to (+ to *soff*)))
-            (if (= local 1)
-                (init-local st e to d)
-                (init-data st e to))
+            (cond ((and (/= *sbf* 0) (= local 1)) (bf-init-local *sbf* e to d))
+                  ((/= *sbf* 0) (bf-init-data *sbf* e to))
+                  ((= local 1) (init-local st e to d))
+                  (t (init-data st e to)))
             (unless (lw-ok) (return-from items))))))
     (setf (lw nls) fr)
     0))

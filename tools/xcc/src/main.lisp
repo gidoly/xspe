@@ -833,7 +833,7 @@
         ((= k +ca-for+) 15)
         ((or (= k +ca-num+) (= k +ca-fnum+) (= k +ca-charlit+) (= k +ca-str+) (= k +ca-id+) (= k +ca-sizeof-t+)
              (= k +ca-break+) (= k +ca-continue+) (= k +ca-goto+) (= k +ca-empty+) (= k +ca-typedef+) (= k +ca-asm+) (= k +ca-init+)
-             (= k +ca-block+))
+             (= k +ca-block+) (= k +ca-labaddr+))
          0)
         (t 1)))
 

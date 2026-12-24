@@ -326,6 +326,11 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xcc_program(jmp jmp.c)
     # 1 MiB and 8000 bytes nothing initialises: the image file stays under 64 KiB
     xcc_program(bss bss.c)
+    # GNU C that gcc.c-torture showed wrongly lowered, and the host's variadic functions
+    xcc_program(c2 c2.c)
+    add_test(NAME xcc_c2host
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/c2host -P ${cc_t}/c2host.cmake)
     # calls of the host with --native: hcall and the host table, a second
     # signature refused by name, no host without --native
     add_test(NAME xcc_hostcall
