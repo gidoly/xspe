@@ -45,7 +45,7 @@
                         (setq step 2))
                        ((and (= step 2) (tail-word-p v +o-ld+ +r-lr+ +r-sp+) (= (ldb (byte 16 0) v) 0))
                         (setq step 3))
-                       ((and (>= d 244) (< d 252) (tail-word-p v +o-ld+ d +r-sp+) (< count (- +tail-end-cap+ 1)))
+                       ((and (>= d +r-cs+) (< d +r-cs-end+) (tail-word-p v +o-ld+ d +r-sp+) (< count (- +tail-end-cap+ 1)))
                         (setq step 3))
                        (t (return)))
                  (setq at k count (+ count 1))
@@ -99,7 +99,7 @@
                  (unless (and (>= to fs) (< (- to fs) n)) (return nil))
                  (setq j (opt-next-live (- to fs) n))))
               ;; a register that nobody reads past the return
-              ((and (= (ldb (byte 8 56) v) +o-zext+) (>= (ldb (byte 4 52) v) wide) (= (ldb (byte 16 16) v) r) (< d 244))
+              ((and (= (ldb (byte 8 56) v) +o-zext+) (>= (ldb (byte 4 52) v) wide) (= (ldb (byte 16 16) v) r) (< d +r-cs+))
                (setq r d j (opt-next-live (+ j 1) n)))
               (t (return nil)))))))
 
