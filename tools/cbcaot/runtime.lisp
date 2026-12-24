@@ -181,6 +181,39 @@
       (setf (cbc-pc cpu) pc0 (cbc-npc cpu) npc0 (cbc-exc cpu) exc0 (aref (cbc-r cpu) +reg-lr+) lr0)
       r)))
 
+;; What AOT-CALL changes and puts back when it returns, kept at host address AT before it (and after it the
+;; callee-saved registers and the stack pointer of the bitcode, and the run's base and limit of the native
+;; stack), for AOT-EH-RESTORE: an unwind of the host's through a call into the image skips every return below
+;; (runtime.c, cbc_aot_call). 17 words.
+(define-entry aot-eh-save "aot_eh_save" (slot at)
+  (declare (type u32 slot) (type u64 at))
+  (let ((cpu (aref *aot-cpus* slot)))
+    (cbc-store 64 at (aref *aot-depth* slot))
+    (cbc-store 64 (+ at 8) (cbc-pc cpu))
+    (cbc-store 64 (+ at 16) (cbc-npc cpu))
+    (cbc-store 64 (+ at 24) (cbc-exc cpu))
+    (cbc-store 64 (+ at 32) (isa.cbc::cbc-rsp-base cpu))
+    (cbc-store 64 (+ at 40) (isa.cbc::cbc-rsp-lim cpu))
+    ;; r244 to r251, r252 (tp), r254 (lr), r255 (sp)
+    (dotimes (i 9) (cbc-store 64 (+ at 48 (* 8 i)) (aref (cbc-r cpu) (+ 244 i))))
+    (cbc-store 64 (+ at 120) (aref (cbc-r cpu) +reg-lr+))
+    (cbc-store 64 (+ at 128) (aref (cbc-r cpu) +reg-sp+)))
+  nil)
+
+(define-entry aot-eh-restore "aot_eh_restore" (slot at)
+  (declare (type u32 slot) (type u64 at))
+  (let ((cpu (aref *aot-cpus* slot)))
+    (setf (aref *aot-depth* slot) (wrap 32 (cbc-load 64 at))
+          (cbc-pc cpu) (cbc-load 64 (+ at 8))
+          (cbc-npc cpu) (cbc-load 64 (+ at 16))
+          (cbc-exc cpu) (wrap 8 (cbc-load 64 (+ at 24)))
+          (isa.cbc::cbc-rsp-base cpu) (cbc-load 64 (+ at 32))
+          (isa.cbc::cbc-rsp-lim cpu) (cbc-load 64 (+ at 40)))
+    (dotimes (i 9) (setf (aref (cbc-r cpu) (+ 244 i)) (cbc-load 64 (+ at 48 (* 8 i)))))
+    (setf (aref (cbc-r cpu) +reg-lr+) (cbc-load 64 (+ at 120))
+          (aref (cbc-r cpu) +reg-sp+) (cbc-load 64 (+ at 128))))
+  nil)
+
 ;; Reset SLOT's TLS block back to the image's initial bytes when a recycled slot starts a new thread
 (define-entry aot-tls-reset "aot_tls_reset" (slot)
   (declare (type u32 slot))

@@ -131,7 +131,8 @@
 
 ;;; ---- cleanups (GNU C's __attribute__((cleanup)) [GCC16]) ----------------------------------------------------
 ;;; The objects with a cleanup in scope are a stack. A way out of a scope runs the calls of those it leaves,
-;;; innermost first; a way into a scope past its declaration is refused.
+;;; innermost first; a way into a scope past its declaration is refused. With native unwinding (irunwind.lisp)
+;;; each object in scope is also a region, its pad the cleanup and the resume.
 
 (defun cu-push (s)
   (declare (type (unsigned-byte 32) s))
@@ -139,21 +140,60 @@
       (lrefuse "more than " (:udec +cleanups-cap+) " objects with a cleanup in scope")
       (setf (lw cu (lw ncu)) s (lw ncu) (+ (lw ncu) 1))))
 
+(defun cu-call (i)
+  "the cleanup of the object I of the stack: an unwind from inside it goes on with those outside"
+  (declare (type (unsigned-byte 32) i))
+  (let ((regions (ir-region-keep i)))
+    (declare (type (unsigned-byte 32) regions))
+    (gen (sy cleanup (lw cu i)) (lw db))
+    (ir-region-back regions))
+  0)
+
 (defun cu-run (to)
   "the cleanups of the objects past the first TO, innermost first. The stack stays: a jump leaves them, and the
    code after it is still in their scopes"
   (declare (type (unsigned-byte 32) to))
   (loop for i downfrom (- (lw ncu) 1) to to
-        do (gen (sy cleanup (lw cu i)) (lw db))
+        do (cu-call i)
            (unless (lw-ok) (return-from cu-run 0)))
+  0)
+
+(defun cu-enter (s)
+  "the declaration of S, an object with a cleanup, has been lowered"
+  (declare (type (unsigned-byte 32) s))
+  (cu-push s)
+  (when (and (lw-ok) (ir-native-p))
+    (let ((pad (ir-new-label)))
+      (declare (type (unsigned-byte 32) pad))
+      (setf (lw cu-pad (- (lw ncu) 1)) pad)
+      (ir-region-begin pad)))
+  0)
+
+(defun cu-landing (i)
+  "the end of the region of the object I, and its landing pad: the cleanup, then the unwind goes on"
+  (declare (type (unsigned-byte 32) i))
+  (ir-region-end)
+  (let ((over (ir-new-label)) (floc (lw floc)) (at 0))
+    (declare (type (unsigned-byte 32) over floc at))
+    (ir-br over)
+    (setq at (ir-frame-alloc 8 8))
+    (ir-pad (lw cu-pad i) at (lw db))
+    (cu-call i)
+    (ir-resume at (lw db))
+    (ir-label over)
+    (setf (lw floc) floc))
   0)
 
 (defun cu-end (to)
   "the end of a scope: its cleanups run, and its objects leave the stack"
   (declare (type (unsigned-byte 32) to))
-  (when (> (lw ncu) to)
-    (cu-run to)
-    (setf (lw ncu) to))
+  (loop while (> (lw ncu) to)
+        do (let ((i (- (lw ncu) 1)))
+             (declare (type (unsigned-byte 32) i))
+             (cu-call i)
+             (when (ir-native-p) (cu-landing i))
+             (setf (lw ncu) i))
+           (unless (lw-ok) (return-from cu-end 0)))
   0)
 
 ;;; a label for each case and default of a switch's body, then its values to the IR (irflow.lisp)
@@ -301,7 +341,7 @@
          (decl n)
          (bail)
          (when (and (= (sy kind (ca iv n)) +cs-local+) (/= (sy cleanup (ca iv n)) 0))
-           (cu-push (ca iv n))))
+           (cu-enter (ca iv n))))
         ((= k +ca-if+)
          (setq l1 (ir-new-label) l2 (ir-new-label))
          (jump-false a l1 (lw db))
@@ -493,7 +533,9 @@
       ;; the program's entry and a thread's (libc/start.c, libc/pthread.c)
       (when (or (name-is (sy name s) "__xcc_start") (name-is (sy name s) "xcc_thread_tramp")) (ir-outermost))
       ;; Save the callee-saved registers this function has objects in (deterministic Pass 1 == Pass 2)
-      (let ((csmask (ir-saved-mask fi)) (ncs 0) (cs-base 0))
+      ;; a frame with a landing pad takes an unwind from frames that did not give their callee-saved registers
+      ;; back: it saves them all, for its own caller
+      (let ((csmask (if (and (ir-native-p) (= (lw hascu) 1)) #xFF (ir-saved-mask fi))) (ncs 0) (cs-base 0))
         (declare (type (unsigned-byte 32) csmask ncs cs-base))
         (dotimes (k (- +r-cs-end+ +r-cs+))
           (when (/= (logand csmask (ash 1 k)) 0) (setq ncs (+ ncs 1))))

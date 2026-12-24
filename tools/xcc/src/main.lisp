@@ -38,7 +38,7 @@
 
 (defstore mn *mn*
   (tg) (to) (want-tree) (want-code) (dry-run) (want-q) (want-help-target) (base nil (unsigned-byte 64))
-  (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (link-mode) (link-out)
+  (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (exceptions) (link-mode) (link-out)
   (cbcaot) (cbcaot-a64) (libc-given) (nuser) (self-dir) (host-os) (os-given)
   (want-c) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (no-libc) (no-start) (ginl) (permissive)
   (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (no-opt) (tune-model) (standalone) (static-link))
@@ -1763,6 +1763,8 @@
                       (setf (mn exe-file) (next))
                       (when (= (mn want-code) 0) (setf (mn want-code) 1)))
                      ((st-is h "--native") (setf (mn native-memory) 1))
+                     ((st-is h "-fexceptions") (setf (mn exceptions) 1))
+                     ((st-is h "-fno-exceptions") (setf (mn exceptions) 0))
                      ((st-is h "-static") (setf (mn static-link) 1))
                      ((st-is h "--standalone") (setf (mn standalone) 1))
                      ((and (st-is h "--cbcaot") more) (setf (mn cbcaot) (next)))
@@ -2172,6 +2174,16 @@
             ((/= (mn image-file) 0) (msg-lit "--image")) (t (msg-lit "-o")))
       (say "")
       (return-from run (usage)))
+    ;; -fexceptions: the host's unwinder goes through the frames (irunwind.lisp, "native"), which only cbcaot's
+    ;; ELF object for x86-64 says to it
+    (when (= (mn exceptions) 1)
+      (unless (and (= (mn tg) +tg-x86-64+) (= (mn link-mode) 0) (= (mn want-c) 0)
+                   (or (= (mn want-e) 1) (= (mn want-m) 1)
+                       (and (= (mn native-memory) 1) (= (mn image-file) 0) (= (mn want-tree) 0))))
+        (say "xcc: -fexceptions goes with --native and --exe or --bitcode for x86_64-sysv, whose object cbcaot "
+             "gives unwind tables; not with -c, the link or another target")
+        (return-from run (usage)))
+      (define (st-lit "__EXCEPTIONS") 0))
     ;; <errno.h> names the host's errno there (tools/xcc/README.md, "Calls of the host")
     (when (= (mn native-memory) 1) (define (st-lit "__xspe_cc_native__") 0))
     ;; the compiler's own macros first (-std=, the CPU's): a -D or -U after them changes them;
@@ -2327,6 +2339,7 @@
       (when (= (mn link-mode) 1)
         (when (> nmember 0) (link-select-members npath nmember))
         (provide-libc)
+        (setf (lw eh-native) 0)
         (setf (lw tg) (mn tg) (lw base) (if (and (or (= (mn tg) +tg-x86-64-win64+) (= (mn host-os) 3)) (= (mn base) #x10000)) #x10000000 (mn base)))
         (return-from run
           (if (and (= (code) 0) (= (shared-check) 1)
@@ -2336,6 +2349,7 @@
       (when (/= (mn want-code) 0)
         (provide-libc)
         (when (/= (tx full) 0) (return-from run (say-full)))
+        (setf (lw eh-native) (mn exceptions))
         (setf (lw tg) (mn tg) (lw base) (if (and (= (mn native-memory) 1) (or (= (mn tg) +tg-x86-64-win64+) (= (mn host-os) 3)) (= (mn base) #x10000)) #x10000000 (mn base)))
         (return-from run (code))))
     ;; not what the built-in headers declare: the first unit's
@@ -2359,6 +2373,7 @@
         (mn host-os) (cond ((= +host-linux+ 1) 1) ((= +host-apple+ 1) 2) ((= +host-win32+ 1) 3) (t 0))
         (mn os-given) 0
         (mn want-m) 0 (mn want-mp) 0 (mn no-opt) 0)
+  (setf (mn exceptions) 0)
   (setf (ag nso) 0 (ag nneeded) 0 (mn static-link) 0
         (ag npath) 0 (ag nincdir) 0 (ag nsysdir) 0 (ag nqdir) 0 (ag nlibdir) 0 (ag nlib) 0 (ag narchive) 0
         (pp nincdirs) 0 (pp mmd) 0 (bf nimac) 0)

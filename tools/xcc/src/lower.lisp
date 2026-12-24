@@ -100,7 +100,8 @@
   (nctor) (ctoroff) (ctor-prio +ctors-cap+) (ctor-fn +ctors-cap+)
   ;; unwinding (irunwind.lisp): whether the image does, its slot in the thread block, the trampoline, the
   ;; termination and the table; the function's exit, its regions' pads and its calls' landings
-  (unwinds nil (unsigned-byte 8)) (eh-off) (tramp-lab) (term-lab) (site-off)
+  ;; EH-NATIVE: the front end asks for the host ABI's own unwinding, and UNWINDS is then 2
+  (eh-native nil (unsigned-byte 8)) (unwinds nil (unsigned-byte 8)) (eh-off) (tramp-lab) (term-lab) (site-off)
   (exit-lab) (outermost nil (unsigned-byte 8)) (nregion) (region +regions-cap+)
   (nsite) (site-ra +sites-cap+) (site-land +sites-cap+) (site-exit +sites-cap+)
   (nstub) (stub-lab +stubs-cap+) (stub-pad +stubs-cap+) (stub-at +stubs-cap+) (stub-len +stubs-cap+)
@@ -113,7 +114,7 @@
   (nbrk) (ncnt) (brk +loops-cap+) (cnt +loops-cap+)
   ;; the objects with a cleanup in scope, outermost first; how many there were at each loop's entry and
   ;; switch's; each label's: how many, and its innermost (which names them all)
-  (ncu) (cu +cleanups-cap+) (brk-cu +loops-cap+) (cnt-cu +loops-cap+) (sw-cu)
+  (ncu) (cu +cleanups-cap+) (cu-pad +cleanups-cap+) (brk-cu +loops-cap+) (cnt-cu +loops-cap+) (sw-cu)
   (glab-cu +gotos-cap+) (glab-top +gotos-cap+)
   (hascu nil (unsigned-byte 8))
   ;; inlining: the depth statements work at, the bodies in place, the symbols they bound again

@@ -221,6 +221,16 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 "-DMATCH=pointer to one word 2\ncbcaot: the host called aot_sum7 at 0x[0-9a-f]+, whose signature [iw]:iiiiiii passes the seventh of its 7 integer arguments on the stack, which no way in reads\n$"
                 -P ${cc_t}/aotlib.cmake)
         set_tests_properties(xcc_aotlib_noway PROPERTIES LABELS golden TIMEOUT 300)
+        # exceptions of a C++ host through an image of xcc -fexceptions, and forced unwinds in it
+        find_program(XSPE_TEST_CXX NAMES c++ g++ clang++)
+        if(XSPE_TEST_CXX AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_test(NAME xcc_eh
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
+                    -DLIB=$<TARGET_FILE:cbcaot_lib> -DRESOLUTE=$<TARGET_FILE:xcc_aot_resolute> -DCXX=${XSPE_TEST_CXX} -DCC=${CMAKE_C_COMPILER}
+                    -DSRC=${cc_t} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_eh -DEXPECTED=${XSPE_GOLDEN_DIR}/xcc_eh.out
+                    -DACCEPT=${XSPE_ACCEPT} -P ${cc_t}/eh.cmake)
+            set_tests_properties(xcc_eh PROPERTIES LABELS golden TIMEOUT 600)
+        endif()
         # the unix resolute's header built by xcc, its image entered by the resolute's own main: the host's
         # thread-local objects a kit's C reaches, from host threads at once, and a host function that takes
         # and gives structs (resolute.c)

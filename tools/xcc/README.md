@@ -370,6 +370,11 @@ process ends with status 3. `xcc_aotlib` and `xcc_aotlib_noway` test both.
 Each function's blocks have a local symbol, `NAME.cbc` at its entry's block,
 so that perf and gdb name the C function a sample or a frame is in.
 
+`xcc --native -fexceptions --exe` for x86-64 System V gives an image that a host exception or a forced unwind
+(`pthread_exit`, cancellation) goes through, and that runs its cleanups on the way. Its object has `.eh_frame`
+and `.gcc_except_table`, links with the host's C++ and needs a runtime built with `-fexceptions` (`cbcaot_lib`
+is). `ir.md`, "Native images", says what it refuses and what it does not do. `xcc_eh` tests it.
+
 ## A kit built by xcc
 
 `-DXSPE_KIT_CC=xcc` (with `-DXSPE_BUILD_XCC=ON`, docs/run.md "The kit's

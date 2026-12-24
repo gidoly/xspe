@@ -1,0 +1,14 @@
+returns: 11 | 2 1
+throws: -9 | 2 1
+deep: -5 | 30 31 32 33 41 40
+indirect: -11 | 50
+stack: -1209 | 60
+loop: -7 | 71 72 73 70
+keep: 301192628501 | 80 81 82 83
+in-cleanup: -13 | 92 91 93 90
+after: 100011 | 2 1
+exit: 7 | 96 95
+cancel: 1 | 97
+spawn: 0 | 98 7
+still: 11 | 2 1
+host destructors: 21

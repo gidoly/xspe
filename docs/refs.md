@@ -1152,7 +1152,8 @@ they belong to.
   encodings, 10.5.1): the unwind information libkernel reports
   (src/os/orbis/hle/posix.lisp). *Version as named.* Also 10.6.1 (the CIE
   and FDE of `.eh_frame`, their augmentation strings "zR", "zPLR" and
-  data), 10.6.2 (`.eh_frame_hdr`'s sorted table): src/lib/cfi.lisp.
+  data), 10.6.2 (`.eh_frame_hdr`'s sorted table): src/lib/cfi.lisp, and
+  written by src/rec/aoteh.lisp.
 - **[DWARF5]** DWARF Debugging Information Format Committee. *DWARF
   Debugging Information Format Version 5*, 2017-02-13: 6.4.1 (the rule
   table: the CFA as a register and an offset, the rules of the registers),
@@ -1618,6 +1619,13 @@ they belong to.
   0x1 non-diamond repeat and 0x2 diamond shaped, `__base_count`, `__base_info[]` of {`__base_type`,
   `__offset_flags`}: the offset above `__offset_shift` 8, 0x1 virtual, 0x2 public). The special names `_ZTV`,
   `_ZTI`, `_ZTS` (5.1) *(unverified: from memory, not in the part read)*.
+- **[ITANIUMEH]** The same authors. *C++ ABI for Itanium: Exception Handling*,
+  https://itanium-cxx-abi.github.io/cxx-abi/abi-eh.html, `$Revision: 1.22 $`, newest history entry [050504] (read
+  2026-12-24, through a summary of the page). 1.3 (`_Unwind_RaiseException`, `_Unwind_ForcedUnwind`,
+  `_Unwind_Resume`, which a landing pad that only cleans up calls at its end), 1.6 (the personality routine; a
+  forced unwind runs cleanups and no frame stops it). src/rec/aoteh.lisp, tools/xcc/src/irunwind.lisp. The landing
+  pad's registers on x86-64 (the exception object in RAX, DWARF register 0) and `__gcc_personality_v0` as GCC's C
+  personality, which runs cleanups and catches nothing, are *from memory (unverified)*; tests/xcc/eh.c runs both.
 - **[CPPABI32]** Arm. *C++ ABI for the Arm Architecture* (IHI 0041 *(unverified: the number from memory)*),
   `cppabi32/cppabi32.rst` of https://github.com/ARM-software/abi-aa, release 2026Q3 (3 November 2026). 4.2.1: adj
   holds twice the this adjustment, plus 1 for a virtual function (as Thumb code addresses use every bit of ptr);
