@@ -53,8 +53,9 @@ areas, before `src/isel` (whose pairs use it).
 | `swgrvraster.lisp` | CPU compute rasterizer backend (`XSPE_GPU=sw`, `adreno`): flat Data-Oriented snapshots of `grv` graphs executed on 8-lane `grvrun-wave` compute waves (`*GRV-GROUP-LOG2* = 3`), `gputrack` N-in-flight ring (disjoint per-slot upload/output slices), 4 KiB dirty-chunk upload hash-skip and coalescing, and pipelined deferred FNV-1a RGB hashes |
 | `i9raster.lisp` | Intel gen 9 compute rasterizer backend (`XSPE_GPU=i915`, `cfl`): `gputrack` N-in-flight submission ring (disjoint per-slot batch BOs, CURBE/upload/output slices), 4 KiB dirty-chunk upload hash-skip and coalescing, SIMD16 `grvi915` pipelines (`*GRV-GROUP-LOG2* = 4`), batched 2D `GPGPU_WALKER` dispatches with per-submit cap (`*i9r-max-submit-dispatches*`), stateless A32 bindings, and pipelined deferred FNV-1a RGB hashes |
 | `nvframe.lisp`, `nvcommon.lisp`, `nvgrv.lisp`, `nvrmframe.lisp`, `nvrmpkg.lisp`, `nvsw.lisp`, `d3dkmtframe.lisp`, `d3dkmtpkg.lisp` | the raw NVIDIA presenter, one for Linux (`XSPE_GPU=nvrm`) and Windows (`XSPE_GPU=d3dkmt_nv`): `nvframe.lisp`, with its clear, mask, swizzle and edge helpers (`nvcommon.lisp`) and the compiled shaders (`nvgrv.lisp`). It reaches the card through `src/core/gfx/gpucard.lisp` alone; `nvrmframe.lisp` and `d3dkmtframe.lisp` hold a system's constants, that is where things lie in its memory. Pictures show on `vdhosts.lisp`. A machine's clears, draws and flips are the software rasterizer's (`swshade.lisp`, `swraster.lisp`), all on the CPU, with the card or without it, and the card runs the compute programs (`nvsw.lisp`). A card whose 3D class does not come up is named once, and the compute class goes on alone (the presenter draws nothing with the 3D class yet) |
-| `pixelpicture.lisp` | `define-pixel-picture`: the picture of a machine that keeps what each line saw (`src/lib/picrows.lisp`), made from the machine's own rules (`core/grvpixel.lisp`) on every host that has `present-raster-*`: one draw for each run of lines with the same program (the CoCo, the MC-10, Midway's 8080 boards). Not for the PS2, the N64 or the DS's 3D engine, which draw many primitives into a picture that they read again |
+| `pixelpicture.lisp` | `define-pixel-picture`: the picture of a machine that keeps what each line saw (`src/lib/picrows.lisp`), made from the machine's own rules (`core/grvpixel.lisp`) on every host that has `present-raster-*`: one draw for each run of lines with the same program (the CoCo, the MC-10, Midway's 8080 boards). Not for a machine that draws primitives into a picture that it reads again: the two below |
 | `pixeldraws.lisp` | `define-pixel-draws`: the primitives of a machine that draws into a memory which stays on the card and which it also reads (the PS1), from the machine's own rules: its pixel's program over the box that a primitive covers. A primitive that could read what it draws is left to the processor (`core/pixelreach.lisp`) |
+| `pixelbatch.lisp` | `define-pixel-batch`: the same for a machine that draws thousands of small primitives a frame, whose registers switch many stages (the PS2): one shader has every group of the machine's instructions behind a bit of the primitive's program, and draws a batch of them in the machine's order; its second shader draws one whose pixels see one another, tile by tile |
 | `nopixelpicture.lisp` | both for the hosts of `noraster.lisp`: the processor makes the picture and draws |
 | `noraster.lisp` | fallback `present-raster-*` surface (`present-raster-open` -> `-1`) for hosts without a compute rasterizer (`mtl`, `d3dkmt_nv`, `nvrm`, `dx12`, non-`cfl` `i915`) |
 
@@ -68,7 +69,7 @@ areas, before `src/isel` (whose pairs use it).
 
 | The GS's compute rasterizer (`src/isel/guest-gs.lisp` + `src/sys/ps2/gsqueue.lisp`) | Role |
 |---|---|
-| `guest-gs.lisp` + `gsqueue.lisp` | the package `GSVK`: host-neutral PS2 GS 4 MiB local memory over `present-raster-*` (32 bits wide), gs-swizzle layouts as `sx` forms, transfer/batch/CLUT queues and display-circuit picture (`gsvk-open`, `gsvk-xfer-*`, `gsvk-upload-pages`, `gsvk-draw`, `gsvk-picture`, `gsvk-read`) |
+| `guest-gs.lisp` + `gsqueue.lisp` | the package `GSVK`: host-neutral PS2 GS 4 MiB local memory over `present-raster-*` (32 bits wide), gs-swizzle layouts as `sx` forms, what draws by the GS's own rules (`gs-batch`, `pixelbatch.lisp`), transfer/batch/CLUT queues and display-circuit picture (`gsvk-open`, `gsvk-xfer-*`, `gsvk-upload-pages`, `gsvk-draw`, `gsvk-picture`, `gsvk-read`) |
 
 | Guest-agnostic DX12 replay (`src/present/dx12gfx.lisp`) | Role |
 |---|---|
@@ -348,7 +349,8 @@ channels as stored, no `(A - B) * C >> 7` on them) cannot reproduce the
 PS1's. The GPU's own rules do: its primitive's set-up and each row's
 covered pixels are worked out on the processor by their instructions, and
 the pixel's instructions run on the card over the box of those pixels
-(`pixeldraws.lisp`).
+(`pixeldraws.lisp`). The GS's primitives too: their set-up on the processor,
+the instructions of a row and of a pixel on the card (`pixelbatch.lisp`).
 
 A primitive that could read texels which it draws itself is drawn by the
 processor, row after row, and its rows are sent: a card runs the pixels at

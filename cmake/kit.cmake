@@ -340,7 +340,7 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
         set(kit_pixel_rules)
         if(XSPE_GPU_HAS_RASTER)
             set(kit_pixels ${XSPE_CORE_GRVPIXEL} ${PROJECT_SOURCE_DIR}/src/present/pixelpicture.lisp
-                ${PROJECT_SOURCE_DIR}/src/present/pixeldraws.lisp)
+                ${PROJECT_SOURCE_DIR}/src/present/pixeldraws.lisp ${PROJECT_SOURCE_DIR}/src/present/pixelbatch.lisp)
             set(kit_pixel_rules ${XSPE_MACHINE_PIXELS})
         endif()
         foreach(p ${kit_pixel_rules})

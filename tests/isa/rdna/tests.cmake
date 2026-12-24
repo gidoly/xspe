@@ -331,18 +331,18 @@ xspe_eval_test(rdna_masks ${rdna_grv_base} ${rdna_t}/masks.lisp)
 # tests/grv/kernels.lisp's 15 float kernels on rdnaexec against GRV-FOLD; fdiv (v_rcp_f32, v_mul_f32) to its stated bound
 xspe_eval_test(rdna_grvfk ${rdna_grv_base} ${rdna_t}/grvfk.lisp)
 xspe_lower_test(grvrdna ${rdna_grv_base} ${rdna_t}/grvlow.lisp)
-set(rdna_grv_gs ${XSPE_CORE} ${XSPE_GS} ${XSPE_RDNA_GFX1036}
+set(rdna_grv_gs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GS} ${XSPE_RDNA_GFX1036}
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
     ${PROJECT_SOURCE_DIR}/src/present/swpkg.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/guest-gs.lisp)
+    ${xspe_gs_shaders})
 add_test(NAME isel_grvrdna_llvm
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvrdna_llvm.rsp -DLLVM_MC=${XSPE_LLVM_MC} -DMCPU=gfx1036
         "-DINPUT=${rdna_grv_gs};${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp;${rdna_t}/grvllvm.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_grvrdna_llvm
         -P ${rdna_t}/grvllvm.cmake)
 set_tests_properties(isel_grvrdna_llvm PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: ")
-# All 9 PS2 GS shaders (guest-gs.lisp -> sxgrv.lisp -> grvrdna.lisp) executed on rdnaexec.lisp against CPU GS
+# All PS2 GS shaders (guest-gs.lisp -> sxgrv.lisp -> grvrdna.lisp) executed on rdnaexec.lisp against CPU GS
 xspe_eval_test(grvrdna_exec ${rdna_grv_gs} ${rdna_t}/grvgs.lisp)
 # Step 5: amdgpu compute rasterizer (src/present/amraster.lisp) against reference kernel + PM4 IB execution on rdnaexec.lisp
 set(rdna_am_raster ${XSPE_CORE} ${XSPE_RDNA_GFX1036} ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
@@ -398,14 +398,14 @@ xspe_lower_test(grvrdna_gfx1201 ${XSPE_CORE} ${XSPE_RDNA_GFX1201_COMPUTE} ${PROJ
     ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
     ${XSPE_PRESENT_AMPKG} ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
     ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp ${rdna_t}/grvlow.lisp)
-set(rdna_gfx12_gs ${XSPE_CORE} ${XSPE_GS} ${XSPE_RDNA_GFX1201_COMPUTE}
+set(rdna_gfx12_gs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GS} ${XSPE_RDNA_GFX1201_COMPUTE}
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
     ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${XSPE_PRESENT_AMPKG}
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
     ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/guest-gs.lisp ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
+    ${xspe_gs_shaders} ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
 add_test(NAME isel_grvrdna_llvm_gfx1201
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvrdna_llvm_gfx1201.rsp -DLLVM_MC=${xspe_mc12} -DMCPU=gfx1201
         "-DINPUT=${rdna_gfx12_gs};${rdna_t}/grvllvm12.lisp"
@@ -435,14 +435,14 @@ xspe_lower_test(grvrdna_gfx90c ${XSPE_CORE} ${XSPE_RDNA_GFX90C} ${PROJECT_SOURCE
     ${XSPE_ISEL_GRV} ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
     ${XSPE_PRESENT_AMPKG} ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
     ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp ${rdna_t}/grvlow.lisp)
-set(rdna_gfx9_gs ${XSPE_CORE} ${XSPE_GS} ${XSPE_RDNA_GFX90C}
+set(rdna_gfx9_gs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GS} ${XSPE_RDNA_GFX90C}
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/rdnaforms.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvrdna.lisp ${rdna_grvplans}
     ${PROJECT_SOURCE_DIR}/src/core/gfx/bufplan.lisp
     ${PROJECT_SOURCE_DIR}/src/core/gfx/gputrack.lisp ${XSPE_PRESENT_AMPKG}
     ${PROJECT_SOURCE_DIR}/src/present/vdhosts.lisp ${PROJECT_SOURCE_DIR}/src/present/sxgrv.lisp
     ${PROJECT_SOURCE_DIR}/src/present/amframe.lisp ${PROJECT_SOURCE_DIR}/src/present/amraster.lisp
-    ${PROJECT_SOURCE_DIR}/src/isel/guest-gs.lisp ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
+    ${xspe_gs_shaders} ${PROJECT_SOURCE_DIR}/tests/grv/kernels.lisp)
 add_test(NAME isel_grvrdna_llvm_gfx90c
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_grvrdna_llvm_gfx90c.rsp -DLLVM_MC=${XSPE_LLVM_MC} -DMCPU=gfx90c
         "-DINPUT=${rdna_gfx9_gs};${rdna_t}/grvllvm9.lisp"

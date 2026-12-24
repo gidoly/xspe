@@ -1,4 +1,4 @@
-gsvk-open: 0, pipelines 9
+gsvk-open: 0, pipelines 6
 upload pages 0..1: 0 words apart
 transfers (32+16-bit): 0 words apart
 clut load+read: rc 0, 0 entries apart

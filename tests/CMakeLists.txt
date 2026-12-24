@@ -1199,6 +1199,21 @@ add_test(NAME cmake_script_policy COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOUR
 # CTest splits PASS/FAIL/SKIP_REGULAR_EXPRESSION at bare ';' outside [...] (#4252)
 add_test(NAME cmake_regex_semicolon COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/regex_semicolon.cmake)
+# the PS2's GS on a graphics chip, for the tests of each of its hosts: what makes a shader of a pixel's rules, the nodes of the GS's
+# (written once, tests/present/gsnodes.lisp), its shaders and its queue
+set(xspe_gs_nodes ${CMAKE_CURRENT_BINARY_DIR}/gsnodes.lisp)
+set(xspe_gs_nodes_in ${XSPE_CORE} ${XSPE_GS} ${XSPE_ISEL_CORE} ${XSPE_ISEL_GRV} ${XSPE_PIXEL_SEARCH})
+add_custom_command(OUTPUT ${xspe_gs_nodes}
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${xspe_gs_nodes_in}"
+        -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/present/gsnodes.lisp -DOUT=${xspe_gs_nodes}
+        -DWORKERS=${XSPE_CTIL_WORKERS} ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+    DEPENDS ctil ${xspe_gs_nodes_in} ${CMAKE_CURRENT_SOURCE_DIR}/present/gsnodes.lisp ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+    COMMENT "tests: the nodes of the GS's pixels"
+    VERBATIM)
+add_custom_target(xspe_gs_nodes ALL DEPENDS ${xspe_gs_nodes})
+set(xspe_gs_shaders ${XSPE_CORE_GRVPIXEL} ${PROJECT_SOURCE_DIR}/src/present/pixelpicture.lisp
+    ${PROJECT_SOURCE_DIR}/src/present/pixelbatch.lisp ${xspe_gs_nodes} ${PROJECT_SOURCE_DIR}/src/isel/guest-gs.lisp)
+set(xspe_gs_card ${xspe_gs_shaders} ${PROJECT_SOURCE_DIR}/src/sys/ps2/gsqueue.lisp)
 set(xspe_test_areas)
 foreach(isa ${XSPE_ISAS})
     list(APPEND xspe_test_areas isa/${isa})

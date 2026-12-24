@@ -1,5 +1,5 @@
 present: on the amdgpu (its render node): 1002:13C0 (gfx 0A0301) 8 units, vram 512 MiB; the RSX's clears filled by the GPU, its draws not yet
-gsvk-open: 0, pipelines 9
+gsvk-open: 0, pipelines 6
 upload pages 0..1: 0 words apart
 transfers (32+16-bit): 0 words apart
 clut load+read: rc 0, 0 entries apart
@@ -7,5 +7,5 @@ draws (sprite+tri+line): 0 words apart (drawn 3, batches 1)
 picture 32x16: img 1, hash match T (CC5F6007390732E3)
 amdgpu submits 5, rdnaexec dispatches 10
 present: amdgpu: on, fills 0, submissions 0 (early 0), pixels 0, bytes copied by the GPU to the readback 0, by the CPU to guest memory 0, failed 0, frames shown 1 (in place 0)
-present: amdgpu raster: pipelines 9, dispatches 5, submissions 5 (early 0), uploads 1, reads 4, outputs 1, ring 3 slots, waits 5, hash-skips 0
+present: amdgpu raster: pipelines 6, dispatches 5, submissions 5 (early 0), uploads 1, reads 4, outputs 1, ring 3 slots, waits 5, hash-skips 0
 [exit 0]

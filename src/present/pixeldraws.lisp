@@ -85,7 +85,7 @@
                (declare (type u32 gx gy row) (ignorable row))
                ,@(loop for (m kind . more) in memories
                        collect (if (eq kind :card)
-                                   `(setf (aref *pixel-page* ,(number m)) +pixel-card+ (aref *pixel-memory-at* ,(number m)) ,(1- (integer-length (first more))))
+                                   `(setf (aref *pixel-page* ,(number m)) +pixel-card+ (aref *pixel-memory-at* ,(number m)) ,(1- (integer-length (first more))) (aref *pixel-band* ,(number m)) 0)
                                    `(setf (aref *pixel-page* ,(number m)) 0 (aref *pixel-memory-at* ,(number m)) ,(first (find m tables :key (lambda (x) (first (third x))))))))
                (dotimes (k ,n) (setf (aref ,*nodes* k) core:+pixel-unset+))
                ,@(give x '(sxg-node "add" gx (sxg-param (sxg-const 5))))
