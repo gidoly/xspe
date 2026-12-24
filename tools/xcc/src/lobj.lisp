@@ -1,9 +1,9 @@
-;;;; lobj.lisp - xcc's lowering: the objects, the data and the host table (lower.c)
+;;;; lobj.lisp - xcc's lowering: C's objects, host names and initialisers (lower.c)
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; lower.c's "objects" and "calls of the host": each object's place in a frame, in the data, in the zeroed
-;;;; data after the image or in a thread's block; the constructors' table; the host table of --native; the
-;;;; constant addresses and values of a static initialiser, and the initialisers by position (C23 6.7.11).
+;;;; lower.c's "objects" and "calls of the host", C's part: what each object is and where C says it goes; which
+;;;; names are the host's, and a C function's signature; the constant addresses and values of a static
+;;;; initialiser, and the initialisers by position (C23 6.7.11). irdata.lisp places the bytes.
 
 (in-package :xcc)
 
@@ -15,24 +15,6 @@
   "the current unit's token I, in the pool"
   (declare (type (unsigned-byte 32) i))
   (+ (un tbase (lw cur)) i))
-
-(defun round-up (v al)
-  (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) al))
-  (* (floor (+ v al -1) al) al))
-
-(defun put-le (v n at to-tls)
-  "the N low bytes of V, little-endian, at AT in the data, or in the thread copies when TO-TLS is 1"
-  (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) n at to-tls))
-  (dotimes (i n)
-    (let ((b (logand (ash v (- (* 8 i))) 255)) (p (+ at i)))
-      (declare (type (unsigned-byte 32) b p))
-      (if (= to-tls 1)
-          (when (< p +tls-cap+) (setf (lw tls p) b))
-          (when (< p +data-cap+) (setf (lw data p) b))))))
-
-(defun get-le32 (at)
-  (declare (type (unsigned-byte 32) at))
-  (logior (lw data at) (ash (lw data (+ at 1)) 8) (ash (lw data (+ at 2)) 16) (ash (lw data (+ at 3)) 24)))
 
 ;;; ---- the frame ------------------------------------------------------------------------------------------
 
@@ -55,40 +37,15 @@
     (when (= a 0) (setq a 1))
     (if (> sa a) sa a)))
 
-(defun data-room (size al)
-  "SIZE bytes of the data, aligned to AL -> their place"
-  (declare (type (unsigned-byte 32) size al))
-  (if (not (lw-ok))
-      0
-      (let ((at (round-up (lw ndata) al)))
-        (declare (type (unsigned-byte 64) at))
-        (when (> al 4096)
-          (lrefuse "aligned to " (:udec al) " bytes, above the 4096 of a page")
-          (return-from data-room 0))
-        (when (> al (lw dataalign)) (setf (lw dataalign) al))
-        (if (> (+ at size) +data-cap+)
-            (progn (lw-full-k 3) 0)
-            (progn (setf (lw ndata) (+ at size)) at)))))
-
 (defun data-alloc (s)
   "the place of the object S with static storage: the data, or the zeroed data when nothing initialises it"
   (declare (type (unsigned-byte 32) s))
-  (let* ((t0 (sy ty s)) (size (objsize t0 "an object")) (al (sym-align s)))
-    (declare (type (unsigned-byte 32) t0 size al))
+  (let* ((t0 (sy ty s)) (size (objsize t0 "an object")) (al (sym-align s)) (at 0))
+    (declare (type (unsigned-byte 32) t0 size al) (type (unsigned-byte 64) at))
     (unless (lw-ok) (return-from data-alloc 0))
-    (if (= (lw hasinit s) 0)
-        (let ((at (round-up (lw nbss) al)))
-          (declare (type (unsigned-byte 64) at))
-          (when (> al +bss-align+)
-            (lrefuse "the object " (:name (sy name s)) ", aligned to " (:udec al)
-                    " bytes: the zeroed data after the image is aligned to " (:udec +bss-align+))
-            (return-from data-alloc 0))
-          (when (> (+ at size) #xFFFFFFFF)
-            (lrefuse "the zeroed data past 4 GiB with " (:name (sy name s)))
-            (return-from data-alloc 0))
-          (setf (lw nbss) (+ at size) (lw inbss s) 1)
-          at)
-        (data-room size al))))
+    (setq at (ir-data-place size al (= (lw hasinit s) 0) (sy name s)))
+    (when (and (lw-ok) (= (lw hasinit s) 0)) (setf (lw inbss s) 1))
+    at))
 
 (defun lstring (n)
   "the bytes of the string literal N after the scratch's, the final NUL element with them -> their number"
@@ -114,13 +71,11 @@
            (al (max 1 (ct size (ct-unqual (ct base (ca ty n)))))))
       (declare (type (unsigned-byte 32) mark len al))
       (when (lw-ok)
-        (let ((at (data-room len al)))
+        (let ((at (ir-data-copy mark len al)))
           (declare (type (unsigned-byte 32) at))
-          (when (lw-ok)
-            (setf (lw nodeaux n) at)
-            (dotimes (i len) (setf (lw data (+ at i)) (tx scr (+ mark i)))))))
+          (when (lw-ok) (setf (lw nodeaux n) at))))
       (setf (tx nscr) mark)))
-  (if (lw-ok) (+ (lw base) (* 8 (lw codewords)) (lw nodeaux n)) 0))
+  (if (lw-ok) (ir-data-address (lw nodeaux n)) 0))
 
 (defun string-init (t0 n)
   "an array of characters (plain or wide) from a string literal: its bytes after the scratch's, to at most
@@ -145,24 +100,6 @@
 
 ;;; ---- constructors ---------------------------------------------------------------------------------------
 
-(defun ctors-off ()
-  "the place of __xcc_ctors in the data, which the lowering defines: the address of each constructor in the
-   order they run, then 0, for the start of the program to call (tools/xcc/README.md, \"Constructors\")"
-  (when (and (= (lw ctoroff) 0) (lw-ok))
-    (let* ((ps (tg-size-ptr (lw tg))) (at (data-room (* (+ (lw nctor) 1) ps) ps)))
-      (declare (type (unsigned-byte 32) ps at))
-      (when (lw-ok) (setf (lw ctoroff) (+ at 1)))))
-  (if (= (lw ctoroff) 0) 0 (- (lw ctoroff) 1)))
-
-(defun ctors-fill ()
-  "__xcc_ctors' entries, once the code's labels are known"
-  (when (/= (lw ctoroff) 0)
-    (let ((ps (tg-size-ptr (lw tg))) (at (- (lw ctoroff) 1)))
-      (declare (type (unsigned-byte 32) ps at))
-      (dotimes (i (lw nctor))
-        (put-le (+ (lw base) (* 8 (lw lab (lw fnlab (lw ctor-sym i))))) ps (+ at (* i ps)) 0))
-      (put-le 0 ps (+ at (* (lw nctor) ps)) 0))))
-
 (defun ctor-order ()
   "the constructors (a function with __attribute__((constructor)) that a unit defines), in the order they
    run: by priority, the ones without one last, then in the order of the units and of their definitions"
@@ -174,22 +111,14 @@
           (let ((s (ca iv n)))
             (declare (type (unsigned-byte 32) s))
             (when (/= (sy ctor s) 0)
-              (if (>= (lw nctor) +ctors-cap+)
-                  (lw-full)
-                  ;; insertion, stable: after every one of a priority not above
-                  (let ((i (lw nctor)))
-                    (declare (type (unsigned-byte 32) i))
-                    (loop while (and (> i 0) (> (sy ctor (lw ctor-sym (- i 1))) (sy ctor s)))
-                          do (setf (lw ctor-unit i) (lw ctor-unit (- i 1)) (lw ctor-sym i) (lw ctor-sym (- i 1)))
-                             (setq i (- i 1)))
-                    (setf (lw ctor-unit i) k (lw ctor-sym i) s (lw nctor) (+ (lw nctor) 1)))))))))))
+              (ir-ctor-add s (sy ctor s)))))))))
 
-;;; ---- thread storage and the zeroed data -----------------------------------------------------------------
+;;; ---- thread storage -------------------------------------------------------------------------------------
 
 (defun tls-layout ()
   "each thread-local object a unit defines, its place in a thread's block: those with an initialiser first
    (their values are the image's copy, which each thread starts from), then the others, which start at zero"
-  (setf (lw tlsalign) 1)
+  (ir-tls-begin)
   (loop for n from 1 below (ca n)
         do (when (and (or (= (ca kind n) +ca-decl+) (= (ca kind n) +ca-gdecl+)) (/= (ca a n) 0)
                       (= (sy tls (ca iv n)) 1))
@@ -208,23 +137,13 @@
                    (let ((size (objsize t0 "a thread-local object")) (al (sym-align i)))
                      (declare (type (unsigned-byte 32) size al))
                      (unless (lw-ok) (return-from tls-layout 0))
-                     (when (> al 64)
-                       (lrefuse "aligned to " (:udec al) " bytes, above the 64 of a thread's block")
-                       (return-from tls-layout 0))
-                     (when (> al (lw tlsalign)) (setf (lw tlsalign) al))
-                     (setf (lw symoff i) (round-up (lw ntls) al) (lw ntls) (+ (lw symoff i) size)))))))
-    (when (= pass 0) (setf (lw ntinit) (lw ntls))))
+                     (let ((at (ir-tls-place size al)))
+                       (declare (type (unsigned-byte 32) at))
+                       (unless (lw-ok) (return-from tls-layout 0))
+                       (setf (lw symoff i) at)))))))
+    (when (= pass 0) (ir-tls-initialised-end)))
   (setf (lw fname) 0)
-  (if (>= (lw ntinit) +tls-cap+)
-      (lw-full)
-      (dotimes (i (+ (lw ntinit) 1)) (setf (lw tls i) 0)))
-  0)
-
-(defun bss-base ()
-  "where the zeroed data starts: after the image's words (the code, the data the first pass left, the thread
-   copies), at BSS_ALIGN; the first pass's value is not used (an address is one li in both)"
-  (round-up (+ (lw base) (* 8 (+ (lw codewords) (ceiling (lw ndata-fixed) 8) (ceiling (lw ntinit) 8))))
-            +bss-align+))
+  (ir-tls-clear))
 
 (defun lundef (name)
   "-k: a name that no unit defines, listed once at the end"
@@ -254,24 +173,24 @@
       (return-from data-addr 0))
     (when (and (= dk 0) (/= (sy stclass s) +st-static+))
       (when (name-is (sy name s) "__xcc_ctors")
-        (let ((off (ctors-off)))
+        (let ((off (ir-ctors-off)))
           (declare (type (unsigned-byte 32) off))
-          (return-from data-addr (+ (lw base) (* 8 (lw codewords)) off))))
+          (return-from data-addr (ir-data-address off))))
       (when (/= (logand (sy attr s) +cs-attr-weak+) 0)
         (return-from data-addr 0))
       (when (= (lw keep-going) 0)
         (lrefuse "the object " (:name (sy name s)) ", which no file defines")
         (return-from data-addr 0))
       (lundef (sy name s))
-      (return-from data-addr (lw base)))
+      (return-from data-addr (ir-no-address)))
     (when (= (lw symoff s) +nooff+)
       (let ((at (data-alloc s)))
         (declare (type (unsigned-byte 32) at))
         (unless (lw-ok) (return-from data-addr 0))
         (setf (lw symoff s) at)))
     (if (= (lw inbss s) 1)
-        (+ (bss-base) (lw symoff s))
-        (+ (lw base) (* 8 (lw codewords)) (lw symoff s)))))
+        (ir-zeroed-address (lw symoff s))
+        (ir-data-address (lw symoff s)))))
 
 (defun tls-off (s)
   "the place of the thread-local S in each thread's block (laid out by tls-layout before the code), its
@@ -337,30 +256,6 @@
     (setf (lw sigs (+ at 2 (ct nf ft))) 0)
     0))
 
-(defun sig-same (a b)
-  "are the signatures at A and B in (LW SIGS) the same"
-  (declare (type (unsigned-byte 32) a b))
-  (loop for k from 0
-        do (when (/= (lw sigs (+ a k)) (lw sigs (+ b k))) (return-from sig-same nil))
-           (when (= (lw sigs (+ a k)) 0) (return-from sig-same t)))
-  t)
-
-(defun sig-len (a)
-  (declare (type (unsigned-byte 32) a))
-  (let ((k 0)) (declare (type (unsigned-byte 32) k)) (loop while (/= (lw sigs (+ a k)) 0) do (setq k (+ k 1))) k))
-
-(defun host-add (name star)
-  "a new entry of the host table: NAME, the signature fn-sig left at (LW NSIGS), or \"*\" for STAR 1"
-  (declare (type (unsigned-byte 32) name star))
-  (when (or (>= (lw nhost) +hosts-cap+) (> (+ (lw nsigs) 4 +host-maxarg+) +sigs-cap+))
-    (lw-full)
-    (return-from host-add 0))
-  (when (= star 1) (setf (lw sigs (lw nsigs)) 42 (lw sigs (+ (lw nsigs) 1)) 0))
-  (setf (lw hostname (lw nhost)) name (lw hostsig (lw nhost)) (lw nsigs)
-        (lw nsigs) (+ (lw nsigs) (sig-len (lw nsigs)) 1))
-  (setf (lw nhost) (+ (lw nhost) 1))
-  (- (lw nhost) 1))
-
 (defun host-index (s ft)
   "the host table's entry of the function S of type FT, made at its first call"
   (declare (type (unsigned-byte 32) s ft))
@@ -381,17 +276,7 @@
            (lrefuse "a call of the host function " (:name name) ", whose argument " (:udec (- why 3))
                    " is no integer, pointer or floating value")))
     (unless (lw-ok) (return-from host-index 0))
-    (dotimes (i (lw nhost))
-      (when (= (lw hostname i) name)
-        (unless (sig-same (lw hostsig i) at)
-          (lrefuse "the host function " (:name name) " is called as " (:sig at) " here and as "
-                  (:sig (lw hostsig i)) " before: one host function, one signature")
-          (return-from host-index 0))
-        (return-from host-index i)))
-    (when (/= (lw hostoff) +nooff+)
-      (lrefuse "the host function " (:name name) ", first called in the second pass")
-      (return-from host-index 0))
-    (host-add name 0)))
+    (ir-host-function name at)))
 
 (defun host-object-p (s)
   "an object no unit defines, with --native: the host's"
@@ -400,8 +285,7 @@
        (not (name-is (sy name s) "__xcc_ctors"))))
 
 (defun host-object (s)
-  "the host table's entry of the object S, made at its first use: its signature \"*\", its third word the
-   object's address, which an ahead-of-time object's link fills; the code reads the address there"
+  "the host table's entry of the object S"
   (declare (type (unsigned-byte 32) s))
   (unless (lw-ok) (return-from host-object 0))
   (let ((name (sy name s)))
@@ -410,56 +294,7 @@
       (lrefuse "the host's thread-local object " (:name name) ": each host thread has its own, and the image "
               "reaches a host object through one word of its host table")
       (return-from host-object 0))
-    (dotimes (i (lw nhost))
-      (when (= (lw hostname i) name)
-        (unless (and (= (lw sigs (lw hostsig i)) 42) (= (lw sigs (+ (lw hostsig i) 1)) 0))
-          (lrefuse "the host name " (:name name) ", a function called as " (:sig (lw hostsig i))
-                  ", used as an object")
-          (return-from host-object 0))
-        (return-from host-object i)))
-    (when (/= (lw hostoff) +nooff+)
-      (lrefuse "the host object " (:name name) ", first used in the second pass")
-      (return-from host-object 0))
-    (host-add name 1)))
-
-(defun host-slot (k)
-  "the address of the word of host entry K that holds a host object's address (the base in the first pass,
-   before the table has its place)"
-  (declare (type (unsigned-byte 32) k))
-  (if (= (lw hostoff) +nooff+)
-      (lw base)
-      (+ (lw base) (* 8 (lw codewords)) (lw hostoff) (* 24 k) 16)))
-
-(defun host-layout ()
-  "the host table in the data, at the end of the first pass: the entries, then each name's and signature's
-   bytes, which the entries point at once the code's size is known (host-fill)"
-  (let ((off (data-room (* 24 (lw nhost)) 8)))
-    (declare (type (unsigned-byte 32) off))
-    (unless (lw-ok) (return-from host-layout 0))
-    (setf (lw hostoff) off)
-    (dotimes (i (lw nhost))
-      (let* ((n (lw hostname i)) (nl (name-len n)) (a (data-room (+ nl 1) 1)) (sg (lw hostsig i))
-             (sl (sig-len sg)) (b (data-room (+ sl 1) 1)))
-        (declare (type (unsigned-byte 32) n nl a sg sl b))
-        (unless (lw-ok) (return-from host-layout 0))
-        (dotimes (j nl) (setf (lw data (+ a j)) (name-byte n j)))
-        (setf (lw data (+ a nl)) 0)
-        (dotimes (j sl) (setf (lw data (+ b j)) (lw sigs (+ sg j))))
-        (setf (lw data (+ b sl)) 0)
-        ;; the strings' offsets, kept in the entries until host-fill
-        (put-le a 4 (+ off (* 24 i)) 0)
-        (put-le b 4 (+ off (* 24 i) 8) 0))))
-  0)
-
-(defun host-fill ()
-  (let ((at (+ (lw base) (* 8 (lw codewords)))))
-    (declare (type (unsigned-byte 64) at))
-    (dotimes (i (lw nhost))
-      (let* ((e (+ (lw hostoff) (* 24 i))) (a (get-le32 e)) (b (get-le32 (+ e 8))))
-        (declare (type (unsigned-byte 32) e a b))
-        (put-le (+ at a) 8 e 0)
-        (put-le (+ at b) 8 (+ e 8) 0)
-        (put-le 0 8 (+ e 16) 0)))))
+    (ir-host-object name)))
 
 (defun fnlabel (s)
   "the label of the function S, its unit's or the one of the unit that defines it; 0 for a name no unit
@@ -505,7 +340,7 @@
                     (setq *av* 0)
                     (let ((l (fnlabel s)))
                       (declare (type (unsigned-byte 32) l))
-                      (setq *av* (+ (lw base) (* 8 (lw lab l))))))
+                      (setq *av* (ir-code-address l))))
                 1)
                (t 0))))
       ((= k +ca-str+) (setq *av* (string-addr n)) 1)
@@ -781,7 +616,7 @@
       (let* ((mark (tx nscr)) (len (string-init t1 n)))
         (declare (type (unsigned-byte 32) mark len))
         (when (lw-ok)
-          (dotimes (i len) (put-le (tx scr (+ mark i)) 1 (+ off i) (lw in-tls))))
+          (dotimes (i len) (ir-data-put (tx scr (+ mark i)) 1 (+ off i) (lw in-tls))))
         (setf (tx nscr) mark)
         (return-from init-data 0)))
     (when (or (= (ct kind t1) +ct-array+) (isagg t1))
@@ -810,5 +645,5 @@
            (unless (lw-ok) (return-from init-data 0))
            (setq v *av*)))
     (unless (lw-ok) (return-from init-data 0))
-    (put-le v (ct size t1) off (lw in-tls))
+    (ir-data-put v (ct size t1) off (lw in-tls))
     0))

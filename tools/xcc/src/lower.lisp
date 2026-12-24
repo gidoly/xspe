@@ -92,7 +92,7 @@
   (ndata) (ndata-fixed) (dataalign) (nbss) (data +data-cap+ (unsigned-byte 8))
   (ntinit) (ntls) (tlsalign) (in-tls) (tls +tls-cap+ (unsigned-byte 8))
   (host-const) (tls-const)
-  (nctor) (ctoroff) (ctor-unit +ctors-cap+) (ctor-sym +ctors-cap+)
+  (nctor) (ctoroff) (ctor-prio +ctors-cap+) (ctor-fn +ctors-cap+)
   ;; the function being lowered (FI its index), each function's frame, saved values and big flag
   (nfn) (fi) (floc) (fhigh) (fsave) (fty) (retlab) (fres) (fva) (fname) (big-new)
   (locs +funcs-cap+) (saves +funcs-cap+) (big +funcs-cap+ (unsigned-byte 8))

@@ -28,7 +28,7 @@ optimizer makes it (`src/opttail.lisp`).
 | Layer | Files | Knows |
 | --- | --- | --- |
 | Front end (C) | `parse.lisp` and its parts, `lctype.lisp`, `lexpr.lisp`, `lstmt.lisp`, `linl.lisp`, `lreg.lisp`, `lobj.lisp` | the language: its types, conversions, names, built-ins and refusals |
-| IR | `ir.lisp`, `irconv.lisp`, `irmem.lisp`, `irflow.lisp`, `irint.lisp`, `iratom.lisp`, `ircall.lisp`, `irreg.lisp` | widths, classes, signs, blocks, labels, the calling convention |
+| IR | `ir.lisp`, `irconv.lisp`, `irmem.lisp`, `irflow.lisp`, `irint.lisp`, `iratom.lisp`, `ircall.lisp`, `irreg.lisp`, `irdata.lisp` | widths, classes, signs, blocks, labels, the calling convention, the image |
 | Words | `lower.lisp`, `lout.lisp` | the encoding, big frames, labels and their offsets, listings, images |
 | Optimizers | `opt.lisp`, `optframe.lisp`, `opttail.lisp` | cbc words, whatever language made them |
 
@@ -96,6 +96,23 @@ What an argument is stays the language's: its promotions and conversions, which 
 of a named aggregate that the callee owns. A front end names no register of the convention
 (`tests/xcc/irseam.cmake`).
 
+## Static data
+
+`irdata.lisp` lays the image out: the code, the data, the thread blocks' initial values, then bytes that start as
+zeros. A front end says what each object is and what its bytes are:
+
+| Say | With |
+| --- | --- |
+| an object with static storage, a blob, a thread-local object | `ir-data-place`, `ir-data-copy`, `ir-tls-place` |
+| its bytes: an integer, the bits of a float, an address | `ir-data-put` |
+| an address | `ir-code-address`, `ir-data-address`, `ir-zeroed-address` |
+| a constructor | `ir-ctor-add`, then `ir-ctors-fill` when the labels are known |
+| a function or an object of the host | `ir-host-function`, `ir-host-object` |
+| the image | `ir-image-reset`, `ir-code-sized`, `ir-image-check`, `ir-image-layout` |
+
+The image is absolute, so an address is a number in it and the IR has no relocations. An initialiser's constant
+expression, and its order by position, are the language's.
+
 ## What the later languages need
 
 | Need | How it is said with this IR |
@@ -115,8 +132,8 @@ of a named aggregate that the callee owns. A front end names no register of the 
 * **Unwinding.** Designed below, not built. It waits for C++.
 * **SSA values and inlining.** The IR has none. C inlines from its tree (`linl.lisp`).
 * **Temporaries** are not allocated: they are the front end's stack of registers.
-* **Static data.** `lobj.lisp` still places objects and writes initialisers from C types. Bytes and relocations
-  belong in the IR, with COMDAT folding for templates, when C++ needs them.
+* **COMDAT folding** of templates' objects and functions. All units are lowered as one program, so a front end that
+  gives one name to equal instances defines each once.
 * **`setjmp`** is in the C front end, written with IR operations.
 * **Vectors, 128-bit values, `long double`, big-endian targets.** xcc refuses them today.
 * **Debug types.** Only source lines.

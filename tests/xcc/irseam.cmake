@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # irseam.cmake: a front end of xcc emits words only through the shared IR (tools/xcc/ir.md): its files name
 # no opcode, call no emitter, reach into no register-allocator table and place no argument or result in the
-# registers or the area of the convention.
+# registers or the area of the convention. Nor does one place a byte of the image or form an address of it
+# (irdata.lisp).
 #   cmake -DSRC=<tools/xcc/src> -P irseam.cmake
 set(bad "")
 foreach(f lexpr lstmt linl lreg lobj lctype)
-    file(STRINGS ${SRC}/${f}.lisp lines REGEX "\\+o-|\\+r-(res|va)\\+|\\((word|imm32|lmem|branch|konst|address|move|setlab|newlab)[ )]|\\(ra (reg|decl|hi|weight|n|sym|regsym|fregs|kept)[ )]")
+    file(STRINGS ${SRC}/${f}.lisp lines REGEX "\\+o-|\\+r-(res|va)\\+|put-le|ir-data-room|\\(lw (data|tls|ndata|ndata-fixed|dataalign|nbss|ntls|ntinit|tlsalign|codewords|base|ctoroff|nctor|ctor-fn|hostoff)[ )]|\\((word|imm32|lmem|branch|konst|address|move|setlab|newlab)[ )]|\\(ra (reg|decl|hi|weight|n|sym|regsym|fregs|kept)[ )]")
     foreach(l IN LISTS lines)
         string(APPEND bad "${f}.lisp: ${l}\n")
     endforeach()

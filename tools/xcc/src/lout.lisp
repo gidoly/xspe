@@ -143,7 +143,7 @@
 
 (defun out-sig (a)
   (declare (type (unsigned-byte 32) a))
-  (unless (= a +nooff+) (dotimes (k (sig-len a)) (out-byte (lw sigs (+ a k)))))
+  (unless (= a +nooff+) (dotimes (k (ir-sig-len a)) (out-byte (lw sigs (+ a k)))))
   0)
 
 (defun out-le (v n)
@@ -200,7 +200,7 @@
     (dotimes (i (lw img-nword)) (out-le (img-word i) 8) (lo-line))
     (dotimes (i (lw nisy))
       (let* ((nm (lw isy-name i)) (nlen (if (= nm +nooff+) 11 (name-len nm)))
-             (sg (lw isy-sig i)) (slen (if (= sg +nooff+) 0 (sig-len sg))))
+             (sg (lw isy-sig i)) (slen (if (= sg +nooff+) 0 (ir-sig-len sg))))
         (declare (type (unsigned-byte 32) nm nlen sg slen))
         (out-le (lw isy-addr i) 8)
         (out-le (logior (lw isy-func i) (* 2 (lw isy-local i))) 8)

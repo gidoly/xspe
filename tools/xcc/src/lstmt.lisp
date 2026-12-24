@@ -978,21 +978,6 @@
               (lw isy-addr i) addr (lw nisy) (+ i 1))))
   0)
 
-(defun img-word (i)
-  "the image's word I: the code, the data as little-endian 64-bit words, then the thread copies"
-  (declare (type (unsigned-byte 32) i))
-  (let ((cw (lw codewords)) (dw (ceiling (lw ndata) 8)))
-    (declare (type (unsigned-byte 32) cw dw))
-    (cond ((< i (lw nw)) (lw w i))
-          ((< i cw) 0)
-          (t (let ((v 0) (bytes (if (< i (+ cw dw)) (lw ndata) (lw ntinit)))
-                   (at (* 8 (if (< i (+ cw dw)) (- i cw) (- i cw dw)))))
-               (declare (type (unsigned-byte 64) v) (type (unsigned-byte 32) bytes at))
-               (dotimes (k 8)
-                 (when (< (+ at k) bytes)
-                   (setq v (logior v (ash (if (< i (+ cw dw)) (lw data (+ at k)) (lw tls (+ at k))) (* 8 k))))))
-               v)))))
-
 (defun cc-lower (flags)
   "the units as one image at (LW BASE): 1, or 0 with the reasons in (LW ERR). The words are the code, then
    the data as little-endian 64-bit words. A name with external linkage stands for the one definition of it
@@ -1009,12 +994,13 @@
           (lw no-opt) (if (/= (logand flags +lower-no-opt+) 0) 1 0)
           (opt active) 0
           (lw ndbgf) 0 (lw dbgf-last-id) 0 (lw ndbg) 0
-          (lw hostoff) +nooff+ (lw nhost) 0 (lw nsigs) 0 (lw nrefused) 0 (lw nrefused-fn) 0 (lw nundef) 0
-          (lw nw) 0 (lw codewords) 0 (lw nlab) 0 (lw ndata) 0 (lw ndata-fixed) 0 (lw dataalign) 1 (lw nbss) 0 (lw ntinit) 0
-          (lw ntls) 0 (lw tlsalign) 1 (lw in-tls) 0 (lw host-const) 0 (lw tls-const) 0 (lw nctor) 0
-          (lw ctoroff) 0 (lw fi) 0 (lw big-new) 0 (lw ngoto) 0 (lw gfirst) 0
+          (lw nrefused) 0 (lw nrefused-fn) 0 (lw nundef) 0
+          (lw nw) 0 (lw nlab) 0
+          (lw host-const) 0 (lw tls-const) 0
+          (lw fi) 0 (lw big-new) 0 (lw ngoto) 0 (lw gfirst) 0
           (lw nbrk) 0 (lw ncnt) 0 (lw db) 0 (lw ninl) 0 (lw nisym) 0 (lw nfstart) 0 (lw nisy) 0 (lw nls) 0
           (rch n) 0)
+    (ir-image-reset)
     (when (= (tg-big-endian (lw tg)) 1)
       (lerr-path 0)
       (lerr-lit ": not lowered: a big-endian target")
@@ -1068,31 +1054,16 @@
              (unless (lw-ok) (return-from cc-lower 0))
              (each-top 2)
              (unless (lw-ok) (return-from cc-lower 0))
-             (when (/= (lw nctor) 0) (ctors-off))
-             (ctors-fill)
-             (when (and (/= (lw nhost) 0) (= (lw hostoff) +nooff+) (= (lw big-new) 0)) (host-layout))
+             (ir-ctors-fill (s) (ir-code-address (lw fnlab s)))
+             (ir-host-end-pass)
              (unless (lw-ok) (return-from cc-lower 0))
              (if (and (= (lw pass) 1) (= (lw big-new) 1))
                  ;; pass 1 again, the big frames' words long from the start
                  (setf (lw big-new) 0)
                  (progn
-                   (when (= (lw pass) 1)
-                     ;; with --native and in the link the data starts on the page after the code's last, so
-                     ;; that an ahead-of-time runtime can make the code's pages executable apart from the data's
-                     ;; (tools/cbcaot/runtime.c); otherwise round up only when an object asks for alignment > 8
-                     (let ((aw (if (> (lw dataalign) 8) (ceiling (lw dataalign) 8) 1)))
-                       (declare (type (unsigned-byte 32) aw))
-                       (setf (lw codewords) (if (= (lw code-page) 1) (* (ceiling (lw nw) 512) 512) (* (ceiling (lw nw) aw) aw))
-                             (lw ndata-fixed) (lw ndata))))
+                   (when (= (lw pass) 1) (ir-code-sized))
                    (setf (lw pass) (+ (lw pass) 1)))))
-    (when (/= (lw ndata) (lw ndata-fixed))
-      (lrefuse "the data grew in the second pass: " (:udec (lw ndata)) " bytes, " (:udec (lw ndata-fixed))
-               " in the first")
-      (return-from cc-lower 0))
-    (when (> (lw nw) (lw codewords))
-      (lrefuse "the code grew in the second pass: " (:udec (lw nw)) " words, past the " (:udec (lw codewords))
-               " the first left it")
-      (return-from cc-lower 0))
+    (unless (ir-image-check) (return-from cc-lower 0))
     (when (= (lw keep-going) 1)
       (dotimes (i (lw nundef))
         (lerr-sep)
@@ -1124,27 +1095,17 @@
                               (enter k)
                               (when (= (fn-sig (ct-unqual (sy ty i))) 0)
                                 (setq sig (lw nsigs))
-                                (setf (lw nsigs) (+ (lw nsigs) (sig-len sig) 1)))
-                              (isy-add (sy name i) sig (if local 1 0) 1 (+ (lw base) (* 8 (lw lab (lw fnlab i))))))))
+                                (setf (lw nsigs) (+ (lw nsigs) (ir-sig-len sig) 1)))
+                              (isy-add (sy name i) sig (if local 1 0) 1 (ir-code-address (lw fnlab i))))))
                          ((/= (lw symoff i) +nooff+)
                           ;; an object nothing initialises is in the zeroed bytes after the words (data-addr)
                           (isy-add (sy name i) +nooff+ 0 0
                                    (if (= (lw inbss i) 1)
-                                       (+ (bss-base) (lw symoff i))
-                                       (+ (lw base) (* 8 (lw codewords)) (lw symoff i))))))))))
-    (when (/= (lw ctoroff) 0)
+                                       (ir-zeroed-address (lw symoff i))
+                                       (ir-data-address (lw symoff i))))))))))
+    (when (/= (ir-ctors-address) 0)
       ;; the name +nooff+ is __xcc_ctors
-      (isy-add +nooff+ +nooff+ 0 0 (+ (lw base) (* 8 (lw codewords)) (- (lw ctoroff) 1))))
-    (when (/= (lw nhost) 0) (host-fill))
-    ;; the code, the data, then the thread-local objects' initial values
-    (let ((j (+ (lw codewords) (ceiling (lw ndata) 8))))
-      (declare (type (unsigned-byte 32) j))
-      (setf (lw img-ncode) (lw nw)
-            (lw img-nword) (+ j (ceiling (lw ntinit) 8))
-            (lw img-tls-init) (if (/= (lw ntinit) 0) (+ (lw base) (* 8 j)) 0)
-            (lw img-tls-init-size) (lw ntinit)
-            (lw img-tls-size) (round-up (lw ntls) (lw tlsalign))
-            (lw img-tls-align) (lw tlsalign)
-            (lw img-bss) (if (/= (lw nbss) 0) (- (+ (bss-base) (lw nbss)) (+ (lw base) (* 8 (lw img-nword)))) 0)
-            (lw img-hosts) (if (/= (lw nhost) 0) (+ (lw base) (* 8 (lw codewords)) (lw hostoff)) 0)))
+      (isy-add +nooff+ +nooff+ 0 0 (ir-ctors-address)))
+    (ir-host-fill)
+    (ir-image-layout)
     (if (lw-ok) 1 0)))
