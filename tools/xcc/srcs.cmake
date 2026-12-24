@@ -33,7 +33,7 @@ foreach(f src/core/package.lisp src/core/types.lisp src/core/abi.lisp src/core/b
         tools/xcc/src/lstmt.lisp tools/xcc/src/lout.lisp tools/xcc/src/main.lisp
         src/lib/libc/package.lisp src/lib/libc/form.lisp src/lib/libc/glibc.lisp src/lib/libc/string.lisp
         src/lib/libc/strsys.lisp src/lib/libc/posix.lisp
-        src/lib/libc/ctype.lisp src/lib/libc/stdlib.lisp
+        src/lib/libc/ctype.lisp src/lib/libc/stdlib.lisp src/lib/libc/locale.lisp
         tools/xcc/src/libc.lisp
         src/lib/libc/cform.lisp src/lib/libc/stdio.lisp src/lib/libc/printf.lisp src/lib/libc/scanf.lisp
         src/lib/libc/wchar.lisp src/lib/libc/uchar.lisp src/lib/libc/wctype.lisp tools/xcc/src/libcc.lisp)
