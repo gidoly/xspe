@@ -68,7 +68,7 @@
 (defconstant +lvalue+ 1)
 (defconstant +xvalue+ 2)
 
-(defconstant +x-cap+ 1048576)
+(defconstant +x-cap+ (let ((s (build-setting "xcc-cxx-x"))) (if s (parse-integer s) 131072)))
 (defarray *x-op* +x-cap+)
 (defarray *x-ty* +x-cap+)
 (defarray *x-cat* +x-cap+)
@@ -78,7 +78,7 @@
 (defarray *x-n* +x-cap+)
 (defarray *x-node* +x-cap+)
 (defvar *x-val* (make-array +x-cap+ :element-type '(unsigned-byte 64) :initial-element 0))
-(declaim (type (simple-array (unsigned-byte 64) (1048576)) *x-val*))
+(declaim (type (simple-array (unsigned-byte 64) (#.+x-cap+)) *x-val*))
 (defvar *nx* 0)
 (declaim (type (unsigned-byte 32) *nx*))
 

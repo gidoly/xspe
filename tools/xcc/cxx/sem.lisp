@@ -205,7 +205,7 @@
 ;;; ---- lists of numbers ---------------------------------------------------------------------------
 
 ;; a list is a place in *LP*: it is built on the stack *TMP* and then copied
-(defconstant +lp-cap+ 2097152)
+(defconstant +lp-cap+ (let ((s (build-setting "xcc-cxx-lp"))) (if s (parse-integer s) 262144)))
 (defconstant +tmp-cap+ 65536)
 (defarray *lp* +lp-cap+)
 (defarray *tmp* +tmp-cap+)

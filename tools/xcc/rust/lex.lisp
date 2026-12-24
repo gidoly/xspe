@@ -119,11 +119,11 @@
 
 ;;; ---- the source and the tokens ------------------------------------------------------------------
 
-(defconstant +src-cap+ 4194304)
-(defconstant +tk-cap+ 1048576)
+(defconstant +src-cap+ (let ((s (build-setting "xcc-rust-src"))) (if s (parse-integer s) 1048576)))
+(defconstant +tk-cap+ (let ((s (build-setting "xcc-rust-tokens"))) (if s (parse-integer s) 262144)))
 
-(declaim (type (simple-array (unsigned-byte 8) (4194304)) *src*)
-         (type (simple-array (unsigned-byte 32) (1048576)) *tk-kind* *tk-start* *tk-len* *tk-flags*)
+(declaim (type (simple-array (unsigned-byte 8) (#.+src-cap+)) *src*)
+         (type (simple-array (unsigned-byte 32) (#.+tk-cap+)) *tk-kind* *tk-start* *tk-len* *tk-flags*)
          (type (unsigned-byte 32) *nsrc* *ntk* *at* *why* *why-pos*))
 (defvar *src* (make-array +src-cap+ :element-type '(unsigned-byte 8) :initial-element 0))
 (defvar *nsrc* 0)

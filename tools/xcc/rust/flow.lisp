@@ -6,8 +6,8 @@
 
 (in-package :xcc.rust)
 
-(defconstant +bits-cap+ 1048576)
-(declaim (type (simple-array (unsigned-byte 32) (1048576)) *live* *ini* *rv*)
+(defconstant +bits-cap+ (let ((s (build-setting "xcc-rust-bits"))) (if s (parse-integer s) 262144)))
+(declaim (type (simple-array (unsigned-byte 32) (#.+bits-cap+)) *live* *ini* *rv*)
          (type (simple-array (unsigned-byte 32) (8192)) *sx1* *sx2* *reach*)
          (type (simple-array (unsigned-byte 32) (512)) *tb*)
          (type (unsigned-byte 32) *wl* *wp* *wi* *wr* *grew*))

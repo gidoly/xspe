@@ -17,9 +17,11 @@ foreach(f sem types decl sir conv over expr declare init stmt class tmpl check c
     list(APPEND cxxck_lisp ${PROJECT_SOURCE_DIR}/tools/xcc/cxx/${f}.lisp)
 endforeach()
 list(APPEND cxx_lisp ${PROJECT_SOURCE_DIR}/tools/xcc/cxx/main.lisp)
+set(cxx_cap_set --set xcc-cxx-nodes=2097152 --set xcc-cxx-tokens=1048576 --set xcc-cxx-names=262144
+    --set xcc-cxx-pool=1048576 --set xcc-cxx-x=1048576 --set xcc-cxx-lp=2097152 --set xcc-cxx-str=1048576)
 function(xcc_cxx_program name)
     add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${name}.c
-        COMMAND $<TARGET_FILE:${xcc_ctil}> ${xcc_set} --emit ${CMAKE_CURRENT_BINARY_DIR}/${name}.c --prefix cxx ${ARGN}
+        COMMAND $<TARGET_FILE:${xcc_ctil}> ${xcc_set} ${cxx_cap_set} --emit ${CMAKE_CURRENT_BINARY_DIR}/${name}.c --prefix cxx ${ARGN}
         DEPENDS ${xcc_ctil} ${ARGN}
         COMMENT "ctil: tools/xcc/cxx (Lisp) to C"
         VERBATIM)

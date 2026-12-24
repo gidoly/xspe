@@ -27,7 +27,7 @@
 (defconstant +dependent+ #xFFFFFFFF "a scope whose names are not known")
 (defconstant +in-member+ #xFFFFFFFE "after . or ->: the object's type is not known")
 
-(defconstant +ent-cap+ (let ((s (build-setting "xcc-cxx-names"))) (if s (parse-integer s) 262144)))
+(defconstant +ent-cap+ (let ((s (build-setting "xcc-cxx-names"))) (if s (parse-integer s) 65536)))
 (defconstant +ht-cap+ (let ((p 1)) (loop while (< p (* 2 +ent-cap+)) do (setq p (* p 2))) p))
 (defconstant +scope-cap+ +ent-cap+)
 (defconstant +link-cap+ +ent-cap+)

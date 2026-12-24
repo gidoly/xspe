@@ -14,7 +14,7 @@
 (defconstant +kn-const+ #xC0000000 "a constant that is not followed")
 (defconstant +kn-bias+ 536870912)
 
-(declaim (type (simple-array (unsigned-byte 32) (1048576)) *kst*)
+(declaim (type (simple-array (unsigned-byte 32) (#.+bits-cap+)) *kst*)
          (type (simple-array (unsigned-byte 32) (4096)) *kt* *kaddr*))
 (def-u32s +bits-cap+ *kst*)
 (def-u32s +pc-cap+ *kt* *kaddr*)

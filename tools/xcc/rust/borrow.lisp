@@ -7,7 +7,7 @@
 
 (in-package :xcc.rust)
 
-(declaim (type (simple-array (unsigned-byte 32) (1048576)) *lsc* *res*)
+(declaim (type (simple-array (unsigned-byte 32) (#.+bits-cap+)) *lsc* *res*)
          (type (unsigned-byte 32) *wn*))
 (def-u32s +bits-cap+ *lsc* *res*)
 (defvar *wn* 1 "words of a set of loans")

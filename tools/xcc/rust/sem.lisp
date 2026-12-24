@@ -331,9 +331,9 @@
 ;;; ---- lists of numbers ---------------------------------------------------------------------------
 
 ;; a list is a place in *POOL*: it is built on the stack *TMP* and then copied
-(defconstant +pool-cap+ 1048576)
+(defconstant +pool-cap+ (let ((s (build-setting "xcc-rust-pool"))) (if s (parse-integer s) 262144)))
 (defconstant +tmp-cap+ 65536)
-(declaim (type (simple-array (unsigned-byte 32) (1048576)) *pool*)
+(declaim (type (simple-array (unsigned-byte 32) (#.+pool-cap+)) *pool*)
          (type (simple-array (unsigned-byte 32) (65536)) *tmp*)
          (type (unsigned-byte 32) *npool* *ntmp*))
 (defvar *pool* (make-array +pool-cap+ :element-type '(unsigned-byte 32) :initial-element 0))

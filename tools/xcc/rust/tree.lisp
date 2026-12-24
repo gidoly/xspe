@@ -78,11 +78,11 @@
 
 ;;; ---- the stores ---------------------------------------------------------------------------------
 
-(defconstant +node-cap+ 1048576)
+(defconstant +node-cap+ (let ((s (build-setting "xcc-rust-nodes"))) (if s (parse-integer s) 262144)))
 (defconstant +stk-cap+ 65536 "the nodes and the marks that are open")
 (defconstant +depth-cap+ 512)
 
-(declaim (type (simple-array (unsigned-byte 32) (1048576))
+(declaim (type (simple-array (unsigned-byte 32) (#.+node-cap+))
                *nd-kind* *nd-flags* *nd-t0* *nd-t1* *nd-op* *nd-first* *nd-n* *lst*)
          (type (simple-array (unsigned-byte 32) (65536)) *stk* *mk-sp* *mk-t0* *mk-op* *mk-flags*)
          (type (simple-array (unsigned-byte 32) (4096)) *cx-flags* *cx-stmt* *cx-ictx*)

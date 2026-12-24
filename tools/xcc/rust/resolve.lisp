@@ -70,7 +70,7 @@
         d)))
 
 ;; the block module of a block, and the definition of an item node
-(declaim (type (simple-array (unsigned-byte 32) (1048576)) *nd-def*))
+(declaim (type (simple-array (unsigned-byte 32) (#.+node-cap+)) *nd-def*))
 (def-u32s +node-cap+ *nd-def*)
 
 (defun real-mod (m)

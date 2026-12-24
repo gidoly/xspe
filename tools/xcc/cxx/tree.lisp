@@ -47,7 +47,7 @@
 
 ;;; ---- the stores ---------------------------------------------------------------------------------
 
-(defconstant +node-cap+ (let ((s (build-setting "xcc-cxx-nodes"))) (if s (parse-integer s) 2097152)))
+(defconstant +node-cap+ (let ((s (build-setting "xcc-cxx-nodes"))) (if s (parse-integer s) 262144)))
 (defconstant +stk-cap+ 131072 "the nodes and the marks that are open")
 
 (defarray *nd-kind* +node-cap+)

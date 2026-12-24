@@ -123,7 +123,7 @@
 
 ;;; ---- the tokens ---------------------------------------------------------------------------------
 
-(defconstant +tok-cap+ (let ((s (build-setting "xcc-cxx-tokens"))) (if s (parse-integer s) 1048576)))
+(defconstant +tok-cap+ (let ((s (build-setting "xcc-cxx-tokens"))) (if s (parse-integer s) 262144)))
 (defconstant +joint+ 1 "the next token is the rest of this preprocessing token")
 
 (defmacro defarray (name size)

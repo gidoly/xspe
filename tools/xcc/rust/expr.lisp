@@ -10,7 +10,7 @@
 
 ;;; ---- the typed tree -----------------------------------------------------------------------------
 
-(declaim (type (simple-array (unsigned-byte 32) (1048576)) *nt* *nr* *na* *ng* *ns* *wb*)
+(declaim (type (simple-array (unsigned-byte 32) (#.+node-cap+)) *nt* *nr* *na* *ng* *ns* *wb*)
          (type (unsigned-byte 32) *nwb*))
 (def-u32s +node-cap+ *nt* *nr* *na* *ng* *ns* *wb*)
 (defvar *nwb* 0 "the nodes of the body being checked that have a type")
@@ -24,7 +24,7 @@
 (defconstant +ad-reborrow+ 8192 "a reference goes where a reference is wanted: it is borrowed again")
 
 ;; the type that a coercion gave the node, for the borrow checker
-(declaim (type (simple-array (unsigned-byte 32) (1048576)) *nc*))
+(declaim (type (simple-array (unsigned-byte 32) (#.+node-cap+)) *nc*))
 (def-u32s +node-cap+ *nc*)
 
 ;; *NR* of a path: a local's number with this bit, else a definition
