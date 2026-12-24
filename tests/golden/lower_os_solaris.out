@@ -1,0 +1,19 @@
+solaris-amd64: no export _write in libc.so.1
+-> -1
+solaris-amd64: no export open64 in libc.so.1
+-> -1
+write: hi-> 2
+word FFFFFFFF errno 9
+solaris-amd64: call open (5) is refused: needs the open flags' values, which no document read gives
+-> -89
+host open, flags 1024
+-> 3
+unix: open flags 4 are not described
+-> -22
+solaris-sparc: call openat (6) is refused: needs AT_FDCWD's value, which no document read gives
+-> -89
+solaris-amd64: call ___errno (33) is refused: gives errno's address: no errno object is described
+-> -89
+solaris-sparc: call open64 (34) is refused: large files are not described
+-> -89
+host opens 1

@@ -26,7 +26,7 @@ the meaning, once. The same declarations answer a guest's calls and make the cal
 
 ## A system bound by library
 
-Where a system's stable interface is a library (System V, and later Solaris, AIX and HP-UX), no number is declared.
+Where a system's stable interface is a library (System V, Solaris, and later AIX and HP-UX), no number is declared.
 The same three steps apply, with these forms:
 
 1. `(define-unix-libraries NUMBERING ((names...) (symbol synonym...) ...) ...)`: each library's names and exports.

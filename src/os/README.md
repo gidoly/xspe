@@ -3,7 +3,7 @@
 
 `src/os/` holds **ISA-parametric operating-system, ABI, and HLE personalities** (`android`, `brew`, `cafe`, `darwin`,
 `dos`, `dragonfly`, `freebsd`, `horizon`, `linux`, `lv2`, `netbsd`, `openbsd`, `orbis`, `portfolio`, `ps1`, `ps2`,
-`symbian`, `sysv`, `townsos`, `win32`, `x360krnl`, `xbox`, with what the Unix systems share in
+`solaris`, `symbian`, `sysv`, `townsos`, `win32`, `x360krnl`, `xbox`, with what the Unix systems share in
 [`unix`](unix/README.md), plus the instructional template [`sample`](sample/README.md)) kept separate from physical
 hardware boards and SoCs under `src/sys/`.
 
