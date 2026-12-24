@@ -29,6 +29,8 @@ function(refused code want)
 endfunction()
 refused([[int f(int n) { typedef int c[n + 2]; return sizeof(c); }]] "sizeof of a variable length array")
 refused([[int f(int n) { struct s { char b[n]; }; return sizeof(struct s); }]] "a member of variable length")
+refused([[void u(int *p); int f(void) { __attribute__((cleanup(u))) int a = 0; void *t = &&l; goto *t; l: return a; }]]
+    "a computed goto in a function with cleanups")
 refused([[char big[1L << 33];]] "an array of 4 GiB or more")
 refused([[struct s { unsigned long long e : 40; } x; unsigned long long f(void) { return x.e * 3; }]]
     "arithmetic in the width of an unsigned bit-field above 32 bits")
