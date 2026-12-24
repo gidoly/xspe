@@ -39,9 +39,16 @@
           do (when (and (< fd 0) (= (aref *unix-fd* i) 0)) (setq fd i)))
     fd))
 
+;; the result of a failed call whose errno no cited document numbers: a library function gives -1 and stores none
+(defconstant +unix-errno-none+ -4095)
+
 (defmacro unix-neg (system name)
-  "minus SYSTEM's errno NAME"
-  (- (unix-const system :errno name)))
+  "minus SYSTEM's errno NAME. A library system whose documents give no value says the name (+UNIX-ERRNO-NONE+)"
+  (if (and (eq (unix-conv-fact (unix-system-fact system :conv) :boundary) :library)
+           (not (unix-const-p system :errno name)))
+      `(progn (say 0 ,(format nil "~(~A~): ~A has no value in the cited documents, errno is not set" system name))
+              +unix-errno-none+)
+      (- (unix-const system :errno name))))
 
 (defmacro unix-host-error (system e)
   "a host-fs error (src/lib/savefile.lisp) as SYSTEM's"
@@ -251,5 +258,5 @@
 (defmacro unix-result-errno (system r)
   "the errno that a library function stores for the kernel's result R; 0: it stores none"
   (if (eq (unix-error-rule system) :errno)
-      `(let ((v ,r)) (if (and (< v 0) (>= v -4095)) (- v) 0))
+      `(let ((v ,r)) (if (and (< v 0) (> v +unix-errno-none+)) (- v) 0))
       `(progn ,r 0)))

@@ -1,0 +1,12 @@
+-> 5
+-> 5
+hpux-ia64: no export open in libc.2
+-> -1
+-> 5
+hpux-ia64: no export _open
+-> -1
+hpux-pa32: call lseek (7) is refused: needs SEEK_SET, SEEK_CUR and SEEK_END, whose values [HPUXREF2] does not give
+hpux-pa32: ENOSYS has no value in the cited documents, errno is not set
+-> -4095
+hpux-ia64: EBADF has no value in the cited documents, errno is not set
+word FFFFFFFFFFFFFFFF errno 0

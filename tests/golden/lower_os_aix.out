@@ -1,0 +1,11 @@
+-> 4
+aix-ppc32: no export _write in libc.a
+-> -1
+aix-ppc32: no export write in libc.so.1
+-> -1
+write: hi-> 2
+aix-ppc32: EBADF has no value in the cited documents, errno is not set
+word FFFFFFFF errno 0
+aix-ppc64: call open (5) is refused: needs the oflag values, which [AIXBTR] does not give
+aix-ppc64: ENOSYS has no value in the cited documents, errno is not set
+word FFFFFFFFFFFFFFFF errno 0

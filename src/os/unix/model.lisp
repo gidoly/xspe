@@ -49,6 +49,13 @@
       (second (or (assoc name (cddr set) :test #'string=)
                   (error "os.unix: ~A has no ~(~A~) constant ~A" system group name)))))
 
+  (defun unix-const-p (system group name)
+    "true when SYSTEM's tables give the constant NAME of GROUP"
+    (let ((numbering (string (unix-system-fact system :numbers))))
+      (some (lambda (e) (and (string= (string (first e)) numbering) (eq (second e) group)
+                             (assoc name (cddr e) :test #'string=)))
+            *unix-constants*)))
+
   (defun unix-pads (system own)
     "the positions, from 0, of the padding words among the arguments of SYSTEM's call OWN"
     (cdr (assoc own (unix-system-fact system :pads) :test #'string=)))

@@ -40,6 +40,9 @@ with the names said. A library of 0 matches any library, as for an ELF import. `
 id. A function that fails gives -1 (`unix-result-word`) and its errno (`unix-result-errno`). `src/os/sysv` is the
 first such system.
 
+An errno that a library system declares no value for is said by name: the function gives -1 and stores no errno
+(`src/os/aix`, `src/os/hpux`).
+
 ## Refusals
 
 A call is refused by its number and name with the system's ENOSYS when it is not declared, is declared but not

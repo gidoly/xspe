@@ -10427,6 +10427,23 @@ code is never translated or copied. Cite the file and the commit.
   `6f356c16b045aa300481c271610b1384205cfa66060800b7dc5df211b44dccfe`, read 2026-12-24. Chapter 3: the registers and
   the calling sequence (src/core/abi.lisp); figures 6-7 and 6-17: the open and mapping constants (src/os/solaris).
   Facts only.
+- **[AIXBTR]** IBM, AIX 7.3 Technical Reference: Base Operating System and Extensions (the pages of the subroutines,
+  https://www.ibm.com/docs/api/v1/content/ssw_aix_73/, for example `o_bostechref/open.html`), read 2026-12-24. The
+  subroutines' names, their library `libc.a`, and -1 with `errno` (src/os/aix). Facts only; IBM's copyright.
+- **[AIXLINK]** IBM, AIX 7.3 Assembler Language Reference, "Register usage and conventions" and "Runtime stack"
+  (`assembler/idalangref_reg_use_conv.html`, `idalangref_rntime_stack.html` at the address above), read 2026-12-24:
+  the registers, the link area, the stack floor (src/os/aix/abi.lisp). Facts only; IBM's copyright.
+- **[HPUXREF2]** HP, HP-UX Reference, section 2, HP-UX 11i Version 3 (February 2007), part B2355-60130, read
+  2026-12-24 from a mirror, https://docstore.w10.site/manuals/hp-ux/en/B2355-60130/ (`errno.2.html`, `open.2.html`
+  and the other calls): the calls' names (src/os/hpux). Facts only; HP's copyright.
+- **[PARUN32]** HP, The 32-bit PA-RISC Run-time Architecture Document, version 3.0 (HP-UX 10.20, 1997), read
+  2026-12-24 from http://ftp.parisc-linux.org/docs/arch/pa-runtime-32-SOM.pdf, SHA-256
+  `b1397f0fc5bcb84f02c496fdcbaac1657afee7f0dbdb5bf36837ee83a4d45bff`: registers, frames, `libc.2` and `_open`
+  (src/os/hpux). Facts only; HP's copyright.
+- **[IA64CONV]** Intel, IA-64 Software Conventions and Runtime Architecture Guide, September 2000, document
+  245358-002, read 2026-12-24 from https://refspecs.linuxfoundation.org/IA64conventions.pdf, SHA-256
+  `96c93f56ecdd30745dffbb20eab3750bd3ae1b5cfa94ec8d4f24dd42c40c6111`: chapters 5 and 8 (src/os/hpux/abi.lisp).
+  Facts only; Intel's copyright.
 
 ## MS-DOS (src/os/dos)
 
