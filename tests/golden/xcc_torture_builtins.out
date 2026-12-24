@@ -1,93 +1,60 @@
 # gcc.c-torture, builtins: 59 tests
-#   PASS 10
+#   PASS 28
 #   UNCHECKED 0
-#   FAIL 49
+#   FAIL 31
 #   SKIP 0
 #   UNSUPPORTED 0
 # causes of FAIL, most frequent first
 #   7  compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)
+#   2  compile: `__builtin___memcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
 #   2  compile: `__builtin___strcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
-#   2  compile: `__builtin_mempcpy` is not declared (C99 has no implicit declarations, #include its header)
-#   2  compile: `__builtin_stpcpy` is not declared (C99 has no implicit declarations, #include its header)
-#   2  compile: `__builtin_strstr` is not declared (C99 has no implicit declarations, #include its header)
 #   2  compile: expected 'X' before 'X'
-#   2  compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-#   2  compile: xcc: -std=c2y is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-#   1  compile: `__builtin___memcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
+#   2  compile: xcc: -std=c2y is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, their gnu forms, gnu89 and gnu90
+#   1  compile: `__PTRDIFF_MAX__` is not declared
 #   1  compile: `__builtin___memmove_chk` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__builtin___mempcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__builtin___stpcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__builtin___vsnprintf_chk` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__builtin___vsprintf_chk` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_fprintf` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_fputs` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_memchr` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_memmove` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_strcat` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_strchr` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_strcmp` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_strcpy` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_strcspn` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_strlen` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_strncat` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_strncmp` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_strncpy` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_strpbrk` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_strrchr` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_strspn` is not declared (C99 has no implicit declarations, #include its header)
+#   1  compile: `__builtin_fprintf_unlocked` is not declared (C99 has no implicit declarations, #include its header)
+#   1  compile: `__builtin_fputs_unlocked` is not declared (C99 has no implicit declarations, #include its header)
+#   1  compile: `__builtin_printf_unlocked` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: bad number 'X'
 #   1  compile: xcc: -fno-builtin-abs is not taken: an option of the code: xcc takes only those that change nothing it makes
 #   1  compile: xcc: -fno-builtin-uabs is not taken: an option of the code: xcc takes only those that change nothing it makes
+#   1  compile: xcc: no shared definition of __USER_LABEL_PREFIX__my_memcpy
+#   1  compile: xcc: no shared definition of __USER_LABEL_PREFIX__my_strstr
 #   1  run: Segmentation fault
+#   1  run: Subprocess aborted
 # each test that does not pass
 abs-1.c FAIL compile: xcc: -fno-builtin-abs is not taken: an option of the code: xcc takes only those that change nothing it makes
 abs-2.c FAIL compile: expected 'X' before 'X'
 abs-3.c FAIL compile: expected 'X' before 'X'
 complex-1.c FAIL compile: bad number 'X'
-fprintf.c FAIL compile: `__builtin_fprintf` is not declared (C99 has no implicit declarations, #include its header)
-fputs.c FAIL compile: `__builtin_fputs` is not declared (C99 has no implicit declarations, #include its header)
-memchr.c FAIL compile: `__builtin_memchr` is not declared (C99 has no implicit declarations, #include its header)
+fprintf.c FAIL compile: `__builtin_fprintf_unlocked` is not declared (C99 has no implicit declarations, #include its header)
+fputs.c FAIL compile: `__builtin_fputs_unlocked` is not declared (C99 has no implicit declarations, #include its header)
 memcpy-chk.c FAIL compile: `__builtin___memcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
 memmove-chk.c FAIL compile: `__builtin___memmove_chk` is not declared (C99 has no implicit declarations, #include its header)
-memmove.c FAIL compile: `__builtin_memmove` is not declared (C99 has no implicit declarations, #include its header)
-memops-asm.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
-mempcpy-2.c FAIL compile: `__builtin_mempcpy` is not declared (C99 has no implicit declarations, #include its header)
+memops-asm.c FAIL compile: xcc: no shared definition of __USER_LABEL_PREFIX__my_memcpy
 mempcpy-chk.c FAIL compile: `__builtin___mempcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
-mempcpy.c FAIL compile: `__builtin_mempcpy` is not declared (C99 has no implicit declarations, #include its header)
 memset-chk.c FAIL compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)
 pr23484-chk.c FAIL compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)
-pr93262-chk.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-printf.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
+pr93262-chk.c FAIL compile: `__builtin___memcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
+printf.c FAIL compile: `__builtin_printf_unlocked` is not declared (C99 has no implicit declarations, #include its header)
 snprintf-chk.c FAIL compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)
 sprintf-chk.c FAIL compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)
 sprintf.c FAIL run: Segmentation fault
 stpcpy-chk.c FAIL compile: `__builtin___stpcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
 stpncpy-chk.c FAIL compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)
 strcat-chk.c FAIL compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)
-strcat.c FAIL compile: `__builtin_strcat` is not declared (C99 has no implicit declarations, #include its header)
-strchr.c FAIL compile: `__builtin_strchr` is not declared (C99 has no implicit declarations, #include its header)
-strcmp.c FAIL compile: `__builtin_strcmp` is not declared (C99 has no implicit declarations, #include its header)
 strcpy-chk.c FAIL compile: `__builtin___strcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
-strcpy.c FAIL compile: `__builtin_strcpy` is not declared (C99 has no implicit declarations, #include its header)
-strcspn.c FAIL compile: `__builtin_strcspn` is not declared (C99 has no implicit declarations, #include its header)
-strlen.c FAIL compile: `__builtin_strlen` is not declared (C99 has no implicit declarations, #include its header)
 strncat-chk.c FAIL compile: `__builtin___strcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
-strncat.c FAIL compile: `__builtin_strncat` is not declared (C99 has no implicit declarations, #include its header)
-strncmp.c FAIL compile: `__builtin_strncmp` is not declared (C99 has no implicit declarations, #include its header)
+strncmp.c FAIL run: Subprocess aborted
 strncpy-chk.c FAIL compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)
-strncpy.c FAIL compile: `__builtin_strncpy` is not declared (C99 has no implicit declarations, #include its header)
-strnlen.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-strpbrk.c FAIL compile: `__builtin_strpbrk` is not declared (C99 has no implicit declarations, #include its header)
-strpcpy-2.c FAIL compile: `__builtin_stpcpy` is not declared (C99 has no implicit declarations, #include its header)
-strpcpy.c FAIL compile: `__builtin_stpcpy` is not declared (C99 has no implicit declarations, #include its header)
-strrchr.c FAIL compile: `__builtin_strrchr` is not declared (C99 has no implicit declarations, #include its header)
-strspn.c FAIL compile: `__builtin_strspn` is not declared (C99 has no implicit declarations, #include its header)
-strstr-asm.c FAIL compile: `__builtin_strstr` is not declared (C99 has no implicit declarations, #include its header)
-strstr.c FAIL compile: `__builtin_strstr` is not declared (C99 has no implicit declarations, #include its header)
+strnlen.c FAIL compile: `__PTRDIFF_MAX__` is not declared
+strstr-asm.c FAIL compile: xcc: no shared definition of __USER_LABEL_PREFIX__my_strstr
 uabs-1.c FAIL compile: xcc: -fno-builtin-uabs is not taken: an option of the code: xcc takes only those that change nothing it makes
-uabs-2.c FAIL compile: xcc: -std=c2y is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-uabs-3.c FAIL compile: xcc: -std=c2y is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+uabs-2.c FAIL compile: xcc: -std=c2y is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, their gnu forms, gnu89 and gnu90
+uabs-3.c FAIL compile: xcc: -std=c2y is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, their gnu forms, gnu89 and gnu90
 vsnprintf-chk.c FAIL compile: `__builtin___vsnprintf_chk` is not declared (C99 has no implicit declarations, #include its header)
 vsprintf-chk.c FAIL compile: `__builtin___vsprintf_chk` is not declared (C99 has no implicit declarations, #include its header)

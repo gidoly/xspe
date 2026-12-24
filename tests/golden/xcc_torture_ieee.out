@@ -1,69 +1,52 @@
 # gcc.c-torture, ieee: 69 tests
-#   PASS 29
+#   PASS 40
 #   UNCHECKED 0
-#   FAIL 40
+#   FAIL 29
 #   SKIP 0
 #   UNSUPPORTED 0
 # causes of FAIL, most frequent first
-#   7  compile: `__builtin_inf` is not declared (C99 has no implicit declarations, #include its header)
-#   6  compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-#   3  compile: `__builtin_memcmp` is not declared (C99 has no implicit declarations, #include its header)
+#   7  compile: `__builtin_nan` is not declared (C99 has no implicit declarations, #include its header)
+#   4  compile: not lowered: a parameter of type long double
 #   3  compile: `__real__` is not declared
-#   2  compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-#   2  compile: `__builtin_nan` is not declared (C99 has no implicit declarations, #include its header)
 #   2  compile: not lowered: a bit-field
-#   2  compile: not lowered: a parameter of type long double
-#   1  compile: `__DBL_MAX__` is not declared
-#   1  compile: `__DBL_MIN_EXP__` is not declared
-#   1  compile: `__builtin_infl` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_isinf` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: expected a parameter type (K&R definitions are not supported)
+#   2  compile: not lowered: an initialiser of an object of type long double
+#   2  compile: xcc: no shared definition of __cf_isinf
+#   1  compile: not lowered: a call of the host function sprintf, which takes variable arguments and is given one that is no integer or pointer
 #   1  compile: not lowered: a constant of type long double
 #   1  compile: not lowered: a function's result of type long double
 #   1  compile: not lowered: a value of type long double
 #   1  compile: not lowered: an assignment to an object of type long double
-#   1  compile: not lowered: an initialiser of an object of type long double
-#   1  compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 #   1  compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 #   1  compile: xcc: -fno-ivopts is not taken: an option of the code: xcc takes only those that change nothing it makes
+#   1  compile: xcc: no shared definition of __cf_isfinite
+#   1  compile: xcc: no shared definition of link_error
 # each test that does not pass
 20010226-1.c FAIL compile: not lowered: a constant of type long double
 20011123-1.c FAIL compile: not lowered: an initialiser of an object of type long double
-920810-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-acc2.c FAIL compile: `__DBL_MAX__` is not declared
+920810-1.c FAIL compile: not lowered: a call of the host function sprintf, which takes variable arguments and is given one that is no integer or pointer
 builtin-nan-1.c FAIL compile: `__builtin_nan` is not declared (C99 has no implicit declarations, #include its header)
 cdivchkd.c FAIL compile: `__real__` is not declared
 cdivchkf.c FAIL compile: `__real__` is not declared
 cdivchkld.c FAIL compile: `__real__` is not declared
-compare-fp-1.c FAIL compile: `__builtin_inf` is not declared (C99 has no implicit declarations, #include its header)
-compare-fp-4.c FAIL compile: `__builtin_inf` is not declared (C99 has no implicit declarations, #include its header)
-copysign1.c FAIL compile: `__builtin_inf` is not declared (C99 has no implicit declarations, #include its header)
-copysign2.c FAIL compile: `__builtin_inf` is not declared (C99 has no implicit declarations, #include its header)
+compare-fp-1.c FAIL compile: `__builtin_nan` is not declared (C99 has no implicit declarations, #include its header)
+compare-fp-4.c FAIL compile: `__builtin_nan` is not declared (C99 has no implicit declarations, #include its header)
+copysign1.c FAIL compile: `__builtin_nan` is not declared (C99 has no implicit declarations, #include its header)
+copysign2.c FAIL compile: `__builtin_nan` is not declared (C99 has no implicit declarations, #include its header)
 fp-cmp-3.c FAIL compile: not lowered: a value of type long double
 fp-cmp-4.c FAIL compile: not lowered: a bit-field
 fp-cmp-4f.c FAIL compile: not lowered: a bit-field
 fp-cmp-4l.c FAIL compile: not lowered: a parameter of type long double
-fp-cmp-7.c FAIL compile: `__builtin_inf` is not declared (C99 has no implicit declarations, #include its header)
+fp-cmp-7.c FAIL compile: xcc: no shared definition of link_error
 fp-cmp-8l.c FAIL compile: not lowered: a function's result of type long double
-fp-cmp-cond-1.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-inf-1.c FAIL compile: `__builtin_inf` is not declared (C99 has no implicit declarations, #include its header)
-inf-2.c FAIL compile: `__builtin_inf` is not declared (C99 has no implicit declarations, #include its header)
+fp-cmp-cond-1.c FAIL compile: `__builtin_nan` is not declared (C99 has no implicit declarations, #include its header)
+inf-1.c FAIL compile: not lowered: an initialiser of an object of type long double
+inf-2.c FAIL compile: not lowered: a parameter of type long double
 inf-3.c FAIL compile: not lowered: a parameter of type long double
-inf-4.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-mzero2.c FAIL compile: `__builtin_memcmp` is not declared (C99 has no implicit declarations, #include its header)
-mzero3.c FAIL compile: `__builtin_memcmp` is not declared (C99 has no implicit declarations, #include its header)
-mzero5.c FAIL compile: `__builtin_memcmp` is not declared (C99 has no implicit declarations, #include its header)
-pr108540-1.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr108540-2.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr109008.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr109386.c FAIL compile: `__builtin_isinf` is not declared (C99 has no implicit declarations, #include its header)
-pr119002.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+inf-4.c FAIL compile: xcc: no shared definition of __cf_isfinite
+pr108540-1.c FAIL compile: xcc: no shared definition of __cf_isinf
+pr109386.c FAIL compile: xcc: no shared definition of __cf_isinf
 pr29302-1.c FAIL compile: not lowered: an assignment to an object of type long double
-pr30704.c FAIL compile: `__DBL_MIN_EXP__` is not declared
-pr36332.c FAIL compile: `__builtin_infl` is not declared (C99 has no implicit declarations, #include its header)
+pr36332.c FAIL compile: not lowered: a parameter of type long double
 pr38016.c FAIL compile: xcc: -fno-ivopts is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr50310.c FAIL compile: `__builtin_nan` is not declared (C99 has no implicit declarations, #include its header)
-pr67218.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr72824-2.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr72824.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr84235.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)

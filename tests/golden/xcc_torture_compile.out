@@ -1,35 +1,25 @@
 # gcc.c-torture, compile: 2003 tests
-#   PASS 1046
+#   PASS 1482
 #   UNCHECKED 0
-#   FAIL 933
+#   FAIL 497
 #   SKIP 11
 #   UNSUPPORTED 13
 # causes of FAIL, most frequent first
-#   305  compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-#   62  compile: expected a parameter type (K&R definitions are not supported)
-#   62  compile: expected an expression before 'X'
-#   40  compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-#   38  compile: not lowered: a bit-field
-#   31  compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-#   30  compile: not lowered: an object of a type with no size
-#   24  compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
-#   24  compile: expected 'X' before 'X'
-#   21  compile: expected a declaration
-#   14  compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
-#   12  compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-#   11  compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
-#   9  compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
+#   75  compile: expected an expression before 'X'
+#   47  compile: not lowered: a bit-field
+#   41  compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+#   37  compile: not lowered: an object of a type with no size
+#   36  compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+#   33  compile: expected 'X' before 'X'
+#   12  compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
+#   11  compile: expected a declaration
 #   8  compile: 'X' is not declared
-#   7  compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
 #   7  compile: an enumeration's underlying type is a standard integer type
+#   7  compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 #   7  compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-#   5  compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-#   5  compile: `__builtin_constant_p` is not declared (C99 has no implicit declarations, #include its header)
-#   5  compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-#   4  compile: `__builtin_exit` is not declared (C99 has no implicit declarations, #include its header)
-#   4  compile: `__builtin_memcmp` is not declared (C99 has no implicit declarations, #include its header)
-#   4  compile: `__builtin_stpcpy` is not declared (C99 has no implicit declarations, #include its header)
-#   4  compile: `__label__` is not declared
+#   6  compile: `__label__` is not declared
+#   5  compile: not lowered: a string literal with a prefix or an escape not known
+#   5  compile: the attribute transparent_union is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 #   4  compile: not lowered: a compound literal of a type with no size
 #   4  compile: not lowered: a parameter of type long double
 #   4  compile: not lowered: an assignment to an object of type long double
@@ -40,31 +30,24 @@
 #   3  compile: `__imag__` is not declared
 #   3  compile: `__real__` is not declared
 #   3  compile: a register variable with an asm label is not kept
+#   3  compile: expected a parameter type
 #   3  compile: not lowered: an initialiser of an object of type long double
-#   3  compile: the attribute optimize is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-#   3  compile: the attribute transparent_union is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 #   3  compile: xcc: -fexceptions is not taken: an option of the code: xcc takes only those that change nothing it makes
 #   3  compile: xcc: -ffast-math is not taken: an option of the code: xcc takes only those that change nothing it makes
 #   3  compile: xcc: -fsave-optimization-record is not taken: an option of the code: xcc takes only those that change nothing it makes
 #   2  compile: `__builtin___memcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
+#   2  compile: `__builtin___snprintf_chk` is not declared (C99 has no implicit declarations, #include its header)
 #   2  compile: `__builtin_alloca` is not declared (C99 has no implicit declarations, #include its header)
-#   2  compile: `__builtin_bzero` is not declared (C99 has no implicit declarations, #include its header)
-#   2  compile: `__builtin_malloc` is not declared (C99 has no implicit declarations, #include its header)
-#   2  compile: `__builtin_strcmp` is not declared (C99 has no implicit declarations, #include its header)
-#   2  compile: `__builtin_strcpy` is not declared (C99 has no implicit declarations, #include its header)
-#   2  compile: `__builtin_strlen` is not declared (C99 has no implicit declarations, #include its header)
-#   2  compile: `__builtin_strncpy` is not declared (C99 has no implicit declarations, #include its header)
 #   2  compile: a variable of type void
 #   2  compile: not lowered: a function's result of type long double
 #   2  compile: not lowered: a parameter of type float _Complex
-#   2  compile: not lowered: a string literal with a prefix or an escape not known
 #   2  compile: not lowered: a value of type double _Complex
 #   2  compile: not lowered: a value of type long double
 #   2  compile: not lowered: an assignment to an object of type double _Complex
 #   2  compile: not lowered: an assignment to an object of type float _Complex
 #   2  compile: not lowered: an element of a type with no size
+#   2  compile: not lowered: an initialiser of an object of type float _Complex
 #   2  compile: the attribute scalar_storage_order is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-#   2  compile: the attribute simd is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 #   2  compile: xcc: -ffunction-sections is not taken: an option of the code: xcc takes only those that change nothing it makes
 #   2  compile: xcc: -fgimple is not taken: an option of the code: xcc takes only those that change nothing it makes
 #   2  compile: xcc: -fno-tree-dominator-opts is not taken: an option of the code: xcc takes only those that change nothing it makes
@@ -72,37 +55,21 @@
 #   2  compile: xcc: -mavx is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
 #   2  compile: xcc: -mfpmath=387 is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
 #   1  compile: #if: cannot evaluate the expression
-#   1  compile: `__FLT_MAX__` is not declared
+#   1  compile: `__PRETTY_FUNCTION__` is not declared
 #   1  compile: `__SIZEOF_FLOAT__` is not declared
 #   1  compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin___snprintf_chk` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__builtin___stpcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_bcmp` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_bcopy` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__builtin_cexpi` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__builtin_clear_padding` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__builtin_cpow` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__builtin_extract_return_addr` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__builtin_frame_address` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_memchr` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__builtin_memcmp_eq` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_memmove` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_pow` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_puts` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_signbit` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_snprintf` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__builtin_stack_save` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_strchr` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_strcspn` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_strncmp` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_strspn` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_strstr` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__builtin_sub_overflow_p` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__complex` is not declared
-#   1  compile: `__const` is not declared
-#   1  compile: `__pgd_val` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__real__` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: compile/pr29241.c: in ip_finish_output, the call of ip_finish_output2 stays a call: it takes variable arguments, or more than 8
+#   1  compile: compile/20100915-1.c: in journal_get_superblock, the call of printk stays a call: it takes variable arguments, or more than 8
 #   1  compile: not lowered: a conversion to a value of type union YYSTYPE
 #   1  compile: not lowered: a function's result of type double _Complex
 #   1  compile: not lowered: a function's result of type float _Complex
@@ -113,12 +80,13 @@
 #   1  compile: not lowered: an argument of type double _Complex
 #   1  compile: not lowered: an initialiser of a static object that is not an arithmetic constant
 #   1  compile: not lowered: an initialiser of an object of type __int128
-#   1  compile: not lowered: an initialiser of an object of type float _Complex
 #   1  compile: not lowered: pointer arithmetic of a type with no size
+#   1  compile: not lowered: setjmp with 0 arguments: it takes 1
 #   1  compile: the attribute common is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 #   1  compile: the attribute retain is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 #   1  compile: too many parameters
 #   1  compile: unknown directive #ident
+#   1  compile: wrong number of arguments (1, expected 2)
 #   1  compile: xcc: -Ofast is not taken: this level of optimisation: xcc takes -O, -O0, -O1, -O2, -O3 and -Os
 #   1  compile: xcc: -Og is not taken: this level of optimisation: xcc takes -O, -O0, -O1, -O2, -O3 and -Os
 #   1  compile: xcc: -S is not taken: assembly text: xcc makes C bitcode, and writes no assembly
@@ -156,367 +124,172 @@
 #   1  compile: xcc: -funswitch-loops is not taken: an option of the code: xcc takes only those that change nothing it makes
 #   1  compile: xcc: -fvisibility=internal is not taken: an option of the code: xcc takes only those that change nothing it makes
 #   1  compile: xcc: -march=sapphirerapids: its cost model is glc (cmake/costauto.cmake), which does not give this core's features: give -march a level or the core of a model (core2, glc (goldencove), nocona, rpl (ra
-#   1  compile: xcc: -std=c89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+#   1  compile: xcc: -std=c89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, their gnu forms, gnu89 and gnu90
 #   1  compile: xcc: a capacity is full (15, #pragma pack(push) stack (64)): build xcc with a greater xcc-* setting (tools/xcc/src/text.lisp)
 # each test that does not pass
-20000105-1.c FAIL compile: `__builtin_exit` is not declared (C99 has no implicit declarations, #include its header)
-20000120-2.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
 20000224-1.c FAIL compile: 'X' is not declared
 20000326-2.c FAIL compile: `__label__` is not declared
-20000403-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-20000412-2.c FAIL compile: `__builtin_strlen` is not declared (C99 has no implicit declarations, #include its header)
-20000420-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-20000511-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 20000518-1.c FAIL compile: `__label__` is not declared
 20000701-1.c FAIL compile: not lowered: a value of type void
-20000802-1.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
-20000804-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+20000804-1.c FAIL compile: expected 'X' before 'X'
 20000818-1.c FAIL compile: not lowered: a parameter of type long double
 20000827-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 20000923-1.c FAIL compile: not lowered: an object of a type with no size
 20001018-1.c FAIL compile: not lowered: an object of a type with no size
-20001109-1.c FAIL compile: expected a declaration
-20001109-2.c FAIL compile: expected a declaration
 20001116-1.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
 20001121-1.c FAIL compile: expected an expression before 'X'
 20001205-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 20001212-1.c FAIL compile: not lowered: an assignment to an object of type long double
 20001221-1.c FAIL compile: expected an expression before 'X'
 20001222-1.c FAIL compile: expected 'X' before 'X'
-20010102-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
+20010102-1.c FAIL compile: not lowered: a bit-field
 20010118-1.c FAIL compile: expected an expression before 'X'
 20010124-1.c FAIL compile: expected 'X' before 'X'
 20010202-1.c FAIL compile: 'X' is not declared
 20010226-1.c FAIL compile: expected 'X' before 'X'
 20010313-1.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20010320-1.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
 20010327-1.c FAIL compile: a variable of type void
-20010328-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-20010408-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
 20010421-1.c FAIL compile: not lowered: an assignment to an object of type long double
 20010510-1.c FAIL compile: unknown directive #ident
-20010518-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-20010525-1.c FAIL compile: `__builtin_memcmp` is not declared (C99 has no implicit declarations, #include its header)
 20010605-1.c FAIL compile: expected 'X' before 'X'
-20010611-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
 20010903-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 20010903-2.c FAIL compile: expected 'X' before 'X'
 20011010-1.c FAIL compile: expected an expression before 'X'
 20011023-1.c FAIL compile: expected 'X' before 'X'
 20011029-1.c FAIL compile: `__builtin_setjmp` is not declared (C99 has no implicit declarations, #include its header)
 20011114-1.c FAIL compile: a variable of type void
-20011119-1.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
-20011119-2.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
+20011119-1.c FAIL compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+20011119-2.c FAIL compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 20011205-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 20011217-2.c FAIL compile: expected a declaration
-20011229-1.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
 20020121-1.c FAIL compile: not lowered: a bit-field
 20020210-1.c FAIL compile: 'X' is not declared
 20020309-1.c FAIL compile: expected 'X' before 'X'
 20020312-1.c FAIL compile: expected an expression before 'X'
-20020318-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-20020418-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-20020701-1.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
-20020709-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
 20020807-1.c FAIL compile: not lowered: an object of a type with no size
-20020927-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 20021008-1.c FAIL compile: not lowered: an initialiser of an object of type long double
-20021015-2.c FAIL compile: `__builtin_bcmp` is not declared (C99 has no implicit declarations, #include its header)
 20021108-1.c FAIL compile: expected an expression before 'X'
 20021110.c FAIL compile: not lowered: pointer arithmetic of a type with no size
-20021120-1.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
-20021120-2.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
 20021204-1.c FAIL compile: expected 'X' before 'X'
-20030109-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-20030224-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+20030224-1.c FAIL compile: not lowered: an object of a type with no size
 20030305-1.c UNSUPPORTED dg-error: diagnostics are not matched
-20030415-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 20030418-1.c FAIL compile: expected 'X' before 'X'
-20030518-1.c FAIL compile: `__builtin_stpcpy` is not declared (C99 has no implicit declarations, #include its header)
-20030530-3.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-20030612-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+20030530-3.c FAIL compile: expected an expression before 'X'
 20030704-1.c FAIL compile: not lowered: a bit-field
 20030716-1.c FAIL compile: 'X' is not declared
-20030902-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-20030903-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
+20030903-1.c FAIL compile: expected a parameter type
 20030910-1.c FAIL compile: `__complex` is not declared
-20030917-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 20031011-1.c FAIL compile: expected 'X' before 'X'
 20031023-1.c FAIL compile: not lowered: an object of a type with no size
 20031023-2.c FAIL compile: not lowered: an object of a type with no size
 20031023-3.c FAIL compile: not lowered: an object of a type with no size
-20031113-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 20031203-3.c FAIL compile: expected an expression before 'X'
 20031208-1.c FAIL compile: not lowered: an initialiser of an object of type long double
-20031220-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-20040101-1.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
+20040101-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 20040130-1.c FAIL compile: not lowered: a bit-field
 20040202-1.c FAIL compile: `__builtin_extract_return_addr` is not declared (C99 has no implicit declarations, #include its header)
-20040309-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-20040310-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+20040310-1.c FAIL compile: expected 'X' before 'X'
 20040317-1.c FAIL compile: 'X' is not declared
-20040317-3.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+20040317-3.c FAIL compile: expected 'X' before 'X'
 20040323-1.c FAIL compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 20040611-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 20040614-1.c FAIL compile: expected an expression before 'X'
-20040705-1.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
 20040709-1.c FAIL compile: not lowered: a value of type long double
-20040817-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 20040901-1.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20040907-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
 20041026-1.c FAIL compile: not lowered: a parameter of type long double
 20041119-1.c FAIL compile: a register variable with an asm label is not kept
 20050119-1.c FAIL compile: expected 'X' before 'X'
 20050122-2.c FAIL compile: `__label__` is not declared
-20050215-1.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
-20050215-2.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
-20050215-3.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
 20050510-1.c FAIL compile: expected an expression before 'X'
 20050801-2.c FAIL compile: not lowered: an object of a type with no size
 20060202-1.c FAIL compile: not lowered: a bit-field
 20060217-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-20060609-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-20060625-1.c FAIL compile: `__FLT_MAX__` is not declared
+20060625-1.c FAIL compile: not lowered: an initialiser of an object of type float _Complex
 20060826-1.c FAIL compile: not lowered: an argument of type double _Complex
 20070501-1.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 20070603-1.c FAIL compile: `__real__` is not declared
 20070603-2.c FAIL compile: `__real__` is not declared (C99 has no implicit declarations, #include its header)
-20070905-1.c FAIL compile: `__builtin_constant_p` is not declared (C99 has no implicit declarations, #include its header)
 20070915-1.c FAIL compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)
 20071107-1.c FAIL compile: expected a declaration
-20071108-1.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
+20071108-1.c FAIL compile: not lowered: an object of a type with no size
 20071117-1.c FAIL compile: `__builtin_stack_save` is not declared (C99 has no implicit declarations, #include its header)
 20071128-1.c FAIL compile: not lowered: a bit-field
-20071207-1.c FAIL compile: `__builtin_strlen` is not declared (C99 has no implicit declarations, #include its header)
-20071214-1.c FAIL compile: `__builtin_malloc` is not declared (C99 has no implicit declarations, #include its header)
 20080114-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-20080613-1.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
-20080625-1.c FAIL compile: `__builtin_memmove` is not declared (C99 has no implicit declarations, #include its header)
 20080628-1.c FAIL compile: not lowered: an assignment to an object of type long double
-20080704-1.c FAIL compile: expected a declaration
-20080910-1.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
 20090721-1.c FAIL compile: xcc: -fno-tree-sra is not taken: an option of the code: xcc takes only those that change nothing it makes
 20090907-1.c FAIL compile: expected an expression before 'X'
-20090917-1.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
-20091215-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-20100609-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-20100915-1.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
-20101216-1.c FAIL compile: expected a declaration
+20100915-1.c FAIL compile: compile/20100915-1.c: in journal_get_superblock, the call of printk stays a call: it takes variable arguments, or more than 8
+20101216-1.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
 20110131-1.c FAIL compile: expected an expression before 'X'
-20110902.c FAIL compile: `__builtin_constant_p` is not declared (C99 has no implicit declarations, #include its header)
+20110902.c FAIL compile: expected an expression before 'X'
 20111209-1.c SKIP dg-do: not this target
-20120524-1.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
 20120727-1.c FAIL compile: xcc: -mfpmath=387 is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
 20120727-2.c FAIL compile: xcc: -mfpmath=387 is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
-20121027-1.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
 20121107-1.c FAIL compile: expected an expression before 'X'
 20161123-1.c FAIL compile: not lowered: a parameter of type long double
 20180309-1.c FAIL compile: `__builtin_frame_address` is not declared (C99 has no implicit declarations, #include its header)
-20181114-1.c FAIL compile: `__builtin_signbit` is not declared (C99 has no implicit declarations, #include its header)
 20190827-1.c FAIL compile: expected an expression before 'X'
 20191015-1.c FAIL compile: not lowered: a bit-field
 20191015-2.c FAIL compile: not lowered: a bit-field
 20200105-1.c FAIL compile: not lowered: a bit-field
 20200105-2.c FAIL compile: not lowered: a bit-field
 20200105-3.c FAIL compile: not lowered: a bit-field
-20200313-1.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
-386.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-86.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-900216-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-900313-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-900407-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-900516-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 920301-1.c FAIL compile: expected an expression before 'X'
-920409-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920410-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-920415-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920428-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+920415-1.c FAIL compile: `__label__` is not declared
 920428-3.c FAIL compile: expected an expression before 'X'
-920428-5.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920428-6.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-920428-7.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920501-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920501-11.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920501-13.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920501-15.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920501-16.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920501-18.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920501-20.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920501-21.c FAIL compile: expected a parameter type (K&R definitions are not supported)
+920428-5.c FAIL compile: not lowered: a bit-field
+920501-1.c FAIL compile: expected an expression before 'X'
 920501-22.c FAIL compile: not lowered: an object of a type with no size
-920501-23.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 920501-3.c FAIL compile: not lowered: a bit-field
-920501-6.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920501-7.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920501-8.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920501-9.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-920502-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920502-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920520-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920521-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920529-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-920608-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920611-2.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-920617-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920617-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+920501-7.c FAIL compile: expected an expression before 'X'
+920502-1.c FAIL compile: expected 'X' before 'X'
+920520-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+920521-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 920624-1.c FAIL compile: not lowered: an object of a type with no size
-920625-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920625-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920626-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920701-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920706-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920710-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920723-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920808-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920809-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920817-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+920625-1.c FAIL compile: not lowered: a bit-field
+920625-2.c FAIL compile: not lowered: a string literal with a prefix or an escape not known
+920808-1.c FAIL compile: expected an expression before 'X'
 920825-1.c FAIL compile: not lowered: a bit-field
 920826-1.c FAIL compile: expected 'X' before 'X'
-920831-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920902-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-920917-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+920831-1.c FAIL compile: expected 'X' before 'X'
 920928-1.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
-920928-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 920928-4.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
-920928-5.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+920928-5.c FAIL compile: not lowered: an object of a type with no size
 920928-6.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
-921011-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-921011-2.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-921012-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+921012-1.c FAIL compile: expected an expression before 'X'
 921019-1.c FAIL compile: not lowered: a bit-field
-921021-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-921024-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-921103-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-921109-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-921111-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-921116-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-921118-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-921202-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-921202-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-921203-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-921203-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-921206-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930109-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930111-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930117-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930118-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930120-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930217-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930325-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+921203-1.c FAIL compile: not lowered: an object of a type with no size
+930118-1.c FAIL compile: `__label__` is not declared
+930217-1.c FAIL compile: not lowered: a bit-field
 930326-1.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
-930411-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930427-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930503-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930506-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-930506-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930510-1.c FAIL compile: expected 'X' before 'X'
+930506-2.c FAIL compile: expected 'X' before 'X'
 930513-1.c FAIL compile: not lowered: a bit-field
-930513-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930529-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930530-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930602-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930618-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930623-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 930702-1.c FAIL compile: expected an expression before 'X'
-931003-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-931013-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-931013-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 931018-1.c FAIL compile: expected an expression before 'X'
 931031-1.c FAIL compile: not lowered: a bit-field
-931102-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-931203-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-940718-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-941014-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-941014-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-941014-3.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-941014-4.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+941014-4.c FAIL compile: expected an expression before 'X'
 941019-1.c FAIL compile: expected a declaration
-941111-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-941113-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-950124-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-950329-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 950610-1.c FAIL compile: 'X' is not declared
-950612-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 950613-1.c FAIL compile: expected an expression before 'X'
-950618-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-950719-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-950910-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 950919-1.c FAIL compile: #if: cannot evaluate the expression
-950922-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-951106-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+950922-1.c FAIL compile: not lowered: a string literal with a prefix or an escape not known
 951116-1.c FAIL compile: expected 'X' before 'X'
 951128-1.c FAIL compile: not lowered: an object of a type with no size
-951222-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-960106-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+951222-1.c FAIL compile: not lowered: setjmp with 0 arguments: it takes 1
 960201-1.c FAIL compile: the attribute transparent_union is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-960319-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-960829-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-961004-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-961203-1.c FAIL compile: `__builtin_exit` is not declared (C99 has no implicit declarations, #include its header)
-970206-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-980504-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-980506-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
+961203-1.c FAIL compile: not lowered: a bit-field
 980506-2.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-980825-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-981001-1.c FAIL compile: `__builtin_exit` is not declared (C99 has no implicit declarations, #include its header)
 981001-2.c FAIL compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 981001-4.c FAIL compile: expected an expression before 'X'
 981006-1.c UNSUPPORTED dg-bogus: diagnostics are not matched
 981223-1.c FAIL compile: expected a declaration
-990107-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
 990117-1.c FAIL compile: expected a declaration
-990203-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-990517-1.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
+990517-1.c FAIL compile: expected an expression before 'X'
 990519-1.c FAIL compile: not lowered: a bit-field
-990617-1.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-990829-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-991026-2.c FAIL compile: expected a parameter type (K&R definitions are not supported)
+990829-1.c FAIL compile: not lowered: a bit-field
 991213-1.c FAIL compile: expected 'X' before 'X'
-991213-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 991213-3.c FAIL compile: expected 'X' before 'X'
-BUG1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-BUG11.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-BUG13.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-BUG16.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-BUG18.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-BUG2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-BUG24.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-BUG25.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-BUG3.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-BUG5.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-BUG6.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-DFcmp.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-HIcmp.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-HIset.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-QIcmp.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-QIset.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-SFset.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-SIcmp.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-SIset.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-UHIcmp.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-UQIcmp.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-USIcmp.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-a.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-a1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-a3.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-aa.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-aaa.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-abs.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-ac.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-acc.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 acc1.c FAIL compile: xcc: -ffast-math is not taken: an option of the code: xcc takes only those that change nothing it makes
-add.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-add386.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-addcc.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-andm.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-andmem.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-andn.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-andok.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-andsi.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-aos.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-arr.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-as.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-ase.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 asmgoto-1.c FAIL compile: expected an expression before 'X'
 asmgoto-2.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 asmgoto-3.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
@@ -529,176 +302,59 @@ attr-retain-1.c FAIL compile: the attribute retain is not one xcc keeps (it chan
 attr-retain-2.c FAIL compile: xcc: -ffunction-sections is not taken: an option of the code: xcc takes only those that change nothing it makes
 attr-used-retain-1.c FAIL compile: the attribute section is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 attr-used-retain-2.c FAIL compile: xcc: -ffunction-sections is not taken: an option of the code: xcc takes only those that change nothing it makes
-b1.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
 b2.c FAIL compile: not lowered: a bit-field
-b3.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-bad.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-band.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-bb0.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-bb1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 bbb.c FAIL compile: not lowered: an object of a type with no size
-bc.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-bcopy-1.c FAIL compile: `__builtin_bcopy` is not declared (C99 has no implicit declarations, #include its header)
-bcopy.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-bf.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-bfins.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-bfx.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-bge.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-bit.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-bitf.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+bfins.c FAIL compile: not lowered: a bit-field
+bitf.c FAIL compile: not lowered: a bit-field
 bitfield-1.c FAIL compile: not lowered: a bit-field
 bitfield-endian-1.c FAIL compile: the attribute scalar_storage_order is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 bitfield-endian-2.c FAIL compile: the attribute scalar_storage_order is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-bitw.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-blk.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-bt386.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-bug.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-bugc.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-builtin_constant_p.c FAIL compile: `__builtin_constant_p` is not declared (C99 has no implicit declarations, #include its header)
-buns.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-c.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-c1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-c2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-call.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-callind.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-calls-void.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-calls.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-cc.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-cmb.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-cmpsi386.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-cmul.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-comb.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-complex-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
+cc.c FAIL compile: expected 'X' before 'X'
+complex-1.c FAIL compile: expected a parameter type
 complex-2.c FAIL compile: `__imag__` is not declared
 complex-3.c FAIL compile: `__imag__` is not declared
 complex-4.c FAIL compile: `__real__` is not declared
-complex-5.c FAIL compile: expected a parameter type (K&R definitions are not supported)
+complex-5.c FAIL compile: expected a parameter type
 complex-6.c FAIL compile: `__complex__` is not declared
 compound-literal-3.c FAIL compile: not lowered: a parameter of type float _Complex
-consec.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-const.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-conv.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-conv_tst.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-cp.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-csebug.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-cvt.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-d.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-dbl_parm.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-dblbug.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 dce-inline-asm-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 dce-inline-asm-2.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-dead.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 debugvlafunction-1.c FAIL compile: not lowered: an object of a type with no size
-delay.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-di.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-dimul.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-div.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 dll.c SKIP requires dll
-dm.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-dse.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
-dshift.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-e.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-ex.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-ext.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-flo.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-float.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-fnul.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-foo.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-forgetcc.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-funcptr-1.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-g.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-gen_tst.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-gronk.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-hi.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-hibug.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-i++.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-i.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+ext.c FAIL compile: not lowered: a bit-field
 icfmatch.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-icmp.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-ifreg.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-iftrap-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
 init-1.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
 init-2.c FAIL compile: 'X' is not declared
 init-3.c FAIL compile: 'X' is not declared
-inline-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
 inline-asm-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-jumptab.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-l.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 labels-1.c FAIL compile: expected an expression before 'X'
 labels-2.c FAIL compile: expected an expression before 'X'
 labels-3.c FAIL compile: expected an expression before 'X'
-layout.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 limits-caselabels.c FAIL compile: not lowered: a switch of 65537 cases, past the 65536 of one switch
 limits-externdecl.c FAIL compile: xcc: a capacity is full (15, #pragma pack(push) stack (64)): build xcc with a greater xcc-* setting (tools/xcc/src/text.lisp)
 limits-fnargs.c SKIP requires run_expensive_tests
 limits-fndefn.c FAIL compile: too many parameters
 limits-stringlit.c FAIL compile: not lowered: a string literal with a prefix or an escape not known
-lll.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-load8.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-loadhicc.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-log2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-logic.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-loop-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-loop386.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-lop.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-m1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-m2.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-m5.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-m68.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-mbyte.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-mcmp.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-memcpy-1.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
-memcpy-2.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
-memtst.c FAIL compile: `__builtin_bzero` is not declared (C99 has no implicit declarations, #include its header)
 mipscop-1.c SKIP dg-do: not this target
 mipscop-2.c SKIP dg-do: not this target
 mipscop-3.c SKIP dg-do: not this target
 mipscop-4.c SKIP dg-do: not this target
-miscomp.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-mm.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-mod.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-modcc.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-move.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-move_qhi.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-mregtst.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-mu.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-mword.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-mword1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-n.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-n1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-nand.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-neg.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 nested-1.c FAIL compile: expected 'X' before 'X'
 nested-2.c FAIL compile: expected 'X' before 'X'
 nested-3.c FAIL compile: expected 'X' before 'X'
-o.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-omit.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-opout.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-opt.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-or.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-or386.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-p.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-parms.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-pass.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 pc44485.c FAIL compile: expected an expression before 'X'
-pmt.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-pp.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 pr100106.c FAIL compile: not lowered: an initialiser of an object of type float _Complex
 pr100241-1.c FAIL compile: xcc: -fvisibility=internal is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr100278.c FAIL compile: a register variable with an asm label is not kept
 pr100305.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr100576.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
 pr10153-1.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr10153-2.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr101642.c FAIL compile: expected an expression before 'X'
 pr101941-1.c FAIL compile: xcc: -fconserve-stack is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr103314-1.c UNSUPPORTED dg-warning: diagnostics are not matched
 pr103376.c FAIL compile: xcc: -Ofast is not taken: this level of optimisation: xcc takes -O, -O0, -O1, -O2, -O3 and -Os
-pr104327.c FAIL compile: the attribute optimize is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr104499.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr105192.c FAIL compile: xcc: -fno-if-conversion is not taken: an option of the code: xcc takes only those that change nothing it makes
-pr106101.c FAIL compile: `__builtin_strncmp` is not declared (C99 has no implicit declarations, #include its header)
-pr106433.c FAIL compile: the attribute simd is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr106537-1.c UNSUPPORTED dg-warning: diagnostics are not matched
 pr106537-2.c UNSUPPORTED dg-warning: diagnostics are not matched
 pr106751.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
@@ -709,7 +365,6 @@ pr108892.c FAIL compile: the attribute vector_size is not one xcc keeps (it chan
 pr109919-1.c FAIL compile: xcc: -fno-tree-dce is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr110266.c FAIL compile: `__builtin_cexpi` is not declared (C99 has no implicit declarations, #include its header)
 pr110386-2.c FAIL compile: xcc: -mavx is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
-pr110444-1.c FAIL compile: `__builtin_pow` is not declared (C99 has no implicit declarations, #include its header)
 pr111054.c FAIL compile: xcc: -fno-guess-branch-probability is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr111059-10.c FAIL compile: an enumeration's underlying type is a standard integer type
 pr111059-11.c FAIL compile: an enumeration's underlying type is a standard integer type
@@ -727,32 +382,25 @@ pr115143-1.c FAIL compile: expected an expression before 'X'
 pr115143-2.c FAIL compile: xcc: -fgimple is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr115143-3.c FAIL compile: xcc: -fgimple is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr116600.c FAIL compile: expected an expression before 'X'
-pr119226.c FAIL compile: `__builtin_strcspn` is not declared (C99 has no implicit declarations, #include its header)
-pr120250.c FAIL compile: `__builtin_malloc` is not declared (C99 has no implicit declarations, #include its header)
+pr120250.c FAIL compile: expected 'X' before 'X'
 pr122588-1.c FAIL compile: `__builtin_memcmp_eq` is not declared (C99 has no implicit declarations, #include its header)
 pr123069.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr123365.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-pr123386.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
+pr123386.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr124250.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr17397.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-pr17408.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
+pr17397.c FAIL compile: not lowered: an object of a type with no size
 pr17529.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr17913.c FAIL compile: expected an expression before 'X'
 pr18903.c FAIL compile: expected an expression before 'X'
-pr19121.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
 pr19357.c FAIL compile: not lowered: a function's result of type long double
-pr19853.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
 pr21356.c FAIL compile: expected an expression before 'X'
 pr21728.c FAIL compile: `__label__` is not declared
 pr21839.c FAIL compile: not lowered: a compound literal of a type with no size
-pr22398.c FAIL compile: `__builtin_exit` is not declared (C99 has no implicit declarations, #include its header)
 pr23237.c FAIL compile: the attribute section is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr23946.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
 pr25224.c FAIL compile: xcc: -funswitch-loops is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr25483.c FAIL compile: xcc: -fmove-loop-invariants is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr25513.c FAIL compile: not lowered: an assignment to an object of type double _Complex
-pr26213.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
-pr26781-1.c FAIL compile: `__const` is not declared
+pr26781-1.c FAIL compile: not lowered: a string literal with a prefix or an escape not known
 pr26781-2.c FAIL compile: not lowered: a string literal with a prefix or an escape not known
 pr27282.c FAIL compile: not lowered: a bit-field
 pr27341-1.c FAIL compile: `__imag__` is not declared
@@ -764,30 +412,24 @@ pr28489.c FAIL compile: expected an expression before 'X'
 pr28865.c UNSUPPORTED dg-error: diagnostics are not matched
 pr29128.c FAIL compile: expected an expression before 'X'
 pr29201.c SKIP dg-do: not this target
-pr29241.c FAIL compile: compile/pr29241.c: in ip_finish_output, the call of ip_finish_output2 stays a call: it takes variable arguments, or more than 8
 pr30132.c FAIL compile: not lowered: a value of type double _Complex
 pr30311.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr30433.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
-pr30564-2.c FAIL compile: `__builtin_strcmp` is not declared (C99 has no implicit declarations, #include its header)
 pr30984.c FAIL compile: expected 'X' before 'X'
 pr31953.c FAIL compile: not lowered: a bit-field
 pr32349.c FAIL compile: xcc: -fmodulo-sched is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr32571.c FAIL compile: expected an expression before 'X'
-pr32584.c FAIL compile: expected a parameter type (K&R definitions are not supported)
 pr32919.c FAIL compile: expected an expression before 'X'
-pr33133.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
-pr33173.c FAIL compile: expected a parameter type (K&R definitions are not supported)
+pr33173.c FAIL compile: expected an expression before 'X'
 pr33382.c FAIL compile: expected an expression before 'X'
 pr33614.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr33617.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr33855.c FAIL compile: not lowered: an assignment to an object of type long double
-pr34029-2.c FAIL compile: `__builtin_strchr` is not declared (C99 has no implicit declarations, #include its header)
-pr34091.c FAIL compile: expected a declaration
-pr34334.c FAIL compile: expected a parameter type (K&R definitions are not supported)
+pr34334.c FAIL compile: the attribute transparent_union is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr34648.c FAIL compile: xcc: -fexceptions is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr34808.c FAIL compile: xcc: -fno-tree-dominator-opts is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr34856.c FAIL compile: xcc: -msse is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
-pr34885.c FAIL compile: expected a declaration
+pr34885.c FAIL compile: the attribute transparent_union is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr34966.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr35006.c FAIL compile: expected 'X' before 'X'
 pr35043.c FAIL compile: not lowered: an initialiser of an object of type long double
@@ -795,33 +437,21 @@ pr35318.c FAIL compile: not lowered: inline assembly other than an empty, a yiel
 pr35431.c FAIL compile: `__complex__` is not declared
 pr35760.c FAIL compile: `__complex__` is not declared
 pr36125.c FAIL compile: not lowered: a parameter of type long double
-pr36154.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
 pr37056.c FAIL compile: expected a declaration
-pr37381.c FAIL compile: expected a declaration
-pr37387.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
 pr37395.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr37669-2.c FAIL compile: `__builtin___snprintf_chk` is not declared (C99 has no implicit declarations, #include its header)
-pr37669.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
-pr37976.c FAIL compile: `__builtin_strspn` is not declared (C99 has no implicit declarations, #include its header)
-pr38343-2.c FAIL compile: `__builtin_stpcpy` is not declared (C99 has no implicit declarations, #include its header)
-pr38343.c FAIL compile: `__builtin_stpcpy` is not declared (C99 has no implicit declarations, #include its header)
-pr38360.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
+pr37669.c FAIL compile: `__builtin___snprintf_chk` is not declared (C99 has no implicit declarations, #include its header)
+pr38360.c FAIL compile: wrong number of arguments (1, expected 2)
 pr38428.c FAIL compile: not lowered: a bit-field
-pr38505.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
 pr38771.c FAIL compile: expected an expression before 'X'
-pr38789.c FAIL compile: `__builtin_constant_p` is not declared (C99 has no implicit declarations, #include its header)
+pr38789.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr39394.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr39834.c FAIL compile: xcc: -Winline is not taken: warnings: xcc does not know this warning flag
 pr39845.c FAIL compile: not lowered: a bit-field
 pr39928-1.c FAIL compile: xcc: -msse is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
 pr39928-2.c FAIL compile: not lowered: a function's result of type float _Complex
-pr39937.c FAIL compile: expected a parameter type (K&R definitions are not supported)
 pr40204.c FAIL compile: not lowered: a bit-field
-pr40291.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
 pr40321.c FAIL compile: expected an expression before 'X'
-pr41016.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr41181.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
-pr41182-1.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
 pr41469.c FAIL compile: xcc: -fexceptions is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr41987.c FAIL compile: not lowered: an assignment to an object of type float _Complex
 pr42196-1.c FAIL compile: expected a declaration
@@ -835,40 +465,28 @@ pr42716.c FAIL compile: expected an expression before 'X'
 pr42717.c FAIL compile: expected an expression before 'X'
 pr42927.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr42956.c FAIL compile: not lowered: an object of a type with no size
-pr42998.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
 pr43191.c FAIL compile: not lowered: a bit-field
 pr43288.c FAIL compile: the attribute common is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr43636.c FAIL compile: `__builtin_stpcpy` is not declared (C99 has no implicit declarations, #include its header)
 pr43661.c FAIL compile: expected an expression before 'X'
-pr44043.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
-pr44063.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
 pr44119.c FAIL compile: expected an expression before 'X'
 pr44197.c FAIL compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr44246.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
 pr44686.c FAIL compile: xcc: -fipa-pta is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr44707.c SKIP dg-do: not this target
 pr44784.c FAIL compile: not lowered: a bit-field
-pr45535.c FAIL compile: `__pgd_val` is not declared (C99 has no implicit declarations, #include its header)
-pr45771.c FAIL compile: `__builtin_memcmp` is not declared (C99 has no implicit declarations, #include its header)
-pr45969-1.c FAIL compile: xcc: -std=c89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+pr45969-1.c FAIL compile: xcc: -std=c89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, their gnu forms, gnu89 and gnu90
 pr46002.c FAIL compile: xcc: -fira-algorithm=priority is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr46107.c FAIL compile: expected an expression before 'X'
-pr46360.c FAIL compile: `__builtin_strncpy` is not declared (C99 has no implicit declarations, #include its header)
-pr46461.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
 pr46534.c UNSUPPORTED dg-error: diagnostics are not matched
 pr46547-1.c FAIL compile: not lowered: a value of type long double _Complex
 pr46637.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr46866.c FAIL compile: the attribute transparent_union is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr46934.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
 pr47150.c FAIL compile: not lowered: an assignment to an object of type float _Complex
-pr47428.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
-pr48517.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+pr47428.c FAIL compile: expected an expression before 'X'
+pr48517.c FAIL compile: not lowered: an object of a type with no size
 pr48641.c FAIL compile: xcc: -fno-tree-ccp is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr48767.c UNSUPPORTED dg-error: diagnostics are not matched
 pr48929.c FAIL compile: xcc: -findirect-inlining is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr49029.c FAIL compile: not lowered: a bit-field
-pr49145.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
-pr49206.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
 pr49735.c FAIL compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr50565-1.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
 pr50565-2.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
@@ -876,10 +494,8 @@ pr51077.c FAIL compile: `__builtin___memcpy_chk` is not declared (C99 has no imp
 pr51247.c FAIL compile: not lowered: a bit-field
 pr51354.c FAIL compile: `__builtin_alloca` is not declared (C99 has no implicit declarations, #include its header)
 pr51495.c FAIL compile: expected an expression before 'X'
-pr51694.c FAIL compile: expected a parameter type (K&R definitions are not supported)
 pr51761.c FAIL compile: expected an expression before 'X'
 pr51767.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-pr51856.c FAIL compile: `__builtin_bzero` is not declared (C99 has no implicit declarations, #include its header)
 pr52555.c FAIL compile: xcc: -ffast-math is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr52714.c FAIL compile: `__builtin_alloca` is not declared (C99 has no implicit declarations, #include its header)
 pr52750.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
@@ -888,9 +504,7 @@ pr52891-2.c FAIL compile: not lowered: a bit-field
 pr52979-1.c FAIL compile: not lowered: a bit-field
 pr53409.c FAIL compile: not lowered: an object of a type with no size
 pr53410-2.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr53411.c FAIL compile: expected a parameter type (K&R definitions are not supported)
 pr53748.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr53886.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
 pr54103-1.c FAIL compile: expected an expression before 'X'
 pr54103-2.c FAIL compile: expected an expression before 'X'
 pr54103-3.c FAIL compile: expected an expression before 'X'
@@ -901,16 +515,12 @@ pr54559.c FAIL compile: expected a declaration
 pr54713-1.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr54713-2.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr54713-3.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr55273.c FAIL compile: `__builtin_puts` is not declared (C99 has no implicit declarations, #include its header)
 pr55569.c FAIL compile: xcc: -ftree-vectorize is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr55851.c FAIL compile: not lowered: an object of a type with no size
-pr55920.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
 pr55921.c FAIL compile: not lowered: a parameter of type float _Complex
 pr56405.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-pr56484.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
 pr56571.c FAIL compile: xcc: -ftracer is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr58164.c FAIL compile: expected 'X' before 'X'
-pr58332.c FAIL compile: the attribute optimize is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr58344.c FAIL compile: not lowered: an element of a type with no size
 pr58901-0.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr58901-1.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
@@ -924,14 +534,11 @@ pr61159.c FAIL compile: the attribute alias is not one xcc keeps (it changes wha
 pr61848.c FAIL compile: the attribute section is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr63282.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr64067.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
-pr64269.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
-pr65241.c FAIL compile: expected a parameter type (K&R definitions are not supported)
 pr65540.c FAIL compile: not lowered: a function's result of type long double
 pr65680.c FAIL compile: not lowered: a bit-field
 pr65873.c FAIL compile: `__builtin___memcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
 pr67106.c FAIL compile: xcc: -fpack-struct is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr69102.c FAIL compile: xcc: -Og is not taken: this level of optimisation: xcc takes -O, -O0, -O1, -O2, -O3 and -Os
-pr69740-2.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
 pr70061.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr70190.c FAIL compile: expected an expression before 'X'
 pr70199.c FAIL compile: expected an expression before 'X'
@@ -940,7 +547,7 @@ pr70355.c FAIL compile: the attribute vector_size is not one xcc keeps (it chang
 pr70633.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr70916.c FAIL compile: expected an expression before 'X'
 pr72749.c FAIL compile: xcc: -fsched2-use-superblocks is not taken: an option of the code: xcc takes only those that change nothing it makes
-pr72802.c FAIL compile: expected a declaration
+pr72802.c FAIL compile: expected 'X' before 'X'
 pr77754-1.c FAIL compile: not lowered: an object of a type with no size
 pr77754-2.c FAIL compile: not lowered: an object of a type with no size
 pr77754-3.c FAIL compile: not lowered: an object of a type with no size
@@ -949,19 +556,16 @@ pr77754-5.c FAIL compile: not lowered: an object of a type with no size
 pr77754-6.c FAIL compile: not lowered: an object of a type with no size
 pr78439.c FAIL compile: not lowered: an object of a type with no size
 pr79089.c FAIL compile: expected an expression before 'X'
-pr79197.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
 pr79284.c FAIL compile: not lowered: a bit-field
 pr79413.c FAIL compile: not lowered: an object of a type with no size
 pr80443.c FAIL compile: not lowered: a bit-field
-pr81207.c FAIL compile: `__builtin_strstr` is not declared (C99 has no implicit declarations, #include its header)
 pr81262.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-pr81360.c FAIL compile: expected a declaration
+pr81360.c FAIL compile: `__PRETTY_FUNCTION__` is not declared
 pr82052.c FAIL compile: expected an expression before 'X'
 pr82337.c FAIL compile: `__builtin_setjmp` is not declared (C99 has no implicit declarations, #include its header)
 pr82564.c FAIL compile: expected 'X' before 'X'
 pr82816.c FAIL compile: not lowered: a bit-field
 pr83222.c FAIL compile: not lowered: an initialiser of a static object that is not an arithmetic constant
-pr83448.c FAIL compile: `__builtin_snprintf` is not declared (C99 has no implicit declarations, #include its header)
 pr83487.c FAIL compile: not lowered: an object of a type with no size
 pr83510.c FAIL compile: xcc: -Warray-bounds is not taken: warnings: xcc does not know this warning flag
 pr83547.c UNSUPPORTED dg-error: diagnostics are not matched
@@ -969,15 +573,12 @@ pr83575.c FAIL compile: xcc: -fno-tree-dominator-opts is not taken: an option of
 pr84136.c FAIL compile: expected an expression before 'X'
 pr84178-1.c FAIL compile: xcc: -fno-tree-forwprop is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr84195.c UNSUPPORTED dg-warning: diagnostics are not matched
-pr84383.c FAIL compile: `__builtin_strncpy` is not declared (C99 has no implicit declarations, #include its header)
-pr84425.c FAIL compile: the attribute optimize is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr84960.c FAIL compile: expected an expression before 'X'
 pr85401.c FAIL compile: not lowered: a bit-field
 pr85704.c FAIL compile: not lowered: a compound literal of a type with no size
 pr85945.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr86122.c FAIL compile: not lowered: a function's result of type double _Complex
 pr86123.c FAIL compile: not lowered: a parameter of type double _Complex
-pr86526.c FAIL compile: `__builtin_memcmp` is not declared (C99 has no implicit declarations, #include its header)
 pr86636.c FAIL compile: xcc: -fsave-optimization-record is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr86637-1.c FAIL compile: xcc: -fsave-optimization-record is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr86637-2.c FAIL compile: xcc: -floop-parallelize-all is not taken: an option of the code: xcc takes only those that change nothing it makes
@@ -994,10 +595,10 @@ pr89655.c FAIL compile: expected an expression before 'X'
 pr89998-2.c FAIL compile: xcc: -fno-printf-return-value is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr90139.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr90275-2.c FAIL compile: expected an expression before 'X'
-pr90275.c FAIL compile: expected a declaration
+pr90275.c FAIL compile: expected an expression before 'X'
 pr91001.c FAIL compile: the attribute transparent_union is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr91190.c FAIL compile: expected an expression before 'X'
-pr92056.c FAIL compile: `__builtin_strcmp` is not declared (C99 has no implicit declarations, #include its header)
+pr92056.c FAIL compile: expected an expression before 'X'
 pr92449.c FAIL compile: xcc: -ffast-math is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr92618.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr93335.c FAIL compile: `__builtin_sub_overflow_p` is not declared (C99 has no implicit declarations, #include its header)
@@ -1007,81 +608,30 @@ pr94621.c FAIL compile: not lowered: an element of a type with no size
 pr96796.c FAIL compile: xcc: -fcommon is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr96998.c SKIP dg-do: not this target
 pr97243.c FAIL compile: xcc: -fipa-modref is not taken: an option of the code: xcc takes only those that change nothing it makes
-pr97576.c FAIL compile: the attribute simd is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr98087.c FAIL compile: `__builtin_clear_padding` is not declared (C99 has no implicit declarations, #include its header)
 pr98096.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr98199.c FAIL compile: not lowered: a bit-field
-pr98407.c FAIL compile: `__builtin_memcmp` is not declared (C99 has no implicit declarations, #include its header)
 pr99225.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr99324.c FAIL compile: expected a parameter type (K&R definitions are not supported)
+pr99324.c FAIL compile: expected 'X' before 'X'
 pr99647.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr99787-1.c FAIL compile: xcc: -ftree-slp-vectorize is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr99822.c FAIL compile: not lowered: an initialiser of an object of type __int128
-pret-arg.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-pyr.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-pyr2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-q.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-r.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-r1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-rmsc.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-round.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-s.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-sc.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-scal.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-scc.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-scond.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 section.c FAIL compile: the attribute section is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-seq.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-set386.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-set88.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-sh.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-shand.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-shft.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-shift.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-signext.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-signext2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 simd-1.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 simd-2.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 simd-3.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 simd-4.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 simd-5.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-simd-6.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-simple.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+simd-6.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 sizeof-macros-1.c FAIL compile: `__SIZEOF_FLOAT__` is not declared
-sparcbug.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 sra-1.c FAIL compile: `__real__` is not declared
 ssa-unused-1.c FAIL compile: xcc: -fdump-tree-ssa is not taken: an option of the code: xcc takes only those that change nothing it makes
 stack-check-1.c FAIL compile: xcc: -fstack-check is not taken: an option of the code: xcc takes only those that change nothing it makes
-statement-expression-1.c FAIL compile: `__builtin_constant_p` is not declared (C99 has no implicit declarations, #include its header)
-stor.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-str.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-strcpy-1.c FAIL compile: `__builtin_strcpy` is not declared (C99 has no implicit declarations, #include its header)
-strcpy-2.c FAIL compile: `__builtin_strcpy` is not declared (C99 has no implicit declarations, #include its header)
-string-large-1.c FAIL compile: `__builtin_memchr` is not declared (C99 has no implicit declarations, #include its header)
-structret.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-structs.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-sub32.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-subcc.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-subcse.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-sym.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-symconst.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+statement-expression-1.c FAIL compile: expected an expression before 'X'
 sync-1.c UNSUPPORTED dg-message: diagnostics are not matched
 sync-2.c UNSUPPORTED dg-message: diagnostics are not matched
 sync-3.c UNSUPPORTED dg-message: diagnostics are not matched
-t.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-test-flow.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-test-loop.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-test.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-tmp.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-trivial.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-trunc.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 trunctfdf.c FAIL compile: not lowered: a value of type long double
-u.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-udconvert.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-udivmod4.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
-uns.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-uns_tst.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-uuarg.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 vector-1.c FAIL compile: xcc: -msse is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
 vector-2.c FAIL compile: xcc: -msse is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
 vector-3.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
@@ -1093,25 +643,7 @@ vector-dup-1.c FAIL compile: the attribute vector_size is not one xcc keeps (it 
 vector-shift-1.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 vla-const-1.c FAIL compile: not lowered: an object of a type with no size
 vla-const-2.c FAIL compile: not lowered: an object of a type with no size
-volatile-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-ww.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-x.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-xb.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-xc.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-xdi.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-xfoo.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-xi.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-xlop.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-xneg.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-xopt.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-xor.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-xorn.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-xp.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-xpp.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-xs.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-xsh.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-xzz.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-zero-strct-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+zero-strct-1.c FAIL compile: not lowered: an object of a type with no size
 zero-strct-2.c FAIL compile: not lowered: an object of a type with no size
 zero-strct-3.c FAIL compile: not lowered: an object of a type with no size
 zero-strct-4.c FAIL compile: not lowered: a compound literal of a type with no size

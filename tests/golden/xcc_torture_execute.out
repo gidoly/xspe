@@ -1,75 +1,64 @@
 # gcc.c-torture, execute: 1692 tests
-#   PASS 798
+#   PASS 1268
 #   UNCHECKED 0
-#   FAIL 889
+#   FAIL 419
 #   SKIP 5
 #   UNSUPPORTED 0
 # causes of FAIL, most frequent first
-#   143  compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-#   138  compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-#   91  compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-#   75  compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-#   54  compile: not lowered: a bit-field
-#   39  compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-#   37  compile: expected a parameter type (K&R definitions are not supported)
-#   32  compile: expected a declaration
-#   21  compile: expected 'X' before 'X'
-#   18  compile: expected an expression before 'X'
-#   16  compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
-#   14  compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-#   12  compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
-#   11  compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
-#   10  compile: not lowered: an object of a type with no size
-#   9  compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
-#   9  compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-#   9  compile: `__builtin_strcmp` is not declared (C99 has no implicit declarations, #include its header)
+#   107  compile: not lowered: a bit-field
+#   47  compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+#   41  compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+#   25  compile: expected 'X' before 'X'
+#   21  compile: expected an expression before 'X'
+#   13  compile: not lowered: an object of a type with no size
+#   11  run: Subprocess aborted
+#   9  compile: `__label__` is not declared
 #   9  compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 #   8  run: Segmentation fault
-#   7  run: Subprocess aborted
-#   6  compile: 'X' is not declared
-#   6  compile: `__builtin_memcmp` is not declared (C99 has no implicit declarations, #include its header)
+#   7  compile: 'X' is not declared
 #   6  compile: bad number 'X'
+#   6  compile: expected a declaration
+#   6  compile: not lowered: a function's result of type long double
 #   6  compile: not lowered: a value of type long double
-#   5  compile: `__builtin_malloc` is not declared (C99 has no implicit declarations, #include its header)
-#   5  compile: `__builtin_strlen` is not declared (C99 has no implicit declarations, #include its header)
-#   5  compile: `__label__` is not declared
+#   5  compile: `__builtin_alloca` is not declared (C99 has no implicit declarations, #include its header)
 #   5  compile: the attribute scalar_storage_order is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-#   4  compile: `__builtin_alloca` is not declared (C99 has no implicit declarations, #include its header)
+#   4  compile: `__builtin_mul_overflow_p` is not declared (C99 has no implicit declarations, #include its header)
+#   4  compile: `__builtin_return_address` is not declared (C99 has no implicit declarations, #include its header)
+#   3  compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
 #   3  compile: `__builtin_classify_type` is not declared (C99 has no implicit declarations, #include its header)
-#   3  compile: `__builtin_return_address` is not declared (C99 has no implicit declarations, #include its header)
-#   3  compile: `__builtin_sprintf` is not declared (C99 has no implicit declarations, #include its header)
-#   3  compile: not lowered: a function's result of type long double
+#   3  compile: `__builtin_longjmp` is not declared (C99 has no implicit declarations, #include its header)
 #   3  compile: not lowered: an assignment to an object of type long double
 #   3  compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-#   3  compile: the attribute optimize is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 #   3  compile: xcc: -fmodulo-sched is not taken: an option of the code: xcc takes only those that change nothing it makes
-#   2  compile: `__builtin_constant_p` is not declared (C99 has no implicit declarations, #include its header)
-#   2  compile: `__builtin_exit` is not declared (C99 has no implicit declarations, #include its header)
-#   2  compile: `__builtin_signbit` is not declared (C99 has no implicit declarations, #include its header)
-#   2  compile: `__builtin_strcpy` is not declared (C99 has no implicit declarations, #include its header)
+#   3  compile: xcc: no shared definition of alloca
 #   2  compile: `__complex__` is not declared
 #   2  compile: a declaration without a name
+#   2  compile: not lowered: a call of the host function sprintf, which takes variable arguments and is given one that is no integer or pointer
+#   2  compile: not lowered: a parameter of type double _Complex
+#   2  compile: not lowered: a parameter of type long double
+#   2  compile: not lowered: an element of a type with no size
+#   2  compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
 #   2  compile: xcc: -mno-mmx is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
-#   1  compile: `__FLT_MIN__` is not declared
+#   1  compile: __alignof__ of a function
 #   1  compile: `__FUNCTION__` is not declared
 #   1  compile: `__builtin_apply` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_choose_expr` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__builtin_clrsb` is not declared (C99 has no implicit declarations, #include its header)
+#   1  compile: `__builtin_frame_address` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__builtin_isinff` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_longjmp` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_mul_overflow_p` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_puts` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_strncpy` is not declared (C99 has no implicit declarations, #include its header)
-#   1  compile: `__builtin_types_compatible_p` is not declared (C99 has no implicit declarations, #include its header)
+#   1  compile: `__builtin_va_arg_pack` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__complex` is not declared
 #   1  compile: `__func__` is not declared
 #   1  compile: `__real` is not declared
 #   1  compile: a register variable with an asm label is not kept
-#   1  compile: not lowered: a call of the host function sprintf, which takes variable arguments and is given one that is no integer or pointer
 #   1  compile: not lowered: a conversion to a value of type union <anonymous>
-#   1  compile: not lowered: a parameter of type long double
-#   1  compile: not lowered: an element of a type with no size
-#   1  compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
+#   1  compile: not lowered: a string literal longer than its array
+#   1  compile: not lowered: an assignment to an object of type double _Complex
+#   1  compile: not lowered: an assignment to an object of type unsigned __int128
+#   1  compile: not lowered: the function exit, which no file defines
+#   1  compile: not lowered: the function sprintf, which no file defines
+#   1  compile: not lowered: the host function printf is called as w:i here and as w:ii before: one host function, one signature
+#   1  compile: not lowered: the host function printf is called as w:iii here and as w:iiiii before: one host function, one signature
+#   1  compile: not lowered: the host function sprintf is called as w:iii here and as w:iiii before: one host function, one signature
 #   1  compile: xcc: -Og is not taken: this level of optimisation: xcc takes -O, -O0, -O1, -O2, -O3 and -Os
 #   1  compile: xcc: -Wformat-overflow=2 is not taken: warnings: xcc does not know this warning flag
 #   1  compile: xcc: -fexpensive-optimizations is not taken: an option of the code: xcc takes only those that change nothing it makes
@@ -88,78 +77,58 @@
 #   1  compile: xcc: -ftree-vectorize is not taken: an option of the code: xcc takes only those that change nothing it makes
 #   1  compile: xcc: -mno-stv is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
 #   1  compile: xcc: -mpc64 is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
-#   1  compile: xcc: -std=c89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+#   1  compile: xcc: -std=c89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, their gnu forms, gnu89 and gnu90
+#   1  compile: xcc: no shared definition of __cf_signbit
 #   1  compile: xcc: no shared definition of link_error
 #   1  run: exit status 127
 # each test that does not pass
-20000112-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
 20000113-1.c FAIL compile: not lowered: a bit-field
-20000314-3.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-20000412-3.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
-20000703-1.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
-20000717-3.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-20000726-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-20000808-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-20000815-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
+20000703-1.c FAIL compile: expected an expression before 'X'
+20000815-1.c FAIL compile: not lowered: a bit-field
 20000822-1.c FAIL compile: expected 'X' before 'X'
-20000914-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
+20000914-1.c FAIL compile: not lowered: a bit-field
 20000917-1.c FAIL compile: expected an expression before 'X'
 20001009-2.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 20001011-1.c FAIL compile: `__FUNCTION__` is not declared
-20001026-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-20001101.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-20001111-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-20001121-1.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
+20001101.c FAIL compile: not lowered: a bit-field
 20001203-2.c FAIL compile: expected an expression before 'X'
-20010122-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+20010122-1.c FAIL compile: `__builtin_return_address` is not declared (C99 has no implicit declarations, #include its header)
 20010209-1.c FAIL compile: expected 'X' before 'X'
 20010605-1.c FAIL compile: expected 'X' before 'X'
 20010605-2.c FAIL compile: `__complex__` is not declared
-20010915-1.c FAIL compile: `__builtin_strcmp` is not declared (C99 has no implicit declarations, #include its header)
 20010924-1.c FAIL run: Subprocess aborted
 20011113-1.c FAIL compile: not lowered: a bit-field
-20011121-1.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
-20020107-1.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
+20020107-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 20020108-1.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 20020206-1.c FAIL compile: expected an expression before 'X'
 20020227-1.c FAIL compile: expected 'X' before 'X'
-20020314-1.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
+20020314-1.c FAIL compile: xcc: no shared definition of alloca
 20020320-1.c FAIL compile: expected an expression before 'X'
 20020404-1.c FAIL compile: not lowered: a bit-field
-20020406-1.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
 20020411-1.c FAIL compile: expected a declaration
 20020412-1.c FAIL compile: not lowered: an object of a type with no size
 20020413-1.c FAIL compile: not lowered: a parameter of type long double
-20020619-1.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
-20020819-1.c FAIL compile: expected a declaration
-20021011-1.c FAIL compile: `__builtin_strcpy` is not declared (C99 has no implicit declarations, #include its header)
 20021113-1.c FAIL compile: `__builtin_alloca` is not declared (C99 has no implicit declarations, #include its header)
-20021120-3.c FAIL compile: `__builtin_sprintf` is not declared (C99 has no implicit declarations, #include its header)
 20021127-1.c FAIL run: Subprocess aborted
-20030221-1.c FAIL compile: `__builtin_strlen` is not declared (C99 has no implicit declarations, #include its header)
 20030222-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 20030323-1.c FAIL compile: `__builtin_return_address` is not declared (C99 has no implicit declarations, #include its header)
-20030330-1.c FAIL compile: `__builtin_constant_p` is not declared (C99 has no implicit declarations, #include its header)
-20030408-1.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
+20030408-1.c FAIL compile: 'X' is not declared
 20030501-1.c FAIL compile: expected 'X' before 'X'
-20030606-1.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
 20030714-1.c FAIL compile: a declaration without a name
-20030717-1.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
 20030811-1.c FAIL compile: `__builtin_return_address` is not declared (C99 has no implicit declarations, #include its header)
 20030910-1.c FAIL compile: `__complex` is not declared
 20030914-1.c FAIL compile: not lowered: a function's result of type long double
 20031003-1.c FAIL run: Subprocess aborted
-20031012-1.c FAIL compile: `__builtin_strlen` is not declared (C99 has no implicit declarations, #include its header)
 20031201-1.c FAIL compile: not lowered: a bit-field
 20031211-1.c FAIL compile: not lowered: a bit-field
-20031211-2.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
+20031211-2.c FAIL compile: not lowered: a bit-field
 20040208-1.c FAIL compile: not lowered: an assignment to an object of type long double
-20040223-1.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
+20040223-1.c FAIL compile: xcc: no shared definition of alloca
 20040302-1.c FAIL compile: expected an expression before 'X'
 20040307-1.c FAIL compile: not lowered: a bit-field
 20040331-1.c FAIL compile: not lowered: a bit-field
-20040411-1.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
-20040423-1.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
+20040411-1.c FAIL run: Subprocess aborted
+20040423-1.c FAIL run: Subprocess aborted
 20040520-1.c FAIL compile: expected 'X' before 'X'
 20040629-1.c FAIL compile: not lowered: a bit-field
 20040705-1.c FAIL compile: not lowered: a bit-field
@@ -168,11 +137,9 @@
 20040709-2.c FAIL compile: `__builtin_classify_type` is not declared (C99 has no implicit declarations, #include its header)
 20040709-3.c FAIL compile: `__builtin_classify_type` is not declared (C99 has no implicit declarations, #include its header)
 20040811-1.c FAIL compile: not lowered: an object of a type with no size
-20041019-1.c FAIL compile: expected a declaration
 20041124-1.c FAIL compile: bad number 'X'
 20041201-1.c FAIL compile: bad number 'X'
 20041214-1.c FAIL compile: expected an expression before 'X'
-20041218-1.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
 20041218-2.c FAIL run: Subprocess aborted
 20050107-1.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 20050119-1.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
@@ -186,243 +153,101 @@
 20050929-1.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
 20051012-1.c FAIL compile: not lowered: a bit-field
 20060420-1.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20060930-2.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
 20061220-1.c FAIL compile: expected 'X' before 'X'
 20070614-1.c FAIL compile: bad number 'X'
 20070824-1.c FAIL compile: `__builtin_alloca` is not declared (C99 has no implicit declarations, #include its header)
 20070919-1.c FAIL compile: expected an expression before 'X'
-20071018-1.c FAIL compile: `__builtin_malloc` is not declared (C99 has no implicit declarations, #include its header)
-20071108-1.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
-20071120-1.c FAIL compile: `__builtin_malloc` is not declared (C99 has no implicit declarations, #include its header)
 20071210-1.c FAIL compile: expected an expression before 'X'
 20071211-1.c FAIL compile: not lowered: a bit-field
-20071219-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 20071220-1.c FAIL compile: expected an expression before 'X'
 20071220-2.c FAIL compile: expected an expression before 'X'
-20080502-1.c FAIL compile: `__builtin_signbit` is not declared (C99 has no implicit declarations, #include its header)
-20080719-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-20081103-1.c FAIL compile: `__builtin_memcmp` is not declared (C99 has no implicit declarations, #include its header)
+20080502-1.c FAIL compile: not lowered: a function's result of type long double
 20081117-1.c FAIL compile: not lowered: a bit-field
-20081218-1.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
 20090219-1.c FAIL compile: expected 'X' before 'X'
-20100316-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20100827-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+20100316-1.c FAIL compile: not lowered: a bit-field
 20101011-1.c FAIL compile: xcc: -fnon-call-exceptions is not taken: an option of the code: xcc takes only those that change nothing it makes
-20101013-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20110418-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-20111208-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-20111212-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20111227-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20120105-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20120427-1.c FAIL compile: expected a declaration
-20120427-2.c FAIL compile: expected a declaration
-20120615-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20120919-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20121108-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20140212-2.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20140622-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20140828-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20141022-1.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-20141107-1.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
-20141125-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20170111-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20170401-2.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-20170419-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-20171008-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20180131-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20180226-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20180921-1.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20181120-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-20190228-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
+20121108-1.c FAIL compile: not lowered: the host function printf is called as w:i here and as w:ii before: one host function, one signature
+20180921-1.c FAIL compile: not lowered: a bit-field
 20190820-1.c FAIL compile: a declaration without a name
-20190901-1.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20191023-1.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+20190901-1.c FAIL compile: not lowered: a bit-field
 20221006-1.c FAIL compile: not lowered: an object of a type with no size
-20230509-1.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20230510-1.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20230630-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
+20230630-1.c FAIL compile: not lowered: a bit-field
 20230630-2.c FAIL compile: the attribute scalar_storage_order is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20230630-3.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
+20230630-3.c FAIL compile: not lowered: a bit-field
 20230630-4.c FAIL compile: the attribute scalar_storage_order is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20230802-1.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-20241029-1.c FAIL compile: `__builtin_puts` is not declared (C99 has no implicit declarations, #include its header)
-920302-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-920409-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920411-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920415-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920428-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920428-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920429-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920501-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920501-2.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-920501-3.c FAIL compile: expected a parameter type (K&R definitions are not supported)
+920302-1.c FAIL compile: expected an expression before 'X'
+920415-1.c FAIL compile: `__label__` is not declared
+920428-2.c FAIL compile: `__label__` is not declared
+920501-3.c FAIL compile: expected 'X' before 'X'
 920501-4.c FAIL compile: expected an expression before 'X'
 920501-5.c FAIL compile: expected an expression before 'X'
-920501-6.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-920501-7.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920501-8.c FAIL compile: `__builtin_strcmp` is not declared (C99 has no implicit declarations, #include its header)
-920501-9.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920520-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920603-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920604-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-920612-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
+920501-7.c FAIL compile: `__label__` is not declared
+920501-8.c FAIL compile: not lowered: a call of the host function sprintf, which takes variable arguments and is given one that is no integer or pointer
+920501-9.c FAIL compile: not lowered: the host function sprintf is called as w:iii here and as w:iiii before: one host function, one signature
 920612-2.c FAIL compile: expected 'X' before 'X'
-920721-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920721-3.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+920721-2.c FAIL compile: not lowered: an object of a type with no size
 920721-4.c FAIL compile: `__label__` is not declared
-920726-1.c FAIL compile: `__builtin_strlen` is not declared (C99 has no implicit declarations, #include its header)
-920728-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920730-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920731-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920812-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920908-2.c FAIL compile: expected a declaration
-920909-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-920922-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
+920908-2.c FAIL compile: not lowered: a bit-field
 920929-1.c FAIL compile: not lowered: an object of a type with no size
-921006-1.c FAIL compile: `__builtin_strcmp` is not declared (C99 has no implicit declarations, #include its header)
-921007-1.c FAIL compile: `__builtin_strcmp` is not declared (C99 has no implicit declarations, #include its header)
-921013-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 921016-1.c FAIL compile: not lowered: a bit-field
-921017-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-921110-1.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
-921112-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-921117-1.c FAIL compile: `__builtin_strcmp` is not declared (C99 has no implicit declarations, #include its header)
-921123-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-921124-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-921202-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+921017-1.c FAIL compile: expected 'X' before 'X'
 921204-1.c FAIL compile: not lowered: a bit-field
-921207-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-921208-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-921215-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-921218-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-921218-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930106-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930111-1.c FAIL compile: expected a declaration
+921215-1.c FAIL compile: expected 'X' before 'X'
 930126-1.c FAIL compile: not lowered: a bit-field
-930208-1.c FAIL compile: expected a declaration
 930406-1.c FAIL compile: expected an expression before 'X'
-930429-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930513-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930513-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930518-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930526-1.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
-930527-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930603-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930603-3.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930621-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930622-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+930513-1.c FAIL compile: not lowered: the function sprintf, which no file defines
+930621-1.c FAIL compile: not lowered: a bit-field
 930622-2.c FAIL compile: not lowered: a function's result of type long double
-930630-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930702-1.c FAIL compile: expected a declaration
-930713-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930718-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930719-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930725-1.c FAIL compile: `__builtin_strcmp` is not declared (C99 has no implicit declarations, #include its header)
-930818-1.c FAIL compile: expected a declaration
-930916-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930921-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930929-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-930930-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+930630-1.c FAIL compile: not lowered: a bit-field
+930718-1.c FAIL compile: not lowered: a bit-field
 931002-1.c FAIL compile: expected 'X' before 'X'
-931005-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-931009-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-931012-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-931017-1.c FAIL compile: expected a declaration
-931018-1.c FAIL compile: expected a declaration
-931031-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-931102-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-931102-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+931031-1.c FAIL compile: not lowered: a bit-field
 931110-1.c FAIL compile: not lowered: a bit-field
-931208-1.c FAIL compile: expected a declaration
-931228-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-940115-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-940122-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-941015-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-941021-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-941025-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-941101-1.c FAIL compile: expected a declaration
-941110-1.c FAIL compile: expected a declaration
-941202-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-950221-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-950322-1.c FAIL compile: expected a declaration
-950426-1.c FAIL compile: expected a declaration
-950512-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-950605-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-950621-1.c FAIL compile: expected a declaration
+941202-1.c FAIL compile: xcc: no shared definition of alloca
 950906-1.c FAIL compile: expected an expression before 'X'
-960209-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
 960215-1.c FAIL compile: not lowered: an assignment to an object of type long double
-960218-1.c FAIL compile: expected a declaration
 960301-1.c FAIL compile: not lowered: a bit-field
 960312-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-960402-1.c FAIL compile: expected a declaration
 960405-1.c FAIL compile: not lowered: a value of type long double
 960416-1.c FAIL compile: not lowered: a conversion to a value of type union <anonymous>
-960419-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
 960512-1.c FAIL compile: expected a declaration
-960513-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-960608-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-960830-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-960909-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-961026-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-961112-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-961223-1.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
+960513-1.c FAIL compile: not lowered: a function's result of type long double
+960608-1.c FAIL compile: not lowered: a bit-field
 970217-1.c FAIL compile: 'X' is not declared
-970923-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-980506-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-980506-3.c FAIL compile: expected a parameter type (K&R definitions are not supported)
 980526-1.c FAIL compile: `__label__` is not declared
-980526-3.c FAIL compile: expected a parameter type (K&R definitions are not supported)
 980602-2.c FAIL compile: not lowered: a bit-field
-980608-1.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
-981130-1.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-990106-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
 990127-2.c FAIL compile: xcc: -mpc64 is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
 990130-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 990208-1.c FAIL compile: expected an expression before 'X'
 990326-1.c FAIL compile: not lowered: a bit-field
 990413-2.c FAIL compile: not lowered: a function's result of type long double
-990628-1.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
 991014-1.c FAIL run: Subprocess aborted
 991118-1.c FAIL compile: not lowered: a bit-field
 991228-1.c FAIL compile: 'X' is not declared
-alias-1.c FAIL compile: the attribute optimize is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 alias-2.c FAIL compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 alias-3.c FAIL compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 alias-4.c FAIL compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-alias-access-path-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-alias-access-path-2.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
 align-2.c FAIL compile: not lowered: a value of type long double
-align-3.c FAIL compile: expected a declaration
+align-3.c FAIL compile: __alignof__ of a function
 alloca-1.c FAIL compile: `__builtin_alloca` is not declared (C99 has no implicit declarations, #include its header)
-bcp-1.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
 bf-pack-1.c FAIL compile: not lowered: a bit-field
 bf-sign-1.c FAIL compile: not lowered: a bit-field
 bf-sign-2.c FAIL compile: not lowered: a bit-field
 bf64-1.c FAIL compile: not lowered: a bit-field
 bitfld-1.c FAIL compile: not lowered: a bit-field
-bitfld-10.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+bitfld-10.c FAIL compile: not lowered: a bit-field
 bitfld-3.c FAIL compile: not lowered: a bit-field
 bitfld-4.c FAIL compile: not lowered: a bit-field
 bitfld-5.c FAIL compile: not lowered: a bit-field
-bitfld-8.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-bitfld-9.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-bitfld-signed1-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-bitops-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-bswap-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-bswap-2.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-bswap-3.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+bitfld-8.c FAIL compile: not lowered: a bit-field
+bitfld-9.c FAIL compile: not lowered: a bit-field
+bitfld-signed1-1.c FAIL compile: not lowered: a bit-field
+bswap-2.c FAIL compile: not lowered: a bit-field
 built-in-setjmp.c FAIL compile: `__builtin_longjmp` is not declared (C99 has no implicit declarations, #include its header)
 builtin-bitops-1.c FAIL compile: `__builtin_clrsb` is not declared (C99 has no implicit declarations, #include its header)
-builtin-constant.c FAIL compile: `__builtin_constant_p` is not declared (C99 has no implicit declarations, #include its header)
-builtin-types-compatible-p.c FAIL compile: `__builtin_types_compatible_p` is not declared (C99 has no implicit declarations, #include its header)
 cbrt.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-cmpdi-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-cmpsf-1.c FAIL compile: expected a declaration
-cmpsi-1.c FAIL compile: expected a declaration
-cmpsi-2.c FAIL compile: expected a declaration
 comp-goto-1.c FAIL compile: expected an expression before 'X'
-comp-goto-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+comp-goto-2.c FAIL compile: `__label__` is not declared
 complex-1.c FAIL compile: expected a declaration
 complex-2.c FAIL compile: expected a declaration
 complex-4.c FAIL compile: `__complex__` is not declared
@@ -430,42 +255,21 @@ complex-5.c FAIL compile: expected 'X' before 'X'
 complex-6.c FAIL compile: expected a declaration
 complex-7.c FAIL compile: bad number 'X'
 compndlit-1.c FAIL compile: 'X' is not declared
-conversion.c FAIL compile: expected a parameter type (K&R definitions are not supported)
-dbra-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-divmod-1.c FAIL compile: expected a declaration
+conversion.c FAIL compile: not lowered: a function's result of type long double
 eeprof-1.c FAIL compile: xcc: -finstrument-functions is not taken: an option of the code: xcc takes only those that change nothing it makes
 extzvsi.c FAIL compile: not lowered: a bit-field
-ffs-1.c FAIL compile: expected a declaration
 fprintf-1.c FAIL run: Subprocess aborted
 fprintf-2.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
 fprintf-chk-1.c FAIL run: Segmentation fault
-frame-address.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-inst-check.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-int-compare.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-loop-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-loop-2c.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
-loop-2d.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-loop-2f.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-loop-2g.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-loop-3.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-loop-3b.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-loop-3c.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
+frame-address.c FAIL compile: `__builtin_frame_address` is not declared (C99 has no implicit declarations, #include its header)
 lto-tbaa-1.c FAIL compile: xcc: -fno-ipa-cp is not taken: an option of the code: xcc takes only those that change nothing it makes
-mayalias-2.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-mayalias-3.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
 medce-1.c FAIL compile: xcc: no shared definition of link_error
-memchr-1.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
 memclr.c SKIP requires run_expensive_tests
 memcpy-a1.c SKIP requires run_expensive_tests
 memcpy-a2.c SKIP requires run_expensive_tests
 memcpy-a4.c SKIP requires run_expensive_tests
 memcpy-a8.c SKIP requires run_expensive_tests
-memset-4.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
-minmaxcmp-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
 misalign.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-mod-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-mul-sext.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-multi-ix.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
 nest-align-1.c FAIL compile: expected 'X' before 'X'
 nest-stdar-1.c FAIL compile: expected 'X' before 'X'
 nestfunc-1.c FAIL compile: expected 'X' before 'X'
@@ -474,477 +278,206 @@ nestfunc-3.c FAIL compile: expected 'X' before 'X'
 nestfunc-5.c FAIL compile: `__label__` is not declared
 nestfunc-6.c FAIL compile: `__label__` is not declared
 nestfunc-7.c FAIL compile: expected 'X' before 'X'
-p18298.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
-pending-4.c FAIL compile: expected a parameter type (K&R definitions are not supported)
 pr100453.c FAIL compile: not lowered: a bit-field
-pr101188.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr101335.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr102134.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr103052.c FAIL compile: `__builtin_exit` is not declared (C99 has no implicit declarations, #include its header)
-pr103209.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr103255.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr103376.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr103405.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr103417.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr10352-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr104196.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr104604.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr104814.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr104839.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr103376.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+pr103405.c FAIL compile: expected 'X' before 'X'
+pr103417.c FAIL compile: not lowered: a bit-field
+pr10352-1.c FAIL compile: not lowered: a bit-field
+pr104604.c FAIL compile: not lowered: a parameter of type double _Complex
 pr105613.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr105777.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr105777.c FAIL compile: `__builtin_mul_overflow_p` is not declared (C99 has no implicit declarations, #include its header)
 pr105984.c FAIL compile: `__builtin_mul_overflow_p` is not declared (C99 has no implicit declarations, #include its header)
-pr106032.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr106523.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr107131.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr107879.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr107881-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr108064.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr108292.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr108498-1.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr108498-2.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr108789.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
+pr108498-1.c FAIL compile: not lowered: a bit-field
+pr108498-2.c FAIL compile: not lowered: a bit-field
 pr109040.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr109778.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr109925.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
 pr109938.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr109986.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr110165-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr110166-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr110252-1.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr110252-2.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr110252-3.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr110252-4.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr110666-1.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr110165-1.c FAIL compile: not lowered: a bit-field
+pr110166-1.c FAIL compile: not lowered: a bit-field
+pr110252-2.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr110817-1.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr110817-2.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr110817-3.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr110914.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr110954-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr111151.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr111331-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr111331-2.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr111331-3.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr111408.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr111422.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr111431-1.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr111613.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
+pr111613.c FAIL compile: not lowered: a bit-field
 pr111863-1.c FAIL compile: xcc: -fno-tree-ccp is not taken: an option of the code: xcc takes only those that change nothing it makes
-pr112758.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr113010.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr113787.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr114207.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
 pr114396.c FAIL compile: xcc: -fno-vect-cost-model is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr114552.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-pr114965.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr115033.c FAIL compile: `__builtin_exit` is not declared (C99 has no implicit declarations, #include its header)
-pr115277.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr116799.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr117095.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr117432.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr118623.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr118638.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr118915.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr119030.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr119071.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr119291.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr119428.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr120630.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr120677.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
 pr121957.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr122943.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr123625-2.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr123625-3.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr123625.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr123753.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr123864.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr123978.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr124358.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr125291.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr123864.c FAIL compile: `__builtin_mul_overflow_p` is not declared (C99 has no implicit declarations, #include its header)
 pr126405-2.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr126405-3.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr126405.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr15262-1.c FAIL compile: `__builtin_malloc` is not declared (C99 has no implicit declarations, #include its header)
 pr17377.c FAIL compile: `__builtin_return_address` is not declared (C99 has no implicit declarations, #include its header)
-pr19449.c FAIL compile: `__builtin_choose_expr` is not declared (C99 has no implicit declarations, #include its header)
 pr19689.c FAIL compile: not lowered: a bit-field
-pr22061-1.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
+pr22061-1.c FAIL compile: not lowered: an element of a type with no size
 pr22061-3.c FAIL compile: expected 'X' before 'X'
 pr22061-4.c FAIL compile: expected 'X' before 'X'
-pr22141-1.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
-pr22141-2.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
 pr23135.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr23324.c FAIL compile: not lowered: a bit-field
-pr23941.c FAIL compile: `__FLT_MIN__` is not declared
 pr24135.c FAIL compile: `__label__` is not declared
-pr27364.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr28865.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr30314.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr31072.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
+pr30314.c FAIL compile: `__builtin_mul_overflow_p` is not declared (C99 has no implicit declarations, #include its header)
 pr31136.c FAIL compile: not lowered: a bit-field
 pr31169.c FAIL compile: not lowered: a bit-field
-pr31448-2.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr31448.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
+pr31448-2.c FAIL compile: not lowered: a bit-field
+pr31448.c FAIL compile: not lowered: a bit-field
 pr32244-1.c FAIL compile: not lowered: a bit-field
 pr33382.c FAIL run: exit status 127
-pr33870-1.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
-pr33870.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
 pr34154.c FAIL compile: expected 'X' before 'X'
 pr34456.c FAIL run: Segmentation fault
 pr34971.c FAIL compile: not lowered: a bit-field
-pr35456.c FAIL compile: `__builtin_signbit` is not declared (C99 has no implicit declarations, #include its header)
-pr35472.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr36038.c FAIL compile: `__builtin_memcmp` is not declared (C99 has no implicit declarations, #include its header)
+pr35456.c FAIL compile: xcc: no shared definition of __cf_signbit
 pr36321.c FAIL compile: `__builtin_alloca` is not declared (C99 has no implicit declarations, #include its header)
-pr36765.c FAIL compile: `__builtin_malloc` is not declared (C99 has no implicit declarations, #include its header)
-pr37573.c FAIL compile: `__builtin_memcmp` is not declared (C99 has no implicit declarations, #include its header)
-pr37780.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr37882.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr38051.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
+pr37882.c FAIL compile: not lowered: a bit-field
 pr38151.c FAIL compile: bad number 'X'
 pr38422.c FAIL compile: not lowered: a bit-field
-pr38533.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
+pr38533.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr38969.c FAIL compile: expected a declaration
-pr39100.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
 pr39228.c FAIL compile: `__builtin_isinff` is not declared (C99 has no implicit declarations, #include its header)
-pr39339.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
+pr39339.c FAIL compile: not lowered: a bit-field
 pr39501.c FAIL compile: xcc: -ffast-math is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr40022.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr40386.c FAIL compile: xcc: -fno-ira-share-spill-slots is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr40404.c FAIL compile: not lowered: a bit-field
 pr40493.c FAIL compile: not lowered: a bit-field
 pr40657.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-pr40668.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
 pr41239.c FAIL compile: `__func__` is not declared
-pr41750.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr41935.c FAIL compile: not lowered: an element of a type with no size
-pr42142.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr42154.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr42248.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
+pr42248.c FAIL compile: not lowered: a parameter of type double _Complex
 pr42570.c FAIL compile: not lowered: an object of a type with no size
 pr42833.c FAIL compile: expected 'X' before 'X'
-pr43008.c FAIL compile: `__builtin_malloc` is not declared (C99 has no implicit declarations, #include its header)
 pr43220.c FAIL compile: not lowered: an object of a type with no size
 pr43236.c FAIL compile: xcc: -ftree-loop-distribution is not taken: an option of the code: xcc takes only those that change nothing it makes
-pr43269.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr43385.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr43560.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-pr43784.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr44164.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr44468.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr44683.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr44852.c FAIL compile: `__builtin_strcmp` is not declared (C99 has no implicit declarations, #include its header)
-pr44942.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
+pr44942.c FAIL compile: not lowered: a parameter of type long double
 pr45695.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-pr46309.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr46316.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr47148.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr47155.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
+pr46309.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr47237.c FAIL compile: `__builtin_apply` is not declared (C99 has no implicit declarations, #include its header)
-pr47299.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr47337.c FAIL compile: `__builtin_strcmp` is not declared (C99 has no implicit declarations, #include its header)
-pr47538.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr48973-1.c FAIL compile: not lowered: a bit-field
 pr48973-2.c FAIL compile: not lowered: a bit-field
-pr49039.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr49123.c FAIL compile: not lowered: a bit-field
-pr49161.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr49279.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr49281.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr49390.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr49279.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+pr49390.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr49644.c FAIL compile: bad number 'X'
 pr49768.c FAIL compile: not lowered: a bit-field
-pr49886.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr50865.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr51323.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr51447.c FAIL compile: a register variable with an asm label is not kept
-pr51466.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr51581-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr51581-2.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr51877.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr51933.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr52129.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr51877.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+pr51933.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr52209.c FAIL compile: not lowered: a bit-field
 pr52286.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-pr52760.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr52979-1.c FAIL compile: not lowered: a bit-field
 pr52979-2.c FAIL compile: not lowered: a bit-field
-pr53084.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr53645-2.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-pr53645.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-pr53688.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr54937.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr54985.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr55750.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr55875.c FAIL compile: expected a declaration
-pr56205.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr56837.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr56866.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
-pr56899.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr56962.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr53645-2.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr53645.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr54937.c FAIL compile: not lowered: the function exit, which no file defines
+pr55750.c FAIL compile: not lowered: a bit-field
+pr56205.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+pr56837.c FAIL compile: not lowered: an assignment to an object of type double _Complex
+pr56866.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr56982.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-pr57130.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr57344-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr57344-2.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr57344-3.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr57344-4.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr57829.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr58277-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr58364.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr58431.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr58570.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr58574.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr58726.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr58831.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr58943.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr58984.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr59014-2.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr59014.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr59101.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr59221.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr59229.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr59358.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr57344-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+pr57344-2.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+pr57344-3.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+pr57344-4.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+pr58570.c FAIL compile: not lowered: a bit-field
+pr58726.c FAIL run: Subprocess aborted
+pr58943.c FAIL run: Subprocess aborted
+pr58984.c FAIL compile: not lowered: a bit-field
 pr59388.c FAIL compile: not lowered: a bit-field
-pr59413.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr59643.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr60003.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr60003.c FAIL compile: `__builtin_longjmp` is not declared (C99 has no implicit declarations, #include its header)
 pr60017.c FAIL compile: not lowered: a bit-field
-pr60062.c FAIL compile: `__builtin_strcmp` is not declared (C99 has no implicit declarations, #include its header)
-pr60072.c FAIL compile: the attribute optimize is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr60454.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr60822.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr60960.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr61306-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr61306-2.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr61306-3.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr61375.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr61517.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr61673.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr61682.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr61725.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr62151.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr63302.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr63641.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr63659.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr63843.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr64006.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr64242.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
-pr64255.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr64260.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr64682.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr64718.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr64756.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr64957.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr64979.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr65053-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr65053-2.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr65170.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr65215-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr65215-2.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr65215-3.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr65215-4.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr65215-5.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr65216.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr65369.c FAIL compile: `__builtin_memcmp` is not declared (C99 has no implicit declarations, #include its header)
-pr65401.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr65418-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr65418-2.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr63641.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+pr64242.c FAIL compile: `__builtin_longjmp` is not declared (C99 has no implicit declarations, #include its header)
+pr65053-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+pr65053-2.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+pr65215-3.c FAIL compile: not lowered: a bit-field
+pr65215-4.c FAIL compile: not lowered: a bit-field
 pr65427.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr65648.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr65956.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr66187.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr66233.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr65648.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+pr65956.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr66556.c FAIL compile: not lowered: a bit-field
-pr66757.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr66940.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr67037.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr67226.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr67714.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr67781.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr67929_1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr68143_1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr68185.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
 pr68249.c FAIL compile: expected an expression before 'X'
-pr68250.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr68321.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr68328.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr68376-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr68376-2.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr68328.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr68381.c FAIL compile: xcc: -fexpensive-optimizations is not taken: an option of the code: xcc takes only those that change nothing it makes
-pr68390.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
 pr68506.c FAIL compile: xcc: -fno-builtin-abort is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr68532.c FAIL compile: xcc: -ftree-vectorize is not taken: an option of the code: xcc takes only those that change nothing it makes
-pr68624.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr68648.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr68841.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr69097-2.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr69320-2.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-pr69403.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr69447.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr69691.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr70005.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr70127.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr70222-1.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr70222-2.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr70429.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr70460.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr70566.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
+pr70127.c FAIL compile: not lowered: a bit-field
+pr70460.c FAIL compile: expected an expression before 'X'
+pr70566.c FAIL compile: not lowered: a bit-field
 pr70602.c FAIL compile: not lowered: a bit-field
 pr70903.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr71083.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr71083.c FAIL compile: not lowered: a bit-field
 pr71494.c FAIL compile: expected an expression before 'X'
-pr71550.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-pr71554.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr71626-1.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr71626-2.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr71631.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr71700.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr7284-1.c FAIL compile: xcc: -std=c89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-pr77718.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr71700.c FAIL compile: not lowered: a bit-field
+pr7284-1.c FAIL compile: xcc: -std=c89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, their gnu forms, gnu89 and gnu90
 pr77767.c FAIL compile: 'X' is not declared
-pr78170.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr78378.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr78436.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr78438.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr78477.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr78559.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr78586.c FAIL compile: `__builtin_sprintf` is not declared (C99 has no implicit declarations, #include its header)
-pr78617.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
+pr78170.c FAIL compile: not lowered: a bit-field
+pr78436.c FAIL compile: not lowered: a bit-field
+pr78438.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr78622.c FAIL compile: xcc: -Wformat-overflow=2 is not taken: warnings: xcc does not know this warning flag
-pr78675.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr78720.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr78726.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr78791.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr79043.c FAIL compile: the attribute optimize is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr79121.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr79286.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-pr79327.c FAIL compile: `__builtin_sprintf` is not declared (C99 has no implicit declarations, #include its header)
-pr79354.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr78726.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+pr79286.c FAIL compile: not lowered: an object of a type with no size
+pr79354.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr79388.c FAIL compile: xcc: -fno-tree-coalesce-vars is not taken: an option of the code: xcc takes only those that change nothing it makes
-pr79450.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr79737-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr79737-2.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr80153.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr80421.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr80501.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr79737-1.c FAIL compile: not lowered: a bit-field
+pr79737-2.c FAIL compile: not lowered: a bit-field
+pr80421.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr80692.c FAIL compile: 'X' is not declared
-pr81281.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr81555.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr81556.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr81588.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr81913.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr82192.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr82210.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr82524.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr82954.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr83269.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr83298.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr83362.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr83383.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr83477.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr84169.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr84339.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr84478.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr81588.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+pr82192.c FAIL compile: not lowered: a bit-field
+pr82210.c FAIL compile: not lowered: an object of a type with no size
+pr82954.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+pr84478.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr84521.c FAIL compile: xcc: -fomit-frame-pointer is not taken: an option of the code: xcc takes only those that change nothing it makes
-pr84524.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr84748.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr85095.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr85156.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr84524.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+pr84748.c FAIL compile: not lowered: an assignment to an object of type unsigned __int128
+pr85156.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr85169.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr85331.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr85529-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr85529-2.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr85582-2.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr85582-3.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr85756.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr86231.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr86492.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr86528.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr85756.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+pr86492.c FAIL compile: not lowered: a bit-field
+pr86528.c FAIL compile: `__builtin_alloca` is not declared (C99 has no implicit declarations, #include its header)
 pr86659-1.c FAIL compile: the attribute scalar_storage_order is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr86659-2.c FAIL compile: the attribute scalar_storage_order is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr86714.c FAIL compile: `__builtin_memcpy` is not declared (C99 has no implicit declarations, #include its header)
-pr86844.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr87053.c FAIL compile: `__builtin_strlen` is not declared (C99 has no implicit declarations, #include its header)
-pr87290.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr86714.c FAIL compile: not lowered: a string literal longer than its array
+pr87053.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
 pr87623.c FAIL compile: the attribute scalar_storage_order is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr88693.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr88714.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr88739.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr88904.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr89195.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr89369.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr89434.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr89634.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr89826.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr90025.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr90311.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr90348.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr90949.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr91137.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr91450-1.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr91450-2.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr91597.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr91632.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr91635.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr92140.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+pr88739.c FAIL compile: not lowered: a bit-field
+pr88904.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+pr89195.c FAIL compile: not lowered: a bit-field
 pr92618.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr92904.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr93213.c FAIL compile: xcc: -Og is not taken: this level of optimisation: xcc takes -O, -O0, -O1, -O2, -O3 and -Os
-pr93249.c FAIL compile: `__builtin_strncpy` is not declared (C99 has no implicit declarations, #include its header)
-pr93402.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr93434.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr93494.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr93582.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr93744-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr93744-2.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr93744-3.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr93908.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr93945.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr94130.c FAIL compile: `__builtin_memset` is not declared (C99 has no implicit declarations, #include its header)
-pr94134.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
+pr93908.c FAIL compile: not lowered: a bit-field
+pr93945.c FAIL compile: not lowered: a bit-field
+pr94130.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr94412.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr94524-1.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr94524-2.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr94567.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
 pr94591.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr94724.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr94734.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr94809.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr95731.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr96549.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
 pr97073.c FAIL compile: xcc: -mno-stv is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
-pr97325.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr97386-1.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr97386-2.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr97404.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
 pr97421-1.c FAIL compile: xcc: -fmodulo-sched is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr97421-2.c FAIL compile: xcc: -fmodulo-sched is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr97421-3.c FAIL compile: xcc: -fmodulo-sched is not taken: an option of the code: xcc takes only those that change nothing it makes
-pr97764.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr97836.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr97888-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr97888-2.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr98304-2.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr98366.c FAIL compile: `__builtin_memcmp` is not declared (C99 has no implicit declarations, #include its header)
-pr98474.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr98681.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr98727.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr98736.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-pr98853-1.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr98853-2.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr99079.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr99751.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
+pr97764.c FAIL compile: not lowered: a bit-field
+pr98366.c FAIL compile: not lowered: a bit-field
 printf-1.c FAIL run: Subprocess aborted
 printf-2.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
 printf-chk-1.c FAIL run: Segmentation fault
 regstack-1.c FAIL compile: not lowered: an assignment to an object of type long double
-restrict-1.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
-return-addr.c FAIL compile: the attribute noclone is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+return-addr.c FAIL compile: not lowered: the host function printf is called as w:iii here and as w:iiiii before: one host function, one signature
 scal-to-vec1.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 scal-to-vec2.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 scal-to-vec3.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-shiftdi-2.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-signed1bitfield-1.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
+signed1bitfield-1.c FAIL compile: not lowered: a bit-field
 simd-1.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 simd-2.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 simd-4.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
@@ -953,28 +486,16 @@ simd-6.c FAIL compile: the attribute vector_size is not one xcc keeps (it change
 stdarg-1.c FAIL compile: not lowered: a value of type long double
 stdarg-2.c FAIL compile: not lowered: a value of type long double
 stkalign.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-strcpy-2.c FAIL compile: `__builtin_strcpy` is not declared (C99 has no implicit declarations, #include its header)
-strct-pack-3.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-strlen-2.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-strlen-3.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-strlen-4.c FAIL compile: `__builtin_abort` is not declared (C99 has no implicit declarations, #include its header)
-strlen-5.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-strlen-6.c FAIL compile: `__builtin_printf` is not declared (C99 has no implicit declarations, #include its header)
-strlen-7.c FAIL compile: the attribute noipa is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 struct-ini-2.c FAIL compile: not lowered: a bit-field
 struct-ini-3.c FAIL compile: not lowered: a bit-field
 struct-ini-4.c FAIL compile: 'X' is not declared
 struct-ret-1.c FAIL compile: not lowered: a call of the host function sprintf, which takes variable arguments and is given one that is no integer or pointer
-tstdi-1.c FAIL compile: xcc: -std=gnu89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, and their gnu forms
-unroll-1.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
 user-printf.c FAIL compile: 'X' is not declared (C99 has no implicit declarations, #include its header)
 va-arg-21.c FAIL run: Segmentation fault
 va-arg-22.c FAIL compile: not lowered: an object of a type with no size
 va-arg-5.c FAIL compile: not lowered: a value of type long double
 va-arg-6.c FAIL compile: not lowered: a value of type long double
-va-arg-7.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
-va-arg-8.c FAIL compile: xcc: -fgnu89-inline is not taken: an option of the code: xcc takes only those that change nothing it makes
-va-arg-pack-1.c FAIL compile: `__builtin_memcmp` is not declared (C99 has no implicit declarations, #include its header)
+va-arg-pack-1.c FAIL compile: `__builtin_va_arg_pack` is not declared (C99 has no implicit declarations, #include its header)
 vfprintf-1.c FAIL run: Segmentation fault
 vfprintf-chk-1.c FAIL run: Segmentation fault
 vla-dealloc-1.c FAIL compile: not lowered: an object of a type with no size
@@ -982,7 +503,6 @@ vprintf-1.c FAIL run: Segmentation fault
 vprintf-chk-1.c FAIL run: Segmentation fault
 vrp-7.c FAIL compile: not lowered: a bit-field
 wchar_t-1.c FAIL compile: xcc: -finput-charset=utf-8 is not taken: an option of the code: xcc takes only those that change nothing it makes
-widechar-3.c FAIL compile: `__builtin_strlen` is not declared (C99 has no implicit declarations, #include its header)
 zero-struct-1.c FAIL compile: not lowered: an object of a type with no size
 zero-struct-2.c FAIL compile: not lowered: an object of a type with no size
 zerolen-2.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
