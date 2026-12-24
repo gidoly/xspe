@@ -1,0 +1,6 @@
+<src>/tests/xcc/cujump.c: not lowered, in forward: a goto into the scope of an object with a cleanup
+<src>/tests/xcc/cujump.c: not lowered, in sideways: a goto into the scope of an object with a cleanup
+<src>/tests/xcc/cujump.c: not lowered, in into_case: a case in the scope of an object with a cleanup that the switch is outside
+<src>/tests/xcc/cujump.c: not lowered, in into_default: a case in the scope of an object with a cleanup that the switch is outside
+1 of 5 functions lowered, 0 names undefined
+[exit 1]

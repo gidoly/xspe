@@ -229,6 +229,8 @@
                    (= (logand (sy inl s) (logior +cs-inl-always+ +cs-inl-keyword+)) 0)
                    (/= (sy stclass s) +st-static+)))
       (return-from inl-call 0))
+    ;; a body with cleanups stays a call: its scopes' exits are its own
+    (when (/= (sy cleanup s) 0) (return-from inl-call 0))
     (setq ft (ct-unqual (sy ty s)) np (ca d fn) rt (ct base ft))
     (setq *sc-nodes* 0 *sc-decls* 0 *sc-bad* 0 *sc-xbad* 0)
     (setq *sc-cycle* 0)

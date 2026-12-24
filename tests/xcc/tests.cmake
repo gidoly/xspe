@@ -40,6 +40,12 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     # compiler gives for the same file)
     xspe_cc_test(xcc_bitcode "-t x86_64-sysv --bitcode" small.c)
     xspe_cc_test(xcc_lower_refuse --bitcode nolower.c)
+    # __attribute__((cleanup)) refused: jumps into a scope, and each declaration that takes none
+    xspe_cc_test(xcc_cujump "-k --bitcode" cujump.c)
+    add_test(NAME xcc_cuparse
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t} -DEXPECTED=${XSPE_GOLDEN_DIR}/xcc_cuparse.out
+            -DACCEPT=${XSPE_ACCEPT} -P ${cc_t}/cuparse.cmake)
+    set_tests_properties(xcc_cuparse PROPERTIES LABELS golden)
     # -k: every refusal and every name no file defines, then the count;
     # one file given twice is two that define the same names
     xspe_cc_test(xcc_keep_going "-k --bitcode" nolower.c)
@@ -268,6 +274,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         xcc_aot_only(mallocmax mallocmax.c -DXCC_MALLOC_SLABS=8)
     endif()
     xcc_program(agg agg.c)
+    # __attribute__((cleanup)): every way out of a scope, the build's C compiler the same
+    xcc_program(cleanup cleanup.c)
     # old-style definitions: C23 takes `int f();` for f(void), so this one is read as gnu17, with what -fpermissive lets
     xcc_program(knr knr.c libc/stdlib.c libc/ctype.c -std=gnu17 -fpermissive)
     # GNU C90, in two files

@@ -1,0 +1,11 @@
+case 0: cuparse.c:8:18: the attribute cleanup on file_scope, which is no automatic object of a block
+case 1: cuparse.c:10:31: the attribute cleanup on a parameter
+case 2: cuparse.c:12:25: the attribute cleanup on a member, or before a structure's body
+case 3: cuparse.c:17:20: the attribute cleanup on kept, which is no automatic object of a block
+case 4: cuparse.c:19:25: the attribute cleanup on elsewhere, which is no automatic object of a block
+case 5: cuparse.c:21:22: the attribute cleanup on alias, which is no object of a block
+case 6: cuparse.c:23:23: the attribute cleanup on function, which is no object of a block
+case 7: cuparse.c:25:38: cleanup(none): no function of that name is declared
+case 8: cuparse.c:27:37: cleanup(two): the function takes one argument, a pointer to the object
+case 9: cuparse.c:29:39: cleanup(other): its parameter is no pointer to the object's type
+case 10: cuparse.c:31:17: cleanup takes the name of a function

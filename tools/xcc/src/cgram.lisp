@@ -350,6 +350,7 @@
       (perr "nested too deeply: xcc takes " (:udec *nest-max*) " levels")
       (setq *nest* (+ *nest* 1))))
 (defact a-shallower (when (> *nest* 0) (setq *nest* (- *nest* 1))))
+(defact a-s-at (setq at0 (ps i)))
 (defact a-s0 (setq *chain* 0) (setq t0 (ps i)))
 (defact a-label-name
   (setq v (tks (- (ps i) 1))))
@@ -426,7 +427,10 @@
 (defact a-asm-bad (perr "expected '(' after asm"))
 (defact a-no-semi (g-expected +g-semi+))
 (defact a-bad-enumerator (perr "expected an enumerator"))
-(defact a-s-declaration (setq *top* 0))
+(defact a-s-declaration
+  ;; the attributes before the specifiers are the declaration's: it reads them again, after its own reset
+  (setq *top* 0)
+  (unless (is-at (ps i) "_Static_assert") (setf (ps i) at0)))
 (defact a-s-expr0 (setq n (node +ca-expr+ t0)))
 (defact a-s-expr (setf (ca a n) *v*))
 (defact a-s-expr-end
@@ -581,6 +585,7 @@
     (setq fw (if (ps-ok) (+ w 1) 1))
     (setf (ct variadic ty0) 2)))   ; has bit-fields
 (defact a-m-push
+  (when (/= (ps cleanup) 0) (perr "the attribute cleanup on a member, or before a structure's body"))
   (spush name) (spush fty) (spush (max dal (ps align))) (spush fw) (spush (ps packed)))
 (defact a-done (setq done 1))
 
@@ -671,6 +676,7 @@
 (defact a-param-declare (setq *d-base* (ds ty) *d-want* 0 *d-named* 1))
 (defact a-param-ty (setq pty *v* name (ds name) nt (ds ntok)))
 (defact a-param
+  (when (/= (ps cleanup) 0) (perr "the attribute cleanup on a parameter"))
   ;; adjust: arrays and functions become pointers
   (cond ((= (ct kind pty) +ct-array+) (setq pty (ct-qualified (ct-ptr (ct base pty)) (ct qual pty))))
         ((= (ct kind pty) +ct-func+) (setq pty (ct-ptr pty))))
@@ -770,13 +776,16 @@
 (defact a-push-top (lpush *v*))
 (defact a-external (setq *top* 1))
 (defact a-d-empty (setq *v* (node +ca-empty+ t0)))
-(defact a-d-reset (setq *chain* 0) (setf (ps ctor) 0 (ps inl) 0 (ps attr) 0 (ps align) 0 (ps packed) 0))
+(defact a-d-reset
+  (setq *chain* 0)
+  (setf (ps ctor) 0 (ps inl) 0 (ps attr) 0 (ps align) 0 (ps packed) 0 (ps cleanup) 0))
 (defact a-d-spec
   (setq dty (ds ty) stc (ds stc) dreg (ds reg) tls (ds tls) dinl (ds inl) noret (ds noret) cexpr (ds cexpr)
-        spec-attr (ps attr) spec-align (max (ds align) (ps align))))
+        spec-attr (ps attr) spec-align (max (ds align) (ps align)))
+  (setf (ps spec-cleanup) (ps cleanup)))
 (defact a-id-reset
   (setq dt0 (ps i) asm-name 0 isdef 0 takes 0 *kr* 0)
-  (setf (ps attr) spec-attr (ps align) spec-align (ps np) 0)
+  (setf (ps attr) spec-attr (ps align) spec-align (ps np) 0 (ps cleanup) (ps spec-cleanup))
   (setq *d-base* dty *d-want* 1 *d-named* 1))
 (defact a-id-decl (setq ty *v* name (ds name) nt (ds ntok) np (ps np)))
 (defact a-asm-str
@@ -794,6 +803,8 @@
 (defact a-asm-reg (when (= dreg 1) (perr "a register variable with an asm label is not kept")))
 (defact a-declare
   (when (= name 0) (perr "a declaration without a name"))
+  (when (and (/= (ps cleanup) 0) (or (= stc 116) (= (ct kind ty) +ct-func+)))
+    (perr "the attribute cleanup on " (:name name) ", which is no object of a block"))
   (cond
     ((= stc 116)
      (setq s (psym-new name ty +cs-typedef+))
@@ -824,6 +835,7 @@
      (when (> (ps align) (sy align s)) (setf (sy align s) (ps align)))
      (setq dn (node +ca-decl+ dt0))
      (setf (ca iv dn) s (sy decl s) dn)
+     (when (/= (ps cleanup) 0) (attach-cleanup s dt0))
      (when (and (not (is "=")) (= cexpr 1)) (perr "a constexpr object needs an initialiser"))
      (setq takes 1))))
 (defact a-d-init-ty (setq *init-ty* ty))
@@ -951,7 +963,7 @@ postfix-tail =
 
 (* ---- statements, [C23] A.2.3 ---- *)
 statement = < a-deeper > statement-in < a-shallower > ;
-statement-in = attributes < a-s0 >
+statement-in = < a-s-at > attributes < a-s0 >
   ( ~ ? q-label ? IDENT < a-label-name > ':' < a-label-node >
         ( ~ ? q-at-rbrace ? < a-empty-here > | ~ statement ) < a-labelled >
   | compound-statement
@@ -1148,7 +1160,7 @@ initializer-in =
                  ("unary-expression" (t0 (ps i)) (ty 0) (n 0) (op 0))
                  ("primary-expression" (t0 (ps i)) (len 0 (signed-byte 64)) (cp 0) (n 0) (pick 0))
                  ("postfix-tail" (n *n0*) (t0 *pt0*) (e 0) (mk 0) (ft 0) (k 0))
-                 ("statement-in" (t0 0) (n 0) (c 0) (a 0) (b 0) (sc 0) (v 0 (signed-byte 64)))
+                 ("statement-in" (at0 0) (t0 0) (n 0) (c 0) (a 0) (b 0) (sc 0) (v 0 (signed-byte 64)))
                  ("compound-statement" (t0 (ps i)) (mk (lmark)) (sc 0))
                  ("gnu-attributes")
                  ("c23-attributes" (c23depth 0))
