@@ -53,6 +53,11 @@
       (present-pass-views g)
       (present-pipeline g)
       (present-draw-call g 3 1 0 0 0 0 0 0)
+      ;; a draw with indices by the call's word alone: G's draw kind is still "direct", and the index buffer has to be set
+      (setf (gfx-index-buffer g) (present-upload-gpu-va (present-upload 6 4))
+            (gfx-index-size g) 6
+            (gfx-index-type g) (gfx-code index-type uint16))
+      (present-draw-call g 0 1 0 0 1 3 0 0)
       (present-frame-end p img)
       (present-target-free img)
       (present-close)

@@ -2413,10 +2413,11 @@
               (aref (pr-dyn-sc-h p) i) (gfx-ref g scissor i height))))
     dirty))
 
-(defun present-emit-dynamic-state (p ar cmd g)
-  "Emit only the dynamic Direct3D 12 command-list states that differ from what is already set on CMD.
+(defun present-emit-dynamic-state (p ar cmd g &optional (indexed (if (= (gfx-ref g draw kind) (gfx-code draw-kind indexed)) 1 0)))
+  "Emit only the dynamic Direct3D 12 command-list states that differ from what is already set on CMD. INDEXED 1: the draw reads
+   indices; who draws says so, for G's own draw kind may be another draw's.
    Returns the dirty-group bitmask (+PRESENT-DYN-*) that was emitted and updates PR-DYN-* counters."
-  (declare (type present p) (type dx12-arena ar) (type u64 cmd) (type core:gfx g))
+  (declare (type present p) (type dx12-arena ar) (type u64 cmd) (type core:gfx g) (type u32 indexed))
   (let ((dv (pr-dyn-valid p))
         (dirty 0)
         (emitted 0)
@@ -2478,7 +2479,7 @@
                       (aref (pr-dyn-vb-size p) i) (ldb (byte 32 0) (gfx-ref g vertex-buffer i size))
                       (aref (pr-dyn-vb-stride p) i) (gfx-ref g vertex-binding i stride))))))))
     ;; Index buffer (elide IASetIndexBuffer on non-indexed draws and when unchanged; D3D12 only allows R16_UINT/R32_UINT)
-    (when (= (gfx-ref g draw kind) (gfx-code draw-kind indexed))
+    (when (/= indexed 0)
       (let* ((ib-addr (gfx-index-address g))
              (ib-loc (if (zerop ib-addr)
                          (+ (gfx-index-buffer g) (gfx-index-offset g))
@@ -2588,7 +2589,7 @@
       (return-from present-draw-call 0))
     (when (= (if (= indexed 0) vertex-count index-count) 0)
       (return-from present-draw-call 1))
-    (present-emit-dynamic-state p ar cmd g)
+    (present-emit-dynamic-state p ar cmd g indexed)
     (dx12a-reset ar)
     (if (= indexed 0)
         (dx12-emit-draw cmd (gfx-primitive-topology g) first-vertex vertex-count instance-count base-instance)

@@ -1,4 +1,4 @@
-open=0 vs-ok=1 ps-ok=1 frames=1 draws=1
+open=0 vs-ok=1 ps-ok=1 frames=1 draws=2
 dx12p: "open" 64 64 2
 dx12p: "video-mode" 64 64
 dx12p: "show-rect" 0 14 64 36
@@ -25,5 +25,8 @@ dx12: host_dx12_cmd_om_set_stencil_ref
 dx12: host_dx12_cmd_ia_set_vertex_buffers
 dx12: host_dx12_cmd_ia_set_primitive_topology
 dx12: host_dx12_cmd_draw_instanced
+dx12: host_dx12_cmd_ia_set_index_buffer
+dx12: host_dx12_cmd_ia_set_primitive_topology
+dx12: host_dx12_cmd_draw_indexed_instanced
 dx12: host_dx12_release
 [exit 0]
