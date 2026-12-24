@@ -4,19 +4,21 @@
 ;;;; A drawing command (gp0.lisp) says its primitive in the abstract state and calls GPU-DRAW. DO-PX-PIXELS goes through the
 ;;;; pixels in the GPU's order, row after row, or step after step for a line. Here each runs the pixel's program before
 ;;;; the next one does, so a primitive that draws over its own texels reads the new ones. A machine that has the program as
-;;;; loops over lines of pixels (line.lisp) defines PX-DRAW-PART again.
+;;;; loops over lines of pixels (line.lisp) defines PX-DRAW-PART again. A fill and a copy within VRAM go the same way (GPU-BLOCK).
 
 (in-package :isa.psxgpu)
 
 (defun px-row-time (p command)
   "the drawing time of the row that PX-ROW gave, in units of [BEETLEPSX]"
   (declare (type prim p) (type u32 command))
-  (let* ((from (sext 32 (pixel-first p))) (past (sext 32 (pixel-past p))) (w (- past from))
+  (let* ((from (sext 32 (pixel-first p))) (past (sext 32 (pixel-past p))) (w (- past from)) (class (bit-field command 29 3))
          (twice (or (logbitp 25 command) (logbitp 12 (gpu-stat p)))))       ; the pixel is read as well: a blend, the mask test
     (declare (type s32 from past w))
-    (cond ((<= w 0) 0)
+    (cond ((= class 0) (+ (ash w -3) 9))          ; a fill's: eight pixels at once
+          ((<= w 0) 0)
+          ((= class 4) (* 2 w))                    ; a copy's: read and written
           ;; a rectangle's: half of it again, to even columns
-          ((= (bit-field command 29 3) 3) (if twice (+ w (ash (- (logand (+ past 1) -2) (logand from -2)) -1)) w))
+          ((= class 3) (if twice (+ w (ash (- (logand (+ past 1) -2) (logand from -2)) -1)) w))
           ((or (logbitp 28 command) (logbitp 26 command)) (* 2 w))
           (twice (+ w (ash (+ w 1) -1)))
           (t w))))
@@ -40,11 +42,17 @@
              (progn ,@body)
              (setq ,x (+ ,x 1))))))))
 
-(defun px-draw-pixel (p x y)
+(defun px-run-pixel (p x y)
   "the pixel X, Y through its program"
   (declare (type prim p) (type s32 x y))
   (setf (pixel-x p) (wrap 32 x) (pixel-y p) (wrap 32 y) (pixel-keep p) 1)
   (dotimes (k (pixel-steps p)) (px-step p (aref (pixel-program p) k)))
+  nil)
+
+(defun px-draw-pixel (p x y)
+  "the pixel X, Y through its program, and counted"
+  (declare (type prim p) (type s32 x y))
+  (px-run-pixel p x y)
   (setf (gpu-pixels p) (wrap 64 (+ (gpu-pixels p) (pixel-keep p))))
   nil)
 
@@ -86,3 +94,45 @@
   (px-draw p command more)
   (gpu-drawn p command)
   nil)
+
+(defun px-draw-block (p command one two three)
+  "the fill or the copy within VRAM whose first word is COMMAND and whose others are ONE, TWO and, a copy's, THREE"
+  (declare (type prim p) (type u32 command one two three))
+  (let ((fill (= (bit-field command 29 3) 0)) (pixels 0))
+    (declare (type u64 pixels) (type boolean fill))
+    (when fill (gpu-charge p 46))
+    (if fill (px-block p command one 0 two) (px-block p command two one three))
+    (px-assemble p command 0)
+    (setq pixels (gpu-pixels p))
+    (px-draw-part p command (sext 32 (prim-row0 p)) (sext 32 (prim-row1 p)))
+    (unless fill (setf (gpu-pixels p) pixels)))         ; a copy's are not counted as drawn
+  (let ((x (aref (prim-ex p) 0)) (y (prim-row0 p)))
+    (gpu-written p x y (wrap 32 (- (aref (prim-ex p) 1) x)) (wrap 32 (- (prim-row1 p) y))))
+  nil)
+
+;;; a fill or a copy, and the presenter hears of it; an upload's or a download's rectangle, whose halfwords follow; one of the
+;;; first's. The tests' judge takes the place of each (tests/isa/psxgpu/before.lisp)
+(declaim (notinline gpu-block gpu-transfer gpu-upload-pixel))
+(defun gpu-block (p command one two three) (declare (type prim p) (type u32 command one two three)) (px-draw-block p command one two three) nil)
+
+(defun px-transfer (p command at size)
+  "the rectangle of an upload (its program too) or a download"
+  (declare (type prim p) (type u32 command at size))
+  (px-block p command at 0 size)
+  (let* ((x (aref (prim-ex p) 0)) (y (prim-row0 p)) (w (- (aref (prim-ex p) 1) x)) (h (- (prim-row1 p) y)))
+    (if (= (bit-field command 29 3) 5)
+        (progn (px-assemble p command 0)
+               (setf (gpu-xfer-x p) x (gpu-xfer-y p) y (gpu-xfer-w p) w (gpu-xfer-h p) h (gpu-xfer-i p) 0 (gpu-xfer-n p) (* w h)))
+        (setf (gpu-rd-x p) x (gpu-rd-y p) y (gpu-rd-w p) w (gpu-rd-h p) h (gpu-rd-i p) 0 (gpu-rd-n p) (* w h))))
+  nil)
+(defun gpu-transfer (p command at size) (declare (type prim p) (type u32 command at size)) (px-transfer p command at size) nil)
+
+(defun px-upload-pixel (p h)
+  "the halfword H is the next pixel of an upload, through the program that its command assembled"
+  (declare (type prim p) (type u16 h))
+  (let ((i (gpu-xfer-i p)) (w (gpu-xfer-w p)))
+    (setf (pixel-texel p) h)
+    (px-run-pixel p (wrap 32 (+ (gpu-xfer-x p) (mod i w))) (wrap 32 (+ (gpu-xfer-y p) (floor i w))))
+    (setf (gpu-xfer-i p) (+ i 1)))
+  nil)
+(defun gpu-upload-pixel (p h) (declare (type prim p) (type u16 h)) (px-upload-pixel p h) nil)

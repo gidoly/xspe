@@ -13,7 +13,6 @@
     #:+gpu-vram-words+ #:vram-ref #:vram-set
     ;; the commands (defgpu.lisp, gp0.lisp, gp1.lisp)
     #:*gp0-trace* #:defgp0 #:gp0-words #:gp0-execute #:gp0-write #:gp1-write #:gpu-read #:gp0-command-name
-    #:raster-fill #:raster-copy
     ;; a primitive by its rules (prim.lisp, pixel.lisp, draw.lisp)
     #:prim #:make-prim #:gpu-draw #:do-px-draws #:*px-draws*
     ;; the RGB of a pixel (present, tests)

@@ -1,15 +1,16 @@
 ;;;; pixel.lisp - the instructions of a PS1 primitive and of its pixels (src/isa/psxgpu: prim.lisp, pixel.lisp) against the same drawn by hand.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Four judges (tests/grv/judge.lisp), each state a drawing command and a GPUSTAT, texture window and CLUT that
+;;;; Five judges (tests/grv/judge.lisp), each state a drawing command and a GPUSTAT, texture window and CLUT that
 ;;;; came through GP0-WRITE, all random, over a VRAM of random halfwords (a fifth of them 0000h):
 ;;;;
 ;;;;   psx-pixel      pixels with a place, a colour and texture coordinates each of their own, against PLOT
 ;;;;   psx-polygon    a triangle or a quad of a corner of VRAM, against RASTER-TRIANGLE
 ;;;;   psx-rectangle  a rectangle, against RASTER-RECT
 ;;;;   psx-line       a line, against RASTER-LINE
+;;;;   psx-block      a fill, a copy or an upload, against RASTER-FILL, RASTER-COPY and RASTER-UPLOAD-PIXEL
 ;;;;
-;;;; These four are before.lisp's, called the reference here. For the last three it draws the command into *TODAY*. Over *MADE*, the same VRAM without it, the set-up
+;;;; These are before.lisp's, called the reference here. For the last four it draws the command into *TODAY*. Over *MADE*, the same VRAM without it, the set-up
 ;;;; and the row's instructions run once a row, and the pixel's program at every pixel of the corner, covered or not:
 ;;;; COVER says which are. Each instruction is left out in turn, which must be missed: in the first judge the pixel's
 ;;;; own rules, in each other one those of its primitive. The vertices are the reference's, as GP0 decoded them. The page
@@ -35,7 +36,7 @@
 (defvar *rows* (make-array 38 :element-type 'u32 :initial-element 0)
   "what the row's pixels of each of two triangles read: X0 Y0 AT DX DY FIRST PAST")
 (defparameter *triangles* 0)
-(defparameter *part* 0 "the judge that runs: 0 psx-pixel, 1 psx-polygon, 2 psx-rectangle, 3 psx-line")
+(defparameter *part* 0 "the judge that runs: 0 psx-pixel, 1 psx-polygon, 2 psx-rectangle, 3 psx-line, 4 psx-block")
 (define-decoder px-number px)
 (define-decoder setup-number px-setup)
 (define-decoder row-number px-row)
@@ -43,11 +44,12 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *parts*
     (flet ((of (isa names) (mapcar (lambda (n) (cons isa (insn-index (find-insn isa n)))) names)))
-      (list (loop for i in (isa-insn-list 'px) unless (member (insn-name i) '(cover-span cover-line)) collect (cons 'px (insn-index i)))
+      (list (loop for i in (isa-insn-list 'px) unless (member (insn-name i) '(cover-span cover-line fetch whole)) collect (cons 'px (insn-index i)))
             (append (of 'px-setup '(order-polygon start edge0 edge1 edge2 step0 step1 step2 step3 step4))
                     (of 'px-row '(row-polygon)) (of 'px '(cover-span)))
             (append (of 'px-setup '(order-rectangle start)) (of 'px-row '(row-rectangle)) (of 'px '(cover-span)))
-            (append (of 'px-setup '(order-line start run0 run1 run2)) (of 'px-row '(row-line)) (of 'px '(cover-line)))))
+            (append (of 'px-setup '(order-line start run0 run1 run2)) (of 'px-row '(row-line)) (of 'px '(cover-line)))
+            (append (of 'px-setup '(order-fill order-transfer start)) (of 'px-row '(row-block)) (of 'px '(cover-span fetch whole)))))
     "each judge's instructions, (isa . number), in the order the judge leaves them out"))
 (defmacro left-out-p (isa number)
   "is ISA's instruction NUMBER the one that the judge leaves out now?"
@@ -168,7 +170,7 @@
                  (setf (aref (pixel-at p) 3) (judge-in 3 x) (aref (pixel-at p) 4) (judge-in 4 x))
                  (dotimes (k 5) (setf (aref (pixel-dx p) k) 0 (aref (pixel-dy p) k) 0))
                  (halfword-of p (judge-in 0 x) (judge-in 1 x) (run-at (judge-in 0 x) (judge-in 1 x)))))
-  :without (- (length (isa-insn-list 'px)) 2))      ; COVER's two are the primitives'
+  :without (- (length (isa-insn-list 'px)) 4))      ; COVER's two are the primitives', FETCH and WHOLE the transfers'
 
 ;;; ---- primitives -----------------------------------------------------------------------------------
 
@@ -301,6 +303,39 @@
   :made ((x y) (halfword-of *made* x y (run-in-row 0 x y)))
   :without 7)
 
+(declaim (type (simple-array (unsigned-byte 16) (4096)) *sent*))
+(defvar *sent* (make-array 4096 :element-type '(unsigned-byte 16) :initial-element 0) "an upload's halfwords")
+
+(defun block-state ()
+  "a random fill, copy or upload, drawn by the reference; a copy comes from VRAM's lower half"
+  (let* ((kind (judge-below 3)) (w (+ 1 (judge-below 60))) (h (+ 1 (judge-below 60)))
+         (to (logior (judge-below 50) (ash (judge-below 50) 16))) (from (logior (judge-below 900) (ash (+ 256 (judge-below 190)) 16)))
+         (size (logior w (ash h 16))))
+    (declare (type u32 kind w h to from size))
+    (setq *command* (case kind (0 (logior #x02000000 (judge-below 16777216))) (1 (logior #x80000000 (judge-below #x20000000)))
+                      (t (logior #xA0000000 (judge-below #x20000000)))))
+    (gp0-write *today* *command*)
+    (when (= kind 1) (gp0-write *today* from))
+    (gp0-write *today* to) (gp0-write *today* size)
+    (when (= kind 2)
+      (dotimes (i (ash (+ (* w h) 1) -1))
+        (let ((word (logior (judge-below 65536) (ash (judge-below 65536) 16))))
+          (declare (type u32 word))
+          (setf (aref *sent* (* 2 i)) (logand word 65535) (aref *sent* (+ (* 2 i) 1)) (ash word -16))
+          (gp0-write *today* word))))
+    (px-block *made* *command* to from size))
+  nil)
+
+(define-judge psx-block :size (64 64) :states 90 :lines 64
+  :state ((environment 16) (corner) (block-state) (ready))
+  :say ((say-state))
+  :today ((x y) (as-drawn x y))
+  :line ((y) (row-of 0 y))
+  :made ((x y) (let ((p *made*))
+                 (setf (pixel-texel p) (aref *sent* (logand (+ (* (wrap 32 (- y (aref (prim-vy p) 0))) (aref (prim-vx p) 1)) (- x (aref (prim-vx p) 0))) 4095)))
+                 (halfword-of p x y (run-in-row 0 x y))))
+  :without 7)
+
 ;;; ---- what the two texts share ----------------------------------------------------------------------
 
 (declaim (type (simple-array (signed-byte 32) (16)) *manual-dither*))
@@ -345,5 +380,6 @@
   (fill-vram)
   (let ((bad (+ (shared-rules) (psx-pixel))))
     (declare (type u32 bad))
-    (setq *part* 1 bad (+ bad (psx-polygon)) *part* 2 bad (+ bad (psx-rectangle)) *part* 3 bad (+ bad (psx-line)))
+    (setq *part* 1 bad (+ bad (psx-polygon)) *part* 2 bad (+ bad (psx-rectangle)) *part* 3 bad (+ bad (psx-line))
+          *part* 4 bad (+ bad (psx-block)))
     (if (= bad 0) 0 1)))

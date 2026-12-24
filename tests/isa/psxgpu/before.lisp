@@ -1,11 +1,13 @@
-;;;; before.lisp - the PS1's polygons, lines and rectangles as they were drawn by hand before their rules were: the judge of those rules.
+;;;; before.lisp - the PS1's primitives, fills and transfers as they were drawn by hand before their rules were: the judge of those rules.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; The text that src/isa/psxgpu/raster.lisp had. It compares exactly with another emulator's (psxgpu_rastdiff). While *BY-HAND* is
+;;;; The text that src/isa/psxgpu/raster.lisp and gp0.lisp had. It compares exactly with another emulator's (psxgpu_rastdiff). While *BY-HAND* is
 ;;;; 1 a drawing command goes to it. It differs from the rules (prim.lisp, pixel.lisp) in one thing that is meant: it reads a
 ;;;; colour table from VRAM at each pixel, and the rules before the primitive begins.
 
 (in-package :isa.psxgpu)
+
+(defmacro chan (c n) `(logand (ash ,c ,(- n)) #xFF))
 
 ;;; ---- the per-primitive context --------------------------------------------------------------
 
@@ -305,6 +307,50 @@
         (setq x (+ x sx) y (+ y sy) cr (+ cr sr) cg (+ cg sg) cb (+ cb sb) i (+ i 1))))
     nil))
 
+;;; ---- fills and transfers ---------------------------------------------------------------------
+
+(defun raster-fill (gpu x y w h c)
+  "GP0(02h): the rectangle (X AND 3F0h, Y AND 1FFh) of ((W AND 3FFh) + 0Fh)
+   AND NOT 0Fh by H AND 1FFh pixels in colour C (#xBBGGRR, 5 bits a
+   channel kept, bit 15 0), wrapping; no drawing area, offset or mask"
+  (declare (type gpu gpu) (type u32 x y w h c))
+  (let ((x0 (logand x #x3F0)) (y0 (logand y #x1FF))
+        (ww (logand (+ (logand w #x3FF) 15) #xFFF0)) (hh (logand h #x1FF))
+        (p (logior (ash (chan c 0) -3) (ash (ash (chan c 8) -3) 5) (ash (ash (chan c 16) -3) 10))))
+    (dotimes (j hh)
+      (dotimes (i ww)
+        (vram-set gpu (+ x0 i) (+ y0 j) p)))
+    (setf (gpu-pixels gpu) (wrap 64 (+ (gpu-pixels gpu) (* ww hh))))
+    (gpu-charge gpu (+ 46 (* hh (+ (ash ww -3) 9))))
+    (gpu-written gpu x0 y0 ww hh)
+    nil))
+
+(defun raster-copy (gpu sx sy dx dy w h)
+  "GP0(80h): VRAM to VRAM, sizes 0 meaning the maximum, wrapping; the mask
+   bits apply (\"Masking for COPY Commands parameters\")"
+  (declare (type gpu gpu) (type u32 sx sy dx dy w h))
+  (let* ((gfx (gpu-gfx gpu))
+         (ww (+ (logand (- w 1) #x3FF) 1)) (hh (+ (logand (- h 1) #x1FF) 1))
+         (mask-or (if (= (gs mask-bit force) 1) #x8000 0)) (check (gs mask-bit test)))
+    (dotimes (j hh)
+      (dotimes (i ww)
+        (let ((p (vram-ref gpu (+ sx i) (+ sy j))))
+          (unless (and (= check 1) (logbitp 15 (vram-ref gpu (+ dx i) (+ dy j))))
+            (vram-set gpu (+ dx i) (+ dy j) (logior p mask-or))))))
+    (gpu-charge gpu (* 2 ww hh))
+    (gpu-written gpu dx dy ww hh)
+    nil))
+
+(defun raster-upload-pixel (gpu p)
+  "the next pixel of a CPU-to-VRAM transfer; the mask bits apply"
+  (declare (type gpu gpu) (type u16 p))
+  (let* ((gfx (gpu-gfx gpu)) (i (gpu-xfer-i gpu)) (w (gpu-xfer-w gpu))
+         (x (+ (gpu-xfer-x gpu) (mod i w))) (y (+ (gpu-xfer-y gpu) (floor i w))))
+    (unless (and (= (gs mask-bit test) 1) (logbitp 15 (vram-ref gpu x y)))
+      (vram-set gpu x y (logior p (if (= (gs mask-bit force) 1) #x8000 0))))
+    (setf (gpu-xfer-i gpu) (+ i 1))
+    nil))
+
 ;;; ---- in the machine's place ----------------------------------------------------------------
 
 (declaim (type u8 *by-hand*))
@@ -320,4 +366,34 @@
         (t (raster-rect p)))
       (px-draw p command more))
   (gpu-drawn p command)
+  nil)
+
+(defun gpu-block (p command one two three)
+  "GPU-BLOCK (draw.lisp), by hand where *BY-HAND* says so"
+  (declare (type prim p) (type u32 command one two three))
+  (cond ((= *by-hand* 0) (px-draw-block p command one two three))
+        ((= (bit-field command 29 3) 0)
+         (raster-fill p (ldb (byte 16 0) one) (ldb (byte 16 16) one) (ldb (byte 16 0) two) (ldb (byte 16 16) two) (logand command #xFFFFFF)))
+        (t (raster-copy p (ldb (byte 10 0) one) (ldb (byte 9 16) one) (ldb (byte 10 0) two) (ldb (byte 9 16) two)
+                        (ldb (byte 16 0) three) (ldb (byte 16 16) three))))
+  nil)
+
+(defun gpu-transfer (p command at size)
+  "GPU-TRANSFER (draw.lisp), by hand where *BY-HAND* says so"
+  (declare (type prim p) (type u32 command at size))
+  (if (= *by-hand* 0)
+      (px-transfer p command at size)
+      (let ((w (+ (logand (- (ldb (byte 16 0) size) 1) #x3FF) 1))
+            (h (+ (logand (- (ldb (byte 16 16) size) 1) #x1FF) 1)))
+        (if (= (bit-field command 29 3) 5)
+            (setf (gpu-xfer-x p) (ldb (byte 10 0) at) (gpu-xfer-y p) (ldb (byte 9 16) at)
+                  (gpu-xfer-w p) w (gpu-xfer-h p) h (gpu-xfer-i p) 0 (gpu-xfer-n p) (* w h))
+            (setf (gpu-rd-x p) (ldb (byte 10 0) at) (gpu-rd-y p) (ldb (byte 9 16) at)
+                  (gpu-rd-w p) w (gpu-rd-h p) h (gpu-rd-i p) 0 (gpu-rd-n p) (* w h)))))
+  nil)
+
+(defun gpu-upload-pixel (p h)
+  "GPU-UPLOAD-PIXEL (draw.lisp), by hand where *BY-HAND* says so"
+  (declare (type prim p) (type u16 h))
+  (if (= *by-hand* 1) (raster-upload-pixel p h) (px-upload-pixel p h))
   nil)

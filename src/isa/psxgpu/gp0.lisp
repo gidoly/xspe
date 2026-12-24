@@ -168,8 +168,7 @@
 
 (defgp0 fill "00000010 color:24" (:words 3)
   (:doc "GP0(02h) Quick Rectangle Fill")
-  (raster-fill cpu (ldb (byte 16 0) (word 1)) (ldb (byte 16 16) (word 1))
-               (ldb (byte 16 0) (word 2)) (ldb (byte 16 16) (word 2)) color))
+  (gpu-block cpu insn (word 1) (word 2) 0))
 
 (defgp0 irq "00011111 ........................" ()
   (:doc "GP0(1Fh) Interrupt Request (IRQ1): GPUSTAT.24, until GP1(02h)")
@@ -277,40 +276,22 @@
 
 (defgp0 copy "100 ........ ........ ........ ....." (:words 4)
   (:doc "GP0(80h) Copy Rectangle (VRAM to VRAM)")
-  (raster-copy cpu (ldb (byte 10 0) (word 1)) (ldb (byte 9 16) (word 1))
-               (ldb (byte 10 0) (word 2)) (ldb (byte 9 16) (word 2))
-               (ldb (byte 16 0) (word 3)) (ldb (byte 16 16) (word 3))))
+  (gpu-block cpu insn (word 1) (word 2) (word 3)))
 
 (defgp0 upload "101 ........ ........ ........ ....." (:words 3)
   (:doc "GP0(A0h) Copy Rectangle (CPU to VRAM): the data words follow (mode 2)")
-  (let ((w (+ (logand (- (ldb (byte 16 0) (word 2)) 1) #x3FF) 1))
-        (h (+ (logand (- (ldb (byte 16 16) (word 2)) 1) #x1FF) 1)))
-    (setf (gpu-xfer-x cpu) (ldb (byte 10 0) (word 1)) (gpu-xfer-y cpu) (ldb (byte 9 16) (word 1))
-          (gpu-xfer-w cpu) w (gpu-xfer-h cpu) h (gpu-xfer-i cpu) 0 (gpu-xfer-n cpu) (* w h)
-          (gpu-mode cpu) 2)))
+  (gpu-transfer cpu insn (word 1) (word 2))
+  (setf (gpu-mode cpu) 2))
 
 (defgp0 download "110 ........ ........ ........ ....." (:words 3)
   (:doc "GP0(C0h) Copy Rectangle (VRAM to CPU): GPUREAD returns it (GPUSTAT.27)")
-  (let ((w (+ (logand (- (ldb (byte 16 0) (word 2)) 1) #x3FF) 1))
-        (h (+ (logand (- (ldb (byte 16 16) (word 2)) 1) #x1FF) 1)))
-    (setf (gpu-rd-x cpu) (ldb (byte 10 0) (word 1)) (gpu-rd-y cpu) (ldb (byte 9 16) (word 1))
-          (gpu-rd-w cpu) w (gpu-rd-h cpu) h (gpu-rd-i cpu) 0 (gpu-rd-n cpu) (* w h))))
+  (gpu-transfer cpu insn (word 1) (word 2)))
 
 (define-executor gp0-execute gp0 :illegal gp0-nop)
 (define-gp0-words)
 (define-gp0-names)
 
 ;;; ---- the port ---------------------------------------------------------------------------
-
-(defun gpu-upload-pixel (gpu p)
-  "the next pixel of a CPU-to-VRAM transfer; the mask bits apply"
-  (declare (type gpu gpu) (type u16 p))
-  (let* ((gfx (gpu-gfx gpu)) (i (gpu-xfer-i gpu)) (w (gpu-xfer-w gpu))
-         (x (+ (gpu-xfer-x gpu) (mod i w))) (y (+ (gpu-xfer-y gpu) (floor i w))))
-    (unless (and (= (gs mask-bit test) 1) (logbitp 15 (vram-ref gpu x y)))
-      (vram-set gpu x y (logior p (if (= (gs mask-bit force) 1) #x8000 0))))
-    (setf (gpu-xfer-i gpu) (+ i 1))
-    nil))
 
 (declaim (type u8 *gp0-trace*))
 (defparameter *gp0-trace* 0)            ; 1: every command is printed (debugging)

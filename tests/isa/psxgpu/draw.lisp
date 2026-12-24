@@ -3,7 +3,8 @@
 ;;;;
 ;;;; Two GPUs get the same random commands (any.lisp). After each their corner of VRAM, the pixels and primitives they counted
 ;;;; and the drawing time have to be the same. In every other group the texture pages lie where the primitives are drawn, so the
-;;;; order of the pixels counts. Colour tables are elsewhere: there the two are meant to differ, and one case shows it.
+;;;; order of the pixels counts. Colour tables are elsewhere: there the two are meant to differ, and one case shows it. Then come fills
+;;;; and transfers, whose copies lie over their own source often, and at the end all of the two VRAMs is compared.
 
 (in-package :isa.psxgpu)
 
@@ -50,6 +51,40 @@
     (host-write-string ", time ") (host-write-udec (gpu-work *rules*)) (host-newline)
     wrong))
 
+(defun blocks-both-ways (n)
+  "N random fills and transfers -> those after which something differs"
+  (declare (type u32 n))
+  (let ((wrong 0) (fills 0) (copies 0) (uploads 0) (downloads 0) (pixels (gpu-pixels *hand*)) (work (gpu-work *hand*)))
+    (declare (type u32 wrong fills copies uploads downloads) (type u64 pixels work))
+    (dotimes (i n)
+      (let ((seed *any-seed*) (mask (logior #xE6000000 (any-below 4))) (read 0) (kind 0))
+        (declare (type u32 seed mask read kind))
+        (gp0-write *hand* mask) (gp0-write *rules* mask)
+        (setq seed *any-seed* *any-read* 0 *by-hand* 1 kind (any-block *hand*) read *any-read*)
+        (setq *any-seed* seed *any-read* 0 *by-hand* 0) (any-block *rules*)
+        (case kind (0 (setq fills (+ fills 1))) (1 (setq copies (+ copies 1))) (2 (setq uploads (+ uploads 1))) (t (setq downloads (+ downloads 1))))
+        (unless (and (= (corner-differs) 0) (= read *any-read*) (= (gpu-pixels *hand*) (gpu-pixels *rules*)) (= (gpu-draws *hand*) (gpu-draws *rules*))
+                     (= (gpu-work *hand*) (gpu-work *rules*)))
+          (setq wrong (+ wrong 1))
+          (when (< wrong 6)
+            (host-write-string "differs: command ") (host-write-hex (aref (gpu-fifo *rules*) 0) 8)
+            (host-write-string ", pixels ") (host-write-udec (corner-differs)) (host-newline))
+          (replace (gpu-vram *rules*) (gpu-vram *hand*))
+          (setf (gpu-pixels *rules*) (gpu-pixels *hand*) (gpu-work *rules*) (gpu-work *hand*)))))
+    (host-write-udec fills) (host-write-string " fills, ") (host-write-udec copies) (host-write-string " copies, ")
+    (host-write-udec uploads) (host-write-string " uploads, ") (host-write-udec downloads) (host-write-string " downloads: ")
+    (host-write-udec wrong) (host-write-string " differ; pixels ") (host-write-udec (- (gpu-pixels *rules*) pixels))
+    (host-write-string ", time ") (host-write-udec (- (gpu-work *rules*) work)) (host-newline)
+    wrong))
+
+(defun vrams-differ ()
+  "how many halfwords of all of VRAM differ, said"
+  (let ((n 0))
+    (declare (type u32 n))
+    (dotimes (i +gpu-vram-words+) (unless (= (aref (gpu-vram *hand*) i) (aref (gpu-vram *rules*) i)) (setq n (+ n 1))))
+    (host-write-string "all of VRAM: ") (host-write-udec n) (host-write-string " halfwords differ") (host-newline)
+    n))
+
 (defun over-its-table (g)
   "a rectangle of 4-bit texels over its own colour table, which lies in its first row -> how many of its pixels have the old colours"
   (declare (type prim g))
@@ -71,6 +106,8 @@
       (setf (aref (gpu-vram *hand*) i) h (aref (gpu-vram *rules*) i) h)))
   (let ((wrong (both-ways 100)))
     (declare (type u32 wrong))
+    (setq wrong (+ wrong (blocks-both-ways 160)))
+    (setq wrong (+ wrong (vrams-differ)))
     (setq *by-hand* 1)
     (host-write-string "a rectangle over its own colour table, pixels of 256 with the colours from before it: by hand ")
     (host-write-udec (over-its-table *hand*))

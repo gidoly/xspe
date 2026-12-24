@@ -1,6 +1,6 @@
 ;; the PS1 GPU's primitives through the presenter's exact rasterizer
 ;; (src/present/raster.lisp) against its reference rasterizer
-;; (src/isa/psxgpu/raster.lisp): a stream of random GP0 commands (every
+;; (src/isa/psxgpu/draw.lisp): a stream of random GP0 commands (every
 ;; polygon, line and rectangle flag, the drawing environment, fills,
 ;; copies, transfers from the CPU) goes through gp0-write; each primitive the
 ;; abstract state holds is also drawn on the device (GPU-DRAWN), what VRAM

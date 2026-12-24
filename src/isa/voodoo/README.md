@@ -182,7 +182,7 @@ no special case.
   its triangleCMD of value 0 whatever the winding are checked on the
   reference only, not on a card (refs.md [VDGAPS]).
 * The NDS's 3D engine has no description for the presenter (rules
-  nds-spans): its picture is the reference rasterizer's, in both modes.
+  nds-spans): the processor draws its picture, in both modes.
 * The SST-1 cannot hold the PS1's VRAM (rows of 960 at most):
   `present-raster-open` refuses it, and the PS1 shows pictures.
 * On MS-DOS the screen resolute is stubs: the card is the display, a shot
