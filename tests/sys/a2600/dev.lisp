@@ -516,6 +516,36 @@
 
 ;;; ---- the picture ----------------------------------------------------------------------------------------
 
+(defun colour (c) "the byte C of a colour register, #xRRGGBB" (declare (type u8 c)) (ash (pal-byte c) -8))
+
+(defun dot-of (p0 p1 m0 m1 bl x)
+  "the dot X of a line that has the objects' outputs P0 to BL everywhere, and the registers as they are"
+  (declare (type u32 p0 p1 m0 m1 bl x))
+  (dotimes (i +win-w+) (tia-picture-dot i 0 p0 p1 m0 m1 bl 0))
+  (tia-picture-line 0)
+  (tia-picture-pixel x 0))
+
+(defun test-short-frame ()
+  "a frame that VSYNC ends in the middle of a row: that row is dark from there on, and so are those below, where the beam never comes"
+  (tia-power-on)
+  (dotimes (frame 2)
+    (setq *frame-lines* (win-first) *hclk* 0)
+    (tia-write #x09 (if (= frame 0) #x24 #x56))    ; COLUBK
+    (dotimes (i (if (= frame 0) (* 5 228) (+ (* 2 228) 68 80))) (tia-tick))
+    (when (= frame 0) (tia-picture-finish)))       ; the first one is shown
+  (tia-write #x00 2)
+  (tia-write #x00 0)
+  (check "VSYNC's end ends the frame" *frame-lines* 0)
+  (check "the row before is the frame's" (tia-picture-pixel 159 1) (colour #x56))
+  (check "so is the begun row up to the beam" (tia-picture-pixel 79 2) (colour #x56))
+  (check "from the beam on it is dark" (tia-picture-pixel 80 2) (colour 0))
+  (check "a row below is dark, whatever the last frame had there" (tia-picture-pixel 0 3) (colour 0))
+  (check "so is the last one" (tia-picture-pixel 159 (- (win-height) 1)) (colour 0))
+  (tia-write #x00 2)
+  (tia-write #x00 0)
+  (check "a frame without a row leaves the picture" (tia-picture-pixel 159 1) (colour #x56))
+  nil)
+
 (defun test-picture ()
   "the write-commit grid, the priority encoder with the score mode, and the playfield's cells"
   (boot-image +cart-4k+ *img-spin*)
@@ -540,43 +570,43 @@
   ;; and the same four cells again over the right half [SPG 5.0]
   (setf (aref *tia-r* #x0E) 0 (aref *tia-r* #x0F) 0)
   (tia-pf-latch)
-  (check "PF0's cell 0 lights pixel 0" (tia-pf-pixel 0) 1)
-  (check "PF0's cell 3 lights pixel 12" (tia-pf-pixel 12) 1)
-  (check "the right half repeats PF0's cells: pixel 88 is lit" (tia-pf-pixel 88) 1)
-  (check "PF1's cell leaves pixel 16 dark" (tia-pf-pixel 16) 0)
-  (check "PF1's cell leaves pixel 96 dark" (tia-pf-pixel 96) 0)
-  ;; the priority encoder, with the colours on hand [SPG TIA 1A 8.5C and 9B]
   (setf (aref *tia-r* #x06) #x11                 ; COLUP0
         (aref *tia-r* #x07) #x22                 ; COLUP1
         (aref *tia-r* #x08) #x33                 ; COLUPF
         (aref *tia-r* #x09) #x00)                ; COLUBK
+  (check "PF0's cell 0 lights pixel 0" (dot-of 0 0 0 0 0 0) (colour #x33))
+  (check "PF0's cell 3 lights pixel 12" (dot-of 0 0 0 0 0 12) (colour #x33))
+  (check "the right half repeats PF0's cells: pixel 88 is lit" (dot-of 0 0 0 0 0 88) (colour #x33))
+  (check "PF1's cell leaves pixel 16 dark" (dot-of 0 0 0 0 0 16) (colour #x00))
+  (check "PF1's cell leaves pixel 96 dark" (dot-of 0 0 0 0 0 96) (colour #x00))
+  ;; the priority encoder [SPG TIA 1A 8.5C and 9B]
   (m6502-bus-write8 #x000A #x04)                 ; CTRLPF D2: the playfield and the ball in front
   (tia-tick)
   (tia-tick)
   (check "the playfield in front, no score mode: COLUPF on the left half"
-         (tia-pixel 0 0 0 0 0 1 10) #x33)
+         (dot-of 0 0 0 0 0 10) (colour #x33))
   (check "the playfield in front, no score mode: COLUPF on the right half"
-         (tia-pixel 0 0 0 0 0 1 90) #x33)
+         (dot-of 0 0 0 0 0 90) (colour #x33))
   (m6502-bus-write8 #x000A #x00)                 ; no priority: the players win
   (tia-tick)
   (tia-tick)
   (check "no priority: player 0 takes COLUP0 over the playfield"
-         (tia-pixel 1 0 0 0 0 1 10) #x11)
+         (dot-of 1 0 0 0 0 10) (colour #x11))
   (check "no priority: player 1 takes COLUP1 over the playfield"
-         (tia-pixel 0 1 0 0 0 1 10) #x22)
+         (dot-of 0 1 0 0 0 10) (colour #x22))
   (check "no priority: the ball takes COLUPF over the playfield"
-         (tia-pixel 0 0 0 0 1 1 10) #x33)
+         (dot-of 0 0 0 0 1 10) (colour #x33))
   (m6502-bus-write8 #x000A #x06)                 ; D2 and D1: priority and the score mode
   (tia-tick)
   (tia-tick)
   (check "the playfield in front, score mode: COLUP0 on the left half"
-         (tia-pixel 0 0 0 0 0 1 10) #x11)
+         (dot-of 0 0 0 0 0 10) (colour #x11))
   (check "the playfield in front, score mode: COLUP1 on the right half"
-         (tia-pixel 0 0 0 0 0 1 90) #x22)
+         (dot-of 0 0 0 0 0 90) (colour #x22))
   (check "the ball in front, score mode: the ball keeps COLUPF on the left"
-         (tia-pixel 0 0 0 0 1 0 10) #x33)
+         (dot-of 0 0 0 0 1 20) (colour #x33))
   (check "the ball in front, score mode: the ball keeps COLUPF on the right"
-         (tia-pixel 0 0 0 0 1 0 90) #x33)
+         (dot-of 0 0 0 0 1 100) (colour #x33))
   ;; a wrap that a strobe's level holds: neither the count nor the latch moves
   ;; [MISSINGNO counter.rs]
   (setq *hclk* 100)
@@ -619,6 +649,7 @@
   (test-input)
   (test-button)
   (test-picture)
+  (test-short-frame)
   (test-wsync)
   (test-frame)
   (format t "failures: ~D~%" *fails*))

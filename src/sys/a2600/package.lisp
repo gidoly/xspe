@@ -30,7 +30,7 @@
     #:*hclk* #:*tia-r* #:tia-read #:tia-write #:tia-tick #:tia-power-on
     #:*vsync* #:*wsync* #:*cclk* #:*latch0* #:*latch1* #:*inpt-charge*
     ;; the picture: the line's registers, the objects' positions, the frame (tia.lisp)
-    #:*pix* #:*pf-lat* #:win-first #:win-height #:+win-w+ #:+win-h+ #:pal-byte
+    #:*pf-lat* #:win-first #:win-height #:+win-w+ #:+win-h+ #:pal-byte
     ;; the frame in a window (show.lisp)
     #:a2600-show
     ;; the palette (pal.lisp)
