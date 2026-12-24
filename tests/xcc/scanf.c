@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* xcc's sscanf (tools/xcc/libc/stdio.c) against the host's: each check scans
+/* xcc's sscanf (src/lib/libc/scanf.lisp) against the host's: each check scans
  * its input, prints what it assigned, and gives back sscanf's count (EOF as
  * its 64-bit two's complement). Lowered with the library it runs on the
  * bitcode's sys call; built by the C compiler of the build it runs on the

@@ -14,7 +14,7 @@ answered by the platform's resolute, its exit status the binary's. `-DXSPE_MACHI
 ## Use
 
 ```sh
-xcc --exe hello.exe hello.c tools/xcc/libc/start.c tools/xcc/libc/stdio.c tools/xcc/libc/sys.c \
+xcc --exe hello.exe hello.c tools/xcc/libc/start.c tools/xcc/libc/sys.c \
     tools/xcc/libc/malloc.c tools/xcc/libc/ctype.c tools/xcc/libc/stdlib.c
 build-cbc/kit --deterministic --log 0 hello.exe -- one two
 ```

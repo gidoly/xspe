@@ -176,6 +176,7 @@ extern int errno;
 #define EACCES 13
 #define EIO 5
 #define EBADF 9
+#define EILSEQ 84
 #define ENOTDIR 20
 #define EISDIR 21
 #define EMFILE 24
@@ -237,9 +238,13 @@ extern int errno;
          "#include <stddef.h>
 #include <stdarg.h>
 #include <sys/types.h>
-typedef struct __FILE FILE; typedef long fpos_t; extern FILE *stdin, *stdout, *stderr; int printf(const char *__restrict f, ...); int fprintf(FILE *__restrict o, const char *__restrict f, ...); int puts(const char *s); int putchar(int c); int fputs(const char *__restrict s, FILE *__restrict o); int fputc(int c, FILE *o); int putc(int c, FILE *o); size_t fwrite(const void *__restrict p, size_t s, size_t n, FILE *__restrict o); int sprintf(char *__restrict d, const char *__restrict f, ...); int snprintf(char *__restrict d, size_t n, const char *__restrict f, ...); int vprintf(const char *__restrict f, va_list a); int vfprintf(FILE *__restrict o, const char *__restrict f, va_list a); int vsprintf(char *__restrict d, const char *__restrict f, va_list a); int vsnprintf(char *__restrict d, size_t n, const char *__restrict f, va_list a); int scanf(const char *__restrict f, ...); int fscanf(FILE *__restrict i, const char *__restrict f, ...); int sscanf(const char *__restrict s, const char *__restrict f, ...); FILE *fopen(const char *__restrict p, const char *__restrict m); FILE *freopen(const char *__restrict p, const char *__restrict m, FILE *__restrict f); FILE *fdopen(int fd, const char *m); int fclose(FILE *f); int fflush(FILE *f); size_t fread(void *__restrict p, size_t s, size_t n, FILE *__restrict f); int fgetc(FILE *f); int getc(FILE *f); int getchar(void); int ungetc(int c, FILE *f); char *fgets(char *__restrict s, int n, FILE *__restrict f); int fseek(FILE *f, long o, int w); long ftell(FILE *f); int fseeko(FILE *f, off_t o, int w); off_t ftello(FILE *f); void rewind(FILE *f); int feof(FILE *f); int ferror(FILE *f); void clearerr(FILE *f); int fileno(FILE *f); void perror(const char *s); int setvbuf(FILE *__restrict f, char *__restrict b, int m, size_t n); FILE *tmpfile(void); int remove(const char *p); int rename(const char *a, const char *b); FILE *popen(const char *c, const char *m); int pclose(FILE *f); FILE *open_memstream(char **p, size_t *n); FILE *fmemopen(void *__restrict b, size_t n, const char *__restrict m);
+typedef struct __FILE FILE; typedef long fpos_t; extern FILE *stdin, *stdout, *stderr; int printf(const char *__restrict f, ...); int fprintf(FILE *__restrict o, const char *__restrict f, ...); int puts(const char *s); int putchar(int c); int fputs(const char *__restrict s, FILE *__restrict o); int fputc(int c, FILE *o); int putc(int c, FILE *o); size_t fwrite(const void *__restrict p, size_t s, size_t n, FILE *__restrict o); int sprintf(char *__restrict d, const char *__restrict f, ...); int snprintf(char *__restrict d, size_t n, const char *__restrict f, ...); int vprintf(const char *__restrict f, va_list a); int vfprintf(FILE *__restrict o, const char *__restrict f, va_list a); int vsprintf(char *__restrict d, const char *__restrict f, va_list a); int vsnprintf(char *__restrict d, size_t n, const char *__restrict f, va_list a); int vscanf(const char *__restrict f, va_list a); int vfscanf(FILE *__restrict i, const char *__restrict f, va_list a); int vsscanf(const char *__restrict s, const char *__restrict f, va_list a); int fgetpos(FILE *__restrict f, fpos_t *__restrict p); int fsetpos(FILE *f, const fpos_t *p); void setbuf(FILE *__restrict f, char *__restrict b); char *tmpnam(char *s); int scanf(const char *__restrict f, ...); int fscanf(FILE *__restrict i, const char *__restrict f, ...); int sscanf(const char *__restrict s, const char *__restrict f, ...); FILE *fopen(const char *__restrict p, const char *__restrict m); FILE *freopen(const char *__restrict p, const char *__restrict m, FILE *__restrict f); FILE *fdopen(int fd, const char *m); int fclose(FILE *f); int fflush(FILE *f); size_t fread(void *__restrict p, size_t s, size_t n, FILE *__restrict f); int fgetc(FILE *f); int getc(FILE *f); int getchar(void); int ungetc(int c, FILE *f); char *fgets(char *__restrict s, int n, FILE *__restrict f); int fseek(FILE *f, long o, int w); long ftell(FILE *f); int fseeko(FILE *f, off_t o, int w); off_t ftello(FILE *f); void rewind(FILE *f); int feof(FILE *f); int ferror(FILE *f); void clearerr(FILE *f); int fileno(FILE *f); void perror(const char *s); int setvbuf(FILE *__restrict f, char *__restrict b, int m, size_t n); FILE *tmpfile(void); int remove(const char *p); int rename(const char *a, const char *b); FILE *popen(const char *c, const char *m); int pclose(FILE *f); FILE *open_memstream(char **p, size_t *n); FILE *fmemopen(void *__restrict b, size_t n, const char *__restrict m);
 #define EOF (-1)
 #define BUFSIZ 8192
+#define FOPEN_MAX 16
+#define FILENAME_MAX 4096
+#define L_tmpnam 32
+#define TMP_MAX 10000
 #define SEEK_SET 0
 #define SEEK_CUR 1
 #define SEEK_END 2
@@ -330,6 +335,8 @@ static inline void _mm_free(void *__p) { free(__p); }
 #define DBL_MIN 2.2250738585072014e-308
 #define FLT_MANT_DIG 24
 #define DBL_MANT_DIG 53
+#define FLT_MIN_EXP (-125)
+#define DBL_MIN_EXP (-1021)
 #define LDBL_MANT_DIG __LDBL_MANT_DIG__
 #define FLT_DIG 6
 #define DBL_DIG 15
@@ -991,6 +998,34 @@ struct udmabuf_create { uint32_t memfd; uint32_t flags; uint64_t offset; uint64_
         ("alloca.h"
          "#include <stddef.h>
 void *alloca(size_t n);
+")
+        ("wchar.h"
+         "#include <stddef.h>
+#include <stdarg.h>
+#include <stdio.h>
+typedef unsigned int wint_t; typedef struct __mbstate_t { unsigned int __units[4]; unsigned int __n; } mbstate_t; struct tm;
+#define WEOF ((wint_t)-1)
+#define WCHAR_MIN __WCHAR_MIN__
+#define WCHAR_MAX __WCHAR_MAX__
+int wprintf(const wchar_t *__restrict f, ...); int fwprintf(FILE *__restrict s, const wchar_t *__restrict f, ...); int swprintf(wchar_t *__restrict d, size_t n, const wchar_t *__restrict f, ...); int vwprintf(const wchar_t *__restrict f, va_list a); int vfwprintf(FILE *__restrict s, const wchar_t *__restrict f, va_list a); int vswprintf(wchar_t *__restrict d, size_t n, const wchar_t *__restrict f, va_list a);
+int wscanf(const wchar_t *__restrict f, ...); int fwscanf(FILE *__restrict s, const wchar_t *__restrict f, ...); int swscanf(const wchar_t *__restrict d, const wchar_t *__restrict f, ...); int vwscanf(const wchar_t *__restrict f, va_list a); int vfwscanf(FILE *__restrict s, const wchar_t *__restrict f, va_list a); int vswscanf(const wchar_t *__restrict d, const wchar_t *__restrict f, va_list a);
+wint_t fgetwc(FILE *f); wchar_t *fgetws(wchar_t *__restrict s, int n, FILE *__restrict f); wint_t fputwc(wchar_t c, FILE *f); int fputws(const wchar_t *__restrict s, FILE *__restrict f); int fwide(FILE *f, int mode); wint_t getwc(FILE *f); wint_t getwchar(void); wint_t putwc(wchar_t c, FILE *f); wint_t putwchar(wchar_t c); wint_t ungetwc(wint_t c, FILE *f);
+double wcstod(const wchar_t *__restrict s, wchar_t **__restrict e); float wcstof(const wchar_t *__restrict s, wchar_t **__restrict e); long double wcstold(const wchar_t *__restrict s, wchar_t **__restrict e); long wcstol(const wchar_t *__restrict s, wchar_t **__restrict e, int b); long long wcstoll(const wchar_t *__restrict s, wchar_t **__restrict e, int b); unsigned long wcstoul(const wchar_t *__restrict s, wchar_t **__restrict e, int b); unsigned long long wcstoull(const wchar_t *__restrict s, wchar_t **__restrict e, int b);
+wchar_t *wcscpy(wchar_t *__restrict d, const wchar_t *__restrict s); wchar_t *wcsncpy(wchar_t *__restrict d, const wchar_t *__restrict s, size_t n); wchar_t *wmemcpy(wchar_t *__restrict d, const wchar_t *__restrict s, size_t n); wchar_t *wmemmove(wchar_t *d, const wchar_t *s, size_t n); wchar_t *wcscat(wchar_t *__restrict d, const wchar_t *__restrict s); wchar_t *wcsncat(wchar_t *__restrict d, const wchar_t *__restrict s, size_t n);
+int wcscmp(const wchar_t *a, const wchar_t *b); int wcscoll(const wchar_t *a, const wchar_t *b); int wcsncmp(const wchar_t *a, const wchar_t *b, size_t n); size_t wcsxfrm(wchar_t *__restrict d, const wchar_t *__restrict s, size_t n); int wmemcmp(const wchar_t *a, const wchar_t *b, size_t n);
+wchar_t *wcschr(const wchar_t *s, wchar_t c); size_t wcscspn(const wchar_t *s, const wchar_t *set); wchar_t *wcspbrk(const wchar_t *s, const wchar_t *set); wchar_t *wcsrchr(const wchar_t *s, wchar_t c); size_t wcsspn(const wchar_t *s, const wchar_t *set); wchar_t *wcsstr(const wchar_t *s, const wchar_t *n); wchar_t *wcstok(wchar_t *__restrict s, const wchar_t *__restrict set, wchar_t **__restrict p); wchar_t *wmemchr(const wchar_t *s, wchar_t c, size_t n); size_t wcslen(const wchar_t *s); wchar_t *wmemset(wchar_t *s, wchar_t c, size_t n);
+size_t wcsftime(wchar_t *__restrict d, size_t n, const wchar_t *__restrict f, const struct tm *__restrict t);
+wint_t btowc(int c); int wctob(wint_t c); int mbsinit(const mbstate_t *ps); size_t mbrlen(const char *__restrict s, size_t n, mbstate_t *__restrict ps); size_t mbrtowc(wchar_t *__restrict w, const char *__restrict s, size_t n, mbstate_t *__restrict ps); size_t wcrtomb(char *__restrict s, wchar_t c, mbstate_t *__restrict ps); size_t mbsrtowcs(wchar_t *__restrict d, const char **__restrict s, size_t n, mbstate_t *__restrict ps); size_t wcsrtombs(char *__restrict d, const wchar_t **__restrict s, size_t n, mbstate_t *__restrict ps);
+")
+        ("wctype.h"
+         "#include <wchar.h>
+typedef int wctype_t; typedef int wctrans_t;
+int iswalnum(wint_t c); int iswalpha(wint_t c); int iswblank(wint_t c); int iswcntrl(wint_t c); int iswdigit(wint_t c); int iswgraph(wint_t c); int iswlower(wint_t c); int iswprint(wint_t c); int iswpunct(wint_t c); int iswspace(wint_t c); int iswupper(wint_t c); int iswxdigit(wint_t c); wint_t towlower(wint_t c); wint_t towupper(wint_t c); int iswctype(wint_t c, wctype_t t); wctype_t wctype(const char *p); wint_t towctrans(wint_t c, wctrans_t t); wctrans_t wctrans(const char *p);
+")
+        ("uchar.h"
+         "#include <wchar.h>
+typedef unsigned char char8_t; typedef __UINT16_TYPE__ char16_t; typedef __UINT32_TYPE__ char32_t;
+size_t mbrtoc8(char8_t *__restrict c, const char *__restrict s, size_t n, mbstate_t *__restrict ps); size_t c8rtomb(char *__restrict s, char8_t c, mbstate_t *__restrict ps); size_t mbrtoc16(char16_t *__restrict c, const char *__restrict s, size_t n, mbstate_t *__restrict ps); size_t c16rtomb(char *__restrict s, char16_t c, mbstate_t *__restrict ps); size_t mbrtoc32(char32_t *__restrict c, const char *__restrict s, size_t n, mbstate_t *__restrict ps); size_t c32rtomb(char *__restrict s, char32_t c, mbstate_t *__restrict ps);
 ")))
   
     ;; GCC's built-in forms of library functions [GCC16]: each is the function declared with its type, under the

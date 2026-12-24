@@ -32,7 +32,9 @@ foreach(f src/core/package.lisp src/core/types.lisp src/core/abi.lisp src/core/b
         tools/xcc/rust/toir.lisp tools/xcc/src/rsfront.lisp
         tools/xcc/src/lstmt.lisp tools/xcc/src/lout.lisp tools/xcc/src/main.lisp
         src/lib/libc/package.lisp src/lib/libc/form.lisp src/lib/libc/glibc.lisp src/lib/libc/string.lisp
-        src/lib/libc/strsys.lisp src/lib/libc/posix.lisp tools/xcc/src/libc.lisp)
+        src/lib/libc/strsys.lisp src/lib/libc/posix.lisp tools/xcc/src/libc.lisp
+        src/lib/libc/cform.lisp src/lib/libc/stdio.lisp src/lib/libc/printf.lisp src/lib/libc/scanf.lisp
+        tools/xcc/src/libcc.lisp)
     if(f STREQUAL "gen_targets")
         list(APPEND xcc_lisp ${XCC_TARGETS_LISP})
     elseif(f STREQUAL "gen_cpumodel")

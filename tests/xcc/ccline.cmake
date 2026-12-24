@@ -57,7 +57,7 @@ function(round_trip name flags)
 endfunction()
 
 round_trip(link "" ${t}/link_a.c ${t}/link_b.c)
-round_trip(printf "" ${t}/printf.c ${lib}/stdio.c ${lib}/sys.c ${lib}/malloc.c ${lib}/ctype.c
+round_trip(printf "" ${t}/printf.c ${lib}/sys.c ${lib}/malloc.c ${lib}/ctype.c
     ${lib}/stdlib.c)
 file(GLOB self ${lib}/*.c)
 list(APPEND self ${t}/process.c)

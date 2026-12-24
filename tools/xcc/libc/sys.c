@@ -66,7 +66,7 @@ atexit(void (*f)(void))
 	return 0;
 }
 
-/* stdio.c's, once a stream was written: what the streams hold, written */
+/* <stdio.h>'s (src/lib/libc/stdio.lisp), once a stream was written: what the streams hold, written */
 void (*__xcc_at_exit_flush)(void);
 
 /* the handlers, the last registered first, the streams flushed, then the end */

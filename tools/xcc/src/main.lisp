@@ -2145,7 +2145,7 @@
              (when (and (or (= (ag nso) 0) (tg-win-p (mn tg))) (= (mn no-libc) 0))
                (macrolet ((add-libc ()
                             `(progn
-                               ,@(loop for f in '("stdio.c" "scanf.c" "sys.c" "malloc.c"
+                               ,@(loop for f in '("sys.c" "malloc.c"
                                                   "ctype.c" "stdlib.c" "strtod.c" "math.c" "proc.c" "pthread.c")
                                        collect `(list-add 0 (st-join-slash dir ,f))))))
                  (add-libc)))
@@ -2213,7 +2213,10 @@
    host, whose C library the image is called into. -ffreestanding links the library as a hosted program's
    (GCC's way)"
   (when (and (= (mn no-libc) 0) (= (ag nso) 0))
-    (lc-add-unit (mn native-memory))))
+    ;; the DEFCFUN unit first: what it uses of <string.h> is then seen
+    (when (= (lcc-add-unit (mn native-memory)) 1) (return-from provide-libc 1))
+    (lc-add-unit (mn native-memory)))
+  0)
 
 (defun main-units ()
   "main.c's main: each unit -> the exit status"
@@ -2348,7 +2351,7 @@
       (when (or (= (mn want-c) 1) (= (mn want-e) 1) (= (mn want-m) 1)) (return-from run 0))
       (when (= (mn link-mode) 1)
         (when (> nmember 0) (link-select-members npath nmember))
-        (provide-libc)
+        (when (= (provide-libc) 1) (return-from run 1))
         (setf (lw eh-native) 0)
         (setf (lw tg) (mn tg) (lw base) (if (and (or (= (mn tg) +tg-x86-64-win64+) (= (mn host-os) 3)) (= (mn base) #x10000)) #x10000000 (mn base)))
         (return-from run
@@ -2357,7 +2360,7 @@
               0
               1)))
       (when (/= (mn want-code) 0)
-        (provide-libc)
+        (when (= (provide-libc) 1) (return-from run 1))
         (when (/= (tx full) 0) (return-from run (say-full)))
         (setf (lw eh-native) (mn exceptions))
         (setf (lw tg) (mn tg) (lw base) (if (and (= (mn native-memory) 1) (or (= (mn tg) +tg-x86-64-win64+) (= (mn host-os) 3)) (= (mn base) #x10000)) #x10000000 (mn base)))

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* xcc's printf family (tools/xcc/libc/stdio.c) against the host's: each
+/* xcc's printf family (src/lib/libc/printf.lisp) against the host's: each
  * check prints its lines with printf and gives back what snprintf counted.
  * Lowered with the library it runs on the bitcode's sys call; built by the C
  * compiler of the build it runs on the host's C library (driver.c); the

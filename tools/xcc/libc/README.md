@@ -20,8 +20,6 @@ standard and IEEE 754 allow, not bit for bit another library's.
 | `sys.c` | the page source of `malloc` (the sys call map), `exit`, `_Exit`, `atexit`, `abort`, `getpid`, `getenv`, `clock_gettime`, `time`, and `open`, `read`, `write`, `close`, `lseek`, `unlink` over the sys call's files |
 | `start.c` | a program's start: its arguments, `main`, `exit` (only a program with a `main` takes it) |
 | `math.c` | the `<math.h>` functions ctil calls, within the error the file states |
-| `stdio.c` | `<stdio.h>`: streams over the sys call's files, and the printf family, its floating conversions exact |
-| `scanf.c` | `sscanf` and `vsscanf`, every C23 conversion but `long double`'s (no value in the bitcode: the scan stops there); it calls `strtod.c` |
 | `strtod.c` | `strtod`, `strtof`, `atof`, correctly rounded ([CLINGER90]) |
 | `proc.c` | POSIX's calls of a process over the sys calls 14 to 32: `fork` (with `pthread_atfork`'s handlers), `execv`, `execvp`, `waitpid`, `umask`, `chmod`, `fchmod`, `shmget`, `shmat`, `shmdt`, `shmctl`, `gethostname`, `getcwd`, pipes, `dup2`, `kill`, `poll`, `alarm`, `signal` and `sigaction` (a handler is a function of the image), the signal sets, `prctl`'s `PR_SET_PDEATHSIG`, `sysconf`'s processors, `stat`, a directory's names, `realpath`, `futimens`, `_exit`, `getrlimit`, `setrlimit` ([POSIX]) |
 | `pthread.c` | `<pthread.h>` of one thread: `pthread_create` gives `EAGAIN` (B3 in `tools/xcc/README.md`), a mutex is a word, a wait that could never end ends the program with 134 and a line |
@@ -30,7 +28,7 @@ A program takes the library by naming its files with its own:
 `xcc --bitcode prog.c tools/xcc/libc/*.c`. The declarations are xcc's
 built-in headers (`tools/xcc/src/ppdata.lisp`).
 
-`<string.h>` is not a file here: it is declared in Lisp
+`<string.h>`, `<stdio.h>`, `<wchar.h>`, `<wctype.h>` and `<uchar.h>` are not files here: they are declared in Lisp
 ([src/lib/libc](../../../src/lib/libc/README.md)) and built into xcc, which adds
 to a program the functions that it uses and no file of it defines. No file is
 read or parsed for them. A function that a file of the program defines is that
@@ -65,11 +63,6 @@ host's shared libraries.
   One thread only, for now.
 * `realloc(p, 0)`, which C23 leaves undefined, frees `p` and returns `NULL`,
   as glibc does.
-* The printf family writes a double's exact value in base 10^9 (at most 767
-  digits) and rounds it once, to nearest with ties to even, to the digits
-  asked: every conversion is correctly rounded, so the text is glibc's.
-  `%a` is exact too. `long double` has no value in the bitcode: `%Lf` writes
-  `<long double>`.
 * `strtod` and `strtof` start from the first 19 digits and step one unit at a
   time, comparing the exact value with the halfway point in big integers
   ([CLINGER90]); 800 digits and a 1 for any after them decide every case.
@@ -92,6 +85,6 @@ resolute.
   (B1 to B8: the files, `mmap`, threads, signals, `ioctl`, sockets):
   `tools/xcc/README.md`, "The C library of xcc for a kit".
 
-* `scanf` and `fscanf` (only the string's are done), the rest of `<math.h>`,
+* The rest of `<math.h>`,
   `pow`'s error for an exponent that is not an integer (it grows with
   |y log x|).
