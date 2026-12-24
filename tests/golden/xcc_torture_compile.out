@@ -1,30 +1,31 @@
 # gcc.c-torture, compile: 2003 tests
-#   PASS 1482
+#   PASS 1596
 #   UNCHECKED 0
-#   FAIL 497
+#   FAIL 383
 #   SKIP 11
 #   UNSUPPORTED 13
 # causes of FAIL, most frequent first
-#   75  compile: expected an expression before 'X'
-#   47  compile: not lowered: a bit-field
 #   41  compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-#   37  compile: not lowered: an object of a type with no size
-#   36  compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-#   33  compile: expected 'X' before 'X'
-#   12  compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
-#   11  compile: expected a declaration
-#   8  compile: 'X' is not declared
+#   39  compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
+#   32  compile: not lowered: an object of a type with no size
+#   23  compile: expected 'X' before 'X'
+#   13  compile: expected a declaration
+#   13  compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
+#   9  compile: a member of variable length is not taken
 #   7  compile: an enumeration's underlying type is a standard integer type
 #   7  compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 #   7  compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 #   6  compile: `__label__` is not declared
+#   5  compile: 'X' is not declared
 #   5  compile: not lowered: a string literal with a prefix or an escape not known
+#   5  compile: the attribute section is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 #   5  compile: the attribute transparent_union is not one xcc keeps (it changes what the program computes or how its objects are laid out)
+#   4  compile: an array of 4 GiB or more is not taken
 #   4  compile: not lowered: a compound literal of a type with no size
 #   4  compile: not lowered: a parameter of type long double
 #   4  compile: not lowered: an assignment to an object of type long double
-#   4  compile: the attribute section is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 #   4  compile: xcc: -msse is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
+#   3  compile: `__builtin___memcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
 #   3  compile: `__builtin_setjmp` is not declared (C99 has no implicit declarations, #include its header)
 #   3  compile: `__complex__` is not declared
 #   3  compile: `__imag__` is not declared
@@ -32,10 +33,9 @@
 #   3  compile: a register variable with an asm label is not kept
 #   3  compile: expected a parameter type
 #   3  compile: not lowered: an initialiser of an object of type long double
-#   3  compile: xcc: -fexceptions is not taken: an option of the code: xcc takes only those that change nothing it makes
+#   3  compile: xcc: -fexceptions goes with --native and --exe or --bitcode for x86_64-sysv, whose object cbcaot gives unwind tables, not with -c, the link or another target
 #   3  compile: xcc: -ffast-math is not taken: an option of the code: xcc takes only those that change nothing it makes
 #   3  compile: xcc: -fsave-optimization-record is not taken: an option of the code: xcc takes only those that change nothing it makes
-#   2  compile: `__builtin___memcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
 #   2  compile: `__builtin___snprintf_chk` is not declared (C99 has no implicit declarations, #include its header)
 #   2  compile: `__builtin_alloca` is not declared (C99 has no implicit declarations, #include its header)
 #   2  compile: a variable of type void
@@ -47,6 +47,7 @@
 #   2  compile: not lowered: an assignment to an object of type float _Complex
 #   2  compile: not lowered: an element of a type with no size
 #   2  compile: not lowered: an initialiser of an object of type float _Complex
+#   2  compile: sizeof of a variable length array is not taken: its size is known only when it runs
 #   2  compile: the attribute scalar_storage_order is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 #   2  compile: xcc: -ffunction-sections is not taken: an option of the code: xcc takes only those that change nothing it makes
 #   2  compile: xcc: -fgimple is not taken: an option of the code: xcc takes only those that change nothing it makes
@@ -71,15 +72,18 @@
 #   1  compile: `__real__` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: compile/20100915-1.c: in journal_get_superblock, the call of printk stays a call: it takes variable arguments, or more than 8
 #   1  compile: nested too deeply: xcc takes 68812 levels
+#   1  compile: not lowered: a constant of type unsigned __int128
 #   1  compile: not lowered: a conversion to a value of type union YYSTYPE
 #   1  compile: not lowered: a function's result of type double _Complex
 #   1  compile: not lowered: a function's result of type float _Complex
+#   1  compile: not lowered: a goto to a, which is no label of this function
 #   1  compile: not lowered: a parameter of type double _Complex
 #   1  compile: not lowered: a value of type long double _Complex
 #   1  compile: not lowered: a value of type void
 #   1  compile: not lowered: an argument of type double _Complex
 #   1  compile: not lowered: an initialiser of a static object that is not an arithmetic constant
 #   1  compile: not lowered: an initialiser of an object of type __int128
+#   1  compile: not lowered: an offset of 839909376 bytes from r16: past 16 bits
 #   1  compile: not lowered: pointer arithmetic of a type with no size
 #   1  compile: not lowered: setjmp with 0 arguments: it takes 1
 #   1  compile: the attribute common is not one xcc keeps (it changes what the program computes or how its objects are laid out)
@@ -127,7 +131,6 @@
 #   1  compile: xcc: -std=c89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, their gnu forms, gnu89 and gnu90
 #   1  compile: xcc: a capacity is full (15, #pragma pack(push) stack (64)): build xcc with a greater xcc-* setting (tools/xcc/src/text.lisp)
 # each test that does not pass
-20000224-1.c FAIL compile: 'X' is not declared
 20000326-2.c FAIL compile: `__label__` is not declared
 20000518-1.c FAIL compile: `__label__` is not declared
 20000701-1.c FAIL compile: not lowered: a value of type void
@@ -137,13 +140,9 @@
 20000923-1.c FAIL compile: not lowered: an object of a type with no size
 20001018-1.c FAIL compile: not lowered: an object of a type with no size
 20001116-1.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
-20001121-1.c FAIL compile: expected an expression before 'X'
 20001205-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 20001212-1.c FAIL compile: not lowered: an assignment to an object of type long double
-20001221-1.c FAIL compile: expected an expression before 'X'
 20001222-1.c FAIL compile: expected 'X' before 'X'
-20010102-1.c FAIL compile: not lowered: a bit-field
-20010118-1.c FAIL compile: expected an expression before 'X'
 20010124-1.c FAIL compile: expected 'X' before 'X'
 20010202-1.c FAIL compile: 'X' is not declared
 20010226-1.c FAIL compile: expected 'X' before 'X'
@@ -151,10 +150,9 @@
 20010327-1.c FAIL compile: a variable of type void
 20010421-1.c FAIL compile: not lowered: an assignment to an object of type long double
 20010510-1.c FAIL compile: unknown directive #ident
-20010605-1.c FAIL compile: expected 'X' before 'X'
+20010605-1.c FAIL compile: a member of variable length is not taken
 20010903-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 20010903-2.c FAIL compile: expected 'X' before 'X'
-20011010-1.c FAIL compile: expected an expression before 'X'
 20011023-1.c FAIL compile: expected 'X' before 'X'
 20011029-1.c FAIL compile: `__builtin_setjmp` is not declared (C99 has no implicit declarations, #include its header)
 20011114-1.c FAIL compile: a variable of type void
@@ -162,47 +160,38 @@
 20011119-2.c FAIL compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 20011205-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 20011217-2.c FAIL compile: expected a declaration
-20020121-1.c FAIL compile: not lowered: a bit-field
 20020210-1.c FAIL compile: 'X' is not declared
 20020309-1.c FAIL compile: expected 'X' before 'X'
-20020312-1.c FAIL compile: expected an expression before 'X'
+20020312-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 20020807-1.c FAIL compile: not lowered: an object of a type with no size
 20021008-1.c FAIL compile: not lowered: an initialiser of an object of type long double
-20021108-1.c FAIL compile: expected an expression before 'X'
 20021110.c FAIL compile: not lowered: pointer arithmetic of a type with no size
 20021204-1.c FAIL compile: expected 'X' before 'X'
-20030224-1.c FAIL compile: not lowered: an object of a type with no size
+20030224-1.c FAIL compile: a member of variable length is not taken
 20030305-1.c UNSUPPORTED dg-error: diagnostics are not matched
 20030418-1.c FAIL compile: expected 'X' before 'X'
-20030530-3.c FAIL compile: expected an expression before 'X'
-20030704-1.c FAIL compile: not lowered: a bit-field
 20030716-1.c FAIL compile: 'X' is not declared
 20030903-1.c FAIL compile: expected a parameter type
 20030910-1.c FAIL compile: `__complex` is not declared
 20031011-1.c FAIL compile: expected 'X' before 'X'
-20031023-1.c FAIL compile: not lowered: an object of a type with no size
-20031023-2.c FAIL compile: not lowered: an object of a type with no size
-20031023-3.c FAIL compile: not lowered: an object of a type with no size
-20031203-3.c FAIL compile: expected an expression before 'X'
+20031023-1.c FAIL compile: an array of 4 GiB or more is not taken
+20031023-2.c FAIL compile: an array of 4 GiB or more is not taken
+20031023-3.c FAIL compile: an array of 4 GiB or more is not taken
 20031208-1.c FAIL compile: not lowered: an initialiser of an object of type long double
 20040101-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-20040130-1.c FAIL compile: not lowered: a bit-field
 20040202-1.c FAIL compile: `__builtin_extract_return_addr` is not declared (C99 has no implicit declarations, #include its header)
 20040310-1.c FAIL compile: expected 'X' before 'X'
 20040317-1.c FAIL compile: 'X' is not declared
 20040317-3.c FAIL compile: expected 'X' before 'X'
 20040323-1.c FAIL compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 20040611-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-20040614-1.c FAIL compile: expected an expression before 'X'
 20040709-1.c FAIL compile: not lowered: a value of type long double
 20040901-1.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 20041026-1.c FAIL compile: not lowered: a parameter of type long double
 20041119-1.c FAIL compile: a register variable with an asm label is not kept
 20050119-1.c FAIL compile: expected 'X' before 'X'
 20050122-2.c FAIL compile: `__label__` is not declared
-20050510-1.c FAIL compile: expected an expression before 'X'
-20050801-2.c FAIL compile: not lowered: an object of a type with no size
-20060202-1.c FAIL compile: not lowered: a bit-field
+20050801-2.c FAIL compile: a member of variable length is not taken
 20060217-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 20060625-1.c FAIL compile: not lowered: an initialiser of an object of type float _Complex
 20060826-1.c FAIL compile: not lowered: an argument of type double _Complex
@@ -211,86 +200,52 @@
 20070603-2.c FAIL compile: `__real__` is not declared (C99 has no implicit declarations, #include its header)
 20070915-1.c FAIL compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)
 20071107-1.c FAIL compile: expected a declaration
-20071108-1.c FAIL compile: not lowered: an object of a type with no size
+20071108-1.c FAIL compile: sizeof of a variable length array is not taken: its size is known only when it runs
 20071117-1.c FAIL compile: `__builtin_stack_save` is not declared (C99 has no implicit declarations, #include its header)
-20071128-1.c FAIL compile: not lowered: a bit-field
 20080114-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 20080628-1.c FAIL compile: not lowered: an assignment to an object of type long double
 20090721-1.c FAIL compile: xcc: -fno-tree-sra is not taken: an option of the code: xcc takes only those that change nothing it makes
-20090907-1.c FAIL compile: expected an expression before 'X'
 20100915-1.c FAIL compile: compile/20100915-1.c: in journal_get_superblock, the call of printk stays a call: it takes variable arguments, or more than 8
 20101216-1.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
-20110131-1.c FAIL compile: expected an expression before 'X'
-20110902.c FAIL compile: expected an expression before 'X'
 20111209-1.c SKIP dg-do: not this target
 20120727-1.c FAIL compile: xcc: -mfpmath=387 is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
 20120727-2.c FAIL compile: xcc: -mfpmath=387 is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
-20121107-1.c FAIL compile: expected an expression before 'X'
 20161123-1.c FAIL compile: not lowered: a parameter of type long double
 20180309-1.c FAIL compile: `__builtin_frame_address` is not declared (C99 has no implicit declarations, #include its header)
-20190827-1.c FAIL compile: expected an expression before 'X'
-20191015-1.c FAIL compile: not lowered: a bit-field
-20191015-2.c FAIL compile: not lowered: a bit-field
-20200105-1.c FAIL compile: not lowered: a bit-field
-20200105-2.c FAIL compile: not lowered: a bit-field
-20200105-3.c FAIL compile: not lowered: a bit-field
-920301-1.c FAIL compile: expected an expression before 'X'
+20190827-1.c FAIL compile: the attribute section is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 920415-1.c FAIL compile: `__label__` is not declared
-920428-3.c FAIL compile: expected an expression before 'X'
-920428-5.c FAIL compile: not lowered: a bit-field
-920501-1.c FAIL compile: expected an expression before 'X'
+920428-4.c FAIL compile: a member of variable length is not taken
+920501-16.c FAIL compile: a member of variable length is not taken
 920501-22.c FAIL compile: not lowered: an object of a type with no size
-920501-3.c FAIL compile: not lowered: a bit-field
-920501-7.c FAIL compile: expected an expression before 'X'
-920502-1.c FAIL compile: expected 'X' before 'X'
 920520-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 920521-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 920624-1.c FAIL compile: not lowered: an object of a type with no size
-920625-1.c FAIL compile: not lowered: a bit-field
 920625-2.c FAIL compile: not lowered: a string literal with a prefix or an escape not known
-920808-1.c FAIL compile: expected an expression before 'X'
-920825-1.c FAIL compile: not lowered: a bit-field
-920826-1.c FAIL compile: expected 'X' before 'X'
-920831-1.c FAIL compile: expected 'X' before 'X'
 920928-1.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
 920928-4.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
 920928-5.c FAIL compile: not lowered: an object of a type with no size
 920928-6.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
-921012-1.c FAIL compile: expected an expression before 'X'
-921019-1.c FAIL compile: not lowered: a bit-field
 921203-1.c FAIL compile: not lowered: an object of a type with no size
 930118-1.c FAIL compile: `__label__` is not declared
-930217-1.c FAIL compile: not lowered: a bit-field
 930326-1.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
 930506-2.c FAIL compile: expected 'X' before 'X'
-930513-1.c FAIL compile: not lowered: a bit-field
-930702-1.c FAIL compile: expected an expression before 'X'
-931018-1.c FAIL compile: expected an expression before 'X'
-931031-1.c FAIL compile: not lowered: a bit-field
-941014-4.c FAIL compile: expected an expression before 'X'
 941019-1.c FAIL compile: expected a declaration
 950610-1.c FAIL compile: 'X' is not declared
-950613-1.c FAIL compile: expected an expression before 'X'
 950919-1.c FAIL compile: #if: cannot evaluate the expression
 950922-1.c FAIL compile: not lowered: a string literal with a prefix or an escape not known
 951116-1.c FAIL compile: expected 'X' before 'X'
 951128-1.c FAIL compile: not lowered: an object of a type with no size
 951222-1.c FAIL compile: not lowered: setjmp with 0 arguments: it takes 1
 960201-1.c FAIL compile: the attribute transparent_union is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-961203-1.c FAIL compile: not lowered: a bit-field
+961203-1.c FAIL compile: not lowered: an offset of 839909376 bytes from r16: past 16 bits
 980506-2.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 981001-2.c FAIL compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-981001-4.c FAIL compile: expected an expression before 'X'
 981006-1.c UNSUPPORTED dg-bogus: diagnostics are not matched
 981223-1.c FAIL compile: expected a declaration
 990117-1.c FAIL compile: expected a declaration
-990517-1.c FAIL compile: expected an expression before 'X'
-990519-1.c FAIL compile: not lowered: a bit-field
-990829-1.c FAIL compile: not lowered: a bit-field
 991213-1.c FAIL compile: expected 'X' before 'X'
-991213-3.c FAIL compile: expected 'X' before 'X'
 acc1.c FAIL compile: xcc: -ffast-math is not taken: an option of the code: xcc takes only those that change nothing it makes
-asmgoto-1.c FAIL compile: expected an expression before 'X'
+asmgoto-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 asmgoto-2.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 asmgoto-3.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 asmgoto-4.c FAIL compile: xcc: -fdump-rtl-reload is not taken: an option of the code: xcc takes only those that change nothing it makes
@@ -302,11 +257,8 @@ attr-retain-1.c FAIL compile: the attribute retain is not one xcc keeps (it chan
 attr-retain-2.c FAIL compile: xcc: -ffunction-sections is not taken: an option of the code: xcc takes only those that change nothing it makes
 attr-used-retain-1.c FAIL compile: the attribute section is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 attr-used-retain-2.c FAIL compile: xcc: -ffunction-sections is not taken: an option of the code: xcc takes only those that change nothing it makes
-b2.c FAIL compile: not lowered: a bit-field
 bbb.c FAIL compile: not lowered: an object of a type with no size
-bfins.c FAIL compile: not lowered: a bit-field
-bitf.c FAIL compile: not lowered: a bit-field
-bitfield-1.c FAIL compile: not lowered: a bit-field
+bitfield-1.c FAIL compile: not lowered: a constant of type unsigned __int128
 bitfield-endian-1.c FAIL compile: the attribute scalar_storage_order is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 bitfield-endian-2.c FAIL compile: the attribute scalar_storage_order is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 cc.c FAIL compile: expected 'X' before 'X'
@@ -321,15 +273,10 @@ dce-inline-asm-1.c FAIL compile: not lowered: inline assembly other than an empt
 dce-inline-asm-2.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 debugvlafunction-1.c FAIL compile: not lowered: an object of a type with no size
 dll.c SKIP requires dll
-ext.c FAIL compile: not lowered: a bit-field
 icfmatch.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 init-1.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
-init-2.c FAIL compile: 'X' is not declared
-init-3.c FAIL compile: 'X' is not declared
 inline-asm-1.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-labels-1.c FAIL compile: expected an expression before 'X'
-labels-2.c FAIL compile: expected an expression before 'X'
-labels-3.c FAIL compile: expected an expression before 'X'
+labels-3.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
 limits-caselabels.c FAIL compile: nested too deeply: xcc takes 68812 levels
 limits-externdecl.c FAIL compile: xcc: a capacity is full (15, #pragma pack(push) stack (64)): build xcc with a greater xcc-* setting (tools/xcc/src/text.lisp)
 limits-fnargs.c SKIP requires run_expensive_tests
@@ -339,17 +286,15 @@ mipscop-1.c SKIP dg-do: not this target
 mipscop-2.c SKIP dg-do: not this target
 mipscop-3.c SKIP dg-do: not this target
 mipscop-4.c SKIP dg-do: not this target
-nested-1.c FAIL compile: expected 'X' before 'X'
+nested-1.c FAIL compile: a member of variable length is not taken
 nested-2.c FAIL compile: expected 'X' before 'X'
 nested-3.c FAIL compile: expected 'X' before 'X'
-pc44485.c FAIL compile: expected an expression before 'X'
 pr100106.c FAIL compile: not lowered: an initialiser of an object of type float _Complex
 pr100241-1.c FAIL compile: xcc: -fvisibility=internal is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr100278.c FAIL compile: a register variable with an asm label is not kept
 pr100305.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr10153-1.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr10153-2.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr101642.c FAIL compile: expected an expression before 'X'
 pr101941-1.c FAIL compile: xcc: -fconserve-stack is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr103314-1.c UNSUPPORTED dg-warning: diagnostics are not matched
 pr103376.c FAIL compile: xcc: -Ofast is not taken: this level of optimisation: xcc takes -O, -O0, -O1, -O2, -O3 and -Os
@@ -372,17 +317,14 @@ pr111059-12.c FAIL compile: an enumeration's underlying type is a standard integ
 pr111059-7.c FAIL compile: an enumeration's underlying type is a standard integer type
 pr111059-8.c FAIL compile: an enumeration's underlying type is a standard integer type
 pr111059-9.c FAIL compile: an enumeration's underlying type is a standard integer type
-pr111414-1.c FAIL compile: expected an expression before 'X'
-pr111435-1.c FAIL compile: xcc: -fexceptions is not taken: an option of the code: xcc takes only those that change nothing it makes
+pr111435-1.c FAIL compile: xcc: -fexceptions goes with --native and --exe or --bitcode for x86_64-sysv, whose object cbcaot gives unwind tables, not with -c, the link or another target
 pr111699-1.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr111911-2.c FAIL compile: an enumeration's underlying type is a standard integer type
 pr113221-1.c FAIL compile: xcc: -fno-move-loop-invariants is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr113322-1.c FAIL compile: xcc: -march=sapphirerapids: its cost model is glc (cmake/costauto.cmake), which does not give this core's features: give -march a level or the core of a model (core2, glc (goldencove), nocona, rpl (ra
-pr115143-1.c FAIL compile: expected an expression before 'X'
 pr115143-2.c FAIL compile: xcc: -fgimple is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr115143-3.c FAIL compile: xcc: -fgimple is not taken: an option of the code: xcc takes only those that change nothing it makes
-pr116600.c FAIL compile: expected an expression before 'X'
-pr120250.c FAIL compile: expected 'X' before 'X'
+pr116600.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr122588-1.c FAIL compile: `__builtin_memcmp_eq` is not declared (C99 has no implicit declarations, #include its header)
 pr123069.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr123365.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
@@ -390,10 +332,8 @@ pr123386.c FAIL compile: not lowered: inline assembly other than an empty, a yie
 pr124250.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr17397.c FAIL compile: not lowered: an object of a type with no size
 pr17529.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-pr17913.c FAIL compile: expected an expression before 'X'
-pr18903.c FAIL compile: expected an expression before 'X'
+pr17913.c FAIL compile: not lowered: a goto to a, which is no label of this function
 pr19357.c FAIL compile: not lowered: a function's result of type long double
-pr21356.c FAIL compile: expected an expression before 'X'
 pr21728.c FAIL compile: `__label__` is not declared
 pr21839.c FAIL compile: not lowered: a compound literal of a type with no size
 pr23237.c FAIL compile: the attribute section is not one xcc keeps (it changes what the program computes or how its objects are laid out)
@@ -402,31 +342,23 @@ pr25483.c FAIL compile: xcc: -fmove-loop-invariants is not taken: an option of t
 pr25513.c FAIL compile: not lowered: an assignment to an object of type double _Complex
 pr26781-1.c FAIL compile: not lowered: a string literal with a prefix or an escape not known
 pr26781-2.c FAIL compile: not lowered: a string literal with a prefix or an escape not known
-pr27282.c FAIL compile: not lowered: a bit-field
 pr27341-1.c FAIL compile: `__imag__` is not declared
 pr27341-2.c FAIL compile: not lowered: an assignment to an object of type double _Complex
 pr27528.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-pr27863.c FAIL compile: expected an expression before 'X'
 pr27889.c FAIL compile: expected 'X' before 'X'
-pr28489.c FAIL compile: expected an expression before 'X'
 pr28865.c UNSUPPORTED dg-error: diagnostics are not matched
-pr29128.c FAIL compile: expected an expression before 'X'
 pr29201.c SKIP dg-do: not this target
 pr30132.c FAIL compile: not lowered: a value of type double _Complex
 pr30311.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr30433.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
-pr30984.c FAIL compile: expected 'X' before 'X'
-pr31953.c FAIL compile: not lowered: a bit-field
 pr32349.c FAIL compile: xcc: -fmodulo-sched is not taken: an option of the code: xcc takes only those that change nothing it makes
-pr32571.c FAIL compile: expected an expression before 'X'
-pr32919.c FAIL compile: expected an expression before 'X'
-pr33173.c FAIL compile: expected an expression before 'X'
-pr33382.c FAIL compile: expected an expression before 'X'
+pr33173.c FAIL compile: expected a declaration
+pr33382.c FAIL compile: expected a declaration
 pr33614.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr33617.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr33855.c FAIL compile: not lowered: an assignment to an object of type long double
 pr34334.c FAIL compile: the attribute transparent_union is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr34648.c FAIL compile: xcc: -fexceptions is not taken: an option of the code: xcc takes only those that change nothing it makes
+pr34648.c FAIL compile: xcc: -fexceptions goes with --native and --exe or --bitcode for x86_64-sysv, whose object cbcaot gives unwind tables, not with -c, the link or another target
 pr34808.c FAIL compile: xcc: -fno-tree-dominator-opts is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr34856.c FAIL compile: xcc: -msse is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
 pr34885.c FAIL compile: the attribute transparent_union is not one xcc keeps (it changes what the program computes or how its objects are laid out)
@@ -442,75 +374,53 @@ pr37395.c FAIL compile: not lowered: inline assembly other than an empty, a yiel
 pr37669-2.c FAIL compile: `__builtin___snprintf_chk` is not declared (C99 has no implicit declarations, #include its header)
 pr37669.c FAIL compile: `__builtin___snprintf_chk` is not declared (C99 has no implicit declarations, #include its header)
 pr38360.c FAIL compile: wrong number of arguments (1, expected 2)
-pr38428.c FAIL compile: not lowered: a bit-field
-pr38771.c FAIL compile: expected an expression before 'X'
 pr38789.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr39394.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr39834.c FAIL compile: xcc: -Winline is not taken: warnings: xcc does not know this warning flag
-pr39845.c FAIL compile: not lowered: a bit-field
 pr39928-1.c FAIL compile: xcc: -msse is not taken: a machine option: xcc takes -m32, -m64, -march=, -mtune= and -mcpu=
 pr39928-2.c FAIL compile: not lowered: a function's result of type float _Complex
-pr40204.c FAIL compile: not lowered: a bit-field
-pr40321.c FAIL compile: expected an expression before 'X'
-pr41469.c FAIL compile: xcc: -fexceptions is not taken: an option of the code: xcc takes only those that change nothing it makes
+pr41469.c FAIL compile: xcc: -fexceptions goes with --native and --exe or --bitcode for x86_64-sysv, whose object cbcaot gives unwind tables, not with -c, the link or another target
 pr41987.c FAIL compile: not lowered: an assignment to an object of type float _Complex
 pr42196-1.c FAIL compile: expected a declaration
 pr42196-2.c FAIL compile: expected a declaration
 pr42196-3.c FAIL compile: expected a declaration
 pr42196-4.c FAIL compile: expected a declaration
 pr42398.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-pr42559.c FAIL compile: expected an expression before 'X'
+pr42559.c FAIL compile: `__builtin___memcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
 pr42708-1.c FAIL compile: not lowered: a conversion to a value of type union YYSTYPE
-pr42716.c FAIL compile: expected an expression before 'X'
-pr42717.c FAIL compile: expected an expression before 'X'
+pr42717.c FAIL compile: not lowered: an object of a type with no size
 pr42927.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr42956.c FAIL compile: not lowered: an object of a type with no size
-pr43191.c FAIL compile: not lowered: a bit-field
+pr42956.c FAIL compile: a member of variable length is not taken
 pr43288.c FAIL compile: the attribute common is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr43661.c FAIL compile: expected an expression before 'X'
-pr44119.c FAIL compile: expected an expression before 'X'
+pr44119.c FAIL compile: not lowered: an object of a type with no size
 pr44197.c FAIL compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr44686.c FAIL compile: xcc: -fipa-pta is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr44707.c SKIP dg-do: not this target
-pr44784.c FAIL compile: not lowered: a bit-field
 pr45969-1.c FAIL compile: xcc: -std=c89 is not taken: this version of C: xcc takes -std=c99, c11, c17, c18 and c23, their gnu forms, gnu89 and gnu90
 pr46002.c FAIL compile: xcc: -fira-algorithm=priority is not taken: an option of the code: xcc takes only those that change nothing it makes
-pr46107.c FAIL compile: expected an expression before 'X'
 pr46534.c UNSUPPORTED dg-error: diagnostics are not matched
 pr46547-1.c FAIL compile: not lowered: a value of type long double _Complex
 pr46637.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr46866.c FAIL compile: the attribute transparent_union is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr47150.c FAIL compile: not lowered: an assignment to an object of type float _Complex
-pr47428.c FAIL compile: expected an expression before 'X'
 pr48517.c FAIL compile: not lowered: an object of a type with no size
 pr48641.c FAIL compile: xcc: -fno-tree-ccp is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr48767.c UNSUPPORTED dg-error: diagnostics are not matched
 pr48929.c FAIL compile: xcc: -findirect-inlining is not taken: an option of the code: xcc takes only those that change nothing it makes
-pr49029.c FAIL compile: not lowered: a bit-field
 pr49735.c FAIL compile: the attribute alias is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr50565-1.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
 pr50565-2.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
 pr51077.c FAIL compile: `__builtin___memcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
-pr51247.c FAIL compile: not lowered: a bit-field
 pr51354.c FAIL compile: `__builtin_alloca` is not declared (C99 has no implicit declarations, #include its header)
-pr51495.c FAIL compile: expected an expression before 'X'
-pr51761.c FAIL compile: expected an expression before 'X'
 pr51767.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr52555.c FAIL compile: xcc: -ffast-math is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr52714.c FAIL compile: `__builtin_alloca` is not declared (C99 has no implicit declarations, #include its header)
 pr52750.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr52891-1.c FAIL compile: not lowered: a bit-field
-pr52891-2.c FAIL compile: not lowered: a bit-field
-pr52979-1.c FAIL compile: not lowered: a bit-field
 pr53409.c FAIL compile: not lowered: an object of a type with no size
 pr53410-2.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr53748.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr54103-1.c FAIL compile: expected an expression before 'X'
-pr54103-2.c FAIL compile: expected an expression before 'X'
-pr54103-3.c FAIL compile: expected an expression before 'X'
-pr54103-4.c FAIL compile: expected an expression before 'X'
-pr54103-6.c FAIL compile: expected an expression before 'X'
 pr54428.c FAIL compile: `__builtin_cpow` is not declared (C99 has no implicit declarations, #include its header)
+pr54552-1.c FAIL compile: sizeof of a variable length array is not taken: its size is known only when it runs
 pr54559.c FAIL compile: expected a declaration
 pr54713-1.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr54713-2.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
@@ -520,12 +430,9 @@ pr55851.c FAIL compile: not lowered: an object of a type with no size
 pr55921.c FAIL compile: not lowered: a parameter of type float _Complex
 pr56405.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr56571.c FAIL compile: xcc: -ftracer is not taken: an option of the code: xcc takes only those that change nothing it makes
-pr58164.c FAIL compile: expected 'X' before 'X'
 pr58344.c FAIL compile: not lowered: an element of a type with no size
 pr58901-0.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr58901-1.c FAIL compile: the attribute mode is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr58970-1.c FAIL compile: not lowered: a bit-field
-pr58970-2.c FAIL compile: not lowered: a bit-field
 pr59362.c FAIL compile: `__builtin___stpcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
 pr60268.c FAIL compile: xcc: -flive-range-shrinkage is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr60502.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
@@ -535,17 +442,14 @@ pr61848.c FAIL compile: the attribute section is not one xcc keeps (it changes w
 pr63282.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr64067.c FAIL compile: not lowered: an initialiser of a static object that is neither an integer constant nor an address constant
 pr65540.c FAIL compile: not lowered: a function's result of type long double
-pr65680.c FAIL compile: not lowered: a bit-field
+pr65680.c FAIL compile: an array of 4 GiB or more is not taken
 pr65873.c FAIL compile: `__builtin___memcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
 pr67106.c FAIL compile: xcc: -fpack-struct is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr69102.c FAIL compile: xcc: -Og is not taken: this level of optimisation: xcc takes -O, -O0, -O1, -O2, -O3 and -Os
 pr70061.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr70190.c FAIL compile: expected an expression before 'X'
-pr70199.c FAIL compile: expected an expression before 'X'
 pr70240.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr70355.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr70633.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr70916.c FAIL compile: expected an expression before 'X'
 pr72749.c FAIL compile: xcc: -fsched2-use-superblocks is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr72802.c FAIL compile: expected 'X' before 'X'
 pr77754-1.c FAIL compile: not lowered: an object of a type with no size
@@ -553,28 +457,21 @@ pr77754-2.c FAIL compile: not lowered: an object of a type with no size
 pr77754-3.c FAIL compile: not lowered: an object of a type with no size
 pr77754-4.c FAIL compile: not lowered: an object of a type with no size
 pr77754-5.c FAIL compile: not lowered: an object of a type with no size
-pr77754-6.c FAIL compile: not lowered: an object of a type with no size
+pr77754-6.c FAIL compile: a member of variable length is not taken
 pr78439.c FAIL compile: not lowered: an object of a type with no size
-pr79089.c FAIL compile: expected an expression before 'X'
-pr79284.c FAIL compile: not lowered: a bit-field
 pr79413.c FAIL compile: not lowered: an object of a type with no size
-pr80443.c FAIL compile: not lowered: a bit-field
 pr81262.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
 pr81360.c FAIL compile: `__PRETTY_FUNCTION__` is not declared
-pr82052.c FAIL compile: expected an expression before 'X'
+pr82052.c FAIL compile: not lowered: an object of a type with no size
 pr82337.c FAIL compile: `__builtin_setjmp` is not declared (C99 has no implicit declarations, #include its header)
-pr82564.c FAIL compile: expected 'X' before 'X'
-pr82816.c FAIL compile: not lowered: a bit-field
+pr82564.c FAIL compile: a member of variable length is not taken
 pr83222.c FAIL compile: not lowered: an initialiser of a static object that is not an arithmetic constant
 pr83487.c FAIL compile: not lowered: an object of a type with no size
 pr83510.c FAIL compile: xcc: -Warray-bounds is not taken: warnings: xcc does not know this warning flag
 pr83547.c UNSUPPORTED dg-error: diagnostics are not matched
 pr83575.c FAIL compile: xcc: -fno-tree-dominator-opts is not taken: an option of the code: xcc takes only those that change nothing it makes
-pr84136.c FAIL compile: expected an expression before 'X'
 pr84178-1.c FAIL compile: xcc: -fno-tree-forwprop is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr84195.c UNSUPPORTED dg-warning: diagnostics are not matched
-pr84960.c FAIL compile: expected an expression before 'X'
-pr85401.c FAIL compile: not lowered: a bit-field
 pr85704.c FAIL compile: not lowered: a compound literal of a type with no size
 pr85945.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr86122.c FAIL compile: not lowered: a function's result of type double _Complex
@@ -591,14 +488,9 @@ pr88423.c FAIL compile: xcc: -fsched2-use-superblocks is not taken: an option of
 pr89235.c FAIL compile: xcc: -S is not taken: assembly text: xcc makes C bitcode, and writes no assembly
 pr89280.c FAIL compile: `__builtin_setjmp` is not declared (C99 has no implicit declarations, #include its header)
 pr89412.c FAIL compile: not lowered: a value of type double _Complex
-pr89655.c FAIL compile: expected an expression before 'X'
 pr89998-2.c FAIL compile: xcc: -fno-printf-return-value is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr90139.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr90275-2.c FAIL compile: expected an expression before 'X'
-pr90275.c FAIL compile: expected an expression before 'X'
 pr91001.c FAIL compile: the attribute transparent_union is not one xcc keeps (it changes what the program computes or how its objects are laid out)
-pr91190.c FAIL compile: expected an expression before 'X'
-pr92056.c FAIL compile: expected an expression before 'X'
 pr92449.c FAIL compile: xcc: -ffast-math is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr92618.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr93335.c FAIL compile: `__builtin_sub_overflow_p` is not declared (C99 has no implicit declarations, #include its header)
@@ -610,7 +502,6 @@ pr96998.c SKIP dg-do: not this target
 pr97243.c FAIL compile: xcc: -fipa-modref is not taken: an option of the code: xcc takes only those that change nothing it makes
 pr98087.c FAIL compile: `__builtin_clear_padding` is not declared (C99 has no implicit declarations, #include its header)
 pr98096.c FAIL compile: not lowered: inline assembly other than an empty, a yield or a pause template with no operands
-pr98199.c FAIL compile: not lowered: a bit-field
 pr99225.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
 pr99324.c FAIL compile: expected 'X' before 'X'
 pr99647.c FAIL compile: the attribute vector_size is not one xcc keeps (it changes what the program computes or how its objects are laid out)
@@ -627,7 +518,6 @@ sizeof-macros-1.c FAIL compile: `__SIZEOF_FLOAT__` is not declared
 sra-1.c FAIL compile: `__real__` is not declared
 ssa-unused-1.c FAIL compile: xcc: -fdump-tree-ssa is not taken: an option of the code: xcc takes only those that change nothing it makes
 stack-check-1.c FAIL compile: xcc: -fstack-check is not taken: an option of the code: xcc takes only those that change nothing it makes
-statement-expression-1.c FAIL compile: expected an expression before 'X'
 sync-1.c UNSUPPORTED dg-message: diagnostics are not matched
 sync-2.c UNSUPPORTED dg-message: diagnostics are not matched
 sync-3.c UNSUPPORTED dg-message: diagnostics are not matched

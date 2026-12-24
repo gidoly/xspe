@@ -20,11 +20,11 @@
 #   1  compile: `__builtin_fputs_unlocked` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: `__builtin_printf_unlocked` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: bad number 'X'
+#   1  compile: not lowered: a call of the host function vsprintf, which takes a va_list: xcc'X's (-static takes xcc's library)
 #   1  compile: xcc: -fno-builtin-abs is not taken: an option of the code: xcc takes only those that change nothing it makes
 #   1  compile: xcc: -fno-builtin-uabs is not taken: an option of the code: xcc takes only those that change nothing it makes
 #   1  compile: xcc: no shared definition of __USER_LABEL_PREFIX__my_memcpy
 #   1  compile: xcc: no shared definition of __USER_LABEL_PREFIX__my_strstr
-#   1  run: Segmentation fault
 #   1  run: Subprocess aborted
 # each test that does not pass
 abs-1.c FAIL compile: xcc: -fno-builtin-abs is not taken: an option of the code: xcc takes only those that change nothing it makes
@@ -43,7 +43,7 @@ pr93262-chk.c FAIL compile: `__builtin___memcpy_chk` is not declared (C99 has no
 printf.c FAIL compile: `__builtin_printf_unlocked` is not declared (C99 has no implicit declarations, #include its header)
 snprintf-chk.c FAIL compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)
 sprintf-chk.c FAIL compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)
-sprintf.c FAIL run: Segmentation fault
+sprintf.c FAIL compile: not lowered: a call of the host function vsprintf, which takes a va_list: xcc'X's (-static takes xcc's library)
 stpcpy-chk.c FAIL compile: `__builtin___stpcpy_chk` is not declared (C99 has no implicit declarations, #include its header)
 stpncpy-chk.c FAIL compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)
 strcat-chk.c FAIL compile: `__builtin___memset_chk` is not declared (C99 has no implicit declarations, #include its header)

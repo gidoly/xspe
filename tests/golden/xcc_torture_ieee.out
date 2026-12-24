@@ -1,14 +1,13 @@
 # gcc.c-torture, ieee: 69 tests
-#   PASS 40
+#   PASS 42
 #   UNCHECKED 0
-#   FAIL 29
+#   FAIL 27
 #   SKIP 0
 #   UNSUPPORTED 0
 # causes of FAIL, most frequent first
 #   7  compile: `__builtin_nan` is not declared (C99 has no implicit declarations, #include its header)
 #   4  compile: not lowered: a parameter of type long double
 #   3  compile: `__real__` is not declared
-#   2  compile: not lowered: a bit-field
 #   2  compile: not lowered: an initialiser of an object of type long double
 #   2  compile: xcc: no shared definition of __cf_isinf
 #   1  compile: not lowered: a call of the host function sprintf, which takes variable arguments and is given one that is no integer or pointer
@@ -33,8 +32,6 @@ compare-fp-4.c FAIL compile: `__builtin_nan` is not declared (C99 has no implici
 copysign1.c FAIL compile: `__builtin_nan` is not declared (C99 has no implicit declarations, #include its header)
 copysign2.c FAIL compile: `__builtin_nan` is not declared (C99 has no implicit declarations, #include its header)
 fp-cmp-3.c FAIL compile: not lowered: a value of type long double
-fp-cmp-4.c FAIL compile: not lowered: a bit-field
-fp-cmp-4f.c FAIL compile: not lowered: a bit-field
 fp-cmp-4l.c FAIL compile: not lowered: a parameter of type long double
 fp-cmp-7.c FAIL compile: xcc: no shared definition of link_error
 fp-cmp-8l.c FAIL compile: not lowered: a function's result of type long double
