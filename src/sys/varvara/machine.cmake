@@ -8,7 +8,7 @@
 set(XSPE_MACHINE_NAME "Varvara")
 set(XSPE_MACHINE_MAKER "Hundred Rabbits")
 set(XSPE_MACHINE_KIND computer)
-set(XSPE_GUESTS uxn)
+set(XSPE_GUESTS uxn uxnscreen)
 set(XSPE_MACHINE_MODES lle)
 set(XSPE_MACHINE_GPUS vk sw)
 set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/show.lisp ${CMAKE_CURRENT_LIST_DIR}/main.lisp)

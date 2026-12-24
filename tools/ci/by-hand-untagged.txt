@@ -42,7 +42,5 @@ picture src/sys/taitof2/video.lisp
 picture src/sys/threedo/vdl.lisp
 picture src/sys/toaplan1/video.lisp
 picture src/sys/towns/video.lisp
-picture src/sys/varvara/screen.lisp
 picture src/sys/vb/vip.lisp
-picture src/sys/vectrex/vector.lisp
 picture src/sys/williams/video.lisp
