@@ -4,7 +4,6 @@ commands src/isa/rsx/fifo.lisp
 commands src/isa/spu/mfc.lisp
 commands src/isa/vu/vif.lisp
 picture src/dev/gpu/nvgpu/blit.lisp
-picture src/dev/video/tms9918/tms9918.lisp
 picture src/dev/video/vga/draw.lisp
 picture src/isa/gx/copy.lisp
 picture src/isa/gx/raster.lisp
