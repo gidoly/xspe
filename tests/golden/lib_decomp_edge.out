@@ -1,6 +1,7 @@
 inflate: all dist 1..64 x len 3..258 + canary + bounds: ok
 inflate: multi-block stored/fixed rewind + truncations: ok
 inflate: deep 14-bit Huffman slow-path fallback: ok
+inflate: damaged symbols refused, amid a block and at its end: ok
 adler32: chunk boundaries 0..16660 match reference: ok
 zstd-frame (flat): offsets 1..64 x len 3..256 + RLE + canary: ok
 zstd-frame-wide: offsets 1..64 x len 3..256 + RLE + canary: ok

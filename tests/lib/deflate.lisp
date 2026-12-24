@@ -42,6 +42,23 @@
       (setq x (logxor x (wrap 32 (ash x 5))))
       (mem-write 8 (+ a i) (logand x #xFF)))))
 
+(defun dt-short (src n)
+  "SRC's N bytes compressed, then inflated into rooms that end inside its last run: refused, and nothing written past the room"
+  (declare (type u32 src n))
+  (let* ((z (stage-alloc #x4000)) (back (stage-alloc (+ n 64))) (zn (zlib-deflate src n z #x4000)) (ok 1))
+    (declare (type u32 z back zn ok))
+    (dotimes (j 100)
+      (let ((room (- n 200 (* 4 j))))
+        (declare (type u32 room))
+        (dotimes (i 64) (mem-write 8 (+ back room i) #xA5))
+        (when (>= (zlib-inflate z zn back room) 0) (setq ok 0))
+        (dotimes (i 64) (unless (= (mem-read 8 (+ back room i)) #xA5) (setq ok 0)))))
+    (host-write-string "rooms that end in a long run, noise after it: ")
+    (if (= ok 1)
+        (host-write-string "refused, nothing past the room: ok")
+        (progn (setq *dt-fails* (+ *dt-fails* 1)) (host-write-string "WRONG")))
+    (host-newline)))
+
 (define-entry main "main" ()
   (stage-reset)
   (let ((a (stage-alloc #x30000)))
@@ -54,6 +71,9 @@
     (dt-round "64 KiB of zeros" a #x10000 #x10000)
     (dotimes (i 3000) (mem-write 8 (+ a i) (mod i 7)))
     (dt-round "a pattern of 7, 3000 bytes" a 3000 3000)
+    (dotimes (i #x10000) (mem-write 8 (+ a i) (mod i 7)))
+    (dt-xorshift (+ a 7800) 200)          ; the stream goes on: the fast loop reaches the run's end
+    (dt-short a 8000)
     (dt-xorshift a 4096)
     (dt-round "4096 xorshift bytes" a 4096 8192)
     (dt-xorshift a 20000)

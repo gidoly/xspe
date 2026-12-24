@@ -10,10 +10,14 @@
 ;;;; The output is its own window: back references read the bytes already
 ;;;; written to DST.
 ;;;;
-;;;; Huffman codes are canonical (RFC 1951 3.2.2): primary multi-bit lookup
-;;;; tables (10-bit literal/length, 9-bit distance) decode common codes in
-;;;; one table read from a 64-bit bit buffer, falling back to canonical
-;;;; bit-by-bit decoding for longer codes or incomplete trees.
+;;;; Huffman codes are canonical (RFC 1951 3.2.2). A table read with the next 11 (distances: 10) bits gives a code's whole
+;;;; meaning: its literal, or its base and how many bits the code and its extra bits have together. Longer codes go on bit by
+;;;; bit from there.
+;;;;
+;;;; One text for every host (core/step.lisp), in two loops. INF-SPANS runs where the input and the room are each one piece of
+;;;; the host's memory (core/span.lisp) and neither end is near: it fills the bit buffer to 56 bits at once, which three
+;;;; literals and a length fit into, and copies a match 16 bytes at a time, more than it has (match.lisp). INF-STEP does one
+;;;; symbol and asks before each thing.
 
 (in-package :lib)
 
@@ -218,6 +222,10 @@
 (defparameter *inf-bits* 0)        ; bits not consumed yet, the next one lowest (upper bits always 0)
 (defparameter *inf-nbits* 0)       ; exact count of real bits in *INF-BITS* (0..64)
 (defparameter *inf-error* 0)       ; set by a read past the end
+;; the host's addresses of the input's and the room's first byte (core/span.lisp), 0 where either is not one piece
+(declaim (type u64 *inf-in-at* *inf-out-at*))
+(defparameter *inf-in-at* 0)
+(defparameter *inf-out-at* 0)
 
 (defmacro inf-refill-vars (bits nbits in in-end)
   "Refill 64-bit LSB-first bit buffer to >32 bits when input remains (32-bit batch load on fast path)."
@@ -273,15 +281,24 @@
                      (dotimes (b 11 r)
                        (when (logbitp b x) (setq r (logior r (ash 1 (- 10 b))))))))))
 
-;; counts of codes per length (index 0..15), symbols in code order, and primary fast lookup tables
-;; (entry: low 4 bits = code length 1..11, upper 12 bits = symbol; 0 = longer/unassigned code)
+;; counts of codes per length (index 0..15), symbols in code order, and the tables read with the next bits, whose
+;; entries are, the lowest bit first:
+;;   8 bits  how many the code and its extra bits have together
+;;   8 bits  how many the code has
+;;   the literal, or what the length or the distance begins at
+;;   bit 30  the end of the block (no distance has it: the farthest begins at 24577)
+;;   bit 31  a literal
+;; 0: no code, or a longer one
 (declaim (type (simple-array (unsigned-byte 16) (16)) *inf-lcount* *inf-dcount*)
          (type (simple-array (unsigned-byte 16) (288)) *inf-lsym*)
          (type (simple-array (unsigned-byte 16) (32)) *inf-dsym*)
          (type (simple-array (unsigned-byte 16) (16)) *inf-offs*)
          (type (simple-array (unsigned-byte 8) (335)) *inf-lengths*)
-         (type (simple-array (unsigned-byte 16) (1024)) *inf-rev10* *inf-dfast*)
-         (type (simple-array (unsigned-byte 16) (2048)) *inf-rev11* *inf-lfast*))
+         (type (simple-array (unsigned-byte 16) (1024)) *inf-rev10*)
+         (type (simple-array (unsigned-byte 16) (2048)) *inf-rev11*)
+         (type (simple-array (unsigned-byte 32) (1024)) *inf-dfast*)
+         (type (simple-array (unsigned-byte 32) (2048)) *inf-lfast*)
+         (type u32 *inf-lnext* *inf-dnext*))
 (defparameter *inf-lcount* (make-array 16 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *inf-dcount* (make-array 16 :element-type '(unsigned-byte 16) :initial-element 0))
 (defparameter *inf-lsym* (make-array 288 :element-type '(unsigned-byte 16) :initial-element 0))
@@ -292,87 +309,52 @@
 (defparameter *inf-lengths* (make-array 335 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *inf-rev10* (make-inf-rev10))
 (defparameter *inf-rev11* (make-inf-rev11))
-(defparameter *inf-lfast* (make-array 2048 :element-type '(unsigned-byte 16) :initial-element 0))
-(defparameter *inf-dfast* (make-array 1024 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *inf-lfast* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *inf-dfast* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
+;; where the codes longer than the table's begin: the first one * 2^16 + how many symbols come before it
+(defparameter *inf-lnext* 0)
+(defparameter *inf-dnext* 0)
 
 ;;; ---- the tables of RFC 1951 3.2.5 -------------------------------------------------------------
 
 (declaim (type (simple-array (unsigned-byte 16) (29)) *inf-len-base* *inf-len-extra*)
          (type (simple-array (unsigned-byte 16) (30)) *inf-dist-base* *inf-dist-extra*)
+         (type (simple-array (unsigned-byte 32) (288)) *inf-lmeans*)
+         (type (simple-array (unsigned-byte 32) (32)) *inf-dmeans*)
          (type (simple-array (unsigned-byte 8) (19)) *inf-clen-order*))
-(defparameter *inf-len-base*
-  (make-array 29 :element-type '(unsigned-byte 16)
-                 :initial-contents '(3 4 5 6 7 8 9 10 11 13 15 17 19 23 27 31
-                                     35 43 51 59 67 83 99 115 131 163 195 227 258)))
-(defparameter *inf-len-extra*
-  (make-array 29 :element-type '(unsigned-byte 16)
-                 :initial-contents '(0 0 0 0 0 0 0 0 1 1 1 1 2 2 2 2 3 3 3 3 4 4 4 4 5 5 5 5 0)))
-(defparameter *inf-dist-base*
-  (make-array 30 :element-type '(unsigned-byte 16)
-                 :initial-contents '(1 2 3 4 5 7 9 13 17 25 33 49 65 97 129 193 257 385 513 769
-                                     1025 1537 2049 3073 4097 6145 8193 12289 16385 24577)))
-(defparameter *inf-dist-extra*
-  (make-array 30 :element-type '(unsigned-byte 16)
-                 :initial-contents '(0 0 0 0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9 9 10 10 11 11 12 12 13 13)))
+(defmacro define-inf-symbols (base extra means before bases extras)
+  "BASE and EXTRA: what each length or distance symbol begins at, and how many extra bits follow it (RFC 1951 3.2.5). MEANS:
+what each symbol means, as a table's entry with no bits of the code counted yet: BEFORE, those of the lists, and two that no
+stream may have, 0"
+  (flet ((table (bits contents)
+           `(make-array ,(length contents) :element-type '(unsigned-byte ,bits) :initial-contents ',contents)))
+    `(progn (defparameter ,base ,(table 16 bases))
+            (defparameter ,extra ,(table 16 extras))
+            (defparameter ,means
+              ,(table 32 (append (eval before) (loop for b in bases for x in extras collect (logior (ash b 16) x)) '(0 0)))))))
+(define-inf-symbols *inf-len-base* *inf-len-extra* *inf-lmeans*
+  (append (loop for lit below 256 collect (logior (ash 1 31) (ash lit 16))) (list (ash 1 30)))
+  (3 4 5 6 7 8 9 10 11 13 15 17 19 23 27 31 35 43 51 59 67 83 99 115 131 163 195 227 258)
+  (0 0 0 0 0 0 0 0 1 1 1 1 2 2 2 2 3 3 3 3 4 4 4 4 5 5 5 5 0))
+(define-inf-symbols *inf-dist-base* *inf-dist-extra* *inf-dmeans*
+  '()
+  (1 2 3 4 5 7 9 13 17 25 33 49 65 97 129 193 257 385 513 769 1025 1537 2049 3073 4097 6145 8193 12289 16385 24577)
+  (0 0 0 0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9 9 10 10 11 11 12 12 13 13))
 ;; the order in which code length code lengths are sent
 (defparameter *inf-clen-order*
   (make-array 19 :element-type '(unsigned-byte 8)
                  :initial-contents '(16 17 18 0 8 7 9 6 10 5 11 4 12 3 13 2 14 1 15)))
 
-(declaim (type u8 *inf-sw-fast-valid*)
-         (type (simple-array u8 (512)) *inf-sub-bits*)
-         (type (simple-array u16 (512)) *inf-sub-roots*))
-(defparameter *inf-sw-fast-valid* 0)
-(defparameter *inf-sub-bits* (make-array 512 :element-type 'u8 :initial-element 0))
-(defparameter *inf-sub-roots* (make-array 512 :element-type 'u16 :initial-element 0))
-
-(defmacro inf-put-tbl32 (boff val)
-  (let ((o (gensym "O")) (v (gensym "V")))
-    `(let ((,o (logand ,boff 8188)) (,v ,val))
-       (declare (type u32 ,o ,v))
-       (setf (aref *decomp-inf-tbl* ,o) (logand ,v #xFF)
-             (aref *decomp-inf-tbl* (wrap 32 (+ ,o 1))) (logand (ash ,v -8) #xFF)
-             (aref *decomp-inf-tbl* (wrap 32 (+ ,o 2))) (logand (ash ,v -16) #xFF)
-             (aref *decomp-inf-tbl* (wrap 32 (+ ,o 3))) (logand (ash ,v -24) #xFF)))))
-
-(defmacro inf-pack-hw-entry (is-lit sym len)
-  (if is-lit
-      `(cond
-         ((< ,sym 256)
-          (logior #x80000000 (ash ,sym 8) ,len))
-         ((= ,sym 256)
-          (logior #x20000000 ,len))
-         ((<= ,sym 285)
-          (let* ((li (wrap 32 (- ,sym 257)))
-                 (lbase (aref *inf-len-base* li))
-                 (lex (aref *inf-len-extra* li)))
-            (declare (type u32 li lbase lex))
-            (logior #x40000000
-                    (ash lbase 16)
-                    (ash ,len 8)
-                    (wrap 32 (+ ,len lex)))))
-         (t #x10000000))
-      `(if (<= ,sym 29)
-           (let ((dbase (aref *inf-dist-base* ,sym))
-                 (dex (aref *inf-dist-extra* ,sym)))
-             (declare (type u32 dbase dex))
-             (logior (ash dbase 16)
-                     (ash ,len 8)
-                     (wrap 32 (+ ,len dex))))
-           #x80000000)))
-
-;; (inf-build count sym fast tbl-off fbits pbits sub-base-w sub-end-w is-lit from n):
-;; build canonical code of N code lengths at *inf-lengths* + FROM into COUNT, SYM, and either
-;; pre-packed 32-bit 2-level *decomp-inf-tbl* (native HW) or FAST (SW/eval fallback) -> T, or NIL
-(defmacro inf-build (count sym fast tbl-off fbits pbits sub-base-w sub-end-w is-lit from n)
-  `(let ((left 1) (max-len 0))
-     (declare (type (signed-byte 32) left) (type u32 max-len))
+;; (inf-build count sym fast fbits next means from n): build the canonical code of the N code lengths at *inf-lengths* + FROM
+;; into COUNT, SYM, FAST (the codes of up to FBITS bits) and NEXT (where the longer ones begin) -> T, or NIL
+(defmacro inf-build (count sym fast fbits next means from n)
+  `(let ((left 1))
+     (declare (type (signed-byte 32) left))
      (dotimes (len 16) (setf (aref ,count len) 0))
      (dotimes (s ,n)
        (let ((l (logand (aref *inf-lengths* (wrap 32 (+ ,from s))) 15)))
          (declare (type u32 l))
-         (setf (aref ,count l) (wrap 16 (+ (aref ,count l) 1)))
-         (when (> l max-len) (setq max-len l))))
+         (setf (aref ,count l) (wrap 16 (+ (aref ,count l) 1)))))
      (setf (aref *inf-offs* 1) 0)
      (loop for len from 1 below inf-max-bits do
        (setf (aref *inf-offs* (wrap 32 (+ len 1)))
@@ -389,198 +371,21 @@
        (setq left (- (* 2 left) (aref ,count len))))
      (if (< left 0)
          nil
-         (let ((use-hw (if (and (/= *decomp-hw-kind* 0)
-                                (= (decomp-hw-gate-ok *decomp-inf-hw-req*) 1))
-                           1 0))
-               (code 0) (idx 0) (psize (ash 1 ,pbits)))
-           (declare (type u8 use-hw) (type u32 code idx psize))
-           (flet ((fill-hw-subtables (start-code start-idx)
-                    (declare (type u32 start-code start-idx))
-                    (when (> max-len ,pbits)
-                      ;; Pass 1: find max suffix bit width per root prefix & record active roots (no 512B memset!)
-                      (let ((c start-code) (rshift-root (- 11 ,pbits)) (nroots 0))
-                        (declare (type u32 c rshift-root nroots))
-                        (loop for len from (+ ,pbits 1) to max-len do
-                          (let ((cnt (aref ,count len)) (slen (wrap 32 (- len ,pbits))))
-                            (declare (type u32 cnt slen))
-                            (dotimes (_k cnt)
-                              (declare (ignore _k))
-                              (let* ((pref (ash c (- slen)))
-                                     (ridx (ash (aref *inf-rev11* pref) (- rshift-root)))
-                                     (prev (aref *inf-sub-bits* ridx)))
-                                (declare (type u32 pref ridx prev))
-                                (when (= prev 0)
-                                  (setf (aref *inf-sub-roots* nroots) (wrap 16 ridx)
-                                        nroots (wrap 32 (+ nroots 1))))
-                                (when (> slen prev)
-                                  (setf (aref *inf-sub-bits* ridx) (wrap 8 slen))))
-                              (setq c (wrap 32 (+ c 1)))))
-                          (setq c (ash c 1)))
-                        ;; Pass 2: allocate subtables ONLY for the active roots (typically 1..4 vs 512!)
-                        (let ((sub-cur ,sub-base-w)
-                              (sub-tag ,(if is-lit #x08000000 #xC0000000)))
-                          (declare (type u32 sub-cur sub-tag))
-                          (dotimes (ri nroots)
-                            (let* ((ridx (aref *inf-sub-roots* ri))
-                                   (sb (aref *inf-sub-bits* ridx))
-                                   (ssize (ash 1 sb)))
-                              (declare (type u32 ridx sb ssize))
-                              (if (<= (wrap 32 (+ sub-cur ssize)) ,sub-end-w)
-                                  (progn
-                                    (when (> left 0)
-                                      (dotimes (j ssize)
-                                        (inf-put-tbl32 (ash (wrap 32 (+ sub-cur j)) 2) 0)))
-                                    (inf-put-tbl32 (wrap 32 (+ ,tbl-off (ash ridx 2)))
-                                                   (logior sub-tag (ash sub-cur 16) sb))
-                                    (setq sub-cur (wrap 32 (+ sub-cur ssize))))
-                                  (progn
-                                    (inf-put-tbl32 (wrap 32 (+ ,tbl-off (ash ridx 2))) 0)
-                                    (setf (aref *inf-sub-bits* ridx) 0))))))
-                        ;; Pass 3: populate 2nd-level subtable entries
-                        (let ((c start-code) (ii start-idx) (rshift-root (- 11 ,pbits)))
-                          (declare (type u32 c ii rshift-root))
-                          (loop for len from (+ ,pbits 1) to max-len do
-                            (let* ((cnt (aref ,count len))
-                                   (slen (wrap 32 (- len ,pbits)))
-                                   (smask (wrap 32 (- (ash 1 slen) 1)))
-                                   (sstep (ash 1 slen))
-                                   (rshift-s (wrap 32 (- 11 slen))))
-                              (declare (type u32 cnt slen smask sstep rshift-s))
-                              (dotimes (_k cnt)
-                                (declare (ignore _k))
-                                (let* ((pref (ash c (- slen)))
-                                       (ridx (ash (aref *inf-rev11* pref) (- rshift-root)))
-                                       (sb (aref *inf-sub-bits* ridx)))
-                                  (declare (type u32 pref ridx sb))
-                                  (when (> sb 0)
-                                    (let* ((rboff (wrap 32 (+ ,tbl-off (ash ridx 2))))
-                                           (sub-w (logand (logior (aref *decomp-inf-tbl* (wrap 32 (+ rboff 2)))
-                                                                  (ash (aref *decomp-inf-tbl* (wrap 32 (+ rboff 3))) 8))
-                                                          #x7FF))
-                                           (ssize (ash 1 sb))
-                                           (s (aref ,sym ii))
-                                           (packed (inf-pack-hw-entry ,is-lit s len))
-                                           (b0 (logand packed #xFF))
-                                           (b1 (logand (ash packed -8) #xFF))
-                                           (b2 (logand (ash packed -16) #xFF))
-                                           (b3 (logand (ash packed -24) #xFF))
-                                           (sj (ash (aref *inf-rev11* (logand c smask)) (- rshift-s))))
-                                      (declare (type u32 rboff sub-w ssize s packed sj) (type u8 b0 b1 b2 b3))
-                                      (loop while (< sj ssize) do
-                                        (let ((boff (ash (wrap 32 (+ sub-w sj)) 2)))
-                                          (declare (type u32 boff))
-                                          (setf (aref *decomp-inf-tbl* boff) b0
-                                                (aref *decomp-inf-tbl* (wrap 32 (+ boff 1))) b1
-                                                (aref *decomp-inf-tbl* (wrap 32 (+ boff 2))) b2
-                                                (aref *decomp-inf-tbl* (wrap 32 (+ boff 3))) b3))
-                                        (setq sj (wrap 32 (+ sj sstep)))))))
-                                (setq c (wrap 32 (+ c 1)) ii (wrap 32 (+ ii 1)))))
-                            (setq c (ash c 1))))
-                        ;; Clean ONLY the touched *inf-sub-bits* slots so next call starts all-zero
-                        (dotimes (ri nroots)
-                          (setf (aref *inf-sub-bits* (aref *inf-sub-roots* ri)) 0))))))
-             (if (= use-hw 1)
-                 ;; Native DEFINSN Inflate path: build ONLY the compact 2-level 32-bit LUT in *decomp-inf-tbl*!
-                 (let ((lim (if (< max-len ,pbits) max-len ,pbits))
-                       (lim-short (if (< max-len (- ,pbits 1)) max-len (- ,pbits 2)))
-                       (half (ash 1 (- ,pbits 1))))
-                   (declare (type u32 lim lim-short half))
-                   (setq *inf-sw-fast-valid* 0)
-                   (when (> left 0)
-                     (dotimes (j psize)
-                       (inf-put-tbl32 (wrap 32 (+ ,tbl-off (ash j 2))) 0)))
-                   (loop for len from 1 to lim-short do
-                     (let ((cnt (aref ,count len)) (step (ash 1 len)) (rshift (wrap 32 (- 11 len))))
-                       (declare (type u32 cnt step rshift))
-                       (dotimes (k cnt)
-                         (let* ((s (aref ,sym idx))
-                                (packed (inf-pack-hw-entry ,is-lit s len))
-                                (b0 (logand packed #xFF))
-                                (b1 (logand (ash packed -8) #xFF))
-                                (b2 (logand (ash packed -16) #xFF))
-                                (b3 (logand (ash packed -24) #xFF))
-                                (pj (ash (aref *inf-rev11* (logand code 2047)) (- rshift))))
-                           (declare (type u32 s packed pj) (type u8 b0 b1 b2 b3))
-                           (loop while (< pj psize) do
-                             (let ((boff (logand (wrap 32 (+ ,tbl-off (ash pj 2))) 8188)))
-                               (declare (type u32 boff))
-                               (setf (aref *decomp-inf-tbl* boff) b0
-                                     (aref *decomp-inf-tbl* (wrap 32 (+ boff 1))) b1
-                                     (aref *decomp-inf-tbl* (wrap 32 (+ boff 2))) b2
-                                     (aref *decomp-inf-tbl* (wrap 32 (+ boff 3))) b3))
-                             (setq pj (wrap 32 (+ pj step)))))
-                         (setq code (wrap 32 (+ code 1)) idx (wrap 32 (+ idx 1))))
-                       (setq code (ash code 1))))
-                   ;; len == pbits - 1 (exactly 2 stores per symbol at pj and pj + half, zero inner loop!)
-                   (when (>= lim (- ,pbits 1))
-                     (let ((cnt (aref ,count (- ,pbits 1))) (rshift (- 11 (- ,pbits 1))))
-                       (declare (type u32 cnt rshift))
-                       (dotimes (k cnt)
-                         (let* ((s (aref ,sym idx))
-                                (packed (inf-pack-hw-entry ,is-lit s (- ,pbits 1)))
-                                (pj (ash (aref *inf-rev11* (logand code 2047)) (- rshift)))
-                                (boff1 (wrap 32 (+ ,tbl-off (ash pj 2))))
-                                (boff2 (wrap 32 (+ ,tbl-off (ash (wrap 32 (+ pj half)) 2)))))
-                           (declare (type u32 s packed pj boff1 boff2))
-                           (inf-put-tbl32 boff1 packed)
-                           (inf-put-tbl32 boff2 packed))
-                         (setq code (wrap 32 (+ code 1)) idx (wrap 32 (+ idx 1))))
-                       (setq code (ash code 1))))
-                   ;; len == pbits (single direct store per symbol, zero inner loop!)
-                   (when (= lim ,pbits)
-                     (let ((cnt (aref ,count ,pbits)) (rshift (- 11 ,pbits)))
-                       (declare (type u32 cnt rshift))
-                       (dotimes (k cnt)
-                         (let* ((s (aref ,sym idx))
-                                (packed (inf-pack-hw-entry ,is-lit s ,pbits))
-                                (pj (ash (aref *inf-rev11* (logand code 2047)) (- rshift)))
-                                (boff (wrap 32 (+ ,tbl-off (ash pj 2)))))
-                           (declare (type u32 s packed pj boff))
-                           (inf-put-tbl32 boff packed))
-                         (setq code (wrap 32 (+ code 1)) idx (wrap 32 (+ idx 1))))
-                       (setq code (ash code 1))))
-                   (fill-hw-subtables code idx))
-                 ;; SW / eval fallback path: build *inf-lfast*/*inf-dfast* (and mirror *decomp-inf-tbl* for A64 eval tests)
-                 (let ((fsize (ash 1 ,fbits)) (sub-code 0) (sub-idx 0))
-                   (declare (type u32 fsize sub-code sub-idx))
-                   (setq *inf-sw-fast-valid* 1)
-                   (dotimes (j fsize) (setf (aref ,fast j) 0))
-                   (dotimes (j psize)
-                     (inf-put-tbl32 (wrap 32 (+ ,tbl-off (ash j 2))) 0))
-                   (loop for len from 1 to ,fbits do
-                     (when (= len (+ ,pbits 1))
-                       (setq sub-code code sub-idx idx))
-                     (let ((cnt (aref ,count len)) (step (ash 1 len)) (rshift (wrap 32 (- 11 len))))
-                       (declare (type u32 cnt step rshift))
-                       (dotimes (k cnt)
-                         (let* ((s (aref ,sym idx))
-                                (entry (logior (ash s 4) len))
-                                (j0 (ash (aref *inf-rev11* code) (- rshift)))
-                                (j j0))
-                           (declare (type u32 s entry j0 j))
-                           (loop while (< j fsize) do
-                             (setf (aref ,fast j) (wrap 16 entry))
-                             (setq j (wrap 32 (+ j step))))
-                           (when (<= len ,pbits)
-                             (let* ((packed (inf-pack-hw-entry ,is-lit s len))
-                                    (b0 (logand packed #xFF))
-                                    (b1 (logand (ash packed -8) #xFF))
-                                    (b2 (logand (ash packed -16) #xFF))
-                                    (b3 (logand (ash packed -24) #xFF))
-                                    (pj j0))
-                               (declare (type u32 packed pj) (type u8 b0 b1 b2 b3))
-                               (loop while (< pj psize) do
-                                 (let ((boff (wrap 32 (+ ,tbl-off (ash pj 2)))))
-                                   (declare (type u32 boff))
-                                   (setf (aref *decomp-inf-tbl* boff) b0
-                                         (aref *decomp-inf-tbl* (wrap 32 (+ boff 1))) b1
-                                         (aref *decomp-inf-tbl* (wrap 32 (+ boff 2))) b2
-                                         (aref *decomp-inf-tbl* (wrap 32 (+ boff 3))) b3))
-                                 (setq pj (wrap 32 (+ pj step)))))))
-                         (setq code (wrap 32 (+ code 1)) idx (wrap 32 (+ idx 1))))
-                       (setq code (ash code 1))))
-                   (when (> max-len ,pbits)
-                     (fill-hw-subtables sub-code sub-idx)))))
+         ;; the table for codes of up to LEN bits is the one for LEN - 1 twice, and the codes of LEN bits
+         (let ((size 1) (code 0) (idx 0))
+           (declare (type u32 size code idx))
+           (setf (aref ,fast 0) 0)
+           (loop for len from 1 to ,fbits do
+             (dotimes (j size) (setf (aref ,fast (wrap 32 (+ size j))) (aref ,fast j)))
+             (setq size (wrap 32 (* size 2)))
+             (dotimes (k (aref ,count len))
+               (let ((means (aref ,means (aref ,sym idx))))
+                 (declare (type u32 means))
+                 (setf (aref ,fast (ash (aref *inf-rev11* code) (- (wrap 32 (- 11 len)))))
+                       (if (= means 0) 0 (wrap 32 (+ means (* len 257))))))
+               (setq code (wrap 32 (+ code 1)) idx (wrap 32 (+ idx 1))))
+             (setq code (wrap 32 (ash code 1))))
+           (setq ,next (wrap 32 (logior (ash code 16) idx)))
            t))))
 
 ;; Fast 7-bit (128-entry) code-length tree builder for inf-dynamic (RFC 1951 §3.2.7: max clen len = 7)
@@ -645,57 +450,39 @@
 
 (defun inf-build-lit (n)
   (declare (type (unsigned-byte 16) n))
-  (inf-build *inf-lcount* *inf-lsym* *inf-lfast* 0 inf-lfast-bits 9 768 1152 t 0 n))
+  (inf-build *inf-lcount* *inf-lsym* *inf-lfast* inf-lfast-bits *inf-lnext* *inf-lmeans* 0 n))
 
 (defun inf-build-dist (from n)
   (declare (type (unsigned-byte 16) from n))
-  (inf-build *inf-dcount* *inf-dsym* *inf-dfast* 2048 inf-dfast-bits 8 1152 1536 nil from n))
+  (inf-build *inf-dcount* *inf-dsym* *inf-dfast* inf-dfast-bits *inf-dnext* *inf-dmeans* from n))
 
-;; Canonical bit-by-bit decode directly from local/global bit buffer (slow path for codes > fast-bits
-;; or unassigned codes in incomplete tables)
-(defmacro inf-decode-slow (count sym bits nbits in in-end)
-  `(let ((code 0) (start 0) (index 0) (result -1))
-     (declare (type (signed-byte 32) code start index result))
-     (loop for blen from 1 to inf-max-bits do
-       (when (= ,nbits 0)
-         (if (< ,in ,in-end)
-             (setq ,bits (mem-read 8 ,in) ,in (+ ,in 1) ,nbits 8)
-             (progn (setq *inf-error* 1) (return))))
-       (setq code (logior code (logand (wrap 32 ,bits) 1))
-             ,bits (ash ,bits -1)
-             ,nbits (- ,nbits 1))
-       (let ((cn (aref ,count blen)))
-         (when (< (- code start) cn)
-           (setq result (aref ,sym (+ index (- code start))))
+(defmacro inf-longer (bits count sym next means fbits)
+  "the entry of a code of more than FBITS bits that BITS begin with, or 0 for none: the canonical code, a bit at a time"
+  `(let* ((rest ,bits) (code (ash (aref *inf-rev11* (logand rest 2047)) (- (- 11 ,fbits)))) (index (logand ,next #xFFFF))
+          (first (ash ,next -16)) (e 0))
+     (declare (type u64 rest) (type u32 code index first e))
+     (loop for len from (+ ,fbits 1) to inf-max-bits do
+       (let ((cn (aref ,count len)))
+         (declare (type u32 cn))
+         (setq code (wrap 32 (logior (ash code 1) (logand (ash rest (- (wrap 6 (- len 1)))) 1))))
+         (when (< (wrap 32 (- code first)) cn)
+           (let ((means (aref ,means (aref ,sym (wrap 32 (+ index (- code first)))))))
+             (declare (type u32 means))
+             (setq e (if (= means 0) 0 (wrap 32 (+ means (* len 257))))))
            (return))
-         (setq index (+ index cn)
-               start (* 2 (+ start cn))
-               code (* 2 code))))
-     result))
+         (setq index (wrap 32 (+ index cn)) first (wrap 32 (ash (+ first cn) 1)))))
+     e))
 
-(defmacro inf-decode-fast (count sym fast fmask bits nbits in in-end)
-  "Decode one Huffman symbol from BITS/NBITS via primary FAST table, falling back to canonical decode."
-  (let ((e (gensym "E")) (clen (gensym "CLEN")))
-    `(let ((,e (aref ,fast (logand (wrap 32 ,bits) ,fmask))))
-       (declare (type u32 ,e))
-       (if (/= ,e 0)
-           (let ((,clen (logand ,e 15)))
-             (declare (type (unsigned-byte 7) ,clen))
-             (if (< ,nbits ,clen)
-                 (progn (setq *inf-error* 1) -1)
-                 (progn
-                   (setq ,bits (ldb (byte 64 ,clen) ,bits)
-                         ,nbits (wrap 7 (- ,nbits ,clen)))
-                   (the (signed-byte 32) (ash ,e -4)))))
-           (inf-decode-slow ,count ,sym ,bits ,nbits ,in ,in-end)))))
+(defun inf-longer-lit (bits) (declare (type u64 bits)) (inf-longer bits *inf-lcount* *inf-lsym* *inf-lnext* *inf-lmeans* inf-lfast-bits))
+(defun inf-longer-dist (bits) (declare (type u64 bits)) (inf-longer bits *inf-dcount* *inf-dsym* *inf-dnext* *inf-dmeans* inf-dfast-bits))
 
-(defun inf-decode-lit ()
-  (inf-refill-vars *inf-bits* *inf-nbits* *inf-in* *inf-in-end*)
-  (inf-decode-fast *inf-lcount* *inf-lsym* *inf-lfast* 2047 *inf-bits* *inf-nbits* *inf-in* *inf-in-end*))
-
-(defun inf-decode-dist ()
-  (inf-refill-vars *inf-bits* *inf-nbits* *inf-in* *inf-in-end*)
-  (inf-decode-fast *inf-dcount* *inf-dsym* *inf-dfast* 1023 *inf-bits* *inf-nbits* *inf-in* *inf-in-end*))
+(defmacro inf-lit-entry (bits) `(aref *inf-lfast* (logand (wrap 32 ,bits) 2047)))
+(defmacro inf-dist-entry (bits) `(aref *inf-dfast* (logand (wrap 32 ,bits) 1023)))
+;; an entry's: a literal, what a length or a distance is with its extra bits, and BITS and NBITS without all of it
+(defmacro inf-lit-p (e) `(>= ,e (ash 1 31)))
+(defmacro inf-value (e bits)
+  `(wrap 32 (+ (logand (ash ,e -16) #x7FFF) (ldb (byte 32 (logand (ash ,e -8) 15)) (ldb (byte (logand ,e 31) 0) ,bits)))))
+(defmacro inf-drop (e bits nbits) `(setq ,bits (ash ,bits (- (logand ,e 31))) ,nbits (wrap 32 (- ,nbits (logand ,e 31)))))
 
 ;;; ---- blocks ------------------------------------------------------------------------------------
 
@@ -720,178 +507,121 @@
                  (setq *inf-out* (+ *inf-out* len) *inf-in* (+ *inf-in* len))
                  0)))))
 
+(define-kernel inf-spans (in in-end out out-start out-end)
+  "the symbols of a Huffman block, from the host's address IN to OUT, as long as neither end is near; *INF-IN* and *INF-OUT*
+   go on by what was read and written -> 1 at the block's end, 2 for a stream that is damaged, else 0"
+  (declare (type u64 in in-end out out-start out-end))
+  ;; the count that BITS holds is the low 6 bits of NBITS here: an entry is subtracted whole
+  (let ((from in) (to out) (in-safe (wrap 64 (- in-end 32))) (out-safe (wrap 64 (- out-end 320)))
+        (bits *inf-bits*) (nbits *inf-nbits*) (e 0) (status 0))
+    (declare (type u64 from to in-safe out-safe bits) (type u32 nbits e status))
+    (macrolet ((fill-bits ()            ; to 56 bits or more: what is in BITS above NBITS already are the same bits
+                 `(setq bits (logior bits (wrap 64 (ash (span-read 64 in) (logand nbits 63))))
+                        in (wrap 64 (+ in (ash (logxor (logand nbits 63) 63) -3)))
+                        nbits (logior nbits 56)))
+               (drop-bits () `(setq bits (ldb (byte 64 (logand e 63)) bits) nbits (wrap 32 (- nbits e))))
+               (put-lit (at) `(progn (span-write 8 (wrap 64 (+ out ,at)) (wrap 8 (ash e -16))) (drop-bits))))
+      (when (<= in in-safe) (fill-bits) (setq e (inf-lit-entry bits)))
+      (loop while (and (<= in in-safe) (<= out out-safe)) do
+        ;; E is the next code's entry: BITS has 11 bits at the end of each round, so that this read need not wait for the
+        ;; ones that come in here
+        (fill-bits)
+        (when (inf-lit-p e)
+          (put-lit 0)
+          (setq e (inf-lit-entry bits))
+          (if (not (inf-lit-p e))
+              (setq out (wrap 64 (+ out 1)))
+              (progn
+                (put-lit 1)
+                (setq e (inf-lit-entry bits))
+                (if (not (inf-lit-p e))
+                    (setq out (wrap 64 (+ out 2)))
+                    (progn
+                      (put-lit 2)
+                      (setq out (wrap 64 (+ out 3)) e (inf-lit-entry bits)))))))
+        (when (= e 0) (setq e (inf-longer-lit bits)))
+        (cond
+          ;; three of 11 bits and one of 15 leave 8
+          ((inf-lit-p e) (put-lit 0) (setq out (wrap 64 (+ out 1))) (fill-bits) (setq e (inf-lit-entry bits)))
+          ((< e (ash 1 16)) (setq status 2) (return))
+          ((>= e (ash 1 30)) (drop-bits) (setq status 1) (return))
+          (t
+           (let ((len (inf-value e bits)) (dist 0))
+             (declare (type u64 len dist))
+             (drop-bits)
+             (fill-bits)
+             (setq e (inf-dist-entry bits))
+             (when (= e 0)
+               (setq e (inf-longer-dist bits))
+               (when (= e 0) (setq status 2) (return)))
+             (setq dist (inf-value e bits))
+             (drop-bits)
+             (when (> dist (wrap 64 (- out out-start))) (setq status 2) (return))
+             (setq e (inf-lit-entry bits))
+             (copy-match-wide out dist len bytes-pick)
+             (setq out (wrap 64 (+ out len))))))))
+    ;; whole bytes that no code has read yet go back, and nothing stays above NBITS
+    (setq nbits (logand nbits 63)
+          *inf-in* (wrap 32 (- (+ *inf-in* (wrap 32 (- in from))) (ash nbits -3)))
+          *inf-out* (wrap 32 (+ *inf-out* (- out to)))
+          *inf-nbits* (logand nbits 7)
+          *inf-bits* (ldb (byte (logand nbits 7) 0) bits))
+    status))
+
+(defmacro inf-take (e entry longer)
+  "E, the next code's entry, with all of its bits there; or an error"
+  `(progn
+     (inf-refill-vars bits nbits in in-end)
+     (setq ,e (,entry bits))
+     (when (= ,e 0) (setq ,e (,longer bits)))
+     (when (or (= ,e 0) (< nbits (logand ,e 31))) (return fmt-e-inflate))))
+
+(defun inf-step ()
+  "one symbol of a Huffman block -> 0, 1 at the block's end, or an error"
+  (let ((in *inf-in*) (in-end *inf-in-end*) (out *inf-out*) (bits *inf-bits*) (nbits *inf-nbits*) (e 0))
+    (declare (type u32 in in-end out nbits e) (type u64 bits))
+    (block nil
+      (inf-take e inf-lit-entry inf-longer-lit)
+      (let ((value (inf-value e bits)) (room (wrap 32 (- *inf-out-end* out))) (r 0))
+        (declare (type u32 value room) (type (signed-byte 32) r))
+        (inf-drop e bits nbits)
+        (cond
+          ((inf-lit-p e)
+           (when (= room 0) (return fmt-e-space))
+           (mem-write 8 out (wrap 8 (ash e -16)))
+           (setq out (wrap 32 (+ out 1))))
+          ((>= e (ash 1 30)) (setq r 1))
+          (t
+           (inf-take e inf-dist-entry inf-longer-dist)
+           (let ((dist (inf-value e bits)))
+             (declare (type u32 dist))
+             (inf-drop e bits nbits)
+             (when (> dist (wrap 32 (- out *inf-out-start*))) (return fmt-e-inflate))
+             (when (> value room) (return fmt-e-space))
+             (decomp-copy-match-flat out dist value)
+             (setq out (wrap 32 (+ out value))))))
+        (setq *inf-in* in *inf-out* out *inf-bits* bits *inf-nbits* nbits)
+        r))))
+
 (defun inf-codes ()
   "the symbols of a Huffman block, with the codes built -> 0, or an error"
-  (let ((in *inf-in*) (in-start *inf-in-start*) (in-end *inf-in-end*)
-        (out *inf-out*) (out-start *inf-out-start*) (out-end *inf-out-end*)
-        (bits *inf-bits*) (nbits *inf-nbits*) (ret 0) (done 0)
-        (hw-entry (decomp-inf-hw-commit)))
-    (declare (type u32 in in-start in-end out out-start out-end hw-entry)
-             (type u64 bits) (type (unsigned-byte 7) nbits)
-             (type (signed-byte 32) ret) (type u8 done))
-    ;; Fast interior loop: dispatches to native DEFINSN kernel when available, else
-    ;; runs the trap-free pure-Lisp register-buffered interior loop, falling back to
-    ;; the exact RFC 1951 single step for rare >11b/10b codes or stream/output tails.
-    (loop while (= done 0) do
-      (when (and (<= 16 (wrap 32 (- in-end in))) (<= 258 (wrap 32 (- out-end out))))
-        (let ((ran-hw 0))
-          (declare (type u8 ran-hw))
-          (when (/= hw-entry #xFFFFFFFF)
-            (let ((src-len (wrap 32 (- in-end in-start)))
-                  (dst-len (wrap 32 (- out-end out-start))))
-              (declare (type u32 src-len dst-len))
-              (setf (aref *decomp-hw-state* 0) (the u64 (wrap 32 (- in in-start)))
-                    (aref *decomp-hw-state* 1) (the u64 src-len)
-                    (aref *decomp-hw-state* 2) (the u64 (wrap 32 (- out out-start)))
-                    (aref *decomp-hw-state* 3) (the u64 dst-len)
-                    (aref *decomp-hw-state* 4) bits
-                    (aref *decomp-hw-state* 5) (the u64 nbits)
-                    (aref *decomp-hw-state* 6) 0)
-              (when (= (host-code-run-spans hw-entry in-start src-len out-start dst-len
-                                            0 0 *decomp-inf-tbl* *decomp-hw-state*)
-                       1)
-                (setq ran-hw 1
-                      in (wrap 32 (+ in-start (wrap 32 (aref *decomp-hw-state* 0))))
-                      out (wrap 32 (+ out-start (wrap 32 (aref *decomp-hw-state* 2))))
-                      bits (aref *decomp-hw-state* 4)
-                      nbits (wrap 7 (wrap 32 (aref *decomp-hw-state* 5))))
-                (let ((st (wrap 32 (aref *decomp-hw-state* 6))))
-                  (declare (type u32 st))
-                  (cond ((= st 1) (setq ret 0 done 1))
-                        ((= st 2) (setq ret fmt-e-inflate done 1)))))))
-          (when (and (= ran-hw 0) (= *inf-sw-fast-valid* 1))
-            (let ((in-safe (wrap 32 (- in-end 8)))
-                  (out-safe (wrap 32 (- out-end 258))))
-              (declare (type u32 in-safe out-safe))
-              (loop while (and (<= in in-safe) (<= out out-safe)) do
-                ;; Guarantee nbits >= 33 (one 32-bit LE load whenever nbits <= 32)
-                (when (<= nbits 32)
-                  (setq bits (logior bits (wrap 64 (ash (the u64 (mem-read 32 in :le)) nbits)))
-                        in (wrap 32 (+ in 4))
-                        nbits (wrap 7 (+ nbits 32))))
-                (let ((e (aref *inf-lfast* (logand (wrap 32 bits) 2047))))
-                  (declare (type u32 e))
-                  (when (= e 0) (return))
-                  (let ((clen (logand e 15)) (sym (ash e -4)))
-                    (declare (type u32 clen sym))
-                    (setq bits (ldb (byte 64 clen) bits)
-                          nbits (wrap 7 (- nbits clen)))
-                    (cond
-                      ((< sym 256)
-                       (mem-write 8 out (wrap 8 sym))
-                       (setq out (wrap 32 (+ out 1)))
-                       ;; 2nd & 3rd fast literal peeks directly from register BITS (nbits >= 22, then >= 11)
-                       (let ((e2 (aref *inf-lfast* (logand (wrap 32 bits) 2047))))
-                         (declare (type u32 e2))
-                         (when (and (/= e2 0) (< (ash e2 -4) 256))
-                           (let ((c2 (logand e2 15)))
-                             (declare (type u32 c2))
-                             (mem-write 8 out (wrap 8 (ash e2 -4)))
-                             (setq out (wrap 32 (+ out 1))
-                                   bits (ldb (byte 64 c2) bits)
-                                   nbits (wrap 7 (- nbits c2)))
-                             (let ((e3 (aref *inf-lfast* (logand (wrap 32 bits) 2047))))
-                               (declare (type u32 e3))
-                               (when (and (/= e3 0) (< (ash e3 -4) 256))
-                                 (let ((c3 (logand e3 15)))
-                                   (declare (type u32 c3))
-                                   (mem-write 8 out (wrap 8 (ash e3 -4)))
-                                   (setq out (wrap 32 (+ out 1))
-                                         bits (ldb (byte 64 c3) bits)
-                                         nbits (wrap 7 (- nbits c3))))))))))
-                      ((= sym 256)
-                       (setq ret 0 done 1)
-                       (return))
-                      ((> sym 285)
-                       (setq ret fmt-e-inflate done 1)
-                       (return))
-                      (t
-                       (let* ((li (wrap 32 (- sym 257)))
-                              (lex (aref *inf-len-extra* li))
-                              (len (wrap 32 (+ (aref *inf-len-base* li)
-                                               (wrap 32 (ldb (byte lex 0) bits))))))
-                         (declare (type u32 li lex len))
-                         (setq bits (ldb (byte 64 lex) bits)
-                               nbits (wrap 7 (- nbits lex)))
-                         ;; Refill if < 23 bits remain so dist code (<=10b) + extra (<=13b) always fit
-                         (when (< nbits 23)
-                           (setq bits (logior bits (wrap 64 (ash (the u64 (mem-read 32 in :le)) nbits)))
-                                 in (wrap 32 (+ in 4))
-                                 nbits (wrap 7 (+ nbits 32))))
-                         (let ((de (aref *inf-dfast* (logand (wrap 32 bits) 1023))))
-                           (declare (type u32 de))
-                           (let ((dsym (if (/= de 0)
-                                           (let ((dclen (logand de 15)))
-                                             (declare (type u32 dclen))
-                                             (setq bits (ldb (byte 64 dclen) bits)
-                                                   nbits (wrap 7 (- nbits dclen)))
-                                             (the (signed-byte 32) (ash de -4)))
-                                           (inf-decode-slow *inf-dcount* *inf-dsym* bits nbits in in-end))))
-                             (declare (type (signed-byte 32) dsym))
-                             (when (or (< dsym 0) (> dsym 29) (= *inf-error* 1))
-                               (setq ret fmt-e-inflate done 1)
-                               (return))
-                             (let ((dex (aref *inf-dist-extra* dsym)))
-                               (declare (type (unsigned-byte 7) dex))
-                               (when (< nbits dex)
-                                 (inf-refill-vars bits nbits in in-end)
-                                 (when (< nbits dex)
-                                   (setq *inf-error* 1 ret fmt-e-inflate done 1)
-                                   (return)))
-                               (let ((dist (wrap 32 (+ (aref *inf-dist-base* dsym)
-                                                       (wrap 32 (ldb (byte dex 0) bits))))))
-                                 (declare (type u32 dist))
-                                 (setq bits (ldb (byte 64 dex) bits)
-                                       nbits (wrap 7 (- nbits dex)))
-                                 (when (> dist (wrap 32 (- out out-start)))
-                                   (setq ret fmt-e-inflate done 1)
-                                   (return))
-                                 (decomp-copy-match-flat out dist len)
-                                 (setq out (wrap 32 (+ out len)))))))))))))))))
-      ;; Exact RFC 1951 single step (tail near end of stream/output, or rare >11b lit/len code)
-      (when (= done 0)
-        (inf-refill-vars bits nbits in in-end)
-        (let ((sym (if (= *inf-sw-fast-valid* 1)
-                       (inf-decode-fast *inf-lcount* *inf-lsym* *inf-lfast* 2047 bits nbits in in-end)
-                       (inf-decode-slow *inf-lcount* *inf-lsym* bits nbits in in-end))))
-          (declare (type (signed-byte 32) sym))
-          (cond ((or (< sym 0) (= *inf-error* 1)) (setq ret fmt-e-inflate done 1))
-                ((< sym 256)
-                 (if (< out out-end)
-                     (progn (mem-write 8 out (wrap 8 sym)) (setq out (wrap 32 (+ out 1))))
-                     (setq ret fmt-e-space done 1)))
-                ((= sym 256) (setq ret 0 done 1))
-                ((> sym 285) (setq ret fmt-e-inflate done 1))
-                (t
-                 (let* ((li (wrap 32 (- sym 257)))
-                        (lex (aref *inf-len-extra* li)))
-                   (declare (type u32 li) (type (unsigned-byte 7) lex))
-                   (if (< nbits lex)
-                       (setq *inf-error* 1 ret fmt-e-inflate done 1)
-                       (let ((len (wrap 32 (+ (aref *inf-len-base* li) (wrap 32 (ldb (byte lex 0) bits))))))
-                         (declare (type u32 len))
-                         (setq bits (ldb (byte 64 lex) bits) nbits (wrap 7 (- nbits lex)))
-                         (inf-refill-vars bits nbits in in-end)
-                         (let ((dsym (if (= *inf-sw-fast-valid* 1)
-                                         (inf-decode-fast *inf-dcount* *inf-dsym* *inf-dfast* 1023 bits nbits in in-end)
-                                         (inf-decode-slow *inf-dcount* *inf-dsym* bits nbits in in-end))))
-                           (declare (type (signed-byte 32) dsym))
-                           (if (or (< dsym 0) (> dsym 29) (= *inf-error* 1))
-                               (setq ret fmt-e-inflate done 1)
-                               (let ((dex (aref *inf-dist-extra* dsym)))
-                                 (declare (type (unsigned-byte 7) dex))
-                                 (if (< nbits dex)
-                                     (setq *inf-error* 1 ret fmt-e-inflate done 1)
-                                     (let ((dist (wrap 32 (+ (aref *inf-dist-base* dsym) (wrap 32 (ldb (byte dex 0) bits))))))
-                                       (declare (type u32 dist))
-                                       (setq bits (ldb (byte 64 dex) bits) nbits (wrap 7 (- nbits dex)))
-                                       (cond
-                                         ((> dist (wrap 32 (- out out-start))) (setq ret fmt-e-inflate done 1))
-                                         ((> len (wrap 32 (- out-end out))) (setq ret fmt-e-space done 1))
-                                         (t (decomp-copy-match-flat out dist len)
-                                            (setq out (wrap 32 (+ out len))))))))))))))))))
-    (setq *inf-in* in *inf-out* out *inf-bits* bits *inf-nbits* nbits)
-    ret))
+  (let ((r 0))
+    (declare (type (signed-byte 32) r))
+    (loop while (= r 0) do
+      (when (and (/= *inf-out-at* 0) (<= 64 (wrap 32 (- *inf-in-end* *inf-in*))) (<= 384 (wrap 32 (- *inf-out-end* *inf-out*))))
+        ;; the bytes that wait in the bit buffer are read again
+        (setq *inf-in* (wrap 32 (- *inf-in* (ash *inf-nbits* -3)))
+              *inf-nbits* (logand *inf-nbits* 7)
+              *inf-bits* (ldb (byte *inf-nbits* 0) *inf-bits*))
+        (let ((status (inf-spans (wrap 64 (+ *inf-in-at* (wrap 32 (- *inf-in* *inf-in-start*))))
+                                 (wrap 64 (+ *inf-in-at* (wrap 32 (- *inf-in-end* *inf-in-start*))))
+                                 (wrap 64 (+ *inf-out-at* (wrap 32 (- *inf-out* *inf-out-start*))))
+                                 *inf-out-at*
+                                 (wrap 64 (+ *inf-out-at* (wrap 32 (- *inf-out-end* *inf-out-start*)))))))
+          (declare (type u32 status))
+          (setq r (cond ((= status 0) 0) ((= status 1) 1) (t fmt-e-inflate)))))
+      (when (= r 0) (setq r (inf-step))))
+    (if (= r 1) 0 r)))
 
 (defun inf-fixed ()
   "a block with the fixed codes"
@@ -979,7 +709,9 @@
   (declare (type u32 src n dst max))
   (setq *inf-in* src *inf-in-start* src *inf-in-end* (+ src n)
         *inf-out* dst *inf-out-start* dst *inf-out-end* (+ dst max)
-        *inf-bits* 0 *inf-nbits* 0 *inf-error* 0)
+        *inf-bits* 0 *inf-nbits* 0 *inf-error* 0
+        *inf-in-at* (host-mem-span src n) *inf-out-at* (host-mem-span dst max))
+  (when (= *inf-in-at* 0) (setq *inf-out-at* 0))
   (loop
     (let* ((final (inf-bits 1)) (btype (inf-bits 2)))
       (when (= *inf-error* 1) (return fmt-e-inflate))

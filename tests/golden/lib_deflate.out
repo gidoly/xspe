@@ -2,6 +2,7 @@ nothing: 0 bytes, the stream 8, inflated back the same: ok
 one byte: 1 bytes, the stream 9, inflated back the same: ok
 64 KiB of zeros: 65536 bytes, the stream 423, inflated back the same: ok
 a pattern of 7, 3000 bytes: 3000 bytes, the stream 36, inflated back the same: ok
+rooms that end in a long run, noise after it: refused, nothing past the room: ok
 4096 xorshift bytes: 4096 bytes, the stream 4318, inflated back the same: ok
 20000 xorshift bytes twice: 40000 bytes, the stream 21344, inflated back the same: ok
 a room of 10 for 4096 xorshift bytes: 0, ok

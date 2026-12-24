@@ -257,6 +257,37 @@
       (when (/= (mem-read 8 (+ out 14)) 13) (setq ok 0)))
     (de-check "inflate: deep 14-bit Huffman slow-path fallback" (= ok 1))))
 
+(defun de-damaged-stream (comp lead bad after)
+  "a fixed block at COMP: LEAD literals, the BAD symbol (0: a match one byte farther back than there is output, 1: a match
+   from the first byte, which is good, 2 and 3: the symbols 286 and 287, 4 and 5: the distances 30 and 31), AFTER literals
+   and the end -> its bytes"
+  (declare (type u32 comp lead bad after))
+  (de-bw-init comp)
+  (de-bw-put 1 1) (de-bw-put 1 2)
+  (dotimes (i lead) (de-bw-fix-sym (+ 65 (logand i 15))))
+  (case bad
+    (0 (de-bw-fix-match 3 (+ lead 1)))
+    (1 (de-bw-fix-match 3 lead))
+    ((2 3) (de-bw-fix-sym (+ 284 bad)))
+    (t (de-bw-fix-sym 257) (de-bw-rev (+ 26 bad) 5)))
+  (dotimes (i after) (de-bw-fix-sym (+ 97 (logand i 15))))
+  (de-bw-fix-sym 256)
+  (de-bw-align)
+  (- *de-bw-out* comp))
+
+(defun de-test-inflate-damaged ()
+  "A symbol that no stream may have is refused wherever it stands: with much input and room behind it, where many symbols are
+   read at once, and near the end, where each is read by itself"
+  (let ((comp (stage-alloc 1024)) (out (stage-alloc 2048)) (ok 1))
+    (declare (type u32 comp out ok))
+    (loop for lead from 1 to 9 do
+      (dotimes (bad 6)
+        (dotimes (far 2)
+          (let* ((after (if (= far 1) 400 2)) (csz (de-damaged-stream comp lead bad after)) (got (inflate comp csz out 1500)))
+            (declare (type u32 after csz) (type s32 got))
+            (when (/= got (if (= bad 1) (+ lead 3 after) fmt-e-inflate)) (setq ok 0))))))
+    (de-check "inflate: damaged symbols refused, amid a block and at its end" (= ok 1))))
+
 (defun de-test-adler32 ()
   "Verify chunked NMAX=5552 adler32 against naive reference across boundary lengths."
   (let ((buf (stage-alloc 17000))
@@ -517,6 +548,7 @@
   (setq *de-fails* 0)
   (de-test-inflate-matches)
   (de-test-inflate-multiblock-and-deep)
+  (de-test-inflate-damaged)
   (de-test-adler32)
   (de-test-zstd-matches)
   (de-test-gdeflate-matches)

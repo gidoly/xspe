@@ -78,23 +78,30 @@ sha1 112 bytes: ok
 a kit for x86-64-v2
   sha1-blocks: sha1-e-sum, sha1-rounds4-ch-e, sha1-rounds4-parity1-e, sha1-rounds4-maj-e, sha1-rounds4-parity2-e, sha1-next-x2, sha1-next-turn; it asks sha, else: sha1-next-x2
   sha256-blocks: sha-add4, sha256-rounds2, sha256-next-s0, sha256-next-s1; it asks sha, else: its text
+  inf-spans: bytes-pick
 a kit for x86-64-v3
   sha1-blocks: sha1-e-sum, sha1-rounds4-ch-e, sha1-rounds4-parity1-e, sha1-rounds4-maj-e, sha1-rounds4-parity2-e, sha1-next-x2, sha1-next-turn; it asks sha, else: sha1-next-x2
   sha256-blocks: sha-add4, sha256-rounds2, sha256-next-s0, sha256-next-s1; it asks sha, else: its text
+  inf-spans: bytes-pick
 a kit for znver2, made on it
   sha1-blocks: sha1-e-sum, sha1-rounds4-ch-e, sha1-rounds4-parity1-e, sha1-rounds4-maj-e, sha1-rounds4-parity2-e, sha1-next-x2, sha1-next-turn
   sha256-blocks: sha-add4, sha256-rounds2, sha256-next-s0, sha256-next-s1
+  inf-spans: bytes-pick
 a kit for skx, made on it
   sha1-blocks: sha1-e, sha1-next-x3
   sha256-blocks: its text
+  inf-spans: bytes-pick
 a kit for any A64 CPU
   sha1-blocks: sha-add4, sha1-rounds4-ch-sum, sha1-e, sha1-rounds4-parity1-sum, sha1-rounds4-maj-sum, sha1-next-x3, sha1-next-turn, sha-order4; it asks sha1, else: sha1-next-x2, sha-order4
   sha256-blocks: sha-add4, sha256-rounds4, sha256-next-s0, sha256-next-sum, sha-order4; it asks sha2, else: sha-order4
+  inf-spans: bytes-pick
 a kit for a Cortex-A73, made on it
   sha1-blocks: sha-add4, sha1-rounds4-ch-sum, sha1-e, sha1-rounds4-parity1-sum, sha1-rounds4-maj-sum, sha1-next-x3, sha1-next-turn, sha-order4
   sha256-blocks: sha-add4, sha256-rounds4, sha256-next-s0, sha256-next-sum, sha-order4
+  inf-spans: bytes-pick
 a kit for an A64 device of these features
   sha1-blocks: sha-add4, sha1-rounds4-ch-sum, sha1-e, sha1-rounds4-parity1-sum, sha1-rounds4-maj-sum, sha1-next-x3, sha1-next-turn, sha-order4; it asks sha1, else: sha1-next-x2, sha-order4
   sha256-blocks: sha-add4, sha256-rounds4, sha256-next-s0, sha256-next-sum, sha-order4
+  inf-spans: bytes-pick
 not varied: the state's own place, a message over the end of a guest page, a CPU (lower_lib_steps)
 [exit 0]

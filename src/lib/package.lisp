@@ -129,14 +129,13 @@
     #:*adler-hw-static* #:*adler-hw-kind* #:*adler-hw-caps-probed* #:*adler-hw-caps*
     #:*adler32-hw-req* #:*adler32-hw-width* #:*adler32-hw-pad* #:*adler32-hw-len* #:*adler32-hw-rk*
     ;; SIMD Decompression (decomphw.lisp)
-    #:decomp-hw-probe-caps #:decomp-hw-dynamic-ok-p #:decomp-inf-hw-commit
+    #:decomp-hw-probe-caps #:decomp-hw-dynamic-ok-p
     #:decomp-xxh64-hw-run #:decomp-zst-huf4x-hw-commit #:decomp-zst-seq-hw-commit
     #:*decomp-hw-static* #:*decomp-hw-kind* #:*decomp-hw-caps-probed* #:*decomp-hw-caps*
-    #:*decomp-inf-hw-req* #:*decomp-inf-hw-pad* #:*decomp-inf-hw-len*
     #:*decomp-xxh64-hw-req* #:*decomp-xxh64-hw-pad* #:*decomp-xxh64-hw-len*
     #:*decomp-zst-huf4x-hw-req* #:*decomp-zst-huf4x-hw-pad* #:*decomp-zst-huf4x-hw-len*
     #:*decomp-zst-seq-hw-req* #:*decomp-zst-seq-hw-pad* #:*decomp-zst-seq-hw-len*
-    #:*decomp-inf-tbl* #:*decomp-xxh64-tbl* #:*decomp-zst-hf-tbl* #:*decomp-zst-seq-tbl*
+    #:*decomp-xxh64-tbl* #:*decomp-zst-hf-tbl* #:*decomp-zst-seq-tbl*
     #:*decomp-hw-state*
     ;; a decompressor's match (match.lisp)
     #:*match-pattern* #:*match-whole* #:copy-strides #:copy-match-wide

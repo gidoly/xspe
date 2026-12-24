@@ -8,7 +8,7 @@
 ;;;;  4. Inflate exhaustive offsets 1..64 x lengths 3..258 + literal bursts + exact canary safety
 ;;;;  5. Inflate 15-bit deep Huffman tree (>11b litlen slow fallback) & multi-block stored+fixed
 ;;;;  6. Inflate corrupt-stream refusals (distance > out, reserved symbol 286, invalid block type 3)
-;;;;  7. Multi-MiB (1 MiB) zlib-deflate / zlib-inflate round-trip with native Inflate + Adler-32
+;;;;  7. Multi-MiB (1 MiB) zlib-deflate / zlib-inflate round-trip + Adler-32
 ;;;;  8. Dynamic capability probe check
 
 (in-package :lib)
@@ -112,17 +112,16 @@
         (zbuf (stage-alloc #x120000)))
     (declare (type u32 blk exp out zbuf))
 
-    ;; 1. Native SIMD Inflate & Zstd kernels active check
+    ;; 1. Native SIMD Zstd kernels active check
     (let ((ok (if (and (> *decomp-hw-kind* 0)
-                       (> *decomp-inf-hw-len* 0)
                        (> *decomp-xxh64-hw-len* 0)
                        (> *decomp-zst-huf4x-hw-len* 0)
                        (> *decomp-zst-seq-hw-len* 0))
                   1 0)))
       (declare (type u32 ok))
       (when (= ok 0) (setq *dhw-fails* (+ *dhw-fails* 1)))
-      (host-write-string (if (= ok 1) "Native SIMD Inflate & Zstd kernels active: ok"
-                             "Native SIMD Inflate & Zstd kernels active: FAIL"))
+      (host-write-string (if (= ok 1) "Native SIMD Zstd kernels active: ok"
+                             "Native SIMD Zstd kernels active: FAIL"))
       (host-newline))
 
     ;; 4. Inflate exhaustive offsets 1..64 x lengths 3..258 + exact canary safety
@@ -434,8 +433,6 @@
     ;; 9. Dynamic capability probe sanity
     (let ((caps (decomp-hw-probe-caps)) (ok 1))
       (declare (type u32 caps ok))
-      (when (= (logand caps *decomp-inf-hw-req*) *decomp-inf-hw-req*)
-        (when (= (decomp-hw-gate-ok *decomp-inf-hw-req*) 0) (setq ok 0)))
       (when (= (logand caps *decomp-xxh64-hw-req*) *decomp-xxh64-hw-req*)
         (when (= (decomp-hw-gate-ok *decomp-xxh64-hw-req*) 0) (setq ok 0)))
       (when (= (logand caps *decomp-zst-huf4x-hw-req*) *decomp-zst-huf4x-hw-req*)
