@@ -3,5 +3,4 @@ crc32: 500 bytes, ok
 ghash: 600 bytes, ok
 aes-gcm: 2148 bytes, ok
 adler32: 280 bytes, ok
-xxh64: 556 bytes, ok
 [exit 0]

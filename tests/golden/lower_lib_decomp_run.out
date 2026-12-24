@@ -1,9 +1,7 @@
-Native SIMD Zstd kernels active: ok
 Inflate offsets 1..64 + lengths 3..258 + canary: ok
 Inflate deep 15b litlen + 13b dist subtables + canary: ok
 Inflate corrupt-stream refusals: ok
 Multi-MiB (1 MiB) zlib round-trip + canary: ok
-Native XXH64 lengths 0..65537 + unaligned vs SW: ok
+XXH64 lengths 0..65537 + unaligned vs a byte-wise one: ok
 Zstd 4-stream Huffman + FSE seq + XXH64 + canary + refusals: ok
-Dynamic capability probe: ok
-ALL LOWERED DECOMPHW CHECKS PASSED
+ALL LOWERED DECOMPRESSION CHECKS PASSED

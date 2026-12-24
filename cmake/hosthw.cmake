@@ -4,17 +4,15 @@
 #   - CRC-32 / CRC-32C / GHASH                          -> crchwpl.lisp
 #   - Stitched AES-GCM                                  -> aesgcmpl.lisp
 #   - SIMD Adler-32                                     -> adlerhwpl.lisp
-#   - SIMD decompression (LZ4 / Inflate / Zstd)         -> decomphwpl.lisp
 #   - the steps of the kernels with one text for every host (src/core/step.lisp: SHA-256, SHA-1)
 #                                                       -> stepspl.lisp, stepgen.h (their C)
-# Included via cmake/{aesctr,aesgcm,crchw,adlerhw,decomphw,steps}.cmake by kit.cmake and tests/lib/tests.cmake.
+# Included via cmake/{aesctr,aesgcm,crchw,adlerhw,steps}.cmake by kit.cmake and tests/lib/tests.cmake.
 include_guard(GLOBAL)
 
 set(XSPE_AESCTR_PLANS "")
 set(XSPE_AESCTR_PLANS_DYN "")
 set(XSPE_CRCHW_PLANS "")
 set(XSPE_ADLERHW_PLANS "")
-set(XSPE_DECOMPHW_PLANS "")
 set(XSPE_AESGCM_PLANS "")
 # the kernels' steps (src/core/step.lisp) as this build runs them; the C resolute step has them (cmake/kit.cmake)
 set(XSPE_STEP_PLANS "")
@@ -24,7 +22,6 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
     set(XSPE_AESCTR_PLANS_DYN ${XSPE_GEN_DIR}/aesctrpl_dyn.lisp)
     set(XSPE_CRCHW_PLANS ${XSPE_GEN_DIR}/crchwpl.lisp)
     set(XSPE_ADLERHW_PLANS ${XSPE_GEN_DIR}/adlerhwpl.lisp)
-    set(XSPE_DECOMPHW_PLANS ${XSPE_GEN_DIR}/decomphwpl.lisp)
     set(XSPE_AESGCM_PLANS ${XSPE_GEN_DIR}/aesgcmpl.lisp)
     set(XSPE_STEP_PLANS ${XSPE_GEN_DIR}/stepspl.lisp)
     if(CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQUAL "xcc")
@@ -101,14 +98,7 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
     string(APPEND _hosthw_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/adlerhw.lisp\n")
     string(APPEND _hosthw_m "END\n")
 
-    # 5: SIMD decompression (LZ4 / Inflate / Zstd)
-    string(APPEND _hosthw_m "OUT|${XSPE_DECOMPHW_PLANS}\n")
-    string(APPEND _hosthw_m "LOAD|${_hosthw_dir}/decomphw.lisp\n")
-    string(APPEND _hosthw_m "LOAD|${_hosthw_dir}/zstdhw.lisp\n")
-    string(APPEND _hosthw_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/decomphw.lisp\n")
-    string(APPEND _hosthw_m "END\n")
-
-    # 6: the kernels' steps, which the build host's instructions run, found by what they do
+    # 5: the kernels' steps, which the build host's instructions run, found by what they do
     string(APPEND _hosthw_m "OUT|${XSPE_STEP_PLANS}\n")
     foreach(_se IN LISTS XSPE_STEPS)
         string(APPEND _hosthw_m "LOAD|${_se}\n")
@@ -118,7 +108,7 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
     string(APPEND _hosthw_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/steps.lisp\n")
     string(APPEND _hosthw_m "END\n")
 
-    # 7: the C of those instructions
+    # 6: the C of those instructions
     string(APPEND _hosthw_m "OUT|${XSPE_GEN_DIR}/stepgen.h\n")
     string(APPEND _hosthw_m "SCRIPT|${PROJECT_SOURCE_DIR}/cmake/stepsc.lisp\n")
     string(APPEND _hosthw_m "END\n")
@@ -134,16 +124,16 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
 
     set(_hosthw_outs
         ${XSPE_AESCTR_PLANS} ${XSPE_AESCTR_PLANS_DYN} ${XSPE_CRCHW_PLANS}
-        ${XSPE_AESGCM_PLANS} ${XSPE_ADLERHW_PLANS} ${XSPE_DECOMPHW_PLANS}
+        ${XSPE_AESGCM_PLANS} ${XSPE_ADLERHW_PLANS}
         ${XSPE_STEP_PLANS} ${XSPE_GEN_DIR}/stepgen.h)
     set(_hosthw_deps
         ${_hosthw_base} ${XSPE_STEPS}
         ${_hosthw_dir}/aesctr.lisp ${_hosthw_dir}/crchw.lisp ${_hosthw_dir}/aesgcm.lisp
-        ${_hosthw_dir}/adlerhw.lisp ${_hosthw_dir}/decomphw.lisp ${_hosthw_dir}/zstdhw.lisp
+        ${_hosthw_dir}/adlerhw.lisp
         ${PROJECT_SOURCE_DIR}/src/core/stepplan.lisp ${_hosthw_dir}/stephost.lisp
         ${PROJECT_SOURCE_DIR}/cmake/aesctr.lisp ${PROJECT_SOURCE_DIR}/cmake/aesctr_dyn.lisp
         ${PROJECT_SOURCE_DIR}/cmake/crchw.lisp ${PROJECT_SOURCE_DIR}/cmake/aesgcm.lisp
-        ${PROJECT_SOURCE_DIR}/cmake/adlerhw.lisp ${PROJECT_SOURCE_DIR}/cmake/decomphw.lisp
+        ${PROJECT_SOURCE_DIR}/cmake/adlerhw.lisp
         ${PROJECT_SOURCE_DIR}/cmake/steps.lisp ${PROJECT_SOURCE_DIR}/cmake/stepsc.lisp
         ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
         ${_hosthw_manifest})
@@ -160,6 +150,5 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
     add_custom_target(crchw_plans DEPENDS hosthw_plans)
     add_custom_target(aesgcm_plans DEPENDS hosthw_plans)
     add_custom_target(adlerhw_plans DEPENDS hosthw_plans)
-    add_custom_target(decomphw_plans DEPENDS hosthw_plans)
     add_custom_target(step_plans DEPENDS hosthw_plans)
 endif()

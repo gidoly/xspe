@@ -1291,16 +1291,6 @@ xspe_eval_test(core_crchw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
     ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/crchw.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/crchw.lisp
     ${xspe_tests}/core/crchw.lisp)
-# native SIMD LZ4 & Inflate decompression kernels emitted from core:decomp-plan (src/core/decompplan.lisp +
-# src/isa/{x86,a64}/decomphw.lisp): x86-64 bytes decoded end-to-end by x86-decode (:znver4, :skl, :core2, :legacy)
-# and A64 kernels (:a78c TBL AdvSIMD) executed live on xspe's A64 interpreter with canary and corrupt checks
-xspe_eval_test(core_decomphw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C}
-    ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/a57.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/model/g4.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/core2.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/skl.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/x86/decomphw.lisp ${PROJECT_SOURCE_DIR}/src/isa/x86/zstdhw.lisp
-    ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/decomphw.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/zstdhw.lisp
-    ${xspe_tests}/core/decomphw.lisp)
 # the A64 host's kernel files loaded together, as one ctil run makes them all for an A64 host (cmake/hosthw.cmake):
 # a name defined in two of them stops that build, and the tests above load each alone
 # which instructions of x86 and A64 the steps of the kernels are (src/core/stepplan.lisp, by what both do), each plan against
@@ -1308,7 +1298,7 @@ xspe_eval_test(core_decomphw ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78
 xspe_eval_test(core_steps ${XSPE_CORE} ${XSPE_LIB} ${XSPE_X86} ${XSPE_A64_A78C} ${PROJECT_SOURCE_DIR}/src/core/stepplan.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/stephost.lisp ${PROJECT_SOURCE_DIR}/src/isa/arm/a64/stephost.lisp
     ${xspe_tests}/core/steps.lisp)
-set(core_a64hwset_kernels aesctr crchw aesgcm adlerhw decomphw zstdhw)
+set(core_a64hwset_kernels aesctr crchw aesgcm adlerhw)
 list(TRANSFORM core_a64hwset_kernels REPLACE "(.+)" "${PROJECT_SOURCE_DIR}/src/isa/arm/a64/\\1.lisp")
 xspe_eval_test(core_a64hwset ${XSPE_CORE} ${XSPE_A64_A78C} ${core_a64hwset_kernels} ${xspe_tests}/core/a64hwset.lisp)
 # signature patterns written in the A64 description's terms (src/core/sigmatch.lisp, SIGMATCH-INSNS) over
@@ -2503,7 +2493,7 @@ get_property(xspe_all_tests DIRECTORY PROPERTY TESTS)
 set(xspe_made_texdec_grvspv_plans ${XSPE_GRVSPV_PLANS})
 set(xspe_made_texdec_spv ${XSPE_TEXDEC_SPV_LISP})
 set(xspe_made_hosthw_plans ${XSPE_AESCTR_PLANS} ${XSPE_AESCTR_PLANS_DYN} ${XSPE_STEP_PLANS} ${XSPE_CRCHW_PLANS}
-    ${XSPE_ADLERHW_PLANS} ${XSPE_DECOMPHW_PLANS} ${XSPE_AESGCM_PLANS})
+    ${XSPE_ADLERHW_PLANS} ${XSPE_AESGCM_PLANS})
 set(xspe_made_kit_plans ${kit_bulk_outs})
 set(xspe_made_vdgfx_keys ${vdgfx_keys})
 foreach(made texdec_grvspv_plans texdec_spv hosthw_plans kit_plans vdgfx_keys)
