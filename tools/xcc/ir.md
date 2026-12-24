@@ -162,15 +162,17 @@ The C front end writes the edge of each call, because a C frame can be between a
 where no front end raises or catches, these operations write no word. The first region or raise starts the first
 pass again, so that each call of the image has its edge.
 
-An ABI declares its realisation as `:unwind` in `src/core/abi.lisp`. A target whose ABI declares none is refused.
+An ABI declares its realisation as `:unwind` in its `defabi`. An ABI that declares none is refused.
 
-| `:unwind` | ABI | The path that does not unwind |
+| `:unwind` | ABIs | The path that does not unwind |
 | --- | --- | --- |
 | `:tables` | `sysv-x86-64` | no instruction |
-| `:flag` | `mips-o32` | a load and a branch for each call |
+| `:flag` | each other ABI, and the CDC 6600's | a load and a branch for each call |
 
-A further ABI declares its own (Windows' tables, ARM's EHABI). The realisations assume no byte addresses and no
-two's complement of a front end: a flag is a truth value and a filter an identity.
+`:flag` is what xcc has for an ABI without its own tables here. It does not say that the platform has no tables.
+
+An ABI changes to `:tables` when xcc has its tables (Windows' tables, ARM's EHABI). The realisations assume no
+byte addresses and no two's complement of a front end: a flag is a truth value and a filter an identity.
 
 The tables are xcc's own, for the bitcode's frames, in the image's data: for each call its return address, the
 caller's landing and the caller's exit. They are not the `.eh_frame` and LSDA of the Itanium ABI: a cbc frame is no
@@ -178,7 +180,7 @@ frame of the host, and the host's unwinder cannot walk it. A frame with no landi
 the tables hold no register or frame description. A landing puts back the objects that the call kept in the frame.
 A foreign unwinder cannot unwind these frames, and these tables cannot unwind a host's frames (`hcall`).
 
-Gaps of the tables realisation, because the optimizers do not see its unwind edges:
+Gaps of the tables realisation, because the optimizers do not see its unwind edges (they learn them later):
 
 * A function with a landing pad is not optimised.
 * In an image that unwinds, the exit of each function is pinned, so tail calls, constant sinking and local

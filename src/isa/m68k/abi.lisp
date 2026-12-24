@@ -11,6 +11,7 @@
 ;; A7 SP (2-byte aligned, 4-byte preferred), A6 optional FP, D2-D7/A2-A6 callee-saved;
 ;; ILP32 with 2-byte max alignment, signed char, 12-byte 68881 extended long double.
 (defabi m68k-sysv :isa m68k :ref "[M68KPRM] / SVR4 m68k psABI"
+  :unwind :flag
   :word-bits 32
   :sp "A7" :grows :down :align 4 :red-zone 0
   :fp "A6" :fp-optional t :link :stack
