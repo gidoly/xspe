@@ -218,6 +218,16 @@ static _Bool fold_a = -380, fold_b = (_Bool)4;
 static int fold_c = (_Bool)256;
 static struct flags fold_d = {1, -380};
 
+/* a statement expression's value is made before its objects' cleanups run */
+static int cleaned;
+
+static void
+clean(int *p)
+{
+	cleaned = cleaned * 10 + *p;
+	*p = 9;
+}
+
 static uint64_t
 gnucheck(int k)
 {
@@ -253,6 +263,11 @@ gnucheck(int k)
 	}
 	case 8:
 		return fold_a * 1000 + fold_b * 100 + fold_c * 10 + fold_d.f;
+	case 9: {
+		cleaned = 0;
+		int v = ({ __attribute__((cleanup(clean))) int a = 3; __attribute__((cleanup(clean))) int b = 4; a * 10 + b; });
+		return (uint64_t)v * 1000 + (uint64_t)cleaned;
+	}
 	case 5:
 		evals = 0;
 		i = once(4) ?: once(9);
@@ -295,4 +310,4 @@ check(int k)
 	}
 }
 
-const int ncheck = 26;
+const int ncheck = 27;
