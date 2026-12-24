@@ -11,4 +11,5 @@
     ;; serving (serve.lisp)
     #:define-unix-dispatch #:define-unix-binder #:defunix-serve #:unix-result-word #:unix-result-flag
     #:unix-result-errno #:unix-reset
-    #:*unix-stopped* #:*unix-status* #:unix-path-open))
+    #:*unix-stopped* #:*unix-status* #:unix-path-open
+    #:unix-serve #:*unix-fd* #:+unix-fds+))

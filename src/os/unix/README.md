@@ -57,4 +57,5 @@ EINVAL.
 - A 64-bit argument on a 32-bit ABI (two registers) is not read.
 - Layouts are declared for 64-bit little-endian ABIs only.
 - A library's data exports (`errno`) and a library that exports by number are not declared. A system whose stable
-  interface is messages (Mach, GNU Hurd) needs a binding of its own.
+  interface is messages (Mach) needs a binding of its own beside `define-unix-conv`; the Hurd's is
+  [`src/os/hurd`](../hurd/README.md), by `unix-serve`.

@@ -26,6 +26,9 @@ import re
 import sys
 import urllib.request
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import hurd  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 # the constants a system's tables give, by group: a name a header does not define is left out
@@ -279,12 +282,18 @@ def bsd(numbering, master_calls):
     return tables
 
 
+def gnu_hurd(src):
+    for stem, numbering, body, consts, inputs in hurd.tables(src, constants):
+        yield stem, numbering, inputs, body(src), consts
+
+
 SYSTEMS = {
     'linux': (linux, lambda src, inputs: LINUX_NOTICE),
     'freebsd': (freebsd, lambda src, inputs: freebsd_notice([src(i) for i in inputs])),
     'dragonfly': (dragonfly, lambda src, inputs: freebsd_notice([src(i) for i in inputs], 'DragonFly BSD')),
     'netbsd': (bsd('netbsd', netbsd_master), lambda src, inputs: bsd_notice('NetBSD', [src(i) for i in inputs])),
     'openbsd': (bsd('openbsd', openbsd_master), lambda src, inputs: bsd_notice('OpenBSD', [src(i) for i in inputs])),
+    'hurd': (gnu_hurd, hurd.notice),
 }
 
 
@@ -331,7 +340,8 @@ def main():
         src = reader(args.src, system, pinned, args.fetch, set())
         for stem, numbering, inputs, calls, consts in tables(src):
             out = args.out / system / 'gen' / (stem + '.lisp')
-            text = (header(out, system, inputs, notice(src, inputs)) + lisp_numbers(numbering, sorted(calls))
+            body = calls if isinstance(calls, str) else lisp_numbers(numbering, sorted(calls))
+            text = (header(out, system, inputs, notice(src, inputs)) + body
                     + lisp_constants(numbering, consts))
             if args.check:
                 if not out.exists() or out.read_text() != text:

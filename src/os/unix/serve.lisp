@@ -128,7 +128,8 @@
          ((< fd 0) (unix-neg ,system "EMFILE"))
          (t (let ((h (unix-path-open
                       path (cstr-len path 4096)
-                      (logior (logand flags 3)          ; O_RDONLY, O_WRONLY, O_RDWR: 0 1 2 everywhere
+                      ;; the host's 0 1 2 are the system's O_RDONLY, O_WRONLY, O_RDWR from O_RDONLY up
+                      (logior (- (logand flags ,(funcall flag "O_ACCMODE")) ,(funcall flag "O_RDONLY"))
                               (if (/= (logand flags ,(funcall flag "O_CREAT")) 0) #o100 0)
                               (if (/= (logand flags ,(funcall flag "O_EXCL")) 0) #o200 0)
                               (if (/= (logand flags ,(funcall flag "O_TRUNC")) 0) #o1000 0)
@@ -165,6 +166,11 @@
                   (cond ((< r 0) (unix-host-error ,system r))
                         ,@(when (= bits 32) `(((> r #x7FFFFFFF) (unix-neg ,system "EOVERFLOW"))))
                         (t r))))))))
+
+(defmacro unix-serve (name system &rest args)
+  "the shared call NAME served for SYSTEM, for a binding that is not a trap (src/os/hurd's messages)"
+  `(,(cdr (or (assoc name *unix-servers* :test #'string=) (error "os.unix: ~A is not served" name)))
+     ,system ,@args))
 
 ;;; ---- the dispatch ----------------------------------------------------------------------------------------------------
 

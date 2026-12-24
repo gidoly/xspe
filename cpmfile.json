@@ -579,6 +579,90 @@
         "url": "https://raw.githubusercontent.com/mamedev/mame/mame0274/src/devices/cpu/v810/v810.cpp",
         "version": "mame0274"
     },
+    "osgen-hurd:glibc/bits/utsname.h": {
+        "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=bits/utsname.h;hb=d2097651cc57834dbfcaa102ddfacae0d86cfb66",
+        "hash": "1936d1e55437c6d9abb7bd8db7cf9afbc4a1137a6709fd2485f3d6b51858f865daaebdf3a113b0d6a434a42615b88597c2be4f25c5ef01dcae31241b0caef9f5"
+    },
+    "osgen-hurd:glibc/sysdeps/mach/hurd/bits/errno.h": {
+        "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=sysdeps/mach/hurd/bits/errno.h;hb=d2097651cc57834dbfcaa102ddfacae0d86cfb66",
+        "hash": "19519b821abf76368b931ae176d618f8c707312478614c73b4dcf82a23a1fe4066540daf6320cbb1dcbb99dc393b07a10db9f86c70fe7c8ecf063a98867e9631"
+    },
+    "osgen-hurd:glibc/sysdeps/mach/hurd/bits/fcntl.h": {
+        "url": "https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=sysdeps/mach/hurd/bits/fcntl.h;hb=d2097651cc57834dbfcaa102ddfacae0d86cfb66",
+        "hash": "be6d9cd23651b3608cc28e9b28f4f8c8e378abdf7c2a9b452fc1fd674e834ca85aca175b35e2d97cda52034778e5da3c64e759f92ff74ed61674448a90864968"
+    },
+    "osgen-hurd:gnumach/i386/include/mach/i386/machine_types.defs": {
+        "url": "https://cgit.git.savannah.gnu.org/cgit/hurd/gnumach.git/plain/i386/include/mach/i386/machine_types.defs?id=298e1a89055548b93a04bea70624e6a8329d76de",
+        "hash": "9770d9c414b00ca1e5d821a3c223a856c2379e0375fc8de1c6d0d1d15110d09681a1971527fdaaacde2c001780e89310182d7c3408b1b4ebfe02cc9e5823df08"
+    },
+    "osgen-hurd:gnumach/include/device/device_types.defs": {
+        "url": "https://cgit.git.savannah.gnu.org/cgit/hurd/gnumach.git/plain/include/device/device_types.defs?id=298e1a89055548b93a04bea70624e6a8329d76de",
+        "hash": "406c339628f8bc3d7be11850beb3de515c3add9c2feb521b37bcd759a008b9b1f9fc9a28f9b5dbcc238cfa799ce435f6d53653278f7a4cd948d1205bdd21636b"
+    },
+    "osgen-hurd:gnumach/include/mach/kern_return.h": {
+        "url": "https://cgit.git.savannah.gnu.org/cgit/hurd/gnumach.git/plain/include/mach/kern_return.h?id=298e1a89055548b93a04bea70624e6a8329d76de",
+        "hash": "9af8317487e9c31cd46549510b0310b0aa0603b1c60b030bcd500871374a673ac0f9bb6e334826b8d0c87d561f75f448d7bd103e75c9c8e8caf6d1900718eddb"
+    },
+    "osgen-hurd:gnumach/include/mach/mach.defs": {
+        "url": "https://cgit.git.savannah.gnu.org/cgit/hurd/gnumach.git/plain/include/mach/mach.defs?id=298e1a89055548b93a04bea70624e6a8329d76de",
+        "hash": "eadc997d59290206cb7b6d34907b81d1b06f170bdc34183918af3375a233f53b60adbb2cc620222bf6d7a5f5dd3453b7516be0c54ab014347d99e02202fdc1df"
+    },
+    "osgen-hurd:gnumach/include/mach/mach_host.defs": {
+        "url": "https://cgit.git.savannah.gnu.org/cgit/hurd/gnumach.git/plain/include/mach/mach_host.defs?id=298e1a89055548b93a04bea70624e6a8329d76de",
+        "hash": "e1ad3026c1ba07805d7808e4f22ebe31fbe2f99f8b77e3fd90d770210bc8613f410933d7bbdd75285d518e4f4331a56e707249ca79dbc2f3e488c52412ae1a35"
+    },
+    "osgen-hurd:gnumach/include/mach/mach_port.defs": {
+        "url": "https://cgit.git.savannah.gnu.org/cgit/hurd/gnumach.git/plain/include/mach/mach_port.defs?id=298e1a89055548b93a04bea70624e6a8329d76de",
+        "hash": "0a9ac3a18a6f5ad8d7db94fabb0cd3cb69ea1dbbd8c6c27a80c4197c2fbaeac94bf06c9c610a771578eb718d967ecc4095874662f0bbb1e6f753c6cb77590277"
+    },
+    "osgen-hurd:gnumach/include/mach/mach_types.defs": {
+        "url": "https://cgit.git.savannah.gnu.org/cgit/hurd/gnumach.git/plain/include/mach/mach_types.defs?id=298e1a89055548b93a04bea70624e6a8329d76de",
+        "hash": "14d9fd4ad56316438fc268dde98cdde09be9f72fdedd121c571a9f0113ed17d7caad87e1190aa54a83b5c4bdace5b30a7f067c014c3627a583b67467ff75b2ab"
+    },
+    "osgen-hurd:gnumach/include/mach/message.h": {
+        "url": "https://cgit.git.savannah.gnu.org/cgit/hurd/gnumach.git/plain/include/mach/message.h?id=298e1a89055548b93a04bea70624e6a8329d76de",
+        "hash": "5e92435718c3dcc96006d898f065e67ecceee78c3edbe731be17689799c762418938407c45d199ebad433bd9f77692e4d35ccffa8e4b29d5a04ae3f3d2cd9595"
+    },
+    "osgen-hurd:gnumach/include/mach/mig_errors.h": {
+        "url": "https://cgit.git.savannah.gnu.org/cgit/hurd/gnumach.git/plain/include/mach/mig_errors.h?id=298e1a89055548b93a04bea70624e6a8329d76de",
+        "hash": "bdb5ec836c1cb87b9acecffa3071ef064e025c90e68fd044da853e35738ebed607562303ba16e9933d3abceee8546aff372d8e144bba23876bcb87d93766aece"
+    },
+    "osgen-hurd:gnumach/include/mach/std_types.defs": {
+        "url": "https://cgit.git.savannah.gnu.org/cgit/hurd/gnumach.git/plain/include/mach/std_types.defs?id=298e1a89055548b93a04bea70624e6a8329d76de",
+        "hash": "50a6f3d592d284991fa60b9726654cabff251fe03fb50b8a31538401920da3179ec4c471582f87bb1d56f01061577d4f77fd943025b153a18d1067e0c6c0e10a"
+    },
+    "osgen-hurd:gnumach/include/mach/syscall_sw.h": {
+        "url": "https://cgit.git.savannah.gnu.org/cgit/hurd/gnumach.git/plain/include/mach/syscall_sw.h?id=298e1a89055548b93a04bea70624e6a8329d76de",
+        "hash": "049b9d84f8aba539eb7ce5a47bed597630bfcbeeb0a4bfd5513c1cda012279d999fb7eb1ffb967abc8885d0c07eb3341774586f09f0def5d9bd3c1e7a6a5ea6d"
+    },
+    "osgen-hurd:hurd/hurd/auth.defs": {
+        "url": "https://cgit.git.savannah.gnu.org/cgit/hurd/hurd.git/plain/hurd/auth.defs?id=92b00125d58570fed04829ea68275f126a845775",
+        "hash": "eae1f9927ab77a9c3d141f25e9448422226ffec8812a917e51ae601d103fc92275b26d489e7d5271e99144ee699ddc82e75042081cb96c58c72d7dfbbb57f6c8"
+    },
+    "osgen-hurd:hurd/hurd/fs.defs": {
+        "url": "https://cgit.git.savannah.gnu.org/cgit/hurd/hurd.git/plain/hurd/fs.defs?id=92b00125d58570fed04829ea68275f126a845775",
+        "hash": "408a10d1e83c566d925c328f0f6153893c704e71a61fda95c399db2ab4a25061d747de3b2bc0f324a1af13fabe94857a374bc355758ab713b1b9ff88101638ed"
+    },
+    "osgen-hurd:hurd/hurd/hurd_types.defs": {
+        "url": "https://cgit.git.savannah.gnu.org/cgit/hurd/hurd.git/plain/hurd/hurd_types.defs?id=92b00125d58570fed04829ea68275f126a845775",
+        "hash": "a06d87d411a720608c6176b1c971f39f5d48f7c39a4ccdb5bacdfd77df6f3c34d359815cd742a6ebe08a76b2613c69fcfefef29e11664e02b82c394d4d180272"
+    },
+    "osgen-hurd:hurd/hurd/io.defs": {
+        "url": "https://cgit.git.savannah.gnu.org/cgit/hurd/hurd.git/plain/hurd/io.defs?id=92b00125d58570fed04829ea68275f126a845775",
+        "hash": "958703c03813ae5f61f4a8046bfee7a40d2c5719fc1b1057165447a8d8ee68feb69eedc141f61af39b97f67656a9bd7a96cac8dee7301033850d6a04bf2cc2dd"
+    },
+    "osgen-hurd:hurd/hurd/msg.defs": {
+        "url": "https://cgit.git.savannah.gnu.org/cgit/hurd/hurd.git/plain/hurd/msg.defs?id=92b00125d58570fed04829ea68275f126a845775",
+        "hash": "a5d6beb0213bea6cef3597b7f5ed6fd4ae781a16ca1184f2567a2093d7d23e5819ce25665a5c4acf183e0e6d64a034eda811d4a68ad08c26d3cdc18ff90a0d12"
+    },
+    "osgen-hurd:hurd/hurd/process.defs": {
+        "url": "https://cgit.git.savannah.gnu.org/cgit/hurd/hurd.git/plain/hurd/process.defs?id=92b00125d58570fed04829ea68275f126a845775",
+        "hash": "247ad83a159fd8f33df28e488698dce51cb909db8f9955869ac5470a7aa84866a42e77a37d9e0ac9a4ed1fc329b4bdb9e33429bcc135ab3b7819234f8ef3ea0a"
+    },
+    "osgen-hurd:hurd/hurd/socket.defs": {
+        "url": "https://cgit.git.savannah.gnu.org/cgit/hurd/hurd.git/plain/hurd/socket.defs?id=92b00125d58570fed04829ea68275f126a845775",
+        "hash": "153048333402e21e7c994442d31d750670ecc8df21b88dbad52b42b8e22a952d9562bcdde9cc5fb16de8894c0802f8bdc09fb80b8679cb1f234b61283bf29510"
+    },
     "osgen-linux:arch/arm/include/uapi/asm/fcntl.h": {
         "hash": "45d562a3444f767a018185d40a1c1ef0486b1df6c37ce3f3c11be6d72490b43671683638c93f79f819094215034b011dbe44885c8ad2cdab5116a7df7bb09fa1",
         "package": "Osgen-linux-arch-arm-include-uapi-asm-fcntl-h",

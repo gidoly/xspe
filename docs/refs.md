@@ -145,6 +145,7 @@
 * [The cross-bar GUI (tools/gui/xmb.c)](#the-cross-bar-gui-toolsguixmbc)
 * [Unix and POSIX systems (src/os/unix, src/os/linux, src/os/freebsd)](#unix-and-posix-systems-srcosunix-srcoslinux-srcosfreebsd)
 * [Where state goes (tools/state)](#where-state-goes-toolsstate)
+* [GNU Hurd (src/os/hurd, src/os/mach)](#gnu-hurd-srcoshurd-srcosmach)
 * [MS-DOS (src/os/dos)](#ms-dos-srcosdos)
 
 xspe cites its sources. **Rule:** every fact, algorithm or table taken
@@ -10444,6 +10445,25 @@ code is never translated or copied. Cite the file and the commit.
   245358-002, read 2026-12-24 from https://refspecs.linuxfoundation.org/IA64conventions.pdf, SHA-256
   `96c93f56ecdd30745dffbb20eab3750bd3ae1b5cfa94ec8d4f24dd42c40c6111`: chapters 5 and 8 (src/os/hpux/abi.lisp).
   Facts only; Intel's copyright.
+
+## GNU Hurd (src/os/hurd, src/os/mach)
+
+- **[GNUMACH]** GNU Mach, commit 298e1a89055548b93a04bea70624e6a8329d76de (2026-12-21), read 2026-12-24.
+  https://cgit.git.savannah.gnu.org/cgit/hurd/gnumach.git. Carnegie Mellon's permissive Mach licence (and Utah's,
+  in the same notices): ported with its notices into src/os/hurd/gen. `include/mach/{mach,mach_port,mach_host,
+  std_types,mach_types}.defs`, `i386/include/mach/i386/machine_types.defs`, `include/device/device_types.defs`,
+  `include/mach/{syscall_sw.h,message.h,kern_return.h,mig_errors.h}`; read for facts, `x86_64/locore.S`
+  (`syscall64`: the trap's registers) and `kern/syscall_sw.c`. Files and SHA-512 in cpmfile.json (`osgen-hurd:*`).
+- **[HURD]** GNU Hurd, commit 92b00125d58570fed04829ea68275f126a845775 (2026-12-23), GPL-2.0-or-later:
+  `hurd/{hurd_types,io,fs,process,auth,socket,msg}.defs` (ported with their notices into src/os/hurd/gen), and read
+  for facts, `hurd_types.h` (`FS_RETRY_NORMAL`) and `libdiskfs/{dir-lookup,io-read}.c`.
+- **[GLIBCHURD]** glibc 2.42 (commit d2097651cc57834dbfcaa102ddfacae0d86cfb66), LGPL-2.1-or-later:
+  `sysdeps/mach/hurd/bits/{errno.h,fcntl.h}` and `bits/utsname.h` (constants, ported with their notices), and read
+  for facts, the procedure of each POSIX call (`hurd/*.c`, `sysdeps/mach/hurd/*.c`, `sysdeps/mach/*.c`).
+- **[MIG]** GNU MIG, commit cb48044b30fcfe10529ecc1129dd68e93ed73835, read 2026-12-24. GPL-2.0-or-later and CMU's.
+  Facts only: the types it declares itself (`type.c`, `init_type`), `^` as always out of line, at most 2048 bytes
+  inline, `CountInOut`, polymorphic port types. Its user stubs, made from the files above, gave the request bytes of
+  tests/os/hurd/hurd.lisp and accepted its replies. No code of MIG is in the tree.
 
 ## MS-DOS (src/os/dos)
 

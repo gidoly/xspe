@@ -4,10 +4,10 @@
 (in-package :os.darwin)
 
 ;; Mach port names (deterministic non-zero send-right names)
-(defconstant +mach-reply-port+  #x00000103)
-(defconstant +mach-thread-self+ #x00000203)
-(defconstant +mach-task-self+   #x00000303)
-(defconstant +mach-host-self+   #x00000403)
+(defconstant +mach-reply-port+  os.mach:+reply-port+)
+(defconstant +mach-thread-self+ os.mach:+thread-self+)
+(defconstant +mach-task-self+   os.mach:+task-self+)
+(defconstant +mach-host-self+   os.mach:+host-self+)
 
 ;; Darwin BSD errno values
 (defconstant +ebadf+  9)
@@ -29,10 +29,10 @@
 ;; Mach trap magnitudes (XNU osfmk/kern/syscall_sw.c)
 (defconstant +trap-mach-abstime+      3)  ; -3  MACH_ARM_TRAP_ABSTIME
 (defconstant +trap-mach-conttime+     4)  ; -4  MACH_ARM_TRAP_CONTTIME
-(defconstant +trap-mach-reply-port+  26)  ; -26 _kernelrpc_mach_reply_port
-(defconstant +trap-mach-thread-self+ 27)  ; -27 thread_self_trap
-(defconstant +trap-mach-task-self+   28)  ; -28 task_self_trap
-(defconstant +trap-mach-host-self+   29)  ; -29 host_self_trap
+(defconstant +trap-mach-reply-port+  os.mach:+trap-reply-port+)  ; -26 _kernelrpc_mach_reply_port
+(defconstant +trap-mach-thread-self+ os.mach:+trap-thread-self+)  ; -27 thread_self_trap
+(defconstant +trap-mach-task-self+   os.mach:+trap-task-self+)  ; -28 task_self_trap
+(defconstant +trap-mach-host-self+   os.mach:+trap-host-self+)  ; -29 host_self_trap
 (defconstant +trap-mach-timebase+    89)  ; -89 mach_timebase_info_trap
 
 ;; libSystem HLE symbol stub IDs (each stub at +stub-base+ + id*8)
