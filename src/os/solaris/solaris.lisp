@@ -19,7 +19,7 @@
       ("fstat") ("kill") ("nanosleep") ("clock_gettime") ("___errno") ,@more)))
 
 (define-solaris-libraries solaris-amd64 ("libc.so.1"))
-;; [SYSVSPARC] gives the C library's file name; the large file symbols are a 32-bit program's
+;; [SYSVSPARC] gives the C library's file name; the large file symbols are a 32-bit program's *(unverified)*
 (define-solaris-libraries solaris-sparc ("libc.so.1" "/usr/lib/libc.so.1")
   ("open64") ("lseek64") ("llseek") ("mmap64") ("fstat64"))
 
