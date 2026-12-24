@@ -37,13 +37,12 @@
 
 (defun latch-decay () "600 ms in master clocks" (if (= *tv* 2) 15961027 12885714))
 
-(declaim (type u16 *ppu-line* *ppu-dot* *v* *t*)
-         (type u8 *ppu-ctrl* *ppu-mask* *vbl* *s0hit* *ovf* *oam-addr* *fine-x* *w* *rbuf* *latch*
+(declaim (type u16 *ppu-line* *ppu-dot*)
+         (type u8 *ppu-mask* *vbl* *s0hit* *ovf* *w* *rbuf* *latch*
               *nmi-line* *vbl-suppress* *ppu-ready* *ppu-odd*)
          (type (simple-array u64 (8)) *latch-at*))
 (defparameter *ppu-line* 0)
 (defparameter *ppu-dot* 0)
-(defparameter *ppu-ctrl* 0)             ; PPUCTRL
 (defparameter *ppu-mask* 0)             ; PPUMASK
 ;; a PPUMASK write takes effect this many dots later: 2 to 5 by the PPU and the CPU/PPU clock alignment
 ;; [ACCURACYCOIN "BG Serial In"], 3 at the alignment this machine runs (Frozen OAM2 Increment passes at 3 alone)
@@ -54,14 +53,8 @@
 (defparameter *vbl* 0)                  ; PPUSTATUS bit 7
 (defparameter *s0hit* 0)                ; bit 6
 (defparameter *ovf* 0)                  ; bit 5
-;; sprite 0 hit (bit 6) and the overflow (bit 5) a dot raised: PPUSTATUS shows them from the dot after
-;; [ACCURACYCOIN "$2002 flag timing" 2: both a read later than the dot that makes them]
-(declaim (type u8 *flags-next*))
-(defparameter *flags-next* 0)
-(defparameter *oam-addr* 0)
-(defparameter *v* 0)                    ; the current VRAM address (15 bits)
-(defparameter *t* 0)                    ; the temporary one
-(defparameter *fine-x* 0)
+;; the chip's *FLAGS-NEXT*, the sprite flags a dot raised: PPUSTATUS shows them from the dot after [ACCURACYCOIN
+;; "$2002 flag timing" 2: both a read later than the dot that makes them]
 (defparameter *w* 0)                    ; the write toggle of PPUSCROLL and PPUADDR
 (defparameter *rbuf* 0)                 ; PPUDATA's read buffer
 (defparameter *latch* 0)                ; the registers' I/O latch
@@ -129,7 +122,8 @@
     (ppu-bus a)
     (cond ((< a #x2000) (chr-write a v))
           ((< a #x3F00) (mem-write 8 (+ +ciram+ (nametable-offset a)) v))
-          (t (mem-write 8 (+ +pal-ram+ (palette-index a)) (logand v #x3F)))))
+          (t (mem-write 8 (+ +pal-ram+ (palette-index a)) (logand v #x3F))
+             (nes-picture-changed))))
   nil)
 
 (defun v-step ()
@@ -224,7 +218,9 @@
   "the PPU's next dot: VBlank's set and clear, the picture's work, then the dot after (an odd frame's skip)"
   (let ((line *ppu-line*) (dot *ppu-dot*))
     (declare (type u16 line dot))
-    (when (and (> *mask-in* 0) (= (setq *mask-in* (- *mask-in* 1)) 0)) (setq *ppu-mask* *mask-next*))
+    (when (and (> *mask-in* 0) (= (setq *mask-in* (- *mask-in* 1)) 0))
+      (setq *ppu-mask* *mask-next*)
+      (nes-picture-changed))
     (when (/= *flags-next* 0)
       (when (logbitp 6 *flags-next*) (setq *s0hit* 1))
       (when (logbitp 5 *flags-next*) (setq *ovf* 1))

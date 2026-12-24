@@ -9,7 +9,7 @@
 ;;;; rp2a03 on the machine's bus (XSPE_M6502_BUS), as the Atari 2600's 6507 is.
 
 (defpackage :sys.nes
-  (:use :cl :core :lib :isa.m6502)
+  (:use :cl :core :lib :isa.m6502 :isa.ppu2c02)
   (:export
     ;; the machine and its clocks (sched.lisp, loop.lisp, boot.lisp)
     #:*cpu* #:*cycles* #:*master* #:*insns* #:*frames* #:*frame-done* #:*nes-stop* #:*frame-limit* #:*insn-limit*

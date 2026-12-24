@@ -24,7 +24,6 @@
   (dotimes (k #x1000) (mem-write 8 (+ +ciram+ k) 0))
   (dotimes (k 256) (mem-write 8 (+ +oam+ k) 0))
   (dotimes (k 32) (mem-write 8 (+ +pal-ram+ k) 0) (mem-write 8 (+ +oam2+ k) #xFF))
-  (dotimes (k (* 256 240)) (mem-write 16 (+ +screen+ (* 2 k)) #x0F :le))
   (dotimes (p 2) (setf (aref *pad-buttons* p) 0 (aref *pad-shift* p) 0 (aref *pad-count* p) 0))
   (palette-power-on)
   (ppu-power-on 0)

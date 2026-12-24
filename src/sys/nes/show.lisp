@@ -7,4 +7,5 @@
 (in-package :sys.nes)
 
 ;; src/lib/picture.lisp: the presenter's picture from the pixels (#xRRGGBBAA)
-(define-picture-show nes-show +screen-size+ (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+(define-picture-show nes-show +screen-size+ (x y) (logior (ash (screen-pixel x y) 8) #xFF)
+  :nodes core::ppu2c02-picture-nodes :rows nes-picture-rows)
