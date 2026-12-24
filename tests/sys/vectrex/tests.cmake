@@ -2,10 +2,13 @@
 # GCE Vectrex vector console (src/sys/vectrex), in a build of it (XSPE_MACHINE=vectrex).
 if(XSPE_MACHINE STREQUAL "vectrex")
     set(vec_t ${CMAKE_CURRENT_LIST_DIR})
-    set(vec_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6809} ${XSPE_M6522} ${XSPE_AY8910} ${XSPE_VECTREX})
+    set(vec_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6809} ${XSPE_M6522} ${XSPE_AY8910} ${XSPE_VECBEAM} ${XSPE_VECTREX})
     xspe_eval_test(vectrex_dev ${vec_lisp} ${vec_t}/dev.lisp)
     xspe_eval_test(vectrex_low ${vec_lisp} ${vec_t}/low.lisp ${vec_t}/run.lisp)
     xspe_lower_test(vectrex_low ${vec_lisp} ${vec_t}/low.lisp)
+    # the beam's instructions (src/isa/vecbeam) against the same drawn by hand (tests/isa/vecbeam)
+    xspe_eval_test(vectrex_beam ${vec_lisp} ${PROJECT_SOURCE_DIR}/tests/isa/vecbeam/before.lisp
+        ${PROJECT_SOURCE_DIR}/tests/isa/vecbeam/draw.lisp)
 endif()
 if(XSPE_MACHINE STREQUAL "vectrex" AND TARGET ${XSPE_PREFIX} AND XSPE_KIT_RUNS)
     find_package(Python3 COMPONENTS Interpreter QUIET)

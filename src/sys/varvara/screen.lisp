@@ -29,6 +29,9 @@
 ;;;; with auto x the extra sprites go down, with auto y to the right, and
 ;;;; after the DEO x moves by 8 with auto x and y with auto y (backwards when
 ;;;; flipped).
+;;;;
+;;;; What a control byte draws is src/isa/uxnscreen; here are the ports, the
+;;;; layers and the loops over the dots.
 
 (in-package :sys.varvara)
 
@@ -51,14 +54,6 @@
 (defparameter *palette* (make-array 16 :element-type 'u32 :initial-element #x000000FF)
   "a layer byte's colour, #xRRGGBBAA")
 (defparameter *hash-every* 0)
-
-;; [UXN11] blend_lut: for each blend, the background's colours of pixel values 0-3 (the foreground's are
-;; these times 4)
-(defparameter *blend-lut*
-  (make-array 64 :element-type 'u8
-                 :initial-contents '(0 0 1 2  0 1 2 3  0 2 3 1  0 3 1 2  1 0 1 2  1 1 2 3  1 2 3 1  1 3 1 2
-                                     2 0 1 2  2 1 2 3  2 2 3 1  2 3 1 2  3 0 1 2  3 1 2 3  3 2 3 1  3 3 1 2)))
-(declaim (type (simple-array u8 (64)) *blend-lut*))
 
 (defun vv-size () (+ *screen-w* (ash *screen-h* 16)))
 
@@ -103,58 +98,74 @@
   "show the picture: nothing without a presenter (show.lisp defines it again)"
   nil)
 
+(defvar *screen* (isa.uxnscreen:make-screen) "the registers of the Screen's instructions")
+(declaim (type isa.uxnscreen:screen *screen*))
+
+(defun screen-load ()
+  "the device's registers into the instructions'"
+  (let ((r *screen*))
+    (setf (isa.uxnscreen:screen-x r) (wrap 32 *rx*) (isa.uxnscreen:screen-y r) (wrap 32 *ry*) (isa.uxnscreen:screen-addr r) *ra*
+          (isa.uxnscreen:screen-w r) *screen-w* (isa.uxnscreen:screen-h r) *screen-h*
+          (isa.uxnscreen:screen-auto-x r) (if (/= *rmx* 0) 1 0) (isa.uxnscreen:screen-auto-y r) (if (/= *rmy* 0) 1 0)
+          (isa.uxnscreen:screen-dx r) *rdx* (isa.uxnscreen:screen-dy r) *rdy* (isa.uxnscreen:screen-da r) *rma*))
+  nil)
+
+(defun screen-store ()
+  "X, Y and the address back, as the instructions leave them"
+  (let ((r *screen*))
+    (setq *rx* (sext 32 (isa.uxnscreen:screen-x r)) *ry* (sext 32 (isa.uxnscreen:screen-y r)) *ra* (isa.uxnscreen:screen-addr r)))
+  nil)
+
+(defun screen-setup (stage ctrl)
+  (declare (type u32 stage ctrl))
+  (isa.uxnscreen:setup-step *screen* (logior (ash stage 8) ctrl))
+  nil)
+
+(defun screen-paint (at port ctrl)
+  "the layer's byte at AT through the pixel's instruction"
+  (declare (type u32 at port ctrl))
+  (let ((r *screen*))
+    (setf (isa.uxnscreen:screen-dst r) (layer-at at))
+    (isa.uxnscreen:paint-step r (logior (ash port 8) ctrl))
+    (when (= (isa.uxnscreen:screen-keep r) 1) (set-layer-at at (isa.uxnscreen:screen-dst r))))
+  nil)
+
 (defun screen-pixel-deo ()
-  (let* ((ctrl (uxn-dev8 #x2e)) (fg (logbitp 6 ctrl))
-         (x (if (< *rx* 0) 0 *rx*)) (y (if (< *ry* 0) 0 *ry*))
-         (mask (if fg 3 12)) (color (if fg (ash (logand ctrl 3) 2) (logand ctrl 3)))
-         (stride (+ *screen-w* 16)))
-    (declare (type (signed-byte 32) x y) (type u32 stride))
-    (when (and (< x *screen-w*) (< y *screen-h*))
-      (if (logbitp 7 ctrl)
-          ;; fill from x, y to the edges (or from the edges to x, y when flipped)
-          (let* ((x1 (if (logbitp 4 ctrl) 8 (+ x 8))) (x2 (if (logbitp 4 ctrl) x *screen-w*))
-                 (y1 (if (logbitp 5 ctrl) 8 (+ y 8))) (y2 (if (logbitp 5 ctrl) y *screen-h*))
-                 (hor (- (+ x2 8) x1)) (ver (- (+ y2 8) y1)))
-            (declare (type (signed-byte 32) x1 x2 y1 y2 hor ver))
-            (dotimes (j ver)
-              (let ((row (+ (* (+ y1 j) stride) x1)))
-                (dotimes (i hor)
-                  (set-layer-at (+ row i) (logior (logand (layer-at (+ row i)) mask) color))))))
-          (let ((at (+ (* (+ y 8) stride) x 8)))
-            (set-layer-at at (logior (logand (layer-at at) mask) color))
-            (when (/= *rmx* 0) (setq *rx* (+ *rx* (if (logbitp 4 ctrl) -1 1))))
-            (when (/= *rmy* 0) (setq *ry* (+ *ry* (if (logbitp 5 ctrl) -1 1))))))))
+  (let ((ctrl (uxn-dev8 #x2e)) (r *screen*) (stride (+ *screen-w* 16)))
+    (declare (type u32 ctrl stride))
+    (screen-load)
+    (screen-setup isa.uxnscreen:+setup-rect+ ctrl)
+    (when (= (isa.uxnscreen:screen-keep r) 1)
+      (dotimes (j (isa.uxnscreen:screen-high r))
+        (let ((row (+ (* (+ (isa.uxnscreen:screen-top r) j) stride) (isa.uxnscreen:screen-left r))))
+          (dotimes (i (isa.uxnscreen:screen-wide r))
+            (screen-paint (+ row i) isa.uxnscreen:+paint-pixel+ ctrl))))
+      (screen-setup isa.uxnscreen:+setup-after+ ctrl)
+      (screen-store)))
   nil)
 
 (defun screen-sprite-deo ()
-  (let* ((ctrl (uxn-dev8 #x2f)) (flipx (logbitp 4 ctrl)) (flipy (logbitp 5 ctrl))
-         (dx (if flipx (- *rdy*) *rdy*)) (dy (if flipy (- *rdx*) *rdx*))
-         (row-start (if flipx 0 7)) (row-delta (if flipx 1 -1))
-         (col-start (if flipy 7 0)) (col-delta (if flipy -1 1))
-         (fg (logbitp 6 ctrl)) (layer-mask (if fg 3 12)) (twobpp (logbitp 7 ctrl))
-         (addr-incr (if twobpp (* 2 *rma*) *rma*))
-         (stride (+ *screen-w* 16)) (hmar2 (+ *screen-h* 16))
-         (blend (logand ctrl 15)) (opaque (/= (mod blend 5) 0))
-         (x *rx*) (y *ry*))
-    (declare (type (signed-byte 32) dx dy row-start row-delta col-start col-delta x y)
-             (type u32 stride hmar2 addr-incr))
+  (let ((ctrl (uxn-dev8 #x2f)) (r *screen*) (stride (+ *screen-w* 16)))
+    (declare (type u32 ctrl stride))
+    (screen-load)
+    (setf (isa.uxnscreen:screen-sx r) (isa.uxnscreen:screen-x r) (isa.uxnscreen:screen-sy r) (isa.uxnscreen:screen-y r))
     (dotimes (i (+ *rml* 1))
-      (unless (or (< x -8) (< y -8) (> (+ x 16) stride) (> (+ y 16) hmar2))
+      (screen-setup isa.uxnscreen:+setup-place+ ctrl)
+      (when (= (isa.uxnscreen:screen-keep r) 1)
         (dotimes (j 8)
-          (let* ((src (+ *ra* col-start (* j col-delta)))
-                 (ch1 (uxn-ram8 src)) (ch2 (if twobpp (ash (uxn-ram8 (+ src 8)) 1) 0))
-                 (base (+ (* (+ y 8 j) stride) x 8)))
-            (declare (type u32 ch1 ch2) (type (signed-byte 64) base))
+          (setf (isa.uxnscreen:screen-row r) j)
+          (screen-setup isa.uxnscreen:+setup-row+ ctrl)
+          (let ((src (isa.uxnscreen:screen-src r))
+                (base (+ (* (+ (sext 32 (isa.uxnscreen:screen-sy r)) 8 j) stride) (sext 32 (isa.uxnscreen:screen-sx r)) 8)))
+            (declare (type u32 src) (type (signed-byte 64) base))
+            (setf (isa.uxnscreen:screen-ch1 r) (uxn-ram8 src)
+                  (isa.uxnscreen:screen-ch2 r) (if (logbitp 7 ctrl) (uxn-ram8 (+ src 8)) 0))
             (dotimes (k 8)
-              (let* ((row (+ row-start (* k row-delta)))
-                     (c (logior (logand (ash ch1 (- row)) 1) (logand (ash ch2 (- row)) 2))))
-                (when (or opaque (/= c 0))
-                  (let ((v (aref *blend-lut* (+ (* blend 4) c))))
-                    (set-layer-at (+ base k) (logior (logand (layer-at (+ base k)) layer-mask)
-                                                     (if fg (ash v 2) v))))))))))
-      (setq x (+ x dx) y (+ y dy) *ra* (wrap 16 (+ *ra* addr-incr))))
-    (when (/= *rmx* 0) (setq *rx* (+ *rx* (if flipx (- *rdx*) *rdx*))))
-    (when (/= *rmy* 0) (setq *ry* (+ *ry* (if flipy (- *rdy*) *rdy*)))))
+              (setf (isa.uxnscreen:screen-col r) k)
+              (screen-paint (+ base k) isa.uxnscreen:+paint-sprite+ ctrl)))))
+      (screen-setup isa.uxnscreen:+setup-next+ ctrl))
+    (screen-setup isa.uxnscreen:+setup-done+ ctrl)
+    (screen-store))
   nil)
 
 ;;; the Screen's ports, #x20 to #x2F: a DEO has put its byte on the page already

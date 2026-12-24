@@ -1,4 +1,5 @@
-;;;; vector.lisp - Vectrex DAC/integrator beam physics and 256x320 phosphor rasterizer.
+;;;; vector.lisp - the Vectrex's DACs and signals, and the 256x320 memory of its phosphor: the beam that they move is
+;;;; src/isa/vecbeam.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Beam coordinates are kept in signed 16.8 fixed-point centered at (0, 0),
@@ -35,72 +36,58 @@
   (vec-clear-fb)
   nil)
 
-(defun vec-plot (x y bright)
-  (declare (type s32 x y) (type u8 bright))
-  (when (and (>= x 0) (< x +screen-w+) (>= y 0) (< y +screen-h+))
-    (let* ((off (+ +fb+ (* y +screen-w+) x))
-           (cur (mem-read 8 off)))
-      (declare (type u32 off) (type u8 cur))
-      (when (> bright cur)
-        (mem-write 8 off bright))))
+(defvar *beam* (isa.vecbeam:make-vector-beam) "the registers of the beam's instructions")
+(declaim (type isa.vecbeam:vector-beam *beam*))
+
+(defun vec-beam (stage)
+  "the instruction of STAGE with the signals as they are"
+  (declare (type u32 stage))
+  (isa.vecbeam:beam-step *beam* (logior (ash stage 3) (ash *beam-zero* 2) (ash *beam-ramp* 1) *beam-blank*))
+  nil)
+
+(defun vec-load-screen ()
+  (let ((r *beam*))
+    (setf (isa.vecbeam:vb-w r) +screen-w+ (isa.vecbeam:vb-h r) +screen-h+))
+  nil)
+
+(defun vec-draw ()
+  "the segment of the registers into the phosphor: its set-up, then a dot and a step until the end, 640 at most"
+  (let ((r *beam*))
+    (setq *vec-draws* (wrap 64 (+ *vec-draws* 1)))
+    (vec-load-screen)
+    (vec-beam isa.vecbeam:+beam-line+)
+    (dotimes (steps 640)
+      (let* ((x (isa.vecbeam:vb-px r)) (y (isa.vecbeam:vb-py r))
+             (inside (and (< x +screen-w+) (< y +screen-h+)))
+             (off (if inside (+ +fb+ (* y +screen-w+) x) 0)))
+        (declare (type u32 x y off))
+        (setf (isa.vecbeam:vb-cur r) (if inside (mem-read 8 off) 255))
+        (vec-beam isa.vecbeam:+beam-plot+)
+        (when (= (isa.vecbeam:vb-keep r) 1) (mem-write 8 off (isa.vecbeam:vb-bright r))))
+      (vec-beam isa.vecbeam:+beam-walk+)
+      (when (= (isa.vecbeam:vb-done r) 1) (return))))
   nil)
 
 (defun vec-draw-line (x0 y0 x1 y1 bright)
-  "rasterize vector segment (X0,Y0)-(X1,Y1) into 256x320 phosphor buffer using Bresenham stepping"
+  "the segment (X0,Y0)-(X1,Y1) into the phosphor buffer"
   (declare (type s32 x0 y0 x1 y1) (type u8 bright))
   (when (= bright 0) (return-from vec-draw-line nil))
-  (setq *vec-draws* (wrap 64 (+ *vec-draws* 1)))
-  (let* ((dx (if (>= x1 x0) (- x1 x0) (- x0 x1)))
-         (dy (if (>= y1 y0) (- y1 y0) (- y0 y1)))
-         (sx (if (< x0 x1) 1 -1))
-         (sy (if (< y0 y1) 1 -1))
-         (err (- dx dy))
-         (x x0)
-         (y y0)
-         (steps 0))
-    (declare (type s32 dx dy sx sy err x y steps))
-    (loop while (< steps 640) do
-      (vec-plot x y bright)
-      (when (and (= x x1) (= y y1)) (return))
-      (let ((e2 (* err 2)))
-        (declare (type s32 e2))
-        (when (> e2 (- 0 dy))
-          (setq err (- err dy) x (+ x sx)))
-        (when (< e2 dx)
-          (setq err (+ err dx) y (+ y sy))))
-      (setq steps (+ steps 1))))
-  nil)
-
-(defun vec-screen-x (bx)
-  (declare (type s32 bx))
-  (+ 128 (ash bx -6)))
-
-(defun vec-screen-y (by)
-  (declare (type s32 by))
-  (- 160 (ash by -6)))
-
-(defun vec-clamp (v lo hi)
-  (declare (type s32 v lo hi))
-  (cond ((< v lo) lo) ((> v hi) hi) (t v)))
+  (let ((r *beam*))
+    (setf (isa.vecbeam:vb-x0 r) (wrap 32 x0) (isa.vecbeam:vb-y0 r) (wrap 32 y0)
+          (isa.vecbeam:vb-x1 r) (wrap 32 x1) (isa.vecbeam:vb-y1 r) (wrap 32 y1) (isa.vecbeam:vb-bright r) bright))
+  (vec-draw))
 
 (defun vec-beam-step (dt)
-  "integrate Vectrex X/Y deflection over DT 1.5 MHz cycles and rasterize lit segments"
+  "the beam over DT 1.5 MHz cycles, the lit segment drawn"
   (declare (type u32 dt))
-  (if (= *beam-zero* 0)
-      (setq *beam-x* 0 *beam-y* 0)
-      (when (= *beam-ramp* 0)
-        (let* ((x0 (vec-screen-x *beam-x*))
-               (y0 (vec-screen-y *beam-y*))
-               (nx (vec-clamp (+ *beam-x* (* *dac-x* (the s32 dt))) -8192 8191))
-               (ny (vec-clamp (+ *beam-y* (* *dac-y* (the s32 dt))) -10240 10239))
-               (x1 (vec-screen-x nx))
-               (y1 (vec-screen-y ny)))
-          (declare (type s32 x0 y0 nx ny x1 y1))
-          (setq *beam-x* nx *beam-y* ny)
-          (when (and (= *beam-blank* 1) (> *dac-z* 0))
-            (let ((b (min 255 (* (the u32 *dac-z*) 2))))
-              (declare (type u32 b))
-              (vec-draw-line x0 y0 x1 y1 (logand b #xFF)))))))
+  (let ((r *beam*))
+    (vec-load-screen)
+    (setf (isa.vecbeam:vb-x r) (wrap 32 *beam-x*) (isa.vecbeam:vb-y r) (wrap 32 *beam-y*)
+          (isa.vecbeam:vb-dac-x r) (wrap 32 *dac-x*) (isa.vecbeam:vb-dac-y r) (wrap 32 *dac-y*)
+          (isa.vecbeam:vb-z r) *dac-z* (isa.vecbeam:vb-dt r) dt)
+    (vec-beam isa.vecbeam:+beam-integrate+)
+    (setq *beam-x* (sext 32 (isa.vecbeam:vb-x r)) *beam-y* (sext 32 (isa.vecbeam:vb-y r)))
+    (when (= (isa.vecbeam:vb-keep r) 1) (vec-draw)))
   nil)
 
 (defun vec-pixel (x y)

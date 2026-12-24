@@ -7,7 +7,7 @@
 set(XSPE_MACHINE_NAME "Vectrex")
 set(XSPE_MACHINE_MAKER "GCE")
 set(XSPE_MACHINE_KIND home)
-set(XSPE_GUESTS m6809)
+set(XSPE_GUESTS m6809 vecbeam)
 set(XSPE_MACHINE_BASE dev/io/m6522 dev/audio/ay8910)
 set(XSPE_MACHINE_MODES hle)
 set(XSPE_MACHINE_CPU m6809)

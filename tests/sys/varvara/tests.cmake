@@ -15,6 +15,12 @@
 # varvara_u_opctest, _console, _system, _datetime (with --deterministic: 2026-01-01),
 # _file and the frame hashes of _screen, _screen.auto, _screen.pixel and _screen.bounds
 # (each picture checked by eye: its program says what it should look like).
+if(XSPE_MACHINE STREQUAL "varvara")
+    # the Screen's instructions (src/isa/uxnscreen) against the same drawn by hand (tests/isa/uxnscreen)
+    xspe_eval_test(varvara_screen ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_UXN} ${XSPE_UXNSCREEN} ${XSPE_VARVARA}
+        ${PROJECT_SOURCE_DIR}/tests/isa/uxnscreen/before.lisp ${PROJECT_SOURCE_DIR}/tests/isa/uxnscreen/draw.lisp)
+endif()
+
 if(XSPE_MACHINE STREQUAL "varvara" AND TARGET ${XSPE_PREFIX})
     set(vv_t ${CMAKE_CURRENT_LIST_DIR})
     set(vv_b ${CMAKE_CURRENT_BINARY_DIR}/varvara)
