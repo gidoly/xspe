@@ -517,8 +517,10 @@ ssize_t read(int fd, void *b, size_t n); ssize_t write(int fd, const void *b, si
 ")
         ("time.h"
          "#include <sys/types.h>
-struct timespec { time_t tv_sec; long tv_nsec; }; struct tm { int tm_sec, tm_min, tm_hour, tm_mday, tm_mon, tm_year, tm_wday, tm_yday, tm_isdst; long tm_gmtoff; const char *tm_zone; }; clock_t clock(void); time_t time(time_t *t); int clock_gettime(clockid_t c, struct timespec *t); double difftime(time_t a, time_t b); int nanosleep(const struct timespec *r, struct timespec *rem); struct tm *localtime(const time_t *t); struct tm *gmtime(const time_t *t); size_t strftime(char *__restrict s, size_t n, const char *__restrict f, const struct tm *__restrict t);
+struct timespec { time_t tv_sec; long tv_nsec; }; struct tm { int tm_sec, tm_min, tm_hour, tm_mday, tm_mon, tm_year, tm_wday, tm_yday, tm_isdst; long tm_gmtoff; const char *tm_zone; }; clock_t clock(void); time_t time(time_t *t); int clock_gettime(clockid_t c, struct timespec *t); double difftime(time_t a, time_t b); int nanosleep(const struct timespec *r, struct timespec *rem); struct tm *localtime(const time_t *t); struct tm *gmtime(const time_t *t); size_t strftime(char *__restrict s, size_t n, const char *__restrict f, const struct tm *__restrict t); struct tm *gmtime_r(const time_t *__restrict t, struct tm *__restrict r); struct tm *localtime_r(const time_t *__restrict t, struct tm *__restrict r); time_t mktime(struct tm *t); time_t timegm(struct tm *t); char *asctime(const struct tm *t); char *asctime_r(const struct tm *__restrict t, char *__restrict b); char *ctime(const time_t *t);
 #define CLOCKS_PER_SEC 1000000L
+#define TIME_UTC 1
+int timespec_get(struct timespec *t, int base);
 #define CLOCK_REALTIME 0
 #define CLOCK_MONOTONIC 1
 #define CLOCK_PROCESS_CPUTIME_ID 2

@@ -112,6 +112,22 @@ clock_gettime(clockid_t c, struct timespec *t)
 	return 0;
 }
 
+clock_t
+clock(void)
+{
+	struct timespec ts;
+
+	if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) < 0)
+		return (clock_t)-1;
+	return (clock_t)ts.tv_sec * CLOCKS_PER_SEC + ts.tv_nsec / 1000;
+}
+
+int
+timespec_get(struct timespec *t, int base)
+{
+	return base == TIME_UTC && clock_gettime(CLOCK_REALTIME, t) == 0 ? base : 0;
+}
+
 time_t
 time(time_t *t)
 {
