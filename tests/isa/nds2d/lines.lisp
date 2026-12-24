@@ -61,7 +61,7 @@
   (fill-memories)
   (let ((wrong 0) (seen 0))
     (declare (type u32 wrong seen))
-    (dotimes (s 96)
+    (dotimes (s 384)
       (let ((engine (mod s 3)))
         (some-state engine)
         (dotimes (l 2)

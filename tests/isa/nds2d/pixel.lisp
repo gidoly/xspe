@@ -109,6 +109,17 @@
                                  ;; the extended palettes, in three states of four
                                  (if (= (judge-below 2) 0) #x40000000 0)))
     (e2d-io-write e 16 #x6C 0)
+    ;; what each colour effect needs is missing in many states, or almost: no second target in a third of them and only one
+    ;; in a sixth, no first target or only one (the backdrop most often), a BLDY of 0 or 1
+    (case (judge-below 6)
+      ((0 1) (e2d-io-write e 8 #x51 0))
+      (2 (e2d-io-write e 8 #x51 (ash 1 (min 5 (judge-below 8)))))
+      (t nil))
+    (case (judge-below 8)
+      ((0 1) (e2d-io-write e 8 #x50 (logand (judge-random) #xC0)))
+      (2 (e2d-io-write e 8 #x50 (logior (logand (judge-random) #xC0) (ash 1 (min 5 (judge-below 8))))))
+      ((3 4) (e2d-io-write e 16 #x54 (judge-below 2)))
+      (t nil))
     (p2-bind *p2* e)
     (p2-assemble *p2* e 0)
     (each-value (reg k) `(setf (aref isel::*judge-banks* (+ isel::+gf-bank+ ,k)) ,(let ((of `(,(intern (format nil "P2-~A" (first reg)) :isa.nds2d) *p2*)))
