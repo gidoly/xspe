@@ -27,6 +27,8 @@
   (sc-prev +scopes-cap+) (sc-head +sc-head-cap+)
   (depth) (fn-sym) (ctor) (inl nil (unsigned-byte 8)) (attr nil (unsigned-byte 8)) (align) (dalign)
   (packed nil (unsigned-byte 8)) (dtls nil (unsigned-byte 8))
+  ;; __attribute__((cleanup(f))): 1 + f's token, 0 none; the specifiers' own, for each declarator
+  (cleanup) (spec-cleanup)
   (pattr +params-max+ (unsigned-byte 8))
   (nlbuf) (lbuf +lbuf-cap+)
   ;; what parse.c keeps on its stack across a recursion: a struct's fields, a parameter list's types
@@ -369,6 +371,11 @@
                    (perr "aligned takes a power-of-two byte alignment up to 65536, not " (:tx (+ i 2)))
                    (setq al (ldb (byte 32 0) v)))))
            (when (> al (ps align)) (setf (ps align) al))))
+        ((nis "cleanup")
+         ;; GNU C: F(&object) runs when the object's scope is left [GCC16]
+         (if (and (is-at (+ i 1) "(") (= (tkk (+ i 2)) +ck-id+) (is-at (+ i 3) ")"))
+             (setf (ps cleanup) (+ i 3))
+             (perr "cleanup takes the name of a function")))
         ((nis "constructor")
          ;; constructor(N): N from 0 to 65535, earlier for a lower N, and before every constructor without one
          (let ((prio -1))
