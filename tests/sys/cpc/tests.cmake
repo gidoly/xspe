@@ -6,8 +6,9 @@
 # - cpc_mksna / cpc_kit: runs a generated .sna snapshot in kit.cpc.z80.hle.
 if(XSPE_MACHINE STREQUAL "cpc")
     set(cpc_t ${CMAKE_CURRENT_LIST_DIR})
-    set(cpc_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_Z80}
+    set(cpc_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_Z80} ${XSPE_CPCGA}
                  ${XSPE_MC6845} ${XSPE_AY8910} ${XSPE_I8255} ${XSPE_CPC})
+    xspe_picture_tests(cpc ${cpc_lisp})
     xspe_eval_test(cpc_dev ${cpc_lisp} ${cpc_t}/dev.lisp)
     xspe_eval_test(cpc_low ${cpc_lisp} ${cpc_t}/low.lisp ${cpc_t}/run.lisp)
     xspe_lower_test(cpc_low ${cpc_lisp} ${cpc_t}/low.lisp)

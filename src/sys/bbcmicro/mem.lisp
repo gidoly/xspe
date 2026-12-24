@@ -44,6 +44,7 @@
 
 (defbusmap bbc (:bits 16 :sizes (8) :open #xFF :peek ((8 bbc-peek8) (8 isa.m6502::m6502-bus-peek8))
                 :for ((isa.m6502::m6502-bus :before (bbc-tick-cycle))))
+  (marks     #x0000 #x8000 :write (mark-picture-page *vram-marks* 256 a) :also t)   ; the picture reads this half
   (ram       #x0000 #x8000 :ram +ram+)
   (srom      #x8000 #x4000 :rom +srom+ :wraps *srom-size* :when (and (= *romsel* 15) (> *srom-size* 0)))
   ;; SHEILA.  The CRTC: the register's number at the even addresses (reads 0), its value at the odd ones

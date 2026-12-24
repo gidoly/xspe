@@ -15,7 +15,7 @@ to 48 kHz stereo f32, keyboard latch & pushbutton inputs, and DOS-3.3 binary / f
 | `package.lisp` | `:sys.apple2` package and exports |
 | `sched.lisp` | NTSC 1.023 MHz timing (65 cycles/line, 262 lines/frame) and 64 KiB layout |
 | `audio.lisp` | 1-bit `C030h` speaker toggle resampled to 48 kHz stereo f32 blocks |
-| `video.lisp` | 280x192 Text, 16-colour Lo-Res, artifact Hi-Res, and Mixed scanline renderer |
+| `video.lisp` | the soft switches and the picture's lines over `src/isa/apple2video`'s pixel; writes mark what the lines read |
 | `mem.lisp` | `C000h`–`C0FFh` soft-switches, Language Card banking, and 6502 bus hooks |
 | `loader.lisp` | 4-byte `addr+len` binary, flat binary, and optional `--rom` loader |
 | `present.lisp`, `show.lisp` | 280x192 picture hashing and presenter hook |

@@ -15,7 +15,7 @@ snapshot / ROM loader.
 | `files.cmake` | Load order for the machine description |
 | `package.lisp` | `:sys.zxspec` package and exports |
 | `sched.lisp` | PAL 3.5 MHz timing (224 T-states/line, 312 lines/frame) and memory regions |
-| `ula.lisp` | 320x240 scanline bitmap/attribute/border renderer and 1-bit EAR 48 kHz audio |
+| `ula.lisp` | what each line of the 320x240 picture sees (a pixel is `src/isa/zxula`) and 1-bit EAR 48 kHz audio |
 | `mem.lisp` | 16 KiB ROM / 48 KiB RAM bus, port `FEh` keyboard/border/beeper, Kempston `1Fh` |
 | `loader.lisp` | 48K `.sna` snapshot (49,179 bytes), 16 KiB ROM, and flat binary loader |
 | `present.lisp`, `show.lisp` | 320x240 picture hashing and presenter hook |

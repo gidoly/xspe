@@ -18,13 +18,10 @@ picture src/isa/rdp/geom.lisp
 picture src/isa/rdp/raster.lisp
 picture src/isa/voodoo/raster.lisp
 picture src/sys/amiga/custom.lisp
-picture src/sys/apple2/video.lisp
 picture src/sys/arcadia/uvi.lisp
 picture src/sys/atari800/antic.lisp
-picture src/sys/bbcmicro/vula.lisp
 picture src/sys/c64/vic.lisp
 picture src/sys/cave/video.lisp
-picture src/sys/cpc/ga.lisp
 picture src/sys/cps1/ppu.lisp
 picture src/sys/ctr/gpu.lisp
 picture src/sys/ctr/y2r.lisp
@@ -49,4 +46,3 @@ picture src/sys/varvara/screen.lisp
 picture src/sys/vb/vip.lisp
 picture src/sys/vectrex/vector.lisp
 picture src/sys/williams/video.lisp
-picture src/sys/zxspec/ula.lisp

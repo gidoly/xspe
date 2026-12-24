@@ -3,4 +3,4 @@
 
 (in-package :sys.apple2)
 
-(define-picture-show apple2-show (apple2-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+(define-picture-show apple2-show (apple2-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::apple2video-screen-nodes :rows a2-rows)

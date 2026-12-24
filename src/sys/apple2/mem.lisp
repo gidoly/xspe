@@ -66,6 +66,8 @@
 
 (defbusmap apple2 (:bits 16 :sizes (8) :open #xFF :peek ((8 apple2-peek8) (8 isa.m6502::m6502-bus-peek8))
                    :for ((isa.m6502::m6502-bus :before (apple2-tick-cycle))))
+  ;; what a line of the picture reads lies below 6000h
+  (marks #x0000 #x6000 :write (mark-picture-page *vram-marks* 256 a) :also t)
   (ram   #x0000 #xC000 :ram +ram+)
   ;; C000h apart: the keyboard latch is read without effect, so a peek may
   (kbd   #xC000 1      :value *kbd-latch* :write :ignored)

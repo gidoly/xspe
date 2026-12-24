@@ -62,6 +62,7 @@
 (defbusmap zx (:bits 16 :sizes (8) :open #xFF :peek (8 (8 isa.z80::z80-rec-peek8))
                :rom-p isa.z80::z80-rec-code-p :for ((isa.z80::z80-bus)))
   (rom #x0000 #x4000 :rom +rom+)
+  (marks #x4000 #x1B00 :write (mark-picture-page *vram-marks* 256 off) :also t)   ; isa.zxula:+screen-bytes+
   (ram #x4000 #xC000 :ram (+ +ram+ #x4000)))
 
 ;; the ULA answers every even port, the Kempston joystick an odd one with its five low bits set

@@ -6,8 +6,9 @@
 # - bbcmicro_mkbin / bbcmicro_kit: runs a generated binary in kit.bbcmicro.mos6502.hle.
 if(XSPE_MACHINE STREQUAL "bbcmicro")
     set(bbc_t ${CMAKE_CURRENT_LIST_DIR})
-    set(bbc_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502}
+    set(bbc_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502} ${XSPE_BBCVULA}
                  ${XSPE_MC6845} ${XSPE_SN76489} ${XSPE_M6522} ${XSPE_BBCMICRO})
+    xspe_picture_tests(bbcmicro ${bbc_lisp})
     xspe_eval_test(bbcmicro_dev ${bbc_lisp} ${bbc_t}/dev.lisp)
     xspe_eval_test(bbcmicro_low ${bbc_lisp} ${bbc_t}/low.lisp ${bbc_t}/run.lisp)
     xspe_lower_test(bbcmicro_low ${bbc_lisp} ${bbc_t}/low.lisp)
