@@ -2502,7 +2502,7 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		if (!CTIL_N(cbc_path)(a0, p0, sizeof p0))
 			return cbc_err(ENAMETOOLONG);
 		flags = (a1 & 3) == 0 ? _O_RDONLY : (a1 & 3) == 1 ? _O_WRONLY : _O_RDWR;
-		flags |= (a1 & 0x40 ? _O_CREAT : 0) | (a1 & 0x200 ? _O_TRUNC : 0) | (a1 & 0x400 ? _O_APPEND : 0);
+		flags |= (a1 & 0x40 ? _O_CREAT : 0) | (a1 & 0x80 ? _O_EXCL : 0) | (a1 & 0x200 ? _O_TRUNC : 0) | (a1 & 0x400 ? _O_APPEND : 0);
 		n = win32_open_crt(p0, flags | _O_BINARY | _O_NOINHERIT, (a2 & 0200) ? _S_IREAD | _S_IWRITE : _S_IREAD);
 		return n < 0 ? cbc_err(errno) : n;
 	case 4: /* close */

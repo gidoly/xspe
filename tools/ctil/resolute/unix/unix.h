@@ -615,11 +615,11 @@ static inline uint64_t CTIL_N(mem_room)(uint32_t ea) { return ea > CTIL_MEM_TOP 
  * xcc twin links a second resolute beside it) */
 int *__xcc_errno(void);
 
-/* open's FLAGS one every host maps: an access mode (0 to 2), O_CREAT #x40, O_TRUNC #x200, O_APPEND #x400 and
- * nothing else; a host gives -EINVAL for any other rather than open without it */
+/* open's FLAGS one every host maps: an access mode (0 to 2), O_CREAT #x40, O_EXCL #x80, O_TRUNC #x200,
+ * O_APPEND #x400 and nothing else; a host gives -EINVAL for any other rather than open without it */
 static inline int CTIL_N(cbc_open_flags_ok)(uint64_t flags)
 {
-	return (flags & 3) != 3 && (flags & ~(uint64_t)0x643) == 0;
+	return (flags & 3) != 3 && (flags & ~(uint64_t)0x6C3) == 0;
 }
 #if CTIL_WMEM_NATIVE
 /* the N bytes at EA, of which one host read or write takes at most 1 GiB -> their count, the span in *P */

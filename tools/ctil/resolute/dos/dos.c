@@ -794,6 +794,11 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 			return -22;                     /* EINVAL */
 		if (!CTIL_N(cbc_path)(a0, p0, sizeof p0))
 			return -36;
+		/* O_EXCL: the file must not be there */
+		if ((a1 & 0xC0) == 0xC0 && (r = dos_sys(DOS_SYS_OPEN, (uint32_t)(uintptr_t)p0, 0, 0, 0)) >= 0) {
+			dos_sys(DOS_SYS_CLOSE, (uint32_t)r, 0, 0, 0);
+			return -17;                     /* EEXIST */
+		}
 		if (a1 & 0x200 || a1 & 0x40) {
 			r = (a1 & 0x200) ? -2 : dos_sys(DOS_SYS_OPEN, (uint32_t)(uintptr_t)p0, 0, 0, 0);
 			if (r >= 0)

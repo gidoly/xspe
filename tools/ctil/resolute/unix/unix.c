@@ -2512,7 +2512,7 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		if (!CTIL_N(cbc_path)(a0, p0, sizeof p0))
 			return cbc_err(ENAMETOOLONG);
 		flags = (a1 & 3) == 0 ? O_RDONLY : (a1 & 3) == 1 ? O_WRONLY : O_RDWR;
-		flags |= (a1 & 0x40 ? O_CREAT : 0) | (a1 & 0x200 ? O_TRUNC : 0) | (a1 & 0x400 ? O_APPEND : 0);
+		flags |= (a1 & 0x40 ? O_CREAT : 0) | (a1 & 0x80 ? O_EXCL : 0) | (a1 & 0x200 ? O_TRUNC : 0) | (a1 & 0x400 ? O_APPEND : 0);
 		n = open(p0, flags | O_CLOEXEC, (mode_t)a2);
 		return n < 0 ? cbc_err(errno) : n;
 	case 4: /* close */

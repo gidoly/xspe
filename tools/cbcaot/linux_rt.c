@@ -405,6 +405,7 @@ __attribute__((used)) rt_u128 __umodti3(rt_u128 n, rt_u128 d)
 #define L_O_WRONLY          1
 #define L_O_RDWR            2
 #define L_O_CREAT           0x40
+#define L_O_EXCL            0x80
 #define L_O_TRUNC           0x200
 #define L_O_APPEND          0x400
 #if defined(__aarch64__)
@@ -2174,9 +2175,10 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		return lsys3(LNR_write, (long)a0, (long)a1, (long)a2);
 	case 3: { /* open */
 		long fl = (long)(a1 & 3);
-		if (fl == 3 || (a1 & ~(uint64_t)(3 | 0x40 | 0x200 | 0x400)))
+		if (fl == 3 || (a1 & ~(uint64_t)(3 | 0x40 | 0x80 | 0x200 | 0x400)))
 			return -L_EINVAL;
 		if (a1 & 0x40) fl |= L_O_CREAT;
+		if (a1 & 0x80) fl |= L_O_EXCL;
 		if (a1 & 0x200) fl |= L_O_TRUNC;
 		if (a1 & 0x400) fl |= L_O_APPEND;
 		return lsys4(LNR_openat, L_AT_FDCWD, (long)a0, fl | L_O_CLOEXEC, (long)a2);

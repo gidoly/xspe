@@ -14,7 +14,7 @@
 ;;;;   1 read (fd buf n)            -> bytes read
 ;;;;   2 write (fd buf n)           -> bytes written
 ;;;;   3 open (path flags mode)     -> fd; flags O_RDONLY 0, O_WRONLY 1, O_RDWR 2,
-;;;;                                   O_CREAT #x40, O_TRUNC #x200, O_APPEND #x400;
+;;;;                                   O_CREAT #x40, O_EXCL #x80, O_TRUNC #x200, O_APPEND #x400;
 ;;;;                                   -EINVAL for any other bit or access mode 3
 ;;;;   4 close (fd)                 -> 0
 ;;;;   5 seek (fd offset whence)    -> the new offset; whence 0 set, 1 current, 2 end,
