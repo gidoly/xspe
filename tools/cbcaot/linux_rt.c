@@ -89,6 +89,7 @@
 #define LNR_clock_gettime     228
 #define LNR_exit_group        231
 #define LNR_openat            257
+#define LNR_prlimit64         302
 #define LNR_mkdirat           258
 #define LNR_newfstatat        262
 #define LNR_unlinkat          263
@@ -116,6 +117,7 @@
 #define LNR_fchmod            52
 #define LNR_fchmodat          53
 #define LNR_openat            56
+#define LNR_prlimit64         261
 #define LNR_close             57
 #define LNR_pipe2             59
 #define LNR_getdents64        61
@@ -2630,10 +2632,14 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 			return lsys2(LNR_getitimer, (long)a0, (long)a2);
 		return -L_EFAULT;
 	}
+	case 84: /* rlimit (which, new_ptr, old_ptr) of this process */
+		if (a0 > 15)
+			return -L_EINVAL;
+		return lsys4(LNR_prlimit64, 0, (long)a0, (long)a1, (long)a2);
 	}
 	rt_err("cbc sys ");
 	rt_err_u64(k);
-	rt_err(": no such call (src/isa/cbc/sys.lisp: 1 to 83 reach the host, 0 ends the program in the bitcode): -ENOSYS\n");
+	rt_err(": no such call (src/isa/cbc/sys.lisp: 1 to 84 reach the host, 0 ends the program in the bitcode): -ENOSYS\n");
 	return -L_ENOSYS;
 }
 

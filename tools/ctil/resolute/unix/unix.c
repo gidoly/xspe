@@ -2445,6 +2445,39 @@ static int64_t cbc_sys_mt_sock(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2
 	return cbc_err(ENOSYS);
 }
 
+/* rlimit (which, new, old): Linux's numbers; 0 to 4 are the same on the other unix hosts */
+static int64_t cbc_sys_rlimit(uint64_t which, uint64_t new_ea, uint64_t old_ea)
+{
+	struct rlimit l;
+	uint64_t w[2];
+
+#ifdef __linux__
+	if (which > 15)
+#else
+	if (which > 4)
+#endif
+		return cbc_err(EINVAL);
+	if (old_ea != 0) {
+		if (getrlimit((int)which, &l) != 0)
+			return cbc_err(errno);
+		w[0] = l.rlim_cur == RLIM_INFINITY ? UINT64_MAX : (uint64_t)l.rlim_cur;
+		w[1] = l.rlim_max == RLIM_INFINITY ? UINT64_MAX : (uint64_t)l.rlim_max;
+	}
+	if (new_ea != 0) {
+		uint64_t n[2];
+
+		if (!cbc_get(new_ea, n, sizeof n))
+			return cbc_err(EFAULT);
+		l.rlim_cur = n[0] == UINT64_MAX ? RLIM_INFINITY : (rlim_t)n[0];
+		l.rlim_max = n[1] == UINT64_MAX ? RLIM_INFINITY : (rlim_t)n[1];
+		if (setrlimit((int)which, &l) != 0)
+			return cbc_err(errno);
+	}
+	if (old_ea != 0 && !CTIL_N(cbc_put)(old_ea, w, sizeof w))
+		return cbc_err(EFAULT);
+	return 0;
+}
+
 int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4,
                              uint64_t a5)
 {
@@ -2564,7 +2597,9 @@ int64_t CTIL_N(host_cbc_sys)(uint32_t k, uint64_t a0, uint64_t a1, uint64_t a2, 
 		return cbc_sys_ext(k, a0, a1, a2, a3, a4, a5);
 	if (k >= 57 && k <= 83)
 		return cbc_sys_mt_sock(k, a0, a1, a2, a3, a4, a5);
-	fprintf(stderr, "cbc sys %" PRIu32 ": no such call (src/isa/cbc/sys.lisp: 1 to 83 reach the host, 0 ends "
+	if (k == 84)
+		return cbc_sys_rlimit(a0, a1, a2);
+	fprintf(stderr, "cbc sys %" PRIu32 ": no such call (src/isa/cbc/sys.lisp: 1 to 84 reach the host, 0 ends "
 	    "the program in the bitcode): -ENOSYS\n", k);
 	return -38;
 }

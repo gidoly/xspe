@@ -42,6 +42,16 @@ execute_process(COMMAND ${XCC} --bitcode ${OUT}/long.c OUTPUT_QUIET ERROR_VARIAB
 if(NOT rc EQUAL 0)
     set(bad "${bad}a long expression (${rc}):\n${e}\n")
 endif()
+# <sys/resource.h>'s calls are in xcc's library: a program that needs them links with it alone and reads the
+# limit it set
+file(WRITE ${OUT}/rl.c "#include <sys/resource.h>\nint main(void)\n{\n\tstruct rlimit l, m;\n\tif (getrlimit(RLIMIT_CORE, &l) != 0)\n\t\treturn 1;\n\tl.rlim_cur = 0;\n\tif (setrlimit(RLIMIT_CORE, &l) != 0 || getrlimit(RLIMIT_CORE, &m) != 0)\n\t\treturn 2;\n\treturn m.rlim_cur != 0 || m.rlim_max != l.rlim_max ? 3 : 0;\n}\n")
+execute_process(COMMAND ${XCC} -static -o ${OUT}/rl ${OUT}/rl.c ERROR_VARIABLE e RESULT_VARIABLE rc)
+if(rc EQUAL 0)
+    execute_process(COMMAND ${OUT}/rl RESULT_VARIABLE rc)
+endif()
+if(NOT rc EQUAL 0)
+    set(bad "${bad}getrlimit and setrlimit (${rc}):\n${e}\n")
+endif()
 if(bad)
     message(FATAL_ERROR "${bad}")
 endif()

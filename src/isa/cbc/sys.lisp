@@ -154,6 +154,10 @@
 ;;;;                                   new/old are 32-byte packed itimerval (four signed
 ;;;;                                   64-bit words: interval sec/usec, value sec/usec);
 ;;;;                                   new 0 with old non-0 queries getitimer
+;;;;  84 rlimit (which new old)    -> 0; the process's resource limit, which as Linux numbers it (CPU 0,
+;;;;                                   FSIZE 1, DATA 2, STACK 3, CORE 4; others on a Linux host only);
+;;;;                                   new/old are two 64-bit words, the soft and hard limit, all ones for
+;;;;                                   no limit; 0 for new reads only, 0 for old writes only
 ;;;;
 ;;;; A path is a string ending in a zero byte.
 
@@ -243,6 +247,7 @@
 (defconstant +sys-wait-line+ 81)
 (defconstant +sys-rdtsc+ 82)
 (defconstant +sys-setitimer+ 83)
+(defconstant +sys-rlimit+ 84)
 (defconstant +sys-enoent+ 2)
 (defconstant +sys-ebadf+ 9)
 (defconstant +sys-enosys+ 38)

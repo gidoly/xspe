@@ -428,6 +428,7 @@ static inline void _mm_free(void *__p) { free(__p); }
 #define XCC_SYS_WAIT_LINE 81
 #define XCC_SYS_RDTSC 82
 #define XCC_SYS_SETITIMER 83
+#define XCC_SYS_RLIMIT 84
 ")
         ("stdarg.h"
          "typedef __builtin_va_list va_list;

@@ -52,6 +52,38 @@ proc_ret(long long r)
 	return r;
 }
 
+/* ---- resource limits: the sys call's words are 64-bit, rlim_t a long ---- */
+
+#include <sys/resource.h>
+
+static rlim_t
+rlim_of(uint64_t v)
+{
+	return v > (uint64_t)RLIM_INFINITY ? RLIM_INFINITY : (rlim_t)v;
+}
+
+int
+getrlimit(int r, struct rlimit *l)
+{
+	uint64_t w[2];
+
+	if (proc_ret(__xcc_sys(XCC_SYS_RLIMIT, r, 0, (long long)(uintptr_t)w, 0, 0, 0)) < 0)
+		return -1;
+	l->rlim_cur = rlim_of(w[0]);
+	l->rlim_max = rlim_of(w[1]);
+	return 0;
+}
+
+int
+setrlimit(int r, const struct rlimit *l)
+{
+	uint64_t w[2];
+
+	w[0] = l->rlim_cur == RLIM_INFINITY ? ~0ULL : l->rlim_cur;
+	w[1] = l->rlim_max == RLIM_INFINITY ? ~0ULL : l->rlim_max;
+	return (int)proc_ret(__xcc_sys(XCC_SYS_RLIMIT, r, (long long)(uintptr_t)w, 0, 0, 0, 0));
+}
+
 /* ---- fork, with pthread_atfork's handlers (pthread.c) ---- */
 
 #define ATFORK_MAX 16

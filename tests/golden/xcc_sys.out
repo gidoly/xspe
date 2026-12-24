@@ -11,4 +11,4 @@ check 8 000000000000006F
 check 9 000000000000000B
 check 10 0000000000000001
 check 11 000000000000000B
-cbc sys 999: no such call (src/isa/cbc/sys.lisp: 1 to 83 reach the host, 0 ends the program in the bitcode): -ENOSYS
+cbc sys 999: no such call (src/isa/cbc/sys.lisp: 1 to 84 reach the host, 0 ends the program in the bitcode): -ENOSYS
