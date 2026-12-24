@@ -1,6 +1,5 @@
 # Places written by hand that have no BY HAND line in the source yet (tools/ci/check-by-hand.py): KIND PATH a line.
 # Who describes one takes its line out. New code by hand does not go in here.
-commands src/isa/spu/mfc.lisp
 commands src/isa/vu/vif.lisp
 picture src/dev/gpu/nvgpu/blit.lisp
 picture src/dev/video/vga/draw.lisp

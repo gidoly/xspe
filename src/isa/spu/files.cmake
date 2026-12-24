@@ -16,6 +16,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/float.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ls.lisp
     ${CMAKE_CURRENT_LIST_DIR}/ctl.lisp
+    ${XSPE_CORE_COMMANDS}
     ${CMAKE_CURRENT_LIST_DIR}/mfc.lisp
     ${XSPE_CORE_DEVREG}
     ${CMAKE_CURRENT_LIST_DIR}/chan.lisp
