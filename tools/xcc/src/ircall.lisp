@@ -53,12 +53,12 @@
   0)
 
 (defun ir-callee-saved (mask base way)
-  "r244 to r251, those of MASK, to the frame's place BASE (+ir-save+) or back (+ir-restore+)"
+  "the callee-saved registers of MASK, to the frame's place BASE (+ir-save+) or back (+ir-restore+)"
   (declare (type (unsigned-byte 32) mask base way))
   (let ((j 0))
     (declare (type (unsigned-byte 32) j))
     (dotimes (k 8)
       (when (/= (logand mask (ash 1 k)) 0)
-        (ir-transfer way 3 (+ 244 k) +r-sp+ (ir-frame-off (+ base (* 8 j))))
+        (ir-transfer way 3 (+ +r-cs+ k) +r-sp+ (ir-frame-off (+ base (* 8 j))))
         (setq j (+ j 1)))))
   0)

@@ -49,8 +49,14 @@
 (defconstant +r-va+ 9 "the area of the variable arguments")
 (defconstant +r-t+ 16 "the first expression register")
 (defconstant +maxd+ 60 "the deepest expression value")
+;; the register file of cbc (src/isa/cbc/state.lisp's DEFREGS: tests/xcc/irseam.cmake compares them), one class
+(defconstant +reg-count+ 256)
+(defconstant +reg-width+ 64)
+;; what the convention makes of it: the allocator (irreg.lisp) takes its facts from here
 (defconstant +r-obj+ 80 "the first register of an object")
 (defconstant +r-obj-end+ 252 "one past the last")
+(defconstant +r-cs+ 244 "from here to +R-CS-END+ the callee saves what it uses")
+(defconstant +r-cs-end+ 252)
 (defconstant +nobj+ (- +r-obj-end+ +r-obj+))
 (defconstant +r-tp+ 252 "the thread pointer: the host sets it per thread")
 (defconstant +r-scr+ 253 "a big frame's offsets, past 16 bits")

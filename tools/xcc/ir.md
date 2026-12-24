@@ -28,15 +28,16 @@ optimizer makes it (`src/opttail.lisp`).
 | Layer | Files | Knows |
 | --- | --- | --- |
 | Front end (C) | `parse.lisp` and its parts, `lctype.lisp`, `lexpr.lisp`, `lstmt.lisp`, `linl.lisp`, `lreg.lisp`, `lobj.lisp` | the language: its types, conversions, names, built-ins and refusals |
-| IR | `ir.lisp`, `irconv.lisp`, `irmem.lisp`, `irflow.lisp`, `irint.lisp`, `iratom.lisp`, `ircall.lisp` | widths, classes, signs, blocks, labels, the calling convention |
+| IR | `ir.lisp`, `irconv.lisp`, `irmem.lisp`, `irflow.lisp`, `irint.lisp`, `iratom.lisp`, `ircall.lisp`, `irreg.lisp` | widths, classes, signs, blocks, labels, the calling convention |
 | Words | `lower.lisp`, `lout.lisp` | the encoding, big frames, labels and their offsets, listings, images |
 | Optimizers | `opt.lisp`, `optframe.lisp`, `opttail.lisp` | cbc words, whatever language made them |
 
-A front end names no opcode and calls no emitter (`tests/xcc/irseam.cmake`).
+A front end names no opcode, calls no emitter and reaches into no allocator table (`tests/xcc/irseam.cmake`).
 
 ## Types, values and memory
 
-* A value is in a virtual register. The front end numbers them: the value at depth d is in r(16 + d).
+* A temporary is in a register that the front end numbers: the value at depth d is in r(16 + d).
+* An object that can live in a register has a virtual register (see below).
 * A scalar type is a class (integer, float, truth value) and a width code: 0 to 3 for 8 to 64 bits, 2 or 3 for
   binary32 or binary64. Signedness belongs to the operation, not to the type.
 * A pointer is an integer of the target's pointer width.
@@ -45,6 +46,33 @@ A front end names no opcode and calls no emitter (`tests/xcc/irseam.cmake`).
 * A frame place comes from `ir-frame-alloc`. Blocks end their places by setting `floc` back.
 * Conversions are `ir-convert`, from class, width and sign to class, width and sign. Promotions and the usual
   arithmetic conversions are C's and stay in the C front end.
+
+## Objects in virtual registers
+
+`irreg.lisp` allocates registers for every front end. A front end numbers its objects (virtual registers), and walks
+a function in the order its code will run:
+
+| Say | With |
+| --- | --- |
+| a function starts | `ir-ra-begin`, then `ir-vreg-param` for each parameter that can have a register |
+| a new position | `ir-ra-tick` |
+| an object starts to live, takes its first value, is used | `ir-vreg-live`, `ir-vreg-init`, `ir-vreg-use` |
+| a loop ends | `ir-ra-loop` with the position it started at |
+| labels and jumps (first a scan, then the walk) | `ir-ra-scan-label`, `ir-ra-scan-goto`, `ir-ra-label`, `ir-ra-goto` |
+| a call whose callee has the same registers | `ir-ra-call` |
+| the walk ends | `ir-ra-allocate` |
+
+Then `ir-vreg-reg` gives an object's register (0 for none), `ir-do-live` the objects that a call must keep, and
+`ir-saved-mask` the callee-saved registers that the function uses. The loop depth gives the weights; live ranges,
+their extension over loops and backward jumps, the ranking and the packing are the allocator's.
+
+The machine's facts are declared in `ir.lisp`: the number and width of cbc's registers (compared with
+`src/isa/cbc` by `tests/xcc/irseam.cmake`), the object registers and the callee-saved ones. The allocator, the
+prologue and the optimizers take them from there. cbc has one register class. A target with several (the address,
+data and index registers of the CDC 6600) needs a class on each virtual register and a pass for each class.
+
+The front end says which objects may have a register: C refuses one whose address is taken, a volatile one, and one
+wider than a register.
 
 ## Calls
 
@@ -71,9 +99,8 @@ front end, because an argument's kind (a promoted variadic one, a copy the calle
 ## Left out for now
 
 * **Unwinding.** Designed below, not built. It waits for C++.
-* **Values of its own.** The IR has no SSA values and no register allocator. The C front end keeps objects in
-  registers by its own analysis of the C tree (`lreg.lisp`), and inlines from the tree (`linl.lisp`). A second
-  front end has neither. See the choice below.
+* **SSA values and inlining.** The IR has none. C inlines from its tree (`linl.lisp`).
+* **Temporaries** are not allocated: they are the front end's stack of registers.
 * **Static data.** `lobj.lisp` still places objects and writes initialisers from C types. Bytes and relocations
   belong in the IR, with COMDAT folding for templates, when C++ needs them.
 * **Argument placement, `setjmp`, `va_list`** are in the C front end, written with IR operations.

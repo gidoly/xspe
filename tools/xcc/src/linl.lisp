@@ -124,8 +124,9 @@
       (lw-full)
       (let ((i (lw nisym)))
         (declare (type (unsigned-byte 32) i))
-        (setf (lw isym i) s (lw ioff i) (lw symoff s) (lw ireg i) (lw symreg s) (lw nisym) (+ i 1)
-              (lw symreg s) r (lw symoff s) off)))
+        (setf (lw isym i) s (lw ioff i) (lw symoff s) (lw ireg i) (ir-vreg-reg s) (lw nisym) (+ i 1)
+              (lw symoff s) off)
+        (ir-vreg-bind s r)))
   0)
 
 (defun inl-unbind (mark)
@@ -134,7 +135,8 @@
         do (setf (lw nisym) (- (lw nisym) 1))
            (let ((i (lw nisym)))
              (declare (type (unsigned-byte 32) i))
-             (setf (lw symreg (lw isym i)) (lw ireg i) (lw symoff (lw isym i)) (lw ioff i))))
+             (ir-vreg-bind (lw isym i) (lw ireg i))
+             (setf (lw symoff (lw isym i)) (lw ioff i))))
   0)
 
 (defvar *own-reg* 0)
@@ -149,7 +151,7 @@
     (when (= (lw isym i) s)
       (setq *own-reg* (lw ireg i) *own-off* (lw ioff i))
       (return-from inl-own 0)))
-  (setq *own-reg* (lw symreg s) *own-off* (lw symoff s))
+  (setq *own-reg* (ir-vreg-reg s) *own-off* (lw symoff s))
   0)
 
 (defun inl-note-head (s)

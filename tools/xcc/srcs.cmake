@@ -15,7 +15,8 @@ foreach(f src/core/package.lisp src/core/types.lisp src/core/bits.lisp src/core/
         tools/xcc/src/parse.lisp tools/xcc/src/pdecl.lisp tools/xcc/src/pwarn.lisp tools/xcc/src/ir.lisp
         tools/xcc/src/lower.lisp tools/xcc/src/irconv.lisp tools/xcc/src/irmem.lisp
         tools/xcc/src/irflow.lisp tools/xcc/src/irint.lisp
-        tools/xcc/src/iratom.lisp tools/xcc/src/ircall.lisp tools/xcc/src/lctype.lisp
+        tools/xcc/src/iratom.lisp tools/xcc/src/ircall.lisp tools/xcc/src/irreg.lisp
+        tools/xcc/src/lctype.lisp
         tools/xcc/src/opt.lisp tools/xcc/src/optframe.lisp tools/xcc/src/opttail.lisp
         tools/xcc/src/lobj.lisp tools/xcc/src/lreg.lisp
         tools/xcc/src/lexpr.lisp tools/xcc/src/linl.lisp tools/xcc/src/lstmt.lisp tools/xcc/src/lout.lisp tools/xcc/src/main.lisp)

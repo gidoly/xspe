@@ -56,11 +56,8 @@
 (defconstant +gotos-cap+ (cap "gotos" 262144) "the labels of a function and its bodies in place")
 (defconstant +calls-cap+ (cap "calls" 1048576) "the calls of a function")
 (defconstant +lerr-cap+ (cap "lerr" 16777216) "bytes of the lowering's refusals and notes")
-(defconstant +ri-cap+ (cap "ranges" 4194304) "the live ranges of a function's object registers, with room to grow")
 (defconstant +defh-cap+ (pow2-above +syms-cap+) "the definitions' hash")
 (defconstant +loops-cap+ 64 "loops and switches within one another")
-(defconstant +fregs-cap+ (+ +funcs-cap+ 2))
-(defconstant +kfirst-cap+ (* (+ +funcs-cap+ 1) (+ +nobj+ 1)))
 (defconstant +ls-cap+ (cap "inits" 1048576) "init_list's frames: 3 * 64 entries for each list in a list")
 (defconstant +sigs-cap+ (* 16 +hosts-cap+) "bytes of the host table's signatures")
 (defconstant +dbg-cap+ (cap "dbg" 1048576) "source line entries for -g DWARF emission (C4)")
@@ -75,12 +72,12 @@
   (base nil (unsigned-byte 64))
   (nw) (codewords) (w +words-cap+ (unsigned-byte 64))
   (nlab) (lab +labels-cap+)
-  ;; a symbol's place, its function's label, its register, whether a declaration initialises it, whether it
-  ;; is in the zeroed data, whether the program reaches it; its live range and weight; its definition
-  (symoff +syms-cap+) (fnlab +syms-cap+) (symreg +syms-cap+ (unsigned-byte 8))
+  ;; a symbol's place, its function's label, whether a declaration initialises it, whether it
+  ;; is in the zeroed data, whether the program reaches it; its definition
+  (symoff +syms-cap+) (fnlab +syms-cap+)
   (hasinit +syms-cap+ (unsigned-byte 8)) (inbss +syms-cap+ (unsigned-byte 8)) (live +syms-cap+ (unsigned-byte 8))
   (callcnt +syms-cap+ (unsigned-byte 16))
-  (sdecl +syms-cap+) (shi +syms-cap+) (sweight +syms-cap+ (unsigned-byte 64)) (def +syms-cap+) (cinit +syms-cap+)
+  (def +syms-cap+) (cinit +syms-cap+)
   ;; a case/default node's label or a string node's place in the data (mutually exclusive by kind), and a node's position in its function
   (nodeaux +nodes-cap+) (npos +nodes-cap+)
   ;; scratch for constant-table-to-bit-hack lowering in lexpr.lisp (up to 64 integer entries)
@@ -99,8 +96,6 @@
   ;; the function being lowered (FI its index), each function's frame, saved values and big flag
   (nfn) (fi) (floc) (fhigh) (fsave) (fty) (retlab) (fres) (fva) (fname) (big-new)
   (locs +funcs-cap+) (saves +funcs-cap+) (big +funcs-cap+ (unsigned-byte 8))
-  ;; objects in registers: the symbols with one, each function's first, by register (keep)
-  (nregsym) (regsym +syms-cap+) (fregs +fregs-cap+) (nkept) (kept +syms-cap+) (kfirst +kfirst-cap+)
   ;; the function's labels; from gfirst on, those of the innermost body in place
   (ngoto) (gfirst) (gname +gotos-cap+) (glab +gotos-cap+)
   (nbrk) (ncnt) (brk +loops-cap+) (cnt +loops-cap+)
