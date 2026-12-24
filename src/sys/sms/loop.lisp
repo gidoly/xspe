@@ -20,7 +20,7 @@
 (defun sms-advance-line ()
   "render current scanline, step VDP line counter / VBlank IRQ, wrap frame at line 262"
   (when (< *scanline* +screen-h+)
-    (vdp-render-line *scanline*))
+    (vdp-line *scanline*))
   ;; Line interrupt counter decrements on lines 0..192, reloads on lines > 192
   (if (<= *scanline* +screen-h+)
       (if (= *vdp-line-cnt* 0)

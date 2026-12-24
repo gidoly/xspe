@@ -18,7 +18,7 @@
 
 - `machine.cmake`, `files.cmake`, `package.lisp`: build & package definitions
 - `sched.lisp`: clocks, flat guest memory layout, CPU & scanline counters
-- `vdp.lisp`: Sega 315-5124 VDP registers, CRAM/VRAM ports, Mode 4 scanline renderer
+- `vdp.lisp`: Sega 315-5124 VDP registers, CRAM/VRAM ports; the picture of Mode 4 is `src/isa/segavdp/mode4.lisp`
 - `audio.lisp`: SN76489 48 kHz stereo mixer
 - `mem.lisp`: Sega mapper banking, Z80 memory & I/O bus callbacks
 - `loader.lisp`: cartridge ROM loader
@@ -28,6 +28,8 @@
 
 In `tests/sys/sms/tests.cmake`:
 - `sms_dev`: VDP CRAM/VRAM, Mode 4 tile/sprite rendering, Sega mapper banking, SN76489 I/O
+- `sms_picture`: random pictures against the hashes of the text that drew them before (`picture.lisp`, `tools/ci/picture-sweep.py`)
+- `sms_graph`: the graph that a graphics chip runs against the processor's picture, on the same states
 - `sms_low` / `lower_sms_low`: Z80 ROM programming CRAM, Mode 4 tiles, sprites, H-scroll, VBlank IRQ and SN76489 audio
 - `sms_mkrom` / `sms_kit`: end-to-end executable kit check with deterministic frame hash and RAM peek
 

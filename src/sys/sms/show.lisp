@@ -3,4 +3,5 @@
 
 (in-package :sys.sms)
 
-(define-picture-show sms-show (sms-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+;; the picture of src/isa/segavdp/mode4.lisp, run by the graphics chip on what each line saw (vdp.lisp)
+(define-picture-show sms-show (sms-size) (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::segavdp-mode4-nodes :rows vdp-rows)

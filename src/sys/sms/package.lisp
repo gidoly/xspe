@@ -9,9 +9,9 @@
     #:*scanline* #:*sms-stop* #:*frame-done* #:*cart-size*
     #:*hash-every* #:*audio-on* #:*audio-samples* #:*audio-nonzero*
     #:*bank0* #:*bank1* #:*bank2* #:*ram-ctrl*
-    #:*vdp-vram* #:*vdp-cram* #:*vdp-regs* #:*vdp-fb*
+    #:*vdp-vram* #:*vdp-cram* #:*vdp-regs*
     #:vdp-reset #:vdp-write-ctrl #:vdp-write-data #:vdp-read-status #:vdp-read-data
-    #:vdp-render-line #:vdp-pixel #:vdp-irq-p
+    #:vdp-line #:vdp-pixel #:vdp-irq-p
     #:sms-read8 #:sms-write8 #:sms-pad-set #:sms-clock-usec
     #:cart-load #:sms-power-on #:sms-step #:sms-run
     #:sms-size #:sms-frame-hash #:sms-show #:sms-frame))
