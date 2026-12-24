@@ -493,6 +493,17 @@ static inline void _mm_free(void *__p) { free(__p); }
 #define va_end(a) __builtin_va_end(a)
 #define va_copy(d, s) __builtin_va_copy(d, s)
 ")
+        ("stdatomic.h"
+         "typedef enum { memory_order_relaxed, memory_order_consume, memory_order_acquire, memory_order_release, memory_order_acq_rel, memory_order_seq_cst } memory_order;
+typedef struct { _Bool __set; } atomic_flag;
+#define ATOMIC_FLAG_INIT { 0 }
+#define atomic_thread_fence(o) __atomic_thread_fence(o)
+#define atomic_signal_fence(o) __atomic_signal_fence(o)
+#define atomic_flag_test_and_set_explicit(f, o) __atomic_test_and_set(&(f)->__set, (o))
+#define atomic_flag_test_and_set(f) atomic_flag_test_and_set_explicit((f), memory_order_seq_cst)
+#define atomic_flag_clear_explicit(f, o) __atomic_clear(&(f)->__set, (o))
+#define atomic_flag_clear(f) atomic_flag_clear_explicit((f), memory_order_seq_cst)
+")
         ("strings.h"
          "#include <stddef.h>
 int strcasecmp(const char *a, const char *b); int strncasecmp(const char *a, const char *b, size_t n); int ffs(int i);
