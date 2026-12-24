@@ -21,8 +21,16 @@ foreach(f src/core/package.lisp src/core/types.lisp src/core/abi.lisp src/core/b
         tools/xcc/src/lctype.lisp
         tools/xcc/src/opt.lisp tools/xcc/src/optframe.lisp tools/xcc/src/opttail.lisp
         tools/xcc/src/lobj.lisp tools/xcc/src/lreg.lisp
-        tools/xcc/src/lbitf.lisp tools/xcc/src/lexpr.lisp
-        tools/xcc/src/linl.lisp tools/xcc/src/lstmt.lisp tools/xcc/src/lout.lisp tools/xcc/src/main.lisp
+        tools/xcc/src/lbitf.lisp tools/xcc/src/lexpr.lisp tools/xcc/src/linl.lisp
+        src/lib/libcore/package.lisp src/lib/libcore/form.lisp src/lib/libcore/marker.lisp src/lib/libcore/cmp.lisp
+        src/lib/libcore/option.lisp src/lib/libcore/ops.lisp src/lib/libcore/iter.lisp src/lib/libcore/prelude.lisp
+        tools/xcc/rust/package.lisp tools/xcc/rust/lex.lisp tools/xcc/rust/tree.lisp tools/xcc/rust/gram.lisp
+        tools/xcc/rust/parse.lisp tools/xcc/rust/sem.lisp tools/xcc/rust/types.lisp tools/xcc/rust/resolve.lisp
+        tools/xcc/rust/sig.lisp tools/xcc/rust/solve.lisp tools/xcc/rust/expr.lisp tools/xcc/rust/pat.lisp
+        tools/xcc/rust/core.lisp tools/xcc/rust/region.lisp tools/xcc/rust/mir.lisp tools/xcc/rust/build.lisp
+        tools/xcc/rust/flow.lisp tools/xcc/rust/borrow.lisp tools/xcc/rust/konst.lisp tools/xcc/rust/check.lisp
+        tools/xcc/rust/toir.lisp tools/xcc/src/rsfront.lisp
+        tools/xcc/src/lstmt.lisp tools/xcc/src/lout.lisp tools/xcc/src/main.lisp
         src/lib/libc/package.lisp src/lib/libc/form.lisp src/lib/libc/glibc.lisp src/lib/libc/string.lisp
         src/lib/libc/strsys.lisp src/lib/libc/posix.lisp tools/xcc/src/libc.lisp)
     if(f STREQUAL "gen_targets")

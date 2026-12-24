@@ -1024,3 +1024,10 @@ if(TARGET cxxcheck)
     xcc_cxxck_test(xcc_cxx_reject bad.cpp)
     xcc_cxxck_test(xcc_cxx_unchecked unchk.cpp)
 endif()
+# .rs programs built by xcc -o and run (rust/toir.lisp): their output and status, and what is refused
+if(TARGET cbcaot AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(NAME xcc_rust_run
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${CMAKE_CURRENT_LIST_DIR}/rust/run
+            -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/golden/xcc_rust_run.out -DACCEPT=${XSPE_ACCEPT}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_rust_run -P ${CMAKE_CURRENT_LIST_DIR}/rust/run.cmake)
+endif()

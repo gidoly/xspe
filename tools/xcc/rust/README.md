@@ -1,8 +1,9 @@
 # The Rust front end: parser, checker and borrow checker
 
 Rust, **edition 2024**, after the Rust Reference [RUSTREF](../../../docs/refs.md).
-It parses, resolves names, checks types and checks borrows. There is no macro
-expansion or lowering, and the `xcc` binary does not take `.rs` files yet.
+It parses, resolves names, checks types and checks borrows, and it lowers a
+part of what it checks through the shared IR ([ir.md](../ir.md)). There is no
+macro expansion.
 Everything is in the static subset
 ([docs/lisp.md](../../../docs/lisp.md#the-static-subset)).
 
@@ -28,6 +29,7 @@ Everything is in the static subset
 | `borrow.lisp` | Loans, conflicts, and the borrow check of each function |
 | `konst.lisp` | Arithmetic on constants that rustc's deny lints may refuse |
 | `check.lisp` | Bodies, constants, items and impls as a whole; `rs-check` |
+| `toir.lisp` | From the flow graph to the shared IR |
 
 The caller puts the source in `*src*` and its length in `*nsrc*`. `rs-parse`
 gives `+rs-ok+` with the file's node in `*root*`, `+rs-refused+` with `*why*`
@@ -35,6 +37,37 @@ and `*why-pos*`, or `+rs-syntax+` with `*fail-pos*` and `*fail-id*`.
 `rs-report` writes one line: `ok`, or the line, the column and the reason.
 
 **Rule: xcc compiles no `.rs` file that the borrow checker did not pass.**
+
+## Programs
+
+`xcc -o OUT FILE.rs` and `xcc --exe OUT FILE.rs tools/xcc/libc/*.c` take one
+`.rs` file, the crate. It can be linked with C files; C's start calls its
+`fn main()`, and a function of an `extern` block is a C function of that name
+(`putchar`). The meaning is that of `rustc -C overflow-checks=on
+-C panic=abort`: a panic ends the program. It ends with status 134 and runs
+no handler, as `abort` of xcc's library does; rustc's program ends by
+SIGABRT, and no message is printed.
+
+Lowered: the functions and inherent methods that `main` reaches, with no type
+parameters; `bool`, `char`, integers to 64 bits (`usize` and `isize` are 64),
+references and raw pointers to sized types, `fn` pointers, tuples, structs,
+enums, arrays; `if`, `match` (literals, ranges, constants, variants, guards),
+`while`, `loop`, `break`, `continue`, `return`; checked arithmetic, shifts and
+array indexing; casts between integers, `char`, pointers and enums without
+fields.
+
+Refused by name (`line:column: not lowered:`), among others: `for`, generic
+functions, trait methods, calls of `core`, operators on types that are not
+primitives, floating point, 128-bit integers, slices and `str`, statics,
+promoted constants (`&5`), constants that are not literals, `impl Drop`, more
+than 8 parameters, and aggregates to or from an `extern` function. A panic
+needs no unwinding, and there is no other.
+
+Not checked: stack overflow. rustc's program stops at its guard page; this one
+has no such check.
+
+The arguments that the deny lints of rustc may refuse are refused as before
+(`konst.lisp`), also where rustc takes them.
 
 ## The checker
 

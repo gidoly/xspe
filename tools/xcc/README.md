@@ -37,7 +37,7 @@ lines.
 | `src/text.lisp`, `src/str.lisp`, `src/target.lisp`, `src/cpu.lisp`, `src/ar.lisp` | Static stores, interned names, derived targets, CPU cost models and feature flags, and `ar(5)` archives |
 | `src/main.lisp` | The command line and link driver (`-E`, `-c`, `--tree`, `--bitcode`, `--lisp`, `--image`, `--exe`, and `-o` via `cbcaot --exec`) |
 | `ebnf/` | The EBNF parser generator of the front ends, in Lisp ([ebnf/README.md](ebnf/README.md)): the C parser in Lisp, and later Rust and C++, are built on it |
-| `rust/` | The Rust front end: lexer, grammar and tree, parsing only ([rust/README.md](rust/README.md)) |
+| `rust/`, `src/rsfront.lisp` | The Rust front end: parser, checker, borrow checker and the lowering of a part to the IR; the link takes one `.rs` file ([rust/README.md](rust/README.md#programs)) |
 | `cxx/` | The C++23 and GNU front end: lexer, grammar and tree, parsing only ([cxx/README.md](cxx/README.md)) |
 | `libc/` | xcc's C library (`start.c`, `stdio.c`, `scanf.c`, `sys.c`, `malloc.c`, `ctype.c`, `stdlib.c`, `strtod.c`, `math.c`, `proc.c`, `pthread.c`); `<string.h>` is built into xcc from `src/lib/libc` |
 

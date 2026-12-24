@@ -6,10 +6,15 @@
 #   cmake -DSRC=<tools/xcc/src> -P irseam.cmake
 cmake_minimum_required(VERSION 3.28)
 set(bad "")
-foreach(f lexpr lstmt linl lreg lobj lctype)
-    file(STRINGS ${SRC}/${f}.lisp lines REGEX "\\+o-|\\+r-(res|va)\\+|put-le|ir-data-room|\\(lw (unwinds|region|nregion|nsite)[ )]|\\(lw (data|tls|ndata|ndata-fixed|dataalign|nbss|ntls|ntinit|tlsalign|codewords|base|ctoroff|nctor|ctor-fn|hostoff)[ )]|\\((word|imm32|lmem|branch|konst|address|move|setlab|newlab)[ )]|\\(ra (reg|decl|hi|weight|n|sym|regsym|fregs|kept)[ )]")
+set(seam "\\+o-|\\+r-(res|va)\\+|put-le|ir-data-room|\\(lw (unwinds|region|nregion|nsite)[ )]|\\(lw (data|tls|ndata|ndata-fixed|dataalign|nbss|ntls|ntinit|tlsalign|codewords|base|ctoroff|nctor|ctor-fn|hostoff)[ )]|\\((word|imm32|lmem|branch|konst|address|move|setlab|newlab)[ )]|\\(ra (reg|decl|hi|weight|n|sym|regsym|fregs|kept)[ )]")
+foreach(f lexpr lstmt linl lreg lobj lctype rsfront ../rust/toir)
+    file(STRINGS ${SRC}/${f}.lisp lines REGEX "${seam}")
     foreach(l IN LISTS lines)
-        string(APPEND bad "${f}.lisp: ${l}\n")
+        # the Rust flow graph's kinds of operand are no opcodes
+        string(REGEX REPLACE "\\+o-(const|copy|move)\\+" "" rest "${l}")
+        if(rest MATCHES "${seam}")
+            string(APPEND bad "${f}.lisp: ${l}\n")
+        endif()
     endforeach()
 endforeach()
 if(bad)

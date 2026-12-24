@@ -1,0 +1,63 @@
+loop: status 0
+-7
+-6
+-3
+2
+9
+basics: status 0
+-492
+-500
+0
+144
+15
+8
+99
+oonnnnnzsssooolmmmh
+21
+42
+15
+1682
+9021
+10010
+46
+-30000
+-3
+0
+5
+7
+7
+12
+99
+3
+4
+-2
+4
+-9
+4294967295
+-56
+65
+dT
+7
+213
+50
+-32
+137438953472
+-8
+11
+1
+addover: status 134
+subunder: status 134
+mulover: status 134
+divzero: status 134
+remmin: status 134
+negmin: status 134
+shiftamt: status 134
+index: status 134
+forloop: xcc 1
+6:5: not lowered: a for loop
+
+generic: xcc 1
+7:22: not lowered: a call of a generic function or a trait's method
+
+borrowed: xcc 1
+8:13: error E0499: cannot borrow as mutable more than once at a time
