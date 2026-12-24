@@ -71,6 +71,7 @@
   (spu-reset)
   (dotimes (b 9) (setf (aref *vramcnt* b) 0))
   (vram-remap)
+  (setq *compose-changed* +changed-all+)
   (lcd-reset)
   nil)
 

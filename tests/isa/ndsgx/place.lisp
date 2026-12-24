@@ -1,10 +1,10 @@
-;;;; place.lisp - where the reference rasterizer draws: no place outside the 256 x 192 picture, whatever a polygon's corners are.
+;;;; place.lisp - where a polygon's pixels lie: no place outside the 256 x 192 picture, whatever a polygon's corners are.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; A pixel's instructions take their place in the picture, AT, for below 49152 (pixel.lisp): the graph made of them
-;;;; trusts that bound. Here PLOT notes each place it is called for, over 400 random polygons of 3 to 10 corners as the
+;;;; trusts that bound. Here PX-DRAW-PIXEL notes each place it is called for, over 400 random polygons of 3 to 10 corners as the
 ;;;; viewport gives them (X 0 to 511, Y 0 to 255), small ones and ones larger than the screen. Evaluated only: a
-;;;; compiled program calls PLOT with no way between.
+;;;; compiled program calls it with no way between.
 
 (in-package :isa.ndsgx)
 
@@ -17,17 +17,17 @@
   (setq *place-seed* (mod (+ (* *place-seed* 1103515245) 12345) 2147483648))
   (mod (ash *place-seed* -8) n))
 
-(let ((draws (symbol-function 'plot)))
-  (setf (symbol-function 'plot)
-        (lambda (gx x y e edge)
+(let ((draws (symbol-function 'px-draw-pixel)))
+  (setf (symbol-function 'px-draw-pixel)
+        (lambda (gx x y)
           (let ((at (+ x (* 256 y))))
             (incf *place-calls*)
             (setq *place-least* (min *place-least* at) *place-most* (max *place-most* at))
             (if (and (<= 0 x 255) (<= 0 y 191))
-                (when (= (mod *place-calls* 64) 0) (funcall draws gx x y e edge))     ; not all of them: it is slow
+                (when (= (mod *place-calls* 64) 0) (funcall draws gx x y))     ; not all of them: it is slow
                 (incf *place-outside*))))))
 
-(let ((g (make-gx)))
+(let ((g (make-prim)))
   (gx-reset g)
   (gx-init-gfx g)
   (setf (aref (gx-p-attr g) 0) (ash 31 16) (aref (gx-p-flags g) 0) 0 (aref (gx-p-texp g) 0) 0)
@@ -43,4 +43,4 @@
 
 (format t "ndsgx_place: 400 polygons, ~D pixels, at the places ~D to ~D of 49152; outside the picture: ~D~%"
         *place-calls* *place-least* *place-most* *place-outside*)
-(unless (= *place-outside* 0) (error "ndsgx_place: the reference draws outside its picture"))
+(unless (= *place-outside* 0) (error "ndsgx_place: a polygon is drawn outside its picture"))

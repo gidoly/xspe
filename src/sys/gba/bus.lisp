@@ -425,6 +425,17 @@
 ;;; GBA-MEM is the map of the file's head, with no cycles counted, as the DMA uses it; the CPU's ARM-BUS functions count
 ;;; each access's first (CHARGE).
 
+;; what was written since the board's composition last copied (compose.lisp): bit U for VRAM's 4 KiB unit U, and
+;; +CHANGED-PAL+ for the palettes
+(defconstant +changed-pal+ 24)
+(defconstant +changed-all+ (- (ash 1 25) 1))
+(declaim (type u64 *picture-changed*))
+(defvar *picture-changed* +changed-all+)
+(define-run-variables *picture-changed*)    ; no part of a save state: a loaded one marks everything
+
+(defmacro mark-vram (at) "VRAM's byte AT was written" `(setq *picture-changed* (logior *picture-changed* (ash 1 (ash ,at -12)))))
+(defmacro mark-palette () `(setq *picture-changed* (logior *picture-changed* (ash 1 +changed-pal+))))
+
 (defmacro bitmap-mode-p () '(>= (bg-mode) 3))
 (defmacro eeprom-p () '(>= *save-kind* +save-eeprom+))
 
@@ -438,16 +449,20 @@
   ;; the sound's FIFOs take each access whole: a word, a halfword or a byte pushes a word
   (fifos          #x040000A0 8 :before-write (run-events) :write (apu-fifo-write (logand a #xFFFFFF) (* 8 bytes) v))
   (registers      #x04000000 #x01000000 :read (io-read (* 8 bytes) a) :write (io-write (* 8 bytes) a v))
-  (palette-byte   #x05000000 #x01000000 :sizes (8) :write (store-twice +pal-base+ (logand off #x3FF) v))
-  (palette        #x05000000 #x01000000 :ram +pal-base+ :mirror #x400)
+  (palette-byte   #x05000000 #x01000000 :sizes (8) :write (store-twice +pal-base+ (logand off #x3FF) v) :after-write (mark-palette))
+  (palette        #x05000000 #x01000000 :ram +pal-base+ :mirror #x400 :after-write (mark-palette))
   ;; the bitmap modes leave the 16 KiB at 18000h of each window without memory
   (vram-gap       (:decode #xFF01C000 #x06018000) :when (bitmap-mode-p) :value 0 :write :ignored)
-  (vram-byte      (:decode #xFF010000 #x06000000) :sizes (8) :write (store-twice +vram-base+ (logand off #xFFFF) v))
+  (vram-byte      (:decode #xFF010000 #x06000000) :sizes (8) :write (store-twice +vram-base+ (logand off #xFFFF) v)
+                  :after-write (mark-vram (logand a #xFFFF)))
   (vram-byte-more (:decode #xFF01C000 #x06010000) :sizes (8) :when (bitmap-mode-p)
-                  :write (store-twice +vram-base+ (+ #x10000 (logand off #x3FFF)) v))
+                  :write (store-twice +vram-base+ (+ #x10000 (logand off #x3FFF)) v)
+                  :after-write (mark-vram (+ #x10000 (logand a #x3FFF))))
   (vram-byte-lost #x06000000 #x01000000 :sizes (8) :write :ignored)
-  (vram-again     (:decode #xFF018000 #x06018000) :ram (+ +vram-base+ #x10000) :mirror #x8000)
-  (vram           #x06000000 #x01000000 :ram +vram-base+ :mirror #x20000)
+  (vram-again     (:decode #xFF018000 #x06018000) :ram (+ +vram-base+ #x10000) :mirror #x8000
+                  :after-write (mark-vram (+ #x10000 (logand a #x7FFF))))
+  (vram           #x06000000 #x01000000 :ram +vram-base+ :mirror #x20000
+                  :after-write (mark-vram (logand a #x1FFFF)))
   (oam-byte-lost  #x07000000 #x01000000 :sizes (8) :write :ignored)
   (oam            #x07000000 #x01000000 :ram +oam-base+ :mirror #x400)
   (gpio           #x080000C4 6 :count 3 :stride #x02000000 :sizes (16) :write (gpio-write a v))

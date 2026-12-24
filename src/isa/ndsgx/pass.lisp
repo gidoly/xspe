@@ -1,8 +1,8 @@
 ;;;; pass.lisp - the DS rendering engine's passes over the whole picture as instructions: the rear plane, edge marking, fog.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Before the polygons the picture is the rear plane's; after them edges are marked and fog is laid over it (raster.lisp's
-;;;; RASTER-CLEAR, RASTER-EDGES and RASTER-FOG, whose header names the sources). Each rule is an instruction here, as a
+;;;; Before the polygons the picture is the rear plane's; after them edges are marked and fog is laid over it (the sources:
+;;;; pixel.lisp's header). Each rule is an instruction here, as a
 ;;;; polygon's pixel has them (pixel.lisp), run once for each pixel of the picture. Two programs:
 ;;;;
 ;;;;   PASS-ASSEMBLE-REAR   the rear plane, or the clear image in texture memory: colour, depth and attributes
@@ -26,15 +26,15 @@
   (edge-color (make-array 8 :element-type '(unsigned-byte 16) :initial-element 0) :type (simple-array (unsigned-byte 16) (8)))
   (fog-table (make-array 32 :element-type '(unsigned-byte 8) :initial-element 0) :type (simple-array (unsigned-byte 8) (32)))
   (fog-color 0 :type u32) (fog-offset 0 :type u32)
-  (x 0 :type u32) (y 0 :type u32) (flags 0 :type u32) (density 0 :type u32))
+  (flags 0 :type u32) (density 0 :type u32))
 
 (defregs picture
-  (target :count 49152 :width 32 :slot gx-col)
-  (target-z :count 49152 :width 24 :slot gx-dep) (target-att :count 49152 :width 16 :slot gx-att)
+  (target :count 65536 :width 32 :slot gx-col)
+  (target-z :count 65536 :width 24 :slot gx-dep) (target-att :count 65536 :width 16 :slot gx-att)
   (texture :count 262144 :width 16 :slot pixel-texture)
   (edge-color :count 8 :width 16 :slot picture-edge-color) (fog-table :count 32 :width 8 :slot picture-fog-table)
   (fog-color :width 32 :slot picture-fog-color) (fog-offset :width 15 :slot picture-fog-offset)
-  (x :width 8 :slot picture-x) (y :width 8 :slot picture-y)
+  (x :width 8 :slot pixel-x) (y :width 8 :slot pixel-y)
   (r :width 6 :slot pixel-r) (g :width 6 :slot pixel-g) (b :width 6 :slot pixel-b) (a :width 5 :slot pixel-a)
   (z24 :width 24 :slot pixel-z24) (flags :width 16 :slot picture-flags)
   (density :width 8 :slot picture-density))           ; 0 to 128

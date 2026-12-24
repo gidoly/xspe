@@ -1,3 +1,5 @@
 the shared rules against the manual: 96 channels, 32 references; differ: 0
 ds-pixel: 400 states, 204800 pixels, 40799 of them drawn; differ: the instructions 0; no graph was compared
 ds-pixel: 31 instructions left out one by one, not missed: 0
+ds-row: 300 states, 307200 pixels, 16373 of them drawn; differ: the instructions 0, the graph 0, the optimized graph 0
+ds-row: 6 instructions left out one by one, not missed: 0

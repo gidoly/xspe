@@ -525,8 +525,8 @@
   "line 214, where the rendering engine starts on the next frame ([GBATEK] \"RDLINES_COUNT\"): when it is on, the
    picture is drawn again if its polygons or registers changed, or, TEXTURES 1, its textures or their palettes may
    have (the console draws every frame, line by line while it shows it: here at once)"
-  (declare (type gx gx) (type u8 textures))
-  (when (= textures 1) (setf (gx-render-changed gx) 1))
+  (declare (type prim gx) (type u8 textures))
+  (when (= textures 1) (setf (gx-render-changed gx) 1 (prim-bound gx) 0))
   (when (and (= (bit-at (gx-powcnt gx) 2) 1) (= (gx-render-changed gx) 1))
     (setf (gx-render-changed gx) 0)
     (gx-render gx))
@@ -545,6 +545,6 @@
   (setf (gx-zero-dot-w gx) #xFFFFFF (gx-bank gx) 0 (gx-num-vertices gx) 0 (gx-num-polygons gx) 0
         (gx-num-opaque gx) 0 (gx-render-count gx) 0 (gx-flush-request gx) 0 (gx-wait-count gx) 0
         (gx-num-commands gx) 0 (gx-exec-count gx) 0 (gx-gxstat gx) 0 (gx-disp-cnt gx) 0
-        (gx-render-disp-cnt gx) 0 (gx-render-changed gx) 1 (gx-last-strip gx) #xFFFF)
+        (gx-render-disp-cnt gx) 0 (gx-render-changed gx) 1 (gx-last-strip gx) #xFFFF (prim-bound gx) 0)
   (gx-init-gfx gx)
   nil)

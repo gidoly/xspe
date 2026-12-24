@@ -116,8 +116,8 @@
       (dotimes (i +vram-pages+)
         (let ((e (aref *vram-page* i)))
           (declare (type u32 e))
-          (setf (aref *bands-page* i) (if (= e 0) 0 (+ (- e +vram-store+) +bands-store+)))))))
-  (setq *picture-changed* 0)
+          (setf (aref *bands-page* i) (if (= e 0) 0 (+ (- e +vram-store+) +bands-store+))))))
+    (setq *compose-copied* (logior *compose-copied* marks) *picture-changed* 0))
   nil)
 
 (defun bands-marks-seen ()
@@ -228,6 +228,7 @@
     (setf (aref *bands-page-kept* i) (aref *vram-page* i) (aref *vram-page* i) (aref *bands-page* i)))
   (bands-swap +bands-pal+ +pal-base+ +pal-size+)
   (bands-swap +bands-oam+ +oam-base+ +pal-size+)
+  (setq *compose-bands* 1)
   (loop for line from first below end
         do (row-take line 0 *bands-ea*)
            (row-take line 1 *bands-eb*)
@@ -248,6 +249,7 @@
              (dotimes (x 256)
                (setf (aref *bands-frame* (+ (* ra 256) x)) (aref (isa.nds2d:e2d-out *bands-ea*) x)
                      (aref *bands-frame* (+ (* rb 256) x)) (aref (isa.nds2d:e2d-out *bands-eb*) x)))))
+  (setq *compose-bands* 0)
   (bands-swap +bands-pal+ +pal-base+ +pal-size+)
   (bands-swap +bands-oam+ +oam-base+ +pal-size+)
   (dotimes (i +vram-pages+) (setf (aref *vram-page* i) (aref *bands-page-kept* i)))
@@ -279,7 +281,7 @@
 
 (defun board-loaded ()
   "a state was loaded: its memories are not the copy's, and a frame that had begun is not compared"
-  (setq *picture-changed* +changed-all+ *bands-ready* 0)
+  (setq *picture-changed* +changed-all+ *compose-changed* +changed-all+ *compose-copied* +changed-all+ *bands-ready* 0)
   (saves-loaded)
   nil)
 

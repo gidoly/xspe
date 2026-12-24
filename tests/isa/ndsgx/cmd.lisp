@@ -28,8 +28,8 @@
   (declare (type gx gx) (type u8 width) (type u32 offset) (ignore gx))
   (mem-get *pal* width offset))
 
-(declaim (type gx *g*))
-(defvar *g* (make-gx))
+(declaim (type prim *g*))
+(defvar *g* (make-prim))
 
 (defun show (what v)
   (format t "~A:~{ ~X~}~%" what (if (listp v) v (list v))))
@@ -136,7 +136,7 @@
     (cmd #x22 (ash (ash 8 4) 16)) (vtx -4096 4096 0)
     (cmd #x50 0)
     (gx-vblank g)
-    (gx-draw-frame g 0)
+    (gx-draw-frame g 1)
     (show "a textured quad over the screen: x 10 white (1F3F3F3F), x 200 green (1F003F00)" (list (pix 10 100) (pix 200 100)))
     (show "polygons drawn (2), frames (2)" (list (gx-draws g) (gx-frames g)))
     ;; a palette texture: 16 colours, 8 x 8 at 800h, every texel index 1; PLTT_BASE 10h: the palette
@@ -154,7 +154,7 @@
     (cmd #x22 (ash (ash 8 4) 16)) (vtx -4096 4096 0)
     (cmd #x50 0)
     (gx-vblank g)
-    (gx-draw-frame g 0)
+    (gx-draw-frame g 1)
     (show "a 16-colour texture, PLTT_BASE 10h: its entry 1 red at byte 102h (1F00003F)" (pix 100 100))
     ;; no swap: the entry made green shows once the machine says textures changed
     (setf (aref *pal* #x102) #xE0 (aref *pal* #x103) #x03)

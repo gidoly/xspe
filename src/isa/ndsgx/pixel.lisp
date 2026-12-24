@@ -1,16 +1,21 @@
 ;;;; pixel.lisp - a pixel of the DS's rendering engine as a program of instructions: DEFPX, the rules, the program a polygon's registers give.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; What the rendering engine does to one pixel of a polygon (raster.lisp's PLOT and SHADE, whose header names the
-;;;; sources) is a chain of rules: the depth test, shadows, the polygon's alpha, its colour, the toon table, the
-;;;; texel's place and the texel, the texture function, highlights, the alpha test, translucency by polygon ID,
+;;;; What the rendering engine does to one pixel of a polygon is a chain of rules: is it the polygon's, and its values
+;;;; between the row's two ends (prim.lisp); then the depth test, shadows, the polygon's alpha, its colour, the toon table,
+;;;; the texel's place and the texel, the texture function, highlights, the alpha test, translucency by polygon ID,
 ;;;; blending, and what is stored. Each is an instruction here, so that one text gives the processor's code and a GPU's
 ;;;; graph (docs/plan.md, "Every machine's graphics as grv graphs, both ways"; the PS1's: src/isa/psxgpu/pixel.lisp).
-;;;; The reference rasterizer is still what draws; the test ndsgx_pixel compares the two.
+;;;;
+;;;; The rules, from [GBATEK] "DS 3D Rendering", "DS 3D Polygon Attributes", "DS 3D Toon, Edge, Fog, Alpha-Blending,
+;;;; Anti-Aliasing", "DS 3D Rear-Plane" *(unverified: from memory)* and [SCARLETNX-NDSGPU]'s shaders (poly.frag,
+;;;; clear.frag, post.frag, texture.glsl) where they say the same. A program drawn by hand before them is the tests' judge
+;;;; (tests/isa/ndsgx/before.lisp).
 ;;;;
 ;;;; An instruction's word is the number of its stage (*PX-STAGES*, 8 bits) above a register of the machine, 32 bits
 ;;;; as the machine holds them. The register's bits choose the instruction and are its fields:
 ;;;;
+;;;;   SWAP_BUFFERS     cover, share, deep, between, place (as it was when the polygon was sent)
 ;;;;   POLYGON_ATTR     depth, shadow, alpha, colour, function, layer, put
 ;;;;   TEXIMAGE_PARAM   place-s, place-t, texel
 ;;;;   DISP3DCNT        toon, light, blend
@@ -30,12 +35,23 @@
 ;;;; pixel is drawn or not. CLEAR is 1 for a translucent pixel: the pixel's own alpha says so, not the polygon's.
 ;;;;
 ;;;; A polygon gives, the same for all its pixels, PLTT_BASE as it is and the depth test's TOLERANCE (200h, or FFh with
-;;;; the W-buffer): values, no part of its program, set by whoever draws the polygon. A pixel begins with its place in
-;;;; the picture (AT), its depth Z, its colour (VR VG VB, 9 bits), its texel coordinates (TEX-S TEX-T, 12.4) and EDGE, 1
-;;;; on the polygon's edge. Which pixels a polygon covers and how these are interpolated is not described here: the
-;;;; reference's spans are not the console's (README.md, "Not described: the gaps").
+;;;; the W-buffer): values, no part of its program, set by whoever draws the polygon; a row gives its pixels, LEN from LEFT
+;;;; on, RIM and the values at both ends. A pixel begins with its place X, Y. The first five stages give its number in the
+;;;; picture (AT), its depth Z, its colour (VR VG VB, 9 bits), its texel coordinates (TEX-S TEX-T, 12.4) and EDGE, 1 on the
+;;;; polygon's edge.
+;;;;
+;;;; The picture, a pixel: TARGET has R G B of 6 bits in bytes 0 to 2 and alpha of 5 bits in byte 3; TARGET-Z 24 bits;
+;;;; TARGET-ATT the opaque polygon's ID in bits 0-5, the translucent one's in 6-11, fog in 12, an edge in 13, a
+;;;; translucent pixel in 14, the shadows' stencil in 15.
 
 (in-package :isa.ndsgx)
+
+(defconstant +att-fog+ #x1000)
+(defconstant +att-edge+ #x2000)
+(defconstant +att-trans+ #x4000)
+(defconstant +att-stencil+ #x8000)
+
+(defmacro c5to6 (c) "a channel of 5 bits as 6" `(let ((cc ,c)) (if (= cc 0) 0 (+ (* 2 cc) 1))))
 
 ;;; ---- the pixel's registers -----------------------------------------------------------------------
 
@@ -48,22 +64,37 @@
   (toon (make-array 32 :element-type '(unsigned-byte 16) :initial-element 0) :type (simple-array (unsigned-byte 16) (32)))
   ;; the polygon's
   (pltt-base 0 :type u32) (tolerance 0 :type u32)
+  ;; the row's
+  (left 0 :type u32) (len 0 :type u32) (rim 0 :type u32)
+  (end-w (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (2)))
+  (end-z (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (2)))
+  (end-c (make-array 6 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (6)))
+  (end-t (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4)))
   ;; the pixel's
-  (at 0 :type u32) (z 0 :type u32) (vr 0 :type u32) (vg 0 :type u32) (vb 0 :type u32)
+  (x 0 :type u32) (y 0 :type u32) (k 0 :type u32) (part 0 :type u32) (inside 0 :type u32) (at 0 :type u32) (z 0 :type u32) (vr 0 :type u32) (vg 0 :type u32) (vb 0 :type u32)
   (tex-s 0 :type u32) (tex-t 0 :type u32) (edge 0 :type u32)
   (z24 0 :type u32) (texel-s 0 :type u32) (texel-t 0 :type u32)
   (r 0 :type u32) (g 0 :type u32) (b 0 :type u32) (a 0 :type u32)
   (texel 0 :type u32) (texel-a 0 :type u32) (clear 0 :type u32) (keep 0 :type u32)
   ;; its program: at most one instruction a stage
-  (program (make-array 15 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (15)))
-  (steps 0 :type u32))
+  (program (make-array 20 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (20)))
+  (steps 0 :type u32) (textured 0 :type u32))         ; TEXTURED: 1 when it reads a texel
 
 (defregs pixel
-  (target :count 49152 :width 32 :slot gx-col)        ; R G B 6 bits in bytes 0-2, alpha 5 bits in byte 3
-  (target-z :count 49152 :width 24 :slot gx-dep) (target-att :count 49152 :width 16 :slot gx-att)
+  (target :count 65536 :width 32 :slot gx-col)        ; R G B 6 bits in bytes 0-2, alpha 5 bits in byte 3
+  (target-z :count 65536 :width 24 :slot gx-dep) (target-att :count 65536 :width 16 :slot gx-att)
   (texture :count 262144 :width 16 :slot pixel-texture) (palette :count 131072 :width 16 :slot pixel-palette)
   (toon :count 32 :width 16 :slot pixel-toon)
   (pltt-base :width 13 :slot pixel-pltt-base) (tolerance :width 10 :slot pixel-tolerance)
+  ;; the row's: its first pixel and how many, 1 in the polygon's first and last row; at its left and right end (0 and 1) W and
+  ;; the depth, the colour R R G G B B and the texel coordinates S S T T, signed
+  (left :width 9 :slot pixel-left) (len :width 9 :slot pixel-len) (rim :width 1 :slot pixel-rim)
+  (end-w :count 2 :width 16 :slot pixel-end-w) (end-z :count 2 :width 24 :slot pixel-end-z)
+  (end-c :count 6 :width 9 :slot pixel-end-c) (end-t :count 4 :width 16 :slot pixel-end-t)
+  (x :width 8 :slot pixel-x) (y :width 8 :slot pixel-y)
+  (k :width 8 :slot pixel-k)                                                      ; how many pixels from the row's first one
+  (inside :width 1 :slot pixel-inside)                                            ; 1: the pixel is the row's
+  (part :width 17 :slot pixel-part)                                               ; and that as W has it, of 65536
   (at :width 16 :slot pixel-at) (z :width 32 :slot pixel-z)
   (vr :width 9 :slot pixel-vr) (vg :width 9 :slot pixel-vg) (vb :width 9 :slot pixel-vb)
   (tex-s :width 32 :slot pixel-tex-s) (tex-t :width 32 :slot pixel-tex-t) (edge :width 1 :slot pixel-edge)
@@ -77,7 +108,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *px-stages*
-    '(depth shadow alpha colour toon place-s place-t texel function light visible alpha-test layer blend put)
+    '(cover share deep between place depth shadow alpha colour toon place-s place-t texel function light visible alpha-test layer blend put)
     "a pixel's stages, in their order; a stage's place is its number")
   (defun px-stage (name)
     (or (position name *px-stages*) (error "no pixel stage ~S (the stages: ~{~(~A~)~^ ~})" name *px-stages*))))
@@ -87,6 +118,53 @@
 (defmacro defpx (name stage encoding &body body)
   "the instruction NAME of STAGE where the machine's register is ENCODING (32 bits)"
   `(definsn px ,name ,(format nil "~8,'0B ~A" (px-stage stage) encoding) ,@body))
+
+(defpx cover cover "--------------------------------"
+  (:doc "is the pixel one of its row's? How far it is from the first one, and whether it is on the polygon's edge")
+  (let* ((d (- (reg x) (reg left))) (in (and (>= d 0) (< d (reg len)))) (k1 (if in (wrap 8 d) 0))
+         (e (if (or (= (reg rim) 1) (= k1 0) (= (+ k1 1) (reg len))) 1 0)) (i (+ (ash (reg y) 8) (reg x))) (keep1 (if in (reg keep) 0)))
+    (set-reg k k1) (set-reg inside (if in 1 0)) (set-reg edge e) (set-reg at i) (set-reg keep keep1)))
+
+(defmacro digits (n d &rest bits)
+  "N 2^16 over D, rounded down, in 32 bits: the quotient's bits from the top, as many at a time as BITS says. N is at most D,
+   and D below 2^25, so that what is divided is below 2^31"
+  (let ((at (reduce #'+ bits)) (r n) (sum nil) (lets nil))
+    (dolist (b bits)
+      (let ((v (gensym "V")))
+        (decf at b)
+        (push `(,v (ash ,r ,b)) lets)
+        (push `(ash (floor ,v ,d) ,at) sum)
+        (setq r `(mod ,v ,d))))
+    `(let* ,(reverse lets) (wrap 17 (+ ,@(reverse sum))))))
+(defpx share share "--------------------------------"
+  (:doc "how far the pixel is between the row's ends as W has it: K W0 / ((LEN - K) W1 + K W0), of 65536")
+  (let* ((none (and (= (reg end-w 0) 0) (= (reg end-w 1) 0)))       ; no W: the plain share
+         (n (* (reg k) (if none 1 (reg end-w 0)))) (rest (wrap 9 (- (reg len) (reg k))))
+         (d (max 1 (min (* 511 65535) (+ (* rest (if none 1 (reg end-w 1))) n)))) (f (digits n d 6 6 4)))     ; K and the rest are LEN: 511 at most
+    (set-reg part f)))
+
+(defmacro by-part (a b)
+  "the value PART of the way from A to B, cut toward A, in 32 bits: the difference, below 2^24, is taken in two halves"
+  `(let* ((a ,a) (b ,b) (up (>= b a)) (m (if up (- b a) (- a b)))
+          (s (ash (+ (* (ash m -12) (reg part)) (ash (* (logand m #xFFF) (reg part)) -12)) -4)))
+     (if up (+ a s) (- a s))))
+(defpx depth-between deep "------------------------------ 0 -"
+  (:doc "the depth: linear along the row")
+  (let* ((a (reg end-z 0)) (b (reg end-z 1)) (up (>= b a)) (m (if up (- b a) (- a b)))
+         (s (floor (* (wrap 24 m) (reg k)) (max 1 (reg len)))))
+    (set-reg z (wrap 32 (if up (+ a s) (- a s))))))
+(defpx depth-by-w deep "------------------------------ 1 -"
+  (:doc "with the W-buffer the depth is W, by its share")
+  (let* ((d (by-part (reg end-z 0) (reg end-z 1))))
+    (set-reg z (wrap 32 d))))
+(defpx colour-between between "--------------------------------"
+  (:doc "the colour")
+  (let* ((r1 (by-part (reg end-c 0) (reg end-c 1))) (g1 (by-part (reg end-c 2) (reg end-c 3))) (b1 (by-part (reg end-c 4) (reg end-c 5))))
+    (set-reg vr (wrap 9 r1)) (set-reg vg (wrap 9 g1)) (set-reg vb (wrap 9 b1))))
+(defpx texel-between place "--------------------------------"
+  (:doc "the texel coordinates")
+  (let* ((s1 (by-part (sext 16 (reg end-t 0)) (sext 16 (reg end-t 1)))) (t1 (by-part (sext 16 (reg end-t 2)) (sext 16 (reg end-t 3)))))
+    (set-reg tex-s (wrap 32 s1)) (set-reg tex-t (wrap 32 t1))))
 
 (defmacro set-rgb (red green blue) `(progn (set-reg r ,red) (set-reg g ,green) (set-reg b ,blue)))
 (defmacro chan6 (c k) "channel K of the 15-bit colour C, as 6 bits" `(c5to6 (bit-field ,c ,(* 5 k) 5)))
@@ -105,12 +183,12 @@
 (defpx shadow-mask shadow "-- 000000 ------------------ 11 ----"
   (:doc "a shadow polygon of ID 0 draws nothing: it sets the stencil bit where the depth test fails")
   (let* ((i (reg at)) (new (logior (reg target-att i) +att-stencil+)))
-    (when (= (reg keep) 0) (set-reg target-att i new))
+    (when (and (= (reg keep) 0) (= (reg inside) 1)) (set-reg target-att i new))
     (set-reg keep 0)))
 (defpx shadow-draw shadow "-- id:6!000000 ------------------ 11 ----"
   (:doc "another shadow polygon draws where the bit is set and the opaque polygon is not its own, and clears the bit")
   (let* ((i (reg at)) (old (reg target-att i)) (new (logand old (lognot +att-stencil+)))
-         (hit (if (and (/= (logand old +att-stencil+) 0) (/= (logand old 63) id)) 1 0)) (k (logand (reg keep) hit)))
+         (hit (if (and (/= (logand old +att-stencil+) 0) (/= (logand old 63) id) (= (reg inside) 1)) 1 0)) (k (logand (reg keep) hit)))
     (when (= hit 1) (set-reg target-att i new))
     (set-reg keep k)))
 
@@ -296,20 +374,32 @@
   `(setf (aref (pixel-program px) (pixel-steps px)) (logior ,(ash (px-stage stage) 32) ,register)
          (pixel-steps px) (+ (pixel-steps px) 1)))
 
-(defun px-assemble (px attr texture)
-  "the program of a polygon whose POLYGON_ATTR is ATTR and TEXIMAGE_PARAM is TEXTURE, from them and the rendering
-   registers the last swap latched; a rule that changes nothing has no instruction in it"
+(defun px-assemble (px attr texture swap)
+  "the program of a polygon whose POLYGON_ATTR is ATTR, TEXIMAGE_PARAM TEXTURE and SWAP_BUFFERS' parameter SWAP, from them and
+   the rendering registers the last swap latched; a rule that changes nothing has no instruction in it"
+  (declare (type pixel px) (type u32 attr texture swap))
+  (setf (pixel-steps px) 0
+        (pixel-textured px) (if (and (logbitp 0 (gx-render-disp-cnt px)) (/= (bit-field texture 26 3) 0)) 1 0))
+  (px-emit cover swap)
+  (px-emit share swap)
+  (px-emit deep swap)
+  (px-emit between swap)
+  (when (= (pixel-textured px) 1) (px-emit place swap))
+  (px-assemble-rules px attr texture)
+  nil)
+
+(defun px-assemble-rules (px attr texture)
+  "the part of the program that comes after the pixel's own values"
   (declare (type pixel px) (type u32 attr texture))
   (let* ((cnt (gx-render-disp-cnt px)) (mode (bit-field attr 4 2)))
     (declare (type u32 cnt mode))
-    (setf (pixel-steps px) 0)
     (px-emit depth attr)
     (when (= mode 3) (px-emit shadow attr))
     (unless (and (= mode 3) (= (bit-field attr 24 6) 0))          ; a mask ends there
       (px-emit alpha attr)
       (px-emit colour attr)
       (when (= mode 2) (px-emit toon cnt))
-      (when (and (logbitp 0 cnt) (/= (bit-field texture 26 3) 0))
+      (when (= (pixel-textured px) 1)
         (px-emit place-s texture) (px-emit place-t texture) (px-emit texel texture)
         (px-emit function attr))
       (when (and (= mode 2) (logbitp 1 cnt)) (px-emit light cnt))

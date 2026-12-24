@@ -3,7 +3,7 @@
 ;;;;
 ;;;; Loaded by the binary only, after the presenter (as src/sys/ps1/show.lisp
 ;;;; is). The frame is the display's own (gpu.lisp: the 2D engines' lines,
-;;;; the 3D picture of the reference rasterizer), 6 bits a channel, widened
+;;;; the 3D picture as the processor draws it), 6 bits a channel, widened
 ;;;; to 8 as the console's LCD has no such step: c << 2 | c >> 4, as
 ;;;; [SCARLETNX-NDSGPU]'s compose.comp does. The 3D engine's polygons are
 ;;;; not drawn by the presenter on the GPU: the abstract state's draws with
@@ -20,7 +20,7 @@
 (defun nds-gpu-show ()
   (when (= *gx-raster-said* 0)
     (setq *gx-raster-said* 1)
-    (host-write-string "nds: the 3D engine's draws are not described for the presenter (rules nds-spans); the picture is the reference rasterizer's")
+    (host-write-string "nds: the 3D engine's draws are not described for the presenter (rules nds-spans); the processor draws the picture")
     (host-newline))
   (if (/= (present:present-picture 256 384) 1)
       (present:present-show-black)

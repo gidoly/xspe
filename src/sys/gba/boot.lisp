@@ -27,6 +27,7 @@
   (guest-zero +oam-base+ +oam-size+)
   ;; the save memory reads FFh until the game writes it ([SCARLETNX-AGB] memory.c)
   (dotimes (i +save-max+) (mem-write 8 (+ +save-base+ i) #xFF :le))
+  (setq *picture-changed* +changed-all+)
   nil)
 
 (defun board-boot ()
@@ -56,6 +57,7 @@
   nil)
 
 (defun board-loaded ()
-  "a state was loaded: the save memory is the state's, the save file this run's"
+  "a state was loaded: the save memory is the state's, the save file this run's; the picture's copies are not"
   (saves-loaded)
+  (setq *picture-changed* +changed-all+)
   nil)

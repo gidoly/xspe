@@ -340,16 +340,35 @@ bits and alpha in bits 24 to 28")
           ((= n 2) (cond ((or (< mode 2) (= mode 3)) 1) ((= mode 5) 3) (t 2)))
           (t (cond ((= mode 0) 1) ((>= mode 3) 3) (t 2))))))
 
-(defun p2-bind (p e)
-  "the memories as the board maps them for engine E"
-  (declare (type p2 p) (type e2d e))
-  (dotimes (i 262144) (setf (aref (p2-vram p) i) (e2d-vram e 16 +sp-bg+ (* 2 i))))
+(defconstant +p2-unit-ext+ 32 "the changed bit of the extended palettes' first 16 KiB; 0-31 are the backgrounds' VRAM's")
+(defconstant +p2-unit-pal+ 34 "and of the palettes")
+
+(defun p2-sync (p e changed)
+  "the memories as the board maps them for engine E, those that CHANGED names: a bit for each 16 KiB of the backgrounds'
+   VRAM from 0, then of the extended palettes from +P2-UNIT-EXT+, and +P2-UNIT-PAL+"
+  (declare (type p2 p) (type e2d e) (type u64 changed))
+  (dotimes (u 32)
+    (when (logbitp u changed)
+      (let ((from (* u 8192)))
+        (declare (type u32 from))
+        (dotimes (i 8192) (setf (aref (p2-vram p) (+ from i)) (e2d-vram e 16 +sp-bg+ (* 2 (+ from i))))))))
   (when (= (e2d-agb e) 1) ; no extended palettes, and the backgrounds' 256 colours alone
-    (dotimes (i 256) (setf (aref (p2-palette p) i) (e2d-pal e 16 (* 2 i))))
-    (return-from p2-bind nil))
-  (dotimes (i 16384) (setf (aref (p2-extended p) i) (e2d-vram e 16 +sp-bgext+ (* 2 i))))
-  (dotimes (i 1024) (setf (aref (p2-palette p) i) (e2d-pal e 16 (* 2 i))))
+    (when (logbitp +p2-unit-pal+ changed)
+      (dotimes (i 256) (setf (aref (p2-palette p) i) (e2d-pal e 16 (* 2 i)))))
+    (return-from p2-sync nil))
+  (dotimes (u 2)
+    (when (logbitp (+ +p2-unit-ext+ u) changed)
+      (let ((from (* u 8192)))
+        (declare (type u32 from))
+        (dotimes (i 8192) (setf (aref (p2-extended p) (+ from i)) (e2d-vram e 16 +sp-bgext+ (* 2 (+ from i))))))))
+  (when (logbitp +p2-unit-pal+ changed)
+    (dotimes (i 1024) (setf (aref (p2-palette p) i) (e2d-pal e 16 (* 2 i)))))
   nil)
+
+(defun p2-bind (p e)
+  "all of engine E's memories"
+  (declare (type p2 p) (type e2d e))
+  (p2-sync p e (- (ash 1 35) 1)))
 
 (defun p2-assemble (p e y)
   "the program of engine E's line Y and the values it takes, from the registers as they are"

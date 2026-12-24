@@ -107,8 +107,8 @@ with their `w` for perspective-correct interpolation, topology `polygon`,
 texture 0 in one of its seven formats, the texture functions `toon` and
 `toon-highlight`, the alpha test, blend 0, depth less or equal, fog with
 source `depth-table`, rules `nds-spans`. Its polygon IDs (translucency,
-edges, shadows) and tables stay its own; its reference rasterizer reads
-both.
+edges, shadows) and tables stay its own; its rules (prim.lisp, pixel.lisp,
+pass.lisp) read both.
 
 The GameCube's GX (src/isa/gx, derive.lisp) writes its TEV as `tev-stage`
 (up to 16 stages in GX's own codes: d + ((1 - c) a + c b) + bias times the

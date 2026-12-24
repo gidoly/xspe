@@ -1,6 +1,8 @@
-;;;; raster.lisp - the rendering engine's reference rasterizer: polygons, the clear plane, edges and fog into the picture.
+;;;; before.lisp - the DS's 3D picture as it was drawn by hand before its rules were: the judge of those rules.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;; BY HAND (#3954): the DS's 3D pixels. Wanted: the loops made from its rules, as the PS1 has.
+;;;;
+;;;; The text that src/isa/ndsgx/raster.lisp had, and of format.lisp and render.lisp what it alone used. While *BY-HAND* is 1 a
+;;;; polygon and a pass over the picture go to it.
 ;;;;
 ;;;; What the 3D engine's rendering engine draws, pixel by pixel, from what
 ;;;; the abstract graphics state says of each polygon (render.lisp writes
@@ -64,12 +66,70 @@
 
 (in-package :isa.ndsgx)
 
-(defconstant +att-fog+ #x1000)
-(defconstant +att-edge+ #x2000)
-(defconstant +att-trans+ #x4000)
-(defconstant +att-stencil+ #x8000)
+;;; ---- a texel ---------------------------------------------------------------------------------
 
-(defmacro c5to6 (c) `(let ((cc ,c)) (if (= cc 0) 0 (+ (* 2 cc) 1))))
+(defmacro rgb15 (c) `(logand ,c #x7FFF))
+
+(defun mix15 (c0 c1 w0 w1 sh)
+  "each 5-bit channel of C0 times W0 plus C1's times W1, >> SH"
+  (declare (type u32 c0 c1 w0 w1) (type u8 sh))
+  (let ((out 0))
+    (declare (type u32 out))
+    (dotimes (k 3)
+      (let ((a (bit-field c0 (* 5 k) 5)) (b (bit-field c1 (* 5 k) 5)))
+        (setq out (logior out (ash (logand (ash (+ (* a w0) (* b w1)) (- sh)) 31) (* 5 k))))))
+    out))
+
+(defun gx-texel (gx fmt addr pal width s u zero-clear)
+  "the texel (S, U) of a texture of format FMT (TEXIMAGE_PARAM's) at ADDR in texture memory,
+   WIDTH texels a row, its palette at byte PAL of palette memory (PLTT_BASE x 16, x 8
+   for format 2: the abstract state's clut-address): its colour (15 bits) and alpha (5 bits, bits
+   16-20). ZERO-CLEAR 1: palette entry 0 of formats 2-4 is transparent (TEXIMAGE_PARAM bit 29)"
+  (declare (type gx gx) (type u8 fmt zero-clear) (type u32 addr pal width s u))
+  (let ((i (+ (* u width) s)))
+    (declare (type u32 i))
+    (macrolet ((pal16 (off) `(rgb15 (gx-texpal-read gx 16 (wrap 32 ,off))))
+               (opaque (c) `(logior ,c (ash 31 16))))
+      (case fmt
+        (1 (let ((b (gx-tex-read gx 8 (wrap 32 (+ addr i)))))
+             (logior (pal16 (+ pal (* 2 (logand b 31))))
+                     (ash (+ (* 4 (ash b -5)) (ash (ash b -5) -1)) 16))))
+        (2 (let ((x (bit-field (gx-tex-read gx 8 (wrap 32 (+ addr (ash i -2)))) (* 2 (logand i 3)) 2)))
+             (if (and (= x 0) (= zero-clear 1)) 0 (opaque (pal16 (+ pal (* 2 x)))))))
+        (3 (let ((x (bit-field (gx-tex-read gx 8 (wrap 32 (+ addr (ash i -1)))) (* 4 (logand i 1)) 4)))
+             (if (and (= x 0) (= zero-clear 1)) 0 (opaque (pal16 (+ pal (* 2 x)))))))
+        (4 (let ((x (gx-tex-read gx 8 (wrap 32 (+ addr i)))))
+             (if (and (= x 0) (= zero-clear 1)) 0 (opaque (pal16 (+ pal (* 2 x)))))))
+        (5 (let* ((blk (wrap 32 (+ addr (* 4 (+ (* (ash u -2) (ash width -2)) (ash s -2))))))
+                  (x (bit-field (gx-tex-read gx 32 blk) (* 2 (+ (* 4 (logand u 3)) (logand s 3))) 2))
+                  ;; the block's palette word: slot 1, at half the block's place in slot 0 or 2
+                  (e (gx-tex-read gx 16 (+ #x20000 (ash (logand blk #x1FFFF) -1)
+                                           (if (>= (logand blk #x7FFFF) #x40000) #x10000 0))))
+                  (base (+ pal (* 4 (logand e #x3FFF))))
+                  (mode (ash e -14))
+                  (c0 (pal16 base)) (c1 (pal16 (+ base 2))))
+             (declare (type u32 blk x e base mode c0 c1))
+             (case x
+               (0 (opaque c0))
+               (1 (opaque c1))
+               (2 (case mode
+                    (1 (opaque (mix15 c0 c1 1 1 1)))
+                    (3 (opaque (mix15 c0 c1 5 3 3)))
+                    (t (opaque (pal16 (+ base 4))))))
+               (t (case mode
+                    (2 (opaque (pal16 (+ base 6))))
+                    (3 (opaque (mix15 c0 c1 3 5 3)))
+                    (t 0))))))
+        (6 (let ((b (gx-tex-read gx 8 (wrap 32 (+ addr i)))))
+             (logior (pal16 (+ pal (* 2 (logand b 7)))) (ash (ash b -3) 16))))
+        (7 (let ((h (gx-tex-read gx 16 (wrap 32 (+ addr (* 2 i))))))
+             (logior (rgb15 h) (if (logbitp 15 h) (ash 31 16) 0))))
+        (t 0)))))
+
+;;; ---- the picture -----------------------------------------------------------------------------
+
+
+
 
 (defun rgb15-to-col (c a)
   "a 15-bit colour and a 5-bit alpha as a picture pixel"
@@ -409,4 +469,52 @@
                                              (ash (+ (* (bit-field f sh 8) d) (* (bit-field c sh 8) (- 128 d))) -7))
                                          sh)))))
           (setf (aref (gx-col gx) i) out)))))
+  nil)
+
+;;; ---- in the place of the rules ----------------------------------------------------------------
+
+(declaim (type u8 *by-hand*))
+(defparameter *by-hand* 0)
+
+(defun address-code (m)
+  "an abstract address mode as the rasterizer's: 0 clamp, 1 repeat, 2 mirror"
+  (declare (type u8 m))
+  (cond ((= m (gfx-code address-mode repeat)) 1)
+        ((= m (gfx-code address-mode mirrored-repeat)) 2)
+        (t 0)))
+
+(defun polygon-by-hand (gx p)
+  "what the rasterizer reads of polygon P: the state, and the DS's own; and the polygon drawn"
+  (declare (type gx gx) (type u32 p))
+  (let* ((gfx (gx-gfx gx)) (rp *rp*) (rr (gx-rraw gx)) (dc (gx-render-disp-cnt gx))
+         (attr (aref (gx-p-attr gx) p)) (texp (aref (gx-p-texp gx) p)) (flags (aref (gx-p-flags gx) p))
+         (alpha (bit-field attr 16 5)) (mode (bit-field attr 4 2)) (fmt (if (= (bit-at dc 0) 1) (bit-field texp 26 3) 0))
+         (opaque (if (logbitp 2 flags) 0 1)))
+    (declare (type u32 attr texp) (type u8 flags alpha mode fmt opaque))
+    (setf (rp-attr rp) attr (rp-id rp) (bit-field attr 24 6) (rp-mode rp) mode (rp-alpha rp) alpha
+          (rp-translucent rp) (- 1 opaque) (rp-wbuf rp) (bit-at flags 6) (rp-line rp) (bit-at flags 5)
+          (rp-tex rp) (gs texture 0 enable) (rp-fmt rp) fmt (rp-addr rp) (gs texture 0 address)
+          (rp-pal rp) (gs texture 0 clut-address) (rp-tw rp) (gs texture 0 width) (rp-th rp) (gs texture 0 height)
+          (rp-zero rp) (gs texture 0 zero-discard)
+          (rp-su rp) (address-code (gs sampler 0 address-u)) (rp-sv rp) (address-code (gs sampler 0 address-v))
+          (rp-func rp) (gs texture 0 function) (rp-atest rp) (gs alpha-test enable) (rp-aref rp) (logand (raw8 rr #x340) 31)
+          (rp-blend rp) (gs blend 0 enable)
+          (rp-equal rp) (if (= (gs depth compare) (gfx-code compare-op equal)) 1 0))
+    (raster-polygon gx))
+  nil)
+
+(defun gx-polygon (p i)
+  "GX-POLYGON (draw.lisp), by hand where *BY-HAND* says so"
+  (declare (type prim p) (type u32 i))
+  (if (= *by-hand* 1) (polygon-by-hand p i) (px-polygon p i))
+  nil)
+
+(defun gx-pass (p end)
+  "GX-PASS (draw.lisp), by hand where *BY-HAND* says so"
+  (declare (type prim p) (type u8 end))
+  (let ((dc (gx-render-disp-cnt p)))
+    (cond ((= *by-hand* 0) (px-pass p end))
+          ((= end 0) (raster-clear p))
+          (t (when (logbitp 5 dc) (raster-edges p))
+             (when (logbitp 7 dc) (raster-fog p)))))
   nil)
