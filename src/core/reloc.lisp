@@ -43,8 +43,9 @@
     (find name (abi-relocs abi) :key (lambda (e) (getf e :name)) :test #'reloc-same-name-p))
 
   (defun abi-reloc-elf (abi key)
-    "the ELF64 fact KEY of ABI (:machine :abs64 :call-reloc :call-addend :addr-reloc :addr-addend
-     :addr-lo-reloc :addr-lo-pcrel :pad-byte)"
+    "the ELF fact KEY of ABI (:machine :flags :abs64 :abs32 :call-reloc :call-addend
+     :addr-reloc :addr-off :addr-addend :addr-lo-reloc :addr-lo-off :addr-lo-addend
+     :addr-lo-pcrel :pad-byte :nop-bytes)"
     (let ((elf (getf (abi-relocs-row abi) :elf)))
       (unless elf (error "ABI ~S has no :elf relocation facts" abi))
       (getf elf key)))

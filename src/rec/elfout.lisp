@@ -50,7 +50,7 @@
 (defpackage :elfout
   (:use :cl :core)
   (:export #:elf-eh-byte #:elf-lsda-byte #:elf-eh-put4 #:+elf-eh+ #:+elf-lsda+ #:*elf-neh* #:*elf-nlsda*
-           #:elf-reset #:elf-text-byte #:elf-data-byte #:elf-bss #:elf-symbol #:elf-reloc #:elf-write #:elf-exec-write
+           #:elf-reset #:elf-set-format #:elf-text-byte #:elf-data-byte #:elf-bss #:elf-symbol #:elf-reloc #:elf-write #:elf-exec-write
            #:coff-write #:pe-exec-write #:pe-import-lib-add #:macho-write #:elf-arch-fact
            #:+elf-text+ #:+elf-data+ #:+elf-bss+ #:+elf-undef+ #:+elf-func+ #:+elf-object+
            #:+r-x86-64-64+ #:+r-x86-64-pc32+ #:+r-x86-64-plt32+ #:+r-aarch64-abs64+ #:+r-aarch64-call26+
@@ -105,7 +105,8 @@
 (defmacro declare-elf-tables ()
   `(declaim (type u64 *elf-text* *elf-data* *elf-strtab* *elf-text-room* *elf-data-room* *elf-strtab-room*
                   *elf-ntext* *elf-ndata* *elf-nstrtab*)
-            (type u32 *elf-nbss* *elf-bss-align* *elf-nsyms* *elf-nrel*) (type u16 *elf-machine*)
+            (type u32 *elf-nbss* *elf-bss-align* *elf-nsyms* *elf-nrel* *elf-flags*)
+            (type u16 *elf-machine*) (type u8 *elf-class* *elf-be*)
             (type (simple-array u32 (,+elf-max-syms+)) *elf-sym-name* *elf-sym-file*)
             (type (simple-array u8 (,+elf-max-syms+)) *elf-sym-info* *elf-sym-sec*)
             (type (simple-array u64 (,+elf-max-syms+)) *elf-sym-value* *elf-sym-size*)
@@ -133,6 +134,9 @@
 (defparameter *elf-nsyms* 1)
 (defparameter *elf-nrel* 0)
 (defparameter *elf-machine* +em-x86-64+ "the object's e_machine, and the executable's (elfexe.lisp)")
+(defparameter *elf-class* 2 "ELF EI_CLASS: 1 = ELF32, 2 = ELF64")
+(defparameter *elf-be* 0 "ELF EI_DATA: 0 = little-endian (ELFDATA2LSB), 1 = big-endian (ELFDATA2MSB)")
+(defparameter *elf-flags* 0 "ELF header e_flags, derived from DEFABI-RELOCS")
 (declaim (type u8 *elf-failed*))
 (defparameter *elf-failed* 0 "1 once something did not fit: elf-write says what and refuses the object")
 (defparameter *elf-sym-name* (make-array +elf-max-syms+ :element-type '(unsigned-byte 32) :initial-element 0))
@@ -161,12 +165,18 @@
 
 (defun elf-reset (text data strtab text-room data-room strtab-room machine)
   (declare (type u64 text data strtab text-room data-room strtab-room) (type u16 machine))
-  (setq *elf-machine* machine)
+  (setq *elf-machine* machine *elf-class* 2 *elf-be* 0 *elf-flags* 0)
   (setq *elf-text* text *elf-data* data *elf-strtab* strtab
         *elf-text-room* text-room *elf-data-room* data-room *elf-strtab-room* strtab-room)
   (setq *elf-ntext* 0 *elf-ndata* 0 *elf-nbss* 0 *elf-bss-align* 1 *elf-nstrtab* 1 *elf-nsyms* 1 *elf-nrel* 0
         *elf-failed* 0 *elf-neh* 0 *elf-nlsda* 0)
   (mem-write 8 *elf-strtab* 0)
+  nil)
+
+(defun elf-set-format (elf-class big-endian flags)
+  "configure ELF class (1 = ELF32, 2 = ELF64), byte order (0 = LE, 1 = BE), and e_flags from ABI facts"
+  (declare (type u8 elf-class big-endian) (type u32 flags))
+  (setq *elf-class* elf-class *elf-be* big-endian *elf-flags* flags)
   nil)
 
 (defun elf-text-byte (b)
@@ -191,11 +201,17 @@
   (setq *elf-neh* (+ *elf-neh* 1))
   (- *elf-neh* 1))
 
+(defun elf-be-p ()
+  "true when the configured ELF object is big-endian (ELFDATA2MSB)"
+  (/= *elf-be* 0))
+
 (defun elf-eh-put4 (at v)
   "the 4 bytes of .eh_frame at AT, written before, get V"
   (declare (type u64 at) (type u32 v))
   (when (<= (+ at 4) +elf-eh-room+)
-    (dotimes (i 4) (setf (aref *elf-eh* (+ at i)) (ldb (byte 8 (* 8 i)) v))))
+    (if (elf-be-p)
+        (dotimes (i 4) (setf (aref *elf-eh* (+ at i)) (ldb (byte 8 (* 8 (- 3 i))) v)))
+        (dotimes (i 4) (setf (aref *elf-eh* (+ at i)) (ldb (byte 8 (* 8 i)) v)))))
   nil)
 
 (defun elf-lsda-byte (b)
@@ -256,7 +272,9 @@
   (let ((g-ea (gensym "EA")) (g-v (gensym "V")))
     `(let ((,g-ea ,ea) (,g-v ,v))
        (declare (type u64 ,g-ea ,g-v))
-       (dotimes (i ,n) (mem-write 8 (+ ,g-ea i) (ldb (byte 8 (* 8 i)) ,g-v))))))
+       (if (elf-be-p)
+           (dotimes (i ,n) (mem-write 8 (+ ,g-ea i) (ldb (byte 8 (* 8 (- ,n 1 i))) ,g-v)))
+           (dotimes (i ,n) (mem-write 8 (+ ,g-ea i) (ldb (byte 8 (* 8 i)) ,g-v)))))))
 
 ;; the section names, each | a zero byte: .text at 1, .data 7, .bss 13, .symtab 18, .strtab 26, .rela.text 34,
 ;; .rela.data 45, .shstrtab 56, .note.GNU-stack 66
@@ -341,11 +359,11 @@
       (declare (type u64 off-rt off-rd off-re off-sh off-shdr))
       ;; the header
       (dotimes (i (+ off-shdr (* nsh 64))) (mem-write 8 (+ ea i) 0))
-      (elf-put 4 ea #x464C457F)
-      (mem-write 8 (+ ea 4) 2) (mem-write 8 (+ ea 5) 1) (mem-write 8 (+ ea 6) 1)
+      (mem-write 8 ea #x7F) (mem-write 8 (+ ea 1) #x45) (mem-write 8 (+ ea 2) #x4C) (mem-write 8 (+ ea 3) #x46)
+      (mem-write 8 (+ ea 4) 2) (mem-write 8 (+ ea 5) (if (elf-be-p) 2 1)) (mem-write 8 (+ ea 6) 1)
       (elf-put 2 (+ ea 16) 1) (elf-put 2 (+ ea 18) *elf-machine*) (elf-put 4 (+ ea 20) 1)
       (elf-put 8 (+ ea 40) off-shdr) (elf-put 2 (+ ea 52) 64) (elf-put 2 (+ ea 58) 64) (elf-put 2 (+ ea 60) nsh)
-      (when (= *elf-machine* +em-riscv+) (elf-put 4 (+ ea 48) 4))        ; EF_RISCV_FLOAT_ABI_DOUBLE
+      (elf-put 4 (+ ea 48) *elf-flags*)
       (elf-put 2 (+ ea 62) 8)
       ;; the sections' bytes
       (dotimes (i ntext) (mem-write 8 (+ ea off-text i) (mem-read 8 (+ *elf-text* i))))

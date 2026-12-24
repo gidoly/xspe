@@ -561,6 +561,8 @@
 
 (defun rec-aot-jump-len () 8)
 
+(defun rec-aot-jump-notes () 2)
+
 (define-rec-fixed-frame-aot +rv64-ip1+)
 
 (define-rec-aot-indirect-stubs

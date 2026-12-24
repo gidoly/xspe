@@ -202,8 +202,9 @@
 (defabi-relocs lp64d
   :isa rv64
   :ref "[RVPSABI] Relocations; [RVUNPRIV] 2.3 (Immediate Encoding Variants)"
-  :elf (:machine 243 :abs64 2 :call-reloc 19 :call-addend 0
-        :addr-reloc 23 :addr-addend 0 :addr-lo-reloc 24 :addr-lo-pcrel t :pad-byte 0)
+  :elf (:machine 243 :flags 4 :abs64 2 :call-reloc 19 :call-addend 0
+        :addr-reloc 23 :addr-addend 0 :addr-lo-reloc 24 :addr-lo-pcrel t :pad-byte 0
+        :nop-bytes ((#x13 #x00 #x00 #x00)))
   :entries
   ((:name :auipc-hi20 :role :far-hi :insns (auipc)
     :slices ((imm20 (12 20))) :bias #x800 :reach (-2147483648 2147481599) :align 1 :live-patch nil

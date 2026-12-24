@@ -203,7 +203,10 @@
 (declaim (notinline rec-aot-fp-load-frame rec-aot-fp-load-frame-live rec-aot-fp-flush-frame rec-aot-fp-flush-local
                     rec-aot-fp-flush-live rec-aot-fp-store-live rec-aot-fp-flush-all rec-aot-fp-reset-local rec-aot-pre-insn rec-aot-post-insn
                     rec-aot-load-hot-entry rec-aot-callr-flush-csave rec-aot-callr-reload-post rec-aot-split-p
-                    rec-aot-switch-p rec-aot-emit-switch rec-aot-switch-entry))
+                    rec-aot-switch-p rec-aot-emit-switch rec-aot-switch-entry rec-aot-jump-notes))
+(defun rec-aot-jump-notes ()
+  "number of relocation notes recorded by one unconditional rec-aot-emit-jump (1 by default; 2 for 2-insn pairs)"
+  1)
 ;; a jump by a table (tools/cbcaot/switch.lisp), on a host that writes one
 (defun rec-aot-switch-p () nil)
 (defun rec-aot-emit-switch (x wide low n out)

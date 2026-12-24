@@ -54,7 +54,8 @@
   :isa a64
   :ref "[AAELF64] 5.7 (Relocations); [ARMARM] B2.2.5 (Concurrent modification and execution of instructions)"
   :elf (:machine 183 :abs64 257 :call-reloc 283 :call-addend 0
-        :addr-reloc 275 :addr-addend 0 :addr-lo-reloc 277 :addr-lo-pcrel nil :pad-byte 0)
+        :addr-reloc 275 :addr-addend 0 :addr-lo-reloc 277 :addr-lo-pcrel nil :pad-byte 0
+        :nop-bytes ((#x1F #x20 #x03 #xD5)))
   :entries
   ((:name :b26 :role :jump :insns (b-uncond bl)
     :slices ((imm26 (2 26))) :live-patch :atomic-word

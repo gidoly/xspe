@@ -339,12 +339,14 @@
   :isa x86-64
   :ref "[X86PSABI] 4.4 (Relocation)"
   :elf (:machine 62 :abs64 1 :call-reloc 4 :call-addend -4
-        :addr-reloc 2 :addr-addend -4 :addr-lo-reloc nil :addr-lo-pcrel nil :pad-byte #xCC)
+        :addr-reloc 2 :addr-addend -4 :addr-lo-reloc nil :addr-lo-pcrel nil :pad-byte #xCC
+        :nop-bytes ((#x0F #x1F #x84 0 0 0 0 0) (#x0F #x1F #x40 0) (#x66 #x90) (#x90)))
   :entries nil)
 
 (defabi-relocs win64
   :isa x86-64
   :ref "[MSX64ABI], [X86PSABI] 4.4"
   :elf (:machine 62 :abs64 1 :call-reloc 4 :call-addend -4
-        :addr-reloc 2 :addr-addend -4 :addr-lo-reloc nil :addr-lo-pcrel nil :pad-byte #xCC)
+        :addr-reloc 2 :addr-addend -4 :addr-lo-reloc nil :addr-lo-pcrel nil :pad-byte #xCC
+        :nop-bytes ((#x0F #x1F #x84 0 0 0 0 0) (#x0F #x1F #x40 0) (#x66 #x90) (#x90)))
   :entries nil)

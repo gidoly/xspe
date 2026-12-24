@@ -210,6 +210,18 @@
   "the object's and the executable's e_machine (derived from elfout's host table)"
   (elfout:elf-arch-fact (aot-host-key) :machine))
 
+(defmacro aot-elf-class ()
+  "the ELF class (1 = ELF32, 2 = ELF64), derived from the host ABI's :word-bits"
+  (if (= (abi (aot-host-abi) :word-bits) 32) 1 2))
+
+(defmacro aot-elf-flags ()
+  "the ELF header e_flags, derived from DEFABI-RELOCS"
+  (or (elfout:elf-arch-fact (aot-host-key) :flags) 0))
+
+(defmacro aot-max-fp-args ()
+  "number of floating-point register arguments in the host ABI (derived from src/core/abi.lisp)"
+  (length (abi-args (aot-host-abi) :float)))
+
 (defmacro aot-abs64 ()
   "the relocation of an address in 8 bytes (derived from elfout's host table)"
   (elfout:elf-arch-fact (aot-host-key) :abs64))
@@ -280,14 +292,26 @@
       `(progn (rec-aot-hcall-save) ,@body (rec-aot-hcall-restore))
       `(progn ,@body)))
 
+(defmacro aot-host-is (k)
+  "compile-time predicate: true when the recompiler's host key is K"
+  (eq (aot-host-key) k))
+
+(defmacro aot-host-be-p ()
+  "compile-time predicate: true when the recompiler's host is big-endian"
+  (and (fboundp 'host-layer) (host-layer (aot-host-key) :big-endian) t))
+
 (defmacro aot-emit-reloc (place kind sym addend)
-  "emit ELF64 relocation(s) at PLACE of .text for KIND (4 = address, else call) to SYM with ADDEND"
+  "emit ELF relocation(s) at PLACE of .text for KIND (4 = address, else call) to SYM with ADDEND,
+   derived from DEFABI-RELOCS :elf facts"
   (let* ((h (aot-host-key))
          (cr (elfout:elf-arch-fact h :call-reloc))
-         (ca (elfout:elf-arch-fact h :call-addend))
+         (ca (or (elfout:elf-arch-fact h :call-addend) 0))
          (ar (elfout:elf-arch-fact h :addr-reloc))
-         (aa (elfout:elf-arch-fact h :addr-addend))
+         (ao (or (elfout:elf-arch-fact h :addr-off) 0))
+         (aa (or (elfout:elf-arch-fact h :addr-addend) 0))
          (alo (elfout:elf-arch-fact h :addr-lo-reloc))
+         (alo-off (or (elfout:elf-arch-fact h :addr-lo-off) 4))
+         (alo-add (or (elfout:elf-arch-fact h :addr-lo-addend) aa))
          (pcrel-lo (elfout:elf-arch-fact h :addr-lo-pcrel))
          (vp (gensym "P")) (vk (gensym "K")) (vs (gensym "S")) (va (gensym "A")))
     `(let ((,vp ,place) (,vk ,kind) (,vs ,sym) (,va ,addend))
@@ -295,20 +319,16 @@
        ,(if alo
             `(if (= ,vk 4)
                  ,(if pcrel-lo
-                      `(let ((lbl (elfout:elf-symbol +aot-names+ 0 elfout:+elf-text+ ,vp 0 0 0)))
+                      `(let ((lbl (elfout:elf-symbol +aot-names+ 0 elfout:+elf-text+ (+ ,vp ,ao) 0 0 0)))
                          (declare (type u32 lbl))
-                         (elfout:elf-reloc elfout:+elf-text+ ,vp ,vs ,ar (ldb (byte 64 0) (+ ,va ,aa)))
-                         (elfout:elf-reloc elfout:+elf-text+ (+ ,vp 4) lbl ,alo 0))
-                      `(progn (elfout:elf-reloc elfout:+elf-text+ ,vp ,vs ,ar (ldb (byte 64 0) (+ ,va ,aa)))
-                              (elfout:elf-reloc elfout:+elf-text+ (+ ,vp 4) ,vs ,alo (ldb (byte 64 0) (+ ,va ,aa)))))
+                         (elfout:elf-reloc elfout:+elf-text+ (+ ,vp ,ao) ,vs ,ar (ldb (byte 64 0) (+ ,va ,aa)))
+                         (elfout:elf-reloc elfout:+elf-text+ (+ ,vp ,alo-off) lbl ,alo 0))
+                      `(progn (elfout:elf-reloc elfout:+elf-text+ (+ ,vp ,ao) ,vs ,ar (ldb (byte 64 0) (+ ,va ,aa)))
+                              (elfout:elf-reloc elfout:+elf-text+ (+ ,vp ,alo-off) ,vs ,alo (ldb (byte 64 0) (+ ,va ,alo-add)))))
                  (elfout:elf-reloc elfout:+elf-text+ ,vp ,vs ,cr (ldb (byte 64 0) (+ ,va ,ca))))
-            `(elfout:elf-reloc elfout:+elf-text+ ,vp ,vs (if (= ,vk 4) ,ar ,cr)
+            `(elfout:elf-reloc elfout:+elf-text+ (+ ,vp (if (= ,vk 4) ,ao 0)) ,vs (if (= ,vk 4) ,ar ,cr)
                                (ldb (byte 64 0) (+ ,va (if (= ,vk 4) ,aa ,ca)))))
        nil)))
-
-(defmacro aot-host-is (k)
-  "compile-time predicate: true when the recompiler's host key is K"
-  (eq (aot-host-key) k))
 
 (defun aot-text-align (n)
   "pad .text with the host's pad byte to the next multiple of N"
@@ -316,41 +336,23 @@
   (loop while (/= (logand elfout:*elf-ntext* (- n 1)) 0) do (elfout:elf-text-byte (aot-pad-byte)))
   nil)
 
-(defun aot-text-nop-align (n)
-  "pad .text with executable NOP instructions up to the next multiple of N (safe for fallthrough into loop headers)"
-  (declare (type u32 n))
-  (let ((rem (logand (- n (logand elfout:*elf-ntext* (- n 1))) (- n 1))))
-    (declare (type u32 rem))
-    (when (> rem 0)
-      (cond ((aot-host-is :x86-64)
-             (loop while (> rem 0) do
-               (cond ((>= rem 8)
-                      (elfout:elf-text-byte #x0F) (elfout:elf-text-byte #x1F)
-                      (elfout:elf-text-byte #x84) (elfout:elf-text-byte #x00)
-                      (elfout:elf-text-byte #x00) (elfout:elf-text-byte #x00)
-                      (elfout:elf-text-byte #x00) (elfout:elf-text-byte #x00)
-                      (setq rem (- rem 8)))
-                     ((>= rem 4)
-                      (elfout:elf-text-byte #x0F) (elfout:elf-text-byte #x1F)
-                      (elfout:elf-text-byte #x40) (elfout:elf-text-byte #x00)
-                      (setq rem (- rem 4)))
-                     ((>= rem 2)
-                      (elfout:elf-text-byte #x66) (elfout:elf-text-byte #x90)
-                      (setq rem (- rem 2)))
-                     (t
-                      (elfout:elf-text-byte #x90)
-                      (setq rem (- rem 1))))))
-            ((aot-host-is :a64)
-             (loop while (>= rem 4) do
-               (elfout:elf-text-byte #x1F) (elfout:elf-text-byte #x20)
-               (elfout:elf-text-byte #x03) (elfout:elf-text-byte #xD5)
-               (setq rem (- rem 4))))
-            (t
-             (loop while (>= rem 4) do
-               (elfout:elf-text-byte #x13) (elfout:elf-text-byte #x00)
-               (elfout:elf-text-byte #x00) (elfout:elf-text-byte #x00)
-               (setq rem (- rem 4)))))))
-  nil)
+(defmacro define-aot-text-nop-align ()
+  "derive aot-text-nop-align from DEFABI-RELOCS :elf :nop-bytes"
+  (let* ((seqs (or (elfout:elf-arch-fact (aot-host-key) :nop-bytes)
+                   (list (list (elfout:elf-arch-fact (aot-host-key) :pad-byte)))))
+         (min-len (reduce #'min seqs :key #'length)))
+    `(defun aot-text-nop-align (n)
+       "pad .text with executable NOP instructions up to the next multiple of N (safe for fallthrough into loop headers)"
+       (declare (type u32 n))
+       (let ((rem (logand (- n (logand elfout:*elf-ntext* (- n 1))) (- n 1))))
+         (declare (type u32 rem))
+         (loop while (>= rem ,min-len) do
+           (cond ,@(loop for seq in seqs
+                         collect `((>= rem ,(length seq))
+                                   ,@(loop for b in seq collect `(elfout:elf-text-byte ,b))
+                                   (setq rem (- rem ,(length seq)))))))
+         nil))))
+(define-aot-text-nop-align)
 
 (defun aot-reloc (place kind sym)
   "emit ELF64 relocation(s) at PLACE of .text for KIND (0 call, 4 address) to SYM"
@@ -361,8 +363,11 @@
 (defun aot-jump-write (at target)
   "patch the branch word at AT of .text to TARGET (an offset in .text)"
   (declare (type u32 at target))
-  (let* ((w (logior (mem-read 8 (+ +aot-text+ at)) (ash (mem-read 8 (+ +aot-text+ at 1)) 8)
-                    (ash (mem-read 8 (+ +aot-text+ at 2)) 16) (ash (mem-read 8 (+ +aot-text+ at 3)) 24)))
+  (let* ((w (if (aot-host-be-p)
+                (logior (ash (mem-read 8 (+ +aot-text+ at)) 24) (ash (mem-read 8 (+ +aot-text+ at 1)) 16)
+                        (ash (mem-read 8 (+ +aot-text+ at 2)) 8) (mem-read 8 (+ +aot-text+ at 3)))
+                (logior (mem-read 8 (+ +aot-text+ at)) (ash (mem-read 8 (+ +aot-text+ at 1)) 8)
+                        (ash (mem-read 8 (+ +aot-text+ at 2)) 16) (ash (mem-read 8 (+ +aot-text+ at 3)) 24))))
          (r (rec-aot-patch-branch w at target)))
     (declare (type u64 w r))
     (if (/= (ash r -32) 0)
@@ -370,7 +375,9 @@
                (host-write-string " to .text+") (host-write-hex target 8) (host-write-string " is ")
                (host-write-udec (if (>= target at) (- target at) (- at target)))
                (host-write-string " bytes away, past the branch's reach") (host-newline))
-        (dotimes (i 4) (mem-write 8 (+ +aot-text+ at i) (ldb (byte 8 (* 8 i)) r)))))
+        (if (aot-host-be-p)
+            (dotimes (i 4) (mem-write 8 (+ +aot-text+ at i) (ldb (byte 8 (* 8 (- 3 i))) r)))
+            (dotimes (i 4) (mem-write 8 (+ +aot-text+ at i) (ldb (byte 8 (* 8 i)) r))))))
   nil)
 
 ;; A call effect of the bitcode (a DEFCALL of its state: sys's cbc-sys, src/isa/cbc/sys.lisp) is a plan's
@@ -843,11 +850,12 @@
 (defconstant +aot-nargs+ 3 "the registers of the convention's arguments that calls hand over in the host's")
 
 (defmacro aot-extra-alias-cap ()
-  "maximum extra function-frame GPR aliases borrowed from the tail of *rec-scratch* on this host"
-  (cond ((aot-host-is :x86-64) 4)
-        ((aot-host-is :a64) 6)
-        ((aot-host-is :rv64) 5)
-        (t 0)))
+  "maximum extra function-frame GPR aliases borrowed from the tail of *rec-scratch* on this host,
+   derived from the host's register map and :overlap-scratch layer fact"
+  (if (and (fboundp 'regmap) (boundp '*rec-regmap*) *rec-regmap*
+           (not (host-layer (aot-host-key) :overlap-scratch)))
+      (min 6 (max 0 (- (length (regmap :scratch)) 4)))
+      0))
 
 (defmacro aot-arg-reg (g) "the host register r0, r1 or r2 is handed over in" `(aref *rec-scratch* (- +rec-nscratch+ 1 ,g)))
 
@@ -1045,7 +1053,9 @@
       (setq v (logior v +aot-in-fn+ (if (and (= *rec-aot-frame* 1) (/= *aot-fn-slot* 0) (= *aot-fn-bare* 0))
                                       +aot-has-slot+
                                       0))))
-    (dotimes (i 4) (mem-write 8 (+ p i) (ldb (byte 8 (* 8 i)) v)))))
+    (if (aot-host-be-p)
+        (dotimes (i 4) (mem-write 8 (+ p i) (ldb (byte 8 (* 8 (- 3 i))) v)))
+        (dotimes (i 4) (mem-write 8 (+ p i) (ldb (byte 8 (* 8 i)) v))))))
 
 (defun aot-inner-set (addr at)
   "record the intra-function inner .text offset AT (+ 1) of the block starting at ADDR"
@@ -1159,7 +1169,7 @@
                 (t (aot-reloc place 0 (if (= kind 0) *aot-step-sym* (wrap 32 (aref *rec-aot-rel-addr* k))))))))
       ;; Track if this block ended directly with an unconditional intra-function kind-5 jump
       (let ((jlen (rec-aot-jump-len))
-            (jnotes (if (aot-host-is :rv64) 2 1)))
+            (jnotes (rec-aot-jump-notes)))
         (declare (type u32 jlen jnotes))
         (when (and (= *aot-last-j5-pos* *rec-pos*)
                    (>= *rec-pos* jlen)
@@ -1814,6 +1824,14 @@
       (when (= *rec-aot-frame* 1) (rec-aot-fp-int-out rd)))
     nil))
 
+(defmacro aot-has-stack-args-p ()
+  "compile-time predicate: true when the host emitter supports stack-passed host call arguments"
+  (and (fboundp 'rec-aot-drop-args) t))
+
+(defmacro aot-drop-host-args (count)
+  (when (fboundp 'rec-aot-drop-args)
+    `(rec-aot-drop-args ,count)))
+
 (defun aot-sig-deref-bytes (c)
   "Small-struct dereference width (1/2/4/8) for signature char C ('1'/'2'/'4'/'8'), or 0."
   (declare (type u8 c))
@@ -1876,7 +1894,7 @@
                 (rec-aot-eh-note start 1 (+ 24 (* 16 (ash (+ count 1) -1))) (if (= *rec-eh-pad-pc* 0) 8 40))))
             (rec-aot-win64-hcall-post)
             (when (and (aot-host-is :x86-64) (> count 0))
-              (rec-aot-drop-args count)))
+              (aot-drop-host-args count)))
           (progn
             (when (aot-win64-active-p)
               (rec-aot-win64-sysv-save))
@@ -1884,8 +1902,8 @@
               (when (>= a nsig) (return))
               (let ((c (mem-read 8 (+ sig a))) (g (- a 2)))
                 (declare (type u8 c) (type u16 g))
-                (cond ((and (aot-host-is :x86-64)
-                            (if (= c (aot-ch #\i)) (>= ni (aot-thunk-max-int-args)) (>= nf 8)))
+                (cond ((and (aot-has-stack-args-p)
+                            (if (= c (aot-ch #\i)) (>= ni (aot-thunk-max-int-args)) (>= nf (aot-max-fp-args))))
                        (setq mask (logior mask (ash 1 g)) count (+ count 1)))
                       ((= c (aot-ch #\i))
                        (if (and (= indirect 1) (>= g 8))
@@ -1903,7 +1921,7 @@
                            (rec-aot-hcall-fp-arg 0 nf g))
                        (setq nf (+ nf 1)))))
               (setq a (+ a 1)))
-            (when (and (aot-host-is :x86-64) (> count 0))
+            (when (and (aot-has-stack-args-p) (> count 0))
               (aot-emit-host-stack-args sig mask count indirect))
             (let ((start *rec-pos*))
               (declare (type u32 start))
@@ -1916,8 +1934,8 @@
                 (rec-aot-eh-note start 1 (+ 24 (if (aot-win64-active-p) (aot-win64-sysv-save-bytes) 0)
                                              (* 16 (ash (+ count 1) -1)))
                                  (if (= *rec-eh-pad-pc* 0) 8 40))))
-            (when (and (aot-host-is :x86-64) (> count 0))
-              (rec-aot-drop-args count))
+            (when (and (aot-has-stack-args-p) (> count 0))
+              (aot-drop-host-args count))
             (when (aot-win64-active-p)
               (rec-aot-win64-sysv-restore)))))
     (let* ((r (mem-read 8 sig))
@@ -2256,7 +2274,9 @@
     (when (aot-code-p pc)
       (let ((p (+ +aot-data+ *aot-table-off* (* 4 (floor (- pc *aot-base*) 8)))))
         (declare (type u64 p))
-        (dotimes (i 4) (setq v (logior v (ash (mem-read 8 (+ p i)) (* 8 i)))))))
+        (if (aot-host-be-p)
+            (dotimes (i 4) (setq v (logior v (ash (mem-read 8 (+ p i)) (* 8 (- 3 i))))))
+            (dotimes (i 4) (setq v (logior v (ash (mem-read 8 (+ p i)) (* 8 i))))))))
     (if (rec-aot-native-call-p) (logand v +aot-off-mask+) v)))
 
 (defun aot-names ()
@@ -2309,9 +2329,11 @@
 ;;; ---- the object --------------------------------------------------------------------------------
 
 (defun aot-data-word (w)
-  "the 64-bit little-endian word W at the end of .data"
+  "the 64-bit host-endian word W at the end of .data"
   (declare (type u64 w))
-  (dotimes (i 8) (elfout:elf-data-byte (ldb (byte 8 (* 8 i)) w))))
+  (if (aot-host-be-p)
+      (dotimes (i 8) (elfout:elf-data-byte (ldb (byte 8 (* 8 (- 7 i))) w)))
+      (dotimes (i 8) (elfout:elf-data-byte (ldb (byte 8 (* 8 i)) w)))))
 
 ;;; ---- a block's words simplified (aotopt) -----------------------------------------------------------
 ;;; Liz's E1 on #214 (notas DESENHO-EGRAPH.md): before the blocks are translated, each segment of the code (the
@@ -3712,6 +3734,7 @@
         (elfout:dwarf-parse-trailer at end))))
   (elfout:elf-reset +aot-text+ +aot-data+ +aot-strtab+ (- +aot-data+ +aot-text+) (- +aot-strtab+ +aot-data+)
                     (- +aot-inner+ +aot-strtab+) (aot-elf-machine))
+  (elfout:elf-set-format (aot-elf-class) (if (aot-host-be-p) 1 0) (aot-elf-flags))
   (dotimes (i *aot-ncode*) (mem-write 32 (+ +aot-inner+ (* 4 i)) 0))
   (setq *aot-save-k* 0 *aot-last-fall-ok* 0 *aot-last-j5-pos* #xFFFFFFFF *rec-aot-extra-n* 0)
   (syslin-reset)
