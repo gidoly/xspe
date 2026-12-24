@@ -11,10 +11,13 @@ an RLE block between two (zstd -19): 300003 bytes, 43 taken, SHA-256 1D1FF45D31A
 raw literals, 182 sequences (zstd -1): 2824 bytes, 1056 taken, SHA-256 A6A01DE555AE26471A1A433989F654E09557EB2C3E4B4E8B877803789215AD84 ok
 by hand: RLE tables, then the same tables repeated: 14 bytes, 31 taken, SHA-256 AFDC35C0C91F89D9B137AB216769B7D7FC1CA0A274E23C182D8FAAB25024B2D2 ok
 by hand: RLE literals, a tree of direct weights, then the tree again: 129 bytes, 93 taken, SHA-256 B24F02727BA7E758464617050B4A2B65B99A623F9F7D05737E023C4EC1C14DF0 ok
+the repeated offset less 1 (zstd -19): 365 bytes, 262 taken, SHA-256 42F008116ABBEC440A7DF0C2C7A25B24767B3CC4CA0677F104DC0AC894A4B9C0 ok
+by hand: a match from the output's start: 8 bytes, 21 taken, SHA-256 00F1A2E44FC1479A2A1C82D65C86FB5118B1C05E064DBD04248CF849398A08F6 ok
 a skippable frame: 0 bytes, 12 taken ok
 ZBIC Huffman literals in 1 stream, FSE tables, checksum: 5373 bytes, 1007 taken, SHA-256 80C22A070CE73BB07499BAAC09CEA1C4839D47356D6E2E9469EDE7DA0BA65706 ok
 ZBIC FSE sequence tables with -1 counts: 8 bytes, 32 taken, SHA-256 3D425D6AD0489BBDD31171AAC99096520BC5AF415A493EF6C8274953F3144BD1 ok
 by hand: a table whose accuracy log is 20: -2 ok
+by hand: a match one byte before the output's start: -2 ok
 a checksum that is not the content's: -4 ok
 a dictionary: -7 ok
 a frame cut short: -2 ok

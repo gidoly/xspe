@@ -417,6 +417,95 @@
     (de-check "zstd-frame (flat): offsets 1..64 x len 3..256 + RLE + canary" (= ok-f 1))
     (de-check "zstd-frame-wide: offsets 1..64 x len 3..256 + RLE + canary" (= ok-w 1))))
 
+;; the raw block that stands before the sequences of DE-ZSTD-LONG-FRAME, so that a match may go far back
+(defconstant de-zl-raw 1100)
+
+(defun de-zl-match (code i)
+  "the match length of sequence I: the one that CODE begins with, and each second time one more where it has a bit for it"
+  (declare (type u32 code i))
+  (+ (aref *ml-baseline* code) (if (= (aref *ml-extra* code) 0) 0 (logand i 1))))
+
+(defun de-zl-lits (code)
+  "the literals of a sequence: none before the shortest match"
+  (declare (type u32 code))
+  (if (= code 0) 0 1))
+
+(defun de-zl-out (code n)
+  "the bytes of the output before sequence N"
+  (declare (type u32 code n))
+  (let ((sum de-zl-raw))
+    (declare (type u32 sum))
+    (dotimes (i n) (setq sum (+ sum (de-zl-lits code) (de-zl-match code i))))
+    sum))
+
+(defun de-zstd-long-frame (dst code count bad short ref)
+  "a frame at DST: a raw block, then COUNT sequences, each a match from the output's first byte with a length of CODE, and a
+   literal before it but for the shortest. The one at BAD goes one byte farther back, and there are SHORT literals in all. The
+   output that it has with neither goes to REF -> the frame's bytes"
+  (declare (type u32 dst code count bad short ref))
+  (let ((p dst) (body 0) (bh 0) (sum de-zl-raw))
+    (declare (type u32 p body bh sum))
+    (mem-write 32 p #xFD2FB528 :le) (mem-write 8 (+ p 4) #x00) (mem-write 8 (+ p 5) #x18) ; a window of 8 KiB
+    (setq bh (ash de-zl-raw 3))         ; not the last, raw
+    (mem-write 16 (+ p 6) (logand bh #xFFFF) :le) (mem-write 8 (+ p 8) (ash bh -16))
+    (setq p (+ p 9))
+    (dotimes (i de-zl-raw)
+      (let ((v (logand (+ (* i 41) (ash i -3) 7) #xFF)))
+        (declare (type u32 v))
+        (mem-write 8 (+ p i) v) (mem-write 8 (+ ref i) v)))
+    (setq body (+ p de-zl-raw 3))
+    (mem-write 16 body (logior 4 (ash short 4)) :le) ; raw literals, their count in 12 bits
+    (setq p (+ body 2))
+    (dotimes (i short) (mem-write 8 (+ p i) (+ 128 i)))
+    (setq p (+ p short))
+    ;; one symbol a table: the literals, 10 bits of offset, CODE
+    (mem-write 8 p count) (mem-write 8 (+ p 1) #x54)
+    (mem-write 8 (+ p 2) (de-zl-lits code)) (mem-write 8 (+ p 3) 10) (mem-write 8 (+ p 4) code)
+    (de-bw-init (+ p 5))
+    ;; the last sequence first: the stream is read from its end
+    (dotimes (j count)
+      (let ((i (- count 1 j)))
+        (declare (type u32 i))
+        (de-bw-put (- (de-zl-match code i) (aref *ml-baseline* code)) (aref *ml-extra* code))
+        (de-bw-put (- (+ (de-zl-out code i) (de-zl-lits code) 3 (if (= i bad) 1 0)) 1024) 10)))
+    (de-bw-put 1 1)
+    (de-bw-align)
+    (setq bh (logior 5 (ash (- *de-bw-out* body) 3))) ; the last, compressed
+    (mem-write 16 (- body 3) (logand bh #xFFFF) :le) (mem-write 8 (- body 1) (ash bh -16))
+    (dotimes (i count)
+      (when (= (de-zl-lits code) 1) (mem-write 8 (+ ref sum) (+ 128 i)) (setq sum (+ sum 1)))
+      (dotimes (k (de-zl-match code i)) (mem-write 8 (+ ref sum k) (mem-read 8 (+ ref k))))
+      (setq sum (+ sum (de-zl-match code i))))
+    (- *de-bw-out* dst)))
+
+(defun de-test-zstd-damaged ()
+  "A sequence that goes back too far, or has no literals left, is refused wherever it stands in a block: the first ones, where
+   many are done at once, and the last ones, where each step is asked for. The good frame gives its bytes, in just its room
+   and with more. Two shapes: matches of 3 bytes alone, where the room's end comes near before the stream's does, and a literal and 37
+   or 38 bytes, the other way round"
+  (let ((frame (stage-alloc 2048)) (ref (stage-alloc 4096)) (out-f (stage-alloc 4096)) (out-w #x80100000) (ok 1) (ok-bad 1))
+    (declare (type u32 frame ref out-f ok ok-bad) (type u64 out-w))
+    (dotimes (shape 2)
+      (let* ((code (if (= shape 0) 0 33)) (count (if (= shape 0) 120 23)) (lits (* count (de-zl-lits code)))
+             (total (de-zl-out code count)) (fsz (de-zstd-long-frame frame code count 999 lits ref)))
+        (declare (type u32 code count lits total fsz))
+        (dotimes (more 2)
+          (when (/= (zstd-frame frame fsz out-f (+ total (* 300 more))) total) (setq ok 0))
+          (when (/= (zstd-frame-wide frame fsz out-w (+ total (* 300 more))) total) (setq ok 0))
+          (dotimes (i total)
+            (when (or (/= (mem-read 8 (+ out-f i)) (mem-read 8 (+ ref i)))
+                      (/= (wmem-read 8 (+ out-w i)) (mem-read 8 (+ ref i))))
+              (setq ok 0))))
+        (loop for at from 0 below count by (if (= shape 0) 9 1) do
+          (dotimes (few (if (= lits 0) 1 2))
+            (setq fsz (if (= few 1)
+                          (de-zstd-long-frame frame code count 999 at ref)
+                          (de-zstd-long-frame frame code count at lits ref)))
+            (when (/= (zstd-frame frame fsz out-f (+ total 300)) zstd-e-format) (setq ok-bad 0))
+            (when (/= (zstd-frame-wide frame fsz out-w (+ total 300)) zstd-e-format) (setq ok-bad 0))))))
+    (de-check "zstd-frame: many sequences from the output's first byte, flat and wide" (= ok 1))
+    (de-check "zstd-frame: a damaged sequence refused, amid a block and at its end" (= ok-bad 1))))
+
 (declaim (type (simple-array u8 (65536)) *dg-bits*)
          (type (simple-array u32 (32)) *dg-nb* *dg-pk*)
          (type (simple-array s32 (32)) *dg-bl*)
@@ -551,6 +640,7 @@
   (de-test-inflate-damaged)
   (de-test-adler32)
   (de-test-zstd-matches)
+  (de-test-zstd-damaged)
   (de-test-gdeflate-matches)
   (if (= *de-fails* 0)
       (host-write-string "all ok")

@@ -176,6 +176,12 @@
 ;; by hand: literal lengths by a table's description whose accuracy log is 20 (the limit is 9), with a count past
 ;; 16 bits
 (defparameter *zv-big-log* (zv-bytes "28b52ffd200885000028414243444501940fffffffff030008"))
+;; zstd -19: a match, then at once one that is one byte nearer (the repeated offset less 1)
+(defparameter *zv-rep-less* (zv-bytes "28b52ffd0068ed0700240ededdb073f95df455842487fa2a32d65cefda7a48b114b8abba6a2b9dc7ef9484aaef6b4d9f8dc6dda345b8fe07322896709fa62e38c2af2ea1b70afc78fa392a0de4221c51f72e7b318c096a775961a99c1297343cb7e75f005967f347db68dd1db0d48c5ff6098c9d4d184b8b8356f3944bf55ad1216b68d090a4895e7724289861907af532f7229b1759d2e4a900611b5390ea9d8a2453a1e0e490606d6efa397e4a7af8b56162f6dae928989842bdfb4d7f406a0551f1fb4e7ded49247a061fa89ff5713e4b0ac822d364037a888f463eef79c8093e7d44d827b8fd494b7e9b980a08107ec807361337a36f204a5f903c7d0280f58526a9b014"))
+;; by hand: 5 literals, then a match of 3 from the output's start
+(defparameter *zv-off-start* (zv-bytes "28b52ffd2008650000284142434445015405030008"))
+;; by hand: the same one byte before the start
+(defparameter *zv-off-before* (zv-bytes "28b52ffd2008650000284142434445015405030009"))
 (defparameter *zv-skip* (zv-bytes "502a4d1804000000deadbeef"))
 (defparameter *zv-badcheck* (zv-bytes "28b52ffd2403190000616263990977ac"))
 (defparameter *zv-dict* (zv-bytes "28b52ffd2101190000616263990977ad"))

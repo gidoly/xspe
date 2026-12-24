@@ -5,6 +5,8 @@ inflate: damaged symbols refused, amid a block and at its end: ok
 adler32: chunk boundaries 0..16660 match reference: ok
 zstd-frame (flat): offsets 1..64 x len 3..256 + RLE + canary: ok
 zstd-frame-wide: offsets 1..64 x len 3..256 + RLE + canary: ok
+zstd-frame: many sequences from the output's first byte, flat and wide: ok
+zstd-frame: a damaged sequence refused, amid a block and at its end: ok
 gdeflate: deferred matches dist 1..32 x len 4..100 + canary: ok
 all ok
 [exit 0]
