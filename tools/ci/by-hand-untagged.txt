@@ -55,7 +55,6 @@ coprocessor src/isa/mips/gte.lisp
 coprocessor src/sys/ps1/mdec.lisp
 coprocessor src/sys/ps2/ipu.lisp
 picture src/dev/gpu/nvgpu/blit.lisp
-picture src/dev/video/tms9918/tms9918.lisp
 picture src/dev/video/vga/draw.lisp
 picture src/isa/gx/copy.lisp
 picture src/isa/gx/raster.lisp
