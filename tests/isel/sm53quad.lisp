@@ -54,13 +54,15 @@
       :names (isa.nvsass::exit isa.nvsass::kil isa.nvsass::ipa isa.nvsass::shfl isa.nvsass::fswzadd))
 
     (flet ((scan-spv (words n)
-             (let ((cap-sg 0) (cap-q 0) (cap-dem 0) (op-dem 0) (op-kill 0) (op-swap 0) (op-bcast 0) (bi-sglid 0))
+             (let ((cap-sg 0) (cap-q 0) (cap-shfl 0) (cap-dem 0)
+                   (op-dem 0) (op-kill 0) (op-swap 0) (op-bcast 0) (op-shfl 0) (bi-sglid 0))
                (loop with at = 5 while (< at n) do
                  (let* ((w0 (aref words at)) (wc (ash w0 -16)) (op (logand w0 #xFFFF)))
                    (cond ((= op (isa.spirv::spv-opcode OpCapability))
                           (let ((c (aref words (+ at 1))))
                             (cond ((= c (isa.spirv::spv-enum Capability GroupNonUniform)) (incf cap-sg))
                                   ((= c (isa.spirv::spv-enum Capability GroupNonUniformQuad)) (incf cap-q))
+                                  ((= c (isa.spirv::spv-enum Capability GroupNonUniformShuffle)) (incf cap-shfl))
                                   ((= c (isa.spirv::spv-enum Capability DemoteToHelperInvocation)) (incf cap-dem)))))
                          ((= op (isa.spirv::spv-opcode OpDecorate))
                           (when (and (>= wc 4)
@@ -70,9 +72,10 @@
                          ((= op (isa.spirv::spv-opcode OpDemoteToHelperInvocation)) (incf op-dem))
                          ((= op (isa.spirv::spv-opcode OpKill)) (incf op-kill))
                          ((= op (isa.spirv::spv-opcode OpGroupNonUniformQuadSwap)) (incf op-swap))
-                         ((= op (isa.spirv::spv-opcode OpGroupNonUniformQuadBroadcast)) (incf op-bcast)))
+                         ((= op (isa.spirv::spv-opcode OpGroupNonUniformQuadBroadcast)) (incf op-bcast))
+                         ((= op (isa.spirv::spv-opcode OpGroupNonUniformShuffle)) (incf op-shfl)))
                    (incf at (max 1 wc))))
-               (list cap-sg cap-q cap-dem op-dem op-kill op-swap op-bcast bi-sglid))))
+               (list cap-sg cap-q cap-dem op-dem op-kill op-swap op-bcast bi-sglid cap-shfl op-shfl))))
       (dolist (case-spec '(("frag-ftz" 1 0) ("frag-preserve" 0 1)))
         (destructuring-bind (label ftz want-env) case-spec
           (let* ((x (make-sm53q-xl))
@@ -103,7 +106,7 @@
               (check (format nil "~A spv1.3" label)
                      (and (> n 1) (= (aref (sm53q-words x) 1) #x00010300)))
               (check (format nil "~A ops" label)
-                     (equal st '(1 1 0 0 1 2 1 1)))
+                     (equal st '(1 1 0 0 1 2 1 1 0 0)))
               (check (format nil "~A deriv flag" label)
                      (= (sif-derivatives (isa.spirv::sps-iface (sm53q-sh x))) 1))))))
 
@@ -117,9 +120,21 @@
         (grv-root st2)
         (let* ((n (grvspv-compile-fs))
                (st-ops (and (> n 0) (scan-spv *gs-words* n))))
-          (check "grv kill-before-quad demotes" (and (> n 0) (equal st-ops '(0 1 1 1 0 1 0 0))))))
+          (check "grv kill-before-quad demotes" (and (> n 0) (equal st-ops '(0 1 1 1 0 1 0 0 0 0))))))
 
-      ;; 3. Non-quad SHFL (seg=0, full 32-lane warp) must be refused cleanly with why=2 (no silent wrong code)
+      ;; 2c. Direct grv graph with kill BEFORE shfl must also demote to helper invocation
+      (grv-reset)
+      (let* ((st (grv "state0" :imm 0))
+             (x (grv "input" :imm 0))
+             (st1 (grv "kill" st (grv "eq" x (grv "const" :imm 0))))
+             (sh (grv "shfl" x (grv "xor" (grv "lane-id") (grv "const" :imm 1))))
+             (st2 (grv "output" st1 sh :imm 0)))
+        (grv-root st2)
+        (let* ((n (grvspv-compile-fs))
+               (st-ops (and (> n 0) (scan-spv *gs-words* n))))
+          (check "grv kill-before-shfl demotes" (and (> n 0) (equal st-ops '(1 0 1 1 0 0 0 1 1 1))))))
+
+      ;; 3. Non-quad SHFL (seg=0, full 32-lane warp) lowers to SPIR-V 1.3 OpGroupNonUniformShuffle
       (let* ((x (make-sm53q-xl))
              (f (sm53q-iface x))
              (prog (isa.nvsass::sm53-program
@@ -129,8 +144,28 @@
         (shade-iface-output f 0 (gfx-code shade-slot color) 0)
         (setf (sm53q-stage x) (gfx-code shade-stage fragment) (aref (sm53q-out-reg x) 0) 2)
         (dotimes (i (length prog)) (setf (aref (sm53q-code x) i) (aref prog i)))
+        (let* ((n (sm53q-translate x (length prog) 0 0))
+               (st (and (> n 0) (scan-spv (sm53q-words x) n))))
+          (check "warp shfl ok" (and (> n 0) (= (sm53q-why x) 0)))
+          (check "warp shfl spv1.3" (and (> n 1) (= (aref (sm53q-words x) 1) #x00010300)))
+          (check "warp shfl ops" (equal st '(1 0 0 0 0 0 0 1 1 1)))
+          (check "warp shfl deriv flag" (= (sif-derivatives (isa.spirv::sps-iface (sm53q-sh x))) 1)))
+        ;; 4. Limit refusal: when *gs-allow-shfl* is 0, non-quad SHFL refuses cleanly
+        (let ((*gs-allow-shfl* 0))
+          (let ((n (sm53q-translate x (length prog) 0 0)))
+            (check "warp shfl limit refused" (and (= n 0) (= *grvspv-why* 2) (/= (sm53q-why x) 0))))))
+      ;; 5. Predicated SHFL must be refused cleanly with +gpuxl-why-guard+
+      (let* ((x (make-sm53q-xl))
+             (f (sm53q-iface x))
+             (prog (isa.nvsass::sm53-program
+                    '((isa.nvsass::shfl :pred 0 :rd 1 :ra 0 :rb 1 :b28 1 :b29 1 :f30w2 3 :f34w13 #x001F :f48w3 7)
+                      (isa.nvsass::exit)))))
+        (shade-iface-reset f (gfx-code shade-stage fragment))
+        (shade-iface-output f 0 (gfx-code shade-slot color) 0)
+        (setf (sm53q-stage x) (gfx-code shade-stage fragment) (aref (sm53q-out-reg x) 0) 2)
+        (dotimes (i (length prog)) (setf (aref (sm53q-code x) i) (aref prog i)))
         (let ((n (sm53q-translate x (length prog) 0 0)))
-          (check "non-quad shfl refused" (and (= n 0) (= (sm53q-why x) +gpuxl-why-plan+)))))))
+          (check "pred shfl refused" (and (= n 0) (= (sm53q-why x) +gpuxl-why-guard+)))))))
 
   (format t "sm53quad: ~:[FAIL (~D)~;ok~]~%" (= fails 0) fails)
   (unless (= fails 0) (error "sm53quad failed: ~D" fails)))

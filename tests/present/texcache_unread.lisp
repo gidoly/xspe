@@ -113,6 +113,15 @@
     (let ((p2 (progs-store #x60000 0 1 8 #x1234 #x60000 131072 56 0 0)))
       (texcache-wrote #x60000 16)
       (check "progs check truncated hash invalidates on range write" (progs-check p2 #x1234 65536) 0))
+    ;; Two-program texture-unit isolation: writing all (+progs-units+) slots of p0 must not clobber p1's unit 0
+    (progs-reset)
+    (let ((p0 (progs-store #x80000 0 5 1 #x1111 #x80000 64 71 0 0))
+          (p1 (progs-store #x90000 0 5 2 #x2222 #x90000 64 72 0 0)))
+      (progs-set-unit p1 0 #x00010002)
+      (dotimes (u (+progs-units+)) (progs-set-unit p0 u (+ #x100 u)))
+      (check "progs two-program unit isolation"
+             (list (+progs-units+) (progs-unit p0 0) (progs-unit p0 19) (progs-unit p1 0))
+             '(20 #x100 #x113 #x00010002)))
 
     ;; 4. Partial span: 4 pages where only page #x31 is read -> 1 bumped, 3 skipped
     (texcache-range-now #x31000 64)

@@ -51,6 +51,19 @@
           ((= stage (gfx-code shade-stage fragment)) (if (/= (logand stages #x10) 0) 1 0))
           (t 0))))
 
+(defun mx-vk-shfl-ok-p (stage)
+  "1 when the device supports subgroup shuffle in STAGE with subgroupSize >= 32 (VkPhysicalDeviceVulkan11Properties)"
+  (declare (type (unsigned-byte 8) stage))
+  (let ((ops (isa.vk:vk-limit-rt isa.vk::subgroup-supported-operations))
+        (stages (isa.vk:vk-limit-rt isa.vk::subgroup-supported-stages))
+        (sg-sz (isa.vk:vk-limit-rt isa.vk::subgroup-size)))
+    (declare (type (unsigned-byte 64) ops stages sg-sz))
+    (cond ((or (= (logand ops #x10) 0) (< sg-sz 32)) 0)                      ; VK_SUBGROUP_FEATURE_SHUFFLE_BIT
+          ((= stage (gfx-code shade-stage vertex))   (if (/= (logand stages #x01) 0) 1 0)) ; VK_SHADER_STAGE_VERTEX_BIT
+          ((= stage (gfx-code shade-stage fragment)) (if (/= (logand stages #x10) 0) 1 0)) ; VK_SHADER_STAGE_FRAGMENT_BIT
+          ((= stage (gfx-code shade-stage compute))  (if (/= (logand stages #x20) 0) 1 0)) ; VK_SHADER_STAGE_COMPUTE_BIT
+          (t 0))))
+
 (defmacro mx-define-vk-translate ()
   "Define MX-VK-TRANSLATE parameterized over the active SPVXL translator (SM86VK when loaded, else SM53 MXSPV)."
   (let* ((pkg (find-package :sm86vk))
@@ -106,8 +119,11 @@
                        `((setf (,(slot "PARTS") x)
                                (mx-load-shader-parts a b half (,(slot "CODE") x)
                                                      (,(slot "PART-ENTRY") x) (,(slot "PART-END") x)))))
-                 (let ((n (,(slot "TRANSLATE-PARTS") x 0)))
-                   (declare (type (unsigned-byte 32) n))
+                 (let ((prev-shfl isel:*gs-allow-shfl*) (n 0))
+                   (declare (type (unsigned-byte 32) prev-shfl n))
+                   (setq isel:*gs-allow-shfl* (mx-vk-shfl-ok-p stage)
+                         n (,(slot "TRANSLATE-PARTS") x 0)
+                         isel:*gs-allow-shfl* prev-shfl)
                    (when (and (/= n 0)
                               (if (= stage (gfx-code shade-stage vertex))
                                   (or (/= (logand key #x000000FFFFFFFFFF) 0)
@@ -117,8 +133,8 @@
                                                                   (,(slot "UNIT-BASE") x) (,(slot "UNIT-COUNT") x)
                                                                   (,(slot "WORDS") x) n))
                      (when (= n 0) (setf (,(slot "WHY") x) 254)))
-                   ;; SPIR-V 1.3: the program swaps values within its quad
-                   (when (and (/= n 0) (= (aref (,(slot "WORDS") x) 1) #x00010300) (= (mx-vk-quad-ok-p stage) 0))
+                   ;; Subgroup quad operations require VK_SUBGROUP_FEATURE_QUAD_BIT in STAGE
+                   (when (and (/= n 0) (/= isel::*gs-cap-quad* 0) (= (mx-vk-quad-ok-p stage) 0))
                      (setf n 0 (,(slot "WHY") x) 253))
                    ;; SampledCubeArray requires VkPhysicalDeviceFeatures.imageCubeArray
                    (when (and (/= n 0) (/= isel:*gs-cap-cube-arr* 0) (= (present:host-vkp-image-cube-array) 0))
@@ -211,7 +227,7 @@
              (setf (,(slot "STAGE") x) stage
                    (,(slot "ARRAY-BASE") x) 0
                    (,(slot "UNIT-BASE") x) 0
-                   (,(slot "UNIT-COUNT") x) 28
+                   (,(slot "UNIT-COUNT") x) (present:+progs-units+)
                    (,(slot "CORNER-SLOTS") x) 0
                    (,(slot "FIXED-POINT-SIZE") x) 0
                    (,(slot "ALPHA-TEST") x) 0
@@ -227,8 +243,11 @@
                    (setf (,(slot "PARTS") x) 1
                          (aref (,(slot "PART-ENTRY") x) 0) 0
                          (aref (,(slot "PART-END") x) 0) loaded)
-                   (let ((n (,(slot "TRANSLATE-PARTS") x 0)))
-                     (declare (type (unsigned-byte 32) n))
+                   (let ((prev-shfl isel:*gs-allow-shfl*) (n 0))
+                     (declare (type (unsigned-byte 32) prev-shfl n))
+                     (setq isel:*gs-allow-shfl* (mx-vk-shfl-ok-p stage)
+                           n (,(slot "TRANSLATE-PARTS") x 0)
+                           isel:*gs-allow-shfl* prev-shfl)
                      (when (and (/= n 0) (= (,(slot "WIN-WRITTEN") x) 0))
                        (setq h (present:present-vk-module (present:pr-device p) (,(slot "WORDS") x) n))
                        (when (= h 0) (setf (,(slot "WHY") x) 254))))))
@@ -243,7 +262,7 @@
                (declare (type (unsigned-byte 32) pl wb idx))
                (unless (= h 0)
                  (let ((f (isa.spirv::sps-iface (,(slot "SH") x))))
-                   (dotimes (k 28)
+                   (dotimes (k (present:+progs-units+))
                      (let ((w (aref (,(slot "TEX-WORD") x) k))
                            (bt (aref (,(slot "TEX-BINDLESS") x) k)))
                        (declare (type (unsigned-byte 32) w) (type (unsigned-byte 64) bt))
@@ -287,15 +306,15 @@
                        (tex-ok 1))
                    (declare (type (unsigned-byte 32) has-ssbo cb-mask tex-mask tex-ok))
                    (when (logbitp 62 mask)
-                     (mx-comp-install-cbufs)
-                     (dotimes (u 28)
+                     (mx-comp-install-cbufs ch)
+                     (dotimes (u (present:+progs-units+))
                        (let ((w (present::progs-unit idx u)))
                          (declare (type (unsigned-byte 32) w))
-                         (unless (= w 0)
+                         (unless (= w #xFFFFFFFF)
                            (if (= (mx-vk-unit p ch stage idx u w) 0)
                                (setq tex-mask (logior tex-mask (ash 1 u)))
                                (progn (setq tex-ok 0) (return))))))
-                     (mx-comp-restore-cbufs)
+                     (mx-comp-restore-cbufs ch)
                      (when (= tex-ok 0) (return-from mx-vk-comp-dispatch 0)))
                    (when (/= has-ssbo 0)
                      (present:present-win-reset)

@@ -666,7 +666,7 @@
 (defvar *shade-warp-vals* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
   "per-lane 32-bit operand values for the current warp exchange")
 
-(declaim (notinline shade-quad-swap shade-quad-bcast))
+(declaim (notinline shade-quad-swap shade-quad-bcast shade-warp-shfl))
 
 (defun shade-quad-swap (x dir)
   "32-bit value X exchanged with the 2x2 quad neighbour in direction DIR (0 horiz ^1, 1 vert ^2, 2 diag ^3)"
@@ -681,6 +681,13 @@
   (let ((src (logior (logand *shade-lane* #x1C) (logand idx 3))))
     (declare (type (unsigned-byte 5) src))
     (if (= (bit-at *shade-warp-lanes* src) 1) (aref *shade-warp-vals* src) x)))
+
+(defun shade-warp-shfl (x src)
+  "32-bit value X read from lane (SRC & 31) of the 32-lane warp; returns X when that lane is inactive"
+  (declare (type u32 x src))
+  (let ((s (logand src 31)))
+    (declare (type (unsigned-byte 5) s))
+    (if (= (bit-at *shade-warp-lanes* s) 1) (aref *shade-warp-vals* s) x)))
 
 ;; the accessors of the two structs are vocabulary too
 (eval-when (:compile-toplevel :load-toplevel :execute)

@@ -11,6 +11,7 @@ ok progs range valid after refresh
 ok progs check invalidated by hash mismatch
 ok progs counts
 ok progs check truncated hash invalidates on range write
+ok progs two-program unit isolation
 ok partial 4-page write: +1 bumped, +3 skipped
 ok randomized: 3093 stale reads caught, none made invalid without a write, skipped > 0
 ok texcache hash & serial

@@ -168,23 +168,33 @@
 
 (defvar *mx-comp-saved-cb-addr* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
 (defvar *mx-comp-saved-cb-size* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(declaim (type (unsigned-byte 32) *mx-comp-saved-bindless*))
+(defparameter *mx-comp-saved-bindless* 0)
 
-(defun mx-comp-install-cbufs ()
-  "Temporarily install *MX-LAUNCH-CB-* into *MX-GFX* group 0 (slots 0..7) for compute texture handle resolution."
+(defun mx-comp-install-cbufs (ch)
+  "Temporarily install *MX-LAUNCH-CB-* into *MX-GFX* group 0 (slots 0..7) and compute TIC/TSC/bindless state."
+  (declare (type (unsigned-byte 32) ch))
   (let ((gfx *mx-gfx*))
     (dotimes (b 8)
       (setf (aref *mx-comp-saved-cb-addr* b) (gfx-ref gfx constant-buffer b address)
             (aref *mx-comp-saved-cb-size* b) (gfx-ref gfx constant-buffer b size)
             (gfx-ref gfx constant-buffer b address) (if (logbitp b *mx-launch-cb-on*) (aref *mx-launch-cb-addr* b) 0)
-            (gfx-ref gfx constant-buffer b size) (if (logbitp b *mx-launch-cb-on*) (aref *mx-launch-cb-size* b) 0))))
+            (gfx-ref gfx constant-buffer b size) (if (logbitp b *mx-launch-cb-on*) (aref *mx-launch-cb-size* b) 0)))
+    (setq *mx-comp-saved-bindless* (reg-3d ch set-bindless-texture)
+          *mx-comp-pool-active* 1)
+    (when (/= *mx-launch-tex-pool* 0)
+      (setf (reg-3d ch set-bindless-texture) (reg-comp ch set-bindless-texture))))
   nil)
 
-(defun mx-comp-restore-cbufs ()
-  "Restore *MX-GFX* group 0 (slots 0..7) constant buffers after compute texture handle resolution."
+(defun mx-comp-restore-cbufs (ch)
+  "Restore *MX-GFX* group 0 (slots 0..7) constant buffers and 3D TIC/TSC/bindless state."
+  (declare (type (unsigned-byte 32) ch))
   (let ((gfx *mx-gfx*))
     (dotimes (b 8)
       (setf (gfx-ref gfx constant-buffer b address) (aref *mx-comp-saved-cb-addr* b)
-            (gfx-ref gfx constant-buffer b size) (aref *mx-comp-saved-cb-size* b))))
+            (gfx-ref gfx constant-buffer b size) (aref *mx-comp-saved-cb-size* b)))
+    (setf (reg-3d ch set-bindless-texture) *mx-comp-saved-bindless*
+          *mx-comp-pool-active* 0))
   nil)
 
 (defconstant +mx-comp-max-insns+ 8192)
@@ -638,13 +648,15 @@
                                                   (declare (type (unsigned-byte 32) bit pv))
                                                   (setq act (logior act bit))
                                                   (when (= pv 1) (setq pm (logior pm bit)))
-                                                  (setf (aref ,(s "*SM86-WARP-R0*") l) (if (= ra 255) 0 (aref r-arr (+ wbase (ash ra 5) l)))
-                                                        (aref ,(s "*SM86-WARP-R1*") l) (if (= ra1 255) 0 (aref r-arr (+ wbase (ash ra1 5) l)))
-                                                        (aref ,(s "*SM86-WARP-R2*") l) (if (= ra2 255) 0 (aref r-arr (+ wbase (ash ra2 5) l)))
-                                                        (aref ,(s "*SM86-WARP-R3*") l) (if (= ra3 255) 0 (aref r-arr (+ wbase (ash ra3 5) l)))
-                                                        (aref ,(s "*SM86-WARP-B0*") l) (if (= rb 255) 0 (aref r-arr (+ wbase (ash rb 5) l)))
-                                                        (aref ,(s "*SM86-WARP-B1*") l) (if (= rb1 255) 0 (aref r-arr (+ wbase (ash rb1 5) l))))))))))
-                                      (setf ,(s "*SM86-WARP-ACTIVE*") act ,(s "*SM86-WARP-P0*") pm)))
+                                                  (let ((v0 (if (= ra 255) 0 (aref r-arr (+ wbase (ash ra 5) l)))))
+                                                    (setf (aref ,(s "*SM86-WARP-R0*") l) v0
+                                                          (aref core:*shade-warp-vals* l) v0
+                                                          (aref ,(s "*SM86-WARP-R1*") l) (if (= ra1 255) 0 (aref r-arr (+ wbase (ash ra1 5) l)))
+                                                          (aref ,(s "*SM86-WARP-R2*") l) (if (= ra2 255) 0 (aref r-arr (+ wbase (ash ra2 5) l)))
+                                                          (aref ,(s "*SM86-WARP-R3*") l) (if (= ra3 255) 0 (aref r-arr (+ wbase (ash ra3 5) l)))
+                                                          (aref ,(s "*SM86-WARP-B0*") l) (if (= rb 255) 0 (aref r-arr (+ wbase (ash rb 5) l)))
+                                                          (aref ,(s "*SM86-WARP-B1*") l) (if (= rb1 255) 0 (aref r-arr (+ wbase (ash rb1 5) l)))))))))))
+                                      (setf ,(s "*SM86-WARP-ACTIVE*") act ,(s "*SM86-WARP-P0*") pm core:*shade-warp-lanes* act)))
                                   (dotimes (l n-lanes)
                                     (let ((t-idx (+ tbase l)))
                                       (declare (type (unsigned-byte 32) t-idx))
@@ -679,7 +691,7 @@
                                               (setf (aref done-arr t-idx) 1)
                                               (setf (aref pc-arr t-idx)
                                                     (wrap 32 (ash (wrap 64 (- (,(s "SM86-PC") cpu) code)) -4))))))))
-                                  (setf ,(s "*SM86-WARP-ACTIVE*") 0 ,(s "*SM86-WARP-P0*") 0)))))))))
+                                  (setf ,(s "*SM86-WARP-ACTIVE*") 0 ,(s "*SM86-WARP-P0*") 0 core:*shade-warp-lanes* 0)))))))))
                  (dotimes (i 63)
                    (setf (aref ur-arr (+ ubase i)) (aref ,(s "*SM86-UR*") i)))
                  (setf (aref up-arr w-idx) (logior ,(s "*SM86-UP*") #x80))

@@ -139,7 +139,7 @@
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::f2i-r
           isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::tex isa.nvsass::txd isa.nvsass::ast
-          isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::vmnmx isa.nvsass::tld4
+          isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::iadd3-r isa.nvsass::vmnmx isa.nvsass::tld4
           isa.nvsass::shfl isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar))
 
 (let ((x (make-sm53dxr-xl)))
@@ -535,6 +535,49 @@
            (n (length words)))
       (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
       (dxr-check (format nil "sm53-dxil-cs-refuse ~S" op)
-                 (and (= (sm53dxr-translate x n 0 0) 0) (/= (sm53dxr-why x) 0))))))
+                 (and (= (sm53dxr-translate x n 0 0) 0) (/= (sm53dxr-why x) 0)))))
+  ;; 12. SM53 compute shader: S2R + STS + BAR.SYNC 0 + LDS + SHFL.BFLY + STG.E -> DXIL cs_6_0
+  (shade-iface-reset (sm53dxr-iface x) (gfx-code shade-stage compute))
+  (dotimes (i 256) (setf (aref (sm53dxr-in-map x) i) 0 (aref (sm53dxr-in-scale x) i) 0))
+  (shade-iface-input (sm53dxr-iface x) 0 (gfx-code shade-slot local-id) 0 0)
+  (shade-iface-input (sm53dxr-iface x) 1 (gfx-code shade-slot group-id) 0 0)
+  (setf (aref (sm53dxr-in-map x) #x21) 1 (aref (sm53dxr-in-map x) #x25) 5
+        (sm53dxr-cs-x x) 8 (sm53dxr-cs-y x) 4 (sm53dxr-cs-z x) 1 (sm53dxr-cs-lds x) 64
+        (sm53dxr-stage x) (gfx-code shade-stage compute))
+  (let* ((words (isa.nvsass::sm53-program
+                 '((isa.nvsass::s2r :rd 0 :sr #x21) (isa.nvsass::s2r :rd 1 :sr #x25)
+                   (isa.nvsass::sts :rd 0 :ra 255 :offset 0 :size 4)
+                   (isa.nvsass::bar :mode #x80 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                   (isa.nvsass::lds :rd 2 :ra 255 :offset 0 :size 4)
+                   (isa.nvsass::shfl :rd 3 :ra 2 :rb 1 :b28 1 :b29 1 :f30w2 3 :f34w13 #x1F :f48w3 0)
+                   (isa.nvsass::stg :rd 3 :ra 12 :offset 0 :size 4 :e 1)
+                   (isa.nvsass::exit))))
+         (n (length words)))
+    (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+    (let ((nb (sm53dxr-translate x n 0 0)))
+      (dxr-check "sm53-dxil-cs-s2r-lds-bar-shfl-stg"
+                 (and (> nb 0) (= (sm53dxr-why x) 0) (= (sm53dxr-win-written x) 1)
+                      (dxr-dxbc-p (sm53dxr-words x) nb)))))
+  ;; 13. Synthetic compute shader: reg-index SHFL.BFLY + SHR.W (signed+wrap) + IADD3 (neg-a+neg-c) + BAR.SYNC 0
+  (let* ((words (isa.nvsass::sm53-program
+                 '((isa.nvsass::shfl :rd 7 :ra 2 :rb 4 :b28 0 :b29 1 :f30w2 3 :f34w13 #x1F :f48w3 7)
+                   (isa.nvsass::shr-i :rd 5 :ra 5 :imm 1 :signed 1 :w 1)
+                   (isa.nvsass::iadd3-r :rd 0 :ra 5 :rb 2 :rc 0 :neg-a 1 :neg-c 1)
+                   (isa.nvsass::bar :mode #x80 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                   (isa.nvsass::exit))))
+         (n (length words)))
+    (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+    (setf (sm53dxr-stage x) (gfx-code shade-stage compute))
+    (let ((nb (sm53dxr-translate x n 0 0)))
+      (dxr-check "sm53-dxil-cs-shfl-shr-iadd3-bar"
+                 (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb)))))
+  ;; Predicated SHFL must be refused cleanly with +gpuxl-why-guard+
+  (let* ((words (isa.nvsass::sm53-program
+                 '((isa.nvsass::shfl :pred 0 :rd 3 :ra 2 :rb 1 :b28 1 :b29 1 :f30w2 3 :f34w13 #x1F :f48w3 0)
+                   (isa.nvsass::exit))))
+         (n (length words)))
+    (dotimes (i n) (setf (aref (sm53dxr-code x) i) (aref words i)))
+    (dxr-check "sm53-dxil-cs-pred-shfl-refused"
+               (and (= (sm53dxr-translate x n 0 0) 0) (= (sm53dxr-why x) +gpuxl-why-guard+)))))
 
 (format t "isel_dxil_refusals: ok~%")

@@ -123,10 +123,8 @@
          (type (simple-array (unsigned-byte 8) (2560)) *mx-c0-rec*)
          (type (simple-array (unsigned-byte 64) (128)) *mx-c0-dst*)
          (type (simple-array (unsigned-byte 32) (540)) *mx-launch-c0*)
-         (type (unsigned-byte 64) *mx-launch-code* *mx-launch-tex-pool* *mx-launch-smp-pool* *mx-launches*
-               *mx-launch-unscheduled*)
-         (type (unsigned-byte 32) *mx-launch-shared* *mx-launch-cb-on* *mx-launch-tex-max* *mx-launch-smp-max*
-               *mx-launch-smp-mode* *mx-launch-tex-bank* *mx-qmd-wait-n* *mx-launch-c0-size*))
+         (type (unsigned-byte 64) *mx-launch-code* *mx-launches* *mx-launch-unscheduled*)
+         (type (unsigned-byte 32) *mx-launch-shared* *mx-launch-cb-on* *mx-launch-tex-bank* *mx-qmd-wait-n* *mx-launch-c0-size*))
 (defparameter *mx-qmd* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)) ; QMD 1.7, 3.0: 256 bytes
 (defparameter *mx-qmd-wait-n* 0)
 (defparameter *mx-qmd-wait-ch* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -142,11 +140,6 @@
 (defparameter *mx-launch-cb-on* 0)      ; bit i: constant buffer i bound
 (defparameter *mx-launch-cb-addr* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-launch-cb-size* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *mx-launch-tex-pool* 0)   ; the texture headers' GPU address
-(defparameter *mx-launch-smp-pool* 0)   ; the samplers'
-(defparameter *mx-launch-tex-max* 0)    ; the largest index of each
-(defparameter *mx-launch-smp-max* 0)
-(defparameter *mx-launch-smp-mode* 0)   ; SAMPLER_INDEX: 0 a handle's own sampler, 1 the texture's
 (defparameter *mx-launch-tex-bank* 0)   ; the constant buffer of bound textures' handles
 (defparameter *mx-launches* 0)          ; launches given
 (defparameter *mx-launch-unscheduled* 0) ; SEND_SIGNALING_PCAS_B writes without SCHEDULE

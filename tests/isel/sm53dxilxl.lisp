@@ -49,6 +49,7 @@
           isa.nvsass::fchk-r isa.nvsass::rro-r isa.nvsass::rro-i
           isa.nvsass::f2f-r isa.nvsass::f2i-r isa.nvsass::f2i-i isa.nvsass::i2f-r isa.nvsass::i2f-c
           isa.nvsass::nop isa.nvsass::depbar isa.nvsass::bar isa.nvsass::membar
+          isa.nvsass::lds isa.nvsass::sts isa.nvsass::shfl
           isa.nvsass::cctl isa.nvsass::cctll isa.nvsass::bpt))
 
 (define-dxil-translator sm53dxla :isa isa.nvsass::sm53
@@ -213,6 +214,17 @@
                  (membar)
                  (iadd-r :rd 0 :ra 5 :rb 9)
                  (exit)))
+  ;; Validate LDS + BAR.SYNC 0 + warp SHFL.BFLY compute container with dxc & dxil.dll
+  (setf (sm53dxl-stage xl) (gfx-code shade-stage compute)
+        (sm53dxl-cs-x xl) 8 (sm53dxl-cs-y xl) 4 (sm53dxl-cs-z xl) 1 (sm53dxl-cs-lds xl) 64)
+  (dx-run-case "cs-lds-shfl" xl
+               '((sts :rd 0 :ra 255 :offset 0 :size 4)
+                 (bar :mode #x80 :ra 255 :bar-imm 0 :count 255 :count-imm 0)
+                 (lds :rd 2 :ra 255 :offset 0 :size 4)
+                 (shfl :rd 0 :ra 2 :rb 1 :b28 1 :b29 1 :f30w2 3 :f34w13 #x1F :f48w3 0)
+                 (exit))
+               :harness 0)
+  (setf (sm53dxl-cs-lds xl) 0)
   (dx-run-case "cs-ldc" xl
                '((lop32i :rd 1 :ra 0 :imm32 #xFFFC :op 0)
                  (ldc :rd 2 :ra 1 :bank 1 :offset 16 :size 4)

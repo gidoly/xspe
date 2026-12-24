@@ -12,6 +12,12 @@ frag-preserve spv1.3: ok
 frag-preserve ops: ok
 frag-preserve deriv flag: ok
 grv kill-before-quad demotes: ok
-non-quad shfl refused: ok
+grv kill-before-shfl demotes: ok
+warp shfl ok: ok
+warp shfl spv1.3: ok
+warp shfl ops: ok
+warp shfl deriv flag: ok
+warp shfl limit refused: ok
+pred shfl refused: ok
 sm53quad: ok
 [exit 0]

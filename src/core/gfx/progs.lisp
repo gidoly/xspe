@@ -51,6 +51,7 @@
 (in-package :present)
 
 (defmacro +progs-entries+ () 512)
+(defmacro +progs-units+ () 20)
 (defmacro +progs-ht-cap+ () 1024)
 (defmacro +progs-ht-mask+ () 1023)
 
@@ -346,15 +347,15 @@
   nil)
 (defun progs-start (i) (declare (type u32 i)) (aref (pgc-start *progs*) i))
 (defun progs-bytes (i) (declare (type u32 i)) (aref (pgc-bytes *progs*) i))
-(defun progs-unit (i u) (declare (type u32 i u)) (aref (pgc-units *progs*) (+ (* 20 i) u)))
+(defun progs-unit (i u) (declare (type u32 i u)) (aref (pgc-units *progs*) (+ (* (+progs-units+) i) u)))
 (defun progs-set-unit (i u word)
   (declare (type u32 i u word))
-  (setf (aref (pgc-units *progs*) (+ (* 20 i) u)) word)
+  (setf (aref (pgc-units *progs*) (+ (* (+progs-units+) i) u)) word)
   nil)
-(defun progs-unit-bindless (i u) (declare (type u32 i u)) (aref (pgc-unit-bindless *progs*) (+ (* 20 i) u)))
+(defun progs-unit-bindless (i u) (declare (type u32 i u)) (aref (pgc-unit-bindless *progs*) (+ (* (+progs-units+) i) u)))
 (defun progs-set-unit-bindless (i u tag)
   (declare (type u32 i u) (type u64 tag))
-  (setf (aref (pgc-unit-bindless *progs*) (+ (* 20 i) u)) tag)
+  (setf (aref (pgc-unit-bindless *progs*) (+ (* (+progs-units+) i) u)) tag)
   nil)
 
 (defun progs-say ()

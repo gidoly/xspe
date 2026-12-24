@@ -401,20 +401,38 @@
     (declare (type (unsigned-byte 64) i64))
     (and (/= (mx-valid-va-p pool) 0) (<= (+ pool (* i64 32) 32) +gmmu-va-limit+))))
 
+(declaim (type (unsigned-byte 8) *mx-comp-pool-active*)
+         (type (unsigned-byte 64) *mx-launch-tex-pool* *mx-launch-smp-pool*)
+         (type (unsigned-byte 32) *mx-launch-tex-max* *mx-launch-smp-max* *mx-launch-smp-mode*))
+(defparameter *mx-comp-pool-active* 0)
+;; Defined here (loaded before compute.lisp) so mx-pool-fetch can read compute launch pool state.
+(defparameter *mx-launch-tex-pool* 0)   ; the texture headers' GPU address
+(defparameter *mx-launch-smp-pool* 0)   ; the samplers'
+(defparameter *mx-launch-tex-max* 0)    ; the largest index of each
+(defparameter *mx-launch-smp-max* 0)
+(defparameter *mx-launch-smp-mode* 0)   ; SAMPLER_INDEX: 0 a handle's own sampler, 1 the texture's
+
 (defun mx-pool-fetch (ch handle tic-out tsc-out)
   "Read TIC and TSC descriptors for HANDLE from channel CH's pools into TIC-OUT and TSC-OUT.
    An index past its pool's MAXIMUM_INDEX or outside Maxwell's 40-bit GMMU VA space yields an
    all-zero descriptor (null texture or default sampler) instead of reading out-of-bounds memory."
   (declare (type (unsigned-byte 32) ch handle)
            (type (simple-array (unsigned-byte 32) (8)) tic-out tsc-out))
-  (let* ((tic (logand handle #xFFFFF))
-         (tsc (if (mx-is :3d set-sampler-binding v via-header-binding (reg-3d ch set-sampler-binding))
+  (let* ((comp-p (and (= *mx-comp-pool-active* 1) (/= *mx-launch-tex-pool* 0)))
+         (tic (logand handle #xFFFFF))
+         (tsc (if (if comp-p
+                      (= *mx-launch-smp-mode* 1)
+                      (mx-is :3d set-sampler-binding v via-header-binding (reg-3d ch set-sampler-binding)))
                   tic
                   (ash handle -20)))
-         (tic-pool (mx-addr (reg-3d ch set-tex-header-pool-a) (reg-3d ch set-tex-header-pool-b)))
-         (tsc-pool (mx-addr (reg-3d ch set-tex-sampler-pool-a) (reg-3d ch set-tex-sampler-pool-b)))
-         (tic-max (mxf :3d set-tex-header-pool-c maximum-index (reg-3d ch set-tex-header-pool-c)))
-         (tsc-max (mxf :3d set-tex-sampler-pool-c maximum-index (reg-3d ch set-tex-sampler-pool-c))))
+         (tic-pool (if comp-p *mx-launch-tex-pool*
+                       (mx-addr (reg-3d ch set-tex-header-pool-a) (reg-3d ch set-tex-header-pool-b))))
+         (tsc-pool (if comp-p *mx-launch-smp-pool*
+                       (mx-addr (reg-3d ch set-tex-sampler-pool-a) (reg-3d ch set-tex-sampler-pool-b))))
+         (tic-max (if comp-p *mx-launch-tex-max*
+                      (mxf :3d set-tex-header-pool-c maximum-index (reg-3d ch set-tex-header-pool-c))))
+         (tsc-max (if comp-p *mx-launch-smp-max*
+                      (mxf :3d set-tex-sampler-pool-c maximum-index (reg-3d ch set-tex-sampler-pool-c)))))
     (declare (type (unsigned-byte 32) tic tsc tic-max tsc-max)
              (type (unsigned-byte 64) tic-pool tsc-pool))
     (if (and (<= tic tic-max) (mx-pool-ok-p tic-pool tic))

@@ -169,8 +169,10 @@
     (inv-a inv-b) (inv-a rd) (inv-b rd) (inv-a inv-b rd) (bf signed)
     (abs-b signed) (neg-b signed) (abs-b neg-b signed) (half signed)
     (ftz neg-b signed) (ftz abs-b signed) (ftz abs-b neg-b signed)
-    (abs-b src-signed) (neg-b src-signed) (abs-b neg-b src-signed) (w signed)
-    (hi a-signed b-signed) (imm-sign b50)
+    (abs-b src-signed) (neg-b src-signed) (abs-b neg-b src-signed) (w signed) (signed w)
+    (hi a-signed b-signed) (e size) (imm-sign b50) (imm-sign f51w3 b50 f28w3)
+    (neg-a neg-c) (neg-a neg-b neg-c)
+    (b28 b29) (b28 f30w2) (b29 f30w2) (b28 b29 f30w2)
     (b28 b29 f34w13) (b28 b29 f34w13 f30w2) (dim bound raw)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

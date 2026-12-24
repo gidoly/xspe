@@ -68,7 +68,9 @@
                                    :body `(shade-quad-swap x ,dir)))
                (loop for idx below 4
                      collect (list :op (list :quad :bcast idx) :rkind :u32 :params '(x) :okinds '(:u32) :lanes 1
-                                   :body `(shade-quad-bcast x ,idx)))))))
+                                   :body `(shade-quad-bcast x ,idx)))
+               (list (list :op :shfl :rkind :u32 :params '(x src) :okinds '(:u32 :u32) :lanes 1
+                           :body '(shade-warp-shfl x src)))))))
 
   (defun grv-gpu-window-tiles ()
     "Host-neutral 32-bit word-aligned global and per-invocation local loads/stores and atomic sub-word (8/16-bit) global stores."
@@ -246,22 +248,6 @@
     (or (gpu-scalar-leaf-p expr kind leaves)
         (and (eq kind :f64) (integerp expr) (<= 0 expr #xFFFFFFFFFFFFFFFF))))
 
-  (defun grv-daz-flushed-p (expr)
-    "Is binary32 float EXPR provably invariant under FDAZ (zero, normal, Inf, NaN)?"
-    (cond ((integerp expr)
-           (or (= (ldb (byte 31 0) expr) 0) (>= (ldb (byte 8 23) expr) 1)))
-          ((not (consp expr)) nil)
-          ((and (member (car expr) '(fdaz fftz fround-int int-to-f)) (eq (second expr) :f32)) t)
-          ((and (member (car expr) '(fneg fabs)) (eq (second expr) :f32) (= (length expr) 3))
-           (grv-daz-flushed-p (third expr)))
-          ((and (eq (car expr) 'wrap) (= (length expr) 3) (eql (second expr) 31))
-           (grv-daz-flushed-p (third expr)))
-          ((and (eq (car expr) 'logxor) (= (length expr) 3) (eql (third expr) #x80000000))
-           (grv-daz-flushed-p (second expr)))
-          ((and (eq (car expr) 'if) (= (length expr) 4))
-           (and (grv-daz-flushed-p (third expr)) (grv-daz-flushed-p (fourth expr))))
-          (t nil)))
-
   (defun grv-gpu-bind-target (tile p k target)
     "Host-neutral bind-target guards for DAZ inputs, width-checked conversions, 64-bit pack/unpack, and unsigned operands."
     (let ((base (gpu-scalar-bind-target tile p k target)))
@@ -277,11 +263,6 @@
               ;; a uint operand that the kind reads whole is within 32 bits, in each arm of a choice made at translation
               ((and (eq k :u32) (not (low-bits-only-p (getf tile :body) p 32 (eq (getf tile :rkind) :u32)))) (or (gpu-word-arms base) :reject))
               (t base)))))
-
-  (defun grv-gpu-cost (op kind)
-    "Uniform tile cost for host-neutral core:grv selection (zero cost for bitcast identity)."
-    (declare (ignore kind))
-    (if (eq op :bitcast) 0 1))
 
   (defun grv-gpu-f64-alternatives (expr kind)
     "Host-neutral :f64 scalar identities: zero-low-word shift packing, abs/neg, widening fcvt, unordered/min/max."
@@ -321,36 +302,12 @@
                          out)))))
         out)))
 
-  (defun grv-gpu-i2f-alternatives (expr kind)
-    "Widen sub-32-bit signed integers in int-to-f to 32-bit sext so i2f/i2d match."
-    (declare (ignore kind))
-    (when (and (consp expr) (eq (car expr) 'int-to-f) (= (length expr) 4)
-               (member (second expr) '(:f32 :f64))
-               (consp (fourth expr)) (eq (car (fourth expr)) 'sext)
-               (integerp (second (fourth expr))) (< (second (fourth expr)) 32))
-      (list `(int-to-f ,(second expr) ,(third expr) (sext 32 (wrap 32 ,(fourth expr)))))))
-
   (defun grv-gpu-flush-fapprox-alternatives (expr)
     "Under :any-nan + :denorm :flush, rewrite fapprox over flushed f32 ops to their core:grv forms."
     (when (mentions-p expr '(fapprox))
       (let* ((rw (grv-flush-fapprox-form expr))
              (r (and rw (float-literals (float-relax rw)))))
         (when (and r (not (equal r expr))) (list r)))))
-
-  (defun grv-gpu-any-nan-rnd-relax (expr kind)
-    "Under :any-nan, allow directed rounding modes on float arithmetic and conversions to relax to :rne."
-    (declare (ignore kind))
-    (cond ((and (consp expr)
-                (member (car expr) '(fadd fsub fmul ffma int-to-f))
-                (member (second expr) '(:f16 :f32 :f64))
-                (member (third expr) '(2 3 4 :rtz :rup :rdn)))
-           (list `(,(car expr) ,(second expr) :rne ,@(cdddr expr))))
-          ((and (consp expr)
-                (eq (car expr) 'fcvt)
-                (member (second expr) '(:f16 :f32 :f64))
-                (member (third expr) '(:f16 :f32 :f64))
-                (member (fourth expr) '(2 3 4 :rtz :rup :rdn)))
-           (list `(fcvt ,(second expr) ,(third expr) :rne ,@(cddddr expr))))))
 
   (defun grv-gpu-alternatives (expr kind)
     "Host-neutral core:grv scalar alternatives over GPU-DXIL-BIT-ALTERNATIVES, :f64, exact fapprox, and sub-32 i2f."
@@ -639,6 +596,10 @@
                   ((eq op :smulhi) (node '(grvxl-smulhi (- a 1) (- b 1))))
                   ((and (consp op) (eq (car op) :quad))
                    (node `(grv ,(if (eq (second op) :swap) "quad-swap" "quad-bcast") (- a 1) :imm ,(third op))))
+                  ((eq op :shfl)
+                   `(cond ((/= (,(s "GUARD-NODE") x) 0) (,(s "FAIL") x ,+gpuxl-why-guard+) 1)
+                          ((= (,(s "DRY") x) 1) 1)
+                          (t (+ 1 (grv "shfl" (- a 1) (- b 1))))))
                   ((and (consp op) (eq (car op) :window))
                    (case (second op)
                      (:load `(,(s "WINDOW-LOAD") x a)) (:load64 `(,(s "WINDOW-LOAD64") x a b c))

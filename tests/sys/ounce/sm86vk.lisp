@@ -413,8 +413,9 @@
                               (exit)))
                     0)
                  t)
-      (oz-check= "s2r non-srz refused" (xl-run '((s2r :rd 4 :sr 0) (exit))) 0)
-      (oz-check= "s2r non-srz why plan" (isel:sm86spv-why xl) isel::+gpuxl-why-plan+)))
+      ;; :sr 0 is SR_LANEID (:role :lane -> lane-id); :sr 1 reads unmapped sv[1] (+gpuxl-why-interface+)
+      (oz-check= "s2r non-srz refused" (xl-run '((s2r :rd 4 :sr 1) (exit))) 0)
+      (oz-check= "s2r non-srz why interface" (isel:sm86spv-why xl) isel::+gpuxl-why-interface+)))
   ;; Negative and bounds hardening checks on sm86vk
   (sm86vk:sm86vk-reset-faults)
   (oz-check= "sm86vk reset faults" sm86vk:*sm86vk-unmapped* 0)

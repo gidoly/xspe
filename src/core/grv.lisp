@@ -333,6 +333,7 @@
 (defgrv-kind "quad-bcast" (a) :u32 :uniform :never :fold nil :cse nil 0)        ; IMM = quad lane index (0..3)
 (defgrv-kind "local-load" (s a) :u32 :fold nil 0)                               ; dword at A, a word's place in the invocation's own 16 KiB
 (defgrv-kind "local-store" (s a v) :state :effect t :fold nil 0)                ; V to that place A of the same
+(defgrv-kind "shfl" (val src) :u32 :uniform :never :fold nil :cse nil 0)        ; subgroup shuffle: val from lane (src & 31)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun grv-kind-prop (name key) (getf (rest (gethash name *grv-kinds-by-name*)) key))
@@ -1802,6 +1803,51 @@
     (grv "select" in-w acc c0)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun grv-daz-flushed-p (expr)
+    "Is binary32 float EXPR provably invariant under FDAZ (zero, normal, Inf, NaN)?"
+    (cond ((integerp expr)
+           (or (= (ldb (byte 31 0) expr) 0) (>= (ldb (byte 8 23) expr) 1)))
+          ((not (consp expr)) nil)
+          ((and (member (car expr) '(fdaz fftz fround-int int-to-f)) (eq (second expr) :f32)) t)
+          ((and (member (car expr) '(fneg fabs)) (eq (second expr) :f32) (= (length expr) 3))
+           (grv-daz-flushed-p (third expr)))
+          ((and (eq (car expr) 'wrap) (= (length expr) 3) (eql (second expr) 31))
+           (grv-daz-flushed-p (third expr)))
+          ((and (eq (car expr) 'logxor) (= (length expr) 3) (eql (third expr) #x80000000))
+           (grv-daz-flushed-p (second expr)))
+          ((and (eq (car expr) 'if) (= (length expr) 4))
+           (and (grv-daz-flushed-p (third expr)) (grv-daz-flushed-p (fourth expr))))
+          (t nil)))
+
+  (defun grv-gpu-cost (op kind)
+    "Uniform tile cost for host-neutral core:grv selection (zero cost for bitcast identity)."
+    (declare (ignore kind))
+    (if (eq op :bitcast) 0 1))
+
+  (defun grv-gpu-i2f-alternatives (expr kind)
+    "Widen sub-32-bit signed integers in int-to-f to 32-bit sext so i2f/i2d match."
+    (declare (ignore kind))
+    (when (and (consp expr) (eq (car expr) 'int-to-f) (= (length expr) 4)
+               (member (second expr) '(:f32 :f64))
+               (consp (fourth expr)) (eq (car (fourth expr)) 'sext)
+               (integerp (second (fourth expr))) (< (second (fourth expr)) 32))
+      (list `(int-to-f ,(second expr) ,(third expr) (sext 32 (wrap 32 ,(fourth expr)))))))
+
+  (defun grv-gpu-any-nan-rnd-relax (expr kind)
+    "Under :any-nan, allow directed rounding modes on float arithmetic and conversions to relax to :rne."
+    (declare (ignore kind))
+    (cond ((and (consp expr)
+                (member (car expr) '(fadd fsub fmul ffma int-to-f))
+                (member (second expr) '(:f16 :f32 :f64))
+                (member (third expr) '(2 3 4 :rtz :rup :rdn)))
+           (list `(,(car expr) ,(second expr) :rne ,@(cdddr expr))))
+          ((and (consp expr)
+                (eq (car expr) 'fcvt)
+                (member (second expr) '(:f16 :f32 :f64))
+                (member (third expr) '(:f16 :f32 :f64))
+                (member (fourth expr) '(2 3 4 :rtz :rup :rdn)))
+           (list `(fcvt ,(second expr) ,(third expr) :rne ,@(cddddr expr))))))
+
   (let ((syms '(*grv-kinds* grv-kind-list grv-kind-number defgrv-kind +grv-u32+ +grv-bool+ +grv-state+ +grv-tuple+
                 +grv-u64+ grv-kind-prop grv-kind-table grv-kind grv-kind-wide-p grv-kw-type grv-type-number grv-type-of
                 *grv-rules* grv-rule-active-p grv-rule-list grv-active-rule-list defgrv-rule grv-wildcard-p
@@ -1828,7 +1874,8 @@
                 grvxl-guarded-lds-store grvxl-emit-barrier grvxl-compute-id
                 define-grv-tables grvxl-window-load64 grvxl-window-store64
                 grvxl-corner-coord grvxl-in-i32-p
-                grvxl-tex-invalid-p grvxl-array-at-cbank)))
+                grvxl-tex-invalid-p grvxl-array-at-cbank
+                grv-daz-flushed-p grv-gpu-cost grv-gpu-i2f-alternatives grv-gpu-any-nan-rnd-relax)))
     (export syms :core)
     (when (find-package :isel)
       (export syms :isel))))
