@@ -2165,7 +2165,8 @@
    there, to come back to RET-PC through the table"
   (declare (type u64 ret-pc) (ignorable ret-pc))
   (x86-64-only
-    ;; frames under a running function are never dropped where there are unwind tables
+    ;; frames under a running function are never dropped where there are unwind tables: REC-AOT-EH-CHECK, in the
+    ;; call's record
     (when (= *rec-eh* 1) (return-from rec-aot-emit-limit-check nil))
     (rec-x86-ctx (rec-form cmp.r64.r/m64) 4 #x830)
     (rec-x86 (rec-form jae.rel32) 0 0 0 0)
@@ -2176,12 +2177,25 @@
       (rec-patch-rel32 over)))
   nil)
 
+(defun rec-aot-eh-check ()
+  "with unwind tables no frame is dropped: inside a call's record, past the native stack's limit, the runtime raises
+   from here, so that this frame's pad and those above it run"
+  (x86-64-only
+    (rec-x86-ctx (rec-form cmp.r64.r/m64) 4 #x830)
+    (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+    (let ((over *rec-pos*))
+      (declare (type u32 over))
+      (rec-x86 (rec-form call.rel32) 0 0 0 0)
+      (rec-aot-note *rec-eh-overflow* 2)
+      (rec-patch-rel32 over)))
+  nil)
+
 (defun rec-aot-emit-call-direct (target ret-pc kind test)
   "a native call of TARGET's code (KIND 3 its entry for direct calls, 8 its first byte) that comes back to RET-PC
    right after it, with TEST 1 after a test of the native stack's limit"
   (declare (type u64 target ret-pc) (type u8 kind test) (ignorable target ret-pc kind test))
   (x86-64-only
-    (when (= test 1)
+    (when (and (= test 1) (= *rec-eh* 0))
       (rec-x86-ctx (rec-form cmp.r64.r/m64) 4 #x830)
       (rec-x86 (rec-form jae.rel32) 0 0 0 0)
       (let ((over *rec-pos*))
@@ -2194,6 +2208,7 @@
     (rec-aot-eh-enter)
     (let ((start *rec-pos*))
       (declare (type u32 start))
+      (when (and (= test 1) (= *rec-eh* 1)) (rec-aot-eh-check))
       (rec-x86 (rec-form call.rel32) 0 0 0 0)
       (rec-aot-note target kind)
       (rec-aot-eh-note start 0 (if (= *rec-eh-pad-pc* 0) 8 40) 0))
@@ -2270,6 +2285,7 @@
       (rec-aot-eh-enter)
       (let ((start *rec-pos*))
         (declare (type u32 start))
+        (when (= *rec-eh* 1) (rec-aot-eh-check))
         (rec-x86 (rec-glue :call-reg) 0 2 0 0)
         (rec-aot-eh-note start 0 (if (= *rec-eh-pad-pc* 0) 8 40) 0))
       (rec-aot-eh-leave)))
@@ -2379,8 +2395,10 @@
       (rec-x86-ctx (rec-glue :load 64) 0 #x830)
       (rec-x86-at (rec-glue :store 64) 0 4 24 0)
       (rec-x86-ctx (rec-glue :store 64) 4 #x828)
-      (rec-emit-m (rec-form lea.r64.m) 0 4 (rec-no-index) 1 (- +aot-native-free+ +aot-native-room+) 0 0)
-      (rec-x86-ctx (rec-glue :store 64) 0 #x830)
+      ;; with unwind tables no frame is dropped: the limit stays the thread's own, which the runtime set
+      (when (= *rec-eh* 0)
+        (rec-emit-m (rec-form lea.r64.m) 0 4 (rec-no-index) 1 (- +aot-native-free+ +aot-native-room+) 0 0)
+        (rec-x86-ctx (rec-glue :store 64) 0 #x830))
       (rec-load-gpr (rec-aot-sp-reg) 255)
       (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
       (setq enter *rec-pos*)
