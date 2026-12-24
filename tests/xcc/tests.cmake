@@ -312,6 +312,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}
             -DINC=${PROJECT_BINARY_DIR}/tools/xcc/gen
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ccline -P ${cc_t}/ccline.cmake)
+    # deep nesting is taken or refused by a stated limit, never a crash
+    add_test(NAME xcc_deep
+        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_deep
+            -P ${cc_t}/deep.cmake)
     add_test(NAME xcc_warn
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}
             -DGEN=${PROJECT_BINARY_DIR}/tools/xcc/gen -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_warn -P ${cc_t}/warn.cmake)

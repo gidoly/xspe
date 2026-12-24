@@ -1229,6 +1229,10 @@
     (setf (tx nscr) s)
     r))
 
+;; the bytes of stack the caller has, after asking the host for WANT of it
+(defhost host-stack-reserve ((want u64)) u64
+  want)
+
 (defun self-dir-read ()
   "the directory of this xcc (main.c's cc_self_find) -> a string handle, or 0"
   (let ((n (lib::host-self-dir +io+ +arg-max+)))
@@ -2180,6 +2184,8 @@
   (setf (ag nso) 0 (ag nneeded) 0 (mn static-link) 0
         (ag npath) 0 (ag nincdir) 0 (ag nsysdir) 0 (ag nqdir) 0 (ag nlibdir) 0 (ag nlib) 0 (ag narchive) 0
         (pp nincdirs) 0 (pp mmd) 0 (bf nimac) 0)
+  ;; 96 MiB: +nest-most+ levels, and below the gap Linux leaves under the stack
+  (stack-limits (host-stack-reserve #x6000000))
   (let ((r (main-args)))
     (declare (type (unsigned-byte 32) r))
     (when (= r #xFFFFFFFF) (setq r (main-cpu)))

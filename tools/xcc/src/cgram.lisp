@@ -184,7 +184,7 @@
 
 (defact a-lhs (setq l *v*))
 (defact a-ret (setq *v* l))
-(defact a-comma-op
+(defact a-comma-op (chain-link)
   (let ((n (node +ca-comma+ t0)))
     (declare (type (unsigned-byte 32) n))
     (setf (ca a n) l (ca b n) *v* (ca ty n) (rty *v*))
@@ -212,7 +212,7 @@
                           (t tb)))
     (setq l n)))
 (defact a-opr (binop-or-assign (- (ps i) 1)) (setq op *bop*))
-(defact a-bin
+(defact a-bin (chain-link)
   (let ((r *v*) (n 0))
     (declare (type (unsigned-byte 32) r n))
     (if (or (= op 1) (= op 2))
@@ -330,20 +330,27 @@
 (defact a-bad-primary (setq *v* (name-primary)))
 
 (defact a-index-expr (setq e *v*))
-(defact a-index (setq n (node-index n e t0)))
+(defact a-index (chain-link) (setq n (node-index n e t0)))
 (defact a-call-open
   (setq mk (lmark) ft (rty n) k 0)
   (when (= (ct kind ft) +ct-ptr+) (setq ft (ct base ft)))
   (when (/= (ct kind ft) +ct-func+) (perr "call of a non-function")))
 (defact a-arg (call-arg ft k *v*) (setq k (+ k 1)))
-(defact a-call (setq n (node-call n mk ft k t0)))
-(defact a-member (setq n (node-member n t0)))
-(defact a-postinc (setq n (node-postinc n t0)))
+(defact a-call (chain-link) (setq n (node-call n mk ft k t0)))
+(defact a-member (chain-link) (setq n (node-member n t0)))
+(defact a-postinc (chain-link) (setq n (node-postinc n t0)))
 (defact a-tail-ret (setq *v* n))
 
 ;;; ---- actions: statements ------------------------------------------------------------------------------------
 
-(defact a-s0 (setq t0 (ps i)))
+;; how deep the source nests: each rule that can recur counts a level here, and each link of an operator chain (a
+;; tree as deep) in *chain*. Past what the stack holds, a refusal and no crash
+(defact a-deeper
+  (if (>= *nest* *nest-max*)
+      (perr "nested too deeply: xcc takes " (:udec *nest-max*) " levels")
+      (setq *nest* (+ *nest* 1))))
+(defact a-shallower (when (> *nest* 0) (setq *nest* (- *nest* 1))))
+(defact a-s0 (setq *chain* 0) (setq t0 (ps i)))
 (defact a-label-name
   (setq v (tks (- (ps i) 1))))
 (defact a-label-node
@@ -608,7 +615,7 @@
 
 ;;; ---- actions: declarators -----------------------------------------------------------------------------------
 
-(defact a-ptr (setq base (ct-ptr base) q 0))
+(defact a-ptr (chain-link) (setq base (ct-ptr base) q 0))
 (defact a-ptr-const (setq q (logior q +cq-const+)))
 (defact a-ptr-volatile (setq q (logior q +cq-volatile+)))
 (defact a-ptr-restrict (setq q (logior q +cq-restrict+)))
@@ -719,7 +726,7 @@
   (setq mk (lmark)))
 ;; pos: the place of the next element in the array or the struct ([C23] 6.7.11): after the last one, or after
 ;; what a designator named; end: one past the last place given
-(defact a-item0 (setq et ty desig 0 last 0 cur at))
+(defact a-item0 (setq *chain* 0) (setq et ty desig 0 last 0 cur at))
 (defact a-desig0 (setq dn (node +ca-desig+ (ps i))))
 (defact a-desig-check
   (when (/= (ct kind cur) +ct-array+)
@@ -763,7 +770,7 @@
 (defact a-push-top (lpush *v*))
 (defact a-external (setq *top* 1))
 (defact a-d-empty (setq *v* (node +ca-empty+ t0)))
-(defact a-d-reset (setf (ps ctor) 0 (ps inl) 0 (ps attr) 0 (ps align) 0 (ps packed) 0))
+(defact a-d-reset (setq *chain* 0) (setf (ps ctor) 0 (ps inl) 0 (ps attr) 0 (ps align) 0 (ps packed) 0))
 (defact a-d-spec
   (setq dty (ds ty) stc (ds stc) dreg (ds reg) tls (ds tls) dinl (ds inl) noret (ds noret) cexpr (ds cexpr)
         spec-attr (ps attr) spec-align (max (ds align) (ps align))))
@@ -897,30 +904,31 @@ external-declaration = ';' | ~ declaration < a-push-top > ;
 (* ---- expressions, [C23] A.2.1 ---- *)
 expression = assignment-expression < a-lhs > { ',' assignment-expression < a-comma-op > } < a-ret > ;
 assignment-expression = conditional-expression < a-lhs >
-    [ ( '=' | '+=' ) < a-asg-op > assignment-expression < a-asg > ]! < a-ret > ;
+    [ ( '=' | '+=' ) < a-asg-op > < a-deeper > assignment-expression < a-shallower > < a-asg > ]! < a-ret > ;
 conditional-expression = logical-or-expression < a-lhs >
-    [ '?' expression < a-cnd-mid > ':' conditional-expression < a-cnd > ]! < a-ret > ;
+    [ '?' < a-deeper > expression < a-cnd-mid > ':' conditional-expression < a-shallower > < a-cnd > ]! < a-ret > ;
 (* the binary operators by precedence (C23 6.5.6 to 6.5.15), the loosest first *)
 logical-or-expression = cast-expression < a-lhs >
     { @left '||' ; '&&' ; '|' ; '^' ; '&' ; '==' '!=' ; '<' '>' '<=' '>=' ; '<<' '>>' ; '+' '-' ; '*' '/' '%'
       : < a-opr > : < a-bin > } < a-ret > ;
-cast-expression =
+cast-expression = < a-deeper > cast-expression-in < a-shallower > ;
+cast-expression-in =
     ? q-paren-type ? '(' type-name < a-cast-ty > ')'
         ( ? q-at-lbrace ? < a-cl-new > initializer < a-cl > postfix-tail
         | ~ cast-expression < a-cast > )
   | ~ unary-expression ;
 unary-expression =
-    ( '++' | '--' ) < a-unop > unary-expression < a-pre >
+    ( '++' | '--' ) < a-unop > < a-deeper > unary-expression < a-shallower > < a-pre >
   | '&' cast-expression < a-addr >
   | '*' cast-expression < a-deref >
   | ( '+' | '-' | '~' | '!' ) < a-unop > cast-expression < a-un >
   | 'sizeof' ( ? q-paren-type ? '(' type-name < a-type-value > ')'
-             | ~ unary-expression < a-sizeof-expr > ) < a-sizeof >
+             | ~ < a-deeper > unary-expression < a-shallower > < a-sizeof-expr > ) < a-sizeof >
   | ( '_Alignof' | 'alignof23' < a-c23 > )
       (* GNU: an expression too *)
       ( ? q-paren-type ? '(' type-name < a-type-value > ')' < a-alignof >
-      | ~ unary-expression < a-alignof-expr > )
-  | '__extension__' unary-expression
+      | ~ < a-deeper > unary-expression < a-shallower > < a-alignof-expr > )
+  | '__extension__' < a-deeper > unary-expression < a-shallower >
   | ~ primary-expression < a-postfix-of > postfix-tail ;
 primary-expression =
     NUMBER < a-num >
@@ -942,7 +950,8 @@ postfix-tail =
     | ( '++' | '--' ) < a-postinc > }! < a-tail-ret > ;
 
 (* ---- statements, [C23] A.2.3 ---- *)
-statement = attributes < a-s0 >
+statement = < a-deeper > statement-in < a-shallower > ;
+statement-in = attributes < a-s0 >
   ( ~ ? q-label ? IDENT < a-label-name > ':' < a-label-node >
         ( ~ ? q-at-rbrace ? < a-empty-here > | ~ statement ) < a-labelled >
   | compound-statement
@@ -991,7 +1000,8 @@ c23-attributes = '[' '[' < a-c23 > { ~ ? q-c23-item ?
     | ~ ? q-c23-close ? < a-c23-up >
     | ~ < a-adv > ) } ']' ']' ;
 balanced = { ~ ? q-balanced ? balanced-token } ;
-balanced-token = '(' balanced ')' | ~ < a-adv > ;
+balanced-token = < a-deeper > balanced-token-in < a-shallower > ;
+balanced-token-in = '(' balanced ')' | ~ < a-adv > ;
 
 (* ---- declarations, [C23] A.2.2 ---- *)
 declaration =
@@ -1057,7 +1067,7 @@ declaration-specifiers = < a-ds0 > attributes < a-ds-dtls >
     | IDENT < a-typedef-name > )
     attributes < a-ds-dtls > }! < a-ds-end > ;
 struct-specifier = < a-st0 > attributes < a-st1 > [ IDENT < a-st-tag > ]!
-    ( ? q-at-lbrace ? '{' < a-st-define > { ~ ? q-in-struct ? struct-declaration } '}'
+    ( ? q-at-lbrace ? '{' < a-st-define > < a-deeper > { ~ ? q-in-struct ? struct-declaration } < a-shallower > '}'
           < a-st-attrs > attributes < a-st-layout >
     | ~ < a-st-forward > ) ;
 struct-declaration =
@@ -1077,12 +1087,14 @@ enum-specifier = attributes [ IDENT < a-en-tag > ]! attributes
     | ~ < a-en-forward > ) ;
 
 (* ---- declarators, [C23] 6.7.6 ---- *)
-declarator = attributes
+declarator = < a-deeper > declarator-in < a-shallower > ;
+declarator-in = attributes
     { '*' < a-ptr > { ? q-at-qual ? ( 'const' < a-ptr-const > | 'volatile' < a-ptr-volatile >
                                     | 'restrict' < a-ptr-restrict > | ~ attribute-specifier ) }! < a-ptr-end > }!
     ( ? q-at-nested ? '(' < a-nest > declarator ')' < a-nest-end >
     | ~ [ ~ ? q-at-name ? ( IDENT < a-decl-name > | ~ < a-decl-word > ) attributes ] < a-sfx > suffixes < a-named > ) ;
-suffixes =
+suffixes = < a-deeper > suffixes-in < a-shallower > ;
+suffixes-in =
     ? q-at-lbracket ? '[' { ~ ? q-array-qual ? < a-adv > }
         [ ~ ? q-not-rbracket ? ( ~ ? q-star-bound ? '*' | ~ assignment-expression < a-arr-bound > ) ]
         ']' < a-sfx-next > suffixes < a-array >
@@ -1098,8 +1110,10 @@ parameter-list = < a-pl0 >
             | ~ < a-param0 > attributes < a-param-type > declaration-specifiers < a-param-declare >
                 declarator < a-param-ty > attributes < a-param > ( ',' | ~ < a-done > ) ) }
         < a-pl-restore > ')' < a-pl-fn > ) ;
-type-name = declaration-specifiers < a-tn > declarator ;
-initializer =
+type-name = < a-deeper > type-name-in < a-shallower > ;
+type-name-in = declaration-specifiers < a-tn > declarator ;
+initializer = < a-deeper > initializer-in < a-shallower > ;
+initializer-in =
     '{' ( ~ ? q-empty-scalar ? '}' < a-zero >
         | ~ < a-list0 >
             { ~ ? q-in-init ? < a-item0 >
@@ -1130,11 +1144,11 @@ initializer =
                  ("assignment-expression" (t0 (ps i)) (l 0) (op 0))
                  ("conditional-expression" (t0 (ps i)) (l 0) (a 0))
                  ("logical-or-expression" (t0 (ps i)) (l 0) (op 0))
-                 ("cast-expression" (t0 (ps i)) (ty 0) (n 0))
+                 ("cast-expression-in" (t0 (ps i)) (ty 0) (n 0))
                  ("unary-expression" (t0 (ps i)) (ty 0) (n 0) (op 0))
                  ("primary-expression" (t0 (ps i)) (len 0 (signed-byte 64)) (cp 0) (n 0) (pick 0))
                  ("postfix-tail" (n *n0*) (t0 *pt0*) (e 0) (mk 0) (ft 0) (k 0))
-                 ("statement" (t0 0) (n 0) (c 0) (a 0) (b 0) (sc 0) (v 0 (signed-byte 64)))
+                 ("statement-in" (t0 0) (n 0) (c 0) (a 0) (b 0) (sc 0) (v 0 (signed-byte 64)))
                  ("compound-statement" (t0 (ps i)) (mk (lmark)) (sc 0))
                  ("gnu-attributes")
                  ("c23-attributes" (c23depth 0))
@@ -1150,11 +1164,11 @@ initializer =
                  ("struct-declaration" (dty 0) (dal 0) (dpk 0 (unsigned-byte 8)) (name 0) (fty 0) (fw 0)
                   (done 0) (ty0 *st-ty*))
                  ("enum-specifier" (tag 0) (ty 0) (s 0) (fixed 0) (v 0 (signed-byte 64)) (neg 0) (name 0))
-                 ("declarator" (base *d-base*) (want *d-want*) (named *d-named*) (name 0) (ntok 0) (q 0) (end 0))
-                 ("suffixes" (base *sfx-base*) (want *sfx-want*) (n -1 (signed-byte 64)) (ty 0))
+                 ("declarator-in" (base *d-base*) (want *d-want*) (named *d-named*) (name 0) (ntok 0) (q 0) (end 0))
+                 ("suffixes-in" (base *sfx-base*) (want *sfx-want*) (n -1 (signed-byte 64)) (ty 0))
                  ("parameter-list" (ret *pl-ret*) (want *pl-want*) (saved-attr 0) (variadic 0) (np 0) (mk 0)
                   (ty 0) (pty 0) (name 0) (nt 0) (done 0))
-                 ("initializer" (t0 (ps i)) (ty *init-ty*) (mk 0) (pos 0) (end 0) (at (ct-unqual *init-ty*))
+                 ("initializer-in" (t0 (ps i)) (ty *init-ty*) (mk 0) (pos 0) (end 0) (at (ct-unqual *init-ty*))
                   (et 0) (desig 0) (last 0) (cur 0) (dn 0) (ix 0 (signed-byte 64)))
                  ("declaration" (top *top*) (t0 (ps i)) (mk (lmark)) (dty 0) (stc 0) (dreg 0) (tls 0) (dinl 0)
                   (noret 0) (cexpr 0) (spec-attr 0) (spec-align 0) (done 0) (isfn 0) (name 0) (asm-name 0)

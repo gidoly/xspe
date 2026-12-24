@@ -33,6 +33,7 @@
 #include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -2935,6 +2936,27 @@ int32_t CTIL_N(host_asset_path)(uint32_t rel, uint32_t rlen, uint32_t ea, uint32
 }
 
 /* the directory of the running binary at EA, at most MAX bytes -> its length, or -1 (src/lib/hosts.lisp) */
+/* the calling (main) thread's stack in bytes, raised towards WANT where the host lets a running process */
+uint64_t CTIL_N(host_stack_reserve)(uint64_t want)
+{
+#if defined(__APPLE__)
+	/* the main thread's is the link's (-stack_size) */
+	(void)want;
+	return pthread_get_stacksize_np(pthread_self());
+#else
+	struct rlimit l;
+	if (getrlimit(RLIMIT_STACK, &l) != 0)
+		return 0;
+	if (l.rlim_cur != RLIM_INFINITY && l.rlim_cur < want) {
+		struct rlimit up = l;
+		up.rlim_cur = l.rlim_max != RLIM_INFINITY && l.rlim_max < want ? l.rlim_max : (rlim_t)want;
+		if (setrlimit(RLIMIT_STACK, &up) == 0)
+			l = up;
+	}
+	return l.rlim_cur == RLIM_INFINITY || l.rlim_cur > want ? want : (uint64_t)l.rlim_cur;
+#endif
+}
+
 int32_t CTIL_N(host_self_dir)(uint32_t ea, uint32_t max)
 {
 	char dir[4096];

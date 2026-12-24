@@ -83,6 +83,30 @@
 (defvar *implicit* 0 "1 when a missing type is int and a call declares its function: gnu89, or -fpermissive")
 (declaim (type (unsigned-byte 32) *gnu89* *gnu89-inline* *implicit*))
 
+;; the limits of *nest* and *chain* (cgram.lisp), from the stack's bytes: a level takes under 660 bytes of the
+;; parser's or a later pass's stack, a link of a chain under 400 (measured on x86-64 with gcc 16 at -O0 and -O3: 660
+;; and 220 at most). In the torture tests' 64 MiB the 65537 labels of compile/limits-caselabels.c are under the limit
+(defconstant +nest-most+ 70000)   ; above compile/limits-caselabels.c's 65537 labels in a row
+(defconstant +chain-most+ 200000)
+(defvar *nest* 0)
+(defvar *chain* 0)
+(defvar *nest-max* +nest-most+)
+(defvar *chain-max* +chain-most+)
+(declaim (type (unsigned-byte 32) *nest* *chain* *nest-max* *chain-max*))
+
+(defun stack-limits (bytes)
+  "the limits in a stack of BYTES"
+  (declare (type (unsigned-byte 64) bytes))
+  (let ((room (if (> bytes #x100000) (- bytes #x100000) 0)))
+    (declare (type (unsigned-byte 64) room))
+    (setq *nest-max* (min (floor room 960) +nest-most+)
+          *chain-max* (min (floor room 400) +chain-most+))))
+
+(defun chain-link ()
+  (if (>= *chain* *chain-max*)
+      (perr "too many operators in one expression: xcc takes " (:udec *chain-max*))
+      (setq *chain* (+ *chain* 1))))
+
 (defmacro kw23 (i text)
   "a word that C23 made a keyword and C99 left to programs: token I, unless it is declared in scope"
   (let ((v (gensym)))

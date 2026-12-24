@@ -5740,6 +5740,18 @@ int32_t CTIL_N(host_program)(uint32_t ea, uint32_t max)
 }
 
 /* the directory of the running binary at EA, at most MAX bytes -> its length, or -1 (src/lib/hosts.lisp) */
+/* the calling thread's stack in bytes: the link reserves it (--stack), a running program cannot */
+uint64_t CTIL_N(host_stack_reserve)(uint64_t want)
+{
+	MEMORY_BASIC_INFORMATION m;
+	char here;
+	uint64_t n;
+	if (VirtualQuery(&here, &m, sizeof m) == 0)
+		return 0;
+	n = (uint64_t)((char *)m.BaseAddress + m.RegionSize - (char *)m.AllocationBase);
+	return n < want ? n : want;
+}
+
 int32_t CTIL_N(host_self_dir)(uint32_t ea, uint32_t max)
 {
 	char exe[4096];

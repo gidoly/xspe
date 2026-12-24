@@ -398,6 +398,17 @@ same words whichever compiler built it). `xcc_selfexe` builds xcc with
 `-DXSPE_TOOLS_CC=xcc` builds a
 tree's own xcc and ctil this way ([docs/run.md](../../docs/run.md#the-tools-compiler)).
 
+## Limits of nesting
+
+xcc takes 70000 levels of nesting: parentheses, casts and unary operators,
+blocks and statements (each `else if` and `case` label is one), the right side
+of `=` and `?:`, braces of initialisers, declarators, structs in structs and
+`__typeof__` in `__typeof__`. It takes 200000 operators in one expression,
+pointers and suffixes of a declarator included. Past a limit xcc refuses the
+source. xcc asks the host for 96 MiB of stack (`host_stack_reserve`; the link
+reserves it on Windows and macOS); with less, the limits are smaller, 7645
+levels in 8 MiB.
+
 ## The cc command line
 
 The aim: xcc is the C compiler of a kit's build, so that a user needs no

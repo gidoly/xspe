@@ -469,6 +469,7 @@
     ;; builtins the lowering knows: __builtin_popcount ... are not declared (they are GNU); the prelude covers
     ;; the headers
     (setq mk (lmark))
+    (setq *nest* 0 *chain* 0)
     (cg-translation-unit)
     (sc-pop 0)
     (setf (un nsym k) (sy n) (un c23 k) (pp c23))

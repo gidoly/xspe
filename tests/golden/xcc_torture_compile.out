@@ -70,11 +70,11 @@
 #   1  compile: `__complex` is not declared
 #   1  compile: `__real__` is not declared (C99 has no implicit declarations, #include its header)
 #   1  compile: compile/20100915-1.c: in journal_get_superblock, the call of printk stays a call: it takes variable arguments, or more than 8
+#   1  compile: nested too deeply: xcc takes 68812 levels
 #   1  compile: not lowered: a conversion to a value of type union YYSTYPE
 #   1  compile: not lowered: a function's result of type double _Complex
 #   1  compile: not lowered: a function's result of type float _Complex
 #   1  compile: not lowered: a parameter of type double _Complex
-#   1  compile: not lowered: a switch of 65537 cases, past the 65536 of one switch
 #   1  compile: not lowered: a value of type long double _Complex
 #   1  compile: not lowered: a value of type void
 #   1  compile: not lowered: an argument of type double _Complex
@@ -330,7 +330,7 @@ inline-asm-1.c FAIL compile: not lowered: inline assembly other than an empty, a
 labels-1.c FAIL compile: expected an expression before 'X'
 labels-2.c FAIL compile: expected an expression before 'X'
 labels-3.c FAIL compile: expected an expression before 'X'
-limits-caselabels.c FAIL compile: not lowered: a switch of 65537 cases, past the 65536 of one switch
+limits-caselabels.c FAIL compile: nested too deeply: xcc takes 68812 levels
 limits-externdecl.c FAIL compile: xcc: a capacity is full (15, #pragma pack(push) stack (64)): build xcc with a greater xcc-* setting (tools/xcc/src/text.lisp)
 limits-fnargs.c SKIP requires run_expensive_tests
 limits-fndefn.c FAIL compile: too many parameters
