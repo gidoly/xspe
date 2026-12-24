@@ -238,7 +238,11 @@
       "no_sanitize_address" "cold" "hot" "const" "pure" "nonnull" "returns_nonnull" "malloc" "alloc_size"
       "warn_unused_result" "deprecated" "warning" "nothrow" "leaf" "fallthrough" "maybe_unused" "nodiscard" "artificial"
       "flatten" "visibility" "may_alias" "sentinel" "nonstring" "unsequenced" "reproducible" "weak"
-      "dllimport" "dllexport" "gnu_inline" "selectany" "uuid" "returns_twice" "no_instrument_function")))
+      "dllimport" "dllexport" "gnu_inline" "selectany" "uuid" "returns_twice" "no_instrument_function"
+      ;; what only tells the optimiser what not to do or may do, and leaves a correct program's meaning [GCC16]
+      "noipa" "noclone" "no_icf" "no_reorder" "externally_visible" "optimize" "no_stack_protector"
+      "no_sanitize_undefined" "no_sanitize_thread" "no_profile_instrument_function" "nomips16" "nocf_check"
+      "simd" "access" "null_terminated_string_arg" "expected_throw" "assume_aligned" "alloc_align")))
 
 (defun starts-type (i)
   (declare (type (unsigned-byte 32) i))
@@ -853,6 +857,60 @@
     (declare (type (unsigned-byte 32) n))
     (setf (ca a n) e (ca ty n) ty (ca t0 n) t0 (ca t1 n) (ca t1 e) (ca iv n) 1)
     n))
+
+(defun int-node (v t0)
+  "a node of the int constant V, from token T0"
+  (declare (type (unsigned-byte 32) v t0))
+  (let ((n (node +ca-num+ t0)))
+    (declare (type (unsigned-byte 32) n))
+    (setf (ca iv n) v (ca ty n) (ct-basic +ct-int+))
+    n))
+
+(defun builtin-constant-p (e t0)
+  "GCC's __builtin_constant_p(E): 1 where E is an integer constant expression or a string literal, and else 0,
+   which GCC allows of any expression [GCC16]. E is not evaluated."
+  (declare (type (unsigned-byte 32) e t0))
+  (int-node (if (or (= (const-int e) 1) (= (ca kind e) +ca-str+)) 1 0) t0))
+
+(defun need-choice (e)
+  "the first operand of __builtin_choose_expr: 1 where it is not 0"
+  (declare (type (unsigned-byte 32) e))
+  (cond ((= (const-int e) 1) (if (/= *cv* 0) 1 0))
+        (t (perr "__builtin_choose_expr needs an integer constant") 0)))
+
+(defun type-compatible (a0 b0)
+  "1 where the types A0 and B0, their own qualifiers apart, are compatible (C23 6.2.7)"
+  (declare (type (unsigned-byte 32) a0 b0))
+  (let ((a (ct uq a0)) (b (ct uq b0)))
+    (declare (type (unsigned-byte 32) a b))
+    (let ((ka (ct kind a)) (kb (ct kind b)))
+      (declare (type (unsigned-byte 32) ka kb))
+      (cond
+        ((= a b) 1)
+        ;; an enumerated type's underlying integer type is not kept, so it cannot be answered
+        ((or (and (= ka +ct-enum+) (/= kb +ct-enum+) (ct-is-int b))
+             (and (= kb +ct-enum+) (/= ka +ct-enum+) (ct-is-int a)))
+         (perr "__builtin_types_compatible_p of an enumerated type and an integer type is not taken") 0)
+        ((/= ka kb) 0)
+        ((= ka +ct-ptr+)
+         (if (= (ct qual (ct base a)) (ct qual (ct base b))) (type-compatible (ct base a) (ct base b)) 0))
+        ((= ka +ct-array+)
+         (if (or (< (ct count a) 0) (< (ct count b) 0) (= (ct count a) (ct count b)))
+             (type-compatible (ct base a) (ct base b))
+             0))
+        ((= ka +ct-func+)
+         (let ((ok (if (and (= (ct nf a) (ct nf b)) (= (ct variadic a) (ct variadic b)))
+                       (type-compatible (ct base a) (ct base b))
+                       0)))
+           (declare (type (unsigned-byte 32) ok))
+           (dotimes (i (ct nf a))
+             (when (= ok 1) (setq ok (type-compatible (ct fty (+ (ct fst a) i)) (ct fty (+ (ct fst b) i))))))
+           ok))
+        (t 0)))))
+
+(defun builtin-compatible-p (a b t0)
+  (declare (type (unsigned-byte 32) a b t0))
+  (int-node (type-compatible a b) t0))
 
 (defun char-literal (t0)
   "the node of the character constant at token T0"

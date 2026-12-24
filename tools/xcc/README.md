@@ -217,8 +217,15 @@ constructor. xcc defines `__xcc_ctors`, an array of their addresses in the
 order a program's start calls them (a lower N first, those without one
 last, then in the order of the files and of their definitions), ended by a
 null pointer. An attribute that changes nothing a correct program computes
-(`always_inline`, `unused`, `noreturn`, `format` ...; `attr_kept` in
-`parse.c`) is accepted; any other is refused with its name.
+(`always_inline`, `unused`, `noreturn`, `noipa` ...; `*attr-kept*` in
+`parse.lisp`) is accepted; any other is refused with its name.
+
+GCC's built-in forms of library functions are the rows of
+`*builtin-library*` (`ppdata.lisp`): each is declared with its type under the
+library's name, so a call links as the library's own.
+`__builtin_constant_p`, `__builtin_types_compatible_p` and
+`__builtin_choose_expr` are in the grammar (`cgram.lisp`).
+`__builtin_object_size` always says that the size is unknown.
 
 A call of a function the same file defines is lowered in place when the
 function has `always_inline`, is `static inline` with a body of at most 40

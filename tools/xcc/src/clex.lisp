@@ -21,6 +21,8 @@
       (void "void") (char "char") (short "short") (int "int") (float "float") (double "double") (bool "_Bool")
       (struct "struct") (union "union") (enum "enum") (static-assert "_Static_assert")
       (sizeof "sizeof") (alignof "_Alignof" "__alignof__")
+      (constant-p "__builtin_constant_p") (compatible-p "__builtin_types_compatible_p")
+      (choose-expr "__builtin_choose_expr")
       (if "if") (else "else") (while "while") (do "do") (for "for") (return "return") (break "break")
       (continue "continue") (goto "goto") (switch "switch") (case "case") (default "default")
       (asm "asm" "__asm__" "__asm")

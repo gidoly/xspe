@@ -992,7 +992,55 @@ struct udmabuf_create { uint32_t memfd; uint32_t flags; uint64_t offset; uint64_
 void *alloca(size_t n);
 ")))
   
+    ;; GCC's built-in forms of library functions [GCC16]: each is the function declared with its type, under the
+    ;; library's own name, so a call links to the program's definition or to the C library's. A row is the name,
+    ;; the result and the parameters. __SIZE_TYPE__ is defined after this text, so size_t has a name of its own.
+    (defparameter *builtin-library*
+      '(("abort" "_Noreturn void" "void") ("exit" "_Noreturn void" "int") ("_Exit" "_Noreturn void" "int")
+        ("malloc" "void *" "__xcc_size_t") ("calloc" "void *" "__xcc_size_t, __xcc_size_t")
+        ("realloc" "void *" "void *, __xcc_size_t") ("free" "void" "void *")
+        ("memcpy" "void *" "void *, const void *, __xcc_size_t")
+        ("memmove" "void *" "void *, const void *, __xcc_size_t")
+        ("mempcpy" "void *" "void *, const void *, __xcc_size_t")
+        ("memset" "void *" "void *, int, __xcc_size_t")
+        ("memcmp" "int" "const void *, const void *, __xcc_size_t")
+        ("memchr" "void *" "const void *, int, __xcc_size_t")
+        ("bzero" "void" "void *, __xcc_size_t") ("bcopy" "void" "const void *, void *, __xcc_size_t")
+        ("bcmp" "int" "const void *, const void *, __xcc_size_t")
+        ("strlen" "__xcc_size_t" "const char *") ("strcpy" "char *" "char *, const char *")
+        ("stpcpy" "char *" "char *, const char *") ("strcat" "char *" "char *, const char *")
+        ("strncpy" "char *" "char *, const char *, __xcc_size_t")
+        ("stpncpy" "char *" "char *, const char *, __xcc_size_t")
+        ("strncat" "char *" "char *, const char *, __xcc_size_t")
+        ("strcmp" "int" "const char *, const char *")
+        ("strncmp" "int" "const char *, const char *, __xcc_size_t")
+        ("strncasecmp" "int" "const char *, const char *, __xcc_size_t")
+        ("strchr" "char *" "const char *, int") ("strrchr" "char *" "const char *, int")
+        ("index" "char *" "const char *, int") ("rindex" "char *" "const char *, int")
+        ("strstr" "char *" "const char *, const char *") ("strpbrk" "char *" "const char *, const char *")
+        ("strspn" "__xcc_size_t" "const char *, const char *")
+        ("strcspn" "__xcc_size_t" "const char *, const char *")
+        ("strdup" "char *" "const char *") ("strndup" "char *" "const char *, __xcc_size_t")
+        ("printf" "int" "const char *, ...") ("fprintf" "int" "void *, const char *, ...")
+        ("sprintf" "int" "char *, const char *, ...")
+        ("snprintf" "int" "char *, __xcc_size_t, const char *, ...")
+        ("vprintf" "int" "const char *, __builtin_va_list")
+        ("vfprintf" "int" "void *, const char *, __builtin_va_list")
+        ("vsprintf" "int" "char *, const char *, __builtin_va_list")
+        ("vsnprintf" "int" "char *, __xcc_size_t, const char *, __builtin_va_list")
+        ("puts" "int" "const char *") ("putchar" "int" "int") ("fputs" "int" "const char *, void *")
+        ("fputc" "int" "int, void *") ("fwrite" "__xcc_size_t" "const void *, __xcc_size_t, __xcc_size_t, void *")
+        ("sqrt" "double" "double") ("sqrtf" "float" "float") ("floor" "double" "double")
+        ("floorf" "float" "float") ("ceil" "double" "double") ("ceilf" "float" "float")
+        ("trunc" "double" "double") ("round" "double" "double") ("rint" "double" "double")
+        ("fmod" "double" "double, double") ("fmax" "double" "double, double")
+        ("fmin" "double" "double, double") ("pow" "double" "double, double") ("exp" "double" "double")
+        ("log" "double" "double") ("sin" "double" "double") ("cos" "double" "double")
+        ("ldexp" "double" "double, int") ("frexp" "double" "double, int *") ("modf" "double" "double, double *")
+        ("modff" "float" "float, float *") ("imaxabs" "long" "long")))
+
     (defparameter *builtins-text*
+     (concatenate 'string
       "int __builtin_popcount(unsigned x); int __builtin_popcountl(unsigned long x); int __builtin_popcountll(unsigned long long x); int __builtin_clz(unsigned x); int __builtin_clzl(unsigned long x); int __builtin_clzll(unsigned long long x); int __builtin_ctz(unsigned x); int __builtin_ctzl(unsigned long x); int __builtin_ctzll(unsigned long long x); int __builtin_parity(unsigned x); int __builtin_parityl(unsigned long x); int __builtin_parityll(unsigned long long x); int __builtin_ffs(int x); int __builtin_ffsl(long x); int __builtin_ffsll(long long x); unsigned short __builtin_bswap16(unsigned short x); unsigned __builtin_bswap32(unsigned x); unsigned long long __builtin_bswap64(unsigned long long x); int __builtin_abs(int x); long __builtin_labs(long x); long long __builtin_llabs(long long x); float __builtin_fabsf(float x); double __builtin_fabs(double x); long double __builtin_fabsl(long double x); float __builtin_copysignf(float x, float y); double __builtin_copysign(double x, double y); float __builtin_inff(void); float __builtin_huge_valf(void); double __builtin_huge_val(void); long double __builtin_huge_vall(void); float __builtin_nanf(const char *s); _Bool __builtin_add_overflow(); _Bool __builtin_sub_overflow(); _Bool __builtin_mul_overflow(); void __builtin_prefetch(const void *p, ...); void __builtin___clear_cache(void *begin, void *end); _Noreturn void __builtin_unreachable(void); _Noreturn void __builtin_trap(void); int __builtin_cbc_cas128(void *addr, void *expected, unsigned long long new_lo, unsigned long long new_hi); void __builtin_cbc_wait(const volatile void *addr, unsigned int ticks); void __builtin_ia32_pause(void); void __builtin_ia32_sfence(void); void __builtin_ia32_lfence(void); void __builtin_ia32_mfence(void); int __builtin_isgreater(); int __builtin_isgreaterequal(); int __builtin_isless(); int __builtin_islessequal(); int __builtin_islessgreater(); int __builtin_isunordered(); typedef __int128 __int128_t; typedef unsigned __int128 __uint128_t; typedef char *__builtin_va_list; char *__xcc_va_area(void);
 void __atomic_thread_fence(); void __atomic_signal_fence(); _Bool __atomic_always_lock_free(); _Bool __atomic_is_lock_free(); _Bool __atomic_test_and_set(); void __atomic_clear(); int __atomic_load_n(); void __atomic_load(); void __atomic_store_n(); void __atomic_store(); int __atomic_exchange_n(); void __atomic_exchange(); _Bool __atomic_compare_exchange_n(); _Bool __atomic_compare_exchange(); int __atomic_fetch_add(); int __atomic_fetch_sub(); int __atomic_fetch_and(); int __atomic_fetch_or(); int __atomic_fetch_xor(); int __atomic_fetch_nand(); int __atomic_add_fetch(); int __atomic_sub_fetch(); int __atomic_and_fetch(); int __atomic_or_fetch(); int __atomic_xor_fetch(); int __atomic_nand_fetch();
 int __sync_fetch_and_add(); int __sync_fetch_and_sub(); int __sync_fetch_and_and(); int __sync_fetch_and_or(); int __sync_fetch_and_xor(); int __sync_fetch_and_nand(); int __sync_add_and_fetch(); int __sync_sub_and_fetch(); int __sync_and_and_fetch(); int __sync_or_and_fetch(); int __sync_xor_and_fetch(); int __sync_nand_and_fetch(); int __sync_val_compare_and_swap(); _Bool __sync_bool_compare_and_swap(); int __sync_lock_test_and_set(); void __sync_lock_release(); void __sync_synchronize(void);
@@ -1009,7 +1057,24 @@ int __sync_fetch_and_add(); int __sync_fetch_and_sub(); int __sync_fetch_and_and
 #define __builtin_va_end(a) ((void)(a))
 #define __builtin_va_copy(d, s) ((void)((d) = (s)))
 #define __builtin_offsetof(t, m) ((__SIZE_TYPE__)&((t*)0)->m)
-"))
+"
+      ;; the other __builtin_ forms that the language itself can say [GCC16]: the object size is unknown, which
+      ;; is (size_t)-1 for the types 0 and 1 and 0 for 2 and 3, and its argument is not evaluated
+      "#define __builtin_object_size(p, t) ((void)sizeof((p) != 0), ((t) & 2 ? (__SIZE_TYPE__)0 : (__SIZE_TYPE__)-1))
+#define __builtin_expect_with_probability(e, c, p) (e)
+#define __builtin_assume_aligned(p, ...) ((void *)(p))
+#define __builtin_inf() __builtin_huge_val()
+#define __builtin_infl() __builtin_huge_vall()
+typedef __typeof__(sizeof 0) __xcc_size_t;
+int __builtin_isnan(double x) __asm__(\"__cf_isnan\");
+int __builtin_isinf(double x) __asm__(\"__cf_isinf\");
+int __builtin_isfinite(double x) __asm__(\"__cf_isfinite\");
+int __builtin_signbit(double x) __asm__(\"__cf_signbit\");
+"
+      (format nil "~{~A~}"
+              (mapcar (lambda (r)
+                        (format nil "~A __builtin_~A(~A) __asm__(~S);~%" (second r) (first r) (third r) (first r)))
+                      *builtin-library*)))))
 
 (defconstant +npreludes+ #.(length *preludes*))
 

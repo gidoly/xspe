@@ -299,6 +299,12 @@
     (when (= x l) (setq x 0))
     (setq len (+ len (- l 2 x)))))
 (defact a-str (setq *v* (str-literal t0 len cp)))
+(defact a-constant-p (setq *v* (builtin-constant-p *v* t0)))
+(defact a-first-type (setq n *v*))
+(defact a-compatible-p (setq *v* (builtin-compatible-p n *v* t0)))
+(defact a-choice (setq n (need-choice *v*)))
+(defact a-choose-first (setq pick *v*))
+(defact a-choose-second (when (= n 0) (setq pick *v*)) (setq *v* pick))
 (defact a-paren
   ;; keep the parentheses in the span
   (setf (ca t0 *v*) t0 (ca t1 *v*) (- (ps i) 1)))
@@ -870,6 +876,11 @@ primary-expression =
   | STRING < a-str-piece > { STRING < a-str-piece > }! < a-str >
   | '(' expression ')' < a-paren >
   | IDENT < a-name >
+  (* GNU's built-in forms that take a type, or choose by a constant [GCC16] *)
+  | '__builtin_constant_p' '(' assignment-expression ')' < a-constant-p >
+  | '__builtin_types_compatible_p' '(' type-name < a-first-type > ',' type-name ')' < a-compatible-p >
+  | '__builtin_choose_expr' '(' conditional-expression < a-choice > ','
+        assignment-expression < a-choose-first > ',' assignment-expression ')' < a-choose-second >
   | ~ ^ a-bad-primary ^ ;
 postfix-tail =
     { '[' expression < a-index-expr > ']' < a-index >
@@ -1064,7 +1075,7 @@ initializer =
                  ("logical-or-expression" (t0 (ps i)) (l 0) (op 0))
                  ("cast-expression" (t0 (ps i)) (ty 0) (n 0))
                  ("unary-expression" (t0 (ps i)) (ty 0) (n 0) (op 0))
-                 ("primary-expression" (t0 (ps i)) (len 0 (signed-byte 64)) (cp 0))
+                 ("primary-expression" (t0 (ps i)) (len 0 (signed-byte 64)) (cp 0) (n 0) (pick 0))
                  ("postfix-tail" (n *n0*) (t0 *pt0*) (e 0) (mk 0) (ft 0) (k 0))
                  ("statement" (t0 0) (n 0) (c 0) (a 0) (b 0) (sc 0) (v 0 (signed-byte 64)))
                  ("compound-statement" (t0 (ps i)) (mk (lmark)) (sc 0))

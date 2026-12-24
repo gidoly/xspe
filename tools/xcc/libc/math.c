@@ -29,6 +29,10 @@ static double of_bits(uint64_t b) { double x; memcpy(&x, &b, sizeof x); return x
 double __xcc_sqrt(double x);
 
 int __cf_signbit(double x) { return (int)(bits_of(x) >> 63); }
+/* <math.h>'s classes (C99 7.12.3), of a float converted to double too */
+int __cf_isnan(double x) { return (bits_of(x) << 1) > 0xFFE0000000000000ull; }
+int __cf_isinf(double x) { return (bits_of(x) << 1) == 0xFFE0000000000000ull; }
+int __cf_isfinite(double x) { return (bits_of(x) << 1) < 0xFFE0000000000000ull; }
 double fabs(double x) { return of_bits(bits_of(x) & ~(1ull << 63)); }
 double sqrt(double x) { return __xcc_sqrt(x); }
 
