@@ -5,7 +5,7 @@
 #         -DOUT_LIST=<a file that gets the paths, one a line> -P srcs.cmake
 # targets.lisp and cpumodel.lisp are generated (targets.cmake, cpumodel.cmake). It sets xcc_lisp.
 set(xcc_lisp)
-foreach(f src/core/package.lisp src/core/types.lisp src/core/bits.lisp src/core/host.lisp src/core/console.lisp
+foreach(f src/core/package.lisp src/core/types.lisp src/core/abi.lisp src/core/bits.lisp src/core/host.lisp src/core/console.lisp
         src/core/setting.lisp src/core/mem.lisp src/core/float.lisp src/lib/package.lisp src/lib/hosts.lisp
         src/run/package.lisp src/run/hosts.lisp
         tools/xcc/ebnf/package.lisp tools/xcc/ebnf/read.lisp tools/xcc/ebnf/first.lisp tools/xcc/ebnf/emit.lisp

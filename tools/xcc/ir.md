@@ -77,10 +77,24 @@ wider than a register.
 ## Calls
 
 One convention serves every front end, so that the languages call each other (README.md, "The lowering"):
-arguments in r0 to r7, the rest in an area that r9 names, an aggregate result at the address in r8. The IR has
-`ir-call-label`, `ir-call-reg`, `ir-call-host`, `ir-sys`, the two ends of a function (`ir-prologue`,
-`ir-epilogue`) and what a call keeps (`ir-keep-across`, `ir-bring-back`). Placing the arguments is still in the
-front end, because an argument's kind (a promoted variadic one, a copy the callee owns) is the language's.
+arguments in r0 to r7, the rest in an area that r9 names, an aggregate result at the address in r8. Its facts are
+the ABI `xcc` of `src/core/abi.lisp`: `ir.lisp` reads them and states none.
+
+A front end says which values are arguments and results. `ircall.lisp` places them:
+
+| Side | Say | With |
+| --- | --- | --- |
+| Caller | the area of the arguments that have no register | `ir-args-area`, `ir-slot-bytes`, then `ir-arg-word` or `ir-arg-block` for each |
+| Caller | what a call keeps | `ir-keep-across`, `ir-bring-back` |
+| Caller | the arguments just before the call, then the call | `ir-pass-args`, then `ir-call-label`, `ir-call-reg` or `ir-call-host` |
+| Callee | where parameter i is | `ir-param` |
+| Callee | the address of an aggregate result, of the variable arguments | `ir-save-result`, `ir-save-va`, `ir-va-start` |
+| Callee | the result | `ir-return-value`, `ir-return-block` |
+| Both | the two ends of a function, a system call | `ir-prologue`, `ir-epilogue`, `ir-sys-values` |
+
+What an argument is stays the language's: its promotions and conversions, which arguments are named, and the copy
+of a named aggregate that the callee owns. A front end names no register of the convention
+(`tests/xcc/irseam.cmake`).
 
 ## What the later languages need
 
@@ -103,7 +117,7 @@ front end, because an argument's kind (a promoted variadic one, a copy the calle
 * **Temporaries** are not allocated: they are the front end's stack of registers.
 * **Static data.** `lobj.lisp` still places objects and writes initialisers from C types. Bytes and relocations
   belong in the IR, with COMDAT folding for templates, when C++ needs them.
-* **Argument placement, `setjmp`, `va_list`** are in the C front end, written with IR operations.
+* **`setjmp`** is in the C front end, written with IR operations.
 * **Vectors, 128-bit values, `long double`, big-endian targets.** xcc refuses them today.
 * **Debug types.** Only source lines.
 

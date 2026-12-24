@@ -919,6 +919,7 @@ set(xcc_ebnf_lisp ${PROJECT_SOURCE_DIR}/src/core/package.lisp ${PROJECT_SOURCE_D
 # the shared IR (tools/xcc/ir.md): its declarations load alone; a constant operand outside its class stops the
 # build; the C front end emits words through it alone
 set(xcc_ir_lisp ${PROJECT_SOURCE_DIR}/src/core/package.lisp ${PROJECT_SOURCE_DIR}/src/core/types.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/abi.lisp
     ${PROJECT_SOURCE_DIR}/src/core/bits.lisp ${PROJECT_SOURCE_DIR}/tools/xcc/ebnf/package.lisp
     ${PROJECT_SOURCE_DIR}/tools/xcc/src/package.lisp ${PROJECT_SOURCE_DIR}/tools/xcc/src/ir.lisp)
 xspe_eval_test(xcc_ir ${xcc_ir_lisp} ${CMAKE_CURRENT_LIST_DIR}/ir.lisp)

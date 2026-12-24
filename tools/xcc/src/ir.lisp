@@ -41,12 +41,13 @@
 (defconstant +o-halt+ #x3F)
 
 ;;; ---- the convention -------------------------------------------------------------------------------------
-;;; lower.c's, which every front end shares, so that a function of one language calls one of another.
+;;; lower.c's, which every front end shares, so that a function of one language calls one of another. The
+;;; facts are the ABI's (src/core/abi.lisp, DEFABI XCC): what follows reads them and states none of its own.
 
-(defconstant +r-lr+ 254 "the return address")
-(defconstant +r-sp+ 255 "the stack pointer")
-(defconstant +r-res+ 8 "where a struct or union result goes")
-(defconstant +r-va+ 9 "the area of the variable arguments")
+(defconstant +r-lr+ (abi-number xcc :link) "the return address")
+(defconstant +r-sp+ (abi-number xcc :sp) "the stack pointer")
+(defconstant +r-res+ (abi-number xcc :struct-result) "where a struct or union result goes")
+(defconstant +r-va+ (abi-number xcc :stack-args) "the area of the arguments that are not in registers")
 (defconstant +r-t+ 16 "the first expression register")
 (defconstant +maxd+ 60 "the deepest expression value")
 ;; the register file of cbc (src/isa/cbc/state.lisp's DEFREGS: tests/xcc/irseam.cmake compares them), one class
@@ -54,13 +55,20 @@
 (defconstant +reg-width+ 64)
 ;; what the convention makes of it: the allocator (irreg.lisp) takes its facts from here
 (defconstant +r-obj+ 80 "the first register of an object")
-(defconstant +r-obj-end+ 252 "one past the last")
-(defconstant +r-cs+ 244 "from here to +R-CS-END+ the callee saves what it uses")
-(defconstant +r-cs-end+ 252)
+(defconstant +r-tp+ (abi-reserved-number xcc :tls) "the thread pointer: the host sets it per thread")
+(defconstant +r-obj-end+ +r-tp+ "one past the last")
+;; the registers the callee saves, without the stack pointer, which the frame gives back
+(defconstant +r-cs+ #.(reduce #'min (remove (abi-reg-number 'xcc (abi 'xcc :sp)) (abi-callee-saved-numbers 'xcc)))
+  "from here to +R-CS-END+ the callee saves what it uses")
+(defconstant +r-cs-end+
+  #.(1+ (reduce #'max (remove (abi-reg-number 'xcc (abi 'xcc :sp)) (abi-callee-saved-numbers 'xcc)))))
 (defconstant +nobj+ (- +r-obj-end+ +r-obj+))
-(defconstant +r-tp+ 252 "the thread pointer: the host sets it per thread")
-(defconstant +r-scr+ 253 "a big frame's offsets, past 16 bits")
-(defconstant +maxarg+ 8)
+(defconstant +r-scr+ (abi-reserved-number xcc :assembler) "a big frame's offsets, past 16 bits")
+;; IR-PASS-ARGS moves argument i to register i
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (unless (loop for r in (abi-arg-numbers 'xcc) for i from 0 always (= r i))
+    (error "ir: the argument registers of the ABI xcc are not r0 up")))
+(defconstant +maxarg+ #.(length (abi-args 'xcc :int)))
 (defconstant +host-maxarg+ 12 "hcall uses r0..r11 for scalars, with no aggregate result or va area")
 
 ;; a fence's kind, in the place of the width (src/isa/cbc/atomic.lisp)

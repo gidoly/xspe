@@ -319,11 +319,11 @@
 
 (defun va-slot (t0)
   "the bytes an argument of type T0 takes in the area of variable arguments, after the default promotions (an
-   array or a string literal is its address): a multiple of 8"
+   array or a string literal is its address)"
   (declare (type (unsigned-byte 32) t0))
   (let ((t1 (if (isagg t0) t0 (argpromote t0))))
     (declare (type (unsigned-byte 32) t1))
-    (* (ceiling (objsize t1 "a variable argument") 8) 8)))
+    (ir-slot-bytes (objsize t1 "a variable argument"))))
 
 (defun callee-builtin (n)
   "the name of the call N's callee when it is a function that no file defines (a built-in the lowering
@@ -344,7 +344,7 @@
     (when (or (= nm 0) (not (name-is (- nm 1) "__xcc_va_area"))) (return-from va-area 0))
     (if (= (ct variadic (lw fty)) 0)
         (lrefuse "va_start in a function without variable arguments")
-        (ir-load 3 (rr d) +r-sp+ (ir-frame-off (lw fva))))
+        (ir-va-start (rr d) (lw fva)))
     1))
 
 (defun argument (n ft i d)
@@ -405,10 +405,7 @@
     (loop for i from 1 below na
           do (argument n ft i (+ d i -1))
              (unless (lw-ok) (return-from sys-call 1)))
-    (ir-keep-across d (keep n +ir-save+))
-    (loop for i from 1 below na do (ir-move (- i 1) (rr (+ d i -1))))
-    (ir-sys k)
-    (ir-bring-back d (keep n +ir-restore+))
+    (ir-sys-values n d k (- na 1))
     1))
 
 (defun jmp-call (n d)
@@ -1189,25 +1186,24 @@
       (argument n ft i (+ d i))
       (unless (lw-ok) (return-from call 0)))
     (when (< nreg na)
-      (let ((size (* 8 (- named nreg))))
-        (declare (type (unsigned-byte 32) size))
+      (let ((vbytes 0))
+        (declare (type (unsigned-byte 32) vbytes))
         (loop for i from named below na
-              do (setq size (+ size (va-slot (ca ty (ca lst (+ (ca b n) i))))))
+              do (setq vbytes (+ vbytes (va-slot (ca ty (ca lst (+ (ca b n) i))))))
                  (unless (lw-ok) (return-from call 0)))
-        (setq area (ir-frame-alloc size 8) at area)
+        (setq area (ir-args-area named nreg vbytes) at area)
         (loop for i from nreg below named
               do (argument n ft i (+ d nreg))
                  (unless (lw-ok) (return-from call 0))
-                 (ir-store 3 (rr (+ d nreg)) +r-sp+ (ir-frame-off at))
-                 (setq at (+ at 8)))
+                 (setq at (ir-arg-word (rr (+ d nreg)) at)))
         (loop for i from named below na
               do (let* ((a (ca lst (+ (ca b n) i))) (t1 (ca ty a)) (dv (+ d nreg)))
                    (declare (type (unsigned-byte 32) a t1 dv))
                    (if (isagg t1)
                        (progn (gen a dv)
                               (unless (lw-ok) (return-from call 0))
-                              (ir-lea (rr (+ dv 1)) +r-sp+ (ir-frame-off at))
-                              (ir-copy (rr (+ dv 1)) (rr dv) (ct size (ct-unqual t1)) (ct align (ct-unqual t1)) (+ dv 2)))
+                              (setq at (ir-arg-block at (rr dv) (ct size (ct-unqual t1)) (ct align (ct-unqual t1))
+                                                     (+ dv 1))))
                        (let ((pt (argpromote t1)))
                          (declare (type (unsigned-byte 32) pt))
                          (need pt "a variable argument")
@@ -1215,9 +1211,8 @@
                          (gen a dv)
                          (unless (lw-ok) (return-from call 0))
                          (conv (rr dv) t1 pt (rr (+ dv 1)))
-                         (ir-store 3 (rr dv) +r-sp+ (ir-frame-off at))))
-                   (unless (lw-ok) (return-from call 0))
-                   (setq at (+ at (va-slot t1)))))))
+                         (setq at (ir-arg-word (rr dv) at))))
+                   (unless (lw-ok) (return-from call 0))))))
     (cond (host-call
            (when (isagg rt)
              (lrefuse "a call of the host function " (:name (sy name (ca iv callee))) ", which returns a struct")
@@ -1236,9 +1231,7 @@
     ;; comes back
     (unless (noreturn-call-p n)
       (ir-keep-across d (keep n +ir-save+)))
-    (dotimes (i nreg) (ir-move i (rr (+ d i))))
-    (when (< nreg na) (ir-lea +r-va+ +r-sp+ (ir-frame-off area)))
-    (when (isagg rt) (ir-lea +r-res+ +r-sp+ (ir-frame-off res)))
+    (ir-pass-args d nreg (< nreg na) area (isagg rt) res)
     (cond (host-call (ir-call-host hk))
           (direct-call
            (ir-call-label direct)
