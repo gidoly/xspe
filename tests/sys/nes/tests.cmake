@@ -6,7 +6,7 @@
 # kit's options (--tv's refusal, --saves). PAL's clocks are nes_dev's last cases.
 if(XSPE_MACHINE STREQUAL "nes")
     set(nes_t ${CMAKE_CURRENT_LIST_DIR})
-    set(nes_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502} ${XSPE_NES})
+    set(nes_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_M6502} ${XSPE_PPU2C02} ${XSPE_NES})
     xspe_picture_tests(nes ${nes_lisp})     # the picture (src/isa/ppu2c02) while its registers are written: its hashes, its graph
     xspe_eval_test(nes_dev ${nes_lisp} ${nes_t}/dev.lisp)
     # the battery RAM's file: none, whole, longer, half, a full disk, one that cannot be read (tests/lib/onefile.lisp)
