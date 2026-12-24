@@ -144,3 +144,37 @@ void eh_cancelled(void)
 	eh_wait();
 	eh_say(-1);
 }
+
+/* recursion with no end, run by `eh deep` and `eh uncaught` alone (the C compiler's build would fault): by name,
+ * through a pointer, and through the host and back; each frame counts itself in and its cleanup counts it out */
+void eh_in(void);
+void eh_out(void);
+long eh_back(long (*f)(long), long n);
+static void leave(long *p) { eh_out(); (void)p; }
+#define IN __attribute__((cleanup(leave))) long one = 1; eh_in()
+long eh_bottomless(long n)
+{
+	IN;
+	return eh_bottomless(n + 1) + one;
+}
+long (*volatile eh_deeper)(long);
+static long pointed(long n)
+{
+	IN;
+	return eh_deeper(n + 1) + one;
+}
+long eh_by_pointer(long n)
+{
+	eh_deeper = pointed;
+	return pointed(n);
+}
+long eh_bounce(long n)
+{
+	IN;
+	return eh_back(eh_bounce, n + 1) + one;
+}
+long eh_bounded(long n)
+{
+	IN;
+	return n ? eh_bounded(n - 1) + one : 0;
+}

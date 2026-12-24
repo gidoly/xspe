@@ -54,6 +54,20 @@ if(NOT rc EQUAL 0 OR NOT cc_out STREQUAL out)
     message(FATAL_ERROR "eh.c by ${CC} prints (${rc}):\n${cc_out}\nand by xcc:\n${out}")
 endif()
 
+# recursion with no end: the runtime raises past the thread's stack limit
+execute_process(COMMAND ${OUT}_eh deep OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)
+string(CONCAT want "name: caught, every frame left, deep\nname: caught, every frame left, deep\nname: as deep again\n"
+    "pointer: caught, every frame left, deep\npointer: caught, every frame left, deep\npointer: as deep again\n"
+    "host: caught, every frame left, deep\nhost: caught, every frame left, deep\nhost: as deep again\n"
+    "bounded: 5000, every frame left\nat exit: every frame left, deep\n")
+if(NOT rc EQUAL 0 OR NOT out STREQUAL want)
+    message(FATAL_ERROR "${OUT}_eh deep (${rc}):\n${out}${err}")
+endif()
+execute_process(COMMAND ${OUT}_eh uncaught OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)
+if(NOT rc EQUAL 3 OR NOT err MATCHES "native stack overflow" OR NOT out STREQUAL "at exit: every frame left, deep\n")
+    message(FATAL_ERROR "${OUT}_eh uncaught (${rc}):\n${out}${err}")
+endif()
+
 build(plain)
 execute_process(COMMAND ${OUT}_plain OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc TIMEOUT 120)
 if(rc EQUAL 0 OR NOT "${err}" MATCHES "terminate called")

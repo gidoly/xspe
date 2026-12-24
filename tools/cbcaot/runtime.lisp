@@ -200,6 +200,12 @@
     (cbc-store 64 (+ at 128) (aref (cbc-r cpu) +reg-sp+)))
   nil)
 
+;; The lowest host stack pointer a call of SLOT's run may be made at, 0 none: past it the call raises (runtime.c).
+(define-entry aot-eh-limit "aot_eh_limit" (slot limit)
+  (declare (type u32 slot) (type u64 limit))
+  (setf (isa.cbc::cbc-rsp-lim (aref *aot-cpus* slot)) limit)
+  nil)
+
 (define-entry aot-eh-restore "aot_eh_restore" (slot at)
   (declare (type u32 slot) (type u64 at))
   (let ((cpu (aref *aot-cpus* slot)))

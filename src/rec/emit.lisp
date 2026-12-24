@@ -152,10 +152,12 @@
 ;; unwind tables (aoteh.lisp): the block's calls that one describes, and where the stubs and a thunk change the frame
 (declaim (type u8 *rec-eh*)
          (type u32 *rec-eh-n* *rec-aot-stub-frame* *rec-aot-stub-frame-end* *rec-aot-thunk-sub* *rec-aot-thunk-add*)
+         (type u32 *rec-eh-overflow*)
          (type u64 *rec-eh-pad-pc*)
          (type (simple-array u32 (4)) *rec-eh-start* *rec-eh-end* *rec-eh-a* *rec-eh-b*)
          (type (simple-array u8 (4)) *rec-eh-kind*) (type (simple-array u64 (4)) *rec-eh-pad*))
 (defparameter *rec-eh* 0 "1: the ahead-of-time object has unwind tables")
+(defparameter *rec-eh-overflow* 0 "the symbol of the runtime's raise of a native stack overflow")
 (defparameter *rec-eh-pad-pc* 0 "the landing pad of the call being written, 0 for none")
 (defparameter *rec-eh-n* 0)
 (defparameter *rec-eh-start* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)
