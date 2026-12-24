@@ -17,7 +17,6 @@ picture src/isa/psxgpu/raster.lisp
 picture src/isa/rdp/geom.lisp
 picture src/isa/rdp/raster.lisp
 picture src/isa/voodoo/raster.lisp
-picture src/sys/a2600/tia.lisp
 picture src/sys/amiga/custom.lisp
 picture src/sys/apple2/video.lisp
 picture src/sys/arcadia/uvi.lisp

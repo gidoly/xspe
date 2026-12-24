@@ -52,13 +52,9 @@
 (defconstant +blank-end+ 68)      ; the line's horizontal blank [TIAHWNOTES]
 (defconstant +blank-late+ 76)     ; and with the HMOVE comb: eight clocks more [VCSFACTS tia.md]
 
-;; the picture: one pixel a row, 160 across, the region's window's rows (README.md, a
-;; choice; the TIA has no frame buffer of its own, this one is ours, for the presenter)
+;; the picture: 160 dots across, the region's window's rows (README.md, a choice)
 (defconstant +win-w+ 160)
 (defconstant +win-h+ 264)
-
-(declaim (type (simple-array (unsigned-byte 32) (42240)) *pix*))
-(defparameter *pix* (make-array 42240 :element-type '(unsigned-byte 32) :initial-element #x000000FF))
 
 (defun win-first ()
   "the window's first row, counted from a frame's first line (its VSYNC's end)"
@@ -68,18 +64,8 @@
   "the window's rows: 228 on NTSC, 264 on PAL/SECAM (README.md, a choice)"
   (if (/= *region* +ntsc+) +win-h+ 228))
 
-;; the collision latches, one byte each as the read registers put them
-;; ([SPG read summary; 2K6SPECS "Video Collision"]); D7 and D6 are a pair
-;; except in CXBLPF, which has D6 unused
-(defconstant +cx-m0p+ 0)              ; CXM0P: D7 M0-P1, D6 M0-P0
-(defconstant +cx-m1p+ 1)              ; CXM1P: D7 M1-P0, D6 M1-P1
-(defconstant +cx-p0fb+ 2)             ; CXP0FB: D7 P0-PF, D6 P0-BL
-(defconstant +cx-p1fb+ 3)             ; CXP1FB: D7 P1-PF, D6 P1-BL
-(defconstant +cx-m0fb+ 4)             ; CXM0FB: D7 M0-PF, D6 M0-BL
-(defconstant +cx-m1fb+ 5)             ; CXM1FB: D7 M1-PF, D6 M1-BL
-(defconstant +cx-blpf+ 6)             ; CXBLPF: D7 BL-PF (D6 unused)
-(defconstant +cx-ppmm+ 7)             ; CXPPMM: D7 P0-P1, D6 M0-M1
-
+;; the collision latches, one byte each as the read registers $00 to $07 put them: D7 and D6 are a pair each
+;; (src/isa/tia/pixel.lisp has them), but CXBLPF's D6 is unused [SPG read summary; 2K6SPECS "Video Collision"]
 (declaim (type u16 *hclk* *hbrelease*) (type u64 *cclk*) (type u8 *vsync* *wsync*)
          (type (simple-array (unsigned-byte 8) (45)) *tia-r*)
          (type (simple-array (unsigned-byte 8) (8)) *cx*)
@@ -422,80 +408,61 @@
 
 (defun tia-pf-latch ()
   "latch the playfield's three registers for the cell that starts now"
-  (setf (aref *pf-lat* 0) (aref *tia-r* #x0D)
-        (aref *pf-lat* 1) (aref *tia-r* #x0E)
-        (aref *pf-lat* 2) (aref *tia-r* #x0F))
+  (dotimes (i 3)
+    (declare (type u8 i))
+    (unless (= (aref *pf-lat* i) (aref *tia-r* (+ #x0D i)))
+      (setf (aref *pf-lat* i) (aref *tia-r* (+ #x0D i)))
+      (tia-picture-changed)))
   nil)
 
-(defun tia-pf-pixel (x)
-  "T when the playfield lights pixel X: its 20 cells over the left half (PF0's high
-   nibble reversed, PF1's bits from D7 down, PF2's from D0 up), and over the right
-   the same 20 cells in the same order or, with CTRLPF D0 set, their mirror
-   [SPG 5.0; VCSFACTS tia.md]"
-  (declare (type u32 x))
-  (let* ((right (>= x 80))
-         (reflect (and right (/= (logand (tia-ctrlpf) 1) 0)))
-         (cell (if (not right)
-                   (ash x -2)
-                   (if reflect (- 19 (ash (- x 80) -2)) (ash (- x 80) -2))))
-         (b 0))
-    (declare (type u32 cell) (type u8 b))
-    (cond ((< cell 4) (setq b (ldb (byte 1 (+ 4 cell)) (aref *pf-lat* 0))))
-          ((< cell 12) (setq b (ldb (byte 1 (- 11 cell)) (aref *pf-lat* 1))))
-          (t (setq b (ldb (byte 1 (- cell 12)) (aref *pf-lat* 2)))))
-    b))
-
 ;;; ---- the pixel and the collisions -----------------------------------------------------------------
+;;; What a dot shows, and which things are at one dot, is src/isa/tia/pixel.lisp. A pair is latched each clock from
+;;; the serial outputs, gated only by VBLANK D1, not by horizontal blank or the comb [SPG 10.0; VCSFACTS tia.md,
+;;; section 14]: pair N is D7 (N even) or D6 of the collision register N / 2.
 
-(defun tia-pixel (p0 p1 m0 m1 bl pf x)
-  "the colour byte of the pixel X from the six objects' outputs: the priority
-   encoder's choice [SPG TIA 1A 8.5C and 9B; 2K6SPECS]"
-  (declare (type u8 p0 p1 m0 m1 bl pf) (type u32 x))
-  (if (/= (logand (aref *tia-r* 1) 2) 0)
-      0
-      (if (= (logand (tia-ctrlpf) 4) 0)
-          (cond ((or (= p0 1) (= m0 1)) (aref *tia-r* #x06))       ; COLUP0
-                ((or (= p1 1) (= m1 1)) (aref *tia-r* #x07))       ; COLUP1
-                ((= bl 1) (aref *tia-r* #x08))                     ; COLUPF
-                ((= pf 1) (if (= (logand (tia-ctrlpf) 2) 0)
-                              (aref *tia-r* #x08)                  ; COLUPF
-                              (if (< x 80) (aref *tia-r* #x06)     ; the score mode
-                                  (aref *tia-r* #x07))))
-                (t (aref *tia-r* #x09)))                           ; COLUBK
-          (cond ((or (= pf 1) (= bl 1))
-                 (if (= pf 1)
-                     (if (= (logand (tia-ctrlpf) 2) 0) (aref *tia-r* #x08)   ; COLUPF
-                         (if (< x 80) (aref *tia-r* #x06)                    ; the score mode
-                             (aref *tia-r* #x07)))
-                     (aref *tia-r* #x08)))                                    ; the ball keeps it
-                ((or (= p0 1) (= m0 1)) (aref *tia-r* #x06))
-                ((or (= p1 1) (= m1 1)) (aref *tia-r* #x07))
-                (t (aref *tia-r* #x09))))))
+(define-layer-rows tia-picture isa.tia:picture
+  (:now +win-w+ (win-height))
+  (r i (aref *tia-r* i))
+  (latch i (aref *pf-lat* i))
+  (colours i (ash (pal-byte (* i 2)) -8))
+  (collision n (setf (aref *cx* (ash n -1)) (logior (aref *cx* (ash n -1)) (if (logtest n 1) #x40 #x80)))))
 
-(defun tia-collide (p0 p1 m0 m1 bl pf)
-  "latch this clock's collision pairs: the serial outputs, gated only by VBLANK D1,
-   not by horizontal blank or the comb [SPG 10.0; VCSFACTS tia.md, section 14]"
-  (declare (type u8 p0 p1 m0 m1 bl pf))
-  (when (= p0 1)
-    (when (= p1 1) (setf (aref *cx* +cx-ppmm+) (logior (aref *cx* +cx-ppmm+) #x80)))
-    (when (= pf 1) (setf (aref *cx* +cx-p0fb+) (logior (aref *cx* +cx-p0fb+) #x80)))
-    (when (= bl 1) (setf (aref *cx* +cx-p0fb+) (logior (aref *cx* +cx-p0fb+) #x40))))
-  (when (= p1 1)
-    (when (= pf 1) (setf (aref *cx* +cx-p1fb+) (logior (aref *cx* +cx-p1fb+) #x80)))
-    (when (= bl 1) (setf (aref *cx* +cx-p1fb+) (logior (aref *cx* +cx-p1fb+) #x40))))
-  (when (= m0 1)
-    (when (= p0 1) (setf (aref *cx* +cx-m0p+) (logior (aref *cx* +cx-m0p+) #x40)))
-    (when (= p1 1) (setf (aref *cx* +cx-m0p+) (logior (aref *cx* +cx-m0p+) #x80)))
-    (when (= pf 1) (setf (aref *cx* +cx-m0fb+) (logior (aref *cx* +cx-m0fb+) #x80)))
-    (when (= bl 1) (setf (aref *cx* +cx-m0fb+) (logior (aref *cx* +cx-m0fb+) #x40)))
-    (when (= m1 1) (setf (aref *cx* +cx-ppmm+) (logior (aref *cx* +cx-ppmm+) #x40))))
-  (when (= m1 1)
-    (when (= p0 1) (setf (aref *cx* +cx-m1p+) (logior (aref *cx* +cx-m1p+) #x80)))
-    (when (= p1 1) (setf (aref *cx* +cx-m1p+) (logior (aref *cx* +cx-m1p+) #x40)))
-    (when (= pf 1) (setf (aref *cx* +cx-m1fb+) (logior (aref *cx* +cx-m1fb+) #x80)))
-    (when (= bl 1) (setf (aref *cx* +cx-m1fb+) (logior (aref *cx* +cx-m1fb+) #x40))))
-  (when (and (= bl 1) (= pf 1))
-    (setf (aref *cx* +cx-blpf+) (logior (aref *cx* +cx-blpf+) #x80)))
+(defun tia-row ()
+  "the window's row that the beam is on; past the last one outside the window"
+  (wrap 32 (- *frame-lines* (win-first))))
+
+(defun tia-row-over (row x)
+  "ROW ends at dot X: it is dark from there on"
+  (declare (type u32 row x))
+  (when (< row (win-height))
+    (loop while (< x +win-w+) do
+      (tia-picture-dot x row 0 0 0 0 0 1)
+      (setq x (+ x 1)))
+    (tia-picture-line row))
+  nil)
+
+(defun tia-line-over (x)
+  "the beam's row ends at dot X"
+  (declare (type u32 x))
+  (tia-row-over (tia-row) x)
+  nil)
+
+(defun tia-line-stop ()
+  "the row ends where the beam stands"
+  (tia-line-over (if (>= *hclk* +blank-end+) (- *hclk* +blank-end+) 0)))
+
+(defun tia-frame-stop ()
+  "the frame ends where the beam stands: the row that it has begun, if any, ends there, and the rows that it never came to are
+   dark. A frame that had no row at all leaves the picture as it is"
+  (when (>= *frame-lines* (win-first))
+    (let ((row (tia-row)))
+      (declare (type u32 row))
+      (when (> *hclk* +blank-end+)
+        (tia-line-stop)
+        (setq row (+ row 1)))
+      (loop while (< row (win-height)) do
+        (tia-row-over row 0)
+        (setq row (+ row 1)))))
   nil)
 
 ;;; ---- the motion clocks ---------------------------------------------------------------------------
@@ -648,17 +615,7 @@
 
 (defun tia-rsync-restart ()
   "the RSYNC's restart: the line's undrawn pixels black, and the next line starts"
-  (let ((drawn (if (>= *hclk* +blank-end+) (- *hclk* +blank-end+) 0)))
-    (declare (type u16 drawn))
-    (when (>= *frame-lines* (win-first))
-      (let ((row (- *frame-lines* (win-first))))
-        (declare (type u32 row))
-        (when (< row +win-h+)
-          (let ((x drawn))
-            (declare (type u16 x))
-            (loop while (< x +win-w+) do
-              (setf (aref *pix* (+ (* row +win-w+) x)) (pal-byte 0))
-              (setq x (+ x 1))))))))
+  (tia-line-stop)
   (tia-line-start)
   nil)
 
@@ -667,8 +624,9 @@
    objects' MOTCK edges, and the line's advance [TIAHWNOTES; VCSFACTS tia.md]"
   (let* ((pos *hclk*)
          (motck (if (>= (mod (+ pos 1) +line-clocks+) *hbrelease*) 1 0))
-         (p0 0) (p1 0) (m0 0) (m1 0) (bl 0) (pf 0))
-    (declare (type u16 pos) (type u8 motck p0 p1 m0 m1 bl pf))
+         (dark (if (>= pos *hbrelease*) 0 1)) (x (if (>= pos +blank-end+) (- pos +blank-end+) 0))
+         (p0 0) (p1 0) (m0 0) (m1 0) (bl 0))
+    (declare (type u16 pos x) (type u8 motck dark p0 p1 m0 m1 bl))
     (tia-write-apply)
     (tia-reset-apply)
     (tia-audio-tick)
@@ -677,27 +635,16 @@
       (declare (type u8 i))
       (setf (aref *merge* i) 0))
     (tia-move-step motck)
-    (when (and (>= pos *hbrelease*) (= (mod pos 4) 0))
+    (when (and (= dark 0) (= (mod pos 4) 0))
       (tia-pf-latch))
     (setq p0 (tia-player-output 0)
           p1 (tia-player-output 1)
           m0 (tia-missile-output 0)
           m1 (tia-missile-output 1)
           bl (tia-ball-output))
-    (when (= (vblank-bit 1) 0)
-      (when (>= pos *hbrelease*)
-        (setq pf (tia-pf-pixel (- pos +blank-end+))))
-      (tia-collide p0 p1 m0 m1 bl pf))
-    (when (and (>= *frame-lines* (win-first))
-               (< (- *frame-lines* (win-first)) +win-h+))
-      (let ((row (- *frame-lines* (win-first))))
-        (declare (type u32 row))
-        (cond ((< pos +blank-end+) nil)
-              ((< pos *hbrelease*)
-               (setf (aref *pix* (+ (* row +win-w+) (- pos +blank-end+))) (pal-byte 0)))
-              (t
-               (setf (aref *pix* (+ (* row +win-w+) (- pos +blank-end+)))
-                     (pal-byte (tia-pixel p0 p1 m0 m1 bl pf (- pos +blank-end+))))))))
+    (tia-picture-pairs x 0 p0 p1 m0 m1 bl dark)   ; which line it is makes no difference
+    (when (and (>= pos +blank-end+) (< (tia-row) (win-height)))
+      (tia-picture-dot x (tia-row) p0 p1 m0 m1 bl dark))
     (when (= motck 1)
       (dotimes (i 5)
         (declare (type u8 i))
@@ -716,6 +663,7 @@
                (when (= *rsync-in* 0) (tia-rsync-restart)))
         (progn (setq *hclk* (+ pos 1))
                (when (= *hclk* +line-clocks+)
+                 (tia-line-over +win-w+)
                  (tia-line-start))))
     (setq *cclk* (wrap 64 (+ *cclk* 1))))
   nil)
@@ -781,6 +729,7 @@
   (let ((new (if (logtest v #x02) 1 0)))
     (declare (type u8 new))
     (when (and (= *vsync* 1) (= new 0))
+      (tia-frame-stop)
       (frame-end))
     (setq *vsync* new))
   nil)
@@ -881,14 +830,22 @@
 (defdevreg tia-grid hmove     #x2A             :access :wo :keep 0 :write ((tia-write-commit off v)))
 ;; HMCLR, CXCLR
 (defdevreg tia-grid clears    (#x2B :count 2)  :access :wo :keep 0 :write ((tia-write-later off v 2)))
-(define-device-access tia-grid :write tia-write)
+(define-device-access tia-grid)
+
+(defun tia-write (r v)
+  "the CPU's write of V to register R"
+  (declare (type u8 r v))
+  (tia-grid-write r v)
+  (tia-picture-changed)
+  nil)
 
 (defun tia-write-apply ()
   "the write whose commit clock is now: its register takes the byte and its own edges run"
   (when (> *wdelay* 0)
     (setq *wdelay* (- *wdelay* 1))
     (when (= *wdelay* 0)
-      (tia-write-commit *wreg* *wval*)))
+      (tia-write-commit *wreg* *wval*)
+      (tia-picture-changed)))
   nil)
 
 ;; the 45 registers a write reaches, by their names [SPG 2.0]; what each does as it takes its byte
@@ -977,7 +934,7 @@
     (setf (aref *pscn* i) 0 (aref *plead* i) 0 (aref *pbit* i) 0
           (aref *pleft* i) 0 (aref *plag* i) 0))
   (dotimes (i 4) (setf (aref *inpt-charge* i) 0))
-  (dotimes (i (* +win-w+ +win-h+)) (setf (aref *pix* i) #x000000FF))
+  (tia-picture-changed)
   (tia-audio-power-on)
   (read-pads)
   nil)

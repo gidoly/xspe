@@ -23,8 +23,8 @@ has no firmware and no services, so hle, mle and lle are the same machine
 | `pal.lisp` | the TIA's palette: a colour byte to a pixel, on NTSC and on PAL |
 | `tia.lisp` | the TIA: the horizontal counter, WSYNC, RSYNC, VSYNC and VBLANK, the five
   movable objects (their position counters, their serialisers, HMOVE's motion clocks), the
-  line drawn one colour clock at a time (the playfield, the objects, the priority encoder and
-  the fifteen collision latches) and the input ports |
+  line, a colour clock at a time, given to its picture (`src/isa/tia`: the playfield, the priority encoder and the
+  fifteen pairs that meet) and the input ports |
 | `audio.lisp` | the TIA's sound on the colour clock: its two channels (`src/dev/audio/tiasound`), resampled to 48 kHz |
 | `mem.lisp` | the memory map: the 13-bit decode with its mirrors, the bus cycles, the WSYNC halt, the floating bus |
 | `loop.lisp` | the run loop: one instruction at a time, a frame at a time |
@@ -137,6 +137,7 @@ and no services.
 
 ## Tests
 
+`a2600_picture`, `a2600_graph`, `lower_a2600_graph`: the picture on random states (`src/isa/tia/README.md`).
 `tests/sys/a2600/dev.lisp` (a2600_dev): the hardware on hand-made programs
 this area assembles itself, with the sources' worked examples as their
 expected values.

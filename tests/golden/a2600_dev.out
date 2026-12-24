@@ -132,6 +132,13 @@ the ball's wrap delivers a START: ok
 the ball's gate opens on that START: ok
 the ball's START is not taken back: ok
 the ball's gate stays open: ok
+VSYNC's end ends the frame: ok
+the row before is the frame's: ok
+so is the begun row up to the beam: ok
+from the beam on it is dark: ok
+a row below is dark, whatever the last frame had there: ok
+so is the last one: ok
+a frame without a row leaves the picture: ok
 a WSYNC on the line's cycle 76 costs nothing: ok
 a WSYNC on the line's cycle 75 holds one cycle: ok
 a WSYNC on the line's cycle 74 holds two: ok
