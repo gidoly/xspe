@@ -35,7 +35,7 @@ endif()
 
 set(cross_lib)
 if(LIBC)
-    foreach(f start.c sys.c malloc.c ctype.c stdlib.c math.c)
+    foreach(f start.c sys.c malloc.c stdlib.c math.c)
         list(APPEND cross_lib ${LIBC}/${f})
     endforeach()
 endif()

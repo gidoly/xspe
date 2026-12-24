@@ -23,7 +23,7 @@ if(NOT OBJDUMP)
     return()
 endif()
 set(lib)
-foreach(f start.c sys.c malloc.c ctype.c stdlib.c)
+foreach(f start.c sys.c malloc.c stdlib.c)
     list(APPEND lib ${LIBC}/${f})
 endforeach()
 execute_process(COMMAND ${XCC} -O2 --native --exe ${OUT}/native_regs.cbc ${SRC} ${lib}

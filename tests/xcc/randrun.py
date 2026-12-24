@@ -39,7 +39,7 @@ def main(name, program):
     os.makedirs(out, exist_ok=True)
     path = lambda name: os.path.join(out, name)
     library = [os.path.join(libc, x) for x in
-               ("start.c", "sys.c", "malloc.c", "ctype.c", "stdlib.c")]
+               ("start.c", "sys.c", "malloc.c", "stdlib.c")]
     right = reference(cc)
     wrong = []
     for seed in range(first, last + 1):

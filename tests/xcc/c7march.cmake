@@ -78,7 +78,7 @@ endforeach()
 # 2. Build a native .img for direct cbcaot object inspection
 set(img "${OUT}/c7prog.img")
 set(libc_files)
-foreach(f start.c sys.c malloc.c ctype.c stdlib.c)
+foreach(f start.c sys.c malloc.c stdlib.c)
     list(APPEND libc_files "${SRC}/tools/xcc/libc/${f}")
 endforeach()
 execute_process(COMMAND ${XCC} --native --exe "${img}" "${prog}" ${libc_files}

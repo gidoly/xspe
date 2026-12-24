@@ -8,7 +8,7 @@
 # cmake -DXCC=... -DSRC=<the source tree> -DOUT=DIR -P exehead.cmake
 cmake_minimum_required(VERSION 3.28)
 set(lib)
-foreach(f start.c sys.c malloc.c ctype.c stdlib.c)
+foreach(f start.c sys.c malloc.c stdlib.c)
     list(APPEND lib ${SRC}/tools/xcc/libc/${f})
 endforeach()
 function(head native out)

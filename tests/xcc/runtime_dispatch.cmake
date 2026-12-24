@@ -8,7 +8,7 @@ set(test_src "${SRC}/tests/xcc/runtime_dispatch.c")
 set(host_src "${SRC}/tests/xcc/runtime_dispatch_host.c")
 set(libc_dir "${SRC}/tools/xcc/libc")
 set(libc_srcs)
-foreach(f start.c sys.c malloc.c ctype.c stdlib.c)
+foreach(f start.c sys.c malloc.c stdlib.c)
     list(APPEND libc_srcs "${libc_dir}/${f}")
 endforeach()
 

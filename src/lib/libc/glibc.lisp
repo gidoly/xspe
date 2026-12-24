@@ -6,6 +6,9 @@
 
 (in-package :libc)
 
+(libc-choose :errno '((:einval . 22) (:erange . 34) (:eoverflow . 75)))
+;; glibc's categories: LC_CTYPE 0 to LC_ALL 6
+(libc-choose :locale-last 6)
 (libc-choose :compare :difference)
 (libc-choose :tok-exhausted :end)
 (libc-choose :unknown-error "Unknown error ")

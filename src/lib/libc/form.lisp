@@ -11,7 +11,8 @@
 ;;;;     library from it (tools/xcc/src/libc.lisp).
 ;;;;
 ;;;; Types: :obj (an object's address, its bytes unsigned chars), :str (a string's), :place (where a :str is
-;;;; kept), :size (size_t), :int, :uint, :uchar.
+;;;; kept), :size (size_t), :int, :uint, :uchar, :char, :long, :ulong, :llong, :ullong, :double, :cmp (a
+;;;; comparison of two :obj, as qsort's) and :void.
 ;;;;
 ;;;; Primitives, the whole of what a binding or a compiler says (indices and counts are in characters):
 ;;;;   (uc p i) (set-uc p i v) (vset-uc p i v)   the unsigned char at p+i; VSET-UC is not to be left out
@@ -23,6 +24,13 @@
 ;;;; What needs a system, only for the declarations that use it (strsys.lisp):
 ;;;;   (lit "text") a string literal; (static-chars name n) an array of N chars with static storage;
 ;;;;   (strtok-state) (set-strtok-state v) strtok's place; (allocate n) malloc's answer
+;;;;
+;;;; Past characters, for the declarations that need them (a compiler's words; no binding has them yet):
+;;;;   (conv type x) x converted as C converts it; (size-of type) sizeof the type
+;;;;   (ref type p k) (set-ref type p k v)   the K-th object of TYPE at P
+;;;;   (call-cmp f a b)   the call of a :cmp;   (address-of p)   the address as a :size
+;;;;   (errno) (set-errno v)   C's errno;   (release p)   free
+;;;;   (static-array name type n), (static-ref name type), (static-set name type v)   static storage, zeroed
 ;;;;
 ;;;; Control: LET, LET* (each variable declared), SETQ, LOOP WHILE ... DO, WHEN, UNLESS, IF, COND, AND, OR, NOT,
 ;;;; (ret x) to return. Arithmetic: + - REM TRUNCATE (C's), < <= > >= = /=.
@@ -43,12 +51,17 @@
      :tok-exhausted :null
      ;; the message texts of strerror: ((number . "text") ...), and what precedes an unknown number
      :error-texts '()
+     ;; the numbers of errno's values that the library gives: ((:erange . n) ...)
+     :errno '()
+     ;; the greatest category number of setlocale, the categories being 0 to it
+     :locale-last 0
      :unknown-error "Unknown error "
      ;; the codes of the basic execution character set, for the "C" locale's case: :ascii
      :charset :ascii))
   (defvar *libc-table* '()
     "((\"name\" args result clause body) ...), the declarations in the order they were made")
-  (defparameter *libc-macros* '(compare-result tok-exhausted error-texts unknown-text lower-of tok-step)
+  (defparameter *libc-macros* '(compare-result tok-exhausted error-texts unknown-text lower-of tok-step errno-number
+      locale-category-last)
     "the forms a choice expands, which a compiler expands as a binding's lowering does")
   (defvar *libc-bound* nil "T once a binding is loaded: the declarations are functions too"))
 
@@ -92,6 +105,13 @@
 (defmacro unknown-text ()
   "the layer's text before an unknown error number"
   `(lit ,(libc-choice :unknown-error)))
+
+(defmacro errno-number (name)
+  "the layer's number of the errno value NAME"
+  (or (cdr (assoc name (libc-choice :errno))) (error "libc: no number for ~S" name)))
+
+(defmacro locale-category-last ()
+  (libc-choice :locale-last))
 
 (defmacro lower-of (c)
   "the \"C\" locale's tolower of the unsigned char in the variable C"
