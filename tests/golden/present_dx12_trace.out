@@ -5,6 +5,7 @@ dx12p: "show-rect" 0 14 64 36
 dx12p: "image" 1 64 64 28
 dx12p: "frame-begin"
 dx12p: "image-use" 1 0
+dx12p: "image-use" 1 0
 dx12p: "frame-prepare" 1
 dx12p: "frame-submit" 1
 dx12p: "frame-present"
@@ -25,8 +26,25 @@ dx12: host_dx12_cmd_om_set_stencil_ref
 dx12: host_dx12_cmd_ia_set_vertex_buffers
 dx12: host_dx12_cmd_ia_set_primitive_topology
 dx12: host_dx12_cmd_draw_instanced
+dx12: host_dx12_create_graphics_pipeline_state
+dx12: host_dx12_create_graphics_pipeline_state
+dx12: host_dx12_cmd_set_graphics_root_signature
+dx12: host_dx12_cmd_set_pipeline_state
+dx12: host_dx12_cmd_set_graphics_root_constant_buffer_view
+dx12: host_dx12_cmd_ia_set_primitive_topology
+dx12: host_dx12_cmd_draw_instanced
+dx12: host_dx12_cmd_set_graphics_root_signature
+dx12: host_dx12_cmd_set_pipeline_state
+dx12: host_dx12_cmd_rs_set_viewports
+dx12: host_dx12_cmd_rs_set_scissor_rects
+dx12: host_dx12_cmd_ia_set_primitive_topology
+dx12: host_dx12_cmd_om_set_blend_factor
+dx12: host_dx12_cmd_om_set_stencil_ref
+dx12: host_dx12_cmd_ia_set_vertex_buffers
 dx12: host_dx12_cmd_ia_set_index_buffer
+dx12: host_dx12_cmd_om_set_render_targets
 dx12: host_dx12_cmd_ia_set_primitive_topology
 dx12: host_dx12_cmd_draw_indexed_instanced
+dx12: host_dx12_release
 dx12: host_dx12_release
 [exit 0]

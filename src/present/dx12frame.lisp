@@ -1627,7 +1627,9 @@
                                                (gfx-ref g draw first) (gfx-ref g draw first-instance)
                                                (if (= (gfx-ref g draw kind) (gfx-code draw-kind indexed)) 1 0)
                                                (gfx-ref g draw count) (gfx-ref g draw first)
-                                               (gfx-ref g draw vertex-offset))
+                                               (gfx-ref g draw vertex-offset)
+                                               ;; PRESENT-PREPARE-DRAW-UNITS has bound it, and no clear comes between
+                                               (pr-pipeline p))
                             0)
                          (progn (maybe-prof-dispatch-skip 7) (values 7 img))
                          (progn (maybe-prof-dispatch) (values 1 img)))))
@@ -1661,8 +1663,8 @@
        (smp-id (make-array ,ns :element-type 'u32 :initial-element 0) :type (simple-array u32 (,ns)))
        (smp-ht (make-array ,sht :element-type '(unsigned-byte 16) :initial-element 0) :type (simple-array (unsigned-byte 16) (,sht)))
        (smp-next 0 :type u32)
-       (unit-srvs (make-array 32 :element-type 'u32 :initial-element 0) :type (simple-array u32 (32)))
-       (unit-smps (make-array 32 :element-type 'u32 :initial-element 0) :type (simple-array u32 (32)))
+       (unit-srvs (make-array ,+present-tex-units+ :element-type 'u32 :initial-element 0) :type (simple-array u32 (,+present-tex-units+)))
+       (unit-smps (make-array ,+present-tex-units+ :element-type 'u32 :initial-element 0) :type (simple-array u32 (,+present-tex-units+)))
        (unit-mask 0 :type u32))))
 (define-present-units-struct)
 (declaim (type present-units *present-units*))
@@ -1795,7 +1797,7 @@
     (dotimes (i (+present-srv-ht-cap+)) (setf (aref (pu-srv-ht c) i) 0))
     (dotimes (i (+present-smp-ht-cap+)) (setf (aref (pu-smp-ht c) i) 0))
     (setf (pu-srv-next c) 0 (pu-smp-next c) 0 (pu-unit-mask c) 0)
-    (gfx-zero-table i 32 ((aref (pu-unit-srvs c) i) (aref (pu-unit-smps c) i))))
+    (gfx-zero-table i +present-tex-units+ ((aref (pu-unit-srvs c) i) (aref (pu-unit-smps c) i))))
   (present-tmemo-invalidate)
   nil)
 
@@ -2002,7 +2004,7 @@
 (defun present-unit-bind (u srv smp)
   "texture unit U of the next draw bound to view SRV and sampler SMP, or unbound when SRV is 0"
   (declare (type u32 u srv smp))
-  (when (< u 20)
+  (when (< u +present-tex-units+)
     (let ((c *present-units*))
       (setf (aref (pu-unit-srvs c) u) srv (aref (pu-unit-smps c) u) smp
             (pu-unit-mask c) (if (= srv 0) (logand (pu-unit-mask c) (lognot (ash 1 u))) (logior (pu-unit-mask c) (ash 1 u))))))
@@ -2575,14 +2577,16 @@
         (host-dx12-cmd-set-pipeline-state cmd pso))
       pso)))
 
-(defun present-draw-call (g vertex-count instance-count first-vertex base-instance indexed index-count first-index base-vertex)
-  "Bind dirty dynamic state matching G and issue DrawInstanced or DrawIndexedInstanced."
+(defun present-draw-call (g vertex-count instance-count first-vertex base-instance indexed index-count first-index base-vertex
+                          &optional (pso 0))
+  "Bind dirty dynamic state matching G and issue DrawInstanced or DrawIndexedInstanced. PSO: G's pipeline, from a caller that has
+   just bound it. 0: it is looked up and bound here, for the one that is bound may be a clear's or another draw's."
   (declare (type core:gfx g)
            (type u32 vertex-count instance-count first-vertex base-instance indexed index-count first-index)
-           (type s32 base-vertex))
+           (type s32 base-vertex) (type u64 pso))
   (let* ((p *present*)
          (ar (pr-arena p))
-         (pso (if (/= (pr-pipeline p) 0) (pr-pipeline p) (present-pipeline g)))
+         (pso (if (= pso 0) (present-pipeline g) pso))
          (cmd (pr-cmd p)))
     (declare (type u64 pso cmd))
     (when (or (= pso 0) (= (pr-pipeline p) 0) (= cmd 0))

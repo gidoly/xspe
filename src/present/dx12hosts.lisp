@@ -231,9 +231,13 @@
   (dx12p-trace "bind-cbv-table" root-slot stage count)
   nil)
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defconstant +present-tex-units+ 20
+    "the texture units of a draw: the length of the arrays below and of the root signature's two tables. DX12P_TEX_UNITS in C."))
+
 (defhost host-dx12p-bind-textures ((mask u32)
-                                   (srv-ids (simple-array (unsigned-byte 32) (20)))
-                                   (smp-ids (simple-array (unsigned-byte 32) (20))))
+                                   (srv-ids (simple-array (unsigned-byte 32) (#.+present-tex-units+)))
+                                   (smp-ids (simple-array (unsigned-byte 32) (#.+present-tex-units+))))
     nil
   (declare (ignore srv-ids smp-ids))
   (dx12p-trace "bind-textures" mask)

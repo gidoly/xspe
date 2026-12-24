@@ -53,6 +53,8 @@
       (present-pass-views g)
       (present-pipeline g)
       (present-draw-call g 3 1 0 0 0 0 0 0)
+      ;; a masked clear is a draw with a pipeline of its own; the next draw has to bind G's again
+      (present-clear-masked img 0.0 1.0 0.0 0.0 #x2 0 0 64 64)
       ;; a draw with indices by the call's word alone: G's draw kind is still "direct", and the index buffer has to be set
       (setf (gfx-index-buffer g) (present-upload-gpu-va (present-upload 6 4))
             (gfx-index-size g) 6
@@ -72,4 +74,8 @@
       (dolist (e (reverse (butlast *dx12-trace*)))
         (format t "dx12: ~A~%" (car e))))))
 
+;; the stand-in host gives every pipeline the number 1, and one bound in another's place would not show: each gets its own here
+(let ((make (symbol-function 'host-dx12-create-graphics-pipeline-state)) (n 0))
+  (setf (symbol-function 'host-dx12-create-graphics-pipeline-state)
+        (lambda (device desc) (funcall make device desc) (incf n))))
 (run-dx12-trace-test)
