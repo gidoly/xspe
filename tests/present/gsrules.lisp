@@ -92,26 +92,40 @@
     (w #x45 (rnd 2)) (w #x44 (logior (ash (rnd32) 32) (rnd32))) (w #x46 (if (chance 4) 0 1)) (w #x49 (if (chance 4) 1 0))
     (w #x22 (if (chance 6) (+ 2 (rnd 2)) 0))))
 
+(defvar *attributes* 0)
+(defvar *near* nil "where the next primitive's texels are: nil anywhere, :LAST where the last one was drawn, :ITSELF where it is")
+(defvar *last* '(0 . 0))
 (defun change ()
   "one register of the state gets another value, so that what is drawn next can go into the batch of what was drawn before: the
    colour's format on its page, the colours of an indexed texture alone, or a register as STATE makes it"
-  (case (rnd 4)
+  (case (rnd 5)
     (0 (w #x4C (dpb (one-of '(#x00 #x01 #x02 #x0A)) (byte 6 24) (aref *written* #x4C))))
     (1 (w #x06 (dpb 1 (byte 3 61) (dpb (* 32 (+ 200 (rnd 8))) (byte 14 37) (aref *written* #x06)))))
+    (2 ;; what was just drawn is a texture in its own format, with the texels where the last primitive was, or it is drawn on
+       ;; itself, with those under the primitive
+       (let ((frame (aref *written* #x4C)))
+         (setq *near* (if (chance 2) :itself :last))
+         (when (eq *near* :last) (w #x4C (dpb (one-of *pages*) (byte 9 0) frame)))
+         (w #x06 (dpb (ldb (byte 6 24) frame) (byte 6 20)
+                      (dpb (ldb (byte 6 16) frame) (byte 6 14) (dpb (* 32 (ldb (byte 9 0) frame)) (byte 14 0)
+                                                                      (dpb #x66 (byte 8 26) (aref *written* #x06)))))))) ; 64 x 64
     (t (setq *only* (one-of '(#x47 #x42 #x4E #x06 #x08 #x14 #x40 #x3B #x3D #x4A #x46 #x49 #x45))) (state) (setq *only* nil))))
 
-(defvar *attributes* 0)
 (defun primitive ()
   (when (chance 2) (setq *attributes* (logior (ash (rnd 64) 3) (ash (rnd 2) 8))))
   (let ((kind (one-of '(0 1 2 3 3 3 3 4 5 6 6 6))) (x (rnd 40)) (y (rnd 56)) (wide (if (chance 8) 50 (+ 2 (rnd 14)))) (high (cond (*tall* 90) ((chance 8) 40) (t (+ 2 (rnd 10))))))
-    (w #x00 (logior kind *attributes*))
+    (w #x00 (logior kind *attributes* (if *near* #x110 0)))
     (dotimes (i (case kind (0 1) ((1 2 6) 2) (t 3)))
       (w #x01 (logior (rnd32) (ash (fbits 1 4) 32)))
       (w #x02 (logior (fbits 0 2) (ash (fbits 0 2) 32)))
-      (w #x03 (logior (rnd #x400) (ash (rnd #x400) 16)))
+      (w #x03 (if *near*
+                  (let ((at (if (eq *near* :last) *last* (cons x y))))
+                    (logior (* 16 (+ (car at) (rnd 14))) (ash (* 16 (+ (cdr at) (rnd 14))) 16)))
+                  (logior (rnd #x400) (ash (rnd #x400) 16))))
       (w #x0A (ash (rnd 256) 56))
       (w #x05 (logior (+ (* 16 (+ 2048 x (rnd wide))) (if (chance 3) 0 (rnd 16))) (ash (+ (* 16 (+ 2048 y (rnd high))) (if (chance 3) 0 (rnd 16))) 16)
-                      (ash (if (chance 3) (rnd #x1000000) (rnd32)) 32))))))
+                      (ash (if (chance 3) (rnd #x1000000) (rnd32)) 32))))
+    (setq *last* (cons x y) *near* nil)))
 
 (defconstant +primitives+ 160)
 (present-open 64 64 2)
