@@ -28,19 +28,6 @@ elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64")
 endif()
 set(cbcaot_gen ${CMAKE_CURRENT_BINARY_DIR})
 configure_file(model.lisp.in ${cbcaot_gen}/model.lisp @ONLY)
-# cbcaot_exe, the runtime that cbcaot --exec copies into each executable (src/rec/elfexe.lisp, src/rec/peexe.lisp);
-# kept out of cbcaot*.c (cbcaot_paths.c) so the generated C and its objects are identical across worktrees
-set(cbcaot_exe_path_cbcaot ${cbcaot_gen}/cbcaot_exe${CMAKE_EXECUTABLE_SUFFIX})
-if(cbcaot_host_a64)
-    set(cbcaot_exe_path_cbcaot_a64 ${cbcaot_gen}/cbcaot_exe${CMAKE_EXECUTABLE_SUFFIX})
-else()
-    set(cbcaot_exe_path_cbcaot_a64 ${cbcaot_gen}/cbcaot_exe_a64)
-endif()
-if(cbcaot_host_rv64)
-    set(cbcaot_exe_path_cbcaot_rv64 ${cbcaot_gen}/cbcaot_exe${CMAKE_EXECUTABLE_SUFFIX})
-else()
-    set(cbcaot_exe_path_cbcaot_rv64 ${cbcaot_gen}/cbcaot_exe_rv64)
-endif()
 set(cbcaot_base ${XSPE_CORE} ${cbcaot_gen}/model.lisp ${PROJECT_SOURCE_DIR}/src/lib/package.lisp
     ${PROJECT_SOURCE_DIR}/src/lib/hosts.lisp ${PROJECT_SOURCE_DIR}/src/run/package.lisp
     ${PROJECT_SOURCE_DIR}/src/run/hosts.lisp ${XSPE_CBC})
@@ -65,115 +52,121 @@ function(xspe_cbcaot_x86_files out)
     set(${out} ${XSPE_LISP} PARENT_SCOPE)
 endfunction()
 xspe_cbcaot_x86_files(cbcaot_x86_isa)
-set(cbcaot_lisp ${cbcaot_tool_base} ${cbcaot_x86_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${XSPE_ISEL_CBCX86})
-foreach(f package regmap)
-    list(APPEND cbcaot_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
-endforeach()
-xspe_rec_auto_regmap(cbcaot_lisp "${cbcaot_gen}" cbc x86)
-foreach(f hosts emit ../isa/x86/shortwords emitx86 vec space gen genx86 block lcode guest place)
-    list(APPEND cbcaot_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
-endforeach()
-xspe_rec_auto_guest(cbcaot_lisp "${cbcaot_gen}" cbc x86)
-foreach(f elfout elfexe coffout peexe machout)
-    list(APPEND cbcaot_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
-endforeach()
-list(APPEND cbcaot_lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${XSPE_STEPS}
-    ${PROJECT_SOURCE_DIR}/src/core/crypto/sha256.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/dosexe.lisp ${CMAKE_CURRENT_SOURCE_DIR}/dwarf.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/elfso.lisp ${CMAKE_CURRENT_SOURCE_DIR}/machoexe.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/win64-x86.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp ${PROJECT_SOURCE_DIR}/src/rec/aotehx.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_SOURCE_DIR}/recolour.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/switch.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp ${CMAKE_CURRENT_SOURCE_DIR}/fpreg.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/winpass.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
-# cbcaot_a64: the A64 host's layer in the x86 one's place (src/rec/files.cmake's order for XSPE_HOST=a64)
-# the plans: the cbc guest layer for any host (src/isel/guest-cbc.lisp; src/rec/guest.lisp's REC-HOST-TILINGS), no pair file
-set(cbcaot_a64_lisp ${cbcaot_tool_base} ${XSPE_A64} ${XSPE_ISEL_CORE} ${XSPE_ISEL_A64} ${PROJECT_SOURCE_DIR}/src/isel/guest-cbc.lisp)
-foreach(f package regmap)
-    list(APPEND cbcaot_a64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
-endforeach()
-xspe_rec_auto_regmap(cbcaot_a64_lisp "${cbcaot_gen}" cbc a64)
-foreach(f hosts emit emitcore emita64 vec space gen gena64 block lcode guest)
-    list(APPEND cbcaot_a64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
-endforeach()
-xspe_rec_auto_guest(cbcaot_a64_lisp "${cbcaot_gen}" cbc a64)
-foreach(f elfout elfexe coffout peexe machout)
-    list(APPEND cbcaot_a64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
-endforeach()
-list(APPEND cbcaot_a64_lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${XSPE_STEPS}
-    ${PROJECT_SOURCE_DIR}/src/core/crypto/sha256.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/dosexe.lisp ${CMAKE_CURRENT_SOURCE_DIR}/dwarf.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/elfso.lisp ${CMAKE_CURRENT_SOURCE_DIR}/machoexe.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp ${PROJECT_SOURCE_DIR}/src/rec/aotehno.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_SOURCE_DIR}/recolour.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/switch.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp ${CMAKE_CURRENT_SOURCE_DIR}/fpreg.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/winpass.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
-# cbcaot_rv64: the RV64G host's layer (src/rec/files.cmake's order for XSPE_HOST=rv64), zero pair file
+# Generic cbcaot backend builder: assembles the Lisp file list and executable target for any host ISA
+# (specialized emit<host>/gen<host> when present, else generic emitisa/genisa derived from DEFINSN + DEFABI).
+set(cbcaot_backends)
+function(xspe_cbcaot_backend target host)
+    cmake_parse_arguments(CB "HAS_VEC;HAS_EH;HAS_WIN64;HAS_OPT;USE_CBCX86;HOST_EXE" "EXE_SUFFIX" "ISA_FILES;ISEL_FILES;EXTRA_REC" ${ARGN})
+    # cbcaot_exe, the runtime that cbcaot --exec copies into each executable (src/rec/elfexe.lisp, src/rec/peexe.lisp);
+    # kept out of cbcaot*.c (cbcaot_paths.c) so the generated C and its objects are identical across worktrees
+    if(CB_HOST_EXE)
+        set(cbcaot_exe_path_${target} ${cbcaot_gen}/cbcaot_exe${CMAKE_EXECUTABLE_SUFFIX} PARENT_SCOPE)
+    else()
+        set(cbcaot_exe_path_${target} ${cbcaot_gen}/cbcaot_exe_${CB_EXE_SUFFIX} PARENT_SCOPE)
+    endif()
+    set(_lisp ${cbcaot_tool_base} ${CB_ISA_FILES} ${XSPE_ISEL_CORE} ${CB_ISEL_FILES})
+    if(CB_USE_CBCX86)
+        list(APPEND _lisp ${XSPE_ISEL_CBCX86})
+    else()
+        list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/isel/guest-cbc.lisp)
+    endif()
+    foreach(f package regmap)
+        list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    xspe_rec_auto_regmap(_lisp "${cbcaot_gen}" cbc ${host})
+    list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/hosts.lisp ${PROJECT_SOURCE_DIR}/src/rec/emit.lisp
+        ${PROJECT_SOURCE_DIR}/src/rec/emitcore.lisp)
+    foreach(f ${CB_EXTRA_REC})
+        list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    if(EXISTS ${PROJECT_SOURCE_DIR}/src/rec/emit${host}.lisp)
+        set(_emit_src ${PROJECT_SOURCE_DIR}/src/rec/emit${host}.lisp)
+        set(_gen_src ${PROJECT_SOURCE_DIR}/src/rec/gen${host}.lisp)
+    elseif(host STREQUAL "i386")
+        set(_emit_src ${PROJECT_SOURCE_DIR}/src/rec/emitx86.lisp)
+        set(_gen_src ${PROJECT_SOURCE_DIR}/src/rec/genx86.lisp)
+    else()
+        set(_emit_src ${PROJECT_SOURCE_DIR}/src/rec/emitisa.lisp)
+        set(_gen_src ${PROJECT_SOURCE_DIR}/src/rec/genisa.lisp)
+    endif()
+    list(APPEND _lisp ${_emit_src})
+    if(CB_HAS_VEC)
+        list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/vec.lisp ${PROJECT_SOURCE_DIR}/src/rec/space.lisp)
+    endif()
+    list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/gen.lisp ${_gen_src}
+        ${PROJECT_SOURCE_DIR}/src/rec/block.lisp ${PROJECT_SOURCE_DIR}/src/rec/lcode.lisp
+        ${PROJECT_SOURCE_DIR}/src/rec/guest.lisp)
+    if(CB_USE_CBCX86)
+        list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/place.lisp)
+    endif()
+    xspe_rec_auto_guest(_lisp "${cbcaot_gen}" cbc ${host})
+    foreach(f elfout elfexe coffout peexe machout)
+        list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
+    endforeach()
+    list(APPEND _lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${XSPE_STEPS}
+        ${PROJECT_SOURCE_DIR}/src/core/crypto/sha256.lisp
+        ${CMAKE_CURRENT_SOURCE_DIR}/dosexe.lisp ${CMAKE_CURRENT_SOURCE_DIR}/dwarf.lisp
+        ${CMAKE_CURRENT_SOURCE_DIR}/elfso.lisp ${CMAKE_CURRENT_SOURCE_DIR}/machoexe.lisp)
+    if(CB_HAS_WIN64)
+        list(APPEND _lisp ${CMAKE_CURRENT_SOURCE_DIR}/win64-x86.lisp)
+    endif()
+    list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp)
+    if(CB_HAS_EH)
+        list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/aotehx.lisp)
+    else()
+        list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/aotehno.lisp)
+    endif()
+    list(APPEND _lisp ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_SOURCE_DIR}/recolour.lisp
+        ${CMAKE_CURRENT_SOURCE_DIR}/switch.lisp)
+    if(CB_HAS_OPT)
+        list(APPEND _lisp ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp
+            ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp ${CMAKE_CURRENT_SOURCE_DIR}/fpreg.lisp
+            ${CMAKE_CURRENT_SOURCE_DIR}/winpass.lisp)
+    endif()
+    list(APPEND _lisp ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
+    set(${target}_lisp "${_lisp}" PARENT_SCOPE)
+    set(cbcaot_prefix_${target} ${XSPE_PREFIX} PARENT_SCOPE)
+    set(_all "${cbcaot_backends}")
+    list(APPEND _all "${target}")
+    set(cbcaot_backends "${_all}" PARENT_SCOPE)
+endfunction()
+
+set(cbcaot_x86_host_exe OFF)
+if(NOT cbcaot_host_a64 AND NOT cbcaot_host_rv64)
+    set(cbcaot_x86_host_exe ON)
+endif()
+if(cbcaot_x86_host_exe)
+    xspe_cbcaot_backend(cbcaot x86 HAS_VEC HAS_EH HAS_WIN64 HAS_OPT USE_CBCX86 HOST_EXE
+        ISA_FILES ${cbcaot_x86_isa} ISEL_FILES ${XSPE_ISEL_X86} EXTRA_REC ../isa/x86/shortwords)
+else()
+    xspe_cbcaot_backend(cbcaot x86 HAS_VEC HAS_EH HAS_WIN64 HAS_OPT USE_CBCX86 EXE_SUFFIX x86
+        ISA_FILES ${cbcaot_x86_isa} ISEL_FILES ${XSPE_ISEL_X86} EXTRA_REC ../isa/x86/shortwords)
+endif()
+if(cbcaot_host_a64)
+    xspe_cbcaot_backend(cbcaot_a64 a64 HAS_VEC HAS_OPT HOST_EXE ISA_FILES ${XSPE_A64} ISEL_FILES ${XSPE_ISEL_A64})
+else()
+    xspe_cbcaot_backend(cbcaot_a64 a64 HAS_VEC HAS_OPT EXE_SUFFIX a64 ISA_FILES ${XSPE_A64} ISEL_FILES ${XSPE_ISEL_A64})
+endif()
 xspe_rv64_files(cbcaot_rv64_isa rv64g)
-set(cbcaot_rv64_lisp ${cbcaot_tool_base} ${cbcaot_rv64_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_RV64}
-    ${PROJECT_SOURCE_DIR}/src/isel/guest-cbc.lisp)
-foreach(f package regmap)
-    list(APPEND cbcaot_rv64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
-endforeach()
-xspe_rec_auto_regmap(cbcaot_rv64_lisp "${cbcaot_gen}" cbc rv64)
-foreach(f hosts emit emitcore emitrv64 gen genrv64 block lcode guest)
-    list(APPEND cbcaot_rv64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
-endforeach()
-xspe_rec_auto_guest(cbcaot_rv64_lisp "${cbcaot_gen}" cbc rv64)
-foreach(f elfout elfexe coffout peexe machout)
-    list(APPEND cbcaot_rv64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
-endforeach()
-list(APPEND cbcaot_rv64_lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${XSPE_STEPS}
-    ${PROJECT_SOURCE_DIR}/src/core/crypto/sha256.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/dosexe.lisp ${CMAKE_CURRENT_SOURCE_DIR}/dwarf.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/elfso.lisp ${CMAKE_CURRENT_SOURCE_DIR}/machoexe.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp ${PROJECT_SOURCE_DIR}/src/rec/aotehno.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_SOURCE_DIR}/recolour.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/switch.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp ${CMAKE_CURRENT_SOURCE_DIR}/fpreg.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/winpass.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
-# cbcaot_ppc64: the PPC64 host's layer (src/rec/files.cmake's order for XSPE_HOST=ppc), zero pair file
-set(cbcaot_exe_path_cbcaot_ppc64 ${cbcaot_gen}/cbcaot_exe_ppc64)
+if(cbcaot_host_rv64)
+    xspe_cbcaot_backend(cbcaot_rv64 rv64 HAS_OPT HOST_EXE ISA_FILES ${cbcaot_rv64_isa} ISEL_FILES ${XSPE_ISEL_RV64})
+else()
+    xspe_cbcaot_backend(cbcaot_rv64 rv64 HAS_OPT EXE_SUFFIX rv64 ISA_FILES ${cbcaot_rv64_isa} ISEL_FILES ${XSPE_ISEL_RV64})
+endif()
 xspe_ppc_files(cbcaot_ppc64_isa cell OFF)
-set(cbcaot_ppc64_lisp ${cbcaot_tool_base} ${cbcaot_ppc64_isa} ${XSPE_ISEL_CORE} ${XSPE_ISEL_CELLVEC} ${XSPE_ISEL_PPC}
-    ${PROJECT_SOURCE_DIR}/src/isel/guest-cbc.lisp)
-foreach(f package regmap)
-    list(APPEND cbcaot_ppc64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
-endforeach()
-xspe_rec_auto_regmap(cbcaot_ppc64_lisp "${cbcaot_gen}" cbc ppc)
-foreach(f hosts emit emitcore emitppc vec space gen genppc block lcode guest)
-    list(APPEND cbcaot_ppc64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
-endforeach()
-xspe_rec_auto_guest(cbcaot_ppc64_lisp "${cbcaot_gen}" cbc ppc)
-foreach(f elfout elfexe coffout peexe machout)
-    list(APPEND cbcaot_ppc64_lisp ${PROJECT_SOURCE_DIR}/src/rec/${f}.lisp)
-endforeach()
-list(APPEND cbcaot_ppc64_lisp ${XSPE_CORE_ADDRSPACE} ${PROJECT_SOURCE_DIR}/src/lib/util.lisp ${XSPE_STEPS}
-    ${PROJECT_SOURCE_DIR}/src/core/crypto/sha256.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/dosexe.lisp ${CMAKE_CURRENT_SOURCE_DIR}/dwarf.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/elfso.lisp ${CMAKE_CURRENT_SOURCE_DIR}/machoexe.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/aoteh.lisp ${PROJECT_SOURCE_DIR}/src/rec/aotehno.lisp
-    ${PROJECT_SOURCE_DIR}/src/rec/aot.lisp ${CMAKE_CURRENT_SOURCE_DIR}/recolour.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/switch.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/syslin.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/idiom.lisp ${CMAKE_CURRENT_SOURCE_DIR}/fpreg.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/winpass.lisp
-    ${CMAKE_CURRENT_SOURCE_DIR}/elfstandalone.lisp ${CMAKE_CURRENT_SOURCE_DIR}/main.lisp)
+xspe_cbcaot_backend(cbcaot_ppc64 ppc HAS_VEC EXE_SUFFIX ppc64
+    ISA_FILES ${cbcaot_ppc64_isa} ISEL_FILES ${XSPE_ISEL_CELLVEC} ${XSPE_ISEL_PPC})
+set(cbcaot_i386_isa ${XSPE_I386})
+if(NOT XSPE_HOST STREQUAL "i386")
+    list(APPEND cbcaot_i386_isa
+        ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost/p6.lisp
+        ${PROJECT_SOURCE_DIR}/src/isa/x86/ia32/cost.lisp)
+endif()
+xspe_cbcaot_backend(cbcaot_i386 i386 HAS_VEC EXE_SUFFIX i386
+    ISA_FILES ${cbcaot_i386_isa} ISEL_FILES ${XSPE_ISEL_I386} EXTRA_REC ../isa/x86/shortwords)
 set(cbcaot_lib_lisp ${cbcaot_base} ${CMAKE_CURRENT_SOURCE_DIR}/runtime.lisp)
 set(cbcaot_rt_lisp ${cbcaot_lib_lisp} ${CMAKE_CURRENT_SOURCE_DIR}/runtime-main.lisp)
 # the runtime's prefix (aot.lisp names its step aot_rec_step)
-set(cbcaot_prefix_cbcaot ${XSPE_PREFIX})
-set(cbcaot_prefix_cbcaot_a64 ${XSPE_PREFIX})
-set(cbcaot_prefix_cbcaot_rv64 ${XSPE_PREFIX})
-set(cbcaot_prefix_cbcaot_ppc64 ${XSPE_PREFIX})
 set(cbcaot_prefix_cbcaot_rt aot)
 set(cbcaot_prefix_cbcaot_lib aot)
 # with XSPE_TOOLS_CC=xcc, ctil is made by xcc through cbcaot: ctil2, the same program by the build's C compiler,
@@ -183,7 +176,7 @@ if(XSPE_TOOLS_CC STREQUAL "xcc")
 else()
     set(cbcaot_ctil ctil)
 endif()
-foreach(t cbcaot cbcaot_a64 cbcaot_rv64 cbcaot_ppc64 cbcaot_rt cbcaot_lib)
+foreach(t ${cbcaot_backends} cbcaot_rt cbcaot_lib)
     add_custom_command(OUTPUT ${cbcaot_gen}/${t}.c
         COMMAND $<TARGET_FILE:${cbcaot_ctil}> @${xspe_ctilw_rsp} --emit ${cbcaot_gen}/${t}.c ${xspe_ctil_cache_args}
             --prefix ${cbcaot_prefix_${t}} ${${t}_lisp}
@@ -224,7 +217,7 @@ add_library(cbcaot_res_objs OBJECT ${cbcaot_res_srcs})
 target_compile_definitions(cbcaot_res_objs PRIVATE CTIL_PREFIX=${XSPE_PREFIX} "CTIL_ENV_PREFIX=\"${cbcaot_env}_\"")
 target_include_directories(cbcaot_res_objs PRIVATE ${cbcaot_objs_inc})
 target_compile_options(cbcaot_res_objs PRIVATE ${XSPE_HOST_C_FLAGS})
-foreach(t cbcaot cbcaot_a64 cbcaot_rv64 cbcaot_ppc64)
+foreach(t ${cbcaot_backends})
     string(TOUPPER ${cbcaot_prefix_${t}} env)
     add_library(${t}_objs OBJECT ${cbcaot_gen}/${t}.c)
     target_compile_definitions(${t}_objs PRIVATE CTIL_PREFIX=${cbcaot_prefix_${t}} "CTIL_ENV_PREFIX=\"${env}_\"")
@@ -318,8 +311,10 @@ if(NOT MSVC)
     target_compile_options(cbcaot_lib PRIVATE -fexceptions)
 endif()
 # the generated C: what it does not use is normal; the runtime's and paths' host functions declared for it
-set_source_files_properties(${cbcaot_gen}/cbcaot.c ${cbcaot_gen}/cbcaot_a64.c ${cbcaot_gen}/cbcaot_rv64.c ${cbcaot_gen}/cbcaot_ppc64.c PROPERTIES COMPILE_OPTIONS
-    "-Wno-unused-variable;-Wno-unused-label;-Wno-unused-parameter;-Wno-unused-function;-Wno-unused-but-set-variable;-include;${cbcaot_paths_h}")
+foreach(t ${cbcaot_backends})
+    set_source_files_properties(${cbcaot_gen}/${t}.c PROPERTIES COMPILE_OPTIONS
+        "-Wno-unused-variable;-Wno-unused-label;-Wno-unused-parameter;-Wno-unused-function;-Wno-unused-but-set-variable;-include;${cbcaot_paths_h}")
+endforeach()
 set_source_files_properties(${cbcaot_gen}/cbcaot_rt.c ${cbcaot_gen}/cbcaot_lib.c PROPERTIES COMPILE_OPTIONS
     "-Wno-unused-variable;-Wno-unused-label;-Wno-unused-parameter;-Wno-unused-function;-Wno-unused-but-set-variable;-include;${CMAKE_CURRENT_SOURCE_DIR}/runtime.h")
 # cbcaot_bench (not built by default): bench/*.c by the build's C compiler at -O2, gcc at -O2 and xcc + cbcaot,

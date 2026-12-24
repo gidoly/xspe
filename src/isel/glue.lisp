@@ -94,8 +94,14 @@
     "the recompiler's glue as goals (header)")
 
   (defun glue-goal-expr (goal w host)
-    "GOAL's expression on HOST (a table) whose word is W bits, its memory the table's"
-    (let ((e (funcall (third goal) w)) (m (getf host :memory)))
+    "GOAL's expression on HOST (a table) whose word is W bits, its memory the table's (with host endianness)"
+    (let* ((m (getf host :memory))
+           (isa (getf host :isa))
+           (ord (or (and m (getf m :order))
+                    (and isa (if (eq (isa-endian (find-isa isa)) :big) :be :le))
+                    :le))
+           (e0 (funcall (third goal) w))
+           (e (if (eq ord :le) e0 (subst ord :le e0))))
       (cond ((null m) e)
             ;; the context is in the host's wide space where it has one and its words are wider than its flat
             ;; memory's addresses (x86-64: [base + disp32], 64-bit addresses); else in its flat memory, whose

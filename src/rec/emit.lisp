@@ -203,10 +203,21 @@
 (declaim (notinline rec-aot-fp-load-frame rec-aot-fp-load-frame-live rec-aot-fp-flush-frame rec-aot-fp-flush-local
                     rec-aot-fp-flush-live rec-aot-fp-store-live rec-aot-fp-flush-all rec-aot-fp-reset-local rec-aot-pre-insn rec-aot-post-insn
                     rec-aot-load-hot-entry rec-aot-callr-flush-csave rec-aot-callr-reload-post rec-aot-split-p
-                    rec-aot-switch-p rec-aot-emit-switch rec-aot-switch-entry rec-aot-jump-notes))
+                    rec-aot-switch-p rec-aot-emit-switch rec-aot-switch-entry rec-aot-jump-notes
+                    rec-aot-or-reg rec-aot-store-ret-hi rec-aot-atomic-p))
 (defun rec-aot-jump-notes ()
   "number of relocation notes recorded by one unconditional rec-aot-emit-jump (1 by default; 2 for 2-insn pairs)"
   1)
+(defun rec-aot-or-reg (dst src)
+  "on 32-bit hosts: bitwise OR SRC into DST (used for 64-bit guest zero test in rec-aot-branch); unused on 64-bit"
+  (declare (type u8 dst src) (ignore dst src)) nil)
+(defun rec-aot-store-ret-hi (signed)
+  "on 32-bit hosts: write the high 32 bits of r0 after a 32-bit integer hcall return (sign-extended if SIGNED=1, else 0)"
+  (declare (type u8 signed) (ignore signed)) nil)
+(defun rec-aot-atomic-p (op wc)
+  "true when the host emitter handles atomic OP (#x24..#x2A) of width class WC natively (else delegated to aot_rec_step)"
+  (declare (type u8 op wc))
+  (or (= (rec-word-bytes) 8) (= op #x2A) (< wc 3)))
 ;; a jump by a table (tools/cbcaot/switch.lisp), on a host that writes one
 (defun rec-aot-switch-p () nil)
 (defun rec-aot-emit-switch (x wide low n out)
@@ -480,12 +491,17 @@
 
 ;; a guest's glue (a32x86.lisp, mips.lisp, ppci386.lisp) defines these again over its own state
 (declaim (notinline rec-gpr-off rec-fpr-off rec-pc-off rec-npc-off))
+(defmacro rec-host-be-p ()
+  "compile-time predicate: true when the recompiler's host layer is big-endian"
+  (and (host-layer (rec-host-key) :big-endian) t))
+
 (defun rec-gpr-off (g)
-  "the offset of the translated guest's GPR G in its state"
+  "the offset of the translated guest's GPR G in its state (handles split 64-bit guest regs on LE and BE 32-bit hosts)"
   (declare (type u16 g))
   (if (< g *rec-gpr-count*)
-      (+ *rec-gpr-base* (* *rec-gpr-stride* g))
-      (+ *rec-gpr-base* (* *rec-gpr-stride* (- g *rec-gpr-count*)) *rec-gpr-bytes*)))
+      (+ *rec-gpr-base* (* *rec-gpr-stride* g) (rec-low-part-bits (* *rec-gpr-stride* 8) (* *rec-gpr-bytes* 8)))
+      (+ *rec-gpr-base* (* *rec-gpr-stride* (- g *rec-gpr-count*))
+         (if (rec-host-be-p) 0 *rec-gpr-bytes*))))
 
 (defun rec-fpr-off (f)
   "the offset of the translated guest's FPR F (its double's bits)"
@@ -1598,20 +1614,22 @@
         nil))))
 
 (defmacro emit-rec-aot-indirect-link (ctx-arg mem-arg &key range-check load-entry-zero compute-target jump-target)
-  "host-neutral inline dense-table AOT tail-jump (shared by emitx86, emita64, emitrv64):
+  "host-neutral inline dense-table AOT tail-jump (shared by emitx86, emita64, emitrv64, emitppc, etc.):
    bounds-checks npc against [base, base + 8*ncode), loads table[(npc - base) >> 3],
-   checks entry /= 0, computes text + entry - 1, passes context/membase, pops frame,
+   checks entry /= 0, computes text + entry - 1, passes context/membase when ABI uses register args, pops frame,
    jumps to target, and patches past/none."
-  `(let ((past ,range-check) (none 0))
-     (declare (type u32 past none))
-     (setq none ,load-entry-zero)
-     ,compute-target
-     (rec-mov ,ctx-arg (rec-reg :context))
-     (rec-mov ,mem-arg (rec-reg :membase))
-     (rec-emit-pops)
-     ,jump-target
-     (rec-patch-rel32 past)
-     (rec-patch-rel32 none)))
+  (let* ((args (abi-args (host-abi) :int))
+         (has-membase (host-layer (rec-host-key) :membase)))
+    `(let ((past ,range-check) (none 0))
+       (declare (type u32 past none))
+       (setq none ,load-entry-zero)
+       ,compute-target
+       ,@(when args `((rec-mov ,ctx-arg (rec-reg :context))))
+       ,@(when (and (second args) has-membase) `((rec-mov ,mem-arg (rec-reg :membase))))
+       (rec-emit-pops)
+       ,jump-target
+       (rec-patch-rel32 past)
+       (rec-patch-rel32 none))))
 
 (defmacro define-rec-sched (&key (wrap 'progn) state-reg stack-reg mem-at acc tmp arg0 arg1 arg2
                                  imm64 imm32 load-mem store-mem add-u32 sub-u32 and-u32)

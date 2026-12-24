@@ -218,6 +218,14 @@
   "the ELF header e_flags, derived from DEFABI-RELOCS"
   (or (elfout:elf-arch-fact (aot-host-key) :flags) 0))
 
+(defmacro aot-elf-rela-p ()
+  "1 when the host ELF ABI uses SHT_RELA (explicit addends), 0 for SHT_REL (in-place addends)"
+  (if (eq (elfout:elf-arch-fact (aot-host-key) :rel-kind) :rel) 0 1))
+
+(defmacro aot-max-int-args ()
+  "number of integer register arguments in the host ABI (0 on stack-arg ABIs such as i386 and m68k)"
+  (length (abi-args (aot-host-abi) :int)))
+
 (defmacro aot-max-fp-args ()
   "number of floating-point register arguments in the host ABI (derived from src/core/abi.lisp)"
   (length (abi-args (aot-host-abi) :float)))
@@ -231,31 +239,45 @@
   (elfout:elf-arch-fact (aot-host-key) :pad-byte))
 
 (defmacro aot-ctx-arg-reg ()
-  "the host ABI's first integer argument register (receives cpu state)"
-  (abi-reg-number (aot-host-abi) (first (abi-args (aot-host-abi) :int))))
+  "the host ABI's first integer argument register (receives cpu state), or 0 on stack-arg ABIs"
+  (let ((r (first (abi-args (aot-host-abi) :int))))
+    (if r (abi-reg-number (aot-host-abi) r) 0)))
 
 (defmacro aot-mem-arg-reg ()
-  "the host ABI's second integer argument register (receives membase)"
-  (abi-reg-number (aot-host-abi) (second (abi-args (aot-host-abi) :int))))
+  "the host ABI's second integer argument register (receives membase), or 0 on stack-arg ABIs"
+  (let ((r (second (abi-args (aot-host-abi) :int))))
+    (if r (abi-reg-number (aot-host-abi) r) 0)))
 
 (defmacro aot-ret-reg ()
   "the host ABI's first integer return register"
   (abi-reg-number (aot-host-abi) (first (abi-results (aot-host-abi) :int))))
 
 (defmacro aot-thunk-max-int-args ()
-  "maximum integer register arguments a thunk passes to cbc_aot_call (at most 6)"
-  (min 6 (length (abi-args (aot-host-abi) :int))))
+  "maximum integer arguments a thunk passes to cbc_aot_call (at most 6; 6 on stack-arg ABIs)"
+  (let ((n (length (abi-args (aot-host-abi) :int))))
+    (if (= n 0) 6 (min 6 n))))
+
+(defmacro aot-restore-entry-args ()
+  "move :context (and :membase when present) into host ABI argument registers before tail-jumping to an external entry"
+  (let ((args (abi-args (aot-host-abi) :int))
+        (has-mem (and (fboundp 'host-layer) (host-layer (aot-host-key) :membase))))
+    (when args
+      `(progn (rec-mov ,(abi-reg-number (aot-host-abi) (first args)) (rec-reg :context))
+              ,@(when (and (second args) has-mem)
+                  `((rec-mov ,(abi-reg-number (aot-host-abi) (second args)) (rec-reg :membase))))))))
 
 (defmacro define-aot-int-reg ()
   (let* ((a (aot-host-abi))
          (regs (mapcar (lambda (r) (abi-reg-number a r)) (abi-args a :int)))
-         (last-r (car (last regs))))
+         (last-r (or (car (last regs)) 0)))
     `(defun aot-int-reg (k)
        "host ABI integer argument register K (derived from src/core/abi.lisp)"
-       (declare (type u8 k))
-       (case k
-         ,@(loop for r in (butlast regs) for i from 0 collect `(,i ,r))
-         (t ,last-r)))))
+       (declare (type u8 k) (ignorable k))
+       ,(if regs
+            `(case k
+               ,@(loop for r in (butlast regs) for i from 0 collect `(,i ,r))
+               (t ,last-r))
+            0))))
 (define-aot-int-reg)
 
 (defmacro define-aot-win64-helpers ()
@@ -304,6 +326,7 @@
   "emit ELF relocation(s) at PLACE of .text for KIND (4 = address, else call) to SYM with ADDEND,
    derived from DEFABI-RELOCS :elf facts"
   (let* ((h (aot-host-key))
+         (rela (not (eq (elfout:elf-arch-fact h :rel-kind) :rel)))
          (cr (elfout:elf-arch-fact h :call-reloc))
          (ca (or (elfout:elf-arch-fact h :call-addend) 0))
          (ar (elfout:elf-arch-fact h :addr-reloc))
@@ -318,13 +341,23 @@
        (declare (type u32 ,vp ,vs) (type u8 ,vk) (type u64 ,va))
        ,(if alo
             `(if (= ,vk 4)
-                 ,(if pcrel-lo
-                      `(let ((lbl (elfout:elf-symbol +aot-names+ 0 elfout:+elf-text+ (+ ,vp ,ao) 0 0 0)))
-                         (declare (type u32 lbl))
-                         (elfout:elf-reloc elfout:+elf-text+ (+ ,vp ,ao) ,vs ,ar (ldb (byte 64 0) (+ ,va ,aa)))
-                         (elfout:elf-reloc elfout:+elf-text+ (+ ,vp ,alo-off) lbl ,alo 0))
-                      `(progn (elfout:elf-reloc elfout:+elf-text+ (+ ,vp ,ao) ,vs ,ar (ldb (byte 64 0) (+ ,va ,aa)))
-                              (elfout:elf-reloc elfout:+elf-text+ (+ ,vp ,alo-off) ,vs ,alo (ldb (byte 64 0) (+ ,va ,alo-add)))))
+                 ,(cond
+                    (pcrel-lo
+                     `(let ((lbl (elfout:elf-symbol +aot-names+ 0 elfout:+elf-text+ (+ ,vp ,ao) 0 0 0)))
+                        (declare (type u32 lbl))
+                        (elfout:elf-reloc elfout:+elf-text+ (+ ,vp ,ao) ,vs ,ar (ldb (byte 64 0) (+ ,va ,aa)))
+                        (elfout:elf-reloc elfout:+elf-text+ (+ ,vp ,alo-off) lbl ,alo 0)))
+                    ((not rela)
+                     ;; SHT_REL with split hi/lo instructions: avoid in-place addend overflow by targeting a local .data symbol
+                     `(let ((tsym (if (/= ,va 0)
+                                      (elfout:elf-symbol +aot-names+ 0 elfout:+elf-data+ ,va 0 0 0)
+                                      ,vs)))
+                        (declare (type u32 tsym))
+                        (elfout:elf-reloc elfout:+elf-text+ (+ ,vp ,ao) tsym ,ar ,aa)
+                        (elfout:elf-reloc elfout:+elf-text+ (+ ,vp ,alo-off) tsym ,alo ,alo-add)))
+                    (t
+                     `(progn (elfout:elf-reloc elfout:+elf-text+ (+ ,vp ,ao) ,vs ,ar (ldb (byte 64 0) (+ ,va ,aa)))
+                             (elfout:elf-reloc elfout:+elf-text+ (+ ,vp ,alo-off) ,vs ,alo (ldb (byte 64 0) (+ ,va ,alo-add))))))
                  (elfout:elf-reloc elfout:+elf-text+ ,vp ,vs ,cr (ldb (byte 64 0) (+ ,va ,ca))))
             `(elfout:elf-reloc elfout:+elf-text+ (+ ,vp (if (= ,vk 4) ,ao 0)) ,vs (if (= ,vk 4) ,ar ,cr)
                                (ldb (byte 64 0) (+ ,va (if (= ,vk 4) ,aa ,ca)))))
@@ -1379,8 +1412,7 @@
   (aot-frame-store)
   (cond ((rec-aot-native-call-p) (aot-far-link pc))
         ((aot-dispatched-p pc)
-         (rec-mov (aot-ctx-arg-reg) (rec-reg :context))
-         (rec-mov (aot-mem-arg-reg) (rec-reg :membase))
+         (aot-restore-entry-args)
          (rec-aot-emit-unwind-pops)
          (rec-aot-emit-jump pc 8))
         (t (rec-aot-emit-jump pc 3)))
@@ -1575,7 +1607,14 @@
           (declare (type u8 rcond nz))
           (rec-aot-fp-int-in rcond)
           (rec-aot-fp-flush-live target fall)
-          (let ((x (rec-gpr-in rcond)))
+          (let ((x (if (= (rec-word-bytes) 4)
+                       (let ((lo (rec-gpr-in rcond)) (hi (rec-gpr-in (+ rcond 256))) (tmp (rec-temp)))
+                         (declare (type u8 lo hi tmp))
+                         (rec-mov tmp lo)
+                         (rec-aot-or-reg tmp hi)
+                         (rec-temp-free lo hi)
+                         tmp)
+                       (rec-gpr-in rcond))))
             (declare (type u8 x))
             (when (aot-next-p target fall)
               (rec-aot-emit-branch-z x (- 1 nz) fall 5)
@@ -1661,8 +1700,7 @@
           ((aot-code-p target)
            (rec-store-u64 (rec-gpr-off 254) ret-pc)
            (if (aot-dispatched-p target)
-               (progn (rec-mov (aot-ctx-arg-reg) (rec-reg :context))
-                      (rec-mov (aot-mem-arg-reg) (rec-reg :membase))
+               (progn (aot-restore-entry-args)
                       (rec-aot-emit-unwind-pops)
                       (rec-aot-emit-jump target 8))
                (rec-aot-emit-jump target 3)))
@@ -1903,7 +1941,7 @@
               (let ((c (mem-read 8 (+ sig a))) (g (- a 2)))
                 (declare (type u8 c) (type u16 g))
                 (cond ((and (aot-has-stack-args-p)
-                            (if (= c (aot-ch #\i)) (>= ni (aot-thunk-max-int-args)) (>= nf (aot-max-fp-args))))
+                            (if (= c (aot-ch #\i)) (>= ni (aot-max-int-args)) (>= nf (aot-max-fp-args))))
                        (setq mask (logior mask (ash 1 g)) count (+ count 1)))
                       ((= c (aot-ch #\i))
                        (if (and (= indirect 1) (>= g 8))
@@ -1941,7 +1979,7 @@
     (let* ((r (mem-read 8 sig))
            (rdb (aot-sig-deref-bytes r)))
       (declare (type u8 r rdb))
-      (cond ((= r (aot-ch #\i)) (rec-store-gpr 0 (aot-ret-reg)))
+      (cond ((= r (aot-ch #\i)) (rec-store-gpr 0 (aot-ret-reg)) (rec-aot-store-ret-hi 0))
             ((= r (aot-ch #\d)) (rec-aot-hcall-ret-fp 1 0))
             ((= r (aot-ch #\f)) (rec-aot-hcall-ret-fp 0 0))
             ((= r (aot-ch #\v)) nil)
@@ -1952,7 +1990,8 @@
                      ((= r (aot-ch #\H)) (rec-aot-extend-ret 3))
                      ((= r (aot-ch #\w)) (rec-aot-extend-ret 4))
                      ((= r (aot-ch #\W)) (rec-aot-extend-ret 5)))
-               (rec-store-gpr 0 (aot-ret-reg))))))
+               (rec-store-gpr 0 (aot-ret-reg))
+               (rec-aot-store-ret-hi (if (or (= r (aot-ch #\b)) (= r (aot-ch #\h)) (= r (aot-ch #\w))) 1 0))))))
   nil)
 
 (defun rec-aot-hcall (pc i insn)
@@ -2123,8 +2162,10 @@
 
 (defun rec-aot-own-p (insn)
   (declare (type u64 insn))
-  (let ((op (ldb (byte 8 56) insn)))
-    (or (= op #x37) (and (>= op #x24) (<= op #x2A)) (aot-emptied-p *rec-insn-pc*)
+  (let ((op (ldb (byte 8 56) insn)) (wc (ldb (byte 4 52) insn)))
+    (or (= op #x37)
+        (and (>= op #x24) (<= op #x2A) (rec-aot-atomic-p op wc))
+        (aot-emptied-p *rec-insn-pc*)
         (and (= *aot-standalone* 1) (= op #x36))
         (and (= *rec-aot-frame* 1) (>= op #x30) (<= op #x35)) (and (= *rec-aot-frame* 1) (= op #x38))
         (and (= *rec-aot-frame* 1) (= op #x3F))
@@ -2160,7 +2201,8 @@
     (let* ((e (aot-image-at (+ *aot-hosts* (* 24 k)))) (name (aot-image-at (aot-word e)))
            (sig (aot-image-at (aot-word (+ e 8)))))
       (when (= (mem-read 8 sig) (aot-ch #\*))
-        (elfout:elf-reloc elfout:+elf-data+ (+ image (- (+ *aot-hosts* (* 24 k) 16) *aot-base*))
+        (elfout:elf-reloc elfout:+elf-data+
+                          (+ image (- (+ *aot-hosts* (* 24 k) 16 (if (and (= (aot-elf-class) 1) (aot-host-be-p)) 4 0)) *aot-base*))
                           (elfout:elf-symbol name (aot-strlen name) elfout:+elf-undef+ 0 0 elfout:+elf-object+ 1)
                           (aot-abs64) 0))))
   nil)
@@ -3734,7 +3776,7 @@
         (elfout:dwarf-parse-trailer at end))))
   (elfout:elf-reset +aot-text+ +aot-data+ +aot-strtab+ (- +aot-data+ +aot-text+) (- +aot-strtab+ +aot-data+)
                     (- +aot-inner+ +aot-strtab+) (aot-elf-machine))
-  (elfout:elf-set-format (aot-elf-class) (if (aot-host-be-p) 1 0) (aot-elf-flags))
+  (elfout:elf-set-format (aot-elf-class) (if (aot-host-be-p) 1 0) (aot-elf-flags) (aot-elf-rela-p))
   (dotimes (i *aot-ncode*) (mem-write 32 (+ +aot-inner+ (* 4 i)) 0))
   (setq *aot-save-k* 0 *aot-last-fall-ok* 0 *aot-last-j5-pos* #xFFFFFFFF *rec-aot-extra-n* 0)
   (syslin-reset)

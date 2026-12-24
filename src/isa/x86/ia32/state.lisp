@@ -253,3 +253,13 @@
   "the status flag NAME (cf pf af zf sf of) of CPU"
   (declare (type i386 cpu))
   (ldb (byte 1 (ecase name (cf 0) (pf 2) (af 4) (zf 6) (sf 7) (of 11))) (i386-eflags cpu)))
+
+;;; ---- ABI relocation facts (src/core/reloc.lisp) ---------------------------
+
+(defabi-relocs sysv-i386
+  :isa i386
+  :ref "[I386PSABI] 4-16 (Relocation Types)"
+  :elf (:machine 3 :rel-kind :rel :abs64 1 :call-reloc 4 :call-addend -4
+        :addr-reloc 1 :addr-addend 0 :addr-lo-reloc nil :addr-lo-pcrel nil :pad-byte #xCC
+        :nop-bytes ((#x90)))
+  :entries nil)

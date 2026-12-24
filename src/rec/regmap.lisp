@@ -488,7 +488,7 @@
   (let* ((first (caar *rec-regmaps*))
          (state (and first (cdr (assoc first *rec-guest-states*)))))
     (if state (getf (guest-context first) :vgprs) 0)))
-(defmacro rec-word-bytes () (if (rec-i386-p) 4 8))
+(defmacro rec-word-bytes () (floor (host-layer (rec-host-key) :word-bits) 8))
 (defmacro rec-gpr-bits () (regmap-value :gpr-bits 64))
 (defmacro rec-slot-shift () (regmap-value :slot-shift 2))
 (defmacro rec-slot-bits () (if (build-has :rec-small) 16 (regmap-value :slot-bits 20)))

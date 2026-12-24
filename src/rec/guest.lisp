@@ -61,7 +61,7 @@
   (defun rec-guest-name (prefix suffix)
     (intern (concatenate 'string (symbol-name prefix) "-" suffix) :rec))
 
-  (defun rec-guest-slot-limb (slot state &optional (limb-bits (if (rec-i386-p) 32 64)))
+  (defun rec-guest-slot-limb (slot state &optional (limb-bits (host-layer (rec-host-key) :word-bits)))
     "when SLOT names an upper limb (-HI or -L<k>, WIDE-HI-NAME) of a wider slot in STATE,
      return (values base-sym k limb-width)"
     (let* ((name (symbol-name slot))
@@ -100,7 +100,7 @@
                  (if (find (symbol-name slot) (core::struct-slot-specs state)
                            :key (lambda (s) (symbol-name (first s))) :test #'string=)
                      `(slot-offset ,state ,(intern (symbol-name slot) (symbol-package state)))
-                 (let ((limb-bits (if (rec-i386-p) 32 64)))
+                 (let ((limb-bits (host-layer (rec-host-key) :word-bits)))
                    (multiple-value-bind (base k) (rec-guest-slot-limb slot state limb-bits)
                      (if base
                          `(+ (slot-offset ,state ,(intern (symbol-name base) (symbol-package state)))
@@ -2358,7 +2358,7 @@
                  (run-fn (if wide-run-p 'host-code-run-wide 'host-code-run))
                  (run-chain-fn (if wide-run-p 'host-code-run-chain-wide 'host-code-run-chain)))
             `(progn
-               ,@(when wide-space-p `((define-rec-wide-space ,state)))
+               ,@(when (and wide-space-p (macro-function 'define-rec-wide-space)) `((define-rec-wide-space ,state)))
                (eval-when (:compile-toplevel :load-toplevel :execute)
                  (defun ,ends-pred (insn) (rec-auto-ends-guard insn ',state)))
                ,(if (and carried carried-adv carried-guard)

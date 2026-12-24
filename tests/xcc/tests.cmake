@@ -823,6 +823,13 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ppc64_obj
                 -P ${cc_t}/ppc64obj.cmake)
     endif()
+    if(TARGET cbcaot_i386)
+        add_test(NAME xcc_i386_obj
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot_i386>
+                -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_i386_obj
+                -DXCC_TARGET=i386-sysv -DIDENT=7f454c460101 -DETYPE=0100 -DEMACHINE=0300
+                -P ${cc_t}/archobj.cmake)
+    endif()
     # xcc with no system C compiler (nocc.cmake): a dist's xcc (no XCC_LIBC_DIR, no XCC_CBCAOT) shares xcc_objs
     # with xcc, links xcc_paths.c with empty paths, links with the library and cbcaot beside it, and answers
     # cmake/hostcpu.cmake as hostcpu.c does
