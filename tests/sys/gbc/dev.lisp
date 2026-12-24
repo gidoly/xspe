@@ -70,9 +70,9 @@
 (mem-write 8 (+ +vram+ #x1800) 1)                                    ; the map's first entry: tile 1
 (mem-write 8 (+ +vram+ #x2000 #x1800) #x22)                          ; its attributes: palette 2, X flip
 (setq *lcdc* #x91 *ly* 0 *scx* 0 *scy* 0 *nobj* 0)
-(ppu-line)
-(check "a line: pixel 7 is palette 2's colour 1, the tile flipped" (mem-read 16 (+ +screen+ 14) :le) #x03E0)
-(check "a line: pixel 0 is palette 2's colour 0" (mem-read 16 +screen+ :le) (pal-colour *bg-pal* 2 0))
+(line-picture)
+(check "a line: pixel 7 is palette 2's colour 1, the tile flipped" (screen-pixel 7 0) (shade-rgb #x03E0))
+(check "a line: pixel 0 is palette 2's colour 0" (screen-pixel 0 0) (shade-rgb (pal-colour *bg-pal* 2 0)))
 
 ;; the Game Boy's mode on the Color: the compatibility palettes, white to black
 (fresh 0)

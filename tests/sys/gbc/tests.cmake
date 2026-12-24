@@ -4,6 +4,7 @@
 # with no CPU (gbc_dev).
 if(XSPE_MACHINE STREQUAL "gbc")
     set(gbc_t ${CMAKE_CURRENT_LIST_DIR})
-    set(gbc_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GBSM83} ${XSPE_PSG} ${XSPE_GB} ${XSPE_GBC})
+    set(gbc_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GBSM83} ${XSPE_GBPPU} ${XSPE_PSG} ${XSPE_GB} ${XSPE_GBC})
+    xspe_picture_tests(gbc ${gbc_lisp})
     xspe_eval_test(gbc_dev ${gbc_lisp} ${gbc_t}/dev.lisp)
 endif()

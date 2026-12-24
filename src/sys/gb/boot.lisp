@@ -38,7 +38,7 @@
         *ppu-dot* 0 *stat-line* 0 *win-line* 0 *win-y-hit* 0 *nobj* 0)
   (setq *dma-active* 0 *dma-reg* #xFF *dma-wait* 0 *dma-pos* 0)
   (apu-power-on)
-  (dotimes (i (* 160 144)) (mem-write 16 (+ +screen+ (* 2 i)) (if (= +gb-color+ 1) #x7FFF 0) :le))
+  (blank-picture)
   (cart-power-on)
   (color-power-on)
   (when (= *boot-on* 0) (boot-io))

@@ -4,7 +4,8 @@
 # DMA, the buttons, the serial port, the APU, against Pan Docs' values).
 if(XSPE_MACHINE STREQUAL "gb")
     set(gb_t ${CMAKE_CURRENT_LIST_DIR})
-    set(gb_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GBSM83} ${XSPE_PSG} ${XSPE_GB})
+    set(gb_lisp ${XSPE_CORE} ${XSPE_LIB} ${XSPE_GBSM83} ${XSPE_GBPPU} ${XSPE_PSG} ${XSPE_GB})
+    xspe_picture_tests(gb ${gb_lisp})
     xspe_eval_test(gb_dev ${gb_lisp} ${gb_t}/dev.lisp)
     # the battery RAM's file: none, whole, longer, half, a full disk, one that cannot be read (tests/lib/onefile.lisp)
     xspe_eval_test(gb_save_file ${gb_lisp} ${PROJECT_SOURCE_DIR}/tests/lib/onefile.lisp ${gb_t}/saves.lisp)

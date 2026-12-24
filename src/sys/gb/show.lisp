@@ -7,5 +7,5 @@
 
 (in-package :sys.gb)
 
-;; src/lib/picture.lisp: the presenter's picture from the pixels (#xRRGGBBAA)
-(define-picture-show gb-show +screen-size+ (x y) (logior (ash (screen-pixel x y) 8) #xFF))
+;; the picture of src/isa/gbppu/lcd.lisp, run by the graphics chip on what each line saw (present.lisp)
+(define-picture-show gb-show +screen-size+ (x y) (logior (ash (screen-pixel x y) 8) #xFF) :nodes core::gbppu-lcd-nodes :rows gb-lcd-rows)

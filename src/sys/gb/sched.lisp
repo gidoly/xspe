@@ -22,7 +22,6 @@
 ;; where each memory sits in guest memory: the cartridge, the console's RAMs, the screen
 (defconstant +vram+ #x00020000)         ; 8 KiB (16 KiB on the Color: bank 1 at +8 KiB)
 (defconstant +oam+ #x00030000)          ; 160 bytes
-(defconstant +screen+ #x00080000)       ; 160 x 144 pixels, 16 bits each: the shade (the Color: its RGB555)
 (defconstant +screen-size+ (+ 160 (* 65536 144)))   ; its width + 65536 x its height
 (defconstant +wram+ #x00010000)         ; 8 KiB (32 KiB on the Color)
 (defconstant +hram+ #x00030100)         ; 127 bytes

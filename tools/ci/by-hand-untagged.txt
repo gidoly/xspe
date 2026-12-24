@@ -32,7 +32,6 @@ picture src/sys/ctr/y2r.lisp
 picture src/sys/dkong/video.lisp
 picture src/sys/dreamcast/pvr.lisp
 picture src/sys/galaxian/video.lisp
-picture src/sys/gb/ppu.lisp
 picture src/sys/jaguar/tom.lisp
 picture src/sys/mac/quadra800/dafb.lisp
 picture src/sys/md/render.lisp
