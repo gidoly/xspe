@@ -10,7 +10,12 @@ foreach(f src/core/package.lisp src/core/types.lisp src/core/abi.lisp src/core/b
         src/run/package.lisp src/run/hosts.lisp
         tools/xcc/ebnf/package.lisp tools/xcc/ebnf/read.lisp tools/xcc/ebnf/first.lisp tools/xcc/ebnf/emit.lisp
         tools/xcc/src/package.lisp tools/xcc/src/text.lisp tools/xcc/src/str.lisp gen_targets tools/xcc/src/target.lisp
-        gen_cpumodel tools/xcc/src/cpu.lisp tools/xcc/src/ppdata.lisp tools/xcc/src/pp.lisp tools/xcc/src/ppexpr.lisp
+        gen_cpumodel tools/xcc/src/cpu.lisp
+        src/lib/libc/package.lisp src/lib/libc/form.lisp src/lib/libc/glibc.lisp src/lib/libc/string.lisp
+        src/lib/libc/strsys.lisp src/lib/libc/posix.lisp src/lib/libc/ctype.lisp src/lib/libc/stdlib.lisp
+        src/lib/libc/locale.lisp src/lib/libc/time.lisp src/lib/libc/mathform.lisp src/lib/libc/mathkit.lisp
+        src/lib/libc/math.lisp
+        tools/xcc/src/ppmath.lisp tools/xcc/src/ppdata.lisp tools/xcc/src/pp.lisp tools/xcc/src/ppexpr.lisp
         tools/xcc/src/ppdir.lisp tools/xcc/src/ar.lisp tools/xcc/src/ctype.lisp tools/xcc/src/ast.lisp
         tools/xcc/src/parse.lisp tools/xcc/src/pdecl.lisp tools/xcc/src/clex.lisp
         tools/xcc/src/cgram.lisp tools/xcc/src/pwarn.lisp tools/xcc/src/ir.lisp
@@ -31,10 +36,7 @@ foreach(f src/core/package.lisp src/core/types.lisp src/core/abi.lisp src/core/b
         tools/xcc/rust/flow.lisp tools/xcc/rust/borrow.lisp tools/xcc/rust/konst.lisp tools/xcc/rust/check.lisp
         tools/xcc/rust/toir.lisp tools/xcc/src/rsfront.lisp
         tools/xcc/src/lstmt.lisp tools/xcc/src/lout.lisp tools/xcc/src/main.lisp
-        src/lib/libc/package.lisp src/lib/libc/form.lisp src/lib/libc/glibc.lisp src/lib/libc/string.lisp
-        src/lib/libc/strsys.lisp src/lib/libc/posix.lisp
-        src/lib/libc/ctype.lisp src/lib/libc/stdlib.lisp src/lib/libc/locale.lisp src/lib/libc/time.lisp
-        tools/xcc/src/libc.lisp
+        tools/xcc/src/libcm.lisp tools/xcc/src/libc.lisp
         src/lib/libc/cform.lisp src/lib/libc/stdio.lisp src/lib/libc/printf.lisp src/lib/libc/scanf.lisp
         src/lib/libc/wchar.lisp src/lib/libc/uchar.lisp src/lib/libc/wctype.lisp tools/xcc/src/libcc.lisp)
     if(f STREQUAL "gen_targets")

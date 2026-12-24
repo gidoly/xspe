@@ -24,8 +24,11 @@
     '(num var uc set-uc vset-uc to-uc char-of padd psub peq null inside bin land lor lnot cond-e if set while
       seq ret call malloc lit static pget pset expr
       conv sizeof ref set-ref callp address errno set-errno release retv))
-  (defparameter *lc-types* '(:obj :str :place :size :int :uint :uchar :char :long :ulong :llong :ullong :double
-                             :cmp :void))
+  (defparameter *lc-types* '(:obj :str :place :size :int :uint :uchar
+                             ;; libcm.lisp's, from place 7
+                             :double :float :u64 :i64 :long :llong :dplace :splace :iplace :lplace :ldouble :ushort :ulong :ullong
+                             ;; stdlib/time/locale types, from place 21
+                             :char :cmp :void))
   (defun lc-op (name)
     (or (position name *lc-ops*) (error "libc: no operation ~A" name)))
   (defun lc-type (type)
@@ -100,7 +103,7 @@
 
   (defun lc-expr (f)
     (cond
-      ((integerp f) (lc-num f))
+      ((integerp f) (lcm-num f))
       ((symbolp f) (lc-var f))
       ((not (consp f)) (error "libc: ~S is no expression" f))
       (t
@@ -156,7 +159,7 @@
                    (lc-expr (second (first a)))
                    (lc-node 'cond-e (lc-expr (car (first a))) (lc-expr (second (first a)))
                             (lc-expr (cons 'cond (rest a))))))
-              (t (error "libc: ~S in ~S" h f)))))))))
+              (t (or (lcm-expr h a) (error "libc: ~S in ~S" h f))))))))))
 
   (defun lc-seq (nodes)
     (lc-node 'seq (list (length nodes)) (apply #'append nodes)))
@@ -191,7 +194,7 @@
           (value)
           (let ((h (car f)) (a (cdr f)))
             (cond
-              ((or (member h '(libc::error-texts libc::tok-step))) (lc-stmt (macroexpand-1 f) tail))
+              ((member h libc::*libc-stmt-macros*) (lc-stmt (macroexpand-1 f) tail))
               ((or (member h libc::*libc-macros*) (eq h 'libc::cc) (lc-fname h)) (value))
               (t
                (case (intern (symbol-name h) :xcc)
@@ -224,6 +227,7 @@
                  ((set-uc) (lc-node 'set-uc (lc-expr (first a)) (lc-expr (second a)) (lc-expr (third a))))
                  ((vset-uc) (lc-node 'vset-uc (lc-expr (first a)) (lc-expr (second a)) (lc-expr (third a))))
                  ((place-set) (lc-node 'pset (lc-expr (first a)) (lc-expr (second a))))
+                 ((math-errno) (lc-ref "errno") (lcm-words +lcm-errno+ (list (first a))))
                  ((set-strtok-state)
                   (lc-ref "strtok-state")
                   (lc-node 'pset (lc-node 'static (list (lc-static-index "strtok-state" :str 0)))
@@ -286,21 +290,25 @@
 
 ;;; ---- in a run -------------------------------------------------------------------------------------------------
 
+(defconstant +lc-maxvars+ 128 "the most parameters and locals of a function of the library")
+(defconstant +lc-maxfns+ 2048 "the most functions of the library")
+
 (declaim (type (unsigned-byte 32) *lc-pc* *lc-t0* *lc-ret* *lc-native* *lc-cmp*)
-         (type (simple-array (unsigned-byte 32) (64)) *lc-vars* *lc-statsym*)
-         (type (simple-array (unsigned-byte 32) (512)) *lc-fnsym*)
-         (type (simple-array (unsigned-byte 8) (512)) *lc-take*))
+         (type (simple-array (unsigned-byte 32) (64)) *lc-statsym*)
+         (type (simple-array (unsigned-byte 32) (128)) *lc-vars*)
+         (type (simple-array (unsigned-byte 32) (2048)) *lc-fnsym*)
+         (type (simple-array (unsigned-byte 8) (2048)) *lc-take*))
 (defvar *lc-pc* 0 "the next word of *LC-CODE*")
 (defvar *lc-t0* 0 "the function's first token, which its nodes name")
 (defvar *lc-ret* 0 "its result's type")
-(defvar *lc-vars* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0)
+(defvar *lc-vars* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0)
   "each variable's symbol")
 (defvar *lc-native* 0 "1 with --native, whose errno is the host's")
 (defvar *lc-cmp* 0 "the type of a :cmp, made before a function's type takes its fields")
 (defvar *lc-statsym* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
-(defvar *lc-fnsym* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0)
+(defvar *lc-fnsym* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0)
   "each function's symbol in the library's unit")
-(defvar *lc-take* (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)
+(defvar *lc-take* (make-array 2048 :element-type '(unsigned-byte 8) :initial-element 0)
   "1: the program uses the function and defines it nowhere")
 
 (defun lc-intern (off len)
@@ -335,14 +343,10 @@
     (4 (ct-basic +ct-int+))
     (5 (ct-basic +ct-uint+))
     (6 (ct-basic +ct-uchar+))
-    (7 (ct-basic +ct-char+))
-    (8 (ct-basic +ct-long+))
-    (9 (ct-basic +ct-ulong+))
-    (10 (ct-basic +ct-llong+))
-    (11 (ct-basic +ct-ullong+))
-    (12 (ct-basic +ct-double+))
-    (13 *lc-cmp*)
-    (t (ct-basic +ct-void+))))
+    (21 (ct-basic +ct-char+))
+    (22 *lc-cmp*)
+    (23 (ct-basic +ct-void+))
+    (t (lcm-ctype code))))
 
 (defun lc-cmp-type ()
   "a pointer to int (const void *, const void *)"
@@ -572,7 +576,7 @@
          (lc-invoke f (ct base (ca ty f)) mk)))
       (#.(lc-op 'address) (lc-cast (lc-expr-node) (lc-size-type)))
       (#.(lc-op 'errno) (lc-errno-node))
-      (t (xcc-full +full-ast+) 0))))
+      (t (lcm-expr-node op *lc-vars*)))))
 
 (defun lc-stmt-node ()
   "the statement at *LC-PC*"
@@ -623,6 +627,7 @@
          (lpush (lc-cast (lc-expr-node) (ct-ptr (ct-basic +ct-void+))))
          (lc-new +ca-expr+ void (lc-invoke (lc-id s) (sy ty s) mk) 0)))
       (#.(lc-op 'expr) (lc-new +ca-expr+ void (lc-expr-node) 0))
+      (#.+lcm-errno+ (lc-new +ca-expr+ void (lc-assign (lc-errno-node) (lc-intnum (lc-word) (ct-basic +ct-int+))) 0))
       (t (xcc-full +full-ast+) 0))))
 
 (defun lc-func-type (f names)
@@ -677,6 +682,16 @@
       (setf (ca iv fn) s (ca c fn) params (ca d fn) nparams (ca t0 fn) *lc-t0* (ca t1 fn) last (sy decl s) fn)
       fn)))
 
+(defun lc-has-types (f)
+  "1 when the target has the types of the library's function F: a long double one only where long double is
+   binary64, the only one the bitcode has"
+  (declare (type (unsigned-byte 32) f))
+  (let* ((at (aref *lc-fns* (* 5 f))) (argc (aref *lc-code* at)) (ok 1))
+    (declare (type (unsigned-byte 32) at argc ok))
+    (dotimes (k (+ argc 1))
+      (when (and (= (aref *lc-code* (+ at 1 k)) +lct-ldouble+) (/= (tg-size-ldouble (ct tg)) 8)) (setq ok 0)))
+    ok))
+
 (defun lc-wanted ()
   "which functions the program uses and defines nowhere, and what those use, into *LC-TAKE* -> how many"
   (let ((n 0) (more 1))
@@ -689,7 +704,7 @@
     (loop while (= more 1)
           do (setq more 0)
              (dotimes (f +lc-nfn+)
-               (when (and (= (aref *lc-take* f) 0) (= (lk mark (lc-fn-name f)) 2))
+               (when (and (= (aref *lc-take* f) 0) (= (lk mark (lc-fn-name f)) 2) (= (lc-has-types f) 1))
                  (setf (aref *lc-take* f) 1 more 1 n (+ n 1))
                  (let ((rat (aref *lc-fns* (+ (* 5 f) 3))) (nrefs (aref *lc-fns* (+ (* 5 f) 4))))
                    (declare (type (unsigned-byte 32) rat nrefs))
@@ -739,10 +754,13 @@
     (when (= *lc-native* 1)
       (setf (aref *lc-statsym* 62) (lc-extern (lc-errno-name) (ct-ptr (ct-basic +ct-int+)) 0))))
   (setq *lc-cmp* (lc-cmp-type))
+  (lcm-symbols)
+  ;; only the functions taken: what one of them calls is taken too
   (dotimes (f +lc-nfn+)
-    (let* ((ft (lc-func-type f 0)) (s (sym-new (lc-fn-name f) ft +cs-func+ 0)))
-      (declare (type (unsigned-byte 32) ft s))
-      (setf (aref *lc-fnsym* f) s))))
+    (when (= (aref *lc-take* f) 1)
+      (let* ((ft (lc-func-type f 0)) (s (sym-new (lc-fn-name f) ft +cs-func+ 0)))
+        (declare (type (unsigned-byte 32) ft s))
+        (setf (aref *lc-fnsym* f) s)))))
 
 (defun lc-malloc-name ()
   (let ((s (tx nscr)) (id 0))

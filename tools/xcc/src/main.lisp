@@ -2146,7 +2146,7 @@
                (macrolet ((add-libc ()
                             `(progn
                                ,@(loop for f in '("sys.c" "malloc.c"
-                                                  "strtod.c" "math.c" "proc.c" "pthread.c")
+                                                  "strtod.c" "proc.c" "pthread.c")
                                        collect `(list-add 0 (st-join-slash dir ,f))))))
                  (add-libc)))
              (let* ((lo (if (/= (mn to) 0) (mn to) (st-lit "a.out")))

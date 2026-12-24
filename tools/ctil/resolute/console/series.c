@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * math.c: <math.h> ([C23] 7.12, Annex F), xcc's C library, the functions
- * ctil calls. Within the error C allows (the maintainer, #214: ulp
+ * series.c: the functions of <math.h> that ctil calls, for the runtime of a
+ * console's C (mathcon.h includes it). Within the error C allows (the maintainer, #214: ulp
  * differences from another library are fine), not bit for bit glibc's:
  *
  * - exact: fabs, floor, ceil, trunc, nearbyint, ldexp, sqrt (the bitcode's

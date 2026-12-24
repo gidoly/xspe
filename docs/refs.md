@@ -9722,6 +9722,14 @@ code is never translated or copied. Cite the file and the commit.
   instruction of the C bitcode does (src/isa/cbc), from memory of the text *(unverified)*.
   7.26 (`<string.h>`): what each function does (src/lib/libc), its clause numbers from memory of the draft
   *(unverified)*.
+  7.6, 7.12, 7.18, 7.20 (`<fenv.h>`, `<math.h>`, `<stdbit.h>`, `<stdckdint.h>`), 7.27 (`<tgmath.h>`), 5.2.5.3.3
+  (`<float.h>`) and Annex F (special values): the same, from memory of the draft *(unverified)*.
+- **[DEKKER71]** T. J. Dekker. A floating-point technique for extending the available precision. *Numerische
+  Mathematik* 18 (1971) 224-242, doi:10.1007/BF01397083. The exact product of two doubles from their halves
+  (src/lib/libc/mathkit.lisp), from memory of the method *(unverified)*.
+- **[QD]** Y. Hida, X. S. Li, D. H. Bailey. Algorithms for quad-double precision floating point arithmetic. *ARITH-15*
+  (2001) 155-162, doi:10.1109/ARITH.2001.930115. The sums, products, quotients and square root of pairs of doubles
+  (src/lib/libc/mathkit.lisp), written from memory of the paper *(unverified)*. No code of the QD library.
 - **[UCAS]** ucas, commit `526ad07c908c275242f399a13f96fa54166b101c`
   (2026-12-01): the x86-64, GT 1030, RTX 3060 Ti (ga104), Steam Deck
   (vangogh) and RTX 4090 cost tables, and the generic CPU and GPU models

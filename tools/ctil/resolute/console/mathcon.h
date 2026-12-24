@@ -1,5 +1,5 @@
 /* mathcon.h - the functions of <math.h> that take a series: sin, cos, log2, exp2, pow and their like, about one ulp off
- * at most (that file's head says of each how it is made). They are xcc's C library's (tools/xcc/libc/math.c), in plain C.
+ * at most (that file's head says of each how it is made). They are series.c's, in plain C; xcc has its own (src/lib/libc).
  * What a system's *rt.c has in fewer instructions stays that file's: here those have names of this file's own.
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
@@ -23,7 +23,7 @@ int errno;
 #define floor conm_floor
 #define floorf conm_floorf
 #define __xcc_sqrt conm_fsqrt
-#include "../../../xcc/libc/math.c"
+#include "series.c"
 
 double scalbn(double x, int n) { return ldexp(x, n); } /* FLT_RADIX is 2 */
 double exp2(double x) { return pow(2.0, x); }          /* a whole X by squaring, so exact */

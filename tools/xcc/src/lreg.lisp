@@ -53,6 +53,7 @@
     (let* ((s (ca iv f)) (nm (sy name s)))
       (declare (type (unsigned-byte 32) s nm))
       (or (name-is nm "__xcc_sqrt")
+          (value-bits-name-p nm)
           (and (= (sy stclass s) +st-extern+) (= (lw def s) 0)
                (or (name-starts nm "__atomic_") (name-starts nm "__sync_")
                    (name-is nm "__builtin_bswap16") (name-is nm "__builtin_bswap32") (name-is nm "__builtin_bswap64")

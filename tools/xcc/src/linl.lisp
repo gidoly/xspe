@@ -71,7 +71,7 @@
                (declare (type (unsigned-byte 32) nm))
                (when (or (name-is nm "setjmp") (name-is nm "_setjmp") (name-is nm "sigsetjmp"))
                  (setq *sc-bad* 1))
-               (unless (or (name-is nm "__xcc_sqrt") (an-builtin-no-clobber-p n)) (setq *sc-xbad* 1)))
+               (unless (or (name-is nm "__xcc_sqrt") (value-bits-name-p nm) (an-builtin-no-clobber-p n)) (setq *sc-xbad* 1)))
              (setq *sc-xbad* 1))
          (dotimes (i (ca c n)) (setq m (max m (+ i (inl-scan (ca lst (+ (ca b n) i)))))))
          (setq m (max m (+ (ca c n) (inl-scan f))))

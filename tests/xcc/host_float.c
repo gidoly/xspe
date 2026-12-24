@@ -5,20 +5,21 @@
 
 #define NOINLINE __attribute__((noinline))
 
-float floorf(float);
-double floor(double);
-float fmodf(float, float);
+/* functions of the host's libm that no C standard names: xcc's library, which has <math.h>'s own, leaves them to it */
+float significandf(float);
+double significand(double);
+float dremf(float, float);
 
-NOINLINE float below(float x, float y) { return floorf(x * y); }
-NOINLINE double below_wide(double x, double y) { return floor(x * y); }
-NOINLINE float rest(float x, float y) { return fmodf(x + y, x - y); }
-NOINLINE float twice(float x, float y) { return floorf(x * y) + floorf(x / y); }
+NOINLINE float below(float x, float y) { return significandf(x * y); }
+NOINLINE double below_wide(double x, double y) { return significand(x * y); }
+NOINLINE float rest(float x, float y) { return dremf(x + y, x - y); }
+NOINLINE float twice(float x, float y) { return significandf(x * y) + significandf(x / y); }
 
 /* the row of a texture at row P of the picture */
 NOINLINE long
 row(int p, float v0, float v1, int y0, float dy)
 {
-	return (long)floorf(v0 + (v1 - v0) * ((float)(p * 16 - y0) / dy)) >> 4;
+	return (long)dremf(v0 + (v1 - v0) * ((float)(p * 16 - y0) / dy), 4096.0f) >> 4;
 }
 
 int

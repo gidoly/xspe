@@ -63,6 +63,7 @@
   (defparameter *libc-macros* '(compare-result tok-exhausted error-texts unknown-text lower-of tok-step errno-number
       locale-category-last)
     "the forms a choice expands, which a compiler expands as a binding's lowering does")
+  (defvar *libc-stmt-macros* '(error-texts tok-step) "the macros of *LIBC-MACROS*'s kind that expand to statements")
   (defvar *libc-bound* nil "T once a binding is loaded: the declarations are functions too"))
 
 (defmacro libc-choose (name value)
@@ -75,8 +76,7 @@
       (when (eq v :none) (error "libc: no choice ~A" name))
       v))
   (defun libc-type-name (type)
-    (ecase type (:obj 'libc-obj) (:str 'libc-str) (:place 'libc-place) (:size 'libc-size) (:int 'libc-int)
-      (:uint 'libc-uint) (:uchar 'libc-uchar)))
+    (intern (concatenate 'string "LIBC-" (symbol-name type)) :libc))
   (defun libc-fn (name)
     (intern (concatenate 'string "LC-" (string-upcase name)) :libc)))
 

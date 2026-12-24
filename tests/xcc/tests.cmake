@@ -278,7 +278,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         # middle-sized blocks taken and freed by the million within the addresses map has
         xcc_aot_only(churn churn.c)
         # floats worked out right before a call of the host, whose functions --exec has no linker to give
-        set(cc_exec_refused_host_float floorf floor fmodf)
+        set(cc_exec_refused_host_float significandf significand dremf)
         xcc_aot_only(host_float host_float.c)
         # the allocator's slab table at a small limit
         xcc_aot_only(mallocmax mallocmax.c -DXCC_MALLOC_SLABS=8)
@@ -290,7 +290,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xcc_program(knr knr.c -std=gnu17 -fpermissive)
     # GNU C90, in two files
     xcc_program(gnu89 gnu89.c gnu89i.c -std=gnu89 NO_KIT)
-    xcc_program(libfn libfn.c libc/math.c)
+    xcc_program(libfn libfn.c)
     xcc_program(builtins builtins.c)
     xcc_program(flt flt.c)
     xcc_program(vararg vararg.c)
@@ -839,7 +839,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     endif()
     add_test(NAME xcc_bss_size
         COMMAND ${CMAKE_COMMAND} -DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/xcc_bss.bin -DMAX=65536 -P ${cc_t}/imagesize.cmake)
-    xcc_program(math math.c libc/math.c)
+    xcc_program(math math.c)
     # stage 3 of #214, in a build of the C bitcode's machine: ctil's C and the
     # library built by xcc, run by the kit, lower lower_cbc's files to the C
     # the ctil of the build's C compiler writes, byte for byte
@@ -848,7 +848,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         list(SORT cc_ctil_srcs)
         set(cc_ctil_lib)
         # proc.c and scanf.c: btil's prof.c (--profile) sets its timer with sigaction and reads its samples with sscanf
-        foreach(f start.c sys.c malloc.c strtod.c math.c proc.c)
+        foreach(f start.c sys.c malloc.c strtod.c proc.c)
             list(APPEND cc_ctil_lib ${PROJECT_SOURCE_DIR}/tools/xcc/libc/${f})
         endforeach()
         set(cc_ctil_exe ${CMAKE_CURRENT_BINARY_DIR}/xcc_ctil.exe)

@@ -26,3 +26,6 @@
     (35 . "Resource deadlock avoided") (36 . "File name too long") (37 . "No locks available")
     (38 . "Function not implemented") (39 . "Directory not empty") (40 . "Too many levels of symbolic links")
     (75 . "Value too large for defined data type")))
+;; <errno.h>'s values of <math.h>'s errors, Linux's
+(libc-choose :edom 33)
+(libc-choose :erange 34)

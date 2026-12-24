@@ -481,8 +481,22 @@
          1))
       (t 0))))
 
+(defun value-bits-name-p (nm)
+  "true for the name of a built-in that takes a value's bits or makes a value of bits (libcm.lisp)"
+  (declare (type (unsigned-byte 32) nm))
+  (or (name-is nm "__xcc_dbits") (name-is nm "__xcc_dbl") (name-is nm "__xcc_sbits") (name-is nm "__xcc_sng")))
+
+(defun bits-call (n d)
+  "a call of __xcc_dbits and its kin: the argument's register, its bits read another way"
+  (declare (type (unsigned-byte 32) n d))
+  (let ((nm (callee-builtin n)))
+    (declare (type (unsigned-byte 32) nm))
+    (when (or (= nm 0) (not (value-bits-name-p (- nm 1))) (/= (ca c n) 1)) (return-from bits-call 0))
+    (gen (ca lst (ca b n)) d)
+    1))
+
 (defun sqrt-call (n d)
-  "a call of __xcc_sqrt(x), which no file defines (tools/xcc/libc/math.c's sqrt): the bitcode's fsqrt64"
+  "a call of __xcc_sqrt(x), which no file defines (<math.h>'s sqrt, src/lib/libc): the bitcode's fsqrt64"
   (declare (type (unsigned-byte 32) n d))
   (let ((nm (callee-builtin n)))
     (declare (type (unsigned-byte 32) nm))
@@ -1160,7 +1174,7 @@
 
 (defun call (n d)
   (declare (type (unsigned-byte 32) n d))
-  (when (or (= (va-area n d) 1) (= (sys-call n d) 1) (= (jmp-call n d) 1) (= (sqrt-call n d) 1)
+  (when (or (= (va-area n d) 1) (= (sys-call n d) 1) (= (jmp-call n d) 1) (= (sqrt-call n d) 1) (= (bits-call n d) 1)
             (= (fcmp-call n d) 1) (= (bswap-call n d) 1) (= (bit-call n d) 1) (= (ovf-call n d) 1)
             (= (misc-builtin-call n d) 1) (= (mem-call n d) 1) (= (atomic-call n d) 1) (= (sync-call n d) 1)
             (= (inl-call n d) 1))
