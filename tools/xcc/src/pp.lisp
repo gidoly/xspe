@@ -144,6 +144,8 @@
   (known-hdr +known-hdr-cap+ (unsigned-byte 8)) (known-hdr-save +known-hdr-cap+ (unsigned-byte 8))
   ;; -ffreestanding, -nostdinc: of the run, not of a unit
   (freestanding) (nostdinc)
+  ;; 1: the raw lexer takes C++'s preprocessing tokens too (CXX-MORE); of the run, set by the C++ front end
+  (cxx)
   ;; each file's #line: what __LINE__ adds to its lines, and the name __FILE__ gives
   (lm-delta +files-cap+ (signed-byte 64)) (lm-nstart +files-cap+) (lm-nlen +files-cap+)
   (lm-has +files-cap+ (unsigned-byte 8))
@@ -370,6 +372,56 @@
                       (t 0))))
     (tries)))
 
+(defmacro cxx-more (p end st c kind line lstart)
+  "after the lexer of a token from ST (its first byte C) to P, in C++ (PP CXX): the preprocessing tokens
+   that C does not have ([N4950] 5.4): a raw string literal, a user-defined literal's suffix, and ::, ->*,
+   .* and <=>. CH is the lexer's macro of the byte K past P, 0 past the end. A raw string with no end is
+   left a punctuator of all the rest, which the front end refuses."
+  `(when (= (pp cxx) 1)
+     (macrolet ((nth-byte (k)
+                  `(let ((q ,',p))
+                     (declare (type (unsigned-byte 32) q))
+                     (setq ,',p (+ ,',st ,k))
+                     (prog1 (ch 0) (setq ,',p q)))))
+       (let ((n (- ,p ,st)))
+         (declare (type (unsigned-byte 32) n))
+         ;; R, LR, uR, UR or u8R before a quote
+         (when (and (= ,kind +ck-id+) (= (ch 0) 34)
+                    (= (nth-byte (- n 1)) 82)
+                    (or (= n 1)
+                        (and (= n 2) (or (= ,c 76) (= ,c 117) (= ,c 85)))
+                        (and (= n 3) (= ,c 117) (= (nth-byte 1) 56))))
+           (let ((delim (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+                 (nd 0) (done 0))
+             (declare (type (unsigned-byte 32) nd done))
+             (setq ,p (+ ,p 1))
+             (loop while (and (< nd 16) (/= (ch 0) 40) (/= (ch 0) 34) (/= (ch 0) 10) (/= (ch 0) 0))
+                   do (setf (aref delim nd) (ch 0))
+                      (setq nd (+ nd 1) ,p (+ ,p 1)))
+             (when (= (ch 0) 40)
+               (setq ,p (+ ,p 1))
+               (loop while (and (= done 0) (< ,p ,end) (/= (ch 0) 0))
+                     do (cond ((= (ch 0) 41)
+                               (let ((same 1))
+                                 (declare (type (unsigned-byte 32) same))
+                                 (dotimes (k nd) (unless (= (ch (+ k 1)) (aref delim k)) (setq same 0)))
+                                 (if (and (= same 1) (= (ch (+ nd 1)) 34))
+                                     (setq ,p (+ ,p nd 2) done 1)
+                                     (setq ,p (+ ,p 1)))))
+                              (t (when (= (ch 0) 10) (setq ,line (+ ,line 1) ,lstart (+ ,p 1)))
+                                 (setq ,p (+ ,p 1))))))
+             (if (= done 1)
+                 (setq ,kind +ck-str+)
+                 (setq ,kind +ck-punct+ ,p (if (> ,end ,p) ,end ,p)))))
+         (when (and (or (= ,kind +ck-str+) (= ,kind +ck-char+))
+                    (or (c-alpha-p (ch 0)) (= (ch 0) 95)))
+           (loop while (or (c-alnum-p (ch 0)) (= (ch 0) 95)) do (setq ,p (+ ,p 1))))
+         (when (= ,kind +ck-punct+)
+           (cond ((and (= n 1) (= ,c 58) (= (ch 0) 58)) (setq ,p (+ ,p 1)))
+                 ((and (= n 1) (= ,c 46) (= (ch 0) 42)) (setq ,p (+ ,p 1)))
+                 ((and (= n 2) (= ,c 45) (= (ch 0) 42) (= (nth-byte 1) 62)) (setq ,p (+ ,p 1)))
+                 ((and (= n 2) (= ,c 60) (= (ch 0) 62) (= (nth-byte 1) 61)) (setq ,p (+ ,p 1)))))))))
+
 (defun lex-file-refill (fr)
   "lex the next chunk of streamed file frame FR in place into [f-start .. f-start + f-cap), stopping cleanly
    at a logical newline once past +lex-chunk-soft+ tokens (or half of +sbuf-cap+ for disk-streamed files)
@@ -462,6 +514,7 @@
                           (t (let ((n (if (= stream 1) (punct-len-sbuf p send spos) (punct-len base p end))))
                                (declare (type (unsigned-byte 32) n))
                                (setq p (+ p (if (= n 0) 1 n)) kind +ck-punct+)))))
+                      (cxx-more p end st c kind line lstart)
                       (setf (tk kind i) kind (tk len i) (- p st))
                       (let ((s (tx nscr)))
                         (declare (type (unsigned-byte 32) s))
@@ -546,6 +599,7 @@
                                (declare (type (unsigned-byte 32) n))
                                ;; a stray character: its own token
                                (setq p (+ p (if (= n 0) 1 n)) kind +ck-punct+)))))
+                      (cxx-more p end st c kind line lstart)
                       (setf (tk kind i) kind (tk len i) (- p st))
                       (let ((s (tx nscr)))
                         (declare (type (unsigned-byte 32) s))
