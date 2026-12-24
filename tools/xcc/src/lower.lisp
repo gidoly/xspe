@@ -62,6 +62,7 @@
 (defconstant +lerr-cap+ (cap "lerr" 16777216) "bytes of the lowering's refusals and notes")
 (defconstant +defh-cap+ (pow2-above +syms-cap+) "the definitions' hash")
 (defconstant +loops-cap+ 64 "loops and switches within one another")
+(defconstant +cleanups-cap+ 256 "objects with a cleanup whose scopes are open at once")
 (defconstant +ls-cap+ (cap "inits" 1048576) "init_list's frames: 3 * 64 entries for each list in a list")
 (defconstant +sigs-cap+ (* 16 +hosts-cap+) "bytes of the host table's signatures")
 (defconstant +dbg-cap+ (cap "dbg" 1048576) "source line entries for -g DWARF emission (C4)")
@@ -110,6 +111,11 @@
   ;; the function's labels; from gfirst on, those of the innermost body in place
   (ngoto) (gfirst) (gname +gotos-cap+) (glab +gotos-cap+)
   (nbrk) (ncnt) (brk +loops-cap+) (cnt +loops-cap+)
+  ;; the objects with a cleanup in scope, outermost first; how many there were at each loop's entry and
+  ;; switch's; each label's: how many, and its innermost (which names them all)
+  (ncu) (cu +cleanups-cap+) (brk-cu +loops-cap+) (cnt-cu +loops-cap+) (sw-cu)
+  (glab-cu +gotos-cap+) (glab-top +gotos-cap+)
+  (hascu nil (unsigned-byte 8))
   ;; inlining: the depth statements work at, the bodies in place, the symbols they bound again
   (db) (ninl) (inl-sym +inl-nest+) (inl-fty +inl-nest+) (inl-lab +inl-nest+) (inl-res +inl-nest+)
   ;; Known frame copies of aggregate arguments, indexed by expression depth.

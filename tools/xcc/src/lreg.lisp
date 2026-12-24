@@ -12,7 +12,10 @@
   (declare (type (unsigned-byte 32) s))
   (let* ((t1 (ct-unqual (sy ty s))) (k (ct kind t1)))
     (declare (type (unsigned-byte 32) t1 k))
-    (and (or (= (sy kind s) +cs-local+) (= (sy kind s) +cs-param+)) (= (sy addr-taken s) 0)
+    ;; no object of a function with cleanups has a register: a cleanup's call is written at each exit, where
+    ;; the allocator's walk, which follows the tree, has no call
+    (and (= (lw hascu) 0)
+         (or (= (sy kind s) +cs-local+) (= (sy kind s) +cs-param+)) (= (sy addr-taken s) 0)
          (/= k +ct-array+) (/= k +ct-func+) (>= (tw t1) 0) (<= (ash 8 (tw t1)) +reg-width+)
          (= (logand (ct qual (sy ty s)) +cq-volatile+) 0))))
 
@@ -257,6 +260,7 @@
   "the registers of the function FN's objects"
   (declare (type (unsigned-byte 32) fn))
   (ir-ra-begin)
+  (setf (lw hascu) (if (/= (sy cleanup (ca iv fn)) 0) 1 0))
   (an-loops (ca a fn))
   (ir-ra-scan-end)
   (dotimes (i (ca d fn))

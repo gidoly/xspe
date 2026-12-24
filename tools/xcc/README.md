@@ -222,6 +222,15 @@ null pointer. An attribute that changes nothing a correct program computes
 (`always_inline`, `unused`, `noreturn`, `noipa` ...; `*attr-kept*` in
 `parse.lisp`) is accepted; any other is refused with its name.
 
+An object of a block with `__attribute__((cleanup(f)))` has `f(&object)`
+run at each way out of its scope: the block's end, `return` (the value is
+worked out first), `break`, `continue` and `goto`; a `for`'s first clause
+is a scope around the loop. The last declared goes first. A function with
+such an object keeps no object in a register and is not lowered in place.
+xcc refuses a `goto`, `case` or `default` into such a scope, and the
+attribute on anything that is no automatic object of a block (a parameter,
+a member, an object with `static` or `extern`). `longjmp` runs no cleanup.
+
 GCC's built-in forms of library functions are the rows of
 `*builtin-library*` (`ppdata.lisp`): each is declared with its type under the
 library's name, so a call links as the library's own.
