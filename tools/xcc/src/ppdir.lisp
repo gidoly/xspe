@@ -102,10 +102,10 @@
              (type (unsigned-byte 8) found))
     (cond
       ((= sys-p 1)
-       (cond ((and (= next-p 0) (= (pp win-p) 0) (/= (prelude-find-scr ns nl) #xFFFFFFFF)) (setq found 1))
+       (cond ((and (= next-p 0) (= (pp win-p) 0) (= (pp nostdinc) 0) (/= (prelude-find-scr ns nl) #xFFFFFFFF)) (setq found 1))
              ((and (> nl 0) (= (tx scr ns) 47)) (setq found (pp-file-exists-p ns nl)))
              ((= (pp-probe-dirs mark ns nl 0 start-dir) 1) (setq found 1))
-             ((and (< cur-dir 1000000) (/= (prelude-find-scr ns nl) #xFFFFFFFF)) (setq found 1))))
+             ((and (< cur-dir 1000000) (= (pp nostdinc) 0) (/= (prelude-find-scr ns nl) #xFFFFFFFF)) (setq found 1))))
       (t
        (when (= next-p 0)
          (let ((p (scr-dir-path at ns nl)))
@@ -426,7 +426,7 @@
 (defun include-system (at ns nl next-p)
   "#include <NAME> (NEXT-P 0) or #include_next <NAME> (NEXT-P 1) at token AT, NAME the scratch's NL bytes at NS"
   (declare (type (unsigned-byte 32) at ns nl next-p))
-  (let* ((k (prelude-find-scr ns nl))
+  (let* ((k (if (= (pp nostdinc) 1) #xFFFFFFFF (prelude-find-scr ns nl)))
          (cur-dir (if (= next-p 1) (pp f-incdir (tk file at)) -1))
          (start-dir (if (= next-p 1) (+ cur-dir 1) 0)))
     (declare (type (unsigned-byte 32) k) (type (signed-byte 32) cur-dir start-dir))
@@ -1093,6 +1093,26 @@
 
 (defmacro tt-suffix (k) `(case ,k (3 (tt-lit "L")) (4 (tt-lit "LL")) (t nil)))
 
+(defun long-double-predefines (tg)
+  "<float.h>'s facts of long double, by the format of the ABI's long double: binary64 where it is 8 bytes, the
+   x87's 80 bits on an x86, else IEEE binary128"
+  (declare (type (unsigned-byte 32) tg))
+  (cond ((= (tg-size-ldouble tg) 8)
+         (tt-define "__LDBL_MANT_DIG__ 53")
+         (tt-define "__LDBL_MAX__ 1.7976931348623157e+308L")
+         (tt-define "__LDBL_MIN__ 2.2250738585072014e-308L")
+         (tt-define "__LDBL_EPSILON__ 2.2204460492503131e-16L"))
+        ((/= (tg-x86 tg) 0)
+         (tt-define "__LDBL_MANT_DIG__ 64")
+         (tt-define "__LDBL_MAX__ 1.18973149535723176502e+4932L")
+         (tt-define "__LDBL_MIN__ 3.36210314311209350626e-4932L")
+         (tt-define "__LDBL_EPSILON__ 1.08420217248550443401e-19L"))
+        (t
+         (tt-define "__LDBL_MANT_DIG__ 113")
+         (tt-define "__LDBL_MAX__ 1.18973149535723176508575932662800702e+4932L")
+         (tt-define "__LDBL_MIN__ 3.36210314311209350626267781732175260e-4932L")
+         (tt-define "__LDBL_EPSILON__ 1.92592994438723585305597794258492732e-34L"))))
+
 (defun target-predefines (tg)
   "the macros a compiler defines by itself: the standard's, the sizes of the target's types, then the
    target's own (pp.c's target_predefines); the function-like ones as text, read as <target>"
@@ -1100,19 +1120,30 @@
   (setf (pp ntt) 0)
   (predefine "__STDC__" "1")
   (predefine "__STDC_VERSION__" "202311L")
-  (predefine "__STDC_HOSTED__" "1")
-  (predefine "__CHAR_BIT__" "8")
+  ;; [C23] 6.10.10.2: 1 for a hosted implementation, 0 for a freestanding one
+  (if (= (pp freestanding) 1) (predefine "__STDC_HOSTED__" "0") (predefine "__STDC_HOSTED__" "1"))
   (predefine "__ORDER_LITTLE_ENDIAN__" "1234")
   (predefine "__ORDER_BIG_ENDIAN__" "4321")
   (predefine "__xspe_cc__" "1")
   (if (= (tg-big-endian tg) 1) (predefine "__BYTE_ORDER__" "4321") (predefine "__BYTE_ORDER__" "1234"))
   ;; the sizes, the limits, and the type of each width: the built-in <stdint.h>, <stddef.h> and <limits.h>
-  (let ((size (make-array 5 :element-type '(unsigned-byte 32) :initial-element 1)) (ptr 5))
-    (declare (type (unsigned-byte 32) ptr))
+  (let ((size (make-array 5 :element-type '(unsigned-byte 32) :initial-element 1)) (ptr 5)
+        (cb (tg-char-bits tg)) (cmax 0))
+    (declare (type (unsigned-byte 32) ptr cb) (type (unsigned-byte 64) cmax))
+    ;; the integer limits, from the ABI's bits of a char and its sizes, two's complement ([C23] 6.2.6.2)
+    (setq cmax (- (ash 1 (- cb 1)) 1))
+    (tt-define "__CHAR_BIT__ " (:udec cb))
+    (tt-define "__SCHAR_MAX__ " (:udec cmax))
+    (tt-define "__UCHAR_MAX__ " (:udec (+ (* cmax 2) 1)))
+    (if (= (tg-char-signed tg) 1)
+        (progn (tt-define "__CHAR_MIN__ (-__SCHAR_MAX__-1)") (tt-define "__CHAR_MAX__ __SCHAR_MAX__"))
+        (progn (tt-define "__CHAR_MIN__ 0") (tt-define "__CHAR_MAX__ __UCHAR_MAX__")))
     (setf (aref size 1) (tg-size-short tg) (aref size 2) (tg-size-int tg) (aref size 3) (tg-size-long tg)
           (aref size 4) (tg-size-llong tg))
     (loop for k from 1 below 5
-          do (let ((max (if (>= (aref size k) 8) #x7FFFFFFFFFFFFFFF (- (ash 1 (- (* (aref size k) 8) 1)) 1))))
+          do (let ((max (if (>= (* (aref size k) cb) 64)
+                          #x7FFFFFFFFFFFFFFF
+                          (- (ash 1 (- (* (aref size k) cb) 1)) 1))))
                (declare (type (unsigned-byte 64) max))
                (case k
                  (1 (tt-define "__SIZEOF_SHORT__ " (:udec (aref size k))))
@@ -1124,21 +1155,21 @@
     ;; the first type of each width, int before long; the pointer's likewise: int on ILP32, long on LP64
     (let ((w 1))
       (declare (type (unsigned-byte 32) w))
-      (loop while (<= w 8)
+      (loop while (<= (* w cb) 64)
             do (let ((k 0))
                  (declare (type (unsigned-byte 32) k))
                  (loop while (and (< k 5) (/= (aref size k) w)) do (setq k (+ k 1)))
                  (when (< k 5)
-                   (tt-define "__INT" (:udec (* w 8)) "_TYPE__ " (tt-type-name k t))
-                   (when (>= w 4)
-                     (tt-define "__PRI" (:udec (* w 8)) " "
+                   (tt-define "__INT" (:udec (* w cb)) "_TYPE__ " (tt-type-name k t))
+                   (when (>= (* w cb) 32)
+                     (tt-define "__PRI" (:udec (* w cb)) " "
                                 (case k (3 (tt-lit "\"l\"")) (4 (tt-lit "\"ll\"")) (t (tt-lit "\"\"")))))
-                   (tt-define "__UINT" (:udec (* w 8)) "_TYPE__ " (tt-type-name k nil))
-                   (when (>= w 4)
-                     (tt-define "__INT" (:udec (* w 8)) "_MAX__ " (tt-lim k nil))
-                     (tt-define "__UINT" (:udec (* w 8)) "_MAX__ " (tt-lim k t))
-                     (tt-define "__INT" (:udec (* w 8)) "_C(x) " (if (>= k 3) (progn (tt-lit "x ## ") (tt-suffix k)) (tt-lit "x")))
-                     (tt-define "__UINT" (:udec (* w 8)) "_C(x) " "x ## U" (tt-suffix k)))))
+                   (tt-define "__UINT" (:udec (* w cb)) "_TYPE__ " (tt-type-name k nil))
+                   (when (>= (* w cb) 32)
+                     (tt-define "__INT" (:udec (* w cb)) "_MAX__ " (tt-lim k nil))
+                     (tt-define "__UINT" (:udec (* w cb)) "_MAX__ " (tt-lim k t))
+                     (tt-define "__INT" (:udec (* w cb)) "_C(x) " (if (>= k 3) (progn (tt-lit "x ## ") (tt-suffix k)) (tt-lit "x")))
+                     (tt-define "__UINT" (:udec (* w cb)) "_C(x) " "x ## U" (tt-suffix k)))))
                (setq w (* w 2))))
     (loop for k from 2 to 3 do (when (and (= ptr 5) (= (aref size k) (tg-size-ptr tg))) (setq ptr k)))
     (when (= ptr 5) (setq ptr 4))
@@ -1170,9 +1201,7 @@
      (tt-define "__WCHAR_MIN__ (-__WCHAR_MAX__-1)")))
   (when (tg-win-p tg)
     (predefine "_INT128_DEFINED" "1"))
-  (if (= (tg-char-signed tg) 1)
-      (progn (tt-define "__CHAR_MIN__ (-128)") (tt-define "__CHAR_MAX__ 127"))
-      (progn (tt-define "__CHAR_MIN__ 0") (tt-define "__CHAR_MAX__ 255")))
+  (long-double-predefines tg)
   (when (= (tg-char-signed tg) 0) (predefine "__CHAR_UNSIGNED__" "1"))
   (when (and (= (tg-size-long tg) 8) (= (tg-size-ptr tg) 8))
     (predefine "__LP64__" "1")

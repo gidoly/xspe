@@ -54,7 +54,9 @@
 ;;;;                             base)
 ;;;;
 ;;;;     :c-model PLIST          C data model facts read by tools/xcc (:char-signed T|NIL, :ldouble N,
-;;;;                             :max-align N, optional :long N when LLP64 differs from :word-bits / 8)
+;;;;                             :max-align N, optional :long N when LLP64 differs from :word-bits / 8, and
+;;;;                             optional :char-bits N, the bits of a char, C's CHAR_BIT ([C23] 5.2.5.3.2),
+;;;;                             8 when absent; <limits.h>'s limits are derived from it and the sizes)
 ;;;;     :object-model PLIST     the C++ object model (below), nil when the ABI's programs have none known
 ;;;;
 ;;;; The C++ object model is the ABI's too: where an object keeps its

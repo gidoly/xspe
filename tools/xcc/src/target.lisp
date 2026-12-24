@@ -62,7 +62,8 @@
   (field tg-char-signed 8 "1: plain char is signed")
   (field tg-big-endian 9 "1: big-endian")
   (field tg-x86 10 "an x86 target's width, 64 or 32; 0 for another")
-  (field tg-elf 13 "1: Unix/ELF target"))
+  (field tg-elf 13 "1: Unix/ELF target")
+  (field tg-char-bits 14 "bits of a char (CHAR_BIT)"))
 
 (defmacro tg-name-to (tg emit)
   "the target's name, a byte at a time, each by (EMIT byte)"

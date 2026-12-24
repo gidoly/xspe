@@ -142,6 +142,8 @@
   (nconds) (live +conds-cap+ (unsigned-byte 8)) (taken +conds-cap+ (unsigned-byte 8))
   (depth)
   (known-hdr +known-hdr-cap+ (unsigned-byte 8)) (known-hdr-save +known-hdr-cap+ (unsigned-byte 8))
+  ;; -ffreestanding, -nostdinc: of the run, not of a unit
+  (freestanding) (nostdinc)
   ;; each file's #line: what __LINE__ adds to its lines, and the name __FILE__ gives
   (lm-delta +files-cap+ (signed-byte 64)) (lm-nstart +files-cap+) (lm-nlen +files-cap+)
   (lm-has +files-cap+ (unsigned-byte 8))

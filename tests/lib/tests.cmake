@@ -546,3 +546,11 @@ xspe_lower_run(lower_lib_chdcodec lib_chdcodec ${lib_chdcodec})
 xspe_eval_test(lib_chd ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/chd.lisp)
 # the Vorbis decoder and the Ogg demultiplexer (src/lib/vorbis, src/lib/ogg.lisp)
 include(${CMAKE_CURRENT_LIST_DIR}/vorbis/tests.cmake)
+# <string.h> as src/lib/libc declares it, on 6-bit characters and 18-bit addresses (libc6bnd.lisp): the declarations
+# name no character's width; evaluated and lowered
+set(lib_libc6 ${XSPE_CORE} ${XSPE_LIB} ${PROJECT_SOURCE_DIR}/src/lib/libc/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/lib/libc/form.lisp ${CMAKE_CURRENT_LIST_DIR}/libc6bnd.lisp
+    ${PROJECT_SOURCE_DIR}/src/lib/libc/string.lisp ${PROJECT_SOURCE_DIR}/src/lib/libc/posix.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/libc6.lisp)
+xspe_eval_test(lib_libc6 ${lib_libc6})
+xspe_lower_run(lower_lib_libc6 lib_libc6 ${lib_libc6})

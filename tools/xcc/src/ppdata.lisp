@@ -42,6 +42,12 @@
 #define UINT64_MAX __UINT64_MAX__
 #define SIZE_MAX __SIZE_MAX__
 #define INTPTR_MAX __INTPTR_MAX__
+#define INTPTR_MIN (-INTPTR_MAX-1)
+#define PTRDIFF_MAX __INTPTR_MAX__
+#define PTRDIFF_MIN (-PTRDIFF_MAX-1)
+#define INTMAX_MAX __INT64_MAX__
+#define INTMAX_MIN (-INTMAX_MAX-1)
+#define UINTMAX_MAX __UINT64_MAX__
 #define UINTPTR_MAX __UINTPTR_MAX__
 #define INT8_C(x) x
 #define INT16_C(x) x
@@ -103,10 +109,24 @@
 #define __bool_true_false_are_defined 1
 ")
         ("limits.h"
-         "#define CHAR_BIT 8
-#define SCHAR_MIN (-128)
-#define SCHAR_MAX 127
-#define UCHAR_MAX 255
+         "#define CHAR_BIT __CHAR_BIT__
+#define SCHAR_MIN (-SCHAR_MAX-1)
+#define SCHAR_MAX __SCHAR_MAX__
+#define UCHAR_MAX __UCHAR_MAX__
+#define BOOL_MAX 1
+#define BOOL_WIDTH 1
+#define MB_LEN_MAX 1
+#define CHAR_WIDTH __CHAR_BIT__
+#define SCHAR_WIDTH __CHAR_BIT__
+#define UCHAR_WIDTH __CHAR_BIT__
+#define SHRT_WIDTH (__SIZEOF_SHORT__*__CHAR_BIT__)
+#define USHRT_WIDTH SHRT_WIDTH
+#define INT_WIDTH (__SIZEOF_INT__*__CHAR_BIT__)
+#define UINT_WIDTH INT_WIDTH
+#define LONG_WIDTH (__SIZEOF_LONG__*__CHAR_BIT__)
+#define ULONG_WIDTH LONG_WIDTH
+#define LLONG_WIDTH (__SIZEOF_LONG_LONG__*__CHAR_BIT__)
+#define ULLONG_WIDTH LLONG_WIDTH
 #define CHAR_MIN __CHAR_MIN__
 #define CHAR_MAX __CHAR_MAX__
 #define SHRT_MIN (-SHRT_MAX-1)
@@ -125,7 +145,7 @@
 ")
         ("string.h"
          "#include <stddef.h>
-void *memcpy(void *restrict d, const void *restrict s, size_t n); void *memmove(void *d, const void *s, size_t n); void *memset(void *d, int c, size_t n); int memcmp(const void *a, const void *b, size_t n); size_t strlen(const char *s); int strcmp(const char *a, const char *b); char *strcpy(char *restrict d, const char *restrict s); void *memchr(const void *s, int c, size_t n); char *strchr(const char *s, int c); int strncmp(const char *a, const char *b, size_t n); char *strncpy(char *restrict d, const char *restrict s, size_t n); char *strcat(char *restrict d, const char *restrict s); char *strrchr(const char *s, int c); char *strncat(char *restrict d, const char *restrict s, size_t n); char *strstr(const char *h, const char *n); size_t strspn(const char *s, const char *a); size_t strcspn(const char *s, const char *r); char *strpbrk(const char *s, const char *a); char *strtok(char *restrict s, const char *restrict d); char *strtok_r(char *restrict s, const char *restrict d, char **restrict save); char *strerror(int e); int strcoll(const char *a, const char *b); char *strdup(const char *s); char *strndup(const char *s, size_t n); size_t strnlen(const char *s, size_t n); void *memmem(const void *h, size_t hn, const void *n, size_t nn); char *strcasestr(const char *h, const char *n);
+void *memcpy(void *restrict d, const void *restrict s, size_t n); void *memmove(void *d, const void *s, size_t n); void *memset(void *d, int c, size_t n); int memcmp(const void *a, const void *b, size_t n); size_t strlen(const char *s); int strcmp(const char *a, const char *b); char *strcpy(char *restrict d, const char *restrict s); void *memchr(const void *s, int c, size_t n); char *strchr(const char *s, int c); int strncmp(const char *a, const char *b, size_t n); char *strncpy(char *restrict d, const char *restrict s, size_t n); char *strcat(char *restrict d, const char *restrict s); char *strrchr(const char *s, int c); char *strncat(char *restrict d, const char *restrict s, size_t n); char *strstr(const char *h, const char *n); size_t strspn(const char *s, const char *a); size_t strcspn(const char *s, const char *r); char *strpbrk(const char *s, const char *a); char *strtok(char *restrict s, const char *restrict d); char *strtok_r(char *restrict s, const char *restrict d, char **restrict save); char *strerror(int e); int strcoll(const char *a, const char *b); char *strdup(const char *s); char *strndup(const char *s, size_t n); size_t strnlen(const char *s, size_t n); void *memmem(const void *h, size_t hn, const void *n, size_t nn); char *strcasestr(const char *h, const char *n); void *memccpy(void *restrict d, const void *restrict s, int c, size_t n); void *memset_explicit(void *s, int c, size_t n); size_t strxfrm(char *restrict d, const char *restrict s, size_t n);
 ")
         ("stdlib.h"
          "#include <stddef.h>
@@ -310,12 +330,12 @@ static inline void _mm_free(void *__p) { free(__p); }
 #define DBL_MIN 2.2250738585072014e-308
 #define FLT_MANT_DIG 24
 #define DBL_MANT_DIG 53
-#define LDBL_MANT_DIG 64
+#define LDBL_MANT_DIG __LDBL_MANT_DIG__
 #define FLT_DIG 6
 #define DBL_DIG 15
-#define LDBL_MAX 1.18973149535723176502e+4932L
-#define LDBL_MIN 3.36210314311209350626e-4932L
-#define LDBL_EPSILON 1.08420217248550443401e-19L
+#define LDBL_MAX __LDBL_MAX__
+#define LDBL_MIN __LDBL_MIN__
+#define LDBL_EPSILON __LDBL_EPSILON__
 #define FLT_RADIX 2
 #define FLT_EVAL_METHOD 0
 ")

@@ -19,7 +19,9 @@ foreach(f src/core/package.lisp src/core/types.lisp src/core/bits.lisp src/core/
         tools/xcc/src/lctype.lisp
         tools/xcc/src/opt.lisp tools/xcc/src/optframe.lisp tools/xcc/src/opttail.lisp
         tools/xcc/src/lobj.lisp tools/xcc/src/lreg.lisp
-        tools/xcc/src/lexpr.lisp tools/xcc/src/linl.lisp tools/xcc/src/lstmt.lisp tools/xcc/src/lout.lisp tools/xcc/src/main.lisp)
+        tools/xcc/src/lexpr.lisp tools/xcc/src/linl.lisp tools/xcc/src/lstmt.lisp tools/xcc/src/lout.lisp tools/xcc/src/main.lisp
+        src/lib/libc/package.lisp src/lib/libc/form.lisp src/lib/libc/glibc.lisp src/lib/libc/string.lisp
+        src/lib/libc/strsys.lisp src/lib/libc/posix.lisp tools/xcc/src/libc.lisp)
     if(f STREQUAL "gen_targets")
         list(APPEND xcc_lisp ${XCC_TARGETS_LISP})
     elseif(f STREQUAL "gen_cpumodel")

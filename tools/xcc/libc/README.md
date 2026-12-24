@@ -14,7 +14,6 @@ standard and IEEE 754 allow, not bit for bit another library's.
 
 | File | What it gives |
 | --- | --- |
-| `string.c` | `<string.h>`: the `mem*` and `str*` functions (`strdup` and `strndup` are in `malloc.c`), `strtok_r`, `memmem`, `strerror` (glibc's texts) |
 | `ctype.c` | `<ctype.h>` in the "C" locale, the only one: ASCII |
 | `stdlib.c` | `strtol` and its family (C23's `0b` too), `atoi`, `abs`, `qsort`, `bsearch`, `errno` (with `--native` the host's, which the resolute gives) |
 | `malloc.c` | `malloc`, `free`, `calloc`, `realloc`: size classes in slabs of 64 KiB, no header on a small block |
@@ -30,6 +29,13 @@ standard and IEEE 754 allow, not bit for bit another library's.
 A program takes the library by naming its files with its own:
 `xcc --bitcode prog.c tools/xcc/libc/*.c`. The declarations are xcc's
 built-in headers (`tools/xcc/src/ppdata.lisp`).
+
+`<string.h>` is not a file here: it is declared in Lisp
+([src/lib/libc](../../../src/lib/libc/README.md)) and built into xcc, which adds
+to a program the functions that it uses and no file of it defines. No file is
+read or parsed for them. A function that a file of the program defines is that
+file's. `-nostdlib` leaves the built-in ones out, and so does a link with the
+host's shared libraries.
 
 ## Choices
 

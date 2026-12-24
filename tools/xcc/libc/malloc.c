@@ -428,28 +428,3 @@ realloc(void *p, size_t n)
 	free(p);
 	return q;
 }
-
-/* a copy in a block of malloc's, NULL with errno ENOMEM when there is none
- * ([C23] 7.26.2.6, [POSIX]): here, as string.c may be taken without malloc */
-char *
-strdup(const char *s)
-{
-	size_t n = strlen(s) + 1;
-	char *d = malloc(n);
-
-	return d ? memcpy(d, s, n) : NULL;
-}
-
-/* at most N bytes of S, and a zero ([C23] 7.26.2.7, [POSIX]) */
-char *
-strndup(const char *s, size_t n)
-{
-	size_t m = strnlen(s, n);
-	char *d = malloc(m + 1);
-
-	if (d == NULL)
-		return NULL;
-	memcpy(d, s, m);
-	d[m] = 0;
-	return d;
-}

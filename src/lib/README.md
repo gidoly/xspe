@@ -7,6 +7,7 @@ uses it and adds what is its own.
 
 | File | Contents |
 |---|---|
+| `libc/` | package `LIBC`: the C library's `<string.h>` declared once ([libc/README.md](libc/README.md)), for xcc's programs and the HLE hooks |
 | `surface.lisp` | package `LIB.SURFACE`: the standard tile offsets (modes 1, 5, 9: `std-tile-offset`), the DXGI element bytes, the swizzle block and the padded size of a 2D surface; the one copy that `isa.rdna`, `isa.dx12` and `src/os/xbox/hle` (`xgtile.lisp`) call |
 | `amdsrc.lisp` | package `LIB.AMDSRC`: a source operand's code in GCN's and RDNA's shaders: the constants by what reads them (`amd-src-const`), which sources are 64 bits wide, and the codes that are refused, by name; the one copy that `src/isa/rdna/rdnaexec.lisp` and `src/isel/amdgrv.lisp` read |
 | `util.lisp` | `FMT-E-` status codes, `say` (the log, `*fmt-verbose*`), the staging area (a bump allocator in guest memory), guest byte helpers (`guest-move`, `le32`, `bytes=`, `cstr-len`, ...) |

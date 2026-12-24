@@ -4895,6 +4895,11 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
   predefined macros (`__GNUC__` for GNU, `__clang__` ...) and writes
   `INFO:compiler[ID]` into the file it compiles. The cc command line that
   the kit's build gives (tools/xcc/README.md, "The cc command line").
+- **[GCC-FREE]** Free Software Foundation. *Using the GNU Compiler Collection
+  (GCC)*, "Language Standards Supported by GCC" and "Options for Linking",
+  GCC 16: what `-ffreestanding`, `-nostdlib`, `-nodefaultlibs`,
+  `-nostartfiles` and `-nostdinc` leave out. From memory
+  *(unverified)*.
 - **[GCC16]** Free Software Foundation. GCC 16.2.1 (20261122), the gcc(1)
   of the CachyOS packages, run on 2026-12-11 for what it does, not read:
   `-MD` writes the dependencies to `-o`'s file with `.d` for its extension
@@ -9540,6 +9545,8 @@ code is never translated or copied. Cite the file and the commit.
   working draft N3220 (2024-02-22), https://www.open-std.org/jtc1/sc22/wg14/www/docs/n3220.pdf.
   6.3.1.3 (conversions of integers), 6.5.5 to 6.5.12 (the operators): what each
   instruction of the C bitcode does (src/isa/cbc), from memory of the text *(unverified)*.
+  7.26 (`<string.h>`): what each function does (src/lib/libc), its clause numbers from memory of the draft
+  *(unverified)*.
 - **[UCAS]** ucas, commit `526ad07c908c275242f399a13f96fa54166b101c`
   (2026-12-01): the x86-64, GT 1030, RTX 3060 Ti (ga104), Steam Deck
   (vangogh) and RTX 4090 cost tables, and the generic CPU and GPU models

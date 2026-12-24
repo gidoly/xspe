@@ -175,7 +175,7 @@
       (when (and (= (lw isy-func i) 1) (/= (lw isy-name i) +nooff+) (name-is (lw isy-name i) "__xcc_start"))
         (setq start (lw isy-addr i))))
     (when (and (= start 0) (= (mn link-mode) 1))
-      (say "xcc: the link needs the start __xcc_start (tools/xcc/libc/start.c), which -nostdlib leaves out: "
+      (say "xcc: the link needs the start __xcc_start (tools/xcc/libc/start.c), which -nostdlib and -nostartfiles leave out: "
            "give it among the files")
       (return-from write-exe 0))
     (when (and (= start 0) (= (mn native-memory) 0))

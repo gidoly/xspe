@@ -37,7 +37,7 @@ lines.
 | `src/text.lisp`, `src/str.lisp`, `src/target.lisp`, `src/cpu.lisp`, `src/ar.lisp` | Static stores, interned names, derived targets, CPU cost models and feature flags, and `ar(5)` archives |
 | `src/main.lisp` | The command line and link driver (`-E`, `-c`, `--tree`, `--bitcode`, `--lisp`, `--image`, `--exe`, and `-o` via `cbcaot --exec`) |
 | `ebnf/` | The EBNF parser generator of the front ends, in Lisp ([ebnf/README.md](ebnf/README.md)): the C parser in Lisp, and later Rust and C++, are built on it |
-| `libc/` | xcc's C library (`start.c`, `stdio.c`, `scanf.c`, `sys.c`, `malloc.c`, `string.c`, `ctype.c`, `stdlib.c`, `strtod.c`, `math.c`, `proc.c`, `pthread.c`) |
+| `libc/` | xcc's C library (`start.c`, `stdio.c`, `scanf.c`, `sys.c`, `malloc.c`, `ctype.c`, `stdlib.c`, `strtod.c`, `math.c`, `proc.c`, `pthread.c`); `<string.h>` is built into xcc from `src/lib/libc` |
 
 The preprocessor and the parser come from ucas's cfront ([UCAS-CFRONT] in
 `docs/refs.md`), without the parts that rewrite C into C.
@@ -466,7 +466,8 @@ or other output):
 
 1. Each file, C or an object of `xcc -c`, and the files of xcc's C library
    (`tools/xcc/libc`: `start.c`, `stdio.c`, `scanf.c`, `sys.c`, `malloc.c`,
-   `string.c`, `ctype.c`, `stdlib.c`, `strtod.c`, `math.c`; none with
+   `ctype.c`, `stdlib.c`, `strtod.c`, `math.c`, and the functions of
+   `<string.h>` built into xcc ([src/lib/libc](../../src/lib/libc/README.md)); none with
    `-nostdlib`) are lowered as one program. The library's directory is
    `--libc-dir DIR`'s, else `XCC_LIBC_DIR`, which `tools/xcc/CMakeLists.txt`
    defines.
@@ -492,6 +493,23 @@ or other output):
    are skipped. The input queue holds up to 128 files including script members.
 
    Dynamic links use `start.c` and system libc unless given `-nostdlib`.
+
+   The options that leave parts out ([GCC-FREE]):
+
+   | Option | What the link leaves out |
+   | --- | --- |
+   | `-nostartfiles` | `start.c` |
+   | `-nodefaultlibs` | the other files of the library and the built-in functions |
+   | `-nostdlib` | both |
+
+   `-ffreestanding` sets `__STDC_HOSTED__` to 0 (`-fhosted`: 1) and leaves
+   nothing out of the link, as GCC does. `-nostdinc` leaves the built-in
+   headers out: only `-I` and `-isystem` directories are read.
+
+   The integer limits of `<limits.h>` and `<stdint.h>` come from the target's
+   ABI: the bits of a char (`:char-bits` of its `:c-model`, 8 when absent) and
+   the sizes of its types. The `LDBL_` limits of `<float.h>` follow the format
+   of its `long double`.
    Live host calls use the same fixed scalar signatures as `--native`.
    xcc checks names against the input libraries' dynamic symbol sections
    and passes each SONAME (or the path if absent) to cbcaot with

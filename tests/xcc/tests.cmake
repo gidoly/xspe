@@ -138,7 +138,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         # the kit, recompiled
         if(cc_kit AND cc_lowered AND XSPE_MACHINE STREQUAL "cbc" AND TARGET ${XSPE_PREFIX})
             set(cc_kit_lib ${cc_lib})
-            foreach(f start.c stdio.c sys.c malloc.c string.c ctype.c stdlib.c)
+            foreach(f start.c stdio.c sys.c malloc.c ctype.c stdlib.c)
                 list(APPEND cc_kit_lib ${PROJECT_SOURCE_DIR}/tools/xcc/libc/${f})
             endforeach()
             list(REMOVE_DUPLICATES cc_kit_lib)
@@ -158,7 +158,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         # links with the runtime, run as a binary of its own
         if(cc_kit AND TARGET cbcaot)
             set(cc_aot_lib ${cc_lib})
-            foreach(f start.c stdio.c sys.c malloc.c string.c ctype.c stdlib.c)
+            foreach(f start.c stdio.c sys.c malloc.c ctype.c stdlib.c)
                 list(APPEND cc_aot_lib ${PROJECT_SOURCE_DIR}/tools/xcc/libc/${f})
             endforeach()
             list(REMOVE_DUPLICATES cc_aot_lib)
@@ -229,7 +229,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         # further arguments given to xcc
         macro(xcc_aot_only name file)
             set(cc_only_files ${cc_t}/${file})
-            foreach(f start.c stdio.c sys.c malloc.c string.c ctype.c stdlib.c)
+            foreach(f start.c stdio.c sys.c malloc.c ctype.c stdlib.c)
                 list(APPEND cc_only_files ${PROJECT_SOURCE_DIR}/tools/xcc/libc/${f})
             endforeach()
             set(cc_only ${CMAKE_CURRENT_BINARY_DIR}/xcc_${name}_aot.exe)
@@ -261,7 +261,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     xcc_program(agg agg.c)
     xcc_program(builtins builtins.c)
     xcc_program(flt flt.c)
-    xcc_program(vararg vararg.c libc/string.c)
+    xcc_program(vararg vararg.c)
     xcc_program(statics statics.c)
     # what cbcaot's aotopt (src/rec/aot.lisp) changes in a block, each answer the C compiler's
     xcc_program(aotopt aotopt.c)
@@ -275,20 +275,22 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     add_test(NAME xcc_fold_listing
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${cc_t} -P ${cc_t}/fold.cmake)
     xcc_program(link link_a.c link_b.c)
-    xcc_program(libc libc.c libc/string.c libc/ctype.c libc/stdlib.c)
-    xcc_program(libc_ext libc_ext.c libc/proc.c libc/pthread.c libc/stdio.c libc/sys.c libc/malloc.c libc/string.c
+    xcc_program(libc libc.c libc/ctype.c libc/stdlib.c)
+    xcc_program(libc_ext libc_ext.c libc/proc.c libc/pthread.c libc/stdio.c libc/sys.c libc/malloc.c
         libc/ctype.c libc/stdlib.c)
     # NO_KIT: its own __xcc_pages stands for libc/sys.c's, which the kit's program holds
-    xcc_program(malloc malloc.c libc/malloc.c libc/string.c libc/ctype.c libc/stdlib.c NO_KIT)
-    xcc_program(sys sys.c libc/sys.c libc/stdio.c libc/malloc.c libc/string.c libc/ctype.c libc/stdlib.c XCC_ONLY)
-    xcc_program(printf printf.c libc/stdio.c libc/sys.c libc/malloc.c libc/string.c libc/ctype.c libc/stdlib.c)
-    xcc_program(strtod strtod.c libc/strtod.c libc/string.c libc/ctype.c libc/stdlib.c)
-    xcc_program(scanf scanf.c libc/scanf.c libc/strtod.c libc/stdio.c libc/sys.c libc/malloc.c libc/string.c
+    xcc_program(malloc malloc.c libc/malloc.c libc/ctype.c libc/stdlib.c NO_KIT)
+    xcc_program(sys sys.c libc/sys.c libc/stdio.c libc/malloc.c libc/ctype.c libc/stdlib.c XCC_ONLY)
+    xcc_program(printf printf.c libc/stdio.c libc/sys.c libc/malloc.c libc/ctype.c libc/stdlib.c)
+    xcc_program(strtod strtod.c libc/strtod.c libc/ctype.c libc/stdlib.c)
+    # <string.h>, the library's own, built into xcc (src/lib/libc): no file of the program names it
+    xcc_program(strings strings.c)
+    xcc_program(scanf scanf.c libc/scanf.c libc/strtod.c libc/stdio.c libc/sys.c libc/malloc.c
         libc/ctype.c libc/stdlib.c)
-    xcc_program(errno errno.c libc/stdio.c libc/sys.c libc/malloc.c libc/string.c libc/ctype.c libc/stdlib.c
+    xcc_program(errno errno.c libc/stdio.c libc/sys.c libc/malloc.c libc/ctype.c libc/stdlib.c
         NATIVE_ONLY)
-    xcc_program(fork fork.c libc/stdio.c libc/sys.c libc/malloc.c libc/string.c libc/ctype.c libc/stdlib.c NATIVE_ONLY)
-    xcc_program(unistd unistd.c libc/sys.c libc/stdio.c libc/malloc.c libc/string.c libc/ctype.c libc/stdlib.c)
+    xcc_program(fork fork.c libc/stdio.c libc/sys.c libc/malloc.c libc/ctype.c libc/stdlib.c NATIVE_ONLY)
+    xcc_program(unistd unistd.c libc/sys.c libc/stdio.c libc/malloc.c libc/ctype.c libc/stdlib.c)
     xcc_program(jmp jmp.c)
     # 1 MiB and 8000 bytes nothing initialises: the image file stays under 64 KiB
     xcc_program(bss bss.c)
@@ -311,6 +313,10 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         add_test(NAME xcc_cclink
             COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSTUB=${cc_t}/cbcstub.sh -DSRC=${PROJECT_SOURCE_DIR}
                 -DAR=${CMAKE_AR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_cclink -P ${cc_t}/cclink.cmake)
+        # -ffreestanding, -nostdlib and the like, and the limits the ABI gives; cbcstub.sh for cbcaot
+        add_test(NAME xcc_freest
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSTUB=${cc_t}/cbcstub.sh -DSRC=${PROJECT_SOURCE_DIR}
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_freest -P ${cc_t}/freest.cmake)
     endif()
     # xcc -o with the real cbcaot (L1): an executable that cbcaot writes, with no linker and no C compiler
     if(TARGET cbcaot)
@@ -803,7 +809,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     endif()
     add_test(NAME xcc_bss_size
         COMMAND ${CMAKE_COMMAND} -DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/xcc_bss.bin -DMAX=65536 -P ${cc_t}/imagesize.cmake)
-    xcc_program(math math.c libc/math.c libc/stdlib.c libc/string.c libc/ctype.c)
+    xcc_program(math math.c libc/math.c libc/stdlib.c libc/ctype.c)
     # stage 3 of #214, in a build of the C bitcode's machine: ctil's C and the
     # library built by xcc, run by the kit, lower lower_cbc's files to the C
     # the ctil of the build's C compiler writes, byte for byte
@@ -812,7 +818,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         list(SORT cc_ctil_srcs)
         set(cc_ctil_lib)
         # proc.c and scanf.c: btil's prof.c (--profile) sets its timer with sigaction and reads its samples with sscanf
-        foreach(f start.c stdio.c scanf.c sys.c malloc.c string.c ctype.c stdlib.c strtod.c math.c proc.c)
+        foreach(f start.c stdio.c scanf.c sys.c malloc.c ctype.c stdlib.c strtod.c math.c proc.c)
             list(APPEND cc_ctil_lib ${PROJECT_SOURCE_DIR}/tools/xcc/libc/${f})
         endforeach()
         set(cc_ctil_exe ${CMAKE_CURRENT_BINARY_DIR}/xcc_ctil.exe)

@@ -41,8 +41,10 @@ decl a_word : unsigned int
 decl a_long : long
   num 2147483647 : long
 decl a_char : int
-  neg : int
-    num 128 : int
+  bin - : int
+    neg : int
+      num 127 : int
+    num 1 : int
 block
   decl fmt64 : char [4]
     str : char [4]
