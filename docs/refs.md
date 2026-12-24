@@ -10389,6 +10389,17 @@ code is never translated or copied. Cite the file and the commit.
   `svc_handler` of `sys/arch/arm64/arm64/syscall.c`, and `SYSTRAP` of `lib/libc/arch/{amd64,aarch64}/SYS.h`.
 - **[OPENBSDPIN]** OpenBSD src at the same commit, facts only: `lib/libc/sys/pinsyscalls.2`, `pin_check` of
   `sys/sys/syscall_mi.h`, and `elf_read_pintable` and `PT_OPENBSD_SYSCALLS` of `sys/kern/exec_elf.c`.
+- **[SYSVGABI]** The Santa Cruz Operation. *System V Application Binary Interface*, Edition 4.1 (draft copy,
+  1997-03-18), https://www.sco.com/developers/devspecs/gabi41.pdf, SHA-256
+  `1118c6b7466fe2c781d569d2c3f6d409c44cba5a46cfee4d20673a671ac9727f`, read 2026-12-24. Chapter 6: the C library's
+  contents, the synonyms and the library names (src/os/sysv). Facts only.
+- **[SYSVI386]** The Santa Cruz Operation. *System V Application Binary Interface, Intel386 Architecture Processor
+  Supplement*, Fourth Edition (draft copy, 1997-03-19),
+  https://www.sco.com/developers/devspecs/abi386-4.pdf, SHA-256
+  `11e01840611f1c892d6ad84b98f38c5bf6236884e1a2fbc667ae31dd08160a7a`, read 2026-12-24. Chapters 3 and 6: the
+  `_exit` trap, the library names, the added entry points and the data definitions (src/os/sysv). Facts only.
+  [SYSVMIPS] was read for src/os/sysv from https://www.sco.com/developers/devspecs/mipsabi.pdf, SHA-256
+  `4ecb9883ff9c8f3a22ad20626201a7106f6b6b792cb1a06eb2a305615ab2e519`: chapter 6's `libsys` and data definitions.
 - **[MANSYSCALL]** Linux man-pages 6.20 (2026-02-02), syscall(2), "Architecture calling conventions":
   https://man7.org/linux/man-pages/man2/syscall.2.html, read 2026-12-24. Facts only.
 

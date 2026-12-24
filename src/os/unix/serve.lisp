@@ -95,19 +95,21 @@
               (if (< r 0) (unix-host-error ,system r) r)))
            (t (unix-neg ,system "EBADF")))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun unix-const-if (system group name)
+    "UNIX-CONST, or 0 where SYSTEM's tables have no such constant: a flag that it does not have"
+    (let ((numbering (string (unix-system-fact system :numbers))))
+      (dolist (e *unix-constants* 0)
+        (when (and (string= (string (first e)) numbering) (eq (second e) group))
+          (return (or (second (assoc name (cddr e) :test #'string=)) 0)))))))
+
 (defmacro unix-open-at (system path flags)
   "open the guest path at PATH with SYSTEM's open flags; a flag that nothing here does is refused"
   (let* ((flag (lambda (name) (unix-const system :open name)))
-         (large (if (assoc "O_LARGEFILE"
-                           (cddr (find-if (lambda (e) (and (string= (string (first e))
-                                                                    (string (unix-system-fact system :numbers)))
-                                                           (eq (second e) :open)))
-                                          *unix-constants*))
-                           :test #'string=)
-                    (funcall flag "O_LARGEFILE")
-                    0))
+         (may (lambda (name) (unix-const-if system :open name)))
          ;; with no exec, no terminal and regular files only, these change nothing
-         (nothing (logior (funcall flag "O_CLOEXEC") (funcall flag "O_NOCTTY") (funcall flag "O_NONBLOCK") large))
+         (nothing (logior (funcall may "O_CLOEXEC") (funcall may "O_NOCTTY") (funcall may "O_NONBLOCK")
+                          (funcall may "O_NDELAY") (funcall may "O_LARGEFILE")))
          (known (logior nothing (funcall flag "O_ACCMODE") (funcall flag "O_CREAT") (funcall flag "O_EXCL")
                         (funcall flag "O_TRUNC") (funcall flag "O_APPEND"))))
     `(let ((path (wrap 32 ,path)) (flags (wrap 32 ,flags)) (fd (unix-fd-free)))
@@ -163,6 +165,39 @@
   `(progn (say 0 ,(format nil "~(~A~): call ~A (~D) ~A" system name number why))
           (unix-neg ,system "ENOSYS")))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun unix-argument-words (system)
+    "how many argument words the dispatch has: the convention's registers; all six through a library, where the
+     machine reads them as the ABI's C call passes them"
+    (let ((conv (unix-system-fact system :conv)))
+      (if (eq (unix-conv-fact conv :boundary) :library) 6 (length (unix-conv-fact conv :args))))))
+
+;;; ---- the binding by library and symbol ------------------------------------------------------------------------------
+
+(defmacro unix-name-p (ea name)
+  "the guest's NUL-terminated name at EA is NAME; no byte past the first difference is read"
+  `(and ,@(loop for c across (concatenate 'string name (string (code-char 0)))
+                for i from 0
+                collect `(= (mem-read 8 (wrap 32 (+ ,ea ,i))) ,(char-code c)))))
+
+(defmacro define-unix-binder (function system)
+  "(FUNCTION library symbol): the binding id of the import named at the guest addresses LIBRARY (0: any library,
+   as an import that names none) and SYMBOL, the dispatch's number; -1, said by name, when it is not exported"
+  (let ((bindings (cdr (unix-entry (unix-system-fact system :numbers) *unix-libraries* "library numbering"))))
+    `(defun ,function (library symbol)
+       (declare (type u32 library symbol))
+       (the s64
+            (cond
+              ,@(loop for (id libraries . names) in bindings
+                      collect `((and (or (= library 0) ,@(mapcar (lambda (l) `(unix-name-p library ,l)) libraries))
+                                     (or ,@(mapcar (lambda (n) `(unix-name-p symbol ,n)) names)))
+                                ,id))
+              (t (say-on 0 ,(format nil "~(~A~): no export " system) (text symbol (cstr-len symbol 256)))
+                 (if (/= library 0)
+                     (say 0 " in " (text library (cstr-len library 256)))
+                     (say 0 ""))
+                 -1))))))
+
 (defmacro define-unix-dispatch (function system)
   (let ((declared (unix-declared system))
         (refused (unix-system-fact system :refused))
@@ -179,7 +214,7 @@
                            (let* ((at (unix-call-words system own (third d)))
                                   (argc (+ (length at) (length (unix-pads system own)))))
                              ;; arguments on a stack are not read
-                             (if (> argc (length (unix-conv-fact (unix-system-fact system :conv) :args)))
+                             (if (> argc (unix-argument-words system))
                                  `(unix-refuse ,system ,number ,own "takes arguments on the stack: not described")
                                  `(,server ,system ,@(mapcar (lambda (i) (nth i words)) at)))))
                           (why `(unix-refuse ,system ,number ,own ,(format nil "is refused: ~A" why)))
@@ -194,15 +229,27 @@
               (t (say 0 ,(format nil "~(~A~): no call number " system) (udec number))
                  (unix-neg ,system "ENOSYS")))))))
 
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun unix-error-rule (system)
+    (unix-conv-fact (unix-system-fact system :conv) :error)))
+
 (defmacro unix-result-word (system r)
   "the word of SYSTEM's result register for the kernel's result R"
-  (if (eq (unix-conv-fact (unix-system-fact system :conv) :error) :negated)
-      `(wrap ,(unix-word-bits system) ,r)
-      `(let ((v ,r))
-         (wrap ,(unix-word-bits system) (if (and (< v 0) (>= v -4095)) (- v) v)))))
+  (let ((bits (unix-word-bits system)))
+    (case (unix-error-rule system)
+      (:negated `(wrap ,bits ,r))
+      ;; a library function gives -1, and the errno is in errno (UNIX-RESULT-ERRNO)
+      (:errno `(let ((v ,r)) (wrap ,bits (if (and (< v 0) (>= v -4095)) -1 v))))
+      (t `(let ((v ,r)) (wrap ,bits (if (and (< v 0) (>= v -4095)) (- v) v)))))))
 
 (defmacro unix-result-flag (system r)
   "1 when the convention's error flag is set for the kernel's result R; 0 where a convention has none"
-  (if (eq (unix-conv-fact (unix-system-fact system :conv) :error) :negated)
+  (if (member (unix-error-rule system) '(:negated :errno))
       `(progn ,r 0)
       `(let ((v ,r)) (if (and (< v 0) (>= v -4095)) 1 0))))
+
+(defmacro unix-result-errno (system r)
+  "the errno that a library function stores for the kernel's result R; 0: it stores none"
+  (if (eq (unix-error-rule system) :errno)
+      `(let ((v ,r)) (if (and (< v 0) (>= v -4095)) (- v) 0))
+      `(progn ,r 0)))

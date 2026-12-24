@@ -1,0 +1,17 @@
+-> 4
+-> 4
+sysv-i386: no export writev in libc.so.1
+-> -1
+sysv-i386: no export write in libnsl.so.1
+-> -1
+sysv-mips: no export write in libc.so.1
+-> -1
+-> 4
+write: hi-> 2
+word FFFFFFFF errno 9
+sysv-i386: call _fxstat (25) is refused: needs struct stat's layout, which is not declared
+-> -89
+-> 3
+unix: open flags 4 are not described
+-> -22
+host opens 1

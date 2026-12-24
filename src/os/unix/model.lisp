@@ -8,6 +8,9 @@
 ;;;;   (define-unix-constants NUMBERING :group ("NAME" value) ...)  generated: its constants
 ;;;;   (define-unix-conv CONV :abi ABI :number "REG" :args ("REG" ...) :result "REG" :error how :insn "text"
 ;;;;                     :clobbers ("reg" ...) :ref "[CITE]")       how a call enters the kernel on one ISA
+;;;;   (define-unix-libraries NUMBERING ((("library" ...) ("symbol" "synonym" ...) ...) ...)   a system bound by library
+;;;;                                       and symbol: each symbol's number is its binding id, 1 up, in the order given
+;;;;   (define-unix-conv CONV :boundary :library :abi ABI :error :errno :ref "[CITE]")   its convention: the ABI's C call
 ;;;;   (define-unix-system NAME :numbers N :conv C :calls (("its" "shared") ...) :refused (("its" "why") ...)
 ;;;;                       :pads (("its" position ...) ...))         argument words of its calls that mean nothing
 ;;;;
@@ -20,6 +23,7 @@
   (defvar *unix-calls* nil "((\"name\" :ret type :args args) ...)")
   (defvar *unix-numbers* nil "((numbering (number \"name\" argc) ...) ...)")
   (defvar *unix-constants* nil "((numbering group (\"NAME\" value) ...) ...)")
+  (defvar *unix-libraries* nil "((numbering (id (\"library\" ...) \"symbol\" \"synonym\" ...) ...) ...)")
   (defvar *unix-convs* nil "((name . plist) ...)")
   (defvar *unix-systems* nil "((name . plist) ...)")
 
@@ -94,12 +98,26 @@
                  (remove-if (lambda (e) (and (eq (first e) ',numbering) (eq (second e) ,group))) *unix-constants*)))
      ',numbering))
 
+(defmacro define-unix-libraries (numbering &rest libraries)
+  "a numbering bound by library and symbol: LIBRARIES is ((names . symbols) ...); a symbol and its synonyms have one
+   binding id, and the first name is the one that :calls and :refused use"
+  (let ((id 0) (bindings nil))
+    (dolist (lib libraries)
+      (dolist (symbol (rest lib))
+        (push (list* (incf id) (first lib) symbol) bindings)))
+    (setq bindings (nreverse bindings))
+    `(progn
+       (define-unix-numbers ,numbering ,@(mapcar (lambda (b) (list (first b) (third b))) bindings))
+       (eval-when (:compile-toplevel :load-toplevel :execute)
+         (setq *unix-libraries* (cons '(,numbering ,@bindings) (remove ',numbering *unix-libraries* :key #'car)))
+         ',numbering))))
+
 (defmacro define-unix-conv (name &rest plist)
-  "a system call's entry on one ISA. Its registers are ABI's ISA's, checked here. :number :immediate is a number
-  that the instruction has"
+  "a system call's entry on one ISA, or a library's (:boundary :library). Its registers are ABI's ISA's, checked here.
+  :number :immediate is a number that the instruction has"
   (let ((abi (getf plist :abi)))
-    (dolist (r (append (unless (eq (getf plist :number) :immediate) (list (getf plist :number)))
-                       (list (getf plist :result)) (getf plist :args)))
+    (dolist (r (remove nil (append (unless (eq (getf plist :number) :immediate) (list (getf plist :number)))
+                                   (list (getf plist :result)) (getf plist :args))))
       (abi-reg-number abi r)))
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (setq *unix-convs* (acons ',name ',plist (remove ',name *unix-convs* :key #'car)))
