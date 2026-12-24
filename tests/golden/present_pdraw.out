@@ -124,4 +124,20 @@ ok present-draw shifted attr 0 offset
 ok present-draw bound shifted vb size
 ok present-draw skips unshiftable spread
 ok present-draw unshiftable reason 3
+ok pbm empty misses
+ok pbm add 2 pages no overflow
+ok pbm hits page 0
+ok pbm hits page 1
+ok pbm misses adjacent page 2
+ok pbm >64 pages signals overflow
+ok pbm all-flag forces hit
+ok pbm cleared misses
+ok rt-tmemo hit view
+ok rt-tmemo hit smp
+ok rt-tmemo tag mismatch
+ok rt-tmemo frame mismatch
+ok rt-tmemo invalidated
+ok u8 widen first alloc ok
+ok u8 widen second hits vrepack
+ok u8 widen second zero upload growth
 [exit 0]

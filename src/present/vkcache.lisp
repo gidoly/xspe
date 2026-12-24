@@ -242,7 +242,8 @@
         (unless (= (aref (vkc-view-handle c) slot) 0)
           (vkc-view-ht-remove c slot (aref (vkc-view-image c) slot) (aref (vkc-view-key c) slot))
           (vk-destroy-image-view (pr-device p) (aref (vkc-view-handle c) slot))
-          (present-vkcache-invalidate-binds))
+          (present-vkcache-invalidate-binds)
+          (present-tmemo-invalidate))
         (setf (aref (vkc-view-image c) slot) image (aref (vkc-view-key c) slot) key (aref (vkc-view-handle c) slot) v
               (vkc-view-next c) (mod (+ slot 1) (+vkcache-views+)))
         (vkc-view-ht-insert c slot image key))
@@ -276,7 +277,8 @@
       (unless (= (aref (vkc-sampler-handle c) slot) 0)
         (vkc-smp-ht-remove c slot (aref (vkc-sampler-key c) slot))
         (vk-destroy-sampler (pr-device p) (aref (vkc-sampler-handle c) slot))
-        (present-vkcache-invalidate-binds))
+        (present-vkcache-invalidate-binds)
+        (present-tmemo-invalidate))
       (setf (aref (vkc-sampler-key c) slot) key (aref (vkc-sampler-handle c) slot) handle
             (vkc-sampler-next c) (mod (+ slot 1) (+vkcache-samplers+)))
       (vkc-smp-ht-insert c slot key)))
@@ -492,6 +494,9 @@
   (ps-bits 0 :type (unsigned-byte 32))
   (aref-bits 0 :type (unsigned-byte 32))
   (bank-count 0 :type (unsigned-byte 32))
+  (bank-pbm-all 0 :type (unsigned-byte 8))
+  (bank-pbm (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64)))
   (bank-e (make-array 36 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (36)))
   (bank-addr (make-array 36 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -522,7 +527,8 @@
   "invalidate *PRESENT-CBUFCACHE* if any cached active constant bank overlaps [ADDRESS, ADDRESS + BYTES)"
   (declare (type u64 address bytes))
   (let ((cc *present-cbufcache*))
-    (when (and (= (pcb-valid cc) 1) (> bytes 0))
+    (when (and (= (pcb-valid cc) 1) (> bytes 0)
+               (/= (present-pbm-hit-p (pcb-bank-pbm cc) (pcb-bank-pbm-all cc) address bytes) 0))
       (let ((end (if (> bytes (- #xFFFFFFFFFFFFFFFF address))
                      #xFFFFFFFFFFFFFFFF
                      (+ address bytes)))
@@ -692,18 +698,27 @@
             (host-vkp-put32 (+ at (* 4 311)) 0)))
         (setf (pr-upload p) (+ at (* 4 next)))
         (if (and (= win-used 0) (/= (pr-cb p) 0))
-            (setf (pcb-valid cc) 1
-                  (pcb-cb cc) (pr-cb p)
-                  (pcb-uploads cc) (pr-uploads p)
-                  (pcb-last-upload cc) (pr-upload p)
-                  (pcb-at cc) at
-                  (pcb-mask0 cc) mask0
-                  (pcb-mask1 cc) mask1
-                  (pcb-fixed-data cc) fixed-data
-                  (pcb-corner-mask cc) corner-mask
-                  (pcb-ps-bits cc) ps-bits
-                  (pcb-aref-bits cc) aref-bits
-                  (pcb-bank-count cc) bank-n)
+            (progn
+              (setf (pcb-valid cc) 1
+                    (pcb-cb cc) (pr-cb p)
+                    (pcb-uploads cc) (pr-uploads p)
+                    (pcb-last-upload cc) (pr-upload p)
+                    (pcb-at cc) at
+                    (pcb-mask0 cc) mask0
+                    (pcb-mask1 cc) mask1
+                    (pcb-fixed-data cc) fixed-data
+                    (pcb-corner-mask cc) corner-mask
+                    (pcb-ps-bits cc) ps-bits
+                    (pcb-aref-bits cc) aref-bits
+                    (pcb-bank-count cc) bank-n
+                    (pcb-bank-pbm-all cc) 0)
+              (present-pbm-clear (pcb-bank-pbm cc))
+              (dotimes (bi bank-n)
+                (when (/= (present-pbm-add (pcb-bank-pbm cc)
+                                           (aref (pcb-bank-addr cc) bi)
+                                           (aref (pcb-bank-size cc) bi))
+                          0)
+                  (setf (pcb-bank-pbm-all cc) 1))))
             (setf (pcb-valid cc) 0))
         (host-vkp-bind-gcn at)
         (values 1 at)))))

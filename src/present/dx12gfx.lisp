@@ -271,6 +271,7 @@
 (defun present-dx12gfx-wb-get (off bytes) (declare (type u32 off bytes)) (host-dx12p-get off bytes))
 (defun present-dx12gfx-wb-read (image x y width height offset texel-bytes plane)
   (declare (type u32 image x y width height offset texel-bytes plane))
+  (present-pass-targets-invalidate)
   (host-dx12p-read-image-rect image x y width height offset texel-bytes plane))
 
 (defun present-format-why (code use)

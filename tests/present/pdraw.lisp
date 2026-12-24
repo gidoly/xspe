@@ -554,6 +554,48 @@
                  (check "present-draw unshiftable reason 3" *present-draw-why* 3)
                  (setf (gfx-ref g vertex-attribute 1 enable) 0))
             (setf (symbol-function 'present-guest-put) orig-put))))
+
+      ;; 13. Wave 6 primitives: 4096-bit page-hash bitmap, per-pass RT tmemo, and cached u8 index widening
+      (let ((bm (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)))
+        (check "pbm empty misses" (present-pbm-hit-p bm 0 #x10000 4096) 0)
+        (check "pbm add 2 pages no overflow" (present-pbm-add bm #x10000 8192) 0)
+        (check "pbm hits page 0" (present-pbm-hit-p bm 0 #x10000 16) 1)
+        (check "pbm hits page 1" (present-pbm-hit-p bm 0 #x11FF0 16) 1)
+        (check "pbm misses adjacent page 2" (present-pbm-hit-p bm 0 #x12000 16) 0)
+        (check "pbm >64 pages signals overflow" (present-pbm-add bm #x20000 (* 65 4096)) 1)
+        (check "pbm all-flag forces hit" (present-pbm-hit-p bm 1 #x99000 16) 1)
+        (present-pbm-clear bm)
+        (check "pbm cleared misses" (present-pbm-hit-p bm 0 #x10000 16) 0))
+
+      (present-rt-tmemo-invalidate)
+      (present-rt-tmemo-store #x1234 #xABCD 7 #x1111222233334444 #x5555666677778888)
+      (multiple-value-bind (h v s) (present-rt-tmemo-lookup #x1234 #xABCD 7)
+        (check "rt-tmemo hit view" (and (= h 1) (= v #x1111222233334444)) t)
+        (check "rt-tmemo hit smp" s #x5555666677778888))
+      (multiple-value-bind (h v s) (present-rt-tmemo-lookup #x1234 #xDEAD 7)
+        (check "rt-tmemo tag mismatch" (and (= h 0) (= v 0) (= s 0)) t))
+      (multiple-value-bind (h v s) (present-rt-tmemo-lookup #x1234 #xABCD 8)
+        (check "rt-tmemo frame mismatch" (and (= h 0) (= v 0) (= s 0)) t))
+      (present-rt-tmemo-invalidate)
+      (multiple-value-bind (h v s) (present-rt-tmemo-lookup #x1234 #xABCD 7)
+        (check "rt-tmemo invalidated" (and (= h 0) (= v 0) (= s 0)) t))
+
+      (present-bufcache-reset-ring)
+      (setf (pr-upload p) 0
+            (gfx-ref g primitive topology) (gfx-code topology triangle-list)
+            (gfx-ref g primitive restart) 0
+            (gfx-ref g index address) #x2000
+            (gfx-ref g index size) 6
+            (gfx-ref g index type) (gfx-code index-type uint8)
+            (gfx-ref g draw count) 6
+            (gfx-ref g draw first) 0)
+      (let* ((at1 (present-draw-indices p g 1))
+             (up1 (pr-upload p))
+             (at2 (present-draw-indices p g 1))
+             (up2 (pr-upload p)))
+        (check "u8 widen first alloc ok" (not (= at1 #xFFFFFFFF)) t)
+        (check "u8 widen second hits vrepack" at2 at1)
+        (check "u8 widen second zero upload growth" up2 up1))
       (present-frame-end p 0)
       (present-close)
       (setq isa.vk:*vk-reference-model* nil)))

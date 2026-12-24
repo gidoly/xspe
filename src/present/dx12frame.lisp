@@ -176,7 +176,9 @@
   (active 0 :type u32)
   (min-addr #xFFFFFFFFFFFFFFFF :type u64)
   (max-addr 0 :type u64)
-  (bloom 0 :type u64)
+  (pbm-all 0 :type u8)
+  (pbm (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (64)))
   (valid (make-array 512 :element-type '(unsigned-byte 8) :initial-element 0)
    :type (simple-array (unsigned-byte 8) (512)))
   (address (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -218,7 +220,8 @@
       (setf (pcb-active cc) 0))
     (setf (pcb-min-addr cc) #xFFFFFFFFFFFFFFFF
           (pcb-max-addr cc) 0
-          (pcb-bloom cc) 0))
+          (pcb-pbm-all cc) 0)
+    (present-pbm-clear (pcb-pbm cc)))
   (present-cbuf-reset-bound)
   nil)
 
@@ -227,7 +230,7 @@
   (declare (type u64 address bytes))
   (let ((cc *present-cbufcache*))
     (when (and (> (pcb-active cc) 0) (> bytes 0)
-               (/= (logand (pcb-bloom cc) (present-range-bloom-mask address bytes)) 0))
+               (/= (present-pbm-hit-p (pcb-pbm cc) (pcb-pbm-all cc) address bytes) 0))
       (let ((end (if (> bytes (- #xFFFFFFFFFFFFFFFF address))
                      #xFFFFFFFFFFFFFFFF
                      (+ address bytes))))
@@ -250,7 +253,8 @@
         (when (= (pcb-active cc) 0)
           (setf (pcb-min-addr cc) #xFFFFFFFFFFFFFFFF
                 (pcb-max-addr cc) 0
-                (pcb-bloom cc) 0)))))
+                (pcb-pbm-all cc) 0)
+          (present-pbm-clear (pcb-pbm cc))))))
   nil)
 
 (defun present-reset (p)
@@ -286,6 +290,7 @@
           (aref (pr-shader-owned p) i) 0))
   (setq *present-zero-serial* #xFFFFFFFFFFFFFFFF *present-zero-cbv* 0)
   (present-invalidate-dyn-state p)
+  (present-pass-targets-invalidate)
   (present-stage-invalidate)
   (present-cbuf-invalidate)
   (present-failed-pso-clear)
@@ -423,6 +428,8 @@
         (pr-slot p) (logand (mod (+ (pr-slot p) 1) (max 1 (host-dx12p-in-flight))) #xFF))
   (present-invalidate-dyn-state p)
   (present-cbuf-reset-bound)
+  (present-pass-targets-invalidate)
+  (present-rt-tmemo-invalidate)
   nil)
 
 (defmacro maybe-prof-present (now-ns)
@@ -556,6 +563,7 @@
   "record a copy of rectangle (X, Y, W, H) of IMG into the writeback buffer at OFFSET without flushing -> 0 or -1"
   (declare (type present p) (type u32 img x y w h offset texel-bytes aspect))
   (present-cmd-lock)
+  (present-pass-targets-invalidate)
   (present-frame p)
   (let ((rc (host-dx12p-read-image-rect img x y w h offset texel-bytes aspect)))
     (declare (type s32 rc))
@@ -614,6 +622,7 @@
 (defun present-target-free (img)
   "Free target image IMG and resync Lisp command-list state if freeing closed the active recording."
   (declare (type u32 img))
+  (present-pass-targets-invalidate)
   (host-dx12p-image-free img)
   (let ((p *present*))
     (when (and p (/= (pr-cmd p) 0) (= (host-dx12p-recording) 0))
@@ -626,6 +635,8 @@
   (let ((p *present*))
     (when (= (pr-cmd p) 0)
       (present-frame p)))
+  (when (/= use 0)
+    (present-pass-targets-invalidate))
   (host-dx12p-image-use img use))
 
 ;;; ---- a state's targets by guest address, in the shared render-target cache ----------------------------------
@@ -702,6 +713,7 @@
                             (unless (= old 0)
                               (present-target-evicted p slot address)
                               (present-target-free old))
+                            (present-pass-targets-invalidate)
                             (present-tmemo-invalidate)
                             (rtcache-record slot new 1 address width height dxf format layout pitch tile-mode
                                             span depth-p)))))))
@@ -759,6 +771,45 @@
            (/= (logand (gfx-ref g blend c write-mask) #xF) 0))
       1 0))
 
+(declaim (type u8 *dx12-pt-valid* *dx12-pt-don* *dx12-pt-ddirty* *dx12-pt-dlayout* *dx12-pt-dtile*)
+         (type u32 *dx12-pt-w* *dx12-pt-h* *dx12-pt-n* *dx12-pt-dfmt* *dx12-pt-st* *dx12-pt-ddxf* *dx12-pt-first*
+               *dx12-pt-uploads* *dx12-pt-dpitch*)
+         (type u64 *dx12-pt-cmd* *dx12-pt-daddr* *dx12-pt-dview*)
+         (type (simple-array u64 (8)) *dx12-pt-caddr* *dx12-pt-cview*)
+         (type (simple-array u32 (8)) *dx12-pt-cfmt* *dx12-pt-cdxf* *dx12-pt-cpitch*)
+         (type (simple-array u8 (8)) *dx12-pt-cint* *dx12-pt-cwrites* *dx12-pt-clayout* *dx12-pt-ctile*))
+(defparameter *dx12-pt-valid* 0)
+(defparameter *dx12-pt-don* 0)
+(defparameter *dx12-pt-ddirty* 0)
+(defparameter *dx12-pt-dlayout* 0)
+(defparameter *dx12-pt-dtile* 0)
+(defparameter *dx12-pt-w* 0)
+(defparameter *dx12-pt-h* 0)
+(defparameter *dx12-pt-n* 0)
+(defparameter *dx12-pt-dfmt* 0)
+(defparameter *dx12-pt-st* 0)
+(defparameter *dx12-pt-ddxf* 0)
+(defparameter *dx12-pt-first* 0)
+(defparameter *dx12-pt-uploads* 0)
+(defparameter *dx12-pt-dpitch* 0)
+(defparameter *dx12-pt-cmd* 0)
+(defparameter *dx12-pt-daddr* 0)
+(defparameter *dx12-pt-dview* 0)
+(defparameter *dx12-pt-caddr* (make-array 8 :element-type 'u64 :initial-element 0))
+(defparameter *dx12-pt-cview* (make-array 8 :element-type 'u64 :initial-element 0))
+(defparameter *dx12-pt-cfmt* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *dx12-pt-cdxf* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *dx12-pt-cpitch* (make-array 8 :element-type 'u32 :initial-element 0))
+(defparameter *dx12-pt-cint* (make-array 8 :element-type 'u8 :initial-element 0))
+(defparameter *dx12-pt-cwrites* (make-array 8 :element-type 'u8 :initial-element 0))
+(defparameter *dx12-pt-clayout* (make-array 8 :element-type 'u8 :initial-element 0))
+(defparameter *dx12-pt-ctile* (make-array 8 :element-type 'u8 :initial-element 0))
+
+(defun present-pass-targets-invalidate ()
+  "Invalidate cached pass-target continuation state."
+  (setq *dx12-pt-valid* 0)
+  nil)
+
 (defun present-pass-targets (p g)
   "the targets of the state G found or made by their guest addresses (PRESENT-TARGET-OF; colour ones written,
    depth when G tests or writes it, written when it writes depth or tests stencil): G's attachment views and
@@ -773,12 +824,58 @@
     (dotimes (c 8)
       (setf (aref addrs c) (if (< c n) (gfx-ref g attachment c address) 0)))
     (multiple-value-bind (depth-on depth-dirty) (gfx-depth-state-info g)
-      (let ((dfmt (gfx-ref g depth-target format)) (stencil (gfx-ref g depth-target stencil-format)))
-        (declare (type u32 dfmt stencil))
+      (let ((dfmt (gfx-ref g depth-target format)) (stencil (gfx-ref g depth-target stencil-format))
+            (don (if depth-on 1 0)) (ddir (if depth-dirty 1 0))
+            (daddr (if depth-on (gfx-ref g depth-attachment address) 0))
+            (dlayout (if depth-on (gfx-ref g depth-attachment layout) 0))
+            (dpitch (if depth-on (gfx-ref g depth-attachment pitch) 0))
+            (dtile (if depth-on (gfx-ref g depth-attachment tile-mode) 0)))
+        (declare (type u32 dfmt stencil dpitch) (type u8 don ddir dlayout dtile) (type u64 daddr))
+        (when (and (= *dx12-pt-valid* 1)
+                   (/= (pr-cmd p) 0) (= (pr-cmd p) *dx12-pt-cmd*) (= (pr-uploads p) *dx12-pt-uploads*)
+                   (= w *dx12-pt-w*) (= h *dx12-pt-h*) (= n *dx12-pt-n*)
+                   (= don *dx12-pt-don*) (or (= ddir 0) (= *dx12-pt-ddirty* 1))
+                   (= daddr *dx12-pt-daddr*) (= dfmt *dx12-pt-dfmt*) (= stencil *dx12-pt-st*)
+                   (= dlayout *dx12-pt-dlayout*) (= dpitch *dx12-pt-dpitch*) (= dtile *dx12-pt-dtile*))
+          (let ((match 1))
+            (declare (type u8 match))
+            (dotimes (c n)
+              (when (or (/= (gfx-ref g attachment c address) (aref *dx12-pt-caddr* c))
+                        (/= (gfx-ref g color-target c format) (aref *dx12-pt-cfmt* c))
+                        (/= (present-slot-writes-p g c) (aref *dx12-pt-cwrites* c))
+                        (/= (gfx-ref g attachment c layout) (aref *dx12-pt-clayout* c))
+                        (/= (gfx-ref g attachment c pitch) (aref *dx12-pt-cpitch* c))
+                        (/= (gfx-ref g attachment c tile-mode) (aref *dx12-pt-ctile* c)))
+                (setq match 0)
+                (return)))
+            (when (= match 1)
+              (dotimes (c 8)
+                (if (< c n)
+                    (progn
+                      (setf (gfx-ref g color-target c format) (aref *dx12-pt-cdxf* c)
+                            (gfx-ref g attachment c view) (aref *dx12-pt-cview* c))
+                      (when (/= (aref *dx12-pt-cint* c) 0)
+                        (setf (gfx-ref g blend c enable) 0)))
+                    (setf (gfx-ref g color-target c format) 0
+                          (gfx-ref g attachment c view) 0)))
+              (setf (gfx-ref g color-target count) n (gfx-ref g blend count) n
+                    (gfx-ref g depth-target format) *dx12-pt-ddxf*
+                    (gfx-ref g depth-target stencil-format) (if (and (= don 1) (/= stencil 0)) *dx12-pt-ddxf* 0)
+                    (gfx-ref g depth-attachment view) *dx12-pt-dview*)
+              (return-from present-pass-targets (values 1 *dx12-pt-first*)))))
         (dotimes (c 8)
           (let ((addr (aref addrs c)) (fmt (gfx-ref g color-target c format))
                 (writes (present-slot-writes-p g c)) (dup 0))
             (declare (type u64 addr) (type u32 fmt) (type u1 writes dup))
+            (setf (aref *dx12-pt-caddr* c) (if (< c n) addr 0)
+                  (aref *dx12-pt-cfmt* c) (if (< c n) fmt 0)
+                  (aref *dx12-pt-cwrites* c) (if (< c n) writes 0)
+                  (aref *dx12-pt-clayout* c) (if (< c n) (gfx-ref g attachment c layout) 0)
+                  (aref *dx12-pt-cpitch* c) (if (< c n) (gfx-ref g attachment c pitch) 0)
+                  (aref *dx12-pt-ctile* c) (if (< c n) (gfx-ref g attachment c tile-mode) 0)
+                  (aref *dx12-pt-cdxf* c) 0
+                  (aref *dx12-pt-cview* c) 0
+                  (aref *dx12-pt-cint* c) 0)
             (setf (aref imgs c) 0 (gfx-ref g color-target c format) 0 (gfx-ref g attachment c view) 0)
             (when (and (< c n) (/= addr 0) (/= fmt 0))
               (when (= writes 0)
@@ -792,31 +889,41 @@
                 (let ((dxf (present-target-format fmt 0)))
                   (declare (type u32 dxf))
                   (when (= dxf 0)
+                    (setq *dx12-pt-valid* 0)
                     (present-note-no-format p w h fmt "Direct3D 12")
                     (return-from present-pass-targets (values 2 0)))
                   (let ((img (present-target-of p addr w h fmt 0 (gfx-ref g attachment c layout)
                                                 (gfx-ref g attachment c pitch) (gfx-ref g attachment c tile-mode) 1)))
                     (declare (type u32 img))
-                    (when (= img 0) (return-from present-pass-targets (values 6 0)))
+                    (when (= img 0) (setq *dx12-pt-valid* 0) (return-from present-pass-targets (values 6 0)))
                     (when (= first 0) (setq first img))
-                    (setf (aref imgs c) img
-                          (gfx-ref g color-target c format) dxf (gfx-ref g attachment c view) (present-target-view img))
-                    (unless (= (dx12-format-int-kind dxf) 0) (setf (gfx-ref g blend c enable) 0))))))))
+                    (let ((v (present-target-view img))
+                          (ik (if (/= (dx12-format-int-kind dxf) 0) 1 0)))
+                      (declare (type u64 v) (type u8 ik))
+                      (setf (aref imgs c) img
+                            (gfx-ref g color-target c format) dxf (gfx-ref g attachment c view) v
+                            (aref *dx12-pt-cdxf* c) dxf (aref *dx12-pt-cview* c) v (aref *dx12-pt-cint* c) ik)
+                      (when (= ik 1) (setf (gfx-ref g blend c enable) 0)))))))))
         (setf (gfx-ref g color-target count) n (gfx-ref g blend count) n (gfx-ref g depth-target format) 0
-              (gfx-ref g depth-target stencil-format) 0 (gfx-ref g depth-attachment view) 0)
+              (gfx-ref g depth-target stencil-format) 0 (gfx-ref g depth-attachment view) 0
+              *dx12-pt-ddxf* 0 *dx12-pt-dview* 0)
         (when depth-on
           (let ((dxf (present-target-format dfmt 1)))
             (declare (type u32 dxf))
             (when (= dxf 0)
+              (setq *dx12-pt-valid* 0)
               (present-note-no-format p w h dfmt "Direct3D 12")
               (return-from present-pass-targets (values 2 first)))
-            (let ((img (present-target-of p (gfx-ref g depth-attachment address) w h dfmt 1
+            (let ((img (present-target-of p daddr w h dfmt 1
                                           (gfx-ref g depth-attachment layout) (gfx-ref g depth-attachment pitch)
-                                          (gfx-ref g depth-attachment tile-mode) (if depth-dirty 1 0))))
+                                          (gfx-ref g depth-attachment tile-mode) ddir)))
               (declare (type u32 img))
-              (when (= img 0) (return-from present-pass-targets (values 3 first)))
-              (setf (gfx-ref g depth-target format) dxf (gfx-ref g depth-target stencil-format) (if (/= stencil 0) dxf 0)
-                    (gfx-ref g depth-attachment view) (present-target-view img)))))
+              (when (= img 0) (setq *dx12-pt-valid* 0) (return-from present-pass-targets (values 3 first)))
+              (let ((dv (present-target-view img)))
+                (declare (type u64 dv))
+                (setf (gfx-ref g depth-target format) dxf (gfx-ref g depth-target stencil-format) (if (/= stencil 0) dxf 0)
+                      (gfx-ref g depth-attachment view) dv
+                      *dx12-pt-ddxf* dxf *dx12-pt-dview* dv)))))
         (dotimes (c 8)
           (let ((img (aref imgs c)) (bad 0))
             (declare (type u32 img) (type u1 bad))
@@ -830,11 +937,20 @@
                              (or (= (present-slot-writes-p g k) 1) (< k c)))
                     (setq bad 1))))
               (when (/= bad 0)
-                (setf (aref imgs c) 0 (gfx-ref g color-target c format) 0 (gfx-ref g attachment c view) 0)))))
+                (setf (aref imgs c) 0 (gfx-ref g color-target c format) 0 (gfx-ref g attachment c view) 0
+                      (aref *dx12-pt-cdxf* c) 0 (aref *dx12-pt-cview* c) 0 (aref *dx12-pt-cint* c) 0)))))
         (setq first 0)
         (dotimes (c 8)
           (when (and (= first 0) (/= (aref imgs c) 0))
-            (setq first (aref imgs c))))))
+            (setq first (aref imgs c))))
+        (setq *dx12-pt-valid* (if (/= (pr-cmd p) 0) 1 0)
+              *dx12-pt-cmd* (pr-cmd p)
+              *dx12-pt-uploads* (pr-uploads p)
+              *dx12-pt-w* w *dx12-pt-h* h *dx12-pt-n* n
+              *dx12-pt-don* don *dx12-pt-ddirty* ddir
+              *dx12-pt-daddr* daddr *dx12-pt-dfmt* dfmt *dx12-pt-st* stencil
+              *dx12-pt-dlayout* dlayout *dx12-pt-dpitch* dpitch *dx12-pt-dtile* dtile
+              *dx12-pt-first* first)))
     (values 1 first)))
 
 (defun present-pass (p g)
@@ -959,8 +1075,9 @@
                 (aref (pcb-staged-draw cc) slot) dser
                 (pcb-min-addr cc) (min (pcb-min-addr cc) addr)
                 (pcb-max-addr cc) (max (pcb-max-addr cc) end)
-                (pcb-last-upload cc) (pr-upload p)
-                (pcb-bloom cc) (logior (pcb-bloom cc) (present-range-bloom-mask addr csz)))
+                (pcb-last-upload cc) (pr-upload p))
+          (when (/= (present-pbm-add (pcb-pbm cc) addr csz) 0)
+            (setf (pcb-pbm-all cc) 1))
           off)))))
 
 (declaim (type (simple-array (unsigned-byte 32) (18)) *present-cbv-tbl-off* *present-cbv-tbl-sz*))
@@ -1529,10 +1646,20 @@
               (off #xFFFFFFFF))
           (declare (type u32 bytes32 off))
           (if u8-p
-              (progn
-                (setq off (present-reserve-upload p bytes32 4 0))
-                (when (or (= off #xFFFFFFFF) (= (present-widen-u8-indices off iaddr icnt) 0))
-                  (return-from present-stage-input-buffers 0)))
+              (let* ((restart (gfx-ref g primitive restart))
+                     (r8 (logand (gfx-ref g primitive restart-index) #xFF))
+                     (u8-code (logior #x90000000 (if (= restart 1) (logior #x100 r8) 0))))
+                (declare (type u8 restart) (type u32 r8 u8-code))
+                (multiple-value-bind (hit vr-slot) (present-vrepack-lookup p iaddr 1 u8-code icnt)
+                  (declare (type u32 hit vr-slot))
+                  (if (/= hit #xFFFFFFFF)
+                      (setq off hit)
+                      (let ((at (present-reserve-upload p bytes32 4 0)))
+                        (declare (type u32 at))
+                        (when (or (= at #xFFFFFFFF) (= (present-widen-u8-indices at iaddr icnt) 0))
+                          (when (= at #xFFFFFFFF) (setq *dx12-upload-full* 1))
+                          (return-from present-stage-input-buffers 0))
+                        (setq off (present-vrepack-store p iaddr icnt 1 u8-code icnt at vr-slot))))))
               (multiple-value-bind (hit slot) (present-bufcache-lookup p iaddr bytes32)
                 (declare (type u32 hit slot))
                 (if (/= hit #xFFFFFFFF)
@@ -1630,7 +1757,7 @@
                                                (gfx-ref g draw count) (gfx-ref g draw first)
                                                (gfx-ref g draw vertex-offset)
                                                ;; PRESENT-PREPARE-DRAW-UNITS has bound it, and no clear comes between
-                                               (pr-pipeline p))
+                                               (pr-pipeline p) 1)
                             0)
                          (progn (maybe-prof-dispatch-skip 7) (values 7 img))
                          (progn (maybe-prof-dispatch) (values 1 img)))))
@@ -1912,6 +2039,7 @@
   "drop SRVs, free host images, and clear cached DX12 render targets overlapping [GVA, GVA + BYTES)"
   (declare (type u64 gva bytes))
   (present-cmd-lock)
+  (present-pass-targets-invalidate)
   (let ((rc *rtcache*))
     (do-rtcache-overlapping (i gva bytes)
       (let ((img (aref (rtc-image rc) i)))
@@ -2432,6 +2560,8 @@
     (when (or (= color-img 0) (= wmask 0) (= w 0) (= h 0))
       (return-from present-clear-masked 0))
     (present-cmd-lock)
+    (present-rt-tmemo-invalidate)
+    (present-pass-targets-invalidate)
     (let* ((p *present*)
            (cmd (if (/= (pr-cmd p) 0) (pr-cmd p) (present-frame p))))
       (present-dx12-clear-color p cmd (pr-arena p) color-img r g b a wmask x y w h))
@@ -2443,6 +2573,8 @@
   (declare (type u32 color-img depth-img stencil x y w h aspects)
            (type single-float r g b a depth))
   (present-cmd-lock)
+  (present-rt-tmemo-invalidate)
+  (present-pass-targets-invalidate)
   (let* ((p *present*)
          (cmd (if (/= (pr-cmd p) 0) (pr-cmd p) (present-frame p)))
          (ar (pr-arena p)))
@@ -2473,6 +2605,7 @@
           (setq dirty 1)
           (return))))
     (when (= dirty 1)
+      (present-rt-tmemo-invalidate)
       (dx12-emit-render-targets ar cmd g)
       (setf (pr-dyn-rt-valid p) 1
             (pr-dyn-rt-count p) n
@@ -2539,11 +2672,11 @@
               (aref (pr-dyn-sc-h p) i) (gfx-ref g scissor i height))))
     dirty))
 
-(defun present-emit-dynamic-state (p ar cmd g &optional (indexed (if (= (gfx-ref g draw kind) (gfx-code draw-kind indexed)) 1 0)))
+(defun present-emit-dynamic-state (p ar cmd g &optional (indexed (if (= (gfx-ref g draw kind) (gfx-code draw-kind indexed)) 1 0)) (skip-views 0))
   "Emit only the dynamic Direct3D 12 command-list states that differ from what is already set on CMD. INDEXED 1: the draw reads
    indices; who draws says so, for G's own draw kind may be another draw's.
    Returns the dirty-group bitmask (+PRESENT-DYN-*) that was emitted and updates PR-DYN-* counters."
-  (declare (type present p) (type dx12-arena ar) (type u64 cmd) (type core:gfx g) (type u32 indexed))
+  (declare (type present p) (type dx12-arena ar) (type u64 cmd) (type core:gfx g) (type u32 indexed) (type u8 skip-views))
   (let ((dv (pr-dyn-valid p))
         (dirty 0)
         (emitted 0)
@@ -2553,10 +2686,11 @@
         (ref0 (gfx-ref g stencil-face 0 reference)))
     (declare (type u1 dv) (type u32 dirty emitted topo ref0)
              (type single-float bcr bcg bcb bca))
-    (when (= (present-emit-viewports-if-dirty p ar cmd g) 1)
-      (setq dirty (logior dirty +present-dyn-vp+) emitted (+ emitted 1)))
-    (when (= (present-emit-scissors-if-dirty p ar cmd g) 1)
-      (setq dirty (logior dirty +present-dyn-sc+) emitted (+ emitted 1)))
+    (when (= skip-views 0)
+      (when (= (present-emit-viewports-if-dirty p ar cmd g) 1)
+        (setq dirty (logior dirty +present-dyn-vp+) emitted (+ emitted 1)))
+      (when (= (present-emit-scissors-if-dirty p ar cmd g) 1)
+        (setq dirty (logior dirty +present-dyn-sc+) emitted (+ emitted 1))))
     (when (or (= dv 0) (/= (pr-dyn-topo p) topo))
       (dx12-emit-topology cmd topo)
       (setf (pr-dyn-topo p) topo)
@@ -2625,11 +2759,12 @@
                     (pr-dyn-ib-loc p) ib-loc
                     (pr-dyn-ib-size p) ib-sz
                     (pr-dyn-ib-type p) ib-ty))))))
-    (present-emit-render-targets-if-dirty p ar cmd g)
+    (when (= skip-views 0)
+      (present-emit-render-targets-if-dirty p ar cmd g))
     (setf (pr-dyn-valid p) 1
           (pr-dyn-draws p) (+ (pr-dyn-draws p) 1)
           (pr-dyn-emitted p) (+ (pr-dyn-emitted p) emitted)
-          (pr-dyn-skipped p) (+ (pr-dyn-skipped p) (- 5 emitted)))
+          (pr-dyn-skipped p) (+ (pr-dyn-skipped p) (- (if (= skip-views 0) 5 3) emitted)))
     dirty))
 
 (defun present-pass-views (g)
@@ -2702,12 +2837,12 @@
       pso)))
 
 (defun present-draw-call (g vertex-count instance-count first-vertex base-instance indexed index-count first-index base-vertex
-                          &optional (pso 0))
+                          &optional (pso 0) (skip-views 0))
   "Bind dirty dynamic state matching G and issue DrawInstanced or DrawIndexedInstanced. PSO: G's pipeline, from a caller that has
    just bound it. 0: it is looked up and bound here, for the one that is bound may be a clear's or another draw's."
   (declare (type core:gfx g)
            (type u32 vertex-count instance-count first-vertex base-instance indexed index-count first-index)
-           (type s32 base-vertex) (type u64 pso))
+           (type s32 base-vertex) (type u64 pso) (type u8 skip-views))
   (let* ((p *present*)
          (ar (pr-arena p))
          (pso (if (= pso 0) (present-pipeline g) pso))
@@ -2717,7 +2852,7 @@
       (return-from present-draw-call 0))
     (when (= (if (= indexed 0) vertex-count index-count) 0)
       (return-from present-draw-call 1))
-    (present-emit-dynamic-state p ar cmd g indexed)
+    (present-emit-dynamic-state p ar cmd g indexed skip-views)
     (dx12a-reset ar)
     (if (= indexed 0)
         (dx12-emit-draw cmd (gfx-primitive-topology g) first-vertex vertex-count instance-count base-instance)
