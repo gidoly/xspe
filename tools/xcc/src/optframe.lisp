@@ -11,7 +11,7 @@
 ;;;;   - no access to the place is volatile;
 ;;;;   - no call comes between its stores and its loads, and none of its loads is reached without a store: what an
 ;;;;     object holds before its first store is one value for all that read it, the frame's.
-;;;; A store that no load reads goes. The words stay as many, and a place is named by frame-alloc's AT, which does not
+;;;; A store that no load reads goes. The words stay as many, and a place is named by ir-frame-alloc's AT, which does not
 ;;;; depend on the registers saved below it: both passes over a function decide alike.
 
 (in-package :xcc)
@@ -56,7 +56,7 @@
   0)
 
 (defun fval-at (off)
-  "frame-alloc's AT of the offset OFF from r255 (frame-off)"
+  "ir-frame-alloc's AT of the offset OFF from r255 (ir-frame-off)"
   (declare (type (signed-byte 64) off))
   (- off 8 (if (= (lw pass) 2) (* 8 (lw saves (lw fi))) 0)))
 

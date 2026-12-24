@@ -6104,7 +6104,7 @@
         ;; Before compaction the prologue and common epilogue have matching
         ;; runs in mask order. Do not remove a pair rewritten by forwarding.
         (let* ((r (+ 244 i)) (st (+ 2 j)) (ld (+ (- n 3 count) j))
-               (off (frame-off (* 8 j))))
+               (off (ir-frame-off (* 8 j))))
           (declare (type (unsigned-byte 32) r st ld off))
           (when (and (/= (logand local (ash 1 i)) 0) (= (opt wflag st) 0) (= (opt wflag ld) 0)
                      (= (lw w (+ fs st)) (opt-pack +o-st+ 3 off +r-sp+ r))

@@ -31,7 +31,9 @@ lines.
 | --- | --- |
 | `src/ppdata.lisp`, `src/pp.lisp`, `src/ppexpr.lisp`, `src/ppdir.lisp` | The preprocessor and the lexer: macros, conditions, `#include` of the user's files, and built-in texts for the standard headers |
 | `src/ctype.lisp`, `src/ast.lisp`, `src/parse.lisp`, `src/pdecl.lisp`, `src/pwarn.lisp` | The parser, type checker, and warnings: the tree, each expression with its C type, constants folded where C wants a constant |
-| `src/lower.lisp`, `src/lobj.lisp`, `src/lreg.lisp`, `src/lexpr.lisp`, `src/linl.lisp`, `src/lstmt.lisp`, `src/lout.lisp` | The tree to the bitcode of `src/isa/cbc`: words, data, listings, and `--exe` images |
+| `src/ir.lisp`, `src/irconv.lisp`, `src/irmem.lisp`, `src/irflow.lisp`, `src/irint.lisp`, `src/iratom.lisp`, `src/ircall.lisp` | The shared IR of the front ends: each operation declared once, with its typing and its lowering ([ir.md](ir.md)) |
+| `src/lctype.lisp`, `src/lobj.lisp`, `src/lreg.lisp`, `src/lexpr.lisp`, `src/linl.lisp`, `src/lstmt.lisp` | The C front end: the tree to the IR's operations, and the C data |
+| `src/lower.lisp`, `src/lout.lisp` | The words of `src/isa/cbc`, their listings and `--exe` images |
 | `src/text.lisp`, `src/str.lisp`, `src/target.lisp`, `src/cpu.lisp`, `src/ar.lisp` | Static stores, interned names, derived targets, CPU cost models and feature flags, and `ar(5)` archives |
 | `src/main.lisp` | The command line and link driver (`-E`, `-c`, `--tree`, `--bitcode`, `--lisp`, `--image`, `--exe`, and `-o` via `cbcaot --exec`) |
 | `ebnf/` | The EBNF parser generator of the front ends, in Lisp ([ebnf/README.md](ebnf/README.md)): the C parser in Lisp, and later Rust and C++, are built on it |
@@ -1077,7 +1079,7 @@ modes. `libc/` stays C.
 | Command line, `@FILE`, `-E`, `-MD`, objects of `xcc -c` as input | `src/main.lisp` | `xcc_ccline`, `xcc_cmake` |
 | Archives of the link, `-l` | `src/ar.lisp`, `src/main.lisp` | `xcc_cclink` |
 | Types, tree, symbols, parser, warnings, `-c`, `--tree` | `src/ctype.lisp`, `src/ast.lisp`, `src/parse.lisp`, `src/pdecl.lisp`, `src/pwarn.lisp`, `src/main.lisp` | `xcc_tree`, `xcc_refuse`, `xcc_warn`, `xcc_ccline` |
-| Lowering, `--bitcode`, `--lisp`, `--image`, `--exe`, `-k`, `--frame`, `--native` | `src/lower.lisp`, `src/lobj.lisp`, `src/lreg.lisp`, `src/lexpr.lisp`, `src/linl.lisp`, `src/lstmt.lisp`, `src/lout.lisp` | `xcc_bitcode`, `xcc_run_*`, `xcc_*_aot`, `xcc_aotlib`, `xcc_resolute` |
+| Lowering, `--bitcode`, `--lisp`, `--image`, `--exe`, `-k`, `--frame`, `--native` | `src/ir*.lisp`, `src/lower.lisp`, `src/lctype.lisp`, `src/lobj.lisp`, `src/lreg.lisp`, `src/lexpr.lisp`, `src/linl.lisp`, `src/lstmt.lisp`, `src/lout.lisp` | `xcc_bitcode`, `xcc_run_*`, `xcc_*_aot`, `xcc_aotlib`, `xcc_resolute` |
 | Link (`-o`, `-nostdlib`, `--cbcaot`, `--cbcaot-a64`, `--libc-dir`, archive member selection, `cbcaot --exec`) | `src/main.lisp`, `src/ar.lisp` | `xcc_cclink`, `xcc_march`, `xcc_exec`, `xcc_nocc` |
 
 The store is a structure of arrays of fixed size: no allocation as it runs. pp.c's token buffers are ranges of one

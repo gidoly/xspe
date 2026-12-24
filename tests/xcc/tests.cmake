@@ -910,5 +910,14 @@ set(xcc_ebnf_lisp ${PROJECT_SOURCE_DIR}/src/core/package.lisp ${PROJECT_SOURCE_D
     ${PROJECT_SOURCE_DIR}/src/core/console.lisp ${PROJECT_SOURCE_DIR}/tools/xcc/ebnf/package.lisp
     ${PROJECT_SOURCE_DIR}/tools/xcc/ebnf/read.lisp ${PROJECT_SOURCE_DIR}/tools/xcc/ebnf/first.lisp
     ${PROJECT_SOURCE_DIR}/tools/xcc/ebnf/emit.lisp)
+# the shared IR (tools/xcc/ir.md): its declarations load alone; a constant operand outside its class stops the
+# build; the C front end emits words through it alone
+set(xcc_ir_lisp ${PROJECT_SOURCE_DIR}/src/core/package.lisp ${PROJECT_SOURCE_DIR}/src/core/types.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/bits.lisp ${PROJECT_SOURCE_DIR}/tools/xcc/ebnf/package.lisp
+    ${PROJECT_SOURCE_DIR}/tools/xcc/src/package.lisp ${PROJECT_SOURCE_DIR}/tools/xcc/src/ir.lisp)
+xspe_eval_test(xcc_ir ${xcc_ir_lisp} ${CMAKE_CURRENT_LIST_DIR}/ir.lisp)
+xspe_eval_test(xcc_ir_refuse ${xcc_ir_lisp} ${CMAKE_CURRENT_LIST_DIR}/err_ir.lisp)
+add_test(NAME xcc_ir_seam
+    COMMAND ${CMAKE_COMMAND} -DSRC=${PROJECT_SOURCE_DIR}/tools/xcc/src -P ${CMAKE_CURRENT_LIST_DIR}/irseam.cmake)
 xspe_eval_test(xcc_ebnf ${xcc_ebnf_lisp} ${CMAKE_CURRENT_LIST_DIR}/ebnfgram.lisp ${CMAKE_CURRENT_LIST_DIR}/ebnf.lisp)
 xspe_lower_test(ebnf ${xcc_ebnf_lisp} ${CMAKE_CURRENT_LIST_DIR}/ebnfgram.lisp ${CMAKE_CURRENT_LIST_DIR}/ebnflow.lisp)

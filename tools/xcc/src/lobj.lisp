@@ -36,23 +36,9 @@
 
 ;;; ---- the frame ------------------------------------------------------------------------------------------
 
-(defun frame-alloc (size align)
-  (declare (type (unsigned-byte 32) size align))
-  (let ((at (round-up (lw floc) (if (= align 0) 1 align))))
-    (declare (type (unsigned-byte 32) at))
-    (setf (lw floc) (+ at size))
-    (when (> (lw floc) (lw fhigh)) (setf (lw fhigh) (lw floc)))
-    (fval-object at size)
-    at))
-
 (defun local-off (s)
   (declare (type (unsigned-byte 32) s))
   (+ 8 (* 8 (if (= (lw pass) 2) (lw saves (lw fi)) 0)) (lw symoff s)))
-
-(defun frame-off (at)
-  "the frame offset, from r255, of an object placed at frame-alloc's AT"
-  (declare (type (unsigned-byte 32) at))
-  (+ 8 (* 8 (if (= (lw pass) 2) (lw saves (lw fi)) 0)) at))
 
 (defun byref (s)
   "a struct or union parameter is the address of the caller's copy, in its slot"

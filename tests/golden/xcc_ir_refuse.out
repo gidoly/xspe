@@ -1,0 +1,2 @@
+ctil: <src>/tools/xcc/src/ir.lisp:<line>: ir: ir-fadd: operand w is 1, not of class fw: (ERROR "ir: ~(~A~): operand ~(~A~) is ~D, not of class ~(~A~)" NAME (IR-PARAM-NAME P) V CLASS)
+[exit 1]

@@ -1,0 +1,73 @@
+ir-const (d v) li lih
+ir-const32 (d v) li
+ir-const-high (d v) lih
+ir-addr (d v) li
+ir-move (d a) zext
+ir-add ((w w) d a b) add
+ir-sub ((w w) d a b) sub
+ir-mul ((w w) d a b) mul
+ir-div ((signed flag) (w w) d a b) divs divu
+ir-rem ((signed flag) (w w) d a b) rems remu
+ir-and ((w w) d a b) and
+ir-or ((w w) d a b) or
+ir-xor ((w w) d a b) xor
+ir-shl ((w w) d a b) shl
+ir-shr ((signed flag) (w w) d a b) shrs shru
+ir-eq ((w w) d a b) eq
+ir-ne ((w w) d a b) ne
+ir-lt ((signed flag) (w w) d a b) lts ltu
+ir-le ((signed flag) (w w) d a b) les leu
+ir-zext ((w w) d a) zext
+ir-sext ((w w) d a) sext
+ir-fadd ((w fw) d a b) fadd
+ir-fsub ((w fw) d a b) fsub
+ir-fmul ((w fw) d a b) fmul
+ir-fdiv ((w fw) d a b) fdiv
+ir-fsqrt ((w fw) d a) fsqrt
+ir-feq ((w fw) d a b) feq
+ir-fne ((w fw) d a b) fne
+ir-flt ((w fw) d a b) flt
+ir-fle ((w fw) d a b) fle
+ir-fcvt ((w fw) d a) fcvt
+ir-itof ((signed flag) (w fw) d a) itof utof
+ir-ftoi ((signed flag) (w fw) d a) ftoi ftou
+ir-cmp-eq ((float flag) w d a b) feq eq
+ir-step ((float flag) (up flag) w d a b) add sub fadd fsub
+ir-load ((w w) d base off) ld
+ir-store ((w w) src base off) st
+ir-lea (d base off) addi
+ir-load-acquire ((w w) d a) lda
+ir-store-release ((w w) addr src) stl
+ir-store-ordered ((relaxed flag) (w w) addr src) st stl
+ir-cas ((w w) d addr new) cas
+ir-xchg ((w w) d addr v) amoxchg
+ir-fetch-add ((w w) d addr v) amoadd
+ir-fetch-and ((w w) d addr v) amoand
+ir-fetch-or ((w w) d addr v) amoor
+ir-fetch-xor ((w w) d addr v) amoxor
+ir-fence ((kind fence)) fence
+ir-new-label nil 
+ir-label (l) 
+ir-br (l) br
+ir-br-nz (r l) bnz
+ir-br-z (r l) bz
+ir-br-if ((sense flag) r l) bnz bz
+ir-jump (r) jr
+ir-call-label (l) call
+ir-call-reg (r) callr
+ir-call-host (k) hcall
+ir-sys (k) sys
+ir-halt nil halt
+ir-volatile nil 
+ir-result-extension (w) 
+ir-saved-slot nil 
+ir-kept-slot nil 
+ir-address-of (k) 
+ir-transfer (way (w w) r base off) ld st
+ir-lea-word (d base off) 
+ir-store-word ((w w) src base off) 
+ir-pin-label (l) 
+ir-function-begin nil 
+ir-function-end (dbg) 
+undeclared: tail
+[exit 0]
