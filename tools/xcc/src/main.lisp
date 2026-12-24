@@ -40,7 +40,7 @@
   (tg) (to) (want-tree) (want-code) (dry-run) (want-q) (want-help-target) (base nil (unsigned-byte 64))
   (frame-only) (keep-going) (image-file) (exe-file) (native-memory) (link-mode) (link-out)
   (cbcaot) (cbcaot-a64) (libc-given) (nuser) (self-dir) (host-os) (os-given)
-  (want-c) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (no-libc) (no-start) (ginl)
+  (want-c) (want-e) (want-m) (want-mp) (want-deps) (dep-file) (to-given) (std-value) (no-libc) (no-start) (ginl) (permissive)
   (march-given) (mtune-given) (mcpu-given) (has-cpu) (debug-info) (no-opt) (tune-model) (standalone) (static-link))
 (defaccess mn *mn*)
 
@@ -339,9 +339,7 @@
       "-fwrapv" "-fno-strict-overflow"
       ;; GCC's own optimiser passes, on or off: no correct program computes another result for them
       "-fno-inline" "-fno-inline-functions" "-fno-early-inlining" "-fno-tree-dse" "-fno-tree-loop-distribute-patterns"
-      "-fno-tracer" "-fno-ipa-ra" "-funroll-loops" "-funroll-all-loops" "-fno-trapping-math"
-      ;; what GCC lets a program break with a warning, xcc still refuses by name: an accepted one is the same
-      "-fpermissive"))
+      "-fno-tracer" "-fno-ipa-ra" "-funroll-loops" "-funroll-all-loops" "-fno-trapping-math"))
   ;; main.c's cc_refused: flag, prefix, why
   (defparameter *refused*
     '(("-S" 0 "assembly text: xcc makes C bitcode, and writes no assembly")
@@ -501,7 +499,7 @@
 
 (defstore oh *oh*
   ;; main.c's struct objhead: the target, march and mtune (strings, 0 for none), native, debug
-  (tg) (march) (mtune) (native) (debug) (gnu89) (ginl))
+  (tg) (march) (mtune) (native) (debug) (gnu89) (ginl) (perm))
 (defaccess oh *oh*)
 
 (defun obj-byte (start off)
@@ -528,6 +526,7 @@
     (cond ((is "native") (setf (oh native) 1) 1)
           ((is "gnu89") (setf (oh gnu89) 1) 1)
           ((is "gnu89-inline") (setf (oh ginl) 1) 1)
+          ((is "permissive") (setf (oh perm) 1) 1)
           ((and (= n 1) (= (at 0) 103)) (setf (oh debug) 1) 1)
           ((and (> n 6) (< (- n 6) 64) (starts "march=")) (setf (oh march) (obj-st start s 6 n)) 1)
           ((and (> n 6) (< (- n 6) 64) (starts "mtune=")) (setf (oh mtune) (obj-st start s 6 n)) 1)
@@ -537,7 +536,7 @@
   "the text at START (or streamed when +stream-start+) is an object of xcc -c: 1, its head in *oh*;
    0 for C; #xFFFFFFFF for the head of an object that xcc cannot read (main.c's cc_object)"
   (declare (type (unsigned-byte 32) start))
-  (setf (oh tg) 0 (oh march) 0 (oh mtune) 0 (oh native) 0 (oh debug) 0 (oh gnu89) 0 (oh ginl) 0)
+  (setf (oh tg) 0 (oh march) 0 (oh mtune) 0 (oh native) 0 (oh debug) 0 (oh gnu89) 0 (oh ginl) 0 (oh perm) 0)
   (macrolet ((starts (text) `(and ,@(loop for c across text for k from 0 collect `(= (obj-byte start ,k) ,(char-code c))))))
     (cond ((not (starts "#pragma xcc object ")) 0)
           ((not (starts "#pragma xcc object 1 ")) #xFFFFFFFF)
@@ -613,6 +612,7 @@
     ;; the dialect the parser reads the object's text in
     (cond ((>= (mn std-value) +std-gnu89+) (out-lit " gnu89"))
           ((= (mn ginl) 1) (out-lit " gnu89-inline")))
+    (if (= (mn permissive) 1) (out-lit " permissive") nil)
     (out-byte 10)
     (loop while (and (= ok 1) (< i ntok) (/= (tk kind (+ tb0 i)) +ck-eof+))
           do (let* ((ti (+ tb0 i)) (f (tk file ti)) (len (tk len ti))
@@ -1661,6 +1661,9 @@
                      ((st-is h "-ffreestanding") (setf (pp freestanding) 1))
                      ((st-is h "-fhosted") (setf (pp freestanding) 0))
                      ((st-is h "-fgnu89-inline") (setf (mn ginl) 1))
+                     ;; GCC 14 made these errors; this gives back implicit int and implicit declarations. What else GCC
+                     ;; then lets pass, xcc still refuses by name
+                     ((st-is h "-fpermissive") (setf (mn permissive) 1))
                      ((st-is h "-O0") (setf (mn no-opt) 1))
                      ((or (st-is h "-O") (st-is h "-O1") (st-is h "-O2") (st-is h "-O3") (st-is h "-Os"))
                       (setf (mn no-opt) 0))
@@ -2113,7 +2116,8 @@
                 (let ((own (if (and (= (mn link-mode) 1) (>= i (mn nuser))) 0 1)))
                   (declare (type (unsigned-byte 32) own))
                   (setq *gnu89* (if (= obj 0) (if (and (= own 1) (>= (mn std-value) +std-gnu89+)) 1 0) (oh gnu89))
-                        *gnu89-inline* (if (= (if (= obj 0) (if (= own 1) (mn ginl) 0) (oh ginl)) 1) 1 *gnu89*)))
+                        *gnu89-inline* (if (= (if (= obj 0) (if (= own 1) (mn ginl) 0) (oh ginl)) 1) 1 *gnu89*)
+                        *implicit* (if (= (if (= obj 0) (if (= own 1) (mn permissive) 0) (oh perm)) 1) 1 *gnu89*)))
                 (let ((ok (cf-parse ntok (mn tg))) (k (un cur)))
                   (declare (type (unsigned-byte 32) ok k))
                   (setf (cw inhibit) saved-inh)

@@ -287,6 +287,20 @@
   (setq n (node +ca-num+ t0))
   (setf (ca iv n) (ct align ty) (ca ty n) (ct-basic +ct-ulong+))
   (setq *v* n))
+(defact a-alignof-expr
+  ;; GNU's __alignof__ of an expression: its type's alignment, or a variable's own where that is more
+  (let ((e *v*))
+    (declare (type (unsigned-byte 32) e))
+    (mark-uneval e)
+    (let ((k (ca kind e)))
+      (declare (type (unsigned-byte 32) k))
+      (when (or (= k +ca-member+) (= k +ca-arrow+)) (perr "__alignof__ of a member"))
+      (when (= (ct kind (ca ty e)) +ct-func+) (perr "__alignof__ of a function"))
+      (setq n (node +ca-num+ t0))
+      (setf (ca iv n) (ct align (ca ty e)) (ca ty n) (ct-basic +ct-ulong+))
+      (when (and (= k +ca-id+) (> (sy align (ca iv e)) (ct align (ca ty e))))
+        (setf (ca iv n) (sy align (ca iv e))))
+      (setq *v* n))))
 (defact a-c23 (unit-c23-now))
 (defact a-postfix-of (setq *n0* *v* *pt0* t0))
 
@@ -902,7 +916,10 @@ unary-expression =
   | ( '+' | '-' | '~' | '!' ) < a-unop > cast-expression < a-un >
   | 'sizeof' ( ? q-paren-type ? '(' type-name < a-type-value > ')'
              | ~ unary-expression < a-sizeof-expr > ) < a-sizeof >
-  | ( '_Alignof' | 'alignof23' < a-c23 > ) '(' type-name < a-type-value > ')' < a-alignof >
+  | ( '_Alignof' | 'alignof23' < a-c23 > )
+      (* GNU: an expression too *)
+      ( ? q-paren-type ? '(' type-name < a-type-value > ')' < a-alignof >
+      | ~ unary-expression < a-alignof-expr > )
   | '__extension__' unary-expression
   | ~ primary-expression < a-postfix-of > postfix-tail ;
 primary-expression =

@@ -79,7 +79,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     # NATIVE_ONLY: only the native build and the ahead-of-time one (the program calls the host by name, which only
     # --native lowers)
     macro(xcc_program name)
-        set(cc_flags)   # -std=: for xcc and the build's C compiler alike
+        set(cc_flags)   # -std=, -fpermissive: for xcc and the build's C compiler alike
         set(cc_srcs)
         set(cc_lib)
         set(cc_native ON)
@@ -92,7 +92,7 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                 set(cc_kit OFF)
             elseif(f STREQUAL "NATIVE_ONLY")
                 set(cc_lowered OFF)
-            elseif(f MATCHES "^-std=")
+            elseif(f MATCHES "^-std=|^-fpermissive$")
                 list(APPEND cc_flags ${f})
             elseif(f MATCHES "^libc/")
                 list(APPEND cc_lib ${PROJECT_SOURCE_DIR}/tools/xcc/${f})
@@ -262,8 +262,8 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
         xcc_aot_only(mallocmax mallocmax.c -DXCC_MALLOC_SLABS=8)
     endif()
     xcc_program(agg agg.c)
-    # old-style definitions: C23 takes `int f();` for f(void), so this one is read as gnu17
-    xcc_program(knr knr.c -std=gnu17)
+    # old-style definitions: C23 takes `int f();` for f(void), so this one is read as gnu17, with what -fpermissive lets
+    xcc_program(knr knr.c libc/stdlib.c libc/ctype.c -std=gnu17 -fpermissive)
     # GNU C90, in two files
     xcc_program(gnu89 gnu89.c gnu89i.c -std=gnu89 NO_KIT)
     xcc_program(libfn libfn.c libc/math.c libc/stdlib.c libc/ctype.c)

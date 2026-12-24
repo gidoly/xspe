@@ -25,7 +25,7 @@
            (type (signed-byte 32) base) (type (signed-byte 64) bitn))
   (let ((ty ty0))
     (declare (type (unsigned-byte 32) ty))
-    (when (and (= any 0) (= *gnu89* 0)) (perr "expected a declaration"))   ; C90: no specifier is int
+    (when (and (= any 0) (= *implicit* 0)) (perr "expected a declaration"))   ; C90: no specifier is int
     (when (> bitn 0)
       (when (and (= nunsigned 0) (< bitn 2)) (perr "_BitInt(" (:dec bitn) "): a signed one needs 2 bits or more"))
       (setq ty (ct-bitint bitn nunsigned)))
@@ -212,6 +212,27 @@
   (declare (type (unsigned-byte 32) was now))
   (if (and again (or (= was 115) (and (= was 0) (= now 101)))) was now))
 
+(defun library-prototype (name ty stc)
+  "the type of a new function NAME declared as TY: a declaration without a prototype of a library function that has a
+   built-in form, with its result, takes its parameters, as GCC's does"
+  (declare (type (unsigned-byte 32) name ty stc))
+  (if (and (= (ct kind ty) +ct-func+) (= (ct variadic ty) 2) (= (ct nf ty) 0) (/= stc 115) (not (is "{")))
+      (let ((b (builtin-symbol name)))
+        (declare (type (unsigned-byte 32) b))
+        (if (and (/= b 0) (= (type-compatible (ct base (sy ty b)) (ct base ty)) 1)) (sy ty b) ty))
+      ty))
+
+(defun builtin-symbol (name)
+  "the function __builtin_NAME's symbol, or 0"
+  (declare (type (unsigned-byte 32) name))
+  (let ((at (tx nscr)) (b 0))
+    (declare (type (unsigned-byte 32) at b))
+    (scr-lit "__builtin_")
+    (scr-name name)
+    (setq b (sc-find (sym-intern-scr at (- (tx nscr) at)) 0))
+    (setf (tx nscr) at)
+    (if (and (/= b 0) (= (sy kind b) +cs-func+)) b 0)))
+
 (defun declare-function (name asm-name ty stc tls dinl noret)
   "the symbol of the function NAME, of type TY, declared with these specifiers"
   (declare (type (unsigned-byte 32) name asm-name ty stc tls dinl noret))
@@ -227,7 +248,8 @@
             (when (and (= (ct variadic was) 2) (= (ct nf was) 0) (= (ct kind ty) +ct-func+)
                        (/= (ct variadic ty) 2))
               (setf (sy ty s) ty))))
-        (progn (setq s (psym-new (if (/= asm-name 0) asm-name name) ty +cs-func+))
+        (progn (setq s (psym-new (if (/= asm-name 0) asm-name name)
+                                 (library-prototype name ty stc) +cs-func+))
                (setf (sy cname s) name)
                (sc-bind name s 0)))
     (when (/= asm-name 0) (setf (sy name s) asm-name (sy cname s) name))
@@ -275,7 +297,7 @@
 (defun implicit-param (name)
   "the type of an old-style parameter NAME that no declaration names"
   (declare (type (unsigned-byte 32) name))
-  (when (= *gnu89* 0) (perr "the parameter " (:name name) " has no declaration (C99 has no implicit int)"))
+  (when (= *implicit* 0) (perr "the parameter " (:name name) " has no declaration (C99 has no implicit int)"))
   (ct-basic +ct-int+))
 
 (defun passed-type (own old proto k)
@@ -325,13 +347,9 @@
   "GNU C90's implicit declaration of the function NAME that a call names first: extern int NAME(), or, for a
    library function with a built-in form, its type, as GCC has it"
   (declare (type (unsigned-byte 32) name))
-  (let ((at (tx nscr)) (builtin 0) (ty 0))
-    (declare (type (unsigned-byte 32) at builtin ty))
-    (scr-lit "__builtin_")
-    (scr-name name)
-    (setq builtin (sc-find (sym-intern-scr at (- (tx nscr) at)) 0))
-    (setf (tx nscr) at)
-    (if (and (/= builtin 0) (= (sy kind builtin) +cs-func+))
+  (let ((builtin (builtin-symbol name)) (ty 0))
+    (declare (type (unsigned-byte 32) builtin ty))
+    (if (/= builtin 0)
         (setq ty (sy ty builtin))
         (progn (setq ty (ct-new +ct-func+))
                (setf (ct base ty) (ct-basic +ct-int+) (ct variadic ty) 2 (ct fst ty) (ct nfl))))

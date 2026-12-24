@@ -128,7 +128,7 @@ endforeach()
 execute_process(COMMAND ${XCC} -O2 -Os -w -Werror -Wall -Wextra -Wno-unused-variable -ffp-contract=off -std=gnu99
     -fPIC -fpie -fno-strict-aliasing -fno-common -pipe -x c
     -fno-inline -fno-inline-functions -fno-early-inlining -fno-tree-dse -fno-tree-loop-distribute-patterns -fno-tracer
-    -fno-ipa-ra -funroll-loops -funroll-all-loops -fno-trapping-math -fpermissive -I ${t}/inc -c ${t}/ccline.c -o ${OUT}/taken.o
+    -fno-ipa-ra -funroll-loops -funroll-all-loops -fno-trapping-math -I ${t}/inc -c ${t}/ccline.c -o ${OUT}/taken.o
     ERROR_VARIABLE e RESULT_VARIABLE rc)
 execute_process(COMMAND ${XCC} -std=gnu99 -I ${t}/inc -c ${t}/ccline.c -o ${OUT}/plain.o RESULT_VARIABLE r2)
 execute_process(COMMAND ${CMAKE_COMMAND} -E compare_files ${OUT}/taken.o ${OUT}/plain.o RESULT_VARIABLE same)

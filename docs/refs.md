@@ -4925,7 +4925,9 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
   from memory *(unverified)*: "An Inline Function is As Fast As a Macro"
   (`-std=gnu89` inline: `inline` alone defines the symbol, `extern inline`
   is for this file's calls only), "C Dialect Options" (`-std=gnu89`,
-  `-fgnu89-inline`), and "Other Built-in Functions". tools/xcc/src/parse.lisp
+  `-fgnu89-inline`), "Warning Options" (`-fpermissive`), "Determining the
+  Alignment of Functions, Types or Variables" (`__alignof__` of an
+  expression), "Alternate Keywords" and "Other Built-in Functions". tools/xcc/src/parse.lisp
   and pdecl.lisp; `xcc_gnu89` holds each difference against the build's GCC.
 - **[GCC15-CPUINFO]** Free Software Foundation. GCC 15.2.0,
   `gcc/common/config/i386/cpuinfo.h` (tag `releases/gcc-15.2.0`,

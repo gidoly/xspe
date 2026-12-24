@@ -1,10 +1,32 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Old-style (K&R) definitions and declarations without a prototype. Lowered
  * by xcc (interpreter and cbcaot) and built by the build's C compiler in
- * gnu17 (driver.c): one golden file for all. */
+ * gnu17 with -fpermissive (driver.c): one golden file for all. */
 #include <stdint.h>
 
 static int later();
+
+/* -fpermissive: implicit int, and a call that declares its function */
+static
+implied(x)
+{
+	return undeclared(x) + 1;
+}
+
+int
+undeclared(x)
+{
+	return x * 7;
+}
+
+/* a library function declared without a prototype takes its built-in one, as with GCC */
+extern int abs();
+extern __SIZE_TYPE__ strlen();
+
+/* GNU's other spellings, and __alignof__ of an expression */
+__const__ int fixed = 30;
+static _Alignas(32) char wide[3];
+static __volatile__ int live = 2;
 
 static int
 narrow(c, uc, s, f, p, n)
@@ -57,9 +79,10 @@ check(int k)
 	case 2:
 		return (uint64_t)spread(1, 2, 3, 4, 5, 6, 7, 8, g, h);
 	case 3:
-		return (uint64_t)typed(3, 70);
+		return (uint64_t)typed(3, 70) + strlen("old") * 1000 + abs(-7) * 100000 + __alignof__(wide) * 1000000 +
+			(__alignof wide[0] + __alignof__ fixed + live + fixed) * 100000000ull;
 	default:
-		return (uint64_t)calls_before();
+		return (uint64_t)calls_before() + implied(2) * 1000;
 	}
 }
 

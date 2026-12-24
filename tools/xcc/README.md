@@ -996,8 +996,10 @@ All planned Track 3 roadmap items (`C3`–`R3`, `P1`, `X1`, `N2b`/`N2c`, `N3b`, 
   `-fno-early-inlining`, `-fno-tree-dse`,
   `-fno-tree-loop-distribute-patterns`, `-fno-tracer`, `-fno-ipa-ra`,
   `-funroll-loops`, `-funroll-all-loops` and `-fno-trapping-math` (xcc's
-  inliner and `noinline` change no result); `-fpermissive` (what GCC then
-  lets pass, xcc still refuses by name).
+  inliner and `noinline` change no result).
+- `-fpermissive` gives implicit `int` and implicit function declarations,
+  as GCC's does ([GCC16-MANUAL]). What else GCC then lets pass, xcc still
+  refuses by name.
 - Taken, with their meaning: `-march=`, `-mcpu=`, `-mtune=`, `-m32`,
   `-m64`, `-Q --help=target` and `-###` ("The CPU of the link"; on x86,
   `-march=native` and `--host-cpu` fall back to Linux `/proc/cpuinfo` when

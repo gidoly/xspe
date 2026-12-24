@@ -80,7 +80,8 @@
 ;; the unit's dialect, set before its parse: -std=gnu89, and gnu89's inline (gnu89 has it, and -fgnu89-inline)
 (defvar *gnu89* 0 "1 when the unit is GNU C90")
 (defvar *gnu89-inline* 0 "1 when the unit has GNU C90's inline")
-(declaim (type (unsigned-byte 32) *gnu89* *gnu89-inline*))
+(defvar *implicit* 0 "1 when a missing type is int and a call declares its function: gnu89, or -fpermissive")
+(declaim (type (unsigned-byte 32) *gnu89* *gnu89-inline* *implicit*))
 
 (defmacro kw23 (i text)
   "a word that C23 made a keyword and C99 left to programs: token I, unless it is declared in scope"
@@ -233,7 +234,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *tyspec-words*
     '("void" "char" "short" "int" "long" "float" "double" "signed" "__signed" "__signed__" "unsigned" "_Bool"
-      "struct" "union" "enum" "const" "volatile" "restrict" "__restrict" "__restrict__" "typedef" "extern"
+      "struct" "union" "enum" "const" "__const" "__const__" "volatile" "__volatile__" "__volatile" "restrict" "__restrict" "__restrict__" "typedef" "extern"
       "static" "auto" "register" "inline" "__inline" "__inline__" "__forceinline" "_Noreturn" "__attribute__"
       "__declspec" "__extension__" "_Complex" "_BitInt" "_Alignas" "_Thread_local" "__thread" "__typeof__"
       "__typeof" "__int128"))
@@ -992,7 +993,7 @@
           (setf (ca iv n) (if (is-at t0 "true") 1 0)
                 (ca ty n) (if (is-at t0 "nullptr") (ct-ptr (ct-basic +ct-void+)) (ct-basic +ct-bool+)))
           n)
-         ((and (= s 0) (= *gnu89* 1) (is "("))
+         ((and (= s 0) (= *implicit* 1) (is "("))
           (setq s (implicit-function (tks t0))
                 n (node +ca-id+ t0))
           (setf (ca iv n) s (ca ty n) (sy ty s))
