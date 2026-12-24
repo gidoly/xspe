@@ -40,4 +40,6 @@ if(XSPE_GPU_HAS_RASTER)
 else()
     set(xspe_ps2_show ${CMAKE_CURRENT_LIST_DIR}/showgen.lisp)
 endif()
-set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/video.lisp ${xspe_ps2_show} ${CMAKE_CURRENT_LIST_DIR}/main.lisp)
+# the GS's pixels in lines, by the loops that the kit's build writes
+set(XSPE_MACHINE_LOOPS gs:gs-loops:src/isa/gs/loops.lisp)
+set(XSPE_MACHINE_MAIN ${CMAKE_CURRENT_LIST_DIR}/../../isa/gs/line.lisp ${CMAKE_CURRENT_LIST_DIR}/video.lisp ${xspe_ps2_show} ${CMAKE_CURRENT_LIST_DIR}/main.lisp)

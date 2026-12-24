@@ -1,4 +1,4 @@
-;;;; pixel.lisp - the GS's pixel on random states: its instructions (src/isa/gs/pixel.lisp) against the reference (GS-SHADE, GS-PIXEL).
+;;;; pixel.lisp - the GS's pixel on random states: its instructions (src/isa/gs/pixel.lisp) against how it was drawn before (before.lisp: GS-SHADE, GS-PIXEL).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Each state is random registers of one context: FRAME, ZBUF and TEX0 of every PSM (those the GS does not name too)
@@ -7,6 +7,8 @@
 ;;;; scissor, some have exactly the alpha that TEST compares with or the depth that is there, or one step beside it.
 ;;;; Both draw into one local memory, and the word of FRAME's pixel and that of ZBUF's are compared; then the old
 ;;;; words are put back. At the end the whole local memory is what it was: neither wrote a word beside those two.
+;;;; In one state of two the texture may lie where the primitive draws: some pages have other words in BEFORE than in
+;;;; local memory, and the old code gets a memory that has those words in these pages.
 ;;;; Then each instruction is left out in turn, and some pixel must differ: the states reach every one.
 ;;;;
 ;;;; Before that the reference alone draws 200 states, and its words are hashed: a change of what it draws shows here.
@@ -15,15 +17,16 @@
 
 (defpackage :gs-pixel-test
   (:use :cl :core :isa.gs)
-  (:import-from :isa.gs #:*gd* #:gd-own #:gd-fbp #:gd-fbw #:gd-fpsm #:gd-zbp #:gd-zpsm #:gd-aref #:gs-setup #:gs-shade
-                #:gs-pixel #:gspx #:make-gspx #:gs-pixel-start #:gs-pixel-step #:gs-pixel-program
-                #:*gs-pixel-stage* #:*gs-pixel-word* #:gs-place-word)
+  (:import-from :isa.gs #:*gd* #:gd-fbp #:gd-fbw #:gd-fpsm #:gd-zbp #:gd-zpsm #:gd-aref #:gs-setup #:gs-shade
+                #:gs-pixel #:gs-pixel-step #:gs-pixel-program #:*gs-pixel-program* #:gs-place-word #:gs-stage
+                #:gsm-own #:gsm-owned #:gsm-before #:gsm-vz #:gsm-vc #:gsm-vf #:gsm-vu #:gsm-vv #:gsm-x #:gsm-y)
   (:import-from :isel #:define-judge #:judge-below #:judge-random #:judge-in #:judge-give #:judge-drawn #:judge-left-out-p))
 
 (in-package :gs-pixel-test)
 
-(declaim (type gspx *g*) (type u32 *attr* *stages* *filled*))
-(defvar *g* (make-gspx))
+(declaim (type gsm *g* *texels*) (type u32 *attr* *stages* *filled*))
+(defvar *g* (make-gsm))
+(defvar *texels* (make-gsm))  ; the texels of a state that may read its own target, for the old code: *G*'s BEFORE in the pages of OWN
 (defparameter *attr* 0)       ; the primitive's attributes
 (defparameter *stages* 0)     ; the words of the state's program
 (defparameter *filled* 0)
@@ -40,8 +43,11 @@
 (defun fill-memory ()
   (when (= *filled* 0)
     (setq *filled* 1)
-    (dotimes (i +gs-words+) (setf (aref (gsm-mem *g*) i) (memory-word i)))
-    (dotimes (i 256) (setf (aref (gsm-clut *g*) i) (memory-word (+ i 5000000)))))
+    (dotimes (i 512) (setf (aref (gsm-own *g*) i) (logand (ash (memory-word (+ i 6000000)) -9) 1)))
+    (dotimes (i +gs-words+)
+      (setf (aref (gsm-mem *g*) i) (memory-word i) (aref (gsm-before *g*) i) (memory-word (+ i 7000000))
+            (aref (gsm-mem *texels*) i) (if (= (aref (gsm-own *g*) (ash i -11)) 1) (memory-word (+ i 7000000)) (memory-word i))))
+    (dotimes (i 256) (setf (aref (gsm-clut *g*) i) (memory-word (+ i 5000000)) (aref (gsm-clut *texels*) i) (memory-word (+ i 5000000)))))
   nil)
 
 (defun words-changed ()
@@ -92,9 +98,13 @@
       (put #x46 (bits 1 0)) (put #x49 (bits 1 0)) (put #x22 (if (chance 4) (bits 2 0) 0)))
     (setq *attr* (logior (wrap 32 (bits 3 4)) (ash ctx 9)))
     (gs-setup *g* *attr*)
-    ;; the texels of the target are the caller's rule (GS-OWN-P): here each pixel reads what is there
-    (setf (gd-own *gd*) 0)
-    (setq *stages* (gs-pixel-program *g* *attr*)))
+    ;; whose texels are read is the primitive's to say (GS-OWN-P): here any state's may be BEFORE's
+    (setf (gsm-owned *g*) (ldb (byte 1 40) isel::*judge-seed*))
+    (let ((n (gs-pixel-program *g* *attr* 0)) (p *gs-pixel-program*))
+      ;; SCISSOR, which a point's row has seen to, after the first word
+      (loop for k from n above 1 do (setf (aref p k) (aref p (- k 1))))
+      (setf (aref p 1) (logior (ash (the (unsigned-byte 128) (gs-stage gs-pixel isa.gs::scissor)) 64) (aref (gsm-reg *g*) (+ #x40 ctx))))
+      (setq *stages* (+ n 1))))
   nil)
 
 ;;; ---- a random pixel: inputs 0 x, 1 y, 2 z, 3 the colour, 4 fog, 5 u, 6 v ----------------------------------------
@@ -135,7 +145,7 @@
     (let ((colours (gsm-pixels *g*)))
       (declare (type u64 colours))
       (gs-pixel *g* *gd* (sext 32 x) (sext 32 y) (judge-in 2 i)
-                (gs-shade *g* *gd* (judge-in 3 i) (sext 32 (judge-in 5 i)) (sext 32 (judge-in 6 i)))
+                (gs-shade (if (= (gsm-owned *g*) 1) *texels* *g*) *gd* (judge-in 3 i) (sext 32 (judge-in 5 i)) (sext 32 (judge-in 6 i)))
                 (logand (judge-in 4 i) 255))
       (unless (= colours (gsm-pixels *g*)) (judge-drawn)))))
 
@@ -146,17 +156,19 @@
 (defun made (i)
   (declare (type (unsigned-byte 10) i))
   (with-pixel-words (i x y)
-    (gs-pixel-start *g* (sext 32 x) (sext 32 y) (judge-in 2 i) (judge-in 3 i) (logand (judge-in 4 i) 255)
-                    (sext 32 (judge-in 5 i)) (sext 32 (judge-in 6 i)))
+    ;; the state's primitive is a point: BEGIN takes the pixel from its vertex
+    (setf (gsm-x *g*) x (gsm-y *g*) y (aref (gsm-vz *g*) 0) (judge-in 2 i) (aref (gsm-vc *g*) 0) (judge-in 3 i)
+          (aref (gsm-vf *g*) 0) (logand (judge-in 4 i) 255) (aref (gsm-vu *g*) 0) (judge-in 5 i) (aref (gsm-vv *g*) 0) (judge-in 6 i))
     (dotimes (k *stages*)
-      (unless (judge-left-out-p (instruction-of (aref *gs-pixel-stage* k)))
-        (gs-pixel-step *g* (aref *gs-pixel-stage* k) (aref *gs-pixel-word* k))))))
+      (let* ((w (aref *gs-pixel-program* k)) (stage (wrap 8 (ash w -64))))
+        (declare (type (unsigned-byte 8) stage))
+        (unless (judge-left-out-p (instruction-of stage)) (gs-pixel-step *g* stage (wrap 64 w)))))))
 
 (defun say-state ()
   "the state's program: each word's stage and register"
   (dotimes (k *stages*)
-    (host-write-string "  ") (host-write-hex (aref *gs-pixel-stage* k) 2) (host-write-string " ")
-    (host-write-hex (aref *gs-pixel-word* k) 16) (host-newline))
+    (host-write-string "  ") (host-write-hex (wrap 32 (ash (aref *gs-pixel-program* k) -64)) 2) (host-write-string " ")
+    (host-write-hex (wrap 64 (aref *gs-pixel-program* k)) 16) (host-newline))
   nil)
 
 (defun todays-hash ()
@@ -181,8 +193,8 @@
   :today ((x y) (today x))
   :made ((x y) (made x))
   :say ((say-state))
-  ;; the pixel's own; COVER and those after it are a triangle's, whose test is prim.lisp
-  :without (position (find-insn 'isa.gs::gs-pixel 'isa.gs::cover) (isa-insn-list 'isa.gs::gs-pixel)))
+  ;; the pixel's own; BEGIN and those after it are what a primitive gives it, whose test is prim.lisp
+  :without (position (find-insn 'isa.gs::gs-pixel 'isa.gs::begin) (isa-insn-list 'isa.gs::gs-pixel)))
 
 ;; tests/grv/run.lisp calls it by this name
 (define-entry isel::main "main" ()

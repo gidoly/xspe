@@ -28,6 +28,9 @@
 ;;;;  - gfx:   the abstract graphics state (src/core/gfx.lisp) the register
 ;;;;           semantics also describe where it has the concept (scissor,
 ;;;;           depth, alpha test, blending enable, topology).
+;;;;  - what is drawn just now: the primitive's values, its row's and its
+;;;;    pixel's, which the three programs of drawing hand to one another
+;;;;    (prim.lisp, pixel.lisp).
 ;;;;  - counters: draws (primitives drawn), pixels written, transfers,
 ;;;;           unknown register writes, events (SIGNAL/FINISH/LABEL).
 
@@ -52,6 +55,11 @@
 
 ;; (gsf value lo size): the unsigned field of SIZE bits at bit LO of a register value
 (defmacro gsf (value lo size) `(ldb (byte ,size ,lo) ,value))
+
+(defmacro gs-words (n &optional (v 0)) `(make-array ,n :element-type '(unsigned-byte 32) :initial-element ,v))
+(defmacro gs-doubles (n) `(make-array ,n :element-type '(unsigned-byte 64) :initial-element 0))
+(deftype gs-words (n) `(simple-array (unsigned-byte 32) (,n)))
+(deftype gs-doubles (n) `(simple-array (unsigned-byte 64) (,n)))
 
 (defstruct (gsm (:conc-name gsm-))
   (mem (make-array 1048576 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -102,7 +110,38 @@
   (pixels 0 :type (unsigned-byte 64))
   (xfers 0 :type (unsigned-byte 64))
   (events 0 :type (unsigned-byte 32))
-  (unknown 0 :type (unsigned-byte 32)))
+  (unknown 0 :type (unsigned-byte 32))
+  ;; a primitive's (prim.lisp, GS-SETUP)
+  (y0 0 :type (unsigned-byte 32)) (y1 0 :type (unsigned-byte 32)) (x0 0 :type (unsigned-byte 32)) (x1 0 :type (unsigned-byte 32))
+  (i1 1 :type (unsigned-byte 32)) (i2 2 :type (unsigned-byte 32))
+  (whole 1 :type (unsigned-byte 64)) (area 1 :type (unsigned-byte 32)) (wide 0 :type (unsigned-byte 32))
+  (side (gs-words 3) :type (gs-words 3)) (em (gs-words 3 1) :type (gs-words 3))
+  (eq (gs-words 3) :type (gs-words 3)) (eqy (gs-words 3) :type (gs-words 3))
+  (er (gs-words 3) :type (gs-words 3)) (ery (gs-words 3) :type (gs-words 3))
+  (pq (gs-words 7) :type (gs-words 7)) (pqy (gs-words 7) :type (gs-words 7))
+  (pr (gs-doubles 7) :type (gs-doubles 7)) (prx (gs-doubles 7) :type (gs-doubles 7)) (pry (gs-doubles 7) :type (gs-doubles 7))
+  (aqx (gs-words 7) :type (gs-words 7)) (arx (gs-words 7) :type (gs-words 7)) (afx (gs-words 7) :type (gs-words 7))
+  (ep (gs-doubles 3) :type (gs-doubles 3)) (epy (gs-doubles 3) :type (gs-doubles 3)) (ewx (gs-words 3) :type (gs-words 3))
+  (fs (gs-words 3) :type (gs-words 3)) (ft (gs-words 3) :type (gs-words 3)) (fq (gs-words 3) :type (gs-words 3))
+  (ff (gs-words 3) :type (gs-words 3))
+  (owned 0 :type (unsigned-byte 32))      ; 1: its texture may lie where it draws (GS-OWN-P), and is read from BEFORE
+  (own (gs-words 512) :type (gs-words 512)) (before (gs-words 1048576) :type (gs-words 1048576))
+  ;; its row's (GS-ROW)
+  (from 0 :type (unsigned-byte 32)) (first 0 :type (unsigned-byte 32)) (past 0 :type (unsigned-byte 32)) (more 0 :type (unsigned-byte 32))
+  (aq (gs-words 7) :type (gs-words 7)) (ar (gs-words 7) :type (gs-words 7)) (af (gs-words 7) :type (gs-words 7))
+  (ew (gs-words 3) :type (gs-words 3))
+  ;; and a pixel's (pixel.lisp, GS-PIXEL)
+  (x 0 :type (unsigned-byte 32)) (y 0 :type (unsigned-byte 32)) (z 0 :type (unsigned-byte 32)) (f 0 :type (unsigned-byte 32))
+  (u 0 :type (unsigned-byte 32)) (v 0 :type (unsigned-byte 32)) (c (gs-words 4) :type (gs-words 4))
+  (w (gs-words 3) :type (gs-words 3)) (o (gs-words 3) :type (gs-words 3))
+  (tw 0 :type (unsigned-byte 32)) (th 0 :type (unsigned-byte 32)) (iu 0 :type (unsigned-byte 32)) (iv 0 :type (unsigned-byte 32))
+  (fu 0 :type (unsigned-byte 32)) (fv 0 :type (unsigned-byte 32)) (tu 0 :type (unsigned-byte 32)) (tv 0 :type (unsigned-byte 32))
+  (raw 0 :type (unsigned-byte 32)) (kind 0 :type (unsigned-byte 32))
+  (te (gs-words 4) :type (gs-words 4)) (sum (gs-words 4) :type (gs-words 4))
+  (dst 0 :type (unsigned-byte 32)) (dbit 0 :type (unsigned-byte 32)) (fw 0 :type (unsigned-byte 32))
+  (dc (gs-words 4) :type (gs-words 4)) (zd 0 :type (unsigned-byte 32))
+  (keep 1 :type (unsigned-byte 32)) (wc 1 :type (unsigned-byte 32)) (wa 1 :type (unsigned-byte 32))
+  (wz 1 :type (unsigned-byte 32)) (mix 1 :type (unsigned-byte 32)))
 
 ;;; ---- the ISA and its registers ---------------------------------------------------------------------
 ;;; A write of a general register is an instruction (regs.lisp): its word is the register's address (8 bits,
@@ -114,6 +153,12 @@
 ;; the EE's writes of the privileged registers (priv.lisp): the register's number above the value
 (defisa gs-priv :width 8 :word 72 :endian :little :state gsm
   :doc "the Graphics Synthesizer's privileged register writes, [GSUM] \"Privileged Registers\"")
+
+;; its drawing, at three rates (prim.lisp, pixel.lisp): a stage's number above the general register that rules it
+(defisa gs-setup :width 8 :word 72 :endian :little :state gsm :doc "a primitive's set-up, once for it")
+(defisa gs-row :width 8 :word 72 :endian :little :state gsm :doc "a primitive's row, once for each run of its pixels")
+(defisa gs-pixel :width 8 :word 72 :endian :little :state gsm
+  :doc "the Graphics Synthesizer's pixel, [GSUM] \"Pixel Operation\"")
 
 (defregs gsm
   (gen :count 128 :width 64 :slot gsm-reg :doc "the general registers by address, as last written")
@@ -132,7 +177,63 @@
   (xfer-there :width 1 :storage 8)
   (cbp0 :width 14 :storage 32) (cbp1 :width 14 :storage 32)
   ;; counts
-  (xfers :width 64) (events :width 32))
+  (xfers :width 64) (events :width 32)
+
+  ;; ---- drawing: a primitive's, which GS-SETUP's instructions write (prim.lisp)
+  (y0 :width 32 :doc "the first row it may cover, signed, and the one past the last") (y1 :width 32)
+  (x0 :width 32 :doc "the first column, signed, and the one past the last; a line's steps") (x1 :width 32)
+  (i1 :width 2 :storage 32 :doc "a triangle's vertices 1 and 2 in the order that has the inside on each edge's right hand") (i2 :width 2 :storage 32)
+  (whole :width 64 :doc "what its values are quotients by: twice a triangle's area in square sixteenths of a pixel, a line's steps; 1 where nothing is")
+  (area :width 31 :storage 32 :doc "the same for the pixel; 1 in a wide one") (wide :width 1 :storage 32 :doc "1: WHOLE is 2^31 or more, and a run is one pixel")
+  (side :count 3 :width 2 :storage 32 :doc "what an edge bounds in a row: 0 nothing, 1 the first pixel, 2 the last one")
+  (eq :count 3 :width 32 :doc "that bound in row Y: EQ + EQY Y + floor((ER + ERY Y) / EM)") (eqy :count 3 :width 32)
+  (er :count 3 :width 32) (ery :count 3 :width 32) (em :count 3 :width 32)
+  ;; a value is one of seven: 0 the depth, 1 to 4 the colour's R G B A, 5 and 6 the texture coordinates U and V
+  (pq :count 7 :width 32 :doc "a value at pixel (X, Y): PQ + AQX X + PQY Y + floor((PR + PRX X + PRY Y) / WHOLE), its low 32 bits") (pqy :count 7 :width 32)
+  (pr :count 7 :width 64) (prx :count 7 :width 64) (pry :count 7 :width 64)
+  (aqx :count 7 :width 32 :doc "its step to the right: AQX + ARX / AREA") (arx :count 7 :width 31 :storage 32)
+  (afx :count 7 :width 21 :storage 32 :doc "ARX / AREA in 20 bits of fraction, rounded down, and 1")
+  (ep :count 3 :width 64 :doc "a vertex's weight over WHOLE at pixel (X, Y): EP + EWX X + EPY Y, signed") (epy :count 3 :width 64) (ewx :count 3 :width 32)
+  (fs :count 3 :width 32 :doc "the vertices' S, T, Q and fog, floats, in the order of the weights; a line's U and V instead; a sprite's S / Q at one side and what the other has more")
+  (ft :count 3 :width 32) (fq :count 3 :width 32) (ff :count 3 :width 32)
+  (own :count 512 :width 1 :storage 32 :doc "1: the primitive may write into this page of local memory, and its texels are in BEFORE")
+  ;; ---- its row's, which GS-ROW's write
+  (from :width 32 :doc "the pixels before this one were in an earlier run, signed")
+  (first :width 32 :doc "the first of the run's pixels, signed, and the one past the last") (past :width 32)
+  (more :width 1 :storage 32 :doc "1: the row goes on after this run")
+  (aq :count 7 :width 32 :doc "a value at FIRST is AQ + AR / AREA") (ar :count 7 :width 31 :storage 32)
+  (af :count 7 :width 21 :storage 32 :doc "AR / AREA in 20 bits of fraction, rounded down, and 1")
+  (ew :count 3 :width 32 :doc "a vertex's weight over AREA at FIRST, signed; EWX more a pixel on")
+  ;; ---- a pixel's
+  (x :width 32 :doc "the pixel's place, in window coordinates; a line's step until PLACE") (y :width 32)
+  (z :width 32 :doc "its depth; from ZLOAD on as ZBUF's format holds it")
+  (f :width 8 :storage 32 :doc "its fog coefficient")
+  (u :width 32 :doc "its texture coordinates in sixteenths of a texel, two's complement") (v :width 32)
+  (c :count 4 :width 8 :storage 32 :doc "its colour, R G B A")
+  (w :count 3 :width 32 :doc "the vertices' weights, floats")
+  (o :count 3 :width 32 :doc "R G B between blending and COLCLAMP, signed")
+  (tw :width 11 :storage 32 :doc "the texture's width and height less 1") (th :width 11 :storage 32)
+  (iu :width 32 :doc "the first of its texels, unwrapped") (iv :width 32)
+  (fu :width 4 :storage 32 :doc "how far it lies from that one to the next, in sixteenths") (fv :width 4 :storage 32)
+  (tu :width 11 :storage 32 :doc "the texel that TEXEL reads") (tv :width 11 :storage 32)
+  (raw :width 32 :doc "that texel as stored, or its CLUT entry")
+  (kind :width 2 :storage 32 :doc "what TEXA gives it: 0 nothing, 1 the alpha of 24 bits, 2 the widening of 16")
+  (te :count 4 :width 8 :storage 32 :doc "the texel, R G B A")
+  (sum :count 4 :width 16 :storage 32 :doc "the filter's sum so far, 256 texels' at most")
+  (dst :width 32 :doc "FRAME's pixel as stored") (dc :count 4 :width 8 :storage 32 :doc "the same as R G B A")
+  (dbit :width 2 :storage 32 :doc "the bit DATE tests, 2: the format has none")
+  (fw :width 6 :storage 32 :doc "FRAME's width, which is ZBUF's too")
+  (zd :width 32 :doc "ZBUF's pixel")
+  (keep :width 1 :storage 32 :doc "1: no test has failed")
+  (wc :width 1 :storage 32 :doc "1: the colour may be written") (wa :width 1 :storage 32 :doc "its alpha")
+  (wz :width 1 :storage 32 :doc "the depth")
+  (mix :width 1 :storage 32 :doc "1: BLEND blends")
+  ;; ---- the memories
+  (vram :count 1048576 :width 32 :slot gsm-mem :doc "local memory, where a texel is read")
+  (before :count 1048576 :width 32 :doc "the pages of OWN as they were before the primitive")
+  (clut :count 256 :width 32 :slot gsm-clut :doc "the CLUT buffer")
+  (target :count 1048576 :width 32 :alias (vram 0) :doc "local memory, FRAME's buffer")
+  (depth :count 1048576 :width 32 :alias (vram 0) :doc "local memory, ZBUF's buffer"))
 
 ;; CSR and IMR are the privileged registers 16 and 17
 (defmacro gsm-csr (g) `(aref (gsm-priv ,g) 16))

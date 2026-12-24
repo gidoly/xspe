@@ -4,10 +4,10 @@
 ;;;; A pixel of a primitive goes through the rules of [GSUM] "Pixel Operation": scissor, texture, fog, the tests,
 ;;;; blending, the stores. Each rule is an instruction of the ISA GS-PIXEL. Its word is a stage's number (8 bits)
 ;;;; above a general register's value (64 bits), as the primitive's context holds it: the fields are the register's
-;;;; own (regs.lisp), so TEST rules three stages and TEX0 three. A drawing state's program is the list of the words
+;;;; own (regs.lisp), so TEST rules three stages and TEX0 four. A drawing state's program is the list of the words
 ;;;; its registers give (GS-PIXEL-PROGRAM), and every pixel of the primitive runs it.
 ;;;;
-;;;; The state of a pixel (GSPX) is what one stage leaves for a later one: the place, the depth, the colour, the
+;;;; The state of a pixel (state.lisp) is what one stage leaves for a later one: the place, the depth, the colour, the
 ;;;; texel, the target's pixel, and what the tests still let it write. A rule that needs two registers is two stages
 ;;;; with a value between them (TEX0's size for CLAMP, FRAME's width for ZBUF). An instruction reads the state
 ;;;; before it: all its values are made before its first write (SET-REGISTERS).
@@ -15,103 +15,14 @@
 ;;;; A memory is a register file with a name, never an array: VRAM where a texel is read, CLUT, TARGET (FRAME's
 ;;;; buffer) and DEPTH (ZBUF's). A host may give each one a place of its own. In the GS all but CLUT are local
 ;;;; memory, TARGET and DEPTH views of VRAM, so a word may be written by one name and read by another: a program
-;;;; keeps the order of its reads and writes.
+;;;; keeps the order of its reads and writes. A texture that lies where the primitive draws is read as it was before
+;;;; the primitive, from the copy BEFORE (TEXEL-BEFORE).
 ;;;;
-;;;; A triangle's pixel finds out itself whether it is covered (COVER), its depth and its colour (DEPTH, GOURAUD), from
-;;;; the registers of its row and its triangle, which prim.lisp's instructions write. Not here: the other primitives,
-;;;; a triangle's fog and texture coordinates (draw.lisp's GS-TRIANGLE), the rule for a texture in the primitive's own
-;;;; target (GS-OWN-P), CLUT loads and transfers. Nothing draws with this description yet: draw.lisp does, and
-;;;; gs_pixel and gs_triangle (tests/isa/gs) hold the two against each other.
+;;;; The first stages are what a primitive gives its pixel, from the registers of its set-up and its row, which
+;;;; prim.lisp's instructions write: what is the same all over it (BEGIN), the depth, colour, fog and texture coordinates
+;;;; of a triangle or a sprite in whole numbers or in floats, and a line's, whose pixels are steps until PLACE.
 
 (in-package :isa.gs)
-
-;;; ---- a pixel's state ---------------------------------------------------------------------------------
-
-(defmacro gs-words (n) `(make-array ,n :element-type '(unsigned-byte 32) :initial-element 0))
-(defmacro gs-doubles (n) `(make-array ,n :element-type '(unsigned-byte 64) :initial-element 0))
-
-;; a GS with a pixel in it: the memories are the GS's own
-(defstruct (gspx (:include gsm) (:conc-name gspx-))
-  (x 0 :type (unsigned-byte 32)) (y 0 :type (unsigned-byte 32)) (z 0 :type (unsigned-byte 32))
-  (f 0 :type (unsigned-byte 32))
-  (u 0 :type (unsigned-byte 32)) (v 0 :type (unsigned-byte 32))
-  (c (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4)))
-  (o (make-array 3 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (3)))
-  (tw 0 :type (unsigned-byte 32)) (th 0 :type (unsigned-byte 32))
-  (iu 0 :type (unsigned-byte 32)) (iv 0 :type (unsigned-byte 32))
-  (fu 0 :type (unsigned-byte 32)) (fv 0 :type (unsigned-byte 32))
-  (tu 0 :type (unsigned-byte 32)) (tv 0 :type (unsigned-byte 32))
-  (raw 0 :type (unsigned-byte 32)) (kind 0 :type (unsigned-byte 32))
-  (te (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4)))
-  (sum (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4)))
-  (dst 0 :type (unsigned-byte 32)) (dbit 0 :type (unsigned-byte 32)) (fw 0 :type (unsigned-byte 32))
-  (dc (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (4)))
-  (zd 0 :type (unsigned-byte 32))
-  (keep 1 :type (unsigned-byte 32)) (wc 1 :type (unsigned-byte 32)) (wa 1 :type (unsigned-byte 32))
-  (wz 1 :type (unsigned-byte 32)) (mix 1 :type (unsigned-byte 32))
-  ;; the row's and the primitive's (prim.lisp)
-  (first 0 :type (unsigned-byte 32)) (past 0 :type (unsigned-byte 32))
-  (aq (gs-words 5) :type (simple-array (unsigned-byte 32) (5))) (ar (gs-words 5) :type (simple-array (unsigned-byte 32) (5)))
-  (af (gs-words 5) :type (simple-array (unsigned-byte 32) (5)))
-  (i1 1 :type (unsigned-byte 32)) (i2 2 :type (unsigned-byte 32)) (area 1 :type (unsigned-byte 32)) (refused 0 :type (unsigned-byte 32))
-  (y0 0 :type (unsigned-byte 32)) (y1 0 :type (unsigned-byte 32))
-  (side (gs-words 3) :type (simple-array (unsigned-byte 32) (3)))
-  (eq (gs-words 3) :type (simple-array (unsigned-byte 32) (3))) (eqy (gs-words 3) :type (simple-array (unsigned-byte 32) (3)))
-  (er (gs-words 3) :type (simple-array (unsigned-byte 32) (3))) (ery (gs-words 3) :type (simple-array (unsigned-byte 32) (3)))
-  (em (make-array 3 :element-type '(unsigned-byte 32) :initial-element 1) :type (simple-array (unsigned-byte 32) (3)))
-  (pq (gs-doubles 5) :type (simple-array (unsigned-byte 64) (5))) (pqy (gs-doubles 5) :type (simple-array (unsigned-byte 64) (5)))
-  (pr (gs-doubles 5) :type (simple-array (unsigned-byte 64) (5))) (pry (gs-doubles 5) :type (simple-array (unsigned-byte 64) (5)))
-  (aqx (gs-words 5) :type (simple-array (unsigned-byte 32) (5))) (arx (gs-words 5) :type (simple-array (unsigned-byte 32) (5)))
-  (afx (gs-words 5) :type (simple-array (unsigned-byte 32) (5))))
-
-(defisa gs-pixel :width 8 :word 72 :endian :little :state gspx
-  :doc "the Graphics Synthesizer's pixel, [GSUM] \"Pixel Operation\": a stage's number above the register that rules it")
-
-(defregs gspx
-  (x :width 32 :doc "the pixel's place, in window coordinates") (y :width 32)
-  (z :width 32 :doc "its depth; from ZLOAD on as ZBUF's format holds it")
-  (f :width 8 :storage 32 :doc "its fog coefficient")
-  (u :width 32 :doc "its texture coordinates in sixteenths of a texel, two's complement") (v :width 32)
-  (c :count 4 :width 8 :storage 32 :doc "its colour, R G B A")
-  (o :count 3 :width 32 :doc "R G B between blending and COLCLAMP, signed")
-  (tw :width 11 :storage 32 :doc "the texture's width and height less 1") (th :width 11 :storage 32)
-  (iu :width 32 :doc "the first of its texels, unwrapped") (iv :width 32)
-  (fu :width 4 :storage 32 :doc "how far it lies from that one to the next, in sixteenths") (fv :width 4 :storage 32)
-  (tu :width 11 :storage 32 :doc "the texel that TEXEL reads") (tv :width 11 :storage 32)
-  (raw :width 32 :doc "that texel as stored, or its CLUT entry")
-  (kind :width 2 :storage 32 :doc "what TEXA gives it: 0 nothing, 1 the alpha of 24 bits, 2 the widening of 16")
-  (te :count 4 :width 8 :storage 32 :doc "the texel, R G B A")
-  (sum :count 4 :width 16 :storage 32 :doc "the filter's sum so far, 256 texels' at most")
-  (dst :width 32 :doc "FRAME's pixel as stored") (dc :count 4 :width 8 :storage 32 :doc "the same as R G B A")
-  (dbit :width 2 :storage 32 :doc "the bit DATE tests, 2: the format has none")
-  (fw :width 6 :storage 32 :doc "FRAME's width, which is ZBUF's too")
-  (zd :width 32 :doc "ZBUF's pixel")
-  (keep :width 1 :storage 32 :doc "1: no test has failed")
-  (wc :width 1 :storage 32 :doc "1: the colour may be written") (wa :width 1 :storage 32 :doc "its alpha")
-  (wz :width 1 :storage 32 :doc "the depth")
-  (mix :width 1 :storage 32 :doc "1: BLEND blends")
-  ;; the row's, which GS-ROW's instructions write (prim.lisp). A value is one of five: 0 the depth, 1 to 4 the colour's R G B A
-  (first :width 32 :doc "the first of the row's pixels the primitive covers, signed, and the one past the last") (past :width 32)
-  (aq :count 5 :width 32 :doc "a value at FIRST is AQ + AR / AREA, and one pixel on AQX + ARX / AREA more") (ar :count 5 :width 31 :storage 32)
-  (af :count 5 :width 21 :storage 32 :doc "AR / AREA in 20 bits of fraction, rounded down, and 1; AFX the same of ARX")
-  ;; the primitive's, which GS-SETUP's write
-  (aqx :count 5 :width 32) (arx :count 5 :width 31 :storage 32) (afx :count 5 :width 21 :storage 32)
-  (area :width 31 :storage 32 :doc "twice the triangle's area in square sixteenths of a pixel; 1 where it has none")
-  (refused :width 2 :storage 32 :doc "why the programs draw nothing of it: 0 they do, 1 AREA would need more than 31 bits, 2 a texture, 3 fog")
-  (y0 :width 32 :doc "the first row it may cover, signed, and the one past the last") (y1 :width 32)
-  (vx :count 4 :width 32 :slot gsm-vx :doc "the vertices' places in sixteenths, signed, their depths and colours") (vy :count 4 :width 32 :slot gsm-vy)
-  (vz :count 4 :width 32 :slot gsm-vz) (vc :count 4 :width 32 :slot gsm-vc)
-  (i1 :width 2 :storage 32 :doc "vertices 1 and 2 in the order that has the inside on each edge's right hand") (i2 :width 2 :storage 32)
-  (side :count 3 :width 2 :storage 32 :doc "what an edge bounds in a row: 0 nothing, 1 the first pixel, 2 the last one")
-  (eq :count 3 :width 32 :doc "that bound in row Y: EQ + EQY Y + floor((ER + ERY Y) / EM)") (eqy :count 3 :width 32)
-  (er :count 3 :width 32) (ery :count 3 :width 32) (em :count 3 :width 32)
-  (pq :count 5 :width 64 :doc "a value at pixel (0, Y): PQ + PQY Y + (PR + PRY Y) / AREA") (pqy :count 5 :width 64)
-  (pr :count 5 :width 64) (pry :count 5 :width 64)
-  ;; the memories
-  (vram :count 1048576 :width 32 :slot gsm-mem :doc "local memory, where a texel is read")
-  (clut :count 256 :width 32 :slot gsm-clut :doc "the CLUT buffer")
-  (target :count 1048576 :width 32 :alias (vram 0) :doc "local memory, FRAME's buffer")
-  (depth :count 1048576 :width 32 :alias (vram 0) :doc "local memory, ZBUF's buffer"))
 
 ;;; ---- the forms of a stage -----------------------------------------------------------------------------
 
@@ -121,6 +32,11 @@
     `(definsn gs-pixel ,name ,(format nil "~8,'0B~A" stage (subseq e (position #\Space e)))
        (:doc ,doc)
        ,@body)))
+
+(defmacro defgspixel-each ((name n count) stage reg doc &body body)
+  "NAME0 and so on at COUNT stages from STAGE on, N their number in BODY"
+  `(progn ,@(loop for k below count
+                  collect `(defgspixel ,(intern (format nil "~A~D" name k) :isa.gs) ,(+ stage k) ,reg ,doc ,@(subst k n body)))))
 
 (defmacro defgspixel4 (name stage reg doc &body body)
   "NAME0 to NAME3 at stages STAGE to STAGE + 3: the filter's four texels, DU and DV 0 or 1 in BODY"
@@ -152,10 +68,12 @@
   `(case ,psm ((#x01 #x31) #xFFFFFF) ((#x02 #x0A #x32 #x3A) #xFFFF) ((#x13 #x1B) #xFF) ((#x14 #x24 #x2C) #xF)
      (t #xFFFFFFFF)))
 
+(defmacro gs-place-bits (word psm bp bw x y)
+  "pixel (X, Y) of a buffer out of WORD, the word that holds it: its bits alone"
+  `(logand (ash ,word (- (gs-place-bit ,psm ,bp ,bw ,x ,y))) (gs-place-mask ,psm)))
 (defmacro gs-place-read (memory psm bp bw x y)
-  "pixel (X, Y) of a buffer in the memory named MEMORY, its bits alone"
-  `(logand (ash (reg ,memory (gs-place-word ,psm ,bp ,bw ,x ,y)) (- (gs-place-bit ,psm ,bp ,bw ,x ,y)))
-           (gs-place-mask ,psm)))
+  "pixel (X, Y) of a buffer in the memory named MEMORY"
+  `(gs-place-bits (reg ,memory (gs-place-word ,psm ,bp ,bw ,x ,y)) ,psm ,bp ,bw ,x ,y))
 
 (defmacro gs-place-write (allowed memory psm bp bw x y value)
   "VALUE's bits as that pixel where ALLOWED holds, the word's other bits kept"
@@ -198,8 +116,9 @@
 (defgspixel4 clamp #x14 CLAMP "the wrap modes, on one of the four texels"
   (set-registers (tu (gs-clamped (+ (reg iu) du) wms (reg tw) minu maxu)) (tv (gs-clamped (+ (reg iv) dv) wmt (reg th) minv maxv))))
 
-(defgspixel texel #x18 TEX0 "the texel in local memory, or its CLUT entry (CSA: which 16 of them a 4-bit one has)"
-  (let ((s (gs-place-read vram psm tbp0 tbw (reg tu) (reg tv))))
+(defmacro gs-texel-of (word)
+  "RAW and KIND of the texel that lies in WORD; an indexed one's are its CLUT entry's (CSA: which 16 of them a 4-bit one has)"
+  `(let ((s (gs-place-bits ,word psm tbp0 tbw (reg tu) (reg tv))))
     (declare (type (unsigned-byte 32) s))
     (set-registers (raw (case psm
                    ((#x13 #x1B) (logand (reg clut (logand s 255)) (if (= cpsm 0) #xFFFFFFFF #xFFFF)))
@@ -209,6 +128,15 @@
                     ((#x01 #x31) 1) ((#x02 #x0A #x32 #x3A) 2)
                     ((#x13 #x1B #x14 #x24 #x2C) (if (= cpsm 0) 0 2))
                     (t 0))))))
+
+(defgspixel texel #x18 TEX0 "the texel in local memory, or its CLUT entry"
+  (gs-texel-of (reg vram (gs-place-word psm tbp0 tbw (reg tu) (reg tv)))))
+
+(defgspixel texel-before #x1A TEX0
+    "the same for a texture that may lie where the primitive draws: a page that it writes into is read as it was before"
+  (let ((a (gs-place-word psm tbp0 tbw (reg tu) (reg tv))))
+    (declare (type (unsigned-byte 32) a))
+    (gs-texel-of (if (= (reg own (ldb (byte 9 11) a)) 1) (reg before a) (reg vram a)))))
 
 (defgspixel texa #x19 TEXA "the stored texel as R G B A of 8 bits; the alpha it lacks is TA0, TA1, or 0 (AEM, a black one)"
   (set-registers ((te 0) (if (= (reg kind) 2) (ash (ldb (byte 5 0) (reg raw)) 3) (ldb (byte 8 0) (reg raw))))
@@ -332,10 +260,21 @@
                     target psm (* 32 fbp) fbw (logand (reg x) 2047) (logand (reg y) 2047)
                     (logior (logand (reg dst) old) (logand new (wrap 32 (lognot old)))))))
 
-;;; ---- what a triangle gives the pixel ------------------------------------------------------------------
-;;; PRIM is their word, the primitive's own register; it has no field that rules them.
-;;;
-;;; A value at the pixel, K after its row's first, is the quotient (N + NX K) / AREA of whole numbers, rounded down. ROW and
+;;; ---- what a primitive gives the pixel -----------------------------------------------------------------
+;;; PRIM is the word of most: a primitive's type chooses its stages, and only BEGIN reads it once more.
+
+(defgspixel begin #x40 PRIM "what the vertex that kicked gives every pixel alike, and nothing tested yet"
+  (let ((i (case prim (0 0) ((1 2 6) 1) (t 2))))
+    (declare (type (unsigned-byte 2) i))
+    (set-registers (z (reg vz i)) (f (reg vf i)) (u (reg vu i)) (v (reg vv i))
+                   ((c 0) (ldb (byte 8 0) (reg vc i))) ((c 1) (ldb (byte 8 8) (reg vc i)))
+                   ((c 2) (ldb (byte 8 16) (reg vc i))) ((c 3) (ldb (byte 8 24) (reg vc i)))
+                   (keep 1) (wc 1) (wa 1) (wz 1) (mix 1))))
+
+(defgspixel cover #x41 PRIM "is the pixel one of those that its row's run covers? For who tries others as well"
+  (set-registers (keep (if (and (<= (sext 32 (reg first)) (sext 32 (reg x))) (< (sext 32 (reg x)) (sext 32 (reg past)))) (reg keep) 0))))
+
+;;; A value at the pixel, K after its run's first, is the quotient (N + NX K) / AREA of whole numbers, rounded down. ROW and
 ;;; SET-UP have divided: N = AQ AREA + AR and NX = AQX AREA + ARX. What is left is floor((AR + ARX K) / AREA), and 32
 ;;; bits give it exactly:
 ;;;
@@ -345,27 +284,88 @@
 ;;;   REST = AR + ARX K - EST AREA   below 0, and at least -AREA, exactly where it is one more; else below AREA. AREA is
 ;;;                                  below 2^31, so the 32 bits of REST have its sign, whatever was cut above them
 ;;;
-;;; isel_gsplane (tests/isel/gsplane.lisp) has the solver prove each step for every AREA below 2^31 and K below 2^11.
+;;; isel_gsplane (tests/isel/gsplane.lisp) has the solver prove each step for every AREA below 2^31 and K below 2^11. In a
+;;; WIDE primitive a run is one pixel: K is 0, and the value is AQ.
+
+(defmacro gs-steps () "the pixel's place in its run" '(wrap 11 (- (reg x) (reg first))))
 
 (defmacro gs-value (n)
   "value N at the pixel, in 32 bits"
-  `(let* ((k (wrap 11 (- (reg x) (reg first)))) (est (ash (+ (reg af ,n) (* (reg afx ,n) k)) -20))
+  `(let* ((k (gs-steps)) (est (ash (+ (reg af ,n) (* (reg afx ,n) k)) -20))
           (rest (wrap 32 (- (+ (reg ar ,n) (* (reg arx ,n) k)) (* est (reg area))))))
      (declare (type (unsigned-byte 11) k) (type (unsigned-byte 12) est) (type (unsigned-byte 32) rest))
      (wrap 32 (- (+ (reg aq ,n) (* (reg aqx ,n) k) est) (ash rest -31)))))
 
-(defgspixel cover #x03 PRIM "is the pixel one of those its row covers?"
-  (set-registers (keep (if (and (<= (sext 32 (reg first)) (sext 32 (reg x))) (< (sext 32 (reg x)) (sext 32 (reg past)))) (reg keep) 0))))
-
-(defgspixel depth #x04 PRIM "a triangle's depth"
+(defgspixel depth #x42 PRIM "the depth across a triangle, or along a line"
   (set-registers (z (gs-value 0))))
 
-(defgspixel gouraud #x05 PRIM "a triangle's colour (IIP 1)"
+(defgspixel gouraud #x43 PRIM "a triangle's colour (IIP 1)"
   (set-registers ((c 0) (wrap 8 (gs-value 1))) ((c 1) (wrap 8 (gs-value 2))) ((c 2) (wrap 8 (gs-value 3))) ((c 3) (wrap 8 (gs-value 4)))))
+
+(defgspixel across #x44 PRIM "U in whole sixteenths of a texel (FST 1)"
+  (set-registers (u (gs-value 5))))
+(defgspixel down #x45 PRIM "V; a sprite's by S and T is the same all over a row, which has worked it out"
+  (set-registers (v (gs-value 6))))
+
+;;; What has the vertices' weights is worked out in floats of 32 bits, step by step in one order: another one would round
+;;; otherwise. Each is the bits of a float (src/core/float.lisp).
+
+(defmacro gs-f+ (a b) `(fadd :f32 :rne ,a ,b))
+(defmacro gs-f- (a b) `(fsub :f32 :rne ,a ,b))
+(defmacro gs-f* (a b) `(fmul :f32 :rne ,a ,b))
+(defmacro gs-f/ (a b) `(fdiv :f32 :rne ,a ,b))
+(defmacro gs-f (i) "the whole number I" `(int-to-f :f32 :rne ,i))
+(defmacro gs-ffloor (a)
+  "A rounded down, held to 32 bits; 0 for what is no number"
+  `(fcvt-to-int :f32 :rtz (fround-int :f32 :rdn ,a) -2147483648 2147483647))
+(defmacro gs-fweighed (file)
+  "FILE's three by the vertices' weights"
+  `(gs-f+ (gs-f+ (gs-f* (reg w 0) (reg ,file 0)) (gs-f* (reg w 1) (reg ,file 1))) (gs-f* (reg w 2) (reg ,file 2))))
+(defmacro gs-ftexel (a)
+  "a texture coordinate A, rounded down: past 2^30 either way it is held there, so that CLAMP's mode decides the texel as for
+   any other past the texture"
+  `(wrap 32 (max -1073741824 (min 1073741824 (gs-ffloor ,a)))))
+(defmacro gs-fsize (n) "how many sixteenths of a texel a texture of 2^N has" `(gs-f (ash 16 (min 10 ,n))))
+
+(defgspixel-each (weigh n 3) #x48 PRIM "vertex N's weight: its area of a triangle; a sprite's right side has weight 1's"
+  (set-registers ((w n) (gs-f/ (gs-f (sext 32 (wrap 32 (+ (reg ew n) (* (reg ewx n) (gs-steps)))))) (gs-f (reg area))))))
+
+(defgspixel stride #x4B PRIM "the weights of a line's two ends at the pixel's step"
+  (let ((w1 (gs-f/ (gs-f (reg x)) (gs-f (reg area)))))
+    (declare (type (unsigned-byte 32) w1))
+    (set-registers ((w 0) (gs-f- #x3F800000 w1)) ((w 1) w1) ((w 2) 0))))
+
+(defgspixel haze #x4C PRIM "a triangle's fog coefficient (FGE)"
+  (set-registers (f (max 0 (min 255 (gs-ffloor (gs-fweighed ff)))))))
+
+(defmacro gs-end (k i) "channel I of a line's end K" `(ldb (byte 8 ,(* 8 i)) (reg vc ,k)))
+(defmacro gs-shaded (i)
+  `(max 0 (min 255 (gs-ffloor (gs-f+ (gs-f (gs-end 0 ,i)) (gs-f* (reg w 1) (gs-f (- (gs-end 1 ,i) (gs-end 0 ,i)))))))))
+(defgspixel shaded #x4D PRIM "a line's colour (IIP 1): from one end by the other's difference, so that two ends of one colour give exactly it"
+  (set-registers ((c 0) (gs-shaded 0)) ((c 1) (gs-shaded 1)) ((c 2) (gs-shaded 2)) ((c 3) (gs-shaded 3))))
+
+(defgspixel along #x4E PRIM "a line's U and V (FST 1)"
+  (set-registers (u (wrap 32 (gs-ffloor (gs-fweighed fs)))) (v (wrap 32 (gs-ffloor (gs-fweighed ft))))))
+
+(defgspixel project #x4F TEX0 "S / Q and T / Q (FST 0) in sixteenths of a texel; a Q of 0 gives the first"
+  (let* ((q (gs-fweighed fq)) (none (feq :f32 q 0)))
+    (declare (type (unsigned-byte 32) q) (type (unsigned-byte 1) none))
+    (set-registers (u (if (= none 1) 0 (gs-ftexel (gs-f* (gs-f/ (gs-fweighed fs) q) (gs-fsize tw)))))
+                   (v (if (= none 1) 0 (gs-ftexel (gs-f* (gs-f/ (gs-fweighed ft) q) (gs-fsize th))))))))
+
+(defgspixel stretch #x50 TEX0 "a sprite's S / Q, from its left side to its right one"
+  (set-registers (u (gs-ftexel (gs-f* (gs-f+ (reg fs 0) (gs-f* (reg fs 1) (reg w 1))) (gs-fsize tw))))))
+
+(defmacro gs-stepped (file)
+  "a line's X or Y at the step: a vertex's is a 16-bit number less another, so 17 bits hold it"
+  (let ((from `(sext 17 (wrap 17 (reg ,file 0)))) (to `(sext 17 (wrap 17 (reg ,file 1)))))
+    `(wrap 32 (ash (sext 32 (wrap 32 (+ ,from (gs-ffloor (gs-f* (reg w 1) (gs-f (- ,to ,from)))) 8))) -4))))
+(defgspixel place #x51 PRIM "where a line's step lies: the pixel whose corner is nearest"
+  (set-registers (x (gs-stepped vx)) (y (gs-stepped vy))))
 
 (defun gs-pixel-unassigned (p stage value)
   "a stage of no instruction, which no program of GS-PIXEL-PROGRAM's has: counted with the unknown register writes"
-  (declare (type gspx p) (type (unsigned-byte 8) stage) (type (unsigned-byte 64) value) (ignore stage value))
+  (declare (type gsm p) (type (unsigned-byte 8) stage) (type (unsigned-byte 64) value) (ignore stage value))
   (setf (gsm-unknown p) (wrap 32 (+ (gsm-unknown p) 1)))
   nil)
 
@@ -373,42 +373,59 @@
 
 ;;; ---- a drawing state's program -----------------------------------------------------------------------
 
-(declaim (type (simple-array (unsigned-byte 8) (40)) *gs-pixel-stage*)
-         (type (simple-array (unsigned-byte 64) (40)) *gs-pixel-word*))
-;; 40 is more than any program has: every stage once, TEXEL and TEXA for each of the four texels
-(defvar *gs-pixel-stage* (make-array 40 :element-type '(unsigned-byte 8) :initial-element 0) "the program's stages")
-(defvar *gs-pixel-word* (make-array 40 :element-type '(unsigned-byte 64) :initial-element 0) "and their registers")
+(deftype gs-program () '(simple-array (unsigned-byte 128) (48)))
+(declaim (type gs-program *gs-pixel-program*))
+;; 48 is more than any program has
+(defvar *gs-pixel-program* (make-array 48 :element-type '(unsigned-byte 128) :initial-element 0) "the words of a pixel's program")
 
-(defun gs-pixel-program (g attr)
-  "the program of a primitive of attributes ATTR, from the registers of its context, into *GS-PIXEL-STAGE* and
-   *GS-PIXEL-WORD* -> its words. A stage that its register switches off is left out. A triangle's pixel starts with
-   the colour of the vertex that kicked it, for a flat one, and has the rest from its row (prim.lisp)"
-  (declare (type gsm g) (type (unsigned-byte 32) attr))
+(defmacro gs-stage (isa name) "the number of the stage NAME of ISA" (ash (insn-match (find-insn isa name)) -64))
+
+(defun gs-pixel-program (g attr others)
+  "the program of a primitive of attributes ATTR, from the registers of its context and what its set-up said of it, into
+   *GS-PIXEL-PROGRAM* -> its words. A stage that its register switches off is left out. OTHERS 1: pixels are tried that the
+   row's run does not cover"
+  (declare (type gsm g) (type (unsigned-byte 32) attr) (type (unsigned-byte 1) others))
   (let* ((n 0) (ctx (gs-field PRIM ctxt attr)) (tex0 (greg tex0 ctx)) (tex1 (greg tex1 ctx)) (test (greg test ctx))
-         (frame (greg frame ctx)) (fpsm (gs-field FRAME psm frame)) (zte (gs-field TEST zte test)))
+         (frame (greg frame ctx)) (fpsm (gs-field FRAME psm frame)) (zte (gs-field TEST zte test))
+         (triangle nil) (sprite nil) (line nil) (kind (gs-field PRIM prim attr))
+         (gouraud (= (gs-field PRIM iip attr) 1)) (textured (= (gs-field PRIM tme attr) 1)) (uv (= (gs-field PRIM fst attr) 1))
+         (fogged (= (gs-field PRIM fge attr) 1)))
     (declare (type (unsigned-byte 32) n))
+    (setq triangle (<= 3 kind 5) sprite (= kind 6) line (<= 1 kind 2))
     (macrolet ((stage (name value)
-                 `(setf (aref *gs-pixel-stage* n) ,(ash (insn-match (find-insn 'gs-pixel name)) -64)
-                        (aref *gs-pixel-word* n) ,value
+                 `(setf (aref *gs-pixel-program* n) (logior ,(insn-match (find-insn 'gs-pixel name)) (the (unsigned-byte 64) ,value))
                         n (+ n 1)))
                (texel (k)
                  `(progn (stage ,(intern (format nil "CLAMP~D" k) :isa.gs) (greg clamp ctx))
-                         (stage texel tex0) (stage texa (greg texa)))))
-      ;; a triangle's pixel: covered by its row (which the scissor has cut), and what it interpolates
-      (when (<= 3 (gs-field PRIM prim attr) 5)
-        (stage cover attr)
-        (when (= zte 1) (stage depth attr))
-        (when (= (gs-field PRIM iip attr) 1) (stage gouraud attr)))
-      (stage scissor (greg scissor ctx))
+                         (if (= (gsm-owned g) 1) (stage texel-before tex0) (stage texel tex0))
+                         (stage texa (greg texa)))))
+      (stage begin attr)
+      (when (= others 1) (stage cover attr))
+      ;; what differs from pixel to pixel in it. A wide triangle's weights are its row's
+      (when (and triangle (= (gsm-wide g) 0) (or fogged (and textured (not uv)))) (stage weigh0 attr) (stage weigh1 attr) (stage weigh2 attr))
+      (when (and sprite textured (not uv)) (stage weigh1 attr))
+      (when line (stage stride attr))
+      (when (and (or triangle line) (= zte 1)) (stage depth attr))
+      (when (and gouraud triangle) (stage gouraud attr))
+      (when (and gouraud line) (stage shaded attr))
+      (when (and fogged triangle) (stage haze attr))
+      (when textured
+        (when (and uv (or triangle sprite)) (stage across attr))
+        (when (or (and uv triangle) sprite) (stage down attr))
+        (when (and uv line) (stage along attr))
+        (when (and (not uv) (or triangle line)) (stage project tex0))
+        (when (and (not uv) sprite) (stage stretch tex0)))
+      ;; the row has cut the others to the scissor
+      (when line (stage place attr) (stage scissor (greg scissor ctx)))
       (when (>= (gs-field SCANMSK msk (greg scanmsk)) 2) (stage scanmsk (greg scanmsk)))
-      (when (= (gs-field PRIM tme attr) 1)
+      (when textured
         (stage texsize tex0) (stage texpoint tex1)
         (if (= (gs-field TEX1 mmag tex1) 0)
             (texel 0)
             (progn (texel 0) (stage filter0 tex1) (texel 1) (stage filter1 tex1)
                    (texel 2) (stage filter2 tex1) (texel 3) (stage filter3 tex1)))
         (stage tfx tex0))
-      (when (= (gs-field PRIM fge attr) 1) (stage fog (greg fogcol)))
+      (when fogged (stage fog (greg fogcol)))
       (when (= (gs-field TEST ate test) 1) (stage atest test))
       (stage fload frame)
       (when (= (gs-field TEST date test) 1) (stage date test))
@@ -424,12 +441,3 @@
       (when (= zte 1) (stage zstore (greg zbuf ctx)))
       (stage fstore frame))
     n))
-
-(defun gs-pixel-start (p x y z color fog u v)
-  "P as a primitive gives a pixel: at (X, Y), depth Z, COLOR (A8B8G8R8, before the texture), FOG, the texture
-   coordinates U V in sixteenths of a texel; nothing tested yet"
-  (declare (type gspx p) (type (signed-byte 32) x y u v) (type (unsigned-byte 32) z color) (type (unsigned-byte 8) fog))
-  (setf (gspx-x p) (wrap 32 x) (gspx-y p) (wrap 32 y) (gspx-z p) z (gspx-f p) fog (gspx-u p) (wrap 32 u) (gspx-v p) (wrap 32 v)
-        (gspx-keep p) 1 (gspx-wc p) 1 (gspx-wa p) 1 (gspx-wz p) 1 (gspx-mix p) 1)
-  (dotimes (i 4) (setf (aref (gspx-c p) i) (ldb (byte 8 (* 8 i)) color)))
-  nil)
