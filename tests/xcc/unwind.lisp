@@ -2,8 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; No front end of xcc raises or catches yet, so this is one: functions written with the IR's operations,
-;;;; lowered for a target whose ABI unwinds by tables and for one that tests a flag, and run. The two give the
-;;;; same answers. A target whose ABI declares neither is refused.
+;;;; lowered for a target whose ABI unwinds by tables and for two that test a flag, and run. All give the same
+;;;; answers.
 
 (in-package :xcc)
 

@@ -410,7 +410,15 @@
 ;;; ---- the ABIs ----------------------------------------------------------------------------------
 
 ;; no convention: the machine's programs give no facts (header)
+;; :unwind is :tables where tools/xcc has tables for the ABI, else :flag, which needs nothing of the machine or its
+;; platform. So :flag does not say that the platform has no tables of its own
+
 (defabi none :isa nil :ref "none: no convention to cite")
+
+;; the CDC 6600: no byte addresses, ones' complement and no unwinder *(unverified: from memory)*. Only how it unwinds is
+;; declared: xcc has no target for it
+(defabi cdc6600 :isa cdc60 :ref "none: its systems' calling sequences are not cited yet"
+  :unwind :flag)
 
 ;; tools/xcc's convention for the C bitcode, whose ISA knows only R254, the return address. The first eight named
 ;; arguments are in R0 to R7, the result in R0. A call keeps no value in a register: the caller keeps what is live
@@ -471,6 +479,7 @@
 ;; bytes of home space above the return address (the hook layout's :win64, src/core/hook.lisp); no
 ;; red zone. XMM6-XMM15 are callee-saved as well (:callee-saved-bits)
 (defabi win64 :isa x86-64 :ref "[MSX64ABI] \"x64 calling convention\" *(unverified: from memory)*"
+  :unwind :flag
   :frame (:linkage 32 :param-save 0)
   :word-bits 64
   :sp "RSP" :grows :down :align 16 :red-zone 0
@@ -504,6 +513,7 @@
 
 ;; System V i386 (cdecl): the IA-32 host
 (defabi sysv-i386 :isa i386 :ref "[I386PSABI] \"Function Calling Sequence\""
+  :unwind :flag
   :host t
   :frame (:linkage 0 :param-save 0)
   :word-bits 32
@@ -534,6 +544,7 @@
 ;; aligned under EABI, 16 under SVR4), LR is the link register, R2/R13 are the small-data bases
 ;; (_SDA2_BASE_ / _SDA_BASE_), R3-R10 integer args, F1-F8 float args, R3/R3:R4 integer result, F1 float result.
 (defabi ppc32-eabi :isa ppc :ref "[PPC32PEM] *(unverified: from memory)*"
+  :unwind :flag
   :word-bits 32
   :sp "R1" :grows :down :align 8 :red-zone 0
   :fp "R31" :fp-optional t :link :lr
@@ -553,6 +564,7 @@
 ;; register, R4-R7 integer args, FR4-FR11 single-precision float args (even pairs DR4/DR6/DR8/DR10 for
 ;; doubles), R0/R0:R1 integer result, FR0/FR0:FR1 float result.
 (defabi sh-elf :isa sh :ref "[SH4SM] *(unverified: from memory)*"
+  :unwind :flag
   :word-bits 32
   :float-bits 32
   :sp "R15" :grows :down :align 4 :red-zone 0
@@ -567,6 +579,7 @@
 ;; AAPCS64: the Switch (horizon) guest and the A64 host. X29 is the frame record's, X30 the link (both the
 ;; frame's, kept by its record, not by a callee as a value); X16/X17 a veneer's; X18 the platform's
 (defabi aapcs64 :isa a64 :ref "[AAPCS64] 6.1, 6.4"
+  :unwind :flag
   :host t
   :frame (:linkage 0 :param-save 0 :fp-pair t)
   :word-bits 64
@@ -628,6 +641,7 @@
 ;; a0-a3 and t0-t3 (R4-R11), eight single-precision float argument registers F12-F19, v0/v1 (R2/R3) and
 ;; F0 results, 16-byte stack alignment ([PSPSDK])
 (defabi mips-eabi32 :isa mips :ref "[PSPSDK] *(unverified: from memory)*"
+  :unwind :flag
   :word-bits 32
   :float-bits 32
   :sp "R29" :grows :down :align 16 :red-zone 0
@@ -644,6 +658,7 @@
 ;; argument registers a0-a3 and t0-t3 (R4-R11), eight single-precision float argument registers F12-F19
 ;; (R5900 COP1 is single-precision only), v0/v1 (R2/R3) and F0/F1 results, 16-byte stack alignment ([EEUM]; [PS2SDK])
 (defabi mips-eabi64 :isa mips :ref "[PS2SDK] *(unverified: from memory)*"
+  :unwind :flag
   :word-bits 64
   :float-bits 32
   :sp "R29" :grows :down :align 16 :red-zone 0
@@ -660,6 +675,7 @@
 ;; code, docs/ps3-host.md): a function pointer is the code's address, which the callee wants in R12 to find its TOC,
 ;; and the TOC's save slot is at 24
 (defabi ppc64-elfv2 :isa ppc :ref "[PPC64ELFV2] 2.2 (the registers, the stack frame), 2.3.2 (the entries)"
+  :unwind :flag
   :host :ppc-elfv2 :host-call (:toc-save 24 :entry-reg "R12")
   :frame (:linkage 32 :param-save 0 :lr-caller-off 16 :toc-save 24)
   :word-bits 64
@@ -681,6 +697,7 @@
 ;; the 64-bit PowerPC ELF ABI as the PS3's PPU programs and a PPC64 host use it (src/sys/ps3/lv2/abi.lisp);
 ;; the link is LR, a special register, and VMX arguments/results use V2-V13 / V2 (V20-V31 callee-saved)
 (defabi ppc64-elf :isa ppc :ref "[PPC64ELF], the calling convention"
+  :unwind :flag
   :host t :host-call (:toc-save 40 :descriptor (:entry 0 :toc 8))
   :frame (:linkage 48 :param-save 64 :lr-caller-off 16 :toc-save 40)
   :word-bits 64
@@ -726,6 +743,7 @@
 ;; AAPCS32 (the base standard, the VFP variant's float registers): the Vita's and the 3DS's programs. It names no
 ;; frame pointer (R11 in A32 code and R7 in T32 code are compilers' conventions)
 (defabi aapcs32 :isa a32 :ref "[AAPCS32] 6.1, 6.5"
+  :unwind :flag
   :word-bits 32
   :sp "R13" :grows :down :align 8 :red-zone 0
   :fp nil :link "R14"
@@ -762,6 +780,7 @@
 ;; (s0) the frame pointer a compiler may omit, X3 (gp) the linker's global pointer, X4 (tp) the thread's
 ;; *(unverified: from memory, [RVPSABI] not pinned)*
 (defabi lp64d :isa rv64 :ref "[RVPSABI] \"Integer Calling Convention\", \"Hardware Floating-point Calling Convention\""
+  :unwind :flag
   :host t
   :frame (:linkage 0 :param-save 0)
   :word-bits 64
