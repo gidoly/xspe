@@ -1073,7 +1073,8 @@ windows)
     xspe.exe --src src
 
 --src names the source tree, from which xspe makes a kit (an emulator for one
-console). $kitcc"
+console). Each kit is built into its own folder with a copy of SDL3.dll beside
+it; move a kit's folder as a whole. $kitcc"
 	else
 		start="Start it from this folder (keep xspe.exe and SDL3.dll together):
 
@@ -1082,6 +1083,8 @@ console). $kitcc"
 On first launch, xspe downloads its source tree from GitHub into src/ using
 libgit2. Use Settings -> Update xspe sources (or xspe.exe --sync ensure --src src)
 to pull updates from origin/main, or pass --src DIR for an existing checkout.
+Each kit is built into its own folder with a copy of SDL3.dll beside it; move
+a kit's folder as a whole.
 $kitcc"
 	fi
 	;;
@@ -1135,7 +1138,7 @@ esac
 sdl3_files=
 if [ "$os" = windows ] && [ -f "$stage/SDL3.dll" ]; then
 	sdl3_files="
-  SDL3.dll  SDL 3 shared by xspe.exe and kits (keep beside xspe.exe)
+  SDL3.dll  SDL 3 for xspe.exe; copied into each kit's folder (keep beside xspe.exe, and move each kit's folder as a whole)
   sdl3/     SDL 3 headers, import library and zlib licence for building kits"
 fi
 if [ "$os" = dos ]; then

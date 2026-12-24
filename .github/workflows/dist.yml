@@ -299,8 +299,14 @@ jobs:
             # Run once without --headless so SDL3.dll opens the window, input and audio hosts.
             $env:SDL_AUDIO_DRIVER = 'dummy'
             $env:SDL_VIDEO_DRIVER = 'offscreen'
-            & $kit --frames 15 stripes.a26 | Out-Host
-            if ($LASTEXITCODE) { throw 'the kit (SDL 3) ends with status 0x{0:X8}' -f $LASTEXITCODE }
+            $prevEAP = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            $sdlOut = & $kit --frames 15 stripes.a26 2>&1 | Out-String
+            $sdlRc = $LASTEXITCODE
+            $ErrorActionPreference = $prevEAP
+            $sdlOut | Out-Host
+            if ($sdlRc) { throw 'the kit (SDL 3) ends with status 0x{0:X8}' -f $sdlRc }
+            if ($sdlOut -match 'kit: SDL_') { throw "the kit (SDL 3) reported an SDL error:`n$sdlOut" }
           }
 
   publish:
