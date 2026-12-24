@@ -1465,9 +1465,10 @@ is two-phase"
     (if (= (nk n) +n-and+)
         (switch-on (place-operand (lv-place c)) more short)
         (switch-on (place-operand (lv-place c)) short more))
+    ;; the result is the left side's value: it decided it
     (switch-to short)
     (setq *here* n)
-    (assign-const dest 0)
+    (use-place dest (lv-place c))
     (go-to join)
     (switch-to more)
     (let ((scope (scope-open)))
