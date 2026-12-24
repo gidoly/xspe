@@ -696,8 +696,8 @@
       (when (and (< x0 x1) (< y0 y1))
         (cond
           ((and (= way 0) (/= (gsf attr 0 3) 1) (/= (gsf attr 0 3) 2)) (batch-queue v gs x0 y0 x1 y1))
-          ;; a line's box is its steps, not its pixels
-          ((= way 0) (batch-queue v gs x0 y0 x1 y1) (batch-send v (gv-batch v) (- x1 x0) (- y1 y0) 0 0))
+          ;; a line's box is its steps, not its pixels, and two steps may be one pixel: one invocation takes them in order
+          ((= way 0) (batch-alone v gs x0 y0 x1 y1 (gv-walk v) 1 1 16 16))
           ;; a row of pages after the other
           ((= way 1)
            (let ((r y0))
@@ -705,17 +705,16 @@
              (loop while (< r y1) do
                (let ((e (min y1 (* ph (+ 1 (floor r ph))))))
                  (declare (type s32 e))
-                 (batch-queue v gs x0 r x1 e) (batch-send v (gv-batch v) (- x1 x0) (- e r) 0 0)
+                 (batch-alone v gs x0 r x1 e (gv-batch v) (- x1 x0) (- e r) 0 0)
                  (setf (gv-bands v) (+ (gv-bands v) 1))
                  (setq r e)))))
           ;; an invocation for each page, or one for all
           (t
            (let ((kh (if (= ph 64) 6 5)))
              (declare (type u32 kh))
-             (batch-queue v gs x0 y0 x1 y1)
              (if (= way 2)
-                 (batch-send v (gv-walk v) (+ 1 (- (ash (- x1 1) -6) (ash x0 -6))) (+ 1 (- (floor (- y1 1) ph) (floor y0 ph))) 6 kh)
-                 (batch-send v (gv-walk v) 1 1 16 16))
+                 (batch-alone v gs x0 y0 x1 y1 (gv-walk v) (+ 1 (- (ash (- x1 1) -6) (ash x0 -6))) (+ 1 (- (floor (- y1 1) ph) (floor y0 ph))) 6 kh)
+                 (batch-alone v gs x0 y0 x1 y1 (gv-walk v) 1 1 16 16))
              (setf (gv-npaged v) (+ (gv-npaged v) 1))))))))
   (setf (gv-drawn v) (+ (gv-drawn v) 1))
   1)
@@ -873,6 +872,16 @@
            (setq why +why-key+)))
     (if (and (/= why 0) (< (+ (* p 16) why) low)) (+ (* p 16) why) low)))
 
+(defun batch-room (v)
+  "where records are written in place: the frame's slot is begun, and has room for one primitive more"
+  (declare (type gsvk v))
+  (when (= (present-raster-recs-in-place-p) 1)
+    (when (= (gv-qn v) 0) (present-raster-recs-begin))
+    (when (= (present-raster-recs-room-p +pixel-batch-most+ +gs-batch-state-words+) 0)
+      (when (> (gv-qn v) 0) (batch-flush v +why-full+))
+      (present-raster-recs-flush)))
+  nil)
+
 (defun batch-admit (v fbp fbw fpsm zbp zpsm zt zw tme fbits zbits rbits px0 py0 px1 py1)
   (declare (type gsvk v) (type u32 fbp fbw zbp zt zw tme fbits zbits rbits) (type u8 fpsm zpsm) (type s32 px0 py0 px1 py1))
   (let* ((fkey (gs-batch-key fbp fbw fpsm)) (zkey (gs-batch-key zbp fbw zpsm))
@@ -886,11 +895,7 @@
       (setq lo (min lo (gs-buf-page fbw zpsm px0 py0)) hi (max hi (gs-buf-page fbw zpsm px1 py1))))
     (gs-pages-clear zr rl (gv-rpn v))
     (setf (gv-rpn v) (if (= zread 1) (gs-page-mark zr rl 0 zbp fbw zpsm px0 py0 px1 py1) 0))
-    (when (= (present-raster-recs-in-place-p) 1)
-      (when (= (gv-qn v) 0) (present-raster-recs-begin))
-      (when (= (present-raster-recs-room-p +pixel-batch-most+ +gs-batch-state-words+) 0)
-        (when (> (gv-qn v) 0) (batch-flush v +why-full+))
-        (present-raster-recs-flush)))
+    (batch-room v)
     (if (= (gv-qn v) 0)
         (progn (batch-reset v) (setf (gv-qlo v) lo (gv-qhi v) hi))
         (progn
@@ -983,6 +988,13 @@
     (setf (gv-qser v) (+ (gv-qser v) 1)
           (gv-qn v) 0 (gv-qw v) 0 (gv-qs v) 0 (gv-qsw v) 0 (gv-r-base v) #xFFFFFFFF (gv-s-base v) #xFFFFFFFF))
   nil)
+
+(defun batch-alone (v gs x0 y0 x1 y1 pipeline w h kw kh)
+  "a primitive that was set up, or a part of one, by itself: BATCH-QUEUE and BATCH-SEND, with nothing queued before it"
+  (declare (type gsvk v) (type gsm gs) (type (unsigned-byte 16) x0 y0 x1 y1) (type u64 pipeline) (type u32 w h kw kh))
+  (batch-room v)
+  (batch-queue v gs x0 y0 x1 y1)
+  (batch-send v pipeline w h kw kh))
 
 (defun gsvk-clut-load (csm bp bw psm x y four base)
   (declare (type u32 csm bp bw x y four base) (type u8 psm))
