@@ -8,6 +8,8 @@
 ;; given: *line-sprite0* FE: it is 0 or 1
 ;; given: *v* 8000: the address has 15 bits
 ;; given: guest memory C0: the palette keeps six bits
+;; given: *nunits* F0: the evaluation finds eight sprites at most
+;; given: (< *eval-state* 3): a copied sprite leaves the state at 1, or at 3 past the last sprite; the overflow's search, 2, begins there
 
 (in-package :sys.nes)
 
@@ -27,7 +29,7 @@
 (defun picture-write ()
   "a write or a read of the processor's, or of the palette"
   (case (random-below 14)
-    (0 (ppu-write 0 (logand (random-bits) #x3F)))
+    (0 (ppu-write 0 (logand (random-bits) 255)))
     ((1 2) (ppu-write 1 (some-mask)))
     (3 (ppu-write 3 (logand (random-bits) 255)))
     (4 (ppu-write 4 (logand (random-bits) 255)))
@@ -69,7 +71,7 @@
             (mem-write 8 (+ +oam+ (* 4 i) 3) (logand (random-bits) 255)))
           (dotimes (i 32) (ppu-mem-write (+ #x3F00 i) (logand (random-bits) 63)))
           (setq *ppu-ready* 1 *ppu-line* *pre-line* *ppu-dot* 0)
-          (ppu-write 0 (logand (random-bits) #x3F))
+          (ppu-write 0 (logand (random-bits) 255))
           (ppu-write 1 (some-mask))
           (ppu-write 5 (logand (random-bits) 255))
           (ppu-write 5 (logand (random-bits) 255))
