@@ -274,10 +274,10 @@
 (gb-write8 #xFF48 #xE4)
 (gb-write8 #xFF40 #x93)
 (cycles 21)
-(check "pixel (0,0): the background's colour 3, shade 3" (mem-read 16 +screen+ :le) 3)
-(check "pixel (5,0): the object's colour 1, shade 1" (mem-read 16 (+ +screen+ 10) :le) 1)
-(check "pixel (9,0): still the object, over the next tile's colour 0" (mem-read 16 (+ +screen+ 18) :le) 1)
-(check "pixel (12,0): past the object, tile 0's colour 0" (mem-read 16 (+ +screen+ 24) :le) 0)
+(check "pixel (0,0): the background's colour 3, shade 3" (screen-pixel 0 0) (shade-rgb 3))
+(check "pixel (5,0): the object's colour 1, shade 1" (screen-pixel 5 0) (shade-rgb 1))
+(check "pixel (9,0): still the object, over the next tile's colour 0" (screen-pixel 9 0) (shade-rgb 1))
+(check "pixel (12,0): past the object, tile 0's colour 0" (screen-pixel 12 0) (shade-rgb 0))
 
 ;;; ---- the OAM DMA ---------------------------------------------------------------------------------------
 

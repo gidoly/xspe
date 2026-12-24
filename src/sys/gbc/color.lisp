@@ -39,7 +39,7 @@
 (defun cgb-pal-put (pal index v)
   "V into palette memory PAL at INDEX (BCPS or OCPS), which mode 3 loses -> the index after it"
   (declare (type (simple-array u8 (64)) pal) (type u8 index v))
-  (unless (vram-blocked-p) (setf (aref pal (logand index 63)) v))
+  (unless (vram-blocked-p) (setf (aref pal (logand index 63)) v) (palettes-changed))
   (if (logbitp 7 index) (logior #x80 (logand (+ index 1) 63)) index))
 
 (defdevice cgb :size #x100 :width 8 :rest #xFF)
@@ -98,7 +98,7 @@
               (setf (aref *bg-pal* (* 2 k)) (logand c #xFF) (aref *bg-pal* (+ (* 2 k) 1)) (ash c -8))
               (setf (aref *obj-pal* (+ (* 8 (- p 1)) (* 2 k))) (logand c #xFF)
                     (aref *obj-pal* (+ (* 8 (- p 1)) (* 2 k) 1)) (ash c -8)))))))
-  nil)
+  (palettes-changed))
 
 ;;; ---- HDMA --------------------------------------------------------------------------------------------
 
@@ -108,7 +108,8 @@
         (dst (logior (ash *hdma-dst-hi* 8) *hdma-dst-lo*)))
     (declare (type u16 src dst))
     (dotimes (k 16)
-      (mem-write 8 (+ +vram+ (* *vbk* #x2000) (logand (+ dst k) #x1FFF)) (gb-peek8 (logand (+ src k) #xFFFF))))
+      (mem-write 8 (+ +vram+ (* *vbk* #x2000) (logand (+ dst k) #x1FFF)) (gb-peek8 (logand (+ src k) #xFFFF)))
+      (mark-picture-page *gb-vram-marks* 512 (+ (* *vbk* #x2000) (logand (+ dst k) #x1FFF))))
     (let ((s (logand (+ src 16) #xFFFF)) (d (logand (+ dst 16) #x1FFF)))
       (declare (type u16 s d))
       (setq *hdma-src-hi* (ash s -8) *hdma-src-lo* (logand s #xFF) *hdma-dst-hi* (ash d -8) *hdma-dst-lo* (logand d #xFF))))

@@ -75,7 +75,8 @@
   (boot-more   #x0200 #x7E00 :rom +bootrom+ :from #x200 :limit *boot-size* :when (= *boot-on* 1) :share 1)
   (cart        #x0000 #x8000 :map cart :share 700000)
   (vram-shut   #x8000 #x2000 :read #xFF :write :ignored :when (vram-blocked-p) :share 1)
-  (vram        #x8000 #x2000 :ram +vram+ :from (* *vbk* #x2000) :share 30000)
+  (vram        #x8000 #x2000 :ram +vram+ :from (* *vbk* #x2000) :share 30000
+               :after-write (mark-picture-page *gb-vram-marks* 512 (+ (* *vbk* #x2000) (- a #x8000))))
   (cart-ram    #xA000 #x2000 :map cart :share 30000)
   (wram        #xC000 #x1000 :ram +wram+ :share 100000)
   (wram-bank   #xD000 #x1000 :ram +wram+ :from (* *svbk* #x1000) :share 50000)
