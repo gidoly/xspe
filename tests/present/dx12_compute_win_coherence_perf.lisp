@@ -89,6 +89,59 @@
       (gfx-win-wb-reset)
       (check "pending wb cleared after flush" (gfx-win-wb-count) 0)
 
+      ;; 4. u1 16 MiB and 32-entry overflow return 0 cleanly without partial recording
+      (present-frame p)
+      (gfx-win-wb-reset)
+      (gfx-win-reset)
+      (gfx-win-add #x600000 1024)
+      (check "seed 1 pending wb entry before overflow checks"
+             (present-dx12-stage-ssbos p #x100000000 1) 1)
+      (let ((cnt-before (gfx-win-wb-count))
+            (next-before (gfx-win-wb-next-word)))
+        ;; 4a. u1 16 MiB word overflow: 1 new window of 16 MiB cannot fit alongside existing words
+        (gfx-win-reset)
+        (gfx-win-add #x700000 4096)
+        (gfx-win-add #x800000 (* 16 1024 1024))
+        (check "u1 16 MiB overflow returns 0 cleanly"
+               (present-dx12-stage-ssbos p #x100000000 1) 0)
+        (check "u1 overflow leaves wb count unchanged" (gfx-win-wb-count) cnt-before)
+        (check "u1 overflow leaves wb next-word unchanged" (gfx-win-wb-next-word) next-before)
+        ;; 4b. 32-entry gfx-win-wb overflow: already 1 entry + 32 new windows = 33 > 32
+        (gfx-win-reset)
+        (dotimes (i 32)
+          (gfx-win-add (+ #x900000 (* i #x1000)) 256))
+        (check "32-entry wb overflow returns 0 cleanly"
+               (present-dx12-stage-ssbos p #x100000000 1) 0)
+        (check "32-entry overflow leaves wb count unchanged" (gfx-win-wb-count) cnt-before)
+        (check "32-entry overflow leaves wb next-word unchanged" (gfx-win-wb-next-word) next-before))
+
+      ;; 5. Overlapping write flush without re-entrancy (snapshot + reset before mx-wrote callback)
+      (let ((flush-calls 0)
+            (wrote-calls 0))
+        (labels ((sim-flush ()
+                   (let ((n (gfx-win-wb-count)))
+                     (when (> n 0)
+                       (incf flush-calls)
+                       (let ((lo (present-dx12-flush-win-wb p)))
+                         (gfx-win-wb-reset)
+                         (unless (= lo #xFFFFFFFF)
+                           (dotimes (i n)
+                             (sim-wrote (gfx-win-wb-addr i) (gfx-win-wb-size i))))))))
+                 (sim-wrote (addr bytes)
+                   (when (= (gfx-win-wb-overlaps-p addr bytes) 1)
+                     (sim-flush))
+                   (incf wrote-calls)))
+          (sim-wrote #x600100 64)
+          (check "overlapping write triggers exactly 1 flush (no re-entrancy)" flush-calls 1)
+          (check "overlapping write completes caller + flushed window callbacks" wrote-calls 2)
+          (check "pending wb count is 0 after overlapping write flush" (gfx-win-wb-count) 0)))
+
+      ;; 6. present-reset-common clears pending gfx-win-wb state
+      (gfx-win-wb-record #xA00000 512 4096)
+      (check "seeded wb entry before present-reset-common" (gfx-win-wb-count) 1)
+      (present-reset-common p)
+      (check "present-reset-common clears gfx-win-wb-count to 0" (gfx-win-wb-count) 0)
+
       ;; Deterministic perf-counter summary
       (setq *present-dx12-trace* nil)
       (multiple-value-bind (disps wb-disps wb-wins wb-bytes) (gfx-win-wb-stats)

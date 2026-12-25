@@ -527,11 +527,6 @@
     #:gfx-direct-upload-eligible-p #:+gfx-cap-astc-ldr+ #:gfx-astc-passthrough-eligible-p
     #:+gfx-barrier-batch-max+ #:gfx-barrier-needed-p #:gfx-barrier-batch-flush-p #:gfx-barrier-merge-state
     #:+gfx-cap-host-mem-import+ #:gfx-host-mem-import-eligible-p
-    #:+gfx-win-cap+ #:gfx-win-reset #:gfx-win-add #:gfx-win-count #:gfx-win-addr #:gfx-win-size
-    #:gfx-win-wb-reset #:gfx-win-wb-find #:gfx-win-wb-next-word #:gfx-win-wb-set-next-word
-    #:gfx-win-wb-record #:gfx-win-wb-count #:gfx-win-wb-addr #:gfx-win-wb-size #:gfx-win-wb-off
-    #:gfx-win-wb-span #:gfx-win-wb-overlaps-p #:gfx-win-wb-stats-reset #:gfx-win-wb-note-dispatch #:gfx-win-wb-stats
-    #:gfx-paged-wb-wmem
     ;; pure ISA, register, control, and expression utilities shared with instruction selection
     #:alpha-equal #:choice-as-lane-map #:cond-as-if #:let-inline #:sublis-shared #:mentions-form-p #:plan-node-id #:vmap-param-order
     #:dag-walk #:dag-rewrite #:dag-subst #:dag-sublis #:dag-tree-size #:dag-hoist #:dag-plan-fill #:plan-tile-ops #:plans-ops-once #:dag-mentions-p #:dag-cover #:dag-cover-steps #:dag-replace #:exclusive-flags

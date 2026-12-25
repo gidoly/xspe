@@ -165,6 +165,8 @@
   (dotimes (i 4) (setf (aref (pr-pass-color p) i) 0))
   (dotimes (i (present-max-images)) (setf (aref (pr-sampled p) i) 0))
   (present-tmemo-invalidate)
+  (gfx-win-reset)
+  (gfx-win-wb-reset)
   nil)
 
 (defun present-upload-chunk-at (p at)
@@ -1496,7 +1498,7 @@
                 (,chunk (min (- ,nb ,pos) (- 4096 (logand ,cur #xFFF))))
                 (,tr (,translate-fn ,cur)))
            (declare (type u64 ,cur ,tr) (type u32 ,chunk))
-           (if (= ,tr #xFFFFFFFFFFFFFFFF)
+           (if (= ,tr 0)
                (,unmapped-fn ,cur)
                (let ((,pa (ldb (byte ,pa-bits 0) ,tr))
                      (,k 0))

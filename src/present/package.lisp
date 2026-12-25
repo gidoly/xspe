@@ -17,6 +17,11 @@
     #:present-writeback-sync-p #:present-writeback-slot #:present-writeback-display #:present-read-target-at
     #:present-clear-pass-rect #:present-reset-vertex-input #:present-reset-blend-default
     #:present-emit-rewritten-draw #:present-readback-compute-buffers #:present-compute-dispatch
+    #:+gfx-win-cap+ #:gfx-win-reset #:gfx-win-add #:gfx-win-count #:gfx-win-addr #:gfx-win-size
+    #:gfx-win-wb-reset #:gfx-win-wb-find #:gfx-win-wb-next-word #:gfx-win-wb-set-next-word
+    #:gfx-win-wb-record #:gfx-win-wb-count #:gfx-win-wb-addr #:gfx-win-wb-size #:gfx-win-wb-off
+    #:gfx-win-wb-span #:gfx-win-wb-overlaps-p #:gfx-win-wb-stats-reset #:gfx-win-wb-note-dispatch #:gfx-win-wb-stats
+    #:gfx-paged-wb-wmem
     #:define-present-skip #:present-valid-viewport-p #:present-set-sampler
     #:present-reserve-gcn-data #:present-prepare-pipeline-gfx
     #:present-reserve-upload #:present-upload-block #:present-with-image-upload

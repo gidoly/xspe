@@ -1321,9 +1321,11 @@
     (dotimes (b 8)
       (setf (gfx-ref g constant-buffer b address) (if (logbitp b cb-mask) (aref cb-addrs b) 0)
             (gfx-ref g constant-buffer b size) (if (logbitp b cb-mask) (aref cb-sizes b) 0)))
+    (setq *present-stage-record-wb* (if (and (/= has-ssbo 0) (/= win-written 0)) 1 0))
     (multiple-value-bind (ok data-at)
         (present-stage-cbufs p g va-limit #x10000 (logand cb-mask #xFF) 0 0 0 has-ssbo)
       (declare (type u8 ok) (type u32 data-at))
+      (setq *present-stage-record-wb* 0)
       (when (= ok 0) (return-from present-compute-dispatch 0))
       (let ((nw 0) (writes 0))
         (declare (type u32 nw) (type u64 writes))
@@ -1349,7 +1351,9 @@
             (when (> hi lo)
               (if (= (host-vkp-read-upload lo (- hi lo)) 0)
                   (progn (present-flush p) (host-vkp-wait))
-                  (return-from present-compute-dispatch 0)))))
+                  (progn (gfx-win-wb-reset)
+                         (present-flush p)
+                         (host-vkp-wait))))))
         1))))
 
 ;;; ---- packed-vec4 batch, CPU-decoded RGBA8 textures & 2-MRT copy pass (envgx & fixed-function) ---

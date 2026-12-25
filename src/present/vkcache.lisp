@@ -587,6 +587,9 @@
                 (setq idx (+ idx 1))))))))
     (if (= idx n) 1 0)))
 
+(declaim (type u8 *present-stage-record-wb*))
+(defparameter *present-stage-record-wb* 0)
+
 (defun present-stage-cbufs (p gfx va-limit max-cbuf-bytes mask0 mask1 fixed-data corner-mask win-used)
   "stage active constant banks of GFX (90 entries across 5 groups of 18, groups 0 and 4 masked by MASK0/MASK1)
    and optional global-memory windows (*PRESENT-WIN-ADDR*/*PRESENT-WIN-SIZE* when WIN-USED /= 0) into a 16 MiB
@@ -673,7 +676,7 @@
                                bank-n (+ bank-n 1)
                                next (+ next (ash (+ sz32 3) -2))))))))))))
         (when (/= win-used 0)
-          (gfx-win-wb-reset)
+          (when (/= *present-stage-record-wb* 0) (gfx-win-wb-reset))
           (let ((written 0))
             (declare (type u32 written))
             (dotimes (k wcount)
@@ -687,7 +690,8 @@
                 (when (and (> sz32 0) (<= (* 4 words) avail))
                   (host-vkp-put32 (+ at (* 4 (+ next (- words 1)))) 0)
                   (present-guest-put (+ at (* 4 next)) addr sz32)
-                  (gfx-win-wb-record addr sz32 (+ at (* 4 next)))
+                  (when (/= *present-stage-record-wb* 0)
+                    (gfx-win-wb-record addr sz32 (+ at (* 4 next))))
                   (let ((desc (+ at (* 4 (+ 312 (* 4 written))))))
                     (declare (type u32 desc))
                     (host-vkp-put32 desc (ldb (byte 32 0) addr))

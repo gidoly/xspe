@@ -2898,7 +2898,7 @@ void CTIL_N(host_dx12p_cs_barrier)(void)
 
 int32_t CTIL_N(host_dx12p_read_ssbo)(uint32_t src_off, uint32_t bytes)
 {
-	uint64_t stage_off, need_cap;
+	uint64_t need_cap;
 	D3D12_RESOURCE_BARRIER b;
 	if (!P.open || !P.ssbo_buf || bytes == 0u ||
 	    (uint64_t)src_off + bytes > DX12P_WRITEBACK_SIZE || bytes > DX12P_WRITEBACK_SIZE)
@@ -2907,21 +2907,15 @@ int32_t CTIL_N(host_dx12p_read_ssbo)(uint32_t src_off, uint32_t bytes)
 		wait_fence_value(P.wb_fence_val);
 		finish_pending_wb();
 	}
-	stage_off = (P.wb_pending && P.wb_fence_val == 0)
-		? ((P.wb_stage_used + 255ull) & ~255ull) : 0ull;
-	if (P.wb_pending && P.wb_fence_val == 0 &&
-	    (P.wb_count >= 32u || stage_off + bytes > P.wb_staging_cap)) {
+	if (P.wb_pending && P.wb_fence_val == 0) {
 		CTIL_N(host_dx12p_flush)();
 		if (P.wb_fence_val > 0)
 			wait_fence_value(P.wb_fence_val);
 		finish_pending_wb();
-		stage_off = 0;
 	}
-	if (stage_off == 0) {
-		need_cap = bytes > DX12P_WRITEBACK_SIZE ? bytes : DX12P_WRITEBACK_SIZE;
-		if (ensure_wb_staging(need_cap) != 0)
-			return -1;
-	}
+	need_cap = bytes > DX12P_WRITEBACK_SIZE ? bytes : DX12P_WRITEBACK_SIZE;
+	if (ensure_wb_staging(need_cap) != 0)
+		return -1;
 	CTIL_N(dx12_cmd_lock)();
 	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
 		CTIL_N(dx12_cmd_unlock)();
@@ -2938,7 +2932,7 @@ int32_t CTIL_N(host_dx12p_read_ssbo)(uint32_t src_off, uint32_t bytes)
 		ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &b);
 		P.ssbo_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
 	}
-	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.wb_staging, stage_off, P.ssbo_buf, src_off, bytes);
+	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.wb_staging, 0, P.ssbo_buf, src_off, bytes);
 	memset(&b, 0, sizeof b);
 	b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 	b.Transition.pResource = P.ssbo_buf;
@@ -2948,7 +2942,7 @@ int32_t CTIL_N(host_dx12p_read_ssbo)(uint32_t src_off, uint32_t bytes)
 	ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &b);
 	P.ssbo_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 
-	P.wb_entries[P.wb_count].fp_off = stage_off;
+	P.wb_entries[P.wb_count].fp_off = 0;
 	P.wb_entries[P.wb_count].total_bytes = bytes;
 	P.wb_entries[P.wb_count].off = 0;
 	P.wb_entries[P.wb_count].w = bytes;
@@ -2956,7 +2950,7 @@ int32_t CTIL_N(host_dx12p_read_ssbo)(uint32_t src_off, uint32_t bytes)
 	P.wb_entries[P.wb_count].texel_bytes = 1;
 	P.wb_entries[P.wb_count].pitch = bytes;
 	P.wb_count++;
-	P.wb_stage_used = stage_off + bytes;
+	P.wb_stage_used = bytes;
 	P.wb_pending = 1;
 	P.wb_fence_val = 0;
 	CTIL_N(dx12_cmd_unlock)();
