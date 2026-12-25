@@ -162,6 +162,37 @@
 (defmacro pa-read16 (pa) `(the u16 (gc-read16 ,pa)))
 (defmacro pa-read32 (pa) `(the u32 (gc-read32 ,pa)))
 
+;;; locked cache DMA (oea.lisp's PPU-LOCKED-DMA hook, defined again)
+;;;
+;;; Gekko / Broadway transfer 1..128 32-byte cache lines between physical main
+;;; memory (DMAU[MEM_ADDR], bits 31..5) and the 16 KiB locked cache
+;;; (DMAL[LC_ADDR], bits 31..5) when DMAL[DMA_T] (bit 1) is written 1
+;;; ([DOLPHIN] Interpreter_SystemRegisters.cpp mtspr SPR_DMAL):
+;;;   DMA_LEN = (DMAU[4:0] << 2) | DMAL[3:2]; 0 encodes 128 lines (4096 bytes)
+;;;   DMAL[4] (DMA_LD): 1 = memory -> locked cache, 0 = locked cache -> memory
+;;; Going through GC-READ32 / GC-WRITE32 preserves GX EFB write-back and code
+;;; cache invalidation on MEM1/MEM2.
+(defun ppu-locked-dma (cpu)
+  (declare (type ppu cpu))
+  (let* ((dmau (aref (ppu-spr cpu) isa.ppc::+spr-dmau+))
+         (dmal (aref (ppu-spr cpu) isa.ppc::+spr-dmal+))
+         (mem-addr (logand dmau #xFFFFFFE0))
+         (lc-off (logand dmal #x3FE0))
+         (raw-len (logior (ash (ldb (byte 5 0) dmau) 2) (ldb (byte 2 2) dmal)))
+         (lines (if (= raw-len 0) 128 raw-len))
+         (words (ash lines 3))
+         (load-p (= (ldb (byte 1 4) dmal) 1)))
+    (declare (type u32 dmau dmal mem-addr lc-off raw-len lines words))
+    (dotimes (i words)
+      (let* ((off (ash i 2))
+             (lc-pa (+ +lc-base+ (logand (+ lc-off off) (- +lc-size+ 1))))
+             (mem-pa (wrap 32 (+ mem-addr off))))
+        (declare (type u32 off lc-pa mem-pa))
+        (if load-p
+            (gc-write32 lc-pa (gc-read32 mem-pa))
+            (gc-write32 mem-pa (gc-read32 lc-pa))))))
+  nil)
+
 ;;; the CPU's accesses: translated first
 
 (defun bat-miss (ea fetch)

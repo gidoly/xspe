@@ -1,0 +1,6 @@
+store4: bad=0 t=0 hash-changed=1 w0=5A000033 w31=5A001F2C
+load2: bad=0 guard=DEADBEEF w0=C3000000 w15=C30000FF
+len0-128: bad=0 guard=CAFEBABE w0=12340000 w1023=123403FF
+wrap: bad=0 w0=A1000000 w16=B2000000
+notrig: w0=11223344
+[exit 0]
