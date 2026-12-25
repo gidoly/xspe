@@ -44,7 +44,9 @@ set(XSPE_MACHINE_REC_ALSO_IS)
 # are i486 code; the machine's part is tests/rec/vrn64.lisp's, the build it stands in tests/rec/vrbuild.lisp's (first,
 # as a build's gen/build.lisp: the MIPS description reads the build as its macros expand)
 # what stands for the N64 in every test of src/rec/n64.lisp: its stand-in, and the machine's own files that need no device
-set(rec_n64_stand ${XSPE_CORE_UNIT} ${XSPE_CORE_WAITTURN} ${CMAKE_CURRENT_LIST_DIR}/vrn64.lisp ${PROJECT_SOURCE_DIR}/src/sys/n64/libultra.lisp
+set(rec_n64_stand ${XSPE_CORE_UNIT} ${XSPE_CORE_WAITTURN}
+    ${PROJECT_SOURCE_DIR}/src/lib/package.lisp ${PROJECT_SOURCE_DIR}/src/lib/timebuck.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/vrn64.lisp ${PROJECT_SOURCE_DIR}/src/sys/n64/libultra.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/n64/waits.lisp)
 if(NOT DEFINED XSPE_HAVE_I486)
     message(FATAL_ERROR "XSPE_HAVE_I486 is not defined: its check (tests/CMakeLists.txt, check_c_source_runs) must run before the i486 tests read it")
