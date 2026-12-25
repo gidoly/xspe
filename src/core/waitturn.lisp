@@ -53,9 +53,9 @@
 
   (defparameter *wait-harmless*
     '(let let* progn if when unless cond case and or not declare ignorable type the
-      + - * = /= < > <= >= min max abs floor truncate ceiling mod rem ash logand logior logxor logandc2 lognot ldb byte logbitp
-      zerop plusp minusp evenp oddp aref wrap sext b2i bit-at bit-field add-overflow sub-overflow ea pc-rel link-address
-      build-case raise branch-to nullify)
+      + - * = /= < > <= >= min max abs floor truncate ceiling mod rem ash logand logior logxor logandc2 lognot ldb dpb byte logbitp
+      zerop plusp minusp evenp oddp aref wrap sext b2i bit-at bit-field rotl rotr carry-out add-overflow sub-overflow
+      ea pc-rel link-address build-case model-case model-choice raise branch-to nullify)
     "the operators that compute, and those whose effect is the pc's or an exception's")
 
   (defun wait-refusal (body files &key calls slots)
@@ -64,7 +64,8 @@
     (labels ((file-p (x) (and (symbolp x) (member x files :test #'same-name-p)))
              (walk (x)
                (cond ((or (atom x) (eq (car x) 'quote)) nil)
-                     ((eq (car x) 'build-case) (walk (macroexpand-1 x)))
+                     ((member (car x) '(build-case model-case)) (walk (macroexpand-1 x)))
+                     ((eq (car x) 'model-choice) (walk (second x)))
                      ((member (car x) '(let let*))
                       (dolist (b (second x)) (when (consp b) (walk (second b))))
                       (mapc #'walk (cddr x)))
@@ -75,9 +76,22 @@
                       (walk (second x))
                       (dolist (c (cddr x)) (mapc #'walk (cdr c))))
                      ;; a register: one of the files compared
-                     ((member (car x) '(reg set-reg set-reg-ext set-reg-load))
+                     ((member (car x) '(reg reg0 set-reg set-reg-ext set-reg-load))
                       (unless (file-p (second x)) (return-from wait-refusal x))
                       (mapc #'walk (cddr x)))
+                     ((eq (car x) 'reg-field)
+                      (unless (file-p (second x)) (return-from wait-refusal x))
+                      (when (consp (third x)) (mapc #'walk (cdr (third x))))
+                      (mapc #'walk (cdddr x)))
+                     ((eq (car x) 'set-reg-field)
+                      (unless (file-p (second x)) (return-from wait-refusal x))
+                      (when (consp (third x)) (mapc #'walk (cdr (third x))))
+                      (mapc #'walk (cdddr x)))
+                     ((eq (car x) 'set-reg-fields)
+                      (unless (file-p (second x)) (return-from wait-refusal x))
+                      (loop for (f v) on (cddr x) by #'cddr do
+                            (when (consp f) (mapc #'walk (cdr f)))
+                            (walk v)))
                      ;; a load: the bus says what it read
                      ((eq (car x) 'mem) (mapc #'walk (cdr x)))
                      ;; a slot of the state, read: nothing in the turn writes one that is not compared
@@ -90,7 +104,7 @@
 
   (defun wait-insn-list (isa files calls expand)
     "the instructions of ISA that may stand in a turn"
-    (let ((slots (mapcar #'first (cw-accessor-table (isa-state (find-isa isa))))))
+    (let ((*isa-context* isa) (slots (mapcar #'first (cw-accessor-table (isa-state (find-isa isa))))))
       (remove-if (lambda (i) (wait-refusal (funcall expand (insn-body i)) files :calls calls :slots slots)) (isa-insn-list isa)))))
 
 (declaim (type u8 *wait-broken* *wait-proving*) (type u32 *wait-counted*) (type u64 *wait-quiet-until*))

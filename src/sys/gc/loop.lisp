@@ -33,7 +33,10 @@
   "power on: the CPU and the devices; memory (MEM1, ARAM, the locked cache) holds what it holds, 0 in a
    fresh process (the console's would be undefined)"
   (cpu-reset *cpu*)
-  (setq *now* 0 *insns* 0 *frames* 0 *gc-stop* 0 *frame-done* 0 *dec-pending* 0 *io-unknown-count* 0 *exc-said* 0)
+  (setq *now* 0 *insns* 0 *frames* 0 *gc-stop* 0 *frame-done* 0 *dec-pending* 0 *io-unknown-count* 0 *exc-said* 0
+        *idle-skips* 0 *idle-insns* 0 *wait-last-pc* 0 *wait-cap* 0
+        core::*wait-pause* 0 core::*wait-pass* 0)
+  (dotimes (i core::+wait-places+) (setf (aref core::*wait-place-pc* i) #xFFFFFFFF))
   (dotimes (i 64) (setf (aref *io-unknown-seen* i) 0))
   (sched-reset)
   (pi-reset)
@@ -98,12 +101,120 @@
   (setq *insns* (+ *insns* 1) *now* (+ *now* cpi))
   nil)
 
+;;; ---- waiting loops (core/waitturn.lisp): one turn run and proved, the others counted -------------------------
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun ppu-expanded (form)
+    "FORM with ISA.PPC's own macros expanded for PPU, keeping BRANCH-TO (core/waitturn.lisp)"
+    (let ((*isa-context* 'isa.ppc::ppu) (pkg (find-package :isa.ppc)))
+      (labels ((walk (x)
+                 (cond ((or (atom x) (eq (car x) 'quote) (cdr (last x))) x)
+                       ((member (car x) '(let let*))
+                        (list* (car x)
+                               (mapcar (lambda (b) (if (consp b) (list (first b) (walk (second b))) b))
+                                       (second x))
+                               (mapcar #'walk (cddr x))))
+                       ((and (symbolp (car x)) (eq (symbol-package (car x)) pkg)
+                             (not (eq (car x) 'branch-to)) (macro-function (car x)))
+                        (walk (macroexpand-1 x)))
+                       (t (mapcar #'walk x)))))
+        (walk form)))))
+
+(define-wait-insns ppu-waits-p isa.ppc::ppu :files (gpr cr xer lr ctr)
+  :decode isa.ppc::ppu-decode :expand ppu-expanded)
+
+(defun gc-wait-word (cpu)
+  "the instruction word at the pc when it translates to RAM (MEM1, MEM2, or LC); 0 (illegal, refused) otherwise"
+  (declare (type ppu cpu))
+  (let ((pa (ppc-translate cpu (wrap 32 (ppu-pc cpu)) 1)))
+    (declare (type u64 pa))
+    (if (and (/= pa +ppc-no-bat+) (/= (gc-flat (wrap 32 pa)) #xFFFFFFFF))
+        (gc-read32 (wrap 32 pa))
+        0)))
+
+(defun gc-wait-stop-p (cpu)
+  "stop a wait turn on an exception (delivered as in GC-STEP-ONE), a fault, or a pending interrupt"
+  (declare (type ppu cpu))
+  (cond ((/= (ppu-exc cpu) 0) (cpu-exception cpu) t)
+        ((/= *gc-stop* 0) t)
+        (t (interrupt-due-p cpu))))
+
+(define-wait-turn ppu-wait-turn (cpu ppu) isa.ppc::ppu :files (gpr cr xer lr ctr)
+  :pc (wrap 32 (ppu-pc cpu)) :fetch (gc-wait-word cpu) :insns ppu-waits-p
+  :step (ppu-step cpu) :stop (gc-wait-stop-p cpu))
+
+(declaim (type u8 *idle-skip*) (type u32 *wait-last-pc*) (type u64 *idle-skips* *idle-insns* *wait-cap*))
+(defparameter *idle-skip* 1 "1: a waiting loop's turns up to the next event are counted at once")
+(defparameter *idle-skips* 0 "how often waiting turns were counted")
+(defparameter *idle-insns* 0 "the waiting instructions counted without running")
+(defparameter *wait-last-pc* 0 "previous pc in interpreter stepping, to detect backward branches")
+(defparameter *wait-cap* 0 "optional cycle ceiling (Wii LLE Starlet slice); 0: none")
+(define-run-variables *idle-skip* *idle-skips* *idle-insns* *wait-last-pc* *wait-cap*)
+
+(defun gc-self-loop-p (cpu)
+  "1 when the instruction at the pc in RAM is a branch to itself (b ., bc .)"
+  (declare (type ppu cpu))
+  (let ((w (gc-wait-word cpu)))
+    (declare (type u32 w))
+    (if (or (= w #x48000000) (= (logand w #xFC00FFFF) #x40000000)) 1 0)))
+
+(defun gc-wait-budget (cpi)
+  "how many instructions of CPI cycles fit before *NEXT-EVENT*, *WAIT-CAP* (if set), and *INSN-LIMIT* (if set)"
+  (declare (type u32 cpi))
+  (let* ((until (if (and (/= *wait-cap* 0) (< *wait-cap* *next-event*)) *wait-cap* *next-event*))
+         (time (if (> until *now*) (floor (- until *now*) cpi) 0))
+         (left (cond ((= *insn-limit* 0) time)
+                     ((> *insn-limit* *insns*) (min time (- *insn-limit* *insns*)))
+                     (t 0))))
+    (declare (type u64 until time left))
+    (wrap 32 (min #xFFFFFFFF left))))
+
+(defun gc-wait-try (cpu budget)
+  "try a proven wait turn at the pc (self-loop immediately, or a repeated pc via WAIT-PLACE-WORTH-P) ->
+   instructions run or counted, 0 for none"
+  (declare (type ppu cpu) (type u32 budget))
+  (let ((cap (if (= *wait-cap* 0)
+                 budget
+                 (if (> *wait-cap* *now*)
+                     (min budget (wrap 32 (min #xFFFFFFFF (floor (- *wait-cap* *now*) *cpi*))))
+                     0))))
+    (declare (type u32 cap))
+    (when (or (= *idle-skip* 0) (< cap 2) (/= *gc-stop* 0) (interrupt-due-p cpu))
+      (return-from gc-wait-try 0))
+    (let* ((pc (wrap 32 (ppu-pc cpu)))
+           (self (= (gc-self-loop-p cpu) 1)))
+      (declare (type u32 pc))
+      (when (or self (wait-place-worth-p pc))
+        (let ((n (ppu-wait-turn cpu cap)))
+          (declare (type u32 n))
+          (unless self (wait-place-ended pc))
+          (when (and (> n 0) (> *wait-counted* 0))
+            (setq *idle-skips* (wrap 64 (+ *idle-skips* 1))
+                  *idle-insns* (wrap 64 (+ *idle-insns* *wait-counted*))))
+          (return-from gc-wait-try n)))))
+  0)
+
+(defun gc-interp-step (cpu cpi)
+  "interpreted step with wait-turn fast-forwarding on self-loops and backward-branch RAM wait loops"
+  (declare (type ppu cpu) (type u32 cpi))
+  (let ((pc (wrap 32 (ppu-pc cpu))) (ran 0))
+    (declare (type u32 pc ran))
+    (when (and (= *idle-skip* 1) (or (= (gc-self-loop-p cpu) 1) (<= pc *wait-last-pc*)))
+      (setq ran (gc-wait-try cpu (gc-wait-budget cpi)))
+      (when (> ran 0)
+        (setq *insns* (wrap 64 (+ *insns* ran))
+              *now* (+ *now* (* (the u64 ran) (the u64 cpi))))))
+    (when (= ran 0)
+      (gc-step-one cpu cpi))
+    (setq *wait-last-pc* pc))
+  nil)
+
 (declaim (notinline gc-steps gc-run-bucket))
 (defun gc-steps (cpu cpi)
-  "the instructions at the pc, CPI cycles each: one interpreted; with a recompiler, a block of them where one runs
-   (src/rec/gc.lisp defines this again)"
+  "the instructions at the pc, CPI cycles each: one interpreted (or a proven wait loop); with a recompiler,
+   a block of them where one runs (src/rec/gc.lisp defines this again)"
   (declare (type ppu cpu) (type u32 cpi))
-  (gc-step-one cpu cpi)
+  (gc-interp-step cpu cpi)
   nil)
 
 (defun gc-run-bucket ()

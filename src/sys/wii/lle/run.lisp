@@ -115,6 +115,7 @@
 (defun broadway-slice (cpu until)
   "Broadway up to the cycle UNTIL, or only the time where it is held in reset"
   (declare (type isa.ppc:ppu cpu) (type u64 until))
+  (setq sys.gc::*wait-cap* until)
   (loop while (and (< sys.gc::*now* until) (= sys.gc::*gc-stop* 0))
         do (progn
              (cond ((sys.gc::hw-ppc-in-reset-p)
@@ -122,6 +123,7 @@
                    ((= (sys.gc::take-interrupt cpu) 0) (sys.gc::gc-steps cpu sys.gc::*cpi*))
                    (t (setq sys.gc::*now* (+ sys.gc::*now* sys.gc::*cpi*))))
              (when (and (= sys.gc::*gc-stop* 0) (>= sys.gc::*now* sys.gc::*next-event*)) (sys.gc::run-events))))
+  (setq sys.gc::*wait-cap* 0)
   nil)
 
 (declaim (type u64 *starlet-owed*))

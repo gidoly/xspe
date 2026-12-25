@@ -2562,7 +2562,7 @@
 ;;; right: (rec-account upto) charges the run's instructions up to it first. One that brought the next event forward
 ;;; (*REC-UNTIL*) leaves its block. LINKS, a form asked while the kit is built: nil on a host whose blocks do not link.
 
-(defmacro define-rec-timed-step (name state &key one insns limit each now next-event events waits takes (links t))
+(defmacro define-rec-timed-step (name state &key one insns limit each now next-event events waits wait-turns takes (links t))
   "NAME, a machine's step through blocks up to the next event (above)"
   (let ((pc (rec-guest-place (getf (find-control state) :pc) "pc (DEFCONTROL :pc)" state))
         (links (eval links)))
@@ -2583,29 +2583,41 @@
          (let ((ran 0))
            (declare (type u32 ran))
            (if (rec-may-run-p cpu)
-               (let* ((pc ,pc) (slot (progn (rec-code-check) (rec-lookup pc))) (len (aref *rec-len* slot))
+               (let* ((pc ,pc)
                       (time (if (> ,next-event ,now) (floor (- ,next-event ,now) ,each) 0))
                       (left (min #xFFFFFFFF (cond ((= ,limit 0) time) ((> ,limit ,insns) (min time (- ,limit ,insns))) (t 0)))))
-                 (declare (type u32 slot len) (type u64 time left))
-                 ,@(when links '((rec-link-after pc slot len)))
-                 (when (and (/= len 0) (/= (aref *rec-mask* slot) 0) (<= len left))
-                   (setq *rec-charged* 0 *rec-each* ,each *rec-until* ,next-event)
-                   (let ((n ,(if links
-                                 '(host-code-run-chain (aref *rec-entry* slot) cpu left)
-                                 '(host-code-run (aref *rec-entry* slot) cpu))))
-                     (declare (type u32 n))
-                     (rec-account n)
-                     (setq ran ,(if links
-                                    `(rec-count-chain len n ,pc)
-                                    '(progn (setq *rec-entered* (+ *rec-entered* 1)) (rec-count-run slot n) n))
-                           ,insns (wrap 64 (+ ,insns ran))))
-                   ,@(when takes
-                       `((unless (= ,(rec-guest-place (core::exct-place (find-exceptions state))
-                                                      "exception (DEFEXCEPTIONS :place)" state)
-                                    0)
-                           (,takes cpu))))
-                   ,@(when waits `((when (and ,waits (> ,next-event ,now)) (setq ,now ,next-event))))
-                   ,@(when events `((when (>= ,now ,next-event) (,events)))))))
+                 (declare (type u64 time left))
+                 ,@(when wait-turns
+                     `((when (> left 1)
+                         (let ((w (,wait-turns cpu (wrap 32 left))))
+                           (declare (type u32 w))
+                           (when (> w 0)
+                             (setq ran w
+                                   ,now (+ ,now (* (the u64 w) (the u64 ,each)))
+                                   ,insns (wrap 64 (+ ,insns w)))
+                             (rec-link-forget))))))
+                 (when (= ran 0)
+                   (let* ((slot (progn (rec-code-check) (rec-lookup pc))) (len (aref *rec-len* slot)))
+                     (declare (type u32 slot len))
+                     ,@(when links '((rec-link-after pc slot len)))
+                     (when (and (/= len 0) (/= (aref *rec-mask* slot) 0) (<= len left))
+                       (setq *rec-charged* 0 *rec-each* ,each *rec-until* ,next-event)
+                       (let ((n ,(if links
+                                     '(host-code-run-chain (aref *rec-entry* slot) cpu left)
+                                     '(host-code-run (aref *rec-entry* slot) cpu))))
+                         (declare (type u32 n))
+                         (rec-account n)
+                         (setq ran ,(if links
+                                        `(rec-count-chain len n ,pc)
+                                        '(progn (setq *rec-entered* (+ *rec-entered* 1)) (rec-count-run slot n) n))
+                               ,insns (wrap 64 (+ ,insns ran))))
+                       ,@(when takes
+                           `((unless (= ,(rec-guest-place (core::exct-place (find-exceptions state))
+                                                          "exception (DEFEXCEPTIONS :place)" state)
+                                        0)
+                               (,takes cpu))))
+                       ,@(when waits `((when (and ,waits (> ,next-event ,now)) (setq ,now ,next-event))))
+                       ,@(when events `((when (>= ,now ,next-event) (,events)))))))))
            (when (= ran 0) (rec-link-forget) (,one cpu ,each)))
          nil))))
 

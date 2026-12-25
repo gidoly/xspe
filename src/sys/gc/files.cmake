@@ -23,6 +23,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/di.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gx.lisp
     ${XSPE_CORE_BUSMAP}
+    ${XSPE_CORE_WAITTURN}
     ${CMAKE_CURRENT_LIST_DIR}/bus.lisp
     ${CMAKE_CURRENT_LIST_DIR}/dol.lisp
     ${CMAKE_CURRENT_LIST_DIR}/present.lisp

@@ -47,6 +47,8 @@ if(XSPE_MACHINE STREQUAL "gc")
     xspe_lower_test(gc_low ${gc_lisp} ${gc_t}/low.lisp)
     xspe_eval_test(gc_hotopt ${gc_lisp} ${gc_t}/hotopt.lisp ${gc_t}/run.lisp)
     xspe_lower_test(gc_hotopt ${gc_lisp} ${gc_t}/hotopt.lisp)
+    xspe_eval_test(gc_waits ${gc_lisp} ${gc_t}/waits.lisp ${gc_t}/run.lisp)
+    xspe_lower_test(gc_waits ${gc_lisp} ${gc_t}/waits.lisp)
     xspe_eval_test(gc_rvz ${gc_lisp} ${gc_t}/rvz_made.lisp ${gc_t}/rvz.lisp ${gc_t}/run.lisp)
     xspe_lower_test(gc_rvz ${gc_lisp} ${gc_t}/rvz_made.lisp ${gc_t}/rvz.lisp)
     # a save state with a disc in: the first run is this test's own, the others are discstate.cmake's

@@ -7,13 +7,15 @@
   "step one interpreted instruction from the recompiler; bill to :step (no-op when already in :step)"
   (declare (type isa.ppc::ppu cpu) (type u32 cpi))
   (lib:with-time-bucket-void (:step)
-    (sys.gc::gc-step-one cpu cpi))
+    (if (= *rec-enabled* 0)
+        (sys.gc::gc-interp-step cpu cpi)
+        (sys.gc::gc-step-one cpu cpi)))
   nil)
 
 (define-rec-machine :sys.gc isa.ppc::ppu
   :step ppu-step :steps sys.gc::gc-steps :insns sys.gc::*insns* :entries :guest
   :clock (:one gc-rec-step :each cpi :now sys.gc::*now* :next-event sys.gc::*next-event*
-          :limit sys.gc::*insn-limit* :links (not (rec-i386-p)))
+          :limit sys.gc::*insn-limit* :wait-turns sys.gc::gc-wait-try :links (not (rec-i386-p)))
   :takes sys.gc::cpu-exception
   :pending ((/= sys.gc::*gc-stop* 0) (sys.gc::interrupt-due-p cpu))
   ;; the BATs: 128 KiB is their smallest block. Native loads and stores reach MEM1 through both views (ppc.lisp)
