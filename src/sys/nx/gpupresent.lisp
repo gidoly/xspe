@@ -27,7 +27,7 @@
   (:export
     #:mx-dx12-clear #:mx-dx12-draw #:mx-dx12-comp-dispatch #:mx-dx12-target-at #:mx-dx12-wrote #:mx-dx12-before-read #:mx-dx12-flush-targets
     #:*mx-dx12-last-image* #:*mx-dx12-root-sig* #:*mx-dx12-unshaded* #:*mx-dx12-drawn* #:*mx-dx12-why*
-    #:*mx-dx12-mask* #:*mx-dx12-tex-refused* #:*mx-dx12-tex-made*))
+    #:*mx-dx12-mask* #:*mx-dx12-tex-refused* #:*mx-dx12-tex-made* #:*mx-dx12-ssbo-stage-fail*))
 
 (in-package :isel)
 
@@ -60,7 +60,7 @@
 
 (defmacro mx-dx12-valid-va-p (addr) `(/= (mxgfx-valid-va-p ,addr) 0))
 
-(declaim (type (unsigned-byte 64) *mx-dx12-root-sig* *mx-dx12-unshaded* *mx-dx12-drawn* *mx-dx12-tex-refused* *mx-dx12-tex-made*)
+(declaim (type (unsigned-byte 64) *mx-dx12-root-sig* *mx-dx12-unshaded* *mx-dx12-drawn* *mx-dx12-tex-refused* *mx-dx12-tex-made* *mx-dx12-ssbo-stage-fail*)
          (type (simple-array (unsigned-byte 64) (10)) *mx-dx12-why*)
          (type (simple-array (unsigned-byte 64) (2)) *mx-dx12-mask*)
          (type (simple-array (unsigned-byte 32) (2)) *mx-dx12-entry*)
@@ -71,6 +71,7 @@
 (defparameter *mx-dx12-root-sig* 0) (defparameter *mx-dx12-last-image* 0)
 (defparameter *mx-dx12-unshaded* 0) (defparameter *mx-dx12-drawn* 0)
 (defparameter *mx-dx12-tex-refused* 0) (defparameter *mx-dx12-tex-made* 0)
+(defparameter *mx-dx12-ssbo-stage-fail* 0)
 (defparameter *mx-dx12-why* (make-array 10 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-dx12-mask* (make-array 2 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-dx12-entry* (make-array 2 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -183,7 +184,9 @@
                         (if (= so-hash 0) 0 (ash (the (unsigned-byte 64) (+ 1 (mod so-hash 7))) 61))))
            (idx (present:present-dx12gfx-store-prog
                  b a stage key (mxgfx-program-hash b wb a wa)
-                 h (ldb (byte 32 0) (isel::mxdxil-bank-mask x)) (logior wb (ash wa 32)))))
+                 h (logior (ldb (byte 32 0) (isel::mxdxil-bank-mask x))
+                           (if (= (isel::mxdxil-win-used x) 1) (ash 1 63) 0))
+                 (logior wb (ash wa 32)))))
       (declare (type (unsigned-byte 32) k pe pl wa wb idx) (type (unsigned-byte 64) key))
       (when (/= h 0)
         (let ((ubase (isel::mxdxil-unit-base x)) (ucnt (min 20 (isel::mxdxil-unit-count x))))
@@ -331,6 +334,17 @@
     (if (and (> n-thr 0) (<= n-thr 1024) (<= tx 1024) (<= ty 1024) (<= tz 64) (<= lds-dw 8192))
         1 0)))
 
+(defun mx-dx12-sync-collected-ssbos ()
+  "Sync dirty RTs for collected SSBO windows not already GPU-resident (exact or sub-range) in UAV u1."
+  (dotimes (k (present:gfx-win-count))
+    (let ((wa (present:gfx-win-addr k)) (ws (present:gfx-win-size k)))
+      (declare (type (unsigned-byte 64) wa ws))
+      (let ((loc (present:gfx-win-wb-locate wa (wrap 32 (min ws (* 16 1024 1024))))))
+        (declare (type (unsigned-byte 32) loc))
+        (when (or (= loc #xFFFFFFFF) (/= (logand loc 3) 0))
+          (dev.gpu.nvgpu:mx-before-read wa ws)))))
+  nil)
+
 (defun mx-dx12-comp-dispatch (p ch)
   "Offload *MX-LAUNCH-* compute dispatch to DX12 via shared core:grv -> DXIL -> present-compute-dispatch -> 1/0."
   (declare (type present:present p) (type (unsigned-byte 32) ch))
@@ -377,14 +391,7 @@
           (when (/= has-ssbo 0)
             (present:gfx-win-reset)
             (dev.gpu.nvgpu::mx-comp-collect-ssbos present:gfx-win-add)
-            (dotimes (k (present:gfx-win-count))
-              (let ((wa (present:gfx-win-addr k)) (ws (present:gfx-win-size k)))
-                (declare (type (unsigned-byte 64) wa ws))
-                ;; Only sync dirty RTs for windows not already GPU-resident (exact or sub-range) in UAV u1
-                (let ((loc (present:gfx-win-wb-locate wa (wrap 32 (min ws (* 16 1024 1024))))))
-                  (declare (type (unsigned-byte 32) loc))
-                  (when (or (= loc #xFFFFFFFF) (/= (logand loc 3) 0))
-                    (dev.gpu.nvgpu:mx-before-read wa ws))))))
+            (mx-dx12-sync-collected-ssbos))
           (let ((ok (present:present-compute-dispatch p h gx gy gz cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
                                                       dev.gpu.nvgpu::+gmmu-va-limit+ has-ssbo has-tex win-written)))
             (declare (type (unsigned-byte 32) ok))
@@ -1171,6 +1178,26 @@
         (gpu-gfx-normalize-viewports pg)
         (gfx-clamp-scissors pg gfx (max 1 (gfx-ref gfx pass width)) (max 1 (gfx-ref gfx pass height)))
         (mx-dx12-flush-comp-wb-for-gfx p pg)
+        (let* ((vs-win (if (logbitp 63 (aref *mx-dx12-mask* 0)) 1 0))
+               (ps-win (if (logbitp 63 (aref *mx-dx12-mask* 1)) 1 0)))
+          (declare (type (unsigned-byte 32) vs-win ps-win))
+          (when (/= (logior vs-win ps-win) 0)
+            (present:gfx-win-reset)
+            (when (= vs-win 1) (dev.gpu.nvgpu::mx-collect-stage-ssbos (gfx-code shade-stage vertex) #x44 #x1000000 present:gfx-win-add))
+            (when (= ps-win 1) (dev.gpu.nvgpu::mx-collect-stage-ssbos (gfx-code shade-stage fragment) #x144 #x1000000 present:gfx-win-add))
+            (mx-dx12-sync-collected-ssbos)
+            (present:present-frame p)
+            (when (= (present:present-dx12-stage-ssbos p dev.gpu.nvgpu::+gmmu-va-limit+ 0) 0)
+              (if (> (present:gfx-win-wb-count) 0)
+                  (mx-dx12-flush-comp-wb p)
+                  (present:present-flush p))
+              (present:present-frame p)
+              (let ((retry-res (present:present-dx12-stage-ssbos p dev.gpu.nvgpu::+gmmu-va-limit+ 0)))
+                (declare (type (unsigned-byte 32) retry-res))
+                (when (= retry-res 0)
+                  (setq *mx-dx12-ssbo-stage-fail* (+ *mx-dx12-ssbo-stage-fail* 1))
+                  (when (>= lib:*fmt-verbose* 2)
+                    (say 2 "maxwell: dx12 graphics SSBO staging failed after flush")))))))
         (mx-dx12-note-rt-bloom pg)
         (let ((so-want (and (= (gfx-ref pg stream-out enable) 1)
                             (<= (gfx-ref pg draw instances) 1)

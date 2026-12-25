@@ -962,23 +962,6 @@
            *mx-vk-tex-part-why* *mx-vk-cont-vtex-kept* *mx-vk-cont-vtex-miss*)
         :unit-fn one-unit))))
 
-(defun mx-vk-collect-stage-ssbos (stage base-word)
-  "Collect up to 16 storage buffer descriptors {addr_lo, addr_hi, size} from c[0][BASE-WORD*4..] for STAGE."
-  (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 32) base-word))
-  (dotimes (i 16)
-    (let* ((w0 (+ base-word (* 4 i)))
-           (lo (mx-vk-const-word stage 0 w0))
-           (hi (mx-vk-const-word stage 0 (+ w0 1)))
-           (sz (mx-vk-const-word stage 0 (+ w0 2))))
-      (declare (type (unsigned-byte 32) w0) (type (unsigned-byte 64) lo hi sz))
-      (when (and (/= lo #xFFFFFFFFFFFFFFFF) (/= hi #xFFFFFFFFFFFFFFFF) (/= sz #xFFFFFFFFFFFFFFFF) (> sz 0))
-        (let ((gva (logior (ldb (byte 32 0) lo) (ash (ldb (byte 32 0) hi) 32))))
-          (declare (type (unsigned-byte 64) gva))
-          (when (mx-vk-valid-va-p gva)
-            (mx-before-read gva sz)
-            (present:present-win-add gva sz))))))
-  nil)
-
 (defun mx-vk-data (p)
   "the draw's data block: the table of the constant banks of *MX-GFX* (90 entries), the banks the programs read
    (*MX-VK-MASK*: the vertex stage's group 0, the fragment stage's group 4), and any bound storage buffers when
@@ -992,8 +975,11 @@
     (declare (type (unsigned-byte 64) m0 m1) (type (unsigned-byte 32) vs-win fs-win win-used))
     (when (/= win-used 0)
       (present:present-win-reset)
-      (when (= vs-win 1) (mx-vk-collect-stage-ssbos (gfx-code shade-stage vertex) #x44))
-      (when (= fs-win 1) (mx-vk-collect-stage-ssbos (gfx-code shade-stage fragment) #x144)))
+      (when (= vs-win 1) (mx-collect-stage-ssbos (gfx-code shade-stage vertex) #x44 0 present:present-win-add))
+      (when (= fs-win 1) (mx-collect-stage-ssbos (gfx-code shade-stage fragment) #x144 0 present:present-win-add))
+      (dotimes (k present::*present-win-count*)
+        (mx-before-read (aref present::*present-win-addr* k)
+                        (aref present::*present-win-size* k))))
     (multiple-value-bind (ok at)
         (present:present-stage-cbufs p *mx-gfx* +gmmu-va-limit+ #x10000
                                      m0 m1 *mx-vk-fixed-data* *mx-vk-fs-corner* win-used)

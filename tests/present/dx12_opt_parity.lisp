@@ -671,6 +671,16 @@
       (check "dx12 snapshot keeps earlier unit on wrap" (aref (dgx-snap-dst *dx12gfx*) 0) s1)
       (check "dx12 snapshot skips the selected slot" (aref (dgx-snap-src *dx12gfx*) 1) 40))
 
+    ;; 12. graphics read-only SSBO staging (win-written=0) does not pollute compute writeback list
+    (gfx-win-reset)
+    (gfx-win-wb-reset)
+    (present-reset-upload p)
+    (gfx-win-add #x800000 256)
+    (check "dx12 gfx ssbo stage succeeds" (present-dx12-stage-ssbos p #x100000000 0) 1)
+    (check "dx12 gfx ssbo leaves wb count 0" (gfx-win-wb-count) 0)
+    (check "dx12 gfx ssbo leaves wb next word at header" (gfx-win-wb-next-word) 448)
+    (gfx-win-reset)
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 

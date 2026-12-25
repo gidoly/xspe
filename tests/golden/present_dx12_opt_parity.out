@@ -154,5 +154,8 @@ ok dx12 rt-snapshot separates different dxf
 ok dx12 snapshot miss can replace an unused slot
 ok dx12 snapshot keeps earlier unit on wrap
 ok dx12 snapshot skips the selected slot
+ok dx12 gfx ssbo stage succeeds
+ok dx12 gfx ssbo leaves wb count 0
+ok dx12 gfx ssbo leaves wb next word at header
 PASS: dx12_opt_parity
 [exit 0]
