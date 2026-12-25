@@ -112,6 +112,22 @@ _Static_assert(DX12P_IN_FLIGHT == 2u, "src/hostisa/gpu/dx12body.lisp has another
 #define DX12P_TEX_STAGE_SIZE (64u * 1024u * 1024u)
 #define DX12P_WRITEBACK_SIZE (16u * 1024u * 1024u)
 #define DX12P_SSBO_SIZE      (64u * 1024u * 1024u)
+#define DX12P_RES_POOL_CAP   64u
+
+struct dx12p_pool_entry {
+	ID3D12Resource *res;
+	uint32_t w;
+	uint32_t h;
+	uint32_t d;
+	uint32_t layers;
+	uint32_t levels;
+	uint32_t flags;
+	DXGI_FORMAT fmt;
+	D3D12_RESOURCE_STATES state;
+	uint8_t is_depth;
+	uint8_t is_uma_direct;
+	uint8_t poolable;
+};
 #define DX12P_BARRIER_BATCH_MAX 32u
 
 struct dx12p_target {
@@ -261,8 +277,10 @@ static struct {
 	/* Tracked images & deferred retirement */
 	struct dx12p_target img[DX12P_MAX_IMAGES];
 	uint32_t nimg;
-	ID3D12Resource *retire[DX12P_IN_FLIGHT][DX12P_MAX_IMAGES];
+	struct dx12p_pool_entry retire[DX12P_IN_FLIGHT][DX12P_MAX_IMAGES];
 	uint32_t nretire[DX12P_IN_FLIGHT];
+	struct dx12p_pool_entry res_pool[DX12P_RES_POOL_CAP];
+	uint32_t res_pool_n;
 	/* Title / show rect state */
 	char title_buf[256];
 	size_t title_len;
@@ -463,12 +481,36 @@ static D3D12_GPU_DESCRIPTOR_HANDLE heap_gpu_at(ID3D12DescriptorHeap *heap, uint3
 	return h;
 }
 
+static void drain_res_pool(void)
+{
+	uint32_t i;
+	for (i = 0; i < P.res_pool_n; i++) {
+		if (P.res_pool[i].res)
+			ID3D12Resource_Release(P.res_pool[i].res);
+	}
+	P.res_pool_n = 0;
+}
+
 static void drain_retire(uint32_t s)
 {
 	uint32_t i;
 	for (i = 0; i < P.nretire[s]; i++) {
-		if (P.retire[s][i])
-			ID3D12Resource_Release(P.retire[s][i]);
+		struct dx12p_pool_entry *e = &P.retire[s][i];
+		if (!e->res)
+			continue;
+		if (e->poolable && P.open) {
+			if (P.res_pool_n >= DX12P_RES_POOL_CAP) {
+				if (P.res_pool[0].res)
+					ID3D12Resource_Release(P.res_pool[0].res);
+				memmove(&P.res_pool[0], &P.res_pool[1],
+					(DX12P_RES_POOL_CAP - 1u) * sizeof P.res_pool[0]);
+				P.res_pool_n = DX12P_RES_POOL_CAP - 1u;
+			}
+			P.res_pool[P.res_pool_n++] = *e;
+		} else {
+			ID3D12Resource_Release(e->res);
+		}
+		e->res = NULL;
 	}
 	P.nretire[s] = 0;
 }
@@ -1829,6 +1871,7 @@ void CTIL_N(host_dx12p_close)(void)
 #endif
 	for (i = 0; i < DX12P_IN_FLIGHT; i++)
 		drain_retire(i);
+	drain_res_pool();
 	for (i = 0; i < P.nimg; i++) {
 		if (P.img[i].res) {
 			ID3D12Resource_Release(P.img[i].res);
@@ -2346,6 +2389,49 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 		rd.Flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 
 	D3D12_RESOURCE_STATES tex_init_state = D3D12_RESOURCE_STATE_COPY_DEST;
+
+	/* Recycle a completed texture resource of matching shape/format from P.res_pool before hitting WDDM. */
+	{
+		uint32_t want_d = is_3d ? (depth ? depth : 1u) : 1u;
+		uint32_t want_lay = is_3d ? 1u : (layers ? layers : 1u);
+		uint32_t want_lv = levels ? levels : 1u;
+		uint32_t want_flags = flags | 8u;
+		uint32_t pi;
+		D3D12_RESOURCE_STATES recycled_state = D3D12_RESOURCE_STATE_COPY_DEST;
+		for (pi = 0; pi < P.res_pool_n; pi++) {
+			struct dx12p_pool_entry *pe = &P.res_pool[pi];
+			if (pe->res && pe->w == width && pe->h == height && pe->d == want_d &&
+			    pe->layers == want_lay && pe->levels == want_lv && pe->fmt == fmt &&
+			    pe->flags == want_flags && pe->is_depth == is_depth) {
+				res = pe->res;
+				is_uma_direct = pe->is_uma_direct;
+				recycled_state = pe->state;
+				P.res_pool_n--;
+				if (pi < P.res_pool_n)
+					P.res_pool[pi] = P.res_pool[P.res_pool_n];
+				P.res_pool[P.res_pool_n].res = NULL;
+				hr = S_OK;
+				break;
+			}
+		}
+		if (res) {
+			t = &P.img[idx];
+			dx12p_target_reset(t);
+			t->res = res;
+			t->w = width;
+			t->h = height;
+			t->d = want_d;
+			t->layers = want_lay;
+			t->levels = want_lv;
+			t->fmt = fmt;
+			t->state = recycled_state;
+			t->is_depth = is_depth;
+			t->is_uma_direct = is_uma_direct;
+			t->used = 0;
+			t->flags = want_flags;
+			goto make_tex_srv;
+		}
+	}
 	/* On UMA adapters, try a direct CPU-accessible CUSTOM L0 heap so eligible
 	   2D sampled textures can use WriteToSubresource without a staging copy. */
 	if (DX12P_IS_UMA() && !is_depth && !(flags & 1u) && !is_3d && !is_cube) {
@@ -2394,6 +2480,8 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 	t->is_uma_direct = is_uma_direct;
 	t->used = 0;
 	t->flags = flags | 8u;
+
+make_tex_srv:
 
 	memset(&srv, 0, sizeof srv);
 	srv.Format = srv_fmt;
@@ -2601,7 +2689,19 @@ void CTIL_N(host_dx12p_image_free)(uint32_t image)
 	t = &P.img[image - 1u];
 	if (P.recording || P.slot_fence_val[0] > 0 || P.slot_fence_val[1] > 0) {
 		if (P.nretire[s] < DX12P_MAX_IMAGES) {
-			P.retire[s][P.nretire[s]++] = t->res;
+			struct dx12p_pool_entry *re = &P.retire[s][P.nretire[s]++];
+			re->res = t->res;
+			re->w = t->w;
+			re->h = t->h;
+			re->d = t->d;
+			re->layers = t->layers;
+			re->levels = t->levels;
+			re->flags = t->flags;
+			re->fmt = t->fmt;
+			re->state = t->state;
+			re->is_depth = (uint8_t)t->is_depth;
+			re->is_uma_direct = (uint8_t)t->is_uma_direct;
+			re->poolable = (uint8_t)(((t->flags & 8u) != 0u && (t->flags & 4u) == 0u) ? 1u : 0u);
 			dx12p_target_reset(t);
 			CTIL_N(dx12_cmd_unlock)();
 			return;
@@ -2621,7 +2721,19 @@ void CTIL_N(host_dx12p_image_free)(uint32_t image)
 		t = &P.img[image - 1u];
 		if ((P.recording || P.slot_fence_val[0] > 0 || P.slot_fence_val[1] > 0) &&
 		    P.nretire[s] < DX12P_MAX_IMAGES) {
-			P.retire[s][P.nretire[s]++] = t->res;
+			struct dx12p_pool_entry *re = &P.retire[s][P.nretire[s]++];
+			re->res = t->res;
+			re->w = t->w;
+			re->h = t->h;
+			re->d = t->d;
+			re->layers = t->layers;
+			re->levels = t->levels;
+			re->flags = t->flags;
+			re->fmt = t->fmt;
+			re->state = t->state;
+			re->is_depth = (uint8_t)t->is_depth;
+			re->is_uma_direct = (uint8_t)t->is_uma_direct;
+			re->poolable = (uint8_t)(((t->flags & 8u) != 0u && (t->flags & 4u) == 0u) ? 1u : 0u);
 			dx12p_target_reset(t);
 			CTIL_N(dx12_cmd_unlock)();
 			return;
@@ -4622,7 +4734,9 @@ void CTIL_N(host_dx12p_so_buf_free)(uint64_t gpu_va)
 	s = P.slot;
 	if (P.recording || P.slot_fence_val[0] > 0 || P.slot_fence_val[1] > 0) {
 		if (P.nretire[s] < DX12P_MAX_IMAGES) {
-			P.retire[s][P.nretire[s]++] = res;
+			struct dx12p_pool_entry *re = &P.retire[s][P.nretire[s]++];
+			memset(re, 0, sizeof *re);
+			re->res = res;
 			CTIL_N(dx12_cmd_unlock)();
 			return;
 		}
@@ -4636,7 +4750,9 @@ void CTIL_N(host_dx12p_so_buf_free)(uint64_t gpu_va)
 		s = P.slot;
 		if ((P.recording || P.slot_fence_val[0] > 0 || P.slot_fence_val[1] > 0) &&
 		    P.nretire[s] < DX12P_MAX_IMAGES) {
-			P.retire[s][P.nretire[s]++] = res;
+			struct dx12p_pool_entry *re = &P.retire[s][P.nretire[s]++];
+			memset(re, 0, sizeof *re);
+			re->res = res;
 			CTIL_N(dx12_cmd_unlock)();
 			return;
 		}
