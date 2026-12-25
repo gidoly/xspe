@@ -55,7 +55,7 @@
     #:present-tex-swizzle #:present-shader-module
     #:present-cov-open #:present-cov-close #:present-cov-sampler #:present-cov-bit-fs #:present-cov-resolve-fs
     #:present-cov-set-sample-pos #:present-cov-set-mod-coeff #:present-cov-clear-ms-depth #:present-cov-draw
-    #:present-spv-adapt-interface
+    #:present-spv-rebind-table #:present-spv-adapt-interface
     ;; generic Vulkan view/sampler/crop, constant-bank & texture-unit continuation caches (vkcache.lisp)
     #:*present-vkcache* #:vkc-views #:vkc-samplers #:vkc-layouts
     #:present-tex-views-drop #:present-tex-view
@@ -68,15 +68,19 @@
     #:present-tex-set-unit #:present-draw-unit-quad #:present-vkcache-sampler-store
     #:present-target-crop #:present-vkcache-set-unit
     #:present-vkcache-stage-alive-p #:present-vkcache-bind #:present-vkcache-invalidate-binds #:present-tex-caches-close
+    #:present-cb-table-bytes
     #:present-stage-cbufs #:present-win-reset #:present-win-add #:present-reset-caches #:present-close-progs
     #:*present-input-hits* #:*present-bufcache* #:pbc-active #:pbc-hits #:pbc-misses #:pbc-invalidated #:pbc-evicts
-    #:present-stage-invalidate #:present-stage-invalidate-range
+    #:present-stage-invalidate #:present-stage-invalidate-range #:present-stage-signal
+    #:present-wpg-tracked-p #:present-wpg-set-tracked #:present-wpg-reset #:present-wpg-now
+    #:present-wpg-mark-all #:present-wpg-mark-range #:present-wpg-written-since-p
     #:present-vrepack-lookup #:present-vrepack-store
     #:present-tmemo-invalidate #:present-tmemo-lookup #:present-tmemo-store
     #:present-rt-tmemo-invalidate #:present-rt-tmemo-lookup #:present-rt-tmemo-store
     #:present-tkind-lookup #:present-tkind-store
     #:*present-cbufcache* #:pcb-valid #:pcb-hits #:pcb-misses #:pcb-dedups #:pcb-invalidated
-    #:present-cbuf-invalidate #:present-cbuf-invalidate-range
+    #:pcb-tcb-active #:pcb-tcb-used #:pcb-tcb-hits #:pcb-tcb-misses #:pcb-tcb-invalidated
+    #:present-cbuf-invalidate #:present-cbuf-invalidate-range #:present-cbuf-signal
     #:present-paged-put #:present-paged-put-wmem #:present-paged-get #:present-texpart-resolve
     #:*present-texpart* #:ptp-stage-entry #:ptp-stage-key #:ptp-stage-mask
     #:present-texpart-invalidate #:present-texpart-env-ok-p #:present-texpart-miss-why #:present-texpart-commit

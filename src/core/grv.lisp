@@ -1487,15 +1487,34 @@
   (declare (type u32 idx))
   (grv "load" (grv "state0" :imm 1) (grv "shl" idx (grv "const" :imm 2)) :imm 1))
 
+(defun grvxl-table-at (idx)
+  "Load u32 dword at word index IDX from frame-persistent table binding 4 -> raw grv node."
+  (declare (type u32 idx))
+  (grv "load" (grv "state0" :imm 4) (grv "shl" idx (grv "const" :imm 2)) :imm 4))
+
 (defun grvxl-storage-word (first size w)
-  "Load word W from a bank entry at (FIRST, SIZE) in storage-table binding 1, returning 0 past SIZE."
+  "Load word W from a bank entry at (FIRST, SIZE): bit 31 of FIRST selects the frame-persistent table (binding 4),
+   otherwise per-draw storage-table binding 1; returns 0 past SIZE."
   (declare (type u32 first size w))
-  (let* ((base (grvxl-storage-at first))
+  (let* ((c0 (grv "const" :imm 0))
+         (base (grvxl-storage-at first))
          (n (grvxl-storage-at size))
          (in (grv "ult" w n))
-         (v (grvxl-storage-at (grv "add" base w))))
-    (declare (type u32 base n in v))
-    (grv "select" in v (grv "const" :imm 0))))
+         (is-tbl (grv "ne" (grv "and" base (grv "const" :imm #x80000000)) c0))
+         (off (grv "add" (grv "and" base (grv "const" :imm #x7FFFFFFF)) w))
+         (rt (grv-region-open))
+         (vt (grvxl-table-at (grv "select" (grv "band" in is-tbl) off c0))))
+    (declare (type u32 c0 base n in is-tbl off rt vt))
+    (grv-stage 0 vt)
+    (grv-region-close rt 1)
+    (let* ((re (grv-region-open))
+           (ve (grvxl-storage-at off)))
+      (declare (type u32 re ve))
+      (grv-stage 0 ve)
+      (grv-region-close re 1)
+      (let ((v (grv-out (grv-gamma is-tbl rt re) 0 +grv-u32+)))
+        (declare (type u32 v))
+        (grv "select" in v c0)))))
 
 (defun grvxl-window-load64 (lo hi off)
   "Emit pure-32-bit core:grv lookup for 64-bit byte address (LO + (HI<<32) + sext32(OFF)) & ~3
@@ -1870,7 +1889,7 @@
                 grv-live-results grv-dropped-p grv-output-drop grv-dead grv-u grv-set-u grv-uniform-range grv-uniform grv-uniform-p
                 grv-live-p grv-has-store-p grv-write-kind grv-write-node
                 grvxl-aligned-word64 grvxl-byte-addr64 grvxl-ubfe32 grvxl-ibfe32 grvxl-bfi grvxl-umulhi grvxl-smulhi grvxl-flush-f32
-                grvxl-storage-at grvxl-storage-word grvxl-subword-store grvxl-guarded-store grvxl-guarded-local-store grvxl-local-load grvxl-local-form
+                grvxl-storage-at grvxl-table-at grvxl-storage-word grvxl-subword-store grvxl-guarded-store grvxl-guarded-local-store grvxl-local-load grvxl-local-form
                 grvxl-guarded-lds-store grvxl-emit-barrier grvxl-compute-id
                 define-grv-tables grvxl-window-load64 grvxl-window-store64
                 grvxl-corner-coord grvxl-in-i32-p

@@ -772,14 +772,14 @@ Returns the number of targets synchronized."
 (defparameter *mx-stage-epoch* 0 "the signals and jobs so far when a draw last looked")
 
 (defun mx-stage-look ()
-  "before a draw: the copies of vertex, index and constant buffers staged before the last signal or job's end are dropped. After it
-   the processor may have written into the buffers, as into textures (TEXCACHE-LOOK-GEN); a new frame has a new upload space"
+  "before a draw: the copies of vertex, index and constant buffers staged before the last signal or job's end are dropped
+   unless 4 KiB written-page tracking is active (PRESENT-WPG-TRACKED-P), in which case unchanged pages outlive signals."
   (let ((e (present:texcache-look-epoch 0 *mx-jobs*)))
     (declare (type (unsigned-byte 32) e))
     (unless (= e *mx-stage-epoch*)
       (setq *mx-stage-epoch* e)
-      (present:present-stage-invalidate)
-      (present:present-cbuf-invalidate)))
+      (present:present-stage-signal)
+      (present:present-cbuf-signal)))
   nil)
 
 ;;; ---- a compute program and the targets (gpucomp.lisp) ------------------------------------------------------------

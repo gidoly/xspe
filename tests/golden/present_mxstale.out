@@ -52,5 +52,28 @@ ok   a draw with a stencil test: 1
 ok   a clear of its depth, depth write off: 1
 ok   a clear of its stencil, stencil test off: 1
 ok   a clear of the colour beside it: 0
+ok   cb shader translated: 1
+ok   cb shader set 1 binding 2 count: 1
+ok   cb shader set 1 binding 3 count: 1
+ok   reference device CB table bytes: 16777216
+ok   tcb first draw staged: 1
+ok   tcb active after bank 0: 1
+ok   tcb used after bank 0: 256
+ok   tcb second draw staged: 1
+ok   tcb reused bank 0 across draws: 1
+ok   tcb active after bank 0+1: 2
+ok   tcb used after bank 0+1: 512
+ok   tcb range invalidation drops bank 0 only: 1
+ok   untracked job end drops tcb: 0
+ok   untracked job end drops bufcache: 0
+ok   tracked signal/job keeps tcb: 2
+ok   tracked signal/job keeps vb: 1
+ok   tracked signal/job keeps ibmax: 77
+ok   written page invalidates bank 0 (tcb-used grew): 1
+ok   unwritten bank 1 still hits tcb: 1
+ok   written VB page misses bufcache: 1
+ok   unwritten IB page still hits ibmax: 77
+ok   wpg reset treats pre-reset wseen as stale: 1
+ok   wpg reset invalidates pre-reset ibmax: 1
 0 failed
 [exit 0]

@@ -2343,26 +2343,39 @@ static void bind_program_set(VkCommandBuffer cb, VkPipelineBindPoint point, VkPi
 	}
 	vkCmdBindDescriptorSets(cb, point, layout, 1, 1, &P.prog_set[chunk], 3, local);
 }
+static uint32_t cb_table_bytes(void)
+{
+	if (P.up_n != 1)
+		return 0;
+	if (P.up_chunk >= (128u << 20))
+		return 64u << 20;
+	if (P.up_chunk >= (32u << 20))
+		return 16u << 20;
+	return 0;
+}
+
 static int make_program_set(void)
 {
-	VkDescriptorSetLayoutBinding b[3];
+	VkDescriptorSetLayoutBinding b[4];
 	VkDescriptorSetLayoutCreateInfo dl;
-	VkDescriptorPoolSize ps[2];
+	VkDescriptorPoolSize ps[3];
 	VkDescriptorPoolCreateInfo pi;
 	VkDescriptorSetAllocateInfo ai;
-	VkDescriptorBufferInfo bi[3];
-	VkWriteDescriptorSet w[2];
-	uint32_t i;
+	VkDescriptorBufferInfo bi[4];
+	VkWriteDescriptorSet w[3];
+	uint32_t i, tcb;
 	memset(b, 0, sizeof b);
-	for (i = 0; i < 3; i++) {
+	for (i = 0; i < 4; i++) {
 		b[i].binding = i;
-		b[i].descriptorType = i < 2 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+		b[i].descriptorType = i < 2 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC
+					    : (i == 2 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC
+						      : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
 		b[i].descriptorCount = 1;
 		b[i].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 	}
 	memset(&dl, 0, sizeof dl);
 	dl.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-	dl.bindingCount = 3;
+	dl.bindingCount = 4;
 	dl.pBindings = b;
 	if (vkCreateDescriptorSetLayout(P.dev, &dl, NULL, &P.prog_layout) != VK_SUCCESS)
 		return -1;
@@ -2371,15 +2384,19 @@ static int make_program_set(void)
 	ps[0].descriptorCount = 2;
 	ps[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
 	ps[1].descriptorCount = 1;
+	ps[2].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+	ps[2].descriptorCount = 1;
 	memset(&pi, 0, sizeof pi);
 	pi.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
 	ps[0].descriptorCount *= P.up_n;
 	ps[1].descriptorCount *= P.up_n;
+	ps[2].descriptorCount *= P.up_n;
 	pi.maxSets = P.up_n;
-	pi.poolSizeCount = 2;
+	pi.poolSizeCount = 3;
 	pi.pPoolSizes = ps;
 	if (vkCreateDescriptorPool(P.dev, &pi, NULL, &P.dpool) != VK_SUCCESS)
 		return -1;
+	tcb = cb_table_bytes();
 	for (i = 0; i < P.up_n; i++) {
 		memset(&ai, 0, sizeof ai);
 		ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -2388,14 +2405,16 @@ static int make_program_set(void)
 		ai.pSetLayouts = &P.prog_layout;
 		if (vkAllocateDescriptorSets(P.dev, &ai, &P.prog_set[i]) != VK_SUCCESS)
 			return -1;
-		bi[0].buffer = bi[1].buffer = bi[2].buffer = P.up_buf[i];
+		bi[0].buffer = bi[1].buffer = bi[2].buffer = bi[3].buffer = P.up_buf[i];
 		bi[0].offset = bi[1].offset = bi[2].offset = 0;
 		bi[0].range = VP_BANK_BYTES < P.up_chunk ? VP_BANK_BYTES : P.up_chunk;
 		bi[1].range = FP_BANK_BYTES < P.up_chunk ? FP_BANK_BYTES : P.up_chunk;
 		bi[2].range = GCN_DATA_BYTES < P.up_chunk ? GCN_DATA_BYTES : P.up_chunk;
+		bi[3].offset = tcb ? (P.up_chunk - tcb) : 0;
+		bi[3].range = tcb ? tcb : P.up_chunk;
 		memset(w, 0, sizeof w);
-		w[0].sType = w[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		w[0].dstSet = w[1].dstSet = P.prog_set[i];
+		w[0].sType = w[1].sType = w[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		w[0].dstSet = w[1].dstSet = w[2].dstSet = P.prog_set[i];
 		w[0].descriptorCount = 2;
 		w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 		w[0].pBufferInfo = bi;
@@ -2403,7 +2422,11 @@ static int make_program_set(void)
 		w[1].descriptorCount = 1;
 		w[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
 		w[1].pBufferInfo = &bi[2];
-		vkUpdateDescriptorSets(P.dev, 2, w, 0, NULL);
+		w[2].dstBinding = 3;
+		w[2].descriptorCount = 1;
+		w[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+		w[2].pBufferInfo = &bi[3];
+		vkUpdateDescriptorSets(P.dev, 3, w, 0, NULL);
 	}
 	return 0;
 }

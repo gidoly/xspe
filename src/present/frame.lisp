@@ -194,6 +194,15 @@
   (present-reset-common p)
   (present-reset-vk p))
 
+(defun present-cb-table-bytes (raw-sz raw-ch)
+  "Bytes reserved at the end of a single-chunk Vulkan upload buffer for the fixed-offset frame-persistent
+   constant-buffer table (binding 3): 64 MiB on >=128 MiB buffers, 16 MiB on >=32 MiB buffers, else 0."
+  (declare (type u32 raw-sz raw-ch))
+  (cond ((/= raw-ch raw-sz) 0)
+        ((>= raw-sz (* 128 1024 1024)) (* 64 1024 1024))
+        ((>= raw-sz (* 32 1024 1024)) (* 16 1024 1024))
+        (t 0)))
+
 (defun present-open (width height mode)
   "Open the device and a WIDTH x HEIGHT window (MODE 1), an offscreen image
    (2), or whichever the platform has (0) -> 0, or a negative error; MODE's
@@ -211,13 +220,18 @@
       (unless (= r 0)
         (return-from present-open r)))
     (vka-init a)
-    (setf (pr-device p) (host-vkp-device)
-          (pr-layout p) (host-vkp-pipeline-layout)
-          (pr-upload-total p) (host-vkp-upload-size)
-          (pr-upload-chunk p) (max 1 (min (host-vkp-upload-chunk) (host-vkp-upload-size)))
-          (pr-in-flight p) (if (and (>= (host-vkp-in-flight) 2) (>= (pr-upload-total p) (* 2 1024 1024))) 2 1)
-          (pr-slot p) 0
-          (pr-upload-limit p) (if (= (pr-in-flight p) 2) (ash (pr-upload-total p) -1) (pr-upload-total p)))
+    (let* ((raw-sz (host-vkp-upload-size))
+           (raw-ch (host-vkp-upload-chunk))
+           (tcb-tail (present-cb-table-bytes raw-sz raw-ch))
+           (up-total (- raw-sz tcb-tail)))
+      (declare (type u32 raw-sz raw-ch tcb-tail up-total))
+      (setf (pr-device p) (host-vkp-device)
+            (pr-layout p) (host-vkp-pipeline-layout)
+            (pr-upload-total p) up-total
+            (pr-upload-chunk p) (max 1 (min raw-ch up-total))
+            (pr-in-flight p) (if (and (>= (host-vkp-in-flight) 2) (>= up-total (* 2 1024 1024))) 2 1)
+            (pr-slot p) 0
+            (pr-upload-limit p) (if (= (pr-in-flight p) 2) (ash up-total -1) up-total)))
     (dotimes (k 8)
       (setf (aref (pr-upload-buffers p) k)
             (if (< k (floor (pr-upload-total p) (pr-upload-chunk p))) (host-vkp-upload-buffer k) 0)))

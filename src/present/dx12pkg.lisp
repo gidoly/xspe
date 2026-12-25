@@ -19,13 +19,15 @@
     #:+present-dyn-vp+ #:+present-dyn-sc+ #:+present-dyn-depth+ #:+present-dyn-raster+
     #:+present-dyn-stencil+ #:+present-dyn-blend+ #:+present-dyn-all+
     #:*present-input-hits* #:*present-bufcache* #:pbc-active #:pbc-hits #:pbc-misses #:pbc-invalidated #:pbc-evicts
-    #:present-stage-invalidate #:present-stage-invalidate-range
+    #:present-stage-invalidate #:present-stage-invalidate-range #:present-stage-signal
+    #:present-wpg-tracked-p #:present-wpg-set-tracked #:present-wpg-reset #:present-wpg-now
+    #:present-wpg-mark-all #:present-wpg-mark-range #:present-wpg-written-since-p
     #:present-vrepack-lookup #:present-vrepack-store
     #:present-tmemo-invalidate #:present-tmemo-lookup #:present-tmemo-store
     #:present-rt-tmemo-invalidate #:present-rt-tmemo-lookup #:present-rt-tmemo-store
     #:present-tkind-lookup #:present-tkind-store #:present-pass-targets-invalidate
     #:*present-cbufcache* #:pcb-active #:pcb-hits #:pcb-misses #:pcb-dedups #:pcb-bind-skipped #:pcb-invalidated
-    #:present-cbuf-invalidate #:present-cbuf-invalidate-range
+    #:present-cbuf-invalidate #:present-cbuf-invalidate-range #:present-cbuf-signal
     #:present-emit-dynamic-state #:present-invalidate-dyn-state
     #:pr-arena #:pr-shader-arena #:pr-vs-ptr #:pr-vs-len #:pr-ps-ptr #:pr-ps-len
     #:pr-clear-vs-ptr #:pr-clear-ps-u-ptr #:pr-clear-ps-i-ptr #:pr-clear-ps-f-ptr #:pr-tex-vs-ptr

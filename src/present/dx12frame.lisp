@@ -225,6 +225,10 @@
   (present-cbuf-reset-bound)
   nil)
 
+(defun present-cbuf-signal ()
+  "Signal/job-end invalidation for DX12 staged constant buffers."
+  (present-cbuf-invalidate))
+
 (defun present-cbuf-invalidate-range (address bytes)
   "Invalidate cached staged constant-buffer entries overlapping [ADDRESS, ADDRESS + BYTES)."
   (declare (type u64 address bytes))

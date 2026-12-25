@@ -33,7 +33,9 @@
     #:+present-dyn-stencil+ #:+present-dyn-blend+ #:+present-dyn-all+
     #:present-emit-dynamic-state #:present-texture-upload-band
     #:*present-input-hits* #:*present-bufcache* #:pbc-active #:pbc-hits #:pbc-misses #:pbc-invalidated #:pbc-evicts
-    #:present-stage-invalidate #:present-stage-invalidate-range
+    #:present-stage-invalidate #:present-stage-invalidate-range #:present-stage-signal
+    #:present-wpg-tracked-p #:present-wpg-set-tracked #:present-wpg-reset #:present-wpg-now
+    #:present-wpg-mark-all #:present-wpg-mark-range #:present-wpg-written-since-p
     #:present-bufcache-lookup #:present-bufcache-store
     #:present-vrepack-lookup #:present-vrepack-store
     ;; pictures a machine makes itself (mtlframe.lisp)
