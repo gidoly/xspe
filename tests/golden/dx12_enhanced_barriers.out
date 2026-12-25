@@ -1,0 +1,5 @@
+cmd-cost: legacy=8 enhanced=2
+hook-cost: legacy=5 enhanced=4
+pass-host barriers: color=2000000->1500000 tex=1500000->1125000 uav=2000000->1500000 all=8000000->8000000
+trace-barriers: 3
+[exit 0]

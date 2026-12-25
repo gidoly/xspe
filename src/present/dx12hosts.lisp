@@ -87,9 +87,12 @@
   (isa.dx12:dx12-on :gpu-upload-heap))
 
 (defun present-cap-enhanced-barriers ()
-  "Non-zero when the active DX12 adapter supports Enhanced Barriers (D3D12_FEATURE_D3D12_OPTIONS12)."
+  "Non-zero when the active DX12 adapter supports Enhanced Barriers (OPTIONS12 + CommandList7::Barrier)."
   (declare (values u32))
-  (isa.dx12:dx12-on :enhanced-barriers))
+  (if (and (/= (isa.dx12:dx12-on :enhanced-barriers) 0)
+           (/= (isa.dx12:dx12-on "ID3D12GraphicsCommandList7::Barrier") 0))
+      1
+      0))
 
 (defun present-cap-unrestricted-copy-pitch ()
   "Non-zero when the active DX12 adapter supports unrestricted buffer-texture copy pitch (OPTIONS13)."

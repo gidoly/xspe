@@ -642,6 +642,39 @@
   (dx12-trace-log "host_dx12_cmd_resource_barrier_uav" cmd-list resource)
   (values))
 
+(define-dx12-host host-dx12-cmd-barrier-global "host_dx12_cmd_barrier_global"
+    ((cmd-list (unsigned-byte 64)) (sync-before (unsigned-byte 32)) (sync-after (unsigned-byte 32))
+     (access-before (unsigned-byte 32)) (access-after (unsigned-byte 32)))
+    nil
+  (dx12-trace-log "host_dx12_cmd_barrier_global" cmd-list sync-before sync-after access-before access-after)
+  (values))
+
+(define-dx12-host host-dx12-cmd-barrier-buffer "host_dx12_cmd_barrier_buffer"
+    ((cmd-list (unsigned-byte 64)) (resource (unsigned-byte 64))
+     (sync-before (unsigned-byte 32)) (sync-after (unsigned-byte 32))
+     (access-before (unsigned-byte 32)) (access-after (unsigned-byte 32))
+     (offset (unsigned-byte 64)) (size (unsigned-byte 64)))
+    nil
+  (dx12-trace-log "host_dx12_cmd_barrier_buffer"
+                  cmd-list resource sync-before sync-after access-before access-after offset size)
+  (values))
+
+(define-dx12-host host-dx12-cmd-barrier-texture "host_dx12_cmd_barrier_texture"
+    ((cmd-list (unsigned-byte 64)) (resource (unsigned-byte 64))
+     (sync-before (unsigned-byte 32)) (sync-after (unsigned-byte 32))
+     (access-before (unsigned-byte 32)) (access-after (unsigned-byte 32))
+     (layout-before (unsigned-byte 32)) (layout-after (unsigned-byte 32))
+     (first-mip (unsigned-byte 32)) (num-mips (unsigned-byte 32))
+     (first-slice (unsigned-byte 32)) (num-slices (unsigned-byte 32))
+     (first-plane (unsigned-byte 32)) (num-planes (unsigned-byte 32))
+     (flags (unsigned-byte 32)))
+    nil
+  (dx12-trace-log "host_dx12_cmd_barrier_texture"
+                  cmd-list resource sync-before sync-after access-before access-after
+                  layout-before layout-after first-mip num-mips first-slice num-slices
+                  first-plane num-planes flags)
+  (values))
+
 (define-dx12-host host-dx12-cmd-draw-instanced "host_dx12_cmd_draw_instanced"
     ((cmd-list (unsigned-byte 64)) (vertex-count (unsigned-byte 32)) (instance-count (unsigned-byte 32))
      (start-vertex (unsigned-byte 32)) (start-instance (unsigned-byte 32)))

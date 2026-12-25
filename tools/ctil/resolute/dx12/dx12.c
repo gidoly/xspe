@@ -34,6 +34,19 @@ DX12_CASSERT(heap_flag_shared, (unsigned)DX12_HEAP_FLAG_SHARED == (unsigned)D3D1
 DX12_CASSERT(res_flag_simul,
 	     (unsigned)DX12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS ==
 		     (unsigned)D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS);
+DX12_CASSERT(bar_sync_all, (unsigned)DX12_BARRIER_SYNC_ALL == (unsigned)D3D12_BARRIER_SYNC_ALL);
+DX12_CASSERT(bar_sync_rt, (unsigned)DX12_BARRIER_SYNC_RENDER_TARGET == (unsigned)D3D12_BARRIER_SYNC_RENDER_TARGET);
+DX12_CASSERT(bar_sync_copy, (unsigned)DX12_BARRIER_SYNC_COPY == (unsigned)D3D12_BARRIER_SYNC_COPY);
+DX12_CASSERT(bar_sync_all_shading,
+	     (unsigned)DX12_BARRIER_SYNC_ALL_SHADING == (unsigned)D3D12_BARRIER_SYNC_ALL_SHADING);
+DX12_CASSERT(bar_acc_rt, (unsigned)DX12_BARRIER_ACCESS_RENDER_TARGET == (unsigned)D3D12_BARRIER_ACCESS_RENDER_TARGET);
+DX12_CASSERT(bar_acc_uav,
+	     (unsigned)DX12_BARRIER_ACCESS_UNORDERED_ACCESS == (unsigned)D3D12_BARRIER_ACCESS_UNORDERED_ACCESS);
+DX12_CASSERT(bar_acc_no, (unsigned)DX12_BARRIER_ACCESS_NO_ACCESS == (unsigned)D3D12_BARRIER_ACCESS_NO_ACCESS);
+DX12_CASSERT(bar_lay_rt, (unsigned)DX12_BARRIER_LAYOUT_RENDER_TARGET == (unsigned)D3D12_BARRIER_LAYOUT_RENDER_TARGET);
+DX12_CASSERT(bar_lay_srv,
+	     (unsigned)DX12_BARRIER_LAYOUT_SHADER_RESOURCE == (unsigned)D3D12_BARRIER_LAYOUT_SHADER_RESOURCE);
+DX12_CASSERT(bar_lay_undef, (unsigned)DX12_BARRIER_LAYOUT_UNDEFINED == (unsigned)D3D12_BARRIER_LAYOUT_UNDEFINED);
 
 ID3D12Device *CTIL_N(dx12_device) = NULL;
 ID3D12PipelineLibrary *CTIL_N(dx12_pso_lib) = NULL;
@@ -1046,15 +1059,78 @@ int32_t CTIL_N(host_dx12_command_list_close)(uint64_t cmd_list)
 #define DX12_STATE_MAX_VP 16u
 #define DX12_STATE_MAX_SC 16u
 
-/* ABI-exact C99 COM wrappers for ID3D12GraphicsCommandList8 and ID3D12GraphicsCommandList9
- * (MSYS2 UCRT64 <d3d12.h> currently defines up to ID3D12GraphicsCommandList7Vtbl, whose 81
+/* ABI-exact C99 COM wrappers for ID3D12GraphicsCommandList7/8/9
+ * (MSYS2 UCRT64 <d3d12.h> defines up to ID3D12GraphicsCommandList7Vtbl, whose 81
  * vtable slots match Windows SDK 10.0.26100.0 slot-for-slot). */
+static const GUID DX12_IID_ID3D12Device10 = {
+	0x517f8718u, 0xaa66u, 0x49f9u, { 0xb0u, 0x2bu, 0xa7u, 0xabu, 0x89u, 0xc0u, 0x60u, 0x31u }
+};
+static const GUID DX12_IID_ID3D12GraphicsCommandList7 = {
+	0xdd171223u, 0x8b61u, 0x4769u, { 0x90u, 0xe3u, 0x16u, 0x0cu, 0xcdu, 0xe4u, 0xe2u, 0xc1u }
+};
 static const GUID DX12_IID_ID3D12GraphicsCommandList8 = {
 	0xee936ef9u, 0x599du, 0x4d28u, { 0x93u, 0x8eu, 0x23u, 0xc4u, 0xadu, 0x05u, 0xceu, 0x51u }
 };
 static const GUID DX12_IID_ID3D12GraphicsCommandList9 = {
 	0x34ed2808u, 0xffe6u, 0x4c2bu, { 0xb1u, 0x1au, 0xcau, 0xbdu, 0x2bu, 0x0cu, 0x59u, 0xe1u }
 };
+
+HRESULT CTIL_N(dx12_create_committed_texture)(ID3D12Device *dev, const D3D12_HEAP_PROPERTIES *hp,
+	D3D12_HEAP_FLAGS heap_flags, const D3D12_RESOURCE_DESC *rd, D3D12_RESOURCE_STATES initial_state,
+	D3D12_BARRIER_LAYOUT initial_layout, const D3D12_CLEAR_VALUE *clear_val, ID3D12Resource **out_res)
+{
+	if (!dev || !hp || !rd || !out_res)
+		return E_INVALIDARG;
+	*out_res = NULL;
+#ifdef __ID3D12Device10_INTERFACE_DEFINED__
+	if (CTIL_N(host_dx12_on)(dx12_cap_hash("enhanced-barriers")) &&
+	    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList7::Barrier"))) {
+		ID3D12Device10 *dev10 = NULL;
+		if (SUCCEEDED(ID3D12Device_QueryInterface(dev, &DX12_IID_ID3D12Device10, (void **)&dev10)) && dev10) {
+			D3D12_RESOURCE_DESC1 rd1;
+			HRESULT hr;
+			memset(&rd1, 0, sizeof rd1);
+			rd1.Dimension = rd->Dimension;
+			rd1.Alignment = rd->Alignment;
+			rd1.Width = rd->Width;
+			rd1.Height = rd->Height;
+			rd1.DepthOrArraySize = rd->DepthOrArraySize;
+			rd1.MipLevels = rd->MipLevels;
+			rd1.Format = rd->Format;
+			rd1.SampleDesc = rd->SampleDesc;
+			rd1.Layout = rd->Layout;
+			rd1.Flags = rd->Flags;
+			hr = ID3D12Device10_CreateCommittedResource3(dev10, hp, heap_flags, &rd1, initial_layout,
+								     clear_val, NULL, 0u, NULL, &IID_ID3D12Resource,
+								     (void **)out_res);
+			((IUnknown *)dev10)->lpVtbl->Release((IUnknown *)dev10);
+			return hr;
+		}
+	}
+#else
+	(void)initial_layout;
+#endif
+	return ID3D12Device_CreateCommittedResource(dev, hp, heap_flags, rd, initial_state, clear_val,
+						    &IID_ID3D12Resource, (void **)out_res);
+}
+
+int CTIL_N(dx12_cmd_emit_enhanced_barriers)(ID3D12GraphicsCommandList *cl, UINT32 num_groups,
+	const D3D12_BARRIER_GROUP *groups)
+{
+	ID3D12GraphicsCommandList7 *cl7 = NULL;
+	if (!cl || num_groups == 0u || !groups)
+		return 0;
+	if (!CTIL_N(host_dx12_on)(dx12_cap_hash("enhanced-barriers")) ||
+	    !CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList7::Barrier")))
+		return 0;
+	if (FAILED(ID3D12GraphicsCommandList_QueryInterface(cl, &DX12_IID_ID3D12GraphicsCommandList7,
+							    (void **)&cl7)) ||
+	    !cl7)
+		return 0;
+	cl7->lpVtbl->Barrier(cl7, num_groups, groups);
+	((IUnknown *)cl7)->lpVtbl->Release((IUnknown *)cl7);
+	return 1;
+}
 
 typedef struct Dx12GraphicsCommandList8Compat Dx12GraphicsCommandList8Compat;
 typedef struct Dx12GraphicsCommandList8CompatVtbl {
@@ -2794,6 +2870,173 @@ void CTIL_N(host_dx12_cmd_resource_barrier_uav)(uint64_t cmd_list, uint64_t reso
 		ID3D12GraphicsCommandList_ResourceBarrier(cl, 1, &b);
 	} else {
 		dx12_note_guard_drop("ResourceBarrier(uav)", "command list closed");
+	}
+	CTIL_N(dx12_cmd_unlock)();
+}
+
+static D3D12_RESOURCE_STATES dx12_layout_to_legacy_state(uint32_t layout)
+{
+	switch (layout) {
+	case DX12_BARRIER_LAYOUT_GENERIC_READ:
+		return D3D12_RESOURCE_STATE_GENERIC_READ;
+	case DX12_BARRIER_LAYOUT_RENDER_TARGET:
+		return D3D12_RESOURCE_STATE_RENDER_TARGET;
+	case DX12_BARRIER_LAYOUT_UNORDERED_ACCESS:
+		return D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+	case DX12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE:
+		return D3D12_RESOURCE_STATE_DEPTH_WRITE;
+	case DX12_BARRIER_LAYOUT_DEPTH_STENCIL_READ:
+		return D3D12_RESOURCE_STATE_DEPTH_READ;
+	case DX12_BARRIER_LAYOUT_SHADER_RESOURCE:
+		return D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+	case DX12_BARRIER_LAYOUT_COPY_SOURCE:
+		return D3D12_RESOURCE_STATE_COPY_SOURCE;
+	case DX12_BARRIER_LAYOUT_COPY_DEST:
+		return D3D12_RESOURCE_STATE_COPY_DEST;
+	case DX12_BARRIER_LAYOUT_RESOLVE_SOURCE:
+		return D3D12_RESOURCE_STATE_RESOLVE_SOURCE;
+	case DX12_BARRIER_LAYOUT_RESOLVE_DEST:
+		return D3D12_RESOURCE_STATE_RESOLVE_DEST;
+	case DX12_BARRIER_LAYOUT_SHADING_RATE_SOURCE:
+		return D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE;
+	case DX12_BARRIER_LAYOUT_COMMON:
+	case DX12_BARRIER_LAYOUT_UNDEFINED:
+	default:
+		return D3D12_RESOURCE_STATE_COMMON;
+	}
+}
+
+void CTIL_N(host_dx12_cmd_barrier_global)(uint64_t cmd_list, uint32_t sync_before, uint32_t sync_after,
+	uint32_t access_before, uint32_t access_after)
+{
+	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
+	D3D12_GLOBAL_BARRIER gb;
+	D3D12_BARRIER_GROUP grp;
+	if (!cl)
+		return;
+	memset(&gb, 0, sizeof gb);
+	gb.SyncBefore = (D3D12_BARRIER_SYNC)sync_before;
+	gb.SyncAfter = (D3D12_BARRIER_SYNC)sync_after;
+	gb.AccessBefore = (D3D12_BARRIER_ACCESS)access_before;
+	gb.AccessAfter = (D3D12_BARRIER_ACCESS)access_after;
+	memset(&grp, 0, sizeof grp);
+	grp.Type = D3D12_BARRIER_TYPE_GLOBAL;
+	grp.NumBarriers = 1u;
+	grp.pGlobalBarriers = &gb;
+	CTIL_N(dx12_cmd_lock)();
+	if (!g_dx12_state_closed) {
+		CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
+		if (!CTIL_N(dx12_cmd_emit_enhanced_barriers)(cl, 1u, &grp)) {
+			D3D12_RESOURCE_BARRIER lb;
+			memset(&lb, 0, sizeof lb);
+			lb.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+			lb.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
+			lb.UAV.pResource = NULL;
+			ID3D12GraphicsCommandList_ResourceBarrier(cl, 1u, &lb);
+		}
+	} else {
+		dx12_note_guard_drop("Barrier(global)", "command list closed");
+	}
+	CTIL_N(dx12_cmd_unlock)();
+}
+
+void CTIL_N(host_dx12_cmd_barrier_buffer)(uint64_t cmd_list, uint64_t resource, uint32_t sync_before,
+	uint32_t sync_after, uint32_t access_before, uint32_t access_after, uint64_t offset, uint64_t size)
+{
+	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
+	D3D12_BUFFER_BARRIER bb;
+	D3D12_BARRIER_GROUP grp;
+	if (!cl || !resource)
+		return;
+	memset(&bb, 0, sizeof bb);
+	bb.SyncBefore = (D3D12_BARRIER_SYNC)sync_before;
+	bb.SyncAfter = (D3D12_BARRIER_SYNC)sync_after;
+	bb.AccessBefore = (D3D12_BARRIER_ACCESS)access_before;
+	bb.AccessAfter = (D3D12_BARRIER_ACCESS)access_after;
+	bb.pResource = (ID3D12Resource *)(uintptr_t)resource;
+	bb.Offset = offset;
+	bb.Size = size;
+	memset(&grp, 0, sizeof grp);
+	grp.Type = D3D12_BARRIER_TYPE_BUFFER;
+	grp.NumBarriers = 1u;
+	grp.pBufferBarriers = &bb;
+	CTIL_N(dx12_cmd_lock)();
+	if (!g_dx12_state_closed) {
+		CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
+		if (!CTIL_N(dx12_cmd_emit_enhanced_barriers)(cl, 1u, &grp)) {
+			D3D12_RESOURCE_BARRIER lb;
+			memset(&lb, 0, sizeof lb);
+			lb.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+			lb.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
+			lb.UAV.pResource = ((access_before & DX12_BARRIER_ACCESS_UNORDERED_ACCESS) &&
+					    (access_after & DX12_BARRIER_ACCESS_UNORDERED_ACCESS))
+						   ? (ID3D12Resource *)(uintptr_t)resource
+						   : NULL;
+			ID3D12GraphicsCommandList_ResourceBarrier(cl, 1u, &lb);
+		}
+	} else {
+		dx12_note_guard_drop("Barrier(buffer)", "command list closed");
+	}
+	CTIL_N(dx12_cmd_unlock)();
+}
+
+void CTIL_N(host_dx12_cmd_barrier_texture)(uint64_t cmd_list, uint64_t resource, uint32_t sync_before,
+	uint32_t sync_after, uint32_t access_before, uint32_t access_after, uint32_t layout_before,
+	uint32_t layout_after, uint32_t first_mip, uint32_t num_mips, uint32_t first_slice, uint32_t num_slices,
+	uint32_t first_plane, uint32_t num_planes, uint32_t flags)
+{
+	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
+	D3D12_TEXTURE_BARRIER tb;
+	D3D12_BARRIER_GROUP grp;
+	if (!cl || !resource)
+		return;
+	memset(&tb, 0, sizeof tb);
+	tb.SyncBefore = (D3D12_BARRIER_SYNC)sync_before;
+	tb.SyncAfter = (D3D12_BARRIER_SYNC)sync_after;
+	tb.AccessBefore = (D3D12_BARRIER_ACCESS)access_before;
+	tb.AccessAfter = (D3D12_BARRIER_ACCESS)access_after;
+	tb.LayoutBefore = (D3D12_BARRIER_LAYOUT)layout_before;
+	tb.LayoutAfter = (D3D12_BARRIER_LAYOUT)layout_after;
+	tb.pResource = (ID3D12Resource *)(uintptr_t)resource;
+	tb.Subresources.IndexOrFirstMipLevel = first_mip;
+	tb.Subresources.NumMipLevels = num_mips;
+	tb.Subresources.FirstArraySlice = first_slice;
+	tb.Subresources.NumArraySlices = num_slices;
+	tb.Subresources.FirstPlane = first_plane;
+	tb.Subresources.NumPlanes = num_planes;
+	tb.Flags = (D3D12_TEXTURE_BARRIER_FLAGS)flags;
+	memset(&grp, 0, sizeof grp);
+	grp.Type = D3D12_BARRIER_TYPE_TEXTURE;
+	grp.NumBarriers = 1u;
+	grp.pTextureBarriers = &tb;
+	CTIL_N(dx12_cmd_lock)();
+	if (!g_dx12_state_closed) {
+		int is_simul = (ID3D12Resource_GetDesc(tb.pResource).Flags &
+				D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS) != 0;
+		CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
+		if (is_simul || !CTIL_N(dx12_cmd_emit_enhanced_barriers)(cl, 1u, &grp)) {
+			D3D12_RESOURCE_STATES sb = dx12_layout_to_legacy_state(layout_before);
+			D3D12_RESOURCE_STATES sa = dx12_layout_to_legacy_state(layout_after);
+			D3D12_RESOURCE_BARRIER lb;
+			memset(&lb, 0, sizeof lb);
+			lb.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
+			if (sb != sa) {
+				lb.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+				lb.Transition.pResource = (ID3D12Resource *)(uintptr_t)resource;
+				lb.Transition.Subresource =
+					(num_mips == 0u) ? first_mip : D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+				lb.Transition.StateBefore = sb;
+				lb.Transition.StateAfter = sa;
+				ID3D12GraphicsCommandList_ResourceBarrier(cl, 1u, &lb);
+			} else if ((access_before & DX12_BARRIER_ACCESS_UNORDERED_ACCESS) ||
+				   (access_after & DX12_BARRIER_ACCESS_UNORDERED_ACCESS)) {
+				lb.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+				lb.UAV.pResource = (ID3D12Resource *)(uintptr_t)resource;
+				ID3D12GraphicsCommandList_ResourceBarrier(cl, 1u, &lb);
+			}
+		}
+	} else {
+		dx12_note_guard_drop("Barrier(texture)", "command list closed");
 	}
 	CTIL_N(dx12_cmd_unlock)();
 }

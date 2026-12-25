@@ -134,6 +134,11 @@
                            (dx12-measured-command-ns m "vkCmdClearDepthStencilImage"))
                           ((and method (string= method "ResourceBarrier"))
                            (dx12-measured-command-ns m "vkCmdPipelineBarrier"))
+                          ((and method (string= method "Barrier"))
+                           (let ((ns (or (dx12-measured-command-ns m "vkCmdPipelineBarrier"
+                                                                   :group "buffer 256B transfer->transfer, sync1")
+                                         (dx12-measured-command-ns m "vkCmdPipelineBarrier"))))
+                             (and ns (* ns 0.75d0))))
                           (t nil))))
                 (if (and ns (> ns 0.0d0))
                     (max 1 (round (/ ns dyn-ns)))
@@ -422,6 +427,7 @@
                        (and gp-ok (getf gpu-probe :uma))))
          (gpu-upload-heap-p (and gp-ok (getf gpu-probe :gpu-upload-heap)))
          (unrestricted-copy-pitch-p (and gp-ok (getf gpu-probe :unrestricted-copy-pitch)))
+         (enhanced-barriers-p (and gp-ok (getf gpu-probe :enhanced-barriers)))
          (bar-cap (gfx-bar-upload-cap-bytes gm shared-p))
          (arch (or architecture (getf gprops :architecture) :imr))
          (gpu-mem (if shared-p :host :device))
@@ -533,9 +539,15 @@
          (bar-all-ns (and gm (costm-commands gm)
                           (dx12-measured-command-ns gm "vkCmdPipelineBarrier"
                                                     :group "execution only all->all, sync1")))
-         (bar-xfer-ps (max 1 (round (* (or bar-xfer-ns 1500.0d0) 1000.0d0))))
-         (bar-comp-ps (max bar-xfer-ps (round (* (or bar-comp-ns (or bar-xfer-ns 2000.0d0)) 1000.0d0))))
-         (bar-all-ps (max (* bar-comp-ps 2) (round (* (or bar-all-ns (* (or bar-xfer-ns 2000.0d0) 4.0d0)) 1000.0d0)))))
+         (bar-xfer-base (max 1 (round (* (or bar-xfer-ns 1500.0d0) 1000.0d0))))
+         (bar-comp-base (max bar-xfer-base (round (* (or bar-comp-ns (or bar-xfer-ns 2000.0d0)) 1000.0d0))))
+         (bar-xfer-ps (if enhanced-barriers-p
+                          (max 1 (round (* bar-xfer-base 3) 4))
+                          bar-xfer-base))
+         (bar-comp-ps (if enhanced-barriers-p
+                          (max bar-xfer-ps (round (* bar-comp-base 3) 4))
+                          bar-comp-base))
+         (bar-all-ps (max (* bar-comp-base 2) (round (* (or bar-all-ns (* (or bar-xfer-ns 2000.0d0) 4.0d0)) 1000.0d0)))))
     (list :architecture arch
           :bar-upload-cap-bytes bar-cap
           :engines (list

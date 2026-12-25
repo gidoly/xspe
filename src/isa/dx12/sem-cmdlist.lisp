@@ -441,7 +441,7 @@
 
 (defdx12 ("ID3D12GraphicsCommandList7" "Barrier") (num-barrier-groups p-barrier-groups)
   "record enhanced global, texture, and buffer barrier groups"
-  (:cost :commands)
+  (:cost :bind)
   (let ((total 0))
     (if (= p-barrier-groups 0)
         (setq total num-barrier-groups)

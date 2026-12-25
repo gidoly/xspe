@@ -110,6 +110,7 @@
     #:host-dx12-cmd-ia-set-index-buffer-strip-cut-value
     #:host-dx12-cmd-clear-render-target-view #:host-dx12-cmd-clear-depth-stencil-view
     #:host-dx12-cmd-resource-barrier-transition #:host-dx12-cmd-resource-barrier-uav
+    #:host-dx12-cmd-barrier-global #:host-dx12-cmd-barrier-buffer #:host-dx12-cmd-barrier-texture
     #:host-dx12-cmd-draw-instanced #:host-dx12-cmd-draw-indexed-instanced #:host-dx12-cmd-dispatch
     #:host-dx12-cmd-copy-buffer-region #:host-dx12-cmd-copy-texture-region #:host-dx12-cmd-copy-resource
     ;; emitters & samplers (emit.lisp, sampler.lisp)

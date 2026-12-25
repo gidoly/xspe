@@ -681,6 +681,103 @@ int main(int argc, char **argv)
 		}
 	}
 
+	/* ---- Pass 4: Enhanced Barriers (CommandList7::Barrier) + DX12_OFF fallback ---- */
+	{
+		uint64_t cl;
+		uint64_t rtv = CTIL_N(host_dx12p_image_view)(color_img);
+		uint64_t res = CTIL_N(host_dx12p_image_handle)(color_img);
+		uint64_t ubuf = CTIL_N(host_dx12p_upload_buffer)(0);
+		float c_enh[4] = { 32.0f / 255.0f, 128.0f / 255.0f, 192.0f / 255.0f, 1.0f };
+		float c_leg[4] = { 192.0f / 255.0f, 64.0f / 255.0f, 32.0f / 255.0f, 1.0f };
+		uint32_t px;
+
+		/* 4a. Enhanced Barriers active (CommandList7::Barrier when supported) */
+		cl = CTIL_N(host_dx12p_frame_begin)();
+		CTIL_N(host_dx12p_image_use)(color_img, 0);
+		CTIL_N(host_dx12_cmd_clear_render_target_view)(cl, rtv, (uint64_t)(uintptr_t)c_enh, 0, 0);
+		CTIL_N(host_dx12_cmd_barrier_global)(cl, DX12_BARRIER_SYNC_ALL_SHADING, DX12_BARRIER_SYNC_ALL_SHADING,
+						     DX12_BARRIER_ACCESS_UNORDERED_ACCESS,
+						     DX12_BARRIER_ACCESS_UNORDERED_ACCESS);
+		CTIL_N(host_dx12_cmd_barrier_buffer)(cl, ubuf, DX12_BARRIER_SYNC_COPY, DX12_BARRIER_SYNC_ALL_SHADING,
+						     DX12_BARRIER_ACCESS_COPY_SOURCE,
+						     DX12_BARRIER_ACCESS_SHADER_RESOURCE, 0u, ~(uint64_t)0u);
+		CTIL_N(host_dx12_cmd_barrier_texture)(
+			cl, res, DX12_BARRIER_SYNC_RENDER_TARGET, DX12_BARRIER_SYNC_PIXEL_SHADING,
+			DX12_BARRIER_ACCESS_RENDER_TARGET, DX12_BARRIER_ACCESS_SHADER_RESOURCE,
+			DX12_BARRIER_LAYOUT_RENDER_TARGET, DX12_BARRIER_LAYOUT_SHADER_RESOURCE, 0xFFFFFFFFu, 0u, 0u, 0u,
+			0u, 0u, DX12_TEXTURE_BARRIER_FLAG_NONE);
+		CTIL_N(host_dx12_cmd_barrier_texture)(
+			cl, res, DX12_BARRIER_SYNC_PIXEL_SHADING, DX12_BARRIER_SYNC_RENDER_TARGET,
+			DX12_BARRIER_ACCESS_SHADER_RESOURCE, DX12_BARRIER_ACCESS_RENDER_TARGET,
+			DX12_BARRIER_LAYOUT_SHADER_RESOURCE, DX12_BARRIER_LAYOUT_RENDER_TARGET, 0xFFFFFFFFu, 0u, 0u, 0u,
+			0u, 0u, DX12_TEXTURE_BARRIER_FLAG_NONE);
+		if (CTIL_N(host_dx12p_frame_end)(color_img) != 0) {
+			fprintf(stderr, "frame_end (enhanced barriers) failed\n");
+			goto cleanup;
+		}
+		px = CTIL_N(host_dx12p_pixel)(8, 8);
+		if (px != 0x2080C0FFu) {
+			fprintf(stderr, "enhanced-barriers pixel (8,8) mismatch: got 0x%08X, expected 0x2080C0FF\n", px);
+			goto cleanup;
+		}
+
+		/* 4b. DX12_OFF="enhanced-barriers" forces legacy ResourceBarrier fallback */
+		t_dx12_off = "enhanced-barriers";
+		if (CTIL_N(host_dx12_on)(dx12_cap_hash("enhanced-barriers")) != 0u) {
+			t_dx12_off = NULL;
+			fprintf(stderr, "DX12_OFF=enhanced-barriers did not disable enhanced-barriers\n");
+			goto cleanup;
+		}
+		{
+			uint32_t leg_img = CTIL_N(host_dx12p_image)(64, 64, DX12_FORMAT_R8G8B8A8_UNORM);
+			uint64_t leg_rtv = leg_img ? CTIL_N(host_dx12p_image_view)(leg_img) : 0u;
+			uint64_t leg_res = leg_img ? CTIL_N(host_dx12p_image_handle)(leg_img) : 0u;
+			if (!leg_img || !leg_rtv || !leg_res) {
+				t_dx12_off = NULL;
+				if (leg_img)
+					CTIL_N(host_dx12p_image_free)(leg_img);
+				fprintf(stderr, "legacy fallback image allocation failed\n");
+				goto cleanup;
+			}
+			cl = CTIL_N(host_dx12p_frame_begin)();
+			CTIL_N(host_dx12p_image_use)(leg_img, 0);
+			CTIL_N(host_dx12_cmd_clear_render_target_view)(cl, leg_rtv, (uint64_t)(uintptr_t)c_leg, 0, 0);
+			CTIL_N(host_dx12_cmd_barrier_global)(cl, DX12_BARRIER_SYNC_ALL_SHADING,
+							     DX12_BARRIER_SYNC_ALL_SHADING,
+							     DX12_BARRIER_ACCESS_UNORDERED_ACCESS,
+							     DX12_BARRIER_ACCESS_UNORDERED_ACCESS);
+			CTIL_N(host_dx12_cmd_barrier_buffer)(cl, ubuf, DX12_BARRIER_SYNC_COPY,
+							     DX12_BARRIER_SYNC_ALL_SHADING,
+							     DX12_BARRIER_ACCESS_COPY_SOURCE,
+							     DX12_BARRIER_ACCESS_SHADER_RESOURCE, 0u, ~(uint64_t)0u);
+			CTIL_N(host_dx12_cmd_barrier_texture)(
+				cl, leg_res, DX12_BARRIER_SYNC_RENDER_TARGET, DX12_BARRIER_SYNC_PIXEL_SHADING,
+				DX12_BARRIER_ACCESS_RENDER_TARGET, DX12_BARRIER_ACCESS_SHADER_RESOURCE,
+				DX12_BARRIER_LAYOUT_RENDER_TARGET, DX12_BARRIER_LAYOUT_SHADER_RESOURCE, 0xFFFFFFFFu, 0u,
+				0u, 0u, 0u, 0u, DX12_TEXTURE_BARRIER_FLAG_NONE);
+			CTIL_N(host_dx12_cmd_barrier_texture)(
+				cl, leg_res, DX12_BARRIER_SYNC_PIXEL_SHADING, DX12_BARRIER_SYNC_RENDER_TARGET,
+				DX12_BARRIER_ACCESS_SHADER_RESOURCE, DX12_BARRIER_ACCESS_RENDER_TARGET,
+				DX12_BARRIER_LAYOUT_SHADER_RESOURCE, DX12_BARRIER_LAYOUT_RENDER_TARGET, 0xFFFFFFFFu, 0u,
+				0u, 0u, 0u, 0u, DX12_TEXTURE_BARRIER_FLAG_NONE);
+			if (CTIL_N(host_dx12p_frame_end)(leg_img) != 0) {
+				t_dx12_off = NULL;
+				CTIL_N(host_dx12p_image_free)(leg_img);
+				fprintf(stderr, "frame_end (legacy ResourceBarrier fallback) failed\n");
+				goto cleanup;
+			}
+			CTIL_N(host_dx12p_image_free)(leg_img);
+			t_dx12_off = NULL;
+			px = CTIL_N(host_dx12p_pixel)(8, 8);
+			if (px != 0xC04020FFu) {
+				fprintf(stderr,
+					"legacy-barrier fallback pixel (8,8) mismatch: got 0x%08X, expected 0xC04020FF\n",
+					px);
+				goto cleanup;
+			}
+		}
+	}
+
 	if (CTIL_N(host_dx12p_debug_errors)() != 0) {
 		fprintf(stderr, "D3D12 debug layer reported %d errors/warnings\n",
 			(int)CTIL_N(host_dx12p_debug_errors)());

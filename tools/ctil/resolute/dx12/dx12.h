@@ -215,6 +215,68 @@ enum {
 	DX12_CLEAR_FLAG_STENCIL = 0x2
 };
 
+enum {
+	DX12_BARRIER_SYNC_NONE = 0x0,
+	DX12_BARRIER_SYNC_ALL = 0x1,
+	DX12_BARRIER_SYNC_DRAW = 0x2,
+	DX12_BARRIER_SYNC_INDEX_INPUT = 0x4,
+	DX12_BARRIER_SYNC_VERTEX_SHADING = 0x8,
+	DX12_BARRIER_SYNC_PIXEL_SHADING = 0x10,
+	DX12_BARRIER_SYNC_DEPTH_STENCIL = 0x20,
+	DX12_BARRIER_SYNC_RENDER_TARGET = 0x40,
+	DX12_BARRIER_SYNC_COMPUTE_SHADING = 0x80,
+	DX12_BARRIER_SYNC_RAYTRACING = 0x100,
+	DX12_BARRIER_SYNC_COPY = 0x200,
+	DX12_BARRIER_SYNC_RESOLVE = 0x400,
+	DX12_BARRIER_SYNC_EXECUTE_INDIRECT = 0x800,
+	DX12_BARRIER_SYNC_ALL_SHADING = 0x1000,
+	DX12_BARRIER_SYNC_NON_PIXEL_SHADING = 0x2000,
+	DX12_BARRIER_SYNC_CLEAR_UNORDERED_ACCESS_VIEW = 0x8000,
+	DX12_BARRIER_SYNC_SPLIT = 0x80000000u
+};
+
+enum {
+	DX12_BARRIER_ACCESS_COMMON = 0x0,
+	DX12_BARRIER_ACCESS_VERTEX_BUFFER = 0x1,
+	DX12_BARRIER_ACCESS_CONSTANT_BUFFER = 0x2,
+	DX12_BARRIER_ACCESS_INDEX_BUFFER = 0x4,
+	DX12_BARRIER_ACCESS_RENDER_TARGET = 0x8,
+	DX12_BARRIER_ACCESS_UNORDERED_ACCESS = 0x10,
+	DX12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE = 0x20,
+	DX12_BARRIER_ACCESS_DEPTH_STENCIL_READ = 0x40,
+	DX12_BARRIER_ACCESS_SHADER_RESOURCE = 0x80,
+	DX12_BARRIER_ACCESS_STREAM_OUTPUT = 0x100,
+	DX12_BARRIER_ACCESS_INDIRECT_ARGUMENT = 0x200,
+	DX12_BARRIER_ACCESS_COPY_DEST = 0x400,
+	DX12_BARRIER_ACCESS_COPY_SOURCE = 0x800,
+	DX12_BARRIER_ACCESS_RESOLVE_DEST = 0x1000,
+	DX12_BARRIER_ACCESS_RESOLVE_SOURCE = 0x2000,
+	DX12_BARRIER_ACCESS_SHADING_RATE_SOURCE = 0x10000,
+	DX12_BARRIER_ACCESS_NO_ACCESS = 0x80000000u
+};
+
+enum {
+	DX12_BARRIER_LAYOUT_UNDEFINED = 0xffffffffu,
+	DX12_BARRIER_LAYOUT_COMMON = 0x0,
+	DX12_BARRIER_LAYOUT_PRESENT = 0x0,
+	DX12_BARRIER_LAYOUT_GENERIC_READ = 0x1,
+	DX12_BARRIER_LAYOUT_RENDER_TARGET = 0x2,
+	DX12_BARRIER_LAYOUT_UNORDERED_ACCESS = 0x3,
+	DX12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE = 0x4,
+	DX12_BARRIER_LAYOUT_DEPTH_STENCIL_READ = 0x5,
+	DX12_BARRIER_LAYOUT_SHADER_RESOURCE = 0x6,
+	DX12_BARRIER_LAYOUT_COPY_SOURCE = 0x7,
+	DX12_BARRIER_LAYOUT_COPY_DEST = 0x8,
+	DX12_BARRIER_LAYOUT_RESOLVE_SOURCE = 0x9,
+	DX12_BARRIER_LAYOUT_RESOLVE_DEST = 0xa,
+	DX12_BARRIER_LAYOUT_SHADING_RATE_SOURCE = 0xb
+};
+
+enum {
+	DX12_TEXTURE_BARRIER_FLAG_NONE = 0x0,
+	DX12_TEXTURE_BARRIER_FLAG_DISCARD = 0x1
+};
+
 /* ---- Pure C99 bridge descriptor structs ------------------------------------------------------- */
 
 typedef struct Dx12Viewport {
@@ -583,6 +645,14 @@ void CTIL_N(host_dx12_cmd_clear_depth_stencil_view)(uint64_t cmd_list, uint64_t 
 void CTIL_N(host_dx12_cmd_resource_barrier_transition)(uint64_t cmd_list, uint64_t resource, uint32_t state_before,
 	uint32_t state_after, uint32_t subresource);
 void CTIL_N(host_dx12_cmd_resource_barrier_uav)(uint64_t cmd_list, uint64_t resource);
+void CTIL_N(host_dx12_cmd_barrier_global)(uint64_t cmd_list, uint32_t sync_before, uint32_t sync_after,
+	uint32_t access_before, uint32_t access_after);
+void CTIL_N(host_dx12_cmd_barrier_buffer)(uint64_t cmd_list, uint64_t resource, uint32_t sync_before,
+	uint32_t sync_after, uint32_t access_before, uint32_t access_after, uint64_t offset, uint64_t size);
+void CTIL_N(host_dx12_cmd_barrier_texture)(uint64_t cmd_list, uint64_t resource, uint32_t sync_before,
+	uint32_t sync_after, uint32_t access_before, uint32_t access_after, uint32_t layout_before,
+	uint32_t layout_after, uint32_t first_mip, uint32_t num_mips, uint32_t first_slice, uint32_t num_slices,
+	uint32_t first_plane, uint32_t num_planes, uint32_t flags);
 void CTIL_N(host_dx12_cmd_draw_instanced)(uint64_t cmd_list, uint32_t vertex_count, uint32_t instance_count,
 	uint32_t start_vertex, uint32_t start_instance);
 void CTIL_N(host_dx12_cmd_draw_indexed_instanced)(uint64_t cmd_list, uint32_t index_count, uint32_t instance_count,

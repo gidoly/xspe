@@ -66,6 +66,9 @@ xspe_eval_test(dx12_cost_derive ${XSPE_CORE} ${XSPE_SPIRV}
     ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/nvidia/ada/ad102.lisp
     ${XSPE_DX12_FL12_0} ${dx12_dir}/cost_derive.lisp)
 xspe_eval_test(dx12_features ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_DX12_FL12_0} ${dx12_dir}/features.lisp)
+xspe_eval_test(dx12_enhanced_barriers ${XSPE_CORE} ${XSPE_SPIRV}
+    ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/nvidia/ada/ad102.lisp
+    ${XSPE_DX12_FL12_0} ${dx12_dir}/enhanced_barriers.lisp)
 xspe_eval_test(dx12_cost_binding_async ${XSPE_CORE} ${XSPE_SPIRV}
     ${PROJECT_SOURCE_DIR}/src/isa/x86/package.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/x86/costk.lisp
