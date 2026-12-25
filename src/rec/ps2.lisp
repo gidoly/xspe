@@ -54,25 +54,6 @@
     "does this build make blocks of the IOP's code?"
     (and (member 'isa.mips::r3000a (cdr (rec-mips-isas))) t)))
 
-;;; A load from RAM. The machine's map (src/sys/ps2/mem.lisp): an address of
-;;; the segments 00000000h and 20000000h (bits 31, 30 and 28 clear) is RAM,
-;;; mirrored every 32 MiB, at guest memory's host address + the address AND
-;;; 1FFFFFFh (REC-X86-MEM's operand), its bytes in the guest's order, which
-;;; is the host's (little-endian). The scratchpad, 16 KiB at 70000000h, is
-;;; held in guest memory at that same address (mem.lisp, +SPR-FLAT+): a load
-;;; there reads it natively too (the window step). The read is zero-extended,
-;;; as the value's plans take it (:reg +LOADED-REG+).
-;; The native scratchpad window requires a >=2 GiB flat guest memory window (where +SPR-FLAT+ is 70000000h);
-;; on a smaller window (e.g. LV2's 1 GiB window, where +SPR-FLAT+ is 1C300000h), scratchpad accesses go through
-;; the EE bus map cleanly instead.
-(defmacro define-ps2-ee-ram ()
-  (let ((spr (when (>= (build-value :mem-size #x100000000) #x80000000) '((:window #x70000000 #x4000)))))
-    `(progn
-       (define-rec-ram-read-of ee :align ,@spr (:clear #xD0000000) (:mask #x1FFFFFF))
-       (define-rec-lines-at :sys.ps2)
-       (define-rec-ram-write-of ee :align ,@spr (:clear #xD0000000) (:mask #x1FFFFFF) (:code :sys.ps2)))))
-(define-ps2-ee-ram)
-
 ;;; ---- the machine ---------------------------------------------------------------------------------------
 
 (defmacro rec-vu0-waits-p (cpu)
@@ -94,6 +75,88 @@
 (defun sys.ps2::ps2-ee-run-bucket ()
   "the time bucket that PS2-RUN bills EE execution to: :cpu when JIT is active, :step under --interp"
   (if (= *rec-enabled* 0) lib:+tb-step+ lib:+tb-cpu+))
+
+;;; ---- in-block device I/O & memory map ------------------------------------------------------------------
+;;; Aligned 8/16/32/64-bit loads and stores outside RAM and the scratchpad (EE MMIO registers, GS privileged
+;;; registers, uncached-accelerated RAM, VU and IOP RAM) call the EE bus directly inside the block without
+;;; flushing dirty register aliases, reloading hot aliases, or counting an interpreter step. Stores return
+;;; true only when a side effect (e.g. DMAC transfer or self-modifying write) dirtied translated code.
+
+(define-entry ee-io-read8 "ee_io_read8" (cpu addr pos)
+  (declare (type isa.mips::mips cpu) (type u32 addr pos))
+  (setf (isa.mips::mips-retired cpu) (wrap 64 (+ *rec-blk-retired* pos)))
+  (the u64 (isa.mips:mips-bus-read8 addr)))
+
+(define-entry ee-io-read16 "ee_io_read16" (cpu addr pos)
+  (declare (type isa.mips::mips cpu) (type u32 addr pos))
+  (setf (isa.mips::mips-retired cpu) (wrap 64 (+ *rec-blk-retired* pos)))
+  (the u64 (isa.mips:mips-bus-read16 addr)))
+
+(define-entry ee-io-read32 "ee_io_read32" (cpu addr pos)
+  (declare (type isa.mips::mips cpu) (type u32 addr pos))
+  (setf (isa.mips::mips-retired cpu) (wrap 64 (+ *rec-blk-retired* pos)))
+  (the u64 (isa.mips:mips-bus-read32 addr)))
+
+(define-entry ee-io-read64 "ee_io_read64" (cpu addr pos)
+  (declare (type isa.mips::mips cpu) (type u32 addr pos))
+  (setf (isa.mips::mips-retired cpu) (wrap 64 (+ *rec-blk-retired* pos)))
+  (isa.mips:mips-bus-read64 addr))
+
+(defun ee-io-read-entry (n)
+  (declare (type u32 n))
+  (case n
+    (8 (entry-address ee-io-read8))
+    (16 (entry-address ee-io-read16))
+    (32 (entry-address ee-io-read32))
+    (64 (entry-address ee-io-read64))
+    (t 0)))
+
+(define-entry ee-io-write8 "ee_io_write8" (cpu addr val pos)
+  (declare (type isa.mips::mips cpu) (type u32 addr pos) (type u64 val))
+  (setf (isa.mips::mips-retired cpu) (wrap 64 (+ *rec-blk-retired* pos)))
+  (isa.mips:mips-bus-write8 addr (wrap 32 (ash (ldb (byte 32 0) val) (* 8 (logand addr 3)))))
+  (or (/= sys.ps2::*code-ndirty* 0) (/= sys.ps2::*code-overflow* 0)))
+
+(define-entry ee-io-write16 "ee_io_write16" (cpu addr val pos)
+  (declare (type isa.mips::mips cpu) (type u32 addr pos) (type u64 val))
+  (setf (isa.mips::mips-retired cpu) (wrap 64 (+ *rec-blk-retired* pos)))
+  (isa.mips:mips-bus-write16 addr (wrap 32 (ash (ldb (byte 32 0) val) (* 8 (logand addr 2)))))
+  (or (/= sys.ps2::*code-ndirty* 0) (/= sys.ps2::*code-overflow* 0)))
+
+(define-entry ee-io-write32 "ee_io_write32" (cpu addr val pos)
+  (declare (type isa.mips::mips cpu) (type u32 addr pos) (type u64 val))
+  (setf (isa.mips::mips-retired cpu) (wrap 64 (+ *rec-blk-retired* pos)))
+  (isa.mips:mips-bus-write32 addr (ldb (byte 32 0) val))
+  (or (/= sys.ps2::*code-ndirty* 0) (/= sys.ps2::*code-overflow* 0)))
+
+(define-entry ee-io-write64 "ee_io_write64" (cpu addr val pos)
+  (declare (type isa.mips::mips cpu) (type u32 addr pos) (type u64 val))
+  (setf (isa.mips::mips-retired cpu) (wrap 64 (+ *rec-blk-retired* pos)))
+  (isa.mips:mips-bus-write64 addr val)
+  (or (/= sys.ps2::*code-ndirty* 0) (/= sys.ps2::*code-overflow* 0)))
+
+(defun ee-io-write-entry (n)
+  (declare (type u32 n))
+  (case n
+    (8 (entry-address ee-io-write8))
+    (16 (entry-address ee-io-write16))
+    (32 (entry-address ee-io-write32))
+    (64 (entry-address ee-io-write64))
+    (t 0)))
+
+;;; A load or store through the EE's map (src/sys/ps2/mem.lisp): segments 00000000h, 20000000h, 80000000h and
+;;; A0000000h (bits 30 and 28 clear) are RAM, mirrored every 32 MiB; the 16 KiB scratchpad at 70000000h is held
+;;; in guest memory at 70000000h (>= 2 GiB window) or 1C300000h (LV2 1 GiB window, mem.lisp +SPR-FLAT+).
+;;; Aligned non-RAM accesses dispatch through the in-block I/O callbacks above.
+(defmacro define-ps2-ee-ram ()
+  (let ((spr (if (>= (build-value :mem-size #x100000000) #x80000000)
+                 '((:window #x70000000 #x4000))
+                 '((:window #x70000000 #x4000 :flat #x1C300000)))))
+    `(progn
+       (define-rec-ram-read-of ee :align ,@spr (:clear #x50000000) (:mask #x1FFFFFF) (:io ee-io-read-entry))
+       (define-rec-lines-at :sys.ps2)
+       (define-rec-ram-write-of ee :align ,@spr (:clear #x50000000) (:mask #x1FFFFFF) (:code :sys.ps2) (:io ee-io-write-entry)))))
+(define-ps2-ee-ram)
 
 ;;; ---- the IOP's R3000A --------------------------------------------------------------------------
 ;;;

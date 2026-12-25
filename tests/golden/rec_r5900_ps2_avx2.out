@@ -14,7 +14,7 @@ prog 12: state 50CF8971D5D8EB58, pc 009000A8, ran 6000, exc 0: same, entered 433
 prog 13: state E59AEC2BD85BAEE2, pc 00900080, ran 6000, exc 0: same, entered 178 times, 170 through links
 prog 14: state 1FE8A53B8C7B257B, pc 80900044, ran 6000, exc 0: same, entered 139 times, 135 through links
 prog 15: state 3F263242135E065B, pc 00900000, ran 1, exc 4: same, entered 1 times, 0 through links
-prog 16: state 24269C3A6390B3EC, pc 00900044, ran 6000, exc 0: same, entered 305 times, 293 through links
+prog 16: state 24269C3A6390B3EC, pc 00900044, ran 6000, exc 0: same, entered 161 times, 150 through links
 prog 17: state E18E2E363495F17C, pc 809000BC, ran 6000, exc 0: same, entered 160 times, 151 through links
 prog 18: state D88CF13226269AC2, pc 009000A8, ran 6000, exc 0: same, entered 434 times, 283 through links
 prog 19: state 6C8C98DEC7B528D9, pc 00900008, ran 3, exc 4: same, entered 1 times, 0 through links
@@ -63,9 +63,9 @@ instructions that write nothing: state 16331067C0BBDEE7, pc 00905000, ran 6000, 
   their interpreter calls 0
 register jumps: state 7D0064E6D3D2B88B, pc 00905148, ran 6000, exc 0: same, entered 410 times, 401 through links
 a register jump to a misaligned address: state 0DA8E27C039F98CF, pc 00905203, ran 5, exc 5: same, entered 1 times, 0 through links
-loads and stores in delay slots: state 0255FF6D392DCF33, pc 00905344, ran 6000, exc 0: same, entered 714 times, 354 through links
-  their interpreter calls 705
-blocks 3625; instructions native 34306, interpreted 2873 (through the step that decodes 0), interpreter calls run 29054; branches 3625 (native slots 3551), lines dropped 1499, cells emptied for a dropped block 2318
+loads and stores in delay slots: state 0255FF6D392DCF33, pc 00905344, ran 6000, exc 0: same, entered 364 times, 354 through links
+  their interpreter calls 352
+blocks 3625; instructions native 34306, interpreted 2873 (through the step that decodes 0), interpreter calls run 27144; branches 3625 (native slots 3551), lines dropped 1499, cells emptied for a dropped block 2318
 instructions taken back for want of registers 0
 r5900 emitters: each instruction's words tried, over their count 0, taken back in a full block 0
 rec: r5900 daddu at 0000000000000118 holds more registers at once than the map's 8 general scratch registers: interpreted

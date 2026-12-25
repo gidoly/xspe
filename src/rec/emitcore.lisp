@@ -324,6 +324,12 @@
        ,sub-imm32-copy
        (rec-emit-cmp-u32-branch dst size 0))
 
+     (defun rec-emit-sub-u32-imm (dst base)
+       "DST = (u32)(DST - BASE)"
+       (declare (type u8 dst) (type u32 base))
+       ,sub-imm32-in-place
+       nil)
+
      (defun rec-emit-code-line-check (addr base shift lines-addr k l)
        "branch out when code-watch byte at LINES-ADDR[((ADDR - BASE) >> SHIFT)] is nonzero"
        (declare (type u8 addr shift k l) (type u32 base) (type u64 lines-addr))

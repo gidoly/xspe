@@ -1587,6 +1587,63 @@
           (rec-fp-after-c-to saved-fp))
         nil)
 
+      (defun rec-emit-io-read-call (addr-reg dst-reg pos-reg entry i)
+        "call ENTRY(cpu, addr, pos) -> u64 result in DST-REG, preserving aliases across caller-saved alias regs"
+        (declare (type u8 addr-reg dst-reg pos-reg) (type u64 entry) (type u32 i))
+        (let ((saved-fp *rec-fp-cur-word*) (saved-dirty *rec-dirty*))
+          (declare (type u32 saved-fp) (type u64 saved-dirty))
+          (rec-flush-dirty)
+          (rec-fp-for-c)
+          ,(if chain-pos
+               `(if (= *rec-chain* 1) (,chain-pos pos-reg i) (rec-mov-imm pos-reg i))
+               `(rec-mov-imm pos-reg i))
+          (,save 2 addr-reg pos-reg 0 0 0)
+          ,(if call-invoke
+               `(,call-invoke entry 2)
+               `(progn
+                  (,restore 2)
+                  (rec-mov ,arg0 (rec-reg :context))
+                  (rec-emit-entry-call entry 1)))
+          (rec-mov dst-reg ,result)
+          (rec-load-hot)
+          (setq *rec-dirty* saved-dirty)
+          (rec-fp-after-c-to saved-fp))
+        nil)
+
+      (defun rec-emit-io-write-call (addr-reg val-reg pos-reg entry pc i)
+        "call ENTRY(cpu, addr, val, pos) -> C bool (nonzero: advance pc and leave block)"
+        (declare (type u8 addr-reg val-reg pos-reg) (type u64 entry pc) (type u32 i))
+        (let ((saved-fp *rec-fp-cur-word*) (saved-dirty *rec-dirty*))
+          (declare (type u32 saved-fp) (type u64 saved-dirty))
+          (rec-flush-dirty)
+          (rec-fp-for-c)
+          ,(if chain-pos
+               `(if (= *rec-chain* 1) (,chain-pos pos-reg i) (rec-mov-imm pos-reg i))
+               `(rec-mov-imm pos-reg i))
+          (,save 3 addr-reg val-reg pos-reg 0 0)
+          ,(if call-invoke
+               `(,call-invoke entry 3)
+               `(progn
+                  (,restore 3)
+                  (rec-mov ,arg0 (rec-reg :context))
+                  (rec-emit-entry-call entry 1)))
+          (let ((cont (,continue-if-false)) (go-dirty 0) (go-done 0))
+            (declare (type u32 cont go-dirty go-done))
+            (setq go-dirty (rec-emit-skip))
+            (,patch-fb cont)
+            (setq go-done (rec-emit-skip))
+            (rec-patch-rel32 go-dirty)
+            (rec-store-pc (rec-pc-off) (wrap 64 (+ pc *rec-insn-bytes*)))
+            (rec-npc-sync (wrap 64 (+ pc *rec-insn-bytes*)))
+            ,@(when fallback-chain
+                '((when (= *rec-chain* 1) (rec-emit-chain-add-native *rec-native-before*))))
+            (rec-exit-with (+ i 1))
+            (rec-patch-rel32 go-done))
+          (rec-load-hot)
+          (setq *rec-dirty* saved-dirty)
+          (rec-fp-after-c-to saved-fp))
+        nil)
+
       (defun rec-emit-call (addr has-ret exit-off exit-mask nargs a0 a1 a2 a3 a4)
         "save arguments across the hook, call the entry and reload the aliases"
         (declare (type u64 addr) (type u32 exit-off exit-mask) (type u8 has-ret nargs a0 a1 a2 a3 a4))

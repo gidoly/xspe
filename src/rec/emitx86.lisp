@@ -493,6 +493,12 @@
   (rec-x86 (rec-form sub.r/m32.imm32) 0 dst 0 base)
   (rec-emit-cmp-u32-branch dst size 0))
 
+(defun rec-emit-sub-u32-imm (dst base)
+  "DST = (u32)(DST - BASE)"
+  (declare (type u8 dst) (type u32 base))
+  (rec-x86 (rec-form sub.r/m32.imm32) 0 dst 0 base)
+  nil)
+
 (defun rec-emit-cmp-u32-branch (r imm cond)
   "compare 32-bit unsigned R against IMM and branch when COND holds (0: <, 1: >=, 2: >)"
   (declare (type u8 r cond) (type u32 imm))
@@ -1809,12 +1815,22 @@
      (rec-x86 (rec-form je.rel32) 0 0 0 0)
      *rec-pos*))
 
+(defmacro x86-chain-pos (r i)
+  `(rec-host-case
+     :x86-64 ((rec-x86-at (rec-glue :load 64) ,r 4 (rec-chain-arg) 0)
+              (rec-x86-at (rec-glue :load 32) ,r ,r 0 0)
+              (rec-x86 (rec-form add.r/m32.imm32) 0 ,r 0 ,i))
+     :i386 ((rec-x86-at (rec-glue :load 32) ,r 4 (rec-chain-arg) 0)
+            (rec-x86-at (rec-glue :load 32) ,r ,r 0 0)
+            (rec-x86 (rec-form add.r/m32.imm32) 0 ,r 0 ,i))))
+
 (define-rec-scalar-calls 7 6 2 0 x86-call-save nil x86-step-continues x86-mask-clear
   :ret-imm x86-ret-u32
   :insn-arg x86-insn-arg
   :fallback-call x86-fallback-call
   :fallback-patch x86-patch-rel8
   :fallback-chain t
+  :chain-pos x86-chain-pos
   :call-hook x86-call-hook
   :call-invoke x86-call-invoke
   :call-chain t)
