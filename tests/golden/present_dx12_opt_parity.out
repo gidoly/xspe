@@ -157,5 +157,8 @@ ok dx12 snapshot skips the selected slot
 ok dx12 gfx ssbo stage succeeds
 ok dx12 gfx ssbo leaves wb count 0
 ok dx12 gfx ssbo leaves wb next word at header
+ok dx12 u64 vb/ib size draw succeeds after retry
+ok dx12 u64 vb size restored intact
+ok dx12 u64 ib size restored intact
 PASS: dx12_opt_parity
 [exit 0]

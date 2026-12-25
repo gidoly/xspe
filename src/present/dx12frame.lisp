@@ -1666,10 +1666,10 @@
 
 (defparameter *dx12-upload-full* 0)
 (defparameter *dx12-save-vb-addr* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
-(defparameter *dx12-save-vb-sz* (make-array 16 :element-type 'u32 :initial-element 0))
+(defparameter *dx12-save-vb-sz* (make-array 16 :element-type '(unsigned-byte 64) :initial-element 0))
 (declaim (type u32 *dx12-upload-full*)
          (type (simple-array (unsigned-byte 64) (16)) *dx12-save-vb-addr*)
-         (type (simple-array u32 (16)) *dx12-save-vb-sz*))
+         (type (simple-array (unsigned-byte 64) (16)) *dx12-save-vb-sz*))
 
 (defun present-stage-input-buffers (p g vb-mask)
   "Stage G's active vertex buffers (in VB-MASK) and index buffer from guest memory into upload space -> 1 or 0."
@@ -1838,7 +1838,7 @@
       (let ((s-ib-a (gfx-ref g index address)) (s-ib-s (gfx-ref g index size))
             (s-ib-f (gfx-ref g draw first)) (s-ib-t (gfx-ref g index type))
             (staged (present-stage-input-buffers p g vb-mask)))
-        (declare (type u64 s-ib-a) (type u32 s-ib-s s-ib-f staged) (type u8 s-ib-t))
+        (declare (type u64 s-ib-a s-ib-s) (type u32 s-ib-f staged) (type u8 s-ib-t))
         (when (and (= staged 0) (= *dx12-upload-full* 1) (/= (pr-cmd p) 0))
           (present-flush p)
           ;; G already holds DXGI formats and attachment views. Restore the guest

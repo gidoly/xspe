@@ -681,6 +681,67 @@
     (check "dx12 gfx ssbo leaves wb next word at header" (gfx-win-wb-next-word) 448)
     (gfx-win-reset)
 
+    ;; 13. 64-bit vertex/index buffer sizes (> 4 GiB) save and restore without u32 truncation or trap
+    (let ((orig-targets (symbol-function 'present-pass-targets))
+          (orig-vfmt (symbol-function 'present-translate-vertex-formats))
+          (orig-views (symbol-function 'present-pass-views))
+          (orig-pipe (symbol-function 'present-pipeline))
+          (orig-units (symbol-function 'present-draw-units))
+          (orig-stage (symbol-function 'present-stage-input-buffers))
+          (orig-bind (symbol-function 'present-draw-bind))
+          (orig-bu (symbol-function 'present-bind-units))
+          (orig-call (symbol-function 'present-draw-call))
+          (stages 0) (restored-vb 0) (restored-ib 0))
+      (setf (gfx-ref g vertex-buffer 0 address) #x100000
+            (gfx-ref g vertex-buffer 0 size) #x100000001
+            (gfx-ref g index address) #x200000
+            (gfx-ref g index size) #xFFFFFFFFFFFFFFFF
+            (gfx-ref g draw kind) (gfx-code draw-kind indexed)
+            (gfx-ref g draw count) 3
+            (gfx-ref g draw instances) 1
+            (gfx-ref g draw first) 0)
+      (unwind-protect
+           (progn
+             (present-frame p)
+             (setf (symbol-function 'present-pass-targets) (lambda (pr gf) (declare (ignore pr gf)) (values 1 1))
+                   (symbol-function 'present-translate-vertex-formats) (lambda (gf) (declare (ignore gf)) 1)
+                   (symbol-function 'present-pass-views) (lambda (gf) (declare (ignore gf)) nil)
+                   (symbol-function 'present-pipeline) (lambda (gf) (declare (ignore gf)) 1)
+                   (symbol-function 'present-draw-units) (lambda (pr gf) (declare (ignore pr gf)) 0)
+                   (symbol-function 'present-draw-bind) (lambda (pr gf) (declare (ignore pr gf)) 1)
+                   (symbol-function 'present-bind-units) (lambda () nil)
+                   (symbol-function 'present-draw-call)
+                   (lambda (gf vc ic fv bi ix xc fi bv &optional pso skip-views)
+                     (declare (ignore gf vc ic fv bi ix xc fi bv pso skip-views))
+                     1)
+                   (symbol-function 'present-stage-input-buffers)
+                   (lambda (pr gf mask)
+                     (declare (ignore pr mask))
+                     (incf stages)
+                     (if (= stages 1)
+                         (progn
+                           (setf (gfx-ref gf vertex-buffer 0 size) 64
+                                 (gfx-ref gf index size) 12)
+                           (setq *dx12-upload-full* 1)
+                           0)
+                         (progn
+                           (setq restored-vb (gfx-ref gf vertex-buffer 0 size)
+                                 restored-ib (gfx-ref gf index size)
+                                 *dx12-upload-full* 0)
+                           1))))
+             (check "dx12 u64 vb/ib size draw succeeds after retry" (present-draw p g 1 2) 1)
+             (check "dx12 u64 vb size restored intact" restored-vb #x100000001)
+             (check "dx12 u64 ib size restored intact" restored-ib #xFFFFFFFFFFFFFFFF))
+        (setf (symbol-function 'present-pass-targets) orig-targets
+              (symbol-function 'present-translate-vertex-formats) orig-vfmt
+              (symbol-function 'present-pass-views) orig-views
+              (symbol-function 'present-pipeline) orig-pipe
+              (symbol-function 'present-draw-units) orig-units
+              (symbol-function 'present-draw-bind) orig-bind
+              (symbol-function 'present-bind-units) orig-bu
+              (symbol-function 'present-stage-input-buffers) orig-stage
+              (symbol-function 'present-draw-call) orig-call)))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 
