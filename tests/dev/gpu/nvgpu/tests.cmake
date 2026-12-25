@@ -181,8 +181,10 @@ endif()
 xspe_eval_test(nvgpu_stream_gm20b ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/stream.lisp)
 xspe_eval_test(nvgpu_stream_ga10f ${XSPE_CORE} ${nvgpu_t}/gmmusparse.lisp ${nvgpu_ga10f} ${nvgpu_t}/stream.lisp)
 xspe_lower_test(nvgpu_stream ${XSPE_CORE} ${nvgpu_gm20b} ${CMAKE_CURRENT_SOURCE_DIR}/lower/nvgpu_stream.lisp)
-# bit-exact parity for NVGPU puller bursts, CB bulk uploads, GMMU page cache, I2M bulk uploads, and DMA page-span copies
+# bit-exact parity for NVGPU puller bursts, CB bulk uploads, GMMU coherence, I2M bulk uploads, and DMA page-span copies
 xspe_eval_test(nvgpu_perf_parity ${XSPE_CORE} ${nvgpu_gm20b} ${nvgpu_t}/perf_parity.lisp)
 ctil_golden(nvgpu_perf_parity_hle --eval ${XSPE_GOLDEN_DIR}/nvgpu_perf_parity.out
     ${XSPE_CORE} ${nvgpu_t}/hlebuild.lisp ${nvgpu_gm20b} ${nvgpu_t}/perf_parity.lisp)
+ctil_golden(nvgpu_perf_parity_ga10f --eval ${XSPE_GOLDEN_DIR}/nvgpu_perf_parity.out
+    ${XSPE_CORE} ${nvgpu_t}/hlebuild.lisp ${nvgpu_ga10f} ${nvgpu_t}/perf_parity.lisp)
 # gen/ (the open-gpu-doc and nvgpu tables) against a fresh run of its generator: maxwell_regen and maxwell_<part>_regen (tools/isagen/sources.cmake)

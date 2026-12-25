@@ -198,6 +198,8 @@
   "Bulk LOAD_INLINE_DATA burst of N words on channel CH for contiguous linear uploads -> words consumed."
   (declare (type (unsigned-byte 32) ch eng pool-idx n) (type (unsigned-byte 8) use-pool)
            (type (unsigned-byte 64) src-pa))
+  (when (/= (aref *mx-mme-collecting* ch) 0)
+    (return-from mx-i2m-burst 0))
   (let ((off (aref *mx-i2m-off* ch))
         (size (aref *mx-i2m-size* ch))
         (len (aref *mx-i2m-len* ch))
@@ -215,7 +217,6 @@
       (declare (type (unsigned-byte 32) rem-words total done last-v)
                (type (unsigned-byte 64) base))
       (when (< total 2) (return-from mx-i2m-burst 0))
-      (mx-mme-flush ch)
       (loop while (< done total) do
         (let* ((dst-gva (wrap 64 (+ base off (* 4 (the (unsigned-byte 64) done)))))
                (pg-words (ash (- 4096 (logand dst-gva #xFFF)) -2))

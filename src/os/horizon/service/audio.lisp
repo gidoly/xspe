@@ -753,7 +753,7 @@
           (inv32768 #.(/ 1.0 32768.0)))
       (declare (type single-float gain inv32768) (type (unsigned-byte 32) stride))
       (if (= ch 2)
-          (let ((base (+ pcm (* (+ frame-start 0) 4))))
+          (let ((base (+ pcm (* frame-start 4))))
             (declare (type (unsigned-byte 64) base))
             (dotimes (j n)
               (let* ((w (wr32 (+ base (* j 4))))

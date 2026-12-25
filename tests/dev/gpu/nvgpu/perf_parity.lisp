@@ -1,4 +1,4 @@
-;;;; perf_parity.lisp - deterministic bit-exact parity tests for NVGPU puller bursts, CB bulk uploads, GMMU page cache, I2M bulk uploads, and DMA page-span copies.
+;;;; perf_parity.lisp - deterministic bit-exact parity tests for NVGPU puller bursts, CB bulk uploads, GMMU coherence, I2M bulk uploads, and DMA page-span copies.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :dev.gpu.nvgpu)
@@ -31,41 +31,43 @@
 
 (defconstant +guest+ #x1000000000)
 
-;;; ---- 1. GMMU direct-mapped page cache vs raw pt-span (hits, aliases, remaps, unmaps, resets) ----
+;;; ---- 1. GMMU translation coherence against explicit expected PAs (maps, remaps, unmaps, reset) ----
 (maxwell-reset)
 (let ((diffs 0))
-  ;; Map 300 pages (> 256 cache size) to force alias collisions in the 256-entry direct-mapped cache
   (gmmu-map #x100000 (+ +guest+ #x100000) (* 300 #x1000) 0)
-  ;; Probe all 300 pages twice (cold + warm + alias eviction)
-  (dotimes (pass 2)
-    (dotimes (p 300)
-      (let* ((gva (+ #x100000 (* p #x1000) (logand (* p 37) #xFFC)))
-             (got (gmmu-translate gva))
-             (ref (ldb (byte 64 0) (pt-span gmmu gva 1 +pt-read+))))
-        (unless (= got ref) (setq diffs (+ diffs 1))))))
-  ;; Targeted remap of 4 pages (<= 32 pages -> targeted slot invalidation)
+  ;; Verify initial linear mapping across 300 pages
+  (dotimes (p 300)
+    (let* ((off (logand (* p 37) #xFFC))
+           (gva (+ #x100000 (* p #x1000) off))
+           (want (+ +guest+ #x100000 (* p #x1000) off)))
+      (unless (= (gmmu-translate gva) want) (setq diffs (+ diffs 1)))))
+  ;; Remap 4 pages at #x104000, remap 2 pages at #x10A000, unmap 3 pages at #x108000, large remap at #x140000
   (gmmu-map #x104000 (+ +guest+ #x800000) #x4000 #xFE)
-  ;; Remap 2 more pages and update kind via gmmu-set-kind (exercises :on-change gmmu-cache-invalidate)
   (gmmu-map #x10A000 (+ +guest+ #x900000) #x2000 #xDB)
   (gmmu-set-kind #x10A000 #x1000 #xFE)
-  ;; Unmap 3 pages
   (gmmu-unmap #x108000 #x3000 0 0)
-  ;; Large remap (> 128 KiB -> O(1) generation bump invalidation)
   (gmmu-map #x140000 (+ +guest+ #xA00000) #x30000 0)
-  ;; Verify 512 probes across mapped, remapped, unmapped, and out-of-range addresses
-  (dotimes (i 512)
-    (let* ((gva (+ #x100000 (* (mod (* i 17) 320) #x1000) (logand (* i 13) #xFFC)))
-           (got (gmmu-translate gva))
-           (ref (ldb (byte 64 0) (pt-span gmmu gva 1 +pt-read+))))
-      (unless (= got ref) (setq diffs (+ diffs 1)))))
-  ;; Verify gmmu-reset clears cache
+  ;; Verify explicit expected PAs across all 320 pages (mapped, remapped, unmapped, out-of-range)
+  (dotimes (p 320)
+    (let* ((off (logand (* p 13) #xFFC))
+           (gva (+ #x100000 (* p #x1000) off))
+           (want (cond
+                   ((>= p 300) 0)
+                   ((and (>= p #x40) (< p #x70)) (+ +guest+ #xA00000 (* (- p #x40) #x1000) off))
+                   ((and (>= p #x08) (< p #x0B)) 0)
+                   ((= p #x0B) (+ +guest+ #x901000 off))
+                   ((and (>= p #x04) (< p #x08)) (+ +guest+ #x800000 (* (- p #x04) #x1000) off))
+                   (t (+ +guest+ #x100000 (* p #x1000) off)))))
+      (unless (= (gmmu-translate gva) want) (setq diffs (+ diffs 1)))))
+  ;; Verify gmmu-reset clears translations
   (gmmu-reset)
   (unless (= (gmmu-translate #x100000) 0) (setq diffs (+ diffs 1)))
-  (pp-check "gmmu-page-cache" diffs))
+  (pp-check "gmmu-translate-coherence" diffs))
 
-;;; ---- 2. Puller + LOAD_CONSTANT_BUFFER bursts (prefetched + live SYNC, non-inc + inc, page-crossing) ----
+;;; ---- 2. Puller + LOAD_CONSTANT_BUFFER bursts (prefetched + live SYNC, non-inc + inc, 32-bit wrap, pending MME) ----
 (maxwell-reset)
 (gmmu-map 0 +guest+ #x80000 0)
+(gmmu-map #x10001F000 (+ +guest+ #x80000) #x2000 0) ; pages around 4 GiB wrap for cb-off wrap test
 (let ((ch 20)
       (pb-opt #x10000)
       (pb-ref #x18000)
@@ -78,8 +80,6 @@
     (let ((init (if (= (logand i 3) 0) (logxor #xA5A50000 i) #x11223344)))
       (wmem-write 32 (gmmu-translate (+ cb-opt #x20 (* 4 i))) init)
       (wmem-write 32 (gmmu-translate (+ cb-ref #x20 (* 4 i))) init)))
-  ;; Build a pushbuffer: BIND_OBJECT 3D, SET_CB_SELECTOR A/B/C, LOAD_CB_OFFSET, non-inc burst of 1536 words,
-  ;; then an increasing 16-word burst on 0x8E4..0x8F3
   (let ((n 0))
     (flet ((emit (w)
              (wmem-write 32 (gmmu-translate (+ pb-opt (* 4 n))) w)
@@ -88,17 +88,12 @@
       (emit (pb-header 1 0 0 1))
       (emit +class-3d+)
       (emit (pb-header 1 0 (mxr :3d set-constant-buffer-selector-a) 4))
-      (emit #x4000)
-      (emit 0)
-      (emit cb-opt)
-      (emit #x20)                       ; non-zero start offset
+      (emit #x4000) (emit 0) (emit cb-opt) (emit #x20)
       (emit (pb-header 3 0 (mxr :3d load-constant-buffer 0) nwords))
-      (dotimes (i nwords)
-        (emit (logxor #xA5A50000 i)))
+      (dotimes (i nwords) (emit (logxor #xA5A50000 i)))
       (emit (pb-header 1 0 (mxr :3d load-constant-buffer 0) 16))
-      (dotimes (i 16)
-        (emit (logxor #x5A5A0000 i))))
-    ;; Run optimized path via live SYNC GPFIFO entry (bit 63 set -> exercises live page-cached puller + mx-burst-pa)
+      (dotimes (i 16) (emit (logxor #x5A5A0000 i))))
+    ;; Optimized path via live SYNC GPFIFO entry (use-pool = 0)
     (pp-reset-wrote)
     (maxwell-submit-begin ch 1 0 +no-syncpt+ 0)
     (maxwell-submit-entry (logior pb-opt (ash n 42) (ash 1 63)))
@@ -109,7 +104,7 @@
           (opt-last-r3d (reg-3d ch load-constant-buffer 15))
           (opt-wlo *pp-wrote-lo*)
           (opt-whi *pp-wrote-hi*))
-      ;; Run naive per-word reference on cb-ref (by invoking mx-word directly word-by-word)
+      ;; Naive per-word reference via mx-word
       (wmem-write 32 (gmmu-translate (+ pb-ref (* 4 5))) cb-ref)
       (setf (reg-3d ch load-constant-buffer-offset) 0)
       (let ((ref-words-before *mx-words*)
@@ -123,12 +118,11 @@
         (unless (= (reg-3d ch load-constant-buffer 15) opt-last-r3d) (setq diffs (+ diffs 1)))
         (unless (and (= opt-wlo (+ cb-opt #x24)) (= opt-whi (+ cb-opt #x20 (* 4 (+ nwords 16)))))
           (setq diffs (+ diffs 1))))
-      ;; Compare every single byte of CB memory
       (dotimes (i (+ nwords 24))
         (unless (= (wmem-read 32 (gmmu-translate (+ cb-opt (* 4 i))))
                    (wmem-read 32 (gmmu-translate (+ cb-ref (* 4 i)))))
           (setq diffs (+ diffs 1))))))
-  ;; Also test prefetched non-SYNC entry (exercises mx-burst-pool)
+  ;; Prefetched non-SYNC entry (use-pool = 1)
   (let ((n 0) (pb-pre #x1C000) (cb-pre #x30000))
     (flet ((emit (w)
              (wmem-write 32 (gmmu-translate (+ pb-pre (* 4 n))) w)
@@ -143,19 +137,78 @@
     (dotimes (i 64)
       (unless (= (wmem-read 32 (gmmu-translate (+ cb-pre (* 4 i)))) (logxor #xCAFE0000 i))
         (setq diffs (+ diffs 1)))))
+  ;; 32-bit cb-off wrap with 4-byte-aligned (non-4KiB-aligned) cb-base:
+  ;; cb-base = #x20004, cb-off = #xFFFFFFF8 -> writes #x10001FFFC, #x100020000, then wraps to #x20004..#x20010
+  (let ((n 0) (pb-wrap #x1D000) (cb-base #x20004))
+    (flet ((emit (w)
+             (wmem-write 32 (gmmu-translate (+ pb-wrap (* 4 n))) w)
+             (setq n (+ n 1))))
+      (emit (pb-header 1 0 (mxr :3d set-constant-buffer-selector-a) 4))
+      (emit #x4000) (emit 0) (emit cb-base) (emit #xFFFFFFF8)
+      (emit (pb-header 3 0 (mxr :3d load-constant-buffer 0) 6))
+      (dotimes (i 6) (emit (+ #xBEEF0000 i))))
+    (maxwell-submit-begin ch 1 0 +no-syncpt+ 0)
+    (maxwell-submit-entry (logior pb-wrap (ash n 42)))
+    (maxwell-run 0)
+    (unless (and (= (wmem-read 32 (gmmu-translate #x10001FFFC)) #xBEEF0000)
+                 (= (wmem-read 32 (gmmu-translate #x100020000)) #xBEEF0001)
+                 (= (wmem-read 32 (gmmu-translate #x20004)) #xBEEF0002)
+                 (= (wmem-read 32 (gmmu-translate #x20008)) #xBEEF0003)
+                 (= (wmem-read 32 (gmmu-translate #x2000C)) #xBEEF0004)
+                 (= (wmem-read 32 (gmmu-translate #x20010)) #xBEEF0005)
+                 (= (reg-3d ch load-constant-buffer-offset) #x10))
+      (setq diffs (+ diffs 1))))
+  ;; Pending MME macro immediately before LOAD_CONSTANT_BUFFER burst: must flush macro first
+  (mx-mme-set-ptr ch 0)
+  (mx-model-case
+    (:ga10f
+     ;; MME2 96-bit end-next exit group + delay group
+     (mx-mme-load-code ch 1) (mx-mme-load-code ch 0) (mx-mme-load-code ch 0)
+     (mx-mme-load-code ch 0) (mx-mme-load-code ch 0) (mx-mme-load-code ch 0))
+    (t
+     ;; MME1 macro: set method = LOAD_CONSTANT_BUFFER_OFFSET (#x8E3) with exit bit, delay slot emits param0 (r1)
+     (mx-mme-load-code ch (logior 1 (ash 2 4) (ash 1 7) (ash (mxr :3d load-constant-buffer-offset) 14)))
+     (mx-mme-load-code ch (logior (ash 4 4) (ash 1 11)))))
+  (mx-mme-set-start-ptr ch 0)
+  (mx-mme-load-start ch 0)
+  (let ((n 0) (pb-mme #x1E000) (cb-mme #x32000) (macros-before *mx-macros*))
+    (flet ((emit (w)
+             (wmem-write 32 (gmmu-translate (+ pb-mme (* 4 n))) w)
+             (setq n (+ n 1))))
+      (emit (pb-header 1 0 (mxr :3d set-constant-buffer-selector-a) 4))
+      (emit #x2000) (emit 0) (emit cb-mme) (emit 0)
+      (emit (pb-header 1 0 (mxr :3d call-mme-macro) 1))
+      (emit #x40)                       ; on GM20B, macro sets cb-off to #x40 before CB burst
+      (emit (pb-header 3 0 (mxr :3d load-constant-buffer 0) 4))
+      (dotimes (i 4) (emit (+ #x44440000 i))))
+    (maxwell-submit-begin ch 1 0 +no-syncpt+ 0)
+    (maxwell-submit-entry (logior pb-mme (ash n 42)))
+    (maxwell-run 0)
+    (let ((expect-off (mx-model-case (:ga10f 0) (t #x40))))
+      (unless (and (= *mx-macros* (+ macros-before 1))
+                   (= (aref *mx-mme-collecting* ch) 0)
+                   (= (wmem-read 32 (gmmu-translate (+ cb-mme expect-off))) #x44440000)
+                   (= (wmem-read 32 (gmmu-translate (+ cb-mme expect-off 12))) #x44440003))
+        (setq diffs (+ diffs 1)))))
   (pp-check "puller-cb-burst" diffs))
 
-;;; ---- 3. Inline-to-memory (I2M) linear burst upload + trailing bytes + semaphore ----
+;;; ---- 3. Inline-to-memory (I2M) linear burst upload (prefetched + live SYNC, trailing bytes, pending MME, semaphore) ----
 (maxwell-reset)
 (gmmu-map 0 +guest+ #x80000 0)
 (let ((ch 21)
       (pb #x10000)
       (dst-opt #x20000)
+      (dst-sync #x24000)
       (dst-ref #x28000)
       (sem #x30000)
       (size 6147)                       ; 1536 full words + 3 trailing bytes, crossing 4 KiB page
       (nwords 1537)
       (diffs 0))
+  ;; Initialize guard bytes past end with a known sentinel so out-of-bounds writes are caught
+  (dotimes (k 8)
+    (wmem-write 8 (gmmu-translate (+ dst-opt size k)) #xAA)
+    (wmem-write 8 (gmmu-translate (+ dst-sync size k)) #xAA)
+    (wmem-write 8 (gmmu-translate (+ dst-ref size k)) #xAA))
   (let ((n 0)
         (exec (logior (mxv :i2m launch-dma dst-memory-layout pitch)
                       (ash (mxv :i2m launch-dma completion-type release-semaphore) 4)
@@ -174,10 +227,16 @@
       (emit (pb-header 3 0 (mxr :3d load-inline-data) nwords))
       (dotimes (i nwords)
         (emit (wrap 32 (+ #x13572468 (* i #x01010101))))))
-    ;; Optimized burst via prefetched pushbuffer
+    ;; Optimized burst via prefetched pushbuffer (use-pool = 1)
     (pp-reset-wrote)
     (maxwell-submit-begin ch 1 0 +no-syncpt+ 0)
     (maxwell-submit-entry (logior pb (ash n 42)))
+    (maxwell-run 0)
+    ;; Optimized burst via live SYNC pushbuffer (use-pool = 0, exercises 64-bit PA path)
+    (wmem-write 32 (gmmu-translate (+ pb (* 4 10))) dst-sync)
+    (wmem-write 32 (gmmu-translate sem) 0)
+    (maxwell-submit-begin ch 1 0 +no-syncpt+ 0)
+    (maxwell-submit-entry (logior pb (ash n 42) (ash 1 63)))
     (maxwell-run 0)
     ;; Naive byte-by-byte reference
     (dotimes (i nwords)
@@ -186,16 +245,51 @@
           (let ((o (+ (* 4 i) k)))
             (when (< o size)
               (wmem-write 8 (gmmu-translate (+ dst-ref o)) (ldb (byte 8 (* 8 k)) v)))))))
-    ;; Compare every byte + guard byte past end + completion semaphore
+    ;; Compare every byte + guard bytes past end + completion semaphore for both prefetched and live SYNC
     (dotimes (b (+ size 8))
-      (unless (= (wmem-read 8 (gmmu-translate (+ dst-opt b)))
-                 (wmem-read 8 (gmmu-translate (+ dst-ref b))))
-        (setq diffs (+ diffs 1))))
+      (let ((ref-b (wmem-read 8 (gmmu-translate (+ dst-ref b)))))
+        (unless (= (wmem-read 8 (gmmu-translate (+ dst-opt b))) ref-b) (setq diffs (+ diffs 1)))
+        (unless (= (wmem-read 8 (gmmu-translate (+ dst-sync b))) ref-b) (setq diffs (+ diffs 1)))))
     (unless (= (wmem-read 32 (gmmu-translate sem)) #x77665544)
+      (setq diffs (+ diffs 1))))
+  ;; Pending MME macro immediately before LOAD_INLINE_DATA burst: must flush macro before reading I2M state
+  (mx-mme-set-ptr ch 0)
+  (mx-model-case
+    (:ga10f
+     (mx-mme-load-code ch 1) (mx-mme-load-code ch 0) (mx-mme-load-code ch 0)
+     (mx-mme-load-code ch 0) (mx-mme-load-code ch 0) (mx-mme-load-code ch 0))
+    (t
+     ;; MME1 macro: launch I2M (0x6C) with param0 (pitch layout) so I2M is only armed when macro flushes
+     (mx-mme-load-code ch (logior 1 (ash 2 4) (ash 1 7) (ash (mxr :3d launch-dma) 14)))
+     (mx-mme-load-code ch (logior (ash 4 4) (ash 1 11)))))
+  (mx-mme-set-start-ptr ch 0)
+  (mx-mme-load-start ch 0)
+  (let ((n 0) (pb-mme #x1E000) (dst-mme #x34000) (macros-before *mx-macros*))
+    (flet ((emit (w)
+             (wmem-write 32 (gmmu-translate (+ pb-mme (* 4 n))) w)
+             (setq n (+ n 1))))
+      (emit (pb-header 1 0 (mxr :3d line-length-in) 5))
+      (emit 16) (emit 1) (emit 0) (emit dst-mme) (emit 16)
+      (mx-model-case
+        (:ga10f
+         (emit (pb-header 1 0 (mxr :3d launch-dma) 1))
+         (emit (mxv :i2m launch-dma dst-memory-layout pitch)))
+        (t nil))
+      (emit (pb-header 1 0 (mxr :3d call-mme-macro) 1))
+      (emit (mxv :i2m launch-dma dst-memory-layout pitch))
+      (emit (pb-header 3 0 (mxr :3d load-inline-data) 4))
+      (dotimes (i 4) (emit (+ #x88880000 i))))
+    (maxwell-submit-begin ch 1 0 +no-syncpt+ 0)
+    (maxwell-submit-entry (logior pb-mme (ash n 42)))
+    (maxwell-run 0)
+    (unless (and (= *mx-macros* (+ macros-before 1))
+                 (= (aref *mx-mme-collecting* ch) 0)
+                 (= (wmem-read 32 (gmmu-translate dst-mme)) #x88880000)
+                 (= (wmem-read 32 (gmmu-translate (+ dst-mme 12))) #x88880003))
       (setq diffs (+ diffs 1))))
   (pp-check "i2m-linear-burst" diffs))
 
-;;; ---- 4. DMA page-span copies (forward, backward overlapping, unaligned tail, block-linear) ----
+;;; ---- 4. DMA page-span copies (forward, backward overlapping, block-linear, forward + backward zero-fill) ----
 (maxwell-reset)
 (gmmu-map 0 +guest+ #x80000 0)
 (let ((src #x10000)
@@ -203,10 +297,9 @@
       (dst-ref #x28000)
       (len 6203)                        ; > 4 KiB, non-multiple of 8
       (diffs 0))
-  ;; Fill source with deterministic pattern
   (dotimes (b len)
     (wmem-write 8 (gmmu-translate (+ src b)) (logand (+ (* b 29) 7) #xFF)))
-  ;; Forward pitch-to-pitch copy via mx-dma-copy-line-raw
+  ;; Forward pitch-to-pitch copy
   (setf (aref *mx-dma-bl* 0) 0 (aref *mx-dma-bl* 1) 0
         (aref *mx-dma-ox* 0) 0 (aref *mx-dma-ox* 1) 0)
   (mx-dma-copy-line-raw len 1 src dst-opt 0)
@@ -229,12 +322,36 @@
       (unless (= (wmem-read 8 (gmmu-translate (+ ov-opt b)))
                  (wmem-read 8 (gmmu-translate (+ ov-ref b))))
         (setq diffs (+ diffs 1)))))
-  ;; Out-of-bounds zero-fill (src-in = 0, forward and backward)
-  (let ((z-opt #x40000))
+  ;; Out-of-bounds zero-fill (src-in = 0), both forward (back = 0) and backward (back = 1)
+  (let ((zf-opt #x40000) (zb-opt #x44000))
     (dotimes (b (+ len 16))
-      (wmem-write 8 (gmmu-translate (+ z-opt b)) #xCC))
-    (mx-dma-copy-line-raw len 0 0 z-opt 0)
+      (wmem-write 8 (gmmu-translate (+ zf-opt b)) #xCC)
+      (wmem-write 8 (gmmu-translate (+ zb-opt b)) #xDD))
+    (mx-dma-copy-line-raw len 0 0 zf-opt 0)
+    (mx-dma-copy-line-raw len 0 0 zb-opt 1)
     (dotimes (b len)
-      (unless (= (wmem-read 8 (gmmu-translate (+ z-opt b))) 0) (setq diffs (+ diffs 1))))
-    (unless (= (wmem-read 8 (gmmu-translate (+ z-opt len))) #xCC) (setq diffs (+ diffs 1))))
+      (unless (= (wmem-read 8 (gmmu-translate (+ zf-opt b))) 0) (setq diffs (+ diffs 1)))
+      (unless (= (wmem-read 8 (gmmu-translate (+ zb-opt b))) 0) (setq diffs (+ diffs 1))))
+    (unless (= (wmem-read 8 (gmmu-translate (+ zf-opt len))) #xCC) (setq diffs (+ diffs 1)))
+    (unless (= (wmem-read 8 (gmmu-translate (+ zb-opt len))) #xDD) (setq diffs (+ diffs 1))))
+  ;; Block-linear destination (*mx-dma-bl* 1 = 1) vs byte-by-byte mx-dma-at reference
+  (let ((bl-opt #x50000) (bl-ref #x58000) (bl-w 256) (bl-h 16))
+    (setf (aref *mx-dma-base* 0) src (aref *mx-dma-bl* 0) 0 (aref *mx-dma-pitch* 0) bl-w
+          (aref *mx-dma-ox* 0) 0 (aref *mx-dma-oy* 0) 0
+          (aref *mx-dma-base* 1) bl-opt (aref *mx-dma-bl* 1) 1 (aref *mx-dma-wb* 1) bl-w
+          (aref *mx-dma-h* 1) bl-h (aref *mx-dma-z* 1) 0 (aref *mx-dma-bh* 1) 0
+          (aref *mx-dma-bd* 1) 0 (aref *mx-dma-ox* 1) 0 (aref *mx-dma-oy* 1) 0)
+    (dotimes (y bl-h)
+      (mx-dma-copy-line-raw bl-w 1 (mx-dma-line-yz 0 y) (mx-dma-line-yz 1 y) 0))
+    ;; Reference byte-by-byte into bl-ref
+    (setf (aref *mx-dma-base* 1) bl-ref)
+    (dotimes (y bl-h)
+      (dotimes (b bl-w)
+        (wmem-write 8 (gmmu-translate (mx-dma-at 1 y b))
+                    (wmem-read 8 (gmmu-translate (+ src (* y bl-w) b))))))
+    (let ((surf-bytes (mx-bl-size bl-w bl-h 1 0 0)))
+      (dotimes (i surf-bytes)
+        (unless (= (wmem-read 8 (gmmu-translate (+ bl-opt i)))
+                   (wmem-read 8 (gmmu-translate (+ bl-ref i))))
+          (setq diffs (+ diffs 1))))))
   (pp-check "dma-page-span" diffs))

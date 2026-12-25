@@ -152,7 +152,8 @@
   "Bulk LOAD_CONSTANT_BUFFER burst of N words on channel CH from *MX-PB-POOL* (USE-POOL=1) or guest PA SRC-PA -> words consumed."
   (declare (type (unsigned-byte 32) ch m pool-idx n) (type (unsigned-byte 8) mode use-pool)
            (type (unsigned-byte 64) src-pa))
-  (mx-mme-flush ch)
+  (when (/= (aref *mx-mme-collecting* ch) 0)
+    (return-from mx-3d-cb-burst 0))
   (let* ((cb-base (logior (ash (mxf :3d set-constant-buffer-selector-b address-upper
                                     (reg-3d ch set-constant-buffer-selector-b))
                                32)
@@ -171,13 +172,15 @@
       (return-from mx-3d-cb-burst 0))
     (loop while (< done n) do
       (let* ((cur-off (wrap 32 (+ cb-off (* 4 done))))
+             (wrap-words (ash (- #x100000000 (the (unsigned-byte 64) cur-off)) -2))
              (dst-gva (+ cb-base cur-off))
              (pg-words (ash (- 4096 (logand dst-gva #xFFF)) -2))
              (rem (- n done))
-             (chunk (if (< rem pg-words) rem pg-words))
+             (chunk (min rem pg-words (wrap 32 (min wrap-words #xFFFFFFFF))))
              (chunk-bytes (* 4 chunk)))
         (declare (type (unsigned-byte 32) cur-off pg-words rem chunk chunk-bytes)
-                 (type (unsigned-byte 64) dst-gva))
+                 (type (unsigned-byte 64) wrap-words dst-gva))
+        (when (= chunk 0) (return))
         ;; Guard against syncpt shim pages or MMIO syncpt window
         (when (or (and (< dst-gva #x1000300) (> (+ dst-gva chunk-bytes) #x1000000))
                   (and (/= *sp-gva-lo* 0) (< dst-gva *sp-gva-hi*) (> (+ dst-gva chunk-bytes) *sp-gva-lo*)))
