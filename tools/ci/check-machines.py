@@ -86,10 +86,11 @@ DEFAULT_CASES = (
     ('ps3', 'adreno', ()),
     ('ps4', 'vk', ()),
     ('ps5', 'vk', ()),
-    ('nx', 'vk', ('gpuvk-sm53.lisp', 'gpudraw.lisp', 'gpuvk-prog.lisp')),
+    ('nx', 'vk', ('gpuvk-sm53.lisp', 'gpuvk-prog.lisp')),
     ('nx', 'sw', ()),
     ('nx', 'i915', ()),
-    ('ounce', 'vk', ('gpuvk-sm86.lisp', 'gpudraw.lisp', 'gpuvk-prog.lisp')),
+    ('ounce', 'vk', ('gpuvk-sm86.lisp', 'gpuvk-prog.lisp')),
+    ('dreamcast', 'dx12', ()),
     ('ps2', 'vk', ()),
     ('ps2', 'sw', ()),
     ('n64', 'vk', ()),
@@ -140,6 +141,22 @@ def left_out_of(machine: str, card: str):
 
 # the last files of a kit whose presenter's API has no driver (cmake/kit.cmake, xspe_gpu_none)
 NO_DRIVER = ('src/hostisa/body.lisp', 'src/hostisa/gpu/none.lisp')
+
+# When a case leaves out gpuvk-prog.lisp (which depends on the SAT shader translator
+# gpuvk-sm53.lisp or gpuvk-sm86.lisp), keep gpudraw.lisp loaded and stub only the two
+# program-translation entry points gpudraw.lisp calls, returning non-constant values so
+# ctil --check still lowers the full draw/clear/writeback/present paths.
+MXVK_PROG_STUB = """(in-package :dev.gpu.nvgpu)
+(defun mx-vk-program (p ch stage &optional (key 0))
+  (declare (type present:present p) (type (unsigned-byte 32) ch)
+           (type (unsigned-byte 8) stage) (type (unsigned-byte 64) key)
+           (ignore p))
+  (logxor ch (ash stage 32) key))
+(defun mx-vk-comp-dispatch (p ch)
+  (declare (type present:present p) (type (unsigned-byte 32) ch)
+           (ignore p))
+  (logand ch 1))
+"""
 
 RESOLVE_CMAKE = r"""cmake_minimum_required(VERSION 3.28)
 set(CMAKE_SOURCE_DIR "${SRC}")
@@ -378,13 +395,13 @@ def resolve(root: Path, cmake: str, work_dir: Path, script: Path, machine: str, 
     r = subprocess.run(
         [
             cmake,
-            f'-DSRC={root}',
-            f'-DBIN={mdir}',
+            f'-DSRC={root.as_posix()}',
+            f'-DBIN={mdir.as_posix()}',
             f'-DMACHINE={machine}',
             f'-DGPU={gpu}',
-            f'-DOUT={files_out}',
+            f'-DOUT={files_out.as_posix()}',
             f'-DMODES={int(modes)}',
-            f'-DNO_DRIVER={";".join(str(root / f) for f in NO_DRIVER)}',
+            f'-DNO_DRIVER={";".join((root / f).as_posix() for f in NO_DRIVER)}',
             '-P',
             str(script),
         ],
@@ -580,6 +597,13 @@ def run_case(
         return (machine, gpu, False, 0, t1 - t0, 0.0, why)
     left_out = [f for f in files if os.path.basename(f) in exclude]
     files = [f for f in files if f not in left_out]
+    if any(os.path.basename(f) == 'gpuvk-prog.lisp' for f in left_out) and any(
+        os.path.basename(f) == 'gpudraw.lisp' for f in files
+    ):
+        stub = mdir / 'gen' / 'mxvkprog.lisp'
+        write_if_changed(stub, MXVK_PROG_STUB)
+        idx = next(i for i, f in enumerate(files) if os.path.basename(f) == 'gpudraw.lisp')
+        files.insert(idx + 1, stub.as_posix())
 
     if names is not None:
         ok, needed = names

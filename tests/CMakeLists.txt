@@ -2658,6 +2658,8 @@ if(Python3_Interpreter_FOUND)
         endforeach()
         add_test(NAME ci_check_machines_selftest COMMAND ${Python3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tools/ci/test-check-machines.py $<TARGET_FILE:ctil>)
+        add_test(NAME ci_check_machines_draw_reach COMMAND ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tests/tools/test_check_machines_draw_reach.py $<TARGET_FILE:ctil>)
         # the hash by which these sweeps compare keeps every difference, and the evaluator that they keep loaded
         add_test(NAME ci_sweep_hash COMMAND ${Python3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tools/ci/test-sweep-hash.py $<TARGET_FILE:ctil>)
