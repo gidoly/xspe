@@ -457,7 +457,7 @@
                                          (host-vkp-copy-image-mip mc (logior lv (ash sl 8)) mimg lw lh))))))))
                          (host-vkp-image-use mc 1)
                          (setf (aref (vkc-crop-rt-gen c) slot) gh)))
-                     (return-from present-tex-rt-lookup (values 1 mc)))))))))))
+                     (return-from present-tex-rt-lookup (values 1 mc))))))))))))
   (values 0 0))
 
 (defun present-vk-tex-find (p gva code w h depth-or-layers levels layout tile-key pitch total-bytes)

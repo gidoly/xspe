@@ -146,11 +146,14 @@
              (present-dx12-stage-ssbos p #x100000000 1) 1)
       (let ((cnt-before (gfx-win-wb-count))
             (next-before (gfx-win-wb-next-word)))
-        ;; 4a. u1 16 MiB word overflow: 1 new window of 16 MiB cannot fit alongside existing words
+        ;; 4a. u1 64 MiB word overflow: 4x16 MiB + 4 KiB cannot fit alongside existing words
         (gfx-win-reset)
         (gfx-win-add #x700000 4096)
         (gfx-win-add #x800000 (* 16 1024 1024))
-        (check "u1 16 MiB overflow returns 0 cleanly"
+        (gfx-win-add #x1800000 (* 16 1024 1024))
+        (gfx-win-add #x2800000 (* 16 1024 1024))
+        (gfx-win-add #x3800000 (* 16 1024 1024))
+        (check "u1 64 MiB overflow returns 0 cleanly"
                (present-dx12-stage-ssbos p #x100000000 1) 0)
         (check "u1 overflow leaves wb count unchanged" (gfx-win-wb-count) cnt-before)
         (check "u1 overflow leaves wb next-word unchanged" (gfx-win-wb-next-word) next-before)

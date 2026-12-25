@@ -107,6 +107,7 @@ _Static_assert(DX12P_IN_FLIGHT == 2u, "src/hostisa/gpu/dx12body.lisp has another
 #define DX12P_UPLOAD_MIN (1u * 1024u * 1024u)
 #define DX12P_TEX_STAGE_SIZE (64u * 1024u * 1024u)
 #define DX12P_WRITEBACK_SIZE (16u * 1024u * 1024u)
+#define DX12P_SSBO_SIZE      (64u * 1024u * 1024u)
 #define DX12P_BARRIER_BATCH_MAX 32u
 
 struct dx12p_target {
@@ -216,7 +217,8 @@ static struct {
 	ID3D12Resource *wb_staging;
 	uint64_t wb_staging_cap;
 	uint8_t *wb_ptr;
-	/* Compute/shader storage window UAV buffer (u1, 16 MiB raw RWByteAddressBuffer) */
+	uint64_t wb_ptr_cap;
+	/* Compute/shader storage window UAV buffer (u1, 64 MiB raw RWByteAddressBuffer) */
 	ID3D12Resource *ssbo_buf;
 	D3D12_RESOURCE_STATES ssbo_state;
 	int wb_pending;
@@ -685,9 +687,19 @@ static int ensure_read_buffer(uint64_t bytes, uint32_t w, uint32_t h)
 
 static int ensure_wb_staging(uint64_t bytes)
 {
+	if (bytes > P.wb_ptr_cap) {
+		uint8_t *np = (uint8_t *)realloc(P.wb_ptr, (size_t)bytes);
+		if (!np)
+			return -1;
+		P.wb_ptr = np;
+		P.wb_ptr_cap = bytes;
+	}
 	if (P.wb_staging && P.wb_staging_cap >= bytes)
 		return 0;
 	if (P.wb_staging) {
+		if (P.recording)
+			CTIL_N(host_dx12p_flush)();
+		CTIL_N(host_dx12p_wait)();
 		ID3D12Resource_Release(P.wb_staging);
 		P.wb_staging = NULL;
 		P.wb_staging_cap = 0;
@@ -1509,6 +1521,7 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 		CTIL_N(host_dx12p_close)();
 		return -1;
 	}
+	P.wb_ptr_cap = DX12P_WRITEBACK_SIZE;
 	{
 		D3D12_HEAP_PROPERTIES hp;
 		D3D12_RESOURCE_DESC rd;
@@ -1517,7 +1530,7 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 		hp.Type = D3D12_HEAP_TYPE_DEFAULT;
 		memset(&rd, 0, sizeof rd);
 		rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-		rd.Width = DX12P_WRITEBACK_SIZE;
+		rd.Width = DX12P_SSBO_SIZE;
 		rd.Height = 1;
 		rd.DepthOrArraySize = 1;
 		rd.MipLevels = 1;
@@ -1533,7 +1546,7 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 			uav.Format = DXGI_FORMAT_R32_TYPELESS;
 			uav.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
 			uav.Buffer.FirstElement = 0;
-			uav.Buffer.NumElements = DX12P_WRITEBACK_SIZE / 4u;
+			uav.Buffer.NumElements = DX12P_SSBO_SIZE / 4u;
 			uav.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
 			ID3D12Device_CreateUnorderedAccessView(
 				P.dev, P.ssbo_buf, NULL, &uav,
@@ -1613,6 +1626,7 @@ void CTIL_N(host_dx12p_close)(void)
 	P.ssbo_state = D3D12_RESOURCE_STATE_COMMON;
 	free(P.wb_ptr);
 	P.wb_ptr = NULL;
+	P.wb_ptr_cap = 0;
 	if (P.tex_stage_buf) {
 		ID3D12Resource_Unmap(P.tex_stage_buf, 0, NULL);
 		ID3D12Resource_Release(P.tex_stage_buf);
@@ -3137,7 +3151,7 @@ void CTIL_N(host_dx12p_bind_uav_u1)(uint32_t dst_off, uint32_t upload_off, uint3
 	}
 	if (bytes > 0u) {
 		aligned = (bytes + 3u) & ~3u;
-		if ((uint64_t)dst_off + aligned <= DX12P_WRITEBACK_SIZE &&
+		if ((uint64_t)dst_off + aligned <= DX12P_SSBO_SIZE &&
 		    (uint64_t)upload_off + aligned <= P.upload_size) {
 			if (P.ssbo_state != D3D12_RESOURCE_STATE_COPY_DEST) {
 				queue_transition_barrier(P.ssbo_buf, P.ssbo_state, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -3166,7 +3180,7 @@ void CTIL_N(host_dx12p_cs_barrier)(void)
 
 uint64_t CTIL_N(host_dx12p_ssbo_gpu_va)(uint32_t offset)
 {
-	if (!P.open || !P.ssbo_buf || offset >= DX12P_WRITEBACK_SIZE)
+	if (!P.open || !P.ssbo_buf || offset >= DX12P_SSBO_SIZE)
 		return 0;
 	CTIL_N(dx12_cmd_lock)();
 	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
@@ -3189,7 +3203,7 @@ int32_t CTIL_N(host_dx12p_read_ssbo)(uint32_t src_off, uint32_t bytes)
 {
 	uint64_t need_cap;
 	if (!P.open || !P.ssbo_buf || bytes == 0u ||
-	    (uint64_t)src_off + bytes > DX12P_WRITEBACK_SIZE || bytes > DX12P_WRITEBACK_SIZE)
+	    (uint64_t)src_off + bytes > DX12P_SSBO_SIZE || bytes > DX12P_SSBO_SIZE)
 		return -1;
 	if (P.wb_pending && P.wb_fence_val > 0) {
 		wait_fence_value(P.wb_fence_val);
@@ -3389,7 +3403,7 @@ void CTIL_N(host_dx12p_wb_to_wmem)(uint32_t wb_off, uint64_t ea, uint32_t bytes)
 	const uint8_t *src;
 	uint8_t *dst;
 	uint32_t done = 0;
-	if (!P.wb_ptr || bytes == 0 || (uint64_t)wb_off + bytes > P.wb_staging_cap)
+	if (!P.wb_ptr || bytes == 0 || (uint64_t)wb_off + bytes > P.wb_ptr_cap)
 		return;
 	src = (const uint8_t *)P.wb_ptr + wb_off;
 	dst = CTIL_N(wmem_span)(ea, bytes);

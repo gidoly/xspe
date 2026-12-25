@@ -2301,7 +2301,7 @@
    Pre-checks u1 word capacity, GFX-WIN-WB entry capacity, and upload ring space atomically before mutating state."
   (declare (type present p) (type u64 va-limit) (type u32 win-written))
   (let* ((wcount (gfx-win-count))
-         (max-words (* 4 1024 1024))
+         (max-words (* 16 1024 1024))
          (next (gfx-win-wb-next-word))
          (sim-next next)
          (new-wb 0)

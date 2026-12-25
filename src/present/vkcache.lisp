@@ -360,7 +360,7 @@
             (vkc-crop-next c) (mod (+ slot 1) (+vkcache-crops+)))
       (values img slot))))
 
-(defun present-target-mipchain-get (p rt0-image w h layers levels vkf &optional (flags 0))
+(defun present-target-mipchain-get (p rt0-image w h layers levels vkf flags)
   "Allocate or reuse a cached Vulkan multi-mip/array/cube Texture2D (W x H, LAYERS, LEVELS, VKF, FLAGS) keyed by RT0-IMAGE -> (values image slot)."
   (declare (type present p) (type (unsigned-byte 32) rt0-image w h layers levels vkf flags))
   (let ((c *present-vkcache*))
