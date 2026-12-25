@@ -907,6 +907,23 @@
 (declaim (type u1 *present-targets-cut-said*))
 (defvar *present-targets-cut-said* 0)
 
+(declaim (type u1 *present-depth-clip-control-said*)
+         (type u64 *present-depth-clip-control-dropped*))
+(defvar *present-depth-clip-control-said* 0)
+(defvar *present-depth-clip-control-dropped* 0)
+
+(defun present-note-depth-clip-control (g)
+  "count and say once when G asks for z in [-w, w] (depth-negative-one) on a device without VK_EXT_depth_clip_control"
+  (declare (type gfx g))
+  (when (and (= (gfx-ref g raster depth-negative-one) 1)
+             (= (vk-on "VK_EXT_depth_clip_control") 0))
+    (setq *present-depth-clip-control-dropped* (+ *present-depth-clip-control-dropped* 1))
+    (when (= *present-depth-clip-control-said* 0)
+      (setq *present-depth-clip-control-said* 1)
+      (host-write-string "present: a pipeline asks for z in [-w, w] (depth-negative-one), and this device has no VK_EXT_depth_clip_control: vertices with z in [-w, 0) will clip (further drops counted)")
+      (host-newline)))
+  nil)
+
 (defun present-note-targets-cut (g)
   "say once that the state G writes a colour target past the host limit: it stays undrawn"
   (declare (type gfx g))
@@ -1398,6 +1415,7 @@
           (gfx-ref cg raster discard) 0 (gfx-ref cg raster cull-mode) (gfx-code cull-mode none)
           (gfx-ref cg raster polygon-mode-front) (gfx-code polygon-mode fill)
           (gfx-ref cg raster polygon-mode-back) (gfx-code polygon-mode fill)
+          (gfx-ref cg raster depth-negative-one) 0
           (gfx-ref cg depth test) 0 (gfx-ref cg depth write) 0 (gfx-ref cg depth bounds-test) 0
           (gfx-ref cg stencil test) 0 (gfx-ref cg alpha-test enable) 0
           (gfx-ref cg multisample samples) 1 (gfx-ref cg multisample alpha-to-coverage) 0
@@ -1550,6 +1568,7 @@
     ;; ones may still be in the frame's commands
     (unless (present-pipeline-room-p p)
       (return-from present-pipeline 0))
+    (present-note-depth-clip-control gfx)
     (let ((handle (vk-emit-graphics-pipeline *present-arena* (pr-device p) (pr-layout p) gfx (present-dynamic))))
       (vka-reset *present-arena*)
       (unless (= handle 0)

@@ -314,11 +314,15 @@
       (vk-set a VkRect2D (vk-elt VkRect2D scissors s)
               :offset.x (gs scissor s x) :offset.y (gs scissor s y)
               :extent.width (gs scissor s width) :extent.height (gs scissor s height)))
-    ;; clip z in [-w, w] (VK_EXT_depth_clip_control): chained only when asked for, the extension then enabled
-    (vk-set a VkPipelineViewportDepthClipControlCreateInfoEXT dcc :negative-one-to-one (gs raster depth-negative-one))
-    (vk-set a VkPipelineViewportStateCreateInfo vs :p-next (if (= (gs raster depth-negative-one) 1) dcc 0)
-            :viewport-count (gs viewport count) :p-viewports viewports
-            :scissor-count (gs scissor count) :p-scissors scissors)
+    ;; clip z in [-w, w] (VK_EXT_depth_clip_control): chained only when asked for and enabled on the device
+    (let ((dcc-on (if (and (= (gs raster depth-negative-one) 1)
+                           (= (vk-on "VK_EXT_depth_clip_control") 1))
+                      1 0)))
+      (declare (type (unsigned-byte 32) dcc-on))
+      (vk-set a VkPipelineViewportDepthClipControlCreateInfoEXT dcc :negative-one-to-one dcc-on)
+      (vk-set a VkPipelineViewportStateCreateInfo vs :p-next (if (= dcc-on 1) dcc 0)
+              :viewport-count (gs viewport count) :p-viewports viewports
+              :scissor-count (gs scissor count) :p-scissors scissors))
     ;; rasterization, with depth clip, provoking vertex and line stipple chained
     (vk-set a VkPipelineRasterizationLineStateCreateInfo line
             :stippled-line-enable (gs raster line-stipple) :line-stipple-factor (gs raster line-stipple-factor)

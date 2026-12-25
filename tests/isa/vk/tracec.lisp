@@ -100,6 +100,7 @@
 (format t "static void pf(float f) { uint32_t u; memcpy(&u, &f, 4); printf(\"%08X\", u); }~%")
 (format t "static void pp(const void *p) { printf(\"@%llu\", p ? (unsigned long long)((uintptr_t)p - base) : 0ULL); }~%~%")
 (format t "uint64_t CTIL_N(host_vk_arena_base)(uint8_t *bytes)~%{~%	base = (uint64_t)(uintptr_t)bytes;~%	return base;~%}~%~%")
+(format t "uint32_t CTIL_N(host_vk_on)(uint32_t key)~%{~%	(void)key;~%	return 1;~%}~%~%")
 (dolist (h *vk-hosts*)
   (dolist (m (vkc-params (vk-find-command (cdr h))))
     (let ((ty (vk-find-type (vkm-type m) nil)))

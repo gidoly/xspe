@@ -1949,20 +1949,20 @@ static int make_device(void)
 	P.fma = KIT_VK_FEATURE_SHADER_FMA_FLOAT32 && has_fma.shaderFmaFloat32 &&
 		want_extension(ext, next_n, "VK_KHR_shader_fma", names, &next);
 #endif
-	/* the depth transform in the viewport (src/isel/gxmvk.lisp's form 1): clip z in [-w, w], any depth range */
+	/* clip z in [-w, w] (VK_EXT_depth_clip_control) and unrestricted viewport depth range
+	   (VK_EXT_depth_range_unrestricted, paired with it by src/isel/gxmvk.lisp's form 1) */
 	memset(&dcc, 0, sizeof dcc);
 	dcc.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT;
-	if (has_extension(ext, next_n, "VK_EXT_depth_clip_control") &&
-	    has_extension(ext, next_n, "VK_EXT_depth_range_unrestricted")) {
+	if (has_extension(ext, next_n, "VK_EXT_depth_clip_control")) {
 		memset(&f2, 0, sizeof f2);
 		f2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
 		f2.pNext = &dcc;
 		vkGetPhysicalDeviceFeatures2(P.pd, &f2);
-		if (!dcc.depthClipControl || !want_extension(ext, next_n, "VK_EXT_depth_clip_control", names, &next) ||
-		    !want_extension(ext, next_n, "VK_EXT_depth_range_unrestricted", names, &next))
+		if (!dcc.depthClipControl || !want_extension(ext, next_n, "VK_EXT_depth_clip_control", names, &next))
 			dcc.depthClipControl = VK_FALSE;
 		dcc.pNext = NULL;
 	}
+	want_extension(ext, next_n, "VK_EXT_depth_range_unrestricted", names, &next);
 	/* a pixel's colour read in place (headers without the extension: compiled out, the device taken as without it) */
 	P.local_read = 0;
 #if XSPE_VK_HAS_KHR_DYNAMIC_RENDERING_LOCAL_READ

@@ -1222,6 +1222,7 @@
            (when (/= ,ds ,draw-serial-place)
              (setf ,draw-serial-place ,ds)
              (when (or (= ,pso-dirty-place 1) (= (vgx-direct-pso ,cv) 0))
+               (present-note-depth-clip-control ,vg)
                (let ((,old (vgx-direct-pso ,cv))
                      (,np (vk-emit-graphics-pipeline ,a (pr-device ,p) (pr-layout ,p) ,vg (present-dynamic))))
                  (declare (type u64 ,old ,np))

@@ -571,6 +571,7 @@
       (return-from present-pipeline-by-key cached))
     (unless (present-pipeline-room-p p)
       (return-from present-pipeline-by-key 0))
+    (present-note-depth-clip-control gfx)
     (let ((handle (vk-emit-graphics-pipeline *present-arena* (pr-device p) (pr-layout p) gfx (present-dynamic))))
       (vka-reset *present-arena*)
       (unless (= handle 0)

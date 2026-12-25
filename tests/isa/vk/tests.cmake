@@ -80,6 +80,7 @@ xspe_eval_test(vk_ops ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/ops.lisp)
 # the emitter against the reference Vulkan (DEFVK semantics): state ->
 # pipeline -> state, dynamic commands, events
 xspe_eval_test(vk_emit_sem ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/state.lisp ${vk_dir}/emitsem.lisp)
+xspe_eval_test(vk_depth_clip_control ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/state.lisp ${vk_dir}/depth_clip_control.lisp)
 
 if(XSPE_VULKAN_INCLUDE)
     # the emitter lowered to C, against a trace resolute built from vulkan.h:

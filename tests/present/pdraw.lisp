@@ -745,6 +745,20 @@
         (check "u8 widen first alloc ok" (not (= at1 #xFFFFFFFF)) t)
         (check "u8 widen second hits vrepack" at2 at1)
         (check "u8 widen second zero upload growth" up2 up1))
+      (setf (gfx-ref g raster depth-negative-one) 1
+            *present-depth-clip-control-said* 0
+            *present-depth-clip-control-dropped* 0
+            isa.vk:*vk-reference-off* nil)
+      (present-note-depth-clip-control g)
+      (check "dcc enabled zero drops" *present-depth-clip-control-dropped* 0)
+      (setq isa.vk:*vk-reference-off* (list (isa.vk:vk-key-hash "VK_EXT_depth_clip_control")))
+      (present-note-depth-clip-control g)
+      (check "dcc disabled logged once" *present-depth-clip-control-said* 1)
+      (check "dcc disabled count 1" *present-depth-clip-control-dropped* 1)
+      (present-note-depth-clip-control g)
+      (check "dcc disabled count 2" *present-depth-clip-control-dropped* 2)
+      (setf (gfx-ref g raster depth-negative-one) 0
+            isa.vk:*vk-reference-off* nil)
       (present-frame-end p 0)
       (present-close)
       (setq isa.vk:*vk-reference-model* nil)))

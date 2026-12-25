@@ -1,0 +1,4 @@
+enabled: neg1=1
+disabled: neg1=0
+zero: neg1=0
+[exit 0]

@@ -180,4 +180,9 @@ ok rt-tmemo invalidated
 ok u8 widen first alloc ok
 ok u8 widen second hits vrepack
 ok u8 widen second zero upload growth
+ok dcc enabled zero drops
+present: a pipeline asks for z in [-w, w] (depth-negative-one), and this device has no VK_EXT_depth_clip_control: vertices with z in [-w, 0) will clip (further drops counted)
+ok dcc disabled logged once
+ok dcc disabled count 1
+ok dcc disabled count 2
 [exit 0]
