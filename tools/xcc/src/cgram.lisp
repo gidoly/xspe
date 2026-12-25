@@ -164,7 +164,7 @@
 (defpred q-at-qual (and (ps-ok) (let ((g (cg-la 0))) (declare (type (unsigned-byte 32) g))
                                   (or (= g +g-const+) (= g +g-volatile+) (= g +g-restrict+) (= g +g-attribute+)
                                       (= g +g-declspec+) (= g +g-wincc+) (at-attr (ps i))))))
-(defpred q-at-nested (and (is "(") (not (starts-type (+ (ps i) 1))) (not (is-at (+ (ps i) 1) ")"))))
+(defpred q-at-nested (and (is "(") (nested-decl-paren-p (ps i))))
 (defpred q-at-name (and (= (tkk (ps i)) +ck-id+)
                         (or (not (starts-type (ps i))) (and (is-typedef-name (ps i)) (= named 1)))))
 (defpred q-at-lbracket (is "["))
@@ -671,7 +671,11 @@
 
 ;;; ---- actions: declarators -----------------------------------------------------------------------------------
 
-(defact a-ptr (chain-link) (setq base (ct-ptr base) q 0))
+(defact a-ptr
+  (chain-link)
+  (when (and (/= (logand (ps attr) +cs-attr-sysv+) 0) (= (ct kind base) +ct-func+))
+    (setf (ct abi base) 1))
+  (setq base (ct-ptr base) q 0))
 (defact a-ptr-const (setq q (logior q +cq-const+)))
 (defact a-ptr-volatile (setq q (logior q +cq-volatile+)))
 (defact a-ptr-restrict (setq q (logior q +cq-restrict+)))
@@ -716,12 +720,12 @@
 (defact a-pl-empty
   (setq ty (ct-new +ct-func+))
   ;; f(): unspecified parameters, variadic 2: the arguments go as named ones, promoted
-  (setf (ct base ty) ret (ct variadic ty) 2 (ct fst ty) (ct nfl))
+  (setf (ct base ty) ret (ct variadic ty) 2 (ct abi ty) (if (/= (logand saved-attr +cs-attr-sysv+) 0) 1 0) (ct fst ty) (ct nfl))
   (when (= want 1) (setf (ps np) 0))
   (setq *v* ty))
 (defact a-pl-void
   (setq ty (ct-new +ct-func+))
-  (setf (ct base ty) ret (ct fst ty) (ct nfl))
+  (setf (ct base ty) ret (ct abi ty) (if (/= (logand saved-attr +cs-attr-sysv+) 0) 1 0) (ct fst ty) (ct nfl))
   (when (= want 1) (setf (ps np) 0))
   (setq *v* ty))
 (defact a-variadic (setq variadic 1 done 1))
@@ -758,7 +762,7 @@
     (when (= want 1) (setq *kr* 1))))
 (defact a-pl-fn
   (setq ty (ct-new +ct-func+))
-  (setf (ct base ty) ret (ct variadic ty) variadic (ct fst ty) (ct nfl))
+  (setf (ct base ty) ret (ct variadic ty) variadic (ct abi ty) (if (/= (logand saved-attr +cs-attr-sysv+) 0) 1 0) (ct fst ty) (ct nfl))
   (dotimes (k np) (ct-field (ps stk (+ mk (* 2 k) 1)) (ps stk (+ mk (* 2 k))) 0))
   (setf (ct nf ty) np (ps nstk) mk)
   (when (= want 1) (setf (ps np) np))

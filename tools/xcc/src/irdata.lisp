@@ -234,8 +234,8 @@
     (unless (lw-ok) (return-from ir-host-layout 0))
     (setf (lw hostoff) off)
     (dotimes (i (lw nhost))
-      (let* ((n (lw hostname i)) (nl (name-len n)) (a (ir-data-room (+ nl 1) 1)) (sg (lw hostsig i))
-             (sl (ir-sig-len sg)) (b (ir-data-room (+ sl 1) 1)))
+      (let* ((n (lw hostname i)) (nl (if (= n +nooff+) 0 (name-len n))) (a (ir-data-room (+ nl 1) 1))
+             (sg (lw hostsig i)) (sl (ir-sig-len sg)) (b (ir-data-room (+ sl 1) 1)))
         (declare (type (unsigned-byte 32) n nl a sg sl b))
         (unless (lw-ok) (return-from ir-host-layout 0))
         (dotimes (j nl) (setf (lw data (+ a j)) (name-byte n j)))
@@ -278,6 +278,15 @@
     (lrefuse "the host function " (:name name) ", first called in the second pass")
     (return-from ir-host-function 0))
   (ir-host-add name 0))
+
+(defun ir-host-sig (at)
+  "1-based host table index of a signature-only entry for the signature at (LW SIGS AT), or 0"
+  (declare (type (unsigned-byte 32) at))
+  (dotimes (i (lw nhost))
+    (when (and (= (lw hostname i) +nooff+) (ir-sig-same (lw hostsig i) at))
+      (return-from ir-host-sig (+ i 1))))
+  (when (/= (lw hostoff) +nooff+) (return-from ir-host-sig 0))
+  (+ (ir-host-add +nooff+ 0) 1))
 
 (defun ir-host-object (name)
   "the host table's entry of the object NAME, made at its first use: its signature \"*\", its third word the

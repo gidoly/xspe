@@ -217,6 +217,37 @@
       (setf (ct base ty) fixed (ct size ty) (ct size fixed) (ct align ty) (ct size fixed)))
     ty))
 
+(defun nested-decl-paren-p (i)
+  "true when '(' at I starts a nested declarator rather than a parameter list (skipping leading attributes/calling-conv)"
+  (declare (type (unsigned-byte 32) i))
+  (let ((j (+ i 1)))
+    (declare (type (unsigned-byte 32) j))
+    (loop
+      (cond ((or (is-at j "__attribute__") (is-at j "__attribute") (is-at j "__declspec"))
+             (setq j (+ j 1))
+             (when (is-at j "(")
+               (let ((d 1))
+                 (declare (type (unsigned-byte 32) d))
+                 (setq j (+ j 1))
+                 (loop while (and (/= d 0) (/= (tkk j) +ck-eof+))
+                       do (cond ((is-at j "(") (setq d (+ d 1)))
+                                ((is-at j ")") (setq d (- d 1))))
+                          (setq j (+ j 1))))))
+            ((and (tg-win-p (ct tg))
+                  (or (is-at j "__stdcall") (is-at j "__cdecl") (is-at j "__fastcall") (is-at j "__thiscall")
+                      (is-at j "_stdcall") (is-at j "_cdecl") (is-at j "_fastcall") (is-at j "_thiscall")))
+             (setq j (+ j 1)))
+            ((at-attr j)
+             (let ((d 2))
+               (declare (type (unsigned-byte 32) d))
+               (setq j (+ j 2))
+               (loop while (and (/= d 0) (/= (tkk j) +ck-eof+))
+                     do (cond ((is-at j "[") (setq d (+ d 1)))
+                              ((is-at j "]") (setq d (- d 1))))
+                        (setq j (+ j 1)))))
+            (t (return))))
+    (and (not (starts-type j)) (not (is-at j ")")))))
+
 (defun linkage (again was now)
   "the storage class a name keeps when it is declared again ([C23] 6.2.2): a static one keeps its internal
    linkage, and one declared without extern stays defined here when an extern declaration follows"

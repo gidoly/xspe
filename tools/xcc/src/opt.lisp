@@ -1290,7 +1290,7 @@
             ((or (= op +o-call+) (= op +o-callr+) (= op +o-sys+) (= op +o-hcall+)
                  (= op +o-lda+) (= op +o-stl+) (= op +o-cas+)
                  (and (>= op +o-amoadd+) (<= op +o-fence+)))
-             (cond ((= op +o-callr+) (setf (lw w idx) (opt-pack +o-callr+ 0 0 a 0)))
+             (cond ((= op +o-callr+) (setf (lw w idx) (opt-pack +o-callr+ 0 0 a b)))
                    ((= op +o-lda+) (setf (lw w idx) (opt-pack +o-lda+ w d a 0)))
                    ((= op +o-stl+) (setf (lw w idx) (opt-pack +o-stl+ w 0 a b)))
                    ((or (= op +o-cas+) (and (>= op +o-amoadd+) (<= op +o-amoxchg+)))

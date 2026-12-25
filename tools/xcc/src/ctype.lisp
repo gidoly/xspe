@@ -36,7 +36,7 @@
   (n) (tg)
   (kind +types-cap+ (unsigned-byte 8)) (qual +types-cap+ (unsigned-byte 8)) (base +types-cap+)
   (count +types-cap+ (signed-byte 64)) (size +types-cap+) (align +types-cap+) (fst +types-cap+) (nf +types-cap+)
-  (tag +types-cap+) (variadic +types-cap+ (unsigned-byte 8)) (complete +types-cap+ (unsigned-byte 8))
+  (tag +types-cap+) (variadic +types-cap+ (unsigned-byte 8)) (abi +types-cap+ (unsigned-byte 8)) (complete +types-cap+ (unsigned-byte 8))
   (uq +types-cap+)
   (nfl) (fname +fields-cap+) (fty +fields-cap+) (foff +fields-cap+)
   (fbits +fields-cap+ (unsigned-byte 8)) (fbit +fields-cap+ (unsigned-byte 8))
@@ -54,7 +54,7 @@
       (let ((i (ct n)))
         (declare (type (unsigned-byte 32) i))
         (setf (ct n) (+ i 1)
-              (ct kind i) kind (ct qual i) 0 (ct variadic i) 0 (ct complete i) 1 (ct base i) 0 (ct count i) 0
+              (ct kind i) kind (ct qual i) 0 (ct variadic i) 0 (ct abi i) 0 (ct complete i) 1 (ct base i) 0 (ct count i) 0
               (ct size i) 0 (ct align i) 1 (ct fst i) 0 (ct nf i) 0 (ct tag i) 0 (ct uq i) i)
         i)))
 
@@ -142,7 +142,7 @@
                 (declare (type (unsigned-byte 32) i))
                 (setf (ct qual i) qq (ct base i) (ct base u) (ct count i) (ct count u) (ct size i) (ct size u)
                       (ct align i) (ct align u) (ct fst i) (ct fst u) (ct nf i) (ct nf u) (ct tag i) (ct tag u)
-                      (ct complete i) (ct complete u) (ct variadic i) (ct variadic u) (ct uq i) u)
+                      (ct complete i) (ct complete u) (ct variadic i) (ct variadic u) (ct abi i) (ct abi u) (ct uq i) u)
                 (dt-add +dt-qual+ i)
                 i))))))
 

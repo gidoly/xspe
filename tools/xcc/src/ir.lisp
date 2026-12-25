@@ -234,7 +234,7 @@
   (branch (:pick sense +o-bnz+ +o-bz+) r l))
 (defir ir-jump (r) ("jr") "go to the address in R" (word +o-jr+ 0 0 r 0))
 (defir ir-call-label (l) ("call") "call the function at label L" (branch +o-call+ 0 l))
-(defir ir-call-reg (r) ("callr") "call the function at the address in R" (word +o-callr+ 0 0 r 0))
+(defir ir-call-reg (r sig) ("callr") "call the function at the address in R (SIG: optional 1-based host signature)" (word +o-callr+ 0 0 r sig))
 (defir ir-call-host (k) ("hcall") "call entry K of the host table" (imm32 +o-hcall+ 0 k))
 (defir ir-sys (k) ("sys") "the system call K" (imm32 +o-sys+ 0 k))
 (defir ir-halt () ("halt") "no way on" (word +o-halt+ 0 0 0 0))
