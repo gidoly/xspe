@@ -32,6 +32,9 @@ if(r3000a IN_LIST XSPE_MIPS_MODELS)
     xspe_eval_test(mips_cop0 ${XSPE_CORE} ${XSPE_MIPS} ${mips_t}/cop0.lisp)
     # the GTE on values from [PSXSPX]
     xspe_eval_test(mips_gte ${XSPE_CORE} ${XSPE_MIPS} ${mips_t}/gte.lisp)
+    # optimized GTE bit-exact parity against naive PSXSPX reference across all 22 commands
+    xspe_eval_test(mips_gteopt ${XSPE_CORE} ${XSPE_MIPS} ${mips_t}/gteopt.lisp ${mips_t}/run.lisp)
+    xspe_lower_test(mips_gteopt ${XSPE_CORE} ${XSPE_MIPS} ${mips_t}/gteopt.lisp)
 endif()
 
 # The GTE and the R3000A against an independent implementation: xps1emu (the
