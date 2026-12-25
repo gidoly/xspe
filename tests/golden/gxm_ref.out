@@ -9,6 +9,10 @@ scissored pixels outside: 0 (want 0)
 blended colour: 45855 (want 45855)
 sgx reference: refused, not drawn: a vertex attribute of a format other than F32 or UNTYPED (counted; said once)
 refused draw's pixels: 0 (want 0)
+keep-mask all: 0 (want 0)
+keep-mask r-only: 65504 (want 65504)
+unpack alpha: 1065353216 (want 1065353216)
+varying loc: 991301 (want 991301)
 sgx reference: 5 draws, 300 pixels
 sgx reference: refused a vertex attribute of a format other than F32 or UNTYPED: 1
 gxm ref: 0 checks differ

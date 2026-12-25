@@ -128,5 +128,11 @@
     (setf (aref (sgx-attr-format *sgx-ref*) 0) 4)
     (t-draw 0 0 64 32 3)
     (check "refused draw's pixels" (t-pixels (lambda (x y) (declare (ignore x y)) t)) 0)
+    ;; derived DEFTEXFMT keep-mask, unpack, and varying-location helpers
+    (check "keep-mask all" (ref-keep-mask (t-format) #xF) 0)
+    (check "keep-mask r-only" (ref-keep-mask (t-format) #x2) #xFFE0)
+    (check "unpack alpha" (ref-unpack (t-format) (logior #x8000 (ash 6 10) (ash 12 5) 25) 3) #x3F800000)
+    (check "varying loc" (+ (ref-varying-location #xA000) (* 100 (ref-varying-location #x9000))
+                            (* 10000 (ref-varying-location #x40000000))) 991301)
     (ref-summary)
     (format t "gxm ref: ~D checks differ~%" bad)))

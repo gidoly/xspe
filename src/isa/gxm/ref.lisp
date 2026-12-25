@@ -80,59 +80,68 @@
 ;;; ---- the surface's formats --------------------------------------------------------------------
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun ref-pack-fields (code)
-    "((channel shift bits) ...) of the colour format CODE when it is one word of unorm fields, else nil"
-    (let ((f (find code *texfmts* :key #'tf-code)))
-      (when (and f (= (length (tf-words f)) 1) (not (tf-codec f))
-                 (every (lambda (fl) (string= (symbol-name (third fl)) "UNORM")) (rest (first (tf-words f)))))
-        (let ((hi (first (first (tf-words f)))) (out nil))
-          (dolist (fl (rest (first (tf-words f))) (nreverse out))
-            (setq hi (- hi (second fl)))
-            (push (list (symbol-name (first fl)) hi (second fl)) out)))))))
+  (defun ref-unorm-formats ()
+    "every single-word unorm colour surface DEFTEXFMT (#x15400..#x154FF)"
+    (loop for f in *texfmts*
+          when (and (<= #x15400 (tf-code f) #x154FF) (= (length (tf-words f)) 1) (not (tf-codec f))
+                    (every (lambda (fl) (string= (symbol-name (third fl)) "UNORM")) (texfmt-fields f)))
+            collect f))
 
-(defmacro define-ref-pack ()
-  "REF-PACK: each colour format of unorm fields in one word (format.lisp's), from its fields"
-  (let ((codes (loop for f in *texfmts*
-                     when (and (<= #x15400 (tf-code f) #x154FF) (ref-pack-fields (tf-code f))) collect (tf-code f))))
-    `(defun ref-pack (code r g b a)
-       "the pixel of format CODE for the F32 channels R G B A (bits) -> the value, its bytes in bits 32..35
-        (0: not a format the reference writes)"
-       (declare (type u32 code r g b a) (ignorable r g b a))
-       (case code
-         ,@(mapcar (lambda (c)
-                     (let ((fields (ref-pack-fields c))
-                           (bytes (/ (first (first (tf-words (find c *texfmts* :key #'tf-code)))) 8)))
-                       `(,c (logior (ash ,bytes 32)
-                                    ,@(mapcar (lambda (fl)
-                                                (destructuring-bind (ch shift bits) fl
-                                                  `(ash (texfmt-f32-unorm ,(cond ((string= ch "R") 'r) ((string= ch "G") 'g)
-                                                                                 ((string= ch "B") 'b) (t 'a))
-                                                                          ,bits)
-                                                        ,shift)))
-                                              fields)))))
-                   codes)
-         (otherwise 0)))))
-(define-ref-pack)
+  (defun ref-field-shift (f name)
+    (third (second (core::texfmt-field-value-form f name '((0 . p))))))
 
-(defmacro define-ref-unpack ()
-  "REF-UNPACK: channel CH (0 R, 1 G, 2 B, 3 A) of a pixel of a REF-PACK format as F32 (the surface's read,
-   blend.lisp); a channel the format has not: 0, and 1.0 for alpha *(unverified)*"
-  (let ((codes (loop for f in *texfmts*
-                     when (and (<= #x15400 (tf-code f) #x154FF) (ref-pack-fields (tf-code f))) collect (tf-code f))))
-    `(defun ref-unpack (code p ch)
-       (declare (type u32 code p ch))
-       (case code
-         ,@(mapcar (lambda (c)
-                     `(,c (case ch
-                            ,@(loop for name in '("R" "G" "B" "A") for k from 0
-                                    collect `(,k ,(let ((fl (find name (ref-pack-fields c) :key #'first :test #'string=)))
-                                                    (if fl
-                                                        (sgx-unorm-f32-form `(ldb (byte ,(third fl) ,(second fl)) p) (third fl))
-                                                        (if (= k 3) #x3F800000 0)))))
-                            (otherwise 0))))
-                   codes)
-         (otherwise 0)))))
-(define-ref-unpack)
+  (defun ref-ch-bit (fl)
+    "colour-mask bit (0 A, 1 R, 2 G, 3 B) of field FL"
+    (or (position (symbol-name (first fl)) '("A" "R" "G" "B") :test #'string=) 0)))
+
+(defmacro define-ref-formats ()
+  "Derive REF-PACK, REF-UNPACK, and REF-KEEP-MASK from GXM colour DEFTEXFMT declarations."
+  (let ((fmts (ref-unorm-formats)))
+    `(progn
+       (defun ref-pack (code r g b a)
+         "the pixel of format CODE for F32 channels R G B A (bits) -> value, bytes in bits 32..35 (0: unsupported)"
+         (declare (type u32 code r g b a) (ignorable r g b a))
+         (case code
+           ,@(loop for f in fmts
+                   collect `(,(tf-code f)
+                             (logior (ash ,(texfmt-block-bytes f) 32)
+                                     ,@(loop for fl in (texfmt-fields f)
+                                             collect `(ash (texfmt-f32-unorm ,(nth (ref-ch-bit fl) '(a r g b)) ,(second fl))
+                                                           ,(ref-field-shift f (first fl)))))))
+           (otherwise 0)))
+       (defun ref-unpack (code p ch)
+         "channel CH (0 R, 1 G, 2 B, 3 A) of pixel P in format CODE as F32; missing: 0, alpha 1.0 *(unverified)*"
+         (declare (type u32 code p ch))
+         (case code
+           ,@(loop for f in fmts
+                   collect `(,(tf-code f)
+                             (case ch
+                               ,@(loop for sym in '(r g b a) for k from 0 for fl = (texfmt-field f sym)
+                                       collect `(,k ,(if fl
+                                                         (sgx-unorm-f32-form (core::texfmt-field-value-form f (first fl) '((0 . p)))
+                                                                             (second fl))
+                                                         (if (= k 3) #x3F800000 0))))
+                               (otherwise 0))))
+           (otherwise 0)))
+       (defun ref-keep-mask (code m)
+         "32-bit mask of fields kept for colour mask M (A R G B in bits 0..3) in format CODE"
+         (declare (type u32 code m))
+         (case code
+           ,@(loop for f in fmts
+                   collect `(,(tf-code f)
+                             (logior ,@(loop for fl in (texfmt-fields f)
+                                             collect `(if (logbitp ,(ref-ch-bit fl) m) 0
+                                                          ,(ash (1- (ash 1 (second fl))) (ref-field-shift f (first fl))))))))
+           (otherwise 0))))))
+(define-ref-formats)
+
+(defmacro ref-dev-read (bytes at)
+  `(if (= ,bytes 2) (isa.usse:sgx-dev-read16 ,at) (isa.usse:sgx-dev-read32 ,at)))
+
+(defmacro ref-dev-write (bytes at val)
+  `(if (= ,bytes 2)
+       (isa.usse:sgx-dev-write16 ,at (ldb (byte 16 0) ,val))
+       (isa.usse:sgx-dev-write32 ,at (ldb (byte 32 0) ,val))))
 
 ;; the blend of a colour channel and of alpha (blend.lisp, the one description the planners match)
 (defmacro define-ref-blend ()
@@ -204,11 +213,10 @@
     (let ((words (ref-vertex-layout (isa.usse:gxp-vo1 p) (isa.usse:gxp-vo2 p))))
       (declare (type u32 words))
       (dotimes (k n)
-        (let ((index (if (= (sgx-index-format g) 0)
-                         (isa.usse:sgx-dev-read16 (wrap 32 (+ (sgx-indices g) (* 2 k))))
-                         (isa.usse:sgx-dev-read32 (wrap 32 (+ (sgx-indices g) (* 4 k))))))
-              (cpu *ref-cpu*) (base (* k +ref-vwords+)))
-          (declare (type u32 index base))
+        (let* ((ibytes (if (= (sgx-index-format g) 0) 2 4))
+               (index (ref-dev-read ibytes (wrap 32 (+ (sgx-indices g) (* ibytes k)))))
+               (cpu *ref-cpu*) (base (* k +ref-vwords+)))
+          (declare (type u32 ibytes index base))
           (isa.usse:usse-reset cpu 0)
           (when (= (ref-fetch g index) 0)
             (return-from ref-vertices 0))
@@ -240,8 +248,11 @@
 (defun ref-varying-location (id)
   "a varying's id (info & #x4000F000) -> its location (ScarletNX fragment_inputs), 99 for none"
   (declare (type u32 id))
-  (case id (#xA000 1) (#xB000 2) (#xC000 3) (#x0 4) (#x1000 5) (#x2000 6) (#x3000 7) (#x4000 8)
-    (#x5000 9) (#x6000 10) (#x7000 11) (#x8000 12) (#x9000 13) (otherwise 99)))
+  (let ((k (ash id -12)))
+    (cond ((/= (logand id #x40000FFF) 0) 99)
+          ((<= k 9) (+ k 4))
+          ((<= k 12) (- k 9))
+          (t 99))))
 
 (defun ref-inputs (p)
   "the fragment GXP P's input descriptors (ScarletNX fragment_inputs) -> 1, or 0 refused: F32
@@ -306,7 +317,7 @@
              (bank (if native (isa.usse:usse-out cpu) (isa.usse:usse-pa cpu)))
              (at (wrap 32 (+ (sgx-color-data g) (* bytes (+ x (* y (sgx-color-stride g)))))))
              (sr (aref bank o)) (sg (aref bank (+ o 1))) (sb (aref bank (+ o 2))) (sa (aref bank (+ o 3)))
-             (old (if (= bytes 2) (isa.usse:sgx-dev-read16 at) (isa.usse:sgx-dev-read32 at)))
+             (old (ref-dev-read bytes at))
              (gfx (sgx-gfx g))
              (v (if (= (gs blend 0 enable) 1)
                     ;; blended over the stored pixel (blend.lisp)
@@ -318,17 +329,9 @@
                                 (ref-blend-color op sf df sb (ref-unpack code old 2) sa da)
                                 (ref-blend-alpha (gs blend 0 alpha-op) (gs blend 0 src-alpha) (gs blend 0 dst-alpha) sa da)))
                     (ref-pack code sr sg sb sa)))
-             (m (ldb (byte 4 0) (sgx-blend-info g)))
-             ;; the colour mask (A R G B in bits 0..3) over the fields: a field kept where its channel's bit is 0
-             (keep (logior (if (logbitp 1 m) 0 (ref-pack code #x3F800000 0 0 0))
-                           (if (logbitp 2 m) 0 (ref-pack code 0 #x3F800000 0 0))
-                           (if (logbitp 3 m) 0 (ref-pack code 0 0 #x3F800000 0))
-                           (if (logbitp 0 m) 0 (ref-pack code 0 0 0 #x3F800000))))
-             (keep (ldb (byte 32 0) keep)))
-        (declare (type u64 v keep) (type u32 m at sr sg sb sa old))
-        (if (= bytes 2)
-            (isa.usse:sgx-dev-write16 at (ldb (byte 16 0) (logior (logand v (lognot keep)) (logand keep old))))
-            (isa.usse:sgx-dev-write32 at (ldb (byte 32 0) (logior (logand v (lognot keep)) (logand keep old)))))
+             (keep (ref-keep-mask code (ldb (byte 4 0) (sgx-blend-info g)))))
+        (declare (type u64 v) (type u32 keep at sr sg sb sa old))
+        (ref-dev-write bytes at (logior (logand v (lognot keep)) (logand keep old)))
         (setq *ref-pixels* (+ *ref-pixels* 1))))
     1))
 
