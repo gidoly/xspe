@@ -38,7 +38,8 @@ hands to the HLE; the A, B and C tables in RAM point there (games patch them). T
 The ROM's Kanji font, which Japanese programs draw their text from (B(51h) Krom2RawAdd gives a Shift-JIS code's glyph
 address): charsets 2 and 3 at BFC66000h and BFC69D68h as [PSXSPX] "BIOS Character Sets" places them, with OpenBIOS's
 glyphs, the public domain Shinonome 14-dot font in the BIOS's 16x15 format ([OPENBIOSFONT]), which `cmake/ps1.cmake`
-fetches at configure time; the boot puts them there (`kanji.lisp`). A build that could not fetch them says so at boot,
+fetches at configure time and embeds in `<build>/gen/ps1font.lisp` so the kit carries them with no build-machine path;
+the boot copies them into the ROM (`kanji.lisp`). A build that could not fetch them says so at boot,
 and Krom2RawAdd answers -1. The 8x15 charsets past them (ASCII, BFC7F8DEh) are not there.
 
 Guest functions the BIOS calls (event callbacks, interrupt handlers, qsort's comparison) run on the machine as the

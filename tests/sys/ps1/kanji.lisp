@@ -2,9 +2,10 @@
 ;;;; addresses B(51h) Krom2RawAdd gives for them.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; With the font's files not there to open, and with one of the wrong size,
-;;;; the boot says so and Krom2RawAdd answers -1. With the files cmake/ps1.cmake fetched
-;;;; (this test fails without them), each code's glyph index (B(53h)
+;;;; With the embedded font bytes absent (0 bytes), and with one charset of
+;;;; the wrong size, the boot says so and Krom2RawAdd answers -1. With the
+;;;; bytes cmake/ps1.cmake embedded (this test fails without them), each code's
+;;;; glyph index (B(53h)
 ;;;; Krom2Offset) and address are those of [PSXSPX] "BIOS Character Sets"
 ;;;; (charset 2 from BFC66000h, charset 3 from BFC69D68h, 1Eh bytes a glyph)
 ;;;; with the font's layout ([OPENBIOSFONT], sjis.c's newBiosTable): the
@@ -38,28 +39,24 @@
     (let ((w (glyph-row addr r)))
       (format t "    ~{~A~}~%" (loop for b from 15 downto 0 collect (if (logbitp b w) "#" "."))))))
 
-(defun font-file-path (n)
-  "the host path of the font's file N as <build>/gen/ps1font.lisp gives it, NIL when the build has none"
-  (let ((len (kanji-font-path #x7F000 n)))
-    (if (= len 0) nil (ref-host-string #x7F000 len))))
-
 (defun kanji-main ()
   (ps1-reset)
-  ;; the files not there to open: each charset said, -1
-  (bios-hardware)
-  (want "no font: B(51h)(8260h) Krom2RawAdd" (b-call #x51 #x8260) #xFFFFFFFF)
-  (want "no font: B(51h)(889Fh)" (b-call #x51 #x889F) #xFFFFFFFF)
-  (let ((p1 (font-file-path 1)) (p2 (font-file-path 2)))
-    (if (or (null p1) (null p2))
-        (format t "the font's files are not in this build: cmake/ps1.cmake could not fetch them~%")
+  (let ((n1 *kanji-font1-bytes*) (n2 *kanji-font2-bytes*))
+    ;; no embedded font: each charset said, -1
+    (setq *kanji-font1-bytes* 0 *kanji-font2-bytes* 0)
+    (bios-hardware)
+    (want "no font: B(51h)(8260h) Krom2RawAdd" (b-call #x51 #x8260) #xFFFFFFFF)
+    (want "no font: B(51h)(889Fh)" (b-call #x51 #x889F) #xFFFFFFFF)
+    (if (or (= n1 0) (= n2 0))
+        (format t "the font's bytes are not in this build: cmake/ps1.cmake could not fetch them~%")
         (progn
-          ;; charset 2's file 100 bytes long: said with its size, -1 for its codes; charset 3's whole
-          (ref-host-file-put p1 (make-list 100 :initial-element 0))
-          (ref-host-file-slurp p2)
+          ;; charset 2 100 bytes long: said with its size, -1 for its codes; charset 3 whole
+          (setq *kanji-font1-bytes* 100 *kanji-font2-bytes* n2)
           (bios-hardware)
           (want "a short charset 2: B(51h)(8260h)" (b-call #x51 #x8260) #xFFFFFFFF)
           (want "charset 3 whole: B(51h)(889Fh)" (b-call #x51 #x889F) #xBFC69D68)
-          (ref-host-file-slurp p1)
+          ;; both charsets whole from the embedded bytes
+          (setq *kanji-font1-bytes* n1 *kanji-font2-bytes* n2)
           (bios-hardware)
           (loop for (code name index addr row word) in
                 '((#x8140 "ideographic space" #x000 #xBFC66000 7 #x0000)

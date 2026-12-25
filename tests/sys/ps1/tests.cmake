@@ -42,8 +42,16 @@ if(XSPE_MACHINE STREQUAL "ps1")
     xspe_lower_test(ps1_cardstate ${PROJECT_SOURCE_DIR}/tests/run/cardstate.h ${ps1_lisp} ${XSPE_BIOS}
         ${ps1_t}/cardstate.lisp ${PROJECT_SOURCE_DIR}/tests/run/cardstate.c)
     # the BIOS's Kanji font: the glyphs the boot puts in the ROM, B(51h) Krom2RawAdd's addresses for them (fails
-    # without the font's files, cmake/ps1.cmake)
+    # without the embedded font bytes, cmake/ps1.cmake)
     xspe_eval_test(ps1_kanji ${ps1_lisp} ${XSPE_BIOS} ${ps1_t}/kanji.lisp)
+    # relocated kit: B(51h) Krom2RawAdd serves both charsets after copying the kit binary alone into another folder
+    if(TARGET ${XSPE_PREFIX})
+        add_test(NAME ps1_kanji_reloc
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DRUN_CACHE=OFF
+                -DCTIL_OPTS=@${xspe_ctil_optdir}/ps1_kanji_reloc.rsp
+                "-DINPUT=${XSPE_CORE};${XSPE_LIB};${XSPE_MIPS}" -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ps1_kanji_reloc -P ${ps1_t}/kanji_reloc.cmake)
+    endif()
     # ps1_hookdecl: the BIOS's declarations (decl.lisp) read and expanded by ctil with no kit, and those
     # tools/ipclist collects all in ctil's table (tests/os/orbis/hookdecl.cmake); each entry's numbers and the
     # static bindings of a few selector values (hookdecl.lisp)

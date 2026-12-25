@@ -1,0 +1,56 @@
+;;;; kanji_reloc.lisp - a PS-X EXE that calls B(51h) Krom2RawAdd for both charsets and prints their addresses and a glyph row.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+
+(in-package :isa.mips)
+
+(defun kanji-reloc-program ()
+  '(;; charset 2: 8260h (full-width Latin A) -> BFC67266h, row 8 (bytes +16..+17) = 0FE0h
+    (ori 4 0 #x8260)
+    (jal #x800000B0)
+    (ori 9 0 #x51)
+    (addu 16 2 0)
+    (lbu 17 16 16)
+    (lbu 18 17 16)
+    (sll 0 0 0)
+    (sll 17 17 8)
+    (or 6 17 18)
+    (addu 5 16 0)
+    (lui 4 #x8001)
+    (ori 4 4 #x0400)
+    (jal #x800000A0)
+    (ori 9 0 #x3F)
+    ;; charset 3: 889Fh (first kanji) -> BFC69D68h, row 1 (bytes +2..+3) = 7FF8h
+    (ori 4 0 #x889F)
+    (jal #x800000B0)
+    (ori 9 0 #x51)
+    (addu 16 2 0)
+    (lbu 17 2 16)
+    (lbu 18 3 16)
+    (sll 0 0 0)
+    (sll 17 17 8)
+    (or 6 17 18)
+    (addu 5 16 0)
+    (lui 4 #x8001)
+    (ori 4 4 #x0420)
+    (jal #x800000A0)
+    (ori 9 0 #x3F)
+    done
+    (beq 0 0 done)
+    (sll 0 0 0)))
+
+(let* ((entry #x80010000)
+       (words (mips-assemble :r3000a (kanji-reloc-program) entry))
+       (body (make-array #x800 :element-type '(unsigned-byte 8) :initial-element 0))
+       (fmt2 (format nil "KROM2 %08x %04x~%"))
+       (fmt3 (format nil "KROM3 %08x %04x~%")))
+  (when (> (* 4 (length words)) #x400) (error "kanji_reloc text overlaps format strings"))
+  (loop for w in words for i from 0 by 4 do
+    (dotimes (b 4) (setf (aref body (+ i b)) (ldb (byte 8 (* 8 b)) w))))
+  (loop for c across fmt2 for i from #x400 do (setf (aref body i) (char-code c)))
+  (loop for c across fmt3 for i from #x420 do (setf (aref body i) (char-code c)))
+  (with-open-file (s "kanji_reloc.exe" :direction :output :element-type '(unsigned-byte 8) :if-exists :supersede)
+    (loop for c across "PS-X EXE" do (write-byte (char-code c) s))
+    (loop for i from 8 below #x800 by 4
+          for w = (case i ((#x10 #x18) entry) (#x1C #x800) (t 0))
+          do (dotimes (b 4) (write-byte (ldb (byte 8 (* 8 b)) w) s)))
+    (dotimes (i #x800) (write-byte (aref body i) s))))

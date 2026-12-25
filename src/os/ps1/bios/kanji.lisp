@@ -12,7 +12,7 @@
 ;;;;
 ;;;; The glyphs are OpenBIOS's [OPENBIOSFONT], the public domain Shinonome
 ;;;; 14-dot font in that format, at the same two addresses; cmake/ps1.cmake
-;;;; fetches its two files and <build>/gen/ps1font.lisp names them. Their
+;;;; fetches its two files and embeds their bytes in <build>/gen/ps1font.lisp. Their
 ;;;; layout is OpenBIOS's table for them (charset/sjis.c, newBiosTable),
 ;;;; *KANJI-RUNS*: runs of codes, each from its first code on at a glyph
 ;;;; index. For every code charset 2 assigns it is the original BIOS's, and
@@ -72,36 +72,47 @@
           ((and (>= c #x889F) (<= c #x9872) (= *kanji-on3* 1)) (+ kanji-rom3 (* #x1E (krom2-offset c))))
           (t #xFFFFFFFF))))
 
-(defun kanji-font-file (n at size)
-  "the font's file N (1 charset 2, 2 charset 3) into the ROM at AT -> 1, or 0 when the build has none, it does not
-   open, or it is not SIZE bytes (said)"
-  (declare (type u32 n at size))
-  (let* ((p (stage-alloc 1024)) (len (kanji-font-path p n)) (h (if (= len 0) -1 (host-file-open p len))))
-    (declare (type u32 p len) (type s32 h))
-    (cond ((= len 0)
-           (say 0 "bios: the Kanji font's charset " (udec (+ n 1)) " is not in this build (cmake/ps1.cmake could not"
-                " fetch it): B(51h) Krom2RawAdd answers -1 for its codes")
-           0)
-          ((< h 0)
-           (say 0 "bios: the Kanji font's charset " (udec (+ n 1)) " file (<build>/gen/ps1font.lisp names it) does"
-                " not open (" (dec h) "): B(51h) Krom2RawAdd answers -1 for its codes")
-           0)
-          (t
-           (let* ((got (host-file-size h)) (nread (if (= got size) (host-file-read h 0 (logand at #x1FFFFFFF) size) 0)))
-             (declare (type s64 got nread))
-             (host-file-close h)
-             (cond ((/= got size)
-                    (say 0 "bios: the Kanji font's charset " (udec (+ n 1)) " file has " (dec got) " bytes, not "
-                         (udec size) ": B(51h) Krom2RawAdd answers -1 for its codes")
-                    0)
-                   ((/= nread size)
-                    (say 0 "bios: the Kanji font's charset " (udec (+ n 1)) " file gave " (dec nread) " of its "
-                         (udec size) " bytes: B(51h) Krom2RawAdd answers -1 for its codes")
-                    0)
-                   (t 1)))))))
+(defun kanji-font-word (n i)
+  "u32 word I of embedded Kanji font N (1 charset 2, 2 charset 3)"
+  (declare (type u32 n i))
+  (if (= n 1) (aref *kanji-font1* i) (aref *kanji-font2* i)))
+
+(defun kanji-font-install (n at size got)
+  "copy GOT bytes from embedded Kanji font N (1 charset 2, 2 charset 3) into the ROM at AT -> 1, or 0 when the build
+   has none or GOT is not SIZE (said)"
+  (declare (type u32 n at size got))
+  (cond ((= got 0)
+         (say 0 "bios: the Kanji font's charset " (udec (+ n 1)) " is not in this build (cmake/ps1.cmake could not"
+              " fetch it): B(51h) Krom2RawAdd answers -1 for its codes")
+         0)
+        ((/= got size)
+         (say 0 "bios: the Kanji font's charset " (udec (+ n 1)) " has " (udec got) " bytes, not "
+              (udec size) ": B(51h) Krom2RawAdd answers -1 for its codes")
+         0)
+        (t
+         (let ((base (logand at #x1FFFFFFF))
+               (words (ash size -2))
+               (rem (logand size 3)))
+           (declare (type u32 base words rem))
+           (dotimes (i words)
+             (let ((w (kanji-font-word n i))
+                   (p (+ base (ash i 2))))
+               (declare (type u32 w p))
+               (mem-write 8 p (logand w #xFF))
+               (mem-write 8 (+ p 1) (logand (ash w -8) #xFF))
+               (mem-write 8 (+ p 2) (logand (ash w -16) #xFF))
+               (mem-write 8 (+ p 3) (logand (ash w -24) #xFF))))
+           (when (> rem 0)
+             (let ((w (kanji-font-word n words))
+                   (p (+ base (ash words 2))))
+               (declare (type u32 w p))
+               (when (>= rem 1) (mem-write 8 p (logand w #xFF)))
+               (when (>= rem 2) (mem-write 8 (+ p 1) (logand (ash w -8) #xFF)))
+               (when (>= rem 3) (mem-write 8 (+ p 2) (logand (ash w -16) #xFF))))))
+         1)))
 
 (defun kanji-font-load ()
   "charsets 2 and 3 into the ROM, as the BIOS image holds them"
-  (setq *kanji-on2* (kanji-font-file 1 kanji-rom2 kanji-size2)
-        *kanji-on3* (kanji-font-file 2 kanji-rom3 kanji-size3))
+  (setq *kanji-on2* (kanji-font-install 1 kanji-rom2 kanji-size2 *kanji-font1-bytes*)
+        *kanji-on3* (kanji-font-install 2 kanji-rom3 kanji-size3 *kanji-font2-bytes*))
   nil)

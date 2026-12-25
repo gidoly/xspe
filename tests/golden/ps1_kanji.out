@@ -1,8 +1,8 @@
-bios: the Kanji font's charset 2 file (<build>/gen/ps1font.lisp names it) does not open (-1): B(51h) Krom2RawAdd answers -1 for its codes
-bios: the Kanji font's charset 3 file (<build>/gen/ps1font.lisp names it) does not open (-1): B(51h) Krom2RawAdd answers -1 for its codes
+bios: the Kanji font's charset 2 is not in this build (cmake/ps1.cmake could not fetch it): B(51h) Krom2RawAdd answers -1 for its codes
+bios: the Kanji font's charset 3 is not in this build (cmake/ps1.cmake could not fetch it): B(51h) Krom2RawAdd answers -1 for its codes
 no font: B(51h)(8260h) Krom2RawAdd                           FFFFFFFF
 no font: B(51h)(889Fh)                                       FFFFFFFF
-bios: the Kanji font's charset 2 file has 100 bytes, not 15718: B(51h) Krom2RawAdd answers -1 for its codes
+bios: the Kanji font's charset 2 has 100 bytes, not 15718: B(51h) Krom2RawAdd answers -1 for its codes
 a short charset 2: B(51h)(8260h)                             FFFFFFFF
 charset 3 whole: B(51h)(889Fh)                               BFC69D68
 8140 ideographic space: B(53h) Krom2Offset                   00000000

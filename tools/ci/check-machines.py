@@ -268,7 +268,7 @@ if(MACHINE STREQUAL "ps3")
 elseif(MACHINE STREQUAL "ps1")
     set(XSPE_PS1_FONT_LISP "${XSPE_GEN_DIR}/ps1font.lisp")
     _cm_write_if_changed("${XSPE_PS1_FONT_LISP}"
-        "(in-package :sys.ps1.bios)\n(defun kanji-font-path (ea n)\n  (declare (type u32 ea n) (ignorable ea n))\n  0)\n")
+        "(in-package :sys.ps1.bios)\n(declaim (type u32 *kanji-font1-bytes* *kanji-font2-bytes*) (type (simple-array u32 (1)) *kanji-font1* *kanji-font2*))\n(defparameter *kanji-font1-bytes* 0)\n(defparameter *kanji-font2-bytes* 0)\n(defparameter *kanji-font1* (make-array 1 :element-type 'u32 :initial-element 0))\n(defparameter *kanji-font2* (make-array 1 :element-type 'u32 :initial-element 0))\n")
 elseif(MACHINE STREQUAL "ctr")
     set(XSPE_CTR_FONT_LISP "${XSPE_GEN_DIR}/ctrfont.lisp")
     _cm_write_if_changed("${XSPE_CTR_FONT_LISP}"

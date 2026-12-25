@@ -143,7 +143,8 @@ pads, multitaps, SIO1, the expansion port.
 | `ps1_dev` | the devices on hand-made cases: the interrupt controller, a timer's target IRQ and prescaler, DMA6 (OTC) and DICR, the CD-ROM without a disc, the pad's SIO sequence, a memory card read and written, an SPU voice, the reverb |
 | `ps1_spuvoice` | the SPU's voices through its ports: five voices over eight phases of 512 samples (every ADPCM filter, the ADSR's modes, pitch modulation, noise, the flags), every sample of the two captured voices hashed |
 | `ps1_mdecdiff`, `lower_ps1_mdecdiff` | random colour macroblocks decoded by [XPS1EMU]'s mdec.c (built on the host, `mdecdiff.c`) and here: every output word |
-| `ps1_kanji` | the Kanji font in the ROM after the boot: B(53h) Krom2Offset and B(51h) Krom2RawAdd for the first and last codes of both charsets, a digit, Latin, kana and the kanji around a JIS row's trail byte 7Fh, each glyph drawn in the golden file; without the font's files, or one of the wrong size, the boot's message and -1; fails in a build without them |
+| `ps1_kanji` | the Kanji font in the ROM after the boot: B(53h) Krom2Offset and B(51h) Krom2RawAdd for the first and last codes of both charsets, a digit, Latin, kana and the kanji around a JIS row's trail byte 7Fh, each glyph drawn in the golden file; without the embedded font bytes, or one of the wrong size, the boot's message and -1; fails in a build without them |
+| `ps1_kanji_reloc` | copies the PS1 kit binary alone into a fresh folder, verifies no build-machine font path is present, and runs a PS-X EXE that reads both charsets via B(51h) Krom2RawAdd |
 | `ps1_disc` (label `disc`) | `XSPE_TEST_PS1_CUE` (Vib-Ribbon) booted in the binary, headless, deterministic, 1000 frames: the hashes of every 100th frame and the run's counts against `tests/golden/ps1_disc.out`; skipped without the image |
 | `ps1_game` (label `disc`) | the same for 3000 frames with `game.pad`: the menus, then the first stage playing |
 
