@@ -1276,7 +1276,8 @@
   (when (= (ag nso) 0) (return-from shared-check 1))
   ;; Archive selection has finished. Reuse its name marks (2 referenced, 3 resolved).
   (dotimes (i (tx nnames)) (setf (lk mark i) 0))
-  (dotimes (k (lw nhost)) (setf (lk mark (lw hostname k)) 2))
+  (dotimes (k (lw nhost))
+    (when (/= (lw hostname k) +nooff+) (setf (lk mark (lw hostname k)) 2)))
   (let ((i 0))
     (declare (type (unsigned-byte 32) i))
     (loop while (< i (ag nso)) do
@@ -1295,7 +1296,7 @@
         (setf (tx ntext) at)
         (setq i (+ i 1)))))
   (dotimes (k (lw nhost))
-    (when (= (lk mark (lw hostname k)) 2)
+    (when (and (/= (lw hostname k) +nooff+) (= (lk mark (lw hostname k)) 2))
       (msg-lit "xcc: no shared definition of ") (msg-name (lw hostname k)) (say "")
       (return-from shared-check 0)))
   1)
@@ -2212,7 +2213,7 @@
    program's. With --native they are the program's own when it has the library's start, and else calls of the
    host, whose C library the image is called into. -ffreestanding links the library as a hosted program's
    (GCC's way)"
-  (when (and (= (mn no-libc) 0) (= (ag nso) 0))
+  (when (and (= (mn no-libc) 0) (or (tg-win-p (mn tg)) (= (ag nso) 0)))
     (lc-add-unit (mn native-memory))))
 
 (defun main-units ()

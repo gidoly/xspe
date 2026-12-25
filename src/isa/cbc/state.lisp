@@ -94,6 +94,7 @@
           (:ai  "00000000 ra:8 imm:32")                          ; a branch on ra
           (:i   "0000000000000000 imm:32")                       ; a branch, a call
           (:a   "0000000000000000 00000000 ra:8 0000000000000000") ; a jump through ra
+          (:a16 "0000000000000000 00000000 ra:8 imm:16")          ; a call through ra (imm = host sig index)
           (:none "0000000000000000 0000000000000000 0000000000000000")))))
   (defun cbc-width-name (name bits)
     (intern (format nil "~A~D" (symbol-name name) bits) :isa.cbc)))

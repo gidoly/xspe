@@ -2223,73 +2223,92 @@
     (rec-x86 (rec-form nop) 0 0 0 0))
   nil)
 
-(defun rec-aot-emit-callr-direct (base ncode table-sym text-sym ret-pc ra-hreg in-frame)
+(defun rec-aot-emit-callr-direct (base ncode table-sym text-sym ret-pc ra-hreg in-frame has-host-sig)
   "an indirect callr of the pc in host register RA-HREG, its host code from cbc_aot_table. IN-FRAME 1 (RET-PC is
    the frame's next block, written right after this): the caller has not stored the callee-saved r244..r251 it
    holds in {rbx,rbp,r12..r15} nor r254. [state + 0x818] and [state + 0x820] keep the last pure leaf called (its
    pc, its code past the #x9090 marker): on a hit call it, load the caller-saved aliases that live and go to
    RET-PC's inner entry (kind 5). Any other function: what was not stored is, then the call, back to RET-PC's
-   block. A pc where no function starts leaves by the miss stub (kind 7), rax the pc"
-  (declare (type u64 base ncode ret-pc) (type u32 table-sym text-sym) (type u8 ra-hreg in-frame)
-           (ignorable base ncode table-sym text-sym ret-pc ra-hreg in-frame))
-  (x86-64-only
-    (let ((miss 0) (hit 0) (oob 0) (none 0) (other 0))
-      (declare (type u32 miss hit oob none other))
-      (when (= in-frame 1)
-        (rec-x86-ctx (rec-form cmp.r64.r/m64) ra-hreg #x818)
-        (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-        (setq miss *rec-pos* hit *rec-pos*)
-        (rec-x86-ctx (rec-form call.r/m64) 0 #x820)
-        (rec-aot-callr-reload-post ret-pc)
-        (rec-aot-emit-jump ret-pc 5)
-        (rec-patch-rel32 miss))
-      (when (/= ra-hreg 0)
-        (rec-x86 (rec-form mov.r64.r/m64) 0 ra-hreg 0 0))
-      (rec-x86 (rec-form mov.r64.r/m64) 1 0 0 0)
-      (rec-x86 (rec-form sub.r/m64.imm32) 0 1 0 base)
-      (rec-x86 (rec-form cmp.r/m64.imm32) 0 1 0 (* 8 ncode))
-      (rec-x86 (rec-form jae.rel32) 0 0 0 0)
-      (setq oob *rec-pos*)
-      (rec-x86 (rec-form shr.r/m64.imm8) 0 1 0 3)
-      (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
-      (rec-aot-note table-sym 4)
-      (rec-emit-m (rec-form mov.r32.r/m32) 1 2 1 4 0 0 0)
-      (rec-x86 (rec-form test.r/m32.r32) 1 1 0 0)
-      ;; 0: no block; below 0 (+aot-in-fn+): a block inside a function, which no call goes to
-      (rec-x86 (rec-form jle.rel32) 0 0 0 0)
-      (setq none *rec-pos*)
-      (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
-      (rec-aot-note text-sym 4)
-      (rec-emit-m (rec-form lea.r64.m) 2 2 1 1 -1 0 0)
-      (if (= in-frame 1)
-          (progn
-            (rec-emit-m (rec-form cmp.r/m16.imm16) 0 2 (rec-no-index) 1 0 0 #x9090)
-            (rec-x86 (rec-form jne.rel32) 0 0 0 0)
-            (setq other *rec-pos*)
-            (rec-x86 (rec-form add.r/m64.imm8) 0 2 0 2)
-            (rec-x86-ctx (rec-glue :store 64) 0 #x818)
-            (rec-x86-ctx (rec-glue :store 64) 2 #x820)
-            (rec-emit-jmp hit))
-          (progn
-            (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
-            (setq other *rec-pos*)))
-      (rec-patch-rel32 oob)
-      (rec-patch-rel32 none)
-      (when (= in-frame 1) (rec-aot-callr-flush-csave))
-      (rec-store-u64 (rec-gpr-off 254) ret-pc)
-      (rec-aot-emit-jump 0 7)
-      (rec-patch-rel32 other)
-      (when (= in-frame 1) (rec-aot-callr-flush-csave))
-      (rec-store-u64 (rec-gpr-off 254) ret-pc)
-      (rec-aot-emit-limit-check ret-pc)
-      (rec-aot-eh-enter)
-      (let ((start *rec-pos*))
-        (declare (type u32 start))
-        (when (= *rec-eh* 1) (rec-aot-eh-check))
-        (rec-x86 (rec-glue :call-reg) 0 2 0 0)
-        (rec-aot-eh-note start 0 (if (= *rec-eh-pad-pc* 0) 8 40) 0))
-      (rec-aot-eh-leave)))
-  nil)
+   block. When HAS-HOST-SIG is 1, an out-of-image non-zero address is a host function pointer (GetProcAddress,
+   COM vtable, dlsym): flush callee-saved aliases, save target in r11, and return the jmp-to-done patch offset
+   so rec-aot-callr emits host ABI marshaling + call r11 right here. Otherwise a pc where no function starts
+   leaves by the miss stub (kind 7), rax the pc"
+  (declare (type u64 base ncode ret-pc) (type u32 table-sym text-sym) (type u8 ra-hreg in-frame has-host-sig)
+           (ignorable base ncode table-sym text-sym ret-pc ra-hreg in-frame has-host-sig))
+  (let ((done 0))
+    (declare (type u32 done))
+    (x86-64-only
+      (let ((miss 0) (hit 0) (oob 0) (none 0) (other 0) (miss-at 0) (nz 0))
+        (declare (type u32 miss hit oob none other miss-at nz))
+        (when (= in-frame 1)
+          (rec-x86-ctx (rec-form cmp.r64.r/m64) ra-hreg #x818)
+          (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+          (setq miss *rec-pos* hit *rec-pos*)
+          (rec-x86-ctx (rec-form call.r/m64) 0 #x820)
+          (rec-aot-callr-reload-post ret-pc)
+          (rec-aot-emit-jump ret-pc 5)
+          (rec-patch-rel32 miss))
+        (when (/= ra-hreg 0)
+          (rec-x86 (rec-form mov.r64.r/m64) 0 ra-hreg 0 0))
+        (rec-x86 (rec-form mov.r64.r/m64) 1 0 0 0)
+        (rec-x86 (rec-form sub.r/m64.imm32) 0 1 0 base)
+        (rec-x86 (rec-form cmp.r/m64.imm32) 0 1 0 (* 8 ncode))
+        (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+        (setq oob *rec-pos*)
+        (rec-x86 (rec-form shr.r/m64.imm8) 0 1 0 3)
+        (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
+        (rec-aot-note table-sym 4)
+        (rec-emit-m (rec-form mov.r32.r/m32) 1 2 1 4 0 0 0)
+        (rec-x86 (rec-form test.r/m32.r32) 1 1 0 0)
+        ;; 0: no block; below 0 (+aot-in-fn+): a block inside a function, which no call goes to
+        (rec-x86 (rec-form jle.rel32) 0 0 0 0)
+        (setq none *rec-pos*)
+        (rec-emit-m (rec-form lea.r64.m) 2 16 (rec-no-index) 1 0 0 0)
+        (rec-aot-note text-sym 4)
+        (rec-emit-m (rec-form lea.r64.m) 2 2 1 1 -1 0 0)
+        (if (= in-frame 1)
+            (progn
+              (rec-emit-m (rec-form cmp.r/m16.imm16) 0 2 (rec-no-index) 1 0 0 #x9090)
+              (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+              (setq other *rec-pos*)
+              (rec-x86 (rec-form add.r/m64.imm8) 0 2 0 2)
+              (rec-x86-ctx (rec-glue :store 64) 0 #x818)
+              (rec-x86-ctx (rec-glue :store 64) 2 #x820)
+              (rec-emit-jmp hit))
+            (progn
+              (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
+              (setq other *rec-pos*)))
+        (when (= has-host-sig 0)
+          (rec-patch-rel32 oob))
+        (rec-patch-rel32 none)
+        (setq miss-at *rec-pos*)
+        (when (= in-frame 1) (rec-aot-callr-flush-csave))
+        (rec-store-u64 (rec-gpr-off 254) ret-pc)
+        (rec-aot-emit-jump 0 7)
+        (rec-patch-rel32 other)
+        (when (= in-frame 1) (rec-aot-callr-flush-csave))
+        (rec-store-u64 (rec-gpr-off 254) ret-pc)
+        (rec-aot-emit-limit-check ret-pc)
+        (rec-aot-eh-enter)
+        (let ((start *rec-pos*))
+          (declare (type u32 start))
+          (when (= *rec-eh* 1) (rec-aot-eh-check))
+          (rec-x86 (rec-glue :call-reg) 0 2 0 0)
+          (rec-aot-eh-note start 0 (if (= *rec-eh-pad-pc* 0) 8 40) 0))
+        (rec-aot-eh-leave)
+        (when (= has-host-sig 1)
+          (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
+          (setq done *rec-pos*)
+          (rec-patch-rel32 oob)
+          (rec-x86 (rec-form test.r/m64.r64) 0 0 0 0)
+          (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+          (setq nz *rec-pos*)
+          (rec-emit-jmp miss-at)
+          (rec-patch-rel32 nz)
+          (when (= in-frame 1) (rec-aot-callr-flush-csave))
+          (rec-x86 (rec-form push.r64) 0 11 0 0)
+          (rec-x86 (rec-form mov.r64.r/m64) 11 0 0 0))))
+    done))
 
 (defun rec-aot-emit-ret (kept)
   "a function's return, its r254 in rax: KEPT 1 (it returns to the address it was called with), the host's RET;
@@ -2606,6 +2625,88 @@
     (rec-x86-ctx (rec-glue :store 64) 0 (rec-gpr-off 0))
     (rec-x86 (rec-form jmp.rel32) 0 0 0 0)
     (rec-aot-note pad 8))
+  nil)
+
+(defun rec-aot-stack-arg-pad (count)
+  "Align stack for COUNT pushed 8-byte arguments."
+  (declare (type u32 count) (ignorable count))
+  (rec-host-case
+    :x86-64 ((when (oddp count) (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 8)))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-hcall-deref (reg bytes)
+  "Dereference pointer in REG to load BYTES (1/2/4/8) small-struct value into REG."
+  (declare (type u8 reg bytes) (ignorable reg bytes))
+  (rec-host-case
+    :x86-64 ((case bytes
+               (1 (rec-x86-at (rec-form movzx.r32.r/m8) reg reg 0 0))
+               (2 (rec-x86-at (rec-form movzx.r32.r/m16) reg reg 0 0))
+               (4 (rec-x86-at (rec-form mov.r32.r/m32) reg reg 0 0))
+               (8 (rec-x86-at (rec-glue :load 64) reg reg 0 0))))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-hcall-store-agg-ret (bytes)
+  "Store small-struct return value in rax (BYTES = 1/2/4/8) into [state.r[8]], then store state.r[8] in state.r[0]."
+  (declare (type u8 bytes) (ignorable bytes))
+  (rec-host-case
+    :x86-64 ((rec-load-gpr 1 8)
+             (case bytes
+               (1 (rec-x86-at (rec-form mov.r/m8.r8) 0 1 0 0))
+               (2 (rec-x86-at (rec-form mov.r/m16.r16) 0 1 0 0))
+               (4 (rec-x86-at (rec-form mov.r/m32.r32) 0 1 0 0))
+               (8 (rec-x86-at (rec-glue :store 64) 0 1 0 0)))
+             (rec-store-gpr 0 1))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-hcall-indirect-call ()
+  "Invoke host function pointer saved in r11."
+  (rec-host-case
+    :x86-64 ((rec-x86 (rec-glue :call-reg) 0 11 0 0))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-callr-host-post ()
+  "Restore r11 (guest SP alias) saved on the host stack before an indirect host callr."
+  (rec-host-case
+    :x86-64 ((rec-x86 (rec-form pop.r64) 0 11 0 0))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-stack-arg-push (g indirect deref-bytes)
+  "Load guest arg G (from state.r[G], or [state.r[9] + 8*(G-8)] when INDIRECT=1 and G>=8), optionally deref small struct, and push."
+  (declare (type u16 g) (type u8 indirect deref-bytes) (ignorable g indirect deref-bytes))
+  (rec-host-case
+    :x86-64 ((if (and (= indirect 1) (>= g 8))
+                 (progn (rec-load-gpr 0 9)
+                        (rec-x86-at (rec-glue :load 64) 0 0 (* 8 (- g 8)) 0))
+                 (rec-load-gpr 0 g))
+             (when (> deref-bytes 0)
+               (rec-aot-hcall-deref 0 deref-bytes))
+             (rec-x86 (rec-form push.r64) 0 0 0 0))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-hcall-va-gpr (dst g)
+  "Load guest arg G >= 8 from [state.r[9] + 8*(G-8)] into host GPR DST (SysV indirect callr)."
+  (declare (type u8 dst) (type u16 g) (ignorable dst g))
+  (rec-host-case
+    :x86-64 ((rec-load-gpr dst 9)
+             (rec-x86-at (rec-glue :load 64) dst dst (* 8 (- g 8)) 0))
+    :i386 (nil))
+  nil)
+
+(defun rec-aot-hcall-va-fp (double v g)
+  "Load float (DOUBLE 0) or double (DOUBLE 1) guest arg G >= 8 from [state.r[9] + 8*(G-8)] into XMM V."
+  (declare (type u8 double v) (type u16 g) (ignorable double v g))
+  (rec-host-case
+    :x86-64 ((rec-load-gpr 0 9)
+             (if (= double 1)
+                 (rec-x86-at (rec-form movq.xmm.xmm/m64) v 0 (* 8 (- g 8)) 0)
+                 (rec-x86-at (rec-form movd.xmm.r/m32) v 0 (* 8 (- g 8)) 0)))
+    :i386 (nil))
   nil)
 
 (defun rec-aot-stack-args (mask count)

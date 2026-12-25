@@ -34,6 +34,7 @@
 (defconstant +cs-attr-unused+ 1) (defconstant +cs-attr-noreturn+ 2) (defconstant +cs-attr-weak+ 4)
 (defconstant +cs-attr-used+ 8)
 (defconstant +cs-attr-cgoto+ 16)   ; a function with a label's address or a computed goto
+(defconstant +cs-attr-sysv+ 32)
 
 ;; cc.h's warning bits, and cc_warn (parse.c's: CW_DEFAULT on)
 (defconstant +cw-unused-var+ 1)

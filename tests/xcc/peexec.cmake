@@ -244,11 +244,21 @@ if(NOT rc EQUAL 0)
     string(APPEND bad "make-long-lib failed:\n${o}${e}\n")
 endif()
 file(WRITE "${OUT}/imp_prog.c"
+    "typedef struct { unsigned char a; } S1;\n"
+    "typedef struct { unsigned short a; } S2;\n"
+    "typedef struct { unsigned int a; } S4;\n"
+    "typedef struct { unsigned long long a; } S8;\n"
+    "typedef struct { unsigned long long a, b; } S16;\n"
     "extern int ext_seven_args(int a, int b, int c, int d, int e, int f, int g);\n"
-    "extern int ext_two_args(int a, int b);\n"
-    "extern int ext_long_fn(int x);\n"
+    "extern S8 ext_two_args(S4 a, S16 b);\n"
+    "extern int ext_long_fn(S1 a, S2 b, S4 c, S8 d, S8 e);\n"
     "int main(void) {\n"
-    "    return ext_seven_args(1, 2, 3, 4, 5, 6, 7) + ext_two_args(8, 9) + ext_long_fn(10);\n"
+    "    S1 s1 = { 1 }; S2 s2 = { 2 }; S4 s4 = { 4 }; S8 s8 = { 8 }; S16 s16 = { 16, 32 };\n"
+    "    S8 r = ext_two_args(s4, s16);\n"
+    "    int (*fp)(int, int, int, int, int, int, int) = 0;\n"
+    "    int v = ext_seven_args(1, 2, 3, 4, 5, 6, 7) + (int)r.a + ext_long_fn(s1, s2, s4, s8, s8);\n"
+    "    if (fp) v += fp(1, 2, 3, 4, 5, 6, 7);\n"
+    "    return v;\n"
     "}\n")
 execute_process(COMMAND "${XCC}" -t x86_64-win64 --native --exe "${OUT}/imp_x64.img" "${OUT}/imp_prog.c" ${libc_srcs}
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
@@ -284,42 +294,167 @@ else()
     endif()
 endif()
 
-# 9. On native Windows hosts with MinGW-w64 import libraries beside CC, link and EXECUTE a real
-#    KERNEL32.dll program via one-shot xcc -lkernel32 (0-arg, 6-arg, and 7-arg Win64 calls live!)
+# 9. On native Windows hosts with MinGW-w64 import libraries beside CC, link and EXECUTE real
+#    KERNEL32.dll + Clang-built Win64 helper DLL programs via one-shot xcc:
+#    - direct hcall & indirect GetProcAddress/COM-vtable callr (0, 6, 7, and 12 Win64 args, float/double args)
+#    - small struct-by-value Win64 args (1/2/4/8B in regs + stack, 16B by ptr) & 8B struct return
+#    - __attribute__((sysv_abi)) function pointer called from Win64 xcc code
 if(WIN32 AND CC)
     get_filename_component(_cc_bin "${CC}" DIRECTORY)
     get_filename_component(_cc_root "${_cc_bin}" DIRECTORY)
     set(_k32_imp "${_cc_root}/lib/libkernel32.a")
     if(EXISTS "${_k32_imp}")
-        file(WRITE "${OUT}/live_k32.c"
-            "#include <stddef.h>\n"
+        file(WRITE "${OUT}/win64_abi_helper.c"
             "#include <stdint.h>\n"
-            "extern uint32_t GetCurrentProcessId(void);\n"
-            "extern int MultiByteToWideChar(uint32_t cp, uint32_t flags, const char *s, int slen, uint16_t *w, int wlen);\n"
-            "extern void *CreateFileA(const char *name, uint32_t acc, uint32_t share, void *sa,\n"
-            "                         uint32_t disp, uint32_t attr, void *tmpl);\n"
-            "extern int CloseHandle(void *h);\n"
-            "int main(void) {\n"
-            "    if (GetCurrentProcessId() == 0) return 1;\n"
-            "    uint16_t wb[16];\n"
-            "    int n = MultiByteToWideChar(65001u, 0u, \"hello\", 5, wb, 16);\n"
-            "    if (n != 5 || wb[0] != 'h' || wb[4] != 'o') return 2;\n"
-            "    void *h = CreateFileA(\"NUL\", 0x40000000u, 3u, NULL, 3u, 0x80u, NULL);\n"
-            "    if (h == (void *)(uintptr_t)(intptr_t)-1) return 3;\n"
-            "    if (!CloseHandle(h)) return 4;\n"
-            "    return 0;\n"
-            "}\n")
-        execute_process(COMMAND "${XCC}" -t x86_64-win64 --cbcaot "${CBCAOT}"
-            -L "${_cc_root}/lib" "${OUT}/live_k32.c" -lkernel32 -o "${OUT}/live_k32.exe"
+            "typedef struct { uint8_t a; } S1;\n"
+            "typedef struct { uint16_t a; } S2;\n"
+            "typedef struct { uint32_t a; } S4;\n"
+            "typedef struct { uint64_t a; } S8;\n"
+            "typedef struct { uint64_t a, b; } S16;\n"
+            "typedef struct HelperVtbl { S8 (*make_s8)(void *self, uint64_t x); int (*sum12)(void *self, int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9, int a10, int a11); } HelperVtbl;\n"
+            "typedef struct HelperObj { const HelperVtbl *lpVtbl; uint64_t tag; } HelperObj;\n"
+            "__declspec(dllexport) int h_sum12(int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9, int a10, int a11) {\n"
+            "    return a0*1 + a1*2 + a2*3 + a3*4 + a4*5 + a5*6 + a6*7 + a7*8 + a8*9 + a9*10 + a10*11 + a11*12;\n"
+            "}\n"
+            "__declspec(dllexport) double h_mix_fp(int a, double b, float c, int d, double e, int f) {\n"
+            "    return (double)a + b * 2.0 + (double)c * 4.0 + (double)d + e * 8.0 + (double)f;\n"
+            "}\n"
+            "__declspec(dllexport) uint64_t h_take_structs(S1 a, S2 b, S4 c, S8 d, S8 e, S16 f) {\n"
+            "    return (uint64_t)a.a + ((uint64_t)b.a << 8) + ((uint64_t)c.a << 16) + d.a + e.a * 3ull + f.a * 5ull + f.b * 7ull;\n"
+            "}\n"
+            "__declspec(dllexport) S8 h_make_s8(uint64_t x) { S8 r = { x ^ 0x1122334455667788ull }; return r; }\n"
+            "static S8 com_make_s8(void *self, uint64_t x) { HelperObj *o = (HelperObj *)self; S8 r = { o->tag + x }; return r; }\n"
+            "static int com_sum12(void *self, int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9, int a10, int a11) {\n"
+            "    HelperObj *o = (HelperObj *)self;\n"
+            "    return (int)o->tag + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + a9 + a10 + a11;\n"
+            "}\n"
+            "static const HelperVtbl g_vtbl = { com_make_s8, com_sum12 };\n"
+            "static HelperObj g_obj = { &g_vtbl, 1000 };\n"
+            "__declspec(dllexport) void *h_get_com(void) { return &g_obj; }\n"
+            "__attribute__((sysv_abi)) static uint32_t sysv_target(void *a, uint8_t *b, uint32_t c) {\n"
+            "    return (uint32_t)((uintptr_t)a & 0xffffu) + (uint32_t)b[0] * 16u + c * 256u;\n"
+            "}\n"
+            "__declspec(dllexport) void *h_get_sysv_fn(void) { return (void *)&sysv_target; }\n"
+            "__attribute__((sysv_abi)) static double sysv_mix10(double d0, double d1, double d2, double d3,\n"
+            "                                                   int i0, int i1, int i2, int i3, int i4, double d4) {\n"
+            "    return d0 + d1*2.0 + d2*3.0 + d3*4.0 + (double)(i0 + i1*2 + i2*3 + i3*4 + i4*5) + d4*10.0;\n"
+            "}\n"
+            "__declspec(dllexport) void *h_get_sysv_mix10(void) { return (void *)&sysv_mix10; }\n")
+        execute_process(COMMAND "${CC}" -O2 -shared "${OUT}/win64_abi_helper.c"
+            -o "${OUT}/win64_abi_helper.dll" "-Wl,--out-implib,${OUT}/libwin64_abi_helper.dll.a"
+            OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+        if(NOT rc EQUAL 0)
+            string(APPEND bad "building win64_abi_helper.dll failed (${rc}):\n${o}${e}\n")
+        else()
+            file(WRITE "${OUT}/live_k32.c"
+                "#include <stddef.h>\n"
+                "#include <stdint.h>\n"
+                "typedef struct { uint8_t a; } S1;\n"
+                "typedef struct { uint16_t a; } S2;\n"
+                "typedef struct { uint32_t a; } S4;\n"
+                "typedef struct { uint64_t a; } S8;\n"
+                "typedef struct { uint64_t a, b; } S16;\n"
+                "typedef struct HelperVtbl { S8 (*make_s8)(void *self, uint64_t x); int (*sum12)(void *self, int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9, int a10, int a11); } HelperVtbl;\n"
+                "typedef struct HelperObj { const HelperVtbl *lpVtbl; } HelperObj;\n"
+                "extern void *GetModuleHandleA(const char *name);\n"
+                "extern void *GetProcAddress(void *mod, const char *name);\n"
+                "extern uint32_t GetCurrentProcessId(void);\n"
+                "extern int MultiByteToWideChar(uint32_t cp, uint32_t flags, const char *s, int slen, uint16_t *w, int wlen);\n"
+                "extern void *CreateFileA(const char *name, uint32_t acc, uint32_t share, void *sa,\n"
+                "                         uint32_t disp, uint32_t attr, void *tmpl);\n"
+                "extern int CloseHandle(void *h);\n"
+                "extern int h_sum12(int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9, int a10, int a11);\n"
+                "extern double h_mix_fp(int a, double b, float c, int d, double e, int f);\n"
+                "extern uint64_t h_take_structs(S1 a, S2 b, S4 c, S8 d, S8 e, S16 f);\n"
+                "extern S8 h_make_s8(uint64_t x);\n"
+                "extern void *h_get_com(void);\n"
+                "extern void *h_get_sysv_fn(void);\n"
+                "extern void *h_get_sysv_mix10(void);\n"
+                "static uint32_t local_pid(void) { return 0x12345u; }\n"
+                "int main(void) {\n"
+                "    uint32_t pid = GetCurrentProcessId();\n"
+                "    if (pid == 0) return 1;\n"
+                "    uint16_t wb[16];\n"
+                "    int n = MultiByteToWideChar(65001u, 0u, \"hello\", 5, wb, 16);\n"
+                "    if (n != 5 || wb[0] != 'h' || wb[4] != 'o') return 2;\n"
+                "    void *h = CreateFileA(\"NUL\", 0x40000000u, 3u, NULL, 3u, 0x80u, NULL);\n"
+                "    if (h == (void *)(uintptr_t)(intptr_t)-1) return 3;\n"
+                "    if (!CloseHandle(h)) return 4;\n"
+                "    /* Indirect GetProcAddress + mixed CBC/host function pointer calls */\n"
+                "    void *k32 = GetModuleHandleA(\"kernel32.dll\");\n"
+                "    if (!k32) return 5;\n"
+                "    uint32_t (*p_pid)(void) = local_pid;\n"
+                "    if (p_pid() != 0x12345u) return 6;\n"
+                "    p_pid = (uint32_t (*)(void))GetProcAddress(k32, \"GetCurrentProcessId\");\n"
+                "    if (!p_pid || p_pid() != pid) return 7;\n"
+                "    int (*p_mb)(uint32_t, uint32_t, const char *, int, uint16_t *, int) =\n"
+                "        (int (*)(uint32_t, uint32_t, const char *, int, uint16_t *, int))GetProcAddress(k32, \"MultiByteToWideChar\");\n"
+                "    if (!p_mb || p_mb(65001u, 0u, \"world\", 5, wb, 16) != 5 || wb[0] != 'w' || wb[4] != 'd') return 8;\n"
+                "    /* Direct & indirect 12-arg, float/double, and small/large struct-by-value Win64 calls */\n"
+                "    int want12 = 1*1+2*2+3*3+4*4+5*5+6*6+7*7+8*8+9*9+10*10+11*11+12*12;\n"
+                "    if (h_sum12(1,2,3,4,5,6,7,8,9,10,11,12) != want12) return 9;\n"
+                "    void *hm = GetModuleHandleA(\"win64_abi_helper.dll\");\n"
+                "    if (!hm) return 10;\n"
+                "    int (*p_sum12)(int,int,int,int,int,int,int,int,int,int,int,int) =\n"
+                "        (int (*)(int,int,int,int,int,int,int,int,int,int,int,int))GetProcAddress(hm, \"h_sum12\");\n"
+                "    if (!p_sum12 || p_sum12(1,2,3,4,5,6,7,8,9,10,11,12) != want12) return 11;\n"
+                "    double (*p_fp)(int, double, float, int, double, int) =\n"
+                "        (double (*)(int, double, float, int, double, int))GetProcAddress(hm, \"h_mix_fp\");\n"
+                "    if (!p_fp) return 12;\n"
+                "    if (h_mix_fp(1, 2.5, 1.5f, 3, 4.25, 5) != 54.0) return 13;\n"
+                "    if (p_fp(1, 2.5, 1.5f, 3, 4.25, 5) != 54.0) return 14;\n"
+                "    S1 s1 = { 7 }; S2 s2 = { 0x12 }; S4 s4 = { 0x34 }; S8 s8a = { 100 }; S8 s8b = { 200 }; S16 s16 = { 11, 13 };\n"
+                "    uint64_t want_st = 7ull + (0x12ull << 8) + (0x34ull << 16) + 100ull + 600ull + 55ull + 91ull;\n"
+                "    if (h_take_structs(s1, s2, s4, s8a, s8b, s16) != want_st) return 15;\n"
+                "    uint64_t (*p_st)(S1, S2, S4, S8, S8, S16) =\n"
+                "        (uint64_t (*)(S1, S2, S4, S8, S8, S16))GetProcAddress(hm, \"h_take_structs\");\n"
+                "    if (!p_st || p_st(s1, s2, s4, s8a, s8b, s16) != want_st) return 16;\n"
+                "    S8 r8 = h_make_s8(0x0102030405060708ull);\n"
+                "    if (r8.a != (0x0102030405060708ull ^ 0x1122334455667788ull)) return 17;\n"
+                "    /* COM-style vtable indirect calls (8B struct return + 12-arg method) */\n"
+                "    HelperObj *com = (HelperObj *)h_get_com();\n"
+                "    S8 cr = com->lpVtbl->make_s8(com, 42);\n"
+                "    if (cr.a != 1042) return 18;\n"
+                "    if (com->lpVtbl->sum12(com, 1,2,3,4,5,6,7,8,9,10,11) != 1066) return 19;\n"
+                "    /* __attribute__((sysv_abi)) indirect call from Win64 xcc code */\n"
+                "    uint32_t (__attribute__((sysv_abi)) *p_sysv)(void *, uint8_t *, uint32_t) =\n"
+                "        (uint32_t (__attribute__((sysv_abi)) *)(void *, uint8_t *, uint32_t))h_get_sysv_fn();\n"
+                "    uint8_t byte_val = 5;\n"
+                "    if (!p_sysv || p_sysv((void *)0x1234, &byte_val, 3u) != (0x1234u + 5u*16u + 3u*256u)) return 20;\n"
+                "    /* SysV indirect callr with 10 mixed int/FP args (g=8 int and g=9 double from r9 VA area) */\n"
+                "    double (__attribute__((sysv_abi)) *p_smix)(double, double, double, double, int, int, int, int, int, double) =\n"
+                "        (double (__attribute__((sysv_abi)) *)(double, double, double, double, int, int, int, int, int, double))h_get_sysv_mix10();\n"
+                "    if (!p_smix || p_smix(1.0, 2.0, 3.0, 4.0, 1, 2, 3, 4, 5, 6.5) != 150.0) return 21;\n"
+                "    return 0;\n"
+                "}\n")
+            execute_process(COMMAND "${XCC}" -t x86_64-win64 --cbcaot "${CBCAOT}"
+                -L "${_cc_root}/lib" -L "${OUT}" "${OUT}/live_k32.c" -lkernel32 -lwin64_abi_helper
+                -o "${OUT}/live_k32.exe"
+                OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+            if(NOT rc EQUAL 0)
+                string(APPEND bad "one-shot xcc -lkernel32 -lwin64_abi_helper live_k32.c failed (${rc}):\n${o}${e}\n")
+            else()
+                execute_process(COMMAND "${OUT}/live_k32.exe"
+                    OUTPUT_VARIABLE ro ERROR_VARIABLE re RESULT_VARIABLE rrc TIMEOUT 30)
+                if(NOT rrc EQUAL 0)
+                    string(APPEND bad "live_k32.exe returned ${rrc} (expected 0):\n${ro}${re}\n")
+                endif()
+            endif()
+        endif()
+    endif()
+    # 10. Compile tools/ctil/resolute/win32/win32.c with xcc -t x86_64-win64 against MinGW-w64 headers
+    if(EXISTS "${_cc_root}/include/windows.h")
+        execute_process(COMMAND "${XCC}" -t x86_64-win64 -D__GNUC__=13
+            -I "${_cc_root}/include"
+            -I "${SRC}/tools/ctil/resolute/common"
+            -I "${SRC}/tools/ctil/resolute/win32"
+            -I "${SRC}/tools/ctil/resolute/unix"
+            -I "${SRC}/tools/ctil/resolute"
+            -DCTIL_PREFIX=test_ "-DCTIL_NAME=\"test\""
+            -c "${SRC}/tools/ctil/resolute/win32/win32.c" -o "${OUT}/win32.o"
             OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
         if(NOT rc EQUAL 0)
-            string(APPEND bad "one-shot xcc -lkernel32 live_k32.c failed (${rc}):\n${o}${e}\n")
-        else()
-            execute_process(COMMAND "${OUT}/live_k32.exe"
-                OUTPUT_VARIABLE ro ERROR_VARIABLE re RESULT_VARIABLE rrc TIMEOUT 30)
-            if(NOT rrc EQUAL 0)
-                string(APPEND bad "live_k32.exe returned ${rrc} (expected 0):\n${ro}${re}\n")
-            endif()
+            string(APPEND bad "xcc -t x86_64-win64 -c win32.c failed (${rc}):\n${o}${e}\n")
         endif()
     endif()
 endif()

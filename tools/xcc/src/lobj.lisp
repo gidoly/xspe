@@ -257,12 +257,19 @@
 ;;; or a pointer, f a float, d a double, v no result (tools/xcc/README.md). An ahead-of-time object calls it
 ;;; by the SysV convention from that.
 
-(defun host-class (t0 result)
-  (declare (type (unsigned-byte 32) t0 result))
+(defun host-class (t0 result win64-agg)
+  (declare (type (unsigned-byte 32) t0 result win64-agg))
   (let ((u (ct-unqual t0)))
     (declare (type (unsigned-byte 32) u))
     (cond ((and (= result 1) (= (ct kind u) +ct-void+)) 118)          ; v
           ((isflt t0) (case (ct size u) (4 102) (8 100) (t 0)))        ; f d
+          ;; Win64 x64 ABI: 1/2/4/8-byte structs/unions pass and return by value in an integer register
+          ;; (encoded as '1'/'2'/'4'/'8' so cbcaot derefs the caller's copy or stores into r8);
+          ;; larger/odd-sized struct arguments pass by pointer-to-copy ('i', already in the CBC arg reg).
+          ((and (= win64-agg 1) (isagg u))
+           (case (ct size u)
+             (1 49) (2 50) (4 52) (8 56)
+             (t (if (= result 0) 105 0))))
           ;; SysV leaves the bits of rax above a narrower result unset: the caller extends it by its class
           ((and (= result 1) (ct-is-int u) (< (ct size u) 8))
            (let ((sg (ct-is-signed u)))
@@ -275,16 +282,18 @@
   "the signature of the function type FT in the host table's letters at (LW NSIGS), not kept, a 0 after it
    -> 0, or why it has none: 1 variable arguments, 2 more than MAXARG, 3 its result, 4 + i its argument i"
   (declare (type (unsigned-byte 32) ft))
-  (let ((at (lw nsigs)) (c 0))
-    (declare (type (unsigned-byte 32) at c))
+  (let ((at (lw nsigs)) (c 0)
+        (win64-agg (if (and (= (lw tg) +tg-x86-64-win64+) (= (ct abi ft) 0)) 1 0)))
+    (declare (type (unsigned-byte 32) at c win64-agg))
     (when (> (+ at 4 +host-maxarg+) +sigs-cap+) (lw-full) (return-from fn-sig 1))
     (when (= (ct variadic ft) 1) (return-from fn-sig 1))
     (when (> (ct nf ft) (host-arg-limit)) (return-from fn-sig 2))
-    (setq c (host-class (ct base ft) 1))
+    (setq c (host-class (ct base ft) 1 win64-agg))
     (when (= c 0) (return-from fn-sig 3))
-    (setf (lw sigs at) c (lw sigs (+ at 1)) 58)
+    (setf (lw sigs at) c
+          (lw sigs (+ at 1)) (if (and (= (lw tg) +tg-x86-64-win64+) (= (ct abi ft) 1)) 59 58))
     (dotimes (i (ct nf ft))
-      (setq c (host-class (ct fty (+ (ct fst ft) i)) 0))
+      (setq c (host-class (ct fty (+ (ct fst ft) i)) 0 win64-agg))
       (when (= c 0) (return-from fn-sig (+ 4 i)))
       (setf (lw sigs (+ at 2 i)) c))
     (setf (lw sigs (+ at 2 (ct nf ft))) 0)
@@ -324,6 +333,15 @@
                    " is no integer, pointer or floating value")))
     (unless (lw-ok) (return-from host-index 0))
     (ir-host-function name at variadic)))
+
+(defun host-sig-index (ft)
+  "1-based host table index of a signature-only entry for indirect callr of type FT, or 0 if not representable"
+  (declare (type (unsigned-byte 32) ft))
+  (unless (lw-ok) (return-from host-sig-index 0))
+  (let ((why (fn-sig ft)) (at (lw nsigs)))
+    (declare (type (unsigned-byte 32) why at))
+    (when (or (/= why 0) (not (lw-ok))) (return-from host-sig-index 0))
+    (ir-host-sig at)))
 
 (defun host-object-p (s)
   "an object no unit defines, with --native: the host's"

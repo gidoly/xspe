@@ -17,7 +17,7 @@
 (in-package :xcc)
 
 (defun host-arg-limit ()
-  (if (= (lw tg) +tg-x86-64+) +host-maxarg+ +maxarg+))
+  (if (or (= (lw tg) +tg-x86-64+) (= (lw tg) +tg-x86-64-win64+)) +host-maxarg+ +maxarg+))
 (defconstant +nooff+ #xFFFFFFFF)
 (defconstant +bss-align+ 64 "the alignment of the zeroed data after the image, the largest an object there takes")
 (defconstant +inl-small+ 80 "the nodes of a static inline body lowered in place")
