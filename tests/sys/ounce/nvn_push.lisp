@@ -30,27 +30,27 @@
   (nw32 (+ data 12) #xDDEEFF00)
   (nvn-cmd-begin-recording cb)
 
-  ;; 1. Graphics push constants: subchannel 0 (+nvn-sub-3d+), table 2, off 16, bytes 8 -> 5 words
+  ;; 1. Graphics push constants: subchannel 0 (+nvn-sub-3d+), table 2, off 16, bytes 8 -> 4 words
+  ;;    (#x1002 <= #x1FFF auto-inlines via +pb-inline+ in nvn-emit-1)
   (let ((cur0 (nr64 (+ cb +cb-cmd-gpu-cur+)))
         (w0 *nvn-words-written*))
     (t-trap dev "nvnCommandBufferPushGraphicsConstants" cb 2 16 8 data)
-    (t-check "push-graphics words" (- *nvn-words-written* w0) 5)
+    (t-check "push-graphics words" (- *nvn-words-written* w0) 4)
     (t-check "push-graphics payload"
-             (loop for i below 5 collect (mx-read32 (+ cur0 (* 4 i))))
-             (list (pb-header +pb-increasing+ +nvn-sub-3d+ #x141 1)
-                   #x1002
+             (loop for i below 4 collect (mx-read32 (+ cur0 (* 4 i))))
+             (list (pb-header +pb-inline+ +nvn-sub-3d+ #x141 #x1002)
                    (pb-header +pb-non-increasing+ +nvn-sub-3d+ #x142 2)
                    #x11223344 #x55667788)))
 
-  ;; 2. Compute push constants: subchannel 1 (+nvn-sub-compute+), table 5, off 0, bytes 4 -> 4 words
+  ;; 2. Compute push constants: subchannel 1 (+nvn-sub-compute+), table 5, off 0, bytes 4 -> 3 words
+  ;;    (#x0005 <= #x1FFF auto-inlines via +pb-inline+ in nvn-emit-1)
   (let ((cur1 (nr64 (+ cb +cb-cmd-gpu-cur+)))
         (w1 *nvn-words-written*))
     (t-trap dev "nvnCommandBufferPushComputeConstants" cb 5 0 4 data)
-    (t-check "push-compute words" (- *nvn-words-written* w1) 4)
+    (t-check "push-compute words" (- *nvn-words-written* w1) 3)
     (t-check "push-compute payload"
-             (loop for i below 4 collect (mx-read32 (+ cur1 (* 4 i))))
-             (list (pb-header +pb-increasing+ +nvn-sub-compute+ #x141 1)
-                   #x0005
+             (loop for i below 3 collect (mx-read32 (+ cur1 (* 4 i))))
+             (list (pb-header +pb-inline+ +nvn-sub-compute+ #x141 #x0005)
                    (pb-header +pb-non-increasing+ +nvn-sub-compute+ #x142 1)
                    #x11223344)))
 

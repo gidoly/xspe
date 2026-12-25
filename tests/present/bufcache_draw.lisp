@@ -127,7 +127,7 @@
             (present-stage-cbufs p g #x10000000000 #x10000 3 1 0 0 0)
           (check "cbuf draw 3 ok after invalidate" ok3 1)
           (check "cbuf draw 3 allocated fresh offset" (not (= at3 at1)) t)
-          (check "cbuf draw 3 copied 2 unique banks" *test-put-calls* (+ puts-before 4)))))
+          (check "cbuf draw 3 re-staged 1 dirty bank" *test-put-calls* (+ puts-before 3)))))
 
     ;; 6. Dynamic-state dirty bitmask skipping
     (present-cb-invalidate p)

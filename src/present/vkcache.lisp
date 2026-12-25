@@ -814,6 +814,7 @@
                         (when (and (= (aref (pcb-seen-addr cc) j) address)
                                    (= (aref (pcb-seen-size cc) j) sz32))
                           (setq found-word (aref (pcb-seen-word cc) j))
+                          (setf (pcb-dedups cc) (+ (pcb-dedups cc) 1))
                           (return)))
                       (when (and (= found-word #xFFFFFFFF) (= use-tcb 1))
                         (let ((tbase (logand (logxor (wrap 32 (ash address -6)) (wrap 32 (ash address -18))) 511))
@@ -875,7 +876,6 @@
                                   seen-n (+ seen-n 1)))))
                       (cond
                         ((/= found-word #xFFFFFFFF)
-                         (setf (pcb-dedups cc) (+ (pcb-dedups cc) 1))
                          (host-vkp-put32 (+ at (* 8 e)) found-word)
                          (host-vkp-put32 (+ at (* 8 e) 4) (ash sz32 -2))
                          (setf (aref (pcb-bank-e cc) bank-n) e

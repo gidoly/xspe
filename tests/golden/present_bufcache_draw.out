@@ -37,7 +37,7 @@ ok cbuf overlapping write invalidates
 ok cbuf invalidated counter
 ok cbuf draw 3 ok after invalidate
 ok cbuf draw 3 allocated fresh offset
-ok cbuf draw 3 copied 2 unique banks
+ok cbuf draw 3 re-staged 1 dirty bank
 ok dyn first draw emits all 6 groups
 ok dyn identical draw emits 0 groups
 ok dyn scissor-only change emits +present-dyn-sc+

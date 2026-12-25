@@ -53,7 +53,8 @@
           (pcb-hits *present-cbufcache*) 0
           (pcb-misses *present-cbufcache*) 0
           (pcb-dedups *present-cbufcache*) 0
-          (pcb-invalidated *present-cbufcache*) 0)
+          (pcb-invalidated *present-cbufcache*) 0
+          (pcb-tcb-hits *present-cbufcache*) 0)
 
     ;; 1. Constant-buffer staging over 200 draws:
     ;;    VS banks 0,1 (#x500000 256B, #x501000 512B) + FS banks 0,1 sharing the EXACT same two UBOs.
@@ -92,11 +93,13 @@
       (pcb-check "500 non-overlapping writes: 0 cbuf invalidations" (pcb-invalidated *present-cbufcache*) 0)
       (present-stage-cbufs p g #x10000000000 #x10000 3 3 0 0 0)
       (pcb-check "after 500 non-overlapping writes: 0 re-puts" *pcb-put-calls* puts-before)
-      ;; 1 overlapping write to #x500080 (inside bank 0)
+      ;; 1 overlapping write to #x500080 (inside bank 0): invalidates continuation + bank 0 TCB entry;
+      ;; clean bank 1 (#x501000) stays resident in the frame-persistent TCB so only 1 dirty bank re-stages.
       (present-cbuf-invalidate-range #x500080 64)
       (pcb-check "1 overlapping write: 1 cbuf invalidation" (pcb-invalidated *present-cbufcache*) 1)
       (present-stage-cbufs p g #x10000000000 #x10000 3 3 0 0 0)
-      (pcb-check "after overlapping write: re-staged 2 unique banks" *pcb-put-calls* (+ puts-before 2)))
+      (pcb-check "after overlapping write: re-staged 1 dirty bank" *pcb-put-calls* (+ puts-before 1))
+      (pcb-check "after overlapping write: 1 clean bank TCB hit" (pcb-tcb-hits *present-cbufcache*) 1))
 
     ;; 3. Vertex-buffer staging cache: 4 VBs across 100 draws -> exact 4 puts total (396 hits).
     (setf (gfx-ref g vertex-binding count) 4

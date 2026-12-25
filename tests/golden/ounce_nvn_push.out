@@ -1,7 +1,7 @@
-ok push-graphics words: 5
-ok push-graphics payload: (536936769 4098 1610744130 287454020 1432778632)
-ok push-compute words: 4
-ok push-compute payload: (536944961 5 1610686786 287454020)
+ok push-graphics words: 4
+ok push-graphics payload: (2416050497 1610744130 287454020 1432778632)
+ok push-compute words: 3
+ok push-compute payload: (2147819841 1610686786 287454020)
 ok push bytes=3 emits 0: 0
 ok push off=248 clamped words: 5
 ok push off=248 clamped payload: (536936769 63491 1610744130 287454020 1432778632)
