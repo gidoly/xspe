@@ -370,14 +370,78 @@
 (declaim (type (simple-array (unsigned-byte 64) (256)) *nvn-weak-words*))
 (defparameter *nvn-weak-words* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
 (weak-globals :own *nvn-weak-words*)
+
+;; Per-thread active command-buffer recording cache (owned by each host thread's sched slot).
+;; Invalidated on BeginRecording, EndRecording, Initialize, Finalize, CallCommands, CopyCommands,
+;; and indirect/deferred control records so skipped emissions only occur within one contiguous recording.
+;; *nvn-rec-valid* bits:
+;;   0 (#x01): draw bases (bv, bi) + global-base-instance cached
+;;   1 (#x02): global-base-vertex cached
+;;   2 (#x04): SET_VIEWPORT_SCALE_OFFSET=1 already emitted
+;;   3 (#x08): SET_VIEWPORT_Z_CLIP already emitted
+;;   4 (#x10): depth-clamp cached
+;;   5 (#x20): sample-mask cached
+;;   6 (#x40): patch-size cached
+(declaim (type (simple-array (unsigned-byte 64) (256)) *nvn-rec-cb*)
+         (type (simple-array (unsigned-byte 32) (256)) *nvn-rec-valid* *nvn-rec-bv* *nvn-rec-bi*
+               *nvn-rec-gbv* *nvn-rec-dclamp* *nvn-rec-smask* *nvn-rec-patch*)
+         (type (simple-array (unsigned-byte 16) (256)) *nvn-rec-vp-valid* *nvn-rec-sc-valid*)
+         (type (simple-array (unsigned-byte 32) (4096)) *nvn-rec-vp-x* *nvn-rec-vp-y*
+               *nvn-rec-vp-w* *nvn-rec-vp-h* *nvn-rec-sc-h* *nvn-rec-sc-v*))
+(defparameter *nvn-rec-cb* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nvn-rec-valid* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nvn-rec-bv* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nvn-rec-bi* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nvn-rec-gbv* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nvn-rec-dclamp* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nvn-rec-smask* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nvn-rec-patch* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nvn-rec-vp-valid* (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *nvn-rec-sc-valid* (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+(defparameter *nvn-rec-vp-x* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nvn-rec-vp-y* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nvn-rec-vp-w* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nvn-rec-vp-h* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nvn-rec-sc-h* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nvn-rec-sc-v* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
+(weak-globals :own *nvn-rec-cb* *nvn-rec-valid* *nvn-rec-bv* *nvn-rec-bi* *nvn-rec-gbv*
+              *nvn-rec-dclamp* *nvn-rec-smask* *nvn-rec-patch* *nvn-rec-vp-valid* *nvn-rec-sc-valid*
+              *nvn-rec-vp-x* *nvn-rec-vp-y* *nvn-rec-vp-w* *nvn-rec-vp-h* *nvn-rec-sc-h* *nvn-rec-sc-v*)
+
+(defun nvn-rec-slot ()
+  "current thread's slot (0..255) for per-thread recording state"
+  (if (sched:sched-host-mode-p) (sched:sched-self) 0))
+
+(defun nvn-rec-prepare (cb)
+  "bind current thread's recording cache slot to CB (clearing validity on CB switch) -> slot"
+  (declare (type (unsigned-byte 64) cb))
+  (let ((slot (nvn-rec-slot)))
+    (declare (type (unsigned-byte 32) slot))
+    (when (/= (aref *nvn-rec-cb* slot) cb)
+      (setf (aref *nvn-rec-cb* slot) cb
+            (aref *nvn-rec-valid* slot) 0
+            (aref *nvn-rec-vp-valid* slot) 0
+            (aref *nvn-rec-sc-valid* slot) 0))
+    slot))
+
+(defun nvn-rec-invalidate (cb)
+  "invalidate cached recording state for CB on the current thread"
+  (declare (type (unsigned-byte 64) cb) (ignore cb))
+  (let ((slot (nvn-rec-slot)))
+    (declare (type (unsigned-byte 32) slot))
+    (setf (aref *nvn-rec-valid* slot) 0
+          (aref *nvn-rec-vp-valid* slot) 0
+          (aref *nvn-rec-sc-valid* slot) 0))
+  nil)
 (defparameter *nvn-submits* 0)
 (defparameter *nvn-said* 0)    ; the messages said once (nvn-say-once): bits 0 to 63
 (defparameter *nvn-said-hi* 0) ; and bits 64 to 127
 (defparameter *nvn-now* 0)
 (declaim (type (unsigned-byte 32) *nvn-debug-domain*))
 (defparameter *nvn-debug-domain* 0)   ; the next ID of nvnDeviceGenerateDebugDomainId (debug.lisp)
-(declaim (type (unsigned-byte 32) *nvn-banks-started*))
+(declaim (type (unsigned-byte 32) *nvn-banks-started* *nvn-sync-wait-count*))
 (defparameter *nvn-banks-started* 0)  ; 1: the driver's constant banks have their first contents (bank.lisp)
+(defparameter *nvn-sync-wait-count* 0) ; active NVNsync waiter slots in *nvn-sync-wait-armed* (queue.lisp)
 (declaim (type (unsigned-byte 64) *nvn-device*))
 (defparameter *nvn-device* 0)         ; the device that nvnDeviceInitialize made last, which builders with no room
                                       ; for one give (sampler.lisp)
@@ -659,7 +723,7 @@
   "reset NVN HLE state (for tests and machine boot)"
   (setq *nvn-gva-next* +nvn-gva-base+ *nvn-scratch-next* 0 *nvn-scratch-mapped* 0
         *nvn-refused* 0 *nvn-words-written* 0 *nvn-submits* 0 *nvn-said* 0 *nvn-said-hi* 0 *nvn-now* 0
-        *nvn-device* 0 *nvn-debug-domain* 0 *nvn-banks-started* 0
+        *nvn-device* 0 *nvn-debug-domain* 0 *nvn-banks-started* 0 *nvn-sync-wait-count* 0
         *nvn-comp-ubo-next* 0 *nvn-win-hdr-used* 0 *nvn-sub-next* 0 *nvn-q-stat-next* 0
         *nvn-c0-next* 0 *nvn-c0-active* 0)
   (dotimes (i +nvn-comp-ubo-cbs+)
@@ -684,7 +748,11 @@
           (aref *nvn-q-ctl-used* i) 0
           (aref *nvn-q-comp-used* i) 0))
   (dotimes (i 256)
-    (setf (aref *nvn-weak-words* i) 0))
+    (setf (aref *nvn-weak-words* i) 0
+          (aref *nvn-rec-cb* i) 0
+          (aref *nvn-rec-valid* i) 0
+          (aref *nvn-rec-vp-valid* i) 0
+          (aref *nvn-rec-sc-valid* i) 0))
   nil)
 
 ;;; ---- NVN format -> Maxwell color/depth/vertex format codes (nvn_tic_format.inc, [SCARLETNX]) ---------------

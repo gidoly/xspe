@@ -1,0 +1,5 @@
+ok 0-diff Maxwell GPU state parity (cached vs uncached): T
+ok pushbuffer words strictly reduced by state diffing: T
+ok queue command/control byte stats non-zero: (T T)
+ok draw count matches (12 draws): 12
+[exit 0]
