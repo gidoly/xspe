@@ -166,9 +166,10 @@
                    ;; Subgroup quad operations require VK_SUBGROUP_FEATURE_QUAD_BIT in STAGE
                    (when (and (/= n 0) (/= isel::*gs-cap-quad* 0) (= (mx-vk-quad-ok-p stage) 0))
                      (setf n 0 (,(slot "WHY") x) 253))
-                   ;; SampledCubeArray requires VkPhysicalDeviceFeatures.imageCubeArray
-                   (when (and (/= n 0) (/= isel:*gs-cap-cube-arr* 0) (= (present:host-vkp-image-cube-array) 0))
-                     (setf n 0 (,(slot "WHY") x) 253))
+                   ;; Device capability refusals (shaderInt64, imageCubeArray): counted and said once in present
+                   (when (/= n 0)
+                     (setq n (present:present-vkgfx-takes n))
+                     (when (= n 0) (setf (,(slot "WHY") x) 254)))
                    (unless (= n 0)
                      (setq h (present:present-vk-module (present:pr-device p) (,(slot "WORDS") x) n))
                      (when (= h 0) (setf (,(slot "WHY") x) 254))))))
@@ -281,8 +282,12 @@
                      (when (/= n 0)
                        (setq n (present:present-spv-rebind-table (,(slot "SH") x) (,(slot "WORDS") x) n)))
                      (unless (= n 0)
-                       (setq h (present:present-vk-module (present:pr-device p) (,(slot "WORDS") x) n))
-                       (when (= h 0) (setf (,(slot "WHY") x) 254))))))
+                       (setq n (present:present-vkgfx-takes n))
+                       (if (= n 0)
+                           (setf (,(slot "WHY") x) 254)
+                           (progn
+                             (setq h (present:present-vk-module (present:pr-device p) (,(slot "WORDS") x) n))
+                             (when (= h 0) (setf (,(slot "WHY") x) 254))))))))
              (let* ((pl (aref (,(slot "PART-LAST") x) 0))
                     (wb (if (or (= h 0) (= pl 0)) (min 256 (max 16 (* 2 loaded)))
                             (min 16384 (* ,(if sm86 4 2) (+ pl 1)))))

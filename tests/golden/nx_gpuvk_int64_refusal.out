@@ -1,0 +1,10 @@
+int64=1 mod=1: gfx-ok=1 comp-ok=1 calls=2 refused=0
+int64=0 mod=0: gfx-ok=1 comp-ok=1 calls=4 refused=0
+present: a shader with 64-bit integers is refused, for the device has no shaderInt64; what it would draw is skipped, and counted in the status line
+maxwell: the program at 0x0000012000 (stage 1) is not translated: reason 254 at word 0
+maxwell: the program at 0x0000013000 (stage 1) is not translated: reason 254 at word 0
+int64=0 mod=1: h=(0 0 0) why=(254 254 254) calls=4 refused=3
+present: a shader with SampledCubeArray is refused, for the device has no imageCubeArray; what it would draw is skipped
+maxwell: the program at 0x0000014000 (stage 1) is not translated: reason 254 at word 0
+cube=0 mod=1: h=(0 0) why=(254 254) calls=4 refused=2
+[exit 0]
