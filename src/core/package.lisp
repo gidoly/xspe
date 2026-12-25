@@ -123,7 +123,54 @@
     #:*identities* #:defidentity #:identity-rewrite #:identity-cover-rewrites
     #:rewrite-widths-hold-p #:*own-rewrites* #:rewrites-with-sets
     #:*identity-rewrite-hooks* #:register-identity-rewrite-hook
-    #:dioph-try-rewrite #:lperm-try-fuse #:core-cas-simplify
+    #:alg-context #:make-alg-context #:alg-context-p #:alg-ctx-coerce #:derive-alg-context
+    #:alg-ctx-width #:alg-ctx-num-repr #:alg-ctx-bias #:alg-ctx-neg-zero-canon
+    #:alg-ctx-carry-mode #:alg-ctx-borrow-mode #:alg-ctx-endian #:alg-ctx-stack-align
+    #:alg-ctx-addr-bits #:alg-ctx-var-bounds #:alg-ctx-var-align #:alg-ctx-gf-deg
+    #:alg-ctx-gf-poly #:alg-ctx-has-clmul #:alg-ctx-os-invariants
+    #:dioph-try-rewrite #:lperm-try-fuse #:non2c-try-rewrite #:affine-try-rewrite #:gf-try-rewrite #:core-cas-simplify
+    ;; non-two's-complement arithmetic: ones'-complement, sign-magnitude, biased, and BCD (non2c.lisp)
+    #:non2c-mask #:non2c-sign-bit #:non2c-mag-mask #:bcd-rep-nibble #:bcd-rep1 #:bcd-rep6
+    #:oc-neg #:oc-sign #:oc-neg-zero-p #:oc-zero-p #:oc-canon #:oc-abs
+    #:oc-to-int #:oc-to-tc #:tc-to-oc #:int-to-oc #:oc-add #:oc-add-canon #:oc-sub
+    #:oc-add-overflow #:oc-mul #:oc-eq #:oc-lt
+    #:sm-sign #:sm-mag #:sm-pack #:sm-neg #:sm-abs #:sm-zero-p #:sm-neg-zero-p #:sm-canon
+    #:sm-to-int #:sm-to-tc #:tc-to-sm #:int-to-sm #:sm-add #:sm-sub #:sm-mul
+    #:sm-eq #:sm-lt #:sm-order-key
+    #:bias-encode #:bias-decode #:bias-add #:bias-sub #:bias-neg #:bias-rescale
+    #:bias-lt #:bias-eq #:bias-to-tc #:tc-to-bias
+    #:bcd-nibble #:bcd-unpack-digit #:bcd-packed-valid-p #:bcd-unpacked-valid-p
+    #:bcd-packed-to-bin #:bcd-unpacked-to-bin #:bin-to-bcd-packed #:bin-to-bcd-unpacked
+    #:bcd-packed-add-val #:bcd-packed-add-carry #:bcd-packed-sub-val #:bcd-packed-sub-borrow
+    #:bcd-packed-add #:bcd-packed-sub #:bcd-unpacked-add #:bcd-unpacked-sub
+    #:bcd-daa-val #:bcd-daa-carry #:bcd-das-val #:bcd-das-borrow #:bcd-daa #:bcd-das
+    #:non2c-lower-form #:non2c-lower-op #:*non2c-identities* #:defnon2c-identity
+    ;; 1D and multi-dimensional integer/modular affine transform algebra (affine.lisp)
+    #:affine-mask #:affine-mod #:affine-v2 #:affine-ext-gcd #:affine-mod-inv #:affine-mod-inv-m
+    #:aff1 #:make-aff1 #:aff1-p #:aff1-a #:aff1-b #:aff1-w
+    #:aff1-make #:aff1-identity #:aff1-const #:aff1-eval #:aff1-equal-p
+    #:aff1-compose #:aff1-invertible-p #:aff1-inverse #:aff1-pow
+    #:aff1-add #:aff1-sub #:aff1-scale #:aff1-align #:aff1-range
+    #:aff1-from-expr #:aff1-to-expr
+    #:affn #:make-affn #:affn-p #:affn-rows #:affn-cols #:affn-mat #:affn-bias #:affn-w
+    #:affn-make #:affn-identity #:affn-eval #:affn-equal-p
+    #:affn-mat-mul #:affn-mat-vec #:affn-compose #:affn-det #:affn-adjugate
+    #:affn-invertible-p #:affn-inverse #:affn-stride-canon #:affn-range #:affn-loop-fuse
+    ;; finite-field algebra over GF(2^n), GF(p^n), and GF(2) affine bit-matrices (gf.lisp)
+    #:gf2-bitmask #:gf2-poly-deg #:gf2-poly-add #:gf2-poly-sub #:gf2-clmul #:gf2-sq-poly
+    #:gf2-poly-divmod #:gf2-poly-mod #:gf2-poly-gcd #:gf2-poly-ext-gcd #:gf2-poly-irreducible-p
+    #:gf2n-mul #:gf2n-sq #:gf2n-pow #:gf2n-inv #:gf2n-div
+    #:gf2n-barrett-mu #:gf2n-barrett-reduce
+    #:gf2n-mont-pinv #:gf2n-mont-params #:gf2n-mont-reduce #:gf2n-mont-mul #:gf2n-reduce-strategy
+    #:gf2-mat-make #:gf2-mat-identity #:gf2-mat-perm #:gf2-mat-apply
+    #:gf2-mat-transpose #:gf2-mat-mul #:gf2-mat-rank #:gf2-mat-inverse #:gf2-mat-pow
+    #:gf2-aff-make #:gf2-aff-mat #:gf2-aff-bias #:gf2-aff-apply
+    #:gf2-aff-compose #:gf2-aff-inverse #:gf2-aff-identity-p
+    #:gf2n-const-mul-matrix #:gf2-mat-to-expr #:gf2-aff-to-expr #:gf2n-const-mul-form
+    #:gf2n-xtime #:gf2n-mul-rt #:gf2n-barrett-reduce-rt
+    #:gfp-mod-inv #:gfp-poly-norm #:gfp-poly-deg #:gfp-poly-add #:gfp-poly-neg #:gfp-poly-sub
+    #:gfp-poly-scale #:gfp-poly-mul #:gfp-poly-divmod #:gfp-poly-mod #:gfp-poly-ext-gcd
+    #:gfpn-mul #:gfpn-inv #:gfpn-pow #:gfpn-frobenius
     ;; arch-neutral decision-tree compiler & register-flow AST classifier (dtree.lisp)
     #:dtree-pack-cbuf #:dtree-pack-affine #:dtree-pack-bound
     #:dtree-flow-tag #:dtree-flow-ra #:dtree-flow-bank #:dtree-flow-base #:dtree-flow-cshift
@@ -548,4 +595,9 @@
     #:explicit-conditions #:pack-dpb-lanes #:collect-add-terms
     #:pass-through-lane-of #:pass-through-lanes-p #:lane-slice-form #:normalize-packed-lane
     #:guard-fixed-fields #:subst-guard-fields
-    #:lane-insert-dpb-form #:lane-extract-shift-form #:byte-concat-shift-form #:guarded-store-parts))
+    #:lane-insert-dpb-form #:lane-extract-shift-form #:byte-concat-shift-form #:guarded-store-parts
+    ;; ahead-of-time contextual facts (ISA semantics, ABI, OS) for generalized solvers (context.lisp)
+    #:*os-fact-extractors* #:register-os-fact-extractor
+    #:solver-infer-number-rep #:solver-infer-isa-facts #:solver-infer-abi-facts
+    #:solver-infer-tls-facts #:solver-infer-os-facts
+    #:derive-solver-context #:solver-context-fact #:solver-context-numeric-features))

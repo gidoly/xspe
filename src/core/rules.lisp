@@ -79,6 +79,15 @@
   (defvar *lperm-fuse-fn* nil
     "late-bound solver callback populated by src/core/lperm.lisp for LPERM-TRY-FUSE")
 
+  (defvar *non2c-rewrite-fn* nil
+    "late-bound solver callback populated by src/core/non2c.lisp for NON2C-TRY-REWRITE")
+
+  (defvar *affine-rewrite-fn* nil
+    "late-bound solver callback populated by src/core/affine.lisp for AFFINE-TRY-REWRITE")
+
+  (defvar *gf-rewrite-fn* nil
+    "late-bound solver callback populated by src/core/gf.lisp for GF-TRY-REWRITE")
+
   (defun register-identity-rewrite-hook (name heads fn)
     "register (or replace) rewrite hook NAME dispatched only when (car x) is in HEADS.
      Hooks must be O(1)/bounded-cost, domain-exact, and strictly simplifying."
@@ -119,23 +128,219 @@
     (and *lperm-fuse-fn*
          (funcall *lperm-fuse-fn* expr)))
 
-  (defun core-cas-simplify (expr &key (domain :exact) (bit-lower nil) (dioph-domain nil) (ring nil) width)
+  (defstruct (alg-context (:conc-name alg-ctx-))
+    (width nil)
+    (num-repr :twos-complement)
+    (bias nil)
+    (neg-zero-canon nil)
+    (carry-mode :wrap)
+    (borrow-mode :standard)
+    (endian :little)
+    (stack-align nil)
+    (addr-bits nil)
+    (var-bounds nil)
+    (var-align nil)
+    (gf-deg nil)
+    (gf-poly nil)
+    (has-clmul nil)
+    (os-invariants nil))
+
+  (defun alg-ctx-pow2-log (n)
+    "exact log2(N) when N is a positive power of 2, else NIL"
+    (when (and (integerp n) (> n 0) (= (logand n (1- n)) 0))
+      (loop for k from 0
+            for v = n then (ash v -1)
+            when (= v 1) return k)))
+
+  (defun alg-ctx-coerce (context)
+    "coerce CONTEXT (NIL, ALG-CONTEXT struct, or plist) to an ALG-CONTEXT struct or NIL"
+    (cond ((null context) nil)
+          ((alg-context-p context) context)
+          ((consp context)
+           (make-alg-context
+            :width (getf context :width)
+            :num-repr (getf context :num-repr :twos-complement)
+            :bias (getf context :bias)
+            :neg-zero-canon (getf context :neg-zero-canon)
+            :carry-mode (getf context :carry-mode :wrap)
+            :borrow-mode (getf context :borrow-mode :standard)
+            :endian (getf context :endian :little)
+            :stack-align (getf context :stack-align)
+            :addr-bits (getf context :addr-bits)
+            :var-bounds (getf context :var-bounds)
+            :var-align (getf context :var-align)
+            :gf-deg (getf context :gf-deg)
+            :gf-poly (getf context :gf-poly)
+            :has-clmul (getf context :has-clmul)
+            :os-invariants (getf context :os-invariants)))
+          (t (error "alg-ctx-coerce: unsupported context ~S" context))))
+
+  (defun derive-alg-context (&key isa abi mem model os-desc overrides)
+    "derive an arch-neutral ALG-CONTEXT from live Lisp ISA, register-file, ABI, memory,
+     model, and OS descriptors (never hardcoding any ISA, host, or OS name).
+     Explicit OVERRIDES plist takes precedence over derived defaults."
+    (let ((width nil) (num-repr :twos-complement) (bias nil) (neg-zero-canon nil)
+          (carry-mode :wrap) (borrow-mode :standard) (endian :little)
+          (stack-align nil) (addr-bits nil) (var-bounds nil) (var-align nil)
+          (gf-deg nil) (gf-poly nil) (has-clmul nil) (os-invariants nil))
+      ;; 0. Unified ahead-of-time solver context (src/core/context.lisp)
+      (when (fboundp 'derive-solver-context)
+        (let ((sctx (ignore-errors
+                      (funcall 'derive-solver-context
+                               :isa isa :abi abi
+                               :os (and (consp os-desc) (getf os-desc :os))))))
+          (when (consp sctx)
+            (when (getf sctx :word-bits) (setq width (getf sctx :word-bits)))
+            (when (getf sctx :number-rep) (setq num-repr (getf sctx :number-rep)))
+            (when (getf sctx :endian) (setq endian (getf sctx :endian)))
+            (when (getf sctx :stack-align) (setq stack-align (getf sctx :stack-align)))
+            (when (getf sctx :pointer-bytes) (setq addr-bits (* 8 (getf sctx :pointer-bytes))))
+            (when (getf sctx :has-red-zone-p)
+              (setq os-invariants (append (list :red-zone (getf sctx :red-zone)) os-invariants))))))
+      ;; 1. Derive from ISA and its register-file description if present
+      (when (and isa (fboundp 'find-isa))
+        (let ((info (ignore-errors (funcall 'find-isa isa))))
+          (when info
+            (when (fboundp 'isa-endian)
+              (let ((e (funcall 'isa-endian info)))
+                (when e (setq endian e))))
+            (when (fboundp 'isa-width)
+              (let ((iw (funcall 'isa-width info)))
+                (when (and (integerp iw) (> iw 0)) (setq width iw)))))))
+      (when (and isa (fboundp 'find-regs) (fboundp 'regs-files))
+        (let ((rfs (ignore-errors (funcall 'regs-files isa))))
+          (when rfs
+            (let ((gpr (or (find :gpr rfs :key (lambda (f) (and (fboundp 'rf-role) (funcall 'rf-role f))))
+                           (first rfs))))
+              (when (and gpr (fboundp 'rf-width))
+                (let ((rw (funcall 'rf-width gpr)))
+                  (when (and (integerp rw) (> rw 0)) (setq width rw))))))))
+      ;; 2. Derive from ABI description (word width, stack alignment, pointer width, SP alignment)
+      (when (and abi (fboundp 'abi))
+        (let ((wb (ignore-errors (funcall 'abi abi :word-bits)))
+              (sa (ignore-errors (funcall 'abi abi :align)))
+              (sp (ignore-errors (funcall 'abi abi :sp)))
+              (ae (ignore-errors (funcall 'abi abi :endian)))
+              (rz (ignore-errors (funcall 'abi abi :red-zone))))
+          (when (and (integerp wb) (> wb 0) (null width)) (setq width wb))
+          (when ae (setq endian ae))
+          (when (and (integerp sa) (> sa 0))
+            (setq stack-align sa)
+            (let ((p2 (alg-ctx-pow2-log sa)))
+              (when (and p2 sp)
+                (push (cons sp p2) var-align))))
+          (when rz (setq os-invariants (append (list :red-zone rz) os-invariants)))))
+      (when (and abi (fboundp 'abi-c-model))
+        (let ((cm (ignore-errors (funcall 'abi-c-model abi))))
+          (when (consp cm)
+            (let ((pb (or (getf cm :ptr) (getf cm :pointer))))
+              (when (and (integerp pb) (> pb 0))
+                (setq addr-bits (* 8 pb)))))))
+      (when (and abi (fboundp 'abi-fixed-regs))
+        (let ((fr (ignore-errors (funcall 'abi-fixed-regs abi))))
+          (when fr (setq os-invariants (append (list :fixed-regs fr) os-invariants)))))
+      ;; 3. Derive from memory description if present
+      (when (and mem (fboundp 'find-mem))
+        (let ((minfo (ignore-errors (funcall 'find-mem mem))))
+          (when (consp minfo)
+            (when (getf minfo :order) (setq endian (getf minfo :order)))
+            (when (getf minfo :addr-bits) (setq addr-bits (getf minfo :addr-bits))))))
+      ;; 4. Derive from CPU/host model properties if present
+      (when (and model (fboundp 'find-model))
+        (let ((mprops (ignore-errors (funcall 'find-model model))))
+          (when (consp mprops)
+            (when (getf mprops :word-bits) (setq width (getf mprops :word-bits)))
+            (when (getf mprops :num-repr) (setq num-repr (getf mprops :num-repr)))
+            (when (getf mprops :bias) (setq bias (getf mprops :bias)))
+            (when (getf mprops :neg-zero-canon) (setq neg-zero-canon (getf mprops :neg-zero-canon)))
+            (when (getf mprops :carry-mode) (setq carry-mode (getf mprops :carry-mode)))
+            (when (getf mprops :borrow-mode) (setq borrow-mode (getf mprops :borrow-mode)))
+            (when (getf mprops :has-clmul) (setq has-clmul (getf mprops :has-clmul))))))
+      ;; 5. Derive from OS descriptor plist if supplied
+      (when (consp os-desc)
+        (when (getf os-desc :word-bits) (setq width (getf os-desc :word-bits)))
+        (when (getf os-desc :ptr-bits) (setq addr-bits (getf os-desc :ptr-bits)))
+        (when (getf os-desc :endian) (setq endian (getf os-desc :endian)))
+        (when (getf os-desc :stack-align) (setq stack-align (getf os-desc :stack-align)))
+        (when (getf os-desc :var-bounds) (setq var-bounds (append (getf os-desc :var-bounds) var-bounds)))
+        (when (getf os-desc :var-align) (setq var-align (append (getf os-desc :var-align) var-align)))
+        (let ((ps (getf os-desc :page-size)))
+          (when (and (integerp ps) (alg-ctx-pow2-log ps))
+            (dolist (pv (getf os-desc :page-base-vars))
+              (push (cons pv (alg-ctx-pow2-log ps)) var-align))))
+        (setq os-invariants (append os-desc os-invariants)))
+      ;; 6. Apply explicit caller overrides
+      (when (consp overrides)
+        (when (member :width overrides) (setq width (getf overrides :width)))
+        (when (member :num-repr overrides) (setq num-repr (getf overrides :num-repr)))
+        (when (member :bias overrides) (setq bias (getf overrides :bias)))
+        (when (member :neg-zero-canon overrides) (setq neg-zero-canon (getf overrides :neg-zero-canon)))
+        (when (member :carry-mode overrides) (setq carry-mode (getf overrides :carry-mode)))
+        (when (member :borrow-mode overrides) (setq borrow-mode (getf overrides :borrow-mode)))
+        (when (member :endian overrides) (setq endian (getf overrides :endian)))
+        (when (member :stack-align overrides) (setq stack-align (getf overrides :stack-align)))
+        (when (member :addr-bits overrides) (setq addr-bits (getf overrides :addr-bits)))
+        (when (member :var-bounds overrides) (setq var-bounds (append (getf overrides :var-bounds) var-bounds)))
+        (when (member :var-align overrides) (setq var-align (append (getf overrides :var-align) var-align)))
+        (when (member :gf-deg overrides) (setq gf-deg (getf overrides :gf-deg)))
+        (when (member :gf-poly overrides) (setq gf-poly (getf overrides :gf-poly)))
+        (when (member :has-clmul overrides) (setq has-clmul (getf overrides :has-clmul)))
+        (when (member :os-invariants overrides) (setq os-invariants (append (getf overrides :os-invariants) os-invariants))))
+      (make-alg-context
+       :width width :num-repr num-repr :bias bias :neg-zero-canon neg-zero-canon
+       :carry-mode carry-mode :borrow-mode borrow-mode :endian endian
+       :stack-align stack-align :addr-bits (or addr-bits width)
+       :var-bounds var-bounds :var-align var-align
+       :gf-deg gf-deg :gf-poly gf-poly :has-clmul has-clmul
+       :os-invariants os-invariants)))
+
+  (defun non2c-try-rewrite (expr &key (lower nil) context)
+    "O(1)/bounded-cost non-two's-complement algebraic rewrite and lowering entry point backed by
+     src/core/non2c.lisp; accepts optional ALG-CONTEXT CONTEXT."
+    (and *non2c-rewrite-fn*
+         (funcall *non2c-rewrite-fn* expr :lower lower :context (alg-ctx-coerce context))))
+
+  (defun affine-try-rewrite (expr &key context)
+    "O(1)/bounded-cost integer/modular affine fusion and alignment elimination entry point backed
+     by src/core/affine.lisp; accepts optional ALG-CONTEXT CONTEXT."
+    (and *affine-rewrite-fn*
+         (funcall *affine-rewrite-fn* expr :context (alg-ctx-coerce context))))
+
+  (defun gf-try-rewrite (expr &key context)
+    "O(1)/bounded-cost finite-field and GF(2) affine rewrite entry point backed by
+     src/core/gf.lisp; accepts optional ALG-CONTEXT CONTEXT."
+    (and *gf-rewrite-fn*
+         (funcall *gf-rewrite-fn* expr :context (alg-ctx-coerce context))))
+
+  (defun core-cas-simplify (expr &key (domain :exact) (bit-lower nil) (dioph-domain nil) (ring nil) width (non2c-lower nil) context)
     "bottom-up fixed-point arch-neutral simplifier combining IDENTITY-REWRITE, DIOPH-TRY-REWRITE,
-     and LPERM-TRY-FUSE over core's normalized IR."
-    (labels ((step-node (x depth)
-               (if (or (not (consp x)) (eq (car x) 'quote) (> depth 16))
-                   x
-                   (let* ((args (mapcar (lambda (a) (step-node a 0)) (cdr x)))
-                          (cur (cons (car x) args))
-                          (next (or (identity-rewrite cur)
-                                    (dioph-try-rewrite cur :domain domain :bit-lower bit-lower
-                                                           :dioph-domain dioph-domain
-                                                           :ring ring :width width)
-                                    (lperm-try-fuse cur))))
-                     (if (and next (not (equal next cur)))
-                         (step-node next (1+ depth))
-                         cur)))))
-      (step-node expr 0)))
+     NON2C-TRY-REWRITE, AFFINE-TRY-REWRITE, GF-TRY-REWRITE, and LPERM-TRY-FUSE over core's IR,
+     optionally guided by structured contextual facts CONTEXT (ALG-CONTEXT or plist)."
+    (let* ((ctx (alg-ctx-coerce context))
+           (eff-width (or width (and ctx (alg-ctx-width ctx))))
+           (eff-dioph (or dioph-domain (and ctx (alg-ctx-var-bounds ctx)))))
+      (labels ((step-node (x depth)
+                 (if (or (not (consp x)) (eq (car x) 'quote) (> depth 16))
+                     x
+                     (let* ((args (mapcar (lambda (a) (step-node a 0)) (cdr x)))
+                            (cur (cons (car x) args))
+                            (next (or (and ctx
+                                           (or (non2c-try-rewrite cur :lower non2c-lower :context ctx)
+                                               (affine-try-rewrite cur :context ctx)
+                                               (gf-try-rewrite cur :context ctx)))
+                                      (identity-rewrite cur)
+                                      (and (not ctx)
+                                           (or (non2c-try-rewrite cur :lower non2c-lower)
+                                               (affine-try-rewrite cur)
+                                               (gf-try-rewrite cur)))
+                                      (dioph-try-rewrite cur :domain domain :bit-lower bit-lower
+                                                             :dioph-domain eff-dioph
+                                                             :ring ring :width eff-width)
+                                      (lperm-try-fuse cur))))
+                       (if (and next (not (equal next cur)))
+                           (step-node next (1+ depth))
+                           cur)))))
+        (step-node expr 0))))
 
   (defun identity-cover-rewrites ()
     "the :cover identities as isel's rewrites ((name vars pattern replacement [widths]) ...)"
@@ -303,3 +508,52 @@
   :cover t)
 (defidentity fsign-32-is-bit-31 (x) (fsign :f32 x) (bit-at x 31) :cover t)
 (defidentity fsign-64-is-bit-63 (x) (fsign :f64 x) (bit-at x 63) :cover t)
+
+;;; ---- universal boolean, ring, and modular bitvector algebraic identities ----
+
+;; Boolean / bitwise lattice normal forms (:simp t)
+(defidentity lognot-lognot (a) (lognot (lognot a)) a :simp t)
+(defidentity logand-self (a) (logand a a) a :simp t)
+(defidentity logior-self (a) (logior a a) a :simp t)
+(defidentity logand-complement (a) (logand a (lognot a)) 0 :simp t)
+(defidentity logior-complement (a) (logior a (lognot a)) -1 :simp t)
+(defidentity logxor-complement (a) (logxor a (lognot a)) -1 :simp t)
+(defidentity logior-absorb-and (a b) (logior a (logand a b)) a :simp t)
+(defidentity logand-absorb-ior (a b) (logand a (logior a b)) a :simp t)
+
+;; Ring & shift normal forms (:simp t)
+(defidentity neg-neg (a) (- (- a)) a :simp t)
+(defidentity mul-zero-r (a) (* a 0) 0 :simp t)
+(defidentity mul-zero-l (a) (* 0 a) 0 :simp t)
+(defidentity mul-one-r (a) (* a 1) a :simp t)
+(defidentity mul-one-l (a) (* 1 a) a :simp t)
+(defidentity ash-zero-count (a) (ash a 0) a :simp t)
+
+;; Modular wrap idempotence and inner-wrap elimination (:simp t)
+(defidentity wrap-wrap-same (w a) (wrap w (wrap w a)) (wrap w a) :simp t)
+(defidentity wrap-neg-wrap (w a) (wrap w (- (wrap w a))) (wrap w (- a)) :simp t)
+(defidentity wrap-lognot-wrap (w a) (wrap w (lognot (wrap w a))) (wrap w (lognot a)) :simp t)
+(defidentity wrap-logand-wrap-r (w a b) (wrap w (logand a (wrap w b))) (wrap w (logand a b)) :simp t)
+(defidentity wrap-logior-wrap-r (w a b) (wrap w (logior a (wrap w b))) (wrap w (logior a b)) :simp t)
+(defidentity wrap-logxor-wrap-r (w a b) (wrap w (logxor a (wrap w b))) (wrap w (logxor a b)) :simp t)
+
+;; Compound, non-cyclic bitwise & modular equivalences (:cover t)
+(defidentity de-morgan-lognot-and (a b) (lognot (logand a b)) (logior (lognot a) (lognot b)) :cover t)
+(defidentity de-morgan-lognot-ior (a b) (lognot (logior a b)) (logand (lognot a) (lognot b)) :cover t)
+(defidentity wrap-add-wrap-r-drop (w a b) (wrap w (+ a (wrap w b))) (wrap w (+ a b)) :cover t)
+(defidentity wrap-sub-wrap-r-drop (w a b) (wrap w (- a (wrap w b))) (wrap w (- a b)) :cover t)
+(defidentity wrap-sub-wrap-l-drop (w a b) (wrap w (- (wrap w a) b)) (wrap w (- a b)) :cover t)
+(defidentity add-sub-swap (a b c) (- (+ a b) c) (+ a (- b c)) :cover t)
+
+;; Opt-in expansive ring/boolean/complement bridge rewrites (in *OWN-REWRITES* under :alg-bridge
+;; so generic covers never suffer exponential expansion on bare +, -, logxor, logior)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (dolist (entry '((:alg-bridge xor-as-ior-minus-and (a b) (logxor a b) (- (logior a b) (logand a b)))
+                   (:alg-bridge logior-as-xor-plus-and (a b) (logior a b) (+ (logxor a b) (logand a b)))
+                   (:alg-bridge add-as-xor-plus-carry (a b) (+ a b) (+ (logxor a b) (ash (logand a b) 1)))
+                   (:alg-bridge neg-as-lognot-plus-one (a) (- a) (+ (lognot a) 1))
+                   (:alg-bridge sub-as-add-lognot-one (a b) (- a b) (+ a (lognot b) 1))
+                   (:alg-bridge lognot-as-sub-neg1 (w a) (wrap w (lognot a)) (wrap w (- -1 a)))))
+    (setq *own-rewrites*
+          (append (remove (second entry) *own-rewrites* :key (lambda (e) (first (cdr e))))
+                  (list (cons (first entry) (cdr entry)))))))

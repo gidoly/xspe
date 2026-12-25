@@ -1,0 +1,7 @@
+modular-inverse: ok
+aff1: ok
+affn: ok
+stride-range-loop: ok
+affine-rewrites: ok
+core_affine failures: 0
+[exit 0]

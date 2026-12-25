@@ -280,7 +280,7 @@
       (setq *elf-failed* 1 *elf-nsyms* (+ k 1))
       (return-from elf-symbol 0))
     (setf (aref *elf-sym-name* k) (elf-string name len)
-          (aref *elf-sym-info* k) (logior (ash (if (= global 1) 1 0) 4) (if (= section +elf-undef+) 0 kind))
+          (aref *elf-sym-info* k) (logior (ash (logand global 15) 4) (if (= section +elf-undef+) 0 kind))
           (aref *elf-sym-sec* k) section
           (aref *elf-sym-value* k) value
           (aref *elf-sym-size* k) size)
@@ -409,15 +409,15 @@
     (declare (type u64 ehsize shsize symsize relsize reltype walign base-len eh-len
                    nloc off-text off-data off-sym off-str nreltext nreldata neh nlsda off-eh off-lsda nreleh nsh
                    nnames))
-    ;; the file's order: the null symbol, the locals, the globals
+    ;; the file's order: the null symbol, the locals (STB_LOCAL = 0), then globals & weaks (STB_GLOBAL = 1, STB_WEAK = 2)
     (setf (aref *elf-sym-file* 0) 0)
     (loop for k from 1 below nsyms
-          unless (logbitp 4 (aref *elf-sym-info* k))
+          when (= (ash (aref *elf-sym-info* k) -4) 0)
             do (setf (aref *elf-sym-file* k) nloc) (setq nloc (+ nloc 1)))
     (let ((g nloc))
       (declare (type u64 g))
       (loop for k from 1 below nsyms
-            when (logbitp 4 (aref *elf-sym-info* k))
+            when (/= (ash (aref *elf-sym-info* k) -4) 0)
               do (setf (aref *elf-sym-file* k) g) (setq g (+ g 1))))
     (dotimes (k *elf-nrel*)
       (cond ((= (aref *elf-rel-sec* k) +elf-text+) (setq nreltext (+ nreltext 1)))

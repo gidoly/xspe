@@ -1,0 +1,7 @@
+gf2-poly: ok
+gf2n-fields: ok
+gf2-matrices: ok
+gfpn-fields: ok
+gf-and-rules: ok
+core_gf failures: 0
+[exit 0]

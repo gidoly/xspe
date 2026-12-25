@@ -1,0 +1,7 @@
+ones-complement: ok
+sign-magnitude: ok
+biased: ok
+bcd: ok
+non2c-rewrites: ok
+core_non2c failures: 0
+[exit 0]

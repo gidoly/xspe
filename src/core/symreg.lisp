@@ -1138,8 +1138,11 @@
                           (beam-size 16)
                           (parsimony 1.0d-3)
                           (exact-tol 1.0d-10)
-                          (seed 1337))
+                          (seed 1337)
+                          context)
     "Discover symbolic core S-expression formulas mapping VAR-NAMES at XS to YS.
+     When CONTEXT (a solver-context plist from DERIVE-SOLVER-CONTEXT) is supplied,
+     its numeric ABI/ISA/OS invariants seed candidate constant expressions.
      Runs:
        1. Sparse affine/polynomial/interaction/hinge library search with exact OLS
           and backward term pruning;
@@ -1154,7 +1157,9 @@
              (seen (make-hash-table :test 'equal))
              (all-cands nil)
              (evaluated 0)
-             (best-exact nil))
+             (best-exact nil)
+             (ctx-priors (when (and context (fboundp 'solver-context-numeric-features))
+                           (funcall 'solver-context-numeric-features context))))
         (labels
           ((record-cand (expr params mse)
              (when (and mse (symreg-finite-p mse))
@@ -1237,6 +1242,20 @@
                   (when (<= best-m exact-tol) (return))))))
 
           ;; Stage 2: Parametric nonlinear templates (hinge knots, rational c0/(x+c1), shifted log2)
+          ;; Plus ahead-of-time ISA/ABI/OS contextual priors when CONTEXT is supplied.
+          (when (and ctx-priors (not best-exact))
+            (dolist (p ctx-priors)
+              (let ((pv (cdr p)))
+                (when (and (numberp pv) (> pv 0.0d0))
+                  (let ((cmse (symreg-eval-mse pv var-names xvecs yv nil)))
+                    (when cmse (record-cand pv (make-array 0 :element-type 'double-float) cmse)))
+                  (dolist (v var-names)
+                    (when (member :max ops)
+                      (let* ((he `(+ (* (:const 0) (max (- ,v ,pv) 0)) (:const 1)))
+                             (ip (make-array 2 :element-type 'double-float :initial-contents (list 1.0d0 0.0d0))))
+                        (eval-structural he ip)))
+                    (when (member :div ops)
+                      (eval-structural `(+ (* (:const 0) (/ ,v ,pv)) (:const 1)))))))))
           (unless best-exact
             (dolist (v var-names)
               (when (or (member 'hinge ops) (member 'max ops))

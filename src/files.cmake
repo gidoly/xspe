@@ -182,6 +182,8 @@ set(XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/rules.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/float.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/dioph.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/non2c.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/affine.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/dtree.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/fmode.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/decflt.lisp
@@ -193,6 +195,7 @@ set(XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/lanebits.lisp)
 include(${CMAKE_CURRENT_LIST_DIR}/core/crypto/files.cmake)
 list(APPEND XSPE_LISP
+    ${CMAKE_CURRENT_LIST_DIR}/core/gf.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/undef.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/refusal.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/host.lisp
@@ -208,6 +211,7 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/core/setting.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/abi.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/reloc.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/core/context.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/pmove.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/regs.lisp
     ${CMAKE_CURRENT_LIST_DIR}/core/regplace.lisp
