@@ -966,7 +966,10 @@
                   (setq ran (os-run cpu slice))
                   (sched-host-relock-step slot)
                   (setq *sched-steps* (wrap 64 (+ *sched-steps* ran))
-                        *sched-ran* (wrap 64 (+ *sched-ran* ran))))
+                        *sched-ran* (wrap 64 (+ *sched-ran* ran)))
+                  (when (sched-host-need-yield-p)
+                    (unless (sched-host-yield-wait slot)
+                      (setq done 1))))
                 (setq *hook-depth* sd *hook-on-kcpu* sk *hook-site* ss
                       *hook-resumed* sr *hook-woke* sw *hook-pc-set* sp))
               (setq ran (os-run cpu budget)))

@@ -434,6 +434,7 @@
 
 (defun vi-frames-check ()
   "each queued frame whose fences are reached: shown when its layer is the display's, then free"
+  (nv-gpu-wait-idle)
   (dotimes (k (* vi-layers vi-slots))
     (when (and (= (aref *vi-state* k) slot-queued) (vi-fences-reached-p k))
       (when (= (floor k vi-slots) vi-shown)

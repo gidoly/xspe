@@ -1,4 +1,5 @@
 ;;;; schedunlockhost.lisp - compiled host-thread concurrency test for unlocked audren-tick / maxwell-run,
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; per-slot IPC suspend save/restore, nv-gpu-wait-idle, audren-wait-dsp, and services-drain on shutdown.
 (in-package :os.horizon.service)
 

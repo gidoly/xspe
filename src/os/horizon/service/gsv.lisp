@@ -1073,6 +1073,7 @@
         (sp (wrap 32 (lognot (wr32 (+ request 4)))))
         (thresh (wr32 (+ request 8))))
     (declare (type (unsigned-byte 32) slot sp thresh))
+    (nv-gpu-wait-idle)
     (if (>= slot gsv-sync-waits)
         rc-out-of-handles
         (let ((e (aref *gsv-sync-ev* slot)))
@@ -1080,7 +1081,6 @@
           (setf (aref *gsv-sync-id* slot) sp
                 (aref *gsv-sync-thresh* slot) thresh)
           (when (/= e event-max) (event-clear e))
-          (nv-gpu-wait-idle)
           (if (maxwell-syncpt-reached-p sp thresh)
               (progn
                 (setf (aref *gsv-sync-armed* slot) 0)
@@ -1175,6 +1175,7 @@
         (mem (wr32 (+ request 20)))
         (off (wr64 (+ request 24))))
     (declare (type (unsigned-byte 32) as mem) (type (unsigned-byte 64) gva end off))
+    (nv-gpu-wait-idle)
     (cond ((or (/= as 1) (= mem 0) (>= mem gsv-handles)
                (<= (aref *gsv-gpu-end* mem) (aref *gsv-gpu-start* mem)))
            rc-invalid-current-memory)
@@ -1186,8 +1187,7 @@
                (declare (type (unsigned-byte 64) size msize))
                (if (or (> off msize) (> size (- msize off)))
                    rc-invalid-size
-                   (progn (nv-gpu-wait-idle)
-                          (gmmu-map gva (+ (aref *gsv-gpu-start* mem) off) size 0)
+                   (progn (gmmu-map gva (+ (aref *gsv-gpu-start* mem) off) size 0)
                           rc-ok)))))))
 
 (defipc-command "nn::gsv::KUserWorkerSession" 212 "NormalModifyGpuMemory4K"
