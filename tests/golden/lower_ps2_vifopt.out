@@ -1,0 +1,16 @@
+ok vif bulk qwc
+ok vif vu1 data parity
+ok vif vu1 micro parity
+ok vif state parity
+ok vif direct->gif parity
+ok dmac ch1 normal MADR
+ok dmac ch1 normal QWC
+ok dmac ch1 vu1 data parity
+ok dmac ch1 vu1 micro parity
+ok dmac ch1 vif state parity
+ok dmac ch1 direct->gif parity
+ok vif stall stops at qw 1
+ok vif stall state parity
+ok vif resume qw 1
+ok vif resumed state parity
+all vifopt parity checks passed

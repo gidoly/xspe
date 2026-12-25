@@ -124,6 +124,17 @@
                      (io-reg qwc-reg) (- qwc done))
                (path3-sent done)
                (setq *dma-qwords* (+ *dma-qwords* done))))
+            ;; VIF0 (ch 0) or VIF1 (ch 1) when not interleaved with PATH3 lead
+            ((and (> chunk 0)
+                  (or (= ch 0) (and (= ch 1) (or (= *path3-beside* 0) (= *path3-lead* 0)))))
+             (setq done (if (= ch 0)
+                            (isa.vu::vif-qwords-bulk *vif0* *vu0* f chunk)
+                            (isa.vu::vif-qwords-bulk *vif1* *vu1* f chunk)))
+             (when (> done 0)
+               (setf (io-reg madr-reg) (wrap 32 (+ madr (ash done 4)))
+                     (io-reg qwc-reg) (- qwc done))
+               (when (and (= ch 1) (= *path3-beside* 1)) (path3-vif1-took))
+               (setq *dma-qwords* (+ *dma-qwords* done))))
             ;; toSPR (ch 9): bulk guest-move from EE RAM/SPR to SPR
             ((and (= ch 9) (> chunk 0))
              (let* ((sadr-reg (+ base #x80))
