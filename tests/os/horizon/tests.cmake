@@ -103,7 +103,7 @@ if(XSPE_LD_LLD AND XSPE_LLVM_OBJCOPY_T AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
             --pad-script ${hz_t}/hzhost/pads.txt --fs-root ${hz_host}/pads ${hz_host}/pads/nx/sdmc/switch/fstest.nro)
         set_tests_properties(kit_nx_horizon_host_pads PROPERTIES FIXTURES_REQUIRED horizon_host TIMEOUT 300
             PASS_REGULAR_EXPRESSION "fstest: the pads answered.*exit status 7\n"
-            FAIL_REGULAR_EXPRESSION "a check failed;returned to its loader with [0-9]+ handles")
+            FAIL_REGULAR_EXPRESSION "a check failed|returned to its loader with [0-9]+ handles")
         # the sound: what the program appends to its audio output is in the sound that the kit writes, whole and in
         # order (hzhost/sound.cmake)
         add_test(NAME kit_nx_horizon_host_sound COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>
