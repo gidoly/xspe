@@ -1938,7 +1938,7 @@ uint64_t cbc_aot_call(const uint8_t *desc, const uint64_t *regs)
 
 	memcpy(&pc, desc, 8);
 	for (c = sig + 1; *c; c++)
-		ni += *c == 'i';
+		ni += *c == 'i' ? 1 : *c == 'q' ? 2 : 0;
 	if (sig[0] == 0 || ni > 6) {
 		rt_err("cbcaot: unsupported host callback signature\n");
 		rt_exit_group(3);

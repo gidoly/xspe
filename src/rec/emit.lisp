@@ -1267,8 +1267,13 @@
 
     (defun rec-copy-npc-to-pc ()
       "pc = npc in the state (after a native branch, or a call that left the block)"
-      (,access *rec-pc-bytes* 1 ,other (rec-npc-off))
-      (,access *rec-pc-bytes* 0 ,other (rec-pc-off)))
+      (if (and (= (rec-word-bytes) 4) (= *rec-pc-bytes* 8))
+          (progn (,access 4 1 ,other (rec-npc-off))
+                 (,access 4 0 ,other (rec-pc-off))
+                 (,access 4 1 ,other (+ (rec-npc-off) 4))
+                 (,access 4 0 ,other (+ (rec-pc-off) 4)))
+          (progn (,access *rec-pc-bytes* 1 ,other (rec-npc-off))
+                 (,access *rec-pc-bytes* 0 ,other (rec-pc-off)))))
 
     (defun rec-spill-gpr-store (r off)
       "store 64-bit GPR R to spill slot at [context + OFF]"
@@ -1613,15 +1618,16 @@
           (rec-fp-after-c-to saved-fp))
         nil))))
 
-(defmacro emit-rec-aot-indirect-link (ctx-arg mem-arg &key range-check load-entry-zero compute-target jump-target)
+(defmacro emit-rec-aot-indirect-link (ctx-arg mem-arg &key range-check align-check load-entry-zero compute-target jump-target)
   "host-neutral inline dense-table AOT tail-jump (shared by emitx86, emita64, emitrv64, emitppc, etc.):
-   bounds-checks npc against [base, base + 8*ncode), loads table[(npc - base) >> 3],
+   bounds-checks npc against [base, base + 8*ncode), optionally checks alignment/high-bits, loads table[(npc - base) >> 3],
    checks entry /= 0, computes text + entry - 1, passes context/membase when ABI uses register args, pops frame,
-   jumps to target, and patches past/none."
+   jumps to target, and patches past/odd/none."
   (let* ((args (abi-args (host-abi) :int))
          (has-membase (host-layer (rec-host-key) :membase)))
-    `(let ((past ,range-check) (none 0))
-       (declare (type u32 past none))
+    `(let ((past ,range-check) ,@(when align-check `((odd 0))) (none 0))
+       (declare (type u32 past ,@(when align-check `(odd)) none))
+       ,@(when align-check `((setq odd ,align-check)))
        (setq none ,load-entry-zero)
        ,compute-target
        ,@(when args `((rec-mov ,ctx-arg (rec-reg :context))))
@@ -1629,6 +1635,7 @@
        (rec-emit-pops)
        ,jump-target
        (rec-patch-rel32 past)
+       ,@(when align-check `((rec-patch-rel32 odd)))
        (rec-patch-rel32 none))))
 
 (defmacro define-rec-sched (&key (wrap 'progn) state-reg stack-reg mem-at acc tmp arg0 arg1 arg2

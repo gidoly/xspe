@@ -994,6 +994,10 @@
                    (rec-ppc (ppcw cmpl :bf 0 :l 1 :ra +ppc-ip0+ :rb 5))
                    (rec-ppc-bc +ppc-bo-false+ +ppc-bi-lt+ 0)
                    *rec-pos*)
+    :align-check (progn
+                   (rec-ppc (ppcw andi. :rs +ppc-ip0+ :ra 5 :ui 7))
+                   (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
+                   *rec-pos*)
     :load-entry-zero (progn
                        (rec-ppc-srdi +ppc-ip0+ +ppc-ip0+ 3)
                        (rec-ppc-sldi +ppc-ip0+ +ppc-ip0+ 2)
@@ -1025,8 +1029,11 @@
   (rec-mov-imm 5 (* 8 ncode))
   (rec-ppc (ppcw cmpl :bf 0 :l 1 :ra +ppc-ip0+ :rb 5))
   (rec-ppc-bc +ppc-bo-false+ +ppc-bi-lt+ 0)
-  (let ((past *rec-pos*) (none 0))
-    (declare (type u32 past none))
+  (let ((past *rec-pos*) (odd 0) (none 0))
+    (declare (type u32 past odd none))
+    (rec-ppc (ppcw andi. :rs +ppc-ip0+ :ra 5 :ui 7))
+    (rec-ppc-bc +ppc-bo-false+ +ppc-bi-eq+ 0)
+    (setq odd *rec-pos*)
     (rec-ppc-srdi +ppc-ip0+ +ppc-ip0+ 3)
     (rec-ppc-sldi +ppc-ip0+ +ppc-ip0+ 2)
     (rec-ppc-aot-addr 5 table-sym)
@@ -1040,6 +1047,7 @@
     (rec-ppc (ppcw mtspr :rs +ppc-ip0+ :spr +ppc-spr-ctr+))
     (rec-ppc (ppcw bcctr :bo 20 :bi 0 :bh 0 :lk 0))
     (rec-patch-rel32 past)
+    (rec-patch-rel32 odd)
     (rec-patch-rel32 none))
   (setq *rec-aot-stub-indmiss* *rec-pos*)
   (rec-ppc-ctx 8 0 +ppc-ip1+ (rec-pc-off))
@@ -1121,6 +1129,12 @@
     (ppc-narrow +ppc-ip1+ +ppc-ip1+ bits)
     (rec-store-gpr rd +ppc-ip1+))
   nil)
+
+(defun rec-aot-atomic-p (op wc)
+  "on big-endian PPC64: fences (#x2A) and 1-byte atomics (WC 0) are native; multi-byte atomics (WC >= 1)
+   delegate to aot_rec_step until byte-swapped LL/SC is implemented for little-endian CBC memory"
+  (declare (type u8 op wc))
+  (or (= op #x2A) (= wc 0)))
 
 (defun rec-aot-emit-atomic (op wc rd ra rb)
   "emit PPC64 sequentially-consistent atomic derived from core:atomic-strategy with state flushed"

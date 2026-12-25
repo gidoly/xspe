@@ -318,8 +318,8 @@
 
 (defabi-relocs ppc64-elfv2
   :isa ppc
-  :ref "[PPC64ELFV2] 3.5 (Relocation); [PPCISA] Book II 1.8"
-  :elf (:machine 21 :abs64 38 :call-reloc 10 :call-addend 0
+  :ref "[PPC64ELFV2] 3.5 (Relocation), 4.1 (e_flags); [PPCISA] Book II 1.8"
+  :elf (:machine 21 :flags 2 :abs64 38 :call-reloc 10 :call-addend 0
         :addr-reloc 252 :addr-off 2 :addr-addend 6
         :addr-lo-reloc 250 :addr-lo-off 6 :addr-lo-addend 10
         :addr-lo-pcrel nil :pad-byte 0 :nop-bytes ((#x60 #x00 #x00 #x00)))

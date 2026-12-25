@@ -403,12 +403,15 @@
                    off imm))
 
 (defun rec-store-u64 (off v)
-  "[context + OFF] = V, through rax; ahead of time one MOV of a sign-extended 32-bit immediate where V is one"
+  "[context + OFF] = V, through rax on x86-64 or two 32-bit immediate stores on IA-32"
   (declare (type u32 off) (type u64 v))
-  (if (and (= *rec-aot* 1) (or (< v #x80000000) (>= v #xFFFFFFFF80000000)))
-      (rec-x86-ctx-imm (rec-form mov.r/m64.imm32) off v)
-      (progn (rec-x86 (rec-form mov.r64.imm64) 0 0 0 v)
-             (rec-x86-ctx (rec-glue :store 64) 0 off))))
+  (rec-host-case
+    :x86-64 ((if (and (= *rec-aot* 1) (or (< v #x80000000) (>= v #xFFFFFFFF80000000)))
+                 (rec-x86-ctx-imm (rec-form mov.r/m64.imm32) off v)
+                 (progn (rec-x86 (rec-form mov.r64.imm64) 0 0 0 v)
+                        (rec-x86-ctx (rec-glue :store 64) 0 off))))
+    :i386 ((rec-x86-ctx-imm (rec-form mov.r/m32.imm32) off (ldb (byte 32 0) v))
+           (rec-x86-ctx-imm (rec-form mov.r/m32.imm32) (+ off 4) (ldb (byte 32 32) v)))))
 
 (define-rec-state rec-x86-ctx-access nil nil 0 0
   :narrow-mem x86-narrow-mem :custom-field t :custom-imm t :custom-u64 t)
@@ -2040,7 +2043,16 @@
                        (rec-x86 (rec-form cmp.r/m32.imm32) 0 1 0 (wrap 32 (* 8 ncode)))
                        (rec-x86 (rec-form jae.rel32) 0 0 0 0)
                        *rec-pos*)
+        :align-check (progn
+                       (rec-x86-ctx (rec-glue :load 32) 2 (+ (rec-npc-off) 4))
+                       (rec-mov 1 0)
+                       (rec-x86 (rec-form and.r/m32.imm32) 0 1 0 7)
+                       (rec-x86 (rec-form or.r/m32.r32) 1 2 0 0)
+                       (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+                       *rec-pos*)
         :load-entry-zero (progn
+                           (rec-mov 1 0)
+                           (rec-x86 (rec-form sub.r/m32.imm32) 0 1 0 (wrap 32 base))
                            (rec-x86 (rec-form shr.r/m32.imm8) 0 1 0 3)
                            (rec-x86 (rec-form mov.r32.imm32) 0 2 0 0)
                            (rec-aot-note table-sym 4)
@@ -2094,13 +2106,20 @@
     n))
 
 (defun rec-aot-load-ind-target (g)
-  "load guest GPR G into the indirect-target register (rax), from its alias if hot else from [context + off]"
+  "load guest GPR G into the indirect-target register (rax on x86-64; edx:eax on IA-32)"
   (declare (type u16 g))
   (let ((a (aref *rec-alias* g)))
     (declare (type u8 a))
     (if (/= a +no-reg+)
         (rec-mov 0 a)
         (rec-load-gpr 0 g)))
+  (rec-host-case
+    :x86-64 (nil)
+    :i386 ((let ((ah (aref *rec-alias* (+ g 256))))
+             (declare (type u8 ah))
+             (if (/= ah +no-reg+)
+                 (rec-mov 2 ah)
+                 (rec-load-gpr 2 (+ g 256))))))
   nil)
 
 ;;; The native frames of an object's calls (aot.lisp, "the calls' native frames"). The enter stub, first in .text,
@@ -2564,12 +2583,21 @@
     :x86-64 (nil)
     :i386 (
       (setq *rec-aot-stub-slowret* *rec-pos* *rec-aot-stub-indjump* *rec-pos*)
-      (rec-mov 1 0)
-      (rec-x86 (rec-form sub.r/m32.imm32) 0 1 0 (wrap 32 base))
-      (rec-x86 (rec-form cmp.r/m32.imm32) 0 1 0 (wrap 32 (* 8 ncode)))
-      (rec-x86 (rec-form jae.rel32) 0 0 0 0)
-      (let ((past *rec-pos*) (none 0))
-        (declare (type u32 past none))
+      ;; edx:eax holds the 64-bit guest target pc (rec-aot-load-ind-target).
+      ;; Reject non-zero high 32 bits (preserving edx into indmiss), misaligned pc (& 7 != 0),
+      ;; out-of-range pc, or empty table slot.
+      (rec-x86 (rec-form test.r/m32.r32) 2 2 0 0)
+      (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+      (let ((hi-nz *rec-pos*) (odd 0) (past 0) (none 0))
+        (declare (type u32 hi-nz odd past none))
+        (rec-x86 (rec-form test.r/m32.imm32) 0 0 0 7)
+        (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+        (setq odd *rec-pos*)
+        (rec-mov 1 0)
+        (rec-x86 (rec-form sub.r/m32.imm32) 0 1 0 (wrap 32 base))
+        (rec-x86 (rec-form cmp.r/m32.imm32) 0 1 0 (wrap 32 (* 8 ncode)))
+        (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+        (setq past *rec-pos*)
         (rec-x86 (rec-form shr.r/m32.imm8) 0 1 0 3)
         (rec-x86 (rec-form mov.r32.imm32) 0 2 0 0)
         (rec-aot-note table-sym 4)
@@ -2581,14 +2609,16 @@
         (rec-aot-note text-sym 4)
         (rec-emit-m (rec-form lea.r32.m) 2 2 1 1 (- (the (signed-byte 32) save-k) 1) 0 0)
         (rec-x86 (rec-form jmp.r/m32) 0 2 0 0)
-        (rec-patch-rel32 past)
-        (rec-patch-rel32 none))
+        (rec-patch-rel32 none)
+        (rec-x86 (rec-form xor.r/m32.r32) 2 2 0 0)
+        (rec-patch-rel32 hi-nz)
+        (rec-patch-rel32 odd)
+        (rec-patch-rel32 past))
       (setq *rec-aot-stub-indmiss* *rec-pos*)
       (rec-x86-ctx (rec-glue :store 32) 0 (rec-pc-off))
-      (rec-x86 (rec-form xor.r/m32.r32) 1 1 0 0)
-      (rec-x86-ctx (rec-glue :store 32) 1 (+ (rec-pc-off) 4))
+      (rec-x86-ctx (rec-glue :store 32) 2 (+ (rec-pc-off) 4))
       (rec-x86-ctx (rec-glue :store 32) 0 (rec-npc-off))
-      (rec-x86-ctx (rec-glue :store 32) 1 (+ (rec-npc-off) 4))
+      (rec-x86-ctx (rec-glue :store 32) 2 (+ (rec-npc-off) 4))
       (rec-x86 (rec-form mov.r32.imm32) 0 0 0 1)
       (setq *rec-aot-stub-epilogue* *rec-pos*)
       (rec-emit-epilogue)))
@@ -2729,10 +2759,9 @@
   (declare (type u32 count) (ignorable count))
   (rec-host-case
     :x86-64 ((when (oddp count) (rec-x86 (rec-form sub.r/m64.imm8) 0 4 0 8)))
-    :i386 ((when (> count 0)
-             (let ((pad (logand (- 4 (logand count 3)) 3)))
-               (declare (type u32 pad))
-               (when (> pad 0) (rec-x86 (rec-form sub.r/m32.imm8) 0 4 0 (* 4 pad)))))))
+    :i386 ((let ((pad (rec-i386-call-pad (* 4 count))))
+             (declare (type u32 pad))
+             (when (> pad 0) (rec-x86 (rec-form sub.r/m32.imm8) 0 4 0 pad)))))
   nil)
 
 (defun rec-aot-hcall-deref (reg bytes)
@@ -2818,7 +2847,9 @@
   (declare (type u32 count) (ignorable count))
   (rec-host-case
     :x86-64 ((when (> count 0) (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 (* 16 (ash (+ count 1) -1)))))
-    :i386 ((when (> count 0) (rec-x86 (rec-form add.r/m32.imm8) 0 4 0 (* 16 (ash (+ count 3) -2))))))
+    :i386 ((let ((drop (+ (* 4 count) (rec-i386-call-pad (* 4 count)))))
+             (declare (type u32 drop))
+             (when (> drop 0) (rec-x86 (rec-form add.r/m32.imm8) 0 4 0 drop)))))
   nil)
 
 (defun rec-aot-hcall-fp-arg (double v g)

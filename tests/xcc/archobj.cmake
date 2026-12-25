@@ -51,15 +51,16 @@ endforeach()
 if(bad)
     message(FATAL_ERROR "${CBCAOT} ELF object check failed:\n${bad}")
 endif()
-# On 32-bit i386: verify 32-bit int, 32-bit ptr ('W'), 64-bit EDX:EAX ('i') returns, and 64-bit ('q')
-# stack arguments compile cleanly while floating-point host-call args/returns refuse by name
+# On 32-bit i386: verify 32-bit int, 32-bit ptr ('W'), 64-bit EDX:EAX ('i') returns, 0-arg call, and 64-bit ('q')
+# stack arguments compile cleanly while floating-point host calls and FP thunks refuse by name
 if(DEFINED XCC_TARGET AND XCC_TARGET STREQUAL "i386-sysv")
     file(WRITE "${OUT}/hcall_ok.c"
+        "extern void host_void0(void);\n"
         "extern int host_puts(const char *s);\n"
         "extern void *host_ptr(int n);\n"
         "extern long long host_i64(int n);\n"
         "extern int host_iqi(int a, long long b, int c);\n"
-        "int main(void) { return host_puts(\"hi\") + (host_ptr(4) != 0) + (int)(host_i64(1) >> 32) + host_iqi(1, 0x1122334455667788ll, 3); }\n")
+        "int main(void) { host_void0(); return host_puts(\"hi\") + (host_ptr(4) != 0) + (int)(host_i64(1) >> 32) + host_iqi(1, 0x1122334455667788ll, 3); }\n")
     execute_process(COMMAND "${XCC}" -t "${XCC_TARGET}" --native --exe "${OUT}/hcall_ok.exe" "${OUT}/hcall_ok.c" ${lib}
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
     if(NOT rc EQUAL 0)
@@ -70,9 +71,9 @@ if(DEFINED XCC_TARGET AND XCC_TARGET STREQUAL "i386-sysv")
     if(NOT rc EQUAL 0)
         message(FATAL_ERROR "${CBCAOT} unexpectedly refused integer/ptr/i64 hcall (${rc}):\n${e}")
     endif()
-    function(check_i386_refuse tag sym code)
+    function(check_i386_refuse tag sym code extra_lib)
         file(WRITE "${OUT}/${tag}.c" "${code}\n")
-        execute_process(COMMAND "${XCC}" -t "${XCC_TARGET}" --native --exe "${OUT}/${tag}.exe" "${OUT}/${tag}.c" ${lib}
+        execute_process(COMMAND "${XCC}" -t "${XCC_TARGET}" --native --exe "${OUT}/${tag}.exe" "${OUT}/${tag}.c" ${extra_lib}
             OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
         if(NOT rc EQUAL 0)
             message(FATAL_ERROR "xcc ${tag}.c failed (${rc}):\n${o}${e}")
@@ -83,7 +84,8 @@ if(DEFINED XCC_TARGET AND XCC_TARGET STREQUAL "i386-sysv")
             message(FATAL_ERROR "${CBCAOT} failed to refuse ${tag} by name (rc=${rc}):\n${o}${e}")
         endif()
     endfunction()
-    check_i386_refuse(fp_arg host_fp_arg "extern int host_fp_arg(double x); int main(void) { return host_fp_arg(1.5); }")
-    check_i386_refuse(fp_ret host_fp_ret "extern double host_fp_ret(int x); int main(void) { return (int)host_fp_ret(1); }")
-    check_i386_refuse(f32_ret host_f32_ret "extern float host_f32_ret(int x); int main(void) { return (int)host_f32_ret(1); }")
+    check_i386_refuse(fp_arg host_fp_arg "extern int host_fp_arg(double x); int main(void) { return host_fp_arg(1.5); }" "${lib}")
+    check_i386_refuse(fp_ret host_fp_ret "extern double host_fp_ret(int x); int main(void) { return (int)host_fp_ret(1); }" "${lib}")
+    check_i386_refuse(f32_ret host_f32_ret "extern float host_f32_ret(int x); int main(void) { return (int)host_f32_ret(1); }" "${lib}")
+    check_i386_refuse(fp_thunk exp_fp_thunk "double exp_fp_thunk(double x) { return x + 1.0; }" "")
 endif()

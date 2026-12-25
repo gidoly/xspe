@@ -50,7 +50,7 @@
 (defpackage :elfout
   (:use :cl :core)
   (:export #:elf-eh-byte #:elf-lsda-byte #:elf-eh-put4 #:+elf-eh+ #:+elf-lsda+ #:*elf-neh* #:*elf-nlsda*
-           #:elf-reset #:elf-set-format #:elf-text-byte #:elf-data-byte #:elf-bss #:elf-symbol #:elf-reloc #:elf-write #:elf-exec-write
+           #:elf-reset #:elf-set-format #:elf-text-byte #:elf-data-byte #:elf-bss #:elf-symbol #:elf-sym-sec #:elf-sym-val #:elf-reloc #:elf-write #:elf-exec-write
            #:coff-write #:pe-exec-write #:pe-import-lib-add #:macho-write #:elf-arch-fact
            #:+elf-text+ #:+elf-data+ #:+elf-bss+ #:+elf-undef+ #:+elf-func+ #:+elf-object+
            #:+r-x86-64-64+ #:+r-x86-64-pc32+ #:+r-x86-64-plt32+ #:+r-aarch64-abs64+ #:+r-aarch64-call26+
@@ -262,6 +262,16 @@
                (mem-write 8 (+ *elf-strtab* at len) 0)))
     (setq *elf-nstrtab* (+ at len 1))
     at))
+
+(defun elf-sym-sec (k)
+  "the section index of symbol K"
+  (declare (type u32 k))
+  (aref *elf-sym-sec* k))
+
+(defun elf-sym-val (k)
+  "the section offset/value of symbol K"
+  (declare (type u32 k))
+  (aref *elf-sym-value* k))
 
 (defun elf-symbol (name len section value size kind global)
   (declare (type u64 name value size) (type u32 len) (type u8 section kind global))

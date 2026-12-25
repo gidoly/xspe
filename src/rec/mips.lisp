@@ -1196,8 +1196,7 @@
       `((setq *rec-gprs* ,(or (second (assoc :gprs m)) 32)
               *rec-gpr-count* 32
               *rec-gpr-stride* 8
-              *rec-gpr-base* (+ (slot-offset isa.mips::mips isa.mips::gpr)
-                                ,(rec-low-part-off 8 (floor (or (second (assoc :gpr-bits m)) 64) 8)))
+              *rec-gpr-base* (slot-offset isa.mips::mips isa.mips::gpr)
               *rec-fpr-base* (slot-offset isa.mips::mips isa.mips::gpr)
               *rec-pc-at* ,(mips-control-off (getf c :pc))
               *rec-npc-at* ,(mips-control-off (getf c :npc))
