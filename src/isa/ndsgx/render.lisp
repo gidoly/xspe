@@ -108,8 +108,6 @@
       (unless (logbitp 0 (aref (gx-p-flags gx) p))
         (polygon-gfx gx p))))
   (gx-pass gx 1)
-  (let ((dc (gx-render-disp-cnt gx)))
-    (when (logbitp 4 dc) (gx-gap gx +gap-antialias+)))
   nil)
 
 (defun gx-line-rgba (gx x y)

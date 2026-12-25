@@ -518,7 +518,8 @@
         (unless (= (aref (gx-raw gx) i) (aref (gx-rraw gx) i))
           (setq changed 1)
           (setf (aref (gx-rraw gx) i) (aref (gx-raw gx) i))))
-      (setf (gx-render-disp-cnt gx) (gx-disp-cnt gx) (gx-render-changed gx) changed)))
+      (setf (gx-render-disp-cnt gx) (gx-disp-cnt gx) (gx-render-changed gx) changed)
+      (when (logbitp 4 (gx-render-disp-cnt gx)) (gx-gap gx +gap-antialias+))))
   nil)
 
 (defun gx-draw-frame (gx textures)
