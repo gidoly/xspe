@@ -2,6 +2,7 @@
    mopts.c: a console's own options from its description (mopts.h). */
 #include "port.h"
 
+#include <ctype.h>
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -324,6 +325,45 @@ static void option(Ctx *c, const Sx *o)
 
 static void walk(Ctx *c, const Sx *f, const Env *env);
 
+static int add_unit_options(Ctx *c, const Sx *o)
+{
+	if (o->kind != SX_PREFIX || strcmp(o->text, ",@") || !o->n)
+		return 0;
+	const Sx *call = o->kids[0];
+	if (call->kind != SX_LIST || call->n != 2 || !is_sym(call->kids[0], "unit-options"))
+		return 0;
+	const Sx *arg = call->kids[1];
+	if (arg->kind != SX_PREFIX || strcmp(arg->text, "'") || !arg->n || arg->kids[0]->kind != SX_SYM)
+		return 0;
+	const char *sym = arg->kids[0]->text;
+	const char *colon = strrchr(sym, ':');
+	if (colon)
+		sym = colon + 1;
+	char lo[64], up[64];
+	size_t n = strlen(sym);
+	if (n >= sizeof lo)
+		n = sizeof lo - 1;
+	for (size_t i = 0; i < n; i++) {
+		lo[i] = (char)tolower((unsigned char)sym[i]);
+		up[i] = (char)toupper((unsigned char)sym[i]);
+	}
+	lo[n] = up[n] = '\0';
+	MOpt a, b;
+	memset(&a, 0, sizeof a);
+	memset(&b, 0, sizeof b);
+	a.kind = MO_FLAG;
+	snprintf(a.name, sizeof a.name, "--no-%s-spu", lo);
+	snprintf(a.what, sizeof a.what, "on a PS3: the %s on the PPU (default: on an SPU, in a kit that writes code for them)", up);
+	b.kind = MO_OTHER;
+	snprintf(b.name, sizeof b.name, "--%s-spu-check", lo);
+	snprintf(b.meta, sizeof b.meta, "N");
+	snprintf(b.what, sizeof b.what, "on a PS3: up to field N the PPU runs each of the SPU's jobs again to compare (default 0: never)");
+	c->out->v = realloc(c->out->v, (size_t)(c->out->n + 2) * sizeof *c->out->v);
+	c->out->v[c->out->n++] = a;
+	c->out->v[c->out->n++] = b;
+	return 1;
+}
+
 static void options(Ctx *c, const Sx *f, const Env *env)
 {
 	if (c->found) {
@@ -336,6 +376,8 @@ static void options(Ctx *c, const Sx *f, const Env *env)
 		if (o->kind == SX_PREFIX && !strcmp(o->text, ",@") && env && o->n && is_sym(o->kids[0], env->rest)) {
 			for (int k = 0; k < env->nargs; k++)
 				option(c, env->args[k]);
+		} else if (add_unit_options(c, o)) {
+			/* expanded from src/run/unit.lisp */
 		} else if (o->kind == SX_PREFIX && o->text[0] == ',') {
 			fail(c, o, "an option made by a form that is not the macro's &rest parameter");
 		} else {

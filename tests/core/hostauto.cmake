@@ -41,6 +41,8 @@ if(DEFINED TEST_KIT_CC)
     set(XSPE_KIT_CC \"\${TEST_KIT_CC}\")
 endif()
 if(TEST_NO_SYS_SDL)
+    set(CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH OFF)
+    set(CMAKE_FIND_USE_CMAKE_SYSTEM_PATH OFF)
     set(CMAKE_IGNORE_PATH
         /usr/include /usr/local/include /opt/homebrew/include
         /usr/lib /usr/lib64 /usr/local/lib /usr/lib/x86_64-linux-gnu /usr/lib/aarch64-linux-gnu /opt/homebrew/lib)
@@ -154,35 +156,35 @@ check_hosts(linux-ci-nosdl
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${no_sdl}"
     "HOSTS: win=(x11_xcb|x11_xlib|x11_raw) in=(x11_xinput|x11_core|x11_raw_hidraw|x11_raw_evdev|x11_raw) aud=(pipewire|pulse|alsa|tinyalsa|none) med=lisp net=sockets file=mmap wait=poll")
 
-# Windows native (dx12) without SDL3: raw Win32 window + rawinput_hid_xinput + wasapi + iocp + wsapoll
+# Windows native (dx12) default (XSPE_WITH_SDL3 defaults to OFF on Windows): raw Win32 window + rawinput_hid_xinput + wasapi + iocp + wsapoll
 check_hosts(win-native-dx12
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sys_sdl}"
+    "SDL 3: disabled .XSPE_WITH_SDL3=OFF..*HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
+
+# Windows native (dx12) WITH SDL3 explicitly enabled: Win32-first auto still picks win_raw + rawinput_hid_xinput + wasapi ahead of sdl3
+check_hosts(win-native-dx12-with-sdl
+    "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DXSPE_WITH_SDL3=ON;${yes_sdl}"
     "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
 
-# Windows native (dx12) WITH SDL3 present: Win32-first input still picks rawinput_hid_xinput ahead of sdl3
-check_hosts(win-native-dx12-with-sdl
-    "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl}"
-    "HOSTS: win=win_raw in=rawinput_hid_xinput aud=(wasapi|asio|sdl3) med=lisp net=wsapoll file=iocp wait=native")
-
-# Windows native (dx12) with SDL 3 present but disabled (XSPE_WITH_SDL3=OFF): every host is Windows's own, the sound WASAPI
+# Windows native (dx12) with SDL 3 present and disabled (XSPE_WITH_SDL3=OFF): native WASAPI + win_raw + rawinput_hid_xinput
 check_hosts(win-native-dx12-sdl-off
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};-DXSPE_WITH_SDL3=OFF"
-    "XSPE_AUDIO_HOST=auto resolves to wasapi.*HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
+    "SDL 3: disabled .XSPE_WITH_SDL3=OFF..*HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
 
-# Windows native (dx12) with SDL 3 present but xcc as kit compiler, which cannot use it: the same
+# Windows native (dx12) with xcc as kit compiler: native Win32 hosts (zero SDL 3)
 check_hosts(win-native-dx12-xcc
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};-DXSPE_KIT_CC=xcc"
-    "XSPE_AUDIO_HOST=auto resolves to wasapi.*HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
+    "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
 
-# Windows native (sw) with archive SDL 3 bundle: Win32-first window/input, SDL 3 audio from archive
+# Windows native (sw) with archive SDL 3 bundle and XSPE_WITH_SDL3=ON: finds archive SDL 3 while auto still prefers native Win32
 check_hosts(win-native-sw-bundle
-    "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sys_sdl};-DXSPE_SDL3_BUNDLE=${fake_bundle}"
-    "SDL 3 .archive.:.*HOSTS: win=win_raw in=rawinput_hid_xinput aud=sdl3 med=lisp net=wsapoll file=iocp wait=native")
+    "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;-DXSPE_WITH_SDL3=ON;${no_sys_sdl};-DXSPE_SDL3_BUNDLE=${fake_bundle}"
+    "SDL 3 .archive.:.*HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
 
-# Windows CI (vk, with SDL3): Win32-first window/input, SDL 3 audio
+# Windows CI (vk, dynamic) with SDL 3 present: native-first Win32 defaults (win_raw + rawinput_hid_xinput + wasapi)
 check_hosts(win-ci-vk-sdl
-    "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${yes_sdl}"
-    "HOSTS: win=win_raw in=rawinput_hid_xinput aud=sdl3 med=lisp net=wsapoll file=iocp wait=native")
+    "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;-DXSPE_WITH_SDL3=ON;${yes_sdl}"
+    "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
 
 # macOS native (mtl with SDL3)
 check_hosts(mac-native-mtl

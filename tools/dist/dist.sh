@@ -10,7 +10,7 @@
 #             cbcaot_exe_winarm64.exe, libc on windows-arm64) xcc's link: tools/cbcaot, its runtime and xcc's
 #             C library, so that xspe makes a kit with xcc where no system C compiler is. That has been seen on
 #             linux-x86_64 and linux-arm64: Windows is issue #4410, macOS not tried
-#   xspe      the GUI: xmb on Linux/macOS/Windows (xspe.exe on Windows), xspe.apk on Android, xspe.app on iOS,
+#   xspe      the GUI: xmb on Linux/macOS, the Lisp menu (xspe.exe + xmbtools.exe, zero SDL) on Windows, xspe.apk on Android, xspe.app on iOS,
 #             XSPE.EXE (xmb on the VGA, flat look) and XSPE.COM (32-bit DOS kit loader) on MS-DOS
 #   src/      the source of the commit (git archive): bundled by default only on targets without libgit2 (dos-*),
 #             or when -S / --bundle-src is passed; libgit2-enabled GUIs clone and update src/ on demand
@@ -668,19 +668,19 @@ elif [ "$target" = windows-x86_64 ] || [ "$target" = windows-arm64 ]; then
 	cp "$cbw/xcc-$wslug"/libc/*.c "$cbw/xcc-$wslug/libc/README.md" "$stage/libc/"
 fi
 
-# ---- SDL 3, FreeType and libgit2 (all GUI targets except MS-DOS) ----
+# ---- SDL 3, FreeType and libgit2 (all GUI targets except MS-DOS; Windows builds libgit2 only) ----
 
 deps=$work/deps
 pkgc='pkg-config'
 if [ "$os" != dos ]; then
 	if [ $sysdeps = 1 ]; then
-		pkg-config --exists sdl3 freetype2 || die "--system-deps: pkg-config has no sdl3 or no freetype2"
+		if [ "$os" != windows ]; then
+			pkg-config --exists sdl3 freetype2 || die "--system-deps: pkg-config has no sdl3 or no freetype2"
+		fi
 	else
 		sdl_shared=OFF sdl_static=ON
-		if [ "$os" = android ] || [ "$os" = windows ]; then
-			# Android: SDLActivity loads libSDL3.so [SDL3-ANDROID]. Windows: xspe.exe and the kits it makes
-			# share one SDL3.dll (the archive carries its headers and import library so kits do not depend on
-			# our C runtime or SDL's system libraries).
+		if [ "$os" = android ]; then
+			# Android: SDLActivity loads libSDL3.so [SDL3-ANDROID].
 			sdl_shared=ON sdl_static=OFF
 		fi
 		build_dep() { # build_dep KEY ARGS...
@@ -706,11 +706,13 @@ if [ "$os" != dos ]; then
 				{ tail -n 40 "$work/$key.log" >&2; die "$key: the build failed"; }
 			cmake --install "$work/$key/build" >>"$work/$key.log" 2>&1 || die "$key: the install failed"
 		}
-		# shellcheck disable=SC2086
-		build_dep sdl3 -DSDL_SHARED=$sdl_shared -DSDL_STATIC=$sdl_static -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF \
-			-DSDL_EXAMPLES=OFF -DSDL_INSTALL_DOCS=OFF $sdl_extra
-		build_dep freetype -DBUILD_SHARED_LIBS=OFF -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON \
-			-DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_HVF=ON
+		if [ "$os" != windows ]; then
+			# shellcheck disable=SC2086
+			build_dep sdl3 -DSDL_SHARED=$sdl_shared -DSDL_STATIC=$sdl_static -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF \
+				-DSDL_EXAMPLES=OFF -DSDL_INSTALL_DOCS=OFF $sdl_extra
+			build_dep freetype -DBUILD_SHARED_LIBS=OFF -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON \
+				-DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_HVF=ON
+		fi
 		git2_https=''
 		# zlib: the bundled one, but on Android the system's libz.so (the NDK's sysroot has it at each API level),
 		# whose inflate has the NEON paths that the bundled plain zlib lacks: libgit2's indexer inflates each object
@@ -769,17 +771,30 @@ linux | macos)
 	cp "$gui/xmb" "$stage/xspe"
 	;;
 windows)
-	echo "dist.sh: tools/gui: make win-xmb"
-	make -C "$gui" -j"$jobs" WINCC="$cc" HOSTCC="$hostcc" WINPKG="$pkgc" win-xmb
-	cp "$gui/w64/xmb.exe" "$stage/xspe.exe"
-	if [ $sysdeps = 0 ]; then
-		cp "$deps/bin/SDL3.dll" "$stage/SDL3.dll"
-		mkdir -p "$stage/sdl3/include/SDL3" "$stage/sdl3/lib"
-		cp "$deps"/include/SDL3/*.h "$stage/sdl3/include/SDL3/"
-		cp "$deps/lib/libSDL3.dll.a" "$stage/sdl3/lib/libSDL3.dll.a"
-		sdlsrc=$(ls -d "$work/sdl3"/*/ | head -n 1)
-		cp "${sdlsrc}LICENSE.txt" "$stage/sdl3/LICENSE.txt"
+	xmbw=$work/xmb-windows
+	[ -n "$hostcc" ] || die "$target: Lisp menu needs a host C compiler for ctil (set CC_FOR_BUILD)"
+	echo "dist.sh: tools/gui/src: xspe_xmb_release (windows)"
+	# shellcheck disable=SC2086
+	cmake -S "$tree" -B "$xmbw" $gen -DXSPE_PLAN_SET=OFF -DCMAKE_C_COMPILER="$hostcc" \
+		-DCMAKE_BUILD_TYPE=Release -DXSPE_MACHINE=cbc -DXSPE_ENABLE_TESTING=OFF \
+		-DXSPE_XMB_RELEASE=windows "-DXSPE_XMB_WINDRES=$lmbin/$triple-windres" >"$work/xmb-windows.log" 2>&1 || {
+		tail -n 20 "$work/xmb-windows.log" >&2
+		die "xspe_xmb_release (windows): the configure failed"
+	}
+	cmake --build "$xmbw" --target xspe_xmb_release -j "$jobs" >>"$work/xmb-windows.log" 2>&1 || {
+		tail -n 20 "$work/xmb-windows.log" >&2
+		die "xspe_xmb_release (windows): the build failed"
+	}
+	echo "dist.sh: $cc -O2 @menu.rsp -> xspe.exe"
+	$cc -O2 "@$xmbw/xmb-windows/menu.rsp" -o "$stage/xspe.exe"
+	git2_cflags='' git2_libs=''
+	if [ "$have_libgit2" = 1 ]; then
+		git2_cflags="-DXSPE_HAVE_LIBGIT2 $($pkgc --cflags libgit2)"
+		git2_libs=$($pkgc --libs libgit2)
 	fi
+	echo "dist.sh: $cc -O2 @builder.rsp -> xmbtools.exe"
+	# shellcheck disable=SC2086
+	$cc -O2 "@$xmbw/xmb-windows/builder.rsp" $git2_cflags $git2_libs -o "$stage/xmbtools.exe"
 	;;
 dos)
 	echo "dist.sh: tools/gui: make dos"
@@ -1072,23 +1087,20 @@ xspe or xcc, remove the quarantine first:
 	;;
 windows)
 	if [ "$bundle_src" = 1 ]; then
-		start="Start it from this folder (keep xspe.exe and SDL3.dll together):
-
-    xspe.exe --src src
-
---src names the source tree, from which xspe makes a kit (an emulator for one
-console). Each kit is built into its own folder with a copy of SDL3.dll beside
-it; move a kit's folder as a whole. $kitcc"
-	else
-		start="Start it from this folder (keep xspe.exe and SDL3.dll together):
+		start="Start it from this folder:
 
     xspe.exe
 
-On first launch, xspe downloads its source tree from GitHub into src/ using
-libgit2. Use Settings -> Update xspe sources (or xspe.exe --sync ensure --src src)
-to pull updates from origin/main, or pass --src DIR for an existing checkout.
-Each kit is built into its own folder with a copy of SDL3.dll beside it; move
-a kit's folder as a whole.
+xspe.exe is the native Win32 menu; xmbtools.exe builds kits from src/ (or run
+xmbtools.exe --build <console> --src src --out kit). $kitcc"
+	else
+		start="Start it from this folder:
+
+    xspe.exe
+
+On first launch, xspe downloads its source tree from GitHub into src/ via
+xmbtools.exe (libgit2 + Schannel). Use Settings -> Update xspe sources (or
+xmbtools.exe --sync ensure --src src) to pull updates from origin/main.
 $kitcc"
 	fi
 	;;
@@ -1139,11 +1151,10 @@ on a device; on the simulator, run it with xcrun simctl spawn."
 	;;
 esac
 
-sdl3_files=
-if [ "$os" = windows ] && [ -f "$stage/SDL3.dll" ]; then
-	sdl3_files="
-  SDL3.dll  SDL 3 for xspe.exe; copied into each kit's folder (keep beside xspe.exe, and move each kit's folder as a whole)
-  sdl3/     SDL 3 headers, import library and zlib licence for building kits"
+win_tools=
+if [ "$os" = windows ]; then
+	win_tools="
+  xmbtools.exe  the kit builder and source updater (libgit2)"
 fi
 if [ "$os" = dos ]; then
 	contents="  XSPE.EXE  xmb, the kit builder GUI, on the VGA (tools/gui, make dos)
@@ -1152,12 +1163,12 @@ if [ "$os" = dos ]; then
   src/      the source code of this build
   LICENSE   the licence: GPL-3.0-or-later"
 elif [ "$bundle_src" = 1 ]; then
-	contents="  $item     the window of xspe (xmb, tools/gui)$sdl3_files
+	contents="  $item     the window of xspe (tools/gui)$win_tools
   $xcc_name      a C compiler (tools/xcc)$xcc_files
   src/     the source code of this build
   LICENSE  the licence: GPL-3.0-or-later"
 else
-	contents="  $item     the window of xspe (xmb, tools/gui; clones/updates src/ via libgit2)$sdl3_files
+	contents="  $item     the window of xspe (tools/gui; clones/updates src/ via libgit2)$win_tools
   $xcc_name      a C compiler (tools/xcc)$xcc_files
   LICENSE  the licence: GPL-3.0-or-later"
 fi

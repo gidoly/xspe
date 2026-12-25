@@ -190,6 +190,21 @@
         ((and (eq (first key) :sym) (string= (second key) "t")) t)
         (t nil)))
 
+(defun unit-option-name (o)
+  "NAME (lowercase) when O is ,@(unit-options 'NAME), else NIL"
+  (when (and (eq (first o) :quote) (string= (second o) ",@") (head-p (third o) "unit-options"))
+    (let ((arg (second (items (third o)))))
+      (when (and arg (eq (first arg) :quote) (string= (second arg) "'") (eq (first (third arg)) :sym))
+        (base-name (second (third arg)))))))
+
+(defun add-unit-options (name)
+  "the two options that (run:unit-options 'NAME) expands to (src/run/unit.lisp)"
+  (let ((lo (string-downcase name)) (up (string-upcase name)))
+    (add-option (list :list (list :key "flag") (list :str (concatenate 'string "--no-" lo "-spu")) (list :sym "")
+                      (list :str (concatenate 'string "on a PS3: the " up " on the PPU (default: on an SPU, in a kit that writes code for them)"))))
+    (add-option (list :list (list :key "number") (list :str (concatenate 'string "--" lo "-spu-check")) (list :sym "") (list :str "N")
+                      (list :str "on a PS3: up to field N the PPU runs each of the SPU's jobs again to compare (default 0: never)")))))
+
 (defun walk (f rest-name args)
   (cond
     ((and (eq (first f) :quote) (string= (second f) "`")) (walk (third f) rest-name args))
@@ -198,6 +213,7 @@
      (dolist (o (nthcdr 2 (items f)))
        (cond ((and (eq (first o) :quote) (string= (second o) ",@") rest-name (equal (third o) (list :sym rest-name)))
               (mapc #'add-option args))
+             ((unit-option-name o) (add-unit-options (unit-option-name o)))
              ((eq (first o) :quote) (die "~A: an option made by a form that is not the macro's &rest" *file*))
              (t (add-option o)))))
     ((head-p f "progn") (dolist (x (rest (items f))) (walk x rest-name args)))

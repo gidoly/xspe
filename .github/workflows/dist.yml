@@ -8,7 +8,7 @@
 #   prerelease (keeping the latest 14) and the rolling `nightly` prerelease.
 # - workflow_dispatch: manual run with selectable channel (`auto`, `edge`, `nightly`, `none`).
 #
-# Each archive holds: xcc (xcc.exe / XCC.EXE), xspe (xmb GUI with libgit2 auto-clone/update, xspe.exe on Windows,
+# Each archive holds: xcc (xcc.exe / XCC.EXE), xspe (xmb GUI with libgit2 auto-clone/update, xspe.exe + xmbtools.exe on Windows,
 # xspe.apk on Android, xspe.app on iOS, XSPE.EXE + XSPE.COM + src/ on MS-DOS), LICENSE and README.
 #
 # All actions are pinned by commit SHA; external toolchains and dependencies (SDL 3, FreeType, libgit2, mbedTLS,
@@ -262,21 +262,26 @@ jobs:
           Get-ChildItem package | Format-Table Length, Name
           # PowerShell waits for a program of Windows's GUI subsystem, as xspe.exe is, only when its output goes on
           $env:PATH = $IsWindows ? "$env:SystemRoot\System32;$env:SystemRoot" : ''
+          $builder = $IsWindows ? './package/xmbtools.exe' : "./package/xspe${{ matrix.exe }}"
           if ($IsWindows) {
+            if (-not (Test-Path package/xspe.exe)) { throw 'package/xspe.exe is missing' }
+            if (-not (Test-Path package/xmbtools.exe)) { throw 'package/xmbtools.exe is missing' }
+            if (Test-Path package/SDL3.dll) { throw 'package/SDL3.dll must not be shipped' }
+            if (Test-Path package/sdl3) { throw 'package/sdl3 must not be shipped' }
             # xcc has no windows.h (issue #4410): alone it is refused, by a message that says what to install
-            $said = & ./package/xspe.exe --build a2600 --src src --out kit | Out-String
+            $said = & $builder --build a2600 --src src --out kit | Out-String
             $said
             if ($LASTEXITCODE -eq 0 -or $said -notmatch 'issue #4410') { throw 'the refusal of a kit by xcc is not there' }
             $env:PATH = "C:\mingw64\bin;$env:PATH"
           }
-          $buildOut = & ./package/xspe${{ matrix.exe }} --build a2600 --src src --out kit | Out-String
+          $buildOut = & $builder --build a2600 --src src --out kit | Out-String
           $buildOut
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if ($IsWindows) {
-            foreach ($want in @('XSPE_AUDIO_HOST=auto resolves to sdl3', 'XSPE_WINDOW_HOST=auto resolves to win_raw', 'XSPE_INPUT_HOST=auto resolves to rawinput_hid_xinput')) {
+            foreach ($want in @('XSPE_AUDIO_HOST=auto resolves to wasapi', 'XSPE_WINDOW_HOST=auto resolves to win_raw', 'XSPE_INPUT_HOST=auto resolves to rawinput_hid_xinput')) {
               if ($buildOut -notmatch [regex]::Escape($want)) { throw "configure output misses: $want" }
             }
-            if (-not (Test-Path kit/SDL3.dll)) { throw 'kit/SDL3.dll was not copied beside the kit' }
+            if (Test-Path kit/SDL3.dll) { throw 'kit/SDL3.dll should not be copied for native Win32 kits' }
           }
           $kit = (Get-ChildItem kit/kit.a2600.*${{ matrix.exe }} | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
           if (-not $kit) { throw 'no kit.a2600 in the folder kit' }
@@ -296,16 +301,14 @@ jobs:
           "the picture has $count colours in $($colours.Count) lines"
           if ($count -lt 100) { throw 'the picture is not the one of the cartridge' }
           if ($IsWindows) {
-            # Run once without --headless so win_raw opens the native Win32 window and SDL3.dll opens audio.
-            $env:SDL_AUDIO_DRIVER = 'dummy'
+            # Run once without --headless so native Win32 win_raw, rawinput_hid_xinput and wasapi open cleanly.
             $prevEAP = $ErrorActionPreference
             $ErrorActionPreference = 'Continue'
-            $sdlOut = & $kit --frames 15 stripes.a26 2>&1 | Out-String
-            $sdlRc = $LASTEXITCODE
+            $winOut = & $kit --frames 15 stripes.a26 2>&1 | Out-String
+            $winRc = $LASTEXITCODE
             $ErrorActionPreference = $prevEAP
-            $sdlOut | Out-Host
-            if ($sdlRc) { throw 'the kit (win_raw + SDL 3 audio) ends with status 0x{0:X8}' -f $sdlRc }
-            if ($sdlOut -match 'kit: SDL_') { throw "the kit (SDL 3 audio) reported an SDL error:`n$sdlOut" }
+            $winOut | Out-Host
+            if ($winRc) { throw 'the kit (native Win32) ends with status 0x{0:X8}' -f $winRc }
           }
 
       - name: Install MSYS2 UCRT64 gcc
@@ -331,13 +334,13 @@ jobs:
             exit 0
           }
           $env:PATH = "C:\msys64\ucrt64\bin;$env:SystemRoot\System32;$env:SystemRoot"
-          $buildOut = & ./package/xspe.exe --build a2600 --src src --out kit-ucrt | Out-String
+          $buildOut = & ./package/xmbtools.exe --build a2600 --src src --out kit-ucrt | Out-String
           $buildOut
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($want in @('XSPE_AUDIO_HOST=auto resolves to sdl3', 'XSPE_WINDOW_HOST=auto resolves to win_raw', 'XSPE_INPUT_HOST=auto resolves to rawinput_hid_xinput')) {
+          foreach ($want in @('XSPE_AUDIO_HOST=auto resolves to wasapi', 'XSPE_WINDOW_HOST=auto resolves to win_raw', 'XSPE_INPUT_HOST=auto resolves to rawinput_hid_xinput')) {
             if ($buildOut -notmatch [regex]::Escape($want)) { throw "configure output (UCRT64) misses: $want" }
           }
-          if (-not (Test-Path kit-ucrt/SDL3.dll)) { throw 'kit-ucrt/SDL3.dll was not copied beside the kit' }
+          if (Test-Path kit-ucrt/SDL3.dll) { throw 'kit-ucrt/SDL3.dll should not be copied for native Win32 kits' }
           $kit = (Get-ChildItem kit-ucrt/kit.a2600.*.exe | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
           if (-not $kit) { throw 'no kit.a2600 in the folder kit-ucrt' }
           # Run with nothing of the compiler's folder at hand, and verify the rendered picture's colours.

@@ -46,7 +46,7 @@
 
 (defun file-lines (path)
   "the lines of the file at PATH that are not empty, in order"
-  (split (file-string path) (string #\Newline)))
+  (split (file-string path) (concatenate 'string (string #\Newline) (string #\Return))))
 
 (defun trim (string &optional (chars '(#\Space #\Tab #\Return)))
   (string-trim chars string))
