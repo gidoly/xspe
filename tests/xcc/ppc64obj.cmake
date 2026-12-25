@@ -83,3 +83,25 @@ check_ppc_refuse(ppc_be_obj host_be_var
     "extern int host_be_var; int main(void) { return host_be_var; }" "${lib}")
 check_ppc_refuse(ppc_elfv1_thunk exp_elfv1_fn
     "int exp_elfv1_fn(int x) { return x + 1; }" "")
+# Verify PPC64 BE native LE byte-swapped 1/2/4/8-byte atomics compile cleanly
+file(WRITE "${OUT}/ppc_atomics.c"
+    "static unsigned char a8; static unsigned short a16; static unsigned int a32; static unsigned long long a64;\n"
+    "int main(void) {\n"
+    "  unsigned char e8 = 0; unsigned short e16 = 0; unsigned int e32 = 0; unsigned long long e64 = 0;\n"
+    "  __atomic_compare_exchange_n(&a8, &e8, 1, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);\n"
+    "  __atomic_compare_exchange_n(&a16, &e16, 2, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);\n"
+    "  __atomic_compare_exchange_n(&a32, &e32, 3, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);\n"
+    "  __atomic_compare_exchange_n(&a64, &e64, 4, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);\n"
+    "  return (int)(__atomic_fetch_add(&a8, 1, __ATOMIC_SEQ_CST) + __atomic_fetch_add(&a16, 1, __ATOMIC_SEQ_CST) +\n"
+    "               __atomic_fetch_and(&a32, 3, __ATOMIC_SEQ_CST) + __atomic_fetch_add(&a64, 1, __ATOMIC_SEQ_CST));\n"
+    "}\n")
+execute_process(COMMAND "${XCC}" --native --exe "${OUT}/ppc_atomics.exe" "${OUT}/ppc_atomics.c" ${lib}
+    OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "xcc ppc_atomics.c failed (${rc}):\n${o}${e}")
+endif()
+execute_process(COMMAND "${CBCAOT_PPC64}" "${OUT}/ppc_atomics.exe"
+    OUTPUT_FILE "${OUT}/ppc_atomics.o" ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "cbcaot_ppc64 failed on PPC64 1/2/4/8-byte LE atomics (${rc}):\n${e}")
+endif()

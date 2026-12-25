@@ -95,17 +95,11 @@
 
   (defun glue-goal-expr (goal w host)
     "GOAL's expression on HOST (a table) whose word is W bits, its memory the table's (with host endianness)"
-    (let* ((m (getf host :memory))
-           (isa (getf host :isa))
-           (ord (or (and m (getf m :order))
-                    (and isa (if (eq (isa-endian (find-isa isa)) :big) :be :le))
-                    :le))
-           (e0 (funcall (third goal) w))
-           (e (if (eq ord :le) e0 (subst ord :le e0))))
+    (let* ((m (getf host :memory)) (isa (getf host :isa))
+           (ord (or (and m (getf m :order)) (and isa (if (eq (isa-endian (find-isa isa)) :big) :be :le)) :le))
+           (e0 (funcall (third goal) w)) (e (if (eq ord :le) e0 (subst ord :le e0))))
       (cond ((null m) e)
-            ;; the context is in the host's wide space where it has one and its words are wider than its flat
-            ;; memory's addresses (x86-64: [base + disp32], 64-bit addresses); else in its flat memory, whose
-            ;; addresses wrap as the host's own (IA-32: at 32 bits)
+            ;; wide space where host has one and words > flat address width (x86-64); else flat memory (IA-32)
             ((and (getf m :space-read) (> w (or (getf m :address-width) 32)))
              (host-memory-model (sublis '((mem-read . wmem-read) (mem-write . wmem-write)) e) host))
             (t (host-memory-model e host)))))

@@ -215,7 +215,7 @@
   "on 32-bit hosts: write the high 32 bits of r0 after an integer hcall return (MODE 0=zero, 1=sign-extend, 2=EDX)"
   (declare (type u8 mode) (ignore mode)) nil)
 (defun rec-aot-atomic-p (op wc)
-  "true when the host emitter handles atomic OP (#x24..#x2A) of width class WC natively (else delegated to aot_rec_step)"
+  "true when the host emitter handles atomic OP (#x24..#x2A) of width class WC natively (else refused by name)"
   (declare (type u8 op wc))
   (or (= (rec-word-bytes) 8) (= op #x2A) (< wc 3)))
 ;; a jump by a table (tools/cbcaot/switch.lisp), on a host that writes one
@@ -1265,13 +1265,19 @@
       (declare (type u8 r))
       (,access 4 0 r (rec-npc-off)))
 
+    (defun rec-load-npc (r)
+      "load [context + npc] into host GPR R at *rec-pc-bytes* (capped to host word width)"
+      (declare (type u8 r))
+      (,access (if (< (rec-word-bytes) *rec-pc-bytes*) (rec-word-bytes) *rec-pc-bytes*) 1 r (rec-npc-off)))
+
     (defun rec-copy-npc-to-pc ()
       "pc = npc in the state (after a native branch, or a call that left the block)"
       (if (and (= (rec-word-bytes) 4) (= *rec-pc-bytes* 8))
-          (progn (,access 4 1 ,other (rec-npc-off))
-                 (,access 4 0 ,other (rec-pc-off))
-                 (,access 4 1 ,other (+ (rec-npc-off) 4))
-                 (,access 4 0 ,other (+ (rec-pc-off) 4)))
+          ;; copy high word first so OTHER (eax on :i386) finishes holding npc_lo
+          (progn (,access 4 1 ,other (+ (rec-npc-off) 4))
+                 (,access 4 0 ,other (+ (rec-pc-off) 4))
+                 (,access 4 1 ,other (rec-npc-off))
+                 (,access 4 0 ,other (rec-pc-off)))
           (progn (,access *rec-pc-bytes* 1 ,other (rec-npc-off))
                  (,access *rec-pc-bytes* 0 ,other (rec-pc-off)))))
 
@@ -1880,6 +1886,17 @@
          (if (/= a +no-reg+)
              (rec-mov ,ind-target-reg a)
              (rec-load-gpr ,ind-target-reg g)))
+       nil)
+
+     (defun rec-aot-load-ind-imm (v)
+       "load 64-bit immediate V into IND-TARGET-REG for indirect-jump stub 10"
+       (declare (type u64 v))
+       (rec-mov-imm ,ind-target-reg v)
+       nil)
+
+     (defun rec-aot-load-ind-npc ()
+       "load [context + npc] into IND-TARGET-REG for indirect-jump stub 10"
+       (rec-load-npc ,ind-target-reg)
        nil)
 
      (defun rec-aot-emit-unwind-pops () (rec-emit-pops))

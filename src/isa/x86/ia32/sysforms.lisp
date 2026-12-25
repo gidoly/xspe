@@ -627,29 +627,7 @@
   (i386-rsm cpu) (sys-stop))
 
 ;; CMPXCHG ([SDM] Vol. 2, CMPXCHG): sdmgen leaves the page unread for IA-32 (gen/gp.lisp has no form), so it
-;; is written here. The accumulator (AL, AX, EAX) against the destination, flags as CMP's; equal: the source
-;; to the destination, else the destination to the accumulator ("the destination operand is written back
-;; if the comparison fails", so the destination is always written)
-(defmacro define-cmpxchg (name enc size)
-  (let ((mask (1- (ash 1 size))))
-    `(defx86 ,name ,enc
-       ((dest :rm gpr ,size :rw :mem ,size) (src :reg gpr ,size :r))
-       (:asm ,(format nil "CMPXCHG r/m~D, r~D" size size)) (:page "CMPXCHG") (:opsize ,size)
-       (let ((temp dest) (accumulator (logand eax ,mask)) (comparison 0))
-         (psetq comparison (- accumulator temp)
-                cf (borrow-out ,size accumulator temp)
-                af (borrow-out 4 accumulator temp)
-                of (sub-overflow ,size accumulator temp))
-         (if (= accumulator temp)
-             (setq dest src)
-             (progn
-               (setq eax (wrap 32 (logior (logand eax ,(logxor #xFFFFFFFF mask)) temp)))
-               (setq dest temp)))
-         (setq pf (even-parity 8 (wrap ,size comparison)) zf (b2i (= (wrap ,size comparison) 0))
-               sf (bit-at (wrap ,size comparison) ,(1- size)))))))
-(define-cmpxchg cmpxchg.r/m8.r8 "0F B0 /r" 8)
-(define-cmpxchg cmpxchg.r/m16.r16 "0F B1 /r" 16)
-(define-cmpxchg cmpxchg.r/m32.r32 "0F B1 /r" 32)
+;; CMPXCHG r/m{8,16,32}, r{8,16,32} are defined in misc.lisp (user-mode i486+ forms).
 
 ;;; ---- protected-mode descriptor checks, RDPMC, SYSENTER/SYSEXIT, and privileged forms -------
 

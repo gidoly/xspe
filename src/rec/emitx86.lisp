@@ -2122,6 +2122,23 @@
                  (rec-load-gpr 2 (+ g 256))))))
   nil)
 
+(defun rec-aot-load-ind-imm (v)
+  "load 64-bit immediate V into the indirect-target register (rax on x86-64; edx:eax on IA-32)"
+  (declare (type u64 v))
+  (rec-host-case
+    :x86-64 ((rec-mov-imm 0 v))
+    :i386 ((rec-mov-imm 0 (wrap 32 v))
+           (rec-mov-imm 2 (wrap 32 (ash v -32)))))
+  nil)
+
+(defun rec-aot-load-ind-npc ()
+  "load [context + npc] into the indirect-target register (rax on x86-64; edx:eax on IA-32)"
+  (rec-host-case
+    :x86-64 ((rec-x86-ctx (rec-glue :load 64) 0 (rec-npc-off)))
+    :i386 ((rec-x86-ctx (rec-glue :load 32) 0 (rec-npc-off))
+           (rec-x86-ctx (rec-glue :load 32) 2 (+ (rec-npc-off) 4))))
+  nil)
+
 ;;; The native frames of an object's calls (aot.lisp, "the calls' native frames"). The enter stub, first in .text,
 ;;; is the one way in from C: cdecl (rdi the state, rsi guest memory, edx cbc_aot_table's word - 1). It pushes the
 ;;; callee-saved registers and leaves rsp at the run's BASE:
@@ -2625,9 +2642,9 @@
   nil)
 
 (defun rec-aot-atomic-p (op wc)
-  "on x86-64 all atomics are native; on IA-32 without XSPE_I386_SYSTEM fences are native and CAS/AMO delegate to aot_rec_step"
+  "on x86-64 all atomics are native; on IA-32 fences and 1/2/4-byte atomics are native, 8-byte atomics are refused by name"
   (declare (type u8 op wc) (ignorable op wc))
-  (rec-host-case :x86-64 (t) :i386 ((= op #x2A))))
+  (rec-host-case :x86-64 (t) :i386 ((or (= op #x2A) (< wc 3)))))
 
 (defun rec-aot-emit-atomic (op wc rd ra rb)
   "emit locked x86-64/IA-32 atomic (cas/amoadd/amoand/amoor/amoxor/amoxchg/fence) with state already flushed"
@@ -2679,9 +2696,49 @@
               (2 (rec-x86 (rec-form mov.r32.r/m32) 0 0 0 0)))
             (rec-store-gpr rd 0))))
     :i386 (
-      (when (and (= op #x2A) (= wc 0))
-        (rec-x86 (rec-form lock) 0 0 0 0)
-        (rec-x86-at (rec-form or.r/m32.imm8) 0 4 0 0))))
+      (if (= op #x2A)
+          (when (or (= wc 0) (= wc 2))
+            (rec-x86 (rec-form lock) 0 0 0 0)
+            (rec-x86-at (rec-form or.r/m32.imm8) 0 4 0 0))
+          (progn
+            (rec-load-gpr 2 ra)
+            (cond ((= op #x24)
+                   (rec-load-gpr 0 rd) (rec-load-gpr 1 rb)
+                   (rec-x86 (rec-form lock) 0 0 0 0)
+                   (rec-x86-mem (case wc (0 (rec-form cmpxchg.r/m8.r8)) (1 (rec-form cmpxchg.r/m16.r16))
+                                  (t (rec-form cmpxchg.r/m32.r32))) 1 2 0 0))
+                  ((= op #x25)
+                   (rec-load-gpr 0 rb)
+                   (rec-x86 (rec-form lock) 0 0 0 0)
+                   (rec-x86-mem (case wc (0 (rec-form xadd.r/m8.r8)) (1 (rec-form xadd.r/m16.r16))
+                                  (t (rec-form xadd.r/m32.r32))) 0 2 0 0))
+                  ((= op #x29)
+                   (rec-load-gpr 0 rb)
+                   (rec-x86-mem (case wc (0 (rec-form xchg.r/m8.r8)) (1 (rec-form xchg.r/m16.r16))
+                                  (t (rec-form xchg.r/m32.r32))) 0 2 0 0))
+                  (t
+                   (rec-x86 (rec-glue :push) 0 3 0 0)
+                   (rec-load-gpr 3 rb)
+                   (rec-x86-mem (case wc (0 (rec-form movzx.r32.r/m8)) (1 (rec-form movzx.r32.r/m16))
+                                  (t (rec-form mov.r32.r/m32))) 0 2 0 0)
+                   (let ((again *rec-pos*))
+                     (declare (type u32 again))
+                     (rec-mov 1 0)
+                     (rec-x86 (case op (#x26 (rec-form and.r/m32.r32)) (#x27 (rec-form or.r/m32.r32))
+                                (t (rec-form xor.r/m32.r32)))
+                              3 1 0 0)
+                     (rec-x86 (rec-form lock) 0 0 0 0)
+                     (rec-x86-mem (case wc (0 (rec-form cmpxchg.r/m8.r8)) (1 (rec-form cmpxchg.r/m16.r16))
+                                    (t (rec-form cmpxchg.r/m32.r32))) 1 2 0 0)
+                     (rec-x86 (rec-form jne.rel8) 0 0 0 0)
+                     (setf (aref *rec-code* (- *rec-pos* 1)) (ldb (byte 8 0) (- again *rec-pos*))))
+                   (rec-x86 (rec-glue :pop) 0 3 0 0)))
+            (case wc
+              (0 (rec-x86 (rec-form movzx.r32.r/m8) 0 0 0 0))
+              (1 (rec-x86 (rec-form movzx.r32.r/m16) 0 0 0 0)))
+            (rec-store-gpr rd 0)
+            (rec-x86 (rec-form xor.r/m32.r32) 1 1 0 0)
+            (rec-store-gpr (+ rd *rec-gpr-count*) 1)))))
   nil)
 
 (defun rec-aot-hcall-save ()

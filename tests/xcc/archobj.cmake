@@ -88,4 +88,25 @@ if(DEFINED XCC_TARGET AND XCC_TARGET STREQUAL "i386-sysv")
     check_i386_refuse(fp_ret host_fp_ret "extern double host_fp_ret(int x); int main(void) { return (int)host_fp_ret(1); }" "${lib}")
     check_i386_refuse(f32_ret host_f32_ret "extern float host_f32_ret(int x); int main(void) { return (int)host_f32_ret(1); }" "${lib}")
     check_i386_refuse(fp_thunk exp_fp_thunk "double exp_fp_thunk(double x) { return x + 1.0; }" "")
+    file(WRITE "${OUT}/i386_atomics.c"
+        "static unsigned char a8; static unsigned short a16; static unsigned int a32;\n"
+        "int main(void) {\n"
+        "  unsigned char e8 = 0; unsigned short e16 = 0; unsigned int e32 = 0;\n"
+        "  __atomic_compare_exchange_n(&a8, &e8, 1, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);\n"
+        "  __atomic_compare_exchange_n(&a16, &e16, 2, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);\n"
+        "  __atomic_compare_exchange_n(&a32, &e32, 3, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);\n"
+        "  return (int)(__atomic_fetch_add(&a8, 1, __ATOMIC_SEQ_CST) + __atomic_fetch_and(&a16, 3, __ATOMIC_SEQ_CST) +\n"
+        "               __atomic_fetch_xor(&a32, 5, __ATOMIC_SEQ_CST) + __atomic_exchange_n(&a32, 7, __ATOMIC_SEQ_CST));\n"
+        "}\n")
+    execute_process(COMMAND "${XCC}" -t "${XCC_TARGET}" --native --exe "${OUT}/i386_atomics.exe" "${OUT}/i386_atomics.c" ${lib}
+        OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "xcc i386_atomics.c failed (${rc}):\n${o}${e}")
+    endif()
+    execute_process(COMMAND "${CBCAOT}" "${OUT}/i386_atomics.exe"
+        OUTPUT_FILE "${OUT}/i386_atomics.o" ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "${CBCAOT} failed on i386 1/2/4-byte atomics (${rc}):\n${e}")
+    endif()
+    check_i386_refuse(atomic_u64 "unsupported atomic opcode" "static unsigned long long g_a; int main(void) { return (int)__atomic_fetch_add(&g_a, 1, __ATOMIC_SEQ_CST); }" "${lib}")
 endif()
