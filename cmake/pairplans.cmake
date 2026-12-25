@@ -23,6 +23,7 @@
 #                                               (ctil.rsp), which keeps each instruction's plans apart: an
 #                                               edit of one DEFINSN searches that one again (KEYED-PLANS)
 include_guard(GLOBAL)
+include(${CMAKE_CURRENT_LIST_DIR}/rsp.cmake)
 
 get_filename_component(xspe_pairplans_root "${CMAKE_CURRENT_LIST_DIR}" DIRECTORY)
 
@@ -216,12 +217,14 @@ function(xspe_host_tiles out host)
         return()
     endif()
     set(tiles ${XSPE_GEN_DIR}/${h}tiles.lisp)
+    set(tiles_rsp ${XSPE_GEN_DIR}/${h}tiles.rsp)
     set(in ${XSPE_CORE} ${XSPE_${ISA}} ${XSPE_ISEL_CORE} ${XSPE_ISEL_${H}})
+    xspe_write_rsp(${tiles_rsp} ${in})
     add_custom_command(OUTPUT ${tiles}
-        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${in}"
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DINPUT_RSP=${tiles_rsp}
             "-DFORM=(dump-host-tiles \"${h}\")" -DOUT=${tiles}
             -DWORKERS=${XSPE_CTIL_WORKERS} ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-        DEPENDS ctil ${in} ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
+        DEPENDS ctil ${in} ${tiles_rsp} ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
         COMMENT "isel: the ${h} tiles"
         VERBATIM)
     set(${out} ${tiles} PARENT_SCOPE)
@@ -275,11 +278,13 @@ function(xspe_pair_plans out pair tiles)
             set(form "(dump-pair-plans \"${pair}\" ${k} ${parts})")
             set(what ", part ${k}")
         endif()
+        set(file_rsp ${file}.rsp)
+        xspe_write_rsp(${file_rsp} ${in})
         add_custom_command(OUTPUT ${file}
-            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_plan_rsp} "-DINPUT=${in}"
+            COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_plan_rsp} -DINPUT_RSP=${file_rsp}
                 "-DFORM=${form}" -DOUT=${file} -DWORKERS=${workers} ${xspe_isplans_cache}
                 -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-            DEPENDS ctil ${in} ${xspe_ctil_plan_rsp} ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+            DEPENDS ctil ${in} ${file_rsp} ${xspe_ctil_plan_rsp} ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
                 ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
             COMMENT "isel: the ${pair} plans${what}"
             JOB_POOL isel_plan

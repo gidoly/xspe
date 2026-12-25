@@ -4,7 +4,7 @@
 # CPU) and written as Lisp that the kit's lowering loads instead of
 # searching again (src/isel/pair.lisp, DEFINE-PAIR-PLANS).
 #
-#   cmake -DCTIL=ctil "-DINPUT=files..." (-DSCRIPT=<file> | "-DFORM=(dump-pair-plans \"ppcx86\")") -DOUT=<file>
+#   cmake -DCTIL=ctil ("-DINPUT=files..." | -DINPUT_RSP=<file>) (-DSCRIPT=<file> | "-DFORM=(dump-pair-plans \"ppcx86\")") -DOUT=<file>
 #       [-DWORKERS=n] [-DCACHE=<folder> [-DCACHE_MAX=<MiB>]] -P isplans.cmake
 #
 #   Bulk mode (multiple plan files produced in a single ctil process, sharing startup, loaded base files,
@@ -166,11 +166,16 @@ if(DEFINED BULK)
     return()
 endif()
 
-foreach(v INPUT OUT)
-    if(NOT DEFINED ${v})
-        message(FATAL_ERROR "isplans.cmake: -D${v}=... is required")
+if(DEFINED INPUT_RSP)
+    if(NOT EXISTS "${INPUT_RSP}")
+        message(FATAL_ERROR "isplans.cmake: INPUT_RSP '${INPUT_RSP}' does not exist")
     endif()
-endforeach()
+elseif(NOT DEFINED INPUT)
+    message(FATAL_ERROR "isplans.cmake: -DINPUT=... or -DINPUT_RSP=... is required")
+endif()
+if(NOT DEFINED OUT)
+    message(FATAL_ERROR "isplans.cmake: -DOUT=... is required")
+endif()
 if(DEFINED FORM)
     # the file's name is in the run's key: the tag, which keeps two runs of one rule apart, is its folder's
     set(SCRIPT ${OUT}.${_isplans_tag}/form.lisp)
@@ -178,12 +183,17 @@ if(DEFINED FORM)
 elseif(NOT DEFINED SCRIPT)
     message(FATAL_ERROR "isplans.cmake: -DSCRIPT=... or -DFORM=... is required")
 endif()
-set(_isplans_rsp ${OUT}.${_isplans_tag}.rsp)
 set(_isplans_tmp ${OUT}.${_isplans_tag}.tmp)
-xspe_write_rsp(${_isplans_rsp} ${INPUT} ${SCRIPT})
-execute_process(COMMAND ${CTIL} --eval ${cache} @${_isplans_rsp}
-    OUTPUT_FILE ${_isplans_tmp} RESULT_VARIABLE rc ERROR_VARIABLE err)
-file(REMOVE ${_isplans_rsp})
+if(DEFINED INPUT_RSP)
+    execute_process(COMMAND ${CTIL} --eval ${cache} @${INPUT_RSP} ${SCRIPT}
+        OUTPUT_FILE ${_isplans_tmp} RESULT_VARIABLE rc ERROR_VARIABLE err)
+else()
+    set(_isplans_rsp ${OUT}.${_isplans_tag}.rsp)
+    xspe_write_rsp(${_isplans_rsp} ${INPUT} ${SCRIPT})
+    execute_process(COMMAND ${CTIL} --eval ${cache} @${_isplans_rsp}
+        OUTPUT_FILE ${_isplans_tmp} RESULT_VARIABLE rc ERROR_VARIABLE err)
+    file(REMOVE ${_isplans_rsp})
+endif()
 if(DEFINED FORM)
     file(REMOVE_RECURSE ${OUT}.${_isplans_tag})
 endif()

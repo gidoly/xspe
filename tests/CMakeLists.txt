@@ -327,12 +327,14 @@ endif()
 # The x86-64 tiles of that pinned selection, made once per build as the kit's are (cmake/kit.cmake)
 # and loaded by the tests that search with them, instead of each test sampling every flag pair again
 set(isel_x86_tiles ${CMAKE_CURRENT_BINARY_DIR}/x86tiles.lisp)
+set(isel_x86_tiles_rsp ${CMAKE_CURRENT_BINARY_DIR}/x86tiles.rsp)
 set(isel_x86_tiles_in ${XSPE_CORE} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86})
+xspe_write_rsp(${isel_x86_tiles_rsp} ${isel_x86_tiles_in})
 add_custom_command(OUTPUT ${isel_x86_tiles}
-    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${isel_x86_tiles_in}"
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DINPUT_RSP=${isel_x86_tiles_rsp}
         "-DFORM=(dump-host-tiles \"x86\")" -DOUT=${isel_x86_tiles}
         ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-    DEPENDS ctil ${isel_x86_tiles_in} ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+    DEPENDS ctil ${isel_x86_tiles_in} ${isel_x86_tiles_rsp} ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
         ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
     COMMENT "isel: the x86-64 tiles of the tests' pinned selection"
     VERBATIM)
@@ -343,13 +345,15 @@ add_custom_target(isel_x86_tiles ALL DEPENDS ${isel_x86_tiles})
 # PS3 kit's are
 set(isel_ppu_start ${PROJECT_SOURCE_DIR}/src/sys/ps3/start.lisp)
 set(isel_ppu_plans ${CMAKE_CURRENT_BINARY_DIR}/ppcx86pl.lisp)
+set(isel_ppu_plans_rsp ${CMAKE_CURRENT_BINARY_DIR}/ppcx86pl.rsp)
 set(isel_ppu_plans_in ${XSPE_CORE} ${isel_ppu_start} ${XSPE_PPC} ${XSPE_X86} ${XSPE_ISEL_CORE} ${XSPE_ISEL_X86} ${isel_x86_tiles}
     ${XSPE_ISEL_PPCX86})
+xspe_write_rsp(${isel_ppu_plans_rsp} ${isel_ppu_plans_in})
 add_custom_command(OUTPUT ${isel_ppu_plans}
-    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DINPUT=${isel_ppu_plans_in}"
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DINPUT_RSP=${isel_ppu_plans_rsp}
         "-DFORM=(dump-pair-plans \"ppcx86\")" -DOUT=${isel_ppu_plans}
         -DWORKERS=${XSPE_CTIL_WORKERS} ${xspe_isplans_cache} -P ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
-    DEPENDS ctil ${isel_ppu_plans_in} ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
+    DEPENDS ctil ${isel_ppu_plans_in} ${isel_ppu_plans_rsp} ${PROJECT_SOURCE_DIR}/cmake/isplans.cmake
         ${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp
     COMMENT "isel: the PPU -> x86-64 plans of the tests' pinned selection"
     VERBATIM)
