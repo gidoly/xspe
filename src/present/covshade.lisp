@@ -623,7 +623,7 @@
           (when (= (present-pass p gfx) 0) (return-from present-cov-draw 0))
           (present-copy-gfx cg gfx)
           (dotimes (i 8)
-            (let ((vkf (if (and (< i 4) (/= (aref (pr-pass-color p) i) 0))
+            (let ((vkf (if (/= (aref (pr-pass-color p) i) 0)
                            (present-surface-vk-format (gfx-ref gfx color-target i format))
                            0)))
               (declare (type (unsigned-byte 32) vkf))

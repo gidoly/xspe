@@ -10,7 +10,7 @@
 ;;;;             location 3 (RSX array 3, the diffuse colour) goes to
 ;;;;             location 0 (the presenter feeds white when array 3 is off)
 ;;;;   fragment  location 0 in, colour attachment 0 out; the masked clear's
-;;;;             (frame.lisp) to every attachment of its rendering, 1 to 4
+;;;;             (frame.lisp) to every attachment of its rendering, 1 to 8
 ;;;;
 ;;;; The words land in the arena, then in vkCreateShaderModule.
 
@@ -89,14 +89,22 @@
          (t0 (isa.spirv:spv-op-in m :types OpVariable out :new 'Output))
          (t1 (if (and (= num-kind 0) (> outputs 1)) (isa.spirv:spv-op-in m :types OpVariable out :new 'Output) 0))
          (t2 (if (and (= num-kind 0) (> outputs 2)) (isa.spirv:spv-op-in m :types OpVariable out :new 'Output) 0))
-         (t3 (if (and (= num-kind 0) (> outputs 3)) (isa.spirv:spv-op-in m :types OpVariable out :new 'Output) 0)))
+         (t3 (if (and (= num-kind 0) (> outputs 3)) (isa.spirv:spv-op-in m :types OpVariable out :new 'Output) 0))
+         (t4 (if (and (= num-kind 0) (> outputs 4)) (isa.spirv:spv-op-in m :types OpVariable out :new 'Output) 0))
+         (t5 (if (and (= num-kind 0) (> outputs 5)) (isa.spirv:spv-op-in m :types OpVariable out :new 'Output) 0))
+         (t6 (if (and (= num-kind 0) (> outputs 6)) (isa.spirv:spv-op-in m :types OpVariable out :new 'Output) 0))
+         (t7 (if (and (= num-kind 0) (> outputs 7)) (isa.spirv:spv-op-in m :types OpVariable out :new 'Output) 0)))
     (if (/= num-kind 0)
         (isa.spirv:spv-op m OpEntryPoint 'Fragment main "main" col t0)
         (case outputs
           (1 (isa.spirv:spv-op m OpEntryPoint 'Fragment main "main" col t0))
           (2 (isa.spirv:spv-op m OpEntryPoint 'Fragment main "main" col t0 t1))
           (3 (isa.spirv:spv-op m OpEntryPoint 'Fragment main "main" col t0 t1 t2))
-          (otherwise (isa.spirv:spv-op m OpEntryPoint 'Fragment main "main" col t0 t1 t2 t3))))
+          (4 (isa.spirv:spv-op m OpEntryPoint 'Fragment main "main" col t0 t1 t2 t3))
+          (5 (isa.spirv:spv-op m OpEntryPoint 'Fragment main "main" col t0 t1 t2 t3 t4))
+          (6 (isa.spirv:spv-op m OpEntryPoint 'Fragment main "main" col t0 t1 t2 t3 t4 t5))
+          (7 (isa.spirv:spv-op m OpEntryPoint 'Fragment main "main" col t0 t1 t2 t3 t4 t5 t6))
+          (otherwise (isa.spirv:spv-op m OpEntryPoint 'Fragment main "main" col t0 t1 t2 t3 t4 t5 t6 t7))))
     (isa.spirv:spv-op m OpExecutionMode main 'OriginUpperLeft)
     (isa.spirv:spv-op m OpDecorate col 'Location 0)
     (when (/= num-kind 0) (isa.spirv:spv-op m OpDecorate col 'Flat))
@@ -104,13 +112,21 @@
     (when (and (= num-kind 0) (> outputs 1)) (isa.spirv:spv-op m OpDecorate t1 'Location 1))
     (when (and (= num-kind 0) (> outputs 2)) (isa.spirv:spv-op m OpDecorate t2 'Location 2))
     (when (and (= num-kind 0) (> outputs 3)) (isa.spirv:spv-op m OpDecorate t3 'Location 3))
+    (when (and (= num-kind 0) (> outputs 4)) (isa.spirv:spv-op m OpDecorate t4 'Location 4))
+    (when (and (= num-kind 0) (> outputs 5)) (isa.spirv:spv-op m OpDecorate t5 'Location 5))
+    (when (and (= num-kind 0) (> outputs 6)) (isa.spirv:spv-op m OpDecorate t6 'Location 6))
+    (when (and (= num-kind 0) (> outputs 7)) (isa.spirv:spv-op m OpDecorate t7 'Location 7))
     (isa.spirv:spv-op m OpFunction void main 'None fn)
     (isa.spirv:spv-op m OpLabel :new)
     (let ((c (isa.spirv:spv-op m OpLoad v4 :new col)))
       (isa.spirv:spv-op m OpStore t0 c)
       (when (and (= num-kind 0) (> outputs 1)) (isa.spirv:spv-op m OpStore t1 c))
       (when (and (= num-kind 0) (> outputs 2)) (isa.spirv:spv-op m OpStore t2 c))
-      (when (and (= num-kind 0) (> outputs 3)) (isa.spirv:spv-op m OpStore t3 c)))
+      (when (and (= num-kind 0) (> outputs 3)) (isa.spirv:spv-op m OpStore t3 c))
+      (when (and (= num-kind 0) (> outputs 4)) (isa.spirv:spv-op m OpStore t4 c))
+      (when (and (= num-kind 0) (> outputs 5)) (isa.spirv:spv-op m OpStore t5 c))
+      (when (and (= num-kind 0) (> outputs 6)) (isa.spirv:spv-op m OpStore t6 c))
+      (when (and (= num-kind 0) (> outputs 7)) (isa.spirv:spv-op m OpStore t7 c)))
     (isa.spirv:spv-op m OpReturn)
     (isa.spirv:spv-op m OpFunctionEnd))
   nil)
@@ -199,6 +215,13 @@
                 (dotimes (i n)
                   (vk-set a "uint32_t" (vk-elt "uint32_t" code i) (aref words i)))
                 (vk-emit-shader-module a device code (* 4 n))))))))
+
+(defun present-clear-fs-module (a device outputs &optional (num-kind 0) (att 0))
+  "the masked-clear fragment shader to OUTPUTS colour attachments (1 to 8), or attachment ATT (0 to 7) for integer targets"
+  (declare (type vk-arena a) (type (unsigned-byte 64) device) (type u8 outputs num-kind att))
+  (let ((m *present-spv*))
+    (present-fragment-shader m (min outputs 8) num-kind att)
+    (present-emit-spv-module a device m)))
 
 (defun present-shader-module (a device kind &optional (num-kind 0) (att 0) (col-loc 3))
   "the vertex shader (KIND 0, colour at COL-LOC), the fragment shader to KIND colour attachments (1 to 4) or

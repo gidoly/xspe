@@ -68,6 +68,24 @@ ok 1 targets, 1 blend states: the pass
 ok 1 targets, 1 blend states: the state
 ok 1 targets, 1 blend states: the pipeline's counts
 ok 1 targets, 1 blend states: the key
+ok mrt8 5 targets, 5 blend states: opens
+ok mrt8 5 targets, 5 blend states: the pass
+ok mrt8 5 targets, 5 blend states: all open slots bound
+ok mrt8 5 targets, 5 blend states: the state
+ok mrt8 5 targets, 5 blend states: the pipeline's counts
+ok mrt8 5 targets, 5 blend states: the key
+ok mrt8 6 targets, 6 blend states: opens
+ok mrt8 6 targets, 6 blend states: the pass
+ok mrt8 6 targets, 6 blend states: all open slots bound
+ok mrt8 6 targets, 6 blend states: the state
+ok mrt8 6 targets, 6 blend states: the pipeline's counts
+ok mrt8 6 targets, 6 blend states: the key
+ok mrt8 8 targets, 8 blend states: opens
+ok mrt8 8 targets, 8 blend states: the pass
+ok mrt8 8 targets, 8 blend states: all open slots bound
+ok mrt8 8 targets, 8 blend states: the state
+ok mrt8 8 targets, 8 blend states: the pipeline's counts
+ok mrt8 8 targets, 8 blend states: the key
 ok vk pass dup 0+F opens
 ok vk pass dup 0+F drops silent slot 0
 ok vk pass dup 0+F keeps writing slot 1

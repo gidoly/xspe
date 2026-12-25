@@ -274,7 +274,9 @@
         ;; 8g2. A guest with 8 targets, or with more blend states than targets: the pipeline has as many of both as the
         ;; open rendering, no slot past them holds a format that is read, and the key made without a copy is the key of the
         ;; state that the pipeline is made from
-        (let ((pg (make-gfx)))
+        (let ((pg (make-gfx))
+              (saved-max *present-max-color-targets*))
+          (setf *present-max-color-targets* 4)
           (dolist (c '((8 8 4) (2 8 2) (3 1 3) (1 1 1)))
             (destructuring-bind (targets blends open) c
               (setup-valid-draw)
@@ -292,7 +294,33 @@
                 (check (concatenate 'string name "the pipeline's counts")
                        (list (gfx-ref pg color-target count) (gfx-ref pg blend count)) (list open open))
                 (check (concatenate 'string name "the key")
-                       (= (present-draw-key p g 5 6) (present-pipeline-key pg)) t)))))
+                       (= (present-draw-key p g 5 6) (present-pipeline-key pg)) t))))
+          ;; 8g3. With maxColorAttachments = 8, 5..8 color targets open all requested slots with matching keys
+          (setf *present-max-color-targets* 8)
+          (dolist (c '((5 5 5) (6 6 6) (8 8 8)))
+            (destructuring-bind (targets blends open) c
+              (setup-valid-draw)
+              (setf (gfx-ref g color-target count) targets
+                    (gfx-ref g blend count) blends)
+              (dotimes (i 8)
+                (setf (gfx-ref g attachment i address) (+ #x1000 (* #x10000 i))
+                      (gfx-ref g color-target i format) #x1F200
+                      (gfx-ref g blend i write-enable) 1
+                      (gfx-ref g blend i write-mask) #xF))
+              (let ((name (format nil "mrt8 ~D targets, ~D blend states: " targets blends)))
+                (check (concatenate 'string name "opens") (present-pass p g) 1)
+                (check (concatenate 'string name "the pass") (pr-pass-count p) open)
+                (check (concatenate 'string name "all open slots bound")
+                       (let ((ok t))
+                         (dotimes (i open ok)
+                           (when (= (aref (pr-pass-color p) i) 0) (setq ok nil))))
+                       t)
+                (check (concatenate 'string name "the state") (present-draw-state p pg g 5 6) 0)
+                (check (concatenate 'string name "the pipeline's counts")
+                       (list (gfx-ref pg color-target count) (gfx-ref pg blend count)) (list open open))
+                (check (concatenate 'string name "the key")
+                       (= (present-draw-key p g 5 6) (present-pipeline-key pg)) t))))
+          (setf *present-max-color-targets* saved-max))
         (dotimes (i 8)
           (setf (gfx-ref g attachment i address) 0
                 (gfx-ref g color-target i format) 0

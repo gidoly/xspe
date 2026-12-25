@@ -136,7 +136,7 @@
    else LOAD_OP_LOAD; DEPTH-LOAD and STENCIL-LOAD: 0 LOAD, 1 CLEAR, 2 DONT_CARE."
   (declare (type vk-arena a) (type (unsigned-byte 64) cb) (type gfx gfx)
            (type (unsigned-byte 8) color-clear-mask depth-load stencil-load)
-           (type (simple-array single-float (16)) clear-rgba)
+           (type (simple-array single-float (32)) clear-rgba)
            (type single-float clear-depth) (type (unsigned-byte 32) clear-stencil))
   (let* ((n (gs color-target count))
          (colors (vk-alloc a VkRenderingAttachmentInfo n))

@@ -475,11 +475,11 @@
                   (and (/= xfm 0) (or (/= xfm 1) (= (vk-format-host-bytes code :vertex) 0))))
           (return-from present-draw-state 3))
         (setf (gfx-ref pg vertex-attribute i format) (vk-format-of code :vertex)))))
-  ;; as many targets, and as many blend states, as the open rendering has (4 at most); slots 4..7 of the copy still hold
-  ;; guest codes, which are no VkFormat. PRESENT-DRAW-KEY says the same of both counts
+  ;; as many targets, and as many blend states, as the open rendering has (8 at most).
+  ;; PRESENT-DRAW-KEY says the same of both counts
   (setf (gfx-ref pg color-target count) (pr-pass-count p)
         (gfx-ref pg blend count) (pr-pass-count p))
-  (dotimes (i 4)
+  (dotimes (i 8)
     (let ((vkf (if (= (aref (pr-pass-color p) i) 0) 0 (present-surface-vk-format (gfx-ref gfx color-target i format)))))
       (declare (type u32 vkf))
       (setf (gfx-ref pg color-target i format) vkf)
@@ -525,13 +525,11 @@
                          (gfx-ref gfx vertex-attribute i format)))
                    ((and (or (string= g "COLOR-TARGET") (string= g "BLEND")) (string= n "COUNT")) '(pr-pass-count p))
                    ((and (string= g "COLOR-TARGET") (string= n "FORMAT"))
-                    `(if (< i 4)
-                         (if (= (aref (pr-pass-color p) i) 0)
-                             0
-                             (present-surface-vk-format (gfx-ref gfx color-target i format)))
-                         (gfx-ref gfx color-target i format)))
+                    `(if (= (aref (pr-pass-color p) i) 0)
+                         0
+                         (present-surface-vk-format (gfx-ref gfx color-target i format))))
                    ((and (string= g "BLEND") (string= n "ENABLE"))
-                    `(if (and (< i 4) (/= (aref (pr-pass-color p) i) 0)
+                    `(if (and (/= (aref (pr-pass-color p) i) 0)
                               (/= (vk-format-numeric-kind (present-surface-vk-format (gfx-ref gfx color-target i format))) 0))
                          0
                          (gfx-ref gfx blend i enable)))

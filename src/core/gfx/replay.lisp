@@ -281,7 +281,7 @@
         (n (gensym "N")) (w (gensym "W")) (h (gensym "H")) (i (gensym "I")) (addr (gensym "ADDR"))
         (sz (gensym "SZ")) (found (gensym "F")) (k (gensym "K")))
     `(let* ((,pc (rp-pc (rh-ctx))) (,pv ,p) (,gv ,g) (,lb ,local-base)
-            (,n (min 4 (gfx-ref ,gv color-target count)))
+            (,n (min 8 (gfx-ref ,gv color-target count)))
             (,w (gfx-ref ,gv pass width)) (,h (gfx-ref ,gv pass height)))
        (declare (type pair-cache ,pc) (type present ,pv) (type gfx ,gv) (type u32 ,lb ,n ,w ,h))
        (dotimes (,i ,n)

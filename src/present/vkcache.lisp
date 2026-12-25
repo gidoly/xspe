@@ -1034,6 +1034,19 @@
   (progs-reset)
   nil)
 
+(defun present-vk-pass-targets-key (gfx tc tn)
+  "Extend GFX-PASS-TARGETS-KEY with MRT slots 4..7 so TexPart invalidates on 5..8 color targets."
+  (declare (type gfx gfx) (type u32 tc tn))
+  (let ((h (gfx-pass-targets-key gfx tc tn))
+        (n (min 8 (gfx-ref gfx color-target count))))
+    (declare (type u64 h) (type u32 n))
+    (when (> n 4)
+      (setq h (logand (* (logxor h n) #x100000001B3) #xFFFFFFFFFFFFFFFF))
+      (loop for i of-type u32 from 4 below n do
+        (setq h (logand (* (logxor h (gfx-ref gfx attachment i address)) #x100000001B3) #xFFFFFFFFFFFFFFFF)
+              h (logand (* (logxor h (gfx-ref gfx color-target i format)) #x100000001B3) #xFFFFFFFFFFFFFFFF))))
+    h))
+
 (defmacro present-texpart-resolve
     ((p gfx e0 e1 k0 k1 sgen hits-var misses-var why-arr vtex-kept-var vtex-miss-var)
      &key unit-fn)
@@ -1042,7 +1055,7 @@
      (let* ((tp *present-texpart*)
             (cb (pr-cb ,p))
             (dev (pr-device ,p))
-            (pk (gfx-pass-targets-key ,gfx (pr-target-count ,p) (pr-target-next ,p)))
+            (pk (present-vk-pass-targets-key ,gfx (pr-target-count ,p) (pr-target-next ,p)))
             (tnow (tcx-now *texcache*))
             (tev (tcx-evicted *texcache*))
             (pgen (progs-gen))

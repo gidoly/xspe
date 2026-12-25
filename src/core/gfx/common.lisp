@@ -162,7 +162,7 @@
   (present-pipe-ht-reset p)
   (texrefusal-reset (pr-refusal p))
   (dotimes (i 8) (setf (aref (pr-skip-why p) i) 0))
-  (dotimes (i 4) (setf (aref (pr-pass-color p) i) 0))
+  (dotimes (i 8) (setf (aref (pr-pass-color p) i) 0))
   (dotimes (i (present-max-images)) (setf (aref (pr-sampled p) i) 0))
   (present-tmemo-invalidate)
   (gfx-win-reset)
