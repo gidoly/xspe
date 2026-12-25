@@ -110,7 +110,7 @@
   "a node of KIND, of type void, every child none (parse.c's ca_new)"
   (declare (type (unsigned-byte 32) kind))
   (if (>= (ca n) +nodes-cap+)
-      (progn (xcc-full +full-ast+) 0)
+      (progn (xcc-full-sub +full-ast+ 1) 0)
       (let ((i (ca n)) (h (logand (ca n) (- +cst-cap+ 1))))
         (declare (type (unsigned-byte 32) i h))
         (when (= (ash (ca ckey h) -2) i) (setf (ca ckey h) 0))
@@ -122,7 +122,7 @@
   "a symbol (parse.c's sym_new)"
   (declare (type (unsigned-byte 32) name ty kind depth))
   (if (>= (sy n) +syms-cap+)
-      (progn (xcc-full +full-syms+) 0)
+      (progn (xcc-full-sub +full-syms+ 1) 0)
       (let ((i (sy n)))
         (declare (type (unsigned-byte 32) i))
         (setf (sy n) (+ i 1) (sy name i) name (sy cname i) name (sy ty i) ty (sy scope i) depth (sy kind i) kind (sy stclass i) 0
@@ -140,7 +140,7 @@
   "the unit cf-preprocess has just made, of NTOK tokens, as the next unit -> its index, the current one"
   (declare (type (unsigned-byte 32) ntok))
   (if (>= (un n) +units-cap+)
-      (progn (xcc-full +full-syms+) 0)
+      (progn (xcc-full-sub +full-syms+ 3) 0)
       (let ((k (un n)))
         (declare (type (unsigned-byte 32) k))
         (setf (un n) (+ k 1) (un cur) k (un fbase k) (pp fbase) (un tbase k) (pp tbase) (un synfile k) (pp synfile)
@@ -154,7 +154,7 @@
   "a byte of the current unit's warnings"
   (declare (type (unsigned-byte 32) c))
   (if (>= (un nwarn) +warn-cap+)
-      (xcc-full +full-syms+)
+      (xcc-full-sub +full-syms+ 4)
       (let ((k (un cur)))
         (declare (type (unsigned-byte 32) k))
         (setf (un warn (un nwarn)) (logand c 255) (un nwarn) (+ (un nwarn) 1) (un wlen k) (+ (un wlen k) 1)))))

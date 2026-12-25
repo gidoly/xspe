@@ -52,6 +52,9 @@ deep(assign "" 40000 "int f(int a){" "a=" "1" "" ";return a;}" --bitcode)
 # a chain is a loop to the parser and a tree as deep to the passes after it
 deep(chain "" 20000 "${f}a" "+a" "" "" ";}" --bitcode)
 deep(chain "too many operators in one expression" 300000 "${f}a" "+a" "" "" ";}" -c -o o.o)
+# a full capacity names the table and how many entries it holds (#4913)
+deep(cap_packh "a capacity is full \\(16, xcc-packh \\(16384\\)\\)" 8193 "" "#pragma pack(1)\n#pragma pack(2)\n" "int x;" "" "" -c -o o.o)
+deep(cap_msav "a capacity is full \\(17, xcc-msav \\(4096\\)\\)" 4097 "#define X 1\n" "#pragma push_macro(\"X\")\n" "int x;" "" "" -c -o o.o)
 
 if(bad)
     message(FATAL_ERROR "${bad}")

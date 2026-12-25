@@ -55,8 +55,8 @@
 (defaccess tx *tx*)
 
 (defstore tx *tx*
-  ;; why the run stopped: 0, or the +full-...+ of the array that is full
-  (full)
+  ;; why the run stopped: 0, or the +full-...+ of the array that is full, and a sub-code when shared
+  (full) (full-sub)
   ;; the files' texts, each with a 0 after it; a file of a unit is its base (FBASE) plus its index
   (ntext) (text +text-cap+ (unsigned-byte 8))
   ;; the bytes that the last text-read kept, the 0 after them not counted
@@ -104,7 +104,12 @@
 (defun xcc-full (which)
   "a capacity is full: the first one is kept, and the run stops where it next looks (TX FULL)"
   (declare (type (unsigned-byte 32) which))
-  (when (= (tx full) 0) (setf (tx full) which)))
+  (when (= (tx full) 0) (setf (tx full) which (tx full-sub) 0)))
+
+(defun xcc-full-sub (which sub)
+  "a capacity is full (WHICH, with sub-code SUB for shared categories): the first one is kept"
+  (declare (type (unsigned-byte 32) which sub))
+  (when (= (tx full) 0) (setf (tx full) which (tx full-sub) sub)))
 
 ;;; ---- literals -------------------------------------------------------------------------------------
 

@@ -42,10 +42,12 @@ endif()
 set(xcc_set ${xcc_host_target_arg}
     --set xcc-text=16777216
     --set xcc-sbuf=2097152
+    --set xcc-syn=4194304
     --set xcc-tok-t=25165824
-    --set xcc-nodes=8388608
-    --set xcc-lists=8388608
-    --set xcc-words=25165824)
+    --set xcc-nodes=11534336
+    --set xcc-lists=6291456
+    --set xcc-words=12582912
+    --set xcc-data=33554432)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND xcc_set --set xcc-host-linux=1)
 elseif(APPLE)

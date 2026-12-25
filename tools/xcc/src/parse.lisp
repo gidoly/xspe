@@ -214,7 +214,7 @@
 (defun lpush (v)
   (declare (type (unsigned-byte 32) v))
   (if (>= (ps nlbuf) +lbuf-cap+)
-      (xcc-full +full-ast+)
+      (xcc-full-sub +full-ast+ 3)
       (setf (ps lbuf (ps nlbuf)) v (ps nlbuf) (+ (ps nlbuf) 1))))
 
 (defvar *lcount* 0 "the count of the last list lfinish made")
@@ -226,7 +226,7 @@
   (let ((n (- (ps nlbuf) mark)) (st (ca nlst)))
     (declare (type (unsigned-byte 32) n st))
     (if (> (+ st n) +lst-cap+)
-        (progn (xcc-full +full-ast+) (setf (ps nlbuf) mark *lcount* 0) 0)
+        (progn (xcc-full-sub +full-ast+ 2) (setf (ps nlbuf) mark *lcount* 0) 0)
         (progn (dotimes (k n) (setf (ca lst (+ st k)) (ps lbuf (+ mark k))))
                (setf (ca nlst) (+ st n) (ps nlbuf) mark *lcount* n)
                st))))
@@ -241,7 +241,7 @@
   (declare (type (unsigned-byte 32) name sym tag))
   (let ((key (+ (* 2 name) tag)))
     (declare (type (unsigned-byte 32) key))
-    (cond ((or (>= (ps nsc) +scopes-cap+) (>= key +sc-head-cap+)) (xcc-full +full-syms+))
+    (cond ((or (>= (ps nsc) +scopes-cap+) (>= key +sc-head-cap+)) (xcc-full-sub +full-syms+ 2))
           (t (setf (ps sc-name (ps nsc)) name (ps sc-sym (ps nsc)) sym (ps sc-tag (ps nsc)) tag
                    (ps sc-prev (ps nsc)) (ps sc-head key) (ps nsc) (+ (ps nsc) 1) (ps sc-head key) (ps nsc))))))
 

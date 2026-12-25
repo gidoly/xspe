@@ -17,7 +17,7 @@
 
 (defun spush (v)
   (declare (type (unsigned-byte 32) v))
-  (if (>= (ps nstk) +stk-cap+) (xcc-full +full-ast+) (setf (ps stk (ps nstk)) v (ps nstk) (+ (ps nstk) 1))))
+  (if (>= (ps nstk) +stk-cap+) (xcc-full-sub +full-ast+ 4) (setf (ps stk (ps nstk)) v (ps nstk) (+ (ps nstk) 1))))
 
 (defun spec-finish (nlong nsigned nunsigned ncomplex base q any bitn ty0 stc reg tls inl noret cexpr align)
   "the declaration specifiers, counted by the grammar, into the ds store (parse.c's decl_spec)"

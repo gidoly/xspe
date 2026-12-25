@@ -19,13 +19,13 @@
 
 (defun st-byte (c)
   (declare (type (unsigned-byte 32) c))
-  (cond ((>= (st nbytes) +str-bytes-cap+) (xcc-full +full-strs+))
+  (cond ((>= (st nbytes) +str-bytes-cap+) (xcc-full-sub +full-strs+ 2))
         (t (setf (st bytes (st nbytes)) (logand c 255) (st nbytes) (+ (st nbytes) 1)))))
 
 (defun st-end (from)
   "the bytes added since FROM (st-begin's) as a new string -> its handle"
   (declare (type (unsigned-byte 32) from))
-  (cond ((>= (+ (st n) 1) +strs-cap+) (xcc-full +full-strs+) 0)
+  (cond ((>= (+ (st n) 1) +strs-cap+) (xcc-full-sub +full-strs+ 1) 0)
         (t (when (= (st n) 0) (setf (st n) 1))
            (let ((h (st n)))
              (declare (type (unsigned-byte 32) h))
