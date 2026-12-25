@@ -178,6 +178,7 @@
          (type (simple-array (unsigned-byte 32) (1024)) *rd-vact* *rd-sact*)
          (type (simple-array (unsigned-byte 32) (32768)) *rd-code*)
          (type (simple-array (unsigned-byte 32) (256)) *rd-tmps*)
+         (type (simple-array (unsigned-byte 32) (64)) *rd-exec-at*)
          (type (simple-array (unsigned-byte 32) (17)) *rd-ps-out-node*)
          (type u32 *rd-mode* *rd-p* *rd-pc* *rd-nvact* *rd-nsact* *rd-why*
                *rd-depth* *rd-maxv* *rd-maxs* *rd-vm-pending* *rd-vs-pending* *rd-need-hi-binds*
@@ -197,6 +198,7 @@
 (defvar *rd-sact*     (make-array 1024  :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *rd-code*     (make-array 32768 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *rd-tmps*     (make-array 256   :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *rd-exec-at*  (make-array 64    :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *rd-ps-out-node* (make-array 17 :element-type '(unsigned-byte 32) :initial-element #xFFFFFFFF))
 (defparameter *rd-mode* 0 "0: liveness walk; 1: emit walk")
 (defparameter *rd-p* 0)
@@ -1319,6 +1321,28 @@
         (when (= *rd-mode* 1) (rd-mov-to-node-reg o res)))))
   nil)
 
+(defun rd-exec-push ()
+  "SGPR (or pair on GFX9) that saves EXEC at *RD-DEPTH*, recorded in *RD-EXEC-AT* for RD-EXEC-POP and kill"
+  (let ((s (cond
+             ((>= *rd-depth* 64) (rd-refuse 2) +rd-exec-stack+)
+             ((< *rd-depth* +rd-max-depth+) (+ +rd-exec-stack+ (* *rd-depth* +rd-s-step+)))
+             ((= *rd-mode* 0) +rd-exec-stack+)
+             (t (let ((r (rd-alloc-s)))
+                  (declare (type u32 r))
+                  (if (= r +grv-none+) (progn (rd-refuse 2) +rd-exec-stack+) r))))))
+    (declare (type u32 s))
+    (when (< *rd-depth* 64) (setf (aref *rd-exec-at* *rd-depth*) s))
+    s))
+
+(defun rd-exec-pop (d)
+  "release the EXEC save slot at depth D when it spilled into the bool SGPR pool"
+  (declare (type u32 d))
+  (when (and (= *rd-mode* 1) (< d 64))
+    (let ((s (aref *rd-exec-at* d)))
+      (declare (type u32 s))
+      (when (>= s +rd-sgpr-lo+) (grv-p-slot-mark *rd-sslot* s +rd-s-step+ 0))))
+  nil)
+
 (defun rd-gamma (g)
   (declare (type u32 g))
   (let* ((then (logand (aref *grv-imm* g) #xFFFF))
@@ -1332,8 +1356,7 @@
         (declare (type u32 o))
         (when (and (/= (aref *grv-type* (grv-result then k)) +grv-state+) (= (grv-p-own-out-p g o) 1))
           (rd-def o))))
-    (when (>= *rd-depth* +rd-max-depth+) (rd-refuse 2))
-    (let ((s-save (+ +rd-exec-stack+ (* (min *rd-depth* (- +rd-max-depth+ 1)) +rd-s-step+))) (br-then 0) (br-else 0))
+    (let ((s-save (rd-exec-push)) (br-then 0) (br-else 0))
       (declare (type u32 s-save br-then br-else))
       (when (= *rd-mode* 1)
         (rd-wait-vmcnt)
@@ -1365,7 +1388,8 @@
         (rd-wait-vmcnt)
         (rd-patch br-else *rd-pc*)
         ;; Restore outer EXEC
-        (rd-emit-sop2 (rd-op-sop2 isa.rdna::s_or_b32) +rd-s-exec+ +rd-s-exec+ s-save))))
+        (rd-emit-sop2 (rd-op-sop2 isa.rdna::s_or_b32) +rd-s-exec+ +rd-s-exec+ s-save)
+        (rd-exec-pop *rd-depth*))))
   nil)
 
 (defun rd-theta (th)
@@ -1380,8 +1404,7 @@
           (rd-use init)
           (rd-def o)
           (when (= *rd-mode* 1) (rd-mov-to-node-reg o init)))))
-    (when (>= *rd-depth* +rd-max-depth+) (rd-refuse 2))
-    (let ((s-save (+ +rd-exec-stack+ (* (min *rd-depth* (- +rd-max-depth+ 1)) +rd-s-step+))))
+    (let ((s-save (rd-exec-push)))
       (declare (type u32 s-save))
       (when (= *rd-mode* 1)
         (rd-wait-vmcnt)
@@ -1451,6 +1474,7 @@
             (rd-patch b top))
           (rd-emit-sop1 (rd-op-bool-mov) +rd-s-exec+ s-save)))
       (setq *rd-depth* (- *rd-depth* 1))
+      (rd-exec-pop *rd-depth*)
       (when (= *rd-mode* 0) (grv-p-theta-extend th start *rd-p*))))
   nil)
 
@@ -1584,9 +1608,10 @@
                  ;; Clear killed lanes from live EXEC and any enclosing gamma/theta saved EXEC masks
                  (rd-emit-sop2 (rd-op-sop2 isa.rdna::s_andn2_b32) +rd-s-exec+ +rd-s-exec+ ps)
                  (dotimes (d *rd-depth*)
-                   (let ((sv (+ +rd-exec-stack+ (* d +rd-s-step+))))
-                     (declare (type u32 sv))
-                     (rd-emit-sop2 (rd-op-sop2 isa.rdna::s_andn2_b32) sv sv ps))))))))
+                   (when (< d 64)
+                     (let ((sv (aref *rd-exec-at* d)))
+                       (declare (type u32 sv))
+                       (rd-emit-sop2 (rd-op-sop2 isa.rdna::s_andn2_b32) sv sv ps)))))))))
       ((= k (rd-k "gamma"))
        (setq *rd-ps-tmu-unit* 255)
        (rd-gamma x)
