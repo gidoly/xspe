@@ -84,6 +84,17 @@
         ;; 0 new windows + 1 CB = 1 guest put
         (check "write ssbo sub-range skips re-upload of GPU-resident parent window" (- *comp-test-put-calls* puts-before) 1)
         (check "write ssbo sub-range emits 0 mid-frame waits" (trace-count "wait") 0))
+      ;; Dispatch 2c writes a superset window (#x2FFF00, 1024B) overlapping #x300000 (512B):
+      ;; merges #x300000 on GPU via copy-ssbo with 0 waits, 0 read-ssbo, and prunes covered #x300000!
+      (let ((copies-before (trace-count "copy-ssbo")))
+        (gfx-win-reset)
+        (gfx-win-add #x2FFF00 1024)
+        (check "write ssbo superset overlap dispatch succeeds"
+               (present-compute-dispatch p cs-h 4 1 1 1 cb-addrs cb-sizes #x100000000 1 0 1) 1)
+        (check "superset overlap triggers 1 GPU copy-ssbo merge" (- (trace-count "copy-ssbo") copies-before) 1)
+        (check "superset overlap emits 0 mid-frame waits" (trace-count "wait") 0)
+        (check "superset overlap emits 0 mid-frame read-ssbo" (trace-count "read-ssbo") 0)
+        (check "superset overlap prunes covered child window (count stays 3)" (gfx-win-wb-count) 3))
 
       ;; 3. Compute-to-3D direct VB + IB binding (zero CPU round-trip, zero upload bytes, zero waits!)
       (let* ((g (make-gfx))
@@ -129,7 +140,7 @@
       (check "overlaps written range #x300100" (gfx-win-wb-overlaps-p #x300100 64) 1)
       (check "disjoint range #x400000 does not overlap" (gfx-win-wb-overlaps-p #x400000 64) 0)
       (multiple-value-bind (lo hi) (gfx-win-wb-span)
-        (check "coalesced span equals 1792 bytes" (- hi lo) 1792))
+        (check "coalesced span equals 2304 bytes" (- hi lo) 2304))
       (let ((base (present-dx12-flush-win-wb p)))
         (check "coalesced flush returns valid base offset" (/= base #xFFFFFFFF) t))
       (check "single coalesced read-ssbo across 2 write dispatches" (trace-count "read-ssbo") 1)
@@ -211,8 +222,8 @@
       (setq *present-dx12-trace* nil)
       (multiple-value-bind (disps wb-disps wb-wins wb-bytes) (gfx-win-wb-stats)
         (multiple-value-bind (dbinds dbytes) (gfx-win-wb-direct-stats)
-          (check "total GPU compute dispatches" disps 4)
-          (check "writeback GPU compute dispatches" wb-disps 3)
+          (check "total GPU compute dispatches" disps 5)
+          (check "writeback GPU compute dispatches" wb-disps 4)
           (check "direct GPU-resident VB+IB+CB binds" dbinds 3)
           (format t "perf: cs_dispatches=~D wb_dispatches=~D wb_windows=~D wb_bytes=~D direct_binds=~D direct_bytes=~D~%"
                   disps wb-disps wb-wins wb-bytes dbinds dbytes))))))

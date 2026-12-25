@@ -297,6 +297,9 @@
 (defhost host-vkp-wb-to-wmem ((wb-off u32) (ea u64) (bytes u32)) nil
   (present-ref-trace "wb-to-wmem" wb-off ea bytes)
   nil)
+(defhost host-vkp-copy-ssbo ((dst-off u32) (src-off u32) (bytes u32)) nil
+  (present-ref-trace "copy-ssbo" dst-off src-off bytes)
+  nil)
 
 ;; zero BYTES of the upload buffer at OFFSET
 (defhost host-vkp-zero ((offset u32) (bytes u32)) nil
