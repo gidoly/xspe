@@ -7472,12 +7472,26 @@ read 2026-12-12; no licence stated.
   Windows 2000 as the oldest client; Windows 98 SE's WINMM.DLL exports
   joyGetPosEx and joyGetDevCapsA (tests/win32/impchk.c, 2026-12-14).
 - **[W32-RAW]** Microsoft Learn, "Raw Input", "RAWINPUTDEVICE structure",
-  "RAWKEYBOARD structure", "RAWMOUSE structure" and "WM_INPUT message"
-  (Win32, retrieved 2026-12-09): RegisterRawInputDevices (usage page 01h,
-  usage 06h keyboard, 02h mouse; RIDEV_INPUTSINK: input when not in the
-  foreground; RIDEV_NOLEGACY: no legacy messages), GetRawInputData,
-  MakeCode a set-1 scan code with RI_KEY_E0 / RI_KEY_E1 / RI_KEY_BREAK,
-  usButtonFlags; DefWindowProc must see WM_INPUT to free its data.
+  "RAWKEYBOARD structure", "RAWMOUSE structure", "RAWHID structure",
+  "GetRawInputData function (winuser.h)", "GetRawInputDeviceInfoA function (winuser.h)",
+  and "WM_INPUT message" (Win32, retrieved 2026-12-09 / updated 2026-12-25):
+  RegisterRawInputDevices (usage page 01h, usage 06h keyboard, 02h mouse,
+  05h gamepad, 04h joystick; RIDEV_INPUTSINK: input when not in the
+  foreground; RIDEV_NOLEGACY: no legacy messages), GetRawInputData
+  (RID_INPUT, RIM_TYPEKEYBOARD / RIM_TYPEMOUSE / RIM_TYPEHID),
+  GetRawInputDeviceInfoA (RIDI_PREPARSEDDATA, RIDI_DEVICEINFO,
+  RIDI_DEVICENAME with `IG_` identifying XInput interfaces), MakeCode a
+  set-1 scan code with RI_KEY_E0 / RI_KEY_E1 / RI_KEY_BREAK, usButtonFlags;
+  DefWindowProc must see WM_INPUT to free its data.
+- **[W32-HIDP]** Win32 / WDK "hidpi.h header" (`HidP_GetCaps`,
+  `HidP_GetButtonCaps`, `HidP_GetValueCaps`, `HidP_GetUsages`,
+  `HidP_GetUsageValue`, `HIDP_CAPS`, `HIDP_BUTTON_CAPS`, `HIDP_VALUE_CAPS`,
+  `HIDP_STATUS_SUCCESS`) and "Introduction to HID Concepts" (Win32 / WDK,
+  `hidsdi.h` / `hidpi.h` / `hidusage.h`, linked via `hid.lib` / `libhid.a`,
+  verified against mingw-w64 UCRT64 `hidpi.h` and `libhid.a` 2026-12-25):
+  user-mode HID report parsing over `PHIDP_PREPARSED_DATA` obtained from
+  `GetRawInputDeviceInfoA(RIDI_PREPARSEDDATA)`. Used by
+  `tools/ctil/resolute/win32/hidraw.c` (`rawinput_hid`, `rawinput_hid_xinput`).
 - **[VK-WIN32]** VK_KHR_win32_surface spec version 6, `vulkan/vulkan_win32.h`
   of Vulkan-Headers 1.4.360 (SHA-256
   `72f0b6de71287d3b04d12235e4f2fef8f343126f85be4963c516d31d5bb4c099`):

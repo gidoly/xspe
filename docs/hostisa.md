@@ -982,7 +982,9 @@ forces:
 | evdev | read-device a device (non-blocking; `:blocking-read` for a helper) | keyboard :events :linux-key, pointer, pad | | 2 us (estimate) |
 | x11_raw, x11_xinput, x11_core | the parse alone: the read is the window's (`:shares-read (:window win-pump)`) | keyboard :events :x-keycode, pointer | | 0.3 us (estimate) |
 | ainput | drain-queue (hasEvents, getEvent, preDispatch, finish) | keyboard :android-keycode, touch, pad :android-axis | | 4 us (estimate) |
-| rawinput (declared) | get-raw-input-buffer on the window's pump thread | keyboard :pc-set1, pointer, pad :stream :hid-report | `:thread (:forced :helper)` | 3 us (estimate) |
+| rawinput | get-raw-input-buffer on the window's pump thread | keyboard :pc-set1, pointer, pad :stream :hid-report | `:thread (:forced :helper)` | 3 us (estimate) |
+| rawinput_hid | get-raw-input-data + hidp-parse on win_raw pump thread; hidb-pump seqlock snapshot | keyboard :pc-set1, pointer, pad :stream :hid-report | `:thread (:forced :helper)` | 50 ns p50 / 100 ns p99 (measured on Windows) |
+| rawinput_hid_xinput | rawinput_hid + xinput-get-state in hidb-pump (unplugged slots throttled to 250 ms) | keyboard :pc-set1, pointer, pad :stream :hid-report, pad :sample :abstract | `:thread (:forced :helper)` | 13.25 us p50 / 40.9 us p99 per active XInput slot (measured on Windows) |
 | dos | kbd-ring-read, joy-buttons, joy-axes (the RC timing loop) | keyboard :stream :pc-set1, keyboard :events :usage, pad :sample | IRQ 1 fills the ring: `:producer (:irq 1 ...)` | 0.6 ms, the axes' loop (estimate) |
 
 `:delivers` (the shape proposed to hidsolve, which moves its

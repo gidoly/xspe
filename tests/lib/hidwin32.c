@@ -87,6 +87,210 @@ int main(void)
 	return failed != 0;
 }
 
+#elif defined(TEST_RAWINPUT_HID)
+
+static HIDP_VALUE_CAPS make_vcap(USAGE page, USAGE usage, LONG lmin, LONG lmax, USHORT bits)
+{
+	HIDP_VALUE_CAPS vc;
+	memset(&vc, 0, sizeof vc);
+	vc.UsagePage = page;
+	vc.IsRange = FALSE;
+	vc.NotRange.Usage = usage;
+	vc.LogicalMin = lmin;
+	vc.LogicalMax = lmax;
+	vc.BitSize = bits;
+	return vc;
+}
+
+int main(void)
+{
+	uint32_t d = 0;
+	int16_t ax[6];
+	uint64_t sample;
+
+	/* Empty state: hidb_pump does no polling, slot 0 is keyboard-as-pad, slots 1..7 disconnected. */
+	CTIL_N(hidb_pump)();
+	CHECK(mock_now_calls == 0, "rawinput_hid pump called win_now_ns (%u)", mock_now_calls);
+	CHECK(CTIL_N(hidb_pad)(0, &d, ax) == 0 && d == 0, "rawinput_hid empty slot 0 failed");
+	CHECK(CTIL_N(hidb_pad)(1, &d, ax) == -1 && d == 0, "rawinput_hid empty slot 1 connected");
+
+	/* Axis normalization: unsigned 8-bit, unsigned 16-bit (including signed lmax=-1), signed 8/16-bit. */
+	CHECK(rawhid_scale_axis(0, 0, 255, 8) == -32768, "u8 min got %d", rawhid_scale_axis(0, 0, 255, 8));
+	CHECK(rawhid_scale_axis(255, 0, 255, 8) == 32767, "u8 max got %d", rawhid_scale_axis(255, 0, 255, 8));
+	CHECK(rawhid_scale_axis(0, 0, -1, 16) == -32768, "u16(lmax=-1) min got %d", rawhid_scale_axis(0, 0, -1, 16));
+	CHECK(rawhid_scale_axis(32768, 0, -1, 16) == 0, "u16(lmax=-1) mid got %d", rawhid_scale_axis(32768, 0, -1, 16));
+	CHECK(rawhid_scale_axis(65535, 0, -1, 16) == 32767, "u16(lmax=-1) max got %d", rawhid_scale_axis(65535, 0, -1, 16));
+	CHECK(rawhid_scale_axis(0x80u, -128, 127, 8) == -32768, "s8 min got %d", rawhid_scale_axis(0x80u, -128, 127, 8));
+	CHECK(rawhid_scale_axis(0x7Fu, -128, 127, 8) == 32767, "s8 max got %d", rawhid_scale_axis(0x7Fu, -128, 127, 8));
+	CHECK(rawhid_scale_axis(0x8000u, -32768, 32767, 16) == -32768, "s16 min");
+	CHECK(rawhid_scale_axis(0u, -32768, 32767, 16) == 0, "s16 zero");
+	CHECK(rawhid_scale_axis(0x7FFFu, -32768, 32767, 16) == 32767, "s16 max");
+
+	/* Trigger scaling: 0..255 and 0..1023 -> 0..32767. */
+	CHECK(rawhid_scale_trigger(0, 0, 255, 8) == 0, "trig u8 0");
+	CHECK(rawhid_scale_trigger(127, 0, 255, 8) == 16319, "trig u8 127 got %d", rawhid_scale_trigger(127, 0, 255, 8));
+	CHECK(rawhid_scale_trigger(128, 0, 255, 8) == 16447, "trig u8 128 got %d", rawhid_scale_trigger(128, 0, 255, 8));
+	CHECK(rawhid_scale_trigger(255, 0, 255, 8) == 32767, "trig u8 255");
+	CHECK(rawhid_scale_trigger(1023, 0, 1023, 10) == 32767, "trig u10 max");
+
+	/* Hat switch: 8-way (0..7 and 1..8), null/out-of-range, and 4-way (0..3). */
+	CHECK(rawhid_map_hat(0, 0, 7) == CTIL_HID_UP, "hat8 N");
+	CHECK(rawhid_map_hat(1, 0, 7) == (CTIL_HID_UP | CTIL_HID_RIGHT), "hat8 NE");
+	CHECK(rawhid_map_hat(2, 0, 7) == CTIL_HID_RIGHT, "hat8 E");
+	CHECK(rawhid_map_hat(3, 0, 7) == (CTIL_HID_DOWN | CTIL_HID_RIGHT), "hat8 SE");
+	CHECK(rawhid_map_hat(4, 0, 7) == CTIL_HID_DOWN, "hat8 S");
+	CHECK(rawhid_map_hat(5, 0, 7) == (CTIL_HID_DOWN | CTIL_HID_LEFT), "hat8 SW");
+	CHECK(rawhid_map_hat(6, 0, 7) == CTIL_HID_LEFT, "hat8 W");
+	CHECK(rawhid_map_hat(7, 0, 7) == (CTIL_HID_UP | CTIL_HID_LEFT), "hat8 NW");
+	CHECK(rawhid_map_hat(8, 0, 7) == 0, "hat8 null");
+	CHECK(rawhid_map_hat(1, 1, 8) == CTIL_HID_UP && rawhid_map_hat(0, 1, 8) == 0, "hat8 1..8");
+	CHECK(rawhid_map_hat(0, 0, 3) == CTIL_HID_UP && rawhid_map_hat(2, 0, 3) == CTIL_HID_DOWN, "hat4");
+
+	/* Button mapping: Sony DualSense (0x054C) vs Switch Pro / Generic (0x057E). */
+	{
+		USAGE sony_u[] = {1, 2, 13, 14}; /* Square, Cross, PS, Touchpad */
+		USAGE nint_u[] = {1, 2, 9, 10};  /* B, A, Minus, Plus */
+		CHECK(rawhid_map_buttons(0x054Cu, sony_u, 4) ==
+		      (CTIL_HID_WEST | CTIL_HID_SOUTH | CTIL_HID_HOME | CTIL_HID_MISC1),
+		      "sony button map got 0x%x", rawhid_map_buttons(0x054Cu, sony_u, 4));
+		CHECK(rawhid_map_buttons(0x057Eu, nint_u, 4) ==
+		      (CTIL_HID_SOUTH | CTIL_HID_EAST | CTIL_HID_SELECT | CTIL_HID_START),
+		      "switch pro button map got 0x%x", rawhid_map_buttons(0x057Eu, nint_u, 4));
+	}
+
+	/* Value-cap classification: DualSense (X/Y, Z/Rz, Rx/Ry, Hat), Sim triggers, and DirectInput (X/Y, Z/Rz). */
+	{
+		struct rawhid_dev dev;
+		HIDP_VALUE_CAPS ds_caps[7] = {
+			make_vcap(HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_X, 0, 255, 8),
+			make_vcap(HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_Y, 0, 255, 8),
+			make_vcap(HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_Z, 0, 255, 8),
+			make_vcap(HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_RZ, 0, 255, 8),
+			make_vcap(HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_RX, 0, 255, 8),
+			make_vcap(HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_RY, 0, 255, 8),
+			make_vcap(HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_HATSWITCH, 0, 7, 4),
+		};
+		memset(&dev, 0, sizeof dev);
+		dev.vid = 0x054Cu;
+		rawhid_classify_value_caps(&dev, ds_caps, 7);
+		CHECK(dev.axis[0].usage == HID_USAGE_GENERIC_X && dev.axis[1].usage == HID_USAGE_GENERIC_Y, "DS left stick");
+		CHECK(dev.axis[2].usage == HID_USAGE_GENERIC_Z && dev.axis[3].usage == HID_USAGE_GENERIC_RZ, "DS right stick");
+		CHECK(dev.axis[4].usage == HID_USAGE_GENERIC_RX && dev.axis[5].usage == HID_USAGE_GENERIC_RY, "DS triggers");
+		CHECK(dev.hat.present && dev.hat.logical_max == 7, "DS hat");
+
+		HIDP_VALUE_CAPS sim_caps[6] = {
+			make_vcap(HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_X, 0, 65535, 16),
+			make_vcap(HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_Y, 0, 65535, 16),
+			make_vcap(HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_RX, 0, 65535, 16),
+			make_vcap(HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_RY, 0, 65535, 16),
+			make_vcap(HID_USAGE_PAGE_SIMULATION, 0xC5u, 0, 1023, 10),
+			make_vcap(HID_USAGE_PAGE_SIMULATION, 0xC4u, 0, 1023, 10),
+		};
+		memset(&dev, 0, sizeof dev);
+		dev.vid = 0x1234u;
+		rawhid_classify_value_caps(&dev, sim_caps, 6);
+		CHECK(dev.axis[2].usage == HID_USAGE_GENERIC_RX && dev.axis[3].usage == HID_USAGE_GENERIC_RY, "Sim right stick");
+		CHECK(dev.axis[4].usage == 0xC5u && dev.axis[5].usage == 0xC4u, "Sim brake/accel triggers");
+	}
+
+	/* Seqlock publish + multi-slot read + slot-0 keyboard overlay via host_hid_sample. */
+	{
+		int16_t a0[6] = {-12000, 18000, 5000, -6000, 32767, 0};
+		int16_t a1[6] = {4000, -4000, 0, 0, 0, 20000};
+		rawhid_devs[0].hdevice = (HANDLE)(uintptr_t)0x1001;
+		rawhid_commit(&rawhid_devs[0], CTIL_HID_SOUTH | CTIL_HID_L2, a0, 5000000ull);
+		rawhid_devs[1].hdevice = (HANDLE)(uintptr_t)0x1002;
+		rawhid_commit(&rawhid_devs[1], CTIL_HID_EAST | CTIL_HID_R2, a1, 6000000ull);
+
+		kb_down[0x28] = 1; /* Enter -> START */
+		sample = CTIL_N(host_hid_sample)(0);
+		CHECK((sample >> 32 & 1) == 1 &&
+		      (sample & 0xFFFFFFFFu) == (CTIL_HID_SOUTH | CTIL_HID_L2 | CTIL_HID_START),
+		      "rawinput_hid slot 0 sample = 0x%llx", (unsigned long long)sample);
+		CHECK(CTIL_N(host_hid_axis)(0, 0) == -12000 && CTIL_N(host_hid_axis)(0, 4) == 32767,
+		      "rawinput_hid slot 0 axes");
+		CHECK(CTIL_N(host_hid_stamp)(0) == 5000000ull, "rawinput_hid slot 0 stamp");
+		kb_down[0x28] = 0;
+
+		sample = CTIL_N(host_hid_sample)(1);
+		CHECK((sample >> 32 & 1) == 1 && (sample & 0xFFFFFFFFu) == (CTIL_HID_EAST | CTIL_HID_R2),
+		      "rawinput_hid slot 1 sample = 0x%llx", (unsigned long long)sample);
+		CHECK(CTIL_N(host_hid_axis)(1, 5) == 20000 && CTIL_N(host_hid_stamp)(1) == 6000000ull,
+		      "rawinput_hid slot 1 axis/stamp");
+		CHECK(CTIL_N(hidb_pad)(2, &d, ax) == -1, "rawinput_hid slot 2 connected unexpectedly");
+	}
+
+	printf("hid_win32_rawinput_hid: %s\n", failed ? "FAILED" : "ok");
+	return failed != 0;
+}
+
+#elif defined(TEST_RAWINPUT_HID_XINPUT)
+
+static struct xinput_state mock_slots[XINPUT_SLOTS];
+static uint8_t mock_present[XINPUT_SLOTS];
+
+static DWORD WINAPI mock_xinput_get_state(DWORD idx, struct xinput_state *out)
+{
+	if (idx >= XINPUT_SLOTS || !mock_present[idx])
+		return ERROR_DEVICE_NOT_CONNECTED;
+	*out = mock_slots[idx];
+	return ERROR_SUCCESS;
+}
+
+int main(void)
+{
+	uint32_t d = 0;
+	int16_t ax[6];
+	uint64_t sample;
+	int16_t hid_ax[6] = {9000, -9000, 0, 0, 0, 0};
+
+	xinput_inited = 1;
+	xinput_get_state = mock_xinput_get_state;
+
+	/* XInput device-name filter detects IG_xx (case-insensitive) and leaves DualSense/Switch Pro alone. */
+	CHECK(rawhid_is_xinput_name("\\\\?\\HID#VID_045E&PID_028E&IG_00#7&1234#") == 1, "IG_00 not detected");
+	CHECK(rawhid_is_xinput_name("\\\\?\\HID#VID_045E&PID_02FF&ig_01#7&5678#") == 1, "ig_01 not detected");
+	CHECK(rawhid_is_xinput_name("\\\\?\\HID#VID_054C&PID_0CE6#7&abcd#") == 0, "DualSense false positive");
+	CHECK(rawhid_is_xinput_name("\\\\?\\HID#VID_057E&PID_2009#7&ef01#") == 0, "Switch Pro false positive");
+
+	/* An IG_ device marked is_xinput_ig is skipped on the HID path; a non-IG HID pad takes slot 0 when XInput is empty. */
+	rawhid_devs[0].hdevice = (HANDLE)(uintptr_t)0x2001;
+	rawhid_devs[0].is_xinput_ig = 1;
+	rawhid_devs[1].hdevice = (HANDLE)(uintptr_t)0x2002;
+	rawhid_commit(&rawhid_devs[1], CTIL_HID_WEST | CTIL_HID_HOME, hid_ax, 7000000ull);
+
+	CTIL_N(hidb_pump)();
+	CHECK(mock_now_calls >= 1, "composed pump did not call win_now_ns");
+	CHECK(CTIL_N(hidb_pad)(0, &d, ax) == 0 && d == (CTIL_HID_WEST | CTIL_HID_HOME) && ax[0] == 9000,
+	      "no-XInput composed slot 0 got d=0x%x ax0=%d", d, ax[0]);
+	CHECK(CTIL_N(hidb_stamp)(0) == 7000000ull, "no-XInput composed slot 0 stamp");
+	CHECK(CTIL_N(hidb_pad)(1, &d, ax) == -1, "no-XInput composed slot 1 connected unexpectedly");
+
+	/* Connect an XInput controller on slot 0: XInput owns slot 0, and the non-XInput HID pad shifts to slot 1. */
+	mock_now = 8000000ull;
+	mock_present[0] = 1;
+	mock_slots[0].packet_number = 1;
+	mock_slots[0].gamepad.buttons = 0x1000u | 0x0400u; /* A + Guide */
+	mock_slots[0].gamepad.thumb_lx = -15000;
+	pad_probe_ns[0] = 0;
+
+	sample = CTIL_N(host_hid_sample)(0);
+	CHECK((sample >> 32 & 1) == 1 && (sample & 0xFFFFFFFFu) == (CTIL_HID_SOUTH | CTIL_HID_HOME),
+	      "composed slot 0 (XInput) sample = 0x%llx", (unsigned long long)sample);
+	CHECK(CTIL_N(host_hid_axis)(0, 0) == -15000 && CTIL_N(host_hid_stamp)(0) == 8000000ull,
+	      "composed slot 0 (XInput) axis/stamp");
+
+	sample = CTIL_N(host_hid_sample)(1);
+	CHECK((sample >> 32 & 1) == 1 && (sample & 0xFFFFFFFFu) == (CTIL_HID_WEST | CTIL_HID_HOME),
+	      "composed slot 1 (HID) sample = 0x%llx", (unsigned long long)sample);
+	CHECK(CTIL_N(host_hid_axis)(1, 0) == 9000 && CTIL_N(host_hid_stamp)(1) == 7000000ull,
+	      "composed slot 1 (HID) axis/stamp");
+	CHECK(CTIL_N(hidb_pad)(2, &d, ax) == -1, "composed slot 2 connected unexpectedly");
+
+	printf("hid_win32_rawinput_hid_xinput: %s\n", failed ? "FAILED" : "ok");
+	return failed != 0;
+}
+
 #elif defined(TEST_LINK_XINPUT)
 
 int main(void)
@@ -97,6 +301,7 @@ int main(void)
 
 	/* Separate-TU direct-linked XInput (hidraw.c + hidxinput.c + linked XInput import lib). */
 	CTIL_N(hidb_pump)();
+	CHECK(mock_now_calls >= 1, "direct xinput pump did not call win_now_ns");
 	CHECK(CTIL_N(hidb_pad)(0, &d, ax) == 0, "direct xinput slot 0 failed");
 	CHECK(CTIL_N(hidb_pad)(4, &d, ax) == -1 && d == 0, "direct xinput slot 4 connected");
 	sample = CTIL_N(host_hid_sample)(0);

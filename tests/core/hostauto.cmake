@@ -154,20 +154,25 @@ check_hosts(linux-ci-nosdl
     "-DTEST_SYS=Linux;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${no_sdl}"
     "HOSTS: win=(x11_xcb|x11_xlib|x11_raw) in=(x11_xinput|x11_core|x11_raw) aud=(pipewire|pulse|alsa|tinyalsa|none) med=lisp net=sockets file=mmap wait=poll")
 
-# Windows native (dx12) without SDL3: raw Win32 window + rawinput + wasapi + iocp + wsapoll
+# Windows native (dx12) without SDL3: raw Win32 window + rawinput_hid_xinput + wasapi + iocp + wsapoll
 check_hosts(win-native-dx12
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sys_sdl}"
-    "HOSTS: win=win_raw in=rawinput_xinput_dll aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
+    "HOSTS: win=win_raw in=rawinput_hid_xinput aud=wasapi med=lisp net=wsapoll file=iocp wait=native")
+
+# Windows native (dx12) WITH SDL3 present: Win32-first input still picks rawinput_hid_xinput ahead of sdl3
+check_hosts(win-native-dx12-with-sdl
+    "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl}"
+    "HOSTS: win=win_raw in=rawinput_hid_xinput aud=(wasapi|asio|sdl3) med=lisp net=wsapoll file=iocp wait=native")
 
 # Windows native (dx12) with SDL 3 present but disabled (XSPE_WITH_SDL3=OFF): says disabled, not "was not found"
 check_hosts(win-native-dx12-sdl-off
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};-DXSPE_WITH_SDL3=OFF"
-    "XSPE_AUDIO_HOST=auto resolved to asio because SDL 3 is disabled .XSPE_WITH_SDL3=OFF..*HOSTS: win=win_raw in=rawinput_xinput(_dll)? aud=asio med=lisp net=wsapoll file=iocp wait=native")
+    "XSPE_AUDIO_HOST=auto resolved to asio because SDL 3 is disabled .XSPE_WITH_SDL3=OFF..*HOSTS: win=win_raw in=rawinput_hid_xinput aud=asio med=lisp net=wsapoll file=iocp wait=native")
 
 # Windows native (dx12) with SDL 3 present but xcc as kit compiler: says not available with xcc, not "was not found"
 check_hosts(win-native-dx12-xcc
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};-DXSPE_KIT_CC=xcc"
-    "XSPE_AUDIO_HOST=auto resolved to asio because SDL 3 is not available with xcc.*HOSTS: win=win_raw in=rawinput_xinput(_dll)? aud=asio med=lisp net=wsapoll file=iocp wait=native")
+    "XSPE_AUDIO_HOST=auto resolved to asio because SDL 3 is not available with xcc.*HOSTS: win=win_raw in=rawinput_hid_xinput aud=asio med=lisp net=wsapoll file=iocp wait=native")
 
 # Windows native (sw) with archive SDL 3 bundle: resolves all three SDL 3 hosts from archive
 check_hosts(win-native-sw-bundle

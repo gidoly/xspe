@@ -1426,9 +1426,9 @@ elseif(xspe_x11xcb_win)
     set(xspe_input_auto =x11_xinput,x11_core,none)
 elseif(XSPE_WINDOW_HOST_IS STREQUAL "win_raw")
     if(xspe_host_native)
-        set(xspe_input_auto =sdl3,rawinput_xinput,rawinput_xinput_dll,rawinput,none)
+        set(xspe_input_auto =rawinput_hid_xinput,rawinput_hid,rawinput_xinput,rawinput_xinput_dll,rawinput,sdl3,none)
     else()
-        set(xspe_input_auto =sdl3,rawinput_xinput_dll,rawinput_xinput,rawinput,none)
+        set(xspe_input_auto =rawinput_hid_xinput,rawinput_hid,rawinput_xinput_dll,rawinput_xinput,rawinput,sdl3,none)
     endif()
 elseif(XSPE_WINDOW_HOST_IS STREQUAL "win_gdi")
     set(xspe_input_auto =winmm,none)
@@ -1452,6 +1452,8 @@ xspe_host_option(XSPE_INPUT_HOST auto
     "sdl3|unix|SDL 3's gamepads, the window's keyboard (SDL's own key array, in place) and mouse (tools/ctil/resolute/sdl3/hidsdl.c)"
     "sdl|=sdl3|SDL: the newest SDL there is"
     "rawinput|unix:Windows|Win32's raw input (WM_INPUT): the keyboard, the keyboard as pad 0, and the mouse as the touch panels, with the win_raw window host (tools/ctil/resolute/win32/hidraw.c)"
+    "rawinput_hid|unix:Windows|Win32's raw input plus native USB/Bluetooth HID gamepads (RIM_TYPEHID + hidparse HidP_*) on the win_raw pump thread, no SDL (tools/ctil/resolute/win32/hidraw.c)"
+    "rawinput_hid_xinput|unix:Windows|Win32's raw input HID gamepads composed with XInput (slots 0..3 with Guide button, non-XInput HID pads in remaining slots), no SDL (tools/ctil/resolute/win32/hidraw.c, hidxinput.c)"
     "rawinput_xinput|unix:Windows|Win32's raw input plus direct-linked XInput gamepads in slots 0..3 (tools/ctil/resolute/win32/hidraw.c, hidxinput.c)"
     "rawinput_xinput_dll|unix:Windows|Win32's raw input plus dynamically loaded XInput gamepads (xinput1_4/xinput1_3/xinput9_1_0) with Guide button support (tools/ctil/resolute/win32/hidraw.c, hidxinput.c)"
     "winmm|unix:Windows,win32|the Win32 window's keystroke and mouse button messages and winmm's joysticks (joyGetPosEx): Windows 95's calls, with the win_gdi or win_raw window host (tools/ctil/resolute/win32/hidmsg.c)"
@@ -1495,6 +1497,8 @@ endif()
 xspe_switch(input-sdl3 VAR XSPE_INPUT_SDL3 DOC "the input host is SDL 3 (XSPE_INPUT_HOST=sdl3)")
 xspe_switch(input-dos VAR XSPE_INPUT_DOS DOC "the input host is the PC's keyboard and gameport (XSPE_INPUT_HOST=dos)")
 xspe_switch(input-rawinput VAR XSPE_INPUT_RAWINPUT DOC "the input host is Win32's raw input (XSPE_INPUT_HOST=rawinput)")
+xspe_switch(input-rawinput-hid VAR XSPE_INPUT_RAWINPUT_HID DOC "the input host is Win32's raw input with native HID gamepads (XSPE_INPUT_HOST=rawinput_hid)")
+xspe_switch(input-rawinput-hid-xinput VAR XSPE_INPUT_RAWINPUT_HID_XINPUT DOC "the input host is Win32's raw input HID gamepads composed with XInput (XSPE_INPUT_HOST=rawinput_hid_xinput)")
 xspe_switch(input-rawinput-xinput VAR XSPE_INPUT_RAWINPUT_XINPUT DOC "the input host is Win32's raw input with direct-linked XInput (XSPE_INPUT_HOST=rawinput_xinput)")
 xspe_switch(input-rawinput-xinput-dll VAR XSPE_INPUT_RAWINPUT_XINPUT_DLL DOC "the input host is Win32's raw input with dynamically loaded XInput (XSPE_INPUT_HOST=rawinput_xinput_dll)")
 xspe_switch(input-winmm VAR XSPE_INPUT_WINMM DOC "the input host is the Win32 window's messages and winmm's joysticks (XSPE_INPUT_HOST=winmm)")

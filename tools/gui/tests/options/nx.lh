@@ -180,7 +180,7 @@ XSPE_IA64_MODEL:STRING
 XSPE_IA64_OUT_OF_FRAME_READ:STRING
 // IA-64 unaligned accesses: fault (all fault) or hardware (those the model's chip does are done)
 XSPE_IA64_UNALIGNED:STRING
-// the input host (the default: auto, pairing with XSPE_WINDOW_HOST; raw/lightweight first on native builds): auto, sdl3, sdl, rawinput, rawinput_xinput, rawinput_xinput_dll, winmm, dos, x11_raw, x11_raw_xi2, x11_raw_core, x11_xinput, x11_core, ainput, evdev, android, x11, lv2_pad, none
+// the input host (the default: auto, pairing with XSPE_WINDOW_HOST; raw/lightweight first on native builds): auto, sdl3, sdl, rawinput, rawinput_hid, rawinput_hid_xinput, rawinput_xinput, rawinput_xinput_dll, winmm, dos, x11_raw, x11_raw_xi2, x11_raw_core, x11_xinput, x11_core, ainput, evdev, android, x11, lv2_pad, none
 XSPE_INPUT_HOST:STRING
 // IP2K model: src/isa/ip2k/model/<model>.lisp
 XSPE_IP2K_MODEL:STRING

@@ -471,7 +471,7 @@ target_include_directories(lib_hiddos_c PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil
     ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/hid ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/dos)
 add_test(NAME lib_hiddos_c COMMAND lib_hiddos_c)
 # the Windows rawinput back ends (tools/ctil/resolute/win32/hidraw.c, hidxinput.c):
-# rawinput alone, direct-linked rawinput_xinput, and dynamic-DLL rawinput_xinput_dll
+# rawinput alone, rawinput_hid, rawinput_hid_xinput, direct-linked rawinput_xinput, and dynamic-DLL rawinput_xinput_dll
 if(WIN32)
     set(hid_win32_inc ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
         ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/hid ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32)
@@ -482,6 +482,21 @@ if(WIN32)
     target_compile_options(hid_win32_rawinput PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
     target_link_libraries(hid_win32_rawinput PRIVATE user32)
     add_test(NAME hid_win32_rawinput COMMAND hid_win32_rawinput)
+
+    add_executable(hid_win32_rawinput_hid ${CMAKE_CURRENT_LIST_DIR}/hidwin32.c)
+    target_include_directories(hid_win32_rawinput_hid PRIVATE ${hid_win32_inc})
+    target_compile_definitions(hid_win32_rawinput_hid PRIVATE TEST_RAWINPUT_HID CTIL_INPUT_RAWINPUT CTIL_RAWINPUT_HID)
+    target_compile_options(hid_win32_rawinput_hid PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    target_link_libraries(hid_win32_rawinput_hid PRIVATE user32 hid)
+    add_test(NAME hid_win32_rawinput_hid COMMAND hid_win32_rawinput_hid)
+
+    add_executable(hid_win32_rawinput_hid_xinput ${CMAKE_CURRENT_LIST_DIR}/hidwin32.c)
+    target_include_directories(hid_win32_rawinput_hid_xinput PRIVATE ${hid_win32_inc})
+    target_compile_definitions(hid_win32_rawinput_hid_xinput PRIVATE TEST_RAWINPUT_HID_XINPUT CTIL_INPUT_RAWINPUT
+        CTIL_RAWINPUT_HID CTIL_XINPUT CTIL_XINPUT_DLL)
+    target_compile_options(hid_win32_rawinput_hid_xinput PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    target_link_libraries(hid_win32_rawinput_hid_xinput PRIVATE user32 hid)
+    add_test(NAME hid_win32_rawinput_hid_xinput COMMAND hid_win32_rawinput_hid_xinput)
 
     if(XSPE_XINPUT_LIB)
         add_executable(hid_win32_xinput ${CMAKE_CURRENT_LIST_DIR}/hidwin32.c

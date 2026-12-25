@@ -79,6 +79,12 @@
                  (:pad :sample :abstract host-hid-sample))
       (:rawinput (:keyboard :events :usage host-key-event) (:keyboard :sample :abstract host-hid-key)
                  (:pad :sample :abstract host-hid-sample))
+      (:rawinput_hid (:keyboard :events :usage host-key-event) (:keyboard :sample :abstract host-hid-key)
+                 (:pad :sample :abstract host-hid-sample
+                  :doc "Win32 Raw Input RIM_TYPEHID parsed via hidparse (HidP_*) on the win_raw pump thread"))
+      (:rawinput_hid_xinput (:keyboard :events :usage host-key-event) (:keyboard :sample :abstract host-hid-key)
+                 (:pad :sample :abstract host-hid-sample
+                  :doc "Win32 Raw Input HID gamepads composed with XInput (slots 0..3 + non-XInput HID pads)"))
       (:rawinput_xinput (:keyboard :events :usage host-key-event) (:keyboard :sample :abstract host-hid-key)
                  (:pad :sample :abstract host-hid-sample))
       (:rawinput_xinput_dll (:keyboard :events :usage host-key-event) (:keyboard :sample :abstract host-hid-key)

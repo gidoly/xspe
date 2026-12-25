@@ -296,10 +296,12 @@ cmake -B build "-DXSPE_BE_CC=clang;--target=powerpc64-linux-musl;--sysroot=<root
   loads libraries and checks their entry-point types, and `isel_airgpu` runs the compute
   cases, all on the Metal device under `MTL_DEBUG_LAYER=1`. Elsewhere the offline checks
   still run.
-* **Input** (`hid_win32_rawinput`, `hid_win32_xinput`, `hid_win32_xinput_dll` on Windows): tests Win32 rawinput
-  alone, direct-linked `rawinput_xinput`, and dynamically loaded `rawinput_xinput_dll` XInput polling,
-  button/stick/trigger mapping, slot 0 keyboard-as-pad merging, and per-slot `dwPacketNumber` timestamp
-  updates (`tests/lib/hidwin32.c`, [docs/hid.md](hid.md)).
+* **Input** (`hid_win32_rawinput`, `hid_win32_rawinput_hid`, `hid_win32_rawinput_hid_xinput`, `hid_win32_xinput`,
+  `hid_win32_xinput_dll` on Windows): tests Win32 rawinput alone, native `rawinput_hid` HID report parsing and
+  button/axis/hat/trigger mapping (DualSense, Switch Pro, DirectInput HID pads), composed
+  `rawinput_hid_xinput` slot coexistence and `IG_` deduplication, direct-linked `rawinput_xinput`, and dynamically
+  loaded `rawinput_xinput_dll` XInput polling, slot 0 keyboard-as-pad merging, and per-slot timestamp updates
+  (`tests/lib/hidwin32.c`, [docs/hid.md](hid.md)).
 * **Recompiler IA-32 space** (`rec_spui386_space`): lowers `src/rec/spu.lisp` and `src/rec/space.lisp`
   via `ctil --emit` and checks the decoded IA-32 cdecl store-check sequence (`rec-space-store-check`) and
   declared-space operand encoding (`rec-x86-space`).
