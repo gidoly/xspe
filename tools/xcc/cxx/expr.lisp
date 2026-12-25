@@ -655,7 +655,7 @@
                           (tmp-push x))))))
     (lp-take m)))
 
-(defun call-result (ty from has-object)
+(defun result-of-call (ty from has-object)
   "the call whose callee, object and arguments are the entries of *TMP* from FROM, of the function type TY"
   (declare (type (unsigned-byte 32) ty from has-object))
   (let* ((r (fn-ret ty)) (k (tkind r))
@@ -712,7 +712,7 @@
                      (progn
                        (tmp-push (rvalue f))
                        (dotimes (i nargs) (tmp-push (pl list i)))
-                       (call-result ft m 0))))))))))
+                       (result-of-call ft m 0))))))))))
 
 (defun finish-call (c obj args nargs n)
   "the call of the chosen candidate C"
@@ -737,7 +737,7 @@
              (tmp-push (to-base (if (= (xcat obj) +prvalue+) (temp obj) obj)
                                 (add-cv (etype cls) (cv (xty obj)))))))
          (dotimes (i (arg-total ty nargs)) (tmp-push (pl list i)))
-         (let ((r (call-result ty m (if object 1 0))))
+         (let ((r (result-of-call ty m (if object 1 0))))
            (declare (type (unsigned-byte 32) r))
            ;; a static member called through an object still evaluates the object
            (if (and (not object) (/= obj 0) (eflag f +ef-static+) (eflag f +ef-member+))

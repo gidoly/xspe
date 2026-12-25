@@ -2,6 +2,7 @@
 # run.cmake: each program of tests/xcc/rust/run built by `xcc -o` and run; its status and output are the
 # golden's, which rustc's `-C overflow-checks=on -C panic=abort` programs give too (134 where a shell shows
 # 134 for theirs, SIGABRT). A refused program's line is xcc's.
+cmake_minimum_required(VERSION 3.28)
 file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT})
 set(said "")

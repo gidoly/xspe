@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # exec.cmake: each program of tests/xcc/cxx/run built by `xcc -o` and run; passing ones are also compared
 # with host CXX (-std=c++23) when given, and the full transcript is compared with GOLDEN.
+cmake_minimum_required(VERSION 3.28)
 file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT})
 set(said "")
