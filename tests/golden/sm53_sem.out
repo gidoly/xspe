@@ -106,6 +106,8 @@ ipa.constant a[0x88]             40400000
 ipa.multiply 4 x 2               41000000
 ipa.sat 2                        3F800000
 ipa.idx a[R19 + 8]               40400000
+ipa.offset a[0x88]               40400000
+ipa.sample3: refused             00000003
 ipa.sc: refused                  00000003
 out.emit: refused                00000003
 s2r laneid                       00000005

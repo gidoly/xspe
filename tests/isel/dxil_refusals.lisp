@@ -140,7 +140,7 @@
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::f2i-r
           isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::tex isa.nvsass::txd isa.nvsass::ast
           isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::iadd3-r isa.nvsass::vmnmx isa.nvsass::tld4
-          isa.nvsass::shfl isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar))
+          isa.nvsass::shfl isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar isa.nvsass::ipa))
 
 (let ((x (make-sm53dxr-xl)))
   (labels ((sm53-load (insns)
@@ -357,7 +357,20 @@
       (let* ((nb1 (sm53dxr-translate x 3 0 0))
              (b1 (subseq (sm53dxr-words x) 0 nb1)))
         (dxr-check "sm53-dxil-ps-s2r-ydir-bottom" (and (> nb1 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p b1 nb1)))
-        (dxr-check "sm53-dxil-ps-s2r-ydir-differs" (not (equalp b0 b1)))))))
+        (dxr-check "sm53-dxil-ps-s2r-ydir-differs" (not (equalp b0 b1)))))
+    ;; IPA.OFFSET R7, a[0x7c], R4 (sample=2, 0xE0238207CFF7FF07) -> reads AIN in fragment stage
+    (shade-iface-reset (sm53dxr-iface x) (gfx-code shade-stage fragment))
+    (shade-iface-input (sm53dxr-iface x) 0 (gfx-code shade-slot frag-coord) 0 0)
+    (shade-iface-output (sm53dxr-iface x) 0 (gfx-code shade-slot color) 0)
+    (setf (aref (sm53dxr-in-map x) (ash #x7c -2)) 4
+          (aref (sm53dxr-out-reg x) 0) 8
+          (aref (sm53dxr-code x) 0) 0
+          (aref (sm53dxr-code x) 1) #xE0238207CFF7FF07
+          (aref (sm53dxr-code x) 2) #xE30000000007000F
+          (sm53dxr-stage x) (gfx-code shade-stage fragment))
+    (let ((nb-ipa (sm53dxr-translate x 3 0 0)))
+      (dxr-check "sm53-dxil-ps-ipa-offset"
+                 (and (> nb-ipa 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb-ipa))))))
 
 ;; 6. grvdxil y-direction implicit fragment input (no ISG1 slot, origin-bottom=0 -> +1.0f, 1 -> -1.0f)
 (let ((f (make-shade-iface))

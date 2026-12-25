@@ -36,16 +36,16 @@
 ;;;;
 ;;;; Not described (refused, :not-described): a vertex or patch word (RC
 ;;;; other than RZ, PATCH; the stages between are later), an address past
-;;;; 0x3FC, IPA's sc mode and its offset sample mode, a predicate written
+;;;; 0x3FC, IPA's sc mode and its reserved sample mode 3, a predicate written
 ;;;; (PRED-D other than PT, which Mesa always writes), OUT (geometry is
 ;;;; later), PIXLD's value 0 and an address other than RZ + 0. The low two
 ;;;; bits of an address are dropped, as ScarletNX's translator drops them.
 ;;;;
 ;;;; HYPOTHESIS: IPA's IDX form reads Ra + ATTR, as Mesa's emitter writes
 ;;;; both; envytools prints only Ra for it, and ScarletNX reads Ra alone.
-;;;; The two agree where ATTR is 0. The centroid sample mode reads AIN as
-;;;; the default does: where the sample lies is the interpolator's, so the
-;;;; draw gives AIN for it.
+;;;; The two agree where ATTR is 0. Both the centroid (1) and offset (2)
+;;;; sample modes read AIN as the default does (matching ScarletNX): where
+;;;; the sample lies is the interpolator's, so the draw gives AIN for it.
 
 (in-package :isa.nvsass)
 
@@ -110,7 +110,7 @@
 ;;; ---- IPA ([SCARLETNX] execute_IPA) ---------------------------------------------
 (defsm53 ipa (:doc "IPA: an interpolated input attribute word")
   (let ((a (logandc2 (if (= idx 1) (wrap 32 (+ (attr-base ra) attr)) attr) 3)))
-    (if (or (= mode 3) (>= sample 2) (/= pred-d 7))
+    (if (or (= mode 3) (= sample 3) (/= pred-d 7))
         (raise :not-described)
         (with-attr (a 1)
           (let ((v (ain-word a)))

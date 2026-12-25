@@ -229,6 +229,8 @@
     (run1 cpu 'ipa :rd 25 :ra 255 :rb 26 :attr #x8C :mode 1 :pred-d 7) (want "ipa.multiply 4 x 2" (r 25) #x41000000)
     (run1 cpu 'ipa :rd 25 :ra 255 :rb 255 :attr #x84 :sat 1 :pred-d 7) (want "ipa.sat 2" (r 25) #x3F800000)
     (run1 cpu 'ipa :rd 25 :ra 19 :rb 255 :attr 8 :idx 1 :pred-d 7) (want "ipa.idx a[R19 + 8]" (r 25) #x40400000)
+    (run1 cpu 'ipa :rd 25 :ra 255 :rb 255 :attr #x88 :sample 2 :pred-d 7) (want "ipa.offset a[0x88]" (r 25) #x40400000)
+    (run1 cpu 'ipa :rd 25 :ra 255 :rb 255 :attr #x88 :sample 3 :pred-d 7) (want "ipa.sample3: refused" (sm53-exc cpu) 3)
     (run1 cpu 'ipa :rd 25 :ra 255 :rb 255 :attr #x80 :mode 3 :pred-d 7) (want "ipa.sc: refused" (sm53-exc cpu) 3)
     (run1 cpu 'out-r :rd 25 :ra 255 :rb 255 :emit 1) (want "out.emit: refused" (sm53-exc cpu) 3)
     ;; S2R.html: the lane's number and masks from the lane, the others from SV; PIXLD.html: PIX
