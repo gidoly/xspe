@@ -984,6 +984,9 @@ xspe_eval_test(present_dx12_opt_parity ${XSPE_CORE} ${present_t}/mtlvfmt.lisp ${
 # DX12 RT-lookup perf regression test (exact, sub-rect crop, format alias, 2D-array slice copy, feedback snapshot)
 xspe_eval_test(present_dx12_rt_lookup_perf ${XSPE_CORE} ${present_t}/mtlvfmt.lisp ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/dx12_rt_lookup_perf.lisp)
 set_property(TEST present_dx12_rt_lookup_perf APPEND PROPERTY LABELS perf)
+# DX12/shared compute storage-window coherence perf regression test
+xspe_eval_test(present_dx12_compute_win_coherence_perf ${XSPE_CORE} ${present_t}/mtlvfmt.lisp ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_PRESENT_DX12} ${present_t}/dx12_compute_win_coherence_perf.lisp)
+set_property(TEST present_dx12_compute_win_coherence_perf APPEND PROPERTY LABELS perf)
 if(WIN32)
     add_test(NAME present_dx12_gpu
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/present_dx12_gpu.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} ${present_cc_launcher_arg}

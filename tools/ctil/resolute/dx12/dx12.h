@@ -575,6 +575,9 @@ void CTIL_N(host_dx12p_bind_cbv_table)(uint32_t root_slot, uint32_t stage, uint3
 	const uint32_t *sizes);
 void CTIL_N(host_dx12p_bind_textures)(uint32_t mask, const uint32_t *srv_ids, const uint32_t *smp_ids);
 void CTIL_N(host_dx12p_cs_bind_textures)(uint32_t mask, const uint32_t *srv_ids, const uint32_t *smp_ids);
+void CTIL_N(host_dx12p_bind_uav_u1)(uint32_t dst_off, uint32_t upload_off, uint32_t bytes);
+void CTIL_N(host_dx12p_cs_barrier)(void);
+int32_t CTIL_N(host_dx12p_read_ssbo)(uint32_t src_off, uint32_t bytes);
 uint64_t CTIL_N(host_dx12p_shader_make)(const uint8_t *bytes, uint32_t len);
 void CTIL_N(host_dx12p_shader_free)(uint64_t handle);
 uint64_t CTIL_N(host_dx12p_upload_buffer)(uint32_t k);

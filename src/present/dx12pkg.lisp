@@ -99,7 +99,7 @@
     #:present-texture-upload #:present-reserve-tex-upload #:present-tex-slice-fits-p
     #:present-invalidate-targets #:present-dx12-tex-swizzle
     #:present-dx12-build-gfx-root-sig #:present-dx12-gpu-teardown #:present-dx12-dispatch-uav
-    #:present-compute-dispatch
+    #:present-compute-dispatch #:present-dx12-flush-win-wb
     #:present-align #:present-skip #:present-mix #:present-copy-gfx #:present-register-shader #:present-retire-shader
     #:present-destroy-retired #:present-drain-retired #:present-upload-slice #:present-reserve-upload #:present-bind-cbv
     #:present-upload #:present-put8 #:present-put16 #:present-put32

@@ -1302,9 +1302,11 @@
 (defvar *present-vk-cs-gfx* (make-gfx))
 (defvar *present-vk-cs-pc* (make-pair-cache))
 
-(defun present-compute-dispatch (p cs-handle gx gy gz cb-mask cb-addrs cb-sizes va-limit has-ssbo has-tex)
-  "Dispatch cached SPIR-V compute module CS-HANDLE over (GX, GY, GZ) workgroups with CBs c[0..7] and SSBOs -> 1/0."
-  (declare (type present p) (type u64 cs-handle va-limit) (type u32 gx gy gz cb-mask has-ssbo has-tex)
+(defun present-compute-dispatch (p cs-handle gx gy gz cb-mask cb-addrs cb-sizes va-limit has-ssbo has-tex
+                                 &optional (win-written 0))
+  "Dispatch cached SPIR-V compute module CS-HANDLE over (GX, GY, GZ) workgroups with CBs c[0..7] and SSBOs -> 1/0.
+   When HAS-SSBO /= 0 and WIN-WRITTEN /= 0, copies the written upload span to the writeback buffer and waits."
+  (declare (type present p) (type u64 cs-handle va-limit) (type u32 gx gy gz cb-mask has-ssbo has-tex win-written)
            (type (simple-array (unsigned-byte 64) (8)) cb-addrs)
            (type (simple-array (unsigned-byte 32) (8)) cb-sizes))
   (when (or (= (pr-open p) 0) (= cs-handle 0) (= gx 0) (= gy 0) (= gz 0))
@@ -1340,6 +1342,14 @@
         (when *vkgfx*
           (setf (vgx-dispatches *vkgfx*) (+ (vgx-dispatches *vkgfx*) 1)))
         (maybe-prof-dispatch)
+        (gfx-win-wb-note-dispatch (if (and (/= has-ssbo 0) (/= win-written 0)) 1 0))
+        (when (and (/= has-ssbo 0) (/= win-written 0) (> (gfx-win-wb-count) 0))
+          (multiple-value-bind (lo hi) (gfx-win-wb-span)
+            (declare (type u32 lo hi))
+            (when (> hi lo)
+              (if (= (host-vkp-read-upload lo (- hi lo)) 0)
+                  (progn (present-flush p) (host-vkp-wait))
+                  (return-from present-compute-dispatch 0)))))
         1))))
 
 ;;; ---- packed-vec4 batch, CPU-decoded RGBA8 textures & 2-MRT copy pass (envgx & fixed-function) ---

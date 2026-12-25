@@ -209,6 +209,7 @@ uint64_t CTIL_N(host_vkp_compute_pipeline)(uint64_t module);
 void CTIL_N(host_vkp_compute_dispatch)(uint64_t pipeline, uint32_t offset, uint32_t n, uint64_t writes,
 	uint32_t gx, uint32_t gy, uint32_t gz);
 void CTIL_N(host_vkp_upload_to_guest)(uint32_t ea, uint32_t offset, uint32_t bytes);
+int32_t CTIL_N(host_vkp_read_upload)(uint32_t offset, uint32_t bytes);
 void CTIL_N(vk_cmd_state_reset)(uint64_t command_buffer);
 
 #endif

@@ -1,0 +1,100 @@
+;;;; dx12_compute_win_coherence_perf.lisp - Deterministic lazy GPU-resident compute storage-window coherence & perf regression test.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Verifies the shared core:gfx gfx-win / gfx-win-wb lazy coherence layer and DX12 present-compute-dispatch:
+;;;;   1. Read-only storage window (has-ssbo=1, win-written=0): 1 GPU dispatch, 0 read-ssbo calls, 0 waits.
+;;;;   2. Back-to-back write storage windows (has-ssbo=1, win-written=1): 0 mid-frame waits, reuses GPU-resident window
+;;;;      without re-uploading stale guest memory, and coalesces all pending windows into 1 read-ssbo + 1 wait on flush.
+
+(in-package :present)
+
+(defun check (label got want)
+  (if (equal got want)
+      (format t "ok ~A (~S)~%" label got)
+      (error "FAIL ~A: got ~S, want ~S" label got want)))
+
+(defun trace-count (op)
+  (let ((n 0))
+    (dolist (e *present-dx12-trace* n)
+      (when (and (consp e) (equal (car e) op))
+        (incf n)))))
+
+(defparameter *comp-test-put-calls* 0)
+
+(defun present-guest-put (at address bytes)
+  (declare (type u32 at bytes) (type u64 address) (ignorable at))
+  (setq *comp-test-put-calls* (+ *comp-test-put-calls* 1))
+  (if (and (/= address 0) (> bytes 0)) 1 0))
+
+(defun dx12-compute-win-coherence-perf-main ()
+  (let* ((p *present*)
+         (cb-addrs (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
+         (cb-sizes (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+         (cs-bytes (make-array 1048576 :element-type '(unsigned-byte 8) :initial-element 1)))
+    (present-open 64 64 2)
+    (present-frame p)
+    (gfx-win-wb-reset)
+    (gfx-win-wb-stats-reset)
+    (let ((cs-h (present-dx12gfx-make-shader cs-bytes 16)))
+      (check "created test compute shader handle" (/= cs-h 0) t)
+      ;; Seed cached root signature & compute PSO handles for no-GPU mock execution
+      (setf (pr-cs-root-sig p) #x10001
+            (aref (pr-cs-pso-key p) 0) cs-h
+            (aref (pr-cs-pso-val p) 0) #x10002
+            (pr-cs-pso-count p) 1)
+      (setf (aref cb-addrs 0) #x100000
+            (aref cb-sizes 0) 256)
+
+      ;; 1. Read-only compute storage window (has-ssbo=1, win-written=0) -> 0 read-ssbo, 0 waits
+      (setq *present-dx12-trace* (list :start))
+      (gfx-win-reset)
+      (gfx-win-add #x200000 1024)
+      (check "read-only ssbo dispatch succeeds"
+             (present-compute-dispatch p cs-h 4 1 1 1 cb-addrs cb-sizes #x100000000 1 0 0) 1)
+      (check "read-only ssbo emits 0 read-ssbo" (trace-count "read-ssbo") 0)
+      (check "read-only ssbo emits 0 waits" (trace-count "wait") 0)
+      (check "read-only ssbo emits 1 cs-barrier" (trace-count "cs-barrier") 1)
+      (check "read-only ssbo leaves 0 pending wb entries" (gfx-win-wb-count) 0)
+
+      ;; 2. Back-to-back write compute dispatches: 0 mid-frame waits, reuses GPU-resident window #x300000
+      (setq *present-dx12-trace* (list :start) *comp-test-put-calls* 0)
+      (gfx-win-reset)
+      (gfx-win-add #x300000 512)
+      (check "write ssbo dispatch 1 succeeds"
+             (present-compute-dispatch p cs-h 4 1 1 1 cb-addrs cb-sizes #x100000000 1 0 1) 1)
+      (check "write ssbo dispatch 1 emits 0 mid-frame waits" (trace-count "wait") 0)
+      (check "write ssbo dispatch 1 emits 0 mid-frame read-ssbo" (trace-count "read-ssbo") 0)
+      ;; Dispatch 2 reuses #x300000 (0 re-upload!) and appends #x500000 (256B) + #x510000 (1024B)
+      (let ((puts-before *comp-test-put-calls*))
+        (gfx-win-reset)
+        (gfx-win-add #x300000 512)
+        (gfx-win-add #x500000 256)
+        (gfx-win-add #x510000 1024)
+        (check "write ssbo dispatch 2 succeeds"
+               (present-compute-dispatch p cs-h 8 1 1 1 cb-addrs cb-sizes #x100000000 1 0 1) 1)
+        ;; 2 new windows + 1 CB = 3 guest puts (#x300000 was reused GPU-resident without re-upload!)
+        (check "write ssbo dispatch 2 skips re-upload of GPU-resident window" (- *comp-test-put-calls* puts-before) 3)
+        (check "write ssbo dispatch 2 still emits 0 mid-frame waits" (trace-count "wait") 0))
+
+      ;; 3. Overlap queries and single coalesced flush on sync
+      (check "pending wb count = 3 deduplicated windows" (gfx-win-wb-count) 3)
+      (check "overlaps written range #x300100" (gfx-win-wb-overlaps-p #x300100 64) 1)
+      (check "disjoint range #x400000 does not overlap" (gfx-win-wb-overlaps-p #x400000 64) 0)
+      (multiple-value-bind (lo hi) (gfx-win-wb-span)
+        (check "coalesced span equals 1792 bytes" (- hi lo) 1792))
+      (let ((base (present-dx12-flush-win-wb p)))
+        (check "coalesced flush returns valid base offset" (/= base #xFFFFFFFF) t))
+      (check "single coalesced read-ssbo across 2 write dispatches" (trace-count "read-ssbo") 1)
+      (check "single coalesced wait across 2 write dispatches" (trace-count "wait") 1)
+      (gfx-win-wb-reset)
+      (check "pending wb cleared after flush" (gfx-win-wb-count) 0)
+
+      ;; Deterministic perf-counter summary
+      (setq *present-dx12-trace* nil)
+      (multiple-value-bind (disps wb-disps wb-wins wb-bytes) (gfx-win-wb-stats)
+        (check "total GPU compute dispatches" disps 3)
+        (check "writeback GPU compute dispatches" wb-disps 2)
+        (format t "perf: cs_dispatches=~D wb_dispatches=~D wb_windows=~D wb_bytes=~D~%"
+                disps wb-disps wb-wins wb-bytes)))))
+
+(dx12-compute-win-coherence-perf-main)

@@ -6142,6 +6142,23 @@ void CTIL_N(host_vkp_upload_to_guest)(uint32_t ea, uint32_t offset, uint32_t byt
 	CTIL_N(mem_copy_to)(ea, q, bytes);
 }
 
+int32_t CTIL_N(host_vkp_read_upload)(uint32_t offset, uint32_t bytes)
+{
+	uint32_t k, local;
+	VkBufferCopy c;
+	if (!P.open || !P.recording || !P.wb_buf || bytes == 0 || bytes > WRITEBACK_SIZE || P.up_n == 0 || P.up_chunk == 0)
+		return -1;
+	k = offset / P.up_chunk;
+	local = offset % P.up_chunk;
+	if (k >= P.up_n || !P.up_buf[k] || (uint64_t)local + bytes > P.up_chunk)
+		return -1;
+	c.srcOffset = local;
+	c.dstOffset = 0;
+	c.size = bytes;
+	vkCmdCopyBuffer(P.cb[P.slot], P.up_buf[k], P.wb_buf, 1, &c);
+	return 0;
+}
+
 /* submit what the frame recorded without showing anything (host_vkp_wait waits for it) */
 void CTIL_N(host_vkp_flush)(void)
 {

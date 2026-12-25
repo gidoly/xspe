@@ -1335,3 +1335,180 @@
           (aref (ptm-smp c) s) smp
           (aref (ptm-gen c) s) ep))
   nil)
+
+;;; ---- shared compute/shader storage-window & writeback coherence table ---------------------------
+
+(defconstant +gfx-win-cap+ 32)
+
+(declaim (type (simple-array u64 (32)) *gfx-win-addr* *gfx-win-size* *gfx-win-wb-addr*)
+         (type (simple-array u32 (32)) *gfx-win-wb-size* *gfx-win-wb-off*)
+         (type u32 *gfx-win-count* *gfx-win-wb-count*)
+         (type u64 *gfx-win-dispatches* *gfx-win-wb-dispatches* *gfx-win-wb-windows* *gfx-win-wb-bytes*))
+
+(defvar *gfx-win-addr* (make-array 32 :element-type 'u64 :initial-element 0))
+(defvar *gfx-win-size* (make-array 32 :element-type 'u64 :initial-element 0))
+(defparameter *gfx-win-count* 0)
+
+(defvar *gfx-win-wb-addr* (make-array 32 :element-type 'u64 :initial-element 0))
+(defvar *gfx-win-wb-size* (make-array 32 :element-type 'u32 :initial-element 0))
+(defvar *gfx-win-wb-off*  (make-array 32 :element-type 'u32 :initial-element 0))
+(defparameter *gfx-win-wb-count* 0)
+(defparameter *gfx-win-wb-next-word* 440)
+(declaim (type u32 *gfx-win-wb-next-word*))
+
+(defparameter *gfx-win-dispatches* 0)
+(defparameter *gfx-win-wb-dispatches* 0)
+(defparameter *gfx-win-wb-windows* 0)
+(defparameter *gfx-win-wb-bytes* 0)
+
+(defun gfx-win-reset ()
+  "Clear pending storage-window ranges for the next dispatch/draw."
+  (setq *gfx-win-count* 0)
+  nil)
+
+(defun gfx-win-add (addr size)
+  "Register deduplicated storage window [ADDR, ADDR + SIZE) (up to 32)."
+  (declare (type u64 addr size))
+  (when (and (/= addr 0) (> size 0))
+    (dotimes (i *gfx-win-count*)
+      (when (= (aref *gfx-win-addr* i) addr)
+        (when (> size (aref *gfx-win-size* i))
+          (setf (aref *gfx-win-size* i) size))
+        (return-from gfx-win-add nil)))
+    (when (< *gfx-win-count* +gfx-win-cap+)
+      (let ((k *gfx-win-count*))
+        (declare (type u32 k))
+        (setf (aref *gfx-win-addr* k) addr
+              (aref *gfx-win-size* k) size
+              *gfx-win-count* (+ k 1)))))
+  nil)
+
+(defun gfx-win-count () *gfx-win-count*)
+(defun gfx-win-addr (i) (declare (type u32 i)) (aref *gfx-win-addr* i))
+(defun gfx-win-size (i) (declare (type u32 i)) (aref *gfx-win-size* i))
+
+(defun gfx-win-wb-reset ()
+  "Clear recorded storage-window writeback descriptors and reset next word offset."
+  (setq *gfx-win-wb-count* 0
+        *gfx-win-wb-next-word* 440)
+  nil)
+
+(defun gfx-win-wb-find (addr size)
+  "Return byte offset in backend buffer if [ADDR, ADDR + SIZE) is already GPU-resident in GFX-WIN-WB, else #xFFFFFFFF."
+  (declare (type u64 addr) (type u32 size))
+  (dotimes (i *gfx-win-wb-count* #xFFFFFFFF)
+    (when (and (= (aref *gfx-win-wb-addr* i) addr)
+               (<= size (aref *gfx-win-wb-size* i)))
+      (return-from gfx-win-wb-find (aref *gfx-win-wb-off* i)))))
+
+(defun gfx-win-wb-next-word () *gfx-win-wb-next-word*)
+(defun gfx-win-wb-set-next-word (w) (declare (type u32 w)) (setq *gfx-win-wb-next-word* w))
+
+(defun gfx-win-wb-record (addr size buf-off)
+  "Record staged storage window [ADDR, ADDR + SIZE) located at byte offset BUF-OFF in the backend buffer (deduplicated)."
+  (declare (type u64 addr) (type u32 size buf-off))
+  (when (and (/= addr 0) (> size 0))
+    (dotimes (i *gfx-win-wb-count*)
+      (when (and (= (aref *gfx-win-wb-addr* i) addr)
+                 (= (aref *gfx-win-wb-off* i) buf-off))
+        (when (> size (aref *gfx-win-wb-size* i))
+          (setf (aref *gfx-win-wb-size* i) size))
+        (return-from gfx-win-wb-record nil)))
+    (when (< *gfx-win-wb-count* +gfx-win-cap+)
+      (let ((k *gfx-win-wb-count*))
+        (declare (type u32 k))
+        (setf (aref *gfx-win-wb-addr* k) addr
+              (aref *gfx-win-wb-size* k) size
+              (aref *gfx-win-wb-off* k) buf-off
+              *gfx-win-wb-count* (+ k 1)))))
+  nil)
+
+(defun gfx-win-wb-count () *gfx-win-wb-count*)
+(defun gfx-win-wb-addr (i) (declare (type u32 i)) (aref *gfx-win-wb-addr* i))
+(defun gfx-win-wb-size (i) (declare (type u32 i)) (aref *gfx-win-wb-size* i))
+(defun gfx-win-wb-off  (i) (declare (type u32 i)) (aref *gfx-win-wb-off* i))
+
+(defun gfx-win-wb-span ()
+  "Return (values min-off end-off) covering all recorded writeback windows in one coalesced buffer span."
+  (let ((n *gfx-win-wb-count*)
+        (lo #xFFFFFFFF)
+        (hi 0))
+    (declare (type u32 n lo hi))
+    (when (= n 0) (return-from gfx-win-wb-span (values 0 0)))
+    (dotimes (i n)
+      (let* ((off (aref *gfx-win-wb-off* i))
+             (end (wrap 32 (+ off (aref *gfx-win-wb-size* i)))))
+        (declare (type u32 off end))
+        (when (< off lo) (setq lo off))
+        (when (> end hi) (setq hi end))))
+    (values lo hi)))
+
+(defun gfx-win-wb-overlaps-p (addr bytes)
+  "Return 1 when any pending writeback window overlaps [ADDR, ADDR + BYTES), else 0."
+  (declare (type u64 addr bytes))
+  (let ((n *gfx-win-wb-count*))
+    (declare (type u32 n))
+    (when (or (= n 0) (= bytes 0)) (return-from gfx-win-wb-overlaps-p 0))
+    (let ((end (if (> bytes (- #xFFFFFFFFFFFFFFFF addr)) #xFFFFFFFFFFFFFFFF (+ addr bytes))))
+      (declare (type u64 end))
+      (dotimes (i n 0)
+        (let* ((wa (aref *gfx-win-wb-addr* i))
+               (ws (the u64 (aref *gfx-win-wb-size* i)))
+               (we (if (> ws (- #xFFFFFFFFFFFFFFFF wa)) #xFFFFFFFFFFFFFFFF (+ wa ws))))
+          (declare (type u64 wa ws we))
+          (when (and (< addr we) (< wa end))
+            (return-from gfx-win-wb-overlaps-p 1)))))))
+
+(defun gfx-win-wb-stats-reset ()
+  "Reset deterministic compute storage-window coherence counters."
+  (setq *gfx-win-dispatches* 0
+        *gfx-win-wb-dispatches* 0
+        *gfx-win-wb-windows* 0
+        *gfx-win-wb-bytes* 0)
+  nil)
+
+(defun gfx-win-wb-note-dispatch (written-p)
+  "Update deterministic compute storage-window coherence counters for one GPU dispatch."
+  (declare (type u8 written-p))
+  (setq *gfx-win-dispatches* (+ *gfx-win-dispatches* 1))
+  (when (/= written-p 0)
+    (let ((n *gfx-win-wb-count*) (tot 0))
+      (declare (type u32 n) (type u64 tot))
+      (dotimes (i n) (setq tot (+ tot (the u64 (aref *gfx-win-wb-size* i)))))
+      (setq *gfx-win-wb-dispatches* (+ *gfx-win-wb-dispatches* 1)
+            *gfx-win-wb-windows* (+ *gfx-win-wb-windows* (the u64 n))
+            *gfx-win-wb-bytes* (+ *gfx-win-wb-bytes* tot))))
+  nil)
+
+(defun gfx-win-wb-stats ()
+  "Return (values dispatches wb-dispatches wb-windows wb-bytes)."
+  (values *gfx-win-dispatches* *gfx-win-wb-dispatches* *gfx-win-wb-windows* *gfx-win-wb-bytes*))
+
+(defmacro gfx-paged-wb-wmem (gva base-off bytes translate-fn unmapped-fn pa-bits wb-get-fn)
+  "Copy BYTES from backend writeback/staging buffer at BASE-OFF back into guest WMEM starting at GVA, page by page."
+  (let ((gv (gensym "GVA")) (bo (gensym "BOFF")) (nb (gensym "BYTES"))
+        (pos (gensym "POS")) (cur (gensym "CUR")) (chunk (gensym "CHUNK"))
+        (tr (gensym "TR")) (pa (gensym "PA")) (k (gensym "K")) (w (gensym "W")))
+    `(let ((,gv ,gva) (,bo ,base-off) (,nb ,bytes) (,pos 0))
+       (declare (type u64 ,gv) (type u32 ,bo ,nb ,pos))
+       (loop while (< ,pos ,nb) do
+         (let* ((,cur (wrap 64 (+ ,gv ,pos)))
+                (,chunk (min (- ,nb ,pos) (- 4096 (logand ,cur #xFFF))))
+                (,tr (,translate-fn ,cur)))
+           (declare (type u64 ,cur ,tr) (type u32 ,chunk))
+           (if (= ,tr #xFFFFFFFFFFFFFFFF)
+               (,unmapped-fn ,cur)
+               (let ((,pa (ldb (byte ,pa-bits 0) ,tr))
+                     (,k 0))
+                 (declare (type u64 ,pa) (type u32 ,k))
+                 (loop while (<= (+ ,k 4) ,chunk) do
+                   (let ((,w (,wb-get-fn (wrap 32 (+ ,bo ,pos ,k)) 4)))
+                     (declare (type u32 ,w))
+                     (wmem-write 32 (wrap 64 (+ ,pa ,k)) ,w))
+                   (setq ,k (+ ,k 4)))
+                 (loop while (< ,k ,chunk) do
+                   (wmem-write 8 (wrap 64 (+ ,pa ,k))
+                               (ldb (byte 8 0) (,wb-get-fn (wrap 32 (+ ,bo ,pos ,k)) 1)))
+                   (setq ,k (+ ,k 1)))))
+           (setq ,pos (+ ,pos ,chunk))))
+       nil)))
