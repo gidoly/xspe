@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+cmake_minimum_required(VERSION 3.28)
+project(win_tls_probe_test LANGUAGES C)
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+include("${ROOT}/cmake/tlsprobe.cmake")
+xspe_check_win_extern_tls(probe_ok probe_reason)
+message(STATUS "TLS_PROBE_OK=${probe_ok}")
+message(STATUS "TLS_PROBE_REASON=${probe_reason}")
+message(STATUS "TLS_PROBE_CC_ID=${CMAKE_C_COMPILER_ID}")

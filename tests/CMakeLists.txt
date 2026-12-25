@@ -1272,6 +1272,10 @@ add_test(NAME cmake_script_policy COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOUR
 # CTest splits PASS/FAIL/SKIP_REGULAR_EXPRESSION at bare ';' outside [...] (#4252)
 add_test(NAME cmake_regex_semicolon COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/regex_semicolon.cmake)
+# Windows cross-TU extern __thread array-address probe (cmake/tlsprobe.cmake)
+add_test(NAME cmake_win_tls_probe COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
+         -DBIN=${CMAKE_CURRENT_BINARY_DIR}/win_tls_probe -DCC=${CMAKE_C_COMPILER}
+         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/win_tls_probe.cmake)
 # the PS2's GS on a graphics chip, for the tests of each of its hosts: what makes a shader of a pixel's rules, the nodes of the GS's
 # (written once, tests/present/gsnodes.lisp), its shaders and its queue
 set(xspe_gs_nodes ${CMAKE_CURRENT_BINARY_DIR}/gsnodes.lisp)
