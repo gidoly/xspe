@@ -1075,3 +1075,310 @@
   "Register DEFINE-REC-IDIOM PREFIX for GUEST's JIT translator before DEFINE-REC-GUEST."
   (setq *rec-guest-idiom* (cons (cons guest prefix) (remove guest *rec-guest-idiom* :key #'car)))
   '(progn))
+
+;;; =========================================================================================
+;;; Part 4: Compile-time DEFINSN symbolic-step & branch classifier for multi-block AOT idioms
+;;; =========================================================================================
+;;; Walks (ISA-INSN-LIST isa) via RJID-INSN-WRITES and RJID-ORDERED-P to generate zero-allocation
+;;; runtime step/branch classifiers for AOT symbolic loop-idiom recognition (shared by tools/cbcaot).
+;;; Zero hardcoded guest opcodes, zero hardcoded bitfield positions, zero guest ISA names.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rjid-strip-bswap (expr)
+    (if (and (consp expr) (symbolp (car expr))
+             (string= (symbol-name (car expr)) "BSWAP")
+             (= (length expr) 3))
+        (rjid-strip-bswap (third expr))
+        expr))
+
+  (defun rjid-reg-field (expr)
+    (when (and (consp expr) (eq (car expr) :reg) (symbolp (second expr)))
+      (second expr)))
+
+  (defun rjid-wrap-reg (expr default-w)
+    "If EXPR is (:REG r) or (WRAP W (:REG r)), return (values r W)."
+    (cond
+      ((rjid-reg-field expr) (values (second expr) default-w))
+      ((and (consp expr) (symbolp (car expr))
+            (string= (symbol-name (car expr)) "WRAP")
+            (= (length expr) 3) (integerp (second expr))
+            (rjid-reg-field (third expr)))
+       (values (second (third expr)) (second expr)))
+      (t (values nil nil))))
+
+  (defun rjid-sext-reg (expr)
+    "If EXPR is (SEXT W (:REG r)), return (values r W)."
+    (if (and (consp expr) (symbolp (car expr))
+             (string= (symbol-name (car expr)) "SEXT")
+             (= (length expr) 3) (integerp (second expr))
+             (rjid-reg-field (third expr)))
+        (values (second (third expr)) (second expr))
+        (values nil nil)))
+
+  (defun rjid-addr-base-off (addr-raw)
+    "If ADDR-RAW (stripped of WRAP) is (:REG base) or (+ (:REG base) off-expr), return (values base off-expr)."
+    (let ((addr (rjid-strip-wrap addr-raw)))
+      (cond
+        ((rjid-reg-field addr) (values (second addr) 0))
+        ((and (consp addr) (symbolp (car addr))
+              (string= (symbol-name (car addr)) "+") (= (length addr) 3))
+         (let ((a (rjid-strip-wrap (second addr)))
+               (b (third addr)))
+           (cond
+             ((and (rjid-reg-field a) (not (rjid-expr-uses-field-p b :reg)))
+              (values (second a) b))
+             ((and (rjid-reg-field (rjid-strip-wrap b)) (not (rjid-expr-uses-field-p (second addr) :reg)))
+              (values (second (rjid-strip-wrap b)) (second addr)))
+             (t (values nil nil)))))
+        (t (values nil nil)))))
+
+  (defun rjid-compile-sym-cases (isa)
+    "Walk (ISA-INSN-LIST isa) at compile time and derive the symbolic-step CASE clauses from DEFINSN."
+    (let* ((ctrl (find-control isa nil))
+           (pc-form (getf ctrl :pc))
+           (npc-form (getf ctrl :npc))
+           (gw (rjid-gpr-width isa))
+           (cases nil))
+      (dolist (insn (isa-insn-list isa))
+        (let ((raw (and (not (rjid-ordered-p insn))
+                        (not (getf (insn-props insn) :order))
+                        (rjid-insn-writes insn))))
+          (when raw
+            (let* ((regw (remove-if-not (lambda (x) (and (consp (car x)) (eq (caar x) :reg))) raw))
+                   (mw (remove-if-not (lambda (x) (and (consp (car x)) (eq (caar x) :effect)
+                                                       (rjid-mem-write-op-p (second (car x)))))
+                                      raw))
+                   (npc (find (list :place npc-form) raw :key #'car :test #'equal))
+                   (other-eff (remove-if-not (lambda (x)
+                                               (and (consp (car x)) (eq (caar x) :effect)
+                                                    (not (rjid-mem-write-op-p (second (car x))))
+                                                    (not (rjid-trivial-pc-effect-p x pc-form))))
+                                             raw))
+                   (flagw (remove-if-not (lambda (x)
+                                           (and (consp (car x)) (eq (caar x) :place)
+                                                (consp (second (car x))) (eq (car (second (car x))) :flag)))
+                                         raw))
+                   (other-place (remove-if-not (lambda (x)
+                                                 (and (consp (car x)) (eq (caar x) :place)
+                                                      (not (equal (second (car x)) npc-form))
+                                                      (not (and (consp (second (car x)))
+                                                                (eq (car (second (car x))) :flag)))))
+                                               raw))
+                   (fbinds (rjid-compile-field-extract insn))
+                   (fnames (mapcar #'car fbinds))
+                   (form nil))
+              (when (and (null other-eff) (null other-place) (null flagw) (null npc)
+                         (notany (lambda (x) (or (eq (car x) :unsupported) (eq (cdr x) :unknown))) raw))
+                (cond
+                  ;; 1. Store 8/32 bits: (MEM-WRITE bits addr val)
+                  ((and (= (length mw) 1) (null regw))
+                   (let* ((e (cdr (first mw)))
+                          (bits (and (consp e) (second e)))
+                          (val (and (consp e) (rjid-strip-wrap (rjid-strip-bswap (fourth e))))))
+                     (when (and (member bits '(8 32)) (rjid-reg-field val))
+                       (multiple-value-bind (base off-expr) (rjid-addr-base-off (third e))
+                         (when base
+                           (setq form
+                                 `(let ,fbinds
+                                    (declare (ignorable ,@fnames))
+                                    (idiom-sym-st ,base ,(second val) ,(if (= bits 8) 0 2) ,off-expr))))))))
+                  ;; 2. Single GPR write (load or ALU/conversion/compare/imm)
+                  ((and (null mw) (= (length regw) 1) (rjid-reg-field (caar regw)))
+                   (let* ((rd (second (caar regw)))
+                          (rhs (cdr (first regw)))
+                          (unbs (rjid-strip-bswap rhs))
+                          (outer-w (if (and (consp rhs) (symbolp (car rhs))
+                                            (string= (symbol-name (car rhs)) "WRAP")
+                                            (= (length rhs) 3) (integerp (second rhs)))
+                                       (second rhs) gw))
+                          (inner (rjid-strip-wrap rhs)))
+                     (cond
+                       ;; 2a. Load 8/32 bits: (MEM-READ bits addr) or (BSWAP bits (MEM-READ bits addr))
+                       ((and (consp unbs) (rjid-mem-read-op-p (car unbs)) (member (second unbs) '(8 32)))
+                        (multiple-value-bind (base off-expr) (rjid-addr-base-off (third unbs))
+                          (when base
+                            (setq form
+                                  `(let ,fbinds
+                                     (declare (ignorable ,@fnames))
+                                     (idiom-sym-ld ,rd ,base ,(if (= (second unbs) 8) 0 2) ,off-expr))))))
+                       ;; 2b. Zext / copy: (WRAP W (:REG ra)) for W in 8, 32, 64
+                       ((and (rjid-reg-field inner) (member outer-w '(8 32 64)))
+                        (setq form
+                              `(let ,fbinds
+                                 (declare (ignorable ,@fnames))
+                                 (idiom-sym-copy ,rd ,(second inner) ,(if (= outer-w 64) 3 (if (= outer-w 32) 2 0)) 0))))
+                       ;; 2c. Sext 8 / 32: (WRAP 64 (SEXT W (:REG ra)))
+                       ((multiple-value-bind (ra sw) (rjid-sext-reg inner)
+                          (when (and ra (member sw '(8 32)) (= outer-w gw))
+                            (setq form
+                                  (if (= sw 8)
+                                      `(let ,fbinds
+                                         (declare (ignorable ,@fnames))
+                                         (idiom-sym-copy ,rd ,ra 0 1))
+                                      `(let ,fbinds
+                                         (declare (ignorable ,@fnames))
+                                         (idiom-sym-sext32 ,rd ,ra))))
+                            t)))
+                       ;; 2d. Load immediate (pure non-register RHS, e.g. (WRAP 64 (SEXT 32 imm)))
+                       ((and (= outer-w gw) (not (rjid-expr-uses-field-p rhs :reg)))
+                        (setq form
+                              `(let ,fbinds
+                                 (declare (ignorable ,@fnames))
+                                 (idiom-sym-li ,rd ,inner))))
+                       ;; 2e. Shift left 64: (WRAP 64 (ASH (WRAP 64 (:REG ra)) (LOGAND (:REG rb) ...)))
+                       ((and (= outer-w 64) (consp inner) (symbolp (car inner))
+                             (string= (symbol-name (car inner)) "ASH") (= (length inner) 3))
+                        (multiple-value-bind (ra wa) (rjid-wrap-reg (second inner) gw)
+                          (let* ((amt (third inner))
+                                 (rb (or (rjid-reg-field (rjid-strip-wrap amt))
+                                         (and (consp amt) (symbolp (car amt))
+                                              (string= (symbol-name (car amt)) "LOGAND") (= (length amt) 3)
+                                              (or (rjid-reg-field (rjid-strip-wrap (second amt)))
+                                                  (rjid-reg-field (rjid-strip-wrap (third amt))))))))
+                            (when (and ra (= wa 64) rb)
+                              (setq form
+                                    `(let ,fbinds
+                                       (declare (ignorable ,@fnames))
+                                       (idiom-sym-shl64 ,rd ,ra ,rb)))))))
+                       ;; 2f. Add reg+reg (32 or 64) or add reg+imm (64)
+                       ((and (consp inner) (symbolp (car inner))
+                             (string= (symbol-name (car inner)) "+") (= (length inner) 3))
+                        (multiple-value-bind (ra wa) (rjid-wrap-reg (second inner) gw)
+                          (multiple-value-bind (rb wb) (rjid-wrap-reg (third inner) gw)
+                            (cond
+                              ((and ra rb (= wa outer-w) (= wb outer-w) (member outer-w '(32 64)))
+                               (setq form
+                                     `(let ,fbinds
+                                        (declare (ignorable ,@fnames))
+                                        (idiom-sym-add ,rd ,ra ,rb ,(if (= outer-w 32) 2 3)))))
+                              ((and (= outer-w 64) ra (not (rjid-expr-uses-field-p (third inner) :reg)))
+                               (setq form
+                                     `(let ,fbinds
+                                        (declare (ignorable ,@fnames))
+                                        (idiom-sym-addi ,rd ,ra ,(third inner)))))
+                              ((and (= outer-w 64) rb (not (rjid-expr-uses-field-p (second inner) :reg)))
+                               (setq form
+                                     `(let ,fbinds
+                                        (declare (ignorable ,@fnames))
+                                        (idiom-sym-addi ,rd ,rb ,(second inner)))))))))
+                       ;; 2g. Sub reg-reg (64)
+                       ((and (= outer-w 64) (consp inner) (symbolp (car inner))
+                             (string= (symbol-name (car inner)) "-") (= (length inner) 3))
+                        (multiple-value-bind (ra wa) (rjid-wrap-reg (second inner) gw)
+                          (multiple-value-bind (rb wb) (rjid-wrap-reg (third inner) gw)
+                            (when (and ra rb (= wa 64) (= wb 64))
+                              (setq form
+                                    `(let ,fbinds
+                                       (declare (ignorable ,@fnames))
+                                       (idiom-sym-sub64 ,rd ,ra ,rb)))))))
+                       ;; 2h. Comparisons producing 1/0: (IF (op lhs rhs2) 1 0)
+                       ((and (consp rhs) (eq (car rhs) 'if) (= (length rhs) 4)
+                             (eql (third rhs) 1) (eql (fourth rhs) 0)
+                             (consp (second rhs)) (symbolp (car (second rhs))) (= (length (second rhs)) 3))
+                        (let* ((cmp (second rhs))
+                               (op (symbol-name (car cmp)))
+                               (lhs (second cmp))
+                               (rhs2 (third cmp)))
+                          (cond
+                            ((and (string= op "=")
+                                  (multiple-value-bind (ra wa) (rjid-wrap-reg lhs gw)
+                                    (multiple-value-bind (rb wb) (rjid-wrap-reg rhs2 gw)
+                                      (when (and ra rb (= wa wb) (member wa '(32 64)))
+                                        (setq form `(let ,fbinds (declare (ignorable ,@fnames)) (idiom-sym-eq ,rd ,ra ,rb)))
+                                        t)))))
+                            ((and (string= op "/=")
+                                  (multiple-value-bind (ra wa) (rjid-wrap-reg lhs gw)
+                                    (multiple-value-bind (rb wb) (rjid-wrap-reg rhs2 gw)
+                                      (when (and ra rb (= wa wb) (member wa '(32 64)))
+                                        (setq form `(let ,fbinds (declare (ignorable ,@fnames)) (idiom-sym-ne ,rd ,ra ,rb)))
+                                        t)))))
+                            ((and (string= op "<")
+                                  (multiple-value-bind (ra wa) (rjid-wrap-reg lhs gw)
+                                    (multiple-value-bind (rb wb) (rjid-wrap-reg rhs2 gw)
+                                      (when (and ra rb (= wa 64) (= wb 64))
+                                        (setq form `(let ,fbinds (declare (ignorable ,@fnames)) (idiom-sym-ltu64 ,rd ,ra ,rb)))
+                                        t)))))
+                            ((and (string= op "<")
+                                  (multiple-value-bind (ra wa) (rjid-sext-reg lhs)
+                                    (multiple-value-bind (rb wb) (rjid-sext-reg rhs2)
+                                      (when (and ra rb (= wa 32) (= wb 32))
+                                        (setq form `(let ,fbinds (declare (ignorable ,@fnames)) (idiom-sym-lts32 ,rd ,ra ,rb)))
+                                        t)))))))))))))
+              (when form
+                (push `(,(insn-index insn) ,form) cases))))))
+      (sort cases #'< :key #'car)))
+
+  (defun rjid-compile-br-cases (isa)
+    "Walk (ISA-INSN-LIST isa) at compile time and derive control-flow classifier clauses from DEFINSN.
+     Returns 1 (bnz), 2 (bz) with *ID-BR-REG* and *ID-BR-TARGET* populated, 3 (other flow/halt), or 0."
+    (let* ((ctrl (find-control isa nil))
+           (pc-form (getf ctrl :pc))
+           (npc-form (getf ctrl :npc))
+           (gw (rjid-gpr-width isa))
+           (cases nil))
+      (dolist (insn (isa-insn-list isa))
+        (let ((raw (rjid-insn-writes insn)))
+          (when raw
+            (let* ((regw (remove-if-not (lambda (x) (and (consp (car x)) (eq (caar x) :reg))) raw))
+                   (mw (remove-if-not (lambda (x) (and (consp (car x)) (eq (caar x) :effect)
+                                                       (rjid-mem-write-op-p (second (car x)))))
+                                      raw))
+                   (npc (find (list :place npc-form) raw :key #'car :test #'equal))
+                   (has-raise (some (lambda (x) (and (consp (car x)) (eq (caar x) :effect)
+                                                     (symbolp (second (car x)))
+                                                     (string= (symbol-name (second (car x))) "RAISE")))
+                                    raw))
+                   (fbinds (rjid-compile-field-extract insn))
+                   (fnames (mapcar #'car fbinds))
+                   (form nil))
+              (cond
+                (npc
+                 (let ((e (cdr npc)))
+                   (when (and (null mw) (null regw) (consp e) (eq (car e) 'if) (= (length e) 4)
+                              (equal (fourth e) npc-form))
+                     (let* ((c (second e))
+                            (tgt (rjid-strip-wrap (third e))))
+                       (when (and (consp c) (symbolp (car c))
+                                  (member (symbol-name (car c)) '("/=" "=") :test #'string=)
+                                  (= (length c) 3) (eql (third c) 0))
+                         (let ((creg (rjid-reg-field (rjid-strip-wrap (second c)))))
+                           (when (and creg (consp tgt) (symbolp (car tgt))
+                                      (string= (symbol-name (car tgt)) "+") (= (length tgt) 3)
+                                      (or (equal (second tgt) pc-form) (equal (third tgt) pc-form)))
+                             (let ((rel (if (equal (second tgt) pc-form) (third tgt) (second tgt)))
+                                   (code (if (string= (symbol-name (car c)) "/=") 1 2)))
+                               (setq form
+                                     `(let ,fbinds
+                                        (declare (ignorable ,@fnames))
+                                        (setq *id-br-reg* ,creg
+                                              *id-br-target* (wrap ,gw (+ ipc ,rel)))
+                                        ,code))))))))
+                   (unless form (setq form 3))))
+                ((and has-raise (null regw) (null mw))
+                 (setq form 3)))
+              (when form
+                (push `(,(insn-index insn) ,form) cases))))))
+      (sort cases #'< :key #'car))))
+
+(defmacro define-rec-sym-idiom (prefix &key isa decode)
+  "Generate DEFINSN-derived symbolic step (PREFIX-STEP-WORD insn) and branch classifier
+   (PREFIX-CLASSIFY-BRANCH insn ipc) for ISA with zero hardcoded opcodes."
+  (let* ((ctrl (find-control isa nil))
+         (ib (or (and (integerp (getf ctrl :insn-bytes)) (getf ctrl :insn-bytes))
+                 (isel::guest-insn-bytes isa) 4))
+         (wt (if (fboundp 'rec-word-type) (rec-word-type isa ib) (if (= ib 8) 'u64 'u32)))
+         (step-fn (rjid-sym prefix "STEP-WORD"))
+         (br-fn (rjid-sym prefix "CLASSIFY-BRANCH"))
+         (sym-cases (rjid-compile-sym-cases isa))
+         (br-cases (rjid-compile-br-cases isa)))
+    `(progn
+       (defun ,step-fn (insn)
+         (declare (type ,wt insn))
+         (case (,decode insn)
+           ,@sym-cases
+           (t 0)))
+       (defun ,br-fn (insn ipc)
+         (declare (type ,wt insn) (type u64 ipc) (ignorable ipc))
+         (case (,decode insn)
+           ,@br-cases
+           (t 0))))))
