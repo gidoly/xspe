@@ -268,7 +268,7 @@
         (say 2 "compute: DXIL translation refused, reason " (udec (isel::mxdxil-why x))))
       idx)))
 
-(defun mx-dx12-flush-comp-wb (p &optional (caller 10))
+(defun mx-dx12-flush-comp-wb (p &optional (caller 8))
   "Flush pending GPU-resident compute storage windows back to guest WMEM in one coalesced readback."
   (declare (type present:present p) (type (unsigned-byte 32) caller))
   (let ((n (present:gfx-win-wb-count)))
@@ -286,7 +286,7 @@
                   (rel (- (present:gfx-win-wb-off i) lo)))
               (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
               (present:gfx-paged-wb-wmem gva rel sz dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
-                                         present:host-dx12p-wb-to-wmem)
+                                         present:present-wb-to-wmem)
               (present:present-stage-invalidate-range gva sz)
               (present:present-cbuf-invalidate-range gva sz)
               (dev.gpu.nvgpu::mx-wrote gva sz)))))))
@@ -309,7 +309,7 @@
                                                      (gfx-ref gfx attachment c tile-mode) fmt 0)))
               (declare (type (unsigned-byte 64) span))
               (when (= (present:gfx-win-wb-overlaps-p addr span) 1)
-                (mx-dx12-flush-comp-wb p 14)
+                (mx-dx12-flush-comp-wb p 12)
                 (return-from mx-dx12-flush-comp-wb-for-gfx nil))))))
       (let ((daddr (gs depth-attachment address))
             (dfmt (gs depth-target format)))
@@ -320,7 +320,7 @@
                                                      (gs depth-attachment tile-mode) dfmt 1)))
             (declare (type (unsigned-byte 64) dspan))
             (when (= (present:gfx-win-wb-overlaps-p daddr dspan) 1)
-              (mx-dx12-flush-comp-wb p 14)))))))
+              (mx-dx12-flush-comp-wb p 12)))))))
   nil)
 
 (defun mx-dx12-comp-limits-ok-p (tx ty tz lds-dw)
@@ -396,7 +396,7 @@
             ;; If staging failed (u1/wb overflow or upload ring full), flush pending writebacks / upload ring once and retry.
             (when (and (= ok 0) (/= has-ssbo 0))
               (if (> (present:gfx-win-wb-count) 0)
-                  (mx-dx12-flush-comp-wb p 10)
+                  (mx-dx12-flush-comp-wb p 8)
                   (present:present-flush p))
               (present:present-frame p)
               (setq ok (present:present-compute-dispatch p h gx gy gz cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
@@ -445,7 +445,7 @@
                                      (dev.gpu.nvgpu::mx-do-copy-u16-tile
                                       (tx ty tw th h gva wb bh bd linear-p 0)
                                       present:present-dx12gfx-wb-get
-                                      present:host-dx12p-wb-to-wmem))
+                                      present:present-wb-to-wmem))
                                    (setq tx (+ tx tw))))
                                (setq ty (+ ty th))))))
                         ((and (= zcode #x0A) (= d-hbpp 4) (= s-hbpp 0))
@@ -466,7 +466,7 @@
                                      (dev.gpu.nvgpu::mx-do-copy-u32-tile
                                       (tx ty tw th h gva wb bh bd linear-p 0)
                                       present:present-dx12gfx-wb-get
-                                      present:host-dx12p-wb-to-wmem))
+                                      present:present-wb-to-wmem))
                                    (setq tx (+ tx tw))))
                                (setq ty (+ ty th))))))
                         (t
@@ -501,7 +501,7 @@
                                      (dev.gpu.nvgpu::mx-do-copy-u32-tile
                                       (tx ty tw th h gva wb bh bd linear-p 0)
                                       present:present-dx12gfx-wb-get
-                                      present:host-dx12p-wb-to-wmem))
+                                      present:present-wb-to-wmem))
                                    (setq tx (+ tx tw))))
                                (setq ty (+ ty th))))))
                         ((and (= bpp 2) (= xfm 0))
@@ -522,7 +522,7 @@
                                      (dev.gpu.nvgpu::mx-do-copy-u16-tile
                                       (tx ty tw th h gva wb bh bd linear-p 0)
                                       present:present-dx12gfx-wb-get
-                                      present:host-dx12p-wb-to-wmem))
+                                      present:present-wb-to-wmem))
                                    (setq tx (+ tx tw))))
                                (setq ty (+ ty th))))))
                         (t
@@ -549,7 +549,7 @@
       (present:rtcache-finish-writeback slot gva-s))
     fmt bpp hbpp xfm dst src
     (mxgfx-wb-color-texel bpp xfm present:present-dx12gfx-wb-get dst src)
-    present:host-dx12p-wb-to-wmem))
+    present:present-wb-to-wmem))
 
 (defun mx-dx12-non-resident-p (addr)
   (declare (type (unsigned-byte 64) addr))
@@ -564,13 +564,23 @@
 (defun mx-dx12-before-read (gva bytes)
   (declare (type (unsigned-byte 64) gva bytes))
   (when (and present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
-    (mx-dx12-flush-comp-wb present:*present* 11))
+    (mx-dx12-flush-comp-wb present:*present* 9))
   (mx-dx12-sync-rt-before-read gva bytes)
   nil)
 (defun mx-dx12-flush-targets (p &optional (include-resident 0))
   (declare (type present:present p) (type (unsigned-byte 8) include-resident))
-  (when (/= include-resident 0)
-    (mx-dx12-flush-comp-wb p 12))
+  (let ((wb-n (present:gfx-win-wb-count)))
+    (declare (type (unsigned-byte 32) wb-n))
+    (when (> wb-n 0)
+      (if (/= include-resident 0)
+          (mx-dx12-flush-comp-wb p 10)
+          (let ((need-wb 0))
+            (declare (type (unsigned-byte 8) need-wb))
+            (dotimes (i wb-n)
+              (when (= (dev.gpu.nvgpu:mx-gpu-resident-p (present:gfx-win-wb-addr i)) 0)
+                (setq need-wb 1)))
+            (when (/= need-wb 0)
+              (mx-dx12-flush-comp-wb p 10))))))
   (when (and (/= (present:pr-open p) 0) (/= (present:rtcache-dirty-p) 0))
     (let ((n (mx-dx12-sync-targets p 0 0 include-resident)))
       (declare (type (unsigned-byte 32) n))
@@ -579,7 +589,7 @@
 (defun mx-dx12-wrote (gva bytes)
   (declare (type (unsigned-byte 64) gva bytes))
   (when (and present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
-    (mx-dx12-flush-comp-wb present:*present* 13))
+    (mx-dx12-flush-comp-wb present:*present* 11))
   (gfx-so-invalidate-range gva bytes)
   (present:present-invalidate-targets gva bytes))
 (defun mx-dx12-target-at (address) (declare (type (unsigned-byte 64) address)) (present:rtcache-at address))
@@ -1081,16 +1091,16 @@
 
 (defun present::present-guest-put (at address bytes)
   (declare (type (unsigned-byte 32) at bytes) (type (unsigned-byte 64) address))
-  (when (and (= present:*present-ssbo-staging* 0)
+  (when (and (= (present:present-ssbo-staging-p) 0)
              present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p address bytes) 1))
-    (mx-dx12-flush-comp-wb present:*present* 15))
+    (mx-dx12-flush-comp-wb present:*present* 13))
   (if (mx-dx12-valid-va-p address)
       (present:present-paged-put-wmem at address bytes dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39)
       0))
 (defun present::present-guest-get (address bytes)
   (declare (type (unsigned-byte 64) address) (type (unsigned-byte 32) bytes))
   (when (and present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p address bytes) 1))
-    (mx-dx12-flush-comp-wb present:*present* 16))
+    (mx-dx12-flush-comp-wb present:*present* 14))
   (if (mx-dx12-valid-va-p address)
       (let ((s present::*present-guest-scratch*)
             (pos 0))
@@ -1296,7 +1306,7 @@
 (defun mx-wrote (gva bytes)
   (declare (type (unsigned-byte 64) gva bytes))
   (when (and present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
-    (mxdx12::mx-dx12-flush-comp-wb present:*present* 17))
+    (mxdx12::mx-dx12-flush-comp-wb present:*present* 15))
   (present:texcache-wrote gva bytes)
   (when (and (> (present::tcx-count present::*texcache*) 0) (= *mx-tex-bloom-n* 0))
     (mxdx12::mx-dx12-tex-bloom-sync))

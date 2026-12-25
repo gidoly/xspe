@@ -1193,6 +1193,10 @@
     (gfx-win-wb-note-dispatch (if (/= win-written 0) 1 0))
     1))
 
+(defun present-wb-to-wmem (wb-off ea bytes)
+  (declare (type u32 wb-off bytes) (type u64 ea) (ignore wb-off ea bytes))
+  nil)
+
 ;;; ---- CPU-drawn pictures --------------------------------------------------------------------------
 
 (defun present-picture (width height)

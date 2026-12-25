@@ -575,7 +575,7 @@
                        (when (= (present:present-read-depth-stencil-rect p img tx ty tw th 2 0 0) 0)
                          (mx-do-copy-u16-tile (tx ty tw th h gva wb bh bd linear-p 0)
                                               present:present-readback-get
-                                              present:host-vkp-wb-to-wmem))
+                                              present:present-wb-to-wmem))
                        (setq tx (+ tx tw))))
                    (setq ty (+ ty th))))))
             ((and (= zcode #x0A) (= d-hbpp 4) (= s-hbpp 0))
@@ -592,7 +592,7 @@
                        (when (= (present:present-read-depth-stencil-rect p img tx ty tw th 4 0 0) 0)
                          (mx-do-copy-u32-tile (tx ty tw th h gva wb bh bd linear-p 0)
                                               present:present-readback-get
-                                              present:host-vkp-wb-to-wmem))
+                                              present:present-wb-to-wmem))
                        (setq tx (+ tx tw))))
                    (setq ty (+ ty th))))))
             (t
@@ -625,7 +625,7 @@
   (declare (type (unsigned-byte 32) tx ty tw th h wb bh bd linear-p wb-base)
            (type (unsigned-byte 64) gva))
   (mx-do-copy-u32-tile (tx ty tw th h gva wb bh bd linear-p wb-base)
-                       present:present-readback-get present:host-vkp-wb-to-wmem)
+                       present:present-readback-get present:present-wb-to-wmem)
   nil)
 
 (defun mx-vk-writeback-u16-fast (p img w h gva wb bh bd linear-p)
@@ -644,7 +644,7 @@
             (declare (type (unsigned-byte 32) tw))
             (when (= (present:present-read-rect p img tx ty tw th 0 2 0) 0)
               (mx-do-copy-u16-tile (tx ty tw th h gva wb bh bd linear-p 0)
-                                   present:present-readback-get present:host-vkp-wb-to-wmem))
+                                   present:present-readback-get present:present-wb-to-wmem))
             (setq tx (+ tx tw))))
         (setq ty (+ ty th)))))
   nil)
@@ -724,7 +724,7 @@
       (present:rtcache-finish-writeback slot gva-s nil))
     fmt bpp hbpp xfm dst src
     (mx-vk-writeback-pixel fmt src dst bpp hbpp xfm)
-    present:host-vkp-wb-to-wmem)
+    present:present-wb-to-wmem)
   nil)
 
 (defun mx-vk-note-target-writes (p clear)

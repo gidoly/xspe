@@ -190,4 +190,10 @@ ok instanced SO assigns vertex-id
 ok instanced SO assigns instance-id
 ok instanced SO loads inst_stride at +32
 ok instanced SO emits binding-8 store
+ok vk cbuf win-used=1 draw 1 ok
+ok vk cbuf win-used=1 draw 2 ok
+ok vk cbuf win-used=1 draw 2 reuses offset
+ok vk cbuf win-used=1 draw 2 zero upload growth
+ok vk cbuf win-used=1 draw 2 hit counter
+ok vk cbuf win-used=1 overlapping window write invalidates
 [exit 0]

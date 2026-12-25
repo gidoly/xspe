@@ -218,6 +218,18 @@
       (present-reset-common p)
       (check "present-reset-common clears gfx-win-wb-count to 0" (gfx-win-wb-count) 0)
 
+      ;; 7. gfx-win-wb-locate rejects older containing window when a newer window partially overlaps
+      (gfx-win-wb-reset)
+      (gfx-win-wb-record #xB00000 1024 4096)
+      (gfx-win-wb-record #xB00100 128 8192)
+      (check "partial newer overlap blocks stale older containing window"
+             (gfx-win-wb-locate #xB00080 256) #xFFFFFFFF)
+      (check "sub-range inside newer overlapping window resolves to newer offset"
+             (gfx-win-wb-locate #xB00100 64) 8192)
+      (check "disjoint sub-range in older window still resolves to older offset"
+             (gfx-win-wb-locate #xB00000 128) 4096)
+      (gfx-win-wb-reset)
+
       ;; Deterministic perf-counter summary
       (setq *present-dx12-trace* nil)
       (multiple-value-bind (disps wb-disps wb-wins wb-bytes) (gfx-win-wb-stats)

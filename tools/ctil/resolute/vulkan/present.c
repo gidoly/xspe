@@ -6183,28 +6183,6 @@ void CTIL_N(host_vkp_get_span)(uint32_t offset, uint32_t *words, uint32_t from, 
 	memcpy(words + from, P.wb_ptr + offset, (size_t)bytes);
 }
 
-/* Copy BYTES between non-overlapping regions of the Vulkan upload/SSBO buffer on GPU */
-void CTIL_N(host_vkp_copy_ssbo)(uint32_t dst_off, uint32_t src_off, uint32_t bytes)
-{
-	VkBufferCopy reg;
-	uint32_t dk, sk, dloc, sloc;
-	if (!P.open || !P.recording || bytes == 0u || P.up_n == 0 || P.up_chunk == 0)
-		return;
-	dk = dst_off / P.up_chunk;
-	sk = src_off / P.up_chunk;
-	dloc = dst_off % P.up_chunk;
-	sloc = src_off % P.up_chunk;
-	if (dk >= P.up_n || sk >= P.up_n || !P.up_buf[dk] || !P.up_buf[sk] ||
-	    (uint64_t)dloc + bytes > P.up_chunk || (uint64_t)sloc + bytes > P.up_chunk)
-		return;
-	if (dk == sk && dloc < sloc + bytes && sloc < dloc + bytes)
-		return;
-	reg.srcOffset = sloc;
-	reg.dstOffset = dloc;
-	reg.size = bytes;
-	vkCmdCopyBuffer(P.cb[P.slot], P.up_buf[sk], P.up_buf[dk], 1, &reg);
-}
-
 /* BYTES of the write-back buffer at WB_OFF into wide guest memory at EA in bulk */
 void CTIL_N(host_vkp_wb_to_wmem)(uint32_t wb_off, uint64_t ea, uint32_t bytes)
 {

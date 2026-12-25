@@ -88,7 +88,7 @@
     #:*present-cbufcache* #:pcb-valid #:pcb-hits #:pcb-misses #:pcb-dedups #:pcb-invalidated
     #:pcb-tcb-active #:pcb-tcb-used #:pcb-tcb-hits #:pcb-tcb-misses #:pcb-tcb-invalidated
     #:present-cbuf-invalidate #:present-cbuf-invalidate-range #:present-cbuf-signal
-    #:present-paged-put #:present-paged-put-wmem #:present-paged-get #:present-texpart-resolve #:host-vkp-wb-to-wmem
+    #:present-paged-put #:present-paged-put-wmem #:present-paged-get #:present-texpart-resolve #:present-wb-to-wmem
     #:*present-texpart* #:ptp-stage-entry #:ptp-stage-key #:ptp-stage-mask
     #:present-texpart-invalidate #:present-texpart-env-ok-p #:present-texpart-miss-why #:present-texpart-commit
     ;; generic Vulkan texture upload, RT alias/crop lookup & cache sync (texup.lisp)

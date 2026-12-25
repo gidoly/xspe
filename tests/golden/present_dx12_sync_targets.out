@@ -6,4 +6,5 @@ a read inside it: 1 written back, slot 0
 a second target outside the pool, the pool left out: 1 written back, slot 1
 the pool's range taken away: 2 written back
 a 1920x1080 write-back's tile: 1920x1080
+compute wb flush-targets: res-kept=1 nonres-flushed=0 inc-flushed=0
 [exit 0]

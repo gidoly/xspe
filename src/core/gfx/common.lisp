@@ -1587,9 +1587,12 @@
                (ws (the u64 (aref *gfx-win-wb-size* i)))
                (we (if (> ws (- #xFFFFFFFFFFFFFFFF wa)) #xFFFFFFFFFFFFFFFF (+ wa ws))))
           (declare (type u32 i) (type u64 wa ws we))
-          (when (and (>= addr wa) (<= end we))
-            (return-from gfx-win-wb-locate
-              (wrap 32 (+ (aref *gfx-win-wb-off* i) (wrap 32 (- addr wa)))))))))))
+          (cond
+            ((and (>= addr wa) (<= end we))
+             (return-from gfx-win-wb-locate
+               (wrap 32 (+ (aref *gfx-win-wb-off* i) (wrap 32 (- addr wa))))))
+            ((and (< addr we) (< wa end))
+             (return-from gfx-win-wb-locate #xFFFFFFFF))))))))
 
 (defun gfx-win-wb-prune-covered (addr size)
   "Remove any pending writeback windows completely contained inside [ADDR, ADDR + SIZE), preserving order."

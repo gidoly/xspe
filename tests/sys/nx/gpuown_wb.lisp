@@ -9,6 +9,13 @@
 (defvar *test-single-wbs* 0)
 (defvar *test-single-mask* 0)
 (defvar *test-batch-enq* 0)
+(defvar *test-u16-bulk-calls* 0)
+(defvar *test-u16-bulk-bytes* 0)
+(defun test-wb-to-wmem (wb-off pa bytes)
+  (declare (type (unsigned-byte 32) wb-off bytes) (type (unsigned-byte 64) pa) (ignore wb-off pa))
+  (setq *test-u16-bulk-calls* (+ *test-u16-bulk-calls* 1)
+        *test-u16-bulk-bytes* (+ *test-u16-bulk-bytes* bytes))
+  nil)
 
 (defun present::pr-open (p) (declare (ignore p)) 1)
 (defun present::present-read-rect-enqueue (p img x y w h off bpp f)
@@ -372,6 +379,13 @@
         (miss (mx-gpuown-try-arm 6 #x10000000 #x8000)))
     (setq *mx-gpuown-trap-enabled* 0)
     (format t "try-arm hit=~D miss=~D owners=~D~%"
-            hit miss (core:go-owners-active core:*gpuown*)))))
+            hit miss (core:go-owners-active core:*gpuown*)))
+
+  ;; 17. mx-do-copy-u16-tile 16B GOB bulk writeback
+  (gmmu-reset)
+  (gmmu-map #x10000000 #x100010000 #x10000 0)
+  (setq *test-u16-bulk-calls* 0 *test-u16-bulk-bytes* 0)
+  (mx-do-copy-u16-tile (0 0 16 8 8 #x10000000 32 1 1 0 0) test-get-u32 test-wb-to-wmem)
+  (format t "u16-bulk calls=~D bytes=~D~%" *test-u16-bulk-calls* *test-u16-bulk-bytes*)))
 
 (test-gpuown-wb)

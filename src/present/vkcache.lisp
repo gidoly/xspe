@@ -963,6 +963,10 @@
 
 ;;; ---- paged guest-memory staging helpers ---------------------------------------------------------------------
 
+(defun present-wb-to-wmem (wb-off ea bytes)
+  (declare (type u32 wb-off bytes) (type u64 ea))
+  (host-vkp-wb-to-wmem wb-off ea bytes))
+
 (defmacro present-paged-put-wmem (at gva bytes translate-fn unmapped-fn addr-bits)
   "Copy BYTES from wide guest virtual address GVA to upload buffer AT via coalesced HOST-VKP-PUT-WMEM runs,
    zeroing unmapped 4 KiB pages with HOST-VKP-ZERO."
