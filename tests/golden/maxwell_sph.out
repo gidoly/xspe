@@ -138,5 +138,41 @@ iface gs: ow[0] (0x60)                   00000019
 iface gs: ow[4] (0x64)                   0000001A
 iface gs: ow[8] (0x68)                   0000001B
 iface ps as a geometry program: the type 00004000
+iface tcs: taken                         00000001
+iface tcs: patch-verts                   00000004
+iface tcs: patch-attrs                   00000003
+iface tcs: in slot 0 primitive-id        00000010
+iface tcs: in slot 1 position            00000003
+iface tcs: in slot 2 varying             00000002
+iface tcs: out slot 0 tess-level-outer   00000015
+iface tcs: out slot 1 tess-level-inner   00000016
+iface tcs: out slot 2 position           00000003
+iface tcs: out slot 3 varying            00000002
+iface tcs: ow[0] (0x10)                  00000005
+iface tcs: ow[4] (0x20)                  00000009
+iface tcs: ow[8] (0x70)                  0000001D
+iface vs as a tcs program: the type      00004000
+iface tes: taken                         00000001
+iface tes: patch-attrs                   00000002
+iface tes: in slot 0 tess-level-outer    00000015
+iface tes: in slot 1 tess-level-inner    00000016
+iface tes: in slot 2 tess-coord          00000014
+iface tes: in slot 3 position            00000003
+iface tes: in slot 4 varying             00000002
+iface tes: in-map[0x10]                  00000001
+iface tes: in-map[0x20]                  00000005
+iface tes: in-map[0x2f0]                 00000009
+iface tes: in-map[0x2f4]                 0000000A
+iface tes: out slot 0 position           00000003
+iface tes: out slot 1 varying            00000002
+tess params: domain tri                  00000001
+tess params: spacing frac-even           00000002
+tess params: winding cw                  00000001
+tess params: point-mode 0                00000000
+tess params: domain quad                 00000002
+tess params: spacing frac-odd            00000003
+tess params: winding ccw                 00000002
+tess params: point-mode 1                00000001
+iface tcs as a tes program: the type     00004000
 PASS
 [exit 0]

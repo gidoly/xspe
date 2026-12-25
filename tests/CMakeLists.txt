@@ -639,6 +639,8 @@ xspe_eval_test(core_grvbank ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv
 xspe_eval_test(core_grvlv2 ${XSPE_CORE} ${xspe_tests}/core/grvlv2b.lisp ${XSPE_CORE_GRV} ${xspe_tests}/core/grvlv2.lisp)
 # geometry stage shade-iface fields and grv GS kinds (src/core/shade.lisp, src/core/grv.lisp)
 xspe_eval_test(core_grv_gs ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv_gs.lisp)
+# tessellation stage shade-iface fields and grv tessellation kinds (src/core/shade.lisp, src/core/grv.lisp)
+xspe_eval_test(core_grv_tess ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv_tess.lisp)
 # the audio state's rules (src/core/audio/audio.lisp): resampling, the tables, envelopes, effects, events
 xspe_eval_test(core_audio ${XSPE_CORE} ${xspe_tests}/core/audio.lisp)
 # the ADPCM kinds (src/core/audio/adpcm.lisp): the derived steps, each clause, long runs; and what they refuse

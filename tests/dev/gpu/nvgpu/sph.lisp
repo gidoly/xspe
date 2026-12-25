@@ -304,4 +304,82 @@
   (want "iface gs: ow[8] (0x68)" (aref ow 8) (+ 1 (ash #x68 -2))))
 (want "iface ps as a geometry program: the type" (iface *ps* (gfx-code shade-stage geometry)) #x4000)
 
+;; a tessellation control program: type 1, version 3, shader-type 2 (tessellation-init),
+;; per-patch-attribute-count 3 (word 1 bits 24-31), threads-per-input-primitive 4 (word 2 bits 24-31);
+;; reads primitive-id (0x60: word 5 bit 24), position (0x70-0x7c: word 5 bits 28-31), generic 0 (0x80-0x8c: word 6 bits 0-3);
+;; writes tess-level-outer (0x10-0x1c: word 12 bits 20-23), tess-level-inner (0x20-0x24: word 12 bits 24-25),
+;; position (0x70-0x7c: word 13 bits 12-15), and generic 0 (0x80-0x8c: word 13 bits 16-19)
+(defparameter *tcs*
+  (sph 0 (logior #x20061 (ash 2 10))
+       1 (ash 3 24)
+       2 (ash 4 24)
+       5 #xF1000000
+       6 #xF
+       12 #x03F00000
+       13 #x000FF000))
+(let ((f (make-shade-iface))
+      (im (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+      (is (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+      (ow (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0))
+      (og (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0)))
+  (want "iface tcs: taken" (mx-sph-iface *tcs* (gfx-code shade-stage tess-control) f im is ow og) 1)
+  (want "iface tcs: patch-verts" (sif-tess-patch-verts f) 4)
+  (want "iface tcs: patch-attrs" (sif-tess-patch-attrs f) 3)
+  (want "iface tcs: in slot 0 primitive-id" (aref (sif-in-kind f) 0) (gfx-code shade-slot primitive-id))
+  (want "iface tcs: in slot 1 position" (aref (sif-in-kind f) 1) (gfx-code shade-slot position))
+  (want "iface tcs: in slot 2 varying" (aref (sif-in-kind f) 2) (gfx-code shade-slot varying))
+  (want "iface tcs: out slot 0 tess-level-outer" (aref (sif-out-kind f) 0) (gfx-code shade-slot tess-level-outer))
+  (want "iface tcs: out slot 1 tess-level-inner" (aref (sif-out-kind f) 1) (gfx-code shade-slot tess-level-inner))
+  (want "iface tcs: out slot 2 position" (aref (sif-out-kind f) 2) (gfx-code shade-slot position))
+  (want "iface tcs: out slot 3 varying" (aref (sif-out-kind f) 3) (gfx-code shade-slot varying))
+  (want "iface tcs: ow[0] (0x10)" (aref ow 0) (+ 1 (ash #x10 -2)))
+  (want "iface tcs: ow[4] (0x20)" (aref ow 4) (+ 1 (ash #x20 -2)))
+  (want "iface tcs: ow[8] (0x70)" (aref ow 8) (+ 1 (ash #x70 -2))))
+(want "iface vs as a tcs program: the type" (iface *vs* (gfx-code shade-stage tess-control)) #x4000)
+
+;; a tessellation evaluation program: type 1, version 3, shader-type 3 (tessellation),
+;; per-patch-attribute-count 2 (word 1 bits 24-31);
+;; reads tess-level-outer (0x10-0x1c: word 5 bits 4-7), tess-level-inner (0x20-0x24: word 5 bits 8-9),
+;; position (0x70-0x7c: word 5 bits 28-31), generic 0 (0x80-0x8c: word 6 bits 0-3),
+;; tess-coord (0x2f0-0x2f4: word 10 bits 28-29);
+;; writes position (0x70-0x7c: word 13 bits 12-15) and generic 0 (0x80-0x8c: word 13 bits 16-19)
+(defparameter *tes*
+  (sph 0 (logior #x20061 (ash 3 10))
+       1 (ash 2 24)
+       5 #xF00003F0
+       6 #xF
+       10 #x30000000
+       13 #x000FF000))
+(let ((f (make-shade-iface))
+      (im (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+      (is (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+      (ow (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0))
+      (og (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0)))
+  (want "iface tes: taken" (mx-sph-iface *tes* (gfx-code shade-stage tess-eval) f im is ow og) 1)
+  (want "iface tes: patch-attrs" (sif-tess-patch-attrs f) 2)
+  (want "iface tes: in slot 0 tess-level-outer" (aref (sif-in-kind f) 0) (gfx-code shade-slot tess-level-outer))
+  (want "iface tes: in slot 1 tess-level-inner" (aref (sif-in-kind f) 1) (gfx-code shade-slot tess-level-inner))
+  (want "iface tes: in slot 2 tess-coord" (aref (sif-in-kind f) 2) (gfx-code shade-slot tess-coord))
+  (want "iface tes: in slot 3 position" (aref (sif-in-kind f) 3) (gfx-code shade-slot position))
+  (want "iface tes: in slot 4 varying" (aref (sif-in-kind f) 4) (gfx-code shade-slot varying))
+  (want "iface tes: in-map[0x10]" (aref im (ash #x10 -2)) 1)
+  (want "iface tes: in-map[0x20]" (aref im (ash #x20 -2)) 5)
+  (want "iface tes: in-map[0x2f0]" (aref im (ash #x2f0 -2)) 9)
+  (want "iface tes: in-map[0x2f4]" (aref im (ash #x2f4 -2)) 10)
+  (want "iface tes: out slot 0 position" (aref (sif-out-kind f) 0) (gfx-code shade-slot position))
+  (want "iface tes: out slot 1 varying" (aref (sif-out-kind f) 1) (gfx-code shade-slot varying))
+  ;; SET_TESSELLATION_PARAMETERS decode: tri + frac-even + cw (point-mode 0)
+  (mx-sph-tess-params f (logior 1 (ash 2 4) (ash 2 8)))
+  (want "tess params: domain tri" (sif-tess-domain f) (gfx-code tess-domain tri))
+  (want "tess params: spacing frac-even" (sif-tess-spacing f) (gfx-code tess-spacing frac-even))
+  (want "tess params: winding cw" (sif-tess-winding f) (gfx-code tess-winding cw))
+  (want "tess params: point-mode 0" (sif-tess-point-mode f) 0)
+  ;; SET_TESSELLATION_PARAMETERS decode: quad + frac-odd + points (point-mode 1, ccw)
+  (mx-sph-tess-params f (logior 2 (ash 1 4) (ash 0 8)))
+  (want "tess params: domain quad" (sif-tess-domain f) (gfx-code tess-domain quad))
+  (want "tess params: spacing frac-odd" (sif-tess-spacing f) (gfx-code tess-spacing frac-odd))
+  (want "tess params: winding ccw" (sif-tess-winding f) (gfx-code tess-winding ccw))
+  (want "tess params: point-mode 1" (sif-tess-point-mode f) 1))
+(want "iface tcs as a tes program: the type" (iface *tcs* (gfx-code shade-stage tess-eval)) #x4000)
+
 (format t "~:[FAIL~;PASS~]~%" (= *fails* 0))

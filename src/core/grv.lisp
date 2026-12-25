@@ -338,6 +338,12 @@
 (defgrv-kind "input-v" (v) :u32 :uniform :never :fold nil 0)                                     ; component IMM & 3 of input slot IMM >> 2 at vertex index V
 (defgrv-kind "emit-vertex" (s) :state :effect t :fold nil :cse nil :okinds (:state) 0)           ; emit current outputs to stream IMM
 (defgrv-kind "end-primitive" (s) :state :effect t :fold nil :cse nil :okinds (:state) 0)         ; cut primitive on stream IMM
+;; tessellation stage operations (declared last: earlier kind numbers stay fixed)
+(defgrv-kind "tess-patch-load" (s) :u32 :uniform :never :fold nil :okinds (:state) 0)           ; component IMM & 3 of per-patch slot IMM >> 2
+(defgrv-kind "tess-patch-store" (s val) :state :effect t :fold nil :cse nil :okinds (:state :u32) 0) ; store VAL to component IMM & 3 of per-patch slot IMM >> 2
+(defgrv-kind "tess-out-load" (s v) :u32 :uniform :never :fold nil :okinds (:state :u32) 0)      ; component IMM & 3 of output slot IMM >> 2 at control point V
+(defgrv-kind "tess-out-store" (s v val) :state :effect t :fold nil :cse nil :okinds (:state :u32 :u32) 0) ; store VAL to component IMM & 3 of output slot IMM >> 2 at control point V
+(defgrv-kind "tess-barrier" (s) :state :effect t :fold nil :cse nil :okinds (:state) 0)          ; control-point barrier within a patch (IMM = scope/flags)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun grv-kind-prop (name key) (getf (rest (gethash name *grv-kinds-by-name*)) key))
