@@ -138,15 +138,16 @@
       (when (and (>= x bx) (< x (+ bx bw)) (>= y by) (< y (+ by bh)))
         (return id)))))
 
-(defun touch-update (pad down x y)
-  "Advance touch overlay state from pointer (DOWN 0/1, logical X/Y in 0..1000) -> buttons bitmask."
-  (declare (type (simple-array u32 (6)) pad) (type u32 down x y))
+(defun touch-update-kind (pad down kind x y)
+  "Advance touch overlay state from pointer (DOWN 0/1, KIND 0=mouse 1=finger, logical X/Y in 0..1000) -> buttons bitmask.
+   In auto mode (1), only a finger (KIND=1) brings the overlay up."
+  (declare (type (simple-array u32 (6)) pad) (type u32 down kind x y))
   (let ((mode (aref pad 0)) (prev (aref pad 2)))
     (declare (type u32 mode prev))
     (when (= mode 0)
       (setf (aref pad 2) 0 (aref pad 3) prev (aref pad 4) 0 (aref pad 5) 0)
-      (return-from touch-update 0))
-    (when (and (= mode 1) (= down 1) (= 0 (aref pad 1)))
+      (return-from touch-update-kind 0))
+    (when (and (= mode 1) (= down 1) (= kind 1) (= 0 (aref pad 1)))
       (setf (aref pad 1) 1))
     (let* ((vis (aref pad 1))
            (id (if (and (= vis 1) (= down 1)) (touch-hit x y) 0))
@@ -155,6 +156,11 @@
       (declare (type u32 vis id bits edge))
       (setf (aref pad 2) bits (aref pad 3) prev (aref pad 4) edge (aref pad 5) id)
       bits)))
+
+(defun touch-update (pad down x y)
+  "Advance touch overlay state from touch input (DOWN 0/1, logical X/Y in 0..1000) -> buttons bitmask."
+  (declare (type (simple-array u32 (6)) pad) (type u32 down x y))
+  (touch-update-kind pad down 1 x y))
 
 (defun touch-pad-bits (pad)
   "Return host-pad-state compatible u64 (bit 32 connected + bits 0..15 buttons), or 0 when hidden."
@@ -249,11 +255,12 @@
       (dotimes (slot 4)
         (let* ((panel (if (= slot 0) 0 (+ slot 1)))
                (ptr (host-pointer panel))
-               (down (ldb (byte 1 32) ptr)))
-          (declare (type u32 panel down) (type u64 ptr))
+               (down (ldb (byte 1 32) ptr))
+               (kind (ldb (byte 1 33) ptr)))
+          (declare (type u32 panel down kind) (type u64 ptr))
           (when (= down 1)
             (setq any-down 1)
-            (when (and (= mode 1) (= 0 (aref *kit-touch* 1)))
+            (when (and (= mode 1) (= kind 1) (= 0 (aref *kit-touch* 1)))
               (setf (aref *kit-touch* 1) 1))
             (when (= 1 (aref *kit-touch* 1))
               (let* ((tx (ash (* 1000 (ldb (byte 16 16) ptr)) -16))

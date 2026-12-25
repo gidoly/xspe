@@ -296,7 +296,7 @@
     #:touch-control-count #:touch-menu-bit #:make-touch-pad
     #:tp-mode #:tp-visible #:tp-buttons #:tp-prev #:tp-pressed #:tp-active
     #:touch-rect-x #:touch-rect-y #:touch-rect-w #:touch-rect-h #:touch-glyph-row
-    #:touch-set-mode #:touch-button-bit #:touch-button-key #:touch-hit #:touch-update #:touch-pad-bits
+    #:touch-set-mode #:touch-button-bit #:touch-button-key #:touch-hit #:touch-update #:touch-update-kind #:touch-pad-bits
     #:*kit-touch* #:kit-touch-set-mode #:kit-touch-mode #:kit-touch-visible-p #:kit-touch-active
     #:kit-touch-active-mask #:kit-touch-axis
     #:kit-touch-step #:kit-touch-poll #:kit-touch-pad-bits #:kit-pad-state

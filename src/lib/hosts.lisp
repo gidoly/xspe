@@ -511,10 +511,11 @@
   #x80808080)
 
 ;; touch PANEL (0 the front, 1 the rear): bit 32 set while it is touched,
-;; then where, x in bits 16..31 and y in bits 0..15, each 0..65535 across
-;; the window from its top left. The unix resolute: a pad script's touch
-;; commands, else SDL 3 (the mouse's left button touches the front, its
-;; right button the rear). Reference: not touched.
+;; bit 33 set when a finger (touchscreen) made it and clear for a mouse or
+;; unknown source, then where, x in bits 16..31 and y in bits 0..15, each
+;; 0..65535 across the window from its top left. The unix resolute: a pad
+;; script's touch commands, else SDL 3 (the mouse's left button touches the
+;; front, its right button the rear). Reference: not touched.
 (defhost host-pointer ((panel u32)) u64
   0)
 

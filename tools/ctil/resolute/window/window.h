@@ -354,6 +354,21 @@ void CTIL_N(win_screen_size)(uint32_t w, uint32_t width, uint32_t height, uint32
  * beside one another when the display is unknown. Back ends call it for a window no window manager places. */
 void CTIL_N(win_place)(uint32_t w, uint32_t width, uint32_t height, int32_t *x, int32_t *y);
 
+/* Centre a single window of outer size (win_w, win_h) in a monitor's work area [wa_left..wa_right, wa_top..wa_bottom],
+ * clamping top-left inside the work area when the window is larger than it. */
+static inline void ctil_win_center_in_work_area(int32_t wa_left, int32_t wa_top, int32_t wa_right, int32_t wa_bottom,
+						int32_t win_w, int32_t win_h, int32_t *out_x, int32_t *out_y)
+{
+	int32_t x = wa_left + ((wa_right - wa_left) - win_w) / 2;
+	int32_t y = wa_top + ((wa_bottom - wa_top) - win_h) / 2;
+	if (x < wa_left)
+		x = wa_left;
+	if (y < wa_top)
+		y = wa_top;
+	*out_x = x;
+	*out_y = y;
+}
+
 /* 1 when a display is there (a window makes sense) */
 int CTIL_N(win_available)(void);
 /* window W (0 .. CTIL_WIN_N - 1) of WIDTH x HEIGHT (logical), with FLAGS (CTIL_WIN_OPEN_*) -> 0, or -1 said */

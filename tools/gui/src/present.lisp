@@ -130,13 +130,9 @@
     (when (= *settled* 1)
       (start-over ui 1))
     (when (= *settled* 0)
-      ;; by the clock, and by a count where the clock stands still or the window is asked to close
-      (let ((t0 (run:host-real-usec)) (light 0d0))
-        (declare (type u64 t0) (type double-float light))
-        (dotimes (i 1000)
-          (setq light (min 1d0 (/ (float (- (run:host-real-usec) t0) 1d0) (* 2d0 delay 1000000d0))))
-          (when (= 0 (show-mark light)) (return-from start-look 0))
-          (when (or (/= 0 (present:present-poll)) (>= light 1d0) (= *mark* 0)) (return))))
+      ;; Show the mark immediately on a cold start instead of blocking for a fade-in loop before measuring.
+      (when (= 0 (show-mark 1d0)) (return-from start-look 0))
+      (present:present-poll)
       (loop while (= 0 (screen-choice (time-picture ui))) do (present:present-poll))
       (when (and (> n 0) (= 0 (choice-keep ui w h commit n)))
         (say 0 "xmb: the choice could not be kept: the next start measures again"))
@@ -290,10 +286,9 @@
         (when (= 0 (xmb-start *app* root n config m))
           (return-from start-menu (menu-refused "its folder and its file of settings are no names it can use")))
         (when (> lout-len 0) (xmb-set-launch-out *app* lout lout-len))
-        (cond ((= force-touch 1) (touch-set-mode (ui-pad *app*) 2))
-              ((and (= once 0) (= 0 (tp-mode (ui-pad *app*))))
-               ;; Interactive runs auto-show the overlay on the first touch event (0 cost until touched).
-               (touch-set-mode (ui-pad *app*) 1)))
+        (touch-set-mode (ui-pad *app*)
+                        (touch-overlay-default-mode force-touch once *touch-overlay-set*
+                                                    (tp-mode (ui-pad *app*)) (host-win-get 0 win-host)))
         (setf (ui-launch-exec *app*) (if (and (= once 0) (= lout-len 0)) 1 0))
         (when (= 0 (screen-open *app* 1))
           (return-from start-menu (menu-refused "no memory for its picture and its letters")))

@@ -309,7 +309,7 @@ int CTIL_N(hidb_pointer)(uint32_t panel, uint32_t *x, uint32_t *y)
 		return -1;
 	*x = (uint32_t)(ain.tx[slot] <= 0 ? 0 : ain.tx[slot] >= 1 ? 65535 : ain.tx[slot] * 65535.0f + 0.5f);
 	*y = (uint32_t)(ain.ty[slot] <= 0 ? 0 : ain.ty[slot] >= 1 ? 65535 : ain.ty[slot] * 65535.0f + 0.5f);
-	return 0;
+	return 1;
 }
 
 /* the events' clock: their times are systemTime(SYSTEM_TIME_MONOTONIC), CLOCK_MONOTONIC [NDK-INPUT] */

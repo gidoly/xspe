@@ -77,35 +77,40 @@
                       (if (= found 1)
                           (say 0 (text at n) " is taken")
                           (say 0 ,(if (eq face 'face-bold) "the regular face is taken" "none is taken")))))))
-      (if (eq (build-value :input-host :none) :lv2_pad)
-          (progn (face face-regular "ui.font" "/dev_flash/data/font/SCE-PS3-RD-R-LATIN.TTF"
-                       "/dev_flash/data/font/SCE-PS3-VR-R-LATIN.TTF")
-                 (face face-bold "ui.font.bold" "/dev_flash/data/font/SCE-PS3-RD-B-LATIN.TTF"))
-          (progn (face face-regular "ui.font" "/usr/share/fonts/noto/NotoSans-Regular.ttf"
-                       "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"
-                       "/usr/share/fonts/google-noto/NotoSans-Regular.ttf" "/usr/share/fonts/TTF/DejaVuSans.ttf"
-                       "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" "/usr/share/fonts/dejavu/DejaVuSans.ttf"
-                       "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf"
-                       "/usr/local/share/fonts/dejavu/DejaVuSans.ttf"
-                       "/usr/local/share/fonts/noto/NotoSans-Regular.ttf"
-                       "/usr/share/fonts/liberation/LiberationSans-Regular.ttf"
-                       "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"
-                       "/System/Library/Fonts/Supplemental/Arial.ttf" "/system/fonts/Roboto-Regular.ttf"
-                       "/system/fonts/NotoSans-Regular.ttf" "/system/fonts/DroidSans.ttf"
-                       "C:/Windows/Fonts/segoeui.ttf")
-                 (face face-bold "ui.font.bold" "/usr/share/fonts/noto/NotoSans-Bold.ttf"
-                       "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"
-                       "/usr/share/fonts/google-noto/NotoSans-Bold.ttf"
-                       "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf" "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-                       "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf"
-                       "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf"
-                       "/usr/local/share/fonts/dejavu/DejaVuSans-Bold.ttf"
-                       "/usr/local/share/fonts/noto/NotoSans-Bold.ttf"
-                       "/usr/share/fonts/liberation/LiberationSans-Bold.ttf"
-                       "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"
-                       "/System/Library/Fonts/Supplemental/Arial Bold.ttf" "/system/fonts/Roboto-Bold.ttf"
-                       "/system/fonts/NotoSans-Bold.ttf" "/system/fonts/DroidSans-Bold.ttf"
-                       "C:/Windows/Fonts/segoeuib.ttf"))))
+      (cond ((eq (build-value :input-host :none) :lv2_pad)
+             (face face-regular "ui.font" "/dev_flash/data/font/SCE-PS3-RD-R-LATIN.TTF"
+                   "/dev_flash/data/font/SCE-PS3-VR-R-LATIN.TTF")
+             (face face-bold "ui.font.bold" "/dev_flash/data/font/SCE-PS3-RD-B-LATIN.TTF"))
+            ((= *system* 1)
+             ;; Windows: check Segoe UI first so startup avoids 30 failed Unix/macOS/Android probes.
+             (face face-regular "ui.font" "C:/Windows/Fonts/segoeui.ttf" "C:/Windows/Fonts/arial.ttf")
+             (face face-bold "ui.font.bold" "C:/Windows/Fonts/segoeuib.ttf" "C:/Windows/Fonts/arialbd.ttf"))
+            (t
+             (face face-regular "ui.font" "/usr/share/fonts/noto/NotoSans-Regular.ttf"
+                   "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"
+                   "/usr/share/fonts/google-noto/NotoSans-Regular.ttf" "/usr/share/fonts/TTF/DejaVuSans.ttf"
+                   "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" "/usr/share/fonts/dejavu/DejaVuSans.ttf"
+                   "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf"
+                   "/usr/local/share/fonts/dejavu/DejaVuSans.ttf"
+                   "/usr/local/share/fonts/noto/NotoSans-Regular.ttf"
+                   "/usr/share/fonts/liberation/LiberationSans-Regular.ttf"
+                   "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"
+                   "/System/Library/Fonts/Supplemental/Arial.ttf" "/system/fonts/Roboto-Regular.ttf"
+                   "/system/fonts/NotoSans-Regular.ttf" "/system/fonts/DroidSans.ttf"
+                   "C:/Windows/Fonts/segoeui.ttf")
+             (face face-bold "ui.font.bold" "/usr/share/fonts/noto/NotoSans-Bold.ttf"
+                   "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"
+                   "/usr/share/fonts/google-noto/NotoSans-Bold.ttf"
+                   "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf" "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+                   "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf"
+                   "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf"
+                   "/usr/local/share/fonts/dejavu/DejaVuSans-Bold.ttf"
+                   "/usr/local/share/fonts/noto/NotoSans-Bold.ttf"
+                   "/usr/share/fonts/liberation/LiberationSans-Bold.ttf"
+                   "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"
+                   "/System/Library/Fonts/Supplemental/Arial Bold.ttf" "/system/fonts/Roboto-Bold.ttf"
+                   "/system/fonts/NotoSans-Bold.ttf" "/system/fonts/DroidSans-Bold.ttf"
+                   "C:/Windows/Fonts/segoeuib.ttf"))))
     (unless (logbitp face-regular *faces*)
       (say 0 "xmb: no font of this machine could be read (ui.font names one): the letters are those of 5 by 8 dots")))
   nil)

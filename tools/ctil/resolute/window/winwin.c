@@ -84,14 +84,40 @@
 #include "hostframe.h"
 
 #ifdef CTIL_INPUT_WINMM
-/* hidmsg.c's: a keystroke message's key, a mouse button (the touch panel) down or up */
+/* hidmsg.c's: a keystroke message's key, a mouse button (the touch panel) down or up, focus loss, touch pointer */
 void CTIL_N(winmsg_key)(WPARAM wp, LPARAM lp, uint64_t ns);
 void CTIL_N(winmsg_button)(uint32_t panel, int down, uint64_t ns);
+void CTIL_N(winmsg_blur)(uint64_t ns);
+void CTIL_N(winmsg_pointer)(uint32_t pid, int down, int is_touch, uint64_t ns);
 #endif
 #if defined(CTIL_INPUT_RAWINPUT) || defined(CTIL_WINRAW_KB)
-/* hidraw.c's: the devices registered for window HWND (the pump thread), a WM_INPUT read */
+/* hidraw.c's: the devices registered for window HWND (the pump thread), a WM_INPUT read, focus loss, touch pointer */
 void CTIL_N(winraw_register)(HWND hwnd);
 void CTIL_N(winraw_input)(HWND hwnd, LPARAM lparam, uint64_t ns);
+void CTIL_N(winraw_blur)(uint64_t ns);
+void CTIL_N(winraw_pointer)(uint32_t pid, int down, int is_touch, uint64_t ns);
+#endif
+
+#if defined(WM_POINTERDOWN) && (defined(CTIL_INPUT_WINMM) || defined(CTIL_INPUT_RAWINPUT) || defined(CTIL_WINRAW_KB))
+/* Windows 8+ GetPointerType resolved dynamically so Win7/Win98 links keep no hard import. */
+static int win_pointer_is_touch(uint32_t pid)
+{
+	typedef BOOL(WINAPI *get_pointer_type_fn)(UINT32, DWORD *);
+	static int resolved;
+	static get_pointer_type_fn fn;
+	DWORD pt = 0;
+	if (!resolved) {
+		HMODULE u32 = GetModuleHandleW(L"user32.dll");
+		if (u32) {
+			FARPROC sym = GetProcAddress(u32, "GetPointerType");
+			if (sym)
+				memcpy(&fn, &sym, sizeof fn);
+		}
+		resolved = 1;
+	}
+	/* PT_TOUCH == 2 */
+	return fn && fn((UINT32)pid, &pt) && pt == 2u;
+}
 #endif
 
 enum { MSG_OPEN = WM_APP + 1, MSG_CLOSE = WM_APP + 2, MSG_WANTS = WM_APP + 3, MSG_TITLE = WM_APP + 4 };
@@ -729,8 +755,16 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 		note(i, CTIL_WIN_EV_RESIZE, (uint32_t)(LOWORD(lp)) | (uint32_t)HIWORD(lp) << 16);
 		return 0;
 	case WM_SETFOCUS:
+		note(i, CTIL_WIN_EV_FOCUS, 1);
+		return 0;
 	case WM_KILLFOCUS:
-		note(i, CTIL_WIN_EV_FOCUS, msg == WM_SETFOCUS);
+		note(i, CTIL_WIN_EV_FOCUS, 0);
+#ifdef CTIL_INPUT_WINMM
+		CTIL_N(winmsg_blur)(CTIL_N(win_now_ns)());
+#endif
+#if defined(CTIL_INPUT_RAWINPUT) || defined(CTIL_WINRAW_KB)
+		CTIL_N(winraw_blur)(CTIL_N(win_now_ns)());
+#endif
 		return 0;
 #ifdef WM_DPICHANGED /* Windows 8.1's: not in the headers of a Windows 98 build, and never sent there */
 	case WM_DPICHANGED: {
@@ -788,6 +822,24 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 	case WM_INPUT:
 		CTIL_N(winraw_input)(hwnd, lp, CTIL_N(win_now_ns)());
 		break; /* DefWindowProc frees the input [W32-RAW] */
+#endif
+#if defined(WM_POINTERDOWN) && (defined(CTIL_INPUT_WINMM) || defined(CTIL_INPUT_RAWINPUT) || defined(CTIL_WINRAW_KB))
+	case WM_POINTERDOWN:
+	case WM_POINTERUP:
+	case WM_POINTERCAPTURECHANGED: {
+		uint32_t pid = (uint32_t)LOWORD(wp);
+		int is_touch = win_pointer_is_touch(pid);
+		int down = msg == WM_POINTERDOWN;
+		if (is_touch) {
+#ifdef CTIL_INPUT_WINMM
+			CTIL_N(winmsg_pointer)(pid, down, 1, CTIL_N(win_now_ns)());
+#endif
+#if defined(CTIL_INPUT_RAWINPUT) || defined(CTIL_WINRAW_KB)
+			CTIL_N(winraw_pointer)(pid, down, 1, CTIL_N(win_now_ns)());
+#endif
+		}
+		break;
+	}
 #endif
 	default:
 		break;
@@ -924,6 +976,34 @@ static void make_window(void)
 			x += wa.left;
 			y += wa.top;
 		}
+	}
+#else
+	{
+		/* one window belongs in the middle of the work area of the monitor with the cursor */
+		POINT cur;
+		HMONITOR mon = NULL;
+		MONITORINFO mi;
+		RECT wa;
+		int have_wa = 0;
+		mi.cbSize = sizeof mi;
+		if (GetCursorPos(&cur))
+			mon = MonitorFromPoint(cur, MONITOR_DEFAULTTONEAREST);
+		if (!mon) {
+			POINT origin = {0, 0};
+			mon = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+		}
+		if (mon && GetMonitorInfoW(mon, &mi) &&
+		    mi.rcWork.right > mi.rcWork.left && mi.rcWork.bottom > mi.rcWork.top) {
+			wa = mi.rcWork;
+			have_wa = 1;
+		} else if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0) &&
+			   wa.right > wa.left && wa.bottom > wa.top) {
+			have_wa = 1;
+		}
+		if (have_wa)
+			ctil_win_center_in_work_area((int32_t)wa.left, (int32_t)wa.top,
+						     (int32_t)wa.right, (int32_t)wa.bottom,
+						     (int32_t)(r.right - r.left), (int32_t)(r.bottom - r.top), &x, &y);
 	}
 #endif
 	window[i] = CreateWindowExW(0, class_name, L"", style, x, y, r.right - r.left, r.bottom - r.top, NULL, NULL,

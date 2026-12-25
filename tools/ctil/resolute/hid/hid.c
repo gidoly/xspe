@@ -716,11 +716,13 @@ uint32_t CTIL_N(host_pad_axes)(uint32_t port)
 uint64_t CTIL_N(host_pointer)(uint32_t panel)
 {
 	uint32_t x, y;
+	int r;
 	if (panel > 4)
 		return 0;
 	if (pad_scripted)
 		return panel < 2 ? pad_touch[panel] : 0;
-	if (dev_pointer(panel, &x, &y) == 0)
-		return (uint64_t)1 << 32 | (uint64_t)x << 16 | y;
+	r = dev_pointer(panel, &x, &y);
+	if (r >= 0)
+		return (uint64_t)1 << 32 | (r > 0 ? (uint64_t)1 << 33 : 0) | (uint64_t)x << 16 | y;
 	return 0;
 }

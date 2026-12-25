@@ -51,6 +51,8 @@
 
 void CTIL_N(winraw_register)(HWND hwnd);
 void CTIL_N(winraw_input)(HWND hwnd, LPARAM lparam, uint64_t ns);
+void CTIL_N(winraw_blur)(uint64_t ns);
+void CTIL_N(winraw_pointer)(uint32_t pid, int down, int is_touch, uint64_t ns);
 #ifdef CTIL_XINPUT
 void CTIL_N(ctil_xinput_pump)(void);
 int CTIL_N(ctil_xinput_pad)(uint32_t slot, uint32_t *digital, int16_t axis[6]);
@@ -605,16 +607,15 @@ void CTIL_N(winraw_input)(HWND hwnd, LPARAM lparam, uint64_t ns)
 		key(k->Flags & RI_KEY_E0 ? hid_set1_e0[code] : hid_set1[code], down, ns);
 	} else if (pri->header.dwType == RIM_TYPEMOUSE) {
 		USHORT f = pri->data.mouse.usButtonFlags;
-		uint32_t b = __atomic_load_n(&buttons, __ATOMIC_RELAXED);
+		uint32_t extra = (uint32_t)pri->data.mouse.ulExtraInformation;
 		if (f & RI_MOUSE_LEFT_BUTTON_DOWN)
-			b |= 1;
+			win_mouse_button_update(0, 1, extra, ns);
 		if (f & RI_MOUSE_LEFT_BUTTON_UP)
-			b &= ~1u;
+			win_mouse_button_update(0, 0, extra, ns);
 		if (f & RI_MOUSE_RIGHT_BUTTON_DOWN)
-			b |= 2;
+			win_mouse_button_update(1, 1, extra, ns);
 		if (f & RI_MOUSE_RIGHT_BUTTON_UP)
-			b &= ~2u;
-		__atomic_store_n(&buttons, b, __ATOMIC_RELEASE);
+			win_mouse_button_update(1, 0, extra, ns);
 		if (f)
 			__atomic_store_n(&stamp, ns, __ATOMIC_RELEASE);
 #ifdef CTIL_RAWINPUT_HID
@@ -635,6 +636,17 @@ done:
 #else
 	(void)0;
 #endif
+}
+
+void CTIL_N(winraw_blur)(uint64_t ns)
+{
+	win_release_all(ns);
+}
+
+void CTIL_N(winraw_pointer)(uint32_t pid, int down, int is_touch, uint64_t ns)
+{
+	if (is_touch)
+		win_pointer_touch(pid, down, ns);
 }
 
 #ifdef CTIL_WINRAW_KB

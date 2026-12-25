@@ -70,8 +70,8 @@ void CTIL_N(host_kbd_feed)(uint32_t b);
  * pump: the host's input now (events read, their stamps kept); pad: SLOT's buttons and axes as the host has
  * them -> 0, or -1 when the slot has no device; keys: the keys down by usage (CTIL_HID_KEYS bytes, the
  * back end's own array, read in place), or NULL; key_event: the next key event, oldest first, as
- * host_key_event gives it -> 0, or -1 for none; pointer: touch panel PANEL as host_pointer's x and y -> 0,
- * or -1 when not touched; now: the back end's monotonic clock, nanoseconds (its stamps' clock); stamp: the
+ * host_key_event gives it -> 0, or -1 for none; pointer: touch panel PANEL as host_pointer's x and y -> 0 for mouse
+ * or unknown, 1 for a finger/touch, or -1 when not touched; now: the back end's monotonic clock, nanoseconds (its stamps' clock); stamp: the
  * newest event of SLOT's device on that clock */
 void CTIL_N(hidb_pump)(void);
 int CTIL_N(hidb_pad)(uint32_t slot, uint32_t *buttons, int16_t axis[6]);

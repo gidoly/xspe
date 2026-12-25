@@ -2,6 +2,20 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 (in-package :gui.xmb)
 
+(declaim (type u32 *touch-overlay-set*))
+(defparameter *touch-overlay-set* 0)    ; 1 when touch.overlay was explicitly set in config
+
+(defun touch-overlay-default-mode (force-touch once configured current-mode host)
+  "Resolve initial touch overlay mode (0 off, 1 auto, 2 forced on).
+   --touch-overlay forces on; explicit config (on|1|auto|off|0) is kept;
+   otherwise auto is enabled only on interactive hosts that can tell a finger
+   from a mouse (Windows, Android), and stays off where a host cannot tell."
+  (declare (type u32 force-touch once configured current-mode host))
+  (cond ((= force-touch 1) 2)
+        ((/= configured 0) current-mode)
+        ((and (= once 0) (or (= host win-host-android) (= host win-host-win))) 1)
+        (t 0)))
+
 (defun xmb-init (ui root n config m)
   "Initialize a fresh state from length-delimited host paths. Parent stops at ROOT."
   (declare (type xmb ui) (type u32 root n config m))
@@ -34,7 +48,8 @@
   (init-catalog ui)
   (setf (ui-writable ui) (config-load ui))
   (when (= 0 (ui-writable ui)) (setf (ui-status ui) 18))
-  ;; Optional config keys: touch.overlay=on|1|auto, launch.out=<path>.
+  ;; Optional config keys: touch.overlay=on|1|auto|off|0, launch.out=<path>.
+  (setq *touch-overlay-set* 0)
   (label-at ui 3 "touch.overlay")
   (let ((ov (config-get ui (slot-address ui 3))))
     (declare (type u32 ov))
@@ -42,9 +57,14 @@
       (let ((olen (cstr-len ov slot-size)))
         (declare (type u32 olen))
         (cond ((or (and (= olen 1) (bytes= ov "1")) (and (= olen 2) (bytes= ov "on")))
+               (setq *touch-overlay-set* 1)
                (touch-set-mode (ui-pad ui) 2))
               ((and (= olen 4) (bytes= ov "auto"))
-               (touch-set-mode (ui-pad ui) 1))))))
+               (setq *touch-overlay-set* 1)
+               (touch-set-mode (ui-pad ui) 1))
+              ((or (and (= olen 1) (bytes= ov "0")) (and (= olen 3) (bytes= ov "off")))
+               (setq *touch-overlay-set* 1)
+               (touch-set-mode (ui-pad ui) 0))))))
   (label-at ui 3 "launch.out")
   (let ((lo (config-get ui (slot-address ui 3))))
     (declare (type u32 lo))
@@ -158,14 +178,14 @@
         ((and (= (ui-touch ui) 1) (= drag-none (ui-drag ui))) (tap ui (ui-press-x ui) (ui-press-y ui))))
   nil)
 
-(defun xmb-pointer (ui down x y)
-  "Route pointer/touch input (DOWN 0/1, logical X/Y 0..1000) through the touch overlay, then to the lists."
-  (declare (type xmb ui) (type u32 down x y))
+(defun xmb-pointer-kind (ui down kind x y)
+  "Route pointer/touch input (DOWN 0/1, KIND 0=mouse 1=finger, logical X/Y 0..1000) through the touch overlay, then to the lists."
+  (declare (type xmb ui) (type u32 down kind x y))
   (let ((pad (ui-pad ui)))
     (if (/= 0 (tp-mode pad))
         (let ((was (tp-active pad)))
           (declare (type u32 was))
-          (touch-update pad down x y)
+          (touch-update-kind pad down kind x y)
           (cond ((/= 0 (tp-pressed pad))
                  (if (/= 0 (logand touch-menu-bit (tp-pressed pad)))
                      (cond ((/= 0 (ui-panel ui)) (xmb-event ui 41))
@@ -177,6 +197,11 @@
         (press-or-drag ui down x y)))
   (setf (ui-touch ui) down)
   (ui-quit ui))
+
+(defun xmb-pointer (ui down x y)
+  "Route mouse pointer input (DOWN 0/1, logical X/Y 0..1000) through the touch overlay, then to the lists."
+  (declare (type xmb ui) (type u32 down x y))
+  (xmb-pointer-kind ui down 0 x y))
 
 (defun xmb-frame (ui)
   "Take all waiting window and input events before one picture is drawn. 1, or 0 when the menu ends."
@@ -197,13 +222,14 @@
     (let* ((pad (if (= 1 *running*) 0 (ldb (byte 16 0) (host-pad-state 0))))
            (edge (logand pad (lognot (ui-previous ui)))) (ptr (host-pointer 0))
            (down (ldb (byte 1 32) ptr))
+           (kind (ldb (byte 1 33) ptr))
            (tx (ash (* 1000 (ldb (byte 16 16) ptr)) -16))
            (ty (ash (* 1000 (ldb (byte 16 0) ptr)) -16)))
       (when (= had-key 0)
         (cond ((logbitp 4 edge) (xmb-event ui 82)) ((logbitp 5 edge) (xmb-event ui 79))
               ((logbitp 6 edge) (xmb-event ui 81)) ((logbitp 7 edge) (xmb-event ui 80))
               ((logbitp 13 edge) (xmb-event ui 41)) ((logbitp 14 edge) (xmb-event ui 40))
-              (t (xmb-pointer ui down tx ty))))
+              (t (xmb-pointer-kind ui down kind tx ty))))
       (setf (ui-previous ui) pad)))
   (- 1 (ui-quit ui)))
 

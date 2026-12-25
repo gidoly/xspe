@@ -35,6 +35,8 @@
 
 void CTIL_N(winmsg_key)(WPARAM wp, LPARAM lp, uint64_t ns);
 void CTIL_N(winmsg_button)(uint32_t panel, int down, uint64_t ns);
+void CTIL_N(winmsg_blur)(uint64_t ns);
+void CTIL_N(winmsg_pointer)(uint32_t pid, int down, int is_touch, uint64_t ns);
 
 
 enum { JOYS = 2 };
@@ -63,10 +65,18 @@ void CTIL_N(winmsg_key)(WPARAM wp, LPARAM lp, uint64_t ns)
 
 void CTIL_N(winmsg_button)(uint32_t panel, int down, uint64_t ns)
 {
-	uint32_t b = __atomic_load_n(&buttons, __ATOMIC_RELAXED);
-	b = down ? b | 1u << panel : b & ~(1u << panel);
-	__atomic_store_n(&buttons, b, __ATOMIC_RELEASE);
-	__atomic_store_n(&stamp, ns, __ATOMIC_RELEASE);
+	win_mouse_button_update(panel, down, (uint32_t)GetMessageExtraInfo(), ns);
+}
+
+void CTIL_N(winmsg_blur)(uint64_t ns)
+{
+	win_release_all(ns);
+}
+
+void CTIL_N(winmsg_pointer)(uint32_t pid, int down, int is_touch, uint64_t ns)
+{
+	if (is_touch)
+		win_pointer_touch(pid, down, ns);
 }
 
 /* RAW in LO..HI -> -32768..32767 */

@@ -83,6 +83,68 @@ int main(void)
 	kb_down[0x28] = 0;
 	kb_down[0x1A] = 0;
 
+	/* Pointer kind: mouse vs touch signature (GetMessageExtraInfo / RAWMOUSE.ulExtraInformation) and WM_POINTER. */
+	CHECK(win_extra_is_touch(0u) == 0, "mouse extra 0 misclassified as touch");
+	CHECK(win_extra_is_touch(0xFF515700u) == 0, "pen extra misclassified as touch");
+	CHECK(win_extra_is_touch(0xFF515780u) == 1, "touch extra 0xFF515780 not detected");
+	CHECK(win_extra_is_touch(0xFF515781u) == 1, "touch extra 0xFF515781 not detected");
+
+	win_mouse_button_update(0, 1, 0u, 3000000ull);
+	CHECK(buttons == 1u && touch_buttons == 0u, "mouse click set touch_buttons=0x%x", touch_buttons);
+	win_mouse_button_update(0, 0, 0u, 3100000ull);
+	CHECK(buttons == 0u && touch_buttons == 0u, "mouse release left buttons=0x%x", buttons);
+
+	win_mouse_button_update(0, 1, 0xFF515781u, 3200000ull);
+	CHECK(buttons == 1u && touch_buttons == 1u, "touch extra did not set touch_buttons");
+	win_mouse_button_update(0, 0, 0xFF515781u, 3300000ull);
+	CHECK(buttons == 0u && touch_buttons == 0u, "touch extra release left state dirty");
+
+	CTIL_N(winraw_pointer)(42u, 1, 1, 3400000ull);
+	CHECK(buttons == 1u && touch_buttons == 1u && touch_pid == 42u, "WM_POINTER touch down failed");
+	CTIL_N(winraw_pointer)(42u, 0, 1, 3500000ull);
+	CHECK(buttons == 0u && touch_buttons == 0u && touch_pid == 0u, "WM_POINTER touch up failed");
+
+	/* Lost focus (WM_KILLFOCUS -> winraw_blur) releases held mouse buttons, touch contacts, and keys. */
+	{
+		uint32_t ev = 0, got_a = 0, got_shift = 0;
+		while (CTIL_N(hidb_key_event)(&ev) == 0)
+			;
+		win_mouse_button_update(0, 1, 0u, 4000000ull);
+		win_mouse_button_update(1, 1, 0u, 4000000ull);
+		key(0x04, 1, 4000000ull); /* A */
+		key(0xE1, 1, 4000000ull); /* Left Shift */
+		while (CTIL_N(hidb_key_event)(&ev) == 0)
+			;
+		CHECK(buttons == 3u && kb_down[0x04] == 1 && kb_down[0xE1] == 1 && kb_mods == 2u,
+		      "pre-blur state wrong: b=%u a=%u sh=%u mods=%u", buttons, kb_down[0x04], kb_down[0xE1], kb_mods);
+		CTIL_N(winraw_blur)(4500000ull);
+		CHECK(buttons == 0u && touch_buttons == 0u && touch_pid == 0u,
+		      "blur left buttons=%u touch=%u pid=%u", buttons, touch_buttons, touch_pid);
+		CHECK(kb_down[0x04] == 0 && kb_down[0xE1] == 0 && kb_mods == 0u,
+		      "blur left keys held: a=%u sh=%u mods=%u", kb_down[0x04], kb_down[0xE1], kb_mods);
+		while (CTIL_N(hidb_key_event)(&ev) == 0) {
+			CHECK(((ev >> 16) & 1u) == 0u, "blur queued key-down event 0x%x", ev);
+			if ((ev & 0xFFFFu) == 0x04u)
+				got_a++;
+			if ((ev & 0xFFFFu) == 0xE1u)
+				got_shift++;
+		}
+		CHECK(got_a == 1u && got_shift == 1u, "blur release events: a=%u shift=%u", got_a, got_shift);
+	}
+
+	/* Single-window centering in cursor monitor's work area (primary, secondary +/-, oversized clamp). */
+	{
+		int32_t cx = 0, cy = 0;
+		ctil_win_center_in_work_area(0, 0, 1920, 1040, 1296, 759, &cx, &cy);
+		CHECK(cx == 312 && cy == 140, "primary center got (%d,%d), want (312,140)", cx, cy);
+		ctil_win_center_in_work_area(1920, 0, 3840, 1040, 1280, 720, &cx, &cy);
+		CHECK(cx == 2240 && cy == 160, "right monitor center got (%d,%d), want (2240,160)", cx, cy);
+		ctil_win_center_in_work_area(-1920, 0, 0, 1080, 1280, 720, &cx, &cy);
+		CHECK(cx == -1600 && cy == 180, "left monitor center got (%d,%d), want (-1600,180)", cx, cy);
+		ctil_win_center_in_work_area(100, 50, 900, 650, 1280, 720, &cx, &cy);
+		CHECK(cx == 100 && cy == 50, "oversized window clamp got (%d,%d), want (100,50)", cx, cy);
+	}
+
 	printf("hid_win32_rawinput: %s\n", failed ? "FAILED" : "ok");
 	return failed != 0;
 }
