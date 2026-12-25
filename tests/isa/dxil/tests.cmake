@@ -33,3 +33,10 @@ add_test(NAME dxil_vs_svpos_val
         "-DINPUT=${XSPE_CORE};${XSPE_DXIL};${dxil_dir}/vs_svpos.lisp"
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dxil_vs_svpos
         -P ${dxil_dir}/vssvposval.cmake)
+
+add_test(NAME dxil_psv0_val
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/dxil_emit_val.rsp
+        -DDXILVAL=${dxil_val_target} -DDXIL_DLL=${dxil_dll_path}
+        "-DINPUT=${XSPE_CORE};${XSPE_DXIL};${dxil_dir}/psv0.lisp"
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/dxil_psv0
+        -P ${dxil_dir}/psv0val.cmake)

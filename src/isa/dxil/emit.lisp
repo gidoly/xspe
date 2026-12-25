@@ -2672,7 +2672,7 @@
          (sidx-pos (dxm-tmp-sidx-pos m))
          (psv-in-vecs 0)
          (psv-out-vecs 0)
-         (has-depth 0)
+         (psv-flag 0)
          (sig-bytes (if (> n-sig 0) (+ 4 (* 16 n-sig)) 0))
          (out-words 0)
          (n-viewid-words 0)
@@ -2685,7 +2685,7 @@
          (off-dxil 0)
          (total 0))
     (declare (type (unsigned-byte 32) dxil-words dxil-sz res-bytes n-sig isg-sz osg-sz str-raw
-                   strtab-sz sidx-n psv-in-vecs psv-out-vecs has-depth sig-bytes out-words n-viewid-words
+                   strtab-sz sidx-n psv-in-vecs psv-out-vecs psv-flag sig-bytes out-words n-viewid-words
                    psv-sz hdr-sz off-sfi0 off-isg1 off-osg1 off-psv0 off-dxil total))
     (dotimes (i n-in)
       (let ((reg (aref (dxm-sig-in-reg m) i)))
@@ -2699,7 +2699,7 @@
     (dotimes (i n-out)
       (let ((sv (aref (dxm-sig-out-sysval m) i))
             (reg (aref (dxm-sig-out-reg m) i)))
-        (when (= sv 65) (setq has-depth 1))
+        (when (= sv (if (= (dxm-stage m) +dxil-stage-vs+) 1 65)) (setq psv-flag 1))
         (when (/= reg #xFFFFFFFF)
           (setq psv-out-vecs (max psv-out-vecs (wrap 32 (+ reg 1)))))
         (if (= sv 0)
@@ -2758,7 +2758,7 @@
     (dxil-out-fourcc m 80 83 86 48)
     (dxil-out-u32 m psv-sz)
     (dxil-out-u32 m 48)
-    (dxil-out-u32 m (if (or (= (dxm-stage m) +dxil-stage-vs+) (= has-depth 1)) 1 0))
+    (dxil-out-u32 m psv-flag)
     (dotimes (i 4) (dxil-out-u32 m 0))
     (dxil-out-u32 m #xFFFFFFFF)
     (dxil-out-u32 m (if (= (dxm-stage m) +dxil-stage-vs+) 1 0))

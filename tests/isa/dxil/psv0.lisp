@@ -13,7 +13,7 @@
           (ash (aref v (+ off 2)) 16)
           (ash (aref v (+ off 3)) 24)))
 
-(defun check-psv0-layout (label bytes expected-in-vecs expected-out-vecs)
+(defun check-psv0-layout (label bytes expected-in-vecs expected-out-vecs expected-flag)
   "Parse the DXBC PSV0 part and verify its internal cursor matches its declared chunk size."
   (unless (= (psv0-u32 bytes 0) +dxil-dxbc-magic+)
     (error "dxil_psv0 (~A): bad DXBC magic" label))
@@ -27,6 +27,7 @@
       (error "dxil_psv0 (~A): expected PSV0 fourcc, got ~X" label fourcc))
     ;; 1. PSVRuntimeInfoSize + PSVRuntimeInfo1
     (let* ((info-sz (psv0-u32 bytes pos))
+           (psv-flag (psv0-u32 bytes (+ pos 4)))
            (sig-word (psv0-u32 bytes (+ pos 4 28)))
            (out-vec-word (psv0-u32 bytes (+ pos 4 32)))
            (n-in (logand sig-word #xFF))
@@ -35,6 +36,8 @@
            (out-vecs (logand out-vec-word #xFF)))
       (unless (= info-sz 48)
         (error "dxil_psv0 (~A): unexpected PSVRuntimeInfoSize ~D" label info-sz))
+      (unless (= psv-flag expected-flag)
+        (error "dxil_psv0 (~A): PSVRuntimeInfo0 word0=~D, expected ~D" label psv-flag expected-flag))
       (unless (= in-vecs expected-in-vecs)
         (error "dxil_psv0 (~A): SigInputVectors=~D, expected ~D" label in-vecs expected-in-vecs))
       (unless (= out-vecs expected-out-vecs)
@@ -83,7 +86,7 @@
   (let ((z (dxil-const-f32 m #x3F000000)))
     (dxil-emit-store-output m 0 0 0 z))
   (dxil-emit-ret-void m)
-  (check-psv0-layout "depth_only_ps" (dxil-bytes m) 1 0))
+  (check-psv0-layout "depth_only_ps" (dxil-bytes m) 1 0 1))
 
 ;; Case 2: Zero-output Pixel Shader (SV_Position in, 0 outputs -> psv-out-vecs = 0)
 (let ((m (make-dxil-module)))
@@ -92,7 +95,7 @@
   (dxil-add-sig-in m +dxil-sem-sv-position+ 0 1 4 0 #x0F 0)
   (dxil-set-viewid-arr m 4 0 0)
   (dxil-emit-ret-void m)
-  (check-psv0-layout "zero_out_ps" (dxil-bytes m) 1 0))
+  (check-psv0-layout "zero_out_ps" (dxil-bytes m) 1 0 0))
 
 ;; Case 3: Zero-signature Pixel Shader (0 inputs, 0 outputs -> no SigElementSize)
 (let ((m (make-dxil-module)))
@@ -100,7 +103,7 @@
   (setf (dxm-has-ext m) 1)
   (dxil-set-viewid-arr m 0 0 0)
   (dxil-emit-ret-void m)
-  (check-psv0-layout "zero_sig_ps" (dxil-bytes m) 0 0))
+  (check-psv0-layout "zero_sig_ps" (dxil-bytes m) 0 0 0))
 
 ;; Case 4: Sparse output register (SV_Position in reg 0, SV_Target1 out reg 1 -> psv-out-vecs = 2)
 (let ((m (make-dxil-module)))
@@ -112,7 +115,7 @@
   (let ((c1 (dxil-const-f32 m #x3F800000)))
     (dotimes (c 4) (dxil-emit-store-output m 0 0 c c1)))
   (dxil-emit-ret-void m)
-  (check-psv0-layout "sparse_rt1_ps" (dxil-bytes m) 1 2))
+  (check-psv0-layout "sparse_rt1_ps" (dxil-bytes m) 1 2 0))
 
 ;; Case 5: Dense caller regs with sparse SV_Target indices (SV_Target0 + SV_Target2 passed as reg 0, 1)
 ;; Must pack StartRow == semantic index (0, 2) so psv-out-vecs = 3 and OSG1 rows are 0 and 2.
@@ -138,6 +141,36 @@
     (unless (and (= osg-row0 0) (= osg-row1 2))
       (error "dxil_psv0 (sparse_rt02_ps): OSG1 StartRows=(~D, ~D), expected (0, 2)"
              osg-row0 osg-row1))
-    (check-psv0-layout "sparse_rt02_ps" bytes 1 3)))
+    (check-psv0-layout "sparse_rt02_ps" bytes 1 3 0)))
 
-(format t "dxil_psv0: all 5 PSV0 edge cases (depth-only, zero-out, zero-sig, sparse-rt1, sparse-rt02) ok~%")
+;; Case 6: Zero-output Vertex Shader (0 inputs, 0 outputs -> OutputPositionPresent=0)
+(let ((m (make-dxil-module)))
+  (dxil-init-stage m +dxil-stage-vs+)
+  (setf (dxm-has-ext m) 1)
+  (dxil-set-viewid-arr m 0 0 0)
+  (dxil-emit-ret-void m)
+  (check-psv0-layout "zero_out_vs" (dxil-bytes m) 0 0 0))
+
+;; Case 7: Non-position Vertex Shader (TEXCOORD0 output only -> OutputPositionPresent=0)
+(let ((m (make-dxil-module)))
+  (dxil-init-stage m +dxil-stage-vs+)
+  (setf (dxm-has-ext m) 1)
+  (dxil-add-sig-out m +dxil-sem-texcoord+ 0 0 2 0 #x0F #x0F)
+  (dxil-set-viewid-arr m 0 4 0)
+  (let ((c0 (dxil-const-f32 m 0)))
+    (dotimes (c 4) (dxil-emit-store-output m 0 0 c c0)))
+  (dxil-emit-ret-void m)
+  (check-psv0-layout "texcoord_only_vs" (dxil-bytes m) 0 1 0))
+
+;; Case 8: Position Vertex Shader (SV_Position output -> OutputPositionPresent=1)
+(let ((m (make-dxil-module)))
+  (dxil-init-stage m +dxil-stage-vs+)
+  (setf (dxm-has-ext m) 1)
+  (dxil-add-sig-out m +dxil-sem-sv-position+ 0 1 4 0 #x0F #x0F)
+  (dxil-set-viewid-arr m 0 4 0)
+  (let ((c0 (dxil-const-f32 m 0)))
+    (dotimes (c 4) (dxil-emit-store-output m 0 0 c c0)))
+  (dxil-emit-ret-void m)
+  (check-psv0-layout "pos_vs" (dxil-bytes m) 0 1 1))
+
+(format t "dxil_psv0: all 8 PSV0 edge cases (depth-only, zero-out, zero-sig, sparse-rt1, sparse-rt02, zero-out-vs, texcoord-only-vs, pos-vs) ok~%")
