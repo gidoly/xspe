@@ -6110,7 +6110,7 @@ int32_t CTIL_N(host_program)(uint32_t ea, uint32_t max)
 uint64_t CTIL_N(host_stack_reserve)(uint64_t want)
 {
 	MEMORY_BASIC_INFORMATION m;
-	char here;
+	char here = 0;
 	uint64_t n;
 	if (VirtualQuery(&here, &m, sizeof m) == 0)
 		return 0;
