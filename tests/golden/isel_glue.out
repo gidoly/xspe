@@ -88,10 +88,10 @@ RV64: the glue on 64-bit words
   status-store none: the host table gives no status forms (:status-forms)
 RV64: 4 of 22 goals covered, 4 proved
 PPC64: the glue on 64-bit words
-  load cost 3 proved (:OP ISA.PPC::LDBRX :I64 (:I64 :I64) (:LEAF (:REG BASE)) (:LEAF D))
-  load32 cost 3 proved (:OP ISA.PPC::LWBRX :I64 (:I64 :I64) (:LEAF (:REG BASE)) (:LEAF D))
-  store cost 3 proved (:OP ISA.PPC::STDBRX :EFFECT (:I64 :I64 :I64) (:LEAF (:REG V)) (:LEAF (:REG BASE)) (:LEAF D))
-  store32 cost 3 proved (:OP ISA.PPC::STWBRX :EFFECT (:I64 :I64 :I64) (:LEAF (:REG V)) (:LEAF (:REG BASE)) (:LEAF D))
+  load cost 3 proved (:OP ISA.PPC::LDX :I64 (:I64 :I64) (:LEAF (:REG BASE)) (:LEAF D))
+  load32 cost 3 proved (:OP ISA.PPC::LWZX :I64 (:I64 :I64) (:LEAF (:REG BASE)) (:LEAF D))
+  store cost 3 proved (:OP ISA.PPC::STDX :EFFECT (:I64 :I64 :I64) (:LEAF (:REG V)) (:LEAF (:REG BASE)) (:LEAF D))
+  store32 cost 3 proved (:OP ISA.PPC::STWX :EFFECT (:I64 :I64 :I64) (:LEAF (:REG V)) (:LEAF (:REG BASE)) (:LEAF D))
   const cost 5 proved (:LEAF IMM)
   add-imm cost 4 proved (:OP ISA.PPC::ADD :I64 (:I64 :I64) (:LEAF (:REG A)) (:OP ISA.PPC::EXTSW :I64 (:I64) (:LEAF IMM)))
   move cost 0 proved (:LEAF (:REG A))
