@@ -68,6 +68,9 @@ xspe_eval_test(ps2_ipu ${ps2_files} ${ps2_t}/ipu.lisp)
 # a store over code that a recompiler has read, by either CPU's bus
 xspe_eval_test(ps2_codewatch ${ps2_files} ${ps2_t}/codewatch.lisp)
 xspe_eval_test(ps2_dmac ${ps2_files} ${ps2_t}/dmac.lisp)
+# bit-exact parity of GIF/DMAC hot-loop optimizations against naive per-qword reference
+xspe_eval_test(ps2_pipeopt ${ps2_files} ${ps2_t}/pipeopt.lisp)
+xspe_lower_test(ps2_pipeopt ${ps2_files} ${ps2_t}/pipeopt.lisp)
 # the IOP's R3000A on its memory map, a program assembled in the test
 xspe_eval_test(ps2_iopcpu ${ps2_files} ${ps2_t}/iopcpu.lisp)
 # loadcore: IRX files made in the test loaded, relocated, linked and started

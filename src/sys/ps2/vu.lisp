@@ -134,13 +134,20 @@
 (defun isa.vu:vu-xgkick (cpu addr)
   "the GIF packet at quadword ADDR of VU1's data memory to PATH1, to its EOP tag"
   (declare (type isa.vu:vu cpu) (type (unsigned-byte 16) addr))
-  (let ((q (logand addr #x3FF)) (n 0))
-    (declare (type (unsigned-byte 32) q n))
-    (loop
-      (let ((a (+ (isa.vu:vu-data-base cpu) (* 16 q))))
-        (gif-path-qword 1 (bswap 64 (mem-read 64 a)) (bswap 64 (mem-read 64 (+ a 8)))))
-      (setq q (logand (+ q 1) #x3FF) n (+ n 1))
-      (when (or (gif-idle-p *gif1*) (>= n 1024)) (return))))
+  (let ((q (logand addr #x3FF)) (n 0) (dbase (isa.vu:vu-data-base cpu)))
+    (declare (type (unsigned-byte 32) q n dbase))
+    (if (gif-tracing-p)
+        (loop
+          (let ((a (+ dbase (ash q 4))))
+            (gif-path-qword 1 (bswap 64 (mem-read 64 a)) (bswap 64 (mem-read 64 (+ a 8)))))
+          (setq q (logand (+ q 1) #x3FF) n (+ n 1))
+          (when (or (gif-idle-p *gif1*) (>= n 1024)) (return)))
+        (loop
+          (let* ((chunk (min (- 1024 q) (- 1024 n)))
+                 (k (gif-qwords-bulk *gif1* *gsm* (+ dbase (ash q 4)) chunk 1)))
+            (declare (type (unsigned-byte 32) chunk k))
+            (setq q (logand (+ q k) #x3FF) n (+ n k))
+            (when (or (= k 0) (gif-idle-p *gif1*) (>= n 1024)) (return))))))
   nil)
 
 ;; VU1's registers in VU0's data memory, for its programs and macro mode (src/isa/vu/window.lisp)

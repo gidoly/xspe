@@ -97,71 +97,95 @@
   "channel CH's QWC quadwords from MADR to its peripheral, MADR and QWC following them, until they are sent or
    what it feeds takes no more (DMA-STOPPED-P) -> 1 when sent"
   (declare (type (unsigned-byte 8) ch))
-  (loop
-    (let ((qwc (d-qwc ch)))
-      (declare (type (unsigned-byte 32) qwc))
-      (when (= qwc 0) (return 1))
-      (when (dma-stopped-p ch) (return 0))
-      (let* ((madr (d-madr ch)) (f (dma-flat madr)) (done 0))
-        (declare (type (unsigned-byte 32) madr done) (type (unsigned-byte 64) f))
-        ;; a trace says each quadword (GIF-PATH-QWORD)
-        (when (and (= ch 2) (not (gif-tracing-p)))
-          (let ((rem (if (logbitp 31 madr)
-                         (ash (- #x4000 (logand madr #x3FF0)) -4)
-                         (ash (- +ram-size+ (logand madr (- +ram-size+ 16))) -4))))
-            (declare (type (unsigned-byte 32) rem))
-            (when (> rem 0)
-              (setq done (gif-image-bulk *gif3* *gsm* f (min qwc rem))))))
-        (if (> done 0)
-            (progn
-              (setf (d-madr ch) (wrap 32 (+ madr (ash done 4)))
-                    (d-qwc ch) (- qwc done))
-              (path3-sent done)
-              (setq *dma-qwords* (+ *dma-qwords* done)))
+  (let* ((base (dma-ch-base ch))
+         (madr-reg (+ base #x10))
+         (qwc-reg (+ base #x20)))
+    (declare (type (unsigned-byte 32) base madr-reg qwc-reg))
+    (loop
+      (let ((qwc (io-reg qwc-reg)))
+        (declare (type (unsigned-byte 32) qwc))
+        (when (= qwc 0) (return 1))
+        (when (dma-stopped-p ch) (return 0))
+        (let* ((madr (io-reg madr-reg)) (f (dma-flat madr))
+               (rem (if (logbitp 31 madr)
+                        (ash (- #x4000 (logand madr #x3FF0)) -4)
+                        (ash (- +ram-size+ (logand madr (- +ram-size+ 16))) -4)))
+               (chunk (min qwc rem))
+               (done 0))
+          (declare (type (unsigned-byte 32) madr rem chunk done) (type (unsigned-byte 64) f))
+          (cond
+            ;; GIF (ch 2): bulk PACKED / REGLIST / IMAGE transfer when not tracing
+            ((and (= ch 2) (> chunk 0) (not (gif-tracing-p)))
+             (let ((stop (if (or (path3-masked-p) (= *path3-beside* 1)) 1 0)))
+               (declare (type (unsigned-byte 1) stop))
+               (setq done (gif-qwords-bulk *gif3* *gsm* f chunk stop)))
+             (when (> done 0)
+               (setf (io-reg madr-reg) (wrap 32 (+ madr (ash done 4)))
+                     (io-reg qwc-reg) (- qwc done))
+               (path3-sent done)
+               (setq *dma-qwords* (+ *dma-qwords* done))))
+            ;; toSPR (ch 9): bulk guest-move from EE RAM/SPR to SPR
+            ((and (= ch 9) (> chunk 0))
+             (let* ((sadr-reg (+ base #x80))
+                    (sadr (io-reg sadr-reg))
+                    (srem (ash (- #x4000 (logand sadr #x3FF0)) -4))
+                    (k (min chunk srem)))
+               (declare (type (unsigned-byte 32) sadr-reg sadr srem k))
+               (guest-move (+ +spr-flat+ (logand sadr #x3FF0)) f (ash k 4))
+               (setf (io-reg sadr-reg) (logand (+ sadr (ash k 4)) #x3FF0)
+                     (io-reg madr-reg) (wrap 32 (+ madr (ash k 4)))
+                     (io-reg qwc-reg) (- qwc k))
+               (setq *dma-qwords* (+ *dma-qwords* k) done k)))
+            (t nil))
+          (when (= done 0)
             (let ((lo (qword-lo f)) (hi (qword-hi f)))
               (dma-sink ch lo hi)
-              (setf (d-madr ch) (wrap 32 (+ madr 16))
-                    (d-qwc ch) (- qwc 1))
+              (setf (io-reg madr-reg) (wrap 32 (+ madr 16))
+                    (io-reg qwc-reg) (- qwc 1))
               (case ch
                 (1 (unless (and (= lo 0) (= hi 0)) (path3-vif1-took)))        ; four NOPs are no work
                 (2 (path3-sent 1)))
-              (setq *dma-qwords* (+ *dma-qwords* 1))))))))
+              (setq *dma-qwords* (+ *dma-qwords* 1)))))))))
 
 (defun dma-source-chain (ch)
   "run channel CH's source chain from TADR: each tag sets MADR and QWC to its data and TADR to the next tag (or
    leaves it at an end), then the data go -> 0 at the chain's end, 1 at an IRQ tag with TIE, 2 when what the
    channel feeds takes no more (the tag's data left in MADR and QWC; *DMA-CHAIN-LAST* says the chain ends after them)"
   (declare (type (unsigned-byte 8) ch))
-  (let ((tte (logbitp 6 (d-chcr ch))) (tie (logbitp 7 (d-chcr ch))) (n 0))
-    (declare (type (unsigned-byte 32) n))
+  (let* ((base (dma-ch-base ch))
+         (chcr-reg base) (madr-reg (+ base #x10)) (qwc-reg (+ base #x20)) (tadr-reg (+ base #x30))
+         (chcr0 (io-reg chcr-reg))
+         (tte (logbitp 6 chcr0)) (tie (logbitp 7 chcr0)) (n 0))
+    (declare (type (unsigned-byte 32) base chcr-reg madr-reg qwc-reg tadr-reg chcr0 n))
     (loop
       (when (> n 1000000) (return 0))
       (setq n (+ n 1))
-      (let* ((tadr (d-tadr ch)) (f (dma-flat tadr)) (lo (qword-lo f)) (hi (qword-hi f))
+      (let* ((tadr (io-reg tadr-reg)) (f (dma-flat tadr)) (lo (qword-lo f)) (hi (qword-hi f))
              (qwc (ldb (byte 16 0) lo)) (id (ldb (byte 3 28) lo)) (irq (logbitp 31 lo))
-             (addr (ldb (byte 32 32) lo)) (after (wrap 32 (+ tadr 16))) (data after) (next tadr) (end nil))
-        (declare (type (unsigned-byte 32) tadr qwc id addr after data next))
-        (setf (d-chcr ch) (dpb (ldb (byte 16 16) lo) (byte 16 16) (d-chcr ch)))
+             (addr (ldb (byte 32 32) lo)) (after (wrap 32 (+ tadr 16))) (data after) (next tadr) (end nil)
+             (chcr (dpb (ldb (byte 16 16) lo) (byte 16 16) (io-reg chcr-reg))))
+        (declare (type (unsigned-byte 32) tadr qwc id addr after data next chcr))
         (case id
           (0 (setq data addr next after end t))                                   ; refe
-          (1 (setq next (wrap 32 (+ after (* 16 qwc)))))                          ; cnt
+          (1 (setq next (wrap 32 (+ after (ash qwc 4)))))                         ; cnt
           (2 (setq next addr))                                                    ; next
           ((3 4) (setq data addr next after))                                     ; ref, refs
-          (5 (let ((asp (ldb (byte 2 4) (d-chcr ch))))                            ; call
+          (5 (let ((asp (ldb (byte 2 4) chcr)))                                   ; call
                (if (>= asp 2)
                    (setq end t)
                    (progn
-                     (setf (dreg ch (+ #x40 (* #x10 asp))) (wrap 32 (+ after (* 16 qwc)))
-                           (d-chcr ch) (dpb (+ asp 1) (byte 2 4) (d-chcr ch)))
-                     (setq next addr)))))
-          (6 (let ((asp (ldb (byte 2 4) (d-chcr ch))))                            ; ret
+                     (setf (io-reg (+ base #x40 (ash asp 4))) (wrap 32 (+ after (ash qwc 4))))
+                     (setq chcr (dpb (+ asp 1) (byte 2 4) chcr)
+                           next addr)))))
+          (6 (let ((asp (ldb (byte 2 4) chcr)))                                   ; ret
                (if (= asp 0)
                    (setq end t)
-                   (progn
-                     (setf (d-chcr ch) (dpb (- asp 1) (byte 2 4) (d-chcr ch)))
-                     (setq next (dreg ch (+ #x40 (* #x10 (- asp 1)))))))))
+                   (let ((asp1 (- asp 1)))
+                     (declare (type (unsigned-byte 32) asp1))
+                     (setq chcr (dpb asp1 (byte 2 4) chcr)
+                           next (io-reg (+ base #x40 (ash asp1 4))))))))
           (t (setq end t)))                                                       ; end
-        (setf (d-madr ch) data (d-qwc ch) qwc (d-tadr ch) next)
+        (setf (io-reg chcr-reg) chcr (io-reg madr-reg) data (io-reg qwc-reg) qwc (io-reg tadr-reg) next)
         (when (and tte (<= ch 1))
           (vif-fifo-word ch (ldb (byte 32 0) hi))
           (vif-fifo-word ch (ldb (byte 32 32) hi)))
@@ -200,14 +224,21 @@
                    ((logbitp ch *dma-chain-last*)
                     (setq *dma-chain-last* (logand *dma-chain-last* (lognot (ash 1 ch)))))
                    ((= (dma-source-chain ch) 2) (setq done 0)))))
-        (8 ;; fromSPR, normal mode: SADR to MADR
-         (let ((a (d-madr 8)))
-           (dotimes (i (d-qwc 8))
-             (let ((s (+ +spr-flat+ (logand (d-sadr 8) #x3FF0))) (f (dma-flat a)))
-               (mem-write 64 f (mem-read 64 s)) (mem-write 64 (+ f 8) (mem-read 64 (+ s 8)))
-               (setf (d-sadr 8) (logand (+ (d-sadr 8) 16) #x3FF0)))
-             (setq a (wrap 32 (+ a 16))))
-           (setf (d-madr 8) a (d-qwc 8) 0)))
+        (8 ;; fromSPR, normal mode: SADR to MADR in bulk chunks
+         (let ((a (d-madr 8)) (sadr (d-sadr 8)) (qwc (d-qwc 8)))
+           (declare (type (unsigned-byte 32) a sadr qwc))
+           (loop while (> qwc 0) do
+             (let* ((rem (if (logbitp 31 a)
+                             (ash (- #x4000 (logand a #x3FF0)) -4)
+                             (ash (- +ram-size+ (logand a (- +ram-size+ 16))) -4)))
+                    (srem (ash (- #x4000 (logand sadr #x3FF0)) -4))
+                    (k (min qwc (min rem srem))))
+               (declare (type (unsigned-byte 32) rem srem k))
+               (guest-move (dma-flat a) (+ +spr-flat+ (logand sadr #x3FF0)) (ash k 4))
+               (setq sadr (logand (+ sadr (ash k 4)) #x3FF0)
+                     a (wrap 32 (+ a (ash k 4)))
+                     qwc (- qwc k))))
+           (setf (d-sadr 8) sadr (d-madr 8) a (d-qwc 8) 0)))
         (t (setf (d-qwc ch) 0)))
       done)))
 

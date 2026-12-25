@@ -1,0 +1,29 @@
+ok gif full bulk qwc
+ok gif full state parity
+ok gif stop-on-idle p1 qwc
+ok gif stop-on-idle p1 state
+ok gif stop-on-idle p2 qwc
+ok toSPR wrap SADR
+ok toSPR wrap MADR
+ok toSPR wrap QWC
+ok fromSPR wrap SADR
+ok fromSPR wrap MADR
+ok fromSPR wrap QWC
+ok toSPR+fromSPR roundtrip hash
+ok dmac ch2 normal MADR
+ok dmac ch2 normal QWC
+ok dmac ch2 normal state
+ok dmac ch1 chain+tte STR cleared
+ok dmac ch1 chain+tte ASP=0
+ok dmac ch1 chain+tte TADR=tail
+ok dmac ch1 chain+tte MADR=tail+32
+ok dmac ch1 chain+tte QWC=0
+ok dmac ch1 chain+tte ASR0
+ok dmac ch1 chain+tte ASR1
+ok dmac ch1 chain+tte vu1 data
+ok dmac ch1 chain+tte vif state
+ok dmac irq+tie stops at tag 1 TADR
+ok dmac refe MADR
+ok dmac refe TADR
+ok dmac refe QWC
+all pipeopt parity checks passed
