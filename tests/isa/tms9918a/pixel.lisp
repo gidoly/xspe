@@ -13,6 +13,8 @@
 (defun picture-line (y)
   "the line, by both"
   (declare (type u32 y))
+  (dotimes (i 16384) (setf (aref tms-before::*tms-vram* i) (aref *tms-vram* i)))
+  (dotimes (i 8) (setf (aref tms-before::*tms-regs* i) (aref *tms-regs* i)))
   (setq tms-before::*tms-status* *tms-status*)
   (tms-line y) (tms-before::tms-render-line y)
   (unless (= *tms-status* tms-before::*tms-status*) (setq *status-differs* (+ *status-differs* 1)))
@@ -21,7 +23,6 @@
   nil)
 
 (define-entry main "main" ()
-  (setq tms-before::*tms-vram* *tms-vram* tms-before::*tms-regs* *tms-regs*)
   (let ((bad 0))
     (declare (type u32 bad))
     (setq *status-differs* 0 *meet* 0 *fifth* 0)

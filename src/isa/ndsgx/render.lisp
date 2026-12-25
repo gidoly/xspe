@@ -99,7 +99,7 @@
   "the picture of the render list: the rear plane, every polygon (degenerate ones and those
    past the screen's bottom are not drawn), edge marking, fog"
   (declare (type prim gx))
-  (when (= (prim-bound gx) 0) (px-bind-textures gx) (setf (prim-bound gx) 1))
+  (when (= (gx-bound gx) 0) (px-bind-textures gx) (setf (gx-bound gx) 1))
   (px-bind-toon gx)
   (pass-bind gx)
   (gx-pass gx 0)

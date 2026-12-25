@@ -69,7 +69,7 @@
           (when (< wrong 6)
             (host-write-string "differs: command ") (host-write-hex (aref (gpu-fifo *rules*) 0) 8)
             (host-write-string ", pixels ") (host-write-udec (corner-differs)) (host-newline))
-          (replace (gpu-vram *rules*) (gpu-vram *hand*))
+          (dotimes (j +gpu-vram-words+) (setf (aref (gpu-vram *rules*) j) (aref (gpu-vram *hand*) j)))
           (setf (gpu-pixels *rules*) (gpu-pixels *hand*) (gpu-work *rules*) (gpu-work *hand*)))))
     (host-write-udec fills) (host-write-string " fills, ") (host-write-udec copies) (host-write-string " copies, ")
     (host-write-udec uploads) (host-write-string " uploads, ") (host-write-udec downloads) (host-write-string " downloads: ")

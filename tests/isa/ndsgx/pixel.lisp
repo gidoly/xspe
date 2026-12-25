@@ -198,7 +198,7 @@
       (stored (+ at x) x))
     (raster-span p y (if (= rim 1) y 255) 255)
     ;; the row for the graph: the inputs 0 to 7
-    (flet ((end (file i) (declare (type (simple-array (unsigned-byte 32) (*)) file) (type u8 i)) (aref file i)))
+    (macrolet ((end (file i) `(aref ,file ,i)))
       (let ((a (logior left (ash (pixel-len p) 9) (ash rim 18))) (w (logior w0 (ash w1 16)))
             (c (logior (end (pixel-end-c p) 0) (ash (end (pixel-end-c p) 1) 9) (ash (end (pixel-end-c p) 2) 18)))
             (d (logior (end (pixel-end-c p) 3) (ash (end (pixel-end-c p) 4) 9) (ash (end (pixel-end-c p) 5) 18)))
@@ -239,7 +239,7 @@
   (declare (type u32 addr))
   (let ((i (ash addr -1)) (p *px*))
     (declare (type u32 i))
-    (flet ((two (file k) (declare (type (simple-array (unsigned-byte 16) (*)) file) (type u32 k)) (logior (aref file k) (ash (aref file (+ k 1)) 16))))
+    (macrolet ((two (file k) `(let ((f ,file) (j ,k)) (declare (type u32 j)) (logior (aref f j) (ash (aref f (+ j 1)) 16)))))
       (cond ((< i 262144) (two (pixel-texture p) (logand i #x3FFFE)))
             ((< i 393216) (two (pixel-palette p) (- (logand i #x7FFFE) 262144)))
             ((< i 393248) (two (pixel-toon p) (- (logand i #x7FFFE) 393216)))

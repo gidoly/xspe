@@ -108,7 +108,10 @@
 
 (defun same-again ()
   "what the rules drew made as the hand's, so that a fault is counted once"
-  (replace (gx-col *rules*) (gx-col *hand*)) (replace (gx-dep *rules*) (gx-dep *hand*)) (replace (gx-att *rules*) (gx-att *hand*))
+  (dotimes (i 65536)
+    (setf (aref (gx-col *rules*) i) (aref (gx-col *hand*) i)
+          (aref (gx-dep *rules*) i) (aref (gx-dep *hand*) i)
+          (aref (gx-att *rules*) i) (aref (gx-att *hand*) i)))
   (setf (gx-pixels *rules*) (gx-pixels *hand*) (gx-draws *rules*) (gx-draws *hand*))
   nil)
 

@@ -37,8 +37,7 @@
   (upper (prim-file 10) :type (simple-array (unsigned-byte 32) (10))) (lower (prim-file 10) :type (simple-array (unsigned-byte 32) (10)))
   (crossed 0 :type u32)
   (above (prim-file 2) :type (simple-array (unsigned-byte 32) (2))) (below (prim-file 2) :type (simple-array (unsigned-byte 32) (2)))
-  (end-x (prim-file 2) :type (simple-array (unsigned-byte 32) (2))) (down (prim-file 2) :type (simple-array (unsigned-byte 32) (2)))
-  (bound 0 :type u32))     ; 1: the textures have been taken (PX-BIND-TEXTURES)
+  (end-x (prim-file 2) :type (simple-array (unsigned-byte 32) (2))) (down (prim-file 2) :type (simple-array (unsigned-byte 32) (2))))
 
 (defregs prim
   (vx :count 10 :width 9 :slot prim-vx) (vy :count 10 :width 8 :slot prim-vy) (vz :count 10 :width 24 :slot prim-vz)

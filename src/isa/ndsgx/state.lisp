@@ -143,6 +143,7 @@
   (rraw (make-array 144 :element-type '(unsigned-byte 8) :initial-element 0) :type (simple-array (unsigned-byte 8) (144)))
   (render-disp-cnt 0 :type u32)
   (render-changed 1 :type u8)            ; 1: the picture is drawn again at the next line 214
+  (bound 0 :type u32)                    ; 1: the textures have been taken (PX-BIND-TEXTURES)
   ;; the commands that wait for the swap
   (wait-cmd (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0) :type (simple-array (unsigned-byte 8) (65536)))
   (wait-param (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (65536)))
