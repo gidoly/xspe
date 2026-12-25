@@ -593,7 +593,7 @@
     (setf (ct tag ty) tag (ct complete ty) 0)
     (setq s (psym-new tag ty +cs-typedef+))
     (sc-bind tag s 1))
-  (setf (ps align) save-al (ps packed) save-pk)
+  (setf (ps align) save-al (ps packed) save-pk (ps attr) save-attr)
   (setq *v* ty))
 (defact a-st-define
   ;; a definition: a new type unless an incomplete one of this scope
@@ -608,13 +608,13 @@
 (defact a-st-layout
   (when (> (ps align) salign) (setq salign (ps align)))
   (when (/= (ps packed) 0) (setq spacked 1))
-  (setf (ps align) save-al (ps packed) save-pk)
+  (setf (ps align) save-al (ps packed) save-pk (ps attr) save-attr)
   (struct-layout kind ty mk (floor (- (ps nstk) mk) 5) salign spacked spack)
   (setq *v* ty))
 
 ;; the members, 5 entries each on the stack: name, type, alignas/aligned, bit-field width + 1 (0 plain), packed
-(defact a-sd0 (setf (ps align) 0 (ps packed) 0))
-(defact a-sd1 (setq dty (ds ty) dal (max (ds align) (ps align)) dpk (ps packed)))
+(defact a-sd0 (setf (ps align) 0 (ps packed) 0 (ps attr) 0))
+(defact a-sd1 (setq dty (ds ty) dal (max (ds align) (ps align)) dpk (ps packed) dattr (ps attr)))
 (defact a-sd-anon
   ;; C11 6.7.2.1p13: an anonymous struct or union member (must have no tag)
   (let* ((uq (ct uq dty)) (uk (ct kind uq)))
@@ -623,7 +623,7 @@
       (spush 0) (spush dty) (spush dal) (spush 0) (spush dpk))))
 (defact a-m0
   (setq name 0 fty 0 fw 0)
-  (setf (ps align) dal (ps packed) dpk))
+  (setf (ps align) dal (ps packed) dpk (ps attr) dattr))
 (defact a-m-unnamed (setq fty dty))
 (defact a-m-declare (setq *d-base* dty *d-want* 0 *d-named* 1))
 (defact a-m-named (setq fty *v* name (ds name)))
@@ -674,7 +674,8 @@
 (defact a-ptr
   (chain-link)
   (when (and (/= (logand (ps attr) +cs-attr-sysv+) 0) (= (ct kind base) +ct-func+))
-    (setf (ct abi base) 1))
+    (setf (ct abi base) 1)
+    (setf (ps attr) (logand (ps attr) (logxor #xFF +cs-attr-sysv+))))
   (setq base (ct-ptr base) q 0))
 (defact a-ptr-const (setq q (logior q +cq-const+)))
 (defact a-ptr-volatile (setq q (logior q +cq-volatile+)))
@@ -768,7 +769,9 @@
   (when (= want 1) (setf (ps np) np))
   (setq *v* ty))
 
+(defact a-tn0 (setf (ps attr) 0))
 (defact a-tn (setq *d-base* (ds ty) *d-want* 0 *d-named* 0))
+(defact a-tn-end (setf (ps attr) save-attr))
 
 ;;; ---- actions: initialisers ------------------------------------------------------------------------------------
 
@@ -1188,7 +1191,7 @@ parameter-list = < a-pl0 >
                 declarator < a-param-ty > attributes < a-param > ( ',' | ~ < a-done > ) ) }
         < a-pl-restore > ')' < a-pl-fn > ) ;
 type-name = < a-deeper > type-name-in < a-shallower > ;
-type-name-in = declaration-specifiers < a-tn > declarator ;
+type-name-in = < a-tn0 > declaration-specifiers < a-tn > declarator < a-tn-end > ;
 initializer = < a-deeper > initializer-in < a-shallower > ;
 initializer-in =
     '{' ( ~ ? q-empty-scalar ? '}' < a-zero >
@@ -1238,15 +1241,16 @@ initializer-in =
                  ("static-assert-declaration" (t0 0) (v 0 (signed-byte 64)) (mtok 0) (mlen 0))
                  ("struct-specifier"
                   (kind *skind*) (tag 0) (ty 0) (s 0) (spack (pp-pack-at (ps i))) (save-al (ps align))
-                  (save-pk (ps packed) (unsigned-byte 8)) (salign (ps dalign)) (spacked 0 (unsigned-byte 8))
-                  (mk 0))
-                 ("struct-declaration" (dty 0) (dal 0) (dpk 0 (unsigned-byte 8)) (name 0) (fty 0) (fw 0)
-                  (done 0) (ty0 *st-ty*))
+                  (save-pk (ps packed) (unsigned-byte 8)) (save-attr (ps attr) (unsigned-byte 8))
+                  (salign (ps dalign)) (spacked 0 (unsigned-byte 8)) (mk 0))
+                 ("struct-declaration" (dty 0) (dal 0) (dpk 0 (unsigned-byte 8)) (dattr 0 (unsigned-byte 8))
+                  (name 0) (fty 0) (fw 0) (done 0) (ty0 *st-ty*))
                  ("enum-specifier" (tag 0) (ty 0) (s 0) (fixed 0) (v 0 (signed-byte 64)) (neg 0) (name 0))
                  ("declarator-in" (base *d-base*) (want *d-want*) (named *d-named*) (name 0) (ntok 0) (q 0) (end 0))
                  ("suffixes-in" (base *sfx-base*) (want *sfx-want*) (n -1 (signed-byte 64)) (ty 0))
                  ("parameter-list" (ret *pl-ret*) (want *pl-want*) (saved-attr 0) (variadic 0) (np 0) (mk 0)
                   (ty 0) (pty 0) (name 0) (nt 0) (done 0))
+                 ("type-name-in" (save-attr (ps attr) (unsigned-byte 8)))
                  ("initializer-in" (t0 (ps i)) (ty *init-ty*) (mk 0) (pos 0) (end 0) (at (ct-unqual *init-ty*))
                   (et 0) (desig 0) (last 0) (cur 0) (dn 0) (ix 0 (signed-byte 64)) (colon 0))
                  ("declaration" (top *top*) (t0 (ps i)) (mk (lmark)) (dty 0) (stc 0) (dreg 0) (tls 0) (dinl 0)

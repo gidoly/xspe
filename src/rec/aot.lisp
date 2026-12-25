@@ -268,6 +268,9 @@
            (defun aot-win64-int-reg (k) (declare (type u8 k) (ignore k)) 0)
            (defun rec-aot-win64-hcall-pre () nil)
            (defun rec-aot-win64-hcall-post () nil)
+           (defun aot-win64-sysv-save-bytes () 0)
+           (defun rec-aot-win64-sysv-save () nil)
+           (defun rec-aot-win64-sysv-restore () nil)
            (defun rec-aot-emit-win64-thunk () (rec-aot-emit-thunk))))))
 (define-aot-win64-helpers)
 
@@ -1875,6 +1878,8 @@
             (when (and (aot-host-is :x86-64) (> count 0))
               (rec-aot-drop-args count)))
           (progn
+            (when (aot-win64-active-p)
+              (rec-aot-win64-sysv-save))
             (loop
               (when (>= a nsig) (return))
               (let ((c (mem-read 8 (+ sig a))) (g (- a 2)))
@@ -1908,9 +1913,13 @@
               (when (aot-host-is :x86-64)
                 ;; the rsp the call into C kept is at [rsp + 24 + the stack arguments]; the landing's pushes are
                 ;; below the frame's rsp
-                (rec-aot-eh-note start 1 (+ 24 (* 16 (ash (+ count 1) -1))) (if (= *rec-eh-pad-pc* 0) 8 40))))
+                (rec-aot-eh-note start 1 (+ 24 (if (aot-win64-active-p) (aot-win64-sysv-save-bytes) 0)
+                                             (* 16 (ash (+ count 1) -1)))
+                                 (if (= *rec-eh-pad-pc* 0) 8 40))))
             (when (and (aot-host-is :x86-64) (> count 0))
-              (rec-aot-drop-args count)))))
+              (rec-aot-drop-args count))
+            (when (aot-win64-active-p)
+              (rec-aot-win64-sysv-restore)))))
     (let* ((r (mem-read 8 sig))
            (rdb (aot-sig-deref-bytes r)))
       (declare (type u8 r rdb))

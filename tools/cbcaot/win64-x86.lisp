@@ -8,7 +8,13 @@
 
 (defmacro define-cbcaot-win64-x86 ()
   (let* ((wregs (mapcar (lambda (r) (abi-reg-number 'win64 r)) (abi-args 'win64 :int)))
-         (nflt (length (abi-args 'win64 :float))))
+         (nflt (length (abi-args 'win64 :float)))
+         (xmm-entry (find "XMM" (abi 'win64 :callee-saved-bits)
+                          :key (lambda (e) (symbol-name (first e))) :test #'string-equal))
+         (xmm-lo (second xmm-entry))
+         (xmm-hi (third xmm-entry))
+         (xmm-stride (ash (fifth xmm-entry) -3))
+         (xmm-frame (* (1+ (- xmm-hi xmm-lo)) xmm-stride)))
     `(progn
        (defun rec-aot-win64-hcall-pre ()
          "allocate 32-byte Win64 home/shadow space before a host call"
@@ -18,6 +24,22 @@
        (defun rec-aot-win64-hcall-post ()
          "release 32-byte Win64 home/shadow space after a host call"
          (rec-x86 (rec-form add.r/m64.imm8) 0 4 0 32)
+         nil)
+
+       (defun aot-win64-sysv-save-bytes () ,xmm-frame)
+
+       (defun rec-aot-win64-sysv-save ()
+         "save Win64 callee-saved XMM registers (DEFABI win64 :callee-saved-bits) before a sysv_abi host call"
+         (rec-x86 (rec-form sub.r/m64.imm32) 0 4 0 ,xmm-frame)
+         ,@(loop for r from xmm-lo to xmm-hi for off from 0 by xmm-stride
+                 collect `(rec-x86-at (rec-form movdqu.xmm/m128.xmm) ,r 4 ,off 0))
+         nil)
+
+       (defun rec-aot-win64-sysv-restore ()
+         "restore Win64 callee-saved XMM registers after a sysv_abi host call"
+         ,@(loop for r from xmm-lo to xmm-hi for off from 0 by xmm-stride
+                 collect `(rec-x86-at (rec-form movdqu.xmm.xmm/m128) ,r 4 ,off 0))
+         (rec-x86 (rec-form add.r/m64.imm32) 0 4 0 ,xmm-frame)
          nil)
 
        (defun rec-aot-emit-win64-thunk ()
