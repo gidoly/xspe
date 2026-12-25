@@ -786,6 +786,15 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_pe_runtime_above_image
                         -P ${cc_t}/pe_runtime_above_image.cmake)
             endif()
+            if(WIN32 AND TARGET ctil AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+                add_test(NAME xcc_kit_a2600
+                    COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
+                        -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+                        -DCC=${CMAKE_C_COMPILER} -DPYTHON=${Python3_EXECUTABLE}
+                        -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_kit_a2600
+                        -P ${cc_t}/kit_a2600_win64.cmake)
+                set_tests_properties(xcc_kit_a2600 PROPERTIES TIMEOUT 300 SKIP_REGULAR_EXPRESSION "SKIP:")
+            endif()
         endif()
     endif()
     if(TARGET cbcaot_rv64)

@@ -47,6 +47,18 @@ FILE *stdin = &g_in;
 FILE *stdout = &g_out;
 FILE *stderr = &g_err;
 
+/* MinGW-w64's <stdio.h> expands stdin/stdout/stderr to __acrt_iob_func(0/1/2) on Windows. */
+FILE *__acrt_iob_func(unsigned idx)
+{
+	if (idx == 0)
+		return &g_in;
+	if (idx == 1)
+		return &g_out;
+	if (idx == 2)
+		return &g_err;
+	return 0;
+}
+
 /* sys.c's hook: called when the program ends */
 extern void (*__xcc_at_exit_flush)(void);
 
@@ -410,6 +422,7 @@ int feof(FILE *f) { return (f->flags & F_EOF) != 0; }
 int ferror(FILE *f) { return (f->flags & F_ERR) != 0; }
 void clearerr(FILE *f) { f->flags &= ~(F_EOF | F_ERR); }
 int fileno(FILE *f) { return f->fd; }
+int _fileno(FILE *f) { return f->fd; }
 
 int
 setvbuf(FILE *restrict f, char *restrict b, int m, size_t n)

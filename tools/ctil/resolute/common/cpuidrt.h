@@ -14,7 +14,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#if (defined(__x86_64__) || defined(__i386__)) && defined(__GNUC__)
+#if (defined(__x86_64__) || defined(__i386__)) && defined(__GNUC__) && !defined(__xspe_cc__)
 #include <cpuid.h>
 
 uint32_t CTIL_N(host_cpuid_ok)(void) { return 1; }

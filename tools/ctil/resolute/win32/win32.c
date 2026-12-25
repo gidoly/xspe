@@ -488,6 +488,10 @@ static int win32_open_crt(const char *p, int flags, int mode)
 
 static FILE *win32_fopen(const char *p, const char *mode)
 {
+#ifdef __xspe_cc__
+	/* xcc links its own libc/stdio.c whose FILE layout differs from UCRT's _wfopen. */
+	return fopen(p, mode);
+#else
 	wchar_t sb[512], wm[16], *hb = NULL;
 	const wchar_t *wp = win32_wide_path(p, sb, sizeof sb / sizeof sb[0], &hb);
 	size_t i;
@@ -502,6 +506,7 @@ static FILE *win32_fopen(const char *p, const char *mode)
 	f = _wfopen(wp, wm);
 	free(hb);
 	return f;
+#endif
 }
 
 static HANDLE win32_create_file(const char *p, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp,
