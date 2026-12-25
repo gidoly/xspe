@@ -15,7 +15,7 @@
     (:needs :function "inplace_merge" (:header "algorithm" :clause "[alg.merge]"))
     (:needs :function "equal" (:header "algorithm" :clause "[alg.equal]"))
     (:needs :function "lexicographical_compare_three_way" (:header "algorithm" :clause "[alg.three.way]"))
-    (:needs :function "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
+    (:needs :object "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
     (:needs :variable "uses_allocator_v" (:header "memory" :clause "[allocator.uses.trait]"))
     (:needs :class "uses_allocator" (:header "memory" :clause "[allocator.uses.trait]"))
     (:needs :class "from_range_t" (:header "ranges" :clause "[range.utility.conv.general]"))

@@ -1330,14 +1330,14 @@
        (:field "v_" ("variant" I S)))
       (:public
        (:ctor () (:requires ("default_initializable" I) :defaulted t))
-       (:ctor ((i I)) (:constexpr t) (:init ("v_" (tcall "in_place_type" (I)) ("std::move" i))))
-       (:ctor ((s S)) (:constexpr t) (:init ("v_" (tcall "in_place_type" (S)) ("std::move" s))))
+       (:ctor ((i I)) (:constexpr t) (:init ("v_" (make ("in_place_type_t" I)) ("std::move" i))))
+       (:ctor ((s S)) (:constexpr t) (:init ("v_" (make ("in_place_type_t" S)) ("std::move" s))))
        (:ctor ((x (:ref (:const ("common_iterator" I2 S2)))))
          (:template ((:type I2) (:type S2)) :constexpr t
           :requires (and ("convertible_to" (:ref (:const I2)) I) ("convertible_to" (:ref (:const S2)) S)))
          (:init ("v_" (if (= (mcall (field x "v_") "index") 0)
-                          (make ("variant" I S) (tcall "in_place_index" (0)) (tcall "std::get" (0) (field x "v_")))
-                          (make ("variant" I S) (tcall "in_place_index" (1)) (tcall "std::get" (1) (field x "v_")))))))
+                          (make ("variant" I S) (make ("in_place_index_t" 0)) (tcall "std::get" (0) (field x "v_")))
+                          (make ("variant" I S) (make ("in_place_index_t" 1)) (tcall "std::get" (1) (field x "v_")))))))
        (:method "operator=" ((x (:ref (:const ("common_iterator" I2 S2))))) (:ref "common_iterator")
          (:template ((:type I2) (:type S2)) :constexpr t
           :requires (and ("convertible_to" (:ref (:const I2)) I) ("convertible_to" (:ref (:const S2)) S)

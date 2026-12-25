@@ -41,11 +41,12 @@
         (:field "at_" (:ptr "__list_links") :default (null-ptr))
         (:ctor () (:noexcept t) (progn))
         (:ctor ((at (:ptr "__list_links"))) (:explicit t :noexcept t) (:init ("at_" at)))
-        (:ctor ((x (:ref (:const ("basic_iterator" nil))))) (:noexcept t :requires Const)
+        (:ctor ((x (:ref (:const ("basic_iterator" Other)))))
+          (:template ((:value Other :bool)) :noexcept t :requires (and Const (not Other)))
           (:init ("at_" (field x "at_"))))
         (:method "operator*" () "reference" (:const t)
           (ret (field (deref (cast (:ptr ("__list_node" T)) (@ "at_"))) "value")))
-        (:method "operator->" () "pointer" (:const t) (ret (addr (op "*" this))))
+        (:method "operator->" () "pointer" (:const t) (ret (addr (op "*" (deref this)))))
         (:method "operator++" () (:ref "basic_iterator") ()
           (op "=" (@ "at_") (field (deref (@ "at_")) "next"))
           (ret (deref this)))
@@ -416,7 +417,7 @@
 
     (:needs :function "equal" (:header "algorithm" :clause "[alg.equal]"))
     (:needs :function "lexicographical_compare_three_way" (:header "algorithm" :clause "[alg.three.way]"))
-    (:needs :function "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
+    (:needs :object "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
     (:function "operator==" ((x (:ref (:const ("list" T Allocator)))) (y (:ref (:const ("list" T Allocator))))) :bool
       (:clause "[list.syn]" :template ((:type T) (:type Allocator)))
       (ret (and (= (mcall x "size") (mcall y "size")) ("equal" (mcall x "begin") (mcall x "end") (mcall y "begin")))))

@@ -40,11 +40,12 @@
         (:field "pos_" :size :default 0)
         (:ctor () (:noexcept t) (progn))
         (:ctor ((map (:ptr (:ptr T))) (pos :size)) (:noexcept t) (:init ("map_" map) ("pos_" pos)))
-        (:ctor ((x (:ref (:const ("basic_iterator" nil))))) (:noexcept t :requires Const)
+        (:ctor ((x (:ref (:const ("basic_iterator" Other)))))
+          (:template ((:value Other :bool)) :noexcept t :requires (and Const (not Other)))
           (:init ("map_" (field x "map_")) ("pos_" (field x "pos_"))))
         (:method "operator*" () "reference" (:const t)
           (ret (deref (p+ (deref (p+ (@ "map_") (truncate (@ "pos_") "block"))) (rem (@ "pos_") "block")))))
-        (:method "operator->" () "pointer" (:const t) (ret (addr (op "*" this))))
+        (:method "operator->" () "pointer" (:const t) (ret (addr (op "*" (deref this)))))
         (:method "operator++" () (:ref "basic_iterator") ()
           (op "=" (@ "pos_") (+ (@ "pos_") 1))
           (ret (deref this)))
@@ -403,7 +404,7 @@
 
     (:needs :function "equal" (:header "algorithm" :clause "[alg.equal]"))
     (:needs :function "lexicographical_compare_three_way" (:header "algorithm" :clause "[alg.three.way]"))
-    (:needs :function "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
+    (:needs :object "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
     (:function "operator==" ((x (:ref (:const ("deque" T Allocator)))) (y (:ref (:const ("deque" T Allocator))))) :bool
       (:clause "[deque.syn]" :template ((:type T) (:type Allocator)))
       (ret (and (= (mcall x "size") (mcall y "size")) ("equal" (mcall x "begin") (mcall x "end") (mcall y "begin")))))

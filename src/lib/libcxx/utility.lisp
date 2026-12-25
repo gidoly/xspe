@@ -159,8 +159,8 @@
       (:method "size" () :size (:static t :constexpr t :noexcept t) (ret (sizeof-pack I))))
     (:alias "index_sequence" (:clause "[utility.syn]" :template ((:value-pack I :size)))
       ("integer_sequence" :size (expand I)))
-    ;; 0 ... N-1, by counting N down to 0
-    (:class "__count" (:clause "[intseq.make]" :template ((:type T) (:value N T) (:value-pack I T)))
+    ;; 0 ... N-1, by counting N down to 0; N is a size here, as a value of type T cannot be specialized
+    (:class "__count" (:clause "[intseq.make]" :template ((:type T) (:value N :size) (:value-pack I T)))
       (:alias "type" () (:dep ("__count" T (- N 1) (- N 1) (expand I)) "type")))
     (:class "__count" (:clause "[intseq.make]" :template ((:type T) (:value-pack I T)) :specializes (T 0 (expand I)))
       (:alias "type" () ("integer_sequence" T (expand I))))
@@ -389,14 +389,15 @@
     (:needs :variable "weak_ordering::less" (:header "compare" :clause "[cmp.weakord]"))
     (:needs :variable "weak_ordering::greater" (:header "compare" :clause "[cmp.weakord]"))
     (:needs :variable "weak_ordering::equivalent" (:header "compare" :clause "[cmp.weakord]"))
-    (:function "__synth_three_way" ((a (:ref (:const T))) (b (:ref (:const U)))) :auto
-      (:clause "[expos.only.entity]" :template ((:type T) (:type U)) :constexpr t
-       :requires (requires () (:expr (op "<" a b)) (:expr (op "<" b a))))
-      (if-constexpr ("three_way_comparable_with" T U)
-        (ret (op "<=>" a b))
-        (progn (when (op "<" a b) (ret "weak_ordering::less"))
-               (when (op "<" b a) (ret "weak_ordering::greater"))
-               (ret "weak_ordering::equivalent"))))
+    (:object "__synth_three_way" (:clause "[expos.only.entity]")
+      (:call ((a (:ref (:const T))) (b (:ref (:const U)))) :auto
+        (:template ((:type T) (:type U)) :constexpr t
+         :requires (requires () (:expr (op "<" a b)) (:expr (op "<" b a))))
+        (if-constexpr ("three_way_comparable_with" T U)
+          (ret (op "<=>" a b))
+          (progn (when (op "<" a b) (ret "weak_ordering::less"))
+                 (when (op "<" b a) (ret "weak_ordering::greater"))
+                 (ret "weak_ordering::equivalent")))))
     (:alias "__synth_three_way_result" (:clause "[expos.only.entity]" :template ((:type T) (:type U :default T)))
       (:decltype ("__synth_three_way" (tcall "declval" ((:ref T))) (tcall "declval" ((:ref U))))))
     (:function "operator<=>" ((x (:ref (:const ("pair" T1 T2)))) (y (:ref (:const ("pair" U1 U2)))))
@@ -417,7 +418,7 @@
                              :key :struct)
       (:alias "type" () T2))
     ;; the element I of a pair, for get and apply
-    (:function "__get_element" ((p (:ref ("pair" T1 T2)))) :decltype-auto
+    (:function "__get_element" ((p (:ref ("pair" T1 T2)))) (:ref :auto)
       (:clause "[pair.astuple]" :template ((:value I :size) (:type T1 :default :void) (:type T2 :default :void))
        :constexpr t :noexcept t)
       (if-constexpr (= I 0) (ret (field p "first")) (ret (field p "second"))))

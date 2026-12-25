@@ -1,5 +1,5 @@
 107 headers, 0 refusals, 5 names promised and not yet declared
-14476 declarations, 1935 refused
+14510 declarations, 1935 refused
 any: std::twice: duplicate FUNCTION std::twice (also in any)
 any: std::pair: duplicate name std::pair (also in utility)
 any: std::shared::twice: duplicate METHOD std::shared::twice (also in any)

@@ -6,7 +6,7 @@
 (defcxx "array" (:clause "[array]" :uses ("type_traits" "concepts" "utility" "iterator" "ranges" "initializer_list"
                                           "stdexcept" "compare" "algorithm" "tuple"))
   (:namespace "std"
-    (:needs :function "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
+    (:needs :object "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
     (:needs :class "tuple_size" (:header "tuple" :clause "[tuple.helper]"))
     (:needs :class "tuple_element" (:header "tuple" :clause "[tuple.helper]"))
 
@@ -70,15 +70,15 @@
       (:method "empty" () :bool (:constexpr t :const t :noexcept t :nodiscard t) (ret (= N 0)))
       (:method "size" () "size_type" (:constexpr t :const t :noexcept t) (ret N))
       (:method "max_size" () "size_type" (:constexpr t :const t :noexcept t) (ret N))
-      (:method "operator[]" ((n "size_type")) "reference" (:constexpr t) (ret (deref (p+ (@ "elems_") n))))
-      (:method "operator[]" ((n "size_type")) "const_reference" (:constexpr t :const t)
-        (ret (deref (p+ (@ "elems_") n))))
-      (:method "at" ((n "size_type")) "reference" (:constexpr t :throws ("out_of_range"))
-        (when (>= n N) (throw (make "out_of_range" (text "array::at"))))
-        (ret (deref (p+ (@ "elems_") n))))
-      (:method "at" ((n "size_type")) "const_reference" (:constexpr t :const t :throws ("out_of_range"))
-        (when (>= n N) (throw (make "out_of_range" (text "array::at"))))
-        (ret (deref (p+ (@ "elems_") n))))
+      (:method "operator[]" ((pos "size_type")) "reference" (:constexpr t) (ret (deref (p+ (@ "elems_") pos))))
+      (:method "operator[]" ((pos "size_type")) "const_reference" (:constexpr t :const t)
+        (ret (deref (p+ (@ "elems_") pos))))
+      (:method "at" ((pos "size_type")) "reference" (:constexpr t :throws ("out_of_range"))
+        (when (>= pos N) (throw (make "out_of_range" (text "array::at"))))
+        (ret (deref (p+ (@ "elems_") pos))))
+      (:method "at" ((pos "size_type")) "const_reference" (:constexpr t :const t :throws ("out_of_range"))
+        (when (>= pos N) (throw (make "out_of_range" (text "array::at"))))
+        (ret (deref (p+ (@ "elems_") pos))))
       (:method "front" () "reference" (:constexpr t) (ret (deref (@ "elems_"))))
       (:method "front" () "const_reference" (:constexpr t :const t) (ret (deref (@ "elems_"))))
       (:method "back" () "reference" (:constexpr t) (ret (deref (p+ (@ "elems_") (- N 1)))))
@@ -139,7 +139,7 @@
 
     (:needs :function "equal" (:header "algorithm" :clause "[alg.equal]"))
     (:needs :function "lexicographical_compare_three_way" (:header "algorithm" :clause "[alg.three.way]"))
-    (:needs :function "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
+    (:needs :object "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
     (:function "operator==" ((x (:ref (:const ("array" T N)))) (y (:ref (:const ("array" T N))))) :bool
       (:clause "[array.syn]" :template ((:type T) (:value N :size)) :constexpr t)
       (ret (and (= (mcall x "size") (mcall y "size")) ("equal" (mcall x "begin") (mcall x "end") (mcall y "begin")))))

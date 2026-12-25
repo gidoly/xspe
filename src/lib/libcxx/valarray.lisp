@@ -466,7 +466,7 @@
              (ret where))))
        (:method "indices_" ((selection (:ref (:const ("valarray" :size))))) ("valarray" :size) (:const t)
          (ret selection))))
-    (:guide "valarray" ((p (:ref (:const (:array T N)))) (n :size)) ("valarray" T)
+    (:guide "valarray" ((p (:ref (:const (:array T N)))) (count :size)) ("valarray" T)
       (:clause "[template.valarray]" :template ((:type T) (:value N :size))))
     (:function "operator*" ((x (:ref (:const ("valarray" T)))) (y (:ref (:const ("valarray" T))))) ("valarray" T)
       (:clause "[valarray.binary]" :template ((:type T)) :mandates (requires ((v T)) (:expr (op "*" v v) :returns ("convertible_to" T))))

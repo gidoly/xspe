@@ -723,7 +723,8 @@
               (op "++" result))
             (op "++" first))
           (ret result))
-        (if-constexpr (and ("forward_iterator" O) ("same_as" ("iter_value_t" I) ("iter_value_t" O)))
+        (if-constexpr (requires () (:nested ("forward_iterator" O))
+                       (:nested ("same_as" ("iter_value_t" I) ("iter_value_t" O))))
           (progn
             (op "=" (deref result) (deref first))
             (op "++" first)
@@ -766,7 +767,8 @@
               (op "++" result))
             (op "++" first))
           (ret result))
-        (if-constexpr (and ("forward_iterator" O) ("same_as" ("iter_value_t" I) ("iter_value_t" O)))
+        (if-constexpr (requires () (:nested ("forward_iterator" O))
+                       (:nested ("same_as" ("iter_value_t" I) ("iter_value_t" O))))
           (progn
             (op "=" (deref result) (deref first))
             (op "++" first)
@@ -2818,7 +2820,7 @@
             (declare (type I tail))
             (ret (make ("optional" (:decltype ("ranges::fold_right" first last
                         (make ("iter_value_t" I) (deref first)) f)))
-                       (field "std::in_place" "value")
+                       "std::in_place"
                        ("ranges::fold_right" ("std::move" first) tail (make ("iter_value_t" I) (deref tail))
                          ("std::move" f))))))
         (:call ((r (:rref R)) (f F)) :auto
@@ -2861,7 +2863,7 @@
           (let ((init
             (make ("optional"
               (:decltype ("ranges::fold_left" ("std::move" first) last (make ("iter_value_t" I) (deref first)) f)))
-                (field "std::in_place" "value") (deref first))))
+                "std::in_place" (deref first))))
             (declare (type
               ("optional"
                 (:decltype ("ranges::fold_left" ("std::move" first) last (make ("iter_value_t" I) (deref first))

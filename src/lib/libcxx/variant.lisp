@@ -13,7 +13,7 @@
       (:field "tail" ("__vunion" (:pack Rest)))
       (:ctor () (:constexpr t) (progn))
       (:dtor (:constexpr t) (progn)))
-    (:function "__vget" ((u (:ref U))) :decltype-auto
+    (:function "__vget" ((u (:ref U))) (:ref :auto)
       (:clause "[variant.get]" :template ((:value I :size) (:type U :default :void)) :constexpr t :noexcept t)
       (if-constexpr (= I 0)
         (ret (field u "head"))
@@ -81,6 +81,8 @@
                (tcall "__move_from" ((+ I 1)) from)))))
       (:public
        (:method "__store" () (:ref ("__vunion" (:pack Types))) (:constexpr t :noexcept t) (ret (@ "store_")))
+       (:method "__store" () (:ref (:const ("__vunion" (:pack Types)))) (:constexpr t :const t :noexcept t)
+         (ret (@ "store_")))
        (:ctor () (:constexpr t :noexcept ("is_nothrow_default_constructible_v" (:dep ("variant_alternative" 0 "variant") "type"))
                   :requires ("is_default_constructible_v" (:dep ("variant_alternative" 0 "variant") "type")))
          (tcall "__construct" (0)))

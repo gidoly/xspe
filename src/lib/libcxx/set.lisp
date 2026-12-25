@@ -155,7 +155,7 @@
         (ret (- n (mcall c "size")))))
     (:needs :function "equal" (:header "algorithm" :clause "[alg.equal]"))
     (:needs :function "lexicographical_compare_three_way" (:header "algorithm" :clause "[alg.three.way]"))
-    (:needs :function "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
+    (:needs :object "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
     (:function "operator==" ((x (:ref (:const ("set" Key Compare Allocator))))
                              (y (:ref (:const ("set" Key Compare Allocator))))) :bool
       (:clause "[associative.set.syn]" :template ((:type Key) (:type Compare) (:type Allocator)))
@@ -283,7 +283,7 @@
       ;; a hint changes only the time taken, and is not used
       (:method "emplace_hint" ((position "const_iterator") (args (:pack (:rref Args)))) "iterator"
         (:template ((:pack Args)))
-        (ret (mcall this "emplace_equal" (expand (tcall "forward" (Args) args)))))
+        (ret (mcall this "emplace_before" position (expand (tcall "forward" (Args) args)))))
       (:method "insert" ((x (:ref (:const "value_type")))) "iterator" () (ret (mcall this "emplace_equal" x)))
       (:method "insert" ((x (:rref "value_type"))) "iterator" () (ret (mcall this "emplace_equal" ("move" x))))
       (:method "insert" ((position "const_iterator") (x (:ref (:const "value_type")))) "iterator" ()

@@ -41,11 +41,12 @@
         (:field "at_" (:ptr "__slist_links") :default (null-ptr))
         (:ctor () (:noexcept t) (progn))
         (:ctor ((at (:ptr "__slist_links"))) (:explicit t :noexcept t) (:init ("at_" at)))
-        (:ctor ((x (:ref (:const ("basic_iterator" nil))))) (:noexcept t :requires Const)
+        (:ctor ((x (:ref (:const ("basic_iterator" Other)))))
+          (:template ((:value Other :bool)) :noexcept t :requires (and Const (not Other)))
           (:init ("at_" (field x "at_"))))
         (:method "operator*" () "reference" (:const t)
           (ret (field (deref (cast (:ptr ("__slist_node" T)) (@ "at_"))) "value")))
-        (:method "operator->" () "pointer" (:const t) (ret (addr (op "*" this))))
+        (:method "operator->" () "pointer" (:const t) (ret (addr (op "*" (deref this)))))
         (:method "operator++" () (:ref "basic_iterator") ()
           (op "=" (@ "at_") (field (deref (@ "at_")) "next"))
           (ret (deref this)))
@@ -396,7 +397,7 @@
       (:clause "[forward.list.syn]" :template ((:type T) (:type Allocator)))
       (ret ("lexicographical_compare_three_way" (mcall x "begin") (mcall x "end") (mcall y "begin") (mcall y "end")
             "__synth_three_way")))
-    (:needs :function "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
+    (:needs :object "__synth_three_way" (:header "utility" :clause "[expos.only.entity]"))
     (:function "swap" ((x (:ref ("forward_list" T Allocator))) (y (:ref ("forward_list" T Allocator)))) :void
       (:clause "[forward.list.overview]" :template ((:type T) (:type Allocator)) :noexcept
        (noexcept-p (mcall x "swap" y)))

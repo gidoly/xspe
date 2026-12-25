@@ -2646,15 +2646,15 @@
                 (declare (type "iterator" tmp))
                 (op "--" (@ "current_"))
                 (ret tmp)))
-            (:method "operator+=" ((n "difference_type")) (:ref "iterator")
+            (:method "operator+=" ((offset "difference_type")) (:ref "iterator")
               (:constexpr t :requires ("random_access_range" "Base"))
-              (op "+=" (@ "current_") n) (ret (deref this)))
-            (:method "operator-=" ((n "difference_type")) (:ref "iterator")
+              (op "+=" (@ "current_") offset) (ret (deref this)))
+            (:method "operator-=" ((offset "difference_type")) (:ref "iterator")
               (:constexpr t :requires ("random_access_range" "Base"))
-              (op "-=" (@ "current_") n) (ret (deref this)))
-            (:method "operator[]" ((n "difference_type")) :decltype-auto
+              (op "-=" (@ "current_") offset) (ret (deref this)))
+            (:method "operator[]" ((offset "difference_type")) :decltype-auto
               (:const t :constexpr t :requires ("random_access_range" "Base"))
-              (ret (mcall this "__get_element" (op "+" (@ "current_") n))))
+              (ret (mcall this "__get_element" (op "+" (@ "current_") offset))))
             (:friend (:function "operator==" ((x (:ref (:const "iterator"))) (y (:ref (:const "iterator")))) :bool
                        (:constexpr t :requires ("equality_comparable" ("iterator_t" "Base")))
                        (ret (op "==" (field x "current_") (field y "current_")))))
@@ -3204,9 +3204,9 @@
             (:method "operator-=" ((x "difference_type")) (:ref "iterator")
               (:constexpr t :requires ("random_access_range" "Base"))
               ("__tuple_for_each" (make ("__subtract_fn" "difference_type") x) (@ "current_")) (ret (deref this)))
-            (:method "operator[]" ((n "difference_type")) :auto
+            (:method "operator[]" ((offset "difference_type")) :auto
               (:const t :constexpr t :requires ("random_access_range" "Base"))
-              (ret ("__tuple_transform" (make ("__subscript_fn" "difference_type") n) (@ "current_"))))
+              (ret ("__tuple_transform" (make ("__subscript_fn" "difference_type") offset) (@ "current_"))))
             (:friend (:function "operator==" ((x (:ref (:const "iterator"))) (y (:ref (:const "iterator")))) :bool
                        (:constexpr t)
                        (ret (op "==" (mcall (field x "current_") "back") (mcall (field y "current_") "back")))))
@@ -3223,19 +3223,19 @@
                        (:constexpr t :requires (and ("random_access_range" "Base")
                                                     ("three_way_comparable" ("iterator_t" "Base"))))
                        (ret (op "<=>" (mcall (field x "current_") "back") (mcall (field y "current_") "back")))))
-            (:friend (:function "operator+" ((i (:ref (:const "iterator"))) (n "difference_type")) "iterator"
+            (:friend (:function "operator+" ((i (:ref (:const "iterator"))) (offset "difference_type")) "iterator"
                        (:constexpr t :requires ("random_access_range" "Base"))
                        (let ((r i))
                          (declare (type "iterator" r))
-                         (op "+=" r n)
+                         (op "+=" r offset)
                          (ret r))))
-            (:friend (:function "operator+" ((n "difference_type") (i (:ref (:const "iterator")))) "iterator"
-                       (:constexpr t :requires ("random_access_range" "Base")) (ret (op "+" i n))))
-            (:friend (:function "operator-" ((i (:ref (:const "iterator"))) (n "difference_type")) "iterator"
+            (:friend (:function "operator+" ((offset "difference_type") (i (:ref (:const "iterator")))) "iterator"
+                       (:constexpr t :requires ("random_access_range" "Base")) (ret (op "+" i offset))))
+            (:friend (:function "operator-" ((i (:ref (:const "iterator"))) (offset "difference_type")) "iterator"
                        (:constexpr t :requires ("random_access_range" "Base"))
                        (let ((r i))
                          (declare (type "iterator" r))
-                         (op "-=" r n)
+                         (op "-=" r offset)
                          (ret r))))
             (:friend (:function "operator-" ((x (:ref (:const "iterator"))) (y (:ref (:const "iterator"))))
                          "difference_type"

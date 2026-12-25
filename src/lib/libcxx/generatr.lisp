@@ -28,7 +28,7 @@
          (:public
           (:method "get_return_object" () "generator" (:noexcept t)
             (ret (make "generator" (scall ("coroutine_handle" "promise_type") "from_promise" (deref this))
-                       ("make_unique" (make ("stack" ("coroutine_handle")))))))
+                       (tcall "make_unique" (("stack" ("coroutine_handle")))))))
           (:method "initial_suspend" () "suspend_always" (:const t :noexcept t) (ret (make "suspend_always")))
           (:method "final_suspend" () :auto (:noexcept t :refused "the form has no awaiter"))
           (:method "yield_value" ((val "yielded")) "suspend_always" (:noexcept t)

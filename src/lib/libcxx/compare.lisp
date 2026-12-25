@@ -2,7 +2,7 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Written from memory of [N4950], then checked against its LaTeX source (tag n4950): the categories' members,
 ;;;; the concepts, the traits, the six customisation points' steps and the clauses; compare_three_way against
-;;;; [comparisons.three.way] and __synth_three_way against synth-three-way. Not checked: the semantic requirements;
+;;;; [comparisons.three.way]. Not checked: the semantic requirements;
 ;;;; that each customisation point's noexcept and constexpr follow "expression-equivalent" in each step.
 
 (in-package :libcxx)
@@ -391,18 +391,4 @@
                (if (op "<" b a) "partial_ordering::greater" "partial_ordering::unordered")))))
         (ret (if (op "==" a b) "partial_ordering::equivalent"
             (if (op "<" a b) "partial_ordering::less"
-              (if (op "<" b a) "partial_ordering::greater" "partial_ordering::unordered"))))))
-    ;; for the comparisons of the library's own types
-    (:function "__synth_three_way" ((a (:ref (:const T))) (b (:ref (:const U)))) :auto
-      (:clause "[expos.only.entity]" :template ((:type T) (:type U)) :constexpr t
-       :requires ("three_way_comparable_with" T U))
-      (ret (op "<=>" a b)))
-    (:function "__synth_three_way" ((a (:ref (:const T))) (b (:ref (:const U)))) :auto
-      (:clause "[expos.only.entity]" :template ((:type T) (:type U)) :constexpr t
-       :requires (and (not ("three_way_comparable_with" T U))
-                      (requires ((x (:ref (:const T))) (y (:ref (:const U))))
-                        (:expr (op "<" x y) :returns "__boolean_testable")
-                        (:expr (op "<" y x) :returns "__boolean_testable"))))
-      (if (op "<" a b) (ret "weak_ordering::less"))
-      (if (op "<" b a) (ret "weak_ordering::greater"))
-      (ret "weak_ordering::equivalent"))))
+              (if (op "<" b a) "partial_ordering::greater" "partial_ordering::unordered"))))))))
