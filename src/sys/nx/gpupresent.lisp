@@ -426,10 +426,54 @@
                   (let ((d32f (present:present-dx12gfx-depth-wb-float-p dxgifmt)))
                     (multiple-value-bind (zcode d-hbpp s-hbpp) (mxgfx-depth-wb-info mxfmt)
                       (declare (type (unsigned-byte 32) zcode d-hbpp s-hbpp))
-                      (when (> d-hbpp 0)
-                        (wb-pass d-hbpp 0 (mxgfx-wb-depth-texel zcode dst (present:present-dx12gfx-wb-get (* d-hbpp px) d-hbpp) d32f)))
-                      (when (> s-hbpp 0)
-                        (wb-pass 1 1 (mxgfx-wb-stencil-texel zcode dst (present:present-dx12gfx-wb-get px 1)))))
+                      (cond
+                        ((and (= zcode #x13) (= d-hbpp 2) (= s-hbpp 0))
+                         (let ((tile-w (gfx-readback-tile-w w h 2))
+                               (tile-h (gfx-readback-tile-h w h 2))
+                               (ty 0))
+                           (declare (type (unsigned-byte 32) tile-w tile-h ty))
+                           (loop while (< ty h) do
+                             (let ((th (min tile-h (- h ty))) (tx 0))
+                               (declare (type (unsigned-byte 32) th tx))
+                               (loop while (< tx w) do
+                                 (let ((tw (min tile-w (- w tx))))
+                                   (declare (type (unsigned-byte 32) tw))
+                                   (frame)
+                                   (when (= (present:present-dx12gfx-wb-read img tx ty tw th 0 2 0) 0)
+                                     (flush)
+                                     (present:present-wait 2)
+                                     (dev.gpu.nvgpu::mx-do-copy-u16-tile
+                                      (tx ty tw th h gva wb bh bd linear-p 0)
+                                      present:present-dx12gfx-wb-get
+                                      present:host-dx12p-wb-to-wmem))
+                                   (setq tx (+ tx tw))))
+                               (setq ty (+ ty th))))))
+                        ((and (= zcode #x0A) (= d-hbpp 4) (= s-hbpp 0))
+                         (let ((tile-w (gfx-readback-tile-w w h 4))
+                               (tile-h (gfx-readback-tile-h w h 4))
+                               (ty 0))
+                           (declare (type (unsigned-byte 32) tile-w tile-h ty))
+                           (loop while (< ty h) do
+                             (let ((th (min tile-h (- h ty))) (tx 0))
+                               (declare (type (unsigned-byte 32) th tx))
+                               (loop while (< tx w) do
+                                 (let ((tw (min tile-w (- w tx))))
+                                   (declare (type (unsigned-byte 32) tw))
+                                   (frame)
+                                   (when (= (present:present-dx12gfx-wb-read img tx ty tw th 0 4 0) 0)
+                                     (flush)
+                                     (present:present-wait 2)
+                                     (dev.gpu.nvgpu::mx-do-copy-u32-tile
+                                      (tx ty tw th h gva wb bh bd linear-p 0)
+                                      present:present-dx12gfx-wb-get
+                                      present:host-dx12p-wb-to-wmem))
+                                   (setq tx (+ tx tw))))
+                               (setq ty (+ ty th))))))
+                        (t
+                         (when (> d-hbpp 0)
+                           (wb-pass d-hbpp 0 (mxgfx-wb-depth-texel zcode dst (present:present-dx12gfx-wb-get (* d-hbpp px) d-hbpp) d32f)))
+                         (when (> s-hbpp 0)
+                           (wb-pass 1 1 (mxgfx-wb-stencil-texel zcode dst (present:present-dx12gfx-wb-get px 1)))))))
                     (let ((span (aref (present:rtc-span-bytes present:*rtcache*) slot)))
                       (declare (type (unsigned-byte 64) span))
                       (present:present-stage-invalidate-range gva span)
@@ -438,27 +482,51 @@
                   (let ((xfm (present:present-dx12gfx-color-xfm mxfmt)))
                     (declare (type (unsigned-byte 32) xfm))
                     (when (and (/= bpp 0) (/= xfm 1))
-                      (if (and (= bpp 4) (= xfm 0))
-                          (let ((tile-w (gfx-readback-tile-w w h 4))
-                                (tile-h (gfx-readback-tile-h w h 4))
-                                (ty 0))
-                            (declare (type (unsigned-byte 32) tile-w tile-h ty))
-                            (loop while (< ty h) do
-                              (let ((th (min tile-h (- h ty))) (tx 0))
-                                (declare (type (unsigned-byte 32) th tx))
-                                (loop while (< tx w) do
-                                  (let ((tw (min tile-w (- w tx))))
-                                    (declare (type (unsigned-byte 32) tw))
-                                    (frame)
-                                    (when (= (present:present-dx12gfx-wb-read img tx ty tw th 0 4 0) 0)
-                                      (flush)
-                                      (present:present-wait 2)
-                                      (dev.gpu.nvgpu::mx-do-copy-u32-tile
-                                       (tx ty tw th h gva wb bh bd linear-p 0)
-                                       present:present-dx12gfx-wb-get))
-                                    (setq tx (+ tx tw))))
-                                (setq ty (+ ty th)))))
-                          (wb-pass bpp 0 (mxgfx-wb-color-texel bpp xfm present:present-dx12gfx-wb-get dst (* bpp px))))
+                      (cond
+                        ((and (= bpp 4) (= xfm 0))
+                         (let ((tile-w (gfx-readback-tile-w w h 4))
+                               (tile-h (gfx-readback-tile-h w h 4))
+                               (ty 0))
+                           (declare (type (unsigned-byte 32) tile-w tile-h ty))
+                           (loop while (< ty h) do
+                             (let ((th (min tile-h (- h ty))) (tx 0))
+                               (declare (type (unsigned-byte 32) th tx))
+                               (loop while (< tx w) do
+                                 (let ((tw (min tile-w (- w tx))))
+                                   (declare (type (unsigned-byte 32) tw))
+                                   (frame)
+                                   (when (= (present:present-dx12gfx-wb-read img tx ty tw th 0 4 0) 0)
+                                     (flush)
+                                     (present:present-wait 2)
+                                     (dev.gpu.nvgpu::mx-do-copy-u32-tile
+                                      (tx ty tw th h gva wb bh bd linear-p 0)
+                                      present:present-dx12gfx-wb-get
+                                      present:host-dx12p-wb-to-wmem))
+                                   (setq tx (+ tx tw))))
+                               (setq ty (+ ty th))))))
+                        ((and (= bpp 2) (= xfm 0))
+                         (let ((tile-w (gfx-readback-tile-w w h 2))
+                               (tile-h (gfx-readback-tile-h w h 2))
+                               (ty 0))
+                           (declare (type (unsigned-byte 32) tile-w tile-h ty))
+                           (loop while (< ty h) do
+                             (let ((th (min tile-h (- h ty))) (tx 0))
+                               (declare (type (unsigned-byte 32) th tx))
+                               (loop while (< tx w) do
+                                 (let ((tw (min tile-w (- w tx))))
+                                   (declare (type (unsigned-byte 32) tw))
+                                   (frame)
+                                   (when (= (present:present-dx12gfx-wb-read img tx ty tw th 0 2 0) 0)
+                                     (flush)
+                                     (present:present-wait 2)
+                                     (dev.gpu.nvgpu::mx-do-copy-u16-tile
+                                      (tx ty tw th h gva wb bh bd linear-p 0)
+                                      present:present-dx12gfx-wb-get
+                                      present:host-dx12p-wb-to-wmem))
+                                   (setq tx (+ tx tw))))
+                               (setq ty (+ ty th))))))
+                        (t
+                         (wb-pass bpp 0 (mxgfx-wb-color-texel bpp xfm present:present-dx12gfx-wb-get dst (* bpp px)))))
                       (let ((span (aref (present:rtc-span-bytes present:*rtcache*) slot)))
                         (declare (type (unsigned-byte 64) span))
                         (present:present-stage-invalidate-range gva span)
@@ -480,7 +548,8 @@
       (present:present-cbuf-invalidate-range gva-s span)
       (present:rtcache-finish-writeback slot gva-s))
     fmt bpp hbpp xfm dst src
-    (mxgfx-wb-color-texel bpp xfm present:present-dx12gfx-wb-get dst src)))
+    (mxgfx-wb-color-texel bpp xfm present:present-dx12gfx-wb-get dst src)
+    present:host-dx12p-wb-to-wmem))
 
 (defun mx-dx12-non-resident-p (addr)
   (declare (type (unsigned-byte 64) addr))
