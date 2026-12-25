@@ -756,6 +756,13 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                     ${cc_pe_exec_args} -DPYTHON=${Python3_EXECUTABLE} -DCC=${CMAKE_C_COMPILER}
                     -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_pe_exec
                     -P ${cc_t}/peexec.cmake)
+            if(WIN32)
+                add_test(NAME xcc_pe_runtime_above_image
+                    COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc>
+                        -DSRC=${cc_t}/pe_runtime_above_image.c -DPYTHON=${Python3_EXECUTABLE}
+                        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_pe_runtime_above_image
+                        -P ${cc_t}/pe_runtime_above_image.cmake)
+            endif()
         endif()
     endif()
     if(TARGET cbcaot_rv64)
@@ -872,13 +879,14 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
             endif()
         endforeach()
         file(GLOB cc_ctil_aot_lib ${PROJECT_SOURCE_DIR}/tools/xcc/libc/*.c)
-        # On Linux, cbcaot slides its static-PIE runtime above the image whatever its size, so xcc_ctil_aot keeps
-        # the full default CTIL_MAX_CONS (tools/btil/src/config.h). Non-Linux hosts still link cbcaot_exe at fixed
-        # 0x70000000, where default CTIL_MAX_CONS=(3u<<24) reaches ~0x72EBA000, so keep the halved cons cap there.
+        # On Linux (static-PIE) and Windows (PE32+ base relocation table), cbcaot slides its runtime above the image
+        # whatever its size, so xcc_ctil_aot keeps the full default CTIL_MAX_CONS (tools/btil/src/config.h). Other
+        # hosts still link cbcaot_exe at fixed 0x70000000, where default CTIL_MAX_CONS=(3u<<24) reaches ~0x72EBA000,
+        # so keep the halved cons cap there.
         set(cc_ctil_aot_defs "CTIL_PRELUDE=\"${PROJECT_SOURCE_DIR}/tools/ctil/lisp/prelude.lisp\""
             "CTIL_CLSYMS=\"${PROJECT_SOURCE_DIR}/tools/ctil/lisp/clsyms.lisp\""
             CTIL_HAVE_ID)
-        if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        if(NOT WIN32 AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
             list(APPEND cc_ctil_aot_defs "CTIL_MAX_CONS=25165824")
         endif()
         # the identity of ctil's sources, the build's ctil's own: what a kit.c says of its translator has it in it

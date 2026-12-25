@@ -18,10 +18,11 @@ if(CMAKE_CROSSCOMPILING)
     return()
 endif()
 set(btil_src ${PROJECT_SOURCE_DIR}/tools/btil/src)
-if(CMAKE_C_COMPILER_ID STREQUAL "XCC" AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    # On non-Linux hosts xcc links ctil with cbcaot's runtime at fixed 0x70000000 (tools/cbcaot/CMakeLists.txt),
-    # which the default count of conses (tools/btil/src/config.h) reaches: keep half of it there, as xcc_ctil_aot
-    # has (tests/xcc/tests.cmake). Linux cbcaot_exe is a static PIE that slides above the image.
+if(CMAKE_C_COMPILER_ID STREQUAL "XCC" AND NOT WIN32 AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # On hosts without a sliding cbcaot runtime, xcc links ctil with cbcaot's runtime at fixed 0x70000000
+    # (tools/cbcaot/CMakeLists.txt), which the default count of conses (tools/btil/src/config.h) reaches: keep half
+    # of it there, as xcc_ctil_aot has (tests/xcc/tests.cmake). Linux cbcaot_exe is a static PIE and Windows PE32+
+    # cbcaot_exe slides above the image via its base relocation table.
     add_compile_definitions(CTIL_MAX_CONS=25165824)
 endif()
 # Every source but the one that says where the tree's Lisp files are (paths.c), compiled once: ctil is

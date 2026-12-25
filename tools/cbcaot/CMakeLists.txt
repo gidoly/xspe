@@ -200,9 +200,9 @@ else()
     set_target_properties(cbcaot_exe PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${cbcaot_gen})
     if(WIN32)
         if(MSVC)
-            target_link_options(cbcaot_exe PRIVATE /BASE:0x70000000)
+            target_link_options(cbcaot_exe PRIVATE /BASE:0x70000000 /DYNAMICBASE)
         else()
-            target_link_options(cbcaot_exe PRIVATE -Wl,--image-base,0x70000000 -Wl,--export-all-symbols -Wl,-s)
+            target_link_options(cbcaot_exe PRIVATE -Wl,--image-base,0x70000000 -Wl,--dynamicbase -Wl,--export-all-symbols -Wl,-s)
         endif()
     elseif(APPLE)
         # macOS has no static libSystem and Apple ld64 does not take -Ttext-segment: build cbcaot_exe as a dynamic
@@ -453,7 +453,7 @@ function(xspe_cbcaot_win_dist slug cc_str tgt_name cbcaot_src cbcaot_bin exe_bin
         COMMAND ${wcc} ${wflags} -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter
             -Wno-unused-function -Wno-unused-but-set-variable -include ${CMAKE_CURRENT_SOURCE_DIR}/runtime.h
             -c ${cbcaot_gen}/cbcaot_rt.c -o ${cbcaot_gen}/cbcaot_rt_${slug}.o
-        COMMAND ${wcc} ${wflags} -Wl,--image-base,0x70000000 -Wl,-s -o ${cbcaot_gen}/${exe_bin}
+        COMMAND ${wcc} ${wflags} -Wl,--image-base,0x70000000 -Wl,--dynamicbase -Wl,-s -o ${cbcaot_gen}/${exe_bin}
             ${cbcaot_gen}/cbcaot_rt_${slug}.o ${wrt_srcs} ${CMAKE_CURRENT_SOURCE_DIR}/cbcaot_exe.def -lws2_32 -lwinmm
         DEPENDS ${cbcaot_gen}/cbcaot_rt.c ${wrt_srcs} ${CMAKE_CURRENT_SOURCE_DIR}/runtime.h
             ${CMAKE_CURRENT_SOURCE_DIR}/ways.h

@@ -10,8 +10,10 @@
 ;;;; This file copies the template, appends .aottxt (.text) and .aotdat (.data + .bss), resolves
 ;;;; and applies all relocations (reusing elfexe.lisp's exe-relocate, plus AArch64 16-byte
 ;;;; long-branch veneers past 128 MiB when needed), patches cbc_aot_link, and when the template
-;;;; has IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE set appends .aotrel with IMAGE_REL_BASED_DIR64
-;;;; base relocations so the output works under Windows ASLR as well as /FIXED.
+;;;; has IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE set slides ImageBase above the guest image limit
+;;;; (applying template IMAGE_DIRECTORY_ENTRY_BASERELOC DIR64/HIGHLOW fixups) and appends .aotrel
+;;;; with IMAGE_REL_BASED_DIR64 base relocations so the output works under Windows ASLR as well
+;;;; as /FIXED or non-ASLR loading.
 ;;;;
 ;;;;   (pe-exec-write tpl tsize ea room limit)
 ;;;;     write a PE32+ executable at guest address EA in ROOM bytes from the runtime's TSIZE
@@ -23,9 +25,16 @@
 (defconstant +pe-dos-magic+ #x5A4D "MZ")
 (defconstant +pe-sig+ #x00004550 "PE\\0\\0")
 (defconstant +pe-opt-magic-pe32plus+ #x020B)
+(defconstant +pe-file-relocs-stripped+ #x0001)
 (defconstant +pe-file-exec+ #x0002)
 (defconstant +pe-dll-dynamic-base+ #x0040)
 (defconstant +pe-scn-mem-discardable+ #x02000000)
+(defconstant +pe-image-align+ #x10000 "Win32 PE ImageBase 64 KiB granularity")
+(defconstant +pe-kuser-shared+ #x7FFE0000 "Windows KUSER_SHARED_DATA fixed address")
+(defconstant +pe-high-base+ #x140000000 "PE32+ 64-bit ImageBase above KUSER_SHARED_DATA and 4 GiB")
+(defconstant +pe-rel-type-absolute+ 0)
+(defconstant +pe-rel-type-highlow+ 3)
+(defconstant +pe-rel-type-dir64+ 10)
 (defconstant +pe-rel-based-dir64+ #xA000)
 (defconstant +pe-max-sections+ 64)
 (defconstant +pe-max-veneers+ 256)
@@ -662,6 +671,59 @@
                   (setq nven (+ nven 1)))))))))
     nven))
 
+(defun pe-apply-basereloc (tpl tsize sh-off nsec ea min-raw hdr-shift rel-ea rel-sz slide)
+  "apply template PE base relocations (DIR64 / HIGHLOW) in copied output EA for +SLIDE -> 1 ok, 0 error"
+  (declare (type u64 tpl tsize sh-off ea min-raw hdr-shift rel-ea rel-sz slide) (type u32 nsec))
+  (when (or (= slide 0) (= rel-sz 0)) (return-from pe-apply-basereloc 1))
+  (let ((pos 0))
+    (declare (type u64 pos))
+    (loop while (<= (+ pos 8) rel-sz)
+          do (let ((page-rva (exe-get 4 (+ rel-ea pos)))
+                   (blk-sz (exe-get 4 (+ rel-ea pos 4))))
+               (declare (type u64 page-rva blk-sz))
+               (when (= blk-sz 0) (return))
+               (when (or (< blk-sz 8) (> (+ pos blk-sz) rel-sz) (/= (logand blk-sz 1) 0))
+                 (pe-say "corrupt Base Relocation block in template") (host-newline)
+                 (return-from pe-apply-basereloc 0))
+               (let ((off 8))
+                 (declare (type u64 off))
+                 (loop while (< off blk-sz)
+                       do (let* ((ent (exe-get 2 (+ rel-ea pos off)))
+                                 (rtype (ash ent -12))
+                                 (roff (logand ent #xFFF)))
+                            (declare (type u32 ent rtype roff))
+                            (cond
+                              ((= rtype +pe-rel-type-absolute+))
+                              ((= rtype +pe-rel-type-dir64+)
+                               (let ((foff (pe-rva-to-file tpl tsize sh-off nsec (+ page-rva roff))))
+                                 (declare (type u64 foff))
+                                 (when (or (= foff 0) (> (+ foff 8) tsize))
+                                   (pe-say "base relocation DIR64 RVA out of range") (host-newline)
+                                   (return-from pe-apply-basereloc 0))
+                                 (let ((dst (+ ea foff (if (>= foff min-raw) hdr-shift 0))))
+                                   (declare (type u64 dst))
+                                   (elf-put 8 dst (wrap 64 (+ (exe-get 8 dst) slide))))))
+                              ((= rtype +pe-rel-type-highlow+)
+                               (let ((foff (pe-rva-to-file tpl tsize sh-off nsec (+ page-rva roff))))
+                                 (declare (type u64 foff))
+                                 (when (or (= foff 0) (> (+ foff 4) tsize))
+                                   (pe-say "base relocation HIGHLOW RVA out of range") (host-newline)
+                                   (return-from pe-apply-basereloc 0))
+                                 (let* ((dst (+ ea foff (if (>= foff min-raw) hdr-shift 0)))
+                                        (v (+ (exe-get 4 dst) slide)))
+                                   (declare (type u64 dst v))
+                                   (when (>= v #x100000000)
+                                     (pe-say "base relocation HIGHLOW overflows 32 bits") (host-newline)
+                                     (return-from pe-apply-basereloc 0))
+                                   (elf-put 4 dst (wrap 32 v)))))
+                              (t
+                               (pe-say "unsupported base relocation type ")
+                               (host-write-udec rtype) (host-newline)
+                               (return-from pe-apply-basereloc 0))))
+                          (setq off (+ off 2))))
+               (setq pos (+ pos blk-sz))))
+    1))
+
 (defun pe-basereloc-run (ea dst emit old-ea old-sz link-rva text-rva data-rva nven ven-base)
   "compute (EMIT=0) or write (EMIT=1) PE base relocation blocks at EA+DST -> byte size"
   (declare (type u64 ea dst old-ea old-sz link-rva text-rva data-rva ven-base) (type u8 emit) (type u32 nven))
@@ -763,7 +825,7 @@
         (when (or (= nsec 0) (> nsec (- +pe-max-sections+ 3)))
           (pe-say "the runtime has an unsupported section count ") (host-write-udec nsec) (host-newline)
           (return-from pe-exec-write 0))
-        (let* ((img-base (exe-get 8 (+ opt 24)))
+        (let* ((old-img-base (exe-get 8 (+ opt 24)))
                (sec-align (exe-get 4 (+ opt 32)))
                (file-align (exe-get 4 (+ opt 36)))
                (old-img-sz (exe-get 4 (+ opt 56)))
@@ -771,15 +833,16 @@
                (dll-chars (exe-get 2 (+ opt 70)))
                (ndirs (exe-get 4 (+ opt 108)))
                (has-dynbase (if (/= (logand dll-chars +pe-dll-dynamic-base+) 0) 1 0))
+               (can-slide (if (and (= has-dynbase 1) (= (logand chars +pe-file-relocs-stripped+) 0)) 1 0))
                (exp-rva (if (and (>= ndirs 1) (>= opt-sz 120)) (exe-get 4 (+ opt 112)) 0))
                (exp-sz (if (and (>= ndirs 1) (>= opt-sz 120)) (exe-get 4 (+ opt 116)) 0))
                (old-imp-rva (if (and (>= ndirs 2) (>= opt-sz 128)) (exe-get 4 (+ opt 120)) 0))
                (old-imp-sz (if (and (>= ndirs 2) (>= opt-sz 128)) (exe-get 4 (+ opt 124)) 0))
                (old-rel-rva (if (and (>= ndirs 6) (>= opt-sz 160)) (exe-get 4 (+ opt 152)) 0))
                (old-rel-sz (if (and (>= ndirs 6) (>= opt-sz 160)) (exe-get 4 (+ opt 156)) 0)))
-          (declare (type u64 img-base sec-align file-align old-img-sz old-hdr-sz exp-rva exp-sz
+          (declare (type u64 old-img-base sec-align file-align old-img-sz old-hdr-sz exp-rva exp-sz
                          old-imp-rva old-imp-sz old-rel-rva old-rel-sz)
-                   (type u32 ndirs) (type u16 dll-chars) (type u8 has-dynbase))
+                   (type u32 ndirs) (type u16 dll-chars) (type u8 has-dynbase can-slide))
           (when (or (= sec-align 0) (/= (logand sec-align (- sec-align 1)) 0)
                     (= file-align 0) (/= (logand file-align (- file-align 1)) 0)
                     (< sec-align file-align))
@@ -788,10 +851,24 @@
           (when (and (= has-dynbase 1) (or (< ndirs 6) (< opt-sz 160)))
             (pe-say "DYNAMIC_BASE runtime lacks Base Relocation DataDirectory[5]") (host-newline)
             (return-from pe-exec-write 0))
-          (when (< img-base limit)
-            (pe-say "the runtime ImageBase 0x") (host-write-hex img-base 8)
-            (host-write-string " overlaps the image's memory limit 0x") (host-write-hex limit 8) (host-newline)
-            (return-from pe-exec-write 0))
+          (let* ((base-align (max +pe-image-align+ sec-align))
+                 ;; Reserve 128 KiB above limit for Win32 64 KiB VirtualAlloc rounding of guest image + ways_in
+                 (need-base (elf-align (+ limit (* 2 +pe-image-align+)) base-align))
+                 ;; Also avoid straddling Windows KUSER_SHARED_DATA (0x7FFE0000), which forces Win32 to
+                 ;; relocate the PE into the low <4 GiB range where the guest image maps
+                 (est-end (+ old-img-base old-img-sz *elf-ntext* *elf-ndata* *elf-nbss* #x100000))
+                 (must-slide (if (or (> need-base old-img-base)
+                                     (and (< old-img-base +pe-kuser-shared+) (> est-end +pe-kuser-shared+)))
+                                 1 0))
+                 (img-base (if (and (= can-slide 1) (= must-slide 1))
+                               (max need-base +pe-high-base+)
+                               old-img-base))
+                 (slide (- img-base old-img-base)))
+            (declare (type u64 base-align need-base est-end img-base slide) (type u8 must-slide))
+            (when (< img-base limit)
+              (pe-say "the runtime ImageBase 0x") (host-write-hex img-base 8)
+              (host-write-string " overlaps the image's memory limit 0x") (host-write-hex limit 8) (host-newline)
+              (return-from pe-exec-write 0))
           ;; Locate aot_rec_step and cbc_aot_link in the template PE (Export Directory or COFF symtab)
           (setq *exe-step* (pe-lookup-lit ea "aot_rec_step" tpl tsize sh-off nsec img-base exp-rva exp-sz sym-off nsyms))
           (let* ((link-va (pe-lookup-lit ea "cbc_aot_link" tpl tsize sh-off nsec img-base exp-rva exp-sz sym-off nsyms))
@@ -899,6 +976,14 @@
                         (let* ((sh (+ ea sh-off (* 40 i))) (roff (exe-get 4 (+ sh 20))))
                           (declare (type u64 sh roff))
                           (when (/= roff 0) (elf-put 4 (+ sh 20) (+ roff hdr-shift))))))
+                    ;; Slide template base relocations and OptionalHeader.ImageBase when placed above guest limit
+                    (when (> slide 0)
+                      (when (and (> old-rel-sz 0) (= old-rel-ea 0))
+                        (pe-say "cannot locate template Base Relocation Table") (host-newline)
+                        (return-from pe-exec-write 0))
+                      (when (= (pe-apply-basereloc tpl tsize sh-off nsec ea min-raw hdr-shift old-rel-ea old-rel-use slide) 0)
+                        (return-from pe-exec-write 0))
+                      (elf-put 8 (+ ea opt-off 24) img-base))
                     ;; Copy .aottxt and .aotdat raw bytes
                     (dotimes (i *elf-ntext*) (mem-write 8 (+ ea ftext i) (mem-read 8 (+ *elf-text* i))))
                     (dotimes (i *elf-ndata*) (mem-write 8 (+ ea fdata i) (mem-read 8 (+ *elf-data* i))))
@@ -969,4 +1054,4 @@
                         (pe-sec-hdr (+ sh-new 80) 46 97 111 116 114 101 108 0
                                     rel-vsize rel-rva rel-rsize frel
                                     (logior +coff-scn-cnt-init+ +pe-scn-mem-discardable+ +coff-scn-mem-read+))))
-                    total))))))))))
+                    total)))))))))))
