@@ -76,7 +76,46 @@
         (check "write ssbo dispatch 2 skips re-upload of GPU-resident window" (- *comp-test-put-calls* puts-before) 3)
         (check "write ssbo dispatch 2 still emits 0 mid-frame waits" (trace-count "wait") 0))
 
-      ;; 3. Overlap queries and single coalesced flush on sync
+      ;; 3. Compute-to-3D direct VB + IB binding (zero CPU round-trip, zero upload bytes, zero waits!)
+      (let* ((g (make-gfx))
+             (fmt-code (loop for f in *texfmts*
+                             when (and (not (tf-host f)) (member :vertex (tf-usage f))
+                                       (/= (dx12-format-of (tf-code f) :vertex) 0)
+                                       (= (dx12-format-transform (tf-code f) :vertex) 0))
+                             return (tf-code f)))
+             (up-before (pr-upload p))
+             (puts-before *comp-test-put-calls*))
+        (check "found valid dx12 vertex format for direct bind" (not (null fmt-code)) t)
+        (setf (gfx-ref g draw kind) (gfx-code draw-kind indexed)
+              (gfx-ref g draw count) 6
+              (gfx-ref g draw first) 0
+              (gfx-ref g draw vertex-offset) 0
+              (gfx-ref g vertex-binding count) 1
+              (gfx-ref g vertex-binding 0 stride) 16
+              (gfx-ref g vertex-attribute 0 enable) 1
+              (gfx-ref g vertex-attribute 0 binding) 0
+              (gfx-ref g vertex-attribute 0 format) fmt-code
+              (gfx-ref g vertex-buffer 0 address) #x300040
+              (gfx-ref g vertex-buffer 0 size) 256
+              (gfx-ref g index type) (gfx-code index-type uint16)
+              (gfx-ref g index address) #x500020
+              (gfx-ref g index size) 12)
+        (check "3D stage-inputs direct-binds compute-written VB+IB" (present-stage-inputs p g) 1)
+        (check "3D direct-bound VB points into ssbo GPU VA" (>= (gfx-ref g vertex-buffer 0 address) #x200000000) t)
+        (check "3D direct-bound IB points into ssbo GPU VA" (>= (gfx-ref g index address) #x200000000) t)
+        (check "3D direct-bind used 0 upload bytes" (- (pr-upload p) up-before) 0)
+        (check "3D direct-bind performed 0 guest puts" (- *comp-test-put-calls* puts-before) 0)
+        (check "3D direct-bind emitted 0 waits" (trace-count "wait") 0)
+        (check "3D direct-bind emitted 0 read-ssbo" (trace-count "read-ssbo") 0)
+        ;; Also verify direct GPU-resident constant buffer binding (256-byte aligned inside #x510000 window)
+        (setf (gfx-ref g constant-buffer 0 address) #x510100
+              (gfx-ref g constant-buffer 0 size) 256)
+        (check "3D bind-constants direct-binds compute-written CB" (present-bind-constants p g 0 1 1 0) 1)
+        (check "3D direct-bind CB used 0 upload bytes" (- (pr-upload p) up-before) 0)
+        (check "3D direct-bind CB performed 0 guest puts" (- *comp-test-put-calls* puts-before) 0)
+        (check "3D direct-bind CB emitted 0 waits" (trace-count "wait") 0))
+
+      ;; 4. Overlap queries and single coalesced flush on sync
       (check "pending wb count = 3 deduplicated windows" (gfx-win-wb-count) 3)
       (check "overlaps written range #x300100" (gfx-win-wb-overlaps-p #x300100 64) 1)
       (check "disjoint range #x400000 does not overlap" (gfx-win-wb-overlaps-p #x400000 64) 0)
@@ -145,9 +184,11 @@
       ;; Deterministic perf-counter summary
       (setq *present-dx12-trace* nil)
       (multiple-value-bind (disps wb-disps wb-wins wb-bytes) (gfx-win-wb-stats)
-        (check "total GPU compute dispatches" disps 3)
-        (check "writeback GPU compute dispatches" wb-disps 2)
-        (format t "perf: cs_dispatches=~D wb_dispatches=~D wb_windows=~D wb_bytes=~D~%"
-                disps wb-disps wb-wins wb-bytes)))))
+        (multiple-value-bind (dbinds dbytes) (gfx-win-wb-direct-stats)
+          (check "total GPU compute dispatches" disps 3)
+          (check "writeback GPU compute dispatches" wb-disps 2)
+          (check "direct GPU-resident VB+IB+CB binds" dbinds 3)
+          (format t "perf: cs_dispatches=~D wb_dispatches=~D wb_windows=~D wb_bytes=~D direct_binds=~D direct_bytes=~D~%"
+                  disps wb-disps wb-wins wb-bytes dbinds dbytes))))))
 
 (dx12-compute-win-coherence-perf-main)

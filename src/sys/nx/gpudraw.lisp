@@ -409,11 +409,22 @@
              (return-from mx-vk-texture-at (mx-vk-tex-refuse gfx u 1)))
             ((and (not full-fits0) (not slice-fits0) (not band-fits0))
              (return-from mx-vk-texture-at (mx-vk-tex-refuse gfx u 2))))
-      (let ((taddr (gs texture u address)))
-        (declare (type (unsigned-byte 64) taddr))
+      (let ((taddr (gs texture u address))
+            (rt-eff-levels (if (<= (gs sampler u max-lod) 0.0) 1 eff-levels)))
+        (declare (type (unsigned-byte 64) taddr) (type (unsigned-byte 32) rt-eff-levels))
+        (present:gfx-rt-mip-offs-reset)
+        (when (and (> rt-eff-levels 1) (<= rt-eff-levels 15) (= layers 1)
+                   (not is-3d) (not is-cube) (not is-cube-arr) (= d 1)
+                   (/= (present:present-target-at p taddr) 0))
+          (let ((moff 0))
+            (declare (type (unsigned-byte 64) moff))
+            (dotimes (lv rt-eff-levels)
+              (present:gfx-rt-mip-offs-set lv moff)
+              (setq moff (+ moff (isel:mxgfx-tex-level-bytes comps w h d bl pitch bh bd lv))))))
         (multiple-value-bind (rt-hit rt-img)
-            ;; a target has level 0 alone: it stands for a texture of more levels where the sampler reaches no other
-            (present:present-tex-rt-lookup p gfx taddr kind w h d layers (if (<= (gs sampler u max-lod) 0.0) 1 eff-levels)
+            ;; a target has level 0 alone: it stands for a texture of more levels where the sampler reaches no other,
+            ;; or assembles a multi-mip chain when every mip level is an active render target
+            (present:present-tex-rt-lookup p gfx taddr kind w h d layers rt-eff-levels
                                            host-vkf bpp corner d24s8-alias layer-stride)
           (declare (type (unsigned-byte 8) rt-hit) (type (unsigned-byte 32) rt-img))
           (when (= rt-hit 1)

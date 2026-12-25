@@ -18,9 +18,15 @@ ok 2D-array memoized to 4 slice copies (4)
 ok 2D-array refreshes on slice dirty (11)
 ok 2D-array dirty refresh copies 4 slices (total 8) (8)
 ok 2D-array with missing 5th slice misses cleanly (0)
-ok eff-levels=4 misses RT lookup cleanly (0)
+ok multi-mip 4-level RT hit (T)
+ok multi-mip repeat reuses same mipchain image (16)
+ok multi-mip memoized to 4 mip copies (4)
+ok multi-mip refreshes on mip dirty (16)
+ok multi-mip dirty refresh copies 4 mips (total 8) (8)
+ok multi-mip with missing 5th level misses cleanly (0)
+ok eff-levels=4 without mip-offs misses RT lookup cleanly (0)
 ok zero upload bytes across all RT-lookup paths (0)
 ok zero GPU waits across all RT-lookup paths (0)
 ok zero CPU readbacks across all RT-lookup paths (0)
-perf: rt_hits=12 rect_copies=5 slice_copies=8 upload_bytes=0 waits=0 readbacks=0
+perf: rt_hits=15 rect_copies=5 slice_copies=8 mip_copies=8 upload_bytes=0 waits=0 readbacks=0
 [exit 0]

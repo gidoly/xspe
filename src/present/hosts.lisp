@@ -344,6 +344,10 @@
   (present-ref-trace "copy-image-slice" dst dst-slice src width height)
   1)
 
+(defhost host-vkp-copy-image-mip ((dst u32) (dst-level u32) (src u32) (width u32) (height u32)) u32
+  (present-ref-trace "copy-image-mip" dst dst-level src width height)
+  1)
+
 ;; copy level 0 of IMAGE (WIDTH x HEIGHT texels of TEXEL-BYTES; a depth
 ;; image's depth aspect) to the write-back buffer at OFFSET -> 0, -1 if it
 ;; does not fit

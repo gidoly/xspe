@@ -161,6 +161,7 @@ uint32_t CTIL_N(host_vkp_image_blit)(uint32_t src, uint32_t dst, uint32_t level,
 	uint32_t height);
 uint32_t CTIL_N(host_vkp_copy_image_rect)(uint32_t dst, uint32_t src, uint32_t width, uint32_t height);
 uint32_t CTIL_N(host_vkp_copy_image_slice)(uint32_t dst, uint32_t dst_slice, uint32_t src, uint32_t width, uint32_t height);
+uint32_t CTIL_N(host_vkp_copy_image_mip)(uint32_t dst, uint32_t dst_level, uint32_t src, uint32_t width, uint32_t height);
 int32_t CTIL_N(host_vkp_read_image)(uint32_t image, uint32_t width, uint32_t height, uint32_t offset,
 	uint32_t texel_bytes);
 int32_t CTIL_N(host_vkp_read_image_aspect)(uint32_t image, uint32_t width, uint32_t height, uint32_t offset,

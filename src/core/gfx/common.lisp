@@ -1513,13 +1513,16 @@
 (defvar *gfx-win-wb-size* (make-array 32 :element-type 'u32 :initial-element 0))
 (defvar *gfx-win-wb-off*  (make-array 32 :element-type 'u32 :initial-element 0))
 (defparameter *gfx-win-wb-count* 0)
-(defparameter *gfx-win-wb-next-word* 440)
+(defparameter *gfx-win-wb-next-word* 448)
 (declaim (type u32 *gfx-win-wb-next-word*))
 
 (defparameter *gfx-win-dispatches* 0)
 (defparameter *gfx-win-wb-dispatches* 0)
 (defparameter *gfx-win-wb-windows* 0)
 (defparameter *gfx-win-wb-bytes* 0)
+(defparameter *gfx-win-direct-binds* 0)
+(defparameter *gfx-win-direct-bytes* 0)
+(declaim (type u64 *gfx-win-direct-binds* *gfx-win-direct-bytes*))
 
 (defun gfx-win-reset ()
   "Clear pending storage-window ranges for the next dispatch/draw."
@@ -1548,9 +1551,9 @@
 (defun gfx-win-size (i) (declare (type u32 i)) (aref *gfx-win-size* i))
 
 (defun gfx-win-wb-reset ()
-  "Clear recorded storage-window writeback descriptors and reset next word offset."
+  "Clear recorded storage-window writeback descriptors and reset next word offset (256-byte aligned)."
   (setq *gfx-win-wb-count* 0
-        *gfx-win-wb-next-word* 440)
+        *gfx-win-wb-next-word* 448)
   nil)
 
 (defun gfx-win-wb-find (addr size)
@@ -1560,6 +1563,27 @@
     (when (and (= (aref *gfx-win-wb-addr* i) addr)
                (<= size (aref *gfx-win-wb-size* i)))
       (return-from gfx-win-wb-find (aref *gfx-win-wb-off* i)))))
+
+(defun gfx-win-wb-locate (addr size)
+  "Return exact byte offset in backend buffer when sub-range [ADDR, ADDR + SIZE) lies completely inside a pending
+   GPU-resident compute storage window (for zero-copy direct VB/IB/CB binding), else #xFFFFFFFF."
+  (declare (type u64 addr) (type u32 size))
+  (let ((n *gfx-win-wb-count*))
+    (declare (type u32 n))
+    (when (or (= n 0) (= addr 0) (= size 0))
+      (return-from gfx-win-wb-locate #xFFFFFFFF))
+    (let ((end (if (> (the u64 size) (- #xFFFFFFFFFFFFFFFF addr))
+                   #xFFFFFFFFFFFFFFFF
+                   (+ addr (the u64 size)))))
+      (declare (type u64 end))
+      (dotimes (i n #xFFFFFFFF)
+        (let* ((wa (aref *gfx-win-wb-addr* i))
+               (ws (the u64 (aref *gfx-win-wb-size* i)))
+               (we (if (> ws (- #xFFFFFFFFFFFFFFFF wa)) #xFFFFFFFFFFFFFFFF (+ wa ws))))
+          (declare (type u64 wa ws we))
+          (when (and (>= addr wa) (<= end we))
+            (return-from gfx-win-wb-locate
+              (wrap 32 (+ (aref *gfx-win-wb-off* i) (wrap 32 (- addr wa)))))))))))
 
 (defun gfx-win-wb-next-word () *gfx-win-wb-next-word*)
 (defun gfx-win-wb-set-next-word (w) (declare (type u32 w)) (setq *gfx-win-wb-next-word* w))
@@ -1624,8 +1648,46 @@
   (setq *gfx-win-dispatches* 0
         *gfx-win-wb-dispatches* 0
         *gfx-win-wb-windows* 0
-        *gfx-win-wb-bytes* 0)
+        *gfx-win-wb-bytes* 0
+        *gfx-win-direct-binds* 0
+        *gfx-win-direct-bytes* 0)
   nil)
+
+(defun gfx-win-wb-note-direct-bind (bytes)
+  "Record a zero-copy GPU-resident compute-to-3D direct buffer bind of BYTES."
+  (declare (type u32 bytes))
+  (setq *gfx-win-direct-binds* (+ *gfx-win-direct-binds* 1)
+        *gfx-win-direct-bytes* (+ *gfx-win-direct-bytes* (the u64 bytes)))
+  nil)
+
+(defun gfx-win-wb-direct-stats ()
+  "Return (values direct-binds direct-bytes)."
+  (values *gfx-win-direct-binds* *gfx-win-direct-bytes*))
+
+;;; ---- shared multi-mip RT assembly scratch table (used by DX12, Vulkan, Metal) ------------------
+
+(declaim (type (simple-array u64 (16)) *gfx-rt-mip-offs*)
+         (type u32 *gfx-rt-mip-count*))
+(defvar *gfx-rt-mip-offs* (make-array 16 :element-type 'u64 :initial-element 0))
+(defparameter *gfx-rt-mip-count* 0)
+
+(defun gfx-rt-mip-offs-reset ()
+  (setq *gfx-rt-mip-count* 0)
+  nil)
+
+(defun gfx-rt-mip-offs-set (level off)
+  (declare (type u32 level) (type u64 off))
+  (when (< level 16)
+    (setf (aref *gfx-rt-mip-offs* level) off)
+    (when (>= level *gfx-rt-mip-count*)
+      (setq *gfx-rt-mip-count* (+ level 1))))
+  nil)
+
+(defun gfx-rt-mip-offs-get (level)
+  (declare (type u32 level))
+  (if (< level 16) (aref *gfx-rt-mip-offs* level) 0))
+
+(defun gfx-rt-mip-offs-count () *gfx-rt-mip-count*)
 
 (defun gfx-win-wb-note-dispatch (written-p)
   "Update deterministic compute storage-window coherence counters for one GPU dispatch."

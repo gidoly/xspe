@@ -191,6 +191,10 @@
   (dx12p-trace "copy-image-slice" dst-image dst-layer src-image width height)
   nil)
 
+(defhost host-dx12p-copy-image-mip ((dst-image u32) (dst-level u32) (src-image u32) (width u32) (height u32)) nil
+  (dx12p-trace "copy-image-mip" dst-image dst-level src-image width height)
+  nil)
+
 (defhost host-dx12p-tex-stage-used () u32 0)
 
 (defhost host-dx12p-tex-cpu-begin ((offset u32) (bytes u32)) nil
@@ -365,6 +369,10 @@
 (defhost host-dx12p-bind-uav-u1 ((dst-off u32) (upload-off u32) (bytes u32)) nil
   (dx12p-trace "bind-uav-u1" dst-off upload-off bytes)
   nil)
+
+(defhost host-dx12p-ssbo-gpu-va ((offset u32)) u64
+  (dx12p-trace "ssbo-gpu-va" offset)
+  (wrap 64 (+ #x200000000 offset)))
 
 (defhost host-dx12p-cs-barrier () nil
   (dx12p-trace "cs-barrier")

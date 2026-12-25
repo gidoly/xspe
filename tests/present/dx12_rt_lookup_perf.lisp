@@ -127,13 +127,49 @@
                  (present-dx12gfx-rt-lookup p g #x30000000 512 512 1 5 1 nil nil r32f #x100000 s) 0)
           (incf hits 3))
 
-        ;; 6. Multi-mip texture with eff-levels > 1 must miss (only eff-levels=1 hits RT level 0)
-        (check "eff-levels=4 misses RT lookup cleanly"
+        ;; 6. All-mips-RT multi-mip GPU assembly (4-level mipchain 512->256->128->64):
+        ;;    first lookup copies 4 mips on GPU; repeat copies 0; dirty mip 2 refreshes 4 mips;
+        ;;    partial chain (missing mip 4) or unpopulated mip-offs misses cleanly.
+        (let ((rt-m0 (present-target 512 512 rgba8))
+              (rt-m1 (present-target 256 256 rgba8))
+              (rt-m2 (present-target 128 128 rgba8))
+              (rt-m3 (present-target  64  64 rgba8)))
+          (rtcache-record 7  rt-m0 1 #x40000000 512 512 rgba8 #xD5 0 2048 0 (* 512 512 4) 0)
+          (rtcache-record 8  rt-m1 1 #x40100000 256 256 rgba8 #xD5 0 1024 0 (* 256 256 4) 0)
+          (rtcache-record 9  rt-m2 1 #x40140000 128 128 rgba8 #xD5 0  512 0 (* 128 128 4) 0)
+          (rtcache-record 10 rt-m3 1 #x40150000  64  64 rgba8 #xD5 0  256 0 (*  64  64 4) 0)
+          (rtcache-mark-dirty rt-m0)
+          (rtcache-mark-dirty rt-m1)
+          (rtcache-mark-dirty rt-m2)
+          (rtcache-mark-dirty rt-m3)
+          (gfx-rt-mip-offs-reset)
+          (gfx-rt-mip-offs-set 0 0)
+          (gfx-rt-mip-offs-set 1 #x100000)
+          (gfx-rt-mip-offs-set 2 #x140000)
+          (gfx-rt-mip-offs-set 3 #x150000)
+          (let ((mip1 (present-dx12gfx-rt-lookup p g #x40000000 512 512 1 1 4 nil nil rgba8 0 s))
+                (mip2 (present-dx12gfx-rt-lookup p g #x40000000 512 512 1 1 4 nil nil rgba8 0 s)))
+            (check "multi-mip 4-level RT hit" (/= mip1 0) t)
+            (check "multi-mip repeat reuses same mipchain image" mip2 mip1)
+            (check "multi-mip memoized to 4 mip copies" (trace-count "copy-image-mip") 4)
+            (rtcache-mark-dirty rt-m2)
+            (let ((mip3 (present-dx12gfx-rt-lookup p g #x40000000 512 512 1 1 4 nil nil rgba8 0 s)))
+              (check "multi-mip refreshes on mip dirty" mip3 mip1)
+              (check "multi-mip dirty refresh copies 4 mips (total 8)" (trace-count "copy-image-mip") 8))
+            (gfx-rt-mip-offs-set 4 #x154000)
+            (check "multi-mip with missing 5th level misses cleanly"
+                   (present-dx12gfx-rt-lookup p g #x40000000 512 512 1 1 5 nil nil rgba8 0 s) 0)
+            (incf hits 3)))
+
+        ;; 7. Multi-mip texture without mip-offs must miss cleanly
+        (gfx-rt-mip-offs-reset)
+        (check "eff-levels=4 without mip-offs misses RT lookup cleanly"
                (present-dx12gfx-rt-lookup p g #x10000000 1920 1080 1 1 4 nil nil rgba8 0 s) 0)
 
         ;; Deterministic performance-counter budget assertions
         (let ((rect-copies (trace-count "copy-image-rect"))
               (slice-copies (trace-count "copy-image-slice"))
+              (mip-copies (trace-count "copy-image-mip"))
               (waits (trace-count "wait"))
               (readbacks (trace-count "read-image-rect"))
               (upload-bytes (- (pr-upload p) up0)))
@@ -141,7 +177,7 @@
           (check "zero upload bytes across all RT-lookup paths" upload-bytes 0)
           (check "zero GPU waits across all RT-lookup paths" waits 0)
           (check "zero CPU readbacks across all RT-lookup paths" readbacks 0)
-          (format t "perf: rt_hits=~D rect_copies=~D slice_copies=~D upload_bytes=~D waits=~D readbacks=~D~%"
-                  hits rect-copies slice-copies upload-bytes waits readbacks))))))
+          (format t "perf: rt_hits=~D rect_copies=~D slice_copies=~D mip_copies=~D upload_bytes=~D waits=~D readbacks=~D~%"
+                  hits rect-copies slice-copies mip-copies upload-bytes waits readbacks))))))
 
 (dx12-rt-lookup-perf-main)
