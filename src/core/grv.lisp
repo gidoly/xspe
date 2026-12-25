@@ -338,6 +338,16 @@
 (defgrv-kind "input-v" (v) :u32 :uniform :never :fold nil 0)                                     ; component IMM & 3 of input slot IMM >> 2 at vertex index V
 (defgrv-kind "emit-vertex" (s) :state :effect t :fold nil :cse nil :okinds (:state) 0)           ; emit current outputs to stream IMM
 (defgrv-kind "end-primitive" (s) :state :effect t :fold nil :cse nil :okinds (:state) 0)         ; cut primitive on stream IMM
+;; task/mesh stage operations (declared last: earlier kind numbers stay fixed).
+;; Capability / fallback contract: hosts with native task/mesh pipeline stages lower these kinds
+;; directly; hosts without native mesh stages lower the same RVSDG graph via a compute-stage
+;; expansion that writes vertex/index/count buffers and drives an indirect draw of the emitted
+;; geometry, keeping guest decoding and optimization independent of host capability.
+(defgrv-kind "mesh-set-counts" (s verts prims) :state :effect t :fold nil :cse nil :okinds (:state :u32 :u32) 0) ; declare active output vertex and primitive counts for the workgroup
+(defgrv-kind "mesh-emit-prim" () :state :effect t :fold nil :cse nil 0)                                         ; operands s pidx v0 [v1 [v2]] (1..3 vertex indices by mesh-out-topo); IMM = flags
+(defgrv-kind "mesh-out-store" (s vidx val) :state :effect t :fold nil :cse nil :okinds (:state :u32 :u32) 0)    ; store VAL to component IMM & 3 of per-vertex output slot IMM >> 2 at vertex VIDX
+(defgrv-kind "mesh-prim-store" (s pidx val) :state :effect t :fold nil :cse nil :okinds (:state :u32 :u32) 0)   ; store VAL to component IMM & 3 of per-primitive output slot IMM >> 2 at primitive PIDX
+(defgrv-kind "task-emit-mesh" () :state :effect t :fold nil :cse nil 0)                                         ; operands s gx gy gz; dispatch (gx, gy, gz) mesh workgroups with task payload; IMM = payload bytes
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun grv-kind-prop (name key) (getf (rest (gethash name *grv-kinds-by-name*)) key))
@@ -1130,6 +1140,25 @@
   (grv-stage 2 v)
   (grv-stage 3 value)
   (grv-make-n (grv-kind "image-store") +grv-state+ binding 4))
+
+(defun grv-mesh-emit-prim (s pidx v0 v1 v2 n &optional (flags 0))
+  "emit primitive PIDX with N (1..3) vertex indices V0..V2 after state S (FLAGS in IMM) -> next state"
+  (declare (type u32 s pidx v0 v1 v2 n flags))
+  (grv-stage 0 s)
+  (grv-stage 1 pidx)
+  (grv-stage 2 v0)
+  (when (>= n 2) (grv-stage 3 v1))
+  (when (>= n 3) (grv-stage 4 v2))
+  (grv-make-n (grv-kind "mesh-emit-prim") +grv-state+ flags (+ n 2)))
+
+(defun grv-task-emit-mesh (s gx gy gz &optional (payload-bytes 0))
+  "dispatch (GX, GY, GZ) mesh workgroups with PAYLOAD-BYTES of task payload after state S -> next state"
+  (declare (type u32 s gx gy gz payload-bytes))
+  (grv-stage 0 s)
+  (grv-stage 1 gx)
+  (grv-stage 2 gy)
+  (grv-stage 3 gz)
+  (grv-make-n (grv-kind "task-emit-mesh") +grv-state+ payload-bytes 4))
 
 (defun grv-join (n)
   "the state staged first, after the N - 1 loads staged next (each read it) -> the state a store takes;
@@ -1968,6 +1997,7 @@
                 grv-hash grv-same-p grv-make grv-const-p grv-imm-of grv-imm64-of grv-const64 grv-arg-of grv-rule
                 grv-arm grv-node grv grv-root grv-stage grv-make-n grv-region-open grv-region-close grv-result
                 +grv-dropped+ grv-region-into grv-gamma grv-theta-open grv-arg grv-theta grv-out grv-image-store
+                grv-mesh-emit-prim grv-task-emit-mesh
                 grv-join grv-sample grv-sample-reads grv-barrier grv-atomic-add grv-atomic-and grv-atomic-or grv-live-mark
                 grv-live-results grv-dropped-p grv-output-drop grv-dead grv-u grv-set-u grv-uniform-range grv-uniform grv-uniform-p
                 grv-live-p grv-has-store-p grv-write-kind grv-write-node
