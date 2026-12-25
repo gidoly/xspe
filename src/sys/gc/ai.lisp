@@ -62,8 +62,9 @@
   nil)
 
 (defun ai-event ()
-  (unless (logbitp 4 *aicr*) (setq *aicr* (logior *aicr* 8)))
-  (ai-update-interrupts)
+  (with-time-bucket-void (:audio)
+    (unless (logbitp 4 *aicr*) (setq *aicr* (logior *aicr* 8)))
+    (ai-update-interrupts))
   nil)
 
 (defun ai-reset ()

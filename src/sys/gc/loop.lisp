@@ -98,7 +98,7 @@
   (setq *insns* (+ *insns* 1) *now* (+ *now* cpi))
   nil)
 
-(declaim (notinline gc-steps))
+(declaim (notinline gc-steps gc-run-bucket))
 (defun gc-steps (cpu cpi)
   "the instructions at the pc, CPI cycles each: one interpreted; with a recompiler, a block of them where one runs
    (src/rec/gc.lisp defines this again)"
@@ -106,16 +106,23 @@
   (gc-step-one cpu cpi)
   nil)
 
+(defun gc-run-bucket ()
+  "the time bucket that GC-RUN bills CPU execution to: :step without a recompiler"
+  +tb-step+)
+
 (defun gc-run-alone ()
   "run the machine until a field ends, a limit is reached, or a fault stops it"
-  (let ((cpu *cpu*) (cpi *cpi*))
-    (declare (type u32 cpi))
-    (run-until-frame-end (*gc-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
-        (progn
-          (if (= (take-interrupt cpu) 0)
-              (gc-steps cpu cpi)
-              (setq *now* (+ *now* cpi)))
-          (when (and (= *gc-stop* 0) (>= *now* *next-event*)) (run-events)))))
+  (with-time-bucket-id-void ((gc-run-bucket))
+    (let ((cpu *cpu*) (cpi *cpi*))
+      (declare (type u32 cpi))
+      (run-until-frame-end (*gc-stop* *frame-done* *insns* *insn-limit* *frames* *frame-limit*)
+          (progn
+            (if (= (take-interrupt cpu) 0)
+                (gc-steps cpu cpi)
+                (setq *now* (+ *now* cpi)))
+            (when (and (= *gc-stop* 0) (>= *now* *next-event*))
+              (with-time-bucket-void (:other)
+                (run-events)))))))
   nil)
 
 (declaim (notinline gc-run gc-say-other))

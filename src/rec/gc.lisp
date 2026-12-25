@@ -3,9 +3,16 @@
 
 (in-package :rec)
 
+(defun gc-rec-step (cpu cpi)
+  "step one interpreted instruction from the recompiler; bill to :step (no-op when already in :step)"
+  (declare (type isa.ppc::ppu cpu) (type u32 cpi))
+  (lib:with-time-bucket-void (:step)
+    (sys.gc::gc-step-one cpu cpi))
+  nil)
+
 (define-rec-machine :sys.gc isa.ppc::ppu
   :step ppu-step :steps sys.gc::gc-steps :insns sys.gc::*insns* :entries :guest
-  :clock (:one sys.gc::gc-step-one :each cpi :now sys.gc::*now* :next-event sys.gc::*next-event*
+  :clock (:one gc-rec-step :each cpi :now sys.gc::*now* :next-event sys.gc::*next-event*
           :limit sys.gc::*insn-limit* :links (not (rec-i386-p)))
   :takes sys.gc::cpu-exception
   :pending ((/= sys.gc::*gc-stop* 0) (sys.gc::interrupt-due-p cpu))
@@ -14,5 +21,9 @@
               :native (and (fboundp 'rec-emit-window-access) (not (rec-i386-p))))
   ;; what GX keeps on the GPU of a copy is written back before code is read there
   :touch (isa.gx:gx-touch sys.gc::*gx* p 4))
+
+(defun sys.gc::gc-run-bucket ()
+  "the time bucket that GC-RUN bills CPU execution to: :cpu when JIT is active, :step under --interp"
+  (if (= *rec-enabled* 0) lib:+tb-step+ lib:+tb-cpu+))
 
 (rec-ppu-guest (rec-host-tilings 'isa.ppc::ppu))
