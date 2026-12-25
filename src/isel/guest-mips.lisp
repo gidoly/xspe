@@ -176,6 +176,7 @@
                         (eql 0 (search (format nil "~A-READ" (symbol-name isa.mips::*mips-bus*))
                                        (symbol-name (second k))))))
                   (t (setq ok nil)))))
+        (when (and (null rt) (null ldr) high) (setq rt high high nil))
         (when (and ok (or rt (and ldr ldv (symbolp (cdr ldr)))))
           (let ((reads nil)
                 (v (if ldr (cdr ldv)
@@ -414,9 +415,10 @@
            (title (mips-host-title-fn key)))
       (cond
         ((and (eql xlen 64) (>= hbits 64))
-         (list :title title
-               :bits 64
-               :value (lambda (insn dest e) (list (cons (list :gpr dest) (mips-normal `(wrap 64 ,e) insn 64))))
+         (list :title title :bits 64
+               :value (lambda (insn dest e)
+                        (list (cons (if (consp dest) dest (list :gpr dest))
+                                    (mips-normal (if (consp dest) e `(wrap 64 ,e)) insn 64))))
                :cond (lambda (insn c) (mips-normal `(b2i ,c) insn 64))
                :address (lambda (insn va base)
                           (declare (ignore base))
@@ -426,7 +428,11 @@
          (list :title title
                :note (if (> hbits 32) "a register in a host register's low half" "a register in a host register")
                :bits hbits
-               :value (lambda (insn dest e) (list (cons (list :gpr dest) (mips-32-value insn e hbits))))
+               :value (lambda (insn dest e)
+                        (list (cons (if (consp dest) dest (list :gpr dest))
+                                    (if (consp dest)
+                                        (mips-normal (sublis (mips-32-view insn) e :test #'equal) insn hbits)
+                                        (mips-32-value insn e hbits)))))
                :inflight (lambda (insn e) (list (cons (list :slot 'ldv hbits) (mips-32-value insn e hbits))))
                :cond (lambda (insn c)
                        (mips-normal `(b2i ,(sublis (mips-32-view insn) c :test #'equal)) insn hbits))
@@ -441,9 +447,9 @@
                :note "registers as 32-bit halves"
                :bits 32
                :value (lambda (insn dest e)
-                        (wide-gpr-writes insn dest e
-                                         :fields (mips-field-widths insn) :isa (insn-isa insn)
-                                         :normalizer (lambda (x) (mips-normal x insn 32))))
+                        (when (symbolp dest)
+                          (wide-gpr-writes insn dest e :fields (mips-field-widths insn) :isa (insn-isa insn)
+                                           :normalizer (lambda (x) (mips-normal x insn 32)))))
                :cond (lambda (insn c)
                        (let ((s (wide-split `(b2i ,c))))
                          (and s (mips-normal `(wrap 32 ,(first s)) insn 32))))
@@ -567,10 +573,7 @@
       (or (null traps) (and (null (cdr traps)) (> (getf info :n) 8)))))
 
   (defun mips-rec-load-writes (key insn)
-    "-> the address writes and the value writes of load INSN in host KEY's
-     terms, the loaded bits (:reg +LOADED-REG+); nil for another instruction, a load
-     whose address is not a base register and an offset, or one with a trap
-     condition other than its alignment"
+    "-> the address and value writes of load INSN in host KEY's terms (loaded bits (:reg +LOADED-REG+))"
     (let* ((info (mips-load-info insn))
            (base (and info (mips-load-align-p info) (mips-access-base (getf info :va)))))
       (when base
@@ -579,8 +582,7 @@
                (value (if (getf info :inflight)
                           (funcall (mips-rec-host key isa :inflight) insn (getf info :value))
                           (funcall (mips-rec-host key isa :value) insn (getf info :dest) (getf info :value)))))
-          (when (and addr value)
-            (values addr value))))))
+          (when (and addr value) (values addr value))))))
 
   (defun mips-rec-load-variants (key guest)
     "(name bits address-variants value-variants) of each load of GUEST
@@ -684,13 +686,10 @@
           (list :proved))))
 
   (defun mips-rec-value-want (key guest dest v)
-    "what a write of the value V to GPR field DEST must equal on host KEY:
-     (:gpr DEST) V's bits a host register holds; a slot (the load in
-     flight, (:slot ldv 64)) V at its width; another target (the high half,
-     (+ 32 DEST)) V's high 32 bits"
+    "what a write of V to DEST (a GPR field or (:rf file field)) must equal on host KEY"
     (let ((bits (mips-rec-host key guest :bits)))
       (lambda (target)
-        (cond ((equal target (list :gpr dest)) `(wrap ,bits ,v))
+        (cond ((equal target (if (consp dest) dest (list :gpr dest))) `(wrap ,bits ,v))
               ((eq (car target) :slot) `(wrap ,(third target) ,v))
               (t `(wrap 32 (ash (wrap 64 ,v) -32)))))))
 

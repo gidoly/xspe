@@ -1,0 +1,13 @@
+lwc1-fpu-ram: hash 4C2598885D0B8CD8, exc 0, interpreter calls 0 PASS
+lwc1-stack: hash 1EA18304C758DFA3, exc 0, interpreter calls 0 PASS
+lwc1-cu1-zero: hash 4C2598885D0B8CD8, exc 0, interpreter calls 0 PASS
+lwc1-misaligned: hash 9117F59798302227, exc 5, interpreter calls 1 PASS
+swc1-misaligned: hash 4DA8CF03D2911081, exc 6, interpreter calls 1 PASS
+step-kuseg: hash 843F80FF6EE35A50, exc 0 PASS
+step-kseg0: hash E497CBCDEEE35A50, exc 0 PASS
+step-kseg1: hash 394100BCCEE35A50, exc 0 PASS
+step-uc: hash AAE8B5EE4EE35A50, exc 0 PASS
+step-rom: hash 344CB6482F1253AE, exc 0 PASS
+step-spr: hash EE977ACD62866635, exc 0 PASS
+step-unaligned: hash F2D0B7C750E2B191, exc 5 PASS
+fails 0

@@ -594,6 +594,9 @@ ld (64 bits)
 lwu (32 bits)
   (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
   (gpr rt): (%1 mov.r/m32.r32 (reg 1024))
+lwc1 (32 bits)
+  (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
+  (rf fpr ft): (%1 mov.r/m32.r32 (reg 1024))
 lq (128 bits, the high 64 to the state)
   (keep 0): (%1 add.r/m64.imm32 (reg rs) (sext 16 imm)) (%2 and.r/m32.imm32 %1 4294967280)
   (gpr rt):
@@ -611,9 +614,11 @@ ld address: proved
 ld value: proved
 lwu address: proved
 lwu value: proved
+lwc1 address: proved
+lwc1 value: proved
 lq address: proved
 lq value: proved
-r5900 -> x86-64, loads: 16 coverings, 16 proved, 0 refuted, 0 unknown, 0 unsupported
+r5900 -> x86-64, loads: 18 coverings, 18 proved, 0 refuted, 0 unknown, 0 unsupported
 sb (8 bits)
   (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
   (keep 1): (%1 mov.r/m32.r32 (reg rt))

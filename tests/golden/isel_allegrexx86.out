@@ -261,6 +261,9 @@ lhu (16 bits)
 lw (32 bits)
   (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
   (gpr rt): (%1 mov.r/m32.r32 (reg 1024))
+lwc1 (32 bits)
+  (keep 0): (%1 add.r/m32.imm32 (reg rs) (wrap 32 (sext 16 imm)))
+  (rf fpr ft): (%1 mov.r/m32.r32 (reg 1024))
 lb address: proved
 lb value: proved
 lbu address: proved
@@ -271,7 +274,9 @@ lhu address: proved
 lhu value: proved
 lw address: proved
 lw value: proved
-allegrex -> x86-64, loads: 10 coverings, 10 proved, 0 refuted, 0 unknown, 0 unsupported
+lwc1 address: proved
+lwc1 value: proved
+allegrex -> x86-64, loads: 12 coverings, 12 proved, 0 refuted, 0 unknown, 0 unsupported
 allegrex -> x86-64: 92 of 443 instructions with a proved plan (136 variants), 0 of them partial; 0 with only plans that write nothing (0 variants); 351 refused
   261 no case: a write it cannot take: (:EFFECT ISA.MIPS::VFPU-EAT): vadd.s vadd.p vadd.t vadd.q vsub.s vsub.p vsub.t vsub.q vmul.s vmul.p vmul.t vmul.q vmov.s vmov.p vmov.t vmov.q vabs.s vabs.p vabs.t vabs.q vneg.s vneg.p vneg.t vneg.q vsat0.s vsat0.p vsat0.t vsat0.q vsat1.s vsat1.p vsat1.t vsat1.q vzero.s vzero.p vzero.t vzero.q vone.s vone.p vone.t vone.q vidt.p vidt.q vdiv.s vdiv.p vdiv.t vdiv.q vdot.s vdot.p vdot.t vdot.q vhdp.s vhdp.p vhdp.t vhdp.q vscl.s vscl.p vscl.t vscl.q vcmp.s vcmp.p vcmp.t vcmp.q vmin.s vmin.p vmin.t vmin.q vmax.s vmax.p vmax.t vmax.q vsge.s vsge.p vsge.t vsge.q vslt.s vslt.p vslt.t vslt.q vscmp.s vscmp.p vscmp.t vscmp.q vsgn.s vsgn.p vsgn.t vsgn.q vcmovt.s vcmovt.p vcmovt.t vcmovt.q vcmovf.s vcmovf.p vcmovf.t vcmovf.q vcst.s vcst.p vcst.t vcst.q vf2in.s vf2in.p vf2in.t vf2in.q vf2iz.s vf2iz.p vf2iz.t vf2iz.q vf2iu.s vf2iu.p vf2iu.t vf2iu.q vf2id.s vf2id.p vf2id.t vf2id.q vi2f.s vi2f.p vi2f.t vi2f.q viim.s vfim.s vmmul.s vmmul.p vmmul.t vmmul.q vmscl.p vmscl.t vmscl.q vmmov.p vmmov.t vmmov.q vmidt.p vmidt.t vmidt.q vmzero.p vmzero.t vmzero.q vmone.p vmone.t vmone.q vtfm2.p vtfm3.t vtfm4.q vhtfm2.p vhtfm3.t vhtfm4.q vtfm2.t vtfm2.q vtfm3.s vtfm3.q vtfm4.s vtfm4.p vrnds.s vrndi.s vrndi.p vrndi.t vrndi.q vrndf1.s vrndf1.p vrndf1.t vrndf1.q vrndf2.s vrndf2.p vrndf2.t vrndf2.q vf2h.p vf2h.q vh2f.s vh2f.p vuc2ifs.s vuc2ifs.q vc2i.s vc2i.q vus2i.s vus2i.p vs2i.s vs2i.p vi2uc.q vi2c.q vi2us.p vi2us.q vi2s.p vi2s.q vt4444.q vt5551.q vt5650.q vocp.s vocp.p vocp.t vocp.q vsocp.s vsocp.p vbfy1.p vbfy1.q vbfy2.q vsrt1.q vsrt2.q vsrt3.q vsrt4.q vcrs.t vdet.s vdet.p vdet.t vdet.q vfad.p vfad.t vfad.q vavg.p vavg.t vavg.q vcrsp.s vcrsp.p vcrsp.t vqmul.q vrcp.s vrcp.p vrcp.t vrcp.q vrsq.s vrsq.p vrsq.t vrsq.q vsin.s vsin.p vsin.t vsin.q vcos.s vcos.p vcos.t vcos.q vexp2.s vexp2.p vexp2.t vexp2.q vlog2.s vlog2.p vlog2.t vlog2.q vsqrt.s vsqrt.p vsqrt.t vsqrt.q vasin.s vasin.p vasin.t vasin.q vnrcp.s vnrcp.p vnrcp.t vnrcp.q vnsin.s vnsin.p vnsin.t vnsin.q vrexp2.s vrexp2.p vrexp2.t vrexp2.q vlgb.s vwbn.s vsbn.s vsbz.s
   25 no case: a write it cannot take: (:EFFECT RAISE): syscall break dbreak jalx c3 c1 mfc0 mtc0 cfc0 ctc0 eret tlbp tlbr tlbwi tlbwr c0 bc0f bc0t bc0fl bc0tl mfc2 mtc2 cfc2 ctc2 c2

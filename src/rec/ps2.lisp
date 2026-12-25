@@ -61,10 +61,16 @@
   `(logbitp 0 (aref (isa.mips::mips-cop2c ,cpu) 29)))
 
 (defun ps2-ee-rec-step (cpu)
-  "step one interpreted EE instruction from the recompiler; bill to :step (no-op when already in :step)"
+  "step one interpreted EE instruction from the recompiler; bill to :step (no-op when already in :step).
+   When PC is an aligned EE RAM address (KUSEG 00000000h/20000000h, KSEG0 80000000h, KSEG1 A0000000h)
+   and no VU0 VCALLMS program is waiting, fetch directly from flat RAM instead of MIPS-BUS-READ32."
   (declare (type isa.mips::mips cpu))
   (lib:with-time-bucket-void (:step)
-    (isa.mips::r5900-step cpu))
+    (let ((pc (isa.mips::mips-pc cpu)))
+      (declare (type u32 pc))
+      (if (and (= (logand pc #x50000003) 0) (not (rec-vu0-waits-p cpu)))
+          (isa.mips::r5900-step-word cpu (bswap 32 (mem-read 32 (logand pc #x1FFFFFF))))
+          (isa.mips::r5900-step cpu))))
   nil)
 
 (define-rec-machine :sys.ps2 isa.mips::r5900 :hooks ee
