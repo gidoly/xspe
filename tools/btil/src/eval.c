@@ -1382,6 +1382,13 @@ static L apply_fn_(L fn, L args)
 			L r = nf(fn, args, cur_call_form != ABSENT ? cur_call_form : fn);
 			if (!values)
 				mv_set = 0; /* one value, as its Lisp definition returns, whatever a function it called left */
+			if (ctil_cut_due) {
+				int ms = mv_set;
+				L ml = mv_list;
+				r = gc_cut(r);
+				mv_set = ms;
+				mv_list = ml;
+			}
 			return r;
 		}
 	}

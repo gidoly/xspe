@@ -110,6 +110,7 @@ void gc_pre_fn(void (*fn)(void))
 static L *mark_stack;
 static size_t mark_sp, mark_cap;
 static unsigned long gc_count;
+static void int_tab_rebuild(void);
 
 /* the lowest set bit's index and the set bits of a word: the compiler's instruction where it has one */
 #if defined(__GNUC__)
@@ -627,6 +628,7 @@ static void gc_collect_inner(void)
 			b->cur = b->first;
 		b->due = b->used + (b->max - b->used) / 2;
 	}
+	int_tab_rebuild();
 	bc_post_gc();
 	live_after_gc = live_count();
 	gc_count++;
@@ -860,6 +862,181 @@ static void mark_small_negs(void)
 		gc_mark(small_negs[i]);
 }
 
+/* Weak hash-consing table for live boxed integers (K_INT), excluding small_negs (-256..-1):
+ * each entry stores (idx + 1), with 0 = empty. Heap-allocated so it adds 0 bytes to ctil's
+ * static image, and rebuilt from surviving live K_INT slots on each GC sweep so tombstones
+ * never accumulate and duplicate bignums reuse one canonical slot. */
+static uint32_t *int_tab;
+static uint32_t int_tab_cap;
+static uint32_t int_tab_n;
+
+static inline uint64_t int_mix64(uint64_t h)
+{
+	h ^= h >> 33;
+	h *= 0xff51afd7ed558ccdull;
+	h ^= h >> 33;
+	h *= 0xc4ceb9fe1a85ec53ull;
+	h ^= h >> 33;
+	return h;
+}
+
+/* Canonical hash shared by mk_int, mk_int64, mk_int_u64 and int_tab_rebuild:
+ * values whose upper words w[1..IV_WORDS-1] are all 0 or all ~0 hash from (w[0], ext). */
+static inline uint64_t iv_hash_word(uint64_t w0, uint64_t ext)
+{
+	return int_mix64(w0 ^ (ext & 0x9E3779B97F4A7C15ull));
+}
+
+static uint64_t iv_hash_wide(const iv *v)
+{
+	uint64_t h = int_mix64(v->w[0]);
+	int i;
+	for (i = 1; i < IV_WORDS; i++)
+		if (v->w[i])
+			h = int_mix64(h ^ v->w[i] ^ ((uint64_t)i * 0xBF58476D1CE4E5B9ull));
+	return h;
+}
+
+static uint64_t iv_hash_any(const iv *v)
+{
+	uint64_t any = 0, all = ~(uint64_t)0;
+	int i;
+	for (i = 1; i < IV_WORDS; i++)
+		any |= v->w[i], all &= v->w[i];
+	if (any == 0)
+		return iv_hash_word(v->w[0], 0);
+	if (all == ~(uint64_t)0)
+		return iv_hash_word(v->w[0], ~(uint64_t)0);
+	return iv_hash_wide(v);
+}
+
+static inline int iv_eq_word(const iv *v, uint64_t w0, uint64_t ext)
+{
+	int i;
+	if (v->w[0] != w0)
+		return 0;
+	for (i = 1; i < IV_WORDS; i++)
+		if (v->w[i] != ext)
+			return 0;
+	return 1;
+}
+
+static void int_tab_grow(uint32_t min_cap)
+{
+	uint32_t ncap = int_tab_cap ? int_tab_cap * 2 : 4096u;
+	uint32_t *nt, i, mask;
+	while (ncap < min_cap)
+		ncap *= 2;
+	nt = calloc(ncap, sizeof *nt);
+	if (!nt) {
+		fputs("ctil: out of memory in integer intern table\n", stderr);
+		exit(2);
+	}
+	mask = ncap - 1;
+	for (i = 0; i < int_tab_cap; i++) {
+		uint32_t e = int_tab[i];
+		if (e) {
+			uint32_t s = (uint32_t)iv_hash_any(&g_objs.i.v[e - 1]) & mask;
+			while (nt[s])
+				s = (s + 1) & mask;
+			nt[s] = e;
+		}
+	}
+	free(int_tab);
+	int_tab = nt;
+	int_tab_cap = ncap;
+}
+
+static void int_tab_insert(uint32_t idx, uint64_t h)
+{
+	uint32_t mask, s;
+	if (!int_tab_cap || (int_tab_n + 1) * 2 > int_tab_cap)
+		int_tab_grow(int_tab_cap ? int_tab_cap * 2 : 4096u);
+	mask = int_tab_cap - 1;
+	s = (uint32_t)h & mask;
+	while (int_tab[s])
+		s = (s + 1) & mask;
+	int_tab[s] = idx + 1;
+	int_tab_n++;
+}
+
+static void int_tab_rebuild(void)
+{
+	box *b = &g_box[K_INT];
+	uint32_t need = 4096u, w, nw = (b->top + 63) / 64, mask;
+	if (!int_tab_cap)
+		return;
+	while (need < b->used * 2 + 16)
+		need *= 2;
+	if (need > int_tab_cap || (int_tab_cap > 4096u && int_tab_cap > need * 4)) {
+		free(int_tab);
+		int_tab = calloc(need, sizeof *int_tab);
+		if (!int_tab) {
+			fputs("ctil: out of memory in integer intern table\n", stderr);
+			exit(2);
+		}
+		int_tab_cap = need;
+	} else {
+		memset(int_tab, 0, (size_t)int_tab_cap * sizeof *int_tab);
+	}
+	int_tab_n = 0;
+	mask = int_tab_cap - 1;
+	for (w = 0; w < nw; w++) {
+		uint64_t live = b->res[w];
+		for (; live; live &= live - 1) {
+			uint32_t idx = w * 64 + CTZ64(live);
+			const iv *vp = &g_objs.i.v[idx];
+			uint32_t s;
+			int dup = 0;
+			if ((int64_t)vp->w[0] >= SMALL_MIN && (int64_t)vp->w[0] < 0) {
+				uint64_t all = ~(uint64_t)0;
+				int j;
+				for (j = 1; j < IV_WORDS; j++)
+					all &= vp->w[j];
+				if (all == ~(uint64_t)0)
+					continue;
+			}
+			s = (uint32_t)iv_hash_any(vp) & mask;
+			while (int_tab[s]) {
+				if (iv_eq(g_objs.i.v[int_tab[s] - 1], *vp)) {
+					dup = 1;
+					break;
+				}
+				s = (s + 1) & mask;
+			}
+			if (!dup) {
+				int_tab[s] = idx + 1;
+				int_tab_n++;
+			}
+		}
+	}
+}
+
+static L int_intern_word(uint64_t w0, uint64_t ext)
+{
+	uint64_t h = iv_hash_word(w0, ext);
+	uint32_t idx;
+	if (int_tab_cap) {
+		uint32_t mask = int_tab_cap - 1;
+		uint32_t s = (uint32_t)h & mask;
+		uint32_t e;
+		while ((e = int_tab[s]) != 0) {
+			if (iv_eq_word(&g_objs.i.v[e - 1], w0, ext))
+				return H_MAKE(K_INT, e - 1);
+			s = (s + 1) & mask;
+		}
+	}
+	idx = slot_alloc(K_INT);
+	{
+		int i;
+		g_objs.i.v[idx].w[0] = w0;
+		for (i = 1; i < IV_WORDS; i++)
+			g_objs.i.v[idx].w[i] = ext;
+	}
+	int_tab_insert(idx, h);
+	return H_MAKE(K_INT, idx);
+}
+
 iv int_iv(L o)
 {
 	if (IMMP(o))
@@ -870,7 +1047,6 @@ iv int_iv(L o)
 /* an integer an immediate can hold is always one, never a box: eql and hash_obj rely on it */
 L mk_int(iv v)
 {
-	L o;
 	uint64_t any = 0, all = ~(uint64_t)0;
 	int i;
 	for (i = 1; i < IV_WORDS; i++)
@@ -890,11 +1066,27 @@ L mk_int(iv v)
 		}
 		return small_negs[k];
 	}
+	if (any == 0)
+		return int_intern_word(v.w[0], 0);
+	if (all == ~(uint64_t)0)
+		return int_intern_word(v.w[0], ~(uint64_t)0);
 	{
-		uint32_t idx = slot_alloc(K_INT);
-		o = H_MAKE(K_INT, idx);
+		uint64_t h = iv_hash_wide(&v);
+		uint32_t idx;
+		if (int_tab_cap) {
+			uint32_t mask = int_tab_cap - 1;
+			uint32_t s = (uint32_t)h & mask;
+			uint32_t e;
+			while ((e = int_tab[s]) != 0) {
+				if (iv_eq(g_objs.i.v[e - 1], v))
+					return H_MAKE(K_INT, e - 1);
+				s = (s + 1) & mask;
+			}
+		}
+		idx = slot_alloc(K_INT);
 		g_objs.i.v[idx] = v;
-		return o;
+		int_tab_insert(idx, h);
+		return H_MAKE(K_INT, idx);
 	}
 }
 
@@ -915,24 +1107,14 @@ L mk_int64(int64_t v)
 		}
 		return small_negs[k];
 	}
-	{
-		uint32_t idx = slot_alloc(K_INT);
-		L o = H_MAKE(K_INT, idx);
-		g_objs.i.v[idx] = iv_from_i64(v);
-		return o;
-	}
+	return int_intern_word((uint64_t)v, v < 0 ? ~(uint64_t)0 : 0);
 }
 
 L mk_int_u64(uint64_t v)
 {
 	if (v <= (uint64_t)CTIL_IMM_MAX)
 		return CTIL_IMM_BIT | (uint32_t)v;
-	{
-		uint32_t idx = slot_alloc(K_INT);
-		L o = H_MAKE(K_INT, idx);
-		g_objs.i.v[idx] = iv_from_u64(v);
-		return o;
-	}
+	return int_intern_word(v, 0);
 }
 
 L mk_flt(double v, int dbl)

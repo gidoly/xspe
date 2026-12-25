@@ -2985,6 +2985,18 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 #define VM_CUR_PC() ((uint32_t)(ip - code))
 #define VM_CUR_FORM() (pr->forms[(uint32_t)(ip - code) - 1])
 #define VM_CLR_MV() do { if (mv_set) mv_set = 0; } while (0)
+#define VM_BACK_EDGE(_target)                                                                                          \
+	do {                                                                                                           \
+		if (ctil_cut_due && (_target) < (uint32_t)(ip - code)) {                                               \
+			int _ms = mv_set;                                                                              \
+			L _ml = mv_list;                                                                               \
+			fr->pc = (_target);                                                                            \
+			vm_vsp = vsp;                                                                                  \
+			gc_collect();                                                                                  \
+			mv_set = _ms;                                                                                  \
+			mv_list = _ml;                                                                                 \
+		}                                                                                                      \
+	} while (0)
 
 #define VM_LOAD_FRAME()                                \
 	do {                                           \
@@ -3069,6 +3081,13 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 					estk_release(_stk);                                                            \
 					cur_call_form = _sc;                                                           \
 					ctil_cur_form = _sf;                                                           \
+					if (ctil_cut_due) {                                                            \
+						int _ms = mv_set;                                                      \
+						L _ml = mv_list;                                                       \
+						_r = gc_cut(_r);                                                       \
+						mv_set = _ms;                                                          \
+						mv_list = _ml;                                                         \
+					}                                                                              \
 					vm_stk[_arg_base] = _r;                                                        \
 					vsp = vm_vsp = _arg_base + 1;                                                  \
 					break;                                                                         \
@@ -3245,15 +3264,20 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 			unbind_to((size_t)ctil_imm_decode(fp[ins.b]));
 			VM_DISPATCH();
 		VM_CASE(OP_JMP)
+			VM_BACK_EDGE(ins.c);
 			ip = code + ins.c;
 			VM_DISPATCH();
 		VM_CASE(OP_JMP_NIL)
-			if (vm_stk[--vsp] == NIL)
+			if (vm_stk[--vsp] == NIL) {
+				VM_BACK_EDGE(ins.c);
 				ip = code + ins.c;
+			}
 			VM_DISPATCH();
 		VM_CASE(OP_JMP_NOT_NIL)
-			if (vm_stk[--vsp] != NIL)
+			if (vm_stk[--vsp] != NIL) {
+				VM_BACK_EDGE(ins.c);
 				ip = code + ins.c;
+			}
 			VM_DISPATCH();
 		VM_CASE(OP_RESET_SP)
 			vsp = fr->fp + pr->nframeslots + ins.b;
@@ -3547,20 +3571,28 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 			VM_DISPATCH();
 		}
 		VM_CASE(OP_JMP_LOCAL_NIL)
-			if (fp[ins.b] == NIL)
+			if (fp[ins.b] == NIL) {
+				VM_BACK_EDGE(ins.c);
 				ip = code + ins.c;
+			}
 			VM_DISPATCH();
 		VM_CASE(OP_JMP_LOCAL_NOT_NIL)
-			if (fp[ins.b] != NIL)
+			if (fp[ins.b] != NIL) {
+				VM_BACK_EDGE(ins.c);
 				ip = code + ins.c;
+			}
 			VM_DISPATCH();
 		VM_CASE(OP_JMP_BOX_NIL)
-			if (CDR(fp[ins.b]) == NIL)
+			if (CDR(fp[ins.b]) == NIL) {
+				VM_BACK_EDGE(ins.c);
 				ip = code + ins.c;
+			}
 			VM_DISPATCH();
 		VM_CASE(OP_JMP_BOX_NOT_NIL)
-			if (CDR(fp[ins.b]) != NIL)
+			if (CDR(fp[ins.b]) != NIL) {
+				VM_BACK_EDGE(ins.c);
 				ip = code + ins.c;
+			}
 			VM_DISPATCH();
 		VM_CASE(OP_JMP_EQ_NIL) {
 			L b = vm_stk[--vsp], a = vm_stk[--vsp];
@@ -3573,13 +3605,17 @@ static L vm_run(uint32_t stop_csp, uint32_t sub_start_pc)
 				same = (H_KIND(a) == K_INT && H_KIND(b) == K_INT &&
 					iv_eq(g_objs.i.v[H_IDX(a)], g_objs.i.v[H_IDX(b)])) ||
 				       (H_KIND(a) == K_CHR && H_KIND(b) == K_CHR && CHR_CODE(a) == CHR_CODE(b));
-			if (!same)
+			if (!same) {
+				VM_BACK_EDGE(ins.c);
 				ip = code + ins.c;
+			}
 			VM_DISPATCH();
 		}
 		VM_CASE(OP_JMP_CONSP_NIL)
-			if (!CONSP(vm_stk[--vsp]))
+			if (!CONSP(vm_stk[--vsp])) {
+				VM_BACK_EDGE(ins.c);
 				ip = code + ins.c;
+			}
 			VM_DISPATCH();
 		/* ---- Inline Builtin Opcodes ---- */
 		VM_CASE(OP_CAR) {
