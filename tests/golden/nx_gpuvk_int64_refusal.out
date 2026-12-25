@@ -7,4 +7,5 @@ int64=0 mod=1: h=(0 0 0) why=(254 254 254) calls=4 refused=3
 present: a shader with SampledCubeArray is refused, for the device has no imageCubeArray; what it would draw is skipped
 maxwell: the program at 0x0000014000 (stage 1) is not translated: reason 254 at word 0
 cube=0 mod=1: h=(0 0) why=(254 254) calls=4 refused=2
+vk-comp-limits: zero=0 min=1 lds-ok=1 lds-over=0 thr-over=0
 [exit 0]

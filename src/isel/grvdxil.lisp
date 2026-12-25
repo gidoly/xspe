@@ -1147,10 +1147,9 @@
            (if (or (/= *gd-stage* isa.dxil:+dxil-stage-cs+) (= *gd-lds-dwords* 0))
                (gd-refuse 2 k)
                (let* ((dw (gd-word-idx (gd-val (grv-arg-of x 1))))
-                      (lim (isa.dxil:dxil-const-i32 m (- *gd-lds-dwords* 1)))
-                      (idx (isa.dxil:dxil-emit-select m isa.dxil:+ty-i32+ (isa.dxil:dxil-emit-cmp2 m (gd-inst-code "icmp.ult") isa.dxil:+ty-i1+ dw lim) dw lim))
+                      (idx (isa.dxil:dxil-emit-binop m (gd-inst-code "urem") isa.dxil:+ty-i32+ dw (isa.dxil:dxil-const-i32 m *gd-lds-dwords*)))
                       (ptr (isa.dxil:dxil-emit-gep-lds m idx)))
-                 (declare (type u32 dw lim idx ptr))
+                 (declare (type u32 dw idx ptr))
                  (if (= k (grv-kind "lds-load")) (setf (aref *gd-id* x) (isa.dxil:dxil-emit-load m isa.dxil:+ty-i32+ ptr)) (isa.dxil:dxil-emit-store m ptr (gd-val (grv-arg-of x 2)))))))
           ((= k (grv-kind "barrier"))
            ;; A compute interface synchronises one group (1), its UAV accesses (4) and any shared words (8).

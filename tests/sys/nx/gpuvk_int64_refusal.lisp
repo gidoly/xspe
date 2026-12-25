@@ -57,4 +57,14 @@
          (w2 (isel::mxspv-why isa.nvsass::*mx-xl*)))
     (format t "cube=0 mod=1: h=(~D ~D) why=(~D ~D) calls=~D refused=~D~%"
             (present:progs-handle i1) (present:progs-handle i2)
-            w1 w2 *test-vk-mod-calls* present::*vkgfx-cube-arr-refused*)))
+            w1 w2 *test-vk-mod-calls* present::*vkgfx-cube-arr-refused*))
+
+  ;; 5. Host compute limits (#4481): mx-vk-comp-limits-ok-p respects vk-limit-rt bounds
+  (let ((max-lds-dw (wrap 32 (min 12288 (ash (isa.vk:vk-limit-rt isa.vk::max-compute-shared-memory-size) -2))))
+        (max-thr (wrap 32 (min 1024 (isa.vk:vk-limit-rt isa.vk::max-compute-work-group-invocations)))))
+    (format t "vk-comp-limits: zero=~D min=~D lds-ok=~D lds-over=~D thr-over=~D~%"
+            (mx-vk-comp-limits-ok-p 0 1 1 0)
+            (mx-vk-comp-limits-ok-p 1 1 1 0)
+            (mx-vk-comp-limits-ok-p 1 1 1 max-lds-dw)
+            (mx-vk-comp-limits-ok-p 1 1 1 (+ max-lds-dw 1))
+            (mx-vk-comp-limits-ok-p (+ max-thr 1) 1 1 0))))

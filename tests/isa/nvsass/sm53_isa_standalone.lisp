@@ -52,3 +52,8 @@
   (sm53-execute *cpu* w)
   (check "exit-fcsm-tr" (list (>= (sm53-decode w) 0) (sm53-done *cpu*) (sm53-exc *cpu*))
          '(t 0 0)))
+
+;; #4481: red and atom are not advertised in *sm53-xl-names* while translators refuse them
+(check "sm53-xl-no-red-atom"
+       (list (null (member 'red *sm53-xl-names*)) (null (member 'atom *sm53-xl-names*)))
+       '(t t))

@@ -299,17 +299,24 @@
               (mx-dx12-flush-comp-wb p)))))))
   nil)
 
+(defun mx-dx12-comp-limits-ok-p (tx ty tz lds-dw)
+  "Check D3D12 compute threadgroup and groupshared limits (1024x1024x64, <=1024 threads, <=32 KiB / 8192 dwords) -> 1/0."
+  (declare (type (unsigned-byte 32) tx ty tz lds-dw))
+  (let ((n-thr (* tx ty tz)))
+    (declare (type (unsigned-byte 32) n-thr))
+    (if (and (> n-thr 0) (<= n-thr 1024) (<= tx 1024) (<= ty 1024) (<= tz 64) (<= lds-dw 8192))
+        1 0)))
+
 (defun mx-dx12-comp-dispatch (p ch)
   "Offload *MX-LAUNCH-* compute dispatch to DX12 via shared core:grv -> DXIL -> present-compute-dispatch -> 1/0."
   (declare (type present:present p) (type (unsigned-byte 32) ch))
   (let* ((gx (aref *mx-launch-grid* 0)) (gy (aref *mx-launch-grid* 1)) (gz (aref *mx-launch-grid* 2))
          (tx (aref *mx-launch-block* 0)) (ty (aref *mx-launch-block* 1)) (tz (aref *mx-launch-block* 2))
-         (n-thr (* tx ty tz))
          (code *mx-launch-code*)
          (lds-dw (floor (+ *mx-launch-shared* 3) 4)))
-    (declare (type (unsigned-byte 32) gx gy gz tx ty tz n-thr lds-dw) (type (unsigned-byte 64) code))
-    (when (or (= (present:pr-open p) 0) (= gx 0) (= gy 0) (= gz 0)
-              (= n-thr 0) (> n-thr 1024) (= code 0) (> lds-dw 12288))
+    (declare (type (unsigned-byte 32) gx gy gz tx ty tz lds-dw) (type (unsigned-byte 64) code))
+    (when (or (= (present:pr-open p) 0) (= gx 0) (= gy 0) (= gz 0) (= code 0)
+              (= (mx-dx12-comp-limits-ok-p tx ty tz lds-dw) 0))
       (return-from mx-dx12-comp-dispatch 0))
     (let* ((stage (gfx-code shade-stage compute))
            (key (dev.gpu.nvgpu::mx-comp-key tx ty tz lds-dw))

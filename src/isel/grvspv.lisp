@@ -1349,7 +1349,7 @@
   nil)
 
 (defun gs-lds-ptr (a kind)
-  "pointer to the Workgroup LDS dword at byte address id A (clamped to *GS-LDS-DWORDS* - 1), or 0 on refusal; for a KIND of local
+  "pointer to the Workgroup LDS dword at byte address id A (wrapped modulo *GS-LDS-DWORDS*), or 0 on refusal; for a KIND of local
    memory to the dword of the invocation's own 16 KiB, in which the graph keeps A"
   (declare (type u32 a kind))
   (when (or (= kind (grv-kind "local-load")) (= kind (grv-kind "local-store")))
@@ -1365,8 +1365,7 @@
         (setq *gs-lds-var* (isa.spirv::spv-op-in m :types isa.spirv::OpVariable ptr :new 'isa.spirv::Workgroup)
               *gs-p-wg-u32* (isa.spirv:spv-op m isa.spirv::OpTypePointer :new 'isa.spirv::Workgroup *gs-t-u32*))))
     (let* ((dw (isa.spirv:spv-op m isa.spirv::OpShiftRightLogical *gs-t-u32* :new a (gs-u32 2)))
-           (idx (isa.spirv:spv-op m isa.spirv::OpExtInst *gs-t-u32* :new *gs-glsl*
-                                  (gs-glsl-op "UMin") dw (gs-u32 (- *gs-lds-dwords* 1)))))
+           (idx (isa.spirv:spv-op m isa.spirv::OpUMod *gs-t-u32* :new dw (gs-u32 *gs-lds-dwords*))))
       (declare (type u32 dw idx))
       (isa.spirv:spv-op m isa.spirv::OpAccessChain *gs-p-wg-u32* :new *gs-lds-var* idx))))
 
