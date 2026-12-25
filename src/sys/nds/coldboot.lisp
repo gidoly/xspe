@@ -127,9 +127,13 @@
     (setf (arm-exc c) 0 (arm-irq-line c) 0 (arm-fiq-line c) 0 (arm-halted c) 0))
   nil)
 
+(sched:define-unit-runs)
+
 (defun board-boot ()
   "the run's start: the direct boot of a card, or in lle the console's reset"
   (build-case (:services (direct-boot)) (t (cold-boot)))
+  (nds-gx-thread-start)
+  (nds-spu-thread-start)
   nil)
 
 (defun board-load-say ()

@@ -30,9 +30,12 @@
   (setq *picture-changed* +changed-all+)
   nil)
 
+(sched:define-unit-runs)
+
 (defun board-boot ()
   "the boot's state, the cartridge loaded (cart.lisp): the board's devices, the registers, the CPU at the
    cartridge's entry"
+  (units-rest)
   (setq *cycles* +boot-dot+ *insns* 0 *frames* 0 *board-stop* 0 *frame-done* 0 *halted* 0 *swi-count* 0 *irq-count* 0
         *next-event* +ev-never+ *bus-next* 0 *bios-op* +bios-op-boot+)
   (dotimes (i +ev-count+) (setf (aref *ev-at* i) +ev-never+))
@@ -54,10 +57,12 @@
   (gpio-reset)
   (when (= *opt-saves* 1) (saves-open))
   (bios-reset)
+  (gba-apu-thread-start)
   nil)
 
 (defun board-loaded ()
   "a state was loaded: the save memory is the state's, the save file this run's; the picture's copies are not"
   (saves-loaded)
   (setq *picture-changed* +changed-all+)
+  (gba-apu-thread-start)
   nil)

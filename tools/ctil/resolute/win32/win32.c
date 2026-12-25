@@ -3920,9 +3920,11 @@ static void audio_open(void)
 	if (want_dev) {
 		char line[256];
 		if (wasapi_open(&aout_wasapi, aout_wasapi_period_opt()) != 0) {
+			fflush(stdout);
 			fprintf(stderr, CTIL_NAME ": audio: WASAPI: %s: no audio\n", aout_wasapi.why);
 		} else {
 			wasapi_describe(&aout_wasapi, line, sizeof line);
+			fflush(stdout);
 			fprintf(stderr, CTIL_NAME ": audio: WASAPI granted %s\n", line);
 			audio_wasapi = 1;
 			atexit(aout_wasapi_close);

@@ -92,6 +92,18 @@ if(XSPE_MACHINE STREQUAL "nds")
         ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/sndout.lisp)
     xspe_eval_test(nds_sound_out ${nds_sndo} ${nds_t}/runsndo.lisp)
     xspe_lower_test(nds_sound_out ${nds_sndo})
+    # CORE:CONCPLAN verification + lowered thread/deterministic smoke for NDS :STREAM units (nds-gx, nds-spu)
+    xspe_eval_test(nds_concplan ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_CORE_GRV} ${PROJECT_SOURCE_DIR}/src/isel/hostisa.lisp
+        ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp
+        ${PROJECT_SOURCE_DIR}/src/hostisa/platform/unix.lisp
+        ${PROJECT_SOURCE_DIR}/src/hostisa/platform/dos.lisp
+        ${PROJECT_SOURCE_DIR}/src/hostisa/platform/lv2.lisp
+        ${PROJECT_SOURCE_DIR}/src/hostisa/conc.lisp
+        ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before} ${XSPE_GBADS}
+        ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/concplan.lisp)
+    xspe_lower_test(nds_concplan ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D}
+        ${nds2d_before} ${XSPE_GBADS} ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/concrun.lisp)
     # the BIOS7's sound tables through its calls (bios7snd.lisp): the BIOSes that xspe answers for
     if(XSPE_SERVICES)
         set(nds_bios7_sound ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDSGX} ${XSPE_NDS2D} ${nds2d_before}

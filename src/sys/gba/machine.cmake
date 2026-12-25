@@ -20,6 +20,9 @@ set(XSPE_MACHINE_REC_ON_REQUEST_ppc "11 % slower than interpreted on a PS3 in he
 set(XSPE_A32_BUS ON)
 # and the CPU's internal cycles and its branches' refill, in every mode: a program races the picture's lines
 set(XSPE_A32_CYCLES ON)
+# the APU stream unit on a host thread via CORE:CONCPLAN, unless --deterministic (apu.lisp);
+# off on MS-DOS, which has none
+set(XSPE_THREADS_HOST ON)
 # the GBA's CPU: ARMv4T, the ARM7TDMI (src/isa/a32/model/arm7tdmi.lisp), unless the user's -DXSPE_A32_MODELS says
 # otherwise
 if(NOT DEFINED CACHE{XSPE_A32_MODELS})

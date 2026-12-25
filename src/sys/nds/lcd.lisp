@@ -25,6 +25,12 @@
 (defparameter *in-hblank* 0)
 (defparameter *line-start* 0)            ; the cycle the line began at
 
+(defun nds-gx-item (textures)
+  "stream unit body for NDS-GX: rasterise the 3D scene for the next frame"
+  (declare (type u64 textures))
+  (nds-gpu-draw (ldb (byte 8 0) textures))
+  nil)
+
 (defun lcd-reset ()
   (setq *dispstat* 0 *dispstat7* 0 *vcount* 0 *in-hblank* 0 *line-start* *cycles*)
   (board-schedule +ev-lcd+ (+ *line-start* +hblank-cycle+))
@@ -54,12 +60,14 @@
                  (when (logbitp 5 *dispstat7*) (board-irq-raise-cpu 1 +irq-vcount+)))
           (setq *dispstat7* (logand *dispstat7* (lognot 4))))
       (when (and (= line +screen-lines+) (logbitp 3 *dispstat7*)) (board-irq-raise-cpu 1 +irq-vblank+)))
+    (when (= line 0) (nds-gx-sync))
     (when (and (>= line 2) (< line 194)) (dma-trigger +dma-line+))
     (when (< line +screen-lines+) (dma-trigger +dma-display+))
     (when (= *arm7-lle* 0) (arm7-line line))
     (when (= line +screen-lines+) (saves-flush))
     (cond ((= line +screen-lines+)
            (setq *dispstat* (logior *dispstat* 1))
+           (nds-gx-sync)
            (nds-gpu-vblank)
            (when (logbitp 3 *dispstat*) (board-irq-raise +irq-vblank+))
            (dma-trigger +dma-vblank+)
@@ -67,7 +75,7 @@
            (spu-run)
            (setq *frames* (+ *frames* 1) *frame-done* 1))
           ((= line +draw-line+)
-           (nds-gpu-draw *textures-changed*)
+           (nds-gx-push *textures-changed*)
            (setq *textures-changed* 0))
           ((= line (- +frame-lines+ 1))
            (setq *dispstat* (logand *dispstat* (lognot 1))))))

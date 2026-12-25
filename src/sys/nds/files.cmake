@@ -4,11 +4,15 @@
 # (its encryption, its loader, its slot), the GBA slot's cartridge, the display's timing, the registers, the ARM9 and
 # its run loop, the direct boot. The HLE BIOS (bios/) and the HLE ARM7 (arm7/) are their own areas; the entry
 # (main.lisp) is XSPE_MACHINE_MAIN.
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/sched/files.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/../../lib/savefile.lisp
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_UNIT}
+    ${XSPE_CORE_UNIT_WINDOWS}
     ${CMAKE_CURRENT_LIST_DIR}/params.lisp
     ${CMAKE_CURRENT_LIST_DIR}/sched.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/units.lisp
     ${CMAKE_CURRENT_LIST_DIR}/vram.lisp
     ${XSPE_CORE_BUSMAP}
     ${CMAKE_CURRENT_LIST_DIR}/bus.lisp

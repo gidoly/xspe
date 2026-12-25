@@ -57,7 +57,10 @@
 ;; (src/isa/ndsgx/prim.lisp)
 (define-state :packages (:sys.gbads :sys.nds) :variables (*state-version*)
               :except (*opt-hashes* *opt-state-hash* *trail-said*))
-(define-state-version 3 :before-load ((sys.nds::saves-before-load)))
+(defconstant nds-state-version 3)
+(defun machine-before-save () (units-rest) (setq *state-version* nds-state-version) nil)
+(defun machine-before-load () (units-rest) (sys.nds::saves-before-load) (setq *state-version* 0) nil)
+(defun machine-state-check (r) (declare (type (signed-byte 32) r)) (state-version-check r nds-state-version))
 
 (defun machine-size () (+ 256 (* 65536 384)))
 (defun machine-title-id () (title-word-code sys.nds::*gamecode*))

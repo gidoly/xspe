@@ -338,13 +338,24 @@
 
 (defmacro lle-p () "does the ARM7 run its program?" '(= *arm7-lle* 1))
 
+(defun nds-gpu-reg-write (width addr value)
+  "sync NDS-GX before rendering-engine register writes, then forward to NDS-GPU-IO-WRITE"
+  (declare (type u8 width) (type u32 addr value))
+  (let ((a (logand addr #xFFFFFF)))
+    (declare (type u32 a))
+    (when (or (and (>= a #x60) (< a #x64))
+              (and (>= a #x304) (< a #x308))
+              (and (>= a #x320) (< a #x3C0)))
+      (nds-gx-sync)))
+  (nds-gpu-io-write width addr value))
+
 (defbusmap nds-io-map (:bits 24 :order :le :sizes (8 16 32) :aligned t :default (:read 0 :write nil))
   ;; the GPU's go to it at their width
   (engine-a-disp #x0000 4     :read (nds-gpu-io-read (* 8 bytes) (+ #x04000000 a)) :write (nds-gpu-io-write (* 8 bytes) (+ #x04000000 a) v))
-  (engine-a      #x0008 #x68  :read (nds-gpu-io-read (* 8 bytes) (+ #x04000000 a)) :write (nds-gpu-io-write (* 8 bytes) (+ #x04000000 a) v))
+  (engine-a      #x0008 #x68  :read (nds-gpu-io-read (* 8 bytes) (+ #x04000000 a)) :write (nds-gpu-reg-write (* 8 bytes) (+ #x04000000 a) v))
   (engine-b      #x1000 #x70  :read (nds-gpu-io-read (* 8 bytes) (+ #x04000000 a)) :write (nds-gpu-io-write (* 8 bytes) (+ #x04000000 a) v))
-  (powcnt1       #x0304 2     :read (nds-gpu-io-read (* 8 bytes) (+ #x04000000 a)) :write (nds-gpu-io-write (* 8 bytes) (+ #x04000000 a) v))
-  (engine-3d     #x0320 #x384 :read (nds-gpu-io-read (* 8 bytes) (+ #x04000000 a)) :write (nds-gpu-io-write (* 8 bytes) (+ #x04000000 a) v))
+  (powcnt1       #x0304 2     :read (nds-gpu-io-read (* 8 bytes) (+ #x04000000 a)) :write (nds-gpu-reg-write (* 8 bytes) (+ #x04000000 a) v))
+  (engine-3d     #x0320 #x384 :read (nds-gpu-io-read (* 8 bytes) (+ #x04000000 a)) :write (nds-gpu-reg-write (* 8 bytes) (+ #x04000000 a) v))
   ;; the card slot the ARM7's: the ARM9 reads 0 there and writes nothing (as [MELONDS] src/NDS.cpp's ARM9IORead)
   (card-shut      #x0001A0 16 :when (= (card-cpu) 1) :value 0 :write :ignored)
   (card-data-shut #x100010 1  :when (= (card-cpu) 1) :value 0 :write :ignored)

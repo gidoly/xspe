@@ -59,6 +59,8 @@
 
 (defun devices-reset ()
   "the board's devices from their reset"
+  (units-rest)
+  (nds-gx-stream-reset)
   (setq *cycles* 0 *half* 0 *insns* 0 *frames* 0 *board-stop* 0 *frame-done* 0 *halted* 0 *swi-count* 0
         *irq-count* 0 *next-event* +ev-never+ *board-asleep* 0 *board-slept* 0)
   (dotimes (i +ev-count+) (setf (aref *ev-at* i) +ev-never+))

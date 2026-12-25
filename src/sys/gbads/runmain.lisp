@@ -16,8 +16,17 @@
 
 (in-package :sys.gbads.main)
 
+(defmacro gbads-conc-set-deterministic (flag)
+  (let ((f (and (find-package :sched) (find-symbol "SCHED-CONC-SET-DETERMINISTIC" :sched))))
+    (and f (fboundp f) `(,f ,flag))))
+
+(defmacro gbads-units-rest ()
+  (let ((f (find-symbol "UNITS-REST" :core)))
+    (and f (macro-function f) `(,f))))
+
 (defun apply-options ()
-  (setq *fmt-verbose* (min *opt-log* 3) *board-deterministic* (if (= *opt-deterministic* 1) 1 0)))
+  (setq *fmt-verbose* (min *opt-log* 3) *board-deterministic* (if (= *opt-deterministic* 1) 1 0))
+  (gbads-conc-set-deterministic *board-deterministic*))
 
 ;; a state loaded: the recompiler's blocks of the code before it dropped
 (defun machine-open ()
@@ -60,6 +69,7 @@
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
+  (gbads-units-rest)
   (when (>= *fmt-verbose* 2) (say-trail))
   (board-say-summary)
   (rec-say-summary)
