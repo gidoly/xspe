@@ -294,3 +294,18 @@
          (z (spv-op m OpConstantNull ar :new)))
     (declare (type (unsigned-byte 32) ar pt z))
     (spv-op-in m :types OpVariable pt :new 'Private z)))
+
+(defun spv-const-array-var (m t-u32 n-id n ids)
+  "Emit Private u32[N] OpVariable initialized by OpConstantComposite of IDS[0..N-1] -> variable id."
+  (declare (type spv-module m) (type (unsigned-byte 32) t-u32 n-id n)
+           (type (simple-array (unsigned-byte 32) (1024)) ids))
+  (let* ((ar (spv-op m OpTypeArray :new t-u32 n-id))
+         (pt (spv-op m OpTypePointer :new 'Private ar))
+         (cid (spv-id m))
+         (at (spv-open m :types OpConstantComposite)))
+    (declare (type (unsigned-byte 32) ar pt cid at))
+    (spv-put m :types ar)
+    (spv-put m :types cid)
+    (dotimes (k n) (spv-put m :types (aref ids k)))
+    (spv-close m :types at)
+    (spv-op-in m :types OpVariable pt :new 'Private cid)))
