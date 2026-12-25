@@ -53,6 +53,7 @@
   (declare (type vkgfx c) (type u64 device))
   (replay-reset c device)
   (progs-async-reset)
+  (progs-cbfold-reset)
   (setf (vgx-vs-slot c) 0 (vgx-pending c) 0 (vgx-wb-said c) 0 (vgx-tex-dispatches c) 0 (vgx-tex-yuv c) 0
         (vgx-efb-dirty c) 0 (vgx-efb-cpu-newer c) 1 (vgx-efb-zdirty c) 0 (vgx-efb-zcpu-newer c) 1 (vgx-batch-count c) 0)
   (dotimes (i 32) (setf (aref (vgx-kept-used c) i) 0))
@@ -469,20 +470,56 @@
 
 (defmacro present-vkgfx-progs-module
     ((ctx p addr size stage key &key (sb-set 1) (sb-base 0) (sb-readonly 1) (nunits 0)
-                                     translate on-fail unit-var unit-words-form))
-  "Look up or compile a core:grv -> grvspv shader module in the progs cache -> slot+1 or 0."
+                                     translate on-fail unit-var unit-words-form
+                                     cbfold-words (cbfold-stride 0) (cbfold-nbanks 0) (cbfold-ok-mask 0)))
+  "Look up or compile a core:grv -> grvspv shader module in the progs cache -> slot+1 or 0.
+   When CBFOLD-WORDS is provided on fragment stages, tracks static cbank loads and specializes
+   through PROGS-CBFOLD-* -> GRV-CBFOLD-ACTIVATE -> GRV-P-OPTIMIZE."
   (let ((cv (gensym "CTX")) (pv (gensym "P")) (av (gensym "ADDR")) (sv (gensym "SZ")) (stv (gensym "ST"))
         (kv (gensym "KEY")) (bytes (gensym "BYTES")) (hash (gensym "HASH")) (found (gensym "FOUND"))
         (sc (gensym "SC")) (ok (gensym "OK")) (n (gensym "N")) (h (gensym "H")) (f (gensym "F")) (slot (gensym "SLOT"))
         (sbs (gensym "SBS")) (sbb (gensym "SBB")) (sbr (gensym "SBR"))
         (lim (gensym "LIM")) (klo (gensym "KLO")) (khi (gensym "KHI")) (disk-hit (gensym "DH"))
-        (mask (gensym "MASK")) (extra (gensym "EXTRA")) (nb (gensym "NB")))
+        (mask (gensym "MASK")) (extra (gensym "EXTRA")) (nb (gensym "NB"))
+        (act (gensym "ACT")) (vn (gensym "VN")) (vh (gensym "VH")) (vslot (gensym "VSLOT"))
+        (vmask (gensym "VMASK")) (vextra (gensym "VEXTRA")) (vok (gensym "VOK")))
     `(block vkgfx-pmod
        (let* ((,cv ,ctx) (,pv ,p) (,av ,addr) (,sv ,size) (,stv ,stage) (,kv ,key)
               (,bytes (min 65536 (max 16 ,sv))) (,hash (present-mix (host-mem-hash ,av ,bytes) ,sv))
               (,found (progs-find ,av 0 ,stv ,kv)))
          (declare (type vkgfx ,cv) (type present ,pv) (type u32 ,av ,sv ,bytes ,found) (type u8 ,stv) (type u64 ,kv ,hash))
          (when (and (< ,found (+progs-entries+)) (= (progs-check ,found ,hash ,bytes) 1))
+           ,@(when cbfold-words
+               `((when (and (/= (progs-handle ,found) 0) (= ,stv (gfx-code shade-stage fragment)))
+                   (let ((,act (progs-cbfold-select ,av 0 ,stv ,kv ,cbfold-words ,cbfold-stride ,cbfold-nbanks ,cbfold-ok-mask)))
+                     (declare (type u32 ,act))
+                     (cond
+                       ((= ,act +progs-cbfold-act-hit+)
+                        (return-from vkgfx-pmod (+ (progs-cbfold-selected-slot) 1)))
+                       ((= ,act +progs-cbfold-act-compile+)
+                        (progs-cbfold-begin-compile)
+                        (let* ((,vok ,translate)
+                               (,vn (if (= ,vok 1)
+                                        (present-vkgfx-takes
+                                         (isel:grvspv-compile-iface (gfx-code shade-stage fragment)
+                                                                    :sb-set ,sb-set :sb-base ,sb-base :sb-readonly ,sb-readonly
+                                                                    :nan-preserve (present-nan-preserve)))
+                                        0))
+                               (,vh (if (= ,vn 0) 0 (present-vk-module (pr-device ,pv) isel:*gs-words* ,vn))))
+                          (declare (type u32 ,vok ,vn) (type u64 ,vh))
+                          (progs-cbfold-end-compile)
+                          (when (/= ,vh 0)
+                            (setf (vgx-made ,cv) (+ (vgx-made ,cv) 1))
+                            (let* ((,f isel:*gs-iface*)
+                                   (,vmask (sif-in-used ,f))
+                                   (,vextra (logior (sif-sampler-used ,f) (ash (sif-reads-color ,f) 32)))
+                                   (,vslot (progs-store ,av 0 ,stv (progs-cbfold-selected-key) ,hash ,av (max 16 ,sv) ,vh ,vmask ,vextra)))
+                              (declare (type u64 ,vmask ,vextra) (type u32 ,vslot))
+                              (unless (= *progs-evicted* 0) (present-retire-shader ,pv *progs-evicted*))
+                              ,@(when (> nunits 0)
+                                  `((dotimes (,unit-var ,nunits) (progs-set-unit ,vslot ,unit-var ,unit-words-form))))
+                              (progs-cbfold-commit-variant ,vslot)
+                              (return-from vkgfx-pmod (+ ,vslot 1)))))))))))
            (return-from vkgfx-pmod (if (= (progs-handle ,found) 0) 0 (+ ,found 1))))
          (let* ((,sc (if (= ,stv 0) (gfx-code shade-stage vertex) (gfx-code shade-stage fragment)))
                 (,sbs ,sb-set) (,sbb ,sb-base) (,sbr ,sb-readonly)
@@ -511,6 +548,9 @@
                     (,slot (progs-store ,av 0 ,stv ,kv ,hash ,av (max 16 ,sv) ,h ,mask ,extra)))
                (declare (type u64 ,mask ,extra) (type u32 ,slot))
                (unless (= *progs-evicted* 0) (present-retire-shader ,pv *progs-evicted*))
+               ,@(when cbfold-words
+                   `((when (and (= ,disk-hit 0) (/= ,h 0) (= ,stv (gfx-code shade-stage fragment)))
+                       (progs-cbfold-record-baseline ,av 0 ,stv ,kv ,slot))))
                (if (= ,disk-hit 1)
                    (progs-disk-apply-meta ,slot)
                    (progn

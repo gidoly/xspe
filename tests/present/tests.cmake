@@ -111,6 +111,9 @@ set_property(TEST present_perf_progs_hash_reuse APPEND PROPERTY LABELS perf)
 xspe_eval_test(present_replay_api ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/replay_api.lisp)
 # backend-neutral present-replay-async-* facade checks (enable, sync bypass, dedup, pump, poll, stats, reset)
 xspe_eval_test(present_replay_async ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/replay_async.lisp)
+# end-to-end presenter/progs runtime wiring for priced RVSDG constant-bank word folding (Refs #4231)
+xspe_eval_test(present_progs_cbfold ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/progs_cbfold.lisp)
+set_property(TEST present_progs_cbfold APPEND PROPERTY LABELS perf)
 # the shared refusal accounting on a synthetic guest format: a format is said once, eight fit, a reset clears
 # (texrefusal.lisp). The synthetic format does not depend on the machine's format tables.
 xspe_eval_test(present_texrefusal ${XSPE_CORE} ${present_t}/texrefmt.lisp
@@ -1044,7 +1047,7 @@ add_test(NAME present_dx12_d24_wb COMMAND present_dx12_d24_wb)
 # shared grv -> DXIL presenter shader bridge (src/present/dx12grv.lisp)
 set(present_dx12_grv_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL}
     ${XSPE_ISEL_FMODEL_EXACT} ${PROJECT_SOURCE_DIR}/src/core/grv.lisp ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp
-    ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp ${PROJECT_SOURCE_DIR}/src/core/grvcbfold.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp
     ${CMAKE_CURRENT_BINARY_DIR}/grvdxilpl_exact.lisp ${XSPE_PRESENT_DX12} ${XSPE_PRESENT_DX12_GRV})
 xspe_eval_test(present_dx12_grv_trace ${present_dx12_grv_lisp} ${present_t}/dx12grvtrace.lisp)
 xspe_eval_test(present_dx12_disk_cache ${present_dx12_grv_lisp} ${present_t}/dx12_disk_cache.lisp)

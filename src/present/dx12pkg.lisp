@@ -168,6 +168,16 @@
     #:progs-async-state #:progs-async-handle #:progs-async-error
     #:progs-async-take-next #:progs-async-complete #:progs-async-fail
     #:progs-async-pending-count #:progs-async-stats
+    #:progs-submit-gen #:progs-advance-submit
+    #:+progs-cbfold-progs+ #:+progs-cbfold-max-vars+ #:+progs-cbfold-words+
+    #:+progs-cbfold-act-base+ #:+progs-cbfold-act-hit+ #:+progs-cbfold-act-compile+
+    #:progs-cbfold #:make-progs-cbfold #:*progs-cbfold* #:*progs-cbfold-enabled* #:*progs-cbfold-cost*
+    #:pcf-tracked #:pcf-variants-made #:pcf-variant-hits #:pcf-base-fallbacks
+    #:pcf-gpu-owned-skips #:pcf-refused #:pcf-last-decision
+    #:progs-cbfold-reset #:progs-cbfold-find #:progs-cbfold-record-baseline
+    #:progs-cbfold-select #:progs-cbfold-selected-entry #:progs-cbfold-selected-slot
+    #:progs-cbfold-selected-key #:progs-cbfold-begin-compile #:progs-cbfold-end-compile
+    #:progs-cbfold-commit-variant #:progs-cbfold-stats
     ;; host_dx12p_* device layer (dx12hosts.lisp)
     #:host-dx12p-open #:host-dx12p-close
     #:host-dx12p-device #:host-dx12p-root-signature

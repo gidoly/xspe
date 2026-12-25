@@ -79,6 +79,8 @@
   (hash-ht (make-array 1024 :element-type 'u32 :initial-element 512) :type (simple-array u32 (1024)))
   (why-counts (make-array 256 :element-type 'u32 :initial-element 0) :type (simple-array u32 (256)))
   (gen 1 :type u64)
+  (submit-gen 1 :type u64)
+  (reset-gen 1 :type u32)
   (code-gen 1 :type u32)
   (entry-gen (make-array 512 :element-type 'u32 :initial-element 0) :type (simple-array u32 (512))))
 
@@ -240,8 +242,19 @@
     (dotimes (w 256) (setf (aref (pgc-why-counts c) w) 0))
     (setf (pgc-count c) 0 (pgc-next c) 0 (pgc-hits c) 0 (pgc-made c) 0 (pgc-failed c) 0 (pgc-written c) 0
           (pgc-evicted c) 0 (pgc-hash-hits c) 0 (pgc-prestored c) 0
-          (pgc-gen c) (+ (pgc-gen c) 1) (pgc-code-gen c) 1))
+          (pgc-gen c) (+ (pgc-gen c) 1) (pgc-submit-gen c) 1
+          (pgc-reset-gen c) (wrap 32 (+ (pgc-reset-gen c) 1)) (pgc-code-gen c) 1))
   nil)
+
+(defun progs-submit-gen ()
+  "Current monotonic presenter submit generation (advanced on every frame-end / flush)."
+  (pgc-submit-gen *progs*))
+
+(defun progs-advance-submit ()
+  "Advance the presenter submit generation for constant-bank fold stability tracking."
+  (let ((c *progs*))
+    (setf (pgc-submit-gen c) (wrap 64 (+ (pgc-submit-gen c) 1))))
+  (pgc-submit-gen *progs*))
 
 (defun progs-invalidate-code ()
   "Advance code generation so cached shader entries re-verify their bytes on next lookup."

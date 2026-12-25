@@ -126,6 +126,17 @@
     #:progs-async-state #:progs-async-handle #:progs-async-error
     #:progs-async-take-next #:progs-async-complete #:progs-async-fail
     #:progs-async-pending-count #:progs-async-stats
+    #:progs-submit-gen #:progs-advance-submit
+    ;; runtime constant-bank word folding manager (core/gfx/progscbfold.lisp)
+    #:+progs-cbfold-progs+ #:+progs-cbfold-max-vars+ #:+progs-cbfold-words+
+    #:+progs-cbfold-act-base+ #:+progs-cbfold-act-hit+ #:+progs-cbfold-act-compile+
+    #:progs-cbfold #:make-progs-cbfold #:*progs-cbfold* #:*progs-cbfold-enabled* #:*progs-cbfold-cost*
+    #:pcf-tracked #:pcf-variants-made #:pcf-variant-hits #:pcf-base-fallbacks
+    #:pcf-gpu-owned-skips #:pcf-refused #:pcf-last-decision
+    #:progs-cbfold-reset #:progs-cbfold-find #:progs-cbfold-record-baseline
+    #:progs-cbfold-select #:progs-cbfold-selected-entry #:progs-cbfold-selected-slot
+    #:progs-cbfold-selected-key #:progs-cbfold-begin-compile #:progs-cbfold-end-compile
+    #:progs-cbfold-commit-variant #:progs-cbfold-stats
     ;; a pair's caches (core/gfx/pairtab.lisp, paircache.lisp)
     #:pair-cache #:make-pair-cache #:pair-cache-open #:pair-cache-close #:pair-module-find #:pair-module-store
     #:pair-module-at #:define-pair-module #:pair-sampler #:pair-sampler-key #:pair-cs-pipeline
