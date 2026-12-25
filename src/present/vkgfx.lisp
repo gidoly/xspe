@@ -1363,7 +1363,8 @@
     (when (<= hi lo)
       (return-from present-vk-flush-win-wb #xFFFFFFFF))
     (setq *present-vk-flushing-wb* 1)
-    (present-frame p)
+    (when (= (pr-cb p) 0)
+      (present-frame p))
     (present-end-pass p)
     (let ((rc (host-vkp-read-upload lo (- hi lo))))
       (declare (type s32 rc))
@@ -1417,7 +1418,8 @@
         (maybe-prof-dispatch)
         (gfx-win-wb-note-dispatch (if (and (/= has-ssbo 0) (/= win-written 0)) 1 0))
         (when (and (/= has-ssbo 0) (/= win-written 0))
-          (present-cbuf-invalidate))
+          (present-cbuf-invalidate)
+          (present-stage-invalidate))
         1))))
 
 ;;; ---- packed-vec4 batch, CPU-decoded RGBA8 textures & 2-MRT copy pass (envgx & fixed-function) ---

@@ -2809,7 +2809,7 @@ void CTIL_N(host_dx12p_image_free)(uint32_t image)
 			re->state = t->state;
 			re->is_depth = (uint8_t)t->is_depth;
 			re->is_uma_direct = (uint8_t)t->is_uma_direct;
-			re->poolable = (uint8_t)(((t->flags & 4u) == 0u) ? 1u : 0u);
+			re->poolable = (uint8_t)(((t->flags & DX12P_FLAG_NO_POOL) == 0u) ? 1u : 0u);
 			re->bytes = re->poolable ? dx12p_tex_est_bytes(t->w, t->h, t->d, t->layers, t->levels, t->fmt) : 0u;
 			dx12p_target_reset(t);
 			CTIL_N(dx12_cmd_unlock)();

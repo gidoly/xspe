@@ -1031,6 +1031,8 @@
     (present-draw-expand-divisors p gfx)
     (when (/= (present-draw-repack-verts p gfx) 0)
       (return-from present-draw (present-draw-skip p 3)))
+    (when (or (= (pr-cb p) 0) (/= (pr-uploads p) up-gen))
+      (return-from present-draw (present-draw-skip p 2)))
     (when (/= (present-draw-fit-attr-offsets p gfx) 0)
       (return-from present-draw (present-draw-skip p 3)))
     ;; every enabled attribute's binding has a staged buffer covering its accessed range

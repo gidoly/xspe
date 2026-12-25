@@ -308,13 +308,19 @@
         (let ((cnt (present:gfx-win-wb-extract-range addr bytes)))
           (declare (type (unsigned-byte 32) cnt))
           (setq *mx-dx12-flushing-comp-wb* 1)
+          ;; Pass 1: drain all selected windows out of P.wb_ptr before any invalidation/callback can reuse P.wb_ptr.
           (dotimes (i cnt)
             (let ((gva (present:gfx-win-sel-addr i))
                   (sz (present:gfx-win-sel-size i))
                   (rel (- (present:gfx-win-sel-off i) lo)))
               (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
               (present:gfx-paged-wb-wmem gva rel sz dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
-                                         present:host-dx12p-wb-to-wmem)
+                                         present:host-dx12p-wb-to-wmem)))
+          ;; Pass 2: invalidate caches and notify mx-wrote after all bytes are safely in guest WMEM.
+          (dotimes (i cnt)
+            (let ((gva (present:gfx-win-sel-addr i))
+                  (sz (present:gfx-win-sel-size i)))
+              (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz))
               (present:present-stage-invalidate-range gva sz)
               (present:present-cbuf-invalidate-range gva sz)
               (dev.gpu.nvgpu::mx-wrote gva sz)))
@@ -1348,8 +1354,9 @@
 
 (defun mx-wrote (gva bytes)
   (declare (type (unsigned-byte 64) gva bytes))
-  (when (and present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
-    (mxdx12::mx-dx12-flush-comp-wb present:*present* 15))
+  (when (and (= mxdx12::*mx-dx12-flushing-comp-wb* 0)
+             present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
+    (mxdx12::mx-dx12-flush-comp-wb-range present:*present* gva bytes 15))
   (present:texcache-wrote gva bytes)
   (when (and (> (present::tcx-count present::*texcache*) 0) (= *mx-tex-bloom-n* 0))
     (mxdx12::mx-dx12-tex-bloom-sync))

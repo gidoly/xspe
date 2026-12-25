@@ -1265,6 +1265,33 @@ int main(int argc, char **argv)
 			CTIL_N(host_dx12p_image_free)(rt2);
 			CTIL_N(host_dx12p_image_free)(cube2);
 		}
+		/* Deferred-retire path while a frame is recording: exercises P.retire[s] -> drain_retire -> P.res_pool */
+		if (CTIL_N(host_dx12p_frame_begin)() != 0) {
+			uint32_t drt = CTIL_N(host_dx12p_image)(64, 64, 28);
+			uint32_t dcube = CTIL_N(host_dx12p_texture)(32, 32, 1, 6, 1, 28, 4);
+			uint32_t dsh = CTIL_N(host_dx12p_image_shared)(64, 64, 28);
+			if (!drt || !dcube || !dsh) {
+				fprintf(stderr, "deferred pool regression creation failed (%u %u %u)\n", drt, dcube, dsh);
+				CTIL_N(host_dx12p_flush)();
+				CTIL_N(host_dx12p_wait)();
+				goto cleanup;
+			}
+			CTIL_N(host_dx12p_image_free)(drt);
+			CTIL_N(host_dx12p_image_free)(dcube);
+			CTIL_N(host_dx12p_image_free)(dsh);
+			CTIL_N(host_dx12p_flush)();
+			CTIL_N(host_dx12p_wait)();
+			{
+				uint32_t drt2 = CTIL_N(host_dx12p_image)(64, 64, 28);
+				uint32_t dcube2 = CTIL_N(host_dx12p_texture)(32, 32, 1, 6, 1, 28, 4);
+				if (!drt2 || !dcube2) {
+					fprintf(stderr, "deferred pool regression recycle failed (%u %u)\n", drt2, dcube2);
+					goto cleanup;
+				}
+				CTIL_N(host_dx12p_image_free)(drt2);
+				CTIL_N(host_dx12p_image_free)(dcube2);
+			}
+		}
 	}
 
 	if (CTIL_N(host_dx12p_debug_errors)() != 0) {
@@ -1457,7 +1484,7 @@ cleanup:
 				return 1;
 			}
 			t_dx12_off = "gpu-upload-heap";
-			for (k = 1u; k <= 160u; k++)
+			for (k = 1u; k <= 260u; k++)
 				(void)CTIL_N(host_dx12_on)(0x90000000u + k);
 			if (CTIL_N(host_dx12_on)(dx12_cap_hash("gpu-upload-heap")) != 0u) {
 				t_dx12_off = NULL;
