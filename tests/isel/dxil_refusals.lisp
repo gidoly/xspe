@@ -140,7 +140,7 @@
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::f2i-r
           isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::tex isa.nvsass::txd isa.nvsass::ast
           isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::iadd3-r isa.nvsass::vmnmx isa.nvsass::tld4
-          isa.nvsass::shfl isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar))
+          isa.nvsass::shfl isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar isa.nvsass::f2f-r))
 
 (let ((x (make-sm53dxr-xl)))
   (labels ((sm53-load (insns)
@@ -251,6 +251,15 @@
           (sm53dxr-unit-count x) 16)
     (let ((nb (sm53dxr-translate x 2 0 0)))
       (dxr-check "sm53-dxil-ps-f2i-half-signed" (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))
+    ;; STG.E.128 [R12], RZ (e=1, size=6, rd=255) and F2F.F16.F16.FLOOR.H1 (int-rnd=1, half=1)
+    (setf (aref (sm53dxr-code x) 0) #xEEDE200000070CFF
+          (aref (sm53dxr-code x) 1) #xE30000000007000F)
+    (let ((nb (sm53dxr-translate x 2 0 0)))
+      (dxr-check "sm53-dxil-ps-stg-e-128-rz" (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))
+    (setf (aref (sm53dxr-code x) 0) #x5CA8068000070506
+          (aref (sm53dxr-code x) 1) #xE30000000007000F)
+    (let ((nb (sm53dxr-translate x 2 0 0)))
+      (dxr-check "sm53-dxil-ps-f2f-f16-floor-h1" (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))
     ;; Verify unwritten SV_Position.w defaults to 1.0f (#x3F800000) on both DXIL and SPIR-V
     (let* ((words (isa.nvsass::sm53-program
                    '((isa.nvsass::mov32i :rd 0 :imm32 #x3F000000)
