@@ -20,9 +20,16 @@
         (incf n)))))
 
 (defparameter *comp-test-put-calls* 0)
+(defparameter *comp-test-flush-on-overlap* 0)
 
 (defun present-guest-put (at address bytes)
   (declare (type u32 at bytes) (type u64 address) (ignorable at))
+  (when (and (/= *comp-test-flush-on-overlap* 0)
+             (= (present-ssbo-staging-p) 0)
+             *present* (> bytes 0)
+             (= (gfx-win-wb-overlaps-p address bytes) 1))
+    (present-dx12-flush-win-wb *present*)
+    (gfx-win-wb-reset))
   (setq *comp-test-put-calls* (+ *comp-test-put-calls* 1))
   (if (and (/= address 0) (> bytes 0)) 1 0))
 
@@ -238,6 +245,103 @@
           (check "writeback GPU compute dispatches" wb-disps 4)
           (check "direct GPU-resident VB+IB+CB binds" dbinds 3)
           (format t "perf: cs_dispatches=~D wb_dispatches=~D wb_windows=~D wb_bytes=~D direct_binds=~D direct_bytes=~D~%"
-                  disps wb-disps wb-wins wb-bytes dbinds dbytes))))))
+                  disps wb-disps wb-wins wb-bytes dbinds dbytes)))
+
+      ;; 8. Overlapping compute CB cross-slot upload-ring hazard regression (has-ssbo=0 and has-ssbo=1)
+      (present-open 64 64 2)
+      (setf (pr-cs-root-sig p) #x10001
+            (aref (pr-cs-pso-key p) 0) cs-h
+            (aref (pr-cs-pso-val p) 0) #x10002
+            (pr-cs-pso-count p) 1)
+      (setq *comp-test-flush-on-overlap* 1)
+      (let ((slice (present-upload-slice)))
+        ;; 8a. has-ssbo=0 with CB1 overlapping pending gfx-win-wb: must flip slot and bind active slot's CB GPU VAs
+        (present-frame p)
+        (gfx-win-wb-reset)
+        (gfx-win-wb-record #xC00000 512 4096)
+        (setf (aref cb-addrs 0) #x100000 (aref cb-sizes 0) 256
+              (aref cb-addrs 1) #xC00000 (aref cb-sizes 1) 256)
+        (let ((slot0 (pr-slot p)))
+          (check "overlap CB (has-ssbo=0) dispatch succeeds"
+                 (present-compute-dispatch p cs-h 4 1 1 3 cb-addrs cb-sizes #x100000000 0 0 0) 1)
+          (let* ((slot1 (pr-slot p))
+                 (base (present-upload-gpu-va (* slot1 slice)))
+                 (end (+ base slice))
+                 (va0 (aref *present-cs-cb-va* 0))
+                 (va1 (aref *present-cs-cb-va* 1)))
+            (check "overlap CB (has-ssbo=0) rotated upload slot" (/= slot1 slot0) t)
+            (check "overlap CB (has-ssbo=0) CB0 GPU VA in active slot ring"
+                   (and (>= va0 base) (< va0 end)) t)
+            (check "overlap CB (has-ssbo=0) CB1 GPU VA in active slot ring"
+                   (and (>= va1 base) (< va1 end)) t)))
+        ;; 8b. has-ssbo=1 with CB1 overlapping pending gfx-win-wb: CB VAs in active slot ring & new SSBO preserved
+        (gfx-win-wb-reset)
+        (gfx-win-wb-record #xC10000 512 4096)
+        (gfx-win-reset)
+        (gfx-win-add #xC20000 512)
+        (setf (aref cb-addrs 0) #x100000 (aref cb-sizes 0) 256
+              (aref cb-addrs 1) #xC10000 (aref cb-sizes 1) 256)
+        (let ((slot1 (pr-slot p)))
+          (check "overlap CB (has-ssbo=1) dispatch succeeds"
+                 (present-compute-dispatch p cs-h 4 1 1 3 cb-addrs cb-sizes #x100000000 1 0 1) 1)
+          (let* ((slot2 (pr-slot p))
+                 (base (present-upload-gpu-va (* slot2 slice)))
+                 (end (+ base slice))
+                 (va0 (aref *present-cs-cb-va* 0))
+                 (va1 (aref *present-cs-cb-va* 1)))
+            (check "overlap CB (has-ssbo=1) rotated upload slot" (/= slot2 slot1) t)
+            (check "overlap CB (has-ssbo=1) CB0 GPU VA in active slot ring"
+                   (and (>= va0 base) (< va0 end)) t)
+            (check "overlap CB (has-ssbo=1) CB1 GPU VA in active slot ring"
+                   (and (>= va1 base) (< va1 end)) t)
+            (check "overlap CB (has-ssbo=1) preserved newly staged SSBO window"
+                   (gfx-win-wb-count) 1))))
+      (setq *comp-test-flush-on-overlap* 0)
+      (gfx-win-wb-reset)
+
+      ;; 9. Nested/overlapping SSBO windows in one dispatch: reverse-order write-back preserves shader's first-match write
+      ;; 9a. Outer S=[#x345000, +#x400) then inner T=[#x345100, +#x100): S is written back last (prunes untouched T)
+      (present-frame p)
+      (gfx-win-wb-reset)
+      (gfx-win-reset)
+      (gfx-win-add #x345000 #x400)
+      (gfx-win-add #x345100 #x100)
+      (check "nested outer-then-inner stage succeeds"
+             (present-dx12-stage-ssbos p #x100000000 1) 1)
+      (let* ((n (gfx-win-wb-count))
+             (last-i (- n 1)))
+        (check "nested outer-then-inner outer written back last (addr)"
+               (gfx-win-wb-addr last-i) #x345000)
+        (check "nested outer-then-inner outer written back last (size)"
+               (gfx-win-wb-size last-i) #x400))
+
+      ;; 9b. Inner T=[#x345100, +#x100) then outer S=[#x345000, +#x400): S first, then T written back last
+      (gfx-win-wb-reset)
+      (gfx-win-reset)
+      (gfx-win-add #x345100 #x100)
+      (gfx-win-add #x345000 #x400)
+      (check "nested inner-then-outer stage succeeds"
+             (present-dx12-stage-ssbos p #x100000000 1) 1)
+      (check "nested inner-then-outer records both windows" (gfx-win-wb-count) 2)
+      (check "nested inner-then-outer outer written back first" (gfx-win-wb-addr 0) #x345000)
+      (check "nested inner-then-outer inner written back last" (gfx-win-wb-addr 1) #x345100)
+
+      ;; 9c. Reused inner T=[#x345100, +#x100) then new outer S=[#x345000, +#x400): reused T still written back last
+      (gfx-win-wb-reset)
+      (gfx-win-reset)
+      (gfx-win-add #x345100 #x100)
+      (check "nested reused-inner seed stage succeeds"
+             (present-dx12-stage-ssbos p #x100000000 1) 1)
+      (let ((reused-off (gfx-win-wb-off 0)))
+        (gfx-win-reset)
+        (gfx-win-add #x345100 #x100)
+        (gfx-win-add #x345000 #x400)
+        (check "nested reused-inner-then-outer stage succeeds"
+               (present-dx12-stage-ssbos p #x100000000 1) 1)
+        (check "nested reused-inner-then-outer records both windows" (gfx-win-wb-count) 2)
+        (check "nested reused-inner-then-outer outer written back first" (gfx-win-wb-addr 0) #x345000)
+        (check "nested reused-inner-then-outer reused inner written back last" (gfx-win-wb-addr 1) #x345100)
+        (check "nested reused-inner-then-outer preserves reused GPU offset" (gfx-win-wb-off 1) reused-off))
+      (gfx-win-wb-reset))))
 
 (dx12-compute-win-coherence-perf-main)

@@ -390,11 +390,22 @@
             (present:gfx-win-reset)
             (dev.gpu.nvgpu::mx-comp-collect-ssbos present:gfx-win-add)
             (mx-dx12-sync-collected-ssbos))
+          ;; Flush any pending compute writebacks overlapping active compute CBs before upload reservation.
+          (when (and (/= cb-mask 0) (> (present:gfx-win-wb-count) 0))
+            (dotimes (b 8)
+              (when (logbitp b cb-mask)
+                (let* ((addr (aref *mx-launch-cb-addr* b))
+                       (raw (min #x10000 (aref *mx-launch-cb-size* b)))
+                       (sz (if (= addr 0) 0 (wrap 32 (core:gfx-clamp-va-span addr raw dev.gpu.nvgpu::+gmmu-va-limit+)))))
+                  (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) raw sz))
+                  (when (and (> sz 0) (= (present:gfx-win-wb-overlaps-p addr sz) 1))
+                    (mx-dx12-flush-comp-wb p 13)
+                    (return))))))
           (let ((ok (present:present-compute-dispatch p h gx gy gz cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
                                                       dev.gpu.nvgpu::+gmmu-va-limit+ has-ssbo has-tex win-written)))
             (declare (type (unsigned-byte 32) ok))
             ;; If staging failed (u1/wb overflow or upload ring full), flush pending writebacks / upload ring once and retry.
-            (when (and (= ok 0) (/= has-ssbo 0))
+            (when (= ok 0)
               (if (> (present:gfx-win-wb-count) 0)
                   (mx-dx12-flush-comp-wb p 8)
                   (present:present-flush p))
