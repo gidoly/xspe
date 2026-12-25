@@ -1,4 +1,4 @@
 off: frames=1 enabled=0 probes=0 clk-delta=0
-on: frames=1 sum==total=1 step-calls=1 dev-exit-calls=1579 draw-calls=1 audio-calls=2 present-calls=1 other-calls=264
+on: frames=1 rsp-insns=4 sum==total=1 step-calls=1 rsp-calls=1 dev-exit-calls=1581 draw-calls=1 audio-calls=2 present-calls=1 other-calls=264
 reset: enabled=0 probes=0
 [exit 0]

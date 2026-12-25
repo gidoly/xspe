@@ -272,6 +272,7 @@
   (:cpu       "cpu"       "translated / guest CPU block execution")
   (:translate "translate" "JIT block translation and linking")
   (:step      "step"      "stepped / interpreted CPU instruction execution")
+  (:rsp       "rsp"       "coprocessor / RSP execution on the CPU thread")
   (:dev-exit  "dev-exit"  "device I/O register accesses from CPU")
   (:draw      "draw"      "GPU command processing and software/host rasterization")
   (:media     "media"     "media / movie decoding (PS1 MDEC, video decoders)")

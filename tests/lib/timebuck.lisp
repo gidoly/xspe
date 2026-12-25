@@ -51,6 +51,7 @@
   (with-time-bucket-void (:translate) (host-dev-now-ns))
   (with-time-bucket-void (:step)
     (host-dev-now-ns)
+    (with-time-bucket-void (:rsp) (host-dev-now-ns))
     (with-time-bucket-void (:dev-exit)
       (with-time-bucket-void (:draw)
         ;; nested same-bucket call must NOT add probes or extra clock reads

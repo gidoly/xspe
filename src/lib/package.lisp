@@ -58,7 +58,7 @@
     #:prof-write-ms #:prof-report #:prof-present
     ;; declarative opt-in subsystem time buckets (timebuck.lisp)
     #:+tb-none+ #:+tb-count+ #:+tb-cal-pairs+
-    #:+tb-other+ #:+tb-cpu+ #:+tb-translate+ #:+tb-step+ #:+tb-dev-exit+ #:+tb-draw+ #:+tb-media+ #:+tb-audio+ #:+tb-present+ #:+tb-wait+
+    #:+tb-other+ #:+tb-cpu+ #:+tb-translate+ #:+tb-step+ #:+tb-rsp+ #:+tb-dev-exit+ #:+tb-draw+ #:+tb-media+ #:+tb-audio+ #:+tb-present+ #:+tb-wait+
     #:*tb-enabled* #:*tb-inited* #:*tb-active* #:*tb-cur*
     #:*tb-start-ns* #:*tb-ts* #:*tb-total-ns* #:*tb-probes* #:*tb-probe-ns-x10*
     #:*tb-ns* #:*tb-calls*

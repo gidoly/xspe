@@ -2,7 +2,7 @@ off-default: inited=1 enabled=0 active=0 probes=0 clk-delta=0 v0=42 v1=21
 off-zero: inited=1 enabled=0 probes=0 clk-delta=0
 run: --stats-time 'x' is not 0 or 1; using 0
 invalid-val: inited=1 enabled=0 probes=0 clk-delta=0
-on-check: sum==total=27000000 probes=18 probe-ns-x10=10019531
-run: time total 27.00ms | cpu 4.00ms (14.8%, 1x) translate 2.00ms (7.4%, 1x) step 3.00ms (11.1%, 1x) dev-exit 2.00ms (7.4%, 1x) draw 2.00ms (7.4%, 1x) media 2.00ms (7.4%, 1x) audio 2.00ms (7.4%, 1x) present 2.00ms (7.4%, 1x) wait 2.00ms (7.4%, 1x) other 6.00ms (22.2%, 1x) | probe ~18.03ms (66.7%, 18x1001953.1ns)
+on-check: sum==total=30000000 probes=20 probe-ns-x10=10019531
+run: time total 30.00ms | cpu 4.00ms (13.3%, 1x) translate 2.00ms (6.6%, 1x) step 4.00ms (13.3%, 1x) rsp 2.00ms (6.6%, 1x) dev-exit 2.00ms (6.6%, 1x) draw 2.00ms (6.6%, 1x) media 2.00ms (6.6%, 1x) audio 2.00ms (6.6%, 1x) present 2.00ms (6.6%, 1x) wait 2.00ms (6.6%, 1x) other 6.00ms (20.0%, 1x) | probe ~20.03ms (66.7%, 20x1001953.1ns)
 after-reset: enabled=0 active=0 probes=0 cpu=0
 [exit 0]

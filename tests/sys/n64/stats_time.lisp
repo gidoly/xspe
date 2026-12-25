@@ -6,11 +6,16 @@
 (defun st-put32 (p v) (declare (type u32 p v)) (mips-bus-write32 p v))
 
 (defun st-exercise ()
-  "Run one deterministic N64 frame touching step, dev-exit, draw (RDP), audio (AI), present (VI), and other (events)."
+  "Run one deterministic N64 frame touching step, rsp, dev-exit, draw (RDP), audio (AI), present (VI), and other (events)."
   (setq *fmt-verbose* 0 *rdram-size* #x800000)
   (n64-power-on)
   (n64-reset)
   (setq *audio-on* 1 *hash-every* 0 *cpi* 997 *frame-limit* 1 *insn-limit* 0 *n64-stop* 0)
+  ;; Short RSP program in IMEM (3 NOPs + BREAK) run in step by n64-run -> :rsp
+  (dotimes (i 3) (mem-write 32 (+ +imem+ (* 4 i)) 0))
+  (mem-write 32 (+ +imem+ 12) #x0000000D) ; BREAK
+  (st-put32 #x04080000 0)                 ; SP_PC = 0
+  (st-put32 #x04040010 #x00000001)        ; SP_STATUS: clear halt
   ;; Device I/O (:dev-exit) + RDP list with SYNC_FULL (:draw)
   (mem-write 32 #x2000 #x29000000)
   (mem-write 32 #x2004 0)
@@ -54,13 +59,14 @@
     (setq sum (+ sum (aref *tb-ns* i))))
   (unless (= sum *tb-total-ns*)
     (error "n64_stats_time: exclusive sum ~D /= total ~D" sum *tb-total-ns*))
-  (dolist (id (list +tb-step+ +tb-dev-exit+ +tb-draw+ +tb-audio+ +tb-present+ +tb-other+))
+  (dolist (id (list +tb-step+ +tb-rsp+ +tb-dev-exit+ +tb-draw+ +tb-audio+ +tb-present+ +tb-other+))
     (unless (and (> (aref *tb-ns* id) 0) (> (aref *tb-calls* id) 0))
       (error "n64_stats_time: bucket ~D missing time (~D) or calls (~D)"
              id (aref *tb-ns* id) (aref *tb-calls* id))))
-  (format t "on: frames=~D sum==total=~D step-calls=~D dev-exit-calls=~D draw-calls=~D audio-calls=~D present-calls=~D other-calls=~D~%"
-          *frames* (if (= sum *tb-total-ns*) 1 0)
+  (format t "on: frames=~D rsp-insns=~D sum==total=~D step-calls=~D rsp-calls=~D dev-exit-calls=~D draw-calls=~D audio-calls=~D present-calls=~D other-calls=~D~%"
+          *frames* *rsp-insns* (if (= sum *tb-total-ns*) 1 0)
           (aref *tb-calls* +tb-step+)
+          (aref *tb-calls* +tb-rsp+)
           (aref *tb-calls* +tb-dev-exit+)
           (aref *tb-calls* +tb-draw+)
           (aref *tb-calls* +tb-audio+)
