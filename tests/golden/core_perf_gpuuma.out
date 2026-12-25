@@ -1,0 +1,15 @@
+ok UMA 160MiB working set: exactly 80 imports made (80)
+ok UMA 24000 draws: 23920 zero-copy hits (23920)
+ok UMA 24000 draws: 0 fallback copies (0)
+ok UMA bytes saved (23920 * 64 KiB) (1567621120)
+ok UMA active windows retained = 80 (80)
+ok UMA-dear cost gate flags 160MiB x 380 submits as loss (1)
+ok UMA-dear 1000 input draws: 0 imports requested (0)
+ok UMA-dear 1000 input draws: 1000 routed to copy (1000)
+ok UMA-dear storage buffer still imports (2)
+ok UMA-dear storage buffer 99 zero-copy hits (99)
+ok refused window probes driver once (2)
+ok refused window suppresses 499 redundant probes (499)
+ok refused window driver failures = 1 (1)
+perf: gpuuma uma_imports=80 uma_hits=23920 dear_copies=1000 refused_skips=499
+[exit 0]

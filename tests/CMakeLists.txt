@@ -603,6 +603,9 @@ xspe_eval_test(core_gfx ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_RTCACHE} ${xspe_t
 xspe_eval_test(core_gfx_gpuown ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp ${xspe_tests}/core/gfx_gpuown.lisp)
 xspe_eval_test(core_perf_gpuown_guard ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp ${xspe_tests}/core/perf_gpuown_guard.lisp)
 set_tests_properties(core_perf_gpuown_guard PROPERTIES LABELS perf)
+xspe_eval_test(core_gfx_gpuuma ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuuma.lisp ${xspe_tests}/core/gfx_gpuuma.lisp)
+xspe_eval_test(core_perf_gpuuma ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuuma.lisp ${xspe_tests}/core/perf_gpuuma.lisp)
+set_property(TEST core_perf_gpuuma APPEND PROPERTY LABELS perf)
 # arch-neutral RVSDG core + solver-derived peephole extension hook (src/core/grv*.lisp, #2497)
 xspe_eval_test(core_grv_peephole ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grv_peephole.lisp)
 # automatic solver decision-tree peephole extraction + grvpass integration (src/core/grvpeep.lisp, #2497)
@@ -1598,6 +1601,7 @@ add_test(NAME cmake_ctr_repro
 xspe_lower_test(basic ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/basic.lisp)
 xspe_lower_run(lower_mem_guard mem_guard NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/mem_guard.lisp)
 xspe_lower_run(lower_core_gfx_gpuown core_gfx_gpuown ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuown.lisp ${xspe_tests}/core/gfx_gpuown.lisp)
+xspe_lower_run(lower_core_gfx_gpuuma core_gfx_gpuuma ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/gfx/gpuuma.lisp ${xspe_tests}/core/gfx_gpuuma.lisp)
 xspe_lower_run(lower_wmem_guard wmem_guard NO_ECL ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/wmem_guard.lisp)
 # a large global that is mostly zeros: its values (lower_gzero), and in the C no initialiser for it,
 # so that it is in .bss, and its nonzero leaves stored by a constructor (lower_gzero_c)

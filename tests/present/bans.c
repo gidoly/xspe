@@ -87,8 +87,12 @@ int main(void)
 	CHECK(!strcmp(holding("amd-proprietary", VMAKE(2, 0, 300), "windows"),
 		      "primitiveRestartEnable:197 VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT:208"),
 	      "amd-proprietary on windows");
-	CHECK(!strcmp(holding("amd-proprietary", VMAKE(2, 0, 300), "linux"), "VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT:208"),
+	CHECK(!strcmp(holding("amd-proprietary", VMAKE(2, 0, 300), "linux"),
+		      "VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT:208 VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT:178"),
 	      "amd-proprietary on linux");
+	CHECK(!strcmp(holding("amdvlk", VMAKE(2026, 1, 0), "linux"),
+		      "VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT:177"),
+	      "amdvlk host allocation ban");
 	/* the off lines of turnip; the drivers of this machine's tests: none on lavapipe, one said on nvidia */
 	CHECK(!strncmp(holding("turnip", VMAKE(26, 2, 99), "android"), "OpConvertSToF:85 OpConvertUToF:86 ", 34),
 	      "turnip 26.2.99");
@@ -97,8 +101,9 @@ int main(void)
 	CHECK(!strcmp(holding("nvidia", 621u << 22 | 1u << 14, "windows"), "vkCmdClearAttachments:202 OpSRem:0"),
 	      "nvidia 621.01");
 	CHECK(!strcmp(holding("radv", VMAKE(26, 2, 6), "linux"),
-		      "VK_FORMAT_EAC_R11_SNORM_BLOCK:0 VK_FORMAT_EAC_R11G11_SNORM_BLOCK:0"),
-	      "radv 26.2.6 eac snorm");
+		      "VK_FORMAT_EAC_R11_SNORM_BLOCK:0 VK_FORMAT_EAC_R11G11_SNORM_BLOCK:0 "
+		      "VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT:176"),
+	      "radv 26.2.6 eac snorm + host allocation");
 	CHECK(strstr(holding("turnip", VMAKE(26, 2, 99), "android"), "VK_FORMAT_EAC_R11_SNORM_BLOCK") == NULL,
 	      "turnip keeps native eac snorm");
 	CHECK(vk_ban_driver_id("no-such-driver") == 0, "an unknown driver");

@@ -102,6 +102,16 @@ static const struct vk_ban vk_bans[] = {
 	{ "VK_FORMAT_EAC_R11G11_SNORM_BLOCK", "off", "radv", "*", "any",
 	  "emulates ETC2/EAC without the ES 3.0 C.1.7 base codeword -128 -> -127 clamp (Mesa vk_texcompress_etc2.c)",
 	  "xspe #2236 (RADV with vk_require_etc2=true on Mesa 26.2.6)", 0 },
+	{ "VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT", "off", "radv", "*", "any",
+	  "lists every buffer the device holds in each submission, and amdgpu looks up the pages of every user-pointer "
+	  "buffer again at 6.4 us/MiB per submit",
+	  "ScarletNX extension_bans.txt (seen 2026-11-14)", 176 },
+	{ "VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT", "off", "amdvlk", "*", "any",
+	  "runs on amdgpu, which looks up the pages of every user-pointer buffer in each submission again",
+	  "ScarletNX extension_bans.txt (untested)", 177 },
+	{ "VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT", "off", "amd-proprietary", "*", "linux",
+	  "runs on amdgpu on Linux, which looks up the pages of every user-pointer buffer in each submission again",
+	  "ScarletNX extension_bans.txt (untested)", 178 },
 };
 
 /* the keys an "off" line can turn off with another plan left: the rest are said with "xspe has no
@@ -112,6 +122,7 @@ static const char *const vk_ban_avoidable[] = {
 	"VK_EXT_color_write_enable", "VK_KHR_line_rasterization", "VK_EXT_line_rasterization",
 	"vkCmdPushDescriptorSet", "OpSRem", "textureCompressionBC", "textureCompressionASTC_LDR",
 	"textureCompressionETC2", "VK_FORMAT_EAC_R11_SNORM_BLOCK", "VK_FORMAT_EAC_R11G11_SNORM_BLOCK",
+	"VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT",
 };
 
 /* the table's driver names, by VkDriverId (ScarletNX's names) */

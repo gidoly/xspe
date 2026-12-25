@@ -2093,6 +2093,7 @@ static int make_device(void)
 	P.ext_mem_host = 0;
 	P.ext_mem_host_align = 0;
 	if (!key_off("VK_EXT_external_memory_host") &&
+	    !key_off("VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT") &&
 	    want_extension(ext, next_n, VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME, names, &next)) {
 		VkPhysicalDeviceProperties2 p2;
 		VkPhysicalDeviceExternalMemoryHostPropertiesEXT hp;
