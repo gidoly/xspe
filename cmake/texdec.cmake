@@ -6,7 +6,13 @@
 include_guard(GLOBAL)
 
 set(XSPE_GRVSPV_PLANS ${XSPE_GEN_DIR}/grvspvpl.lisp)
-set(_texdec_grvspv_in ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_GRV}
+set(_texdec_vk_limits
+    ${PROJECT_SOURCE_DIR}/src/isa/vk/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/vk/limits.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/vk/gen/limits.lisp
+    ${XSPE_VK_LIMITS_LISP})
+set(_texdec_grvspv_in ${XSPE_CORE} ${XSPE_SPIRV} ${_texdec_vk_limits}
+    ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvrules.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp)
 list(TRANSFORM _texdec_grvspv_in REPLACE "/fmodelexact\\.lisp$" "/fmodelunsafe.lisp")
 add_custom_command(OUTPUT ${XSPE_GRVSPV_PLANS}
@@ -18,6 +24,9 @@ add_custom_command(OUTPUT ${XSPE_GRVSPV_PLANS}
     JOB_POOL isel_plan
     VERBATIM)
 add_custom_target(texdec_grvspv_plans DEPENDS ${XSPE_GRVSPV_PLANS})
+if(TARGET vk_limits)
+    add_dependencies(texdec_grvspv_plans vk_limits)
+endif()
 
 set(_texdec_spv_in ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_ISEL_CORE} ${XSPE_ISEL_SPV} ${XSPE_ISEL_GRV}
     ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp ${XSPE_GRVSPV_PLANS}
