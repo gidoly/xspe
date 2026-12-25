@@ -302,7 +302,8 @@ host table, in the order of the first calls. The header gives the table's
 address and its number of entries; each entry is three words, the address of
 the name, the address of the signature and 0. The signature is the result's
 class, a colon, then each argument's: `i` an integer or a pointer of up to 8
-bytes, `f` a float, `d` a double, `v` no result; a result narrower than 8
+bytes, `q` an integer argument of 8 bytes on a target of 4 byte pointers (two
+words there), `f` a float, `d` a double, `v` no result; a result narrower than 8
 bytes says its width and sign, as SysV leaves the bits above it unset and
 the caller extends it: `b` and `B` a signed and unsigned byte, `h` and `H`
 two bytes, `w` and `W` four (`int host_put(const char *, int)` is `w:ii`). An ahead-of-time object calls the function by the SysV
