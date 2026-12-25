@@ -7,13 +7,18 @@
 (in-package :core)
 
 (defstruct (host-vkp-state (:conc-name host-vkp-state-))
-  (up-chunk  0 :type u32)
-  (up-cached 0 :type u32)
-  (hash-n    0 :type u32)
-  (q-accum   0 :type u64))
+  (up-chunk       0 :type u32)
+  (up-cached      0 :type u32)
+  (bar-upload-cap 0 :type u32)
+  (hash-n         0 :type u32)
+  (q-accum        0 :type u64))
+
+(defmacro +host-vkp-bar-upload-cap+ ()
+  (or (gfx-bar-upload-cap-bytes *cost-gpu*) 0))
 
 (declaim (type host-vkp-state *host-vkp-state*))
-(defvar *host-vkp-state* (make-host-vkp-state))
+(defvar *host-vkp-state*
+  (make-host-vkp-state :bar-upload-cap (+host-vkp-bar-upload-cap+)))
 (define-host-var *host-vkp-state* "vkp_state")
 
 ;; Matches UPLOAD_SIZE (256u << 20) in tools/ctil/resolute/vulkan/present.c.

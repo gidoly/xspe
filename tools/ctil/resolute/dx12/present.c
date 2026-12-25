@@ -84,10 +84,12 @@ _Static_assert(DX12P_IN_FLIGHT == 2u, "src/hostisa/gpu/dx12body.lisp has another
 } while (0)
 #define DX12P_IS_UMA() (CTIL_N(dx12_state).is_uma)
 #define DX12P_IS_CC_UMA() (CTIL_N(dx12_state).is_cc_uma)
+#define DX12P_BAR_UPLOAD_CAP() (CTIL_N(dx12_state).bar_upload_cap)
 #else
 #define DX12P_STATE_SYNC() ((void)0)
 #define DX12P_IS_UMA() CTIL_N(host_dx12_is_uma)()
 #define DX12P_IS_CC_UMA() CTIL_N(host_dx12_is_cc_uma)()
+#define DX12P_BAR_UPLOAD_CAP() (0u)
 #endif
 #define DX12P_SWAPCHAIN_BUFFERS 3u
 #define DX12P_TEX_UNITS 20u /* a draw's texture units: +PRESENT-TEX-UNITS+ in src/present/dx12hosts.lisp */
@@ -710,12 +712,16 @@ static int ensure_wb_staging(uint64_t bytes)
 	return 0;
 }
 
-static int try_make_upload_ring(const D3D12_HEAP_PROPERTIES *hp, int is_local)
+static int try_make_upload_ring(const D3D12_HEAP_PROPERTIES *hp, int is_local, uint32_t max_bytes)
 {
 	uint32_t sz = DX12P_UPLOAD_DEFAULT;
 	D3D12_RESOURCE_STATES init_state = (hp->Type == (D3D12_HEAP_TYPE)5)
 						   ? D3D12_RESOURCE_STATE_COMMON
 						   : D3D12_RESOURCE_STATE_GENERIC_READ;
+	if (max_bytes > 0u && max_bytes < sz) {
+		while (sz > max_bytes && sz > DX12P_UPLOAD_MIN)
+			sz >>= 1;
+	}
 	while (sz >= DX12P_UPLOAD_MIN) {
 		ID3D12Resource *buf = NULL;
 		if (create_committed_buf_props(sz, hp, init_state, &buf) == 0) {
@@ -742,6 +748,7 @@ static int make_upload_ring(void)
 	D3D12_HEAP_PROPERTIES hp;
 	const char *up_host = CTIL_N(setting)("DX12_UPLOAD_HOST");
 	int up_host_off = (up_host && up_host[0] && strcmp(up_host, "0") != 0);
+	uint32_t bar_cap = DX12P_BAR_UPLOAD_CAP();
 
 	if (P.up_want_local && !up_host_off) {
 		/* Local compat struct: D3D12_FEATURE_D3D12_OPTIONS16 (45) & D3D12_HEAP_TYPE_GPU_UPLOAD (5) */
@@ -753,12 +760,12 @@ static int make_upload_ring(void)
 
 		memset(&opt16, 0, sizeof opt16);
 		if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(P.dev, (D3D12_FEATURE)45, &opt16, sizeof opt16)) &&
-		    opt16.GPUUploadHeapSupported) {
+		    opt16.GPUUploadHeapSupported && (bar_cap == 0u || bar_cap >= DX12P_UPLOAD_MIN)) {
 			memset(&hp, 0, sizeof hp);
 			hp.Type = (D3D12_HEAP_TYPE)5;
 			hp.CreationNodeMask = 1;
 			hp.VisibleNodeMask = 1;
-			if (try_make_upload_ring(&hp, 1) == 0)
+			if (try_make_upload_ring(&hp, 1, bar_cap) == 0)
 				return 0;
 		} else {
 			memset(&arch1, 0, sizeof arch1);
@@ -774,7 +781,7 @@ static int make_upload_ring(void)
 				hp.MemoryPoolPreference = D3D12_MEMORY_POOL_L0;
 				hp.CreationNodeMask = 1;
 				hp.VisibleNodeMask = 1;
-				if (try_make_upload_ring(&hp, 1) == 0)
+				if (try_make_upload_ring(&hp, 1, 0u) == 0)
 					return 0;
 			}
 		}
@@ -784,7 +791,7 @@ static int make_upload_ring(void)
 	hp.Type = D3D12_HEAP_TYPE_UPLOAD;
 	hp.CreationNodeMask = 1;
 	hp.VisibleNodeMask = 1;
-	return try_make_upload_ring(&hp, 0);
+	return try_make_upload_ring(&hp, 0, 0u);
 }
 
 static int make_default_root_signature(void)

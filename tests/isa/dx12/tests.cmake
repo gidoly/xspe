@@ -72,6 +72,16 @@ xspe_eval_test(dx12_cost_binding_async ${XSPE_CORE} ${XSPE_SPIRV}
     ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/nvidia/ada/ad102.lisp
     ${XSPE_DX12_FL12_0} ${dx12_dir}/cost_binding_async.lisp)
+xspe_eval_test(dx12_cost_bar_cap ${XSPE_CORE} ${XSPE_SPIRV}
+    ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/nvidia/ada/ad102.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/nvidia/ampere/ga104.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/nvidia/turing/sm75.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/nvidia/pascal/gp107.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/nvidia/pascal/gp108.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/amd/rdna2/navi22.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/amd/rdna2/raphael.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/generic.lisp
+    ${XSPE_DX12_FL12_0} ${dx12_dir}/cost_bar_cap.lisp)
 xspe_eval_test(dx12_emit_sem ${XSPE_CORE} ${XSPE_DX12_FL12_0} ${dx12_dir}/emitsem.lisp)
 xspe_eval_test(dx12_pso_fixes ${XSPE_CORE} ${XSPE_DX12_FL12_0} ${dx12_dir}/pso_fixes.lisp)
 xspe_eval_test(dx12_s8_depth ${XSPE_CORE} ${XSPE_DX12_FL12_0} ${dx12_dir}/s8_depth.lisp)

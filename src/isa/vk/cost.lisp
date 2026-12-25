@@ -591,6 +591,14 @@
             (mhz (and m (getf (costm-props m) :clock-mhz))))
        (if (and (integerp mhz) (> mhz 0)) mhz 4000)))))
 
+(defun vk-bar-upload-cap-bytes (&optional (model *cost-gpu*))
+  "Declarative BAR1 host-visible VRAM upload ring cap in bytes for MODEL, or nil when uncapped."
+  (gfx-bar-upload-cap-bytes model))
+
+(defun vk-upload-ring-cap-bytes (&optional (model *cost-gpu*) (default (* 256 1024 1024)))
+  "Derived Vulkan BAR upload ring cap in bytes for MODEL, defaulting to DEFAULT when uncapped."
+  (gfx-upload-ring-cap-bytes model default))
+
 (defun vk-derive-pass-host-props (&key (gpu-model *cost-gpu*) (cpu-model *cost-cpu*)
                                        cpu-mhz memory architecture link-mbps
                                        cpu-probe gpu-probe)
@@ -603,6 +611,7 @@
          (cp-ok (and cpu-probe (getf cpu-probe :ok)))
          (shared-p (or (eq memory :shared)
                        (and gp-ok (getf gpu-probe :uma))))
+         (bar-cap (gfx-bar-upload-cap-bytes gm shared-p))
          (arch (or architecture (getf gprops :architecture) :imr))
          (gpu-mem (if shared-p :host :device))
          ;; CPU physical timing (ps)
@@ -762,6 +771,7 @@
          (bar-all-ps (max (* bar-comp-ps 2) (round (* (or bar-all-ns (* (or bar-xfer-ns 2000.0d0) 4.0d0)) 1000.0d0)))))
     (list :architecture arch
           :submit-cost (list :fixed submit-fixed-ps :per-cb submit-cb-ps)
+          :bar-upload-cap-bytes bar-cap
           :engines (list
                     (list :cpu :memory :host :pass-capable nil
                           :ops '(:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
@@ -787,6 +797,7 @@
                                               (cons :shade-vp gpu-item-ps) (cons :shade-fp gpu-item-ps))
                           :switch-cost switch-ps :async-with '(:cpu :copy))
                     (list :copy :memory gpu-mem :pass-capable nil
+                          :local-capacity bar-cap
                           :ops '(:copy :fill :write-back)
                           :base-cost copy-base-ps :launch-cost copy-launch-ps
                           :submit-fixed-cost submit-fixed-ps :submit-cb-cost submit-cb-ps

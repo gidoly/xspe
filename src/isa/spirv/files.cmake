@@ -62,9 +62,9 @@ list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/emit.lisp
     ${CMAKE_CURRENT_LIST_DIR}/opt.lisp
     ${CMAKE_CURRENT_LIST_DIR}/shade.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/costk.lisp
     ${CMAKE_CURRENT_LIST_DIR}/cost/${xspe_gpu_models_${xspe_spirv_cost}}
     ${CMAKE_CURRENT_LIST_DIR}/cost.lisp
-    ${CMAKE_CURRENT_LIST_DIR}/costk.lisp
     ${CMAKE_CURRENT_LIST_DIR}/departures.lisp
     ${CMAKE_CURRENT_LIST_DIR}/decode.lisp)
 # the host layer's family (src/isel/files.cmake): the scalar GPU hosts share the guest view of src/isel/host-gpu.lisp

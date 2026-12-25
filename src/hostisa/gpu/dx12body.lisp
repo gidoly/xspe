@@ -10,10 +10,15 @@
   (is-uma         0 :type u32)
   (is-cc-uma      0 :type u32)
   (tex-stage-used 0 :type u32)
-  (upload-size    0 :type u32))
+  (upload-size    0 :type u32)
+  (bar-upload-cap 0 :type u32))
+
+(defmacro +host-dx12-bar-upload-cap+ ()
+  (or (gfx-bar-upload-cap-bytes *cost-gpu*) 0))
 
 (declaim (type host-dx12-state *host-dx12-state*))
-(defvar *host-dx12-state* (make-host-dx12-state))
+(defvar *host-dx12-state*
+  (make-host-dx12-state :bar-upload-cap (+host-dx12-bar-upload-cap+)))
 (define-host-var *host-dx12-state* "dx12_state")
 
 ;; Matches DX12P_IN_FLIGHT (2u) in tools/ctil/resolute/dx12/present.c.

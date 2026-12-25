@@ -180,6 +180,16 @@
   (defun register-cost-kinds (isa widths rows &optional vector-files profiles)
     (setq *cost-kinds* (cons (list isa :widths widths :rows rows :vector-files vector-files :profiles profiles)
                              (remove isa *cost-kinds* :key #'car)))
+    (when profiles
+      (dolist (m *cost-models*)
+        (when (eq (costm-isa m) isa)
+          (let ((profile (assoc (costm-name m) profiles :test #'same-name-p)))
+            (when profile
+              (let ((props (costm-props m)))
+                (loop for (k v) on (cdr profile) by #'cddr
+                      unless (getf props k)
+                        do (setq props (append props (list k v))))
+                (setf (costm-props m) props)))))))
     isa)
 
   (defun cost-kind-units (model kind)

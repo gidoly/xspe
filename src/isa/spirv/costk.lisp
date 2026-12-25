@@ -10,6 +10,15 @@
 (in-package :isa.spirv)
 
 (defcostkinds :spirv
+  ;; Discrete NVIDIA GPUs cap host-visible BAR1 upload rings at 32 MiB:
+  ;; larger BAR1 mappings hit kernel VA allocation failure (dmaAllocMapping_GM107)
+  ;; and degrade CPU write throughput from ~5 GB/s to ~18 MB/s even with ReBAR.
+  :profiles
+  ((ad102 :bar-upload-cap-bytes 33554432)
+   (ga104 :bar-upload-cap-bytes 33554432)
+   (sm75  :bar-upload-cap-bytes 33554432)
+   (gp107 :bar-upload-cap-bytes 33554432)
+   (gp108 :bar-upload-cap-bytes 33554432))
   :rows ((:alu :iadd nil) (:setcc :select nil) (:shift :shift nil) (:mul :imul nil) (:mulh :imul nil)
          (:div32 :idiv nil) (:div64 :idiv nil) (:bitcnt :bitcnt nil)
          (:load :load nil) (:store :store nil) (:branch :branch nil)

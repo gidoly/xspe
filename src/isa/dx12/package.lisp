@@ -68,6 +68,7 @@
     #:dx12-measured-command-ns #:dx12-cost-hook-from-model
     #:dx12-derive-pass-host-props #:dx12-register-calibrated-pass-host
     #:dx12-binding-plan
+    #:dx12-bar-upload-cap-bytes #:dx12-upload-ring-cap-bytes
     #:dx12-field-writers #:dx12-pipeline-field-p #:dx12-state-change-plan
     #:dx12-op-commands #:dx12-op-plans #:dx12-op-plan #:dx12-key-hash #:dx12-on #:dx12-op-case
     ;; resolute host interface (host.lisp)

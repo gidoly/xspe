@@ -1914,3 +1914,17 @@ Returns the number of packed items."
        (> size 0)
        (= (logand addr (1- align)) 0)
        (= (logand size (1- align)) 0)))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun gfx-bar-upload-cap-bytes (&optional (model *cost-gpu*) shared-p)
+    "Declarative BAR1 host-visible VRAM upload ring cap in bytes for MODEL, or nil when
+     uncapped (or when SHARED-P is non-nil for unified memory)."
+    (unless shared-p
+      (let* ((m (and model (find-cost-model model nil)))
+             (v (and m (getf (costm-props m) :bar-upload-cap-bytes))))
+        (and (integerp v) (> v 0) v))))
+
+  (defun gfx-upload-ring-cap-bytes (&optional (model *cost-gpu*) (default (* 256 1024 1024)) shared-p)
+    "Derived host-visible BAR upload ring cap in bytes for MODEL, defaulting to DEFAULT when uncapped."
+    (let ((cap (gfx-bar-upload-cap-bytes model shared-p)))
+      (if cap (min default cap) default))))

@@ -175,8 +175,10 @@ _Static_assert(UPLOAD_SIZE == 0x10000000u, "src/hostisa/gpu/vkbody.lisp has anot
 	CTIL_N(vkp_state).hash_n = P.hash_n; \
 	CTIL_N(vkp_state).q_accum = P.q_accum; \
 } while (0)
+#define VKP_BAR_UPLOAD_CAP() (CTIL_N(vkp_state).bar_upload_cap)
 #else
 #define VKP_STATE_SYNC() ((void)0)
+#define VKP_BAR_UPLOAD_CAP() (0u)
 #endif
 #define UPLOAD_CHUNKS 8               /* its allocations at most: chunks of 32 MB or more */
 #define WRITEBACK_SIZE (16u << 20)
@@ -585,7 +587,7 @@ static int make_upload(void)
 	VkBufferCreateInfo bi;
 	VkMemoryRequirements req;
 	VkBuffer probe;
-	uint32_t chunk = UPLOAD_SIZE, k;
+	uint32_t chunk = UPLOAD_SIZE, k, bar_cap = VKP_BAR_UPLOAD_CAP();
 	int32_t t, host_t = -1, local_t = -1;
 	const char *why = NULL, *local_why = NULL;
 	const VkMemoryPropertyFlags bar = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
@@ -682,13 +684,30 @@ static int make_upload(void)
 			why = "a heap of less than 4 GB";
 		}
 	}
+	/* declarative BAR upload cap (cost model :bar-upload-cap-bytes): keep BAR1 fast-path
+	   allocations at or below bar_cap and spill remaining upload chunks to host memory */
+	if (local && bar_cap > 0u) {
+		if (bar_cap < UPLOAD_SIZE / UPLOAD_CHUNKS) {
+			local = 0;
+			local_why = "declarative BAR upload cap is below one upload chunk";
+		} else {
+			while (chunk > bar_cap && chunk > UPLOAD_SIZE / UPLOAD_CHUNKS)
+				chunk >>= 1;
+			if (chunk < UPLOAD_SIZE && !why)
+				why = "declarative BAR upload cap";
+		}
+	}
 	for (;;) {
+		uint32_t bar_chunks;
 		P.up_chunk = chunk;
 		VKP_STATE_SYNC();
 		P.up_n = UPLOAD_SIZE / chunk;
-		for (k = 0; k < P.up_n; k++)
-			if (make_buffer_in(chunk, usage, local ? local : cached, &P.up_buf[k], &P.up_mem[k], &P.up_ptr[k]))
+		bar_chunks = (local && bar_cap > 0u) ? (bar_cap / chunk) : P.up_n;
+		for (k = 0; k < P.up_n; k++) {
+			VkMemoryPropertyFlags want = (local && k < bar_chunks) ? local : cached;
+			if (make_buffer_in(chunk, usage, want, &P.up_buf[k], &P.up_mem[k], &P.up_ptr[k]))
 				break;
+		}
 		if (k == P.up_n)
 			break;
 		while (k > 0) {
@@ -725,10 +744,18 @@ static int make_upload(void)
 			mp.memoryHeaps[mp.memoryTypes[bt].heapIndex].size >= 16ull * UPLOAD_SIZE) ? 1u : 0u;
 	}
 	if (P.up_want_local) {
-		if (P.up_local)
-			fprintf(stderr, "present: the upload buffer is in device memory the host writes (memory type %d, heap of "
-				"%llu MB)\n", (int)local_t,
-				(unsigned long long)(mp.memoryHeaps[mp.memoryTypes[local_t].heapIndex].size >> 20));
+		if (P.up_local) {
+			if (bar_cap > 0u && bar_cap < UPLOAD_SIZE)
+				fprintf(stderr, "present: the upload buffer uses %u MB of device memory the host writes "
+					"(memory type %d, heap of %llu MB, BAR cap) and spills %u MB to host memory\n",
+					(unsigned)(bar_cap >> 20), (int)local_t,
+					(unsigned long long)(mp.memoryHeaps[mp.memoryTypes[local_t].heapIndex].size >> 20),
+					(unsigned)((UPLOAD_SIZE - bar_cap) >> 20));
+			else
+				fprintf(stderr, "present: the upload buffer is in device memory the host writes (memory type %d, heap of "
+					"%llu MB)\n", (int)local_t,
+					(unsigned long long)(mp.memoryHeaps[mp.memoryTypes[local_t].heapIndex].size >> 20));
+		}
 		else
 			fprintf(stderr, "present: the upload buffer is in host memory (memory type %d): %s\n", (int)host_t,
 				local_why ? local_why : "?");

@@ -1,0 +1,10 @@
+vk bar-cap ad102: cap=33554432 ring=33554432 copy-cap=33554432
+vk bar-cap ga104: cap=33554432 ring=33554432 copy-cap=33554432
+vk bar-cap sm75: cap=33554432 ring=33554432 copy-cap=33554432
+vk bar-cap gp107: cap=33554432 ring=33554432 copy-cap=33554432
+vk bar-cap gp108: cap=33554432 ring=33554432 copy-cap=33554432
+vk bar-cap navi22: cap=nil ring=268435456 copy-cap=nil
+vk bar-cap raphael: cap=nil ring=268435456 copy-cap=nil
+vk bar-cap generic-gpu: cap=nil ring=268435456 copy-cap=nil
+vk passplan copy-fit: ad102-16m=1 ad102-64m=0 navi22-64m=1
+[exit 0]
