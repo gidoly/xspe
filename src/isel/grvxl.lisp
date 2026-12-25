@@ -175,7 +175,7 @@
   (defun grv-gpu-float-kind-sig (name type params)
     "Result and operand tile kinds (:f32/:u32/:bool) for float core:grv kind NAME."
     (cond ((member name '("i2f" "u2f" "h2f") :test #'string=) (values :f32 '(:u32)))
-          ((member name '("f2i" "f2u" "f2h") :test #'string=) (values :u32 '(:f32)))
+          ((string= name "f2h") (values :u32 '(:u32))) ((member name '("f2i" "f2u") :test #'string=) (values :u32 '(:f32)))
           ((eq type :bool) (values :bool (mapcar (constantly :f32) params)))
           (t (values :f32 (mapcar (constantly :f32) params)))))
 

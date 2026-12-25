@@ -140,7 +140,7 @@
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::f2i-r
           isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::tex isa.nvsass::txd isa.nvsass::ast
           isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::iadd3-r isa.nvsass::vmnmx isa.nvsass::tld4
-          isa.nvsass::shfl isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar))
+          isa.nvsass::shfl isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar isa.nvsass::texs))
 
 (let ((x (make-sm53dxr-xl)))
   (labels ((sm53-load (insns)
@@ -251,6 +251,15 @@
           (sm53dxr-unit-count x) 16)
     (let ((nb (sm53dxr-translate x 2 0 0)))
       (dxr-check "sm53-dxil-ps-f2i-half-signed" (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))
+    ;; TEXS.F16 (fp32=0): half-float texture sample feeds :u32 texture tile into f2h
+    (setf (aref (sm53dxr-code x) 0) #xD032008051270706
+          (aref (sm53dxr-code x) 1) #xE30000000007000F)
+    (let ((nb (sm53dxr-translate x 2 0 0)))
+      (dxr-check "sm53-dxil-ps-texs-f16" (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))
+    (setf (aref (sm53dxr-code x) 0) (logior (logand #xD032008051270706 (lognot (ash #xFF 28))) (ash 255 28))
+          (aref (sm53dxr-code x) 1) #xE30000000007000F)
+    (let ((nb (sm53dxr-translate x 2 0 0)))
+      (dxr-check "sm53-dxil-ps-texs-f16-rd2-rz" (and (> nb 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb))))
     ;; Verify unwritten SV_Position.w defaults to 1.0f (#x3F800000) on both DXIL and SPIR-V
     (let* ((words (isa.nvsass::sm53-program
                    '((isa.nvsass::mov32i :rd 0 :imm32 #x3F000000)
