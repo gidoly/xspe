@@ -204,12 +204,6 @@
 ;; a mixed sample (16 bits each side) every 1024 bus cycles to the host's 48 kHz blocks
 (define-sound-out spu-out (:rate +bus-hz+ +spu-sample-cycles+) (:full 32768))
 
-(defun nds-spu-item (left right)
-  "stream unit body for NDS-SPU: forward signed stereo sample to SPU-OUT"
-  (declare (type u64 left right))
-  (spu-out (sext 32 left) (sext 32 right))
-  nil)
-
 ;;; ---- the capture units ------------------------------------------------------------------------------------
 
 (defun cap-bytes (k) (declare (type u32 k)) (* 4 (max 1 (aref *cap-len* k))))
@@ -300,8 +294,8 @@
   (:let (to-l s32 (case from-l (0 mix-l) (1 l1) (2 l3) (t (+ l1 l3))))
         (to-r s32 (case from-r (0 mix-r) (1 r1) (2 r3) (t (+ r1 r3)))))
   (:branch (:while (= *audio-on* 1))
-           (:do (nds-spu-push (logand (max -32768 (min 32767 (ash (ash (* (the s64 to-l) master) -7) -8))) #xFFFFFFFF)
-                              (logand (max -32768 (min 32767 (ash (ash (* (the s64 to-r) master) -7) -8))) #xFFFFFFFF)))))
+           (:do (spu-out (max -32768 (min 32767 (ash (ash (* (the s64 to-l) master) -7) -8)))
+                         (max -32768 (min 32767 (ash (ash (* (the s64 to-r) master) -7) -8)))))))
 
 (defun spu-run ()
   "the samples up to the board's time now, mixed and sent"
@@ -379,8 +373,6 @@
   (dotimes (k 2) (setf (aref *cap-cnt* k) 0 (aref *cap-to* k) 0 (aref *cap-len* k) 0 (aref *cap-timer* k) 0
                         (aref *cap-pos* k) 0 (aref *cap-out* k) 0 (aref *cap-word* k) 0 (aref *cap-n* k) 0))
   (dotimes (i 16) (setf (aref *cap-wait* i) 0))
-  (nds-spu-sync)
-  (nds-spu-stream-reset)
   (setq *soundcnt* 0 *soundbias* #x200 *spu-mixed-to* *cycles* *spu-samples* 0)
   (spu-out-reset)
   nil)

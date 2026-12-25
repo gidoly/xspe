@@ -21,7 +21,7 @@ set(XSPE_MACHINE_REC a32)
 # onto PowerPC the interpreter is the default, and why (cmake/switch.cmake)
 set(XSPE_MACHINE_REC_ON_REQUEST_ppc "it has not run on a PowerPC machine yet")
 set(XSPE_A32_BUS ON)
-# the 3D rasteriser and SPU stream units on host threads via CORE:CONCPLAN, unless --deterministic (units.lisp);
+# the 3D rasteriser stream unit on a host thread via CORE:CONCPLAN, unless --deterministic (units.lisp);
 # off on MS-DOS, which has none
 set(XSPE_THREADS_HOST ON)
 # the DS's ARM9: ARMv5TE, the ARM946E-S with its CP15 (src/isa/a32/model/arm946e.lisp), unless the user's

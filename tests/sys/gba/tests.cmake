@@ -82,7 +82,7 @@ if(XSPE_MACHINE STREQUAL "gba")
     # a store over a word the recompiler read code from, at each size: queued, and a running block stopped
     xspe_eval_test(gba_codewatch ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_NDS2D} ${XSPE_PSG}
         ${XSPE_GBADS} ${XSPE_GBA} ${CMAKE_CURRENT_LIST_DIR}/codewatch.lisp)
-    # CORE:CONCPLAN verification + lowered thread/deterministic smoke for GBA :STREAM unit (gba-apu)
+    # CORE:CONCPLAN verification + lowered topology/deterministic smoke for GBA
     xspe_eval_test(gba_concplan ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_CORE_GRV} ${PROJECT_SOURCE_DIR}/src/isel/hostisa.lisp
         ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp

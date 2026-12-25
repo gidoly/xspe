@@ -92,7 +92,7 @@ if(XSPE_MACHINE STREQUAL "nds")
         ${XSPE_NDS} ${XSPE_BIOS} ${XSPE_ARM7} ${nds_t}/sndout.lisp)
     xspe_eval_test(nds_sound_out ${nds_sndo} ${nds_t}/runsndo.lisp)
     xspe_lower_test(nds_sound_out ${nds_sndo})
-    # CORE:CONCPLAN verification + lowered thread/deterministic smoke for NDS :STREAM units (nds-gx, nds-spu)
+    # CORE:CONCPLAN verification + lowered thread/deterministic smoke for NDS :STREAM unit (nds-gx)
     xspe_eval_test(nds_concplan ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_CORE_GRV} ${PROJECT_SOURCE_DIR}/src/isel/hostisa.lisp
         ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp

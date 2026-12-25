@@ -133,7 +133,6 @@
   "the run's start: the direct boot of a card, or in lle the console's reset"
   (build-case (:services (direct-boot)) (t (cold-boot)))
   (nds-gx-thread-start)
-  (nds-spu-thread-start)
   nil)
 
 (defun board-load-say ()

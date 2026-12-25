@@ -57,12 +57,10 @@
   (gpio-reset)
   (when (= *opt-saves* 1) (saves-open))
   (bios-reset)
-  (gba-apu-thread-start)
   nil)
 
 (defun board-loaded ()
   "a state was loaded: the save memory is the state's, the save file this run's; the picture's copies are not"
   (saves-loaded)
   (setq *picture-changed* +changed-all+)
-  (gba-apu-thread-start)
   nil)

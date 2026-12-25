@@ -417,6 +417,12 @@
          (defparameter *rec-lines-dropped* 0 "lines of code a store reached, their blocks dropped")
          (defparameter *rec-code-resets* 0 "times a store to code dropped every block")
 
+         ;; The GBA and DS run ARM blocks on the main thread alone (stream units never execute recompiled blocks),
+         ;; and do not enter SCHED-LOOP; override block.lisp's SCHED-STOP-WORLD hooks so region resets do not
+         ;; underflow *SCHED-UNLOCKED* (same pattern as n64.lisp).
+         (defun rec-stop-world () nil)
+         (defun rec-resume-world () nil)
+
          ;; the drop of a written line's blocks: a Thumb block's key has bit 32 and starts at any halfword, an A32
          ;; one's at a word. A block in an IT block has ITSTATE in its key besides, which no address gives
          (define-rec-code-check :sys.gbads arm :keys ((#x100000000 2) (0 4)) :unfindable *rec-it-keys*

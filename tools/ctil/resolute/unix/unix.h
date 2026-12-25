@@ -325,7 +325,7 @@ uint64_t CTIL_N(host_rec_count)(uint32_t k);
 /* this host thread's counters, joined: an image of the C bitcode (tools/xcc), which reaches no host thread's own
  * object by its name, asks for them once and keeps their address in its own thread-local block */
 struct CTIL_N(rec_counts) *CTIL_N(rec_counts_here)(void);
-#ifdef __xspe_cc__
+#if defined(__xspe_cc__) || defined(CTIL_TLS_BY_CALL) || (defined(_WIN32) && defined(__GNUC__) && !defined(__clang__))
 static CTIL_THREAD_OWN struct CTIL_N(rec_counts) *CTIL_N(rec_counts_at);
 #endif
 /* a local code table (src/rec/lcode.lisp): its tags as the block table's, and
@@ -362,7 +362,7 @@ static inline void CTIL_N(host_lcode_leave_set)(uint8_t v) { CTIL_N(lcode_mine).
 /* only this thread writes its counters: a plain add, stored whole for the summing reader */
 static inline void CTIL_N(host_rec_count_add)(uint32_t k, uint64_t n)
 {
-#ifdef __xspe_cc__
+#if defined(__xspe_cc__) || defined(CTIL_TLS_BY_CALL) || (defined(_WIN32) && defined(__GNUC__) && !defined(__clang__))
 	struct CTIL_N(rec_counts) *c = CTIL_N(rec_counts_at);
 	CTIL_CHECK(k < REC_COUNTS, "rec counter out of range", "CTIL_N(host_rec_count_add)");
 	if (!c)

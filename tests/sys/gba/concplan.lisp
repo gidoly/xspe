@@ -1,4 +1,4 @@
-;;;; concplan.lisp - eval CORE:CONCPLAN verification for GBA :STREAM unit (gba-apu).
+;;;; concplan.lisp - eval CORE:CONCPLAN verification for GBA scheduler/topology wiring.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.gba)
@@ -7,10 +7,8 @@
   (unless cond
     (error "gba_concplan failed: ~?" msg args)))
 
-;; 1. Declared stream unit & solver metadata
-(gc-assert (equal (units-stream) '(gba-apu)) "units-stream order: ~S" (units-stream))
-(gc-assert (= (unit-role-code 'gba-apu) +cc-role-io-wait+) "gba-apu role code")
-(gc-assert (= (sched:os-unit-role 0) +cc-role-io-wait+) "os-unit-role 0")
+;; 1. No machine-local stream units (audio output stays on main thread for shared lib-sound-out)
+(gc-assert (null (units-stream)) "units-stream empty: ~S" (units-stream))
 
 ;; 2. concplan-solve + concplan-verify across desktop, 2-core, 1-core, DOS, LV2, and deterministic
 (let ((desktop-clusters '((0 :cores 4 :smt 2 :clock-mhz 4000 :l3-kib 16384 :capacity 1024)))
@@ -34,16 +32,14 @@
        (p-dos  (concplan-solve :gba-dos tasks syncs))
        (p-lv2  (concplan-solve :gba-lv2 tasks syncs))
        (p-det  (concplan-solve :gba-desktop tasks syncs :deterministic-p t)))
-  (gc-assert (= (length tasks) 2) "1 main + 1 GBA stream unit")
-  (gc-assert (= (length syncs) 1) "1 GBA syncpoint")
+  (gc-assert (= (length tasks) 1) "1 main task")
+  (gc-assert (= (length syncs) 0) "0 GBA syncpoints")
   (gc-assert (eq (car (concplan-verify :gba-desktop tasks syncs p-desk)) :ok) "verify desktop")
   (gc-assert (eq (car (concplan-verify :gba-2core tasks syncs p-2c)) :ok) "verify 2-core")
   (gc-assert (eq (car (concplan-verify :gba-1core tasks syncs p-1c)) :ok) "verify 1-core")
   (gc-assert (eq (car (concplan-verify :gba-dos tasks syncs p-dos)) :ok) "verify dos")
   (gc-assert (eq (car (concplan-verify :gba-lv2 tasks syncs p-lv2)) :ok) "verify lv2")
   (gc-assert (eq (car (concplan-verify :gba-desktop tasks syncs p-det :deterministic-p t)) :ok) "verify det")
-  (gc-assert (not (eq (getf p-desk :execution) :fiber)) "desktop runs off-thread")
-  (gc-assert (not (eq (getf p-2c :execution) :fiber)) "2-core runs off-thread")
   (gc-assert (and (eq (getf p-1c :execution) :fiber) (eq (getf p-1c :lock) :none)) "1-core forces fiber+none")
   (gc-assert (and (eq (getf p-dos :execution) :fiber) (eq (getf p-dos :lock) :none)) "dos forces fiber+none")
   (gc-assert (eq (getf p-lv2 :execution) :fiber) "lv2 stays fiber under CTIL_ONE_THREAD")

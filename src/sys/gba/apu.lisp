@@ -141,21 +141,6 @@
 ;; a mixed sample, -200h to 1FFh a side, every SND-INTERVAL cycles, to the host's 48 kHz blocks
 (define-sound-out sound-out (:rate +cpu-hz+ (snd-interval)) (:full 512))
 
-(defunit gba-apu
-  :body gba-apu-item
-  :items 64 :batch 16 :arity 2
-  :role :io-wait :work-ns 35000 :switches 1
-  :writes (pcm)
-  :syncs ((apu-drain :wait-ns 10000 :late-weight 2)))
-
-(sched:define-unit-stream gba-apu)
-
-(defun gba-apu-item (left right)
-  "stream unit body for GBA-APU: forward signed stereo sample to SOUND-OUT"
-  (declare (type u64 left right))
-  (sound-out (sext 32 left) (sext 32 right))
-  nil)
-
 (defun mix-side (side)
   "the sample of SIDE (0 right, 1 left): -200h to 1FFh"
   (declare (type u8 side))
@@ -174,9 +159,7 @@
   (declare (type u64 at))
   (psg-catch-up at)
   (setq *snd-samples* (+ *snd-samples* 1))
-  (if (= *snd-master* 1)
-      (gba-apu-push (logand (mix-side 1) #xFFFFFFFF) (logand (mix-side 0) #xFFFFFFFF))
-      (gba-apu-push 0 0))
+  (if (= *snd-master* 1) (sound-out (mix-side 1) (mix-side 0)) (sound-out 0 0))
   (board-schedule +ev-sound-mix+ (+ at (snd-interval)))
   nil)
 
@@ -222,10 +205,7 @@
 (defdevreg gba-sound soundbias-low #x88 :place (ldb (byte 8 0) *bias-level*) :keep #xFE)
 (defdevreg gba-sound soundbias-high #x89 :access :ro
   :read (logior (logand (ash *bias-level* -8) 3) (ash *bias-res* 6))
-  :write ((let ((nr (ash v -6)))
-            (declare (type u8 nr))
-            (unless (= nr *bias-res*) (gba-apu-sync))
-            (setq *bias-level* (logior (logand *bias-level* #xFF) (ash (logand v 3) 8)) *bias-res* nr))))
+  :write ((setq *bias-level* (logior (logand *bias-level* #xFF) (ash (logand v 3) 8)) *bias-res* (ash v -6))))
 (defdevreg gba-sound wave-ram (#x90 :count 16 :stride 1) :place (aref *wv-ram* (+ (* 16 (logxor *wv-bank* 1)) i)))
 (define-device-access gba-sound :read apu-read8 :write sound-write8)
 
@@ -262,8 +242,6 @@
   (dotimes (k 32) (setf (aref *wv-ram* k) 0))
   (ff-reset 0) (ff-reset 1)
   (dotimes (f 2) (setf (aref *ff-left* f) 0 (aref *ff-word* f) 0 (aref *ff-latch* f) 0))
-  (gba-apu-sync)
-  (gba-apu-stream-reset)
   (setq *snd-master* 0 *psg-vol* 0 *dma-ctl* 0 *dma-vols* 0
         *bias-level* #x200 *bias-res* 0 *snd-samples* 0)
   (sound-out-reset)

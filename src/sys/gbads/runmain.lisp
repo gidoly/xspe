@@ -16,6 +16,10 @@
 
 (in-package :sys.gbads.main)
 
+(defmacro gbads-sched-host-set (flag)
+  (let ((f (and (find-package :sched) (find-symbol "SCHED-HOST-SET" :sched))))
+    (and f (fboundp f) `(,f ,flag))))
+
 (defmacro gbads-conc-set-deterministic (flag)
   (let ((f (and (find-package :sched) (find-symbol "SCHED-CONC-SET-DETERMINISTIC" :sched))))
     (and f (fboundp f) `(,f ,flag))))
@@ -26,6 +30,7 @@
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3) *board-deterministic* (if (= *opt-deterministic* 1) 1 0))
+  (gbads-sched-host-set (if (= *board-deterministic* 1) 0 1))
   (gbads-conc-set-deterministic *board-deterministic*))
 
 ;; a state loaded: the recompiler's blocks of the code before it dropped

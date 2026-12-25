@@ -1,4 +1,4 @@
-;;;; concplan.lisp - eval CORE:CONCPLAN verification for NDS :STREAM units (nds-gx, nds-spu).
+;;;; concplan.lisp - eval CORE:CONCPLAN verification for NDS :STREAM unit (nds-gx).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 
 (in-package :sys.nds)
@@ -7,13 +7,11 @@
   (unless cond
     (error "nds_concplan failed: ~?" msg args)))
 
-;; 1. Declared stream units & solver metadata
-(nc-assert (equal (units-stream) '(nds-gx nds-spu)) "units-stream order: ~S" (units-stream))
+;; 1. Declared stream unit & solver metadata
+(nc-assert (equal (units-stream) '(nds-gx)) "units-stream order: ~S" (units-stream))
 (nc-assert (= (unit-role-code 'nds-gx) +cc-role-compute+) "nds-gx role code")
-(nc-assert (= (unit-role-code 'nds-spu) +cc-role-io-wait+) "nds-spu role code")
 (nc-assert (eq (unit-get 'nds-gx :pass-op) :gfx-raster) "nds-gx pass-op")
 (nc-assert (= (sched:os-unit-role 0) +cc-role-compute+) "os-unit-role 0")
-(nc-assert (= (sched:os-unit-role 1) +cc-role-io-wait+) "os-unit-role 1")
 
 ;; 2. concplan-solve + concplan-verify across desktop, 2-core, 1-core, DOS, LV2, and deterministic
 (let ((desktop-clusters '((0 :cores 4 :smt 2 :clock-mhz 4000 :l3-kib 16384 :capacity 1024)))
@@ -37,8 +35,8 @@
        (p-dos  (concplan-solve :nds-dos tasks syncs))
        (p-lv2  (concplan-solve :nds-lv2 tasks syncs))
        (p-det  (concplan-solve :nds-desktop tasks syncs :deterministic-p t)))
-  (nc-assert (= (length tasks) 3) "1 main + 2 NDS stream units")
-  (nc-assert (= (length syncs) 2) "2 NDS syncpoints")
+  (nc-assert (= (length tasks) 2) "1 main + 1 NDS stream unit")
+  (nc-assert (= (length syncs) 1) "1 NDS syncpoint")
   (nc-assert (eq (car (concplan-verify :nds-desktop tasks syncs p-desk)) :ok) "verify desktop")
   (nc-assert (eq (car (concplan-verify :nds-2core tasks syncs p-2c)) :ok) "verify 2-core")
   (nc-assert (eq (car (concplan-verify :nds-1core tasks syncs p-1c)) :ok) "verify 1-core")
@@ -46,7 +44,7 @@
   (nc-assert (eq (car (concplan-verify :nds-lv2 tasks syncs p-lv2)) :ok) "verify lv2")
   (nc-assert (eq (car (concplan-verify :nds-desktop tasks syncs p-det :deterministic-p t)) :ok) "verify det")
   (nc-assert (not (eq (getf p-desk :execution) :fiber)) "desktop runs off-thread")
-  (nc-assert (and (eq (getf p-2c :execution) :hybrid) (<= (getf p-2c :workers) 2)) "2-core picks hybrid <=2w")
+  (nc-assert (not (eq (getf p-2c :execution) :fiber)) "2-core runs off-thread")
   (nc-assert (and (eq (getf p-1c :execution) :fiber) (eq (getf p-1c :lock) :none)) "1-core forces fiber+none")
   (nc-assert (and (eq (getf p-dos :execution) :fiber) (eq (getf p-dos :lock) :none)) "dos forces fiber+none")
   (nc-assert (eq (getf p-lv2 :execution) :fiber) "lv2 stays fiber under CTIL_ONE_THREAD")

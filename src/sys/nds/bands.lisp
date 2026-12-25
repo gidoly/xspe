@@ -284,7 +284,6 @@
   (setq *picture-changed* +changed-all+ *compose-changed* +changed-all+ *compose-copied* +changed-all+ *bands-ready* 0)
   (saves-loaded)
   (nds-gx-thread-start)
-  (nds-spu-thread-start)
   nil)
 
 (defun bands-bucket (n)
