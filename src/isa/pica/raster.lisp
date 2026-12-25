@@ -169,15 +169,6 @@
 
 ;;; ---- memory ----------------------------------------------------------------------------------------
 
-(defun pr-write-bytes (pa n v)
-  "the N (1-4) low bytes of V at physical PA, little-endian"
-  (declare (type u32 pa v) (type (unsigned-byte 3) n))
-  (dotimes (i n)
-    (let* ((a (wrap 32 (+ pa i))) (w (logand a (lognot 3))) (sh (* 8 (logand a 3))))
-      (declare (type u32 a w sh))
-      (pica-write32 w (logior (logand (pica-read32 w) (lognot (ash #xFF sh))) (ash (ldb (byte 8 (* 8 i)) v) sh)))))
-  nil)
-
 (defun pr-pixel-at (g base x y bpp)
   "the byte address of pixel (X, Y) of the buffer at BASE (8-byte units), rows from the bottom"
   (declare (type pica-gpu g) (type u32 base x y bpp))
@@ -185,42 +176,33 @@
     (declare (type u32 size w h))
     (wrap 32 (+ (* 8 (ldb (byte 28 0) base)) (pica-tile8-offset x (wrap 32 (- h y)) w bpp)))))
 
-(defun pr-color-format (g)
-  "FB_COLOR_FORMAT as the transfers' numbering (pica-pixel-decode's)"
-  (declare (type pica-gpu g))
-  (case (ldb (byte 3 16) (pg-reg g +r-fb-color-format+)) (0 0) (1 1) (2 3) (3 2) (4 4) (otherwise 7)))
-
 (defun pr-get-color (g x y)
   (declare (type pica-gpu g) (type u32 x y))
-  (let* ((f (pr-color-format g)) (bpp (pica-pixel-bytes f)))
+  (let* ((f (pica-fb-color-format (ldb (byte 3 16) (pg-reg g +r-fb-color-format+)))) (bpp (pica-pixel-bytes f)))
     (declare (type u32 f bpp))
     (if (= bpp 0) 0
         (pica-pixel-decode f (pica-read-bytes (pr-pixel-at g (pg-reg g +r-fb-color-addr+) x y bpp) bpp)))))
 
 (defun pr-put-color (g x y c)
   (declare (type pica-gpu g) (type u32 x y c))
-  (let* ((f (pr-color-format g)) (bpp (pica-pixel-bytes f)))
+  (let* ((f (pica-fb-color-format (ldb (byte 3 16) (pg-reg g +r-fb-color-format+)))) (bpp (pica-pixel-bytes f)))
     (declare (type u32 f bpp))
     (unless (= bpp 0)
-      (pr-write-bytes (pr-pixel-at g (pg-reg g +r-fb-color-addr+) x y bpp) bpp (pica-pixel-encode f c))))
+      (pica-write-bytes (pr-pixel-at g (pg-reg g +r-fb-color-addr+) x y bpp) bpp (pica-pixel-encode f c))))
   nil)
-
-(defun pr-depth-bytes (g)
-  (declare (type pica-gpu g))
-  (case (ldb (byte 2 0) (pg-reg g +r-fb-depth-format+)) (0 2) (2 3) (3 4) (otherwise 0)))
 
 (defun pr-depth-word (g x y)
   "the depth buffer's bytes at (X, Y), little-endian (the stencil the fourth byte)"
   (declare (type pica-gpu g) (type u32 x y))
-  (let ((bpp (pr-depth-bytes g)))
+  (let ((bpp (pica-depth-bytes (ldb (byte 2 0) (pg-reg g +r-fb-depth-format+)))))
     (if (= bpp 0) 0 (pica-read-bytes (pr-pixel-at g (pg-reg g +r-fb-depth-addr+) x y bpp) bpp))))
 
 (defun pr-depth-put (g x y first count v)
   "bytes FIRST .. FIRST + COUNT - 1 of V into the depth buffer at (X, Y)"
   (declare (type pica-gpu g) (type u32 x y first count v))
-  (let ((bpp (pr-depth-bytes g)))
+  (let ((bpp (pica-depth-bytes (ldb (byte 2 0) (pg-reg g +r-fb-depth-format+)))))
     (unless (= bpp 0)
-      (pr-write-bytes (+ (pr-pixel-at g (pg-reg g +r-fb-depth-addr+) x y bpp) first) count (ash v (* -8 first)))))
+      (pica-write-bytes (+ (pr-pixel-at g (pg-reg g +r-fb-depth-addr+) x y bpp) first) count (ash v (* -8 first)))))
   nil)
 
 (defun pr-stencil-update (g x y action old ref write)
@@ -339,14 +321,11 @@
     (let* ((om (pg-reg g +r-om-depth-color+)) (dst (pr-get-color g px py))
            (out (if (logbitp 8 (pg-reg g +r-om-mode+))
                     (pica-blend g c dst)
-                    (let ((v 0) (op (pg-reg g +r-om-logic+)))
-                      (declare (type u32 v op))
-                      (dotimes (k 4) (setq v (logior v (ash (pica-logic (pica-chan c k) (pica-chan dst k) op) (* 8 k)))))
-                      v)))
-           (result 0))
-      (declare (type u32 om dst out result))
-      (dotimes (k 4)
-        (setq result (logior result (ash (pica-chan (if (logbitp (+ 8 k) om) out dst) k) (* 8 k)))))
+                    (pica-logic-color c dst (pg-reg g +r-om-logic+))))
+           (mask (logior (if (logbitp 8 om) #x000000FF 0) (if (logbitp 9 om) #x0000FF00 0)
+                         (if (logbitp 10 om) #x00FF0000 0) (if (logbitp 11 om) #xFF000000 0)))
+           (result (logior (logand out mask) (logand dst (logxor mask #xFFFFFFFF)))))
+      (declare (type u32 om dst out mask result))
       (when (/= (ldb (byte 4 0) (pg-reg g +r-fb-color-write+)) 0)
         (pr-put-color g px py result)
         (setq *pr-pixels* (wrap 32 (+ *pr-pixels* 1)))))

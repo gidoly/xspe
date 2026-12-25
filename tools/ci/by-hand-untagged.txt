@@ -7,7 +7,6 @@ picture src/isa/gx/raster.lisp
 picture src/isa/gx/tex.lisp
 picture src/isa/gxm/ref.lisp
 picture src/isa/ndsgx/poly.lisp
-picture src/isa/pica/frag.lisp
 picture src/isa/pica/raster.lisp
 picture src/isa/rdp/geom.lisp
 picture src/isa/rdp/raster.lisp

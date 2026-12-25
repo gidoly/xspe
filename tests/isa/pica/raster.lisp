@@ -137,4 +137,17 @@
 (check "dot3 of grey 128s" (pica-tev-dot3 128 128 128 128 128 128) 0)
 (check "dot3 of whites" (pica-tev-dot3 255 255 255 255 255 255) 255)
 
+;; 8. DEFISA PICA-FRAG registration, bitmask compare, 4-bit ROP truth table, and direct step execution
+(check "defisa pica-frag registered" (if (find-isa 'pica-frag) 1 0) 1)
+(check "compare-op all 8" (list (pica-compare-op 0 5 5) (pica-compare-op 1 5 5) (pica-compare-op 2 5 5)
+                                (pica-compare-op 3 5 6) (pica-compare-op 4 4 5) (pica-compare-op 5 5 5)
+                                (pica-compare-op 6 6 5) (pica-compare-op 7 5 5))
+       '(0 1 1 1 1 1 1 1))
+(check "logic-op truth table" (list (pica-logic #xF0 #xCC 0) (pica-logic #xF0 #xCC 1) (pica-logic #xF0 #xCC 3)
+                                    (pica-logic #xF0 #xCC 4) (pica-logic #xF0 #xCC 9) (pica-logic #xF0 #xCC 11)
+                                    (pica-logic #xF0 #xCC 12) (pica-logic #xF0 #xCC 15))
+       '(#x00 #xC0 #xF0 #xFF #xFC #x3C #xC3 #xCF))
+(check "pica-frag stencil step" (pica-stencil-action 3 254 10) 255)
+(check "pica-frag logic-color" (pica-logic-color #xFF00AA55 #x00FF55AA 11) #xFFFFFFFF)
+
 (format t "pica_raster: ~D checks passed; ~D triangles, ~D pixels drawn~%" *checks* *pr-triangles* *pr-pixels*)

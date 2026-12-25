@@ -1,29 +1,13 @@
-;;;; frag.lisp - the PICA200's fragment pipeline: the TEV stages, fog, the tests, blending and logic ops.
+;;;; frag.lisp - the PICA200's fragment pipeline (DEFISA PICA-FRAG): TEV, fog, tests, blend and logic ops.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; What the fixed-function fragment units compute on a fragment's 8-bit
 ;;;; channels [SCARLETNX] (raster.c, its port of Azahar's sw_texturing.cpp
-;;;; and sw_framebuffer.cpp) [AZAHAR]. Each equation is declared once, as an
-;;;; integer expression of its inputs, and the functions are made from it:
-;;;; the reference rasterizer (raster.lisp) runs them, and the PICA host's
-;;;; matcher (src/isel/pica.lisp) proves a guest's combination equal to them
-;;;; by the same expressions.
-;;;;
-;;;;   *PICA-TEV-OP-EXPR*     one channel of a TEV stage's operation OP on the
-;;;;                          operands A B C (0-255): replace, modulate, add,
-;;;;                          add-signed, interpolate, subtract, multiply-add,
-;;;;                          add-multiply (dot3, 6 and 7, reads the three
-;;;;                          channels: PICA-TEV-DOT3)
-;;;;   *PICA-TEV-SCALE-EXPR*  the result R times SCALE (1, 2, 4), clamped
-;;;;   *PICA-BLEND-EXPR*      one channel of the blend: the equation EQ (add,
-;;;;                          subtract, reverse subtract, min, max) on the
-;;;;                          source S and destination D times their factors
-;;;;                          SF and DF, divided by 255, clamped
-;;;;   *PICA-BLEND-FACTOR-EXPR* a factor's value from its 4-bit code
-;;;;
-;;;; The operand modifiers, the sources (gfx.lisp's ENV-SOURCE numbering is
-;;;; the register's), the buffer, the comparisons, the stencil actions and the
-;;;; logic ops are functions here.
+;;;; and sw_framebuffer.cpp) [AZAHAR]. The channel equations are declared
+;;;; once as integer expressions (read by src/isel/pica.lisp's matchers and
+;;;; compiled into functions); comparisons and ROPs use truth-table masks;
+;;;; and the per-fragment stages (TEV, blend, logic, fog, stencil) are
+;;;; declared via DEFISA PICA-FRAG / DEFINSN.
 
 (in-package :isa.pica)
 
@@ -108,27 +92,21 @@
 (defun pica-tev-scale-of (field)
   "a scale field (2 bits): 1, 2, 4; 3 is 1"
   (declare (type u32 field))
-  (case (ldb (byte 2 0) field) (1 2) (2 4) (otherwise 1)))
+  (let ((s (ldb (byte 2 0) field))) (if (< s 3) (ash 1 s) 1)))
 
 (defmacro pica-chan (c k) `(ldb (byte 8 (* 8 ,k)) ,c))
 
 (defun pica-color-mod (m c k)
-  "channel K (0-2) of colour modifier M (4 bits) on the source colour C (#xAABBGGRR); the unassigned ones 0
-   [SCARLETNX] (raster.c color_modifier)"
+  "channel K (0-2) of colour modifier M (4 bits) on C (#xAABBGGRR); unassigned -> 0 [SCARLETNX]"
   (declare (type u32 m c k))
-  (case m
-    (0 (pica-chan c k)) (1 (- 255 (pica-chan c k)))
-    (2 (pica-chan c 3)) (3 (- 255 (pica-chan c 3)))
-    (4 (pica-chan c 0)) (5 (- 255 (pica-chan c 0)))
-    (8 (pica-chan c 1)) (9 (- 255 (pica-chan c 1)))
-    (12 (pica-chan c 2)) (13 (- 255 (pica-chan c 2)))
-    (otherwise 0)))
+  (let ((ch (case (ash m -1) (0 k) (1 3) (2 0) (4 1) (6 2) (otherwise 4))))
+    (declare (type u32 ch))
+    (if (= ch 4) 0 (let ((x (pica-chan c ch))) (declare (type u32 x)) (if (logbitp 0 m) (- 255 x) x)))))
 
 (defun pica-alpha-mod (m c)
-  "alpha modifier M (3 bits) on the source colour C: alpha, red, green, blue, each also as 255 less it
-   [SCARLETNX] (raster.c alpha_modifier)"
+  "alpha modifier M (3 bits) on C: alpha, red, green, blue, each also as 255 less it [SCARLETNX]"
   (declare (type u32 m c))
-  (let ((x (case (ldb (byte 2 1) m) (0 (pica-chan c 3)) (1 (pica-chan c 0)) (2 (pica-chan c 1)) (otherwise (pica-chan c 2)))))
+  (let ((x (pica-chan c (logand (+ (ldb (byte 2 1) m) 3) 3))))
     (declare (type u32 x))
     (if (logbitp 0 m) (- 255 x) x)))
 
@@ -139,8 +117,7 @@
        (min (max d 0) 255))))
 
 (defun pica-tev-dot3 (a0 a1 a2 b0 b1 b2)
-  "the dot product of operations 6 and 7: sum of ((2a - 255)(2b - 255) + 128) / 256 over the three channels,
-   clamped [SCARLETNX] (raster.c color_combine)"
+  "the dot product of operations 6 and 7: sum of ((2a - 255)(2b - 255) + 128) / 256, clamped [SCARLETNX]"
   (declare (type u32 a0 a1 a2 b0 b1 b2))
   (pica-dot3-form a0 a1 a2 b0 b1 b2))
 
@@ -149,119 +126,159 @@
   "the stage's source colours: 0 primary, 1 fragment primary, 2 fragment secondary, 3-6 textures 0-3")
 
 (defun pica-tev-source (s buffer constant previous)
-  "the colour of TEV source S (4 bits): *PICA-TEV-SOURCES* 0-6, 13 the buffer, 14 the constant, 15 the
-   previous stage's result; the others zero"
+  "TEV source S (4 bits): *PICA-TEV-SOURCES* 0-6, 13 buffer, 14 constant, 15 previous; others 0"
   (declare (type u32 s buffer constant previous))
   (cond ((< s 7) (aref *pica-tev-sources* s))
         ((= s 13) buffer) ((= s 14) constant) ((= s 15) previous)
         (t 0)))
 
-(defun pica-tev (g)
-  "the six TEV stages of G's registers on *PICA-TEV-SOURCES* -> the combined colour #xAABBGGRR; stage 0's
-   previous in colour sources 0 and 1 reads source 2 instead; stages 0-3 may write the combiner buffer, which
-   the next stage reads [SCARLETNX] (raster.c tev)"
-  (declare (type pica-gpu g))
-  (let ((out 0) (buffer 0) (next (pg-reg g +r-tev-buffer-color+)) (config (pg-reg g +r-fog-mode+)))
-    (declare (type u32 out buffer next config))
-    (dotimes (s 6)
-      (let* ((at (case s (0 #x0c0) (1 #x0c8) (2 #x0d0) (3 #x0d8) (4 #x0f0) (otherwise #x0f8)))
-             (src (pg-reg g at)) (mods (pg-reg g (+ at 1))) (ops (pg-reg g (+ at 2)))
-             (constant (pg-reg g (+ at 3))) (scales (pg-reg g (+ at 4)))
-             (previous out)
-             (cs0 (ldb (byte 4 0) src)) (cs1 (ldb (byte 4 4) src)) (cs2 (ldb (byte 4 8) src))
-             (cop (ldb (byte 4 0) ops)) (aop (ldb (byte 4 16) ops))
-             (rgb 0) (alpha 0))
-        (declare (type u32 at src mods ops constant scales previous cs0 cs1 cs2 cop aop rgb alpha))
-        (when (= s 0)
-          (when (= cs0 15) (setq cs0 cs2))
-          (when (= cs1 15) (setq cs1 cs2)))
-        (let ((c0 (pica-tev-source cs0 buffer constant previous))
-              (c1 (pica-tev-source cs1 buffer constant previous))
-              (c2 (pica-tev-source cs2 buffer constant previous))
-              (m0 (ldb (byte 4 0) mods)) (m1 (ldb (byte 4 4) mods)) (m2 (ldb (byte 4 8) mods)))
-          (declare (type u32 c0 c1 c2 m0 m1 m2))
-          (if (or (= cop 6) (= cop 7))
-              (let ((d (pica-tev-dot3 (pica-color-mod m0 c0 0) (pica-color-mod m0 c0 1) (pica-color-mod m0 c0 2)
-                                      (pica-color-mod m1 c1 0) (pica-color-mod m1 c1 1) (pica-color-mod m1 c1 2))))
-                (declare (type u32 d))
-                (setq rgb (logior d (ash d 8) (ash d 16)))
-                (when (= cop 7) (setq alpha d)))
-              (dotimes (k 3)
-                (setq rgb (logior rgb (ash (pica-tev-op cop (pica-color-mod m0 c0 k) (pica-color-mod m1 c1 k)
-                                                        (pica-color-mod m2 c2 k))
-                                           (* 8 k))))))
-          (unless (= cop 7)
-            (setq alpha (pica-tev-op aop
-                                     (pica-alpha-mod (ldb (byte 3 12) mods) (pica-tev-source (ldb (byte 4 16) src) buffer constant previous))
-                                     (pica-alpha-mod (ldb (byte 3 16) mods) (pica-tev-source (ldb (byte 4 20) src) buffer constant previous))
-                                     (pica-alpha-mod (ldb (byte 3 20) mods) (pica-tev-source (ldb (byte 4 24) src) buffer constant previous))))))
-        (let ((cm (pica-tev-scale-of (ldb (byte 2 0) scales))) (am (pica-tev-scale-of (ldb (byte 2 16) scales))))
-          (declare (type u32 cm am))
-          (setq out (logior (pica-tev-scale (pica-chan rgb 0) cm) (ash (pica-tev-scale (pica-chan rgb 1) cm) 8)
-                            (ash (pica-tev-scale (pica-chan rgb 2) cm) 16) (ash (pica-tev-scale alpha am) 24))))
-        (setq buffer next)
-        (when (and (< s 4) (logbitp (+ 8 s) config)) (setq next (logior (logand next #xFF000000) (logand out #xFFFFFF))))
-        (when (and (< s 4) (logbitp (+ 12 s) config)) (setq next (logior (logand next #xFFFFFF) (logand out #xFF000000))))))
-    out))
-
 (defun pica-compare-op (f a b)
   "comparison F (3 bits: never, always, ==, !=, <, <=, >, >=) of A and B -> 1 when it holds"
   (declare (type u32 f a b))
-  (case (ldb (byte 3 0) f)
-    (0 0) (1 1) (2 (if (= a b) 1 0)) (3 (if (/= a b) 1 0)) (4 (if (< a b) 1 0)) (5 (if (<= a b) 1 0))
-    (6 (if (> a b) 1 0)) (otherwise (if (>= a b) 1 0))))
-
-(defun pica-stencil-action (action old ref)
-  "stencil action ACTION (3 bits) on the value OLD with the reference REF [SCARLETNX] (raster.c stencil_action)"
-  (declare (type u32 action old ref))
-  (case (ldb (byte 3 0) action)
-    (0 old) (1 0) (2 ref) (3 (+ (min old 254) 1)) (4 (- (max old 1) 1)) (5 (logxor old #xFF))
-    (6 (ldb (byte 8 0) (+ old 1))) (otherwise (ldb (byte 8 0) (- (+ old 256) 1)))))
+  (if (logbitp (if (< a b) 0 (if (= a b) 1 2)) (ash #o64315270 (* -3 (ldb (byte 3 0) f)))) 1 0))
 
 (defun pica-logic (s d op)
-  "logic op OP (4 bits) on the bytes S and D [SCARLETNX] (raster.c logic_op)"
+  "logic op OP (4 bits) on bytes S and D, via 4-bit ROP truth table [SCARLETNX] (raster.c logic_op)"
   (declare (type u32 s d op))
-  (ldb (byte 8 0)
-       (case (ldb (byte 4 0) op)
-         (0 0) (1 (logand s d)) (2 (logand s (lognot d))) (3 s) (4 255) (5 (lognot s)) (6 d) (7 (lognot d))
-         (8 (lognot (logand s d))) (9 (logior s d)) (10 (lognot (logior s d))) (11 (logxor s d))
-         (12 (lognot (logxor s d))) (13 (logand (lognot s) d)) (14 (logior s (lognot d))) (otherwise (logior (lognot s) d)))))
+  (let ((s (ldb (byte 8 0) s)) (d (ldb (byte 8 0) d))
+        (tt (ldb (byte 4 (* 4 (ldb (byte 4 0) op))) #xBD2961E75A3FC480)))
+    (declare (type u32 s d tt))
+    (logior (if (logbitp 3 tt) (logand s d) 0)
+            (if (logbitp 2 tt) (logand s (logxor d #xFF)) 0)
+            (if (logbitp 1 tt) (logand (logxor s #xFF) d) 0)
+            (if (logbitp 0 tt) (logand (logxor s #xFF) (logxor d #xFF)) 0))))
 
 (defun pica-blend-factor-value (k f src dst constant)
-  "channel K's blend factor F (4 bits) for the colours SRC, DST and CONSTANT (#xAABBGGRR):
-   *PICA-BLEND-FACTOR-EXPR* on the channel's values"
+  "channel K's blend factor F (4 bits) for SRC, DST and CONSTANT (#xAABBGGRR)"
   (declare (type u32 k f src dst constant))
   (pica-blend-factor-channel f (pica-chan src k) (pica-chan dst k) (pica-chan src 3) (pica-chan dst 3)
                              (pica-chan constant k) (pica-chan constant 3) (if (= k 3) 1 0)))
 
-(defun pica-blend (g src dst)
-  "OM_BLEND's blend of SRC over DST (#xAABBGGRR) [SCARLETNX] (raster.c pixel_color)"
-  (declare (type pica-gpu g) (type u32 src dst))
-  (let ((p (pg-reg g +r-om-blend+)) (constant (pg-reg g +r-om-blend-const+)) (out 0))
-    (declare (type u32 p constant out))
+;;; ---- fragment pipeline stages (DEFISA PICA-FRAG) -------------------------------------------------
+
+(defmacro define-pica-frag-state (fields)
+  `(progn
+     (defstruct (pica-frag (:conc-name pf-))
+       ,@(loop for f in fields collect `(,f 0 :type u32)))
+     (defregs pica-frag
+       ,@(loop for f in fields collect `(,f :width 32 :slot ,(intern (format nil "PF-~A" f) :isa.pica))))))
+
+(define-pica-frag-state (out buffer next config src mods ops constant scales dst cfg aux))
+
+(defisa pica-frag :width 4 :state pica-frag
+  :doc "PICA200 fragment pipeline stages: 0..5 TEV stage, 8 blend, 9 logic, 10 fog, 11 stencil")
+
+(definsn pica-frag tev-stage "0 s:3"
+  (:doc "evaluate TEV stage S on *PICA-TEV-SOURCES* and stage registers, updating OUT/BUFFER/NEXT")
+  (let* ((src (reg src)) (mods (reg mods)) (ops (reg ops)) (constant (reg constant)) (scales (reg scales))
+         (previous (reg out)) (buffer (reg buffer)) (next (reg next)) (config (reg config))
+         (cs0 (ldb (byte 4 0) src)) (cs1 (ldb (byte 4 4) src)) (cs2 (ldb (byte 4 8) src))
+         (cop (ldb (byte 4 0) ops)) (aop (ldb (byte 4 16) ops)) (rgb 0) (alpha 0))
+    (declare (type u32 src mods ops constant scales previous buffer next config cs0 cs1 cs2 cop aop rgb alpha))
+    (when (= s 0) (when (= cs0 15) (setq cs0 cs2)) (when (= cs1 15) (setq cs1 cs2)))
+    (macrolet ((ts (x) `(pica-tev-source ,x buffer constant previous))
+               (am (mo so) `(pica-alpha-mod (ldb (byte 3 ,mo) mods) (ts (ldb (byte 4 ,so) src)))))
+      (let ((c0 (ts cs0)) (c1 (ts cs1)) (c2 (ts cs2))
+            (m0 (ldb (byte 4 0) mods)) (m1 (ldb (byte 4 4) mods)) (m2 (ldb (byte 4 8) mods)))
+        (declare (type u32 c0 c1 c2 m0 m1 m2))
+        (if (or (= cop 6) (= cop 7))
+            (let ((d (pica-tev-dot3 (pica-color-mod m0 c0 0) (pica-color-mod m0 c0 1) (pica-color-mod m0 c0 2)
+                                    (pica-color-mod m1 c1 0) (pica-color-mod m1 c1 1) (pica-color-mod m1 c1 2))))
+              (declare (type u32 d))
+              (setq rgb (logior d (ash d 8) (ash d 16)))
+              (when (= cop 7) (setq alpha d)))
+            (dotimes (k 3)
+              (setq rgb (logior rgb (ash (pica-tev-op cop (pica-color-mod m0 c0 k) (pica-color-mod m1 c1 k) (pica-color-mod m2 c2 k)) (* 8 k))))))
+        (unless (= cop 7) (setq alpha (pica-tev-op aop (am 12 16) (am 16 20) (am 20 24))))))
+    (let* ((cm (pica-tev-scale-of (ldb (byte 2 0) scales))) (am (pica-tev-scale-of (ldb (byte 2 16) scales)))
+           (out (logior (pica-tev-scale (pica-chan rgb 0) cm) (ash (pica-tev-scale (pica-chan rgb 1) cm) 8)
+                        (ash (pica-tev-scale (pica-chan rgb 2) cm) 16) (ash (pica-tev-scale alpha am) 24))))
+      (declare (type u32 cm am out))
+      (set-reg out out) (set-reg buffer next)
+      (when (and (< s 4) (logbitp (+ 8 s) config)) (setq next (logior (logand next #xFF000000) (logand out #xFFFFFF))))
+      (when (and (< s 4) (logbitp (+ 12 s) config)) (setq next (logior (logand next #xFFFFFF) (logand out #xFF000000))))
+      (set-reg next next))))
+
+(definsn pica-frag blend "1000"
+  (:doc "OM_BLEND of SRC over DST using CFG and CONSTANT into OUT")
+  (let ((p (reg cfg)) (src (reg src)) (dst (reg dst)) (constant (reg constant)) (out 0))
+    (declare (type u32 p src dst constant out))
     (dotimes (k 4)
       (let ((sf (pica-blend-factor-value k (if (< k 3) (ldb (byte 4 16) p) (ldb (byte 4 24) p)) src dst constant))
             (df (pica-blend-factor-value k (if (< k 3) (ldb (byte 4 20) p) (ldb (byte 4 28) p)) src dst constant))
             (eq (if (< k 3) (ldb (byte 3 0) p) (ldb (byte 3 8) p))))
         (declare (type u32 sf df eq))
         (setq out (logior out (ash (pica-blend-channel eq (pica-chan src k) (pica-chan dst k) sf df) (* 8 k))))))
-    out))
+    (set-reg out out)))
+
+(definsn pica-frag logic "1001"
+  (:doc "4-channel OM_LOGIC of SRC and DST by OPS into OUT")
+  (let ((src (reg src)) (dst (reg dst)) (op (reg ops)) (out 0))
+    (declare (type u32 src dst op out))
+    (dotimes (k 4) (setq out (logior out (ash (pica-logic (pica-chan src k) (pica-chan dst k) op) (* 8 k)))))
+    (set-reg out out)))
+
+(definsn pica-frag fog "1010"
+  (:doc "FOG_MODE 5 lerp of OUT towards CONSTANT by float32 factor AUX into OUT")
+  (let ((c (reg out)) (fc (reg constant)) (k (bits-f32 (reg aux))) (out (logand (reg out) #xFF000000)))
+    (declare (type u32 c fc out) (type single-float k))
+    (dotimes (ch 3)
+      (setq out (logior out (ash (ldb (byte 8 0) (truncate (+ (* k (float (pica-chan c ch) 1.0))
+                                                              (* (- 1.0 k) (float (pica-chan fc ch) 1.0)))))
+                                 (* 8 ch)))))
+    (set-reg out out)))
+
+(definsn pica-frag stencil "1011"
+  (:doc "stencil action OPS (3 bits) on DST (old) with CONSTANT (ref) into OUT")
+  (let ((old (reg dst)) (ref (reg constant)))
+    (declare (type u32 old ref))
+    (set-reg out (case (ldb (byte 3 0) (reg ops))
+                   (0 old) (1 0) (2 ref) (3 (+ (min old 254) 1)) (4 (- (max old 1) 1)) (5 (logxor old #xFF))
+                   (6 (ldb (byte 8 0) (+ old 1))) (otherwise (ldb (byte 8 0) (- (+ old 256) 1)))))))
+
+(define-executor pica-frag-step pica-frag)
+(defvar *pica-frag* (make-pica-frag))
+(declaim (type pica-frag *pica-frag*))
+
+(defmacro pf-run (op &rest pairs)
+  `(let ((pf *pica-frag*))
+     (setf ,@(loop for (slot val) on pairs by #'cddr
+                   append `((,(intern (format nil "PF-~A" slot) :isa.pica) pf) ,val)))
+     (pica-frag-step pf ,op)
+     (pf-out pf)))
+
+(defun pica-tev (g)
+  "the six TEV stages of G's registers on *PICA-TEV-SOURCES* -> #xAABBGGRR [SCARLETNX] (raster.c tev)"
+  (declare (type pica-gpu g))
+  (let ((pf *pica-frag*))
+    (setf (pf-out pf) 0 (pf-buffer pf) 0 (pf-next pf) (pg-reg g +r-tev-buffer-color+) (pf-config pf) (pg-reg g +r-fog-mode+))
+    (dotimes (s 6 (pf-out pf))
+      (let ((at (+ (if (< s 4) #x0c0 #x0d0) (* 8 s))))
+        (declare (type u32 at))
+        (pf-run s src (pg-reg g at) mods (pg-reg g (+ at 1)) ops (pg-reg g (+ at 2))
+                constant (pg-reg g (+ at 3)) scales (pg-reg g (+ at 4)))))))
+
+(defun pica-stencil-action (action old ref)
+  (declare (type u32 action old ref))
+  (pf-run 11 ops action dst old constant ref))
+
+(defun pica-blend (g src dst)
+  (declare (type pica-gpu g) (type u32 src dst))
+  (pf-run 8 src src dst dst cfg (pg-reg g +r-om-blend+) constant (pg-reg g +r-om-blend-const+)))
+
+(defun pica-logic-color (src dst op)
+  (declare (type u32 src dst op))
+  (pf-run 9 src src dst dst ops op))
 
 (defun pica-fog-apply (g depth c)
-  "FOG_MODE 5's fog on the colour C at DEPTH (0-1): the LUT's factor k of the depth times 128 (1 - depth with
-   bit 16), Cout = k C + (1 - k) FOG_COLOR [SCARLETNX] (raster.c fog)"
+  "FOG_MODE 5's fog on C at DEPTH (0-1) [SCARLETNX] (raster.c fog)"
   (declare (type pica-gpu g) (type single-float depth) (type u32 c))
   (if (/= (ldb (byte 3 0) (pg-reg g +r-fog-mode+)) 5)
       c
       (let* ((index (if (logbitp 16 (pg-reg g +r-fog-mode+)) (* (- 1.0 depth) 128.0) (* depth 128.0)))
              (i (min (max (bits-f32 (fround-int :f32 :rdn (f32-bits index))) 0.0) 127.0))
-             (f (- index i)) (e (aref (pg-lut-fog g) (truncate i)))
-             (diff (float (sext 13 (ldb (byte 13 0) e)) 1.0))
-             (k (min (max (+ (/ (float (ldb (byte 11 13) e) 1.0) 2047.0) (* (/ diff 2047.0) f)) 0.0) 1.0))
-             (fc (pg-reg g +r-fog-color+)) (out (logand c #xFF000000)))
-        (declare (type single-float index i f diff k) (type u32 e fc out))
-        (dotimes (ch 3)
-          (setq out (logior out (ash (ldb (byte 8 0) (truncate (+ (* k (float (pica-chan c ch) 1.0))
-                                                                  (* (- 1.0 k) (float (pica-chan fc ch) 1.0)))))
-                                     (* 8 ch)))))
-        out)))
+             (e (aref (pg-lut-fog g) (truncate i)))
+             (k (min (max (+ (/ (float (ldb (byte 11 13) e) 1.0) 2047.0)
+                             (* (/ (float (sext 13 (ldb (byte 13 0) e)) 1.0) 2047.0) (- index i))) 0.0) 1.0)))
+        (declare (type single-float index i k) (type u32 e))
+        (pf-run 10 out c constant (pg-reg g +r-fog-color+) aux (f32-bits k)))))
