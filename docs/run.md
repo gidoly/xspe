@@ -731,6 +731,7 @@ own are in its page ("Each machine's page").
 | `KIT_FRAME_CRTC` | `--frame-crtc` | on Unix and Win32: frame deadline phase source, `real` (display vblank) or `fake` (synthetic) (default: automatic) |
 | `KIT_FRAME_STATS` | `--frame-stats` | on Unix and Win32: `1` prints frame pacing latency statistics at exit; `2` also logs GPU submission stats on Vulkan (default `0`: off) |
 | `KIT_SHADE_DEBUG` | `--shade-debug` | a number the machine's presenter reads for a debug view of its shaders (default 0: none) |
+| `KIT_ASYNC_PSO` | `--async-pso` | a Direct3D 12 or Vulkan build: `0` disables the off-thread cold PSO compiler and compiles pipelines synchronously on the caller thread (default `1`: enabled; always synchronous with `--deterministic`) |
 | `KIT_AUDIO_OUT` | `--audio-out` | write the audio as raw stereo s16le (`KIT_AUDIO_FORMAT`'s samples) to this file instead of playing it, at `KIT_AUDIO_RATE` for a machine on the audio state, else at 48 kHz (default: played); with `KIT_AUDIO` naming the build's device host, played and also written, each period as the ring holds it (a check: one copy) |
 | `KIT_AUDIO_RATE` | `--audio-rate` | the audio state's output rate, 8000 to 192000 ([audio.md](audio.md); default 48000) |
 | `KIT_AUDIO_PERIOD` | `--audio-period` | the audio state's ring period, 16 to 8192 frames (default 256) |

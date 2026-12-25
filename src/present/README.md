@@ -555,9 +555,9 @@ shader/PSO compilation worker (`tools/ctil/resolute/common/async_pso.h`):
   `ID3D12PipelineLibrary` miss and `CreateComputePipelineState` on DX12; `vkCreateGraphicsPipelines`
   and `vkCreateComputePipelines` on Vulkan) are dispatched to the dedicated PSO compiler worker
   thread, keeping heavy driver shader/PSO compilation off the draw thread.
-- In deterministic mode (`deterministic=1`, or `ASYNC_PSO=0`/`DETERMINISTIC=1` settings) or during
-  Vulkan pipeline recording, compilation stays synchronous and strictly ordered on the caller
-  thread.
+- In deterministic mode (`deterministic=1`, `--deterministic` via `present-open` mode bit `32`, or
+  `KIT_ASYNC_PSO=0` / `--async-pso 0`) or during Vulkan pipeline recording, compilation stays
+  synchronous and strictly ordered on the caller thread.
 - `present-close` clears the device-layer hook and calls `async_pso_stop` to drain all pending
   compile jobs before pipeline-cache serialization (`pso_lib_close` / `pipe_cache_close`) and device
   teardown. If worker thread creation fails, `async_pso_compile` / `async_pso_enqueue` fall back

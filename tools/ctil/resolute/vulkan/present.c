@@ -2824,8 +2824,8 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 	}
 	(void)async_submit_start(&P.submit_q, vkp_submit_worker, NULL);
 	{
-		int pso_det = async_pso_setting_deterministic(
-			CTIL_N(setting)("ASYNC_PSO"), CTIL_N(setting)("DETERMINISTIC"));
+		int pso_det = (mode & 32u) != 0u ||
+			async_pso_setting_deterministic(CTIL_N(setting)("ASYNC_PSO"), NULL);
 		(void)async_pso_start(&P.pso_q, pso_det);
 		CTIL_N(vk_pso_q) = &P.pso_q;
 	}

@@ -425,3 +425,5 @@
   "the dxil.dll that signs shaders (default: the newest under the Windows Kits' bin)")
 (define-host-setting "SHADE_DEBUG" "N"
   "the presenter's shader debug view, the machine's (default 0: none)")
+(define-host-setting "ASYNC_PSO" "0"
+  "0 disables the off-thread cold PSO compiler and compiles pipelines synchronously (default 1: enabled, off with --deterministic)")

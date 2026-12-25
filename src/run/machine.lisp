@@ -1150,10 +1150,11 @@ counter for both status and summary. FRAME takes DEFINE-MACHINE-FRAME arguments.
            (r (present:present-open (if (= *opt-width* 0) (ldb (byte 16 0) size) *opt-width*)
                                     (if (= *opt-height* 0) (ldb (byte 16 16) size) *opt-height*)
                                     ;; a window full screen (4), or of the user's size (8), not the mode's;
-                                    ;; the upload buffer never read back (16)
+                                    ;; the upload buffer never read back (16); a deterministic run (32)
                                     (logior (if (= *opt-headless* 1) 2 0) (if (= *opt-fullscreen* 1) 4 0)
                                             (if (or (/= *opt-width* 0) (/= *opt-height* 0)) 8 0)
-                                            (if (machine-upload-write-only-p) 16 0)))))
+                                            (if (machine-upload-write-only-p) 16 0)
+                                            (if (= *opt-deterministic* 1) 32 0)))))
       (cond ((= r 0)
              (window-follow-init (if (and (= *opt-headless* 0) (= *opt-fullscreen* 0)
                                           (= *opt-width* 0) (= *opt-height* 0)

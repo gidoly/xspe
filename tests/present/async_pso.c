@@ -61,14 +61,17 @@ int main(void)
 	uint64_t i;
 	const uint64_t N = 128u;
 
-	/* 0. Setting parser checks */
+	/* 0. Setting parser checks (ASYNC_PSO setting + present-open mode bit 32 for --deterministic) */
 	if (async_pso_setting_deterministic(NULL, NULL) != 0 ||
+	    async_pso_setting_deterministic("1", NULL) != 0 ||
 	    async_pso_setting_deterministic("1", "0") != 0 ||
 	    async_pso_setting_deterministic("0", NULL) != 1 ||
 	    async_pso_setting_deterministic("off", NULL) != 1 ||
 	    async_pso_setting_deterministic("false", NULL) != 1 ||
 	    async_pso_setting_deterministic(NULL, "1") != 1 ||
-	    async_pso_setting_deterministic(NULL, "true") != 1) {
+	    async_pso_setting_deterministic(NULL, "true") != 1 ||
+	    (((32u & 32u) != 0u) || async_pso_setting_deterministic("1", NULL)) != 1 ||
+	    (((0u & 32u) != 0u) || async_pso_setting_deterministic("1", NULL)) != 0) {
 		fprintf(stderr, "async_pso_setting_deterministic failed\n");
 		return 1;
 	}
