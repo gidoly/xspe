@@ -21,7 +21,7 @@
 (defpackage :sys.n64.rdpgrv
   (:use :cl :core :lib :isa.rdp :present)
   (:export #:rg-init #:rg-install #:rg-enable-direct-present #:rg-present-vi
-           #:rg-summary #:rg-flush-all #:rg-count #:rg-counts-reset
+           #:rg-summary #:rg-flush-all #:rg-rdram-before-write #:rg-count #:rg-counts-reset
            #:*rg-draws* #:*rg-batches* #:*rg-tris* #:*rg-clears* #:*rg-fallbacks*
            #:*rg-tex-hits* #:*rg-tex-misses* #:*rg-writebacks* #:*rg-direct-flips*))
 
@@ -823,6 +823,40 @@
 ;;; BY HAND (#4247): who has a picture, the CPU or the card. Wanted: src/core/gfx/gpuown.lisp.
 ;;; ---- surface tracking & RDRAM RGBA5551 sync ------------------------------------------------------
 
+(defmacro rg-define-watch-helpers ()
+  (let* ((pkg (find-package :sys.n64))
+         (watch (and pkg (find-symbol "*RDRAM-WRITE-WATCH*" pkg)))
+         (cmark (and pkg (find-symbol "CODE-MARK" pkg))))
+    `(progn
+       (defun rg-update-watch (on)
+         (declare (type u8 on) ,@(unless watch '((ignore on))))
+         ,@(when watch `((setq ,watch on)))
+         nil)
+       (defun rg-watch-surface (addr w h)
+         (declare (type u32 addr w h) ,@(unless cmark '((ignore addr w h))))
+         (rg-update-watch 1)
+         ,@(when cmark
+             `((build-case
+                 (:interp nil)
+                 (t (let ((end (min (+ (wrap 64 addr) (* 2 (wrap 64 w) (wrap 64 h))) #x800000)))
+                      (declare (type u64 end))
+                      (when (< (wrap 64 addr) end)
+                        (loop for a of-type u64 from (logandc2 (wrap 64 addr) 255) below end by 256
+                              do (,cmark a))))))))
+         nil))))
+(rg-define-watch-helpers)
+
+(defun rg-refresh-watch ()
+  "set the RDRAM write watch iff any tracked colour surface is currently held by the card"
+  (let ((any 0))
+    (declare (type u8 any))
+    (dotimes (i +rg-surf-max+)
+      (when (and (= (aref *rg-sf-used* i) 1) (= (aref *rg-sf-depth* i) 0)
+                 (or (= (aref *rg-sf-dirty* i) 1) (= (aref *rg-sf-loaded* i) 1)))
+        (setq any 1)))
+    (rg-update-watch any))
+  nil)
+
 (defun rg-surface-height (r addr w need-h)
   "stable height for colour/depth image at ADDR of width W needing NEED-H rows"
   (declare (type rdp r) (type u32 addr w need-h))
@@ -883,7 +917,8 @@
         (setq *rg-own* 0
               *rg-writebacks* (wrap 32 (+ *rg-writebacks* 1))))
       (setf (aref *rg-sf-dx0* i) 0 (aref *rg-sf-dy0* i) 0 (aref *rg-sf-dx1* i) 0 (aref *rg-sf-dy1* i) 0
-            (aref *rg-sf-loaded* i) 0)))
+            (aref *rg-sf-loaded* i) 0)
+      (rg-refresh-watch)))
   nil)
 
 (defun rg-load-ci-from-rdram (r i)
@@ -923,10 +958,14 @@
     (declare (type u8 i))
     (when (< i +rg-surf-max+)
       (when (and (= (aref *rg-sf-w* i) w) (>= (aref *rg-sf-h* i) need-h))
-        (when (and (= depth 0) (= (aref *rg-sf-loaded* i) 0) (= skip-load 0))
-          (rg-load-ci-from-rdram r i))
-        (when (= skip-load 1)
-          (setf (aref *rg-sf-loaded* i) 1))
+        (let ((was-loaded (aref *rg-sf-loaded* i)))
+          (declare (type u8 was-loaded))
+          (when (and (= depth 0) (= was-loaded 0) (= skip-load 0))
+            (rg-load-ci-from-rdram r i))
+          (when (= skip-load 1)
+            (setf (aref *rg-sf-loaded* i) 1))
+          (when (and (= depth 0) (= was-loaded 0))
+            (rg-watch-surface (aref *rg-sf-addr* i) (aref *rg-sf-w* i) (aref *rg-sf-h* i))))
         (return-from rg-ensure-surface i))
       ;; size changed: flush existing colour pixels back before resizing
       (when (= depth 0) (rg-writeback-slot r i))
@@ -952,6 +991,8 @@
             (aref *rg-sf-dx1* slot) 0 (aref *rg-sf-dy1* slot) 0)
       (when (and (= depth 0) (= skip-load 0))
         (rg-load-ci-from-rdram r slot))
+      (when (= depth 0)
+        (rg-watch-surface addr w h))
       slot)))
 
 (defun rg-mark-dirty (slot x0 y0 x1 y1)
@@ -990,7 +1031,47 @@
         (declare (type u32 sa se))
         (when (and (>= a sa) (< a se))
           (setf (aref *rg-sf-loaded* i) 0)))))
+  (rg-refresh-watch)
   nil)
+
+(defun rg-rdram-before-write (r a bytes)
+  "RDRAM [A, A+BYTES) is about to be written by the CPU or a DMA: write back any overlapping
+   dirty colour surface first and drop the card's copy so the store stays in RDRAM and a
+   later draw reloads it"
+  (declare (type rdp r) (type u32 a bytes))
+  (when (or (= *rg-own* 1) (= bytes 0))
+    (return-from rg-rdram-before-write nil))
+  (let ((a0 (wrap 64 a))
+        (a1 (+ (wrap 64 a) (wrap 64 bytes)))
+        (any 0))
+    (declare (type u64 a0 a1) (type u8 any))
+    (dotimes (i +rg-surf-max+)
+      (when (and (= (aref *rg-sf-used* i) 1) (= (aref *rg-sf-depth* i) 0)
+                 (or (= (aref *rg-sf-dirty* i) 1) (= (aref *rg-sf-loaded* i) 1)))
+        (let* ((sa (wrap 64 (aref *rg-sf-addr* i)))
+               (se (+ sa (* 2 (wrap 64 (aref *rg-sf-w* i)) (wrap 64 (aref *rg-sf-h* i))))))
+          (declare (type u64 sa se))
+          (if (and (< a0 se) (< sa a1))
+              (progn
+                (when (= (aref *rg-sf-dirty* i) 1)
+                  (rg-flush-batch)
+                  (rg-writeback-slot r i))
+                (setf (aref *rg-sf-loaded* i) 0 (aref *rg-sf-used* i) 0))
+              (setq any 1)))))
+    (rg-update-watch any))
+  nil)
+
+(defmacro rg-bind-rdram-hook ()
+  (let* ((pkg (find-package :sys.n64))
+         (hook (and pkg (find-symbol "N64-RDRAM-BEFORE-WRITE" pkg)))
+         (rdp-var (and pkg (find-symbol "*RDP*" pkg))))
+    (when (and hook rdp-var)
+      `(defun ,hook (a bytes)
+         (declare (type u32 a bytes))
+         (when (= (isa.rdp::rdp-pair ,rdp-var) 1)
+           (rg-rdram-before-write ,rdp-var a bytes))
+         nil))))
+(rg-bind-rdram-hook)
 
 ;;; ---- TMEM tile decoding & RGBA8 arena cache ------------------------------------------------------
 
@@ -1758,7 +1839,7 @@
   (rg-flush-batch)
   (when (and (= vi-type 2) (> stride 0) (> width 0) (> height 0))
     (dotimes (i +rg-surf-max+)
-      (when (and (= (aref *rg-sf-used* i) 1) (= (aref *rg-sf-depth* i) 0)
+      (when (and (= (aref *rg-sf-used* i) 1) (= (aref *rg-sf-depth* i) 0) (= (aref *rg-sf-loaded* i) 1)
                  (= (aref *rg-sf-w* i) stride) (>= (aref *rg-sf-w* i) width))
         (let* ((sa (aref *rg-sf-addr* i))
                (sh (aref *rg-sf-h* i))
@@ -1791,6 +1872,7 @@
         (aref *rg-tu-hash* 0) 0 (aref *rg-tu-hash* 1) 0)
   (dotimes (i +rg-surf-max+)
     (setf (aref *rg-sf-used* i) 0 (aref *rg-sf-dirty* i) 0 (aref *rg-sf-loaded* i) 0))
+  (rg-update-watch 0)
   nil)
 
 (defun rg-enable-direct-present ()
@@ -1806,6 +1888,7 @@
   (setf (aref *rg-tu-hash* 0) 0 (aref *rg-tu-hash* 1) 0 (isa.rdp::rdp-pair r) 1)
   (dotimes (i +rg-surf-max+)
     (setf (aref *rg-sf-used* i) 0 (aref *rg-sf-dirty* i) 0 (aref *rg-sf-loaded* i) 0))
+  (rg-update-watch 0)
   nil)
 
 (defun rg-install (r)

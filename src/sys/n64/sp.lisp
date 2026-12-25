@@ -259,6 +259,8 @@
       (rsp-imem-changed mem (* count (+ length 1))))
     (dotimes (row count)
       ;; 8 bytes at a time: both sides are 8-aligned and a row is a multiple of 8
+      (when (and (= to-rdram 1) (< dram *rdram-size*))
+        (rdram-before-write dram (+ length 1)))
       (dotimes (k (ash (+ length 1) -3))
         (let ((m (+ bank (logand (+ mem (* 8 k)) #xFFF))) (d (+ dram (* 8 k))))
           (if (= to-rdram 1)

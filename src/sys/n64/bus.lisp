@@ -102,6 +102,7 @@
                       (ldb (byte 8 (* 8 (- 7 (logand a 7)))) pattern)
                       (ldb (byte 8 (* 8 (- 3 (logand a 3)))) pattern))))
         (when (< at *rdram-size*)
+          (rdram-before-write at 1)
           (mem-write 8 at byte)
           (code-write at)
           ;; LLE: the byte's ninth bit, the lowest bit of its 16-bit lane
@@ -136,7 +137,8 @@
   (repeat-64  #x00000000 #x03F00000 :sizes (64) :write (rdram-repeat a v 1) :when (repeat-armed-p))
   (repeat     #x00000000 #x03F00000 :write (rdram-repeat a lines 0) :when (repeat-armed-p))
   (ebus       #x00000000 #x00800000 :window (0 *rdram-size*) :read (ebus-read a bytes) :when (ebus-test-p))
-  (rdram      #x00000000 #x00800000 :ram 0 :limit *rdram-size* :after-write (rdram-written a bytes lines))
+  (rdram      #x00000000 #x00800000 :ram 0 :limit *rdram-size*
+              :before-write (rdram-before-write a bytes) :after-write (rdram-written a bytes lines))
   ;; a device sees one 32-bit write of a 64-bit one, the upper word ([AETHER64] r4300.c phys_store64)
   (upper      #x03F00000 #xFC100000 :sizes (64) :write (mips-bus-write32 a (ldb (byte 32 32) v)))
   (rdram-regs #x03F00000 #x00100000 :width 32 :part :lines :before-read (device-read-noted a)

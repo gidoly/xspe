@@ -57,6 +57,11 @@ if(XSPE_MACHINE STREQUAL "n64")
         xspe_eval_test(n64_rdpgrv ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_BUILD_LISP} ${n64_t}/rdpgrvsw.lisp
             ${XSPE_LIB} ${XSPE_RDP} ${XSPE_PRESENT_SW} ${PROJECT_SOURCE_DIR}/src/sys/n64/rdpgrv.lisp
             ${PROJECT_SOURCE_DIR}/tests/isa/rdp/asm.lisp ${n64_t}/rdpgrv.lisp)
+        # CPU and DMA stores into a colour surface held by rdpgrv write back first and drop the card copy (#4642)
+        xspe_eval_test(n64_rdpgrv_own ${XSPE_CORE} ${XSPE_CORE_GRV} ${XSPE_BUILD_LISP} ${n64_t}/rdpgrvsw.lisp
+            ${XSPE_LIB} ${XSPE_MIPS} ${XSPE_RDP} ${XSPE_N64} ${XSPE_PRESENT_SW}
+            ${PROJECT_SOURCE_DIR}/src/sys/n64/rdpgrv.lisp
+            ${PROJECT_SOURCE_DIR}/tests/isa/rdp/asm.lisp ${n64_t}/rdpgrvown.lisp)
     endif()
     # an idle loop's turns counted at once against each one run (src/sys/n64/waits.lisp, *IDLE-SKIP*): the same end
     # Its case of a boot that the graphics HLE takes runs only with that in the build: without it, its own golden

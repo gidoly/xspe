@@ -56,7 +56,9 @@
 ;;; if there were any. The call's state otherwise: the link written (the JAL's), pc past the slot.
 (defun rec-call-site-plan (target)
   (declare (type u32 target))
-  (if (rec-bulk-mem-p) (sys.n64.libultra:ultra-call-plan target) 0))
+  (build-case
+    (:rdp-grv 0)
+    (t (if (rec-bulk-mem-p) (sys.n64.libultra:ultra-call-plan target) 0))))
 
 (declaim (type (simple-array u32 (8)) *rec-plan-fails*) (type u32 *rec-plan-nfails*))
 (defparameter *rec-plan-fails* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0)

@@ -167,6 +167,8 @@
           (declare (type (signed-byte 32) gap row-left fetched pairs stored))
           (unless (and (= first 1) (< fetched (- 127 gap)))
             (setq stored (logand (+ stored 1) -2)))       ; whole pairs
+          (when (and (> stored 0) (< dram *rdram-size*))
+            (rdram-before-write dram (wrap 32 stored)))
           (dotimes (i stored)
             (when (< dram *rdram-size*) (mem-write 8 dram (cart-byte (+ cart i))) (code-write dram))
             (setq dram (+ dram 1)))
@@ -192,7 +194,8 @@
               (t
                (when (and (in-save-p cart) (<= (+ dram len) *rdram-size*))
                  (if (= to-rdram 1)
-                     (flash-dma-read (- cart #x08000000) dram len)
+                     (progn (rdram-before-write dram len)
+                            (flash-dma-read (- cart #x08000000) dram len))
                      (flash-dma-write (- cart #x08000000) dram len)))
                (setq *pi-dram* (logand (logand (+ dram len 7) #xFFFFFFF8) #x00FFFFFF)
                      *pi-cart* (logand (+ cart len 1) #xFFFFFFFE))
@@ -647,6 +650,7 @@
            (say 1 "si: a DMA at " (hex dram 8) " outside RDRAM"))
           ((= to-rdram 1)
            (pif-poll)
+           (rdram-before-write dram 64)
            (guest-move dram +pif-ram+ 64))
           (t
            (guest-move +pif-ram+ dram 64)
