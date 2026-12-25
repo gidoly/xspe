@@ -51,7 +51,7 @@
     #:present-dx12gfx-tex-decode-kind #:present-dx12gfx-tex-decode-bytes
     #:present-dx12gfx-tex-block-w #:present-dx12gfx-tex-block-h #:present-dx12gfx-tex-block-bytes
     #:present-dx12gfx-decode-begin #:present-dx12gfx-decode-texel
-    #:present-dx12gfx-d24s8-p #:present-dx12gfx-d32s8-p
+    #:present-dx12gfx-d24s8-p #:present-dx12gfx-d32s8-p #:present-dx12gfx-depth-wb-float-p
     #:present-dx12gfx-tex-dxf #:present-dx12gfx-tex-format-info #:present-dx12gfx-swizzle-mapping
     #:present-dx12gfx-bind-sampled-unit #:present-dx12gfx-wb-read #:present-dx12gfx-wb-get
     #:present-read-rect-enqueue #:present-read-flush-wait
@@ -177,7 +177,7 @@
     #:host-dx12p-put8 #:host-dx12p-put16 #:host-dx12p-put32 #:host-dx12p-put-wmem #:host-dx12p-zero #:host-dx12p-get
     #:host-dx12p-frame-begin #:host-dx12p-frame-prepare #:host-dx12p-frame-submit
     #:host-dx12p-frame-present #:host-dx12p-frame-end
-    #:host-dx12p-wait #:host-dx12p-flush #:host-dx12p-read-image-rect
+    #:host-dx12p-wait #:host-dx12p-flush #:host-dx12p-read-image-rect #:host-dx12p-d24-wb-is-float
     #:host-dx12p-pixel #:host-dx12p-dump
     ;; run-layer title compatibility aliases
     #:host-vkp-title #:host-vkp-title-fact

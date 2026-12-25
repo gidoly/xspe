@@ -70,6 +70,8 @@
 (defhost host-dx12p-guard-drops () u32 0)
 (defhost host-dx12-is-uma () u32 0)
 (defhost host-dx12-is-cc-uma () u32 0)
+(defparameter *present-dx12-d24-wb-is-float* 0)
+(defhost host-dx12p-d24-wb-is-float () u32 *present-dx12-d24-wb-is-float*)
 (defhost host-dx12p-poll () s32 0)
 
 (defun present-cap-uma-direct ()

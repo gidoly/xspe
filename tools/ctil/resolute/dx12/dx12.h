@@ -611,5 +611,13 @@ uint32_t CTIL_N(host_dx12p_shade_debug)(void);
 void CTIL_N(host_dx12p_say)(const char *s);
 uint32_t CTIL_N(host_dx12_is_uma)(void);
 uint32_t CTIL_N(host_dx12_is_cc_uma)(void);
+uint32_t CTIL_N(host_dx12p_d24_wb_is_float)(void);
+
+/* Classify a 1.0f-cleared D24_UNORM_S8_UINT plane-0 readback word:
+ * returns 1 when the driver returned IEEE-754 float 1.0f (0x3F800000), else 0. */
+static inline int dx12p_d24_probe_is_float(uint32_t word)
+{
+	return word == 0x3F800000u ? 1 : 0;
+}
 
 #endif

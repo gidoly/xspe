@@ -383,6 +383,11 @@
 (defun present-dx12gfx-tex-xfm (code) (declare (type u32 code)) (dx12-format-transform code :texture))
 (defun present-dx12gfx-d24s8-p (dxf) (declare (type u32 dxf)) (= dxf (dx12-value "DXGI_FORMAT_D24_UNORM_S8_UINT")))
 (defun present-dx12gfx-d32s8-p (dxf) (declare (type u32 dxf)) (= dxf (dx12-value "DXGI_FORMAT_D32_FLOAT_S8X24_UINT")))
+(defun present-dx12gfx-depth-wb-float-p (dxf)
+  "Non-nil when DXGI depth format DXF reads back as IEEE-754 float bits (D32_FLOAT_S8X24 or float-backed D24_UNORM_S8)."
+  (declare (type u32 dxf))
+  (or (present-dx12gfx-d32s8-p dxf)
+      (and (present-dx12gfx-d24s8-p dxf) (/= (host-dx12p-d24-wb-is-float) 0))))
 (defun present-dx12gfx-swizzle-mapping (sr sg sb sa) (declare (type u8 sr sg sb sa)) (dx12-shader-component-mapping sr sg sb sa))
 (defun present-dx12gfx-wb-get (off bytes) (declare (type u32 off bytes)) (host-dx12p-get off bytes))
 (defun present-dx12gfx-wb-read (image x y width height offset texel-bytes plane)

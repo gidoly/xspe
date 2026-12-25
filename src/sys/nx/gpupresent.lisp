@@ -311,7 +311,7 @@
                             (mxgfx-do-wb-pixels (tile-w tile-h img w h ,hbpp ,plane gva bpp wb bh bd linear-p
                                                  dst px frame present:present-dx12gfx-wb-read flush present:present-wait) ,@body))))
               (if depth-p
-                  (let ((d32f (present:present-dx12gfx-d32s8-p dxgifmt)))
+                  (let ((d32f (present:present-dx12gfx-depth-wb-float-p dxgifmt)))
                     (multiple-value-bind (zcode d-hbpp s-hbpp) (mxgfx-depth-wb-info mxfmt)
                       (declare (type (unsigned-byte 32) zcode d-hbpp s-hbpp))
                       (when (> d-hbpp 0)

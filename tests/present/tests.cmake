@@ -1012,6 +1012,14 @@ if(WIN32)
     add_test(NAME present_dx12_cmd_root_guard COMMAND present_dx12_cmd_root_guard --dx12-debug 1)
     set_tests_properties(present_dx12_cmd_root_guard PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
 endif()
+add_executable(present_dx12_d24_wb ${present_t}/dx12_d24_wb.c)
+target_compile_definitions(present_dx12_d24_wb PRIVATE
+    CTIL_PREFIX=${XSPE_PREFIX} "CTIL_ENV_PREFIX=\"${XSPE_ENV_PREFIX}_\"")
+target_include_directories(present_dx12_d24_wb PRIVATE
+    ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/common
+    ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/dx12)
+target_compile_options(present_dx12_d24_wb PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+add_test(NAME present_dx12_d24_wb COMMAND present_dx12_d24_wb)
 # shared grv -> DXIL presenter shader bridge (src/present/dx12grv.lisp)
 set(present_dx12_grv_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/lib/surface.lisp ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL}
     ${XSPE_ISEL_FMODEL_EXACT} ${PROJECT_SOURCE_DIR}/src/core/grv.lisp ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp
@@ -1050,6 +1058,13 @@ set_tests_properties(present_mxdx12_trace PROPERTIES PROCESSORS ${XSPE_CTIL_WORK
 xspe_eval_test(present_dx12_sync_targets ${present_mx_dx12_lisp} ${present_t}/dx12synctargets.lisp)
 xspe_ctil_opts(TESTS present_dx12_sync_targets OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(present_dx12_sync_targets PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+add_test(NAME present_dx12_d24_wb_lisp
+    COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/present_dx12_d24_wb_lisp.rsp --eval ${xspe_ctil_cache_args}
+        ${present_mx_dx12_lisp} ${present_t}/dx12_d24_wb.lisp)
+xspe_ctil_opts(TESTS present_dx12_d24_wb_lisp OPTS --workers ${XSPE_CTIL_WORKERS})
+set_tests_properties(present_dx12_d24_wb_lisp PROPERTIES
+    PROCESSORS ${XSPE_CTIL_WORKERS}
+    PASS_REGULAR_EXPRESSION "PASS: present_dx12_d24_wb_lisp")
 set(present_mx_dx12_mle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${PROJECT_SOURCE_DIR}/tests/sys/nx/mode_mle.lisp
     ${XSPE_BUILD_MODEL_LISP} ${XSPE_LIB} ${XSPE_NVMME_MME}
     ${XSPE_DEV_GPU_NVGPU_GM20B} ${XSPE_NVSASS_SM53} ${XSPE_NVSASS_SM53_SURF} ${XSPE_DX12} ${XSPE_DXIL} ${XSPE_ISEL_CORE} ${XSPE_ISEL_DXIL}
