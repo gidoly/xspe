@@ -212,6 +212,7 @@ static void with(const char *list, unsigned raw, int node, int lib)
 	check(list, "Vulkan's library was loaded", libs > 0, (unsigned)lib);
 }
 
+#ifdef CTIL_HAVE_VULKAN_H
 /* a slot whose timings differ from run to run: LAUNCH and PER are this one's */
 static void probed(uint64_t launch, uint64_t per)
 {
@@ -284,6 +285,7 @@ static void names(void)
 	g_vk.nslots = g_vk.nprobes = 0;
 	gpu_unlock();
 }
+#endif
 
 static void unknown(const char *list, const char *name)
 {
@@ -408,7 +410,9 @@ int main(void)
 #ifdef CTIL_HAVE_PROC_GPU_LOCK
 	proc_lock_test();
 #endif
+#ifdef CTIL_HAVE_VULKAN_H
 	names();
+#endif
 	unknown("glide", "glide");
 	unknown("vk,glide", "glide");
 	unknown("vk,", "");
