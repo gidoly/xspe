@@ -15,6 +15,9 @@ ok cmd mem size after +0x10 write: 32768
 ok cmd mem used after +0x10 write: 4
 ok chunked GPFIFO ran all 1100 segments: 1100
 ok SubmitCommands drained without separate Flush: 1
+ok post-init DeviceSetWindowOriginMode synced on submit: T
+ok post-init DeviceSetDepthMode synced on submit: T
+ok unchanged device modes emit no redundant methods: (0 0)
 ok queue memory usage counters track and reset: (T T 0 0)
 ok cmdbuf null guards emit nothing: 0
 [exit 0]

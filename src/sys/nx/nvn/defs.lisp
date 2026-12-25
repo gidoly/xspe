@@ -263,6 +263,8 @@
 (defconstant +q-device+ 8)
 (defconstant +q-submits+ 16)
 (defconstant +q-scratch-gpu+ 24)  ; small GPU scratch area (init pushbuffer + sync packets)
+(defconstant +q-origin+ 32)       ; u32: last window origin mode emitted on this queue
+(defconstant +q-depth-mode+ 36)   ; u32: last depth clip mode emitted on this queue
 
 ;; NVNcommandBuffer (fits 0xA0)
 ;; Offset +0x10..+0x17 is left reserved: inlined SDK command-buffer wrappers write a state byte at +0x10.

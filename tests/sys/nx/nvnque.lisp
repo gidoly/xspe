@@ -85,6 +85,24 @@
     (t-check "SubmitCommands drained without separate Flush"
              (count (mxr :3d invalidate-zcull) *t-calls* :key #'third)
              1)
+    ;; DeviceSetWindowOriginMode / DeviceSetDepthMode called after QueueInitialize sync on next SubmitCommands
+    (nvn-device-set-window-origin-mode dev +nvn-origin-upper-left+)
+    (nvn-device-set-depth-mode dev +nvn-depth-zero+)
+    (setq *t-calls* nil)
+    (nvn-queue-submit-commands q 1 handles)
+    (let ((wo (find (mxr :3d set-window-origin) *t-calls* :key #'third))
+          (zc (find (mxr :3d set-viewport-z-clip) *t-calls* :key #'third)))
+      (t-check "post-init DeviceSetWindowOriginMode synced on submit"
+               (and wo (= (fourth wo) (mxw :3d set-window-origin (mode upper-left)))) t)
+      (t-check "post-init DeviceSetDepthMode synced on submit"
+               (and zc (= (fourth zc) (mxv :3d set-viewport-z-clip range zero-to-positive-w))) t))
+    ;; Subsequent submit with unchanged device modes emits no redundant mode methods
+    (setq *t-calls* nil)
+    (nvn-queue-submit-commands q 1 handles)
+    (t-check "unchanged device modes emit no redundant methods"
+             (list (count (mxr :3d set-window-origin) *t-calls* :key #'third)
+                   (count (mxr :3d set-viewport-z-clip) *t-calls* :key #'third))
+             '(0 0))
     ;; Queue memory usage counters track submitted command/control bytes and reset cleanly
     (let ((cmd-u (nvn-q-stat-get q 0))
           (ctl-u (nvn-q-stat-get q 1)))
