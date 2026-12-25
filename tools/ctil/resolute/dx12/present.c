@@ -696,6 +696,7 @@ static void flush_pending_barriers(void)
 {
 	if (!P.recording || !P.cl || P.pending_barrier_n == 0u)
 		return;
+	CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
 	if (CTIL_N(host_dx12_on)(dx12_cap_hash("enhanced-barriers")) &&
 	    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList7::Barrier"))) {
 		D3D12_GLOBAL_BARRIER globals[DX12P_BARRIER_BATCH_MAX];
@@ -3979,6 +3980,7 @@ int32_t CTIL_N(host_dx12p_frame_submit)(uint32_t image)
 		}
 
 		flush_pending_barriers();
+		CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
 		hr = ID3D12GraphicsCommandList_Close(P.cl);
 		P.recording = 0;
 		CTIL_N(dx12_cmd_state_reset)(0);

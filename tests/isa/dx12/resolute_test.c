@@ -949,6 +949,155 @@ int main(int argc, char **argv)
 				px);
 			goto cleanup;
 		}
+
+		/* ---- Pass 3b: D3D12 Render Passes (CommandList4::BeginRenderPass/EndRenderPass + DX12_OFF fallback) ---- */
+		{
+			Dx12RenderPassRtDesc rp_rt;
+			Dx12RenderPassDsDesc rp_ds;
+
+			/* 3b-1: Live BeginRenderPass (CLEAR -> PRESERVE color, CLEAR -> DISCARD depth/stencil) + draw + EndRenderPass */
+			memset(&rp_rt, 0, sizeof rp_rt);
+			rp_rt.cpu_descriptor = rtv;
+			rp_rt.begin_access = DX12_RENDER_PASS_BEGIN_CLEAR;
+			rp_rt.end_access = DX12_RENDER_PASS_END_PRESERVE;
+			rp_rt.clear_value.format = DX12_FORMAT_R8G8B8A8_UNORM;
+			rp_rt.clear_value.color[0] = 0.0f;
+			rp_rt.clear_value.color[1] = 64.0f / 255.0f;
+			rp_rt.clear_value.color[2] = 0.0f;
+			rp_rt.clear_value.color[3] = 1.0f;
+
+			memset(&rp_ds, 0, sizeof rp_ds);
+			rp_ds.cpu_descriptor = dsv;
+			rp_ds.depth_begin_access = DX12_RENDER_PASS_BEGIN_CLEAR;
+			rp_ds.stencil_begin_access = DX12_RENDER_PASS_BEGIN_CLEAR;
+			rp_ds.depth_end_access = DX12_RENDER_PASS_END_DISCARD;
+			rp_ds.stencil_end_access = DX12_RENDER_PASS_END_DISCARD;
+			rp_ds.depth_clear_value.format = DX12_FORMAT_D24_UNORM_S8_UINT;
+			rp_ds.depth_clear_value.depth = 1.0f;
+			rp_ds.depth_clear_value.stencil = 0;
+			rp_ds.depth_clear_value.is_depth = 1;
+			rp_ds.stencil_clear_value = rp_ds.depth_clear_value;
+
+			cl = CTIL_N(host_dx12p_frame_begin)();
+			CTIL_N(host_dx12p_image_use)(st_img, 0);
+			CTIL_N(host_dx12_cmd_begin_render_pass)(cl, 1, (uint64_t)(uintptr_t)&rp_rt,
+								(uint64_t)(uintptr_t)&rp_ds,
+								DX12_RENDER_PASS_FLAG_NONE);
+			CTIL_N(host_dx12_cmd_rs_set_viewports)(cl, 1, (uint64_t)(uintptr_t)&vp);
+			CTIL_N(host_dx12_cmd_rs_set_scissor_rects)(cl, 1, (uint64_t)(uintptr_t)&sc);
+			CTIL_N(host_dx12_cmd_set_graphics_root_signature)(cl, root_sig);
+			CTIL_N(host_dx12_cmd_set_graphics_root_constant_buffer_view)(
+				cl, 0, CTIL_N(host_dx12p_upload_gpu_va)(cb_off));
+			CTIL_N(host_dx12_cmd_ia_set_primitive_topology)(cl, DX12_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+			CTIL_N(host_dx12_cmd_ia_set_vertex_buffers)(cl, 0, 1, (uint64_t)(uintptr_t)&vbv);
+			CTIL_N(host_dx12_cmd_om_set_stencil_ref)(cl, 0x55u);
+			CTIL_N(host_dx12_cmd_set_pipeline_state)(cl, pso_st_write);
+			CTIL_N(host_dx12_cmd_draw_instanced)(cl, 3, 1, 0, 0);
+			CTIL_N(host_dx12_cmd_set_pipeline_state)(cl, pso_st_test);
+			CTIL_N(host_dx12_cmd_draw_instanced)(cl, 3, 1, 3, 0);
+			CTIL_N(host_dx12_cmd_end_render_pass)(cl);
+
+			/* 3b-2: Second BeginRenderPass (PRESERVE -> PRESERVE color, NO_ACCESS -> NO_ACCESS depth/stencil) */
+			rp_rt.begin_access = DX12_RENDER_PASS_BEGIN_PRESERVE;
+			rp_rt.end_access = DX12_RENDER_PASS_END_PRESERVE;
+			rp_ds.depth_begin_access = DX12_RENDER_PASS_BEGIN_NO_ACCESS;
+			rp_ds.stencil_begin_access = DX12_RENDER_PASS_BEGIN_NO_ACCESS;
+			rp_ds.depth_end_access = DX12_RENDER_PASS_END_NO_ACCESS;
+			rp_ds.stencil_end_access = DX12_RENDER_PASS_END_NO_ACCESS;
+			CTIL_N(host_dx12_cmd_begin_render_pass)(cl, 1, (uint64_t)(uintptr_t)&rp_rt,
+								(uint64_t)(uintptr_t)&rp_ds,
+								DX12_RENDER_PASS_FLAG_NONE);
+			CTIL_N(host_dx12_cmd_end_render_pass)(cl);
+
+			if (CTIL_N(host_dx12p_frame_end)(st_img) != 0) {
+				fprintf(stderr, "frame_end (render pass) failed\n");
+				goto cleanup;
+			}
+			px = CTIL_N(host_dx12p_pixel)(2, 2);
+			if (px != 0x004000FFu) {
+				fprintf(stderr, "render-pass bg pixel (2,2) mismatch: got 0x%08X, expected 0x004000FF\n",
+					px);
+				goto cleanup;
+			}
+			px = CTIL_N(host_dx12p_pixel)(18, 36);
+			if (px != 0x0000FFFFu) {
+				fprintf(stderr,
+					"render-pass masked pixel (18,36) mismatch: got 0x%08X, expected 0x0000FFFF\n",
+					px);
+				goto cleanup;
+			}
+			px = CTIL_N(host_dx12p_pixel)(46, 36);
+			if (px != 0x004000FFu) {
+				fprintf(stderr,
+					"render-pass outside pixel (46,36) mismatch: got 0x%08X, expected 0x004000FF\n",
+					px);
+				goto cleanup;
+			}
+
+			/* 3b-3: DX12_OFF="render-passes" fallback to OMSetRenderTargets + ClearRenderTargetView/ClearDepthStencilView */
+			t_dx12_off = "render-passes";
+			if (CTIL_N(host_dx12_on)(dx12_cap_hash("render-passes")) != 0u) {
+				t_dx12_off = NULL;
+				fprintf(stderr, "DX12_OFF=\"render-passes\" did not disable render-passes\n");
+				goto cleanup;
+			}
+			rp_rt.begin_access = DX12_RENDER_PASS_BEGIN_CLEAR;
+			rp_rt.end_access = DX12_RENDER_PASS_END_PRESERVE;
+			rp_rt.clear_value.color[0] = 64.0f / 255.0f;
+			rp_rt.clear_value.color[1] = 0.0f;
+			rp_rt.clear_value.color[2] = 0.0f;
+			rp_rt.clear_value.color[3] = 1.0f;
+			rp_ds.depth_begin_access = DX12_RENDER_PASS_BEGIN_CLEAR;
+			rp_ds.stencil_begin_access = DX12_RENDER_PASS_BEGIN_CLEAR;
+			rp_ds.depth_end_access = DX12_RENDER_PASS_END_DISCARD;
+			rp_ds.stencil_end_access = DX12_RENDER_PASS_END_DISCARD;
+
+			cl = CTIL_N(host_dx12p_frame_begin)();
+			CTIL_N(host_dx12p_image_use)(st_img, 0);
+			CTIL_N(host_dx12_cmd_begin_render_pass)(cl, 1, (uint64_t)(uintptr_t)&rp_rt,
+								(uint64_t)(uintptr_t)&rp_ds,
+								DX12_RENDER_PASS_FLAG_NONE);
+			CTIL_N(host_dx12_cmd_rs_set_viewports)(cl, 1, (uint64_t)(uintptr_t)&vp);
+			CTIL_N(host_dx12_cmd_rs_set_scissor_rects)(cl, 1, (uint64_t)(uintptr_t)&sc);
+			CTIL_N(host_dx12_cmd_set_graphics_root_signature)(cl, root_sig);
+			CTIL_N(host_dx12_cmd_set_graphics_root_constant_buffer_view)(
+				cl, 0, CTIL_N(host_dx12p_upload_gpu_va)(cb_off));
+			CTIL_N(host_dx12_cmd_ia_set_primitive_topology)(cl, DX12_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+			CTIL_N(host_dx12_cmd_ia_set_vertex_buffers)(cl, 0, 1, (uint64_t)(uintptr_t)&vbv);
+			CTIL_N(host_dx12_cmd_om_set_stencil_ref)(cl, 0x55u);
+			CTIL_N(host_dx12_cmd_set_pipeline_state)(cl, pso_st_write);
+			CTIL_N(host_dx12_cmd_draw_instanced)(cl, 3, 1, 0, 0);
+			CTIL_N(host_dx12_cmd_set_pipeline_state)(cl, pso_st_test);
+			CTIL_N(host_dx12_cmd_draw_instanced)(cl, 3, 1, 3, 0);
+			CTIL_N(host_dx12_cmd_end_render_pass)(cl);
+			t_dx12_off = NULL;
+
+			if (CTIL_N(host_dx12p_frame_end)(st_img) != 0) {
+				fprintf(stderr, "frame_end (render pass fallback) failed\n");
+				goto cleanup;
+			}
+			px = CTIL_N(host_dx12p_pixel)(2, 2);
+			if (px != 0x400000FFu) {
+				fprintf(stderr,
+					"render-pass fallback bg pixel (2,2) mismatch: got 0x%08X, expected 0x400000FF\n",
+					px);
+				goto cleanup;
+			}
+			px = CTIL_N(host_dx12p_pixel)(18, 36);
+			if (px != 0x0000FFFFu) {
+				fprintf(stderr,
+					"render-pass fallback masked pixel (18,36) mismatch: got 0x%08X, expected 0x0000FFFF\n",
+					px);
+				goto cleanup;
+			}
+			px = CTIL_N(host_dx12p_pixel)(46, 36);
+			if (px != 0x400000FFu) {
+				fprintf(stderr,
+					"render-pass fallback outside pixel (46,36) mismatch: got 0x%08X, expected 0x400000FF\n",
+					px);
+				goto cleanup;
+			}
+		}
 	}
 
 	/* ---- Pass 4: Enhanced Barriers (CommandList7::Barrier) + DX12_OFF fallback ---- */

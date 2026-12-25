@@ -373,6 +373,7 @@
   :transfers ((:host   :device :launch 25000 :per-kib 80  :domains (:copy :host))
               (:device :host   :launch 45000 :per-kib 90  :domains (:copy :host)))
   :pass-cost (:begin 30 :end 30 :load-ram 40 :store-ram 40 :load-clear 6
+              :load-discard 0 :store-discard 0
               :tile-read nil :pixel-interlock 12)
   :barriers ((:dx12-barrier-color     :cost 16  :domains (:color))
              (:dx12-barrier-depth     :cost 16  :domains (:depth))
@@ -414,7 +415,9 @@
 
 (defun dx12-derive-pass-host-props (&key (gpu-model *cost-gpu*) (cpu-model *cost-cpu*)
                                          cpu-mhz memory architecture link-mbps
-                                         cpu-probe gpu-probe)
+                                         cpu-probe gpu-probe
+                                         (render-passes-tier nil render-passes-tier-p)
+                                         (render-passes nil render-passes-p))
   "Derive a DEFINE-PASS-HOST property list in picoseconds for D3D12 from GPU-MODEL
    (DEFCOSTMODEL + command fits), CPU-MODEL, and optional live CPU-PROBE / GPU-PROBE
    measurements, with clean generic fallback when no measured command fits exist."
@@ -428,6 +431,22 @@
          (gpu-upload-heap-p (and gp-ok (getf gpu-probe :gpu-upload-heap)))
          (unrestricted-copy-pitch-p (and gp-ok (getf gpu-probe :unrestricted-copy-pitch)))
          (enhanced-barriers-p (and gp-ok (getf gpu-probe :enhanced-barriers)))
+         (rp-tier (cond
+                    ((and render-passes-tier-p (integerp render-passes-tier))
+                     (max 0 render-passes-tier))
+                    ((and gp-ok (integerp (getf gpu-probe :render-passes-tier)))
+                     (max 0 (getf gpu-probe :render-passes-tier)))
+                    ((and gp-ok (getf gpu-probe :render-passes-tier2)) 2)
+                    ((and gp-ok (getf gpu-probe :render-passes-tier1)) 1)
+                    (t 0)))
+         (rp-disabled-p (or (and render-passes-p (null render-passes))
+                            (and (not render-passes-p) gp-ok
+                                 (member :render-passes gpu-probe)
+                                 (null (getf gpu-probe :render-passes)))))
+         (rp-hw-p (and (not rp-disabled-p)
+                       (or (>= rp-tier 1)
+                           (and render-passes-p render-passes
+                                (not (and render-passes-tier-p (eql rp-tier 0)))))))
          (bar-cap (gfx-bar-upload-cap-bytes gm shared-p))
          (arch (or architecture (getf gprops :architecture) :imr))
          (gpu-mem (if shared-p :host :device))
@@ -526,9 +545,18 @@
                            (dx12-measured-command-ns gm "vkCmdBeginRendering+End"
                                                      :group "1 color rgba8 + depth d32 1024, clear/store")))
          (rp-half-ps (max 1 (round (* (or rp-load-ns 1000.0d0) 500.0d0))))
-         (rp-clear-ps (if (and rp-clear-ns rp-load-ns (> rp-clear-ns rp-load-ns))
-                          (max 1 (round (* (- rp-clear-ns rp-load-ns) 1000.0d0)))
-                          (max 1 (round rp-half-ps 4))))
+         (rp-ram-ps (* rp-half-ps 2))
+         (rp-clear-base-ps (if (and rp-clear-ns rp-load-ns (> rp-clear-ns rp-load-ns))
+                               (max 1 (round (* (- rp-clear-ns rp-load-ns) 1000.0d0)))
+                               (max 1 (round rp-half-ps 4))))
+         (rp-clear-ps (cond
+                        ((and rp-hw-p (>= rp-tier 2))
+                         (max 1 (round rp-clear-base-ps 4)))
+                        (rp-hw-p
+                         (max 1 (round rp-clear-base-ps 2)))
+                        (t rp-clear-base-ps)))
+         (rp-load-discard-ps (if rp-hw-p 0 rp-ram-ps))
+         (rp-store-discard-ps (if rp-hw-p 0 rp-ram-ps))
          (bar-xfer-ns (and gm (costm-commands gm)
                            (or (dx12-measured-command-ns gm "vkCmdPipelineBarrier"
                                                          :group "buffer 256B transfer->transfer, sync1")
@@ -579,8 +607,10 @@
                           :switch-cost (max 1 (round queue-switch-ps 2)) :async-with '(:cpu :graphics :compute)))
           :transfers transfers
           :pass-cost (list :begin rp-half-ps :end rp-half-ps
-                           :load-ram (* rp-half-ps 2) :store-ram (* rp-half-ps 2)
+                           :load-ram rp-ram-ps :store-ram rp-ram-ps
                            :load-clear rp-clear-ps
+                           :load-discard rp-load-discard-ps
+                           :store-discard rp-store-discard-ps
                            :tile-read (if (eq arch :tbdr) (max 1 (round rp-half-ps 4)) nil)
                            :pixel-interlock (if (eq arch :tbdr) nil (max 1 (round rp-half-ps 2))))
           :barriers (list (list :dx12-barrier-color     :cost bar-comp-ps :domains '(:color))

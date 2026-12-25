@@ -1,0 +1,4 @@
+render-pass pricing: t0=(clear:125000 ld:1000000 sd:1000000) t1=(clear:62500 ld:0 sd:0) t2=(clear:31250 ld:0 sd:0)
+passplan-rp: folded=(1) fb=load-clear/store-ram db=load-clear/store-dont-care
+emit-rp ok
+[exit 0]

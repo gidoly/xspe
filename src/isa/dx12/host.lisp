@@ -181,7 +181,12 @@
         :variable-shading-rate-tier1 (/= (dx12-on :variable-shading-rate-tier1) 0)
         :variable-shading-rate-tier2 (/= (dx12-on :variable-shading-rate-tier2) 0)
         :render-passes-tier1 (/= (dx12-on :render-passes-tier1) 0)
-        :render-passes-tier2 (/= (dx12-on :render-passes-tier2) 0)))
+        :render-passes-tier2 (/= (dx12-on :render-passes-tier2) 0)
+        :render-passes (/= (dx12-on :render-passes) 0)
+        :render-passes-tier (cond
+                              ((/= (dx12-on :render-passes-tier2) 0) 2)
+                              ((/= (dx12-on :render-passes-tier1) 0) 1)
+                              (t 0))))
 
 (define-dx12-host host-dx12-debug-active "host_dx12_debug_active" () (unsigned-byte 32)
   0)
@@ -568,6 +573,44 @@
   (dx12-trace-log "host_dx12_cmd_om_set_render_targets" cmd-list rtv-count p-rtvs single-handle p-dsv)
   (when *dx12-reference-model*
     (dx12/om-set-render-targets *dx12-reference-model* rtv-count p-rtvs single-handle p-dsv))
+  (values))
+
+(define-dx12-host host-dx12-cmd-begin-render-pass "host_dx12_cmd_begin_render_pass"
+    ((cmd-list (unsigned-byte 64)) (num-render-targets (unsigned-byte 32))
+     (p-render-targets (unsigned-byte 64)) (p-depth-stencil (unsigned-byte 64))
+     (flags (unsigned-byte 32)))
+    nil
+  (dx12-trace-log "host_dx12_cmd_begin_render_pass"
+                  cmd-list num-render-targets p-render-targets p-depth-stencil flags)
+  (when *dx12-reference-model*
+    (let* ((m *dx12-reference-model*)
+           (g (dx12-model-gfx m))
+           (a (dx12-model-arena m))
+           (n (min num-render-targets 8)))
+      (setf (dx12-model-render-pass-active m) t
+            (dx12-model-rtv-count m) n
+            (gfx-pass-active g) 1)
+      (dotimes (i 8)
+        (let ((h (if (and (< i n) (/= p-render-targets 0))
+                     (dx12-read a "Dx12RenderPassRtDesc"
+                                (dx12-elt "Dx12RenderPassRtDesc" p-render-targets i)
+                                :cpu-descriptor)
+                     0)))
+          (setf (aref (dx12-model-rtvs m) i) h
+                (gfx-ref g attachment i view) h)))
+      (let ((dsv (if (= p-depth-stencil 0)
+                     0
+                     (dx12-read a "Dx12RenderPassDsDesc" p-depth-stencil :cpu-descriptor))))
+        (setf (dx12-model-dsv m) dsv
+              (gfx-depth-attachment-view g) dsv))))
+  (values))
+
+(define-dx12-host host-dx12-cmd-end-render-pass "host_dx12_cmd_end_render_pass"
+    ((cmd-list (unsigned-byte 64)))
+    nil
+  (dx12-trace-log "host_dx12_cmd_end_render_pass" cmd-list)
+  (when *dx12-reference-model*
+    (dx12/end-render-pass *dx12-reference-model*))
   (values))
 
 (define-dx12-host host-dx12-cmd-om-set-blend-factor "host_dx12_cmd_om_set_blend_factor"

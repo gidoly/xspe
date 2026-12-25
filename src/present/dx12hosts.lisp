@@ -167,6 +167,11 @@
       1
       0))
 
+(defun present-cap-render-passes ()
+  "Non-zero when D3D12 render passes (CommandList4::BeginRenderPass/EndRenderPass) are enabled (honoring DX12_OFF)."
+  (declare (values u32))
+  (isa.dx12:dx12-on :render-passes))
+
 (defun present-cap-astc-ldr ()
   "Desktop Direct3D 12 does not expose native ASTC_LDR formats."
   (declare (values u32))

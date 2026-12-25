@@ -174,6 +174,21 @@
   ("stencil" "uint8_t")
   ("is_depth" "uint8_t"))
 
+(dx12-desc-struct "Dx12RenderPassRtDesc"
+  ("cpu_descriptor" "uint64_t")
+  ("begin_access" "uint32_t")
+  ("end_access" "uint32_t")
+  ("clear_value" "Dx12ClearValue"))
+
+(dx12-desc-struct "Dx12RenderPassDsDesc"
+  ("cpu_descriptor" "uint64_t")
+  ("depth_begin_access" "uint32_t")
+  ("stencil_begin_access" "uint32_t")
+  ("depth_end_access" "uint32_t")
+  ("stencil_end_access" "uint32_t")
+  ("depth_clear_value" "Dx12ClearValue")
+  ("stencil_clear_value" "Dx12ClearValue"))
+
 (dx12-desc-struct "Dx12InputElementDesc"
   ("semantic_name" "char" :ptr 1)
   ("semantic_index" "uint32_t")

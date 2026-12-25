@@ -53,6 +53,30 @@ DX12_CASSERT(pred_op_eq0,
 	     (unsigned)DX12_PREDICATION_OP_EQUAL_ZERO == (unsigned)D3D12_PREDICATION_OP_EQUAL_ZERO);
 DX12_CASSERT(pred_op_ne0,
 	     (unsigned)DX12_PREDICATION_OP_NOT_EQUAL_ZERO == (unsigned)D3D12_PREDICATION_OP_NOT_EQUAL_ZERO);
+DX12_CASSERT(rp_beg_discard,
+	     (unsigned)DX12_RENDER_PASS_BEGIN_DISCARD == (unsigned)D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_DISCARD);
+DX12_CASSERT(rp_beg_preserve,
+	     (unsigned)DX12_RENDER_PASS_BEGIN_PRESERVE == (unsigned)D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_PRESERVE);
+DX12_CASSERT(rp_beg_clear,
+	     (unsigned)DX12_RENDER_PASS_BEGIN_CLEAR == (unsigned)D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_CLEAR);
+DX12_CASSERT(rp_beg_no_access,
+	     (unsigned)DX12_RENDER_PASS_BEGIN_NO_ACCESS == (unsigned)D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_NO_ACCESS);
+DX12_CASSERT(rp_end_discard,
+	     (unsigned)DX12_RENDER_PASS_END_DISCARD == (unsigned)D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_DISCARD);
+DX12_CASSERT(rp_end_preserve,
+	     (unsigned)DX12_RENDER_PASS_END_PRESERVE == (unsigned)D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_PRESERVE);
+DX12_CASSERT(rp_end_resolve,
+	     (unsigned)DX12_RENDER_PASS_END_RESOLVE == (unsigned)D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_RESOLVE);
+DX12_CASSERT(rp_end_no_access,
+	     (unsigned)DX12_RENDER_PASS_END_NO_ACCESS == (unsigned)D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_NO_ACCESS);
+DX12_CASSERT(rp_flag_uav,
+	     (unsigned)DX12_RENDER_PASS_FLAG_ALLOW_UAV_WRITES == (unsigned)D3D12_RENDER_PASS_FLAG_ALLOW_UAV_WRITES);
+DX12_CASSERT(rp_flag_ro_depth,
+	     (unsigned)DX12_RENDER_PASS_FLAG_BIND_READ_ONLY_DEPTH ==
+		     (unsigned)D3D12_RENDER_PASS_FLAG_BIND_READ_ONLY_DEPTH);
+DX12_CASSERT(rp_flag_ro_stencil,
+	     (unsigned)DX12_RENDER_PASS_FLAG_BIND_READ_ONLY_STENCIL ==
+		     (unsigned)D3D12_RENDER_PASS_FLAG_BIND_READ_ONLY_STENCIL);
 
 ID3D12Device *CTIL_N(dx12_device) = NULL;
 ID3D12PipelineLibrary *CTIL_N(dx12_pso_lib) = NULL;
@@ -1097,6 +1121,7 @@ int32_t CTIL_N(host_dx12_command_list_close)(uint64_t cmd_list)
 	if (!cl)
 		return -1;
 	CTIL_N(dx12_cmd_lock)();
+	CTIL_N(dx12_cmd_end_render_pass_if_active)(cl);
 	hr = ID3D12GraphicsCommandList_Close(cl);
 	if (SUCCEEDED(hr))
 		CTIL_N(dx12_cmd_state_reset)(0);
@@ -1230,6 +1255,7 @@ struct dx12_cmd_state {
 	int strip_cut_valid;
 	uint32_t topology;
 	int topology_valid;
+	int render_pass_active;
 };
 
 static struct dx12_cmd_state g_dx12_state;
@@ -2808,6 +2834,215 @@ void CTIL_N(host_dx12_cmd_om_set_render_targets)(uint64_t cmd_list, uint32_t rtv
 	} else {
 		dx12_note_guard_drop("OMSetRenderTargets", "command list closed");
 	}
+	CTIL_N(dx12_cmd_unlock)();
+}
+
+void CTIL_N(dx12_cmd_end_render_pass_if_active)(ID3D12GraphicsCommandList *cl)
+{
+	ID3D12GraphicsCommandList4 *cl4 = NULL;
+	if (!cl || g_dx12_state_closed)
+		return;
+	if (g_dx12_state.cl != (uint64_t)(uintptr_t)cl || !g_dx12_state.render_pass_active)
+		return;
+	if (SUCCEEDED(ID3D12GraphicsCommandList_QueryInterface(cl, &IID_ID3D12GraphicsCommandList4,
+							       (void **)&cl4)) &&
+	    cl4) {
+		ID3D12GraphicsCommandList4_EndRenderPass(cl4);
+		ID3D12GraphicsCommandList4_Release(cl4);
+	}
+	g_dx12_state.render_pass_active = 0;
+}
+
+static D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE dx12_rp_begin_type(uint32_t v)
+{
+	switch (v) {
+	case DX12_RENDER_PASS_BEGIN_DISCARD:
+		return D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_DISCARD;
+	case DX12_RENDER_PASS_BEGIN_PRESERVE:
+		return D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_PRESERVE;
+	case DX12_RENDER_PASS_BEGIN_CLEAR:
+		return D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_CLEAR;
+	case DX12_RENDER_PASS_BEGIN_NO_ACCESS:
+		return D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_NO_ACCESS;
+	default:
+		return D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_PRESERVE;
+	}
+}
+
+static D3D12_RENDER_PASS_ENDING_ACCESS_TYPE dx12_rp_end_type(uint32_t v)
+{
+	switch (v) {
+	case DX12_RENDER_PASS_END_DISCARD:
+		return D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_DISCARD;
+	case DX12_RENDER_PASS_END_PRESERVE:
+		return D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_PRESERVE;
+	case DX12_RENDER_PASS_END_NO_ACCESS:
+		return D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_NO_ACCESS;
+	default:
+		return D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_PRESERVE;
+	}
+}
+
+void CTIL_N(host_dx12_cmd_begin_render_pass)(uint64_t cmd_list, uint32_t num_render_targets,
+	uint64_t p_render_targets, uint64_t p_depth_stencil, uint32_t flags)
+{
+	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
+	const Dx12RenderPassRtDesc *src_rts = (const Dx12RenderPassRtDesc *)(uintptr_t)p_render_targets;
+	const Dx12RenderPassDsDesc *src_ds = (const Dx12RenderPassDsDesc *)(uintptr_t)p_depth_stencil;
+	D3D12_RENDER_PASS_RENDER_TARGET_DESC rts[8];
+	D3D12_CPU_DESCRIPTOR_HANDLE rtv_handles[8];
+	uint32_t rt_begin[8];
+	float rt_clear[8][4];
+	uint32_t rt_count = 0;
+	D3D12_RENDER_PASS_DEPTH_STENCIL_DESC ds_desc;
+	D3D12_CPU_DESCRIPTOR_HANDLE dsv_handle;
+	int has_ds = 0;
+	struct dx12_cmd_state *st;
+	ID3D12GraphicsCommandList4 *cl4 = NULL;
+	uint32_t i;
+
+	if (!cl || num_render_targets > 8u)
+		return;
+	CTIL_N(dx12_cmd_lock)();
+	if (g_dx12_state_closed) {
+		dx12_note_guard_drop("BeginRenderPass", "command list closed");
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
+
+	memset(rts, 0, sizeof rts);
+	memset(rtv_handles, 0, sizeof rtv_handles);
+	memset(rt_begin, 0, sizeof rt_begin);
+	memset(rt_clear, 0, sizeof rt_clear);
+	memset(&ds_desc, 0, sizeof ds_desc);
+	dsv_handle.ptr = 0;
+
+	if (src_rts && num_render_targets > 0u) {
+		for (i = 0; i < num_render_targets; i++) {
+			SIZE_T ptr = (SIZE_T)src_rts[i].cpu_descriptor;
+			if (ptr == 0)
+				continue;
+			if (!CTIL_N(dx12p_rtv_handle_live)((uint64_t)ptr)) {
+				dx12_note_guard_drop("BeginRenderPass", "stale RTV handle");
+				continue;
+			}
+			rtv_handles[rt_count].ptr = ptr;
+			rt_begin[rt_count] = src_rts[i].begin_access;
+			memcpy(rt_clear[rt_count], src_rts[i].clear_value.color, sizeof rt_clear[rt_count]);
+			rts[rt_count].cpuDescriptor.ptr = ptr;
+			rts[rt_count].BeginningAccess.Type = dx12_rp_begin_type(src_rts[i].begin_access);
+			if (rts[rt_count].BeginningAccess.Type == D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_CLEAR) {
+				rts[rt_count].BeginningAccess.Clear.ClearValue.Format =
+					(DXGI_FORMAT)src_rts[i].clear_value.format;
+				memcpy(rts[rt_count].BeginningAccess.Clear.ClearValue.Color,
+				       src_rts[i].clear_value.color,
+				       sizeof rts[rt_count].BeginningAccess.Clear.ClearValue.Color);
+			}
+			rts[rt_count].EndingAccess.Type =
+				(rts[rt_count].BeginningAccess.Type == D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_NO_ACCESS)
+					? D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_NO_ACCESS
+					: dx12_rp_end_type(src_rts[i].end_access);
+			rt_count++;
+		}
+	}
+
+	if (src_ds && src_ds->cpu_descriptor != 0) {
+		SIZE_T ptr = (SIZE_T)src_ds->cpu_descriptor;
+		D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE d_beg = dx12_rp_begin_type(src_ds->depth_begin_access);
+		D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE s_beg = dx12_rp_begin_type(src_ds->stencil_begin_access);
+		if (d_beg == D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_NO_ACCESS &&
+		    s_beg == D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_NO_ACCESS) {
+			/* Both planes NO_ACCESS: omit pDepthStencil to avoid D3D12 error #1372
+			 * when the same DSV was accessed in an earlier pass on this command list. */
+		} else if (!CTIL_N(dx12p_dsv_handle_live)((uint64_t)ptr)) {
+			dx12_note_guard_drop("BeginRenderPass", "stale DSV handle");
+		} else {
+			has_ds = 1;
+			dsv_handle.ptr = ptr;
+			ds_desc.cpuDescriptor.ptr = ptr;
+			ds_desc.DepthBeginningAccess.Type = d_beg;
+			if (ds_desc.DepthBeginningAccess.Type == D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_CLEAR) {
+				ds_desc.DepthBeginningAccess.Clear.ClearValue.Format =
+					(DXGI_FORMAT)src_ds->depth_clear_value.format;
+				ds_desc.DepthBeginningAccess.Clear.ClearValue.DepthStencil.Depth =
+					src_ds->depth_clear_value.depth;
+				ds_desc.DepthBeginningAccess.Clear.ClearValue.DepthStencil.Stencil =
+					src_ds->depth_clear_value.stencil;
+			}
+			ds_desc.StencilBeginningAccess.Type = s_beg;
+			if (ds_desc.StencilBeginningAccess.Type == D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_CLEAR) {
+				ds_desc.StencilBeginningAccess.Clear.ClearValue.Format =
+					(DXGI_FORMAT)src_ds->stencil_clear_value.format;
+				ds_desc.StencilBeginningAccess.Clear.ClearValue.DepthStencil.Depth =
+					src_ds->stencil_clear_value.depth;
+				ds_desc.StencilBeginningAccess.Clear.ClearValue.DepthStencil.Stencil =
+					src_ds->stencil_clear_value.stencil;
+			}
+			ds_desc.DepthEndingAccess.Type =
+				(ds_desc.DepthBeginningAccess.Type == D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_NO_ACCESS)
+					? D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_NO_ACCESS
+					: dx12_rp_end_type(src_ds->depth_end_access);
+			ds_desc.StencilEndingAccess.Type =
+				(ds_desc.StencilBeginningAccess.Type == D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_NO_ACCESS)
+					? D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_NO_ACCESS
+					: dx12_rp_end_type(src_ds->stencil_end_access);
+		}
+	}
+
+	st = dx12_state_for(cmd_list);
+	if (st->render_pass_active)
+		CTIL_N(dx12_cmd_end_render_pass_if_active)(cl);
+
+	/* Flush pending resource barriers strictly before BeginRenderPass (barriers are forbidden inside a pass). */
+	CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
+
+	if (CTIL_N(host_dx12_on)(dx12_cap_hash("render-passes")) &&
+	    SUCCEEDED(ID3D12GraphicsCommandList_QueryInterface(cl, &IID_ID3D12GraphicsCommandList4,
+							       (void **)&cl4)) &&
+	    cl4) {
+		ID3D12GraphicsCommandList4_BeginRenderPass(cl4, rt_count, rt_count ? rts : NULL,
+							   has_ds ? &ds_desc : NULL,
+							   (D3D12_RENDER_PASS_FLAGS)flags);
+		ID3D12GraphicsCommandList4_Release(cl4);
+		st->render_pass_active = 1;
+	} else {
+		/* Fallback to OMSetRenderTargets + explicit ClearRenderTargetView / ClearDepthStencilView. */
+		ID3D12GraphicsCommandList_OMSetRenderTargets(cl, rt_count, rt_count ? rtv_handles : NULL, FALSE,
+							     has_ds ? &dsv_handle : NULL);
+		for (i = 0; i < rt_count; i++) {
+			if (rt_begin[i] == DX12_RENDER_PASS_BEGIN_CLEAR)
+				ID3D12GraphicsCommandList_ClearRenderTargetView(cl, rtv_handles[i], rt_clear[i], 0,
+										NULL);
+		}
+		if (has_ds && src_ds) {
+			D3D12_CLEAR_FLAGS cf = (D3D12_CLEAR_FLAGS)0;
+			if (src_ds->depth_begin_access == DX12_RENDER_PASS_BEGIN_CLEAR)
+				cf |= D3D12_CLEAR_FLAG_DEPTH;
+			if (src_ds->stencil_begin_access == DX12_RENDER_PASS_BEGIN_CLEAR)
+				cf |= D3D12_CLEAR_FLAG_STENCIL;
+			if (cf != (D3D12_CLEAR_FLAGS)0)
+				ID3D12GraphicsCommandList_ClearDepthStencilView(cl, dsv_handle, cf,
+										src_ds->depth_clear_value.depth,
+										src_ds->stencil_clear_value.stencil, 0,
+										NULL);
+		}
+		st->render_pass_active = 0;
+	}
+	CTIL_N(dx12_cmd_unlock)();
+}
+
+void CTIL_N(host_dx12_cmd_end_render_pass)(uint64_t cmd_list)
+{
+	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
+	if (!cl)
+		return;
+	CTIL_N(dx12_cmd_lock)();
+	if (g_dx12_state_closed) {
+		dx12_note_guard_drop("EndRenderPass", "command list closed");
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
+	CTIL_N(dx12_cmd_end_render_pass_if_active)(cl);
 	CTIL_N(dx12_cmd_unlock)();
 }
 

@@ -188,6 +188,50 @@
       (dx12a-put64 a (dx12a-off a dsv-ptr) dsv-val))
     (host-dx12-cmd-om-set-render-targets cmd n rtv-arr 0 dsv-ptr)))
 
+(defun dx12-emit-begin-render-pass (a cmd g begin-access end-access
+                                    clear-r clear-g clear-b clear-a
+                                    depth-begin-access depth-end-access
+                                    clear-depth clear-stencil flags)
+  (let* ((n (min (gfx-color-target-count g) 8))
+         (rt-arr (if (> n 0) (dx12-alloc a "Dx12RenderPassRtDesc" n) 0))
+         (dsv-val (gfx-depth-attachment-view g))
+         (ds-ptr (if (zerop dsv-val) 0 (dx12-alloc a "Dx12RenderPassDsDesc"))))
+    (dotimes (i n)
+      (let* ((rt (dx12-elt "Dx12RenderPassRtDesc" rt-arr i))
+             (cv (+ rt (dx12-offsetof "Dx12RenderPassRtDesc" "clear_value")))
+             (col (+ cv (dx12-offsetof "Dx12ClearValue" "color"))))
+        (dx12-set a "Dx12RenderPassRtDesc" rt
+                  :cpu-descriptor (gfx-ref g attachment i view)
+                  :begin-access begin-access
+                  :end-access end-access)
+        (dx12-set a "Dx12ClearValue" cv
+                  :format (let ((f (gfx-ref g color-target i format)))
+                            (if (zerop f) (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM") f))
+                  :is-depth 0)
+        (dx12a-put32 a (+ (dx12a-off a col) 0) (f32-bits clear-r))
+        (dx12a-put32 a (+ (dx12a-off a col) 4) (f32-bits clear-g))
+        (dx12a-put32 a (+ (dx12a-off a col) 8) (f32-bits clear-b))
+        (dx12a-put32 a (+ (dx12a-off a col) 12) (f32-bits clear-a))))
+    (when (/= ds-ptr 0)
+      (let* ((dcv (+ ds-ptr (dx12-offsetof "Dx12RenderPassDsDesc" "depth_clear_value")))
+             (scv (+ ds-ptr (dx12-offsetof "Dx12RenderPassDsDesc" "stencil_clear_value")))
+             (raw-dfmt (gfx-depth-target-format g))
+             (dfmt (if (zerop raw-dfmt) (dx12-value "DXGI_FORMAT_D24_UNORM_S8_UINT") raw-dfmt)))
+        (dx12-set a "Dx12RenderPassDsDesc" ds-ptr
+                  :cpu-descriptor dsv-val
+                  :depth-begin-access depth-begin-access
+                  :stencil-begin-access depth-begin-access
+                  :depth-end-access depth-end-access
+                  :stencil-end-access depth-end-access)
+        (dx12-set a "Dx12ClearValue" dcv
+                  :format dfmt :depth clear-depth :stencil clear-stencil :is-depth 1)
+        (dx12-set a "Dx12ClearValue" scv
+                  :format dfmt :depth clear-depth :stencil clear-stencil :is-depth 1)))
+    (host-dx12-cmd-begin-render-pass cmd n rt-arr ds-ptr flags)))
+
+(defun dx12-emit-end-render-pass (cmd)
+  (host-dx12-cmd-end-render-pass cmd))
+
 (defun dx12-emit-clear-rtv (a cmd rtv r g b alpha x y width height)
   (let ((rgba (dx12-alloc a "float" 4))
         (rect (if (> width 0) (dx12-alloc a "Dx12Rect") 0)))

@@ -105,7 +105,8 @@
     #:host-dx12-cmd-set-compute-root-unordered-access-view
     #:host-dx12-cmd-rs-set-viewports #:host-dx12-cmd-rs-set-scissor-rects
     #:host-dx12-cmd-rs-set-depth-bias
-    #:host-dx12-cmd-om-set-render-targets #:host-dx12-cmd-om-set-blend-factor
+    #:host-dx12-cmd-om-set-render-targets #:host-dx12-cmd-begin-render-pass
+    #:host-dx12-cmd-end-render-pass #:host-dx12-cmd-om-set-blend-factor
     #:host-dx12-cmd-om-set-stencil-ref #:host-dx12-cmd-om-set-front-and-back-stencil-ref
     #:host-dx12-cmd-om-set-depth-bounds #:host-dx12-cmd-ia-set-primitive-topology
     #:host-dx12-cmd-ia-set-vertex-buffers #:host-dx12-cmd-ia-set-index-buffer
@@ -125,6 +126,7 @@
     #:dx12-resolve-strip-cut
     #:dx12-emit-vertex-buffer #:dx12-emit-vertex-buffers #:dx12-emit-index-buffer
     #:dx12-emit-bind-pipeline #:dx12-emit-bind-root-signature #:dx12-emit-render-targets
+    #:dx12-emit-begin-render-pass #:dx12-emit-end-render-pass
     #:dx12-emit-clear-rtv #:dx12-emit-clear-dsv #:dx12-emit-draw #:dx12-emit-draw-indexed
     #:dx12-emit-empty-root-signature #:dx12-emit-graphics-pipeline #:dx12-emit-state
     #:dx12-address-mode #:dx12-filter #:dx12-swizzle-component #:dx12-shader-component-mapping

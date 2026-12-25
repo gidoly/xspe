@@ -283,6 +283,29 @@ enum {
 	DX12_TEXTURE_BARRIER_FLAG_DISCARD = 0x1
 };
 
+enum {
+	DX12_RENDER_PASS_BEGIN_DISCARD = 0,
+	DX12_RENDER_PASS_BEGIN_PRESERVE = 1,
+	DX12_RENDER_PASS_BEGIN_CLEAR = 2,
+	DX12_RENDER_PASS_BEGIN_NO_ACCESS = 3
+};
+
+enum {
+	DX12_RENDER_PASS_END_DISCARD = 0,
+	DX12_RENDER_PASS_END_PRESERVE = 1,
+	DX12_RENDER_PASS_END_RESOLVE = 2,
+	DX12_RENDER_PASS_END_NO_ACCESS = 3
+};
+
+enum {
+	DX12_RENDER_PASS_FLAG_NONE = 0x0,
+	DX12_RENDER_PASS_FLAG_ALLOW_UAV_WRITES = 0x1,
+	DX12_RENDER_PASS_FLAG_SUSPENDING_PASS = 0x2,
+	DX12_RENDER_PASS_FLAG_RESUMING_PASS = 0x4,
+	DX12_RENDER_PASS_FLAG_BIND_READ_ONLY_DEPTH = 0x8,
+	DX12_RENDER_PASS_FLAG_BIND_READ_ONLY_STENCIL = 0x10
+};
+
 /* ---- Pure C99 bridge descriptor structs ------------------------------------------------------- */
 
 typedef struct Dx12Viewport {
@@ -329,6 +352,23 @@ typedef struct Dx12ClearValue {
 	uint8_t stencil;
 	uint8_t is_depth;
 } Dx12ClearValue;
+
+typedef struct Dx12RenderPassRtDesc {
+	uint64_t cpu_descriptor;
+	uint32_t begin_access;
+	uint32_t end_access;
+	Dx12ClearValue clear_value;
+} Dx12RenderPassRtDesc;
+
+typedef struct Dx12RenderPassDsDesc {
+	uint64_t cpu_descriptor;
+	uint32_t depth_begin_access;
+	uint32_t stencil_begin_access;
+	uint32_t depth_end_access;
+	uint32_t stencil_end_access;
+	Dx12ClearValue depth_clear_value;
+	Dx12ClearValue stencil_clear_value;
+} Dx12RenderPassDsDesc;
 
 typedef struct Dx12InputElementDesc {
 	const char *semantic_name;
@@ -639,6 +679,9 @@ void CTIL_N(host_dx12_cmd_rs_set_depth_bias)(uint64_t cmd_list, float depth_bias
 	float slope_scaled_depth_bias);
 void CTIL_N(host_dx12_cmd_om_set_render_targets)(uint64_t cmd_list, uint32_t rtv_count, uint64_t p_rtvs,
 	uint32_t single_handle, uint64_t p_dsv);
+void CTIL_N(host_dx12_cmd_begin_render_pass)(uint64_t cmd_list, uint32_t num_render_targets,
+	uint64_t p_render_targets, uint64_t p_depth_stencil, uint32_t flags);
+void CTIL_N(host_dx12_cmd_end_render_pass)(uint64_t cmd_list);
 void CTIL_N(host_dx12_cmd_om_set_blend_factor)(uint64_t cmd_list, uint64_t p_rgba);
 void CTIL_N(host_dx12_cmd_om_set_stencil_ref)(uint64_t cmd_list, uint32_t stencil_ref);
 void CTIL_N(host_dx12_cmd_om_set_front_and_back_stencil_ref)(uint64_t cmd_list, uint32_t front_ref,
