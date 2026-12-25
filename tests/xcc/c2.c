@@ -241,6 +241,50 @@ clean(int *p)
 	*p = 9;
 }
 
+struct cu_b {
+	int64_t a[3];
+};
+
+struct cu_inner {
+	int64_t x, y;
+};
+
+struct cu_outer {
+	struct cu_inner in;
+	int64_t z;
+};
+
+static int b_cleanups;
+static struct cu_b g_b;
+
+static void
+clean_b(struct cu_b *b)
+{
+	b->a[0] = -1;
+	b_cleanups++;
+}
+
+static void
+unlock_b(int *g)
+{
+	(void)g;
+	g_b.a[0] = -2;
+	b_cleanups++;
+}
+
+static void
+clean_outer(struct cu_outer *o)
+{
+	o->in.x = -3;
+	b_cleanups++;
+}
+
+__attribute__((noinline)) static int64_t
+take_b(struct cu_b b)
+{
+	return b.a[0];
+}
+
 static uint64_t
 gnucheck(int k)
 {
@@ -300,6 +344,22 @@ gnucheck(int k)
 		return (uint64_t)(int)h * 10000 + (uint64_t)a * 1000 + (uint64_t)(c + 10) * 100 +
 		       (uint64_t)d * 10 + (uint64_t)jumped;
 	}
+	case 12: {
+		/* a struct value from a statement expression is copied before its scope's cleanups run */
+		b_cleanups = 0;
+		g_b.a[0] = 42;
+		g_b.a[1] = 1;
+		g_b.a[2] = 2;
+		struct cu_b x = ({ struct cu_b q __attribute__((cleanup(clean_b))) = {{8, 9, 10}}; q; });
+		struct cu_b y = ({ int g __attribute__((cleanup(unlock_b))) = 1; g_b; });
+		struct cu_inner m = ({ struct cu_outer o __attribute__((cleanup(clean_outer))) = {{5, 6}, 7}; o.in; });
+		struct cu_b t = 1 ? ({ struct cu_b q __attribute__((cleanup(clean_b))) = {{7, 8, 9}}; q; }) : g_b;
+		int64_t arg = take_b(({ struct cu_b q __attribute__((cleanup(clean_b))) = {{6, 7, 8}}; q; }));
+		int64_t mv = ({ struct cu_b q __attribute__((cleanup(clean_b))) = {{4, 5, 6}}; q; }).a[0];
+		return (uint64_t)x.a[0] * 10000000ULL + (uint64_t)y.a[0] * 100000ULL +
+		       (uint64_t)m.x * 10000ULL + (uint64_t)t.a[0] * 1000ULL +
+		       (uint64_t)arg * 100ULL + (uint64_t)mv * 10ULL + (uint64_t)b_cleanups;
+	}
 	default:
 		return 0;
 	}
@@ -337,4 +397,4 @@ check(int k)
 	}
 }
 
-const int ncheck = 28;
+const int ncheck = 29;
