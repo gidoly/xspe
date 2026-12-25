@@ -2,7 +2,16 @@ ok vr4300 alu
 ok vr4300 br-taken
 ok vr4300 br-nottaken
 ok vr4300 loads
+ok vr4300 bcopy-overlap
+ok vr4300 bcopy-same-addr
+ok vr4300 bcopy-non-rdram-dst
+ok vr4300 bcopy-non-rdram-src
+ok vr4300 bcopy-non-sext32
+ok vr4300 bzero-non-rdram
+ok vr4300 bcopy-disjoint
+ok vr4300 bcopy-overlap-fwd-ok
+ok vr4300 bzero-inline
 ok rsp alu
 ok rsp dmem
 ok rsp br
-rec_n64_a64: 7 passed, 0 failed
+rec_n64_a64: 16 passed, 0 failed
