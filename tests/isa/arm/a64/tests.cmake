@@ -35,6 +35,7 @@ xspe_eval_test(a64_fpfix ${XSPE_CORE} ${XSPE_A64_EL0} ${a64_t}/fpfix.lisp ${a64_
 xspe_lower_test(a64fpfix ${XSPE_CORE} ${XSPE_A64_EL0} ${a64_t}/fpfix.lisp)
 xspe_eval_test(a64_fpfix_hle ${XSPE_CORE} ${a64_t}/hlebuild.lisp ${XSPE_A64_EL0} ${a64_t}/fpfix.lisp ${a64_t}/run.lisp)
 xspe_lower_test(a64fpfix_hle ${XSPE_CORE} ${a64_t}/hlebuild.lisp ${XSPE_A64_EL0} ${a64_t}/fpfix.lisp)
+xspe_eval_test(a64_fpfz_hle ${XSPE_CORE} ${a64_t}/hlebuild.lisp ${XSPE_A64_EL0} ${a64_t}/fpfz.lisp ${a64_t}/run.lisp)
 # the loads and stores, the exclusives, the ordered accesses, SVC and BRK
 xspe_eval_test(a64_ldst ${XSPE_CORE} ${XSPE_A64_A78C} ${a64_t}/ldst.lisp)
 # the store-exclusives as host compare-and-swaps (the a64-cas switch,

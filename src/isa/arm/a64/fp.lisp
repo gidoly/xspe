@@ -140,15 +140,23 @@
 ;; (tiny before rounding); C.FZ flushes a result tiny before rounding (or
 ;; an exact subnormal) to a zero of its sign, UFC alone
 (defmacro fp-out (fmt c r fl)
-  (let ((v (gensym "R")) (f (gensym "FL")))
+  (let* ((v (gensym "R"))
+         (f (gensym "FL"))
+         (eb-fb (float-format fmt))
+         (sign-mask (ash 1 (reduce #'+ eb-fb)))
+         (mag-mask (1- sign-mask))
+         (min-norm (ash 1 (second eb-fb))))
     (if (build-has :hle)
         `(let ((,v ,r))
-           (if (and (fp-flush-p ,fmt ,c) (or (fsubnormal-p ,fmt ,v) (/= (logand ,fl 8) 0)))
-               (logand ,v ,(ash 1 (reduce #'+ (float-format fmt))))
+           (if (and (fp-flush-p ,fmt ,c)
+                    (or (fsubnormal-p ,fmt ,v)
+                        (and (= (logand ,v ,mag-mask) ,min-norm)
+                             (/= (logand ,fl 8) 0))))
+               (logand ,v ,sign-mask)
                ,v))
         `(let ((,v ,r) (,f ,fl))
            (if (and (fp-flush-p ,fmt ,c) (or (fsubnormal-p ,fmt ,v) (/= (logand ,f 8) 0)))
-               (progn (fp-raise 8) (logand ,v ,(ash 1 (reduce #'+ (float-format fmt)))))
+               (progn (fp-raise 8) (logand ,v ,sign-mask))
                (progn (fp-raise ,f) ,v))))))
 
 ;; a binary operation OP (fadd fsub fmul fdiv) of A and B under C, in C's mode

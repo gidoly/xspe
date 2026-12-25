@@ -1,0 +1,25 @@
+ok f16 normal 0000000000003C00
+ok f32 normal 000000003F800000
+ok f64 normal 3FF0000000000000
+ok normal fl evals 0000000000000000
+ok f16 +subnormal 0000000000000000
+ok f16 -subnormal 0000000000008000
+ok f32 +subnormal 0000000000000000
+ok f32 -subnormal 0000000080000000
+ok f64 +subnormal 0000000000000000
+ok f64 -subnormal 8000000000000000
+ok f16 +min_norm tiny->+0 0000000000000000
+ok f16 -min_norm tiny->-0 0000000000008000
+ok f32 +min_norm tiny->+0 0000000000000000
+ok f32 -min_norm tiny->-0 0000000080000000
+ok f64 +min_norm tiny->+0 0000000000000000
+ok f64 -min_norm tiny->-0 8000000000000000
+ok f32 fma min_norm tiny->+0 0000000000000000
+ok f16 +min_norm exact 0000000000000400
+ok f16 -min_norm exact 0000000000008400
+ok f32 +min_norm exact 0000000000800000
+ok f32 -min_norm exact 0000000080800000
+ok f64 +min_norm exact 0010000000000000
+ok f64 -min_norm exact 8010000000000000
+ok f32 fma min_norm exact 0000000000800000
+[exit 0]
