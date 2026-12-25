@@ -44,6 +44,7 @@
                 ((= physical 0)
                  (let ((dst-va (wrap 64 (+ gpu voff))))
                    (declare (type (unsigned-byte 64) dst-va))
+                   (nv-gpu-wait-idle)
                    (mx-gpu-resident-remove dst-va size)
                    (gmmu-unmap dst-va size 0 0)))
                 ((= phys 0)
@@ -54,6 +55,7 @@
                 (t
                  (let ((dst-va (wrap 64 (+ gpu voff))))
                    (declare (type (unsigned-byte 64) dst-va))
+                   (nv-gpu-wait-idle)
                    (gmmu-map dst-va (wrap 64 (+ phys (nr64 (+ r +mapreq-physical-offset+)))) size
                              +gmmu-kind-pitch+)
                    (if (nvn-pool-flags-gpu-resident-p (nr32 (+ physical +mp-flags+)))
@@ -92,6 +94,7 @@
                (bytes (min size (- psize off))))
           (declare (type (unsigned-byte 64) off bytes))
           (when (> bytes 0)
+            (nv-gpu-wait-idle)
             (if write-p
                 (mx-wrote (+ gpu off) bytes)
                 (mx-before-read (+ gpu off) bytes)))))))

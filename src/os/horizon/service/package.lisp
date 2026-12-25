@@ -13,8 +13,8 @@
     #:rc-sm-invalid-name #:rc-sm-not-registered #:rc-sm-not-allowed #:rc-set-language-out-of-range
     ;; the system's settings (set.lisp)
     #:*set-language*
-    ;; nvdrv syncpoint allocator (nvdrv.lisp)
-    #:nv-syncpt-alloc #:nv-syncpt-free
+    ;; nvdrv syncpoint allocator & unlocked GPU execution gate (nvdrv.lisp)
+    #:nv-syncpt-alloc #:nv-syncpt-free #:nv-gpu-wait-idle #:nv-gpu-run-unlocked
     ;; a frame the GPU drew, shown (vi.lisp)
     #:vi-show-gpu #:vi-show-gpu-cpu
     ;; Switch 2 gsv native image lookup for NVN native-handle memory pools (gsv.lisp)

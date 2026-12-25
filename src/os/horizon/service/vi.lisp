@@ -389,6 +389,7 @@
    queues its window's texture: the presenter's image of the colour target there (MX-SHOW), or black -> 1 when
    the image was found, else 0"
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) width height))
+  (nv-gpu-wait-idle)
   (let ((ok (mx-show gva width height)))
     (declare (type (unsigned-byte 32) ok))
     (vi-count-shown)
@@ -398,6 +399,7 @@
   "a present of the window texture the GPU drew at GVA, else the texture's own guest memory at CPU: the
    target MX-SHOW finds, or the pixels NVN copied there (MX-SHOW-BUFFER's CPU surface) -> 1 when shown"
   (declare (type (unsigned-byte 64) gva cpu bytes) (type (unsigned-byte 32) width height pitch layout bhl format))
+  (nv-gpu-wait-idle)
   (let ((ok 0))
     (declare (type (unsigned-byte 32) ok))
     (when (/= gva 0) (setq ok (vi-show-gpu gva width height)))
@@ -408,6 +410,7 @@
   "queued slot K's NvGraphicBuffer resolved through nvmap to MX-SHOW-BUFFER -> 1 when a GPU target or guest frame
    buffer was shown, else 0 (ported from ScarletNX's QueueBuffer and vi_show_buffer, [SCARLETNX])"
   (declare (type (unsigned-byte 32) k))
+  (nv-gpu-wait-idle)
   (let* ((w (gb32 k nv-gbuf-width-at)) (h (gb32 k nv-gbuf-height-at)) (fmt (gb32 k nv-gbuf-format-at))
          (nvmap (gb32 k nv-gbuf-nvmap-id-at))
          (layout (gb32 k nv-gbuf-layout-at)) (pitch (gb32 k nv-gbuf-pitch-at)) (off (gb32 k nv-gbuf-offset-at))

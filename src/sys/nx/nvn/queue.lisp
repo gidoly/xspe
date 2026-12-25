@@ -48,10 +48,11 @@
   nil)
 
 (defun nvn-sync-gpu-run ()
-  "sync *maxwell-ticks* and *nvn-now* with the Horizon clock, run Maxwell channels, check nvdrv events and wake NVN waiters"
+  "sync *maxwell-ticks* and *nvn-now* with the Horizon clock, run Maxwell channels unlocked, check nvdrv events and wake NVN waiters"
+  (nv-gpu-wait-idle)
   (setq *maxwell-ticks* (max *maxwell-ticks* (os.horizon.service::gpu-ticks)))
   (setq *nvn-now* (max *nvn-now* (sched:clock-now)))
-  (maxwell-run *nvn-now*)
+  (nv-gpu-run-unlocked *nvn-now*)
   (os.horizon.service::nv-events-check)
   (nvn-sync-wake-waiters)
   nil)
@@ -131,6 +132,7 @@
 (defun nvn-queue-submit-inline (q nwords)
   "submit NWORDS already written at Q's scratch GPU address"
   (declare (type (unsigned-byte 64) q) (type (unsigned-byte 32) nwords))
+  (nv-gpu-wait-idle)
   (let ((ch (nr32 (+ q +q-channel+)))
         (gva (nr64 (+ q +q-scratch-gpu+))))
     (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) gva))
@@ -142,6 +144,7 @@
 (defun nvn-queue-initialize (q builder)
   "open a Maxwell channel, bind the 5 engines and configure device origin/depth mode -> 1 (or 0 if no channels)"
   (declare (type (unsigned-byte 64) q builder))
+  (nv-gpu-wait-idle)
   (let ((ch (maxwell-channel-open))
         (dev (nr64 (+ builder +qb-device+))))
     (declare (type (unsigned-byte 32) ch) (type (unsigned-byte 64) dev))
@@ -200,6 +203,7 @@
 (defun nvn-queue-finalize (q)
   (declare (type (unsigned-byte 64) q))
   (when (= (nr32 (+ q +q-magic+)) +nvn-magic-que+)
+    (nv-gpu-wait-idle)
     (maxwell-channel-close (nr32 (+ q +q-channel+)))
     (nw32 (+ q +q-magic+) 0))
   nil)
@@ -604,6 +608,7 @@
           ((= kind +nvn-ind-mesh+)
            (setq i (nvn-ind-emit-mesh q gva i prim ind count-gva max-count stride)))
           ((= kind +nvn-ind-c0-rec+)
+           (nv-gpu-wait-idle)
            (let ((ch (nr32 (+ q +q-channel+))))
              (declare (type (unsigned-byte 32) ch))
              (if (and (= prim 1) (/= ind 0))
@@ -626,6 +631,7 @@
   "submit N accumulated entries in *NVN-GPFIFO* to channel CH, draining Maxwell if the job queue is full -> 0"
   (declare (type (unsigned-byte 64) q) (type (unsigned-byte 32) ch n))
   (when (> n 0)
+    (nv-gpu-wait-idle)
     (let ((ok (maxwell-submit-begin ch n 0 +no-syncpt+ 0)))
       (declare (type (unsigned-byte 8) ok))
       (when (= ok 0)
@@ -738,6 +744,7 @@
   "submit NUM-COMMANDS NVNcommandHandles from guest array HANDLES to queue Q's Maxwell channel"
   (declare (type (unsigned-byte 64) q handles) (type (unsigned-byte 32) num-commands))
   (when (and (/= q 0) (/= handles 0) (> num-commands 0) (< num-commands #x80000000))
+    (nv-gpu-wait-idle)
     (nvn-queue-sync-device-modes q)
     (let ((ch (nr32 (+ q +q-channel+)))
           (n 0))
@@ -760,5 +767,6 @@
 (defun nvn-queue-finish (q)
   (declare (type (unsigned-byte 64) q) (ignore q))
   (nvn-sync-gpu-run)
+  (nv-gpu-wait-idle)
   (mx-flush-targets)
   nil)

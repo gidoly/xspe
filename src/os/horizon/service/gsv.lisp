@@ -663,6 +663,7 @@
                             (aref *gsv-map-refs* free) 1 (aref *gsv-map-addr* free) va
                             (aref *gsv-map-size* free) bytes)
                       (setq *gsv-map-va* (+ va (gsv-align bytes #x10000)))
+                      (nv-gpu-wait-idle)
                       (gmmu-map va cpu bytes 0)
                       (gsv-gpu-descriptor p image d 1)
                       free))))))))
@@ -679,6 +680,7 @@
           (declare (type (unsigned-byte 32) refs))
           (setf (aref *gsv-map-refs* i) refs)
           (when (= refs 0)
+            (nv-gpu-wait-idle)
             (gmmu-unmap addr sz 0 0)
             (setf (aref *gsv-map-img* i) 0 (aref *gsv-map-as* i) 0
                   (aref *gsv-map-addr* i) 0 (aref *gsv-map-size* i) 0))
@@ -1180,7 +1182,9 @@
                (declare (type (unsigned-byte 64) size msize))
                (if (or (> off msize) (> size (- msize off)))
                    rc-invalid-size
-                   (progn (gmmu-map gva (+ (aref *gsv-gpu-start* mem) off) size 0) rc-ok)))))))
+                   (progn (nv-gpu-wait-idle)
+                          (gmmu-map gva (+ (aref *gsv-gpu-start* mem) off) size 0)
+                          rc-ok)))))))
 
 (defipc-command "nn::gsv::KUserWorkerSession" 212 "NormalModifyGpuMemory4K"
   :args ((request (bytes #x24 1)))
@@ -1273,6 +1277,7 @@
              (cl (aref *vi2-p-client* k))
              (slot (aref *vi2-p-slot* k)))
         (declare (type (unsigned-byte 64) cpu limit) (type (unsigned-byte 32) cbytes w h cl slot))
+        (nv-gpu-wait-idle)
         (mx-show-buffer cpu w h (aref *vi2-p-pitch* k) 3 (aref *vi2-p-bhl* k) 1 0 0 w h 0 (wrap 32 cbytes))
         (gsv-count-shown)
         (when (and (> cl 0) (<= cl vi2-clients))

@@ -74,6 +74,7 @@
           (declare (type (unsigned-byte 64) lead page-mem aligned gva-base gva))
           (unless use-cpu
             (setq *nvn-gva-next* (+ gva-base aligned)))
+          (nv-gpu-wait-idle)
           (when (/= mem 0)
             (gmmu-map gva-base page-mem aligned +gmmu-kind-pitch+))
           (when (and (> aligned 0) (nvn-pool-flags-gpu-resident-p flags))
@@ -96,6 +97,7 @@
                (gva-base (- gva lead))
                (aligned (logand (+ lead size (- +gmmu-page+ 1)) (lognot (- +gmmu-page+ 1)))))
           (declare (type (unsigned-byte 64) lead gva-base aligned))
+          (nv-gpu-wait-idle)
           (mx-gpu-resident-remove gva-base aligned)
           (gmmu-unmap gva-base aligned 0 0))))
     (nw32 (+ pool +mp-magic+) 0))

@@ -377,10 +377,58 @@
 
 (defun gpu-ticks () "the GPU's timestamp at the virtual clock" (gpu-ticks-of-ns (* (clock-now) 1000)))
 
+(declaim (type u8 *nv-gpu-busy*) (type u32 *nv-gpu-waiters*))
+(defparameter *nv-gpu-busy* 0)          ; 1: a thread is running maxwell-run unlocked
+(defparameter *nv-gpu-waiters* 0)       ; count of threads waiting for *nv-gpu-busy* == 0
+
+(defun nv-gpu-wait-idle ()
+  "Under sched_lock: wait until any in-flight unlocked maxwell-run completes before touching GPU/GMMU state."
+  (when (and (sched-host-mode-p) (/= *nv-gpu-busy* 0))
+    (let ((me (host-sched-self))
+          (saved-cur *thr-current*)
+          (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
+      (declare (type u32 me saved-cur) (type u8 kp kt ks))
+      (when (< me thread-max) (hook-suspend-save me))
+      (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
+            *nv-gpu-waiters* (+ *nv-gpu-waiters* 1))
+      (loop while (or (/= *nv-gpu-busy* 0) (= *sched-world-stop* 1))
+            do (sched-lock-wait me 0 +sched-lc-thread+))
+      (setq *nv-gpu-waiters* (- *nv-gpu-waiters* 1)
+            *thr-current* saved-cur
+            *k-parked* kp *k-todo* kt *k-svc-switched* ks)
+      (when (< me thread-max) (hook-suspend-restore me))))
+  nil)
+
+(defun nv-gpu-run-unlocked (now)
+  "Run Maxwell channels at NOW, releasing sched_lock in host-thread mode so other guest threads and timers proceed."
+  (declare (type u64 now))
+  (nv-gpu-wait-idle)
+  (if (sched-host-mode-p)
+      (let ((me (host-sched-self))
+            (saved-cur *thr-current*)
+            (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
+        (declare (type u32 me saved-cur) (type u8 kp kt ks))
+        (when (< me thread-max) (hook-suspend-save me))
+        (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
+              *nv-gpu-busy* 1)
+        (sched-host-unlock-step)
+        (maxwell-run now)
+        (sched-host-relock-step saved-cur)
+        (loop while (= *sched-world-stop* 1)
+              do (sched-lock-wait me 0 +sched-lc-step+))
+        (setq *thr-current* saved-cur
+              *k-parked* kp *k-todo* kt *k-svc-switched* ks
+              *nv-gpu-busy* 0)
+        (when (< me thread-max) (hook-suspend-restore me))
+        (when (> *nv-gpu-waiters* 0) (sched-lock-broadcast)))
+      (maxwell-run now))
+  nil)
+
 (defun nv-gpu-run ()
   "the channels' queue runs now, then the ctrl slots whose value it reached are signaled"
+  (nv-gpu-wait-idle)
   (setq *maxwell-ticks* (gpu-ticks))
-  (maxwell-run (clock-now))
+  (nv-gpu-run-unlocked (clock-now))
   (nv-events-check)
   nil)
 
@@ -2430,6 +2478,7 @@
 (defun nv-close (fd)
   "fd FD's channel (its queue run first) goes, its slots unregistered and its events cleared"
   (declare (type u32 fd))
+  (nv-gpu-wait-idle)
   (when (and (= (aref *nvf-dev* fd) dev-gpu) (/= (aref *nvf-chan* fd) 0))
     (nv-gpu-run)
     (let* ((sp (aref *nvf-chan* fd))
@@ -2459,6 +2508,7 @@
 (defun nv-ioctl (fd cmd in in-size out out-size extra extra-size extra-out)
   "an ioctl on FD -> its NvResult"
   (declare (type u32 fd cmd) (type u64 in in-size out out-size extra extra-size) (type u8 extra-out))
+  (nv-gpu-wait-idle)
   (if (or (>= fd nv-fds) (= (aref *nvf-dev* fd) dev-none))
       nv-invalid-state
       (let* ((dev (aref *nvf-dev* fd))
@@ -2610,6 +2660,7 @@
   rc-ok)
 
 (defun nvdrv-reset ()
+  (nv-gpu-wait-idle)
   (dotimes (fd nv-fds)
     (setf (aref *nvf-dev* fd) dev-none (aref *nvf-chan* fd) 0 (aref *nvf-h1x-ch* fd) 0
           (aref *nvev-reg* fd) 0 (aref *nvev-armed* fd) 0
@@ -2620,7 +2671,7 @@
   (dotimes (i 4096) (setf (aref *nvf-h1x-sp* i) 0))
   (dotimes (i obj-max) (setf (aref *nv-sess-init* i) 0 (aref *nv-sess-aruid* i) 0))
   (setq *nv-said* 0 *nv-short-waits* 0 *nv-parked-waits* 0 *nv-late-waits* 0
-        *nv-gpu-kick* 0 *nv-gpu-look* 0 *nv-gpu-turns* 0
+        *nv-gpu-kick* 0 *nv-gpu-look* 0 *nv-gpu-turns* 0 *nv-gpu-busy* 0 *nv-gpu-waiters* 0
         *h1x-vic-jobs* 0 *h1x-nvdec-jobs* 0 *h1x-nvjpg-jobs* 0)
   (maxwell-reset)
   (nvmem-reset)

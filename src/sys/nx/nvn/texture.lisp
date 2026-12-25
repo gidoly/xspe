@@ -473,6 +473,7 @@
             (declare (type (unsigned-byte 64) is d1 rows rem gpu sz))
             (when (or (= d1 0) (<= is (floor rem d1)))
               (when (and (= write 0) (/= gpu 0) (> sz 0))
+                (nv-gpu-wait-idle)
                 (mx-before-read gpu sz))
               (dotimes (k depth)
                 (dotimes (j rh)
@@ -484,6 +485,7 @@
                         (declare (type (unsigned-byte 64) ga))
                         (if (= write 1) (nw8 ga (nr8 (+ at i))) (nw8 (+ at i) (nr8 ga))))))))
               (when (and (= write 1) (/= gpu 0) (> sz 0))
+                (nv-gpu-wait-idle)
                 (mx-wrote gpu sz))))))))
   nil)
 
@@ -584,6 +586,7 @@
             (/= (nr32 (+ slot 8)) o2) (/= (nr32 (+ slot 12)) o3)
             (/= (nr32 (+ slot 16)) o4) (/= (nr32 (+ slot 20)) o5)
             (/= (nr32 (+ slot 24)) o6) (/= (nr32 (+ slot 28)) o7))
+    (nv-gpu-wait-idle)
     (when (/= *mx-njobs* 0) (nvn-sync-gpu-run))
     (nw32 slot o0)
     (nw32 (+ slot 4) o1)
@@ -873,12 +876,14 @@
   :family texture :ret :void :args ((tex :addr) (v :addr) (region :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvntexture* nvn-const-nvntextureview* nvn-const-nvncopyregion*)
   (let ((gpu (nr64 (+ tex +tex-gpu+))) (sz (nr64 (+ tex +tex-size+))))
     (when (and (/= tex 0) (/= gpu 0) (> sz 0))
+      (nv-gpu-wait-idle)
       (mx-wrote gpu sz)))
   0)
 (defhook nvn-texture-invalidate-texels "nvnTextureInvalidateTexels"
   :family texture :ret :void :args ((tex :addr) (v :addr) (region :addr)) :nvn-ret nvn-void :nvn-args (nvn-const-nvntexture* nvn-const-nvntextureview* nvn-const-nvncopyregion*)
   (let ((gpu (nr64 (+ tex +tex-gpu+))) (sz (nr64 (+ tex +tex-size+))))
     (when (and (/= tex 0) (/= gpu 0) (> sz 0))
+      (nv-gpu-wait-idle)
       (mx-before-read gpu sz)))
   0)
 (defhook nvn-texture-read-texels "nvnTextureReadTexels"
