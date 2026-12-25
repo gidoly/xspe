@@ -60,6 +60,30 @@ classes: status 0
 1234567
 40
 80
+refret: status 0
+99
+1020
+3099
+1020
+3099
+defarr: status 0
+777
+28
+valinit: status 0
+7
+7
+17
+7
+7
+7
+7
+deadstat: status 0
+0
+42
+enumbool: status 0
+1
+0
+55
 flt: xcc 1
 flt.cpp:2:25: not lowered: floating point
 

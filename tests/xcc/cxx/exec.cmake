@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.28)
 file(REMOVE_RECURSE ${OUT})
 file(MAKE_DIRECTORY ${OUT})
 set(said "")
-foreach(name basics classes flt undef bad)
+foreach(name basics classes refret defarr valinit deadstat enumbool flt undef bad)
     execute_process(COMMAND ${XCC} -o ${OUT}/${name} ${SRC}/${name}.cpp RESULT_VARIABLE built
         OUTPUT_VARIABLE msg ERROR_VARIABLE msg)
     if(built STREQUAL "0")

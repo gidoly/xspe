@@ -2244,6 +2244,7 @@
              (let ((len (if (= start +stream-start+) (tx ssize) (text-len start))))
                (declare (type (unsigned-byte 32) len))
                (when (or (= start +stream-start+) (> nmember 0) (and (= (mn link-mode) 0) (= (mn want-code) 0)))
+                 (stream-close)
                  (say "xcc: " (:st pn) ": a C++ file goes with the link or --exe, with no archive, and is not streamed")
                  (return-from run 2))
                (unless (= (cx-unit pn start len) 1)

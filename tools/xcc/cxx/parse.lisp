@@ -164,6 +164,9 @@
   ;; -D before the unit: C++23's __cplusplus, and no C version
   (let ((at (xcc::tx xcc::ntext)))
     (declare (type (unsigned-byte 32) at))
+    (when (> (+ at 54 (xcc::pp xcc::defs-len)) xcc::+text-cap+)
+      (xcc::xcc-full xcc::+full-text+)
+      (return-from cxx-preprocess 0))
     (let ((n 0))
       (declare (type (unsigned-byte 32) n))
       (macrolet ((put (text)

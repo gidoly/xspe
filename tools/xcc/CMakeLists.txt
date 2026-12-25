@@ -51,7 +51,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 elseif(APPLE)
     list(APPEND xcc_set --set xcc-host-apple=1)
 elseif(WIN32 OR XSPE_PLATFORM STREQUAL "win32")
-    list(APPEND xcc_set --set xcc-host-win32=1)
+    # Windows PE32+ loader rejects images whose SizeOfImage exceeds ~1920 MiB (WinError 193)
+    list(APPEND xcc_set --set xcc-host-win32=1
+        --set xcc-tok-t=16777216 --set xcc-words=16777216
+        --set xcc-cxx-nodes=131072 --set xcc-cxx-tokens=131072 --set xcc-cxx-names=32768
+        --set xcc-cxx-pool=65536 --set xcc-cxx-x=65536 --set xcc-cxx-lp=131072 --set xcc-cxx-str=65536
+        --set xcc-rust-bits=131072 --set xcc-rust-tokens=131072 --set xcc-rust-pool=131072 --set xcc-rust-nodes=131072)
 endif()
 
 # with XSPE_TOOLS_CC=xcc, ctil is made by xcc through cbcaot: ctil2 lowers xcc (as tools/cbcaot does)

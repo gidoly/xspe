@@ -126,7 +126,7 @@ Refused, by name: class, member and operator templates, specializations,
 partial ordering, packs, non-type and defaulted template parameters, a
 template argument that does not fit a signature, virtual functions, more than one base, unions,
 destructors and copy or move members, conversion functions, `new` and `delete`,
-lambdas, exceptions, coroutines, `goto`, linkage specifications, inline and
+lambdas, exceptions, coroutines, `goto`, inline and
 unnamed namespaces, `friend`, `decltype`, `volatile`, `long double`,
 attributes, bit-fields, the standard library.
 
