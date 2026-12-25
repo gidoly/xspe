@@ -128,12 +128,34 @@
   "the time bucket that PS2-RUN bills EE execution to: :step without a recompiler"
   +tb-step+)
 
+(defun iop-quiet-until ()
+  "the EE cycle before which the IOP cannot run an instruction (#xFFFFFFFFFFFFFFFF when HLE-only or no IOP event
+   is scheduled), or 0 when an LLE IOP is active or has work or an event due now"
+  (cond ((= *iop-lle-on* 0) #xFFFFFFFFFFFFFFFF)
+        ((or (= *iop-idle* 0)
+             (/= (iop-best-ready) 0)
+             (and (logbitp 0 *iop-ictrl*) (/= (logand *iop-istat* *iop-imask*) 0))
+             (<= *icnt-next* *iop-cycles*))
+         0)
+        (t (let ((di (- *icnt-next* *iop-cycles*)))
+             (declare (type (unsigned-byte 64) di))
+             (if (or (> di #x1FFFFFFFFFFFFFFE)
+                     (< (- #xFFFFFFFFFFFFFFFF *iop-ee-mark*) (* 8 di)))
+                 #xFFFFFFFFFFFFFFFF
+                 (+ *iop-ee-mark* (* 8 di)))))))
+
+(defun ee-slice-wait (cpu n wait-n)
+  "a slice of the EE: at most N instructions normally, or up to WAIT-N when EE-WAIT proves a loop that only waits
+   (waits.lisp) and counts its turns to the next external event"
+  (declare (type mips cpu) (type (unsigned-byte 32) n wait-n))
+  (let ((ran (ee-wait cpu wait-n)))
+    (declare (type (unsigned-byte 32) ran))
+    (if (or (>= ran n) (/= (mips-exc cpu) 0)) ran (+ ran (cpu-steps cpu (- n ran))))))
+
 (defun ee-slice (cpu n)
   "a slice of the EE, at most N instructions: of a loop that only waits a turn, the others counted (waits.lisp), then what is left"
   (declare (type mips cpu) (type (unsigned-byte 32) n))
-  (let ((ran (ee-wait cpu n)))
-    (declare (type (unsigned-byte 32) ran))
-    (if (or (>= ran n) (/= (mips-exc cpu) 0)) ran (+ ran (cpu-steps cpu (- n ran))))))
+  (ee-slice-wait cpu n n))
 
 (defun ps2-run (insns-limit vblank-limit until)
   "run until INSNS-LIMIT instructions or VBLANK-LIMIT vertical blanks (0: none), the virtual
@@ -150,13 +172,17 @@
     (if (or (/= *cur* 0) (= *in-irq* 1))
         (let* ((ev (min (next-event) until))
                (room (if (> ev *ee-cycles*) (floor (- ev *ee-cycles*) +ee-cpi+) 0))
+               (lim (if (= insns-limit 0) #x3FFFFFFF (min #x3FFFFFFF (max 1 (- insns-limit *ee-insns*)))))
                ;; one instruction at a time while INT0 waits: a read of I_STAT may bring it forward (io.lisp)
-               (n (if (intc-waiting-p)
-                      1
-                      (max 1 (min +slice+ room (if (= insns-limit 0) +slice+ (max 1 (- insns-limit *ee-insns*)))))))
+               (n (if (intc-waiting-p) 1 (max 1 (min +slice+ room lim))))
+               ;; a proved wait loop writes nothing and reads no device, so it can count past +SLICE+ up to the
+               ;; next EE or LLE-IOP event instead of re-proving a turn every +SLICE+ instructions
+               (wev (min ev (iop-quiet-until)))
+               (wroom (if (> wev *ee-cycles*) (floor (- wev *ee-cycles*) +ee-cpi+) 0))
+               (wait-n (if (intc-waiting-p) 1 (max n (min #x3FFFFFFF wroom lim))))
                ;; a loop that only waits calls nothing: after a slice that a call ended, nobody looks for one
                (ran (with-time-bucket-id ((ps2-ee-run-bucket))
-                      (if (= *ee-whole* 1) (ee-slice *ee* n) (cpu-steps *ee* n)))))
+                      (if (= *ee-whole* 1) (ee-slice-wait *ee* n wait-n) (cpu-steps *ee* n)))))
           (setq *ee-insns* (+ *ee-insns* ran) *ee-cycles* (+ *ee-cycles* (* ran +ee-cpi+))
                 *ee-retired-mark* (mips-retired *ee*))
           (let ((exc (mips-exc *ee*)))

@@ -1,11 +1,11 @@
-a word that the vertical blank writes: the same end, counted 41895 of 50006 instructions
-a word that an interrupt's handler writes: the same end, counted 41895 of 50045 instructions
-the same, the load in the branch's slot: the same end, counted 45954 of 50046 instructions
-a quadword of both: the same end, counted 41895 of 50006 instructions
-a list of functions that each look at a word: the same end, counted 27370 of 50058 instructions
+a word that the vertical blank writes: the same end, counted 41997 of 50006 instructions
+a word that an interrupt's handler writes: the same end, counted 41997 of 50045 instructions
+the same, the load in the branch's slot: the same end, counted 45998 of 50046 instructions
+a quadword of both: the same end, counted 41997 of 50006 instructions
+a list of functions that each look at a word: the same end, counted 27945 of 50058 instructions
 a counter in the loop: the same end, none counted, as it must be
-a register that is back every second turn: the same end, counted 45632 of 50006 instructions
-the same in a register's upper half: the same end, counted 45632 of 50006 instructions
+a register that is back every second turn: the same end, counted 45984 of 50006 instructions
+the same in a register's upper half: the same end, counted 45984 of 50006 instructions
 LO grows: the same end, none counted, as it must be
 LO1 grows: the same end, none counted, as it must be
 a store in the loop: the same end, none counted, as it must be
@@ -16,4 +16,5 @@ a loop of 133 instructions: the same end, none counted, as it must be
 slices of the loop with a counter, 2000 instructions each: 8 of 8 whole, turns that proved nothing in them: 3
 a loop that calls the kernel: 20001 instructions, turns tried 0
 a place's first miss after four of another in its entry: looks let pass 1
+a wait to vblank takes one skip slice: slices 1, lle-iop quiet stops at icnt-next 1, lle-iop busy stays at slice 1
 fails 0

@@ -1280,9 +1280,11 @@ to itself with a NOP in its slot, so that the run loop meets that one.
 On the PS2 the same proof is asked for once a slice (`src/sys/ps2/waits.lisp`),
 at the pc where the EE's slice begins, and in no block; after a slice that a
 kernel's call ended it is not asked. The IOP, the events, the SIF and the
-interrupts' handlers write RAM between two slices only, so the turns are
-counted up to the slice's end, and every slice ends where it ended before.
-A device's register ends the proof there, as the PS2's are not declared.
+interrupts' handlers write RAM between two slices only; while the IOP is
+HLE-only or quietly idle before its next event, a proved wait counts up to the
+next EE or IOP event in one turn (and up to `+slice+` while an LLE IOP is
+actively running). A device's register ends the proof there, as the PS2's are
+not declared.
 
 **Deviations from the interpreter.** The RSP runs after a block, not
 between its instructions. An MMIO load in a block sees the devices as

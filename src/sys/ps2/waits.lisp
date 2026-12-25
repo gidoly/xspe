@@ -8,8 +8,10 @@
 ;;;;
 ;;;; Who else writes: the IOP, the events (a vertical blank, a timer, an alarm), the SIF's answers and the interrupts'
 ;;;; handlers. All of them run between two slices of the EE (run.lisp, RUN-BETWEEN-SLICES) and none inside one: a DMA is done
-;;;; where the EE's store starts it, and a turn holds no store. So the turns are counted up to the slice's end and never past
-;;;; it, and every slice ends where it ended before: the IOP catches up at the same moments, the run is the same.
+;;;; where the EE's store starts it, and a turn holds no store. While the IOP is HLE-only or quietly idle before its next
+;;;; event (*ICNT-NEXT*), nothing can write RAM before the next EE or IOP event, so a proved wait counts all the way to that
+;;;; event in one turn instead of re-proving every +SLICE+ instructions; while an LLE IOP is actively running, the budget
+;;;; stays at +SLICE+ so the IOP catches up at the same moments.
 ;;;;
 ;;;; A read of a device ends the proof (mem.lisp, EE-IO-READ and EE-GS-READ): of none of its registers is it told here
 ;;;; that it stands still. No block says that it may wait: the run loop looks once a slice, at the pc where it begins
