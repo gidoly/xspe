@@ -35,9 +35,9 @@ uldc: 2 writes, each the same in each lane
     target uniform, value uniform
   (:rf ugpr (wrap 6 (+ isa.nvsass::urd 1)))
     target uniform, value uniform
-s2ur: 1 writes, each the same in each lane
+s2ur: 1 writes, not the same in each lane
   (:rf ugpr isa.nvsass::urd)
-    target uniform, value uniform
+    target uniform, value a lane's
 r2ur: 1 writes, not the same in each lane
   (:rf ugpr isa.nvsass::urd)
     target uniform, value a lane's
