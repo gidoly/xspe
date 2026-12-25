@@ -1,0 +1,7 @@
+bind ad102: used=63/64 root-cbv=31 table=9 saved-ps=55000780
+bind generic-gpu: used=63/64 root-cbv=31 table=9 saved-ps=44820000
+tight: used=8/8 root-const=1 root-cbv=2 table=2
+dx12-host: g-async=(:CPU :COMPUTE :COPY) c-async=(:CPU :GRAPHICS :COPY) cp-async=(:CPU :GRAPHICS :COMPUTE)
+async-static: engines=graphics/compute/copy groups=1
+async-cal: groups=1 verified=ok
+[exit 0]

@@ -92,12 +92,136 @@
                                                      :group "trivial, blend off, depth off"
                                                      :counts '(:vertices 3 :pixels 1))
                              (vk-measured-command-ns m "vkCmdDraw")))
+                        ((string= command "vkCreateGraphicsPipelines")
+                         (or (vk-measured-command-ns m "vkCreateGraphicsPipelines" :group "cold")
+                             (vk-measured-command-ns m "vkCreateGraphicsPipelines")))
+                        ((string= command "vkCmdBindShadersEXT")
+                         (or (vk-measured-command-ns m "vkCmdBindShadersEXT"
+                                                     :group "graphics, switch shaders [trivial]")
+                             (vk-measured-command-ns m "vkCmdBindShadersEXT")))
                         (t
                          (vk-measured-command-ns m command)))))
               (declare (ignore class))
               (if (and ns (> ns 0.0d0))
                   (max 1 (round (/ ns dyn-ns)))
                   default))))))))
+
+(defun vk-model-dyn-ns (model)
+  "Dynamic-state baseline in nanoseconds for MODEL, or nil when unmeasured."
+  (and model (costm-commands model)
+       (or (vk-measured-command-ns model "vkCmdSetViewport")
+           (vk-measured-command-ns model "vkCmdSetScissor")
+           (vk-measured-command-ns model "vkCmdSetDepthTestEnable"))))
+
+(defun vk-pipeline-op-cost (model command group default)
+  "Cost of pipeline/shader COMMAND (GROUP) normalized to one dynamic-state command
+   under MODEL's DEFVKCOST fits, falling back to DEFAULT when unmeasured."
+  (let* ((m (and model (find-cost-model model nil)))
+         (dyn-ns (vk-model-dyn-ns m))
+         (ns (and m (costm-commands m)
+                  (or (and group (vk-measured-command-ns m command :group group))
+                      (vk-measured-command-ns m command)))))
+    (if (and ns (> ns 0.0d0) dyn-ns (> dyn-ns 0.0d0))
+        (max 1 (round (/ ns dyn-ns)))
+        default)))
+
+(defun vk-descriptor-tier-banned-p (ext feat cmd)
+  (or (and ext (driver-banned :extension ext))
+      (and feat (driver-banned :feature feat))
+      (and cmd (driver-banned :command cmd))))
+
+(defun vk-descriptor-plan (&key (model *cost-gpu*) (bytes 64) (descriptors 1)
+                                (dynamic-ubos 1) (sets 1) (images 0) (ssbos 0)
+                                (updates 0) without (extensions nil extensions-p))
+  "Price Vulkan descriptor tiers (:push-constants, :descriptor-buffer, :push-descriptor,
+   :dynamic-ubo, :descriptor-set) in picoseconds from MODEL's DEFVKCOST fits, respecting
+   driver bans (DRIVER-BANNED) and hardware limits (VK-LIMIT-VALUE), with generic fallbacks
+   when MODEL is unmeasured. Returns (:best tier :cost-ps n :model name :measured bool
+   :tiers (...) :rejected (...))."
+  (let* ((m (and model (find-cost-model model nil)))
+         (has-fits (and m (not (null (costm-commands m)))))
+         (max-pc (or (vk-limit-value 'max-push-constants-size) 128))
+         (max-pd (or (vk-limit-value 'max-push-descriptors) 32))
+         (max-dyn-ubo (or (vk-limit-value 'max-descriptor-set-uniform-buffers-dynamic) 8))
+         (avail nil)
+         (rejected nil))
+    (labels ((ext-available-p (ext)
+               (cond
+                 ((null ext) t)
+                 (extensions-p (not (null (member ext extensions :test #'string=))))
+                 ((eq *vk-limits-source* :device) (vk-extension-p ext))
+                 (t t)))
+             (excluded-p (ext cmd)
+               (or (and ext (member ext without :test #'string=))
+                   (and cmd (member cmd without :test #'string=))))
+             (price-ps (ns fallback-ps)
+               (if (and ns (> ns 0.0d0))
+                   (values (max 1 (round (* ns 1000.0d0))) t)
+                   (values fallback-ps nil)))
+             (add-tier (tier cmd ext feat limit-ok cost-ps measured-p)
+               (let* ((reqs (and ext (list ext)))
+                      (reason (cond
+                                ((vk-descriptor-tier-banned-p ext feat cmd) :driver-banned)
+                                ((excluded-p ext cmd) :excluded)
+                                ((not (ext-available-p ext)) :missing-extension)
+                                ((not limit-ok) :limit-exceeded)
+                                (t nil)))
+                      (entry (list :tier tier :cost-ps cost-ps :measured measured-p
+                                   :available (null reason) :command cmd :requires reqs)))
+                 (if reason
+                     (push (append entry (list :reason reason)) rejected)
+                     (push entry avail)))))
+      ;; 1. :push-constants (inline constant bytes only; no images/SSBOs)
+      (let* ((ns (and has-fits
+                      (or (vk-measured-command-ns m "vkCmdPushConstants"
+                                                  :group "alone" :counts (list :bytes bytes))
+                          (vk-measured-command-ns m "vkCmdPushConstants"
+                                                  :counts (list :bytes bytes)))))
+             (limit-ok (and (<= bytes max-pc) (zerop images) (zerop ssbos))))
+        (multiple-value-bind (ps meas) (price-ps ns (+ 15000 (* (max 0 bytes) 80)))
+          (add-tier :push-constants "vkCmdPushConstants" nil "pushConstants" limit-ok ps meas)))
+      ;; 2. :descriptor-buffer (VK_EXT_descriptor_buffer)
+      (let* ((ns (and has-fits
+                      (or (vk-measured-command-ns m "vkCmdBindDescriptorBuffersEXT+Offsets"
+                                                  :group "bind buffers + set offsets [trivial]")
+                          (vk-measured-command-ns m "vkCmdBindDescriptorBuffersEXT+Offsets")))))
+        (multiple-value-bind (ps meas) (price-ps ns 16000)
+          (add-tier :descriptor-buffer "vkCmdBindDescriptorBuffersEXT"
+                    "VK_EXT_descriptor_buffer" "descriptorBuffer" t ps meas)))
+      ;; 3. :push-descriptor (VK_KHR_push_descriptor)
+      (let* ((ns (and has-fits
+                      (or (vk-measured-command-ns m "vkCmdPushDescriptorSetKHR"
+                                                  :group "1 UBO, alternate offsets [trivial]")
+                          (vk-measured-command-ns m "vkCmdPushDescriptorSetKHR"))))
+             (limit-ok (<= descriptors max-pd)))
+        (multiple-value-bind (ps meas) (price-ps ns 18000)
+          (add-tier :push-descriptor "vkCmdPushDescriptorSetKHR"
+                    "VK_KHR_push_descriptor" "pushDescriptor" limit-ok ps meas)))
+      ;; 4. :dynamic-ubo (vkCmdBindDescriptorSets with dynamic uniform buffer offsets)
+      (let* ((ns (and has-fits
+                      (or (vk-measured-command-ns m "vkCmdBindDescriptorSets"
+                                                  :group "1 set, one dynamic UBO offset, alternate offsets [trivial]")
+                          (vk-measured-command-ns m "vkCmdBindDescriptorSets"
+                                                  :group "alone" :counts (list :sets (max 1 sets))))))
+             (limit-ok (<= dynamic-ubos max-dyn-ubo)))
+        (multiple-value-bind (ps meas) (price-ps ns 24000)
+          (add-tier :dynamic-ubo "vkCmdBindDescriptorSets" nil nil limit-ok ps meas)))
+      ;; 5. :descriptor-set (preallocated or updated VkDescriptorSet)
+      (let* ((ns (and has-fits
+                      (or (vk-measured-command-ns m "vkCmdBindDescriptorSets"
+                                                  :group "alone" :counts (list :sets (max 1 sets)))
+                          (vk-measured-command-ns m "vkCmdBindDescriptorSets"))))
+             (update-ps (* (max 0 updates) 15000)))
+        (multiple-value-bind (base-ps meas) (price-ps ns (* (max 1 sets) 30000))
+          (add-tier :descriptor-set "vkCmdBindDescriptorSets" nil nil t (+ base-ps update-ps) meas))))
+    (let* ((ranked (stable-sort (nreverse avail) #'< :key (lambda (e) (getf e :cost-ps))))
+           (best (first ranked)))
+      (list :best (and best (getf best :tier))
+            :cost-ps (and best (getf best :cost-ps))
+            :model (and m (costm-name m))
+            :measured (and best (getf best :measured))
+            :tiers ranked
+            :rejected (nreverse rejected)))))
 
 (defun vk-field-writers (group field)
   "the commands with semantics whose DEFINSN assigns (gs GROUP ... FIELD)"
@@ -138,15 +262,18 @@
        (member (vk-cost-class name) '(:other :dynamic))
        (search "state" (or (vkc-tasks (vk-find-command name)) ""))))
 
-(defun vk-state-change-plan (fields &key dynamic (pipeline-cached t) commands)
+(defun vk-state-change-plan (fields &key dynamic (pipeline-cached t) commands
+                                         gpl shader-objects (model *cost-gpu*))
   "FIELDS: ((group field) ...) that change; DYNAMIC: the VK_DYNAMIC_STATE_
    names the bound pipeline enables; PIPELINE-CACHED: whether a pipeline
    with the new baked state exists; COMMANDS: the state commands outside
-   dynamic states the device has (extensions). -> (:cost n :commands
-   (names...) :pipeline nil, :switch or :create :pass nil or :restart
-   :shader-key (fields) :data (fields)). Each field goes to its cheapest
-   allowed writer; a baked field that no enabled dynamic state covers
-   needs a pipeline switch."
+   dynamic states the device has (extensions); GPL: when true, consider
+   VK_EXT_graphics_pipeline_library fast-link against monolithic creation;
+   SHADER-OBJECTS: when true, consider VK_EXT_shader_object against pipeline
+   creation/binding. -> (:cost n :commands (names...) :pipeline nil, :switch,
+   :create, :gpl-link or :shader-object :pass nil or :restart :shader-key
+   (fields) :data (fields)). Each field goes to its cheapest allowed writer;
+   a baked field that no enabled dynamic state covers needs a pipeline switch."
   (let ((commands-out nil) (pipeline nil) (pass nil) (shader-key nil) (data nil))
     (dolist (gf fields)
       (let* ((f (gfx-find-field (first gf) (second gf)))
@@ -176,14 +303,37 @@
                (push gf shader-key)
                (setq pipeline pipeline-needed)))))
     (setq commands-out (nreverse commands-out))
-    (list :cost (+ (reduce #'+ (mapcar #'vk-cost commands-out) :initial-value 0)
-                   (case pipeline
-                     (:switch (vk-cost "vkCmdBindPipeline"))
-                     (:create (+ (vk-cost "vkCmdBindPipeline") (vk-cost "vkCreateGraphicsPipelines")))
-                     (t 0))
-                   (if pass (+ (vk-cost "vkCmdEndRendering") (vk-cost "vkCmdBeginRendering")) 0))
-          :commands commands-out :pipeline pipeline :pass pass
-          :shader-key (nreverse shader-key) :data (nreverse data))))
+    (let ((pipe-cost
+            (case pipeline
+              (:switch (vk-cost "vkCmdBindPipeline"))
+              (:create
+               (let* ((mono-cost (+ (vk-cost "vkCmdBindPipeline")
+                                    (vk-cost "vkCreateGraphicsPipelines")))
+                      (best-kind :create)
+                      (best-cost mono-cost))
+                 (when (and gpl (not (driver-banned :extension "VK_EXT_graphics_pipeline_library")))
+                   (let ((gpl-cost (+ (vk-cost "vkCmdBindPipeline")
+                                      (vk-pipeline-op-cost model "vkCreateGraphicsPipelines"
+                                                           "GPL fast-link" 850))))
+                     (when (< gpl-cost best-cost)
+                       (setq best-kind :gpl-link best-cost gpl-cost))))
+                 (when (and shader-objects (not (driver-banned :extension "VK_EXT_shader_object")))
+                   (let* ((bind-cost (vk-pipeline-op-cost model "vkCmdBindShadersEXT"
+                                                          "graphics, switch shaders [trivial]" 9))
+                          (create-cost (if shader-key
+                                           (vk-pipeline-op-cost model "vkCreateShadersEXT" "cold" 80000)
+                                           (vk-pipeline-op-cost model "vkCreateShadersEXT" "binary" 2000)))
+                          (so-cost (+ bind-cost create-cost)))
+                     (when (< so-cost best-cost)
+                       (setq best-kind :shader-object best-cost so-cost))))
+                 (setq pipeline best-kind)
+                 best-cost))
+              (t 0))))
+      (list :cost (+ (reduce #'+ (mapcar #'vk-cost commands-out) :initial-value 0)
+                     pipe-cost
+                     (if pass (+ (vk-cost "vkCmdEndRendering") (vk-cost "vkCmdBeginRendering")) 0))
+            :commands commands-out :pipeline pipeline :pass pass
+            :shader-key (nreverse shader-key) :data (nreverse data)))))
 
 ;;; ---- operations ------------------------------------------------------------------------------------
 ;;;

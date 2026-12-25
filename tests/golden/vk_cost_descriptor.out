@@ -1,0 +1,7 @@
+ad102-cb: best=push-descriptor cost-ps=14480 order=push-descriptor,descriptor-buffer,push-constants,dynamic-ubo,descriptor-set
+generic-cb: best=descriptor-buffer cost-ps=16000
+banned-best=push-constants limit-exceeded-best=descriptor-set
+state test-gpl-gpu: dyn=1 sw=9 gpl=846 so=1961 mono=148846
+state generic-gpu: dyn=1 sw=25 gpl=875 so=2009 mono=100025
+gpl-banned-fallback=shader-object
+[exit 0]

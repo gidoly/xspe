@@ -84,7 +84,8 @@
                           ((or (eq class :bake)
                                (and method (or (string= method "CreateGraphicsPipelineState")
                                                (string= method "CreateComputePipelineState"))))
-                           (or (dx12-measured-command-ns m "vkCreateGraphicsPipelines")
+                           (or (dx12-measured-command-ns m "vkCreateGraphicsPipelines" :group "cold")
+                               (dx12-measured-command-ns m "vkCreateGraphicsPipelines")
                                5000000.0d0))
                           ((or (eq class :pipeline)
                                (and method (string= method "SetPipelineState")))
@@ -354,12 +355,12 @@
                        :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
                        :base-cost 4 :op-cost ((:copy . 8) (:fill . 6))
                        :launch-cost 60000 :per-item-cost 1 :op-item-cost ((:clear . 0) (:fill . 0) (:shade-vp . 1) (:shade-fp . 1))
-                       :switch-cost 15 :async-with (:cpu :copy))
+                       :switch-cost 15 :async-with (:cpu :compute :copy))
             (:compute  :memory :device :pass-capable nil
                        :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back :shade-vp :shade-fp)
                        :base-cost 4 :op-cost ((:copy . 6) (:fill . 5))
                        :launch-cost 55000 :per-item-cost 1 :op-item-cost ((:copy . 0) (:fill . 0) (:shade-vp . 1) (:shade-fp . 1))
-                       :switch-cost 15 :async-with (:cpu :copy))
+                       :switch-cost 15 :async-with (:cpu :graphics :copy))
             (:copy     :memory :device :pass-capable nil
                        :ops (:copy :fill :write-back)
                        :base-cost 3 :launch-cost 35000 :per-item-cost 0
@@ -375,6 +376,7 @@
              (:dx12-barrier-vertex    :cost 12  :domains (:vertex))
              (:dx12-barrier-transfer  :cost 14  :domains (:copy))
              (:dx12-barrier-host      :cost 28  :domains (:host))
+             (:dx12-fence-sync        :cost 28  :domains (:host))
              (:dx12-barrier-color-tex :cost 24  :domains (:color :texture))
              (:dx12-barrier-depth-tex :cost 24  :domains (:depth :texture))
              (:dx12-barrier-all       :cost 120 :domains (:all))))
@@ -474,6 +476,12 @@
                                                                  :group "graphics, switch shaders trivial<->medium, +draw(3, 1px) [trivial|medium]")
                                        (dx12-measured-command-ns gm "vkCmdBindPipeline")))))
                       (max 1 (round (* (or ns 1500.0d0) 1000.0d0)))))
+         ;; Cross-queue ID3D12CommandQueue::Signal + Wait fence-sync cost (ps)
+         (fence-ns (or (and gm (costm-commands gm)
+                            (dx12-measured-command-ns gm "vkSignalSemaphore" :group "host signal"))
+                       2200.0d0))
+         (fence-sync-ps (max 1 (round (* fence-ns 1000.0d0))))
+         (queue-switch-ps (max switch-ps fence-sync-ps))
          ;; Host <-> Device transfer cost (ps/KiB), omitted for unified memory
          (copy-mbps (or (and gp-ok (integerp (getf gpu-probe :copy-mbps)) (> (getf gpu-probe :copy-mbps) 0)
                              (getf gpu-probe :copy-mbps))
@@ -534,18 +542,18 @@
                           :launch-cost launch-ps :per-item-cost gpu-item-ps
                           :op-item-cost (list (cons :clear 0) (cons :fill 0)
                                               (cons :shade-vp gpu-item-ps) (cons :shade-fp gpu-item-ps))
-                          :switch-cost switch-ps :async-with '(:cpu :copy))
+                          :switch-cost queue-switch-ps :async-with '(:cpu :compute :copy))
                     (list :compute :memory gpu-mem :pass-capable nil
                           :ops '(:dispatch :dispatch-indirect :copy :fill :resolve :write-back :shade-vp :shade-fp)
                           :base-cost disp-base-ps :op-cost (list (cons :copy copy-base-ps) (cons :fill copy-base-ps))
                           :launch-cost launch-ps :per-item-cost gpu-item-ps
                           :op-item-cost (list (cons :copy 0) (cons :fill 0)
                                               (cons :shade-vp gpu-item-ps) (cons :shade-fp gpu-item-ps))
-                          :switch-cost switch-ps :async-with '(:cpu :copy))
+                          :switch-cost queue-switch-ps :async-with '(:cpu :graphics :copy))
                     (list :copy :memory gpu-mem :pass-capable nil
                           :ops '(:copy :fill :write-back)
                           :base-cost copy-base-ps :launch-cost copy-launch-ps :per-item-cost 0
-                          :switch-cost (max 1 (round switch-ps 2)) :async-with '(:cpu :graphics :compute)))
+                          :switch-cost (max 1 (round queue-switch-ps 2)) :async-with '(:cpu :graphics :compute)))
           :transfers transfers
           :pass-cost (list :begin rp-half-ps :end rp-half-ps
                            :load-ram (* rp-half-ps 2) :store-ram (* rp-half-ps 2)
@@ -559,6 +567,7 @@
                           (list :dx12-barrier-vertex    :cost bar-xfer-ps :domains '(:vertex))
                           (list :dx12-barrier-transfer  :cost bar-xfer-ps :domains '(:copy))
                           (list :dx12-barrier-host      :cost (* bar-comp-ps 2) :domains '(:host))
+                          (list :dx12-fence-sync        :cost fence-sync-ps :domains '(:host))
                           (list :dx12-barrier-color-tex :cost (+ bar-comp-ps (round bar-xfer-ps 2)) :domains '(:color :texture))
                           (list :dx12-barrier-depth-tex :cost (+ bar-comp-ps (round bar-xfer-ps 2)) :domains '(:depth :texture))
                           (list :dx12-barrier-all       :cost bar-all-ps :domains '(:all))))))
@@ -569,3 +578,138 @@
    (see DX12-DERIVE-PASS-HOST-PROPS)."
   (core::register-pass-host host-name (apply #'dx12-derive-pass-host-props args))
   host-name)
+
+;;; ---- D3D12 root-signature binding cost model (64-DWORD budget) -------------------------------------
+;;;
+;;; Weighs SetGraphicsRoot32BitConstants (ceil(bytes/4) DWORDs) vs
+;;; SetGraphicsRootConstantBufferView (2 DWORDs, 0 descriptor heap writes) vs
+;;; SetGraphicsRootDescriptorTable (1 DWORD shared) + CreateConstantBufferView
+;;; within D3D12's 64-DWORD root signature budget, priced from *COST-GPU* with
+;;; clean generic fallbacks when unmeasured.
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+
+  (defparameter *dx12-root-signature-max-dwords* 64
+    "Direct3D 12 root signature hard limit in 32-bit DWORDs")
+
+  (defun dx12-binding-plan (banks &key (model *cost-gpu*) (budget *dx12-root-signature-max-dwords*)
+                                       (reserved-dwords 0) (allow-root-constants t)
+                                       (max-root-constant-bytes 16))
+    "Allocate D3D12 root-signature slots for BANKS within BUDGET (default 64 DWORDs).
+     Each bank is a plist (:id N :bytes B :churn C [:kind :cbv|:srv|:uav|:sampler]).
+     Promotes highest-savings-per-DWORD CB banks to root 32-bit constants (ceil(B/4)
+     DWORDs) or root CBVs (2 DWORDs), spilling remaining banks into a 1-DWORD CBV
+     descriptor table priced with CreateConstantBufferView + SetGraphicsRootDescriptorTable."
+    (let* ((m (and model (find-cost-model model nil)))
+           (has-fits (and m (not (null (costm-commands m)))))
+           (avail-budget (max 0 (- budget reserved-dwords)))
+           (root-cbv-ns (and has-fits
+                             (or (dx12-measured-command-ns m "vkCmdBindDescriptorBuffersEXT+Offsets"
+                                                           :group "bind buffers + set offsets [trivial]")
+                                 (dx12-measured-command-ns m "vkCmdPushDescriptorSetKHR"
+                                                           :group "1 UBO, alternate offsets [trivial]"))))
+           (table-set-ns (and has-fits
+                              (dx12-measured-command-ns m "vkCmdBindDescriptorSets"
+                                                        :group "alone" :counts '(:sets 1))))
+           (root-cbv-ps (if root-cbv-ns (max 1 (round (* root-cbv-ns 1000.0d0))) 15000))
+           (table-set-ps (if table-set-ns (max 1 (round (* table-set-ns 1000.0d0))) 24000))
+           (cbv-create-ps (max 1 (round (* table-set-ps 3) 4)))
+           (per-table-bank-ps (+ cbv-create-ps table-set-ps)))
+      (flet ((root-const-ps (bytes)
+               (let ((ns (and has-fits
+                              (dx12-measured-command-ns m "vkCmdPushConstants"
+                                                        :group "alone" :counts (list :bytes bytes)))))
+                 (if ns
+                     (max 1 (round (* ns 1000.0d0)))
+                     (+ 12000 (* (max 0 bytes) 60))))))
+        (let ((candidates nil)
+              (table-only nil)
+              (idx 0))
+          (dolist (b banks)
+            (let* ((id (or (getf b :id) idx))
+                   (bytes (or (getf b :bytes) 256))
+                   (churn (max 1 (or (getf b :churn) 1)))
+                   (kind (or (getf b :kind) :cbv))
+                   (tbl-cost (* churn per-table-bank-ps)))
+              (incf idx)
+              (if (eq kind :cbv)
+                  (let* ((rc-dwords (max 1 (ceiling bytes 4)))
+                         (rc-ok (and allow-root-constants
+                                     (> bytes 0)
+                                     (<= bytes max-root-constant-bytes)))
+                         (rc-cost (and rc-ok (* churn (root-const-ps bytes))))
+                         (cbv-cost (* churn root-cbv-ps))
+                         (use-rc (and rc-ok (< rc-cost cbv-cost) (< rc-cost tbl-cost)))
+                         (tier (if use-rc :root-constants :root-cbv))
+                         (dwords (if use-rc rc-dwords 2))
+                         (cmd (if use-rc
+                                  "ID3D12GraphicsCommandList::SetGraphicsRoot32BitConstants"
+                                  "ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView"))
+                         (cost (if use-rc rc-cost cbv-cost))
+                         (savings (max 0 (- tbl-cost cost))))
+                    (push (list :id id :bytes bytes :churn churn :kind kind
+                                :tier tier :dwords dwords :command cmd
+                                :cost-ps cost :table-cost-ps tbl-cost
+                                :savings savings :ratio (/ (float savings 1.0d0) dwords))
+                          candidates))
+                  (push (list :id id :bytes bytes :churn churn :kind kind
+                              :tier :cbv-table :dwords 0
+                              :command "ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable"
+                              :cost-ps tbl-cost :table-cost-ps tbl-cost)
+                        table-only))))
+          (setq candidates
+                (stable-sort (nreverse candidates)
+                             (lambda (a b)
+                               (let ((ra (getf a :ratio)) (rb (getf b :ratio)))
+                                 (cond ((> ra rb) t)
+                                       ((< ra rb) nil)
+                                       ((> (getf a :churn) (getf b :churn)) t)
+                                       ((< (getf a :churn) (getf b :churn)) nil)
+                                       (t (< (getf a :id) (getf b :id))))))))
+          (let* ((all-root-dwords (reduce #'+ candidates :key (lambda (c) (getf c :dwords)) :initial-value 0))
+                 (needs-table (or (not (null table-only)) (> all-root-dwords avail-budget)))
+                 (root-budget (if needs-table (max 0 (- avail-budget 1)) avail-budget))
+                 (used-root 0)
+                 (promoted nil)
+                 (spilled (nreverse table-only))
+                 (root-cbv-count 0)
+                 (root-const-count 0))
+            (dolist (c candidates)
+              (let ((dw (getf c :dwords)))
+                (if (and (> (getf c :savings) 0) (<= (+ used-root dw) root-budget))
+                    (progn
+                      (incf used-root dw)
+                      (if (eq (getf c :tier) :root-constants)
+                          (incf root-const-count)
+                          (incf root-cbv-count))
+                      (push (list :id (getf c :id) :bytes (getf c :bytes)
+                                  :churn (getf c :churn) :kind (getf c :kind)
+                                  :tier (getf c :tier) :dwords dw
+                                  :cost-ps (getf c :cost-ps)
+                                  :command (getf c :command))
+                            promoted))
+                    (push (list :id (getf c :id) :bytes (getf c :bytes)
+                                :churn (getf c :churn) :kind (getf c :kind)
+                                :tier :cbv-table :dwords 0
+                                :cost-ps (getf c :table-cost-ps)
+                                :command "ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable")
+                          spilled))))
+            (let* ((promoted-list (nreverse promoted))
+                   (spilled-list (nreverse spilled))
+                   (table-used (if spilled-list 1 0))
+                   (used-total (+ reserved-dwords used-root table-used))
+                   (assignments (append promoted-list spilled-list))
+                   (total-cost (reduce #'+ assignments :key (lambda (a) (getf a :cost-ps)) :initial-value 0))
+                   (all-table-cost (reduce #'+ banks
+                                           :key (lambda (b) (* (max 1 (or (getf b :churn) 1)) per-table-bank-ps))
+                                           :initial-value 0)))
+              (list :budget budget
+                    :used-dwords used-total
+                    :remaining-dwords (max 0 (- budget used-total))
+                    :total-cost-ps total-cost
+                    :table-cost-ps all-table-cost
+                    :root-cbv-count root-cbv-count
+                    :root-const-count root-const-count
+                    :table-count (length spilled-list)
+                    :model (and m (costm-name m))
+                    :assignments assignments))))))))
