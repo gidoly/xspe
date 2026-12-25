@@ -297,4 +297,31 @@
     (setf (gfx-ref src raster depth-negative-one) 1)
     (let ((k1 (gfx-hash-graphics-pipeline src (gfx-code topology triangle-list) 1)))
       (when (= k0 k1)
-        (error "core_gfx: gfx-hash-graphics-pipeline ignored depth-negative-one")))))
+        (error "core_gfx: gfx-hash-graphics-pipeline ignored depth-negative-one")))
+    ;; Verify bit-packed blend, stencil, vertex-attribute/divisor, and inactive-RTV trimming
+    (let ((kb0 (gfx-hash-graphics-pipeline dst (gfx-code topology triangle-list) 1)))
+      ;; Inactive color target slot beyond nrtv=1 must not perturb the hash
+      (setf (gfx-ref dst blend 3 enable) 1)
+      (unless (= kb0 (gfx-hash-graphics-pipeline dst (gfx-code topology triangle-list) 1))
+        (error "core_gfx: gfx-hash-graphics-pipeline perturbed by inactive color target"))
+      ;; Active color target blend change must change the hash
+      (setf (gfx-ref dst blend 0 enable) 1
+            (gfx-ref dst blend 0 src-color) 4)
+      (let ((kb1 (gfx-hash-graphics-pipeline dst (gfx-code topology triangle-list) 1)))
+        (when (= kb0 kb1)
+          (error "core_gfx: gfx-hash-graphics-pipeline ignored active blend state"))
+        ;; Stencil face change must change the hash
+        (setf (gfx-ref dst stencil test) 1
+              (gfx-ref dst stencil-face 1 pass-op) 3)
+        (let ((kb2 (gfx-hash-graphics-pipeline dst (gfx-code topology triangle-list) 1)))
+          (when (= kb1 kb2)
+            (error "core_gfx: gfx-hash-graphics-pipeline ignored stencil state"))
+          ;; Vertex attribute + instance divisor change must change the hash
+          (setf (gfx-ref dst vertex-attribute 0 enable) 1
+                (gfx-ref dst vertex-attribute 0 binding) 0
+                (gfx-ref dst vertex-attribute 0 offset) 16
+                (gfx-ref dst vertex-binding 0 input-rate) (gfx-code input-rate instance)
+                (gfx-ref dst vertex-binding 0 divisor) 2)
+          (let ((kb3 (gfx-hash-graphics-pipeline dst (gfx-code topology triangle-list) 1)))
+            (when (= kb2 kb3)
+              (error "core_gfx: gfx-hash-graphics-pipeline ignored vertex attribute / divisor"))))))))
