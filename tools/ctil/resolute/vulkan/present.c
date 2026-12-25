@@ -406,7 +406,7 @@ static struct {
 	   tex_pool[slot], which frame_begin empties once that slot's fence completes */
 	VkDescriptorPool tex_pool[FRAMES_IN_FLIGHT];
 	/* what the device takes (host_vk_on): the keys turned off, the extensions it was made with */
-	uint32_t off[64], noff, ext_on[32], next_on;
+	uint32_t off[64], noff, prefer[64], nprefer, ext_on[32], next_on;
 	uint32_t no_format;     /* render targets asked for with format 0 */
 	VkBuffer up_buf[UPLOAD_CHUNKS];
 	VkDeviceMemory up_mem[UPLOAD_CHUNKS];
@@ -1421,6 +1421,24 @@ static void turn_off(const char *k)
 		P.off[P.noff++] = key_hash(k);
 }
 
+static int key_preferred(const char *k)
+{
+	uint32_t h = key_hash(k), i;
+	for (i = 0; i < P.nprefer; i++)
+		if (P.prefer[i] == h)
+			return 1;
+	return 0;
+}
+
+static void mark_preferred(const char *k)
+{
+	const char *dot = strchr(k, '.');
+	if (!key_preferred(k) && P.nprefer < 64)
+		P.prefer[P.nprefer++] = key_hash(k);
+	if (dot && dot[1] && !key_preferred(dot + 1) && P.nprefer < 64)
+		P.prefer[P.nprefer++] = key_hash(dot + 1);
+}
+
 static const char *ban_system(void)
 {
 #if defined(__FreeBSD__)
@@ -1487,9 +1505,10 @@ static void vk_bans_apply(void)
 	}
 #endif
 	P.noff = 0;
+	P.nprefer = 0;
 	for (i = 0; i < sizeof vk_bans / sizeof vk_bans[0]; i++) {
 		const struct vk_ban *b = &vk_bans[i];
-		int holds = vk_ban_holds(b, &d), off = b->action[0] == 'o', avoidable = 0;
+		int holds = vk_ban_holds(b, &d), off = b->action[0] == 'o', prefer = b->action[0] == 'p', avoidable = 0;
 		if (holds < 0) {
 			fprintf(stderr, "present: driver table line for %s does not read (ScarletNX line %u)\n", b->key,
 				b->line);
@@ -1502,18 +1521,21 @@ static void vk_bans_apply(void)
 				avoidable = 1;
 		if (off)
 			turn_off(b->key);
+		else if (prefer)
+			mark_preferred(b->key);
 		{
 			unsigned maj = (unsigned)(d.driver_version >> 22);
 			unsigned min = d.driver_id == 4 ? (unsigned)(d.driver_version >> 14 & 0xffu)
 							: (unsigned)(d.driver_version >> 12 & 0x3ffu);
+			const char *verb = off ? "off" : (prefer ? "preferred" : "said");
 			if (b->line)
 				fprintf(stderr,
 					"present: %s %s on this driver (%s %u.%u): it %s (%s; ScarletNX extension_bans.txt:%u)%s\n",
-					b->key, off ? "off" : "said", dp.driverName, maj, min, b->breaks, b->source,
+					b->key, verb, dp.driverName, maj, min, b->breaks, b->source,
 					b->line, off && !avoidable ? "; xspe has no other way yet" : "");
 			else
 				fprintf(stderr, "present: %s %s on this driver (%s %u.%u): it %s (%s)%s\n",
-					b->key, off ? "off" : "said", dp.driverName, maj, min, b->breaks, b->source,
+					b->key, verb, dp.driverName, maj, min, b->breaks, b->source,
 					off && !avoidable ? "; xspe has no other way yet" : "");
 		}
 	}
@@ -3548,6 +3570,13 @@ uint32_t CTIL_N(host_vkp_key_off)(const char *key)
 {
 	char kbuf[256];
 	return key_off(ctil_kit_name(key, kbuf, sizeof kbuf)) ? 1u : 0u;
+}
+
+/* 1 when KEY is preferred on this device (a driver table "prefer" line), else 0 */
+uint32_t CTIL_N(host_vkp_key_preferred)(const char *key)
+{
+	char kbuf[256];
+	return key_preferred(ctil_kit_name(key, kbuf, sizeof kbuf)) ? 1u : 0u;
 }
 
 /* a line on stderr: what depends on the device (the GPU tests compare stdout) */

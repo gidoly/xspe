@@ -187,7 +187,7 @@
     #:sx-ctl-else #:sx-ctl-end #:sx-loop-enter #:sx-loop-cond #:sx-loop-cont #:sx-loop-exit
     ;; the device layer (hosts.lisp), declared once for every machine
     #:host-vkp-title #:host-vkp-title-fact #:*ref-title* #:host-vkp-video-mode #:host-vkp-surface-size
-    #:*ref-surface-size* #:host-vkp-show-rect #:host-vkp-open #:host-vkp-close #:host-vkp-device #:host-vkp-pipeline-layout #:host-vkp-format-features #:host-vkp-key-off #:host-vkp-say #:*ref-missing-formats* #:host-vkp-say-depth-formats #:host-vkp-texture-pool #:host-vkp-texture-set-layout #:host-vkp-poll
+    #:*ref-surface-size* #:host-vkp-show-rect #:host-vkp-open #:host-vkp-close #:host-vkp-device #:host-vkp-pipeline-layout #:host-vkp-format-features #:host-vkp-key-off #:host-vkp-key-preferred #:host-vkp-say #:*ref-missing-formats* #:host-vkp-say-depth-formats #:host-vkp-texture-pool #:host-vkp-texture-set-layout #:host-vkp-poll
     #:host-vkp-image #:host-vkp-image-layers #:host-vkp-image-view #:host-vkp-image-layer-view #:host-vkp-upload-buffer #:host-vkp-upload-size #:host-vkp-upload-chunk #:host-vkp-upload-cached
     #:host-vkp-vram-visible #:host-vkp-present-direct #:host-vkp-set-present-direct #:host-vkp-frame-dump #:host-vkp-set-frame-dump #:host-vkp-sync-writeback #:host-vkp-now-ns
     #:host-vkp-host-mem-import-align #:host-vkp-import-host-buffer #:host-vkp-free-imported-buffer

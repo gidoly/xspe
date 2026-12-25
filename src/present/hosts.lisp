@@ -141,6 +141,10 @@
 ;; else 0. The reference device turns nothing off
 (defhost host-vkp-key-off ((key string)) u32 0)
 
+;; 1 when the presenter marked KEY preferred (a driver table "prefer" line, tools/ctil/resolute/vulkan/bans.h),
+;; else 0. The reference device prefers nothing
+(defhost host-vkp-key-preferred ((key string)) u32 0)
+
 ;; a line S on the error stream (here the output): what depends on the device
 (defhost host-vkp-say ((s string)) nil
   (write-string s) (terpri)

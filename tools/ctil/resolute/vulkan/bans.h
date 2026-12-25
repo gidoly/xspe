@@ -9,14 +9,15 @@
  *         and host_vk_on answers 0 for the key, so that the description's planner takes another plan
  *         (src/isa/vk/cost.lisp, VK-OP-CASE). A key that no plan can do without is said, with "xspe has
  *         no other way yet".
- *   warn  the line is said in the log; nothing changes.
+ *   warn    the line is said in the log; nothing changes.
+ *   prefer  the key is preferred on that driver: recorded in *DRIVER-BANS* (driver-preferred) so the
+ *           planner can prefer it without turning anything off.
  *
  * Every line that holds for the device is said one time when the device is made (vk_bans_apply).
  * --vk-off <key>,<key>... turns keys off as an "off" line does (a test of the other plans).
  *
  * The lines are ScarletNX's (extension_bans.txt at 9ef32632d; docs/refs.md [SCARLETNX-BANS]): the ones
- * whose key the presenter or the translated programs use, with ScarletNX's line number. ScarletNX's
- * "prefer" lines are not taken: no plan here takes a driver's preference yet. The versions use
+ * whose key the presenter or the translated programs use, with ScarletNX's line number. The versions use
  * ScarletNX's numbering of each driver: NVIDIA's A.B.C[.D] (10, 8, 8, 6 bits), Intel's Windows driver
  * the last two of its four numbers (18 and 14 bits), MoltenVK's A.B.C (A x 10000 + B x 100 + C), every
  * other driver VK_MAKE_VERSION's A.B.C (10, 10, 12 bits).
@@ -112,6 +113,27 @@ static const struct vk_ban vk_bans[] = {
 	{ "VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT", "off", "amd-proprietary", "*", "linux",
 	  "runs on amdgpu on Linux, which looks up the pages of every user-pointer buffer in each submission again",
 	  "ScarletNX extension_bans.txt (untested)", 178 },
+	{ "VK_EXT_vertex_input_dynamic_state", "off", "nvidia", "< 580.119.02", "any",
+	  "breaks dynamic vertex input",
+	  "Eden PR 3379 (9b1f6801a5, 2026-02-05)", 60 },
+	{ "shaderDenormPreserveFloat16", "off", "nvidia", "*", "any",
+	  "lets 16-bit DenormPreserve keep 32-bit denormals too, over 32-bit DenormFlushToZero",
+	  "vkd3d-proton device.c:10180", 77 },
+	{ "Location", "prefer", "nvidia", "*", "any",
+	  "interpolates clipped-primitive fragment inputs with position precision, needing no varying pass",
+	  "Eden PR 4575; ScarletNX 153da38c63 (2026-11-10)", 82 },
+	{ "VK_KHR_present_id2", "off", "nvidia", "< 595.0.0", "any",
+	  "hangs at first frames with present_id2 and present_wait2 (590.48, Smooth Motion)",
+	  "DXVK dxvk_device_info.cpp:610, issue 5507", 100 },
+	{ "VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock", "prefer", "nvidia", "*", "any",
+	  "runs a feedback draw's capture in an interlock faster than drawing twice (RTX 4090)",
+	  "ScarletNX 242c613fe7 (2026-11-13)", 119 },
+	{ "VK_EXT_descriptor_heap", "off", "nvidia", "< 595.84.0", "any",
+	  "runs descriptor heaps slower than its later drivers do",
+	  "DXVK dxvk_device_info.cpp:506 (b5fadf8e5a, 2026-06-18)", 127 },
+	{ "VK_EXT_depth_clamp_control", "off", "nvidia", "*", "any",
+	  "lists depthClampControl but gives no vkCmdSetDepthClampRangeEXT (620.70.06, 621.01)",
+	  "ScarletNX #2280 (621.01 Windows, 620.70.06 Linux)", 166 },
 };
 
 /* the keys an "off" line can turn off with another plan left: the rest are said with "xspe has no
@@ -123,6 +145,8 @@ static const char *const vk_ban_avoidable[] = {
 	"vkCmdPushDescriptorSet", "OpSRem", "textureCompressionBC", "textureCompressionASTC_LDR",
 	"textureCompressionETC2", "VK_FORMAT_EAC_R11_SNORM_BLOCK", "VK_FORMAT_EAC_R11G11_SNORM_BLOCK",
 	"VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT",
+	"VK_EXT_vertex_input_dynamic_state", "shaderDenormPreserveFloat16",
+	"VK_KHR_present_id2", "VK_EXT_descriptor_heap", "VK_EXT_depth_clamp_control",
 };
 
 /* the table's driver names, by VkDriverId (ScarletNX's names) */

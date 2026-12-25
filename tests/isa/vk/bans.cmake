@@ -39,18 +39,35 @@ function(check_holding label drv ver sys expected)
     endif()
 endfunction()
 
-check_holding("nvidia 621.01 windows" nvidia 621.01 windows "vkCmdClearAttachments:warn OpSRem:off")
-check_holding("nvidia 620.85.02 linux" nvidia 620.85.02 linux "vkCmdClearAttachments:warn OpSRem:off")
-check_holding("nvidia 580.105 freebsd" nvidia 580.105 freebsd "vkCmdClearAttachments:warn")
+check_holding("nvidia 621.01 windows" nvidia 621.01 windows
+    "vkCmdClearAttachments:warn OpSRem:off shaderDenormPreserveFloat16:off Location:prefer VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock:prefer VK_EXT_depth_clamp_control:off")
+check_holding("nvidia 620.85.02 linux" nvidia 620.85.02 linux
+    "vkCmdClearAttachments:warn OpSRem:off shaderDenormPreserveFloat16:off Location:prefer VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock:prefer VK_EXT_depth_clamp_control:off")
+check_holding("nvidia 595.84.0 windows" nvidia 595.84.0 windows
+    "vkCmdClearAttachments:warn shaderDenormPreserveFloat16:off Location:prefer VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock:prefer VK_EXT_depth_clamp_control:off")
+check_holding("nvidia 595.83.0 windows" nvidia 595.83.0 windows
+    "vkCmdClearAttachments:warn shaderDenormPreserveFloat16:off Location:prefer VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock:prefer VK_EXT_descriptor_heap:off VK_EXT_depth_clamp_control:off")
+check_holding("nvidia 594.99.0 windows" nvidia 594.99.0 windows
+    "vkCmdClearAttachments:warn shaderDenormPreserveFloat16:off Location:prefer VK_KHR_present_id2:off VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock:prefer VK_EXT_descriptor_heap:off VK_EXT_depth_clamp_control:off")
+check_holding("nvidia 580.119.02 linux" nvidia 580.119.02 linux
+    "vkCmdClearAttachments:warn shaderDenormPreserveFloat16:off Location:prefer VK_KHR_present_id2:off VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock:prefer VK_EXT_descriptor_heap:off VK_EXT_depth_clamp_control:off")
+check_holding("nvidia 580.105 freebsd" nvidia 580.105 freebsd
+    "vkCmdClearAttachments:warn VK_EXT_vertex_input_dynamic_state:off shaderDenormPreserveFloat16:off Location:prefer VK_KHR_present_id2:off VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock:prefer VK_EXT_descriptor_heap:off VK_EXT_depth_clamp_control:off")
 check_holding("turnip 26.2.99 android" turnip 26.2.99 android
     "OpConvertSToF:off OpConvertUToF:off Fma:warn OpImageSampleExplicitLod:warn VK_EXT_custom_border_color:warn")
 check_holding("lavapipe 0.0.1 freebsd" lavapipe 0.0.1 freebsd "")
 
-# 2. Generate vklimits.lisp with DRIVER="nvidia 621.01" (banned), "turnip 26.2.99" (OpConvert*ToF), and DRIVER="" (unbanned)
-foreach(case banned turnip unbanned)
+# 2. Generate vklimits.lisp with NVIDIA versions (621.01, 595.83.0, 580.105), turnip, and unbanned
+foreach(case banned nv595_83 nv580_105 turnip unbanned)
     if(case STREQUAL "banned")
         set(drv "nvidia 621.01")
         set(sys Windows)
+    elseif(case STREQUAL "nv595_83")
+        set(drv "nvidia 595.83.0")
+        set(sys Windows)
+    elseif(case STREQUAL "nv580_105")
+        set(drv "nvidia 580.105")
+        set(sys Linux)
     elseif(case STREQUAL "turnip")
         set(drv "turnip 26.2.99")
         set(sys Android)

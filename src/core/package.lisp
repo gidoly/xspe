@@ -67,7 +67,7 @@
     #:cost-class-entry #:cost-model-classes #:cost-model-prop #:join-xfer-count #:expr-field-range
     #:cost-units #:cost-key-hash
     #:defcostkinds #:*cost-kinds* #:cost-kind-units #:defvkcost #:defapicall #:*api-call-fields* #:*api-calls* #:register-api-call #:api-call-props #:costm-commands #:cost-command-groups #:cost-fit-price #:cost-command-price
-    #:*driver-bans* #:driver-banned #:driver-ban
+    #:*driver-bans* #:driver-banned #:driver-preferred #:driver-ban
     #:defdeparture #:*departures* #:*departure-driver* #:*departure-version* #:*departure-chip*
     #:departure-active-p #:find-departure #:apply-departures-to-tiles
     #:unmeasured-departures #:report-unmeasured-departures

@@ -848,11 +848,21 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defvar *driver-bans* nil "(line action kind name breaks) of each ban that holds for the build's driver")
 
-  (defun driver-banned (kind name)
-    "the ban line (or t when line is 0) of an off ban on NAME of KIND, or nil"
-    (let ((b (find-if (lambda (b) (and (eq (second b) :off) (eq (third b) kind) (string= (fourth b) name)))
+  (defun driver-ban-match (action kind name)
+    (let ((b (find-if (lambda (b)
+                        (and (eq (second b) action)
+                             (or (null kind) (eq (third b) kind))
+                             (string= (fourth b) name)))
                       *driver-bans*)))
-      (and b (or (first b) 0)))))
+      (and b (or (first b) 0))))
+
+  (defun driver-banned (kind name)
+    "the ban line (or 0 when line is 0) of an :off ban on NAME of KIND, or nil"
+    (driver-ban-match :off kind name))
+
+  (defun driver-preferred (kind name)
+    "the ban line (or 0 when line is 0) of a :prefer rule on NAME of KIND, or nil"
+    (driver-ban-match :prefer kind name)))
 
 (defmacro driver-ban (line action kind name breaks)
   "record a configure-time driver ban in *DRIVER-BANS* (vklimits.lisp)"

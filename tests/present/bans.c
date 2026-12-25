@@ -50,7 +50,8 @@ int main(void)
 		d.system = "linux";
 		snprintf(what, sizeof what, "line %u (%s) reads", vk_bans[i].line, vk_bans[i].key);
 		CHECK(d.driver_id != 0 && vk_ban_holds(&vk_bans[i], &d) >= 0, what);
-		CHECK(!strcmp(vk_bans[i].action, "off") || !strcmp(vk_bans[i].action, "warn"), what);
+		CHECK(!strcmp(vk_bans[i].action, "off") || !strcmp(vk_bans[i].action, "warn") ||
+		      !strcmp(vk_bans[i].action, "prefer"), what);
 	}
 	/* the numberings */
 	CHECK(vk_ban_version(4, "535.104.5", 9, &v) && v == (535u << 22 | 104u << 14 | 5u << 6), "nvidia 535.104.5");
@@ -97,9 +98,33 @@ int main(void)
 	CHECK(!strncmp(holding("turnip", VMAKE(26, 2, 99), "android"), "OpConvertSToF:85 OpConvertUToF:86 ", 34),
 	      "turnip 26.2.99");
 	CHECK(!strcmp(holding("lavapipe", VMAKE(0, 0, 1), "freebsd"), ""), "lavapipe");
-	CHECK(!strcmp(holding("nvidia", 580u << 22 | 105u << 14, "freebsd"), "vkCmdClearAttachments:202"), "nvidia 580.105");
-	CHECK(!strcmp(holding("nvidia", 621u << 22 | 1u << 14, "windows"), "vkCmdClearAttachments:202 OpSRem:0"),
+	CHECK(!strcmp(holding("nvidia", 580u << 22 | 105u << 14, "freebsd"),
+		      "vkCmdClearAttachments:202 VK_EXT_vertex_input_dynamic_state:60 shaderDenormPreserveFloat16:77 "
+		      "Location:82 VK_KHR_present_id2:100 "
+		      "VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock:119 VK_EXT_descriptor_heap:127 "
+		      "VK_EXT_depth_clamp_control:166"),
+	      "nvidia 580.105");
+	CHECK(!strcmp(holding("nvidia", 621u << 22 | 1u << 14, "windows"),
+		      "vkCmdClearAttachments:202 OpSRem:0 shaderDenormPreserveFloat16:77 Location:82 "
+		      "VK_EXT_fragment_shader_interlock.fragmentShaderPixelInterlock:119 "
+		      "VK_EXT_depth_clamp_control:166"),
 	      "nvidia 621.01");
+	/* NVIDIA version boundaries: vertex_input_dynamic_state < 580.119.02, present_id2 < 595.0.0,
+	 * descriptor_heap < 595.84.0 */
+	CHECK(strstr(holding("nvidia", 580u << 22 | 119u << 14 | 1u << 6, "linux"),
+		     "VK_EXT_vertex_input_dynamic_state:60") != NULL,
+	      "nvidia 580.119.01 bans vertex_input_dynamic_state");
+	CHECK(strstr(holding("nvidia", 580u << 22 | 119u << 14 | 2u << 6, "linux"),
+		     "VK_EXT_vertex_input_dynamic_state:60") == NULL,
+	      "nvidia 580.119.02 allows vertex_input_dynamic_state");
+	CHECK(strstr(holding("nvidia", 594u << 22 | 99u << 14, "windows"), "VK_KHR_present_id2:100") != NULL,
+	      "nvidia 594.99 bans present_id2");
+	CHECK(strstr(holding("nvidia", 595u << 22, "windows"), "VK_KHR_present_id2:100") == NULL,
+	      "nvidia 595.0 allows present_id2");
+	CHECK(strstr(holding("nvidia", 595u << 22 | 83u << 14, "windows"), "VK_EXT_descriptor_heap:127") != NULL,
+	      "nvidia 595.83 bans descriptor_heap");
+	CHECK(strstr(holding("nvidia", 595u << 22 | 84u << 14, "windows"), "VK_EXT_descriptor_heap:127") == NULL,
+	      "nvidia 595.84 allows descriptor_heap");
 	CHECK(!strcmp(holding("radv", VMAKE(26, 2, 6), "linux"),
 		      "VK_FORMAT_EAC_R11_SNORM_BLOCK:0 VK_FORMAT_EAC_R11G11_SNORM_BLOCK:0 "
 		      "VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT:176"),

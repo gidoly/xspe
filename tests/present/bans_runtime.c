@@ -114,29 +114,32 @@ int main(int argc, char **argv)
 	{
 		static const char *const old_nv[] = { "OpSRem", "nvidia 621.1.00", "nvidia 580.105.00", "10de:2684",
 			"applied by build", "not needed by this driver" };
-		static const char *const turnip[] = { "OpSRem", "OpConvertSToF", "OpConvertUToF", "nvidia 621.1.00",
-			"turnip 26.2.99", "5143:0601", "applied by build", "needed by this driver" };
-		static const char *const llvmpipe[] = { "OpSRem", "nvidia 621.1.00", "lavapipe 0.0.1" };
+		static const char *const turnip[] = { "OpSRem", "shaderDenormPreserveFloat16", "OpConvertSToF",
+			"OpConvertUToF", "nvidia 621.1.00", "turnip 26.2.99", "5143:0601", "applied by build",
+			"needed by this driver" };
+		static const char *const llvmpipe[] = { "OpSRem", "shaderDenormPreserveFloat16", "nvidia 621.1.00",
+			"lavapipe 0.0.1" };
 		run_case("nvidia621 match", &b, "nvidia", VNV(621, 1, 0), "windows", 0x10de, 0x2684, tmp, 0, NULL, 0);
 		run_case("nvidia621 vs nvidia580", &b, "nvidia", VNV(580, 105, 0), "windows", 0x10de, 0x2684, tmp, 1,
 			old_nv, sizeof old_nv / sizeof old_nv[0]);
-		run_case("nvidia621 vs turnip", &b, "turnip", VMAKE(26, 2, 99), "android", 0x5143, 0x0601, tmp, 3,
+		run_case("nvidia621 vs turnip", &b, "turnip", VMAKE(26, 2, 99), "android", 0x5143, 0x0601, tmp, 4,
 			turnip, sizeof turnip / sizeof turnip[0]);
-		run_case("nvidia621 vs lavapipe", &b, "lavapipe", VMAKE(0, 0, 1), "linux", 0x10005, 0, tmp, 1,
+		run_case("nvidia621 vs lavapipe", &b, "lavapipe", VMAKE(0, 0, 1), "linux", 0x10005, 0, tmp, 2,
 			llvmpipe, sizeof llvmpipe / sizeof llvmpipe[0]);
 	}
 #elif defined(CASE_TURNIP26)
 	{
-		static const char *const nv[] = { "OpConvertSToF", "OpConvertUToF", "OpSRem", "turnip 26.2.99",
-			"nvidia 621.1.00", "10de:2684", "applied by build", "needed by this driver" };
+		static const char *const nv[] = { "OpConvertSToF", "OpConvertUToF", "OpSRem",
+			"shaderDenormPreserveFloat16", "turnip 26.2.99", "nvidia 621.1.00", "10de:2684",
+			"applied by build", "needed by this driver" };
 		run_case("turnip26 match", &b, "turnip", VMAKE(26, 2, 99), "android", 0x5143, 0x0601, tmp, 0, NULL, 0);
-		run_case("turnip26 vs nvidia621", &b, "nvidia", VNV(621, 1, 0), "windows", 0x10de, 0x2684, tmp, 3, nv,
+		run_case("turnip26 vs nvidia621", &b, "nvidia", VNV(621, 1, 0), "windows", 0x10de, 0x2684, tmp, 4, nv,
 			sizeof nv / sizeof nv[0]);
 	}
 #elif defined(CASE_SPEC)
 	{
-		static const char *const nv[] = { "OpSRem", "nvidia 621.1.00", "10de:2684", "spec",
-			"needed by this driver", "not applied by build" };
+		static const char *const nv[] = { "OpSRem", "shaderDenormPreserveFloat16", "nvidia 621.1.00",
+			"10de:2684", "spec", "needed by this driver", "not applied by build" };
 		static const char *const turnip[] = { "OpConvertSToF", "OpConvertUToF", "turnip 26.2.99", "spec",
 			"needed by this driver", "not applied by build" };
 		static const char *const dev_cfg[] = { "OpConvertSToF", "OpConvertUToF", "OpSRem",
@@ -153,7 +156,7 @@ int main(int argc, char **argv)
 
 		run_case("spec vs lavapipe", &b, "lavapipe", VMAKE(0, 0, 1), "linux", 0x10005, 0, tmp, 0, NULL, 0);
 		run_case("spec vs radv", &b, "radv", VMAKE(26, 2, 6), "linux", 0x1002, 0x73df, tmp, 0, NULL, 0);
-		run_case("spec vs nvidia621", &b, "nvidia", VNV(621, 1, 0), "windows", 0x10de, 0x2684, tmp, 1, nv,
+		run_case("spec vs nvidia621", &b, "nvidia", VNV(621, 1, 0), "windows", 0x10de, 0x2684, tmp, 2, nv,
 			sizeof nv / sizeof nv[0]);
 		run_case("spec vs turnip", &b, "turnip", VMAKE(26, 2, 99), "android", 0x5143, 0x0601, tmp, 2, turnip,
 			sizeof turnip / sizeof turnip[0]);
