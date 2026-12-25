@@ -2004,6 +2004,19 @@ xspe_eval_test(isel_hostisa_vkpath ${XSPE_CORE} ${XSPE_VK} ${PROJECT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${XSPE_ISEL_HOSTISA}
     ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/platform/unix.lisp
     ${PROJECT_SOURCE_DIR}/src/hostisa/gpu/vk.lisp ${PROJECT_SOURCE_DIR}/tests/hostisa/vkpath.lisp)
+# Parameterized Vulkan wait pricing (*cost-gpu* first, lavapipe fallback) and timeline semaphore selection
+add_test(NAME isel_hostisa_vk_wait_timeline
+    COMMAND $<TARGET_FILE:ctil> --eval ${xspe_ctil_cache_args}
+        ${XSPE_CORE} ${XSPE_VK}
+        ${PROJECT_SOURCE_DIR}/src/isa/spirv/package.lisp
+        ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/mesa/lavapipe.lisp
+        ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/generic.lisp
+        ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/nvidia/ada/ad102.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_GRV} ${XSPE_ISEL_HOSTISA}
+        ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/platform/unix.lisp
+        ${PROJECT_SOURCE_DIR}/src/hostisa/gpu/vk.lisp
+        ${PROJECT_SOURCE_DIR}/tests/hostisa/vk_wait_timeline.lisp)
+set_tests_properties(isel_hostisa_vk_wait_timeline PROPERTIES PASS_REGULAR_EXPRESSION "PASS: vk_wait_timeline")
 # The PS2 vector units' upper instructions on x86-64 (src/isel/vux86.lisp): the auto pair, every
 # instruction searched, sampled and proved, the search in parts by the fixture isel_vux86_search
 # (tests/rec/tests.cmake, tests/rec/vuplans.lisp), whose files these are up to the test's own

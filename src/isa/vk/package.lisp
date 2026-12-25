@@ -29,5 +29,8 @@
     #:vk-emit-sampler #:vk-emit-image-view #:vk-texture-writes #:vk-emit-descriptors #:vk-destroy-sampler #:vk-destroy-image-view
     ;; the plans the device takes (cost.lisp)
     #:vk-on #:vk-op-case #:vk-op-plans #:host-vk-on #:vk-key-hash
+    ;; wait pricing and timeline semaphore capability (wait.lisp)
+    #:vk-wait-price-resolve #:vk-wait-cpu-ns #:vk-wait-refresh-prices
+    #:vk-timeline-semaphore-available-p #:vk-wait-feature #:vk-wait-available-p
     ;; a GPU's chip, family and cost model (gpus.lisp)
     #:vk-gpu-cost-model))
