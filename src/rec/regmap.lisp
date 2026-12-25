@@ -488,7 +488,12 @@
   (let* ((first (caar *rec-regmaps*))
          (state (and first (cdr (assoc first *rec-guest-states*)))))
     (if state (getf (guest-context first) :vgprs) 0)))
-(defmacro rec-word-bytes () (floor (host-layer (rec-host-key) :word-bits) 8))
+;; the bytes of a guest value that one host register holds. The SPU's layer has 32-bit words (its integers), and a register
+;; of its one file holds any guest value whole
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun rec-limb-bits (host)
+    (if (host-layer host :one-file) 64 (host-layer host :word-bits))))
+(defmacro rec-word-bytes () (floor (rec-limb-bits (rec-host-key)) 8))
 (defmacro rec-gpr-bits () (regmap-value :gpr-bits 64))
 (defmacro rec-slot-shift () (regmap-value :slot-shift 2))
 (defmacro rec-slot-bits () (if (build-has :rec-small) 16 (regmap-value :slot-bits 20)))

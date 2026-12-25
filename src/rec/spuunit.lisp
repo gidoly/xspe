@@ -132,7 +132,9 @@
 (defmacro rec-file-off (file n) (multiple-value-bind (at step) (spu-unit-place file) `(+ ,at (* ,step ,n))))
 (defmacro rec-file-width (file) (spu-guest-bits (list file)))
 (defmacro spu-unit-pc (key) (- (spu-slot (car (getf (find-control *spu-guest*) key))) +spu-state+))
-(defmacro spu-unit-gpr-base () (values (spu-unit-place (spu-guest-gprs))))
+;; the slot's start: REC-GPR-OFF adds where the register's own bytes lie in it (SPU-UNIT-PLACE has that already)
+(defmacro spu-unit-gpr-base () (- (values (spu-slot (core::rf-slot (spu-guest-file (list (spu-guest-gprs)))))) +spu-state+))
+(defmacro spu-unit-gpr-bytes () (find (ceiling (spu-guest-bits (list (spu-guest-gprs))) 8) '(1 2 4 8 16) :test #'<=))
 (defmacro spu-unit-gpr-stride () (nth-value 1 (spu-unit-place (spu-guest-gprs))))
 (defmacro code-pc (pc) "the guest's PC as the code has it: a word's place" `(logand ,pc +spu-unit-code-mask+))
 (defmacro spu-unit-code-at () (first (spu-unit-has :code)))
@@ -292,7 +294,7 @@
 (defconstant +spu-unit-most+ 48 "the instructions of a block")
 
 (defun spu-unit-start ()
-  (setq *rec-counting* 1 *rec-temps-max* 0 *rec-reserved* 0 *rec-gpr-base* (spu-unit-gpr-base) *rec-gpr-stride* (spu-unit-gpr-stride) *rec-spill-base* +spu-unit-spill+ *rec-pc-at* #xFF0 *rec-npc-at* #xFF4
+  (setq *rec-counting* 1 *rec-temps-max* 0 *rec-reserved* 0 *rec-gpr-base* (spu-unit-gpr-base) *rec-gpr-bytes* (spu-unit-gpr-bytes) *rec-gpr-stride* (spu-unit-gpr-stride) *rec-spill-base* +spu-unit-spill+ *rec-pc-at* #xFF0 *rec-npc-at* #xFF4
         *rec-spu-at* +spu-program+)
   (dotimes (g *rec-gprs-held*) (setf (aref *rec-uses* g) 0))
   (rec-vbegin-block)

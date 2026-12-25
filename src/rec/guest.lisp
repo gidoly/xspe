@@ -61,7 +61,7 @@
   (defun rec-guest-name (prefix suffix)
     (intern (concatenate 'string (symbol-name prefix) "-" suffix) :rec))
 
-  (defun rec-guest-slot-limb (slot state &optional (limb-bits (host-layer (rec-host-key) :word-bits)))
+  (defun rec-guest-slot-limb (slot state &optional (limb-bits (rec-limb-bits (rec-host-key))))
     "when SLOT names an upper limb (-HI or -L<k>, WIDE-HI-NAME) of a wider slot in STATE,
      return (values base-sym k limb-width)"
     (let* ((name (symbol-name slot))
@@ -100,7 +100,7 @@
                  (if (find (symbol-name slot) (core::struct-slot-specs state)
                            :key (lambda (s) (symbol-name (first s))) :test #'string=)
                      `(slot-offset ,state ,(intern (symbol-name slot) (symbol-package state)))
-                 (let ((limb-bits (host-layer (rec-host-key) :word-bits)))
+                 (let ((limb-bits (rec-limb-bits (rec-host-key))))
                    (multiple-value-bind (base k) (rec-guest-slot-limb slot state limb-bits)
                      (if base
                          `(+ (slot-offset ,state ,(intern (symbol-name base) (symbol-package state)))
