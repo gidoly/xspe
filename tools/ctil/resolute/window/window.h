@@ -358,11 +358,35 @@ int CTIL_N(win_vk_surface)(uint32_t w, VkInstance instance, VkSurfaceKHR *surfac
 int CTIL_N(win_dxgi_hwnd)(uint32_t w, void **out);
 #ifdef CTIL_WINDOW_WIN
 /* a DXGI swapchain on window W (win_raw): attaches/detaches IDXGISwapChain *SWAPCHAIN (takes a COM reference via
- * AddRef and Releases it on replacement, NULL detach, or win_close), records a Present with its PRESENT_COUNT
- * tagged via frame_next(), and updates frame_crtc / frame_vblank from DXGI GetFrameStatistics -> 0, or -1 refused
- * by name on stderr */
+ * AddRef and Releases it on replacement, NULL detach, or win_close; inspects DXGI_SWAP_CHAIN_DESC1 for
+ * ALLOW_TEARING and FRAME_LATENCY_WAITABLE_OBJECT, configuring SetMaximumFrameLatency(1) and caching the
+ * waitable handle), records a Present with its PRESENT_COUNT tagged via frame_next(), and updates frame_crtc /
+ * frame_vblank from DXGI GetFrameStatistics -> 0, or -1 refused by name on stderr */
 int CTIL_N(win_dxgi_swapchain)(uint32_t w, void *swapchain);
 int CTIL_N(win_dxgi_presented)(uint32_t w, uint32_t present_count);
+/* DXGI Flip Model + Independent Flip helpers (win_raw; refused in win_gdi):
+ * - win_dxgi_tearing_supported: 1 if IDXGIFactory5::CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING) is true
+ * - win_dxgi_create_swapchain: creates a DXGI_SWAP_EFFECT_FLIP_DISCARD swapchain for window W's HWND on
+ *   DEVICE_OR_QUEUE (using FACTORY_OR_NULL or creating one via CreateDXGIFactory1) with optional
+ *   DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT (SetMaximumFrameLatency(1) + GetFrameLatencyWaitableObject)
+ *   and DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING, disables Alt+Enter (DXGI_MWA_NO_ALT_ENTER), and attaches via
+ *   win_dxgi_swapchain -> 0, or -1 refused by name on stderr (win_raw owns *OUT_WAITABLE and closes it on
+ *   detach or win_close; callers must not CloseHandle(*OUT_WAITABLE))
+ * - win_dxgi_waitable: cached GetFrameLatencyWaitableObject HANDLE for window W's attached swapchain, or NULL
+ * - win_dxgi_present_flags: DXGI_PRESENT_ALLOW_TEARING when VSYNC_OFF && swapchain has ALLOW_TEARING && !fullscreen */
+int CTIL_N(win_dxgi_tearing_supported)(void);
+int CTIL_N(win_dxgi_create_swapchain)(uint32_t w, void *factory_or_null, void *device_or_queue,
+				      uint32_t width, uint32_t height, uint32_t format, uint32_t buffer_count,
+				      int want_waitable, int want_tearing,
+				      void **out_swapchain, uint32_t *out_flags, void **out_waitable);
+void *CTIL_N(win_dxgi_waitable)(uint32_t w);
+uint32_t CTIL_N(win_dxgi_present_flags)(uint32_t w, int vsync_off);
+/* Direct kernel vsync and raster scanline via gdi32.dll D3DKMT (win_raw; refused by name in win_gdi):
+ * - win_d3dkmt_wait_vblank: blocks on D3DKMTWaitForVerticalBlankEvent for window W's output, stamps win_vsync,
+ *   and writes monotonic QPC ns to *OUT_NS (if non-NULL) -> 0, or -1 refused by name on stderr
+ * - win_d3dkmt_scanline: queries D3DKMTGetScanLine for window W's output -> 0 with *IN_VBLANK and *SCANLINE, or -1 */
+int CTIL_N(win_d3dkmt_wait_vblank)(uint32_t w, uint64_t *out_ns);
+int CTIL_N(win_d3dkmt_scanline)(uint32_t w, int *in_vblank, uint32_t *scanline);
 #endif
 int CTIL_N(win_metal_layer)(uint32_t w, void **out);
 int CTIL_N(win_dmabuf_present)(uint32_t w, int fd, uint32_t width, uint32_t height, uint32_t stride, uint32_t fourcc);

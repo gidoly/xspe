@@ -2,8 +2,12 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Generic across Windows WDDM GPU vendors (NVIDIA d3dkmt_nv, and future AMD, Intel, Matrox backends).
-;;;; Struct layouts follow Win64 LLP64 and WDK <d3dkmthk.h> / [NVDRIVER-WIN] (src/common/abi/src/wddm.rs &
+;;;; Struct layouts follow Win64 LLP64 and WDK <d3dkmthk.h> [W32-D3DKMT] / [NVDRIVER-WIN] (src/common/abi/src/wddm.rs &
 ;;;; tools/live_wire_probe/src/main.rs). The C resolute is tools/ctil/resolute/d3dkmt.
+;;;;
+;;;; Live Windows 11 measurements (10.0.26300, QPC 10 MHz, 3840 x 2160 @ 60 Hz, NVIDIA GeForce RTX 4090, 2026-12-25):
+;;;; - D3DKMTGetScanLine (n=300):                     median    14300 ns (p99    37000 ns)
+;;;; - D3DKMTWaitForVerticalBlankEvent period (n=60): median 16667700 ns (p99 16757700 ns)
 
 (in-package :hostisa.d3dkmt)
 
@@ -126,6 +130,10 @@
   (hhw_queue :u32) (_pad0 :u32) (hw_queue_progress_fence_id :u64) (command_buffer :u64)
   (command_length :u32) (private_driver_data_size :u32) (p_private_driver_data :u64)
   (num_primaries :u32) (_pad1 :u32) (written_primaries :u64))
+(defwddm-struct d3dkmt_waitforverticalblankevent "D3DKMT_WAITFORVERTICALBLANKEVENT"
+  (hadapter :u32) (hdevice :u32) (vidpn_source_id :u32))
+(defwddm-struct d3dkmt_getscanline "D3DKMT_GETSCANLINE"
+  (hadapter :u32) (vidpn_source_id :u32) (in_vertical_blank :u8) (_pad0 :u8 3) (scan_line :u32))
 
 ;;; ---- Generic WDDM Constants ([NVDRIVER-WIN] wddm.rs & WDK d3dkmthk.h) ------------------------------
 
@@ -610,6 +618,24 @@
           (push (list :hwqueue hhw-queue cmd-va cmd-len fence-id) *d3dkmt-ref-submissions*))
         (setq *d3dkmt-ref-status* st)
         st)))
+(defhost host-d3dkmt-wait-vblank ((hadapter u32) (hdevice u32) (vidpn-source-id u32)) s32
+  (declare (ignore hdevice vidpn-source-id))
+  (if (or (eq *d3dkmt-ref-mode* :none) (= hadapter 0))
+      (sext 32 #xC00000BB)
+      (progn
+        (incf *d3dkmt-ref-ns* 16666667)
+        (setq *d3dkmt-ref-status* 0)
+        0)))
+(defhost host-d3dkmt-get-scanline ((hadapter u32) (vidpn-source-id u32) (out-off u32)) s32
+  (if (or (eq *d3dkmt-ref-mode* :none) (= hadapter 0))
+      (sext 32 #xC00000BB)
+      (progn
+        (host-d3dkmt-arg-set32 out-off hadapter)
+        (host-d3dkmt-arg-set32 (+ out-off 4) vidpn-source-id)
+        (host-d3dkmt-arg-set8 (+ out-off 8) 0)
+        (host-d3dkmt-arg-set32 (+ out-off 12) 1080)
+        (setq *d3dkmt-ref-status* 0)
+        0)))
 (defhost host-d3dkmt-last-status () s32 (sext 32 *d3dkmt-ref-status*))
 (defhost host-d3dkmt-last-error () u32 *d3dkmt-ref-err*)
 (defhost host-d3dkmt-last-bytes () u32 *d3dkmt-ref-bytes*)
@@ -823,6 +849,16 @@
   "Submit a command buffer via D3DKMTSubmitCommandToHwQueue on HHW-QUEUE -> NTSTATUS."
   (declare (type u32 hhw-queue cmd-len pdd-off pdd-size) (type u64 fence-id cmd-va))
   (host-d3dkmt-submit-command-to-hw-queue hhw-queue fence-id cmd-va cmd-len pdd-off pdd-size))
+
+(defun d3dkmt-wait-vblank (a vidpn-source-id)
+  "Wait for vertical blank on adapter A's VidPN source via D3DKMTWaitForVerticalBlankEvent -> NTSTATUS."
+  (declare (type d3dkmt-adapter a) (type u32 vidpn-source-id))
+  (host-d3dkmt-wait-vblank (d3da-hadapter a) (d3da-hdevice a) vidpn-source-id))
+
+(defun d3dkmt-get-scanline (a vidpn-source-id out-off)
+  "Query raster scanline on adapter A's VidPN source via D3DKMTGetScanLine into OUT-OFF -> NTSTATUS."
+  (declare (type d3dkmt-adapter a) (type u32 vidpn-source-id out-off))
+  (host-d3dkmt-get-scanline (d3da-hadapter a) vidpn-source-id out-off))
 
 (define-host-setting "D3DKMT_ADAPTER" "N"
   "the matching WDDM adapter by index (default: the first matching vendor adapter)"

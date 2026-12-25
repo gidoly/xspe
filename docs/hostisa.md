@@ -626,12 +626,13 @@ table a host in `src/hostisa/<option>/<host>.lisp`.
 | NVRM (Linux `/dev/nvidia*` ioctls, QMD v2.01/v2.03/v3.00, shared SASS kernels) | `src/hostisa/nvrm/` and `src/hostisa/gpu/nvrm.lisp` |
 | X11 (XCB, Present, MIT-SHM) | `src/hostisa/window/x11_xcb.lisp` |
 | SDL 3's window, offscreen, Android's surface control | `src/hostisa/window/{sdl3,none,android}.lisp` |
+| Windows' native window (win_raw: DXGI Flip Model, D3DKMT vblank/scanline, DIB StretchBlt) | `src/hostisa/window/win_raw.lisp` (measured live on RTX 4090) |
 | Windows 98's window (win_gdi: StretchBlt, PeekMessage) | `src/hostisa/window/win_gdi.lisp` (measured by `tests/hostisa/gdical.c`) |
 | Direct3D 8 (Windows 98's DirectX 8.1: LockRect, Present, DrawPrimitiveUP) | `src/hostisa/gpu/dx8.lisp` (measured by `tests/hostisa/d3d8cal.c`); its fixed-function calls in `src/hostisa/d3d8/` (`defcallapi`: the shared planner, `src/core/callplan.lisp`, inverts them for an abstract state; facts asked of the device by `tests/hostisa/d3d8clip.c`) |
 | the platforms' threads and waits (pthreads, fibers) | `src/hostisa/platform/{unix,dos,win32}.lisp` (DOS: VBE and the retrace; win32: Windows 98, measured by `tests/hostisa/w32cal.c`) |
 | kevent, epoll, io_uring, poll, select, event ports, /dev/poll, pollset | `src/hostisa/wait/<host>.lisp` |
 | input back ends | `src/hostisa/input/<host>.lisp` |
-| ALSA, OSS, PulseAudio, PipeWire, ASIO, FFmpeg, Win32 windowing (win_raw) | host-only, no table yet |
+| ALSA, OSS, PulseAudio, PipeWire, ASIO, FFmpeg | host-only, no table yet |
 
 **One vocabulary.** A call's waits are the same fields wherever it is
 described: `src/core/cost.lisp`'s `defapicall` (`*api-call-fields*`:

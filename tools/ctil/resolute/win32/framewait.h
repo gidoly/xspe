@@ -172,6 +172,16 @@ uint64_t CTIL_N(frame_next)(void) { return HF.seq; }
 
 uint64_t CTIL_N(frame_aimed)(void) { return HF.aimed; }
 
+/* Seed the vblank grid from a kernel vblank (D3DKMTWaitForVerticalBlankEvent) or DXGI GetFrameStatistics stamp
+ * without tagging a particular frame sequence, and inspect the learned refresh period / phase (monotonic QPC ns). */
+void CTIL_N(frame_vblank_seed)(uint64_t ns, uint64_t msc)
+{
+	CTIL_N(frame_vblank)(UINT64_MAX, ns, msc);
+}
+
+uint64_t CTIL_N(frame_vblank_period)(void) { return HF.period; }
+uint64_t CTIL_N(frame_vblank_phase)(void) { return HF.phase; }
+
 void CTIL_N(frame_vblank)(uint64_t seq, uint64_t ns, uint64_t msc)
 {
 	uint32_t k;

@@ -98,6 +98,9 @@ int32_t CTIL_N(host_d3dkmt_submit_command)(uint64_t commands_va, uint32_t comman
 					     uint32_t h_context, uint32_t pdd_off, uint32_t pdd_size);
 int32_t CTIL_N(host_d3dkmt_submit_command_to_hw_queue)(uint32_t h_hw_queue, uint64_t fence_id, uint64_t cmd_va,
 						       uint32_t cmd_len, uint32_t pdd_off, uint32_t pdd_size);
+/* Direct kernel vsync and raster scanline (D3DKMTWaitForVerticalBlankEvent, D3DKMTGetScanLine) */
+int32_t CTIL_N(host_d3dkmt_wait_vblank)(uint32_t h_adapter, uint32_t h_device, uint32_t vidpn_source_id);
+int32_t CTIL_N(host_d3dkmt_get_scanline)(uint32_t h_adapter, uint32_t vidpn_source_id, uint32_t out_off);
 
 /* Diagnostics and monotonic clock */
 int32_t CTIL_N(host_d3dkmt_last_status)(void);

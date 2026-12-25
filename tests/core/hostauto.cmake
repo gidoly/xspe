@@ -174,15 +174,15 @@ check_hosts(win-native-dx12-xcc
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=dx12;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${yes_sdl};-DXSPE_KIT_CC=xcc"
     "XSPE_AUDIO_HOST=auto resolved to asio because SDL 3 is not available with xcc.*HOSTS: win=win_raw in=rawinput_hid_xinput aud=asio med=lisp net=wsapoll file=iocp wait=native")
 
-# Windows native (sw) with archive SDL 3 bundle: resolves all three SDL 3 hosts from archive
+# Windows native (sw) with archive SDL 3 bundle: Win32-first window/input, SDL 3 audio from archive
 check_hosts(win-native-sw-bundle
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=sw;-DTEST_MODEL=native;-DTEST_WIN_MODEL=native;${no_sys_sdl};-DXSPE_SDL3_BUNDLE=${fake_bundle}"
-    "SDL 3 .archive.:.*HOSTS: win=sdl3 in=sdl3 aud=sdl3 med=lisp net=wsapoll file=iocp wait=native")
+    "SDL 3 .archive.:.*HOSTS: win=win_raw in=rawinput_hid_xinput aud=sdl3 med=lisp net=wsapoll file=iocp wait=native")
 
-# Windows CI (vk, with SDL3): widest coverage
+# Windows CI (vk, with SDL3): Win32-first window/input, SDL 3 audio
 check_hosts(win-ci-vk-sdl
     "-DTEST_SYS=Windows;-DTEST_CPU=x86;-DTEST_GPU=vk;-DTEST_MODEL=dynamic;-DTEST_WIN_MODEL=dynamic;${yes_sdl}"
-    "HOSTS: win=sdl3 in=sdl3 aud=sdl3 med=lisp net=wsapoll file=iocp wait=native")
+    "HOSTS: win=win_raw in=rawinput_hid_xinput aud=sdl3 med=lisp net=wsapoll file=iocp wait=native")
 
 # macOS native (mtl with SDL3)
 check_hosts(mac-native-mtl

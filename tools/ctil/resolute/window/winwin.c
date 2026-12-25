@@ -51,10 +51,27 @@
 #ifndef CTIL_WINDOW_GDI
 #include <dxgi.h>
 #if defined(__has_include)
+#if __has_include(<dxgi1_2.h>)
+#include <dxgi1_2.h>
+#define WINWIN_HAVE_DXGI1_2 1
+#endif
 #if __has_include(<dxgi1_3.h>)
 #include <dxgi1_3.h>
 #define WINWIN_HAVE_DXGI1_3 1
 #endif
+#if __has_include(<dxgi1_5.h>)
+#include <dxgi1_5.h>
+#define WINWIN_HAVE_DXGI1_5 1
+#endif
+#endif
+#ifndef DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT
+#define DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT 0x40u
+#endif
+#ifndef DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING
+#define DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING 0x800u
+#endif
+#ifndef DXGI_PRESENT_ALLOW_TEARING
+#define DXGI_PRESENT_ALLOW_TEARING 0x00000200u
 #endif
 #endif
 
@@ -111,9 +128,25 @@ static const wchar_t class_name[] = L"xspe-window";
 static const GUID w32_IID_IDXGIFactory1 = {
 	0x770aae78u, 0xf26fu, 0x4dbau, { 0xa8u, 0x29u, 0x25u, 0x3cu, 0x83u, 0xd1u, 0xb3u, 0x87u }
 };
+#ifdef WINWIN_HAVE_DXGI1_2
+static const GUID w32_IID_IDXGIFactory2 = {
+	0x50c83a1cu, 0xe072u, 0x4c48u, { 0x87u, 0xb0u, 0x36u, 0x30u, 0xfau, 0x36u, 0xa6u, 0xd0u }
+};
+static const GUID w32_IID_IDXGISwapChain1 = {
+	0x790a45f7u, 0x0d42u, 0x4876u, { 0x98u, 0x3au, 0x0au, 0x55u, 0xcfu, 0xe6u, 0xf4u, 0xaau }
+};
+#endif
 #ifdef WINWIN_HAVE_DXGI1_3
+static const GUID w32_IID_IDXGISwapChain2 = {
+	0xa8be2ac4u, 0x199fu, 0x4946u, { 0xb3u, 0x31u, 0x79u, 0x59u, 0x9fu, 0xb9u, 0x8du, 0xe7u }
+};
 static const GUID w32_IID_IDXGISwapChainMedia = {
 	0xdd95b90bu, 0xf05fu, 0x4f6au, { 0xbdu, 0x65u, 0x25u, 0xbfu, 0xb2u, 0x64u, 0xbdu, 0x84u }
+};
+#endif
+#ifdef WINWIN_HAVE_DXGI1_5
+static const GUID w32_IID_IDXGIFactory5 = {
+	0x7632e1f5u, 0xee65u, 0x4dcau, { 0x87u, 0xfdu, 0x84u, 0xcdu, 0x75u, 0xf8u, 0x83u, 0x8du }
 };
 #endif
 
@@ -143,26 +176,38 @@ typedef struct {
 
 typedef struct {
 	UINT hAdapter;
+	UINT VidPnSourceId;
+	BOOLEAN InVerticalBlank;
+	UINT ScanLine;
+} w32_kmt_scanline;
+
+typedef struct {
+	UINT hAdapter;
 } w32_kmt_close;
 
 typedef LONG (WINAPI *w32_kmt_open_gdi_fn)(w32_kmt_open_gdi *);
 typedef LONG (WINAPI *w32_kmt_open_hdc_fn)(w32_kmt_open_hdc *);
 typedef LONG (WINAPI *w32_kmt_wait_vb_fn)(w32_kmt_wait_vb *);
+typedef LONG (WINAPI *w32_kmt_scanline_fn)(w32_kmt_scanline *);
 typedef LONG (WINAPI *w32_kmt_close_fn)(w32_kmt_close *);
 
 static w32_create_dxgi_fn p_create_dxgi;
 static int dxgi_looked;
+static int dxgi_tearing_probed, dxgi_tearing_ok;
 static w32_dwm_flush_fn p_dwm_flush;
 static w32_dwm_comp_fn p_dwm_comp;
 static int dwm_looked;
 static w32_kmt_open_gdi_fn p_kmt_open_gdi;
 static w32_kmt_open_hdc_fn p_kmt_open_hdc;
 static w32_kmt_wait_vb_fn p_kmt_wait_vb;
+static w32_kmt_scanline_fn p_kmt_scanline;
 static w32_kmt_close_fn p_kmt_close;
 static int kmt_looked;
 
 #define DXGI_SEQS 32
 static IDXGISwapChain *dxgi_sc[CTIL_WIN_N];
+static uint32_t dxgi_flags[CTIL_WIN_N];
+static HANDLE dxgi_waitable[CTIL_WIN_N];
 static uint32_t dxgi_last_pc[CTIL_WIN_N];
 static uint32_t dxgi_pc_ring[CTIL_WIN_N][DXGI_SEQS];
 static uint64_t dxgi_seq_ring[CTIL_WIN_N][DXGI_SEQS];
@@ -235,6 +280,8 @@ static void load_kmt(void)
 				m, "D3DKMTOpenAdapterFromHdc");
 			p_kmt_wait_vb = (w32_kmt_wait_vb_fn)(void (*)(void))GetProcAddress(
 				m, "D3DKMTWaitForVerticalBlankEvent");
+			p_kmt_scanline = (w32_kmt_scanline_fn)(void (*)(void))GetProcAddress(
+				m, "D3DKMTGetScanLine");
 			p_kmt_close = (w32_kmt_close_fn)(void (*)(void))GetProcAddress(m, "D3DKMTCloseAdapter");
 		}
 		kmt_looked = 1;
@@ -402,22 +449,13 @@ static void kmt_close_win(uint32_t i)
 	memset(kmt_dev[i], 0, sizeof kmt_dev[i]);
 }
 
-static int kmt_wait_vblank(uint32_t i, uint64_t *out_ns)
+static int kmt_ensure_adapter(uint32_t i)
 {
 	MONITORINFOEXW mi;
 	WCHAR dev[32];
-	w32_kmt_wait_vb wv;
-	LONG st;
 	load_kmt();
-	if (!p_kmt_wait_vb || !p_kmt_close) {
-		if (!kmt_refused[i]) {
-			kmt_refused[i] = 1;
-			fprintf(stderr, "window: %s: gdi32.dll D3DKMTWaitForVerticalBlankEvent unavailable and no "
-				"DXGI GetFrameStatistics swapchain is active: frame_vblank unavailable\n",
-				CTIL_WINDOW_HOST);
-		}
+	if (!p_kmt_close)
 		return -1;
-	}
 	memset(&mi, 0, sizeof mi);
 	mi.cbSize = sizeof mi;
 	memset(dev, 0, sizeof dev);
@@ -473,6 +511,25 @@ static int kmt_wait_vblank(uint32_t i, uint64_t *out_ns)
 			return -1;
 		}
 	}
+	return 0;
+}
+
+static int kmt_wait_vblank(uint32_t i, uint64_t *out_ns)
+{
+	w32_kmt_wait_vb wv;
+	LONG st;
+	load_kmt();
+	if (!p_kmt_wait_vb || !p_kmt_close) {
+		if (!kmt_refused[i]) {
+			kmt_refused[i] = 1;
+			fprintf(stderr, "window: %s: gdi32.dll D3DKMTWaitForVerticalBlankEvent unavailable and no "
+				"DXGI GetFrameStatistics swapchain is active: frame_vblank unavailable\n",
+				CTIL_WINDOW_HOST);
+		}
+		return -1;
+	}
+	if (kmt_ensure_adapter(i) != 0)
+		return -1;
 	wv.hAdapter = kmt_adapter[i];
 	wv.hDevice = 0;
 	wv.VidPnSourceId = kmt_vidpn[i];
@@ -487,6 +544,39 @@ static int kmt_wait_vblank(uint32_t i, uint64_t *out_ns)
 		return -1;
 	}
 	*out_ns = CTIL_N(win_now_ns)();
+	return 0;
+}
+
+static int kmt_get_scanline(uint32_t i, int *in_vblank, uint32_t *scanline)
+{
+	w32_kmt_scanline sl;
+	LONG st;
+	load_kmt();
+	if (!p_kmt_scanline || !p_kmt_close) {
+		if (!kmt_refused[i]) {
+			kmt_refused[i] = 1;
+			fprintf(stderr, "window: %s: gdi32.dll D3DKMTGetScanLine unavailable\n", CTIL_WINDOW_HOST);
+		}
+		return -1;
+	}
+	if (kmt_ensure_adapter(i) != 0)
+		return -1;
+	memset(&sl, 0, sizeof sl);
+	sl.hAdapter = kmt_adapter[i];
+	sl.VidPnSourceId = kmt_vidpn[i];
+	st = p_kmt_scanline(&sl);
+	if (st != 0) {
+		if (!kmt_refused[i]) {
+			kmt_refused[i] = 1;
+			fprintf(stderr, "window: %s: D3DKMTGetScanLine failed (NTSTATUS 0x%08lx)\n",
+				CTIL_WINDOW_HOST, (unsigned long)st);
+		}
+		return -1;
+	}
+	if (in_vblank)
+		*in_vblank = sl.InVerticalBlank ? 1 : 0;
+	if (scanline)
+		*scanline = (uint32_t)sl.ScanLine;
 	return 0;
 }
 
@@ -959,6 +1049,11 @@ void CTIL_N(win_close)(uint32_t w)
 		IDXGISwapChain_Release(dxgi_sc[i]);
 		dxgi_sc[i] = NULL;
 	}
+	if (dxgi_waitable[i]) {
+		CloseHandle(dxgi_waitable[i]);
+		dxgi_waitable[i] = NULL;
+	}
+	dxgi_flags[i] = 0;
 	dxgi_ring_reset(i);
 	dxgi_last_pc[i] = 0;
 	kmt_close_win(i);
@@ -1180,15 +1275,261 @@ int CTIL_N(win_dxgi_swapchain)(uint32_t w, void *swapchain)
 	}
 	if (swapchain)
 		IDXGISwapChain_AddRef((IDXGISwapChain *)swapchain);
+	if (dxgi_waitable[i]) {
+		CloseHandle(dxgi_waitable[i]);
+		dxgi_waitable[i] = NULL;
+	}
 	if (dxgi_sc[i])
 		IDXGISwapChain_Release(dxgi_sc[i]);
 	dxgi_sc[i] = (IDXGISwapChain *)swapchain;
+	dxgi_flags[i] = 0;
 	dxgi_last_pc[i] = 0;
 	dxgi_stats_refused[i] = 0;
 	dxgi_ring_reset(i);
-	if (swapchain)
+	if (swapchain) {
+#ifdef WINWIN_HAVE_DXGI1_2
+		IDXGISwapChain1 *sc1 = NULL;
+		if (SUCCEEDED(IDXGISwapChain_QueryInterface(dxgi_sc[i], &w32_IID_IDXGISwapChain1,
+							    (void **)&sc1)) && sc1) {
+			DXGI_SWAP_CHAIN_DESC1 d1;
+			memset(&d1, 0, sizeof d1);
+			if (SUCCEEDED(IDXGISwapChain1_GetDesc1(sc1, &d1)))
+				dxgi_flags[i] = (uint32_t)d1.Flags;
+			IDXGISwapChain1_Release(sc1);
+		}
+#endif
+#ifdef WINWIN_HAVE_DXGI1_3
+		if (dxgi_flags[i] & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) {
+			IDXGISwapChain2 *sc2 = NULL;
+			if (SUCCEEDED(IDXGISwapChain_QueryInterface(dxgi_sc[i], &w32_IID_IDXGISwapChain2,
+								    (void **)&sc2)) && sc2) {
+				IDXGISwapChain2_SetMaximumFrameLatency(sc2, 1u);
+				dxgi_waitable[i] = IDXGISwapChain2_GetFrameLatencyWaitableObject(sc2);
+				IDXGISwapChain2_Release(sc2);
+			}
+		}
+#endif
 		crtc_kind_ask(i);
+	}
 	return 0;
+#endif
+}
+
+int CTIL_N(win_dxgi_tearing_supported)(void)
+{
+#if defined(CTIL_WINDOW_GDI) || !defined(WINWIN_HAVE_DXGI1_5)
+	return 0;
+#else
+	if (!dxgi_tearing_probed) {
+		IDXGIFactory1 *fac1 = NULL;
+		IDXGIFactory5 *fac5 = NULL;
+		BOOL ok = FALSE;
+		dxgi_tearing_probed = 1;
+		dxgi_tearing_ok = 0;
+		load_dxgi();
+		if (p_create_dxgi && SUCCEEDED(p_create_dxgi(&w32_IID_IDXGIFactory1, (void **)&fac1)) && fac1) {
+			if (SUCCEEDED(IDXGIFactory1_QueryInterface(fac1, &w32_IID_IDXGIFactory5,
+								   (void **)&fac5)) && fac5) {
+				if (SUCCEEDED(IDXGIFactory5_CheckFeatureSupport(
+					    fac5, DXGI_FEATURE_PRESENT_ALLOW_TEARING, &ok, sizeof ok)) && ok)
+					dxgi_tearing_ok = 1;
+				IDXGIFactory5_Release(fac5);
+			}
+			IDXGIFactory1_Release(fac1);
+		}
+	}
+	return dxgi_tearing_ok;
+#endif
+}
+
+int CTIL_N(win_dxgi_create_swapchain)(uint32_t w, void *factory_or_null, void *device_or_queue,
+				      uint32_t width, uint32_t height, uint32_t format, uint32_t buffer_count,
+				      int want_waitable, int want_tearing,
+				      void **out_swapchain, uint32_t *out_flags, void **out_waitable)
+{
+#if defined(CTIL_WINDOW_GDI) || !defined(WINWIN_HAVE_DXGI1_2)
+	(void)w;
+	(void)factory_or_null;
+	(void)device_or_queue;
+	(void)width;
+	(void)height;
+	(void)format;
+	(void)buffer_count;
+	(void)want_waitable;
+	(void)want_tearing;
+	if (out_swapchain)
+		*out_swapchain = NULL;
+	if (out_flags)
+		*out_flags = 0;
+	if (out_waitable)
+		*out_waitable = NULL;
+	fprintf(stderr, "window: %s: DXGI Flip Model swapchain creation unavailable in this build\n",
+		CTIL_WINDOW_HOST);
+	return -1;
+#else
+	uint32_t i = CTIL_WIN_I(w);
+	IDXGIFactory2 *fac2 = NULL;
+	int owned_fac = 0;
+	DXGI_SWAP_CHAIN_DESC1 scd;
+	IDXGISwapChain1 *sc1 = NULL;
+	HRESULT hr;
+	if (out_swapchain)
+		*out_swapchain = NULL;
+	if (out_flags)
+		*out_flags = 0;
+	if (out_waitable)
+		*out_waitable = NULL;
+	if (!window[i] || !device_or_queue || !out_swapchain) {
+		fprintf(stderr, "window: %s: win_dxgi_create_swapchain: invalid window %u or device\n",
+			CTIL_WINDOW_HOST, w);
+		return -1;
+	}
+	if (factory_or_null) {
+		hr = IUnknown_QueryInterface((IUnknown *)factory_or_null, &w32_IID_IDXGIFactory2, (void **)&fac2);
+		if (FAILED(hr) || !fac2) {
+			fprintf(stderr, "window: %s: QueryInterface(IDXGIFactory2) failed (HRESULT 0x%08lx)\n",
+				CTIL_WINDOW_HOST, (unsigned long)hr);
+			return -1;
+		}
+		owned_fac = 1;
+	} else {
+		IDXGIFactory1 *fac1 = NULL;
+		load_dxgi();
+		if (!p_create_dxgi) {
+			fprintf(stderr, "window: %s: dxgi.dll (CreateDXGIFactory1) unavailable\n", CTIL_WINDOW_HOST);
+			return -1;
+		}
+		hr = p_create_dxgi(&w32_IID_IDXGIFactory1, (void **)&fac1);
+		if (FAILED(hr) || !fac1) {
+			fprintf(stderr, "window: %s: CreateDXGIFactory1 failed (HRESULT 0x%08lx)\n",
+				CTIL_WINDOW_HOST, (unsigned long)hr);
+			return -1;
+		}
+		hr = IDXGIFactory1_QueryInterface(fac1, &w32_IID_IDXGIFactory2, (void **)&fac2);
+		IDXGIFactory1_Release(fac1);
+		if (FAILED(hr) || !fac2) {
+			fprintf(stderr, "window: %s: IDXGIFactory2 unavailable (HRESULT 0x%08lx)\n",
+				CTIL_WINDOW_HOST, (unsigned long)hr);
+			return -1;
+		}
+		owned_fac = 1;
+	}
+	memset(&scd, 0, sizeof scd);
+	scd.Width = width;
+	scd.Height = height;
+	scd.Format = (DXGI_FORMAT)(format ? format : (uint32_t)DXGI_FORMAT_B8G8R8A8_UNORM);
+	scd.SampleDesc.Count = 1;
+	scd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+	scd.BufferCount = buffer_count >= 2u ? buffer_count : 2u;
+	scd.Scaling = DXGI_SCALING_STRETCH;
+	scd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+	scd.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
+	if (want_tearing && CTIL_N(win_dxgi_tearing_supported)())
+		scd.Flags |= DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+	if (want_waitable)
+		scd.Flags |= DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+
+	hr = IDXGIFactory2_CreateSwapChainForHwnd(fac2, (IUnknown *)device_or_queue, window[i], &scd, NULL, NULL, &sc1);
+	if (FAILED(hr) && (scd.Flags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING)) {
+		scd.Flags &= ~(UINT)DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+		hr = IDXGIFactory2_CreateSwapChainForHwnd(fac2, (IUnknown *)device_or_queue, window[i], &scd, NULL,
+							  NULL, &sc1);
+	}
+	if (FAILED(hr) && (scd.Flags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT)) {
+		scd.Flags &= ~(UINT)DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+		hr = IDXGIFactory2_CreateSwapChainForHwnd(fac2, (IUnknown *)device_or_queue, window[i], &scd, NULL,
+							  NULL, &sc1);
+	}
+	if (FAILED(hr) || !sc1) {
+		fprintf(stderr, "window: %s: CreateSwapChainForHwnd(FLIP_DISCARD) failed (HRESULT 0x%08lx)\n",
+			CTIL_WINDOW_HOST, (unsigned long)hr);
+		if (owned_fac)
+			IDXGIFactory2_Release(fac2);
+		return -1;
+	}
+	IDXGIFactory2_MakeWindowAssociation(fac2, window[i], DXGI_MWA_NO_ALT_ENTER);
+	if (owned_fac)
+		IDXGIFactory2_Release(fac2);
+
+	if (CTIL_N(win_dxgi_swapchain)(w, sc1) != 0) {
+		IDXGISwapChain1_Release(sc1);
+		return -1;
+	}
+	*out_swapchain = (void *)sc1;
+	if (out_flags)
+		*out_flags = dxgi_flags[i] ? dxgi_flags[i] : (uint32_t)scd.Flags;
+	if (out_waitable)
+		*out_waitable = (void *)dxgi_waitable[i];
+	return 0;
+#endif
+}
+
+void *CTIL_N(win_dxgi_waitable)(uint32_t w)
+{
+#ifdef CTIL_WINDOW_GDI
+	(void)w;
+	return NULL;
+#else
+	return (void *)dxgi_waitable[CTIL_WIN_I(w)];
+#endif
+}
+
+uint32_t CTIL_N(win_dxgi_present_flags)(uint32_t w, int vsync_off)
+{
+#ifdef CTIL_WINDOW_GDI
+	(void)w;
+	(void)vsync_off;
+	return 0;
+#else
+	uint32_t i = CTIL_WIN_I(w);
+	BOOL fs_now = FALSE;
+	if (!vsync_off || !dxgi_sc[i] || !(dxgi_flags[i] & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING))
+		return 0;
+	if (SUCCEEDED(IDXGISwapChain_GetFullscreenState(dxgi_sc[i], &fs_now, NULL)) && fs_now)
+		return 0;
+	return DXGI_PRESENT_ALLOW_TEARING;
+#endif
+}
+
+int CTIL_N(win_d3dkmt_wait_vblank)(uint32_t w, uint64_t *out_ns)
+{
+#ifdef CTIL_WINDOW_GDI
+	(void)w;
+	(void)out_ns;
+	fprintf(stderr, "window: %s: GDI-only build (CTIL_WINDOW_GDI) has no D3DKMTWaitForVerticalBlankEvent\n",
+		CTIL_WINDOW_HOST);
+	return -1;
+#else
+	uint32_t i = CTIL_WIN_I(w);
+	uint64_t ns = 0;
+	if (!window[i]) {
+		fprintf(stderr, "window: %s: win_d3dkmt_wait_vblank: window %u is not open\n", CTIL_WINDOW_HOST, w);
+		return -1;
+	}
+	if (kmt_wait_vblank(i, &ns) != 0)
+		return -1;
+	CTIL_N(win_vsync)(i, ns, ++kmt_msc[i]);
+	if (out_ns)
+		*out_ns = ns;
+	return 0;
+#endif
+}
+
+int CTIL_N(win_d3dkmt_scanline)(uint32_t w, int *in_vblank, uint32_t *scanline)
+{
+#ifdef CTIL_WINDOW_GDI
+	(void)w;
+	(void)in_vblank;
+	(void)scanline;
+	fprintf(stderr, "window: %s: GDI-only build (CTIL_WINDOW_GDI) has no D3DKMTGetScanLine\n", CTIL_WINDOW_HOST);
+	return -1;
+#else
+	uint32_t i = CTIL_WIN_I(w);
+	if (!window[i]) {
+		fprintf(stderr, "window: %s: win_d3dkmt_scanline: window %u is not open\n", CTIL_WINDOW_HOST, w);
+		return -1;
+	}
+	return kmt_get_scanline(i, in_vblank, scanline);
 #endif
 }
 

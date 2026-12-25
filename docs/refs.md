@@ -7447,6 +7447,28 @@ read 2026-12-12; no licence stated.
   retrieved 2026-12-09): returns after the compositor's next present. wine
   11.18's `include/wine/windows/dwmapi.h` (SHA-256
   `784f50c098765f74fe0bf871ccd8edeb9bee84c0de67d1b6d0a7ade605010fa3`).
+- **[DXGI-FLIP]** Win32 / DXGI documentation, "DXGI flip model", "For best
+  performance, use DXGI flip model", `IDXGISwapChain3` (`dxgi1_4.h`),
+  `IDXGISwapChain2::SetMaximumFrameLatency` and
+  `IDXGISwapChain2::GetFrameLatencyWaitableObject` (`dxgi1_3.h`), and
+  `IDXGIFactory5::CheckFeatureSupport` (`DXGI_FEATURE_PRESENT_ALLOW_TEARING`,
+  `DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING`, `DXGI_PRESENT_ALLOW_TEARING`,
+  `dxgi1_5.h`) (Win32, retrieved 2026-12-25; cross-checked against MSYS2 UCRT64
+  `dxgi1_{2,3,4,5}.h`): `DXGI_SWAP_EFFECT_FLIP_DISCARD` enables DWM Independent
+  Flip / DirectFlip hardware scanout (0 DWM compositor copies when unoccluded),
+  waitable frame-latency pacing (`SetMaximumFrameLatency(1)`), and variable
+  refresh / immediate tearing when vsync is off and not in exclusive fullscreen
+  (`tools/ctil/resolute/window/winwin.c`, `tools/ctil/resolute/dx12/present.c`,
+  `src/hostisa/window/win_raw.lisp`, `src/hostisa/gpu/dx12.lisp`).
+- **[W32-D3DKMT]** Windows Driver Kit (`d3dkmthk.h`, cross-checked against
+  Windows SDK `10.0.26100.0\shared\d3dkmthk.h` on 2026-12-25):
+  `D3DKMTOpenAdapterFromGdiDisplayName`, `D3DKMTOpenAdapterFromHdc`,
+  `D3DKMTWaitForVerticalBlankEvent` (`D3DKMT_WAITFORVERTICALBLANKEVENT`, 12 B:
+  `hAdapter`, `hDevice`, `VidPnSourceId`), `D3DKMTGetScanLine`
+  (`D3DKMT_GETSCANLINE`, 16 B: `hAdapter`, `VidPnSourceId`, `BOOLEAN InVerticalBlank`,
+  3 B pad, `UINT ScanLine`), and `D3DKMTCloseAdapter` exported by `gdi32.dll`
+  (`tools/ctil/resolute/window/winwin.c`, `tools/ctil/resolute/d3dkmt/d3dkmt.c`,
+  `src/hostisa/d3dkmt/wddm.lisp`, `src/hostisa/window/win_raw.lisp`).
 - **[W32-SPI]** Microsoft Learn, "SystemParametersInfoW function" (Win32,
   retrieved 2026-12-09): SPI_GETWORKAREA, the primary display's area less
   the task bar.

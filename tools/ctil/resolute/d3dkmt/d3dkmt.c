@@ -434,6 +434,20 @@ struct wddm_d3dkmt_submitcommand_hwq {
 	uint64_t written_primaries;
 };
 
+struct wddm_d3dkmt_wait_vblank {
+	uint32_t h_adapter;
+	uint32_t h_device;
+	uint32_t vidpn_source_id;
+};
+
+struct wddm_d3dkmt_get_scanline {
+	uint32_t h_adapter;
+	uint32_t vidpn_source_id;
+	uint8_t in_vertical_blank;
+	uint8_t pad0[3];
+	uint32_t scan_line;
+};
+
 typedef int32_t(WINAPI *pfn_enum_adapters2_t)(struct wddm_d3dkmt_enumadapters2 *);
 typedef int32_t(WINAPI *pfn_close_adapter_t)(const struct wddm_d3dkmt_closeadapter *);
 typedef int32_t(WINAPI *pfn_query_adapter_info_t)(struct wddm_d3dkmt_queryadapterinfo *);
@@ -459,6 +473,8 @@ typedef int32_t(WINAPI *pfn_make_resident_t)(struct wddm_d3dddi_makeresident *);
 typedef int32_t(WINAPI *pfn_evict_t)(struct wddm_d3dkmt_evict *);
 typedef int32_t(WINAPI *pfn_submit_cmd_t)(const struct wddm_d3dkmt_submitcommand *);
 typedef int32_t(WINAPI *pfn_submit_hwq_t)(const struct wddm_d3dkmt_submitcommand_hwq *);
+typedef int32_t(WINAPI *pfn_wait_vblank_t)(const struct wddm_d3dkmt_wait_vblank *);
+typedef int32_t(WINAPI *pfn_get_scanline_t)(struct wddm_d3dkmt_get_scanline *);
 
 static HMODULE gdi_mod;
 static pfn_enum_adapters2_t p_enum_adapters2;
@@ -490,6 +506,8 @@ static pfn_make_resident_t p_make_resident;
 static pfn_evict_t p_evict;
 static pfn_submit_cmd_t p_submit_command;
 static pfn_submit_hwq_t p_submit_hw_queue;
+static pfn_wait_vblank_t p_wait_vblank;
+static pfn_get_scanline_t p_get_scanline;
 
 static int load_d3dkmt(void)
 {
@@ -546,6 +564,8 @@ static int load_d3dkmt(void)
 	p_evict = (pfn_evict_t)(uintptr_t)GetProcAddress(gdi_mod, "D3DKMTEvict");
 	p_submit_command = (pfn_submit_cmd_t)(uintptr_t)GetProcAddress(gdi_mod, "D3DKMTSubmitCommand");
 	p_submit_hw_queue = (pfn_submit_hwq_t)(uintptr_t)GetProcAddress(gdi_mod, "D3DKMTSubmitCommandToHwQueue");
+	p_wait_vblank = (pfn_wait_vblank_t)(uintptr_t)GetProcAddress(gdi_mod, "D3DKMTWaitForVerticalBlankEvent");
+	p_get_scanline = (pfn_get_scanline_t)(uintptr_t)GetProcAddress(gdi_mod, "D3DKMTGetScanLine");
 	return 1;
 }
 
@@ -1271,6 +1291,44 @@ int32_t CTIL_N(host_d3dkmt_submit_command_to_hw_queue)(uint32_t h_hw_queue, uint
 	return last_nt_status;
 }
 
+int32_t CTIL_N(host_d3dkmt_wait_vblank)(uint32_t h_adapter, uint32_t h_device, uint32_t vidpn_source_id)
+{
+	struct wddm_d3dkmt_wait_vblank wv;
+	if (!load_d3dkmt() || !p_wait_vblank) {
+		last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
+		return last_nt_status;
+	}
+	if (!h_adapter) {
+		last_nt_status = D3DKMT_STATUS_INVALID_PARAM;
+		return last_nt_status;
+	}
+	wv.h_adapter = h_adapter;
+	wv.h_device = h_device;
+	wv.vidpn_source_id = vidpn_source_id;
+	last_nt_status = p_wait_vblank(&wv);
+	return last_nt_status;
+}
+
+int32_t CTIL_N(host_d3dkmt_get_scanline)(uint32_t h_adapter, uint32_t vidpn_source_id, uint32_t out_off)
+{
+	struct wddm_d3dkmt_get_scanline sl;
+	unsigned char *dst = CTIL_N(d3dkmt_arg_at)(out_off, (uint32_t)sizeof sl);
+	if (!load_d3dkmt() || !p_get_scanline) {
+		last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
+		return last_nt_status;
+	}
+	if (!h_adapter) {
+		last_nt_status = D3DKMT_STATUS_INVALID_PARAM;
+		return last_nt_status;
+	}
+	memset(&sl, 0, sizeof sl);
+	sl.h_adapter = h_adapter;
+	sl.vidpn_source_id = vidpn_source_id;
+	last_nt_status = p_get_scanline(&sl);
+	memcpy(dst, &sl, sizeof sl);
+	return last_nt_status;
+}
+
 uint64_t CTIL_N(host_d3dkmt_now_ns)(void)
 {
 	static LARGE_INTEGER freq;
@@ -1582,6 +1640,22 @@ int32_t CTIL_N(host_d3dkmt_submit_command_to_hw_queue)(uint32_t h_hw_queue, uint
 	(void)cmd_len;
 	if (pdd_size)
 		(void)CTIL_N(d3dkmt_arg_at)(pdd_off, pdd_size);
+	last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
+	return last_nt_status;
+}
+int32_t CTIL_N(host_d3dkmt_wait_vblank)(uint32_t h_adapter, uint32_t h_device, uint32_t vidpn_source_id)
+{
+	(void)h_adapter;
+	(void)h_device;
+	(void)vidpn_source_id;
+	last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
+	return last_nt_status;
+}
+int32_t CTIL_N(host_d3dkmt_get_scanline)(uint32_t h_adapter, uint32_t vidpn_source_id, uint32_t out_off)
+{
+	(void)h_adapter;
+	(void)vidpn_source_id;
+	(void)CTIL_N(d3dkmt_arg_at)(out_off, 16u);
 	last_nt_status = D3DKMT_STATUS_NOT_SUPPORTED;
 	return last_nt_status;
 }

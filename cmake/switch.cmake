@@ -1197,8 +1197,8 @@ if(CMAKE_C_COMPILER_ID STREQUAL "XCC")
         set(XSPE_HOST_WHY_XSPE_WINDOW_HOST_${xspe_wh} "<drm/drm.h>, which xcc does not have (use x11_raw, x11_raw_iouring or none)")
     endforeach()
 endif()
-# auto (the default): raw/lightweight first on native builds, widest coverage (SDL 3) on CI/non-native builds,
-# respecting the GPU host's window compatibility (Metal requires sdl3; wayland_raw requires a raw/sw GPU; dx12 requires win_raw).
+# auto (the default): raw/lightweight first on native builds, widest coverage (SDL 3) on CI/non-native Unix builds,
+# win_raw first on all Windows builds, respecting the GPU host's window compatibility (Metal requires sdl3; wayland_raw requires a raw/sw GPU; dx12 requires win_raw).
 set(xspe_gpu_wayland_ok OFF)
 if(XSPE_GPU MATCHES "^(voodoo|sgx|pica|i915|amdgpu|nvrm|sw)$")
     set(xspe_gpu_wayland_ok ON)
@@ -1228,11 +1228,7 @@ elseif(XSPE_PLATFORM STREQUAL "lv2")
 elseif(XSPE_PLATFORM STREQUAL "horizon")
     set(xspe_window_auto =none)
 elseif(WIN32)
-    if(XSPE_GPU STREQUAL "dx12")
-        set(xspe_window_auto =win_raw,sdl3,none)
-    else()
-        set(xspe_window_auto =sdl3,win_raw,none)
-    endif()
+    set(xspe_window_auto =win_raw,sdl3,none)
 elseif(xspe_win_native)
     # Native Unix (Linux, FreeBSD, ...): raw wire protocol first (zero Xlib/XCB/SDL3 overhead);
     # on Linux with a compatible raw/sw GPU and Wayland present (or any pure Wayland session), wayland_raw first.

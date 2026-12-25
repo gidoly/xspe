@@ -405,12 +405,104 @@ static int test_live_dxgi_swapchain(HWND hwnd)
 	       (unsigned long long)(t_vblanks - vb_before), (unsigned long long)t_vb_seq,
 	       (unsigned long long)t_vb_msc);
 
-	CTIL_N(win_dxgi_swapchain)(0, NULL);
+	CHECK(CTIL_N(win_dxgi_swapchain)(0, NULL) == 0, "win_dxgi_swapchain detach failed");
 	if (rtv)
 		ID3D11RenderTargetView_Release(rtv);
 	IDXGISwapChain_Release(sc);
 	ID3D11DeviceContext_Release(ctx);
 	ID3D11Device_Release(dev);
+
+	/* Test win_dxgi_create_swapchain (FLIP_DISCARD + FRAME_LATENCY_WAITABLE_OBJECT + ALLOW_TEARING) */
+	{
+		PFN_D3D11_CREATE_DEVICE pCreateDev =
+			(PFN_D3D11_CREATE_DEVICE)(void (*)(void))GetProcAddress(d3d11, "D3D11CreateDevice");
+		ID3D11Device *dev2 = NULL;
+		ID3D11DeviceContext *ctx2 = NULL;
+		void *sc_void = NULL;
+		void *waitable = NULL;
+		uint32_t sc_flags = 0;
+		int tear_sup = CTIL_N(win_dxgi_tearing_supported)();
+		if (pCreateDev &&
+		    SUCCEEDED(pCreateDev(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0, D3D11_SDK_VERSION,
+					 &dev2, NULL, &ctx2)) && dev2) {
+			IDXGISwapChain *sc2 = NULL;
+			ID3D11Texture2D *bb2 = NULL;
+			ID3D11RenderTargetView *rtv2 = NULL;
+			uint64_t wait_ns[8], pres_ns[8], tear_ns[16];
+			int nw = 0, np = 0, nt = 0;
+			CHECK(CTIL_N(win_dxgi_create_swapchain)(0, NULL, dev2, 320, 240,
+								(uint32_t)DXGI_FORMAT_B8G8R8A8_UNORM, 2,
+								1, 1, &sc_void, &sc_flags, &waitable) == 0 &&
+			      sc_void != NULL,
+			      "win_dxgi_create_swapchain failed");
+			sc2 = (IDXGISwapChain *)sc_void;
+			if (sc2) {
+				CHECK((sc_flags & 0x40u) != 0 && waitable != NULL &&
+				      waitable == CTIL_N(win_dxgi_waitable)(0),
+				      "expected waitable swapchain handle (flags=0x%x waitable=%p)", sc_flags, waitable);
+				if (tear_sup) {
+					CHECK((sc_flags & 0x800u) != 0,
+					      "expected ALLOW_TEARING flag when tearing supported (flags=0x%x)", sc_flags);
+					CHECK(CTIL_N(win_dxgi_present_flags)(0, 1) == 0x200u,
+					      "expected DXGI_PRESENT_ALLOW_TEARING when vsync_off=1");
+				}
+				CHECK(CTIL_N(win_dxgi_present_flags)(0, 0) == 0u,
+				      "expected 0 present flags when vsync_off=0");
+				if (SUCCEEDED(IDXGISwapChain_GetBuffer(sc2, 0, &test_IID_ID3D11Texture2D,
+								       (void **)&bb2)) && bb2) {
+					ID3D11Device_CreateRenderTargetView(dev2, (ID3D11Resource *)bb2, NULL, &rtv2);
+					ID3D11Texture2D_Release(bb2);
+				}
+				for (i = 0; i < 6; i++) {
+					UINT pc = 0;
+					uint64_t a, b;
+					if (waitable) {
+						a = CTIL_N(win_now_ns)();
+						CHECK(WaitForSingleObjectEx((HANDLE)waitable, 1000u, TRUE) == WAIT_OBJECT_0,
+						      "WaitForSingleObjectEx(waitable) failed at %d", i);
+						b = CTIL_N(win_now_ns)();
+						wait_ns[nw++] = b - a;
+					}
+					if (rtv2) {
+						float c[4] = { 0.2f, (float)(i & 1), 0.5f, 1.0f };
+						ID3D11DeviceContext_ClearRenderTargetView(ctx2, rtv2, c);
+					}
+					a = CTIL_N(win_now_ns)();
+					CHECK(SUCCEEDED(IDXGISwapChain_Present(sc2, 1, 0)), "waitable Present(1,0) failed");
+					b = CTIL_N(win_now_ns)();
+					pres_ns[np++] = b - a;
+					IDXGISwapChain_GetLastPresentCount(sc2, &pc);
+					CHECK(CTIL_N(win_dxgi_presented)(0, pc) == 0, "win_dxgi_presented(waitable) failed");
+					t_seq++;
+					CTIL_N(host_win_pump)();
+				}
+				for (i = 0; i < 16; i++) {
+					uint32_t pf = CTIL_N(win_dxgi_present_flags)(0, 1);
+					uint64_t a, b;
+					if (waitable)
+						WaitForSingleObjectEx((HANDLE)waitable, 1000u, TRUE);
+					a = CTIL_N(win_now_ns)();
+					CHECK(SUCCEEDED(IDXGISwapChain_Present(sc2, 0, pf)),
+					      "tearing Present(0, 0x%x) failed", pf);
+					b = CTIL_N(win_now_ns)();
+					tear_ns[nt++] = b - a;
+				}
+				printf("live DXGI Flip Model hook: tearing=%d flags=0x%x waitable_median=%llu ns "
+				       "present_sync1_median=%llu ns present_sync0_median=%llu ns\n",
+				       tear_sup, sc_flags,
+				       (unsigned long long)(nw ? wait_ns[nw / 2] : 0),
+				       (unsigned long long)(np ? pres_ns[np / 2] : 0),
+				       (unsigned long long)(nt ? tear_ns[nt / 2] : 0));
+				CTIL_N(win_dxgi_swapchain)(0, NULL);
+				CHECK(CTIL_N(win_dxgi_waitable)(0) == NULL, "waitable not cleared on detach");
+				if (rtv2)
+					ID3D11RenderTargetView_Release(rtv2);
+				IDXGISwapChain_Release(sc2);
+			}
+			ID3D11DeviceContext_Release(ctx2);
+			ID3D11Device_Release(dev2);
+		}
+	}
 	FreeLibrary(d3d11);
 	return 1;
 }
@@ -538,6 +630,17 @@ int main(void)
 		}
 		CHECK(CTIL_N(win_dxgi_swapchain)(0, (void *)1) == -1, "win_gdi win_dxgi_swapchain must refuse");
 		CHECK(CTIL_N(win_dxgi_presented)(0, 1) == -1, "win_gdi win_dxgi_presented must refuse");
+		CHECK(CTIL_N(win_dxgi_tearing_supported)() == 0, "win_gdi tearing must be 0");
+		{
+			void *sc_out = NULL;
+			CHECK(CTIL_N(win_dxgi_create_swapchain)(0, NULL, (void *)1, 320, 240, 0, 2, 1, 1,
+								&sc_out, NULL, NULL) == -1,
+			      "win_gdi win_dxgi_create_swapchain must refuse");
+		}
+		CHECK(CTIL_N(win_dxgi_waitable)(0) == NULL, "win_gdi waitable must be NULL");
+		CHECK(CTIL_N(win_dxgi_present_flags)(0, 1) == 0u, "win_gdi present_flags must be 0");
+		CHECK(CTIL_N(win_d3dkmt_wait_vblank)(0, NULL) == -1, "win_gdi win_d3dkmt_wait_vblank must refuse");
+		CHECK(CTIL_N(win_d3dkmt_scanline)(0, NULL, NULL) == -1, "win_gdi win_d3dkmt_scanline must refuse");
 		CTIL_N(win_close)(0);
 		capture_stderr_end(errbuf, sizeof errbuf);
 		CHECK(t_crtc_calls == 0, "win_gdi must not fabricate frame_crtc (%d calls)", t_crtc_calls);
@@ -588,6 +691,21 @@ int main(void)
 		      (unsigned long long)CTIL_N(host_win_stamp)(0, CTIL_WIN_STAMP_VSYNC));
 		printf("live D3DKMTWaitForVerticalBlankEvent: 4 frames shown, 4 frame_vblank calls, MSC %llu\n",
 		       (unsigned long long)t_vb_msc);
+		{
+			uint64_t vb_a = 0, vb_b = 0, sl_t0, sl_t1;
+			int in_vb = -1;
+			uint32_t sl = 0;
+			CHECK(CTIL_N(win_d3dkmt_wait_vblank)(0, &vb_a) == 0 && vb_a > 0,
+			      "win_d3dkmt_wait_vblank #1 failed");
+			CHECK(CTIL_N(win_d3dkmt_wait_vblank)(0, &vb_b) == 0 && vb_b > vb_a,
+			      "win_d3dkmt_wait_vblank #2 failed");
+			sl_t0 = CTIL_N(win_now_ns)();
+			CHECK(CTIL_N(win_d3dkmt_scanline)(0, &in_vb, &sl) == 0 && (in_vb == 0 || in_vb == 1),
+			      "win_d3dkmt_scanline failed");
+			sl_t1 = CTIL_N(win_now_ns)();
+			printf("live D3DKMT hooks: vblank_period=%llu ns, scanline=%u in_vblank=%d (query %llu ns)\n",
+			       (unsigned long long)(vb_b - vb_a), sl, in_vb, (unsigned long long)(sl_t1 - sl_t0));
+		}
 		{
 			HWND hwnd_hide;
 			if (CTIL_N(win_dxgi_hwnd)(0, (void **)&hwnd_hide) == 0 && hwnd_hide) {

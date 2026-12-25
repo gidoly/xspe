@@ -29,6 +29,7 @@
     #:d3dkmt-create-alloc-sysmem #:d3dkmt-create-alloc2-pdd #:d3dkmt-destroy-alloc-sysmem
     #:d3dkmt-lock2 #:d3dkmt-unlock2 #:d3dkmt-make-resident #:d3dkmt-evict
     #:d3dkmt-submit-command #:d3dkmt-submit-command-to-hw-queue
+    #:d3dkmt-wait-vblank #:d3dkmt-get-scanline
     #:host-d3dkmt-arg-clear #:host-d3dkmt-arg-set8 #:host-d3dkmt-arg-set16
     #:host-d3dkmt-arg-set32 #:host-d3dkmt-arg-set64
     #:host-d3dkmt-arg-get8 #:host-d3dkmt-arg-get16 #:host-d3dkmt-arg-get32 #:host-d3dkmt-arg-get64
@@ -51,6 +52,7 @@
     #:host-d3dkmt-read-u64 #:host-d3dkmt-read-u32 #:host-d3dkmt-write-u32
     #:host-d3dkmt-read-mem #:host-d3dkmt-write-mem #:host-d3dkmt-current-pid
     #:host-d3dkmt-submit-command #:host-d3dkmt-submit-command-to-hw-queue
+    #:host-d3dkmt-wait-vblank #:host-d3dkmt-get-scanline
     #:host-d3dkmt-last-status #:host-d3dkmt-last-error #:host-d3dkmt-last-bytes
     #:host-d3dkmt-now-ns))
 

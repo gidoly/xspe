@@ -274,5 +274,60 @@ int main(int argc, char **argv)
 		check("the watched event still wakes the wait", read_at != 0 && read_at >= wrote_at, "ok");
 	}
 	CloseHandle(wake_ev);
+
+	/* Live D3DKMTWaitForVerticalBlankEvent + D3DKMTGetScanLine vblank grid seeding check */
+	{
+		typedef struct { WCHAR DeviceName[32]; UINT hAdapter; LUID AdapterLuid; UINT VidPnSourceId; } kmt_og;
+		typedef struct { UINT hAdapter; UINT hDevice; UINT VidPnSourceId; } kmt_wv;
+		typedef struct { UINT hAdapter; UINT VidPnSourceId; BOOLEAN InVerticalBlank; UINT ScanLine; } kmt_sl;
+		typedef struct { UINT hAdapter; } kmt_cl;
+		typedef LONG (WINAPI *fn_og)(kmt_og *);
+		typedef LONG (WINAPI *fn_wv)(kmt_wv *);
+		typedef LONG (WINAPI *fn_sl)(kmt_sl *);
+		typedef LONG (WINAPI *fn_cl)(kmt_cl *);
+		HMODULE gdi = GetModuleHandleW(L"gdi32.dll");
+		fn_og p_og = gdi ? (fn_og)(void (*)(void))GetProcAddress(gdi, "D3DKMTOpenAdapterFromGdiDisplayName") : NULL;
+		fn_wv p_wv = gdi ? (fn_wv)(void (*)(void))GetProcAddress(gdi, "D3DKMTWaitForVerticalBlankEvent") : NULL;
+		fn_sl p_sl = gdi ? (fn_sl)(void (*)(void))GetProcAddress(gdi, "D3DKMTGetScanLine") : NULL;
+		fn_cl p_cl = gdi ? (fn_cl)(void (*)(void))GetProcAddress(gdi, "D3DKMTCloseAdapter") : NULL;
+		if (p_og && p_wv && p_sl && p_cl) {
+			MONITORINFOEXW mi;
+			POINT pt = { 0, 0 };
+			kmt_og og;
+			memset(&mi, 0, sizeof mi);
+			mi.cbSize = sizeof mi;
+			memset(&og, 0, sizeof og);
+			if (GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY), (MONITORINFO *)&mi)) {
+				memcpy(og.DeviceName, mi.szDevice, sizeof og.DeviceName);
+				if (p_og(&og) == 0 && og.hAdapter) {
+					kmt_wv wv;
+					kmt_sl sl;
+					kmt_cl cl;
+					uint64_t per, ph;
+					int vi;
+					wv.hAdapter = og.hAdapter;
+					wv.hDevice = 0;
+					wv.VidPnSourceId = og.VidPnSourceId;
+					for (vi = 1; vi <= 5; vi++) {
+						if (p_wv(&wv) == 0)
+							t_frame_vblank_seed(hf_now(), (uint64_t)vi);
+					}
+					memset(&sl, 0, sizeof sl);
+					sl.hAdapter = og.hAdapter;
+					sl.VidPnSourceId = og.VidPnSourceId;
+					check("D3DKMTGetScanLine succeeds on primary display", p_sl(&sl) == 0, "ok");
+					per = t_frame_vblank_period();
+					ph = t_frame_vblank_phase();
+					snprintf(line, sizeof line, "period %llu ns, phase %llu, scanline %u (in_vb=%u)",
+						 (unsigned long long)per, (unsigned long long)ph, sl.ScanLine,
+						 (unsigned)sl.InVerticalBlank);
+					check("D3DKMT vblank seed learns display refresh period (2..40 ms) and phase",
+					      per >= 2000000ull && per <= 40000000ull && ph > 0, line);
+					cl.hAdapter = og.hAdapter;
+					p_cl(&cl);
+				}
+			}
+		}
+	}
 	return failed;
 }

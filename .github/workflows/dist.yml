@@ -273,7 +273,7 @@ jobs:
           $buildOut
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if ($IsWindows) {
-            foreach ($want in @('XSPE_AUDIO_HOST=auto resolves to sdl3', 'XSPE_WINDOW_HOST=auto resolves to sdl3', 'XSPE_INPUT_HOST=auto resolves to sdl3')) {
+            foreach ($want in @('XSPE_AUDIO_HOST=auto resolves to sdl3', 'XSPE_WINDOW_HOST=auto resolves to win_raw', 'XSPE_INPUT_HOST=auto resolves to rawinput_hid_xinput')) {
               if ($buildOut -notmatch [regex]::Escape($want)) { throw "configure output misses: $want" }
             }
             if (-not (Test-Path kit/SDL3.dll)) { throw 'kit/SDL3.dll was not copied beside the kit' }
@@ -296,17 +296,16 @@ jobs:
           "the picture has $count colours in $($colours.Count) lines"
           if ($count -lt 100) { throw 'the picture is not the one of the cartridge' }
           if ($IsWindows) {
-            # Run once without --headless so SDL3.dll opens the window, input and audio hosts.
+            # Run once without --headless so win_raw opens the native Win32 window and SDL3.dll opens audio.
             $env:SDL_AUDIO_DRIVER = 'dummy'
-            $env:SDL_VIDEO_DRIVER = 'offscreen'
             $prevEAP = $ErrorActionPreference
             $ErrorActionPreference = 'Continue'
             $sdlOut = & $kit --frames 15 stripes.a26 2>&1 | Out-String
             $sdlRc = $LASTEXITCODE
             $ErrorActionPreference = $prevEAP
             $sdlOut | Out-Host
-            if ($sdlRc) { throw 'the kit (SDL 3) ends with status 0x{0:X8}' -f $sdlRc }
-            if ($sdlOut -match 'kit: SDL_') { throw "the kit (SDL 3) reported an SDL error:`n$sdlOut" }
+            if ($sdlRc) { throw 'the kit (win_raw + SDL 3 audio) ends with status 0x{0:X8}' -f $sdlRc }
+            if ($sdlOut -match 'kit: SDL_') { throw "the kit (SDL 3 audio) reported an SDL error:`n$sdlOut" }
           }
 
       - name: Install MSYS2 UCRT64 gcc
@@ -335,7 +334,7 @@ jobs:
           $buildOut = & ./package/xspe.exe --build a2600 --src src --out kit-ucrt | Out-String
           $buildOut
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($want in @('XSPE_AUDIO_HOST=auto resolves to sdl3', 'XSPE_WINDOW_HOST=auto resolves to sdl3', 'XSPE_INPUT_HOST=auto resolves to sdl3')) {
+          foreach ($want in @('XSPE_AUDIO_HOST=auto resolves to sdl3', 'XSPE_WINDOW_HOST=auto resolves to win_raw', 'XSPE_INPUT_HOST=auto resolves to rawinput_hid_xinput')) {
             if ($buildOut -notmatch [regex]::Escape($want)) { throw "configure output (UCRT64) misses: $want" }
           }
           if (-not (Test-Path kit-ucrt/SDL3.dll)) { throw 'kit-ucrt/SDL3.dll was not copied beside the kit' }

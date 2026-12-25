@@ -41,7 +41,9 @@
                 ("d3dddi_makeresident" 48)
                 ("d3dkmt_evict" 32)
                 ("d3dkmt_submitcommand" 384)
-                ("d3dkmt_submitcommandtohwqueue" 56)))
+                ("d3dkmt_submitcommandtohwqueue" 56)
+                ("d3dkmt_waitforverticalblankevent" 12)
+                ("d3dkmt_getscanline" 16)))
   (let ((s (kmd-struct (first pair))))
     (check-eq (first pair) (second s) (second pair))))
 
@@ -99,6 +101,10 @@
 (check-eq "nv_rm_map_memory.linear_address" (first (kmd-field "nv_rm_map_memory" "linear_address")) #x20)
 (check-eq "nv_rm_alloc.status" (first (kmd-field "nv_rm_alloc" "status")) 40)
 (check-eq "d3dkmt_submitcommand.written_primaries" (first (kmd-field "d3dkmt_submitcommand" "written_primaries")) 304)
+(check-eq "d3dkmt_waitforverticalblankevent.vidpn_source_id"
+          (first (kmd-field "d3dkmt_waitforverticalblankevent" "vidpn_source_id")) 8)
+(check-eq "d3dkmt_getscanline.in_vertical_blank" (first (kmd-field "d3dkmt_getscanline" "in_vertical_blank")) 8)
+(check-eq "d3dkmt_getscanline.scan_line" (first (kmd-field "d3dkmt_getscanline" "scan_line")) 12)
 (check-eq "nv_channel_alloc_params.userd_offset" (first (kmd-field "nv_channel_alloc_params" "userd_offset")) #x48)
 (check-eq "nv_channel_alloc_params.tpc_config_id" (first (kmd-field "nv_channel_alloc_params" "tpc_config_id")) #x170)
 

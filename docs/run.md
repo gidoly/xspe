@@ -851,12 +851,13 @@ system shows them is fixed when the binary is built: `XSPE_WINDOW_HOST`
 (default `auto`).
 - On native builds, `auto` chooses the most raw and lightweight back end that
   builds for the host and GPU (`x11_raw` on Unix/BSD, `wayland_raw` on a pure
-  Wayland session with a compatible raw/software GPU, `sdl3` on Windows (with `win_raw` for `dx12` or when SDL 3 is absent),
+  Wayland session with a compatible raw/software GPU, `win_raw` on Windows,
   `sdl3` on macOS, `android` on Android, `none` on MS-DOS), falling back
   cleanly to `none` when no window system is available;
 - On non-native/CI builds (`XSPE_BUILD_MODEL` or `XSPE_WINDOW_MODEL` not
-  `native`), `auto` chooses the back end with the widest platform coverage
-  (`sdl3` first where compatible, then native raw hosts, else `none`);
+  `native`), `auto` chooses `win_raw` ahead of `sdl3` on Windows, and on Unix
+  chooses the back end with the widest platform coverage (`sdl3` first where
+  compatible, then native raw hosts, else `none`);
 - Explicit names (`sdl`, `x11`, `x11_raw`, `x11_raw_iouring`, `x11_xcb`, `x11_xlib`,
   `wayland_raw`, `wayland_raw_iouring`, `win`, `android`, `none`) stay strict;
 - see docs/window.md.

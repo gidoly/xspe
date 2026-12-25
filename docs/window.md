@@ -66,7 +66,7 @@ and no loop in the code.
 | `x11_xlib` | X11 on Xlib's connection, XCB's paths | winxlib.c (winx11.c) | VK_KHR_xlib_surface | as x11_xcb |
 | `wayland_raw` | a Wayland xdg_toplevel, the wire protocol spoken by us (no libwayland) | winwlraw.c, wlraw.c | none (no WSI); a GPU's dma-bufs (win_dmabuf_*) | 3 slots of one memfd: a udmabuf through linux-dmabuf (no copy), else wl_shm; scaled by wp_viewporter |
 | `wayland_raw_iouring` | a Wayland xdg_toplevel, the same wire protocol and release eventfd driven by Linux `io_uring` via raw syscalls (`io_uring_setup`, `io_uring_enter`, no liburing) | winwlraw.c, wlraw.c, unix/uring.h | none (no WSI); a GPU's dma-bufs (win_dmabuf_*) | as `wayland_raw` |
-| `win_raw` | Win32 on its own pump thread | winwin.c | VK_KHR_win32_surface | DIB section |
+| `win_raw` | Win32 on its own pump thread | winwin.c | VK_KHR_win32_surface, DXGI Flip Model (`win_dxgi_create_swapchain`) | DIB section (StretchBlt) + D3DKMT vblank/scanline |
 | `win_gdi` | Win32 with the GDI alone, Windows 95's calls: Windows 98's window (`XSPE_PLATFORM=win32`) | winwin.c (`CTIL_WINDOW_GDI`) | — | DIB section, StretchBlt, no wait |
 | `android_sc` | an Android app's window with a child ASurfaceControl (API 29+) | winand.c | VK_KHR_android_surface | the window's buffer, locked; scanout: 3 AHardwareBuffers |
 | `android_ndk` | an Android app's ANativeWindow (API 21+) | winand.c | VK_KHR_android_surface | the window's buffer, locked |
@@ -75,7 +75,7 @@ and no loop in the code.
 | `lv2_rsx` | a PS3 under GameOS: the video output, 720p, else 480p, else 576p, the RSX brought up by LV2's `sys_rsx_*` syscalls ([ps3-host.md](ps3-host.md)) | winlv2.c, lv2rsx.c | — | main memory, scaled by the RSX by a whole number into two display buffers in its memory |
 | `wayland_lease` | a connector leased from the Wayland compositor (wp_drm_lease_device_v1), through atomic KMS, else wayland_raw's window (Linux) | winlease.c, wllease.c, winkms.c, kmsat.c, winwlraw.c, wlraw.c | — | dumb buffers on the lease's fd, also the scanout buffers; the toplevel's, as wayland_raw |
 | `none` | no window system | window.c | — | the platform's direct display, or the screen's own buffer |
-| `auto` | default: raw/lightweight first on native builds (`x11_raw` on Unix/BSD, `wayland_raw` on pure Wayland with a raw/sw GPU, `win_raw` on Windows, `win_gdi` on Windows 98, `sdl3` on Apple, `android` on Android, `none` on DOS), widest coverage (`sdl3` first) on non-native/CI builds, always falling back cleanly to `none` | | | |
+| `auto` | default: raw/lightweight first on native builds (`x11_raw` on Unix/BSD, `wayland_raw` on pure Wayland with a raw/sw GPU, `win_raw` on Windows, `win_gdi` on Windows 98, `sdl3` on Apple, `android` on Android, `none` on DOS); on non-native/CI builds `win_raw` ahead of `sdl3` on Windows and `sdl3` first on Unix, always falling back cleanly to `none` | | | |
 | `sdl` | alias: `sdl3` | | | |
 | `x11` | alias: `x11_raw`, then `x11_xcb`, then `x11_xlib` | | | |
 | `wayland` | alias: `wayland_raw` | | | |
@@ -88,8 +88,8 @@ candidate that builds and whose library pkg-config finds, and configure prints t
 is refused, never swapped. The default is `auto`: on native builds it picks the most raw and lightweight compatible
 host (`x11_raw` on Unix/BSD, `wayland_raw` on a pure Wayland session with a raw/sw GPU, `win_raw` on Windows,
 `sdl3` on Apple, `android` on Android, `none` on MS-DOS); on non-native/CI builds (`XSPE_BUILD_MODEL` or
-`XSPE_WINDOW_MODEL` not `native`) it prefers `sdl3` for maximum runtime coverage and falls back cleanly if SDL 3 is
-absent. Metal needs `sdl3`, because its layer is SDL's view.
+`XSPE_WINDOW_MODEL` not `native`) it keeps `win_raw` ahead of `sdl3` on Windows and prefers `sdl3` on Unix for
+maximum runtime coverage, falling back cleanly if SDL 3 is absent. Metal needs `sdl3`, because its layer is SDL's view.
 
 x11_raw is preferred, then XCB, then Xlib:
 - x11_raw allocates nothing per event or reply (XCB mallocs each), keeps every request in our own ring with no
@@ -153,7 +153,9 @@ commits on a real lease are not tested: no test may lease a connector of this ma
 | x11_raw, x11_xcb, picture, no Present | 0 | 1: CopyArea, or Composite when scaled | at the next begin, only when both segments are in flight (GetInputFocus's reply) |
 | x11_raw, Vulkan (DRI3) | 0 | 0 past the frame's own: the GPU writes the exported image the server shows | the acquire sync file, before the PresentPixmap; a buffer's IdleNotify before it is written again |
 | none, offscreen (`--headless`, `--shot`) | 0: the screen's own buffer | — | none |
-| win_raw, picture | 0: the stores go into the DIB section | 1: StretchBlt to the window (the compositor's copy after it) | `D3DKMTWaitForVerticalBlankEvent` (fallback `DwmFlush`) under FIFO, else none |
+| win_raw, DXGI Flip Model (Independent Flip / borderless) | 0 | 0 DWM compositor copies: `DXGI_SWAP_EFFECT_FLIP_DISCARD` promoted to direct hardware scanout [DXGI-FLIP] | `WaitForSingleObjectEx(GetFrameLatencyWaitableObject)` (`SetMaximumFrameLatency(1)`) under FIFO; none with `DXGI_PRESENT_ALLOW_TEARING` when vsync is off |
+| win_raw, DXGI Flip Model (DWM-composed windowed) | 0 | 1: DWM compositor copy (`DXGI_SWAP_EFFECT_FLIP_DISCARD` composed) | `WaitForSingleObjectEx(GetFrameLatencyWaitableObject)` under FIFO; none under `MAILBOX` / `ALLOW_TEARING` |
+| win_raw, picture | 0: the stores go into the DIB section | 1: StretchBlt to the window (plus DWM composition) | `D3DKMTWaitForVerticalBlankEvent` [W32-D3DKMT] (fallback `DwmFlush`) under FIFO, else none |
 | win_gdi, picture | 0: the stores go into the DIB section | 1: StretchBlt to the window | none: no compositor and no vblank (the schedule paces) |
 | none, MS-DOS VBE | 0: the stores go into the linear framebuffer | — | none (no flip: the stores can tear) |
 | wayland_raw, display memory in place (`guest` `dmabuf`) | 0: the compositor samples the guest's display buffer, a udmabuf of guest memory's own pages | 0 past the compositor's own (a flip where it can scan the buffer out) | none: a buffer that the window holds still is not shown in place, and that frame is copied (counted, said once) |
@@ -227,7 +229,9 @@ The table lists every call that can wait and what it waits on. All other calls o
 | Vulkan, direct | `vkQueuePresentKHR` | the driver's queue submission (no vblank in these modes) | the frame's thread, once for all windows |
 | win_raw | `win_open`, `win_close` | the pump thread's answer (the window made or destroyed) | open and close only |
 | win_raw | the pump thread's `GetMessage` | the next message | the pump thread only: DefWindowProc's modal move/size loop (SC_MOVE, SC_SIZE) also blocks only that thread [W32-SIZEMOVE] |
-| win_raw | `win_pic_show` under FIFO | `D3DKMTWaitForVerticalBlankEvent` on the output's adapter (fallback `DwmFlush` [W32-DWM]) | each picture shown |
+| win_raw | `win_pic_show` under FIFO, `win_d3dkmt_wait_vblank` | `D3DKMTWaitForVerticalBlankEvent` on the output's adapter [W32-D3DKMT] (fallback `DwmFlush` [W32-DWM]) | each FIFO picture shown or explicit kernel vblank wait |
+| win_raw | DXGI waitable swapchain (`win_dxgi_waitable`) | `WaitForSingleObjectEx(GetFrameLatencyWaitableObject)` (`SetMaximumFrameLatency(1)`) [DXGI-FLIP] | before acquiring the next backbuffer |
+| win_raw | `win_d3dkmt_scanline` | none (non-blocking kernel raster scanline query, `D3DKMTGetScanLine` [W32-D3DKMT]) | on demand for vblank phase inspection |
 | MS-DOS VBE | X_VBE (the loader's real-mode int 10h 4F00/4F01/4F02) | the BIOS | the first picture, and a size change |
 
 **x11_raw as a command ISA.** Every request is an issue: `xr_req` encodes it into the ring and returns at once, and
@@ -590,9 +594,10 @@ for now. x11_raw allocates no buffers (it has no GBM), so on X11 the GPU host ex
   as win_raw is (without wine, compiled only). On Windows 98 itself (the D600, docs/run.md, "Windows 98") both
   pass: the pictures read back at 1x and 2x, full screen at 1024 x 768, the pumps within 37.7 us.
 - `window_win_frame`, `window_win_frame_refuse` (`WIN32` only): `tests/window/winframe.c` tests `win_raw`'s
-  `frame_crtc` (DXGI output + DWM-composited vs exclusive / independent-flip) and `frame_vblank` (live
-  `D3DKMTWaitForVerticalBlankEvent`, live D3D11/DXGI `IDXGISwapChain::GetFrameStatistics`, and mock COM
-  transitions), plus named refusal in `win_gdi` (`CTIL_WINDOW_GDI`) and when `GetFrameStatistics` fails.
+  `frame_crtc` (DXGI output + DWM-composited vs exclusive / independent-flip), `frame_vblank` (live
+  `D3DKMTWaitForVerticalBlankEvent`, `D3DKMTGetScanLine`, live D3D11/DXGI `IDXGISwapChain::GetFrameStatistics`,
+  and mock COM transitions), and `win_dxgi_create_swapchain` (`FLIP_DISCARD` + `FRAME_LATENCY_WAITABLE_OBJECT`
+  + `ALLOW_TEARING`), plus named refusal in `win_gdi` (`CTIL_WINDOW_GDI`) and when `GetFrameStatistics` fails.
 - tests/window/screens.py: the DS card tests/sys/nds/show9.s (a gradient on the top screen, magenta on the bottom)
   headless, then in windows on an Xvfb of its own. Each window's pixels (xwd) must equal the headless picture at the
   places the layout gives, and black elsewhere: mux on and mux off show the same pixels for each screen.
@@ -630,9 +635,10 @@ DWM-composited desktop (`0`, `DwmIsCompositionEnabled`) from exclusive fullscree
 `IDXGIOutput::GetFrameStatistics`) or independent-flip mode (`IDXGISwapChainMedia::GetFrameStatisticsMedia`, `1`);
 `frame_vblank` stamps each frame tagged via `frame_next` from `IDXGISwapChain::GetFrameStatistics` (`PresentCount`,
 `SyncQPCTime` in monotonic QPC nanoseconds, `SyncRefreshCount`) when a swapchain is attached (`win_dxgi_swapchain` /
-`win_dxgi_presented`), or `D3DKMTWaitForVerticalBlankEvent` on the `win_pic_show` FIFO path, refusing by name on
-stderr when neither is available (including `win_gdi`).
+`win_dxgi_create_swapchain` / `win_dxgi_presented`), or `D3DKMTWaitForVerticalBlankEvent` (`win_d3dkmt_wait_vblank`,
+paired with `D3DKMTGetScanLine` via `win_d3dkmt_scanline` and `frame_vblank_seed` in `win32/framewait.h`) on the
+`win_pic_show` FIFO path, refusing by name on stderr when neither is available (including `win_gdi`).
 
 [XPROTO] [XCB] [ICCCM] [EWMH] [MIT-SHM] [RENDER] [RANDR] [PRESENT] [DRI3PROTO] [XI2PROTO] [XFIXES] [BIGREQ]
 [XLIB-XCB] [VK-WSI] [VK-DMABUF] [SDL3] [XVFB] [VK-WIN32] [VBE3] [BOCHSVBE] [W32-MSG]
-[W32-SIZEMOVE] [W32-DIB] [W32-DWM] [W32-SPI] [W32-RAW]
+[W32-SIZEMOVE] [W32-DIB] [W32-DWM] [W32-SPI] [W32-RAW] [DXGI-FLIP] [W32-D3DKMT]
