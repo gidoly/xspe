@@ -185,4 +185,9 @@ present: a pipeline asks for z in [-w, w] (depth-negative-one), and this device 
 ok dcc disabled logged once
 ok dcc disabled count 1
 ok dcc disabled count 2
+ok instanced SO load-from-gfx active
+ok instanced SO assigns vertex-id
+ok instanced SO assigns instance-id
+ok instanced SO loads inst_stride at +32
+ok instanced SO emits binding-8 store
 [exit 0]

@@ -4623,7 +4623,7 @@ uint32_t CTIL_N(host_dx12p_so_bind)(uint64_t b0, uint64_t b1, uint64_t b2, uint6
 	D3D12_RESOURCE_BARRIER bar;
 	CTIL_N(dx12_cmd_lock)();
 	if (!P.open || !P.recording || !P.upload_buf || !P.srv_heap || !P.sampler_heap ||
-	    P.smp_root_slot <= 1u || (uint64_t)param_off + 32u > P.upload_size) {
+	    P.smp_root_slot <= 1u || (uint64_t)param_off + 48u > P.upload_size) {
 		CTIL_N(dx12_cmd_unlock)();
 		return 0;
 	}
@@ -4650,7 +4650,7 @@ uint32_t CTIL_N(host_dx12p_so_bind)(uint64_t b0, uint64_t b1, uint64_t b2, uint6
 	bar.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 	bar.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
 	ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &bar);
-	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.so_param_buf, 0, P.upload_buf, param_off, 32u);
+	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.so_param_buf, 0, P.upload_buf, param_off, 48u);
 	bar.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
 	bar.Transition.StateAfter = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 	ID3D12GraphicsCommandList_ResourceBarrier(P.cl, 1, &bar);
@@ -4685,7 +4685,7 @@ uint32_t CTIL_N(host_dx12p_so_bind)(uint64_t b0, uint64_t b1, uint64_t b2, uint6
 					}
 			} else if (i == 12u) {
 				res = P.so_param_buf;
-				ne = 8u;
+				ne = 12u;
 			}
 			uav.Buffer.NumElements = ne;
 			ID3D12Device_CreateUnorderedAccessView(

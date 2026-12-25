@@ -7217,7 +7217,7 @@ uint32_t CTIL_N(host_vkp_so_bind)(uint64_t cb_h, uint64_t b0, uint64_t b1, uint6
 		}
 		bi[4].buffer = P.up_buf[chunk];
 		bi[4].offset = 0;
-		bi[4].range = 32;
+		bi[4].range = 48;
 		memset(w, 0, sizeof w);
 		w[0].sType = w[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 		w[0].dstSet = w[1].dstSet = set;

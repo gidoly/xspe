@@ -338,6 +338,8 @@
           (aref *gfx-so-dirty* s) 1)
     (unless (and (= (gfx-so-lookup-vb #x26280A60 24) s)
                  (= (gfx-so-lookup-vb #x26281870 24) s)
+                 ;; Mismatched stride must NOT alias a shared scratch SO buffer
+                 (= (gfx-so-lookup-vb #x26280A60 10) +gfx-so-entries+)
                  (= (gfx-so-lookup-vb #x26280A60 20) +gfx-so-entries+)
                  (= (gfx-so-lookup-vb #x26290000 24) +gfx-so-entries+)
                  (= (gfx-so-overlaps-p s #x26280A60 64) 1)
@@ -387,4 +389,19 @@
                    (= (aref *gfx-so-hi* ev) 0)
                    (= (gfx-so-lookup-vb #x200000 0) +gfx-so-entries+))
         (error "core_gfx: stream-out eviction dirty=2 preservation failed")))
+    ;; Invalidation isolation across two adjacent live SO slots
+    (gfx-so-reset)
+    (let ((s0 (gfx-so-alloc #x300000 #x1000))
+          (s1 (gfx-so-alloc #x301000 #x1000)))
+      (setf (aref *gfx-so-host-buf* s0) #xCAFE0010 (aref *gfx-so-host-sz* s0) #x1000
+            (aref *gfx-so-hi* s0) #x400 (aref *gfx-so-stride* s0) 24 (aref *gfx-so-dirty* s0) 1
+            (aref *gfx-so-host-buf* s1) #xCAFE0020 (aref *gfx-so-host-sz* s1) #x1000
+            (aref *gfx-so-hi* s1) #x400 (aref *gfx-so-stride* s1) 24 (aref *gfx-so-dirty* s1) 1)
+      (gfx-so-invalidate-range #x300100 64)
+      (unless (and (= (gfx-so-lookup-vb #x300000 24) +gfx-so-entries+)
+                   (= (gfx-so-lookup-vb #x301000 24) s1)
+                   (= (gfx-so-lookup-vb #x3013FC 24) s1)
+                   (= (gfx-so-lookup-vb #x301000 10) +gfx-so-entries+)
+                   (= (gfx-so-lookup-vb #x301400 24) +gfx-so-entries+))
+        (error "core_gfx: stream-out invalidation isolation failed")))
     (gfx-so-reset)))
