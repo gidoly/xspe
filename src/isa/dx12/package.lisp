@@ -69,6 +69,8 @@
     #:dx12-op-commands #:dx12-op-plans #:dx12-op-plan #:dx12-key-hash #:dx12-on #:dx12-op-case
     ;; resolute host interface (host.lisp)
     #:*dx12-trace* #:*dx12-reference-model* #:*dx12-reference-off* #:*dx12-hosts*
+    #:*dx12-reference-features* #:*dx12-capability-keys*
+    #:dx12-capability-hash-known-p #:dx12-probe-host-features
     #:dx12-trace-call #:dx12-reference-call
     #:host-dx12-on #:host-dx12-debug-active #:host-dx12-debug-check
     #:host-dx12-create-command-queue #:host-dx12-create-command-allocator

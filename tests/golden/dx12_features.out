@@ -1,0 +1,3 @@
+dx12-capability-keys: 56 unique hashes
+pass-host probes: h2d-launch=30000000->15000000 copy-base=100000->75000 uma-xfer=0
+[exit 0]

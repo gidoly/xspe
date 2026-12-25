@@ -1353,7 +1353,7 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 		return -1;
 	}
 	CTIL_N(dx12_device) = P.dev;
-	CTIL_N(dx12_query_architecture)(P.dev);
+	CTIL_N(dx12_query_features)(P.dev);
 	if (CTIL_N(dx12_attach_info_queue)(P.dev) != 0) {
 		CTIL_N(host_dx12p_close)();
 		return -1;
@@ -1668,7 +1668,7 @@ void CTIL_N(host_dx12p_close)(void)
 		P.fence = NULL;
 	}
 	CTIL_N(dx12_guard_drops_report)();
-	CTIL_N(dx12_reset_architecture)();
+	CTIL_N(dx12_reset_features)();
 	P.cl = NULL;
 	for (i = 0; i < DX12P_IN_FLIGHT; i++) {
 		if (P.cl_slot[i]) {

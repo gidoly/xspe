@@ -16,6 +16,93 @@
 (defvar *dx12-reference-off* nil
   "list of dx12-key-hash integers disabled on the reference host")
 
+(defvar *dx12-reference-features* nil
+  "nil (all capabilities enabled unless in *dx12-reference-off*), :none, or a list of enabled capability keys/hashes")
+
+(defparameter *dx12-capability-keys*
+  '(;; D3D12_FEATURE_D3D12_OPTIONS (0)
+    :rasterizer-ordered-views
+    :conservative-rasterization-tier1
+    :conservative-rasterization-tier2
+    :conservative-rasterization-tier3
+    :resource-binding-tier1
+    :resource-binding-tier2
+    :resource-binding-tier3
+    :output-merger-logic-op
+    :ps-specified-stencil-ref
+    ;; D3D12_FEATURE_D3D12_OPTIONS1 (8)
+    :wave-ops
+    :int64-shader-ops
+    ;; D3D12_FEATURE_D3D12_OPTIONS2 (18)
+    :depth-bounds-test
+    "ID3D12GraphicsCommandList1::OMSetDepthBounds"
+    :programmable-sample-positions-tier1
+    :programmable-sample-positions-tier2
+    "ID3D12GraphicsCommandList1::SetSamplePositions"
+    ;; D3D12_FEATURE_D3D12_OPTIONS3 (21)
+    :barycentrics
+    ;; D3D12_FEATURE_D3D12_OPTIONS4 (23)
+    :native-16bit-shader-ops
+    ;; D3D12_FEATURE_D3D12_OPTIONS5 (27)
+    :render-passes-tier1
+    :render-passes-tier2
+    "ID3D12GraphicsCommandList4::BeginRenderPass"
+    "ID3D12GraphicsCommandList4::EndRenderPass"
+    ;; D3D12_FEATURE_D3D12_OPTIONS6 (30)
+    :variable-shading-rate-tier1
+    :variable-shading-rate-tier2
+    "ID3D12GraphicsCommandList5::RSSetShadingRate"
+    "ID3D12GraphicsCommandList5::RSSetShadingRateImage"
+    ;; D3D12_FEATURE_D3D12_OPTIONS7 (32)
+    :mesh-shader-tier1
+    "ID3D12GraphicsCommandList6::DispatchMesh"
+    ;; D3D12_FEATURE_D3D12_OPTIONS9 (37)
+    :atomic-int64-typed-resource
+    :atomic-int64-group-shared
+    ;; D3D12_FEATURE_D3D12_OPTIONS12 (41)
+    :enhanced-barriers
+    "ID3D12GraphicsCommandList7::Barrier"
+    ;; D3D12_FEATURE_D3D12_OPTIONS13 (42)
+    :unrestricted-copy-pitch
+    :unrestricted-vertex-alignment
+    ;; D3D12_FEATURE_D3D12_OPTIONS14 (43)
+    :independent-stencil-ref-mask
+    "ID3D12GraphicsCommandList8::OMSetFrontAndBackStencilRef"
+    ;; D3D12_FEATURE_D3D12_OPTIONS15 (44)
+    :dynamic-index-buffer-strip-cut
+    "ID3D12GraphicsCommandList9::IASetIndexBufferStripCutValue"
+    ;; D3D12_FEATURE_D3D12_OPTIONS16 (45)
+    :dynamic-depth-bias
+    "ID3D12GraphicsCommandList9::RSSetDepthBias"
+    :gpu-upload-heap
+    ;; D3D12_FEATURE_SHADER_MODEL (7)
+    :shader-model-5-1
+    :shader-model-6-0
+    :shader-model-6-1
+    :shader-model-6-2
+    :shader-model-6-3
+    :shader-model-6-4
+    :shader-model-6-5
+    :shader-model-6-6
+    :shader-model-6-7
+    :shader-model-6-8
+    ;; D3D12_FEATURE_ROOT_SIGNATURE (12)
+    :root-signature-1-0
+    :root-signature-1-1
+    :root-signature-1-2
+    ;; D3D12_FEATURE_ARCHITECTURE1 / ARCHITECTURE (16 / 1)
+    :uma
+    :cc-uma)
+  "canonical D3D12 capability keys and command IDs matching dx12_feature_lookup in resolute/dx12/dx12.c")
+
+(defparameter *dx12-capability-hashes*
+  (mapcar #'dx12-key-hash *dx12-capability-keys*)
+  "precomputed FNV-1a 32-bit hashes for *dx12-capability-keys*")
+
+(defun dx12-capability-hash-known-p (hash)
+  "true when HASH matches a hardware-probed capability key in *dx12-capability-keys*"
+  (not (null (member hash *dx12-capability-hashes* :test #'eql))))
+
 (defvar *dx12-hosts* nil
   "all declared DX12 host Lisp symbols, in declaration order")
 
@@ -45,7 +132,36 @@
 
 (defhost host-dx12-on ((key (unsigned-byte 32))) (unsigned-byte 32)
   "resolute/dx12: host_dx12_on"
-  (if (member key *dx12-reference-off* :test #'eql) 0 1))
+  (cond
+    ((member key *dx12-reference-off* :test #'eql) 0)
+    ((null *dx12-reference-features*) 1)
+    ((eq *dx12-reference-features* :none)
+     (if (dx12-capability-hash-known-p key) 0 1))
+    ((dx12-capability-hash-known-p key)
+     (if (member key *dx12-reference-features*
+                 :test (lambda (h entry)
+                         (eql h (if (integerp entry) entry (dx12-key-hash entry)))))
+         1 0))
+    (t 1)))
+
+(defun dx12-probe-host-features ()
+  "Query live D3D12 host capabilities via DX12-ON into a :gpu-probe plist for DX12-DERIVE-PASS-HOST-PROPS."
+  (list :ok t
+        :uma (/= (dx12-on :uma) 0)
+        :cc-uma (/= (dx12-on :cc-uma) 0)
+        :gpu-upload-heap (/= (dx12-on :gpu-upload-heap) 0)
+        :unrestricted-copy-pitch (/= (dx12-on :unrestricted-copy-pitch) 0)
+        :unrestricted-vertex-alignment (/= (dx12-on :unrestricted-vertex-alignment) 0)
+        :enhanced-barriers (/= (dx12-on :enhanced-barriers) 0)
+        :dynamic-depth-bias (/= (dx12-on :dynamic-depth-bias) 0)
+        :independent-stencil-ref-mask (/= (dx12-on :independent-stencil-ref-mask) 0)
+        :dynamic-index-buffer-strip-cut (/= (dx12-on :dynamic-index-buffer-strip-cut) 0)
+        :wave-ops (/= (dx12-on :wave-ops) 0)
+        :mesh-shader-tier1 (/= (dx12-on :mesh-shader-tier1) 0)
+        :variable-shading-rate-tier1 (/= (dx12-on :variable-shading-rate-tier1) 0)
+        :variable-shading-rate-tier2 (/= (dx12-on :variable-shading-rate-tier2) 0)
+        :render-passes-tier1 (/= (dx12-on :render-passes-tier1) 0)
+        :render-passes-tier2 (/= (dx12-on :render-passes-tier2) 0)))
 
 (define-dx12-host host-dx12-debug-active "host_dx12_debug_active" () (unsigned-byte 32)
   0)

@@ -53,10 +53,32 @@ static uint32_t g_is_uma = 0;
 static uint32_t g_is_cc_uma = 0;
 #endif
 
+static Dx12Features g_dx12_features;
+
+const Dx12Features *CTIL_N(dx12_features)(void)
+{
+	return &g_dx12_features;
+}
+
+void CTIL_N(dx12_features_set)(const Dx12Features *features)
+{
+	if (features) {
+		g_dx12_features = *features;
+		g_is_uma = g_dx12_features.uma ? 1u : 0u;
+		g_is_cc_uma = (g_dx12_features.uma && g_dx12_features.cc_uma) ? 1u : 0u;
+	} else {
+		memset(&g_dx12_features, 0, sizeof g_dx12_features);
+		g_is_uma = 0;
+		g_is_cc_uma = 0;
+	}
+}
+
 void CTIL_N(dx12_reset_architecture)(void)
 {
 	g_is_uma = 0;
 	g_is_cc_uma = 0;
+	g_dx12_features.uma = 0;
+	g_dx12_features.cc_uma = 0;
 }
 
 void CTIL_N(dx12_query_architecture)(ID3D12Device *dev)
@@ -65,19 +87,218 @@ void CTIL_N(dx12_query_architecture)(ID3D12Device *dev)
 	D3D12_FEATURE_DATA_ARCHITECTURE arch;
 	g_is_uma = 0;
 	g_is_cc_uma = 0;
+	g_dx12_features.uma = 0;
+	g_dx12_features.cc_uma = 0;
 	if (!dev)
 		return;
 	memset(&arch1, 0, sizeof arch1);
 	if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, D3D12_FEATURE_ARCHITECTURE1, &arch1, sizeof arch1))) {
 		g_is_uma = arch1.UMA ? 1u : 0u;
 		g_is_cc_uma = (arch1.UMA && arch1.CacheCoherentUMA) ? 1u : 0u;
+		g_dx12_features.uma = g_is_uma;
+		g_dx12_features.cc_uma = g_is_cc_uma;
 		return;
 	}
 	memset(&arch, 0, sizeof arch);
 	if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, D3D12_FEATURE_ARCHITECTURE, &arch, sizeof arch))) {
 		g_is_uma = arch.UMA ? 1u : 0u;
 		g_is_cc_uma = (arch.UMA && arch.CacheCoherentUMA) ? 1u : 0u;
+		g_dx12_features.uma = g_is_uma;
+		g_dx12_features.cc_uma = g_is_cc_uma;
 	}
+}
+
+/* ABI-exact compat structs for D3D12_FEATURE_D3D12_OPTIONS5..16 so MinGW and older Windows SDK
+ * headers compile cleanly with -std=c99 -Wall -Wextra -Werror without depending on SDK enum names. */
+struct dx12_compat_opt5 {
+	BOOL SRVOnlyTiledResourceTier3;
+	UINT RenderPassesTier;
+	UINT RaytracingTier;
+};
+struct dx12_compat_opt6 {
+	BOOL AdditionalShadingRatesSupported;
+	BOOL PerPrimitiveShadingRateSupportedWithViewportIndexing;
+	UINT VariableShadingRateTier;
+	UINT ShadingRateImageTileSize;
+	BOOL BackgroundProcessingSupported;
+};
+struct dx12_compat_opt7 {
+	UINT MeshShaderTier;
+	UINT SamplerFeedbackTier;
+};
+struct dx12_compat_opt9 {
+	BOOL MeshShaderPipelineStatsSupported;
+	BOOL MeshShaderSupportsFullRangeRenderTargetArrayIndex;
+	BOOL AtomicInt64OnTypedResourceSupported;
+	BOOL AtomicInt64OnGroupSharedSupported;
+	BOOL DerivativesInMeshAndAmplificationShadersSupported;
+	UINT WaveMMATier;
+};
+struct dx12_compat_opt12 {
+	INT MSPrimitivesPipelineStatisticIncludesCulledPrimitives;
+	BOOL EnhancedBarriersSupported;
+	BOOL RelaxedFormatCastingSupported;
+};
+struct dx12_compat_opt13 {
+	BOOL UnrestrictedBufferTextureCopyPitchSupported;
+	BOOL UnrestrictedVertexElementAlignmentSupported;
+	BOOL InvertedViewportHeightFlipsYSupported;
+	BOOL InvertedViewportDepthFlipsZSupported;
+	BOOL TextureCopyBetweenDimensionsSupported;
+	BOOL AlphaBlendFactorSupported;
+};
+struct dx12_compat_opt14 {
+	BOOL AdvancedTextureOpsSupported;
+	BOOL WriteableMSAATexturesSupported;
+	BOOL IndependentFrontAndBackStencilRefMaskSupported;
+};
+struct dx12_compat_opt15 {
+	BOOL TriangleFanSupported;
+	BOOL DynamicIndexBufferStripCutSupported;
+};
+struct dx12_compat_opt16 {
+	BOOL DynamicDepthBiasSupported;
+	BOOL GPUUploadHeapSupported;
+};
+
+void CTIL_N(dx12_reset_features)(void)
+{
+	memset(&g_dx12_features, 0, sizeof g_dx12_features);
+	CTIL_N(dx12_reset_architecture)();
+}
+
+void CTIL_N(dx12_query_features)(ID3D12Device *dev)
+{
+	D3D12_FEATURE_DATA_D3D12_OPTIONS opt0;
+	D3D12_FEATURE_DATA_D3D12_OPTIONS1 opt1;
+	D3D12_FEATURE_DATA_D3D12_OPTIONS2 opt2;
+	D3D12_FEATURE_DATA_D3D12_OPTIONS3 opt3;
+	D3D12_FEATURE_DATA_D3D12_OPTIONS4 opt4;
+	struct dx12_compat_opt5 opt5;
+	struct dx12_compat_opt6 opt6;
+	struct dx12_compat_opt7 opt7;
+	struct dx12_compat_opt9 opt9;
+	struct dx12_compat_opt12 opt12;
+	struct dx12_compat_opt13 opt13;
+	struct dx12_compat_opt14 opt14;
+	struct dx12_compat_opt15 opt15;
+	struct dx12_compat_opt16 opt16;
+	D3D12_FEATURE_DATA_SHADER_MODEL sm;
+	D3D12_FEATURE_DATA_ROOT_SIGNATURE rs;
+	static const uint32_t sm_candidates[] = {
+		0x68u, 0x67u, 0x66u, 0x65u, 0x64u, 0x63u, 0x62u, 0x61u, 0x60u, 0x51u
+	};
+	static const uint32_t rs_candidates[] = { 3u, 2u, 1u };
+	size_t i;
+
+	memset(&g_dx12_features, 0, sizeof g_dx12_features);
+	if (!dev) {
+		CTIL_N(dx12_reset_architecture)();
+		return;
+	}
+	g_dx12_features.probed = 1u;
+
+	memset(&opt0, 0, sizeof opt0);
+	if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, D3D12_FEATURE_D3D12_OPTIONS, &opt0, sizeof opt0))) {
+		g_dx12_features.rovs = opt0.ROVsSupported ? 1u : 0u;
+		g_dx12_features.conservative_rasterization_tier = (uint32_t)opt0.ConservativeRasterizationTier;
+		g_dx12_features.resource_binding_tier = (uint32_t)opt0.ResourceBindingTier;
+		g_dx12_features.output_merger_logic_op = opt0.OutputMergerLogicOp ? 1u : 0u;
+		g_dx12_features.ps_specified_stencil_ref = opt0.PSSpecifiedStencilRefSupported ? 1u : 0u;
+	}
+
+	memset(&opt1, 0, sizeof opt1);
+	if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, D3D12_FEATURE_D3D12_OPTIONS1, &opt1, sizeof opt1))) {
+		g_dx12_features.wave_ops = opt1.WaveOps ? 1u : 0u;
+		g_dx12_features.wave_lane_count_min = (uint32_t)opt1.WaveLaneCountMin;
+		g_dx12_features.wave_lane_count_max = (uint32_t)opt1.WaveLaneCountMax;
+		g_dx12_features.int64_shader_ops = opt1.Int64ShaderOps ? 1u : 0u;
+	}
+
+	memset(&opt2, 0, sizeof opt2);
+	if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, D3D12_FEATURE_D3D12_OPTIONS2, &opt2, sizeof opt2))) {
+		g_dx12_features.depth_bounds_test = opt2.DepthBoundsTestSupported ? 1u : 0u;
+		g_dx12_features.programmable_sample_positions_tier = (uint32_t)opt2.ProgrammableSamplePositionsTier;
+	}
+
+	memset(&opt3, 0, sizeof opt3);
+	if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, D3D12_FEATURE_D3D12_OPTIONS3, &opt3, sizeof opt3))) {
+		g_dx12_features.barycentrics = opt3.BarycentricsSupported ? 1u : 0u;
+	}
+
+	memset(&opt4, 0, sizeof opt4);
+	if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, D3D12_FEATURE_D3D12_OPTIONS4, &opt4, sizeof opt4))) {
+		g_dx12_features.native_16bit_shader_ops = opt4.Native16BitShaderOpsSupported ? 1u : 0u;
+	}
+
+	memset(&opt5, 0, sizeof opt5);
+	if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, (D3D12_FEATURE)27, &opt5, sizeof opt5))) {
+		g_dx12_features.render_passes_tier = (uint32_t)opt5.RenderPassesTier;
+	}
+
+	memset(&opt6, 0, sizeof opt6);
+	if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, (D3D12_FEATURE)30, &opt6, sizeof opt6))) {
+		g_dx12_features.variable_shading_rate_tier = (uint32_t)opt6.VariableShadingRateTier;
+	}
+
+	memset(&opt7, 0, sizeof opt7);
+	if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, (D3D12_FEATURE)32, &opt7, sizeof opt7))) {
+		g_dx12_features.mesh_shader_tier = (uint32_t)opt7.MeshShaderTier;
+	}
+
+	memset(&opt9, 0, sizeof opt9);
+	if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, (D3D12_FEATURE)37, &opt9, sizeof opt9))) {
+		g_dx12_features.atomic_int64_typed_resource = opt9.AtomicInt64OnTypedResourceSupported ? 1u : 0u;
+		g_dx12_features.atomic_int64_group_shared = opt9.AtomicInt64OnGroupSharedSupported ? 1u : 0u;
+	}
+
+	memset(&opt12, 0, sizeof opt12);
+	if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, (D3D12_FEATURE)41, &opt12, sizeof opt12))) {
+		g_dx12_features.enhanced_barriers = opt12.EnhancedBarriersSupported ? 1u : 0u;
+	}
+
+	memset(&opt13, 0, sizeof opt13);
+	if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, (D3D12_FEATURE)42, &opt13, sizeof opt13))) {
+		g_dx12_features.unrestricted_copy_pitch = opt13.UnrestrictedBufferTextureCopyPitchSupported ? 1u : 0u;
+		g_dx12_features.unrestricted_vertex_alignment = opt13.UnrestrictedVertexElementAlignmentSupported ? 1u : 0u;
+	}
+
+	memset(&opt14, 0, sizeof opt14);
+	if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, (D3D12_FEATURE)43, &opt14, sizeof opt14))) {
+		g_dx12_features.independent_stencil_ref_mask =
+			opt14.IndependentFrontAndBackStencilRefMaskSupported ? 1u : 0u;
+	}
+
+	memset(&opt15, 0, sizeof opt15);
+	if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, (D3D12_FEATURE)44, &opt15, sizeof opt15))) {
+		g_dx12_features.dynamic_index_buffer_strip_cut = opt15.DynamicIndexBufferStripCutSupported ? 1u : 0u;
+	}
+
+	memset(&opt16, 0, sizeof opt16);
+	if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, (D3D12_FEATURE)45, &opt16, sizeof opt16))) {
+		g_dx12_features.dynamic_depth_bias = opt16.DynamicDepthBiasSupported ? 1u : 0u;
+		g_dx12_features.gpu_upload_heap = opt16.GPUUploadHeapSupported ? 1u : 0u;
+	}
+
+	for (i = 0; i < sizeof sm_candidates / sizeof sm_candidates[0]; i++) {
+		memset(&sm, 0, sizeof sm);
+		sm.HighestShaderModel = (D3D_SHADER_MODEL)sm_candidates[i];
+		if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, D3D12_FEATURE_SHADER_MODEL, &sm, sizeof sm))) {
+			g_dx12_features.shader_model = (uint32_t)sm.HighestShaderModel;
+			break;
+		}
+	}
+
+	for (i = 0; i < sizeof rs_candidates / sizeof rs_candidates[0]; i++) {
+		memset(&rs, 0, sizeof rs);
+		rs.HighestVersion = (D3D_ROOT_SIGNATURE_VERSION)rs_candidates[i];
+		if (SUCCEEDED(ID3D12Device_CheckFeatureSupport(dev, D3D12_FEATURE_ROOT_SIGNATURE, &rs, sizeof rs))) {
+			g_dx12_features.root_signature_version = (uint32_t)rs.HighestVersion;
+			break;
+		}
+	}
+
+	CTIL_N(dx12_query_architecture)(dev);
 }
 
 #ifndef CTIL_HOST_BODY_HOST_DX12_IS_UMA
@@ -176,10 +397,103 @@ uint64_t CTIL_N(host_dx12_arena_base)(uint8_t *bytes)
 	return (uint64_t)(uintptr_t)bytes;
 }
 
+static int dx12_feature_lookup(uint32_t key, uint32_t *out_supported)
+{
+	const Dx12Features *f = &g_dx12_features;
+	struct dx12_cap_entry {
+		const char *name;
+		uint32_t on;
+	};
+	const struct dx12_cap_entry caps[] = {
+		/* D3D12_FEATURE_D3D12_OPTIONS (0) */
+		{ "rasterizer-ordered-views",                       f->rovs != 0u },
+		{ "conservative-rasterization-tier1",               f->conservative_rasterization_tier >= 1u },
+		{ "conservative-rasterization-tier2",               f->conservative_rasterization_tier >= 2u },
+		{ "conservative-rasterization-tier3",               f->conservative_rasterization_tier >= 3u },
+		{ "resource-binding-tier1",                         f->resource_binding_tier >= 1u },
+		{ "resource-binding-tier2",                         f->resource_binding_tier >= 2u },
+		{ "resource-binding-tier3",                         f->resource_binding_tier >= 3u },
+		{ "output-merger-logic-op",                         f->output_merger_logic_op != 0u },
+		{ "ps-specified-stencil-ref",                       f->ps_specified_stencil_ref != 0u },
+		/* D3D12_FEATURE_D3D12_OPTIONS1 (8) */
+		{ "wave-ops",                                       f->wave_ops != 0u },
+		{ "int64-shader-ops",                               f->int64_shader_ops != 0u },
+		/* D3D12_FEATURE_D3D12_OPTIONS2 (18) */
+		{ "depth-bounds-test",                              f->depth_bounds_test != 0u },
+		{ "ID3D12GraphicsCommandList1::OMSetDepthBounds",   f->depth_bounds_test != 0u },
+		{ "programmable-sample-positions-tier1",            f->programmable_sample_positions_tier >= 1u },
+		{ "programmable-sample-positions-tier2",            f->programmable_sample_positions_tier >= 2u },
+		{ "ID3D12GraphicsCommandList1::SetSamplePositions", f->programmable_sample_positions_tier >= 1u },
+		/* D3D12_FEATURE_D3D12_OPTIONS3 (21) */
+		{ "barycentrics",                                   f->barycentrics != 0u },
+		/* D3D12_FEATURE_D3D12_OPTIONS4 (23) */
+		{ "native-16bit-shader-ops",                        f->native_16bit_shader_ops != 0u },
+		/* D3D12_FEATURE_D3D12_OPTIONS5 (27) */
+		{ "render-passes-tier1",                            f->render_passes_tier >= 1u },
+		{ "render-passes-tier2",                            f->render_passes_tier >= 2u },
+		{ "ID3D12GraphicsCommandList4::BeginRenderPass",    f->render_passes_tier >= 1u },
+		{ "ID3D12GraphicsCommandList4::EndRenderPass",      f->render_passes_tier >= 1u },
+		/* D3D12_FEATURE_D3D12_OPTIONS6 (30) */
+		{ "variable-shading-rate-tier1",                    f->variable_shading_rate_tier >= 1u },
+		{ "variable-shading-rate-tier2",                    f->variable_shading_rate_tier >= 2u },
+		{ "ID3D12GraphicsCommandList5::RSSetShadingRate",   f->variable_shading_rate_tier >= 1u },
+		{ "ID3D12GraphicsCommandList5::RSSetShadingRateImage", f->variable_shading_rate_tier >= 2u },
+		/* D3D12_FEATURE_D3D12_OPTIONS7 (32) */
+		{ "mesh-shader-tier1",                              f->mesh_shader_tier >= 10u },
+		{ "ID3D12GraphicsCommandList6::DispatchMesh",       f->mesh_shader_tier >= 10u },
+		/* D3D12_FEATURE_D3D12_OPTIONS9 (37) */
+		{ "atomic-int64-typed-resource",                    f->atomic_int64_typed_resource != 0u },
+		{ "atomic-int64-group-shared",                      f->atomic_int64_group_shared != 0u },
+		/* D3D12_FEATURE_D3D12_OPTIONS12 (41) */
+		{ "enhanced-barriers",                              f->enhanced_barriers != 0u },
+		{ "ID3D12GraphicsCommandList7::Barrier",            f->enhanced_barriers != 0u },
+		/* D3D12_FEATURE_D3D12_OPTIONS13 (42) */
+		{ "unrestricted-copy-pitch",                        f->unrestricted_copy_pitch != 0u },
+		{ "unrestricted-vertex-alignment",                  f->unrestricted_vertex_alignment != 0u },
+		/* D3D12_FEATURE_D3D12_OPTIONS14 (43) */
+		{ "independent-stencil-ref-mask",                   f->independent_stencil_ref_mask != 0u },
+		{ "ID3D12GraphicsCommandList8::OMSetFrontAndBackStencilRef", f->independent_stencil_ref_mask != 0u },
+		/* D3D12_FEATURE_D3D12_OPTIONS15 (44) */
+		{ "dynamic-index-buffer-strip-cut",                 f->dynamic_index_buffer_strip_cut != 0u },
+		{ "ID3D12GraphicsCommandList9::IASetIndexBufferStripCutValue", f->dynamic_index_buffer_strip_cut != 0u },
+		/* D3D12_FEATURE_D3D12_OPTIONS16 (45) */
+		{ "dynamic-depth-bias",                             f->dynamic_depth_bias != 0u },
+		{ "ID3D12GraphicsCommandList9::RSSetDepthBias",     f->dynamic_depth_bias != 0u },
+		{ "gpu-upload-heap",                                f->gpu_upload_heap != 0u },
+		/* D3D12_FEATURE_SHADER_MODEL (7) */
+		{ "shader-model-5-1",                               f->shader_model >= 0x51u },
+		{ "shader-model-6-0",                               f->shader_model >= 0x60u },
+		{ "shader-model-6-1",                               f->shader_model >= 0x61u },
+		{ "shader-model-6-2",                               f->shader_model >= 0x62u },
+		{ "shader-model-6-3",                               f->shader_model >= 0x63u },
+		{ "shader-model-6-4",                               f->shader_model >= 0x64u },
+		{ "shader-model-6-5",                               f->shader_model >= 0x65u },
+		{ "shader-model-6-6",                               f->shader_model >= 0x66u },
+		{ "shader-model-6-7",                               f->shader_model >= 0x67u },
+		{ "shader-model-6-8",                               f->shader_model >= 0x68u },
+		/* D3D12_FEATURE_ROOT_SIGNATURE (12) */
+		{ "root-signature-1-0",                             f->root_signature_version >= 1u },
+		{ "root-signature-1-1",                             f->root_signature_version >= 2u },
+		{ "root-signature-1-2",                             f->root_signature_version >= 3u },
+		/* D3D12_FEATURE_ARCHITECTURE1 / ARCHITECTURE (16 / 1) */
+		{ "uma",                                            f->uma != 0u },
+		{ "cc-uma",                                         f->cc_uma != 0u }
+	};
+	size_t i;
+	for (i = 0; i < sizeof caps / sizeof caps[0]; i++) {
+		if (dx12_key_hash(caps[i].name, strlen(caps[i].name)) == key) {
+			*out_supported = caps[i].on ? 1u : 0u;
+			return 1;
+		}
+	}
+	return 0;
+}
+
 uint32_t CTIL_N(host_dx12_on)(uint32_t key)
 {
 	const char *off = CTIL_N(setting)("DX12_OFF");
 	const char *p = off;
+	uint32_t supported = 1u;
 	while (p && *p) {
 		const char *sep = strchr(p, ',');
 		size_t len = sep ? (size_t)(sep - p) : strlen(p);
@@ -197,6 +511,8 @@ uint32_t CTIL_N(host_dx12_on)(uint32_t key)
 		}
 		p = sep ? sep + 1 : NULL;
 	}
+	if (dx12_feature_lookup(key, &supported))
+		return supported;
 	return 1;
 }
 

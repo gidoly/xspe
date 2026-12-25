@@ -398,8 +398,73 @@ typedef struct Dx12TextureCopyLoc {
 
 /* ---- Arena & plan switch ----------------------------------------------------------------------- */
 
+/* Probed D3D12 hardware capabilities populated by dx12_query_features() at device creation.
+ * Pure C99 fixed-width layout so dx12.h stays independent of <d3d12.h>. */
+typedef struct Dx12Features {
+	uint32_t probed;
+	/* D3D12_FEATURE_D3D12_OPTIONS (0) */
+	uint32_t rovs;
+	uint32_t conservative_rasterization_tier;
+	uint32_t resource_binding_tier;
+	uint32_t output_merger_logic_op;
+	uint32_t ps_specified_stencil_ref;
+	/* D3D12_FEATURE_D3D12_OPTIONS1 (8) */
+	uint32_t wave_ops;
+	uint32_t wave_lane_count_min;
+	uint32_t wave_lane_count_max;
+	uint32_t int64_shader_ops;
+	/* D3D12_FEATURE_D3D12_OPTIONS2 (18) */
+	uint32_t depth_bounds_test;
+	uint32_t programmable_sample_positions_tier;
+	/* D3D12_FEATURE_D3D12_OPTIONS3 (21) */
+	uint32_t barycentrics;
+	/* D3D12_FEATURE_D3D12_OPTIONS4 (23) */
+	uint32_t native_16bit_shader_ops;
+	/* D3D12_FEATURE_D3D12_OPTIONS5 (27) */
+	uint32_t render_passes_tier;
+	/* D3D12_FEATURE_D3D12_OPTIONS6 (30) */
+	uint32_t variable_shading_rate_tier;
+	/* D3D12_FEATURE_D3D12_OPTIONS7 (32) */
+	uint32_t mesh_shader_tier;
+	/* D3D12_FEATURE_D3D12_OPTIONS9 (37) */
+	uint32_t atomic_int64_typed_resource;
+	uint32_t atomic_int64_group_shared;
+	/* D3D12_FEATURE_D3D12_OPTIONS12 (41) */
+	uint32_t enhanced_barriers;
+	/* D3D12_FEATURE_D3D12_OPTIONS13 (42) */
+	uint32_t unrestricted_copy_pitch;
+	uint32_t unrestricted_vertex_alignment;
+	/* D3D12_FEATURE_D3D12_OPTIONS14 (43) */
+	uint32_t independent_stencil_ref_mask;
+	/* D3D12_FEATURE_D3D12_OPTIONS15 (44) */
+	uint32_t dynamic_index_buffer_strip_cut;
+	/* D3D12_FEATURE_D3D12_OPTIONS16 (45) */
+	uint32_t dynamic_depth_bias;
+	uint32_t gpu_upload_heap;
+	/* D3D12_FEATURE_SHADER_MODEL (7): 0x51, 0x60..0x68 */
+	uint32_t shader_model;
+	/* D3D12_FEATURE_ROOT_SIGNATURE (12): 1 (1_0), 2 (1_1), 3 (1_2) */
+	uint32_t root_signature_version;
+	/* D3D12_FEATURE_ARCHITECTURE1 / ARCHITECTURE (16 / 1) */
+	uint32_t uma;
+	uint32_t cc_uma;
+} Dx12Features;
+
 uint64_t CTIL_N(host_dx12_arena_base)(uint8_t *bytes);
 uint32_t CTIL_N(host_dx12_on)(uint32_t key);
+const Dx12Features *CTIL_N(dx12_features)(void);
+void CTIL_N(dx12_features_set)(const Dx12Features *features);
+
+/* FNV-1a 32-bit capability key hash matching isa.dx12:dx12-key-hash. */
+static inline uint32_t dx12_cap_hash(const char *s)
+{
+	uint32_t h = 0x811C9DC5u;
+	while (s && *s) {
+		h ^= (uint8_t)*s++;
+		h *= 0x01000193u;
+	}
+	return h;
+}
 
 /* ---- Debug layer ------------------------------------------------------------------------------- */
 

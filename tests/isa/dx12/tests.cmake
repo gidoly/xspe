@@ -65,6 +65,7 @@ xspe_eval_test(dx12_cost_derive ${XSPE_CORE} ${XSPE_SPIRV}
     ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/amd/rdna2/raphael.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/nvidia/ada/ad102.lisp
     ${XSPE_DX12_FL12_0} ${dx12_dir}/cost_derive.lisp)
+xspe_eval_test(dx12_features ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_DX12_FL12_0} ${dx12_dir}/features.lisp)
 xspe_eval_test(dx12_emit_sem ${XSPE_CORE} ${XSPE_DX12_FL12_0} ${dx12_dir}/emitsem.lisp)
 xspe_eval_test(dx12_pso_fixes ${XSPE_CORE} ${XSPE_DX12_FL12_0} ${dx12_dir}/pso_fixes.lisp)
 xspe_eval_test(dx12_s8_depth ${XSPE_CORE} ${XSPE_DX12_FL12_0} ${dx12_dir}/s8_depth.lisp)

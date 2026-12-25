@@ -26,21 +26,48 @@
 /* the settings a kit's platform keeps (common/setting.h), as dx12.c and present.c read them: --dx12-debug's
  * value, the first arguments (resolute_test [--dx12-debug V] [PPM]) */
 static const char *t_dx12_debug;
+static const char *t_dx12_off;
 
 const char *CTIL_N(setting)(const char *name)
 {
-	return !strcmp(name, "DX12_DEBUG") ? t_dx12_debug : NULL;
+	if (!strcmp(name, "DX12_DEBUG"))
+		return t_dx12_debug;
+	if (!strcmp(name, "DX12_OFF"))
+		return t_dx12_off;
+	return NULL;
 }
 
 const char *CTIL_N(setting_said)(const char *name)
 {
-	return !strcmp(name, "DX12_DEBUG") ? "--dx12-debug" : name;
+	if (!strcmp(name, "DX12_DEBUG"))
+		return "--dx12-debug";
+	if (!strcmp(name, "DX12_OFF"))
+		return "--dx12-off";
+	return name;
 }
 
 void CTIL_N(trap)(const char *what, const char *where)
 {
 	fprintf(stderr, "trap: %s at %s\n", what ? what : "", where ? where : "");
 	abort();
+}
+
+int32_t CTIL_N(host_blobcache_get)(uint64_t key_lo, uint64_t key_hi, uint8_t *dst, uint32_t cap)
+{
+	(void)key_lo;
+	(void)key_hi;
+	(void)dst;
+	(void)cap;
+	return 0;
+}
+
+int32_t CTIL_N(host_blobcache_put)(uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len)
+{
+	(void)key_lo;
+	(void)key_hi;
+	(void)src;
+	(void)len;
+	return 0;
 }
 
 typedef HRESULT(WINAPI *pfn_D3DCompile)(const void *src, SIZE_T src_size, const char *src_name,
@@ -162,6 +189,67 @@ int main(int argc, char **argv)
 	    CTIL_N(host_dx12p_upload_buffer)(0) == 0 || CTIL_N(host_dx12p_upload_gpu_va)(0) == 0) {
 		fprintf(stderr, "upload ring check failed\n");
 		goto cleanup;
+	}
+
+	/* ---- Feature probe & host_dx12_on verification on live D3D12 device ---- */
+	{
+		const Dx12Features *f = CTIL_N(dx12_features)();
+		char hex_buf[32];
+		if (!f || !f->probed) {
+			fprintf(stderr, "dx12_features not probed after host_dx12p_open\n");
+			goto cleanup;
+		}
+		printf("dx12_features live: sm=0x%x rs=%u rbt=%u cr=%u rov=%u wave=%u(%u..%u) i64=%u db=%u psp=%u "
+		       "bary=%u f16=%u rp=%u vsr=%u mesh=%u a64=%u/%u eb=%u pitch=%u vtx=%u ist=%u ibcut=%u ddb=%u "
+		       "gpuup=%u uma=%u ccuma=%u\n",
+		       f->shader_model, f->root_signature_version, f->resource_binding_tier,
+		       f->conservative_rasterization_tier, f->rovs, f->wave_ops, f->wave_lane_count_min,
+		       f->wave_lane_count_max, f->int64_shader_ops, f->depth_bounds_test,
+		       f->programmable_sample_positions_tier, f->barycentrics, f->native_16bit_shader_ops,
+		       f->render_passes_tier, f->variable_shading_rate_tier, f->mesh_shader_tier,
+		       f->atomic_int64_typed_resource, f->atomic_int64_group_shared, f->enhanced_barriers,
+		       f->unrestricted_copy_pitch, f->unrestricted_vertex_alignment, f->independent_stencil_ref_mask,
+		       f->dynamic_index_buffer_strip_cut, f->dynamic_depth_bias, f->gpu_upload_heap, f->uma, f->cc_uma);
+		if (f->shader_model < 0x51u || f->root_signature_version < 1u || f->resource_binding_tier < 1u) {
+			fprintf(stderr, "unexpected baseline feature probe values (sm=0x%x rs=%u rbt=%u)\n",
+				f->shader_model, f->root_signature_version, f->resource_binding_tier);
+			goto cleanup;
+		}
+		if (f->uma != CTIL_N(host_dx12_is_uma)() || f->cc_uma != CTIL_N(host_dx12_is_cc_uma)()) {
+			fprintf(stderr, "UMA feature probe mismatch\n");
+			goto cleanup;
+		}
+		if (CTIL_N(host_dx12_on)(dx12_cap_hash("resource-binding-tier1")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("shader-model-5-1")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("root-signature-1-0")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("enhanced-barriers")) != (f->enhanced_barriers ? 1u : 0u) ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("gpu-upload-heap")) != (f->gpu_upload_heap ? 1u : 0u) ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList9::RSSetDepthBias")) !=
+			    (f->dynamic_depth_bias ? 1u : 0u) ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList7::Barrier")) !=
+			    (f->enhanced_barriers ? 1u : 0u) ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("unmapped-baseline-command")) != 1u) {
+			fprintf(stderr, "host_dx12_on live capability mapping mismatch\n");
+			goto cleanup;
+		}
+		/* DX12_OFF override precedence by name and by 0x hex hash */
+		t_dx12_off = "shader-model-5-1,resource-binding-tier1";
+		if (CTIL_N(host_dx12_on)(dx12_cap_hash("shader-model-5-1")) != 0u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("resource-binding-tier1")) != 0u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("root-signature-1-0")) != 1u) {
+			t_dx12_off = NULL;
+			fprintf(stderr, "DX12_OFF name override failed\n");
+			goto cleanup;
+		}
+		snprintf(hex_buf, sizeof hex_buf, "0x%08x", dx12_cap_hash("root-signature-1-0"));
+		t_dx12_off = hex_buf;
+		if (CTIL_N(host_dx12_on)(dx12_cap_hash("root-signature-1-0")) != 0u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("shader-model-5-1")) != 1u) {
+			t_dx12_off = NULL;
+			fprintf(stderr, "DX12_OFF hex override failed\n");
+			goto cleanup;
+		}
+		t_dx12_off = NULL;
 	}
 
 	memset(&cv1, 0, sizeof cv1);
@@ -582,7 +670,103 @@ cleanup:
 	if (CTIL_N(host_dx12p_debug_errors)() != 0)
 		rc = 1;
 	CTIL_N(host_dx12p_close)();
-	if (rc == 0)
+	if (rc == 0) {
+		/* Deterministic synthetic feature-table coverage after device close */
+		Dx12Features syn;
+		if (CTIL_N(dx12_features)()->probed != 0u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("enhanced-barriers")) != 0u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("gpu-upload-heap")) != 0u) {
+			fprintf(stderr, "dx12_features not reset after host_dx12p_close\n");
+			return 1;
+		}
+		memset(&syn, 0, sizeof syn);
+		syn.probed = 1u;
+		syn.rovs = 1u;
+		syn.conservative_rasterization_tier = 2u;
+		syn.resource_binding_tier = 3u;
+		syn.output_merger_logic_op = 1u;
+		syn.ps_specified_stencil_ref = 1u;
+		syn.wave_ops = 1u;
+		syn.wave_lane_count_min = 32u;
+		syn.wave_lane_count_max = 32u;
+		syn.int64_shader_ops = 1u;
+		syn.depth_bounds_test = 1u;
+		syn.programmable_sample_positions_tier = 1u;
+		syn.barycentrics = 1u;
+		syn.native_16bit_shader_ops = 1u;
+		syn.render_passes_tier = 1u;
+		syn.variable_shading_rate_tier = 2u;
+		syn.mesh_shader_tier = 10u;
+		syn.atomic_int64_typed_resource = 1u;
+		syn.atomic_int64_group_shared = 1u;
+		syn.enhanced_barriers = 1u;
+		syn.unrestricted_copy_pitch = 1u;
+		syn.unrestricted_vertex_alignment = 1u;
+		syn.independent_stencil_ref_mask = 1u;
+		syn.dynamic_index_buffer_strip_cut = 1u;
+		syn.dynamic_depth_bias = 1u;
+		syn.gpu_upload_heap = 1u;
+		syn.shader_model = 0x67u;
+		syn.root_signature_version = 2u;
+		syn.uma = 1u;
+		syn.cc_uma = 0u;
+		CTIL_N(dx12_features_set)(&syn);
+		if (CTIL_N(host_dx12_on)(dx12_cap_hash("rasterizer-ordered-views")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("conservative-rasterization-tier2")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("conservative-rasterization-tier3")) != 0u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("resource-binding-tier3")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("output-merger-logic-op")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("ps-specified-stencil-ref")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("wave-ops")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("int64-shader-ops")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("depth-bounds-test")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList1::OMSetDepthBounds")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("programmable-sample-positions-tier1")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("programmable-sample-positions-tier2")) != 0u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList1::SetSamplePositions")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("barycentrics")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("native-16bit-shader-ops")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("render-passes-tier1")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("render-passes-tier2")) != 0u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList4::BeginRenderPass")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("variable-shading-rate-tier2")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList5::RSSetShadingRateImage")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("mesh-shader-tier1")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList6::DispatchMesh")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("atomic-int64-typed-resource")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("atomic-int64-group-shared")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("enhanced-barriers")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("unrestricted-copy-pitch")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("unrestricted-vertex-alignment")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("independent-stencil-ref-mask")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList8::OMSetFrontAndBackStencilRef")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("dynamic-index-buffer-strip-cut")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList9::IASetIndexBufferStripCutValue")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("dynamic-depth-bias")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList9::RSSetDepthBias")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("gpu-upload-heap")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("shader-model-6-7")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("shader-model-6-8")) != 0u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("root-signature-1-1")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("root-signature-1-2")) != 0u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("uma")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("cc-uma")) != 0u) {
+			fprintf(stderr, "synthetic dx12_features mapping check failed\n");
+			CTIL_N(dx12_features_set)(NULL);
+			return 1;
+		}
+		t_dx12_off = "gpu-upload-heap,ID3D12GraphicsCommandList6::DispatchMesh";
+		if (CTIL_N(host_dx12_on)(dx12_cap_hash("gpu-upload-heap")) != 0u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList6::DispatchMesh")) != 0u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("mesh-shader-tier1")) != 1u) {
+			t_dx12_off = NULL;
+			CTIL_N(dx12_features_set)(NULL);
+			fprintf(stderr, "synthetic DX12_OFF precedence check failed\n");
+			return 1;
+		}
+		t_dx12_off = NULL;
+		CTIL_N(dx12_features_set)(NULL);
 		printf("dx12_resolute ok (0 debug errors/warnings)\n");
+	}
 	return rc;
 }

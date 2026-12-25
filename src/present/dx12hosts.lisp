@@ -75,9 +75,31 @@
 (defhost host-dx12p-poll () s32 0)
 
 (defun present-cap-uma-direct ()
-  "Non-zero when the active DX12 adapter supports UMA direct texture uploads."
+  "Non-zero when the active DX12 adapter supports UMA direct texture uploads (honoring DX12_OFF)."
   (declare (values u32))
-  (host-dx12-is-uma))
+  (if (/= (host-dx12-is-uma) 0)
+      (isa.dx12:dx12-on :uma)
+      0))
+
+(defun present-cap-gpu-upload-heap ()
+  "Non-zero when the active DX12 adapter supports GPU upload heaps (D3D12_FEATURE_D3D12_OPTIONS16)."
+  (declare (values u32))
+  (isa.dx12:dx12-on :gpu-upload-heap))
+
+(defun present-cap-enhanced-barriers ()
+  "Non-zero when the active DX12 adapter supports Enhanced Barriers (D3D12_FEATURE_D3D12_OPTIONS12)."
+  (declare (values u32))
+  (isa.dx12:dx12-on :enhanced-barriers))
+
+(defun present-cap-unrestricted-copy-pitch ()
+  "Non-zero when the active DX12 adapter supports unrestricted buffer-texture copy pitch (OPTIONS13)."
+  (declare (values u32))
+  (isa.dx12:dx12-on :unrestricted-copy-pitch))
+
+(defun present-cap-dynamic-depth-bias ()
+  "Non-zero when the active DX12 adapter supports dynamic depth bias (OPTIONS16)."
+  (declare (values u32))
+  (isa.dx12:dx12-on :dynamic-depth-bias))
 
 (defun present-cap-astc-ldr ()
   "Desktop Direct3D 12 does not expose native ASTC_LDR formats."

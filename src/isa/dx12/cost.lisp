@@ -410,6 +410,8 @@
          (cp-ok (and cpu-probe (getf cpu-probe :ok)))
          (shared-p (or (eq memory :shared)
                        (and gp-ok (getf gpu-probe :uma))))
+         (gpu-upload-heap-p (and gp-ok (getf gpu-probe :gpu-upload-heap)))
+         (unrestricted-copy-pitch-p (and gp-ok (getf gpu-probe :unrestricted-copy-pitch)))
          (arch (or architecture (getf gprops :architecture) :imr))
          (gpu-mem (if shared-p :host :device))
          ;; CPU physical timing (ps)
@@ -459,11 +461,14 @@
                                                                 :group "trivial"
                                                                 :counts '(:groups-of-64 1)))))
                          (max 1 (round (* (or ns 50.0d0) 1000.0d0)))))
-         (copy-base-ps (let ((ns (and gm (costm-commands gm)
-                                      (dx12-measured-command-ns gm "vkCmdCopyBuffer"
-                                                                :group "src device-local"
-                                                                :counts '(:bytes 0)))))
-                         (max 1 (round (* (or ns 100.0d0) 1000.0d0)))))
+         (copy-base-ps (let* ((ns (and gm (costm-commands gm)
+                                       (dx12-measured-command-ns gm "vkCmdCopyBuffer"
+                                                                 :group "src device-local"
+                                                                 :counts '(:bytes 0))))
+                              (base (max 1 (round (* (or ns 100.0d0) 1000.0d0)))))
+                         (if unrestricted-copy-pitch-p
+                             (max 1 (round (* base 3) 4))
+                             base)))
          (switch-ps (let ((ns (and gm (costm-commands gm)
                                    (or (dx12-measured-command-ns gm "vkCmdBindPipeline"
                                                                  :group "graphics, switch shaders trivial<->medium, +draw(3, 1px) [trivial|medium]")
@@ -484,7 +489,8 @@
                          (max 1 (round (/ (* 1024.0d0 1000000.0d0) copy-mbps)))
                          64000))
          (transfers (unless shared-p
-                      (list (list :host :device :launch (max 1 (round launch-ps 2))
+                      (list (list :host :device
+                                  :launch (max 1 (round launch-ps (if gpu-upload-heap-p 4 2)))
                                   :per-kib per-kib-ps :domains '(:copy :host))
                             (list :device :host :launch launch-ps
                                   :per-kib per-kib-ps :domains '(:copy :host)))))

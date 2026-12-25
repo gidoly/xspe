@@ -42,6 +42,8 @@ int32_t CTIL_N(dx12_poll_debug_messages)(const char *context);
 int32_t CTIL_N(dx12_total_debug_errors)(void);
 void CTIL_N(dx12_query_architecture)(ID3D12Device *dev);
 void CTIL_N(dx12_reset_architecture)(void);
+void CTIL_N(dx12_query_features)(ID3D12Device *dev);
+void CTIL_N(dx12_reset_features)(void);
 int CTIL_N(dx12_select_adapter)(IDXGIFactory4 **out_factory, IDXGIAdapter1 **out_adapter, char *name_buf,
 	size_t name_cap);
 uint32_t CTIL_N(dx12_trim_rtv_formats)(const uint32_t *src, uint32_t count, DXGI_FORMAT dst[8]);
