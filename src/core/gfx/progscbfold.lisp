@@ -33,6 +33,7 @@
   (base-gen (make-array 64 :element-type 'u32 :initial-element 0) :type (simple-array u32 (64)))
   (nloads (make-array 64 :element-type 'u32 :initial-element 0) :type (simple-array u32 (64)))
   (made (make-array 64 :element-type 'u32 :initial-element 0) :type (simple-array u32 (64)))
+  (failed (make-array 64 :element-type 'u8 :initial-element 0) :type (simple-array u8 (64)))
   ;; Per-program stability state (mirrored through scratch GRV-CBFOLD-STABLE)
   (stable-words (make-array 64 :element-type 'u64 :initial-element 0) :type (simple-array u64 (64)))
   (stable-submit (make-array 64 :element-type 'u64 :initial-element 0) :type (simple-array u64 (64)))
@@ -72,6 +73,7 @@
   (base-fallbacks 0 :type u32)
   (gpu-owned-skips 0 :type u32)
   (refused 0 :type u32)
+  (compile-fails 0 :type u32)
   (last-decision 0 :type u32))
 
 (declaim (type progs-cbfold *progs-cbfold*)
@@ -95,6 +97,7 @@
             (aref (pcf-base-gen c) e) 0
             (aref (pcf-nloads c) e) 0
             (aref (pcf-made c) e) 0
+            (aref (pcf-failed c) e) 0
             (aref (pcf-stable-words c) e) 0
             (aref (pcf-stable-submit c) e) 0
             (aref (pcf-stable-same c) e) 0))
@@ -119,6 +122,7 @@
           (pcf-base-fallbacks c) 0
           (pcf-gpu-owned-skips c) 0
           (pcf-refused c) 0
+          (pcf-compile-fails c) 0
           (pcf-last-decision c) +grv-cbfold-accept+))
   nil)
 
@@ -206,21 +210,21 @@
       1
       0))
 
-(defun progs-cbfold-record-baseline (address prefix stage key base-slot)
-  "Scan static cbank loads from the live baseline RVSDG and register (ADDRESS, PREFIX, KEY) for folding.
-   Non-fragment stages are refused (+GRV-CBFOLD-REFUSE-STAGE+). Returns number of static cbank loads."
-  (declare (type u64 address prefix key) (type u8 stage) (type u32 base-slot))
+(defun progs-cbfold-record-loads (address prefix stage key base-slot banks words n)
+  "Register (ADDRESS, PREFIX, KEY) for folding using N static cbank load coordinates in BANKS/WORDS.
+   Non-fragment stages are refused (+GRV-CBFOLD-REFUSE-STAGE+). Returns number of tracked loads."
+  (declare (type u64 address prefix key) (type u8 stage) (type u32 base-slot n)
+           (type (simple-array u16 (64)) banks)
+           (type (simple-array u32 (64)) words))
   (progs-cbfold-sync-reset)
   (let ((c *progs-cbfold*))
     (when (/= stage (gfx-code shade-stage fragment))
       (setf (pcf-last-decision c) +grv-cbfold-refuse-stage+)
-      (return-from progs-cbfold-record-baseline 0))
-    (let* ((sb (pcf-sc-banks c))
-           (sw (pcf-sc-words c))
-           (n (grv-cbfold-scan-graph sb sw +progs-cbfold-words+)))
-      (declare (type u32 n))
-      (when (= n 0)
-        (return-from progs-cbfold-record-baseline 0))
+      (return-from progs-cbfold-record-loads 0))
+    (let ((cnt (min n +progs-cbfold-words+)))
+      (declare (type u32 cnt))
+      (when (= cnt 0)
+        (return-from progs-cbfold-record-loads 0))
       (let ((e (progs-cbfold-find address prefix key)))
         (declare (type u32 e))
         (when (= e +progs-cbfold-progs+)
@@ -239,8 +243,9 @@
               (aref (pcf-key c) e) key
               (aref (pcf-base-slot c) e) base-slot
               (aref (pcf-base-gen c) e) (pgc-code-gen *progs*)
-              (aref (pcf-nloads c) e) n
+              (aref (pcf-nloads c) e) cnt
               (aref (pcf-made c) e) 0
+              (aref (pcf-failed c) e) 0
               (aref (pcf-stable-words c) e) 0
               (aref (pcf-stable-submit c) e) 0
               (aref (pcf-stable-same c) e) 0)
@@ -255,10 +260,55 @@
               (lb (pcf-load-bank c))
               (lw (pcf-load-word c)))
           (declare (type u32 base))
-          (dotimes (i n)
-            (setf (aref lb (+ base i)) (aref sb i)
-                  (aref lw (+ base i)) (aref sw i))))
-        n))))
+          (dotimes (i cnt)
+            (setf (aref lb (+ base i)) (aref banks i)
+                  (aref lw (+ base i)) (aref words i))))
+        cnt))))
+
+(defun progs-cbfold-record-baseline (address prefix stage key base-slot)
+  "Scan static cbank loads from the live baseline RVSDG and register (ADDRESS, PREFIX, KEY) for folding.
+   Non-fragment stages are refused (+GRV-CBFOLD-REFUSE-STAGE+). Returns number of static cbank loads."
+  (declare (type u64 address prefix key) (type u8 stage) (type u32 base-slot))
+  (progs-cbfold-sync-reset)
+  (let ((c *progs-cbfold*))
+    (when (/= stage (gfx-code shade-stage fragment))
+      (setf (pcf-last-decision c) +grv-cbfold-refuse-stage+)
+      (return-from progs-cbfold-record-baseline 0))
+    (let* ((sb (pcf-sc-banks c))
+           (sw (pcf-sc-words c))
+           (n (grv-cbfold-scan-graph sb sw +progs-cbfold-words+)))
+      (declare (type u32 n))
+      (progs-cbfold-record-loads address prefix stage key base-slot sb sw n))))
+
+(defun progs-cbfold-record-from-disk (address prefix stage key base-slot)
+  "Register a disk-cached fragment program in *PROGS-CBFOLD* using unpacked *PROGS-DISK-META* loads."
+  (declare (type u64 address prefix key) (type u8 stage) (type u32 base-slot))
+  (let ((m *progs-disk-meta*))
+    (progs-cbfold-record-loads address prefix stage key base-slot
+                               (pdk-cbfold-bank m) (pdk-cbfold-word m) (pdk-cbfold-n m))))
+
+(defun progs-cbfold-export-disk-meta (address prefix key)
+  "Copy tracked static cbank loads for (ADDRESS, PREFIX, KEY) into *PROGS-DISK-META* before disk save -> count."
+  (declare (type u64 address prefix key))
+  (let* ((c *progs-cbfold*)
+         (m *progs-disk-meta*)
+         (e (progs-cbfold-find address prefix key)))
+    (declare (type u32 e))
+    (when (= e +progs-cbfold-progs+)
+      (setf (pdk-cbfold-n m) 0)
+      (return-from progs-cbfold-export-disk-meta 0))
+    (let* ((n (min (aref (pcf-nloads c) e) +progs-cbfold-words+))
+           (base (* e +progs-cbfold-words+))
+           (lb (pcf-load-bank c))
+           (lw (pcf-load-word c))
+           (db (pdk-cbfold-bank m))
+           (dw (pdk-cbfold-word m)))
+      (declare (type u32 n base))
+      (setf (pdk-cbfold-n m) n)
+      (dotimes (i n)
+        (setf (aref db i) (aref lb (+ base i))
+              (aref dw i) (aref lw (+ base i))))
+      n)))
 
 (defun progs-cbfold-eval-cost (stage fc)
   "Evaluate GRV-CBFOLD-DECIDE for STAGE and FC folded words against *PROGS-CBFOLD-COST*."
@@ -319,7 +369,11 @@
                       (pcf-sel-key c) vkey
                       (pcf-variant-hits c) (+ (pcf-variant-hits c) 1))
                 (return-from progs-cbfold-select +progs-cbfold-act-hit+)))))
-        ;; 2. No variant held: check lifecycle mode & observe stability for candidate specialization
+        ;; 2. No variant held: skip if a prior specialization compile failed on this program
+        (when (/= (aref (pcf-failed c) e) 0)
+          (setf (pcf-base-fallbacks c) (+ (pcf-base-fallbacks c) 1))
+          (return-from progs-cbfold-select +progs-cbfold-act-base+))
+        ;; Check lifecycle mode & observe stability for candidate specialization
         (let ((mode (grv-cbfold-mode made)))
           (declare (type u32 mode))
           (when (= mode +grv-cbfold-mode-none+)
@@ -430,6 +484,17 @@
           (pcf-variants-made c) (+ (pcf-variants-made c) 1))
     1))
 
+(defun progs-cbfold-fail-compile ()
+  "Mark the selected tracked program after a failed specialized compile so it is not retried -> 1/0."
+  (let* ((c *progs-cbfold*)
+         (e (pcf-sel-entry c)))
+    (declare (type u32 e))
+    (when (>= e +progs-cbfold-progs+)
+      (return-from progs-cbfold-fail-compile 0))
+    (setf (aref (pcf-failed c) e) 1
+          (pcf-compile-fails c) (+ (pcf-compile-fails c) 1))
+    1))
+
 (defun progs-cbfold-stats ()
   "Log summary counters for runtime constant-bank word folding."
   (let ((c *progs-cbfold*))
@@ -439,5 +504,17 @@
     (host-write-string ", fallbacks ") (host-write-udec (pcf-base-fallbacks c))
     (host-write-string ", gpu-owned-skips ") (host-write-udec (pcf-gpu-owned-skips c))
     (host-write-string ", refused ") (host-write-udec (pcf-refused c))
+    (host-write-string ", fails ") (host-write-udec (pcf-compile-fails c))
     (host-newline))
+  nil)
+
+(defun progs-cbfold-summary ()
+  "Emit PROGS-CBFOLD-STATS in the run summary when constant-bank folding tracked or evaluated any program."
+  (let ((c *progs-cbfold*))
+    (when (or (> (pcf-tracked c) 0)
+              (> (pcf-variants-made c) 0)
+              (> (pcf-variant-hits c) 0)
+              (> (pcf-compile-fails c) 0)
+              (> (pcf-refused c) 0))
+      (progs-cbfold-stats)))
   nil)

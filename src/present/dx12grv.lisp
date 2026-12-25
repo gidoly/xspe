@@ -59,3 +59,10 @@
 (defun present-dx12-grv-bytes ()
   "Return the last grvdxil emitted DXBC byte length."
   isel:*gd-bytes*)
+
+(defun present-gpu-close (p)
+  "Emit constant-bank folding summary and reset fold state when DX12 GRV presenter closes."
+  (declare (type present p) (ignorable p))
+  (progs-cbfold-summary)
+  (progs-cbfold-reset)
+  nil)

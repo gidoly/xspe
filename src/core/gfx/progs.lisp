@@ -607,21 +607,25 @@
 
 ;;;; Persistent on-disk program cache helpers (host-API-agnostic & guest-address-independent).
 ;;;;
-;;;; Packed blob format (little-endian, +PROGS-DISK-HDR-BYTES+ = 272 bytes + payload):
+;;;; Packed blob format (little-endian, +PROGS-DISK-HDR-BYTES+ = 664 bytes + payload):
 ;;;;   [0..7]     mask           (u64)
 ;;;;   [8..15]    extra          (u64)
 ;;;;   [16..19]   corner         (u32)
 ;;;;   [20..23]   nunits         (u32, 0..20)
 ;;;;   [24..27]   blob-len       (u32, payload byte length > 0)
-;;;;   [28..31]   hdr-version    (u32, = 1)
+;;;;   [28..31]   hdr-version    (u32, = 2)
 ;;;;   [32..111]  units[0..19]   (20 x u32)
 ;;;;   [112..271] unit-bindless[0..19] (20 x u64)
-;;;;   [272..272+blob-len-1] raw host shader payload bytes
+;;;;   [272..275] cbfold-n       (u32, 0..64 static cbank loads)
+;;;;   [276..279] reserved       (u32, 0)
+;;;;   [280..407] cbfold-bank[0..63] (64 x u16)
+;;;;   [408..663] cbfold-word[0..63] (64 x u32)
+;;;;   [664..664+blob-len-1] raw host shader payload bytes
 
 (defmacro +progs-disk-cap+ () 1052672)
 (defmacro +progs-disk-payload-cap+ () 1048576)
-(defmacro +progs-disk-hdr-bytes+ () 272)
-(defmacro +progs-disk-hdr-version+ () 1)
+(defmacro +progs-disk-hdr-bytes+ () 664)
+(defmacro +progs-disk-hdr-version+ () 2)
 
 (define-host-setting "SHADER_CACHE" "DIR"
   "persistent on-disk shader cache directory, or 0/off/false/none to disable (default <fs-root>/shader-cache)"
@@ -647,6 +651,9 @@
   (blob-len 0 :type u32)
   (units (make-array 20 :element-type 'u32 :initial-element #xFFFFFFFF) :type (simple-array u32 (20)))
   (unit-bindless (make-array 20 :element-type 'u64 :initial-element 0) :type (simple-array u64 (20)))
+  (cbfold-n 0 :type u32)
+  (cbfold-bank (make-array 64 :element-type 'u16 :initial-element 0) :type (simple-array u16 (64)))
+  (cbfold-word (make-array 64 :element-type 'u32 :initial-element 0) :type (simple-array u32 (64)))
   (hits 0 :type u32)
   (misses 0 :type u32)
   (saves 0 :type u32))
@@ -662,10 +669,14 @@
   "Reset unpacked metadata and persistent disk cache statistics."
   (let ((m *progs-disk-meta*))
     (setf (pdk-mask m) 0 (pdk-extra m) 0 (pdk-corner m) 0 (pdk-nunits m) 0 (pdk-blob-len m) 0
+          (pdk-cbfold-n m) 0
           (pdk-hits m) 0 (pdk-misses m) 0 (pdk-saves m) 0)
     (dotimes (u 20)
       (setf (aref (pdk-units m) u) #xFFFFFFFF
-            (aref (pdk-unit-bindless m) u) 0)))
+            (aref (pdk-unit-bindless m) u) 0))
+    (dotimes (i 64)
+      (setf (aref (pdk-cbfold-bank m) i) 0
+            (aref (pdk-cbfold-word m) i) 0)))
   nil)
 
 (defun progs-disk-mix64 (h v)
@@ -720,6 +731,17 @@
     (setq h (progs-disk-mix64 h backend-id))
     (progs-disk-mix64 h #xFEDCBA9876543210)))
 
+(defun progs-disk-put-u16 (buf off v)
+  (declare (type (simple-array (unsigned-byte 8) (1052672)) buf) (type u32 off v))
+  (setf (aref buf off) (logand v #xFF)
+        (aref buf (+ off 1)) (logand (ash v -8) #xFF))
+  nil)
+
+(defun progs-disk-get-u16 (buf off)
+  (declare (type (simple-array (unsigned-byte 8) (1052672)) buf) (type u32 off))
+  (logior (aref buf off)
+          (ash (aref buf (+ off 1)) 8)))
+
 (defun progs-disk-put-u32 (buf off v)
   (declare (type (simple-array (unsigned-byte 8) (1052672)) buf) (type u32 off v))
   (setf (aref buf off) (logand v #xFF)
@@ -754,24 +776,35 @@
            (type (simple-array (unsigned-byte 8) (1048576)) payload)
            (type u64 mask extra)
            (type u32 cap corner nunits payload-len))
-  (when (or (> nunits 20)
-            (= payload-len 0)
-            (> payload-len (+progs-disk-payload-cap+))
-            (> (+ (+progs-disk-hdr-bytes+) payload-len) cap)
-            (> (+ (+progs-disk-hdr-bytes+) payload-len) (+progs-disk-cap+)))
-    (return-from progs-disk-pack 0))
-  (progs-disk-put-u64 buf 0 mask)
-  (progs-disk-put-u64 buf 8 extra)
-  (progs-disk-put-u32 buf 16 corner)
-  (progs-disk-put-u32 buf 20 nunits)
-  (progs-disk-put-u32 buf 24 payload-len)
-  (progs-disk-put-u32 buf 28 (+progs-disk-hdr-version+))
-  (dotimes (u 20)
-    (progs-disk-put-u32 buf (+ 32 (* u 4)) (if (< u nunits) (aref units u) #xFFFFFFFF))
-    (progs-disk-put-u64 buf (+ 112 (* u 8)) (if (< u nunits) (aref unit-bindless u) 0)))
-  (dotimes (i payload-len)
-    (setf (aref buf (+ (+progs-disk-hdr-bytes+) i)) (aref payload i)))
-  (+ (+progs-disk-hdr-bytes+) payload-len))
+  (let* ((m *progs-disk-meta*)
+         (ncb (pdk-cbfold-n m))
+         (cbb (pdk-cbfold-bank m))
+         (cbw (pdk-cbfold-word m)))
+    (declare (type u32 ncb))
+    (when (or (> nunits 20)
+              (> ncb 64)
+              (= payload-len 0)
+              (> payload-len (+progs-disk-payload-cap+))
+              (> (+ (+progs-disk-hdr-bytes+) payload-len) cap)
+              (> (+ (+progs-disk-hdr-bytes+) payload-len) (+progs-disk-cap+)))
+      (return-from progs-disk-pack 0))
+    (progs-disk-put-u64 buf 0 mask)
+    (progs-disk-put-u64 buf 8 extra)
+    (progs-disk-put-u32 buf 16 corner)
+    (progs-disk-put-u32 buf 20 nunits)
+    (progs-disk-put-u32 buf 24 payload-len)
+    (progs-disk-put-u32 buf 28 (+progs-disk-hdr-version+))
+    (dotimes (u 20)
+      (progs-disk-put-u32 buf (+ 32 (* u 4)) (if (< u nunits) (aref units u) #xFFFFFFFF))
+      (progs-disk-put-u64 buf (+ 112 (* u 8)) (if (< u nunits) (aref unit-bindless u) 0)))
+    (progs-disk-put-u32 buf 272 ncb)
+    (progs-disk-put-u32 buf 276 0)
+    (dotimes (i 64)
+      (progs-disk-put-u16 buf (+ 280 (* i 2)) (if (< i ncb) (aref cbb i) 0))
+      (progs-disk-put-u32 buf (+ 408 (* i 4)) (if (< i ncb) (aref cbw i) 0)))
+    (dotimes (i payload-len)
+      (setf (aref buf (+ (+progs-disk-hdr-bytes+) i)) (aref payload i)))
+    (+ (+progs-disk-hdr-bytes+) payload-len)))
 
 (defun progs-disk-unpack (buf total-len dst-payload dst-cap)
   "Unpack BUF[0..TOTAL-LEN-1] into *PROGS-DISK-META* and DST-PAYLOAD -> payload byte length, or 0 if invalid."
@@ -786,10 +819,12 @@
          (corner (progs-disk-get-u32 buf 16))
          (nunits (progs-disk-get-u32 buf 20))
          (blob-len (progs-disk-get-u32 buf 24))
-         (ver (progs-disk-get-u32 buf 28)))
-    (declare (type u64 mask extra) (type u32 corner nunits blob-len ver))
+         (ver (progs-disk-get-u32 buf 28))
+         (ncb (progs-disk-get-u32 buf 272)))
+    (declare (type u64 mask extra) (type u32 corner nunits blob-len ver ncb))
     (when (or (/= ver (+progs-disk-hdr-version+))
               (> nunits 20)
+              (> ncb 64)
               (= blob-len 0)
               (> blob-len dst-cap)
               (> blob-len (+progs-disk-payload-cap+))
@@ -800,10 +835,14 @@
             (pdk-extra m) extra
             (pdk-corner m) corner
             (pdk-nunits m) nunits
-            (pdk-blob-len m) blob-len)
+            (pdk-blob-len m) blob-len
+            (pdk-cbfold-n m) ncb)
       (dotimes (u 20)
         (setf (aref (pdk-units m) u) (progs-disk-get-u32 buf (+ 32 (* u 4)))
-              (aref (pdk-unit-bindless m) u) (progs-disk-get-u64 buf (+ 112 (* u 8))))))
+              (aref (pdk-unit-bindless m) u) (progs-disk-get-u64 buf (+ 112 (* u 8)))))
+      (dotimes (i 64)
+        (setf (aref (pdk-cbfold-bank m) i) (if (< i ncb) (progs-disk-get-u16 buf (+ 280 (* i 2))) 0)
+              (aref (pdk-cbfold-word m) i) (if (< i ncb) (progs-disk-get-u32 buf (+ 408 (* i 4))) 0))))
     (dotimes (i blob-len)
       (setf (aref dst-payload i) (aref buf (+ (+progs-disk-hdr-bytes+) i))))
     blob-len))

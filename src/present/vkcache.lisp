@@ -1069,6 +1069,7 @@
 (defun present-close-progs (p)
   "destroy all cached program-cache VkShaderModules on P and reset progs"
   (declare (type present p))
+  (progs-cbfold-summary)
   (dotimes (i (+progs-entries+))
     (when (= (progs-handle-first-p i) 1)
       (host-vk-destroy-shader-module (pr-device p) (progs-handle i) 0)))

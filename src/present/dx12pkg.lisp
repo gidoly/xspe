@@ -155,7 +155,8 @@
     #:*progs-disk-buf* #:*progs-disk-payload* #:*progs-disk-meta*
     #:progs-disk-meta #:make-progs-disk-meta
     #:pdk-mask #:pdk-extra #:pdk-corner #:pdk-nunits #:pdk-blob-len
-    #:pdk-units #:pdk-unit-bindless #:pdk-hits #:pdk-misses #:pdk-saves
+    #:pdk-units #:pdk-unit-bindless #:pdk-cbfold-n #:pdk-cbfold-bank #:pdk-cbfold-word
+    #:pdk-hits #:pdk-misses #:pdk-saves
     #:host-blobcache-kit-get #:host-blobcache-kit-put
     #:progs-disk-reset #:progs-disk-key-lo #:progs-disk-key-hi
     #:progs-disk-pack #:progs-disk-unpack #:progs-disk-load #:progs-disk-save
@@ -176,11 +177,13 @@
     #:+progs-cbfold-act-base+ #:+progs-cbfold-act-hit+ #:+progs-cbfold-act-compile+
     #:progs-cbfold #:make-progs-cbfold #:*progs-cbfold* #:*progs-cbfold-enabled* #:*progs-cbfold-cost*
     #:pcf-tracked #:pcf-variants-made #:pcf-variant-hits #:pcf-base-fallbacks
-    #:pcf-gpu-owned-skips #:pcf-refused #:pcf-last-decision
-    #:progs-cbfold-reset #:progs-cbfold-find #:progs-cbfold-record-baseline
+    #:pcf-gpu-owned-skips #:pcf-refused #:pcf-compile-fails #:pcf-last-decision
+    #:progs-cbfold-reset #:progs-cbfold-find #:progs-cbfold-record-loads
+    #:progs-cbfold-record-baseline #:progs-cbfold-record-from-disk #:progs-cbfold-export-disk-meta
     #:progs-cbfold-select #:progs-cbfold-selected-entry #:progs-cbfold-selected-slot
     #:progs-cbfold-selected-key #:progs-cbfold-begin-compile #:progs-cbfold-end-compile
-    #:progs-cbfold-commit-variant #:progs-cbfold-stats
+    #:progs-cbfold-commit-variant #:progs-cbfold-fail-compile
+    #:progs-cbfold-stats #:progs-cbfold-summary
     ;; host_dx12p_* device layer (dx12hosts.lisp)
     #:host-dx12p-open #:host-dx12p-close
     #:host-dx12p-device #:host-dx12p-root-signature
