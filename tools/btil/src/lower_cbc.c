@@ -1218,11 +1218,47 @@ static cbc_struct_def *get_or_build_struct(cbc_mod *m, L sname, L form)
 	return sd;
 }
 
-static char sig_char_for_type(L spec, int is_ret)
+static int cbc_host_word_bits(void)
+{
+	L ws;
+	if (ctil_opt.host_word_bits >= 8 && ctil_opt.host_word_bits <= 64)
+		return ctil_opt.host_word_bits;
+	ws = sym_in("CORE", "*CTIL-HOST-WORD-BITS*");
+	if (ws != ABSENT && (SYM_FLAGS(ws) & SF_BOUND) && INTP(SYM_VALUE(ws)) && iv_fits_i64(INT_IV(SYM_VALUE(ws)))) {
+		int64_t n = iv_to_i64(INT_IV(SYM_VALUE(ws)));
+		if (n >= 8 && n <= 64)
+			return (int)n;
+	}
+	return 64;
+}
+
+static char sig_char_for_type(L spec, int is_ret, int wb)
 {
 	int bits = 0, sgn = 0;
 	if (spec == NIL)
 		return is_ret ? 'v' : 'i';
+	if (is_keyword(spec)) {
+		const char *kn = SYM_NAME(spec);
+		if (!strcmp(kn, ":UWORD") || !strcmp(kn, ":ADDR") || !strcmp(kn, ":COUNT") || !strcmp(kn, ":TIME")) {
+			bits = wb, sgn = 0;
+			goto int_sig;
+		}
+		if (!strcmp(kn, ":SWORD") || !strcmp(kn, ":SCOUNT")) {
+			bits = wb, sgn = 1;
+			goto int_sig;
+		}
+	}
+	if (SYMBOLP(spec) && SYM_HOME(spec) && NV_EQ(SYM_HOME(spec)->nv, NV(CORE))) {
+		const char *sn = SYM_NAME(spec);
+		if (!strcmp(sn, "UWORD")) {
+			bits = wb, sgn = 0;
+			goto int_sig;
+		}
+		if (!strcmp(sn, "SWORD")) {
+			bits = wb, sgn = 1;
+			goto int_sig;
+		}
+	}
 	spec = expand_deftype(spec, spec);
 	if (SYMBOLP(spec)) {
 		const char *n = SYM_NAME(spec);
@@ -1233,13 +1269,16 @@ static char sig_char_for_type(L spec, int is_ret)
 		if (!strcmp(n, "NULL"))
 			return is_ret ? 'v' : 'i';
 	}
-	if (parse_int_type_spec(spec, &bits, &sgn) && is_ret) {
-		if (bits <= 8)
-			return sgn ? 'b' : 'B';
-		if (bits <= 16)
-			return sgn ? 'h' : 'H';
-		if (bits <= 32)
-			return sgn ? 'w' : 'W';
+	if (parse_int_type_spec(spec, &bits, &sgn)) {
+int_sig:
+		if (is_ret) {
+			if (bits <= 8)
+				return sgn ? 'b' : 'B';
+			if (bits <= 16)
+				return sgn ? 'h' : 'H';
+			if (bits <= 32)
+				return sgn ? 'w' : 'W';
+		}
 	}
 	return 'i';
 }
@@ -1577,10 +1616,31 @@ static L lookup_defhost(L sym)
 	return ABSENT;
 }
 
+static L cbc_plist_get(L plist, const char *kw)
+{
+	for (; CONSP(plist) && CONSP(CDR(plist)); plist = CDR(CDR(plist)))
+		if (is_keyword(CAR(plist)) && !strcmp(SYM_NAME(CAR(plist)), kw))
+			return car(CDR(plist));
+	return NIL;
+}
+
+static L lookup_defhost_abi(L sym)
+{
+	L var = sym_in("CORE", "*CTIL-HOST-ABI*");
+	L e;
+	if (var == ABSENT || !(SYM_FLAGS(var) & SF_BOUND))
+		return ABSENT;
+	for (e = SYM_VALUE(var); CONSP(e); e = CDR(e)) {
+		if (CONSP(CAR(e)) && CAR(CAR(e)) == sym)
+			return CDR(CAR(e));
+	}
+	return ABSENT;
+}
+
 static int find_or_add_host(cbc_mod *m, L sym, L entry, L form)
 {
-	int i, nargs;
-	L params, res, p;
+	int i, nargs, wb;
+	L params, res, meta, abi_pl, abi_params, abi_cname, p;
 	char sigbuf[32];
 	int si = 0;
 
@@ -1593,15 +1653,46 @@ static int find_or_add_host(cbc_mod *m, L sym, L entry, L form)
 
 	params = nth(1, entry);
 	res = nth(2, entry);
+	meta = CONSP(CDR(CDR(CDR(entry)))) ? nth(3, entry) : NIL;
+	abi_pl = lookup_defhost_abi(sym);
+	abi_params = abi_pl != ABSENT ? cbc_plist_get(abi_pl, ":PARAMS") : NIL;
+	abi_cname = abi_pl != ABSENT ? cbc_plist_get(abi_pl, ":C-NAME") : NIL;
+	wb = cbc_host_word_bits();
+	if (meta != NIL) {
+		L mw = cbc_plist_get(meta, ":WIDTH");
+		if (INTP(mw) && iv_fits_i64(INT_IV(mw))) {
+			int64_t v = iv_to_i64(INT_IV(mw));
+			if (v >= 8 && v <= 64)
+				wb = (int)v;
+		}
+	}
+	if (abi_pl != ABSENT) {
+		L aw = cbc_plist_get(abi_pl, ":WORD-BITS");
+		if (INTP(aw) && iv_fits_i64(INT_IV(aw))) {
+			int64_t v = iv_to_i64(INT_IV(aw));
+			if (v >= 8 && v <= 64)
+				wb = (int)v;
+		}
+		if (cbc_plist_get(abi_pl, ":HAS-RESULT") != NIL)
+			res = cbc_plist_get(abi_pl, ":RESULT");
+	}
 	nargs = list_length(params);
 	if (nargs < 0 || nargs > MAX_CALL_ARGS)
 		ctil_error(form, "cbc: defhost %s has unsupported argument count (%d)", SYM_NAME(sym), nargs);
 
-	sigbuf[si++] = sig_char_for_type(res, 1);
+	sigbuf[si++] = sig_char_for_type(res, 1, wb);
 	sigbuf[si++] = ':';
-	for (p = params; CONSP(p); p = CDR(p)) {
-		L spec = CONSP(CAR(p)) ? nth(1, CAR(p)) : NIL;
-		sigbuf[si++] = sig_char_for_type(spec, 0);
+	if (abi_params != NIL) {
+		if (list_length(abi_params) != nargs)
+			ctil_error(form, "cbc: defhost-abi %s has %d parameters, expected %d", SYM_NAME(sym),
+				   list_length(abi_params), nargs);
+		for (p = abi_params; CONSP(p); p = CDR(p))
+			sigbuf[si++] = sig_char_for_type(CAR(p), 0, wb);
+	} else {
+		for (p = params; CONSP(p); p = CDR(p)) {
+			L spec = CONSP(CAR(p)) ? nth(1, CAR(p)) : NIL;
+			sigbuf[si++] = sig_char_for_type(spec, 0, wb);
+		}
 	}
 	sigbuf[si] = '\0';
 
@@ -1611,7 +1702,16 @@ static int find_or_add_host(cbc_mod *m, L sym, L entry, L form)
 	}
 	i = m->nhosts++;
 	m->hosts[i].sym = sym;
-	m->hosts[i].cname = mangle_cname(ctil_prefix, sym);
+	if (abi_cname != NIL && KIND(abi_cname) == K_STR) {
+		size_t plen = strlen(ctil_prefix), clen = strlen(STR_P(abi_cname));
+		char *buf = xrealloc(NULL, plen + 1 + clen + 1);
+		memcpy(buf, ctil_prefix, plen);
+		buf[plen] = '_';
+		memcpy(buf + plen + 1, STR_P(abi_cname), clen + 1);
+		m->hosts[i].cname = buf;
+	} else {
+		m->hosts[i].cname = mangle_cname(ctil_prefix, sym);
+	}
 	m->hosts[i].sig = xstrdup(sigbuf);
 	m->hosts[i].nargs = nargs;
 	m->hosts[i].name_off = 0;

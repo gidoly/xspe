@@ -118,8 +118,8 @@
     #:lperm-synthesize #:lperm-from-ir-node #:lperm-to-ir #:simplify-shuffle-ir
     #:copy-gfx-field #:gff-group #:gff-name #:gff-slot #:gff-type #:gff-index #:gff-count #:gff-binding #:gff-event #:gff-part #:gff-default #:gfx-field #:gfx-field-p #:gfx-lisp-type #:gfx-slot-spec #:gfx-sym #:make-gfx-field
     #:gfx-same #:gfx-place-get #:gfx-changes-at #:gfx-deps #:gfx-bit-fields #:gfx-solve-monotone #:gfx-solve-word
-    #:u1 #:u2 #:u3 #:u4 #:u5 #:u6 #:u7 #:u8 #:u16 #:u24 #:u32 #:u64 #:u128 #:s8 #:s16 #:s32 #:s64 #:f32 #:f64 #:v128 #:v256 #:v512
-    #:*ctil-entries* #:*ctil-engines* #:*ctil-hosts* #:*ctil-state* #:*ctil-state-except* #:*ctil-state-run* #:define-run-variables #:*guest-memory* #:*isas* #:add-overflow #:b2i #:bit-at
+    #:u1 #:u2 #:u3 #:u4 #:u5 #:u6 #:u7 #:u8 #:u16 #:u24 #:u32 #:u64 #:u128 #:s8 #:s16 #:s32 #:s64 #:uword #:sword #:f32 #:f64 #:v128 #:v256 #:v512
+    #:*ctil-entries* #:*ctil-engines* #:*ctil-hosts* #:*ctil-host-abi* #:*ctil-host-word-bits* #:*ctil-state* #:*ctil-state-except* #:*ctil-state-run* #:define-run-variables #:*guest-memory* #:*isas* #:add-overflow #:b2i #:bit-at
     #:*identities* #:defidentity #:identity-rewrite #:identity-cover-rewrites
     #:rewrite-widths-hold-p #:*own-rewrites* #:rewrites-with-sets
     #:*identity-rewrite-hooks* #:register-identity-rewrite-hook
@@ -130,7 +130,7 @@
     #:dtree-flow-sh #:dtree-flow-add #:dtree-flow-bound
     #:dtree-flatten-and #:dtree-compile #:dtree-static-expr-p #:dtree-reg-flow-form
     #:bit-field #:bits-f32 #:bits-f64 #:bswap #:carry-out #:clz #:copy-insn-info #:copy-isa-info
-    #:cpu #:ctz #:decode-tree #:build-setting #:defhost #:defos-call #:host-buf-addr
+    #:cpu #:ctz #:decode-tree #:build-setting #:defhost #:defhost-32 #:defhost-64 #:defhost-abi #:define-host-word-bits #:host-lisp-type #:defos-call #:host-buf-addr
     #:host-peek8 #:host-peek16 #:host-peek32 #:host-peek64
     #:host-poke8 #:host-poke16 #:host-poke32 #:host-poke64
     #:host-atomic-load32 #:host-atomic-store32 #:host-os-errno

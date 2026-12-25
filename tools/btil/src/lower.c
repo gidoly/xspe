@@ -493,8 +493,50 @@ static int int_of(L x, L form)
 
 static int len_of_iv(iv v) { return iv_length(v); }
 
+static int host_word_bits_now(void)
+{
+	L ws;
+	if (ctil_opt.host_word_bits >= 8 && ctil_opt.host_word_bits <= 64)
+		return ctil_opt.host_word_bits;
+	ws = sym_in("CORE", "*CTIL-HOST-WORD-BITS*");
+	if (ws != ABSENT && (SYM_FLAGS(ws) & SF_BOUND) && INTP(SYM_VALUE(ws)) && iv_fits_i64(INT_IV(SYM_VALUE(ws)))) {
+		int64_t n = iv_to_i64(INT_IV(SYM_VALUE(ws)));
+		if (n >= 8 && n <= 64)
+			return (int)n;
+	}
+	return 64;
+}
+
+static lt *host_type_parse(L spec, int wb, L form)
+{
+	if (spec == NIL)
+		return NULL;
+	if (is_keyword(spec)) {
+		const char *kn = SYM_NAME(spec);
+		if (!strcmp(kn, ":UWORD") || !strcmp(kn, ":ADDR") || !strcmp(kn, ":COUNT") || !strcmp(kn, ":TIME"))
+			return lt_int(0, wb);
+		if (!strcmp(kn, ":SWORD") || !strcmp(kn, ":SCOUNT"))
+			return lt_int(1, wb);
+	}
+	if (SYMBOLP(spec) && SYM_HOME(spec) && NV_EQ(SYM_HOME(spec)->nv, NV(CORE))) {
+		const char *sn = SYM_NAME(spec);
+		if (!strcmp(sn, "UWORD"))
+			return lt_int(0, wb);
+		if (!strcmp(sn, "SWORD"))
+			return lt_int(1, wb);
+	}
+	return lt_parse(spec, form);
+}
+
 lt *lt_parse(L spec, L form)
 {
+	if (SYMBOLP(spec) && SYM_HOME(spec) && NV_EQ(SYM_HOME(spec)->nv, NV(CORE))) {
+		const char *sn = SYM_NAME(spec);
+		if (!strcmp(sn, "UWORD"))
+			return lt_int(0, host_word_bits_now());
+		if (!strcmp(sn, "SWORD"))
+			return lt_int(1, host_word_bits_now());
+	}
 	spec = expand_deftype(spec, form);
 	if (spec == T)
 		return NULL;
@@ -4616,7 +4658,7 @@ static const char *os_type_ctype(L spec, L form)
 	case 4: return "long";
 	case 5: return "unsigned long";
 	case 6: return "const void *";
-	default: return lt_ctype(lt_parse(spec, form));
+	default: return lt_ctype(host_type_parse(spec, host_word_bits_now(), form));
 	}
 }
 
@@ -4679,6 +4721,87 @@ static void os_extern_register(const char *cname, L params, L rt, int stdcall, i
 	sb_add(&os_externs_out, "\n");
 }
 
+static host_ent *host_abi_tab;
+static size_t host_abi_cap;
+static L host_abi_sym = ABSENT, host_abi_head = ABSENT;
+static int host_abi_rooted;
+
+static void host_abi_mark(void)
+{
+	size_t i;
+	gc_mark(host_abi_sym);
+	gc_mark(host_abi_head);
+	for (i = 0; i < host_abi_cap; i++)
+		if (host_abi_tab[i].sym != ABSENT) {
+			gc_mark(host_abi_tab[i].sym);
+			gc_mark(host_abi_tab[i].entry);
+		}
+}
+
+static L host_abi_entry(L sym)
+{
+	L head, h;
+	size_t mask, s;
+	if (!SYMBOLP(sym))
+		return ABSENT;
+	if (host_abi_sym == ABSENT) {
+		host_abi_sym = sym_in("CORE", "*CTIL-HOST-ABI*");
+		if (host_abi_sym == ABSENT)
+			return ABSENT;
+	}
+	if (!(SYM_FLAGS(host_abi_sym) & SF_BOUND))
+		return ABSENT;
+	head = SYM_VALUE(host_abi_sym);
+	if (!CONSP(head))
+		return ABSENT;
+	if (head != host_abi_head) {
+		size_t n = 0, cap = 32, i;
+		for (h = head; CONSP(h); h = CDR(h))
+			n++;
+		while (cap < n * 2 + 8)
+			cap *= 2;
+		if (cap > host_abi_cap) {
+			free(host_abi_tab);
+			host_abi_tab = malloc(cap * sizeof *host_abi_tab);
+			if (!host_abi_tab) {
+				fputs("ctil: out of memory\n", stderr);
+				exit(2);
+			}
+			host_abi_cap = cap;
+		}
+		for (i = 0; i < host_abi_cap; i++) {
+			host_abi_tab[i].sym = ABSENT;
+			host_abi_tab[i].entry = ABSENT;
+		}
+		mask = host_abi_cap - 1;
+		for (h = head; CONSP(h); h = CDR(h)) {
+			L k = car(CAR(h));
+			s = sym_hash_l(k) & mask;
+			while (host_abi_tab[s].sym != ABSENT && host_abi_tab[s].sym != k)
+				s = (s + 1) & mask;
+			if (host_abi_tab[s].sym == ABSENT) {
+				host_abi_tab[s].sym = k;
+				host_abi_tab[s].entry = CAR(h);
+			}
+		}
+		host_abi_head = head;
+		if (!host_abi_rooted) {
+			host_abi_rooted = 1;
+			gc_root_fn(host_abi_mark);
+		}
+	}
+	mask = host_abi_cap - 1;
+	s = sym_hash_l(sym) & mask;
+	for (;;) {
+		L k = host_abi_tab[s].sym;
+		if (k == ABSENT)
+			return ABSENT;
+		if (k == sym)
+			return host_abi_tab[s].entry;
+		s = (s + 1) & mask;
+	}
+}
+
 static cv lw_host_call(fctx *c, L h, L form)
 {
 	L params = car(CDR(h)), rt = car(CDR(CDR(h))), p;
@@ -4694,6 +4817,7 @@ static cv lw_host_call(fctx *c, L h, L form)
 	pf_add(PF_HOST, 1);
 	if (ext_sym != NIL && KIND(ext_sym) == K_STR) {
 		const char *cname = STR_P(ext_sym);
+		int wb = host_word_bits_now();
 		int stdcall = is_keyword(os_plist_get(meta, ":CONV")) &&
 			      !strcmp(SYM_NAME(os_plist_get(meta, ":CONV")), ":STDCALL");
 		L var_v = os_plist_get(meta, ":VARIADIC");
@@ -4713,19 +4837,19 @@ static cv lw_host_call(fctx *c, L h, L form)
 			if (i)
 				sb_add(&b, ", ");
 			if (tag == 1)
-				sb_printf(&b, "(void *)(uintptr_t)(%s)", conv(c, v[i], lt_int(0, 64), form));
+				sb_printf(&b, "(void *)(uintptr_t)(%s)", conv(c, v[i], lt_int(0, wb), form));
 			else if (tag == 6)
-				sb_printf(&b, "(const void *)(uintptr_t)(%s)", conv(c, v[i], lt_int(0, 64), form));
+				sb_printf(&b, "(const void *)(uintptr_t)(%s)", conv(c, v[i], lt_int(0, wb), form));
 			else if (tag == 2)
-				sb_printf(&b, "(size_t)(%s)", conv(c, v[i], lt_int(0, 64), form));
+				sb_printf(&b, "(size_t)(%s)", conv(c, v[i], lt_int(0, wb), form));
 			else if (tag == 3)
-				sb_printf(&b, "(intptr_t)(%s)", conv(c, v[i], lt_int(1, 64), form));
+				sb_printf(&b, "(intptr_t)(%s)", conv(c, v[i], lt_int(1, wb), form));
 			else if (tag == 4)
-				sb_printf(&b, "(long)(%s)", conv(c, v[i], lt_int(1, 64), form));
+				sb_printf(&b, "(long)(%s)", conv(c, v[i], lt_int(1, wb), form));
 			else if (tag == 5)
-				sb_printf(&b, "(unsigned long)(%s)", conv(c, v[i], lt_int(0, 64), form));
+				sb_printf(&b, "(unsigned long)(%s)", conv(c, v[i], lt_int(0, wb), form));
 			else {
-				lt *t = lt_parse(tspec, form);
+				lt *t = host_type_parse(tspec, wb, form);
 				if (!t)
 					ctil_error(form, "OS call parameter without a type");
 				sb_add(&b, conv(c, v[i], t, form));
@@ -4739,38 +4863,83 @@ static cv lw_host_call(fctx *c, L h, L form)
 		{
 			char *call = sb_take(&b);
 			int rtag = os_type_tag(rt);
-			if (rtag == 1)
-				return CV(fmt("((uint64_t)(uintptr_t)(%s))", call), lt_int(0, 64));
-			if (rtag == 2 || rtag == 5)
-				return CV(fmt("((uint64_t)(%s))", call), lt_int(0, 64));
-			if (rtag == 3 || rtag == 4)
-				return CV(fmt("((int64_t)(%s))", call), lt_int(1, 64));
-			return CV(call, lt_parse(rt, form));
+			if (rtag == 1) {
+				lt *urt = lt_int(0, wb);
+				return CV(fmt("((%s)(uintptr_t)(%s))", lt_ctype(urt), call), urt);
+			}
+			if (rtag == 2 || rtag == 5) {
+				lt *urt = lt_int(0, wb);
+				return CV(fmt("((%s)(%s))", lt_ctype(urt), call), urt);
+			}
+			if (rtag == 3 || rtag == 4) {
+				lt *srt = lt_int(1, wb);
+				return CV(fmt("((%s)(%s))", lt_ctype(srt), call), srt);
+			}
+			return CV(call, host_type_parse(rt, wb, form));
 		}
 	}
 	if (c->sp && (text_host_p(CAR(h)) || !strcmp(SYM_NAME(CAR(h)), "HOST-WRITE-BUF")))
 		c->sp->has_text_host = 1;
 	{
-		const char *hn = SYM_NAME(CAR(h));
-		if (!strncmp(hn, "HOST-", 5))
-			sb_printf(&b, "%s(", mangle(PFX "host_", make_symbol(hn + 5)));
-		else
-			sb_printf(&b, "%s(", mangle(PFX "host_", CAR(h)));
+		L abi = host_abi_entry(CAR(h));
+		L abi_pl = abi != ABSENT ? CDR(abi) : NIL;
+		L abi_params = abi_pl != NIL ? os_plist_get(abi_pl, ":PARAMS") : NIL;
+		L abi_cname = abi_pl != NIL ? os_plist_get(abi_pl, ":C-NAME") : NIL;
+		L abi_wb_v = abi_pl != NIL ? os_plist_get(abi_pl, ":WORD-BITS") : NIL;
+		L meta_w_v = meta != NIL ? os_plist_get(meta, ":WIDTH") : NIL;
+		L eff_rt_spec = rt;
+		int eff_wb = host_word_bits_now();
+		if (INTP(meta_w_v) && iv_fits_i64(INT_IV(meta_w_v))) {
+			int64_t mw = iv_to_i64(INT_IV(meta_w_v));
+			if (mw >= 8 && mw <= 64)
+				eff_wb = (int)mw;
+		}
+		if (INTP(abi_wb_v) && iv_fits_i64(INT_IV(abi_wb_v))) {
+			int64_t aw = iv_to_i64(INT_IV(abi_wb_v));
+			if (aw >= 8 && aw <= 64)
+				eff_wb = (int)aw;
+		}
+		if (abi_pl != NIL && os_plist_get(abi_pl, ":HAS-RESULT") != NIL)
+			eff_rt_spec = os_plist_get(abi_pl, ":RESULT");
+		if (abi_cname != NIL && KIND(abi_cname) == K_STR) {
+			sb_printf(&b, PFX "%s(", STR_P(abi_cname));
+		} else {
+			const char *hn = SYM_NAME(CAR(h));
+			if (!strncmp(hn, "HOST-", 5))
+				sb_printf(&b, "%s(", mangle(PFX "host_", make_symbol(hn + 5)));
+			else
+				sb_printf(&b, "%s(", mangle(PFX "host_", CAR(h)));
+		}
+		if (abi_params != NIL) {
+			L ap;
+			if (list_length(abi_params) != n)
+				ctil_error(form, "DEFHOST-ABI %s has %d parameters, expected %d", SYM_NAME(CAR(h)),
+					   list_length(abi_params), n);
+			for (i = 0, ap = abi_params; i < n; i++, ap = CDR(ap)) {
+				lt *t = host_type_parse(CAR(ap), eff_wb, form);
+				if (i)
+					sb_add(&b, ", ");
+				if (!t)
+					ctil_error(form, "host ABI parameter without a type");
+				sb_add(&b, conv(c, v[i], t, form));
+			}
+		} else {
+			for (i = 0, p = params; i < n; i++, p = CDR(p)) {
+				lt *t = host_type_parse(car(CDR(CAR(p))), eff_wb, form);
+				if (i)
+					sb_add(&b, ", ");
+				if (!t)
+					ctil_error(form, "host parameter without a type");
+				sb_add(&b, conv(c, v[i], t, form));
+			}
+		}
+		sb_add(&b, ")");
+		if (eff_rt_spec == NIL) {
+			emit(c, "%s;", sb_take(&b));
+			return CV(NULL, lt_k(LT_NONE));
+		}
+		return CV(sb_take(&b), host_type_parse(eff_rt_spec, eff_wb, form));
 	}
-	for (i = 0, p = params; i < n; i++, p = CDR(p)) {
-		lt *t = lt_parse(car(CDR(CAR(p))), form);
-		if (i)
-			sb_add(&b, ", ");
-		if (!t)
-			ctil_error(form, "host parameter without a type");
-		sb_add(&b, conv(c, v[i], t, form));
-	}
-	sb_add(&b, ")");
-	if (rt == NIL) {
-		emit(c, "%s;", sb_take(&b));
-		return CV(NULL, lt_k(LT_NONE));
-	}
-	return CV(sb_take(&b), lt_parse(rt, form));
 }
 
 /* ---- calls once for each page (DEFINE-PAGED, docs/ctil.md "Calls once for each page") ----------------
@@ -9986,29 +10155,31 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 		return CV("CTIL_PAR_WORKER()", lt_int(0, 5));
 	/* raw host memory, pointer, errno and charset primitives for Lisp host layers (src/core/host.lisp) */
 	if (!strncmp(n, "HOST-", 5) && SYM_HOME(op) && NV_EQ(SYM_HOME(op)->nv, NV(CORE))) {
+		int wb = host_word_bits_now();
 		if (!strcmp(n, "HOST-BUF-ADDR")) {
 			cv arr = lw(c, car(a), 1);
 			cv off = CONSP(CDR(a)) ? lw(c, car(CDR(a)), 1) : CV("UINT32_C(0)", lt_int(0, 32));
+			lt *urt = lt_int(0, wb);
 			if (arr.t->k != LT_ARRAY)
 				ctil_error(form, "HOST-BUF-ADDR needs a typed array");
-			return CV(fmt("((uint64_t)(uintptr_t)&((%s)[%s]))", arr.e, conv(c, off, lt_int(0, 32), form)),
-				  lt_int(0, 64));
+			return CV(fmt("((%s)(uintptr_t)&((%s)[%s]))", lt_ctype(urt), arr.e, conv(c, off, lt_int(0, 32), form)),
+				  urt);
 		}
 		if (!strcmp(n, "HOST-PEEK8")) {
 			cv p = lw(c, car(a), 1);
-			return CV(fmt("ctil_peek8(%s)", conv(c, p, lt_int(0, 64), form)), lt_int(0, 8));
+			return CV(fmt("ctil_peek8(%s)", conv(c, p, lt_int(0, wb), form)), lt_int(0, 8));
 		}
 		if (!strcmp(n, "HOST-PEEK16")) {
 			cv p = lw(c, car(a), 1);
-			return CV(fmt("ctil_peek16(%s)", conv(c, p, lt_int(0, 64), form)), lt_int(0, 16));
+			return CV(fmt("ctil_peek16(%s)", conv(c, p, lt_int(0, wb), form)), lt_int(0, 16));
 		}
 		if (!strcmp(n, "HOST-PEEK32")) {
 			cv p = lw(c, car(a), 1);
-			return CV(fmt("ctil_peek32(%s)", conv(c, p, lt_int(0, 64), form)), lt_int(0, 32));
+			return CV(fmt("ctil_peek32(%s)", conv(c, p, lt_int(0, wb), form)), lt_int(0, 32));
 		}
 		if (!strcmp(n, "HOST-PEEK64")) {
 			cv p = lw(c, car(a), 1);
-			return CV(fmt("ctil_peek64(%s)", conv(c, p, lt_int(0, 64), form)), lt_int(0, 64));
+			return CV(fmt("ctil_peek64(%s)", conv(c, p, lt_int(0, wb), form)), lt_int(0, 64));
 		}
 		if (!strcmp(n, "HOST-POKE8") || !strcmp(n, "HOST-POKE16") || !strcmp(n, "HOST-POKE32") || !strcmp(n, "HOST-POKE64")) {
 			int w = atoi(n + 9);
@@ -10016,20 +10187,20 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 			cv *v = lw_args(c, a, &nargs);
 			if (nargs != 2)
 				ctil_error(form, "%s takes 2 arguments", n);
-			emit(c, "ctil_poke%d(%s, %s);", w, conv(c, v[0], lt_int(0, 64), form),
+			emit(c, "ctil_poke%d(%s, %s);", w, conv(c, v[0], lt_int(0, wb), form),
 			     conv(c, v[1], lt_int(0, w), form));
 			return CV("0", lt_k(LT_NIL));
 		}
 		if (!strcmp(n, "HOST-ATOMIC-LOAD32")) {
 			cv p = lw(c, car(a), 1);
-			return CV(fmt("ctil_atomic_load32(%s)", conv(c, p, lt_int(0, 64), form)), lt_int(0, 32));
+			return CV(fmt("ctil_atomic_load32(%s)", conv(c, p, lt_int(0, wb), form)), lt_int(0, 32));
 		}
 		if (!strcmp(n, "HOST-ATOMIC-STORE32")) {
 			int nargs;
 			cv *v = lw_args(c, a, &nargs);
 			if (nargs != 2)
 				ctil_error(form, "HOST-ATOMIC-STORE32 takes 2 arguments");
-			emit(c, "ctil_atomic_store32(%s, %s);", conv(c, v[0], lt_int(0, 64), form),
+			emit(c, "ctil_atomic_store32(%s, %s);", conv(c, v[0], lt_int(0, wb), form),
 			     conv(c, v[1], lt_int(0, 32), form));
 			return CV("0", lt_k(LT_NIL));
 		}
@@ -12574,6 +12745,7 @@ static void emit_host_header(const char *path)
 			fprintf(tmp, " { return &%s; }\n#endif\n", g->cname);
 		}
 	}
+	fprintf(tmp, "#define CTIL_HOST_WORD_BITS %d\n", host_word_bits_now());
 	{
 		L hb = sym_in("CORE", "*CTIL-HOST-BODIES*"), l;
 		if (hb != ABSENT && (SYM_FLAGS(hb) & SF_BOUND)) {
@@ -12791,6 +12963,8 @@ void lower_program(FILE *out, const char *resolutes, const char *engine)
 	os_externs_reset();
 	host_tab_sym = ABSENT;
 	host_tab_head = ABSENT;
+	host_abi_sym = ABSENT;
+	host_abi_head = ABSENT;
 	text_host_sym = ABSENT;
 	text_host_head = ABSENT;
 	if (slayout_cap) {

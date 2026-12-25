@@ -49,15 +49,19 @@
            (error "defhost-body ~S: no DEFHOST of this build has that name" name))
           ((/= (length params) (length (second host)))
            (error "defhost-body ~S: ~D parameters, and its DEFHOST has ~D" name (length params) (length (second host)))))
-    `(progn
-       (eval-when (:compile-toplevel :load-toplevel :execute)
-         (setf (get ',name :host-body) t)
-         (pushnew ',name *ctil-host-bodies*)
-         (setq *ctil-hosts* (remove ',name *ctil-hosts* :key #'car)))
-       (declaim (notinline ,name))
-       (defun ,name ,params
-         (declare ,@(mapcar (lambda (v p) `(type ,(second p) ,v)) params (second host)) (ignorable ,@params))
-         ,@(if (third host) `((the ,(third host) (progn ,@body))) `(,@body nil))))))
+    (let* ((meta (fourth host))
+           (w (and (consp meta) (getf meta :width)))
+           (res (and (third host) (host-lisp-type (third host) w))))
+      `(progn
+         (eval-when (:compile-toplevel :load-toplevel :execute)
+           (setf (get ',name :host-body) t)
+           (pushnew ',name *ctil-host-bodies*)
+           (setq *ctil-hosts* (remove ',name *ctil-hosts* :key #'car)))
+         (declaim (notinline ,name))
+         (defun ,name ,params
+           (declare ,@(mapcar (lambda (v p) `(type ,(host-lisp-type (second p) w) ,v)) params (second host))
+                    (ignorable ,@params))
+           ,@(if res `((the ,res (progn ,@body))) `(,@body nil)))))))
 
 (defmacro defhost-if (name params &body body)
   "Answer every DEFHOST of this build whose symbol-name equals NAME (case-insensitive).
@@ -79,11 +83,12 @@
     `(progn
        ,@(mapcar (lambda (h)
                    (destructuring-bind (name params result &optional meta) h
-                     (declare (ignore meta))
-                     `(defhost-body ,name ,(mapcar #'first params)
-                        ,@(cond ((null result) nil)
-                                ((typep -1 result) (list signed))
-                                ((typep 0 result) (list unsigned))
-                                (t (error "defhost-bodies: ~S gives ~S, and the rule has a value for integers only"
-                                          name result))))))
+                     (let* ((w (and (consp meta) (getf meta :width)))
+                            (rt (and result (host-lisp-type result w))))
+                       `(defhost-body ,name ,(mapcar #'first params)
+                          ,@(cond ((null rt) nil)
+                                  ((typep -1 rt) (list signed))
+                                  ((typep 0 rt) (list unsigned))
+                                  (t (error "defhost-bodies: ~S gives ~S, and the rule has a value for integers only"
+                                            name result)))))))
                  hosts))))

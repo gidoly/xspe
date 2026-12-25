@@ -207,8 +207,33 @@
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (register-host-setting ,name ,meta ,what ',when ,option)))
 
+(defvar *ctil-host-abi* nil
+  "Per-host ABI width and shape overrides for DEFHOST: ((name . plist) ...).")
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun host-lisp-type (spec &optional width)
+    "Resolve a DEFHOST native/semantic type SPEC (:uword, :sword, :addr, :count, :scount, :time, uword, sword)
+     to a concrete Lisp integer type of WIDTH bits (default *CTIL-HOST-WORD-BITS*). Fixed types pass through."
+    (let ((w (or width *ctil-host-word-bits* 64)))
+      (cond ((or (eq spec :uword) (eq spec :addr) (eq spec :count) (eq spec :time) (eq spec 'uword))
+             `(unsigned-byte ,w))
+            ((or (eq spec :sword) (eq spec :scount) (eq spec 'sword))
+             `(signed-byte ,w))
+            (t spec)))))
+
+;; (define-host-word-bits N): declare the native host ABI word width in bits (8..64) for native-width
+;; DEFHOST/DEFOS-CALL declarations (e.g. 64 on x86-64/A64, 32 on i486/DOS, 24 on S/370, 16 on 6502, 60 on CDC).
+(defmacro define-host-word-bits (bits)
+  (unless (and (integerp bits) (<= 8 bits 64))
+    (error "define-host-word-bits: ~S is not an integer from 8 to 64" bits))
+  `(eval-when (:compile-toplevel :load-toplevel :execute)
+     (setq *ctil-host-word-bits* ,bits)
+     ,bits))
+
 ;; (defhost name ((param type) ...) result-type body...)
 ;; result-type NIL: the host function returns nothing.
+;; TYPE may be a fixed Lisp type or a native-friendly word/semantic role:
+;; uword/:uword, sword/:sword, :addr, :count, :scount, :time (resolved to the target host's native word width).
 (defmacro defhost (name params result &body reference)
   `(progn
      (setq *ctil-hosts* (cons (list ',name ',params ',result)
@@ -217,6 +242,51 @@
        (declare (ignorable ,@(mapcar #'car params)))
        ,@(or reference
              `((error "host function ~S has no reference implementation" ',name))))))
+
+;; (defhost-32 name ((param type) ...) result-type body...)
+;; Explicit fixed 32-bit host declaration: pins native/semantic types (uword/:uword/:addr/:count/:time,
+;; sword/:sword/:scount) to exact 32-bit integers regardless of target host word width.
+(defmacro defhost-32 (name params result &body reference)
+  (let ((p32 (mapcar (lambda (p) (list (car p) (host-lisp-type (cadr p) 32))) params))
+        (r32 (and result (host-lisp-type result 32))))
+    `(progn
+       (setq *ctil-hosts* (cons (list ',name ',p32 ',r32 '(:width 32))
+                                (remove ',name *ctil-hosts* :key #'car)))
+       (defun ,name ,(mapcar #'car params)
+         (declare (ignorable ,@(mapcar #'car params)))
+         ,@(or reference
+               `((error "host function ~S has no reference implementation" ',name)))))))
+
+;; (defhost-64 name ((param type) ...) result-type body...)
+;; Explicit fixed 64-bit host declaration: pins native/semantic types to exact 64-bit integers regardless of
+;; target host word width.
+(defmacro defhost-64 (name params result &body reference)
+  (let ((p64 (mapcar (lambda (p) (list (car p) (host-lisp-type (cadr p) 64))) params))
+        (r64 (and result (host-lisp-type result 64))))
+    `(progn
+       (setq *ctil-hosts* (cons (list ',name ',p64 ',r64 '(:width 64))
+                                (remove ',name *ctil-hosts* :key #'car)))
+       (defun ,name ,(mapcar #'car params)
+         (declare (ignorable ,@(mapcar #'car params)))
+         ,@(or reference
+               `((error "host function ~S has no reference implementation" ',name)))))))
+
+;; (defhost-abi name [:word-bits N] [:params (type ...)] [:result type] [:c-name "c_ident"])
+;; Moldable per-host ABI shape override for DEFHOST NAME: a host layer sets the exact C ABI widths/types
+;; (or unprefixed C symbol name) that its platform passes cheaply, while callers stay unchanged.
+(defmacro defhost-abi (name &key word-bits params (result nil result-p) c-name)
+  (when (and word-bits (not (and (integerp word-bits) (<= 8 word-bits 64))))
+    (error "defhost-abi ~S: :word-bits ~S is not an integer from 8 to 64" name word-bits))
+  (when (and c-name (not (stringp c-name)))
+    (error "defhost-abi ~S: :c-name ~S must be a string" name c-name))
+  (let ((plist (append (when word-bits (list :word-bits word-bits))
+                       (when params (list :params params))
+                       (when result-p (list :has-result t :result result))
+                       (when c-name (list :c-name c-name)))))
+    `(eval-when (:compile-toplevel :load-toplevel :execute)
+       (setq *ctil-host-abi* (cons (cons ',name ',plist)
+                                   (remove ',name *ctil-host-abi* :key #'car)))
+       ',name)))
 
 ;; (defos-call name c-name ((param type) ...) result-type [:conv :c|:stdcall] [:variadic n] [:effects ...] [:body (...)])
 ;; Declare a direct host OS / ABI entry (no C wrapper function in tools/ctil/resolute/).

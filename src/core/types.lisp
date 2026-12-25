@@ -25,3 +25,13 @@
 (deftype s64 () '(signed-byte 64))
 (deftype f32 () 'single-float)
 (deftype f64 () 'double-float)
+
+;; Native host word width for DEFHOST/DEFOS-CALL lowering (default 64; overridden by ctil --word-bits N
+;; or CORE:DEFINE-HOST-WORD-BITS for 32-bit i486/DOS, 24-bit S/370, 16-bit 6502, or 60-bit CDC hosts).
+;; Under ECL / reference evaluation UWORD and SWORD hold up to 64 bits; ctil lowers them to the active
+;; target word width.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defvar *ctil-host-word-bits* 64
+    "Default native host word width in bits for DEFHOST/DEFOS-CALL lowering (8..64)."))
+(deftype uword () '(unsigned-byte 64))
+(deftype sword () '(signed-byte 64))

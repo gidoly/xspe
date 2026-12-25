@@ -693,6 +693,7 @@ struct ctil_opts {
 	long emit_parts;         /* --emit-parts N: split lowered C into N parallel translation units (<=1: single file) */
 	const char *emit_out_path; /* --emit's output path (for --emit-parts sibling files) */
 	const char *emit_host_h; /* --emit-host-h FILE: companion C header for DEFINE-HOST-VAR layouts and externs */
+	int host_word_bits;      /* --word-bits N: native host ABI word width in bits (8..64; 0 = auto) */
 	int nsets;               /* --set NAME=VALUE: the settings the Lisp reads with %SETTING */
 	const char *set_name[CTIL_SETS_MAX], *set_value[CTIL_SETS_MAX];
 	size_t set_name_len[CTIL_SETS_MAX];

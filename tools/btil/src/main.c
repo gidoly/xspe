@@ -612,6 +612,8 @@ static void take_options(int *argc, char **argv)
 			ctil_opt.workers = opt_count(a, v, 1, 256), i++;
 		else if (v && !strcmp(a, "--emit-parts"))
 			ctil_opt.emit_parts = opt_count(a, v, 1, 64), i++;
+		else if (v && !strcmp(a, "--word-bits"))
+			ctil_opt.host_word_bits = (int)opt_count(a, v, 8, 64), i++;
 		else if (v && !strcmp(a, "--gc-stress"))
 			ctil_opt.gc_stress = opt_count(a, v, 0, 0x7FFFFFFFL), i++;
 		else if (v && !strcmp(a, "--independent")) {

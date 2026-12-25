@@ -44,6 +44,60 @@ add_test(NAME hostisa_oscall_c
 ctil_golden(hostisa_oscall_conflict "--emit ${CMAKE_CURRENT_BINARY_DIR}/lower/oscall_conflict.c"
     ${CMAKE_CURRENT_LIST_DIR}/bodyerr/oscall_conflict.out EXPECT_NONZERO
     ${XSPE_CORE} ${CMAKE_CURRENT_LIST_DIR}/bodyerr/oscall_conflict.lisp)
+# Native-friendly DEFHOST word widths, explicit DEFHOST-32/-64, and moldable DEFHOST-ABI (#3408)
+set(hostisa_defhost_widths_lisp ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/hostisa/body.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/defhost_widths.lisp)
+set(hostisa_defhost_widths_in ${hostisa_defhost_widths_lisp}
+    ${CMAKE_CURRENT_LIST_DIR}/defhost_widths_c.h ${CMAKE_CURRENT_LIST_DIR}/defhost_widths_c.c)
+add_test(NAME hostisa_defhost_widths_64
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/hostisa_defhost_widths_64.rsp
+        -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG} -DHOST_H=ON
+        -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+        "-DINPUT=${hostisa_defhost_widths_in}" -DNAME=defhost_widths_64
+        -DEXPECTED=${XSPE_GOLDEN_DIR}/hostisa_defhost_widths.out
+        ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
+set_tests_properties(hostisa_defhost_widths_64 PROPERTIES LABELS golden)
+xspe_ctil_opts(TESTS hostisa_defhost_widths_64 OPTS --word-bits 64)
+add_test(NAME hostisa_defhost_widths_32_c
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+        -DCTIL_OPTS=@${xspe_ctil_optdir}/hostisa_defhost_widths_32_c.rsp
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=defhost_widths_32_c
+        "-DINPUT=${hostisa_defhost_widths_lisp}"
+        "-DMATCH=kit_host_wnative_add\\(\\(\\(uint32_t\\);kit_host_wnative_diff\\(\\(\\(uint32_t\\);kit_host_wfixed_32\\(\\(\\(uint32_t\\);kit_host_wfixed_64\\(\\(\\(uint64_t\\);kit_host_wmold_read_32\\(\\(\\(uint32_t\\);\\(uint32_t\\)\\(uintptr_t\\)"
+        "-DNOMATCH=kit_host_wnative_add\\(\\(\\(uint64_t\\);kit_host_wnative_diff\\(\\(\\(uint64_t\\);kit_host_wmold_read\\(;kit_host_wbody_scale"
+        -P ${xspe_tests}/cmatch.cmake)
+xspe_ctil_opts(TESTS hostisa_defhost_widths_32_c OPTS --word-bits 32)
+add_test(NAME hostisa_defhost_widths_24_c
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+        -DCTIL_OPTS=@${xspe_ctil_optdir}/hostisa_defhost_widths_24_c.rsp
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=defhost_widths_24_c
+        "-DINPUT=${hostisa_defhost_widths_lisp}"
+        "-DMATCH=kit_host_wnative_add\\(\\(\\(uint32_t\\);kit_host_wfixed_64\\(\\(\\(uint64_t\\)"
+        "-DNOMATCH=kit_host_wnative_add\\(\\(\\(uint64_t\\);kit_host_wnative_diff\\(\\(\\(uint64_t\\)"
+        -P ${xspe_tests}/cmatch.cmake)
+xspe_ctil_opts(TESTS hostisa_defhost_widths_24_c OPTS --word-bits 24)
+add_test(NAME hostisa_defhost_widths_16_c
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches}
+        -DCTIL_OPTS=@${xspe_ctil_optdir}/hostisa_defhost_widths_16_c.rsp
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=defhost_widths_16_c
+        "-DINPUT=${hostisa_defhost_widths_lisp}"
+        "-DMATCH=kit_host_wnative_add\\(\\(\\(uint16_t\\);kit_host_wnative_diff\\(\\(\\(uint16_t\\);kit_host_wfixed_32\\(\\(\\(uint32_t\\);kit_host_wfixed_64\\(\\(\\(uint64_t\\)"
+        "-DNOMATCH=kit_host_wnative_add\\(\\(\\(uint64_t\\);kit_host_wnative_diff\\(\\(\\(uint64_t\\)"
+        -P ${xspe_tests}/cmatch.cmake)
+xspe_ctil_opts(TESTS hostisa_defhost_widths_16_c OPTS --word-bits 16)
+if(XSPE_HAVE_I486)
+    string(REPLACE ";" "\\;" hostisa_cc_i486 "-DCC=${CMAKE_C_COMPILER};-m32;-march=i486")
+    add_test(NAME hostisa_defhost_widths_i486
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil>
+            -DCTIL_OPTS=@${xspe_ctil_optdir}/hostisa_defhost_widths_i486.rsp
+            -DPREFIX=${XSPE_PREFIX} ${hostisa_cc_i486} -DHOST_H=ON
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${hostisa_defhost_widths_in}" -DNAME=defhost_widths_i486
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/hostisa_defhost_widths.out
+            ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${xspe_tests}/lowcmp.cmake)
+    set_tests_properties(hostisa_defhost_widths_i486 PROPERTIES LABELS golden)
+    xspe_ctil_opts(TESTS hostisa_defhost_widths_i486 OPTS --word-bits 32)
+endif()
 # The kit's frame wait (tools/ctil/resolute/unix/framewait.h, docs/hostisa.md "Wait hosts") in each wait host this
 # host builds (XSPE_WAIT_HOST's rows, each available or not as configure found it), with a table of its own
 # (tests/hostisa/framekit.h): deadline waits never early, a watched fd's wake, and on io_uring an fd not open left out

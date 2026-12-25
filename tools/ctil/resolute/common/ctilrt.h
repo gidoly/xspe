@@ -252,29 +252,33 @@ struct ctil_state_var {
 #define CTIL_OS_STDCALL
 #endif
 
+/* Native host word types for moldable / native-width DEFHOST declarations (core:uword, core:sword). */
+typedef uintptr_t CTIL_N(uword);
+typedef intptr_t CTIL_N(sword);
+
 /* Raw host memory & atomic primitives for Lisp host layers (core:host-peek*, core:host-poke*, core:host-atomic-*). */
-CTIL_INLINE uint8_t ctil_peek8(uint64_t a) { uint8_t v; memcpy(&v, (const void *)(uintptr_t)a, 1); return v; }
-CTIL_INLINE uint16_t ctil_peek16(uint64_t a) { uint16_t v; memcpy(&v, (const void *)(uintptr_t)a, 2); return v; }
-CTIL_INLINE uint32_t ctil_peek32(uint64_t a) { uint32_t v; memcpy(&v, (const void *)(uintptr_t)a, 4); return v; }
-CTIL_INLINE uint64_t ctil_peek64(uint64_t a) { uint64_t v; memcpy(&v, (const void *)(uintptr_t)a, 8); return v; }
-CTIL_INLINE void ctil_poke8(uint64_t a, uint8_t v) { memcpy((void *)(uintptr_t)a, &v, 1); }
-CTIL_INLINE void ctil_poke16(uint64_t a, uint16_t v) { memcpy((void *)(uintptr_t)a, &v, 2); }
-CTIL_INLINE void ctil_poke32(uint64_t a, uint32_t v) { memcpy((void *)(uintptr_t)a, &v, 4); }
-CTIL_INLINE void ctil_poke64(uint64_t a, uint64_t v) { memcpy((void *)(uintptr_t)a, &v, 8); }
-CTIL_INLINE uint32_t ctil_atomic_load32(uint64_t a)
+CTIL_INLINE uint8_t ctil_peek8(uintptr_t a) { uint8_t v; memcpy(&v, (const void *)a, 1); return v; }
+CTIL_INLINE uint16_t ctil_peek16(uintptr_t a) { uint16_t v; memcpy(&v, (const void *)a, 2); return v; }
+CTIL_INLINE uint32_t ctil_peek32(uintptr_t a) { uint32_t v; memcpy(&v, (const void *)a, 4); return v; }
+CTIL_INLINE uint64_t ctil_peek64(uintptr_t a) { uint64_t v; memcpy(&v, (const void *)a, 8); return v; }
+CTIL_INLINE void ctil_poke8(uintptr_t a, uint8_t v) { memcpy((void *)a, &v, 1); }
+CTIL_INLINE void ctil_poke16(uintptr_t a, uint16_t v) { memcpy((void *)a, &v, 2); }
+CTIL_INLINE void ctil_poke32(uintptr_t a, uint32_t v) { memcpy((void *)a, &v, 4); }
+CTIL_INLINE void ctil_poke64(uintptr_t a, uint64_t v) { memcpy((void *)a, &v, 8); }
+CTIL_INLINE uint32_t ctil_atomic_load32(uintptr_t a)
 {
 #if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
-	return __atomic_load_n((const uint32_t *)(uintptr_t)a, __ATOMIC_ACQUIRE);
+	return __atomic_load_n((const uint32_t *)a, __ATOMIC_ACQUIRE);
 #else
-	return *(const volatile uint32_t *)(uintptr_t)a;
+	return *(const volatile uint32_t *)a;
 #endif
 }
-CTIL_INLINE void ctil_atomic_store32(uint64_t a, uint32_t v)
+CTIL_INLINE void ctil_atomic_store32(uintptr_t a, uint32_t v)
 {
 #if defined(__GNUC__) || defined(__clang__) || defined(__xspe_cc__)
-	__atomic_store_n((uint32_t *)(uintptr_t)a, v, __ATOMIC_RELEASE);
+	__atomic_store_n((uint32_t *)a, v, __ATOMIC_RELEASE);
 #else
-	*(volatile uint32_t *)(uintptr_t)a = v;
+	*(volatile uint32_t *)a = v;
 #endif
 }
 
