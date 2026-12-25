@@ -80,7 +80,7 @@ operations. One meaning gets one spelling.
 | `native.lisp` | `slot-offset`, `entry-address`: a C struct slot's offset and an entry's address, for code that writes machine code (0 in a Lisp, which runs none) |
 | `isa.lisp` | `defisa`, `definsn` (its body has its ISA in scope), `with-isa`, `define-executor`, `define-decoder`, `define-index-executor` (the semantics of a decoder's index, for a decode cache), `isa-encode`, `isa-fields-of`; for an ISA that is a table of registers `fields-encoding` (the encoding of a layout) and `insn-field-byte` (a field of a register's value by its name); `defsemantics` (semantics several instructions share, which a tool reads in the body); `defun-in-place` (the same for a function that takes no machine) |
 | `gfx.lisp` | the abstract graphics state: `defgfxstate`, `defgfxenum`, `gs`, `gfx-draw`, `gfx-clear` (RSX and Vulkan) |
-| `cost.lisp` | cost models (compile time, not semantics): `defcostmodel`, `cost-class-entry`, `cost-units`, `*cost-cpu*`, `*cost-gpu*`; `cost-sem-kinds`, `cost-sem-entry` (a form priced by what its semantics do, under `cost/generic.lisp`'s `generic-cpu`) ([cost.md](cost.md)) |
+| `cost.lisp`, `cost/derive.lisp` | cost models (compile time, not semantics): `defcostmodel`, `cost-class-entry`, `cost-units`, `*cost-cpu*`, `*cost-gpu*`; `cost-sem-kinds`, `cost-sem-entry`, `derive-insn-cost`, `derive-insn-cost-class`, `derive-cpu-cost-rows` (forms priced by what their DEFINSN metadata and semantics do, under `cost/generic.lisp`'s `generic-cpu` or an ISA profile) ([cost.md](cost.md)) |
 
 Bit positions in the core are LSB-0. An ISA whose manuals number bits MSB-0
 (PowerPC, SPU) converts inside its own helpers, and its encoding strings are

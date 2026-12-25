@@ -8,9 +8,11 @@
 ;;;; in-order effective IPC are calibrated against real 2006 Cell BE hardware measurements
 ;;;; captured via the 79.8 MHz PowerPC timebase (mftb).
 ;;;;
-;;;; Registering CELL-PPU preserves the build's *COST-CPU* (so host-CPU builds targeting
-;;;; x86-64/AArch64 keep their own host cost model) and records the Cell PPU model in
-;;;; *PPC-COST*. Core's FIND-COST-MODEL and COST-KIND-UNITS query CELL-PPU directly.
+;;;; Instruction cost classes are derived automatically from DEFINSN metadata and
+;;;; semantics via DERIVE-INSN-COST-CLASS (src/core/cost/derive.lisp), keeping only
+;;;; genuine Cell PPE microarchitectural pipeline exceptions in *PPC-COST-EXCEPTIONS*.
+;;;; Registering CELL-PPU preserves the build's *COST-CPU* and records the Cell PPU
+;;;; model in *PPC-COST*.
 
 (in-package :isa.ppc)
 
@@ -18,9 +20,10 @@
 
   (defvar *ppc-cost* nil "the Cell PPU cost model symbol (CELL-PPU)")
 
-  (defun register-ppc-cost (name unit doc props rows)
+  (defun register-ppc-cost (name unit doc props base-rows &optional extra-aliases)
     "Register a PPC cost model in core without clobbering the build's *COST-CPU*."
-    (let ((cpu *cost-cpu*))
+    (let ((cpu *cost-cpu*)
+          (rows (derive-cpu-cost-rows base-rows :extra-aliases extra-aliases :derived-src nil)))
       (core::register-cost-model name :ppc :cpu unit doc props rows)
       (setq *cost-cpu* cpu *ppc-cost* name)
       name))
@@ -75,48 +78,37 @@
      :local-capacity-bytes 524288
      :backing-memory :xdr)
    '(;; Fixed-point unit (FXU) & branch unit (BRU)
-     (:alu      (:x 2   1.0  1 "FXU"     :cbeph))
-     (:setcc    (:x 2   1.0  1 "FXU"     :cbeph))
-     (:shift    (:x 2   1.0  1 "FXU"     :cbeph))
-     (:bitcnt   (:x 2   1.0  1 "FXU"     :cbeph))
-     (:mul      (:x 9   2.0  1 "FXU"     :cbeph))
-     (:mulh     (:x 11  4.0  1 "FXU"     :cbeph))
-     (:div32    (:x 36  36.0 1 "FXU"     :cbeph))
-     (:div64    (:x 68  68.0 1 "FXU"     :cbeph))
-     (:branch   (:x 2   1.0  1 "BRU"     :cbeph))
-     (:syscall  (:x 1600 1600.0 1 "BRU"  :est))
+     (:alu      (:x 2    1.0    1 "FXU"   :cbeph))
+     (:mul      (:x 9    2.0    1 "FXU"   :cbeph))
+     (:mulh     (:x 11   4.0    1 "FXU"   :cbeph))
+     (:div32    (:x 36   36.0   1 "FXU"   :cbeph))
+     (:div64    (:x 68   68.0   1 "FXU"   :cbeph))
+     (:branch   (:x 2    1.0    1 "BRU"   :cbeph))
+     (:syscall  (:x 1600 1600.0 1 "BRU"   :est))
      ;; Load/store unit (LSU): L1 hit latency; L2/XDR misses priced separately
-     (:load     (:x 2   1.0  1 "LSU"     :cbeph))
-     (:store    (:x 1   1.0  1 "LSU"     :cbeph))
-     (:atomic   (:x 30  24.0 1 "LSU"     :est))
+     (:load     (:x 2    1.0    1 "LSU"   :cbeph))
+     (:store    (:x 1    1.0    1 "LSU"   :cbeph))
+     (:atomic   (:x 30   24.0   1 "LSU"   :est))
      ;; Scalar floating-point unit (FPU: 10-cycle pipeline, unpipelined div/sqrt)
-     (:fadd     (:x 10  1.0  1 "FPU"     :cbeph))
-     (:fmul     (:x 10  1.0  1 "FPU"     :cbeph))
-     (:fma      (:x 10  1.0  1 "FPU"     :cbeph))
-     (:fcmp     (:x 10  1.0  1 "FPU"     :cbeph))
-     (:fcvt     (:x 10  1.0  1 "FPU"     :cbeph))
-     (:cvt-f2i  (:x 10  1.0  1 "FPU"     :cbeph))
-     (:cvt-i2f  (:x 10  1.0  1 "FPU"     :cbeph))
-     (:fminmax  (:x 10  1.0  1 "FPU"     :cbeph))
-     (:fround   (:x 10  1.0  1 "FPU"     :cbeph))
-     (:fdiv32   (:x 56  56.0 1 "FPU"     :cbeph))
-     (:fdiv64   (:x 74  74.0 1 "FPU"     :cbeph))
-     (:fsqrt32  (:x 56  56.0 1 "FPU"     :cbeph))
-     (:fsqrt64  (:x 74  74.0 1 "FPU"     :cbeph))
-     (:libm     (:x 48  32.0 1 "FPU"     :est))
+     (:fadd     (:x 10   1.0    1 "FPU"   :cbeph))
+     (:fdiv32   (:x 56   56.0   1 "FPU"   :cbeph))
+     (:fdiv64   (:x 74   74.0   1 "FPU"   :cbeph))
+     (:libm     (:x 48   32.0   1 "FPU"   :est))
      ;; VMX / AltiVec unit (VXU: 128-bit 4x32-bit, simple / complex / permute / FP)
-     (:valu     (:x 2   1.0  1 "VSFX"    :cbeph))
-     (:vcomplex (:x 7   1.0  1 "VCFX"    :cbeph))
-     (:vperm    (:x 2   1.0  1 "VPERM"   :cbeph))
-     (:vfadd    (:x 12  1.0  1 "VFP"     :cbeph))
-     (:vfmul    (:x 12  1.0  1 "VFP"     :cbeph))
-     (:vfma     (:x 12  1.0  1 "VFP"     :cbeph))
-     (:vload    (:x 3   1.0  1 "LSU"     :cbeph))
-     (:vstore   (:x 2   1.0  1 "LSU"     :cbeph))))
+     (:valu     (:x 2    1.0    1 "VSFX"  :cbeph))
+     (:vcomplex (:x 7    1.0    1 "VCFX"  :cbeph))
+     (:vperm    (:x 2    1.0    1 "VPERM" :cbeph))
+     (:vfadd    (:x 12   1.0    1 "VFP"   :cbeph))
+     (:vload    (:x 3    1.0    1 "LSU"   :cbeph))
+     (:vstore   (:x 2    1.0    1 "LSU"   :cbeph)))
+   '((:alu :shift :bitcnt)
+     (:fadd :fmul :fma :cvt-f2i :cvt-i2f)
+     (:vfadd :vfmul :vfma)))
 
   ;; Core kind -> Cell PPU class mapping (128-bit VMX where vectorizable, else scalar)
   (defcostkinds :ppc
     :widths ((:x 128 "vmx"))
+    :vector-files (vr)
     :rows ((:alu :valu 32) (:setcc :valu 32) (:shift :valu 32)
            (:mul :vcomplex 32) (:mulh :mulh nil)
            (:div32 :div32 nil) (:div64 :div64 nil) (:bitcnt :bitcnt nil)
@@ -128,91 +120,51 @@
            (:fcvt :vfadd 32) (:cvt-f2i :vfadd 32) (:cvt-i2f :vfadd 32)
            (:fround :vfadd 32) (:libm :libm nil)))
 
-  (defparameter *ppc-vmx-perm-stems*
-    '("VPERM" "VPK" "VUPK" "VMRG" "VSPLT" "VSLDOI" "VSL" "VSR" "VSLO" "VSRO")
-    "VMX mnemonic prefixes executing on the VPERM pipeline")
+  ;; Genuine Cell PPE microarchitectural pipeline exceptions where silicon differs
+  ;; from pure DEFINSN semantics:
+  ;;   - MULLD: 64-bit integer multiply runs on the 11-cycle / 4-rtp MULH pipe (MULHW/U run on 9-cycle MUL)
+  ;;   - FRES/FRSQRTE: scalar FP estimates run on the 10-cycle FPU pipe (not 56-cycle FDIV from NaN/Inf/0 helper)
+  ;;   - MFSPR/MFTB: emulator ppu-fast-timebase host-TSC scaling multiply is not a hardware FXU multiply
+  ;;   - VSUM*: horizontal vector sums execute on the 7-cycle VCFX pipe despite only adding
+  ;;   - VREFP/VRSQRTEFP/VEXPTEFP/VLOGEFP: VMX FP estimates run on the 12-cycle VFP pipe (not scalar FDIV)
+  ;;   - VSL/VSR/VSLO/VSRO/VSLDOI & saturating/pixel VPK*/VUPK*PX: execute on Cell PPE's 2-cycle VPERM pipe ([CBEPH])
+  ;;   - LVLX/LVRX*/LVSL/LVSR: unaligned vector loads & shift-control vector generators execute on LSU (:vload)
+  (defparameter *ppc-cost-exceptions*
+    '((mulld . :mulh) (mulhw . :mul) (mulhwu . :mul)
+      (fres . :fadd) (frsqrte . :fadd)
+      (mfspr . :alu) (mftb . :alu)
+      (vsum4ubs . :vcomplex) (vsum4sbs . :vcomplex) (vsum4shs . :vcomplex)
+      (vsum2sws . :vcomplex) (vsumsws . :vcomplex)
+      (vrefp . :vfma) (vrsqrtefp . :vfma) (vexptefp . :vfma) (vlogefp . :vfma)
+      (vsl . :vperm) (vsr . :vperm) (vslo . :vperm) (vsro . :vperm) (vsldoi . :vperm)
+      (vpkuhus . :vperm) (vpkuwus . :vperm) (vpkshus . :vperm) (vpkswus . :vperm)
+      (vpkshss . :vperm) (vpkswss . :vperm) (vpkpx . :vperm)
+      (vupkhpx . :vperm) (vupklpx . :vperm)
+      (lvsl . :vload) (lvsr . :vload)
+      (lvlx . :vload) (lvlxl . :vload) (lvrx . :vload) (lvrxl . :vload)))
 
-  (defparameter *ppc-vmx-fp-stems*
-    '("VADDFP" "VSUBFP" "VMADDFP" "VNMSUBFP" "VMINFP" "VMAXFP" "VCMP" "VCF" "VCT"
-      "VREFP" "VRSQRTEFP" "VEXPTEFP" "VLOGEFP" "VRFI")
-    "VMX mnemonic prefixes executing on the 12-cycle VFP pipeline")
-
-  (defparameter *ppc-vmx-complex-stems*
-    '("VMUL" "VMSUM" "VMHRADDSHS" "VMLADDUHM" "VSUM")
-    "VMX mnemonic prefixes executing on the 7-cycle VCFX pipeline")
-
-  (defun ppc-starts-with-any (name prefixes)
-    (some (lambda (p)
-            (and (>= (length name) (length p))
-                 (string= p name :end2 (length p))))
-          prefixes))
+  (defparameter *ppc-syscall-ops* '("LV2-SYSCALL" "SC64-ACTION")
+    "PPU-specific syscall hooks recognized by DERIVE-INSN-COST-CLASS.")
 
   (defun ppc-insn-class (insn)
-    "Classify a PPU instruction (symbol or insn-info) into a CELL-PPU cost class."
-    (let* ((i (if (symbolp insn) (find-insn 'ppu insn) insn))
-           (name (and i (string-upcase (symbol-name (insn-name i))))))
-      (when name
-        (cond
-          ;; Atomics / reservations
-          ((member name '("LWARX" "LDARX" "STWCX." "STDCX.") :test #'string=) :atomic)
-          ;; System calls
-          ((string= name "SC") :syscall)
-          ;; VMX loads / stores
-          ((or (ppc-starts-with-any name '("LVX" "LVE" "LVSL" "LVSR" "LVLX" "LVRX"))
-               (string= name "LVXL"))
-           :vload)
-          ((ppc-starts-with-any name '("STVX" "STVE" "STVLX" "STVRX")) :vstore)
-          ;; VMX compute pipes
-          ((char= (char name 0) #\V)
-           (cond
-             ((ppc-starts-with-any name *ppc-vmx-fp-stems*) :vfma)
-             ((ppc-starts-with-any name *ppc-vmx-complex-stems*) :vcomplex)
-             ((ppc-starts-with-any name *ppc-vmx-perm-stems*) :vperm)
-             (t :valu)))
-          ;; Scalar divides / multiplies
-          ((member name '("DIVD" "DIVDU") :test #'string=) :div64)
-          ((member name '("DIVW" "DIVWU") :test #'string=) :div32)
-          ((member name '("MULLD" "MULHD" "MULHDU") :test #'string=) :mulh)
-          ((member name '("MULLI" "MULLW" "MULHW" "MULHWU") :test #'string=) :mul)
-          ;; Scalar FP divides / sqrts / ops
-          ((string= name "FDIVS") :fdiv32)
-          ((string= name "FDIV") :fdiv64)
-          ((string= name "FSQRTS") :fsqrt32)
-          ((string= name "FSQRT") :fsqrt64)
-          ((ppc-starts-with-any name '("FMADD" "FMSUB" "FNMADD" "FNMSUB")) :fma)
-          ((ppc-starts-with-any name '("FMUL")) :fmul)
-          ((ppc-starts-with-any name '("FCMP")) :fcmp)
-          ((ppc-starts-with-any name '("FCTI")) :cvt-f2i)
-          ((ppc-starts-with-any name '("FCFI")) :cvt-i2f)
-          ((ppc-starts-with-any name '("FRSP" "FABS" "FNABS" "FNEG" "FMR" "FSEL")) :fcvt)
-          ((ppc-starts-with-any name '("FADD" "FSUB" "FRES" "FRSQRTE")) :fadd)
-          ;; Bit-count / shift / rotate
-          ((ppc-starts-with-any name '("CNTLZ" "POPCNT")) :bitcnt)
-          ((ppc-starts-with-any name '("SLW" "SLD" "SRW" "SRD" "SRAW" "SRAD" "RLW" "RLD")) :shift)
-          ;; Branches
-          ((or (string= name "B") (ppc-starts-with-any name '("BC" "BCLR" "BCCTR"))) :branch)
-          ;; Scalar loads / stores (after VMX & atomics)
-          ((ppc-starts-with-any name '("LBZ" "LHZ" "LHA" "LWZ" "LWA" "LD" "LFS" "LFD" "LMW" "LSW" "LHBR" "LWBR" "LDBR")) :load)
-          ((ppc-starts-with-any name '("STB" "STH" "STW" "STD" "STFS" "STFD" "STMW" "STSW" "STHBR" "STWBR" "STDBR")) :store)
-          ;; Fallback: inspect instruction semantics via core's COST-SEM-KINDS
-          ;; (:setcc and :shift from CR0/XER flag packing are priced with :alu)
-          ((insn-body i)
-           (let* ((core::*isa-context* 'ppu)
-                  (kinds (remove-if (lambda (k) (member k '(:alu :setcc :shift)))
-                                    (cost-sem-kinds (insn-body i) 64 'ppu i))))
-             (if kinds (first kinds) :alu)))
-          (t :alu)))))
+    "Classify a PPU instruction (symbol or insn-info) into a CELL-PPU cost class
+     automatically from DEFINSN metadata/semantics and *PPC-COST-EXCEPTIONS*."
+    (values (derive-insn-cost-class insn 'cell-ppu :isa 'ppu
+                                    :exceptions *ppc-cost-exceptions*
+                                    :ignore-kinds '(:setcc :shift)
+                                    :fp-files '(fpr)
+                                    :syscall-ops *ppc-syscall-ops*
+                                    :empty-class :alu)))
 
   (defun ppc-insn-cost (insn &optional (model 'cell-ppu))
     "-> (values cost-entry class) for PPU instruction INSN under MODEL (default CELL-PPU)."
-    (let ((i (if (symbolp insn) (find-insn 'ppu insn) insn)))
-      (when i
-        (if (eq (costm-isa (find-cost-model model)) :ppc)
-            (let ((cls (ppc-insn-class i)))
-              (values (and cls (cost-class-entry model cls)) cls))
-            (when (insn-body i)
-              (let ((core::*isa-context* 'ppu))
-                (cost-sem-entry (insn-body i) model 'ppu i)))))))
+    (let ((ppc-p (eq (costm-isa (find-cost-model model)) :ppc)))
+      (derive-insn-cost insn model :isa 'ppu
+                        :exceptions (and ppc-p *ppc-cost-exceptions*)
+                        :ignore-kinds (and ppc-p '(:setcc :shift))
+                        :fp-files (and ppc-p '(fpr))
+                        :syscall-ops *ppc-syscall-ops*
+                        :empty-class (and ppc-p :alu))))
 
   (defun ppc-insn-cost-units (insn &optional (model 'cell-ppu))
     "INSN's integer matcher price (COST-UNITS) under MODEL (default CELL-PPU)."

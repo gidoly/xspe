@@ -14,7 +14,7 @@ operands, and their bytes from the description's encoder:
 | ISA | File | Forms and classes | Bytes | Registers and kernel |
 |---|---|---|---|---|
 | x86-64 | `x86.lisp` | `x86-form-list`, `x86-form-class` (the ucas classes, `src/isa/x86/cost/xclass.lisp`) | `x86-emit`, `x86-emit-mem` | `sysv-x86-64` |
-| A64 | `a64.lisp` | `isa-insn-list`, the class `cost-sem-entry` prices the body at (`src/core/cost.lisp`) | `isa-encode` | `aapcs64` |
+| A64 | `a64.lisp` | `isa-insn-list`, the class `a64-insn-cost` / `derive-insn-cost-class` prices the body at (`src/core/cost/derive.lisp`) | `isa-encode` | `aapcs64` |
 
 `isameas.lisp` is the part that no ISA owns: which registers a chain reads and writes, the latency chain, the
 throughput block, the kernel's frame and loop, and the model. The kernels' entry, loop end and exit come from the
@@ -88,7 +88,7 @@ the executable memory, the timer, the pinning to a core and the isolation of a f
 - x86-64: the description's access of an operand is checked against the body. VCOMISD's first operand is `:w`,
   and the body writes only the flags. ROL r/m8, 1's operand is `:w`, and the body reads it (the SDM: `r, w`).
   These are gaps in the description. An ABI that keeps vector registers across a call (`win64`) is refused.
-- A64: an instruction's class is its price's (`cost-sem-entry` under the base model): the kind of the dearest
+- A64: an instruction's class is its price's (`a64-insn-cost` / `derive-insn-cost-class` under the base model): the kind of the dearest
   operation of its body, the decoder's arithmetic on its fields not counted, and for a write of a SIMD and FP
   register the vector class `defcostkinds :a64` gives (`:valu`, `:vmul` ...). Its float kinds are the scalar
   classes: no A64 model has vector float rows.

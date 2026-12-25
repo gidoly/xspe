@@ -722,7 +722,8 @@ A **tile** is a plist that the generic matcher covers guest expressions with
   forms with core's generic CPU model (`generic-cpu`,
   `src/core/cost/generic.lisp`, the median of ucas's x86-64 cores per kind
   of operation) in a `src/isa/<host>/cost.lisp`. A DEFINSN host needs only
-  `cost-sem-entry` on each instruction's body (`src/isa/rv64/cost.lisp`);
+  `derive-insn-cost` on each instruction (`src/core/cost/derive.lisp`,
+  `src/isa/rv64/cost.lisp`);
   a host with its own classes maps them to the model's kinds
   (`x86-class-kind`). Either counts as prices for `XSPE_HOST_MISSING`
   ([cost.md](cost.md), "The generic models").

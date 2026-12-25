@@ -1,0 +1,33 @@
+SYNTH-ADD      -> ALU      (X) lat=1 rtp=0.5 units=501
+SYNTH-SHL      -> SHIFT    (X) lat=1 rtp=0.5 units=501
+SYNTH-POPCNT   -> BITCNT   (X) lat=1 rtp=0.5 units=501
+SYNTH-MUL      -> MUL      (X) lat=3 rtp=1.0 units=1003
+SYNTH-MULH     -> MULH     (X) lat=5 rtp=2.0 units=2005
+SYNTH-DIV32    -> DIV32    (X) lat=12 rtp=6.0 units=6012
+SYNTH-DIV32V   -> DIV32    (X) lat=12 rtp=6.0 units=6012
+SYNTH-DIV64    -> DIV64    (X) lat=20 rtp=12.0 units=12020
+SYNTH-FADD     -> FADD     (X) lat=3 rtp=0.5 units=503
+SYNTH-FMUL     -> FMUL     (X) lat=4 rtp=0.5 units=504
+SYNTH-FMA      -> FMA      (X) lat=5 rtp=0.5 units=505
+SYNTH-FDIV32   -> FDIV32   (X) lat=11 rtp=4.0 units=4011
+SYNTH-FDIV64   -> FDIV64   (X) lat=16 rtp=8.0 units=8016
+SYNTH-FDIVS    -> FDIV32   (X) lat=11 rtp=4.0 units=4011
+SYNTH-FSQRT32  -> FSQRT32  (X) lat=11 rtp=4.0 units=4011
+SYNTH-FSQRT64  -> FSQRT64  (X) lat=16 rtp=8.0 units=8016
+SYNTH-LD       -> LOAD     (X) lat=4 rtp=0.5 units=504
+SYNTH-ST       -> STORE    (X) lat=1 rtp=0.5 units=501
+SYNTH-LDAQ     -> LOAD     (X) lat=4 rtp=0.5 units=504
+SYNTH-CAS      -> ATOMIC   (X) lat=25 rtp=20.0 units=20025
+SYNTH-BR       -> BRANCH   (X) lat=1 rtp=1.0 units=1001
+SYNTH-SVC      -> SYSCALL  (X) lat=500 rtp=500 units=500500
+SYNTH-FENCE    -> FENCE    (X) lat=15 rtp=15.0 units=15015
+SYNTH-VADD     -> VALU     (X) lat=2 rtp=0.5 units=502
+SYNTH-VADD-L   -> VALU     (X) lat=2 rtp=0.5 units=502
+SYNTH-VMUL     -> VMUL     (X) lat=4 rtp=1.0 units=1004
+SYNTH-VFMA     -> VFMA     (X) lat=5 rtp=0.5 units=505
+SYNTH-VPERM    -> VPERM    (X) lat=2 rtp=1.0 units=1002
+SYNTH-VLD      -> VLOAD    (X) lat=5 rtp=0.5 units=505
+SYNTH-VST      -> VSTORE   (X) lat=2 rtp=1.0 units=1002
+SYNTH-YLD      -> VLOAD    (Y) lat=6 rtp=1.0 units=1006
+core_cost_derive: ok
+[exit 0]

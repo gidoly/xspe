@@ -795,6 +795,7 @@ xspe_eval_test(core_ucasopt ${xspe_cache_models} ${xspe_tests}/core/ucasopt.lisp
 xspe_eval_test(core_cost ${XSPE_CORE} ${xspe_tests}/core/cost.lisp)
 # DEFINSN-derived GPU host cost classification and pricing (src/core/cost/gpuderive.lisp)
 xspe_eval_test(core_gpuderive ${XSPE_CORE} ${xspe_tests}/core/gpuderive.lisp)
+xspe_eval_test(core_cost_derive ${XSPE_CORE} ${xspe_tests}/core/cost_derive.lisp)
 # the GPU slots of a build of more than one device (src/core/gpuslot.lisp, docs/multigpu.md): the split of a
 # dispatch among two AMD GPUs, the CPU and two GPUs, an Intel and an AMD GPU, Metal, the dynamic model and four
 # Voodoo2s, priced by the committed models

@@ -2,8 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; Nothing here names an instruction to measure. An instruction's class is the one its price is
-;;;; (COST-SEM-ENTRY of its DEFA64 body under BASE, src/core/cost.lisp: a SIMD and FP register's write takes
-;;;; DEFCOSTKINDS :a64's vector classes), its width :x (the A64 models' only one). Its operands are its
+;;;; (A64-INSN-COST / DERIVE-INSN-COST-CLASS under BASE, src/core/cost/derive.lisp: a SIMD and FP
+;;;; register's write takes DEFCOSTKINDS :a64's vector classes), its width :x (the A64 models' only one). Its operands are its
 ;;;; register fields (Rd, Rn, Rm, Ra), each of the register file the body reads or writes it as (REG,
 ;;;; SET-REG, the body's macros expanded), and its word is ISA-ENCODE's. An instruction is measured when:
 ;;;;
@@ -23,7 +23,7 @@
 
 (in-package :isa.a64)
 
-(defparameter *a64-unmeasured* '(:load :store :vload :vstore :branch :atomic :fence :timestamp :libm)
+(defparameter *a64-unmeasured* '(:load :store :vload :vstore :branch :atomic :syscall :fence :timestamp :libm)
   "the kinds that need memory, a branch target or a wait: BASE's rows")
 
 (defparameter *a64-reg-fields* '(rd rn rm ra) "the register fields, the destination first")
@@ -104,7 +104,7 @@
                     (every (lambda (f) (or (not (member f *a64-reg-fields*))
                                            (= 5 (third (find f (insn-fields insn) :key #'first)))))
                            fields)
-                    (nth-value 1 (cost-sem-entry (insn-body insn) base 'a64 insn)))))
+                    (nth-value 1 (a64-insn-cost insn base)))))
     (when (and kind (not (member kind *a64-unmeasured*)))
       (let* ((acc (a64-meas-accesses insn))
              (regs (remove-if-not #'second acc))

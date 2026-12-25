@@ -8,6 +8,10 @@
   ;; *cost-cpu* must stay untouched (generic-cpu in standalone eval tests)
   (format t "host-cpu-untouched: ~A~%" (eq *cost-cpu* 'generic-cpu))
   (dolist (m models)
+    (dolist (cls '(:bitmanip :vperm :vload :vstore))
+      (unless (eq (cost-src (cost-class-entry m cls)) :amberlith)
+        (error "FAILED: ~A ~S provenance got ~S, want :amberlith"
+               m cls (cost-src (cost-class-entry m cls)))))
     (let* ((cm (find-cost-model m))
            (props (costm-props cm))
            (c-alu (cost-units (cost-class-entry m :alu)))

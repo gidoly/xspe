@@ -1,5 +1,6 @@
 a64: 835 instructions, 835 priced
 kind alu: 180
+kind atomic: 24
 kind bitcnt: 12
 kind branch: 11
 kind cvt-f2i: 48
@@ -15,12 +16,12 @@ kind fminmax: 20
 kind fmul: 9
 kind fround: 14
 kind fsqrt64: 2
-kind load: 132
+kind load: 122
 kind mul: 46
 kind mulh: 2
 kind setcc: 28
-kind shift: 163
-kind store: 93
+kind shift: 159
+kind store: 83
 add-addsub-imm-64: alu lat 1.5 rtp 0.375 units 377
 sub-addsub-shift-64: shift lat 1 rtp 0.5 units 501
 lslv-64: shift lat 1 rtp 0.5 units 501

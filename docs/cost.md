@@ -257,7 +257,9 @@ Each host maps its forms onto kinds:
   a DEFINSN body performs (`*cost-sem-kinds*`: `+` and the logic operations
   `alu`, `ash` `shift`, `*` `mul`, `truncate` `div32` under a 32-bit wrap or
   sign extension and `div64` otherwise, `mem` `load`, `set-mem` `store`,
-  `branch-to` `branch`, `fdiv :f64` `fdiv64` ...), and `cost-sem-entry`
+  `branch-to` `branch`, `fdiv :f64` `fdiv64` ...), and `derive-insn-cost`
+  (`src/core/cost/derive.lisp`, built on `cost-sem-kinds` and DEFINSN
+  metadata, replacing the simpler `cost-sem-entry` helper for CPU ISAs)
   prices the form as the dearest of them other than `alu`, or as an `alu`
   when that is all it does. A RISC instruction is one operation plus
   plumbing that its own unit does (the address add of a load, the compare
@@ -554,7 +556,7 @@ Each target maps its own forms onto classes:
   costs `:idiv` (28.5).
 * **RV64** (`src/isa/rv64/cost.lisp`): no model of its own; each
   instruction is priced under `generic-cpu` by what its semantics do
-  (`cost-sem-entry`, "The generic models" above). x86 under `generic-cpu`
+  (`derive-insn-cost`, `src/core/cost/derive.lisp`). x86 under `generic-cpu`
   maps its class to a kind the same way it maps a form to a class.
 * **Cell Broadband Engine & RSX** (`src/isa/ppc/cost.lisp`,
   `src/isa/spu/cost.lisp`, `src/isa/rsx/cost.lisp`): declarative models
