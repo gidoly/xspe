@@ -108,6 +108,33 @@
     (pphr-check "cross-VA alias keeps pgc-made == 256 (0 retranslates)" (pgc-made *progs*) 256)
     (pphr-check "pgc-hash-hits == 320" (pgc-hash-hits *progs*) 320))
 
+  ;; 6b. Teardown deduplication: aliased handles must have progs-handle-first-p == 1 on the first slot
+  ;;     and 0 on the aliased slot so teardown destroys each unique host handle exactly once.
+  (pphr-check "progs-handle-first-p on slot 0 == 1" (progs-handle-first-p 0) 1)
+  (pphr-check "progs-handle-first-p on aliased slot 256 == 0" (progs-handle-first-p 256) 0)
+  (let ((unique-destroyed 0))
+    (dotimes (i (+progs-entries+))
+      (when (= (progs-handle-first-p i) 1)
+        (incf unique-destroyed)))
+    (pphr-check "teardown destroys 256 unique handles once" unique-destroyed 256))
+
+  ;; 6c. progs-adopt-hash guards: mismatched (stage, key) is rejected, and dst == src-idx refreshes
+  ;;     in-place without wiping corner/in-mask/units/unit-bindless metadata.
+  (pphr-check "adopt rejects mismatched key"
+              (progs-adopt-hash 1 #x30000000 0 1 #x9999 #x30000000 256)
+              (+progs-entries+))
+  (pphr-check "mismatched adopt leaves pgc-ht untouched"
+              (progs-find #x30000000 0 1 #x9999)
+              (+progs-entries+))
+  (let ((same (progs-adopt-hash 1 #x10001000 0 1 #x2001 #x10001000 256)))
+    (pphr-check "adopt dst == src-idx returns slot 1" same 1)
+    (pphr-check "adopt dst == src-idx sets *progs-evicted* == 0" *progs-evicted* 0)
+    (pphr-check "adopt dst == src-idx preserves corner" (progs-corner 1) 1)
+    (pphr-check "adopt dst == src-idx preserves in-mask" (progs-in-mask 1) 3)
+    (pphr-check "adopt dst == src-idx preserves unit 0" (progs-unit 1 0) #x101)
+    (pphr-check "adopt dst == src-idx preserves unit-bindless 0" (progs-unit-bindless 1 0) #x7001)
+    (pphr-check "adopt dst == src-idx keeps pgc-made == 256" (pgc-made *progs*) 256))
+
   ;; 7. Shared-handle eviction safety: overwriting slot 0 (aliased by slot 256) must NOT retire
   ;;    handle #x90000 (*progs-evicted* == 0), and hash lookup still finds slot 256!
   (progs-store #x10000000 0 1 #x2000 #xFEED0001 #x10000000 256 #xA0001 #x11 20)

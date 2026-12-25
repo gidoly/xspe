@@ -214,6 +214,19 @@
       (when (and (/= j skip-idx) (= (aref handles j) handle))
         (return-from progs-handle-shared-p 1)))))
 
+(defun progs-handle-first-p (idx)
+  "1 when slot IDX holds a non-zero host shader handle not already present in an earlier slot J < IDX, else 0."
+  (declare (type u32 idx))
+  (when (>= idx (+progs-entries+)) (return-from progs-handle-first-p 0))
+  (let* ((c *progs*)
+         (handles (pgc-handle c))
+         (h (aref handles idx)))
+    (declare (type u64 h))
+    (when (= h 0) (return-from progs-handle-first-p 0))
+    (dotimes (j idx 1)
+      (when (= (aref handles j) h)
+        (return-from progs-handle-first-p 0)))))
+
 (defun progs-reset ()
   (let ((c *progs*))
     (dotimes (i (+progs-entries+))
@@ -385,7 +398,7 @@
             (aref (pgc-unit-bindless c) (+ (* 20 i) u)) 0))
     (dotimes (s 6)
       (when (= (aref (pgc-last c) s) i) (setf (aref (pgc-last c) s) (+progs-entries+))))
-    (when (< stage 6) (setf (aref (pgc-last c) stage) i))
+    (when (and (< stage 6) (/= address 0)) (setf (aref (pgc-last c) stage) i))
     (setf (pgc-gen c) (+ (pgc-gen c) 1))
     (if (= handle 0)
         (setf (pgc-failed c) (+ (pgc-failed c) 1))
@@ -460,15 +473,17 @@
    Promotes pre-translated (address=0) slots in-place with zero extra slot usage; aliases live slots at another VA
    without re-translating or duplicating the host shader handle -> bound slot index, or +PROGS-ENTRIES+ on invalid SRC-IDX."
   (declare (type u32 src-idx) (type u64 address prefix key start bytes) (type u8 stage))
-  (let ((c *progs*))
+  (let ((c *progs*)
+        (k (logxor key stage)))
+    (declare (type u64 k))
     (when (or (>= src-idx (pgc-count c))
               (= (aref (pgc-handle c) src-idx) 0)
-              (= address 0))
+              (= address 0)
+              (/= (aref (pgc-key c) src-idx) k))
       (setf *progs-evicted* 0)
       (return-from progs-adopt-hash (+progs-entries+)))
-    (let ((k (logxor key stage))
-          (found (progs-find address prefix stage key)))
-      (declare (type u64 k) (type u32 found))
+    (let ((found (progs-find address prefix stage key)))
+      (declare (type u32 found))
       (when (and (= (aref (pgc-address c) src-idx) 0)
                  (= found (+progs-entries+)))
         (setf (aref (pgc-address c) src-idx) address
@@ -481,6 +496,16 @@
               (pgc-hash-hits c) (+ (pgc-hash-hits c) 1)
               (pgc-gen c) (+ (pgc-gen c) 1))
         (progs-ht-insert c src-idx address prefix k)
+        (when (< stage 6) (setf (aref (pgc-last c) stage) src-idx))
+        (return-from progs-adopt-hash src-idx))
+      (when (= found src-idx)
+        (setf (aref (pgc-start c) src-idx) start
+              (aref (pgc-bytes c) src-idx) bytes
+              (aref (pgc-serial c) src-idx) (texcache-range-now start bytes)
+              (aref (pgc-entry-gen c) src-idx) (pgc-code-gen c)
+              *progs-evicted* 0
+              (pgc-hash-hits c) (+ (pgc-hash-hits c) 1)
+              (pgc-gen c) (+ (pgc-gen c) 1))
         (when (< stage 6) (setf (aref (pgc-last c) stage) src-idx))
         (return-from progs-adopt-hash src-idx))
       ;; Cross-VA alias (or updating an existing VA entry): avoid evicting src-idx itself.

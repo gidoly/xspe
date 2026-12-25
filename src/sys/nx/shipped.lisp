@@ -240,6 +240,8 @@ Drops descriptors with zero or non-8-byte-aligned code-bytes, or matching an ear
                   (when (= k +nx-shipped-max+)
                     (setf (aref ht b) idx)
                     (return))
+                  (when (= k idx)
+                    (return))
                   (when (and (= (aref (nx-ss-stage scan) k) st)
                              (= (aref (nx-ss-hash scan) k) h))
                     (setq dup 1)

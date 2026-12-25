@@ -16,5 +16,8 @@ ok pass 2 failed == 0 (0)
 ok pass 3 translated == 0 (0)
 ok pass 3 already-known == 496 (496)
 ok pass 3 skipped == 16 (16)
+ok overflow 4097 unique: count == 4096 (4096)
+ok overflow 4097 unique: dedup-hits == 0 (0)
+ok overflow 4097 unique: overflow == 1 (1)
 perf: nx_shipped_prewarm scanned=1024 unique=512 dedup=512 prewarmed=496 skipped=16
 [exit 0]

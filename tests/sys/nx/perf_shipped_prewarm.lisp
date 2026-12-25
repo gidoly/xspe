@@ -89,6 +89,24 @@
         (psp-check "pass 3 already-known == 496" (nx-spw-already-known stats) 496)
         (psp-check "pass 3 skipped == 16" (nx-spw-skipped stats) 16)))
 
+    ;; 6. 4097-unique-shader overflow regression: second finalize on slot 4095 must be a no-op
+    ;;    (count == 4096, dedup-hits == 0, overflow == 1).
+    (let* ((ov-n 4097)
+           (ov-total (+ #x100 (* ov-n stride)))
+           (ov-buf (make-array ov-total :element-type '(unsigned-byte 8) :initial-element 0))
+           (ov-scan (make-nx-shipped-scan)))
+      (psp-put32 ov-buf 0 #x48534E42)
+      (dotimes (i ov-n)
+        (let ((off (+ #x100 (* i stride))))
+          (psp-put32 ov-buf off +nx-shipped-nvn-wrap+)
+          (psp-put32 ov-buf (+ off +nx-shipped-wrap-bytes+) (psp-sph-word 1 1))
+          (psp-put32 ov-buf (+ off +nx-shipped-wrap-bytes+ +nx-shipped-sph-bytes+) (+ #x50000 i))
+          (psp-put32 ov-buf (+ off +nx-shipped-wrap-bytes+ +nx-shipped-sph-bytes+ 4) #xE3000000)))
+      (let ((ov-cnt (nx-shipped-scan-container ov-scan ov-buf ov-total)))
+        (psp-check "overflow 4097 unique: count == 4096" ov-cnt 4096)
+        (psp-check "overflow 4097 unique: dedup-hits == 0" (nx-shipped-dedup-hits ov-scan) 0)
+        (psp-check "overflow 4097 unique: overflow == 1" (nx-shipped-overflow-p ov-scan) 1)))
+
     (format t "perf: nx_shipped_prewarm scanned=1024 unique=512 dedup=512 prewarmed=496 skipped=16~%")
     (when (> *psp-fail* 0)
       (error "perf_shipped_prewarm: ~D failure(s)" *psp-fail*))))
