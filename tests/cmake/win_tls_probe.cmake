@@ -16,13 +16,13 @@ endfunction()
 
 include("${ROOT}/cmake/tlsprobe.cmake")
 
-# 1. Cross-compiling with GNU/MinGW must conservatively force --emit-parts 1
+# 1. Cross-compiling with GNU/MinGW must conservatively enable CTIL_TLS_BY_CALL=1
 set(CMAKE_CROSSCOMPILING TRUE)
 set(CMAKE_C_COMPILER_ID "GNU")
 xspe_check_win_extern_tls(ok_cross_gnu reason_cross_gnu)
-string(FIND "${reason_cross_gnu}" "--emit-parts 1" has_parts1)
-expect("cross GNU returns FALSE with --emit-parts 1 reason"
-    NOT ok_cross_gnu AND has_parts1 GREATER -1)
+string(FIND "${reason_cross_gnu}" "CTIL_TLS_BY_CALL=1" has_tls_by_call)
+expect("cross GNU returns FALSE with CTIL_TLS_BY_CALL=1 reason"
+    NOT ok_cross_gnu AND has_tls_by_call GREATER -1)
 
 # 2. Cross-compiling with Clang does not hit the MinGW GCC bug
 set(CMAKE_C_COMPILER_ID "Clang")

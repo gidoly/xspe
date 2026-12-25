@@ -9,7 +9,7 @@
 #
 # xspe_check_win_extern_tls(OUT_OK OUT_REASON):
 #   - Cross-compiling with GNU/MinGW cannot execute try_run: returns FALSE
-#     conservatively without failing configure so kit.cmake forces --emit-parts 1.
+#     conservatively without failing configure so kit.cmake enables CTIL_TLS_BY_CALL=1.
 #   - Native builds compile and run a 2-TU C program at -O2 (no version checks).
 #     Returns TRUE iff the 2-TU program compiles and exits 0.
 function(xspe_check_win_extern_tls out_ok out_reason)
@@ -17,7 +17,7 @@ function(xspe_check_win_extern_tls out_ok out_reason)
         if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
             set(${out_ok} FALSE PARENT_SCOPE)
             set(${out_reason}
-                "cross-compiling for Windows with GNU/MinGW cannot run the 2-TU extern __thread probe; forcing --emit-parts 1 conservatively"
+                "cross-compiling for Windows with GNU/MinGW cannot run the 2-TU extern __thread probe; enabling CTIL_TLS_BY_CALL=1 conservatively"
                 PARENT_SCOPE)
         else()
             set(${out_ok} TRUE PARENT_SCOPE)
@@ -91,12 +91,12 @@ void xspe_tls_probe_write(int i, unsigned char v) {
     if(NOT XSPE_WIN_EXTERN_TLS_COMPILED)
         set(${out_ok} FALSE PARENT_SCOPE)
         set(${out_reason}
-            "2-TU extern __thread probe failed to compile/link; forcing --emit-parts 1"
+            "2-TU extern __thread probe failed to compile/link; enabling CTIL_TLS_BY_CALL=1"
             PARENT_SCOPE)
     elseif(NOT XSPE_WIN_EXTERN_TLS_RUN EQUAL 0)
         set(${out_ok} FALSE PARENT_SCOPE)
         set(${out_reason}
-            "2-TU extern __thread array-address probe failed (exit ${XSPE_WIN_EXTERN_TLS_RUN}); compiler miscompiles cross-TU PE/COFF TLS addresses, forcing --emit-parts 1"
+            "2-TU extern __thread array-address probe failed (exit ${XSPE_WIN_EXTERN_TLS_RUN}); compiler miscompiles cross-TU PE/COFF TLS addresses, enabling CTIL_TLS_BY_CALL=1"
             PARENT_SCOPE)
     else()
         set(${out_ok} TRUE PARENT_SCOPE)

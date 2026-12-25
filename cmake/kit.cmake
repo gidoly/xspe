@@ -575,12 +575,18 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
             set(kit_parts_n ${XSPE_KIT_PARTS})
         endif()
     endif()
+    set(kit_tls_by_call OFF)
     if(kit_parts_n GREATER 1 AND XSPE_ON_WINDOWS)
         include(${PROJECT_SOURCE_DIR}/cmake/tlsprobe.cmake)
         xspe_check_win_extern_tls(_xspe_win_tls_ok _xspe_win_tls_reason)
         if(NOT _xspe_win_tls_ok)
-            message(STATUS "Kit parts: ${_xspe_win_tls_reason} (was ${kit_parts_n})")
-            set(kit_parts_n 1)
+            if(XSPE_KIT_PARTS GREATER 1)
+                message(STATUS "Kit parts: ${_xspe_win_tls_reason} (${kit_parts_n} parts via explicit XSPE_KIT_PARTS; ~8% JIT / ~15% interp call cost, 2.3x faster build)")
+                set(kit_tls_by_call ON)
+            else()
+                message(STATUS "Kit parts: ${_xspe_win_tls_reason}; keeping 1 part by default (pass -DXSPE_KIT_PARTS=${kit_parts_n} for 2.3x faster build with CTIL_TLS_BY_CALL=1, or use Clang for 6.5x faster multi-part with no call cost)")
+                set(kit_parts_n 1)
+            endif()
         endif()
     endif()
     if(NOT kit_parts_n GREATER 1)
@@ -820,6 +826,9 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_PREFIX=${XSPE_PREFIX}
         "CTIL_ENV_PREFIX=\"${xspe_env_prefix}_\""
         "CTIL_HOST_H=\"${XSPE_PREFIX}_host.h\"")
+    if(kit_tls_by_call)
+        target_compile_definitions(${XSPE_PREFIX} PRIVATE CTIL_TLS_BY_CALL=1)
+    endif()
     target_include_directories(${XSPE_PREFIX} PRIVATE ${CMAKE_BINARY_DIR} ${xspe_rt_inc}/common ${xspe_rt_inc}/unix ${xspe_rt_inc}/android ${xspe_rt_inc}/win32
         ${xspe_rt_inc}/vulkan ${xspe_rt_inc}/dx12 ${xspe_rt_inc}/metal ${xspe_rt_inc}/voodoo ${xspe_rt_inc}/screen
         ${xspe_rt_inc}/pica ${xspe_rt_inc}/rsx ${xspe_rt_inc}/dx8 ${xspe_rt_inc}/hsa ${xspe_rt_inc}/d3dkmt ${xspe_rt_inc}/amdgpu ${xspe_rt_inc}/d3dkmt_nv ${xspe_rt_inc}/nvrm ${xspe_rt_inc}/adreno

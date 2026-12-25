@@ -26,6 +26,9 @@ file(WRITE "${OUT}/prog.lisp"
   (a 0 :type (unsigned-byte 32))
   (b 0 :type (unsigned-byte 32)))
 (defvar *box* (make-pair-box :a 17 :b 25))
+(defvar *tls-buf* (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (pushnew '*tls-buf* *ctil-tls-globals*))
 
 (defun small-add (x y)
   (declare (type (unsigned-byte 32) x y))
@@ -45,15 +48,22 @@ file(WRITE "${OUT}/prog.lisp"
     (setq acc (wrap 32 (logxor (+ acc 8) (ash acc -5))))
     (setq acc (wrap 32 (logxor (+ acc 9) (ash acc 13))))
     (setq acc (wrap 32 (logxor (+ acc 10) (ash acc -6))))
+    (dotimes (i 16)
+      (setf (aref *tls-buf* i) (ldb (byte 8 0) (+ i 3))))
     acc))
 
 (define-entry main \"main\" ()
   (let* ((s (small-add (pair-box-a *box*) (pair-box-b *box*)))
-         (m (big-mix s)))
-    (declare (type (unsigned-byte 32) s m))
+         (m (big-mix s))
+         (tsum 0))
+    (declare (type (unsigned-byte 32) s m tsum))
+    (dotimes (i 16)
+      (setq tsum (wrap 32 (+ tsum (aref *tls-buf* i)))))
     (host-write-udec s)
     (host-write-string \" \")
     (host-write-udec m)
+    (host-write-string \" \")
+    (host-write-udec tsum)
     (host-newline))
   nil)
 ")
@@ -96,10 +106,18 @@ foreach(pt p0_text p1_text)
     endif()
 endforeach()
 
+if(NOT sh_text MATCHES "CTIL_TLS_BY_CALL")
+    message(FATAL_ERROR "part_shared.h did not gate ctil_tls_addr on CTIL_TLS_BY_CALL")
+endif()
+if(NOT sh_text MATCHES "ctil_tls_addr" OR NOT p0_text MATCHES "ctil_tls_addr")
+    message(FATAL_ERROR "multi-part output missing ctil_tls_addr helper")
+endif()
+
 xspe_cc_build("${OUT}/emit_parts_inline${host_exe}"
     FLAGS -std=c99 -ffp-contract=off -O2 -Wall -Wextra -Werror
           -Wno-unused-variable -Wno-unused-label -Wno-unused-parameter
           -Wno-unused-function -Wno-unused-but-set-variable
+          -DCTIL_TLS_BY_CALL=1
           "-I${OUT}" ${cc_prefix} ${host_inc}
     SOURCES "${OUT}/part_p0.c" "${OUT}/part_p1.c" ${host_src}
     LINK ${host_libs})
@@ -109,6 +127,6 @@ if(NOT run_rc EQUAL 0)
     message(FATAL_ERROR "emit_parts_inline exited ${run_rc}: ${run_err}")
 endif()
 string(REPLACE "\r\n" "\n" run_out_n "${run_out}")
-if(NOT run_out_n MATCHES "^42 [0-9]+\n$")
-    message(FATAL_ERROR "unexpected runtime output: '${run_out_n}'")
+if(NOT run_out_n MATCHES "^42 [0-9]+ 168\n$")
+    message(FATAL_ERROR "unexpected runtime output (expected TLS sum 168): '${run_out_n}'")
 endif()
