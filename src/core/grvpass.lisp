@@ -2589,6 +2589,51 @@
                                   (grv-rt-peep-src rb a b ty rc) 0 2)
                         1))))))))))
 
+;;; ---- 5c. Data-Oriented flat-array runtime constant-bank fold hook (0 = empty, C99-lowerable) -----
+
+(defconstant +grv-cbfold-max+ 64 "maximum active constant-bank word fold entries")
+
+(declaim (type (simple-array u16 (64)) *grv-cbfold-bank*)
+         (type (simple-array u32 (64)) *grv-cbfold-word* *grv-cbfold-val*)
+         (type u32 *grv-cbfold-n* *grv-cbfold-hits*))
+
+(defvar *grv-cbfold-bank* (make-array 64 :element-type 'u16 :initial-element 0))
+(defvar *grv-cbfold-word* (make-array 64 :element-type 'u32 :initial-element 0))
+(defvar *grv-cbfold-val* (make-array 64 :element-type 'u32 :initial-element 0))
+(defparameter *grv-cbfold-n* 0 "active entries in *GRV-CBFOLD-* (0 = bypass)")
+(defparameter *grv-cbfold-hits* 0 "total constant-bank word folds applied during GRV-P-OPTIMIZE")
+
+(defun grv-cbfold-clear ()
+  "clear active constant-bank fold table and reset fold hit counter"
+  (setq *grv-cbfold-n* 0 *grv-cbfold-hits* 0)
+  nil)
+
+(defun grv-cbfold-find (bank word)
+  "find (BANK, WORD) in active constant-bank fold table -> slot index, or +GRV-CBFOLD-MAX+ if absent"
+  (declare (type u32 bank word))
+  (when (= *grv-cbfold-n* 0) (return-from grv-cbfold-find +grv-cbfold-max+))
+  (dotimes (i *grv-cbfold-n* +grv-cbfold-max+)
+    (when (and (= (aref *grv-cbfold-bank* i) bank)
+               (= (aref *grv-cbfold-word* i) word))
+      (return-from grv-cbfold-find i))))
+
+(defun grv-cbfold-add (bank word val)
+  "insert or update (BANK, WORD) -> VAL in active constant-bank fold table -> slot + 1, or 0 if full"
+  (declare (type u32 bank word val))
+  (let ((existing (grv-cbfold-find bank word)))
+    (declare (type u32 existing))
+    (when (< existing +grv-cbfold-max+)
+      (setf (aref *grv-cbfold-val* existing) val)
+      (return-from grv-cbfold-add (+ existing 1))))
+  (when (>= *grv-cbfold-n* +grv-cbfold-max+) (return-from grv-cbfold-add 0))
+  (let ((i *grv-cbfold-n*))
+    (declare (type u32 i))
+    (setf (aref *grv-cbfold-bank* i) (logand bank #xFFFF)
+          (aref *grv-cbfold-word* i) word
+          (aref *grv-cbfold-val* i) val)
+    (setq *grv-cbfold-n* (+ i 1))
+    (+ i 1)))
+
 (defun grv-p-s-arg-of (x k)
   (declare (type u32 x k))
   (aref *grv-p-s-args* (+ (aref *grv-p-s-arg0* x) k)))
@@ -3091,6 +3136,15 @@
       (return-from grv-p-opt-node (grv-p-opt-load x)))
     (when (= k (grv-kind "image-load"))
       (return-from grv-p-opt-node (grv-p-opt-image-load x)))
+    ;; 0a. Constant-bank word folding when active (0 = bypass)
+    (when (and (/= *grv-cbfold-n* 0) (= k (grv-kind "cbank")) (= n 1) (grv-const-p a))
+      (let ((slot (grv-cbfold-find (logand (wrap 32 imm) #xFFFF) (wrap 32 (grv-imm-of a)))))
+        (declare (type u32 slot))
+        (when (< slot +grv-cbfold-max+)
+          (setq *grv-cbfold-hits* (+ *grv-cbfold-hits* 1))
+          (grv-p-act)
+          (return-from grv-p-opt-node
+            (grv-make (grv-kind "const") ty (aref *grv-cbfold-val* slot) 0 0 0 0)))))
     ;; 0b. Canonicalize constant operands to RHS on commutative operations
     (when (and (= n 2) (= (grv-p-comm-rhs-p k) 1) (grv-const-p a) (not (grv-const-p b)))
       (let ((ta a) (toa oa))
@@ -5442,7 +5496,10 @@
                 *grv-rt-peep-a-k* *grv-rt-peep-a-c* *grv-rt-peep-b-k* *grv-rt-peep-b-c*
                 *grv-rt-peep-eq-mask* *grv-rt-peep-res-mode* *grv-rt-peep-res-k* *grv-rt-peep-res-a*
                 *grv-rt-peep-res-b* *grv-rt-peep-res-c* *grv-rt-npeeps* *grv-rt-peep-hits*
-                grv-rt-peep-clear grv-rt-peep-add grv-rt-peep-src grv-rt-peep-try)))
+                grv-rt-peep-clear grv-rt-peep-add grv-rt-peep-src grv-rt-peep-try
+                +grv-cbfold-max+ *grv-cbfold-bank* *grv-cbfold-word* *grv-cbfold-val*
+                *grv-cbfold-n* *grv-cbfold-hits*
+                grv-cbfold-clear grv-cbfold-find grv-cbfold-add)))
     (export syms :core)
     (when (find-package :isel)
       (export syms :isel))))
