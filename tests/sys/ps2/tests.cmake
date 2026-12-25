@@ -109,6 +109,9 @@ xspe_eval_test(ps2_mcard ${ps2_files} ${ps2_t}/mcard.lisp)
 xspe_eval_test(ps2_iopcnt ${ps2_files} ${ps2_t}/iopcnt.lisp)
 # the SPU2 on the bus, its DMA channels 4 and 7, its line 9 and its clock
 xspe_eval_test(ps2_spu2 ${ps2_files} ${ps2_t}/spu2.lisp)
+# batched voice-outer SPU2-BATCH-RUN bit-exact parity against scalar SPU2-SAMPLE
+xspe_eval_test(ps2_spu2opt ${ps2_files} ${ps2_t}/spu2opt.lisp)
+xspe_lower_run(lower_ps2_spu2opt ps2_spu2opt ${ps2_files} ${ps2_t}/spu2opt.lisp)
 # the USB host controller on the bus, its line 22, its channel's enable in DPCR2 and its clock
 xspe_eval_test(ps2_usb ${ps2_files} ${ps2_t}/usb.lisp)
 xspe_eval_test(ps2_ilink ${ps2_files} ${ps2_t}/ilink.lisp)
