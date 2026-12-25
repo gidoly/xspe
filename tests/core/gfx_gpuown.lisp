@@ -292,7 +292,32 @@
     (gpuown-chk "2d-shared-page-invalidate-keeps-trap"
                 (and (= (gpuown-invalidate-rect o #x20000 2048 512 1) 1) (= (go-lower-trap o) 0)))
     (gpuown-chk "2d-shared-page-release-last-lowers"
-                (and (= (gpuown-release o 82) 1) (= (go-lower-trap o) 1))))
+                (and (= (gpuown-release o 82) 1) (= (go-lower-trap o) 1)))
+
+    ;; 20. Runtime host page size initialization and 16 KiB / 64 KiB page-size alignment
+    (let ((hps (gpuown-init-host-page-size o)))
+      (declare (type u64 hps))
+      (gpuown-chk "host-page-size-pow2-ge-4k"
+                  (and (>= hps 4096) (= (logand hps (- hps 1)) 0)))
+      (gpuown-chk "host-page-size-matches-defhost"
+                  (= (go-page-size o) (host-page-size))))
+    (gpuown-configure o 16 1200 120 16384)
+    (gpuown-reset o)
+    (gpuown-begin o #x100000 #x1000 91 1 980)
+    (gpuown-begin o #x102000 #x1000 92 1 981)
+    (gpuown-chk "16k-shared-page-release-keeps-trap"
+                (and (= (gpuown-release o 91) 1) (= (go-lower-trap o) 0)))
+    (gpuown-chk "16k-shared-page-trapped-start"
+                (= (gpuown-trapped-p o #x100000 16384) 1))
+    (gpuown-chk "16k-shared-page-release-last-lowers"
+                (and (= (gpuown-release o 92) 1) (= (go-lower-trap o) 1)))
+    (gpuown-configure o 16 1200 120 65536)
+    (gpuown-reset o)
+    (gpuown-begin o #x200000 #x1000 93 1 982)
+    (gpuown-chk "64k-tail-fault-lands-owner"
+                (and (= (gpuown-touch o #x20F000 1 0) 1)
+                     (= (aref (go-land-resource o) 0) 93)
+                     (= (go-lower-trap o) 1))))
 
   (host-write-string "core_gfx_gpuown: ok")
   (host-newline)

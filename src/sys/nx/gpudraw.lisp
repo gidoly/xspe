@@ -1147,6 +1147,7 @@
   (dotimes (i 8) (setf (aref *mx-vk-corner-why* i) 0))
   (present:present-reset-caches)
   (mx-gpuown-release-all)
+  (mx-gpuown-init-page-size)
   (mx-bloom-reset)
   (present:present-cov-open)
   nil)

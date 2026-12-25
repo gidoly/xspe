@@ -7728,6 +7728,12 @@ int32_t CTIL_N(host_wmem_guard)(uint64_t ea, uint64_t size, uint8_t on)
 	return mprotect(CTIL_N(wmem) + ea, (size_t)size, on ? PROT_NONE : PROT_READ | PROT_WRITE) == 0 ? 0 : -1;
 }
 
+uint64_t CTIL_N(host_page_size)(void)
+{
+	long ps = sysconf(_SC_PAGESIZE);
+	return (ps >= 4096 && (ps & (ps - 1)) == 0) ? (uint64_t)ps : 4096u;
+}
+
 /* guest memory is mapped again (a state load): no range is shared, and no alias is left */
 static void fmem_forget(void)
 {

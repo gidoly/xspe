@@ -43,7 +43,8 @@
             go-granule-shift go-asked-cooldown go-wrote-cooldown go-page-size
             go-watches-armed go-owners-active go-cpu-traps go-lands
             go-bytes-saved go-bytes-landed go-present-seq
-            gpuown-configure gpuown-reset gpuown-advance-present
+            gpuown-configure gpuown-init-host-page-size gpuown-reset gpuown-advance-present
+            host-page-size
             gpuown-granule-cooldown-p gpuown-rect-cooldown-p
             gpuown-watch gpuown-begin gpuown-begin-rect
             gpuown-lookup gpuown-lookup-rect
@@ -168,6 +169,9 @@
 (declaim (type gpuown *gpuown*))
 (defparameter *gpuown* (make-gpuown))
 
+(defhost host-page-size () (unsigned-byte 64)
+  +gpuown-default-page-size+)
+
 (defun gpuown-configure (o granule-shift asked-cooldown wrote-cooldown page-size)
   "Configure per-machine granule shift, read/write cooldown windows (in presents),
    and host trap page size (0 for non-page-trapped transfer-command machines)."
@@ -180,6 +184,17 @@
         (go-wrote-cooldown o) wrote-cooldown
         (go-page-size o) page-size)
   nil)
+
+(defun gpuown-init-host-page-size (o)
+  "Initialize O's go-page-size from the host OS page size (power of two, >= +GPUOWN-DEFAULT-PAGE-SIZE+)."
+  (declare (type gpuown o))
+  (let ((ps (host-page-size)))
+    (declare (type u64 ps))
+    (unless (and (>= ps +gpuown-default-page-size+)
+                 (= (logand ps (- ps 1)) 0))
+      (setq ps +gpuown-default-page-size+))
+    (setf (go-page-size o) ps)
+    ps))
 
 (defun gpuown-overlap-p (a-base a-size b-base b-size)
   "Non-nil when half-open spans [A-BASE, A-BASE+A-SIZE) and [B-BASE, B-BASE+B-SIZE) overlap."

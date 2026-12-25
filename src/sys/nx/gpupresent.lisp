@@ -94,6 +94,7 @@
 (defun present::present-gpu-open (p)
   (declare (type present:present p))
   (dev.gpu.nvgpu::mx-gpuown-release-all)
+  (dev.gpu.nvgpu::mx-gpuown-init-page-size)
   (setq present:*progs-verbose* (if (>= lib:*fmt-verbose* 2) 1 0)
         *mx-dx12-last-image* 0
         *mx-dx12-root-sig* (present:present-dx12gfx-open-root-sig p 18 20))

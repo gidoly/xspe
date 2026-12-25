@@ -30,7 +30,7 @@
          (type (simple-array (unsigned-byte 32) (512))
                *mx-gpuown-prep-slots* *mx-gpuown-prep-sib-slot*)
          (type (unsigned-byte 64) *mx-gpuown-gen* *mx-gpuown-unguard-fails*)
-         (type (unsigned-byte 8) *mx-gpuown-trap-enabled*))
+         (type (unsigned-byte 8) *mx-gpuown-trap-enabled* *mx-gpuown-page-inited*))
 (defparameter *mx-gpuown-gva*           (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-gpuown-span*          (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *mx-gpuown-pa*            (make-array 512 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -52,6 +52,13 @@
 (defparameter *mx-gpuown-unguard-fails* 0)
 ;; Gated off by default until multi-threaded GPU-thread mailbox handoff lands in Slice 5.
 (defparameter *mx-gpuown-trap-enabled* 0)
+(defparameter *mx-gpuown-page-inited* 0)
+
+(defun mx-gpuown-init-page-size ()
+  "Initialize core:*gpuown* go-page-size from the host OS page size (16 KiB / 64 KiB host safe)."
+  (core:gpuown-init-host-page-size core:*gpuown*)
+  (setq *mx-gpuown-page-inited* 1)
+  (core:go-page-size core:*gpuown*))
 
 (defun mx-gpuown-page-size ()
   "Host page size used for guard alignment (at least 4 KiB)."
@@ -331,6 +338,8 @@ displaced overlapping owners are never lost on guard failure. Returns 1 on succe
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) gva span))
   (when (or (= *mx-gpuown-trap-enabled* 0) (>= slot core:+gpuown-max+) (= span 0))
     (return-from mx-gpuown-arm 0))
+  (when (= *mx-gpuown-page-inited* 0)
+    (mx-gpuown-init-page-size))
   (mx-gpuown-release-slot slot)
   (let ((pa (mx-gpuown-contiguous-pa gva span)))
     (declare (type (unsigned-byte 64) pa))

@@ -3,4 +3,5 @@ val CAFEBABE
 wb 1
 split AABBCCDD 55667788
 owners 0
+pgok 1
 ufails 0
