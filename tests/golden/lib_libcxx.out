@@ -66,5 +66,7 @@ any: std::half_caught: throws bad_optional_access, which :throws does not list
 any: std::no_handler: a try needs a (:catch ...)
 any: std::two_types: a body and a status
 any: std::one_argument: defaulted takes 1 to 2 template arguments, given 3
+any: std::folded: variable N hides the template parameter of that name
+any: std::folded_let: variable N hides the template parameter of that name
 any: PLANTED_MACRO: undeclared operator FROB
 [exit 0]

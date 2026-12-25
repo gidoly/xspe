@@ -63,7 +63,8 @@ the groups `(:public member...)`, `(:private ...)`, `(:protected ...)`. An opera
 `"operator bool"`. Bases: `:bases ((:public type) ...)`.
 
 `params` are `((name type [:default e]) ...)`, which `:ellipsis` can end; a pack is `(args (:pack (:rref Args)))`. The reader folds case, so
-`args` and `Args` are one symbol; types and values are looked up apart.
+`args` and `Args` are one symbol; types and values are looked up apart. A variable cannot have the name of a value
+parameter: in a template over `N`, an `n` would be that `N`.
 
 Attributes: `:clause` (each entity of a namespace has one; a member can take its class's), `:template`,
 `:requires`, `:mandates` (a constant expression that the

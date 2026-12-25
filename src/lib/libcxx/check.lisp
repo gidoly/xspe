@@ -295,6 +295,13 @@
         (:alias (cxx-template-args (first x) e (rest x) vars))
         (t (cxx-refuse "~A is a ~(~A~): say (make type ...)" (first x) (first e)))))))
 
+;; VARS with NAME in it. The reader folds case: a variable n of a template over N is the symbol N, and each N after
+;; it means the variable
+(defun cxx-bind (name kind vars)
+  (when (member-if (lambda (v) (and (eq (car v) name) (member (cdr v) '(:value :value-pack)))) vars)
+    (cxx-refuse "variable ~A hides the template parameter of that name" name))
+  (cons (cons name kind) vars))
+
 (defun cxx-let (x vars)
   (let ((types '()) (body (cddr x)) (inner vars))
     (loop while (and (consp (first body)) (eq (first (first body)) 'declare)) do
@@ -308,7 +315,7 @@
       (if (and (consp b) (symbolp (first b)) (= (length b) 2))
           (progn (cxx-expr (second b) (if (eq (first x) 'let*) inner vars))
                  (unless (member (first b) types) (cxx-refuse "variable ~A has no type" (first b)))
-                 (setq inner (cons (cons (first b) :var) inner)))
+                 (setq inner (cxx-bind (first b) :var inner)))
           (cxx-refuse "a binding is (name value): ~S" b)))
     (cxx-exprs body inner)))
 
@@ -498,7 +505,7 @@
            (when more (cxx-refuse "(:catch :all ...) is the last handler"))
            (cxx-exprs (cddr h) vars))
           (t (cxx-type (second (second h)) vars)
-             (cxx-exprs (cddr h) (cons (cons (first (second h)) :var) vars))))))
+             (cxx-exprs (cddr h) (cxx-bind (first (second h)) :var vars))))))
 
 (defun cxx-full (name)
   (if (stringp name)
@@ -569,7 +576,7 @@
             (t (cxx-type (second p) vars)
                (when (getf (cddr p) :default) (cxx-expr (getf (cddr p) :default) vars))
                (let ((pack (and (consp (second p)) (eq (first (second p)) :pack))))
-                 (setq inner (cons (cons (first p) (if pack :var-pack :var)) inner))))))
+                 (setq inner (cxx-bind (first p) (if pack :var-pack :var) inner))))))
     inner))
 
 ;; a function, method, constructor or destructor: its types, then its definition
