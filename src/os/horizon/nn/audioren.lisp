@@ -236,7 +236,7 @@
          (at (+ in +nn-ar-header+)))
     (declare (type (unsigned-byte 64) sp slots at) (type (unsigned-byte 32) total))
     (when one (setf (aref (a64-x cpu) 31) slots))
-    (dotimes (i +nn-ar-header+) (ww8 (+ in i) 0))
+    (dotimes (i (ash +nn-ar-header+ -3)) (ww64 (+ in (* 8 i)) 0))
     (ww32 in (wrap 32 (nn-ar-call-method cpu config +nn-ar-m-revision+ 0 0 0)))
     (loop for m from +nn-ar-m-behavior-in+ to +nn-ar-m-perf-in+ do
       (cond ((not (nn-ar-method-used-p m diffs))

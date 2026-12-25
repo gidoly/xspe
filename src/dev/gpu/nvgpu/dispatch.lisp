@@ -20,7 +20,42 @@
 (define-mx-dispatch :2d mx-2d-method #x400 mx-r2d)
 (define-mx-dispatch :dma mx-dma-method #x200 mx-rdma)
 
-(declaim (notinline maxwell-method))
+(declaim (notinline maxwell-method mx-burst-pool mx-burst-pa))
+
+(defun mx-burst-pool (ch cls m mode pool-idx n)
+  "Bulk burst dispatch from *MX-PB-POOL* for LOAD_CONSTANT_BUFFER and linear LOAD_INLINE_DATA -> words consumed."
+  (declare (type (unsigned-byte 32) ch cls m pool-idx n) (type (unsigned-byte 8) mode))
+  (let ((eng (logand cls #xFF))
+        (cb0 (mxr :3d load-constant-buffer 0))
+        (i2m-m (mxr :i2m load-inline-data)))
+    (declare (type (unsigned-byte 32) eng cb0 i2m-m))
+    (cond
+      ((and (= eng #x97) (>= m cb0) (< m (+ cb0 16))
+            (or (= mode +pb-non-increasing+)
+                (and (= mode +pb-increasing+) (<= (+ m n) (+ cb0 16)))))
+       (mx-3d-cb-burst ch m mode 1 pool-idx 0 n))
+      ((and (= mode +pb-non-increasing+) (= m i2m-m)
+            (or (= eng #x97) (= eng #xC0) (= eng #x40)))
+       (mx-i2m-burst ch eng 1 pool-idx 0 n))
+      (t 0))))
+
+(defun mx-burst-pa (ch cls m mode src-pa n)
+  "Bulk burst dispatch from guest physical page SRC-PA for LOAD_CONSTANT_BUFFER and linear LOAD_INLINE_DATA -> words consumed."
+  (declare (type (unsigned-byte 32) ch cls m n) (type (unsigned-byte 8) mode)
+           (type (unsigned-byte 64) src-pa))
+  (let ((eng (logand cls #xFF))
+        (cb0 (mxr :3d load-constant-buffer 0))
+        (i2m-m (mxr :i2m load-inline-data)))
+    (declare (type (unsigned-byte 32) eng cb0 i2m-m))
+    (cond
+      ((and (= eng #x97) (>= m cb0) (< m (+ cb0 16))
+            (or (= mode +pb-non-increasing+)
+                (and (= mode +pb-increasing+) (<= (+ m n) (+ cb0 16)))))
+       (mx-3d-cb-burst ch m mode 0 0 src-pa n))
+      ((and (= mode +pb-non-increasing+) (= m i2m-m)
+            (or (= eng #x97) (= eng #xC0) (= eng #x40)))
+       (mx-i2m-burst ch eng 0 0 src-pa n))
+      (t 0))))
 
 (defun maxwell-method (ch sub class method value last)
   "a method call for the engine of CLASS (the puller, puller.lisp, makes it)"
