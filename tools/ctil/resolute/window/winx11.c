@@ -414,7 +414,7 @@ static uint32_t display_ask(void)
 	}
 	display_x = ox;
 	display_y = oy;
-	CTIL_N(win).display = (w & 0xFFFF) | (h & 0xFFFF) << 16;
+	CTIL_N(win).display = CTIL_N(win_logical_of)((w & 0xFFFF) | (h & 0xFFFF) << 16, CTIL_N(win).scale_q16[0]);
 	crtc_kind_ask();
 	return CTIL_N(win).display;
 }

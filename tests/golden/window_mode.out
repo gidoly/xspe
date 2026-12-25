@@ -31,6 +31,18 @@ ok user pulled: same-shape 768x576 4:3 leaves size alone
 ok window stayed at 1200x900
 ok user pulled: different shape 1280x720 16:9 resizes
 ok window resized to 1280x720
+ok hidpi 2x: 240p 4:3 on logical 1920x1080 asks 960x720
+ok hidpi 2x: logical win-size is 960x720
+ok hidpi 2x: physical win-pixels is 1920x1440
+ok hidpi 2x: same-shape 640x480 still follows (not pulled)
+ok hidpi 2x: logical win-size is 640x480
+ok hidpi 1.5x: 240p 4:3 on logical 2560x1440 asks 1280x960
+ok hidpi 1.5x: logical win-size is 1280x960
+ok hidpi 1.5x: physical win-pixels is 1920x1440
+ok hidpi 1.5x: same-shape 800x600 still follows (not pulled)
+ok hidpi 1.5x: PAL odd width 1065x720 asks 1065x720
+ok hidpi 1.5x: PAL odd width round-trips logical 1065x720
+ok hidpi 1.5x: PAL same-shape 480p still follows (not pulled)
 ok offscreen (win-open=0) never resizes
 ok follow=0 never resizes
 [exit 0]

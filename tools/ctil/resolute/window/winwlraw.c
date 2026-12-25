@@ -202,6 +202,16 @@ void CTIL_N(wlraw_input_ptr_motion)(int32_t x, int32_t y, uint64_t ns);
 void CTIL_N(wlraw_input_ptr_button)(uint32_t button, int down, uint64_t ns);
 #endif
 static uint32_t output_refresh;       /* the output's current refresh, mHz (0 unknown) */
+static uint32_t output_w, output_h;   /* the output's current mode in physical pixels (0 unknown) */
+static uint32_t output_scale = 1;     /* the output's integer scale factor (wl_output.scale) */
+
+static void output_display_update(void)
+{
+	uint32_t q16 = CTIL_N(win).scale_q16[0];
+	if ((!q16 || q16 == 65536) && output_scale > 1)
+		q16 = output_scale << 16;
+	CTIL_N(win).display = output_w && output_h ? CTIL_N(win_logical_of)(output_w | output_h << 16, q16) : 0;
+}
 static uint32_t clock_monotonic = 1;  /* wp_presentation.clock_id is CLOCK_MONOTONIC: its stamps are ours */
 static uint32_t sync_cb, sync_done;   /* the round trip's wl_callback */
 static int connected, opened, failed;
@@ -543,12 +553,19 @@ static void wl_on_event(uint32_t id, uint32_t op, const uint32_t *p, uint32_t le
 		return;
 	}
 	if (id == g_output && op == WL_OUTPUT_MODE && words >= 4 && (p[0] & WL_OUTPUT_MODE_CURRENT)) {
-		/* the display's size (its mode, unscaled) and refresh, mHz */
-		CTIL_N(win).display = (p[1] & 0xFFFF) | (p[2] & 0xFFFF) << 16;
+		/* the display's size (its mode, in logical coordinates) and refresh, mHz */
+		output_w = p[1] & 0xFFFF;
+		output_h = p[2] & 0xFFFF;
+		output_display_update();
 		output_refresh = p[3];
 		for (i = 0; i < CTIL_WIN_N; i++)
 			if (configured[i])
 				CTIL_N(win_note)(i, CTIL_WIN_EV_REFRESH, p[3], ns);
+		return;
+	}
+	if (id == g_output && op == WL_OUTPUT_SCALE && words >= 1) {
+		output_scale = p[0] > 0 && p[0] <= 16 ? p[0] : 1;
+		output_display_update();
 		return;
 	}
 	if (id == g_presentation && op == WP_PRESENTATION_CLOCK_ID && words >= 1) {
@@ -958,6 +975,8 @@ static void disconnect(void)
 #endif
 	wl_disconnect();
 	connected = 0;
+	output_w = output_h = 0;
+	output_scale = 1;
 	CTIL_N(win).display = 0;
 	if (ftab)
 		munmap((void *)ftab, ftab_bytes);
@@ -1105,7 +1124,7 @@ static void pics_free(uint32_t i)
 /* the window's memory, made at its open: PICS slots of the display's size -> 0, or -1 said */
 static int pics_make(uint32_t i)
 {
-	uint32_t d = CTIL_N(win).display;
+	uint32_t d = output_w && output_h ? (output_w | output_h << 16) : CTIL_N(win).display;
 	size_t page = (size_t)sysconf(_SC_PAGESIZE);
 	void *m;
 	cap_w[i] = d & 0xFFFF ? d & 0xFFFF : 3840;
@@ -1372,7 +1391,8 @@ static void apply_wants(uint32_t i)
 		cur_w[i] = w ? (uint32_t)w : 1;
 		cur_h[i] = h ? (uint32_t)h : 1;
 		s->want[CTIL_WIN_WANT_FIT][i] = 0;
-		CTIL_N(win_note)(i, CTIL_WIN_EV_RESIZE, cur_w[i] | cur_h[i] << 16, ns);
+		CTIL_N(win_note)(i, CTIL_WIN_EV_RESIZE,
+				 CTIL_N(win_pixels_of)(cur_w[i] | cur_h[i] << 16, s->scale_q16[i]), ns);
 	}
 	if (c) {
 #ifdef CTIL_WLRAW_INPUT

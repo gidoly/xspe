@@ -285,9 +285,31 @@ void CTIL_N(win_reset)(uint32_t w);
 uint32_t CTIL_N(win_note_injected)(void);
 /* (win_now_ns, above: the back end's monotonic clock, its stamps' and the input back end's, hidb_now) */
 
-/* the usable area of the display a window opens on, w | h << 16 (0 unknown), noted in the state's DISPLAY too; it may
- * connect to the window system, and is asked before the first window opens (its layout: win_layout_pick). The Android
- * back ends and wayland_raw (its output's current mode) keep it in the state alone */
+/* the logical size of PIXELS at the scale Q16: rounded to the nearest */
+static inline uint32_t CTIL_N(win_logical_of)(uint32_t pixels, uint32_t q16)
+{
+	uint64_t w = pixels & 0xFFFF, h = pixels >> 16;
+	if (q16 == 0 || q16 == 65536)
+		return pixels;
+	w = (w * 65536 + q16 / 2) / q16;
+	h = (h * 65536 + q16 / 2) / q16;
+	return (uint32_t)(w & 0xFFFF) | (uint32_t)(h & 0xFFFF) << 16;
+}
+
+/* the physical pixels of a logical size LOGICAL at the scale Q16: rounded to the nearest */
+static inline uint32_t CTIL_N(win_pixels_of)(uint32_t logical, uint32_t q16)
+{
+	uint64_t w = logical & 0xFFFF, h = logical >> 16;
+	if (q16 == 0 || q16 == 65536)
+		return logical;
+	w = (w * q16 + 32768) >> 16;
+	h = (h * q16 + 32768) >> 16;
+	return (uint32_t)(w & 0xFFFF) | (uint32_t)(h & 0xFFFF) << 16;
+}
+
+/* the usable area of the display a window opens on, logical w | h << 16 (0 unknown), noted in the state's DISPLAY
+ * too; it may connect to the window system, and is asked before the first window opens (its layout: win_layout_pick).
+ * The Android back ends and wayland_raw (its output's current mode) keep it in the state alone */
 #if defined(CTIL_WINDOW_ANDROID) || defined(CTIL_WINDOW_WAYLAND)
 static inline uint32_t CTIL_N(win_display_now)(void) { return CTIL_N(win).display; }
 #else

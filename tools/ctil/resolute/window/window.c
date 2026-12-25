@@ -308,12 +308,7 @@ static void set_flag(uint32_t i, uint32_t flag, int on)
 /* the logical size of PIXELS at the scale Q16: rounded to the nearest */
 static uint32_t logical_of(uint32_t pixels, uint32_t q16)
 {
-	uint64_t w = pixels & 0xFFFF, h = pixels >> 16;
-	if (q16 == 0 || q16 == 65536)
-		return pixels;
-	w = (w * 65536 + q16 / 2) / q16;
-	h = (h * 65536 + q16 / 2) / q16;
-	return (uint32_t)(w & 0xFFFF) | (uint32_t)(h & 0xFFFF) << 16;
+	return CTIL_N(win_logical_of)(pixels, q16);
 }
 
 int CTIL_N(win_note)(uint32_t w, uint32_t kind, uint32_t arg, uint64_t ns)
@@ -513,9 +508,7 @@ static void apply_wants(uint32_t i, uint64_t ns)
 	}
 	if (fit && s->mode[i] == CTIL_WIN_WINDOWED) {
 		/* a logical size: its pixels at the scale */
-		uint64_t w = ((uint64_t)(fit & 0xFFFF) * s->scale_q16[i] + 32768) >> 16;
-		uint64_t h = ((uint64_t)(fit >> 16) * s->scale_q16[i] + 32768) >> 16;
-		CTIL_N(win_note)(i, CTIL_WIN_EV_RESIZE, (uint32_t)(w & 0xFFFF) | (uint32_t)(h & 0xFFFF) << 16, ns);
+		CTIL_N(win_note)(i, CTIL_WIN_EV_RESIZE, CTIL_N(win_pixels_of)(fit, s->scale_q16[i]), ns);
 		s->want[CTIL_WIN_WANT_FIT][i] = 0;
 	}
 	set_flag(i, CTIL_WIN_CURSOR_HIDDEN, s->want[CTIL_WIN_WANT_CURSOR][i] & 1);

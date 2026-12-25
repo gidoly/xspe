@@ -655,13 +655,17 @@ int CTIL_N(win_available)(void)
 	return 1;
 }
 
-/* the primary display's work area (SPI_GETWORKAREA [W32-SPI]: the screen less the task bar), w | h << 16 */
+static uint32_t scale_q16(HWND hwnd);
+
+/* the primary display's work area (SPI_GETWORKAREA [W32-SPI]: the screen less the task bar), logical w | h << 16 */
 uint32_t CTIL_N(win_display)(void)
 {
 	RECT r;
 	uint32_t d = 0;
-	if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0) && r.right > r.left && r.bottom > r.top)
+	if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0) && r.right > r.left && r.bottom > r.top) {
 		d = (uint32_t)((r.right - r.left) & 0xFFFF) | (uint32_t)((r.bottom - r.top) & 0xFFFF) << 16;
+		d = CTIL_N(win_logical_of)(d, scale_q16(NULL));
+	}
 	CTIL_N(win).display = d;
 	return d;
 }
@@ -729,9 +733,19 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 		note(i, CTIL_WIN_EV_FOCUS, msg == WM_SETFOCUS);
 		return 0;
 #ifdef WM_DPICHANGED /* Windows 8.1's: not in the headers of a Windows 98 build, and never sent there */
-	case WM_DPICHANGED:
-		note(i, CTIL_WIN_EV_SCALE, (uint32_t)(((uint64_t)LOWORD(wp) << 16) / 96));
+	case WM_DPICHANGED: {
+		uint32_t q16 = (uint32_t)(((uint64_t)LOWORD(wp) << 16) / 96);
+		MONITORINFO mi;
+		mi.cbSize = sizeof mi;
+		if (i == 0 && GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi) &&
+		    mi.rcWork.right > mi.rcWork.left && mi.rcWork.bottom > mi.rcWork.top) {
+			uint32_t d = (uint32_t)((mi.rcWork.right - mi.rcWork.left) & 0xFFFF) |
+				     (uint32_t)((mi.rcWork.bottom - mi.rcWork.top) & 0xFFFF) << 16;
+			CTIL_N(win).display = CTIL_N(win_logical_of)(d, q16);
+		}
+		note(i, CTIL_WIN_EV_SCALE, q16);
 		break;
+	}
 #endif
 	case WM_DISPLAYCHANGE:
 		note(i, CTIL_WIN_EV_REFRESH, refresh_mhz(hwnd));
@@ -781,14 +795,20 @@ static LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 	return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-/* window I at W x H of client area, or the largest of its shape its monitor's work area takes */
+/* window I at W x H (logical) of client area, or the largest of its shape its monitor's work area takes */
 static void fit(uint32_t i, uint32_t width, uint32_t height)
 {
 	MONITORINFO mi;
 	RECT wa, r;
-	uint64_t w = width, h = height;
+	uint32_t q16 = CTIL_N(win).scale_q16[i];
+	uint64_t w = q16 && q16 != 65536 ? ((uint64_t)width * q16 + 32768) >> 16 : width;
+	uint64_t h = q16 && q16 != 65536 ? ((uint64_t)height * q16 + 32768) >> 16 : height;
 	DWORD style = (DWORD)GetWindowLongPtrW(window[i], GWL_STYLE);
 	int have_wa = 0;
+	if (!w)
+		w = 1;
+	if (!h)
+		h = 1;
 	mi.cbSize = sizeof mi;
 	if (GetMonitorInfoW(MonitorFromWindow(window[i], MONITOR_DEFAULTTONEAREST), &mi) &&
 	    mi.rcWork.right > mi.rcWork.left && mi.rcWork.bottom > mi.rcWork.top) {
@@ -915,16 +935,19 @@ static void make_window(void)
 	}
 	CTIL_N(win_reset)(i);
 	{
+		uint32_t q16 = scale_q16(window[i]);
 		MONITORINFO mi;
 		mi.cbSize = sizeof mi;
 		if (GetMonitorInfoW(MonitorFromWindow(window[i], MONITOR_DEFAULTTONEAREST), &mi) &&
-		    mi.rcWork.right > mi.rcWork.left && mi.rcWork.bottom > mi.rcWork.top)
-			CTIL_N(win).display = (uint32_t)((mi.rcWork.right - mi.rcWork.left) & 0xFFFF) |
-					      (uint32_t)((mi.rcWork.bottom - mi.rcWork.top) & 0xFFFF) << 16;
-		else if (!CTIL_N(win).display)
+		    mi.rcWork.right > mi.rcWork.left && mi.rcWork.bottom > mi.rcWork.top) {
+			uint32_t d = (uint32_t)((mi.rcWork.right - mi.rcWork.left) & 0xFFFF) |
+				     (uint32_t)((mi.rcWork.bottom - mi.rcWork.top) & 0xFFFF) << 16;
+			CTIL_N(win).display = CTIL_N(win_logical_of)(d, q16);
+		} else if (!CTIL_N(win).display) {
 			CTIL_N(win_display)();
+		}
+		note(i, CTIL_WIN_EV_SCALE, q16);
 	}
-	note(i, CTIL_WIN_EV_SCALE, scale_q16(window[i]));
 	note(i, CTIL_WIN_EV_REFRESH, refresh_mhz(window[i]));
 	ShowWindow(window[i], SW_SHOWNORMAL);
 	/* First ShowWindow in a process obeys STARTUPINFO.wShowWindow (SW_HIDE under piped runners). */

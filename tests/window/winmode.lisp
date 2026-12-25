@@ -134,6 +134,50 @@
     (setq fails (+ fails (wm-size-say "window resized to 1280x720"
                                       (host-win-get 0 win-size) (wm-pack 1280 720))))
 
+    ;; HiDPI: 4K @ 200% (scale_q16 = 131072 -> logical 1920x1080 display) round-trips without tripping pulled
+    (host-win-inject win-ev-scale 131072 5000000000004)
+    (host-win-pump)
+    (window-follow-init 1)
+    (setq fails (+ fails (wm-size-say "hidpi 2x: 240p 4:3 on logical 1920x1080 asks 960x720"
+                                      (wm-step-apply 256 240 4 3 1920 1080 win-open) (wm-pack 960 720))))
+    (host-win-pump)
+    (setq fails (+ fails (wm-size-say "hidpi 2x: logical win-size is 960x720"
+                                      (host-win-get 0 win-size) (wm-pack 960 720))))
+    (setq fails (+ fails (wm-size-say "hidpi 2x: physical win-pixels is 1920x1440"
+                                      (host-win-get 0 win-pixels) (wm-pack 1920 1440))))
+    (setq fails (+ fails (wm-size-say "hidpi 2x: same-shape 640x480 still follows (not pulled)"
+                                      (wm-step-apply 640 480 4 3 1920 1080 win-open) (wm-pack 640 480))))
+    (host-win-pump)
+    (setq fails (+ fails (wm-size-say "hidpi 2x: logical win-size is 640x480"
+                                      (host-win-get 0 win-size) (wm-pack 640 480))))
+
+    ;; HiDPI: 150% (scale_q16 = 98304 -> 4K logical 2560x1440, plus odd PAL width 1065x720) round-trips cleanly
+    (host-win-inject win-ev-scale 98304 5000000000005)
+    (host-win-pump)
+    (window-follow-init 1)
+    (setq fails (+ fails (wm-size-say "hidpi 1.5x: 240p 4:3 on logical 2560x1440 asks 1280x960"
+                                      (wm-step-apply 256 240 4 3 2560 1440 win-open) (wm-pack 1280 960))))
+    (host-win-pump)
+    (setq fails (+ fails (wm-size-say "hidpi 1.5x: logical win-size is 1280x960"
+                                      (host-win-get 0 win-size) (wm-pack 1280 960))))
+    (setq fails (+ fails (wm-size-say "hidpi 1.5x: physical win-pixels is 1920x1440"
+                                      (host-win-get 0 win-pixels) (wm-pack 1920 1440))))
+    (setq fails (+ fails (wm-size-say "hidpi 1.5x: same-shape 800x600 still follows (not pulled)"
+                                      (wm-step-apply 800 600 4 3 2560 1440 win-open) (wm-pack 800 600))))
+    (host-win-pump)
+    (setq fails (+ fails (wm-size-say "hidpi 1.5x: PAL odd width 1065x720 asks 1065x720"
+                                      (wm-step-apply 256 240 (* 16 2950000) (* 15 2128137) 1920 1080 win-open)
+                                      (wm-pack 1065 720))))
+    (host-win-pump)
+    (setq fails (+ fails (wm-size-say "hidpi 1.5x: PAL odd width round-trips logical 1065x720"
+                                      (host-win-get 0 win-size) (wm-pack 1065 720))))
+    (setq fails (+ fails (wm-size-say "hidpi 1.5x: PAL same-shape 480p still follows (not pulled)"
+                                      (wm-step-apply 512 480 (* 16 2950000) (* 15 2128137) 1920 1080 win-open)
+                                      (wm-pack 710 480))))
+    (host-win-pump)
+    (host-win-inject win-ev-scale 65536 5000000000006)
+    (host-win-pump)
+
     ;; offscreen (win-open = 0) never resizes
     (setq fails (+ fails (wm-size-say "offscreen (win-open=0) never resizes"
                                       (wm-step-apply 256 240 4 3 1920 1080 0) 0)))

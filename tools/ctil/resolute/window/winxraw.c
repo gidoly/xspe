@@ -342,7 +342,8 @@ static uint32_t display_ask(void)
 		if (rr_disp_h > X.height)
 			rr_disp_h = X.height;
 	}
-	CTIL_N(win).display = (rr_disp_w & 0xFFFF) | (rr_disp_h & 0xFFFF) << 16;
+	CTIL_N(win).display = CTIL_N(win_logical_of)((rr_disp_w & 0xFFFF) | (rr_disp_h & 0xFFFF) << 16,
+						     CTIL_N(win).scale_q16[0]);
 	return CTIL_N(win).display;
 }
 
@@ -567,7 +568,7 @@ static void xr_on_event(const uint8_t *p, uint32_t len)
 			uint32_t sw = get16(p + 24), sh = get16(p + 26);
 			uint8_t *q = xr_req(XRAW_MAJOR(RANDR), 25, 8);   /* RRGetScreenResourcesCurrent */
 			if (sw && sh)
-				CTIL_N(win).display = sw | sh << 16;
+				CTIL_N(win).display = CTIL_N(win_logical_of)(sw | sh << 16, CTIL_N(win).scale_q16[0]);
 			put32(q + 4, X.root);
 			xr_expect(K_RR, 0);
 		}
