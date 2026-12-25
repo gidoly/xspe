@@ -1363,6 +1363,8 @@
     (when (<= hi lo)
       (return-from present-vk-flush-win-wb #xFFFFFFFF))
     (setq *present-vk-flushing-wb* 1)
+    (present-frame p)
+    (present-end-pass p)
     (let ((rc (host-vkp-read-upload lo (- hi lo))))
       (declare (type s32 rc))
       (present-flush p)

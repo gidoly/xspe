@@ -574,6 +574,9 @@
 (defun present-frame-end (p image)
   "end the frame and show IMAGE (0: black) in its place (PRESENT-PLACE); the window's close is noted"
   (declare (type present p) (type u32 image))
+  (unless (= (pr-cb p) 0)
+    (present-materialize-clears p 0)
+    (present-end-pass-raw p 0))
   (when (and (= *present-vk-flushing-wb* 0) (> (gfx-win-wb-count) 0))
     (present-before-flush p))
   (present-frame p)
@@ -595,6 +598,9 @@
 (defun present-flush (p)
   "submit what the frame recorded without showing it; the next command begins a frame on the next slot"
   (declare (type present p))
+  (unless (= (pr-cb p) 0)
+    (present-materialize-clears p 0)
+    (present-end-pass-raw p 0))
   (when (and (= *present-vk-flushing-wb* 0) (> (gfx-win-wb-count) 0))
     (present-before-flush p))
   (unless (= (pr-cb p) 0)

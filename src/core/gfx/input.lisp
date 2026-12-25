@@ -52,14 +52,15 @@
   (declare (type u64 address) (type u32 bytes) (ignorable address bytes))
   0)
 
-(defun present-stage (p address bytes)
+(defun present-stage (p address bytes &optional (align 1))
   "BYTES at guest ADDRESS into the upload space -> its offset, or #xFFFFFFFF when not staged.
-   Directly binds GPU-resident compute writeback windows when covered; otherwise reuses a previously staged
-   upload offset in the same upload epoch when valid and not invalidated."
-  (declare (type present p) (type u64 address) (type u32 bytes))
+   Directly binds GPU-resident compute writeback windows when covered and aligned to ALIGN (power of two);
+   otherwise reuses a previously staged upload offset in the same upload epoch when valid and not invalidated."
+  (declare (type present p) (type u64 address) (type u32 bytes align))
   (let ((goff (gfx-win-wb-locate address bytes)))
     (declare (type u32 goff))
-    (unless (= goff #xFFFFFFFF)
+    (when (and (/= goff #xFFFFFFFF)
+               (or (<= align 1) (= (logand goff (- align 1)) 0)))
       (gfx-win-wb-note-direct-bind bytes)
       (return-from present-stage goff)))
   (multiple-value-bind (hit slot) (present-bufcache-lookup p address bytes)
@@ -225,7 +226,7 @@
                     (setq max-v (present-draw-max-vertex p gfx)
                           have-max-v 1))
                   (let* ((bytes (present-stage-vb-span gfx b max-v))
-                         (at (present-stage p address bytes)))
+                         (at (present-stage p address bytes 4)))
                     (declare (type u32 bytes at))
                     (unless (= at #xFFFFFFFF)
                       (setf (gfx-ref gfx vertex-buffer b buffer) (present-upload-buffer-of p at)
@@ -246,7 +247,7 @@
         (declare (type u32 size) (type u64 address))
         (setf (gfx-ref gfx constant-buffer i buffer) 0 (gfx-ref gfx constant-buffer i offset) 0)
         (unless (or (= size 0) (= address 0))
-          (let ((at (present-stage p address (present-stage-bytes size))))
+          (let ((at (present-stage p address (present-stage-bytes size) 256)))
             (declare (type u32 at))
             (unless (= at #xFFFFFFFF)
               (setf (gfx-ref gfx constant-buffer i buffer) (present-upload-buffer-of p at)

@@ -491,7 +491,7 @@
                 #xFFFFFFFF
                 (present-draw-remap-restart-u32 p gfx count)))
            (t
-            (let ((at (present-stage p (+ addr from) (wrap 32 in-bytes))))
+            (let ((at (present-stage p (+ addr from) (wrap 32 in-bytes) isz)))
               (declare (type u32 at))
               (unless (= at #xFFFFFFFF)
                 (setq *present-draw-idx-count* count
@@ -995,9 +995,10 @@
       (present-frame p)
       (present-upload-room p (min (* 32 1024 1024) (floor (pr-upload-chunk p) 4))))
   (let ((a *present-arena*) (pg *present-gfx*)
+        (up-gen (pr-uploads p))
         (indexed (if (= (gfx-ref gfx draw kind) (gfx-code draw-kind indexed)) 1 0))
         (at #xFFFFFFFF))
-    (declare (type u8 indexed) (type u32 at))
+    (declare (type u8 indexed) (type u32 up-gen at))
     (let ((vx (gfx-ref gfx viewport 0 x)) (vy (gfx-ref gfx viewport 0 y))
           (vw (gfx-ref gfx viewport 0 width)) (vh (gfx-ref gfx viewport 0 height))
           (vmin (gfx-ref gfx viewport 0 min-depth)) (vmax (gfx-ref gfx viewport 0 max-depth)))
@@ -1023,6 +1024,8 @@
             (when (< b 16)
               (setq vb-mask (logior vb-mask (ash 1 b)))))))
       (present-stage-vertices p gfx vb-mask))
+    (when (or (= (pr-cb p) 0) (/= (pr-uploads p) up-gen))
+      (return-from present-draw (present-draw-skip p 2)))
     (dotimes (b 16)
       (setf (aref (pr-vb-staged p) b) (aref *present-vb-staged-bytes* b)))
     (present-draw-expand-divisors p gfx)

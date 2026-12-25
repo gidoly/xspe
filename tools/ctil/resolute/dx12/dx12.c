@@ -590,22 +590,50 @@ static int dx12_feature_lookup(uint32_t key, uint32_t *out_supported)
 	return 0;
 }
 
+static uint32_t dx12_on_eval(uint32_t key, const char *off)
+{
+	const char *p = off;
+	uint32_t res = 1u, supported = 1u;
+	while (p && *p) {
+		const char *sep = strchr(p, ',');
+		size_t len = sep ? (size_t)(sep - p) : strlen(p);
+		if (len > 0) {
+			if (len > 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+				char buf[32];
+				size_t copy = len < sizeof buf - 1 ? len : sizeof buf - 1;
+				memcpy(buf, p, copy);
+				buf[copy] = '\0';
+				if ((uint32_t)strtoul(buf, NULL, 16) == key) {
+					res = 0u;
+					break;
+				}
+			} else if (dx12_key_hash(p, len) == key) {
+				res = 0u;
+				break;
+			}
+		}
+		p = sep ? sep + 1 : NULL;
+	}
+	if (res != 0u && dx12_feature_lookup(key, &supported))
+		res = supported;
+	return res;
+}
+
 uint32_t CTIL_N(host_dx12_on)(uint32_t key)
 {
 	const char *off = CTIL_N(setting)("DX12_OFF");
 	uint8_t off_now = (off && *off) ? 1u : 0u;
-	uint32_t slot, step, res = 1u;
+	size_t off_len = off_now ? strlen(off) : 0u;
+	uint32_t slot, step;
+	if (off_len >= sizeof g_dx12_on_off_buf)
+		return dx12_on_eval(key, off);
 	if (g_dx12_on_built_gen != g_dx12_on_gen || off_now != g_dx12_on_off_set ||
-	    (off_now && strncmp(off, g_dx12_on_off_buf, sizeof g_dx12_on_off_buf - 1) != 0)) {
+	    (off_now && strcmp(off, g_dx12_on_off_buf) != 0)) {
 		memset(g_dx12_on_val, 0, sizeof g_dx12_on_val);
 		g_dx12_on_built_gen = g_dx12_on_gen;
 		g_dx12_on_off_set = off_now;
 		if (off_now) {
-			size_t n = strlen(off);
-			if (n >= sizeof g_dx12_on_off_buf)
-				n = sizeof g_dx12_on_off_buf - 1;
-			memcpy(g_dx12_on_off_buf, off, n);
-			g_dx12_on_off_buf[n] = '\0';
+			memcpy(g_dx12_on_off_buf, off, off_len + 1u);
 		} else {
 			g_dx12_on_off_buf[0] = '\0';
 		}
@@ -615,30 +643,7 @@ uint32_t CTIL_N(host_dx12_on)(uint32_t key)
 		uint32_t idx = (slot + step) & DX12_ON_CACHE_MASK;
 		uint8_t v = g_dx12_on_val[idx];
 		if (v == 0u) {
-			const char *p = off;
-			uint32_t supported = 1u;
-			while (p && *p) {
-				const char *sep = strchr(p, ',');
-				size_t len = sep ? (size_t)(sep - p) : strlen(p);
-				if (len > 0) {
-					if (len > 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
-						char buf[32];
-						size_t copy = len < sizeof buf - 1 ? len : sizeof buf - 1;
-						memcpy(buf, p, copy);
-						buf[copy] = '\0';
-						if ((uint32_t)strtoul(buf, NULL, 16) == key) {
-							res = 0u;
-							break;
-						}
-					} else if (dx12_key_hash(p, len) == key) {
-						res = 0u;
-						break;
-					}
-				}
-				p = sep ? sep + 1 : NULL;
-			}
-			if (res != 0u && dx12_feature_lookup(key, &supported))
-				res = supported;
+			uint32_t res = dx12_on_eval(key, off);
 			g_dx12_on_key[idx] = key;
 			g_dx12_on_val[idx] = res ? 2u : 1u;
 			return res;
@@ -646,12 +651,7 @@ uint32_t CTIL_N(host_dx12_on)(uint32_t key)
 		if (g_dx12_on_key[idx] == key)
 			return (v == 2u) ? 1u : 0u;
 	}
-	{
-		uint32_t supported = 1u;
-		if (dx12_feature_lookup(key, &supported))
-			return supported;
-	}
-	return 1u;
+	return dx12_on_eval(key, off);
 }
 
 /* ---- DXIL runtime in-place signing via dxil.dll IDxcValidator ------------------------------ */

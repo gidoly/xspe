@@ -1243,6 +1243,30 @@ int main(int argc, char **argv)
 		}
 	}
 
+	/* PR #5170 review regression: RT + cube texture (flags=4) + shared RT pool recycling & accounting */
+	{
+		uint32_t rt1 = CTIL_N(host_dx12p_image)(64, 64, 28);
+		uint32_t cube1 = CTIL_N(host_dx12p_texture)(32, 32, 1, 6, 1, 28, 4);
+		uint32_t sh1 = CTIL_N(host_dx12p_image_shared)(64, 64, 28);
+		if (!rt1 || !cube1 || !sh1) {
+			fprintf(stderr, "pool regression image creation failed (rt=%u cube=%u sh=%u)\n", rt1, cube1, sh1);
+			goto cleanup;
+		}
+		CTIL_N(host_dx12p_image_free)(rt1);
+		CTIL_N(host_dx12p_image_free)(cube1);
+		CTIL_N(host_dx12p_image_free)(sh1);
+		{
+			uint32_t rt2 = CTIL_N(host_dx12p_image)(64, 64, 28);
+			uint32_t cube2 = CTIL_N(host_dx12p_texture)(32, 32, 1, 6, 1, 28, 4);
+			if (!rt2 || !cube2) {
+				fprintf(stderr, "pool regression recycle failed (rt2=%u cube2=%u)\n", rt2, cube2);
+				goto cleanup;
+			}
+			CTIL_N(host_dx12p_image_free)(rt2);
+			CTIL_N(host_dx12p_image_free)(cube2);
+		}
+	}
+
 	if (CTIL_N(host_dx12p_debug_errors)() != 0) {
 		fprintf(stderr, "D3D12 debug layer reported %d errors/warnings\n",
 			(int)CTIL_N(host_dx12p_debug_errors)());
@@ -1416,6 +1440,34 @@ cleanup:
 			return 1;
 		}
 		CTIL_N(dx12_features_set)(NULL);
+		/* Table-full (>128 keys) fallback and >260-byte DX12_OFF must still honor disabled keys */
+		{
+			char long_off[320];
+			uint32_t k;
+			memset(long_off, 'a', 260);
+			memcpy(long_off + 260, ",gpu-upload-heap", 17);
+			t_dx12_off = long_off;
+			syn.probed = 1u;
+			syn.gpu_upload_heap = 1u;
+			CTIL_N(dx12_features_set)(&syn);
+			if (CTIL_N(host_dx12_on)(dx12_cap_hash("gpu-upload-heap")) != 0u) {
+				t_dx12_off = NULL;
+				CTIL_N(dx12_features_set)(NULL);
+				fprintf(stderr, "long DX12_OFF (>255B) tail key was ignored\n");
+				return 1;
+			}
+			t_dx12_off = "gpu-upload-heap";
+			for (k = 1u; k <= 160u; k++)
+				(void)CTIL_N(host_dx12_on)(0x90000000u + k);
+			if (CTIL_N(host_dx12_on)(dx12_cap_hash("gpu-upload-heap")) != 0u) {
+				t_dx12_off = NULL;
+				CTIL_N(dx12_features_set)(NULL);
+				fprintf(stderr, "host_dx12_on table-full fallback ignored DX12_OFF\n");
+				return 1;
+			}
+			t_dx12_off = NULL;
+			CTIL_N(dx12_features_set)(NULL);
+		}
 		printf("dx12_resolute ok (0 debug errors/warnings)\n");
 	}
 	return rc;

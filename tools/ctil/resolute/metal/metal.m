@@ -44,9 +44,15 @@ uint64_t CTIL_N(host_mtl_arena_base)(uint8_t *bytes)
 	return (uint64_t)(uintptr_t)bytes;
 }
 
-uint32_t CTIL_N(host_mtl_on)(uint32_t key)
+#define MTL_ON_CACHE_CAP  128u
+#define MTL_ON_CACHE_MASK (MTL_ON_CACHE_CAP - 1u)
+static uint32_t g_mtl_on_key[MTL_ON_CACHE_CAP];
+static uint8_t  g_mtl_on_val[MTL_ON_CACHE_CAP];
+static uint8_t  g_mtl_on_off_set = 0u;
+static char     g_mtl_on_off_buf[256];
+
+static uint32_t mtl_on_eval(uint32_t key, const char *off)
 {
-	const char *off = CTIL_N(setting)("MTL_OFF");
 	const char *p = off;
 	while (p && *p) {
 		const char *sep = strchr(p, ',');
@@ -58,14 +64,48 @@ uint32_t CTIL_N(host_mtl_on)(uint32_t key)
 				memcpy(buf, p, copy);
 				buf[copy] = '\0';
 				if ((uint32_t)strtoul(buf, NULL, 16) == key)
-					return 0;
+					return 0u;
 			} else if (mtl_key_hash(p, len) == key) {
-				return 0;
+				return 0u;
 			}
 		}
 		p = sep ? sep + 1 : NULL;
 	}
-	return 1;
+	return 1u;
+}
+
+uint32_t CTIL_N(host_mtl_on)(uint32_t key)
+{
+	const char *off = CTIL_N(setting)("MTL_OFF");
+	uint8_t off_now = (off && *off) ? 1u : 0u;
+	size_t off_len = off_now ? strlen(off) : 0u;
+	uint32_t slot, step;
+	if (off_len >= sizeof g_mtl_on_off_buf)
+		return mtl_on_eval(key, off);
+	if (off_now != g_mtl_on_off_set ||
+	    (off_now && strcmp(off, g_mtl_on_off_buf) != 0)) {
+		memset(g_mtl_on_val, 0, sizeof g_mtl_on_val);
+		g_mtl_on_off_set = off_now;
+		if (off_now) {
+			memcpy(g_mtl_on_off_buf, off, off_len + 1u);
+		} else {
+			g_mtl_on_off_buf[0] = '\0';
+		}
+	}
+	slot = (key ^ (key >> 8) ^ (key >> 16)) & MTL_ON_CACHE_MASK;
+	for (step = 0u; step < MTL_ON_CACHE_CAP; step++) {
+		uint32_t idx = (slot + step) & MTL_ON_CACHE_MASK;
+		uint8_t v = g_mtl_on_val[idx];
+		if (v == 0u) {
+			uint32_t res = mtl_on_eval(key, off);
+			g_mtl_on_key[idx] = key;
+			g_mtl_on_val[idx] = res ? 2u : 1u;
+			return res;
+		}
+		if (g_mtl_on_key[idx] == key)
+			return (v == 2u) ? 1u : 0u;
+	}
+	return mtl_on_eval(key, off);
 }
 
 void CTIL_N(mtl_log_validation_status)(id<MTLDevice> dev)

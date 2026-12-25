@@ -1001,6 +1001,8 @@ static void barrier_swapchain_acquire(VkCommandBuffer cb, VkImage image, uint32_
 }
 #endif
 
+static uint32_t drain_rt_pool(void);
+
 static int make_layered_image(struct target *t, uint32_t width, uint32_t height, uint32_t format,
 	uint32_t layers, VkImageUsageFlags usage)
 {
@@ -1026,15 +1028,19 @@ static int make_layered_image(struct target *t, uint32_t width, uint32_t height,
 	ii.usage = usage;
 	ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 	r = vkCreateImage(P.dev, &ii, NULL, &t->image);
+	if (r != VK_SUCCESS && drain_rt_pool() > 0u)
+		r = vkCreateImage(P.dev, &ii, NULL, &t->image);
 	if (r != VK_SUCCESS) {
 		fail("vkCreateImage", r);
 		return -1;
 	}
 	vkGetImageMemoryRequirements(P.dev, t->image, &req);
 	if (alloc_bind(&req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &t->mem)) {
-		vkDestroyImage(P.dev, t->image, NULL);
-		t->image = VK_NULL_HANDLE;
-		return -1;
+		if (drain_rt_pool() == 0u || alloc_bind(&req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &t->mem)) {
+			vkDestroyImage(P.dev, t->image, NULL);
+			t->image = VK_NULL_HANDLE;
+			return -1;
+		}
 	}
 	vkBindImageMemory(P.dev, t->image, t->mem, 0);
 	t->mem_bytes = (uint64_t)req.size;
@@ -1083,6 +1089,16 @@ static void destroy_image(struct target *t)
 	if (t->mem)
 		vkFreeMemory(P.dev, t->mem, NULL);
 	memset(t, 0, sizeof *t);
+}
+
+static uint32_t drain_rt_pool(void)
+{
+	uint32_t i, freed = P.rt_pool_n;
+	for (i = 0; i < P.rt_pool_n; i++)
+		destroy_image(&P.rt_pool[i]);
+	P.rt_pool_n = 0;
+	P.rt_pool_bytes = 0;
+	return freed;
 }
 
 static void rt_pool_put(struct target *rt)
@@ -1673,6 +1689,29 @@ uint32_t CTIL_N(host_vk_limit_f32)(uint32_t index, uint32_t element)
 }
 #endif
 
+static uint32_t vk_on_eval(uint32_t key)
+{
+	uint32_t i, res = 1u;
+	for (i = 0; i < P.noff; i++) {
+		if (P.off[i] == key)
+			return 0u;
+	}
+	for (i = 0; i < sizeof known_extensions / sizeof known_extensions[0]; i++) {
+		if (key_hash(known_extensions[i]) == key) {
+			uint32_t k;
+			res = 0u;
+			for (k = 0; k < P.next_on; k++) {
+				if (P.ext_on[k] == key) {
+					res = 1u;
+					break;
+				}
+			}
+			break;
+		}
+	}
+	return res;
+}
+
 uint32_t CTIL_N(host_vk_on)(uint32_t key)
 {
 	uint32_t slot, step;
@@ -1683,28 +1722,7 @@ uint32_t CTIL_N(host_vk_on)(uint32_t key)
 		uint32_t idx = (slot + step) & 127u;
 		uint8_t v = P.vk_on_val[idx];
 		if (v == 0u) {
-			uint32_t i, res = 1u;
-			for (i = 0; i < P.noff; i++) {
-				if (P.off[i] == key) {
-					res = 0u;
-					break;
-				}
-			}
-			if (res != 0u) {
-				for (i = 0; i < sizeof known_extensions / sizeof known_extensions[0]; i++) {
-					if (key_hash(known_extensions[i]) == key) {
-						uint32_t k;
-						res = 0u;
-						for (k = 0; k < P.next_on; k++) {
-							if (P.ext_on[k] == key) {
-								res = 1u;
-								break;
-							}
-						}
-						break;
-					}
-				}
-			}
+			uint32_t res = vk_on_eval(key);
 			P.vk_on_key[idx] = key;
 			P.vk_on_val[idx] = res ? 2u : 1u;
 			return res;
@@ -1712,7 +1730,7 @@ uint32_t CTIL_N(host_vk_on)(uint32_t key)
 		if (P.vk_on_key[idx] == key)
 			return (v == 2u) ? 1u : 0u;
 	}
-	return 1u;
+	return vk_on_eval(key);
 }
 
 static uint64_t pipe_cache_fnv1a(uint64_t h, const uint8_t *data, size_t n)
@@ -5426,6 +5444,9 @@ uint32_t CTIL_N(host_vkp_texture)(uint32_t width, uint32_t height, uint32_t dept
 			    pt->format == format) {
 				uint32_t idx = pi - 1u;
 				*t = *pt;
+				/* Contents of a recycled texture are discarded; UNDEFINED is valid as oldLayout
+				   and enables direct VK_EXT_host_image_copy on the next upload. */
+				t->layout = VK_IMAGE_LAYOUT_UNDEFINED;
 				P.rt_pool_bytes -= pt->mem_bytes;
 				if (idx + 1u < P.rt_pool_n)
 					memmove(&P.rt_pool[idx], &P.rt_pool[idx + 1u],
@@ -5474,13 +5495,17 @@ uint32_t CTIL_N(host_vkp_texture)(uint32_t width, uint32_t height, uint32_t dept
 #endif
 	ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 	if (vkCreateImage(P.dev, &ii, NULL, &t->image) != VK_SUCCESS) {
-		memset(t, 0, sizeof *t);
-		return 0;
+		if (drain_rt_pool() == 0u || vkCreateImage(P.dev, &ii, NULL, &t->image) != VK_SUCCESS) {
+			memset(t, 0, sizeof *t);
+			return 0;
+		}
 	}
 	vkGetImageMemoryRequirements(P.dev, t->image, &req);
 	if (alloc_bind(&req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &t->mem)) {
-		destroy_image(t);
-		return 0;
+		if (drain_rt_pool() == 0u || alloc_bind(&req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &t->mem)) {
+			destroy_image(t);
+			return 0;
+		}
 	}
 	vkBindImageMemory(P.dev, t->image, t->mem, 0);
 	t->mem_bytes = (uint64_t)req.size;
@@ -6275,22 +6300,22 @@ void CTIL_N(host_vkp_get_span)(uint32_t offset, uint32_t *words, uint32_t from, 
 	memcpy(words + from, P.wb_ptr + offset, (size_t)bytes);
 }
 
-/* Copy BYTES between non-overlapping regions of the Vulkan upload/SSBO buffer on GPU */
-void CTIL_N(host_vkp_copy_ssbo)(uint32_t dst_off, uint32_t src_off, uint32_t bytes)
+/* Copy BYTES between non-overlapping regions of the Vulkan upload/SSBO buffer on GPU -> 1 on success, 0 on failure */
+int32_t CTIL_N(host_vkp_copy_ssbo)(uint32_t dst_off, uint32_t src_off, uint32_t bytes)
 {
 	VkBufferCopy reg;
 	uint32_t dk, sk, dloc, sloc;
 	if (!P.open || !P.recording || bytes == 0u || P.up_n == 0 || P.up_chunk == 0)
-		return;
+		return 0;
 	dk = dst_off / P.up_chunk;
 	sk = src_off / P.up_chunk;
 	dloc = dst_off % P.up_chunk;
 	sloc = src_off % P.up_chunk;
 	if (dk >= P.up_n || sk >= P.up_n || !P.up_buf[dk] || !P.up_buf[sk] ||
 	    (uint64_t)dloc + bytes > P.up_chunk || (uint64_t)sloc + bytes > P.up_chunk)
-		return;
+		return 0;
 	if (dk == sk && dloc < sloc + bytes && sloc < dloc + bytes)
-		return;
+		return 0;
 	reg.srcOffset = sloc;
 	reg.dstOffset = dloc;
 	reg.size = bytes;
@@ -6309,6 +6334,7 @@ void CTIL_N(host_vkp_copy_ssbo)(uint32_t dst_off, uint32_t src_off, uint32_t byt
 			| VK_PIPELINE_STAGE_TRANSFER_BIT,
 			0, 1, &mb, 0, NULL, 0, NULL);
 	}
+	return 1;
 }
 
 /* BYTES of the write-back buffer at WB_OFF into wide guest memory at EA in bulk */

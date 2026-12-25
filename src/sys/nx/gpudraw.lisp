@@ -151,9 +151,13 @@
       (setq key (logior key (ash 1 27))))
     key))
 
+(declaim (type (unsigned-byte 8) *mx-vk-wb-fallback-said*))
+(defparameter *mx-vk-wb-fallback-said* 0)
+
 ;; the upload space at AT := BYTES from GPU address GVA, coalesced across contiguous pages (zeroed where unmapped)
 (defun mx-vk-flush-comp-wb (p)
-  "Flush pending GPU-resident Vulkan compute storage windows back to guest WMEM in one coalesced readback."
+  "Flush pending GPU-resident Vulkan compute storage windows back to guest WMEM in one coalesced readback
+   (falling back to per-window readback if the coalesced span read fails)."
   (declare (type present:present p))
   (let ((n (present:gfx-win-wb-count)))
     (declare (type (unsigned-byte 32) n))
@@ -161,16 +165,38 @@
       (let ((lo (present:present-vk-flush-win-wb p)))
         (declare (type (unsigned-byte 32) lo))
         (present:gfx-win-wb-reset)
-        (unless (= lo #xFFFFFFFF)
-          (dotimes (i n)
-            (let ((gva (present:gfx-win-wb-addr i))
-                  (sz (present:gfx-win-wb-size i))
-                  (rel (- (present:gfx-win-wb-off i) lo)))
-              (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
-              (present:gfx-paged-wb-wmem gva rel sz gmmu-translate mx-unmapped 39 present:host-vkp-wb-to-wmem)
-              (present:present-stage-invalidate-range gva sz)
-              (present:present-cbuf-invalidate-range gva sz)
-              (mx-wrote gva sz)))))))
+        (if (/= lo #xFFFFFFFF)
+            (dotimes (i n)
+              (let ((gva (present:gfx-win-wb-addr i))
+                    (sz (present:gfx-win-wb-size i))
+                    (rel (- (present:gfx-win-wb-off i) lo)))
+                (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
+                (present:gfx-paged-wb-wmem gva rel sz gmmu-translate mx-unmapped 39 present:host-vkp-wb-to-wmem)
+                (present:present-stage-invalidate-range gva sz)
+                (present:present-cbuf-invalidate-range gva sz)
+                (mx-wrote gva sz)))
+            (progn
+              (when (= *mx-vk-wb-fallback-said* 0)
+                (setq *mx-vk-wb-fallback-said* 1)
+                (say 0 "maxwell: coalesced Vulkan compute writeback read failed; falling back to per-window readback"))
+              (dotimes (i n)
+                (let ((gva (present:gfx-win-wb-addr i))
+                      (sz (present:gfx-win-wb-size i))
+                      (off (present:gfx-win-wb-off i)))
+                  (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz off))
+                  (setq present::*present-vk-flushing-wb* 1)
+                  (present:present-frame p)
+                  (present:present-end-pass p)
+                  (let ((rc (present:host-vkp-read-upload off sz)))
+                    (declare (type (signed-byte 32) rc))
+                    (present:present-flush p)
+                    (present:present-gpu-wait)
+                    (setq present::*present-vk-flushing-wb* 0)
+                    (when (= rc 0)
+                      (present:gfx-paged-wb-wmem gva 0 sz gmmu-translate mx-unmapped 39 present:host-vkp-wb-to-wmem)
+                      (present:present-stage-invalidate-range gva sz)
+                      (present:present-cbuf-invalidate-range gva sz)
+                      (mx-wrote gva sz))))))))))
   nil)
 
 (defun present::present-before-flush (p)
@@ -266,8 +292,10 @@
   nil)
 
 (defun mx-flush-targets ()
-  "flush pending upload invalidation and any dirty non-GPU-resident render target back to guest memory: before a signal"
+  "flush pending upload invalidation, GPU-resident compute writebacks, and any dirty non-GPU-resident render target back to guest memory: before a signal"
   (mx-i2m-flush-all)
+  (when present:*present*
+    (mx-vk-flush-comp-wb present:*present*))
   (present:texcache-signal)
   (present:present-rt-tmemo-invalidate)
   (let ((p present:*present*))
@@ -1259,7 +1287,9 @@
     ;; Vulkan forbids PATCH_LIST without tessellation stages and adjacency topologies without a geometry stage
     (when (= (gfx-topology-direct-p top) 0)
       (return-from mx-vk-draw (mx-vk-unshaded p 2))))
-  (gfx-sync-draw-inputs *mx-gfx* +gmmu-va-limit+ (/= (present:rtcache-dirty-p) 0) mx-before-read)
+  (gfx-sync-draw-inputs *mx-gfx* +gmmu-va-limit+
+                        (or (/= (present:rtcache-dirty-p) 0) (> (present:gfx-win-wb-count) 0))
+                        mx-before-read)
   (present:present-frame p)
   (mx-stage-look)
   (let ((zpass (mx-vk-zpass ch)))

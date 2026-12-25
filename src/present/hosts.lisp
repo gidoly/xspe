@@ -302,9 +302,9 @@
   (declare (ignore dst dst-off))
   (present-ref-trace "get-wmem" ea bytes)
   nil)
-(defhost host-vkp-copy-ssbo ((dst-off u32) (src-off u32) (bytes u32)) nil
+(defhost host-vkp-copy-ssbo ((dst-off u32) (src-off u32) (bytes u32)) s32
   (present-ref-trace "copy-ssbo" dst-off src-off bytes)
-  nil)
+  1)
 
 (defhost host-vkp-wb-to-wmem ((wb-off u32) (ea u64) (bytes u32)) nil
   (present-ref-trace "wb-to-wmem" wb-off ea bytes)
