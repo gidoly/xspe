@@ -159,7 +159,7 @@
         (t v)))
 
 (defmacro gte-sf-shift (v sf)
-  `(if (= ,sf 1) (ash ,v -12) ,v))
+  `(ash ,v (- (* 12 ,sf))))
 
 (defsemantics r3000a gte-set-mac ((i (unsigned-byte 2)) (v (signed-byte 48)) (sf (unsigned-byte 1)))
   "MACi <- the sum V SAR (sf*12), its low 32 bits, V checked against 44 bits; -> signed MACi"
@@ -498,12 +498,10 @@
 (defsemantics r3000a gte-gpl ((sf (unsigned-byte 1)) (lm (unsigned-byte 1)))
   "[MAC1,MAC2,MAC3] = (([IR1,IR2,IR3] * IR0) + [MAC1,MAC2,MAC3] SHL (sf*12)) SAR (sf*12)"
   (let* ((ir0 (gte-ir cpu 0))
-         (b1 (if (= sf 1) (ash (gte-mac cpu 1) 12) (gte-mac cpu 1)))
-         (b2 (if (= sf 1) (ash (gte-mac cpu 2) 12) (gte-mac cpu 2)))
-         (b3 (if (= sf 1) (ash (gte-mac cpu 3) 12) (gte-mac cpu 3)))
-         (m1 (gte-set-mac cpu 1 (+ b1 (* (gte-ir cpu 1) ir0)) sf))
-         (m2 (gte-set-mac cpu 2 (+ b2 (* (gte-ir cpu 2) ir0)) sf))
-         (m3 (gte-set-mac cpu 3 (+ b3 (* (gte-ir cpu 3) ir0)) sf)))
+         (sh (* 12 sf))
+         (m1 (gte-set-mac cpu 1 (+ (ash (gte-mac cpu 1) sh) (* (gte-ir cpu 1) ir0)) sf))
+         (m2 (gte-set-mac cpu 2 (+ (ash (gte-mac cpu 2) sh) (* (gte-ir cpu 2) ir0)) sf))
+         (m3 (gte-set-mac cpu 3 (+ (ash (gte-mac cpu 3) sh) (* (gte-ir cpu 3) ir0)) sf)))
     (gte-set-ir cpu 1 m1 lm)
     (gte-set-ir cpu 2 m2 lm)
     (gte-set-ir cpu 3 m3 lm)
