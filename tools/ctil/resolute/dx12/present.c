@@ -2429,6 +2429,58 @@ void CTIL_N(host_dx12p_copy_image_rect)(uint32_t dst_image, uint32_t src_image, 
 	CTIL_N(dx12_cmd_unlock)();
 }
 
+void CTIL_N(host_dx12p_copy_image_slice)(uint32_t dst_image, uint32_t dst_layer, uint32_t src_image,
+	uint32_t width, uint32_t height)
+{
+	struct dx12p_target *dst, *src;
+	D3D12_TEXTURE_COPY_LOCATION dloc, sloc;
+	D3D12_BOX box;
+	D3D12_RESOURCE_STATES prev_dst, prev_src;
+	if (!P.open || dst_image == 0 || dst_image > P.nimg || src_image == 0 || src_image > P.nimg || width == 0 ||
+	    height == 0)
+		return;
+	dst = &P.img[dst_image - 1u];
+	src = &P.img[src_image - 1u];
+	if (!dst->res || !src->res || dst == src || dst_layer >= (dst->layers ? dst->layers : 1u) ||
+	    width > dst->w || height > dst->h || width > src->w || height > src->h)
+		return;
+	CTIL_N(dx12_cmd_lock)();
+	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
+	prev_dst = dst->state;
+	prev_src = src->state;
+	transition_target(dst, D3D12_RESOURCE_STATE_COPY_DEST);
+	transition_target(src, D3D12_RESOURCE_STATE_COPY_SOURCE);
+	memset(&dloc, 0, sizeof dloc);
+	dloc.pResource = dst->res;
+	dloc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	dloc.SubresourceIndex = dst_layer;
+	memset(&sloc, 0, sizeof sloc);
+	sloc.pResource = src->res;
+	sloc.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	sloc.SubresourceIndex = 0;
+	box.left = 0;
+	box.top = 0;
+	box.front = 0;
+	box.right = width;
+	box.bottom = height;
+	box.back = 1;
+	flush_pending_barriers();
+	ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dloc, 0, 0, 0, &sloc, &box);
+	if (dst->is_depth && src->is_depth &&
+	    (dst->fmt == DXGI_FORMAT_D24_UNORM_S8_UINT || dst->fmt == DXGI_FORMAT_D32_FLOAT_S8X24_UINT) &&
+	    dst->fmt == src->fmt) {
+		dloc.SubresourceIndex = (dst->layers ? dst->layers : 1u) + dst_layer;
+		sloc.SubresourceIndex = (src->levels ? src->levels : 1u) * (src->layers ? src->layers : 1u);
+		ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dloc, 0, 0, 0, &sloc, &box);
+	}
+	transition_target(dst, prev_dst);
+	transition_target(src, prev_src);
+	CTIL_N(dx12_cmd_unlock)();
+}
+
 uint32_t CTIL_N(host_dx12p_srv_make)(uint32_t image, uint32_t format, uint32_t view_type, uint32_t mapping,
 	uint32_t levels)
 {

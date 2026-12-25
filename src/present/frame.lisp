@@ -1827,11 +1827,15 @@
            t)))))
 
 (defun present-refresh-crop (p rt-image crop w h tb)
-  "Read back render target RT-IMAGE (W x H, TB bytes/pixel) and upload it into cropped image CROP."
+  "Copy render target RT-IMAGE (W x H) into cropped image CROP on GPU via host-vkp-copy-image-slice, falling back to readback+upload."
   (declare (type present p) (type u32 rt-image crop w h tb))
+  (present-end-pass p)
+  (present-frame p)
+  (when (/= (host-vkp-copy-image-slice crop 0 rt-image w h) 0)
+    (host-vkp-image-use crop 1)
+    (return-from present-refresh-crop crop))
   (let* ((w64 w) (h64 h) (tb64 tb) (bytes (* w64 h64 tb64)))
     (declare (type u64 w64 h64 tb64 bytes))
-    (present-end-pass p)
     (when (= (host-vkp-read-image rt-image w h 0 tb) 0)
       (present-flush p)
       (maybe-prof-wait 0 (host-vkp-wait))

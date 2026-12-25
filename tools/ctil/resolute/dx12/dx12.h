@@ -559,6 +559,8 @@ void CTIL_N(host_dx12p_texture_copy_box)(uint32_t image, uint32_t level, uint32_
 	uint32_t z, uint32_t width, uint32_t height, uint32_t depth, uint32_t offset, uint32_t aspect);
 void CTIL_N(host_dx12p_copy_image_rect)(uint32_t dst_image, uint32_t src_image, uint32_t sx, uint32_t sy,
 	uint32_t width, uint32_t height);
+void CTIL_N(host_dx12p_copy_image_slice)(uint32_t dst_image, uint32_t dst_layer, uint32_t src_image,
+	uint32_t width, uint32_t height);
 uint32_t CTIL_N(host_dx12p_tex_stage_used)(void);
 void CTIL_N(host_dx12p_tex_cpu_begin)(uint32_t offset, uint32_t bytes);
 void CTIL_N(host_dx12p_tex_cpu_end)(void);

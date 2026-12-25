@@ -1,0 +1,147 @@
+;;;; dx12_rt_lookup_perf.lisp - Deterministic RT-lookup performance regression test (exact, sub-rect crop, format alias, 2D-array slice copy, feedback snapshot).
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;;
+;;;; Records host_dx12p_* calls into *present-dx12-trace* and asserts exact deterministic budgets for GPU rect/slice
+;;;; copies, zero GPU waits, zero CPU readbacks, and zero upload bytes across all RT-lookup paths.
+
+(in-package :present)
+
+(defun check (label got want)
+  (if (equal got want)
+      (format t "ok ~A (~S)~%" label got)
+      (error "FAIL ~A: got ~S, want ~S" label got want)))
+
+(defun trace-count (op)
+  (let ((n 0))
+    (dolist (e *present-dx12-trace* n)
+      (when (and (consp e) (equal (car e) op))
+        (incf n)))))
+
+(defun dx12-rt-lookup-perf-main ()
+  (let* ((p *present*)
+         (g (make-gfx))
+         (s *dx12gfx*)
+         (rgba8 (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM"))
+         (rgba8-srgb (dx12-value "DXGI_FORMAT_R8G8B8A8_UNORM_SRGB"))
+         (d32f (dx12-value "DXGI_FORMAT_D32_FLOAT"))
+         (r32f (dx12-value "DXGI_FORMAT_R32_FLOAT"))
+         (d16 (dx12-value "DXGI_FORMAT_D16_UNORM"))
+         (r16 (dx12-value "DXGI_FORMAT_R16_UNORM"))
+         (hits 0))
+    (present-open 1920 1080 2)
+    (present-frame p)
+    (rtcache-reset)
+    (present-dx12gfx-reset s)
+    (let ((up0 (pr-upload p)))
+      ;; Seed active render targets in rtcache:
+      ;;   slot 0: 1920x1080 RGBA8_UNORM colour RT at #x10000000
+      ;;   slot 1: 1920x1080 D32_FLOAT depth RT at #x20000000
+      ;;   slot 2: 1024x1024 D16_UNORM depth RT at #x28000000
+      ;;   slots 3..6: 4-slice 512x512 D32_FLOAT cascaded shadow RTs at #x30000000 + s * #x100000
+      (let ((rt-col (present-target 1920 1080 rgba8))
+            (rt-d32 (present-target 1920 1080 d32f))
+            (rt-d16 (present-target 1024 1024 d16))
+            (rt-s0  (present-target 512 512 d32f))
+            (rt-s1  (present-target 512 512 d32f))
+            (rt-s2  (present-target 512 512 d32f))
+            (rt-s3  (present-target 512 512 d32f)))
+        (rtcache-record 0 rt-col 1 #x10000000 1920 1080 rgba8 #xD5 0 7680 0 (* 1920 1080 4) 0)
+        (rtcache-record 1 rt-d32 1 #x20000000 1920 1080 d32f  #x0A 0 7680 0 (* 1920 1080 4) 1)
+        (rtcache-record 2 rt-d16 1 #x28000000 1024 1024 d16   #x13 0 2048 0 (* 1024 1024 2) 1)
+        (rtcache-record 3 rt-s0  1 #x30000000  512  512 d32f  #x0A 0 2048 0 (* 512 512 4) 1)
+        (rtcache-record 4 rt-s1  1 #x30100000  512  512 d32f  #x0A 0 2048 0 (* 512 512 4) 1)
+        (rtcache-record 5 rt-s2  1 #x30200000  512  512 d32f  #x0A 0 2048 0 (* 512 512 4) 1)
+        (rtcache-record 6 rt-s3  1 #x30300000  512  512 d32f  #x0A 0 2048 0 (* 512 512 4) 1)
+        (rtcache-mark-dirty rt-col)
+        (rtcache-mark-dirty rt-d32)
+        (rtcache-mark-dirty rt-d16)
+        (rtcache-mark-dirty rt-s0)
+        (rtcache-mark-dirty rt-s1)
+        (rtcache-mark-dirty rt-s2)
+        (rtcache-mark-dirty rt-s3)
+
+        ;; Enable deterministic DX12 presenter call tracing
+        (setq *present-dx12-trace* (list :start))
+
+        ;; 1. Exact 2D RT lookup (non-attached) -> direct RT hit, 0 GPU copies
+        (let ((img (present-dx12gfx-rt-lookup p g #x10000000 1920 1080 1 1 1 nil nil rgba8 0 s)))
+          (check "exact 2D RT hit" img rt-col)
+          (check "exact 2D RT zero rect copies" (trace-count "copy-image-rect") 0)
+          (incf hits))
+
+        ;; 2. Format-aliased RT lookups:
+        ;;    - Color sRGB/UNORM sibling must take the snapshot path (preserving sRGB conversion on typed RT)
+        ;;    - Depth aliases (D32_FLOAT->R32_FLOAT, D16_UNORM->R16_UNORM) take direct RT with 0 copies
+        (let ((img-srgb (present-dx12gfx-rt-lookup p g #x10000000 1920 1080 1 1 1 nil nil rgba8-srgb 0 s))
+              (img-r32  (present-dx12gfx-rt-lookup p g #x20000000 1920 1080 1 1 1 nil nil r32f 0 s))
+              (img-r16  (present-dx12gfx-rt-lookup p g #x28000000 1024 1024 1 1 1 nil nil r16 0 s)))
+          (check "sRGB/UNORM alias takes snapshot path" (and (/= img-srgb 0) (/= img-srgb rt-col)) t)
+          (check "D32_FLOAT->R32_FLOAT alias RT hit" img-r32 rt-d32)
+          (check "D16_UNORM->R16_UNORM alias RT hit" img-r16 rt-d16)
+          (check "sRGB snapshot 1 copy, depth aliases 0 copies" (trace-count "copy-image-rect") 1)
+          (incf hits 3))
+
+        ;; 3. Sub-rect RT crop (1280x720 inside 1920x1080 RT):
+        ;;    first sample copies once on GPU; repeat sample while write-gen unchanged copies 0 times;
+        ;;    marking RT dirty bumps write-gen and triggers exactly 1 refresh copy.
+        (let ((crop1 (present-dx12gfx-rt-lookup p g #x10000000 1280 720 1 1 1 nil nil rgba8 0 s))
+              (crop2 (present-dx12gfx-rt-lookup p g #x10000000 1280 720 1 1 1 nil nil rgba8 0 s)))
+          (check "sub-rect crop1 hit" (/= crop1 0) t)
+          (check "sub-rect crop2 reuses same image" crop2 crop1)
+          (check "sub-rect crop memoized to +1 GPU copy (total 2)" (trace-count "copy-image-rect") 2)
+          (rtcache-mark-dirty rt-col)
+          (let ((crop3 (present-dx12gfx-rt-lookup p g #x10000000 1280 720 1 1 1 nil nil rgba8 0 s)))
+            (check "sub-rect crop3 reuses slot after dirty" crop3 crop1)
+            (check "sub-rect crop3 refreshes with +1 GPU copy (total 3)" (trace-count "copy-image-rect") 3))
+          (incf hits 3))
+
+        ;; 4. Attached feedback RT snapshot: forces fresh GPU copy on each draw while attached
+        (setf (gfx-ref g color-target count) 1
+              (gfx-ref g color-target 0 format) rgba8
+              (gfx-ref g attachment 0 address) #x10000000
+              (gfx-ref g attachment 0 view) (host-dx12p-image-view rt-col))
+        (let ((fb1 (present-dx12gfx-rt-lookup p g #x10000000 1920 1080 1 1 1 nil nil rgba8 0 s))
+              (fb2 (present-dx12gfx-rt-lookup p g #x10000000 1920 1080 1 1 1 nil nil rgba8 0 s)))
+          (check "attached feedback snap1 hit" (and (/= fb1 0) (/= fb1 rt-col)) t)
+          (check "attached feedback snap2 reuses slot" fb2 fb1)
+          (check "attached feedback copies on every draw (total 5)" (trace-count "copy-image-rect") 5)
+          (incf hits 2))
+        (setf (gfx-ref g color-target count) 0
+              (gfx-ref g color-target 0 format) 0
+              (gfx-ref g attachment 0 address) 0
+              (gfx-ref g attachment 0 view) 0)
+
+        ;; 5. All-slices-RT 2D-array GPU slice copy (4 cascaded shadow slices):
+        ;;    first sample copies 4 slices; repeat sample copies 0; dirtying 1 slice refreshes 4 slices;
+        ;;    5-slice request (missing 5th slice) cleanly misses (returns 0).
+        (let ((arr1 (present-dx12gfx-rt-lookup p g #x30000000 512 512 1 4 1 nil nil r32f #x100000 s))
+              (arr2 (present-dx12gfx-rt-lookup p g #x30000000 512 512 1 4 1 nil nil r32f #x100000 s)))
+          (check "2D-array 4-slice RT hit" (/= arr1 0) t)
+          (check "2D-array repeat reuses same array image" arr2 arr1)
+          (check "2D-array memoized to 4 slice copies" (trace-count "copy-image-slice") 4)
+          (rtcache-mark-dirty rt-s2)
+          (let ((arr3 (present-dx12gfx-rt-lookup p g #x30000000 512 512 1 4 1 nil nil r32f #x100000 s)))
+            (check "2D-array refreshes on slice dirty" arr3 arr1)
+            (check "2D-array dirty refresh copies 4 slices (total 8)" (trace-count "copy-image-slice") 8))
+          (check "2D-array with missing 5th slice misses cleanly"
+                 (present-dx12gfx-rt-lookup p g #x30000000 512 512 1 5 1 nil nil r32f #x100000 s) 0)
+          (incf hits 3))
+
+        ;; 6. Multi-mip texture with eff-levels > 1 must miss (only eff-levels=1 hits RT level 0)
+        (check "eff-levels=4 misses RT lookup cleanly"
+               (present-dx12gfx-rt-lookup p g #x10000000 1920 1080 1 1 4 nil nil rgba8 0 s) 0)
+
+        ;; Deterministic performance-counter budget assertions
+        (let ((rect-copies (trace-count "copy-image-rect"))
+              (slice-copies (trace-count "copy-image-slice"))
+              (waits (trace-count "wait"))
+              (readbacks (trace-count "read-image-rect"))
+              (upload-bytes (- (pr-upload p) up0)))
+          (setq *present-dx12-trace* nil)
+          (check "zero upload bytes across all RT-lookup paths" upload-bytes 0)
+          (check "zero GPU waits across all RT-lookup paths" waits 0)
+          (check "zero CPU readbacks across all RT-lookup paths" readbacks 0)
+          (format t "perf: rt_hits=~D rect_copies=~D slice_copies=~D upload_bytes=~D waits=~D readbacks=~D~%"
+                  hits rect-copies slice-copies upload-bytes waits readbacks))))))
+
+(dx12-rt-lookup-perf-main)
