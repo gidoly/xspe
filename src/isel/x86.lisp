@@ -175,7 +175,7 @@
     (or *x86-scalar-tiles*
         (setq *x86-scalar-tiles*
               (append (mapcan #'x86-tile (remove-if #'x86-vector-form-p (isa.x86:x86-form-list)))
-                      (x86-cc-tiles) (x86-mode-carry-tiles :x86 :search-only nil)
+                      (x86-cc-tiles) (host-carry-tiles :x86 :search-only nil)
                       (remove-if-not #'x86-out-placed-p (x86-out-tiles))
                       ;; the scalar float forms on general registers, comparisons included (x86vec.lisp)
                       (x86-scalar-gpr-tiles)

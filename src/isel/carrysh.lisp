@@ -1,10 +1,9 @@
-;;;; carrysh.lisp - universal carry-chain and double-width shift tile derivation from DEFINSN, SAT-proved.
+;;;; carrysh.lisp - universal carry-chain and double-width shift tile derivation from host descriptions, SAT-proved.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Derivation of carry-chain tiles and double-width shift tiles from an ISA's DEFINSN semantics (GUEST-WRITES /
-;;;; SYMEXEC), each proved by SAT (PROVE-SAME). A host is named by its table: the table says its ISA (:ISA) and,
-;;;; where its own layer derives them another way (x86carry.lisp, from DEFX86), its :CARRY-CHAINS, :CARRY-TILES,
-;;;; :DSHIFT-TILES and :DSHIFT-PROOF.
+;;;; Derivation of carry-chain tiles, single-result carry tiles, and double-width shift tiles from a host's
+;;;; instruction description (DEFINSN via :ISA, or a host's :CARRY-FORMS table entry), each proved by SAT
+;;;; (PROVE-SAME). A host is named by its table alone.
 ;;;;
 ;;;; FUSE-WIDE-LIMB-CHAIN lays a split wide-guest expression (split.lisp) on a host's carry chains or double
 ;;;; shifts, with software carry on a host with no flags.
@@ -249,15 +248,211 @@
                                                         out))))
                                             (return))))))))))))))))))))))
 
+  ;; ---- universal bit-loop double-width shift derivation (SAT-proved) --------------------
+  ;; Unrolls constant-bound bit-by-bit (loop for i from A to/downto B do (setq ... (dpb ...)))
+  ;; bodies at concrete shift counts k in 0 .. W-1 and tracks bit slots in O(W) nodes so
+  ;; PROVE-SAME verifies the closed-form double-shift body bit-for-bit against the ISA spec.
+
+  (defun eval-bit-loop-dshift (body dest src1 src2 w k flag-names)
+    "symbolically evaluate bit-loop BODY at concrete shift count K (0 <= K < W), returning
+     the exact W-bit destination expression over (DEST SRC1), or nil"
+    (labels ((fold-int (x env)
+               (cond ((or (integerp x) (member x '(t nil))) (values x t))
+                     ((symbolp x)
+                      (let ((hit (assoc x env)))
+                        (if hit (values (cdr hit) t) (values nil nil))))
+                     ((and (consp x) (member (car x) '(+ - * wrap logand logior logxor ash = /= < <= > >=)))
+                      (let ((vals nil) (ok t))
+                        (dolist (a (cdr x))
+                          (multiple-value-bind (v ok1) (fold-int a env)
+                            (if ok1 (push v vals) (setq ok nil))))
+                        (if ok
+                            (values (apply (if (eq (car x) 'wrap) (lambda (bw v) (ldb (byte bw 0) v)) (car x))
+                                           (nreverse vals))
+                                    t)
+                            (values nil nil))))
+                     (t (values nil nil))))
+             (subst-val (x sym val)
+               (cond ((eq x sym) val)
+                     ((or (atom x) (eq (car x) 'quote)) x)
+                     (t (cons (subst-val (car x) sym val) (subst-val (cdr x) sym val)))))
+             (unroll (forms const-env)
+               (let ((env (mapcar (lambda (p) (cons (car p) (cdr p))) const-env)))
+                 (labels ((walk (x)
+                            (cond
+                              ((or (atom x) (eq (car x) 'quote)) x)
+                              ((eq (car x) 'progn) (cons 'progn (mapcar #'walk (cdr x))))
+                              ((and (eq (car x) 'let) (listp (second x)))
+                               (let ((saved (mapcar (lambda (p) (cons (car p) (cdr p))) env)))
+                                 (dolist (b (second x))
+                                   (when (and (consp b) (= (length b) 2))
+                                     (multiple-value-bind (v ok) (fold-int (second b) env)
+                                       (when ok (push (cons (first b) v) env)))))
+                                 (let ((res (list* 'let (second x) (mapcar #'walk (cddr x)))))
+                                   (setq env saved) res)))
+                              ((and (eq (car x) 'setq) (= (length x) 3) (symbolp (second x)))
+                               (multiple-value-bind (v ok) (fold-int (third x) env)
+                                 (if ok
+                                     (let ((hit (assoc (second x) env)))
+                                       (if hit (setf (cdr hit) v) (push (cons (second x) v) env))
+                                       (list 'setq (second x) v))
+                                     (progn (setq env (remove (second x) env :key #'car))
+                                            (list 'setq (second x) (walk (third x)))))))
+                              ((and (eq (car x) 'if) (>= (length x) 3))
+                               (multiple-value-bind (c ok) (fold-int (second x) env)
+                                 (if ok (if c (walk (third x)) (walk (fourth x))) (cons 'if (mapcar #'walk (cdr x))))))
+                              ((and (member (car x) '(when unless)) (>= (length x) 2))
+                               (multiple-value-bind (c ok) (fold-int (second x) env)
+                                 (if ok
+                                     (if (if (eq (car x) 'when) c (not c)) (cons 'progn (mapcar #'walk (cddr x))) nil)
+                                     (cons (car x) (mapcar #'walk (cdr x))))))
+                              ((and (eq (car x) 'loop) (>= (length x) 8)
+                                    (symbolp (second x)) (string= (symbol-name (second x)) "FOR")
+                                    (symbolp (third x))
+                                    (symbolp (fourth x)) (string= (symbol-name (fourth x)) "FROM")
+                                    (symbolp (sixth x)) (member (symbol-name (sixth x)) '("TO" "DOWNTO") :test #'string=)
+                                    (symbolp (eighth x)) (string= (symbol-name (eighth x)) "DO"))
+                               (let ((var (third x)) (dir (symbol-name (sixth x))) (lbody (nthcdr 8 x)))
+                                 (multiple-value-bind (a oka) (fold-int (fifth x) env)
+                                   (multiple-value-bind (b okb) (fold-int (seventh x) env)
+                                     (if (and oka okb (integerp a) (integerp b) (<= (abs (- a b)) 128))
+                                         (let ((steps nil))
+                                           (if (string= dir "TO")
+                                               (loop for i from a to b do
+                                                 (dolist (bf lbody) (push (walk (subst-val bf var i)) steps)))
+                                               (loop for i from a downto b do
+                                                 (dolist (bf lbody) (push (walk (subst-val bf var i)) steps))))
+                                           (when steps (cons 'progn (nreverse steps))))
+                                         x)))))
+                              (t (cons (car x) (mapcar #'walk (cdr x)))))))
+                   (mapcar #'walk forms)))))
+      (let ((unrolled (unroll body (list (cons src2 k))))
+            (bit-vecs (make-hash-table :test 'eq))
+            (scalars (list (cons src2 k)))
+            (ok t))
+        (flet ((init-bits (sym)
+                 (let ((v (make-array w)))
+                   (dotimes (i w v) (setf (aref v i) `(bit-at (wrap ,w ,sym) ,i))))))
+          (setf (gethash dest bit-vecs) (init-bits dest)
+                (gethash src1 bit-vecs) (init-bits src1))
+          (labels ((eval-bit (e)
+                     (if (and (consp e) (eq (car e) 'bit-at) (= (length e) 3) (symbolp (second e)))
+                         (multiple-value-bind (pos pok) (fold-int (third e) scalars)
+                           (let ((bv (gethash (second e) bit-vecs)))
+                             (if (and pok bv (integerp pos) (>= pos 0) (< pos w))
+                                 (aref bv pos)
+                                 (progn (setq ok nil) nil))))
+                         (progn (setq ok nil) nil)))
+                   (exec (form)
+                     (cond
+                       ((or (null form) (atom form) (member (car form) '(if when unless))) nil)
+                       ((eq (car form) 'progn) (dolist (s (cdr form)) (exec s)))
+                       ((and (eq (car form) 'let) (listp (second form)))
+                        (dolist (b (second form))
+                          (when (and (consp b) (= (length b) 2) (integerp (second b)))
+                            (push (cons (first b) (second b)) scalars)))
+                        (dolist (s (cddr form)) (exec s)))
+                       ((and (eq (car form) 'setq) (= (length form) 3) (symbolp (second form)))
+                        (let ((lhs (second form)) (rhs (third form)))
+                          (cond
+                            ((member (symbol-name lhs) flag-names :test #'string=) nil)
+                            ((integerp rhs) (push (cons lhs rhs) scalars))
+                            ((and (symbolp rhs) (gethash rhs bit-vecs))
+                             (let ((src (gethash rhs bit-vecs)) (dst (make-array w)))
+                               (dotimes (i w) (setf (aref dst i) (aref src i)))
+                               (setf (gethash lhs bit-vecs) dst)))
+                            ((and (consp rhs) (eq (car rhs) 'dpb) (= (length rhs) 4)
+                                  (consp (third rhs)) (eq (car (third rhs)) 'byte) (eql (second (third rhs)) 1)
+                                  (symbolp (fourth rhs)) (gethash (fourth rhs) bit-vecs))
+                             (multiple-value-bind (pos pok) (fold-int (third (third rhs)) scalars)
+                               (let ((bval (eval-bit (second rhs))) (bv (gethash (fourth rhs) bit-vecs)))
+                                 (if (and pok (integerp pos) (>= pos 0) (< pos w) bval)
+                                     (progn
+                                       (unless (eq lhs (fourth rhs))
+                                         (let ((cp (make-array w)))
+                                           (dotimes (i w) (setf (aref cp i) (aref bv i)))
+                                           (setf (gethash lhs bit-vecs) cp)
+                                           (setq bv cp)))
+                                       (setf (aref bv pos) bval))
+                                     (setq ok nil)))))
+                            (t (setq ok nil))))))))
+            (dolist (s unrolled) (exec s))
+            (let ((out-bv (and ok (gethash dest bit-vecs))))
+              (when out-bv
+                `(wrap ,w (logior ,@(loop for i below w
+                                          collect (if (= i 0) (aref out-bv 0) `(ash ,(aref out-bv i) ,i))))))))))))
+
+  (defun verify-bit-loop-dshift (body dest src1 src2 dir w flag-names counts)
+    "SAT-prove bit-loop BODY equals DSHIFT-CLOSED-BODY(DIR, W) for every count k in COUNTS -> (values proved total)"
+    (let ((proved 0) (total (length counts)))
+      (dolist (k counts (values proved total))
+        (let* ((raw (eval-bit-loop-dshift body dest src1 src2 w k flag-names))
+               (closed (simp (dshift-closed-body dir w dest src1 k)))
+               (res (and raw (prove-same raw closed :fields (list (cons dest w) (cons src1 w)) :reg-width w))))
+          (when (and res (eq (car res) :proved)) (incf proved))))))
+
+  (defvar *form-dshift-cache* (make-hash-table :test 'equal)
+    "cache of cache-key -> derived bit-loop double-width shift tiles")
+
+  (defun form-bit-loop-dshift-tiles (desc &key prove-counts)
+    "derive SAT-proved double-width shift tiles from a host's :CARRY-FORMS descriptor DESC"
+    (let* ((cache-key (getf desc :cache-key))
+           (hit (and (null prove-counts) (gethash cache-key *form-dshift-cache*))))
+      (if hit
+          hit
+          (let ((name-fn (getf desc :name))
+                (body-fn (getf desc :body))
+                (ops-fn (getf desc :ops))
+                (flag-names (getf desc :flag-names))
+                (out nil))
+            (dolist (f (getf desc :forms))
+              (let ((body (funcall body-fn f))
+                    (ops (funcall ops-fn f)))
+                (when (and body (= (length ops) 3)
+                           (fifth (first ops)) (member (second (first ops)) '(32 64))
+                           (fifth (second ops)) (eql (second (second ops)) (second (first ops)))
+                           (or (sixth (third ops)) (and (fifth (third ops)) (seventh (third ops))))
+                           (tree-has 'loop body) (tree-has 'dpb body))
+                  (let* ((dest (first (first ops))) (src1 (first (second ops))) (src2 (first (third ops)))
+                         (w (second (first ops))) (cw (if (= w 64) 6 5))
+                         (okinds (mapcar #'fourth ops)))
+                    (when (every #'identity okinds)
+                      (let ((dir (dolist (d '(:left :right) nil)
+                                   (multiple-value-bind (p tot)
+                                       (verify-bit-loop-dshift body dest src1 src2 d w flag-names '(1))
+                                     (when (= p tot) (return d))))))
+                        (when dir
+                          (let ((check-ks (or prove-counts (if (= w 64) '(0 1 7 31 32 63) '(0 1 7 15 16 31)))))
+                            (multiple-value-bind (p tot)
+                                (verify-bit-loop-dshift body dest src1 src2 dir w flag-names check-ks)
+                              (when (= p tot)
+                                (let ((fixed (loop for o in ops when (seventh o) collect (seventh o))))
+                                  (push (list :op (funcall name-fn f)
+                                              :rkind :i64
+                                              :dshift dir
+                                              :dshift-width w
+                                              :cover-only t
+                                              :search-only t
+                                              :params (list dest src1 src2)
+                                              :okinds okinds
+                                              :fixed fixed
+                                              :body (dshift-closed-body dir w dest src1 `(wrap ,cw ,src2))
+                                              :proved-counts check-ks
+                                              :bit-loop (list body dest src1 src2 w flag-names))
+                                        out))))))))))))
+            (let ((res (nreverse out)))
+              (unless prove-counts (setf (gethash cache-key *form-dshift-cache*) res))
+              res)))))
+
   (defun prove-dshift-tile (tile &key host-isa full-counts)
-    "exhaustively SAT-prove double-shift TILE against its underlying DEFX86 or DEFINSN semantics.
-     For DEFX86 forms, proves every count 0..W-1 when FULL-COUNTS is true (else edge counts).
+    "exhaustively SAT-prove double-shift TILE against its underlying instruction semantics.
+     For bit-loop forms, proves every count 0..W-1 when FULL-COUNTS is true (else edge counts).
      Returns (:proved count) or (:refuted ...)."
     (let ((w (getf tile :dshift-width))
           (dir (getf tile :dshift))
-          (insn-name (getf tile :insn)))
+          (insn-name (getf tile :insn))
+          (bl (getf tile :bit-loop)))
       (cond
-        ;; DEFINSN tile (e.g. A64 EXTR)
         (insn-name
          (let* ((wb (integer-length (1- w)))
                 (raw (getf tile :raw))
@@ -268,34 +463,37 @@
                                  :assume (when (> cmin 0) `(and (>= k ,cmin) (< k ,w)))
                                  :reg-width w :isa host-isa)))
            (if (eq (car res) :proved) (list :proved 1) res)))
-        ;; a host layer's own (x86carry.lisp: SHLD/SHRD)
-        (t
-         (let ((ks (if full-counts
-                       (loop for k below w collect k)
-                       (or (getf tile :proved-counts) '(0 1 7 15 16 31)))))
-           (dolist (e *isel-host-entries* (list :unsupported (getf tile :op)))
-             (when (eq (second e) :dshift-proof)
-               (let ((r (funcall (third e) tile ks)))
-                 (when r (return r))))))))))
+        (bl
+         (destructuring-bind (body dest src1 src2 bw flag-names) bl
+           (let ((ks (if full-counts
+                         (loop for k below bw collect k)
+                         (or (getf tile :proved-counts) '(0 1 7 15 16 31)))))
+             (multiple-value-bind (p tot) (verify-bit-loop-dshift body dest src1 src2 dir bw flag-names ks)
+               (if (= p tot) (list :proved p) (list :refuted p tot))))))
+        (t (list :unsupported (getf tile :op))))))
 
   (defun host-fact (host key)
     "KEY of HOST's table (DEFINE-ISEL-HOST, DEFINE-ISEL-HOST-ENTRY), nil when it has none"
     (let ((e (find-if (lambda (e) (and (eq (first e) host) (eq (second e) key))) *isel-host-entries*)))
       (if e (third e) (getf (cdr (assoc host *isel-hosts*)) key))))
 
-  (defun host-derived (host key derive)
-    "what HOST's own layer derives under KEY of its table (x86carry.lisp, from DEFX86), a function of the host's name;
-     else DERIVE of the DEFINSN ISA its table names (:ISA), when that ISA has flags"
-    (let ((own (host-fact host key))
-          (isa (host-fact host :isa)))
-      (cond (own (funcall own host))
-            ((and isa (some (lambda (f) (or (eq (core::rf-role f) :flags) (core::rf-fields f)))
-                            (core::find-regs isa nil)))
-             (funcall derive isa)))))
+  (defun host-carry-desc (host)
+    "HOST's :CARRY-FORMS descriptor if its table supplies one, else nil"
+    (let ((fn (host-fact host :carry-forms)))
+      (when fn (funcall fn host))))
+
+  (defun host-has-flags-isa (host)
+    "HOST's :ISA when that ISA declares flags, else nil"
+    (let ((isa (host-fact host :isa)))
+      (when (and isa (some (lambda (f) (or (eq (core::rf-role f) :flags) (core::rf-fields f)))
+                           (core::find-regs isa nil)))
+        isa)))
 
   (defun host-dshift-tiles (host)
     "the SAT-proved double-width shift tiles of HOST, a host table's name"
-    (host-derived host :dshift-tiles #'definsn-dshift-tiles))
+    (let ((desc (host-carry-desc host)))
+      (cond (desc (form-bit-loop-dshift-tiles desc))
+            ((host-has-flags-isa host) (definsn-dshift-tiles (host-fact host :isa))))))
 
   ;; ---- universal SAT-proved carry-chain pair derivation (DEFX86 & DEFINSN) --------------
   ;; A carry-chain entry describes a SAT-proved two-limb (or chained middle-limb) pair
@@ -437,61 +635,269 @@
                                        do (push (list insn w (first rsrcs) (second rsrcs) ve e place nil fix)
                                                 producers)))))))))))))))))
 
+  (defun prove-carry-chains (host producers consumers &key isa)
+    "SAT-prove multi-limb carry chains from candidate lists PRODUCERS and CONSUMERS, each entry
+     (op-name width leaf0 leaf1 clean-v clean-c carry-flag reads-cf fix field0 field1)"
+    (let* ((widths (sort (remove-duplicates (mapcar #'second producers)) #'<))
+           (ordered-cons (stable-sort (copy-list consumers)
+                                      (lambda (a b) (and (sixth a) (not (sixth b))))))
+           (out nil))
+      (dolist (w widths (nreverse out))
+        (dolist (kind '(:add :sub))
+          (dolist (chained '(nil t))
+            (block found
+              (dolist (p producers)
+                (when (and (= (second p) w) (eq (eighth p) chained))
+                  (dolist (c ordered-cons)
+                    (when (and (= (second c) w) (equal (seventh p) (seventh c)))
+                      (dolist (lo-ord '((0 1) (1 0)))
+                        (dolist (hi-ord '((0 1) (1 0)))
+                          (let* ((p0 (if (= (first lo-ord) 0) (third p) (fourth p)))
+                                 (p1 (if (= (second lo-ord) 0) (third p) (fourth p)))
+                                 (c0 (if (= (first hi-ord) 0) (third c) (fourth c)))
+                                 (c1 (if (= (second hi-ord) 0) (third c) (fourth c)))
+                                 (pf0 (if (= (first lo-ord) 0) (tenth p) (nth 10 p)))
+                                 (pf1 (if (= (second lo-ord) 0) (tenth p) (nth 10 p)))
+                                 (cf0 (if (= (first hi-ord) 0) (tenth c) (nth 10 c)))
+                                 (cf1 (if (= (second hi-ord) 0) (tenth c) (nth 10 c)))
+                                 (lo-sub (list (cons p0 'lo-a) (cons p1 'lo-b)))
+                                 (hi-sub (list (cons c0 'hi-a) (cons c1 'hi-b)))
+                                 (pr (prove-carry-chain-pair kind w
+                                                             (sublis lo-sub (fifth p) :test #'equal)
+                                                             (sublis lo-sub (sixth p) :test #'equal)
+                                                             (sublis hi-sub (fifth c) :test #'equal)
+                                                             (and (sixth c) (sublis hi-sub (sixth c) :test #'equal))
+                                                             :isa isa :chained-in chained)))
+                            (when pr
+                              (push (append (list :host host :kind kind :width w
+                                                  :carry-flag (seventh p)
+                                                  :chained-in chained
+                                                  :chained-out (getf pr :chained-out)
+                                                  :lo-op (first p)
+                                                  :hi-op (first c))
+                                            (when pf0
+                                              (list :lo-fields (list pf0 pf1)
+                                                    :hi-fields (list cf0 cf1)
+                                                    :lo-fixed (ninth p)
+                                                    :hi-fixed (ninth c)))
+                                            (list :lo-body (getf pr :lo-body)
+                                                  :hi-body (getf pr :hi-body)
+                                                  :cout-body (getf pr :cout-body)
+                                                  :proved t))
+                                    out)
+                              (return-from found)))))))))))))))
+
   (defvar *definsn-carry-cache* (make-hash-table :test 'eq)
     "cache of ISA -> derived SAT-proved carry chains")
 
   (defun definsn-carry-chains (isa)
-    "derive SAT-proved multi-limb carry chains (e.g. A64 ADDS+ADC/ADCS, SUBS+SBC/SBCS at 32/64-bit;
-     PPU addc+adde, subfc+subfe at 64-bit) strictly from ISA's DEFINSN GUEST-WRITES semantics"
+    "derive SAT-proved multi-limb carry chains strictly from ISA's DEFINSN GUEST-WRITES semantics"
     (or (gethash isa *definsn-carry-cache*)
         (setf (gethash isa *definsn-carry-cache*)
               (multiple-value-bind (producers consumers) (definsn-carry-candidates isa)
-                (let* ((widths (sort (remove-duplicates (mapcar #'second producers)) #'<))
-                       (out nil))
-                  (dolist (w widths (nreverse out))
-                    (dolist (kind '(:add :sub))
-                      (dolist (chained '(nil t))
-                        (block found
-                          ;; Prefer flag-setting consumer (ADCS/SBCS/adde/subfe) when chained-out is useful,
-                          ;; or any SAT-proved consumer; test both operand orders (a,b) and (b,a) so
-                          ;; reversed-operand ISAs (PowerPC subfc/subfe: rb - ra) work automatically!
-                          (let ((ordered-cons (stable-sort (copy-list consumers)
-                                                           (lambda (a b) (and (sixth a) (not (sixth b)))))))
-                            (dolist (p producers)
-                              (when (and (= (second p) w) (eq (eighth p) chained))
-                                (dolist (c ordered-cons)
-                                  (when (and (= (second c) w) (equal (seventh p) (seventh c)))
-                                    (dolist (lo-ord '((0 1) (1 0)))
-                                      (dolist (hi-ord '((0 1) (1 0)))
-                                        (let* ((p0 (if (= (first lo-ord) 0) (third p) (fourth p)))
-                                               (p1 (if (= (second lo-ord) 0) (third p) (fourth p)))
-                                               (c0 (if (= (first hi-ord) 0) (third c) (fourth c)))
-                                               (c1 (if (= (second hi-ord) 0) (third c) (fourth c)))
-                                               (lo-sub (list (cons (list :reg p0) 'lo-a) (cons (list :reg p1) 'lo-b)))
-                                               (hi-sub (list (cons (list :reg c0) 'hi-a) (cons (list :reg c1) 'hi-b)))
-                                               (pr (prove-carry-chain-pair kind w
-                                                                           (sublis lo-sub (fifth p) :test #'equal)
-                                                                           (sublis lo-sub (sixth p) :test #'equal)
-                                                                           (sublis hi-sub (fifth c) :test #'equal)
-                                                                           (and (sixth c) (sublis hi-sub (sixth c) :test #'equal))
-                                                                           :isa isa :chained-in chained)))
-                                          (when pr
-                                            (push (list :host isa :kind kind :width w
-                                                        :carry-flag (seventh p)
-                                                        :chained-in chained
-                                                        :chained-out (getf pr :chained-out)
-                                                        :lo-op (insn-name (first p))
-                                                        :hi-op (insn-name (first c))
-                                                        :lo-fields (list p0 p1)
-                                                        :hi-fields (list c0 c1)
-                                                        :lo-fixed (ninth p)
-                                                        :hi-fixed (ninth c)
-                                                        :lo-body (getf pr :lo-body)
-                                                        :hi-body (getf pr :hi-body)
-                                                        :cout-body (getf pr :cout-body)
-                                                        :proved t)
-                                                  out)
-                                            (return-from found)))))))))))))))))))
+                (flet ((norm (c)
+                         (list (insn-name (first c)) (second c)
+                               (list :reg (third c)) (list :reg (fourth c))
+                               (fifth c) (sixth c) (seventh c) (eighth c) (ninth c)
+                               (third c) (fourth c))))
+                  (prove-carry-chains isa (mapcar #'norm producers) (mapcar #'norm consumers) :isa isa))))))
+
+  ;; ---- universal form-set carry-chain and single-result carry-tile derivation -----------
+
+  (defun form-carry-shape (x)
+    "normalise nested sums and strip redundant w-bit sexts on carry/overflow tile expressions, then SIMP"
+    (labels ((shape (e)
+               (cond ((or (atom e) (eq (car e) 'quote)) e)
+                     (t (let ((e (cons (car e) (mapcar #'shape (cdr e)))))
+                          (cond
+                            ((eq (car e) '+) (cons '+ (flatten-args '+ (cdr e))))
+                            ((and (member (car e) '(carry-out borrow-out add-overflow sub-overflow))
+                                  (>= (length e) 4) (integerp (second e)))
+                             (let ((w (second e)))
+                               (list* (car e) w
+                                      (mapcar (lambda (a)
+                                                (if (and (consp a) (eq (car a) 'sext) (= (length a) 3) (eql (second a) w))
+                                                    (third a) a))
+                                              (cddr e)))))
+                            (t e)))))))
+      (simp (shape x))))
+
+  (defun form-carry-results (desc f &optional dw)
+    "-> ((name expr width) ...) of scalar register form F under :CARRY-FORMS descriptor DESC"
+    (let* ((gpr-w (getf desc :gpr-width))
+           (dw (or dw gpr-w))
+           (ops (funcall (getf desc :ops) f))
+           (cf-name (getf desc :carry-flag))
+           (of-name (getf desc :overflow-flag))
+           (imp-gprs (getf desc :implicit-gprs)))
+      (multiple-value-bind (w env)
+          (symexec (funcall (getf desc :body) f) (mapcar (lambda (o) (cons (first o) (first o))) ops))
+        (unless (some (lambda (p) (or (eq (car p) :unsupported)
+                                      (and (consp (car p)) (eq (car (car p)) :effect))))
+                      w)
+          (let ((narrow (loop for o in ops
+                              when (and (fifth o) (< (second o) gpr-w) (not (member (third o) '(:w :rw))))
+                                collect (cons (first o) `(wrap ,(second o) ,(first o)))))
+                (*uwidth-leaf* (lambda (x)
+                                 (and (symbolp x)
+                                      (or (find x ops :key #'first)
+                                          (member (symbol-name x) imp-gprs :test #'string=))
+                                      gpr-w)))
+                (out nil))
+            (flet ((tidy (e width)
+                     (form-carry-shape
+                      (strip-operand-wraps (simp (if (= width 1) e `(wrap ,gpr-w ,e)))
+                                           (mapcar #'first ops))))
+                   (usable (e) (and e (not (eq e :unknown)) (not (mentions-p e '(:unknown)))
+                                    (notany (lambda (s) (string= (symbol-name s) "UNDEFINED"))
+                                            (flatten-symbols e)))))
+              (dolist (o ops)
+                (when (and (member (third o) '(:w :rw)) (fifth o)
+                           (or (eql (second o) dw) (and (= dw 64) (eql (second o) 32))))
+                  (let ((e (second (assoc (first o) env))))
+                    (when (and (usable e) (not (eq e (first o))))
+                      (let ((e (sublis narrow e)))
+                        (when (< (second o) gpr-w)
+                          (setq e `(wrap ,(second o) ,(sublis (list (cons (first o) `(wrap ,(second o) ,(first o)))) e))))
+                        (push (list (first o) (tidy e gpr-w) gpr-w) out))))))
+              (loop for (k . v) in w
+                    when (symbolp k)
+                      do (cond ((and (member (symbol-name k) imp-gprs :test #'string=) (usable v))
+                                (push (list k (tidy (sublis narrow v) gpr-w) gpr-w) out))
+                               ((and (or (string= (symbol-name k) cf-name)
+                                         (and of-name (string= (symbol-name k) of-name)))
+                                     (usable v))
+                                (push (list k (tidy (sublis narrow v) 1) 1) out))))
+              (nreverse out)))))))
+
+  (defvar *form-carry-chain-cache* (make-hash-table :test 'equal)
+    "cache of cache-key -> derived SAT-proved carry chains")
+
+  (defun form-carry-chains (desc host)
+    "derive SAT-proved multi-limb carry chains from a host's :CARRY-FORMS descriptor DESC"
+    (let* ((cache-key (getf desc :cache-key))
+           (hit (gethash cache-key *form-carry-chain-cache*)))
+      (if hit
+          hit
+          (let* ((gpr-w (getf desc :gpr-width))
+                 (widths (remove-if (lambda (w) (> w gpr-w)) '(8 16 32 64)))
+                 (name-fn (getf desc :name))
+                 (ops-fn (getf desc :ops))
+                 (reg-p (getf desc :reg-form-p))
+                 (free-p (getf desc :free-flags-p))
+                 (cf-name (getf desc :carry-flag))
+                 (producers nil)
+                 (consumers nil))
+            (flet ((cf-sym-p (x) (and (symbolp x) (string= (symbol-name x) cf-name))))
+              (dolist (f (getf desc :forms))
+                (when (funcall reg-p f)
+                  (let ((ops (funcall ops-fn f)))
+                    (when (and (= (length ops) 2)
+                               (fifth (first ops)) (fifth (second ops))
+                               (member (second (first ops)) widths)
+                               (eql (second (first ops)) (second (second ops)))
+                               (member (third (first ops)) '(:w :rw)))
+                      (let* ((w (second (first ops)))
+                             (rs (form-carry-results desc f (if (< w 32) w gpr-w)))
+                             (vr (find (first (first ops)) rs :key #'first))
+                             (cfr (find-if #'cf-sym-p rs :key #'first)))
+                        (when (and vr cfr)
+                          (let* ((ve (second vr)) (ce (second cfr))
+                                 (cf-in-v (find-if #'cf-sym-p (flatten-symbols ve)))
+                                 (cf-in-c (find-if #'cf-sym-p (flatten-symbols ce)))
+                                 (reads-cf (or cf-in-v cf-in-c))
+                                 (clean-v (if cf-in-v (subst 'hw-cin cf-in-v ve) ve))
+                                 (clean-c (if cf-in-c (subst 'hw-cin cf-in-c ce) ce)))
+                            (when (and (not (funcall free-p clean-v)) (not (funcall free-p clean-c)))
+                              (let ((entry (list (funcall name-fn f) w (first (first ops)) (first (second ops))
+                                                 clean-v clean-c cf-name (and reads-cf t) nil nil nil)))
+                                (if reads-cf
+                                    (progn (push entry consumers) (push entry producers))
+                                    (push entry producers))))))))))))
+            (setf (gethash cache-key *form-carry-chain-cache*)
+                  (prove-carry-chains host (nreverse producers) (nreverse consumers)))))))
+
+  (defun form-carry-tiles (desc &key (search-only t))
+    "derive (:cf prod cons), (:cfout prod cons), (:ofout prod cons), (:cfout1 form), and
+     (:ofout1 form) tiles generically from a host's :CARRY-FORMS descriptor DESC"
+    (let ((gpr-w (getf desc :gpr-width))
+          (name-fn (getf desc :name))
+          (ops-fn (getf desc :ops))
+          (reg-p (getf desc :reg-form-p))
+          (only-flags-p (getf desc :only-flags-p))
+          (flag-vals-fn (getf desc :flag-values))
+          (free-p (getf desc :free-flags-p))
+          (cf-name (getf desc :carry-flag))
+          (of-name (getf desc :overflow-flag))
+          (imp-gprs (getf desc :implicit-gprs))
+          (extra (when search-only '(:search-only t)))
+          (producers nil) (consumers nil) (out nil))
+      (flet ((cf-sym-p (x) (and (symbolp x) (string= (symbol-name x) cf-name)))
+             (of-sym-p (x) (and of-name (symbolp x) (string= (symbol-name x) of-name)))
+             (imp-p (x) (and (symbolp x) (member (symbol-name x) imp-gprs :test #'string=))))
+        (dolist (p (getf desc :forms))
+          (when (funcall only-flags-p p)
+            (let ((cf (cdr (find-if #'cf-sym-p (funcall flag-vals-fn p) :key #'car))))
+              (when (and cf (notany (lambda (s) (string= (symbol-name s) "UNDEFINED")) (flatten-symbols cf))
+                         (not (funcall free-p cf)))
+                (push (cons p cf) producers)))))
+        (dolist (c (getf desc :forms))
+          (when (funcall reg-p c)
+            (let* ((rs (form-carry-results desc c))
+                   (v (find-if (lambda (r) (and (eql (third r) gpr-w) (not (imp-p (first r))))) rs))
+                   (cfo (find-if #'cf-sym-p rs :key #'first))
+                   (ofo (find-if #'of-sym-p rs :key #'first))
+                   (ops (funcall ops-fn c)))
+              (when (<= (length ops) 2)
+                (dolist (pair (list (cons :cfout1 cfo) (cons :ofout1 ofo)))
+                  (let* ((kind (car pair)) (r (cdr pair)) (e (and r (second r))))
+                    (when (and e (not (funcall free-p e))
+                               (notany #'imp-p (flatten-symbols e))
+                               (consp e) (member (car e) '(carry-out borrow-out add-overflow sub-overflow)))
+                      (let* ((params (remove-if-not (lambda (o) (mentions-p e (list (first o)))) ops))
+                             (okinds (mapcar #'fourth params)))
+                        (unless (find-if (lambda (tl) (and (eq (car (getf tl :op)) kind)
+                                                           (equal (getf tl :body) e)
+                                                           (equal (getf tl :okinds) okinds)))
+                                         out)
+                          (push (append (list :op (list kind (funcall name-fn c)) :rkind :i64 :cover-only t)
+                                        extra
+                                        (list :params (mapcar #'first params) :okinds okinds :body e))
+                                out)))))))
+              (when (and v (= (count-if (lambda (r) (eql (third r) gpr-w)) rs) 1)
+                         (let ((syms (flatten-symbols (second v))))
+                           (and (notany #'imp-p syms)
+                                (let ((cfs (find-if #'cf-sym-p syms)))
+                                  (and cfs (not (funcall free-p (subst 0 cfs (second v)))))))))
+                (push (list c (second v) (and cfo (second cfo)) (and ofo (second ofo))) consumers)))))
+        (dolist (p (reverse producers) (nreverse out))
+          (let* ((pops (funcall ops-fn (car p)))
+                 (rename (list (cons (first (first pops)) 'pa) (cons (first (second pops)) 'pb)))
+                 (cfv (sublis rename (cdr p)))
+                 (pkinds (mapcar #'fourth pops)))
+            (dolist (c (reverse consumers))
+              (destructuring-bind (cf ve co oo) c
+                (let* ((cops (funcall ops-fn cf))
+                       (put (lambda (e)
+                              (let ((cfs (find-if #'cf-sym-p (flatten-symbols e))))
+                                (form-carry-shape (simp (sublis (list (cons cfs cfv)) e)))))))
+                  (flet ((add (kind e)
+                           (let* ((cparams (remove-if-not (lambda (o) (mentions-p e (list (first o)))) cops))
+                                  (okinds (append pkinds (mapcar #'fourth cparams))))
+                             (unless (or (funcall free-p e)
+                                         (find-if (lambda (tl) (and (eq (car (getf tl :op)) kind)
+                                                                    (equal (getf tl :body) e)
+                                                                    (equal (getf tl :okinds) okinds)))
+                                                  out))
+                               (push (append (list :op (list kind (funcall name-fn (car p)) (funcall name-fn cf))
+                                                   :rkind :i64 :cover-only t)
+                                             extra
+                                             (list :params (append '(pa pb) (mapcar #'first cparams))
+                                                   :okinds okinds :body e))
+                                     out)))))
+                    (add :cf (funcall put ve))
+                    (when co (add :cfout (funcall put co)))
+                    (when oo (add :ofout (funcall put oo))))))))))))
 
   (defun definsn-carry-tiles (isa)
     "turn ISA's derived SAT-proved DEFINSN carry chains into matcher tiles (:cf-chain lo hi w kind)
@@ -513,11 +919,15 @@
 
   (defun host-carry-chains (host)
     "the SAT-proved carry-chain descriptors of HOST, a host table's name; nil on a host with no flags"
-    (host-derived host :carry-chains #'definsn-carry-chains))
+    (let ((desc (host-carry-desc host)))
+      (cond (desc (form-carry-chains desc host))
+            ((host-has-flags-isa host) (definsn-carry-chains (host-fact host :isa))))))
 
-  (defun host-carry-tiles (host)
+  (defun host-carry-tiles (host &key (search-only t))
     "the single-result carry tiles of HOST, a host table's name"
-    (host-derived host :carry-tiles #'definsn-carry-tiles))
+    (let ((desc (host-carry-desc host)))
+      (cond (desc (form-carry-tiles desc :search-only search-only))
+            ((host-has-flags-isa host) (definsn-carry-tiles (host-fact host :isa))))))
 
   ;; ---- universal wide-guest multi-limb fusion (carry chains & double-width shifts) ------
   ;; Given any wide guest expression (e.g. 64-bit PPU/MIPS/A64/R5900 or 128-bit SPU/VU

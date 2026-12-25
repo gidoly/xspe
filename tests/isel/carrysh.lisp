@@ -42,6 +42,15 @@
                     (getf ch :chained-in) (getf ch :chained-out)
                     (getf ch :lo-op) (getf ch :hi-op)))))
 
+      ;; Verify all carry/dshift derivation runs through carrysh.lisp (no per-host :carry-chains/:dshift-proof overrides)
+      (dolist (hk '(:i386 :x86))
+        (assert-csh (and (host-fact hk :carry-forms)
+                         (null (host-fact hk :carry-chains))
+                         (null (host-fact hk :carry-tiles))
+                         (null (host-fact hk :dshift-tiles))
+                         (null (host-fact hk :dshift-proof)))
+                    "~S should derive carry/dshift via unified :carry-forms in carrysh.lisp" hk))
+
       ;; a host no pass names, its table saying its ISA and no more
       (define-isel-host-entry :unlisted :isa 'isa.a64::a64)
       (assert-csh (equal (mapcar (lambda (c) (getf c :lo-op)) (host-carry-chains :unlisted))

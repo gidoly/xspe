@@ -40,8 +40,8 @@
 ;;;;    switch to MMX of that one storage, not its result: the tile is its
 ;;;;    result, and :storage (st) says what it holds.
 ;;;;
-;;;;  - carry pairs and double-width shifts: derived generically from DEFX86
-;;;;    semantics in x86carry.lisp ((:cf ...), (:cfout ...), (:ofout ...),
+;;;;  - carry pairs and double-width shifts: derived generically from host
+;;;;    semantics in carrysh.lisp ((:cf ...), (:cfout ...), (:ofout ...),
 ;;;;    (:cfout1 ...), (:ofout1 ...), SHLD/SHRD) and exposed via :search-tiles
 ;;;;    (I386-SEARCH-TILES).
 
@@ -197,8 +197,8 @@
   (defun i386-search-tiles ()
     "every tile of the build's model plus derived carry and double-shift tiles (:search-tiles)"
     (or *i386-search-tiles*
-        (setq *i386-search-tiles* (append (i386-all-tiles) (x86-mode-carry-tiles :i386)
-                                          (x86-dshift-tiles :i386)))))
+        (setq *i386-search-tiles* (append (i386-all-tiles) (host-carry-tiles :i386)
+                                          (host-dshift-tiles :i386)))))
 
   (defun i386-tiles ()
     "the tiles the recompiler emits: those with no MMX operand or result"
