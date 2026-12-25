@@ -49,6 +49,17 @@ set(XSPE_AMBERLITH_SWITCH_MODE "quick cpu kernel service display")
 # two minutes of CPU in each of the four builds. The whole run (nx hle) reports 861 cases before the families
 # and reaches them after about 410 billion instructions, close to an hour of CPU.
 set(XSPE_AMBERLITH_SWITCH_INSNS 20000000000)
+# Scoped per-bottleneck Switch perf suites (tests/amberlith/tests.cmake): each runs a single Amberlith
+# family with 'quick notime' and a 10x tighter instruction cap (2B default, overrideable via cache) so
+# individual CPU, kernel, audio, display, or GPU-presenter bottlenecks can be baselined in seconds across
+# any host GPU backend (XSPE_GPU=vk, dx12, mtl, sw).
+set(XSPE_AMBERLITH_SWITCH_PERF_INSNS 2000000000 CACHE STRING
+    "Instruction budget for scoped amberlith_*_perf_* bottleneck suites")
+set(XSPE_AMBERLITH_PERF_CPU_MODE "quick notime cpu")
+set(XSPE_AMBERLITH_PERF_KERNEL_MODE "quick notime kernel")
+set(XSPE_AMBERLITH_PERF_AUDIO_MODE "quick notime audio")
+set(XSPE_AMBERLITH_PERF_DISPLAY_MODE "quick notime display")
+set(XSPE_AMBERLITH_PERF_GRAPHICS_MODE "quick notime graphics")
 # The DS's card image and the GBA's ROM: the same release v1.30.0, which carries both with their .sha256.
 set(XSPE_AMBERLITH_NDS "amberlith-1.30.0.nds=91d5b323af32726d6e5c467de7df40a71d2e156f65c2b336814ccc756fd83a67")
 set(XSPE_AMBERLITH_GBA "amberlith-1.30.0.gba=90fe6853c697b356a7fe0aa93e65b3aa260d71c47aebd47b7a4e206f7f2e4e2b")

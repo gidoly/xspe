@@ -50,6 +50,7 @@ add_test(NAME amberlith_disc_check
 add_test(NAME amberlith_card_check
     COMMAND ${CMAKE_COMMAND} -DSCRIPT=${CMAKE_CURRENT_LIST_DIR}/card.cmake
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/amberlith_card_check -P ${CMAKE_CURRENT_LIST_DIR}/check.cmake)
+set_property(TEST amberlith_card_check APPEND PROPERTY LABELS "amberlith;perf")
 include(${PROJECT_SOURCE_DIR}/tests/input.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/release.cmake)
 set(amberlith_t ${CMAKE_CURRENT_LIST_DIR})
@@ -69,6 +70,30 @@ endfunction()
 function(amberlith_switch_test name image files)
     amberlith_card_test(${name} ${image} "${files}" "-DMODE=${XSPE_AMBERLITH_SWITCH_MODE}" -DFRAMES=36000
         -DINSNS=${XSPE_AMBERLITH_SWITCH_INSNS} -DTIMEOUT=600)
+endfunction()
+function(amberlith_switch_perf_suites prefix image files)
+    # Fast, independently runnable per-bottleneck Amberlith suites (cpu, kernel, audio, display, graphics).
+    # Each writes OUT/perf.txt and collects arch-neutral --stats=60 runtime counters without needing to run
+    # the full multi-minute suite; graphics runs on whichever host GPU backend XSPE_GPU targets (vk, dx12, mtl, sw).
+    foreach(suite IN ITEMS cpu kernel audio display graphics)
+        string(TOUPPER "${suite}" suite_up)
+        set(tname "${prefix}_perf_${suite}")
+        set(gpu_args "")
+        if(suite STREQUAL "graphics")
+            set(gpu_args -DGPU=1)
+        endif()
+        add_test(NAME ${tname}
+            COMMAND ${CMAKE_COMMAND} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}> "-DIMAGE=${image}" "-DFILES=${files}"
+                -DEXPECTED=${CMAKE_CURRENT_BINARY_DIR}/${tname}/unused.out -DOUT=${CMAKE_CURRENT_BINARY_DIR}/${tname}
+                "-DMODE=${XSPE_AMBERLITH_PERF_${suite_up}_MODE}" -DFRAMES=3600
+                -DINSNS=${XSPE_AMBERLITH_SWITCH_PERF_INSNS} -DTIMEOUT=180
+                ${gpu_args} "-DEXTRA_ARGS=--stats=60" -DPERF_REPORT=1 -DNO_GOLDEN=1 -P ${amberlith_t}/card.cmake)
+        set_tests_properties(${tname} PROPERTIES TIMEOUT 200)
+        set_property(TEST ${tname} APPEND PROPERTY LABELS "amberlith;perf")
+        if(suite STREQUAL "graphics")
+            set_tests_properties(${tname} PROPERTIES RUN_SERIAL TRUE SKIP_REGULAR_EXPRESSION "run: no presenter")
+        endif()
+    endforeach()
 endfunction()
 if(XSPE_MACHINE STREQUAL "ps1")
     xspe_test_input(XSPE_TEST_AMBERLITH_PS1_CUE FILEPATH
@@ -125,6 +150,7 @@ elseif(XSPE_MACHINE STREQUAL "nx")
         "Amberlith's NRO, amberlith-1.30.0.nro from ${XSPE_AMBERLITH_SWITCH_RELEASE}" amberlith_nx_nro)
     if(TARGET ${XSPE_PREFIX} AND XSPE_TEST_AMBERLITH_NRO_GIVEN)
         amberlith_switch_test(amberlith_nx_nro ${XSPE_TEST_AMBERLITH_NRO} "${XSPE_AMBERLITH_NRO}")
+        amberlith_switch_perf_suites(amberlith_nx ${XSPE_TEST_AMBERLITH_NRO} "${XSPE_AMBERLITH_NRO}")
     endif()
 elseif(XSPE_MACHINE STREQUAL "ounce")
     xspe_test_input(XSPE_TEST_AMBERLITH_OUNCE_EXEFS PATH
@@ -132,6 +158,7 @@ elseif(XSPE_MACHINE STREQUAL "ounce")
         amberlith_ounce_exefs)
     if(TARGET ${XSPE_PREFIX} AND XSPE_TEST_AMBERLITH_OUNCE_EXEFS_GIVEN)
         amberlith_switch_test(amberlith_ounce_exefs ${XSPE_TEST_AMBERLITH_OUNCE_EXEFS} "${XSPE_AMBERLITH_OUNCE}")
+        amberlith_switch_perf_suites(amberlith_ounce ${XSPE_TEST_AMBERLITH_OUNCE_EXEFS} "${XSPE_AMBERLITH_OUNCE}")
     endif()
 elseif(XSPE_MACHINE STREQUAL "vita")
     xspe_test_input(XSPE_TEST_AMBERLITH_VPK FILEPATH

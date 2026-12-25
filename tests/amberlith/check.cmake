@@ -34,7 +34,81 @@ if(rc EQUAL 0 OR NOT text MATCHES "no ${OUT}/disc.bin: tests/amberlith/release.c
     message(FATAL_ERROR "a missing file: rc ${rc}, no error naming it:\n${text}")
 endif()
 if(script_name STREQUAL "card.cmake")
-    message("${script_name}: another image: refused naming both sha256; a missing file: refused naming it")
+    # Stand-in binary verifying card.cmake's scoped perf mode: writes a synthetic report.jsonl,
+    # checks MODE file + EXTRA_ARGS + GPU (--headless) forwarding, and verifies PERF_REPORT=1 / NO_GOLDEN=1.
+    if(WIN32)
+        file(TO_NATIVE_PATH "${OUT}" _out_nat)
+        set(fake_kit "${OUT}/fakekit.cmd")
+        file(WRITE "${fake_kit}" "@echo off\r\n"
+            "echo %* > \"${_out_nat}\\fake_args.txt\"\r\n"
+            "if not exist \"${_out_nat}\\perf_ok\\fs\\nx\\sdmc\\amberlith\\run0\" mkdir \"${_out_nat}\\perf_ok\\fs\\nx\\sdmc\\amberlith\\run0\"\r\n"
+            "echo run0> \"${_out_nat}\\perf_ok\\fs\\nx\\sdmc\\amberlith\\last-run\"\r\n"
+            "copy /Y \"${_out_nat}\\card_report.jsonl\" \"${_out_nat}\\perf_ok\\fs\\nx\\sdmc\\amberlith\\run0\\report.jsonl\" >nul\r\n"
+            "exit /b 0\r\n")
+        set(fake_crash "${OUT}/fakecrash.cmd")
+        file(WRITE "${fake_crash}" "@echo off\r\n"
+            "if not exist \"${_out_nat}\\perf_crash\\fs\\nx\\sdmc\\amberlith\\run0\" mkdir \"${_out_nat}\\perf_crash\\fs\\nx\\sdmc\\amberlith\\run0\"\r\n"
+            "echo run0> \"${_out_nat}\\perf_crash\\fs\\nx\\sdmc\\amberlith\\last-run\"\r\n"
+            "copy /Y \"${_out_nat}\\crash_report.jsonl\" \"${_out_nat}\\perf_crash\\fs\\nx\\sdmc\\amberlith\\run0\\report.jsonl\" >nul\r\n"
+            "exit /b 0\r\n")
+    else()
+        set(fake_kit "${OUT}/fakekit")
+        file(WRITE "${fake_kit}" "#!/bin/sh\n"
+            "printf '%s\\n' \"$*\" > '${OUT}/fake_args.txt'\n"
+            "mkdir -p '${OUT}/perf_ok/fs/nx/sdmc/amberlith/run0'\n"
+            "printf 'run0\\n' > '${OUT}/perf_ok/fs/nx/sdmc/amberlith/last-run'\n"
+            "cp '${OUT}/card_report.jsonl' '${OUT}/perf_ok/fs/nx/sdmc/amberlith/run0/report.jsonl'\n"
+            "exit 0\n")
+        file(CHMOD "${fake_kit}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+        set(fake_crash "${OUT}/fakecrash")
+        file(WRITE "${fake_crash}" "#!/bin/sh\n"
+            "mkdir -p '${OUT}/perf_crash/fs/nx/sdmc/amberlith/run0'\n"
+            "printf 'run0\\n' > '${OUT}/perf_crash/fs/nx/sdmc/amberlith/last-run'\n"
+            "cp '${OUT}/crash_report.jsonl' '${OUT}/perf_crash/fs/nx/sdmc/amberlith/run0/report.jsonl'\n"
+            "exit 0\n")
+        file(CHMOD "${fake_crash}" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+    endif()
+    file(WRITE "${OUT}/card_report.jsonl"
+        "{\"type\":\"case\",\"suite\":\"graphics\",\"name\":\"clear\",\"tier\":\"exact\",\"result\":\"pass\"}\n"
+        "{\"type\":\"case\",\"suite\":\"graphics\",\"name\":\"blend\",\"tier\":\"exact\",\"result\":\"pass\"}\n"
+        "{\"type\":\"case\",\"suite\":\"graphics\",\"name\":\"tex\",\"tier\":\"exact\",\"result\":\"pass\"}\n"
+        "{\"type\":\"summary\",\"passed\":3,\"failed\":0,\"skipped\":0,\"crashed\":0}\n")
+    file(WRITE "${OUT}/crash_report.jsonl"
+        "{\"type\":\"case\",\"suite\":\"graphics\",\"name\":\"boom\",\"tier\":\"exact\",\"result\":\"crashed\"}\n"
+        "{\"type\":\"summary\",\"passed\":0,\"failed\":0,\"skipped\":0,\"crashed\":1}\n")
+    execute_process(COMMAND ${CMAKE_COMMAND} -DKIT=${fake_kit} -DIMAGE=${OUT}/disc.iso "-DFILES=disc.iso=${found}"
+        -DEXPECTED=${OUT}/unused.out -DOUT=${OUT}/perf_ok -DFRAMES=60 -DINSNS=1000000 -DTIMEOUT=10
+        "-DMODE=quick notime graphics" -DGPU=1 "-DEXTRA_ARGS=--stats=60" -DPERF_REPORT=1 -DNO_GOLDEN=1 -P ${SCRIPT}
+        RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "card.cmake scoped perf run failed (${rc}):\n${out}${err}")
+    endif()
+    file(READ "${OUT}/fake_args.txt" fargs)
+    if(NOT fargs MATCHES "--headless" OR NOT fargs MATCHES "--stats=60" OR NOT fargs MATCHES "--insns 1000000")
+        message(FATAL_ERROR "card.cmake did not forward --headless / --stats=60 / --insns: ${fargs}")
+    endif()
+    file(READ "${OUT}/perf_ok/fs/nx/sdmc/amberlith/mode" mode_txt)
+    if(NOT mode_txt MATCHES "quick notime graphics")
+        message(FATAL_ERROR "card.cmake mode file mismatch: ${mode_txt}")
+    endif()
+    if(NOT EXISTS "${OUT}/perf_ok/perf.txt")
+        message(FATAL_ERROR "card.cmake PERF_REPORT=1 did not write perf.txt")
+    endif()
+    file(READ "${OUT}/perf_ok/perf.txt" perf_txt)
+    if(NOT perf_txt MATCHES "mode=quick notime graphics" OR NOT perf_txt MATCHES "gpu=1"
+            OR NOT perf_txt MATCHES "cases=3" OR NOT perf_txt MATCHES "passed=3" OR NOT perf_txt MATCHES "crashed=0")
+        message(FATAL_ERROR "card.cmake perf.txt missing expected fields:\n${perf_txt}")
+    endif()
+    # Crashed case under NO_GOLDEN=1 must fail.
+    execute_process(COMMAND ${CMAKE_COMMAND} -DKIT=${fake_crash} -DIMAGE=${OUT}/disc.iso "-DFILES=disc.iso=${found}"
+        -DEXPECTED=${OUT}/unused.out -DOUT=${OUT}/perf_crash -DFRAMES=60 -DTIMEOUT=10
+        "-DMODE=quick notime graphics" -DGPU=1 -DPERF_REPORT=1 -DNO_GOLDEN=1 -P ${SCRIPT}
+        RESULT_VARIABLE crc OUTPUT_VARIABLE cout ERROR_VARIABLE cerr)
+    if(crc EQUAL 0)
+        message(FATAL_ERROR "card.cmake NO_GOLDEN=1 allowed crashed=1 to pass:\n${cout}${cerr}")
+    endif()
+    message("${script_name}: another image: refused naming both sha256; a missing file: refused naming it; "
+        "scoped perf mode: --headless/--stats forwarded, perf.txt written, crashed=1 refused")
     return()
 endif()
 # the stand-in binary: prints the file beside it, whatever it is given
