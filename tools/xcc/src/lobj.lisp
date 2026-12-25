@@ -270,7 +270,10 @@
            (case (ct size u)
              (1 49) (2 50) (4 52) (8 56)
              (t (if (= result 0) 105 0))))
-          ;; SysV leaves the bits of rax above a narrower result unset: the caller extends it by its class
+          ;; SysV leaves the bits of rax above a narrower result unset: the caller extends it by its class.
+          ;; On 32-bit targets, a 32-bit pointer returns in EAX alone (zero-extended like 'W'), leaving 'i'
+          ;; unambiguous for 64-bit integer returns (EDX:EAX on i386).
+          ((and (= result 1) (= (ct kind u) +ct-ptr+) (= (ct size u) 4)) 87) ; W
           ((and (= result 1) (ct-is-int u) (< (ct size u) 8))
            (let ((sg (ct-is-signed u)))
              (case (ct size u)

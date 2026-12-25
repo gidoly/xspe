@@ -1975,16 +1975,20 @@
   (rec-x86 (rec-form or.r/m64.r64) src dst 0 0)
   nil)
 
-(defun rec-aot-store-ret-hi (signed)
-  "on IA-32: store the high 32 bits of r0 (sign-extended from EAX if SIGNED=1, else 0)"
-  (declare (type u8 signed) (ignorable signed))
+(defun rec-aot-store-ret-hi (mode)
+  "on IA-32: store the high 32 bits of r0 (MODE 0=zero, 1=sign-extend EAX, 2=EDX for 64-bit EDX:EAX return)"
+  (declare (type u8 mode) (ignorable mode))
   (rec-host-case
     :x86-64 (nil)
-    :i386 ((if (= signed 1)
-               (progn (rec-mov 1 0)
-                      (rec-x86 (rec-form sar.r/m32.imm8) 0 1 0 31))
-               (rec-x86 (rec-form xor.r/m32.r32) 1 1 0 0))
-           (rec-store-gpr 256 1)))
+    :i386 ((cond ((= mode 2)
+                  (rec-store-gpr 256 2))
+                 ((= mode 1)
+                  (rec-mov 1 0)
+                  (rec-x86 (rec-form sar.r/m32.imm8) 0 1 0 31)
+                  (rec-store-gpr 256 1))
+                 (t
+                  (rec-x86 (rec-form xor.r/m32.r32) 1 1 0 0)
+                  (rec-store-gpr 256 1)))))
   nil)
 
 (defun rec-aot-emit-branch-z (reg nz target kind)

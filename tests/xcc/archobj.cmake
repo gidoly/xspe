@@ -51,3 +51,38 @@ endforeach()
 if(bad)
     message(FATAL_ERROR "${CBCAOT} ELF object check failed:\n${bad}")
 endif()
+# On 32-bit i386: verify 32-bit int, 32-bit ptr ('W'), and 64-bit EDX:EAX ('i') hcalls compile
+# while floating-point host-call args/returns refuse by name
+if(DEFINED XCC_TARGET AND XCC_TARGET STREQUAL "i386-sysv")
+    file(WRITE "${OUT}/hcall_ok.c"
+        "extern int host_puts(const char *s);\n"
+        "extern void *host_ptr(int n);\n"
+        "extern long long host_i64(int n);\n"
+        "int main(void) { return host_puts(\"hi\") + (host_ptr(4) != 0) + (int)(host_i64(1) >> 32); }\n")
+    execute_process(COMMAND "${XCC}" -t "${XCC_TARGET}" --native --exe "${OUT}/hcall_ok.exe" "${OUT}/hcall_ok.c" ${lib}
+        OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "xcc hcall_ok.c failed (${rc}):\n${o}${e}")
+    endif()
+    execute_process(COMMAND "${CBCAOT}" "${OUT}/hcall_ok.exe"
+        OUTPUT_FILE "${OUT}/hcall_ok.o" ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "${CBCAOT} unexpectedly refused integer/ptr/i64 hcall (${rc}):\n${e}")
+    endif()
+    function(check_i386_refuse tag sym code)
+        file(WRITE "${OUT}/${tag}.c" "${code}\n")
+        execute_process(COMMAND "${XCC}" -t "${XCC_TARGET}" --native --exe "${OUT}/${tag}.exe" "${OUT}/${tag}.c" ${lib}
+            OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+        if(NOT rc EQUAL 0)
+            message(FATAL_ERROR "xcc ${tag}.c failed (${rc}):\n${o}${e}")
+        endif()
+        execute_process(COMMAND "${CBCAOT}" "${OUT}/${tag}.exe"
+            OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
+        if(rc EQUAL 0 OR NOT "${o}${e}" MATCHES "${sym}")
+            message(FATAL_ERROR "${CBCAOT} failed to refuse ${tag} by name (rc=${rc}):\n${o}${e}")
+        endif()
+    endfunction()
+    check_i386_refuse(fp_arg host_fp_arg "extern int host_fp_arg(double x); int main(void) { return host_fp_arg(1.5); }")
+    check_i386_refuse(fp_ret host_fp_ret "extern double host_fp_ret(int x); int main(void) { return (int)host_fp_ret(1); }")
+    check_i386_refuse(f32_ret host_f32_ret "extern float host_f32_ret(int x); int main(void) { return (int)host_f32_ret(1); }")
+endif()

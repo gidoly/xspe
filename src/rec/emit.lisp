@@ -211,9 +211,9 @@
 (defun rec-aot-or-reg (dst src)
   "on 32-bit hosts: bitwise OR SRC into DST (used for 64-bit guest zero test in rec-aot-branch); unused on 64-bit"
   (declare (type u8 dst src) (ignore dst src)) nil)
-(defun rec-aot-store-ret-hi (signed)
-  "on 32-bit hosts: write the high 32 bits of r0 after a 32-bit integer hcall return (sign-extended if SIGNED=1, else 0)"
-  (declare (type u8 signed) (ignore signed)) nil)
+(defun rec-aot-store-ret-hi (mode)
+  "on 32-bit hosts: write the high 32 bits of r0 after an integer hcall return (MODE 0=zero, 1=sign-extend, 2=EDX)"
+  (declare (type u8 mode) (ignore mode)) nil)
 (defun rec-aot-atomic-p (op wc)
   "true when the host emitter handles atomic OP (#x24..#x2A) of width class WC natively (else delegated to aot_rec_step)"
   (declare (type u8 op wc))
