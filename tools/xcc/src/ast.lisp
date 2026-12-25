@@ -13,8 +13,8 @@
   (defparameter *ca-kinds*
     '("num" "fnum" "charlit" "str" "id" "call" "index" "member" "arrow" "postinc" "postdec" "preinc" "predec"
       "addr" "deref" "plus" "neg" "bnot" "lnot" "sizeof-e" "sizeof-t" "cast" "bin" "land" "lor" "cond" "assign"
-      "comma" "compound" "init" "block" "expr" "if" "while" "do" "for" "return" "break" "continue" "goto"
-      "label" "switch" "case" "default" "decl" "empty" "func" "gdecl" "typedef" "desig" "asm" "stmtexpr" "labaddr")))
+      "comma" "compound" "stmtexpr" "labaddr" "init" "block" "expr" "if" "while" "do" "for" "return" "break"
+      "continue" "goto" "label" "switch" "case" "default" "decl" "empty" "func" "gdecl" "typedef" "desig" "asm")))
 
 (macrolet ((kinds ()
              `(progn ,@(loop for name in *ca-kinds* for i from 0

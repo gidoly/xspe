@@ -221,6 +221,19 @@ static struct flags fold_d = {1, -380};
 /* a statement expression's value is made before its objects' cleanups run */
 static int cleaned;
 
+#define MAX2(a, b) ({ __typeof__(a) _a = (a); __typeof__(b) _b = (b); _a > _b ? _a : _b; })
+#define CLAMP(x, l, h) ({ __typeof__(x) _x = (x); MAX2(l, _x < (h) ? _x : (h)); })
+
+__attribute__((noinline)) static int
+nested_labaddr(int k)
+{
+	void *lp = ({ k; ({ &&nested_ok; }); });
+	goto *lp;
+	return 0;
+nested_ok:
+	return 1;
+}
+
 static void
 clean(int *p)
 {
@@ -273,8 +286,22 @@ gnucheck(int k)
 		i = once(4) ?: once(9);
 		sum = once(0) ?: once(9);
 		return i * 1000 + sum * 100 + evals;
-	default:
+	case 10:
 		return ({ struct old t = {1, 2, 3}; t; }).c + ({ struct old t = {4, 5, 6}; t; }).b * 10;
+	case 11: {
+		/* a statement expression ending in another statement expression or &&label keeps its type */
+		int k = 3;
+		double dv = 2.75;
+		double h = CLAMP(k, 1, 2);
+		int a = ({ k; ({ dv; }); });
+		int64_t c = ({ k; ({ -k; }); });
+		int d = 1 + ({ k; ({ k; }); });
+		int jumped = nested_labaddr(k);
+		return (uint64_t)(int)h * 10000 + (uint64_t)a * 1000 + (uint64_t)(c + 10) * 100 +
+		       (uint64_t)d * 10 + (uint64_t)jumped;
+	}
+	default:
+		return 0;
 	}
 }
 
@@ -310,4 +337,4 @@ check(int k)
 	}
 }
 
-const int ncheck = 27;
+const int ncheck = 28;
