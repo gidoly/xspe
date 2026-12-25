@@ -119,6 +119,48 @@
 ;; a store to a line of code is queued for the recompiler (above)
 (defmacro code-store (pa) `(build-case (:interp nil) (t (code-line-check ,pa))))
 
+(defun gc-ram-span-p (pa len)
+  "return 1 if [PA, PA+LEN) lies wholly inside MEM1, 2 if wholly inside Wii MEM2, else 0"
+  (declare (type u32 pa len))
+  (let ((end (+ (the u64 pa) len)))
+    (declare (type u64 end))
+    (cond ((= len 0) 0)
+          ((<= end +mem1-size+) 1)
+          ((and (= +gc-wii+ 1) (>= pa +mem2-base+) (<= end (+ +mem2-base+ +mem2-size+))) 2)
+          (t 0))))
+
+(defun gc-gx-touch-range (pa len)
+  "write back any GPU-kept GX copies overlapping [PA, PA+LEN) in MEM1 or Wii MEM2"
+  (declare (type u32 pa len))
+  (when (> len 0)
+    (let* ((pages (isa.gx:fl-host-pages *gx*))
+           (last (+ pa (- len 1)))
+           (i0 (if (< pa +mem1-size+)
+                   (ash pa -12)
+                   (+ (ash +mem1-size+ -12) (ash (- pa +mem2-base+) -12))))
+           (i1 (if (< last +mem1-size+)
+                   (ash last -12)
+                   (+ (ash +mem1-size+ -12) (ash (- last +mem2-base+) -12))))
+           (i i0)
+           (hit 0))
+      (declare (type u32 last i0 i1 i) (type u8 hit))
+      (loop while (<= i i1) do
+        (when (/= (aref pages i) 0)
+          (setq hit 1)
+          (return))
+        (setq i (+ i 1)))
+      (when (/= hit 0)
+        (isa.gx:gx-host-write-back *gx* pa len))))
+  nil)
+
+(defun gc-code-range (pa len)
+  "invalidate recompiled code lines overlapping [PA, PA+LEN) in MEM1"
+  (declare (type u32 pa len) (ignorable pa len))
+  (build-case
+    (:interp nil)
+    (t (when (> len 0) (code-range-check pa len))))
+  nil)
+
 ;;; physical accesses (the DMAs' too). GX's copies of MEM1 and MEM2 kept on the GPU are written back before an access to
 ;;; them. A memory answers an access that lies in it whole; no other one is cut at a line's end. The CPU's own come through
 ;;; the BATs (DATA-PA, below); one that misses them reads 0, and a write goes nowhere
