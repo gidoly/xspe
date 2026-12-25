@@ -48,12 +48,95 @@
             (funcall *dx12-cost-hook* iface method cls base)
             base))))
 
-  (defun dx12-class-price (cls)
+  (defun dx12-class-price (cls &optional iface method)
     (let ((entry (assoc cls *dx12-cost-classes*)))
       (unless entry
         (error "unknown DX12 cost class ~S (valid: ~{~S~^, ~})"
                cls (mapcar #'car *dx12-cost-classes*)))
-      (second entry)))
+      (let ((base (second entry)))
+        (if *dx12-cost-hook*
+            (funcall *dx12-cost-hook* iface method cls base)
+            base))))
+
+  (defun dx12-measured-command-ns (model command &key group counts)
+    "Measured CPU+GPU time in nanoseconds for host GPU COMMAND under MODEL (DEFVKCOST),
+     or nil when MODEL has no positive measurement for it."
+    (let* ((cpu (cost-command-price model command :group group :counts counts :metric :cpu))
+           (gpu (cost-command-price model command :group group :counts counts :metric :gpu))
+           (sum (+ (if (and (numberp cpu) (> cpu 0)) cpu 0.0d0)
+                   (if (and (numberp gpu) (> gpu 0)) gpu 0.0d0))))
+      (and (> sum 0.0d0) sum)))
+
+  (defun dx12-cost-hook-from-model (&optional (model *cost-gpu*))
+    "Build a *DX12-COST-HOOK* closure that prices D3D12 commands and :pipeline/:bake classes
+     from MODEL's measured GPU command fits normalized to one dynamic-state command.
+     Returns nil when MODEL has no measured command fits or no dynamic-state baseline;
+     unmeasured commands fall back to *DX12-COST-CLASSES*'s DEFAULT."
+    (let ((m (and model (find-cost-model model nil))))
+      (when (and m (costm-commands m))
+        (let ((dyn-ns (or (dx12-measured-command-ns m "vkCmdSetViewport")
+                          (dx12-measured-command-ns m "vkCmdSetScissor")
+                          (dx12-measured-command-ns m "vkCmdSetDepthTestEnable"))))
+          (when (and dyn-ns (> dyn-ns 0.0d0))
+            (lambda (iface method class default)
+              (declare (ignore iface))
+              (let ((ns (cond
+                          ((or (eq class :bake)
+                               (and method (or (string= method "CreateGraphicsPipelineState")
+                                               (string= method "CreateComputePipelineState"))))
+                           (or (dx12-measured-command-ns m "vkCreateGraphicsPipelines")
+                               5000000.0d0))
+                          ((or (eq class :pipeline)
+                               (and method (string= method "SetPipelineState")))
+                           (or (dx12-measured-command-ns m "vkCmdBindPipeline"
+                                                         :group "graphics, switch shaders trivial<->medium, +draw(3, 1px) [trivial|medium]")
+                               (dx12-measured-command-ns m "vkCmdBindPipeline")))
+                          ((and method (string= method "RSSetViewports"))
+                           (dx12-measured-command-ns m "vkCmdSetViewport"))
+                          ((and method (string= method "RSSetScissorRects"))
+                           (dx12-measured-command-ns m "vkCmdSetScissor"))
+                          ((and method (string= method "OMSetBlendFactor"))
+                           (dx12-measured-command-ns m "vkCmdSetBlendConstants"))
+                          ((and method (or (string= method "OMSetStencilRef")
+                                           (string= method "OMSetFrontAndBackStencilRef")))
+                           (dx12-measured-command-ns m "vkCmdSetStencilReference"))
+                          ((and method (string= method "RSSetDepthBias"))
+                           (dx12-measured-command-ns m "vkCmdSetDepthBias"))
+                          ((and method (string= method "IASetVertexBuffers"))
+                           (dx12-measured-command-ns m "vkCmdBindVertexBuffers"))
+                          ((and method (string= method "IASetIndexBuffer"))
+                           (dx12-measured-command-ns m "vkCmdBindIndexBuffer"))
+                          ((and method (or (string= method "SetGraphicsRootDescriptorTable")
+                                           (string= method "SetComputeRootDescriptorTable")))
+                           (dx12-measured-command-ns m "vkCmdBindDescriptorSets"))
+                          ((and method (or (string= method "SetGraphicsRoot32BitConstants")
+                                           (string= method "SetComputeRoot32BitConstants")))
+                           (dx12-measured-command-ns m "vkCmdPushConstants"))
+                          ((and method (or (string= method "BeginRenderPass")
+                                           (string= method "EndRenderPass")))
+                           (let ((pair (or (dx12-measured-command-ns m "vkCmdBeginRendering+End"
+                                                                     :group "1 color rgba8 + depth d32 1024, load/store")
+                                           (dx12-measured-command-ns m "vkCmdBeginRendering+End"))))
+                             (and pair (/ pair 2.0d0))))
+                          ((and method (string= method "DrawInstanced"))
+                           (or (dx12-measured-command-ns m "vkCmdDraw"
+                                                         :group "trivial, blend off, depth off"
+                                                         :counts '(:vertices 3 :pixels 1))
+                               (dx12-measured-command-ns m "vkCmdDraw")))
+                          ((and method (string= method "DrawIndexedInstanced"))
+                           (dx12-measured-command-ns m "vkCmdDrawIndexed"))
+                          ((and method (string= method "Dispatch"))
+                           (dx12-measured-command-ns m "vkCmdDispatch" :group "trivial" :counts '(:groups-of-64 1)))
+                          ((and method (string= method "ClearRenderTargetView"))
+                           (dx12-measured-command-ns m "vkCmdClearColorImage"))
+                          ((and method (string= method "ClearDepthStencilView"))
+                           (dx12-measured-command-ns m "vkCmdClearDepthStencilImage"))
+                          ((and method (string= method "ResourceBarrier"))
+                           (dx12-measured-command-ns m "vkCmdPipelineBarrier"))
+                          (t nil))))
+                (if (and ns (> ns 0.0d0))
+                    (max 1 (round (/ ns dyn-ns)))
+                    default))))))))
 
   (defun dx12-field-writers (group field)
     "every (iface method) command whose :writes includes (GROUP FIELD)"
@@ -112,7 +195,9 @@
              (unless pso-added
                (setq pso-added t)
                (let ((step (if pipeline-cached :pipeline :bake)))
-                 (incf cost (dx12-class-price step))
+                 (incf cost (if pipeline-cached
+                                (dx12-class-price :pipeline "ID3D12GraphicsCommandList" "SetPipelineState")
+                                (dx12-class-price :bake "ID3D12Device" "CreateGraphicsPipelineState")))
                  (pushnew step steps))
                (pushnew '("ID3D12GraphicsCommandList" "SetPipelineState") cmds :test #'equal)))
             (writers
@@ -251,3 +336,230 @@
                            (progn ,@(cdr matched))
                            ,fallback)
                       `(progn ,@(cdr matched))))))))))
+
+;;; ---- heterogeneous pass-planner host models (src/core/passplan.lisp) -----------------------------
+;;;
+;;; Direct3D 12 host cost models for the generalized pass planner (core:passplan-solve):
+;;;   - :dx12 discrete PCIe GPU (:memory :device) paired with host :cpu (:memory :host), with
+;;;           explicit host<->device upload/readback transfer latency + per-KiB PCIe bandwidth cost.
+
+(define-pass-host :dx12
+  :architecture :imr
+  :engines ((:cpu      :memory :host :pass-capable nil
+                       :ops (:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
+                       :base-cost 20 :launch-cost 0 :per-item-cost 24
+                       :op-item-cost ((:clear . 1) (:copy . 1) (:fill . 1) (:write-back . 1) (:shade-vp . 24) (:shade-fp . 24))
+                       :switch-cost 0 :async-with (:graphics :compute :copy))
+            (:graphics :memory :device :pass-capable t
+                       :ops (:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
+                       :base-cost 4 :op-cost ((:copy . 8) (:fill . 6))
+                       :launch-cost 60000 :per-item-cost 1 :op-item-cost ((:clear . 0) (:fill . 0) (:shade-vp . 1) (:shade-fp . 1))
+                       :switch-cost 15 :async-with (:cpu :copy))
+            (:compute  :memory :device :pass-capable nil
+                       :ops (:dispatch :dispatch-indirect :copy :fill :resolve :write-back :shade-vp :shade-fp)
+                       :base-cost 4 :op-cost ((:copy . 6) (:fill . 5))
+                       :launch-cost 55000 :per-item-cost 1 :op-item-cost ((:copy . 0) (:fill . 0) (:shade-vp . 1) (:shade-fp . 1))
+                       :switch-cost 15 :async-with (:cpu :copy))
+            (:copy     :memory :device :pass-capable nil
+                       :ops (:copy :fill :write-back)
+                       :base-cost 3 :launch-cost 35000 :per-item-cost 0
+                       :switch-cost 10 :async-with (:cpu :graphics :compute)))
+  :transfers ((:host   :device :launch 25000 :per-kib 80  :domains (:copy :host))
+              (:device :host   :launch 45000 :per-kib 90  :domains (:copy :host)))
+  :pass-cost (:begin 30 :end 30 :load-ram 40 :store-ram 40 :load-clear 6
+              :tile-read nil :pixel-interlock 12)
+  :barriers ((:dx12-barrier-color     :cost 16  :domains (:color))
+             (:dx12-barrier-depth     :cost 16  :domains (:depth))
+             (:dx12-barrier-tex       :cost 14  :domains (:texture))
+             (:dx12-barrier-uav       :cost 18  :domains (:shader))
+             (:dx12-barrier-vertex    :cost 12  :domains (:vertex))
+             (:dx12-barrier-transfer  :cost 14  :domains (:copy))
+             (:dx12-barrier-host      :cost 28  :domains (:host))
+             (:dx12-barrier-color-tex :cost 24  :domains (:color :texture))
+             (:dx12-barrier-depth-tex :cost 24  :domains (:depth :texture))
+             (:dx12-barrier-all       :cost 120 :domains (:all))))
+
+;;; ---- calibrated Direct3D 12 pass-host derivation (DEFCOSTMODEL + command fits + live probes) -----
+
+(defun dx12-pass-cpu-mhz (cpu-model cpu-mhz cpu-probe)
+  (cond
+    ((and cpu-probe (getf cpu-probe :ok)
+          (integerp (getf cpu-probe :cycle-fs)) (> (getf cpu-probe :cycle-fs) 0))
+     (max 1 (round 1000000000 (getf cpu-probe :cycle-fs))))
+    ((and (integerp cpu-mhz) (> cpu-mhz 0)) cpu-mhz)
+    ((and (boundp 'core::*cpu-clusters*) (symbol-value 'core::*cpu-clusters*))
+     (let ((best 0))
+       (dolist (c (symbol-value 'core::*cpu-clusters*) (if (> best 0) best 4000))
+         (let ((mhz (getf (cdr c) :clock-mhz)))
+           (when (and (integerp mhz) (> mhz best)) (setq best mhz))))))
+    (t
+     (let* ((m (and cpu-model (find-cost-model cpu-model nil)))
+            (mhz (and m (getf (costm-props m) :clock-mhz))))
+       (if (and (integerp mhz) (> mhz 0)) mhz 4000)))))
+
+(defun dx12-derive-pass-host-props (&key (gpu-model *cost-gpu*) (cpu-model *cost-cpu*)
+                                         cpu-mhz memory architecture link-mbps
+                                         cpu-probe gpu-probe)
+  "Derive a DEFINE-PASS-HOST property list in picoseconds for D3D12 from GPU-MODEL
+   (DEFCOSTMODEL + command fits), CPU-MODEL, and optional live CPU-PROBE / GPU-PROBE
+   measurements, with clean generic fallback when no measured command fits exist."
+  (let* ((gm (and gpu-model (find-cost-model gpu-model nil)))
+         (gprops (and gm (costm-props gm)))
+         (cm (and cpu-model (find-cost-model cpu-model nil)))
+         (gp-ok (and gpu-probe (getf gpu-probe :ok)))
+         (cp-ok (and cpu-probe (getf cpu-probe :ok)))
+         (shared-p (or (eq memory :shared)
+                       (and gp-ok (getf gpu-probe :uma))))
+         (arch (or architecture (getf gprops :architecture) :imr))
+         (gpu-mem (if shared-p :host :device))
+         ;; CPU physical timing (ps)
+         (mhz (dx12-pass-cpu-mhz cpu-model cpu-mhz cpu-probe))
+         (cyc-ps (/ 1000000.0d0 mhz))
+         (cpu-fadd-u (or (and cm (cost-kind-units cm :fadd)) 0.25d0))
+         (cpu-alu-u (or (and cm (cost-kind-units cm :alu)) 0.375d0))
+         (cpu-item-ps (cond
+                        ((and cp-ok (integerp (getf cpu-probe :item-fs)) (> (getf cpu-probe :item-fs) 0))
+                         (max 1 (round (getf cpu-probe :item-fs) 1000)))
+                        (t (max 1 (round (* 64.0d0 cpu-fadd-u cyc-ps))))))
+         (cpu-vp-ps (max 1 (round (* 48.0d0 cpu-fadd-u cyc-ps))))
+         (cpu-fp-ps (max 1 (round (* 80.0d0 cpu-fadd-u cyc-ps))))
+         (cpu-mem-ps (max 1 (round (* 4.0d0 cpu-alu-u cyc-ps))))
+         (cpu-base-ps (max 1 (round (* 20.0d0 cyc-ps))))
+         ;; GPU launch & throughput timing (ps)
+         (rt-ns (or (and gp-ok (integerp (getf gpu-probe :launch-fs)) (> (getf gpu-probe :launch-fs) 0)
+                         (/ (getf gpu-probe :launch-fs) 1000000.0d0))
+                    (and gm (costm-commands gm)
+                         (cost-command-price gm "vkWaitForFences"
+                                             :group "submit+wait round trip" :metric :cpu))
+                    (if shared-p 20000.0d0 60000.0d0)))
+         (launch-ps (max 1 (round (* rt-ns 1000.0d0))))
+         (copy-launch-ps (max 1 (round (* rt-ns 600.0d0))))
+         (gpu-op-fs (or (and gp-ok (integerp (getf gpu-probe :op-fs)) (> (getf gpu-probe :op-fs) 0)
+                             (getf gpu-probe :op-fs))
+                        (and gprops (integerp (getf gprops :fadd-fs)) (> (getf gprops :fadd-fs) 0)
+                             (getf gprops :fadd-fs))))
+         (disp-heavy-ns (and gm (costm-commands gm)
+                             (let ((d0 (cost-command-price gm "vkCmdDispatch" :group "heavy"
+                                                           :counts '(:groups-of-64 0) :metric :gpu))
+                                   (d1 (cost-command-price gm "vkCmdDispatch" :group "heavy"
+                                                           :counts '(:groups-of-64 1) :metric :gpu)))
+                               (and (numberp d0) (numberp d1) (> d1 d0) (- d1 d0)))))
+         (gpu-item-ps (cond
+                        (gpu-op-fs (max 1 (round (* 64 gpu-op-fs) 1000)))
+                        (disp-heavy-ns (max 1 (round (* disp-heavy-ns 1000.0d0) 64)))
+                        (t (if shared-p 200 16))))
+         ;; Recording / command overhead (ps)
+         (draw-base-ps (let ((ns (and gm (costm-commands gm)
+                                      (dx12-measured-command-ns gm "vkCmdDraw"
+                                                                :group "trivial, blend off, depth off"
+                                                                :counts '(:vertices 3 :pixels 1)))))
+                         (max 1 (round (* (or ns 50.0d0) 1000.0d0)))))
+         (disp-base-ps (let ((ns (and gm (costm-commands gm)
+                                      (dx12-measured-command-ns gm "vkCmdDispatch"
+                                                                :group "trivial"
+                                                                :counts '(:groups-of-64 1)))))
+                         (max 1 (round (* (or ns 50.0d0) 1000.0d0)))))
+         (copy-base-ps (let ((ns (and gm (costm-commands gm)
+                                      (dx12-measured-command-ns gm "vkCmdCopyBuffer"
+                                                                :group "src device-local"
+                                                                :counts '(:bytes 0)))))
+                         (max 1 (round (* (or ns 100.0d0) 1000.0d0)))))
+         (switch-ps (let ((ns (and gm (costm-commands gm)
+                                   (or (dx12-measured-command-ns gm "vkCmdBindPipeline"
+                                                                 :group "graphics, switch shaders trivial<->medium, +draw(3, 1px) [trivial|medium]")
+                                       (dx12-measured-command-ns gm "vkCmdBindPipeline")))))
+                      (max 1 (round (* (or ns 1500.0d0) 1000.0d0)))))
+         ;; Host <-> Device transfer cost (ps/KiB), omitted for unified memory
+         (copy-mbps (or (and gp-ok (integerp (getf gpu-probe :copy-mbps)) (> (getf gpu-probe :copy-mbps) 0)
+                             (getf gpu-probe :copy-mbps))
+                        (and (integerp link-mbps) (> link-mbps 0) link-mbps)
+                        (and gm (costm-commands gm)
+                             (let ((t0 (cost-command-price gm "vkCmdCopyBuffer" :group "src host-visible"
+                                                           :counts '(:bytes 0) :metric :gpu))
+                                   (t1 (cost-command-price gm "vkCmdCopyBuffer" :group "src host-visible"
+                                                           :counts '(:bytes 1048576) :metric :gpu)))
+                               (and (numberp t0) (numberp t1) (> t1 t0)
+                                    (max 1 (round (/ (* 1048576.0d0 1000.0d0) (- t1 t0)))))))))
+         (per-kib-ps (if (and copy-mbps (> copy-mbps 0))
+                         (max 1 (round (/ (* 1024.0d0 1000000.0d0) copy-mbps)))
+                         64000))
+         (transfers (unless shared-p
+                      (list (list :host :device :launch (max 1 (round launch-ps 2))
+                                  :per-kib per-kib-ps :domains '(:copy :host))
+                            (list :device :host :launch launch-ps
+                                  :per-kib per-kib-ps :domains '(:copy :host)))))
+         ;; Render pass & barrier costs (ps)
+         (rp-load-ns (and gm (costm-commands gm)
+                          (or (dx12-measured-command-ns gm "vkCmdBeginRendering+End"
+                                                        :group "1 color rgba8 + depth d32 1024, load/store")
+                              (dx12-measured-command-ns gm "vkCmdBeginRendering+End"))))
+         (rp-clear-ns (and gm (costm-commands gm)
+                           (dx12-measured-command-ns gm "vkCmdBeginRendering+End"
+                                                     :group "1 color rgba8 + depth d32 1024, clear/store")))
+         (rp-half-ps (max 1 (round (* (or rp-load-ns 1000.0d0) 500.0d0))))
+         (rp-clear-ps (if (and rp-clear-ns rp-load-ns (> rp-clear-ns rp-load-ns))
+                          (max 1 (round (* (- rp-clear-ns rp-load-ns) 1000.0d0)))
+                          (max 1 (round rp-half-ps 4))))
+         (bar-xfer-ns (and gm (costm-commands gm)
+                           (or (dx12-measured-command-ns gm "vkCmdPipelineBarrier"
+                                                         :group "buffer 256B transfer->transfer, sync1")
+                               (dx12-measured-command-ns gm "vkCmdPipelineBarrier"))))
+         (bar-comp-ns (and gm (costm-commands gm)
+                           (dx12-measured-command-ns gm "vkCmdPipelineBarrier"
+                                                     :group "buffer 64MiB transfer->compute, sync1")))
+         (bar-all-ns (and gm (costm-commands gm)
+                          (dx12-measured-command-ns gm "vkCmdPipelineBarrier"
+                                                    :group "execution only all->all, sync1")))
+         (bar-xfer-ps (max 1 (round (* (or bar-xfer-ns 1500.0d0) 1000.0d0))))
+         (bar-comp-ps (max bar-xfer-ps (round (* (or bar-comp-ns (or bar-xfer-ns 2000.0d0)) 1000.0d0))))
+         (bar-all-ps (max (* bar-comp-ps 2) (round (* (or bar-all-ns (* (or bar-xfer-ns 2000.0d0) 4.0d0)) 1000.0d0)))))
+    (list :architecture arch
+          :engines (list
+                    (list :cpu :memory :host :pass-capable nil
+                          :ops '(:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
+                          :base-cost cpu-base-ps :launch-cost 0 :per-item-cost cpu-item-ps
+                          :op-item-cost (list (cons :clear cpu-mem-ps) (cons :copy cpu-mem-ps)
+                                              (cons :fill cpu-mem-ps) (cons :write-back cpu-mem-ps)
+                                              (cons :shade-vp cpu-vp-ps) (cons :shade-fp cpu-fp-ps))
+                          :switch-cost 0 :async-with '(:graphics :compute :copy))
+                    (list :graphics :memory gpu-mem :pass-capable t
+                          :ops '(:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
+                          :base-cost draw-base-ps :op-cost (list (cons :copy copy-base-ps) (cons :fill copy-base-ps))
+                          :launch-cost launch-ps :per-item-cost gpu-item-ps
+                          :op-item-cost (list (cons :clear 0) (cons :fill 0)
+                                              (cons :shade-vp gpu-item-ps) (cons :shade-fp gpu-item-ps))
+                          :switch-cost switch-ps :async-with '(:cpu :copy))
+                    (list :compute :memory gpu-mem :pass-capable nil
+                          :ops '(:dispatch :dispatch-indirect :copy :fill :resolve :write-back :shade-vp :shade-fp)
+                          :base-cost disp-base-ps :op-cost (list (cons :copy copy-base-ps) (cons :fill copy-base-ps))
+                          :launch-cost launch-ps :per-item-cost gpu-item-ps
+                          :op-item-cost (list (cons :copy 0) (cons :fill 0)
+                                              (cons :shade-vp gpu-item-ps) (cons :shade-fp gpu-item-ps))
+                          :switch-cost switch-ps :async-with '(:cpu :copy))
+                    (list :copy :memory gpu-mem :pass-capable nil
+                          :ops '(:copy :fill :write-back)
+                          :base-cost copy-base-ps :launch-cost copy-launch-ps :per-item-cost 0
+                          :switch-cost (max 1 (round switch-ps 2)) :async-with '(:cpu :graphics :compute)))
+          :transfers transfers
+          :pass-cost (list :begin rp-half-ps :end rp-half-ps
+                           :load-ram (* rp-half-ps 2) :store-ram (* rp-half-ps 2)
+                           :load-clear rp-clear-ps
+                           :tile-read (if (eq arch :tbdr) (max 1 (round rp-half-ps 4)) nil)
+                           :pixel-interlock (if (eq arch :tbdr) nil (max 1 (round rp-half-ps 2))))
+          :barriers (list (list :dx12-barrier-color     :cost bar-comp-ps :domains '(:color))
+                          (list :dx12-barrier-depth     :cost bar-comp-ps :domains '(:depth))
+                          (list :dx12-barrier-tex       :cost bar-xfer-ps :domains '(:texture))
+                          (list :dx12-barrier-uav       :cost bar-comp-ps :domains '(:shader))
+                          (list :dx12-barrier-vertex    :cost bar-xfer-ps :domains '(:vertex))
+                          (list :dx12-barrier-transfer  :cost bar-xfer-ps :domains '(:copy))
+                          (list :dx12-barrier-host      :cost (* bar-comp-ps 2) :domains '(:host))
+                          (list :dx12-barrier-color-tex :cost (+ bar-comp-ps (round bar-xfer-ps 2)) :domains '(:color :texture))
+                          (list :dx12-barrier-depth-tex :cost (+ bar-comp-ps (round bar-xfer-ps 2)) :domains '(:depth :texture))
+                          (list :dx12-barrier-all       :cost bar-all-ps :domains '(:all))))))
+
+(defun dx12-register-calibrated-pass-host (host-name &rest args)
+  "Derive and register calibrated Direct3D 12 pass-planner host HOST-NAME in
+   core:*passplan-hosts* from GPU/CPU cost models and/or live silicon probes
+   (see DX12-DERIVE-PASS-HOST-PROPS)."
+  (core::register-pass-host host-name (apply #'dx12-derive-pass-host-props args))
+  host-name)

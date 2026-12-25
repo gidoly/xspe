@@ -63,6 +63,8 @@
     #:dx12/set-pipeline-state #:dx12/set-graphics-root-signature #:dx12/set-compute-root-signature
     ;; cost model and build-time plan selector (cost.lisp)
     #:*dx12-cost-classes* #:*dx12-cost-hook* #:dx12-cost-class #:dx12-cost
+    #:dx12-measured-command-ns #:dx12-cost-hook-from-model
+    #:dx12-derive-pass-host-props #:dx12-register-calibrated-pass-host
     #:dx12-field-writers #:dx12-pipeline-field-p #:dx12-state-change-plan
     #:dx12-op-commands #:dx12-op-plans #:dx12-op-plan #:dx12-key-hash #:dx12-on #:dx12-op-case
     ;; resolute host interface (host.lisp)

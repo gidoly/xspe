@@ -8,6 +8,38 @@
 
 (in-package :present)
 
+;;; ---- passplan compile-time policies (src/core/passplan.lisp, src/isa/dx12/cost.lisp) ------------
+
+(defconstant +dx12p-defer-clear+ (passplan-defer-clear-p :dx12))
+(defconstant +dx12p-barrier-color+
+  (passplan-barrier-bits :dx12 '(:color)
+    ((:dx12-barrier-color . 1) (:dx12-barrier-color-tex . 1) (:dx12-barrier-all . 7))))
+(defconstant +dx12p-barrier-depth+
+  (passplan-barrier-bits :dx12 '(:depth)
+    ((:dx12-barrier-depth . 2) (:dx12-barrier-depth-tex . 2) (:dx12-barrier-all . 7))))
+(defconstant +dx12p-barrier-uav+
+  (passplan-barrier-bits :dx12 '(:shader)
+    ((:dx12-barrier-uav . 4) (:dx12-barrier-all . 7))))
+(defconstant +dx12p-barrier-color-depth+
+  (passplan-barrier-bits :dx12 '(:color :depth)
+    ((:dx12-barrier-color . 1) (:dx12-barrier-depth . 2) (:dx12-barrier-all . 7))))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun present-dx12-plan-state-change (fields &key (pipeline-cached t) commands)
+    "Plan Direct3D 12 state changes for FIELDS using the build GPU cost model hook when available."
+    (let ((isa.dx12:*dx12-cost-hook*
+            (or isa.dx12:*dx12-cost-hook* (isa.dx12:dx12-cost-hook-from-model))))
+      (isa.dx12:dx12-state-change-plan fields :pipeline-cached pipeline-cached :commands commands))))
+
+(defun present-dx12-barrier-mask (has-color has-depth has-uav)
+  "Passplan-derived barrier bitmask for the active DX12 write domains."
+  (declare (type u1 has-color has-depth has-uav))
+  (logior (cond ((and (= has-color 1) (= has-depth 1)) +dx12p-barrier-color-depth+)
+                ((= has-color 1) +dx12p-barrier-color+)
+                ((= has-depth 1) +dx12p-barrier-depth+)
+                (t 0))
+          (if (= has-uav 1) +dx12p-barrier-uav+ 0)))
+
 (declaim (notinline present-gpu-open present-gpu-close))
 (defun present-gpu-open (p) (declare (type present p) (ignorable p)) nil)
 (defun present-gpu-close (p) (declare (type present p) (ignorable p)) nil)
@@ -2419,7 +2451,7 @@
       (let ((c *present-units*))
         (host-dx12p-cs-bind-textures (if (= has-tex 0) 0 (pu-unit-mask c)) (pu-unit-srvs c) (pu-unit-smps c)))
       (host-dx12-cmd-dispatch cmd gx gy gz)
-      (when (/= has-ssbo 0)
+      (when (and (/= has-ssbo 0) (/= (present-dx12-barrier-mask 0 0 1) 0))
         (host-dx12p-cs-barrier))
       (setf (pr-pipeline p) 0)
       (maybe-prof-dispatch)

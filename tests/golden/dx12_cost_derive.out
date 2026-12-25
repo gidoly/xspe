@@ -1,0 +1,8 @@
+passplan dx12: defer-clear=1 bits=color:1/depth:2/uav:4/cd:3
+hook generic: cached=4 bake=100
+hook ad102: viewport=1 pipeline=9 begin-render=10 bake=168265
+hook navi22: viewport=1 pipeline=6 begin-render=2 bake=28035
+hook raphael: viewport=1 pipeline=4 begin-render=1 bake=75557
+pass-host navi22: launch-ps=62419500 xfer=2 | raphael: launch-ps=21588801 xfer=0
+picks ad102=cpu/graphics navi22=cpu/cpu/graphics raphael=cpu/graphics/graphics generic=cpu/graphics probe=cpu/graphics
+[exit 0]

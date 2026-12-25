@@ -379,3 +379,34 @@ function(xspe_rdna_model_native out why src sysfs_dir)
         set(${why} "no AMD display device in ${sysfs_dir} -> fallback gfx1036" PARENT_SCOPE)
     endif()
 endfunction()
+
+# OUT_VENDOR, OUT_DEVICE (decimal strings, or "") and OUT_NAME: Windows DXGI / PCI display adapter
+# fallback probe when vulkaninfo is unavailable so DX12-only Windows builds resolve XSPE_COST_GPU=auto
+# through xspe_cost_gpu_for (e.g. ad102, ga104, sm75) instead of falling back to generic.
+function(xspe_dxgi_probe_gpu out_vendor out_device out_name)
+    set(v "")
+    set(d "")
+    set(n "")
+    if(WIN32)
+        find_program(xspe_dxgi_ps NAMES powershell pwsh)
+        if(xspe_dxgi_ps)
+            set(xspe_dxgi_cmd
+                "$a = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.PNPDeviceID -match 'PCI\\\\VEN_([0-9A-Fa-f]{4})&DEV_([0-9A-Fa-f]{4})' -and $Matches[1] -ne '1414' } | Sort-Object -Property AdapterRAM -Descending | Select-Object -First 1; if ($a -and $a.PNPDeviceID -match 'PCI\\\\VEN_([0-9A-Fa-f]{4})&DEV_([0-9A-Fa-f]{4})') { Write-Output ($Matches[1] + '|' + $Matches[2] + '|' + $a.Name) }")
+            execute_process(
+                COMMAND "${xspe_dxgi_ps}" -NoProfile -NonInteractive -Command "${xspe_dxgi_cmd}"
+                OUTPUT_VARIABLE xspe_dxgi_out
+                ERROR_QUIET
+                RESULT_VARIABLE xspe_dxgi_rc
+                TIMEOUT 5
+                OUTPUT_STRIP_TRAILING_WHITESPACE)
+            if(xspe_dxgi_rc EQUAL 0 AND xspe_dxgi_out MATCHES "^([0-9A-Fa-f]+)\\|([0-9A-Fa-f]+)\\|(.*)$")
+                math(EXPR v "0x${CMAKE_MATCH_1}")
+                math(EXPR d "0x${CMAKE_MATCH_2}")
+                set(n "${CMAKE_MATCH_3}")
+            endif()
+        endif()
+    endif()
+    set(${out_vendor} "${v}" PARENT_SCOPE)
+    set(${out_device} "${d}" PARENT_SCOPE)
+    set(${out_name} "${n}" PARENT_SCOPE)
+endfunction()
