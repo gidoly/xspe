@@ -238,6 +238,8 @@
       (run1 c5 's2r :rd 1 :sr #x39) (want "s2r ltmask" (aref (sm53-r c5) 1) #x1F)
       (run1 c5 's2r :rd 1 :sr #x3b) (want "s2r gtmask" (aref (sm53-r c5) 1) #xFFFFFFC0)
       (run1 c5 's2r :rd 1 :sr #x21) (want "s2r tid.x" (aref (sm53-r c5) 1) 7)
+      (run1 c5 's2r :rd 1 :sr #x1e) (want "s2r wscalefactor.xy" (aref (sm53-r c5) 1) #x3F800000)
+      (run1 c5 's2r :rd 1 :sr #x1f) (want "s2r wscalefactor.z" (aref (sm53-r c5) 1) #x3F800000)
       (run1 c5 'pixld :rd 1 :ra 255 :mode 1 :pred-d 7) (want "pixld.covmask" (aref (sm53-r c5) 1) #xF)
       (run1 c5 'pixld :rd 1 :ra 255 :mode 5 :pred-d 7) (want "pixld.my_index" (aref (sm53-r c5) 1) 2)
       (run1 c5 'pixld :rd 1 :ra 255 :mode 6 :pred-d 7) (want "pixld 6: illegal" (sm53-exc c5) 1))

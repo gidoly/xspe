@@ -112,6 +112,8 @@ s2r laneid                       00000005
 s2r ltmask                       0000001F
 s2r gtmask                       FFFFFFC0
 s2r tid.x                        00000007
+s2r wscalefactor.xy              3F800000
+s2r wscalefactor.z               3F800000
 pixld.covmask                    0000000F
 pixld.my_index                   00000002
 pixld 6: illegal                 00000001

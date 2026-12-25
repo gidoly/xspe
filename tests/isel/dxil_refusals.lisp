@@ -357,7 +357,22 @@
       (let* ((nb1 (sm53dxr-translate x 3 0 0))
              (b1 (subseq (sm53dxr-words x) 0 nb1)))
         (dxr-check "sm53-dxil-ps-s2r-ydir-bottom" (and (> nb1 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p b1 nb1)))
-        (dxr-check "sm53-dxil-ps-s2r-ydir-differs" (not (equalp b0 b1)))))))
+        (dxr-check "sm53-dxil-ps-s2r-ydir-differs" (not (equalp b0 b1)))))
+    ;; S2R R2, SR_WSCALEFACTOR_XY (#x1e) and S2R R3, SR_WSCALEFACTOR_Z (#x1f) in vertex stage -> 1.0f (#x3f800000)
+    (shade-iface-reset (sm53dxr-iface x) (gfx-code shade-stage vertex))
+    (shade-iface-output (sm53dxr-iface x) 0 (gfx-code shade-slot position) 0)
+    (setf (aref (sm53dxr-out-reg x) 0) 0)
+    (dotimes (c 4) (setf (aref (sm53dxr-out-word x) c) (+ 1 (ash #x70 -2) c)))
+    (setf (aref (sm53dxr-code x) 0) 0
+          (aref (sm53dxr-code x) 1) #xF0C8000001E70002
+          (aref (sm53dxr-code x) 2) #xF0C8000001F70003
+          (aref (sm53dxr-code x) 3) (isa.nvsass::sm53-assemble 'isa.nvsass::ast :rd 2 :ra 255 :rc 255 :offset #x70 :size 0)
+          (aref (sm53dxr-code x) 4) (isa.nvsass::sm53-assemble 'isa.nvsass::ast :rd 3 :ra 255 :rc 255 :offset #x74 :size 0)
+          (aref (sm53dxr-code x) 5) #xE30000000007000F
+          (sm53dxr-stage x) (gfx-code shade-stage vertex))
+    (let ((nb-ws (sm53dxr-translate x 6 0 0)))
+      (dxr-check "sm53-dxil-vs-s2r-wscale"
+                 (and (> nb-ws 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb-ws))))))
 
 ;; 6. grvdxil y-direction implicit fragment input (no ISG1 slot, origin-bottom=0 -> +1.0f, 1 -> -1.0f)
 (let ((f (make-shade-iface))

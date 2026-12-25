@@ -57,6 +57,8 @@
 (defconstant +sr-y-direction+ #x12)
 (defconstant +sr-thread-kill+ #x13)
 (defconstant +sr-invocation-info+ #x1d)
+(defconstant +sr-wscalefactor-xy+ #x1e)
+(defconstant +sr-wscalefactor-z+ #x1f)
 (defconstant +sr-tid+ #x20)
 (defconstant +sr-tid-x+ #x21)
 (defconstant +sr-tid-y+ #x22)
@@ -130,6 +132,7 @@
 (defsm53 s2r (:doc "S2R: a system register")
   (cond ((or (= sr #xff) (= sr #x13)) (set-reg gpr rd 0))
         ((= sr #x12) (set-reg gpr rd (ain-word #x3f8)))
+        ((or (= sr #x1e) (= sr #x1f)) (set-reg gpr rd #x3f800000))
         (t (let ((lane (sm53-lane cpu)))
              (set-reg gpr rd
                       (case sr
