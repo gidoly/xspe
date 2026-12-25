@@ -28,7 +28,9 @@
     #:present-tkind-lookup #:present-tkind-store #:present-pass-targets-invalidate
     #:*present-cbufcache* #:pcb-active #:pcb-hits #:pcb-misses #:pcb-dedups #:pcb-bind-skipped #:pcb-invalidated
     #:present-cbuf-invalidate #:present-cbuf-invalidate-range #:present-cbuf-signal
-    #:present-emit-dynamic-state #:present-invalidate-dyn-state
+    #:present-emit-dynamic-state #:present-invalidate-dyn-state #:dx12-pipeline-key
+    #:present-cap-dynamic-depth-bias #:present-cap-depth-bounds-test
+    #:present-cap-independent-stencil-ref #:present-cap-dynamic-strip-cut
     #:pr-arena #:pr-shader-arena #:pr-vs-ptr #:pr-vs-len #:pr-ps-ptr #:pr-ps-len
     #:pr-clear-vs-ptr #:pr-clear-ps-u-ptr #:pr-clear-ps-i-ptr #:pr-clear-ps-f-ptr #:pr-tex-vs-ptr
     #:pr-pipeline #:pr-upload #:pr-slot #:pr-pic-image #:pr-pic-width #:pr-pic-height

@@ -1046,6 +1046,38 @@ int32_t CTIL_N(host_dx12_command_list_close)(uint64_t cmd_list)
 #define DX12_STATE_MAX_VP 16u
 #define DX12_STATE_MAX_SC 16u
 
+/* ABI-exact C99 COM wrappers for ID3D12GraphicsCommandList8 and ID3D12GraphicsCommandList9
+ * (MSYS2 UCRT64 <d3d12.h> currently defines up to ID3D12GraphicsCommandList7Vtbl, whose 81
+ * vtable slots match Windows SDK 10.0.26100.0 slot-for-slot). */
+static const GUID DX12_IID_ID3D12GraphicsCommandList8 = {
+	0xee936ef9u, 0x599du, 0x4d28u, { 0x93u, 0x8eu, 0x23u, 0xc4u, 0xadu, 0x05u, 0xceu, 0x51u }
+};
+static const GUID DX12_IID_ID3D12GraphicsCommandList9 = {
+	0x34ed2808u, 0xffe6u, 0x4c2bu, { 0xb1u, 0x1au, 0xcau, 0xbdu, 0x2bu, 0x0cu, 0x59u, 0xe1u }
+};
+
+typedef struct Dx12GraphicsCommandList8Compat Dx12GraphicsCommandList8Compat;
+typedef struct Dx12GraphicsCommandList8CompatVtbl {
+	ID3D12GraphicsCommandList7Vtbl base;
+	void (STDMETHODCALLTYPE *OMSetFrontAndBackStencilRef)(Dx12GraphicsCommandList8Compat *This,
+		UINT FrontStencilRef, UINT BackStencilRef);
+} Dx12GraphicsCommandList8CompatVtbl;
+struct Dx12GraphicsCommandList8Compat {
+	const Dx12GraphicsCommandList8CompatVtbl *lpVtbl;
+};
+
+typedef struct Dx12GraphicsCommandList9Compat Dx12GraphicsCommandList9Compat;
+typedef struct Dx12GraphicsCommandList9CompatVtbl {
+	Dx12GraphicsCommandList8CompatVtbl base;
+	void (STDMETHODCALLTYPE *RSSetDepthBias)(Dx12GraphicsCommandList9Compat *This,
+		FLOAT DepthBias, FLOAT DepthBiasClamp, FLOAT SlopeScaledDepthBias);
+	void (STDMETHODCALLTYPE *IASetIndexBufferStripCutValue)(Dx12GraphicsCommandList9Compat *This,
+		D3D12_INDEX_BUFFER_STRIP_CUT_VALUE IBStripCutValue);
+} Dx12GraphicsCommandList9CompatVtbl;
+struct Dx12GraphicsCommandList9Compat {
+	const Dx12GraphicsCommandList9CompatVtbl *lpVtbl;
+};
+
 struct dx12_cmd_state {
 	uint64_t cl;
 	uint64_t pso;
@@ -1057,7 +1089,18 @@ struct dx12_cmd_state {
 	FLOAT blend[4];
 	int blend_valid;
 	uint32_t stencil_ref;
+	uint32_t stencil_back_ref;
 	int stencil_valid;
+	int stencil_back_valid;
+	FLOAT depth_bounds_min;
+	FLOAT depth_bounds_max;
+	int depth_bounds_valid;
+	FLOAT depth_bias;
+	FLOAT depth_bias_clamp;
+	FLOAT slope_scaled_depth_bias;
+	int depth_bias_valid;
+	uint32_t strip_cut_value;
+	int strip_cut_valid;
 	uint32_t topology;
 	int topology_valid;
 };
@@ -1710,6 +1753,8 @@ static void dx12_pso_key_from_desc(const D3D12_GRAPHICS_PIPELINE_STATE_DESC *d, 
 	h = dx12_fnv1a(h, &d->RasterizerState, sizeof d->RasterizerState);
 	h = dx12_fnv1a(h, &d->DepthStencilState, sizeof d->DepthStencilState);
 	h = dx12_fnv1a(h, &d->PrimitiveTopologyType, sizeof d->PrimitiveTopologyType);
+	h = dx12_fnv1a(h, &d->IBStripCutValue, sizeof d->IBStripCutValue);
+	h = dx12_fnv1a(h, &d->Flags, sizeof d->Flags);
 	h = dx12_fnv1a(h, &d->NumRenderTargets, sizeof d->NumRenderTargets);
 	h = dx12_fnv1a(h, d->RTVFormats, sizeof d->RTVFormats);
 	h = dx12_fnv1a(h, &d->DSVFormat, sizeof d->DSVFormat);
@@ -1974,11 +2019,20 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 	pso_desc.PrimitiveTopologyType = d->primitive_topology_type
 						 ? (D3D12_PRIMITIVE_TOPOLOGY_TYPE)d->primitive_topology_type
 						 : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+	pso_desc.IBStripCutValue = d->ib_strip_cut_value <= 2u
+					   ? (D3D12_INDEX_BUFFER_STRIP_CUT_VALUE)d->ib_strip_cut_value
+					   : D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED;
 	pso_desc.NumRenderTargets =
 		CTIL_N(dx12_trim_rtv_formats)(d->rtv_formats, d->num_render_targets, pso_desc.RTVFormats);
 	pso_desc.DSVFormat = (DXGI_FORMAT)d->dsv_format;
 	pso_desc.SampleDesc.Count = d->sample_count ? d->sample_count : 1u;
 	pso_desc.SampleDesc.Quality = 0;
+	if (CTIL_N(host_dx12_on)(dx12_cap_hash("dynamic-depth-bias")) &&
+	    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList9::RSSetDepthBias")))
+		pso_desc.Flags |= (D3D12_PIPELINE_STATE_FLAGS)0x4u; /* D3D12_PIPELINE_STATE_FLAG_DYNAMIC_DEPTH_BIAS */
+	if (CTIL_N(host_dx12_on)(dx12_cap_hash("dynamic-index-buffer-strip-cut")) &&
+	    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList9::IASetIndexBufferStripCutValue")))
+		pso_desc.Flags |= (D3D12_PIPELINE_STATE_FLAGS)0x8u; /* D3D12_PIPELINE_STATE_FLAG_DYNAMIC_INDEX_BUFFER_STRIP_CUT */
 
 	{
 		ID3D12PipelineLibrary *lib = (dev == CTIL_N(dx12_device)) ? CTIL_N(dx12_pso_lib) : NULL;
@@ -2087,6 +2141,8 @@ void CTIL_N(host_dx12_cmd_set_pipeline_state)(uint64_t cmd_list, uint64_t pso)
 	st = dx12_state_for(cmd_list);
 	if (st->pso != pso) {
 		st->pso = pso;
+		st->depth_bias_valid = 0;
+		st->strip_cut_valid = 0;
 		ID3D12GraphicsCommandList_SetPipelineState(cl, (ID3D12PipelineState *)(uintptr_t)pso);
 	}
 	CTIL_N(dx12_cmd_unlock)();
@@ -2444,13 +2500,133 @@ void CTIL_N(host_dx12_cmd_om_set_stencil_ref)(uint64_t cmd_list, uint32_t stenci
 		return;
 	}
 	st = dx12_state_for(cmd_list);
-	if (st->stencil_valid && st->stencil_ref == stencil_ref) {
+	if (st->stencil_valid && st->stencil_back_valid && st->stencil_ref == stencil_ref &&
+	    st->stencil_back_ref == stencil_ref) {
 		CTIL_N(dx12_cmd_unlock)();
 		return;
 	}
 	st->stencil_ref = stencil_ref;
+	st->stencil_back_ref = stencil_ref;
 	st->stencil_valid = 1;
+	st->stencil_back_valid = 1;
 	ID3D12GraphicsCommandList_OMSetStencilRef(cl, stencil_ref);
+	CTIL_N(dx12_cmd_unlock)();
+}
+
+void CTIL_N(host_dx12_cmd_om_set_front_and_back_stencil_ref)(uint64_t cmd_list, uint32_t front_ref,
+	uint32_t back_ref)
+{
+	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
+	struct dx12_cmd_state *st;
+	Dx12GraphicsCommandList8Compat *cl8 = NULL;
+	if (!cl)
+		return;
+	if (!CTIL_N(host_dx12_on)(dx12_cap_hash("independent-stencil-ref-mask")) ||
+	    !CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList8::OMSetFrontAndBackStencilRef"))) {
+		CTIL_N(host_dx12_cmd_om_set_stencil_ref)(cmd_list, front_ref);
+		return;
+	}
+	CTIL_N(dx12_cmd_lock)();
+	if (g_dx12_state_closed) {
+		dx12_note_guard_drop("OMSetFrontAndBackStencilRef", "command list closed");
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
+	st = dx12_state_for(cmd_list);
+	if (st->stencil_valid && st->stencil_back_valid && st->stencil_ref == front_ref &&
+	    st->stencil_back_ref == back_ref) {
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
+	if (SUCCEEDED(ID3D12GraphicsCommandList_QueryInterface(cl, &DX12_IID_ID3D12GraphicsCommandList8,
+							       (void **)&cl8)) &&
+	    cl8) {
+		cl8->lpVtbl->OMSetFrontAndBackStencilRef(cl8, front_ref, back_ref);
+		cl8->lpVtbl->base.Release((ID3D12GraphicsCommandList7 *)cl8);
+		st->stencil_ref = front_ref;
+		st->stencil_back_ref = back_ref;
+		st->stencil_valid = 1;
+		st->stencil_back_valid = 1;
+	} else {
+		st->stencil_ref = front_ref;
+		st->stencil_back_ref = front_ref;
+		st->stencil_valid = 1;
+		st->stencil_back_valid = 1;
+		ID3D12GraphicsCommandList_OMSetStencilRef(cl, front_ref);
+	}
+	CTIL_N(dx12_cmd_unlock)();
+}
+
+void CTIL_N(host_dx12_cmd_om_set_depth_bounds)(uint64_t cmd_list, float depth_min, float depth_max)
+{
+	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
+	struct dx12_cmd_state *st;
+	ID3D12GraphicsCommandList1 *cl1 = NULL;
+	if (!cl)
+		return;
+	if (!CTIL_N(host_dx12_on)(dx12_cap_hash("depth-bounds-test")) ||
+	    !CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList1::OMSetDepthBounds")))
+		return;
+	CTIL_N(dx12_cmd_lock)();
+	if (g_dx12_state_closed) {
+		dx12_note_guard_drop("OMSetDepthBounds", "command list closed");
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
+	st = dx12_state_for(cmd_list);
+	if (st->depth_bounds_valid &&
+	    memcmp(&st->depth_bounds_min, &depth_min, sizeof depth_min) == 0 &&
+	    memcmp(&st->depth_bounds_max, &depth_max, sizeof depth_max) == 0) {
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
+	if (SUCCEEDED(ID3D12GraphicsCommandList_QueryInterface(cl, &IID_ID3D12GraphicsCommandList1,
+							       (void **)&cl1)) &&
+	    cl1) {
+		ID3D12GraphicsCommandList1_OMSetDepthBounds(cl1, depth_min, depth_max);
+		ID3D12GraphicsCommandList1_Release(cl1);
+		st->depth_bounds_min = depth_min;
+		st->depth_bounds_max = depth_max;
+		st->depth_bounds_valid = 1;
+	}
+	CTIL_N(dx12_cmd_unlock)();
+}
+
+void CTIL_N(host_dx12_cmd_rs_set_depth_bias)(uint64_t cmd_list, float depth_bias, float depth_bias_clamp,
+	float slope_scaled_depth_bias)
+{
+	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
+	struct dx12_cmd_state *st;
+	Dx12GraphicsCommandList9Compat *cl9 = NULL;
+	if (!cl)
+		return;
+	if (!CTIL_N(host_dx12_on)(dx12_cap_hash("dynamic-depth-bias")) ||
+	    !CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList9::RSSetDepthBias")))
+		return;
+	CTIL_N(dx12_cmd_lock)();
+	if (g_dx12_state_closed) {
+		dx12_note_guard_drop("RSSetDepthBias", "command list closed");
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
+	st = dx12_state_for(cmd_list);
+	if (st->depth_bias_valid &&
+	    memcmp(&st->depth_bias, &depth_bias, sizeof depth_bias) == 0 &&
+	    memcmp(&st->depth_bias_clamp, &depth_bias_clamp, sizeof depth_bias_clamp) == 0 &&
+	    memcmp(&st->slope_scaled_depth_bias, &slope_scaled_depth_bias, sizeof slope_scaled_depth_bias) == 0) {
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
+	if (SUCCEEDED(ID3D12GraphicsCommandList_QueryInterface(cl, &DX12_IID_ID3D12GraphicsCommandList9,
+							       (void **)&cl9)) &&
+	    cl9) {
+		cl9->lpVtbl->RSSetDepthBias(cl9, depth_bias, depth_bias_clamp, slope_scaled_depth_bias);
+		cl9->lpVtbl->base.base.Release((ID3D12GraphicsCommandList7 *)cl9);
+		st->depth_bias = depth_bias;
+		st->depth_bias_clamp = depth_bias_clamp;
+		st->slope_scaled_depth_bias = slope_scaled_depth_bias;
+		st->depth_bias_valid = 1;
+	}
 	CTIL_N(dx12_cmd_unlock)();
 }
 
@@ -2502,6 +2678,41 @@ void CTIL_N(host_dx12_cmd_ia_set_index_buffer)(uint64_t cmd_list, uint64_t p_vie
 		ID3D12GraphicsCommandList_IASetIndexBuffer(cl, (const D3D12_INDEX_BUFFER_VIEW *)(uintptr_t)p_view);
 	else
 		dx12_note_guard_drop("IASetIndexBuffer", "command list closed");
+	CTIL_N(dx12_cmd_unlock)();
+}
+
+void CTIL_N(host_dx12_cmd_ia_set_index_buffer_strip_cut_value)(uint64_t cmd_list, uint32_t strip_cut_value)
+{
+	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
+	struct dx12_cmd_state *st;
+	Dx12GraphicsCommandList9Compat *cl9 = NULL;
+	if (!cl)
+		return;
+	if (!CTIL_N(host_dx12_on)(dx12_cap_hash("dynamic-index-buffer-strip-cut")) ||
+	    !CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList9::IASetIndexBufferStripCutValue")))
+		return;
+	if (strip_cut_value > 2u)
+		strip_cut_value = (uint32_t)D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED;
+	CTIL_N(dx12_cmd_lock)();
+	if (g_dx12_state_closed) {
+		dx12_note_guard_drop("IASetIndexBufferStripCutValue", "command list closed");
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
+	st = dx12_state_for(cmd_list);
+	if (st->strip_cut_valid && st->strip_cut_value == strip_cut_value) {
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
+	if (SUCCEEDED(ID3D12GraphicsCommandList_QueryInterface(cl, &DX12_IID_ID3D12GraphicsCommandList9,
+							       (void **)&cl9)) &&
+	    cl9) {
+		cl9->lpVtbl->IASetIndexBufferStripCutValue(cl9,
+							   (D3D12_INDEX_BUFFER_STRIP_CUT_VALUE)strip_cut_value);
+		cl9->lpVtbl->base.base.Release((ID3D12GraphicsCommandList7 *)cl9);
+		st->strip_cut_value = strip_cut_value;
+		st->strip_cut_valid = 1;
+	}
 	CTIL_N(dx12_cmd_unlock)();
 }
 

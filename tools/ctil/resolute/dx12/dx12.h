@@ -205,6 +205,12 @@ enum {
 };
 
 enum {
+	DX12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED = 0,
+	DX12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFF = 1,
+	DX12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFFFFFF = 2
+};
+
+enum {
 	DX12_CLEAR_FLAG_DEPTH = 0x1,
 	DX12_CLEAR_FLAG_STENCIL = 0x2
 };
@@ -321,6 +327,7 @@ typedef struct Dx12GraphicsPipelineDesc {
 	uint32_t rtv_formats[8];
 	uint32_t dsv_format;
 	uint32_t sample_count;
+	uint32_t ib_strip_cut_value;
 } Dx12GraphicsPipelineDesc;
 
 typedef struct Dx12ComputePipelineDesc {
@@ -555,14 +562,20 @@ void CTIL_N(host_dx12_cmd_set_compute_root_unordered_access_view)(uint64_t cmd_l
 	uint64_t gpu_va);
 void CTIL_N(host_dx12_cmd_rs_set_viewports)(uint64_t cmd_list, uint32_t count, uint64_t p_viewports);
 void CTIL_N(host_dx12_cmd_rs_set_scissor_rects)(uint64_t cmd_list, uint32_t count, uint64_t p_rects);
+void CTIL_N(host_dx12_cmd_rs_set_depth_bias)(uint64_t cmd_list, float depth_bias, float depth_bias_clamp,
+	float slope_scaled_depth_bias);
 void CTIL_N(host_dx12_cmd_om_set_render_targets)(uint64_t cmd_list, uint32_t rtv_count, uint64_t p_rtvs,
 	uint32_t single_handle, uint64_t p_dsv);
 void CTIL_N(host_dx12_cmd_om_set_blend_factor)(uint64_t cmd_list, uint64_t p_rgba);
 void CTIL_N(host_dx12_cmd_om_set_stencil_ref)(uint64_t cmd_list, uint32_t stencil_ref);
+void CTIL_N(host_dx12_cmd_om_set_front_and_back_stencil_ref)(uint64_t cmd_list, uint32_t front_ref,
+	uint32_t back_ref);
+void CTIL_N(host_dx12_cmd_om_set_depth_bounds)(uint64_t cmd_list, float depth_min, float depth_max);
 void CTIL_N(host_dx12_cmd_ia_set_primitive_topology)(uint64_t cmd_list, uint32_t topology);
 void CTIL_N(host_dx12_cmd_ia_set_vertex_buffers)(uint64_t cmd_list, uint32_t start_slot, uint32_t count,
 	uint64_t p_views);
 void CTIL_N(host_dx12_cmd_ia_set_index_buffer)(uint64_t cmd_list, uint64_t p_view);
+void CTIL_N(host_dx12_cmd_ia_set_index_buffer_strip_cut_value)(uint64_t cmd_list, uint32_t strip_cut_value);
 void CTIL_N(host_dx12_cmd_clear_render_target_view)(uint64_t cmd_list, uint64_t rtv_cpu, uint64_t p_rgba,
 	uint32_t rect_count, uint64_t p_rects);
 void CTIL_N(host_dx12_cmd_clear_depth_stencil_view)(uint64_t cmd_list, uint64_t dsv_cpu, uint32_t flags, float depth,

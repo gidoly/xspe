@@ -632,6 +632,53 @@ int main(int argc, char **argv)
 			fprintf(stderr, "stencil outside pixel (46,36) mismatch: got 0x%08X, expected 0x000040FF\n", px);
 			goto cleanup;
 		}
+
+		/* Exercise live DX12 dynamic-state ops (CommandList1/8/9) + DX12_OFF fallback with 0 debug errors */
+		cl = CTIL_N(host_dx12p_frame_begin)();
+		CTIL_N(host_dx12p_image_use)(st_img, 0);
+		CTIL_N(host_dx12_cmd_clear_render_target_view)(cl, rtv, (uint64_t)(uintptr_t)bg, 0, 0);
+		CTIL_N(host_dx12_cmd_clear_depth_stencil_view)(cl, dsv,
+								DX12_CLEAR_FLAG_DEPTH | DX12_CLEAR_FLAG_STENCIL,
+								1.0f, 0, 0, 0);
+		CTIL_N(host_dx12_cmd_om_set_render_targets)(cl, 1, (uint64_t)(uintptr_t)&rtv, 0,
+							    (uint64_t)(uintptr_t)&dsv);
+		CTIL_N(host_dx12_cmd_rs_set_viewports)(cl, 1, (uint64_t)(uintptr_t)&vp);
+		CTIL_N(host_dx12_cmd_rs_set_scissor_rects)(cl, 1, (uint64_t)(uintptr_t)&sc);
+		CTIL_N(host_dx12_cmd_set_graphics_root_signature)(cl, root_sig);
+		CTIL_N(host_dx12_cmd_set_graphics_root_constant_buffer_view)(
+			cl, 0, CTIL_N(host_dx12p_upload_gpu_va)(cb_off));
+		CTIL_N(host_dx12_cmd_ia_set_primitive_topology)(cl, DX12_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+		CTIL_N(host_dx12_cmd_ia_set_vertex_buffers)(cl, 0, 1, (uint64_t)(uintptr_t)&vbv);
+		CTIL_N(host_dx12_cmd_set_pipeline_state)(cl, pso_st_write);
+		CTIL_N(host_dx12_cmd_om_set_depth_bounds)(cl, 0.0f, 1.0f);
+		CTIL_N(host_dx12_cmd_om_set_front_and_back_stencil_ref)(cl, 0x55u, 0xAAu);
+		CTIL_N(host_dx12_cmd_rs_set_depth_bias)(cl, -1.0f, 0.0f, -1.0f);
+		CTIL_N(host_dx12_cmd_ia_set_index_buffer_strip_cut_value)(
+			cl, DX12_INDEX_BUFFER_STRIP_CUT_VALUE_0xFFFF);
+		CTIL_N(host_dx12_cmd_draw_instanced)(cl, 3, 1, 0, 0);
+		/* Verify DX12_OFF cleanly disables dynamic commands / falls back to OMSetStencilRef */
+		t_dx12_off = "depth-bounds-test,independent-stencil-ref-mask,dynamic-depth-bias,dynamic-index-buffer-strip-cut";
+		CTIL_N(host_dx12_cmd_om_set_depth_bounds)(cl, 0.2f, 0.8f);
+		CTIL_N(host_dx12_cmd_om_set_front_and_back_stencil_ref)(cl, 0x55u, 0x33u);
+		CTIL_N(host_dx12_cmd_rs_set_depth_bias)(cl, 2.0f, 0.0f, 2.0f);
+		CTIL_N(host_dx12_cmd_ia_set_index_buffer_strip_cut_value)(
+			cl, DX12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED);
+		t_dx12_off = NULL;
+		CTIL_N(host_dx12_cmd_set_pipeline_state)(cl, pso_st_test);
+		CTIL_N(host_dx12_cmd_rs_set_depth_bias)(cl, -1.0f, 0.0f, -1.0f);
+		CTIL_N(host_dx12_cmd_ia_set_index_buffer_strip_cut_value)(
+			cl, DX12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED);
+		CTIL_N(host_dx12_cmd_draw_instanced)(cl, 3, 1, 3, 0);
+		if (CTIL_N(host_dx12p_frame_end)(st_img) != 0) {
+			fprintf(stderr, "frame_end (dynamic state ops) failed\n");
+			goto cleanup;
+		}
+		px = CTIL_N(host_dx12p_pixel)(18, 36);
+		if (px != 0x0000FFFFu) {
+			fprintf(stderr, "dynamic-state masked pixel (18,36) mismatch: got 0x%08X, expected 0x0000FFFF\n",
+				px);
+			goto cleanup;
+		}
 	}
 
 	if (CTIL_N(host_dx12p_debug_errors)() != 0) {

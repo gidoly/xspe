@@ -153,6 +153,7 @@
         :unrestricted-copy-pitch (/= (dx12-on :unrestricted-copy-pitch) 0)
         :unrestricted-vertex-alignment (/= (dx12-on :unrestricted-vertex-alignment) 0)
         :enhanced-barriers (/= (dx12-on :enhanced-barriers) 0)
+        :depth-bounds-test (/= (dx12-on :depth-bounds-test) 0)
         :dynamic-depth-bias (/= (dx12-on :dynamic-depth-bias) 0)
         :independent-stencil-ref-mask (/= (dx12-on :independent-stencil-ref-mask) 0)
         :dynamic-index-buffer-strip-cut (/= (dx12-on :dynamic-index-buffer-strip-cut) 0)
@@ -526,6 +527,15 @@
     (dx12/rs-set-scissor-rects *dx12-reference-model* count p-rects))
   (values))
 
+(define-dx12-host host-dx12-cmd-rs-set-depth-bias "host_dx12_cmd_rs_set_depth_bias"
+    ((cmd-list (unsigned-byte 64)) (depth-bias single-float) (depth-bias-clamp single-float)
+     (slope-scaled-depth-bias single-float))
+    nil
+  (dx12-trace-log "host_dx12_cmd_rs_set_depth_bias" cmd-list depth-bias depth-bias-clamp slope-scaled-depth-bias)
+  (when *dx12-reference-model*
+    (dx12/rs-set-depth-bias *dx12-reference-model* depth-bias depth-bias-clamp slope-scaled-depth-bias))
+  (values))
+
 (define-dx12-host host-dx12-cmd-om-set-render-targets "host_dx12_cmd_om_set_render_targets"
     ((cmd-list (unsigned-byte 64)) (rtv-count (unsigned-byte 32)) (p-rtvs (unsigned-byte 64))
      (single-handle (unsigned-byte 32)) (p-dsv (unsigned-byte 64)))
@@ -551,6 +561,22 @@
     (dx12/om-set-stencil-ref *dx12-reference-model* stencil-ref))
   (values))
 
+(define-dx12-host host-dx12-cmd-om-set-front-and-back-stencil-ref "host_dx12_cmd_om_set_front_and_back_stencil_ref"
+    ((cmd-list (unsigned-byte 64)) (front-ref (unsigned-byte 32)) (back-ref (unsigned-byte 32)))
+    nil
+  (dx12-trace-log "host_dx12_cmd_om_set_front_and_back_stencil_ref" cmd-list front-ref back-ref)
+  (when *dx12-reference-model*
+    (dx12/om-set-front-and-back-stencil-ref *dx12-reference-model* front-ref back-ref))
+  (values))
+
+(define-dx12-host host-dx12-cmd-om-set-depth-bounds "host_dx12_cmd_om_set_depth_bounds"
+    ((cmd-list (unsigned-byte 64)) (depth-min single-float) (depth-max single-float))
+    nil
+  (dx12-trace-log "host_dx12_cmd_om_set_depth_bounds" cmd-list depth-min depth-max)
+  (when *dx12-reference-model*
+    (dx12/om-set-depth-bounds *dx12-reference-model* depth-min depth-max))
+  (values))
+
 (define-dx12-host host-dx12-cmd-ia-set-primitive-topology "host_dx12_cmd_ia_set_primitive_topology"
     ((cmd-list (unsigned-byte 64)) (topology (unsigned-byte 32)))
     nil
@@ -574,6 +600,14 @@
   (dx12-trace-log "host_dx12_cmd_ia_set_index_buffer" cmd-list p-view)
   (when *dx12-reference-model*
     (dx12/ia-set-index-buffer *dx12-reference-model* p-view))
+  (values))
+
+(define-dx12-host host-dx12-cmd-ia-set-index-buffer-strip-cut-value "host_dx12_cmd_ia_set_index_buffer_strip_cut_value"
+    ((cmd-list (unsigned-byte 64)) (strip-cut-value (unsigned-byte 32)))
+    nil
+  (dx12-trace-log "host_dx12_cmd_ia_set_index_buffer_strip_cut_value" cmd-list strip-cut-value)
+  (when *dx12-reference-model*
+    (dx12/ia-set-index-buffer-strip-cut-value *dx12-reference-model* strip-cut-value))
   (values))
 
 (define-dx12-host host-dx12-cmd-clear-render-target-view "host_dx12_cmd_clear_render_target_view"

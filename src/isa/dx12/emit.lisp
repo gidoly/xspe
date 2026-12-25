@@ -110,8 +110,29 @@
     (dx12a-put32 a (+ (dx12a-off a p) 12) (f32-bits alpha))
     (host-dx12-cmd-om-set-blend-factor cmd p)))
 
+(defun dx12-resolve-strip-cut (g)
+  "Map core:gfx primitive-restart / restart-index / index-type to D3D12_INDEX_BUFFER_STRIP_CUT_VALUE (0..2)."
+  (declare (type core:gfx g))
+  (cond ((zerop (gfx-primitive-restart g)) 0)
+        ((= (gfx-primitive-restart-index g) #xFFFF) 1)
+        ((= (gfx-index-type g) (gfx-code index-type uint32)) 2)
+        ((= (gfx-primitive-restart-index g) #xFFFFFFFF) 2)
+        (t 1)))
+
 (defun dx12-emit-stencil-ref (cmd stencil-ref)
   (host-dx12-cmd-om-set-stencil-ref cmd stencil-ref))
+
+(defun dx12-emit-front-and-back-stencil-ref (cmd front-ref back-ref)
+  (host-dx12-cmd-om-set-front-and-back-stencil-ref cmd front-ref back-ref))
+
+(defun dx12-emit-depth-bounds (cmd depth-min depth-max)
+  (host-dx12-cmd-om-set-depth-bounds cmd depth-min depth-max))
+
+(defun dx12-emit-depth-bias (cmd depth-bias depth-bias-clamp slope-scaled-depth-bias)
+  (host-dx12-cmd-rs-set-depth-bias cmd depth-bias depth-bias-clamp slope-scaled-depth-bias))
+
+(defun dx12-emit-index-buffer-strip-cut-value (cmd strip-cut-value)
+  (host-dx12-cmd-ia-set-index-buffer-strip-cut-value cmd strip-cut-value))
 
 (defun dx12-emit-vertex-buffer (a cmd slot addr size stride)
   (let ((v (dx12-alloc a "Dx12VertexBufferView")))
@@ -281,7 +302,8 @@
               :sample-mask (gfx-multisample-sample-mask g)
               :num-render-targets nrtv
               :dsv-format (gfx-depth-target-format g)
-              :sample-count (max 1 (gfx-multisample-samples g)))
+              :sample-count (max 1 (gfx-multisample-samples g))
+              :ib-strip-cut-value (dx12-resolve-strip-cut g))
     (dotimes (c 8)
       (let* ((wmask (if (zerop (gfx-ref g blend c write-enable))
                         0

@@ -235,7 +235,8 @@
   ("num_render_targets" "uint32_t")
   ("rtv_formats" "uint32_t" :array (8))
   ("dsv_format" "uint32_t")
-  ("sample_count" "uint32_t"))
+  ("sample_count" "uint32_t")
+  ("ib_strip_cut_value" "uint32_t"))
 
 (dx12-desc-struct "Dx12ComputePipelineDesc"
   ("root_signature" "uint64_t")

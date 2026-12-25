@@ -97,9 +97,36 @@
   (isa.dx12:dx12-on :unrestricted-copy-pitch))
 
 (defun present-cap-dynamic-depth-bias ()
-  "Non-zero when the active DX12 adapter supports dynamic depth bias (OPTIONS16)."
+  "Non-zero when the active DX12 adapter supports dynamic depth bias (OPTIONS16 + CommandList9::RSSetDepthBias)."
   (declare (values u32))
-  (isa.dx12:dx12-on :dynamic-depth-bias))
+  (if (and (/= (isa.dx12:dx12-on :dynamic-depth-bias) 0)
+           (/= (isa.dx12:dx12-on "ID3D12GraphicsCommandList9::RSSetDepthBias") 0))
+      1
+      0))
+
+(defun present-cap-depth-bounds-test ()
+  "Non-zero when the active DX12 adapter supports depth bounds test (OPTIONS2 + CommandList1::OMSetDepthBounds)."
+  (declare (values u32))
+  (if (and (/= (isa.dx12:dx12-on :depth-bounds-test) 0)
+           (/= (isa.dx12:dx12-on "ID3D12GraphicsCommandList1::OMSetDepthBounds") 0))
+      1
+      0))
+
+(defun present-cap-independent-stencil-ref ()
+  "Non-zero when the active DX12 adapter supports independent front/back stencil ref (OPTIONS14 + CommandList8)."
+  (declare (values u32))
+  (if (and (/= (isa.dx12:dx12-on :independent-stencil-ref-mask) 0)
+           (/= (isa.dx12:dx12-on "ID3D12GraphicsCommandList8::OMSetFrontAndBackStencilRef") 0))
+      1
+      0))
+
+(defun present-cap-dynamic-strip-cut ()
+  "Non-zero when the active DX12 adapter supports dynamic index-buffer strip cut (OPTIONS15 + CommandList9)."
+  (declare (values u32))
+  (if (and (/= (isa.dx12:dx12-on :dynamic-index-buffer-strip-cut) 0)
+           (/= (isa.dx12:dx12-on "ID3D12GraphicsCommandList9::IASetIndexBufferStripCutValue") 0))
+      1
+      0))
 
 (defun present-cap-astc-ldr ()
   "Desktop Direct3D 12 does not expose native ASTC_LDR formats."

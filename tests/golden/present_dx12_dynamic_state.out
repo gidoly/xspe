@@ -1,0 +1,42 @@
+ok dyn depth-bias: enable 0 vs 1 same PSO key
+ok dyn depth-bias: different values same PSO key
+ok dyn depth-bias: emitted on first draw
+ok dyn depth-bias: elided when unchanged
+ok dyn depth-bias: re-emitted on change
+ok baked depth-bias: enable 0 vs 1 distinct PSO keys
+ok baked depth-bias: different values distinct PSO keys
+ok baked depth-bias: no RSSetDepthBias emitted
+ok DX12_OFF cmd disables dynamic depth-bias cap
+ok dyn strip-cut: disabled vs 0xFFFF same PSO key
+ok dyn strip-cut: 0xFFFF vs 0xFFFFFFFF same PSO key
+ok dyn strip-cut: emitted on first draw
+ok dyn strip-cut: elided when unchanged
+ok dyn strip-cut: re-emitted on change
+ok baked strip-cut: disabled vs 0xFFFF distinct PSO keys
+ok baked strip-cut: 0xFFFF vs 0xFFFFFFFF distinct PSO keys
+ok baked strip-cut: disabled vs 0xFFFFFFFF distinct PSO keys
+ok baked strip-cut: no IASetIndexBufferStripCutValue emitted
+ok baked strip-cut: PSO desc ib_strip_cut_value = 2
+ok dyn stencil-ref: front!=back same PSO key
+ok dyn stencil-ref: emits OMSetFrontAndBackStencilRef
+ok dyn stencil-ref: does not emit legacy OMSetStencilRef
+ok dyn stencil-ref: elided when unchanged
+ok dyn stencil-ref: re-emits when only back ref changes
+ok fallback stencil-ref: emits OMSetStencilRef
+ok fallback stencil-ref: no OMSetFrontAndBackStencilRef
+ok dyn depth-bounds: different bounds same PSO key
+ok dyn depth-bounds: emits OMSetDepthBounds when enabled
+ok dyn depth-bounds: elided when unchanged
+ok dyn depth-bounds: re-emits when bounds change
+ok dyn depth-bounds: resets to [0,1] on 1->0 transition
+ok dyn depth-bounds: stays silent when disabled
+ok disabled depth-bounds: no OMSetDepthBounds emitted
+ok model depth bounds-min
+ok model depth bounds-max
+ok model stencil front ref
+ok model stencil back ref
+ok model depth-bias constant
+ok model depth-bias clamp
+ok model depth-bias slope
+ok model ib-strip-cut-value
+[exit 0]

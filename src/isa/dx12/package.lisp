@@ -36,7 +36,8 @@
     #:defdx12 #:dx12-in #:dx12-out #:dx12-sem-cmds
     #:dx12-command-writes #:dx12-command-cost #:dx12-command-inputs #:dx12-command-fn
     #:dx12/rs-set-viewports #:dx12/rs-set-scissor-rects #:dx12/ia-set-primitive-topology
-    #:dx12/ia-set-vertex-buffers #:dx12/ia-set-index-buffer #:dx12/om-set-blend-factor
+    #:dx12/ia-set-vertex-buffers #:dx12/ia-set-index-buffer #:dx12/ia-set-index-buffer-strip-cut-value
+    #:dx12/om-set-blend-factor
     #:dx12/om-set-stencil-ref #:dx12/om-set-depth-bounds #:dx12/om-set-front-and-back-stencil-ref
     #:dx12/rs-set-depth-bias #:dx12/om-set-render-targets #:dx12/begin-render-pass #:dx12/end-render-pass
     #:dx12/set-descriptor-heaps #:dx12/set-graphics-root-descriptor-table
@@ -98,9 +99,12 @@
     #:host-dx12-cmd-set-compute-root-constant-buffer-view #:host-dx12-cmd-set-compute-root-shader-resource-view
     #:host-dx12-cmd-set-compute-root-unordered-access-view
     #:host-dx12-cmd-rs-set-viewports #:host-dx12-cmd-rs-set-scissor-rects
+    #:host-dx12-cmd-rs-set-depth-bias
     #:host-dx12-cmd-om-set-render-targets #:host-dx12-cmd-om-set-blend-factor
-    #:host-dx12-cmd-om-set-stencil-ref #:host-dx12-cmd-ia-set-primitive-topology
+    #:host-dx12-cmd-om-set-stencil-ref #:host-dx12-cmd-om-set-front-and-back-stencil-ref
+    #:host-dx12-cmd-om-set-depth-bounds #:host-dx12-cmd-ia-set-primitive-topology
     #:host-dx12-cmd-ia-set-vertex-buffers #:host-dx12-cmd-ia-set-index-buffer
+    #:host-dx12-cmd-ia-set-index-buffer-strip-cut-value
     #:host-dx12-cmd-clear-render-target-view #:host-dx12-cmd-clear-depth-stencil-view
     #:host-dx12-cmd-resource-barrier-transition #:host-dx12-cmd-resource-barrier-uav
     #:host-dx12-cmd-draw-instanced #:host-dx12-cmd-draw-indexed-instanced #:host-dx12-cmd-dispatch
@@ -108,6 +112,9 @@
     ;; emitters & samplers (emit.lisp, sampler.lisp)
     #:dx12-emit-viewport #:dx12-emit-viewports #:dx12-emit-scissor #:dx12-emit-scissors
     #:dx12-emit-topology #:dx12-emit-blend-factor #:dx12-emit-stencil-ref
+    #:dx12-emit-front-and-back-stencil-ref #:dx12-emit-depth-bounds
+    #:dx12-emit-depth-bias #:dx12-emit-index-buffer-strip-cut-value
+    #:dx12-resolve-strip-cut
     #:dx12-emit-vertex-buffer #:dx12-emit-vertex-buffers #:dx12-emit-index-buffer
     #:dx12-emit-bind-pipeline #:dx12-emit-bind-root-signature #:dx12-emit-render-targets
     #:dx12-emit-clear-rtv #:dx12-emit-clear-dsv #:dx12-emit-draw #:dx12-emit-draw-indexed
