@@ -90,6 +90,9 @@
     :root-signature-1-0
     :root-signature-1-1
     :root-signature-1-2
+    ;; ID3D12Device2::CreatePipelineState (D3D12_PIPELINE_STATE_STREAM_DESC)
+    :pso-stream
+    "ID3D12Device2::CreatePipelineState"
     ;; D3D12_FEATURE_ARCHITECTURE1 / ARCHITECTURE (16 / 1)
     :uma
     :cc-uma)

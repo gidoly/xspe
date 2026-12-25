@@ -452,6 +452,8 @@ typedef struct Dx12Features {
 	uint32_t shader_model;
 	/* D3D12_FEATURE_ROOT_SIGNATURE (12): 1 (1_0), 2 (1_1), 3 (1_2) */
 	uint32_t root_signature_version;
+	/* ID3D12Device2::CreatePipelineState (D3D12_PIPELINE_STATE_STREAM_DESC) */
+	uint32_t pso_stream;
 	/* D3D12_FEATURE_ARCHITECTURE1 / ARCHITECTURE (16 / 1) */
 	uint32_t uma;
 	uint32_t cc_uma;

@@ -53,6 +53,13 @@ static uint32_t g_is_uma = 0;
 static uint32_t g_is_cc_uma = 0;
 #endif
 
+static const GUID DX12_IID_ID3D12Device2 = {
+	0x30baa41eu, 0xb15bu, 0x475cu, { 0xa0u, 0xbbu, 0x1au, 0xf5u, 0xc5u, 0xb6u, 0x43u, 0x28u }
+};
+static const GUID DX12_IID_ID3D12PipelineLibrary1 = {
+	0x80eabf42u, 0x2568u, 0x4e5eu, { 0xbdu, 0x82u, 0xc3u, 0x7fu, 0x86u, 0x96u, 0x1du, 0xc3u }
+};
+
 static Dx12Features g_dx12_features;
 
 const Dx12Features *CTIL_N(dx12_features)(void)
@@ -298,6 +305,14 @@ void CTIL_N(dx12_query_features)(ID3D12Device *dev)
 		}
 	}
 
+	{
+		ID3D12Device2 *dev2 = NULL;
+		if (SUCCEEDED(ID3D12Device_QueryInterface(dev, &DX12_IID_ID3D12Device2, (void **)&dev2)) && dev2) {
+			g_dx12_features.pso_stream = 1u;
+			ID3D12Device2_Release(dev2);
+		}
+	}
+
 	CTIL_N(dx12_query_architecture)(dev);
 }
 
@@ -475,6 +490,9 @@ static int dx12_feature_lookup(uint32_t key, uint32_t *out_supported)
 		{ "root-signature-1-0",                             f->root_signature_version >= 1u },
 		{ "root-signature-1-1",                             f->root_signature_version >= 2u },
 		{ "root-signature-1-2",                             f->root_signature_version >= 3u },
+		/* ID3D12Device2::CreatePipelineState (D3D12_PIPELINE_STATE_STREAM_DESC) */
+		{ "pso-stream",                                     f->pso_stream != 0u },
+		{ "ID3D12Device2::CreatePipelineState",             f->pso_stream != 0u },
 		/* D3D12_FEATURE_ARCHITECTURE1 / ARCHITECTURE (16 / 1) */
 		{ "uma",                                            f->uma != 0u },
 		{ "cc-uma",                                         f->cc_uma != 0u }
@@ -1638,50 +1656,17 @@ uint64_t CTIL_N(host_dx12_create_root_signature)(uint64_t device, uint64_t p_des
 {
 	ID3D12Device *dev = (ID3D12Device *)(uintptr_t)device;
 	const Dx12RootSignatureDesc *in_rs = (const Dx12RootSignatureDesc *)(uintptr_t)p_desc;
-	D3D12_ROOT_PARAMETER params[64];
-	D3D12_DESCRIPTOR_RANGE ranges[64];
 	D3D12_STATIC_SAMPLER_DESC samplers[16];
-	D3D12_ROOT_SIGNATURE_DESC rs_desc;
 	ID3DBlob *sig_blob = NULL;
 	ID3DBlob *err_blob = NULL;
 	ID3D12RootSignature *rs = NULL;
 	uint32_t i, j, r_used = 0;
+	int use_rs11;
 	HRESULT hr;
 
 	if (!dev || !in_rs || in_rs->num_parameters > 64 || in_rs->num_static_samplers > 16)
 		return 0;
-	memset(params, 0, sizeof params);
-	memset(ranges, 0, sizeof ranges);
 	memset(samplers, 0, sizeof samplers);
-
-	for (i = 0; i < in_rs->num_parameters; i++) {
-		const Dx12RootParamDesc *src = &in_rs->parameters[i];
-		D3D12_ROOT_PARAMETER *dst = &params[i];
-		dst->ParameterType = (D3D12_ROOT_PARAMETER_TYPE)src->parameter_type;
-		dst->ShaderVisibility = (D3D12_SHADER_VISIBILITY)src->shader_visibility;
-		if (src->parameter_type == DX12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE) {
-			if (r_used + src->num_ranges > 64)
-				return 0;
-			dst->DescriptorTable.NumDescriptorRanges = src->num_ranges;
-			dst->DescriptorTable.pDescriptorRanges = &ranges[r_used];
-			for (j = 0; j < src->num_ranges; j++) {
-				ranges[r_used].RangeType = (D3D12_DESCRIPTOR_RANGE_TYPE)src->ranges[j].range_type;
-				ranges[r_used].NumDescriptors = src->ranges[j].num_descriptors;
-				ranges[r_used].BaseShaderRegister = src->ranges[j].base_shader_register;
-				ranges[r_used].RegisterSpace = src->ranges[j].register_space;
-				ranges[r_used].OffsetInDescriptorsFromTableStart =
-					src->ranges[j].offset_from_table_start;
-				r_used++;
-			}
-		} else if (src->parameter_type == DX12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS) {
-			dst->Constants.ShaderRegister = src->shader_register;
-			dst->Constants.RegisterSpace = src->register_space;
-			dst->Constants.Num32BitValues = src->num_32bit_values;
-		} else {
-			dst->Descriptor.ShaderRegister = src->shader_register;
-			dst->Descriptor.RegisterSpace = src->register_space;
-		}
-	}
 
 	for (i = 0; i < in_rs->num_static_samplers; i++) {
 		const Dx12StaticSamplerDesc *src = &in_rs->static_samplers[i];
@@ -1705,16 +1690,107 @@ uint64_t CTIL_N(host_dx12_create_root_signature)(uint64_t device, uint64_t p_des
 		dst->ShaderVisibility = (D3D12_SHADER_VISIBILITY)src->shader_visibility;
 	}
 
-	memset(&rs_desc, 0, sizeof rs_desc);
-	rs_desc.NumParameters = in_rs->num_parameters;
-	rs_desc.pParameters = in_rs->num_parameters ? params : NULL;
-	rs_desc.NumStaticSamplers = in_rs->num_static_samplers;
-	rs_desc.pStaticSamplers = in_rs->num_static_samplers ? samplers : NULL;
-	rs_desc.Flags = (D3D12_ROOT_SIGNATURE_FLAGS)in_rs->flags;
+	use_rs11 = (CTIL_N(host_dx12_on)(dx12_cap_hash("root-signature-1-1")) != 0u);
+	if (use_rs11) {
+		D3D12_ROOT_PARAMETER1 params1[64];
+		D3D12_DESCRIPTOR_RANGE1 ranges1[64];
+		D3D12_VERSIONED_ROOT_SIGNATURE_DESC vrs_desc;
+		memset(params1, 0, sizeof params1);
+		memset(ranges1, 0, sizeof ranges1);
+		for (i = 0; i < in_rs->num_parameters; i++) {
+			const Dx12RootParamDesc *src = &in_rs->parameters[i];
+			D3D12_ROOT_PARAMETER1 *dst = &params1[i];
+			dst->ParameterType = (D3D12_ROOT_PARAMETER_TYPE)src->parameter_type;
+			dst->ShaderVisibility = (D3D12_SHADER_VISIBILITY)src->shader_visibility;
+			if (src->parameter_type == DX12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE) {
+				if (r_used + src->num_ranges > 64)
+					return 0;
+				dst->DescriptorTable.NumDescriptorRanges = src->num_ranges;
+				dst->DescriptorTable.pDescriptorRanges = &ranges1[r_used];
+				for (j = 0; j < src->num_ranges; j++) {
+					D3D12_DESCRIPTOR_RANGE_TYPE rtype =
+						(D3D12_DESCRIPTOR_RANGE_TYPE)src->ranges[j].range_type;
+					ranges1[r_used].RangeType = rtype;
+					ranges1[r_used].NumDescriptors = src->ranges[j].num_descriptors;
+					ranges1[r_used].BaseShaderRegister = src->ranges[j].base_shader_register;
+					ranges1[r_used].RegisterSpace = src->ranges[j].register_space;
+					if (rtype == D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER) {
+						ranges1[r_used].Flags = D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE;
+					} else {
+						ranges1[r_used].Flags =
+							D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE |
+							D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE;
+					}
+					ranges1[r_used].OffsetInDescriptorsFromTableStart =
+						src->ranges[j].offset_from_table_start;
+					r_used++;
+				}
+			} else if (src->parameter_type == DX12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS) {
+				dst->Constants.ShaderRegister = src->shader_register;
+				dst->Constants.RegisterSpace = src->register_space;
+				dst->Constants.Num32BitValues = src->num_32bit_values;
+			} else {
+				dst->Descriptor.ShaderRegister = src->shader_register;
+				dst->Descriptor.RegisterSpace = src->register_space;
+				dst->Descriptor.Flags = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE;
+			}
+		}
+		memset(&vrs_desc, 0, sizeof vrs_desc);
+		vrs_desc.Version = D3D_ROOT_SIGNATURE_VERSION_1_1;
+		vrs_desc.Desc_1_1.NumParameters = in_rs->num_parameters;
+		vrs_desc.Desc_1_1.pParameters = in_rs->num_parameters ? params1 : NULL;
+		vrs_desc.Desc_1_1.NumStaticSamplers = in_rs->num_static_samplers;
+		vrs_desc.Desc_1_1.pStaticSamplers = in_rs->num_static_samplers ? samplers : NULL;
+		vrs_desc.Desc_1_1.Flags = (D3D12_ROOT_SIGNATURE_FLAGS)in_rs->flags;
 
-	hr = D3D12SerializeRootSignature(&rs_desc, D3D_ROOT_SIGNATURE_VERSION_1_0, &sig_blob, &err_blob);
+		hr = D3D12SerializeVersionedRootSignature(&vrs_desc, &sig_blob, &err_blob);
+	} else {
+		D3D12_ROOT_PARAMETER params[64];
+		D3D12_DESCRIPTOR_RANGE ranges[64];
+		D3D12_ROOT_SIGNATURE_DESC rs_desc;
+		memset(params, 0, sizeof params);
+		memset(ranges, 0, sizeof ranges);
+		for (i = 0; i < in_rs->num_parameters; i++) {
+			const Dx12RootParamDesc *src = &in_rs->parameters[i];
+			D3D12_ROOT_PARAMETER *dst = &params[i];
+			dst->ParameterType = (D3D12_ROOT_PARAMETER_TYPE)src->parameter_type;
+			dst->ShaderVisibility = (D3D12_SHADER_VISIBILITY)src->shader_visibility;
+			if (src->parameter_type == DX12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE) {
+				if (r_used + src->num_ranges > 64)
+					return 0;
+				dst->DescriptorTable.NumDescriptorRanges = src->num_ranges;
+				dst->DescriptorTable.pDescriptorRanges = &ranges[r_used];
+				for (j = 0; j < src->num_ranges; j++) {
+					ranges[r_used].RangeType = (D3D12_DESCRIPTOR_RANGE_TYPE)src->ranges[j].range_type;
+					ranges[r_used].NumDescriptors = src->ranges[j].num_descriptors;
+					ranges[r_used].BaseShaderRegister = src->ranges[j].base_shader_register;
+					ranges[r_used].RegisterSpace = src->ranges[j].register_space;
+					ranges[r_used].OffsetInDescriptorsFromTableStart =
+						src->ranges[j].offset_from_table_start;
+					r_used++;
+				}
+			} else if (src->parameter_type == DX12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS) {
+				dst->Constants.ShaderRegister = src->shader_register;
+				dst->Constants.RegisterSpace = src->register_space;
+				dst->Constants.Num32BitValues = src->num_32bit_values;
+			} else {
+				dst->Descriptor.ShaderRegister = src->shader_register;
+				dst->Descriptor.RegisterSpace = src->register_space;
+			}
+		}
+		memset(&rs_desc, 0, sizeof rs_desc);
+		rs_desc.NumParameters = in_rs->num_parameters;
+		rs_desc.pParameters = in_rs->num_parameters ? params : NULL;
+		rs_desc.NumStaticSamplers = in_rs->num_static_samplers;
+		rs_desc.pStaticSamplers = in_rs->num_static_samplers ? samplers : NULL;
+		rs_desc.Flags = (D3D12_ROOT_SIGNATURE_FLAGS)in_rs->flags;
+
+		hr = D3D12SerializeRootSignature(&rs_desc, D3D_ROOT_SIGNATURE_VERSION_1_0, &sig_blob, &err_blob);
+	}
 	if (FAILED(hr) || !sig_blob) {
-		fprintf(stderr, CTIL_NAME ": D3D12SerializeRootSignature failed (0x%08lX): %s\n", (unsigned long)hr,
+		fprintf(stderr, CTIL_NAME ": %s failed (0x%08lX): %s\n",
+			use_rs11 ? "D3D12SerializeVersionedRootSignature" : "D3D12SerializeRootSignature",
+			(unsigned long)hr,
 			err_blob ? (const char *)ID3D10Blob_GetBufferPointer(err_blob) : "(no message)");
 		if (err_blob)
 			ID3D10Blob_Release(err_blob);
@@ -1742,12 +1818,14 @@ static uint64_t dx12_fnv1a(uint64_t h, const void *data, size_t n)
 	return h;
 }
 
-static void dx12_pso_key_from_desc(const D3D12_GRAPHICS_PIPELINE_STATE_DESC *d, wchar_t out[24])
+static void dx12_pso_key_from_desc(const D3D12_GRAPHICS_PIPELINE_STATE_DESC *d, uint32_t stream_flags,
+	wchar_t out[24])
 {
 	uint64_t h = 0xCBF29CE484222325ull;
 	uint32_t i;
 	char buf[24];
 	int len;
+	h = dx12_fnv1a(h, &stream_flags, sizeof stream_flags);
 	h = dx12_fnv1a(h, &d->BlendState, sizeof d->BlendState);
 	h = dx12_fnv1a(h, &d->SampleMask, sizeof d->SampleMask);
 	h = dx12_fnv1a(h, &d->RasterizerState, sizeof d->RasterizerState);
@@ -1894,9 +1972,123 @@ uint32_t CTIL_N(dx12_complete_input_layout)(const void *vs_bc, uint64_t vs_sz,
 	return num_elems;
 }
 
+/* Pure C99 D3D12_PIPELINE_STATE_STREAM_DESC builder.
+ * Each subobject begins on a sizeof(void*)-aligned boundary with its 4-byte
+ * D3D12_PIPELINE_STATE_SUBOBJECT_TYPE tag followed by the payload aligned to
+ * its natural ABI alignment (4 bytes for plain structs/enums, sizeof(void*)
+ * for pointer-containing structs such as ID3D12RootSignature*, SHADER_BYTECODE,
+ * and INPUT_LAYOUT_DESC). Ready to append GS/MS/AS/RASTERIZER2/DEPTH_STENCIL2. */
+struct dx12_pso_stream_buf {
+	uint64_t words[256];
+	size_t size;
+};
+
+static int dx12_pso_stream_push(struct dx12_pso_stream_buf *s, uint32_t subobj_type, const void *payload,
+	size_t payload_size, size_t payload_align)
+{
+	uint8_t *base = (uint8_t *)s->words;
+	size_t off = (s->size + (sizeof(void *) - 1u)) & ~(sizeof(void *) - 1u);
+	size_t val_off;
+	size_t end;
+	if (payload_align < sizeof(uint32_t))
+		payload_align = sizeof(uint32_t);
+	val_off = (off + sizeof(uint32_t) + (payload_align - 1u)) & ~(payload_align - 1u);
+	end = (val_off + payload_size + (sizeof(void *) - 1u)) & ~(sizeof(void *) - 1u);
+	if (end > sizeof s->words)
+		return -1;
+	memset(base + s->size, 0, end - s->size);
+	memcpy(base + off, &subobj_type, sizeof(uint32_t));
+	memcpy(base + val_off, payload, payload_size);
+	s->size = end;
+	return 0;
+}
+
+static int dx12_build_gfx_pso_stream(struct dx12_pso_stream_buf *s, const D3D12_GRAPHICS_PIPELINE_STATE_DESC *d,
+	BOOL depth_bounds_enable, D3D12_PIPELINE_STATE_STREAM_DESC *out_desc)
+{
+	D3D12_DEPTH_STENCIL_DESC1 ds1;
+	struct D3D12_RT_FORMAT_ARRAY rt_fmts;
+	uint32_t i;
+
+	memset(s, 0, sizeof *s);
+	memset(&ds1, 0, sizeof ds1);
+	ds1.DepthEnable = d->DepthStencilState.DepthEnable;
+	ds1.DepthWriteMask = d->DepthStencilState.DepthWriteMask;
+	ds1.DepthFunc = d->DepthStencilState.DepthFunc;
+	ds1.StencilEnable = d->DepthStencilState.StencilEnable;
+	ds1.StencilReadMask = d->DepthStencilState.StencilReadMask;
+	ds1.StencilWriteMask = d->DepthStencilState.StencilWriteMask;
+	ds1.FrontFace = d->DepthStencilState.FrontFace;
+	ds1.BackFace = d->DepthStencilState.BackFace;
+	ds1.DepthBoundsTestEnable = depth_bounds_enable;
+
+	memset(&rt_fmts, 0, sizeof rt_fmts);
+	rt_fmts.NumRenderTargets = d->NumRenderTargets;
+	for (i = 0; i < 8u; i++)
+		rt_fmts.RTFormats[i] = d->RTVFormats[i];
+
+	if (dx12_pso_stream_push(s, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE, &d->pRootSignature,
+				 sizeof d->pRootSignature, sizeof(void *)) != 0)
+		return -1;
+	if (d->VS.pShaderBytecode && d->VS.BytecodeLength > 0) {
+		if (dx12_pso_stream_push(s, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VS, &d->VS, sizeof d->VS,
+					 sizeof(void *)) != 0)
+			return -1;
+	}
+	if (d->PS.pShaderBytecode && d->PS.BytecodeLength > 0) {
+		if (dx12_pso_stream_push(s, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS, &d->PS, sizeof d->PS,
+					 sizeof(void *)) != 0)
+			return -1;
+	}
+	if (d->GS.pShaderBytecode && d->GS.BytecodeLength > 0) {
+		if (dx12_pso_stream_push(s, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_GS, &d->GS, sizeof d->GS,
+					 sizeof(void *)) != 0)
+			return -1;
+	}
+	if (dx12_pso_stream_push(s, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND, &d->BlendState, sizeof d->BlendState,
+				 sizeof(uint32_t)) != 0)
+		return -1;
+	if (dx12_pso_stream_push(s, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK, &d->SampleMask,
+				 sizeof d->SampleMask, sizeof(uint32_t)) != 0)
+		return -1;
+	if (dx12_pso_stream_push(s, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER, &d->RasterizerState,
+				 sizeof d->RasterizerState, sizeof(uint32_t)) != 0)
+		return -1;
+	if (dx12_pso_stream_push(s, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL1, &ds1, sizeof ds1,
+				 sizeof(uint32_t)) != 0)
+		return -1;
+	if (dx12_pso_stream_push(s, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_INPUT_LAYOUT, &d->InputLayout,
+				 sizeof d->InputLayout, sizeof(void *)) != 0)
+		return -1;
+	if (dx12_pso_stream_push(s, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_IB_STRIP_CUT_VALUE, &d->IBStripCutValue,
+				 sizeof d->IBStripCutValue, sizeof(uint32_t)) != 0)
+		return -1;
+	if (dx12_pso_stream_push(s, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY, &d->PrimitiveTopologyType,
+				 sizeof d->PrimitiveTopologyType, sizeof(uint32_t)) != 0)
+		return -1;
+	if (dx12_pso_stream_push(s, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS, &rt_fmts,
+				 sizeof rt_fmts, sizeof(uint32_t)) != 0)
+		return -1;
+	if (dx12_pso_stream_push(s, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT, &d->DSVFormat,
+				 sizeof d->DSVFormat, sizeof(uint32_t)) != 0)
+		return -1;
+	if (dx12_pso_stream_push(s, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_DESC, &d->SampleDesc,
+				 sizeof d->SampleDesc, sizeof(uint32_t)) != 0)
+		return -1;
+	if (dx12_pso_stream_push(s, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_FLAGS, &d->Flags, sizeof d->Flags,
+				 sizeof(uint32_t)) != 0)
+		return -1;
+
+	out_desc->SizeInBytes = (SIZE_T)s->size;
+	out_desc->pPipelineStateSubobjectStream = s->words;
+	return 0;
+}
+
 struct dx12_gfx_pso_job {
 	ID3D12Device *dev;
+	ID3D12Device2 *dev2;
 	const D3D12_GRAPHICS_PIPELINE_STATE_DESC *desc;
+	const D3D12_PIPELINE_STATE_STREAM_DESC *stream_desc;
 	ID3D12PipelineState *pso;
 	HRESULT hr;
 };
@@ -1905,8 +2097,12 @@ static int dx12_gfx_pso_compile_fn(void *arg, uint64_t *out_handle)
 {
 	struct dx12_gfx_pso_job *j = (struct dx12_gfx_pso_job *)arg;
 	j->pso = NULL;
-	j->hr = ID3D12Device_CreateGraphicsPipelineState(
-		j->dev, j->desc, &IID_ID3D12PipelineState, (void **)&j->pso);
+	if (j->dev2 && j->stream_desc)
+		j->hr = ID3D12Device2_CreatePipelineState(
+			j->dev2, j->stream_desc, &IID_ID3D12PipelineState, (void **)&j->pso);
+	else
+		j->hr = ID3D12Device_CreateGraphicsPipelineState(
+			j->dev, j->desc, &IID_ID3D12PipelineState, (void **)&j->pso);
 	if (out_handle)
 		*out_handle = SUCCEEDED(j->hr) ? (uint64_t)(uintptr_t)j->pso : 0;
 	return SUCCEEDED(j->hr) ? 0 : -1;
@@ -2036,18 +2232,59 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 
 	{
 		ID3D12PipelineLibrary *lib = (dev == CTIL_N(dx12_device)) ? CTIL_N(dx12_pso_lib) : NULL;
+		ID3D12Device2 *dev2 = NULL;
+		struct dx12_pso_stream_buf stream_buf;
+		D3D12_PIPELINE_STATE_STREAM_DESC stream_desc;
+		int use_stream = 0;
+		BOOL depth_bounds_en = FALSE;
 		wchar_t pso_key[24];
 		hr = E_FAIL;
+
+		if (CTIL_N(host_dx12_on)(dx12_cap_hash("pso-stream")) &&
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12Device2::CreatePipelineState"))) {
+			if (SUCCEEDED(ID3D12Device_QueryInterface(dev, &DX12_IID_ID3D12Device2, (void **)&dev2)) &&
+			    dev2) {
+				depth_bounds_en =
+					(pso_desc.DSVFormat != DXGI_FORMAT_UNKNOWN &&
+					 CTIL_N(host_dx12_on)(dx12_cap_hash("depth-bounds-test")) &&
+					 CTIL_N(host_dx12_on)(
+						 dx12_cap_hash("ID3D12GraphicsCommandList1::OMSetDepthBounds")))
+						? TRUE
+						: FALSE;
+				if (dx12_build_gfx_pso_stream(&stream_buf, &pso_desc, depth_bounds_en, &stream_desc) ==
+				    0) {
+					use_stream = 1;
+				} else {
+					ID3D12Device2_Release(dev2);
+					dev2 = NULL;
+				}
+			}
+		}
+
 		if (lib) {
-			dx12_pso_key_from_desc(&pso_desc, pso_key);
-			hr = ID3D12PipelineLibrary_LoadGraphicsPipeline(
-				lib, pso_key, &pso_desc, &IID_ID3D12PipelineState, (void **)&pso);
+			uint32_t key_flags = (use_stream ? 1u : 0u) | (depth_bounds_en ? 2u : 0u);
+			dx12_pso_key_from_desc(&pso_desc, key_flags, pso_key);
+			if (use_stream) {
+				ID3D12PipelineLibrary1 *lib1 = NULL;
+				if (SUCCEEDED(ID3D12PipelineLibrary_QueryInterface(
+					    lib, &DX12_IID_ID3D12PipelineLibrary1, (void **)&lib1)) &&
+				    lib1) {
+					hr = ID3D12PipelineLibrary1_LoadPipeline(
+						lib1, pso_key, &stream_desc, &IID_ID3D12PipelineState, (void **)&pso);
+					ID3D12PipelineLibrary1_Release(lib1);
+				}
+			} else {
+				hr = ID3D12PipelineLibrary_LoadGraphicsPipeline(
+					lib, pso_key, &pso_desc, &IID_ID3D12PipelineState, (void **)&pso);
+			}
 		}
 		if (FAILED(hr) || !pso) {
 			struct dx12_gfx_pso_job job;
 			uint64_t handle = 0;
 			job.dev = dev;
+			job.dev2 = use_stream ? dev2 : NULL;
 			job.desc = &pso_desc;
+			job.stream_desc = use_stream ? &stream_desc : NULL;
 			job.pso = NULL;
 			job.hr = E_FAIL;
 			if (dev == CTIL_N(dx12_device) && CTIL_N(dx12_pso_q))
@@ -2061,6 +2298,8 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 					CTIL_N(dx12_pso_lib_dirty) = 1;
 			}
 		}
+		if (dev2)
+			ID3D12Device2_Release(dev2);
 	}
 	free(owned_vs);
 	free(owned_ps);

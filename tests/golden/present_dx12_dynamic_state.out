@@ -31,6 +31,10 @@ ok dyn depth-bounds: re-emits when bounds change
 ok dyn depth-bounds: resets to [0,1] on 1->0 transition
 ok dyn depth-bounds: stays silent when disabled
 ok disabled depth-bounds: no OMSetDepthBounds emitted
+ok cap root-signature-1-1 enabled
+ok cap pso-stream enabled
+ok cap root-signature-1-1 disabled via DX12_OFF
+ok cap pso-stream disabled via DX12_OFF
 ok model depth bounds-min
 ok model depth bounds-max
 ok model stencil front ref

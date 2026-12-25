@@ -208,7 +208,17 @@
         (check "disabled depth-bounds: no OMSetDepthBounds emitted"
                (trace-has-p "host_dx12_cmd_om_set_depth_bounds") nil)))
 
-    ;; 5. Reference model semantics for all 4 host-dx12-cmd-* wrappers
+    ;; 5. Root Signature 1.1 and PSO stream capability helpers + DX12_OFF toggles
+    (let ((*dx12-reference-features* nil) (*dx12-reference-off* nil))
+      (check "cap root-signature-1-1 enabled" (present-cap-root-signature-1-1) 1)
+      (check "cap pso-stream enabled" (present-cap-pso-stream) 1))
+    (let ((*dx12-reference-features* nil)
+          (*dx12-reference-off* (list (dx12-key-hash :root-signature-1-1)
+                                      (dx12-key-hash :pso-stream))))
+      (check "cap root-signature-1-1 disabled via DX12_OFF" (present-cap-root-signature-1-1) 0)
+      (check "cap pso-stream disabled via DX12_OFF" (present-cap-pso-stream) 0))
+
+    ;; 6. Reference model semantics for all 4 host-dx12-cmd-* wrappers
     (let* ((m (make-dx12-model))
            (*dx12-reference-model* m)
            (mg (dx12-model-gfx m)))

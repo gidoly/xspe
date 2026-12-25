@@ -128,6 +128,19 @@
       1
       0))
 
+(defun present-cap-root-signature-1-1 ()
+  "Non-zero when the active DX12 adapter supports Root Signature 1.1 (D3D_ROOT_SIGNATURE_VERSION_1_1)."
+  (declare (values u32))
+  (isa.dx12:dx12-on :root-signature-1-1))
+
+(defun present-cap-pso-stream ()
+  "Non-zero when the active DX12 adapter supports ID3D12Device2::CreatePipelineState (PSO stream)."
+  (declare (values u32))
+  (if (and (/= (isa.dx12:dx12-on :pso-stream) 0)
+           (/= (isa.dx12:dx12-on "ID3D12Device2::CreatePipelineState") 0))
+      1
+      0))
+
 (defun present-cap-astc-ldr ()
   "Desktop Direct3D 12 does not expose native ASTC_LDR formats."
   (declare (values u32))

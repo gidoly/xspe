@@ -679,6 +679,158 @@ int main(int argc, char **argv)
 				px);
 			goto cleanup;
 		}
+
+		/* Exercise Root Signature 1_1 + ID3D12Device2::CreatePipelineState (PSO stream)
+		 * and DX12_OFF fallback to Root Signature 1_0 + CreateGraphicsPipelineState */
+		{
+			Dx12DescriptorRangeDesc rs_srv_range;
+			Dx12DescriptorRangeDesc rs_smp_range;
+			Dx12RootParamDesc rs_params[3];
+			Dx12RootSignatureDesc rs_desc;
+			Dx12GraphicsPipelineDesc pd_rs = pd;
+			uint64_t rs11 = 0, pso_stream = 0, rs10 = 0, pso_legacy = 0;
+
+			memset(&rs_srv_range, 0, sizeof rs_srv_range);
+			rs_srv_range.range_type = DX12_DESCRIPTOR_RANGE_TYPE_SRV;
+			rs_srv_range.num_descriptors = 1;
+			rs_srv_range.base_shader_register = 0;
+			memset(&rs_smp_range, 0, sizeof rs_smp_range);
+			rs_smp_range.range_type = DX12_DESCRIPTOR_RANGE_TYPE_SAMPLER;
+			rs_smp_range.num_descriptors = 1;
+			rs_smp_range.base_shader_register = 0;
+
+			memset(rs_params, 0, sizeof rs_params);
+			rs_params[0].parameter_type = DX12_ROOT_PARAMETER_TYPE_CBV;
+			rs_params[0].shader_visibility = DX12_SHADER_VISIBILITY_ALL;
+			rs_params[0].shader_register = 0;
+			rs_params[1].parameter_type = DX12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+			rs_params[1].shader_visibility = DX12_SHADER_VISIBILITY_ALL;
+			rs_params[1].ranges = &rs_srv_range;
+			rs_params[1].num_ranges = 1;
+			rs_params[2].parameter_type = DX12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+			rs_params[2].shader_visibility = DX12_SHADER_VISIBILITY_ALL;
+			rs_params[2].ranges = &rs_smp_range;
+			rs_params[2].num_ranges = 1;
+
+			memset(&rs_desc, 0, sizeof rs_desc);
+			rs_desc.parameters = rs_params;
+			rs_desc.num_parameters = 3;
+			rs_desc.flags = DX12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+
+			/* 1. Root Signature 1_1 + PSO Stream (ID3D12Device2::CreatePipelineState) */
+			rs11 = CTIL_N(host_dx12_create_root_signature)(dev, (uint64_t)(uintptr_t)&rs_desc);
+			if (!rs11) {
+				fprintf(stderr, "create_root_signature (1_1) failed\n");
+				goto cleanup;
+			}
+			pd_rs.root_signature = rs11;
+			pd_rs.stencil_enable = 0;
+			pd_rs.depth_enable = 1;
+			pd_rs.depth_write = 1;
+			pd_rs.depth_func = DX12_COMPARISON_FUNC_LESS_EQUAL;
+			pd_rs.rt_blend[0].write_mask_none = 0;
+			pd_rs.rt_blend[0].write_mask = 0xF;
+			pso_stream = CTIL_N(host_dx12_create_graphics_pipeline_state)(
+				dev, (uint64_t)(uintptr_t)&pd_rs);
+			if (!pso_stream) {
+				CTIL_N(host_dx12_release)(rs11);
+				fprintf(stderr, "create_graphics_pipeline_state (PSO stream) failed\n");
+				goto cleanup;
+			}
+
+			cl = CTIL_N(host_dx12p_frame_begin)();
+			CTIL_N(host_dx12p_image_use)(st_img, 0);
+			CTIL_N(host_dx12_cmd_clear_render_target_view)(cl, rtv, (uint64_t)(uintptr_t)bg, 0, 0);
+			CTIL_N(host_dx12_cmd_clear_depth_stencil_view)(
+				cl, dsv, DX12_CLEAR_FLAG_DEPTH | DX12_CLEAR_FLAG_STENCIL, 1.0f, 0, 0, 0);
+			CTIL_N(host_dx12_cmd_om_set_render_targets)(
+				cl, 1, (uint64_t)(uintptr_t)&rtv, 0, (uint64_t)(uintptr_t)&dsv);
+			CTIL_N(host_dx12_cmd_rs_set_viewports)(cl, 1, (uint64_t)(uintptr_t)&vp);
+			CTIL_N(host_dx12_cmd_rs_set_scissor_rects)(cl, 1, (uint64_t)(uintptr_t)&sc);
+			CTIL_N(host_dx12_cmd_set_graphics_root_signature)(cl, rs11);
+			CTIL_N(host_dx12_cmd_set_graphics_root_constant_buffer_view)(
+				cl, 0, CTIL_N(host_dx12p_upload_gpu_va)(cb_off));
+			CTIL_N(host_dx12_cmd_ia_set_primitive_topology)(cl, DX12_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+			CTIL_N(host_dx12_cmd_ia_set_vertex_buffers)(cl, 0, 1, (uint64_t)(uintptr_t)&vbv);
+			CTIL_N(host_dx12_cmd_set_pipeline_state)(cl, pso_stream);
+			CTIL_N(host_dx12_cmd_om_set_depth_bounds)(cl, 0.0f, 1.0f);
+			CTIL_N(host_dx12_cmd_draw_instanced)(cl, 3, 1, 3, 0);
+			if (CTIL_N(host_dx12p_frame_end)(st_img) != 0) {
+				CTIL_N(host_dx12_release)(pso_stream);
+				CTIL_N(host_dx12_release)(rs11);
+				fprintf(stderr, "frame_end (RS 1_1 + PSO stream) failed\n");
+				goto cleanup;
+			}
+			px = CTIL_N(host_dx12p_pixel)(18, 36);
+			if (px != 0x0000FFFFu) {
+				CTIL_N(host_dx12_release)(pso_stream);
+				CTIL_N(host_dx12_release)(rs11);
+				fprintf(stderr, "RS 1_1 + PSO stream pixel (18,36) mismatch: got 0x%08X\n", px);
+				goto cleanup;
+			}
+
+			/* 2. DX12_OFF fallback to Root Signature 1_0 + CreateGraphicsPipelineState */
+			t_dx12_off = "root-signature-1-1,pso-stream";
+			if (CTIL_N(host_dx12_on)(dx12_cap_hash("root-signature-1-1")) != 0u ||
+			    CTIL_N(host_dx12_on)(dx12_cap_hash("pso-stream")) != 0u) {
+				t_dx12_off = NULL;
+				CTIL_N(host_dx12_release)(pso_stream);
+				CTIL_N(host_dx12_release)(rs11);
+				fprintf(stderr, "DX12_OFF did not disable root-signature-1-1 / pso-stream\n");
+				goto cleanup;
+			}
+			rs10 = CTIL_N(host_dx12_create_root_signature)(dev, (uint64_t)(uintptr_t)&rs_desc);
+			if (rs10) {
+				pd_rs.root_signature = rs10;
+				pso_legacy = CTIL_N(host_dx12_create_graphics_pipeline_state)(
+					dev, (uint64_t)(uintptr_t)&pd_rs);
+			}
+			t_dx12_off = NULL;
+			if (!rs10 || !pso_legacy) {
+				if (pso_legacy)
+					CTIL_N(host_dx12_release)(pso_legacy);
+				if (rs10)
+					CTIL_N(host_dx12_release)(rs10);
+				CTIL_N(host_dx12_release)(pso_stream);
+				CTIL_N(host_dx12_release)(rs11);
+				fprintf(stderr, "DX12_OFF fallback RS 1_0 / legacy PSO creation failed\n");
+				goto cleanup;
+			}
+
+			cl = CTIL_N(host_dx12p_frame_begin)();
+			CTIL_N(host_dx12p_image_use)(st_img, 0);
+			CTIL_N(host_dx12_cmd_clear_render_target_view)(cl, rtv, (uint64_t)(uintptr_t)bg, 0, 0);
+			CTIL_N(host_dx12_cmd_clear_depth_stencil_view)(
+				cl, dsv, DX12_CLEAR_FLAG_DEPTH | DX12_CLEAR_FLAG_STENCIL, 1.0f, 0, 0, 0);
+			CTIL_N(host_dx12_cmd_om_set_render_targets)(
+				cl, 1, (uint64_t)(uintptr_t)&rtv, 0, (uint64_t)(uintptr_t)&dsv);
+			CTIL_N(host_dx12_cmd_rs_set_viewports)(cl, 1, (uint64_t)(uintptr_t)&vp);
+			CTIL_N(host_dx12_cmd_rs_set_scissor_rects)(cl, 1, (uint64_t)(uintptr_t)&sc);
+			CTIL_N(host_dx12_cmd_set_graphics_root_signature)(cl, rs10);
+			CTIL_N(host_dx12_cmd_set_graphics_root_constant_buffer_view)(
+				cl, 0, CTIL_N(host_dx12p_upload_gpu_va)(cb_off));
+			CTIL_N(host_dx12_cmd_ia_set_primitive_topology)(cl, DX12_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+			CTIL_N(host_dx12_cmd_ia_set_vertex_buffers)(cl, 0, 1, (uint64_t)(uintptr_t)&vbv);
+			CTIL_N(host_dx12_cmd_set_pipeline_state)(cl, pso_legacy);
+			CTIL_N(host_dx12_cmd_draw_instanced)(cl, 3, 1, 3, 0);
+			if (CTIL_N(host_dx12p_frame_end)(st_img) != 0) {
+				CTIL_N(host_dx12_release)(pso_legacy);
+				CTIL_N(host_dx12_release)(rs10);
+				CTIL_N(host_dx12_release)(pso_stream);
+				CTIL_N(host_dx12_release)(rs11);
+				fprintf(stderr, "frame_end (RS 1_0 + legacy PSO fallback) failed\n");
+				goto cleanup;
+			}
+			px = CTIL_N(host_dx12p_pixel)(18, 36);
+			CTIL_N(host_dx12_release)(pso_legacy);
+			CTIL_N(host_dx12_release)(rs10);
+			CTIL_N(host_dx12_release)(pso_stream);
+			CTIL_N(host_dx12_release)(rs11);
+			if (px != 0x0000FFFFu) {
+				fprintf(stderr, "RS 1_0 + legacy PSO pixel (18,36) mismatch: got 0x%08X\n", px);
+				goto cleanup;
+			}
+		}
 	}
 
 	if (CTIL_N(host_dx12p_debug_errors)() != 0) {
@@ -755,6 +907,7 @@ cleanup:
 		syn.gpu_upload_heap = 1u;
 		syn.shader_model = 0x67u;
 		syn.root_signature_version = 2u;
+		syn.pso_stream = 1u;
 		syn.uma = 1u;
 		syn.cc_uma = 0u;
 		CTIL_N(dx12_features_set)(&syn);
@@ -796,15 +949,19 @@ cleanup:
 		    CTIL_N(host_dx12_on)(dx12_cap_hash("shader-model-6-8")) != 0u ||
 		    CTIL_N(host_dx12_on)(dx12_cap_hash("root-signature-1-1")) != 1u ||
 		    CTIL_N(host_dx12_on)(dx12_cap_hash("root-signature-1-2")) != 0u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("pso-stream")) != 1u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12Device2::CreatePipelineState")) != 1u ||
 		    CTIL_N(host_dx12_on)(dx12_cap_hash("uma")) != 1u ||
 		    CTIL_N(host_dx12_on)(dx12_cap_hash("cc-uma")) != 0u) {
 			fprintf(stderr, "synthetic dx12_features mapping check failed\n");
 			CTIL_N(dx12_features_set)(NULL);
 			return 1;
 		}
-		t_dx12_off = "gpu-upload-heap,ID3D12GraphicsCommandList6::DispatchMesh";
+		t_dx12_off = "gpu-upload-heap,ID3D12GraphicsCommandList6::DispatchMesh,root-signature-1-1,pso-stream";
 		if (CTIL_N(host_dx12_on)(dx12_cap_hash("gpu-upload-heap")) != 0u ||
 		    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList6::DispatchMesh")) != 0u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("root-signature-1-1")) != 0u ||
+		    CTIL_N(host_dx12_on)(dx12_cap_hash("pso-stream")) != 0u ||
 		    CTIL_N(host_dx12_on)(dx12_cap_hash("mesh-shader-tier1")) != 1u) {
 			t_dx12_off = NULL;
 			CTIL_N(dx12_features_set)(NULL);
