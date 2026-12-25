@@ -1063,14 +1063,15 @@
 (defparameter *present-zero-cbv* 0)                      ; a 256-byte zeroed constant buffer in its upload space
 
 (defun present-zero-cbv (p)
-  "a 256-byte zeroed constant buffer in the frame's upload space, made once a frame -> its offset, or #xFFFFFFFF"
+  "a 256-byte zeroed constant buffer in the upload epoch's space, made once an upload epoch -> its offset, or #xFFFFFFFF"
   (declare (type present p))
-  (let ((serial (pr-frames p)))
+  (let ((serial (the u64 (pr-uploads p))))
     (declare (type u64 serial))
     (when (/= *present-zero-serial* serial)
       (let ((off (present-reserve-upload p 256 256 0)))
         (declare (type u32 off))
         (when (= off #xFFFFFFFF)
+          (setq *dx12-upload-full* 1)
           (return-from present-zero-cbv #xFFFFFFFF))
         (dotimes (k 64) (present-put32 (wrap 32 (+ off (* 4 k))) 0))
         (setq *present-zero-cbv* off *present-zero-serial* serial)))
@@ -1119,6 +1120,7 @@
              (off (present-reserve-upload p aligned 256 0)))
         (declare (type u32 aligned off))
         (when (= off #xFFFFFFFF)
+          (setq *dx12-upload-full* 1)
           (return-from present-cbuf-stage #xFFFFFFFF))
         (when (= (present-guest-put off addr csz) 0)
           (return-from present-cbuf-stage #xFFFFFFFE))
@@ -1856,23 +1858,42 @@
                 (aref *dx12-save-vb-sz* b) (gfx-ref g vertex-buffer b size))))
       (let ((s-ib-a (gfx-ref g index address)) (s-ib-s (gfx-ref g index size))
             (s-ib-f (gfx-ref g draw first)) (s-ib-t (gfx-ref g index type))
-            (staged (present-stage-input-buffers p g vb-mask)))
-        (declare (type u64 s-ib-a s-ib-s) (type u32 s-ib-f staged) (type u8 s-ib-t))
-        (when (and (= staged 0) (= *dx12-upload-full* 1) (/= (pr-cmd p) 0))
-          (present-flush p)
-          ;; G already holds DXGI formats and attachment views. Restore the guest
-          ;; inputs before any hook sees the partially staged draw.
-          (dotimes (b 16)
-            (when (logbitp b vb-mask)
-              (setf (gfx-ref g vertex-buffer b address) (aref *dx12-save-vb-addr* b)
-                    (gfx-ref g vertex-buffer b size) (aref *dx12-save-vb-sz* b))))
-          (setf (gfx-ref g index address) s-ib-a (gfx-ref g index size) s-ib-s
-                (gfx-ref g draw first) s-ib-f (gfx-ref g index type) s-ib-t)
-          (when (and (/= (present-frame p) 0) (= (present-prepare-draw-units p g) 0))
-            (setq staged (present-stage-input-buffers p g vb-mask))))
+            (s-topo (gfx-ref g primitive topology)) (s-restart (gfx-ref g primitive restart))
+            (s-count (gfx-ref g draw count)) (s-kind (gfx-ref g draw kind))
+            (staged (present-stage-input-buffers p g vb-mask))
+            (bound 0) (retried 0))
+        (declare (type u64 s-ib-a s-ib-s) (type u32 s-ib-f s-count staged bound retried)
+                 (type u8 s-ib-t s-topo s-restart s-kind))
+        (flet ((flush-and-restage ()
+                 (present-flush p)
+                 ;; G already holds DXGI formats and attachment views. Restore the guest
+                 ;; inputs and topology fields before any hook sees the partially staged draw.
+                 (dotimes (b 16)
+                   (when (logbitp b vb-mask)
+                     (setf (gfx-ref g vertex-buffer b address) (aref *dx12-save-vb-addr* b)
+                           (gfx-ref g vertex-buffer b size) (aref *dx12-save-vb-sz* b))))
+                 (setf (gfx-ref g index address) s-ib-a (gfx-ref g index size) s-ib-s
+                       (gfx-ref g draw first) s-ib-f (gfx-ref g index type) s-ib-t
+                       (gfx-ref g primitive topology) s-topo (gfx-ref g primitive restart) s-restart
+                       (gfx-ref g draw count) s-count (gfx-ref g draw kind) s-kind)
+                 (if (and (/= (present-frame p) 0) (= (present-prepare-draw-units p g) 0))
+                     (present-stage-input-buffers p g vb-mask)
+                     0)))
+          (when (and (= staged 0) (= *dx12-upload-full* 1) (/= (pr-cmd p) 0))
+            (setq retried 1
+                  staged (flush-and-restage)))
+          (when (/= staged 0)
+            (setq *dx12-upload-full* 0
+                  bound (present-draw-bind p g))
+            (when (and (= bound 0) (= retried 0) (= *dx12-upload-full* 1) (/= (pr-cmd p) 0))
+              (setq retried 1
+                    staged (flush-and-restage))
+              (when (/= staged 0)
+                (setq *dx12-upload-full* 0
+                      bound (present-draw-bind p g))))))
         (multiple-value-bind (out-why out-img)
             (cond ((= staged 0) (maybe-prof-dispatch-skip 4) (values 4 img))
-                  ((= (present-draw-bind p g) 0) (maybe-prof-dispatch-skip 5) (values 5 img))
+                  ((= bound 0) (maybe-prof-dispatch-skip 5) (values 5 img))
                   (t (present-bind-units)
                      (if (and (= *present-so-active* 1)
                               (= (host-dx12p-so-bind (aref *present-so-buf* 0) (aref *present-so-buf* 1)

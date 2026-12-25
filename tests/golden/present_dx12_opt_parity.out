@@ -160,5 +160,12 @@ ok dx12 gfx ssbo leaves wb next word at header
 ok dx12 u64 vb/ib size draw succeeds after retry
 ok dx12 u64 vb size restored intact
 ok dx12 u64 ib size restored intact
+ok dx12 cbuf upload-full draw succeeds after flush retry
+ok dx12 cbuf upload-full flushed upload epoch
+ok dx12 cbuf upload-full rebound views on fresh cmd
+ok dx12 cbuf upload-full rebound pipeline on fresh cmd
+ok dx12 cbuf upload-full restaged inputs with restored size
+ok dx12 cbuf upload-full restored quad-list topology state
+ok dx12 cbuf upload-full retried draw-bind once
 PASS: dx12_opt_parity
 [exit 0]

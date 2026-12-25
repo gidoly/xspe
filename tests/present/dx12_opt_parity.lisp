@@ -742,6 +742,91 @@
               (symbol-function 'present-stage-input-buffers) orig-stage
               (symbol-function 'present-draw-call) orig-call)))
 
+    ;; 14. present-draw-bind upload-ring exhaustion flushes, rebinds views/pipeline/inputs, and draws
+    (let ((orig-targets (symbol-function 'present-pass-targets))
+          (orig-vfmt (symbol-function 'present-translate-vertex-formats))
+          (orig-views (symbol-function 'present-pass-views))
+          (orig-pipe (symbol-function 'present-pipeline))
+          (orig-units (symbol-function 'present-draw-units))
+          (orig-stage (symbol-function 'present-stage-input-buffers))
+          (orig-bind (symbol-function 'present-draw-bind))
+          (orig-bu (symbol-function 'present-bind-units))
+          (orig-call (symbol-function 'present-draw-call))
+          (orig-gput (symbol-function 'present-guest-put))
+          (views 0) (pipes 0) (stages 0) (binds 0) (restored-vb 0) (up0 0)
+          (restored-topo 0) (restored-restart 0) (restored-count 0) (restored-kind 0))
+      (setf (gfx-ref g vertex-buffer 0 address) #x300000
+            (gfx-ref g vertex-buffer 0 size) 128
+            (gfx-ref g index address) #x400000
+            (gfx-ref g index size) 24
+            (gfx-ref g constant-buffer 0 address) #x500000
+            (gfx-ref g constant-buffer 0 size) #x10000
+            (gfx-ref g primitive topology) (gfx-code topology quad-list)
+            (gfx-ref g primitive restart) 1
+            (gfx-ref g draw kind) (gfx-code draw-kind direct)
+            (gfx-ref g draw count) 4
+            (gfx-ref g draw instances) 1
+            (gfx-ref g draw first) 0)
+      (unwind-protect
+           (progn
+             (present-frame p)
+             (let* ((slice (present-upload-slice))
+                    (base (wrap 32 (* (pr-slot p) slice))))
+               ;; Leave 32 KiB remaining: enough for VB/IB, not enough for a 64 KiB CBV.
+               (setf (pr-upload p) (wrap 32 (+ base (- slice #x8000)))
+                     up0 (pr-uploads p)))
+             (present-cbuf-invalidate)
+             (setf (symbol-function 'present-pass-targets) (lambda (pr gf) (declare (ignore pr gf)) (values 1 1))
+                   (symbol-function 'present-translate-vertex-formats) (lambda (gf) (declare (ignore gf)) 1)
+                   (symbol-function 'present-pass-views) (lambda (gf) (declare (ignore gf)) (incf views) nil)
+                   (symbol-function 'present-pipeline) (lambda (gf) (declare (ignore gf)) (incf pipes) 1)
+                   (symbol-function 'present-draw-units) (lambda (pr gf) (declare (ignore pr gf)) 0)
+                   (symbol-function 'present-guest-put) (lambda (off addr sz) (declare (ignore off addr sz)) 1)
+                   (symbol-function 'present-stage-input-buffers)
+                   (lambda (pr gf mask)
+                     (declare (ignore pr mask))
+                     (incf stages)
+                     (setq restored-vb (gfx-ref gf vertex-buffer 0 size)
+                           restored-topo (gfx-ref gf primitive topology)
+                           restored-restart (gfx-ref gf primitive restart)
+                           restored-count (gfx-ref gf draw count)
+                           restored-kind (gfx-ref gf draw kind))
+                     ;; Simulate in-place quad-list -> indexed triangle-list expansion.
+                     (setf (gfx-ref gf vertex-buffer 0 size) 64
+                           (gfx-ref gf primitive topology) (gfx-code topology triangle-list)
+                           (gfx-ref gf primitive restart) 0
+                           (gfx-ref gf draw kind) (gfx-code draw-kind indexed)
+                           (gfx-ref gf draw count) 6)
+                     1)
+                   (symbol-function 'present-draw-bind)
+                   (lambda (pr gf)
+                     (incf binds)
+                     (present-bind-constants pr gf 0 1 1 0))
+                   (symbol-function 'present-bind-units) (lambda () nil)
+                   (symbol-function 'present-draw-call)
+                   (lambda (gf vc ic fv bi ix xc fi bv &optional pso skip-views)
+                     (declare (ignore gf vc ic fv bi ix xc fi bv pso skip-views))
+                     1))
+             (check "dx12 cbuf upload-full draw succeeds after flush retry" (present-draw p g 1 2) 1)
+             (check "dx12 cbuf upload-full flushed upload epoch" (/= (pr-uploads p) up0) t)
+             (check "dx12 cbuf upload-full rebound views on fresh cmd" views 2)
+             (check "dx12 cbuf upload-full rebound pipeline on fresh cmd" pipes 2)
+             (check "dx12 cbuf upload-full restaged inputs with restored size" (list stages restored-vb) '(2 128))
+             (check "dx12 cbuf upload-full restored quad-list topology state"
+                    (list restored-topo restored-restart restored-count restored-kind)
+                    (list (gfx-code topology quad-list) 1 4 (gfx-code draw-kind direct)))
+             (check "dx12 cbuf upload-full retried draw-bind once" binds 2))
+        (setf (symbol-function 'present-pass-targets) orig-targets
+              (symbol-function 'present-translate-vertex-formats) orig-vfmt
+              (symbol-function 'present-pass-views) orig-views
+              (symbol-function 'present-pipeline) orig-pipe
+              (symbol-function 'present-draw-units) orig-units
+              (symbol-function 'present-draw-bind) orig-bind
+              (symbol-function 'present-bind-units) orig-bu
+              (symbol-function 'present-stage-input-buffers) orig-stage
+              (symbol-function 'present-draw-call) orig-call
+              (symbol-function 'present-guest-put) orig-gput)))
+
     (present-close)
     (format t "PASS: dx12_opt_parity~%")))
 
