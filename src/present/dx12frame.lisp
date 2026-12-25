@@ -2511,6 +2511,20 @@
         (progn (present-flush p) (present-wait caller) lo)
         #xFFFFFFFF)))
 
+(defun present-dx12-flush-win-wb-range (p addr bytes &optional (caller 1))
+  "Selectively read back only pending GPU-resident compute storage windows overlapping [ADDR, ADDR + BYTES)
+   into P.wb_ptr -> base offset or #xFFFFFFFF."
+  (declare (type present p) (type u64 addr bytes) (type u32 caller))
+  (when (or (= (gfx-win-wb-count) 0) (= bytes 0))
+    (return-from present-dx12-flush-win-wb-range #xFFFFFFFF))
+  (multiple-value-bind (lo hi cnt) (gfx-win-wb-span-range addr bytes)
+    (declare (type u32 lo hi cnt))
+    (when (or (= cnt 0) (<= hi lo))
+      (return-from present-dx12-flush-win-wb-range #xFFFFFFFF))
+    (if (= (host-dx12p-read-ssbo lo (- hi lo)) 0)
+        (progn (present-flush p) (present-wait caller) lo)
+        #xFFFFFFFF)))
+
 (defun present-compute-dispatch (p cs-handle gx gy gz cb-mask cb-addrs cb-sizes va-limit has-ssbo has-tex
                                  &optional (win-written 0))
   "Dispatch cached DXIL compute shader CS-HANDLE over (GX, GY, GZ) workgroups with CBs b0..b7, u1 SSBOs, and sampled textures -> 1/0.

@@ -235,6 +235,21 @@
              (gfx-win-wb-locate #xB00100 64) 8192)
       (check "disjoint sub-range in older window still resolves to older offset"
              (gfx-win-wb-locate #xB00000 128) 4096)
+      ;; 8. Selective range flush reads back only overlapping window and keeps disjoint windows GPU-resident
+      (present-frame p)
+      (gfx-win-wb-reset)
+      (gfx-win-wb-record #xB00000 4096 0)
+      (gfx-win-wb-record #xC00000 65536 4096)
+      (multiple-value-bind (slo shi scnt) (gfx-win-wb-span-range #xB00100 64)
+        (check "selective span covers only 4 KiB window" (- shi slo) 4096)
+        (check "selective span hit count = 1" scnt 1))
+      (let ((lo (present-dx12-flush-win-wb-range p #xB00100 64 11)))
+        (check "selective flush returns offset 0" lo 0))
+      (let ((ext (gfx-win-wb-extract-range #xB00100 64)))
+        (check "selective extract removes 1 overlapping window" ext 1)
+        (check "selective extract addr matches #xB00000" (gfx-win-sel-addr 0) #xB00000)
+        (check "selective extract keeps disjoint 64 KiB window resident" (gfx-win-wb-count) 1)
+        (check "disjoint 64 KiB window still locatable in u1" (gfx-win-wb-locate #xC00000 65536) 4096))
       (gfx-win-wb-reset)
 
       ;; Deterministic perf-counter summary

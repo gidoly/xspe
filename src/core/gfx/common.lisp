@@ -1663,6 +1663,75 @@
         (when (> end hi) (setq hi end))))
     (values lo hi)))
 
+(declaim (type (simple-array u64 (#.+gfx-win-cap+)) *gfx-win-sel-addr*)
+         (type (simple-array u32 (#.+gfx-win-cap+)) *gfx-win-sel-size* *gfx-win-sel-off*))
+(defvar *gfx-win-sel-addr* (make-array +gfx-win-cap+ :element-type 'u64 :initial-element 0))
+(defvar *gfx-win-sel-size* (make-array +gfx-win-cap+ :element-type 'u32 :initial-element 0))
+(defvar *gfx-win-sel-off*  (make-array +gfx-win-cap+ :element-type 'u32 :initial-element 0))
+
+(defun gfx-win-sel-addr (i) (declare (type u32 i)) (aref *gfx-win-sel-addr* i))
+(defun gfx-win-sel-size (i) (declare (type u32 i)) (aref *gfx-win-sel-size* i))
+(defun gfx-win-sel-off  (i) (declare (type u32 i)) (aref *gfx-win-sel-off* i))
+
+(defun gfx-win-wb-span-range (addr bytes)
+  "Return (values min-off end-off hit-count) covering only recorded writeback windows overlapping [ADDR, ADDR + BYTES)."
+  (declare (type u64 addr bytes))
+  (let ((n *gfx-win-wb-count*)
+        (lo #xFFFFFFFF)
+        (hi 0)
+        (hits 0))
+    (declare (type u32 n lo hi hits))
+    (when (or (= n 0) (= bytes 0)) (return-from gfx-win-wb-span-range (values 0 0 0)))
+    (let ((end (if (> bytes (- #xFFFFFFFFFFFFFFFF addr)) #xFFFFFFFFFFFFFFFF (+ addr bytes))))
+      (declare (type u64 end))
+      (dotimes (i n)
+        (let* ((wa (aref *gfx-win-wb-addr* i))
+               (ws (the u64 (aref *gfx-win-wb-size* i)))
+               (we (if (> ws (- #xFFFFFFFFFFFFFFFF wa)) #xFFFFFFFFFFFFFFFF (+ wa ws))))
+          (declare (type u64 wa ws we))
+          (when (and (< addr we) (< wa end))
+            (let* ((off (aref *gfx-win-wb-off* i))
+                   (oend (wrap 32 (+ off (aref *gfx-win-wb-size* i)))))
+              (declare (type u32 off oend))
+              (when (< off lo) (setq lo off))
+              (when (> oend hi) (setq hi oend))
+              (setq hits (+ hits 1)))))))
+    (if (= hits 0) (values 0 0 0) (values lo hi hits))))
+
+(defun gfx-win-wb-extract-range (addr bytes)
+  "Extract writeback windows overlapping [ADDR, ADDR + BYTES) into *GFX-WIN-SEL-* and compact remaining GPU-resident
+   windows in-place (rewinding *GFX-WIN-WB-NEXT-WORD* when 0 remain) -> extracted count."
+  (declare (type u64 addr bytes))
+  (let ((n *gfx-win-wb-count*)
+        (keep 0)
+        (sel 0))
+    (declare (type u32 n keep sel))
+    (when (or (= n 0) (= bytes 0)) (return-from gfx-win-wb-extract-range 0))
+    (let ((end (if (> bytes (- #xFFFFFFFFFFFFFFFF addr)) #xFFFFFFFFFFFFFFFF (+ addr bytes))))
+      (declare (type u64 end))
+      (dotimes (i n)
+        (let* ((wa (aref *gfx-win-wb-addr* i))
+               (ws32 (aref *gfx-win-wb-size* i))
+               (wo (aref *gfx-win-wb-off* i))
+               (ws (the u64 ws32))
+               (we (if (> ws (- #xFFFFFFFFFFFFFFFF wa)) #xFFFFFFFFFFFFFFFF (+ wa ws))))
+          (declare (type u64 wa ws we) (type u32 ws32 wo))
+          (if (and (< addr we) (< wa end))
+              (progn
+                (setf (aref *gfx-win-sel-addr* sel) wa
+                      (aref *gfx-win-sel-size* sel) ws32
+                      (aref *gfx-win-sel-off* sel) wo)
+                (setq sel (+ sel 1)))
+              (progn
+                (when (/= keep i)
+                  (setf (aref *gfx-win-wb-addr* keep) wa
+                        (aref *gfx-win-wb-size* keep) ws32
+                        (aref *gfx-win-wb-off* keep) wo))
+                (setq keep (+ keep 1)))))))
+    (setq *gfx-win-wb-count* keep)
+    (when (= keep 0) (setq *gfx-win-wb-next-word* 448))
+    sel))
+
 (defun gfx-win-wb-overlaps-p (addr bytes)
   "Return 1 when any pending writeback window overlaps [ADDR, ADDR + BYTES), else 0."
   (declare (type u64 addr bytes))
