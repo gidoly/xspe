@@ -42,7 +42,10 @@
     (dolist (x *tilings*)
       (let ((ok 0) (n 0))
         (dolist (v (cdr x))
-          (multiple-value-bind (o m) (verify-guest-sampled *isa* *host* (first x) v 8)
+          (multiple-value-bind (o m)
+              (if (member (first x) '(isa.nvsass::s2r isa.nvsass::s2ur))
+                  (verify-guest-sampled *isa* *host* (first x) v 8 :slots (guest-slots *isa*))
+                  (verify-guest-sampled *isa* *host* (first x) v 8))
             (incf ok o) (incf n m)))
         (format t "~(~A~): ~D plans, verified ~D/~D~%" (first x) (length (cdr x)) ok n)))))
 
