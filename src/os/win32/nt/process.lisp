@@ -216,6 +216,7 @@
                     (declare (type u32 m))
                     (load-deps-of 0)
                     (loop while (< m *mod-count*) do (pe-link m) (setq m (+ m 1)))
+                    (dotimes (k *mod-count*) (vm-note-image (aref *mod-base* k) (aref *mod-size* k)))
                     (say 1 "win32: " (udec *mod-count*) " modules; imports: " (udec *link-module*) " from modules, "
                          (udec *link-hle*) " virtual, " (udec *link-unknown*) " unknown (" (udec *unk-count*) " functions)")
                     fmt-ok)))))))

@@ -1249,6 +1249,17 @@ static int mem_map(void)
 	uint8_t *m;
 	if (!AddVectoredExceptionHandler(1, mem_veh))
 		return -1;
+#if defined(CTIL_MEM_IN_WMEM)
+	wmem_size = UINT64_C(1) << CTIL_MEM_IN_WMEM;
+	m = reserve_guest_space(wmem_size, &wmem_alloc_bytes, &wmem_has_ph);
+	if (!m)
+		return -1;
+	CTIL_N(wmem) = m;
+	CTIL_N(mem) = m;
+	mem_alloc_bytes = wmem_alloc_bytes;
+	mem_has_ph = wmem_has_ph;
+	return 0;
+#endif
 #ifdef CTIL_MEM_REGIONS
 	{
 		unsigned r;
@@ -1390,8 +1401,14 @@ void CTIL_N(host_mem_move)(uint32_t dst, uint32_t src, uint32_t bytes)
 void CTIL_N(host_wmem_reserve)(uint8_t bits)
 {
 	uint8_t *m;
-	if (CTIL_N(wmem))
+	if (CTIL_N(wmem)) {
+#ifdef CTIL_MEM_IN_WMEM
+		if (bits != CTIL_MEM_IN_WMEM)
+			CTIL_TRAP_HOST("a wide space of other bits than the build's (CTIL_MEM_IN_WMEM)",
+				       "CTIL_N(host_wmem_reserve)");
+#endif
 		return;
+	}
 	if (bits >= 64)
 		CTIL_TRAP_HOST("wide guest space is too large", "CTIL_N(host_wmem_reserve)");
 	wmem_size = UINT64_C(1) << bits;

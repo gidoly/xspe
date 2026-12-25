@@ -206,3 +206,12 @@ add_test(NAME win32_vmpage COMMAND $<TARGET_FILE:ctil> @${xspe_ctil_optdir}/win3
          ${PROJECT_SOURCE_DIR}/src/os/win32/nt/vm.lisp ${PROJECT_SOURCE_DIR}/src/os/win32/nt/vmpage.lisp
          ${CMAKE_CURRENT_LIST_DIR}/vmpage.lisp)
 set_tests_properties(win32_vmpage PROPERTIES PASS_REGULAR_EXPRESSION "PASS: page rights" FAIL_REGULAR_EXPRESSION "FAIL:")
+# - win32_smoke: a minimal PE32+ executable built by mkwin32.c runs in the win32 kit with virtual DLLs
+#   (API-set import, stdout via WriteFile, exit status 42) and a faulting executable exits non-zero
+if(XSPE_MACHINE STREQUAL "win32" AND TARGET ${XSPE_PREFIX})
+    add_test(NAME win32_smoke
+        COMMAND ${CMAKE_COMMAND} -DCC=${CMAKE_C_COMPILER} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>
+            -DSRC=${CMAKE_CURRENT_LIST_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/win32_smoke
+            -P ${CMAKE_CURRENT_LIST_DIR}/smoke.cmake)
+    set_tests_properties(win32_smoke PROPERTIES TIMEOUT 120)
+endif()

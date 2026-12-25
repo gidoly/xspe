@@ -28,7 +28,7 @@
     #:*mod-tls-index* #:*mod-tls-start* #:*mod-tls-zero* #:*tls-count* #:*unk-calls* #:*unk-count* #:*unk-dll*
     #:*unk-key* #:*unk-name* #:*unk-ordinal* #:+dir-delay+ #:+dir-exception+ #:+dir-export+ #:+dir-import+
     #:+dir-reloc+ #:+dir-tls+ #:+fnv-basis+ #:+fnv-prime+ #:+pe-opt-dirs+ #:+unk-max+ #:align-up #:bind-import
-    #:bind-table #:bytes-same-p #:coff-header #:dir-rva #:dir-size #:dll-key-of #:do-imports #:export-find
+    #:bind-table #:bytes-same-p #:coff-header #:dir-rva #:dir-size #:dll-hash #:dll-key-of #:do-imports #:export-find
     #:fnv-of #:fnv-step #:hle-boot #:hle-call #:hle-dll-p #:hle-name #:hle-resolve #:hle-bound #:export-forward #:hle-loaded #:hle-slice #:*link-api-sets* #:*link-api-sets-lacking* #:import-key-of #:load-deps
     #:lower-byte #:lower-prefix-p #:module-of-key #:name-hash #:opt-dir #:ordinal-hash #:ordinal-key-of
     #:pe-check #:pe-delay #:pe-export #:pe-import #:pe-keep #:pe-link #:pe-load #:pe-map #:pe-name

@@ -210,8 +210,13 @@
   nil)
 
 (defun thread-switch-pending ()
-  "after a thunk's call: the switch THREAD-BLOCK asked for"
-  (when (and (= *thr-switch-pending* 1) (= *cpu-stopped* 0)) (thread-switch))
+  "after a thunk's call: the switch THREAD-BLOCK or THREAD-YIELD asked for"
+  (when (and (= *thr-switch-pending* 1) (= *cpu-stopped* 0))
+    ;; A yielding thread already finished its thunk and must pop its own return address
+    ;; before THREAD-SWITCH saves it; otherwise THUNK-ENTER would pop the next thread's stack.
+    (when (= *cpu-rip-set* 0)
+      (setf (isa.x86:x86-rip *cpu*) (cpu-pop) *cpu-rip-set* 1))
+    (thread-switch))
   nil)
 
 (defun thread-tick ()

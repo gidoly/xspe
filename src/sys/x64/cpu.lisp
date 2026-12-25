@@ -136,6 +136,8 @@
                      (setq k (+ k 1))
                      (unless (or (= s isa.x86:+x86-ok+) (and (= s isa.x86:+x86-fault+) (= (cpu-fault) 1)))
                        (say-stop s)
+                       (when (= *exit-code* 0)
+                         (setq *exit-code* (if (/= (isa.x86:x86-fault c) 0) (isa.x86:x86-fault c) 1)))
                        (setq *cpu-stopped* 1 r +cpu-stop+))))))
     (setq *cpu-insns* (+ *cpu-insns* k))
     r))

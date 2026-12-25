@@ -178,18 +178,6 @@
 
 ;;; ---- Process / Thread / TLS / FLS / Env / Dir / Startup ----
 
-(defun kb-exit-thread-thunk ()
-  "thunk address of ntdll!RtlExitUserThread, or +exit-thunk+ if unavailable"
-  (let ((a (+ +buf-base+ #x910C0)) (b (+ +buf-base+ #x910D0)))
-    (declare (type u32 a b))
-    (put-literal a "ntdll.dll")
-    (mem-write 8 (+ a 9) 0)
-    (put-literal b "RtlExitUserThread")
-    (mem-write 8 (+ b 17) 0)
-    (let ((k (hle-resolve (name-hash (dll-hash a 9) b 17))))
-      (declare (type (signed-byte 32) k))
-      (if (>= k 0) (+ +thunk-base+ (* 16 k)) +exit-thunk+))))
-
 (defun kb-create-thread (proc stack start param flags tid-out)
   "CreateThread / CreateRemoteThread ([PROTON-WINE] dlls/kernelbase/thread.c)"
   (declare (type u64 proc stack start param tid-out) (type u32 flags))
@@ -206,7 +194,7 @@
                              (top (+ (aref *thr-stack-low* i) sz))
                              (rsp (- (logand top (lognot 15)) 40)))
                         (declare (type u64 sz top rsp))
-                        (mem-write 64 rsp (kb-exit-thread-thunk) :le)
+                        (mem-write 64 rsp +exit-thunk+ :le)
                         (setf (aref *thr-gpr* (+ (* i 16) 1)) param
                               (aref *thr-gpr* (+ (* i 16) 4)) rsp
                               (aref *thr-rip* i) start
