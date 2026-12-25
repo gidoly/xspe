@@ -85,14 +85,14 @@
 
 (defhook os-light-event-init-old "_ZN2nn2os20InitializeLightEventEPNS0_14LightEventTypeEbNS0_14EventClearModeE"
   :family os-light :ret :void :args ((e :addr) (signaled :bool) (mode :u32))
-  :key :sdk :lo #x060500 :hi #x0C0302 :layouts ((nn-os-light-event-type 0))
+  :key :sdk :lo #x000000 :hi #x0C0302 :layouts ((nn-os-light-event-type 0))
   (dotimes (i (struct-size nn-os-light-event-type)) (ww8 (+ e i) 0))
   (light-event-init e (field nn-os-light-event-type waiter) (field nn-os-light-event-type auto-clear)
                     (field nn-os-light-event-type initialized) signaled mode))
 
 (defhook os-light-event-signal "_ZN2nn2os16SignalLightEventEPNS0_14LightEventTypeE"
   :family os-light :ret :void :args ((e :addr))
-  :key :sdk :lo #x060500 :hi #x0C0302 :layouts ((nn-os-light-event-type 0))
+  :key :sdk :lo #x000000 :hi #x0C0302 :layouts ((nn-os-light-event-type 0))
   (lw-signal cpu (+ e (field nn-os-light-event-type waiter))
              (if (= (wr8 (+ e (field nn-os-light-event-type auto-clear))) 0) 1 0)))
 
@@ -102,7 +102,7 @@
 
 (defhook os-light-event-clear "_ZN2nn2os15ClearLightEventEPNS0_14LightEventTypeE"
   :family os-light :ret :void :args ((e :addr))
-  :key :sdk :lo #x060500 :hi #x0C0302 :layouts ((nn-os-light-event-type 0))
+  :key :sdk :lo #x000000 :hi #x0C0302 :layouts ((nn-os-light-event-type 0))
   (lw-clear (+ e (field nn-os-light-event-type waiter))))
 
 (defhook os-light-event-clear "_ZN2nn2os15ClearLightEventEPNS0_14LightEventTypeE"
@@ -114,7 +114,7 @@
 ;; this thread, which SignalAndModifyByWaitingCountIfEqual handed it
 (defhook os-light-event-wait "_ZN2nn2os14WaitLightEventEPNS0_14LightEventTypeE"
   :family os-light :ret :void :args ((e :addr))
-  :key :sdk :lo #x060500 :hi #x0C0302 :layouts ((nn-os-light-event-type 0))
+  :key :sdk :lo #x000000 :hi #x0C0302 :layouts ((nn-os-light-event-type 0))
   (let ((a (+ e (field nn-os-light-event-type waiter))))
     (declare (type (unsigned-byte 64) a))
     (cond ((hook-resumed))
@@ -128,7 +128,7 @@
 
 (defhook os-light-event-try-wait "_ZN2nn2os17TryWaitLightEventEPNS0_14LightEventTypeE"
   :family os-light :ret :bool :args ((e :addr))
-  :key :sdk :lo #x060500 :hi #x0C0302 :layouts ((nn-os-light-event-type 0))
+  :key :sdk :lo #x000000 :hi #x0C0302 :layouts ((nn-os-light-event-type 0))
   (let ((a (+ e (field nn-os-light-event-type waiter))))
     (declare (type (unsigned-byte 64) a))
     (cond ((/= (wr8 (+ e (field nn-os-light-event-type auto-clear))) 0) (if (word-cas a lw-signaled 0) 1 0))

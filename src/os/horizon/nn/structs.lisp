@@ -50,7 +50,8 @@
 (defhook-family dlss)
 (defhook-family debug)
 
-(defhook-struct "nn::os::LightEventType" nn-os-light-event-type 0 :key :sdk :lo #x060500 :hi #x0C0302 :size #xC
+;; SDK < 06.05.00 uses the same pre-13 layout (waiter @ 0x0, flags @ 0x4/0x5, size 0xC); UNVERIFIED on retail < 6.5.0.
+(defhook-struct "nn::os::LightEventType" nn-os-light-event-type 0 :key :sdk :lo #x000000 :hi #x0C0302 :size #xC
   :fields ((waiter :u32 #x0) (auto-clear :bool #x4) (initialized :bool #x5)))
 (defhook-struct "nn::os::LightEventType" nn-os-light-event-type 1 :key :sdk :lo #x0D0300 :hi #xFFFFFFFF :size #x8
   :fields ((auto-clear :bool #x0) (initialized :bool #x1) (waiter :u32 #x4)))

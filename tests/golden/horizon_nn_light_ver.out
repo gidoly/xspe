@@ -1,0 +1,16 @@
+unknown SDK 0.0.0 unhooked: ok
+SDK 1.0.0 matches all 5 LightEvent hooks: ok
+SDK 3.5.0 matches all 5 LightEvent hooks: ok
+SDK 4.4.0 matches all 5 LightEvent hooks: ok
+SDK 3.5.0 uses same layout 0 entries as 6.5.0: ok
+SDK 12.3.1 matches layout 0: ok
+SDK 12.3.2 gap unhooked: ok
+SDK 13.2.0 gap unhooked: ok
+SDK 13.3.0 matches all 5 LightEvent hooks: ok
+SDK 13.3.0 uses distinct layout 1 entries from 3.5.0: ok
+SDK 3.5.0 layout 0 init bytes: ok
+SDK 3.5.0 TryWait unsignaled: ok
+SDK 3.5.0 Signal waiter word: ok
+SDK 3.5.0 TryWait signaled: ok
+SDK 3.5.0 Clear waiter word: ok
+[exit 0]

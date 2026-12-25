@@ -358,6 +358,9 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD)
     # per-thread hook resume state past thread slot 63 (nnhookthr.lisp, src/os/horizon/nn/hook.lisp)
     xspe_eval_test(horizon_nn_hook_threads ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel} ${hz_nn}
         ${hz_t}/nnhookthr.lisp)
+    # nn::os::LightEventType SDK version matching across < 6.5.0, 6.5.0..12.3.1, gap, and >= 13.3.0 (nnlightver.lisp)
+    xspe_eval_test(horizon_nn_light_ver ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel} ${hz_nn}
+        ${hz_t}/nnlightver.lisp)
     # the nn hooks' memory functions (src/os/horizon/nn/libc.lisp): nnlibc.s's memcpy and memmove, with
     # ranges that overlap both ways, and memset
     xspe_eval_test(horizon_nnlibc_run ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel} ${hz_nn}
