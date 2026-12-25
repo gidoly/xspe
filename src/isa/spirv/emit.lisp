@@ -275,3 +275,22 @@
     (spv-op m OpDecorate v 'DescriptorSet dset)
     (spv-op m OpDecorate v 'Binding dbind)
     v))
+
+(defun spv-clamped-load (m t-u32 t-bool p-sb-u32 v dw len zero)
+  "Emit bounds-clamped u32 load from storage buffer V at dword index DW against LEN, returning ZERO past LEN."
+  (declare (type spv-module m) (type (unsigned-byte 32) t-u32 t-bool p-sb-u32 v dw len zero))
+  (let* ((in (spv-op m OpULessThan t-bool :new dw len))
+         (at (spv-op m OpSelect t-u32 :new in dw zero))
+         (ptr (spv-op m OpAccessChain p-sb-u32 :new v zero at))
+         (val (spv-op m OpLoad t-u32 :new ptr)))
+    (declare (type (unsigned-byte 32) in at ptr val))
+    (spv-op m OpSelect t-u32 :new in val zero)))
+
+(defun spv-priv-array-var (m t-u32 n-id)
+  "Emit zero-initialized Private u32[N-ID] OpVariable in M -> variable id."
+  (declare (type spv-module m) (type (unsigned-byte 32) t-u32 n-id))
+  (let* ((ar (spv-op m OpTypeArray :new t-u32 n-id))
+         (pt (spv-op m OpTypePointer :new 'Private ar))
+         (z (spv-op m OpConstantNull ar :new)))
+    (declare (type (unsigned-byte 32) ar pt z))
+    (spv-op-in m :types OpVariable pt :new 'Private z)))

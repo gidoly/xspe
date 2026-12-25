@@ -5973,13 +5973,55 @@
     (when (> merged 0) (grv-uniform)) ; the rebuilt nodes have no flag yet
     merged))
 
+(defun grv-p-shl2-base (a)
+  "If node A is (shl idx (const 2)), return IDX; otherwise +GRV-NONE+."
+  (declare (type u32 a))
+  (if (and (= (aref *grv-kind* a) (grv-kind "shl"))
+           (grv-const-p (grv-arg-of a 1))
+           (= (grv-imm-of (grv-arg-of a 1)) 2))
+      (grv-arg-of a 0)
+      +grv-none+))
+
+(defun grv-p-absorb-word-addr ()
+  "Mark constant and (shl idx 2) byte addresses absorbed when every live use is a load/store address."
+  (let ((kload (grv-kind "load")) (kstore (grv-kind "store")))
+    (declare (type u32 kload kstore))
+    (dotimes (x *grv-n*)
+      (when (and (grv-live-p x) (= (aref *grv-p-absorbed* x) 0))
+        (let ((k (aref *grv-kind* x)))
+          (declare (type u32 k))
+          (when (or (= k kload) (= k kstore))
+            (let* ((a (grv-arg-of x 1))
+                   (base (grv-p-shl2-base a)))
+              (declare (type u32 a base))
+              (when (and (or (grv-const-p a) (/= base +grv-none+))
+                         (= (aref *grv-p-absorbed* a) 0)
+                         (> (aref *grv-p-uses* a) 0)
+                         (< (aref *grv-p-uses* a) 65535))
+                (let ((u (- (aref *grv-p-uses* a) 1)))
+                  (declare (type u32 u))
+                  (setf (aref *grv-p-uses* a) u)
+                  (when (= u 0)
+                    (setf (aref *grv-p-absorbed* a) 1)
+                    (when (/= base +grv-none+)
+                      (let ((c2 (grv-arg-of a 1)))
+                        (declare (type u32 c2))
+                        (when (and (= (aref *grv-p-absorbed* c2) 0)
+                                   (> (aref *grv-p-uses* c2) 0)
+                                   (< (aref *grv-p-uses* c2) 65535))
+                          (let ((cu (- (aref *grv-p-uses* c2) 1)))
+                            (declare (type u32 cu))
+                            (setf (aref *grv-p-uses* c2) cu)
+                            (when (= cu 0) (setf (aref *grv-p-absorbed* c2) 1)))))))))))))))
+  nil)
+
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (let ((syms '(*grv-p-absorbed* *grv-p-uses* *grv-p-s-uses* *grv-p-fuse* *grv-p-pos* *grv-p-end* *grv-p-alias*
                 *grv-p-out-at* *grv-p-outs-tab* *grv-p-nouts* *grv-p-umin* *grv-p-umax* *grv-p-k0* *grv-p-k1*
                 *grv-p-umin64* *grv-p-umax64* *grv-p-k0-64* *grv-p-k1-64* *grv-p-smin* *grv-p-smax* grv-p-s32
                 grv-p-smin grv-p-smax grv-p-atomic-kind-p grv-p-out-type grv-p-out grv-p-read-out grv-p-own-out-p grv-p-theta-out
                 grv-p-alias grv-p-compress-aliases grv-p-outs grv-p-count-uses grv-p-fuse-pattern-tests
-                define-grv-fuse-switches define-grv-expand-table define-grv-plans grv-p-fuse grv-p-uses-of grv-p-liveness-reset grv-p-def-pos grv-p-use-pos
+                define-grv-fuse-switches define-grv-expand-table define-grv-plans grv-p-fuse grv-p-uses-of grv-p-shl2-base grv-p-absorb-word-addr grv-p-liveness-reset grv-p-def-pos grv-p-use-pos
                 grv-p-theta-extend grv-p-gamma-states-same-p grv-p-gamma-sel-p grv-p-theta-carry-p
                 grv-p-theta-move-kind grv-p-theta-pred-clobbered-p grv-p-theta-max-carry grv-p-ctz32 grv-p-ctz64
                 grv-p-lo-mask grv-p-lo-mask64 grv-p-bset-narrower grv-p-bset grv-p-sset grv-p-bset64 grv-p-bcopy64 grv-p-bjoin64
