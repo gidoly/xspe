@@ -111,6 +111,8 @@
     #:gfx-win-wb-reset #:gfx-win-wb-find #:gfx-win-wb-locate #:gfx-win-wb-next-word #:gfx-win-wb-set-next-word
     #:gfx-win-wb-record #:gfx-win-wb-count #:gfx-win-wb-addr #:gfx-win-wb-size #:gfx-win-wb-off
     #:gfx-win-wb-span #:gfx-win-wb-span-range #:gfx-win-wb-extract-range
+    #:gfx-win-wb-pack-off #:gfx-win-wb-set-pack-off #:gfx-win-wb-mark-p
+    #:gfx-win-wb-live-bytes #:gfx-win-wb-live-bytes-range
     #:gfx-win-sel-addr #:gfx-win-sel-size #:gfx-win-sel-off
     #:gfx-win-wb-overlaps-p #:gfx-win-wb-prune-covered #:gfx-win-wb-stats-reset #:gfx-win-wb-note-dispatch #:gfx-win-wb-stats
     #:present-dx12-flush-win-wb-range
@@ -209,6 +211,7 @@
     #:host-dx12p-frame-begin #:host-dx12p-frame-prepare #:host-dx12p-frame-submit
     #:host-dx12p-frame-present #:host-dx12p-frame-end
     #:host-dx12p-wait #:host-dx12p-flush #:host-dx12p-read-image-rect #:host-dx12p-d24-wb-is-float
+    #:host-dx12p-read-ssbo-at
     #:host-dx12p-pixel #:host-dx12p-dump
     #:host-dx12p-so-buf-make #:host-dx12p-so-buf-free #:host-dx12p-so-barrier #:host-dx12p-so-bind
     #:*present-so-active* #:*present-so-param-off* #:*present-so-buf*

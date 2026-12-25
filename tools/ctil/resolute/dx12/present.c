@@ -1152,6 +1152,16 @@ static int make_default_root_signature(void)
 	return P.root_sig ? 0 : -1;
 }
 
+static void dx12p_drain_queue(void)
+{
+	CTIL_N(host_dx12p_wait)();
+	if (P.queue && P.fence) {
+		uint64_t sig = ++P.next_fence_val;
+		if (SUCCEEDED(ID3D12CommandQueue_Signal(P.queue, P.fence, sig)))
+			wait_fence_value(sig);
+	}
+}
+
 #if DX12P_WINDOW
 static const GUID dx12p_IID_IDXGIFactory5 = {
 	0x7632e1f5u, 0xee65u, 0x4dcau, { 0x87u, 0xfdu, 0x84u, 0xcdu, 0x75u, 0xf8u, 0x83u, 0x8du }
@@ -1328,7 +1338,7 @@ static int resize_swapchain(uint32_t w, uint32_t h, DXGI_FORMAT fmt)
 	HRESULT hr;
 	if (!P.swapchain || w == 0 || h == 0)
 		return -1;
-	CTIL_N(host_dx12p_wait)();
+	dx12p_drain_queue();
 	release_swapchain_buffers();
 	hr = IDXGISwapChain3_ResizeBuffers(P.swapchain, DX12P_SWAPCHAIN_BUFFERS, w, h, fmt, P.sc_flags);
 	if (FAILED(hr)) {
@@ -1905,7 +1915,7 @@ void CTIL_N(host_dx12p_close)(void)
 	for (i = 0; i < DX12P_IN_FLIGHT; i++)
 		P.slot_submit_seq[i] = 0;
 	if (P.open || P.fence)
-		CTIL_N(host_dx12p_wait)();
+		dx12p_drain_queue();
 #if DX12P_WINDOW
 	destroy_swapchain();
 	if (P.window) {
@@ -3797,25 +3807,30 @@ uint64_t CTIL_N(host_dx12p_ssbo_gpu_va)(uint32_t offset)
 	return ID3D12Resource_GetGPUVirtualAddress(P.ssbo_buf) + (uint64_t)offset;
 }
 
-int32_t CTIL_N(host_dx12p_read_ssbo)(uint32_t src_off, uint32_t bytes)
+int32_t CTIL_N(host_dx12p_read_ssbo_at)(uint32_t src_off, uint32_t dst_off, uint32_t bytes, uint32_t total_bytes)
 {
 	uint64_t need_cap;
-	if (!P.open || !P.ssbo_buf || bytes == 0u ||
-	    (uint64_t)src_off + bytes > DX12P_SSBO_SIZE || bytes > DX12P_SSBO_SIZE)
+	if (!P.open || !P.ssbo_buf || bytes == 0u || total_bytes == 0u ||
+	    (uint64_t)src_off + bytes > DX12P_SSBO_SIZE ||
+	    (uint64_t)dst_off + bytes > total_bytes || total_bytes > DX12P_SSBO_SIZE)
 		return -1;
-	if (P.wb_pending && P.wb_fence_val > 0) {
-		wait_fence_value(P.wb_fence_val);
-		finish_pending_wb();
-	}
-	if (P.wb_pending && P.wb_fence_val == 0) {
-		CTIL_N(host_dx12p_flush)();
-		if (P.wb_fence_val > 0)
+	if (dst_off == 0u) {
+		if (P.wb_pending && P.wb_fence_val > 0) {
 			wait_fence_value(P.wb_fence_val);
-		finish_pending_wb();
-	}
-	need_cap = bytes > DX12P_WRITEBACK_SIZE ? bytes : DX12P_WRITEBACK_SIZE;
-	if (ensure_wb_staging(need_cap) != 0)
+			finish_pending_wb();
+		}
+		if (P.wb_pending && P.wb_fence_val == 0) {
+			CTIL_N(host_dx12p_flush)();
+			if (P.wb_fence_val > 0)
+				wait_fence_value(P.wb_fence_val);
+			finish_pending_wb();
+		}
+		need_cap = total_bytes > DX12P_WRITEBACK_SIZE ? total_bytes : DX12P_WRITEBACK_SIZE;
+		if (ensure_wb_staging(need_cap) != 0)
+			return -1;
+	} else if (!P.wb_staging || (uint64_t)dst_off + bytes > P.wb_ptr_cap) {
 		return -1;
+	}
 	CTIL_N(dx12_cmd_lock)();
 	if (!P.recording && CTIL_N(host_dx12p_frame_begin)() == 0) {
 		CTIL_N(dx12_cmd_unlock)();
@@ -3826,23 +3841,30 @@ int32_t CTIL_N(host_dx12p_read_ssbo)(uint32_t src_off, uint32_t bytes)
 		P.ssbo_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
 	}
 	flush_pending_barriers();
-	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.wb_staging, 0, P.ssbo_buf, src_off, bytes);
-	queue_transition_barrier(P.ssbo_buf, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-	P.ssbo_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.wb_staging, dst_off, P.ssbo_buf, src_off, bytes);
+	if (dst_off + bytes == total_bytes) {
+		queue_transition_barrier(P.ssbo_buf, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+		P.ssbo_state = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 
-	P.wb_entries[P.wb_count].fp_off = 0;
-	P.wb_entries[P.wb_count].total_bytes = bytes;
-	P.wb_entries[P.wb_count].off = 0;
-	P.wb_entries[P.wb_count].w = bytes;
-	P.wb_entries[P.wb_count].h = 1;
-	P.wb_entries[P.wb_count].texel_bytes = 1;
-	P.wb_entries[P.wb_count].pitch = bytes;
-	P.wb_count++;
-	P.wb_stage_used = bytes;
-	P.wb_pending = 1;
-	P.wb_fence_val = 0;
+		P.wb_entries[0].fp_off = 0;
+		P.wb_entries[0].total_bytes = total_bytes;
+		P.wb_entries[0].off = 0;
+		P.wb_entries[0].w = total_bytes;
+		P.wb_entries[0].h = 1;
+		P.wb_entries[0].texel_bytes = 1;
+		P.wb_entries[0].pitch = total_bytes;
+		P.wb_count = 1;
+		P.wb_stage_used = total_bytes;
+		P.wb_pending = 1;
+		P.wb_fence_val = 0;
+	}
 	CTIL_N(dx12_cmd_unlock)();
 	return 0;
+}
+
+int32_t CTIL_N(host_dx12p_read_ssbo)(uint32_t src_off, uint32_t bytes)
+{
+	return CTIL_N(host_dx12p_read_ssbo_at)(src_off, 0u, bytes, bytes);
 }
 
 uint64_t CTIL_N(host_dx12p_shader_make)(const uint8_t *bytes, uint32_t len)
@@ -4580,11 +4602,6 @@ void CTIL_N(host_dx12p_wait)(void)
 	}
 	for (s = 0; s < DX12P_SWAPCHAIN_BUFFERS; s++)
 		if (P.sc_buf_fence[s] > wait_val) wait_val = P.sc_buf_fence[s];
-	if (P.queue) {
-		uint64_t sig = ++P.next_fence_val;
-		if (SUCCEEDED(ID3D12CommandQueue_Signal(P.queue, P.fence, sig)) && sig > wait_val)
-			wait_val = sig;
-	}
 	if (wait_val > 0)
 		wait_fence_value(wait_val);
 	CTIL_N(dx12_cmd_lock)();

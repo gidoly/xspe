@@ -495,6 +495,10 @@
   (dx12p-trace "read-ssbo" src-off bytes)
   0)
 
+(defhost host-dx12p-read-ssbo-at ((src-off u32) (dst-off u32) (bytes u32) (total-bytes u32)) s32
+  (dx12p-trace "read-ssbo-at" src-off dst-off bytes total-bytes)
+  0)
+
 (defhost host-dx12p-dump ((path string)) s32
   (dx12p-trace "dump" path)
   0)

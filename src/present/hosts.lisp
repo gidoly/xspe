@@ -468,6 +468,10 @@
   (present-ref-trace "read-upload" offset bytes)
   0)
 
+(defhost host-vkp-read-upload-at ((offset u32) (dst-off u32) (bytes u32)) s32
+  (present-ref-trace "read-upload-at" offset dst-off bytes)
+  0)
+
 ;; a debugging mode of the translated programs (the setting SHADE_DEBUG, a
 ;; number): 1 every fragment magenta, to see what is rasterised. Reference: 0.
 (defhost host-vkp-shade-debug () u32

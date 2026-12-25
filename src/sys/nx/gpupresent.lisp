@@ -287,7 +287,7 @@
           (dotimes (i n)
             (let ((gva (present:gfx-win-wb-addr i))
                   (sz (present:gfx-win-wb-size i))
-                  (rel (- (present:gfx-win-wb-off i) lo)))
+                  (rel (present:gfx-win-wb-pack-off i)))
               (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
               (present:gfx-paged-wb-wmem gva rel sz dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
                                          present:present-wb-to-wmem)
@@ -312,7 +312,7 @@
           (dotimes (i cnt)
             (let ((gva (present:gfx-win-sel-addr i))
                   (sz (present:gfx-win-sel-size i))
-                  (rel (- (present:gfx-win-sel-off i) lo)))
+                  (rel (present:gfx-win-wb-pack-off i)))
               (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
               (present:gfx-paged-wb-wmem gva rel sz dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
                                          present:host-dx12p-wb-to-wmem)))

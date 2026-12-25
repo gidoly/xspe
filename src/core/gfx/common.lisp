@@ -1508,6 +1508,7 @@
        (declaim (type (simple-array u64 (32)) *gfx-win-addr* *gfx-win-size*)
                 (type (simple-array u64 (,wcap)) *gfx-win-wb-addr* *gfx-win-sel-addr*)
                 (type (simple-array u32 (,wcap)) *gfx-win-wb-size* *gfx-win-wb-off*
+                                                 *gfx-win-wb-pack*
                                                  *gfx-win-sel-size* *gfx-win-sel-off*)
                 (type (simple-array u8 (,wcap)) *gfx-win-sel-mark*)
                 (type u32 *gfx-win-count* *gfx-win-wb-count*)
@@ -1518,6 +1519,7 @@
        (defvar *gfx-win-wb-addr* (make-array ,wcap :element-type 'u64 :initial-element 0))
        (defvar *gfx-win-wb-size* (make-array ,wcap :element-type 'u32 :initial-element 0))
        (defvar *gfx-win-wb-off*  (make-array ,wcap :element-type 'u32 :initial-element 0))
+       (defvar *gfx-win-wb-pack* (make-array ,wcap :element-type 'u32 :initial-element 0))
        (defvar *gfx-win-sel-addr* (make-array ,wcap :element-type 'u64 :initial-element 0))
        (defvar *gfx-win-sel-size* (make-array ,wcap :element-type 'u32 :initial-element 0))
        (defvar *gfx-win-sel-off*  (make-array ,wcap :element-type 'u32 :initial-element 0))
@@ -1653,6 +1655,26 @@
 (defun gfx-win-wb-addr (i) (declare (type u32 i)) (aref *gfx-win-wb-addr* i))
 (defun gfx-win-wb-size (i) (declare (type u32 i)) (aref *gfx-win-wb-size* i))
 (defun gfx-win-wb-off  (i) (declare (type u32 i)) (aref *gfx-win-wb-off* i))
+(defun gfx-win-wb-pack-off (i) (declare (type u32 i)) (aref *gfx-win-wb-pack* i))
+(defun gfx-win-wb-set-pack-off (i off) (declare (type u32 i off)) (setf (aref *gfx-win-wb-pack* i) off) nil)
+(defun gfx-win-wb-mark-p (i) (declare (type u32 i)) (aref *gfx-win-sel-mark* i))
+
+(defun gfx-win-wb-live-bytes ()
+  "Return total live bytes across all recorded writeback windows (saturating at #xFFFFFFFF)."
+  (let ((n *gfx-win-wb-count*) (tot 0))
+    (declare (type u32 n) (type u64 tot))
+    (dotimes (i n)
+      (setq tot (+ tot (the u64 (aref *gfx-win-wb-size* i)))))
+    (if (> tot #xFFFFFFFF) #xFFFFFFFF (wrap 32 tot))))
+
+(defun gfx-win-wb-live-bytes-range ()
+  "Return total live bytes across windows marked by the most recent GFX-WIN-WB-MARK-RANGE / SPAN-RANGE."
+  (let ((n *gfx-win-wb-count*) (tot 0))
+    (declare (type u32 n) (type u64 tot))
+    (dotimes (i n)
+      (when (/= (aref *gfx-win-sel-mark* i) 0)
+        (setq tot (+ tot (the u64 (aref *gfx-win-wb-size* i))))))
+    (if (> tot #xFFFFFFFF) #xFFFFFFFF (wrap 32 tot))))
 
 (defun gfx-win-wb-span ()
   "Return (values min-off end-off) covering all recorded writeback windows in one coalesced buffer span."

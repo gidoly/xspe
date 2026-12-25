@@ -787,6 +787,7 @@ int32_t CTIL_N(host_dx12p_copy_ssbo)(uint32_t dst_off, uint32_t src_off, uint32_
 uint64_t CTIL_N(host_dx12p_ssbo_gpu_va)(uint32_t offset);
 void CTIL_N(host_dx12p_cs_barrier)(void);
 int32_t CTIL_N(host_dx12p_read_ssbo)(uint32_t src_off, uint32_t bytes);
+int32_t CTIL_N(host_dx12p_read_ssbo_at)(uint32_t src_off, uint32_t dst_off, uint32_t bytes, uint32_t total_bytes);
 uint64_t CTIL_N(host_dx12p_shader_make)(const uint8_t *bytes, uint32_t len);
 void CTIL_N(host_dx12p_shader_free)(uint64_t handle);
 uint64_t CTIL_N(host_dx12p_upload_buffer)(uint32_t k);
