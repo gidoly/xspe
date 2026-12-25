@@ -693,7 +693,15 @@
 ;; trap at a hooked function's entry (src/os/horizon/nn/hook.lisp, which
 ;; defines this again) -> 0, or 2 when nothing answers it
 (defconstant +hook-trap+ #x8000)
-(declaim (notinline hook-trap hook-trap-weak hook-weak-allow-p))
+(declaim (notinline hook-trap hook-trap-weak hook-weak-allow-p hook-suspend-save hook-suspend-restore))
+(defun hook-suspend-save (slot)
+  "Under sched_lock: save and zero active nn hook globals for thread SLOT before releasing sched_lock."
+  (declare (type (unsigned-byte 32) slot) (ignorable slot))
+  nil)
+(defun hook-suspend-restore (slot)
+  "Under sched_lock: restore active nn hook globals for thread SLOT after re-acquiring sched_lock."
+  (declare (type (unsigned-byte 32) slot) (ignorable slot))
+  nil)
 (defun hook-trap (cpu n)
   (declare (type a64 cpu) (type (unsigned-byte 32) n) (ignorable cpu n))
   2)

@@ -7,4 +7,7 @@ slot 255 resume site saved: ok
 slot 255 wait state: ok
 slot 255 x0..x7 saved: ok
 hook-install clears high *hook-resume* slots: ok
+hook-suspend-save zeroes active globals: ok
+hook-suspend-restore restores slot 0 across interleaved slot 64: ok
+hook-suspend-restore restores slot 64: ok
 [exit 0]

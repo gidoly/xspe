@@ -836,6 +836,9 @@
 ;;; ---- synchronous guest callback re-entry -----------------------------------------------------------------------
 
 (declaim (type (unsigned-byte 32) *hook-depth* *hook-on-kcpu*)
+         (type (simple-array (unsigned-byte 32) (256))
+               *hook-susp-depth* *hook-susp-kcpu* *hook-susp-site*
+               *hook-susp-resumed* *hook-susp-woke* *hook-susp-pc-set*)
          (type (simple-array (unsigned-byte 32) (256)) *hook-call-depth*)
          (type (simple-array (unsigned-byte 32) (1024))
                *hook-call-site* *hook-call-resumed* *hook-call-woke* *hook-call-pc-set*
@@ -844,6 +847,38 @@
          (type (simple-array (unsigned-byte 64) (32768)) *hook-call-x* *hook-call-v-lo* *hook-call-v-hi*))
 (defparameter *hook-depth* 0)
 (defparameter *hook-on-kcpu* 0)
+(defparameter *hook-susp-depth* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hook-susp-kcpu* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hook-susp-site* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hook-susp-resumed* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hook-susp-woke* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *hook-susp-pc-set* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+
+(defun hook-suspend-save (slot)
+  "Save and zero active nn hook globals for thread SLOT before releasing sched_lock."
+  (declare (type (unsigned-byte 32) slot))
+  (when (< slot 256)
+    (setf (aref *hook-susp-depth* slot) *hook-depth*
+          (aref *hook-susp-kcpu* slot) *hook-on-kcpu*
+          (aref *hook-susp-site* slot) *hook-site*
+          (aref *hook-susp-resumed* slot) *hook-resumed*
+          (aref *hook-susp-woke* slot) *hook-woke*
+          (aref *hook-susp-pc-set* slot) *hook-pc-set*)
+    (setq *hook-depth* 0 *hook-on-kcpu* 0 *hook-site* 0
+          *hook-resumed* 0 *hook-woke* 0 *hook-pc-set* 0))
+  nil)
+
+(defun hook-suspend-restore (slot)
+  "Restore active nn hook globals for thread SLOT after re-acquiring sched_lock."
+  (declare (type (unsigned-byte 32) slot))
+  (when (< slot 256)
+    (setq *hook-depth* (aref *hook-susp-depth* slot)
+          *hook-on-kcpu* (aref *hook-susp-kcpu* slot)
+          *hook-site* (aref *hook-susp-site* slot)
+          *hook-resumed* (aref *hook-susp-resumed* slot)
+          *hook-woke* (aref *hook-susp-woke* slot)
+          *hook-pc-set* (aref *hook-susp-pc-set* slot)))
+  nil)
 (defparameter *hook-call-depth* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *hook-call-site* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *hook-call-resumed* (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0))
