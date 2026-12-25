@@ -87,6 +87,9 @@ if(XSPE_MACHINE STREQUAL "ps1")
     # batched DMA transfers: GP0 linked lists, LoadImage/StoreImage, OTC, SPU, and code-watch parity
     xspe_eval_test(ps1_dmabatch ${ps1_lisp} ${ps1_t}/dmabatch.lisp)
     xspe_lower_run(lower_ps1_dmabatch ps1_dmabatch ${ps1_lisp} ${ps1_t}/dmabatch.lisp)
+    # bit-exact parity of optimized DMA-KICK/DMA-RUN across GP0 OT, LoadImage/StoreImage, MDEC, SPU, CDROM, OTC
+    xspe_eval_test(ps1_dmaopt ${ps1_lisp} ${ps1_t}/dmaopt.lisp)
+    xspe_lower_run(lower_ps1_dmaopt ps1_dmaopt ${ps1_lisp} ${ps1_t}/dmaopt.lisp)
     # a DMA burst and the CPU: the instruction after the start sees it complete
     xspe_eval_test(ps1_dmawait ${ps1_lisp} ${ps1_t}/dmawait.lisp)
     # PS1 disc reader over a multi-track MAME CHD v5 (cdzl + cdfl, ISO 9660 and CD-DA byte swap)
