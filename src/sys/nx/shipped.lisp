@@ -29,7 +29,12 @@
           nx-shipped-count nx-shipped-stage nx-shipped-wrap-off
           nx-shipped-sph-off nx-shipped-code-off nx-shipped-code-bytes
           nx-shipped-hash nx-shipped-dedup-hits nx-shipped-overflow-p
-          nx-ss-hash nx-ss-dedup-hits nx-ss-overflow))
+          nx-ss-hash nx-ss-dedup-hits nx-ss-overflow
+          nx-shipped-stage->gfx-stage
+          nx-shipped-prewarm-stats make-nx-shipped-prewarm-stats
+          nx-shipped-prewarm-reset nx-shipped-prewarm
+          nx-spw-scanned nx-spw-translated nx-spw-already-known
+          nx-spw-skipped nx-spw-failed nx-spw-budget-stopped))
 
 ;; Container classification results
 (defconstant +nx-shipped-skip+ 0)
@@ -60,6 +65,8 @@
 
 ;; Descriptor table capacity per scan
 (defconstant +nx-shipped-max+ 4096)
+(defconstant +nx-shipped-ht-cap+ 8192)
+(defconstant +nx-shipped-ht-mask+ 8191)
 
 (defstruct (nx-shipped-scan (:conc-name nx-ss-))
   (count 0 :type (unsigned-byte 32))
@@ -78,7 +85,9 @@
   (sized (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0)
          :type (simple-array (unsigned-byte 8) (4096)))
   (hash (make-array 4096 :element-type '(unsigned-byte 64) :initial-element 0)
-        :type (simple-array (unsigned-byte 64) (4096))))
+        :type (simple-array (unsigned-byte 64) (4096)))
+  (ht (make-array 8192 :element-type '(unsigned-byte 32) :initial-element 4096)
+      :type (simple-array (unsigned-byte 32) (8192))))
 
 (defun nx-shipped-le16 (buf off)
   "Read a 16-bit little-endian halfword from BUF at OFF."
@@ -117,8 +126,11 @@
   (if (/= be-p 0) (nx-shipped-be32 buf off) (nx-shipped-le32 buf off)))
 
 (defun nx-shipped-scan-reset (scan)
-  "Reset SCAN's descriptor count, dedup counter, and overflow flag to 0 without reallocating."
+  "Reset SCAN's descriptor count, dedup hash table, dedup counter, and overflow flag to 0 without reallocating."
   (declare (type nx-shipped-scan scan))
+  (let ((ht (nx-ss-ht scan)))
+    (dotimes (b +nx-shipped-ht-cap+)
+      (setf (aref ht b) +nx-shipped-max+)))
   (setf (nx-ss-count scan) 0
         (nx-ss-dedup-hits scan) 0
         (nx-ss-overflow scan) 0)
@@ -187,8 +199,17 @@ u32 words: 20 SPH words (when SPH-OFF /= +NX-SHIPPED-NO-SPH+) followed by CODE-B
       (setq acc (gfx-mix acc (nx-shipped-le32 buf (+ code-off (ash i 2))))))
     acc))
 
+(defun nx-shipped-ht-bucket (stage hash)
+  "0..8191 open-addressed bucket for (STAGE, HASH) dedup."
+  (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 64) hash))
+  (let ((h (logxor hash (wrap 64 (* (the (unsigned-byte 64) stage) #x9E3779B97F4A7C15)))))
+    (declare (type (unsigned-byte 64) h))
+    (setq h (logxor h (ash h -33)))
+    (setq h (wrap 64 (* h #xFF51AFD7ED558CCD)))
+    (logand (ash h -32) +nx-shipped-ht-mask+)))
+
 (defun nx-shipped-finalize-last (scan buf start-n)
-  "Validate, hash, and dedup the last provisional descriptor (if COUNT > START-N).
+  "Validate, hash, and O(1)-dedup the last provisional descriptor (if COUNT > START-N).
 Drops descriptors with zero or non-8-byte-aligned code-bytes, or matching an earlier (stage, hash)."
   (declare (type nx-shipped-scan scan)
            (type (unsigned-byte 32) start-n))
@@ -205,17 +226,25 @@ Drops descriptors with zero or non-8-byte-aligned code-bytes, or matching an ear
                                               (aref (nx-ss-sph-off scan) idx)
                                               (aref (nx-ss-code-off scan) idx)
                                               cb))
-                   (dup 0)
-                   (k 0))
-              (declare (type (unsigned-byte 32) k)
+                   (ht (nx-ss-ht scan))
+                   (b (nx-shipped-ht-bucket st h))
+                   (dup 0))
+              (declare (type (unsigned-byte 32) b)
                        (type (unsigned-byte 8) st dup)
                        (type (unsigned-byte 64) h))
               (setf (aref (nx-ss-hash scan) idx) h)
-              (do () ((or (>= k idx) (/= dup 0)))
-                (when (and (= (aref (nx-ss-stage scan) k) st)
-                           (= (aref (nx-ss-hash scan) k) h))
-                  (setq dup 1))
-                (setq k (+ k 1)))
+              (dotimes (step +nx-shipped-ht-cap+)
+                (declare (ignore step))
+                (let ((k (aref ht b)))
+                  (declare (type (unsigned-byte 32) k))
+                  (when (= k +nx-shipped-max+)
+                    (setf (aref ht b) idx)
+                    (return))
+                  (when (and (= (aref (nx-ss-stage scan) k) st)
+                             (= (aref (nx-ss-hash scan) k) h))
+                    (setq dup 1)
+                    (return)))
+                (setq b (logand (+ b 1) +nx-shipped-ht-mask+)))
               (when (/= dup 0)
                 (setf (nx-ss-count scan) idx
                       (nx-ss-dedup-hits scan) (+ (nx-ss-dedup-hits scan) 1))))))))
@@ -511,3 +540,76 @@ the resulting container (SARC/BNSH/FSHA/BAHS/NVN) into SCAN."
 (defun nx-shipped-overflow-p (scan)
   (declare (type nx-shipped-scan scan))
   (nx-ss-overflow scan))
+
+;;;; Bounded pre-translation pass (Row 5 Slice 4: translate shipped shader modules before first draw,
+;;;; never building pipelines, skipping already-cached content hashes and VertexA-only prefixes).
+
+(defun nx-shipped-stage->gfx-stage (shipped-stage)
+  "Map +NX-SHIPPED-STAGE-*+ to abstract CORE:GFX shade-stage code, or #xFF when not standalone-translatable."
+  (declare (type (unsigned-byte 8) shipped-stage))
+  (cond
+    ((= shipped-stage +nx-shipped-stage-vs+)  (gfx-code shade-stage vertex))
+    ((= shipped-stage +nx-shipped-stage-tcs+) (gfx-code shade-stage tess-control))
+    ((= shipped-stage +nx-shipped-stage-tes+) (gfx-code shade-stage tess-eval))
+    ((= shipped-stage +nx-shipped-stage-gs+)  (gfx-code shade-stage geometry))
+    ((= shipped-stage +nx-shipped-stage-fs+)  (gfx-code shade-stage fragment))
+    ((= shipped-stage +nx-shipped-stage-cs+)  (gfx-code shade-stage compute))
+    (t #xFF)))
+
+(defstruct (nx-shipped-prewarm-stats (:conc-name nx-spw-))
+  (scanned 0 :type (unsigned-byte 32))
+  (translated 0 :type (unsigned-byte 32))
+  (already-known 0 :type (unsigned-byte 32))
+  (skipped 0 :type (unsigned-byte 32))
+  (failed 0 :type (unsigned-byte 32))
+  (budget-stopped 0 :type (unsigned-byte 32)))
+
+(defun nx-shipped-prewarm-reset (stats)
+  "Reset all counters in STATS to 0."
+  (declare (type nx-shipped-prewarm-stats stats))
+  (setf (nx-spw-scanned stats) 0
+        (nx-spw-translated stats) 0
+        (nx-spw-already-known stats) 0
+        (nx-spw-skipped stats) 0
+        (nx-spw-failed stats) 0
+        (nx-spw-budget-stopped stats) 0)
+  0)
+
+(defmacro nx-shipped-prewarm (scan stats budget known-fn translate-fn)
+  "Walk SCAN descriptors and pre-translate novel shaders up to BUDGET (0 = unlimited).
+KNOWN-FN is invoked as (KNOWN-FN gfx-stage hash) -> non-zero when already cached.
+TRANSLATE-FN is invoked as (TRANSLATE-FN idx gfx-stage sph-off code-off code-bytes hash) -> non-zero on success.
+Updates STATS in place and evaluates to the number of newly translated shaders."
+  (let ((sc (gensym "SCAN")) (st (gensym "STATS")) (bg (gensym "BUDGET"))
+        (n (gensym "N")) (i (gensym "I")) (gs (gensym "GS"))
+        (h (gensym "HASH")) (so (gensym "SO")) (co (gensym "CO")) (cb (gensym "CB")))
+    `(let* ((,sc ,scan)
+            (,st ,stats)
+            (,bg ,budget)
+            (,n (nx-shipped-count ,sc)))
+       (declare (type nx-shipped-scan ,sc)
+                (type nx-shipped-prewarm-stats ,st)
+                (type (unsigned-byte 32) ,bg ,n))
+       (nx-shipped-prewarm-reset ,st)
+       (dotimes (,i ,n)
+         (setf (nx-spw-scanned ,st) (+ (nx-spw-scanned ,st) 1))
+         (let ((,gs (nx-shipped-stage->gfx-stage (nx-shipped-stage ,sc ,i))))
+           (declare (type (unsigned-byte 8) ,gs))
+           (if (= ,gs #xFF)
+               (setf (nx-spw-skipped ,st) (+ (nx-spw-skipped ,st) 1))
+               (let ((,h (nx-shipped-hash ,sc ,i)))
+                 (declare (type (unsigned-byte 64) ,h))
+                 (if (/= (,known-fn ,gs ,h) 0)
+                     (setf (nx-spw-already-known ,st) (+ (nx-spw-already-known ,st) 1))
+                     (if (and (> ,bg 0) (>= (nx-spw-translated ,st) ,bg))
+                         (progn
+                           (setf (nx-spw-budget-stopped ,st) (+ (nx-spw-budget-stopped ,st) 1))
+                           (return))
+                         (let ((,so (nx-shipped-sph-off ,sc ,i))
+                               (,co (nx-shipped-code-off ,sc ,i))
+                               (,cb (nx-shipped-code-bytes ,sc ,i)))
+                           (declare (type (unsigned-byte 32) ,so ,co ,cb))
+                           (if (/= (,translate-fn ,i ,gs ,so ,co ,cb ,h) 0)
+                               (setf (nx-spw-translated ,st) (+ (nx-spw-translated ,st) 1))
+                               (setf (nx-spw-failed ,st) (+ (nx-spw-failed ,st) 1))))))))))
+       (nx-spw-translated ,st))))

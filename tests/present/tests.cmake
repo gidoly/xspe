@@ -88,9 +88,11 @@ xspe_eval_test(present_perf_rt_lookup ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XS
 xspe_eval_test(present_perf_texcache_sync ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/perf_texcache_sync.lisp)
 xspe_eval_test(present_perf_cbuf_stage ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/perf_cbuf_stage.lisp)
 xspe_eval_test(present_perf_progs_cache ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/perf_progs_cache.lisp)
+xspe_eval_test(present_perf_progs_hash_reuse ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/perf_progs_hash_reuse.lisp)
 xspe_eval_test(present_perf_cache_churn ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/perf_cache_churn.lisp)
 set_tests_properties(present_perf_rt_lookup present_perf_texcache_sync present_perf_cbuf_stage
     present_perf_progs_cache present_perf_cache_churn PROPERTIES LABELS perf)
+set_property(TEST present_perf_progs_hash_reuse APPEND PROPERTY LABELS perf)
 # backend-neutral present-replay-* facade delegation parity with vkgfx
 xspe_eval_test(present_replay_api ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/replay_api.lisp)
 # backend-neutral present-replay-async-* facade checks (enable, sync bypass, dedup, pump, poll, stats, reset)

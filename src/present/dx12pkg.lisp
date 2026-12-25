@@ -132,10 +132,12 @@
     #:rtcache-find-match #:rtcache-pick-slot #:rtcache-record #:rtcache-attached-p
     #:do-rtcache-overlapping #:rtcache-find-for-cpu #:with-rtcache-slot
     #:+progs-entries+ #:+progs-units+ #:*progs* #:*progs-evicted* #:*progs-verbose*
-    #:progs-reset #:progs-invalidate-code #:progs-fast-hit-p #:progs-find #:progs-check #:progs-store #:progs-gen #:progs-handle #:progs-mask
+    #:progs-reset #:progs-invalidate-code #:progs-fast-hit-p #:progs-find #:progs-check #:progs-store
+    #:progs-find-by-hash #:progs-prestore #:progs-adopt-hash
+    #:progs-gen #:progs-handle #:progs-mask
     #:progs-extra #:progs-corner #:progs-set-corner #:progs-in-mask #:progs-set-in-mask #:progs-iface-attr-mask #:progs-prune-attrs #:progs-start #:progs-bytes #:progs-unit #:progs-set-unit
     #:progs-note-refusal #:progs-say
-    #:pgc-count #:pgc-hits #:pgc-made #:pgc-failed #:pgc-written #:pgc-evicted #:pgc-why-counts
+    #:pgc-count #:pgc-hits #:pgc-made #:pgc-failed #:pgc-written #:pgc-evicted #:pgc-hash-hits #:pgc-prestored #:pgc-why-counts
     #:+progs-disk-cap+ #:+progs-disk-payload-cap+ #:+progs-disk-hdr-bytes+ #:+progs-disk-hdr-version+
     #:*progs-disk-buf* #:*progs-disk-payload* #:*progs-disk-meta*
     #:progs-disk-meta #:make-progs-disk-meta
