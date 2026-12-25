@@ -1,0 +1,11 @@
+ok pipeline HT 4096 live hits after 256 evictions (4096)
+ok pipeline HT 1024 evicted entries gone (1024)
+ok rtcache 512 addr+img lookup pairs hit (512)
+ok rtcache 1024 HT probes after churn (avg <= 3) (1912 <= 3072)
+ok rtcache dirty-list compact count (8 of 128) (8)
+ok rtcache dirty-list cleared to 0 (0)
+ok view HT 512 lookups ok (512)
+ok view HT exact 64 emits (0 redundant) (64)
+ok sampler HT 512 lookups hit (512)
+perf: cache_churn pipe_hits=4096/4096 rt_probes=1912/1024 view_emits=64/512 smp_hits=512/512
+[exit 0]

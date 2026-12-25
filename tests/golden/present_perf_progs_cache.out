@@ -1,0 +1,15 @@
+ok 256 shaders stored: pgc-made (256)
+ok 4096 shader lookups: all found (4096)
+ok 4096 shader lookups: 100% fast-hit (4096)
+ok 4096 shader lookups: 0 re-hashes (0)
+ok bucket write clears fast-hit on shader 0 (0)
+ok progs-check full hash match refreshes serial (1)
+ok shader 0 restored to 256/256 fast-hits (256)
+ok 0 retranslations after alias write (256)
+ok invalidate-code: all 256 rechecked once (256)
+ok invalidate-code: all 256 hash-matched (0 retranslates) (256)
+ok invalidate-code: all 256 fast-hit restored (256)
+ok invalidate-code: pgc-made unchanged (256)
+ok 500 unread writes: all 256 shaders stay fast-hit (256)
+perf: progs_cache fast_hits=4096/4096 alias_retranslates=0 inv_retranslates=0
+[exit 0]

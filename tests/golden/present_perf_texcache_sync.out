@@ -1,0 +1,12 @@
+ok unread 10000 writes: bumped (0)
+ok unread 10000 writes: skipped (10000)
+ok unread 10000 writes: now unchanged (1)
+ok atlas max dirty band rows (128)
+ok atlas 64-write upload bytes (16777216)
+ok atlas upload bytes saved >= 96% (T)
+ok clean-backoff rechecks over 765 jobs (36 <= 40)
+ok 512-tex working set 1536 repeat lookups: 0 fresh (0)
+ok 512-tex working set: total uploads (512)
+ok 512-tex working set: total hits (1536)
+perf: texcache_sync unread_skip=10000/10000 atlas_saved_pct=96 working_hits=1536/1536
+[exit 0]
