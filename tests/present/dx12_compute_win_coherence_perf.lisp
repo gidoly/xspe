@@ -75,6 +75,15 @@
         ;; 2 new windows + 1 CB = 3 guest puts (#x300000 was reused GPU-resident without re-upload!)
         (check "write ssbo dispatch 2 skips re-upload of GPU-resident window" (- *comp-test-put-calls* puts-before) 3)
         (check "write ssbo dispatch 2 still emits 0 mid-frame waits" (trace-count "wait") 0))
+      ;; Dispatch 2b reuses a sub-range (#x510100, 256B) inside #x510000 (0 re-upload, 0 waits, 0 new wb entries!)
+      (let ((puts-before *comp-test-put-calls*))
+        (gfx-win-reset)
+        (gfx-win-add #x510100 256)
+        (check "write ssbo sub-range dispatch succeeds"
+               (present-compute-dispatch p cs-h 4 1 1 1 cb-addrs cb-sizes #x100000000 1 0 1) 1)
+        ;; 0 new windows + 1 CB = 1 guest put
+        (check "write ssbo sub-range skips re-upload of GPU-resident parent window" (- *comp-test-put-calls* puts-before) 1)
+        (check "write ssbo sub-range emits 0 mid-frame waits" (trace-count "wait") 0))
 
       ;; 3. Compute-to-3D direct VB + IB binding (zero CPU round-trip, zero upload bytes, zero waits!)
       (let* ((g (make-gfx))
@@ -185,8 +194,8 @@
       (setq *present-dx12-trace* nil)
       (multiple-value-bind (disps wb-disps wb-wins wb-bytes) (gfx-win-wb-stats)
         (multiple-value-bind (dbinds dbytes) (gfx-win-wb-direct-stats)
-          (check "total GPU compute dispatches" disps 3)
-          (check "writeback GPU compute dispatches" wb-disps 2)
+          (check "total GPU compute dispatches" disps 4)
+          (check "writeback GPU compute dispatches" wb-disps 3)
           (check "direct GPU-resident VB+IB+CB binds" dbinds 3)
           (format t "perf: cs_dispatches=~D wb_dispatches=~D wb_windows=~D wb_bytes=~D direct_binds=~D direct_bytes=~D~%"
                   disps wb-disps wb-wins wb-bytes dbinds dbytes))))))

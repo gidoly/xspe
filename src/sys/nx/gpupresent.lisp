@@ -356,9 +356,11 @@
             (dotimes (k (present:gfx-win-count))
               (let ((wa (present:gfx-win-addr k)) (ws (present:gfx-win-size k)))
                 (declare (type (unsigned-byte 64) wa ws))
-                ;; Only sync dirty RTs for windows not already GPU-resident in UAV u1
-                (when (= (present:gfx-win-wb-find wa (wrap 32 (min ws (* 16 1024 1024)))) #xFFFFFFFF)
-                  (dev.gpu.nvgpu:mx-before-read wa ws)))))
+                ;; Only sync dirty RTs for windows not already GPU-resident (exact or sub-range) in UAV u1
+                (let ((loc (present:gfx-win-wb-locate wa (wrap 32 (min ws (* 16 1024 1024))))))
+                  (declare (type (unsigned-byte 32) loc))
+                  (when (or (= loc #xFFFFFFFF) (/= (logand loc 3) 0))
+                    (dev.gpu.nvgpu:mx-before-read wa ws))))))
           (let ((ok (present:present-compute-dispatch p h gx gy gz cb-mask *mx-launch-cb-addr* *mx-launch-cb-size*
                                                       dev.gpu.nvgpu::+gmmu-va-limit+ has-ssbo has-tex win-written)))
             (declare (type (unsigned-byte 32) ok))
