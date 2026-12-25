@@ -2243,6 +2243,27 @@ static uint32_t dx12p_image_create_ex(uint32_t width, uint32_t height, uint32_t 
 	init_state = shared ? D3D12_RESOURCE_STATE_COMMON
 			    : (depth ? D3D12_RESOURCE_STATE_DEPTH_WRITE : D3D12_RESOURCE_STATE_RENDER_TARGET);
 
+	/* Recycle a completed render target of matching shape/format from P.res_pool before hitting WDDM. */
+	if (!shared) {
+		uint32_t pi;
+		for (pi = 0; pi < P.res_pool_n; pi++) {
+			struct dx12p_pool_entry *pe = &P.res_pool[pi];
+			if (pe->res && pe->flags == 0u && pe->w == width && pe->h == height &&
+			    pe->d == 1u && pe->layers == 1u && pe->levels == 1u &&
+			    pe->fmt == fmt && pe->is_depth == (uint8_t)depth) {
+				res = pe->res;
+				init_state = pe->state;
+				P.res_pool_n--;
+				if (pi < P.res_pool_n)
+					P.res_pool[pi] = P.res_pool[P.res_pool_n];
+				P.res_pool[P.res_pool_n].res = NULL;
+				break;
+			}
+		}
+		if (res)
+			return dx12p_register_image_slot(idx, res, width, height, fmt, init_state, depth);
+	}
+
 	memset(&hp, 0, sizeof hp);
 	hp.Type = D3D12_HEAP_TYPE_DEFAULT;
 	hp.CreationNodeMask = 1;
@@ -2300,7 +2321,12 @@ static uint32_t dx12p_image_create_ex(uint32_t width, uint32_t height, uint32_t 
 	CTIL_N(dx12_poll_debug_messages)(shared ? "host_dx12p_image_shared" : "host_dx12p_image");
 	if (FAILED(hr) || !res)
 		return 0;
-	return dx12p_register_image_slot(idx, res, width, height, fmt, init_state, depth);
+	{
+		uint32_t h = dx12p_register_image_slot(idx, res, width, height, fmt, init_state, depth);
+		if (h && shared)
+			P.img[idx].flags |= 4u;
+		return h;
+	}
 }
 
 uint32_t CTIL_N(host_dx12p_image_clear)(uint32_t width, uint32_t height, uint32_t format,
@@ -2766,7 +2792,7 @@ void CTIL_N(host_dx12p_image_free)(uint32_t image)
 			re->state = t->state;
 			re->is_depth = (uint8_t)t->is_depth;
 			re->is_uma_direct = (uint8_t)t->is_uma_direct;
-			re->poolable = (uint8_t)(((t->flags & 8u) != 0u && (t->flags & 4u) == 0u) ? 1u : 0u);
+			re->poolable = (uint8_t)(((t->flags & 4u) == 0u) ? 1u : 0u);
 			re->bytes = re->poolable ? dx12p_tex_est_bytes(t->w, t->h, t->d, t->layers, t->levels, t->fmt) : 0u;
 			dx12p_target_reset(t);
 			CTIL_N(dx12_cmd_unlock)();
@@ -2801,7 +2827,7 @@ void CTIL_N(host_dx12p_image_free)(uint32_t image)
 			re->state = t->state;
 			re->is_depth = (uint8_t)t->is_depth;
 			re->is_uma_direct = (uint8_t)t->is_uma_direct;
-			re->poolable = (uint8_t)(((t->flags & 8u) != 0u && (t->flags & 4u) == 0u) ? 1u : 0u);
+			re->poolable = (uint8_t)(((t->flags & 4u) == 0u) ? 1u : 0u);
 			re->bytes = re->poolable ? dx12p_tex_est_bytes(t->w, t->h, t->d, t->layers, t->levels, t->fmt) : 0u;
 			dx12p_target_reset(t);
 			CTIL_N(dx12_cmd_unlock)();
@@ -2809,6 +2835,33 @@ void CTIL_N(host_dx12p_image_free)(uint32_t image)
 		}
 	}
 	res = t->res;
+	if ((t->flags & 4u) == 0u && P.open) {
+		struct dx12p_pool_entry pe;
+		memset(&pe, 0, sizeof pe);
+		pe.res = res;
+		pe.w = t->w;
+		pe.h = t->h;
+		pe.d = t->d;
+		pe.layers = t->layers;
+		pe.levels = t->levels;
+		pe.flags = t->flags;
+		pe.fmt = t->fmt;
+		pe.state = t->state;
+		pe.is_depth = (uint8_t)t->is_depth;
+		pe.is_uma_direct = (uint8_t)t->is_uma_direct;
+		pe.poolable = 1u;
+		dx12p_target_reset(t);
+		if (P.res_pool_n >= DX12P_RES_POOL_CAP) {
+			if (P.res_pool[0].res)
+				ID3D12Resource_Release(P.res_pool[0].res);
+			memmove(&P.res_pool[0], &P.res_pool[1],
+				(DX12P_RES_POOL_CAP - 1u) * sizeof P.res_pool[0]);
+			P.res_pool_n = DX12P_RES_POOL_CAP - 1u;
+		}
+		P.res_pool[P.res_pool_n++] = pe;
+		CTIL_N(dx12_cmd_unlock)();
+		return;
+	}
 	dx12p_target_reset(t);
 	CTIL_N(dx12_cmd_unlock)();
 	ID3D12Resource_Release(res);

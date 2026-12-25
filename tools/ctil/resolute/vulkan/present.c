@@ -206,8 +206,8 @@ struct target {
 			   picture made from its rules one a program, 32 at most: pixelpicture.lisp) */
 #define FRAMES_IN_FLIGHT 2 /* double-buffered command buffers, fences, pools, and retire lists */
 #define QUERY_POOL_CAP 8192 /* occlusion queries per frame-in-flight slot */
-#define RT_POOL_CAP 256u /* recyclable render target count cap */
-#define RT_POOL_MAX_BYTES (256ULL << 20) /* 256 MiB device-memory cap for recyclable render targets */
+#define RT_POOL_CAP 256u /* recyclable render target + texture count cap */
+#define RT_POOL_MAX_BYTES (512ULL << 20) /* 512 MiB device-memory cap for recyclable render targets + textures */
 #define PIPE_CACHE_MAX_BYTES (32u << 20) /* 32 MiB cap for persisted VkPipelineCache blobs */
 
 /* The queue has two users in a window, the frame's thread and the display's (show_thread), and Vulkan wants
@@ -1085,8 +1085,9 @@ static void destroy_image(struct target *t)
 
 static void rt_pool_put(struct target *rt)
 {
-	if (!rt->image || !rt->poolable || !rt->view || (rt->flags & 8u) ||
-	    rt->extent > 1u || rt->levels > 1u || rt->mem_bytes > RT_POOL_MAX_BYTES) {
+	int is_tex = ((rt->flags & 8u) != 0u);
+	if (!rt->image || !rt->poolable || (!is_tex && (!rt->view || rt->extent > 1u || rt->levels > 1u)) ||
+	    rt->mem_bytes > RT_POOL_MAX_BYTES) {
 		destroy_image(rt);
 		return;
 	}
@@ -3337,8 +3338,8 @@ uint32_t CTIL_N(host_vkp_image_layers)(uint32_t width, uint32_t height, uint32_t
 		int pooled = 0;
 		for (pi = P.rt_pool_n; pi > 0; pi--) {
 			struct target *pt = &P.rt_pool[pi - 1u];
-			if (pt->image && pt->width == width && pt->height == height &&
-			    pt->format == format && pt->layers == layers) {
+			if (pt->image && (pt->flags & 8u) == 0u && pt->width == width && pt->height == height &&
+			    pt->format == format && pt->layers == layers && pt->extent == 1u && pt->levels == 1u) {
 				uint32_t idx = pi - 1u;
 				*t = *pt;
 				P.rt_pool_bytes -= pt->mem_bytes;
@@ -5385,6 +5386,31 @@ uint32_t CTIL_N(host_vkp_texture)(uint32_t width, uint32_t height, uint32_t dept
 		return 0;
 	t = &P.img[slot];
 	memset(t, 0, sizeof *t);
+	{
+		uint32_t want_d = (flags & 2u) ? depth : 1u;
+		uint32_t want_lay = (flags & 2u) ? 1u : (layers ? layers : 1u);
+		uint32_t want_lv = levels ? levels : 1u;
+		uint32_t want_flags = flags | 8u;
+		uint32_t pi;
+		for (pi = P.rt_pool_n; pi > 0; pi--) {
+			struct target *pt = &P.rt_pool[pi - 1u];
+			if (pt->image && pt->flags == want_flags && pt->width == width && pt->height == height &&
+			    pt->extent == want_d && pt->layers == want_lay && pt->levels == want_lv &&
+			    pt->format == format) {
+				uint32_t idx = pi - 1u;
+				*t = *pt;
+				P.rt_pool_bytes -= pt->mem_bytes;
+				if (idx + 1u < P.rt_pool_n)
+					memmove(&P.rt_pool[idx], &P.rt_pool[idx + 1u],
+						(P.rt_pool_n - idx - 1u) * sizeof P.rt_pool[0]);
+				P.rt_pool_n--;
+				memset(&P.rt_pool[P.rt_pool_n], 0, sizeof P.rt_pool[0]);
+				if (slot == P.nimg)
+					P.nimg++;
+				return slot + 1;
+			}
+		}
+	}
 	memset(&ii, 0, sizeof ii);
 	ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
 	ii.flags = ((flags & 1) ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0) |
@@ -5440,6 +5466,7 @@ uint32_t CTIL_N(host_vkp_texture)(uint32_t width, uint32_t height, uint32_t dept
 	t->layers = ii.arrayLayers;
 	t->levels = ii.mipLevels;
 	t->flags = flags | 8;   /* bit 3: a texture */
+	t->poolable = 1;
 	if (slot == P.nimg)
 		P.nimg++;
 	return slot + 1;
