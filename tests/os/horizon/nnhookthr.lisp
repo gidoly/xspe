@@ -45,3 +45,37 @@
 (check-eq "hook-suspend-restore restores slot 64"
           (list *hook-depth* *hook-on-kcpu* *hook-site* *hook-resumed* *hook-woke* *hook-pc-set*)
           '(2 0 99 1 3 1))
+
+;; Per-slot IPC request/reply state save/restore across unlocked sched_lock regions
+(setq os.horizon.ipc::*ipc-in-flight* 1
+      os.horizon.ipc::*rq-msg* #x11223344
+      os.horizon.ipc::*rq-ses* 7
+      os.horizon.ipc::*rq-cmd* 42
+      os.horizon.ipc::*rp-rc* #x1234
+      os.horizon.ipc::*tr-h* #x55AA)
+(setf (aref os.horizon.ipc::*rp-out* 0) #xAB
+      (aref os.horizon.ipc::*rp-out* 7) #xCD)
+(ipc-suspend-save 0)
+(check-eq "ipc-suspend-save clears *ipc-in-flight*" os.horizon.ipc::*ipc-in-flight* 0)
+(setq os.horizon.ipc::*ipc-in-flight* 1
+      os.horizon.ipc::*rq-msg* #x99887766
+      os.horizon.ipc::*rq-ses* 19
+      os.horizon.ipc::*rq-cmd* 99
+      os.horizon.ipc::*rp-rc* #xBEEF
+      os.horizon.ipc::*tr-h* #x77CC)
+(setf (aref os.horizon.ipc::*rp-out* 0) #x11
+      (aref os.horizon.ipc::*rp-out* 7) #x22)
+(ipc-suspend-save 64)
+(ipc-suspend-restore 0)
+(check-eq "ipc-suspend-restore restores slot 0 across interleaved slot 64"
+          (list os.horizon.ipc::*ipc-in-flight* os.horizon.ipc::*rq-msg* os.horizon.ipc::*rq-ses*
+                os.horizon.ipc::*rq-cmd* os.horizon.ipc::*rp-rc* os.horizon.ipc::*tr-h*
+                (aref os.horizon.ipc::*rp-out* 0) (aref os.horizon.ipc::*rp-out* 7))
+          '(1 #x11223344 7 42 #x1234 #x55AA #xAB #xCD))
+(ipc-suspend-restore 64)
+(check-eq "ipc-suspend-restore restores slot 64"
+          (list os.horizon.ipc::*ipc-in-flight* os.horizon.ipc::*rq-msg* os.horizon.ipc::*rq-ses*
+                os.horizon.ipc::*rq-cmd* os.horizon.ipc::*rp-rc* os.horizon.ipc::*tr-h*
+                (aref os.horizon.ipc::*rp-out* 0) (aref os.horizon.ipc::*rp-out* 7))
+          '(1 #x99887766 19 99 #xBEEF #x77CC #x11 #x22))
+(setq os.horizon.ipc::*ipc-in-flight* 0)

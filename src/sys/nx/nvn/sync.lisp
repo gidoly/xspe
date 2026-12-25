@@ -103,6 +103,7 @@
   "allocate a syncpoint from nvdrv for SYNC, promise an increment, and submit puller SYNCPOINTB increment on Q's channel"
   (declare (type (unsigned-byte 64) q sync) (type (unsigned-byte 32) condition flags) (ignore condition flags))
   (when (and (/= q 0) (/= sync 0))
+    (nv-gpu-wait-idle)
     (let ((ch (nr32 (+ q +q-channel+)))
           (sp (nvn-sync-ensure-sp sync)))
       (declare (type (unsigned-byte 32) ch sp))
@@ -114,7 +115,6 @@
           (nw32 (+ sync +snc-value+) val)
           (mx-write32 gva (pb-header +pb-increasing+ +nvn-sub-3d+ +p-syncpoint-b+ 1))
           (mx-write32 (+ gva 4) (logior (ash sp 8) 1))
-          (nv-gpu-wait-idle)
           (let ((ok (maxwell-submit-begin ch 1 0 +no-syncpt+ 0)))
             (declare (type (unsigned-byte 8) ok))
             (when (= ok 0)
@@ -129,6 +129,7 @@
   "submit puller SYNCPOINTA + SYNCPOINTB wait on Q's channel for SYNC's syncpoint threshold"
   (declare (type (unsigned-byte 64) q sync))
   (when (and (/= q 0) (/= sync 0) (= (nr32 (+ sync +snc-fenced+)) 1))
+    (nv-gpu-wait-idle)
     (let ((sp (nr32 (+ sync +snc-syncpt+))))
       (declare (type (unsigned-byte 32) sp))
       (when (/= sp 0)
@@ -139,7 +140,6 @@
           (mx-write32 gva (pb-header +pb-increasing+ +nvn-sub-3d+ +p-syncpoint-a+ 2))
           (mx-write32 (+ gva 4) val)
           (mx-write32 (+ gva 8) (ash sp 8))
-          (nv-gpu-wait-idle)
           (let ((ok (maxwell-submit-begin ch 1 0 +no-syncpt+ 0)))
             (declare (type (unsigned-byte 8) ok))
             (when (= ok 0)
@@ -153,6 +153,7 @@
 (defun nvn-sync-wait (sync timeout-ns)
   "wait for SYNC's Maxwell syncpoint up to TIMEOUT-NS nanoseconds -> NVNsyncWaitResult"
   (declare (type (unsigned-byte 64) sync timeout-ns))
+  (nv-gpu-wait-idle)
   (when (or (= sync 0)
             (/= (nr32 (+ sync +snc-magic+)) +nvn-magic-snc+)
             (= (nr32 (+ sync +snc-fenced+)) 0))
@@ -215,6 +216,7 @@
   "record a puller SYNCPOINTB increment directly into CB using SYNC's nvdrv-allocated syncpoint"
   (declare (type (unsigned-byte 64) cb sync) (type (unsigned-byte 32) condition flags) (ignore condition flags))
   (when (and (/= cb 0) (/= sync 0))
+    (nv-gpu-wait-idle)
     (let ((sp (nvn-sync-ensure-sp sync)))
       (declare (type (unsigned-byte 32) sp))
       (when (/= sp 0)

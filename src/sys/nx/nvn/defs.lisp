@@ -753,8 +753,10 @@
 (defun nvn-scratch-ensure ()
   "map the internal NVN scratch region into the GMMU once"
   (when (= *nvn-scratch-mapped* 0)
-    (gmmu-map +nvn-scratch-gpu+ +nvn-scratch-cpu+ +nvn-scratch-size+ +gmmu-kind-pitch+)
-    (setq *nvn-scratch-mapped* 1))
+    (nv-gpu-wait-idle)
+    (when (= *nvn-scratch-mapped* 0)
+      (gmmu-map +nvn-scratch-gpu+ +nvn-scratch-cpu+ +nvn-scratch-size+ +gmmu-kind-pitch+)
+      (setq *nvn-scratch-mapped* 1)))
   nil)
 
 (defun nvn-scratch-alloc (bytes)

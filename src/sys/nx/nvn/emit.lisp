@@ -123,7 +123,9 @@
               (progn
                 (nw32 cpu-cur w)
                 (nw64 (+ cb +cb-cmd-cpu-cur+) (+ cpu-cur 4)))
-              (mx-write32-raw cur w))
+              (progn
+                (nv-gpu-wait-idle)
+                (mx-write32-raw cur w)))
           (nw64 (+ cb +cb-cmd-gpu-cur+) (+ cur 4))
           (nw32 (+ cb +cb-seg-words+) (+ (nr32 (+ cb +cb-seg-words+)) 1))
           (setq *nvn-words-written* (+ *nvn-words-written* 1)))))

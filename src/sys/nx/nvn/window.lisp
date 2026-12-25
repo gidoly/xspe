@@ -248,7 +248,8 @@
   (declare (type (unsigned-byte 64) w) (type (unsigned-byte 32) i))
   (or (>= i +win-textures-max+)
       (= (nr32 (+ w +win-syncpt+ (* 4 i))) 0)
-      (maxwell-syncpt-reached-p (nr32 (+ w +win-syncpt+ (* 4 i))) (nr32 (+ w +win-value+ (* 4 i))))))
+      (progn (nv-gpu-wait-idle)
+             (maxwell-syncpt-reached-p (nr32 (+ w +win-syncpt+ (* 4 i))) (nr32 (+ w +win-value+ (* 4 i)))))))
 
 (defun nvn-window-queue (w)
   "the queue of the window's last present, when it is still a queue -> its address, or 0"

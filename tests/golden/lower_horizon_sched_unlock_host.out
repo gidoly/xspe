@@ -1,0 +1,6 @@
+nx: the process exited
+host mode active: ok
+unlocked nv-gpu-run-unlocked turns: ok
+nv-gpu-wait-idle / audren-wait-dsp waits: ok
+IPC globals preserved across unlock/wait: ok
+services-drain left DSP and GPU idle: ok

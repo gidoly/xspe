@@ -316,6 +316,8 @@
 
 (defun gsv-syncpt-write-cache ()
   "copy the 192 syncpoint values into the read-only syncpoint cache value page and syncpoint shim"
+  (when (or (/= *gsv-sync-ro* 0) (/= *nv-sync-shim-cpu* 0))
+    (nv-gpu-wait-idle))
   (when (/= *gsv-sync-ro* 0)
     (dotimes (i gsv-sync-slots)
       (ww64 (+ *gsv-sync-ro* #x40 (* i 8)) (maxwell-syncpt-read i))))
@@ -636,6 +638,7 @@
 (defun gsv-gpu-map (image as d)
   "MapNativeImage helper: map IMAGE in AS and write its GPU descriptor into D -> map slot, or (lognot rc)"
   (declare (type (unsigned-byte 32) image as d))
+  (nv-gpu-wait-idle)
   (let ((p (gsv-pool-of image)))
     (declare (type (unsigned-byte 32) p))
     (if (= p gsv-pools)
@@ -663,7 +666,6 @@
                             (aref *gsv-map-refs* free) 1 (aref *gsv-map-addr* free) va
                             (aref *gsv-map-size* free) bytes)
                       (setq *gsv-map-va* (+ va (gsv-align bytes #x10000)))
-                      (nv-gpu-wait-idle)
                       (gmmu-map va cpu bytes 0)
                       (gsv-gpu-descriptor p image d 1)
                       free))))))))
@@ -671,6 +673,7 @@
 (defun gsv-gpu-unmap (image as first last)
   "UnmapNativeImage: drop one reference for (IMAGE, AS) at [FIRST, LAST] -> the result"
   (declare (type (unsigned-byte 32) image as) (type (unsigned-byte 64) first last))
+  (nv-gpu-wait-idle)
   (dotimes (i gsv-maps rc-codec-not-found)
     (let ((addr (aref *gsv-map-addr* i)) (sz (aref *gsv-map-size* i)))
       (declare (type (unsigned-byte 64) addr sz))
@@ -680,7 +683,6 @@
           (declare (type (unsigned-byte 32) refs))
           (setf (aref *gsv-map-refs* i) refs)
           (when (= refs 0)
-            (nv-gpu-wait-idle)
             (gmmu-unmap addr sz 0 0)
             (setf (aref *gsv-map-img* i) 0 (aref *gsv-map-as* i) 0
                   (aref *gsv-map-addr* i) 0 (aref *gsv-map-size* i) 0))
@@ -1061,6 +1063,7 @@
 (defipc-command "nn::gsv::SyncptSession" 103 "QueryCounter"
   :args ((id u32))
   :outs ((value u64) (reserved u32))
+  (nv-gpu-wait-idle)
   (setq value (maxwell-syncpt-read (wrap 32 (lognot id))) reserved 0)
   rc-ok)
 
@@ -1077,6 +1080,7 @@
           (setf (aref *gsv-sync-id* slot) sp
                 (aref *gsv-sync-thresh* slot) thresh)
           (when (/= e event-max) (event-clear e))
+          (nv-gpu-wait-idle)
           (if (maxwell-syncpt-reached-p sp thresh)
               (progn
                 (setf (aref *gsv-sync-armed* slot) 0)
@@ -1266,6 +1270,7 @@
 
 (defun gsv-vi2-frames-check ()
   "show any pending VI2 client buffer present whose syncpoint fence is reached"
+  (nv-gpu-wait-idle)
   (dotimes (k vi2-presents)
     (when (and (= (aref *vi2-p-used* k) 1)
                (maxwell-syncpt-reached-p (aref *vi2-p-fid* k) (aref *vi2-p-fval* k)))
@@ -1277,7 +1282,6 @@
              (cl (aref *vi2-p-client* k))
              (slot (aref *vi2-p-slot* k)))
         (declare (type (unsigned-byte 64) cpu limit) (type (unsigned-byte 32) cbytes w h cl slot))
-        (nv-gpu-wait-idle)
         (mx-show-buffer cpu w h (aref *vi2-p-pitch* k) 3 (aref *vi2-p-bhl* k) 1 0 0 w h 0 (wrap 32 cbytes))
         (gsv-count-shown)
         (when (and (> cl 0) (<= cl vi2-clients))
@@ -1812,6 +1816,7 @@
             (aref *nv-img-queued* idx) 0
             (aref *nv-img-wait-id* idx) #xFFFFFFFF)
       (when (/= sp 0)
+        (nv-gpu-wait-idle)
         (dotimes (k inc) (maxwell-syncpt-incr sp))
         (gsv-syncpt-changed))))
   nil)

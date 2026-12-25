@@ -324,8 +324,16 @@
 (ard-table s16 16384 *ard-stereo*)
 (ard-table single-float 2048 *ard-host*)
 
+(declaim (type u32 *ard-warn-bits* *ard-warn-fmt* *ard-warn-eff* *ard-warn-la* *ard-warn-dl*))
+(defparameter *ard-warn-bits* 0)
+(defparameter *ard-warn-fmt* 0)
+(defparameter *ard-warn-eff* 0)
+(defparameter *ard-warn-la* 0)
+(defparameter *ard-warn-dl* 0)
+
 (defun ard-reset ()
   "no slot in use"
+  (setq *ard-warn-bits* 0)
   (dotimes (k ard-slots) (setf (aref *ard-on* k) 0))
   nil)
 
@@ -1054,9 +1062,8 @@
                       (got (cond ((or (= format ard-pcm16) (= format ard-pcmf32))
                                   (ard-pcm v x ch st en (aref *ac-offset* c) want pos))
                                  ((= format ard-adpcm) (ard-adpcm v c x st en (aref *ac-offset* c) want pos))
-                                 (t (when (ipc-say-once #x41520002)
-                                      (ipc-say 1 "audren: voice sample format " (udec format)
-                                               " is not decoded: the voice is silent"))
+                                 (t (setq *ard-warn-bits* (logior *ard-warn-bits* 1)
+                                          *ard-warn-fmt* format)
                                     0))))
                  (declare (type u32 want got) (type s32 st en))
                  (setf (aref *ac-played* c) (wrap 64 (+ (aref *ac-played* c) got))
@@ -1252,8 +1259,8 @@
 (defun ard-effect-said (type)
   "an effect of TYPE that is not rendered: said one time, its buffers stay as they are"
   (declare (type u32 type))
-  (when (ipc-say-once (+ #x41520100 (min type #xFF)))
-    (ipc-say 1 "audren: effect type " (udec type) " is not rendered here: its buffers pass it unchanged"))
+  (setq *ard-warn-bits* (logior *ard-warn-bits* 2)
+        *ard-warn-eff* type)
   nil)
 
 (defun ard-aux-ring (info count-max buf n place advance write)
@@ -1465,9 +1472,8 @@
       (let ((at (ard-line-at 0 (* la-max ard-chans))))
         (declare (type u32 at))
         (if (= at ard-look-max)
-            (when (ipc-say-once #x41520008)
-              (ipc-say 1 "audren: no room for a light limiter's look-ahead of " (udec la-max)
-                       " samples: it passes its input"))
+            (setq *ard-warn-bits* (logior *ard-warn-bits* 4)
+                  *ard-warn-la* la-max)
             (progn
               (dotimes (j (* la-max ard-chans)) (setf (aref *ard-look* (+ at j)) 0.0))
               (setf (aref *ae-line* e) at (aref *ae-line-n* e) (* la-max ard-chans) (aref *ae-each* e) la-max))))
@@ -1599,8 +1605,8 @@
     (declare (type u32 at))
     (if (= at ard-lines-max)
         (progn
-          (when (ipc-say-once #x4152000A)
-            (ipc-say 1 "audren: no room for an effect's delay lines of " (udec n) " samples: it passes its input"))
+          (setq *ard-warn-bits* (logior *ard-warn-bits* 8)
+                *ard-warn-dl* n)
           nil)
         (progn
           (dotimes (j n) (setf (aref *ard-lines* (+ at j)) 0))
@@ -1608,8 +1614,7 @@
           t))))
 
 (defun ard-lines-too-long ()
-  (when (ipc-say-once #x41520009)
-    (ipc-say 1 "audren: a reverb's delay lines would be too long: it passes its input"))
+  (setq *ard-warn-bits* (logior *ard-warn-bits* 16))
   nil)
 
 ;;; the delay (Eden's DelayInfo and DelayCommand): a line a channel, feedback through a matrix, low-passed
@@ -2463,8 +2468,7 @@
                   (when (and (/= (aref *am-in-use* m) 0) (<= (+ offset (aref *am-buffers* m)) (aref *ard-buffers* k)))
                     (setf (aref *am-distance* m) 0 (aref *am-offset* m) offset)
                     (setq offset (+ offset (aref *am-buffers* m)))))))
-            (when (ipc-say-once #x41520006)
-              (ipc-say 1 "audren: the mixes send to each other in a cycle: splitters are not followed")))))
+            (setq *ard-warn-bits* (logior *ard-warn-bits* 32)))))
     (unless sorted
       (setq n 0)
       (dotimes (i nmix)
@@ -2690,6 +2694,29 @@
                       (setf (aref *ard-host* (+ (* i 2) c)) (+ (aref *ard-host* (+ (* i 2) c)) v))))))
               (setq *ard-host-n* (max *ard-host-n* (* out-n 2))))))))
   nil)
+(defun ard-flush-warnings ()
+  "Under sched_lock: emit any one-shot DSP warnings deferred during unlocked ard-frame."
+  (let ((bits *ard-warn-bits*))
+    (declare (type u32 bits))
+    (when (/= bits 0)
+      (setq *ard-warn-bits* 0)
+      (when (and (logbitp 0 bits) (ipc-say-once #x41520002))
+        (ipc-say 1 "audren: voice sample format " (udec *ard-warn-fmt*) " is not decoded: the voice is silent"))
+      (when (and (logbitp 1 bits) (ipc-say-once (+ #x41520100 (min *ard-warn-eff* #xFF))))
+        (ipc-say 1 "audren: effect type " (udec *ard-warn-eff*)
+                 " is not rendered here: its buffers pass it unchanged"))
+      (when (and (logbitp 2 bits) (ipc-say-once #x41520008))
+        (ipc-say 1 "audren: no room for a light limiter's look-ahead of " (udec *ard-warn-la*)
+                 " samples: it passes its input"))
+      (when (and (logbitp 3 bits) (ipc-say-once #x4152000A))
+        (ipc-say 1 "audren: no room for an effect's delay lines of " (udec *ard-warn-dl*)
+                 " samples: it passes its input"))
+      (when (and (logbitp 4 bits) (ipc-say-once #x41520009))
+        (ipc-say 1 "audren: a reverb's delay lines would be too long: it passes its input"))
+      (when (and (logbitp 5 bits) (ipc-say-once #x41520006))
+        (ipc-say 1 "audren: the mixes send to each other in a cycle: splitters are not followed"))))
+  nil)
+
 (defun ard-host-end ()
   (let ((gain (bits-f32 *audio-volume*)))
     (declare (type single-float gain))

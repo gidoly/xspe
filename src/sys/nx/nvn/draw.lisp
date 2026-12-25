@@ -229,6 +229,7 @@
 (defun nvn-qmd-set-cb (qmd i addr size)
   "enable QMD constant buffer slot I at ADDR of SIZE bytes (QMD 1.7 on GM20B, QMD 3.0 shifted4 on GA10F)"
   (declare (type (unsigned-byte 64) qmd addr size) (type (unsigned-byte 32) i))
+  (nv-gpu-wait-idle)
   (mx-write32 (+ qmd 80) (logior (mx-read32 (+ qmd 80)) (ash 1 i)))
   (mx-model-case
    (:ga10f
@@ -244,6 +245,7 @@
 (defun nvn-build-compute-qmd (cb code gx gy gz)
   "allocate and populate a 256-byte compute QMD in scratch for CB's bound compute program CODE and grid (GX, GY, GZ)"
   (declare (type (unsigned-byte 64) cb code) (type (unsigned-byte 32) gx gy gz))
+  (nv-gpu-wait-idle)
   (let* ((qmd (nvn-scratch-alloc 256))
          (bxy (nr32 (+ cb +cb-comp-bx+)))
          (bzs (nr32 (+ cb +cb-comp-bz+)))
@@ -325,6 +327,7 @@
                    (b2 (the (unsigned-byte 32) (nvn-comp-c0-byte cb (+ (* 4 w) 2))))
                    (b3 (the (unsigned-byte 32) (nvn-comp-c0-byte cb (+ (* 4 w) 3)))))
               (declare (type (unsigned-byte 32) b0 b1 b2 b3))
+              (nv-gpu-wait-idle)
               (mx-write32 (+ rec-gpu (* 4 w))
                           (logior b0 (ash b1 8) (ash b2 16) (ash b3 24)))))
           (setq *nvn-c0-active* 1)

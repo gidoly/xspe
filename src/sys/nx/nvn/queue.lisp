@@ -204,8 +204,9 @@
   (declare (type (unsigned-byte 64) q))
   (when (= (nr32 (+ q +q-magic+)) +nvn-magic-que+)
     (nv-gpu-wait-idle)
-    (maxwell-channel-close (nr32 (+ q +q-channel+)))
-    (nw32 (+ q +q-magic+) 0))
+    (when (= (nr32 (+ q +q-magic+)) +nvn-magic-que+)
+      (maxwell-channel-close (nr32 (+ q +q-channel+)))
+      (nw32 (+ q +q-magic+) 0)))
   nil)
 
 (defun nvn-ind-emit-arrays (q gva i op count inst first base-inst)

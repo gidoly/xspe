@@ -372,6 +372,8 @@
 
 (defun vi-fences-reached-p (k)
   (declare (type (unsigned-byte 32) k))
+  (when (> (aref *vi-nfences* k) 0)
+    (nv-gpu-wait-idle))
   (let ((ok t))
     (dotimes (i (aref *vi-nfences* k))
       (unless (maxwell-syncpt-reached-p (aref *vi-fence-id* (+ (* k 4) i)) (aref *vi-fence-val* (+ (* k 4) i)))
@@ -589,23 +591,68 @@
            (ipc-say 1 "vi: binder transaction " (udec code) " is not known: it answers success"))))
     status))
 
+(declaim (type (unsigned-byte 8) *vi-parcel-busy*)
+         (type (unsigned-byte 32) *vi-parcel-waiters*))
+(defparameter *vi-parcel-busy* 0)
+(defparameter *vi-parcel-waiters* 0)
+
+(defun vi-parcel-enter ()
+  "Under sched_lock: serialize access to VI parcel scratch buffers across unlocked GPU waits."
+  (when (sched-host-mode-p)
+    (let ((me (host-sched-self)))
+      (declare (type (unsigned-byte 32) me))
+      (when (or (/= *vi-parcel-busy* 0)
+                (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me)))
+        (let ((saved-cur *thr-current*)
+              (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
+          (declare (type (unsigned-byte 32) saved-cur) (type (unsigned-byte 8) kp kt ks))
+          (when (< me thread-max)
+            (hook-suspend-save me)
+            (ipc-suspend-save me))
+          (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
+                *vi-parcel-waiters* (+ *vi-parcel-waiters* 1))
+          (loop while (or (/= *vi-parcel-busy* 0)
+                          (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me)))
+                do (sched-lock-wait me 0 +sched-lc-thread+))
+          (setq *vi-parcel-waiters* (- *vi-parcel-waiters* 1)
+                *thr-current* saved-cur
+                *k-parked* kp *k-todo* kt *k-svc-switched* ks)
+          (when (< me thread-max)
+            (ipc-suspend-restore me)
+            (hook-suspend-restore me))
+          (when (= *vi-parcel-waiters* 0) (sched-lock-signal thread-max)))))
+    (setq *vi-parcel-busy* 1))
+  nil)
+
+(defun vi-parcel-leave ()
+  "Under sched_lock: release VI parcel scratch serialization."
+  (when (sched-host-mode-p)
+    (setq *vi-parcel-busy* 0)
+    (if (> *vi-parcel-waiters* 0)
+        (sched-lock-broadcast)
+        (sched-lock-signal thread-max)))
+  nil)
+
 (defun vi-binder-call (binder-id code parcel parcel-size reply reply-size)
   (declare (type (signed-byte 64) binder-id) (type (unsigned-byte 32) code)
            (type (unsigned-byte 64) parcel parcel-size reply reply-size))
   (if (< parcel-size 16)
       rc-vi-operation-failed                     ; not even a parcel's header
-      (let ((l (vi-binder binder-id)))
-        (declare (type (unsigned-byte 32) l))
-        (if (= l vi-layers)
-            rc-vi-not-found
-            (progn
-              (parcel-open parcel parcel-size)
-              (let ((status (vi-transact l code)))
-                (declare (type (unsigned-byte 64) status))
-                (when (/= status #x100000000)
-                  (parcel-w32 (logand status #xFFFFFFFF))
-                  (parcel-reply reply reply-size))
-                rc-ok))))))
+      (progn
+        (vi-parcel-enter)
+        (let ((l (vi-binder binder-id))
+              (res rc-vi-not-found))
+          (declare (type (unsigned-byte 32) l res))
+          (when (< l vi-layers)
+            (parcel-open parcel parcel-size)
+            (let ((status (vi-transact l code)))
+              (declare (type (unsigned-byte 64) status))
+              (when (/= status #x100000000)
+                (parcel-w32 (logand status #xFFFFFFFF))
+                (parcel-reply reply reply-size))
+              (setq res rc-ok)))
+          (vi-parcel-leave)
+          res))))
 
 ;;; ---- the services ----------------------------------------------------------------------------------
 
@@ -1236,6 +1283,7 @@
     (setf (aref *vi-state* k) slot-free (aref *vi-has-buf* k) 0 (aref *vi-nfences* k) 0 (aref *vi-freed* k) 0))
   (dotimes (i +vi-events+) (event-clear (+ +ev-vi+ i)))
   (setq *vi-appletdraw-ev* event-max
+        *vi-parcel-busy* 0 *vi-parcel-waiters* 0
         *vi-next-stray* 0 *vi-frees* 0 *vi-shown* 0 *vi-dropped* 0 *vi-last-vsync* 0 *vi-parks* 0 *vi-out-n* 0
         *vi-display-enabled* 1 *vi-tv-mode* (logand *am-docked* 1) *vi-layer-scaling* 0 *vi-layer-visible* 1 *vi-layer-z* 0
         *vi-underscan* 0 *vi-content-type* 0 *vi-rgb-range* 0 *vi-cmu-mode* 0

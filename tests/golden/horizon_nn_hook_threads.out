@@ -10,4 +10,7 @@ hook-install clears high *hook-resume* slots: ok
 hook-suspend-save zeroes active globals: ok
 hook-suspend-restore restores slot 0 across interleaved slot 64: ok
 hook-suspend-restore restores slot 64: ok
+ipc-suspend-save clears *ipc-in-flight*: ok
+ipc-suspend-restore restores slot 0 across interleaved slot 64: ok
+ipc-suspend-restore restores slot 64: ok
 [exit 0]

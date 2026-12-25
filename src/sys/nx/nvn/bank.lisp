@@ -69,15 +69,17 @@
   "the banks' first contents, as NVN's driver starts them: bank 2 of each stage the words 0 to 7, bank 0 of each
    graphics stage the point size 2047.9375, the rest 0; once, at the first queue"
   (when (= *nvn-banks-started* 0)
-    (setq *nvn-banks-started* 1)
-    (nvn-scratch-ensure)
-    (dotimes (s 6)
-      (let ((b0 (nvn-bank-gpu s 0))
-            (b2 (nvn-bank-gpu s 2)))
-        (declare (type (unsigned-byte 64) b0 b2))
-        (dotimes (k (ash +bank0-select+ -2)) (mx-write32 (+ b0 (* 4 k)) 0))
-        (dotimes (k (ash +bank2-bytes+ -2)) (mx-write32 (+ b2 (* 4 k)) (if (< k 8) k 0)))
-        (when (< s 5) (mx-write32 (+ b0 +bank-point-size+) +bank-point-max+)))))
+    (nv-gpu-wait-idle)
+    (when (= *nvn-banks-started* 0)
+      (setq *nvn-banks-started* 1)
+      (nvn-scratch-ensure)
+      (dotimes (s 6)
+        (let ((b0 (nvn-bank-gpu s 0))
+              (b2 (nvn-bank-gpu s 2)))
+          (declare (type (unsigned-byte 64) b0 b2))
+          (dotimes (k (ash +bank0-select+ -2)) (mx-write32 (+ b0 (* 4 k)) 0))
+          (dotimes (k (ash +bank2-bytes+ -2)) (mx-write32 (+ b2 (* 4 k)) (if (< k 8) k 0)))
+          (when (< s 5) (mx-write32 (+ b0 +bank-point-size+) +bank-point-max+))))))
   nil)
 
 (defun nvn-banks-bind-words (gva i)
@@ -85,6 +87,7 @@
    constant buffer 2 for the handles, and initialize the default [0.0, 1.0] depth range of viewports 0..15
    (67 + 64 = 131 words total, within queue.lisp's 640-byte inline init buffer) -> the next word"
   (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) i))
+  (nv-gpu-wait-idle)
   (let ((n i)
         (dmode (if (/= *nvn-device* 0) (nr32 (+ *nvn-device* +dev-depth-mode+)) +nvn-depth-minus-w+)))
     (declare (type (unsigned-byte 32) n dmode))

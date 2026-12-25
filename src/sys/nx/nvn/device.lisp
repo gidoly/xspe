@@ -200,6 +200,7 @@
   (declare (type (unsigned-byte 64) dev) (ignore dev))
   ;; Keep *maxwell-ticks* synchronized with the Horizon virtual clock (614.4 MHz = 384/625 ns^-1) so
   ;; device clock queries match ReportCounter(TIMESTAMP) and avoid 64-bit product overflow via nvn-ns-of-ticks.
+  (nv-gpu-wait-idle)
   (let ((ticks (max *maxwell-ticks* (os.horizon.service::gpu-ticks))))
     (declare (type (unsigned-byte 64) ticks))
     (setq *maxwell-ticks* ticks)

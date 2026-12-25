@@ -222,6 +222,7 @@
                                 (gva (nr64 (+ cur 8))))
                             (declare (type (unsigned-byte 32) nw) (type (unsigned-byte 64) gva))
                             (when (> nw 0)
+                              (nv-gpu-wait-idle)
                               (let ((cpu-cur (nr64 (+ cb +cb-cmd-cpu-cur+)))
                                     (gpu-cur (nr64 (+ cb +cb-cmd-gpu-cur+)))
                                     (gpu-end (nr64 (+ cb +cb-cmd-gpu-end+)))

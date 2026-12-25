@@ -222,8 +222,9 @@
   nil)
 
 ;; the services' state at the reset: the service area (src/os/horizon/service) defines it again
-(declaim (notinline services-reset))
+(declaim (notinline services-reset services-drain))
 (defun services-reset () nil)
+(defun services-drain () nil)
 
 ;;; ---- the services that sm has no service for -------------------------------------------------
 
@@ -308,4 +309,5 @@
   (dotimes (i ses-max) (setf (aref *ses-used* i) 0 (aref *ses-dom* i) 0 (aref *ses-closed* i) 0 (aref *ses-obj* i) 0))
   (setq *ipc-todo* 0 *ipc-unknown* 0 *ipc-nns* 0 *ipc-nns-past* 0)
   (ipc-said-reset)
+  (ipc-suspend-reset)
   (services-reset))

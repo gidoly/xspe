@@ -98,11 +98,169 @@
 
 (defconstant tr-max 64)          ; the raw data written out in full up to this size
 (declaim (type (simple-array (unsigned-byte 8) (64)) *tr-in*)
-         (type (unsigned-byte 32) *tr-in-size* *tr-obj* *tr-h*))
+         (type (unsigned-byte 32) *tr-in-size* *tr-obj* *tr-h*)
+         (type (unsigned-byte 8) *ipc-in-flight*)
+         (type (simple-array (unsigned-byte 8) (256)) *ipc-susp-active*)
+         (type (simple-array (unsigned-byte 64) (1024)) *ipc-susp-u64*)
+         (type (simple-array (unsigned-byte 32) (4352)) *ipc-susp-u32*)
+         (type (simple-array (unsigned-byte 8) (2816)) *ipc-susp-u8*)
+         (type (simple-array (unsigned-byte 32) (2048))
+               *ipc-susp-rq-copy* *ipc-susp-rq-in-obj* *ipc-susp-rp-copy*
+               *ipc-susp-rp-move* *ipc-susp-rp-obj* *ipc-susp-rp-ids*)
+         (type (simple-array (unsigned-byte 64) (10240)) *ipc-susp-rq-buf-addr* *ipc-susp-rq-buf-size*)
+         (type (simple-array (unsigned-byte 32) (10240)) *ipc-susp-rq-buf-flags*)
+         (type (simple-array (unsigned-byte 8) (1280)) *ipc-susp-rq-nbuf*)
+         (type (simple-array (unsigned-byte 8) (65536)) *ipc-susp-rp-out*)
+         (type (simple-array (unsigned-byte 32) (6144)) *ipc-susp-rp-moves*)
+         (type (simple-array (unsigned-byte 8) (16384)) *ipc-susp-tr-in*))
 (defparameter *tr-in* (make-array 64 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *tr-in-size* 0)
 (defparameter *tr-obj* 0)        ; the object the request went to
 (defparameter *tr-h* 0)          ; the handle it came on
+(defparameter *ipc-in-flight* 0)
+(defparameter *ipc-susp-active* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ipc-susp-u64* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *ipc-susp-u32* (make-array 4352 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ipc-susp-u8* (make-array 2816 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ipc-susp-rq-copy* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ipc-susp-rq-in-obj* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ipc-susp-rq-buf-addr* (make-array 10240 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *ipc-susp-rq-buf-size* (make-array 10240 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *ipc-susp-rq-buf-flags* (make-array 10240 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ipc-susp-rq-nbuf* (make-array 1280 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ipc-susp-rp-out* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *ipc-susp-rp-copy* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ipc-susp-rp-move* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ipc-susp-rp-obj* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ipc-susp-rp-ids* (make-array 2048 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ipc-susp-rp-moves* (make-array 6144 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *ipc-susp-tr-in* (make-array 16384 :element-type '(unsigned-byte 8) :initial-element 0))
+
+(defun ipc-suspend-reset ()
+  "Clear active IPC in-flight flag and per-slot suspend markers."
+  (setq *ipc-in-flight* 0)
+  (dotimes (i 256) (setf (aref *ipc-susp-active* i) 0))
+  nil)
+
+(defun ipc-suspend-save (slot)
+  "Under sched_lock: save active HIPC/CMIF request/reply globals for thread SLOT before releasing sched_lock."
+  (declare (type (unsigned-byte 32) slot))
+  (when (< slot 256)
+    (if (= *ipc-in-flight* 0)
+        (setf (aref *ipc-susp-active* slot) 0)
+        (let ((b4 (* slot 4)) (b5 (* slot 5)) (b8 (* slot 8)) (b11 (* slot 11))
+              (b17 (* slot 17)) (b24 (* slot 24)) (b40 (* slot 40))
+              (b64 (* slot 64)) (b256 (* slot 256)))
+          (declare (type (unsigned-byte 32) b4 b5 b8 b11 b17 b24 b40 b64 b256))
+          (setf (aref *ipc-susp-active* slot) 1
+                (aref *ipc-susp-u64* (+ b4 0)) *rq-msg*
+                (aref *ipc-susp-u64* (+ b4 1)) *rq-size*
+                (aref *ipc-susp-u64* (+ b4 2)) *rq-raw*
+                (aref *ipc-susp-u64* (+ b4 3)) *rq-pid*
+                (aref *ipc-susp-u32* (+ b17 0)) *rq-type*
+                (aref *ipc-susp-u32* (+ b17 1)) *rq-cmd*
+                (aref *ipc-susp-u32* (+ b17 2)) *rq-token*
+                (aref *ipc-susp-u32* (+ b17 3)) *rq-raw-size*
+                (aref *ipc-susp-u32* (+ b17 4)) *rq-ses*
+                (aref *ipc-susp-u32* (+ b17 5)) *rq-kernel-rc*
+                (aref *ipc-susp-u32* (+ b17 6)) *rq-header-rc*
+                (aref *ipc-susp-u32* (+ b17 7)) *rq-domain-rc*
+                (aref *ipc-susp-u32* (+ b17 8)) *rq-dom-obj*
+                (aref *ipc-susp-u32* (+ b17 9)) *rq-data*
+                (aref *ipc-susp-u32* (+ b17 10)) *rq-raw-end*
+                (aref *ipc-susp-u32* (+ b17 11)) *rq-ndata*
+                (aref *ipc-susp-u32* (+ b17 12)) *rp-rc*
+                (aref *ipc-susp-u32* (+ b17 13)) *rp-size*
+                (aref *ipc-susp-u32* (+ b17 14)) *tr-in-size*
+                (aref *ipc-susp-u32* (+ b17 15)) *tr-obj*
+                (aref *ipc-susp-u32* (+ b17 16)) *tr-h*
+                (aref *ipc-susp-u8* (+ b11 0)) *rq-has-pid*
+                (aref *ipc-susp-u8* (+ b11 1)) *rq-ncopy*
+                (aref *ipc-susp-u8* (+ b11 2)) *rq-domain*
+                (aref *ipc-susp-u8* (+ b11 3)) *rq-nin-obj*
+                (aref *ipc-susp-u8* (+ b11 4)) *rq-tipc*
+                (aref *ipc-susp-u8* (+ b11 5)) *rq-close*
+                (aref *ipc-susp-u8* (+ b11 6)) *rp-ncopy*
+                (aref *ipc-susp-u8* (+ b11 7)) *rp-nmove*
+                (aref *ipc-susp-u8* (+ b11 8)) *rp-nobj*
+                (aref *ipc-susp-u8* (+ b11 9)) *rp-nmoves*
+                (aref *ipc-susp-u8* (+ b11 10)) *rp-nids*)
+          (dotimes (i 5) (setf (aref *ipc-susp-rq-nbuf* (+ b5 i)) (aref *rq-nbuf* i)))
+          (dotimes (i 8)
+            (setf (aref *ipc-susp-rq-copy* (+ b8 i)) (aref *rq-copy* i)
+                  (aref *ipc-susp-rq-in-obj* (+ b8 i)) (aref *rq-in-obj* i)
+                  (aref *ipc-susp-rp-copy* (+ b8 i)) (aref *rp-copy* i)
+                  (aref *ipc-susp-rp-move* (+ b8 i)) (aref *rp-move* i)
+                  (aref *ipc-susp-rp-obj* (+ b8 i)) (aref *rp-obj* i)
+                  (aref *ipc-susp-rp-ids* (+ b8 i)) (aref *rp-ids* i)))
+          (dotimes (i 24) (setf (aref *ipc-susp-rp-moves* (+ b24 i)) (aref *rp-moves* i)))
+          (dotimes (i 40)
+            (setf (aref *ipc-susp-rq-buf-addr* (+ b40 i)) (aref *rq-buf-addr* i)
+                  (aref *ipc-susp-rq-buf-size* (+ b40 i)) (aref *rq-buf-size* i)
+                  (aref *ipc-susp-rq-buf-flags* (+ b40 i)) (aref *rq-buf-flags* i)))
+          (dotimes (i 64) (setf (aref *ipc-susp-tr-in* (+ b64 i)) (aref *tr-in* i)))
+          (dotimes (i 256) (setf (aref *ipc-susp-rp-out* (+ b256 i)) (aref *rp-out* i)))
+          (setq *ipc-in-flight* 0))))
+  nil)
+
+(defun ipc-suspend-restore (slot)
+  "Under sched_lock: restore active HIPC/CMIF request/reply globals for thread SLOT after re-acquiring sched_lock."
+  (declare (type (unsigned-byte 32) slot))
+  (when (and (< slot 256) (/= (aref *ipc-susp-active* slot) 0))
+    (let ((b4 (* slot 4)) (b5 (* slot 5)) (b8 (* slot 8)) (b11 (* slot 11))
+          (b17 (* slot 17)) (b24 (* slot 24)) (b40 (* slot 40))
+          (b64 (* slot 64)) (b256 (* slot 256)))
+      (declare (type (unsigned-byte 32) b4 b5 b8 b11 b17 b24 b40 b64 b256))
+      (setq *rq-msg* (aref *ipc-susp-u64* (+ b4 0))
+            *rq-size* (aref *ipc-susp-u64* (+ b4 1))
+            *rq-raw* (aref *ipc-susp-u64* (+ b4 2))
+            *rq-pid* (aref *ipc-susp-u64* (+ b4 3))
+            *rq-type* (aref *ipc-susp-u32* (+ b17 0))
+            *rq-cmd* (aref *ipc-susp-u32* (+ b17 1))
+            *rq-token* (aref *ipc-susp-u32* (+ b17 2))
+            *rq-raw-size* (aref *ipc-susp-u32* (+ b17 3))
+            *rq-ses* (aref *ipc-susp-u32* (+ b17 4))
+            *rq-kernel-rc* (aref *ipc-susp-u32* (+ b17 5))
+            *rq-header-rc* (aref *ipc-susp-u32* (+ b17 6))
+            *rq-domain-rc* (aref *ipc-susp-u32* (+ b17 7))
+            *rq-dom-obj* (aref *ipc-susp-u32* (+ b17 8))
+            *rq-data* (aref *ipc-susp-u32* (+ b17 9))
+            *rq-raw-end* (aref *ipc-susp-u32* (+ b17 10))
+            *rq-ndata* (aref *ipc-susp-u32* (+ b17 11))
+            *rp-rc* (aref *ipc-susp-u32* (+ b17 12))
+            *rp-size* (aref *ipc-susp-u32* (+ b17 13))
+            *tr-in-size* (aref *ipc-susp-u32* (+ b17 14))
+            *tr-obj* (aref *ipc-susp-u32* (+ b17 15))
+            *tr-h* (aref *ipc-susp-u32* (+ b17 16))
+            *rq-has-pid* (aref *ipc-susp-u8* (+ b11 0))
+            *rq-ncopy* (aref *ipc-susp-u8* (+ b11 1))
+            *rq-domain* (aref *ipc-susp-u8* (+ b11 2))
+            *rq-nin-obj* (aref *ipc-susp-u8* (+ b11 3))
+            *rq-tipc* (aref *ipc-susp-u8* (+ b11 4))
+            *rq-close* (aref *ipc-susp-u8* (+ b11 5))
+            *rp-ncopy* (aref *ipc-susp-u8* (+ b11 6))
+            *rp-nmove* (aref *ipc-susp-u8* (+ b11 7))
+            *rp-nobj* (aref *ipc-susp-u8* (+ b11 8))
+            *rp-nmoves* (aref *ipc-susp-u8* (+ b11 9))
+            *rp-nids* (aref *ipc-susp-u8* (+ b11 10))
+            *ipc-in-flight* 1)
+      (setf (aref *ipc-susp-active* slot) 0)
+      (dotimes (i 5) (setf (aref *rq-nbuf* i) (aref *ipc-susp-rq-nbuf* (+ b5 i))))
+      (dotimes (i 8)
+        (setf (aref *rq-copy* i) (aref *ipc-susp-rq-copy* (+ b8 i))
+              (aref *rq-in-obj* i) (aref *ipc-susp-rq-in-obj* (+ b8 i))
+              (aref *rp-copy* i) (aref *ipc-susp-rp-copy* (+ b8 i))
+              (aref *rp-move* i) (aref *ipc-susp-rp-move* (+ b8 i))
+              (aref *rp-obj* i) (aref *ipc-susp-rp-obj* (+ b8 i))
+              (aref *rp-ids* i) (aref *ipc-susp-rp-ids* (+ b8 i))))
+      (dotimes (i 24) (setf (aref *rp-moves* i) (aref *ipc-susp-rp-moves* (+ b24 i))))
+      (dotimes (i 40)
+        (setf (aref *rq-buf-addr* i) (aref *ipc-susp-rq-buf-addr* (+ b40 i))
+              (aref *rq-buf-size* i) (aref *ipc-susp-rq-buf-size* (+ b40 i))
+              (aref *rq-buf-flags* i) (aref *ipc-susp-rq-buf-flags* (+ b40 i))))
+      (dotimes (i 64) (setf (aref *tr-in* i) (aref *ipc-susp-tr-in* (+ b64 i))))
+      (dotimes (i 256) (setf (aref *rp-out* i) (aref *ipc-susp-rp-out* (+ b256 i))))))
+  nil)
 
 (defun tr-bytes (n in)
   "the N bytes of the request's raw data (IN 1) or the reply's (IN 0), when N is TR-MAX or less"
@@ -435,7 +593,7 @@
        rc-invalid-handle)
       ((= (aref *ses-closed* s) 1) (trace-refused h rc-session-closed 0) rc-session-closed)
       (t
-       (setq *k-parked* 0)
+       (setq *k-parked* 0 *ipc-in-flight* 1)
        (rq-clear msg size s)
        (setq *tr-h* h)
        (let ((o (aref *ses-obj* s)) (r rc-ok))
@@ -469,4 +627,5 @@
                     (ctl (answer (control)))
                     ((> dom 0) (serve-domain))
                     (t (serve o))))))
+         (setq *ipc-in-flight* 0)
          r)))))

@@ -382,21 +382,30 @@
 (defparameter *nv-gpu-waiters* 0)       ; count of threads waiting for *nv-gpu-busy* == 0
 
 (defun nv-gpu-wait-idle ()
-  "Under sched_lock: wait until any in-flight unlocked maxwell-run completes before touching GPU/GMMU state."
-  (when (and (sched-host-mode-p) (/= *nv-gpu-busy* 0))
-    (let ((me (host-sched-self))
-          (saved-cur *thr-current*)
-          (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
-      (declare (type u32 me saved-cur) (type u8 kp kt ks))
-      (when (< me thread-max) (hook-suspend-save me))
-      (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
-            *nv-gpu-waiters* (+ *nv-gpu-waiters* 1))
-      (loop while (or (/= *nv-gpu-busy* 0) (= *sched-world-stop* 1))
-            do (sched-lock-wait me 0 +sched-lc-thread+))
-      (setq *nv-gpu-waiters* (- *nv-gpu-waiters* 1)
-            *thr-current* saved-cur
-            *k-parked* kp *k-todo* kt *k-svc-switched* ks)
-      (when (< me thread-max) (hook-suspend-restore me))))
+  "Under sched_lock: wait until any in-flight unlocked maxwell-run or world-stop completes before touching GPU/GMMU state."
+  (when (sched-host-mode-p)
+    (let ((me (host-sched-self)))
+      (declare (type u32 me))
+      (when (or (/= *nv-gpu-busy* 0)
+                (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me)))
+        (let ((saved-cur *thr-current*)
+              (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
+          (declare (type u32 saved-cur) (type u8 kp kt ks))
+          (when (< me thread-max)
+            (hook-suspend-save me)
+            (ipc-suspend-save me))
+          (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
+                *nv-gpu-waiters* (+ *nv-gpu-waiters* 1))
+          (loop while (or (/= *nv-gpu-busy* 0)
+                          (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me)))
+                do (sched-lock-wait me 0 +sched-lc-thread+))
+          (setq *nv-gpu-waiters* (- *nv-gpu-waiters* 1)
+                *thr-current* saved-cur
+                *k-parked* kp *k-todo* kt *k-svc-switched* ks)
+          (when (< me thread-max)
+            (ipc-suspend-restore me)
+            (hook-suspend-restore me))
+          (when (= *nv-gpu-waiters* 0) (sched-lock-signal thread-max))))))
   nil)
 
 (defun nv-gpu-run-unlocked (now)
@@ -408,19 +417,25 @@
             (saved-cur *thr-current*)
             (kp *k-parked*) (kt *k-todo*) (ks *k-svc-switched*))
         (declare (type u32 me saved-cur) (type u8 kp kt ks))
-        (when (< me thread-max) (hook-suspend-save me))
+        (when (< me thread-max)
+          (hook-suspend-save me)
+          (ipc-suspend-save me))
         (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0
               *nv-gpu-busy* 1)
         (sched-host-unlock-step)
         (maxwell-run now)
         (sched-host-relock-step saved-cur)
-        (loop while (= *sched-world-stop* 1)
+        (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me))
               do (sched-lock-wait me 0 +sched-lc-step+))
         (setq *thr-current* saved-cur
               *k-parked* kp *k-todo* kt *k-svc-switched* ks
               *nv-gpu-busy* 0)
-        (when (< me thread-max) (hook-suspend-restore me))
-        (when (> *nv-gpu-waiters* 0) (sched-lock-broadcast)))
+        (when (< me thread-max)
+          (ipc-suspend-restore me)
+          (hook-suspend-restore me))
+        (if (> *nv-gpu-waiters* 0)
+            (sched-lock-broadcast)
+            (sched-lock-signal thread-max)))
       (maxwell-run now))
   nil)
 
@@ -450,7 +465,8 @@
 
 (defun nv-gpu-due-p ()
   "T when the GPU thread has a turn to take now: new work, or jobs still queued whose look is due"
-  (or (= *nv-gpu-kick* 1) (and (/= *mx-njobs* 0) (>= (clock-now) *nv-gpu-look*))))
+  (and (= *nv-gpu-busy* 0)
+       (or (= *nv-gpu-kick* 1) (and (/= *mx-njobs* 0) (>= (clock-now) *nv-gpu-look*)))))
 
 (defun nv-gpu-turn ()
   "a turn of the GPU thread: the queue runs; with jobs still queued, the next look is +NV-GPU-POLL+ later"
@@ -465,14 +481,15 @@
   (defun os-unit-ready-p (u) (declare (type u32 u)) (and (= u +nv-gpu-unit+) (nv-gpu-due-p)))
   (defun os-unit-recheck (u)
     (declare (type u32 u))
-    (if (and (= u +nv-gpu-unit+) (/= *mx-njobs* 0)) +nv-gpu-poll+ 0))
+    (if (and (= u +nv-gpu-unit+) (or (/= *nv-gpu-busy* 0) (/= *mx-njobs* 0))) +nv-gpu-poll+ 0))
   (defun os-unit-begin (u) (declare (type u32 u)) (when (= u +nv-gpu-unit+) (nv-gpu-turn)) nil)
   ;; the deterministic mode: the turn before each pick; with no thread ready, new work keeps the run going and
   ;; jobs still queued give a deadline
   (defun os-tick () (when (and (not (sched-host-mode-p)) (nv-gpu-due-p)) (nv-gpu-turn)) nil)
   (defun os-busy-p () (= *nv-gpu-kick* 1))
   (defun os-idle-run () (nv-gpu-turn) 1)
-  (defun nv-gpu-next-deadline () (if (= *mx-njobs* 0) no-deadline *nv-gpu-look*)))
+  (defun nv-gpu-next-deadline ()
+    (if (and (= *nv-gpu-busy* 0) (= *mx-njobs* 0)) no-deadline *nv-gpu-look*)))
  (t
   (defun nv-gpu-next-deadline () no-deadline)))
 
@@ -673,11 +690,13 @@
 
 (defun nv-syncpt-alloc ()
   "allocate a syncpoint id from nvdrv/GPU's allocator -> id in [+SYNCPT-FIRST+, +CHANNELS+), or 0 when none is free"
+  (nv-gpu-wait-idle)
   (maxwell-syncpt-alloc))
 
 (defun nv-syncpt-free (id)
   "release syncpoint ID back to nvdrv/GPU's allocator"
   (declare (type u32 id))
+  (nv-gpu-wait-idle)
   (maxwell-syncpt-free id)
   nil)
 
@@ -2481,11 +2500,13 @@
   (nv-gpu-wait-idle)
   (when (and (= (aref *nvf-dev* fd) dev-gpu) (/= (aref *nvf-chan* fd) 0))
     (nv-gpu-run)
-    (let* ((sp (aref *nvf-chan* fd))
-           (gva (maxwell-syncpt-gva sp)))
-      (declare (type u32 sp) (type u64 gva))
-      (when (/= gva 0) (va-free gva va-unit))
-      (maxwell-channel-close sp)))
+    (when (and (= (aref *nvf-dev* fd) dev-gpu) (/= (aref *nvf-chan* fd) 0))
+      (let* ((sp (aref *nvf-chan* fd))
+             (gva (maxwell-syncpt-gva sp)))
+        (declare (type u32 sp) (type u64 gva))
+        (setf (aref *nvf-chan* fd) 0)
+        (when (/= gva 0) (va-free gva va-unit))
+        (maxwell-channel-close sp))))
   (when (dev-h1x-p (aref *nvf-dev* fd))
     (h1x-chan-free fd)
     (let ((base (* fd h1x-syncpts)))
@@ -2548,6 +2569,7 @@
 (defipc-command "nns::nvdrv::INvDrvServices" 0 "Open"
   :buffers ((path #x5))
   :outs ((fd u32) (error u32))
+  (nv-gpu-wait-idle)
   (let ((slot 0))
     (declare (type u32 slot))
     (dotimes (k (- nv-fds 1))
@@ -2558,10 +2580,16 @@
           (declare (type u8 d hch))
           (if (and (dev-h1x-p d) (= (setq hch (h1x-chan-alloc d)) 0))
               (setq fd #xFFFFFFFF error nv-file-operation-failed)
-              (progn (nv-close slot)
-                     (setf (aref *nvf-dev* slot) d
-                           (aref *nvf-h1x-ch* slot) hch)
-                     (setq fd slot error nv-ok))))))
+              (progn
+                (dotimes (k nv-chev) (event-clear (nvfd-event slot k)))
+                (dotimes (s nv-slots) (event-clear (nvev-event slot s)))
+                (as-fd-reset slot)
+                (setf (aref *nvev-reg* slot) 0 (aref *nvev-armed* slot) 0
+                      (aref *nvf-chan* slot) 0 (aref *nvf-user* slot) 0
+                      (aref *nvf-tsg* slot) 0 (aref *nvf-subctx* slot) 0
+                      (aref *nvf-dev* slot) d
+                      (aref *nvf-h1x-ch* slot) hch)
+                (setq fd slot error nv-ok))))))
   rc-ok)
 
 (defipc-command "nns::nvdrv::INvDrvServices" 1 "Ioctl"

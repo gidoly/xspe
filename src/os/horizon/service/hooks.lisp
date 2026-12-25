@@ -147,6 +147,16 @@
     (ldn-tick changed))
   nil)
 
+(defun services-drain ()
+  "Under sched_lock: drain all in-flight unlocked audio DSP, GPU, and VI parcel work and waiters."
+  (when (sched-host-mode-p)
+    (let ((me (host-sched-self)))
+      (declare (type u32 me))
+      (loop while (or (/= *ar-dsp-busy* 0) (/= *nv-gpu-busy* 0) (/= *vi-parcel-busy* 0)
+                      (/= *ar-dsp-waiters* 0) (/= *nv-gpu-waiters* 0) (/= *vi-parcel-waiters* 0))
+            do (sched-lock-wait me 0 +sched-lc-tick+))))
+  nil)
+
 (defun os-expire (now)
   "periodic service timers due at virtual time NOW fire"
   (declare (type u64 now))
