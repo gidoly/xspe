@@ -621,6 +621,7 @@ set_property(TEST core_grv_cbfold APPEND PROPERTY LABELS perf)
 xspe_eval_test(core_grvpack ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grvpack.lisp)
 # host-neutral DEFINE-GRV-RA-FEW refusal and boundary guards (src/core/grvalloc.lisp)
 xspe_eval_test(core_grvfew ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grvfew.lisp)
+xspe_eval_test(core_grvbank ${XSPE_CORE} ${XSPE_CORE_GRV} ${xspe_tests}/core/grvbank.lisp)
 # the audio state's rules (src/core/audio/audio.lisp): resampling, the tables, envelopes, effects, events
 xspe_eval_test(core_audio ${XSPE_CORE} ${xspe_tests}/core/audio.lisp)
 # the ADPCM kinds (src/core/audio/adpcm.lisp): the derived steps, each clause, long runs; and what they refuse
