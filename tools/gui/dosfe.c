@@ -301,6 +301,10 @@ int xp_poll(XpView *v, XpEv *e)
 	return key_event(e) || mouse_event(v, e);
 }
 
+int xp_refresh_mhz(XpView *v) { return (void)v, 70000; }
+int xp_vsync(XpView *v) { return (void)v, 0; }
+int xp_window_state(XpView *v) { return (void)v, 0; }
+
 int xp_wait(XpView *v, XpEv *e, int ms)
 {
 	uclock_t end = uclock() + (uclock_t)ms * UCLOCKS_PER_SEC / 1000;

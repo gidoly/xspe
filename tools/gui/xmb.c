@@ -4155,27 +4155,29 @@ static int dump(App *a, const char *path)
 	return fclose(f) ? 1 : 0;
 }
 
-/* the wave's next picture when nothing else moves, this long after the last one is shown: the loop's pace before it
-   drew on changes only (a picture, then a wait of 33 ms). The wave follows the clock: a slower computer shows fewer
-   of its pictures, not a slower wave */
-#define WAVE_GAP 0.033
 /* the output of the children (a build's log, the sources' progress) shown at most this often, in seconds */
 #define CHILD_EVERY 0.1
 
-/* the window until it closes. A picture is drawn when something changed: an event, the children's output (at most
-   each CHILD_EVERY), a dialog of the shell, the screen's loss of its picture, or what moves by itself (the motions,
-   the fades, a press held, the build's bar while it configures). Else, with the wave, only the wave's rows are
-   drawn, WAVE_GAP after the last picture: the others hold the same dots. --shot draws each pass whole, as before */
+/* the window until it closes. All queued events are drained before one picture is drawn, and pictures are paced by
+   the shared rule in ui/pace.lisp: at most once per display refresh (vertical sync where the renderer has it, else
+   the display's rate as a clock); in front, the wave moves at the display's rate or half of it on slow computers;
+   30 a second when not in front; none when minimised. When nothing changes and no wave moves, nothing is drawn.
+   --shot draws each pass whole, as before */
 static int run(App *a, const char *shot, int wait_ms)
 {
-	int nc = 0, frames = 0, whole = 1, pend = 0;
-	double end = -1, next_wave = 0, child_t = -1;
+	int nc = 0, frames = 0, whole = 1, pend = 0, wave_draw_us = 0;
+	double end = -1, last_draw = -1e9, child_t = -1;
 	Rect wave_was = {0, 0, 0, 0}; /* the wave's rows in the picture on the screen */
 	a->last = xp_now();
 	while (!a->quit) {
 		XpEv e;
-		while (xp_poll(a->v, &e))
-			on_event(a, &e), whole = 1;
+		while (xp_poll(a->v, &e)) {
+			on_event(a, &e);
+			if (e.type != XE_STATE)
+				whole = 1;
+		}
+		if (a->quit)
+			break;
 		pend |= fe_read_children(&a->f);
 		if (a->tree_wait && xp_job_done(a->tree_job)) {
 			/* the consoles landed: the bar gets their groups, and the category of the last time comes back */
@@ -4204,7 +4206,14 @@ static int run(App *a, const char *shot, int wait_ms)
 		int wave = !FLAT && look_bg(a) == BG_WAVE;
 		if (shot || busy || a->redraw)
 			whole = 1;
-		if (whole || (wave && n >= next_wave)) {
+		int state = shot ? GUI_PACE_FRONT : xp_window_state(a->v);
+		int refresh_mhz = shot ? 60000 : xp_refresh_mhz(a->v);
+		int vsync = shot ? 0 : xp_vsync(a->v);
+		int slow = shot ? 0 : gui_pace_is_slow(wave_draw_us, refresh_mhz);
+		int gap_us = shot ? 0 : gui_pace_step_gap_usec(refresh_mhz, state, slow, vsync, whole, wave);
+		double gap = (double)gap_us / 1e6;
+		double due = last_draw + gap;
+		if (gap_us >= 0 && (shot || gap_us == 0 || n >= due)) {
 			double f0 = xp_now();
 			int again = 0; /* the render scale changed: the next picture at its size */
 			int resized = xp_begin(a->v);
@@ -4212,12 +4221,20 @@ static int run(App *a, const char *shot, int wait_ms)
 			wave_prepare(a);
 			if (!whole && !resized)
 				r = rows_union(wave_was, wave_rows(a));
+			int draw_us = 0;
 			if (r.h > 0) {
+				double d0 = xp_now();
 				frame(a, r.y == 0 && r.h == all.h ? (Rect){0, 0, 0, 0} : r);
+				if (vsync)
+					draw_us = (int)((xp_now() - d0) * 1e6 + 0.5);
 				xp_present(a->v, r);
+				if (!vsync)
+					draw_us = (int)((xp_now() - d0) * 1e6 + 0.5);
 			} else {
 				wave_done(a, 0, 0);
 			}
+			if (!shot && draw_us > 0 && ((!whole && !resized) || wave_draw_us == 0))
+				wave_draw_us = wave_draw_us ? (wave_draw_us * 3 + draw_us) / 4 : draw_us;
 			/* the start's whole pictures (the boot's) measure the render scale, once: the first not (it renders
 			   the glyphs and makes the texture), the next RS_TIMED, each as at the screen's whole size */
 			if (!shot && a->rs_auto <= 0 && r.h == all.h && ++a->rs_n > 1) {
@@ -4236,7 +4253,12 @@ static int run(App *a, const char *shot, int wait_ms)
 			}
 			wave_was = wave_rows(a);
 			whole = again, a->redraw = 0;
-			next_wave = xp_now() + WAVE_GAP;
+			if (vsync)
+				last_draw = xp_now();
+			else if (gap_us > 0 && last_draw > 0 && n - due < gap)
+				last_draw = due;
+			else
+				last_draw = n;
 			frames++;
 		}
 		if (shot) {
@@ -4267,16 +4289,29 @@ static int run(App *a, const char *shot, int wait_ms)
 			xp_delay(4);
 			continue;
 		}
-		/* the wait: to the next picture of what moves, of the wave, or of the children's output (polled each
-		   33 ms while one runs, as their pipes are no events of the screen) */
-		double to = busy ? 0.016 : 0.033;
-		if (wave && next_wave - xp_now() < to)
-			to = next_wave - xp_now();
-		if (pend && child_t + CHILD_EVERY - xp_now() < to)
-			to = child_t + CHILD_EVERY - xp_now();
+		/* the wait: to the next picture, or to poll children / wake on events */
+		slow = gui_pace_is_slow(wave_draw_us, refresh_mhz);
+		int next_gap_us = gui_pace_step_gap_usec(refresh_mhz, state, slow, vsync, whole || busy, wave);
+		if (next_gap_us == 0)
+			continue;
+		double now2 = xp_now();
+		int children = a->f.b.pid || a->f.r.pid || a->f.o.pid || a->f.s.pid || a->tree_wait;
+		double to = (children || fading_desc || toast_moving(a)) ? 0.033 : 0.100;
+		if (next_gap_us > 0) {
+			double rem = last_draw + (double)next_gap_us / 1e6 - now2;
+			if (rem <= 0)
+				continue;
+			if (rem < to)
+				to = rem;
+		}
+		if (pend && child_t + CHILD_EVERY - now2 < to)
+			to = child_t + CHILD_EVERY - now2;
 		int ms = (int)(to * 1000 + 0.5);
-		if (xp_wait(a->v, &e, ms < 1 ? 1 : ms))
-			on_event(a, &e), whole = 1;
+		if (xp_wait(a->v, &e, ms < 1 ? 1 : ms)) {
+			on_event(a, &e);
+			if (e.type != XE_STATE)
+				whole = 1;
+		}
 	}
 	/* the category of the bar, for the next start (ui.cat) */
 	if (a->cat >= 0 && a->cat < a->ncat)

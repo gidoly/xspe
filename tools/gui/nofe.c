@@ -37,6 +37,9 @@ const uint32_t *xp_mark(XpView *v, int *w, int *h) { return (void)v, *w = *h = 0
 int xp_job_done(XpJob *j) { return (void)j, 1; }
 Rect xp_safe_area(XpView *v) { return (Rect){0, 0, v->cv.w, v->cv.h}; }
 double xp_scale(XpView *v, double override_scale) { return (void)v, override_scale > 0 ? override_scale : 1; }
+int xp_refresh_mhz(XpView *v) { return (void)v, 0; }
+int xp_vsync(XpView *v) { return (void)v, 0; }
+int xp_window_state(XpView *v) { return (void)v, 0; }
 int xp_poll(XpView *v, XpEv *e) { return (void)v, (void)e, 0; }
 int xp_wait(XpView *v, XpEv *e, int ms) { return (void)v, (void)e, (void)ms, 0; }
 void xp_colours(XpView *v, const uint32_t *col, int n) { (void)v, (void)col, (void)n; }

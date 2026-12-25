@@ -29,8 +29,9 @@ enum { K_LEFT, K_RIGHT, K_UP, K_DOWN, K_OK, K_BACK, K_PGUP, K_PGDN, K_HOME, K_EN
    XE_UP      the main button released at (X, Y); TOUCH: by a finger, which leaves no pointer
    XE_WHEEL   the wheel turned by (WX, WY), up and right positive
    XE_PICKED  a file dialog has an answer (xp_pick_take)
-   XE_REDRAW  the screen lost its picture (shown again, resized, its GPU's textures reset): draw all of it */
-enum { XE_NONE, XE_QUIT, XE_SCALE, XE_LEAVE, XE_KEY, XE_DOWN, XE_MOVE, XE_UP, XE_WHEEL, XE_PICKED, XE_REDRAW };
+   XE_REDRAW  the screen lost its picture (shown again, resized, its GPU's textures reset): draw all of it
+   XE_STATE   the window's focus, visibility or display changed: re-check pacing without forcing a redraw */
+enum { XE_NONE, XE_QUIT, XE_SCALE, XE_LEAVE, XE_KEY, XE_DOWN, XE_MOVE, XE_UP, XE_WHEEL, XE_PICKED, XE_REDRAW, XE_STATE };
 
 typedef struct {
 	int type, key, x, y, touch;
@@ -107,6 +108,11 @@ double xp_render_scale(XpView *v, double rs);
 Rect xp_safe_area(XpView *v);
 /* the display's scale, or OVERRIDE when it is above 0 */
 double xp_scale(XpView *v, double override_scale);
+/* the display's refresh rate in millihertz (0 when unknown), whether xp_present blocks on vertical sync (1/0),
+   and the window's visibility state (GUI_PACE_FRONT, GUI_PACE_BACK, GUI_PACE_MINIMISED) */
+int xp_refresh_mhz(XpView *v);
+int xp_vsync(XpView *v);
+int xp_window_state(XpView *v);
 /* the next event into *E -> 1, or 0 when there is none (xp_poll) or after MS milliseconds (xp_wait) */
 int xp_poll(XpView *v, XpEv *e);
 int xp_wait(XpView *v, XpEv *e, int ms);

@@ -14,7 +14,7 @@ function(xspe_gui_builder_files out dir)
     list(TRANSFORM objects REPLACE "^(.*)[.]o$" "${gui}/\\1.c")
     list(APPEND objects ${PROJECT_SOURCE_DIR}/tools/state/state.c)
     set(lisp ${PROJECT_SOURCE_DIR}/src/core/package.lisp ${PROJECT_SOURCE_DIR}/src/core/types.lisp
-        ${PROJECT_SOURCE_DIR}/src/core/bits.lisp ${PROJECT_SOURCE_DIR}/src/core/host.lisp ${gui}/ui/package.lisp ${gui}/ui/edit.lisp)
+        ${PROJECT_SOURCE_DIR}/src/core/bits.lisp ${PROJECT_SOURCE_DIR}/src/core/host.lisp ${gui}/ui/package.lisp ${gui}/ui/edit.lisp ${gui}/ui/pace.lisp)
     add_custom_command(OUTPUT ${dir}/builder-ui.c
         COMMAND $<TARGET_FILE:ctil> --emit ${dir}/builder-ui.c --prefix gui -R ui/xmbhost ${lisp}
         WORKING_DIRECTORY ${gui} DEPENDS ctil ${gui}/ui/xmbhost.h ${lisp} VERBATIM)

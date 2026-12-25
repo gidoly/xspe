@@ -24,5 +24,36 @@ int main(void)
 	for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++)
 		printf("ed-next %d %d %d %d %d -> %d\n", c[i][0], c[i][1], c[i][2], c[i][3], c[i][4],
 		       (int)gui_ed_next(c[i][0], c[i][1], c[i][2], c[i][3], c[i][4]));
+	/* pace-refresh-usec: REFRESH-MHZ */
+	static const int pr[] = {0, 60000, 75000, 120000, 144000, 240000, 30000, 5000, 2000000};
+	for (unsigned i = 0; i < sizeof pr / sizeof pr[0]; i++)
+		printf("pace-refresh-usec %d -> %d\n", pr[i], (int)gui_pace_refresh_usec(pr[i]));
+	/* pace-is-slow: DRAW-USEC REFRESH-MHZ */
+	static const int ps[][2] = {
+		{0, 144000}, {2000, 144000}, {3472, 144000}, {3473, 144000},
+		{5000, 60000}, {8333, 60000}, {8334, 60000},
+	};
+	for (unsigned i = 0; i < sizeof ps / sizeof ps[0]; i++)
+		printf("pace-is-slow %d %d -> %d\n", ps[i][0], ps[i][1],
+		       (int)gui_pace_is_slow(ps[i][0], ps[i][1]));
+	/* pace-step-gap-usec: REFRESH-MHZ STATE SLOW VSYNC ACTIVE WAVE */
+	static const int pg[][6] = {
+		{144000, GUI_PACE_FRONT, 0, 1, 0, 1},     /* 144 Hz front fast vsync wave -> 0 */
+		{144000, GUI_PACE_FRONT, 0, 0, 0, 1},     /* 144 Hz front fast clock wave -> 6944 */
+		{144000, GUI_PACE_FRONT, 1, 1, 0, 1},     /* 144 Hz front slow vsync wave -> 10416 */
+		{144000, GUI_PACE_FRONT, 1, 0, 0, 1},     /* 144 Hz front slow clock wave -> 13888 */
+		{144000, GUI_PACE_BACK, 0, 1, 0, 1},      /* 144 Hz back vsync wave -> 29861 */
+		{144000, GUI_PACE_BACK, 0, 0, 0, 1},      /* 144 Hz back clock wave -> 33333 */
+		{144000, GUI_PACE_MINIMISED, 0, 1, 1, 1}, /* minimised active+wave -> -1 */
+		{144000, GUI_PACE_FRONT, 0, 1, 1, 0},     /* 144 Hz active vsync -> 0 */
+		{144000, GUI_PACE_FRONT, 0, 0, 1, 0},     /* 144 Hz active clock -> 6944 */
+		{60000, GUI_PACE_FRONT, 0, 0, 0, 0},      /* 60 Hz idle no wave -> -1 */
+		{60000, GUI_PACE_FRONT, 1, 0, 0, 1},      /* 60 Hz front slow clock wave -> 33332 */
+		{30000, GUI_PACE_BACK, 0, 1, 0, 1},       /* 30 Hz back vsync wave -> 0 */
+	};
+	for (unsigned i = 0; i < sizeof pg / sizeof pg[0]; i++)
+		printf("pace-step-gap-usec %d %d %d %d %d %d -> %d\n", pg[i][0], pg[i][1], pg[i][2], pg[i][3],
+		       pg[i][4], pg[i][5],
+		       (int)gui_pace_step_gap_usec(pg[i][0], pg[i][1], pg[i][2], pg[i][3], pg[i][4], pg[i][5]));
 	return 0;
 }

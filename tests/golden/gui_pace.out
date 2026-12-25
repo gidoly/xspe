@@ -1,0 +1,16 @@
+refresh: 16666 16666 13333 8333 6944 4166 33333
+slow: 0 1 0 1
+mouse1k-144-clock 144
+mouse1k-144-vsync 144
+mouse1k-60-clock 60
+wave-144-front-clock 144
+wave-144-front-vsync 144
+wave-144-slow-clock 72
+wave-144-slow-vsync 72
+wave-144-back-clock 30
+wave-144-back-vsync 28
+wave-144-min-clock 0
+wave-144-min-vsync 0
+idle-flat-clock 0
+idle-flat-vsync 0
+[exit 0]

@@ -50,7 +50,7 @@ BTILSRCS = $(BTIL)/main.c $(BTIL)/obj.c $(BTIL)/names.c $(BTIL)/ival.c $(BTIL)/r
 	$(BTIL)/pool.c $(BTIL)/gpudisp.c $(BTIL)/prof.c $(BTIL)/digest.c $(BTIL)/pack.c $(BTIL)/runcache.c $(BTIL)/engines0.c $(BTIL)/paths.c
 CTILRT = ../ctil/resolute/common
 UILISP = ../../src/core/package.lisp ../../src/core/types.lisp ../../src/core/bits.lisp ../../src/core/host.lisp \
-	ui/package.lisp ui/edit.lisp
+	ui/package.lisp ui/edit.lisp ui/pace.lisp
 
 all: xmb
 

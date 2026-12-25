@@ -42,6 +42,7 @@ struct XpView {
 	uint32_t *mark; /* xp_mark's dots, MW x MH */
 	int mw, mh;
 	int blit;
+	int vsync;
 	SDL_Gamepad *pad;
 	int padx, pady;
 };
@@ -59,6 +60,27 @@ double xp_scale(XpView *v, double override_scale)
 		return override_scale;
 	double s = v && v->win ? SDL_GetWindowDisplayScale(v->win) : 1.0;
 	return s > 0 ? s : 1.0;
+}
+
+int xp_refresh_mhz(XpView *v)
+{
+	SDL_DisplayID id = v && v->win ? SDL_GetDisplayForWindow(v->win) : 0;
+	const SDL_DisplayMode *m = id ? SDL_GetCurrentDisplayMode(id) : NULL;
+	return m && m->refresh_rate > 0 ? (int)(m->refresh_rate * 1000.0f + 0.5f) : 0;
+}
+
+int xp_vsync(XpView *v) { return v && v->ren && v->vsync; }
+
+int xp_window_state(XpView *v)
+{
+	if (!v || !v->win)
+		return 0;
+	SDL_WindowFlags f = SDL_GetWindowFlags(v->win);
+	if (f & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED))
+		return 2;
+	if (!(f & SDL_WINDOW_INPUT_FOCUS))
+		return 1;
+	return 0;
 }
 
 Rect xp_safe_area(XpView *v)
@@ -137,8 +159,10 @@ static int use_renderer(XpView *v, const char *was)
 		fprintf(stderr, "xmb: no renderer for the window (%s): each picture is converted to its surface (%s)\n",
 			SDL_GetError(), was);
 		v->blit = 1;
+		v->vsync = 0;
 		return 0;
 	}
+	v->vsync = SDL_SetRenderVSync(v->ren, 1) ? 1 : 0;
 	const SDL_PixelFormat *f = SDL_GetPointerProperty(SDL_GetRendererProperties(v->ren),
 							  SDL_PROP_RENDERER_TEXTURE_FORMATS_POINTER, NULL);
 	int native = 0;
@@ -725,6 +749,14 @@ static int take(XpView *v, const SDL_Event *ev, XpEv *x)
 	case SDL_EVENT_DID_ENTER_FOREGROUND:
 	case SDL_EVENT_RENDER_TARGETS_RESET:
 		x->type = XE_REDRAW;
+		return 1;
+	case SDL_EVENT_WINDOW_FOCUS_GAINED:
+	case SDL_EVENT_WINDOW_FOCUS_LOST:
+	case SDL_EVENT_WINDOW_MINIMIZED:
+	case SDL_EVENT_WINDOW_HIDDEN:
+	case SDL_EVENT_WINDOW_OCCLUDED:
+	case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+		x->type = XE_STATE;
 		return 1;
 	case SDL_EVENT_QUIT:
 	case SDL_EVENT_WINDOW_CLOSE_REQUESTED: x->type = XE_QUIT; return 1;

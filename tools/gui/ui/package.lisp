@@ -3,4 +3,7 @@
 
 (defpackage :gui.ui
   (:use :cl :core)
-  (:export #:ed-next #:+ed-clamp+ #:+ed-round+ #:+ed-toggle+))
+  (:export #:ed-next #:+ed-clamp+ #:+ed-round+ #:+ed-toggle+
+           #:+pace-front+ #:+pace-back+ #:+pace-minimised+
+           #:pace-refresh-usec #:pace-is-slow #:pace-min-gap-usec
+           #:pace-wave-gap-usec #:pace-step-gap-usec))

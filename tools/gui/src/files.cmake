@@ -11,6 +11,7 @@ xspe_gui_options(${gui_options} ${CMAKE_CURRENT_LIST_DIR}/../../..)
 set(XSPE_GUI
     ${CMAKE_CURRENT_LIST_DIR}/../ui/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/../ui/edit.lisp
+    ${CMAKE_CURRENT_LIST_DIR}/../ui/pace.lisp
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
     ${CMAKE_CURRENT_LIST_DIR}/state.lisp
     ${gui_catalog}
