@@ -64,7 +64,7 @@
 (defun machine-open () (present:present-video-mode 400 480 400 480) 0)
 (defun machine-title-id () (title-hex *title-id* 16))
 (define-machine-counters :frames *vblanks* :insns *cpu-insns* :clock (floor (* *ticks* 1000000) +cpu-hz+)
-                         :loaded ((apply-options) (mem-realias) (rec-reset-if-any)))
+                         :loaded ((apply-options) (ctr-gx-reset-state) (mem-realias) (rec-reset-if-any)))
 (defun machine-peek (address)
   (declare (type u32 address))
   (if (= *lle-active* 1) (ctr-lle-peek address) (mem-read 32 address :le)))
@@ -86,7 +86,6 @@
           (when (and (= rc 0) (> ndn 0)) (setq rc (ctr-lle-load-nand nd ndn)))
           (when (and (= rc 0) (> sdn 0)) (setq rc (ctr-lle-load-sd sd sdn)))
           (when (and (= rc 0) (> otn 0)) (setq rc (ctr-lle-load-otp ot otn)))
-          (when (= rc 0) (ctr-gx-thread-start))
           rc)
         (if (<= n 0)
             fmt-e-io

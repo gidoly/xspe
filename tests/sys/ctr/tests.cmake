@@ -18,7 +18,7 @@ if(XSPE_MACHINE STREQUAL "ctr")
         xspe_eval_test(ctr_hidpad ${ctr_ipc_in} ${XSPE_HID_PROVE} ${CMAKE_CURRENT_LIST_DIR}/hidpad.lisp)
         # the sound's 48 kHz blocks: their count, their periods and each frame's two levels (sndout.lisp)
         xspe_eval_test(ctr_sound_out ${ctr_ipc_in} ${PROJECT_SOURCE_DIR}/tests/lib/soundcatch.lisp ${CMAKE_CURRENT_LIST_DIR}/sndout.lisp)
-        # core:concplan verification of CTR's declared :STREAM units (ctr-gx, ctr-audio) across host profiles
+        # core:concplan verification of CTR's declared :STREAM unit (ctr-gx) across host profiles
         set(ctr_concplan_in ${ctr_ipc_in})
         foreach(f ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
                   ${XSPE_CORE_GRV} ${PROJECT_SOURCE_DIR}/src/isel/hostisa.lisp
@@ -42,6 +42,12 @@ xspe_eval_test(ctr_lcd_fb ${XSPE_CORE} ${XSPE_LIB} ${core_unitwin_sched} ${XSPE_
     ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp ${XSPE_CORE_DEVREG} ${XSPE_CORE_BUSMAP}
     ${ctr_src}/gpu.lisp ${ctr_src}/gpulcd.lisp
     ${ctr_t}/lcdfb.lisp)
+# Lowered C99 threaded-vs-inline comparison for CTR-GX :STREAM unit (queued fills + texture copies + IRQ timing)
+xspe_lower_run(lower_ctr_gx_stream ctr_gx_stream NO_ECL
+    ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${core_unitwin_sched}
+    ${XSPE_CORE_UNIT} ${XSPE_CORE_UNIT_WINDOWS} ${XSPE_A32} ${XSPE_PICA} ${ctr_t}/lcdfix.lisp
+    ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp ${XSPE_CORE_DEVREG} ${XSPE_CORE_BUSMAP}
+    ${ctr_src}/gpu.lisp ${ctr_src}/gpulcd.lisp ${ctr_t}/gxstream.lisp)
 # The Y2R engine (src/sys/ctr/y2r.lisp) on pictures of our own: the input formats, the layouts, the rotations,
 # an output with gaps, a stream it refuses.
 xspe_eval_test(ctr_y2r ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PICA}

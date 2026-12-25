@@ -79,18 +79,17 @@
 
 (defconstant +ctr-gx-cmd-slots+ 128)
 (declaim (type (simple-array u32 (1024)) *ctr-gx-cmd-buf*)
-         (type u32 *ctr-gx-cmd-seq* *ctr-gx-last-irq*))
+         (type u32 *ctr-gx-cmd-seq* *ctr-gx-done-irq*))
 (defparameter *ctr-gx-cmd-buf* (make-array 1024 :element-type 'u32 :initial-element 0))
 (defparameter *ctr-gx-cmd-seq* 0)
-(defparameter *ctr-gx-last-irq* 0)
+(defparameter *ctr-gx-done-irq* 0)
+(define-run-variables *ctr-gx-cmd-buf* *ctr-gx-cmd-seq* *ctr-gx-done-irq*)
 
 (defunit ctr-gx
   :body ctr-gx-item :items 64 :batch 8 :arity 1
   :role :compute :work-ns 150000 :switches 1
   :reads (fcram vram) :writes (fb) :pass-op :gfx-raster
-  :syncs ((gx-sync :wait-ns 15000 :late-weight 3))
-  :leaves ((ctr-gx-irq :last ((slot 1) mask)
-             (setq *gpu-io-irq* (logior *gpu-io-irq* mask)))))
+  :syncs ((gx-sync :wait-ns 15000 :late-weight 3)))
 (sched:define-unit-stream ctr-gx)
 
 (declaim (notinline ctr-gpu-sync))
@@ -262,48 +261,38 @@
       (otherwise 0))))
 
 (defun ctr-gx-item (slot)
-  "stream worker body for CTR-GX: execute snapshotted GX command at SLOT"
+  "stream worker body for CTR-GX: execute snapshotted GX command at SLOT and accumulate its GSP IRQ mask"
   (declare (type u64 slot))
   (let ((irq (ctr-gx-exec-slot (logand (wrap 32 slot) (- +ctr-gx-cmd-slots+ 1)))))
     (declare (type u32 irq))
-    (setq *ctr-gx-last-irq* irq)
-    (when (and (ctr-gx-side-p) (/= irq 0))
-      (ctr-gx-irq 0 (logand irq #xFF))))
+    (setq *ctr-gx-done-irq* (logior *ctr-gx-done-irq* irq)))
   nil)
 
-(defun ctr-gx-cmd-irq (op a1 a4 a7)
-  "expected GSP interrupt mask for GX command OP when offloaded onto the CTR-GX stream"
-  (declare (type u32 op a1 a4 a7))
-  (case op
-    (1 #x20)
-    (2 (let ((both (and (/= a1 0) (/= a4 0))) (irq 0))
-         (declare (type u32 irq))
-         (when (and (/= a1 0) (not both) (logbitp 0 a7)) (setq irq 1))
-         (when (and (/= a4 0) (logbitp 16 a7)) (setq irq (if both 1 2)))
-         irq))
-    ((3 4) #x10)
-    (otherwise 0)))
+(defun ctr-gx-take-irq ()
+  "drain CTR-GX and take the accumulated GSP interrupt mask raised by completed GX commands"
+  (ctr-gx-sync)
+  (let ((m *ctr-gx-done-irq*))
+    (declare (type u32 m))
+    (setq *ctr-gx-done-irq* 0)
+    m))
 
 (defun ctr-gx-run (cmd)
-  "the GX command at guest address CMD -> the mask of the GSP interrupts it raises"
+  "enqueue the 8-word GX command at guest address CMD onto CTR-GX; completion IRQs are taken via CTR-GX-TAKE-IRQ"
   (declare (type u32 cmd))
   (let* ((slot (logand *ctr-gx-cmd-seq* (- +ctr-gx-cmd-slots+ 1)))
-         (base (* slot 8))
-         (w0 (rd32 cmd)) (a1 (rd32 (+ cmd 4))) (a4 (rd32 (+ cmd 16))) (a7 (rd32 (+ cmd 28))))
-    (declare (type u32 slot base w0 a1 a4 a7))
+         (base (* slot 8)))
+    (declare (type u32 slot base))
     (setq *ctr-gx-cmd-seq* (wrap 32 (+ *ctr-gx-cmd-seq* 1)))
-    (setf (aref *ctr-gx-cmd-buf* base) w0
-          (aref *ctr-gx-cmd-buf* (+ base 1)) a1
+    (setf (aref *ctr-gx-cmd-buf* base) (rd32 cmd)
+          (aref *ctr-gx-cmd-buf* (+ base 1)) (rd32 (+ cmd 4))
           (aref *ctr-gx-cmd-buf* (+ base 2)) (rd32 (+ cmd 8))
           (aref *ctr-gx-cmd-buf* (+ base 3)) (rd32 (+ cmd 12))
-          (aref *ctr-gx-cmd-buf* (+ base 4)) a4
+          (aref *ctr-gx-cmd-buf* (+ base 4)) (rd32 (+ cmd 16))
           (aref *ctr-gx-cmd-buf* (+ base 5)) (rd32 (+ cmd 20))
           (aref *ctr-gx-cmd-buf* (+ base 6)) (rd32 (+ cmd 24))
-          (aref *ctr-gx-cmd-buf* (+ base 7)) a7)
-    (ctr-gx-push slot)
-    (if (ctr-gx-threaded-p)
-        (ctr-gx-cmd-irq (logand w0 #xFF) a1 a4 a7)
-        *ctr-gx-last-irq*)))
+          (aref *ctr-gx-cmd-buf* (+ base 7)) (rd32 (+ cmd 28)))
+    (ctr-gx-push (the u64 slot))
+    0))
 
 ;;; ---- the registers ------------------------------------------------------------------------------
 
@@ -384,16 +373,26 @@
                                                         (* 8 (ldb (byte 20 0) (pica-word (+ #x238 channel)))))))
   nil)
 
+(defun gpu-ext-io-read (off) (declare (type u32 off)) (ctr-gx-sync) (gpu-ext-read off))
+(defun gpu-ext-io-write (off v) (declare (type u32 off v)) (ctr-gx-sync) (gpu-ext-write off v))
+(defun gpu-pica-io-read (off) (declare (type u32 off)) (ctr-gx-sync) (gpu-pica-read off))
+(defun gpu-pica-io-write (off v) (declare (type u32 off v)) (ctr-gx-sync) (gpu-pica-write off v))
+
 ;; the GPU's registers by physical address
 (defbusmap ctr-gpu-io (:bits 32 :sizes (32) :order :le :aligned :own :open 0)
-  (external #x1EF00000 #x1000 :read (gpu-ext-read off) :write (gpu-ext-write off v))
-  (internal #x1EF01000 #xC00  :read (gpu-pica-read off) :write (gpu-pica-write off v)))
+  (external #x1EF00000 #x1000 :read (gpu-ext-io-read off) :write (gpu-ext-io-write off v))
+  (internal #x1EF01000 #xC00  :read (gpu-pica-io-read off) :write (gpu-pica-io-write off v)))
+
+(defun ctr-gx-reset-state ()
+  "reset CTR-GX stream ring and non-persisted command/IRQ accumulators after sync or state load"
+  (ctr-gx-stream-reset)
+  (setq *ctr-gx-cmd-seq* 0 *ctr-gx-done-irq* 0)
+  nil)
 
 (defun ctr-gpu-reset ()
   "reset external GPU registers, pending IRQ mask, and mark PICA for re-initialization"
   (ctr-gx-sync)
-  (ctr-gx-stream-reset)
-  (setq *ctr-gx-cmd-seq* 0 *ctr-gx-last-irq* 0)
+  (ctr-gx-reset-state)
   (dotimes (i 1024) (setf (aref *gpu-ext* i) 0))
   (setq *gpu-io-irq* 0 *gpu-ready* 0)
   nil)

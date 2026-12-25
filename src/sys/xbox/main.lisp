@@ -74,7 +74,7 @@
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
-  (core:units-rest)
+  (xbox-nv2a-discard)
   (when (>= *fmt-verbose* 2) (say-trail))
   (hle-say-summary)
   (bus-say-summary)

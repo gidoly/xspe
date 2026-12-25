@@ -121,9 +121,12 @@
   (setq *cpu-stopped* 1 *exit-code* code)
   nil)
 
-;; the NV2A's clock (bus.lisp): the guest's time in nanoseconds
+;; the NV2A's clock (bus.lisp): the guest's time in nanoseconds (uses snapshotted ticks on the worker thread)
+(defun xbox-clock-ticks () *ticks*)
 (defun isa.nv2a:nv2a-clock-ns ()
-  (+ (* (floor *ticks* +cpu-hz+) 1000000000) (floor (* (mod *ticks* +cpu-hz+) 1000000000) +cpu-hz+)))
+  (let ((tk (if (xbox-nv2a-side-p) *xbox-nv2a-clock-ticks* *ticks*)))
+    (declare (type u64 tk))
+    (+ (* (floor tk +cpu-hz+) 1000000000) (floor (* (mod tk +cpu-hz+) 1000000000) +cpu-hz+))))
 
 ;; an access that no device has (bus.lisp), said with the instruction's address
 (defun bus-none (a write)
@@ -147,8 +150,11 @@
     (loop while (and (< *ticks* until) (= r +cpu-go+))
           do (cond ((>= *ticks* *event-at*) (hle-tick))
                    ((= *cpu-idle* 1)
-                    ;; no thread is ready: the time goes to the next event
-                    (setq *ticks* (min until *event-at*)))
+                    ;; drain pending NV2A work/IRQs before advancing time so a GPU IRQ wakes sleeping threads immediately
+                    (xbox-nv2a-sync)
+                    (when (= *cpu-idle* 1)
+                      ;; no thread is ready: the time goes to the next event
+                      (setq *ticks* (min until *event-at*))))
                    (t
                     (let* ((c (cpu)) (pc (i386-eip c)))
                       (declare (type u32 pc))

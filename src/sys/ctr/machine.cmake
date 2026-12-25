@@ -46,7 +46,7 @@ set(XSPE_MACHINE_SCREEN_RECTS "0,0,400,240;40,240,320,240")
 list(GET XSPE_A32_MODELS 0 XSPE_MACHINE_CPU)
 # the network state's sockets (src/lib/net.lisp): soc:U's descriptors, 1 to 32, 32
 set(XSPE_MACHINE_NET_SOCKETS 32)
-# host worker threads for CTR GX and audio streams (planned by core:concplan; off on MS-DOS / --deterministic)
+# host worker thread for CTR GX stream (planned by core:concplan; off on MS-DOS / --deterministic)
 set(XSPE_THREADS_HOST ON)
 set(XSPE_MACHINE_AREAS sys/ctr/kernel)
 set(XSPE_MACHINE_HLE_AREAS sys/ctr/kernel)

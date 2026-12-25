@@ -37,11 +37,18 @@
 (defparameter *gpu-fence-value* (make-array 64 :element-type 'u32 :initial-element 0))
 (defparameter *gpu-fence-due* (make-array 64 :element-type 'u64 :initial-element 0))
 
+(declaim (type (simple-array u32 (3)) *vita-wb-refused-addr*)
+         (type u8 *vita-wb-refused-mask*))
+(defparameter *vita-wb-refused-addr* (make-array 3 :element-type 'u32 :initial-element 0))
+(defparameter *vita-wb-refused-mask* 0)
+(define-run-variables *vita-wb-refused-addr* *vita-wb-refused-mask*)
+
 (defunit vita-gxm
   :body vita-gxm-item :items 64 :batch 8 :arity 2
   :role :compute :work-ns 200000 :switches 1
   :reads (ram) :writes (fb) :pass-op :gfx-raster
-  :syncs ((gpu-fence :wait-ns 20000 :late-weight 3)))
+  :syncs ((gpu-fence :wait-ns 20000 :late-weight 3))
+  :leaves ((vita-wb-refused-flush :once () (gpu-wb-refused-flush))))
 (sched:define-unit-stream vita-gxm)
 
 (defun gpu-write-fences (n)
@@ -207,10 +214,10 @@
       (present:*vkgfx* p g u addr key hbytes image :clut-addr (wrap 32 (gfx-ref g texture u clut-address)) :clut-bytes 1024)
       (gpu-upload-tex p g u image))))
 
-(defun gpu-wb-refused (why address)
+(defun gpu-wb-refused-say (why address)
+  "log a refused writeback on the main thread (at most once per reason code)"
   (declare (type u32 why address))
   (let ((vx present:*vkgfx*))
-    (setf (present:vgx-wb-refused vx) (+ (present:vgx-wb-refused vx) 1))
     (unless (logbitp why (present:vgx-wb-said vx))
       (setf (present:vgx-wb-said vx) (logior (present:vgx-wb-said vx) (ash 1 why)))
       (say-on 0 "gxmvk: the colour surface at " (hex address 8) " is not loaded from or written back to guest memory (")
@@ -219,6 +226,29 @@
                            (1 "it is multisampled, drawn at one sample")
                            (t "it is larger than the write-back or the upload buffer, 16 MiB")))
       (say 0 ")")))
+  nil)
+
+(defun gpu-wb-refused-flush ()
+  "flush deferred writeback refusal messages staged by VITA-GXM on the main thread"
+  (let ((m *vita-wb-refused-mask*))
+    (declare (type u8 m))
+    (setq *vita-wb-refused-mask* 0)
+    (dotimes (why 3)
+      (when (logbitp why m)
+        (gpu-wb-refused-say why (aref *vita-wb-refused-addr* why)))))
+  nil)
+
+(defun gpu-wb-refused (why address)
+  (declare (type u32 why address))
+  (let ((vx present:*vkgfx*) (w (if (< why 2) why 2)))
+    (declare (type u32 w))
+    (setf (present:vgx-wb-refused vx) (+ (present:vgx-wb-refused vx) 1))
+    (if (vita-gxm-side-p)
+        (unless (logbitp w *vita-wb-refused-mask*)
+          (setf (aref *vita-wb-refused-addr* w) address
+                *vita-wb-refused-mask* (wrap 8 (logior *vita-wb-refused-mask* (ash 1 w))))
+          (vita-wb-refused-flush))
+        (gpu-wb-refused-say w address)))
   nil)
 
 (defun gpu-surface-refused-msaa-p (msaa code w h address)

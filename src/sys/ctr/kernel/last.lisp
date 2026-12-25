@@ -29,10 +29,10 @@
 ;; the microphone's samples, the cameras' vsyncs and frames (HID samples at the vblank)
 (defun svc-next-event ()
   (min (if (= *dsp-next* 0) #xFFFFFFFFFFFFFFFF *dsp-next*) (csnd-next-event)
-       (if (= *y2r-done* 0) #xFFFFFFFFFFFFFFFF *y2r-done*) (mic-next-event) (cam-next-event)))
+       (if (= *y2r-done* 0) #xFFFFFFFFFFFFFFFF *y2r-done*) (gsp-next-event) (mic-next-event) (cam-next-event)))
 (defun svc-tick (now)
   (declare (type u64 now))
-  (dsp-frames-due now) (csnd-due now) (y2r-due now) (mic-due now) (cam-due now)
+  (dsp-frames-due now) (csnd-due now) (y2r-due now) (gsp-due now) (mic-due now) (cam-due now)
   nil)
 
 (defun hle-vblank ()

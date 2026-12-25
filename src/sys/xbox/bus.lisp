@@ -79,13 +79,31 @@
   (declare (type u32 level) (ignorable level))
   nil)
 
+(declaim (type u64 *xbox-nv2a-clock-ticks*)
+         (type u8 *xbox-nv2a-suppress-irq*))
+(defparameter *xbox-nv2a-clock-ticks* 0)
+(defparameter *xbox-nv2a-suppress-irq* 0)
+(define-run-variables *xbox-nv2a-clock-ticks* *xbox-nv2a-suppress-irq*)
+
+(declaim (notinline xbox-clock-ticks))
+(defun xbox-clock-ticks ()
+  "current guest tick counter (defined again in cpu.lisp)"
+  0)
+
 (defunit xbox-nv2a
   :body xbox-nv2a-item :items 64 :batch 8 :arity 1
   :role :compute :work-ns 160000 :switches 1
   :reads (ram) :writes (fb) :pass-op :gfx-raster
   :syncs ((nv2a-sync :wait-ns 15000 :late-weight 3))
-  :leaves ((xbox-gpu-irq :once () (hle-interrupt +gpu-irq-level+))))
+  :leaves ((xbox-gpu-irq :once () (when (= *xbox-nv2a-suppress-irq* 0) (hle-interrupt +gpu-irq-level+)))))
 (sched:define-unit-stream xbox-nv2a)
+
+(defun xbox-nv2a-discard ()
+  "drain XBOX-NV2A while suppressing deferred GPU IRQ delivery (for reset and shutdown)"
+  (setq *xbox-nv2a-suppress-irq* 1)
+  (xbox-nv2a-sync)
+  (setq *xbox-nv2a-suppress-irq* 0)
+  nil)
 
 (defun gpu-line ()
   "the GPU's line up: its interrupt level raised (deferred via :LEAVES when on the worker thread)"
@@ -104,14 +122,15 @@
         (when (>= n +gpu-run-words+) (setq *gpu-runs-cut* (+ *gpu-runs-cut* 1)) (return)))))
   (gpu-line))
 
-(defun xbox-nv2a-item (tag)
-  (declare (type u64 tag) (ignore tag))
+(defun xbox-nv2a-item (ticks)
+  (declare (type u64 ticks))
+  (setq *xbox-nv2a-clock-ticks* ticks)
   (gpu-run-now)
   nil)
 
 (defun gpu-run ()
-  "enqueue a pusher run onto the XBOX-NV2A stream (inline when deterministic / single-core)"
-  (xbox-nv2a-push 0)
+  "enqueue a pusher run onto the XBOX-NV2A stream with a snapshot of guest ticks (inline when deterministic / single-core)"
+  (xbox-nv2a-push (xbox-clock-ticks))
   nil)
 
 (defun gpu-vblank ()
@@ -141,7 +160,7 @@
   nil)
 
 (defun gpu-reset ()
-  (xbox-nv2a-sync)
+  (xbox-nv2a-discard)
   (xbox-nv2a-stream-reset)
   (isa.nv2a:nv2a-reset *gpu*)
   (setq *gpu-runs-cut* 0 *apu-reads* 0 *apu-writes* 0 *apu-said* 0)

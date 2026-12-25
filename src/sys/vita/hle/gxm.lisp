@@ -144,6 +144,7 @@
 ;; SceGxmInitializeParams: flags, the display queue's most pending entries, its callback, the size of an
 ;; entry's data, the parameter buffer's size
 (defvhle "sceGxmInitialize" :ret :u32 :args ((params :addr))
+  (vita-gxm-sync)
   (cond ((= *gxm-on* 1) +gxm-already-initialized+)
         ((= params 0) +gxm-invalid-pointer+)
         (t
@@ -168,7 +169,7 @@
                        (setq *gxm-on* 1)
                        0))))))))
 
-(defvhle "sceGxmTerminate" :ret :u32 :args () (setq *gxm-on* 0) 0)
+(defvhle "sceGxmTerminate" :ret :u32 :args () (vita-gxm-sync) (setq *gxm-on* 0) 0)
 
 (defun gxm-dq-ready ()
   "1 when the oldest entry's scenes are done by the vertical blank the display thread waits for"
@@ -219,12 +220,14 @@
            0))))
 
 (defvhle "sceGxmDisplayQueueFinish" :ret :u32 :args ()
+  (vita-gxm-sync)
   (if (and (= *gxm-on* 1) (> *gxm-dq-count* 0))
       (progn (thread-block-until +w-gxm+ 1 0) 0)
       0))
 
 (defun gxm-wait-gpu ()
   "the calling thread waits until the GPU has done what it was given (made again when woken)"
+  (vita-gxm-sync)
   (gpu-tick)
   (if (> *gpu-done-at* *cpu-insns*)
       (progn (thread-block-until +w-sleep+ 0 *gpu-done-at*) 0)
@@ -355,6 +358,7 @@
   (if (= n 0)
       +gxm-invalid-pointer+
       (progn
+        (vita-gxm-sync)
         (gpu-tick)
         (let ((due (gpu-fence-due (mem-read 32 n :le))))
           (declare (type u64 due))

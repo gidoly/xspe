@@ -57,7 +57,7 @@ if(XSPE_MACHINE STREQUAL "vita")
     xspe_eval_test(vita_audiodec ${vt_hookdecl_in} ${CMAKE_CURRENT_LIST_DIR}/audiodec.lisp)
     # the sound's 48 kHz blocks: their count, their periods and each frame's two levels (sndout.lisp)
     xspe_eval_test(vita_sound_out ${vt_hookdecl_in} ${PROJECT_SOURCE_DIR}/tests/lib/soundcatch.lisp ${CMAKE_CURRENT_LIST_DIR}/sndout.lisp)
-    # core:concplan verification of Vita's declared :STREAM units (vita-gxm, vita-audio) across host profiles
+    # core:concplan verification of Vita's declared :STREAM unit (vita-gxm) across host profiles
     set(vt_concplan_in ${vt_hookdecl_in})
     foreach(f ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
               ${XSPE_CORE_GRV} ${PROJECT_SOURCE_DIR}/src/isel/hostisa.lisp

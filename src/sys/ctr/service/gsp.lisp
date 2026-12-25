@@ -33,11 +33,15 @@
 
 (defconstant +gsp-first-init+ #x2A07)
 (defconstant +gsp-threads+ 4)
+(defconstant +gsp-gx-delay-ticks+ 4096)
 
 (declaim (type u32 *gsp-block* *gsp-mask* *gsp-first* *gsp-other-regs* *gsp-gx* *gsp-dma*)
-         (type (simple-array u32 (4)) *gsp-event*))
+         (type (simple-array u32 (4)) *gsp-event* *gsp-gx-dma-mask*)
+         (type (simple-array u64 (4)) *gsp-gx-due*))
 (defparameter *gsp-block* 0)
 (defparameter *gsp-event* (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *gsp-gx-dma-mask* (make-array 4 :element-type 'u32 :initial-element 0))
+(defparameter *gsp-gx-due* (make-array 4 :element-type 'u64 :initial-element 0))
 (defparameter *gsp-mask* 0)              ; the threads given
 (defparameter *gsp-first* 0)
 (defparameter *gsp-other-regs* 0)
@@ -46,7 +50,8 @@
 
 (defun gsp-reset ()
   (setq *gsp-block* 0 *gsp-mask* 0 *gsp-first* 0 *gsp-other-regs* 0 *gsp-gx* 0 *gsp-dma* 0)
-  (dotimes (i 4) (setf (aref *gsp-event* i) 0))
+  (dotimes (i 4)
+    (setf (aref *gsp-event* i) 0 (aref *gsp-gx-dma-mask* i) 0 (aref *gsp-gx-due* i) 0))
   nil)
 
 (defun gsp-va () (if (= *gsp-block* 0) 0 (oa *gsp-block*)))
@@ -199,33 +204,67 @@
 ;;; ---- the GX queue ----------------------------------------------------------------------------------
 
 (defun gx-one (cmd)
-  "the GX command at CMD -> the interrupts it raises"
+  "the GX command at CMD -> #x40 for synchronous RequestDma, or 0 when queued onto CTR-GX"
   (declare (type u32 cmd))
   (setq *gsp-gx* (+ *gsp-gx* 1))
   (if (= (rd8 cmd) 0)
-      ;; RequestDma(source, destination, size): a copy, in one address space
+      ;; RequestDma(source, destination, size): drain prior GX commands, then copy in one address space
       (let ((src (rd32 (+ cmd 4))) (dst (rd32 (+ cmd 8))) (size (rd32 (+ cmd 12))))
+        (ctr-gx-sync)
         (setq *gsp-dma* (+ *gsp-dma* 1))
         (when (and (ctr-range-mapped-p src size) (ctr-range-mapped-p dst size))
           (dotimes (k size) (wr8 (+ dst k) (rd8 (+ src k)))))
         #x40)
       (ctr-gx-run cmd)))
 
+(defun gsp-next-event ()
+  "the earliest scheduled GX completion tick across GSP threads, or #xFFFFFFFFFFFFFFFF"
+  (let ((soon #xFFFFFFFFFFFFFFFF))
+    (declare (type u64 soon))
+    (dotimes (i +gsp-threads+)
+      (let ((d (aref *gsp-gx-due* i)))
+        (declare (type u64 d))
+        (when (and (/= d 0) (< d soon)) (setq soon d))))
+    soon))
+
+(defun gsp-due (now)
+  "deliver completed GX/DMA interrupts whose scheduled tick has arrived"
+  (declare (type u64 now))
+  (dotimes (thread +gsp-threads+)
+    (let ((d (aref *gsp-gx-due* thread)))
+      (declare (type u64 d))
+      (when (and (/= d 0) (>= now d))
+        (setf (aref *gsp-gx-due* thread) 0)
+        (let ((m (logior (aref *gsp-gx-dma-mask* thread) (ctr-gx-take-irq))))
+          (declare (type u32 m))
+          (setf (aref *gsp-gx-dma-mask* thread) 0)
+          (raise-mask thread m)))))
+  nil)
+
 ;; TriggerCmdReqQueue: the session's thread's queue run
 (defctr-raw-command "xspe::ctr::gsp" #xC (1 0)
   (let ((thread (gsp-session-thread)) (va (gsp-va)))
     (when (and (< thread 4) (/= va 0))
-      (let* ((q (+ va #x800 (* thread #x200))) (index (rd8 q)) (pending (rd8 (+ q 1))) (mask 0) (go t))
-        (declare (type u32 q index pending mask))
+      (let* ((q (+ va #x800 (* thread #x200))) (index (rd8 q)) (pending (rd8 (+ q 1)))
+             (dma-mask 0) (had-gx 0) (go t))
+        (declare (type u32 q index pending dma-mask had-gx))
         (loop while (and go (> pending 0))
               do (if (or (/= (rd8 (+ q 3)) 0) (= (rd8 (+ q 2)) 1))
                      (progn (wr8 (+ q 2) 1) (setq go nil))
                      (let ((cmd (+ q #x20 (* index #x20))))
-                       (setq mask (logior mask (gx-one cmd)) index (mod (+ index 1) 15) pending (- pending 1))
+                       (if (= (rd8 cmd) 0)
+                           (setq dma-mask (logior dma-mask (gx-one cmd)))
+                           (progn (gx-one cmd) (setq had-gx 1)))
+                       (setq index (mod (+ index 1) 15) pending (- pending 1))
                        (when (/= (rd8 (+ cmd 2)) 0) (wr8 (+ q 2) 1)))))
         (wr8 q index)
         (wr8 (+ q 1) pending)
-        (raise-mask thread mask))))
+        (if (= had-gx 1)
+            (progn
+              (setf (aref *gsp-gx-dma-mask* thread) (logior (aref *gsp-gx-dma-mask* thread) dma-mask)
+                    (aref *gsp-gx-due* thread) (+ *ticks* +gsp-gx-delay-ticks+))
+              (next-event))
+            (raise-mask thread dma-mask)))))
   +ok+)
 
 ;;; ---- the vblank --------------------------------------------------------------------------------------

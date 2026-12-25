@@ -41,10 +41,7 @@
 
 ;; Version 1 has what each audio decoder was opened with (hle/audiodec.lisp), which the states before it lack
 (define-state :packages (:sys.vita) :variables (*state-version*))
-(define-state-version 1)
-
-(defun machine-before-save () (core:units-rest) (setq *state-version* 1) nil)
-(defun machine-before-load () (core:units-rest) (setq *state-version* 0) nil)
+(define-state-version 1 :before-save ((core:units-rest)) :before-load ((core:units-rest)))
 
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3) *dsp-hash* (if (= *opt-hashes* 1) 1 0))
@@ -93,6 +90,8 @@
   (declare (type u64 until) (ignorable until))
   (let ((r (cpu-run 1000000)))
     (when (= r +cpu-go+) (hle-tick) (gpu-tick) (display-tick))
+    ;; Drain any in-flight scene-end writeback before returning to run-loop/control-loop presenter calls
+    (vita-gxm-sync)
     (cond ((= r +cpu-go+) +run-go+)
           ((= *cpu-faulted* 1) +run-fault+)
           (t +run-exit+))))
