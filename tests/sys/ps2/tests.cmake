@@ -53,6 +53,8 @@ xspe_eval_test(ps2_iop ${ps2_files} ${ps2_t}/iop.lisp)
 # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
 xspe_eval_test(ps2_hidpad ${ps2_files} ${XSPE_HID_PROVE} ${ps2_t}/hidpad.lisp)
 xspe_eval_test(ps2_gif ${ps2_files} ${ps2_t}/gif.lisp)
+# opt-in --stats-time subsystem time-bucket wiring on PS2 (src/sys/ps2)
+xspe_eval_test(ps2_stats_time ${ps2_files} ${ps2_t}/stats_time.lisp)
 # the sound's 48 kHz blocks: their count, their periods and each frame's two levels (sndout.lisp)
 xspe_eval_test(ps2_sound_out ${ps2_files} ${PROJECT_SOURCE_DIR}/tests/lib/soundcatch.lisp ${ps2_t}/sndout.lisp)
 # a host to local transfer the device declines marks its pages newer here (show.lisp's GS-TRANSFER-BEGUN,

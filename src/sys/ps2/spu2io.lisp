@@ -41,25 +41,26 @@
 (defun iop-spu2-sync ()
   "the SPU2 brought up to the IOP's clock in whole samples, its output given to the platform a block at a time; the
    DMAs that ended done, its interrupt raised, its next event set"
-  ;; the IOP's clock starts again at its kernel's reset
-  (when (< *iop-cycles* *spu2-last*) (setq *spu2-last* *iop-cycles*))
-  (let ((n (floor (- *iop-cycles* *spu2-last*) +spu2-cycles+)))
-    (declare (type (unsigned-byte 64) n))
-    (setq *spu2-last* (+ *spu2-last* (* n +spu2-cycles+)))
-    ;; a block of output at a time: its frames taken before the SPU2 makes more
-    (loop while (> n 0) do
-      (let ((k (wrap 32 (min n (- 256 (spu2-out-n *spu2*))))))
-        (declare (type (unsigned-byte 32) k))
-        (spu2-advance *spu2* k)
-        (setq n (- n k))
-        (when (= (spu2-out-n *spu2*) 256) (iop-spu2-out)))))
-  (let ((e (spu2-take-dma-ends *spu2*)) (i (spu2-take-irq *spu2*)) (w (spu2-to-event *spu2*)))
-    (declare (type (unsigned-byte 32) e i w))
-    (when (logbitp 0 e) (iop-dma-done 4))
-    (when (logbitp 1 e) (iop-dma-done 7))
-    (unless (= i 0) (iop-intc-raise +iop-spu2-line+))
-    (setq *spu2-event* (if (= w +spu2-never+) #xFFFFFFFFFFFFFFFF (+ *spu2-last* (* w +spu2-cycles+)))))
-  (icnt-next-update)
+  (with-time-bucket-void (:audio)
+    ;; the IOP's clock starts again at its kernel's reset
+    (when (< *iop-cycles* *spu2-last*) (setq *spu2-last* *iop-cycles*))
+    (let ((n (floor (- *iop-cycles* *spu2-last*) +spu2-cycles+)))
+      (declare (type (unsigned-byte 64) n))
+      (setq *spu2-last* (+ *spu2-last* (* n +spu2-cycles+)))
+      ;; a block of output at a time: its frames taken before the SPU2 makes more
+      (loop while (> n 0) do
+        (let ((k (wrap 32 (min n (- 256 (spu2-out-n *spu2*))))))
+          (declare (type (unsigned-byte 32) k))
+          (spu2-advance *spu2* k)
+          (setq n (- n k))
+          (when (= (spu2-out-n *spu2*) 256) (iop-spu2-out)))))
+    (let ((e (spu2-take-dma-ends *spu2*)) (i (spu2-take-irq *spu2*)) (w (spu2-to-event *spu2*)))
+      (declare (type (unsigned-byte 32) e i w))
+      (when (logbitp 0 e) (iop-dma-done 4))
+      (when (logbitp 1 e) (iop-dma-done 7))
+      (unless (= i 0) (iop-intc-raise +iop-spu2-line+))
+      (setq *spu2-event* (if (= w +spu2-never+) #xFFFFFFFFFFFFFFFF (+ *spu2-last* (* w +spu2-cycles+)))))
+    (icnt-next-update))
   nil)
 
 (defun iop-spu2-read16 (off)
@@ -78,15 +79,16 @@
   "channel 4 (CORE 0) or 7 (1) started: its BCR's words from MADR to the SPU2 (CHCR bit 0) or back; done at once,
    or when AutoDMA's halves take its last block"
   (declare (type (unsigned-byte 32) core))
-  (let* ((ch (if (= core 0) 4 7)) (bcr (aref *iop-dma* (iop-dma-ch-reg ch 1)))
-         (words (* (logand bcr #xFFFF) (max 1 (ash bcr -16)))))
-    (declare (type (unsigned-byte 32) ch bcr words))
-    (iop-spu2-sync)
-    (let ((write (logand (aref *iop-dma* (iop-dma-ch-reg ch 2)) 1))
-          (at (iop-flat (logand (aref *iop-dma* (iop-dma-ch-reg ch 0)) #xFFFFFF))))
-      ;; back: the device writes guest memory itself, past MEM-WRITE of mem.lisp
-      (when (= write 0) (code-written at (* 4 words)))
-      (when (= (spu2-dma-start *spu2* core write at (* 2 words)) 1)
-        (iop-dma-done ch)))
-    (iop-spu2-sync))
+  (with-time-bucket-void (:audio)
+    (let* ((ch (if (= core 0) 4 7)) (bcr (aref *iop-dma* (iop-dma-ch-reg ch 1)))
+           (words (* (logand bcr #xFFFF) (max 1 (ash bcr -16)))))
+      (declare (type (unsigned-byte 32) ch bcr words))
+      (iop-spu2-sync)
+      (let ((write (logand (aref *iop-dma* (iop-dma-ch-reg ch 2)) 1))
+            (at (iop-flat (logand (aref *iop-dma* (iop-dma-ch-reg ch 0)) #xFFFFFF))))
+        ;; back: the device writes guest memory itself, past MEM-WRITE of mem.lisp
+        (when (= write 0) (code-written at (* 4 words)))
+        (when (= (spu2-dma-start *spu2* core write at (* 2 words)) 1)
+          (iop-dma-done ch)))
+      (iop-spu2-sync)))
   nil)

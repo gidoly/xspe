@@ -116,28 +116,46 @@
 
 ;; the EE's registers, by physical address. They are words; the FIFOs take a quadword at once, and VIF1's gives doublewords
 (defbusmap io (:bits 29 :order :le :sizes (8 16 32 64 128) :aligned t :open 0)
-  (vif0-fifo #x10004000 #x1000 :sizes (128) :write (vif-fifo-qword 0 (ldb (byte 64 0) v) (ldb (byte 64 64) v)))
+  (vif0-fifo #x10004000 #x1000 :sizes (128)
+             :write (with-time-bucket-void (:draw) (vif-fifo-qword 0 (ldb (byte 64 0) v) (ldb (byte 64 64) v))))
   (vif1-fifo #x10005000 #x1000 :sizes (128)
-             :write (vif-fifo-qword 1 (ldb (byte 64 0) v) (ldb (byte 64 64) v)) :after-write (path3-flush))
-  (vif1-out  #x10005000 #x1000 :sizes (64) :width 64 :read (vif1-fifo-read64))
-  (gif-fifo  #x10006000 #x1000 :sizes (128) :write (gif-path-qword 3 (ldb (byte 64 0) v) (ldb (byte 64 64) v)))
-  (ipu-fifo  #x10007010 #x10 :sizes (128) :write (ipu-fifo-write (ldb (byte 64 0) v) (ldb (byte 64 64) v)))
+             :write (with-time-bucket-void (:draw) (vif-fifo-qword 1 (ldb (byte 64 0) v) (ldb (byte 64 64) v)))
+             :after-write (with-time-bucket-void (:draw) (path3-flush)))
+  (vif1-out  #x10005000 #x1000 :sizes (64) :width 64 :read (with-time-bucket (:draw) (vif1-fifo-read64)))
+  (gif-fifo  #x10006000 #x1000 :sizes (128)
+             :write (with-time-bucket-void (:draw) (gif-path-qword 3 (ldb (byte 64 0) v) (ldb (byte 64 64) v))))
+  (ipu-fifo  #x10007010 #x10 :sizes (128)
+             :write (with-time-bucket-void (:media) (ipu-fifo-write (ldb (byte 64 0) v) (ldb (byte 64 64) v))))
   (ipu-page  #x10007000 #x1000 :sizes (128) :write :ignored)
   (timers    #x10000000 #x2000 :width 32 :part t
-             :read (tm-reg-read (logand off #x1FF0)) :write (tm-reg-write (logand off #x1FF0) v))
-  (ipu       #x10002000 #x100 :width 32 :part t :read (ipu-read32 a) :write (ipu-write32 a v))
-  (gif       #x10003000 #x800 :width 32 :part t :read (ee-read a) :write (gif-reg-write a v))
-  (vif       #x10003800 #x800 :width 32 :part t :read (vif-reg-read a) :write (vif-reg-write a v))
-  (dmac      #x10008000 #x6000 :width 32 :part t :read (dmac-reg-read a) :write (dmac-reg-write a v))
-  (dmac-ctrl #x1000E000 #x1000 :width 32 :part t :read (ee-read a) :write (dmac-reg-write a v))
-  (others    #x10000000 #x10000 :width 32 :part t :read (ee-read a) :write (ee-write a v)))
+             :read (with-time-bucket (:dev-exit) (tm-reg-read (logand off #x1FF0)))
+             :write (with-time-bucket-void (:dev-exit) (tm-reg-write (logand off #x1FF0) v)))
+  (ipu       #x10002000 #x100 :width 32 :part t
+             :read (with-time-bucket (:dev-exit) (ipu-read32 a))
+             :write (with-time-bucket-void (:dev-exit) (ipu-write32 a v)))
+  (gif       #x10003000 #x800 :width 32 :part t
+             :read (with-time-bucket (:dev-exit) (ee-read a))
+             :write (with-time-bucket-void (:dev-exit) (gif-reg-write a v)))
+  (vif       #x10003800 #x800 :width 32 :part t
+             :read (with-time-bucket (:dev-exit) (vif-reg-read a))
+             :write (with-time-bucket-void (:dev-exit) (vif-reg-write a v)))
+  (dmac      #x10008000 #x6000 :width 32 :part t
+             :read (with-time-bucket (:dev-exit) (dmac-reg-read a))
+             :write (with-time-bucket-void (:dev-exit) (dmac-reg-write a v)))
+  (dmac-ctrl #x1000E000 #x1000 :width 32 :part t
+             :read (with-time-bucket (:dev-exit) (ee-read a))
+             :write (with-time-bucket-void (:dev-exit) (dmac-reg-write a v)))
+  (others    #x10000000 #x10000 :width 32 :part t
+             :read (with-time-bucket (:dev-exit) (ee-read a))
+             :write (with-time-bucket-void (:dev-exit) (ee-write a v))))
 
 (defun ee-gs-read (off bytes)
   (declare (type (unsigned-byte 32) off bytes))
   (setq *wait-broken* 1)
-  (let ((v (gs-priv-read *gsm* off)))
-    (declare (type (unsigned-byte 64) v))
-    (if (>= bytes 8) v (ash v (- (* 8 (logand off 7)))))))
+  (with-time-bucket (:dev-exit)
+    (let ((v (gs-priv-read *gsm* off)))
+      (declare (type (unsigned-byte 64) v))
+      (if (>= bytes 8) v (ash v (- (* 8 (logand off 7))))))))
 
 ;; by virtual address, the kernel's mappings in place (above). Physical 10000000h-1FFFFFFFh is there in kuseg, kseg0 and
 ;; kseg1; the mask leaves 30000000h in, which is RAM and stands before. The CPU's accesses are aligned
@@ -151,7 +169,8 @@
   (vu       (:decode #x5FFF0000 #x11000000) :mirror #x10000 :ram +vu0-micro+)
   (gs       (:decode #x5FFFE000 #x12000000)
             :mirror #x2000 :read ee-gs-read
-            :write (gs-priv-write *gsm* off (ldb (byte 64 0) v) (* 8 (max 4 (min 8 bytes)))))
+            :write (with-time-bucket-void (:dev-exit)
+                     (gs-priv-write *gsm* off (ldb (byte 64 0) v) (* 8 (max 4 (min 8 bytes))))))
   (iop-ram  (:decode #x5FE00000 #x1C000000)
             :mirror #x200000 :ram +iop-flat+))
 

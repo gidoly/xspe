@@ -1,0 +1,12 @@
+ok off-default-zero-probes
+ok on-exclusive-sum-exact
+ok on-probe-overhead
+ok on-bucket-step
+ok on-bucket-dev-exit
+ok on-bucket-draw
+ok on-bucket-media
+ok on-bucket-audio
+ok on-bucket-present
+ok on-bucket-other
+ok after-reset
+[exit 0]

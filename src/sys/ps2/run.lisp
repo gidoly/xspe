@@ -72,8 +72,9 @@
   (icnt-vblank)
   ;; the picture is of the field scanned out before this blank: its DISPFB and CSR.FIELD, before the
   ;; field changes (an interlaced frame-mode field is placed by CSR.FIELD, src/isa/gs/priv.lisp)
-  (when (= (ps2-picture) 1)
-    (ps2-show))
+  (with-time-bucket-void (:present)
+    (when (= (ps2-picture) 1)
+      (ps2-show)))
   (when (gif-tracing-p) (gif-vsync-traced))
   (gs-vsync *gsm*)
   (unless (= *vsync-flag* 0)
@@ -118,10 +119,14 @@
 ;; The EE's instructions at the pc, at most MAX, until one raises an exception -> how many ran (the one that raised
 ;; among them). The interpreter steps them; the recompiler (src/rec/ps2.lisp, loaded after this) redefines it to run
 ;; blocks.
-(declaim (notinline cpu-steps))
+(declaim (notinline cpu-steps ps2-ee-run-bucket))
 (defun cpu-steps (cpu max)
   (declare (type mips cpu) (type (unsigned-byte 32) max))
   (isa.mips::r5900-run cpu #xFFFFFFFF max))
+
+(defun ps2-ee-run-bucket ()
+  "the time bucket that PS2-RUN bills EE execution to: :step without a recompiler"
+  +tb-step+)
 
 (defun ee-slice (cpu n)
   "a slice of the EE, at most N instructions: of a loop that only waits a turn, the others counted (waits.lisp), then what is left"
@@ -150,7 +155,8 @@
                       1
                       (max 1 (min +slice+ room (if (= insns-limit 0) +slice+ (max 1 (- insns-limit *ee-insns*)))))))
                ;; a loop that only waits calls nothing: after a slice that a call ended, nobody looks for one
-               (ran (if (= *ee-whole* 1) (ee-slice *ee* n) (cpu-steps *ee* n))))
+               (ran (with-time-bucket-id ((ps2-ee-run-bucket))
+                      (if (= *ee-whole* 1) (ee-slice *ee* n) (cpu-steps *ee* n)))))
           (setq *ee-insns* (+ *ee-insns* ran) *ee-cycles* (+ *ee-cycles* (* ran +ee-cpi+))
                 *ee-retired-mark* (mips-retired *ee*))
           (let ((exc (mips-exc *ee*)))

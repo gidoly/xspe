@@ -179,36 +179,37 @@
   "run channel CH to its end -> 1, or 0 when what it feeds takes no more (it goes on at the stall's cancel, or when
    PATH3 may)"
   (declare (type (unsigned-byte 8) ch))
-  (let* ((chcr (d-chcr ch)) (mode (ldb (byte 2 2) chcr)) (from-memory (logbitp 0 chcr)) (done 1))
-    (declare (type (unsigned-byte 32) done))
-    (case ch
-      ((0 1 2 9)
-       (if (and (= ch 1) (not from-memory))
-           ;; VIF1 to memory: the GS's local -> host transfer through the VIF1 FIFO
-           (let ((a (d-madr 1)))
-             (dotimes (i (d-qwc 1))
-               (let ((f (dma-flat a)))
-                 (mem-write 64 f (bswap 64 (gs-xfer-read *gsm*)))
-                 (mem-write 64 (+ f 8) (bswap 64 (gs-xfer-read *gsm*))))
-               (setq a (wrap 32 (+ a 16))))
-             (setf (d-madr 1) a (d-qwc 1) 0))
-           ;; the quadwords left at MADR (normal mode, a chain's current tag, or what a stall left), then the
-           ;; chain's next tags unless the tag they came from was its last
-           (cond ((= (dma-send ch) 0) (setq done 0))
-                 ((/= mode 1))
-                 ((logbitp ch *dma-chain-last*)
-                  (setq *dma-chain-last* (logand *dma-chain-last* (lognot (ash 1 ch)))))
-                 ((= (dma-source-chain ch) 2) (setq done 0)))))
-      (8 ;; fromSPR, normal mode: SADR to MADR
-       (let ((a (d-madr 8)))
-         (dotimes (i (d-qwc 8))
-           (let ((s (+ +spr-flat+ (logand (d-sadr 8) #x3FF0))) (f (dma-flat a)))
-             (mem-write 64 f (mem-read 64 s)) (mem-write 64 (+ f 8) (mem-read 64 (+ s 8)))
-             (setf (d-sadr 8) (logand (+ (d-sadr 8) 16) #x3FF0)))
-           (setq a (wrap 32 (+ a 16))))
-         (setf (d-madr 8) a (d-qwc 8) 0)))
-      (t (setf (d-qwc ch) 0)))
-    done))
+  (with-time-bucket-id ((case ch ((0 1 2) +tb-draw+) (t +tb-none+)))
+    (let* ((chcr (d-chcr ch)) (mode (ldb (byte 2 2) chcr)) (from-memory (logbitp 0 chcr)) (done 1))
+      (declare (type (unsigned-byte 32) done))
+      (case ch
+        ((0 1 2 9)
+         (if (and (= ch 1) (not from-memory))
+             ;; VIF1 to memory: the GS's local -> host transfer through the VIF1 FIFO
+             (let ((a (d-madr 1)))
+               (dotimes (i (d-qwc 1))
+                 (let ((f (dma-flat a)))
+                   (mem-write 64 f (bswap 64 (gs-xfer-read *gsm*)))
+                   (mem-write 64 (+ f 8) (bswap 64 (gs-xfer-read *gsm*))))
+                 (setq a (wrap 32 (+ a 16))))
+               (setf (d-madr 1) a (d-qwc 1) 0))
+             ;; the quadwords left at MADR (normal mode, a chain's current tag, or what a stall left), then the
+             ;; chain's next tags unless the tag they came from was its last
+             (cond ((= (dma-send ch) 0) (setq done 0))
+                   ((/= mode 1))
+                   ((logbitp ch *dma-chain-last*)
+                    (setq *dma-chain-last* (logand *dma-chain-last* (lognot (ash 1 ch)))))
+                   ((= (dma-source-chain ch) 2) (setq done 0)))))
+        (8 ;; fromSPR, normal mode: SADR to MADR
+         (let ((a (d-madr 8)))
+           (dotimes (i (d-qwc 8))
+             (let ((s (+ +spr-flat+ (logand (d-sadr 8) #x3FF0))) (f (dma-flat a)))
+               (mem-write 64 f (mem-read 64 s)) (mem-write 64 (+ f 8) (mem-read 64 (+ s 8)))
+               (setf (d-sadr 8) (logand (+ (d-sadr 8) 16) #x3FF0)))
+             (setq a (wrap 32 (+ a 16))))
+           (setf (d-madr 8) a (d-qwc 8) 0)))
+        (t (setf (d-qwc ch) 0)))
+      done)))
 
 (defun dma-enabled-p ()
   (and (logbitp 0 (d-ctrl)) (not (logbitp 16 (io-reg #x1000F590)))))

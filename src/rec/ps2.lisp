@@ -79,10 +79,21 @@
   "is a VU0 program started by VCALLMS waiting for the next read of the bus (sys.ps2's MIPS-BUS-READ32)?"
   `(logbitp 0 (aref (isa.mips::mips-cop2c ,cpu) 29)))
 
+(defun ps2-ee-rec-step (cpu)
+  "step one interpreted EE instruction from the recompiler; bill to :step (no-op when already in :step)"
+  (declare (type isa.mips::mips cpu))
+  (lib:with-time-bucket-void (:step)
+    (isa.mips::r5900-step cpu))
+  nil)
+
 (define-rec-machine :sys.ps2 isa.mips::r5900 :hooks ee
-  :step isa.mips::r5900-step :run isa.mips::r5900-run
+  :step ps2-ee-rec-step :run isa.mips::r5900-run
   :steps sys.ps2::cpu-steps :insns sys.ps2::*ee-insns*
   :retired (isa.mips::mips-retired cpu) :pending ((rec-vu0-waits-p cpu)))
+
+(defun sys.ps2::ps2-ee-run-bucket ()
+  "the time bucket that PS2-RUN bills EE execution to: :cpu when JIT is active, :step under --interp"
+  (if (= *rec-enabled* 0) lib:+tb-step+ lib:+tb-cpu+))
 
 ;;; ---- the IOP's R3000A --------------------------------------------------------------------------
 ;;;
@@ -115,8 +126,15 @@
        (define-rec-lines-at :sys.ps2.iopram :host host-rec-also-lines-at)
        (define-rec-ram-write-of iop :align (:range #x1FFFFFFF #xE4000000 #x1C200000) (:code :sys.ps2.iopram))
 
+       (defun ps2-iop-rec-step (cpu)
+         "step one interpreted IOP instruction from the recompiler; bill to :step (no-op when already in :step)"
+         (declare (type isa.mips::mips cpu))
+         (lib:with-time-bucket-void (:step)
+           (isa.mips::r3000a-step cpu))
+         nil)
+
        (define-rec-machine :sys.ps2.iopram isa.mips::r3000a :second iop
-         :step isa.mips::r3000a-step :steps sys.ps2::iop-block-steps
+         :step ps2-iop-rec-step :steps sys.ps2::iop-block-steps
          :on sys.ps2::*iop-blocks* :running (= sys.ps2::*iop-bus* 1)
          :retired sys.ps2::*iop-cycles* :moves (sys.ps2::*icnt-next*) :takes isa.mips::r3000a-take-exception
          :pending ((isa.mips::r3000a-interrupt-pending-p cpu))
