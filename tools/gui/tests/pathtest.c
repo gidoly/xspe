@@ -121,8 +121,9 @@ static int msys_cases(void)
 		{"gcc", "C:/cygwin/bin/cc.exe", NULL, ""},
 		{"gcc", "C:/msys64/usr/bin/x/cc.exe", NULL, ""},
 	};
-	static const char *const machines[] = {"x86_64-pc-msys\n", "x86_64-pc-cygwin\n", "x86_64-w64-mingw32\n",
-					       "x86_64-w64-windows-gnu\n", "aarch64-w64-windows-gnu\n", "x86_64-pc-linux-gnu\n"};
+	static const char *const machines[] = {"x86_64-pc-msys\n",	  "x86_64-pc-cygwin\n",	    "x86_64-pc-windows-cygnus\n",
+					       "x86_64-w64-mingw32\n",	  "x86_64-w64-windows-gnu\n", "aarch64-w64-windows-gnu\n",
+					       "x86_64-pc-linux-gnu\n"};
 	int bad = 0;
 	char out[128], bins[128];
 	files = msys_files;
@@ -137,7 +138,7 @@ static int msys_cases(void)
 		}
 	}
 	for (size_t i = 0; i < sizeof machines / sizeof machines[0]; i++)
-		if (!prog_posix_layer(machines[i]) != (i > 1)) {
+		if (!prog_posix_layer(machines[i]) != (i > 2)) {
 			printf("FAIL the POSIX layer: %s", machines[i]);
 			bad++;
 		}

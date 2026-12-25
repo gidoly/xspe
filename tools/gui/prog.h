@@ -51,8 +51,11 @@ static inline int prog_find(const char *name, const char *list, int dos, ProgRun
 }
 
 /* MACHINE, a compiler's answer to -dumpmachine, is the POSIX layer of MSYS2 or Cygwin: what it makes is no program of
-   Windows (x86_64-pc-msys, x86_64-pc-cygwin; of Windows: x86_64-w64-mingw32) */
-static inline int prog_posix_layer(const char *machine) { return strstr(machine, "-msys") || strstr(machine, "-cygwin"); }
+   Windows (x86_64-pc-msys, x86_64-pc-cygwin, x86_64-pc-windows-cygnus; of Windows: x86_64-w64-mingw32) */
+static inline int prog_posix_layer(const char *machine)
+{
+	return strstr(machine, "-msys") || strstr(machine, "-cygwin") || strstr(machine, "-cygnus");
+}
 
 /* the folders of MSYS2's compilers for Windows, a PATH, by CC, its compiler of the POSIX layer (<MSYS2>/usr/bin/cc.exe);
    0 and none when CC does not stand so */
