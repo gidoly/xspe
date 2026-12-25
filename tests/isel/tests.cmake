@@ -1762,7 +1762,8 @@ if(DEFINED XSPE_ISEL_I915)
         ${PROJECT_SOURCE_DIR}/src/isa/i915/euexec.lisp ${PROJECT_SOURCE_DIR}/src/isa/i915/gpgpu.lisp
         ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_ISEL_FMODEL_UNSAFE}
         ${PROJECT_SOURCE_DIR}/src/core/grv.lisp ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp
-        ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp ${PROJECT_SOURCE_DIR}/src/isel/grvi915.lisp
+        ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp ${PROJECT_SOURCE_DIR}/src/core/grvwalk.lisp
+        ${PROJECT_SOURCE_DIR}/src/isel/grvi915.lisp
         ${CMAKE_CURRENT_LIST_DIR}/grvi915unsafe.lisp)
 endif()
 # SPIR-V <-> CUDA/PTX through grv (grvop.lisp; grvcuda.lisp and grvspv.lisp)

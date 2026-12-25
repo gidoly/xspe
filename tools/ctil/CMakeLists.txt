@@ -475,6 +475,7 @@ set(kernplan_lisp_base
     ${PROJECT_SOURCE_DIR}/src/core/grv.lisp
     ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp
     ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/grvwalk.lisp
     ${PROJECT_SOURCE_DIR}/src/core/grvalloc.lisp)
 set(kernplan_spv_plans ${CMAKE_CURRENT_BINARY_DIR}/grvspvpl.lisp)
 set(kernplan_isplans_args)
