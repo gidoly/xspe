@@ -1810,7 +1810,7 @@ xspe_ctil_opts(TESTS lower_recog OPTS --recognise)
 add_test(NAME lower_recog_c
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_recog_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=recog_c
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/recog.lisp"
-        "-DMATCH=CTIL_PAR_FOR\\(f_core__rc_gather_[0-9]+_parfn1, ;CTIL_PAR_FOR\\(f_core__rc_chains_[0-9]+_parfn1, ;CTIL_PAR_FOR\\(f_core__rc_reduce_[0-9]+_parfn1, ;v_core__hits_[0-9]+_red\\[CTIL_PAR_WORKER\\(\\)\\];<= \\(uint64_t\\)\\(UINT64_C\\(0x40\\)\\);CTIL_LANES$"
+        "-DMATCH=CTIL_PAR_FOR\\(f_core__rc_gather_[0-9]+_parfn1, ;CTIL_PAR_FOR\\(f_core__rc_chains_[0-9]+_parfn1, ;CTIL_PAR_FOR\\(f_core__rc_reduce_[0-9]+_parfn1, ;v_core__hits_[0-9]+_red\\[CTIL_PAR_WORKER\\(\\)\\];<= \\(uint64_t\\)\\(0x40u\\);CTIL_LANES$"
         "-DNOMATCH=rc_sum_[0-9]+_parfn;rc_shift_[0-9]+_parfn;rc_window_[0-9]+_parfn;rc_unreduce_[0-9]+_parfn"
         "-DERRMATCH=RC-ROWS:[0-9]+: independent \\(static\\);RC-GATHER:[0-9]+: independent \\(static\\);RC-CHAINS:[0-9]+: independent \\(hybrid: count <= 64\\);RC-SCRATCH:[0-9]+: independent \\(hybrid: \\(%STRUCT-REF CORE::[*]RCS[*] 'CORE::RCS 0\\) <= 12\\);RC-SUM:[0-9]+: dependent: writes a value every iteration shares;RC-SHIFT:[0-9]+: dependent: two iterations meet at once;RC-WINDOW:[0-9]+: dependent: two iterations meet at once;RC-REDUCE:[0-9]+: independent \\(static; reductions: HITS [+] BITS logior TOP max\\);RC-UNREDUCE:[0-9]+: dependent: assigns a variable of the function around it"
         -P ${xspe_tests}/cmatch.cmake)
@@ -1880,9 +1880,18 @@ add_test(NAME lower_fold_c
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_fold_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=fold_c
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/fold.lisp"
         "-DMATCH=\\(\\(0\\) \\? \\(\\(uint8_t\\)|\\(\\(1\\) \\? \\(\\(uint8_t\\)"
-        "-DNOMATCH=\\(\\(uint64_t\\)\\(t[0-9]+\\) < \\(uint64_t\\)\\(UINT64_C\\(0x0\\)\\)\\);\\(\\(uint64_t\\)\\(t[0-9]+\\) >= \\(uint64_t\\)\\(UINT64_C\\(0x0\\)\\)\\)"
+        "-DNOMATCH=\\(\\(uint64_t\\)\\(t[0-9]+\\) < \\(uint64_t\\)\\(0u\\)\\);\\(\\(uint64_t\\)\\(t[0-9]+\\) >= \\(uint64_t\\)\\(0u\\)\\)"
         -P ${xspe_tests}/cmatch.cmake)
 xspe_lower_test(fold ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/fold.lisp)
+# integer literals omit UINT64_C/INT64_C when C promotion rules preserve 64-bit semantics,
+# and keep them for values past 32 bits, INT32_MIN, shifts, and 64-bit masks (#3406)
+add_test(NAME lower_uint64lit_c
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_uint64lit_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=uint64lit_c
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/uint64lit.lisp"
+        "-DMATCH=0xFFFFFFFFu;UINT64_C\\(0x100000000\\);INT64_C\\(-2147483648\\);UINT64_C\\(0xFF\\) << 36;UINT64_C\\(0x0\\) - 1u;0xFFu \\+;\\+ 0xFFu;case 0u:;case 0xFFFFFFFFu:;case UINT64_C\\(0x123456789ABCDEF0\\):"
+        "-DNOMATCH=\\(UINT64_C\\(0x0\\)\\);UINT64_C\\(0xFF\\)\\);INT64_C\\(-1\\);INT64_C\\(-42\\);case UINT64_C\\(0x0\\):;case UINT64_C\\(0xFFFFFFFF\\):"
+        -P ${xspe_tests}/cmatch.cmake)
+xspe_lower_test(uint64lit ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/uint64lit.lisp)
 # a call of a function whose body is one constant is that constant, so a test on it lowers its live branch alone: the
 # C has none of the texts of the dead ones, and still has the effect of an argument
 add_test(NAME lower_constfn_c
@@ -1905,8 +1914,8 @@ xspe_eval_test(lower_gfill_eval ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/g
 add_test(NAME lower_gfill_c
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_gfill_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=gfill_c
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/gfill.lisp"
-        "-DMATCH=^static uint8_t g_core__Sgf_fillS\\[1048576\\]\\;$;^\tfor \\(size_t i = 0\\; i < 1048576\\; i\\+\\+\\)$;^\t\t\\(g_core__Sgf_fillS\\)\\[i\\] = UINT64_C\\(0xA5\\)\\;$;^\t\t\\(g_core__Sgf_tagsS\\)\\[i\\] = UINT64_C\\(0xFFFFFFFFFFFFFFFF\\)\\;$;^\t\t\\(g_core__Sgf_formS\\)\\[i\\] = INT64_C\\(-1\\)\\;$;^\t\t\\(g_core__Sgf_onS\\)\\[i\\] = 1\\;$;^\t\t\\(g_core__Sgf_halfS\\)\\[i\\] = 0\\.5f\\;$;^\t\t\\(g_core__Sgf_negzS\\)\\[i\\] = -0\\.0\\;$;^\t\tg_core__Sgf_boxS\\.f_core__tab\\[i\\] = UINT64_C\\(0x3\\)\\;$;^static uint16_t g_core__Sgf_runsS\\[70000\\]\\;$;^\tfor \\(size_t i = 5000\\; i < 5064\\; i\\+\\+\\)$;^\t\\(g_core__Sgf_runsS\\)\\[6062\\] = UINT64_C\\(0x77\\)\\;$;^static uint8_t g_core__Sgf_edgeS\\[70000\\]\\;$;^\tfor \\(size_t i = 60000\\; i < 70000\\; i\\+\\+\\)$;^static uint8_t g_core__Sgf_overS\\[70000\\] = "
-        "-DNOMATCH=^static uint8_t g_core__Sgf_fillS\\[1048576\\] = ;UINT64_C\\(0xA5\\), ;^\t\\(g_core__Sgf_fillS\\)\\[;^\tfor \\(size_t i = 6000\\; ;^\t\\(g_core__Sgf_runsS\\)\\[(0|1000|1999)\\] = "
+        "-DMATCH=^static uint8_t g_core__Sgf_fillS\\[1048576\\]\\;$;^\tfor \\(size_t i = 0\\; i < 1048576\\; i\\+\\+\\)$;^\t\t\\(g_core__Sgf_fillS\\)\\[i\\] = 0xA5u\\;$;^\t\t\\(g_core__Sgf_tagsS\\)\\[i\\] = UINT64_C\\(0xFFFFFFFFFFFFFFFF\\)\\;$;^\t\t\\(g_core__Sgf_formS\\)\\[i\\] = -1\\;$;^\t\t\\(g_core__Sgf_onS\\)\\[i\\] = 1\\;$;^\t\t\\(g_core__Sgf_halfS\\)\\[i\\] = 0\\.5f\\;$;^\t\t\\(g_core__Sgf_negzS\\)\\[i\\] = -0\\.0\\;$;^\t\tg_core__Sgf_boxS\\.f_core__tab\\[i\\] = 3u\\;$;^static uint16_t g_core__Sgf_runsS\\[70000\\]\\;$;^\tfor \\(size_t i = 5000\\; i < 5064\\; i\\+\\+\\)$;^\t\\(g_core__Sgf_runsS\\)\\[6062\\] = 0x77u\\;$;^static uint8_t g_core__Sgf_edgeS\\[70000\\]\\;$;^\tfor \\(size_t i = 60000\\; i < 70000\\; i\\+\\+\\)$;^static uint8_t g_core__Sgf_overS\\[70000\\] = "
+        "-DNOMATCH=^static uint8_t g_core__Sgf_fillS\\[1048576\\] = ;0xA5u, ;^\t\\(g_core__Sgf_fillS\\)\\[;^\tfor \\(size_t i = 6000\\; ;^\t\\(g_core__Sgf_runsS\\)\\[(0|1000|1999)\\] = "
         -P ${xspe_tests}/cmatch.cmake)
 # the same for a large global given as a string: its bytes as the lowered program reads them (no evaluator twin:
 # the evaluator reads characters) and its C (lower_gfillstr_c)

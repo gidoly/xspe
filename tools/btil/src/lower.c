@@ -1279,32 +1279,87 @@ static void store_seed(fctx *c, L key, L v, lt *t)
 
 /* ---- literals ---------------------------------------------------------------------- */
 
+/* unsigned literal of type uint64_t (for shifts, bitwise complement, and modular expressions
+ * that rely on 64-bit C type) */
+static char *u64_lit(uint64_t v) { return fmt("UINT64_C(0x%llX)", (unsigned long long)v); }
+
+/* unsigned literal whose C type may be unsigned int when v fits 32 bits (used where C
+ * promotion, an explicit cast, or a uint64_t parameter/initializer widens it) */
+static char *u_lit(uint64_t v)
+{
+	if (v <= 9u)
+		return fmt("%uu", (unsigned)v);
+	if (v <= UINT32_MAX)
+		return fmt("0x%Xu", (unsigned)v);
+	return u64_lit(v);
+}
+
+/* decimal unsigned literal for uint64_t table fields and arguments */
+static char *u_dec_lit(uint64_t v)
+{
+	if (v <= UINT32_MAX)
+		return fmt("%uu", (unsigned)v);
+	return fmt("UINT64_C(%llu)", (unsigned long long)v);
+}
+
+/* signed literal whose C type may be int when v fits [-INT32_MAX, INT32_MAX] (avoiding
+ * INT32_MIN = -2147483648 whose magnitude exceeds signed 32-bit int in C99) */
+static char *s_lit(int64_t v)
+{
+	if (v == INT64_MIN)
+		return "INT64_MIN";
+	if (v >= -INT32_MAX && v <= INT32_MAX)
+		return fmt("%d", (int)v);
+	return fmt("INT64_C(%lld)", (long long)v);
+}
+
+/* true when E is a simple integer literal (no side effects to preserve) */
+static int is_simple_lit(const char *e)
+{
+	const char *p;
+	if (!e || !*e)
+		return 0;
+	if (!strncmp(e, "UINT64_C(", 9) || !strncmp(e, "INT64_C(", 8) ||
+	    !strcmp(e, "UINT64_MAX") || !strcmp(e, "INT64_MIN"))
+		return 1;
+	p = *e == '-' ? e + 1 : e;
+	if (!isdigit((unsigned char)*p))
+		return 0;
+	if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+		p += 2;
+		if (!isxdigit((unsigned char)*p))
+			return 0;
+		while (isxdigit((unsigned char)*p))
+			p++;
+	} else {
+		while (isdigit((unsigned char)*p))
+			p++;
+	}
+	if (*p == 'u' || *p == 'U')
+		p++;
+	return *p == '\0';
+}
+
 /* a <prefix>_u256 constant: the value modulo 2^256 (two's complement) */
 static char *mk256_lit(iv v)
 {
-	return fmt(PFX "mk256(UINT64_C(0x%llx), UINT64_C(0x%llx), UINT64_C(0x%llx), UINT64_C(0x%llx))",
-		   (unsigned long long)v.w[3], (unsigned long long)v.w[2], (unsigned long long)v.w[1],
-		   (unsigned long long)v.w[0]);
+	return fmt(PFX "mk256(%s, %s, %s, %s)", u_lit(v.w[3]), u_lit(v.w[2]), u_lit(v.w[1]), u_lit(v.w[0]));
 }
 
 /* a <prefix>_u512 constant: the value modulo 2^512 (two's complement) */
 static char *mk512_lit(iv v)
 {
-	return fmt(PFX "mk512(UINT64_C(0x%llx), UINT64_C(0x%llx), UINT64_C(0x%llx), UINT64_C(0x%llx), "
-		   "UINT64_C(0x%llx), UINT64_C(0x%llx), UINT64_C(0x%llx), UINT64_C(0x%llx))",
-		   (unsigned long long)v.w[7], (unsigned long long)v.w[6], (unsigned long long)v.w[5],
-		   (unsigned long long)v.w[4], (unsigned long long)v.w[3], (unsigned long long)v.w[2],
-		   (unsigned long long)v.w[1], (unsigned long long)v.w[0]);
+	return fmt(PFX "mk512(%s, %s, %s, %s, %s, %s, %s, %s)",
+		   u_lit(v.w[7]), u_lit(v.w[6]), u_lit(v.w[5]), u_lit(v.w[4]),
+		   u_lit(v.w[3]), u_lit(v.w[2]), u_lit(v.w[1]), u_lit(v.w[0]));
 }
 
 static cv int_lit(iv v)
 {
-	char buf[600];
 	if (!iv_negp(v)) {
 		if (!iv_fits_u64(v)) {
 			if (iv_length(v) <= 128)
-				return CV(fmt(PFX "mk128(UINT64_C(0x%llx), UINT64_C(0x%llx))", (unsigned long long)v.w[1],
-					      (unsigned long long)v.w[0]),
+				return CV(fmt(PFX "mk128(%s, %s)", u_lit(v.w[1]), u_lit(v.w[0])),
 					  lt_int(0, iv_length(v)));
 			if (iv_length(v) <= 256)
 				return CV(mk256_lit(v), lt_int(0, iv_length(v)));
@@ -1312,13 +1367,11 @@ static cv int_lit(iv v)
 				return CV(mk512_lit(v), lt_int(0, iv_length(v)));
 			return CV(NULL, lt_int(0, iv_length(v)));
 		}
-		iv_to_str(v, 16, buf);
-		return CV(fmt("UINT64_C(0x%s)", buf), lt_int(0, iv_length(v)));
+		return CV(u_lit(iv_lo(v)), lt_int(0, iv_length(v)));
 	}
 	if (!iv_fits_i64(v)) {
 		if (iv_length(v) + 1 <= 128)
-			return CV(fmt(PFX "mk128(UINT64_C(0x%llx), UINT64_C(0x%llx))", (unsigned long long)v.w[1],
-				      (unsigned long long)v.w[0]),
+			return CV(fmt(PFX "mk128(%s, %s)", u_lit(v.w[1]), u_lit(v.w[0])),
 				  lt_int(1, iv_length(v) + 1));
 		if (iv_length(v) + 1 <= 256)
 			return CV(mk256_lit(v), lt_int(1, iv_length(v) + 1));
@@ -1326,14 +1379,16 @@ static cv int_lit(iv v)
 			return CV(mk512_lit(v), lt_int(1, iv_length(v) + 1));
 		return CV(NULL, lt_int(1, iv_length(v) + 1));
 	}
-	if (iv_to_i64(v) == INT64_MIN)
-		return CV("INT64_MIN", lt_int(1, 64));
-	return CV(fmt("INT64_C(%lld)", (long long)iv_to_i64(v)), lt_int(1, iv_length(v) + 1));
+	return CV(s_lit(iv_to_i64(v)), lt_int(1, iv_length(v) + 1));
 }
 
-static char *u64_lit(uint64_t v) { return fmt("UINT64_C(0x%llx)", (unsigned long long)v); }
-
 static char *mask_lit(int n)
+{
+	return n >= 64 ? "UINT64_MAX" : u_lit(((uint64_t)1 << n) - 1);
+}
+
+/* 64-bit mask literal (type uint64_t) for sites that shift or bitwise-negate the mask */
+static char *mask64_lit(int n)
 {
 	return n >= 64 ? "UINT64_MAX" : u64_lit(((uint64_t)1 << n) - 1);
 }
@@ -2013,8 +2068,7 @@ static cv *lw_args(fctx *c, L args, int *n)
 	for (i = 0; i < cnt; i++, a = CDR(a)) {
 		if (i > 0 && !pure_form(c, CAR(a), 0))
 			for (j = 0; j < i; j++)
-				if (v[j].e && strncmp(v[j].e, "UINT64_C(", 9) && strncmp(v[j].e, "INT64_C(", 8) &&
-				    strncmp(v[j].e, "t", 1))
+				if (v[j].e && !is_simple_lit(v[j].e) && strncmp(v[j].e, "t", 1))
 					v[j] = materialise(c, v[j]);
 		v[i] = lw(c, CAR(a), 1);
 	}
@@ -2467,6 +2521,24 @@ static int below_32(fctx *c, L form)
 	return 0;
 }
 
+/* modular operand of a left-associative binary chain: narrow unsigned literal when
+ * another operand already promotes the chain to uint64_t (or mod_arg casts to uint32_t) */
+static char *lw_mod_operand(fctx *c, L form, int n, int narrow_ok, int *has_u64)
+{
+	iv k;
+	if (const_int(c, form, &k)) {
+		uint64_t m = iv_lo(k);
+		if (n < 64)
+			m &= ((uint64_t)1 << n) - 1;
+		if (narrow_ok || (indep_depth && n <= 32))
+			return u_lit(m);
+		*has_u64 = 1;
+		return u64_lit(m);
+	}
+	*has_u64 = 1;
+	return lw_mod(c, form, n);
+}
+
 static char *lw_mod(fctx *c, L form, int n)
 {
 	iv k;
@@ -2497,16 +2569,19 @@ static char *lw_mod(fctx *c, L form, int n)
 												  : " ^ ";
 		L a = CDR(form);
 		sbuf b = {0, 0, 0};
-		int first = 1;
+		int first = 1, has_u64 = 0;
 		if (a == NIL)
 			return sym_is(op, NV(star)) ? "UINT64_C(1)" : sym_is(op, NV(LOGAND)) ? "UINT64_MAX" : "UINT64_C(0)";
 		/* operands with side effects keep their order: materialise first */
 		for (; CONSP(a); a = CDR(a)) {
-			char *e = lw_mod(c, CAR(a), n);
+			iv k2;
+			int narrow_ok = has_u64 || (first && CONSP(CDR(a)) && !const_int(c, CAR(CDR(a)), &k2));
+			char *e = lw_mod_operand(c, CAR(a), n, narrow_ok, &has_u64);
 			if (CONSP(CDR(a)) && !pure_form(c, CAR(CDR(a)), 0)) {
 				char *t = newtmp(c, "m");
 				emit(c, "uint64_t %s = %s;", t, e);
 				e = t;
+				has_u64 = 1;
 			}
 			sb_add(&b, first ? "(" : o);
 			sb_add(&b, mod_arg(e, n));
@@ -2523,13 +2598,16 @@ static char *lw_mod(fctx *c, L form, int n)
 				       n);
 		{
 			sbuf b = {0, 0, 0};
-			int first = 1;
+			int first = 1, has_u64 = 0;
 			for (; CONSP(a); a = CDR(a)) {
-				char *e = lw_mod(c, CAR(a), n);
+				iv k2;
+				int narrow_ok = has_u64 || (first && CONSP(CDR(a)) && !const_int(c, CAR(CDR(a)), &k2));
+				char *e = lw_mod_operand(c, CAR(a), n, narrow_ok, &has_u64);
 				if (CONSP(CDR(a)) && !pure_form(c, CAR(CDR(a)), 0)) {
 					char *t = newtmp(c, "m");
 					emit(c, "uint64_t %s = %s;", t, e);
 					e = t;
+					has_u64 = 1;
 				}
 				sb_add(&b, first ? "(" : " - ");
 				sb_add(&b, mod_arg(e, n));
@@ -2673,7 +2751,7 @@ static char *lw_mod(fctx *c, L form, int n)
 		if (const_bytespec(c, car(CDR(CDR(form))), &s, &p) && p < 64) {
 			char *nw = lw_mod(c, car(CDR(form)), n);
 			char *x = lw_mod(c, car(CDR(CDR(CDR(form)))), n);
-			char *m = fmt("(%s << %d)", mask_lit(s), p);
+			char *m = fmt("(%s << %d)", mask64_lit(s), p);
 			return fmt("((%s & ~%s) | ((%s << %d) & %s))", x, m, nw, p, m);
 		}
 		return mod_fallback(c, form, n);
@@ -2740,8 +2818,7 @@ static char *lw_modw(fctx *c, L form, int n)
 		for (i = 0; i < IV_WORDS; i++)
 			m.w[i] = i * 64 >= n ? 0 : (i + 1) * 64 <= n ? k.w[i] : k.w[i] & (((uint64_t)1 << (n - i * 64)) - 1);
 		if (w == 128)
-			return fmt(PFX "mk128(UINT64_C(0x%llx), UINT64_C(0x%llx))", (unsigned long long)m.w[1],
-				   (unsigned long long)m.w[0]);
+			return fmt(PFX "mk128(%s, %s)", u_lit(m.w[1]), u_lit(m.w[0]));
 		return w == 256 ? mk256_lit(m) : mk512_lit(m);
 	}
 	if (!CONSP(form) || !SYMBOLP(CAR(form)))
@@ -2890,6 +2967,7 @@ fallback: {
 static cv lw_the_int(fctx *c, lt *t, L x)
 {
 	int n = t->bits > 64 ? 64 : t->bits;
+	iv k;
 	if (t->bits > 64) {
 		int w = t->bits > 512 ? 512 : t->bits, k = ncls(w);
 		char *e = lw_modw(c, x, w);
@@ -2897,13 +2975,26 @@ static cv lw_the_int(fctx *c, lt *t, L x)
 			return CV(w < k ? fmt("%s(%s, %d)", WN(k, PFX "sext128"), e, w) : e, lt_int(1, w > 256 ? 512 : w));
 		return CV(w < k ? fmt("%s(%s, %d)", WN(k, PFX "low128"), e, w) : e, lt_int(0, w > 256 ? 512 : w));
 	}
+	if (const_int(c, x, &k)) {
+		uint64_t m = iv_lo(k);
+		if (n < 64)
+			m &= ((uint64_t)1 << n) - 1;
+		if (!t->sgn)
+			return CV(u_lit(m), lt_int(0, t->bits));
+		if (n == 64)
+			return CV(s_lit((int64_t)m), lt_int(1, 64));
+		{
+			uint64_t sbit = (uint64_t)1 << (n - 1);
+			return CV(s_lit((int64_t)(m ^ sbit) - (int64_t)sbit), lt_int(1, n));
+		}
+	}
 	char *e = lw_mod(c, x, n);
 	if (!t->sgn)
 		return CV(n < 64 ? fmt("(%s & %s)", e, mask_lit(n)) : e, lt_int(0, t->bits));
 	if (n == 64)
 		return CV(fmt("((int64_t)%s)", e), lt_int(1, 64));
-	return CV(fmt("((int64_t)((%s ^ %s) & %s) - (int64_t)%s)", e, u64_lit((uint64_t)1 << (n - 1)), mask_lit(n),
-		      u64_lit((uint64_t)1 << (n - 1))),
+	return CV(fmt("((int64_t)((%s ^ %s) & %s) - (int64_t)%s)", e, u_lit((uint64_t)1 << (n - 1)), mask_lit(n),
+		      u_lit((uint64_t)1 << (n - 1))),
 		  lt_int(1, n));
 }
 
@@ -3032,7 +3123,7 @@ static int cmp_folds(fctx *c, cv a, cv b, const char **pair_op, L fa, L fb)
 static int fold_pending(const char *e)
 {
 	/* an expression already a temporary or a literal: no side effect to keep */
-	return e && strncmp(e, "UINT64_C(", 9) && strncmp(e, "INT64_C(", 8) && strncmp(e, "t", 1);
+	return e && !is_simple_lit(e) && strncmp(e, "t", 1);
 }
 
 static cv lw_compare(fctx *c, L form, const char *op)
@@ -3191,9 +3282,9 @@ static const char *gpu_epoch_for(L sym, int slot, L form)
 	gpu_epochs = e;
 	if (ctil_opt.emit_parts > 1 && !lowering_engine) {
 		sb_printf(&structs_out, "extern CTIL_PART_VIS uint64_t %s;\n", cn);
-		sb_printf(&part0_defs, "CTIL_PART_VIS uint64_t %s = UINT64_C(1);\n", cn);
+		sb_printf(&part0_defs, "CTIL_PART_VIS uint64_t %s = 1;\n", cn);
 	} else {
-		sb_printf(&structs_out, "static uint64_t %s = UINT64_C(1);\n", cn);
+		sb_printf(&structs_out, "static uint64_t %s = 1;\n", cn);
 	}
 	return cn;
 }
@@ -4973,13 +5064,13 @@ static cv lw_call(fctx *c, L fsym, L argforms, L form)
 				}
 				sb_add(&call, ")");
 				emit(c, "if (%s)", sb_take(&hit));
-				emit(c, "\t%s = (%s)(%s->val | ((%s)%s & UINT64_C(%llu)));", t, rt, pe, rt, an[pa],
-				     (unsigned long long)((UINT64_C(1) << pb) - 1));
+				emit(c, "\t%s = (%s)(%s->val | ((%s)%s & %s));", t, rt, pe, rt, an[pa],
+				     u_lit((UINT64_C(1) << pb) - 1));
 				emit(c, "else {");
 				emit(c, "\t%s = %s;", t, sb_take(&call));
 				emit(c, "\tif (%s) {", open);
-				emit(c, "\t\t%s->gen = %s; %s->key = %s; %s->val = (%s)(%s & ~(%s)UINT64_C(%llu));%s", pe, gen, pe,
-				     pk, pe, rt, t, rt, (unsigned long long)((UINT64_C(1) << pb) - 1), put.p ? put.p : "");
+				emit(c, "\t\t%s->gen = %s; %s->key = %s; %s->val = (%s)(%s & ~(%s)%s);%s", pe, gen, pe,
+				     pk, pe, rt, t, rt, u_lit((UINT64_C(1) << pb) - 1), put.p ? put.p : "");
 				emit(c, "\t}");
 				emit(c, "}");
 				emit(c, "}");
@@ -5416,10 +5507,10 @@ static cv lw_int_nary(fctx *c, L form, int op)
 		if (is_flt(v[i]))
 			return flt_arith(v, n, op == AR_ADD ? '+' : op == AR_SUB ? '-' : '*', form);
 	if (n == 0)
-		return op == AR_MUL ? CV("UINT64_C(1)", lt_int(0, 1)) : CV("UINT64_C(0)", lt_int(0, 1));
+		return op == AR_MUL ? CV("1u", lt_int(0, 1)) : CV("0u", lt_int(0, 1));
 	if (n == 1) {
 		if (op == AR_SUB)
-			return arith2(c, AR_SUB, CV("UINT64_C(0)", lt_int(0, 1)), v[0], form);
+			return arith2(c, AR_SUB, CV("0u", lt_int(0, 1)), v[0], form);
 		return need_int(v[0], form);
 	}
 	r = v[0];
@@ -7766,12 +7857,12 @@ static void plan_keep_prices(const char *fn, uint64_t ops_per_item, const gpu_lo
 		a[0] = gpu_cal_step_fs;
 		step_mc = plan_call("PLNG-FS-TO-MC", a);
 	}
-	sb_printf(&loop_prices_c, "\t{\"%s\", UINT64_C(%llu)", fn, (unsigned long long)step_mc);
+	sb_printf(&loop_prices_c, "\t{\"%s\", %s", fn, u_dec_lit(step_mc));
 	for (k = 0; k < 3; k++) {
 		memset(a, 0, sizeof a);
 		a[0] = k;
-		sb_printf(&loop_prices_c, ", UINT64_C(%llu)",
-			  (unsigned long long)(plan_entry("PLNG-LOOP-ROW") ? plan_call("PLNG-LOOP-ROW", a) : 0));
+		sb_printf(&loop_prices_c, ", %s",
+			  u_dec_lit(plan_entry("PLNG-LOOP-ROW") ? plan_call("PLNG-LOOP-ROW", a) : 0));
 	}
 	sb_printf(&loop_prices_c, ", %lluu", (unsigned long long)nd);
 	for (k = 0; k < 7; k++) {
@@ -7783,7 +7874,7 @@ static void plan_keep_prices(const char *fn, uint64_t ops_per_item, const gpu_lo
 				a[0] = d, a[1] = row_k[k];
 				r = plan_call("PLNG-DOM-ROW", a);
 			}
-			sb_printf(&loop_prices_c, k < 4 ? "%s%lluu" : "%sUINT64_C(%llu)", d ? ", " : "", (unsigned long long)r);
+			sb_printf(&loop_prices_c, "%s%s", d ? ", " : "", u_dec_lit(r));
 		}
 		sb_add(&loop_prices_c, "}");
 	}
@@ -7795,10 +7886,10 @@ static void plan_keep_prices(const char *fn, uint64_t ops_per_item, const gpu_lo
 			a[0] = m;
 			r = plan_call("PLNG-XFER-KIB", a);
 		}
-		sb_printf(&loop_prices_c, "%sUINT64_C(%llu)", m ? ", " : "", (unsigned long long)r);
+		sb_printf(&loop_prices_c, "%s%s", m ? ", " : "", u_dec_lit(r));
 	}
-	sb_printf(&loop_prices_c, "}, UINT64_C(%llu), UINT64_C(0x%llx), %du, %du},\n",
-		  (unsigned long long)ops_per_item, (unsigned long long)kkey, gpu_elig, need_i64);
+	sb_printf(&loop_prices_c, "}, %s, %s, %du, %du},\n",
+		  u_dec_lit(ops_per_item), u_lit(kkey), gpu_elig, need_i64);
 	loop_prices_n++;
 }
 
@@ -8126,14 +8217,11 @@ static const char *indep_red_identity_op(int op, lt *t)
 		hi = t->bits >= 64 ? INT64_MAX : ((int64_t)1 << (t->bits - 1)) - 1;
 	switch (op) {
 	case 4: /* LOGAND: every bit */
-		return t->sgn ? "-1" : t->bits >= 64 ? "UINT64_C(0xFFFFFFFFFFFFFFFF)"
-						     : fmt("UINT64_C(0x%llx)", (unsigned long long)(((uint64_t)1 << t->bits) - 1));
+		return t->sgn ? "-1" : mask_lit(t->bits);
 	case 5: /* MIN: the type's largest */
-		return t->sgn ? fmt("INT64_C(%lld)", (long long)hi)
-			      : t->bits >= 64 ? "UINT64_C(0xFFFFFFFFFFFFFFFF)"
-					      : fmt("UINT64_C(0x%llx)", (unsigned long long)(((uint64_t)1 << t->bits) - 1));
+		return t->sgn ? s_lit(hi) : mask_lit(t->bits);
 	case 6: /* MAX: the type's least */
-		return t->sgn ? (t->bits >= 64 ? "INT64_MIN" : fmt("INT64_C(%lld)", (long long)lo)) : "0";
+		return t->sgn ? s_lit(lo) : "0";
 	default: /* +, LOGIOR, LOGXOR */
 		return "0";
 	}
@@ -10118,12 +10206,12 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 			if (other != ABSENT && !iv_negp(m) && iv_length(m) <= 64) {
 				int len = iv_length(m);
 				char *e = lw_mod(c, other, len ? len : 1);
-				return CV(fmt("(%s & %s)", e, u64_lit(iv_lo(m))), lt_int(0, len));
+				return CV(fmt("(%s & %s)", e, u_lit(iv_lo(m))), lt_int(0, len));
 			}
 		}
 		v = lw_args(c, a, &cnt);
 		if (cnt == 0)
-			return o == '&' ? CV("INT64_C(-1)", lt_int(1, 1)) : CV("UINT64_C(0)", lt_int(0, 1));
+			return o == '&' ? CV("-1", lt_int(1, 1)) : CV("0u", lt_int(0, 1));
 		r = need_int(v[0], form);
 		for (i = 1; i < cnt; i++)
 			r = logop(o, r, v[i], form);
@@ -10231,7 +10319,7 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 	if (NV_EQ(nv, NV(LDB))) {
 		int s, p;
 		if (const_bytespec(c, car(a), &s, &p) && (p < 0 || s < 0))
-			return CV(fmt("(" PFX "trap(\"negative byte specifier\", %s), UINT64_C(0))", where(form)), lt_int(0, 1));
+			return CV(fmt("(" PFX "trap(\"negative byte specifier\", %s), 0u)", where(form)), lt_int(0, 1));
 		if (const_bytespec(c, car(a), &s, &p) && s <= 64) {
 			char *e = lw_mod(c, form, s);
 			return CV(s < 64 ? fmt("(%s & %s)", e, mask_lit(s)) : e, lt_int(0, s));
@@ -10293,7 +10381,7 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 	if (NV_EQ(nv, NV(DPB))) {
 		int s, p;
 		if (const_bytespec(c, car(CDR(a)), &s, &p) && (p < 0 || s < 0))
-			return CV(fmt("(" PFX "trap(\"negative byte specifier\", %s), UINT64_C(0))", where(form)), lt_int(0, 1));
+			return CV(fmt("(" PFX "trap(\"negative byte specifier\", %s), 0u)", where(form)), lt_int(0, 1));
 		if (const_bytespec(c, car(CDR(a)), &s, &p) && p + s <= 512) {
 			cv x0 = need_int(lw(c, car(CDR(CDR(a))), 1), form);
 			if (!x0.t->sgn && (is_wide(x0) || p + s > 64)) {
@@ -10312,7 +10400,7 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 			int bits = x.t->sgn ? (sbits(x.t) > p + s + 1 ? sbits(x.t) : p + s + 1)
 					    : (x.t->bits > p + s ? x.t->bits : p + s);
 			char *nw = lw_mod(c, car(a), s);
-			char *m = fmt("(%s << %d)", mask_lit(s), p);
+			char *m = fmt("(%s << %d)", mask64_lit(s), p);
 			char *e = fmt("(((uint64_t)(%s) & ~%s) | ((%s << %d) & %s))", x.e, m, nw, p, m);
 			if (x.t->sgn)
 				e = fmt("((int64_t)%s)", e);
@@ -11362,22 +11450,17 @@ static void emit_init(sbuf *b, L v, lt *t, L form)
 			const iv wide = INT_IV(v);
 			const uint64_t *w = wide.w;
 			sb_printf(b,
-				  "{.lo = {.lo = {.lo = UINT64_C(0x%llx), .hi = UINT64_C(0x%llx)}, "
-				  ".hi = {.lo = UINT64_C(0x%llx), .hi = UINT64_C(0x%llx)}}, "
-				  ".hi = {.lo = {.lo = UINT64_C(0x%llx), .hi = UINT64_C(0x%llx)}, "
-				  ".hi = {.lo = UINT64_C(0x%llx), .hi = UINT64_C(0x%llx)}}}",
-				  (unsigned long long)w[0], (unsigned long long)w[1], (unsigned long long)w[2],
-				  (unsigned long long)w[3], (unsigned long long)w[4], (unsigned long long)w[5],
-				  (unsigned long long)w[6], (unsigned long long)w[7]);
+				  "{.lo = {.lo = {.lo = %s, .hi = %s}, .hi = {.lo = %s, .hi = %s}}, "
+				  ".hi = {.lo = {.lo = %s, .hi = %s}, .hi = {.lo = %s, .hi = %s}}}",
+				  u_lit(w[0]), u_lit(w[1]), u_lit(w[2]), u_lit(w[3]),
+				  u_lit(w[4]), u_lit(w[5]), u_lit(w[6]), u_lit(w[7]));
 		} else if (wcls_t(t) == 256)
 			sb_printf(b,
-				  "{.lo = {.lo = UINT64_C(0x%llx), .hi = UINT64_C(0x%llx)}, "
-				  ".hi = {.lo = UINT64_C(0x%llx), .hi = UINT64_C(0x%llx)}}",
-				  (unsigned long long)INT_IV(v).w[0], (unsigned long long)INT_IV(v).w[1], (unsigned long long)INT_IV(v).w[2],
-				  (unsigned long long)INT_IV(v).w[3]);
+				  "{.lo = {.lo = %s, .hi = %s}, .hi = {.lo = %s, .hi = %s}}",
+				  u_lit(INT_IV(v).w[0]), u_lit(INT_IV(v).w[1]),
+				  u_lit(INT_IV(v).w[2]), u_lit(INT_IV(v).w[3]));
 		else if (is_wide_t(t))
-			sb_printf(b, "{.lo = UINT64_C(0x%llx), .hi = UINT64_C(0x%llx)}", (unsigned long long)INT_IV(v).w[0],
-				  (unsigned long long)INT_IV(v).w[1]);
+			sb_printf(b, "{.lo = %s, .hi = %s}", u_lit(INT_IV(v).w[0]), u_lit(INT_IV(v).w[1]));
 		else {
 			cv lit = int_lit(INT_IV(v));
 			if (!lit.e)

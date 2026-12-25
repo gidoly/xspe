@@ -3273,13 +3273,12 @@ static void kn_emit_core(fctx *c, L form, L lvar, L body, L capt, lt *it, const 
 		c->ind--;
 		emit(c, "};");
 	}
-	emit(c, "struct ctil_gpu_kernel_desc ctil_kd_ = { %s, %du, %s, %du, UINT64_C(%llu), 1u, %du, 1u, %s_blobs, %du, UINT64_C(0x%llx) };",
+	emit(c, "struct ctil_gpu_kernel_desc ctil_kd_ = { %s, %du, %s, %du, %s, 1u, %du, 1u, %s_blobs, %du, %s };",
 	     gi->nbufs > 0 ? "ctil_bufs_" : "NULL", gi->nbufs, gi->nscalars > 0 ? fmt("%s_sc", fname) : "NULL", gi->nscalars,
-	     (unsigned long long)pf_sum_ops(pf), needs_int64, fname, nblobs, (unsigned long long)(multi_target ? 0 : gpu_lat));
+	     u_dec_lit(pf_sum_ops(pf)), needs_int64, fname, nblobs, u_lit(multi_target ? 0 : gpu_lat));
 	if (multi_target) {
-		emit(c, "switch (CTIL_PASSPLAN_PICK(%s, &ctil_kd_, UINT64_C(%llu), UINT64_C(%llu), UINT64_C(%llu), %uu)) {",
-		     nv, (unsigned long long)cpu_small_mc, (unsigned long long)cpu_wrk_start_mc,
-		     (unsigned long long)cpu_wrk_per_mc, wrk_avail);
+		emit(c, "switch (CTIL_PASSPLAN_PICK(%s, &ctil_kd_, %s, %s, %s, %uu)) {",
+		     nv, u_dec_lit(cpu_small_mc), u_dec_lit(cpu_wrk_start_mc), u_dec_lit(cpu_wrk_per_mc), wrk_avail);
 		emit(c, "case 0: {");
 		c->ind++;
 		if (small_plan == PLAN_LANES)
@@ -3294,14 +3293,14 @@ static void kn_emit_core(fctx *c, L form, L lvar, L body, L capt, lt *it, const 
 		c->ind--;
 		emit(c, "default:");
 		c->ind++;
-		emit(c, "CTIL_GPU_FOR_KERNEL(%s, &%s, %s, &ctil_kd_, UINT64_C(0), UINT64_C(0), UINT64_MAX);",
+		emit(c, "CTIL_GPU_FOR_KERNEL(%s, &%s, %s, &ctil_kd_, 0u, 0u, UINT64_MAX);",
 		     fname, ctx, nv);
 		emit(c, "break;");
 		c->ind--;
 		emit(c, "}");
 	} else {
-		emit(c, "CTIL_GPU_FOR_KERNEL(%s, &%s, %s, &ctil_kd_, UINT64_C(0x%llx), UINT64_C(0x%llx), UINT64_C(0x%llx));",
-		     fname, ctx, nv, (unsigned long long)gpu_launch, (unsigned long long)gpu_per, (unsigned long long)cpu_per);
+		emit(c, "CTIL_GPU_FOR_KERNEL(%s, &%s, %s, &ctil_kd_, %s, %s, %s);",
+		     fname, ctx, nv, u_lit(gpu_launch), u_lit(gpu_per), u_lit(cpu_per));
 	}
 	c->ind--;
 	emit(c, "}");
