@@ -45,3 +45,10 @@ function(xspe_horizon_flags cflags ldflags top lld)
         "-Wl,--no-dynamic-linker,-Bsymbolic,--build-id=none,-z,max-page-size=0x1000,-T,${top}/tools/ctil/resolute/horizon/nro.ld"
         PARENT_SCOPE)
 endfunction()
+
+# the folders that the headers of such a program are in, a kit's and the test's (tests/os/horizon/hzhost)
+function(xspe_horizon_includes out top)
+    set(dirs horizon console common unix screen step)
+    list(TRANSFORM dirs PREPEND ${top}/tools/ctil/resolute/)
+    set(${out} ${dirs} PARENT_SCOPE)
+endfunction()

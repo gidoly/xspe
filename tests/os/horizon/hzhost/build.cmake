@@ -27,7 +27,12 @@ run(${CMAKE_COMMAND} -DCTIL=${CTIL} "-DINPUT=${inputs}"
 xspe_horizon_flags(cflags ldflags ${TOP} ${LD})
 set(defs -DCTIL_PREFIX=kit "-DCTIL_ENV_PREFIX=\"KIT_\"" -DCTIL_ONE_THREAD -DCTIL_WINDOW_NO_VULKAN
     -DCTIL_MEM_WINDOW=16777216u "-DCTIL_AUDIO_HOST=\"none\"" -DCTIL_AUDIO_NONE -DCTIL_INPUT_NONE -DCTIL_FILE_HORIZON_FS -DCTIL_HZ_CODE_MIB=1)
-set(incs -I${rt}/horizon -I${rt}/console -I${rt}/common -I${rt}/unix -I${rt}/screen -I${rt}/window -isystem ${rt}/common/inc)
+xspe_horizon_includes(incs ${TOP})
+list(TRANSFORM incs PREPEND -I)
+list(APPEND incs -I${rt}/window -isystem ${rt}/common/inc)
+# a kit includes step.h, whose questions to the CPU the console has to answer too; this program has no kernel, so no instruction
+file(WRITE ${OUT}/gen/stepgen.h "")
+file(WRITE ${OUT}/genstrict/stepgen.h "")
 
 # NRO, the program with the hzsys.h of the folder GEN; its objects lie there too
 function(program gen nro)

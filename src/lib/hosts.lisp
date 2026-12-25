@@ -256,11 +256,11 @@
 (defhost host-auxv-hwcap ((which u32)) u64
   (progn which 0))
 
-;; normalized 17-bit A64 feature bitmask decoded from AT_HWCAP (H1) and AT_HWCAP2 (H2)
+;; normalized 23-bit A64 feature bitmask decoded from AT_HWCAP (H1) and AT_HWCAP2 (H2)
 (defhost host-a64-features-from-hwcap ((h1 u64) (h2 u64)) u64
   (progn h1 h2 0))
 
-;; normalized 17-bit A64 feature bitmask of the running CPU (0 outside Linux/Android AArch64)
+;; normalized 23-bit A64 feature bitmask of the running CPU (0 where the system says nothing of it)
 (defhost host-a64-features () u64
   0)
 

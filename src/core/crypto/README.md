@@ -56,7 +56,8 @@ To put another kernel in this form:
    stand in one list, `(define-step name (32 (a b c d) (e f g h)) ...)`, and the body is a pure function of them. A list
    that begins with a number has words of that width, `(8 x0 ... x15)`; a width that no lane has says how large the words
    are, `(5 y0 ... y15)`. A step whose words all stand alone may be an instruction on general registers too. `(if-step
-   name form other)` is for work that goes another way with the instruction: SHA-1's rounds take E by itself or summed.
+   name form other)` is for work that goes another way with the instruction, of one step or of a list of them: SHA-1's
+   rounds take E by itself or summed. It stands in a step's body, never in a macro's template, where a Lisp may hide it.
 3. Add the file with the steps to `XSPE_STEPS` (`src/files.cmake`), and look at what the build found:
    `<build>/gen/stepspl.lisp`, or `core_steps`, which prints it for x86 and A64 both, with planted faults.
 4. Add the kernel to `core_steps` and to `lower_lib_steps`, with published vectors and random lengths and addresses.

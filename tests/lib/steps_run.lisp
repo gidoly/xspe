@@ -94,25 +94,25 @@
      (and ,@(loop for i below words collect `(= (aref ,h ,i) ,(parse-integer hex :start (* 8 i) :end (* 8 (+ i 1)) :radix 16))))))
 
 (defun run-cpu-has-p (leaf reg x86 a64)
-  "1 when this CPU has all the bits X86 of CPUID's LEAF in the register REG, or on A64 all the bits A64 of AT_HWCAP"
-  (declare (type u32 leaf reg x86 a64))
-  (cond ((= 1 (host-cpuid-ok)) (if (= x86 (logand x86 (the u32 (host-cpuid leaf 0 reg)))) 1 0))
-        ((= 1 (host-auxv-ok)) (if (= a64 (logand a64 (host-auxv-hwcap 0))) 1 0))
-        (t 0)))
+  "1 when this CPU has all the bits X86 of CPUID's LEAF in the register REG, or on A64 all the bits A64 of HOST-A64-FEATURES"
+  (declare (type u32 leaf reg x86) (type u64 a64))
+  (if (= 1 (host-cpuid-ok))
+      (if (and (>= (the u32 (host-cpuid 0 0 0)) leaf) (= x86 (logand x86 (the u32 (host-cpuid leaf 0 reg))))) 1 0)
+      (if (and (/= a64 0) (= a64 (logand a64 (host-a64-features)))) 1 0)))
 
-(defmacro runs-the-hosts (kernel has)
-  "whether KERNEL goes the way of the host's instructions (define-kernel's NAME/WAY) where the CPU has them, which HAS says;
-   true where the kit's C compiler takes none"
-  `(or (= 0 ,has) (= 0 (core::host-step-asm)) (= 1 (,(find-symbol (format nil "~A/WAY" kernel) (symbol-package kernel))))))
+(defmacro runs-the-hosts (kernel &rest has)
+  "whether KERNEL goes the way of the host's instructions (define-kernel's NAME/WAY) where the CPU has them, which each of HAS
+   says; true where the kit's C compiler takes none"
+  `(or (= 0 (logand ,@has)) (= 0 (core::host-step-asm)) (= 1 (,(find-symbol (format nil "~A/WAY" kernel) (symbol-package kernel))))))
 
 (define-entry main "main" ()
   (stage-reset)
   (let ((buf (stage-alloc #x200100)) (all (stage-alloc 16384)) (out (stage-alloc 64)) (tail (stage-alloc 64)))
     (declare (type u32 buf all out tail))
-    ;; SHA (leaf 7) with SSSE3 and SSE4.1; SHA1, SHA2 of AT_HWCAP
+    ;; SHA (leaf 7) with SSSE3 and SSE4.1; bits 21 and 20 of HOST-A64-FEATURES, SHA2 and SHA1
     (run-check "a CPU with the instructions of a kernel runs them"
-      (runs-the-hosts sha256-blocks (logand (run-cpu-has-p 7 1 #x20000000 #x40) (run-cpu-has-p 1 2 #x80200 0)))
-      (runs-the-hosts sha1-blocks (logand (run-cpu-has-p 7 1 #x20000000 #x20) (run-cpu-has-p 1 2 #x80200 0))))
+      (runs-the-hosts sha256-blocks (run-cpu-has-p 7 1 #x20000000 #x200000) (run-cpu-has-p 1 2 #x80200 #x200000))
+      (runs-the-hosts sha1-blocks (run-cpu-has-p 7 1 #x20000000 #x100000) (run-cpu-has-p 1 2 #x80200 #x100000)))
     (run-check "sha256, the published vectors"
       (message-is sha256-message buf out "" "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
       (message-is sha256-message buf out "abc" "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")

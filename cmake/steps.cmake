@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The steps of the kernels that have one text for every host (src/core/step.lisp), as the build host runs them: XSPE_STEP_PLANS
-# and XSPE_STEP_H (cmake/hosthw.cmake).
+# (cmake/hosthw.cmake).
 include_guard(GLOBAL)
 include(${CMAKE_CURRENT_LIST_DIR}/hosthw.cmake)
 

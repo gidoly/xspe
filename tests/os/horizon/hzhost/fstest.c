@@ -9,6 +9,7 @@
 #include "horizon.h"
 #include "concodes.h"
 #include "setting.h"
+#include "step.h"
 
 #define STR2(x) #x
 #define STR(x) STR2(x)
@@ -129,6 +130,10 @@ void CTIL_N(main)(void)
 			CTIL_N(trap)("stopped as asked", "fstest.c");
 		__asm__ __volatile__("udf #0");
 	}
+
+	/* a kernel's question to the CPU (step.h): nothing is known of it here, so its text runs */
+	CHECK(CTIL_N(host_step_has)(1, 7, 0, 1, 29) == 0 && CTIL_N(host_step_has)(2, 0, 0, 0, 20) == 0);
+	CHECK(CTIL_N(host_step_lane32)(CTIL_N(host_step_lanes32)(1, 2, 3, 4), 2) == 3);
 
 	/* the options' file: --first with its value, and second */
 	CHECK(CTIL_N(host_arg)(0, BACK, 32) == 7 && back_is(BACK, "--first"));

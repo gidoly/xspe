@@ -10,11 +10,12 @@
 ;;;;   2. The same, with one lane X, and with one word X: a lane that answers as a word does may hold it. A lane that
 ;;;;      changes nothing is free. Two words that answer alike (what is only added, in the same round) are tried in turn.
 ;;;;   3. The order that is left is run on random words, all of them different.
-;;;; Before 2 the step's lists are tried as they stand, one for each operand: of words that are alike this is the order
-;;;; that turns no vector, and of a shuffle, whose one word says which other is read, no single lane answers.
+;;;; Before 2 the step's lists are tried as they stand, one for each operand, up the lanes and down them: of words that are
+;;;; alike this is the order that turns no vector, and of a shuffle, whose one word says which other is read, no single lane
+;;;; answers.
 ;;;; What is free afterwards takes the words that lie beside the others (STEP-BESIDE), for the C compiler's sake.
 ;;;; A step whose results no one instruction gives is put together from several (STEP-PLAN: A64's SHA256H gives four of
-;;;; the eight words, SHA256H2 the others), the fewest instructions first, then the fewest bytes.
+;;;; the eight words, SHA256H2 the others), the fewest instructions and operands to put together first, then the fewest bytes.
 ;;;;
 ;;;; What is found is a fact of samples, not a proof: a step and an instruction that differ on few values only
 ;;;; (one in 2^20, say) are the same here. tests/core/steps.lisp says what each host's steps are, on many more samples.
@@ -129,7 +130,11 @@
           (let* ((regs (remove-if (lambda (o) (same-name-p (third o) 'imm)) ops))
                  (out (remove-if-not (lambda (o) (member (fifth o) '(:w :rw))) regs))
                  (imms (loop for o in ops when (same-name-p (third o) 'imm) collect (cons (first o) (ash 1 (min 8 (fourth o)))))))
+            ;; a result in one register whatever the fields say, and an immediate that the CPU extends by its sign, have no
+            ;; place in STEP-INSN-C
             (if (and (= (length out) 1) (or (same-name-p (third (car out)) 'vec) (>= (fourth (car out)) 32))
+                     (not (getf (cdddr (cddr (car out))) :fixed))
+                     (notany (lambda (o) (and (same-name-p (third o) 'imm) (getf (cdddr (cddr o)) :sext))) ops)
                      (every (lambda (o) (or (and (same-name-p (third o) 'vec) (eql (fourth o) 128))
                                             (and (same-name-p (third o) 'gpr) (not (getf (cdddr (cddr o)) :fixed)))))
                             regs))
@@ -207,13 +212,13 @@
   (defun step-places (step)
     "the lists of STEP's words, each as the numbers of its words"
     (let ((p -1)) (mapcar (lambda (g) (mapcar (lambda (x) (declare (ignore x)) (incf p)) g)) (step-groups step))))
-  (defun step-parts (step lanes)
-    "STEP's lists as they fill an operand of LANES, (width . how many): from one's start, or from where another operand ends,
-     with nil for each lane behind its end"
+  (defun step-parts (step lanes down)
+    "STEP's lists as they fill an operand of LANES, (width . how many), up the lanes or DOWN them: from one's start, or from
+     where another operand ends, with nil for each lane behind its end"
     (loop for g in (step-places step)
           when (= (step-lane-width (nth (car g) (step-widths step))) (car lanes))
             append (loop while g
-                         collect (loop repeat (cdr lanes) collect (pop g)))))
+                         collect (let ((part (loop repeat (cdr lanes) collect (pop g)))) (if down (reverse part) part)))))
 
   (defun step-samples (step)
     "what STEP does: its results that are no copy of a word, those that are ((q . p) ...), and its answers to the probes:
@@ -305,7 +310,7 @@
                    "whether the words AT, one for each lane or NIL, give the results OUT on the test words, whatever is in
                     the lanes that have none"
                    (every (lambda (ws os)
-                            (let ((r (run (mapcar (lambda (p b) (if p (nth p ws) (step-random b))) at bits))))
+                            (let ((r (run (mapcar (lambda (p w) (if p (nth p ws) (step-random w))) at cells))))
                               (and r (every (lambda (o) (eql (nth (cdr o) r) (nth (car o) os))) out))))
                           tests outs))
                  (try (rest out at skip)
@@ -341,23 +346,25 @@
                    (let ((left :all))
                      (loop for ws in tests for os in outs
                            while left
-                             do (let ((r (run (mapcar (lambda (p b) (if p (nth p ws) (step-random b))) at bits))))
+                             do (let ((r (run (mapcar (lambda (p w) (if p (nth p ws) (step-random w))) at cells))))
                                   (flet ((same (q j) (and r (eql (nth j r) (nth q os)))))
                                     (setq left (if (eq left :all)
                                                    (loop for q in wanted append (loop for j below (cdr result) when (same q j) collect (cons q j)))
                                                    (remove-if-not (lambda (e) (same (car e) (cdr e))) left))))))
                      (loop for q in wanted for e = (or (find (cons q q) left :test #'equal) (assoc q left)) when e collect e)))
-                 (as-listed (left at best)
+                 (as-listed (left at best down)
                    "the words AT and the results they give, the most of all ways to take each operand of LEFT as a part of one of
-                    the step's lists as it stands; BEST, one before, when none gives more"
+                    the step's lists as it stands, or all of them DOWN their lanes; BEST, one before, when none gives more"
                    (if (null left)
                        (let ((out (gives at))) (if (> (length out) (length (cdr best))) (cons at out) best))
-                       (dolist (part (step-parts step (car left)) best)
-                         (unless (member (car part) at) (setq best (as-listed (cdr left) (append at part) best))))))
+                       (dolist (part (step-parts step (car left) down) best)
+                         (unless (some (lambda (p) (and p (member p at))) part)
+                           (setq best (as-listed (cdr left) (append at part) best down))))))
                  (fit (at out) (cons (loop for (nil . n) in shape collect (loop repeat n collect (pop at))) out)))
           (let ((base (mapcar (lambda (pr) (run (alike (first pr)))) probes)))
             (when (some (lambda (q) (lane-of q base)) wanted)
-              (let ((listed (as-listed shape nil nil)))
+              (let ((listed (as-listed shape nil nil nil)))
+                (when (< (length (cdr listed)) (length wanted)) (setq listed (as-listed shape nil listed t)))
                 (if (= (length (cdr listed)) (length wanted))
                     (fit (car listed) (cdr listed))
                     (let* ((none (make-list all :initial-element nil))
@@ -465,10 +472,14 @@
                        (setq best try)))))
       (if (consp operand) (cons (car operand) best) operand)))
 
+  (defun step-moves (step operand)
+    "how many lanes of OPERAND, a vector's, do not have the word that comes after their neighbour's in one of STEP's lists"
+    (let ((starts (mapcar #'car (step-places step))))
+      (loop for (a b) on (cdr operand) count (and a b (or (/= b (+ a 1)) (member b starts))))))
+
   (defun step-turned (step fit shape)
-    "how many lanes of FIT's operands (STEP-FIT), of SHAPE, do not have the word that comes after their neighbour's"
-    (loop for lanes in (car fit) for (w . nil) in shape
-          sum (loop for (a b) on (cdr (step-beside step (cons w lanes))) count (and a b (/= b (+ a 1))))))
+    "the STEP-MOVES of FIT's operands (STEP-FIT), of SHAPE, their free lanes filled"
+    (loop for lanes in (car fit) for (w . nil) in shape sum (step-moves step (step-beside step (cons w lanes)))))
 
   (defun step-given (step isa cover samples)
     "for each of STEP's results the lane (call . lane) of the instructions COVER that holds it, or nil"
@@ -493,7 +504,20 @@
                                              (loop for j below (length (car r)) collect j))
                             when j return (cons k (if vector j :all)))))))
 
-  (defun step-insn-cost (isa f) (+ 1000 (or (isa-insn-bytes isa (first f)) 0)))
+  (defun step-lies-p (step operand)
+    "whether OPERAND, a vector's, is words of one of STEP's lists as they lie there, up the lanes or down them: then a kernel
+     has it in a register. All of a hash's instructions take their words the same way round"
+    (let ((words (remove nil (cdr operand))))
+      (some (lambda (g)
+              (flet ((in (g) (loop for l on g thereis (and (>= (length l) (length words)) (every #'eql words l)))))
+                (or (in g) (in (reverse g)))))
+            (step-places step))))
+
+  (defun step-insn-cost (step isa f)
+    "the price of F, one of STEP-FIND's: the instruction, and one more for each operand that the C compiler has to put together
+     before it (STEP-LIES-P); of two alike the shorter one"
+    (+ (* 1000 (+ 1 (count-if (lambda (o) (and (consp o) (not (step-lies-p step (step-beside step o))))) (third f))))
+       (or (isa-insn-bytes isa (first f)) 0)))
 
   (defun step-cover (wanted found cost)
     "the cheapest of FOUND that give every one of WANTED together, or nil"
@@ -511,14 +535,15 @@
     "STEP's plan on ISA (step.lisp) of the instructions FOUND with SAMPLES (STEP-FIND), or nil"
     (destructuring-bind (wanted copies &rest rest) samples
       (declare (ignore rest))
-      (let ((cover (loop for (name imms lanes) in (step-cover wanted found (lambda (f) (step-insn-cost isa f)))
+      (let ((cover (loop for (name imms lanes) in (step-cover wanted found (lambda (f) (step-insn-cost step isa f)))
                          collect (list name imms (mapcar (lambda (o) (step-beside step o)) lanes)))))
         (when cover
           (list :calls (loop for (name imms lanes) in cover
                              collect (cons (if imms (cons name imms) name) lanes))
                 ;; a word that is only passed on comes from beside the others where an instruction gives it too
                 :outs (loop for given in (step-given step isa cover samples) for q from 0
-                            collect (or given (cdr (assoc q copies)))))))))
+                            collect (or given (cdr (assoc q copies))
+                                        (error "step ~A on ~A: no lane of ~S gives result ~D" (step-name step) isa cover q))))))))
 
   (defun step-finds (isa &optional (allowed (constantly t)))
     "((step found samples) ...), what STEP-FIND finds for each of the build's steps, in the order they are defined, among the
@@ -527,8 +552,8 @@
 
   (defun step-plans (isa finds &optional (allowed (constantly t)))
     "((step . plan) ...) of the steps of FINDS (STEP-FINDS) that have one, of those of their instructions that ALLOWED lets
-     through. No cost model is asked: a plan is the fewest instructions, of those the shortest (STEP-INSN-COST), so a CPU
-     whose model has no prices for them has its plans too"
+     through. No cost model is asked: a plan is the fewest instructions and moves, of those the shortest (STEP-INSN-COST), so a
+     CPU whose model has no prices for them has its plans too"
     (loop for (s found samples) in finds
           for plan = (step-plan s isa (remove-if-not (lambda (f) (funcall allowed (find-insn isa (first f)))) found) samples)
           when plan collect (cons (step-name s) plan)))
@@ -651,7 +676,7 @@
 ;; what the instructions of ISA need of a host: NEEDS a function of a DEFINSN, its features beyond those of every host of
 ;; the ISA; HAS whether the build knows that each CPU it is for has a feature; PROBED whether it knows them by asking the CPU
 ;; that it is made on; PROBES how a running program asks for one, ((feature . probe) ...), a probe (:cpuid leaf subleaf
-;; register bit) or (:hwcap word bit) (HOST-STEP-HAS). What needs a feature without a probe is used only where HAS says yes
+;; register bit) or (:a64 bit) (HOST-STEP-HAS). What needs a feature without a probe is used only where HAS says yes
 (defmacro define-step-host (isa &key needs has probed probes)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
      (setq *step-hosts* (acons ',isa (list :needs ,needs :has ,has :probed ,probed :probes ,probes)

@@ -56,12 +56,9 @@
            `(progn
               ,@(loop with k = (sha256-k-list) for i below 64 by 4
                       collect (labels ((w (n) (sha-w (+ i n))) (k (n) (nth (+ i n) k)))
-                                `(multiple-value-bind (k0 k1 k2 k3)
-                                     (if-step sha256-rounds2
-                                         (sha-add4 ,@(mapcar #'w '(0 1 2 3)) ,@(mapcar #'k '(0 1 2 3)))
-                                         (values ,@(loop for n below 4 collect `(sha-sum ,(k n) ,(w n)))))
-                                   (declare (type u32 k0 k1 k2 k3))
-                                   (multiple-value-setq (a b c d e f g hh) (sha256-rounds4 a b c d e f g hh k0 k1 k2 k3))
+                                `(progn
+                                   (multiple-value-setq (a b c d e f g hh)
+                                     (sha256-rounds4-w a b c d e f g hh ,@(mapcar #'w '(0 1 2 3)) ,@(mapcar #'k '(0 1 2 3))))
                                    ,@(when (< i 48)
                                        `((multiple-value-setq (,(w 0) ,(w 1) ,(w 2) ,(w 3))
                                            (sha256-next4 ,@(loop for n below 16 collect (w n))))))))))))

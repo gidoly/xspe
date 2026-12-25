@@ -92,12 +92,15 @@ CTIL_INLINE CTIL_N(u128) CTIL_N(host_step_read)(uint32_t ea)
 
 CTIL_INLINE uint32_t CTIL_N(host_step_asm)(void) { return CTIL_STEP_ASM; }
 
-/* a feature of the CPU that the program runs on (HOST-STEP-HAS): how 1 a bit of CPUID, 2 a bit of AT_HWCAP or AT_HWCAP2 */
+/* a feature of the CPU that the program runs on (HOST-STEP-HAS): how 1 a bit of CPUID, 2 a bit of host_a64_features */
 CTIL_INLINE uint32_t CTIL_N(host_step_has)(uint32_t how, uint32_t leaf, uint32_t sub, uint32_t reg, uint32_t bit)
 {
-	if (how == 1U)
-		return CTIL_N(host_cpuid_ok)() && CTIL_N(host_cpuid)(leaf & 0x80000000U, 0, 0) >= leaf
-			&& ((CTIL_N(host_cpuid)(leaf, sub, reg) >> bit) & 1U);
-	return how == 2U && CTIL_N(host_auxv_ok)() && ((CTIL_N(host_auxv_hwcap)(leaf) >> bit) & 1U);
+#if defined(__x86_64__) || defined(__i386__) || defined(_M_X64)
+	return how == 1U && CTIL_N(host_cpuid_ok)() && CTIL_N(host_cpuid)(leaf & 0x80000000U, 0, 0) >= leaf
+		&& ((CTIL_N(host_cpuid)(leaf, sub, reg) >> bit) & 1U);
+#else
+	(void)leaf, (void)sub, (void)reg;
+	return how == 2U && ((CTIL_N(host_a64_features)() >> bit) & 1U);
+#endif
 }
 #endif

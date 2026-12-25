@@ -57,7 +57,7 @@ uint32_t CTIL_N(host_cpuid)(uint32_t leaf, uint32_t sub, uint32_t reg) { (void)l
 uint64_t CTIL_N(host_xgetbv0)(void) { return 0; }
 #endif
 
-/* Portable AArch64 AT_HWCAP / AT_HWCAP2 -> normalized 18-bit feature mask (matches cmake/hostcpu.c
+/* Portable AArch64 AT_HWCAP / AT_HWCAP2 -> normalized 23-bit feature mask (matches cmake/hostcpu.c
  * and src/isa/arm/a64/model/g4.lisp):
  *   bit  0: fp16     (HWCAP FPHP[9] & ASIMDHP[10])
  *   bit  1: lse      (HWCAP ATOMICS[8])
@@ -76,7 +76,12 @@ uint64_t CTIL_N(host_xgetbv0)(void) { return 0; }
  *   bit 14: mte      (HWCAP2 MTE[18])
  *   bit 15: frintts  (HWCAP2 FRINT[8])
  *   bit 16: dgh      (HWCAP2 DGH[15])
- *   bit 17: lse2     (HWCAP USCAT[25]) */
+ *   bit 17: lse2     (HWCAP USCAT[25])
+ *   bit 18: aes      (HWCAP AES[3])
+ *   bit 19: pmull    (HWCAP PMULL[4])
+ *   bit 20: sha1     (HWCAP SHA1[5])
+ *   bit 21: sha2     (HWCAP SHA2[6])
+ *   bit 22: crc32    (HWCAP CRC32[7]) */
 uint64_t CTIL_N(host_a64_features_from_hwcap)(uint64_t h1, uint64_t h2)
 {
 	uint64_t f = 0;
@@ -99,10 +104,11 @@ uint64_t CTIL_N(host_a64_features_from_hwcap)(uint64_t h1, uint64_t h2)
 	if ((h2 >> 8) & 1ULL) f |= 1ULL << 15;                           /* frintts */
 	if ((h2 >> 15) & 1ULL) f |= 1ULL << 16;                          /* dgh */
 	if ((h1 >> 25) & 1ULL) f |= 1ULL << 17;                          /* lse2 */
+	f |= ((h1 >> 3) & 31ULL) << 18;                                  /* aes, pmull, sha1, sha2, crc32 */
 	return f;
 }
 
-/* Portable macOS / iOS sysctlbyname("hw.optional.arm.FEAT_*") -> normalized 18-bit A64 feature mask.
+/* Portable macOS / iOS sysctlbyname("hw.optional.arm.FEAT_*") -> normalized 23-bit A64 feature mask.
  * HAS_FEAT(name, ctx) returns nonzero when sysctl key NAME is present and nonzero. */
 static inline uint64_t ctil_a64_features_from_apple_probe(int (*has_feat)(const char *, void *), void *ctx)
 {
@@ -129,10 +135,18 @@ static inline uint64_t ctil_a64_features_from_apple_probe(int (*has_feat)(const 
 	if (has_feat("hw.optional.arm.FEAT_FRINTTS", ctx)) f |= 1ULL << 15; /* frintts */
 	if (has_feat("hw.optional.arm.FEAT_DGH", ctx))     f |= 1ULL << 16; /* dgh */
 	if (has_feat("hw.optional.arm.FEAT_LSE2", ctx))    f |= 1ULL << 17; /* lse2 */
+	if (has_feat("hw.optional.arm.FEAT_AES", ctx))     f |= 1ULL << 18; /* aes */
+	if (has_feat("hw.optional.arm.FEAT_PMULL", ctx))   f |= 1ULL << 19; /* pmull */
+	if (has_feat("hw.optional.arm.FEAT_SHA1", ctx))    f |= 1ULL << 20; /* sha1 */
+	if (has_feat("hw.optional.arm.FEAT_SHA256", ctx))  f |= 1ULL << 21; /* sha2 */
+	if (has_feat("hw.optional.arm.FEAT_CRC32", ctx) || has_feat("hw.optional.armv8_crc32", ctx))
+		f |= 1ULL << 22; /* crc32 */
 	return f;
 }
 
 /* Official Windows winnt.h PF_ARM_* feature IDs for IsProcessorFeaturePresent(). */
+#define CTIL_PF_ARM_V8_CRYPTO    30U /* PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE: AES, PMULL, SHA-1 and SHA-256 */
+#define CTIL_PF_ARM_V8_CRC32     31U /* PF_ARM_V8_CRC32_INSTRUCTIONS_AVAILABLE */
 #define CTIL_PF_ARM_V81_ATOMIC   34U /* PF_ARM_V81_ATOMIC_INSTRUCTIONS_AVAILABLE */
 #define CTIL_PF_ARM_V82_DP       43U /* PF_ARM_V82_DP_INSTRUCTIONS_AVAILABLE */
 #define CTIL_PF_ARM_V83_JSCVT    44U /* PF_ARM_V83_JSCVT_INSTRUCTIONS_AVAILABLE */
@@ -144,7 +158,7 @@ static inline uint64_t ctil_a64_features_from_apple_probe(int (*has_feat)(const 
 #define CTIL_PF_ARM_V82_I8MM     66U /* PF_ARM_V82_I8MM_INSTRUCTIONS_AVAILABLE */
 #define CTIL_PF_ARM_V82_FP16     67U /* PF_ARM_V82_FP16_INSTRUCTIONS_AVAILABLE */
 
-/* Portable Windows ARM64 IsProcessorFeaturePresent(PF_ARM_*) -> normalized 18-bit A64 feature mask. */
+/* Portable Windows ARM64 IsProcessorFeaturePresent(PF_ARM_*) -> normalized 23-bit A64 feature mask. */
 static inline uint64_t ctil_a64_features_from_win32_probe(int (*has_pf)(uint32_t, void *), void *ctx)
 {
 	uint64_t f = 0;
@@ -160,6 +174,8 @@ static inline uint64_t ctil_a64_features_from_win32_probe(int (*has_pf)(uint32_t
 	if (has_pf(CTIL_PF_ARM_V82_I8MM, ctx) || has_pf(CTIL_PF_ARM_SVE_I8MM, ctx))
 		f |= 1ULL << 11;                                      /* i8mm */
 	if (has_pf(CTIL_PF_ARM_SVE_BF16, ctx)) f |= 1ULL << 12;  /* bf16 */
+	if (has_pf(CTIL_PF_ARM_V8_CRYPTO, ctx)) f |= 15ULL << 18; /* aes, pmull, sha1, sha2 */
+	if (has_pf(CTIL_PF_ARM_V8_CRC32, ctx)) f |= 1ULL << 22;  /* crc32 */
 	return f;
 }
 

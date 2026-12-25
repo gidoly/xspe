@@ -20,8 +20,10 @@
 ;;;; A width that no lane has (7) says what the words' values can be: they stand in the next lane that holds them. A step
 ;;;; whose words all stand alone, as the first, may be an instruction on general registers as well.
 ;;;;   (define-kernel name (params) body...)   the function NAME, its steps as this build found them
-;;;;   (if-step name form other)               in a kernel or a step: FORM where the build found NAME, else OTHER, for work
-;;;;                                           that the hosts cut in two ways (SHA-1's E, alone or summed)
+;;;;   (if-step name form other)               in a step: FORM where the build found the step NAME, or one of a list of
+;;;;                                           names, else OTHER, for work that the hosts cut in two ways (SHA-1's E, alone
+;;;;                                           or summed). It stands in the text itself: a Lisp may read a macro's template
+;;;;                                           as calls of LIST, in which no form is seen before it is run
 ;;;;
 ;;;; A plan (what the search answers, <build>/gen/stepspl.lisp) is
 ;;;;   (:calls ((insn operand ...) ...)      each instruction and its operands: (width word ...) the words of a vector's
@@ -122,12 +124,15 @@
              (declare (type (unsigned-byte ,w) ,@vars))
              ,@body)))))
 
+  (defun step-any-p (names found) "whether one of NAMES, a step's name or a list of them, is in FOUND"
+    (if (consp names) (some (lambda (n) (member n found)) names) (member names found)))
+
   (defun step-macros (plans)
     "MACROLET's definitions of the steps, each as PLANS has it, and with a plan of the words that they are read from. A step
      that the build found and PLANS has not is one that STEP-PLANS-OF did not see"
     (append (when plans
               `((with-step-words ((w ea &rest vars) &body body) (step-words-form t w ea vars body))
-                (if-step (name form other) (if (member name ',(mapcar #'car plans)) form other))))
+                (if-step (names form other) (if (step-any-p names ',(mapcar #'car *step-plans*)) form other))))
             (mapcar (lambda (s)
                       `(,(step-name s) (&rest args)
                         (let ((s (find-step ',(step-name s))) (plan ',(cdr (assoc (step-name s) plans))))
@@ -139,8 +144,8 @@
 ;; (with-step-words (w ea var ...) body...): the words of W bits at guest EA, as an instruction takes them where there is one
 (defmacro with-step-words ((w ea &rest vars) &body body) (step-words-form nil w ea vars body))
 
-;; (if-step name form other): FORM where the build found the step NAME, else OTHER
-(defmacro if-step (name form other) (declare (ignore name form)) other)
+;; (if-step names form other): FORM where the build found the step NAMES, or one of them, else OTHER
+(defmacro if-step (names form other) (declare (ignore names form)) other)
 
 ;; (define-step name (width param ...) body...): a pure function of words of WIDTH bits, its values words of WIDTH bits.
 ;; A param is a name, or a list of names that lie side by side, before them the bits of each when they are not WIDTH
@@ -164,8 +169,10 @@
     (let ((seen nil) (out nil))
       (labels ((walk (x)
                  (cond ((and (consp x) (eq (car x) 'if-step))
-                        (destructuring-bind (name form other) (cdr x)
-                          (if (assoc name *step-plans*) (progn (walk name) (walk form)) (walk other))))
+                        (unless (= (length x) 4)         ; 'IF-STEP, as a reader has a template that it takes apart
+                          (error "an IF-STEP stands in a macro's template: its place is a step's own text"))
+                        (destructuring-bind (names form other) (cdr x)
+                          (walk (if (step-any-p names (mapcar #'car *step-plans*)) form other))))
                        ((consp x) (walk (car x)) (walk (cdr x)))
                        ((and x (symbolp x) (not (member x seen)) (find x *steps* :key #'step-name))
                         (push x seen)
@@ -178,7 +185,8 @@
 ;; when it is compiled, which is later). With instructions it is there twice, NAME/HOST with the steps as they were found
 ;; and NAME/TEXT without: for a C compiler that cannot take an instruction (tools/xcc), where the choice is a constant,
 ;; and in a build that asks its CPU, once, for one that lacks something; there NAME/FLOOR is the way with the steps that
-;; every CPU has instructions for. (NAME/WAY) says which of them NAME is: 1 HOST, 2 FLOOR, 3 TEXT
+;; every CPU has instructions for. (NAME/WAY) says which of them NAME is: 1 HOST, 2 FLOOR, 3 TEXT. NAME/ASKED keeps the
+;; answer: threads that ask at the same time write the same one
 (defmacro define-kernel (name params &body body)
   (push (list* name params body) *kernels*)
   (let* ((head (loop while (or (stringp (car body)) (and (consp (car body)) (eq (caar body) 'declare))) collect (pop body)))
@@ -202,7 +210,9 @@
                        ,(way `(when (= ,asked 0)
                                 (setq ,asked (cond ((= (host-step-asm) 0) 3)
                                                    ((and ,@(loop for (how . at) in probes
-                                                                 collect `(= 1 (host-step-has ,@(if (eq how :cpuid) `(1 ,@at) `(2 ,(first at) 0 0 ,(second at)))))))
+                                                                 collect `(= 1 (host-step-has ,@(ecase how
+                                                                                                  (:cpuid `(1 ,@at))
+                                                                                                  (:a64 `(2 0 0 0 ,@at)))))))
                                                     1)
                                                    (t ,(if floor 2 3)))))
                              asked))))
@@ -216,7 +226,7 @@
 (defhost host-step-asm () (unsigned-byte 32) 0)
 
 ;; whether the CPU that the program runs on has a feature: HOW 1, bit BIT of register REG (0 EAX to 3 EDX) of CPUID leaf
-;; LEAF, subleaf SUB; 2, bit BIT of Linux's AT_HWCAP (LEAF 0) or AT_HWCAP2 (1). 0 where it cannot be asked
+;; LEAF, subleaf SUB; 2, bit BIT of HOST-A64-FEATURES (lib/hosts.lisp), whatever system says them. 0 where it cannot be asked
 (defhost host-step-has ((how (unsigned-byte 32)) (leaf (unsigned-byte 32)) (sub (unsigned-byte 32)) (reg (unsigned-byte 32))
                         (bit (unsigned-byte 32)))
     (unsigned-byte 32)

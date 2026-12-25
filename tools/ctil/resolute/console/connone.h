@@ -40,6 +40,7 @@ uint32_t CTIL_N(host_code_epoch_kern)(void) { return 0; }
  * refused: the region is full, and nothing ran */
 uint32_t CTIL_N(host_auxv_ok)(void) { return 0; }
 uint64_t CTIL_N(host_auxv_hwcap)(uint32_t which) { (void)which; return 0; }
+uint64_t CTIL_N(host_a64_features)(void) { return 0; }
 uint32_t CTIL_N(host_code_commit_kern)(const uint8_t *buf, uint32_t len) { (void)buf, (void)len; return 0xFFFFFFFFu; }
 uint32_t CTIL_N(host_code_run_mem)(uint32_t entry, uint32_t ea, uint32_t blocks, const uint8_t *rk, uint8_t *iv)
 {

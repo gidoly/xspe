@@ -29,10 +29,16 @@ static void check_u64(const char *name, uint64_t got, uint64_t want)
 
 static void test_a64_hwcap_decode(void)
 {
-	/* Tensor G4 / ARMv9.2 full 18-bit mask (matches src/isa/arm/a64/model/g4.lisp and cmake/hostcpu.c) */
-	check_u64("g4_full", host_a64_features_from_hwcap(0xefffffffULL, 0x805ef3ffULL), 0x3ffffULL);
-	/* Baseline ARMv8.0 */
-	check_u64("v80_base", host_a64_features_from_hwcap(0x000000ffULL, 0ULL), 0ULL);
+	/* Tensor G4 / ARMv9.2 full 23-bit mask (matches src/isa/arm/a64/model/g4.lisp and cmake/hostcpu.c) */
+	check_u64("g4_full", host_a64_features_from_hwcap(0xefffffffULL, 0x805ef3ffULL), 0x7fffffULL);
+	/* Baseline ARMv8.0 (FP, ASIMD, EVTSTRM), and with the crypto and CRC32 extensions (bits 3 to 7), each by itself too */
+	check_u64("v80_base", host_a64_features_from_hwcap(0x00000007ULL, 0ULL), 0ULL);
+	check_u64("v80_crypto_crc", host_a64_features_from_hwcap(0x000000ffULL, 0ULL), 0x1fULL << 18);
+	check_u64("hwcap_aes",   host_a64_features_from_hwcap(1ULL << 3, 0ULL), 1ULL << 18);
+	check_u64("hwcap_pmull", host_a64_features_from_hwcap(1ULL << 4, 0ULL), 1ULL << 19);
+	check_u64("hwcap_sha1",  host_a64_features_from_hwcap(1ULL << 5, 0ULL), 1ULL << 20);
+	check_u64("hwcap_sha2",  host_a64_features_from_hwcap(1ULL << 6, 0ULL), 1ULL << 21);
+	check_u64("hwcap_crc32", host_a64_features_from_hwcap(1ULL << 7, 0ULL), 1ULL << 22);
 	/* ARMv8.2 + FP16 (bits 9&10) + LSE (bit 8) + DotProd (bit 20) */
 	check_u64("v82_fp16_lse_dp", host_a64_features_from_hwcap(0x00100700ULL, 0ULL), 0x23ULL);
 	/* Partial FP16 (only FPHP or only ASIMDHP) must NOT set bit 0 */
@@ -98,14 +104,20 @@ static void test_apple_and_win32_a64_features(void)
 	static const char *const apple_legacy[] = {
 		"hw.optional.neon_fp16", "hw.optional.armv8_1_atomics", NULL
 	};
-	/* Full 18-bit Apple table */
+	/* The crypto and CRC32 extensions, which each Apple CPU has; CRC32 under its older name too */
+	static const char *const apple_sha1[] = { "hw.optional.arm.FEAT_SHA1", NULL };
+	static const char *const apple_sha2[] = { "hw.optional.arm.FEAT_SHA256", NULL };
+	static const char *const apple_crc_old[] = { "hw.optional.armv8_crc32", NULL };
+	/* Full 23-bit Apple table */
 	static const char *const apple_all[] = {
 		"hw.optional.arm.FEAT_FP16", "hw.optional.arm.FEAT_LSE", "hw.optional.arm.FEAT_RDM",
 		"hw.optional.arm.FEAT_JSCVT", "hw.optional.arm.FEAT_LRCPC", "hw.optional.arm.FEAT_DotProd",
 		"hw.optional.arm.FEAT_FlagM", "hw.optional.arm.FEAT_LRCPC2", "hw.optional.arm.FEAT_PAuth",
 		"hw.optional.arm.FEAT_SVE", "hw.optional.arm.FEAT_SVE2", "hw.optional.arm.FEAT_I8MM",
 		"hw.optional.arm.FEAT_BF16", "hw.optional.arm.FEAT_BTI", "hw.optional.arm.FEAT_MTE",
-		"hw.optional.arm.FEAT_FRINTTS", "hw.optional.arm.FEAT_DGH", "hw.optional.arm.FEAT_LSE2", NULL
+		"hw.optional.arm.FEAT_FRINTTS", "hw.optional.arm.FEAT_DGH", "hw.optional.arm.FEAT_LSE2",
+		"hw.optional.arm.FEAT_AES", "hw.optional.arm.FEAT_PMULL", "hw.optional.arm.FEAT_SHA1",
+		"hw.optional.arm.FEAT_SHA256", "hw.optional.arm.FEAT_CRC32", NULL
 	};
 	/* Windows ARM64 profiles */
 	static const uint32_t win_snapdragon[] = {
@@ -116,6 +128,8 @@ static void test_apple_and_win32_a64_features(void)
 		CTIL_PF_ARM_V81_ATOMIC, CTIL_PF_ARM_SVE, CTIL_PF_ARM_SVE2,
 		CTIL_PF_ARM_SVE_I8MM, CTIL_PF_ARM_SVE_BF16, 0
 	};
+	static const uint32_t win_crypto[] = { CTIL_PF_ARM_V8_CRYPTO, 0 };
+	static const uint32_t win_crc32[] = { CTIL_PF_ARM_V8_CRC32, 0 };
 	static const uint32_t win_empty[] = { 0 };
 
 	check_u64("apple_empty",  ctil_a64_features_from_apple_probe(mock_apple_feat, NULL), 0ULL);
@@ -124,9 +138,14 @@ static void test_apple_and_win32_a64_features(void)
 	check_u64("apple_m4",     ctil_a64_features_from_apple_probe(mock_apple_feat, (void *)apple_m4),
 	          0x01ffULL | (1ULL << 11) | (1ULL << 12) | (1ULL << 13) | (1ULL << 15));
 	check_u64("apple_legacy", ctil_a64_features_from_apple_probe(mock_apple_feat, (void *)apple_legacy), 0x3ULL);
-	check_u64("apple_all18",  ctil_a64_features_from_apple_probe(mock_apple_feat, (void *)apple_all), 0x3ffffULL);
+	check_u64("apple_sha1",   ctil_a64_features_from_apple_probe(mock_apple_feat, (void *)apple_sha1), 1ULL << 20);
+	check_u64("apple_sha2",   ctil_a64_features_from_apple_probe(mock_apple_feat, (void *)apple_sha2), 1ULL << 21);
+	check_u64("apple_crc_old", ctil_a64_features_from_apple_probe(mock_apple_feat, (void *)apple_crc_old), 1ULL << 22);
+	check_u64("apple_all23",  ctil_a64_features_from_apple_probe(mock_apple_feat, (void *)apple_all), 0x7fffffULL);
 
 	check_u64("win_empty",    ctil_a64_features_from_win32_probe(mock_win32_pf, (void *)win_empty), 0ULL);
+	check_u64("win_crypto",   ctil_a64_features_from_win32_probe(mock_win32_pf, (void *)win_crypto), 0xfULL << 18);
+	check_u64("win_crc32",    ctil_a64_features_from_win32_probe(mock_win32_pf, (void *)win_crc32), 1ULL << 22);
 	check_u64("win_snap",     ctil_a64_features_from_win32_probe(mock_win32_pf, (void *)win_snapdragon),
 	          (1ULL << 0) | (1ULL << 1) | (1ULL << 3) | (1ULL << 4) | (1ULL << 5) | (1ULL << 11));
 	check_u64("win_sve2",     ctil_a64_features_from_win32_probe(mock_win32_pf, (void *)win_sve2),

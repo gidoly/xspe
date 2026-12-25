@@ -255,6 +255,11 @@ int main(void)
     F(BIT(h2, 12) || BIT(h2, 14), "bf16");    /* SVE BF16 or AdvSIMD BF16 */
     F(BIT(h2, 17), "bti");
     F(BIT(h2, 18), "mte");
+    F(BIT(h1, 3), "aes");
+    F(BIT(h1, 4), "pmull");
+    F(BIT(h1, 5), "sha1");
+    F(BIT(h1, 6), "sha2");
+    F(BIT(h1, 7), "crc32");
 #undef F
     return 0;
 }
@@ -293,6 +298,11 @@ int main(void)
     F(has_sysctl("hw.optional.arm.FEAT_FRINTTS"), "frintts");
     F(has_sysctl("hw.optional.arm.FEAT_DGH"), "dgh");
     F(has_sysctl("hw.optional.arm.FEAT_LSE2"), "lse2");
+    F(has_sysctl("hw.optional.arm.FEAT_AES"), "aes");
+    F(has_sysctl("hw.optional.arm.FEAT_PMULL"), "pmull");
+    F(has_sysctl("hw.optional.arm.FEAT_SHA1"), "sha1");
+    F(has_sysctl("hw.optional.arm.FEAT_SHA256"), "sha2");
+    F(has_sysctl("hw.optional.arm.FEAT_CRC32") || has_sysctl("hw.optional.armv8_crc32"), "crc32");
 #undef F
     return 0;
 }
@@ -338,6 +348,11 @@ int main(void)
     F(BIT(h2, 18), "mte");
     F(BIT(h2, 8), "frintts");
     F(BIT(h2, 15), "dgh");
+    F(BIT(h1, 3), "aes");
+    F(BIT(h1, 4), "pmull");
+    F(BIT(h1, 5), "sha1");
+    F(BIT(h1, 6), "sha2");
+    F(BIT(h1, 7), "crc32");
 #undef F
     return 0;
 }
@@ -361,6 +376,12 @@ int main(void)
     F(IsProcessorFeaturePresent(47), "sve2");
     F(IsProcessorFeaturePresent(66) || IsProcessorFeaturePresent(57), "i8mm");
     F(IsProcessorFeaturePresent(52), "bf16");
+    /* PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE is one answer for the four, PF_ARM_V8_CRC32_INSTRUCTIONS_AVAILABLE */
+    F(IsProcessorFeaturePresent(30), "aes");
+    F(IsProcessorFeaturePresent(30), "pmull");
+    F(IsProcessorFeaturePresent(30), "sha1");
+    F(IsProcessorFeaturePresent(30), "sha2");
+    F(IsProcessorFeaturePresent(31), "crc32");
 #undef F
     return 0;
 }

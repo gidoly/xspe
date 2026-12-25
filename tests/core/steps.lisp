@@ -90,10 +90,9 @@
            collect (list :calls (getf plan :calls)
                          :outs (step-subst (getf plan :outs) q (cons (car out) (logxor 1 (cdr out))))))))
 
-(defun plan-turned (plan)
-  "how many lanes of PLAN's operands do not have the word after their neighbour's: each a move between two registers"
-  (loop for call in (getf plan :calls)
-        sum (loop for o in (rest call) when (consp o) sum (loop for (x y) on (rest o) count (and x y (/= y (+ x 1)))))))
+(defun plan-moves (step plan)
+  "how many lanes of PLAN's operands do not have the word after their neighbour's in one of STEP's lists"
+  (loop for call in (getf plan :calls) sum (loop for o in (rest call) when (consp o) sum (step-moves step o))))
 
 (defun check-steps (isa steps plans)
   (format t "~A~%" isa)
@@ -108,7 +107,7 @@
                     (step-name s)
                     (mapcar #'first (getf (cdr (assoc (step-name s) steps)) :calls))
                     (funcall bad plan) (length inputs)
-                    (count-if (lambda (p) (/= 0 (funcall bad p))) faults) (length faults) (plan-turned plan)))))))
+                    (count-if (lambda (p) (/= 0 (funcall bad p))) faults) (length faults) (plan-moves s plan)))))))
 (check-steps "x86" *x86-steps* *x86-plans*)
 (check-steps "a64" *a64-steps* *a64-plans*)
 (loop for (name floor) in `(("x86-64" ,*x86-floor*) ("A64" ,*a64-floor*))
@@ -184,7 +183,8 @@
                    ("znver2, made on it" ,x86 :native :cpu-family 23 :features (:aes :pclmulqdq :sha ,@v3))
                    ("skx, made on it" ,x86 :native :cpu-family 6 :features (:aes :pclmulqdq ,@v4))
                    ("any A64 CPU" ,a64 :dynamic)
-                   ("a Cortex-A73, made on it" ,a64 :native :hwcap #xFF :hwcap2 0))
+                   ("a Cortex-A73, made on it" ,a64 :native :source "native" :features (:aes :pmull :sha1 :sha2 :crc32))
+                   ("an A64 device of these features" ,a64 :dynamic :source "sha2;crc32" :features (:sha2 :crc32)))
             do (kit name isa finds cpu host)))))
 
 (format t "not varied: the state's own place, a message over the end of a guest page, a CPU (lower_lib_steps)~%")

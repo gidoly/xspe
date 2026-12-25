@@ -104,12 +104,16 @@
            (same-set (and (= (length g4-feats) (length model-feats))
                           (every (lambda (f) (member f model-feats)) g4-feats)
                           (every (lambda (f) (member f g4-feats)) model-feats))))
-      (check "a64-hwcap-g4-mask" (= g4-mask #x3ffff) g4-mask)
+      (check "a64-hwcap-g4-mask" (= g4-mask #x7fffff) g4-mask)
       (check "a64-hwcap-g4-model-parity" same-set (list g4-feats model-feats)))
 
     (check "a64-hwcap-v80"
-           (and (= (isa.a64::a64-hwcap-feature-mask #x000000ff 0) 0)
-                (null (isa.a64::a64-hwcap-features #x000000ff 0)))
+           (and (= (isa.a64::a64-hwcap-feature-mask #x00000007 0) 0)
+                (null (isa.a64::a64-hwcap-features #x00000007 0)))
+           (isa.a64::a64-hwcap-features #x00000007 0))
+    (check "a64-hwcap-v80-crypto-crc"
+           (and (= (isa.a64::a64-hwcap-feature-mask #x000000ff 0) #x7c0000)
+                (equal (isa.a64::a64-hwcap-features #x000000ff 0) '(:aes :pmull :sha1 :sha2 :crc32)))
            (isa.a64::a64-hwcap-features #x000000ff 0))
     (check "a64-hwcap-v82-dp"
            (and (= (isa.a64::a64-hwcap-feature-mask #x00100700 0) #x23)

@@ -11,9 +11,9 @@
 (eval-when (:compile-toplevel :load-toplevel :execute) (export 'sha-sum))
 (defmacro sha-sum (&rest words) `(wrap 32 (+ ,@words)))
 
-;; four schedule words with their rounds' constants. A kernel names it where the host has the rounds that take the sums in
-;; one register (IF-STEP): a C compiler that is given the four sums makes them in two halves of a register. Where the
-;; rounds are text, each sum is a word's
+;; four schedule words with their rounds' constants. It is named where the host has the rounds that take the sums in one
+;; register (IF-STEP): a C compiler that is given the four sums makes them in two halves of a register. Where the rounds are
+;; text, each sum is a word's
 (define-step sha-add4 (32 (w0 w1 w2 w3) (k0 k1 k2 k3))
   (values (sha-sum w0 k0) (sha-sum w1 k1) (sha-sum w2 k2) (sha-sum w3 k3)))
 
@@ -37,6 +37,15 @@
   (multiple-value-bind (a b c d e f g h) (sha256-rounds2 a b c d e f g h k0 k1 k2 k3)
     (declare (type u32 a b c d e f g h))
     (sha256-rounds2 a b c d e f g h k2 k3 k2 k3)))
+
+;; the same from the schedule words and the constants, which are not summed yet
+(define-step sha256-rounds4-w (32 (a b c d) (e f g h) (w0 w1 w2 w3) (k0 k1 k2 k3))
+  (multiple-value-bind (k0 k1 k2 k3)
+      (if-step (sha256-rounds4 sha256-rounds2)
+          (sha-add4 w0 w1 w2 w3 k0 k1 k2 k3)
+          (values (sha-sum w0 k0) (sha-sum w1 k1) (sha-sum w2 k2) (sha-sum w3 k3)))
+    (declare (type u32 k0 k1 k2 k3))
+    (sha256-rounds4 a b c d e f g h k0 k1 k2 k3)))
 
 ;; 6.2.2 step 1: W16 = sigma1(W14) + W9 + sigma0(W1) + W0, for four words at once. W18 and W19 need W16 and W17
 (defmacro sha256-sigma0 (x) `(logxor (rotr 32 ,x 7) (rotr 32 ,x 18) (ash ,x -3)))

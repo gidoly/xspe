@@ -71,7 +71,7 @@
                  (:branch 1 0.5 1 ("B"))
                  (:serialize 20 20 8 ("I" "M") :serializing t))
   :features (:fp16 :lse :lse2 :rdm :jscvt :rcpc :rcpc2 :dotprod :flagm :frintts :pauth :bti :dgh :bf16
-                  :sve :sve2 :i8mm :mte)
+                  :sve :sve2 :i8mm :mte :aes :pmull :sha1 :sha2 :crc32)
   :hwcap #xefffffff
   :hwcap2 #x805ef3ff
   :sve-vl 16

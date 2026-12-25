@@ -16,9 +16,8 @@ set(XSPE_CRCHW_PLANS "")
 set(XSPE_ADLERHW_PLANS "")
 set(XSPE_DECOMPHW_PLANS "")
 set(XSPE_AESGCM_PLANS "")
-# the kernels' steps (src/core/step.lisp) as this build runs them, and the C resolute that has them
+# the kernels' steps (src/core/step.lisp) as this build runs them; the C resolute step has them (cmake/kit.cmake)
 set(XSPE_STEP_PLANS "")
-set(XSPE_STEP_H "")
 
 if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM STREQUAL "dos")
     set(XSPE_AESCTR_PLANS ${XSPE_GEN_DIR}/aesctrpl.lisp)
@@ -28,7 +27,6 @@ if((XSPE_HOST STREQUAL "x86" OR XSPE_HOST STREQUAL "a64") AND NOT XSPE_PLATFORM 
     set(XSPE_DECOMPHW_PLANS ${XSPE_GEN_DIR}/decomphwpl.lisp)
     set(XSPE_AESGCM_PLANS ${XSPE_GEN_DIR}/aesgcmpl.lisp)
     set(XSPE_STEP_PLANS ${XSPE_GEN_DIR}/stepspl.lisp)
-    set(XSPE_STEP_H ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/step/step.h)
     if(CMAKE_C_COMPILER_ID STREQUAL "XCC" OR XSPE_KIT_CC STREQUAL "xcc")
         message(STATUS "The kernels in steps (src/core/step.lisp: SHA-256, SHA-1) are software in this kit, also on a CPU that "
             "has instructions for them: xcc cannot take one (CTIL_STEP_ASM)")
