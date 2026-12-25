@@ -46,6 +46,9 @@ ok reversed depth range sets clip min/max Z: (1048576000 1061158912 1040187392 1
 ok fragment early-z sets MANDATED_EARLY_Z: (1 1)
 ok non-early-z and unbind clear MANDATED_EARLY_Z: (0 0)
 ok subroutines patch bank 1 table and reject unknown fn: (1 268566928 268567056)
+ok nvn-emit-1 uses 4B for <=0x1FFF and 8B for >0x1FFF: (4 8)
+ok compact 8-target PSO emission byte size: 812
+ok compact blend-state target 7 decoded cleanly: (1 16385 17154 4128)
 ok init ZERO_TO_ONE default depth range vp 0 & 14: (1065353216 0 1065353216 0)
 ok init ZERO_TO_ONE default depth range vp 15: (1065353216 0)
 ok init default alpha-func is ogl-always: 519

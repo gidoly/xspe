@@ -34,8 +34,8 @@ ok compute UBO tracking (slots 1, 3, 4): (67108864 512 83886080 256 100663296 12
 ok hook-trap SetViewport negative w: (0 47185920)
 ok hook-trap SetViewport/SetScissor negative origin & extent: (6553600 13107200 0 1310720)
 ok hook-trap SetViewport/SetScissor/SetScissors s32 overflow & 16-bit end clamp: (4288348260 4281794760 4294967295 0 4294967295 0)
-ok null array bind hook-traps emit nothing: 235
-ok null colors SetRenderTargets emits only CT/ZT unbind: 3
+ok null array bind hook-traps emit nothing: 213
+ok null colors SetRenderTargets emits only CT/ZT unbind: 2
 ok deferred binds untouched before submit: (34 0 0)
 ok deferred binds observe post-record guest updates at submit: (2449 2450 135266304 128 136314880)
 ok deferred compute UBO reads post-record range and writes bank 0: (138412032 1024 138412032 1024)

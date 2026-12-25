@@ -146,10 +146,13 @@
   (nvn-emit-word cb (pb-header +pb-inline+ sub method val)))
 
 (defun nvn-emit-1 (cb sub method val)
-  "emit a 1-word increasing method call on subchannel SUB"
+  "emit a 1-word method call on subchannel SUB (inline when VAL <= #x1FFF, else 2-word increasing)"
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) sub method val))
-  (nvn-emit-inc cb sub method 1)
-  (nvn-emit-word cb val))
+  (if (<= val #x1FFF)
+      (nvn-emit-imm cb sub method val)
+      (progn
+        (nvn-emit-inc cb sub method 1)
+        (nvn-emit-word cb val))))
 
 (defun nvn-emit-2 (cb sub method v0 v1)
   "emit a 2-word increasing method call on subchannel SUB"

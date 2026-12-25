@@ -288,7 +288,7 @@
     (trap "nvnCommandBufferBindVertexStreamState" cb 2 0)
     (t-check "null array bind hook-traps emit nothing" *nvn-words-written* w-before)
     (trap "nvnCommandBufferSetRenderTargets" cb 2 0 0 0 0)
-    (t-check "null colors SetRenderTargets emits only CT/ZT unbind" (- *nvn-words-written* w-before) 3))
+    (t-check "null colors SetRenderTargets emits only CT/ZT unbind" (- *nvn-words-written* w-before) 2))
 
   ;; Deferred binds read guest handle/range arrays at submit time, after recording ends
   (let ((d-handles (+ +t-obj-base+ #xA00))

@@ -16,7 +16,7 @@ ok clear texture: rect, mask and UI values: (4 2 16 8 15 T T 5 17 34 51 68)
 ok clear texture: depth/stencil format, values, mask and zt-select restore: (20 1056964608 90 3 0)
 ok clear texture: MME shadow RAM restored RT and clear colour: (T 128 64 213 1 8388608 17 68)
 ok timestamp top counter report/clear: (0 0)
-ok work null/empty guards emit nothing: 319
+ok work null/empty guards emit nothing: 305
 lookups: 39 names, 0 give 0
 nvn: a mesh draw is work of the Switch 2's GPU: not run
 nvn: push constants are work of the Switch 2's GPU: not run
