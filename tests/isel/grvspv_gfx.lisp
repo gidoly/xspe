@@ -290,3 +290,20 @@
     (error "vs_theta_arrlen OpArrayLength not hoisted to entry block: n=~D at=~D label=~D branch=~D"
            arrlen-n arrlen-at first-label first-branch)))
 (setq *gs-sb-clamp* 0 *gs-sb-readonly* 0 *gs-spvxl* 0)
+
+;; 10. Negative test: high-bit idx (#x40000000) in (shl idx 2) >> 2 MUST NOT be elided (u32 wrap mask #x3FFFFFFF)
+(grv-reset)
+(let* ((s0 (gsg "state0" :imm 0))
+       (st1 (gsg "state0" :imm 1))
+       (idx (gsg "or" (gsg "param" :imm 0) (gsk #x40000000)))
+       (v (gsg "load" st1 (gsg "shl" idx (gsk 2)) :imm 1)))
+  (grv-root (gsg "output" s0 v :imm 0)))
+(let ((nw (gsg-emit "vs_shl2_highbit_no_elide" (gfx-code shade-stage vertex)))
+      (shl-n 0) (shr-n 0) (i 5))
+  (loop while (< i nw) do
+    (let* ((hdr (aref *gs-words* i)) (wc (ash hdr -16)) (op (logand hdr #xFFFF)))
+      (when (= op 196) (incf shl-n)) ; OpShiftLeftLogical
+      (when (= op 194) (incf shr-n)) ; OpShiftRightLogical
+      (setq i (+ i (max 1 wc)))))
+  (unless (and (= shl-n 1) (= shr-n 1))
+    (error "vs_shl2_highbit_no_elide mis-elided high-bit shift: shl=~D shr=~D" shl-n shr-n)))

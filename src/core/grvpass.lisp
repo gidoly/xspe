@@ -5974,16 +5974,23 @@
     merged))
 
 (defun grv-p-shl2-base (a)
-  "If node A is (shl idx (const 2)), return IDX; otherwise +GRV-NONE+."
+  "If node A is u32 (shl idx (const 2)) with bits 30..31 of IDX proven 0, return IDX; else +GRV-NONE+."
   (declare (type u32 a))
-  (if (and (= (aref *grv-kind* a) (grv-kind "shl"))
+  (if (and (= (aref *grv-type* a) +grv-u32+)
+           (= (aref *grv-kind* a) (grv-kind "shl"))
            (grv-const-p (grv-arg-of a 1))
            (= (grv-imm-of (grv-arg-of a 1)) 2))
-      (grv-arg-of a 0)
+      (let ((base (grv-arg-of a 0)))
+        (declare (type u32 base))
+        (if (and (= (aref *grv-type* base) +grv-u32+)
+                 (or (<= (aref *grv-p-umax* base) #x3FFFFFFF)
+                     (= (logand (aref *grv-p-k0* base) #xC0000000) #xC0000000)))
+            base +grv-none+))
       +grv-none+))
 
 (defun grv-p-absorb-word-addr ()
-  "Mark constant and (shl idx 2) byte addresses absorbed when every live use is a load/store address."
+  "Mark constant and safe (shl idx 2) byte addresses absorbed when every live use is a load/store address."
+  (grv-p-bounds)
   (let ((kload (grv-kind "load")) (kstore (grv-kind "store")))
     (declare (type u32 kload kstore))
     (dotimes (x *grv-n*)
