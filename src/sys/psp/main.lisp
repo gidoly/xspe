@@ -15,7 +15,14 @@
 
 (define-state :packages (:sys.psp))
 
-(defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
+(defun apply-options ()
+  (setq *fmt-verbose* (min *opt-log* 3))
+  (sched:sched-conc-set-deterministic (if (= *opt-deterministic* 1) 1 0))
+  (build-case (:threads-host (sched:sched-host-set (if (= *opt-deterministic* 1) 0 1))) (t nil))
+  (sched:sched-conc-ensure-init))
+
+(defun machine-before-save () (core:units-rest) nil)
+(defun machine-before-load () (core:units-rest) nil)
 
 (defun machine-size () (+ 480 (* 65536 272)))
 (defun machine-open () (present:present-video-mode 480 272 480 272) 0)
@@ -60,6 +67,7 @@
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
+  (core:units-rest)
   (hle-say-summary)
   (say 0 "run: instructions " (udec *cpu-insns*) ", imports " (udec *imp-count*) " (" (udec *imp-known*)
        " with an HLE), virtual " (udec (floor *cpu-insns* 222000)) " ms, real " (udec (floor real-us 1000)) " ms")

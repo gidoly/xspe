@@ -64,6 +64,7 @@
 
 (defun display-show ()
   "show the frame buffer through the presenter -> 1, or 0 when nothing was shown"
+  (vita-gxm-sync)
   (let ((w (min *dsp-width* +dsp-width+)) (h (min *dsp-height* +dsp-height+)) (base *dsp-base*))
     (declare (type u32 w h base))
     (when (and (/= base 0) (/= (present:present-color-target-image present:*present* base) 0))

@@ -43,8 +43,13 @@
 (define-state :packages (:sys.vita) :variables (*state-version*))
 (define-state-version 1)
 
+(defun machine-before-save () (core:units-rest) (setq *state-version* 1) nil)
+(defun machine-before-load () (core:units-rest) (setq *state-version* 0) nil)
+
 (defun apply-options ()
-  (setq *fmt-verbose* (min *opt-log* 3) *dsp-hash* (if (= *opt-hashes* 1) 1 0)))
+  (setq *fmt-verbose* (min *opt-log* 3) *dsp-hash* (if (= *opt-hashes* 1) 1 0))
+  (sched:sched-conc-set-deterministic (if (= *opt-deterministic* 1) 1 0))
+  (build-case (:threads-host (sched:sched-host-set (if (= *opt-deterministic* 1) 0 1))) (t nil)))
 
 (defun machine-size () (+ 960 (* 65536 544)))
 (defun machine-open () (present:present-video-mode 960 544 960 544) 0)
@@ -66,7 +71,7 @@
     (cond ((or (<= n 0) (< un 0)) fmt-e-io)
           ((= (vpk-p p (wrap 32 n)) 0)
            (let ((r (vita-load-game p (wrap 32 n) u (wrap 32 un))))
-             (when (= r 0) (vita-start))
+             (when (= r 0) (vita-start) (vita-gxm-thread-start))
              r))
           ((/= un 0)
            (say 0 "vita: --update " (text u (wrap 32 un)) " with the VPK " (text p (wrap 32 n))
@@ -81,7 +86,7 @@
                    (progn
                      (setq *game-fs* 1)
                      (let ((r (vita-load-game g (wrap 32 gn) 0 0)))
-                       (when (= r 0) (vita-start))
+                       (when (= r 0) (vita-start) (vita-gxm-thread-start))
                        r))))))))
 
 (defun machine-run (until)
@@ -97,6 +102,7 @@
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
+  (core:units-rest)
   (when (>= *fmt-verbose* 2) (say-trail))
   (hle-say-summary)
   (gpu-say-status)

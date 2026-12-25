@@ -21,6 +21,7 @@
     #:phys-of #:mem-zero #:mem-realias #:mem-reset #:pages-free-p #:phys-alloc #:al-add #:al-find #:al-free
     ;; the bus (bus.lisp)
     #:bus-say-summary #:ports-say-summary #:ports-reset #:*gpu* #:+gpu-irq-level+ #:hle-interrupt #:gpu-line #:gpu-run #:gpu-vblank #:gpu-reset
+    #:xbox-nv2a-thread-start #:xbox-nv2a-sync
     ;; the loader (xbe.lisp)
     #:*xbe-base* #:*xbe-image-size* #:*xbe-entry* #:*xbe-thunk* #:*xbe-stack* #:*xbe-lba* #:*xbe-file-size*
     #:*xbe-sections* #:*xbe-sec-headers* #:*xbe-cert* #:*xbe-title-id* #:*xbe-tls-start* #:*xbe-tls-end*

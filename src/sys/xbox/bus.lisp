@@ -79,12 +79,20 @@
   (declare (type u32 level) (ignorable level))
   nil)
 
+(defunit xbox-nv2a
+  :body xbox-nv2a-item :items 64 :batch 8 :arity 1
+  :role :compute :work-ns 160000 :switches 1
+  :reads (ram) :writes (fb) :pass-op :gfx-raster
+  :syncs ((nv2a-sync :wait-ns 15000 :late-weight 3))
+  :leaves ((xbox-gpu-irq :once () (hle-interrupt +gpu-irq-level+))))
+(sched:define-unit-stream xbox-nv2a)
+
 (defun gpu-line ()
-  "the GPU's line up: its interrupt level raised"
-  (when (= (isa.nv2a:nv2a-irq *gpu*) 1) (hle-interrupt +gpu-irq-level+))
+  "the GPU's line up: its interrupt level raised (deferred via :LEAVES when on the worker thread)"
+  (when (= (isa.nv2a:nv2a-irq *gpu*) 1) (xbox-gpu-irq))
   nil)
 
-(defun gpu-run ()
+(defun gpu-run-now ()
   "the pusher while it takes words, at most +GPU-RUN-WORDS+ (the rest at the next run), then the line"
   (let ((n 0))
     (declare (type u32 n))
@@ -96,19 +104,34 @@
         (when (>= n +gpu-run-words+) (setq *gpu-runs-cut* (+ *gpu-runs-cut* 1)) (return)))))
   (gpu-line))
 
+(defun xbox-nv2a-item (tag)
+  (declare (type u64 tag) (ignore tag))
+  (gpu-run-now)
+  nil)
+
+(defun gpu-run ()
+  "enqueue a pusher run onto the XBOX-NV2A stream (inline when deterministic / single-core)"
+  (xbox-nv2a-push 0)
+  nil)
+
 (defun gpu-vblank ()
-  "the display's vblank: PCRTC's VBLANK, then the pusher (a flip it waited for), then the line"
+  "the display's vblank: drain in-flight pusher work, set PCRTC's VBLANK, run the pusher, then sync"
+  (xbox-nv2a-sync)
   (isa.nv2a:nv2a-vblank *gpu*)
-  (gpu-run))
+  (gpu-run)
+  (xbox-nv2a-sync)
+  nil)
 
 (defun gpu-mmio-read (off size)
   "a read of the NV2A's BAR at OFF, SIZE bytes"
   (declare (type u32 off size))
+  (xbox-nv2a-sync)
   (isa.nv2a:nv2a-mmio-read *gpu* off size))
 
 (defun gpu-mmio-write (off size v)
   "a write of the NV2A's BAR at OFF; after DMA_PUT, PFIFO or PGRAPH the pusher runs, after any the line"
   (declare (type u32 off size v))
+  (xbox-nv2a-sync)
   (isa.nv2a:nv2a-mmio-write *gpu* off size v)
   (if (or (and (>= off #x800000) (= (logand off #xFFFC) #x40))           ; a channel's DMA_PUT
           (and (>= off #x002000) (< off #x004000))                         ; PFIFO
@@ -118,9 +141,13 @@
   nil)
 
 (defun gpu-reset ()
+  (xbox-nv2a-sync)
+  (xbox-nv2a-stream-reset)
   (isa.nv2a:nv2a-reset *gpu*)
   (setq *gpu-runs-cut* 0 *apu-reads* 0 *apu-writes* 0 *apu-said* 0)
   nil)
+
+(sched:define-unit-runs)
 
 (defconstant +apu-vp-pio-free+ #x20010)   ; [XEMU] apu_regs.h NV1BA0_PIO_FREE, in the VP at 20000h
 

@@ -37,9 +37,17 @@
 (defparameter *gpu-fence-value* (make-array 64 :element-type 'u32 :initial-element 0))
 (defparameter *gpu-fence-due* (make-array 64 :element-type 'u64 :initial-element 0))
 
+(defunit vita-gxm
+  :body vita-gxm-item :items 64 :batch 8 :arity 2
+  :role :compute :work-ns 200000 :switches 1
+  :reads (ram) :writes (fb) :pass-op :gfx-raster
+  :syncs ((gpu-fence :wait-ns 20000 :late-weight 3)))
+(sched:define-unit-stream vita-gxm)
+
 (defun gpu-write-fences (n)
   "write the N oldest fences"
   (declare (type u32 n))
+  (vita-gxm-sync)
   (dotimes (i n)
     (mem-write 32 (aref *gpu-fence-address* i) (aref *gpu-fence-value* i) :le))
   (dotimes (i (- *gpu-fence-count* n))
@@ -213,14 +221,18 @@
       (say 0 ")")))
   nil)
 
-(defun gpu-surface-refused-p (g code w h address)
-  (declare (type sgx g) (type u32 code w h address))
+(defun gpu-surface-refused-msaa-p (msaa code w h address)
+  (declare (type u32 msaa code w h address))
   (let ((why (cond ((not (present:present-vkgfx-color-format-ok-p code)) 0)
-                   ((/= (sgx-target-msaa g) 0) 1)
+                   ((/= msaa 0) 1)
                    ((> (* w h (gxm-format-bytes code)) (* 16 1024 1024)) 2)
                    (t 3))))
     (declare (type u32 why))
     (when (< why 3) (gpu-wb-refused why address) t)))
+
+(defun gpu-surface-refused-p (g code w h address)
+  (declare (type sgx g) (type u32 code w h address))
+  (gpu-surface-refused-msaa-p (sgx-target-msaa g) code w h address))
 
 (defun gpu-load-color (p g)
   (declare (type present:present p) (type sgx g))
@@ -258,24 +270,29 @@
                                          (sgx-stencil-background g) 0 0 (present:pr-pass-width p) (present:pr-pass-height p)))))
   nil)
 
-(defun gpu-present-scene-end (g)
-  (declare (type sgx g))
-  (let* ((vx present:*vkgfx*) (p present:*present*) (address (sgx-color-data g))
+(defun gpu-present-scene-end-vals (address color-stride color-type target-msaa)
+  "scene-end writeback using snapshotted scalar surface fields (never reads *SGX* on worker thread)"
+  (declare (type u32 address color-stride color-type target-msaa))
+  (let* ((vx present:*vkgfx*) (p present:*present*)
          (slot (if (or (= (present:pr-open p) 0) (= address 0)) 0 (present:present-color-target-at p address))))
     (declare (type u32 slot))
     (when (/= slot 0)
       (let* ((i (- slot 1)) (code (aref (present:pr-target-format p) i)) (image (aref (present:pr-target-image p) i))
              (w (aref (present:pr-target-width p) i)) (h (aref (present:pr-target-height p) i))
-             (bytes (gxm-format-bytes code)) (stride (* (max (sgx-color-stride g) w) bytes))
-             (layout (gxm-color-surface-layout (sgx-color-type g) w h bytes)) (rslot (rtcache-slot-of image)))
+             (bytes (gxm-format-bytes code)) (stride (* (max color-stride w) bytes))
+             (layout (gxm-color-surface-layout color-type w h bytes)) (rslot (rtcache-slot-of image)))
         (declare (type u32 i code image w h bytes stride layout rslot))
-        (cond ((gpu-surface-refused-p g code w h address))
+        (cond ((gpu-surface-refused-msaa-p target-msaa code w h address))
               ((/= (present:present-read-image-wait p image w h bytes) 0) (gpu-wb-refused 2 address))
               (t (setf (present:vgx-writebacks vx) (+ (present:vgx-writebacks vx) 1))
                  (present:present-vkgfx-transfer-surface (address code w h bytes stride layout 0 nil x y)
                    (gxm-surface-pixel-address layout address stride x y w h bytes))
                  (when (< rslot (+rtcache-entries+)) (present:rtcache-finish-writeback rslot address)))))))
   nil)
+
+(defun gpu-present-scene-end (g)
+  (declare (type sgx g))
+  (gpu-present-scene-end-vals (sgx-color-data g) (sgx-color-stride g) (sgx-color-type g) (sgx-target-msaa g)))
 
 (defun gpu-key (g stage)
   (declare (type sgx g) (type u32 stage))
@@ -367,6 +384,7 @@
   nil)
 
 (defun gpu-say-status ()
+  (vita-gxm-sync)
   (let* ((vx present:*vkgfx*) (wc (present:vgx-why-count vx)) (c (present:vgx-pc vx)))
     (say 0 "gxmvk: draws " (udec (present:vgx-draws vx)) ", skipped " (udec (present:vgx-skips vx)) " (programs "
          (udec (aref wc 1)) ", data " (udec (aref wc 2)) ", vertices " (udec (aref wc 3)) ", pass " (udec (aref wc 4))
@@ -383,6 +401,13 @@
 
 ;;; ---- the events ----------------------------------------------------------------------------------------
 
+(defun vita-gxm-item (a0 a1)
+  "stream worker body for VITA-GXM: async scene-end writeback from snapshotted surface fields"
+  (declare (type u64 a0 a1))
+  (gpu-present-scene-end-vals (ldb (byte 32 0) a0) (ldb (byte 32 32) a0)
+                              (ldb (byte 32 0) a1) (ldb (byte 32 32) a1))
+  nil)
+
 (defun isa.gxm:gxm-event (g kind)
   (declare (type sgx g) (type u8 kind))
   (cond ((= kind +gxm-event-draw+)
@@ -391,6 +416,7 @@
          (gxm-trace-draw g)
          (gpu-draw g))
         ((= kind +gxm-event-scene-begin+)
+         (vita-gxm-sync)
          (say 2 "gxm: scene " (udec (sgx-scenes g)) " " (udec (sgx-target-width g)) "x" (udec (sgx-target-height g))
               " colour " (hex (sgx-color-data g) 8) " format " (hex (sgx-color-format g) 8) " stride "
               (udec (sgx-color-stride g)) " type " (hex (sgx-color-type g) 8) " depth " (hex (sgx-depth-data g) 8)
@@ -398,5 +424,8 @@
          (gxm-derive g)
          (gpu-present-scene-begin g))
         ((= kind +gxm-event-scene-end+)
-         (gpu-present-scene-end g)))
+         (vita-gxm-push (logior (the u64 (sgx-color-data g)) (ash (the u64 (sgx-color-stride g)) 32))
+                        (logior (the u64 (sgx-color-type g)) (ash (the u64 (sgx-target-msaa g)) 32)))))
   nil)
+
+(sched:define-unit-runs)

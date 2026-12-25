@@ -28,6 +28,8 @@ set(XSPE_MACHINE_MODES hle lle)
 list(GET XSPE_A32_MODELS 0 XSPE_MACHINE_CPU)
 # the network state's sockets (src/lib/net.lisp): sceNet's IDs 1 to 32
 set(XSPE_MACHINE_NET_SOCKETS 32)
+# host worker threads for Vita GXM and audio streams (planned by core:concplan; off on MS-DOS / --deterministic)
+set(XSPE_THREADS_HOST ON)
 set(XSPE_MACHINE_AREAS sys/vita/hle)
 set(XSPE_MACHINE_HLE_AREAS sys/vita/hle)
 # the binary only: the entry

@@ -51,7 +51,13 @@
 ;; the keys the load read and made (loader/crypt.lisp) are left out: a state is a file
 (define-state :packages (:sys.ctr) :except (*v-key* *v-tkey* *ck-gen* *ck-t* *sc-y* *sc-out* *dc-key* *dlc-tkey*))
 
-(defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
+(defun apply-options ()
+  (setq *fmt-verbose* (min *opt-log* 3))
+  (sched:sched-conc-set-deterministic (if (= *opt-deterministic* 1) 1 0))
+  (build-case (:threads-host (sched:sched-host-set (if (= *opt-deterministic* 1) 0 1))) (t nil)))
+
+(defun machine-before-save () (core:units-rest) nil)
+(defun machine-before-load () (core:units-rest) nil)
 
 ;; the top screen above the bottom one, as the console's two LCDs: 400x240 and 320x240, square pixels
 (defun machine-size () (+ 400 (* 65536 480)))
@@ -80,15 +86,19 @@
           (when (and (= rc 0) (> ndn 0)) (setq rc (ctr-lle-load-nand nd ndn)))
           (when (and (= rc 0) (> sdn 0)) (setq rc (ctr-lle-load-sd sd sdn)))
           (when (and (= rc 0) (> otn 0)) (setq rc (ctr-lle-load-otp ot otn)))
+          (when (= rc 0) (ctr-gx-thread-start))
           rc)
         (if (<= n 0)
             fmt-e-io
             (let* ((k (stage-path-arg *opt-keys*)) (kn *path-arg-len*)
                    (u (stage-path-arg *opt-update*)) (un *path-arg-len*)
-                   (d (stage-path-arg *opt-dlc*)) (dn *path-arg-len*))
-              (declare (type u32 k kn u un d dn))
+                   (d (stage-path-arg *opt-dlc*)) (dn *path-arg-len*)
+                   (rc 0))
+              (declare (type u32 k kn u un d dn) (type (signed-byte 32) rc))
               (keys-options k kn)
-              (ctr-boot p (wrap 32 n) u un d dn))))))
+              (setq rc (ctr-boot p (wrap 32 n) u un d dn))
+              (when (= rc 0) (ctr-gx-thread-start))
+              rc)))))
 
 (defun machine-run (until)
   "the CPU to the next vblank, then the vblank"
@@ -113,6 +123,7 @@
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
+  (core:units-rest)
   (if (= *lle-active* 1)
       (ctr-lle-summary real-us)
       (progn

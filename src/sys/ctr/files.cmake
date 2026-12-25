@@ -5,8 +5,11 @@
 # are their own area (kernel/files.cmake); the entry (main.lisp) is XSPE_MACHINE_MAIN.
 # the Mii (src/lib/mii), which the Mii selector uses (service/applets.lisp)
 include(${CMAKE_CURRENT_LIST_DIR}/../../lib/mii/files.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../../core/sched/files.cmake)
 list(APPEND XSPE_LISP
     ${CMAKE_CURRENT_LIST_DIR}/package.lisp
+    ${XSPE_CORE_UNIT}
+    ${XSPE_CORE_UNIT_WINDOWS}
     ${CMAKE_CURRENT_LIST_DIR}/params.lisp
     ${CMAKE_CURRENT_LIST_DIR}/mem.lisp
     ${CMAKE_CURRENT_LIST_DIR}/loader/blz.lisp

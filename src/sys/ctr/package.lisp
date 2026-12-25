@@ -45,7 +45,7 @@
     #:ctr-lle-run #:ctr-lle-peek #:ctr-lle-summary
     ;; the PICA200's functions (gpu.lisp, gpulcd.lisp)
     #:ctr-gpu-io-read32 #:ctr-gpu-io-write32 #:ctr-gpu-reset #:ctr-gx-run #:ctr-lcd-set-fb #:ctr-gpu-vblank
-    #:ctr-gpu-take-irq #:gpu-say-summary
+    #:ctr-gpu-take-irq #:gpu-say-summary #:ctr-gx-thread-start #:ctr-gx-sync
     ;; the Y2R engine (y2r.lisp)
     #:*y2r-in* #:*y2r-out* #:*y2r-rotation* #:*y2r-block* #:*y2r-width* #:*y2r-lines* #:*y2r-alpha* #:*y2r-coef*
     #:*y2r-addr* #:*y2r-unit* #:*y2r-gap* #:*y2r-span* #:*y2r-conversions* #:y2r-standard #:y2r-check #:y2r-convert))

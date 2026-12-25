@@ -176,6 +176,7 @@
   (when (find-package :sys.ctr)
     (let ((tr (intern "PICA-TRIANGLES" :isa.pica))
           (sync (intern "CTR-GPU-SYNC" :sys.ctr))
+          (gx-sync (intern "CTR-GX-SYNC" :sys.ctr))
           (va->pa (intern "CTR-GSP-VA->PA" :sys.ctr))
           (say (intern "CTR-GPU-SAY-HOST" :sys.ctr)))
       `(progn
@@ -186,8 +187,9 @@
            (present-pica-draw g b)
            nil)
          (defun ,sync (va bytes)
-           "write back any dirty targets overlapping [VA, VA+BYTES)"
+           "drain queued GX commands and write back any dirty targets overlapping [VA, VA+BYTES)"
            (declare (type u32 va bytes))
+           (,gx-sync)
            (if (= bytes 0) (present-pica-sync 0 0)
                (let ((pa (,va->pa va))) (unless (= pa 0) (present-pica-sync pa bytes))))
            nil)

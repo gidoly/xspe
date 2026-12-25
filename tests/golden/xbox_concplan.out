@@ -1,0 +1,2 @@
+xbox_concplan: units=1 syncs=1 desktop=:THREAD 2core=:THREAD(2w) 1core=:FIBER dos=:FIBER lv2=:FIBER det=:FIBER PASS
+[exit 0]

@@ -6,6 +6,7 @@ if(XSPE_MACHINE STREQUAL "ctr")
     list(FIND XSPE_LISP ${PROJECT_SOURCE_DIR}/src/sys/ctr/kernel/last.lisp ctr_last)
     if(ctr_last GREATER 0)
         list(SUBLIST XSPE_LISP 0 ${ctr_last} ctr_ipc_in)
+        list(FILTER ctr_ipc_in EXCLUDE REGEX "/(src|gen)/rec/|/src/isel/(a32x86|recplans|guest-a32|x86vec|synth|stoke|search|egraph)")
         find_program(XSPE_PYTHON3 python3)
         add_test(NAME ctr_ipclist
             COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/ctr_ipclist.rsp -DPYTHON=${XSPE_PYTHON3} -DMODE=--ctr-sizes
@@ -17,6 +18,18 @@ if(XSPE_MACHINE STREQUAL "ctr")
         xspe_eval_test(ctr_hidpad ${ctr_ipc_in} ${XSPE_HID_PROVE} ${CMAKE_CURRENT_LIST_DIR}/hidpad.lisp)
         # the sound's 48 kHz blocks: their count, their periods and each frame's two levels (sndout.lisp)
         xspe_eval_test(ctr_sound_out ${ctr_ipc_in} ${PROJECT_SOURCE_DIR}/tests/lib/soundcatch.lisp ${CMAKE_CURRENT_LIST_DIR}/sndout.lisp)
+        # core:concplan verification of CTR's declared :STREAM units (ctr-gx, ctr-audio) across host profiles
+        set(ctr_concplan_in ${ctr_ipc_in})
+        foreach(f ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
+                  ${XSPE_CORE_GRV} ${PROJECT_SOURCE_DIR}/src/isel/hostisa.lisp
+                  ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/platform/unix.lisp
+                  ${PROJECT_SOURCE_DIR}/src/hostisa/platform/dos.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/platform/lv2.lisp
+                  ${PROJECT_SOURCE_DIR}/src/hostisa/conc.lisp)
+            if(NOT "${f}" IN_LIST ctr_concplan_in)
+                list(APPEND ctr_concplan_in ${f})
+            endif()
+        endforeach()
+        xspe_eval_test(ctr_concplan ${ctr_concplan_in} ${CMAKE_CURRENT_LIST_DIR}/concplan.lisp)
     endif()
 endif()
 # The LCDs' glue (src/sys/ctr/gpulcd.lisp, with lcdfix.lisp standing in for the presenter's picture, so no
@@ -24,7 +37,8 @@ endif()
 # shown at a vblank in the picture's layout.
 set(ctr_t ${CMAKE_CURRENT_LIST_DIR})
 set(ctr_src ${PROJECT_SOURCE_DIR}/src/sys/ctr)
-xspe_eval_test(ctr_lcd_fb ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PICA} ${ctr_t}/lcdfix.lisp
+xspe_eval_test(ctr_lcd_fb ${XSPE_CORE} ${XSPE_LIB} ${core_unitwin_sched} ${XSPE_CORE_UNIT} ${XSPE_CORE_UNIT_WINDOWS}
+    ${XSPE_A32} ${XSPE_PICA} ${ctr_t}/lcdfix.lisp
     ${ctr_src}/package.lisp ${ctr_src}/params.lisp ${ctr_src}/mem.lisp ${XSPE_CORE_DEVREG} ${XSPE_CORE_BUSMAP}
     ${ctr_src}/gpu.lisp ${ctr_src}/gpulcd.lisp
     ${ctr_t}/lcdfb.lisp)
@@ -42,7 +56,8 @@ xspe_eval_test(ctr_alias ${ctr_alias} ${ctr_t}/aliasr.lisp)
 xspe_lower_run(lower_ctr_alias ctr_alias ${ctr_alias})
 # 3DS LLE tests (src/sys/ctr/lle): hardware units, dual ARM11/ARM9 + CEVA DSP FIRM lowering, and kit boot
 if(XSPE_MACHINE STREQUAL "ctr" AND XSPE_MODE STREQUAL "lle")
-    set(ctr_lle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${XSPE_A32} ${XSPE_PICA} ${XSPE_CEVA} ${XSPE_CORE_COMMANDS}
+    set(ctr_lle_lisp ${XSPE_CORE} ${XSPE_BUILD_LISP} ${XSPE_LIB} ${core_unitwin_sched} ${XSPE_CORE_UNIT} ${XSPE_CORE_UNIT_WINDOWS}
+        ${XSPE_A32} ${XSPE_PICA} ${XSPE_CEVA} ${XSPE_CORE_COMMANDS}
         ${PROJECT_SOURCE_DIR}/src/dev/dev/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/dev/dev.lisp ${XSPE_CORE_DEVREG}
         ${PROJECT_SOURCE_DIR}/src/dev/irq/gic/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/irq/gic/gic.lisp
         ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/package.lisp ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/i2c.lisp ${PROJECT_SOURCE_DIR}/src/dev/bus/i2c/parts.lisp

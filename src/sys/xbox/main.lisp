@@ -31,7 +31,13 @@
 
 (define-state :packages (:sys.xbox))
 
-(defun apply-options () (setq *fmt-verbose* (min *opt-log* 3)))
+(defun apply-options ()
+  (setq *fmt-verbose* (min *opt-log* 3))
+  (sched:sched-conc-set-deterministic (if (= *opt-deterministic* 1) 1 0))
+  (build-case (:threads-host (sched:sched-host-set (if (= *opt-deterministic* 1) 0 1))) (t nil)))
+
+(defun machine-before-save () (core:units-rest) nil)
+(defun machine-before-load () (core:units-rest) nil)
 
 (defun machine-size () (+ 640 (* 65536 480)))
 ;; EEPROM XC_VIDEO = 0 (no widescreen flag, kernel/misc.lisp): 4:3
@@ -45,7 +51,11 @@
   (apply-options)
   (stage-reset)
   (let* ((p (stage-alloc 4096)) (n (host-arg *opt-image* p 4096)))
-    (if (<= n 0) fmt-e-io (xbox-boot p (wrap 32 n)))))
+    (if (<= n 0)
+        fmt-e-io
+        (let ((r (xbox-boot p (wrap 32 n))))
+          (when (= r 0) (xbox-nv2a-thread-start))
+          r))))
 
 (defun machine-run (until)
   "the CPU to the next vblank, then the vblank"
@@ -64,6 +74,7 @@
 
 (defun machine-summary (real-us)
   (declare (type u64 real-us))
+  (core:units-rest)
   (when (>= *fmt-verbose* 2) (say-trail))
   (hle-say-summary)
   (bus-say-summary)

@@ -7,6 +7,20 @@
 #                     gen/exports.lisp again from nxdk, and it must equal the committed file
 #   gamerun_mafia     a target, not a test: the game run of XSPE_TEST_XBOX_ISO, an XISO the user has
 #                     (game.cmake); nothing of the game is in git
+if(XSPE_MACHINE STREQUAL "xbox")
+    # core:concplan verification of Xbox's declared :STREAM unit (xbox-nv2a) across host profiles
+    set(xbox_concplan_in ${XSPE_LISP})
+    foreach(f ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp ${PROJECT_SOURCE_DIR}/src/isel/package.lisp
+              ${XSPE_CORE_GRV} ${PROJECT_SOURCE_DIR}/src/isel/hostisa.lisp
+              ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/platform/unix.lisp
+              ${PROJECT_SOURCE_DIR}/src/hostisa/platform/dos.lisp ${PROJECT_SOURCE_DIR}/src/hostisa/platform/lv2.lisp
+              ${PROJECT_SOURCE_DIR}/src/hostisa/conc.lisp)
+        if(NOT "${f}" IN_LIST xbox_concplan_in)
+            list(APPEND xbox_concplan_in ${f})
+        endif()
+    endforeach()
+    xspe_eval_test(xbox_concplan ${xbox_concplan_in} ${CMAKE_CURRENT_LIST_DIR}/concplan.lisp)
+endif()
 if(XSPE_MACHINE STREQUAL "xbox" AND TARGET ${XSPE_PREFIX})
     add_test(NAME xbox_kernel
         COMMAND ${CMAKE_COMMAND} -DCC=${CMAKE_C_COMPILER} -DKIT=$<TARGET_FILE:${XSPE_PREFIX}>
