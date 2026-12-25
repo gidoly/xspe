@@ -452,7 +452,7 @@
                                     (frame)
                                     (when (= (present:present-dx12gfx-wb-read img tx ty tw th 0 4 0) 0)
                                       (flush)
-                                      (present:present-wait)
+                                      (present:present-wait 2)
                                       (dev.gpu.nvgpu::mx-do-copy-u32-tile
                                        (tx ty tw th h gva wb bh bd linear-p 0)
                                        present:present-dx12gfx-wb-get))

@@ -607,9 +607,10 @@
     (maybe-prof-present 0)
     rc))
 
-(defun present-wait ()
+(defun present-wait (&optional (site 1))
   "Drain all in-flight presenter queue work (including swapchain creation and present) while preserving any active recording slot."
-  (maybe-prof-wait 1 (host-dx12p-wait)))
+  (declare (type u32 site))
+  (maybe-prof-wait site (host-dx12p-wait)))
 (defun present-flush (p)
   (declare (type present p))
   (present-cmd-lock)
@@ -635,7 +636,7 @@
   "flush queued writeback copies and wait for completion"
   (declare (type present p))
   (present-flush p)
-  (present-wait)
+  (present-wait 3)
   nil)
 
 (defun present-bind-cbv (slot offset)
@@ -2225,7 +2226,7 @@
 (defun present-dx12-gpu-teardown (p custom-rs saved-rs)
   "release DX12 texture/shader/RT/unit caches, restore default texture slots, and release CUSTOM-RS if non-zero"
   (declare (type present p) (type u64 custom-rs saved-rs))
-  (present-wait)
+  (present-wait 4)
   (present-units-reset)
   (gfx-clear-table i (+texcache-entries+) (texcache-image i) host-dx12p-image-free)
   (texcache-reset)
@@ -2454,7 +2455,7 @@
     (declare (type u32 lo hi))
     (when (<= hi lo) (return-from present-dx12-flush-win-wb #xFFFFFFFF))
     (if (= (host-dx12p-read-ssbo lo (- hi lo)) 0)
-        (progn (present-flush p) (present-wait) lo)
+        (progn (present-flush p) (present-wait 1) lo)
         #xFFFFFFFF)))
 
 (defun present-compute-dispatch (p cs-handle gx gy gz cb-mask cb-addrs cb-sizes va-limit has-ssbo has-tex
