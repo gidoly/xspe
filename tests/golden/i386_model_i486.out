@@ -17,7 +17,7 @@ model i486: (:fpu :i486), -march=i486
   fxsr: 0 present, 2 absent
   gfni: 0 present, 3 absent
   hle: 0 present, 1 absent
-  i486: 7 present, 0 absent
+  i486: 10 present, 0 absent
   i686: 0 present, 3 absent
   invpcid: 0 present, 1 absent
   lzcnt: 0 present, 2 absent
@@ -57,5 +57,5 @@ model i486: (:fpu :i486), -march=i486
   xsavec: 0 present, 1 absent
   xsaveopt: 0 present, 1 absent
   xss: 0 present, 2 absent
-679 forms present, 510 absent, 0 failures
+682 forms present, 510 absent, 0 failures
 [exit 0]

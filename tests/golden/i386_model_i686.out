@@ -17,7 +17,7 @@ model i686: (:fpu :i486 :cpuid :cx8 :tsc :msr :cmov :pmc :i686 :pat), -march=pen
   fxsr: 0 present, 2 absent
   gfni: 0 present, 3 absent
   hle: 0 present, 1 absent
-  i486: 7 present, 0 absent
+  i486: 10 present, 0 absent
   i686: 3 present, 0 absent
   invpcid: 0 present, 1 absent
   lzcnt: 0 present, 2 absent
@@ -57,5 +57,5 @@ model i686: (:fpu :i486 :cpuid :cx8 :tsc :msr :cmov :pmc :i686 :pat), -march=pen
   xsavec: 0 present, 1 absent
   xsaveopt: 0 present, 1 absent
   xss: 0 present, 2 absent
-759 forms present, 430 absent, 0 failures
+762 forms present, 430 absent, 0 failures
 [exit 0]

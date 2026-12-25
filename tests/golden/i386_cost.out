@@ -9,7 +9,7 @@ intel486:
   mov.r32.r/m32 on intel486: load, latency 1, reciprocal throughput 1, 1001 units
   bswap.r32 on intel486: alu, latency 1, reciprocal throughput 1, 1001 units
   fldcw.m2byte on intel486: fldcw, latency 4, reciprocal throughput 4, 4004 units
-  759 forms of the model priced, 182 of them as :libm (no class)
+  762 forms of the model priced, 182 of them as :libm (no class)
 p5:
   add.r/m32.r32 on p5: alu, latency 1, reciprocal throughput 0.5, 501 units
   lea.r32.m on p5: lea, latency 1, reciprocal throughput 0.5, 501 units
@@ -21,7 +21,7 @@ p5:
   mov.r32.r/m32 on p5: load, latency 1, reciprocal throughput 0.5, 501 units
   bswap.r32 on p5: alu, latency 1, reciprocal throughput 0.5, 501 units
   fldcw.m2byte on p5: fldcw, latency 8, reciprocal throughput 8, 8008 units
-  759 forms of the model priced, 182 of them as :libm (no class)
+  762 forms of the model priced, 182 of them as :libm (no class)
 p6:
   add.r/m32.r32 on p6: alu, latency 1, reciprocal throughput 0.5, 501 units
   lea.r32.m on p6: lea, latency 1, reciprocal throughput 1, 1001 units
@@ -33,7 +33,7 @@ p6:
   mov.r32.r/m32 on p6: load, latency 3, reciprocal throughput 1, 1003 units
   bswap.r32 on p6: alu, latency 1, reciprocal throughput 0.5, 501 units
   fldcw.m2byte on p6: fldcw, latency 10, reciprocal throughput 10, 10010 units
-  759 forms of the model priced, 182 of them as :libm (no class)
+  762 forms of the model priced, 182 of them as :libm (no class)
 pentm:
   add.r/m32.r32 on pentm: alu, latency 1, reciprocal throughput 0.5, 501 units
   lea.r32.m on pentm: lea, latency 1, reciprocal throughput 1, 1001 units
@@ -45,7 +45,7 @@ pentm:
   mov.r32.r/m32 on pentm: load, latency NIL, reciprocal throughput 1, 1000 units
   bswap.r32 on pentm: alu, latency 1, reciprocal throughput 0.5, 501 units
   fldcw.m2byte on pentm: fldcw, latency NIL, reciprocal throughput 19, 19000 units
-  759 forms of the model priced, 182 of them as :libm (no class)
+  762 forms of the model priced, 182 of them as :libm (no class)
 netburst:
   add.r/m32.r32 on netburst: alu, latency 0.5, reciprocal throughput 0.25, 250 units
   lea.r32.m on netburst: lea, latency 0.5, reciprocal throughput 0.25, 250 units
@@ -57,7 +57,7 @@ netburst:
   mov.r32.r/m32 on netburst: load, latency 2, reciprocal throughput 1, 1002 units
   bswap.r32 on netburst: alu, latency 0.5, reciprocal throughput 0.25, 250 units
   fldcw.m2byte on netburst: fldcw, latency 3, reciprocal throughput 8, 8003 units
-  759 forms of the model priced, 182 of them as :libm (no class)
+  762 forms of the model priced, 182 of them as :libm (no class)
 prescott:
   add.r/m32.r32 on prescott: alu, latency 1, reciprocal throughput 0.25, 251 units
   lea.r32.m on prescott: lea, latency 2.5, reciprocal throughput 0.25, 252 units
@@ -69,7 +69,7 @@ prescott:
   mov.r32.r/m32 on prescott: load, latency 2, reciprocal throughput 1, 1002 units
   bswap.r32 on prescott: alu, latency 1, reciprocal throughput 0.25, 251 units
   fldcw.m2byte on prescott: fldcw, latency NIL, reciprocal throughput 10, 10000 units
-  759 forms of the model priced, 182 of them as :libm (no class)
+  762 forms of the model priced, 182 of them as :libm (no class)
 merom:
   add.r/m32.r32 on merom: alu, latency 1, reciprocal throughput 0.33, 331 units
   lea.r32.m on merom: lea, latency 1, reciprocal throughput 1, 1001 units
@@ -81,6 +81,6 @@ merom:
   mov.r32.r/m32 on merom: load, latency 2, reciprocal throughput 1, 1002 units
   bswap.r32 on merom: alu, latency 1, reciprocal throughput 0.33, 331 units
   fldcw.m2byte on merom: fldcw, latency NIL, reciprocal throughput 10, 10000 units
-  759 forms of the model priced, 182 of them as :libm (no class)
+  762 forms of the model priced, 182 of them as :libm (no class)
 p5: add 501 units, setcc 1001 units
 [exit 0]

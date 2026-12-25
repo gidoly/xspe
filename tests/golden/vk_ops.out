@@ -1,4 +1,4 @@
-machine gfx: state gfx, 448 registers
+machine gfx: state gfx, 453 registers
   primitive-topology count NIL width 8 (primitive topology)
   viewport-x count 16 width 32 (viewport x)
   viewport-count count NIL width 8 (viewport count)
