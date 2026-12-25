@@ -37,4 +37,9 @@ int proc_poll(const int *fds, int n, int timeout_ms, int *ready);
    status, when it returns */
 int proc_exec(char *const argv[]);
 
+/* Windows CreateProcess creation flags for FLAGS, given whether the caller has a console window */
+#define PROC_WIN_CREATE_SUSPENDED 0x00000004UL
+#define PROC_WIN_CREATE_NO_WINDOW 0x08000000UL
+unsigned long proc_win_creation_flags(int flags, int has_console);
+
 #endif

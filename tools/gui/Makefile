@@ -119,6 +119,9 @@ wavetest: tests/wavetest.c wave.o wave.h
 pathtest: tests/pathtest.c port.h prog.h
 	$(CC) $(CFLAGS) -o pathtest tests/pathtest.c
 
+proctest: tests/proctest.c proc.o proc.h
+	$(CC) $(CFLAGS) -o proctest tests/proctest.c proc.o
+
 uitest: tests/uitest.c ui.o uihost.o
 	$(CC) $(CFLAGS) -I. -o uitest tests/uitest.c ui.o uihost.o -lm
 cli.o: cli.c port.h cli.h cmk.h front.h isa.h mach.h $(STATEH)
@@ -196,9 +199,10 @@ check-state: $(STATESRCS) $(STATEOBJS) $(STATEH)
 	sh tests/state.sh ./xmbstate0 `test -f xmbstate1 && echo ./xmbstate1` && \
 		echo 'state: the clone and the builds go where docs/design.md says'
 
-check: xmbtools wavetest pathtest check-state
+check: xmbtools wavetest pathtest proctest check-state
 	./wavetest
 	./pathtest
+	./proctest
 	./xmbtools -P tests/regex.cmake 2>&1 | diff - tests/regex.txt && echo 'regex: the same as cmake'
 	./xmbtools -P tests/relpath.cmake 2>&1 | diff - tests/relpath.txt && echo 'relpath: the same as cmake'
 	./xmbtools -P tests/proc.cmake 2>&1 | grep -v '^\$$ ' | diff - tests/proc.txt && echo 'proc: execute_process the same as cmake'
@@ -234,6 +238,6 @@ check-ui: uitest
 	./uitest | diff -u tests/ui.txt - && echo 'ui: each entry gives what tests/ui.txt says'
 
 clean:
-	rm -f xmb.exe xmb xmbtools xmbstate0 xmbstate1 xmbflat fontgen xspe_icon.h *.o ui.c ctil0 uitest wavetest pathtest
+	rm -f xmb.exe xmb xmbtools xmbstate0 xmbstate1 xmbflat fontgen xspe_icon.h *.o ui.c ctil0 uitest wavetest pathtest proctest
 	rm -rf xmbstate0.dSYM xmbstate1.dSYM
 	rm -rf w64

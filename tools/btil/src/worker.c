@@ -1194,10 +1194,13 @@ DEF(p_worker_fork)
 				ctil_error(form, "%%worker-fork: cannot build the command line of worker %d of %d", k + 1, n);
 			}
 		}
+		DWORD create_flags = CREATE_SUSPENDED;
+		if (!GetConsoleWindow())
+			create_flags |= CREATE_NO_WINDOW;
 		memset(&si, 0, sizeof si);
 		si.cb = sizeof si;
 		memset(&pi, 0, sizeof pi);
-		if (!CreateProcessA(exe, cmdline, NULL, NULL, TRUE, CREATE_SUSPENDED, NULL, NULL, &si, &pi)) {
+		if (!CreateProcessA(exe, cmdline, NULL, NULL, TRUE, create_flags, NULL, NULL, &si, &pi)) {
 			DWORD err = GetLastError();
 			CloseHandle(p_r);
 			CloseHandle(p_w);

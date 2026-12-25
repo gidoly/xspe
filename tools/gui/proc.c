@@ -9,6 +9,14 @@
 
 #include "proc.h"
 
+unsigned long proc_win_creation_flags(int flags, int has_console)
+{
+	unsigned long cf = (flags & PROC_GROUP) ? PROC_WIN_CREATE_SUSPENDED : 0UL;
+	if (!has_console)
+		cf |= PROC_WIN_CREATE_NO_WINDOW;
+	return cf;
+}
+
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #endif
@@ -268,6 +276,9 @@ int proc_exec(char *const argv[])
 #include <io.h>
 #include <windows.h>
 
+typedef char proc_check_suspended[PROC_WIN_CREATE_SUSPENDED == CREATE_SUSPENDED ? 1 : -1];
+typedef char proc_check_no_window[PROC_WIN_CREATE_NO_WINDOW == CREATE_NO_WINDOW ? 1 : -1];
+
 /* the job of each child started with PROC_GROUP, to stop what it started too */
 static struct {
 	HANDLE proc, job;
@@ -358,10 +369,11 @@ Proc proc_start(char *const argv[], const char *dir, int flags, int *out, int *e
 	char *cl = command_line(argv);
 	fflush(stdout);
 	fflush(stderr);
+	DWORD cf = (DWORD)proc_win_creation_flags(flags, GetConsoleWindow() != NULL);
 	/* CreateProcess searches PATH for the first word of the command line when it is given no program name; a
 	   program given by its path is that file */
-	BOOL ok = CreateProcessA(flags & PROC_SEARCH ? NULL : argv[0], cl, NULL, NULL, TRUE,
-				 (flags & PROC_GROUP) ? CREATE_SUSPENDED : 0, NULL, dir && *dir ? dir : NULL, &si, &pi);
+	BOOL ok = CreateProcessA(flags & PROC_SEARCH ? NULL : argv[0], cl, NULL, NULL, TRUE, cf, NULL,
+				 dir && *dir ? dir : NULL, &si, &pi);
 	free(cl);
 	if (wo)
 		CloseHandle(wo);
