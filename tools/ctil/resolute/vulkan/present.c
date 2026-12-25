@@ -206,7 +206,7 @@ struct target {
 			   picture made from its rules one a program, 32 at most: pixelpicture.lisp) */
 #define FRAMES_IN_FLIGHT 2 /* double-buffered command buffers, fences, pools, and retire lists */
 #define QUERY_POOL_CAP 8192 /* occlusion queries per frame-in-flight slot */
-#define RT_POOL_CAP 64u /* recyclable render target count cap */
+#define RT_POOL_CAP 256u /* recyclable render target count cap */
 #define RT_POOL_MAX_BYTES (256ULL << 20) /* 256 MiB device-memory cap for recyclable render targets */
 #define PIPE_CACHE_MAX_BYTES (32u << 20) /* 32 MiB cap for persisted VkPipelineCache blobs */
 

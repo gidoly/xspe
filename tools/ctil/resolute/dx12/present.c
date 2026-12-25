@@ -112,8 +112,8 @@ _Static_assert(DX12P_IN_FLIGHT == 2u, "src/hostisa/gpu/dx12body.lisp has another
 #define DX12P_TEX_STAGE_SIZE (64u * 1024u * 1024u)
 #define DX12P_WRITEBACK_SIZE (16u * 1024u * 1024u)
 #define DX12P_SSBO_SIZE      (64u * 1024u * 1024u)
-#define DX12P_RES_POOL_CAP       64u
-#define DX12P_RES_POOL_MAX_BYTES (256ULL << 20)
+#define DX12P_RES_POOL_CAP       256u
+#define DX12P_RES_POOL_MAX_BYTES (512ULL << 20)
 
 struct dx12p_pool_entry {
 	ID3D12Resource *res;
