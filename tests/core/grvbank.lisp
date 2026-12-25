@@ -280,4 +280,21 @@
   (tb-check (= merged 0) "nested sub-region pass-through dep stops coalescing")
   (tb-check (eq (grv-verify-invariants) t) "invariants hold for nested pass-through dep"))
 
+;; 12. The marks that an earlier graph left change nothing, and the merged γ has its uniform flag
+(dotimes (dirty 2)
+  (dotimes (i 65536) (setf (aref *grv-p-cg-dep* i) dirty (aref *grv-p-cg-mem* i) dirty))
+  (grv-reset)
+  (let* ((f0 (grv "const" :imm 0))
+         (s0 (grv "const" :imm 1))
+         (v0 (grvxl-storage-word f0 s0 (grv "const" :imm 0)))
+         (v1 (grvxl-storage-word f0 s0 (grv "const" :imm 1))))
+    (grv-root (grv "add" v0 v1)))
+  (grv-dead)
+  (grv-uniform)
+  (let ((before (grv-u (aref *grv-root* 0))) (merged (grv-p-coalesce-gammas)))
+    (tb-check (= merged 1) "2 same-bank gammas coalesce whatever marks were left")
+    (tb-check (= (tb-count-live-kind (grv-kind "gamma")) 1) "one gamma is left")
+    (tb-check (= (grv-u (aref *grv-root* 0)) before) "the root is as uniform as before")
+    (tb-check (eq (grv-verify-invariants) t) "invariants hold after marks of an earlier graph")))
+
 (format t "core_grvbank: ~D checks passed~%" *tb-checks*)

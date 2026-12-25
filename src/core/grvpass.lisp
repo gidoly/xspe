@@ -5719,7 +5719,9 @@
   "Find the first coalescable same-predicate pure-gamma group (size >= 2) -> 1 if found, else 0"
   (let ((n *grv-n*) (npures 0) (found 0))
     (declare (type u32 n npures found))
+    ;; no mark of an earlier graph or pass: what a shader gives must not depend on the one before it
     (dotimes (x n)
+      (setf (aref *grv-p-cg-dep* x) 0 (aref *grv-p-cg-mem* x) 0)
       (when (and (< npures 1024) (= (grv-p-pure-gamma-p x) 1))
         (setf (aref *grv-p-cg-pure* x) 1
               (aref *grv-p-cg-pures* npures) x)
@@ -5744,12 +5746,6 @@
                 (return)))
             (setq pj (+ pj 1)))
           (when (= has-peer 1)
-            (let ((c g0))
-              (declare (type u32 c))
-              (loop
-                (when (>= c end) (return))
-                (setf (aref *grv-p-cg-dep* c) 0 (aref *grv-p-cg-mem* c) 0)
-                (setq c (+ c 1))))
             (let ((m 1)
                   (tot (aref *grv-rg-nres* (logand (aref *grv-imm* g0) #xFFFF)))
                   (x (+ g0 1)))
@@ -5787,15 +5783,14 @@
                                       (and (= k (grv-kind "gamma")) (= (aref *grv-p-cg-pure* x) 0)))
                               (return))))))
                 (setq x (+ x 1)))
-              (when (>= m 2)
-                (dotimes (i g0) (setf (aref *grv-p-cg-mem* i) 0))
-                (let ((i end))
-                  (declare (type u32 i))
-                  (loop
-                    (when (>= i n) (return))
-                    (setf (aref *grv-p-cg-mem* i) 0)
-                    (setq i (+ i 1))))
-                (setq *grv-p-cg-n* m *grv-p-cg-reg* r *grv-p-cg-pred* p found 1)))))))
+              (if (>= m 2)
+                  (setq *grv-p-cg-n* m *grv-p-cg-reg* r *grv-p-cg-pred* p found 1)
+                  (let ((c g0)) ; no group: its marks go before the next first member is tried
+                    (declare (type u32 c))
+                    (loop
+                      (when (>= c end) (return))
+                      (setf (aref *grv-p-cg-dep* c) 0 (aref *grv-p-cg-mem* c) 0)
+                      (setq c (+ c 1))))))))))
     (dotimes (i npures) (setf (aref *grv-p-cg-pure* (aref *grv-p-cg-pures* i)) 0))
     found))
 
@@ -5975,6 +5970,7 @@
           (when (/= nr +grv-none+) (grv-root nr))))
       (grv-dead)
       (setq merged (+ merged 1)))
+    (when (> merged 0) (grv-uniform)) ; the rebuilt nodes have no flag yet
     merged))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
