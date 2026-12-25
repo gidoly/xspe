@@ -44,7 +44,7 @@
     #:*sched-until* #:sched-stop-thread #:sched-reset #:sched-expire #:sched-next-deadline #:sched-budget #:sched-slice
     #:sched-loop #:sched-wait-inside #:*sched-in* #:*sched-inside* #:sched-in-code #:sched-in-call
     #:sched-host-mode-p #:sched-host-set #:*sched-host* #:sched-unit-wake #:sched-unit-locked #:sched-stop-world
-    #:sched-resume-world #:*thr-held-core* #:sched-host-core-waiters-p #:sched-host-core-keep-p #:sched-host-quantum #:sched-host-spawn
+    #:sched-resume-world #:*thr-held-core* #:sched-host-core-waiters-p #:sched-host-core-keep-p #:sched-host-quantum #:sched-host-spawn #:sched-host-spawn-unlocked
     #:*sched-spawn-pending* #:sched-spawn-arm #:sched-host-start-needed-p #:sched-ready-p
     #:sched-host-need-yield-p #:sched-host-unlock-step #:sched-host-relock-step #:sched-host-yield-wait
     #:sched-host-wait-multi
@@ -65,7 +65,7 @@
     #:sched-conc-reset #:sched-conc-calibrate #:sched-conc-set-kind-hint #:sched-conc-set-cluster
     #:sched-conc-tier-add #:sched-conc-topology
     #:sched-conc-select-exec #:sched-conc-host-threads #:sched-conc-role-first #:sched-conc-role-end
-    #:sched-conc-pin-thread
+    #:sched-conc-pin-masks #:sched-conc-pin-thread
     #:sched-conc-observe-wait #:sched-conc-pick-sync-way #:sched-conc-sync-spin-budget
     #:sched-conc-use-ntsync-multi-p #:sched-conc-probe-wakes #:sched-conc-probe-worker
     #:sched-conc-lock-slot #:sched-conc-lock-mode

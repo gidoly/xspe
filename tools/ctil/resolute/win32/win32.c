@@ -5537,6 +5537,9 @@ __attribute__((weak)) void CTIL_N(sched_thread)(uint32_t slot)
 
 static CRITICAL_SECTION sched_cs;
 static CONDITION_VARIABLE sched_cv[SCHED_WHO];
+#define SCHED_WAIT_WORDS ((SCHED_WHO + 63) / 64)
+static uint32_t sched_cv_waiters[SCHED_WHO];
+static uint64_t sched_cv_wait_mask[SCHED_WAIT_WORDS];
 #ifdef CTIL_SYNC_NT_RAW
 /* Per-slot kernel semaphores waited directly via ntdll.dll!NtWaitForMultipleObjects.
  * Windows 8+ CRITICAL_SECTION / CONDITION_VARIABLE internally share the single per-thread
@@ -5544,7 +5547,48 @@ static CONDITION_VARIABLE sched_cv[SCHED_WHO];
  * on the same thread; per-slot semaphores avoid that collision while keeping multi-waiter broadcast exact. */
 static HANDLE sched_nt_sem[SCHED_WHO];
 static uint32_t sched_nt_waiters[SCHED_WHO];
+static uint64_t sched_nt_wait_mask[SCHED_WAIT_WORDS];
 static int sched_nt_raw_ok;
+#endif
+
+static unsigned sched_ctz64(uint64_t x)
+{
+#if defined(__GNUC__) || defined(__clang__)
+	return (unsigned)__builtin_ctzll(x);
+#else
+	unsigned n = 0;
+	while ((x & 1u) == 0u) {
+		x >>= 1;
+		n++;
+	}
+	return n;
+#endif
+}
+
+static void sched_cv_waiter_enter(uint32_t who)
+{
+	if (sched_cv_waiters[who]++ == 0)
+		sched_cv_wait_mask[who >> 6] |= (uint64_t)1u << (who & 63u);
+}
+
+static void sched_cv_waiter_leave(uint32_t who)
+{
+	if (sched_cv_waiters[who] > 0 && --sched_cv_waiters[who] == 0)
+		sched_cv_wait_mask[who >> 6] &= ~((uint64_t)1u << (who & 63u));
+}
+
+#ifdef CTIL_SYNC_NT_RAW
+static void sched_nt_waiter_enter(uint32_t who)
+{
+	if (sched_nt_waiters[who]++ == 0)
+		sched_nt_wait_mask[who >> 6] |= (uint64_t)1u << (who & 63u);
+}
+
+static void sched_nt_waiter_leave(uint32_t who)
+{
+	if (sched_nt_waiters[who] > 0 && --sched_nt_waiters[who] == 0)
+		sched_nt_wait_mask[who >> 6] &= ~((uint64_t)1u << (who & 63u));
+}
 #endif
 static INIT_ONCE sched_once = INIT_ONCE_STATIC_INIT;
 static __thread uint32_t sched_self_1;
@@ -5560,7 +5604,12 @@ static BOOL CALLBACK sched_init_cb(PINIT_ONCE once, PVOID param, PVOID *ctx)
 	(void)once;
 	(void)param;
 	(void)ctx;
+#ifdef CTIL_WIN32_9X
 	InitializeCriticalSection(&sched_cs);
+#else
+	if (!InitializeCriticalSectionAndSpinCount(&sched_cs, 4000))
+		InitializeCriticalSection(&sched_cs);
+#endif
 	for (i = 0; i < SCHED_WHO; i++)
 		InitializeConditionVariable(&sched_cv[i]);
 #ifdef CTIL_SYNC_NT_RAW
@@ -5708,15 +5757,15 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 		ctil_ntstatus_t st = 0;
 		uint32_t idx = 0;
 		int rc;
-		sched_nt_waiters[who]++;
+		sched_nt_waiter_enter(who);
 		sched_held = 0;
 		LeaveCriticalSection(&sched_cs);
 		rc = ctil_nt_raw_wait_multiple_status(api, &sched_nt_sem[who], 1, 0,
 						      usec ? usec : UINT64_MAX, &idx, &st);
 		EnterCriticalSection(&sched_cs);
 		sched_held = 1;
-		if (rc != 0 && sched_nt_waiters[who] > 0)
-			sched_nt_waiters[who]--;
+		if (rc != 0)
+			sched_nt_waiter_leave(who);
 		if (rc != -2)
 			return;
 		{
@@ -5728,6 +5777,8 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 					(unsigned long)st);
 			/* Wake every thread already parked on a semaphore before disabling nt_raw
 			 * so none can hang forever once signals switch to CONDITION_VARIABLE. */
+			for (i = 0; i < SCHED_WAIT_WORDS; i++)
+				sched_nt_wait_mask[i] = 0;
 			for (i = 0; i < SCHED_WHO; i++) {
 				if (sched_nt_waiters[i] > 0 && sched_nt_sem[i]) {
 					LONG n = (LONG)sched_nt_waiters[i];
@@ -5743,13 +5794,17 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 	}
 #endif
 	if (!usec) {
+		sched_cv_waiter_enter(who);
 		SleepConditionVariableCS(&sched_cv[who], &sched_cs, INFINITE);
+		sched_cv_waiter_leave(who);
 		return;
 	}
 	ms = (DWORD)((usec + 999u) / 1000u);
 	if (ms == 0)
 		ms = 1;
+	sched_cv_waiter_enter(who);
 	SleepConditionVariableCS(&sched_cv[who], &sched_cs, ms);
+	sched_cv_waiter_leave(who);
 }
 
 void CTIL_N(host_sched_signal)(uint32_t who)
@@ -5759,32 +5814,48 @@ void CTIL_N(host_sched_signal)(uint32_t who)
 #ifdef CTIL_SYNC_NT_RAW
 	if (sched_nt_raw_ok && sched_nt_sem[who]) {
 		if (sched_nt_waiters[who] > 0) {
-			sched_nt_waiters[who]--;
+			sched_nt_waiter_leave(who);
 			ReleaseSemaphore(sched_nt_sem[who], 1, NULL);
 		}
 		return;
 	}
 #endif
-	WakeConditionVariable(&sched_cv[who]);
+	if (sched_cv_waiters[who] > 0)
+		WakeConditionVariable(&sched_cv[who]);
 }
 
 void CTIL_N(host_sched_broadcast)(void)
 {
-	int i;
+	unsigned w;
 #ifdef CTIL_SYNC_NT_RAW
 	if (sched_nt_raw_ok) {
-		for (i = 0; i < SCHED_WHO; i++) {
-			if (sched_nt_waiters[i] > 0 && sched_nt_sem[i]) {
-				LONG n = (LONG)sched_nt_waiters[i];
-				sched_nt_waiters[i] = 0;
-				ReleaseSemaphore(sched_nt_sem[i], n, NULL);
+		for (w = 0; w < SCHED_WAIT_WORDS; w++) {
+			uint64_t m = sched_nt_wait_mask[w];
+			sched_nt_wait_mask[w] = 0;
+			while (m) {
+				unsigned bit = sched_ctz64(m);
+				uint32_t who = (uint32_t)(w * 64u + bit);
+				m &= m - 1u;
+				if (who < SCHED_WHO && sched_nt_waiters[who] > 0 && sched_nt_sem[who]) {
+					LONG n = (LONG)sched_nt_waiters[who];
+					sched_nt_waiters[who] = 0;
+					ReleaseSemaphore(sched_nt_sem[who], n, NULL);
+				}
 			}
 		}
 		return;
 	}
 #endif
-	for (i = 0; i < SCHED_WHO; i++)
-		WakeAllConditionVariable(&sched_cv[i]);
+	for (w = 0; w < SCHED_WAIT_WORDS; w++) {
+		uint64_t m = sched_cv_wait_mask[w];
+		while (m) {
+			unsigned bit = sched_ctz64(m);
+			uint32_t who = (uint32_t)(w * 64u + bit);
+			m &= m - 1u;
+			if (who < SCHED_WHO)
+				WakeAllConditionVariable(&sched_cv[who]);
+		}
+	}
 }
 
 /* ---- Kernel multi-object syncpoint wait via ntdll.dll!NtWaitForMultipleObjects (XSPE_SYNC_HOST=nt_raw) ---- */

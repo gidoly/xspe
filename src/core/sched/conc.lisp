@@ -662,26 +662,35 @@
             end (+ end 1)))
     (if (or (< cores need) (and (= first 0) (= end nc))) first end)))
 
+(defun sched-conc-pin-masks (role)
+  "Under sched_lock: compute (values lo hi) CPU affinity masks for ROLE (+CC-ROLE-*+), or (values 0 0)
+   when pinning is inactive (non-host mode, affinity disabled, or single cluster)."
+  (declare (type (unsigned-byte 32) role))
+  (if (and (sched-host-mode-p)
+           (/= (ccrt-affinity *sched-conc-table*) 0)
+           (> (ccrt-nclusters *sched-conc-table*) 1))
+      (let* ((first (sched-conc-role-first role))
+             (end (sched-conc-role-end first (sched-conc-host-threads)))
+             (i first) (lo 0) (hi 0))
+        (declare (type (unsigned-byte 32) first end i) (type (unsigned-byte 64) lo hi))
+        (loop
+          (when (>= i end) (return))
+          (setq lo (logior lo (aref *sched-conc-cl-mask-lo* i))
+                hi (logior hi (aref *sched-conc-cl-mask-hi* i))
+                i (+ i 1)))
+        (values lo hi))
+      (values 0 0)))
+
 (defun sched-conc-pin-thread (role)
   "Host mode: keep the calling host thread on the clusters for ROLE (+CC-ROLE-*+), the solver's and the next
    slower ones until the run's host threads have a core each (SCHED-CONC-ROLE-END): N busy threads never share
    fewer than N cores while the CPU has others free. Nothing where the host has no affinity or one cluster."
   (declare (type (unsigned-byte 32) role))
-  (when (and (sched-host-mode-p)
-             (/= (ccrt-affinity *sched-conc-table*) 0)
-             (> (ccrt-nclusters *sched-conc-table*) 1))
-    (let* ((first (sched-conc-role-first role))
-           (end (sched-conc-role-end first (sched-conc-host-threads)))
-           (i first) (lo 0) (hi 0))
-      (declare (type (unsigned-byte 32) first end i) (type (unsigned-byte 64) lo hi))
-      (loop
-        (when (>= i end) (return))
-        (setq lo (logior lo (aref *sched-conc-cl-mask-lo* i))
-              hi (logior hi (aref *sched-conc-cl-mask-hi* i))
-              i (+ i 1)))
-      (when (and (or (/= lo 0) (/= hi 0))
-                 (= (host-sched-affinity lo hi) 0))
-        (setq *sched-conc-pinned* (+ *sched-conc-pinned* 1)))))
+  (multiple-value-bind (lo hi) (sched-conc-pin-masks role)
+    (declare (type (unsigned-byte 64) lo hi))
+    (when (and (or (/= lo 0) (/= hi 0))
+               (= (host-sched-affinity lo hi) 0))
+      (setq *sched-conc-pinned* (+ *sched-conc-pinned* 1))))
   nil)
 
 ;;; ---- Live syncpoint observation & spin-vs-futex policy --------------------------------------------------

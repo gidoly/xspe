@@ -206,12 +206,74 @@
       (when (>= (host-sched-start (unit-who u)) 0)
         (setf (aref *unit-host* u) 1)))))
 
+(defun sched-host-pin-unlocked (role caller)
+  "Compute affinity masks for ROLE under sched_lock, run host-sched-affinity unlocked, and re-acquire as CALLER."
+  (declare (type (unsigned-byte 32) role) (type (unsigned-byte 8) caller))
+  (multiple-value-bind (lo hi) (sched-conc-pin-masks role)
+    (declare (type (unsigned-byte 64) lo hi))
+    (when (or (/= lo 0) (/= hi 0))
+      (sched-lock-leave)
+      (let ((rc (host-sched-affinity lo hi)))
+        (declare (type (signed-byte 32) rc))
+        (sched-lock-enter caller)
+        (when (= rc 0)
+          (setq *sched-conc-pinned* (+ *sched-conc-pinned* 1))))))
+  nil)
+
+(defun sched-host-spawn-unlocked (caller)
+  "Start a host thread for each ready thread and unit that has none, releasing sched_lock around
+   host-sched-start (CreateThread/pthread_create) so other threads are never stalled behind OS thread creation."
+  (declare (type (unsigned-byte 8) caller))
+  (unless (sched-host-mode-p)
+    (return-from sched-host-spawn-unlocked (sched-host-spawn)))
+  (let ((saved-cur *thr-current*))
+    (declare (type (unsigned-byte 32) saved-cur))
+    (when (/= *sched-spawn-pending* 0)
+      (setq *sched-spawn-pending* 0)
+      (when (/= *thr-ready-dirty* 0)
+        (sched-ready-bits-sync))
+      (let ((still 0))
+        (declare (type (unsigned-byte 32) still))
+        (dotimes (word (length *thr-ready-bits*))
+          (let ((bits (aref *thr-ready-bits* word)))
+            (declare (type (unsigned-byte 64) bits))
+            (loop while (/= bits 0) do
+              (let ((i (+ (* word 64) (ctz 64 bits))))
+                (declare (type (unsigned-byte 32) i))
+                (setq bits (logand bits (- bits 1)))
+                (if (/= (aref *thr-state* i) thread-ready)
+                    (sched-ready-bit-clear i)
+                    (when (= (aref *thr-host* i) 0)
+                      (setf (aref *thr-host* i) 1)
+                      (sched-lock-leave)
+                      (let ((rc (host-sched-start i)))
+                        (declare (type (signed-byte 32) rc))
+                        (sched-lock-enter caller)
+                        (setq *thr-current* saved-cur)
+                        (when (< rc 0)
+                          (setf (aref *thr-host* i) 0)
+                          (setq still 1)))))))))
+        (when (/= still 0)
+          (setq *sched-spawn-pending* 1))))
+    (os-units-dispatch)
+    (dotimes (u unit-max)
+      (when (and (= (aref *unit-host* u) 0) (os-unit-ready-p u))
+        (setf (aref *unit-host* u) 1)
+        (sched-lock-leave)
+        (let ((rc (host-sched-start (unit-who u))))
+          (declare (type (signed-byte 32) rc))
+          (sched-lock-enter caller)
+          (setq *thr-current* saved-cur)
+          (when (< rc 0)
+            (setf (aref *unit-host* u) 0))))))
+  nil)
+
 (defun sched-host-unit (u)
   "the life of the host thread of unit U: a turn of its code whenever it is
    ready and the run goes on, the lock let go during the code"
   (declare (type (unsigned-byte 32) u))
   (sched-lock-enter +sched-lc-unit+)
-  (sched-conc-pin-thread +cc-role-compute+)
+  (sched-host-pin-unlocked +cc-role-compute+ +sched-lc-unit+)
   (loop
     (cond
       ((/= *sched-stop* sched-stop-running)
@@ -655,7 +717,7 @@
   "the life of the host thread of SLOT"
   (declare (type (unsigned-byte 32) slot))
   (sched-lock-enter +sched-lc-thread+)
-  (sched-conc-pin-thread +cc-role-latency+)
+  (sched-host-pin-unlocked +cc-role-latency+ +sched-lc-thread+)
   (loop
     (let ((state (aref *thr-state* slot)))
       (cond
@@ -704,7 +766,7 @@
                             ;; that call is done (sched-host-weak counted it): what follows any call
                             (setf (aref *thr-weak* slot) 0)
                             (unless (= (aref *thr-weak-stop* slot) 0) (sched-thread-stop slot (aref *thr-weak-stop* slot)))
-                            (sched-host-spawn)
+                            (sched-host-spawn-unlocked +sched-lc-thread+)
                             (when (os-exit-p) (sched-lock-signal thread-max)))
                            ((os-fault-p slot) (sched-thread-stop slot sched-stop-exception))
                            ;; a stopped run: the call waits for the next run, the thread at the loop's start
@@ -713,7 +775,7 @@
                             (setq *sched-steps* (wrap 64 (+ *sched-steps* 1)) *sched-ran* (wrap 64 (+ *sched-ran* 1)))
                             (let ((r (os-call slot)))
                               (unless (= r 0) (sched-thread-stop slot r)))
-                            (sched-host-spawn)
+                            (sched-host-spawn-unlocked +sched-lc-thread+)
                             (when (os-exit-p) (sched-lock-signal thread-max)))
                            (t
                             ;; pure quantum: keep the held virtual core if nobody else is parked for one
@@ -781,7 +843,7 @@
       ;; watchdog then reports the same instruction count, forever)
       (os-tick)
       (sched-expire (clock-now))
-      (sched-host-spawn)
+      (sched-host-spawn-unlocked +sched-lc-loop+)
       (unless (or (sched-ready-p) (os-busy-p))
         (let ((now (clock-now)) (next (sched-next-deadline)))
           (declare (type (unsigned-byte 64) now next))
@@ -793,7 +855,7 @@
       (return))
     (os-tick)
     (sched-expire (clock-now))
-    (sched-host-spawn)
+    (sched-host-spawn-unlocked +sched-lc-loop+)
     ;; asked for between runs, the dump waits for a turn that follows a wait: by then the units the run's start
     ;; woke run again
     (when (= *sched-dump* 2)

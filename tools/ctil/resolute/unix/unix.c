@@ -7981,7 +7981,36 @@ void CTIL_N(sched_thread)(uint32_t slot);
 
 static pthread_mutex_t sched_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t sched_cond[SCHED_WHO];
+#define SCHED_WAIT_WORDS ((SCHED_WHO + 63) / 64)
+static uint32_t sched_waiters[SCHED_WHO];
+static uint64_t sched_wait_mask[SCHED_WAIT_WORDS];
 static pthread_once_t sched_once = PTHREAD_ONCE_INIT;
+
+static unsigned sched_ctz64(uint64_t x)
+{
+#if defined(__GNUC__) || defined(__clang__)
+	return (unsigned)__builtin_ctzll(x);
+#else
+	unsigned n = 0;
+	while ((x & 1u) == 0u) {
+		x >>= 1;
+		n++;
+	}
+	return n;
+#endif
+}
+
+static void sched_waiter_enter(uint32_t who)
+{
+	if (sched_waiters[who]++ == 0)
+		sched_wait_mask[who >> 6] |= (uint64_t)1u << (who & 63u);
+}
+
+static void sched_waiter_leave(uint32_t who)
+{
+	if (sched_waiters[who] > 0 && --sched_waiters[who] == 0)
+		sched_wait_mask[who >> 6] &= ~((uint64_t)1u << (who & 63u));
+}
 
 /* the condition variables wait on the monotonic clock */
 static void sched_init(void)
@@ -8126,13 +8155,17 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 		usec = 16000u;
 #endif
 	if (!usec) {
+		sched_waiter_enter(who);
 		pthread_cond_wait(&sched_cond[who], &sched_lock);
+		sched_waiter_leave(who);
 		return;
 	}
 #if defined(__APPLE__)
 	ts.tv_sec = (time_t)(usec / 1000000u);
 	ts.tv_nsec = (long)(usec % 1000000u) * 1000L;
+	sched_waiter_enter(who);
 	pthread_cond_timedwait_relative_np(&sched_cond[who], &sched_lock, &ts);
+	sched_waiter_leave(who);
 #else
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	ts.tv_sec += (time_t)(usec / 1000000u);
@@ -8141,7 +8174,9 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 		ts.tv_sec++;
 		ts.tv_nsec -= 1000000000L;
 	}
+	sched_waiter_enter(who);
 	pthread_cond_timedwait(&sched_cond[who], &sched_lock, &ts);
+	sched_waiter_leave(who);
 #endif
 #ifdef CTIL_MAIN_PUMP
 	/* with the machine lock let go: the pump lasts as long as a window is dragged or a menu is open. A signal that
@@ -8156,15 +8191,23 @@ void CTIL_N(host_sched_wait)(uint32_t who, uint64_t usec)
 
 void CTIL_N(host_sched_signal)(uint32_t who)
 {
-	if (who < SCHED_WHO)
+	if (who < SCHED_WHO && sched_waiters[who] > 0)
 		pthread_cond_signal(&sched_cond[who]);
 }
 
 void CTIL_N(host_sched_broadcast)(void)
 {
-	int i;
-	for (i = 0; i < SCHED_WHO; i++)
-		pthread_cond_broadcast(&sched_cond[i]);
+	unsigned w;
+	for (w = 0; w < SCHED_WAIT_WORDS; w++) {
+		uint64_t m = sched_wait_mask[w];
+		while (m) {
+			unsigned bit = sched_ctz64(m);
+			uint32_t who = (uint32_t)(w * 64u + bit);
+			m &= m - 1u;
+			if (who < SCHED_WHO)
+				pthread_cond_broadcast(&sched_cond[who]);
+		}
+	}
 }
 
 uint64_t CTIL_N(host_sched_usec)(void)
