@@ -1195,6 +1195,52 @@ int main(int argc, char **argv)
 				goto cleanup;
 			}
 		}
+
+		/* 4c. Regression: depth RT -> DEPTH_READ | PIXEL_SHADER_RESOURCE | NON_PIXEL_SHADER_RESOURCE
+		 *     (id=1331 DIRECT_QUEUE_GENERIC_READ) and newly created RT / depth / copy-dest textures
+		 *     transitioned via enhanced barriers (id=1351 initial layout). */
+		{
+			uint32_t eb_rt = CTIL_N(host_dx12p_image)(32, 32, DX12_FORMAT_R8G8B8A8_UNORM);
+			uint32_t eb_depth = CTIL_N(host_dx12p_image)(32, 32, DX12_FORMAT_D32_FLOAT);
+			uint32_t eb_tex = CTIL_N(host_dx12p_texture)(32, 32, 1, 1, 1, DX12_FORMAT_R8G8B8A8_UNORM, 0);
+			uint64_t eb_rtv = eb_rt ? CTIL_N(host_dx12p_image_view)(eb_rt) : 0u;
+			uint64_t eb_dsv = eb_depth ? CTIL_N(host_dx12p_image_view)(eb_depth) : 0u;
+			if (!eb_rt || !eb_depth || !eb_tex || !eb_rtv || !eb_dsv) {
+				if (eb_tex)
+					CTIL_N(host_dx12p_image_free)(eb_tex);
+				if (eb_depth)
+					CTIL_N(host_dx12p_image_free)(eb_depth);
+				if (eb_rt)
+					CTIL_N(host_dx12p_image_free)(eb_rt);
+				fprintf(stderr, "enhanced-barriers layout/initial-state texture allocation failed\n");
+				goto cleanup;
+			}
+			cl = CTIL_N(host_dx12p_frame_begin)();
+			/* Newly created RT (RENDER_TARGET) -> SHADER_RESOURCE -> COPY_SOURCE -> RENDER_TARGET */
+			CTIL_N(host_dx12_cmd_clear_render_target_view)(cl, eb_rtv, (uint64_t)(uintptr_t)c_enh, 0, 0);
+			CTIL_N(host_dx12p_image_use)(eb_rt, 1);
+			CTIL_N(host_dx12p_image_use)(eb_rt, 2);
+			CTIL_N(host_dx12p_image_use)(eb_rt, 0);
+			/* Newly created depth RT (DEPTH_WRITE) -> DEPTH_READ | PS/NON_PS_SRV (use=1) -> COPY_SOURCE -> DEPTH_WRITE */
+			CTIL_N(host_dx12_cmd_clear_depth_stencil_view)(cl, eb_dsv, 1u, 1.0f, 0u, 0, 0);
+			CTIL_N(host_dx12p_image_use)(eb_depth, 1);
+			CTIL_N(host_dx12p_image_use)(eb_depth, 2);
+			CTIL_N(host_dx12p_image_use)(eb_depth, 0);
+			/* Newly created copy-dest texture (COPY_DEST) -> SHADER_RESOURCE -> COPY_SOURCE -> COPY_DEST */
+			CTIL_N(host_dx12p_image_use)(eb_tex, 1);
+			CTIL_N(host_dx12p_image_use)(eb_tex, 2);
+			CTIL_N(host_dx12p_image_use)(eb_tex, 3);
+			if (CTIL_N(host_dx12p_frame_end)(eb_rt) != 0) {
+				CTIL_N(host_dx12p_image_free)(eb_tex);
+				CTIL_N(host_dx12p_image_free)(eb_depth);
+				CTIL_N(host_dx12p_image_free)(eb_rt);
+				fprintf(stderr, "frame_end (enhanced barriers depth/init-layout regression) failed\n");
+				goto cleanup;
+			}
+			CTIL_N(host_dx12p_image_free)(eb_tex);
+			CTIL_N(host_dx12p_image_free)(eb_depth);
+			CTIL_N(host_dx12p_image_free)(eb_rt);
+		}
 	}
 
 	if (CTIL_N(host_dx12p_debug_errors)() != 0) {

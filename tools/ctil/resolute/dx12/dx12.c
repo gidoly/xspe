@@ -1153,40 +1153,44 @@ static const GUID DX12_IID_ID3D12GraphicsCommandList9 = {
 
 HRESULT CTIL_N(dx12_create_committed_texture)(ID3D12Device *dev, const D3D12_HEAP_PROPERTIES *hp,
 	D3D12_HEAP_FLAGS heap_flags, const D3D12_RESOURCE_DESC *rd, D3D12_RESOURCE_STATES initial_state,
-	D3D12_BARRIER_LAYOUT initial_layout, const D3D12_CLEAR_VALUE *clear_val, ID3D12Resource **out_res)
+	D3D12_BARRIER_LAYOUT initial_layout, const D3D12_CLEAR_VALUE *clear_val,
+	D3D12_RESOURCE_STATES *out_actual_state, ID3D12Resource **out_res)
 {
+	D3D12_RESOURCE_STATES legacy_init = initial_state;
 	if (!dev || !hp || !rd || !out_res)
 		return E_INVALIDARG;
 	*out_res = NULL;
-#ifdef __ID3D12Device10_INTERFACE_DEFINED__
 	if (CTIL_N(host_dx12_on)(dx12_cap_hash("enhanced-barriers")) &&
-	    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList7::Barrier"))) {
+	    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList7::Barrier")) &&
+	    (rd->Flags & D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS) == 0) {
+#ifdef __ID3D12Device10_INTERFACE_DEFINED__
 		ID3D12Device10 *dev10 = NULL;
 		if (SUCCEEDED(ID3D12Device_QueryInterface(dev, &DX12_IID_ID3D12Device10, (void **)&dev10)) && dev10) {
 			D3D12_RESOURCE_DESC1 rd1;
 			HRESULT hr;
 			memset(&rd1, 0, sizeof rd1);
-			rd1.Dimension = rd->Dimension;
-			rd1.Alignment = rd->Alignment;
-			rd1.Width = rd->Width;
-			rd1.Height = rd->Height;
-			rd1.DepthOrArraySize = rd->DepthOrArraySize;
-			rd1.MipLevels = rd->MipLevels;
-			rd1.Format = rd->Format;
-			rd1.SampleDesc = rd->SampleDesc;
-			rd1.Layout = rd->Layout;
-			rd1.Flags = rd->Flags;
+			rd1.Dimension = rd->Dimension; rd1.Alignment = rd->Alignment;
+			rd1.Width = rd->Width; rd1.Height = rd->Height;
+			rd1.DepthOrArraySize = rd->DepthOrArraySize; rd1.MipLevels = rd->MipLevels;
+			rd1.Format = rd->Format; rd1.SampleDesc = rd->SampleDesc;
+			rd1.Layout = rd->Layout; rd1.Flags = rd->Flags;
 			hr = ID3D12Device10_CreateCommittedResource3(dev10, hp, heap_flags, &rd1, initial_layout,
 								     clear_val, NULL, 0u, NULL, &IID_ID3D12Resource,
 								     (void **)out_res);
 			((IUnknown *)dev10)->lpVtbl->Release((IUnknown *)dev10);
+			if (out_actual_state)
+				*out_actual_state = initial_state;
 			return hr;
 		}
-	}
 #else
-	(void)initial_layout;
+		(void)initial_layout;
 #endif
-	return ID3D12Device_CreateCommittedResource(dev, hp, heap_flags, rd, initial_state, clear_val,
+		/* Legacy fallback under enhanced barriers must start in COMMON (avoids id=1351). */
+		legacy_init = D3D12_RESOURCE_STATE_COMMON;
+	}
+	if (out_actual_state)
+		*out_actual_state = legacy_init;
+	return ID3D12Device_CreateCommittedResource(dev, hp, heap_flags, rd, legacy_init, clear_val,
 						    &IID_ID3D12Resource, (void **)out_res);
 }
 
@@ -3432,6 +3436,9 @@ static D3D12_RESOURCE_STATES dx12_layout_to_legacy_state(uint32_t layout)
 		return D3D12_RESOURCE_STATE_RESOLVE_DEST;
 	case DX12_BARRIER_LAYOUT_SHADING_RATE_SOURCE:
 		return D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE;
+	case DX12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ:
+		return D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
+		       D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_COPY_SOURCE;
 	case DX12_BARRIER_LAYOUT_COMMON:
 	case DX12_BARRIER_LAYOUT_UNDEFINED:
 	default:

@@ -612,13 +612,10 @@ static void dx12p_state_to_enhanced_buffer(D3D12_RESOURCE_STATES s, D3D12_BARRIE
 static void dx12p_state_to_enhanced_texture(D3D12_RESOURCE_STATES s, D3D12_BARRIER_SYNC *out_sync,
 	D3D12_BARRIER_ACCESS *out_access, D3D12_BARRIER_LAYOUT *out_layout)
 {
-	uint32_t sync = 0u;
-	uint32_t acc = 0u;
+	uint32_t sync = 0u, acc = 0u;
 	D3D12_BARRIER_LAYOUT lay = D3D12_BARRIER_LAYOUT_COMMON;
 	if (s == D3D12_RESOURCE_STATE_COMMON) {
-		*out_sync = D3D12_BARRIER_SYNC_ALL;
-		*out_access = D3D12_BARRIER_ACCESS_COMMON;
-		*out_layout = D3D12_BARRIER_LAYOUT_COMMON;
+		*out_sync = D3D12_BARRIER_SYNC_ALL; *out_access = D3D12_BARRIER_ACCESS_COMMON; *out_layout = lay;
 		return;
 	}
 	if (s == D3D12_RESOURCE_STATE_GENERIC_READ) {
@@ -628,67 +625,49 @@ static void dx12p_state_to_enhanced_texture(D3D12_RESOURCE_STATES s, D3D12_BARRI
 		*out_layout = D3D12_BARRIER_LAYOUT_GENERIC_READ;
 		return;
 	}
-	if ((s & D3D12_RESOURCE_STATE_RENDER_TARGET) != 0) {
-		sync |= D3D12_BARRIER_SYNC_RENDER_TARGET;
-		acc |= D3D12_BARRIER_ACCESS_RENDER_TARGET;
-		lay = D3D12_BARRIER_LAYOUT_RENDER_TARGET;
+	/* Exclusive write states: return immediately with their exact single-access layout (avoids id=1331). */
+	if (s & D3D12_RESOURCE_STATE_RENDER_TARGET) {
+		*out_sync = D3D12_BARRIER_SYNC_RENDER_TARGET; *out_access = D3D12_BARRIER_ACCESS_RENDER_TARGET;
+		*out_layout = D3D12_BARRIER_LAYOUT_RENDER_TARGET; return;
 	}
-	if ((s & D3D12_RESOURCE_STATE_UNORDERED_ACCESS) != 0) {
-		sync |= D3D12_BARRIER_SYNC_ALL_SHADING;
-		acc |= D3D12_BARRIER_ACCESS_UNORDERED_ACCESS;
-		lay = D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS;
+	if (s & D3D12_RESOURCE_STATE_UNORDERED_ACCESS) {
+		*out_sync = D3D12_BARRIER_SYNC_ALL_SHADING; *out_access = D3D12_BARRIER_ACCESS_UNORDERED_ACCESS;
+		*out_layout = D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS; return;
 	}
-	if ((s & D3D12_RESOURCE_STATE_DEPTH_WRITE) != 0) {
-		sync |= D3D12_BARRIER_SYNC_DEPTH_STENCIL;
-		acc |= D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE;
-		lay = D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE;
+	if (s & D3D12_RESOURCE_STATE_DEPTH_WRITE) {
+		*out_sync = D3D12_BARRIER_SYNC_DEPTH_STENCIL;
+		*out_access = (D3D12_BARRIER_ACCESS)(D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE |
+			((s & D3D12_RESOURCE_STATE_DEPTH_READ) ? D3D12_BARRIER_ACCESS_DEPTH_STENCIL_READ : 0u));
+		*out_layout = D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE; return;
 	}
-	if ((s & D3D12_RESOURCE_STATE_DEPTH_READ) != 0) {
-		sync |= D3D12_BARRIER_SYNC_DEPTH_STENCIL;
-		acc |= D3D12_BARRIER_ACCESS_DEPTH_STENCIL_READ;
-		lay = D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_READ;
+	if (s & D3D12_RESOURCE_STATE_COPY_DEST) {
+		*out_sync = D3D12_BARRIER_SYNC_COPY; *out_access = D3D12_BARRIER_ACCESS_COPY_DEST;
+		*out_layout = D3D12_BARRIER_LAYOUT_COPY_DEST; return;
 	}
-	if ((s & D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE) != 0) {
-		sync |= D3D12_BARRIER_SYNC_NON_PIXEL_SHADING;
-		acc |= D3D12_BARRIER_ACCESS_SHADER_RESOURCE;
-		if (lay == D3D12_BARRIER_LAYOUT_COMMON)
-			lay = D3D12_BARRIER_LAYOUT_SHADER_RESOURCE;
+	if (s & D3D12_RESOURCE_STATE_RESOLVE_DEST) {
+		*out_sync = D3D12_BARRIER_SYNC_RESOLVE; *out_access = D3D12_BARRIER_ACCESS_RESOLVE_DEST;
+		*out_layout = D3D12_BARRIER_LAYOUT_RESOLVE_DEST; return;
 	}
-	if ((s & D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) != 0) {
-		sync |= D3D12_BARRIER_SYNC_PIXEL_SHADING;
-		acc |= D3D12_BARRIER_ACCESS_SHADER_RESOURCE;
-		if (lay == D3D12_BARRIER_LAYOUT_COMMON)
-			lay = D3D12_BARRIER_LAYOUT_SHADER_RESOURCE;
-	}
-	if ((s & D3D12_RESOURCE_STATE_COPY_DEST) != 0) {
-		sync |= D3D12_BARRIER_SYNC_COPY;
-		acc |= D3D12_BARRIER_ACCESS_COPY_DEST;
-		lay = D3D12_BARRIER_LAYOUT_COPY_DEST;
-	}
-	if ((s & D3D12_RESOURCE_STATE_COPY_SOURCE) != 0) {
-		sync |= D3D12_BARRIER_SYNC_COPY;
-		acc |= D3D12_BARRIER_ACCESS_COPY_SOURCE;
-		lay = (lay == D3D12_BARRIER_LAYOUT_COMMON) ? D3D12_BARRIER_LAYOUT_COPY_SOURCE
-							   : D3D12_BARRIER_LAYOUT_GENERIC_READ;
-	}
-	if ((s & D3D12_RESOURCE_STATE_RESOLVE_DEST) != 0) {
-		sync |= D3D12_BARRIER_SYNC_RESOLVE;
-		acc |= D3D12_BARRIER_ACCESS_RESOLVE_DEST;
-		lay = D3D12_BARRIER_LAYOUT_RESOLVE_DEST;
-	}
-	if ((s & D3D12_RESOURCE_STATE_RESOLVE_SOURCE) != 0) {
-		sync |= D3D12_BARRIER_SYNC_RESOLVE;
-		acc |= D3D12_BARRIER_ACCESS_RESOLVE_SOURCE;
+	/* Combinable read-only states: DEPTH_READ + SRV/COPY_SOURCE requires DIRECT_QUEUE_GENERIC_READ. */
+	if (s & D3D12_RESOURCE_STATE_DEPTH_READ) { sync |= D3D12_BARRIER_SYNC_DEPTH_STENCIL; acc |= D3D12_BARRIER_ACCESS_DEPTH_STENCIL_READ; }
+	if (s & D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE) { sync |= D3D12_BARRIER_SYNC_NON_PIXEL_SHADING; acc |= D3D12_BARRIER_ACCESS_SHADER_RESOURCE; }
+	if (s & D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) { sync |= D3D12_BARRIER_SYNC_PIXEL_SHADING; acc |= D3D12_BARRIER_ACCESS_SHADER_RESOURCE; }
+	if (s & D3D12_RESOURCE_STATE_COPY_SOURCE) { sync |= D3D12_BARRIER_SYNC_COPY; acc |= D3D12_BARRIER_ACCESS_COPY_SOURCE; }
+	if (acc & D3D12_BARRIER_ACCESS_DEPTH_STENCIL_READ)
+		lay = (acc & ~D3D12_BARRIER_ACCESS_DEPTH_STENCIL_READ)
+			? D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ : D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_READ;
+	else if ((acc & D3D12_BARRIER_ACCESS_SHADER_RESOURCE) && (acc & D3D12_BARRIER_ACCESS_COPY_SOURCE))
+		lay = D3D12_BARRIER_LAYOUT_GENERIC_READ;
+	else if (acc & D3D12_BARRIER_ACCESS_SHADER_RESOURCE)
+		lay = D3D12_BARRIER_LAYOUT_SHADER_RESOURCE;
+	else if (acc & D3D12_BARRIER_ACCESS_COPY_SOURCE)
+		lay = D3D12_BARRIER_LAYOUT_COPY_SOURCE;
+	else if (s & D3D12_RESOURCE_STATE_RESOLVE_SOURCE) {
+		sync = D3D12_BARRIER_SYNC_RESOLVE; acc = D3D12_BARRIER_ACCESS_RESOLVE_SOURCE;
 		lay = D3D12_BARRIER_LAYOUT_RESOLVE_SOURCE;
 	}
-	if (sync == 0u) {
-		*out_sync = D3D12_BARRIER_SYNC_ALL;
-		*out_access = D3D12_BARRIER_ACCESS_COMMON;
-		*out_layout = D3D12_BARRIER_LAYOUT_COMMON;
-		return;
-	}
-	*out_sync = (D3D12_BARRIER_SYNC)sync;
-	*out_access = (D3D12_BARRIER_ACCESS)acc;
+	*out_sync = sync ? (D3D12_BARRIER_SYNC)sync : D3D12_BARRIER_SYNC_ALL;
+	*out_access = sync ? (D3D12_BARRIER_ACCESS)acc : D3D12_BARRIER_ACCESS_COMMON;
 	*out_layout = lay;
 }
 
@@ -2216,7 +2195,7 @@ static uint32_t dx12p_image_create_ex(uint32_t width, uint32_t height, uint32_t 
 		hr = CTIL_N(dx12_create_committed_texture)(
 			P.dev, &hp, heap_flags, &rd, init_state,
 			depth ? D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE : D3D12_BARRIER_LAYOUT_RENDER_TARGET,
-			&cv, &res);
+			&cv, &init_state, &res);
 	}
 	CTIL_N(dx12_poll_debug_messages)(shared ? "host_dx12p_image_shared" : "host_dx12p_image");
 	if (FAILED(hr) || !res)
@@ -2359,6 +2338,7 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 	else if (flags & 1u)
 		rd.Flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 
+	D3D12_RESOURCE_STATES tex_init_state = D3D12_RESOURCE_STATE_COPY_DEST;
 	/* On UMA adapters, try a direct CPU-accessible CUSTOM L0 heap so eligible
 	   2D sampled textures can use WriteToSubresource without a staging copy. */
 	if (DX12P_IS_UMA() && !is_depth && !(flags & 1u) && !is_3d && !is_cube) {
@@ -2372,7 +2352,7 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 		hp.VisibleNodeMask = 1;
 		hr = CTIL_N(dx12_create_committed_texture)(P.dev, &hp, D3D12_HEAP_FLAG_NONE, &rd,
 							   D3D12_RESOURCE_STATE_COPY_DEST,
-							   D3D12_BARRIER_LAYOUT_COPY_DEST, NULL, &res);
+							   D3D12_BARRIER_LAYOUT_COPY_DEST, NULL, &tex_init_state, &res);
 		if (SUCCEEDED(hr) && res) {
 			is_uma_direct = 1;
 		} else {
@@ -2387,7 +2367,7 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 		hp.VisibleNodeMask = 1;
 		hr = CTIL_N(dx12_create_committed_texture)(P.dev, &hp, D3D12_HEAP_FLAG_NONE, &rd,
 							   D3D12_RESOURCE_STATE_COPY_DEST,
-							   D3D12_BARRIER_LAYOUT_COPY_DEST, NULL, &res);
+							   D3D12_BARRIER_LAYOUT_COPY_DEST, NULL, &tex_init_state, &res);
 	}
 	CTIL_N(dx12_poll_debug_messages)("host_dx12p_texture");
 	if (FAILED(hr) || !res)
@@ -2402,7 +2382,7 @@ uint32_t CTIL_N(host_dx12p_texture)(uint32_t width, uint32_t height, uint32_t de
 	t->layers = is_3d ? 1u : (layers ? layers : 1u);
 	t->levels = levels ? levels : 1u;
 	t->fmt = fmt;
-	t->state = D3D12_RESOURCE_STATE_COPY_DEST;
+	t->state = tex_init_state;
 	t->is_depth = is_depth;
 	t->is_uma_direct = is_uma_direct;
 	t->used = 0;

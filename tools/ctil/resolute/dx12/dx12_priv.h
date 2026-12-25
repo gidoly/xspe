@@ -43,7 +43,8 @@ typedef enum D3D12_BARRIER_LAYOUT {
 	D3D12_BARRIER_LAYOUT_COPY_DEST = 0x8,
 	D3D12_BARRIER_LAYOUT_RESOLVE_SOURCE = 0x9,
 	D3D12_BARRIER_LAYOUT_RESOLVE_DEST = 0xa,
-	D3D12_BARRIER_LAYOUT_SHADING_RATE_SOURCE = 0xb
+	D3D12_BARRIER_LAYOUT_SHADING_RATE_SOURCE = 0xb,
+	D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ = 0x13
 } D3D12_BARRIER_LAYOUT;
 
 typedef enum D3D12_BARRIER_SYNC {
@@ -160,7 +161,8 @@ int CTIL_N(dx12_cmd_emit_enhanced_barriers)(ID3D12GraphicsCommandList *cl, UINT3
 	const D3D12_BARRIER_GROUP *groups);
 HRESULT CTIL_N(dx12_create_committed_texture)(ID3D12Device *dev, const D3D12_HEAP_PROPERTIES *hp,
 	D3D12_HEAP_FLAGS heap_flags, const D3D12_RESOURCE_DESC *rd, D3D12_RESOURCE_STATES initial_state,
-	D3D12_BARRIER_LAYOUT initial_layout, const D3D12_CLEAR_VALUE *clear_val, ID3D12Resource **out_res);
+	D3D12_BARRIER_LAYOUT initial_layout, const D3D12_CLEAR_VALUE *clear_val,
+	D3D12_RESOURCE_STATES *out_actual_state, ID3D12Resource **out_res);
 
 extern ID3D12Device *CTIL_N(dx12_device);
 extern ID3D12PipelineLibrary *CTIL_N(dx12_pso_lib);
