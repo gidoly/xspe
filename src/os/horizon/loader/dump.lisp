@@ -349,7 +349,9 @@
                    (m (wrap 32 (min (- n done) (- next cur)))) (phys (+ (at64 e 8) (- cur (at64 e 0)))))
               (declare (type u64 cur next phys) (type u32 i e m))
               (setq r (case (at32 e #x10)
-                        (0 (nca-read 0 *romfs-base-sec* phys (+ ea done) m))
+                        (0 (if (>= *romfs-base-sec* 4)
+                               (progn (say-on 0 "dump: ") (say-nca 0) (say 0 " has no RomFS for its update to read") -1)
+                               (nca-read 0 *romfs-base-sec* phys (+ ea done) m)))
                         (1 (if (> (+ phys m) *bk-data-end*)
                                (progn (say-on 0 "dump: ") (say-nca 1)
                                       (say 0 ": a relocation entry points past the update's data, at " (hex phys 10))
@@ -384,6 +386,14 @@
   "the update's bucket tree of COUNT entries of ESZ bytes at AT of slot 1's RomFS section (SIZE bytes)"
   (declare (type u64 at size) (type u32 esz count))
   (bk-stage-from 0 1 *romfs-upd-sec* at size esz count))
+
+(defun bk-reloc-needs-base-p ()
+  "1 when any staged BKTR relocation entry reads from the base NCA (storage 0), else 0"
+  (let ((need 0))
+    (declare (type u32 need))
+    (dotimes (i *bk-reloc-n* need)
+      (when (= (at32 (+ *bk-reloc* (* i bk-reloc-bytes)) #x10) 0)
+        (setq need 1)))))
 
 (defun dump-update-tables ()
   "the update's (slot 1) relocation and counter tables staged -> FMT-OK, or FMT-E-FORMAT (said)"
@@ -804,19 +814,21 @@
                        ((= *dump-patch* 1)
                         (cond
                           ((and (< upd-r 4) (nca-sec-bktr-p 1 upd-r))
-                           (cond ((>= base-r 4)
-                                  (say-on 0 "dump: ") (say-nca 0) (say 0 " has no RomFS for its update to read")
-                                  (setq r (if (/= *sp-error* fmt-ok) *sp-error* fmt-e-format)))
-                                 ((/= (dump-sec-verify 0 base-r) 0) (setq r fmt-e-decrypt))
-                                 (t (setq *romfs-base-sec* base-r *romfs-upd-sec* upd-r
-                                          r (dump-update-tables))
-                                    (when (= r fmt-ok)
-                                      (setq *dump-romfs-mode* 1)
-                                      (when (/= (dump-sec-verify 1 upd-r) 0) (setq r fmt-e-decrypt)))
-                                    (setq *dump-romfs* (if (= r fmt-ok) 1 0)
-                                          *dump-romfs-at* (at64 (nca-fsh 1 upd-r) #x90)
-                                          *dump-romfs-size* (at64 (nca-fsh 1 upd-r) #x98)
-                                          rc-slot 1 rc-sec upd-r))))
+                           (setq *romfs-base-sec* base-r *romfs-upd-sec* upd-r
+                                 r (dump-update-tables))
+                           (when (= r fmt-ok)
+                             (cond ((and (>= base-r 4) (/= (bk-reloc-needs-base-p) 0))
+                                    (say-on 0 "dump: ") (say-nca 0) (say 0 " has no RomFS for its update to read")
+                                    (setq r (if (/= *sp-error* fmt-ok) *sp-error* fmt-e-format)))
+                                   ((and (< base-r 4) (/= (dump-sec-verify 0 base-r) 0))
+                                    (setq r fmt-e-decrypt))
+                                   (t
+                                    (setq *dump-romfs-mode* 1)
+                                    (when (/= (dump-sec-verify 1 upd-r) 0) (setq r fmt-e-decrypt)))))
+                           (setq *dump-romfs* (if (= r fmt-ok) 1 0)
+                                 *dump-romfs-at* (at64 (nca-fsh 1 upd-r) #x90)
+                                 *dump-romfs-size* (at64 (nca-fsh 1 upd-r) #x98)
+                                 rc-slot 1 rc-sec upd-r))
                           ((< upd-r 4)
                            (if (/= (dump-sec-verify 1 upd-r) 0)
                                (setq r fmt-e-decrypt)

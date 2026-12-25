@@ -56,6 +56,17 @@ fs: the RomFS: the dump's, 832 bytes, read in place
 ok: gen-17 BKTR Indirect + AesCtrEx + compression_info loads
 ok: gen-17 BKTR + compression_info reads match base + patch runs
 
+---- 5c. Loader: BKTR update over base NCA without RomFS section
+dump: the program: the NCA base_nb.nca, title 0200000000007721, master key generation 17, its key area's
+dump: the update: the NCA upd_nb_ok.nca, title 0200000000007F21, master key generation 17, its key area's
+fs: the RomFS: the dump's, 128 bytes, read in place
+ok: baseless self-contained BKTR update loads
+ok: baseless self-contained BKTR update reads exact bytes
+dump: the program: the NCA base_nb.nca, title 0200000000007721, master key generation 17, its key area's
+dump: the update: the NCA upd_nb_bad.nca, title 0200000000007F21, master key generation 17, its key area's
+dump: the NCA base_nb.nca has no RomFS for its update to read
+ok: baseless BKTR update referencing storage=0 fails cleanly
+
 ---- 6. Loader: Gen-0 NCA2 XCI (trimmed & untrimmed) + 32-bit NPDM -7 diagnostic
 dump: the program: the NCA gen0.nca, title 0200000000000001, master key generation 0, its key area's
 fs: the RomFS: the dump's, 128 bytes, read in place
