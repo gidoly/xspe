@@ -43,12 +43,12 @@ start:  mrs     x21, tpidrro_el0        // the message buffer
         adr     x1, m_stray             // CreateStrayLayer: its native window into `window`
         mov     x2, #8
         bl      copy
-        adrp    x3, window
-        add     x3, x3, :lo12:window
-        str     w3, [x21, #12]          // the B descriptor's address (below 4 GiB)
+        adrp    x27, window             // in a register that an SVC keeps: x0 to x7 come back cleared
+        add     x27, x27, :lo12:window
+        str     w27, [x21, #12]         // the B descriptor's address (below 4 GiB)
         mov     w0, w23
         svc     #0x21
-        ldr     w25, [x3, #0x18]        // the native window's binder id
+        ldr     w25, [x27, #0x18]       // the native window's binder id
 
         mov     w1, #14                 // SET_PREALLOCATED_BUFFER slot 0
         adrp    x2, p_prealloc
