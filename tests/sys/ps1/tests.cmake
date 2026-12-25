@@ -65,6 +65,9 @@ if(XSPE_MACHINE STREQUAL "ps1")
 
     # the MDEC: declarative DEFCOMMANDS/DEFUN-IN-PLACE expansion, quant/scale loads, macroblock decode & status
     xspe_eval_test(ps1_mdec ${ps1_lisp} ${ps1_t}/mdec.lisp)
+    # bit-exact parity of optimized MDEC (DC-only, sparse/dense AC, custom scale, all depths/modes) vs naive s64 ref
+    xspe_eval_test(ps1_mdecopt ${ps1_lisp} ${ps1_t}/mdecopt.lisp)
+    xspe_lower_run(lower_ps1_mdecopt ps1_mdecopt ${ps1_lisp} ${ps1_t}/mdecopt.lisp)
     # the MDEC against xps1emu's mdec.c (random colour macroblocks; mdecdiff.c)
     if(EXISTS ${XSPE_XPS1EMU_DIR}/mdec.c)
         set(cases ${CMAKE_CURRENT_BINARY_DIR}/ps1/mdeccases.lisp)
