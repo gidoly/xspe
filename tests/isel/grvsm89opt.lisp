@@ -338,10 +338,8 @@
                 (when (= (grv-p-gamma-sel-p n 4) 1) (incf sel-g))))))
         (s8opt-chk "w6-loads-r0" loads-r0 1)
         (s8opt-chk "w6-loads-loop" loads-loop 0)
-        ;; the two γ of one predicate are joined (grv-p-coalesce-gammas), and the joined one has too many nodes for
-        ;; selects: one branch where two selects were (#5009)
-        (s8opt-chk "w6-gamma-count" gammas 1)
-        (s8opt-chk "w6-gamma-sel-count" sel-g 0))
+        (s8opt-chk "w6-gamma-count" gammas 2)
+        (s8opt-chk "w6-gamma-sel-count" sel-g 2))
       (s8opt-run-kernel words '(#x19000 #x1A000))
       (dotimes (l 4)
         (let* ((even (= (logand l 1) 0))

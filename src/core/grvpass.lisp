@@ -608,9 +608,8 @@
           (setq ok 0))))
     ok))
 
-(defun grv-p-gamma-sel-p (g max-nodes)
-  "1 when γ G can be lowered as predicated selects: no state carried, its arms at most MAX-NODES live
-   nodes total, with no effects, no loads, and no nested regions"
+(defun grv-p-gamma-sel-count (g max-nodes)
+  "live arm-node count of γ G if it can be lowered as predicated selects (0..MAX-NODES), else MAX-NODES+1"
   (declare (type u32 g max-nodes))
   (let* ((then (logand (aref *grv-imm* g) #xFFFF))
          (else (logand (ash (aref *grv-imm* g) -16) #xFFFF))
@@ -636,7 +635,13 @@
                           (and (= (aref *grv-kind-hoist* k) 0) (/= (aref *grv-region* x) r)))
                   (setq ok 0))))
             (setq x (+ x 1))))))
-    (if (and (= ok 1) (<= count max-nodes)) 1 0)))
+    (if (and (= ok 1) (<= count max-nodes)) count (+ max-nodes 1))))
+
+(defun grv-p-gamma-sel-p (g max-nodes)
+  "1 when γ G can be lowered as predicated selects: no state carried, its arms at most MAX-NODES live
+   nodes total, with no effects, no loads, and no nested regions"
+  (declare (type u32 g max-nodes))
+  (if (<= (grv-p-gamma-sel-count g max-nodes) max-nodes) 1 0))
 
 (defun grv-p-theta-carry-p (th k)
   "1 when carried slot K of θ TH owns a non-state register/slot (not a state and not folded invariant)"
@@ -5716,7 +5721,7 @@
           (t 0))))
 
 (defun grv-p-cg-find ()
-  "Find the first coalescable same-predicate pure-gamma group (size >= 2) -> 1 if found, else 0"
+  "Find the first coalescable same-predicate pure-gamma group (size >= 2, non-select or combined sel-count <= 4) -> 1 if found, else 0"
   (let ((n *grv-n*) (npures 0) (found 0))
     (declare (type u32 n npures found))
     ;; no mark of an earlier graph or pass: what a shader gives must not depend on the one before it
@@ -5746,10 +5751,13 @@
                 (return)))
             (setq pj (+ pj 1)))
           (when (= has-peer 1)
-            (let ((m 1)
-                  (tot (aref *grv-rg-nres* (logand (aref *grv-imm* g0) #xFFFF)))
-                  (x (+ g0 1)))
-              (declare (type u32 m tot x))
+            (let* ((c0 (grv-p-gamma-sel-count g0 4))
+                   (m 1)
+                   (tot (aref *grv-rg-nres* (logand (aref *grv-imm* g0) #xFFFF)))
+                   (nonsel (if (> c0 4) 1 0))
+                   (sel-tot (if (> c0 4) 0 c0))
+                   (x (+ g0 1)))
+              (declare (type u32 c0 m tot nonsel sel-tot x))
               (setf (aref *grv-p-cg-dep* g0) 1
                     (aref *grv-p-cg-mem* g0) 1
                     (aref *grv-p-cg-off* g0) 0
@@ -5764,11 +5772,13 @@
                           (declare (type u32 nr))
                           (if (and (= (grv-p-cg-node-uses-dep-p x) 0)
                                    (< m 256) (<= (+ tot nr) 256))
-                              (progn
+                              (let ((cx (grv-p-gamma-sel-count x 4)))
+                                (declare (type u32 cx))
                                 (setf (aref *grv-p-cg-dep* x) 1
                                       (aref *grv-p-cg-mem* x) 1
                                       (aref *grv-p-cg-off* x) tot
                                       (aref *grv-p-cg-grp* m) x)
+                                (if (> cx 4) (setq nonsel 1) (setq sel-tot (+ sel-tot cx)))
                                 (setq m (+ m 1) tot (+ tot nr)))
                               (return)))
                         (if (= (grv-p-cg-node-uses-dep-p x) 1)
@@ -5783,7 +5793,7 @@
                                       (and (= k (grv-kind "gamma")) (= (aref *grv-p-cg-pure* x) 0)))
                               (return))))))
                 (setq x (+ x 1)))
-              (if (>= m 2)
+              (if (and (>= m 2) (or (= nonsel 1) (<= sel-tot 4)))
                   (setq *grv-p-cg-n* m *grv-p-cg-reg* r *grv-p-cg-pred* p found 1)
                   (let ((c g0)) ; no group: its marks go before the next first member is tried
                     (declare (type u32 c))
