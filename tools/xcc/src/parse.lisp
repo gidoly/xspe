@@ -110,10 +110,12 @@
 (declaim (type (unsigned-byte 32) *nest* *chain* *nest-max* *chain-max*))
 
 (defun stack-limits (bytes)
-  "the limits in a stack of BYTES"
+  "the limits in a stack of BYTES (0 when the host cannot tell: take 1 MiB)"
   (declare (type (unsigned-byte 64) bytes))
-  (let ((room (if (> bytes #x100000) (- bytes #x100000) 0)))
-    (declare (type (unsigned-byte 64) room))
+  (let* ((stack (if (> bytes 0) bytes #x100000))
+         (guard (min #x100000 (ash stack -1)))
+         (room (- stack guard)))
+    (declare (type (unsigned-byte 64) stack guard room))
     (setq *nest-max* (min (floor room 960) +nest-most+)
           *chain-max* (min (floor room 400) +chain-most+))))
 

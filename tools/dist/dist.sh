@@ -517,7 +517,7 @@ else
 	windows)
 		xcc_rt_srcs="$xcc_rt/win32/win32.c $xcc_rt/unix/media.c"
 		xcc_rt_inc="-I$xcc_rt/common -I$xcc_rt/win32 -I$xcc_rt/unix"
-		xcc_rt_libs="-lws2_32 -lwinmm"
+		xcc_rt_libs="-Wl,--stack,100663296 -lws2_32 -lwinmm"
 		;;
 	dos)
 		xcc_rt_srcs="$xcc_rt/dos/djgpp.c"
@@ -528,6 +528,11 @@ else
 		xcc_rt_srcs="$xcc_rt/unix/unix.c $xcc_rt/unix/media.c $xcc_rt/unix/oss.c"
 		xcc_rt_inc="-I$xcc_rt/common -I$xcc_rt/unix"
 		xcc_rt_libs="-lm"
+		;;
+	macos)
+		xcc_rt_srcs="$xcc_rt/unix/unix.c $xcc_rt/unix/media.c $xcc_rt/unix/oss.c"
+		xcc_rt_inc="-I$xcc_rt/common -I$xcc_rt/unix"
+		xcc_rt_libs="-Wl,-stack_size,0x6000000 -lm -lpthread"
 		;;
 	*)
 		xcc_rt_srcs="$xcc_rt/unix/unix.c $xcc_rt/unix/media.c $xcc_rt/unix/oss.c"

@@ -350,6 +350,20 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
     add_test(NAME xcc_deep
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_deep
             -P ${cc_t}/deep.cmake)
+    # 1 MiB host stack (Windows PE default without --stack, or ulimit -s 1024): never compute 0 nesting levels
+    if(WIN32)
+        find_package(Python3 COMPONENTS Interpreter QUIET)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME xcc_smallstack
+                COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}
+                    -DPYTHON=${Python3_EXECUTABLE} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_smallstack
+                    -P ${cc_t}/smallstack.cmake)
+        endif()
+    else()
+        add_test(NAME xcc_smallstack
+            COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_smallstack -P ${cc_t}/smallstack.cmake)
+    endif()
     add_test(NAME xcc_warn
         COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DSRC=${PROJECT_SOURCE_DIR}
             -DGEN=${PROJECT_BINARY_DIR}/tools/xcc/gen -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_warn -P ${cc_t}/warn.cmake)

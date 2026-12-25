@@ -521,7 +521,8 @@ function(xspe_cbcaot_win_dist slug cc_str tgt_name cbcaot_src cbcaot_bin exe_bin
     add_custom_command(OUTPUT ${wdir}/xcc.exe ${wdir}/${cbcaot_bin} ${wdir}/${exe_bin}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${wdir}/libc
         COMMAND ${wcc} -DCTIL_PREFIX=xcc "-DCTIL_ENV_PREFIX=\"XCC_\"" -I${xspe_rt}/common -I${xspe_rt}/win32
-            -I${xspe_rt}/unix -include ${wxcc}/xcc_paths.h -O2 -std=c99 -ffp-contract=off -w -o ${wdir}/xcc.exe
+            -I${xspe_rt}/unix -include ${wxcc}/xcc_paths.h -O2 -std=c99 -ffp-contract=off -w -Wl,--stack,100663296
+            -o ${wdir}/xcc.exe
             ${cbcaot_gen}/xcc_${slug}.c ${wxcc}/xcc_paths.c ${xspe_rt}/win32/win32.c ${xspe_rt}/unix/media.c
             -lws2_32 -lwinmm
         COMMAND ${wcc} -DCTIL_PREFIX=${XSPE_PREFIX} "-DCTIL_ENV_PREFIX=\"${wenv}_\"" -I${xspe_rt}/common
