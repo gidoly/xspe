@@ -31,8 +31,10 @@
 ;;;; no microcode reads it, said once. ARAM (16 MiB) is kept apart from
 ;;;; the CPU's memory map; its addresses wrap at 16 MiB *(unverified)*. An
 ;;;; ARAM DMA copies at once and ends (ARINT) a core cycle per byte later
-;;;; (its time is not described, a gap). The audio DMA is not described
-;;;; (no audio out): enabling it is said once, and nothing is read.
+;;;; (its time is not described, a gap). The audio DMA reads 32-byte blocks
+;;;; of 8 big-endian stereo s16 PCM frames from main memory at 48 or 32 kHz
+;;;; (AICR.AIDFR) into the host audio ring (src/lib/audout.lisp), raising
+;;;; AIDINT and reloading from *AID-START* / *AID-CONTROL* at block 0.
 
 (in-package :sys.gc)
 
@@ -46,12 +48,12 @@
          (type (simple-array u32 (8)) *dsp-unknown-crcs*)
          (type u32 *dsp-cpu-mail* *dsp-mail-latched* *dsp-pending-mail* *dsp-mails-sent* *dsp-said*
                *dsp-acsa* *dsp-acea* *dsp-acca*)
-         (type u32 *ar-mm* *ar-ar* *ar-cnt* *aid-start*
+         (type u32 *ar-mm* *ar-ar* *ar-cnt* *aid-start* *aid-cur-addr* *aid-rs-rate*
                *dsp-iram-mm* *dsp-iram-len* *dsp-iram-dst*
                *dsp-dram-mm* *dsp-dram-len* *dsp-dram-dst*
                *dsp-zelda-mm* *dsp-zelda-ar*)
          (type u8 *dsp-mail-head* *dsp-mail-count* *dsp-init-mail* *dsp-mail-state* *dsp-ucode-kind*
-               *dsp-init-slot* *dsp-zelda-left* *dsp-lle-active* *dsp-unknown-said*)
+               *dsp-init-slot* *dsp-zelda-left* *dsp-lle-active* *dsp-unknown-said* *audio-on*)
          (type u64 *dsp-initcode-until*))
 (defparameter *dsp* (make-gcdsp))
 (defparameter *dsp-lle-active* 0)       ; 1: run isa.gcdsp guest instructions via dsp-lle-step
@@ -87,6 +89,10 @@
 (defparameter *ar-ar* 0)
 (defparameter *ar-cnt* 0)
 (defparameter *aid-start* 0)
+(defparameter *aid-cur-addr* 0)
+(defparameter *audio-on* 1)
+(defvar *aid-rs* (make-aud-rs) "the audio DMA's stream from its rate to the ring's")
+(defparameter *aid-rs-rate* 0)          ; the rate *AID-RS* was set for (0: not yet)
 
 ;;; The CPU's side, 0C005000h. (No offset wraps: one with no register, or inside a word, is counted.)
 (defdevice dsp :size #x100000000 :width 16 :aligned t :order :be :lanes t
@@ -167,7 +173,7 @@
         *dsp-zelda-mm* 0 *dsp-zelda-ar* 0
         *dsp-mails-sent* 0 *dsp-said* 0 *dsp-unknown-said* 0
         *dsp-lle-active* 0 *dsp-initcode-until* 0
-        *ar-mm* 0 *ar-ar* 0 *ar-cnt* 0 *aid-start* 0)
+        *ar-mm* 0 *ar-ar* 0 *ar-cnt* 0 *aid-start* 0 *aid-cur-addr* 0 *aid-rs-rate* 0)
   (gcdsp-reset *dsp*)
   (sched-cancel ev-aid)
   (sched-cancel ev-dsp-mail)
@@ -241,7 +247,7 @@
 (defun dsp-res ()
   "the control's RES: done at once"
   (dsp-ifx-registers-reset)
-  (setq *aid-control* 0 *aid-left* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0
+  (setq *aid-control* 0 *aid-left* 0 *aid-cur-addr* 0 *aid-rs-rate* 0 *dsp-mail-state* 0 *dsp-ucode-kind* 0
         *dsp-init-slot* 0 *dsp-zelda-left* 0
         *dsp-iram-mm* 0 *dsp-iram-len* 0 *dsp-iram-dst* 0
         *dsp-dram-mm* 0 *dsp-dram-len* 0 *dsp-dram-dst* 0
@@ -433,16 +439,41 @@
   (dsp-update-interrupts)
   nil)
 
+(defun aid-deliver-block (addr)
+  "read one 32-byte audio DMA block (8 big-endian RL-ordered stereo s16 PCM frames) from physical ADDR
+   and feed them into the host audio ring via the audio state resampler"
+  (declare (type u32 addr))
+  (when (and (= *audio-on* 1) (= (aout-start 0) 1))
+    (let ((rate (aid-rate)))
+      (declare (type u32 rate))
+      (unless (= rate *aid-rs-rate*)
+        (aud-rs-set *aid-rs* rate (aout-rate) (aout-rule (aud-code aud-interp linear)))
+        (setq *aid-rs-rate* rate)))
+    (let ((in-ram (or (<= addr (- +mem1-size+ 32))
+                      (and (= +gc-wii+ 1)
+                           (>= addr +mem2-base+)
+                           (<= addr (- (+ +mem2-base+ +mem2-size+) 32))))))
+      (dotimes (i 8)
+        (let ((w (if in-ram (gc-read32 (+ addr (* 4 i))) 0)))
+          (declare (type u32 w))
+          ;; GC/Wii AI DMA stores big-endian RL-ordered stereo pairs: high 16 = Right, low 16 = Left
+          (aud-rs-feed (*aid-rs* (sext 16 (logand w #xFFFF)) (sext 16 (ash w -16)) l r)
+            (aout-frame l r))))))
+  nil)
+
 (defun aid-dma-event ()
-  "one 32-byte audio DMA block finished; raise AIDINT when *aid-left* hits 0 and re-arm while enabled
-   (UNVERIFIED against live games)"
+  "one 32-byte audio DMA block finished: read and output 8 stereo PCM frames,
+   decrement remaining blocks, raise AIDINT when *aid-left* hits 0 and re-arm while enabled"
   (when (logbitp 15 *aid-control*)
     (when (> *aid-left* 0)
-      (setq *aid-left* (- *aid-left* 1)))
+      (aid-deliver-block *aid-cur-addr*)
+      (setq *aid-cur-addr* (wrap 32 (+ *aid-cur-addr* 32))
+            *aid-left* (- *aid-left* 1)))
     (when (= *aid-left* 0)
       (setq *dspcr* (logior *dspcr* #x8))
       (dsp-update-interrupts)
-      (setq *aid-left* (logand *aid-control* #x7FFF)))
+      (setq *aid-left* (logand *aid-control* #x7FFF)
+            *aid-cur-addr* *aid-start*))
     (when (> *aid-left* 0)
       (sched-in ev-aid (aid-block-cycles))))
   nil)
@@ -547,13 +578,10 @@
     (if (logbitp 15 v)
         (progn
           (when (or (not was-en) (= *aid-left* 0))
-            (setq *aid-left* len))
+            (setq *aid-left* len
+                  *aid-cur-addr* *aid-start*))
           (when (and (> *aid-left* 0) (or (not was-en) (= (aref *ev-at* ev-aid) ev-never)))
-            (aid-schedule))
-          (when (= (logand *dsp-said* 2) 0)
-            (setq *dsp-said* (logior *dsp-said* 2))
-            (say 1 "dsp: the audio DMA (" (udec (* 32 len)) " bytes from " (hex *aid-start* 8)
-                 ") is not described: no audio goes out and no block is read")))
+            (aid-schedule)))
         (sched-cancel ev-aid)))
   nil)
 

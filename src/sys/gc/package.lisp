@@ -30,5 +30,7 @@
     #:gc-gpu-set-raster-check #:gc-gpu-write-back-all #:gc-gpu-forget-all #:gc-gpu-say-status
     ;; the expansion interface's UART: the text a program writes to it (exi.lisp)
     #:*uart-bytes*
+    ;; audio (dsp.lisp)
+    #:*audio-on*
     ;; GX (gx.lisp: src/isa/gx's machine)
     #:*gx*))

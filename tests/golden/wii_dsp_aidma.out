@@ -1,5 +1,4 @@
 aid-rate: hz 48000 blk 121500; aidfr1 hz 32000 blk 182250
-dsp: the audio DMA (64 bytes from 00100000) is not described: no audio goes out and no block is read
 aid-start: ctrl 8002 left 2
 aid-b1: left 1 aidint 0 pi 0
 aid-b2: left 2 aidint 1 pi 0

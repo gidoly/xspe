@@ -1,0 +1,7 @@
+mid-a: left 8 aidint 0 pi 0
+end-a: left 16 aidint 1 pi 1
+end-b: left 16 aidint 1 commits 1 frames 256
+pcm48: frames 256 bad 0 first (-32768 32767) mid (-32540 15744) last (99 31877)
+pcm32: rate 32000 rs-rate 32000 commits 2 frames 512
+oob: unmapped-delta 0 commits 3 frames 768
+[exit 0]
