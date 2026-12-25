@@ -1268,7 +1268,8 @@
   (when (= (ag nso) 0) (return-from shared-check 1))
   ;; Archive selection has finished. Reuse its name marks (2 referenced, 3 resolved).
   (dotimes (i (tx nnames)) (setf (lk mark i) 0))
-  (dotimes (k (lw nhost)) (setf (lk mark (lw hostname k)) 2))
+  (dotimes (k (lw nhost))
+    (when (/= (lw hostname k) +nooff+) (setf (lk mark (lw hostname k)) 2)))
   (let ((i 0))
     (declare (type (unsigned-byte 32) i))
     (loop while (< i (ag nso)) do
@@ -1287,7 +1288,7 @@
         (setf (tx ntext) at)
         (setq i (+ i 1)))))
   (dotimes (k (lw nhost))
-    (when (= (lk mark (lw hostname k)) 2)
+    (when (and (/= (lw hostname k) +nooff+) (= (lk mark (lw hostname k)) 2))
       (msg-lit "xcc: no shared definition of ") (msg-name (lw hostname k)) (say "")
       (return-from shared-check 0)))
   1)
