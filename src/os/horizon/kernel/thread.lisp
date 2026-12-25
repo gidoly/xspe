@@ -106,6 +106,7 @@
 (declaim (type (simple-array a64 (256)) *k-cpu*)
          (type (simple-array (unsigned-byte 64) (256)) *k-entry* *k-arg* *k-stack* *k-tls* *k-id*)
          (type (simple-array (unsigned-byte 64) (256)) *k-reply-buf* *k-reply-size* *k-wait-seq* *k-exc-ctx* *k-svc-pc*)
+         (type (simple-array (unsigned-byte 64) (5376)) *k-exc-regs*)
          (type (unsigned-byte 64) *k-next-id*)
          (type (simple-array (unsigned-byte 32) (256)) *k-handle*)
          (type (simple-array (signed-byte 32) (256)) *k-ideal* *k-base-prio*)
@@ -113,7 +114,7 @@
          (type (simple-array (unsigned-byte 32) (16384)) *k-wait-objs*)
          (type (simple-array (unsigned-byte 8) (256)) *k-closed* *k-main* *k-cancel*)
          (type (simple-array (unsigned-byte 8) (256)) *k-late* *k-suspended* *k-in-exc*)
-         (type (unsigned-byte 8) *k-exit* *k-turn* *k-parked* *k-todo* *k-hbl*)
+         (type (unsigned-byte 8) *k-exit* *k-turn* *k-parked* *k-todo* *k-hbl* *k-svc-switched*)
          (type (unsigned-byte 64) *k-return*) (type (unsigned-byte 32) *k-loader-handles*))
 (defparameter *k-cpu* (let ((v (make-array 256))) (dotimes (i 256 v) (setf (aref v i) (make-a64)))))
 (defparameter *k-entry* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -147,7 +148,9 @@
 (defparameter *k-late* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0)) ; 1: its parked request is late
 (defparameter *k-in-exc* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *k-exc-ctx* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-exc-regs* (make-array 5376 :element-type '(unsigned-byte 64) :initial-element 0)) ; 256 * 21 (x9..x29)
 (defparameter *k-svc-pc* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *k-svc-switched* 0) ; 1: HLE IPC served the current SVC (where the console's server thread ran)
 
 ;;; ---- AArch32 per-thread CPU helpers (present when ISA.A32 + :a32-wide are in the build) ------
 
@@ -617,6 +620,7 @@
           (aref *k-hook-weak-ok* i) 0))
   (dotimes (i (* thread-max +wait-handles-max+)) (setf (aref *k-wait-objs* i) #xFFFFFFFF))
   (dotimes (i (* thread-max +k-weak-svc-stride+)) (setf (aref *k-weak-calls* i) 0))
+  (dotimes (i (* thread-max 21)) (setf (aref *k-exc-regs* i) 0))
   (event-reset)
   (vm-reset)
   (shm-reset)
@@ -625,7 +629,7 @@
   (info-reset)
   (ksess-reset)
   (setq *h-next* 1 *k-exit* 0 *k-turn* 0 *k-parked* 0 *k-todo* 0 *k-hbl* 0 *k-return* 0 *k-loader-handles* 0
-        *k-next-id* #x50))
+        *k-next-id* #x50 *k-svc-switched* 0))
 
 (defun kernel-boot (entry arg stack prio core)
   "the process's main thread, ready at ENTRY with ARG in X0, its handle in
@@ -750,12 +754,13 @@
   (setf (aref *k-hook-weak-ok* slot) (if (hook-weak-allow-p) 1 0))
   (= (aref *k-suspended* slot) 0))
 
-;; What an SVC leaves of the registers that a function need not keep [AMS, kern_svc_handlers_asm.s at 3e89150]. A
-;; 64-bit program finds 0 in x8 to x17 after each one, but not after ReturnFromException, which gives back the frame.
-;; When the thread was switched meanwhile, v0 to v7 and v16 to v31 are 0 too (d0 to d7 and d16 to d31 of a 32-bit
-;; program, whose r8 to r14 come back), but not in its exception handler. Another thread's turn can come in any SVC
-;; there, so a program that needs these values is wrong on the console. Not done here: the console also clears x0 to
-;; x7 (r0 to r3, and those of r4 to r7 that the SVC took) where the SVC answers nothing
+;; What an SVC leaves of the registers that a function need not keep [AMS, kern_svc_handlers_asm.s at 3e89150,
+;; svc_codegen_impl_layout_conversion.hpp]. A 64-bit program finds 0 in x8 to x17 after each one, and 0 in those of
+;; x0 to x7 where the SVC answers nothing (cleared by DEFSVC and OS-CALL-WEAK-DONE), but not after
+;; ReturnFromException, which restores x0 to x8 from ExceptionInfo and x9 to x29 from the saved exception frame.
+;; When the thread was switched meanwhile (or an HLE server answered a request), v0 to v7 and v16 to v31 are 0 too
+;; (d0 to d7 and d16 to d31 of a 32-bit program, whose r0 to r3 and taken r4 to r7 are cleared where unused while
+;; other core registers come back), but not in its exception handler.
 (declaim (inline svc-x-gone))
 (defun svc-x-gone (cpu)
   "x8 to x17 of CPU, after an SVC of a 64-bit program"
@@ -764,11 +769,10 @@
   nil)
 
 (defun svc-switched-p (slot n)
-  "T when thread SLOT was switched during its SVC N: it waits or ended, the scheduler is to pick again, or N is
-   SendSyncRequest or its WithUserBuffer, which the server's thread answers there and most services here do at once.
-   One that the kernel refuses (a bad handle, a closed session) counts too: the console would not switch then"
-  (declare (type (unsigned-byte 32) slot n))
-  (or (/= (aref *thr-state* slot) thread-ready) (= *sched-switch* 1) (<= #x21 n #x22)))
+  "T when thread SLOT was switched during its SVC N: it waits or ended, the scheduler is to pick again, or an HLE
+   service answered a SendSyncRequest (where the console's server thread ran; kernel-refused requests do not switch)"
+  (declare (type (unsigned-byte 32) slot n) (ignorable n))
+  (or (/= (aref *thr-state* slot) thread-ready) (= *sched-switch* 1) (= *k-svc-switched* 1)))
 
 (defun svc-vectors-gone (slot cpu)
   "the vector registers of thread SLOT (CPU) after an SVC during which it was switched"
@@ -783,16 +787,17 @@
   (when (/= n #x28)
     (unless (proc32-p) (svc-x-gone cpu))
     (when (svc-switched-p slot n) (svc-vectors-gone slot cpu)))
+  (setq *k-svc-switched* 0)
   nil)
 
 (declaim (inline os-call-weak-done))
-(defun os-call-weak-done (slot cpu pc base which)
-  "the end of call WHICH of OS-CALL-WEAK's six, at PC: past the SVC, counted from BASE on -> 0"
-  (declare (type (unsigned-byte 32) slot base which) (type a64 cpu) (type (unsigned-byte 64) pc))
+(defun os-call-weak-done (slot cpu pc base which keep)
+  "the end of call WHICH of OS-CALL-WEAK's six, at PC: past the SVC, counted from BASE on, clearing x[KEEP]..x17 -> 0"
+  (declare (type (unsigned-byte 32) slot base which keep) (type a64 cpu) (type (unsigned-byte 64) pc))
   (setf (aref *k-svc-pc* slot) pc (a64-exc cpu) 0 (a64-pc cpu) (wrap 64 (+ pc 4))
         (aref *k-late* slot) 0
         (aref *k-weak-calls* (+ base which)) (wrap 64 (+ (aref *k-weak-calls* (+ base which)) 1)))
-  (svc-x-gone cpu)
+  (dotimes (i (- 18 keep)) (setf (aref (a64-x cpu) (+ keep i)) 0))
   0)
 
 (defun os-call-weak (slot)
@@ -821,22 +826,22 @@
        (let ((core (aref *thr-held-core* slot)))
          (declare (type (signed-byte 32) core))
          (cond ((< core 0) os-call-not-weak)
-               (t (setf (aref (a64-x cpu) 0) (wrap 64 core)) (os-call-weak-done slot cpu pc base 0)))))
+               (t (setf (aref (a64-x cpu) 0) (wrap 64 core)) (os-call-weak-done slot cpu pc base 0 1)))))
       (#x25 ; svcGetThreadId(+pseudo-thread+)
        (cond ((/= (wrap 32 (aref (a64-x cpu) 1)) +pseudo-thread+) os-call-not-weak)
              (t (setf (aref (a64-x cpu) 0) rc-ok (aref (a64-x cpu) 1) (aref *k-id* slot))
-                (os-call-weak-done slot cpu pc base 1))))
+                (os-call-weak-done slot cpu pc base 1 2))))
       (#x36 ; svcSynchronizePreemptionState
        (let ((tls (aref *k-tls* slot)))
          (declare (type (unsigned-byte 64) tls))
          (unless (= tls 0)
            (ww8 (+ tls +tls-interrupt-flag+) 0)
            (ww8 (+ tls +tls-interrupt-flag+ 1) 0))
-         (os-call-weak-done slot cpu pc base 2)))
-      (#x3C (os-call-weak-done slot cpu pc base 3))       ; svcKernelDebug
-      (#x3D (os-call-weak-done slot cpu pc base 4))       ; svcChangeKernelTraceState
+         (os-call-weak-done slot cpu pc base 2 0)))
+      (#x3C (os-call-weak-done slot cpu pc base 3 0))       ; svcKernelDebug
+      (#x3D (os-call-weak-done slot cpu pc base 4 0))       ; svcChangeKernelTraceState
       (#x5D (setf (aref (a64-x cpu) 0) rc-ok)              ; svcInvalidateProcessDataCache
-       (os-call-weak-done slot cpu pc base 5))
+       (os-call-weak-done slot cpu pc base 5 1))
       (otherwise os-call-not-weak))))
 
 (defun os-call (slot)
@@ -858,7 +863,7 @@
                             (a64-pc cpu) (wrap 64 (+ pc 4)))
                       (ldb (byte 16 5) (wr32 pc))))))
         (declare (type (unsigned-byte 32) n))
-        (setq *k-parked* 0 *k-todo* 0)
+        (setq *k-parked* 0 *k-todo* 0 *k-svc-switched* 0)
         (let ((r (if (and (not (proc32-p)) (>= n +hook-trap+)) (hook-trap cpu n) (svc-dispatch cpu n))))
           ;; a parked request's mark ends with the SVC that answered it
           (when (= *k-parked* 0)
@@ -922,9 +927,11 @@
         (let* ((plr (info-local-region))
                (ctx (+ plr exc-local-info))
                (exc-sp (+ plr exc-local-sp))
-               (pc (a64-pc cpu)))
-          (declare (type (unsigned-byte 64) plr ctx exc-sp pc))
+               (pc (a64-pc cpu))
+               (ebase (* slot 21)))
+          (declare (type (unsigned-byte 64) plr ctx exc-sp pc) (type (unsigned-byte 32) ebase))
           (dotimes (i 9) (ww64 (+ ctx (* 8 i)) (aref (a64-x cpu) i)))
+          (dotimes (i 21) (setf (aref *k-exc-regs* (+ ebase i)) (aref (a64-x cpu) (+ i 9))))
           (ww64 (+ ctx exc-frame-lr) (aref (a64-x cpu) 30))
           (ww64 (+ ctx exc-frame-sp) orig-sp)
           (ww64 (+ ctx exc-frame-pc) pc)
@@ -1432,9 +1439,11 @@
 ;; With no exception handler (or non-zero result), the console ends the process (ScarletNX's svc_ReturnFromException).
 (defsvc return-from-exception
   (if (and (= (aref *k-in-exc* *thr-current*) 1) (= result 0))
-      (let ((ctx (aref *k-exc-ctx* *thr-current*)))
-        (declare (type (unsigned-byte 64) ctx))
+      (let ((ctx (aref *k-exc-ctx* *thr-current*))
+            (ebase (* *thr-current* 21)))
+        (declare (type (unsigned-byte 64) ctx) (type (unsigned-byte 32) ebase))
         (dotimes (i 9) (setf (aref (a64-x cpu) i) (wr64 (+ ctx (* 8 i)))))
+        (dotimes (i 21) (setf (aref (a64-x cpu) (+ i 9)) (aref *k-exc-regs* (+ ebase i))))
         (setf (aref (a64-x cpu) 30) (wr64 (+ ctx exc-frame-lr))
               (aref (a64-x cpu) 31) (wr64 (+ ctx exc-frame-sp))
               (a64-pc cpu) (wr64 (+ ctx exc-frame-pc))

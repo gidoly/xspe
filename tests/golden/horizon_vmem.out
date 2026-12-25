@@ -223,8 +223,8 @@ the heap freed: 0 1100000000
 FlushProcessDataCache: 0
 StoreProcessDataCache: 0
 InvalidateProcessDataCache: 0
-KernelDebug: X0 as it was: 7
-ChangeKernelTraceState: X0 as it was: 1
+KernelDebug: X0 cleared: 0
+ChangeKernelTraceState: X0 cleared: 0
 the caller in slot 0, the other in slot 1: 0 1
 SetThreadActivity of a thread not started: FA01
 SetThreadActivity 2: F001

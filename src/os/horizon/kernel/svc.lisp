@@ -92,7 +92,35 @@
 
   (defun svc-var-type (arg)
     (multiple-value-bind (bits signed) (svc-type-bits (second arg))
-      (if signed `(signed-byte ,bits) `(unsigned-byte ,bits)))))
+      (if signed `(signed-byte ,bits) `(unsigned-byte ,bits))))
+
+  (defun svc-clear-regs-64 (number plist outs)
+    "64-bit registers among x0..x7 that SVC NUMBER does not return an output in"
+    (if (= number #x28) ; ReturnFromException restores x0..x8 from ExceptionInfo
+        nil
+        (let ((kept (append (getf plist :ret64)
+                            (when (member number '(#x20 #x42)) '(1 2 3 4 5 6 7)) ; light IPC payload
+                            (mapcan (lambda (a) (copy-list (fourth a))) outs))))
+          (loop for r below 8 unless (member r kept) collect r))))
+
+  (defun svc-clear-regs-32 (number plist ins outs)
+    "32-bit registers among r0..r3 and those of r4..r7 taken as inputs that SVC NUMBER does not return in"
+    (if (= number #x28)
+        nil
+        (let ((kept (append (getf plist :ret32)
+                            (when (member number '(#x20 #x42)) '(1 2 3 4 5 6 7))
+                            (mapcan (lambda (a) (copy-list (fifth a))) outs)))
+              (taken (mapcan (lambda (a) (copy-list (fifth a))) ins)))
+          (loop for r below 8
+                when (and (or (< r 4) (member r taken)) (not (member r kept)))
+                collect r))))
+
+  (defun svc-clear-forms-64 (regs)
+    (mapcar (lambda (r) `(setf (aref (a64-x cpu) ,r) 0)) regs))
+
+  (defun svc-clear-forms-32 (regs)
+    (let ((arm-r (find-symbol "ARM-R" "ISA.A32")))
+      (mapcar (lambda (r) `(setf (aref (,arm-r (aref *k-arm* *thr-current*)) ,r) 0)) regs))))
 
 (defmacro when-a32 (&body body)
   (when (horizon-has-a32-p) `(progn ,@body)))
@@ -110,6 +138,8 @@
          (outs (remove-if-not (lambda (a) (eq (third a) :out)) args))
          (fn (intern (format nil "SVC-~A" (symbol-name name)) *svc-package*))
          (void (string= (getf plist :ret) "void"))
+         (clear64 (svc-clear-regs-64 number plist outs))
+         (clear32 (svc-clear-regs-32 number plist ins outs))
          (result (gensym "RESULT")))
     (setq *kernel-svcs* (cons (cons number fn) (remove number *kernel-svcs* :key #'car)))
     `(defun ,fn (cpu)
@@ -119,7 +149,17 @@
          (declare ,@(mapcar (lambda (a) `(type ,(svc-var-type a) ,(svc-var a))) (append ins outs))
                   (ignorable ,@(mapcar #'svc-var (append ins outs))))
          ,(if void
-              `(progn ,@body nil)
+              (if (or clear64 clear32)
+                  `(progn
+                     ,@body
+                     (unless (= *k-parked* 1)
+                       ,(if (horizon-has-a32-p)
+                            `(if (= *npdm-is64* 0)
+                                 (progn ,@(svc-clear-forms-32 clear32))
+                                 (progn ,@(svc-clear-forms-64 clear64)))
+                            `(progn ,@(svc-clear-forms-64 clear64))))
+                     nil)
+                  `(progn ,@body nil))
               ;; a request that the body parked (request-park) writes no register: its SVC runs again
               ;; with the arguments it had, and writes them when it ends
               `(let ((,result (progn ,@body)))
@@ -129,21 +169,24 @@
                         `(if (= *npdm-is64* 0)
                              (progn
                                ,(svc-write-form-32 (getf plist :ret32) result)
-                               ,@(mapcar (lambda (a) (svc-write-form-32 (fifth a) (svc-var a))) outs))
+                               ,@(mapcar (lambda (a) (svc-write-form-32 (fifth a) (svc-var a))) outs)
+                               ,@(svc-clear-forms-32 clear32))
                              (progn
                                (setf (aref (a64-x cpu) ,(first (getf plist :ret64))) ,result)
                                ,@(mapcar (lambda (a)
                                            `(setf (aref (a64-x cpu) ,(first (fourth a)))
                                                   ,(multiple-value-bind (bits) (svc-type-bits (second a))
                                                      `(wrap ,bits ,(svc-var a)))))
-                                         outs)))
+                                         outs)
+                               ,@(svc-clear-forms-64 clear64)))
                         `(progn
                            (setf (aref (a64-x cpu) ,(first (getf plist :ret64))) ,result)
                            ,@(mapcar (lambda (a)
                                        `(setf (aref (a64-x cpu) ,(first (fourth a)))
                                               ,(multiple-value-bind (bits) (svc-type-bits (second a))
                                                  `(wrap ,bits ,(svc-var a)))))
-                                     outs)))
+                                     outs)
+                           ,@(svc-clear-forms-64 clear64)))
                    ,@(when (string= (getf plist :ret) "Result")
                        ;; the trace (*HORIZON-TRACE*, --log 4): a result other than Success, with the arguments in
                        `((when (and (= *horizon-trace* 1) (/= ,result 0))

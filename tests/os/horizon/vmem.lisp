@@ -98,7 +98,9 @@
 (check "4 MiB" (heap #x400000) '(0 #x1100000000))
 (check "  the heap" (query #x1100001000) '(0 #x1100000000 #x400000 5 0 3))
 (check "  the memory used" (used) #x1508000)
-(check "  GetInfo 22, less the system resource" (progn (setf (aref (a64-x (cpu0)) 1) 22) (svc-get-info (cpu0)) (x 1))
+(check "  GetInfo 22, less the system resource"
+       (progn (setf (aref (a64-x (cpu0)) 1) 22 (aref (a64-x (cpu0)) 2) #xFFFF8001 (aref (a64-x (cpu0)) 3) 0)
+              (svc-get-info (cpu0)) (x 1))
        #x508000)
 (check "2 MiB: it shrinks" (heap #x200000) '(0 #x1100000000))
 (check "  the pages that went" (query #x1100200000) (list 0 #x1100200000 (- +t-end+ #x1100200000) 0 0 0))
@@ -411,8 +413,8 @@
 (check "FlushProcessDataCache" (call #'svc-flush-process-data-cache +t-self+ +h+ #x1000) 0)
 (check "StoreProcessDataCache" (call #'svc-store-process-data-cache 0 0 0) 0)
 (check "InvalidateProcessDataCache" (call #'svc-invalidate-process-data-cache 0 0 0) 0)
-(check "KernelDebug: X0 as it was" (call #'svc-kernel-debug 7 1 2 3) 7)
-(check "ChangeKernelTraceState: X0 as it was" (call #'svc-change-kernel-trace-state 1) 1)
+(check "KernelDebug: X0 cleared" (call #'svc-kernel-debug 7 1 2 3) 0)
+(check "ChangeKernelTraceState: X0 cleared" (call #'svc-change-kernel-trace-state 1) 0)
 ;; SetThreadActivity and GetThreadContext3 ([SCARLETNX] svc.c, set_thread_activity and get_thread_context) in the
 ;; deterministic mode: a paused thread is not picked; its context at 0x320 bytes, x0-x30 and sp at 0, pc at 0x100,
 ;; pstate at 0x108, V0-V31 at 0x110, fpcr and fpsr at 0x310, tpidr at 0x318; one that waits inside an SVC has only

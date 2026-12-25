@@ -40,7 +40,7 @@
     #:cm-map-code #:cm-unmap-code #:cm-find-free #:cm-set-code-perm #:info-process-handle-p #:perm-none #:perm-r
     #:perm-rw #:perm-rx #:os-code-gone
     ;; the SVCs (svc.lisp, dispatch.lisp)
-    #:defsvc #:svc-dispatch #:svc-registers-gone
+    #:defsvc #:svc-dispatch #:svc-registers-gone #:*k-svc-switched*
     ;; what the nn hooks (src/os/horizon/nn) describe their functions with: the trap, the threads' handles,
     ;; the words of mutexes and condition variables and their waits (thread.lisp, sync.lisp)
     #:+hook-trap+ #:hook-trap #:hook-trap-weak #:hook-weak-allow-p #:hook-install #:hook-restore

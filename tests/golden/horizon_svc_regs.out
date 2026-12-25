@@ -3,13 +3,18 @@ stop 6
                              answer   x8-x17    v = 0  changed
 GetSystemTick                     - 00000000 00000000 00000000
 GetCurrentProcessorNumber  00000000 00000000 00000000 00000000
-SleepThread 1 ms           000F4240 00000000 FFFF00FF 00000000
+SleepThread 1 ms           00000000 00000000 FFFF00FF 00000000
 SleepThread 0              00000000 00000000 FFFF00FF 00000000
 CloseHandle 0              0000E401 00000000 00000000 00000000
 SendSyncRequest            00000000 00000000 FFFF00FF 00000000
 
 x8, x9, v0 and v8 after a yield, in an exception handler and not: 0 0 5A 5A, 0 0 0 5A
-x8, x9, v0 and v8 after ReturnFromException: 908 5A 5A 5A
-x8, x9, v0 and v8 after ReturnFromException, the thread switched: 908 5A 5A 5A
+x8, x9, v0 and v8 after ReturnFromException: 908 909 5A 5A
+x8, x9, v0 and v8 after ReturnFromException, the thread switched: 908 909 5A 5A
 x8, x9, v0 and v8 after a refused SendSyncRequestLight: 0 0 5A 5A
+ipc: a request on handle 0x00000000, which is not a session: InvalidHandle
+x8, x9, v0 and v8 after a refused SendSyncRequest: 0 0 5A 5A
+x8, x9, v0 and v8 after a refused SendSyncRequestWithUserBuffer: 0 0 5A 5A
+x0..x7 zero mask (SleepThread, GetSystemTick, GetThreadId, weak GetProc, weak GetTid, weak SyncPreempt): FF FF FD FF FD FF
+deliver+ReturnFromException x0, x8, x9, x29: A00 A08 A09 A1D
 [exit 0]

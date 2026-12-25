@@ -94,13 +94,15 @@
     (if (= slot handle-none)
         (setf (aref (a64-x cpu) 0) rc-invalid-handle
               (aref (a64-x cpu) 1) 0 (aref (a64-x cpu) 2) 0 (aref (a64-x cpu) 3) 0
-              (aref (a64-x cpu) 4) 0 (aref (a64-x cpu) 5) 0)
+              (aref (a64-x cpu) 4) 0 (aref (a64-x cpu) 5) 0 (aref (a64-x cpu) 6) 0
+              (aref (a64-x cpu) 7) 0)
         (setf (aref (a64-x cpu) 0) rc-ok
               (aref (a64-x cpu) 1) (aref (a64-x tcpu) 29)
               (aref (a64-x cpu) 2) (aref (a64-x tcpu) 31)
               (aref (a64-x cpu) 3) (aref (a64-x tcpu) 30)
               (aref (a64-x cpu) 4) (a64-pc tcpu)
-              (aref (a64-x cpu) 5) (aref *k-id* *thr-current*))))
+              (aref (a64-x cpu) 5) (aref *k-id* *thr-current*)
+              (aref (a64-x cpu) 6) 0 (aref (a64-x cpu) 7) 0)))
   nil)
 
 ;; svcGetLastThreadInfo (0x2F)
@@ -115,7 +117,7 @@
           (aref (a64-x cpu) 3) (aref (a64-x tcpu) 30)
           (aref (a64-x cpu) 4) (a64-pc tcpu)
           (aref (a64-x cpu) 5) (aref *k-tls* *thr-current*)
-          (aref (a64-x cpu) 6) 0))
+          (aref (a64-x cpu) 6) 0 (aref (a64-x cpu) 7) 0))
   nil)
 
 ;;; ---- Standard Debug SVCs (0x60..0x64, 0x67..0x6B, 0x6D) ------------------------------------------

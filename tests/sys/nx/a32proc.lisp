@@ -384,26 +384,35 @@
 ;;; [AMS] kern_svc_handlers_asm.s, SvcHandler32: r8 to r14 come back; d0 to d7 and d16 to d31 are 0 when the thread was
 ;;; switched during the call. Its SVCs' wrapper keeps those of r4 to r7 that the SVC does not take, as these two do.
 
-(defun chk-a32-registers (name n switched)
-  "SVC N with 5A in each register: r4 to r12 keep it, d8 to d15 too, the other d registers unless SWITCHED"
-  (declare (type u32 n switched))
-  (let* ((arm (aref *k-arm* 0)) (r (isa.a32::arm-r arm)) (d (isa.a32::arm-d arm)) (left 0) (gone 0))
-    (declare (type u64 left gone))
+(defun chk-a32-registers (name n switched want-zero-mask want-kept-r4)
+  "SVC N with 5A in each register: WANT-ZERO-MASK of r0..r7 are 0, WANT-KEPT-R4 of r4..r12 stay 5A, d0..d7 & d16..d31 zero iff SWITCHED"
+  (declare (type u32 n switched want-zero-mask want-kept-r4))
+  (let* ((arm (aref *k-arm* 0)) (r (isa.a32::arm-r arm)) (d (isa.a32::arm-d arm)) (left 0) (gone 0) (zmask 0))
+    (declare (type u64 left gone zmask))
     (dotimes (i 15) (setf (aref r i) #x5A))
     (dotimes (i 32) (setf (aref d i) #x5A))
     (setf (aref r 0) 0 (aref r 1) 0 (isa.a32::arm-pc arm) #x10000000 (isa.a32::arm-cpsr arm) #x10
           (aref *thr-state* 0) thread-ready *sched-switch* 0)
+    (when (= n #x34) (setf (aref r 0) #x10000010 (aref r 1) 2 (aref r 3) 0 (aref r 4) 0))
     (ww32 #x10000000 (a32-svc n))
     (os-call 0)
+    (dotimes (i 8) (when (= (aref r i) 0) (setq zmask (logior zmask (ash 1 i)))))
     (loop for i from 4 below 13 do (when (= (aref r i) #x5A) (setq left (+ left 1))))
     (dotimes (i 32) (when (= (aref d i) 0) (setq gone (logior gone (ash 1 i)))))
-    (chk name left 9)
+    (chk name (logand zmask want-zero-mask) want-zero-mask)
+    (chk name left want-kept-r4)
     (chk name gone (if (= switched 1) #xFFFF00FF 0)))
   nil)
 
 (defun test-a32-registers ()
-  (chk-a32-registers "registers after GetSystemTick" #x1E 0)
-  (chk-a32-registers "registers after a yield" #x0B 1)
+  ;; GetSystemTick (#x1E): returns r0..r1 -> r2..r3 cleared (#x0C), r4..r12 kept (9)
+  (chk-a32-registers "registers after GetSystemTick" #x1E 0 #x0C 9)
+  ;; SleepThread (#x0B): void -> r0..r3 cleared (#x0F), r4..r12 kept (9), vectors cleared
+  (chk-a32-registers "registers after a yield" #x0B 1 #x0F 9)
+  ;; WaitForAddress (#x34, timeout 0): takes r0..r4, returns r0 -> r1..r4 cleared (#x1E), r5..r12 kept (8), no switch
+  (chk-a32-registers "registers after WaitForAddress" #x34 0 #x1E 8)
+  ;; Refused SendSyncRequest (#x21, handle 0): returns r0 -> r1..r3 cleared (#x0E), r4..r12 kept (9), no switch
+  (chk-a32-registers "registers after refused SendSyncRequest" #x21 0 #x0E 9)
   nil)
 
 (test-a32-process)
