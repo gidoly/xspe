@@ -51,14 +51,15 @@ endforeach()
 if(bad)
     message(FATAL_ERROR "${CBCAOT} ELF object check failed:\n${bad}")
 endif()
-# On 32-bit i386: verify 32-bit int, 32-bit ptr ('W'), and 64-bit EDX:EAX ('i') hcalls compile
-# while floating-point host-call args/returns refuse by name
+# On 32-bit i386: verify 32-bit int, 32-bit ptr ('W'), 64-bit EDX:EAX ('i') returns, and 64-bit ('q')
+# stack arguments compile cleanly while floating-point host-call args/returns refuse by name
 if(DEFINED XCC_TARGET AND XCC_TARGET STREQUAL "i386-sysv")
     file(WRITE "${OUT}/hcall_ok.c"
         "extern int host_puts(const char *s);\n"
         "extern void *host_ptr(int n);\n"
         "extern long long host_i64(int n);\n"
-        "int main(void) { return host_puts(\"hi\") + (host_ptr(4) != 0) + (int)(host_i64(1) >> 32); }\n")
+        "extern int host_iqi(int a, long long b, int c);\n"
+        "int main(void) { return host_puts(\"hi\") + (host_ptr(4) != 0) + (int)(host_i64(1) >> 32) + host_iqi(1, 0x1122334455667788ll, 3); }\n")
     execute_process(COMMAND "${XCC}" -t "${XCC_TARGET}" --native --exe "${OUT}/hcall_ok.exe" "${OUT}/hcall_ok.c" ${lib}
         OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 120)
     if(NOT rc EQUAL 0)

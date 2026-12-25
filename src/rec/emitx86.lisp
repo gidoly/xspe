@@ -2775,9 +2775,10 @@
     :i386 (nil))
   nil)
 
-(defun rec-aot-stack-arg-push (g indirect deref-bytes)
-  "Load guest arg G (from state.r[G], or [state.r[9] + 8*(G-8)] when INDIRECT=1 and G>=8), optionally deref small struct, and push."
-  (declare (type u16 g) (type u8 indirect deref-bytes) (ignorable g indirect deref-bytes))
+(defun rec-aot-stack-arg-push (g indirect deref-bytes wide)
+  "Load guest arg G (from state.r[G], or [state.r[9] + 8*(G-8)] when INDIRECT=1 and G>=8), optionally deref small struct,
+   and push. On IA-32, WIDE=1 pushes both 32-bit halves (high r[G+256] then low r[G]) for 64-bit integer args ('q')."
+  (declare (type u16 g) (type u8 indirect deref-bytes wide) (ignorable g indirect deref-bytes wide))
   (rec-host-case
     :x86-64 ((if (and (= indirect 1) (>= g 8))
                  (progn (rec-load-gpr 0 9)
@@ -2786,7 +2787,10 @@
              (when (> deref-bytes 0)
                (rec-aot-hcall-deref 0 deref-bytes))
              (rec-x86 (rec-form push.r64) 0 0 0 0))
-    :i386 ((rec-load-gpr 0 g)
+    :i386 ((when (= wide 1)
+             (rec-load-gpr 0 (+ g 256))
+             (rec-x86 (rec-glue :push) 0 0 0 0))
+           (rec-load-gpr 0 g)
            (rec-x86 (rec-glue :push) 0 0 0 0)))
   nil)
 

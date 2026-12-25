@@ -1880,13 +1880,16 @@
         (t 0)))
 
 (defun aot-emit-host-stack-args (sig mask count indirect)
-  "Push spilled host arguments right to left, dereferencing Win64 small structs ('1'/'2'/'4'/'8')."
+  "Push spilled host arguments right to left, dereferencing Win64 small structs ('1'/'2'/'4'/'8')
+   and pushing both 32-bit halves for 64-bit integer args ('q') on 32-bit hosts."
   (declare (type u64 sig) (type u32 mask count) (type u8 indirect))
   (when (> count 0)
     (rec-aot-stack-arg-pad count)
     (loop for g from 11 downto 0 do
       (when (logbitp g mask)
-        (rec-aot-stack-arg-push g indirect (aot-sig-deref-bytes (mem-read 8 (+ sig (+ g 2))))))))
+        (let ((c (mem-read 8 (+ sig (+ g 2)))))
+          (declare (type u8 c))
+          (rec-aot-stack-arg-push g indirect (aot-sig-deref-bytes c) (if (= c (aot-ch #\q)) 1 0))))))
   nil)
 
 (defun aot-emit-host-marshal (sig nsig indirect target-sym)
@@ -1940,7 +1943,9 @@
               (when (>= a nsig) (return))
               (let ((c (mem-read 8 (+ sig a))) (g (- a 2)))
                 (declare (type u8 c) (type u16 g))
-                (cond ((and (aot-has-stack-args-p)
+                (cond ((and (aot-has-stack-args-p) (= c (aot-ch #\q)))
+                       (setq mask (logior mask (ash 1 g)) count (+ count 2)))
+                      ((and (aot-has-stack-args-p)
                             (if (= c (aot-ch #\i)) (>= ni (aot-max-int-args)) (>= nf (aot-max-fp-args))))
                        (setq mask (logior mask (ash 1 g)) count (+ count 1)))
                       ((= c (aot-ch #\i))
@@ -2258,7 +2263,11 @@
   (declare (type u64 name sig) (type u32 desc nlen nsig data call))
   (let ((ni 0))
     (declare (type u32 ni))
-    (dotimes (j nsig) (when (= (mem-read 8 (+ sig j)) (aot-ch #\i)) (setq ni (+ ni 1))))
+    (dotimes (j nsig)
+      (let ((c (mem-read 8 (+ sig j))))
+        (declare (type u8 c))
+        (cond ((= c (aot-ch #\i)) (setq ni (+ ni 1)))
+              ((= c (aot-ch #\q)) (setq ni (+ ni 2))))))
     ;; the result's class counts if it is i: one fewer argument
     (when (= (mem-read 8 sig) (aot-ch #\i)) (setq ni (- ni 1)))
     (let ((max-int (aot-active-thunk-max-int-args)))
