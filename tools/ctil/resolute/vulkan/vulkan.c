@@ -17,6 +17,7 @@
 #include <vulkan/vulkan.h>
 
 #include "vulkan.h"
+#include "../common/async_pso.h"
 #include "vkexts.h" /* the extensions this build's Vulkan headers declare (<build>/gen, cmake/vkexts.cmake) */
 #include "pipeline_record.h"
 #include "pipeline_record.inc"
@@ -26,6 +27,8 @@ VkDevice CTIL_N(vk_device);
 /* persistent pipeline cache owned by present.c (used when pipeline_cache == 0 on vk_device) */
 VkPipelineCache CTIL_N(vk_pipeline_cache);
 uint32_t CTIL_N(vk_pipeline_cache_used);
+/* off-thread cold PSO compiler owned by present.c */
+struct async_pso *CTIL_N(vk_pso_q);
 /* optional retirement hooks registered by present.c while a frame is recording or in flight */
 void (*CTIL_N(vk_retire_sampler_fn))(VkDevice dev, VkSampler s, const VkAllocationCallbacks *alloc);
 void (*CTIL_N(vk_retire_image_view_fn))(VkDevice dev, VkImageView v, const VkAllocationCallbacks *alloc);
@@ -295,6 +298,27 @@ void CTIL_N(host_vk_cmd_draw_indexed)(uint64_t command_buffer, uint32_t index_co
 		first_index, vertex_offset, first_instance);
 }
 
+struct vk_gfx_pso_job {
+	VkDevice dev;
+	VkPipelineCache cache;
+	uint32_t count;
+	const VkGraphicsPipelineCreateInfo *infos;
+	const VkAllocationCallbacks *alloc;
+	VkPipeline *out;
+	VkResult r;
+};
+
+static int vk_gfx_pso_compile_fn(void *arg, uint64_t *out_handle)
+{
+	struct vk_gfx_pso_job *j = (struct vk_gfx_pso_job *)arg;
+	j->r = vkCreateGraphicsPipelines(j->dev, j->cache, j->count, j->infos, j->alloc, j->out);
+	if (out_handle)
+		*out_handle = (j->r == VK_SUCCESS && j->count > 0 && j->out)
+			? (uint64_t)(uintptr_t)j->out[0]
+			: 0;
+	return j->r == VK_SUCCESS ? 0 : -1;
+}
+
 int32_t CTIL_N(host_vk_create_graphics_pipelines)(uint64_t device, uint64_t pipeline_cache,
 	uint32_t create_info_count, uint64_t p_create_infos, uint64_t p_allocator, uint64_t p_pipelines)
 {
@@ -305,14 +329,26 @@ int32_t CTIL_N(host_vk_create_graphics_pipelines)(uint64_t device, uint64_t pipe
 		return (int32_t)VK_ERROR_INITIALIZATION_FAILED;
 	if (cache == VK_NULL_HANDLE && dev == CTIL_N(vk_device) && CTIL_N(vk_pipeline_cache) != VK_NULL_HANDLE)
 		cache = CTIL_N(vk_pipeline_cache);
-	if (!g_pipeline_record.on && !g_pipeline_record.inner)
-		r = vkCreateGraphicsPipelines(dev, cache, create_info_count,
-			(const VkGraphicsPipelineCreateInfo *)(uintptr_t)p_create_infos,
-			(const VkAllocationCallbacks *)(uintptr_t)p_allocator, (VkPipeline *)(uintptr_t)p_pipelines);
-	else
+	if (!g_pipeline_record.on && !g_pipeline_record.inner) {
+		struct vk_gfx_pso_job job;
+		uint64_t handle = 0;
+		job.dev = dev;
+		job.cache = cache;
+		job.count = create_info_count;
+		job.infos = (const VkGraphicsPipelineCreateInfo *)(uintptr_t)p_create_infos;
+		job.alloc = (const VkAllocationCallbacks *)(uintptr_t)p_allocator;
+		job.out = (VkPipeline *)(uintptr_t)p_pipelines;
+		job.r = VK_ERROR_INITIALIZATION_FAILED;
+		if (dev == CTIL_N(vk_device) && CTIL_N(vk_pso_q))
+			(void)async_pso_compile(CTIL_N(vk_pso_q), vk_gfx_pso_compile_fn, &job, &handle);
+		else
+			(void)vk_gfx_pso_compile_fn(&job, &handle);
+		r = job.r;
+	} else {
 		r = vk_record_graphics_pipelines(dev, cache, create_info_count,
 			(const VkGraphicsPipelineCreateInfo *)(uintptr_t)p_create_infos,
 			(const VkAllocationCallbacks *)(uintptr_t)p_allocator, (VkPipeline *)(uintptr_t)p_pipelines);
+	}
 	if (r == VK_SUCCESS && cache != VK_NULL_HANDLE && cache == CTIL_N(vk_pipeline_cache))
 		CTIL_N(vk_pipeline_cache_used) = 1u;
 	return (int32_t)r;

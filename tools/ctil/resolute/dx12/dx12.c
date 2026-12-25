@@ -38,6 +38,7 @@ DX12_CASSERT(res_flag_simul,
 ID3D12Device *CTIL_N(dx12_device) = NULL;
 ID3D12PipelineLibrary *CTIL_N(dx12_pso_lib) = NULL;
 int CTIL_N(dx12_pso_lib_dirty) = 0;
+struct async_pso *CTIL_N(dx12_pso_q) = NULL;
 
 static ID3D12Debug *g_debug = NULL;
 static ID3D12InfoQueue *g_info_queue = NULL;
@@ -1532,6 +1533,24 @@ uint32_t CTIL_N(dx12_complete_input_layout)(const void *vs_bc, uint64_t vs_sz,
 	return num_elems;
 }
 
+struct dx12_gfx_pso_job {
+	ID3D12Device *dev;
+	const D3D12_GRAPHICS_PIPELINE_STATE_DESC *desc;
+	ID3D12PipelineState *pso;
+	HRESULT hr;
+};
+
+static int dx12_gfx_pso_compile_fn(void *arg, uint64_t *out_handle)
+{
+	struct dx12_gfx_pso_job *j = (struct dx12_gfx_pso_job *)arg;
+	j->pso = NULL;
+	j->hr = ID3D12Device_CreateGraphicsPipelineState(
+		j->dev, j->desc, &IID_ID3D12PipelineState, (void **)&j->pso);
+	if (out_handle)
+		*out_handle = SUCCEEDED(j->hr) ? (uint64_t)(uintptr_t)j->pso : 0;
+	return SUCCEEDED(j->hr) ? 0 : -1;
+}
+
 uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint64_t p_desc)
 {
 	ID3D12Device *dev = (ID3D12Device *)(uintptr_t)device;
@@ -1655,8 +1674,18 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 				lib, pso_key, &pso_desc, &IID_ID3D12PipelineState, (void **)&pso);
 		}
 		if (FAILED(hr) || !pso) {
-			hr = ID3D12Device_CreateGraphicsPipelineState(
-				dev, &pso_desc, &IID_ID3D12PipelineState, (void **)&pso);
+			struct dx12_gfx_pso_job job;
+			uint64_t handle = 0;
+			job.dev = dev;
+			job.desc = &pso_desc;
+			job.pso = NULL;
+			job.hr = E_FAIL;
+			if (dev == CTIL_N(dx12_device) && CTIL_N(dx12_pso_q))
+				(void)async_pso_compile(CTIL_N(dx12_pso_q), dx12_gfx_pso_compile_fn, &job, &handle);
+			else
+				(void)dx12_gfx_pso_compile_fn(&job, &handle);
+			hr = job.hr;
+			pso = job.pso;
 			if (lib && SUCCEEDED(hr) && pso) {
 				if (SUCCEEDED(ID3D12PipelineLibrary_StorePipeline(lib, pso_key, pso)))
 					CTIL_N(dx12_pso_lib_dirty) = 1;
@@ -1672,24 +1701,49 @@ uint64_t CTIL_N(host_dx12_create_graphics_pipeline_state)(uint64_t device, uint6
 	return SUCCEEDED(hr) ? (uint64_t)(uintptr_t)pso : 0;
 }
 
+struct dx12_cmp_pso_job {
+	ID3D12Device *dev;
+	const D3D12_COMPUTE_PIPELINE_STATE_DESC *desc;
+	ID3D12PipelineState *pso;
+	HRESULT hr;
+};
+
+static int dx12_cmp_pso_compile_fn(void *arg, uint64_t *out_handle)
+{
+	struct dx12_cmp_pso_job *j = (struct dx12_cmp_pso_job *)arg;
+	j->pso = NULL;
+	j->hr = ID3D12Device_CreateComputePipelineState(
+		j->dev, j->desc, &IID_ID3D12PipelineState, (void **)&j->pso);
+	if (out_handle)
+		*out_handle = SUCCEEDED(j->hr) ? (uint64_t)(uintptr_t)j->pso : 0;
+	return SUCCEEDED(j->hr) ? 0 : -1;
+}
+
 uint64_t CTIL_N(host_dx12_create_compute_pipeline_state)(uint64_t device, uint64_t p_desc)
 {
 	ID3D12Device *dev = (ID3D12Device *)(uintptr_t)device;
 	const Dx12ComputePipelineDesc *d = (const Dx12ComputePipelineDesc *)(uintptr_t)p_desc;
 	D3D12_COMPUTE_PIPELINE_STATE_DESC cso;
-	ID3D12PipelineState *pso = NULL;
+	struct dx12_cmp_pso_job job;
+	uint64_t handle = 0;
 	void *owned_cs = NULL;
-	HRESULT hr;
 	if (!dev || !d)
 		return 0;
 	memset(&cso, 0, sizeof cso);
 	cso.pRootSignature = (ID3D12RootSignature *)(uintptr_t)d->root_signature;
 	cso.CS.pShaderBytecode = dx12_prepare_dxil(d->cs_bytecode, d->cs_size, &owned_cs);
 	cso.CS.BytecodeLength = (SIZE_T)d->cs_size;
-	hr = ID3D12Device_CreateComputePipelineState(dev, &cso, &IID_ID3D12PipelineState, (void **)&pso);
+	job.dev = dev;
+	job.desc = &cso;
+	job.pso = NULL;
+	job.hr = E_FAIL;
+	if (dev == CTIL_N(dx12_device) && CTIL_N(dx12_pso_q))
+		(void)async_pso_compile(CTIL_N(dx12_pso_q), dx12_cmp_pso_compile_fn, &job, &handle);
+	else
+		(void)dx12_cmp_pso_compile_fn(&job, &handle);
 	free(owned_cs);
 	CTIL_N(dx12_poll_debug_messages)("CreateComputePipelineState");
-	return SUCCEEDED(hr) ? (uint64_t)(uintptr_t)pso : 0;
+	return SUCCEEDED(job.hr) ? (uint64_t)(uintptr_t)job.pso : 0;
 }
 
 void CTIL_N(host_dx12_release)(uint64_t obj)

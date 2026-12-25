@@ -545,11 +545,30 @@ under the `present-frame-end` / `present-flush` / `present-wait` contract:
 - If worker thread creation fails, `async_submit_push` falls back transparently to synchronous
   execution on the caller thread.
 
+## Off-thread cold PSO compilation (`common/async_pso.h`)
+
+The DX12 (`tools/ctil/resolute/dx12/{dx12.c,present.c}`) and Vulkan
+(`tools/ctil/resolute/vulkan/{vulkan.c,present.c}`) device layers share a bounded off-thread cold
+shader/PSO compilation worker (`tools/ctil/resolute/common/async_pso.h`):
+
+- Cold graphics and compute pipeline compilations (`CreateGraphicsPipelineState` on
+  `ID3D12PipelineLibrary` miss and `CreateComputePipelineState` on DX12; `vkCreateGraphicsPipelines`
+  and `vkCreateComputePipelines` on Vulkan) are dispatched to the dedicated PSO compiler worker
+  thread, keeping heavy driver shader/PSO compilation off the draw thread.
+- In deterministic mode (`deterministic=1`, or `ASYNC_PSO=0`/`DETERMINISTIC=1` settings) or during
+  Vulkan pipeline recording, compilation stays synchronous and strictly ordered on the caller
+  thread.
+- `present-close` clears the device-layer hook and calls `async_pso_stop` to drain all pending
+  compile jobs before pipeline-cache serialization (`pso_lib_close` / `pipe_cache_close`) and device
+  teardown. If worker thread creation fails, `async_pso_compile` / `async_pso_enqueue` fall back
+  transparently to synchronous execution on the caller thread.
+
 ## Tests (`tests/present`)
 
 | Test | What |
 |---|---|
 | `present_async_submit` | `async_submit.c` (labeled `perf`): bounded SPSC off-thread FIFO ordering, sequence/drain barriers, error propagation, and synchronous fallback for `tools/ctil/resolute/common/async_submit.h` |
+| `present_async_pso` | `async_pso.c` (labeled `perf`): off-thread cold PSO compilation, per-job error isolation, background enqueue/cleanup/shutdown drain, deterministic-mode ordering, and synchronous fallback for `tools/ctil/resolute/common/async_pso.h` |
 | `present_trace` | `frame.lisp` (a clear of colour and depth/stencil, a red triangle, a green quad, a flip) against the reference device and the reference Vulkan (the `defvk` model): every device call and Vulkan command with its structs (golden output) |
 | `present_gpu` | the same lowered with the unix and vulkan resolutes, run offscreen on the real device: the counts and six pixels of the shown frame against `gpu.out`; the frame is left in `build/tests/present/present.ppm`. Skipped without a device |
 | `present_swgpu` | `swscene.lisp`'s frame (depth, perspective, clipping, the top-left rule, blending, scissor, flat shading) on the software rasterizer: its output and frame hash against `tests/golden/present_swgpu.out`; then, with the ICD `XSPE_TEST_VK_ICD` names (lavapipe by default), the same frame on the Vulkan presenter, `ppmdiff.c` comparing them: no pixel more than 1 apart, the coverage the same |

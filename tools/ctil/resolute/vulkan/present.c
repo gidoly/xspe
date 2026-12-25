@@ -79,6 +79,7 @@
 
 #include "vulkan.h"
 #include "../common/async_submit.h"
+#include "../common/async_pso.h"
 #include "../common/setting.h" /* the settings the run was given: CTIL_N(setting)("VK_OFF") */
 #include "pipeline_record.h"
 #include "bans.h"
@@ -155,6 +156,7 @@ static void win_pixel_size(uint32_t i, uint32_t *w, uint32_t *h)
 extern VkDevice CTIL_N(vk_device);    /* vulkan.c: extension commands are looked up through it */
 extern VkPipelineCache CTIL_N(vk_pipeline_cache);
 extern uint32_t CTIL_N(vk_pipeline_cache_used);
+extern struct async_pso *CTIL_N(vk_pso_q);
 extern void (*CTIL_N(vk_retire_sampler_fn))(VkDevice dev, VkSampler s, const VkAllocationCallbacks *alloc);
 extern void (*CTIL_N(vk_retire_image_view_fn))(VkDevice dev, VkImageView v, const VkAllocationCallbacks *alloc);
 extern void (*CTIL_N(vk_flush_barriers_fn))(VkCommandBuffer cb);
@@ -283,6 +285,7 @@ static struct {
 	uint64_t slot_submit_seq[FRAMES_IN_FLIGHT];
 	int slot_submit_ok[FRAMES_IN_FLIGHT];
 	struct async_submit submit_q;
+	struct async_pso pso_q;
 	VkImageMemoryBarrier pending_img_barriers[VKP_BARRIER_BATCH_MAX];
 	uint32_t pending_img_barrier_n;
 	VkCommandBuffer pending_barrier_cb;
@@ -2819,6 +2822,12 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 		P.frame_dump = CTIL_N(setting)("PRESENT_DUMP") != NULL ? 1u : 0u;
 	}
 	(void)async_submit_start(&P.submit_q, vkp_submit_worker, NULL);
+	{
+		int pso_det = async_pso_setting_deterministic(
+			CTIL_N(setting)("ASYNC_PSO"), CTIL_N(setting)("DETERMINISTIC"));
+		(void)async_pso_start(&P.pso_q, pso_det);
+		CTIL_N(vk_pso_q) = &P.pso_q;
+	}
 	P.open = 1;
 	CTIL_N(vk_retire_sampler_fn) = retire_or_destroy_sampler;
 	CTIL_N(vk_retire_image_view_fn) = retire_or_destroy_image_view;
@@ -2878,6 +2887,8 @@ void CTIL_N(host_vkp_close)(void)
 	if (P.no_format > 1)
 		fprintf(stderr, "present: %u render targets of format 0 asked for in all, none made\n",
 			(unsigned)P.no_format);
+	CTIL_N(vk_pso_q) = NULL;
+	async_pso_stop(&P.pso_q);
 	async_submit_stop(&P.submit_q);
 	for (i = 0; i < FRAMES_IN_FLIGHT; i++) {
 		P.slot_submit_seq[i] = 0;
@@ -6307,6 +6318,38 @@ uint32_t CTIL_N(host_vkp_image_cube_array)(void)
 
 /* a compute pipeline of shader MODULE (entry "main") in the raster layout -> its handle, 0 on failure.
    MODULE is the call's to destroy, made into a pipeline or not; the pipeline lives until close */
+struct vkp_cmp_pso_job {
+	VkDevice dev;
+	VkPipelineCache cache;
+	const VkComputePipelineCreateInfo *ci;
+	VkPipeline pipe;
+	VkResult r;
+};
+
+static int vkp_cmp_pso_compile_fn(void *arg, uint64_t *out_handle)
+{
+	struct vkp_cmp_pso_job *j = (struct vkp_cmp_pso_job *)arg;
+	j->pipe = VK_NULL_HANDLE;
+	j->r = vkCreateComputePipelines(j->dev, j->cache, 1, j->ci, NULL, &j->pipe);
+	if (out_handle)
+		*out_handle = (j->r == VK_SUCCESS) ? (uint64_t)(uintptr_t)j->pipe : 0;
+	return j->r == VK_SUCCESS ? 0 : -1;
+}
+
+static VkResult vkp_create_compute_pipeline(const VkComputePipelineCreateInfo *ci, VkPipeline *out_pipe)
+{
+	struct vkp_cmp_pso_job job;
+	uint64_t handle = 0;
+	job.dev = P.dev;
+	job.cache = P.pipe_cache;
+	job.ci = ci;
+	job.pipe = VK_NULL_HANDLE;
+	job.r = VK_ERROR_INITIALIZATION_FAILED;
+	(void)async_pso_compile(&P.pso_q, vkp_cmp_pso_compile_fn, &job, &handle);
+	*out_pipe = job.pipe;
+	return job.r;
+}
+
 uint64_t CTIL_N(host_vkp_raster_pipeline)(uint64_t module)
 {
 	VkComputePipelineCreateInfo ci;
@@ -6331,7 +6374,7 @@ uint64_t CTIL_N(host_vkp_raster_pipeline)(uint64_t module)
 	ci.stage.module = (VkShaderModule)(uintptr_t)module;
 	ci.stage.pName = "main";
 	ci.layout = P.raster_layout;
-	r = vkCreateComputePipelines(P.dev, P.pipe_cache, 1, &ci, NULL, &pipe);
+	r = vkp_create_compute_pipeline(&ci, &pipe);
 	vkDestroyShaderModule(P.dev, ci.stage.module, NULL);
 	if (r != VK_SUCCESS) {
 		fail("vkCreateComputePipelines", r);
@@ -6642,7 +6685,7 @@ uint64_t CTIL_N(host_vkp_compute_pipeline)(uint64_t module)
 	ci.stage.module = (VkShaderModule)(uintptr_t)module;
 	ci.stage.pName = "main";
 	ci.layout = P.comp_layout;
-	r = vkCreateComputePipelines(P.dev, P.pipe_cache, 1, &ci, NULL, &pipe);
+	r = vkp_create_compute_pipeline(&ci, &pipe);
 	if (r != VK_SUCCESS) {
 		fail("vkCreateComputePipelines", r);
 		return 0;

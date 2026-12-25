@@ -25,10 +25,12 @@
 #include <stddef.h>
 
 #include "dx12.h"
+#include "../common/async_pso.h"
 
 extern ID3D12Device *CTIL_N(dx12_device);
 extern ID3D12PipelineLibrary *CTIL_N(dx12_pso_lib);
 extern int CTIL_N(dx12_pso_lib_dirty);
+extern struct async_pso *CTIL_N(dx12_pso_q);
 
 extern int32_t CTIL_N(host_blobcache_get)(uint64_t key_lo, uint64_t key_hi, uint8_t *dst, uint32_t cap);
 extern int32_t CTIL_N(host_blobcache_put)(uint64_t key_lo, uint64_t key_hi, const uint8_t *src, uint32_t len);

@@ -152,6 +152,7 @@ static struct {
 	uint64_t slot_fence_val[DX12P_IN_FLIGHT];
 	uint64_t slot_submit_seq[DX12P_IN_FLIGHT];
 	struct async_submit submit_q;
+	struct async_pso pso_q;
 	uint32_t slot;
 	int recording;
 	D3D12_RESOURCE_BARRIER pending_barriers[DX12P_BARRIER_BATCH_MAX];
@@ -1229,6 +1230,13 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 	}
 	/* Start async submission worker (falls back to synchronous submit if thread creation fails). */
 	(void)async_submit_start(&P.submit_q, dx12_submit_worker, NULL);
+	/* Start off-thread cold PSO compiler (stays synchronous/ordered in deterministic mode). */
+	{
+		int pso_det = async_pso_setting_deterministic(
+			CTIL_N(setting)("ASYNC_PSO"), CTIL_N(setting)("DETERMINISTIC"));
+		(void)async_pso_start(&P.pso_q, pso_det);
+		CTIL_N(dx12_pso_q) = &P.pso_q;
+	}
 
 	memset(&hd, 0, sizeof hd);
 	hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
@@ -1387,6 +1395,8 @@ int32_t CTIL_N(host_dx12p_open)(uint32_t width, uint32_t height, uint32_t mode)
 void CTIL_N(host_dx12p_close)(void)
 {
 	uint32_t i;
+	CTIL_N(dx12_pso_q) = NULL;
+	async_pso_stop(&P.pso_q);
 	async_submit_stop(&P.submit_q);
 	for (i = 0; i < DX12P_IN_FLIGHT; i++)
 		P.slot_submit_seq[i] = 0;
