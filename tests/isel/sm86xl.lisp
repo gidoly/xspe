@@ -62,7 +62,7 @@
           isa.nvsass::hfma2-rr isa.nvsass::hfma2-ur isa.nvsass::hfma2-ru))
 
 (define-spv-translator sm86xlf :isa isa.nvsass::sm86 :hosts (:spv-float-flush-fma :spv-float-fma)
-  :device-modes (:nan-preserve :denorm-preserve :denorm-flush :fma)
+  :device-modes (:nan-preserve :denorm-preserve :denorm-flush :fma :fma64)
   :decode isa.nvsass::sm86-decode :guard isa.nvsass::sm86-guard
   :arrays ((isa.nvsass::*sm86-cb* :bank-words 16384 :set 1))
   :names (isa.nvsass::exit isa.nvsass::mov-ir isa.nvsass::i2f-rr isa.nvsass::ffma-rr isa.nvsass::ffma-ri isa.nvsass::ffma-cr isa.nvsass::ffma-ir))

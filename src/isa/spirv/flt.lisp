@@ -46,7 +46,7 @@
 (defspv OpFMul (a b) "Correctly rounded." (:float (w) (fop w (a b) (fmul (ffmt w) :rne a b))))
 (defspv OpFmaKHR (a b c)
   "a * b + c with one rounding: correctly rounded ([SPVFMA]; capability
-   FMAKHR, which a device has where shaderFmaFloat32 is true)."
+   FMAKHR, gated per width on shaderFmaFloat32 and shaderFmaFloat64)."
   (:float (w) (fop w (a b c) (ffma (ffmt w) :rne a b c))))
 
 (defspv OpFDiv (a b)

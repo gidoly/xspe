@@ -86,3 +86,59 @@
     (let ((n2 (sm86spv-w2-translate x (length prog2) 0 1)))
       (format t "sm86spv-w7: ok=~:[no~;yes~] why=~D words>0=~:[no~;yes~]~%"
               (> n2 0) (sm86spv-w2-why x) (> n2 0)))))
+
+;; FMA32/FMA64 separation (#4556): shaderFmaFloat32 without shaderFmaFloat64 must never emit OpFmaKHR on DFMA.
+(labels ((tree-has-str (x s)
+           (or (and (stringp x) (string= x s))
+               (and (consp x) (or (tree-has-str (car x) s) (tree-has-str (cdr x) s))))))
+  (dolist (spec '((:spv-float-flush isa.nvsass::ffma-rr nil)
+                  (:spv-float-flush isa.nvsass::dfma-rr nil)
+                  (:spv-float-flush-fma32 isa.nvsass::ffma-rr t)
+                  (:spv-float-flush-fma32 isa.nvsass::dfma-rr nil)
+                  (:spv-float-flush-any-fma32 isa.nvsass::ffma-rr t)
+                  (:spv-float-flush-any-fma32 isa.nvsass::dfma-rr nil)
+                  (:spv-float-flush-fma isa.nvsass::ffma-rr t)
+                  (:spv-float-flush-fma isa.nvsass::dfma-rr t)))
+    (let* ((h (first spec)) (nm (second spec)) (want-fma (third spec))
+           (plans (cdr (assoc nm (guest-search *isa* (isel-host h) :names (list nm)))))
+           (ok-plans (remove-if-not #'third plans))
+           (has-fma (some (lambda (v) (tree-has-str (third v) "OpFmaKHR")) ok-plans)))
+      (when (not (eq (not (null has-fma)) want-fma))
+        (error "sm86 ~A on ~S: OpFmaKHR=~A expected ~A" nm h has-fma want-fma))
+      (when (and (member h '(:spv-float-flush :spv-float-flush-fma32)) (not want-fma) ok-plans)
+        (error "sm86 ~A on exact ~S should have 0 plans, got ~D" nm h (length ok-plans))))))
+
+(define-spv-translator sm86spv-f32only :isa isa.nvsass::sm86
+  :hosts (:spv-float-flush-any-fma32) :device-modes (:nan-preserve :denorm-flush :fma)
+  :decode isa.nvsass:sm86-decode :guard isa.nvsass:sm86-guard
+  :arrays ((isa.nvsass::*sm86-cb* :bank-words 16384 :set 1))
+  :names (isa.nvsass::exit isa.nvsass::ffma-rr isa.nvsass::dfma-rr))
+
+(define-spv-translator sm86spv-f64fma :isa isa.nvsass::sm86
+  :hosts (:spv-float-flush-fma) :device-modes (:nan-preserve :denorm-flush :fma :fma64)
+  :decode isa.nvsass:sm86-decode :guard isa.nvsass:sm86-guard
+  :arrays ((isa.nvsass::*sm86-cb* :bank-words 16384 :set 1))
+  :names (isa.nvsass::exit isa.nvsass::ffma-rr isa.nvsass::dfma-rr))
+
+(flet ((count-fma (words n)
+         (loop with at = 5 and c = 0 while (< at n)
+               for w = (aref words at) for len = (ash w -16) for op = (logand w #xFFFF)
+               do (when (= op 4427) (incf c)) (incf at len) finally (return c))))
+  (let* ((prog (isa.nvsass::sm86-program
+                '((isa.nvsass::ffma-rr :rd 4 :ra 1 :rb 2 :rc 3 :ftz 1)
+                  (isa.nvsass::dfma-rr :rd 6 :ra 0 :rb 2 :rc 4)
+                  (isa.nvsass::exit))
+                :code 0))
+         (x1 (make-sm86spv-f32only-xl))
+         (x2 (make-sm86spv-f64fma-xl)))
+    (loop for w across prog for i from 0
+          do (setf (aref (sm86spv-f32only-code x1) i) w (aref (sm86spv-f64fma-code x2) i) w))
+    (let* ((n1 (sm86spv-f32only-translate x1 (length prog) 0 1))
+           (n2 (sm86spv-f64fma-translate x2 (length prog) 0 1))
+           (c1 (count-fma (sm86spv-f32only-words x1) n1))
+           (c2 (count-fma (sm86spv-f64fma-words x2) n2)))
+      (unless (and (> n1 0) (= c1 1) (> (sm86spv-f32only-relaxed x1) 0))
+        (error "sm86spv-f32only: n=~D why=~D fma=~D relaxed=~D" n1 (sm86spv-f32only-why x1) c1 (sm86spv-f32only-relaxed x1)))
+      (unless (and (> n2 0) (= c2 2) (= (sm86spv-f64fma-relaxed x2) 0))
+        (error "sm86spv-f64fma: n=~D why=~D fma=~D relaxed=~D" n2 (sm86spv-f64fma-why x2) c2 (sm86spv-f64fma-relaxed x2)))
+      (format t "sm86spv-fma-split: f32only=~D f64fma=~D~%" c1 c2))))

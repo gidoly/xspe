@@ -14,8 +14,8 @@
 ;;; those step 9's tests cover (straight-line integer and float code, the attribute words); a program with
 ;;; another is refused with the translator's reason (a branch: flow, step 9d). The float policy is the build's mode's (step 9's Q4): mle and lle are exact, hle is
 ;;; any NaN. Float control execution modes are gated on the build device's float32 properties so a shader
-;;; never declares DenormFlushToZero or DenormPreserve where the device lacks it. Where the build's device has VK_KHR_shader_fma and shaderFmaFloat32, the hosts are the fused ones: FFMA
-;;; is OpFmaKHR, one rounding as the guest's ([SPVFMA]). Without it, mle has no plan for FFMA, and hle takes it as the
+;;; never declares DenormFlushToZero or DenormPreserve where the device lacks it. Where the build's device has VK_KHR_shader_fma, shaderFmaFloat32 and shaderFmaFloat64 are queried apart so FFMA and DFMA
+;;; each use OpFmaKHR only where the device supports that precision ([SPVFMA]). Without it, mle has no plan for that precision's FMA, and hle takes it as the
 ;;; rounded product, then the rounded sum (spv.lisp, FLOAT-RELAX).
 
 (defmacro mx-sm53-define-handle-tracker ()
@@ -33,17 +33,24 @@
   (when (find-package :sm86vk)
     (return-from mx-define-spv nil))
   `(isel:define-spv-translator mxspv :isa isa.nvsass::sm53 :combine isa.nvsass::*sm53-modifier-sets*
-     :hosts ,(let ((fma (and (isa.vk:vk-extension "VK_KHR_shader_fma") (isa.vk:vk-feature isa.vk::shader-fma-float32)))
-                   (exact (not (eq (build-value :mode :hle) :hle))))
-               (cond ((and fma exact) '(:spv-float-flush-fma :spv-float-fma))
-                     (fma '(:spv-float-flush-any-fma :spv-float-any-fma))
+     :hosts ,(let* ((ext (isa.vk:vk-extension "VK_KHR_shader_fma"))
+                    (f32 (and ext (isa.vk:vk-feature isa.vk::shader-fma-float32)))
+                    (f64 (and ext (isa.vk:vk-feature isa.vk::shader-fma-float64)))
+                    (exact (not (eq (build-value :mode :hle) :hle))))
+               (cond ((and f32 f64 exact) '(:spv-float-flush-fma :spv-float-fma))
+                     ((and f32 f64) '(:spv-float-flush-any-fma :spv-float-any-fma))
+                     ((and f32 exact) '(:spv-float-flush-fma32 :spv-float-fma32))
+                     (f32 '(:spv-float-flush-any-fma32 :spv-float-any-fma32))
+                     ((and f64 exact) '(:spv-float-flush-fma64 :spv-float-fma64))
+                     (f64 '(:spv-float-flush-any-fma64 :spv-float-any-fma64))
                      (exact '(:spv-float-flush :spv-float))
                      (t '(:spv-float-flush-any :spv-float-any))))
-     :device-modes ,(append (and (isa.vk:vk-limit isa.vk::shader-signed-zero-inf-nan-preserve-float32) '(:nan-preserve))
-                            (and (isa.vk:vk-limit isa.vk::shader-denorm-preserve-float32) '(:denorm-preserve))
-                            (and (isa.vk:vk-limit isa.vk::shader-denorm-flush-to-zero-float32) '(:denorm-flush))
-                            (and (isa.vk:vk-extension "VK_KHR_shader_fma") (isa.vk:vk-feature isa.vk::shader-fma-float32)
-                                 '(:fma)))
+     :device-modes ,(let ((ext (isa.vk:vk-extension "VK_KHR_shader_fma")))
+                      (append (and (isa.vk:vk-limit isa.vk::shader-signed-zero-inf-nan-preserve-float32) '(:nan-preserve))
+                              (and (isa.vk:vk-limit isa.vk::shader-denorm-preserve-float32) '(:denorm-preserve))
+                              (and (isa.vk:vk-limit isa.vk::shader-denorm-flush-to-zero-float32) '(:denorm-flush))
+                              (and ext (isa.vk:vk-feature isa.vk::shader-fma-float32) '(:fma))
+                              (and ext (isa.vk:vk-feature isa.vk::shader-fma-float64) '(:fma64))))
      :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
      :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th :sv isa.nvsass::sv)
      :track-handle isa.nvsass::mx-sm53-track-handle

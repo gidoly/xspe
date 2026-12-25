@@ -11,13 +11,25 @@
 (in-package :isel)
 (defmacro sm86-define-spv ()
   `(define-sm86-translator sm86spv
-     :hosts ,(if (not (eq (build-value :mode :hle) :hle))
-                 '(:spv-float-flush :spv-float)
-                 '(:spv-float-flush-any :spv-float-any))
-     ;; only the float controls that the build's device has, as the SM53 translator does
-     :device-modes ,(append (and (isa.vk:vk-limit isa.vk::shader-signed-zero-inf-nan-preserve-float32) '(:nan-preserve))
-                            (and (isa.vk:vk-limit isa.vk::shader-denorm-preserve-float32) '(:denorm-preserve))
-                            (and (isa.vk:vk-limit isa.vk::shader-denorm-flush-to-zero-float32) '(:denorm-flush)))))
+     :hosts ,(let* ((ext (isa.vk:vk-extension "VK_KHR_shader_fma"))
+                    (f32 (and ext (isa.vk:vk-feature isa.vk::shader-fma-float32)))
+                    (f64 (and ext (isa.vk:vk-feature isa.vk::shader-fma-float64)))
+                    (exact (not (eq (build-value :mode :hle) :hle))))
+               (cond ((and f32 f64 exact) '(:spv-float-flush-fma :spv-float-fma))
+                     ((and f32 f64) '(:spv-float-flush-any-fma :spv-float-any-fma))
+                     ((and f32 exact) '(:spv-float-flush-fma32 :spv-float-fma32))
+                     (f32 '(:spv-float-flush-any-fma32 :spv-float-any-fma32))
+                     ((and f64 exact) '(:spv-float-flush-fma64 :spv-float-fma64))
+                     (f64 '(:spv-float-flush-any-fma64 :spv-float-any-fma64))
+                     (exact '(:spv-float-flush :spv-float))
+                     (t '(:spv-float-flush-any :spv-float-any))))
+     ;; only the float controls and FMA precisions that the build's device has, as the SM53 translator does
+     :device-modes ,(let ((ext (isa.vk:vk-extension "VK_KHR_shader_fma")))
+                      (append (and (isa.vk:vk-limit isa.vk::shader-signed-zero-inf-nan-preserve-float32) '(:nan-preserve))
+                              (and (isa.vk:vk-limit isa.vk::shader-denorm-preserve-float32) '(:denorm-preserve))
+                              (and (isa.vk:vk-limit isa.vk::shader-denorm-flush-to-zero-float32) '(:denorm-flush))
+                              (and ext (isa.vk:vk-feature isa.vk::shader-fma-float32) '(:fma))
+                              (and ext (isa.vk:vk-feature isa.vk::shader-fma-float64) '(:fma64))))))
 (sm86-define-spv)
 
 (defpackage :sm86vk

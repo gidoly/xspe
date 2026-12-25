@@ -9,4 +9,5 @@ f2f64-rr (3<-2) verified 8/8
 f2f64-rr (2<-3) verified 8/8
 sm86spv-w2: ok=yes why=0 floats=1 cap-f64=yes
 sm86spv-w7: ok=yes why=0 words>0=yes
+sm86spv-fma-split: f32only=1 f64fma=2
 [exit 0]

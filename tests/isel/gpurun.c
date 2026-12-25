@@ -281,9 +281,11 @@ static int open_device(void)
 		f2.pNext = &fma;
 		vkGetPhysicalDeviceFeatures2(pd, &f2);
 		if (fma.shaderFmaFloat32) {
+			VkBool32 f64 = fma.shaderFmaFloat64;
 			memset(&fma, 0, sizeof fma);
 			fma.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FMA_FEATURES_KHR;
 			fma.shaderFmaFloat32 = VK_TRUE;
+			fma.shaderFmaFloat64 = f64;
 			di.pNext = &fma;
 			di.enabledExtensionCount = 1;
 			di.ppEnabledExtensionNames = &fma_name;

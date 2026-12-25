@@ -3,18 +3,22 @@
 
 (defpackage :isa.vk
   (:use :cl)
-  (:export #:vk-extension #:vk-feature #:vk-limit #:shader-fma-float32
+  (:export #:vk-extension #:vk-feature #:vk-limit #:shader-fma-float32 #:shader-fma-float64
            #:shader-signed-zero-inf-nan-preserve-float32
            #:shader-denorm-preserve-float32
            #:shader-denorm-flush-to-zero-float32))
 (in-package :isa.vk)
 (defvar *test-fma* nil)
+(defvar *test-fma64* nil)
 (defvar shader-fma-float32 'shader-fma-float32)
+(defvar shader-fma-float64 'shader-fma-float64)
 (defvar shader-signed-zero-inf-nan-preserve-float32 nil)
 (defvar shader-denorm-preserve-float32 nil)
 (defvar shader-denorm-flush-to-zero-float32 nil)
-(defun vk-extension (name) (and *test-fma* (string= name "VK_KHR_shader_fma")))
-(defun vk-feature (name) (and *test-fma* (eq name 'shader-fma-float32)))
+(defun vk-extension (name) (and (or *test-fma* *test-fma64*) (string= name "VK_KHR_shader_fma")))
+(defun vk-feature (name)
+  (or (and *test-fma* (eq name 'shader-fma-float32))
+      (and *test-fma64* (eq name 'shader-fma-float64))))
 (defun vk-limit (name) (declare (ignore name)) nil)
 
 (defpackage :dev.gpu.nvgpu

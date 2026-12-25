@@ -61,7 +61,7 @@
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::mufu isa.nvsass::ffma-r))
 
 (define-spv-translator sm53xlf :isa isa.nvsass::sm53 :hosts (:spv-float-flush-fma :spv-float-fma)
-  :device-modes (:nan-preserve :denorm-preserve :denorm-flush :fma)
+  :device-modes (:nan-preserve :denorm-preserve :denorm-flush :fma :fma64)
   :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p :combine isa.nvsass::*sm53-modifier-sets*
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1))
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::ffma-r isa.nvsass::ffma-cr isa.nvsass::ffma-i))
