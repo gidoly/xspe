@@ -58,6 +58,12 @@
         (dgx-tex-decoded s) 0
         (dgx-vp-up s) 0 (dgx-vp-off s) 0 (dgx-fp-up s) 0 (dgx-fp-off s) 0
         (dgx-vb-count s) 0)
+  (dotimes (i (+dx12-snap-cap+))
+    (setf (aref (dgx-snap-src s) i) 0 (aref (dgx-snap-dst s) i) 0
+          (aref (dgx-snap-w s) i) 0 (aref (dgx-snap-h s) i) 0
+          (aref (dgx-snap-layers s) i) 0 (aref (dgx-snap-levels s) i) 0
+          (aref (dgx-snap-fmt s) i) 0 (aref (dgx-snap-gen s) i) 0))
+  (setf (dgx-snap-used s) 0 (dgx-snap-next s) 0)
   (texrefusal-reset (dgx-refusal s))
   0)
 
@@ -136,6 +142,19 @@
     (setf (dgx-snap-used s) (logior (dgx-snap-used s) (ash 1 slot)))
     (values dst slot)))
 
+(defun present-dx12gfx-snap-invalidate-rt (rt &optional (s *dx12gfx*))
+  "Invalidate cached snapshot slots referencing evicted RT image RT (and clear gen on multi-layer/multi-mip slots)."
+  (declare (type u32 rt) (type dx12gfx s))
+  (when (/= rt 0)
+    (dotimes (i (+dx12-snap-cap+))
+      (cond ((= (aref (dgx-snap-src s) i) rt)
+             (setf (aref (dgx-snap-src s) i) 0
+                   (aref (dgx-snap-gen s) i) 0))
+            ((or (> (aref (dgx-snap-layers s) i) 1)
+                 (> (aref (dgx-snap-levels s) i) 1))
+             (setf (aref (dgx-snap-gen s) i) 0)))))
+  nil)
+
 (defun present-dx12gfx-rt-snapshot (rt w h dxf &optional (s *dx12gfx*) (gen 0))
   "Copy render target RT (W x H, format DXF) into a reusable GPU snapshot image for shader reads -> image or 0.
    When GEN is non-zero and matches the cached slot's write generation, skip the redundant GPU copy."
@@ -212,7 +231,7 @@
                    (multiple-value-bind (dst slot) (present-dx12gfx-rt-snapshot-slot rt w h layers eff-levels copy-dxf s)
                      (declare (type u32 dst slot))
                      (when (/= dst 0)
-                       (let ((gh 1))
+                       (let ((gh 1) (any-attached nil))
                          (declare (type u64 gh))
                          (dotimes (sl layers)
                            (let ((sbase (wrap 64 (+ gva (* sl layer-stride)))))
@@ -227,10 +246,12 @@
                                    (multiple-value-bind (mw mh) (rtcache-dims rtm)
                                      (declare (type u32 mw mh))
                                      (when (and (>= mw lw) (>= mh lh))
+                                       (when (rtcache-attached-p gfx rtm nil)
+                                         (setq any-attached t))
                                        (setq gh (logxor (wrap 64 (* gh #x100000001B3)) (the u64 rtm)))
                                        (setq gh (logxor (wrap 64 (* gh #x100000001B3)) (+ 1 (rtcache-write-gen rtm)))))))))))
                          (when (= gh 0) (setq gh 1))
-                         (when (/= (aref (dgx-snap-gen s) slot) gh)
+                         (when (or any-attached (/= (aref (dgx-snap-gen s) slot) gh))
                            (dotimes (sl layers)
                              (let ((sbase (wrap 64 (+ gva (* sl layer-stride)))))
                                (declare (type u64 sbase))
@@ -247,7 +268,7 @@
                                          (if (and (= eff-levels 1) (not is-cube))
                                              (host-dx12p-copy-image-slice dst sl rtm lw lh)
                                              (host-dx12p-copy-image-mip dst (logior lv (ash sl 8)) rtm lw lh)))))))))
-                           (setf (aref (dgx-snap-gen s) slot) gh)))
+                           (setf (aref (dgx-snap-gen s) slot) (if any-attached 0 gh))))
                        (host-dx12p-image-use dst 1)
                        (return-from present-dx12gfx-rt-lookup dst))))))))))))
   0)
@@ -624,11 +645,12 @@
        ,nv)))
 
 (defmacro present-dx12gfx-evict-target (p slot address wb-fn)
-  (let ((pv (gensym "P")) (sv (gensym "SLOT")) (av (gensym "ADDR")) (rc (gensym "RC")))
-    `(let ((,pv ,p) (,sv ,slot) (,av ,address) (,rc present:*rtcache*))
+  (let ((pv (gensym "P")) (sv (gensym "SLOT")) (av (gensym "ADDR")) (rc (gensym "RC")) (iv (gensym "IMG")))
+    `(let* ((,pv ,p) (,sv ,slot) (,av ,address) (,rc present:*rtcache*) (,iv (aref (present:rtc-image ,rc) ,sv)))
        (when (and (/= (aref (present:rtc-dirty ,rc) ,sv) 0) (/= (aref (present:rtc-address ,rc) ,sv) ,av))
          (,wb-fn ,pv ,sv))
-       (present:present-srvs-drop (aref (present:rtc-image ,rc) ,sv)) nil)))
+       (present:present-dx12gfx-snap-invalidate-rt ,iv)
+       (present:present-srvs-drop ,iv) nil)))
 
 (defmacro present-dx12gfx-clear-gfx (p src-gfx valid-va-fn &optional (s 'present:*dx12gfx*))
   (let ((pv (gensym "P")) (pg (gensym "PG")) (im (gensym "IMG")) (st (gensym "S")))

@@ -3348,7 +3348,7 @@ uint32_t CTIL_N(host_dx12p_get)(uint32_t offset, uint32_t bytes)
 		finish_pending_wb();
 	}
 	if (P.wb_ptr && (bytes == 1u || bytes == 2u || bytes == 4u) &&
-	    (uint64_t)offset + bytes <= DX12P_WRITEBACK_SIZE)
+	    (uint64_t)offset + bytes <= P.wb_ptr_cap)
 		memcpy(&v, P.wb_ptr + offset, bytes);
 	return v;
 }

@@ -316,6 +316,7 @@
                      (= (aref (vkc-crop-w c) i) w) (= (aref (vkc-crop-h c) i) h)
                      (= (aref (vkc-crop-layers c) i) 1)
                      (= (aref (vkc-crop-levels c) i) 1)
+                     (= (aref (vkc-crop-flags c) i) 0)
                      (= (aref (vkc-crop-vkf c) i) vkf))
             (unless (= (aref (vkc-crop-rt-gen c) i) gen)
               (present-refresh-crop p rt-image crop w h tex-bytes)
@@ -328,6 +329,7 @@
                       (aref (vkc-crop-rt c) slot) rt-image (aref (vkc-crop-w c) slot) w
                       (aref (vkc-crop-h c) slot) h (aref (vkc-crop-layers c) slot) 1
                       (aref (vkc-crop-levels c) slot) 1
+                      (aref (vkc-crop-flags c) slot) 0
                       (aref (vkc-crop-vkf c) slot) vkf
                       (aref (vkc-crop-rt-gen c) slot) gen))))
 
@@ -342,6 +344,7 @@
                    (= (aref (vkc-crop-w c) i) w) (= (aref (vkc-crop-h c) i) h)
                    (= (aref (vkc-crop-layers c) i) layers)
                    (= (aref (vkc-crop-levels c) i) 1)
+                   (= (aref (vkc-crop-flags c) i) 0)
                    (= (aref (vkc-crop-vkf c) i) vkf))
           (return-from present-target-array-get (values crop i)))))
     (let* ((slot (vkc-crop-next c))
@@ -355,6 +358,7 @@
       (setf (aref (vkc-crop-rt c) slot) rt0-image (aref (vkc-crop-w c) slot) w
             (aref (vkc-crop-h c) slot) h (aref (vkc-crop-layers c) slot) layers
             (aref (vkc-crop-levels c) slot) 1
+            (aref (vkc-crop-flags c) slot) 0
             (aref (vkc-crop-vkf c) slot) vkf (aref (vkc-crop-rt-gen c) slot) 0
             (aref (vkc-crop-image c) slot) img
             (vkc-crop-next c) (mod (+ slot 1) (+vkcache-crops+)))
