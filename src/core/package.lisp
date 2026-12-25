@@ -560,7 +560,7 @@
     #:rtepoch #:make-rtepoch #:rtepoch-p #:rte-line-stamp #:rte-row-stamp #:rte-epoch
     #:rtepoch-reset #:rtepoch-mark-addr #:rtepoch-mark-all #:rtepoch-stamp-row #:rtepoch-row-stale-p #:rtepoch-advance
     #:rtcache-clear-slot #:rtcache-reset-of #:rtcache-reset #:rtcache-slot-of #:rtcache-at #:rtcache-dims
-    #:rtcache-host-fmt #:rtcache-write-gen #:rtcache-dirty-p #:rtcache-occupied-p #:rtcache-mark-dirty
+    #:rtcache-host-fmt #:rtcache-write-gen #:rtcache-epoch #:rtcache-dirty-p #:rtcache-occupied-p #:rtcache-mark-dirty
     #:rtcache-overlaps-p #:rtcache-find-match #:rtcache-pick-slot #:rtcache-record-of #:rtcache-record
     #:rtcache-attached-p #:do-rtcache-overlapping #:rtcache-find-for-cpu #:with-rtcache-slot
     #:rtcache-load-x0 #:rtcache-load-y0 #:rtcache-load-x1 #:rtcache-load-y1

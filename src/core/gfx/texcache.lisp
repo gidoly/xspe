@@ -222,7 +222,8 @@
   "Expand the dirty guest byte range of texcache slot I to cover [LO, HI)."
   (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) lo hi))
   (let ((c *texcache*))
-    (setf (aref (tcx-clean c) i) 0)
+    (setf (aref (tcx-clean c) i) 0
+          (aref (tcx-rt-gen c) i) 0)
     (when (< lo (aref (tcx-dirty-lo c) i))
       (setf (aref (tcx-dirty-lo c) i) lo))
     (when (> hi (aref (tcx-dirty-hi c) i))
@@ -432,6 +433,30 @@
           (setq cur-b (logand (+ cur-b 1) (+texcache-ht-mask+)))))))
   nil)
 
+(defun texcache-probe (address format width height depth levels layout tile pitch bytes)
+  "Read-only lookup of the texture key in *TEXCACHE* -> slot index (< +TEXCACHE-ENTRIES+) or +TEXCACHE-ENTRIES+ on miss.
+   Does not allocate, evict, or update hit/written counters."
+  (declare (type (unsigned-byte 64) address bytes)
+           (type (unsigned-byte 32) format width height depth levels layout tile pitch))
+  (let* ((c *texcache*)
+         (size (logior (logand width #xFFFF) (ash (logand height #xFFFF) 16) (ash (logand depth #xFFFF) 32)
+                       (ash (logand levels #xFFFF) 48)))
+         (lt (logior (logand layout #xFF) (ash (logand tile #xFFFFFF) 8)))
+         (ht (tcx-ht c))
+         (b (texcache-hash-bucket address format size lt pitch bytes)))
+    (declare (type (unsigned-byte 64) size) (type (unsigned-byte 32) lt b))
+    (dotimes (step (+texcache-ht-cap+))
+      (declare (ignore step))
+      (let ((i (aref ht b)))
+        (declare (type (unsigned-byte 32) i))
+        (when (= i (+texcache-entries+)) (return-from texcache-probe (+texcache-entries+)))
+        (when (and (= (aref (tcx-address c) i) address) (= (aref (tcx-format c) i) format)
+                   (= (aref (tcx-size c) i) size) (= (aref (tcx-layout c) i) lt)
+                   (= (aref (tcx-pitch c) i) pitch) (= (aref (tcx-bytes c) i) bytes))
+          (return-from texcache-probe i)))
+      (setq b (logand (+ b 1) (+texcache-ht-mask+)))))
+  (+texcache-entries+))
+
 (defun texcache-find (address format width height depth levels layout tile pitch bytes)
   "the entry of the texture of this key (made when there is none) -> its index; *TEXCACHE-FRESH* 1 when it must be
    uploaded, *TEXCACHE-EVICTED* the host image of the entry it took over"
@@ -506,7 +531,9 @@
   (declare (type (unsigned-byte 32) i))
   (let ((c *texcache*))
     (texcache-mark (aref (tcx-address c) i) (aref (tcx-bytes c) i))
-    (setf (aref (tcx-serial c) i) (tcx-now c) (tcx-uploads c) (+ (tcx-uploads c) 1)))
+    (setf (aref (tcx-serial c) i) (tcx-now c)
+          (aref (tcx-rt-gen c) i) 0
+          (tcx-uploads c) (+ (tcx-uploads c) 1)))
   nil)
 
 (defun texcache-image (i)
@@ -516,7 +543,9 @@
 
 (defun texcache-set-image (i image)
   (declare (type (unsigned-byte 32) i image))
-  (setf (aref (tcx-image *texcache*) i) image)
+  (let ((c *texcache*))
+    (setf (aref (tcx-image c) i) image
+          (aref (tcx-rt-gen c) i) 0))
   nil)
 
 (defun texcache-hash (i)
@@ -545,6 +574,101 @@
   (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gen))
   (setf (aref (tcx-rt-gen *texcache*) i) gen)
   nil)
+
+(declaim (type (simple-array (unsigned-byte 32) (128))
+               *texcache-rt-ov-img* *texcache-rt-ov-sub* *texcache-rt-ov-w* *texcache-rt-ov-h*)
+         (type (simple-array (unsigned-byte 64) (128)) *texcache-rt-ov-addr*)
+         (type (unsigned-byte 8) *texcache-rt-ov-attached*))
+(defvar *texcache-rt-ov-img* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *texcache-rt-ov-sub* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *texcache-rt-ov-w*   (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *texcache-rt-ov-h*   (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *texcache-rt-ov-addr* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *texcache-rt-ov-attached* 0)
+
+(defun texcache-rt-overlay-plan (iv gfx base host-fmt w h layers levels layer-stride total-bytes mip-offs mip-count look-gen)
+  "Validate every (layer, level) subresource of a 2D-array texture at [BASE, BASE + TOTAL-BYTES) for hybrid
+   GPU-to-GPU RT overlay onto texcache slot IV. Records matched RT copies in *TEXCACHE-RT-OV-* and returns
+   (values matched gh any-attached), or (values 0 0 0) when revalidation is due, any active RT mismatches
+   format/dims, any non-RT subresource is dirty, any active RT overlaps [BASE, BASE + TOTAL-BYTES) outside
+   matched (layer, level) slots, or no active RT subresources exist."
+  (declare (type (unsigned-byte 32) iv host-fmt w h layers levels mip-count)
+           (type core:gfx gfx)
+           (type (unsigned-byte 64) base layer-stride total-bytes look-gen)
+           (type (simple-array (unsigned-byte 64) (16)) mip-offs))
+  (when (or (= w 0) (= h 0) (<= layers 1) (> layers 8) (= levels 0) (> levels 15)
+            (= layer-stride 0) (= total-bytes 0) (= host-fmt 0)
+            (and (> levels 1) (< mip-count levels))
+            (= (rtcache-occupied-p) 0)
+            (= *texcache-all-due* 1))
+    (return-from texcache-rt-overlay-plan (values 0 0 0)))
+  (when (and (/= look-gen 0) (/= (texcache-needs-recheck-p iv look-gen) 0))
+    (return-from texcache-rt-overlay-plan (values 0 0 0)))
+  (let* ((c *texcache*)
+         (dlo (aref (tcx-dirty-lo c) iv))
+         (dhi (aref (tcx-dirty-hi c) iv))
+         (serial (aref (tcx-serial c) iv))
+         (has-dirty (< dlo dhi))
+         (tex-end (wrap 64 (+ base total-bytes)))
+         (matched 0)
+         (gh 1)
+         (any-attached 0))
+    (declare (type (unsigned-byte 64) dlo dhi serial tex-end gh)
+             (type (unsigned-byte 32) matched)
+             (type (unsigned-byte 8) any-attached))
+    (when (and (not has-dirty) (= (texcache-valid iv) 0))
+      (return-from texcache-rt-overlay-plan (values 0 0 0)))
+    (dotimes (sl layers)
+      (let ((sbase (wrap 64 (+ base (* (the (unsigned-byte 64) sl) layer-stride)))))
+        (declare (type (unsigned-byte 64) sbase))
+        (dotimes (lv levels)
+          (let* ((moff (if (= lv 0) 0 (aref mip-offs lv)))
+                 (mend (if (< (+ lv 1) levels) (aref mip-offs (+ lv 1)) layer-stride)))
+            (declare (type (unsigned-byte 64) moff mend))
+            (when (or (>= moff layer-stride) (<= mend moff))
+              (return-from texcache-rt-overlay-plan (values 0 0 0)))
+            (let* ((mbase (wrap 64 (+ sbase moff)))
+                   (mstop (min (wrap 64 (+ sbase mend)) tex-end)))
+              (declare (type (unsigned-byte 64) mbase mstop))
+              (when (<= mstop mbase)
+                (return-from texcache-rt-overlay-plan (values 0 0 0)))
+              (let ((rtm (rtcache-at mbase)))
+                (declare (type (unsigned-byte 32) rtm))
+                (if (/= rtm 0)
+                    (let ((lw (max 1 (ash w (- lv))))
+                          (lh (max 1 (ash h (- lv)))))
+                      (declare (type (unsigned-byte 32) lw lh))
+                      (multiple-value-bind (mw mh mfmt) (rtcache-dims rtm)
+                        (declare (type (unsigned-byte 32) mw mh mfmt))
+                        (unless (and (= mfmt host-fmt) (>= mw lw) (>= mh lh))
+                          (return-from texcache-rt-overlay-plan (values 0 0 0)))
+                        (let ((sub (logior lv (ash sl 8))))
+                          (declare (type (unsigned-byte 32) sub))
+                          (setf (aref *texcache-rt-ov-img* matched) rtm
+                                (aref *texcache-rt-ov-sub* matched) sub
+                                (aref *texcache-rt-ov-w* matched) lw
+                                (aref *texcache-rt-ov-h* matched) lh
+                                (aref *texcache-rt-ov-addr* matched) mbase)
+                          (setq matched (+ matched 1))
+                          (when (rtcache-attached-p gfx rtm nil)
+                            (setq any-attached 1))
+                          (setq gh (logxor (wrap 64 (* gh #x100000001B3)) (the (unsigned-byte 64) sub)))
+                          (setq gh (logxor (wrap 64 (* gh #x100000001B3)) (the (unsigned-byte 64) rtm)))
+                          (setq gh (logxor (wrap 64 (* gh #x100000001B3)) (rtcache-epoch rtm)))
+                          (setq gh (logxor (wrap 64 (* gh #x100000001B3)) (wrap 64 (+ 1 (rtcache-write-gen rtm))))))))
+                    (when (or (and has-dirty (< dlo mstop) (< mbase dhi))
+                              (= (texcache-range-valid mbase (- mstop mbase) serial) 0))
+                      (return-from texcache-rt-overlay-plan (values 0 0 0))))))))))
+    (when (= matched 0)
+      (return-from texcache-rt-overlay-plan (values 0 0 0)))
+    (let ((overlapping 0))
+      (declare (type (unsigned-byte 32) overlapping))
+      (do-rtcache-overlapping (slot base total-bytes)
+        (setq overlapping (+ overlapping 1)))
+      (when (> overlapping matched)
+        (return-from texcache-rt-overlay-plan (values 0 0 0))))
+    (when (= gh 0) (setq gh 1))
+    (values matched gh any-attached)))
 
 (declaim (type (unsigned-byte 8) *texcache-all-due*))
 (defparameter *texcache-all-due* 0 "1: other memory may lie behind the textures' addresses, so each is looked at when it is used next")
@@ -609,6 +733,7 @@
   (declare (type (unsigned-byte 32) i))
   (let ((c *texcache*))
     (setf (aref (tcx-clean c) i) 0
+          (aref (tcx-rt-gen c) i) 0
           *texcache-fresh* 1
           (tcx-written c) (+ (tcx-written c) 1)))
   nil)

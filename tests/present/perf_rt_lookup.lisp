@@ -12,6 +12,10 @@
 (defparameter *prt-crop-refreshes* 0)
 (defparameter *prt-crop-bytes* 0)
 (defparameter *prt-slice-copies* 0)
+(defparameter *prt-mip-copies* 0)
+(defparameter *prt-mip-copy-fail* 0)
+(defparameter *prt-img-uses* 0)
+(defparameter *prt-img-gen* 1)
 (defparameter *prt-end-passes* 0)
 
 (defun prt-check (label got want)
@@ -34,7 +38,9 @@
 (setf (symbol-function 'present-frame)
       (lambda (p) (declare (ignore p)) nil))
 (setf (symbol-function 'host-vkp-image-use)
-      (lambda (img use) (declare (ignore img use)) nil))
+      (lambda (img use) (declare (ignore img use)) (incf *prt-img-uses*) nil))
+(setf (symbol-function 'host-vkp-image-gen)
+      (lambda (img) (declare (ignore img)) *prt-img-gen*))
 (setf (symbol-function 'host-vkp-image-free)
       (lambda (img) (declare (ignore img)) (incf *prt-tex-frees*) nil))
 (setf (symbol-function 'present-tex-views-drop)
@@ -55,6 +61,12 @@
         (declare (ignore arr slice src w h))
         (incf *prt-slice-copies*)
         nil))
+(setf (symbol-function 'host-vkp-copy-image-mip)
+      (lambda (dst sub src w h)
+        (declare (ignore dst sub src w h))
+        (if (/= *prt-mip-copy-fail* 0)
+            0
+            (progn (incf *prt-mip-copies*) 1))))
 
 (defun prt-reset-counters ()
   (setq *prt-tex-allocs* 0
@@ -62,6 +74,9 @@
         *prt-crop-refreshes* 0
         *prt-crop-bytes* 0
         *prt-slice-copies* 0
+        *prt-mip-copies* 0
+        *prt-mip-copy-fail* 0
+        *prt-img-uses* 0
         *prt-end-passes* 0))
 
 (defun prt-main ()
@@ -153,7 +168,58 @@
         (prt-check "2d-array 8 total slice copies after 1 slice dirty" *prt-slice-copies* 8)
         (prt-check "2d-array 2 total end-pass syncs" *prt-end-passes* 2)))
 
-    ;; 5. Deterministic probe-step bound for rtcache-write-gen lookups across the whole run.
+    ;; 5. Hybrid Vulkan RT overlay: hit, memoized repeat (0 extra copies/end-pass/image-use),
+    ;;    host-vkp-image-gen bump re-copy, copy-failure rollback, and multi-layer RT refusal.
+    (prt-reset-counters)
+    (let* ((obase #x40000000)
+           (ostride #x100000)
+           (osize (* 2 ostride))
+           (oimg 900)
+           (om0 801)
+           (om1 802)
+           (slot (texcache-find obase fmt-rgba 128 128 2 2 0 1 512 osize)))
+      (texcache-set-image slot oimg)
+      (texcache-uploaded slot)
+      (texcache-clear-dirty slot)
+      (present-target-store p (+ obase #x00000) 128 128 fmt-rgba om0 1)
+      (present-target-store p (+ obase #x10000) 64 64 fmt-rgba om1 1)
+      (rtcache-record 80 om0 1 (+ obase #x00000) 128 128 fmt-rgba fmt-rgba 0 512 0 #x10000 0)
+      (rtcache-record 81 om1 1 (+ obase #x10000) 64 64 fmt-rgba fmt-rgba 0 256 0 #x4000 0)
+      (gfx-rt-mip-offs-reset)
+      (gfx-rt-mip-offs-set 0 #x00000)
+      (gfx-rt-mip-offs-set 1 #x10000)
+      (multiple-value-bind (h1 i1)
+          (present-tex-rt-overlay p g obase fmt-rgba 128 128 1 2 2 0 1 512 osize fmt-rgba ostride 0)
+        (prt-check "vk hybrid RT overlay initial hit" (list h1 i1) (list 1 oimg)))
+      (multiple-value-bind (h2 i2)
+          (present-tex-rt-overlay p g obase fmt-rgba 128 128 1 2 2 0 1 512 osize fmt-rgba ostride 0)
+        (prt-check "vk hybrid RT overlay memoized repeat" (list h2 i2) (list 1 oimg)))
+      (prt-check "vk hybrid RT overlay 2 mip copies total" *prt-mip-copies* 2)
+      (prt-check "vk hybrid RT overlay 1 end-pass total" *prt-end-passes* 1)
+      (prt-check "vk hybrid RT overlay 1 image-use total" *prt-img-uses* 1)
+      ;; Bumping host-vkp-image-gen forces re-copy even with unchanged rtcache write-gen.
+      (incf *prt-img-gen*)
+      (multiple-value-bind (h3 i3)
+          (present-tex-rt-overlay p g obase fmt-rgba 128 128 1 2 2 0 1 512 osize fmt-rgba ostride 0)
+        (prt-check "vk hybrid RT overlay re-copies on host-vkp-image-gen bump" (list h3 i3) (list 1 oimg)))
+      (prt-check "vk hybrid RT overlay 4 mip copies after image-gen bump" *prt-mip-copies* 4)
+      ;; Copy failure must clear rt-gen, keep dirty range, and return (values 0 0).
+      (texcache-mark-dirty slot obase (+ obase #x1000))
+      (setq *prt-mip-copy-fail* 1)
+      (multiple-value-bind (hf imgf)
+          (present-tex-rt-overlay p g obase fmt-rgba 128 128 1 2 2 0 1 512 osize fmt-rgba ostride 0)
+        (prt-check "vk hybrid RT overlay bails on copy failure" (list hf imgf) '(0 0)))
+      (prt-check "vk hybrid RT overlay copy failure leaves rt-gen 0" (texcache-rt-gen slot) 0)
+      (prt-check "vk hybrid RT overlay copy failure keeps dirty range" (< (texcache-dirty-lo slot) (texcache-dirty-hi slot)) t)
+      (setq *prt-mip-copy-fail* 0)
+      (texcache-clear-dirty slot)
+      ;; Multi-layer Vulkan RT (layers > 1) must be refused cleanly.
+      (present-target-store p (+ obase #x00000) 128 128 fmt-rgba om0 2)
+      (multiple-value-bind (hm imgm)
+          (present-tex-rt-overlay p g obase fmt-rgba 128 128 1 2 2 0 1 512 osize fmt-rgba ostride 0)
+        (prt-check "vk hybrid RT overlay refuses multi-layer RT" (list hm imgm) '(0 0))))
+
+    ;; 6. Deterministic probe-step bound for rtcache-write-gen lookups across the whole run.
     (prt-check-le "rtcache probe steps bounded" (rtc-probe-steps *rtcache*) 3000)
     (format t "perf: rt_lookup full_hits=1000 crop_refreshes=2/251 slice_copies=8/251 end_passes=2 probe_steps=~D~%"
             (rtc-probe-steps *rtcache*))

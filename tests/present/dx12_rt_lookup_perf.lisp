@@ -220,25 +220,74 @@
           (rtcache-record 28 hm1 1 (+ hbase #x20000) 128 128 d16 #x13 0 256 0 #x8000 1)
           (rtcache-mark-dirty hm0)
           (rtcache-mark-dirty hm1)
-          (let ((slot (texcache-find hbase #x18167 256 256 1 2 0 1 512 hsize)))
-            (texcache-set-image slot htex)
-            (texcache-uploaded slot)
-            (texcache-clear-dirty slot))
           (gfx-rt-mip-offs-reset)
           (gfx-rt-mip-offs-set 0 #x00000)
           (gfx-rt-mip-offs-set 1 #x20000)
-          (check "hybrid 2-layer with missing layer 1 misses pure RT lookup"
-                 (present-dx12gfx-rt-lookup p g hbase 256 256 1 2 2 nil nil d16 hstride s) 0)
-          (let* ((ov1 (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 2 0 1 512 hsize d16 hstride))
-                 (ov2 (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 2 0 1 512 hsize d16 hstride)))
-            (check "hybrid RT overlay hits existing texcache image" ov1 htex)
-            (check "hybrid RT overlay repeat reuses image" ov2 htex)
-            (check "hybrid RT overlay memoized to +2 mip copies (total 30)" (trace-count "copy-image-mip") 30)
-            (texcache-mark-dirty (texcache-find hbase #x18167 256 256 1 2 0 1 512 hsize)
-                                 (+ hbase hstride) (+ hbase hstride #x1000))
-            (check "hybrid RT overlay misses cleanly when non-RT layer 1 is dirty"
-                   (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 2 0 1 512 hsize d16 hstride) 0)
-            (incf hits 2)))
+          ;; Read-only probe on uncached texture must not allocate a texcache entry.
+          (let ((cnt0 (tcx-count *texcache*)))
+            (check "hybrid RT overlay misses cleanly when texture is uncached"
+                   (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride) 0)
+            (check "hybrid RT overlay read-only probe does not allocate" (tcx-count *texcache*) cnt0))
+          (let ((slot (texcache-find hbase #x18167 256 256 1 2 0 1 512 hsize)))
+            (texcache-set-image slot htex)
+            (texcache-uploaded slot)
+            (texcache-clear-dirty slot)
+            (check "hybrid 2-layer with missing layer 1 misses pure RT lookup"
+                   (present-dx12gfx-rt-lookup p g hbase 256 256 1 2 2 nil nil d16 hstride s) 0)
+            (let* ((ov1 (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride))
+                   (ov2 (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride)))
+              (check "hybrid RT overlay hits existing texcache image" ov1 htex)
+              (check "hybrid RT overlay repeat reuses image" ov2 htex)
+              (check "hybrid RT overlay memoized to +2 mip copies (total 30)" (trace-count "copy-image-mip") 30)
+              ;; Dirty non-RT layer 1 -> bail; simulate CPU re-upload clearing rt-gen -> next overlay must re-copy!
+              (texcache-mark-dirty slot (+ hbase hstride) (+ hbase hstride #x1000))
+              (check "hybrid RT overlay misses cleanly when non-RT layer 1 is dirty"
+                     (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride) 0)
+              (texcache-uploaded slot)
+              (texcache-clear-dirty slot)
+              (check "texcache-uploaded clears rt-gen" (texcache-rt-gen slot) 0)
+              (check "hybrid RT overlay re-copies after CPU re-upload fallback"
+                     (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride) htex)
+              (check "hybrid RT overlay re-copy adds +2 mip copies (total 32)" (trace-count "copy-image-mip") 32)
+              ;; *texcache-all-due* = 1 must bail to normal revalidation path.
+              (setq *texcache-all-due* 1)
+              (check "hybrid RT overlay bails when *texcache-all-due* is set"
+                     (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride) 0)
+              (setq *texcache-all-due* 0)
+              ;; 10a. Layer 1 active RT in a mismatched format (RGBA8 vs D16) -> must refuse overlay.
+              (let ((hm-bad (present-target 256 256 rgba8)))
+                (rtcache-record 29 hm-bad 1 (+ hbase hstride) 256 256 rgba8 #x25 0 1024 0 #x40000 0)
+                (check "hybrid RT overlay refuses mismatched-format RT on layer 1"
+                       (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride) 0)
+                (rtcache-clear-slot *rtcache* 29))
+              ;; 10b. Layer 0 mip 0 is active RT, mip 1 is non-RT and dirtied by CPU -> must refuse overlay.
+              (rtcache-clear-slot *rtcache* 28)
+              (texcache-mark-dirty slot (+ hbase #x20000) (+ hbase #x21000))
+              (check "hybrid RT overlay refuses when non-RT mip 1 is dirtied by CPU"
+                     (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride) 0)
+              (texcache-clear-dirty slot)
+              (rtcache-record 28 hm1 1 (+ hbase #x20000) 128 128 d16 #x13 0 256 0 #x8000 1)
+              ;; 10c. Interior overlapping RT not at a (layer, level) boundary -> must refuse overlay.
+              (let ((hm-int (present-target 64 64 d16)))
+                (rtcache-record 30 hm-int 1 (+ hbase #x1000) 64 64 d16 #x13 0 128 0 #x4000 1)
+                (check "hybrid RT overlay refuses interior overlapping RT"
+                       (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride) 0)
+                (rtcache-clear-slot *rtcache* 30))
+              ;; 10d. Attached non-layer-0 RT flags *texcache-rt-ov-attached* and keeps rt-gen 0.
+              (let ((hm-l1 (present-target 256 256 d16)))
+                (rtcache-record 31 hm-l1 1 (+ hbase hstride) 256 256 d16 #x13 0 512 0 #x20000 1)
+                (setf (gfx-ref g color-target count) 1
+                      (gfx-ref g attachment 0 address) (+ hbase hstride)
+                      (gfx-ref g color-target 0 format) #x13)
+                (check "hybrid RT overlay hits with attached layer 1 RT"
+                       (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride) htex)
+                (check "hybrid RT overlay flags attached non-layer-0 RT" *texcache-rt-ov-attached* 1)
+                (check "hybrid RT overlay leaves rt-gen 0 when any slice is attached" (texcache-rt-gen slot) 0)
+                (setf (gfx-ref g color-target count) 0
+                      (gfx-ref g attachment 0 address) 0
+                      (gfx-ref g color-target 0 format) 0)
+                (rtcache-clear-slot *rtcache* 31))
+              (incf hits 4))))
 
         ;; Deterministic performance-counter budget assertions
         (let ((rect-copies (trace-count "copy-image-rect"))

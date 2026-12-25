@@ -54,6 +54,9 @@
        (probe-steps 0 :type (unsigned-byte 64))
        (write-gen (make-array ,n :element-type '(unsigned-byte 64) :initial-element 0)
         :type (simple-array (unsigned-byte 64) (,n)))
+       (epoch (make-array ,n :element-type '(unsigned-byte 64) :initial-element 0)
+        :type (simple-array (unsigned-byte 64) (,n)))
+       (next-epoch 1 :type (unsigned-byte 64))
        (load-box (make-array ,boxes :element-type '(signed-byte 32) :initial-element 0)
         :type (simple-array (signed-byte 32) (,boxes)))
        (dirty-box (make-array ,boxes :element-type '(signed-byte 32) :initial-element 0)
@@ -347,7 +350,7 @@
           (aref (rtc-host-fmt rc) slot) 0 (aref (rtc-guest-fmt rc) slot) 0 (aref (rtc-image rc) slot) 0
           (aref (rtc-layout rc) slot) 0 (aref (rtc-pitch rc) slot) 0 (aref (rtc-tile-mode rc) slot) 0
           (aref (rtc-span-bytes rc) slot) 0 (aref (rtc-depth-p rc) slot) 0 (aref (rtc-dirty rc) slot) 0
-          (aref (rtc-write-gen rc) slot) 0)
+          (aref (rtc-write-gen rc) slot) 0 (aref (rtc-epoch rc) slot) 0)
     (when (and (/= was 0) (> (rtc-occupied rc) 0))
       (setf (rtc-occupied rc) (- (rtc-occupied rc) 1))))
   (let ((off (* 4 slot)))
@@ -532,13 +535,18 @@
       (unless (= old-addr 0) (rtcache-ht-remove-addr rc slot old-addr))
       (unless (= was 0) (rtcache-ht-remove-img rc slot was))
       (rtcache-dirty-remove rc slot)
-      (setf (aref (rtc-address rc) slot) address
-            (aref (rtc-width rc) slot) width
-            (aref (rtc-height rc) slot) height
-            (aref (rtc-host-fmt rc) slot) host-fmt
-            (aref (rtc-image rc) slot) image
-            (aref (rtc-dirty rc) slot) 0
-            (aref (rtc-write-gen rc) slot) 0)
+      (let ((ep (wrap 64 (+ (rtc-next-epoch rc) 1))))
+        (declare (type (unsigned-byte 64) ep))
+        (when (= ep 0) (setq ep 1))
+        (setf (rtc-next-epoch rc) ep
+              (aref (rtc-address rc) slot) address
+              (aref (rtc-width rc) slot) width
+              (aref (rtc-height rc) slot) height
+              (aref (rtc-host-fmt rc) slot) host-fmt
+              (aref (rtc-image rc) slot) image
+              (aref (rtc-dirty rc) slot) 0
+              (aref (rtc-write-gen rc) slot) 0
+              (aref (rtc-epoch rc) slot) ep))
       (unless (= address 0) (rtcache-ht-insert (rtc-addr-ht rc) slot address))
       (unless (= image 0) (rtcache-ht-insert (rtc-img-ht rc) slot image))
       (cond ((and (= was 0) (/= image 0))
@@ -784,6 +792,13 @@
   (let ((slot (rtcache-slot-of image)))
     (declare (type (unsigned-byte 32) slot))
     (if (< slot (+rtcache-entries+)) (aref (rtc-write-gen *rtcache*) slot) 0)))
+
+(defun rtcache-epoch (image)
+  "Return creation epoch of cached render target IMAGE, or 0."
+  (declare (type (unsigned-byte 32) image))
+  (let ((slot (rtcache-slot-of image)))
+    (declare (type (unsigned-byte 32) slot))
+    (if (< slot (+rtcache-entries+)) (aref (rtc-epoch *rtcache*) slot) 0)))
 
 (defmacro do-rtcache-overlapping ((slot gva bytes &key dirty-only) &body body)
   "Execute BODY with SLOT bound to each cached render-target slot overlapping [GVA, GVA + BYTES) (all when BYTES = 0)."
