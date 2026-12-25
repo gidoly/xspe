@@ -182,7 +182,8 @@
           (t (length item))))
 
   (defun rsx-header (address count non-increment)
-    (isa-encode 'rsx-fifo 'methods :ni (if non-increment 1 0) :count count :method (ash address -2)))
+    "the header of COUNT arguments to ADDRESS, at build time and in a program that draws"
+    (command-word rsx-fifo methods (ni (if non-increment 1 0)) (count count) (method (ash address -2))))
 
   (defun rsx-assemble-labels (origin items)
     "the labels of ITEMS assembled at ORIGIN: ((label . offset) ...)"
