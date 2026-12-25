@@ -71,7 +71,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
-#elif defined(_WIN32) && !defined(__xspe_cc__)
+#elif defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
 #define CTIL_HAVE_WIN32 1
 #define CTIL_HAVE_RUNCACHE 1
 #define WIN32_LEAN_AND_MEAN

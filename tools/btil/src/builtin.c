@@ -12,7 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#if defined(_WIN32) && !defined(__xspe_cc__)
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #endif
@@ -3162,7 +3162,7 @@ int ctil_time_on;
 
 uint64_t ctil_now_us(void)
 {
-#if defined(_WIN32) && !defined(__xspe_cc__)
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
 	LARGE_INTEGER f, c;
 	QueryPerformanceFrequency(&f);
 	QueryPerformanceCounter(&c);

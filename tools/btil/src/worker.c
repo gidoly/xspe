@@ -68,7 +68,7 @@
 #elif defined(__FreeBSD__)
 #include <sys/procctl.h>
 #endif
-#elif defined(_WIN32) && !defined(__xspe_cc__)
+#elif defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
 #define CTIL_HAVE_WIN32 1
 #define CTIL_HAVE_WORKERS 1
 #define WIN32_LEAN_AND_MEAN
@@ -1300,7 +1300,10 @@ static DWORD WINAPI win_reader_thread(LPVOID arg)
 		DWORD got = 0;
 		if (w->cap - w->len < 65536) {
 			size_t ncap = w->cap ? w->cap * 2 : (size_t)1 << 20;
-			char *grown = realloc(w->buf, ncap);
+			char *grown;
+			EnterCriticalSection(w->cs);
+			grown = realloc(w->buf, ncap);
+			LeaveCriticalSection(w->cs);
 			if (!grown) {
 				CloseHandle(w->pipe_r);
 				w->status = 127;

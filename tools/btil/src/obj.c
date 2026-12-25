@@ -646,7 +646,7 @@ static void gc_collect_inner(void)
 
 void gc_collect(void)
 {
-#if defined(__GNUC__)
+#if defined(__GNUC__) && !defined(__xspe_cc__)
 	/* every callee-saved register onto this frame, as it is: glibc's setjmp mangles some (rbp on x86-64),
 	 * and a handle may live in one */
 	__builtin_unwind_init();

@@ -425,6 +425,9 @@
       ((or (name-is nm "setjmp") (name-is nm "_setjmp") (name-is nm "sigsetjmp"))
        (let ((want (if (name-is nm "sigsetjmp") 2 1)) (kept 0) (back 0))
          (declare (type (unsigned-byte 32) want kept back))
+         (when (and (name-is nm "_setjmp") (= na 2))
+           ;; MinGW-w64 <setjmp.h> on Win64 expands setjmp(b) to _setjmp((b), frame).
+           (setq want 2))
          (when (= (lw eh-native) 1)
            ;; a longjmp would skip the frames' native unwinding
            (lrefuse (:name nm) " with -fexceptions")

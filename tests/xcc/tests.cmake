@@ -808,6 +808,15 @@ if(XSPE_BUILD_XCC AND TARGET xcc)
                         -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_kit_a2600
                         -P ${cc_t}/kit_a2600_win64.cmake)
                 set_tests_properties(xcc_kit_a2600 PROPERTIES TIMEOUT 300 SKIP_REGULAR_EXPRESSION "SKIP:")
+                if(TARGET ctil1)
+                    add_test(NAME xcc_ctil_win64
+                        COMMAND ${CMAKE_COMMAND} -DXCC=$<TARGET_FILE:xcc> -DCBCAOT=$<TARGET_FILE:cbcaot>
+                            -DCTIL1=$<TARGET_FILE:ctil1> -DCTIL_BIN=${PROJECT_BINARY_DIR}/tools/ctil
+                            -DCC=${CMAKE_C_COMPILER} -DPYTHON=${Python3_EXECUTABLE}
+                            -DSRC=${PROJECT_SOURCE_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/xcc_ctil_win64
+                            -P ${cc_t}/ctil_win64.cmake)
+                    set_tests_properties(xcc_ctil_win64 PROPERTIES TIMEOUT 300 SKIP_REGULAR_EXPRESSION "SKIP:")
+                endif()
             endif()
         endif()
     endif()

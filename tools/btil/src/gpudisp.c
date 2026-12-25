@@ -13,6 +13,7 @@
 #endif
 #include "gpudisp.h"
 #include "gpuback.h"
+#include "lisp.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -120,7 +121,7 @@ static void gpu_unlock(void) {}
 #define gpu_fork_guard_locked() 1
 #endif
 
-#if defined(_WIN32) && !defined(__xspe_cc__)
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
 __declspec(dllimport) int __stdcall QueryPerformanceCounter(int64_t *);
 __declspec(dllimport) int __stdcall QueryPerformanceFrequency(int64_t *);
 
@@ -220,7 +221,7 @@ void ctil_cpu_probe(struct ctil_cpu_probe *out)
 	/* Core clock cycle time (fs/cycle): 8x-unrolled 1-cycle dependent add chain (same method as poolbench.c). */
 	{
 		const uint32_t cyc_iters = 131072u; /* 1,048,576 dependent adds (~0.2 ms @ 5 GHz) */
-#if defined(__GNUC__) || defined(__clang__)
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__xspe_cc__)
 		uint64_t cyc_samples[PROBE_RUNS];
 		volatile uint64_t csink = 0;
 		uint64_t cmed_ns;

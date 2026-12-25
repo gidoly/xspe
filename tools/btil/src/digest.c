@@ -34,7 +34,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#if defined(_WIN32) && !defined(__xspe_cc__)
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <process.h>
@@ -697,7 +697,7 @@ int ctil_self_digest(unsigned char out[32])
 		size_t n, i, at = 0, found = 0;
 		const size_t field = sizeof ctil_lisp_paths;
 		unsigned char *p = ctil_read_whole("/proc/self/exe", &n);
-#if defined(_WIN32) && !defined(__xspe_cc__)
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
 		if (!p) {
 			char exe[4096];
 			DWORD m = GetModuleFileNameA(NULL, exe, sizeof exe);
@@ -963,7 +963,7 @@ DEF(p_cache_write)
 	tmp = malloc(plen + 32);
 	if (!tmp)
 		ctil_error(form, "%%cache-write: no memory for the name of %s's temporary file", path);
-#if defined(_WIN32) && !defined(__xspe_cc__)
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
 	sprintf(tmp, "%s.%ld.tmp", path, (long)_getpid());
 #else
 	sprintf(tmp, "%s.%ld.tmp", path, (long)getpid());
@@ -974,7 +974,7 @@ DEF(p_cache_write)
 			remove(tmp);
 		ctil_error(form, "%%cache-write: cannot write %s", tmp);
 	}
-#if defined(_WIN32) && !defined(__xspe_cc__)
+#if defined(_WIN32) && (!defined(__xspe_cc__) || defined(CTIL_XCC_WIN32))
 	if (!MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING)) {
 		remove(tmp);
 		ctil_error(form, "%%cache-write: cannot rename %s to %s", tmp, path);

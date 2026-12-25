@@ -16,6 +16,14 @@
 #include "config.h"
 #include "names.h"
 
+#if defined(_WIN32) && defined(__xspe_cc__)
+#if defined(__has_include)
+#if __has_include(<windows.h>)
+#define CTIL_XCC_WIN32 1
+#endif
+#endif
+#endif
+
 /* ---- fixed-width (1024-bit) two's complement integers (portable C99) ---- */
 
 #define IV_WORDS 16
