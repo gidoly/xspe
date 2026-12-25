@@ -28,8 +28,9 @@
 ;; parses its whole command line itself (*OWN-COMMAND-LINE*); a missing value
 ;; ends it with status 2 before its body runs.
 (defmacro define-entry (name c-name lambda-list &body body)
-  ;; the build's exceptions to the form of the page tables name only tables that exist (src/core/pt.lisp)
-  (when (fboundp 'pt-forms-check) (funcall 'pt-forms-check))
+  ;; the build's exceptions to the form of the page tables name only tables that exist (src/core/pt.lisp): asked
+  ;; at the program's own entry, which comes last. A DEFCALL is an entry too, and stands before a card's tables
+  (when (and (equal c-name "main") (fboundp 'pt-forms-check)) (funcall 'pt-forms-check))
   `(progn
      (setq *ctil-entries* (cons (cons ',name ,c-name)
                                 (remove ',name *ctil-entries* :key #'car)))
