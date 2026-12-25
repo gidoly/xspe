@@ -109,7 +109,7 @@
 #endif
 #if XSPE_VK_HAS_KHR_SHADER_FMA && defined(KIT_VK_DYNAMIC)
 #define PRESENT_FMA 1
-#elif XSPE_VK_HAS_KHR_SHADER_FMA && defined(KIT_VK_EXTENSION_KHR_SHADER_FMA) && KIT_VK_FEATURE_SHADER_FMA_FLOAT32
+#elif XSPE_VK_HAS_KHR_SHADER_FMA && defined(KIT_VK_EXTENSION_KHR_SHADER_FMA) && (KIT_VK_FEATURE_SHADER_FMA_FLOAT32 || KIT_VK_FEATURE_SHADER_FMA_FLOAT64)
 #define PRESENT_FMA 1
 #else
 #define PRESENT_FMA 0
@@ -398,7 +398,7 @@ static struct {
 	uint64_t hashes[HASH_RING];
 	uint32_t hash_head, hash_n;
 	VkDescriptorSetLayout tex_layout;
-	int push_descriptor, custom_border, local_read, depth_clip, color_write, fma;
+	int push_descriptor, custom_border, local_read, depth_clip, color_write, fma, fma64;
 	int provoking_vertex, list_restart, patch_list_restart;
 	int tex_bc, tex_astc_ldr, tex_etc2; /* compressed texture features enabled on P.dev */
 	int int64;                        /* shaderInt64 on: 64-bit integers in the rasterizers' shaders */
@@ -1995,11 +1995,12 @@ static int make_device(void)
 		has_cb.customBorderColors && has_cb.customBorderColorWithoutFormat &&
 		want_extension(ext, next_n, "VK_EXT_custom_border_color", names, &next);
 #endif
-	/* OpFmaKHR, where the build's translators write it (build-time: vklimits.h; src/sys/nx/gpuvk-sm53.lisp) */
-	P.fma = 0;
+	/* OpFmaKHR, where the build's translators write it (build-time: vklimits.h; gpuvk-sm53/sm86) */
+	P.fma = 0; P.fma64 = 0;
 #if PRESENT_FMA
-	P.fma = KIT_VK_FEATURE_SHADER_FMA_FLOAT32 && has_fma.shaderFmaFloat32 &&
-		want_extension(ext, next_n, "VK_KHR_shader_fma", names, &next);
+	if (((KIT_VK_FEATURE_SHADER_FMA_FLOAT32 && has_fma.shaderFmaFloat32) || (KIT_VK_FEATURE_SHADER_FMA_FLOAT64 && has_fma.shaderFmaFloat64)) && want_extension(ext, next_n, "VK_KHR_shader_fma", names, &next)) {
+		P.fma = KIT_VK_FEATURE_SHADER_FMA_FLOAT32 && has_fma.shaderFmaFloat32; P.fma64 = KIT_VK_FEATURE_SHADER_FMA_FLOAT64 && has_fma.shaderFmaFloat64;
+	}
 #endif
 	/* clip z in [-w, w] (VK_EXT_depth_clip_control) and unrestricted viewport depth range
 	   (VK_EXT_depth_range_unrestricted, paired with it by src/isel/gxmvk.lisp's form 1) */
@@ -2151,12 +2152,11 @@ static int make_device(void)
 		f2.pNext = &dcc;
 	}
 #if PRESENT_FMA
-	if (P.fma) {
+	if (P.fma || P.fma64) {
 		memset(&fma, 0, sizeof fma);
 		fma.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FMA_FEATURES_KHR;
-		fma.shaderFmaFloat32 = VK_TRUE;
-		fma.pNext = f2.pNext;
-		f2.pNext = &fma;
+		fma.shaderFmaFloat32 = P.fma ? VK_TRUE : VK_FALSE; fma.shaderFmaFloat64 = P.fma64 ? VK_TRUE : VK_FALSE;
+		fma.pNext = f2.pNext; f2.pNext = &fma;
 	}
 #endif
 #if defined(VK_EXT_provoking_vertex)

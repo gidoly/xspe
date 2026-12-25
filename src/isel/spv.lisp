@@ -436,8 +436,8 @@
                                         "OpFOrdGreaterThanEqual" "OpFUnordGreaterThanEqual"))
                               (mapcar (lambda (op) (spv-tile op :bool '(:f32) :fenv fenv :lanes 1))
                                       '("OpIsNan" "OpIsInf"))
-                              ;; a fused host's (FENV :fma t): OpFmaKHR, one rounding ([SPVFMA])
-                              (and (getf fenv :fma)
+                              ;; a fused host's (FENV :fma t or :f32): OpFmaKHR, one rounding ([SPVFMA])
+                              (and (member (getf fenv :fma) '(t :f32))
                                    (list (spv-tile "OpFmaKHR" :f32 '(:f32 :f32 :f32) :fenv fenv :lanes 1)))
                               (mapcar (lambda (op) (spv-tile op :u32 '(:f32) :fenv fenv :lanes 1 :guarded t))
                                       '("OpConvertFToU" "OpConvertFToS"))
@@ -474,7 +474,7 @@
                                         (let ((tl (spv-tile op :bool '(:f64) :fenv fenv :lanes 1)))
                                           (when tl (list* :op (list :f64 op) (cddr tl)))))
                                       '("OpIsNan" "OpIsInf"))
-                              (and (getf fenv :fma)
+                              (and (member (getf fenv :fma) '(t :f64))
                                    (let ((tl (spv-tile "OpFmaKHR" :f64 '(:f64 :f64 :f64) :fenv fenv :lanes 1)))
                                      (and tl (list (list* :op '(:f64 "OpFmaKHR") (cddr tl))))))
                               (let ((up (spv-tile "OpFConvert" :f64 '(:f32) :fenv fenv :lanes 1))
@@ -739,34 +739,13 @@
   (defun spv-scalar-exact-alternatives (expr kind)
     (append (spv-i2f-alternatives expr kind) (spv-f64-alternatives expr kind) (gpu-scalar-alternatives expr kind)))
 
-  (defun spv-scalar-any-nan-alternatives (expr kind)
-    "GPU-SCALAR-ALTERNATIVES and the :any-nan policy's FLOAT-RELAXATIONS, an
-     FFMA as the rounded product, then the rounded sum (no OpFmaKHR)"
-    (let ((*float-relax-ffma* t))
-      (append (spv-i2f-alternatives expr kind) (spv-f64-alternatives expr kind) (float-relaxations expr)
-              (gpu-scalar-alternatives expr kind))))
-
-  (defun spv-scalar-any-nan-fused-alternatives (expr kind)
-    "SPV-SCALAR-ANY-NAN-ALTERNATIVES on a fused host: an FFMA is OpFmaKHR's"
-    (append (spv-i2f-alternatives expr kind) (spv-f64-alternatives expr kind) (float-relaxations expr)
-            (gpu-scalar-alternatives expr kind)))
-
-  (defun spv-scalar-any-nan-flush-alternatives (expr kind)
-    "SPV-SCALAR-ANY-NAN-ALTERNATIVES under :denorm :flush."
-    (let ((*float-relax-ffma* t))
-      (append (spv-i2f-alternatives expr kind)
-              (spv-f64-alternatives expr kind)
-              (spv-flush-fapprox-alternatives expr)
-              (float-relaxations expr)
-              (gpu-scalar-alternatives expr kind))))
-
-  (defun spv-scalar-any-nan-fused-flush-alternatives (expr kind)
-    "SPV-SCALAR-ANY-NAN-FUSED-ALTERNATIVES under :denorm :flush."
-    (append (spv-i2f-alternatives expr kind)
-            (spv-f64-alternatives expr kind)
-            (spv-flush-fapprox-alternatives expr)
-            (float-relaxations expr)
-            (gpu-scalar-alternatives expr kind)))
+  (defun spv-scalar-any-nan-alternatives (expr kind &key flush (relax-ffma t))
+    "GPU-SCALAR-ALTERNATIVES and the :any-nan policy's FLOAT-RELAXATIONS;
+     RELAX-FFMA controls which FFMA formats relax to rounded mul+add."
+    (let ((*float-relax-ffma* relax-ffma))
+      (append (spv-i2f-alternatives expr kind) (spv-f64-alternatives expr kind)
+              (and flush (spv-flush-fapprox-alternatives expr))
+              (float-relaxations expr) (gpu-scalar-alternatives expr kind))))
 
   (defun spv-body-mentions-p (form package names)
     "does FORM, an instruction's body as written (INSN-BODY), name an
@@ -824,13 +803,12 @@
           :bind-target #'spv-daz-bind-target
           :write-kind #'gpu-scalar-write-kind
           :combine-ok (and fenv (eq (getf fenv :denorm) :preserve) #'spv-preserve-combine-ok-p)
-          :alternatives (cond ((not (eq policy :any-nan)) #'spv-scalar-exact-alternatives)
-                              ((and (eq (getf fenv :denorm) :flush) (getf fenv :fma))
-                               #'spv-scalar-any-nan-fused-flush-alternatives)
-                              ((eq (getf fenv :denorm) :flush)
-                               #'spv-scalar-any-nan-flush-alternatives)
-                              ((getf fenv :fma) #'spv-scalar-any-nan-fused-alternatives)
-                              (t #'spv-scalar-any-nan-alternatives))
+          :alternatives (if (eq policy :any-nan)
+                            (let ((flush (eq (getf fenv :denorm) :flush))
+                                  (relax-ffma (case (getf fenv :fma) ((t) nil) (:f32 '(:f64)) (:f64 '(:f32)) (otherwise t))))
+                              (lambda (expr kind)
+                                (spv-scalar-any-nan-alternatives expr kind :flush flush :relax-ffma relax-ffma)))
+                            #'spv-scalar-exact-alternatives)
           :emitter #'spv-emit-step
           :memory '(:order :le :read le-mem :write le-store :address-width 32)
           :fenv fenv :policy policy))
@@ -851,15 +829,19 @@
   ;; the float hosts of the run-time translator (spvxl.lisp): each module
   ;; declares SignedZeroInfNanPreserve and its denormal mode (step 9's G9),
   ;; :preserve (DenormPreserve) or :flush (DenormFlushToZero); mle's
-  ;; policy, or hle's. A fused host (-fma) also has OpFmaKHR ([SPVFMA]), for
-  ;; a device that has shaderFmaFloat32: its modules declare FMAKHR
+  ;; policy, or hle's. Fused hosts have OpFmaKHR ([SPVFMA]) for f32 (-fma32),
+  ;; f64 (-fma64), or both (-fma), matching shaderFmaFloat32/shaderFmaFloat64.
   (defvar *spv-float-hosts*
     (loop for (name denorm policy fma)
             in '((:spv-float :preserve :exact nil) (:spv-float-flush :flush :exact nil)
                  (:spv-float-any :preserve :any-nan nil) (:spv-float-flush-any :flush :any-nan nil)
+                 (:spv-float-fma32 :preserve :exact :f32) (:spv-float-flush-fma32 :flush :exact :f32)
+                 (:spv-float-any-fma32 :preserve :any-nan :f32) (:spv-float-flush-any-fma32 :flush :any-nan :f32)
+                 (:spv-float-fma64 :preserve :exact :f64) (:spv-float-flush-fma64 :flush :exact :f64)
+                 (:spv-float-any-fma64 :preserve :any-nan :f64) (:spv-float-flush-any-fma64 :flush :any-nan :f64)
                  (:spv-float-fma :preserve :exact t) (:spv-float-flush-fma :flush :exact t)
                  (:spv-float-any-fma :preserve :any-nan t) (:spv-float-flush-any-fma :flush :any-nan t))
-          collect (cons name (spv-scalar-host (append (list :denorm denorm :nan :preserve) (and fma '(:fma t)))
+          collect (cons name (spv-scalar-host (append (list :denorm denorm :nan :preserve) (and fma (list :fma fma)))
                                               policy))))
 
   (dolist (h *spv-float-hosts*)

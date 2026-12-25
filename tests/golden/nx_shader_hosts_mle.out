@@ -1,4 +1,9 @@
-sm53-spv fma=NIL mode=MLE hosts=(:SPV-FLOAT-FLUSH :SPV-FLOAT)
-sm53-spv fma=T mode=MLE hosts=(:SPV-FLOAT-FLUSH-FMA :SPV-FLOAT-FMA)
-sm86-spv mode=MLE hosts=(:SPV-FLOAT-FLUSH :SPV-FLOAT)
+sm53-spv f32=NIL f64=NIL mode=MLE hosts=(:SPV-FLOAT-FLUSH :SPV-FLOAT) modes=NIL
+sm53-spv f32=T f64=NIL mode=MLE hosts=(:SPV-FLOAT-FLUSH-FMA32 :SPV-FLOAT-FMA32) modes=(:FMA)
+sm53-spv f32=NIL f64=T mode=MLE hosts=(:SPV-FLOAT-FLUSH-FMA64 :SPV-FLOAT-FMA64) modes=(:FMA64)
+sm53-spv f32=T f64=T mode=MLE hosts=(:SPV-FLOAT-FLUSH-FMA :SPV-FLOAT-FMA) modes=(:FMA :FMA64)
+sm86-spv f32=NIL f64=NIL mode=MLE hosts=(:SPV-FLOAT-FLUSH :SPV-FLOAT) modes=NIL
+sm86-spv f32=T f64=NIL mode=MLE hosts=(:SPV-FLOAT-FLUSH-FMA32 :SPV-FLOAT-FMA32) modes=(:FMA)
+sm86-spv f32=NIL f64=T mode=MLE hosts=(:SPV-FLOAT-FLUSH-FMA64 :SPV-FLOAT-FMA64) modes=(:FMA64)
+sm86-spv f32=T f64=T mode=MLE hosts=(:SPV-FLOAT-FLUSH-FMA :SPV-FLOAT-FMA) modes=(:FMA :FMA64)
 [exit 0]
