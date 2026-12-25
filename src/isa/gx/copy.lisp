@@ -74,9 +74,8 @@
       (setq out (wrap 32 (logior (ash out 8) (min 255 (ash (+ (* w0 (ch pa i)) (* w1 (ch p i)) (* w2 (ch pb i))) -6))))))
     out))
 
-(defun luma (c) (declare (type u32 c)) (+ (ash (+ (* 66 (ch c 0)) (* 129 (ch c 1)) (* 25 (ch c 2)) 128) -8) 16))
-(defun chroma-b (c) (declare (type u32 c)) (+ (ash (+ (* -38 (ch c 0)) (* -74 (ch c 1)) (* 112 (ch c 2)) 128) -8) 128))
-(defun chroma-r (c) (declare (type u32 c)) (+ (ash (+ (* 112 (ch c 0)) (* -94 (ch c 1)) (* -18 (ch c 2)) 128) -8) 128))
+(defmacro bt601 (c cr cg cb bias)
+  `(+ (ash (+ (* ,cr (ch ,c 0)) (* ,cg (ch ,c 1)) (* ,cb (ch ,c 2)) 128) -8) ,bias))
 
 (defun xfb-rgb (y cb cr)
   "the colour the VI shows for a pixel's Y', Cb and Cr (8 bits each) as #xRRGGBBAA"
@@ -104,8 +103,10 @@
 (defun xfb-pair (c0 c1)
   "a display copy's two pixels of colours C0 and C1 as their bytes Y0 Cb Y1 Cr, big-endian"
   (declare (type u32 c0 c1))
-  (logior (ash (clamp8 (luma c0)) 24) (ash (clamp8 (ash (+ (chroma-b c0) (chroma-b c1)) -1)) 16)
-          (ash (clamp8 (luma c1)) 8) (clamp8 (ash (+ (chroma-r c0) (chroma-r c1)) -1))))
+  (logior (ash (clamp8 (bt601 c0 66 129 25 16)) 24)
+          (ash (clamp8 (ash (+ (bt601 c0 -38 -74 112 128) (bt601 c1 -38 -74 112 128)) -1)) 16)
+          (ash (clamp8 (bt601 c1 66 129 25 16)) 8)
+          (clamp8 (ash (+ (bt601 c0 112 -94 -18 128) (bt601 c1 112 -94 -18 128)) -1))))
 
 (defun copy-gaps (g ctl)
   "what a copy of control word CTL asks for that is not described, counted"
@@ -129,22 +130,18 @@
   "texel bits of copy format FMT for the pixel C (#xRRGGBBAA, Z its depth): 4, 8, 16 or 32 of them
    in the low bits, or #xFFFFFFFF for a format not described"
   (declare (type (unsigned-byte 4) fmt) (type (unsigned-byte 1) intensity depth) (type u32 c z))
-  (let ((r (ch c 0)) (gg (ch c 1)) (b (ch c 2)) (a (ch c 3)) (y (clamp8 (luma c))))
-    (declare (type u8 r gg b a y))
-    (cond ((= depth 1)
-           (if (= fmt 6) (logior #xFF000000 (logand z #xFFFFFF)) #xFFFFFFFF))
-          ((= intensity 1)
-           (case fmt (0 (ash y -4)) (1 y) (2 (logior (ash (ash a -4) 4) (ash y -4))) (3 (logior (ash a 8) y))
-             (t #xFFFFFFFF)))
+  (let* ((r (ch c 0)) (gg (ch c 1)) (b (ch c 2)) (a (ch c 3)) (c0 (if (= intensity 1) (clamp8 (bt601 c 66 129 25 16)) r)))
+    (declare (type u8 r gg b a c0))
+    (cond ((= depth 1) (if (= fmt 6) (logior #xFF000000 (logand z #xFFFFFF)) #xFFFFFFFF))
+          ((and (= intensity 1) (>= fmt 4)) #xFFFFFFFF)
           (t (case fmt
-               (0 (ash r -4)) ((1 8) r) (2 (logior (ash (ash a -4) 4) (ash r -4))) (3 (logior (ash a 8) r))
-               (4 (logior (ash (ash r -3) 11) (ash (ash gg -2) 5) (ash b -3)))
+               (0 (ash c0 -4)) ((1 8) c0) (2 (logior (logand a #xF0) (ash c0 -4))) (3 (logior (ash a 8) c0))
+               (4 (texfmt-pack-rgb565 (ash r -3) (ash gg -2) (ash b -3)))
                (5 (if (= a 255)
                       (logior #x8000 (ash (ash r -3) 10) (ash (ash gg -3) 5) (ash b -3))
                       (logior (ash (ash a -5) 12) (ash (ash r -4) 8) (ash (ash gg -4) 4) (ash b -4))))
                (6 (logior (ash a 24) (ash r 16) (ash gg 8) b))
-               (7 a) (9 gg) (10 b)
-               (t #xFFFFFFFF))))))
+               (7 a) (9 gg) (10 b) (t #xFFFFFFFF))))))
 
 (defun copy-texel (g fmt intensity depth c z)
   "COPY-TEXEL-BITS, a format not described counted (+gap-format+) and stored as 0"
@@ -166,24 +163,30 @@
   (case bits
     (4 (+ dest (* 32 (+ (* (ash ty -3) stride) (ash tx -3))) (* 4 (logand ty 7)) (ash (logand tx 7) -1)))
     (8 (+ dest (* 32 (+ (* (ash ty -2) stride) (ash tx -3))) (* 8 (logand ty 3)) (logand tx 7)))
-    (16 (+ dest (* 32 (+ (* (ash ty -2) stride) (ash tx -2))) (* 2 (+ (* 4 (logand ty 3)) (logand tx 3)))))
-    (t (+ dest (* 32 (+ (* (ash ty -2) stride) (* 2 (ash tx -2)))) (* 2 (+ (* 4 (logand ty 3)) (logand tx 3)))))))
+    (t (+ dest (* 32 (+ (* (ash ty -2) stride) (ash (ash tx -2) (if (= bits 16) 0 1))))
+          (* 2 (+ (* 4 (logand ty 3)) (logand tx 3)))))))
+
+(defmacro store-tiled-texel (bits a tx v read8 write8 write16)
+  `(case ,bits
+     (4 (let ((old (,read8 ,a)))
+          (declare (type u8 old))
+          (,write8 ,a (if (= (logand ,tx 1) 0)
+                          (logior (logand old 15) (ash (logand ,v 15) 4))
+                          (logior (logand old #xF0) (logand ,v 15))))))
+     (8 (,write8 ,a (logand ,v 255)))
+     (16 (,write16 ,a (logand ,v #xFFFF)))
+     (t (,write16 ,a (ldb (byte 16 16) ,v)) (,write16 (+ ,a 32) (ldb (byte 16 0) ,v)))))
 
 (defun copy-store-texel (g bits dest stride tx ty v)
   "texel (TX, TY) of a texture copy, its BITS bits V (#xAARRGGBB for 32), into memory through GX's writes"
   (declare (type flipper g) (type (unsigned-byte 6) bits) (type u32 dest stride tx ty v))
   (let ((a (copy-texel-at bits dest stride tx ty)))
     (declare (type u32 a))
-    (case bits
-      (4 (let ((old (gx-read8 g a)))
-           (declare (type u8 old))
-           (gx-write8 g a (if (= (logand tx 1) 0)
-                              (logior (logand old 15) (ash (logand v 15) 4))
-                              (logior (logand old #xF0) (logand v 15))))))
-      (8 (gx-write8 g a (logand v 255)))
-      (16 (gx-write8 g a (ldb (byte 8 8) v)) (gx-write8 g (+ a 1) (ldb (byte 8 0) v)))
-      (t (gx-write8 g a (ch v 0)) (gx-write8 g (+ a 1) (ch v 1))
-         (gx-write8 g (+ a 32) (ch v 2)) (gx-write8 g (+ a 33) (ch v 3)))))
+    (macrolet ((r8 (addr) `(gx-read8 g ,addr))
+               (w8 (addr val) `(gx-write8 g ,addr ,val))
+               (w16 (addr val) `(progn (gx-write8 g ,addr (ldb (byte 8 8) ,val))
+                                       (gx-write8 g (+ ,addr 1) (ldb (byte 8 0) ,val)))))
+      (store-tiled-texel bits a tx v r8 w8 w16)))
   nil)
 
 (defun copy-source (g x0 y0 h tx ty half)
@@ -231,15 +234,10 @@
   (let* ((fmt (copy-format ctl)) (bits (copy-bits fmt 0))
          (v (copy-texel-bits fmt (gx-field COPY intensity ctl) 0 c 0)) (a (copy-texel-at bits dest stride tx ty)))
     (declare (type (unsigned-byte 4) fmt) (type (unsigned-byte 6) bits) (type u32 v a))
-    (case bits
-      (4 (let ((old (mem-read 8 a)))
-           (declare (type u8 old))
-           (mem-write 8 a (if (= (logand tx 1) 0)
-                              (logior (logand old 15) (ash (logand v 15) 4))
-                              (logior (logand old #xF0) (logand v 15))))))
-      (8 (mem-write 8 a (logand v 255)))
-      (16 (mem-write 16 a (logand v #xFFFF)))
-      (t (mem-write 16 a (ldb (byte 16 16) v)) (mem-write 16 (+ a 32) (ldb (byte 16 0) v)))))
+    (macrolet ((r8 (addr) `(mem-read 8 ,addr))
+               (w8 (addr val) `(mem-write 8 ,addr ,val))
+               (w16 (addr val) `(mem-write 16 ,addr ,val)))
+      (store-tiled-texel bits a tx v r8 w8 w16)))
   nil)
 
 (defun gx-copy-store-xfb (dest stride x y c0 c1)
@@ -343,28 +341,36 @@
     (declare (type (unsigned-byte 4) fmt))
     (if (logbitp 4 mode) fmt (case fmt ((1 7 8 9 10) 1) (t fmt)))))
 
-(defun gx-texture-units (fmt w)
-  "rows of tiles in 32-byte units for GX texture format FMT, width W"
-  (declare (type (unsigned-byte 4) fmt) (type u32 w))
-  (case fmt ((0 1 2 8 9 14) (ash (+ w 7) -3)) (6 (* 2 (ash (+ w 3) -2))) (t (ash (+ w 3) -2))))
-
-(defun gx-texture-bytes (fmt w h)
-  "bytes of a GX texture of format FMT, W x H, in whole tiles"
-  (declare (type (unsigned-byte 4) fmt) (type u32 w h))
-  (case fmt
-    ((0 8 14) (* 32 (ash (+ w 7) -3) (ash (+ h 7) -3)))
-    ((1 2 9) (* 32 (ash (+ w 7) -3) (ash (+ h 3) -2)))
-    (6 (* 64 (ash (+ w 3) -2) (ash (+ h 3) -2)))
-    (t (* 32 (ash (+ w 3) -2) (ash (+ h 3) -2)))))
+(defmacro define-gx-tex-layout-fns ()
+  "Derive GX-TEXTURE-UNITS, GX-TEXTURE-BYTES, and GX-TEXTURE-TLUT-BYTES from GX DEFTEXFMTs."
+  (let (units bytes tluts seen)
+    (dolist (f (reverse core::*texfmts*))
+      (let ((code (core::tf-code f)))
+        (when (and (<= #x18000 code) (< code #x18010) (not (member code seen)))
+          (push code seen)
+          (let* ((fmt (- code #x18000)) (props (core::tf-props f)) (tile (getf props :tile))
+                 (tw (first tile)) (th (second tile)) (tb (third tile))
+                 (sx (if (= tw 8) -3 -2)) (sy (if (= th 8) -3 -2)) (tlut-n (getf props :tlut-bytes)))
+            (push `(,fmt ,(if (= tb 64) `(* 2 (ash (+ w ,(1- tw)) ,sx)) `(ash (+ w ,(1- tw)) ,sx))) units)
+            (push `(,fmt (* ,tb (ash (+ w ,(1- tw)) ,sx) (ash (+ h ,(1- th)) ,sy))) bytes)
+            (when tlut-n (push `(,fmt ,tlut-n) tluts))))))
+    `(progn
+       (defun gx-texture-units (fmt w) (declare (type (unsigned-byte 4) fmt) (type u32 w))
+         (case fmt ,@(nreverse units) (t (ash (+ w 3) -2))))
+       (defun gx-texture-bytes (fmt w h) (declare (type (unsigned-byte 4) fmt) (type u32 w h))
+         (case fmt ,@(nreverse bytes) (t (* 32 (ash (+ w 3) -2) (ash (+ h 3) -2)))))
+       (defun gx-texture-tlut-bytes (fmt) (declare (type (unsigned-byte 4) fmt))
+         (case fmt ,@(nreverse tluts) (t 0))))))
+(define-gx-tex-layout-fns)
 
 (defun gx-texture-hash (g address bytes tlut fmt)
   "FNV-1a hash of a GX texture's BYTES at ADDRESS and, for an indexed FMT, its TLUT entries"
   (declare (type flipper g) (type u32 address bytes tlut) (type (unsigned-byte 4) fmt))
-  (let ((h #xCBF29CE484222325))
-    (declare (type u64 h))
+  (let ((h #xCBF29CE484222325) (tlut-n (gx-texture-tlut-bytes fmt)))
+    (declare (type u64 h) (type u32 tlut-n))
     (dotimes (i bytes) (setq h (wrap 64 (* (logxor h (gx-read8 g (+ address i))) #x100000001B3))))
-    (when (or (= fmt 8) (= fmt 9) (= fmt 10))
-      (dotimes (i (case fmt (8 32) (9 512) (t 2048)))
+    (when (> tlut-n 0)
+      (dotimes (i tlut-n)
         (setq h (wrap 64 (* (logxor h (aref (fl-tmem g) (logand (+ (* 512 (gx-field TEX_TLUT at tlut)) i) #x7FFFF)))
                             #x100000001B3)))))
     h))
@@ -388,7 +394,7 @@
   (declare (type u32 mode w h stride))
   (if (logbitp 6 mode)
       (+ (* (- h 1) stride 32) (* 4 (ash w -1)))
-      (let* ((bits (case (ldb (byte 4 0) mode) (0 4) ((1 2 7 8 9 10) 8) ((3 4 5) 16) (t 32)))
+      (let* ((bits (copy-bits (ldb (byte 4 0) mode) 0))
              (tw (if (<= bits 8) 8 4)) (th (if (= bits 4) 8 4)) (tile (if (= bits 32) 64 32)))
         (declare (type u32 bits tw th tile))
         (+ (* (- (floor (+ h th -1) th) 1) stride 32) (* (floor (+ w tw -1) tw) tile)))))

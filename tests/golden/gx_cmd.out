@@ -15,4 +15,7 @@ EEh's high bits ask for no fog (0): 0
 gx: fog is not applied yet
 F1h's kind 2 on 4 pixels: said to be left out (4): 4
 accesses heard, address and bytes (40010 1 40FFE 4 3FFFE 4 40020 1): 40010 1 40FFE 4 3FFFE 4 40020 1
+DEFTEXFMT rgb565/rgb5a3 (FF0000FF FF00FF FFFF FF0000FF FF880092): FF0000FF FF00FF FFFF FF0000FF FF880092
+DEFTEXFMT tile units/bytes/tlut (2 8 80 400 20 200 800 0): 2 8 80 400 20 200 800 0
+logic-op minterms on AA/CC (0 88 66 EE 77 FF): 0 88 66 EE 77 FF
 [exit 0]

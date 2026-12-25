@@ -192,3 +192,16 @@
 (gx-read8 *g* #x3FFFF)
 (gx-write8 *g* #x40020 1)
 (show "accesses heard, address and bytes (40010 1 40FFE 4 3FFFE 4 40020 1)" (reverse *heard*))
+
+;; DEFTEXFMT-derived decoders, tile layout queries, and 4-bit boolean ROP identity
+(show "DEFTEXFMT rgb565/rgb5a3 (FF0000FF FF00FF FFFF FF0000FF FF880092)"
+      (list (isa.gx::rgb565 #xF800) (isa.gx::rgb565 #x07E0) (isa.gx::rgb565 #x001F)
+            (isa.gx::rgb5a3 #xFC00) (isa.gx::rgb5a3 #x4F80)))
+(show "DEFTEXFMT tile units/bytes/tlut (2 8 80 400 20 200 800 0)"
+      (list (gx-texture-units 0 16) (gx-texture-units 6 16)
+            (gx-texture-bytes 0 16 16) (gx-texture-bytes 6 16 16)
+            (isa.gx::gx-texture-tlut-bytes 8) (isa.gx::gx-texture-tlut-bytes 9)
+            (isa.gx::gx-texture-tlut-bytes 10) (isa.gx::gx-texture-tlut-bytes 4)))
+(show "logic-op minterms on AA/CC (0 88 66 EE 77 FF)"
+      (list (isa.gx::logic-op 0 #xAA #xCC) (isa.gx::logic-op 1 #xAA #xCC) (isa.gx::logic-op 6 #xAA #xCC)
+            (isa.gx::logic-op 7 #xAA #xCC) (isa.gx::logic-op 14 #xAA #xCC) (isa.gx::logic-op 15 #xAA #xCC)))
