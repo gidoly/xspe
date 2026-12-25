@@ -32,8 +32,13 @@ ok 2D-array 2x2 memoized to +4 mip copies (total 16) (16)
 ok cubemap 6x2 multi-mip RT hit (T)
 ok cubemap 6x2 repeat reuses image (35)
 ok cubemap 6x2 memoized to +12 mip copies (total 28) (28)
+ok hybrid 2-layer with missing layer 1 misses pure RT lookup (0)
+ok hybrid RT overlay hits existing texcache image (38)
+ok hybrid RT overlay repeat reuses image (38)
+ok hybrid RT overlay memoized to +2 mip copies (total 30) (30)
+ok hybrid RT overlay misses cleanly when non-RT layer 1 is dirty (0)
 ok zero upload bytes across all RT-lookup paths (0)
 ok zero GPU waits across all RT-lookup paths (0)
 ok zero CPU readbacks across all RT-lookup paths (0)
-perf: rt_hits=20 rect_copies=5 slice_copies=8 mip_copies=28 upload_bytes=0 waits=0 readbacks=0
+perf: rt_hits=22 rect_copies=5 slice_copies=8 mip_copies=30 upload_bytes=0 waits=0 readbacks=0
 [exit 0]

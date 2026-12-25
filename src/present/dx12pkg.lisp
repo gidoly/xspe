@@ -68,6 +68,7 @@
     #:present-dx12gfx-bind-units #:present-dx12gfx-sync-targets
     #:present-dx12gfx-evict-target #:present-dx12gfx-clear-gfx
     #:present-dx12gfx-bind-constants #:present-dx12gfx-finish-draw
+    #:present-dx12gfx-rt-overlay-tex
     #:present-dx12gfx-dirty #:present-dx12gfx-flush #:present-dx12gfx-define-bridge
     #:present-dx12gfx-define-compute-shader
     ;; backend-neutral presenter replay API (dx12gfx.lisp; parity with src/present/package.lisp)
@@ -131,6 +132,7 @@
     #:texcache-reset #:texcache-wrote #:texcache-range-valid #:texcache-now #:texcache-range-now #:texcache-valid
     #:texcache-find #:texcache-uploaded #:texcache-image #:texcache-set-image #:texcache-say
     #:texcache-hash #:texcache-set-hash #:texcache-check-serial #:texcache-set-check-serial
+    #:texcache-rt-gen #:texcache-set-rt-gen
     #:texcache-invalidate #:texcache-recheck-hash
     #:texcache-dirty-lo #:texcache-dirty-hi #:texcache-clear-dirty #:texcache-mark-dirty
     #:texcache-dirty-row-band

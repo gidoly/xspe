@@ -1043,7 +1043,17 @@
             (unless (= rt 0)
               (present:present-pass-targets-invalidate)
               (setq dev.gpu.nvgpu::*mx-tex-apart* 0)
-              (return-from mx-dx12-texture-at rt))))
+              (return-from mx-dx12-texture-at rt)))
+          (when (and (not d3) (not is-cube) (= d 1) (> layers 1) (= dec-kind 0) (= xfm 0) (= has-st 0))
+            (let ((ov (present:present-dx12gfx-rt-overlay-tex
+                       p gfx gva code w h d layers eff-levels levels
+                       (gs texture u layout) (mxgfx-tex-cache-key tile layers srgb-bit is-cube)
+                       pitch size host-dxf layer-stride)))
+              (declare (type (unsigned-byte 32) ov))
+              (unless (= ov 0)
+                (present:present-pass-targets-invalidate)
+                (setq dev.gpu.nvgpu::*mx-tex-apart* 0)
+                (return-from mx-dx12-texture-at ov)))))
         (dev.gpu.nvgpu:mx-before-read gva size)
         (setq dev.gpu.nvgpu::*mx-tex-apart* (if (= (mx-rt-bloom-hit-p gva size) 0) 1 0))
         (present:present-frame p)

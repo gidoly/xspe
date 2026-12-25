@@ -91,6 +91,8 @@
         :type (simple-array (unsigned-byte 64) (,e64)))
        (dirty-hi (make-array ,e64 :element-type '(unsigned-byte 64) :initial-element 0)
         :type (simple-array (unsigned-byte 64) (,e64)))
+       (rt-gen (make-array ,e64 :element-type '(unsigned-byte 64) :initial-element 0)
+        :type (simple-array (unsigned-byte 64) (,e64)))
        (used (make-array ,e8 :element-type '(unsigned-byte 8) :initial-element 0)
         :type (simple-array (unsigned-byte 8) (,e8)))
        (clean (make-array ,e8 :element-type '(unsigned-byte 8) :initial-element 0)
@@ -131,6 +133,7 @@
     (dotimes (i (+texcache-entries+))
       (setf (aref (tcx-image c) i) 0 (aref (tcx-hash c) i) 0 (aref (tcx-check-serial c) i) 0
             (aref (tcx-dirty-lo c) i) #xFFFFFFFFFFFFFFFF (aref (tcx-dirty-hi c) i) 0
+            (aref (tcx-rt-gen c) i) 0
             (aref (tcx-used c) i) 0
             (aref (tcx-pitch-hashes c) i) 0))
     (dotimes (k 4)
@@ -491,6 +494,7 @@
                (aref (tcx-clean c) i) 0
                (aref (tcx-dirty-lo c) i) #xFFFFFFFFFFFFFFFF
                (aref (tcx-dirty-hi c) i) 0
+               (aref (tcx-rt-gen c) i) 0
                (aref (tcx-used c) i) 1
                *texcache-fresh* 1)
          (texcache-ht-insert c i address format size lt pitch bytes)
@@ -531,6 +535,15 @@
 (defun texcache-set-check-serial (i serial)
   (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) serial))
   (setf (aref (tcx-check-serial *texcache*) i) serial)
+  nil)
+
+(defun texcache-rt-gen (i)
+  (declare (type (unsigned-byte 32) i))
+  (aref (tcx-rt-gen *texcache*) i))
+
+(defun texcache-set-rt-gen (i gen)
+  (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gen))
+  (setf (aref (tcx-rt-gen *texcache*) i) gen)
   nil)
 
 (declaim (type (unsigned-byte 8) *texcache-all-due*))

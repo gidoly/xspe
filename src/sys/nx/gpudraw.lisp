@@ -501,6 +501,16 @@
           (when (= rt-hit 1)
             (setq *mx-tex-apart* 0)
             (return-from mx-vk-texture-at rt-img)))
+        (when (and (not is-3d) (not is-cube-arr) (not (gfx-texture-cube-p kind))
+                   (= d 1) (> layers 1) (= dec-kind 0) (= tx-mode 0) (= st-off -1))
+          (multiple-value-bind (ov-hit ov-img)
+              (present:present-tex-rt-overlay p gfx taddr code w h d layers rt-eff-levels eff-levels
+                                              (gs texture u layout) tile-key pitch total-bytes
+                                              host-vkf layer-stride)
+            (declare (type (unsigned-byte 8) ov-hit) (type (unsigned-byte 32) ov-img))
+            (when (= ov-hit 1)
+              (setq *mx-tex-apart* 0)
+              (return-from mx-vk-texture-at ov-img))))
         (mx-before-read taddr total-bytes)
         (setq *mx-tex-apart* (if (= (mx-rt-bloom-hit-p taddr total-bytes) 0) 1 0))
         (present:present-frame p)
