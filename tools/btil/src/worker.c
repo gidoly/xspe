@@ -112,6 +112,7 @@ static int win_argc;
 static char **win_argv;
 static long win_seq;                /* %worker-fork calls reached in this process */
 static long win_target_seq;         /* > 0 in a worker child: target %worker-fork call */
+static long win_round_items;        /* items in the current %worker-fork round */
 static long win_id;
 static int win_in_map;              /* 1 once worker child entered target_seq's worker-run */
 static int win_saved_out = -1;
@@ -259,6 +260,7 @@ int worker_replay_cache_read(unsigned char **out, size_t *n)
 			free(buf);
 			return 0;
 		}
+		buf[len] = 0;
 	}
 	*out = buf;
 	*n = (size_t)len;
@@ -280,8 +282,8 @@ void worker_record_cache_read(const unsigned char *p, size_t n)
 	uint64_t len;
 	if (win_target_seq > 0)
 		return;
-	if (ctil_opt.workers <= 1)
-		return;
+	if (ctil_opt.workers < 1)
+		return; /* WORKER-MAP :failed spawns isolated workers even with --workers 1 */
 	if (!win_cache_log) {
 		char tmp[MAX_PATH];
 		DWORD dlen = GetTempPathA(sizeof tmp, tmp);
@@ -1102,6 +1104,7 @@ DEF(p_worker_fork)
 	int k;
 
 	win_seq++;
+	win_round_items = items;
 	if (win_target_seq > 0) {
 		if (win_seq < win_target_seq)
 			return NIL;
@@ -1120,7 +1123,8 @@ DEF(p_worker_fork)
 			win_in_map = 1;
 			return mk_int64(win_id);
 		}
-		ctil_error(form, "%%worker-fork: unexpected replay step %ld", win_seq);
+		ctil_error(form, "%%worker-fork: unexpected replay round %ld of %ld (%ld items)", win_seq, win_target_seq,
+			   items);
 	}
 	if (workers)
 		ctil_error(form, "%%worker-fork: workers already run");
@@ -1320,13 +1324,19 @@ static DWORD WINAPI win_reader_thread(LPVOID arg)
 
 static L win_hist_read(L form)
 {
+	uint64_t seq = 0, items = 0;
 	uint32_t count = 0, k;
-	L *items_out, out = NIL;
-	if (!win_hist_f || fread(&count, sizeof count, 1, win_hist_f) != 1 || count > CTIL_MAX_WORKERS)
-		ctil_error(form, "%%worker-results: bad replay history");
-	items_out = malloc((size_t)count * sizeof *items_out);
-	if (count && !items_out)
-		ctil_error(form, "%%worker-results: out of memory");
+	L items_out[CTIL_MAX_WORKERS], out = NIL;
+	if (!win_hist_f || fread(&seq, sizeof seq, 1, win_hist_f) != 1 ||
+	    fread(&items, sizeof items, 1, win_hist_f) != 1 || fread(&count, sizeof count, 1, win_hist_f) != 1 ||
+	    count > CTIL_MAX_WORKERS)
+		ctil_error(form, "%%worker-results: bad replay history at round %ld of %ld (%ld items)", win_seq,
+			   win_target_seq, win_round_items);
+	if (seq != (uint64_t)win_seq || items != (uint64_t)win_round_items)
+		ctil_error(form,
+			   "%%worker-results: replay mismatch at round %ld of %ld (history has round %llu with %llu items, replay has %ld items)",
+			   win_seq, win_target_seq, (unsigned long long)seq, (unsigned long long)items,
+			   win_round_items);
 	for (k = 0; k < count; k++) {
 		uint8_t done = 0;
 		int32_t st = 0;
@@ -1334,16 +1344,18 @@ static L win_hist_read(L form)
 		char *buf = NULL;
 		if (fread(&done, sizeof done, 1, win_hist_f) != 1 || fread(&st, sizeof st, 1, win_hist_f) != 1 ||
 		    fread(&len, sizeof len, 1, win_hist_f) != 1) {
-			free(items_out);
-			ctil_error(form, "%%worker-results: truncated replay history");
+			ctil_error(form, "%%worker-results: truncated replay history at round %ld of %ld (worker %u)",
+				   win_seq, win_target_seq, (unsigned)k);
 		}
 		if (len) {
-			buf = malloc((size_t)len);
+			buf = malloc((size_t)len + 1);
 			if (!buf || fread(buf, 1, (size_t)len, win_hist_f) != (size_t)len) {
 				free(buf);
-				free(items_out);
-				ctil_error(form, "%%worker-results: truncated replay history");
+				ctil_error(form,
+					   "%%worker-results: truncated replay history at round %ld of %ld (worker %u)",
+					   win_seq, win_target_seq, (unsigned)k);
 			}
+			buf[len] = 0;
 		}
 		items_out[k] = !done     ? cons(NIL, cons(NIL, mk_str("", 0)))
 			     : st == 0   ? cons(mk_int64(0), cons(NIL, mk_str(buf ? buf : "", (size_t)len)))
@@ -1352,17 +1364,20 @@ static L win_hist_read(L form)
 	}
 	for (k = count; k > 0; k--)
 		out = cons(items_out[k - 1], out);
-	free(items_out);
 	return out;
 }
 
 static void win_hist_append(int n, const int seen[], const win_reader rd[])
 {
 	FILE *f = fopen(win_hist_path, "ab");
+	uint64_t seq = (uint64_t)win_seq;
+	uint64_t items = (uint64_t)win_round_items;
 	uint32_t count = (uint32_t)n;
 	int k;
 	if (!f)
 		return;
+	fwrite(&seq, sizeof seq, 1, f);
+	fwrite(&items, sizeof items, 1, f);
 	fwrite(&count, sizeof count, 1, f);
 	for (k = 0; k < n; k++) {
 		uint8_t d = seen[k] ? 1 : 0;

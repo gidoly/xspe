@@ -212,7 +212,8 @@
   (let* ((total (length items))
          (out (make-array total :initial-element nil))  ; (:done text . output) or (:failed . result)
          (todo (loop for i from 0 below total collect i)))
-    (loop while todo
+    (loop for round from 1
+          while todo
           do (let ((sub (mapcar (lambda (i) (nth i items)) todo)))
                (destructuring-bind (done bad) (worker-map-round fn sub limit t)
                  (loop for i in todo for k from 0
@@ -223,6 +224,9 @@
                        (worker-failure what (mapcar name sub) (min (worker-count) (length sub)) status item text))
                      (if item
                          (let ((i (nth item todo)))
+                           (unless i
+                             (error "~A: round ~D: worker item ~D is out of range for ~D remaining items"
+                                    what round item (length todo)))
                            (setf (aref out i)
                                  (cons :failed (funcall failed (nth i items)
                                                         (if (plusp (length text)) text (format nil "exit status ~D" status))))))

@@ -702,6 +702,15 @@ if(NOT WIN32)
     ctil_golden(core_workiso --eval ${XSPE_GOLDEN_DIR}/core_workiso.out ${XSPE_CORE} ${xspe_tests}/core/workiso.lisp)
     xspe_ctil_opts(TESTS core_workiso OPTS --workers 3)
 endif()
+# consecutive isolated WORKER-MAP rounds with %cache-read / %cache-write between them (--workers 1 and 4, issue #4853)
+string(JOIN " " _workreplay_core ${XSPE_CORE})
+add_test(NAME core_workreplay
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> "-DCORE=${_workreplay_core}"
+        -DTEST=${xspe_tests}/core/workreplay.lisp
+        -DCACHE_FILE=${CMAKE_CURRENT_BINARY_DIR}/core_workreplay.cache
+        -DRUN_CACHE=OFF
+        -P ${xspe_tests}/core/workreplay.cmake)
+set_tests_properties(core_workreplay PROPERTIES TIMEOUT 120)
 # ctil killed while its workers run: they stop at the item under way, they do not search the rest
 if(UNIX)
     # a worker that the system kills: no item's failure
