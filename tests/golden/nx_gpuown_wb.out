@@ -14,4 +14,5 @@ gmmu-own keep=2 drop=0 remap=0 traps-eq=1 cool=(0 0)
 sync-batched f0=(2 own1=1 own3=0 mask=#xC) f1=(3 enq=3 sibmask=#x0 owners=0)
 multipage-tail lower=1 head-trap=0 tail-trap=1 own27=1
 host-ps init=1 k16=(1 0 land=1 wb=2 trap=0) k64=(wb=1 owners=0 trap=0)
+try-arm hit=1 miss=0 owners=0
 [exit 0]

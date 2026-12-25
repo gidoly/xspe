@@ -1,6 +1,7 @@
-armed 1
-val CAFEBABE
-wb 1
+f8 wb=0 traps=0 owners=3
+read1 CAFE0001 CAFE1001 wb=1 mask=02 owners=2
+write2 CAFE0002 DEADBEEF wb=2 mask=06 owners=1
+rearm coolwb=3 coolown=1 armwb=3 armown=2 val=F00D0001 wb=4 owners=1
 split AABBCCDD 55667788
 owners 0
 pgok 1

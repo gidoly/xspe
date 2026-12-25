@@ -357,6 +357,21 @@
                     (- *test-wb-calls* wb64)
                     (core:go-owners-active core:*gpuown*)
                     (core:gpuown-trapped-p core:*gpuown* #x100010000 #x10000))
-            (mx-gpuown-init-page-size)))))))
+            (mx-gpuown-init-page-size)))))
+
+  ;; 16. mx-gpuown-try-arm fast-path (exact owner skips guard syscall) & fallback on size mismatch
+  (gmmu-reset)
+  (gmmu-map #x10000000 #x100010000 #x10000 0)
+  (core:gpuown-reset core:*gpuown*)
+  (core:gpuown-begin core:*gpuown* #x100010000 #x4000 6 0 60)
+  (setf (aref *mx-gpuown-gva* 6) #x10000000
+        (aref *mx-gpuown-span* 6) #x4000
+        (aref *mx-gpuown-pa* 6) #x100010000)
+  (setq *mx-gpuown-trap-enabled* 1)
+  (let ((hit (mx-gpuown-try-arm 6 #x10000000 #x4000))
+        (miss (mx-gpuown-try-arm 6 #x10000000 #x8000)))
+    (setq *mx-gpuown-trap-enabled* 0)
+    (format t "try-arm hit=~D miss=~D owners=~D~%"
+            hit miss (core:go-owners-active core:*gpuown*)))))
 
 (test-gpuown-wb)

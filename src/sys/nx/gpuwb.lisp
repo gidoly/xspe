@@ -50,7 +50,7 @@
 (defparameter *mx-gpuown-prep-sib-slot* (make-array 512 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *mx-gpuown-gen* 0)
 (defparameter *mx-gpuown-unguard-fails* 0)
-;; Gated off by default until multi-threaded GPU-thread mailbox handoff lands in Slice 5.
+;; Opt-in via --gpuwb (runs threads on the deterministic scheduler until GPU-thread mailbox handoff lands).
 (defparameter *mx-gpuown-trap-enabled* 0)
 (defparameter *mx-gpuown-page-inited* 0)
 
@@ -356,6 +356,29 @@ displaced overlapping owners are never lost on guard failure. Returns 1 on succe
           (aref *mx-gpuown-pa* slot) pa)
     1))
 
+(defun mx-gpuown-try-arm (slot gva span)
+  "Ensure GPU-resident ownership + host-wmem-guard is armed for RT SLOT over [GVA, GVA + SPAN).
+Fast-paths when SLOT already holds exact full-span ownership at the current PA (0 OS guard syscalls).
+Returns 1 if SLOT is now GPU-owned (caller may skip eager writeback), else 0."
+  (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) gva span))
+  (when (or (= *mx-gpuown-trap-enabled* 0) (>= slot core:+gpuown-max+) (= gva 0) (= span 0))
+    (return-from mx-gpuown-try-arm 0))
+  (let ((saved-pa (aref *mx-gpuown-pa* slot)))
+    (declare (type (unsigned-byte 64) saved-pa))
+    (when (and (> saved-pa 0)
+               (= (aref *mx-gpuown-gva* slot) gva)
+               (= (aref *mx-gpuown-span* slot) span)
+               (= (gmmu-translate gva) saved-pa))
+      (let* ((o core:*gpuown*)
+             (s (core:gpuown-lookup o saved-pa 4)))
+        (declare (type core:gpuown o) (type (unsigned-byte 32) s))
+        (when (and (< s core:+gpuown-max+)
+                   (= (aref (core:go-resource o) s) slot)
+                   (= (aref (core:go-base o) s) saved-pa)
+                   (= (aref (core:go-size o) s) span))
+          (return-from mx-gpuown-try-arm 1)))))
+  (mx-gpuown-arm slot gva span))
+
 (defun mx-gpuown-owned-p (slot gva)
   "Return 1 when RT SLOT currently holds active GPU-resident ownership covering GVA, else 0."
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 64) gva))
@@ -641,6 +664,16 @@ Returns the number of targets synchronized."
          (declare (type (unsigned-byte 32) ,nbatch ,nsync ,cap) (ignorable ,bpps ,hbpps ,xfms))
          (when (= (present:pr-open ,pv) 0)
            (return-from ,blk 0))
+         ;; Pass 0 (Slice 5 live WMEM trapping): when force = 0 and trapping is enabled, arm
+         ;; GPU-resident ownership + host-wmem-guard on eligible dirty targets so untouched RTs
+         ;; skip eager writeback (0 writebacks / 0 stalls across frames) and fault-land on demand.
+         (when (and (= ,force 0) (/= *mx-gpuown-trap-enabled* 0))
+           (present:do-rtcache-overlapping (,slot-sym ,gva ,bytes :dirty-only t)
+             (let ((,gva-sym (aref (present:rtc-address ,rc-sym) ,slot-sym))
+                   (,span-sym (aref (present:rtc-span-bytes ,rc-sym) ,slot-sym)))
+               (declare (type (unsigned-byte 64) ,gva-sym ,span-sym))
+               (when (= (mx-gpu-resident-p ,gva-sym) 0)
+                 (mx-gpuown-try-arm ,slot-sym ,gva-sym ,span-sym)))))
          ;; Pass 1 (non-reentrant): release & unguard full spans of all slots about to be written back
          ;; (and flush any dirty landed sibling owners directly via single-wb-fn, never recursively).
          (when (> (core:go-owners-active core:*gpuown*) 0)

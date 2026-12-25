@@ -59,8 +59,9 @@
 (defparameter *opt-watch-pa* 0)
 (declaim (type u64 *opt-ldn-addr*))
 (defparameter *opt-ldn-addr* 0)               ; 0 iface, 1 loop
-(declaim (type u64 *opt-hook-verify*))
+(declaim (type u64 *opt-hook-verify* *opt-gpuwb*))
 (defparameter *opt-hook-verify* 0)
+(defparameter *opt-gpuwb* 0)
 
 (build-case
   (:boot-direct
@@ -81,6 +82,7 @@
        (:path "--save" *opt-save* "DIR" "save data root directory (default: /nx/save)")
        (:path "--firmware" *opt-firmware* "DIR" "firmware directory (registered .nca archives, system/archives/<id>.romfs, or fonts/)")
        (:flag "--hook-verify" *opt-hook-verify* "each call of a hook that says what it may touch, the C library's first, runs the program's own code too: the differences and how many calls agreed; the threads on the deterministic scheduler")
+       (:flag "--gpuwb" *opt-gpuwb* "arm live wide-memory page traps on GPU-owned render targets to skip eager writebacks until the CPU touches them; the threads on the deterministic scheduler")
        (:word "--ldn-addr" *opt-ldn-addr* "WHERE" "the address of local play (ldn) on --net lan and host: iface, the host's interface's (127.0.0.N when it has none); loop, 127.0.0.N, the first N that no other console on this host has, for several consoles on one host (default iface)" ("iface" "loop")))))
 
 ;; ldn's address to the services (src/os/horizon/service/ldn.lisp), in a build with them: ldn's variable is
@@ -115,19 +117,29 @@
 (defmacro nx-say-hook-verify ()
   (when (build-has :hle) `(,(find-symbol "HOOK-VERIFY-SAY" "OS.HORIZON.NN"))))
 
+;; live GPU writeback page-trap gating (src/sys/nx/gpuwb.lisp), in builds with Vulkan or DX12 presenter
+(defmacro nx-apply-gpuwb ()
+  (let ((sym (and (find-package "DEV.GPU.NVGPU")
+                  (find-symbol "*MX-GPUOWN-TRAP-ENABLED*" "DEV.GPU.NVGPU"))))
+    (if sym
+        `(setq ,sym (if (= *opt-gpuwb* 1) 1 0))
+        '(when (= *opt-gpuwb* 1)
+           (say 0 "nx: --gpuwb: this build has no GPU writeback trap layer (requires Vulkan or DX12 presenter)")))))
+
 (defun apply-options ()
   (setq *fmt-verbose* (min *opt-log* 3) *horizon-trace* (if (>= *opt-log* 4) 1 0))
   (nx-apply-ldn)
   (setq *a64-watch-va* *opt-watch* *a64-watch-pa* *opt-watch-pa*)
-  ;; the kernel's threads on host threads, unless the run is to be the same every time (--deterministic) or a
-  ;; hook is judged by the program's own code (--hook-verify)
+  ;; the kernel's threads on host threads, unless the run is to be the same every time (--deterministic),
+  ;; a hook is judged by the program's own code (--hook-verify), or live GPU writeback traps are active (--gpuwb)
   (build-case (:services (horizon-threads (if (machine-deterministic-p) 1 0))) (t nil))
-  (nx-apply-hook-verify))
+  (nx-apply-hook-verify)
+  (nx-apply-gpuwb))
 
 (defun machine-deterministic-p ()
-  "the kernel's threads on the deterministic scheduler: --deterministic, --hook-verify, or a build without host
+  "the kernel's threads on the deterministic scheduler: --deterministic, --hook-verify, --gpuwb, or a build without host
    threads"
-  (build-case (:services (or (= *opt-deterministic* 1) (= *opt-hook-verify* 1) (not (build-has :threads-host))))
+  (build-case (:services (or (= *opt-deterministic* 1) (= *opt-hook-verify* 1) (= *opt-gpuwb* 1) (not (build-has :threads-host))))
               (t t)))
 
 (defun machine-size ()

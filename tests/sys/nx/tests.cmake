@@ -409,5 +409,7 @@ xspe_lower_run(lower_nx_gpuown_wb nx_gpuown_wb_lower NO_ECL
     ${PROJECT_SOURCE_DIR}/src/isel/mxgfx.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/vk/package.lisp
     ${PROJECT_SOURCE_DIR}/src/present/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/gfx/rtcache.lisp
     ${PROJECT_SOURCE_DIR}/src/sys/nx/gpuwb.lisp
     ${CMAKE_CURRENT_LIST_DIR}/gpuown_wb_lower.lisp)
+set_property(TEST lower_nx_gpuown_wb APPEND PROPERTY LABELS perf)
