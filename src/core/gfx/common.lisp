@@ -758,9 +758,9 @@
 (defmacro +present-bufcache-mask+ () 1023)
 
 ;;; ---- 4 KiB written-page generation tracking (ScarletNX-style written-page tracking) ----------------------
-;;; Tracks a monotonic u32 write clock and a per-4-KiB-page generation table (65536 hashed page slots).
-;;; When TRACKED is 1 (CPU writes call PRESENT-WPG-MARK-RANGE), staged buffer/index/constant copies outlive
-;;; signals and job ends unless a 4 KiB page in their range has a generation newer than WSEEN.
+;;; Tracks a monotonic (u32 epoch, u32 clock) write token and a per-4-KiB-page u32 generation table (65536
+;;; hashed page slots). When TRACKED is 1 (CPU writes call PRESENT-WPG-MARK-RANGE), staged buffer/index/constant
+;;; copies outlive signals and job ends unless a 4 KiB page in their range has a generation newer than WSEEN.
 ;;; When TRACKED is 0 (default without OS write-watch), signals/job ends drop staged copies.
 (defconstant +present-wpg-slots+ 65536)
 (defconstant +present-wpg-mask+ 65535)
@@ -768,6 +768,7 @@
 
 (defstruct (present-wpg (:conc-name pwpg-))
   (tracked 0 :type (unsigned-byte 8))
+  (epoch 1 :type (unsigned-byte 32))
   (clock 1 :type (unsigned-byte 32))
   (all-gen 0 :type (unsigned-byte 32))
   (pages (make-array 65536 :element-type '(unsigned-byte 32) :initial-element 0)
@@ -781,9 +782,12 @@
   (pwpg-tracked *present-wpg*))
 
 (defun present-wpg-reset ()
-  "Reset the 4 KiB written-page generation table and write clock, dropping any pre-reset staged entries."
-  (let ((w *present-wpg*))
-    (setf (pwpg-clock w) 1
+  "Reset the 4 KiB written-page generation table and write clock, bumping epoch so pre-reset tokens are stale."
+  (let* ((w *present-wpg*)
+         (e (wrap 32 (+ (pwpg-epoch w) 1))))
+    (declare (type u32 e))
+    (setf (pwpg-epoch w) (if (= e 0) 1 e)
+          (pwpg-clock w) 1
           (pwpg-all-gen w) 0)
     (dotimes (i +present-wpg-slots+)
       (setf (aref (pwpg-pages w) i) 0)))
@@ -801,19 +805,24 @@
   nil)
 
 (defun present-wpg-now ()
-  "Current monotonic written-page clock."
-  (pwpg-clock *present-wpg*))
+  "Current monotonic written-page token: (epoch << 32) | clock."
+  (let ((w *present-wpg*))
+    (logior (ash (the u64 (pwpg-epoch w)) 32)
+            (the u64 (pwpg-clock w)))))
 
 (defun present-wpg-bump-clock (w)
-  "Advance W's monotonic write clock -> new clock (resets table on u32 wrap)."
+  "Advance W's monotonic write clock -> new clock (resets table and bumps epoch on u32 wrap)."
   (declare (type present-wpg w))
   (let ((c (wrap 32 (+ (pwpg-clock w) 1))))
     (declare (type u32 c))
     (when (or (= c 0) (= c #xFFFFFFFF))
-      (dotimes (i +present-wpg-slots+)
-        (setf (aref (pwpg-pages w) i) 0))
-      (setf (pwpg-all-gen w) 2
-            (pwpg-clock w) 2)
+      (let ((e (wrap 32 (+ (pwpg-epoch w) 1))))
+        (declare (type u32 e))
+        (dotimes (i +present-wpg-slots+)
+          (setf (aref (pwpg-pages w) i) 0))
+        (setf (pwpg-epoch w) (if (= e 0) 1 e)
+              (pwpg-all-gen w) 2
+              (pwpg-clock w) 2))
       (present-stage-invalidate)
       (return-from present-wpg-bump-clock 2))
     (setf (pwpg-clock w) c)
@@ -850,11 +859,16 @@
 
 (defun present-wpg-written-since-p (address bytes wseen)
   "1 when any 4 KiB guest page overlapping [ADDRESS, ADDRESS + BYTES) was written since WSEEN, else 0."
-  (declare (type u64 address bytes) (type u32 wseen))
-  (let ((w *present-wpg*))
-    (when (= (pwpg-clock w) wseen)
+  (declare (type u64 address bytes wseen))
+  (let ((w *present-wpg*)
+        (seen-epoch (wrap 32 (ash wseen -32)))
+        (seen-clock (wrap 32 (logand wseen #xFFFFFFFF))))
+    (declare (type u32 seen-epoch seen-clock))
+    (when (/= seen-epoch (pwpg-epoch w))
+      (return-from present-wpg-written-since-p 1))
+    (when (= (pwpg-clock w) seen-clock)
       (return-from present-wpg-written-since-p 0))
-    (when (or (> wseen (pwpg-clock w)) (> (pwpg-all-gen w) wseen))
+    (when (or (> seen-clock (pwpg-clock w)) (> (pwpg-all-gen w) seen-clock))
       (return-from present-wpg-written-since-p 1))
     (when (= bytes 0)
       (return-from present-wpg-written-since-p 0))
@@ -870,7 +884,7 @@
           (let* ((pg (+ p0 k))
                  (slot (logand (logxor (wrap 32 pg) (wrap 32 (ash pg -16))) +present-wpg-mask+)))
             (declare (type u64 pg) (type u32 slot))
-            (when (> (aref pages slot) wseen)
+            (when (> (aref pages slot) seen-clock)
               (return-from present-wpg-written-since-p 1))))))))
 
 (declaim (type u32 *present-input-hits*))
@@ -891,8 +905,8 @@
    :type (simple-array (unsigned-byte 32) (1024)))
   (offset (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (1024)))
-  (wseen (make-array 1024 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (1024)))
+  (wseen (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (1024)))
   (hits 0 :type u64)
   (misses 0 :type u64)
   (invalidated 0 :type u64)
@@ -1090,8 +1104,8 @@
    :type (simple-array (unsigned-byte 32) (256)))
   (offset (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (256)))
-  (wseen (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (256)))
+  (wseen (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (256)))
   (uploads 0 :type (unsigned-byte 32))
   (last-upload 0 :type (unsigned-byte 32))
   (active 0 :type (unsigned-byte 32))
@@ -1228,8 +1242,8 @@
    :type (simple-array (unsigned-byte 32) (256)))
   (gen (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (256)))
-  (wseen (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0)
-   :type (simple-array (unsigned-byte 32) (256)))
+  (wseen (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (256)))
   (epoch 1 :type (unsigned-byte 32))
   (uploads 0 :type (unsigned-byte 32))
   (pbm-all 0 :type (unsigned-byte 8))

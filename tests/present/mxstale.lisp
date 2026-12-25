@@ -231,13 +231,51 @@
     (present:present-wpg-mark-range #x190000 16)
     (check "written VB page misses bufcache" (if (= (present::present-bufcache-lookup p #x190000 128) #xFFFFFFFF) 1 0) 1)
     (check "unwritten IB page still hits ibmax" (present::present-ibmax-lookup p #x198000 6 2) 77)
-    ;; Clock wrap / reset: any entry stamped with wseen > current clock is treated as stale
+    ;; Clock wrap / reset: any entry stamped before reset (including wseen-clock == post-reset clock) is stale
     (let ((old-wseen (present:present-wpg-now)))
       (present:present-wpg-reset)
       (check "wpg reset treats pre-reset wseen as stale"
              (present:present-wpg-written-since-p #x198000 16 old-wseen) 1)
       (check "wpg reset invalidates pre-reset ibmax"
              (if (= (present::present-ibmax-lookup p #x198000 6 2) #xFFFFFFFF) 1 0) 1))
+    (let ((eq-clock-wseen (present:present-wpg-now)))
+      (present:present-wpg-reset)
+      (check "wpg reset with equal clock treats pre-reset wseen as stale"
+             (present:present-wpg-written-since-p #x198000 16 eq-clock-wseen) 1))
+    ;; Mid-frame present-flush flips pr-slot and increments pr-uploads without incrementing pr-frames:
+    ;; TCB must switch to the idle half and reset tcb-used/tags so rewritten CBs never clobber in-flight draws
+    (let ((old-inf (present::pr-in-flight p))
+          (old-slot (present::pr-slot p))
+          (old-lim (present::pr-upload-limit p)))
+      (setf (present::pr-in-flight p) 2
+            (present::pr-slot p) 0)
+      (present::present-frame p)
+      (let ((f0 (present:pr-frames p))
+            (s0 (present::pr-slot p))
+            (tcb-cap (ash (present:present-cb-table-bytes (present:host-vkp-upload-size) (present:host-vkp-upload-chunk)) -1)))
+        (present:present-stage-cbufs p g +gmmu-va-limit+ #x10000 1 0 0 0 0)
+        (present::present-flush p)
+        (present::present-frame p)
+        (let ((h-pre (present:pcb-tcb-hits cc)))
+          (multiple-value-bind (ok at-post)
+              (present:present-stage-cbufs p g +gmmu-va-limit+ #x10000 1 0 0 0 0)
+            (declare (ignore at-post))
+            (let ((new-off 0))
+              (dotimes (i 512)
+                (when (= (aref (present::pcb-tcb-valid cc) i) 1)
+                  (setq new-off (aref (present::pcb-tcb-off cc) i))
+                  (return)))
+              (check "present-flush keeps pr-frames unchanged" (= (present:pr-frames p) f0) t)
+              (check "present-flush flips pr-slot" (/= (present::pr-slot p) s0) t)
+              (check "post-flush CB staged" ok 1)
+              (check "post-flush TCB reset (no stale hit)" (- (present:pcb-tcb-hits cc) h-pre) 0)
+              (check "post-flush TCB used reset to 256" (present:pcb-tcb-used cc) 256)
+              (check "post-flush TCB uses new slot half"
+                     (if (/= (present::pr-slot p) 0) (>= new-off tcb-cap) (< new-off tcb-cap)) t))))
+        (present::present-flush p))
+      (setf (present::pr-in-flight p) old-inf
+            (present::pr-slot p) old-slot
+            (present::pr-upload-limit p) old-lim))
     (present:present-wpg-set-tracked 0)))
 
 (host-wmem-reserve 39)

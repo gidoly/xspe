@@ -75,5 +75,12 @@ ok   written VB page misses bufcache: 1
 ok   unwritten IB page still hits ibmax: 77
 ok   wpg reset treats pre-reset wseen as stale: 1
 ok   wpg reset invalidates pre-reset ibmax: 1
+ok   wpg reset with equal clock treats pre-reset wseen as stale: 1
+ok   present-flush keeps pr-frames unchanged: T
+ok   present-flush flips pr-slot: T
+ok   post-flush CB staged: 1
+ok   post-flush TCB reset (no stale hit): 0
+ok   post-flush TCB used reset to 256: 256
+ok   post-flush TCB uses new slot half: T
 0 failed
 [exit 0]
