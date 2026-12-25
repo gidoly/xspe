@@ -257,9 +257,14 @@
 
 (defun rec-step-one (cpu)
   (declare (type isa.mips::mips cpu))
-  (isa.mips::vr4300-step cpu)
-  (sys.n64::n64-exception cpu)
+  (lib:with-time-bucket-void (:step)
+    (isa.mips::vr4300-step cpu)
+    (sys.n64::n64-exception cpu))
   1)
+
+(defun sys.n64::n64-run-bucket ()
+  "the time bucket that N64-RUN bills CPU execution to: :cpu when JIT is active, :step under --interp"
+  (if (= *rec-enabled* 0) lib:+tb-step+ lib:+tb-cpu+))
 
 (defmacro rec-repeat-armed-p ()
   "true when MI repeat mode is armed in a full N64 machine build (bus.lisp), nil in standalone VR4300 stubs"

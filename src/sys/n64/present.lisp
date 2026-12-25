@@ -86,13 +86,14 @@
 
 (defun n64-vblank ()
   "a field ended: the pads, the saves, the picture shown and hashed"
-  ;; the RSP's thread and the RDP on it at rest while the picture is read (rspunit.lisp)
-  (rsp-sync)
-  (pad-update)
-  (n64-saves-flush)
-  (rdp-flush *rdp*)                     ; what the RDP still holds, drawn before the VI reads it
-  (when (/= *hash-every* 0) (n64-rdpgrv-flush))
-  (picture-frame-end *frames* *present-every* n64-show *hash-every* n64-frame-hash (vi-picture-size))
+  (with-time-bucket-void (:present)
+    ;; the RSP's thread and the RDP on it at rest while the picture is read (rspunit.lisp)
+    (rsp-sync)
+    (pad-update)
+    (n64-saves-flush)
+    (rdp-flush *rdp*)                     ; what the RDP still holds, drawn before the VI reads it
+    (when (/= *hash-every* 0) (n64-rdpgrv-flush))
+    (picture-frame-end *frames* *present-every* n64-show *hash-every* n64-frame-hash (vi-picture-size)))
   nil)
 
 (defun put-dec4 (ea v)

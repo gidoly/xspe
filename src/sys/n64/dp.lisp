@@ -126,22 +126,23 @@
 (defun dp-process ()
   "the list from CURRENT to END to the RDP, unless frozen"
   (when (and (= (logand *dpc-status* dpc-freeze) 0) (< *dpc-current* *dpc-end*))
-    (if (build-case (:n64-gfx-check (/= *dp-capture* 0)) (t nil))
-        (dp-capture)
-        (let ((xbus (logand *dpc-status* dpc-xbus)) (rec (host-n64-rdp-recorded *frames*)))
-          (declare (type u32 xbus rec))
-          (when (= rec 1)
-            (unless (= *dp-record-frame* *frames*)
-              (unless (= *dp-record-frame* #xFFFFFFFF) (host-n64-rdp-record 5 *dp-record-frame* 0))
-              (setq *dp-record-frame* *frames*))
-            (dp-record-changes 1)
-            (when (= xbus 1)
-              (loop for a of-type u32 from (logand *dpc-current* #xFF8) below #x1000 by 4 do
-                (host-n64-rdp-record 4 a (mem-read 32 (+ #x04000000 a)))))
-            (host-n64-rdp-record 3 *dpc-current* (logior *dpc-end* (ash xbus 31))))
-          (setq *dpc-current* (rdp-process *rdp* *dpc-current* *dpc-end* xbus))
-          ;; what the RDP wrote is the replay's own
-          (when (= rec 1) (dp-record-changes 0)))))
+    (with-time-bucket-id-void ((if (rsp-side-p) +tb-none+ +tb-draw+))
+      (if (build-case (:n64-gfx-check (/= *dp-capture* 0)) (t nil))
+          (dp-capture)
+          (let ((xbus (logand *dpc-status* dpc-xbus)) (rec (host-n64-rdp-recorded *frames*)))
+            (declare (type u32 xbus rec))
+            (when (= rec 1)
+              (unless (= *dp-record-frame* *frames*)
+                (unless (= *dp-record-frame* #xFFFFFFFF) (host-n64-rdp-record 5 *dp-record-frame* 0))
+                (setq *dp-record-frame* *frames*))
+              (dp-record-changes 1)
+              (when (= xbus 1)
+                (loop for a of-type u32 from (logand *dpc-current* #xFF8) below #x1000 by 4 do
+                  (host-n64-rdp-record 4 a (mem-read 32 (+ #x04000000 a)))))
+              (host-n64-rdp-record 3 *dpc-current* (logior *dpc-end* (ash xbus 31))))
+            (setq *dpc-current* (rdp-process *rdp* *dpc-current* *dpc-end* xbus))
+            ;; what the RDP wrote is the replay's own
+            (when (= rec 1) (dp-record-changes 0))))))
   nil)
 
 ;; on the RSP's thread (rspunit.lisp) the time is its window's start, not the CPU's

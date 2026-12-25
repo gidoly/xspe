@@ -291,7 +291,7 @@
 ;; The instructions at the pc: at most (N64-BUDGET cpu CPI) of them, each
 ;; exception taken -> how many ran. The interpreter batches via CPU-INTERP-STEPS;
 ;; the recompiler (src/rec/n64.lisp, loaded after this) redefines it to run blocks.
-(declaim (notinline cpu-steps))
+(declaim (notinline cpu-steps n64-run-bucket))
 (defun cpu-steps (cpu cpi)
   (declare (type mips cpu) (type u32 cpi))
   ;; a libultra function's HLE at its site (src/sys/n64/libultra.lisp), else a batched run
@@ -300,6 +300,10 @@
     (if (/= h 0)
         (progn (rsp-idle-reset) h)
         (interp-steps cpu cpi))))
+
+(defun n64-run-bucket ()
+  "the time bucket that N64-RUN bills CPU execution to: :step without a recompiler"
+  +tb-step+)
 
 (defun n64-budget (cpu cpi)
   "the instructions the CPU may run before something it would see happens:
@@ -328,36 +332,38 @@
 
 (defun n64-run ()
   "run the machine until a limit (*FRAME-LIMIT*, *INSN-LIMIT*): *N64-STOP* then says why"
-  (let ((cpu *cpu*) (cpi *cpi*))
-    (declare (type u32 cpi))
-    (rsp-idle-reset)
-    (loop
-      (when (/= *n64-stop* 0) (return))
-      (when (and (/= *trace-left* 0) (>= *insns* *trace-at*)) (trace-line cpu))
-      (if (vr4300-interrupt-p cpu)
-          (progn
-            (rsp-idle-reset)
-            (vr4300-take-interrupt cpu)
-            (vr4300-count cpu cpi)
-            (unless (rsp-windowed-p) (rsp-advance cpi))
-            (setq *now* (+ *now* cpi) *insns* (+ *insns* 1)))
-          (when (= (rsp-idle-advance cpu cpi) 0)
-            (let ((n 1))
-              (declare (type u32 n))
-              (setq *cpu-counted* 0 *cpu-rsp-one* 0)
-              (setq n (cpu-steps cpu cpi))
-              ;; the time the N instructions took: Count, the RSP in step (or at the edges, in windows),
-              ;; the events
-              (when (= *cpu-counted* 0) (vr4300-count cpu (* n cpi)))
-              (unless (rsp-windowed-p) (rsp-advance (if (= *cpu-rsp-one* 1) cpi (* n cpi))))
-              (setq *now* (+ *now* (* n cpi)) *insns* (+ *insns* n)))))
-      (when (and (rsp-windowed-p) (>= *now* *rsp-edge*)
-                 (or (= *rsp-in-flight* 1) (= (logand *sp-status* sp-halt) 0)))
-        (rsp-at-edge))
-      (when (>= *now* *next-event*)
-        (run-events)
-        (n64-limits))
-      (when (and (/= *insn-limit* 0) (>= *insns* *insn-limit*)) (n64-limits))))
+  (with-time-bucket-id-void ((n64-run-bucket))
+    (let ((cpu *cpu*) (cpi *cpi*))
+      (declare (type u32 cpi))
+      (rsp-idle-reset)
+      (loop
+        (when (/= *n64-stop* 0) (return))
+        (when (and (/= *trace-left* 0) (>= *insns* *trace-at*)) (trace-line cpu))
+        (if (vr4300-interrupt-p cpu)
+            (progn
+              (rsp-idle-reset)
+              (vr4300-take-interrupt cpu)
+              (vr4300-count cpu cpi)
+              (unless (rsp-windowed-p) (rsp-advance cpi))
+              (setq *now* (+ *now* cpi) *insns* (+ *insns* 1)))
+            (when (= (rsp-idle-advance cpu cpi) 0)
+              (let ((n 1))
+                (declare (type u32 n))
+                (setq *cpu-counted* 0 *cpu-rsp-one* 0)
+                (setq n (cpu-steps cpu cpi))
+                ;; the time the N instructions took: Count, the RSP in step (or at the edges, in windows),
+                ;; the events
+                (when (= *cpu-counted* 0) (vr4300-count cpu (* n cpi)))
+                (unless (rsp-windowed-p) (rsp-advance (if (= *cpu-rsp-one* 1) cpi (* n cpi))))
+                (setq *now* (+ *now* (* n cpi)) *insns* (+ *insns* n)))))
+        (when (and (rsp-windowed-p) (>= *now* *rsp-edge*)
+                   (or (= *rsp-in-flight* 1) (= (logand *sp-status* sp-halt) 0)))
+          (rsp-at-edge))
+        (when (>= *now* *next-event*)
+          (with-time-bucket-void (:other)
+            (run-events)
+            (n64-limits)))
+        (when (and (/= *insn-limit* 0) (>= *insns* *insn-limit*)) (n64-limits)))))
   ;; the RSP caught up with the CPU, what it left taken: the run's caller sees the machine at one time
   (rsp-caught-up)
   nil)
