@@ -703,6 +703,10 @@ xspe_eval_test(horizon_svc_debug ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_a
     ${hz_t}/svcdebug.lisp)
 xspe_eval_test(horizon_cv_requeue ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel}
     ${hz_t}/cv_requeue.lisp)
+xspe_eval_test(horizon_kernopt ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel} ${hz_nn}
+    ${hz_t}/kernopt.lisp ${hz_t}/kernoptr.lisp)
+xspe_lower_run(lower_horizon_kernopt horizon_kernopt ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc}
+    ${hz_kernel} ${hz_nn} ${hz_t}/kernopt.lisp)
 # the SVC table (src/os/horizon/gen/svc.lisp) against a fresh run of its generator: horizon_svc_regen
 # (tools/isagen/sources.cmake)
 set(XSPE_HORIZON_PARAMS ${hz_params_build})

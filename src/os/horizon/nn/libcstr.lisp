@@ -27,22 +27,185 @@
 
 ;;; ---- memory ------------------------------------------------------------------------------------------------------
 
+(defun nn-memcmp (a b n)
+  "bulk 64-bit memcmp -> signed difference of first differing unsigned bytes, or 0"
+  (declare (type (unsigned-byte 64) a b n))
+  (when (or (= n 0) (= a b)) (return-from nn-memcmp 0))
+  (let ((pa (nn-mem-span a n))
+        (pb (nn-mem-span b n)))
+    (declare (type (unsigned-byte 64) pa pb))
+    (if (and (/= pa 0) (/= pb 0))
+        (let ((rem n))
+          (declare (type (unsigned-byte 64) rem))
+          (loop while (>= rem 8) do
+            (let ((va (span-read 64 pa))
+                  (vb (span-read 64 pb)))
+              (declare (type (unsigned-byte 64) va vb))
+              (when (/= va vb)
+                (let* ((off (ash (ctz 64 (logxor va vb)) -3))
+                       (xa (span-read 8 (+ pa off)))
+                       (xb (span-read 8 (+ pb off))))
+                  (declare (type (unsigned-byte 64) off) (type (signed-byte 32) xa xb))
+                  (return-from nn-memcmp (- xa xb)))))
+            (setq pa (+ pa 8) pb (+ pb 8) rem (- rem 8)))
+          (loop while (> rem 0) do
+            (let ((xa (span-read 8 pa))
+                  (xb (span-read 8 pb)))
+              (declare (type (signed-byte 32) xa xb))
+              (when (/= xa xb) (return-from nn-memcmp (- xa xb))))
+            (setq pa (+ pa 1) pb (+ pb 1) rem (- rem 1))))
+        (let ((aa a) (bb b) (rem n))
+          (declare (type (unsigned-byte 64) aa bb rem))
+          (loop while (>= rem 8) do
+            (let ((va (wr64 aa))
+                  (vb (wr64 bb)))
+              (declare (type (unsigned-byte 64) va vb))
+              (when (/= va vb)
+                (let* ((off (ash (ctz 64 (logxor va vb)) -3))
+                       (xa (wr8 (+ aa off)))
+                       (xb (wr8 (+ bb off))))
+                  (declare (type (unsigned-byte 64) off) (type (signed-byte 32) xa xb))
+                  (return-from nn-memcmp (- xa xb)))))
+            (setq aa (+ aa 8) bb (+ bb 8) rem (- rem 8)))
+          (loop while (> rem 0) do
+            (let ((xa (wr8 aa))
+                  (xb (wr8 bb)))
+              (declare (type (signed-byte 32) xa xb))
+              (when (/= xa xb) (return-from nn-memcmp (- xa xb))))
+            (setq aa (+ aa 1) bb (+ bb 1) rem (- rem 1))))))
+  0)
+
+(defun nn-memchr (s ch n)
+  "bulk 64-bit SWAR memchr -> guest address of first matching byte, or 0"
+  (declare (type (unsigned-byte 64) s n) (type (signed-byte 32) ch))
+  (when (= n 0) (return-from nn-memchr 0))
+  (let* ((want (ldb (byte 8 0) ch))
+         (mask (wrap 64 (* (the (unsigned-byte 64) want) #x0101010101010101)))
+         (sp (nn-mem-span s n)))
+    (declare (type (unsigned-byte 8) want) (type (unsigned-byte 64) mask sp))
+    (if (/= sp 0)
+        (let ((off 0) (rem n))
+          (declare (type (unsigned-byte 64) off rem))
+          (loop while (>= rem 8) do
+            (let* ((x (logxor (span-read 64 (+ sp off)) mask))
+                   (z (logand (wrap 64 (- x #x0101010101010101))
+                              (logand (lognot x) #x8080808080808080))))
+              (declare (type (unsigned-byte 64) x z))
+              (when (/= z 0)
+                (return-from nn-memchr (wrap 64 (+ s off (ash (ctz 64 z) -3))))))
+            (setq off (+ off 8) rem (- rem 8)))
+          (loop while (> rem 0) do
+            (when (= (span-read 8 (+ sp off)) want)
+              (return-from nn-memchr (wrap 64 (+ s off))))
+            (setq off (+ off 1) rem (- rem 1))))
+        (let ((p s) (rem n))
+          (declare (type (unsigned-byte 64) p rem))
+          (loop while (>= rem 8) do
+            (let* ((x (logxor (wr64 p) mask))
+                   (z (logand (wrap 64 (- x #x0101010101010101))
+                              (logand (lognot x) #x8080808080808080))))
+              (declare (type (unsigned-byte 64) x z))
+              (when (/= z 0)
+                (return-from nn-memchr (wrap 64 (+ p (ash (ctz 64 z) -3))))))
+            (setq p (+ p 8) rem (- rem 8)))
+          (loop while (> rem 0) do
+            (when (= (wr8 p) want) (return-from nn-memchr p))
+            (setq p (+ p 1) rem (- rem 1))))))
+  0)
+
+(defun nn-strlen (s)
+  "8-byte aligned SWAR strlen -> byte length before first NUL"
+  (declare (type (unsigned-byte 64) s))
+  (let ((p s))
+    (declare (type (unsigned-byte 64) p))
+    (loop while (/= (logand p 7) 0) do
+      (when (= (wr8 p) 0) (return-from nn-strlen (- p s)))
+      (setq p (+ p 1)))
+    (loop
+      (let* ((page-rem (- 4096 (logand p 4095)))
+             (sp (nn-mem-span p page-rem)))
+        (declare (type (unsigned-byte 64) page-rem sp))
+        (if (/= sp 0)
+            (let ((off 0))
+              (declare (type (unsigned-byte 64) off))
+              (loop while (< off page-rem) do
+                (let* ((w (span-read 64 (+ sp off)))
+                       (z (logand (wrap 64 (- w #x0101010101010101))
+                                  (logand (lognot w) #x8080808080808080))))
+                  (declare (type (unsigned-byte 64) w z))
+                  (when (/= z 0)
+                    (return-from nn-strlen (wrap 64 (+ (- p s) off (ash (ctz 64 z) -3))))))
+                (setq off (+ off 8)))
+              (setq p (+ p page-rem)))
+            (let ((off 0))
+              (declare (type (unsigned-byte 64) off))
+              (loop while (< off page-rem) do
+                (let* ((w (wr64 (+ p off)))
+                       (z (logand (wrap 64 (- w #x0101010101010101))
+                                  (logand (lognot w) #x8080808080808080))))
+                  (declare (type (unsigned-byte 64) w z))
+                  (when (/= z 0)
+                    (return-from nn-strlen (wrap 64 (+ (- p s) off (ash (ctz 64 z) -3))))))
+                (setq off (+ off 8)))
+              (setq p (+ p page-rem))))))))
+
+(defun nn-strnlen (s n)
+  "8-byte aligned SWAR strnlen -> byte length before first NUL, capped at N"
+  (declare (type (unsigned-byte 64) s n))
+  (when (= n 0) (return-from nn-strnlen 0))
+  (let ((p s) (rem n))
+    (declare (type (unsigned-byte 64) p rem))
+    (loop while (and (> rem 0) (/= (logand p 7) 0)) do
+      (when (= (wr8 p) 0) (return-from nn-strnlen (- p s)))
+      (setq p (+ p 1) rem (- rem 1)))
+    (loop while (>= rem 8) do
+      (let* ((page-rem (- 4096 (logand p 4095)))
+             (chunk (logand (if (< rem page-rem) rem page-rem) (lognot 7)))
+             (sp (nn-mem-span p chunk)))
+        (declare (type (unsigned-byte 64) page-rem chunk sp))
+        (if (/= sp 0)
+            (let ((off 0))
+              (declare (type (unsigned-byte 64) off))
+              (loop while (< off chunk) do
+                (let* ((w (span-read 64 (+ sp off)))
+                       (z (logand (wrap 64 (- w #x0101010101010101))
+                                  (logand (lognot w) #x8080808080808080))))
+                  (declare (type (unsigned-byte 64) w z))
+                  (when (/= z 0)
+                    (return-from nn-strnlen (wrap 64 (+ (- p s) off (ash (ctz 64 z) -3))))))
+                (setq off (+ off 8))))
+            (let ((off 0))
+              (declare (type (unsigned-byte 64) off))
+              (loop while (< off chunk) do
+                (let* ((w (wr64 (+ p off)))
+                       (z (logand (wrap 64 (- w #x0101010101010101))
+                                  (logand (lognot w) #x8080808080808080))))
+                  (declare (type (unsigned-byte 64) w z))
+                  (when (/= z 0)
+                    (return-from nn-strnlen (wrap 64 (+ (- p s) off (ash (ctz 64 z) -3))))))
+                (setq off (+ off 8)))))
+        (setq p (+ p chunk) rem (- rem chunk))))
+    (loop while (> rem 0) do
+      (when (= (wr8 p) 0) (return-from nn-strnlen (- p s)))
+      (setq p (+ p 1) rem (- rem 1))))
+  n)
+
 (defhook libc-memcmp "memcmp"
   :family libc-str :ret :i32 :args ((a :addr) (b :addr) (n :u64))
   :effects :none
-  (libc:lc-memcmp a b n))
+  (nn-memcmp a b n))
 
 (defhook libc-memchr "memchr"
   :family libc-str :ret :addr :args ((s :addr) (ch :i32) (n :u64))
   :effects :none
-  (libc:lc-memchr s ch n))
+  (nn-memchr s ch n))
 
 (defhook libc-memset-s "memset_s"
   :family libc-str :ret :i32 :args ((dst :addr) (size :u64) (ch :i32) (n :u64))
   :effects ((:writes dst size))
   (if (= dst 0)
       +libc-einval+
-      (progn (libc:lc-memset dst ch (if (< n size) n size))
+      (progn (nn-memset dst ch (if (< n size) n size))
              (if (> n size) +libc-einval+ 0))))
 
 ;;; ---- lengths and comparisons ------------------------------------------------------------------------------------
@@ -50,11 +213,11 @@
 (defhook libc-strlen "strlen"
   :family libc-str :ret :u64 :args ((s :addr))
   :effects :none
-  (libc:lc-strlen s))
+  (nn-strlen s))
 (defhook libc-strnlen "strnlen"
   :family libc-str :ret :u64 :args ((s :addr) (n :u64))
   :effects :none
-  (libc:lc-strnlen s n))
+  (nn-strnlen s n))
 (defhook libc-strcmp "strcmp"
   :family libc-str :ret :i32 :args ((a :addr) (b :addr))
   :effects :none
@@ -90,9 +253,9 @@
 (defhook libc-stpcpy "stpcpy"
   :family libc-str :ret :addr :args ((dst :addr) (src :addr))
   :effects ((:writes dst (:text src)) (:reads src (:text src)))
-  (let ((n (libc:lc-strlen src)))
+  (let ((n (nn-strlen src)))
     (declare (type (unsigned-byte 64) n))
-    (libc:lc-memcpy dst src (+ n 1))
+    (nn-memcpy-fwd dst src (+ n 1))
     (+ dst n)))
 
 (defhook libc-strncpy "strncpy"
@@ -113,12 +276,12 @@
 ;; the length of the string they tried to make
 (defun str-lcpy (dst src n)
   (declare (type (unsigned-byte 64) dst src n))
-  (let ((len (libc:lc-strlen src)))
+  (let ((len (nn-strlen src)))
     (declare (type (unsigned-byte 64) len))
     (when (/= n 0)
       (let ((k (if (< len (- n 1)) len (- n 1))))
         (declare (type (unsigned-byte 64) k))
-        (libc:lc-memcpy dst src k)
+        (nn-memcpy-fwd dst src k)
         (ww8 (+ dst k) 0)))
     len))
 
@@ -130,10 +293,10 @@
 (defhook libc-strlcat "strlcat"
   :family libc-str :ret :u64 :args ((dst :addr) (src :addr) (n :u64))
   :effects ((:writes dst n) (:reads dst n) (:reads src (:text src)))
-  (let ((had (libc:lc-strnlen dst n)))
+  (let ((had (nn-strnlen dst n)))
     (declare (type (unsigned-byte 64) had))
     (if (= had n)
-        (+ n (libc:lc-strlen src))
+        (+ n (nn-strlen src))
         (+ had (str-lcpy (+ dst had) src (- n had))))))
 
 ;;; ---- searches ----------------------------------------------------------------------------------------------------

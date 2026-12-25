@@ -176,9 +176,7 @@
                 (ww64 (- p 16) (logior (ash +alloc-magic+ 32) c))
                 (ww64 (- p 8) b)
                 (when (= zero 1)
-                  (let ((i 0))
-                    (declare (type (unsigned-byte 64) i))
-                    (loop while (< i n) do (ww8 (+ p i) 0) (setq i (+ i 1)))))
+                  (alloc-zero p n))
                 p))))))
 
 (defun alloc-say-foreign (p)
@@ -217,11 +215,88 @@
     (setf (aref *alloc-free* c) b)
     nil))
 
+(defun alloc-span (a n)
+  (declare (type (unsigned-byte 64) a n))
+  (if (or (= n 0) (> n #xFFFFFFFF))
+      0
+      (let ((ea (ldb (byte +aspace-bits+ 0) a)))
+        (declare (type (unsigned-byte 64) ea))
+        (if (> n (- (ash 1 +aspace-bits+) ea))
+            0
+            (host-wmem-span ea (wrap 32 n))))))
+
+(defun alloc-zero (p n)
+  "bulk 64-bit zeroing of N bytes at P"
+  (declare (type (unsigned-byte 64) p n))
+  (when (= n 0) (return-from alloc-zero nil))
+  (let ((dp (alloc-span p n)) (rem n))
+    (declare (type (unsigned-byte 64) dp rem))
+    (if (/= dp 0)
+        (progn
+          (loop while (>= rem 32) do
+            (span-write 64 dp 0)
+            (span-write 64 (+ dp 8) 0)
+            (span-write 64 (+ dp 16) 0)
+            (span-write 64 (+ dp 24) 0)
+            (setq dp (+ dp 32) rem (- rem 32)))
+          (loop while (>= rem 8) do
+            (span-write 64 dp 0)
+            (setq dp (+ dp 8) rem (- rem 8)))
+          (loop while (> rem 0) do
+            (span-write 8 dp 0)
+            (setq dp (+ dp 1) rem (- rem 1))))
+        (let ((d p))
+          (declare (type (unsigned-byte 64) d))
+          (loop while (>= rem 32) do
+            (ww64 d 0)
+            (ww64 (+ d 8) 0)
+            (ww64 (+ d 16) 0)
+            (ww64 (+ d 24) 0)
+            (setq d (+ d 32) rem (- rem 32)))
+          (loop while (>= rem 8) do
+            (ww64 d 0)
+            (setq d (+ d 8) rem (- rem 8)))
+          (loop while (> rem 0) do
+            (ww8 d 0)
+            (setq d (+ d 1) rem (- rem 1))))))
+  nil)
+
 (defun alloc-copy (to from n)
+  "bulk 64-bit copy of N non-overlapping bytes from FROM to TO"
   (declare (type (unsigned-byte 64) to from n))
-  (let ((i 0))
-    (declare (type (unsigned-byte 64) i))
-    (loop while (< i n) do (ww8 (+ to i) (wr8 (+ from i))) (setq i (+ i 1))))
+  (when (= n 0) (return-from alloc-copy nil))
+  (let ((dp (alloc-span to n))
+        (sp (alloc-span from n))
+        (rem n))
+    (declare (type (unsigned-byte 64) dp sp rem))
+    (if (and (/= dp 0) (/= sp 0))
+        (progn
+          (loop while (>= rem 32) do
+            (span-write 64 dp (span-read 64 sp))
+            (span-write 64 (+ dp 8) (span-read 64 (+ sp 8)))
+            (span-write 64 (+ dp 16) (span-read 64 (+ sp 16)))
+            (span-write 64 (+ dp 24) (span-read 64 (+ sp 24)))
+            (setq dp (+ dp 32) sp (+ sp 32) rem (- rem 32)))
+          (loop while (>= rem 8) do
+            (span-write 64 dp (span-read 64 sp))
+            (setq dp (+ dp 8) sp (+ sp 8) rem (- rem 8)))
+          (loop while (> rem 0) do
+            (span-write 8 dp (span-read 8 sp))
+            (setq dp (+ dp 1) sp (+ sp 1) rem (- rem 1))))
+        (let ((d to) (s from))
+          (declare (type (unsigned-byte 64) d s))
+          (loop while (>= rem 32) do
+            (ww64 d (wr64 s))
+            (ww64 (+ d 8) (wr64 (+ s 8)))
+            (ww64 (+ d 16) (wr64 (+ s 16)))
+            (ww64 (+ d 24) (wr64 (+ s 24)))
+            (setq d (+ d 32) s (+ s 32) rem (- rem 32)))
+          (loop while (>= rem 8) do
+            (ww64 d (wr64 s))
+            (setq d (+ d 8) s (+ s 8) rem (- rem 8)))
+          (loop while (> rem 0) do
+            (ww8 d (wr8 s))
+            (setq d (+ d 1) s (+ s 1) rem (- rem 1))))))
   nil)
 
 (defun alloc-resize (p size)

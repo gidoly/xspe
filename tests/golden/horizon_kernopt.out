@@ -1,0 +1,8 @@
+memmove-diffs 0
+memset-diffs 0
+memcmp-memchr-diffs 0
+strlen-diffs 0
+vmem-alloc-diffs 0
+kernel-sync-sched-diffs 0
+horizon_kernopt PASS fails=0
+[exit 0]

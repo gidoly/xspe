@@ -599,10 +599,61 @@
         ((= (vm-map-state dst size) ms-free) rc-invalid-memory-region)
         (t rc-ok)))
 
+(defun vm-copy-span (from to n)
+  (declare (type (unsigned-byte 64) from to n))
+  (let ((sp (if (or (= n 0) (> n #xFFFFFFFF))
+                0
+                (let ((ea (ldb (byte +aspace-bits+ 0) from)))
+                  (declare (type (unsigned-byte 64) ea))
+                  (if (> n (- (ash 1 +aspace-bits+) ea)) 0 (host-wmem-span ea (wrap 32 n))))))
+        (dp (if (or (= n 0) (> n #xFFFFFFFF))
+                0
+                (let ((ea (ldb (byte +aspace-bits+ 0) to)))
+                  (declare (type (unsigned-byte 64) ea))
+                  (if (> n (- (ash 1 +aspace-bits+) ea)) 0 (host-wmem-span ea (wrap 32 n)))))))
+    (declare (type (unsigned-byte 64) sp dp))
+    (if (and (/= sp 0) (/= dp 0))
+        (let ((rem n))
+          (declare (type (unsigned-byte 64) rem))
+          (loop while (>= rem 32) do
+            (let ((v0 (span-read 64 sp))
+                  (v1 (span-read 64 (+ sp 8)))
+                  (v2 (span-read 64 (+ sp 16)))
+                  (v3 (span-read 64 (+ sp 24))))
+              (declare (type (unsigned-byte 64) v0 v1 v2 v3))
+              (span-write 64 dp v0)
+              (span-write 64 (+ dp 8) v1)
+              (span-write 64 (+ dp 16) v2)
+              (span-write 64 (+ dp 24) v3))
+            (setq sp (+ sp 32) dp (+ dp 32) rem (- rem 32)))
+          (loop while (>= rem 8) do
+            (span-write 64 dp (span-read 64 sp))
+            (setq sp (+ sp 8) dp (+ dp 8) rem (- rem 8)))
+          1)
+        0)))
+
 (defun vm-copy (from to n)
   "N bytes, whole pages, from FROM to TO in the wide space"
   (declare (type (unsigned-byte 64) from to n))
-  (dotimes (i (ash n -3)) (ww64 (+ to (* 8 i)) (wr64 (+ from (* 8 i)))))
+  (when (= n 0) (return-from vm-copy nil))
+  (when (= (vm-copy-span from to n) 1) (return-from vm-copy nil))
+  ;; fallback: page-by-page span (handles soft-aliased pages without falling back to per-qword lookup),
+  ;; then 32-byte/8-byte wide-memory loop
+  (let ((s from) (d to) (rem n))
+    (declare (type (unsigned-byte 64) s d rem))
+    (loop while (>= rem 4096) do
+      (when (= (vm-copy-span s d 4096) 0)
+        (let ((ps s) (pd d) (prem 4096))
+          (declare (type (unsigned-byte 64) ps pd prem))
+          (loop while (>= prem 32) do
+            (let ((v0 (wr64 ps)) (v1 (wr64 (+ ps 8))) (v2 (wr64 (+ ps 16))) (v3 (wr64 (+ ps 24))))
+              (declare (type (unsigned-byte 64) v0 v1 v2 v3))
+              (ww64 pd v0) (ww64 (+ pd 8) v1) (ww64 (+ pd 16) v2) (ww64 (+ pd 24) v3))
+            (setq ps (+ ps 32) pd (+ pd 32) prem (- prem 32)))))
+      (setq s (+ s 4096) d (+ d 4096) rem (- rem 4096)))
+    (loop while (>= rem 8) do
+      (ww64 d (wr64 s))
+      (setq s (+ s 8) d (+ d 8) rem (- rem 8))))
   nil)
 
 ;; svcMapMemory

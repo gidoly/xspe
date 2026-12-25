@@ -109,10 +109,29 @@
       (when (>= t0 thread-max) (return))
       (let ((p (aref *k-base-prio* t0)))
         (declare (type (signed-byte 32) p))
-        (dotimes (i thread-max)
-          (when (and (= (aref *thr-state* i) thread-waiting) (= (aref *thr-wait* i) wait-lock)
-                     (= (aref *k-lock-owner* i) t0) (< (aref *thr-prio* i) p))
-            (setq p (aref *thr-prio* i))))
+        ;; Fast path: scan only set bits of *THR-WAITING-BITS*. If T0 itself is
+        ;; in THREAD-WAITING without its bit set (e.g. a unit test mutating
+        ;; *THR-STATE* directly outside sched-block), fall back to a full scan.
+        (if (and (= (aref *thr-state* t0) thread-waiting)
+                 (= (logand (aref *thr-waiting-bits* (ash t0 -6)) (ash 1 (logand t0 63))) 0))
+            (dotimes (i thread-max)
+              (when (and (= (aref *thr-state* i) thread-waiting) (= (aref *thr-wait* i) wait-lock)
+                         (= (aref *k-lock-owner* i) t0) (< (aref *thr-prio* i) p))
+                (setq p (aref *thr-prio* i))))
+            (when (sched-waiting-bits-any-p)
+              (dotimes (word 4)
+                (let ((bits (aref *thr-waiting-bits* word)))
+                  (declare (type (unsigned-byte 64) bits))
+                  (loop while (/= bits 0) do
+                    (let ((i (+ (* word 64) (ctz 64 bits))))
+                      (declare (type (unsigned-byte 32) i))
+                      (setq bits (logand bits (- bits 1)))
+                      (if (/= (aref *thr-state* i) thread-waiting)
+                          (sched-wait-bit-clear i)
+                          (when (and (= (aref *thr-wait* i) wait-lock)
+                                     (= (aref *k-lock-owner* i) t0)
+                                     (< (aref *thr-prio* i) p))
+                            (setq p (aref *thr-prio* i))))))))))
         (when (= p (aref *thr-prio* t0)) (return))
         (setf (aref *thr-prio* t0) p)
         (setq *sched-switch* 1)                 ; the order of the ready threads changed
@@ -143,7 +162,8 @@
    The waiters left wait for the new owner now, and their priorities go with them; the
    old owner's priority goes back before the new owner wakes"
   (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 8) write-p))
-  (let ((n (sched-waiter wait-lock addr 2)))
+  (let ((n (if (sched-waiting-bits-any-p) (sched-waiter wait-lock addr 2) thread-max)))
+    (declare (type (unsigned-byte 32) n))
     (if (= n thread-max)
         (when (/= write-p 0)
           ;; Free the word with a sequentially consistent CAS rather than plain ww32 so a
@@ -151,19 +171,32 @@
           ;; before the old owner's stores.
           (loop
             (when (word-cas addr (word addr) 0) (return))))
-        (let ((old (aref *k-lock-owner* n)))
-          (declare (type (unsigned-byte 32) old))
+        (let* ((old (aref *k-lock-owner* n))
+               (bucket (sched-wait-bucket wait-lock addr))
+               (base (ash bucket 2))
+               (others 0))
+          (declare (type (unsigned-byte 32) old bucket base others))
+          (setf (aref *k-lock-owner* n) thread-max)
+          ;; Single bucket scan: count remaining waiters on ADDR and reparent their *k-lock-owner* to N
+          (dotimes (word 4)
+            (let* ((idx (+ base word))
+                   (bits (aref *thr-wait-buckets* idx)))
+              (declare (type (unsigned-byte 32) idx) (type (unsigned-byte 64) bits))
+              (loop while (/= bits 0) do
+                (let ((i (+ (* word 64) (ctz 64 bits))))
+                  (declare (type (unsigned-byte 32) i))
+                  (setq bits (logand bits (- bits 1)))
+                  (when (and (/= i n) (= (aref *thr-state* i) thread-waiting)
+                             (= (aref *thr-wait* i) wait-lock) (= (aref *thr-wobj* i) addr))
+                    (setf (aref *k-lock-owner* i) n)
+                    (setq others (+ others 1)))))))
           (when (/= write-p 0)
             (ww32 addr (logior (wrap 32 (aref *thr-warg1* n))
-                               (if (> (sched-waiters wait-lock addr) 1) +handle-wait+ 0))))
-          (setf (aref *k-lock-owner* n) thread-max)
-          (dotimes (i thread-max)
-            (when (and (= (aref *thr-state* i) thread-waiting) (= (aref *thr-wait* i) wait-lock)
-                       (= (aref *thr-wobj* i) addr) (/= i n))
-              (setf (aref *k-lock-owner* i) n)))
-          (prio-restore old)
+                               (if (> others 0) +handle-wait+ 0))))
+          (when (< old thread-max) (prio-restore old))
           (sched-wake n rc-ok)
-          (prio-restore n))))
+          (when (or (> others 0) (/= (aref *thr-prio* n) (aref *k-base-prio* n)))
+            (prio-restore n)))))
   nil)
 
 (defun mutex-hand-on (addr)
@@ -201,18 +234,24 @@
   (let ((r (check-word address)))
     (declare (type (unsigned-byte 32) r))
     (when (= r rc-ok) (setq r (check-mapped address 4)))
-    (cond ((/= r rc-ok) r)
-          ((and (/= (word address) 0) (not (lock-tag-live-p (word address))))
-           (say-lock-taken address (word address) "arbitrate-lock" (k-lr *thr-current*))
-           rc-ok)                                                           ; the guest's own tag: take it
-          ((/= (word address) (logior thread-handle +handle-wait+)) rc-ok)   ; unlocked meanwhile: the guest tries again
-          ((= (thread-object thread-handle) thread-max) rc-invalid-handle)
-          (t (let ((me *thr-current*))
-               (declare (type (unsigned-byte 32) me))
-               (sched-block me wait-lock address 0)
-               (setf (aref *thr-warg1* me) tag)
-               (mutex-wait me (thread-object thread-handle)))
-             rc-ok))))
+    (if (/= r rc-ok)
+        r
+        (let ((w (word address)))
+          (declare (type (unsigned-byte 32) w))
+          (cond ((and (/= w 0) (not (lock-tag-live-p w)))
+                 (say-lock-taken address w "arbitrate-lock" (k-lr *thr-current*))
+                 rc-ok)                                                           ; the guest's own tag: take it
+                ((/= w (logior thread-handle +handle-wait+)) rc-ok)               ; unlocked meanwhile: the guest tries again
+                (t (let ((owner (thread-object thread-handle)))
+                     (declare (type (unsigned-byte 32) owner))
+                     (if (= owner thread-max)
+                         rc-invalid-handle
+                         (let ((me *thr-current*))
+                           (declare (type (unsigned-byte 32) me))
+                           (sched-block me wait-lock address 0)
+                           (setf (aref *thr-warg1* me) tag)
+                           (mutex-wait me owner)
+                           rc-ok)))))))))
 
 (defsvc arbitrate-unlock
   (let ((r (check-word address)))
@@ -258,31 +297,37 @@
                            ((lock-tag-live-p old) (logior old +handle-wait+))
                            (t tag)))            ; a tag no thread of ours: the waiter takes it
             (when (word-cas m old nv) (return)))
-          (cond ((or (= old 0) (not (lock-tag-live-p old))) (sched-wake w rc-ok))
-                ((< (thread-object (logand old (lognot +handle-wait+))) thread-max)
-                 ;; it waits for the owner now, its deadline kept
-                 (let ((dl (aref *thr-deadline* w)))
-                   (declare (type (unsigned-byte 64) dl))
-                   (sched-requeue w wait-lock m)
-                   (setf (aref *thr-deadline* w) dl))
-                 (mutex-wait w (thread-object (logand old (lognot +handle-wait+)))))
-                (t (sched-wake w rc-invalid-state))))))
+          (if (or (= old 0) (not (lock-tag-live-p old)))
+              (sched-wake w rc-ok)
+              (let ((owner (thread-object (logand old (lognot +handle-wait+)))))
+                (declare (type (unsigned-byte 32) owner))
+                (if (< owner thread-max)
+                    (progn
+                      ;; it waits for the owner now, its deadline kept
+                      (let ((dl (aref *thr-deadline* w)))
+                        (declare (type (unsigned-byte 64) dl))
+                        (sched-requeue w wait-lock m)
+                        (setf (aref *thr-deadline* w) dl))
+                      (mutex-wait w owner))
+                    (sched-wake w rc-invalid-state)))))))
   nil)
 
 (defun cv-signal (key count)
   "wake up to COUNT (all when <= 0) waiters on the condition variable's KEY"
   (declare (type (unsigned-byte 64) key) (type (signed-byte 32) count))
-  (let ((n 0))
-    (declare (type (signed-byte 32) n))
-    (loop
-      (when (and (> count 0) (>= n count)) (return))
-      (let ((w (sched-waiter wait-cv key 2)))
-        (when (= w thread-max) (return))
-        (cv-take-mutex w)
-        (setq n (+ n 1))))
-    (when (and (= (sched-waiters wait-cv key) 0) (<= key (- (aspace-end) 4)) (vm-mapped key 4))
-      (ww32 key 0))
-    nil))
+  (when (sched-waiting-bits-any-p)
+    (let ((n 0))
+      (declare (type (signed-byte 32) n))
+      (loop
+        (when (and (> count 0) (>= n count)) (return))
+        (let ((w (sched-waiter wait-cv key 2)))
+          (when (= w thread-max) (return))
+          (cv-take-mutex w)
+          (setq n (+ n 1))))))
+  (when (and (or (not (sched-waiting-bits-any-p)) (= (sched-waiters wait-cv key) 0))
+             (<= key (- (aspace-end) 4)) (vm-mapped key 4))
+    (ww32 key 0))
+  nil)
 
 (defsvc signal-process-wide-key
   (cv-signal (logand cv-key (lognot 3)) count))
@@ -324,6 +369,7 @@
 (defun addr-wake (addr count)
   "wake up to COUNT (all when <= 0) threads waiting on ADDR, by priority"
   (declare (type (unsigned-byte 64) addr) (type (signed-byte 32) count))
+  (unless (sched-waiting-bits-any-p) (return-from addr-wake nil))
   (let ((n 0))
     (declare (type (signed-byte 32) n))
     (loop
@@ -343,7 +389,9 @@
           ((= signal-type 0) (addr-wake address count) rc-ok)
           ((not (vm-mapped address 4)) rc-invalid-current-memory)
           (t
-           (let* ((waiting (sched-waiters wait-addr address))
+           (let* ((waiting (if (and (/= signal-type 1) (sched-waiting-bits-any-p))
+                               (sched-waiters wait-addr address)
+                               0))
                   (nv (cond ((= signal-type 1) (wrap 32 (+ v 1)))
                             ((= waiting 0) (wrap 32 (+ v 1)))
                             ((<= count 0) (wrap 32 (- v 2)))
@@ -351,7 +399,7 @@
                             (t v))))
              (declare (type (unsigned-byte 32) waiting nv))
              (if (if (= nv v) (= (word address) v) (word-cas address v nv))
-                 (progn (addr-wake address count) rc-ok)
+                 (progn (when (or (= signal-type 1) (> waiting 0)) (addr-wake address count)) rc-ok)
                  rc-invalid-state))))))
 
 (defsvc signal-to-address
@@ -445,27 +493,42 @@
   "object O is signaled: each WaitSynchronization that names it ends, its
    index in X1"
   (declare (type (unsigned-byte 32) o))
-  (dotimes (w thread-max)
-    (when (and (= (aref *thr-state* w) thread-waiting)
-               (or (= (aref *thr-wait* w) wait-sync)
-                   (and (= (aref *thr-wait* w) wait-reply)
-                        (or (< o sync-server-session) (>= o sync-server-port)))))
-      (let ((hit (sync-find-waiter w o)))
-        (declare (type (signed-byte 32) hit))
-        (when (>= hit 0)
-          (k-set-reg w 1 (wrap 64 hit))
-          (sched-wake w rc-ok))))))
+  (unless (sched-waiting-bits-any-p) (return-from sync-wake nil))
+  (dotimes (word 4)
+    (let ((bits (aref *thr-waiting-bits* word)))
+      (declare (type (unsigned-byte 64) bits))
+      (loop while (/= bits 0) do
+        (let ((w (+ (* word 64) (ctz 64 bits))))
+          (declare (type (unsigned-byte 32) w))
+          (setq bits (logand bits (- bits 1)))
+          (if (/= (aref *thr-state* w) thread-waiting)
+              (sched-wait-bit-clear w)
+              (when (or (= (aref *thr-wait* w) wait-sync)
+                        (and (= (aref *thr-wait* w) wait-reply)
+                             (or (< o sync-server-session) (>= o sync-server-port))))
+                (let ((hit (sync-find-waiter w o)))
+                  (declare (type (signed-byte 32) hit))
+                  (when (>= hit 0)
+                    (k-set-reg w 1 (wrap 64 hit))
+                    (sched-wake w rc-ok))))))))))
 
 (defun sync-waiting-event-p (e)
   "T when a waiting thread waits on kernel event E in WaitSynchronization"
   (declare (type (unsigned-byte 32) e))
-  (let ((o (+ sync-event e)) (found 0))
-    (declare (type (unsigned-byte 32) o) (type (unsigned-byte 8) found))
-    (dotimes (w thread-max)
-      (when (and (= found 0) (= (aref *thr-state* w) thread-waiting) (= (aref *thr-wait* w) wait-sync)
-                 (>= (sync-find-waiter w o) 0))
-        (setq found 1)))
-    (= found 1)))
+  (unless (sched-waiting-bits-any-p) (return-from sync-waiting-event-p nil))
+  (let ((o (+ sync-event e)))
+    (declare (type (unsigned-byte 32) o))
+    (dotimes (word 4 nil)
+      (let ((bits (aref *thr-waiting-bits* word)))
+        (declare (type (unsigned-byte 64) bits))
+        (loop while (/= bits 0) do
+          (let ((w (+ (* word 64) (ctz 64 bits))))
+            (declare (type (unsigned-byte 32) w))
+            (setq bits (logand bits (- bits 1)))
+            (if (/= (aref *thr-state* w) thread-waiting)
+                (sched-wait-bit-clear w)
+                (when (and (= (aref *thr-wait* w) wait-sync) (>= (sync-find-waiter w o) 0))
+                  (return-from sync-waiting-event-p t)))))))))
 
 ;; svcCancelSynchronization (ScarletNX's cancel_sync): the thread's WaitSynchronization ends with Cancelled, its index
 ;; -1; a thread that does not wait keeps it for its next wait, which a signaled object or a timeout of 0 still ends first

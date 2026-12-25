@@ -543,6 +543,7 @@
   "SLOT runs: its registers are set when it first does"
   (declare (type (unsigned-byte 32) slot))
   (setf (aref *thr-state* slot) thread-ready (aref *thr-fresh* slot) 1)
+  (sched-ready-bit-set slot)
   (sched-spawn-arm)
   (when (< (aref *thr-prio* slot) (aref *thr-prio* *thr-current*))
     (setq *sched-switch* 1)))
@@ -552,6 +553,7 @@
   (declare (type (unsigned-byte 32) slot))
   (setf (aref *thr-state* slot) (if (= (aref *k-closed* slot) 1) thread-free thread-zombie)
         (aref *thr-wait* slot) wait-none)
+  (sched-ready-bit-clear slot)
   (sync-thread-exited slot)
   (when (= slot *thr-current*) (setq *sched-switch* 1)))
 
@@ -589,11 +591,21 @@
 
 ;; (do-parked-requests (slot obj) body...): BODY for each thread SLOT whose request is parked on OBJ
 (defmacro do-parked-requests ((slot obj) &body body)
-  `(dotimes (,slot thread-max)
-     (when (and (= (aref *thr-state* ,slot) thread-waiting) (= (aref *thr-wait* ,slot) wait-request))
-       (let ((,obj (aref *thr-wobj* ,slot)))
-         (declare (type (unsigned-byte 64) ,obj))
-         ,@body))))
+  (let ((w (gensym "WORD")) (b (gensym "BITS")))
+    `(when (sched-waiting-bits-any-p)
+       (dotimes (,w 4)
+         (let ((,b (aref *thr-waiting-bits* ,w)))
+           (declare (type (unsigned-byte 64) ,b))
+           (loop while (/= ,b 0) do
+             (let ((,slot (+ (* ,w 64) (ctz 64 ,b))))
+               (declare (type (unsigned-byte 32) ,slot))
+               (setq ,b (logand ,b (- ,b 1)))
+               (if (/= (aref *thr-state* ,slot) thread-waiting)
+                   (sched-wait-bit-clear ,slot)
+                   (when (= (aref *thr-wait* ,slot) wait-request)
+                     (let ((,obj (aref *thr-wobj* ,slot)))
+                       (declare (type (unsigned-byte 64) ,obj))
+                       ,@body))))))))))
 
 ;;; ---- the boot --------------------------------------------------------------------------------
 
@@ -997,22 +1009,45 @@
            (mutex-unwait slot))
           (t (sched-wake slot rc-timed-out)))))
 
+(defun thread-sole-ready-p (slot)
+  "T when SLOT is the only bit set in *THR-READY-BITS* (no other runnable peer)"
+  (declare (type (unsigned-byte 32) slot))
+  (let ((w0 (aref *thr-ready-bits* 0))
+        (w1 (aref *thr-ready-bits* 1))
+        (w2 (aref *thr-ready-bits* 2))
+        (w3 (aref *thr-ready-bits* 3))
+        (sw (ash slot -6))
+        (sb (ash 1 (logand slot 63))))
+    (declare (type (unsigned-byte 64) w0 w1 w2 w3 sb) (type (unsigned-byte 32) sw))
+    (cond ((= sw 0) (and (= (logand w0 (lognot sb)) 0) (= (logior w1 w2 w3) 0)))
+          ((= sw 1) (and (= (logand w1 (lognot sb)) 0) (= (logior w0 w2 w3) 0)))
+          ((= sw 2) (and (= (logand w2 (lognot sb)) 0) (= (logior w0 w1 w3) 0)))
+          (t (and (= (logand w3 (lognot sb)) 0) (= (logior w0 w1 w2) 0))))))
+
 (defun os-pick ()
   "the next core's best ready thread (see the header), or THREAD-MAX"
-  (let ((found thread-max))
-    (declare (type (unsigned-byte 32) found))
-    (dotimes (k +cores+)
-      (let ((c (mod (+ *k-turn* k) +cores+)) (best thread-max))
-        (declare (type (unsigned-byte 32) best))
-        (dotimes (i thread-max)
-          (when (and (= (aref *thr-state* i) thread-ready) (logbitp c (aref *thr-mask* i))
-                     (= (aref *k-suspended* i) 0)
-                     (or (= best thread-max) (sched-runs-before i best)))
-            (setq best i)))
-        (when (and (= found thread-max) (< best thread-max))
-          (setf (aref *thr-core* best) c)
-          (setq *k-turn* (mod (+ c 1) +cores+) found best))))
-    found))
+  (when (/= *thr-ready-dirty* 0) (sched-ready-bits-sync))
+  (dotimes (k +cores+ thread-max)
+    (let ((c (+ *k-turn* k)) (best thread-max))
+      (declare (type (unsigned-byte 32) c best))
+      (when (>= c +cores+) (setq c (- c +cores+)))
+      (dotimes (word 4)
+        (let ((bits (aref *thr-ready-bits* word)))
+          (declare (type (unsigned-byte 64) bits))
+          (loop while (/= bits 0) do
+            (let ((i (+ (* word 64) (ctz 64 bits))))
+              (declare (type (unsigned-byte 32) i))
+              (setq bits (logand bits (- bits 1)))
+              (if (/= (aref *thr-state* i) thread-ready)
+                  (sched-ready-bit-clear i)
+                  (when (and (logbitp c (aref *thr-mask* i))
+                             (= (aref *k-suspended* i) 0)
+                             (or (= best thread-max) (sched-runs-before i best)))
+                    (setq best i)))))))
+      (when (< best thread-max)
+        (setf (aref *thr-core* best) c)
+        (setq *k-turn* (if (= (+ c 1) +cores+) 0 (+ c 1)))
+        (return-from os-pick best)))))
 
 (defun os-exit-p () (= *k-exit* 1))
 
@@ -1095,7 +1130,9 @@
 ;; each ends the slice, and the pick runs the least recently run thread
 (defsvc sleep-thread
   (cond ((> ns 0) (sched-block *thr-current* wait-sleep 0 (ns-usec ns)))
-        ((or (= ns 0) (= ns -1) (= ns -2)) (setq *sched-switch* 1))))
+        ((or (= ns 0) (= ns -1) (= ns -2))
+         (unless (and (sched-host-mode-p) (= *thr-ready-dirty* 0) (thread-sole-ready-p *thr-current*))
+           (setq *sched-switch* 1)))))
 
 (defsvc get-thread-priority
   (let ((slot (thread-handle thread-handle)))
