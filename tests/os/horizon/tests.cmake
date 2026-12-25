@@ -539,6 +539,8 @@ foreach(svc time acc am hid bsd ldn mii misc spl audio audout net pl nifm dns ld
 endforeach()
 xspe_eval_test(horizon_audren_split_bq ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/audren_split_bq.lisp)
+xspe_eval_test(horizon_audren_i3dl2_opt ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
+    ${hz_t}/audren_i3dl2_opt.lisp)
 # time:u in host mode (tests/sched/hostmode.lisp): steady clock and shared memory agree with CNTPCT_EL0
 xspe_eval_test(horizon_time_host ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/tests/sched/hostmode.lisp ${XSPE_LIB} ${XSPE_A64_EL0}
     ${hz_area_svc} ${hz_kernel_ipc} ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/timehost.lisp)

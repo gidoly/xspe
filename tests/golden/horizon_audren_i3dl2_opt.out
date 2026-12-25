@@ -1,0 +1,49 @@
+
+---- Test 1: negative truncation and non-dyadic dry gain
+ok: init 48kHz muted wet
+ok: dry=0.8 exact samples (no floor-shift, no dry-q loss)
+
+---- Test 2: lp0 and shelf decay without negative DC fixed point
+ok: init 48kHz active reverb
+ok: lp0 decayed to exact zero (no DC lock)
+ok: shelf 0..3 decayed near zero (no DC lock)
+ok: final silent frame output decayed below DC-lock floor
+
+---- Test 3: 14-line drain horizon scaling at 48/96/192 kHz
+ok: init 96kHz
+ok: init 192kHz
+ok: drain horizon grows with rate (>60k at 96kHz, >120k at 192kHz)
+
+---- Test 4: queued energy preservation and param-update tail reset
+ok: init 48kHz muted early/late
+ok: fresh init has tail=0
+ok: impulse with muted gains still arms full drain tail
+ok: tail remains active while muted
+ok: ard-i3dl2-params resets tail to full drain horizon
+ok: live reverb tail emerges after unmuting
+
+---- Test 5: silent-block fast path distinct output zeroing
+ok: init 48kHz fresh for fast path
+ok: fast path zeroed distinct out buffers
+ok: fast path kept tail=0
+
+---- Test 6: ard-resample exact outputs across LUT buckets (#x8000, 36000, 48000)
+ok: ard-resample q=2 ratio=#x8000
+ok: ard-resample q=2 ratio=36000
+ok: ard-resample q=2 ratio=48000
+ok: ard-resample q=0 ratio=#x8000
+ok: ard-resample q=0 ratio=36000
+ok: ard-resample q=0 ratio=48000
+ok: ard-resample q=1 ratio=#x8000
+ok: ard-resample q=1 ratio=36000
+ok: ard-resample q=1 ratio=48000
+
+---- Test 7: silent-then-impulse after init (no early.buf[max] ghost echo)
+ok: init 48kHz early-only reverb
+ok: fast path advanced early *al-in* below *al-max*
+ok: early.buf[max] remains zero after impulse
+ok: early reflections emerged cleanly
+ok: no 400 ms ghost re-trigger past early.max
+ok: early.buf[max] still zero past early.max
+ok: cleanly re-entered *ai3-tail* = 0
+[exit 0]
