@@ -156,12 +156,10 @@
   (declare (type (unsigned-byte 32) at bytes) (type (unsigned-byte 64) gva))
   (present:present-paged-put-wmem at gva bytes gmmu-translate mx-unmapped 39))
 
-;; *PRESENT-IDX-SCRATCH* at 0 := BYTES from GPU address GVA, page by page (zeroed where no page is)
+;; *PRESENT-IDX-SCRATCH* at 0 := BYTES from GPU address GVA, coalesced by physical page (zeroed where no page is)
 (defun present::present-guest-get (gva bytes)
   (declare (type (unsigned-byte 32) bytes) (type (unsigned-byte 64) gva))
-  (flet ((r32 (a) (declare (type (unsigned-byte 64) a)) (wmem-read 32 a))
-         (r8 (a) (declare (type (unsigned-byte 64) a)) (wmem-read 8 a)))
-    (present:present-paged-get gva bytes gmmu-translate mx-unmapped 39 r32 r8)))
+  (present:present-paged-get-wmem gva bytes gmmu-translate mx-unmapped 39))
 
 ;; the block linear layout's detile shader: (x y z) and the layout's words WB H BH BD
 (present::define-detile mx-bl-detile mx-bl-offset 4)

@@ -158,6 +158,10 @@
 (defhost host-vkp-put16 ((offset u32) (value u32)) nil nil)
 (defhost host-vkp-put32 ((offset u32) (value u32)) nil nil)
 (defhost host-vkp-put64 ((offset u32) (value u64)) nil nil)
+(defhost host-vkp-put-bytes ((offset u32) (src (simple-array (unsigned-byte 8) (65536))) (bytes u32)) nil
+  (dotimes (i bytes)
+    (host-vkp-put8 (+ offset i) (aref src i)))
+  nil)
 (defhost host-vkp-up-get64 ((offset u32)) u64 0)
 ;; COUNT words of WORDS from word FROM into the upload buffer at OFFSET: a block of a shader's parameters
 ;; or its bulk data in one call, not a call each word (nothing when FROM + COUNT is past the 256 words)
@@ -293,6 +297,10 @@
 ;; BYTES of wide guest memory at EA into the upload buffer at OFFSET
 (defhost host-vkp-put-wmem ((offset u32) (ea u64) (bytes u32)) nil
   (present-ref-trace "put-wmem" offset ea bytes)
+  nil)
+(defhost host-vkp-get-wmem ((dst (simple-array (unsigned-byte 8) (65536))) (dst-off u32) (ea u64) (bytes u32)) nil
+  (declare (ignore dst dst-off))
+  (present-ref-trace "get-wmem" ea bytes)
   nil)
 (defhost host-vkp-wb-to-wmem ((wb-off u32) (ea u64) (bytes u32)) nil
   (present-ref-trace "wb-to-wmem" wb-off ea bytes)

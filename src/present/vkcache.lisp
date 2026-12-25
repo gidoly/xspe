@@ -1045,6 +1045,39 @@
                     (setq done (+ done n))))
          1)))
 
+(defmacro present-paged-get-wmem (gva bytes translate-fn unmapped-fn addr-bits)
+  "Copy BYTES (<= +PRESENT-INPUT-MOST+) from wide guest virtual address GVA into *PRESENT-IDX-SCRATCH*
+   via coalesced HOST-VKP-GET-WMEM runs, zeroing unmapped 4 KiB pages -> 1 or 0."
+  `(if (> ,bytes +present-input-most+)
+       0
+       (let ((buf *present-idx-scratch*)
+             (done 0) (run-pos 0) (run-a 0) (run-n 0))
+         (declare (type u32 done run-pos run-n) (type u64 run-a))
+         (loop while (< done ,bytes)
+               do (let* ((va (wrap 64 (+ ,gva done)))
+                         (n (min (- ,bytes done) (- 4096 (logand va 4095))))
+                         (cpu (,translate-fn va)))
+                    (declare (type u64 va cpu) (type u32 n))
+                    (if (= cpu 0)
+                        (progn
+                          (when (> run-n 0)
+                            (host-vkp-get-wmem buf run-pos run-a run-n)
+                            (setq run-n 0))
+                          (,unmapped-fn va)
+                          (dotimes (k n) (setf (aref buf (+ done k)) 0)))
+                        (let ((a (ldb (byte ,addr-bits 0) cpu)))
+                          (declare (type u64 a))
+                          (if (and (> run-n 0) (= a (+ run-a run-n)))
+                              (setq run-n (+ run-n n))
+                              (progn
+                                (when (> run-n 0)
+                                  (host-vkp-get-wmem buf run-pos run-a run-n))
+                                (setq run-pos done run-a a run-n n)))))
+                    (setq done (+ done n))))
+         (when (> run-n 0)
+           (host-vkp-get-wmem buf run-pos run-a run-n))
+         1)))
+
 ;;; ---- two-stage texture-unit continuation cache (TexPart) ----------------------------------------------------
 
 (defstruct (present-texpart (:conc-name ptp-))

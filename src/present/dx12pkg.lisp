@@ -116,7 +116,7 @@
     #:present-align #:present-skip #:present-mix #:present-copy-gfx #:present-register-shader #:present-retire-shader
     #:present-destroy-retired #:present-drain-retired #:present-upload-slice #:present-reserve-upload #:present-bind-cbv
     #:present-upload #:present-put8 #:present-put16 #:present-put32
-    #:present-put-wmem #:present-wb-to-wmem #:present-zero #:present-paged-put-wmem
+    #:present-put-wmem #:present-wb-to-wmem #:present-zero #:present-paged-put-wmem #:present-paged-get-wmem #:host-dx12p-wb-to-wmem
     #:present-upload-gpu-va #:present-shader-stage-arena
     #:present-pixel #:present-debug-errors
     ;; built-in DXIL shaders (dx12shader.lisp)

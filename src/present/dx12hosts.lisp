@@ -393,8 +393,20 @@
           (aref *present-dx12-upload* (+ offset 3)) (ldb (byte 8 24) value)))
   nil)
 
+(defhost host-dx12p-put-bytes ((offset u32) (src (simple-array (unsigned-byte 8) (262144))) (bytes u32)) nil
+  (let ((n (min bytes (if (< offset (length *present-dx12-upload*))
+                          (- (length *present-dx12-upload*) offset)
+                          0))))
+    (dotimes (i n)
+      (setf (aref *present-dx12-upload* (+ offset i)) (aref src i))))
+  nil)
+
 (defhost host-dx12p-put-wmem ((offset u32) (ea u64) (bytes u32)) nil
   (dx12p-trace "put-wmem" offset ea bytes)
+  nil)
+(defhost host-dx12p-get-wmem ((dst (simple-array (unsigned-byte 8) (262144))) (dst-off u32) (ea u64) (bytes u32)) nil
+  (declare (ignore dst dst-off))
+  (dx12p-trace "get-wmem" ea bytes)
   nil)
 (defhost host-dx12p-wb-to-wmem ((wb-off u32) (ea u64) (bytes u32)) nil
   (dx12p-trace "wb-to-wmem" wb-off ea bytes)

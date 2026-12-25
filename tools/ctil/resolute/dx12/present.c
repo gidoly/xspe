@@ -3931,6 +3931,41 @@ void CTIL_N(host_dx12p_put_wmem)(uint32_t offset, uint64_t ea, uint32_t bytes)
 #endif
 }
 
+void CTIL_N(host_dx12p_get_wmem)(uint8_t *dst, uint32_t dst_off, uint64_t ea, uint32_t bytes)
+{
+#ifdef CTIL_WMEM_SPAN_OK
+	uint8_t *src;
+	uint32_t done = 0;
+	if (!dst || bytes == 0)
+		return;
+	dst += dst_off;
+	src = CTIL_N(wmem_span)(ea, bytes);
+	if (CTIL_WMEM_SPAN_OK(src)) {
+		memcpy(dst, src, bytes);
+		return;
+	}
+	while (done < bytes) {
+		uint32_t n = 4096u - (uint32_t)((ea + done) & 4095u);
+		if (n > bytes - done)
+			n = bytes - done;
+		src = CTIL_N(wmem_span)(ea + done, n);
+		if (CTIL_WMEM_SPAN_OK(src)) {
+			memcpy(dst + done, src, n);
+		} else {
+			uint32_t i;
+			for (i = 0; i < n; i++)
+				dst[done + i] = CTIL_N(host_wmem_read8)(ea + done + i);
+		}
+		done += n;
+	}
+#else
+	(void)dst;
+	(void)dst_off;
+	(void)ea;
+	(void)bytes;
+#endif
+}
+
 void CTIL_N(host_dx12p_wb_to_wmem)(uint32_t wb_off, uint64_t ea, uint32_t bytes)
 {
 #ifdef CTIL_WMEM_SPAN_OK
