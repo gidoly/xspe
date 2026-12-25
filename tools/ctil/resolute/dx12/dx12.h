@@ -81,6 +81,7 @@ enum {
 	DX12_RESOURCE_STATE_DEPTH_READ = 0x20,
 	DX12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE = 0x40,
 	DX12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE = 0x80,
+	DX12_RESOURCE_STATE_PREDICATION = 0x200,
 	DX12_RESOURCE_STATE_COPY_DEST = 0x400,
 	DX12_RESOURCE_STATE_COPY_SOURCE = 0x800,
 	DX12_RESOURCE_STATE_GENERIC_READ = 0x1 | 0x2 | 0x40 | 0x80 | 0x200 | 0x800,
@@ -115,6 +116,11 @@ enum {
 enum {
 	DX12_FILL_MODE_WIREFRAME = 2,
 	DX12_FILL_MODE_SOLID = 3
+};
+
+enum {
+	DX12_PREDICATION_OP_EQUAL_ZERO = 0,
+	DX12_PREDICATION_OP_NOT_EQUAL_ZERO = 1
 };
 
 enum {
@@ -477,6 +483,7 @@ typedef struct Dx12Features {
 	uint32_t resource_binding_tier;
 	uint32_t output_merger_logic_op;
 	uint32_t ps_specified_stencil_ref;
+	uint32_t vp_rt_array_index_no_gs;
 	/* D3D12_FEATURE_D3D12_OPTIONS1 (8) */
 	uint32_t wave_ops;
 	uint32_t wave_lane_count_min;
@@ -523,6 +530,8 @@ typedef struct Dx12Features {
 
 uint64_t CTIL_N(host_dx12_arena_base)(uint8_t *bytes);
 uint32_t CTIL_N(host_dx12_on)(uint32_t key);
+uint32_t CTIL_N(host_dx12_wave_lane_count_min)(void);
+uint32_t CTIL_N(host_dx12_wave_lane_count_max)(void);
 const Dx12Features *CTIL_N(dx12_features)(void);
 void CTIL_N(dx12_features_set)(const Dx12Features *features);
 
@@ -640,6 +649,8 @@ void CTIL_N(host_dx12_cmd_ia_set_vertex_buffers)(uint64_t cmd_list, uint32_t sta
 	uint64_t p_views);
 void CTIL_N(host_dx12_cmd_ia_set_index_buffer)(uint64_t cmd_list, uint64_t p_view);
 void CTIL_N(host_dx12_cmd_ia_set_index_buffer_strip_cut_value)(uint64_t cmd_list, uint32_t strip_cut_value);
+void CTIL_N(host_dx12_cmd_set_predication)(uint64_t cmd_list, uint64_t buffer, uint64_t aligned_buffer_offset,
+	uint32_t operation);
 void CTIL_N(host_dx12_cmd_clear_render_target_view)(uint64_t cmd_list, uint64_t rtv_cpu, uint64_t p_rgba,
 	uint32_t rect_count, uint64_t p_rects);
 void CTIL_N(host_dx12_cmd_clear_depth_stencil_view)(uint64_t cmd_list, uint64_t dsv_cpu, uint32_t flags, float depth,

@@ -144,6 +144,29 @@
       1
       0))
 
+(defun present-cap-wave-size-32 ()
+  "Non-zero when the active DX12 adapter supports SM 6.6 wave-size-32 (OPTIONS1 + SM 6.6)."
+  (declare (values u32))
+  (isa.dx12:dx12-on :wave-size-32))
+
+(defun present-cap-dynamic-resources ()
+  "Non-zero when the active DX12 adapter supports SM 6.6 bindless dynamic resources (SM 6.6 + RBT3)."
+  (declare (values u32))
+  (isa.dx12:dx12-on :dynamic-resources))
+
+(defun present-cap-vp-rt-array-index-no-gs ()
+  "Non-zero when the active DX12 adapter supports VP/RT array index without GS emulation (OPTIONS)."
+  (declare (values u32))
+  (isa.dx12:dx12-on :vp-rt-array-index-no-gs))
+
+(defun present-cap-set-predication ()
+  "Non-zero when the active DX12 adapter supports core conditional rendering (ID3D12GraphicsCommandList::SetPredication)."
+  (declare (values u32))
+  (if (and (/= (isa.dx12:dx12-on :set-predication) 0)
+           (/= (isa.dx12:dx12-on "ID3D12GraphicsCommandList::SetPredication") 0))
+      1
+      0))
+
 (defun present-cap-astc-ldr ()
   "Desktop Direct3D 12 does not expose native ASTC_LDR formats."
   (declare (values u32))

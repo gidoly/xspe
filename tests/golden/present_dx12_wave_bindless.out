@@ -1,0 +1,45 @@
+ok known capability key :WAVE-SIZE-32
+ok known capability key :DYNAMIC-RESOURCES
+ok known capability key :VP-RT-ARRAY-INDEX-NO-GS
+ok known capability key :SET-PREDICATION
+ok known capability key "ID3D12GraphicsCommandList::SetPredication"
+ok cap wave-size-32 default on
+ok cap dynamic-resources default on
+ok cap vp-rt-array-index-no-gs default on
+ok cap set-predication default on
+ok wave-lane-count-min default 32
+ok wave-lane-count-max default 32
+ok probe :wave-size-32
+ok probe :dynamic-resources
+ok probe :vp-rt-array-index-no-gs
+ok probe :set-predication
+ok probe :native-16bit-shader-ops
+ok probe :int64-shader-ops
+ok probe :atomic-int64-typed-resource
+ok probe :atomic-int64-group-shared
+ok cap wave-size-32 :none off
+ok cap dynamic-resources :none off
+ok cap vp-rt-array-index-no-gs :none off
+ok cap set-predication :none off
+ok wave-lane-count-min :none 0
+ok wave-lane-count-max :none 0
+ok DX12_OFF disables wave-size-32
+ok DX12_OFF wave-size-32 leaves dynamic-resources on
+ok DX12_OFF disables dynamic-resources
+ok DX12_OFF disables vp-rt-array-index-no-gs
+ok DX12_OFF key disables set-predication
+ok DX12_OFF cmd disables set-predication
+ok DX12_OFF wave-ops zeros lane-min
+ok DX12_OFF wave-ops zeros lane-max
+ok emit set-predication buffer
+ok emit set-predication offset
+ok emit set-predication op
+ok emit set-predication trace count 1
+ok emit set-predication clear buffer
+ok emit set-predication clear offset normalized
+ok emit set-predication clear op normalized
+ok emit set-predication trace count 2
+ok DX12_OFF gates set-predication model
+ok DX12_OFF gates set-predication trace
+dx12-wave-bindless-ok
+[exit 0]

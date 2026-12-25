@@ -31,6 +31,8 @@
     #:present-emit-dynamic-state #:present-invalidate-dyn-state #:dx12-pipeline-key
     #:present-cap-dynamic-depth-bias #:present-cap-depth-bounds-test
     #:present-cap-independent-stencil-ref #:present-cap-dynamic-strip-cut
+    #:present-cap-wave-size-32 #:present-cap-dynamic-resources
+    #:present-cap-vp-rt-array-index-no-gs #:present-cap-set-predication
     #:pr-arena #:pr-shader-arena #:pr-vs-ptr #:pr-vs-len #:pr-ps-ptr #:pr-ps-len
     #:pr-clear-vs-ptr #:pr-clear-ps-u-ptr #:pr-clear-ps-i-ptr #:pr-clear-ps-f-ptr #:pr-tex-vs-ptr
     #:pr-pipeline #:pr-upload #:pr-slot #:pr-pic-image #:pr-pic-width #:pr-pic-height

@@ -32,6 +32,7 @@
     #:dx12-model-root-sigs #:dx12-model-root-sig-count #:dx12-model-graphics-root-sig
     #:dx12-model-compute-root-sig #:dx12-model-desc-heaps #:dx12-model-rtvs #:dx12-model-rtv-count
     #:dx12-model-dsv #:dx12-model-views #:dx12-model-render-pass-active
+    #:dx12-model-predication-buffer #:dx12-model-predication-offset #:dx12-model-predication-op
     #:dx12-bool #:dx12->gfx #:gfx->dx12 #:dx12-topology-type
     #:defdx12 #:dx12-in #:dx12-out #:dx12-sem-cmds
     #:dx12-command-writes #:dx12-command-cost #:dx12-command-inputs #:dx12-command-fn
@@ -44,7 +45,7 @@
     #:dx12/set-graphics-root32bit-constants #:dx12/set-graphics-root-constant-buffer-view
     #:dx12/set-graphics-root-shader-resource-view #:dx12/clear-render-target-view
     #:dx12/clear-depth-stencil-view #:dx12/draw-instanced #:dx12/draw-indexed-instanced
-    #:dx12/execute-indirect #:dx12/dispatch
+    #:dx12/execute-indirect #:dx12/dispatch #:dx12/set-predication
     ;; PSO and root signature baking (pipe.lisp)
     #:*dx12-pipeline-writes* #:dx12-pipeline-writes #:dx12-pipeline-bake #:dx12-pipeline-apply
     ;; state helpers and value-taking cores (defdx12.lisp), for the D3D12X bridge (src/os/xbox/hle)
@@ -77,6 +78,7 @@
     #:dx12-capability-hash-known-p #:dx12-probe-host-features
     #:dx12-trace-call #:dx12-reference-call
     #:host-dx12-on #:host-dx12-debug-active #:host-dx12-debug-check
+    #:host-dx12-wave-lane-count-min #:host-dx12-wave-lane-count-max
     #:host-dx12-create-command-queue #:host-dx12-create-command-allocator
     #:host-dx12-command-allocator-reset #:host-dx12-create-command-list
     #:host-dx12-command-list-close #:host-dx12-command-list-reset
@@ -108,6 +110,7 @@
     #:host-dx12-cmd-om-set-depth-bounds #:host-dx12-cmd-ia-set-primitive-topology
     #:host-dx12-cmd-ia-set-vertex-buffers #:host-dx12-cmd-ia-set-index-buffer
     #:host-dx12-cmd-ia-set-index-buffer-strip-cut-value
+    #:host-dx12-cmd-set-predication
     #:host-dx12-cmd-clear-render-target-view #:host-dx12-cmd-clear-depth-stencil-view
     #:host-dx12-cmd-resource-barrier-transition #:host-dx12-cmd-resource-barrier-uav
     #:host-dx12-cmd-barrier-global #:host-dx12-cmd-barrier-buffer #:host-dx12-cmd-barrier-texture
@@ -118,6 +121,7 @@
     #:dx12-emit-topology #:dx12-emit-blend-factor #:dx12-emit-stencil-ref
     #:dx12-emit-front-and-back-stencil-ref #:dx12-emit-depth-bounds
     #:dx12-emit-depth-bias #:dx12-emit-index-buffer-strip-cut-value
+    #:dx12-emit-set-predication
     #:dx12-resolve-strip-cut
     #:dx12-emit-vertex-buffer #:dx12-emit-vertex-buffers #:dx12-emit-index-buffer
     #:dx12-emit-bind-pipeline #:dx12-emit-bind-root-signature #:dx12-emit-render-targets

@@ -30,8 +30,10 @@
     :resource-binding-tier3
     :output-merger-logic-op
     :ps-specified-stencil-ref
+    :vp-rt-array-index-no-gs
     ;; D3D12_FEATURE_D3D12_OPTIONS1 (8)
     :wave-ops
+    :wave-size-32
     :int64-shader-ops
     ;; D3D12_FEATURE_D3D12_OPTIONS2 (18)
     :depth-bounds-test
@@ -86,6 +88,11 @@
     :shader-model-6-6
     :shader-model-6-7
     :shader-model-6-8
+    ;; Derived SM 6.6 bindless descriptor heap indexing
+    :dynamic-resources
+    ;; Core ID3D12GraphicsCommandList conditional rendering
+    :set-predication
+    "ID3D12GraphicsCommandList::SetPredication"
     ;; D3D12_FEATURE_ROOT_SIGNATURE (12)
     :root-signature-1-0
     :root-signature-1-1
@@ -161,6 +168,15 @@
         :independent-stencil-ref-mask (/= (dx12-on :independent-stencil-ref-mask) 0)
         :dynamic-index-buffer-strip-cut (/= (dx12-on :dynamic-index-buffer-strip-cut) 0)
         :wave-ops (/= (dx12-on :wave-ops) 0)
+        :wave-size-32 (/= (dx12-on :wave-size-32) 0)
+        :dynamic-resources (/= (dx12-on :dynamic-resources) 0)
+        :vp-rt-array-index-no-gs (/= (dx12-on :vp-rt-array-index-no-gs) 0)
+        :set-predication (and (/= (dx12-on :set-predication) 0)
+                              (/= (dx12-on "ID3D12GraphicsCommandList::SetPredication") 0))
+        :native-16bit-shader-ops (/= (dx12-on :native-16bit-shader-ops) 0)
+        :int64-shader-ops (/= (dx12-on :int64-shader-ops) 0)
+        :atomic-int64-typed-resource (/= (dx12-on :atomic-int64-typed-resource) 0)
+        :atomic-int64-group-shared (/= (dx12-on :atomic-int64-group-shared) 0)
         :mesh-shader-tier1 (/= (dx12-on :mesh-shader-tier1) 0)
         :variable-shading-rate-tier1 (/= (dx12-on :variable-shading-rate-tier1) 0)
         :variable-shading-rate-tier2 (/= (dx12-on :variable-shading-rate-tier2) 0)
@@ -169,6 +185,12 @@
 
 (define-dx12-host host-dx12-debug-active "host_dx12_debug_active" () (unsigned-byte 32)
   0)
+
+(define-dx12-host host-dx12-wave-lane-count-min "host_dx12_wave_lane_count_min" () (unsigned-byte 32)
+  (if (/= (dx12-on :wave-ops) 0) 32 0))
+
+(define-dx12-host host-dx12-wave-lane-count-max "host_dx12_wave_lane_count_max" () (unsigned-byte 32)
+  (if (/= (dx12-on :wave-ops) 0) 32 0))
 
 (define-dx12-host host-dx12-debug-check "host_dx12_debug_check" () (signed-byte 32)
   0)
@@ -611,6 +633,19 @@
   (dx12-trace-log "host_dx12_cmd_ia_set_index_buffer_strip_cut_value" cmd-list strip-cut-value)
   (when *dx12-reference-model*
     (dx12/ia-set-index-buffer-strip-cut-value *dx12-reference-model* strip-cut-value))
+  (values))
+
+(define-dx12-host host-dx12-cmd-set-predication "host_dx12_cmd_set_predication"
+    ((cmd-list (unsigned-byte 64)) (buffer (unsigned-byte 64))
+     (aligned-buffer-offset (unsigned-byte 64)) (operation (unsigned-byte 32)))
+    nil
+  (when (and (/= (dx12-on :set-predication) 0)
+             (/= (dx12-on "ID3D12GraphicsCommandList::SetPredication") 0))
+    (let ((off (if (zerop buffer) 0 aligned-buffer-offset))
+          (op (if (zerop buffer) 0 operation)))
+      (dx12-trace-log "host_dx12_cmd_set_predication" cmd-list buffer off op)
+      (when *dx12-reference-model*
+        (dx12/set-predication *dx12-reference-model* buffer off op))))
   (values))
 
 (define-dx12-host host-dx12-cmd-clear-render-target-view "host_dx12_cmd_clear_render_target_view"

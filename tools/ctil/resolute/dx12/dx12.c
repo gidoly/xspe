@@ -47,6 +47,12 @@ DX12_CASSERT(bar_lay_rt, (unsigned)DX12_BARRIER_LAYOUT_RENDER_TARGET == (unsigne
 DX12_CASSERT(bar_lay_srv,
 	     (unsigned)DX12_BARRIER_LAYOUT_SHADER_RESOURCE == (unsigned)D3D12_BARRIER_LAYOUT_SHADER_RESOURCE);
 DX12_CASSERT(bar_lay_undef, (unsigned)DX12_BARRIER_LAYOUT_UNDEFINED == (unsigned)D3D12_BARRIER_LAYOUT_UNDEFINED);
+DX12_CASSERT(res_state_pred,
+	     (unsigned)DX12_RESOURCE_STATE_PREDICATION == (unsigned)D3D12_RESOURCE_STATE_PREDICATION);
+DX12_CASSERT(pred_op_eq0,
+	     (unsigned)DX12_PREDICATION_OP_EQUAL_ZERO == (unsigned)D3D12_PREDICATION_OP_EQUAL_ZERO);
+DX12_CASSERT(pred_op_ne0,
+	     (unsigned)DX12_PREDICATION_OP_NOT_EQUAL_ZERO == (unsigned)D3D12_PREDICATION_OP_NOT_EQUAL_ZERO);
 
 ID3D12Device *CTIL_N(dx12_device) = NULL;
 ID3D12PipelineLibrary *CTIL_N(dx12_pso_lib) = NULL;
@@ -225,6 +231,8 @@ void CTIL_N(dx12_query_features)(ID3D12Device *dev)
 		g_dx12_features.resource_binding_tier = (uint32_t)opt0.ResourceBindingTier;
 		g_dx12_features.output_merger_logic_op = opt0.OutputMergerLogicOp ? 1u : 0u;
 		g_dx12_features.ps_specified_stencil_ref = opt0.PSSpecifiedStencilRefSupported ? 1u : 0u;
+		g_dx12_features.vp_rt_array_index_no_gs =
+			opt0.VPAndRTArrayIndexFromAnyShaderFeedingRasterizerSupportedWithoutGSEmulation ? 1u : 0u;
 	}
 
 	memset(&opt1, 0, sizeof opt1);
@@ -343,6 +351,20 @@ uint32_t CTIL_N(host_dx12_is_cc_uma)(void)
 }
 #endif
 
+uint32_t CTIL_N(host_dx12_wave_lane_count_min)(void)
+{
+	if (!CTIL_N(host_dx12_on)(dx12_cap_hash("wave-ops")))
+		return 0u;
+	return g_dx12_features.wave_lane_count_min;
+}
+
+uint32_t CTIL_N(host_dx12_wave_lane_count_max)(void)
+{
+	if (!CTIL_N(host_dx12_on)(dx12_cap_hash("wave-ops")))
+		return 0u;
+	return g_dx12_features.wave_lane_count_max;
+}
+
 static ID3D12DescriptorHeap *g_null_rtv_heap = NULL;
 static ID3D12Device *g_null_rtv_dev = NULL;
 static D3D12_CPU_DESCRIPTOR_HANDLE g_null_rtv_cpu = { 0 };
@@ -443,8 +465,13 @@ static int dx12_feature_lookup(uint32_t key, uint32_t *out_supported)
 		{ "resource-binding-tier3",                         f->resource_binding_tier >= 3u },
 		{ "output-merger-logic-op",                         f->output_merger_logic_op != 0u },
 		{ "ps-specified-stencil-ref",                       f->ps_specified_stencil_ref != 0u },
+		{ "vp-rt-array-index-no-gs",                        f->vp_rt_array_index_no_gs != 0u },
 		/* D3D12_FEATURE_D3D12_OPTIONS1 (8) */
 		{ "wave-ops",                                       f->wave_ops != 0u },
+		{ "wave-size-32",                                   f->shader_model >= 0x66u && f->wave_ops != 0u &&
+		                                                    f->wave_lane_count_min > 0u &&
+		                                                    f->wave_lane_count_min <= 32u &&
+		                                                    f->wave_lane_count_max >= 32u },
 		{ "int64-shader-ops",                               f->int64_shader_ops != 0u },
 		/* D3D12_FEATURE_D3D12_OPTIONS2 (18) */
 		{ "depth-bounds-test",                              f->depth_bounds_test != 0u },
@@ -499,6 +526,12 @@ static int dx12_feature_lookup(uint32_t key, uint32_t *out_supported)
 		{ "shader-model-6-6",                               f->shader_model >= 0x66u },
 		{ "shader-model-6-7",                               f->shader_model >= 0x67u },
 		{ "shader-model-6-8",                               f->shader_model >= 0x68u },
+		/* Derived SM 6.6 bindless descriptor heap indexing (ResourceDescriptorHeap / SamplerDescriptorHeap) */
+		{ "dynamic-resources",                              f->shader_model >= 0x66u &&
+		                                                    f->resource_binding_tier >= 3u },
+		/* Core ID3D12GraphicsCommandList conditional rendering */
+		{ "set-predication",                                f->probed != 0u },
+		{ "ID3D12GraphicsCommandList::SetPredication",      f->probed != 0u },
 		/* D3D12_FEATURE_ROOT_SIGNATURE (12) */
 		{ "root-signature-1-0",                             f->root_signature_version >= 1u },
 		{ "root-signature-1-1",                             f->root_signature_version >= 2u },
@@ -3027,6 +3060,32 @@ void CTIL_N(host_dx12_cmd_ia_set_index_buffer_strip_cut_value)(uint64_t cmd_list
 		cl9->lpVtbl->base.base.Release((ID3D12GraphicsCommandList7 *)cl9);
 		st->strip_cut_value = strip_cut_value;
 		st->strip_cut_valid = 1;
+	}
+	CTIL_N(dx12_cmd_unlock)();
+}
+
+void CTIL_N(host_dx12_cmd_set_predication)(uint64_t cmd_list, uint64_t buffer, uint64_t aligned_buffer_offset,
+	uint32_t operation)
+{
+	ID3D12GraphicsCommandList *cl = (ID3D12GraphicsCommandList *)(uintptr_t)cmd_list;
+	if (!cl)
+		return;
+	if (!CTIL_N(host_dx12_on)(dx12_cap_hash("set-predication")) ||
+	    !CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList::SetPredication")))
+		return;
+	if (!buffer) {
+		aligned_buffer_offset = 0;
+		operation = (uint32_t)D3D12_PREDICATION_OP_EQUAL_ZERO;
+	} else if (operation > (uint32_t)D3D12_PREDICATION_OP_NOT_EQUAL_ZERO) {
+		operation = (uint32_t)D3D12_PREDICATION_OP_EQUAL_ZERO;
+	}
+	CTIL_N(dx12_cmd_lock)();
+	if (!g_dx12_state_closed) {
+		CTIL_N(dx12p_flush_barriers_for_cmd)(cl);
+		ID3D12GraphicsCommandList_SetPredication(cl, (ID3D12Resource *)(uintptr_t)buffer,
+							 aligned_buffer_offset, (D3D12_PREDICATION_OP)operation);
+	} else {
+		dx12_note_guard_drop("SetPredication", "command list closed");
 	}
 	CTIL_N(dx12_cmd_unlock)();
 }

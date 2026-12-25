@@ -134,6 +134,9 @@
 (defun dx12-emit-index-buffer-strip-cut-value (cmd strip-cut-value)
   (host-dx12-cmd-ia-set-index-buffer-strip-cut-value cmd strip-cut-value))
 
+(defun dx12-emit-set-predication (cmd buffer aligned-buffer-offset operation)
+  (host-dx12-cmd-set-predication cmd buffer aligned-buffer-offset operation))
+
 (defun dx12-emit-vertex-buffer (a cmd slot addr size stride)
   (let ((v (dx12-alloc a "Dx12VertexBufferView")))
     (dx12-set a "Dx12VertexBufferView" v
