@@ -15,4 +15,5 @@
   :probed (lambda () (< 0 (or (getf (find-model 'host nil) :cpu-family) 0)))
   ;; (feature :cpuid leaf subleaf register bit), the register 0 EAX to 3 EDX
   :probes '((:sse3 :cpuid 1 0 2 0) (:pclmulqdq :cpuid 1 0 2 1) (:ssse3 :cpuid 1 0 2 9) (:sse4-1 :cpuid 1 0 2 19)
-            (:sse4-2 :cpuid 1 0 2 20) (:aes :cpuid 1 0 2 25) (:sha :cpuid 7 0 1 29)))
+            (:sse4-2 :cpuid 1 0 2 20) (:aes :cpuid 1 0 2 25) (:sha :cpuid 7 0 1 29))
+  :price (lambda (i) (multiple-value-bind (cost class) (x86-form-cost (insn-name i)) (and cost class (list (cost-lat cost) (cost-rtp cost))))))

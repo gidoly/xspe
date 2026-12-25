@@ -17,6 +17,10 @@
 ;;;; A step whose results no one instruction gives is put together from several (STEP-PLAN: A64's SHA256H gives four of
 ;;;; the eight words, SHA256H2 the others), the fewest instructions and operands to put together first, then the fewest bytes.
 ;;;;
+;;;; Then each instruction of a plan is looked for once more, wider: one that does in each 128 of its 256 or 512 bits what
+;;;; that one does (STEP-TWIN), for a kernel that takes several steps side by side. How many it should take is a question of
+;;;; price (STEP-SIDES): as many as the CPU can have under way at once.
+;;;;
 ;;;; What is found is a fact of samples, not a proof: a step and an instruction that differ on few values only
 ;;;; (one in 2^20, say) are the same here. tests/core/steps.lisp says what each host's steps are, on many more samples.
 
@@ -24,7 +28,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (export '(define-step-host define-kernel-as step-asks-p step-allowed step-floor step-find step-finds step-plan step-plans
-            step-plans-hosts step-plans-insns step-insn-host step-write-lisp step-write-c step-random))
+            step-plans-hosts step-plans-insns step-insn-host step-write-lisp step-write-c step-random step-sides step-price))
 
   ;; ---- an instruction as a function ---------------------------------------------------------------
 
@@ -121,9 +125,13 @@
           when (and (rf-count f) (>= (rf-count f) 8) (member (rf-width f) '(64 128)) (not (rf-view-p f)))
             collect (cons (rf-name f) (rf-width f))))
 
-  (defun step-insn-parts (insn)
-    "INSN as a function of its registers: (inputs output immediates form), an input or the output (name . width), 128 a
-     vector, less a general register; the immediates ((name . values) ...); FORM sets the variable OUTPUT, which is 0 before
+  (defun step-insn-bits (insn)
+    "the bits of INSN's vector registers, 128 where its operands do not say"
+    (let ((v (remove-if-not (lambda (o) (same-name-p (third o) 'vec)) (insn-operands insn)))) (if v (reduce #'max (mapcar #'fourth v)) 128)))
+
+  (defun step-insn-parts (insn &optional (bits (step-insn-bits insn)))
+    "INSN as a function of its registers: (inputs output immediates form), an input or the output (name . width), BITS (128,
+     or 256 or 512) a vector, less a general register; the immediates ((name . values) ...); FORM sets the variable OUTPUT, which is 0 before
      when it is no input. Or (nil why), when it is none"
     (let ((ops (insn-operands insn)) (body (cons 'progn (insn-body insn))) (isa (insn-isa insn)))
       (if ops
@@ -135,7 +143,7 @@
             (if (and (= (length out) 1) (or (same-name-p (third (car out)) 'vec) (>= (fourth (car out)) 32))
                      (not (getf (cdddr (cddr (car out))) :fixed))
                      (notany (lambda (o) (and (same-name-p (third o) 'imm) (getf (cdddr (cddr o)) :sext))) ops)
-                     (every (lambda (o) (or (and (same-name-p (third o) 'vec) (eql (fourth o) 128))
+                     (every (lambda (o) (or (and (same-name-p (third o) 'vec) (eql (fourth o) bits))
                                             (and (same-name-p (third o) 'gpr) (not (getf (cdddr (cddr o)) :fixed)))))
                             regs))
                 (let ((form (catch 'step-impure (step-pure-form body isa nil nil (append (mapcar #'first regs) (mapcar #'car imms))))))
@@ -385,10 +393,45 @@
     (let ((e (assoc isa *step-fns*)))
       (unless e
         (setq e (cons isa (loop for i in (isa-insn-list isa)
-                                for f = (step-insn-fn i)
+                                for f = (and (= (step-insn-bits i) 128) (step-insn-fn i))
                                 when f collect (cons i f))))
         (push e *step-fns*))
       (cdr e)))
+
+  ;; ---- the same, wider -----------------------------------------------------------------------------
+
+  (defvar *step-wide* nil "((isa . bits) (insn inputs output immediates function (imms . answer) ...) ...)")
+  (defun step-wide-fns (isa bits)
+    (let ((e (assoc (cons isa bits) *step-wide* :test #'equal)))
+      (unless e
+        (setq e (cons (cons isa bits)
+                      (loop for i in (isa-insn-list isa)
+                            for f = (and (= (step-insn-bits i) bits) (step-insn-fn i))
+                            when (and f (= (cdr (second f)) bits) (every (lambda (o) (= (cdr o) bits)) (first f)))
+                              collect (append (list i) f nil))))
+        (push e *step-wide*))
+      (cdr e)))
+
+  (defun step-twin (isa insn imms k allowed)
+    "the name of an instruction of ISA with 128 K bits that does in each 128 what INSN, a name, does, both with the immediates
+     IMMS, of those that ALLOWED lets through; or nil"
+    (destructuring-bind (ops out n-imms fn) (cdr (find insn (step-insn-fns isa) :key (lambda (f) (insn-name (first f)))))
+      (when (and (= (cdr out) 128) (every (lambda (o) (= (cdr o) 128)) ops))
+        (let* ((*step-seed* 11)          ; the same words for each instruction, so that a wide one is run once for each IMMS
+               (tests (loop repeat 3 collect (loop repeat k collect (loop repeat 4 collect (step-random 128)))))
+               (n (length ops))
+               (want (mapcar (lambda (groups) (step-pack 128 (mapcar (lambda (g) (or (apply fn (append (subseq g 0 n) imms)) 0)) groups))) tests)))
+          (dolist (f (step-wide-fns isa (* 128 k)))
+            (destructuring-bind (i w-ops w-out w-imms w-fn &rest known) f
+              (declare (ignore w-out))
+              (when (and (= (length w-ops) n) (equal (mapcar #'cdr w-imms) (mapcar #'cdr n-imms)) (funcall allowed i))
+                (let ((e (assoc imms known :test #'equal)))
+                  (unless e
+                    (setq e (cons imms (mapcar (lambda (groups)
+                                                 (apply w-fn (append (loop for o below n collect (step-pack 128 (mapcar (lambda (g) (nth o g)) groups))) imms)))
+                                               tests)))
+                    (setf (cdr (last f)) (list e)))
+                  (when (equal (cdr e) want) (return (insn-name i)))))))))))
 
   (defun step-immediates (imms)
     "the values of IMMS, one list for each way, no more than 256 of them"
@@ -514,10 +557,12 @@
             (step-places step))))
 
   (defun step-insn-cost (step isa f)
-    "the price of F, one of STEP-FIND's: the instruction, and one more for each operand that the C compiler has to put together
-     before it (STEP-LIES-P); of two alike the shorter one"
-    (+ (* 1000 (+ 1 (count-if (lambda (o) (and (consp o) (not (step-lies-p step (step-beside step o))))) (third f))))
-       (or (isa-insn-bytes isa (first f)) 0)))
+    "what F, one of STEP-FIND's, counts in a plan: first itself and each operand that the C compiler has to put together before
+     it (STEP-LIES-P), then its bytes, and a move's where it writes over an operand"
+    (destructuring-bind (ops out &rest rest) (step-insn-parts (find-insn isa (first f)))
+      (declare (ignore rest))
+      (+ (* 1000 (+ 1 (count-if (lambda (o) (and (consp o) (not (step-lies-p step (step-beside step o))))) (third f))))
+         (or (isa-insn-bytes isa (first f)) 0) (if (assoc (car out) ops) 4 0))))
 
   (defun step-cover (wanted found cost)
     "the cheapest of FOUND that give every one of WANTED together, or nil"
@@ -550,25 +595,90 @@
      instructions of ISA that ALLOWED, a predicate on them, lets through"
     (loop for s in (reverse *steps*) collect (cons s (multiple-value-list (step-find s isa allowed)))))
 
+  (defun step-wide-plan (step isa found samples k allowed)
+    "STEP's plan for K steps side by side, of the instructions FOUND as their wider twins do them, or nil"
+    (let* ((twins (loop for f in found for (name imms) = f for twin = (step-twin isa name imms k allowed) when twin collect (cons f twin)))
+           (plan (and twins (step-plan step isa (mapcar #'car twins) samples))))
+      (when plan
+        (list :calls (loop for (insn . lanes) in (getf plan :calls)
+                           for name = (if (consp insn) (car insn) insn) for imms = (if (consp insn) (cdr insn) nil)
+                           for twin = (cdr (find-if (lambda (e) (and (eq (first (car e)) name) (equal (second (car e)) imms))) twins))
+                           collect (cons (if imms (cons twin imms) twin) lanes))
+              :outs (getf plan :outs)))))
+
   (defun step-plans (isa finds &optional (allowed (constantly t)))
     "((step . plan) ...) of the steps of FINDS (STEP-FINDS) that have one, of those of their instructions that ALLOWED lets
      through. No cost model is asked: a plan is the fewest instructions and moves, of those the shortest (STEP-INSN-COST), so a
      CPU whose model has no prices for them has its plans too"
     (loop for (s found samples) in finds
-          for plan = (step-plan s isa (remove-if-not (lambda (f) (funcall allowed (find-insn isa (first f)))) found) samples)
-          when plan collect (cons (step-name s) plan)))
+          for mine = (remove-if-not (lambda (f) (funcall allowed (find-insn isa (first f)))) found)
+          for plan = (step-plan s isa mine samples)
+          when plan
+            collect (let* ((asked (step-plan-probes isa plan))
+                           ;; a wider one is no reason to ask the CPU for more: one that has not that would lose the others
+                           (ok (lambda (i) (and (funcall allowed i) (subsetp (step-plan-probes isa `(:calls ((,(insn-name i))))) asked :test #'equal))))
+                           (wide (loop for k in '(2 4) for p = (step-wide-plan s isa mine samples k ok) when p collect (cons k p))))
+                      (cons (step-name s) (append plan (and wide (list :wide wide)))))))
 
   (defun step-plans-insns (plans)
     "the instructions that PLANS call, each once: a name, or (name immediate ...)"
     (let ((out nil))
-      (dolist (p plans (nreverse out)) (dolist (c (getf (cdr p) :calls)) (pushnew (first c) out :test #'equal)))))
+      (dolist (p plans (nreverse out))
+        (dolist (q (cons (cdr p) (mapcar #'cdr (getf (cdr p) :wide)))) (dolist (c (getf q :calls)) (pushnew (first c) out :test #'equal))))))
 
   (defun step-plans-hosts (plans &optional isa)
     "PLANS as *STEP-PLANS* has them: each instruction its DEFHOST; with ISA, that of a portable build, what to ask before"
-    (loop for (name . plan) in plans
-          collect (append (list name :calls (loop for (insn . lanes) in (getf plan :calls) collect (cons (step-insn-name insn) lanes))
-                                :outs (getf plan :outs))
-                          (and isa (list :probes (step-plan-probes isa plan))))))
+    (flet ((named (plan) (list :calls (loop for (insn . lanes) in (getf plan :calls) collect (cons (step-insn-name insn) lanes))
+                               :outs (getf plan :outs))))
+      (loop for (name . plan) in plans
+            collect (append (list name) (named plan)
+                            (and (getf plan :wide) (list :wide (loop for (k . p) in (getf plan :wide) collect (cons k (named p)))))
+                            (and isa (list :probes (step-plan-probes isa plan)))))))
+
+  ;; ---- how many steps side by side ----------------------------------------------------------------
+
+  (defvar *step-ran* nil "the instructions that STEP-DEPTH met")
+  (defun step-depth (form env plans price k)
+    "the cycles until FORM, a step's text or a part of it, has its values, ENV when the variables have theirs: ((variable . cycles)
+     ...). The steps are PLANS' instructions of K times 128 bits, each noted in *STEP-RAN*, a function of words one more cycle"
+    (flet ((all (l) (reduce #'max (mapcar (lambda (x) (step-depth x env plans price k)) l) :initial-value 0)))
+      (let* ((step (and (consp form) (find (car form) *steps* :key #'step-name))) (plan (and step (cdr (assoc (car form) plans)))))
+        (cond ((atom form) (or (cdr (assoc form env)) 0))
+              (plan (+ (all (cdr form))
+                       (loop for (insn) in (getf (if (= k 1) plan (cdr (assoc k (getf plan :wide)))) :calls)
+                             maximize (let ((p (funcall price insn))) (push p *step-ran*) (if p (first p) 0)))))
+              (step (let ((at (all (cdr form)))) (step-depth (car (last (step-body step))) (mapcar (lambda (p) (cons p at)) (step-params step)) plans price k)))
+              ((member (car form) '(values progn)) (all (cdr form)))
+              ((eq (car form) 'multiple-value-bind)
+               (let ((at (all (list (third form)))))
+                 (step-depth (car (last form)) (append (mapcar (lambda (v) (cons v at)) (second form)) env) plans price k)))
+              ((eq (car form) 'let)
+               (step-depth (car (last form)) (append (mapcar (lambda (b) (cons (car b) (all (cdr b)))) (second form)) env) plans price k))
+              (t (+ 1 (all (cdr form))))))))
+
+  (defun step-price (isa insn)
+    "(latency cycles-of-its-units ports) of INSN, a name or (name immediate ...), by the build's cost model, or nil"
+    (let ((f (getf (step-host isa) :price))) (and f (funcall f (find-insn isa (if (consp insn) (car insn) insn))))))
+
+  (defun step-side (step isa plans)
+    "how many of STEP, whose text or own instructions PLANS runs, ISA's host has under way at once: as many as start before the
+     first has ended, which its own instructions hold up as long as they keep their units; a power of two of the widest
+     instructions that do the whole step, no more than four; nil without one"
+    (let* ((names (mapcar #'car (let ((*step-plans* plans)) (step-plans-of (list (step-name step))))))
+           (k (and names (loop for k in '(4 2 1) when (or (= k 1) (every (lambda (n) (assoc k (getf (cdr (assoc n plans)) :wide))) names)) return k))))
+      (when k
+        (let* ((*step-ran* nil)
+               (depth (step-depth (cons (step-name step) (step-params step)) nil plans (lambda (i) (step-price isa i)) k)))
+          (* k (if (member nil *step-ran*)
+                   4                    ; a model without a price for them
+                   (let ((busy (reduce #'+ (mapcar #'second *step-ran*))))
+                     (loop for ways in '(1 2 4) when (or (= ways 4) (>= (* ways busy) (+ depth busy))) return ways))))))))
+
+  (defun step-sides (isa plans floor)
+    "((step side floor-side) ...) for the build's steps, PLANS and FLOOR as STEP-PLANS gives them"
+    (loop for s in (reverse *steps*)
+          for a = (step-side s isa plans) for b = (step-side s isa floor)
+          when (or a b) collect (list (step-name s) a b)))
 
   (defun step-insn-host (isa insn)
     "the DEFHOST of INSN, its reference what the DEFINSN of ISA says"
@@ -579,7 +689,7 @@
            (catch 'step-raise ,form ,(car out))))))
   (defun step-insn-head (insn ops out)
     "the name, the parameters and the type of INSN's DEFHOST"
-    (flet ((type-of-part (o) `(unsigned-byte ,(if (= (cdr o) 128) 128 64))))
+    (flet ((type-of-part (o) `(unsigned-byte ,(if (>= (cdr o) 128) (cdr o) 64))))
       (list (step-insn-name insn) (mapcar (lambda (o) (list (car o) (type-of-part o))) ops) (type-of-part out))))
 
   ;; ---- an instruction in C ------------------------------------------------------------------------
@@ -605,7 +715,11 @@
       (format nil "CTIL_STEP_WORD(\"0x~8,'0x~{ | (.Lstep_~A << ~D)~}\")" word
               (loop for (o . r) in refs append (list r (second (find o (insn-fields i) :key #'first)))))))
 
-  (defun step-c-type (o) (if (= (cdr o) 128) "CTIL_N(u128)" "uint64_t"))
+  (defun step-c-type (o) (if (>= (cdr o) 128) (format nil "CTIL_N(u~D)" (cdr o)) "uint64_t"))
+  (defun step-c-vector (o name)
+    "the C name for O's bits of NAME (stepv, step_in, step_out), which stands alone for 128"
+    (format nil "CTIL_N(~A~[~:;~:*~D~])" name (if (= (cdr o) 128) 0 (cdr o))))
+  (defun step-c-letter (o) (cond ((< (cdr o) 128) "\"r\"") ((= (cdr o) 512) "CTIL_STEP_R512") (t "CTIL_STEP_R")))
 
   (defun step-insn-c (isa insn)
     "the inline C function of INSN's DEFHOST"
@@ -620,22 +734,22 @@
                            collect (cons (car o) (format nil "%~A~D" (if (and (insn-operands i) (< (cdr o) 128)) (ecase (cdr o) (64 "q") (32 "k") (16 "w") (8 "b")) "")
                                                          k))))
                (c (lambda (o) (substitute #\_ #\% (string-downcase (symbol-name (car o))))))
-               (value (lambda (o) (format nil (if (= (cdr o) 128) "CTIL_N(step_in)(~A)" "~A") (funcall c o)))))
+               (value (lambda (o) (if (>= (cdr o) 128) (format nil "~A(~A)" (step-c-vector o "step_in") (funcall c o)) (funcall c o)))))
           (format nil "CTIL_INLINE ~A CTIL_N(~A)(~{~A~^, ~})~%{~%	~A r~A;~%	~
                        __asm__(~A : \"~A\" ~A (r)~{ : ~A~});~%	return ~A;~%}~%"
                   (step-c-type out) (step-c-name insn) (mapcar (lambda (o) (format nil "~A ~A" (step-c-type o) (funcall c o))) ops)
-                  (if (= (cdr out) 128) "CTIL_N(stepv)" "uint64_t")
+                  (if (>= (cdr out) 128) (step-c-vector out "stepv") "uint64_t")
                   (if in (format nil " = ~A" (funcall value in)) "")
                   (if (insn-operands i) (step-asm-text i refs values) (step-asm-word i refs values))
-                  (if in "+" "=") (if (= (cdr out) 128) "CTIL_STEP_R" "\"r\"")
+                  (if in "+" "=") (step-c-letter out)
                   (when (cdr all)
                     (list (format nil "~{~A~^, ~}"
                                   (loop for o in (cdr all)
                                         for fixed = (getf (cdddr (cddr (find (car o) (insn-operands i) :key #'first))) :fixed)
                                         collect (format nil "~A (~A)"
-                                                        (cond (fixed (step-fixed-letter fixed)) ((= (cdr o) 128) "CTIL_STEP_R") (t "\"r\""))
+                                                        (if fixed (step-fixed-letter fixed) (step-c-letter o))
                                                         (funcall value o))))))
-                  (if (= (cdr out) 128) "CTIL_N(step_out)(r)" "r"))))))
+                  (if (>= (cdr out) 128) (format nil "~A(r)" (step-c-vector out "step_out")) "r"))))))
 
   (defun step-fixed-letter (n)
     "the C compiler's letters for the one register N that an instruction reads whatever its fields say"
@@ -647,7 +761,7 @@
       (declare (ignore rest))
       (format nil "CTIL_INLINE ~A CTIL_N(~A)(~{~A~^, ~}) { ~{(void)a~D; ~}return ~A; }~%"
               (step-c-type out) (step-c-name insn) (loop for o in ops for i from 0 collect (format nil "~A a~D" (step-c-type o) i))
-              (loop for nil in ops for i from 0 collect i) (if (= (cdr out) 128) "CTIL_N(mk128)(0, 0)" "0"))))
+              (loop for nil in ops for i from 0 collect i) (if (>= (cdr out) 128) (format nil "CTIL_N(mk~D)(~{~D~^, ~})" (cdr out) (make-list (floor (cdr out) 64) :initial-element 0)) "0"))))
 
   (defun step-write-c (isa plans)
     "stepgen.h: the C of the instructions of PLANS, to *STANDARD-OUTPUT*"
@@ -658,10 +772,11 @@
     (format t "#endif~%"))
 
   (defun step-write-lisp (isa plans floor)
-    "stepspl.lisp: PLANS, FLOOR and their instructions as DEFHOSTs. A kit has no ISA package of its host, so no reference"
+    "stepspl.lisp: PLANS, FLOOR, how many side by side (STEP-SIDES) and their instructions as DEFHOSTs. A kit has no ISA package of its host, so no reference"
     (format t ";;;; stepspl.lisp - what this build's host runs of the kernels' steps (cmake/steps.lisp, core/step.lisp).~%~%")
-    (format t "(in-package :core)~%~%(eval-when (:compile-toplevel :load-toplevel :execute)~%  (setq *step-plans* '(~{~S~^~%                       ~})~%        *step-floor* '(~{~S~^~%                       ~})))~%"
-            (step-plans-hosts plans (and (step-asks-p isa) isa)) (step-plans-hosts floor))
+    (format t "(in-package :core)~%~%(eval-when (:compile-toplevel :load-toplevel :execute)~%  (setq *step-plans* '(~{~S~^~%                       ~})~%        *step-floor* '(~{~S~^~%                       ~})~%        *step-sides* '~S))~%"
+            (step-plans-hosts plans (and (step-asks-p isa) isa)) (step-plans-hosts floor)
+            (step-sides isa plans floor))
     (dolist (i (step-plans-insns (append plans floor)))
       (destructuring-bind (ops out &rest rest) (step-insn-parts (find-insn isa (if (consp i) (car i) i)))
         (declare (ignore rest))
@@ -676,8 +791,10 @@
 ;; what the instructions of ISA need of a host: NEEDS a function of a DEFINSN, its features beyond those of every host of
 ;; the ISA; HAS whether the build knows that each CPU it is for has a feature; PROBED whether it knows them by asking the CPU
 ;; that it is made on; PROBES how a running program asks for one, ((feature . probe) ...), a probe (:cpuid leaf subleaf
-;; register bit) or (:a64 bit) (HOST-STEP-HAS). What needs a feature without a probe is used only where HAS says yes
-(defmacro define-step-host (isa &key needs has probed probes)
+;; register bit) or (:a64 bit) (HOST-STEP-HAS). What needs a feature without a probe is used only where HAS says yes.
+;; PRICE a function of a DEFINSN, (latency cycles) by the build's cost model, the cycles that it keeps its units from another
+;; one, or nil where the model has none (STEP-SIDES)
+(defmacro define-step-host (isa &key needs has probed probes price)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
-     (setq *step-hosts* (acons ',isa (list :needs ,needs :has ,has :probed ,probed :probes ,probes)
+     (setq *step-hosts* (acons ',isa (list :needs ,needs :has ,has :probed ,probed :probes ,probes :price ,price)
                                (remove ',isa *step-hosts* :key #'car)))))
