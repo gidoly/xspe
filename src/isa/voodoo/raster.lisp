@@ -28,17 +28,39 @@
 (defun vd-compare (func a b)
   "[SST1] 5.18, 5.19: the test FUNC of A against B (0 never ... 7 always, Vulkan's order)"
   (declare (type u8 func) (type s32 a b))
-  (case func
-    (0 nil) (1 (< a b)) (2 (= a b)) (3 (<= a b)) (4 (> a b)) (5 (/= a b)) (6 (>= a b)) (t t)))
+  (logbitp (if (< a b) 0 (if (= a b) 1 2)) func))
 
 (defmacro vd-argb (a r g b) `(logior (ash ,a 24) (ash ,r 16) (ash ,g 8) ,b))
 (defmacro vd-ch (c i) `(ldb (byte 8 (* 8 ,i)) ,c))      ; channel i: 0 B, 1 G, 2 R, 3 A
 
-(defun vd-expand565 (v)
-  "a 565 word as #xFFRRGGBB, each channel's high bits repeated below ([SST1] 5.50, ARGB1555's row)"
-  (declare (type u16 v))
-  (let ((r (ldb (byte 5 11) v)) (g (ldb (byte 6 5) v)) (b (ldb (byte 5 0) v)))
-    (vd-argb #xFF (logior (ash r 3) (ash r -2)) (logior (ash g 2) (ash g -4)) (logior (ash b 3) (ash b -2)))))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun vd-texfmt-decode-form (f v)
+    (let ((binds (mapcar (lambda (s)
+                           `(,s (texfmt-widen ,(core::texfmt-field-value-form f s `((0 . ,v)))
+                                              ,(second (texfmt-field f s)) 8)))
+                         (core::texfmt-used-fields f))))
+      (flet ((ch (c) (cond ((eql c 0) 0) ((eql c 1) #xFF) (t c))))
+        (destructuring-bind (r g b a) (core::tf-channels f)
+          `(let ,binds (vd-argb ,(ch a) ,(ch r) ,(ch g) ,(ch b))))))))
+
+(defmacro define-vd-texfmt-decoders ()
+  "Derive VD-EXPAND565, VD-TEX-BPP, and VD-TEXEL-DECODE from Voodoo DEFTEXFMTs."
+  (let (dec bpp seen)
+    (dolist (f (reverse core::*texfmts*))
+      (let ((code (core::tf-code f)))
+        (when (and (<= +vd-format-base+ code) (< code (+ +vd-format-base+ 16)) (not (member code seen)))
+          (push code seen)
+          (let ((i (- code +vd-format-base+)))
+            (push `(,i ,(vd-texfmt-decode-form f 'v)) dec)
+            (push `(,i ,(texfmt-block-bytes f)) bpp)))))
+    `(progn
+       (defun vd-expand565 (v) (declare (type u16 v)) ,(vd-texfmt-decode-form (texfmt-find 'vd-rgb565) 'v))
+       (defun vd-tex-bpp (format) (declare (type u8 format)) (case format ,@(nreverse bpp) (t (if (< format 8) 1 2))))
+       (defun vd-texel-decode (vd format v)
+         "texel V of FORMAT as #xAARRGGBB, derived from DEFTEXFMT ([SST1] 5.50)"
+         (declare (type vd vd) (type u8 format) (type u16 v))
+         (case format ,@(nreverse dec) (t (vd-refuse vd texture-format) 0))))))
+(define-vd-texfmt-decoders)
 
 ;;; ---- dither ([SST1] 5.19 bits 8, 11; the matrices and formulas: [MAME]) -------------------
 
@@ -52,12 +74,12 @@
   (declare (type vd vd) (type s32 x y) (type u32 argb))
   (let ((fbz (vd-r vd "fbzMode")) (r (vd-ch argb 2)) (g (vd-ch argb 1)) (b (vd-ch argb 0)))
     (if (= (vd-field fbzMode dither fbz) 0)
-        (logior (ash (ash r -3) 11) (ash (ash g -2) 5) (ash b -3))
+        (texfmt-pack-rgb565 (ash r -3) (ash g -2) (ash b -3))
         (let ((d (ldb (byte 4 (* 4 (+ (logand x 3) (* 4 (logand y 3)))))
                       (if (= (vd-field fbzMode dither-2x2 fbz) 1) +vd-dither2+ +vd-dither4+))))
           (macrolet ((rb (v) `(ash (+ (ash ,v 1) (- (ash ,v -4)) (ash ,v -7) d) -4))
                      (gg (v) `(ash (+ (ash ,v 2) (- (ash ,v -4)) (ash ,v -6) d) -4)))
-            (logior (ash (rb r) 11) (ash (gg g) 5) (rb b)))))))
+            (texfmt-pack-rgb565 (rb r) (gg g) (rb b)))))))
 
 ;;; ---- depth ([SST1] 5.19; the W-float as [MAME]'s compute_wfloat) ----------------------------
 
@@ -71,74 +93,46 @@
         (t (let ((e (- 16 (integer-length (ldb (byte 16 16) w)))))
              (+ (logior (ash e 12) (logxor (ldb (byte 13 0) (ash w (- e 19))) #x1FFF)) 1)))))
 
-(defun vd-clamped-z (vd z)
-  "the iterated Z (20.12) as 16 bits: clamped with the Voodoo2's clamp bit, else the
-   specification's pseudo-clamp ([V2SPEC] 5.17)"
-  (declare (type vd vd) (type s64 z))
-  (if (and (with-model (voodoo) (feature-case (:clamp t) (t nil))) (= (vd-field fbzColorPath clamp (vd-r vd "fbzColorPath")) 1))
-      (vd-clamp (ash z -12) 0 #xFFFF)
-      (let ((v (ldb (byte 20 12) z)))
-        (cond ((= v #xFFFFF) 0) ((= v #x10000) #xFFFF) (t (logand v #xFFFF))))))
+(defmacro define-vd-clamp (name bits doc)
+  "Define NAME clamping an iterated fixed-point (BITS+4).12 value to BITS bits ([V2SPEC] 5.17)."
+  (let ((mask (1- (ash 1 bits))) (ovf (ash 1 bits)) (neg (1- (ash 1 (+ bits 4)))))
+    `(defun ,name (vd val)
+       ,doc
+       (declare (type vd vd) (type s64 val))
+       (if (and (with-model (voodoo) (feature-case (:clamp t) (t nil)))
+                (= (vd-field fbzColorPath clamp (vd-r vd "fbzColorPath")) 1))
+           (vd-clamp (ash val -12) 0 ,mask)
+           (let ((v (ldb (byte ,(+ bits 4) 12) val)))
+             (cond ((= v ,neg) 0) ((= v ,ovf) ,mask) (t (logand v ,mask))))))))
 
-(defun vd-clamped-c (vd c)
-  "an iterated colour or alpha (12.12) as 8 bits, as VD-CLAMPED-Z"
-  (declare (type vd vd) (type s64 c))
-  (if (and (with-model (voodoo) (feature-case (:clamp t) (t nil))) (= (vd-field fbzColorPath clamp (vd-r vd "fbzColorPath")) 1))
-      (vd-clamp (ash c -12) 0 255)
-      (let ((v (ldb (byte 12 12) c)))
-        (cond ((= v #xFFF) 0) ((= v #x100) #xFF) (t (logand v #xFF))))))
+(define-vd-clamp vd-clamped-z 16 "the iterated Z (20.12) as 16 bits ([V2SPEC] 5.17)")
+(define-vd-clamp vd-clamped-c 8 "an iterated colour or alpha (12.12) as 8 bits ([V2SPEC] 5.17)")
 
 ;;; ---- textures ([SST1] 5.50 - 5.53, 8) -----------------------------------------------------
 
-(defun vd-tex-bpp (format)
-  (declare (type u8 format))
-  (if (< format 8) 1 2))
+(defmacro vd-lod-max-s (tl) `(if (= (vd-field tLOD lod-s-is-wider ,tl) 1) 255 (ash 255 (- (vd-field tLOD lod-aspect ,tl)))))
+(defmacro vd-lod-max-t (tl) `(if (= (vd-field tLOD lod-s-is-wider ,tl) 1) (ash 255 (- (vd-field tLOD lod-aspect ,tl))) 255))
 
 (defun vd-lod-offset (vd tmu lod)
   "the byte offset in TMU's memory of level LOD: texBaseAddr (8-byte units) plus the sizes of
    the levels before it, a level at least 4 texels from level 3 on ([SST1] 8's table; [MAME])"
   (declare (type vd vd) (type u8 tmu lod))
   (let* ((tl (vd-t vd tmu "tLOD")) (bpp (vd-tex-bpp (vd-field textureMode tformat (vd-t vd tmu "textureMode"))))
-         (aspect (vd-field tLOD lod-aspect tl)) (wider (vd-field tLOD lod-s-is-wider tl))
-         (wm (if (= wider 1) 255 (ash 255 (- aspect)))) (hm (if (= wider 1) (ash 255 (- aspect)) 255))
+         (wm (vd-lod-max-s tl)) (hm (vd-lod-max-t tl))
          (split (vd-field tLOD lod-tsplit tl)) (odd (vd-field tLOD lod-odd tl))
+         (multi (= (vd-field tLOD tmultibaseaddr tl) 1))
+         (base-reg (cond ((and multi (= lod 1)) (vd-t vd tmu "texBaseAddr_1"))
+                         ((and multi (= lod 2)) (vd-t vd tmu "texBaseAddr_2"))
+                         ((and multi (>= lod 3)) (vd-t vd tmu "texBaseAddr_3_8"))
+                         (t (vd-t vd tmu "texBaseAddr"))))
          (off 0))
-    (let ((multi (= (vd-field tLOD tmultibaseaddr tl) 1)))
-      (cond ((and multi (= lod 1)) (* 8 (ldb (byte 19 0) (vd-t vd tmu "texBaseAddr_1"))))
-            ((and multi (= lod 2)) (* 8 (ldb (byte 19 0) (vd-t vd tmu "texBaseAddr_2"))))
-            ((and multi (>= lod 3))
-             (let ((off3 0))
-               (loop for l from 3 below lod do
-                 (when (or (= split 0) (= (logand l 1) odd))
-                   (let ((size (* (+ (ash wm (- l)) 1) (+ (ash hm (- l)) 1))))
-                     (when (< size 4) (setq size 4))
-                     (incf off3 (* size bpp)))))
-               (+ (* 8 (ldb (byte 19 0) (vd-t vd tmu "texBaseAddr_3_8"))) off3)))
-            (t
-             (dotimes (l lod)
-               (when (or (= split 0) (= (logand l 1) odd))
-                 (let ((size (* (+ (ash wm (- l)) 1) (+ (ash hm (- l)) 1))))
-                   (when (and (>= l 3) (< size 4)) (setq size 4))
-                   (incf off (* size bpp)))))
-             (+ (* 8 (ldb (byte 19 0) (vd-t vd tmu "texBaseAddr"))) off))))))
-
-(defun vd-texel-decode (vd format v)
-  "texel V of FORMAT as #xAARRGGBB ([SST1] 5.50's table)"
-  (declare (type vd vd) (type u8 format) (type u16 v))
-  (macrolet ((x3 (c) `(let ((c ,c)) (logior (ash c 5) (ash c 2) (ash c -1))))
-             (x4 (c) `(* ,c 17))
-             (x5 (c) `(let ((c ,c)) (logior (ash c 3) (ash c -2)))))
-    (case format
-      ((0 8) (vd-argb (if (= format 8) (ldb (byte 8 8) v) #xFF)
-                      (x3 (ldb (byte 3 5) v)) (x3 (ldb (byte 3 2) v)) (* 85 (ldb (byte 2 0) v))))
-      (2 (let ((a (logand v 255))) (vd-argb a a a a)))
-      (3 (let ((i (logand v 255))) (vd-argb #xFF i i i)))
-      (4 (let ((i (x4 (ldb (byte 4 0) v)))) (vd-argb (x4 (ldb (byte 4 4) v)) i i i)))
-      (10 (vd-expand565 v))
-      (11 (vd-argb (if (logbitp 15 v) #xFF 0) (x5 (ldb (byte 5 10) v)) (x5 (ldb (byte 5 5) v)) (x5 (ldb (byte 5 0) v))))
-      (12 (vd-argb (x4 (ldb (byte 4 12) v)) (x4 (ldb (byte 4 8) v)) (x4 (ldb (byte 4 4) v)) (x4 (ldb (byte 4 0) v))))
-      (13 (let ((i (ldb (byte 8 0) v))) (vd-argb (ldb (byte 8 8) v) i i i)))
-      (t (vd-refuse vd texture-format) 0))))
+    (unless (and multi (or (= lod 1) (= lod 2)))
+      (loop for l from (if (and multi (>= lod 3)) 3 0) below lod do
+        (when (or (= split 0) (= (logand l 1) odd))
+          (let ((size (* (+ (ash wm (- l)) 1) (+ (ash hm (- l)) 1))))
+            (when (and (>= l 3) (< size 4)) (setq size 4))
+            (incf off (* size bpp))))))
+    (+ (* 8 (ldb (byte 19 0) base-reg)) off)))
 
 (declaim (type (simple-array u8 (7)) *vd-tex-formats*))
 (defvar *vd-tex-formats*
@@ -179,20 +173,15 @@
          (format (vd-field textureMode tformat tm))
          (ss (aref s 0)) (tt (aref s 1))
          (lod (min 8 (ash (vd-field tLOD lodmin tl) -2)))
-         (aspect (vd-field tLOD lod-aspect tl)) (wider (vd-field tLOD lod-s-is-wider tl))
-         (smax (ash (if (= wider 1) 255 (ash 255 (- aspect))) (- lod)))
-         (tmax (ash (if (= wider 1) (ash 255 (- aspect)) 255) (- lod))))
+         (smax (ash (vd-lod-max-s tl) (- lod)))
+         (tmax (ash (vd-lod-max-t tl) (- lod))))
     (when (or (= (vd-field textureMode tminfilter tm) 1) (= (vd-field textureMode tmagfilter tm) 1))
       (vd-refuse vd bilinear))
     (when (/= (vd-field tLOD lodmin tl) (vd-field tLOD lodmax tl)) (vd-refuse vd mipmap))
     ;; S and T with 8 fraction bits at level 0: S/W when perspective ([MAME] fetch_texel)
-    (let* ((s8 (if (= (vd-field textureMode tpersp-st tm) 1)
-                   (if (= w 0) 0 (truncate (* ss 256) w))
-                   (ash ss -24)))
-           (t8 (if (= (vd-field textureMode tpersp-st tm) 1)
-                   (if (= w 0) 0 (truncate (* tt 256) w))
-                   (ash tt -24)))
-           (si (ash s8 (- (+ 8 lod)))) (ti (ash t8 (- (+ 8 lod)))))
+    (let* ((persp (= (vd-field textureMode tpersp-st tm) 1))
+           (si (ash (if persp (if (= w 0) 0 (truncate (* ss 256) w)) (ash ss -24)) (- (+ 8 lod))))
+           (ti (ash (if persp (if (= w 0) 0 (truncate (* tt 256) w)) (ash tt -24)) (- (+ 8 lod)))))
       (when (= (vd-field textureMode tclamps tm) 1) (setq si (vd-clamp si 0 smax)))
       (when (= (vd-field textureMode tclampt tm) 1) (setq ti (vd-clamp ti 0 tmax)))
       (let* ((bpp (vd-tex-bpp format))
@@ -223,39 +212,40 @@
   "fogMode's unit on COLOR: the factor from the table at WF (+ the bias), the iterated alpha IA
    or Z IZ; constant fog adds fogColor ([SST1] 5.17; the table's arithmetic [MAME] apply_fogging)"
   (declare (type vd vd) (type u32 color) (type s32 wf iz ia))
-  (let* ((fm (vd-r vd "fogMode")) (fc (vd-r vd "fogColor")) (out 0))
+  (let* ((fm (vd-r vd "fogMode")) (fc (vd-r vd "fogColor"))
+         (constp (= (vd-field fogMode fogconstant fm) 1))
+         (mult0 (= (vd-field fogMode fogmult fm) 0))
+         (add1 (= (vd-field fogMode fogadd fm) 1))
+         (blend (if constp 0
+                    (cond ((= (vd-field fogMode fogz fm) 1) (ash iz -8))
+                          ((= (vd-field fogMode fogalpha fm) 1) ia)
+                          (t (let* ((fd (if (= (vd-field fbzMode depth-bias (vd-r vd "fbzMode")) 1)
+                                            (vd-clamp (+ wf (sext 16 (ldb (byte 16 0) (vd-r vd "zaColor")))) 0 #xFFFF)
+                                            wf))
+                                    (e (aref (vd-fogtab vd) (min 63 (ash fd -10)))))
+                               (+ (ldb (byte 8 8) e)
+                                  (ash (ash (* (ldb (byte 8 0) e) (ldb (byte 8 2) fd)) -6) -4)))))))
+         (out 0))
     (dotimes (i 3)
-      (let ((c (vd-ch color i)) (f (vd-ch fc i)))
-        (setq out
-              (logior out
-                      (ash (if (= (vd-field fogMode fogconstant fm) 1)
-                               (if (= (vd-field fogMode fogmult fm) 0) (min 255 (+ f c)) f)
-                               (let* ((fd (if (= (vd-field fbzMode depth-bias (vd-r vd "fbzMode")) 1)
-                                              (vd-clamp (+ wf (sext 16 (ldb (byte 16 0) (vd-r vd "zaColor")))) 0 #xFFFF)
-                                              wf))
-                                      (blend (cond ((= (vd-field fogMode fogz fm) 1) (ash iz -8))
-                                                   ((= (vd-field fogMode fogalpha fm) 1) ia)
-                                                   (t (let ((e (aref (vd-fogtab vd) (min 63 (ash fd -10)))))
-                                                        (+ (ldb (byte 8 8) e)
-                                                           (ash (ash (* (ldb (byte 8 0) e) (ldb (byte 8 2) fd)) -6) -4))))))
-                                      (base (- (if (= (vd-field fogMode fogadd fm) 1) 0 f)
-                                               (if (= (vd-field fogMode fogmult fm) 0) c 0)))
-                                      ;; the difference is signed (9 bits, [SST1] 5.17's figure) and
-                                      ;; the sum clamped once: Afog * Cfog + (1 - Afog) * Cin. [MAME]
-                                      ;; clamps the product to 0..255 first (fog cannot darken there)
-                                      (v (ash (* base (+ blend 1)) -8)))
-                                 (vd-clamp (if (= (vd-field fogMode fogmult fm) 0) (+ v c) v) 0 255)))
-                           (* 8 i))))))
+      (let* ((c (vd-ch color i)) (f (vd-ch fc i))
+             (ch (if constp
+                     (if mult0 (min 255 (+ f c)) f)
+                     ;; signed 9-bit difference ([SST1] 5.17); sum clamped once: Afog * Cfog + (1 - Afog) * Cin
+                     (let ((v (ash (* (- (if add1 0 f) (if mult0 c 0)) (+ blend 1)) -8)))
+                       (vd-clamp (if mult0 (+ v c) v) 0 255)))))
+        (setq out (logior out (ash ch (* 8 i))))))
     (logior out (logand color #xFF000000))))
 
-(defun vd-blend-factor (k sa da src dst prefog i)
-  "alphaMode's factor K for channel I ([SST1] 5.18), 0..256 ([MAME]: each + 1, AONE 256)"
-  (declare (type u8 k i) (type s32 sa da) (type u32 src dst prefog))
-  (case k
-    (0 0) (1 (+ sa 1)) (2 (+ (vd-ch dst i) 1)) (3 (+ da 1)) (4 256) (5 (- 256 sa)) (6 (- 256 (vd-ch dst i)))
-    (7 (- 256 da))
-    (15 (+ (vd-ch prefog i) 1))             ; destination: A_COLORBEFOREFOG; source: see VD-BLEND
-    (t 0)))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *vd-blend-factors*
+    '((0 . 0) (1 . (+ sa 1)) (2 . (+ (vd-ch other i) 1)) (3 . (+ da 1))
+      (4 . 256) (5 . (- 256 sa)) (6 . (- 256 (vd-ch other i))) (7 . (- 256 da)) (15 . (+ (vd-ch prefog i) 1)))))
+
+(defmacro define-vd-blend-factor ()
+  `(defun vd-blend-factor (k sa da other prefog i)
+     (declare (type u8 k i) (type s32 sa da) (type u32 other prefog))
+     (case k ,@(mapcar (lambda (e) `(,(car e) ,(cdr e))) *vd-blend-factors*) (t 0))))
+(define-vd-blend-factor)
 
 (defun vd-blend-1 (sf df alpha s dd)
   "one channel through alphaMode's blend: a source S of alpha ALPHA over a destination DD whose
@@ -264,8 +254,8 @@
   (declare (type u8 sf df) (type s32 alpha s dd))
   (let ((src (wrap 32 (vd-argb alpha s s s))) (dst (wrap 32 (vd-argb 255 dd dd dd))))
     (declare (type u32 src dst))
-    (vd-clamp (ash (+ (* s (if (= sf 15) (+ (min alpha 1) 1) (vd-blend-factor sf alpha 255 src dst src 0)))
-                      (* dd (vd-blend-factor df alpha 255 src src src 0)))
+    (vd-clamp (ash (+ (* s (if (= sf 15) (+ (min alpha 1) 1) (vd-blend-factor sf alpha 255 dst src 0)))
+                      (* dd (vd-blend-factor df alpha 255 src src 0)))
                    -8)
               0 255)))
 
@@ -275,14 +265,26 @@
   (let* ((am (vd-r vd "alphaMode")) (sa (vd-ch color 3)) (out 0)
          (srgb (vd-field alphaMode src-rgb am)) (drgb (vd-field alphaMode dst-rgb am)))
     (dotimes (i 3)
-      ;; A_COLOR and AOM_COLOR are the other side's colour: the destination's for the source
-      ;; factor, the source's for the destination factor; source 15 is ASATURATE
-      (let ((sf (if (= srgb 15) (+ (min sa (- 256 da)) 1) (vd-blend-factor srgb sa da color dst prefog i)))
-            (df (vd-blend-factor drgb sa da color color prefog i)))
+      ;; A_COLOR and AOM_COLOR are the other side's colour; source 15 is ASATURATE
+      (let ((sf (if (= srgb 15) (+ (min sa (- 256 da)) 1) (vd-blend-factor srgb sa da dst prefog i)))
+            (df (vd-blend-factor drgb sa da color prefog i)))
         (setq out (logior out (ash (vd-clamp (ash (+ (* (vd-ch color i) sf) (* (vd-ch dst i) df)) -8) 0 255) (* 8 i))))))
     (let ((a (vd-clamp (ash (+ (* sa (if (= (vd-field alphaMode src-alpha am) 4) 256 0))
                                (* da (if (= (vd-field alphaMode dst-alpha am) 4) 256 0))) -8) 0 255)))
       (logior out (ash a 24)))))
+
+(defun vd-chroma-match-p (vd orgb)
+  "true when ORGB matches chromaKey or Voodoo2 chromaRange ([V2SPEC] 5.26)"
+  (declare (type vd vd) (type u32 orgb))
+  (let ((ck (vd-r vd "chromaKey"))
+        (cr (with-model (voodoo) (feature-case (:setup (vd-r vd "chromaRange")) (t 0)))))
+    (if (not (logbitp 28 cr))
+        (= orgb (logand ck #xFFFFFF))
+        (let ((any nil) (all t))
+          (dotimes (i 3 (if (logbitp 27 cr) any all))
+            (let* ((c (vd-ch orgb i))
+                   (h (eq (logbitp (+ 24 i) cr) (not (and (>= c (vd-ch ck i)) (<= c (vd-ch cr i)))))))
+              (if h (setq any t) (setq all nil))))))))
 
 (defun vd-shade (vd x y it s0 w0 s1 w1)
   "the pixel at (X, Y) (screen rows: Y after the origin) with iterated values IT (r g b z a w,
@@ -331,19 +333,7 @@
                  (orgb (logand (case rgbsel (0 iterated) (1 texel) (t c1)) #xFFFFFF))
                  (oa (case (vd-field fbzColorPath aselect fcp) (0 ia) (1 (vd-ch texel 3)) (2 (vd-ch c1 3)) (t 0)))
                  (other (logior orgb (ash oa 24))))
-            (when (and (= (vd-field fbzMode chroma fbz) 1)
-                       (let* ((ck (vd-r vd "chromaKey"))
-                              (cr (with-model (voodoo) (feature-case (:setup (vd-r vd "chromaRange")) (t 0)))))
-                         (if (logbitp 28 cr)
-                             (let* ((r (ldb (byte 8 16) orgb)) (g (ldb (byte 8 8) orgb)) (b (ldb (byte 8 0) orgb))
-                                    (mr (and (>= r (ldb (byte 8 16) ck)) (<= r (ldb (byte 8 16) cr))))
-                                    (mg (and (>= g (ldb (byte 8 8) ck)) (<= g (ldb (byte 8 8) cr))))
-                                    (mb (and (>= b (ldb (byte 8 0) ck)) (<= b (ldb (byte 8 0) cr))))
-                                    (hr (if (logbitp 26 cr) (not mr) mr))
-                                    (hg (if (logbitp 25 cr) (not mg) mg))
-                                    (hb (if (logbitp 24 cr) (not mb) mb)))
-                               (if (logbitp 27 cr) (or hr hg hb) (and hr hg hb)))
-                             (= orgb (logand ck #xFFFFFF)))))
+            (when (and (= (vd-field fbzMode chroma fbz) 1) (vd-chroma-match-p vd orgb))
               (setf (vd-chroma-fail vd) (wrap 32 (+ (vd-chroma-fail vd) 1)))
               (return-from pixel nil))
             (when (and (= (vd-field fbzMode alpha-mask fbz) 1) (= (logand oa 1) 0))
@@ -457,6 +447,10 @@
 
 ;;; ---- the LFB and texture windows ([SST1] 4, 5.20, 8) ------------------------------------------
 
+(defmacro vd-flip-y (vd y flip)
+  "row Y flipped against fbiInit3's y-origin-swap when FLIP is 1"
+  `(if (= ,flip 1) (- (ldb (byte 10 22) (vd-r ,vd "fbiInit3")) ,y) ,y))
+
 (defun vd-lfb-write16 (vd x y v)
   "a 16-bit LFB write of pixel (X, Y), lfbMode's format 0-2 or 15, the pipeline bypassed: the
    write buffer (or the auxiliary one, format 15) at row Y (flipped by lfbMode bit 13)"
@@ -464,16 +458,18 @@
   (let* ((lm (vd-r vd "lfbMode")) (fmt (vd-field lfbMode write-format lm))
          (wb (vd-field lfbMode write-buffer lm))
          (buf (if (= wb 0) (vd-front vd) (logxor 1 (vd-front vd))))
-         (sy (if (= (vd-field lfbMode y-origin lm) 1) (- (ldb (byte 10 22) (vd-r vd "fbiInit3")) y) y)))
+         (sy (vd-flip-y vd y (vd-field lfbMode y-origin lm))))
     (when (= (vd-field lfbMode pipeline lm) 1) (vd-refuse vd lfb-pipeline))
     (case fmt
       (0 (vd-pixel-set vd buf x sy v))
       ;; lanes ([SST1] 5.20): 0 ARGB, 1 ABGR (red in the low bits), 2 RGBA, 3 BGRA
-      ((1 2) (macrolet ((x5 (c) `(let ((c ,c)) (logior (ash c 3) (ash c -2)))))
-               (let* ((lanes (vd-field lfbMode lanes lm)) (hi (x5 (ldb (byte 5 10) v))) (lo (x5 (ldb (byte 5 0) v))))
-                 (vd-pixel-set vd buf x sy
-                               (vd-dither vd x sy (vd-argb #xFF (if (= (logand lanes 1) 1) lo hi) (x5 (ldb (byte 5 5) v))
-                                                           (if (= (logand lanes 1) 1) hi lo)))))))
+      ((1 2) (let* ((lanes (vd-field lfbMode lanes lm))
+                    (hi (texfmt-widen (ldb (byte 5 10) v) 5 8))
+                    (lo (texfmt-widen (ldb (byte 5 0) v) 5 8)))
+               (vd-pixel-set vd buf x sy
+                             (vd-dither vd x sy (vd-argb #xFF (if (= (logand lanes 1) 1) lo hi)
+                                                         (texfmt-widen (ldb (byte 5 5) v) 5 8)
+                                                         (if (= (logand lanes 1) 1) hi lo))))))
       (15 (vd-pixel-set vd 2 x sy v))
       (t (vd-refuse vd lfb-format)))
     nil))
@@ -483,7 +479,7 @@
   (declare (type vd vd) (type s32 x y))
   (let* ((lm (vd-r vd "lfbMode")) (rb (vd-field lfbMode read-buffer lm))
          (buf (case rb (0 (vd-front vd)) (1 (logxor 1 (vd-front vd))) (t 2)))
-         (sy (if (= (vd-field lfbMode y-origin lm) 1) (- (ldb (byte 10 22) (vd-r vd "fbiInit3")) y) y)))
+         (sy (vd-flip-y vd y (vd-field lfbMode y-origin lm))))
     (vd-pixel vd buf x sy)))
 
 (defun vd-tex-write (vd offset data)
@@ -499,8 +495,7 @@
              (ss (logand (if (and (= bpp 1) (= (vd-field textureMode seq-8-downld (vd-t vd 0 "textureMode")) 1))
                              (ash w 2) (ash w 1))
                          255))
-             (aspect (vd-field tLOD lod-aspect tl)) (wider (vd-field tLOD lod-s-is-wider tl))
-             (smax (ash (if (= wider 1) 255 (ash 255 (- aspect))) (- lod)))
+             (smax (ash (vd-lod-max-s tl) (- lod)))
              (addr (+ (vd-lod-offset vd tmu lod) (* bpp (+ ss (* tt (+ smax 1))))))
              (base (* tmu +vd-tex-bytes+)))
         (dotimes (i 4)

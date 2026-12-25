@@ -267,6 +267,17 @@
     (check "nccTable0 word 1 on TMU0" (aref (vd-treg *vt*) (+ (ash (vd-reg-address "nccTable0") -2) 1)) #xCAFEBABE))
    (t nil)))
 
+;;; 10. DEFTEXFMT-derived decoders and compare mask
+(check "tex-bpp 0/10" (+ (* 10 (vd-tex-bpp 0)) (vd-tex-bpp 10)) 12)
+(check "expand565 #xF800" (vd-expand565 #xF800) #xFFFF0000)
+(check "compare mask 0..7"
+       (let ((m 0))
+         (dotimes (f 8 m)
+           (when (vd-compare f 1 2) (setq m (logior m (ash 1 f))))
+           (when (vd-compare f 2 2) (setq m (logior m (ash 1 (+ f 8)))))
+           (when (vd-compare f 3 2) (setq m (logior m (ash 1 (+ f 16)))))))
+       #xF0CCAA)
+
 ;;; the abstract state's view of the last writes
 (let ((gfx (vd-gfx *vt*)))
   (format t "gfx: draws ~D, clears ~D, flips ~D, stages ~D, fog source ~D, dither rule ~D~%"

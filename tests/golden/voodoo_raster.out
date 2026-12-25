@@ -52,6 +52,9 @@ ok   userIntrCMD tag: 66
 ok   userIntrCMD active-low pin: 0
 ok   cmdFifoBump adds to depth: 17
 ok   nccTable0 word 1 on TMU0: 3405691582
+ok   tex-bpp 0/10: 12
+ok   expand565 #xF800: 4294901760
+ok   compare mask 0..7: 15781034
 gfx: draws 23, clears 4, flips 1, stages 3, fog source 1, dither rule 1
 refused: NIL
 failures: 0
