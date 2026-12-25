@@ -193,4 +193,24 @@
     (unless (= got ref)
       (error "mx-code-hash cross-page mismatch: got 0x~X ref 0x~X" got ref))))
 
+;; 8. Declarative DEFISA NV2D-BLIT: ISA registration and direct row + pixel-copy/conv execution
+(let ((isa (find-isa 'nv2d-blit))
+      (b (make-nv2d-blit))
+      (src #x5000)
+      (dst #x5200))
+  (unless (and isa (find-insn 'nv2d-blit 'blit-row) (find-insn 'nv2d-blit 'blit-pixel-copy) (find-insn 'nv2d-blit 'blit-pixel-conv))
+    (error "nv2d-blit ISA or instructions missing"))
+  (wmem-write 32 (gmmu-translate src) #x7A55300B)
+  (setf (nb-sbase b) src (nb-dbase b) dst (nb-u0 b) 0 (nb-v0 b) 0 (nb-du2 b) 0 (nb-dv2 b) 0
+        (nb-sw b) 1 (nb-shh b) 1 (nb-dsh b) 1 (nb-bs b) 4 (nb-bd b) 4
+        (nb-sfmt b) #xD5 (nb-dfmt b) #xCF (nb-spitch b) 4 (nb-dpitch b) 4
+        (nb-swb b) 4 (nb-dwb b) 4 (nb-x b) 0 (nb-y b) 0)
+  (nv2d-blit-step b #b0110) ; blit-row (pitch -> pitch)
+  (nv2d-blit-step b #b1111) ; blit-pixel-copy (same format)
+  (unless (= (wmem-read 32 (gmmu-translate dst)) #x7A55300B)
+    (error "nv2d-blit blit-pixel-copy mismatch: got 0x~X" (wmem-read 32 (gmmu-translate dst))))
+  (nv2d-blit-step b #b1110) ; blit-pixel-conv (A8B8G8R8 -> A8R8G8B8)
+  (unless (= (wmem-read 32 (gmmu-translate dst)) #x7A0B3055)
+    (error "nv2d-blit blit-pixel-conv mismatch: got 0x~X" (wmem-read 32 (gmmu-translate dst)))))
+
 (format t "maxwell_write_batch: ok~%")

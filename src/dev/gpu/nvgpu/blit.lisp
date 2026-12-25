@@ -1,59 +1,29 @@
-;;;; blit.lisp - the 2D engine's blit from memory, done in guest memory.
+;;;; blit.lisp - the 2D engine's blit from memory, done in guest memory via DEFISA NV2D-BLIT.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;; Copyright 2026 the ScarletNX contributors
-;;;; Ported from ScarletNX's src/nx/gpu/maxwell/fermi2d.c (f2d_surface,
-;;;; f2d_plane, f2d_sample, f2d_float_format, f2d_blit_memory, f2d_fixed,
-;;;; f2d_config, f2d_blit) and tests/support/fermi2d_ref.c (blit_mem_ref,
-;;;; convert_pixel) ([SCARLETNX]), which are ported from Eden
-;;;; (src/video_core/engines/fermi_2d.cpp, sw_blitter/blitter.cpp):
+;;;; Ported from ScarletNX's src/nx/gpu/maxwell/fermi2d.c (f2d_surface, f2d_plane, f2d_sample,
+;;;; f2d_float_format, f2d_blit_memory, f2d_fixed, f2d_config, f2d_blit) and
+;;;; tests/support/fermi2d_ref.c (blit_mem_ref, convert_pixel) ([SCARLETNX]), which are ported from
+;;;; Eden (src/video_core/engines/fermi_2d.cpp, sw_blitter/blitter.cpp):
 ;;;; SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 ;;;; SPDX-FileCopyrightText: Copyright 2022 yuzu Emulator Project
 ;;;; SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 ;;;; (Eden's code is GPL-2.0-or-later.)
 ;;;;
-;;;; The last word of the source origin (PIXELS_FROM_MEMORY_SRC_Y0_INT,
-;;;; [OPENGPUDOC] cl902d.h) starts a blit: each pixel of the destination
-;;;; rectangle (SET_PIXELS_FROM_MEMORY_DST_X0, _Y0, _WIDTH, _HEIGHT), cut to
-;;;; the destination surface, takes the source pixel its centre falls on.
-;;;; The source position of destination column x is SRC_X0 + (x - DST_X0 +
-;;;; 1/2) DU_DX, with SRC_X0 and DU_DX signed 32.32 fixed point (a _FRAC and
-;;;; an _INT word); with the CORNER origin (SET_PIXELS_FROM_MEMORY_SAMPLE_MODE)
-;;;; SRC_X0 is half a step back. The column is that position's whole part,
-;;;; cut to the source surface (0 below it). Rows the same, with DV_DY. The
-;;;; positions are exact, in units of 2^-33 (ScarletNX takes doubles, which
-;;;; round past 2^53 units): a blit whose steps reach 256 pixels, whose
-;;;; origin reaches 2^25 pixels or whose destination reaches 2^20 pixels is
-;;;; refused (counted, said once), which bounds every position below 2^63.
+;;;; PIXELS_FROM_MEMORY_SRC_Y0_INT ([OPENGPUDOC] cl902d.h) starts a blit over the destination
+;;;; rectangle (SET_PIXELS_FROM_MEMORY_DST_X0/_Y0/_WIDTH/_HEIGHT) clipped to the destination
+;;;; surface. Source column x is floor(SRC_X0 + (x - DST_X0 + 1/2) * DU_DX) clamped to [0, SW-1]
+;;;; (half a step back for CORNER origin), computed exactly in 2^-33 units; rows use DV_DY. Blits
+;;;; with |step| >= 256, |origin| >= 2^25, or destination coords >= 2^20 are refused (bounding all
+;;;; intermediate positions below 2^63).
 ;;;;
-;;;; The surfaces (SET_DST_* and SET_SRC_*): pitch linear rows PITCH bytes
-;;;; apart, or block linear (gob.lisp) with the block of SET_*_BLOCK_SIZE.
-;;;; A block linear destination with a depth above 1 is a 3D surface, its
-;;;; LAYER the slice; with a depth of 1, LAYER is a whole number of slices
-;;;; further on: the row bytes cut up to a GOB's 64 times the rows cut up to
-;;;; a block's, per layer, as ScarletNX's f2d_plane has it. The source has
-;;;; no layer register in the header (0x90 is TWOD_INVALIDATE_TEXTURE_DATA_
-;;;; CACHE, which Eden and ScarletNX read as the source's layer): its slice
-;;;; is 0.
-;;;;
-;;;; The pixels. The same format: the bytes are copied. Two formats that
-;;;; differ: each pixel converted through its canonical value (four single
-;;;; floats, src/core/texfmt.lisp), read through the source's texel format and
-;;;; written through the destination's (fmtgfx.lisp: SET_SRC_FORMAT and
-;;;; SET_DST_FORMAT take the colour target's codes). The conversions are
-;;;; declared at build time (DEFINE-MX-BLIT-CONVERSIONS): a load for each
-;;;; source format and a store for each destination format, from the core's
-;;;; TEXFMT-LOAD-FORM and TEXFMT-STORE-FORM, so every pair of the 2D engine's
-;;;; described formats converts (the maintainer's answer to question 4 of PR
-;;;; #228). A source's padding reads as 0, and as 1 where it stands for alpha
-;;;; (RF32_GF32_BF32_X32); a destination's X padding takes the alpha, its Z
-;;;; padding 0 and its O padding ones. A float to a float is rounded to
-;;;; nearest even, as ScarletNX's convert_pixel does; a float to a normalized
-;;;; field to the nearest step. A format with no texel format (AY8, Y1_8X8),
-;;;; or one whose fields have no store, is refused (counted in
-;;;; *MX-BLITS-UNCONVERTED*, said once).
-;;;; The blit samples the nearest pixel also when SAMPLE_MODE asks for the
-;;;; bilinear filter (said once), and every SET_OPERATION is a copy, as in
-;;;; ScarletNX.
+;;;; Surfaces are pitch linear or block linear (gob.lisp's MX-BL-YZ/MX-BL-X/MX-BL-SIZE); a block
+;;;; linear destination with depth > 1 selects 3D slice LAYER, while depth <= 1 offsets by LAYER
+;;;; slices; the source slice is always 0. Same-format pixels copy raw bytes; differing formats
+;;;; convert through canonical RGBA32F (src/core/texfmt.lisp) via DEFINE-MX-BLIT-CONVERSIONS.
+;;;; Per-row Y/Z setup and per-pixel X sampling/addressing/transfer are declared as DEFISA NV2D-BLIT
+;;;; instructions. Unsized/unconvertible formats are refused; bilinear sampling falls back to
+;;;; nearest (said once); every SET_OPERATION is a copy.
 
 (in-package :dev.gpu.nvgpu)
 
@@ -69,20 +39,19 @@
 (declaim (type (simple-array (unsigned-byte 32) (4)) *mx-blit-px*))
 (defparameter *mx-blit-px* (make-array 4 :element-type '(unsigned-byte 32) :initial-element 0)) ; r g b a, f32 bits
 
-(defun mx-blit-fixed (lo hi)
-  "a signed 32.32 value from its _FRAC and _INT words, in units of 2^-32"
-  (declare (type (unsigned-byte 32) lo hi))
-  (sext 64 (logior (ash hi 32) lo)))
+(defmacro mx-2d-fixed (ch lo hi)
+  "signed 32.32 fixed-point value from 2D _FRAC and _INT registers (units of 2^-32)"
+  `(sext 64 (logior (ash (reg-2d ,ch ,hi) 32) (reg-2d ,ch ,lo))))
+
+(defmacro mx-blit-oob (v lim) `(or (>= ,v ,lim) (<= ,v (- ,lim))))
 
 (defmacro mx-blit-read (bits at)
-  "the little-endian word of BITS at the GPU address AT"
   (ecase bits
     (8 `(mx-read8 ,at))
     (16 `(let ((a ,at)) (logior (mx-read8 a) (ash (mx-read8 (+ a 1)) 8))))
     (32 `(mx-read32 ,at))))
 
 (defmacro mx-blit-write (bits at value)
-  "VALUE written as the little-endian word of BITS at the GPU address AT (mx-blit invalidates DST once)"
   (ecase bits
     (8 `(mx-write8-raw ,at ,value))
     (16 `(let ((a ,at) (v ,value)) (mx-write8-raw a (logand v #xFF)) (mx-write8-raw (+ a 1) (ash v -8))))
@@ -90,30 +59,23 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun mx-blit-texfmts ()
-    "(code texfmt) of each 2D format that has a texel format"
     (loop for (nil code) in (mx-header-values :2d 'set-src-format 'v)
           for e = (find-if (lambda (e) (and (eq (second e) :color) (= (third e) code))) *mx-gfx-texfmts*)
           when e collect (list code (texfmt-find (first e)))))
 
   (defun mx-blit-load-channels (tf)
-    "TF's channels as a blit reads them: padding that stands for a channel reads 1 as alpha, else 0"
     (loop for c in (tf-channels tf) for k from 0
           collect (if (and (symbolp c) (not (member (symbol-name c) '("R" "G" "B" "A") :test #'string=)))
-                      (if (= k 3) 1 0)
-                      c)))
+                      (if (= k 3) 1 0) c)))
 
   (defun mx-blit-store-channels (tf)
-    "TF's channels as a blit writes them: Z and O padding never takes a channel (it is written 0 or ones)"
     (loop for c in (tf-channels tf)
           collect (if (and (symbolp c) (member (char (symbol-name c) 0) '(#\Z #\O))) 1 c)))
 
-  (defun mx-blit-pad (name)
-    "a destination's padding not written from a channel: O ones, others 0"
-    (if (char= (char (symbol-name name) 0) #\O) -1 0)))
+  (defun mx-blit-pad (name) (if (char= (char (symbol-name name) 0) #\O) -1 0)))
 
 (defmacro define-mx-blit-conversions ()
-  "MX-BLIT-LOAD (the canonical value of a source pixel into *MX-BLIT-PX*), MX-BLIT-STORE (a destination pixel from
-   it), and MX-BLIT-LOADS and MX-BLIT-STORES (1 when a format has each), over the 2D engine's formats"
+  "MX-BLIT-LOAD, MX-BLIT-STORE, MX-BLIT-LOADS and MX-BLIT-STORES over the 2D engine's formats"
   (let ((loads nil) (stores nil))
     (loop for (code tf) in (mx-blit-texfmts)
           do (let ((l (texfmt-load-form tf (lambda (bits off) `(mx-blit-read ,bits (+ from ,off)))
@@ -126,22 +88,14 @@
                (when st (push (list code st) stores))))
     `(progn
        (defun mx-blit-load (code from)
-         "the canonical value of the pixel of 2D format CODE at FROM, into *MX-BLIT-PX*"
          (declare (type (unsigned-byte 32) code) (type (unsigned-byte 64) from))
-         (let ((px *mx-blit-px*))
-           (case code ,@(reverse loads) (otherwise nil)))
-         nil)
+         (let ((px *mx-blit-px*)) (case code ,@(reverse loads) (otherwise nil))) nil)
        (defun mx-blit-store (code to)
-         "the pixel of 2D format CODE at TO, from the canonical value in *MX-BLIT-PX*"
          (declare (type (unsigned-byte 32) code) (type (unsigned-byte 64) to))
-         (let ((px *mx-blit-px*))
-           (case code ,@(reverse stores) (otherwise nil)))
-         nil)
-       (defun mx-blit-loads (code)
-         (declare (type (unsigned-byte 32) code))
+         (let ((px *mx-blit-px*)) (case code ,@(reverse stores) (otherwise nil))) nil)
+       (defun mx-blit-loads (code) (declare (type (unsigned-byte 32) code))
          (case code (,(mapcar #'first loads) 1) (otherwise 0)))
-       (defun mx-blit-stores (code)
-         (declare (type (unsigned-byte 32) code))
+       (defun mx-blit-stores (code) (declare (type (unsigned-byte 32) code))
          (case code (,(mapcar #'first stores) 1) (otherwise 0))))))
 
 (define-mx-blit-conversions)
@@ -152,45 +106,63 @@
     (unless (member x (mx-values-of :2d 'set-src-format 'v) :test #'equal)
       (error "the 2D destination format ~A is not a source format" x))))
 
-(defun mx-blit-sample (pos n)
-  "the pixel of a surface N pixels across at position POS (units of 2^-33): its whole part, cut to the surface"
-  (declare (type (signed-byte 64) pos) (type (unsigned-byte 32) n))
-  (if (<= pos 0) 0 (min (- n 1) (ash pos -33))))
+;;; ---- the blit's row and pixel rules (DEFISA NV2D-BLIT) -------------------------------------------
 
-(defun mx-blit-plane-base (ch dst bpp)
-  "the address of the plane the blit reads (DST 0) or writes (DST 1): the surface's, plus the layers before its own
-   for a block linear 2D array"
-  (declare (type (unsigned-byte 32) ch dst bpp))
-  (let* ((addr (if (= dst 1) (mx-addr (reg-2d ch set-dst-offset-upper) (reg-2d ch set-dst-offset-lower))
-                   (mx-addr (reg-2d ch set-src-offset-upper) (reg-2d ch set-src-offset-lower))))
-         (layer (if (= dst 1) (reg-2d ch set-dst-layer) 0))
-         (bh (mxf :2d set-dst-block-size height (reg-2d ch set-dst-block-size)))
-         (rows-per (ash 8 bh)))
-    (declare (type (unsigned-byte 64) addr) (type (unsigned-byte 32) layer bh rows-per))
-    (if (and (= dst 1) (mx-is :2d set-dst-memory-layout v blocklinear (reg-2d ch set-dst-memory-layout))
-             (<= (reg-2d ch set-dst-depth) 1) (/= layer 0))
-        (wrap 64 (+ addr (* (logand (+ (* (reg-2d ch set-dst-width) bpp) 63) (lognot 63))
-                            (* (ash (+ (reg-2d ch set-dst-height) (- rows-per 1)) (- (+ 3 bh))) rows-per)
-                            layer)))
-        addr)))
+(defmacro define-nv2d-blit-state (u64-fields u32-fields)
+  `(progn
+     (defstruct (nv2d-blit (:conc-name nb-))
+       ,@(loop for f in u64-fields collect `(,f 0 :type u64))
+       ,@(loop for f in u32-fields collect `(,f 0 :type u32)))
+     (defregs nv2d-blit
+       ,@(loop for f in u64-fields collect `(,f :width 64 :slot ,(intern (format nil "NB-~A" f) :dev.gpu.nvgpu)))
+       ,@(loop for f in u32-fields collect `(,f :width 32 :slot ,(intern (format nil "NB-~A" f) :dev.gpu.nvgpu))))))
 
-(defmacro mx-blit-at (ch side x y bpp base)
-  "the address of pixel X Y of SIDE (dst or src) of the blit"
-  (flet ((r (n) (intern (format nil "SET-~A-~A" side n) :dev.gpu.nvgpu)))
-    `(if (mx-is :2d ,(r "MEMORY-LAYOUT") v pitch (reg-2d ,ch ,(r "MEMORY-LAYOUT")))
-         (wrap 64 (+ ,base (* ,y (reg-2d ,ch ,(r "PITCH"))) (* ,x ,bpp)))
-         (let ((blk (reg-2d ,ch ,(r "BLOCK-SIZE"))) (deep (> (reg-2d ,ch ,(r "DEPTH")) 1)))
-           (wrap 64 (+ ,base (mx-bl-offset (* ,x ,bpp) ,y
-                                           ,(if (string= side "DST") `(if deep (reg-2d ,ch set-dst-layer) 0) 0)
-                                           (* (reg-2d ,ch ,(r "WIDTH")) ,bpp) (reg-2d ,ch ,(r "HEIGHT"))
-                                           (mxf :2d ,(r "BLOCK-SIZE") height blk)
-                                           (if deep (mxf :2d ,(r "BLOCK-SIZE") depth blk) 0))))))))
+(define-nv2d-blit-state
+  (dbase sbase dyz syz u0 v0 du2 dv2)
+  (sw shh dsh bs bd sfmt dfmt spitch dpitch swb dwb dz sbh sbd dbh dbd x y))
+
+(defisa nv2d-blit :width 4 :state nv2d-blit
+  :doc "2D engine blit stages: stage (0 row, 1 pixel), dst-pitch, src-pitch, same-format")
+
+(defmacro nb-sample (origin step coord limit)
+  `(let ((pos (+ (sext 64 (reg ,origin)) (* (the s64 (reg ,coord)) (sext 64 (reg ,step))))))
+     (declare (type s64 pos))
+     (if (<= pos 0) 0 (min (- (reg ,limit) 1) (ash pos -33)))))
+
+(defmacro nb-with-pixel ((from to) &body body)
+  `(let* ((sx (nb-sample u0 du2 x sw))
+          (,from (wrap 64 (+ (reg syz) (if (= sp 1) (* sx (reg bs)) (mx-bl-x (* sx (reg bs)) (reg sbh) (reg sbd))))))
+          (,to (wrap 64 (+ (reg dyz) (if (= dp 1) (* (reg x) (reg bd)) (mx-bl-x (* (reg x) (reg bd)) (reg dbh) (reg dbd)))))))
+     (declare (type u32 sx) (type u64 ,from ,to))
+     ,@body))
+
+(definsn nv2d-blit blit-row "0 dp:1 sp:1 -"
+  (:doc "sample source row SY for destination row Y and compute DST/SRC row bases")
+  (let ((sy (nb-sample v0 dv2 y shh)))
+    (declare (type u32 sy))
+    (set-reg dyz (wrap 64 (+ (reg dbase) (if (= dp 1) (* (the u64 (reg y)) (reg dpitch))
+                                             (mx-bl-yz (reg y) (reg dz) (reg dwb) (reg dsh) (reg dbh) (reg dbd))))))
+    (set-reg syz (wrap 64 (+ (reg sbase) (if (= sp 1) (* (the u64 sy) (reg spitch))
+                                             (mx-bl-yz sy 0 (reg swb) (reg shh) (reg sbh) (reg sbd))))))))
+
+(definsn nv2d-blit blit-pixel-copy "1 dp:1 sp:1 1"
+  (:doc "sample source column SX, compute pixel addresses, and copy raw bytes (same format)")
+  (nb-with-pixel (from to)
+    (dotimes (k (reg bs)) (mx-write8-raw (+ to k) (mx-read8 (+ from k))))))
+
+(definsn nv2d-blit blit-pixel-conv "1 dp:1 sp:1 0"
+  (:doc "sample source column SX, compute pixel addresses, and convert via canonical RGBA32F")
+  (nb-with-pixel (from to)
+    (mx-blit-load (reg sfmt) from) (mx-blit-store (reg dfmt) to)))
+
+(define-executor nv2d-blit-step nv2d-blit)
+(defvar *mx-blit* (make-nv2d-blit))
+(declaim (type nv2d-blit *mx-blit*))
 
 (defmacro mx-blit-span (ch side bpp)
   "the byte span of SIDE (\"SRC\" or \"DST\")'s active layer/plane"
   (flet ((r (n) (intern (format nil "SET-~A-~A" side n) :dev.gpu.nvgpu)))
-    `(let ((w (reg-2d ,ch ,(r "WIDTH")))
-           (h (reg-2d ,ch ,(r "HEIGHT"))))
+    `(let ((w (reg-2d ,ch ,(r "WIDTH"))) (h (reg-2d ,ch ,(r "HEIGHT"))))
        (declare (type (unsigned-byte 32) w h))
        (if (mx-is :2d ,(r "MEMORY-LAYOUT") v pitch (reg-2d ,ch ,(r "MEMORY-LAYOUT")))
            (* (max 1 h) (max (* w ,bpp) (reg-2d ,ch ,(r "PITCH"))))
@@ -199,16 +171,6 @@
              (declare (type (unsigned-byte 32) blk z))
              (mx-bl-size (* w ,bpp) h (+ z 1) (mxf :2d set-dst-block-size height blk)
                          (mxf :2d set-dst-block-size depth blk)))))))
-
-(defun mx-blit-pixel (ch x y sx sy bs bd sfmt dfmt dbase sbase)
-  "destination pixel X Y from source pixel SX SY: its bytes (SFMT = DFMT), or converted"
-  (declare (type (unsigned-byte 32) ch x y sx sy bs bd sfmt dfmt) (type (unsigned-byte 64) dbase sbase))
-  (let ((from (mx-blit-at ch "SRC" sx sy bs sbase)) (to (mx-blit-at ch "DST" x y bd dbase)))
-    (declare (type (unsigned-byte 64) from to))
-    (if (= sfmt dfmt)
-        (dotimes (k bs) (mx-write8-raw (+ to k) (mx-read8 (+ from k))))
-        (progn (mx-blit-load sfmt from) (mx-blit-store dfmt to))))
-  nil)
 
 (defun mx-blit (ch)
   "the blit of channel CH's 2D registers"
@@ -220,21 +182,18 @@
          (dy0 (sext 32 (reg-2d ch set-pixels-from-memory-dst-y0)))
          (dw (sext 32 (reg-2d ch set-pixels-from-memory-dst-width)))
          (dh (sext 32 (reg-2d ch set-pixels-from-memory-dst-height)))
-         (du (mx-blit-fixed (reg-2d ch set-pixels-from-memory-du-dx-frac) (reg-2d ch set-pixels-from-memory-du-dx-int)))
-         (dv (mx-blit-fixed (reg-2d ch set-pixels-from-memory-dv-dy-frac) (reg-2d ch set-pixels-from-memory-dv-dy-int)))
-         (sx0 (mx-blit-fixed (reg-2d ch set-pixels-from-memory-src-x0-frac)
-                             (reg-2d ch set-pixels-from-memory-src-x0-int)))
-         (sy0 (mx-blit-fixed (reg-2d ch set-pixels-from-memory-src-y0-frac)
-                             (reg-2d ch pixels-from-memory-src-y0-int)))
+         (du (mx-2d-fixed ch set-pixels-from-memory-du-dx-frac set-pixels-from-memory-du-dx-int))
+         (dv (mx-2d-fixed ch set-pixels-from-memory-dv-dy-frac set-pixels-from-memory-dv-dy-int))
+         (sx0 (mx-2d-fixed ch set-pixels-from-memory-src-x0-frac set-pixels-from-memory-src-x0-int))
+         (sy0 (mx-2d-fixed ch set-pixels-from-memory-src-y0-frac pixels-from-memory-src-y0-int))
          (mode (reg-2d ch set-pixels-from-memory-sample-mode))
          (corner (mx-is :2d set-pixels-from-memory-sample-mode origin corner mode))
          (sw (reg-2d ch set-src-width)) (shh (reg-2d ch set-src-height))
          (dsw (reg-2d ch set-dst-width)) (dsh (reg-2d ch set-dst-height)))
     (declare (type (unsigned-byte 32) sfmt dfmt bs bd mode sw shh dsw dsh)
              (type (signed-byte 64) dx0 dy0 dw dh du dv sx0 sy0))
-    (when (mx-is :2d set-pixels-from-memory-sample-mode filter bilinear mode)
-      (when (mx-say-once 43)
-        (say 0 "maxwell: a 2D blit with the bilinear filter samples the nearest pixel, as ScarletNX's")))
+    (when (and (mx-is :2d set-pixels-from-memory-sample-mode filter bilinear mode) (mx-say-once 43))
+      (say 0 "maxwell: a 2D blit with the bilinear filter samples the nearest pixel, as ScarletNX's"))
     (cond ((or (<= dw 0) (<= dh 0) (= sw 0) (= shh 0)) nil)
           ((or (= bs 0) (= bd 0))
            (when (mx-say-once 44)
@@ -245,41 +204,52 @@
            (when (mx-say-once 42)
              (say 0 "maxwell: a 2D blit from format 0x" (hex sfmt 2) " to 0x" (hex dfmt 2)
                   " has no conversion: a format has no texel format, or no store: nothing is written")))
-          ((or (>= du +mx-blit-step-max+) (<= du (- +mx-blit-step-max+))
-               (>= dv +mx-blit-step-max+) (<= dv (- +mx-blit-step-max+))
-               (>= sx0 +mx-blit-origin-max+) (<= sx0 (- +mx-blit-origin-max+))
-               (>= sy0 +mx-blit-origin-max+) (<= sy0 (- +mx-blit-origin-max+))
-               (>= dx0 +mx-blit-coord-max+) (<= dx0 (- +mx-blit-coord-max+))
-               (>= dy0 +mx-blit-coord-max+) (<= dy0 (- +mx-blit-coord-max+))
+          ((or (mx-blit-oob du +mx-blit-step-max+) (mx-blit-oob dv +mx-blit-step-max+)
+               (mx-blit-oob sx0 +mx-blit-origin-max+) (mx-blit-oob sy0 +mx-blit-origin-max+)
+               (mx-blit-oob dx0 +mx-blit-coord-max+) (mx-blit-oob dy0 +mx-blit-coord-max+)
                (>= dsw +mx-blit-coord-max+) (>= dsh +mx-blit-coord-max+))
            (mx-refuse-once 2))
           (t
-           ;; the rectangle cut to the destination surface
-           (let ((x0 (max dx0 0)) (y0 (max dy0 0)) (x1 (min (+ dx0 dw) dsw)) (y1 (min (+ dy0 dh) dsh))
-                 ;; the origin in units of 2^-33, half a step back at a corner
-                 (ox (- (* 2 sx0) (if corner du 0))) (oy (- (* 2 sy0) (if corner dv 0)))
-                 (dbase (mx-blit-plane-base ch 1 bd)) (sbase (mx-blit-plane-base ch 0 bs)))
-             (declare (type (signed-byte 64) x0 y0 x1 y1 ox oy) (type (unsigned-byte 64) dbase sbase))
+           (let* ((x0 (max dx0 0)) (y0 (max dy0 0)) (x1 (min (+ dx0 dw) dsw)) (y1 (min (+ dy0 dh) dsh))
+                  (u0 (+ (- (* 2 sx0) (if corner du 0)) (* (+ (* -2 dx0) 1) du)))
+                  (v0 (+ (- (* 2 sy0) (if corner dv 0)) (* (+ (* -2 dy0) 1) dv)))
+                  (dp (if (mx-is :2d set-dst-memory-layout v pitch (reg-2d ch set-dst-memory-layout)) 1 0))
+                  (sp (if (mx-is :2d set-src-memory-layout v pitch (reg-2d ch set-src-memory-layout)) 1 0))
+                  (dblk (reg-2d ch set-dst-block-size)) (sblk (reg-2d ch set-src-block-size))
+                  (dbh (mxf :2d set-dst-block-size height dblk)) (sbh (mxf :2d set-src-block-size height sblk))
+                  (ddeep (> (reg-2d ch set-dst-depth) 1)) (sdeep (> (reg-2d ch set-src-depth) 1))
+                  (dlayer (reg-2d ch set-dst-layer)) (dwb (* dsw bd)) (swb (* sw bs))
+                  (daddr (mx-addr (reg-2d ch set-dst-offset-upper) (reg-2d ch set-dst-offset-lower)))
+                  (dbase (if (and (= dp 0) (not ddeep) (/= dlayer 0))
+                             (wrap 64 (+ daddr (* (mx-bl-size dwb dsh 1 dbh 0) dlayer))) daddr))
+                  (sbase (mx-addr (reg-2d ch set-src-offset-upper) (reg-2d ch set-src-offset-lower))))
+             (declare (type (signed-byte 64) x0 y0 x1 y1 u0 v0) (type (unsigned-byte 64) daddr dbase sbase)
+                      (type u32 dp sp dblk sblk dbh sbh dlayer dwb swb))
              (when (and (< x0 x1) (< y0 y1))
-               (mx-i2m-flush-all)
-               (mx-before-read sbase (mx-blit-span ch "SRC" bs))
-               (mx-before-read dbase (mx-blit-span ch "DST" bd))
-               (dotimes (j (- y1 y0))
-                 (let* ((y (+ y0 j)) (sy (mx-blit-sample (+ oy (* (+ (* 2 (- y dy0)) 1) dv)) shh)))
-                   (declare (type (signed-byte 64) y) (type (unsigned-byte 32) sy))
-                   (dotimes (i (- x1 x0))
-                     (let ((x (+ x0 i)))
-                       (declare (type (signed-byte 64) x))
-                       (mx-blit-pixel ch x y (mx-blit-sample (+ ox (* (+ (* 2 (- x dx0)) 1) du)) sw) sy bs bd
-                                      sfmt dfmt dbase sbase)))))
-               (mx-wrote dbase (mx-blit-span ch "DST" bd))
-               (mx-stream-note-blit sbase dbase (mx-blit-span ch "DST" bd))
-               (setq *mx-blit-pixels* (+ *mx-blit-pixels* (* (- x1 x0) (- y1 y0))))))
+               (let* ((b *mx-blit*) (dspan (mx-blit-span ch "DST" bd))
+                      (row-op (logior (ash dp 2) (ash sp 1)))
+                      (px-op (logior 8 row-op (if (= sfmt dfmt) 1 0))))
+                 (declare (type u32 row-op px-op) (type (unsigned-byte 64) dspan))
+                 (mx-i2m-flush-all) (mx-before-read sbase (mx-blit-span ch "SRC" bs)) (mx-before-read dbase dspan)
+                 (setf (nb-dbase b) dbase (nb-sbase b) sbase
+                       (nb-u0 b) (wrap 64 u0) (nb-v0 b) (wrap 64 v0)
+                       (nb-du2 b) (wrap 64 (* 2 du)) (nb-dv2 b) (wrap 64 (* 2 dv))
+                       (nb-sw b) sw (nb-shh b) shh (nb-dsh b) dsh (nb-bs b) bs (nb-bd b) bd
+                       (nb-sfmt b) sfmt (nb-dfmt b) dfmt
+                       (nb-spitch b) (reg-2d ch set-src-pitch) (nb-dpitch b) (reg-2d ch set-dst-pitch)
+                       (nb-swb b) swb (nb-dwb b) dwb (nb-dz b) (if ddeep dlayer 0)
+                       (nb-sbh b) sbh (nb-sbd b) (if sdeep (mxf :2d set-src-block-size depth sblk) 0)
+                       (nb-dbh b) dbh (nb-dbd b) (if ddeep (mxf :2d set-dst-block-size depth dblk) 0))
+                 (dotimes (j (- y1 y0))
+                   (setf (nb-y b) (wrap 32 (+ y0 j)))
+                   (nv2d-blit-step b row-op)
+                   (dotimes (i (- x1 x0)) (setf (nb-x b) (wrap 32 (+ x0 i))) (nv2d-blit-step b px-op)))
+                 (mx-wrote dbase dspan) (mx-stream-note-blit sbase dbase dspan)
+                 (setq *mx-blit-pixels* (+ *mx-blit-pixels* (* (- x1 x0) (- y1 y0)))))))
            (setq *mx-blits* (+ *mx-blits* 1)))))
   nil)
 
-(defmethod-mx :2d pixels-from-memory-src-y0-int (ch v i last)
-  (mx-blit ch))
+(defmethod-mx :2d pixels-from-memory-src-y0-int (ch v i last) (mx-blit ch))
 
 (defun mx-blit-reset ()
   "the blits' counts as at power on (maxwell-reset)"
