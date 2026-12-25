@@ -515,10 +515,19 @@
               (when (and (lw-ok) (/= (lw db) d)) (ir-move (rr d) (rr (lw db)))))
             (lstmt s))
         (unless (lw-ok) (return))))
-    ;; the cleanups of its objects run after its value is made, above it
+    ;; the cleanups of its objects run after its value is made, above it; a struct's value is an address, so
+    ;; copy it to the frame before any cleanup can change the object it names
     (when (and (lw-ok) (> (lw ncu) ncu))
-      (setf (lw db) (+ d 1))
-      (cu-end ncu))
+      (when (isagg (ca ty n))
+        (let* ((t1 (ct-unqual (ca ty n)))
+               (off (ir-frame-off (ir-frame-alloc (ct size t1) (ct align t1)))))
+          (declare (type (unsigned-byte 32) t1) (type (signed-byte 64) off))
+          (ir-lea (rr (+ d 1)) +r-sp+ off)
+          (ir-copy (rr (+ d 1)) (rr d) (ct size t1) (ct align t1) (+ d 2))
+          (ir-move (rr d) (rr (+ d 1)))))
+      (when (lw-ok)
+        (setf (lw db) (+ d 1))
+        (cu-end ncu)))
     (setf (lw db) db))
   0)
 
