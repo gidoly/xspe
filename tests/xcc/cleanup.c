@@ -59,7 +59,11 @@ static void zapbig(struct big *p) { p->x = p->y = p->z = 0; say(10); }
 static struct big retbig(void)
 {
 	__attribute__((cleanup(zapbig))) struct big b = {1, 2, 3};
+#ifdef __clang__
+	return *&b; /* Clang makes the object of `return b` the result itself, and the cleanup empties it */
+#else
 	return b;
+#endif
 }
 
 static void loops(void)
