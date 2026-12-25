@@ -26,6 +26,7 @@ set(XSPE_PRESENT_VK
     ${PROJECT_SOURCE_DIR}/src/core/gfx/gxtev.lisp
     ${PROJECT_SOURCE_DIR}/src/core/grvexp.lisp
     ${PROJECT_SOURCE_DIR}/src/core/grvpass.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/grvcbfold.lisp
     ${PROJECT_SOURCE_DIR}/src/core/grvpeep.lisp
     ${PROJECT_SOURCE_DIR}/src/core/grvcover.lisp
     ${PROJECT_SOURCE_DIR}/src/isel/grvspv.lisp
