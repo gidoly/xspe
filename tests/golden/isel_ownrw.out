@@ -1,9 +1,9 @@
-own: (oc-add-60 oc-add-18 add-three-as-two oc-ge-60)
+own: (core::xor-as-ior-minus-and core::logior-as-xor-plus-and core::add-as-xor-plus-carry core::neg-as-lognot-plus-one core::sub-as-add-lognot-one core::lognot-as-sub-neg1 oc-add-60 oc-add-18 add-three-as-two oc-ge-60)
 cdc6600: (oc-add-60 oc-add-18 add-three-as-two oc-ge-60), a sum's spellings of 60 bits 2
 a64: none, a sum's spellings of 60 bits 0
 ppc: none, a sum's spellings of 60 bits 0
 a64 under cdc6600: none, a sum's spellings of 60 bits 0
-cdc6600 under both: 4 of 4
+cdc6600 under both: 4 of 10
 a64 (wrap 8 (- (:reg a) (:reg b))): ("ubfm-32/ext8" "sub-addsub-shift-64")
 a64 (wrap 8 (+ (:reg a) (:reg b))): ("ubfm-32/ext8" "add-addsub-shift-64")
 a64 (wrap 32 (- (:reg a) (:reg b))): ("sub-addsub-shift-32")

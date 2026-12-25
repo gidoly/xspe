@@ -1414,7 +1414,7 @@
            (s `(max ,(- (1+ w)) (min ,s8 ,w)))
            (xv (if signed `(sext ,w ,x) x)))
       `(if (< ,s 0)
-           (wrap ,w (ash ,xv (- (- ,s))))
+           (wrap ,w (ash ,xv ,s))
            (wrap ,w (ash ,xv ,s)))))
 
   (defun a64-neg-shift-count (w k)

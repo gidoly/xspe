@@ -3,6 +3,8 @@
 
 (defpackage :isa.cdc12
   (:use :cl :core)
+  ;; one's complement as this machine's adder does it, not core's of the same name (core/non2c.lisp)
+  (:shadow #:oc-add #:oc-sub)
   (:export
     ;; CPU models (model.lisp, model/*.lisp)
     #:cdc12-models #:cdc12-model-isa #:with-cdc12-model #:cdc12-model-prop

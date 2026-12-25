@@ -3,6 +3,8 @@
 
 (defpackage :isa.u1219
   (:use :cl :core)
+  ;; one's complement as this machine's adder does it, not core's of the same name (core/non2c.lisp)
+  (:shadow #:oc-add #:oc-neg #:oc-sign #:oc-sub)
   (:export
     ;; models (model.lisp, model/*.lisp)
     #:u1219-models #:u1219-model-isa #:u1219-sym #:u1219-model-prop #:with-u1219

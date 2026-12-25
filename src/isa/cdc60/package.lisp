@@ -3,6 +3,8 @@
 
 (defpackage :isa.cdc60
   (:use :cl :core)
+  ;; one's complement as this machine's adder does it, not core's of the same name (core/non2c.lisp)
+  (:shadow #:oc-add #:oc-sub)
   (:export
     ;; models (model.lisp, model/*.lisp)
     #:cdc60-models #:cdc60-model-isa #:with-cdc60-model #:cdc60-model-prop #:cdc60-model-has

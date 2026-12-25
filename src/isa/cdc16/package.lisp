@@ -3,6 +3,8 @@
 
 (defpackage :isa.cdc16
   (:use :cl :core)
+  ;; one's complement as this machine's adder does it, not core's of the same name (core/non2c.lisp)
+  (:shadow #:oc-add #:oc-sub)
   (:export
     #:cdc16-models #:cdc16-model-isa #:with-cdc16-model #:cdc16-model-prop #:cdc16-sym #:cdc1700
     #:cdc16 #:make-cdc16 #:copy-cdc16 #:cdc16-r #:cdc16-m #:cdc16-pc #:cdc16-npc #:cdc16-ovf

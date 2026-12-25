@@ -6,7 +6,7 @@
 ;; and refusals each time.
 (in-package :isel)
 
-(defun sm-mul (a b)
+(defun memo-mul (a b)
   "the product of literal vectors A and B, as wide as A, by shifts and sums"
   (let* ((w (length a)) (p (make-array w :initial-element 0)))
     (dotimes (i w p)
@@ -24,7 +24,7 @@
   (dotimes (i pad) (aig-input))
   (let ((a (make-array w)) (b (make-array w)))
     (dotimes (i w) (setf (svref a i) (aig-input) (svref b i) (aig-input)))
-    (let ((x (sm-mul a b)) (y (sm-mul b a)) (d 0))
+    (let ((x (memo-mul a b)) (y (memo-mul b a)) (d 0))
       (dotimes (i w) (setq d (aig-or d (aig-xor (svref x i) (svref y i)))))
       d)))
 
@@ -34,7 +34,7 @@
   (dotimes (i pad) (aig-input))
   (let ((a (make-array 12 :initial-element 0)) (b (make-array 12 :initial-element 0)) (g 1))
     (dotimes (i 6) (setf (svref a i) (aig-input) (svref b i) (aig-input)))
-    (let ((p (sm-mul a b)) (a1 0) (b1 0))
+    (let ((p (memo-mul a b)) (a1 0) (b1 0))
       (dotimes (i 12) (setq g (aig-and g (logxor (svref p i) (if (logbitp i 35) 0 1)))))
       (loop for i from 1 below 6 do (setq a1 (aig-or a1 (svref a i)) b1 (aig-or b1 (svref b i))))
       (aig-and g (aig-and a1 b1)))))

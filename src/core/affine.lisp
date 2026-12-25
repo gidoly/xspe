@@ -568,9 +568,10 @@
 ;;; ============================================================================
 
 (defun affine-pow2-mask-bits (m)
-  "if M = 2^k - 1 (k >= 1), return k; else NIL"
-  (when (and (integerp m) (> m 0))
-    (dioph-pow2-exp (1+ m))))
+  "if M = 2^k - 1 (k >= 1), return k; else NIL (avoids (1+ m) overflow at 1023-bit masks)"
+  (when (and (integerp m) (> m 0)
+             (= (logior m (ash m -1)) m))
+    (integer-length m)))
 
 (defun affine-try-rewrite-impl (expr &key context)
   "O(1)/bounded-cost exact affine rewrite hook (accepts optional ALG-CONTEXT CONTEXT):
@@ -661,7 +662,7 @@
                    ;; (logand (ash x s) m) -> 0 when s >= 0 and m < 2^s
                    ((and (consp e) (eq (car e) 'ash) (= (length e) 3)
                          (integerp (third e)) (>= (third e) 0)
-                         (< m (ash 1 (third e))))
+                         (<= (integer-length m) (third e)))
                     0)
                    ;; (logand (+ t1 t2) (2^k - 1)) when 2^k divides t1 or t2 (explicit or contextual)
                    ((and (consp e) (eq (car e) '+) (= (length e) 3) k)
