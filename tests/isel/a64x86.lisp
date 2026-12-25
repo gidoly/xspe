@@ -275,3 +275,25 @@
               (first c) (length alts) (length bad) bad alts)))
   (show "an unsigned halved sum is not the lane's sum cut, then halved (false)"
         (prove-same '(wrap 8 (ash (+ x y) -1)) '(wrap 8 (ash (wrap 8 (+ x y)) -1)) :fields xy)))
+
+;; 10. Static guards on the assume fallback (GUEST-PROOF-EFFECTS, front.lisp): a stale plan whose guards allow
+;;     IC IVAU (crm=5, op2=1) as a no-op must not prove even when assume pins an unrelated field (RT=6), while
+;;     the current DC CVAC/CVAU/CVAP/CIVAC no-op plan proves.
+(let* ((*trap-guests* (adjoin 'isa.a64::a64 *trap-guests*))
+       (stale '(0 ((if (= isa.a64::op1 3) (= isa.a64::crn 7) nil)
+                   (or (not (if (= isa.a64::op1 3) (= isa.a64::crn 7) nil))
+                       (not (if (= isa.a64::crm 4) (= isa.a64::op2 1) nil)))
+                   (or (not (if (= isa.a64::op1 3) (= isa.a64::crn 7) nil))
+                       (if (= isa.a64::crm 4) (= isa.a64::op2 1) nil)
+                       (if (= isa.a64::op2 1)
+                           (if (= isa.a64::crm 5) (= isa.a64::crm 5)
+                               (if (= isa.a64::crm 10) (= isa.a64::crm 10)
+                                   (if (= isa.a64::crm 11) (= isa.a64::crm 11)
+                                       (if (= isa.a64::crm 12) (= isa.a64::crm 12)
+                                           (= isa.a64::crm 14)))))
+                           nil)))
+                  nil ((isa.a64::rt . 6))))
+       (fresh (second (first (guest-plans 'isa.a64::a64 (isel-host :x86) :names '(isa.a64::sys))))))
+  (format t "sys stale ic-ivau no-op: ~(~A~), fresh dc no-op: ~(~A~)~%"
+          (car (prove-guest-variant 'isa.a64::a64 (isel-host :x86) 'isa.a64::sys stale))
+          (car (prove-guest-variant 'isa.a64::a64 (isel-host :x86) 'isa.a64::sys fresh))))

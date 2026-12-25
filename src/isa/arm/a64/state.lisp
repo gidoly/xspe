@@ -122,6 +122,7 @@
   (tpidrro 0 :type (unsigned-byte 64))
   (fpcr 0 :type (unsigned-byte 32))
   (fpsr 0 :type (unsigned-byte 32))
+  (code-gone 0 :type (unsigned-byte 32))          ; 1 after an IC IVAU whose line's old code a recompiled block still holds
   ;; the recompiler's spill area (rec/vec.lisp): what an instruction's plans hold past the scratch
   ;; registers (an FP instruction's value and its FPSR flags), dead at the instruction's end; the
   ;; interpreter never reads it

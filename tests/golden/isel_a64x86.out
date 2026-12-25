@@ -1341,4 +1341,5 @@ UABD's lane: 2 spellings, 0 not the same lane
   (wrap 8 (- (if (> x y) x y) (if (< x y) x y)))
   (abs (- x y))
 an unsigned halved sum is not the lane's sum cut, then halved (false): refuted
+sys stale ic-ivau no-op: unsupported, fresh dc no-op: proved
 [exit 0]

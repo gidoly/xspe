@@ -59,20 +59,24 @@
     (or (rec-names-npc-p insn 'a64) (rec-always-raises-p insn))))
 
 (defmacro a64-step-body (fn)
-  "Run one decoded EL0 instruction. Leave the block on a fault or a nonsequential next PC."
+  "Run one decoded EL0 instruction. Leave the block on a fault, a nonsequential next PC, or IC IVAU hitting cached code."
   ;; A64 has no delay slot. Keep the fall-through from step-begin and the
   ;; value committed by step-end in locals. State accessors can be calls
   ;; across compilation units, even for a single register move.
   (multiple-value-bind (pc exc bytes) (rec-step-facts 'a64)
-    (let ((npc (rec-guest-place (getf (find-control 'a64) :npc) "npc (DEFCONTROL :npc)" 'a64)))
+    (let ((npc (rec-guest-place (getf (find-control 'a64) :npc) "npc (DEFCONTROL :npc)" 'a64))
+          (icache-p (eq fn (insn-fn (find-insn 'a64 'isa.a64::sys)))))
       `(let ((fallthrough (wrap 64 (+ ,pc ,bytes))))
          (setf ,npc fallthrough)
+         ,@(when icache-p '((setf (isa.a64::a64-code-gone cpu) 0)))
          (,fn cpu insn)
          (if (/= ,exc 0)
              t
              (let ((next ,npc))
                (setf ,pc next)
-               (/= next fallthrough)))))))
+               ,(if icache-p
+                    `(or (/= next fallthrough) (/= (isa.a64::a64-code-gone cpu) 0))
+                    `(/= next fallthrough))))))))
 
 ;;; ---- the state and the step entry ----------------------------------------------------
 
@@ -111,6 +115,16 @@
 ;; run that stops at 0 may go on through links
 (define-rec-run-loops :a64 :step a64-step :run-chain host-code-run-chain-wide :no-block-at (0))
 
+;; a program that writes its own code says so by IC IVAU, a line at a time (sys.lisp, CODE-LINE-GONE)
+(defmacro define-a64-icache ()
+  `(progn
+     (define-rec-lines-gone ,(model-prop (isa-model 'a64) :cache-line) 4)
+     (defun isa.a64::code-line-gone (ea)
+       (declare (type (unsigned-byte 64) ea))
+       (unless (= *rec-enabled* 0) (rec-code-line-gone ea))
+       (if (= *rec-stale* 0) 0 1))))
+(define-a64-icache)
+
 ;;; ---- Horizon's thread runs ------------------------------------------------------------
 
 ;; the kernel's OS-RUN (src/os/horizon/kernel/thread.lisp: a thread's A64 code up to an exception,
@@ -132,12 +146,12 @@
          (if (= *rec-enabled* 0)
              (a64-run cpu 0 max)
              (rec-run cpu 0 max)))
-       ;; the kernel's OS-CODE-GONE (an SVC's or a service's, with the kernel's lock held): the drop waits for
-       ;; the next run
+       ;; the kernel's OS-CODE-GONE (an SVC's or a service's, with the kernel's lock held): the range's blocks
+       ;; wait for the drop before the next run; size 0 drops every block
        ,@(when gone
            `((defun ,gone (a size)
-               (declare (type (unsigned-byte 64) a size) (ignorable a size))
-               (rec-code-gone)
+               (declare (type (unsigned-byte 64) a size))
+               (unless (= *rec-enabled* 0) (rec-code-range-gone a size))
                nil))))))
 
 (define-os-run)

@@ -23,4 +23,5 @@
 
 (defmodel el0 :family a64 :isa a64
   :doc "A64 at EL0 under an HLE system, the Cortex-A57's instructions: no EL1-EL3, no translation, SVC left to the machine"
+  :cache-line 64
   :features ())

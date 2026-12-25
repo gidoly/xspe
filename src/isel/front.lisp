@@ -1854,21 +1854,19 @@
                                   (values e st)))
                               #'guest-effects))
            (plain-guards (strip-contract-guards (remove-if #'seed-guard-p guards))))
-      (flet ((kept (e)
-               (if (or (eq e :fail) (null write-contract))
-                   e
-                   (remove-if (lambda (w) (contract-dropped-p (car w) guards write-contract)) e))))
-        (multiple-value-bind (e static)
-            (funcall guest-effects isa insn loose :host host :memory-model #'identity :slots slots :files files
-                     :extra-readers extra-readers :fpr-compat fpr-compat :carried carried)
-          (let ((e (kept e)))
-            (if (and (not (eq e :fail)) (equal (mapcar #'car e) targets)
-                     (every (lambda (g) (guest-proof-guard-implied-p g plain-guards)) static))
-                (values e nil)
-                (values (kept (funcall guest-effects isa insn assume :host host :memory-model #'identity
-                                       :slots slots :files files :extra-readers extra-readers
-                                       :fpr-compat fpr-compat :carried carried))
-                        `(and ,@(mapcar (lambda (a) `(= ,(car a) ,(cdr a))) assume)))))))))
+      (flet ((try (a)
+               (multiple-value-bind (e static)
+                   (funcall guest-effects isa insn a :host host :memory-model #'identity :slots slots :files files
+                            :extra-readers extra-readers :fpr-compat fpr-compat :carried carried)
+                 (let ((e (if (or (eq e :fail) (null write-contract)) e
+                              (remove-if (lambda (w) (contract-dropped-p (car w) guards write-contract)) e))))
+                   (if (and (not (eq e :fail))
+                            (every (lambda (g) (guest-proof-guard-implied-p g plain-guards)) static))
+                       e :fail)))))
+        (let ((e (try loose)))
+          (if (and (not (eq e :fail)) (equal (mapcar #'car e) targets))
+              (values e nil)
+              (values (try assume) `(and ,@(mapcar (lambda (a) `(= ,(car a) ,(cdr a))) assume))))))))
 
   (defun prove-guest-variant (isa host name variant &key slots files extra-readers fpr-compat addr-slots
                                                         (write-contract (guest-write-contract isa)))

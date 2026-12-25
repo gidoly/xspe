@@ -677,7 +677,17 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND XSPE_REC_V4)
     set_tests_properties(rec_indbr PROPERTIES LABELS golden ${xspe_rec_props})
     set_property(GLOBAL PROPERTY xspe_input_rec_indbr "${rec_a64_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/indbr.lisp")
     xspe_ctil_opts(TESTS rec_indbr OPTS --workers ${xspe_rec_workers})
-    xspe_rec_sharded_search(rec_a64_x86_search 8 TESTS rec_a64_x86 rec_a64_devirt rec_indbr INPUT ${rec_a64_x86_search_lisp})
+    # A64 IC IVAU and range-only os-code-gone (#4571): self-modifying code, uncompiled line no-op,
+    # range-scoped unmap keeping other blocks live, size-0 full reset, and concurrent translation staleness
+    add_test(NAME rec_a64codegone
+        COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> -DCTIL_OPTS=@${xspe_ctil_optdir}/rec_a64codegone.rsp -DPREFIX=${XSPE_PREFIX} ${XSPE_CC_ARG}
+            -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower
+            "-DINPUT=${rec_a64_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/a64codegone.lisp" -DNAME=rec_a64codegone
+            -DEXPECTED=${XSPE_GOLDEN_DIR}/rec_a64codegone.out ${xspe_golden_args} ${xspe_lowcmp_cache} -P ${PROJECT_SOURCE_DIR}/tests/lowcmp.cmake)
+    set_tests_properties(rec_a64codegone PROPERTIES LABELS golden ${xspe_rec_props})
+    set_property(GLOBAL PROPERTY xspe_input_rec_a64codegone "${rec_a64_x86_lisp};${CMAKE_CURRENT_LIST_DIR}/a64codegone.lisp")
+    xspe_ctil_opts(TESTS rec_a64codegone OPTS --workers ${xspe_rec_workers})
+    xspe_rec_sharded_search(rec_a64_x86_search 8 TESTS rec_a64_x86 rec_a64_devirt rec_indbr rec_a64codegone INPUT ${rec_a64_x86_search_lisp})
     # what DMB, DSB and ISB order between two threads on two host threads: outcomes that may never come, counted (no
     # ECL: each thread waits for the other). rec_a64_x86's files in a build whose guest threads run at once, with the
     # plans of its own few instructions

@@ -163,6 +163,15 @@ if(XSPE_LLVM_MC AND XSPE_LD_LLD AND TARGET ${XSPE_PREFIX} AND XSPE_MACHINE STREQ
             --fs-root ${hz_out}/kitfs ${hz_out}/svcregs.nro)
         set_tests_properties(kit_nx_svc_regs PROPERTIES FIXTURES_REQUIRED horizon_fix
             PASS_REGULAR_EXPRESSION "svcregs: each call left the registers as the console does.*nx: the process exited")
+        # dual-view CodeMemory + IC IVAU (#4571): write, IC IVAU, run three times at one address, recompiled and interpreted
+        add_test(NAME kit_nx_code_ivau COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu
+            --fs-root ${hz_out}/kitfs ${hz_out}/codeivau.nro)
+        set_tests_properties(kit_nx_code_ivau PROPERTIES FIXTURES_REQUIRED horizon_fix
+            PASS_REGULAR_EXPRESSION "codeivau: 41 15 99 ok.*nx: the process exited")
+        add_test(NAME kit_nx_code_ivau_interp COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --interp
+            --fs-root ${hz_out}/kitfs ${hz_out}/codeivau.nro)
+        set_tests_properties(kit_nx_code_ivau_interp PROPERTIES FIXTURES_REQUIRED horizon_fix
+            PASS_REGULAR_EXPRESSION "codeivau: 41 15 99 ok.*nx: the process exited")
         # hooks judged by the program's own code: nnverify.s's, two of them wrong on purpose, in the kit
         if(XSPE_HLE)
             add_test(NAME kit_nx_hook_verify COMMAND $<TARGET_FILE:${XSPE_PREFIX}> --headless --no-gpu --hook-verify

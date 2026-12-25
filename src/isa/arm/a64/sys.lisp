@@ -332,10 +332,10 @@
 
 ;;; ---- SYS: DC ZVA, and the maintenance EL0 may do --------------------------------------
 ;; op1 3, CRn 7: DC ZVA (CRm 4 op2 1) zeroes the 64-byte block at Xt; DC CVAC
-;; (10 1), CVAU (11 1), CVAP (12 1), CIVAC (14 1) and IC IVAU (5 1) clean or
-;; invalidate a cache the description does not model: nothing. IC IVAU
-;; tells a recompiler that code changed (to come, with the code cache's
-;; invalidation). Any other SYS is undefined at EL0.
+;; (10 1), CVAU (11 1), CVAP (12 1) and CIVAC (14 1) clean a cache the
+;; description does not model: nothing. IC IVAU (5 1) tells a recompiler that
+;; the instruction cache line holding Xt may have new code (CODE-LINE-GONE,
+;; src/rec/a64.lisp). Any other SYS is undefined at EL0.
 ;;
 ;; In a57, the maintenance of every EL (sys-a57 below): IC IALLUIS, IALLU (EL1),
 ;; IC IVAU (EL0 with SCTLR_EL1.UCI), DC IVAC (EL1), DC ISW, CSW, CISW (EL1),
@@ -399,6 +399,22 @@
 
 (defmacro member-of (x &rest values) `(or ,@(mapcar (lambda (v) `(= ,x ,v)) values))))
 
+;; IC IVAU at EL0 (Horizon HLE and MLE). The interpreter keeps nothing of the code it fetched, so there is no
+;; line to invalidate: the hook does nothing and answers 0. The recompiler (src/rec/a64.lisp, loaded after this)
+;; defines it again, to drop the blocks made of the line's old code: 1 when it has some, and the block that runs
+;; is left after the IC IVAU.
+(declaim (notinline code-line-gone))
+(defun code-line-gone (ea)
+  "the instruction cache line that holds the byte at EA was invalidated: its code may be other code now"
+  (declare (type (unsigned-byte 64) ea) (ignorable ea))
+  0)
+(defcall a64-ic-ivau (cpu a64) ((ea (unsigned-byte 64))) nil
+  (:memory (:read (:mem) :write nil) :channels (:read nil :write (code-gone))
+   :blocking (:stall nil :halt nil :yield t :slots (code-gone) :exit-mask (code-gone 1))
+   :registers nil :flags nil :end-block nil
+   :doc "IC IVAU: the instruction cache line that holds EA is invalidated, the code there may be other code now")
+  (setf (a64-code-gone cpu) (code-line-gone ea)))
+
 (defa64 sys (:doc "sys")
   (feature-case
     (:el3 (sys-a57))
@@ -407,7 +423,9 @@
          (cond ((and (= crm 4) (= op2 1))
                 (let ((base (logand (xreg rt 64) (wrap 64 (lognot 63)))))
                   (dotimes (i 8) (set-mem 64 (+ base (* 8 i)) 0))))
-               ((and (= op2 1) (or (= crm 5) (= crm 10) (= crm 11) (= crm 12) (= crm 14))) nil)
+               ((and (= crm 5) (= op2 1))
+                (a64-ic-ivau cpu (xreg rt 64)))
+               ((and (= op2 1) (or (= crm 10) (= crm 11) (= crm 12) (= crm 14))) nil)
                (t (raise :illegal)))
          (raise :illegal)))))
 

@@ -467,15 +467,17 @@
   nil)
 
 (declaim (type u8 *rec-stale* *rec-gone-all*) (type u32 *rec-gone-n* *rec-told*) (type u64 *rec-lines-gone*)
-         (type (simple-array u64 (64)) *rec-gone-at*) (type (simple-array u64 (16)) *rec-made-at*)
+         (type (simple-array u64 (64)) *rec-gone-at* *rec-gone-len*) (type (simple-array u64 (16)) *rec-made-at*)
          (type (simple-array u8 (16)) *rec-made-stale*))
 ;; Two threads may tell of code that went at once, each under a lock of its own (the OS's, the translation lock), so
 ;; both only ever write 1, *REC-GONE-ALL* before *REC-STALE*, and the drop alone writes 0, the world stopped
 (defparameter *rec-stale* 0 "1: blocks wait to be dropped before the next run: those of some lines, or every one")
 (defparameter *rec-gone-all* 0 "1: every one of them, as guest code went that no line names (REC-CODE-GONE)")
-(defconstant +rec-gone-max+ 64 "the lines that may wait for a drop; one more, and every block is dropped")
+(defconstant +rec-gone-max+ 64 "the lines or ranges that may wait for a drop; one more, and every block is dropped")
 (defparameter *rec-gone-at* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
-  "the lines that wait for the drop of their blocks, by their first address")
+  "the lines or ranges that wait for the drop of their blocks, by their first address")
+(defparameter *rec-gone-len* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)
+  "the byte length of each waiting line or range in *REC-GONE-AT*")
 (defparameter *rec-gone-n* 0 "how many wait")
 (defparameter *rec-lines-gone* 0 "lines of guest code whose blocks were dropped for new code")
 (defparameter *rec-told* 0 "how many times REC-CODE-LINE-GONE was told of a line, held by a block or not")
@@ -566,7 +568,51 @@
          (rec-line-blocks (slot key at ,bytes ,ib) (setq held 1))
          (when (= held 1)
            (if (< *rec-gone-n* +rec-gone-max+)
-               (progn (setf (aref *rec-gone-at* *rec-gone-n*) at)
+               (progn (setf (aref *rec-gone-at* *rec-gone-n*) at
+                            (aref *rec-gone-len* *rec-gone-n*) ,bytes)
+                      (setq *rec-gone-n* (+ *rec-gone-n* 1))
+                      (setq *rec-stale* 1))
+               (rec-code-gone)))
+         (host-rec-unlock))
+       nil)
+
+     (defun rec-code-range-gone (a size)
+       "guest code in [A, A + SIZE) went (an OS's OS-CODE-GONE, under whatever lock it holds): when a block holds
+        some of it, the range waits for the drop before the next run (REC-DROP-STALE); SIZE 0 drops every block.
+        Blocks outside the range stay compiled and linked"
+       (declare (type u64 a size))
+       (when (= size 0)
+         (rec-code-gone)
+         (return-from rec-code-range-gone nil))
+       (let* ((end (if (> size (- #xFFFFFFFFFFFFFFFF a)) #xFFFFFFFFFFFFFFFF (+ a size)))
+              (len (- end a))
+              (held 0))
+         (declare (type u64 end len) (type u8 held))
+         (rec-lock)
+         (setq *rec-told* (wrap 32 (+ *rec-told* 1)))
+         (dotimes (i +rec-made-max+)
+           (let ((made (aref *rec-made-at* i)))
+             (declare (type u64 made))
+             (when (and (/= made 0) (>= (- made 1) (rec-line-from a ,ib)) (< (- made 1) end))
+               (setf (aref *rec-made-stale* i) 1))))
+         (cond ((= *rec-held* 0))
+               ((<= len ,(* 4 bytes))
+                (rec-line-blocks (slot key a len ,ib) (setq held 1)))
+               (t
+                (dotimes (j *rec-held*)
+                  (let* ((s (aref *rec-held-at* j))
+                         (tag (host-rec-tag *rec-tag* s)))
+                    (declare (type u32 s) (type u64 tag))
+                    (when (> tag 1)
+                      (let ((key (- tag 1)))
+                        (declare (type u64 key))
+                        (when (and (< key end) (> (wrap 64 (+ key (* ,ib (aref *rec-len* s)))) a))
+                          (setq held 1)
+                          (return))))))))
+         (when (= held 1)
+           (if (< *rec-gone-n* +rec-gone-max+)
+               (progn (setf (aref *rec-gone-at* *rec-gone-n*) a
+                            (aref *rec-gone-len* *rec-gone-n*) len)
                       (setq *rec-gone-n* (+ *rec-gone-n* 1))
                       (setq *rec-stale* 1))
                (rec-code-gone)))
@@ -574,20 +620,34 @@
        nil)
 
      (defun rec-drop-lines ()
-       "the blocks of the lines that wait dropped, and every cell that names one emptied (the other host threads
-        stopped, the translation lock held): the run loops fill cells with no list of who names whom, so the cells
-        given out are looked through, once for all the lines, from the lowest to the highest. A cell that names a
-        block between them that stays is emptied too, and the next run fills it again"
+       "the blocks of the lines and ranges that wait dropped, and every cell that names one emptied (the other host
+        threads stopped, the translation lock held): the run loops fill cells with no list of who names whom, so the
+        cells given out are looked through, once for all the entries, from the lowest to the highest. A cell that
+        names a block between them that stays is emptied too, and the next run fills it again"
        (let ((low #xFFFFFFFFFFFFFFFF) (high 0))
          (declare (type u64 low high))
          (dotimes (i *rec-gone-n*)
-           (let ((at (aref *rec-gone-at* i)))
-             (declare (type u64 at))
-             (rec-line-blocks (slot key at ,bytes ,ib)
-               (rec-drop key))
-             (setq low (min low (rec-line-from at ,ib)) high (max high (wrap 64 (+ at ,bytes)))
-                   *rec-lines-gone* (+ *rec-lines-gone* 1))))
-         (host-code-unlink low high (min *rec-cells* +code-links+)))
+           (let* ((at (aref *rec-gone-at* i))
+                  (len (aref *rec-gone-len* i))
+                  (end (if (> len (- #xFFFFFFFFFFFFFFFF at)) #xFFFFFFFFFFFFFFFF (+ at len))))
+             (declare (type u64 at len end))
+             (if (<= len ,bytes)
+                 (progn
+                   (rec-line-blocks (slot key at len ,ib)
+                     (rec-drop key))
+                   (setq *rec-lines-gone* (+ *rec-lines-gone* 1)))
+                 (dotimes (j *rec-held*)
+                   (let* ((s (aref *rec-held-at* j))
+                          (tag (aref *rec-tag* s)))
+                     (declare (type u32 s) (type u64 tag))
+                     (when (> tag 1)
+                       (let ((key (- tag 1)))
+                         (declare (type u64 key))
+                         (when (and (< key end) (> (wrap 64 (+ key (* ,ib (aref *rec-len* s)))) at))
+                           (rec-drop key)))))))
+             (setq low (min low (rec-line-from at ,ib)) high (max high end))))
+         (when (< low high)
+           (host-code-unlink low high (min *rec-cells* +code-links+))))
        (rec-unlink-dropped)
        nil)))
 
