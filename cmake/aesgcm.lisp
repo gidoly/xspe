@@ -8,7 +8,8 @@
 ;;;; :lib for src/core/crypto/aes-gcm.lisp.
 ;;;;
 ;;;; Native / fixed-model builds set *gcm-hw-static* = 1 (zero runtime feature check);
-;;;; dynamic / portable builds set *gcm-hw-static* = 0 (one-shot cached startup probe).
+;;;; dynamic / portable builds set *gcm-hw-static* = 0 (one-shot cached startup probe), and so does a build for a level
+;;;; of the ISA: no level names AES or PCLMULQDQ, and nearly every CPU of one has both.
 
 (in-package :core)
 
@@ -38,6 +39,11 @@
   (let ((host-sym (aesgcm-sym "HOST" :isa.x86)))
     (and host-sym (find-model host-sym nil)
          (not (eq (model-features host-sym) :all)))))
+
+(defun aesgcm-x86-asks-p ()
+  "True when the running program has to ask its CPU for the 128-bit kernel's instructions: the build is not for the CPU that
+   it is made on (XSPE_CPU_MODEL: a level, or a CPU by its name), so what HOST lacks the CPU may still have."
+  (not (eq (host-model-of :cpu) :native)))
 
 (defun aesgcm-x86-plan-authorized-p (plan model)
   "True when the build CPU model authorizes every :cpuid feature of PLAN's AES and CLMUL forms."
@@ -91,7 +97,7 @@
                 (member :pmull feats :test #'same-name-p))))))
 
 (defun aesgcm-emit-generated ()
-  (let ((kind 0) (static-dispatch 0) (req 0) (width 0) (pad 0) (bpv 0)
+  (let ((kind 0) (static-dispatch 0) (req 0) (width 0) (pad 0) (bpv 0) (asks nil)
         (b128e nil) (l128e 0) (b128d nil) (l128d 0)
         (b256e nil) (l256e 0) (b256d nil) (l256d 0)
         (x86-sym (aesgcm-sym "X86-EMIT-AES-GCM" :isa.x86))
@@ -109,7 +115,10 @@
                (setq p128 (aes-gcm-plan isa-sym model :rounds 10 :max-blocks-per-vec 1)))
              (unless (aesgcm-x86-plan-authorized-p p256 model)
                (setq p256 (aes-gcm-plan isa-sym model :rounds 14 :max-blocks-per-vec 1)))
-             (when (aesgcm-x86-plan-authorized-p p128 model)
+             (setq asks (and (not (and (aesgcm-x86-plan-authorized-p p128 model)
+                                       (aesgcm-x86-plan-authorized-p p256 model)))
+                             (aesgcm-x86-asks-p)))
+             (when (or asks (aesgcm-x86-plan-authorized-p p128 model))
                (let ((st (getf (getf p128 :kernel) :strategy)))
                  (setq bpv (getf st :blocks-per-vec 1)))
                (multiple-value-bind (c n r w pd) (funcall emit-fn p128 :encrypt t)
@@ -118,14 +127,14 @@
                (multiple-value-bind (c n r w pd) (funcall emit-fn p128 :encrypt nil)
                  (declare (ignore r w pd))
                  (when (and c (> n 0)) (setq b128d c l128d n))))
-             (when (aesgcm-x86-plan-authorized-p p256 model)
+             (when (or asks (aesgcm-x86-plan-authorized-p p256 model))
                (multiple-value-bind (c n r w pd) (funcall emit-fn p256 :encrypt t)
                  (declare (ignore r w pd))
                  (when (and c (> n 0)) (setq b256e c l256e n)))
                (multiple-value-bind (c n r w pd) (funcall emit-fn p256 :encrypt nil)
                  (declare (ignore r w pd))
                  (when (and c (> n 0)) (setq b256d c l256d n))))
-             (when (and (= kind 1) (aesgcm-x86-host-fixed-p))
+             (when (and (= kind 1) (not asks) (aesgcm-x86-host-fixed-p))
                (setq static-dispatch 1))))))
       ((and a64-sym (fboundp a64-sym))
        (let ((model (aesgcm-select-a64-model))
