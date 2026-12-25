@@ -842,10 +842,77 @@ uint64_t CTIL_N(host_sched_usec)(void)
 	return mono_ns() / UINT64_C(1000);
 }
 
-/* ---- guest memory: demand-committed VirtualAlloc / placeholders via VEH ---- */
+/* ---- guest memory: demand-committed raw ntdll VM / placeholders via VEH (#3645) ---- */
+
+static int win32_vm_query(const void *addr, MEMORY_BASIC_INFORMATION *mbi)
+{
+	const struct ctil_nt_raw_api *api = ctil_nt_raw_get();
+	if (ctil_nt_raw_vm_avail(api))
+		return ctil_nt_raw_vm_query(api, addr, mbi, sizeof *mbi, NULL) == 0;
+	return VirtualQuery(addr, mbi, sizeof *mbi) != 0;
+}
+
+static int win32_vm_protect(void *addr, SIZE_T size, DWORD new_prot, DWORD *old_prot)
+{
+	const struct ctil_nt_raw_api *api = ctil_nt_raw_get();
+	if (ctil_nt_raw_vm_avail(api))
+		return ctil_nt_raw_vm_protect(api, addr, size, new_prot, old_prot) == 0;
+	return VirtualProtect(addr, size, new_prot, old_prot) != 0;
+}
+
+static int win32_vm_commit(void *addr, SIZE_T size, DWORD prot)
+{
+	const struct ctil_nt_raw_api *api = ctil_nt_raw_get();
+	if (ctil_nt_raw_vm_avail(api)) {
+		void *b = addr;
+		SIZE_T s = size;
+		return ctil_nt_raw_vm_alloc(api, &b, &s, MEM_COMMIT, prot) == 0;
+	}
+	return VirtualAlloc(addr, size, MEM_COMMIT, prot) != NULL;
+}
+
+static int win32_vm_free(void *addr, SIZE_T size, DWORD free_type)
+{
+	const struct ctil_nt_raw_api *api = ctil_nt_raw_get();
+	if (ctil_nt_raw_vm_avail(api))
+		return ctil_nt_raw_vm_free(api, addr, size, free_type) == 0;
+	return VirtualFree(addr, size, free_type) != 0;
+}
+
+static void *win32_vm_alloc_ph(void *addr, SIZE_T size, ULONG alloc_type, ULONG prot)
+{
+	const struct ctil_nt_raw_api *api = ctil_nt_raw_get();
+	if (ctil_nt_raw_vm_ex_avail(api)) {
+		void *b = addr;
+		SIZE_T s = size;
+		return ctil_nt_raw_vm_alloc_ex(api, &b, &s, alloc_type, prot) == 0 ? b : NULL;
+	}
+	return p_va2 ? p_va2(NULL, addr, size, alloc_type, prot, NULL, 0) : NULL;
+}
+
+static int win32_vm_map_ph(HANDLE sec, void *addr, uint64_t off, SIZE_T size, ULONG alloc_type, ULONG prot)
+{
+	const struct ctil_nt_raw_api *api = ctil_nt_raw_get();
+	if (ctil_nt_raw_vm_ex_avail(api)) {
+		void *b = addr;
+		SIZE_T s = size;
+		return ctil_nt_raw_map_section_ex(api, sec, &b, off, &s, alloc_type, prot) == 0;
+	}
+	return p_mv3 ? p_mv3(sec, NULL, addr, off, size, alloc_type, prot, NULL, 0) != NULL : 0;
+}
+
+static int win32_vm_unmap_ph(void *addr, ULONG flags)
+{
+	const struct ctil_nt_raw_api *api = ctil_nt_raw_get();
+	if (ctil_nt_raw_vm_ex_avail(api))
+		return ctil_nt_raw_unmap_section_ex(api, addr, flags) == 0;
+	return p_uvex ? p_uvex(addr, flags) != 0 : 0;
+}
 
 static int mem_ph_ready(void)
 {
+	if (ctil_nt_raw_vm_ex_avail(ctil_nt_raw_get()))
+		return 1;
 	if (!ph_init_done) {
 		HMODULE kb = GetModuleHandleA("kernelbase.dll");
 		if (kb) {
@@ -889,16 +956,16 @@ static int try_commit_in(uintptr_t addr, uint8_t *base, uint64_t size, int has_p
 		chunk = 0x1000u;
 	}
 	AcquireSRWLockExclusive(&mem_commit_lock);
-	if (VirtualQuery((void *)pg4, &mbi, sizeof mbi)) {
+	if (win32_vm_query((void *)pg4, &mbi)) {
 		if (mbi.State == MEM_COMMIT) {
 			ok = (mbi.Protect & 0xFFu) == PAGE_NOACCESS ? -1 : 1;
 		} else if (!has_ph || mbi.Type == MEM_MAPPED || mbi.AllocationProtect == PAGE_READWRITE) {
-			ok = VirtualAlloc((void *)pg4, 0x1000u, MEM_COMMIT, PAGE_READWRITE) != NULL;
+			ok = win32_vm_commit((void *)pg4, 0x1000u, PAGE_READWRITE);
 		} else if (mbi.Type == MEM_PRIVATE && mbi.State == MEM_RESERVE && page >= lo && page + chunk <= hi) {
 			if (placeholder_needs_split(&mbi, page, chunk))
-				VirtualFree((void *)page, chunk, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
-			ok = p_va2(NULL, (void *)page, chunk, MEM_RESERVE | MEM_COMMIT | MEM_REPLACE_PLACEHOLDER,
-				   PAGE_READWRITE, NULL, 0) != NULL;
+				(void)win32_vm_free((void *)page, chunk, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
+			ok = win32_vm_alloc_ph((void *)page, chunk, MEM_RESERVE | MEM_COMMIT | MEM_REPLACE_PLACEHOLDER,
+					       PAGE_READWRITE) != NULL;
 		}
 	}
 	ReleaseSRWLockExclusive(&mem_commit_lock);
@@ -1019,11 +1086,11 @@ static int mem_xform_commit_page(uintptr_t pg4)
 	MEMORY_BASIC_INFORMATION mbi;
 	int ok = 0;
 	AcquireSRWLockExclusive(&mem_commit_lock);
-	if (VirtualQuery((void *)pg4, &mbi, sizeof mbi)) {
+	if (win32_vm_query((void *)pg4, &mbi)) {
 		if (mbi.State == MEM_COMMIT) {
 			DWORD old_prot = 0;
 			ok = ((mbi.Protect & 0xFFu) == PAGE_READWRITE) ||
-			     VirtualProtect((void *)pg4, 0x1000u, PAGE_READWRITE, &old_prot) != 0;
+			     win32_vm_protect((void *)pg4, 0x1000u, PAGE_READWRITE, &old_prot);
 		} else if (mbi.State == MEM_RESERVE) {
 			int in_ph = (mem_has_ph && CTIL_N(mem) && pg4 >= (uintptr_t)CTIL_N(mem) &&
 				     pg4 < (uintptr_t)CTIL_N(mem) + (uintptr_t)mem_alloc_bytes) ||
@@ -1033,16 +1100,16 @@ static int mem_xform_commit_page(uintptr_t pg4)
 				uintptr_t chunk = pg4 & ~(uintptr_t)0xFFFFu;
 				MEMORY_BASIC_INFORMATION cmbi;
 				int ready = 1;
-				if (VirtualQuery((void *)chunk, &cmbi, sizeof cmbi) &&
+				if (win32_vm_query((void *)chunk, &cmbi) &&
 				    cmbi.State == MEM_RESERVE &&
 				    placeholder_needs_split(&cmbi, chunk, 0x10000u))
-					ready = VirtualFree((void *)chunk, 0x10000u,
-							    MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER) != 0;
+					ready = win32_vm_free((void *)chunk, 0x10000u,
+							      MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
 				if (ready)
-					(void)p_va2(NULL, (void *)chunk, 0x10000u,
-						    MEM_RESERVE | MEM_REPLACE_PLACEHOLDER, PAGE_NOACCESS, NULL, 0);
+					(void)win32_vm_alloc_ph((void *)chunk, 0x10000u,
+								MEM_RESERVE | MEM_REPLACE_PLACEHOLDER, PAGE_NOACCESS);
 			}
-			ok = VirtualAlloc((void *)pg4, 0x1000u, MEM_COMMIT, PAGE_READWRITE) != NULL;
+			ok = win32_vm_commit((void *)pg4, 0x1000u, PAGE_READWRITE);
 		}
 	}
 	ReleaseSRWLockExclusive(&mem_commit_lock);
@@ -1121,7 +1188,7 @@ static void mem_ensure_committed_in(uintptr_t p, uintptr_t end, uint8_t *base, u
 	uintptr_t cur = p & ~(uintptr_t)0xFFFu;
 	while (cur < end) {
 		MEMORY_BASIC_INFORMATION mbi;
-		if (VirtualQuery((void *)cur, &mbi, sizeof mbi) && mbi.State == MEM_COMMIT) {
+		if (win32_vm_query((void *)cur, &mbi) && mbi.State == MEM_COMMIT) {
 			uintptr_t next = (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
 			cur = next > cur ? next : cur + 0x1000u;
 			continue;
@@ -1160,7 +1227,7 @@ static uint8_t *reserve_guest_space(uint64_t space_bytes, uint64_t *alloc_out, i
 	void *m = NULL;
 	int ph = 0;
 	if (mem_ph_ready() && (total & 0xFFFFu) == 0) {
-		m = p_va2(NULL, NULL, (SIZE_T)total, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, NULL, 0);
+		m = win32_vm_alloc_ph(NULL, (SIZE_T)total, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS);
 		if (m)
 			ph = 1;
 	}
@@ -1747,17 +1814,17 @@ static unsigned wmem_nshared;
 static void alias_clear_chunk(uint8_t *dst, const char *who)
 {
 	MEMORY_BASIC_INFORMATION mbi;
-	if (!VirtualQuery(dst, &mbi, sizeof mbi))
+	if (!win32_vm_query(dst, &mbi))
 		CTIL_TRAP_HOST("VirtualQuery of an alias chunk failed", who);
 	if (mbi.Type == MEM_MAPPED) {
-		if (!p_uvex(mbi.AllocationBase, MEM_PRESERVE_PLACEHOLDER))
+		if (!win32_vm_unmap_ph(mbi.AllocationBase, MEM_PRESERVE_PLACEHOLDER))
 			CTIL_TRAP_HOST("UnmapViewOfFileEx of an alias chunk failed", who);
 	} else if (mbi.Type == MEM_PRIVATE && (mbi.State == MEM_COMMIT || mbi.AllocationProtect == PAGE_READWRITE)) {
-		if (!VirtualFree(mbi.AllocationBase, 0x10000u, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER))
+		if (!win32_vm_free(mbi.AllocationBase, 0x10000u, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER))
 			CTIL_TRAP_HOST("VirtualFree of a private chunk for aliasing failed", who);
 	} else if (mbi.Type == MEM_PRIVATE && mbi.State == MEM_RESERVE) {
 		if (placeholder_needs_split(&mbi, (uintptr_t)dst, 0x10000u)) {
-			if (!VirtualFree(dst, 0x10000u, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER))
+			if (!win32_vm_free(dst, 0x10000u, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER))
 				CTIL_TRAP_HOST("VirtualFree split placeholder failed", who);
 		}
 	}
@@ -1770,7 +1837,7 @@ static void alias_map_chunks(uint8_t *base, uint64_t to, uint64_t size, HANDLE s
 	for (chunk = 0; chunk < size; chunk += 0x10000u) {
 		uint8_t *dst = base + to + chunk;
 		alias_clear_chunk(dst, who);
-		if (!p_mv3(sec, NULL, dst, off + chunk, 0x10000u, MEM_REPLACE_PLACEHOLDER, PAGE_READWRITE, NULL, 0))
+		if (!win32_vm_map_ph(sec, dst, off + chunk, 0x10000u, MEM_REPLACE_PLACEHOLDER, PAGE_READWRITE))
 			CTIL_TRAP_HOST("MapViewOfFile3 of an alias failed", who);
 	}
 	ReleaseSRWLockExclusive(&mem_commit_lock);
@@ -2081,19 +2148,17 @@ static int mem_try_map_cow_chunk(HANDLE sec, uint8_t *dst, uint64_t off)
 	MEMORY_BASIC_INFORMATION mbi;
 	int ok = 0;
 	AcquireSRWLockExclusive(&mem_commit_lock);
-	if (VirtualQuery(dst, &mbi, sizeof mbi)) {
+	if (win32_vm_query(dst, &mbi)) {
 		if (mbi.Type == MEM_PRIVATE && mbi.State == MEM_RESERVE && mbi.AllocationProtect == PAGE_NOACCESS) {
 			int ready = 1;
 			if (placeholder_needs_split(&mbi, (uintptr_t)dst, 0x10000u))
-				ready = VirtualFree(dst, 0x10000u, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER) != 0;
+				ready = win32_vm_free(dst, 0x10000u, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
 			if (ready)
-				ok = p_mv3(sec, NULL, dst, off, 0x10000u, MEM_REPLACE_PLACEHOLDER, PAGE_WRITECOPY, NULL,
-					   0) != NULL;
+				ok = win32_vm_map_ph(sec, dst, off, 0x10000u, MEM_REPLACE_PLACEHOLDER, PAGE_WRITECOPY);
 		} else if (mbi.Type == MEM_MAPPED && mbi.AllocationProtect == PAGE_WRITECOPY &&
 			   mbi.AllocationBase == (void *)dst) {
-			if (p_uvex(dst, MEM_PRESERVE_PLACEHOLDER))
-				ok = p_mv3(sec, NULL, dst, off, 0x10000u, MEM_REPLACE_PLACEHOLDER, PAGE_WRITECOPY, NULL,
-					   0) != NULL;
+			if (win32_vm_unmap_ph(dst, MEM_PRESERVE_PLACEHOLDER))
+				ok = win32_vm_map_ph(sec, dst, off, 0x10000u, MEM_REPLACE_PLACEHOLDER, PAGE_WRITECOPY);
 		}
 	}
 	ReleaseSRWLockExclusive(&mem_commit_lock);
@@ -4285,14 +4350,14 @@ static void mem_reset_zero(void)
 		uint64_t off = 0;
 		while (off < (uint64_t)CTIL_MEM_SIZE) {
 			MEMORY_BASIC_INFORMATION mbi;
-			if (!VirtualQuery(CTIL_N(mem) + off, &mbi, sizeof mbi))
+			if (!win32_vm_query(CTIL_N(mem) + off, &mbi))
 				break;
 			if (mbi.Type == MEM_MAPPED) {
-				p_uvex(mbi.AllocationBase, MEM_PRESERVE_PLACEHOLDER);
+				(void)win32_vm_unmap_ph(mbi.AllocationBase, MEM_PRESERVE_PLACEHOLDER);
 				off = (uint64_t)((uintptr_t)mbi.AllocationBase - (uintptr_t)CTIL_N(mem)) + 0x10000u;
 			} else if (mbi.Type == MEM_PRIVATE &&
 				   (mbi.State == MEM_COMMIT || mbi.AllocationProtect == PAGE_READWRITE)) {
-				VirtualFree(mbi.AllocationBase, 0x10000u, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
+				(void)win32_vm_free(mbi.AllocationBase, 0x10000u, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
 				off = (uint64_t)((uintptr_t)mbi.AllocationBase - (uintptr_t)CTIL_N(mem)) + 0x10000u;
 			} else {
 				off = (uint64_t)((uintptr_t)mbi.BaseAddress + mbi.RegionSize -
@@ -5221,7 +5286,7 @@ static LONG CALLBACK guard_fault(EXCEPTION_POINTERS *ep)
 		return EXCEPTION_CONTINUE_SEARCH;
 	}
 	/* Only handle committed PAGE_NOACCESS pages; let uncommitted pages fall through to mem_veh. */
-	if (!VirtualQuery((LPCVOID)fault_addr, &mbi, sizeof mbi) ||
+	if (!win32_vm_query((LPCVOID)fault_addr, &mbi) ||
 	    mbi.State != MEM_COMMIT || (mbi.Protect & 0xFFu) != PAGE_NOACCESS)
 		return EXCEPTION_CONTINUE_SEARCH;
 	last_err = GetLastError();
@@ -5249,7 +5314,7 @@ static int guard_restore_rw(uintptr_t start, uintptr_t end, uint32_t page)
 		MEMORY_BASIC_INFORMATION mbi;
 		uintptr_t next;
 		DWORD old_prot = 0;
-		if (!VirtualQuery((void *)cur, &mbi, sizeof mbi))
+		if (!win32_vm_query((void *)cur, &mbi))
 			return -1;
 		next = (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
 		if (next > end)
@@ -5257,7 +5322,7 @@ static int guard_restore_rw(uintptr_t start, uintptr_t end, uint32_t page)
 		if (next <= cur)
 			next = cur + page;
 		if (mbi.State == MEM_COMMIT) {
-			if (!VirtualProtect((void *)cur, (SIZE_T)(next - cur), PAGE_READWRITE, &old_prot))
+			if (!win32_vm_protect((void *)cur, (SIZE_T)(next - cur), PAGE_READWRITE, &old_prot))
 				return -1;
 		}
 		cur = next;
@@ -5332,7 +5397,7 @@ static int32_t guard_range(uint8_t *base, uint64_t alloc_bytes, int has_ph, uint
 			MEMORY_BASIC_INFORMATION mbi;
 			uintptr_t run_end;
 			DWORD old_prot = 0;
-			if (!VirtualQuery((void *)p, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT) {
+			if (!win32_vm_query((void *)p, &mbi) || mbi.State != MEM_COMMIT) {
 				guard_rollback_pages(start, (uint64_t)(p - start) / page, page, changed);
 				if (changed != stack_changed)
 					free(changed);
@@ -5345,7 +5410,7 @@ static int32_t guard_range(uint8_t *base, uint64_t alloc_bytes, int has_ph, uint
 				run_end = p + page;
 			if ((mbi.Protect & 0xFFu) != PAGE_NOACCESS) {
 				uint64_t idx, idx_end;
-				if (!VirtualProtect((void *)p, (SIZE_T)(run_end - p), PAGE_NOACCESS, &old_prot)) {
+				if (!win32_vm_protect((void *)p, (SIZE_T)(run_end - p), PAGE_NOACCESS, &old_prot)) {
 					guard_rollback_pages(start, (uint64_t)(p - start) / page, page, changed);
 					if (changed != stack_changed)
 						free(changed);

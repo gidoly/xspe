@@ -130,6 +130,14 @@ elseif(WIN32)
     add_test(NAME hostisa_nt_raw COMMAND hostisa_nt_raw)
     set_tests_properties(hostisa_nt_raw PROPERTIES TIMEOUT 30)
 
+    add_executable(hostisa_nt_raw_vm ${CMAKE_CURRENT_LIST_DIR}/nt_raw_vm.c)
+    target_compile_options(hostisa_nt_raw_vm PRIVATE -std=c99 -O2 -Wall -Wextra -Werror)
+    target_include_directories(hostisa_nt_raw_vm PRIVATE ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32)
+    add_test(NAME hostisa_nt_raw_vm COMMAND hostisa_nt_raw_vm)
+    set_tests_properties(hostisa_nt_raw_vm PROPERTIES TIMEOUT 30)
+    add_test(NAME hostisa_nt_raw_vm_perf COMMAND hostisa_nt_raw_vm --bench)
+    set_tests_properties(hostisa_nt_raw_vm_perf PROPERTIES LABELS perf TIMEOUT 60)
+
     add_executable(hostisa_win32_unicode ${CMAKE_CURRENT_LIST_DIR}/win32_unicode.c
         ${PROJECT_SOURCE_DIR}/tools/ctil/resolute/win32/win32.c)
     target_compile_definitions(hostisa_win32_unicode PRIVATE CTIL_NO_MAIN CTIL_PREFIX=wuni CTIL_AUDIO_NONE CTIL_WINDOW_NO_VULKAN)
