@@ -1,0 +1,8 @@
+concplan: desktop=:THREAD 2core=:THREAD lv2=:FIBER det=:FIBER 1core=:FIBER dos=:FIBER
+threaded-40: ok periods=40 syncs=3
+drain-and-restart: ok
+deterministic: thread=0 syncs=0
+one-core: thread=0
+sound: the staging area is full, no sound is heard
+lib_sound_stream: PASS
+[exit 0]

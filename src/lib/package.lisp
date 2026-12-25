@@ -123,7 +123,13 @@
     #:hid-path-forced #:hid-build-prop #:*hid-set1* #:hid-set1-inverse #:*hid-set1-replies* #:hid-set1-step #:hid-pad-kbd-table
     #:hid-pad-kbd-refusal #:hid-keypad-bits #:hid-pad-kbd-byte #:hid-pad-guest-bit
     ;; a machine's sound output, declared (sound.lisp)
-    #:define-machine-sound #:define-sound-out #:sound-frame #:sound-frames-restart #:*sound-periods*
+    #:+sound-block-frames+ #:+sound-block-bytes+ #:+sound-blocks+
+    #:define-machine-sound #:define-sound-out #:define-sound-stream
+    #:sound-frame #:sound-frames-restart #:sound-flush-block #:sound-stream-sync
+    #:*sound-periods* #:*sound-slot* #:*sound-queued*
+    #:lib-sound-out #:lib-sound-out-push #:lib-sound-out-sync #:lib-sound-out-thread-start
+    #:lib-sound-out-stream-reset #:*lib-sound-out-thread* #:*lib-sound-out-submitted*
+    #:*lib-sound-out-completed* #:*lib-sound-out-syncs* #:*lib-sound-out-in-flight*
     ;; the audio state's output: the host's ring, AUDIO-PUT's stream (audout.lisp)
     #:host-audio-info #:host-audio-open #:host-audio-commit #:host-audio-played #:host-audio-wait #:aout-start #:aout-pos #:aout-synth-chip #:aout-synth-notes #:syn-release #:*ref-synth-chip* #:*ref-synth-log* #:host-synth-open #:host-synth-write #:host-synth-pending #:aout-dropped #:aout-rate #:aout-interp #:aout-rule #:aout-frame
     #:*ref-aout-rate* #:*ref-aout-interp* #:*ref-aout-native* #:*ref-aout-frames* #:*ref-aout-commits*

@@ -44,34 +44,122 @@
 
 ;;; ---- the frames ---------------------------------------------------------------------------------------
 
+(defconstant +sound-block-frames+ 256 "stereo f32 frames per host audio block")
+(defconstant +sound-block-bytes+ 2048 "bytes per 256-frame stereo f32 block")
+(defconstant +sound-blocks+ 16 "staging blocks in the multi-buffer pool when :sched + :threads-host are active")
+
 (declaim (type u32 *sound-block* *sound-at*) (type u64 *sound-periods*))
-(defparameter *sound-block* 0 "256 stereo f32 frames in staging memory, big-endian; 0 before the first, 1 when there was no room")
+(defparameter *sound-block* 0 "256 stereo f32 frames in staging memory, big-endian (or base of 16-block pool); 0 before the first, 1 when there was no room")
 (defparameter *sound-at* 0 "the frames in it")
 (defparameter *sound-periods* 0)
 
-(defun sound-frame (left right)
-  "one 48 kHz frame to the host, each side an f32 of -1 to 1, in blocks of 256; none without a block"
-  (declare (type single-float left right))
-  (when (= *sound-block* 0)
-    (setq *sound-block* (stage-alloc 2048))
-    (when (= *sound-block* 0)
-      (setq *sound-block* 1)            ; no address: so it is asked for once, and said once
-      (say 0 "sound: the staging area is full, no sound is heard")))
-  (when (> *sound-block* 1)
-    (let ((ea (+ *sound-block* (* 8 *sound-at*))))
-      (declare (type u32 ea))
-      (mem-write 32 ea (f32-bits left))
-      (mem-write 32 (+ ea 4) (f32-bits right)))
-    (setq *sound-at* (+ *sound-at* 1))
-    (when (>= *sound-at* 256)
-      (host-audio-block 0 *sound-block* 2 #x3F800000)
-      (host-audio-period *sound-periods*)
-      (setq *sound-periods* (+ *sound-periods* 1) *sound-at* 0)))
-  nil)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun sound-stream-available-p ()
+    "T when :SCHED, CORE:DEFUNIT, SCHED:DEFINE-UNIT-STREAM, and :THREADS-HOST are all present."
+    (let* ((sched (find-package :sched))
+           (def-stm (and sched (find-symbol "DEFINE-UNIT-STREAM" sched)))
+           (def-u (find-symbol "DEFUNIT" :core)))
+      (and def-stm (fboundp def-stm)
+           def-u (fboundp def-u)
+           (member :threads-host (core::build-features))
+           t))))
 
-(defun sound-frames-restart ()
-  (setq *sound-at* 0 *sound-periods* 0)
-  nil)
+(defmacro define-sound-stream ()
+  "When :SCHED + CORE:DEFUNIT + SCHED:DEFINE-UNIT-STREAM + :THREADS-HOST are present, declare the
+   LIB-SOUND-OUT :stream unit (16 x 2048-byte staging pool, batch 4, :role :io-wait) and route
+   SOUND-FRAME / SOUND-FRAMES-RESTART through it. Expands to NIL on non-:sched / non-:threads-host builds."
+  (when (sound-stream-available-p)
+    (let* ((sched (find-package :sched))
+           (def-stm (find-symbol "DEFINE-UNIT-STREAM" sched))
+           (def-u (find-symbol "DEFUNIT" :core)))
+      `(progn
+         (declaim (type u32 *sound-slot* *sound-queued*))
+         (defparameter *sound-slot* 0 "current block index in the 16-block staging pool")
+         (defparameter *sound-queued* 0 "staging blocks pushed since last sync (ring-reuse guard)")
+         (defun sound-flush-block (ea period)
+           "flush one completed 256-frame stereo f32 staging block to the host audio sink"
+           (declare (type u64 ea period))
+           (host-audio-block 0 (wrap 32 ea) 2 #x3F800000)
+           (host-audio-period period)
+           nil)
+         (eval-when (:compile-toplevel :load-toplevel :execute)
+           (let ((*package* (find-package :lib)))
+             (funcall (find-symbol "UNIT-DECLARE" :core) 'lib-sound-out
+                      '(:body sound-flush-block :items 16 :batch 4 :arity 2
+                        :role :io-wait :work-ns 35000 :switches 1
+                        :writes (pcm)
+                        :syncs ((audio-period :wait-ns 12000 :late-weight 3))))))
+         (,def-stm lib-sound-out)
+         (defun sound-stream-sync ()
+           "drain all in-flight sound blocks and reset the ring-reuse counter"
+           (lib-sound-out-sync)
+           (setq *sound-queued* 0)
+           nil)
+         (defun sound-frame (left right)
+           "one 48 kHz frame to the host, each side an f32 of -1 to 1, in blocks of 256 over a 16-block staging pool"
+           (declare (type single-float left right))
+           (when (= *sound-block* 0)
+             (setq *sound-block* (stage-alloc (* +sound-blocks+ +sound-block-bytes+))
+                   *sound-slot* 0
+                   *sound-queued* 0)
+             (when (= *sound-block* 0)
+               (setq *sound-block* 1)            ; no address: so it is asked for once, and said once
+               (say 0 "sound: the staging area is full, no sound is heard")))
+           (when (> *sound-block* 1)
+             (when (and (= *sound-at* 0) (>= *sound-queued* +sound-blocks+))
+               (lib-sound-out-sync)
+               (setq *sound-queued* 0))
+             (let* ((base (+ *sound-block* (* *sound-slot* +sound-block-bytes+)))
+                    (ea (+ base (* 8 *sound-at*))))
+               (declare (type u32 base ea))
+               (mem-write 32 ea (f32-bits left))
+               (mem-write 32 (+ ea 4) (f32-bits right))
+               (setq *sound-at* (+ *sound-at* 1))
+               (when (>= *sound-at* +sound-block-frames+)
+                 (let ((ea64 base)
+                       (per *sound-periods*))
+                   (declare (type u64 ea64 per))
+                   (setq *sound-periods* (+ *sound-periods* 1)
+                         *sound-at* 0
+                         *sound-slot* (logand (+ *sound-slot* 1) (- +sound-blocks+ 1))
+                         *sound-queued* (+ *sound-queued* 1))
+                   (lib-sound-out-push ea64 per)))))
+           nil)
+         (defun sound-frames-restart ()
+           (lib-sound-out-sync)
+           (setq *sound-at* 0 *sound-slot* 0 *sound-queued* 0 *sound-periods* 0)
+           nil)))))
+
+(defmacro %sound-init-frames ()
+  (if (sound-stream-available-p)
+      '(define-sound-stream)
+      '(progn
+         (defun sound-stream-sync () nil)
+         (defun sound-frame (left right)
+           "one 48 kHz frame to the host, each side an f32 of -1 to 1, in blocks of 256; none without a block"
+           (declare (type single-float left right))
+           (when (= *sound-block* 0)
+             (setq *sound-block* (stage-alloc +sound-block-bytes+))
+             (when (= *sound-block* 0)
+               (setq *sound-block* 1)            ; no address: so it is asked for once, and said once
+               (say 0 "sound: the staging area is full, no sound is heard")))
+           (when (> *sound-block* 1)
+             (let ((ea (+ *sound-block* (* 8 *sound-at*))))
+               (declare (type u32 ea))
+               (mem-write 32 ea (f32-bits left))
+               (mem-write 32 (+ ea 4) (f32-bits right)))
+             (setq *sound-at* (+ *sound-at* 1))
+             (when (>= *sound-at* +sound-block-frames+)
+               (host-audio-block 0 *sound-block* 2 #x3F800000)
+               (host-audio-period *sound-periods*)
+               (setq *sound-periods* (+ *sound-periods* 1) *sound-at* 0)))
+           nil)
+         (defun sound-frames-restart ()
+           (setq *sound-at* 0 *sound-periods* 0)
+           nil))))
+
+(declaim (notinline sound-frame sound-frames-restart sound-stream-sync))
+(%sound-init-frames)
 
 ;;; ---- the machine --------------------------------------------------------------------------------------
 

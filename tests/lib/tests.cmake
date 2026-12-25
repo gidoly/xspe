@@ -506,6 +506,21 @@ xspe_eval_test(lib_sched ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/sche
 # a machine's sound with no room for its block in the staging area (src/lib/sound.lisp): said, and nothing is written
 xspe_eval_test(lib_sound_full ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/soundcatch.lisp
     ${CMAKE_CURRENT_LIST_DIR}/soundfull.lisp)
+# LIB:LIB-SOUND-OUT :STREAM unit (src/lib/sound.lisp) + CORE:CONCPLAN across desktop/2core/1core/dos/lv2
+set(lib_sound_stream_sched)
+foreach(f package hosts table hooks conc wait run host)
+    list(APPEND lib_sound_stream_sched ${PROJECT_SOURCE_DIR}/src/core/sched/${f}.lisp)
+endforeach()
+xspe_eval_test(lib_sound_stream ${XSPE_CORE} ${PROJECT_SOURCE_DIR}/src/core/cputopo.lisp
+    ${PROJECT_SOURCE_DIR}/src/isel/package.lisp ${XSPE_CORE_GRV} ${PROJECT_SOURCE_DIR}/src/isel/hostisa.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/cpu.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/platform/unix.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/platform/dos.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/platform/lv2.lisp
+    ${PROJECT_SOURCE_DIR}/src/hostisa/conc.lisp
+    ${PROJECT_SOURCE_DIR}/tests/core/unitwinbuild.lisp ${XSPE_LIB} ${lib_sound_stream_sched}
+    ${XSPE_CORE_DEVREG} ${XSPE_CORE_UNIT} ${XSPE_CORE_UNIT_WINDOWS}
+    ${CMAKE_CURRENT_LIST_DIR}/soundstream.lisp)
 # arch-neutral periodic runtime profiling counters (src/lib/prof.lisp)
 xspe_eval_test(lib_prof ${XSPE_CORE} ${XSPE_LIB} ${CMAKE_CURRENT_LIST_DIR}/prof.lisp)
 # declarative opt-in subsystem time buckets (--stats-time, src/lib/timebuck.lisp): evaluated
