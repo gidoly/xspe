@@ -124,6 +124,28 @@ ok present-draw shifted attr 0 offset
 ok present-draw bound shifted vb size
 ok present-draw skips unshiftable spread
 ok present-draw unshiftable reason 3
+ok max-vertex direct first+count
+ok vb-span >1MiB direct stages exact need
+ok vb-span >1MiB direct does not cut
+ok max-vertex indexed skips restart sentinel
+ok max-vertex indexed u16 max+1
+ok max-vertex indexed read once
+ok max-vertex indexed ibmax cache hit
+ok max-vertex indexed ibmax zero extra reads
+ok max-vertex unreadable IB returns 0
+ok vb-span unknown max-v clamps to 1 MiB
+ok vb-span unknown max-v counts cut
+ok vb-span genuine >1 MiB clamps
+ok vb-span genuine >1 MiB counts cut
+ok present-draw >1MiB bounded succeeds
+ok present-draw >1MiB copies only IB + 256B VB0
+ok present-draw >1MiB staged vb0 exact size
+ok present-draw >1MiB unused vb1 skipped
+ok present-draw >1MiB bound vb0 exact size
+ok present-draw >1MiB zero spurious cuts
+ok present-draw >1MiB large attr offset succeeds
+ok present-draw >1MiB large attr offset staged 4176B
+ok present-draw >1MiB large attr offset bound 80B
 ok pbm empty misses
 ok pbm add 2 pages no overflow
 ok pbm hits page 0

@@ -553,7 +553,128 @@
                  (check "present-draw skips unshiftable spread" (present-draw p g (pr-vs p) (pr-fs p)) 0)
                  (check "present-draw unshiftable reason 3" *present-draw-why* 3)
                  (setf (gfx-ref g vertex-attribute 1 enable) 0))
-            (setf (symbol-function 'present-guest-put) orig-put))))
+            (setf (symbol-function 'present-guest-put) orig-put)))
+
+        ;; 12f. Issue #4221 item 4: bounded vertex-buffer staging past 1 MiB & unused-binding skipping
+        (let ((orig-put (symbol-function 'present-guest-put))
+              (orig-get (symbol-function 'present-guest-get))
+              (get-calls 0)
+              (put-bytes 0)
+              (put-calls 0)
+              (idx-u16 (make-array 6 :element-type '(unsigned-byte 16)
+                                     :initial-contents '(2 7 3 #xFFFF 5 4))))
+          (unwind-protect
+               (progn
+                 (setf (symbol-function 'present-guest-put)
+                       (lambda (at addr bytes)
+                         (declare (type u32 at bytes) (type u64 addr) (ignorable at))
+                         (setq put-calls (+ put-calls 1)
+                               put-bytes (+ put-bytes bytes))
+                         (if (and (/= addr 0) (<= bytes +present-vb-most+)) 1 0))
+                       (symbol-function 'present-guest-get)
+                       (lambda (addr bytes)
+                         (declare (type u64 addr) (type u32 bytes))
+                         (setq get-calls (+ get-calls 1))
+                         (cond ((= addr #x5000)
+                                (dotimes (k (min 6 (floor bytes 2)))
+                                  (let ((v (aref idx-u16 k)))
+                                    (setf (aref *present-idx-scratch* (* 2 k)) (logand v #xFF)
+                                          (aref *present-idx-scratch* (+ (* 2 k) 1)) (ash v -8))))
+                                1)
+                               (t 0))))
+                 (present-bufcache-reset-ring)
+                 (present-ibmax-invalidate)
+                 (setq *present-input-cut* 0 *present-input-cut-said* 1)
+
+                 ;; Direct draw max-vertex and bounded span on >1 MiB VB
+                 (setup-valid-draw)
+                 (setf (gfx-ref g draw kind) (gfx-code draw-kind direct)
+                       (gfx-ref g draw first) 2
+                       (gfx-ref g draw count) 6
+                       (gfx-ref g vertex-binding 0 stride) 32
+                       (gfx-ref g vertex-buffer 0 size) #x400000)
+                 (check "max-vertex direct first+count" (present-draw-max-vertex p g) 8)
+                 (check "vb-span >1MiB direct stages exact need" (present-stage-vb-span g 0 8) 256)
+                 (check "vb-span >1MiB direct does not cut" *present-input-cut* 0)
+
+                 ;; Indexed draw max-vertex with restart sentinel skipped + ibmax caching when restart=0
+                 (setf (gfx-ref g draw kind) (gfx-code draw-kind indexed)
+                       (gfx-ref g index address) #x5000
+                       (gfx-ref g index size) 12
+                       (gfx-ref g index type) (gfx-code index-type uint16)
+                       (gfx-ref g draw first) 0
+                       (gfx-ref g draw count) 6
+                       (gfx-ref g draw vertex-offset) 4
+                       (gfx-ref g primitive restart) 1
+                       (gfx-ref g primitive restart-index) #xFFFF)
+                 (check "max-vertex indexed skips restart sentinel" (present-draw-max-vertex p g) 12)
+                 ;; Without restart, #xFFFF is included and cached in present-ibmax
+                 (setf (gfx-ref g primitive restart) 0
+                       (gfx-ref g draw count) 3
+                       (gfx-ref g draw vertex-offset) 0)
+                 (setq get-calls 0)
+                 (check "max-vertex indexed u16 max+1" (present-draw-max-vertex p g) 8)
+                 (check "max-vertex indexed read once" get-calls 1)
+                 (check "max-vertex indexed ibmax cache hit" (present-draw-max-vertex p g) 8)
+                 (check "max-vertex indexed ibmax zero extra reads" get-calls 1)
+
+                 ;; Fallback to 0 when guest indices cannot be read -> falls back to 1 MiB cap + cut
+                 (setf (gfx-ref g index address) #x9999)
+                 (check "max-vertex unreadable IB returns 0" (present-draw-max-vertex p g) 0)
+                 (check "vb-span unknown max-v clamps to 1 MiB" (present-stage-vb-span g 0 0) +present-vb-most+)
+                 (check "vb-span unknown max-v counts cut" *present-input-cut* 1)
+
+                 ;; Genuine need > 1 MiB clamps to 1 MiB and counts cut
+                 (setf (gfx-ref g vertex-binding 0 stride) 256)
+                 (check "vb-span genuine >1 MiB clamps" (present-stage-vb-span g 0 8192) +present-vb-most+)
+                 (check "vb-span genuine >1 MiB counts cut" *present-input-cut* 2)
+
+                 ;; End-to-end present-draw: 4 MiB VB0 (indexed, 8 verts x 32B = 256B) + unused 4 MiB VB1 skipped
+                 (setup-valid-draw)
+                 (present-bufcache-reset-ring)
+                 (present-ibmax-invalidate)
+                 (setf (pr-upload p) 0)
+                 (setq *present-input-cut* 0 put-calls 0 put-bytes 0)
+                 (setf (gfx-ref g draw kind) (gfx-code draw-kind indexed)
+                       (gfx-ref g index address) #x5000
+                       (gfx-ref g index size) 12
+                       (gfx-ref g index type) (gfx-code index-type uint16)
+                       (gfx-ref g draw first) 0
+                       (gfx-ref g draw count) 3
+                       (gfx-ref g draw vertex-offset) 0
+                       (gfx-ref g vertex-binding count) 2
+                       (gfx-ref g vertex-binding 0 stride) 32
+                       (gfx-ref g vertex-buffer 0 address) #x20000
+                       (gfx-ref g vertex-buffer 0 size) #x400000
+                       (gfx-ref g vertex-binding 1 stride) 32
+                       (gfx-ref g vertex-buffer 1 address) #x30000
+                       (gfx-ref g vertex-buffer 1 size) #x400000)
+                 (check "present-draw >1MiB bounded succeeds" (present-draw p g (pr-vs p) (pr-fs p)) 1)
+                 ;; Only 6B IB + 256B VB0 = 262B copied (NOT 2 x 1 MiB); unused VB1 skipped completely
+                 (check "present-draw >1MiB copies only IB + 256B VB0" put-bytes 262)
+                 (check "present-draw >1MiB staged vb0 exact size" (aref (pr-vb-staged p) 0) 256)
+                 (check "present-draw >1MiB unused vb1 skipped" (aref (pr-vb-staged p) 1) 0)
+                 (check "present-draw >1MiB bound vb0 exact size" (gfx-ref mg vertex-buffer 0 size) 256)
+                 (check "present-draw >1MiB zero spurious cuts" *present-input-cut* 0)
+
+                 ;; End-to-end present-draw: >1 MiB VB with large attribute offset (4096 > 2047)
+                 (setup-valid-draw)
+                 (present-bufcache-reset-ring)
+                 (setf (pr-upload p) 0)
+                 (setq put-bytes 0)
+                 (setf (gfx-ref g draw kind) (gfx-code draw-kind direct)
+                       (gfx-ref g draw first) 0
+                       (gfx-ref g draw count) 3
+                       (gfx-ref g vertex-binding 0 stride) 32
+                       (gfx-ref g vertex-buffer 0 address) #x40000
+                       (gfx-ref g vertex-buffer 0 size) #x400000
+                       (gfx-ref g vertex-attribute 0 offset) 4096)
+                 (check "present-draw >1MiB large attr offset succeeds" (present-draw p g (pr-vs p) (pr-fs p)) 1)
+                 ;; attr-need = 2*32 + 4096 + 16 = 4176 bytes staged; shifted by 4096 -> 80 bytes bound
+                 (check "present-draw >1MiB large attr offset staged 4176B" put-bytes 4176)
+                 (check "present-draw >1MiB large attr offset bound 80B" (gfx-ref mg vertex-buffer 0 size) 80))
+            (setf (symbol-function 'present-guest-put) orig-put
+                  (symbol-function 'present-guest-get) orig-get))))
 
       ;; 13. Wave 6 primitives: 4096-bit page-hash bitmap, per-pass RT tmemo, and cached u8 index widening
       (let ((bm (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0)))
