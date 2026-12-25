@@ -92,6 +92,22 @@
 ;; at most half full, where a hit takes 1.5 probes on average; a full table
 ;; drops every block, as a full region does
 (defconstant +rec-held-max+ (ash +rec-slots+ -1))
+;; L1-resident direct-mapped indirect-branch target cache (IBTC): 2048 x u64 = 16 KiB.
+;; Each 64-bit word packs (tag[63:36] | entry[35:7] | len[6:0]) for single-load atomic
+;; lookup on polymorphic RET/BLR/BR probes without touching the 4 main hash-table arrays.
+(defconstant +rec-ibtc-bits+ 11)
+(defconstant +rec-ibtc-size+ (ash 1 +rec-ibtc-bits+))
+(declaim (type (simple-array u64 (2048)) *rec-ibtc*))
+(defparameter *rec-ibtc* (make-array +rec-ibtc-size+ :element-type 'u64 :initial-element 0)
+  "L1 direct-mapped indirect-branch target cache (packed tag|entry|len, 0 empty)")
+
+(defun rec-ibtc-entries ()
+  "count of currently populated slots in *rec-ibtc*"
+  (let ((n 0))
+    (declare (type u32 n))
+    (dotimes (i +rec-ibtc-size+ n)
+      (unless (= (aref *rec-ibtc* i) 0)
+        (setq n (+ n 1))))))
 
 (defmacro define-rec-table ()
   "the block table's SoA arrays (logical +rec-slots+ elements, channel-decorrelated via core:dram-decorrelated-length)"
@@ -266,6 +282,8 @@
             (aref *rec-slot-in-head* s) 0)))
   (dotimes (c (min *rec-cells* +code-links+))
     (setf (aref *rec-cell-to* c) 0))
+  (dotimes (i +rec-ibtc-size+)
+    (setf (aref *rec-ibtc* i) 0))
   (setq *rec-cleared* (wrap 64 (+ *rec-cleared* *rec-held*)))
   (setq *rec-held* 0 *rec-cells* 0 *rec-cells-once* 0 *rec-gen* (wrap 32 (+ *rec-gen* 1))
         *rec-unlinks-due* 0 *rec-dropped-qn* 0 *rec-dropped-overflow* 0)
@@ -284,7 +302,8 @@
   (let ((slot (rec-slot key)))
     (declare (type u32 slot))
     (when (= (aref *rec-tag* slot) (wrap 64 (+ key 1)))
-      (setf (aref *rec-tag* slot) 1)
+      (setf (aref *rec-tag* slot) 1
+            (aref *rec-ibtc* (logand (ash key (- (rec-slot-shift))) (- +rec-ibtc-size+ 1))) 0)
       (setq *rec-unlinks-due* 1)
       (when (= *rec-dropped-overflow* 0)
         (if (< *rec-dropped-qn* +rec-dropped-cap+)

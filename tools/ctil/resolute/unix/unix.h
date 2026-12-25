@@ -307,6 +307,7 @@ static inline uint64_t CTIL_N(host_rec_tags_at)(const uint64_t *tags) { return (
 static inline uint64_t CTIL_N(host_rec_entries_at)(const uint32_t *e) { return (uint64_t)(uintptr_t)e; }
 static inline uint64_t CTIL_N(host_rec_u32_at)(const uint32_t *p) { return (uint64_t)(uintptr_t)p; }
 static inline uint64_t CTIL_N(host_rec_bytes_at)(const uint8_t *b) { return (uint64_t)(uintptr_t)b; }
+static inline uint64_t CTIL_N(host_rec_ibtc_at)(const uint64_t *ibtc) { return (uint64_t)(uintptr_t)ibtc; }
 /* the host addresses of a local code table, which a linked exit's fast-table probe reads (src/rec/lcode.lisp) */
 static inline uint64_t CTIL_N(host_lcode_fast_u32_at)(const uint32_t *a) { return (uint64_t)(uintptr_t)a; }
 static inline uint64_t CTIL_N(host_lcode_fast_u64_at)(const uint64_t *a) { return (uint64_t)(uintptr_t)a; }
@@ -1186,10 +1187,24 @@ static inline void CTIL_N(host_wmem_write64)(uint64_t ea, uint64_t v)
 }
 static inline CTIL_N(u128) CTIL_N(host_wmem_read128)(uint64_t ea)
 {
+	uint8_t *p = CTIL_N(wmem_span)(ea, 16);
+	if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
+		uint64_t lo, hi;
+		memcpy(&lo, p, 8);
+		memcpy(&hi, p + 8, 8);
+		return CTIL_N(mk128)(CTIL_WMEM_LE64(hi), CTIL_WMEM_LE64(lo));
+	}
 	return CTIL_N(mk128)(CTIL_N(host_wmem_read64)(ea + 8), CTIL_N(host_wmem_read64)(ea));
 }
 static inline void CTIL_N(host_wmem_write128)(uint64_t ea, CTIL_N(u128) v)
 {
+	uint8_t *p = CTIL_N(wmem_span)(ea, 16);
+	if (__builtin_expect(CTIL_WMEM_SPAN_OK(p), 1)) {
+		uint64_t lo = CTIL_WMEM_LE64(v.lo), hi = CTIL_WMEM_LE64(v.hi);
+		memcpy(p, &lo, 8);
+		memcpy(p + 8, &hi, 8);
+		return;
+	}
 	CTIL_N(host_wmem_write64)(ea, v.lo);
 	CTIL_N(host_wmem_write64)(ea + 8, v.hi);
 }

@@ -1236,13 +1236,49 @@
     nil))
 
 (defun rec-probe-stub-write ()
-  "the table probe's stub (above) in *rec-code* from 0 -> its length"
+  "the table probe's stub (above) in *rec-code* from 0 -> its length:
+   first checks the L1 direct-mapped packed IBTC (*rec-ibtc*, 2048 x u64 = 16 KiB:
+   bits [63:36] tag, [35:7] entry, [6:0] len) in one atomic 64-bit load; on miss,
+   probes the open-addressed Fibonacci hash table and populates the IBTC slot."
   (rec-probe-regs-check)
   (setq *rec-pos* 0)
-  (let ((loop 0) (found 0) (empty 0) (hooked 0) (unfit 0))
-    (declare (type u32 loop found empty hooked unfit))
-    ;; r8: the key, the guest's pc; rax: its home slot
-    (rec-x86-ctx (if (= *rec-pc-bytes* 8) (rec-glue :load 64) (rec-glue :load 32)) 8 (rec-pc-off))
+  (let ((ibtc-miss1 0) (ibtc-miss2 0) (skip-fill1 0) (skip-fill2 0)
+        (loop 0) (found 0) (empty 0) (hooked 0) (unfit 0))
+    (declare (type u32 ibtc-miss1 ibtc-miss2 skip-fill1 skip-fill2 loop found empty hooked unfit))
+    ;; r8: the key, the guest's pc (already in rsi from rec-emit-link's :load-pc when *rec-link-ctx-off* < 0)
+    (if (< *rec-link-ctx-off* 0)
+        (rec-mov 8 6)
+        (rec-x86-ctx (if (= *rec-pc-bytes* 8) (rec-glue :load 64) (rec-glue :load 32)) 8 (rec-pc-off)))
+    ;; L1 direct-mapped IBTC fast path: one 64-bit load, zero multiplies
+    (rec-mov 0 8)
+    (unless (= (rec-slot-shift) 0)
+      (rec-x86 (rec-form shr.r/m64.imm8) 0 0 0 (rec-slot-shift)))
+    (rec-x86 (rec-form mov.r32.r/m32) 6 0 0 0)
+    (rec-x86 (rec-form and.r/m32.imm32) 0 6 0 (- +rec-ibtc-size+ 1))         ; rsi: idx (0..2047)
+    (rec-x86 (rec-form shr.r/m64.imm8) 0 0 0 +rec-ibtc-bits+)                ; rax: want_tag
+    (rec-x86 (rec-form mov.r64.imm64) 0 7 0 (host-rec-ibtc-at *rec-ibtc*))
+    (rec-emit-m (rec-glue :load 64) 7 7 6 8 0 0 0)                           ; rdi: packed IBTC word
+    (rec-mov 6 7)
+    (rec-x86 (rec-form shr.r/m64.imm8) 0 6 0 36)                             ; rsi: got_tag (28 bits)
+    (rec-x86 (rec-form cmp.r64.r/m64) 6 0 0 0)
+    (rec-x86 (rec-form jne.rel32) 0 0 0 0)
+    (setq ibtc-miss1 *rec-pos*)
+    (rec-x86 (rec-form mov.r32.r/m32) 0 7 0 0)
+    (rec-x86 (rec-form and.r/m32.imm32) 0 0 0 #x7F)                          ; eax: len (0 if empty)
+    (rec-x86 (rec-form sub.r/m32.imm8) 0 0 0 1)                              ; eax: len - 1 (0xFFFFFFFF if empty)
+    (rec-x86-at (rec-form cmp.r32.r/m32) 0 1 4 0)                            ; (len - 1) >= left?
+    (rec-x86 (rec-form jae.rel32) 0 0 0 0)
+    (setq ibtc-miss2 *rec-pos*)
+    ;; IBTC hit: entry = (packed >> 7) & 0x1FFFFFFF
+    (rec-x86 (rec-form shr.r/m64.imm8) 0 7 0 7)
+    (rec-x86 (rec-form and.r/m32.imm32) 0 7 0 #x1FFFFFFF)
+    (rec-x86 (rec-form mov.r64.imm64) 0 0 0 (host-code-base))
+    (rec-x86 (rec-form add.r64.r/m64) 0 7 0 0)
+    (rec-x86-at (rec-form add.r/m32.imm8) 0 1 36 1)
+    (rec-x86 (rec-glue :return) 0 0 0 0)
+    ;; IBTC miss: probe the open-addressed Fibonacci hash table (r8 still holds guest pc)
+    (rec-patch-rel32 ibtc-miss1)
+    (rec-patch-rel32 ibtc-miss2)
     (rec-mov 0 8)
     (unless (= (rec-slot-shift) 0)
       (rec-x86 (rec-form shr.r/m64.imm8) 0 0 0 (rec-slot-shift)))
@@ -1275,9 +1311,31 @@
     (rec-x86-at (rec-form cmp.r32.r/m32) 6 1 4 0)
     (rec-x86 (rec-form jae.rel32) 0 0 0 0)
     (setq unfit *rec-pos*)
-    ;; rax: its entry's host address, counted
+    ;; rax: its entry offset; populate IBTC with a single atomic 64-bit store when in range
     (rec-x86 (rec-form mov.r64.imm64) 0 7 0 (host-rec-entries-at *rec-entry*))
     (rec-emit-m (rec-glue :load 32) 0 7 0 4 0 0 0)
+    (rec-x86 (rec-form cmp.r/m64.imm32) 0 0 0 #x1FFFFFFF)
+    (rec-x86 (rec-form ja.rel32) 0 0 0 0)
+    (setq skip-fill1 *rec-pos*)
+    (rec-x86 (rec-form add.r/m32.imm8) 0 6 0 1)                              ; rsi: len (1..64)
+    (rec-x86 (rec-form sub.r/m64.imm8) 0 8 0 1)                              ; r8: pc
+    (unless (= (rec-slot-shift) 0)
+      (rec-x86 (rec-form shr.r/m64.imm8) 0 8 0 (rec-slot-shift)))
+    (rec-x86 (rec-form mov.r32.r/m32) 7 8 0 0)
+    (rec-x86 (rec-form and.r/m32.imm32) 0 7 0 (- +rec-ibtc-size+ 1))         ; rdi: idx (0..2047)
+    (rec-x86 (rec-form shr.r/m64.imm8) 0 8 0 +rec-ibtc-bits+)                ; r8: want_tag
+    (rec-x86 (rec-form cmp.r/m64.imm32) 0 8 0 #x0FFFFFFF)
+    (rec-x86 (rec-form ja.rel32) 0 0 0 0)
+    (setq skip-fill2 *rec-pos*)
+    (rec-x86 (rec-form shl.r/m64.imm8) 0 8 0 36)
+    (rec-x86 (rec-form or.r64.r/m64) 6 8 0 0)                                ; rsi: (want_tag << 36) | len
+    (rec-mov 8 0)
+    (rec-x86 (rec-form shl.r/m64.imm8) 0 8 0 7)                              ; r8: entry << 7
+    (rec-x86 (rec-form or.r64.r/m64) 6 8 0 0)                                ; rsi: packed word
+    (rec-x86 (rec-form mov.r64.imm64) 0 8 0 (host-rec-ibtc-at *rec-ibtc*))
+    (rec-emit-m (rec-glue :store 64) 6 8 7 8 0 0 0)
+    (rec-patch-rel32 skip-fill1)
+    (rec-patch-rel32 skip-fill2)
     (rec-x86 (rec-form mov.r64.imm64) 0 7 0 (host-code-base))
     (rec-x86 (rec-form add.r64.r/m64) 0 7 0 0)
     (rec-x86-at (rec-form add.r/m32.imm8) 0 1 36 1)

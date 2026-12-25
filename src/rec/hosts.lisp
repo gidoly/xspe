@@ -124,6 +124,9 @@
            0)
          (defhost host-rec-bytes-at ((b (simple-array u8 (,(pad n 1))))) u64
            (declare (ignore b))
+           0)
+         (defhost host-rec-ibtc-at ((ibtc (simple-array u64 (2048)))) u64
+           (declare (ignore ibtc))
            0)))))
 
 (define-rec-probe-hosts)

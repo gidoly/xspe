@@ -1,0 +1,9 @@
+poly cold: 1684 run, x4 120, x10 420, entered 27, linked 10, probed 210 same
+poly warm: 1684 run, x4 120, x10 420, entered 1, linked 1, probed 219 same
+ibtc entries: 10
+poly budget 7: 1684 run, x4 120, x10 420, entered 241, linked 240, probed 80 same
+poly after range-gone: 1684 run, x4 120, x10 2420, entered 27, linked 13, probed 213 same
+full resets on range-gone: 0
+ldp/stp/q cold: 21 run same
+ldp/stp/q warm: 21 run same
+ldp/stp/q budget 3: 21 run same
