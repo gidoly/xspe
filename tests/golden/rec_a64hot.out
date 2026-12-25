@@ -1,6 +1,7 @@
 poly cold: 1684 run, x4 120, x10 420, entered 27, linked 10, probed 210 same
 poly warm: 1684 run, x4 120, x10 420, entered 1, linked 1, probed 219 same
 ibtc entries: 10
+unaligned br: 14 run, exc 1, x5 0 same
 poly budget 7: 1684 run, x4 120, x10 420, entered 241, linked 240, probed 80 same
 poly after range-gone: 1684 run, x4 120, x10 2420, entered 27, linked 13, probed 213 same
 full resets on range-gone: 0
