@@ -154,6 +154,7 @@
   (when (or (= sync 0)
             (/= (nr32 (+ sync +snc-magic+)) +nvn-magic-snc+)
             (= (nr32 (+ sync +snc-fenced+)) 0))
+    (nvn-sync-wait-set-armed sched:*thr-current* 0)
     (return-from nvn-sync-wait +nvn-sync-failed+))
   (let ((sp (nr32 (+ sync +snc-syncpt+)))
         (val (nr32 (+ sync +snc-value+)))

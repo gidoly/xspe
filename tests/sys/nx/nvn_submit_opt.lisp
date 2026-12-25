@@ -1,6 +1,5 @@
-;; nvn_submit_opt.lisp - deterministic parity & emission-reduction test for NVN draw-submit,
-;; batch pushbuffer emission, per-recording state diffing, CopyCommands, and QueueSubmitCommands.
-;; SPDX-License-Identifier: GPL-3.0-or-later
+;;;; nvn_submit_opt.lisp - NVN draw-submit, batch emission, state diffing, CopyCommands, and queue replay parity.
+;;;; SPDX-License-Identifier: GPL-3.0-or-later
 (in-package :sys.nx.nvn)
 
 (defvar *opt-draws* nil)
@@ -32,6 +31,7 @@
         (mx-r3d ch (mxr :3d set-viewport-offset-y 0))
         (mx-r3d ch (mxr :3d set-viewport-clip-horizontal 0))
         (mx-r3d ch (mxr :3d set-viewport-clip-vertical 0))
+        (mx-r3d ch (mxr :3d set-viewport-z-clip))
         (mx-r3d ch (mxr :3d set-scissor-enable 0))
         (mx-r3d ch (mxr :3d set-scissor-horizontal 0))
         (mx-r3d ch (mxr :3d set-scissor-vertical 0))
@@ -49,7 +49,7 @@
         (mx-read32 (+ (nvn-bank-gpu +nvn-stage-vertex+ 0) #x110))))
 
 (defun opt-run-workload (force-uncached)
-  "run a multi-draw/bind/viewport/scissor/copy workload with or without per-recording cache -> (words snapshot stats)"
+  "run a multi-draw/bind/viewport/scissor/copy workload with or without per-recording cache -> (words snapshot cmd-b ctl-b)"
   (t-reset)
   (setq *opt-draws* nil)
   (let* ((objs (t-setup-basic))
@@ -60,18 +60,26 @@
          (gva (nvn-memory-pool-get-buffer-address mp))
          (arr (+ +t-obj-base+ #x800))
          (handles (+ +t-obj-base+ #xA00)))
-    ;; Setup viewport, scissor, UBO/VBO/SSBO ranges, and texture handles in guest memory
     (opt-put32s arr (f32-bits 0.0) (f32-bits 0.0) (f32-bits 1280.0) (f32-bits 720.0))
     (opt-put32s (+ arr #x20) 0 0 1280 720)
     (opt-put64s (+ arr #x40) (+ gva #x2000) #x100 (+ gva #x3000) #x200)
     (opt-put64s (+ arr #x80) #x111122223333 #x444455556666)
-    ;; Secondary command buffer to exercise CopyCommands + CallCommands invalidation
+    ;; Dirty values for h-sec so CopyCommands / CallCommands genuinely clobber cached GPU state
+    (opt-put32s (+ arr #xC0) (f32-bits 4.0) (f32-bits 8.0) (f32-bits 320.0) (f32-bits 240.0))
+    (opt-put32s (+ arr #xE0) 4 8 320 240)
     (nvn-cmd-begin-recording cb)
     (nvn-cmd-bind-vertex-buffers cb 0 2 (+ arr #x40))
     (nvn-cmd-bind-uniform-buffers cb +nvn-stage-fragment+ 0 2 (+ arr #x40) 0)
     (nvn-cmd-bind-handles cb +nvn-stage-fragment+ +bank2-tex+ 0 2 (+ arr #x80) 0)
     (nvn-cmd-bind-storage-buffers cb +nvn-stage-vertex+ 0 1 (+ arr #x40) 0)
-    (let ((h-sec (nvn-cmd-end-recording cb)))
+    (nvn-cmd-set-viewports cb 0 1 (+ arr #xC0))
+    (nvn-cmd-set-scissors cb 0 1 (+ arr #xE0))
+    (nvn-cmd-set-depth-clamp cb 0)
+    (nvn-cmd-set-sample-mask cb #x00FF)
+    (nvn-cmd-set-patch-size cb 2)
+    (nvn-cmd-draw-elements-instanced cb 4 1 6 (+ gva #x4000) 5 2 1)
+    (let* ((h-sec (nvn-cmd-end-recording cb))
+           (sec-words *nvn-words-written*))
       (nw64 handles h-sec)
       (let ((w0 *nvn-words-written*))
         (nvn-cmd-begin-recording cb)
@@ -102,16 +110,22 @@
         (nvn-cmd-set-scissor cb 16 32 640 360)
         (when force-uncached (nvn-rec-invalidate cb))
         (nvn-cmd-draw-arrays cb 4 0 9)
-        ;; CallCommands must invalidate recording cache so subsequent identical state re-emits
+        ;; CallCommands runs h-sec (clobbering all cached state) and must invalidate cache
         (nvn-cmd-call-commands cb 1 handles)
+        (nvn-cmd-set-viewport cb 16 32 640 360)
+        (nvn-cmd-set-scissor cb 16 32 640 360)
+        (nvn-cmd-set-depth-clamp cb 1)
+        (nvn-cmd-set-sample-mask cb #xFFFF)
+        (nvn-cmd-set-patch-size cb 4)
         (nvn-cmd-draw-arrays cb 4 3 6)
         (let* ((h-main (nvn-cmd-end-recording cb))
                (words (- *nvn-words-written* w0)))
           (nw64 (+ handles 8) h-main)
           (nvn-queue-submit-commands q 1 (+ handles 8))
           (nvn-queue-finish q)
-          (list words (opt-snapshot ch) (nvn-q-stat-get q 0) (nvn-q-stat-get q 1)))))))
+          (list words (opt-snapshot ch) (nvn-q-stat-get q 0) (nvn-q-stat-get q 1) sec-words))))))
 
+;; 1. Core 0-diff parity, word reduction, exact draw count, and exact queue memory byte stats
 (let ((cached (opt-run-workload nil))
       (uncached (opt-run-workload t)))
   (t-check "0-diff Maxwell GPU state parity (cached vs uncached)"
@@ -120,9 +134,98 @@
   (t-check "pushbuffer words strictly reduced by state diffing"
            (< (first cached) (first uncached))
            t)
-  (t-check "queue command/control byte stats non-zero"
-           (list (> (third cached) 0) (> (fourth cached) 0))
+  ;; h-main has: seg1 (copied+draws) + call(h-sec: seg+end) + seg2 + end -> 6 control records (96B)
+  ;; total command bytes = 4 * (main_words + sec_words)
+  (t-check "exact queue command/control byte stats"
+           (list (= (third cached) (* 4 (+ (first cached) (fifth cached))))
+                 (= (fourth cached) 96))
            '(t t))
-  (t-check "draw count matches (12 draws)"
+  (t-check "draw count matches (14 draws incl. copied + called h-sec)"
            (length (first (second cached)))
-           12))
+           14))
+
+;; 2. Cross-thread per-CB generation invalidation (+cb-rec-gen+)
+(t-reset)
+(let* ((objs (t-setup-basic))
+       (cb (fourth objs)))
+  (nvn-cmd-begin-recording cb)
+  (nvn-cmd-set-patch-size cb 4)
+  (let ((w1 *nvn-words-written*))
+    ;; Same value in same gen is elided
+    (nvn-cmd-set-patch-size cb 4)
+    (let ((w2 *nvn-words-written*))
+      ;; Simulate another thread invalidating CB by bumping +cb-rec-gen+ directly (without clearing local slot 0)
+      (nw32 (+ cb +cb-rec-gen+) (wrap 32 (+ (nr32 (+ cb +cb-rec-gen+)) 1)))
+      (nvn-cmd-set-patch-size cb 4)
+      (let ((w3 *nvn-words-written*))
+        (t-check "cross-thread +cb-rec-gen+ bump forces re-emit"
+                 (list (= w2 w1) (> w3 w2))
+                 '(t t))))))
+
+;; 3. Device window-origin & depth-mode changes invalidate cached viewport and z-clip
+(t-reset)
+(let* ((objs (t-setup-basic))
+       (dev (first objs))
+       (q (third objs))
+       (cb (fourth objs))
+       (ch (nvn-queue-channel q))
+       (handles (+ +t-obj-base+ #xA00)))
+  (nvn-cmd-begin-recording cb)
+  (nvn-cmd-set-viewport cb 0 0 100 80)
+  (nvn-cmd-set-depth-range cb (f32-bits 0.0) (f32-bits 1.0))
+  (let ((w1 *nvn-words-written*))
+    ;; Flip device origin to UPPER_LEFT and depth mode to ZERO_TO_ONE mid-recording
+    (nvn-device-set-window-origin-mode dev +nvn-origin-upper-left+)
+    (nvn-device-set-depth-mode dev +nvn-depth-zero+)
+    (nvn-cmd-set-viewport cb 0 0 100 80)
+    (nvn-cmd-set-depth-range cb (f32-bits 0.0) (f32-bits 1.0))
+    (let ((w2 *nvn-words-written*))
+      (nw64 handles (nvn-cmd-end-recording cb))
+      (nvn-queue-submit-commands q 1 handles)
+      (nvn-queue-finish q)
+      (t-check "origin & depth-mode change invalidates viewport and z-clip cache"
+               (list (> w2 w1)
+                     (= (mx-r3d ch (mxr :3d set-viewport-scale-y 0)) (f32-bits -40.0))
+                     (= (mx-r3d ch (mxr :3d set-viewport-z-clip))
+                        (mxv :3d set-viewport-z-clip range zero-to-positive-w)))
+               '(t t t)))))
+
+;; 4. Tight-buffer fallback & OOM safety (must not cache failed emission)
+(t-reset)
+(let* ((objs (t-setup-basic))
+       (mp (second objs))
+       (q (third objs))
+       (cb (fourth objs))
+       (ch (nvn-queue-channel q))
+       (handles (+ +t-obj-base+ #xA00)))
+  ;; Give only 20 bytes (< 44 bytes needed for SetViewport fast path, enough for SetSampleMask)
+  (nvn-cmd-add-command-memory cb mp 0 20)
+  (nvn-cmd-begin-recording cb)
+  ;; SetSampleMask needs 5 words = 20 bytes -> succeeds via fast path
+  (nvn-cmd-set-sample-mask cb #x1234)
+  ;; Buffer is now full (0 bytes free); SetPatchSize fails OOM and must NOT cache 7
+  (nvn-cmd-set-patch-size cb 7)
+  ;; Replenish command memory and call SetPatchSize(7) again -> must emit now
+  (nvn-cmd-add-command-memory cb mp #x100 #x1000)
+  (let ((w-before *nvn-words-written*))
+    (nvn-cmd-set-patch-size cb 7)
+    (let ((w-after *nvn-words-written*))
+      (nw64 handles (nvn-cmd-end-recording cb))
+      (nvn-queue-submit-commands q 1 handles)
+      (nvn-queue-finish q)
+      (t-check "OOM does not poison cache; retry after replenish emits"
+               (list (> w-after w-before) (mx-r3d ch (mxr :3d set-patch)))
+               '(t 7)))))
+
+;; 5. *nvn-sync-wait-count* tracking across arm, +nvn-sync-failed+, timeout, and nvn-reset
+(t-reset)
+(let ((slot sched:*thr-current*))
+  (nvn-sync-wait-set-armed slot 1)
+  (let ((c-armed *nvn-sync-wait-count*)
+        (res-fail (nvn-sync-wait 0 0))
+        (c-after-fail *nvn-sync-wait-count*))
+    (nvn-sync-wait-set-armed slot 1)
+    (nvn-reset)
+    (t-check "sync wait count tracks arm, +nvn-sync-failed+ disarm, and nvn-reset"
+             (list c-armed res-fail c-after-fail *nvn-sync-wait-count* (aref *nvn-sync-wait-armed* slot))
+             (list 1 +nvn-sync-failed+ 0 0 0))))

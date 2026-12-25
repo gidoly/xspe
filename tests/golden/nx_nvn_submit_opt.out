@@ -1,5 +1,10 @@
 ok 0-diff Maxwell GPU state parity (cached vs uncached): T
 ok pushbuffer words strictly reduced by state diffing: T
-ok queue command/control byte stats non-zero: (T T)
-ok draw count matches (12 draws): 12
+ok exact queue command/control byte stats: (T T)
+ok draw count matches (14 draws incl. copied + called h-sec): 14
+ok cross-thread +cb-rec-gen+ bump forces re-emit: (T T)
+ok origin & depth-mode change invalidates viewport and z-clip cache: (T T T)
+nvn: command buffer out of command memory: need 4 bytes, 0 bytes free
+ok OOM does not poison cache; retry after replenish emits: (T 7)
+ok sync wait count tracks arm, +nvn-sync-failed+ disarm, and nvn-reset: (1 3 0 0 0)
 [exit 0]

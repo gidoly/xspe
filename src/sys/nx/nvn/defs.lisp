@@ -269,7 +269,8 @@
 (defconstant +cb-magic+ 0)
 (defconstant +cb-recording+ 4)
 (defconstant +cb-device+ 8)
-(defconstant +cb-sdk-reserved+ 16)   ; 8 bytes reserved for inlined SDK state at +0x10
+(defconstant +cb-sdk-reserved+ 16)   ; 4 bytes (+0x10..+0x13) reserved for inlined SDK state at +0x10
+(defconstant +cb-rec-gen+ 20)        ; u32 per-CB recording cache generation counter (+0x14..+0x17)
 (defconstant +cb-cmd-gpu-base+ 24)
 (defconstant +cb-cmd-gpu-cur+ 32)
 (defconstant +cb-cmd-gpu-end+ 40)
@@ -372,8 +373,9 @@
 (weak-globals :own *nvn-weak-words*)
 
 ;; Per-thread active command-buffer recording cache (owned by each host thread's sched slot).
-;; Invalidated on BeginRecording, EndRecording, Initialize, Finalize, CallCommands, CopyCommands,
-;; and indirect/deferred control records so skipped emissions only occur within one contiguous recording.
+;; Invalidated via per-CB generation (+cb-rec-gen+) on BeginRecording, EndRecording, Initialize,
+;; Finalize, CallCommands, CopyCommands, indirect/deferred records, and OOM/callback slow paths so
+;; skipped emissions only occur within one contiguous recording on the same CB and device modes.
 ;; *nvn-rec-valid* bits:
 ;;   0 (#x01): draw bases (bv, bi) + global-base-instance cached
 ;;   1 (#x02): global-base-vertex cached
@@ -382,14 +384,21 @@
 ;;   4 (#x10): depth-clamp cached
 ;;   5 (#x20): sample-mask cached
 ;;   6 (#x40): patch-size cached
+;; *nvn-rec-dev-modes* bits:
+;;   0 (#x01): cached upper-left origin (0/1)
+;;   1 (#x02): cached depth-zero mode (0/1)
+;;   2 (#x04): origin cached valid
+;;   3 (#x08): depth-mode cached valid
 (declaim (type (simple-array (unsigned-byte 64) (256)) *nvn-rec-cb*)
-         (type (simple-array (unsigned-byte 32) (256)) *nvn-rec-valid* *nvn-rec-bv* *nvn-rec-bi*
-               *nvn-rec-gbv* *nvn-rec-dclamp* *nvn-rec-smask* *nvn-rec-patch*)
+         (type (simple-array (unsigned-byte 32) (256)) *nvn-rec-gen* *nvn-rec-valid* *nvn-rec-dev-modes*
+               *nvn-rec-bv* *nvn-rec-bi* *nvn-rec-gbv* *nvn-rec-dclamp* *nvn-rec-smask* *nvn-rec-patch*)
          (type (simple-array (unsigned-byte 16) (256)) *nvn-rec-vp-valid* *nvn-rec-sc-valid*)
          (type (simple-array (unsigned-byte 32) (4096)) *nvn-rec-vp-x* *nvn-rec-vp-y*
                *nvn-rec-vp-w* *nvn-rec-vp-h* *nvn-rec-sc-h* *nvn-rec-sc-v*))
 (defparameter *nvn-rec-cb* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
+(defparameter *nvn-rec-gen* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *nvn-rec-valid* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nvn-rec-dev-modes* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *nvn-rec-bv* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *nvn-rec-bi* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *nvn-rec-gbv* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -404,8 +413,9 @@
 (defparameter *nvn-rec-vp-h* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *nvn-rec-sc-h* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
 (defparameter *nvn-rec-sc-v* (make-array 4096 :element-type '(unsigned-byte 32) :initial-element 0))
-(weak-globals :own *nvn-rec-cb* *nvn-rec-valid* *nvn-rec-bv* *nvn-rec-bi* *nvn-rec-gbv*
-              *nvn-rec-dclamp* *nvn-rec-smask* *nvn-rec-patch* *nvn-rec-vp-valid* *nvn-rec-sc-valid*
+(weak-globals :own *nvn-rec-cb* *nvn-rec-gen* *nvn-rec-valid* *nvn-rec-dev-modes*
+              *nvn-rec-bv* *nvn-rec-bi* *nvn-rec-gbv* *nvn-rec-dclamp* *nvn-rec-smask* *nvn-rec-patch*
+              *nvn-rec-vp-valid* *nvn-rec-sc-valid*
               *nvn-rec-vp-x* *nvn-rec-vp-y* *nvn-rec-vp-w* *nvn-rec-vp-h* *nvn-rec-sc-h* *nvn-rec-sc-v*)
 
 (defun nvn-rec-slot ()
@@ -413,26 +423,64 @@
   (if (sched:sched-host-mode-p) (sched:sched-self) 0))
 
 (defun nvn-rec-prepare (cb)
-  "bind current thread's recording cache slot to CB (clearing validity on CB switch) -> slot"
+  "bind current thread's recording cache slot to (CB, +cb-rec-gen+) (clearing validity on mismatch) -> slot"
   (declare (type (unsigned-byte 64) cb))
-  (let ((slot (nvn-rec-slot)))
-    (declare (type (unsigned-byte 32) slot))
-    (when (/= (aref *nvn-rec-cb* slot) cb)
+  (let ((slot (nvn-rec-slot))
+        (gen (if (/= cb 0) (nr32 (+ cb +cb-rec-gen+)) 0)))
+    (declare (type (unsigned-byte 32) slot gen))
+    (when (or (/= (aref *nvn-rec-cb* slot) cb)
+              (/= (aref *nvn-rec-gen* slot) gen))
       (setf (aref *nvn-rec-cb* slot) cb
+            (aref *nvn-rec-gen* slot) gen
             (aref *nvn-rec-valid* slot) 0
+            (aref *nvn-rec-dev-modes* slot) 0
             (aref *nvn-rec-vp-valid* slot) 0
             (aref *nvn-rec-sc-valid* slot) 0))
     slot))
 
 (defun nvn-rec-invalidate (cb)
-  "invalidate cached recording state for CB on the current thread"
-  (declare (type (unsigned-byte 64) cb) (ignore cb))
+  "invalidate cached recording state for CB across all threads by bumping +cb-rec-gen+ and clearing local slot"
+  (declare (type (unsigned-byte 64) cb))
+  (when (/= cb 0)
+    (nw32 (+ cb +cb-rec-gen+) (wrap 32 (+ (nr32 (+ cb +cb-rec-gen+)) 1))))
   (let ((slot (nvn-rec-slot)))
     (declare (type (unsigned-byte 32) slot))
     (setf (aref *nvn-rec-valid* slot) 0
+          (aref *nvn-rec-dev-modes* slot) 0
           (aref *nvn-rec-vp-valid* slot) 0
           (aref *nvn-rec-sc-valid* slot) 0))
   nil)
+
+(defun nvn-rec-sync-origin (slot upper-left)
+  "invalidate cached viewports in SLOT if device UPPER-LEFT origin mode changed"
+  (declare (type (unsigned-byte 32) slot))
+  (let ((dm (aref *nvn-rec-dev-modes* slot))
+        (ul (if upper-left 1 0)))
+    (declare (type (unsigned-byte 32) dm ul))
+    (when (or (= (logand dm 4) 0) (/= (logand dm 1) ul))
+      (setf (aref *nvn-rec-vp-valid* slot) 0
+            (aref *nvn-rec-dev-modes* slot) (logior (logand dm (lognot 1)) 4 ul))))
+  nil)
+
+(defun nvn-rec-sync-depth-mode (slot depth-zero)
+  "invalidate cached z-clip state in SLOT if device DEPTH-ZERO mode changed"
+  (declare (type (unsigned-byte 32) slot))
+  (let ((dm (aref *nvn-rec-dev-modes* slot))
+        (dz (if depth-zero 2 0)))
+    (declare (type (unsigned-byte 32) dm dz))
+    (when (or (= (logand dm 8) 0) (/= (logand dm 2) dz))
+      (setf (aref *nvn-rec-valid* slot) (logand (aref *nvn-rec-valid* slot) (lognot 8))
+            (aref *nvn-rec-dev-modes* slot) (logior (logand dm (lognot 2)) 8 dz))))
+  nil)
+
+(declaim (type (simple-array (unsigned-byte 8) (256)) *nvn-sync-wait-armed* *nvn-sync-wait-inf*)
+         (type (simple-array (unsigned-byte 32) (256)) *nvn-sync-wait-sp* *nvn-sync-wait-val*)
+         (type (simple-array (unsigned-byte 64) (256)) *nvn-sync-wait-until*))
+(defparameter *nvn-sync-wait-armed* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nvn-sync-wait-inf* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
+(defparameter *nvn-sync-wait-sp* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nvn-sync-wait-val* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *nvn-sync-wait-until* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *nvn-submits* 0)
 (defparameter *nvn-said* 0)    ; the messages said once (nvn-say-once): bits 0 to 63
 (defparameter *nvn-said-hi* 0) ; and bits 64 to 127
@@ -750,9 +798,16 @@
   (dotimes (i 256)
     (setf (aref *nvn-weak-words* i) 0
           (aref *nvn-rec-cb* i) 0
+          (aref *nvn-rec-gen* i) 0
           (aref *nvn-rec-valid* i) 0
+          (aref *nvn-rec-dev-modes* i) 0
           (aref *nvn-rec-vp-valid* i) 0
-          (aref *nvn-rec-sc-valid* i) 0))
+          (aref *nvn-rec-sc-valid* i) 0
+          (aref *nvn-sync-wait-armed* i) 0
+          (aref *nvn-sync-wait-inf* i) 0
+          (aref *nvn-sync-wait-sp* i) 0
+          (aref *nvn-sync-wait-val* i) 0
+          (aref *nvn-sync-wait-until* i) 0))
   nil)
 
 ;;; ---- NVN format -> Maxwell color/depth/vertex format codes (nvn_tic_format.inc, [SCARLETNX]) ---------------

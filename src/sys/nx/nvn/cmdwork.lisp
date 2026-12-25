@@ -227,7 +227,7 @@
                                     (gpu-end (nr64 (+ cb +cb-cmd-gpu-end+)))
                                     (bytes (* 4 (the (unsigned-byte 64) nw))))
                                 (declare (type (unsigned-byte 64) cpu-cur gpu-cur gpu-end bytes))
-                                (if (and (/= cpu-cur 0) (>= gpu-end (+ gpu-cur bytes)))
+                                (if (and (/= cpu-cur 0) (>= gpu-end gpu-cur) (>= (- gpu-end gpu-cur) bytes))
                                     (progn
                                       (dotimes (i nw)
                                         (nw32 (+ cpu-cur (* 4 (the (unsigned-byte 64) i)))

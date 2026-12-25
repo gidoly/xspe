@@ -66,24 +66,24 @@
          (first-word (logior (logand op #xFFFF) (ash (mxv :3d begin instance-id first) 26)))
          (b0 (nvn-bank-gpu +nvn-stage-vertex+ 0)))
     (declare (type (unsigned-byte 32) op slot valid first-word) (type (unsigned-byte 64) b0))
-    (when need-bases
-      (setf (aref *nvn-rec-bv* slot) 0
-            (aref *nvn-rec-bi* slot) base-instance
-            (aref *nvn-rec-valid* slot) (logior valid 1)))
-    (with-nvn-emit-batch (cb 18)
+    (when (with-nvn-emit-batch (cb 18)
+            (when need-bases
+              (put-inc +nvn-sub-3d+ (mxr :3d set-constant-buffer-selector-a) 4)
+              (put +bank0-select+)
+              (put (ldb (byte 8 32) b0))
+              (put (ldb (byte 32 0) b0))
+              (put +bank-base-vertex+)
+              (put-2 +nvn-sub-3d+ (mxr :3d load-constant-buffer 0) 0 base-instance)
+              (put-1 +nvn-sub-3d+ (mxr :3d set-global-base-instance-index) base-instance))
+            (put-2 +nvn-sub-3d+ (mxr :3d set-vertex-array-start) first count)
+            (when (/= instance-count 1)
+              (put-1 +nvn-sub-3d+ (mxr :3d set-reserved-sw-method00) instance-count))
+            (put-1 +nvn-sub-3d+ (mxr :3d begin) first-word)
+            (put-imm +nvn-sub-3d+ (mxr :3d end) 0))
       (when need-bases
-        (put-inc +nvn-sub-3d+ (mxr :3d set-constant-buffer-selector-a) 4)
-        (put +bank0-select+)
-        (put (ldb (byte 8 32) b0))
-        (put (ldb (byte 32 0) b0))
-        (put +bank-base-vertex+)
-        (put-2 +nvn-sub-3d+ (mxr :3d load-constant-buffer 0) 0 base-instance)
-        (put-1 +nvn-sub-3d+ (mxr :3d set-global-base-instance-index) base-instance))
-      (put-2 +nvn-sub-3d+ (mxr :3d set-vertex-array-start) first count)
-      (when (/= instance-count 1)
-        (put-1 +nvn-sub-3d+ (mxr :3d set-reserved-sw-method00) instance-count))
-      (put-1 +nvn-sub-3d+ (mxr :3d begin) first-word)
-      (put-imm +nvn-sub-3d+ (mxr :3d end) 0)))
+        (setf (aref *nvn-rec-bv* slot) 0
+              (aref *nvn-rec-bi* slot) base-instance
+              (aref *nvn-rec-valid* slot) (logior valid 1)))))
   nil)
 
 (defun nvn-cmd-draw-arrays (cb mode first count)
@@ -134,39 +134,39 @@
          (b0 (nvn-bank-gpu +nvn-stage-vertex+ 0)))
     (declare (type (unsigned-byte 32) op slot valid ibytes first-word)
              (type (unsigned-byte 64) total limit b0))
-    (when (or need-bases need-gbv)
-      (let ((nv valid))
-        (declare (type (unsigned-byte 32) nv))
-        (when need-bases
-          (setf (aref *nvn-rec-bv* slot) base-vertex
-                (aref *nvn-rec-bi* slot) base-instance)
-          (setq nv (logior nv 1)))
-        (when need-gbv
-          (setf (aref *nvn-rec-gbv* slot) base-vertex)
-          (setq nv (logior nv 2)))
-        (setf (aref *nvn-rec-valid* slot) nv)))
-    (with-nvn-emit-batch (cb 27)
-      (when need-bases
-        (put-inc +nvn-sub-3d+ (mxr :3d set-constant-buffer-selector-a) 4)
-        (put +bank0-select+)
-        (put (ldb (byte 8 32) b0))
-        (put (ldb (byte 32 0) b0))
-        (put +bank-base-vertex+)
-        (put-2 +nvn-sub-3d+ (mxr :3d load-constant-buffer 0) base-vertex base-instance)
-        (put-1 +nvn-sub-3d+ (mxr :3d set-global-base-instance-index) base-instance))
-      (put-addr +nvn-sub-3d+ (mxr :3d set-index-buffer-a) index-buffer)
-      (mx-model-case
-       (:ga10f (put-addr +nvn-sub-3d+ (mxr :3d set-index-buffer-size-a) total))
-       (t (put-addr +nvn-sub-3d+ (mxr :3d set-index-buffer-c) limit)))
-      (put-1 +nvn-sub-3d+ (mxr :3d set-index-buffer-e) (logand type 3))
-      (put-1 +nvn-sub-3d+ (mxr :3d set-index-buffer-f) 0)
-      (when need-gbv
-        (put-1 +nvn-sub-3d+ (mxr :3d set-global-base-vertex-index) base-vertex))
-      (put-1 +nvn-sub-3d+ (mxr :3d draw-index-buffer) count)
-      (when (/= instance-count 1)
-        (put-1 +nvn-sub-3d+ (mxr :3d set-reserved-sw-method00) instance-count))
-      (put-1 +nvn-sub-3d+ (mxr :3d begin) first-word)
-      (put-imm +nvn-sub-3d+ (mxr :3d end) 0)))
+    (when (with-nvn-emit-batch (cb 27)
+            (when need-bases
+              (put-inc +nvn-sub-3d+ (mxr :3d set-constant-buffer-selector-a) 4)
+              (put +bank0-select+)
+              (put (ldb (byte 8 32) b0))
+              (put (ldb (byte 32 0) b0))
+              (put +bank-base-vertex+)
+              (put-2 +nvn-sub-3d+ (mxr :3d load-constant-buffer 0) base-vertex base-instance)
+              (put-1 +nvn-sub-3d+ (mxr :3d set-global-base-instance-index) base-instance))
+            (put-addr +nvn-sub-3d+ (mxr :3d set-index-buffer-a) index-buffer)
+            (mx-model-case
+             (:ga10f (put-addr +nvn-sub-3d+ (mxr :3d set-index-buffer-size-a) total))
+             (t (put-addr +nvn-sub-3d+ (mxr :3d set-index-buffer-c) limit)))
+            (put-1 +nvn-sub-3d+ (mxr :3d set-index-buffer-e) (logand type 3))
+            (put-1 +nvn-sub-3d+ (mxr :3d set-index-buffer-f) 0)
+            (when need-gbv
+              (put-1 +nvn-sub-3d+ (mxr :3d set-global-base-vertex-index) base-vertex))
+            (put-1 +nvn-sub-3d+ (mxr :3d draw-index-buffer) count)
+            (when (/= instance-count 1)
+              (put-1 +nvn-sub-3d+ (mxr :3d set-reserved-sw-method00) instance-count))
+            (put-1 +nvn-sub-3d+ (mxr :3d begin) first-word)
+            (put-imm +nvn-sub-3d+ (mxr :3d end) 0))
+      (when (or need-bases need-gbv)
+        (let ((nv valid))
+          (declare (type (unsigned-byte 32) nv))
+          (when need-bases
+            (setf (aref *nvn-rec-bv* slot) base-vertex
+                  (aref *nvn-rec-bi* slot) base-instance)
+            (setq nv (logior nv 1)))
+          (when need-gbv
+            (setf (aref *nvn-rec-gbv* slot) base-vertex)
+            (setq nv (logior nv 2)))
+          (setf (aref *nvn-rec-valid* slot) nv)))))
   nil)
 
 (defun nvn-cmd-draw-elements (cb mode type count index-buffer)

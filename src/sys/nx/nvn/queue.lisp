@@ -21,15 +21,6 @@
 (defparameter *nvn-gpfifo* (make-array 1024 :element-type '(unsigned-byte 64) :initial-element 0))
 (defparameter *nvn-call-stack* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
 
-(declaim (type (simple-array (unsigned-byte 8) (256)) *nvn-sync-wait-armed* *nvn-sync-wait-inf*)
-         (type (simple-array (unsigned-byte 32) (256)) *nvn-sync-wait-sp* *nvn-sync-wait-val*)
-         (type (simple-array (unsigned-byte 64) (256)) *nvn-sync-wait-until*))
-(defparameter *nvn-sync-wait-armed* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *nvn-sync-wait-inf* (make-array 256 :element-type '(unsigned-byte 8) :initial-element 0))
-(defparameter *nvn-sync-wait-sp* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *nvn-sync-wait-val* (make-array 256 :element-type '(unsigned-byte 32) :initial-element 0))
-(defparameter *nvn-sync-wait-until* (make-array 256 :element-type '(unsigned-byte 64) :initial-element 0))
-
 (defun nvn-sync-wait-set-armed (slot armed)
   "update *NVN-SYNC-WAIT-ARMED*[SLOT] to ARMED (0 or 1), maintaining *NVN-SYNC-WAIT-COUNT*"
   (declare (type (unsigned-byte 32) slot) (type (unsigned-byte 8) armed))
@@ -47,11 +38,12 @@
   "resume any sleeping NVNsync waiter threads whose syncpoint threshold has now been reached"
   (when (> *nvn-sync-wait-count* 0)
     (dotimes (slot sched:thread-max)
-      (when (and (= (aref *nvn-sync-wait-armed* slot) 1)
-                 (= (aref sched:*thr-state* slot) sched:thread-waiting)
-                 (maxwell-syncpt-reached-p (aref *nvn-sync-wait-sp* slot) (aref *nvn-sync-wait-val* slot)))
-        (nvn-sync-wait-set-armed slot 0)
-        (sched:sched-resume slot)
+      (when (= (aref *nvn-sync-wait-armed* slot) 1)
+        (cond ((/= (aref sched:*thr-state* slot) sched:thread-waiting)
+               (nvn-sync-wait-set-armed slot 0))
+              ((maxwell-syncpt-reached-p (aref *nvn-sync-wait-sp* slot) (aref *nvn-sync-wait-val* slot))
+               (nvn-sync-wait-set-armed slot 0)
+               (sched:sched-resume slot)))
         (when (= *nvn-sync-wait-count* 0) (return)))))
   nil)
 

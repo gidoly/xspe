@@ -240,8 +240,8 @@
     (sched:clock-skip 2000000)
     (setf (aref *nvn-sync-wait-inf* slot) 0
           (aref *nvn-sync-wait-until* slot) (sched:clock-now)
-          (aref *nvn-sync-wait-armed* slot) 1
           os.horizon.nn::*hook-resumed* 1)
+    (nvn-sync-wait-set-armed slot 1)
     (let ((res (nvn-sync-wait snc 2000000000)))
       (setf os.horizon.nn::*hook-resumed* 0)
       (t-check "resumed SyncWait at exact 2s boundary expires without unparking"
