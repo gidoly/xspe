@@ -1634,6 +1634,19 @@ static uint64_t errors(void)
 	errno = 0; OK(isnan(asin(2.0)) && errno == EDOM);
 	errno = 0; OK(pow(0.0, -1.0) == HUGE_VAL && errno == ERANGE);
 	errno = 0; OK(exp(1.0) > 2 && errno == 0);
+	errno = 0; OK(erfc(INFINITY) == 0.0 && !signbit(erfc(INFINITY)) && errno == 0);
+	errno = 0; OK(erfc(100.0) == 0.0 && errno == ERANGE);
+	errno = 0; OK(fadd(1e308, 1e308) == HUGE_VALF && errno == ERANGE);
+	errno = 0; OK(fsub(1e308, -1e308) == HUGE_VALF && errno == ERANGE);
+#if __LDBL_MANT_DIG__ == 53
+	errno = 0; OK(daddl(1e308L, 1e308L) == HUGE_VAL && errno == ERANGE);
+	errno = 0; OK(dsubl(1e308L, -1e308L) == HUGE_VAL && errno == ERANGE);
+	errno = 0; OK(dmull(1e200L, 1e200L) == HUGE_VAL && errno == ERANGE);
+	errno = 0; OK(ddivl(1.0L, 0.0L) == HUGE_VAL && errno == ERANGE);
+	errno = 0; OK(ddivl(1e308L, 1e-308L) == HUGE_VAL && errno == ERANGE);
+#else
+	n += 5;
+#endif
 	return bad;
 }
 

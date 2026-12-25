@@ -47,6 +47,18 @@ formats(void)
 	n += printf("[%ls|%lc|%5.2ls|%-4ls|]\n", L"ab", (wint_t)L'c', L"xyz", L"q");
 	n += printf("%.1500f|%.900e|%#.40a\n", 0.5, 4.9406564584124654e-324, 1.5);
 	n += printf("%a %a %a %g %g\n", 4.9e-324, 0.0, -DBL_MAX, -0.0, 100000000.0);
+	{
+		char b[32];
+		int8_t s8[4] = {0x55, 0x55, 0x55, 0x55};
+		int16_t s16[2] = {0x5555, 0x5555};
+		int32_t s32 = -1;
+		int64_t s64 = -1;
+		int_fast16_t sf16 = -1;
+		snprintf(b, sizeof b, "ab%w8ncd%w16nef%w32ngh%w64nij%wf16n", &s8[0], &s16[0], &s32, &s64, &sf16);
+		if (s8[0] != 2 || s8[1] != 0x55 || s8[2] != 0x55 || s8[3] != 0x55 ||
+		    s16[0] != 4 || s16[1] != 0x5555 || s32 != 6 || s64 != 8 || sf16 != 10)
+			return 0xDEAD;
+	}
 	return (uint64_t)n;
 }
 

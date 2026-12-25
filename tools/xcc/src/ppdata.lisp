@@ -231,7 +231,6 @@ extern int errno;
 #define EOVERFLOW 75
 #define EFAULT 14
 #define EPERM 1
-#define EILSEQ 84
 #define ESRCH 3
 #define E2BIG 7
 #define ECHILD 10

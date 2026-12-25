@@ -80,7 +80,7 @@
   (lc-__lc_breakdown tm (conv :llong (ref :long time 0))))
 
 (deflibc "gmtime" ((time :obj)) :obj (:clause "7.29.3.3")
-  (lc-gmtime_r time (static-array tm-object :long 8)))
+  (lc-gmtime_r time (static-array tm-object :llong 8)))
 
 (deflibc "localtime_r" ((time :obj) (tm :obj)) :obj (:clause "7.29.3.4")
   (lc-gmtime_r time tm))
