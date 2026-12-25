@@ -5,6 +5,14 @@
 
 (defun p1h-probe ()
   (let ((tiles (prop1-tiles)) (*print-pretty* nil))
+    (let ((add-tl (find 'isa.prop1::add tiles :key (lambda (tl) (getf tl :op)))))
+      (unless (and add-tl
+                   (member :clocks (getf add-tl :clobbers))
+                   (member :wben (getf add-tl :clobbers))
+                   (member :wbaddr (getf add-tl :clobbers))
+                   (eql (cdr (assoc 'isa.prop1::con (getf add-tl :fixed))) 15)
+                   (eq (getf add-tl :dest) 'isa.prop1::d))
+        (error "prop1 add tile missing expected :clobbers/:fixed/:dest: ~S" add-tl)))
     (format t "~D tiles:~{ ~(~A~)~}~%" (length tiles) (mapcar (lambda (tl) (getf tl :op)) tiles))
     (let* ((ts (prop1-prop1-tilings)) (ok 0) (n 0))
       (dolist (x ts)

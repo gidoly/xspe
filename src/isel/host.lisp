@@ -520,15 +520,16 @@
       (and (or (eq codes t) (and (eq (car p) :flag) (member (third p) codes :test #'core::same-name-p)))
            (intern (symbol-name (core::rf-name f)) :keyword))))
 
-  (defun insn-result-under (insn assume &optional codes-fall)
+  (defun insn-result-under (insn assume &optional codes-fall result-key)
     "INSN-RESULT of INSN with its fields' values ASSUME. With CODES-FALL (a host's instruction, never a
      guest's), its writes of condition codes fall away (above): the fourth value is the registers they were
-     to, the tile's :clobbers"
+     to, the tile's :clobbers. RESULT-KEY (w insn -> key) maps a write to its result key (e.g. a pipeline latch)"
     (multiple-value-bind (w0 traps) (tile-writes insn assume)
       (let* ((isa (insn-isa insn)) (w1 (latest-writes w0))
              (codes-fall (and codes-fall (core:regs-codes-p isa)))
              (w (if codes-fall (remove-if (lambda (x) (code-write-file x isa)) w1) w1))
-             (key (and w (result-key (first w) isa))) (e (cdr (first w))))
+             (key (and w (if result-key (funcall result-key (first w) insn) (result-key (first w) isa))))
+             (e (cdr (first w))))
         (when (and (= (length w) 1) (not (eq e :unknown)) (consp key) (not (member :unknown traps))
                    (not (and codes-fall (always-traps-p traps assume)))
                    (not (reads-other-state-p e isa)) (notany (lambda (tr) (reads-other-state-p tr isa)) traps)
@@ -537,9 +538,9 @@
                   (and codes-fall
                        (remove-duplicates (remove nil (mapcar (lambda (x) (code-write-file x isa)) w1)))))))))
 
-  (defun host-insn-result (insn)
+  (defun host-insn-result (insn &key assume result-key)
     "INSN-RESULT of INSN, a host's instruction, its condition codes apart: the fourth value is their registers"
-    (insn-result-under insn (guest-assumptions insn) t))
+    (insn-result-under insn (append assume (guest-assumptions insn)) t result-key))
 
   (defun insn-field-regimes (insn)
     "representative assumption alists for INSN partitioned by integer threshold comparisons
@@ -997,19 +998,21 @@
 
   (defvar *insn-tiles* (make-hash-table :test 'eq) "an ISA -> its tiles")
 
-  (defun host-insn-tile (insn)
+  (defun host-insn-tile (insn &key assume result-key)
     "the tile of INSN by HOST-INSN-RESULT, or nil. On a host that declares condition codes it also has what an
      encoder needs, and the modes its operand specifiers were read in (DEFSPECIFIERS) are no operands"
-    (multiple-value-bind (key e traps clobbers) (host-insn-result insn)
+    (multiple-value-bind (key e traps clobbers) (host-insn-result insn :assume assume :result-key result-key)
       (when key
-        (let ((codes (core:regs-codes-p (insn-isa insn))))
-          (build-insn-tile insn key e traps :clobbers clobbers :encode codes
-                           :fixed (and codes
-                                       (loop for f in (mapcar #'first (insn-fields insn))
-                                             when (guest-mode-field-p insn f)
-                                               collect (cons f (first (guest-mode-field-modes insn f))))))))))
+        (let* ((codes (core:regs-codes-p (insn-isa insn)))
+               (fnames (mapcar #'first (insn-fields insn)))
+               (fixed (append (remove-if-not (lambda (a) (member (car a) fnames)) assume)
+                              (and codes
+                                   (loop for f in fnames
+                                         when (and (not (assoc f assume)) (guest-mode-field-p insn f))
+                                           collect (cons f (first (guest-mode-field-modes insn f))))))))
+          (build-insn-tile insn key e traps :clobbers clobbers :encode codes :fixed fixed)))))
 
-  (defun insn-tiles (isa &optional result)
+  (defun insn-tiles (isa &optional result &key assume result-key)
     "the tiles of the DEFINSN ISA ISA (a MIPS model, RV64 ...), each
      instruction's write as RESULT gives it (INSN-TILE); without RESULT, as HOST-INSN-RESULT does, then the
      aliases of its zero registers (INSN-ZERO-ALIASES, DEFREGS :zero)"
@@ -1017,7 +1020,8 @@
         (setf (gethash isa *insn-tiles*)
               (if result
                   (remove nil (mapcar (lambda (i) (insn-tile i result)) (isa-insn-list isa)))
-                  (let ((base (remove nil (mapcar #'host-insn-tile (isa-insn-list isa)))))
+                  (let ((base (remove nil (mapcar (lambda (i) (host-insn-tile i :assume assume :result-key result-key))
+                                                  (isa-insn-list isa)))))
                     (append base (insn-zero-aliases isa base)))))))
 
   (defvar *insn-tile-index* (make-hash-table :test 'eq) "an ISA -> a table of its tiles, :op -> tile")
@@ -1395,7 +1399,9 @@
      codes, a table with a tile that reads one another clobbers is an error"
     (let* ((w (or (host-gpr-width isa) 64))
            (s (or (host-gpr-storage isa) 64))
-           (tiles (or (getf entries :tiles) (lambda () (insn-tiles isa)))))
+           (assume (getf entries :assume))
+           (result-key (getf entries :result-key))
+           (tiles (or (getf entries :tiles) (lambda () (insn-tiles isa nil :assume assume :result-key result-key)))))
       (append (list :tiles (if (core:regs-codes-p isa) (code-checked-tiles isa tiles) tiles))
               entries (host-byte-entries isa)
               (list :projections (lambda () (insn-projections isa))

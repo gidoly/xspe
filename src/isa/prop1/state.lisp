@@ -85,7 +85,13 @@
   :kinds ((:wait +exc-wait+) (:stopped +exc-stopped+) (:refused +exc-refused+)))
 
 (defregs prop1
-  (ram :count 512 :width 32 :role :gpr :slot prop1-ram))
+  (ram :count 512 :width 32 :role :gpr :slot prop1-ram)
+  (clocks :width 32 :codes t :slot prop1-clocks)
+  (wben :width 8 :codes t :slot prop1-wben)
+  (wbaddr :width 16 :codes t :slot prop1-wbaddr)
+  (wbval :width 32 :slot prop1-wbval)
+  (zf :width 8 :codes t :slot prop1-zf)
+  (cf :width 8 :codes t :slot prop1-cf))
 
 (defcontrol prop1 :pc (prop1-pc cpu) :npc (prop1-npc cpu) :addr-width 9 :insn-bytes 1)
 

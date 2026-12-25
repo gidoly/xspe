@@ -63,20 +63,21 @@
        (definsn prop1 ,name ,pattern
          (:doc ,(format nil "~A ~A: Z ~A, C ~A, ~:[not written~;written~], ~A clocks" name syntax z c written clocks))
          ,(if nop
-              '(setf (prop1-clocks cpu) 4)
-              `(let ((zf (prop1-zf cpu)) (cf (prop1-cf cpu)))
-                 (declare (type (unsigned-byte 8) zf cf))
-                 (setf (prop1-clocks cpu) 4)
-                 (when (= (logand (ash con (- (+ (* 2 cf) zf))) 1) 1)
-                   (let* ((sv ,(or sfix `(if (= ,ib 1) s (if (< s #x1F0) (reg ram s) (prop1-special cpu s)))))
+              '(set-reg clocks 4)
+              `(progn
+                 (set-reg clocks 4)
+                 (when (or (= con 15)
+                           (= (logand (ash con (- (+ (* 2 (reg cf)) (reg zf)))) 1) 1))
+                   (let* ((zf (reg zf)) (cf (reg cf))
+                          (sv ,(or sfix `(if (= ,ib 1) s (if (< s #x1F0) (reg ram s) (prop1-special cpu s)))))
                           (dv (reg ram d)))
-                     (declare (type (unsigned-byte 32) sv dv))
+                     (declare (type (unsigned-byte 8) zf cf) (type (unsigned-byte 32) sv dv))
                      (multiple-value-bind (res zn cn) ,sem
-                       (setf (prop1-clocks cpu) ,clk)
-                       (when (= ,zb 1) (setf (prop1-zf cpu) zn))
-                       (when (= ,cb 1) (setf (prop1-cf cpu) cn))
+                       (set-reg clocks ,clk)
+                       (when (= ,zb 1) (set-reg zf zn))
+                       (when (= ,cb 1) (set-reg cf cn))
                        (when (= ,rb 1)
-                         (setf (prop1-wben cpu) 1 (prop1-wbaddr cpu) d (prop1-wbval cpu) res)))))))))))
+                         (set-reg wben 1) (set-reg wbaddr d) (set-reg wbval res)))))))))))
 
 (defmacro defprop1-alias (name op &key syntax r i)
   `(eval-when (:compile-toplevel :load-toplevel :execute)
