@@ -7,4 +7,12 @@ sha256 as its text: ok
 sha1 as its text: ok
 sha256, 2 MiB in pieces: ok
 sha1, 2 MiB in pieces: ok
+crc32, crc32c, ghash, 2 MiB in pieces: ok
+crc32, crc32c, ghash, the published vectors: ok
+crc32, each length from 0 to 300: ok
+crc32c, each length from 0 to 300: ok
+ghash, each length from 0 to 300: ok
+crc32 as its text: ok
+crc32c as its text: ok
+ghash as its text: ok
 16 bytes at once, and past the memory's top: ok

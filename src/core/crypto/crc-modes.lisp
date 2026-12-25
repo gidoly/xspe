@@ -1,49 +1,40 @@
 ;;;; crc-modes.lisp - runtime CRC-32 (IEEE), CRC-32C (Castagnoli), and GHASH (NIST SP 800-38D).
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Guest-memory CRC-32, CRC-32C, and GHASH in the static Lisp subset (docs/lisp.md):
-;;;;   - Native hardware kernels generated at build time from core:crc-plan / core:ghash-plan
-;;;;     (<build>/gen/crchwpl.lisp, loaded before this file) are committed and invoked via
-;;;;     host-code-commit-kern / host-code-run-mem.
-;;;;   - Native / fixed-model builds (*crc-hw-static* = 1) emit ZERO runtime CPU feature checks
-;;;;     (unconditional dispatch straight to the planned kernel).
-;;;;   - Dynamic / portable builds (*crc-hw-static* = 0) probe host CPU features ONCE at startup
-;;;;     into a single cached bitmask *crc-hw-caps* (never probing on the hot path), gating
-;;;;     dispatch with a single cached bit-test.
-;;;;   - When hardware kernels are unavailable (ctil --eval, DOS, or missing host feature),
-;;;;     CRC-32 / CRC-32C use an 8x256 slicing-by-8 table derived at transpile time from
-;;;;     core:crc32-slice8-table, and GHASH uses a 4-bit Shoup table over GF(2^128).
+;;;; Over guest memory, in the static Lisp subset (docs/lisp.md). Each is one text for every host (core/step.lisp) in the
+;;;; steps of crcstep.lisp: carry-less products and a CRC of eight bytes where the build found an instruction for them,
+;;;; tables where it did not: 8x256 words for a CRC (slicing by 8, core:crc32-slice8-table), Shoup's 4-bit method for
+;;;; GHASH. The constants that a fold multiplies by are made of the polynomial when the kernel is read
+;;;; (core:crc32-fold-const).
 
 (in-package :lib)
 
-;;; ---- compile-time static vs dynamic dispatch switch -----------------------------------------
-
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defvar *crc-hw-static* 0
-    "1 on native / fixed-model builds (zero runtime feature check); 0 on dynamic/portable builds."))
-
-;;; ---- transpile-time folding constants and slicing-by-8 tables -------------------------------
-
-(declaim (type (simple-array (unsigned-byte 8) (240)) *crc32-fold-rk* *crc32c-fold-rk* *ghash-hw-rk*)
-         (type (simple-array u32 (2048)) *crc32-s8* *crc32c-s8*)
-         (type (simple-array (unsigned-byte 8) (16)) *crc-hw-iv* *ghash-state* *ghash-h* *ghash-blk*)
+(declaim (type (simple-array u32 (2048)) *crc32-s8* *crc32c-s8*)
+         (type (simple-array (unsigned-byte 8) (240)) *ghash-hw-rk*)
+         (type (simple-array (unsigned-byte 8) (16)) *ghash-state* *ghash-h* *ghash-blk*)
+         (type (simple-array u64 (128)) *ghash-powers*) (type u32 *ghash-far*)
          (type (simple-array u64 (16)) *ghash-sw-hi* *ghash-sw-lo*)
-         (type (simple-array u32 (16)) *ghash-red-tbl*))
+         (type (simple-array u32 (16)) *ghash-red-tbl*)
+         (type u32 *ghash-key-ready*)
+         (type u64 *ghash-mul-hi* *ghash-mul-lo*))
 
-(defvar *crc32-fold-rk*  (crc32-fold-table #x104C11DB7))
-(defvar *crc32c-fold-rk* (crc32-fold-table #x11EDC6F41))
 (defvar *crc32-s8*       (crc32-slice8-table #xEDB88320))
 (defvar *crc32c-s8*      (crc32-slice8-table #x82F63B78))
 
-(defparameter *crc-hw-iv*    (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
-;; the kernel's running value, in and out: each thread its own, as guest threads and the presenter check memory at once
-(define-tls *crc-hw-iv*)
 (defparameter *ghash-state*  (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ghash-h*      (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ghash-blk*    (make-array 16 :element-type '(unsigned-byte 8) :initial-element 0))
+;; H^32 .. H^1, each times x, its low word first, and behind them both words' sum of each, twice, for GHASH-BLOCKS: up to
+;; H^*GHASH-FAR*, eight with the key and more when a message is long enough. And H^8 .. H^1 as bytes, with a mask and the
+;; polynomial behind them, for AES-GCM's kernels (isa/*/aesgcm.lisp)
+(defparameter *ghash-far* 0)
+(defparameter *ghash-powers* (make-array 128 :element-type 'u64 :initial-element 0))
 (defparameter *ghash-hw-rk*  (make-array 240 :element-type '(unsigned-byte 8) :initial-element 0))
 (defparameter *ghash-sw-hi*  (make-array 16 :element-type 'u64 :initial-element 0))
 (defparameter *ghash-sw-lo*  (make-array 16 :element-type 'u64 :initial-element 0))
+(defparameter *ghash-key-ready* 0)
+(defparameter *ghash-mul-hi* 0)
+(defparameter *ghash-mul-lo* 0)
 
 ;; 4-bit GF(2^128) reduction table for Shoup's 4-bit method (x^128 + x^7 + x^2 + x + 1, #xE100..00).
 (defvar *ghash-red-tbl*
@@ -55,219 +46,76 @@
             (setq r (logxor r (ash #xE100 (- (- 3 b)))))))
         (setf (aref v i) (logand r #xFFFF))))))
 
-;;; ---- pre-generated native kernel descriptors (populated by <build>/gen/crchwpl.lisp) --------
+;;; ---- CRC-32 and CRC-32C ---------------------------------------------------------------------
 
-(declaim (type u32 *crc-hw-kind* *crc-hw-epoch* *crc-hw-caps-probed* *crc-hw-caps*
-               *crc32-hw-req* *crc32-hw-width* *crc32-hw-pad* *crc32-hw-len*
-               *crc32c-hw-req* *crc32c-hw-width* *crc32c-hw-pad* *crc32c-hw-len*
-               *ghash-hw-req* *ghash-hw-width* *ghash-hw-pad* *ghash-hw-len*
-               *ghash-key-ready*)
-         (type u64 *ghash-mul-hi* *ghash-mul-lo*)
-         (type (simple-array (unsigned-byte 8) (4096))
-               *crc32-hw-code* *crc32c-hw-code* *ghash-hw-code*)
-         (type (simple-array u32 (3)) *crc-hw-entry*))
+;; the CRC of the eight bytes X after those of C: the instruction, or eight tables
+(defmacro crc32-next8 (step table c x)
+  `(if-step ,step
+     (,step ,c ,x)
+     (let ((x (logxor ,x ,c)))
+       (declare (type u64 x))
+       (logxor ,@(loop for i below 8 collect `(aref ,table (+ ,(* 256 (- 7 i)) (ldb (byte 8 ,(* 8 i)) x))))))))
 
-(defvar *crc-hw-kind* 0)
-(defvar *crc32-hw-req* 0)
-(defvar *crc32-hw-width* 0)
-(defvar *crc32-hw-pad* 0)
-(defvar *crc32-hw-len* 0)
-(defvar *crc32-hw-code* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
+;; The CRC by folds: N streams of 128 bits, each folded over the others, N what the host has under way at once; then as few as
+;; the rest of the message has room for, at last one. A stream is two words, the streams stand in the order of the message
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun step-names (name n) (loop for i below n collect (intern (format nil "~A~D" name i) :lib)))
+  (defun crc32-folds (n poly33)
+    "the text that takes 16 bytes or more of the REM at P into X0 and X1, a message with the same CRC, C the CRC before; HAVE
+     is 1 then"
+    (let ((xs (step-names "X" (* 2 n))) (ds (step-names "D" (* 2 n))))
+      (labels ((words (l m) (subseq l 0 (* 2 m)))
+               (fold (x m d)
+                 "the first M streams of X into D, which stands M streams further on"
+                 `(multiple-value-setq ,(words xs m)
+                    (clmul-fold ,@(words x m)
+                                ,@(loop repeat m collect (crc32-fold-const (+ (* 128 m) 32) poly33) collect (crc32-fold-const (- (* 128 m) 32) poly33))
+                                ,@d)))
+               (next (m) `(setq p (+ p ,(* 16 m)) rem (- rem ,(* 16 m)))))
+        `(progn
+           ,@(loop for (m less) on (remove-duplicates (list n (min n 4) 1))
+                   collect `(when (and (= have 0) (>= rem ,(* 16 m)))
+                              (with-step-words (64 p ,@(words ds m))
+                                (multiple-value-setq ,(words xs m) (words-xor ,@(words ds m) c ,@(loop repeat (- (* 2 m) 1) collect 0))))
+                              ,(next m)
+                              (setq have 1))
+                   collect `(when (= have 1)
+                              (loop while (>= rem ,(* 16 m)) do
+                                (with-step-words (64 p ,@(words ds m)) ,(fold xs m (words ds m)))
+                                ,(next m))
+                              ,@(when less
+                                  (loop for h = (floor m 2) then (floor h 2) while (>= h less)
+                                        collect (fold xs h (words (nthcdr (* 2 h) xs) h)))))))))))
 
-(defvar *crc32c-hw-req* 0)
-(defvar *crc32c-hw-width* 0)
-(defvar *crc32c-hw-pad* 0)
-(defvar *crc32c-hw-len* 0)
-(defvar *crc32c-hw-code* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
+;; the kernel NAME of (crc ea n): the CRC of the N bytes at EA after those of CRC, neither inverted. STEP is the
+;; polynomial's step for eight bytes, TABLE its eight tables, POLY33 it itself with its highest bit, not reflected
+(defmacro define-crc32 (name step table poly33)
+  `(define-kernel ,name (crc ea n)
+     (declare (type u32 crc ea n))
+     (let ((c crc) (p ea) (rem n))
+       (declare (type u32 c p rem))
+       (if-step clmul-low
+         (with-step-side (n clmul-fold)
+           `(let ((have 0) ,@(mapcar (lambda (x) (list x 0)) (step-names "X" (* 2 n))))
+              (declare (type u32 have) (type u64 ,@(step-names "X" (* 2 n))))
+              ,(crc32-folds n ,poly33)
+              (when (= have 1)
+                (setq c (crc32-next8 ,',step ,',table 0 x0))
+                (setq c (crc32-next8 ,',step ,',table c x1)))))
+         nil)
+       (loop while (>= rem 8) do
+         (setq c (crc32-next8 ,step ,table c (mem-read 64 p :le)) p (+ p 8) rem (- rem 8)))
+       (loop while (> rem 0) do
+         (setq c (logxor (aref ,table (logand (logxor c (mem-read 8 p)) #xFF)) (ash c -8)) p (+ p 1) rem (- rem 1)))
+       c)))
 
-(defvar *ghash-hw-req* 0)
-(defvar *ghash-hw-width* 0)
-(defvar *ghash-hw-pad* 0)
-(defvar *ghash-hw-len* 0)
-(defvar *ghash-hw-code* (make-array 4096 :element-type '(unsigned-byte 8) :initial-element 0))
-
-(defparameter *crc-hw-epoch* #xFFFFFFFF)
-(defparameter *crc-hw-caps-probed* 0)
-(defparameter *crc-hw-caps* 0)
-(defparameter *crc-hw-entry* (make-array 3 :element-type 'u32 :initial-element #xFFFFFFFF))
-(defparameter *ghash-key-ready* 0)
-(defparameter *ghash-mul-hi* 0)
-(defparameter *ghash-mul-lo* 0)
-
-;;; ---- one-shot startup capability probe (used ONLY on dynamic/portable builds) ---------------
-
-(defun crc-hw-probe-caps ()
-  "Probe host CPU crypto capabilities ONCE into *crc-hw-caps* for dynamic/portable builds.
-   Kind 1 bitmask: bit0=CLMUL+SSSE3, bit1=AVX+XCR0, bit2=256b-CLMUL+AVX2+AVX+XCR0,
-                   bit3=HW-CRC32C, bit4=512b-CLMUL+AVX512F+AVX512BW+XCR0[#xE6].
-   Kind 2 bitmask: bit0=HWCAP[4] (PMULL), bit1=HWCAP[7] (CRC32)."
-  (let ((caps 0))
-    (declare (type u32 caps))
-    (cond
-      ((= *crc-hw-kind* 1)
-       (when (= (host-cpuid-ok) 1)
-         (let ((max-leaf (host-cpuid 0 0 0))
-               (ecx1 (host-cpuid 1 0 2))
-               (xcr0 0)
-               (avx-ok 0))
-           (declare (type u32 max-leaf ecx1 avx-ok) (type u64 xcr0))
-           (when (and (= (ldb (byte 1 1) ecx1) 1) (= (ldb (byte 1 9) ecx1) 1))
-             (setq caps (logior caps 1)))
-           (when (= (ldb (byte 1 20) ecx1) 1)
-             (setq caps (logior caps 8)))
-           (when (and (= (ldb (byte 1 28) ecx1) 1)
-                      (= (ldb (byte 1 27) ecx1) 1))
-             (setq xcr0 (host-xgetbv0))
-             (when (= (logand xcr0 6) 6)
-               (setq avx-ok 1 caps (logior caps 2))))
-           (when (and (= avx-ok 1) (>= max-leaf 7))
-             (let ((ebx7 (host-cpuid 7 0 1))
-                   (ecx7 (host-cpuid 7 0 2)))
-               (declare (type u32 ebx7 ecx7))
-               (when (and (= (ldb (byte 1 5) ebx7) 1)
-                          (= (ldb (byte 1 10) ecx7) 1))
-                 (setq caps (logior caps 4))
-                 (when (and (= (ldb (byte 1 16) ebx7) 1)
-                            (= (ldb (byte 1 30) ebx7) 1)
-                            (= (logand xcr0 #xE6) #xE6))
-                   (setq caps (logior caps 16)))))))))
-      ((= *crc-hw-kind* 2)
-       (when (= (host-auxv-ok) 1)
-         (let ((h1 (host-auxv-hwcap 0)))
-           (declare (type u64 h1))
-           (when (= (ldb (byte 1 4) h1) 1) (setq caps (logior caps 1)))
-           (when (= (ldb (byte 1 7) h1) 1) (setq caps (logior caps 2)))))))
-    (setq *crc-hw-caps* caps *crc-hw-caps-probed* 1)
-    caps))
-
-(defun crc-hw-dynamic-ok-p (req)
-  "Dynamic/portable single-bit-test feature check against cached *crc-hw-caps* (probed once)."
-  (declare (type u32 req))
-  (when (= *crc-hw-caps-probed* 0) (crc-hw-probe-caps))
-  (if (= (logand *crc-hw-caps* req) req) 1 0))
-
-;; Native / fixed-model builds (*crc-hw-static* = 1) expand to constant 1 (ZERO runtime check);
-;; dynamic/portable builds (*crc-hw-static* = 0) perform a single cached bit-test.
-(defmacro crc-hw-gate-ok (req)
-  (if (and (boundp '*crc-hw-static*) (= *crc-hw-static* 1))
-      1
-      `(crc-hw-dynamic-ok-p ,req)))
-
-(defun crc-hw-commit-slot (slot)
-  "Return committed host code entry for SLOT (0=CRC32, 1=CRC32C, 2=GHASH), or #xFFFFFFFF."
-  (declare (type u32 slot))
-  (let ((ep (host-code-epoch-kern)))
-    (declare (type u32 ep))
-    (when (/= ep *crc-hw-epoch*)
-      (setf (aref *crc-hw-entry* 0) #xFFFFFFFF
-            (aref *crc-hw-entry* 1) #xFFFFFFFF
-            (aref *crc-hw-entry* 2) #xFFFFFFFF
-            *crc-hw-epoch* ep)))
-  (let ((entry (aref *crc-hw-entry* slot)))
-    (declare (type u32 entry))
-    (when (= entry #xFFFFFFFF)
-      (setq entry
-            (cond ((and (= slot 0) (> *crc32-hw-len* 0))
-                   (host-code-commit-kern *crc32-hw-code* *crc32-hw-len*))
-                  ((and (= slot 1) (> *crc32c-hw-len* 0))
-                   (host-code-commit-kern *crc32c-hw-code* *crc32c-hw-len*))
-                  ((and (= slot 2) (> *ghash-hw-len* 0))
-                   (host-code-commit-kern *ghash-hw-code* *ghash-hw-len*))
-                  (t #xFFFFFFFF)))
-      (when (/= entry #xFFFFFFFF)
-        (setf (aref *crc-hw-entry* slot) entry)))
-    entry))
-
-;;; ---- Slicing-by-8 software CRC-32 & CRC-32C -------------------------------------------------
-
-(defmacro crc-slice8-update-body (tbl crc ea n)
-  `(let ((c (wrap 32 (logxor ,crc #xFFFFFFFF)))
-         (p ,ea)
-         (rem ,n))
-     (declare (type u32 c p rem))
-     ;; 8 bytes per iteration using 8x256 slicing-by-8 table
-     (loop while (>= rem 8) do
-       (let* ((w0 (logxor c (mem-read 32 p :le)))
-              (w1 (mem-read 32 (+ p 4) :le)))
-         (declare (type u32 w0 w1))
-         (setq c (logxor (aref ,tbl (+ 1792 (logand w0 #xFF)))
-                         (aref ,tbl (+ 1536 (logand (ash w0 -8) #xFF)))
-                         (aref ,tbl (+ 1280 (logand (ash w0 -16) #xFF)))
-                         (aref ,tbl (+ 1024 (ash w0 -24)))
-                         (aref ,tbl (+ 768  (logand w1 #xFF)))
-                         (aref ,tbl (+ 512  (logand (ash w1 -8) #xFF)))
-                         (aref ,tbl (+ 256  (logand (ash w1 -16) #xFF)))
-                         (aref ,tbl (ash w1 -24)))
-               p (+ p 8)
-               rem (- rem 8))))
-     ;; Byte-by-byte tail (0..7 bytes) using slice 0
-     (loop while (> rem 0) do
-       (setq c (logxor (aref ,tbl (logand (logxor c (mem-read 8 p)) #xFF))
-                       (ash c -8))
-             p (+ p 1)
-             rem (- rem 1)))
-     (wrap 32 (logxor c #xFFFFFFFF))))
-
-(defun crc32-update-sw (crc ea n)
-  "Software slicing-by-8 incremental IEEE CRC-32 (reflected #xEDB88320, pre/post inverted)."
-  (declare (type u32 crc ea n))
-  (crc-slice8-update-body *crc32-s8* crc ea n))
-
-(defun crc32-sw (ea n)
-  "Software slicing-by-8 IEEE CRC-32 of N bytes at guest EA."
-  (declare (type u32 ea n))
-  (crc32-update-sw 0 ea n))
-
-(defun crc32c-update-sw (crc ea n)
-  "Software slicing-by-8 incremental Castagnoli CRC-32C (reflected #x82F63B78, pre/post inverted)."
-  (declare (type u32 crc ea n))
-  (crc-slice8-update-body *crc32c-s8* crc ea n))
-
-(defun crc32c-sw (ea n)
-  "Software slicing-by-8 Castagnoli CRC-32C of N bytes at guest EA."
-  (declare (type u32 ea n))
-  (crc32c-update-sw 0 ea n))
-
-;;; ---- Hardware-accelerated CRC-32 & CRC-32C dispatch -----------------------------------------
-
-(defun crc32-hw-run (slot req rk init-state ea blocks)
-  "Run committed CRC hardware kernel SLOT over BLOCKS full 16-byte blocks at EA.
-   Updates *crc-hw-iv*[0..3] with the new raw (non-inverted) 32-bit CRC and returns 1, or 0 to fall back."
-  (declare (type u32 slot req init-state ea blocks)
-           (type (simple-array (unsigned-byte 8) (240)) rk))
-  (when (or (= *crc-hw-kind* 0) (= blocks 0)) (return-from crc32-hw-run 0))
-  (when (= (crc-hw-gate-ok req) 0) (return-from crc32-hw-run 0))
-  (let ((entry (crc-hw-commit-slot slot)))
-    (declare (type u32 entry))
-    (when (= entry #xFFFFFFFF) (return-from crc32-hw-run 0))
-    (setf (aref *crc-hw-iv* 0) (logand init-state #xFF)
-          (aref *crc-hw-iv* 1) (logand (ash init-state -8) #xFF)
-          (aref *crc-hw-iv* 2) (logand (ash init-state -16) #xFF)
-          (aref *crc-hw-iv* 3) (ash init-state -24))
-    (host-code-run-mem entry ea blocks rk *crc-hw-iv*)))
-
-(defun crc32-hw-iv-u32 ()
-  (logior (the u32 (aref *crc-hw-iv* 0))
-          (ash (the u32 (aref *crc-hw-iv* 1)) 8)
-          (ash (the u32 (aref *crc-hw-iv* 2)) 16)
-          (ash (the u32 (aref *crc-hw-iv* 3)) 24)))
+(define-crc32 crc32-bytes crc32-word8 *crc32-s8* #x104C11DB7)
+(define-crc32 crc32c-bytes crc32c-word8 *crc32c-s8* #x11EDC6F41)
 
 (defun crc32-update (crc ea n)
   "Incremental IEEE CRC-32 (#xEDB88320, pre/post inverted) of N bytes at guest EA starting from CRC."
   (declare (type u32 crc ea n))
-  (let ((blocks (ash n -4))
-        (c crc)
-        (done 0))
-    (declare (type u32 blocks c done))
-    (when (and (> blocks 0)
-               (= (crc32-hw-run 0 *crc32-hw-req* *crc32-fold-rk*
-                                (wrap 32 (logxor crc #xFFFFFFFF)) ea blocks)
-                  1))
-      (setq c (wrap 32 (logxor (crc32-hw-iv-u32) #xFFFFFFFF))
-            done (ash blocks 4)))
-    (if (< done n)
-        (crc32-update-sw c (+ ea done) (- n done))
-        c)))
+  (logxor #xFFFFFFFF (crc32-bytes (logxor #xFFFFFFFF crc) ea n)))
 
 (defun crc32 (ea n)
   "The CRC-32 of the N bytes at EA, as zip and gzip check their members: the reflected
@@ -278,37 +126,18 @@
 (defun crc32c-update (crc ea n)
   "Incremental Castagnoli CRC-32C (#x82F63B78, pre/post inverted) of N bytes at guest EA starting from CRC."
   (declare (type u32 crc ea n))
-  (let ((blocks (ash n -4))
-        (c crc)
-        (done 0))
-    (declare (type u32 blocks c done))
-    (when (and (> blocks 0)
-               (= (crc32-hw-run 1 *crc32c-hw-req* *crc32c-fold-rk*
-                                (wrap 32 (logxor crc #xFFFFFFFF)) ea blocks)
-                  1))
-      (setq c (wrap 32 (logxor (crc32-hw-iv-u32) #xFFFFFFFF))
-            done (ash blocks 4)))
-    (if (< done n)
-        (crc32c-update-sw c (+ ea done) (- n done))
-        c)))
+  (logxor #xFFFFFFFF (crc32c-bytes (logxor #xFFFFFFFF crc) ea n)))
 
 (defun crc32c (ea n)
   "Castagnoli CRC-32C (#x82F63B78, pre/post inverted) of N bytes at guest EA."
   (declare (type u32 ea n))
   (crc32c-update 0 ea n))
 
-;; the build's kernel alone, for a caller that has a faster way than the tables where there is none
+;; for a caller that has a faster way than the tables where there is no instruction (core/gfx/common.lisp, by its name)
 (defun crc32c-kernel (ea n)
-  "the CRC-32C of the N bytes at guest EA by the build's kernel, and 1; 0 and 0 when it did not run: no kernel, a CPU
-   without its instructions, or memory that is not in one piece"
+  "the CRC-32C of the N bytes at guest EA and 1, or 0 and 0 where this build or this CPU has no instructions for it"
   (declare (type u32 ea n))
-  (let ((blocks (ash n -4)))
-    (declare (type u32 blocks))
-    (if (and (> blocks 0) (= (crc32-hw-run 1 *crc32c-hw-req* *crc32c-fold-rk* #xFFFFFFFF ea blocks) 1))
-        (let ((c (wrap 32 (logxor (crc32-hw-iv-u32) #xFFFFFFFF))) (done (ash blocks 4)))
-          (declare (type u32 c done))
-          (values (if (< done n) (crc32c-update-sw c (+ ea done) (- n done)) c) 1))
-        (values 0 0))))
+  (if (= (crc32c-bytes/way) 1) (values (crc32c ea n) 1) (values 0 0)))
 
 ;;; ---- GHASH over GF(2^128) (NIST SP 800-38D, x^128 + x^7 + x^2 + x + 1) ----------------------
 
@@ -368,7 +197,7 @@
   nil)
 
 (defun ghash-store-rk-power (slot hi lo)
-  "Store mul_x_ref(HI:LO) in little-endian 128-bit format at *ghash-hw-rk* slot SLOT (0..7)."
+  "Store mul_x_ref(HI:LO) at slot SLOT (0..7) of *ghash-powers*, and in little-endian 128-bit format of *ghash-hw-rk*."
   (declare (type u32 slot) (type u64 hi lo))
   (let* ((carry (ash hi -63))
          (nhi (wrap 64 (logior (ash hi 1) (ash lo -63))))
@@ -377,12 +206,16 @@
     (when (= carry 1)
       (setq nhi (logxor nhi #xC200000000000000)
             nlo (logxor nlo 1)))
+    (let ((i (+ 48 (* 2 slot))))
+      (declare (type u32 i))
+      (setf (aref *ghash-powers* i) nlo (aref *ghash-powers* (+ i 1)) nhi
+            (aref *ghash-powers* (+ i 64)) (logxor nlo nhi) (aref *ghash-powers* (+ i 65)) (logxor nlo nhi)))
     (ghash-put-rk-u64-le (* 16 slot) nlo)
     (ghash-put-rk-u64-le (+ (* 16 slot) 8) nhi))
   nil)
 
 (defun ghash-build-tables ()
-  "Populate 4-bit Shoup SW table (*ghash-sw-hi*/lo) and HW power table (*ghash-hw-rk*: H^8..H^1 + masks)."
+  "Populate 4-bit Shoup SW table (*ghash-sw-hi*/lo) and the powers of H (*ghash-powers*, *ghash-hw-rk*: H^8..H^1 + masks)."
   (let ((hhi (ghash-pack-be64 *ghash-h* 0))
         (hlo (ghash-pack-be64 *ghash-h* 8)))
     (declare (type u64 hhi hlo))
@@ -422,7 +255,7 @@
     ;; Gueron reduction polynomial #xC200000000000000 duplicated at rk+160..175
     (ghash-put-rk-u64-le 160 #xC200000000000000)
     (ghash-put-rk-u64-le 168 #xC200000000000000))
-  (setq *ghash-key-ready* 1)
+  (setq *ghash-key-ready* 1 *ghash-far* 8)
   nil)
 
 (defun ghash-set-key (ea)
@@ -469,55 +302,134 @@
     (setq *ghash-mul-hi* zhi *ghash-mul-lo* zlo))
   nil)
 
-(defun ghash-update-sw (ea n)
-  "Software 4-bit Shoup-table GHASH update over N bytes at guest EA (zero-padding a partial final block)."
-  (declare (type u32 ea n))
-  (let ((yhi (ghash-pack-be64 *ghash-state* 0))
-        (ylo (ghash-pack-be64 *ghash-state* 8))
-        (p ea)
-        (rem n))
-    (declare (type u64 yhi ylo) (type u32 p rem))
-    (loop while (>= rem 16) do
-      (let ((xhi (logxor yhi (mem-read 64 p :be)))
-            (xlo (logxor ylo (mem-read 64 (+ p 8) :be))))
-        (declare (type u64 xhi xlo))
-        (ghash-mul-block-sw xhi xlo)
-        (setq yhi *ghash-mul-hi* ylo *ghash-mul-lo* p (+ p 16) rem (- rem 16))))
-    (when (> rem 0)
-      (dotimes (i 16)
-        (setf (aref *ghash-blk* i) (if (< i rem) (mem-read 8 (+ p i)) 0)))
-      (let ((xhi (logxor yhi (ghash-pack-be64 *ghash-blk* 0)))
-            (xlo (logxor ylo (ghash-pack-be64 *ghash-blk* 8))))
-        (declare (type u64 xhi xlo))
-        (ghash-mul-block-sw xhi xlo)
-        (setq yhi *ghash-mul-hi* ylo *ghash-mul-lo*)))
+(defun ghash-blocks-sw (ea nblocks)
+  "Absorb NBLOCKS blocks at guest EA into *ghash-state*, 4 bits at a time by Shoup's table"
+  (declare (type u32 ea nblocks))
+  (let ((yhi (ghash-pack-be64 *ghash-state* 0)) (ylo (ghash-pack-be64 *ghash-state* 8)) (p ea))
+    (declare (type u64 yhi ylo) (type u32 p))
+    (dotimes (i nblocks)
+      (ghash-mul-block-sw (logxor yhi (mem-read 64 p :be)) (logxor ylo (mem-read 64 (+ p 8) :be)))
+      (setq yhi *ghash-mul-hi* ylo *ghash-mul-lo* p (+ p 16)))
     (ghash-unpack-be64 *ghash-state* 0 yhi)
     (ghash-unpack-be64 *ghash-state* 8 ylo))
   nil)
 
-(defun ghash-hw-run (ea blocks)
-  "Run committed native GHASH kernel over BLOCKS full 16-byte blocks at EA -> 1 if ran, 0 to fall back."
-  (declare (type u32 ea blocks))
-  (when (or (= *crc-hw-kind* 0) (= blocks 0)) (return-from ghash-hw-run 0))
-  (when (= (crc-hw-gate-ok *ghash-hw-req*) 0) (return-from ghash-hw-run 0))
-  (let ((entry (crc-hw-commit-slot 2)))
-    (declare (type u32 entry))
-    (when (= entry #xFFFFFFFF) (return-from ghash-hw-run 0))
-    (host-code-run-mem entry ea blocks *ghash-hw-rk* *ghash-state*)))
+;; The steps of GHASH for M blocks side by side, each a list of 2 M words
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun ghash-swapped (v) "the words V, each pair the other way round" (loop for (a b) on v by #'cddr collect b collect a))
+  (defun ghash-power (e m)
+    "H^E and the M - 1 powers below it; behind it in the table, by 64 words, both words' sum of each"
+    (loop for i from (* 2 (- 32 e)) repeat (* 2 m) collect `(aref *ghash-powers* ,i)))
+  (defun ghash-reduce (to low high)
+    "the sums of products HIGH LOW, of 256 bits, as 128 bits TO: modulo x^128 + x^127 + x^126 + x^121 + 1, the polynomial
+     reflected, which goes by halves"
+    (let* ((n (length to)) (r (step-names "R" n)) (s (step-names "S" n)) (poly (loop for i below n collect (if (evenp i) #xC200000000000000 0))))
+      `(multiple-value-bind ,r (clmul-low ,@low ,@poly)
+         (multiple-value-bind ,s (words-xor ,@(ghash-swapped low) ,@r)
+           (multiple-value-bind ,r (clmul-low ,@s ,@poly)
+             (multiple-value-setq ,to (words-xor3 ,@(ghash-swapped s) ,@r ,@high)))))))
+
+  ;; as many times M blocks at P as N has, each M times H^M .. H^1 and the state before them times H^M, summed. A block takes
+  ;; three products of 64 bits (Karatsuba's: the middle one is (x0 + x1) (k0 + k1) less the others). The state stays the 256
+  ;; bits Z3 .. Z0 of a sum until the last, its low half times J, which is H^M reduced as if it were a low half: so the next M
+  ;; blocks wait for its products alone, never for a reduction
+  (defun ghash-times (m)
+    (let ((ws (step-names "W" (* 2 m))) (xs (step-names "X" (* 2 m))) (ls (step-names "L" (* 2 m))) (hs (step-names "H" (* 2 m)))
+          (ms (step-names "M" (* 2 m))) (ss (step-names "S" (* 2 m))) (powers (ghash-power m m)))
+      (flet ((sum (v)
+               "the values V of all blocks added into the first one's"
+               (loop for h = (floor m 2) then (floor h 2) while (>= h 1)
+                     collect `(multiple-value-setq ,(subseq v 0 (* 2 h)) (words-xor ,@(subseq v 0 (* 2 h)) ,@(subseq v (* 2 h) (* 4 h))))))
+             (state (to &rest products)
+               "the products of the state's two halves side by side, added into TO"
+               `(multiple-value-bind (c0 c1 d0 d1) ,(car products)
+                  ,@(when (cdr products)
+                      `((multiple-value-bind (e0 e1 f0 f1) ,(cadr products) (multiple-value-setq (c0 c1 d0 d1) (words-xor c0 c1 d0 d1 e0 e1 f0 f1)))))
+                  (multiple-value-setq ,to (words-xor3 ,@to c0 c1 d0 d1)))))
+        `(when (>= n ,m)
+           (let ((k0 ,(first powers)) (k1 ,(second powers)) (j0 0) (j1 0) (z0 0) (z1 0) (z2 y0) (z3 y1))
+             (declare (type u64 k0 k1 j0 j1 z0 z1 z2 z3))
+             ,(ghash-reduce '(j0 j1) '(k0 k1) '(0 0))
+             (loop do
+               (with-step-words (64 p ,@ws)
+                 (let ,(loop for (a b) on ws by #'cddr for (x y) on xs by #'cddr collect `(,x (bswap 64 ,b)) collect `(,y (bswap 64 ,a)))
+                   (declare (type u64 ,@xs))
+                   (multiple-value-bind ,ss (words-xor ,@xs ,@(ghash-swapped xs))
+                     (multiple-value-bind ,ls (clmul-low ,@xs ,@powers)
+                       (multiple-value-bind ,hs (clmul-high ,@xs ,@powers)
+                         (multiple-value-bind ,ms (clmul-low ,@ss ,@(ghash-power (- m 32) m))
+                           ,@(sum ls) ,@(sum hs) ,@(sum ms)
+                           (multiple-value-setq (m0 m1) (words-xor3 m0 m1 l0 l1 h0 h1))
+                           ,(state '(m0 m1) '(clmul-cross z2 z3 z0 z1 k0 k1 j0 j1) '(clmul-cross k0 k1 j0 j1 z2 z3 z0 z1))
+                           (multiple-value-setq (l0 l1) (words-xor l0 l1 0 m0))
+                           (multiple-value-setq (h0 h1) (words-xor h0 h1 m1 0))
+                           ,(state '(l0 l1) '(clmul-low z2 z3 z0 z1 k0 k1 j0 j1))
+                           ,(state '(h0 h1) '(clmul-high z2 z3 z0 z1 k0 k1 j0 j1))
+                           (setq z0 l0 z1 l1 z2 h0 z3 h1)))))))
+               (setq p (+ p ,(* 16 m)) n (- n ,m))
+               (when (< n ,m) (return)))
+             ,(ghash-reduce '(y0 y1) '(z0 z1) '(z2 z3)))))))
+
+  (defun ghash-powers-to (m)
+    "the powers of H up to H^M into the table, when it does not have them yet: H^(E+8) is H^E times H^8, eight at once"
+    (let ((ls (step-names "L" 16)) (hs (step-names "H" 16)) (ms (step-names "M" 16)) (cs (step-names "C" 16)) (to (step-names "K" 16)))
+      `(when (and (>= n ,m) (< *ghash-far* ,m))
+         ,@(loop for e from 16 to m by 8
+                 collect (let ((a (ghash-power (- e 8) 8)) (b (loop repeat 8 append (ghash-power 8 1))))
+                           `(let ,(mapcar (lambda (k) (list k 0)) to)
+                              (declare (type u64 ,@to))
+                              (multiple-value-bind ,ls (clmul-low ,@a ,@b)
+                                (multiple-value-bind ,hs (clmul-high ,@a ,@b)
+                                  (multiple-value-bind ,ms (clmul-cross ,@a ,@b)
+                                    (multiple-value-bind ,cs (clmul-cross ,@b ,@a)
+                                      (multiple-value-setq ,ms (words-xor ,@ms ,@cs))
+                                      (multiple-value-setq ,ls (words-xor ,@ls ,@(loop for (x) on ms by #'cddr collect 0 collect x)))
+                                      (multiple-value-setq ,hs (words-xor ,@hs ,@(loop for (nil y) on ms by #'cddr collect y collect 0)))
+                                      ,(ghash-reduce to ls hs)))))
+                              (setf ,@(loop for place in (ghash-power e 8) for k in to append (list place k))
+                                    ,@(loop for (p0 p1) on (ghash-power (- e 32) 8) by #'cddr for (k0 k1) on to by #'cddr
+                                            append `(,p0 (logxor ,k0 ,k1) ,p1 (logxor ,k0 ,k1)))))))
+         (setq *ghash-far* ,m)))))
+
+;; NBLOCKS blocks at guest EA into *ghash-state*. Twice as many at once as the host has products under way, so that what the
+;; state costs, whose products wait for each other, is a small part; then eight, four and one
+(define-kernel ghash-blocks (ea nblocks)
+  (declare (type u32 ea nblocks))
+  (if-step clmul-low
+    (let ((y1 (ghash-pack-be64 *ghash-state* 0)) (y0 (ghash-pack-be64 *ghash-state* 8)) (p ea) (n nblocks))
+      (declare (type u64 y1 y0) (type u32 p n))
+      (with-step-side (side clmul-low)
+        (let ((most (min 32 (max 8 (* 2 side)))))
+          `(progn ,@(when (> most 8) (list (ghash-powers-to most)))
+                  ,@(mapcar #'ghash-times (remove-duplicates (list most 8 4 1))))))
+      (ghash-unpack-be64 *ghash-state* 0 y1)
+      (ghash-unpack-be64 *ghash-state* 8 y0))
+    (ghash-blocks-sw ea nblocks))
+  nil)
+
+(defun ghash-tail (ea n)
+  "Absorb the last N bytes (under 16) at guest EA, zeros behind them"
+  (declare (type u32 ea n))
+  (when (> n 0)
+    (dotimes (i 16)
+      (setf (aref *ghash-blk* i) (if (< i n) (mem-read 8 (+ ea i)) 0)))
+    (ghash-mul-block-sw (logxor (ghash-pack-be64 *ghash-state* 0) (ghash-pack-be64 *ghash-blk* 0))
+                        (logxor (ghash-pack-be64 *ghash-state* 8) (ghash-pack-be64 *ghash-blk* 8)))
+    (ghash-unpack-be64 *ghash-state* 0 *ghash-mul-hi*)
+    (ghash-unpack-be64 *ghash-state* 8 *ghash-mul-lo*))
+  nil)
 
 (defun ghash-update (ea n)
-  "Update *ghash-state* with N bytes at guest EA using native CLMUL kernel when available,
-   falling back to 4-bit Shoup software table (and zero-padding any partial final block)."
+  "Update *ghash-state* with N bytes at guest EA, zeros behind a last block that is not whole."
   (declare (type u32 ea n))
-  (let ((blocks (ash n -4))
-        (done 0))
-    (declare (type u32 blocks done))
-    (when (and (> blocks 0) (= (ghash-hw-run ea blocks) 1))
-      (setq done (ash blocks 4))
-      (when (= done n) (return-from ghash-update nil)))
-    (when (< done n)
-      (ghash-update-sw (+ ea done) (- n done))))
-  nil)
+  (ghash-blocks ea (ash n -4))
+  (ghash-tail (+ ea (logand n #xFFFFFFF0)) (logand n 15)))
+
+(defun ghash-update-sw (ea n)
+  "GHASH-UPDATE by the table, for AES-GCM without instructions."
+  (declare (type u32 ea n))
+  (ghash-blocks-sw ea (ash n -4))
+  (ghash-tail (+ ea (logand n #xFFFFFFF0)) (logand n 15)))
 
 (defun ghash-finish (out-ea)
   "Write the 16-byte GHASH digest to guest memory at OUT-EA."

@@ -115,15 +115,9 @@
     #:*aes-ctr-hw-tier-req* #:*aes-ctr-hw-tier-bpv* #:*aes-ctr-hw-checked* #:*aes-ctr-hw-ok*
     #:aes-ctr-hw-select #:aes-xts #:aes-xts-bits #:aes-xts-sw
     ;; CRC-32, CRC-32C, and GHASH (core/crypto/crc-modes.lisp)
-    #:crc32-update #:crc32-update-sw #:crc32-sw
-    #:crc32c #:crc32c-update #:crc32c-update-sw #:crc32c-sw #:crc32c-kernel
-    #:ghash-set-key #:ghash-reset #:ghash-update #:ghash-update-sw #:ghash-finish #:ghash #:ghash-sw
-    #:crc-hw-probe-caps #:crc-hw-dynamic-ok-p
-    #:*crc-hw-static* #:*crc-hw-kind* #:*crc-hw-caps-probed* #:*crc-hw-caps*
-    #:*crc32-hw-req* #:*crc32-hw-width* #:*crc32-hw-pad* #:*crc32-hw-len*
-    #:*crc32c-hw-req* #:*crc32c-hw-width* #:*crc32c-hw-pad* #:*crc32c-hw-len*
-    #:*ghash-hw-req* #:*ghash-hw-width* #:*ghash-hw-pad* #:*ghash-hw-len*
-    #:*crc32-fold-rk* #:*crc32c-fold-rk* #:*ghash-hw-rk* #:*ghash-state*
+    #:crc32-update #:crc32-bytes #:crc32c #:crc32c-update #:crc32c-bytes #:crc32c-kernel
+    #:ghash-set-key #:ghash-reset #:ghash-update #:ghash-update-sw #:ghash-blocks #:ghash-finish #:ghash #:ghash-sw
+    #:*ghash-hw-rk* #:*ghash-state*
     ;; SIMD Adler-32 (adlerhw.lisp)
     #:adler32-update #:adler32-update-sw #:adler-hw-probe-caps #:adler-hw-dynamic-ok-p
     #:*adler-hw-static* #:*adler-hw-kind* #:*adler-hw-caps-probed* #:*adler-hw-caps*

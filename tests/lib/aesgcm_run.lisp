@@ -1,7 +1,7 @@
 ;;;; aesgcm_run.lisp - lowered native stitched AES-GCM verification against NIST SP 800-38D & SW.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
-;;;; Compiled to native C with <build>/gen/crchwpl.lisp and <build>/gen/aesgcmpl.lisp loaded.
+;;;; Compiled to native C with <build>/gen/aesgcmpl.lisp loaded.
 ;;;; Runs the real emitted host DEFINSN stitched AES-GCM kernels (512-bit ZMM VAES + VPCLMULQDQ
 ;;;; Karatsuba on znver4, 128-bit AES-NI + PCLMULQDQ on skl, or A64 AESE+AESMC+PMULL) via
 ;;;; host-code-commit-kern / host-code-run-mem and verifies bit-exactness across:

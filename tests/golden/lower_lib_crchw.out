@@ -1,8 +1,0 @@
-Known vectors (CRC32/CRC32C/GHASH TC3): ok
-Exhaustive 0..255B (CRC32/CRC32C/GHASH): ok
-Unaligned offsets (+1/+3/+7/+13/+15): ok
-Multi-MiB 2 MiB + odd tail vs sw: ok
-Chained incremental updates: ok
-Hardware dispatch + cached probe check: ok
-Several threads at once: ok
-The kernel alone: ok

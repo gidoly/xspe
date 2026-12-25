@@ -7,24 +7,18 @@
 ;;;; inputs (STEP-INPUTS; the count stands in each line): every word 0; every word all 1; each single bit of each word, the
 ;;;; rest 0; each word alone all 1 and alone 0 among all 1, where sums carry all the way; and 40 times random words. And
 ;;;; how many of the plan's planted faults that comparison sees, an exchange of two lanes that the
-;;;; instruction does not read being none. (An exchange that changes no answer is no fault either: SHA256H's B and C in a
+;;;; instruction does not read being none. A plan's wider instructions (:wide) run K different inputs side by side, against
+;;;; the text K times. (An exchange that changes no answer is no fault either: SHA256H's B and C in a
 ;;;; single round, whose majority is the same, and the two halves that SADALP adds.) Then the kernels, each with both ISAs'
 ;;;; plans against its text and the published vectors.
 
 (in-package :core)
 
-;; what a step can say and no hash needs: words of a width of their own, and general registers
 ;; one of sixteen bytes for each of sixteen indices: no lane of an instruction hangs on one word alone
 (defmacro define-pick (name)
   (flet ((names (c) (loop for k below 16 collect (intern (format nil "~A~D" c k) :core))))
     `(define-step ,name (8 ,(names "X") (4 ,@(names "I"))) (values ,@(mapcar (lambda (i) `(nth ,i (list ,@(names "X")))) (names "I"))))))
 (define-pick step-pick)
-
-;; a step whose words all stand alone, of 32 and of 64 bits, may be an instruction on general registers: CRC-32C of eight bytes
-(define-step step-crc32c (32 crc (64 x))
-  (let ((r (logxor crc x)))
-    (declare (type (unsigned-byte 64) r))
-    (dotimes (i 64 (wrap 32 r)) (setq r (logxor (ash r -1) (if (logtest r 1) #x82F63B78 0))))))
 
 ;; two steps that are almost an instruction's: the search has to refuse them
 (define-step step-wrong-s0 (32 w0 w1 w2 w3 w4)                ; SHA-256's sigma 0 with a shift by 4, not 3
@@ -94,6 +88,15 @@
   "how many lanes of PLAN's operands do not have the word after their neighbour's in one of STEP's lists"
   (loop for call in (getf plan :calls) sum (loop for o in (rest call) when (consp o) sum (step-moves step o))))
 
+(defun wide-differs (step k plan inputs)
+  "of how many of INPUTS, each with the K - 1 after it beside it, K steps side by side by PLAN differ from STEP's text"
+  (let* ((n (length (step-params step))) (ps (loop repeat (* k n) collect (gensym "P")))
+         (fn (eval `(lambda ,ps (declare (ignorable ,@ps))
+                      (multiple-value-list ,(step-groups-form step plan (loop for i below k collect (subseq ps (* i n) (* (+ i 1) n)))))))))
+    (loop for i below (length inputs)
+          count (let ((groups (loop for g below k collect (nth (mod (+ i g) (length inputs)) inputs))))
+                  (not (equal (apply fn (apply #'append groups)) (mapcan (lambda (ws) (copy-list (step-run step ws))) groups)))))))
+
 (defun check-steps (isa steps plans)
   (format t "~A~%" isa)
   (dolist (s (reverse *steps*))
@@ -107,7 +110,10 @@
                     (step-name s)
                     (mapcar #'first (getf (cdr (assoc (step-name s) steps)) :calls))
                     (funcall bad plan) (length inputs)
-                    (count-if (lambda (p) (/= 0 (funcall bad p))) faults) (length faults) (plan-moves s plan)))))))
+                    (count-if (lambda (p) (/= 0 (funcall bad p))) faults) (length faults) (plan-moves s plan))
+            (loop for (k . wide) in (getf plan :wide) for (nil . found) in (getf (cdr (assoc (step-name s) steps)) :wide)
+                  do (format t "    ~D side by side: ~{~(~A~)~^, ~}; ~D of ~D differ~%" k (mapcar #'first (getf found :calls))
+                             (wide-differs s k wide inputs) (length inputs))))))))
 (check-steps "x86" *x86-steps* *x86-plans*)
 (check-steps "a64" *a64-steps* *a64-plans*)
 (loop for (name floor) in `(("x86-64" ,*x86-floor*) ("A64" ,*a64-floor*))
@@ -135,6 +141,36 @@
         (kernel-differs '(sha256-x86/host sha256-a64/host) 'lib:sha256-blocks 8 16)
         (kernel-differs '(sha1-x86/host sha1-a64/host) 'lib:sha1-blocks 5 16))
 
+(define-kernel-as crc32-x86 lib:crc32-bytes *x86-plans*)
+(define-kernel-as crc32-a64 lib:crc32-bytes *a64-plans*)
+(define-kernel-as crc32c-x86 lib:crc32c-bytes *x86-plans*)
+(define-kernel-as crc32c-a64 lib:crc32c-bytes *a64-plans*)
+(define-kernel-as ghash-x86 lib:ghash-blocks *x86-plans*)
+(define-kernel-as ghash-a64 lib:ghash-blocks *a64-plans*)
+
+(defun crc-differs (kernels text)
+  "how many of 24 cases (a random value, 0 to 851 random bytes at changing addresses) each of KERNELS answers otherwise than TEXT"
+  (let ((*step-seed* 6))
+    (dotimes (i 880) (mem-write 8 (+ #x10000 i) (step-random 8)))
+    (mapcar (lambda (k) (loop for n below 24 count (let ((c (step-random 32)) (ea (+ #x10000 (mod (* 5 n) 16))))
+                                                     (/= (funcall k c ea (* 37 n)) (funcall text c ea (* 37 n))))))
+            kernels)))
+(defun ghash-differs (kernels text)
+  "how many of 19 cases (0 to 18 random blocks after a random state) each of KERNELS ends in another state than TEXT"
+  (let ((*step-seed* 7))
+    (dotimes (i 330) (mem-write 8 (+ #x10000 i) (step-random 8)))
+    (lib:ghash-set-key #x10000)
+    (mapcar (lambda (k) (loop for n below 19
+                              count (let ((from (loop repeat 16 collect (step-random 8))))
+                                      (flet ((run (f) (loop for b in from for i from 0 do (setf (aref lib:*ghash-state* i) b))
+                                               (funcall f (+ #x10010 n) n) (coerce lib:*ghash-state* 'list)))
+                                        (not (equal (run k) (run text)))))))
+            kernels)))
+(format t "24 cases of 0 to 851 bytes: crc32 x86, a64 ~A; crc32c x86, a64 ~A; 19 of 0 to 18 blocks: ghash x86, a64 ~A~%"
+        (crc-differs '(crc32-x86/host crc32-a64/host) 'lib:crc32-bytes)
+        (crc-differs '(crc32c-x86/host crc32c-a64/host) 'lib:crc32c-bytes)
+        (ghash-differs '(ghash-x86/host ghash-a64/host) 'lib:ghash-blocks))
+
 ;; [FIPS180] and NIST's examples for it: the empty message, 24 bits, 448 bits, 896 bits
 (defun digest (f text bytes)
   (let ((ea #x20003) (out #x30001))
@@ -157,6 +193,9 @@
          "a49b2446a02c645bf419f995b67091253a04a259"))
       do (loop for text in (list "" "abc" *448* *896*) for want in digests
                do (format t "~(~A~) ~D bytes: ~A~%" name (length text) (if (string= (digest f text bytes) want) "ok" "WRONG"))))
+(loop for c across "123456789" for i from 0 do (mem-write 8 (+ #x20003 i) (char-code c)))
+(format t "the check values of 9 bytes: crc32 ~A, crc32c ~A~%" (if (= (lib:crc32 #x20003 9) #xCBF43926) "ok" "WRONG")
+        (if (= (lib:crc32c #x20003 9) #xE3069283) "ok" "WRONG"))
 ;; ---- what a kit runs, by what its build knows of the CPU -------------------------------------------------------------
 ;;
 ;; It hangs on features alone (cmake/hostcpu.cmake), never on a cost model: znver2 and skx (Skylake's server core) have models
