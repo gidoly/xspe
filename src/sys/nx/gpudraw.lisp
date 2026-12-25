@@ -492,6 +492,7 @@
             (dotimes (lv eff-levels)
               (present:gfx-rt-mip-offs-set lv moff)
               (setq moff (+ moff (isel:mxgfx-tex-level-bytes comps w h d bl pitch bh bd lv))))))
+        (setq present:*texcache-rt-ov-attached* 0)
         (multiple-value-bind (rt-hit rt-img)
             ;; a target has level 0 alone: it stands for a texture of more levels where the sampler reaches no other,
             ;; or assembles a multi-mip chain when every mip level is an active render target
@@ -501,7 +502,6 @@
           (when (= rt-hit 1)
             (setq *mx-tex-apart* 0)
             (return-from mx-vk-texture-at rt-img)))
-        (setq present:*texcache-rt-ov-attached* 0)
         (when (and (not is-3d) (not is-cube-arr) (not (gfx-texture-cube-p kind))
                    (= d 1) (> layers 1) (= dec-kind 0) (= tx-mode 0) (= st-off -1))
           (mx-i2m-flush-all)

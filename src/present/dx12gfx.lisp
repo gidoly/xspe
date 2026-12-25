@@ -274,10 +274,10 @@
   0)
 
 (defun present-dx12gfx-rt-overlay-tex (p gfx gva code w h d layers levels layout key pitch size
-                                       host-dxf layer-stride)
+                                       host-dxf layer-stride look-gen)
   "Hybrid GPU-to-GPU RT overlay onto an existing texcache 2D-array image when some layers/mips are active RTs
    and remaining slices live cleanly in guest memory -> image or 0."
-  (declare (type present p) (type gfx gfx) (type u64 gva size layer-stride)
+  (declare (type present p) (type gfx gfx) (type u64 gva size layer-stride look-gen)
            (type u32 code w h d layers levels key pitch host-dxf) (type u8 layout))
   (setq *texcache-rt-ov-attached* 0)
   (when (and (= d 1) (> w 0) (> h 0) (> layers 1) (<= layers 8) (> levels 0) (<= levels 15) (> layer-stride 0)
@@ -290,7 +290,7 @@
           (when (/= dst 0)
             (multiple-value-bind (n gh any-attached)
                 (texcache-rt-overlay-plan iv gfx gva host-dxf w h layers levels layer-stride size
-                                          *gfx-rt-mip-offs* (gfx-rt-mip-offs-count) 0)
+                                          *gfx-rt-mip-offs* (gfx-rt-mip-offs-count) look-gen)
               (declare (type u32 n) (type u64 gh) (type u8 any-attached))
               (when (> n 0)
                 (when (or (/= any-attached 0) (/= gh (texcache-rt-gen iv)))

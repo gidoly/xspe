@@ -27,7 +27,16 @@ ok vk hybrid RT overlay 4 mip copies after image-gen bump (4)
 ok vk hybrid RT overlay bails on copy failure ((0 0))
 ok vk hybrid RT overlay copy failure leaves rt-gen 0 (0)
 ok vk hybrid RT overlay copy failure keeps dirty range (T)
+ok vk hybrid RT overlay bails on k>0 copy failure ((0 0))
+ok vk hybrid RT overlay k>0 copy failure restores layout (1)
+ok vk hybrid RT overlay k>0 copy failure marks full dirty (T)
+ok vk hybrid RT overlay k>0 copy failure clears rt-gen (0)
+ok vk hybrid RT overlay bails when look-gen is due ((0 0))
+ok vk hybrid RT overlay bails on texcache-wrote empty dirty ((0 0))
+ok vk hybrid RT overlay hits with attached layer 1 RT ((1 900))
+ok vk hybrid RT overlay flags attached non-layer-0 RT (1)
+ok vk hybrid RT overlay leaves rt-gen 0 when attached (0)
 ok vk hybrid RT overlay refuses multi-layer RT ((0 0))
-ok rtcache probe steps bounded (1586 <= 3000)
-perf: rt_lookup full_hits=1000 crop_refreshes=2/251 slice_copies=8/251 end_passes=2 probe_steps=1586
+ok rtcache probe steps bounded (1646 <= 3000)
+perf: rt_lookup full_hits=1000 crop_refreshes=2/251 slice_copies=8/251 end_passes=2 probe_steps=1646
 [exit 0]

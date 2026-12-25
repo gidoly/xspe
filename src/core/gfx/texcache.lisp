@@ -575,6 +575,20 @@
   (setf (aref (tcx-rt-gen *texcache*) i) gen)
   nil)
 
+(declaim (type (unsigned-byte 8) *texcache-all-due*))
+(defparameter *texcache-all-due* 0 "1: other memory may lie behind the textures' addresses, so each is looked at when it is used next")
+
+(defun texcache-needs-recheck-p (i gen)
+  "1 when texcache entry I is due for a CPU-write hash recheck at the time GEN (TEXCACHE-LOOK-GEN), else 0."
+  (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gen))
+  (when (= *texcache-all-due* 1)
+    (setq *texcache-all-due* 0)
+    (dotimes (k (+texcache-entries+))
+      (setf (aref (tcx-clean *texcache*) k) 0 (aref (tcx-check-serial *texcache*) k) 0)))
+  (let ((next (aref (tcx-check-serial *texcache*) i)))
+    (declare (type (unsigned-byte 64) next))
+    (if (or (= next 0) (>= gen next)) 1 0)))
+
 (declaim (type (simple-array (unsigned-byte 32) (128))
                *texcache-rt-ov-img* *texcache-rt-ov-sub* *texcache-rt-ov-w* *texcache-rt-ov-h*)
          (type (simple-array (unsigned-byte 64) (128)) *texcache-rt-ov-addr*)
@@ -590,7 +604,7 @@
   "Validate every (layer, level) subresource of a 2D-array texture at [BASE, BASE + TOTAL-BYTES) for hybrid
    GPU-to-GPU RT overlay onto texcache slot IV. Records matched RT copies in *TEXCACHE-RT-OV-* and returns
    (values matched gh any-attached), or (values 0 0 0) when revalidation is due, any active RT mismatches
-   format/dims, any non-RT subresource is dirty, any active RT overlaps [BASE, BASE + TOTAL-BYTES) outside
+   format/dims/span, any non-RT subresource is dirty, any active RT overlaps [BASE, BASE + TOTAL-BYTES) outside
    matched (layer, level) slots, or no active RT subresources exist."
   (declare (type (unsigned-byte 32) iv host-fmt w h layers levels mip-count)
            (type core:gfx gfx)
@@ -635,9 +649,14 @@
               (let ((rtm (rtcache-at mbase)))
                 (declare (type (unsigned-byte 32) rtm))
                 (if (/= rtm 0)
-                    (let ((lw (max 1 (ash w (- lv))))
-                          (lh (max 1 (ash h (- lv)))))
-                      (declare (type (unsigned-byte 32) lw lh))
+                    (let* ((lw (max 1 (ash w (- lv))))
+                           (lh (max 1 (ash h (- lv))))
+                           (rslot (rtcache-slot-of rtm))
+                           (rspan (if (< rslot (+rtcache-entries+)) (aref (rtc-span-bytes *rtcache*) rslot) 0)))
+                      (declare (type (unsigned-byte 32) lw lh rslot)
+                               (type (unsigned-byte 64) rspan))
+                      (unless (and (> rspan 0) (<= rspan (- mstop mbase)))
+                        (return-from texcache-rt-overlay-plan (values 0 0 0)))
                       (multiple-value-bind (mw mh mfmt) (rtcache-dims rtm)
                         (declare (type (unsigned-byte 32) mw mh mfmt))
                         (unless (and (= mfmt host-fmt) (>= mw lw) (>= mh lh))
@@ -665,24 +684,10 @@
       (declare (type (unsigned-byte 32) overlapping))
       (do-rtcache-overlapping (slot base total-bytes)
         (setq overlapping (+ overlapping 1)))
-      (when (> overlapping matched)
+      (when (/= overlapping matched)
         (return-from texcache-rt-overlay-plan (values 0 0 0))))
     (when (= gh 0) (setq gh 1))
     (values matched gh any-attached)))
-
-(declaim (type (unsigned-byte 8) *texcache-all-due*))
-(defparameter *texcache-all-due* 0 "1: other memory may lie behind the textures' addresses, so each is looked at when it is used next")
-
-(defun texcache-needs-recheck-p (i gen)
-  "1 when texcache entry I is due for a CPU-write hash recheck at the time GEN (TEXCACHE-LOOK-GEN), else 0."
-  (declare (type (unsigned-byte 32) i) (type (unsigned-byte 64) gen))
-  (when (= *texcache-all-due* 1)
-    (setq *texcache-all-due* 0)
-    (dotimes (k (+texcache-entries+))
-      (setf (aref (tcx-clean *texcache*) k) 0 (aref (tcx-check-serial *texcache*) k) 0)))
-  (let ((next (aref (tcx-check-serial *texcache*) i)))
-    (declare (type (unsigned-byte 64) next))
-    (if (or (= next 0) (>= gen next)) 1 0)))
 
 ;;; When a texture's memory is looked at again. A program's processor writes into it without a word to anybody, but only once the
 ;;; card has said that it is done with it: after a signal, a job's end or a frame. So the time counts those (TEXCACHE-LOOK-GEN):

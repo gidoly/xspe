@@ -14,6 +14,8 @@
 (defparameter *prt-slice-copies* 0)
 (defparameter *prt-mip-copies* 0)
 (defparameter *prt-mip-copy-fail* 0)
+(defparameter *prt-mip-copy-call* 0)
+(defparameter *prt-mip-copy-fail-at* -1)
 (defparameter *prt-img-uses* 0)
 (defparameter *prt-img-gen* 1)
 (defparameter *prt-end-passes* 0)
@@ -64,9 +66,11 @@
 (setf (symbol-function 'host-vkp-copy-image-mip)
       (lambda (dst sub src w h)
         (declare (ignore dst sub src w h))
-        (if (/= *prt-mip-copy-fail* 0)
-            0
-            (progn (incf *prt-mip-copies*) 1))))
+        (let ((idx *prt-mip-copy-call*))
+          (incf *prt-mip-copy-call*)
+          (if (or (/= *prt-mip-copy-fail* 0) (= idx *prt-mip-copy-fail-at*))
+              0
+              (progn (incf *prt-mip-copies*) 1)))))
 
 (defun prt-reset-counters ()
   (setq *prt-tex-allocs* 0
@@ -76,6 +80,8 @@
         *prt-slice-copies* 0
         *prt-mip-copies* 0
         *prt-mip-copy-fail* 0
+        *prt-mip-copy-call* 0
+        *prt-mip-copy-fail-at* -1
         *prt-img-uses* 0
         *prt-end-passes* 0))
 
@@ -213,6 +219,44 @@
       (prt-check "vk hybrid RT overlay copy failure keeps dirty range" (< (texcache-dirty-lo slot) (texcache-dirty-hi slot)) t)
       (setq *prt-mip-copy-fail* 0)
       (texcache-clear-dirty slot)
+      ;; Copy failure at k > 0 must restore image layout, mark full dirty, clear rt-gen, and bail.
+      (let ((uses-before *prt-img-uses*))
+        (setq *prt-mip-copy-call* 0 *prt-mip-copy-fail-at* 1)
+        (multiple-value-bind (hf2 imgf2)
+            (present-tex-rt-overlay p g obase fmt-rgba 128 128 1 2 2 0 1 512 osize fmt-rgba ostride 0)
+          (prt-check "vk hybrid RT overlay bails on k>0 copy failure" (list hf2 imgf2) '(0 0)))
+        (prt-check "vk hybrid RT overlay k>0 copy failure restores layout" (- *prt-img-uses* uses-before) 1)
+        (prt-check "vk hybrid RT overlay k>0 copy failure marks full dirty"
+                   (and (= (texcache-dirty-lo slot) 0) (= (texcache-dirty-hi slot) #xFFFFFFFFFFFFFFFF)) t)
+        (prt-check "vk hybrid RT overlay k>0 copy failure clears rt-gen" (texcache-rt-gen slot) 0)
+        (setq *prt-mip-copy-fail-at* -1)
+        (texcache-clear-dirty slot))
+      ;; Non-zero look-gen recheck bailout and texcache-wrote empty-dirty bailout.
+      (texcache-reset-clean slot 5)
+      (multiple-value-bind (hr imgr)
+          (present-tex-rt-overlay p g obase fmt-rgba 128 128 1 2 2 0 1 512 osize fmt-rgba ostride 6)
+        (prt-check "vk hybrid RT overlay bails when look-gen is due" (list hr imgr) '(0 0)))
+      (texcache-wrote (+ obase ostride) #x1000)
+      (multiple-value-bind (hw imgw)
+          (present-tex-rt-overlay p g obase fmt-rgba 128 128 1 2 2 0 1 512 osize fmt-rgba ostride 0)
+        (prt-check "vk hybrid RT overlay bails on texcache-wrote empty dirty" (list hw imgw) '(0 0)))
+      (texcache-uploaded slot)
+      (texcache-clear-dirty slot)
+      ;; Attached non-layer-0 RT sets *texcache-rt-ov-attached* and keeps rt-gen 0.
+      (present-target-store p (+ obase ostride) 128 128 fmt-rgba 803 1)
+      (rtcache-record 82 803 1 (+ obase ostride) 128 128 fmt-rgba fmt-rgba 0 512 0 #x10000 0)
+      (setf (gfx-ref g color-target count) 1
+            (gfx-ref g attachment 0 address) (+ obase ostride)
+            (gfx-ref g color-target 0 format) fmt-rgba)
+      (multiple-value-bind (ha imga)
+          (present-tex-rt-overlay p g obase fmt-rgba 128 128 1 2 2 0 1 512 osize fmt-rgba ostride 0)
+        (prt-check "vk hybrid RT overlay hits with attached layer 1 RT" (list ha imga) (list 1 oimg)))
+      (prt-check "vk hybrid RT overlay flags attached non-layer-0 RT" *texcache-rt-ov-attached* 1)
+      (prt-check "vk hybrid RT overlay leaves rt-gen 0 when attached" (texcache-rt-gen slot) 0)
+      (setf (gfx-ref g color-target count) 0
+            (gfx-ref g attachment 0 address) 0
+            (gfx-ref g color-target 0 format) 0)
+      (rtcache-clear-slot *rtcache* 82)
       ;; Multi-layer Vulkan RT (layers > 1) must be refused cleanly.
       (present-target-store p (+ obase #x00000) 128 128 fmt-rgba om0 2)
       (multiple-value-bind (hm imgm)

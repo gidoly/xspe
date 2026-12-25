@@ -1037,6 +1037,7 @@
               (dotimes (lv levels)
                 (present:gfx-rt-mip-offs-set lv moff)
                 (setq moff (+ moff (mxgfx-tex-level-bytes comps w h d bl pitch bh bd lv))))))
+          (setq present:*texcache-rt-ov-attached* 0)
           (let ((rt (present:present-dx12gfx-rt-lookup
                      p gfx gva w h d layers eff-levels d3 is-cube host-dxf layer-stride)))
             (declare (type (unsigned-byte 32) rt))
@@ -1044,15 +1045,15 @@
               (present:present-pass-targets-invalidate)
               (setq dev.gpu.nvgpu::*mx-tex-apart* 0)
               (return-from mx-dx12-texture-at rt)))
-          (setq present:*texcache-rt-ov-attached* 0)
           (when (and (not d3) (not is-cube) (= d 1) (> layers 1) (= dec-kind 0) (= xfm 0) (= has-st 0))
             (dev.gpu.nvgpu::mx-i2m-flush-all)
             (when (= (present:gfx-win-wb-overlaps-p gva size) 0)
-              (let ((ov (present:present-dx12gfx-rt-overlay-tex
-                         p gfx gva code w h d layers levels
-                         (gs texture u layout) (mxgfx-tex-cache-key tile layers srgb-bit is-cube)
-                         pitch size host-dxf layer-stride)))
-                (declare (type (unsigned-byte 32) ov))
+              (let* ((ov-gen (present:texcache-look-gen (wrap 32 (present:pr-frames p)) dev.gpu.nvgpu:*mx-jobs*))
+                     (ov (present:present-dx12gfx-rt-overlay-tex
+                          p gfx gva code w h d layers levels
+                          (gs texture u layout) (mxgfx-tex-cache-key tile layers srgb-bit is-cube)
+                          pitch size host-dxf layer-stride ov-gen)))
+                (declare (type (unsigned-byte 64) ov-gen) (type (unsigned-byte 32) ov))
                 (unless (= ov 0)
                   (present:present-pass-targets-invalidate)
                   (setq dev.gpu.nvgpu::*mx-tex-apart* 0)
