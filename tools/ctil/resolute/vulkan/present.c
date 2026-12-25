@@ -2155,8 +2155,7 @@ static int make_device(void)
 	f2.features.textureCompressionBC =
 		!key_off("textureCompressionBC") && KIT_VK_FEATURE_TEXTURE_COMPRESSION_BC && has.textureCompressionBC ? VK_TRUE : VK_FALSE;
 	f2.features.textureCompressionASTC_LDR =
-		!key_off("textureCompressionASTC_LDR") && KIT_VK_FEATURE_TEXTURE_COMPRESSION_ASTC_LDR && has.textureCompressionASTC_LDR
-			? VK_TRUE : VK_FALSE;
+		!key_off("textureCompressionASTC_LDR") && KIT_VK_FEATURE_TEXTURE_COMPRESSION_ASTC_LDR && has.textureCompressionASTC_LDR ? VK_TRUE : VK_FALSE;
 	f2.features.textureCompressionETC2 =
 		!key_off("textureCompressionETC2") && KIT_VK_FEATURE_TEXTURE_COMPRESSION_ETC2 && has.textureCompressionETC2 ? VK_TRUE : VK_FALSE;
 	f12.samplerMirrorClampToEdge =
@@ -2168,6 +2167,7 @@ static int make_device(void)
 	/* the GS's rasterizer (raster.lisp's 32-bit memory) needs it; asked of this device, not the build's */
 	f2.features.robustBufferAccess = !key_off("robustBufferAccess") ? has.robustBufferAccess : VK_FALSE;
 	f2.features.independentBlend = has.independentBlend;
+	f2.features.sampleRateShading = has.sampleRateShading;
 	f2.features.largePoints = has.largePoints;
 	f2.features.occlusionQueryPrecise = has.occlusionQueryPrecise;
 	P.occ_precise = has.occlusionQueryPrecise == VK_TRUE;

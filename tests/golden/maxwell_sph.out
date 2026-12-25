@@ -64,8 +64,11 @@ iface ps, front-facing: slot 2 kind      00000007
 iface ps, front-facing: in-map[0x3fc]    00000009
 iface ps, y-direction: slot 3 kind       0000000D
 iface ps, y-direction: in-map[0x3f8]     0000000D
+iface ps, sample-id: slot 4 kind         00000014
+iface ps, sample-id: in-map[0x3f4]       00000011
 iface ps, full 32 slots: taken           00000001
 iface ps, full 32 slots: in-map[0x3f8] omitted 00000000
+iface ps, full 32 slots: in-map[0x3f4] omitted 00000000
 iface ps as a vertex program: the type   00004000
 iface ps, two interpolations at 0x80     00003080
 iface vs legacy: taken                   00000001

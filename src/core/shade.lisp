@@ -71,7 +71,8 @@
   primitive-id                          ; geometry/fragment built-in: primitive index
   layer                                 ; geometry/fragment built-in: render-target array layer
   viewport-index                        ; geometry/fragment built-in: viewport index
-  invocation-id)                        ; geometry input: invocation index within instanced primitive
+  invocation-id                         ; geometry input: invocation index within instanced primitive
+  sample-id)                            ; fragment input: MSAA sample index (BuiltIn SampleId / SV_SampleIndex)
 
 (defgfxenum shade-interp smooth flat noperspective)
 

@@ -148,6 +148,7 @@
 (defsm53 pixld (:doc "PIXLD: a pixel value")
   (cond ((>= mode 6) (raise :illegal))
         ((or (= mode 0) (/= ra 255) (/= offset 0) (/= pred-d 7)) (raise :not-described))
+        ((= mode 5) (set-reg gpr rd (ain-word #x3f4)))
         (t (set-reg gpr rd (aref (sm53-pix cpu) mode)))))
 
 ;;; ---- VOTE, SHFL, BAR, CS2R, MEMBAR ([SCARLETNX] sm53_thread.sail) ---------

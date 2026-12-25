@@ -35,6 +35,7 @@
 (defconstant +dxil-sem-psize+           7)
 (defconstant +dxil-sem-sv-vertexid+     8)
 (defconstant +dxil-sem-sv-instanceid+   9)
+(defconstant +dxil-sem-sv-sampleindex+  10)
 
 ;; Signature element component-type overrides (0 = derive from sysval)
 (defconstant +dxil-cty-default+ 0)
@@ -211,9 +212,11 @@
 (defconstant +dfn-quad-read-lane+  38)
 (defconstant +dfn-quad-op+         39)
 (defconstant +dfn-wave-readlane+   40)
-(defconstant +dfn-count+           41)
+(defconstant +dfn-sample-index+    41)
+(defconstant +dfn-count+           42)
 
-;; SM 6.0 wave/quad dx.op.* opcodes (kept here because src/isa/dxil/gen/ops.lisp is gated by Rule 4)
+;; SM 6.0 wave/quad/sample dx.op.* opcodes (kept here because src/isa/dxil/gen/ops.lisp is gated by Rule 4)
+(defconstant +dxop-sample-index+        90)
 (defconstant +dxop-wave-get-lane-index+ 111)
 (defconstant +dxop-wave-readlane+       117)
 (defconstant +dxop-quad-read-lane-at+   122)
@@ -939,9 +942,9 @@
            (type (unsigned-byte 32) idx reg))
   (let ((i (dxm-sig-in-n m)))
     (when (< i +dxil-max-sig+)
-      ;; uint32 system-value inputs (SV_VertexID, SV_InstanceID, SV_IsFrontFace)
+      ;; uint32 system-value inputs (SV_VertexID, SV_InstanceID, SV_IsFrontFace, SV_SampleIndex)
       ;; require extended signature metadata (comp type u32 and scalar width).
-      (when (or (= sysval 6) (= sysval 8) (= sysval 9) (= sem +dxil-sem-sv-isfrontface+))
+      (when (or (= sysval 6) (= sysval 8) (= sysval 9) (= sysval 10) (= sem +dxil-sem-sv-isfrontface+))
         (setf (dxm-has-ext m) 1))
       (setf (aref (dxm-sig-in-sem m) i) sem
             (aref (dxm-sig-in-idx m) i) idx
@@ -1240,6 +1243,15 @@
 (defun dxil-emit-derivy (m val)
   (declare (type dxil-module m) (type (unsigned-byte 32) val))
   (dxil-emit-dxop1 m +dfn-unary-f32+ +ty-fn-u1f+ +dxop-derivy+ val))
+
+(defun dxil-emit-sample-index (m)
+  "Emit dx.op.sampleIndex.i32 (opcode 90, SV_SampleIndex)."
+  (declare (type dxil-module m))
+  (setf (dxm-has-ext m) 1)
+  (when (and (= (dxm-stage m) +dxil-stage-ps+)
+             (= (logand (dxm-fn-used m) (ash 1 +dfn-sample-index+)) 0))
+    (dxil-add-sig-in m +dxil-sem-sv-sampleindex+ 0 10 1 #xFFFFFFFF #x01 0))
+  (dxil-emit-dxop0 m +dfn-sample-index+ +ty-fn-u0i+ +dxop-sample-index+))
 
 (defun dxil-emit-wave-get-lane-index (m)
   "Emit SM 6.0 dx.op.waveGetLaneIndex (opcode 111)."
@@ -1558,6 +1570,7 @@
     (38 +ty-fn-b2i+)
     (39 +ty-fn-qop-i32+)
     (40 +ty-fn-b2i+)
+    (41 +ty-fn-u0i+)
     (t +ty-fn-u1i+)))
 
 (defun dxil-fn-attr-of (slot)
@@ -1621,7 +1634,8 @@
     (37 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.waveGetLaneIndex"))
     (38 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.quadReadLaneAt.i32"))
     (39 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.quadOp.i32"))
-    (40 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.waveReadLaneAt.i32")))
+    (40 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.waveReadLaneAt.i32"))
+    (41 (dxil-rec-str-pfx m +vst-entry+ vid "dx.op.sampleIndex.i32")))
   0)
 
 (defun dxil-resolve-vref (m vref cst-base)
@@ -1640,6 +1654,7 @@
     (6 1)    ; VERTID -> VertexID
     (8 2)    ; INSTID -> InstanceID
     (9 13)   ; ISFRONTFACE -> IsFrontFace
+    (10 12)  ; SAMPLE -> SampleIndex
     (64 16)  ; TARGET -> Target
     (65 17)  ; DEPTH -> Depth
     (t 0)))
@@ -1650,7 +1665,7 @@
     (1 3) ; f32 -> float32
     (2 1) ; u32 -> uint32
     (3 2) ; i32 -> sint32
-    (otherwise (if (or (= sv 6) (= sv 8) (= sv 9)) 1 3)))) ; 1=uint32, 3=float32
+    (otherwise (if (or (= sv 6) (= sv 8) (= sv 9) (= sv 10)) 1 3)))) ; 1=uint32, 3=float32
 
 (defun dxil-md-comp-ty (sv cty)
   (declare (type (unsigned-byte 8) sv cty))
@@ -1658,7 +1673,7 @@
     (1 9) ; f32
     (2 5) ; u32
     (3 4) ; i32
-    (otherwise (if (or (= sv 6) (= sv 8) (= sv 9)) 5 9)))) ; 5=u32, 9=f32
+    (otherwise (if (or (= sv 6) (= sv 8) (= sv 9) (= sv 10)) 5 9)))) ; 5=u32, 9=f32
 
 (defun dxil-mask-cols (mask)
   (declare (type (unsigned-byte 8) mask))
@@ -1680,7 +1695,8 @@
     (6 (dxil-rec-str m +md-string+ "SV_ClipDistance"))
     (7 (dxil-rec-str m +md-string+ "PSIZE"))
     (8 (dxil-rec-str m +md-string+ "SV_VertexID"))
-    (t (dxil-rec-str m +md-string+ "SV_InstanceID")))
+    (9 (dxil-rec-str m +md-string+ "SV_InstanceID"))
+    (t (dxil-rec-str m +md-string+ "SV_SampleIndex")))
   0)
 
 (defun dxil-srv-elem-tag (extra)
@@ -1779,7 +1795,7 @@
   (let* ((ext (= (dxm-has-ext m) 1))
          (cols (if ext (dxil-mask-cols mask) 4))
          (md-ty (if ext (dxil-md-comp-ty sv cty) 9))
-         (col-val (if (and ext (= sv 65)) #xFF 0))
+         (col-val (if (and ext (or (= sv 65) (= sv 10))) #xFF 0))
          (c-id (+ cst-base (dxil-const-i32 m id)))
          (c-idx (+ cst-base (dxil-const-i32 m idx)))
          (c-reg (+ cst-base (dxil-const-i32 m reg)))
@@ -2531,7 +2547,7 @@
   (declare (type (unsigned-byte 8) code))
   (case code
     (0 9) (1 12) (2 6) (3 10)
-    (4 9) (5 15) (6 16) (7 6) (8 12) (t 14))) ; includes trailing NUL
+    (4 9) (5 15) (6 16) (7 6) (8 12) (9 14) (t 15))) ; includes trailing NUL
 
 (defun dxil-out-sem-str (m code)
   (declare (type dxil-module m) (type (unsigned-byte 8) code))
@@ -2563,10 +2579,14 @@
     (8 (dxil-out-byte m 83) (dxil-out-byte m 86) (dxil-out-byte m 95) (dxil-out-byte m 86)
        (dxil-out-byte m 101) (dxil-out-byte m 114) (dxil-out-byte m 116) (dxil-out-byte m 101)
        (dxil-out-byte m 120) (dxil-out-byte m 73) (dxil-out-byte m 68) (dxil-out-byte m 0))
-    (t (dxil-out-byte m 83) (dxil-out-byte m 86) (dxil-out-byte m 95) (dxil-out-byte m 73)
+    (9 (dxil-out-byte m 83) (dxil-out-byte m 86) (dxil-out-byte m 95) (dxil-out-byte m 73)
        (dxil-out-byte m 110) (dxil-out-byte m 115) (dxil-out-byte m 116) (dxil-out-byte m 97)
        (dxil-out-byte m 110) (dxil-out-byte m 99) (dxil-out-byte m 101) (dxil-out-byte m 73)
-       (dxil-out-byte m 68) (dxil-out-byte m 0)))
+       (dxil-out-byte m 68) (dxil-out-byte m 0))
+    (t (dxil-out-byte m 83) (dxil-out-byte m 86) (dxil-out-byte m 95) (dxil-out-byte m 83)
+       (dxil-out-byte m 97) (dxil-out-byte m 109) (dxil-out-byte m 112) (dxil-out-byte m 108)
+       (dxil-out-byte m 101) (dxil-out-byte m 73) (dxil-out-byte m 110) (dxil-out-byte m 100)
+       (dxil-out-byte m 101) (dxil-out-byte m 120) (dxil-out-byte m 0)))
   0)
 
 (defun dxil-sig-str-bytes (count sems)
@@ -2688,18 +2708,22 @@
                    strtab-sz sidx-n psv-in-vecs psv-out-vecs psv-flag sig-bytes out-words n-viewid-words
                    psv-sz hdr-sz off-sfi0 off-isg1 off-osg1 off-psv0 off-dxil total))
     (dotimes (i n-in)
-      (let ((reg (aref (dxm-sig-in-reg m) i)))
+      (let ((sv (aref (dxm-sig-in-sysval m) i))
+            (reg (aref (dxm-sig-in-reg m) i)))
+        (when (and (= (dxm-stage m) +dxil-stage-ps+) (= sv 10))
+          (setq psv-flag (logior psv-flag #x100)))
         (when (/= reg #xFFFFFFFF)
-          (setq psv-in-vecs (max psv-in-vecs (wrap 32 (+ reg 1))))))
-      (if (= (aref (dxm-sig-in-sysval m) i) 0)
-          (progn
-            (setf (aref in-stroff i) str-raw)
-            (setq str-raw (+ str-raw (dxil-sem-len (aref (dxm-sig-in-sem m) i)))))
-          (setf (aref in-stroff i) 0)))
+          (setq psv-in-vecs (max psv-in-vecs (wrap 32 (+ reg 1)))))
+        (if (= sv 0)
+            (progn
+              (setf (aref in-stroff i) str-raw)
+              (setq str-raw (+ str-raw (dxil-sem-len (aref (dxm-sig-in-sem m) i)))))
+            (setf (aref in-stroff i) 0))))
     (dotimes (i n-out)
       (let ((sv (aref (dxm-sig-out-sysval m) i))
             (reg (aref (dxm-sig-out-reg m) i)))
-        (when (= sv (if (= (dxm-stage m) +dxil-stage-vs+) 1 65)) (setq psv-flag 1))
+        (when (= sv (if (= (dxm-stage m) +dxil-stage-vs+) 1 65))
+          (setq psv-flag (logior psv-flag 1)))
         (when (/= reg #xFFFFFFFF)
           (setq psv-out-vecs (max psv-out-vecs (wrap 32 (+ reg 1)))))
         (if (= sv 0)
@@ -2808,11 +2832,12 @@
       (dotimes (i n-in)
         (let* ((sv (aref (dxm-sig-in-sysval m) i))
                (cols (if ext (dxil-mask-cols (aref (dxm-sig-in-mask m) i)) 4))
-               (colbyte (if ext (logior cols #x40) #x44))
+               (srow (if (= sv 10) 0 (ldb (byte 8 0) (aref (dxm-sig-in-reg m) i))))
+               (colbyte (if (= sv 10) cols (if ext (logior cols #x40) #x44)))
                (cty (if ext (dxil-sig-comp-ty sv (aref (dxm-sig-in-cty m) i)) 3)))
           (dxil-out-u32 m (aref in-stroff i))
           (dxil-out-u32 m (aref sidx-pos i))
-          (dxil-out-u32 m (logior 1 (ash (ldb (byte 8 0) (aref (dxm-sig-in-reg m) i)) 8)
+          (dxil-out-u32 m (logior 1 (ash srow 8)
                                   (ash colbyte 16)
                                   (ash (dxil-md-sysval sv) 24)))
           (dxil-out-u32 m (logior cty (ash (aref (dxm-sig-in-interp m) i) 8)))))

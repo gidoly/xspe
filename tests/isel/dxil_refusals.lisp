@@ -14,6 +14,12 @@
   (let ((at (+ 8 (loop for k below 4 sum (ash (aref buf (+ 32 k)) (* 8 k))))))
     (loop for k below 4 sum (ash (aref buf (+ at k)) (* 8 k)))))
 
+(defun dxr-psv0-word (buf word-idx)
+  "return uint32 word WORD-IDX of PSVRuntimeInfo0 (part PSV0, chunk index 3)"
+  (let* ((psv-off (loop for k below 4 sum (ash (aref buf (+ 44 k)) (* 8 k))))
+         (at (+ psv-off 12 (* 4 word-idx))))
+    (loop for k below 4 sum (ash (aref buf (+ at k)) (* 8 k)))))
+
 ;; 1. core:grv grvxl-tex-invalid-p allows gradient sampling (what=4) for DXIL (full-p=0)
 (dxr-check "txd-2d-dxil" (= (grvxl-tex-invalid-p 4 (gfx-code shade-dim dim-2d) 0 0 1 0 0) 0))
 (dxr-check "txd-3d-dxil" (= (grvxl-tex-invalid-p 4 (gfx-code shade-dim dim-3d) 0 0 1 0 0) 0))
@@ -140,7 +146,7 @@
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::f2i-r
           isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::tex isa.nvsass::txd isa.nvsass::ast
           isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::iadd3-r isa.nvsass::vmnmx isa.nvsass::tld4
-          isa.nvsass::shfl isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar isa.nvsass::texs))
+          isa.nvsass::shfl isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar isa.nvsass::texs isa.nvsass::pixld))
 
 (let ((x (make-sm53dxr-xl)))
   (labels ((sm53-load (insns)
@@ -381,7 +387,29 @@
           (sm53dxr-stage x) (gfx-code shade-stage vertex))
     (let ((nb-ws (sm53dxr-translate x 6 0 0)))
       (dxr-check "sm53-dxil-vs-s2r-wscale"
-                 (and (> nb-ws 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb-ws))))))
+                 (and (> nb-ws 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb-ws))))
+    ;; PIXLD.MY_INDEX R2, RZ (mode=5, 0xEFE8E0028007FF02) -> sample-id in fragment stage (dx.op.sampleIndex.i32)
+    (shade-iface-reset (sm53dxr-iface x) (gfx-code shade-stage fragment))
+    (shade-iface-input (sm53dxr-iface x) 0 (gfx-code shade-slot sample-id) 0 0)
+    (shade-iface-output (sm53dxr-iface x) 0 (gfx-code shade-slot color) 0)
+    (setf (aref (sm53dxr-in-map x) (ash #x3f4 -2)) 1
+          (aref (sm53dxr-out-reg x) 0) 3
+          (aref (sm53dxr-code x) 0) 0
+          (aref (sm53dxr-code x) 1) #xEFE8E0028007FF02
+          (aref (sm53dxr-code x) 2) #xE30000000007000F
+          (sm53dxr-stage x) (gfx-code shade-stage fragment))
+    (let ((nb-sid (sm53dxr-translate x 3 0 0)))
+      (dxr-check "sm53-dxil-ps-pixld-sample-id"
+                 (and (> nb-sid 0) (= (sm53dxr-why x) 0) (dxr-dxbc-p (sm53dxr-words x) nb-sid)
+                      (= (logand (ash (dxr-psv0-word (sm53dxr-words x) 0) -8) #xFF) 1))))
+    ;; sample-id refused outside fragment stage
+    (shade-iface-reset (sm53dxr-iface x) (gfx-code shade-stage vertex))
+    (shade-iface-input (sm53dxr-iface x) 0 (gfx-code shade-slot sample-id) 0 0)
+    (shade-iface-output (sm53dxr-iface x) 0 (gfx-code shade-slot position) 0)
+    (setf (sm53dxr-stage x) (gfx-code shade-stage vertex))
+    (let ((nb-sid-vs (sm53dxr-translate x 3 0 0)))
+      (dxr-check "sm53-dxil-vs-pixld-sample-id-refused"
+                 (and (= nb-sid-vs 0) (= (sm53dxr-why x) +gpuxl-why-plan+))))))
 
 ;; 6. grvdxil y-direction implicit fragment input (no ISG1 slot, origin-bottom=0 -> +1.0f, 1 -> -1.0f)
 (let ((f (make-shade-iface))

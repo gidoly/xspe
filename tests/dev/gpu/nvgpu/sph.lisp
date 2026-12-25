@@ -155,7 +155,10 @@
   (want "iface ps, front-facing: in-map[0x3fc]" (aref im (ash #x3fc -2)) 9)
   (want "iface ps, y-direction: slot 3 kind"
         (aref (core::sif-in-kind f) 3) (gfx-code shade-slot y-direction))
-  (want "iface ps, y-direction: in-map[0x3f8]" (aref im (ash #x3f8 -2)) 13))
+  (want "iface ps, y-direction: in-map[0x3f8]" (aref im (ash #x3f8 -2)) 13)
+  (want "iface ps, sample-id: slot 4 kind"
+        (aref (core::sif-in-kind f) 4) (gfx-code shade-slot sample-id))
+  (want "iface ps, sample-id: in-map[0x3f4]" (aref im (ash #x3f4 -2)) 17))
 ;; all 32 input slots full: frag-coord (slot 0) + 31 generic varyings (words 6..13) -> y-direction omitted
 (let ((ps-full (sph 0 (logior #x20062 (ash 5 10)) 5 #x80000000
                     6 #x01010101 7 #x01010101 8 #x01010101 9 #x01010101
@@ -168,7 +171,8 @@
       (og (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0)))
   (want "iface ps, full 32 slots: taken"
         (mx-sph-iface ps-full (gfx-code shade-stage fragment) f im is ow og) 1)
-  (want "iface ps, full 32 slots: in-map[0x3f8] omitted" (aref im (ash #x3f8 -2)) 0))
+  (want "iface ps, full 32 slots: in-map[0x3f8] omitted" (aref im (ash #x3f8 -2)) 0)
+  (want "iface ps, full 32 slots: in-map[0x3f4] omitted" (aref im (ash #x3f4 -2)) 0))
 (want "iface ps as a vertex program: the type" (iface *ps* (gfx-code shade-stage vertex)) #x4000)
 (want "iface ps, two interpolations at 0x80" (iface (sph 0 (logior #x20062 (ash 5 10)) 6 #x6 18 #xF)
                                                     (gfx-code shade-stage fragment))

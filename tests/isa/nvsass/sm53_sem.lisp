@@ -233,7 +233,7 @@
     (run1 cpu 'out-r :rd 25 :ra 255 :rb 255 :emit 1) (want "out.emit: refused" (sm53-exc cpu) 3)
     ;; S2R.html: the lane's number and masks from the lane, the others from SV; PIXLD.html: PIX
     (let ((c5 (make-sm53 :lane 5)))
-      (setf (aref (sm53-sv c5) #x21) 7 (aref (sm53-pix c5) 1) #xF (aref (sm53-pix c5) 5) 2)
+      (setf (aref (sm53-sv c5) #x21) 7 (aref (sm53-pix c5) 1) #xF (aref (sm53-ain c5) (ash #x3f4 -2)) 2)
       (run1 c5 's2r :rd 1 :sr #x00) (want "s2r laneid" (aref (sm53-r c5) 1) 5)
       (run1 c5 's2r :rd 1 :sr #x39) (want "s2r ltmask" (aref (sm53-r c5) 1) #x1F)
       (run1 c5 's2r :rd 1 :sr #x3b) (want "s2r gtmask" (aref (sm53-r c5) 1) #xFFFFFFC0)

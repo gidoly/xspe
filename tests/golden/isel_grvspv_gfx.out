@@ -14,3 +14,5 @@ refuse_lds_in_vs: refused why 2 (ok)
 fs_cube_array_spvxl: 286 words, hash C8286783
 vs_theta_arrlen: 261 words, hash E6B0E49D
 vs_shl2_highbit_no_elide: 210 words, hash 50A804DF
+fs_sample_id: 178 words, hash 6445F5C4
+refuse_sample_id_in_vs: refused why 2 (ok)
