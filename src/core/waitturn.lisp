@@ -8,8 +8,9 @@
 ;;;; No shape of a loop is looked for. A turn is a proof when
 ;;;;   - each instruction in it only computes in the registers that are compared (DEFINE-WAIT-INSNS: read off its body), so it
 ;;;;     stores nothing and asks no clock of the CPU's;
-;;;;   - each read of a device changes nothing and gives a value that stands still (the device's table, DEFINE-QUIET-READS of
-;;;;     devreg.lisp): the machine's bus sets *WAIT-BROKEN* at every other access of a device;
+;;;;   - each read of a device changes nothing and gives a value that stands still until some cycle X (either a quiet table,
+;;;;     DEFINE-QUIET-READS of devreg.lisp, or a declarative quiescence table, DEFINE-WAIT-QUIET below, which records the
+;;;;     earliest cycle X across all quiet device reads in *WAIT-QUIET-UNTIL*): any other device access sets *WAIT-BROKEN*;
 ;;;;   - it comes back to the pc it began at with every compared register as it was at an earlier time there.
 ;;;; Then what was run since that time is run again and again, and reads what it read. The first time at the pc is not always
 ;;;; the one that comes back: a call's first turn links, and a loop over a list of functions passes the same pc once for each.
@@ -24,11 +25,17 @@
 ;;;;       EXPAND a function of a body that expands the ISA's own macros, CALLS its functions that read the state and at most
 ;;;;       raise an exception. Anything that is not known to be harmless refuses the instruction (WAIT-REFUSAL says what).
 ;;;;   (define-wait-turn NAME (cpu TYPE) ISA :files (...) :slots (FORM ...) :pc FORM :fetch FORM :insns NAME :step FORM
-;;;;                     :stop FORM :most N)
+;;;;                     :stop FORM :most N :clock FORM :cpi FORM)
 ;;;;       (NAME cpu budget) -> the instructions run or counted, 0 when the first may not stand in a turn. SLOTS are the other
 ;;;;       places that a turn has to leave alone (a delay slot's, the next pc's), PC the pc, FETCH the word there, STEP runs one
 ;;;;       instruction, STOP says after it that the turn is over (an exception); MOST bounds a turn (128: a boot program waits
-;;;;       in 33, most of them NOPs). *WAIT-COUNTED* is then what was counted and not run.
+;;;;       in 33, most of them NOPs). CLOCK (u64 cycle now) and CPI (cycles per instruction, default 1), when given, convert
+;;;;       *WAIT-QUIET-UNTIL* into an instruction cap so the turn waits at most (min budget quiet-cap). *WAIT-COUNTED* is then
+;;;;       what was counted and not run.
+;;;;   (define-wait-quiet NAME (ADDR) (BASE SIZE [:count N :stride S] :until FORM) ...)
+;;;;       defines (NAME addr) for a bus/device read: while *WAIT-PROVING* is 1, an address matching a declared entry records
+;;;;       its :until cycle via WAIT-NOTE-QUIET (0 breaks the turn); any other address sets *WAIT-BROKEN* to 1. When
+;;;;       *WAIT-PROVING* is 0, does nothing.
 ;;;;   (wait-worth-p)   may a hint be followed by a turn? A loop that asks a quiet register and yet does something else is hinted
 ;;;;       again and again, and MOST instructions in the interpreter cost more than the program's own way: after each turn that proved
 ;;;;       nothing, twice as many hints as before are let pass, up to 1024. One that proved something ends that.
@@ -41,7 +48,8 @@
 (in-package :core)
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(define-wait-insns define-wait-turn wait-refusal wait-worth-p wait-place-worth-p wait-place-ended *wait-broken* *wait-counted* *wait-turns-run* *wait-misses*))
+  (export '(define-wait-insns define-wait-turn define-wait-quiet wait-refusal wait-worth-p wait-place-worth-p wait-place-ended
+            wait-note-quiet *wait-broken* *wait-counted* *wait-quiet-until* *wait-proving* *wait-turns-run* *wait-misses*))
 
   (defparameter *wait-harmless*
     '(let let* progn if when unless cond case and or not declare ignorable type the
@@ -85,9 +93,56 @@
     (let ((slots (mapcar #'first (cw-accessor-table (isa-state (find-isa isa))))))
       (remove-if (lambda (i) (wait-refusal (funcall expand (insn-body i)) files :calls calls :slots slots)) (isa-insn-list isa)))))
 
-(declaim (type u8 *wait-broken*) (type u32 *wait-counted*))
+(declaim (type u8 *wait-broken* *wait-proving*) (type u32 *wait-counted*) (type u64 *wait-quiet-until*))
 (defparameter *wait-broken* 0 "1: since it was 0, a device was asked for more than a quiet, still value")
+(defparameter *wait-proving* 0 "1 while a wait-turn proof is running")
 (defparameter *wait-counted* 0 "of the last turn's instructions, those that were counted and not run")
+(defparameter *wait-quiet-until* #xFFFFFFFFFFFFFFFF
+  "the earliest cycle at which a quiet register read during a turn may change (#xFFFFFFFFFFFFFFFF: unbounded)")
+
+(defun wait-note-quiet (until)
+  "record that a device read during a turn is quiet until cycle UNTIL (0: not quiet now, break the turn)"
+  (declare (type u64 until))
+  (if (= until 0)
+      (setq *wait-broken* 1)
+      (when (< until *wait-quiet-until*)
+        (setq *wait-quiet-until* until)))
+  nil)
+
+(defmacro define-wait-quiet (name (addr) &body entries)
+  "define (NAME ADDR) for a bus/device read during a wait-turn proof: while *WAIT-PROVING* is 1,
+   an address matching a declared entry records its :until cycle via WAIT-NOTE-QUIET (0 breaks the turn);
+   any other address sets *WAIT-BROKEN* to 1. Outside a proof (*WAIT-PROVING* = 0), does nothing."
+  (let ((i-sym (intern "I" (symbol-package name))))
+    `(defun ,name (,addr)
+       (declare (type u32 ,addr))
+       (when (= *wait-proving* 1)
+         (cond ,@(loop for entry in entries
+                       collect
+                       (destructuring-bind (base size &key (count 1) stride until) entry
+                         (unless (and (integerp base) (integerp size) (> size 0))
+                           (error "define-wait-quiet ~A: bad range (~S ~S)" name base size))
+                         (unless until
+                           (error "define-wait-quiet ~A: entry at ~X has no :until" name base))
+                         (if (= count 1)
+                             `((< (wrap 32 (- ,addr ,base)) ,size)
+                               (wait-note-quiet ,until))
+                             (progn
+                               (unless (and (integerp count) (> count 1) (integerp stride) (>= stride size))
+                                 (error "define-wait-quiet ~A: bad :count ~S :stride ~S at ~X" name count stride base))
+                               (let ((pow2 (and (> stride 0) (= (logcount stride) 1))))
+                                 `((and (< (wrap 32 (- ,addr ,base)) ,(* count stride))
+                                        (< ,(if pow2
+                                                `(logand (wrap 32 (- ,addr ,base)) ,(1- stride))
+                                                `(mod (wrap 32 (- ,addr ,base)) ,stride))
+                                           ,size))
+                                   (let ((,i-sym ,(if pow2
+                                                      `(ash (wrap 32 (- ,addr ,base)) ,(- (integer-length (1- stride))))
+                                                      `(floor (wrap 32 (- ,addr ,base)) ,stride))))
+                                     (declare (type u32 ,i-sym) (ignorable ,i-sym))
+                                     (wait-note-quiet ,until))))))))
+               (t (setq *wait-broken* 1))))
+       nil)))
 
 (declaim (type u32 *wait-pause* *wait-pass*) (type u64 *wait-turns-run* *wait-misses*))
 (defparameter *wait-pause* 0 "the hints let pass after the last turn that proved nothing, 0: the last one proved something")
@@ -150,7 +205,7 @@
        (,(sort (mapcar #'insn-index (wait-insn-list isa files calls expand)) #'<) 1)
        (t 0))))
 
-(defmacro define-wait-turn (name (cpu type) isa &key files slots pc fetch insns step stop (most 128))
+(defmacro define-wait-turn (name (cpu type) isa &key files slots pc fetch insns step stop (most 128) clock (cpi 1))
   (let* ((saved (intern (format nil "*~A-SAVED*" name))) (at 0) (save nil) (same nil))
     (flet ((one (form) (push `(setf (aref ,saved ,at) (wrap 64 ,form)) save) (push `(= (aref ,saved ,at) (wrap 64 ,form)) same) (incf at)))
       (dolist (f files)
@@ -173,23 +228,39 @@
            ;; AT the instructions run when the registers were last kept, TIMES at the pc since, up to KEEP
            (let ((pc0 ,pc) (n 0) (at 0) (times 0) (keep 1))
              (declare (type u32 n at times keep))
-             (setq *wait-counted* 0 *wait-broken* 0)
+             (setq *wait-counted* 0 *wait-broken* 0 *wait-quiet-until* #xFFFFFFFFFFFFFFFF *wait-proving* 1)
              ,@(reverse save)
-             (loop
-               ;; the budget may end in the middle of a turn: that is no miss
-               (when (>= n budget) (return n))
-               (when (or (>= n ,most) (= (,insns ,fetch) 0)) (wait-turn-ended) (return n))
-               ,step
-               (setq n (+ n 1))
-               (when (or ,stop (/= *wait-broken* 0)) (wait-turn-ended) (return n))
-               (when (= ,pc pc0)
-                 (setq times (+ times 1))
-                 (when (and ,@(reverse same))
-                   (let ((turn (- n at)))
-                     (declare (type u32 turn))
-                     (setq *wait-counted* (* turn (floor (- budget n) turn)))
-                     (when (/= *wait-counted* 0) (wait-turn-ended))
-                     (return (+ n *wait-counted*))))
-                 (when (= times keep)
-                   ,@(reverse save)
-                   (setq at n times 0 keep (* 2 keep)))))))))))
+             (let ((ran
+                     (loop
+                       ;; the budget may end in the middle of a turn: that is no miss
+                       (when (>= n budget) (return n))
+                       (when (or (>= n ,most) (= (,insns ,fetch) 0)) (wait-turn-ended) (return n))
+                       ,step
+                       (setq n (+ n 1))
+                       (when (or ,stop (/= *wait-broken* 0)) (wait-turn-ended) (return n))
+                       (when (= ,pc pc0)
+                         (setq times (+ times 1))
+                         (when (and ,@(reverse same))
+                           (let* ((turn (- n at))
+                                  (left (- budget n))
+                                  (cap ,(if clock
+                                            `(if (= *wait-quiet-until* #xFFFFFFFFFFFFFFFF)
+                                                 left
+                                                 (let ((now ,clock))
+                                                   (declare (type u64 now))
+                                                   (if (> *wait-quiet-until* now)
+                                                       (let ((rem (floor (- *wait-quiet-until* now) ,cpi)))
+                                                         (declare (type u64 rem))
+                                                         (if (< rem left) (wrap 32 rem) left))
+                                                       0)))
+                                            `(if (< *wait-quiet-until* left) (wrap 32 *wait-quiet-until*) left))))
+                             (declare (type u32 turn left cap))
+                             (setq *wait-counted* (* turn (floor cap turn)))
+                             (when (/= *wait-counted* 0) (wait-turn-ended))
+                             (return (+ n *wait-counted*))))
+                         (when (= times keep)
+                           ,@(reverse save)
+                           (setq at n times 0 keep (* 2 keep)))))))
+               (declare (type u32 ran))
+               (setq *wait-proving* 0)
+               ran)))))))

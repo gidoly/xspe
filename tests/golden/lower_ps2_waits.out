@@ -10,6 +10,10 @@ LO grows: the same end, none counted, as it must be
 LO1 grows: the same end, none counted, as it must be
 a store in the loop: the same end, none counted, as it must be
 a timer's register asked, its value dropped: the same end, none counted, as it must be
+INTC_STAT polled for VBLANK: the same end, counted 45908 of 50016 instructions
+GS CSR polled for VSINT: the same end, counted 45908 of 50005 instructions
+T0_MODE polled for compare: the same end, counted 11976 of 16008 instructions
+T0_COUNT polled: the same end, none counted, as it must be
 Count asked, its value dropped: the same end, none counted, as it must be
 a performance counter asked, its value dropped: the same end, none counted, as it must be
 a loop of 133 instructions: the same end, none counted, as it must be

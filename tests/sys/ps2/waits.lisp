@@ -47,6 +47,18 @@
       ("LO1 grows" 0 ,(plain '(maddu1 0 14 14)))
       ("a store in the loop" 0 ,(plain '(sw 0 #x30C 16)))
       ("a timer's register asked, its value dropped" 0 ,(plain '(lw 9 0 17) '(addiu 9 0 0)))
+      ("INTC_STAT polled for VBLANK" 1
+       ((ori 18 17 #xF000) poll (lw 8 0 18) (andi 8 8 4) (beq 8 0 poll) (sll 0 0 0)))
+      ("GS CSR polled for VSINT" 1
+       ((lui 18 #x1200) (ori 8 0 8) (sd 8 #x1000 18) poll (lw 8 #x1000 18) (andi 8 8 8) (beq 8 0 poll) (sll 0 0 0)))
+      ("T0_MODE polled for compare" 1
+       ((sw 0 0 17) (ori 8 0 1000) (sw 8 #x20 17) (ori 8 0 #xD81) (sw 8 #x10 17)
+        poll (lw 8 #x10 17) (andi 8 8 #x400) (beq 8 0 poll) (sll 0 0 0)
+        (sw 0 #x10 17)))
+      ("T0_COUNT polled" 0
+       ((sw 0 0 17) (ori 8 0 #x81) (sw 8 #x10 17)
+        poll (lw 8 0 17) (sltiu 8 8 1000) (bne 8 0 poll) (sll 0 0 0)
+        (sw 0 #x10 17)))
       ("Count asked, its value dropped" 0 ,(plain '(mfc0 9 9) '(addiu 9 0 0)))
       ("a performance counter asked, its value dropped" 0 ,(plain '(mfpc 9 0) '(addiu 9 0 0)))
       ("a loop of 133 instructions" 0 ,(apply #'plain (nops 130)))))
@@ -82,6 +94,9 @@
   (put-program *look-1* #x100900)
   (put-program *look-2* #x100A00)
   (ram-write32 #x200340 #x100900) (ram-write32 #x200344 #x100A00)
+  (isa.gs:gs-reset *gsm*)
+  (dotimes (i 4) (setf (aref *tm-mode* i) 0 (aref *tm-comp* i) 0 (aref *tm-hold* i) 0
+                       (aref *tm-base-cycle* i) 0 (aref *tm-base-count* i) 0))
   (setq *ee-cycles* 0 *ee-insns* 0 *ee-retired-mark* 0 *cop0-synced* 0 *iop-cycles* 0 *iop-ee-mark* 0 *intc-stat* 0 *run-stop* 0
         *kern-exit* 0 *vblanks* 0 *vblank-cycles* 150001 *vblank-len* 5000 *next-vblank* 100001 *next-vblank-end* #xFFFFFFFFFFFFFFFF
         *vsync-flag* #x200300 *idle-skip* skip *idle-skips* 0 *idle-insns* 0 *ee-waits* 0 *ee-whole* 0)
@@ -110,11 +125,11 @@
   (start #x100000 0)
   (ps2-run 1001 0 #xFFFFFFFFFFFFFFFF)
   (dotimes (k +cases+)
-    (let ((org (case-at k)) (on 0) (off 0) (left 0) (counted 0))
-      (declare (type (unsigned-byte 32) org left) (type (unsigned-byte 64) on off counted))
+    (let ((org (case-at k)) (on 0) (off 0) (left 0) (counted 0) (skips 0))
+      (declare (type (unsigned-byte 32) org left) (type (unsigned-byte 64) on off counted skips))
       (start org 1)
       (ps2-run 300001 0 #xFFFFFFFFFFFFFFFF)
-      (setq on (end-state) counted *idle-insns* left (ram-read32 #x200310))
+      (setq on (end-state) counted *idle-insns* skips *idle-skips* left (ram-read32 #x200310))
       (start org 0)
       (ps2-run 300001 0 #xFFFFFFFFFFFFFFFF)
       (setq off (end-state))
@@ -124,12 +139,12 @@
       (when (or (= left 0) (/= *idle-insns* 0))
         (setq *fails* (+ *fails* 1)) (host-write-string ", THE LOOP WAS NOT LEFT OR THE REFERENCE COUNTED"))
       (cond ((= (case-waits k) 0)
-             (if (= counted 0)
+             (if (and (= counted 0) (= skips 0))
                  (host-write-string ", none counted, as it must be")
                  (progn (setq *fails* (+ *fails* 1)) (host-write-string ", TURNS COUNTED THAT ARE NOT ALIKE"))))
             (t (host-write-string ", counted ") (host-write-udec counted)
                (host-write-string " of ") (host-write-udec (floor left +ee-cpi+)) (host-write-string " instructions")
-               (when (= counted 0) (setq *fails* (+ *fails* 1)))))
+               (when (or (= counted 0) (= skips 0)) (setq *fails* (+ *fails* 1)))))
       (host-newline)))
   ;; a turn that proves nothing is a part of its slice: the slice ends where it would have ended without the look (the IOP and
   ;; the events come then)

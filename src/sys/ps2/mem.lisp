@@ -151,7 +151,7 @@
 
 (defun ee-gs-read (off bytes)
   (declare (type (unsigned-byte 32) off bytes))
-  (setq *wait-broken* 1)
+  (ee-gs-wait-quiet off)
   (with-time-bucket (:dev-exit)
     (let ((v (gs-priv-read *gsm* off)))
       (declare (type (unsigned-byte 64) v))
@@ -165,7 +165,7 @@
   (ram-uc   #x20000000 #x20000000 :mirror #x2000000 :ram 0)
   (ram-kseg (:decode #xD0000000 #x80000000) :mirror #x2000000 :ram 0)
   (spr      #x70000000 #x00004000 :ram +spr-flat+)
-  (io       (:decode #x5F000000 #x10000000) :map io :before-read (setq *wait-broken* 1))
+  (io       (:decode #x5F000000 #x10000000) :map io :before-read (ee-io-wait-quiet (logand a #x1FFFFFFF)))
   (vu       (:decode #x5FFF0000 #x11000000) :mirror #x10000 :ram +vu0-micro+)
   (gs       (:decode #x5FFFE000 #x12000000)
             :mirror #x2000 :read ee-gs-read

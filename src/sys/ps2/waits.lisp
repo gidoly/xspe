@@ -13,8 +13,10 @@
 ;;;; event in one turn instead of re-proving every +SLICE+ instructions; while an LLE IOP is actively running, the budget
 ;;;; stays at +SLICE+ so the IOP catches up at the same moments.
 ;;;;
-;;;; A read of a device ends the proof (mem.lisp, EE-IO-READ and EE-GS-READ): of none of its registers is it told here
-;;;; that it stands still. No block says that it may wait: the run loop looks once a slice, at the pc where it begins
+;;;; A read of a device register that is not declared quiet (DEFINE-WAIT-QUIET below, called from mem.lisp) ends the proof;
+;;;; event-driven status registers (INTC_STAT, D_STAT, GS CSR, Tn_MODE) declare the cycle until which they stand still, while
+;;;; continuously-changing registers (Tn_COUNT) stay unannotated and always break the proof. No block says that it may wait:
+;;;; the run loop looks once a slice, at the pc where it begins
 ;;;; (WAIT-PLACE-WORTH-P), and only when the slice before ran to its end: a slice that a kernel's call ended was no such
 ;;;; loop's, and a program may make one every few instructions. So one that does not wait pays a few compares a slice.
 
@@ -37,7 +39,23 @@
 ;; NNPC is the branch's while its slot is due, and else what an earlier instruction left there, which nothing reads
 (define-wait-turn ee-wait-turn (cpu mips) isa.mips::r5900 :files (gpr gprhi hi lo hi1 lo1 sa)
   :slots ((mips-npc cpu) (mips-bd cpu) (mips-jmp cpu) (if (= (logior (mips-bd cpu) (mips-jmp cpu)) 0) 0 (mips-nnpc cpu)))
-  :pc (mips-pc cpu) :fetch (ee-wait-word cpu) :insns ee-waits-p :step (isa.mips::r5900-step cpu) :stop (/= (mips-exc cpu) 0))
+  :pc (mips-pc cpu) :fetch (ee-wait-word cpu) :insns ee-waits-p :step (isa.mips::r5900-step cpu) :stop (/= (mips-exc cpu) 0)
+  :clock (ee-now) :cpi +ee-cpi+)
+
+;; Register-level quiescence for EE MMIO reads during wait-turn proofs (core/waitturn.lisp):
+;;   - Timer Tn_MODE (10000010h + i*800h): flags change only at compare/overflow (tm-next-event).
+;;     Tn_COUNT (10000000h + i*800h) changes continuously and is omitted so it always breaks the proof.
+;;   - DMAC D_STAT (1000E010h): changes only on an event or write.
+;;   - INTC I_STAT (1000F000h): changes only on an event or write; while INT0 is pending, a read brings it forward.
+(define-wait-quiet ee-io-wait-quiet (a)
+  (#x10000010 #x10 :count 4 :stride #x800 :until (tm-next-event (wrap 8 i)))
+  (#x1000E010 4 :until (next-event))
+  (#x1000F000 4 :until (if (intc-waiting-p) 0 (next-event))))
+
+;; GS privileged registers (12000000h + off):
+;;   - CSR (offset 1000h, 64-bit): VSINT and FIELD change only at VBLANK (or write).
+(define-wait-quiet ee-gs-wait-quiet (off)
+  (#x1000 8 :until (next-event)))
 
 (declaim (type (unsigned-byte 8) *idle-skip* *ee-waits* *ee-whole*) (type (unsigned-byte 64) *idle-skips* *idle-insns*))
 (defparameter *idle-skip* 1 "1: a waiting loop's turns up to the slice's end are counted at once (--no-idle-skip: 0)")
