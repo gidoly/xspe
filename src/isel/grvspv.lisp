@@ -315,6 +315,7 @@
 (declaim (type shade-iface *gs-iface*)
          (type (simple-array u32 (65536)) *gs-id*)
          (type (simple-array u32 (16)) *gs-sb*)
+         (type (simple-array u32 (2)) *gs-sb-ptr*)
          (type (simple-array u32 (32)) *gs-in-var* *gs-out-var* *gs-smp-var* *gs-smp-type* *gs-smp-img*
                *gs-dim-img* *gs-dim-si* *gs-dim-ptr* *gs-smp-pre-dim* *gs-smp-pre-flags*)
          (type (simple-array (unsigned-byte 8) (32)) *gs-out-dirty* *gs-smp-pre-seen*)
@@ -347,6 +348,7 @@
 (define-gs-arrays
   (u32 65536 *gs-id*)
   (u32 16 *gs-sb*)
+  (u32 2 *gs-sb-ptr*)
   (u32 32 *gs-in-var* *gs-out-var* *gs-smp-var* *gs-smp-type* *gs-smp-img* *gs-dim-img* *gs-dim-si* *gs-dim-ptr*
           *gs-smp-pre-dim* *gs-smp-pre-flags*)
   (u32 20 *gs-cbank* *gs-cbank-used* *gs-cbank-size*)
@@ -545,18 +547,14 @@
            (dset (if (or so-p (and (= *gs-spvxl* 1) (= b 0))) 2 *gs-sb-set*))
            (dbind (cond ((and (= *gs-spvxl* 1) (= b 0)) 0) (so-p b)
                         ((or (= *gs-sb-flat* 1) (= *gs-spvxl* 1)) *gs-sb-base*) (t (+ *gs-sb-base* b))))
-           (ro (if so-p (= b 12) (and (= *gs-sb-readonly* 1) (not (and (= *gs-spvxl* 1) (= b 0))))))
-           (rt (isa.spirv:spv-op m isa.spirv::OpTypeRuntimeArray :new *gs-t-u32*))
-           (st (isa.spirv:spv-op m isa.spirv::OpTypeStruct :new rt))
-           (p (isa.spirv:spv-op m isa.spirv::OpTypePointer :new sc st))
-           (v (isa.spirv:spv-op-in m :types isa.spirv::OpVariable p :new sc)))
-      (declare (type u32 sc dset dbind rt st p v))
-      (isa.spirv:spv-op m isa.spirv::OpDecorate rt 'isa.spirv::ArrayStride 4)
-      (isa.spirv:spv-op m isa.spirv::OpMemberDecorate st 0 'isa.spirv::Offset 0)
-      (when ro (isa.spirv:spv-op m isa.spirv::OpMemberDecorate st 0 'isa.spirv::NonWritable))
-      (isa.spirv:spv-op m isa.spirv::OpDecorate st (if (= *gs-spvxl* 1) (isa.spirv::spv-enum Decoration BufferBlock) (isa.spirv::spv-enum Decoration Block)))
-      (isa.spirv:spv-op m isa.spirv::OpDecorate v 'isa.spirv::DescriptorSet dset)
-      (isa.spirv:spv-op m isa.spirv::OpDecorate v 'isa.spirv::Binding dbind)
+           (ro (if (if so-p (= b 12) (and (= *gs-sb-readonly* 1) (not (and (= *gs-spvxl* 1) (= b 0))))) 1 0))
+           (blk (if (= *gs-spvxl* 1) (isa.spirv::spv-enum Decoration BufferBlock) (isa.spirv::spv-enum Decoration Block)))
+           (p (let ((cur (aref *gs-sb-ptr* ro)))
+                (declare (type u32 cur))
+                (if (/= cur 0) cur
+                    (setf (aref *gs-sb-ptr* ro) (isa.spirv:spv-ssbo-ptr-type m *gs-t-u32* sc blk ro)))))
+           (v (isa.spirv:spv-ssbo-var m p sc dset dbind)))
+      (declare (type u32 sc dset dbind ro blk p v))
       (when (= *gs-p-sb-u32* 0)
         (setq *gs-p-sb-u32* (isa.spirv:spv-op m isa.spirv::OpTypePointer :new sc *gs-t-u32*)))
       (setf (aref *gs-sb* b) v)))
@@ -1747,6 +1745,7 @@
     (dotimes (i 1024) (setf (aref *gs-cid* i) 0 (aref *gs-ckey* i) 0))
     (dotimes (i 512) (setf (aref *gs-c64cid* i) 0 (aref *gs-c64val* i) 0))
     (dotimes (i +gs-bindings+) (setf (aref *gs-sb* i) 0))
+    (setf (aref *gs-sb-ptr* 0) 0 (aref *gs-sb-ptr* 1) 0)
     (dotimes (i 32)
       (setf (aref *gs-in-var* i) 0 (aref *gs-out-var* i) 0
             (aref *gs-smp-var* i) 0 (aref *gs-smp-type* i) 0 (aref *gs-smp-img* i) 0

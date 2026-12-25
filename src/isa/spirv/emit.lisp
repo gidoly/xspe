@@ -253,3 +253,25 @@
        (if (= (spvm-overflow m) 1) 0 n))))
 
 (define-spv-finish)
+
+(defun spv-ssbo-ptr-type (m t-u32 sc block-dec ro)
+  "Emit decorated u32[] storage-buffer struct and pointer type in M -> OpTypePointer id."
+  (declare (type spv-module m) (type (unsigned-byte 32) t-u32 sc block-dec ro))
+  (let* ((rt (spv-op m OpTypeRuntimeArray :new t-u32))
+         (st (spv-op m OpTypeStruct :new rt))
+         (p (spv-op m OpTypePointer :new sc st)))
+    (declare (type (unsigned-byte 32) rt st p))
+    (spv-op m OpDecorate rt 'ArrayStride 4)
+    (spv-op m OpMemberDecorate st 0 'Offset 0)
+    (when (/= ro 0) (spv-op m OpMemberDecorate st 0 'NonWritable))
+    (spv-op m OpDecorate st block-dec)
+    p))
+
+(defun spv-ssbo-var (m ptr-ty sc dset dbind)
+  "Emit a storage-buffer OpVariable of PTR-TY in M with DescriptorSet DSET and Binding DBIND -> variable id."
+  (declare (type spv-module m) (type (unsigned-byte 32) ptr-ty sc dset dbind))
+  (let ((v (spv-op-in m :types OpVariable ptr-ty :new sc)))
+    (declare (type (unsigned-byte 32) v))
+    (spv-op m OpDecorate v 'DescriptorSet dset)
+    (spv-op m OpDecorate v 'Binding dbind)
+    v))

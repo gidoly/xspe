@@ -5,6 +5,6 @@
   (:use :cl :core)
   (:export
     #:defspv #:spv-reference #:spv-eval #:spv-sem-lambda #:spv-module #:spv-op #:spv-op-in #:spv-open #:spv-close
-    #:spv-finish #:spv-opt-values
+    #:spv-finish #:spv-opt-values #:spv-ssbo-ptr-type #:spv-ssbo-var
     #:spv-state #:make-spv-state #:spvst-r #:spvst-p #:spvst-width #:spvst-pc #:spvst-npc #:spvst-exc
     #:spv-decode #:spv-glsl450-decode #:spv-encode-header))
