@@ -117,10 +117,55 @@ static L read_req(reader *r, const char *what)
 	return x;
 }
 
-/* collects a token into buf; escaped = token had | or \ (forces symbol) */
-static size_t read_token(reader *r, char *buf, size_t cap, int *escaped)
+typedef struct {
+	char *p;
+	size_t n;
+	size_t cap;
+	char small[256];
+} tokbuf;
+
+static void tokbuf_init(tokbuf *t)
 {
-	size_t n = 0;
+	t->p = t->small;
+	t->n = 0;
+	t->cap = sizeof t->small;
+}
+
+static void tokbuf_free(tokbuf *t)
+{
+	if (t->p != t->small)
+		free(t->p);
+	t->p = t->small;
+	t->n = 0;
+	t->cap = sizeof t->small;
+}
+
+static void tokbuf_push(reader *r, tokbuf *t, int c)
+{
+	if (t->n + 1 >= t->cap) {
+		size_t ncap = t->cap * 2;
+		char *np;
+		if (t->p == t->small) {
+			np = malloc(ncap);
+			if (!np)
+				rerr(r, "out of memory reading token");
+			memcpy(np, t->small, t->n);
+		} else {
+			np = realloc(t->p, ncap);
+			if (!np) {
+				tokbuf_free(t);
+				rerr(r, "out of memory reading token");
+			}
+		}
+		t->p = np;
+		t->cap = ncap;
+	}
+	t->p[t->n++] = (char)c;
+}
+
+/* collects a token into t; escaped = token had | or \ (forces symbol) */
+static size_t read_token(reader *r, tokbuf *t, int *escaped)
+{
 	*escaped = 0;
 	for (;;) {
 		int c = peekc(r);
@@ -129,14 +174,15 @@ static size_t read_token(reader *r, char *buf, size_t cap, int *escaped)
 			*escaped = 1;
 			for (;;) {
 				c = getc_(r);
-				if (c == -1)
+				if (c == -1) {
+					tokbuf_free(t);
 					rerr(r, "unterminated |symbol|");
+				}
 				if (c == '|')
 					break;
 				if (c == '\\')
 					c = getc_(r);
-				if (n + 1 < cap)
-					buf[n++] = (char)c;
+				tokbuf_push(r, t, c);
 			}
 			continue;
 		}
@@ -144,20 +190,20 @@ static size_t read_token(reader *r, char *buf, size_t cap, int *escaped)
 			getc_(r);
 			*escaped = 1;
 			c = getc_(r);
-			if (c == -1)
+			if (c == -1) {
+				tokbuf_free(t);
 				rerr(r, "\\ at end of input");
-			if (n + 1 < cap)
-				buf[n++] = (char)c;
+			}
+			tokbuf_push(r, t, c);
 			continue;
 		}
 		if (is_terminating(c))
 			break;
 		getc_(r);
-		if (n + 1 < cap)
-			buf[n++] = (char)toupper(c);
+		tokbuf_push(r, t, toupper(c));
 	}
-	buf[n] = 0;
-	return n;
+	t->p[t->n] = 0;
+	return t->n;
 }
 
 static int digit_val(int c)
@@ -464,15 +510,16 @@ static int read_dispatch(reader *r, L *out, unsigned line)
 	case 'B':
 	case 'O':
 	case 'R': {
-		char buf[256];
+		tokbuf tb;
 		int esc, radix = toupper(c) == 'X' ? 16 : toupper(c) == 'B' ? 2 : toupper(c) == 'O' ? 8 : arg;
-		size_t n;
 		L val = NIL;
 		int k;
 		if (radix < 2 || radix > 36)
 			rerr(r, "bad radix");
-		n = read_token(r, buf, sizeof buf, &esc);
-		k = parse_int_obj(buf, n, radix, &val);
+		tokbuf_init(&tb);
+		read_token(r, &tb, &esc);
+		k = parse_int_obj(tb.p, tb.n, radix, &val);
+		tokbuf_free(&tb);
 		if (k != 1 || esc)
 			rerr(r, k == -1 ? "integer literal exceeds 1023 bits" : "bad digits for radix");
 		*out = val;
@@ -488,11 +535,12 @@ static int read_dispatch(reader *r, L *out, unsigned line)
 		return 1;
 	}
 	case ':': {
-		char buf[256];
+		tokbuf tb;
 		int esc;
-		size_t n = read_token(r, buf, sizeof buf, &esc);
-		(void)n;
-		*out = make_symbol(buf);
+		tokbuf_init(&tb);
+		read_token(r, &tb, &esc);
+		*out = make_symbol(tb.p);
+		tokbuf_free(&tb);
 		return 1;
 	}
 	case '+':
@@ -629,10 +677,12 @@ static int read1(reader *r, L *out)
 		getc_(r);
 		return read_dispatch(r, out, line) ? 1 : 2; /* 2: skipped (#+/#-) */
 	default: {
-		char buf[1024];
+		tokbuf tb;
 		int esc;
-		size_t n = read_token(r, buf, sizeof buf, &esc);
-		*out = token_to_obj(r, buf, n, esc);
+		tokbuf_init(&tb);
+		read_token(r, &tb, &esc);
+		*out = token_to_obj(r, tb.p, tb.n, esc);
+		tokbuf_free(&tb);
 		return 1;
 	}
 	}

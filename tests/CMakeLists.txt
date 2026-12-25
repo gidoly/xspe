@@ -97,7 +97,7 @@ xspe_isa_with_models(XSPE_SPU_PXC8I spu ${PROJECT_SOURCE_DIR}/src/isa/spu pxc8i 
 
 # ctil's reader and evaluator: what they accept (small programs and their
 # output) and what they reject (the error and exit status).
-foreach(t basic)
+foreach(t basic longtok)
     ctil_golden(reader_${t} --read ${xspe_tests}/reader/${t}.out ${xspe_tests}/reader/${t}.lisp)
 endforeach()
 file(GLOB reader_rejects RELATIVE ${xspe_tests}/reader ${xspe_tests}/reader/err_*.lisp)
