@@ -2325,6 +2325,9 @@
 
 (defvar *present-cs-cb-va* (make-array 8 :element-type '(unsigned-byte 64) :initial-element 0))
 
+(declaim (type u8 *present-ssbo-staging*))
+(defparameter *present-ssbo-staging* 0)
+
 (defun present-dx12-stage-ssbos (p va-limit win-written)
   "Stage shared GFX-WIN storage windows into DX12 UAV u1 buffer (reusing GPU-resident pending windows) -> 1/0.
    Pre-checks u1 word capacity, GFX-WIN-WB entry capacity, and upload ring space atomically before mutating state."
@@ -2409,7 +2412,9 @@
                     (setq *gfx-win-wb-count* prev-wb-count)
                     (return-from present-dx12-stage-ssbos 0))
                   (present-put32 (+ at (* 4 (- words 1))) 0)
+                  (setq *present-ssbo-staging* 1)
                   (present-guest-put at addr sz)
+                  (setq *present-ssbo-staging* 0)
                   (host-dx12p-bind-uav-u1 dst-off at wbytes)
                   ;; GPU-to-GPU merge any overlapping pending GPU-resident windows in chronological order
                   (let ((wn (gfx-win-wb-count))
@@ -2447,15 +2452,15 @@
       (host-dx12p-bind-uav-u1 0 hdr-at hdr-bytes)
       1)))
 
-(defun present-dx12-flush-win-wb (p)
+(defun present-dx12-flush-win-wb (p &optional (caller 1))
   "Coalesce and read back all pending GPU-resident compute storage windows into P.wb_ptr -> base offset or #xFFFFFFFF."
-  (declare (type present p))
+  (declare (type present p) (type u32 caller))
   (when (= (gfx-win-wb-count) 0) (return-from present-dx12-flush-win-wb #xFFFFFFFF))
   (multiple-value-bind (lo hi) (gfx-win-wb-span)
     (declare (type u32 lo hi))
     (when (<= hi lo) (return-from present-dx12-flush-win-wb #xFFFFFFFF))
     (if (= (host-dx12p-read-ssbo lo (- hi lo)) 0)
-        (progn (present-flush p) (present-wait 1) lo)
+        (progn (present-flush p) (present-wait caller) lo)
         #xFFFFFFFF)))
 
 (defun present-compute-dispatch (p cs-handle gx gy gz cb-mask cb-addrs cb-sizes va-limit has-ssbo has-tex
