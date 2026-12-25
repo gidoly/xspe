@@ -1,13 +1,12 @@
 ok ProgramSetShaders accepts real control sections: 1
 nvn: ProgramSetShaders refused control header magic 0xDEADBEEF ver 0 fmt 0 (expected magic 0x98761234, ver 1, fmt 5..16)
 ok ProgramSetShaders refuses bad control magic: 0
-ok event count: 7
+ok event count: 6
 ok clear color event: (CLEAR 1 0 15 1056964608 0 0)
 ok clear depth+stencil event: (CLEAR 6 0 0 1056964608 1065353216 171)
-ok draw arrays event: (DRAW 0 6 2 0 0 3 268436224 268435712 268436736)
-ok draw elements base vertex event: (DRAW 1 12 0 7 0 4 268436224 268435712 268436736)
-ok instanced draw instance 0: (DRAW 0 3 0 0 10 3 268436224 268435712 268436736)
-ok instanced draw instance 1: (DRAW 0 3 0 0 11 3 268436224 268435712 268436736)
+ok draw arrays event: (DRAW 0 6 1 2 0 0 3 268436224 268435712 268436736)
+ok draw elements base vertex event: (DRAW 1 12 1 0 7 0 4 268436224 268435712 268436736)
+ok hardware instanced arrays draw: (DRAW 0 3 2 0 0 10 3 268436224 268435712 268436736)
 ok compute dispatch launch event: (LAUNCH 268437248 4 2 1 8 4 1 256)
 ok compute QMD banks 0 and 2 valid + bindless slot: (T T T T 2)
 ok compute UBOs in QMD slots 3 and 7: (268451840 768 268455936 256)
@@ -16,17 +15,17 @@ ok Ounce compute block + shared + mesh address: (268460032 524304 268435458 2684
 nvn: ProgramSetShaders refused Ounce stage 9
 ok Ounce stage > 7 refused: 0
 ok queue enables zpass pixel count: 1
-ok indirect draw event count: 6
-ok indirect arrays inst 0: (DRAW 0 6 1 0 5 3 268436224 268435712 268436736)
-ok indirect arrays inst 1: (DRAW 0 6 1 0 6 3 268436224 268435712 268436736)
-ok indirect elements: (DRAW 1 12 0 7 3 4 268436224 268435712 268436736)
-ok multi indirect arrays draw 1: (DRAW 0 3 4 0 9 3 268436224 268435712 268436736)
-ok compute zero-grid skipped + indirect compute + 2x2 indexed draws: 5
+ok indirect draw event count: 4
+ok indirect arrays instanced: (DRAW 0 6 2 1 0 5 3 268436224 268435712 268436736)
+ok indirect elements: (DRAW 1 12 1 0 7 3 4 268436224 268435712 268436736)
+ok multi indirect arrays draw 1: (DRAW 0 3 1 4 0 9 3 268436224 268435712 268436736)
+ok compute zero-grid skipped + indirect compute + 2x1 hardware-instanced indexed draws: 3
 ok DispatchComputeIndirect event: (LAUNCH 268437248 5 3 2 8 4 1 256)
-ok DrawElementsInstanced inst 1 stays indexed: (DRAW 1 6 0 4 9 3 268436224 268435712 268436736)
-ok indirect elements inst 1 stays indexed: (DRAW 1 6 0 4 9 3 268436224 268435712 268436736)
-ok multi indirect flush + max-count clamp event count: 20
-ok multi indirect arrays draw 17: (DRAW 0 3 17 0 17 3 268436224 268435712 268436736)
+ok DrawElementsInstanced single hardware-instanced draw: (DRAW 1 6 2 0 4 8 3 268436224 268435712 268436736)
+ok indirect elements single hardware-instanced draw: (DRAW 1 6 2 0 4 8 3 268436224 268435712 268436736)
+ok multi indirect flush + max-count clamp event count: 19
+ok multi indirect arrays draw 17: (DRAW 0 3 1 17 0 17 3 268436224 268435712 268436736)
+ok multi indirect elements hardware-instanced draw: (DRAW 1 6 2 0 4 8 3 268436224 268435712 268436736)
 ok indirect elements populates stage 0 bank 0 base-vertex/base-instance: (4 8)
 ok direct DrawElementsInstanced populates stage 0 bank 0 base-vertex/base-instance: (11 19)
 ok graphics bank 1 CB addresses and 64K sizes (VS grp 0, FS grp 4): (T 65536 T 65536)
@@ -34,4 +33,6 @@ ok compute bank 0 indirect grid (+0x200) and bound UBOs (+0x210, slot 0, empty s
 ok ProgramSetShaders accepts compute +0x6FC CB1 size: 1
 ok compute bank 1 QMD slot 1 and graphics CB1 unbind: (T T 768 0 0 1 7 3 2)
 ok ProgramSetShaders refuses negative count or null stagedata via hook-trap: (0 0)
+ok 691-instance draw uses O(1) command memory (< 256 bytes): T
+ok hardware instancing: 0-instance no-ops + 691-instance single draw + reset to 1: (2 (DRAW 1 24 691 0 5 13) (DRAW 0 9 1 1 0 0))
 [exit 0]

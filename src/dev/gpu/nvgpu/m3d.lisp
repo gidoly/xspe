@@ -316,6 +316,7 @@
                  (= m (mxr :3d set-index-buffer-f))
                  (= m (mxr :3d set-global-base-vertex-index))
                  (= m (mxr :3d set-global-base-instance-index))
+                 (= m (mxr :3d set-reserved-sw-method00))
                  (= m (mxr :3d set-vertex-array-start))
                  (= m (mxr :3d draw-vertex-array))
                  (= m (mxr :3d set-index-buffer-a)) (= m (mxr :3d set-index-buffer-b))

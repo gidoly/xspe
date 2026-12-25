@@ -25,13 +25,14 @@
   (case type (0 1) (1 2) (otherwise 4)))
 
 (defun nvn-emit-begin-end (cb op instances)
-  "emit INSTANCES pairs of Maxwell 3D BEGIN (FIRST then SUBSEQUENT) and END"
+  "emit a single hardware-instanced Maxwell 3D BEGIN/END pair for INSTANCES instances (no-op when 0)"
   (declare (type (unsigned-byte 64) cb) (type (unsigned-byte 32) op instances))
-  (let ((first-word (logior (logand op #xFFFF) (ash (mxv :3d begin instance-id first) 26)))
-        (sub-word (logior (logand op #xFFFF) (ash (mxv :3d begin instance-id subsequent) 26))))
-    (declare (type (unsigned-byte 32) first-word sub-word))
-    (dotimes (i instances)
-      (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d begin) (if (= i 0) first-word sub-word))
+  (when (> instances 0)
+    (let ((first-word (logior (logand op #xFFFF) (ash (mxv :3d begin instance-id first) 26))))
+      (declare (type (unsigned-byte 32) first-word))
+      (when (/= instances 1)
+        (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-reserved-sw-method00) instances))
+      (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d begin) first-word)
       (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d end) 0)))
   nil)
 
@@ -108,19 +109,12 @@
   (declare (type (unsigned-byte 64) cb index-buffer)
            (type (unsigned-byte 32) mode type count base-vertex base-instance instance-count))
   (when (and (> count 0) (< count #x80000000) (> instance-count 0) (< instance-count #x80000000))
-    (let ((op (nvn-mx-topology mode))
-          (first-word (logior (logand (nvn-mx-topology mode) #xFFFF) (ash (mxv :3d begin instance-id first) 26)))
-          (sub-word (logior (logand (nvn-mx-topology mode) #xFFFF) (ash (mxv :3d begin instance-id subsequent) 26))))
-      (declare (type (unsigned-byte 32) op first-word sub-word))
+    (let ((op (nvn-mx-topology mode)))
+      (declare (type (unsigned-byte 32) op))
       (nvn-emit-draw-bases cb base-vertex base-instance)
       (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d set-global-base-instance-index) base-instance)
       (nvn-emit-index-setup cb type count index-buffer base-vertex)
-      (dotimes (i instance-count)
-        ;; END clears draw-index-buffer in sm53, so re-arm it before instances after the first
-        (when (> i 0)
-          (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d draw-index-buffer) count))
-        (nvn-emit-1 cb +nvn-sub-3d+ (mxr :3d begin) (if (= i 0) first-word sub-word))
-        (nvn-emit-imm cb +nvn-sub-3d+ (mxr :3d end) 0))))
+      (nvn-emit-begin-end cb op instance-count)))
   nil)
 
 ;;; ---- clears ------------------------------------------------------------------------------------------------

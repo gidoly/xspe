@@ -192,10 +192,11 @@
 (defconstant +mx-scissor-full+ #x10000) ; a scissor that is off: the 16-bit coordinates' range
 
 (declaim (type gfx *mx-gfx*)
-         (type (simple-array (unsigned-byte 32) (128)) *mx-instance*)
+         (type (simple-array (unsigned-byte 32) (128)) *mx-instance* *mx-draw-instances*)
          (type (unsigned-byte 64) *mx-draws* *mx-clears* *mx-render-off* *mx-odd-values* *mx-undrawn*))
 (defparameter *mx-gfx* (make-gfx))      ; the state of the event that comes: one, derived again at each
 (defparameter *mx-instance* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *mx-draw-instances* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 1))
 (defparameter *mx-draws* 0)             ; draws made
 (defparameter *mx-clears* 0)            ; clears made
 (defparameter *mx-render-off* 0)        ; draws and clears with rendering off
@@ -696,21 +697,31 @@
       (when (/= ia 0) (setq m (logior m (mx-stream-res-bit ia)))))
     m))
 
+(defmethod-mx :3d set-reserved-sw-method00 (ch v i last)
+  "set hardware instance count for the next draw on channel CH (consumed and reset to 1 by MX-3D-DRAW)"
+  (declare (ignore i last))
+  (setf (aref *mx-draw-instances* ch) v))
+
 (defun mx-3d-draw (ch indexed op first count vertex-offset)
   "a draw of COUNT vertices (or indices, INDEXED 1) from FIRST, topology OP (BEGIN's numbering), of the channel's
    current instance"
   (declare (type (unsigned-byte 32) ch indexed op first count vertex-offset))
-  (if (not (mx-render-on-p ch))
-      (setq *mx-render-off* (+ *mx-render-off* 1))
-      (let ((gfx *mx-gfx*))
-        (mx-3d-derive-dirty ch (mx-draw-topology ch op))
-        (gfx-draw gfx (if (= indexed 1) (gfx-code draw-kind indexed) (gfx-code draw-kind direct)) count 1 first
-                  (sext 32 vertex-offset)
-                  (wrap 32 (+ (reg-3d ch set-global-base-instance-index) (aref *mx-instance* ch))))
-        (setq *mx-draws* (+ *mx-draws* 1))
-        (mx-stream-note-draw count (mx-gfx-draw-read-mask gfx) (mx-gfx-rt-write-mask gfx))
-        (mx-i2m-flush-all)
-        (mx-event ch +mx-event-draw+)))
+  (let ((instances (aref *mx-draw-instances* ch)))
+    (declare (type (unsigned-byte 32) instances))
+    (setf (aref *mx-draw-instances* ch) 1)
+    (when (> instances 0)
+      (if (not (mx-render-on-p ch))
+          (setq *mx-render-off* (+ *mx-render-off* 1))
+          (let ((gfx *mx-gfx*))
+            (mx-3d-derive-dirty ch (mx-draw-topology ch op))
+            (gfx-draw gfx (if (= indexed 1) (gfx-code draw-kind indexed) (gfx-code draw-kind direct))
+                      count instances first
+                      (sext 32 vertex-offset)
+                      (wrap 32 (+ (reg-3d ch set-global-base-instance-index) (aref *mx-instance* ch))))
+            (setq *mx-draws* (+ *mx-draws* 1))
+            (mx-stream-note-draw count (mx-gfx-draw-read-mask gfx) (mx-gfx-rt-write-mask gfx))
+            (mx-i2m-flush-all)
+            (mx-event ch +mx-event-draw+)))))
   nil)
 
 (defun mx-instance-next (ch id)
@@ -822,6 +833,7 @@
   "the draws' state as at power on (maxwell-reset)"
   (dotimes (c 128)
     (setf (aref *mx-instance* c) 0
+          (aref *mx-draw-instances* c) 1
           (aref *mx-3d-dirty* c) #xFF))
   (setq *mx-3d-last-ch* #xFFFFFFFF
         *mx-draws* 0 *mx-clears* 0 *mx-render-off* 0 *mx-odd-values* 0 *mx-undrawn* 0)
