@@ -298,7 +298,7 @@
 (defconstant +gs-phis+ 4096 "θ values carried at once (nested loops' together)")
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(grvspv-compile grvspv-compile-stage grvspv-compile-iface grvspv-compile-spvxl grvspv-compile-vs grvspv-compile-fs
+  (export '(grvspv-compile grvspv-compile-stage grvspv-compile-iface grvspv-compile-spvxl grvspv-compile-vs grvspv-compile-gs grvspv-compile-fs
             *gs-iface* *gs-use-iface* *gs-harness* *gs-nan-preserve* *gs-denorm-preserve* *gs-allow-fpow* *gs-allow-shfl*
             *gs-sb-set* *gs-sb-base* *gs-sb-readonly* *gs-sb-flat* *gs-const-pool-data* *gs-const-pool-words*
             *gs-priv-words* *gs-raster-mem-bits* *gs-int64* *gs-float64* *gs-cap-cube-arr* *gs-img-set* *gs-img-base*
@@ -330,10 +330,10 @@
                *gs-ban-srem* *gs-spec-wg* *gs-spec-wg-id* *gs-spec-wg-default* *gs-approx* *gs-phi-n* *gs-main*
                *gs-glsl* *gs-t-void* *gs-t-fn* *gs-t-u32* *gs-t-i32* *gs-t-u64* *gs-t-bool* *gs-t-f32* *gs-t-f64* *gs-t-v2f32*
                *gs-t-v3f32* *gs-t-v4f32* *gs-t-v2u32* *gs-t-v3u32* *gs-t-v4u32* *gs-t-v4i32* *gs-t-pair* *gs-p-sb-u32* *gs-p-uni-u32*
-               *gs-p-uni-v4f32* *gs-p-uni-f32* *gs-p-in-v3u32* *gs-p-in-v4f32* *gs-p-in-v2f32* *gs-p-in-bool*
-               *gs-p-in-u32* *gs-p-out-v4f32* *gs-p-out-f32* *gs-p-img-u32* *gs-params* *gs-wgid* *gs-lid* *gs-gid* *gs-sg-lid* *gs-cap-shfl* *gs-harness-sb* *gs-p-harness-u32*
+               *gs-p-uni-v4f32* *gs-p-uni-f32* *gs-p-in-v3u32* *gs-p-in-v4f32* *gs-p-in-v2f32* *gs-p-in-f32* *gs-p-in-bool*
+               *gs-p-in-u32* *gs-p-in-arr-v4f32* *gs-p-in-arr-f32* *gs-p-out-v4f32* *gs-p-out-f32* *gs-p-out-u32* *gs-p-img-u32* *gs-params* *gs-wgid* *gs-lid* *gs-gid* *gs-sg-lid* *gs-cap-shfl* *gs-harness-sb* *gs-p-harness-u32*
                *gs-clip-var* *gs-stage* *gs-use-iface* *gs-harness* *gs-nan-preserve* *gs-denorm-preserve* *gs-denorm*
-               *gs-spvxl* *gs-fma* *gs-cap-fma* *gs-cap-subgroup* *gs-cap-quad* *gs-relaxed* *gs-reconverge* *gs-sb-clamp* *gs-cbank-set* *gs-cbank-range*
+               *gs-spvxl* *gs-fma* *gs-cap-fma* *gs-cap-subgroup* *gs-cap-quad* *gs-cap-mv* *gs-cap-streams* *gs-cap-geom-psize* *gs-relaxed* *gs-reconverge* *gs-sb-clamp* *gs-cbank-set* *gs-cbank-range*
                *gs-allow-fpow* *gs-allow-shfl* *gs-depth-out* *gs-clip-cap* *gs-demote* *gs-cap-1d* *gs-cap-cube-arr*
                *gs-cap-query* *gs-cap-ext-img* *gs-last-deriv* *gs-sb-readonly* *gs-sb-flat* *gs-const-pool-words* *gs-priv-words*
                *gs-pool-var* *gs-priv-var* *gs-p-priv-u32* *gs-raster-mem-bits* *gs-rmem-img* *gs-rmem-var*
@@ -365,9 +365,10 @@
   *gs-main* *gs-glsl* *gs-t-void* *gs-t-fn* *gs-t-u32* *gs-t-i32* *gs-t-u64* *gs-t-bool* *gs-t-f32* *gs-t-f64*
   *gs-t-v2f32* *gs-t-v3f32* *gs-t-v4f32* *gs-t-v2u32* *gs-t-v3u32* *gs-t-v4u32* *gs-t-v4i32* *gs-t-pair*
   *gs-p-sb-u32* *gs-p-uni-u32* *gs-p-uni-v4f32* *gs-p-uni-f32*
-  *gs-p-in-v3u32* *gs-p-in-v4f32* *gs-p-in-v2f32* *gs-p-in-bool* *gs-p-in-u32* *gs-p-out-v4f32* *gs-p-out-f32* *gs-p-img-u32*
+  *gs-p-in-v3u32* *gs-p-in-v4f32* *gs-p-in-v2f32* *gs-p-in-f32* *gs-p-in-bool* *gs-p-in-u32*
+  *gs-p-in-arr-v4f32* *gs-p-in-arr-f32* *gs-p-out-v4f32* *gs-p-out-f32* *gs-p-out-u32* *gs-p-img-u32*
   *gs-params* *gs-wgid* *gs-lid* *gs-gid* *gs-sg-lid* *gs-cap-shfl* *gs-harness-sb* *gs-p-harness-u32* *gs-clip-var* *gs-use-iface* *gs-harness* *gs-allow-fpow*
-  *gs-denorm* *gs-spvxl* *gs-fma* *gs-cap-fma* *gs-cap-subgroup* *gs-cap-quad* *gs-relaxed* *gs-reconverge* *gs-sb-clamp* *gs-cbank-range*
+  *gs-denorm* *gs-spvxl* *gs-fma* *gs-cap-fma* *gs-cap-subgroup* *gs-cap-quad* *gs-cap-mv* *gs-cap-streams* *gs-cap-geom-psize* *gs-relaxed* *gs-reconverge* *gs-sb-clamp* *gs-cbank-range*
   *gs-depth-out* *gs-clip-cap* *gs-demote* *gs-cap-1d* *gs-cap-cube-arr* *gs-cap-query* *gs-cap-ext-img* *gs-last-deriv*
   *gs-sb-readonly* *gs-sb-flat* *gs-const-pool-words* *gs-priv-words* *gs-pool-var* *gs-priv-var* *gs-p-priv-u32*
   *gs-raster-mem-bits* *gs-rmem-img* *gs-rmem-var* *gs-rout-img* *gs-rout-var*
@@ -484,10 +485,12 @@
   (gs-v4i32 *gs-t-v4i32* isa.spirv::OpTypeVector (gs-i32-type) 4)
   (gs-p-in-v4f32 *gs-p-in-v4f32* isa.spirv::OpTypePointer 'isa.spirv::Input (gs-v4f32))
   (gs-p-in-v2f32 *gs-p-in-v2f32* isa.spirv::OpTypePointer 'isa.spirv::Input (gs-v2f32))
+  (gs-p-in-f32 *gs-p-in-f32* isa.spirv::OpTypePointer 'isa.spirv::Input *gs-t-f32*)
   (gs-p-in-bool *gs-p-in-bool* isa.spirv::OpTypePointer 'isa.spirv::Input *gs-t-bool*)
   (gs-p-in-u32 *gs-p-in-u32* isa.spirv::OpTypePointer 'isa.spirv::Input *gs-t-u32*)
   (gs-p-out-v4f32 *gs-p-out-v4f32* isa.spirv::OpTypePointer 'isa.spirv::Output (gs-v4f32))
   (gs-p-out-f32 *gs-p-out-f32* isa.spirv::OpTypePointer 'isa.spirv::Output *gs-t-f32*)
+  (gs-p-out-u32 *gs-p-out-u32* isa.spirv::OpTypePointer 'isa.spirv::Output *gs-t-u32*)
   (gs-p-uni-v4f32 *gs-p-uni-v4f32* isa.spirv::OpTypePointer 'isa.spirv::Uniform (gs-v4f32))
   (gs-p-uni-f32 *gs-p-uni-f32* isa.spirv::OpTypePointer 'isa.spirv::Uniform *gs-t-f32*)
   (gs-p-priv-u32 *gs-p-priv-u32* isa.spirv::OpTypePointer 'isa.spirv::Private *gs-t-u32*)
@@ -715,41 +718,43 @@
           (setf (aref *gs-id* x) (gs-bitcast *gs-t-u32* fv)))))
   nil)
 
-(defun gs-decorate-slot (var kind idx interp)
-  (declare (type u32 var kind idx interp))
-  (let ((m *gs-m*))
-    (macrolet ((bi (&rest pairs)
-                 `(cond ,@(loop for (s b) in pairs collect `((= kind (gfx-code shade-slot ,s)) (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::BuiltIn ',b)))
-                        (t (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::Location idx)
-                           (when (= interp (gfx-code shade-interp flat)) (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::Flat))
-                           (when (= interp (gfx-code shade-interp noperspective)) (isa.spirv:spv-op m isa.spirv::OpDecorate var 'isa.spirv::NoPerspective))))))
-      (bi (position isa.spirv::Position) (point-size isa.spirv::PointSize) (frag-coord isa.spirv::FragCoord)
-          (front-facing isa.spirv::FrontFacing) (vertex-id isa.spirv::VertexIndex) (instance-id isa.spirv::InstanceIndex)
-          (point-coord isa.spirv::PointCoord) (depth isa.spirv::FragDepth))))
-  nil)
-
 (defun gs-in-var (slot)
   "lazily declare Input OpVariable for slot SLOT according to *GS-IFACE*"
   (declare (type u32 slot))
-  (let* ((f *gs-iface*) (kind (aref (sif-in-kind f) slot)))
+  (let* ((f *gs-iface*) (kind (aref (sif-in-kind f) slot))
+         (is-gs (= *gs-stage* (gfx-code shade-stage geometry)))
+         (gs-scalar (or (= kind (gfx-code shade-slot primitive-id)) (= kind (gfx-code shade-slot invocation-id)))))
     (declare (type u32 kind))
     (when (= (aref *gs-in-var* slot) 0)
       (let* ((m *gs-m*)
-             (ty (cond ((= kind (gfx-code shade-slot front-facing)) (gs-p-in-bool))
-                       ((or (= kind (gfx-code shade-slot vertex-id)) (= kind (gfx-code shade-slot instance-id)))
+             (ty (cond ((and is-gs (not gs-scalar))
+                        (let ((nv (gs-u32 (isa.spirv:spv-gs-in-prim-verts (sif-gs-in-prim f)))))
+                          (declare (type u32 nv))
+                          (if (= kind (gfx-code shade-slot point-size))
+                              (progn (setq *gs-cap-geom-psize* 1)
+                                     (when (= *gs-p-in-arr-f32* 0)
+                                       (setq *gs-p-in-arr-f32* (isa.spirv:spv-op m isa.spirv::OpTypePointer :new 'isa.spirv::Input
+                                                                                 (isa.spirv:spv-op m isa.spirv::OpTypeArray :new *gs-t-f32* nv))))
+                                     *gs-p-in-arr-f32*)
+                              (progn (when (= *gs-p-in-arr-v4f32* 0)
+                                       (setq *gs-p-in-arr-v4f32* (isa.spirv:spv-op m isa.spirv::OpTypePointer :new 'isa.spirv::Input
+                                                                                   (isa.spirv:spv-op m isa.spirv::OpTypeArray :new (gs-v4f32) nv))))
+                                     *gs-p-in-arr-v4f32*))))
+                       ((= kind (gfx-code shade-slot front-facing)) (gs-p-in-bool))
+                       ((or (= kind (gfx-code shade-slot vertex-id)) (= kind (gfx-code shade-slot instance-id)) gs-scalar)
                         (gs-p-in-u32))
                        ((= kind (gfx-code shade-slot point-coord)) (gs-p-in-v2f32))
                        (t (gs-p-in-v4f32))))
              (v (isa.spirv:spv-op-in m :types isa.spirv::OpVariable ty :new 'isa.spirv::Input)))
         (declare (type u32 ty v))
-        (gs-decorate-slot v kind (aref (sif-in-index f) slot) (aref (sif-in-interp f) slot))
+        (isa.spirv:spv-decorate-slot m v kind (aref (sif-in-index f) slot) (aref (sif-in-interp f) slot))
         (setf (aref *gs-in-var* slot) v)))
     (setf (sif-in-used f) (logior (sif-in-used f) (ash 1 slot)))
     (aref *gs-in-var* slot)))
 
-(defun gs-input (x)
-  "lower input node X (imm = 4*slot + comp) -> u32 bits in *GS-ID*"
-  (declare (type u32 x))
+(defun gs-input (x vidx-node)
+  "lower input / input-v node X (imm = 4*slot + comp; VIDX-NODE is vertex index or +grv-none+) -> u32 bits in *GS-ID*"
+  (declare (type u32 x vidx-node))
   (let* ((m *gs-m*) (imm (grv-imm-of x)) (slot (ash imm -2)) (comp (logand imm 3)))
     (declare (type u32 imm slot comp))
     (when (= *gs-stage* (gfx-code shade-stage compute)) (return-from gs-input (gs-refuse 2 (aref *grv-kind* x))))
@@ -758,12 +763,15 @@
       (setf (sif-in-used *gs-iface*) (logior (sif-in-used *gs-iface*) (ash 1 slot))
             (aref *gs-id* x) (isa.spirv:spv-op m isa.spirv::OpLoad *gs-t-u32* :new (gs-harness-ptr imm)))
       (return-from gs-input nil))
-    (let ((kind (aref (sif-in-kind *gs-iface*) slot)))
+    (let ((kind (aref (sif-in-kind *gs-iface*) slot))
+          (is-gs (= *gs-stage* (gfx-code shade-stage geometry))))
       (declare (type u32 kind))
       (when (or (and (/= *gs-stage* (gfx-code shade-stage fragment))
                      (or (= kind (gfx-code shade-slot frag-coord)) (= kind (gfx-code shade-slot front-facing)) (= kind (gfx-code shade-slot point-coord))))
                 (and (/= *gs-stage* (gfx-code shade-stage vertex))
-                     (or (= kind (gfx-code shade-slot vertex-id)) (= kind (gfx-code shade-slot instance-id)))))
+                     (or (= kind (gfx-code shade-slot vertex-id)) (= kind (gfx-code shade-slot instance-id))))
+                (and (not is-gs) (or (= kind (gfx-code shade-slot invocation-id)) (= kind (gfx-code shade-slot primitive-id))))
+                (= kind (gfx-code shade-slot clip-distance)) (= kind (gfx-code shade-slot layer)) (= kind (gfx-code shade-slot viewport-index)))
         (return-from gs-input (gs-refuse 2 (aref *grv-kind* x))))
       (when (= kind (gfx-code shade-slot none)) (setf (aref *gs-id* x) (gs-u32 0)) (return-from gs-input nil))
       (when (= kind (gfx-code shade-slot y-direction)) (setf (aref *gs-id* x) (gs-u32 (if (= *gs-origin-bottom* 1) #xBF800000 #x3F800000))) (return-from gs-input nil))
@@ -793,11 +801,20 @@
               (cond ((= kind (gfx-code shade-slot front-facing))
                      (isa.spirv:spv-op m isa.spirv::OpSelect *gs-t-u32* :new (isa.spirv:spv-op m isa.spirv::OpLoad *gs-t-bool* :new var)
                                        (gs-u32 #x3F800000) (gs-u32 #xBF800000)))
-                    ((or (= kind (gfx-code shade-slot vertex-id)) (= kind (gfx-code shade-slot instance-id)))
+                    ((or (= kind (gfx-code shade-slot vertex-id)) (= kind (gfx-code shade-slot instance-id))
+                         (= kind (gfx-code shade-slot primitive-id)) (= kind (gfx-code shade-slot invocation-id)))
                      (isa.spirv:spv-op m isa.spirv::OpLoad *gs-t-u32* :new var))
                     ((= kind (gfx-code shade-slot point-coord))
                      (cond ((< comp 2) (gs-bitcast *gs-t-u32* (isa.spirv:spv-op m isa.spirv::OpCompositeExtract *gs-t-f32* :new (isa.spirv:spv-op m isa.spirv::OpLoad (gs-v2f32) :new var) comp)))
                            ((= comp 2) (gs-u32 0)) (t (gs-u32 #x3F800000))))
+                    (is-gs
+                     (let ((vid (if (= vidx-node +grv-none+) (gs-u32 0) (gs-val vidx-node))))
+                       (declare (type u32 vid))
+                       (if (= kind (gfx-code shade-slot point-size))
+                           (gs-bitcast *gs-t-u32* (isa.spirv:spv-op m isa.spirv::OpLoad *gs-t-f32* :new (isa.spirv:spv-op m isa.spirv::OpAccessChain (gs-p-in-f32) :new var vid)))
+                           (gs-bitcast *gs-t-u32* (isa.spirv:spv-op m isa.spirv::OpCompositeExtract *gs-t-f32* :new
+                                                                    (isa.spirv:spv-op m isa.spirv::OpLoad (gs-v4f32) :new
+                                                                                      (isa.spirv:spv-op m isa.spirv::OpAccessChain (gs-p-in-v4f32) :new var vid)) comp)))))
                     (t (gs-bitcast *gs-t-u32* (isa.spirv:spv-op m isa.spirv::OpCompositeExtract *gs-t-f32* :new (isa.spirv:spv-op m isa.spirv::OpLoad (gs-v4f32) :new var) comp))))))))
   nil)
 
@@ -827,12 +844,17 @@
     (when (= (aref *gs-out-var* slot) 0)
       (let ((v (if (= kind (gfx-code shade-slot clip-distance))
                    (gs-clip-var)
-                   (let* ((scalar (or (= kind (gfx-code shade-slot point-size)) (= kind (gfx-code shade-slot depth))))
-                          (ty (if scalar (gs-p-out-f32) (gs-p-out-v4f32)))
+                   (let* ((u32-out (or (= kind (gfx-code shade-slot layer)) (= kind (gfx-code shade-slot viewport-index))
+                                       (= kind (gfx-code shade-slot primitive-id))))
+                          (ty (cond (u32-out (gs-p-out-u32))
+                                    ((or (= kind (gfx-code shade-slot point-size)) (= kind (gfx-code shade-slot depth))) (gs-p-out-f32))
+                                    (t (gs-p-out-v4f32))))
                           (nv (isa.spirv:spv-op-in *gs-m* :types isa.spirv::OpVariable ty :new 'isa.spirv::Output)))
                      (declare (type u32 ty nv))
-                     (gs-decorate-slot nv kind (aref (sif-out-index f) slot) 0)
+                     (isa.spirv:spv-decorate-slot *gs-m* nv kind (aref (sif-out-index f) slot) 0)
                      (when (= kind (gfx-code shade-slot depth)) (setq *gs-depth-out* 1))
+                     (when (= kind (gfx-code shade-slot viewport-index)) (setq *gs-cap-mv* 1))
+                     (when (and (= *gs-stage* (gfx-code shade-stage geometry)) (= kind (gfx-code shade-slot point-size))) (setq *gs-cap-geom-psize* 1))
                      nv))))
         (declare (type u32 v))
         (setf (aref *gs-out-var* slot) v)))
@@ -852,22 +874,29 @@
       (return-from gs-output nil))
     (let ((kind (aref (sif-out-kind *gs-iface*) slot)))
       (declare (type u32 kind))
-      (when (or (and (/= *gs-stage* (gfx-code shade-stage vertex))
+      (when (or (and (/= *gs-stage* (gfx-code shade-stage vertex)) (/= *gs-stage* (gfx-code shade-stage geometry))
                      (or (= kind (gfx-code shade-slot position)) (= kind (gfx-code shade-slot point-size)) (= kind (gfx-code shade-slot clip-distance))))
-                (and (/= *gs-stage* (gfx-code shade-stage fragment)) (= kind (gfx-code shade-slot depth))))
+                (and (/= *gs-stage* (gfx-code shade-stage fragment)) (= kind (gfx-code shade-slot depth)))
+                (and (/= *gs-stage* (gfx-code shade-stage geometry))
+                     (or (= kind (gfx-code shade-slot layer)) (= kind (gfx-code shade-slot viewport-index)) (= kind (gfx-code shade-slot primitive-id)))))
         (return-from gs-output (gs-refuse 2 (aref *grv-kind* x))))
       (when (= kind (gfx-code shade-slot none)) (return-from gs-output nil))
-      (let ((var (gs-out-var slot)) (fv (gs-bitcast *gs-t-f32* val)))
-        (declare (type u32 var fv))
-        (cond ((or (= kind (gfx-code shade-slot point-size)) (= kind (gfx-code shade-slot depth)))
-               (when (= comp 0) (isa.spirv:spv-op m isa.spirv::OpStore var fv)))
-              ((= kind (gfx-code shade-slot clip-distance))
-               (when (= comp 0)
-                 (isa.spirv:spv-op m isa.spirv::OpStore (isa.spirv:spv-op m isa.spirv::OpAccessChain (gs-p-out-f32) :new var (gs-u32 (aref (sif-out-index *gs-iface*) slot))) fv)))
-              ((= *gs-spvxl* 1)
-               (setf (aref *gs-out-comp* (+ (* 4 slot) comp)) fv
-                     (aref *gs-out-dirty* slot) 1))
-              (t (isa.spirv:spv-op m isa.spirv::OpStore (isa.spirv:spv-op m isa.spirv::OpAccessChain (gs-p-out-f32) :new var (gs-u32 comp)) fv))))))
+      (let ((var (gs-out-var slot)))
+        (declare (type u32 var))
+        (if (or (= kind (gfx-code shade-slot layer)) (= kind (gfx-code shade-slot viewport-index))
+                (= kind (gfx-code shade-slot primitive-id)))
+            (when (= comp 0) (isa.spirv:spv-op m isa.spirv::OpStore var val))
+            (let ((fv (gs-bitcast *gs-t-f32* val)))
+              (declare (type u32 fv))
+              (cond ((or (= kind (gfx-code shade-slot point-size)) (= kind (gfx-code shade-slot depth)))
+                     (when (= comp 0) (isa.spirv:spv-op m isa.spirv::OpStore var fv)))
+                    ((= kind (gfx-code shade-slot clip-distance))
+                     (when (= comp 0)
+                       (isa.spirv:spv-op m isa.spirv::OpStore (isa.spirv:spv-op m isa.spirv::OpAccessChain (gs-p-out-f32) :new var (gs-u32 (aref (sif-out-index *gs-iface*) slot))) fv)))
+                    ((= *gs-spvxl* 1)
+                     (setf (aref *gs-out-comp* (+ (* 4 slot) comp)) fv
+                           (aref *gs-out-dirty* slot) 1))
+                    (t (isa.spirv:spv-op m isa.spirv::OpStore (isa.spirv:spv-op m isa.spirv::OpAccessChain (gs-p-out-f32) :new var (gs-u32 comp)) fv))))))))
   nil)
 
 (defun gs-flush-outputs ()
@@ -884,7 +913,9 @@
                  (c3 (if (/= (aref *gs-out-comp* (+ base 3)) 0) (aref *gs-out-comp* (+ base 3)) z))
                  (v4 (isa.spirv:spv-op m isa.spirv::OpCompositeConstruct (gs-v4f32) :new c0 c1 c2 c3)))
             (declare (type u32 base c0 c1 c2 c3 v4))
-            (isa.spirv:spv-op m isa.spirv::OpStore (gs-out-var slot) v4))))))
+            (isa.spirv:spv-op m isa.spirv::OpStore (gs-out-var slot) v4)
+            (setf (aref *gs-out-dirty* slot) 0 (aref *gs-out-comp* base) 0 (aref *gs-out-comp* (+ base 1)) 0
+                  (aref *gs-out-comp* (+ base 2)) 0 (aref *gs-out-comp* (+ base 3)) 0))))))
   nil)
 
 (defun gs-kill (x)
@@ -1637,8 +1668,16 @@
                   (p (isa.spirv:spv-op m isa.spirv::OpIMul *gs-t-u32* :new q a1)))
              (declare (type u32 a0 a1 q p))
              (setf (aref *gs-id* x) (isa.spirv:spv-op m isa.spirv::OpISub *gs-t-u32* :new a0 p))))
-          ((= k (grv-kind "input")) (gs-input x))
+          ((= k (grv-kind "input")) (gs-input x +grv-none+))
+          ((= k (grv-kind "input-v"))
+           (if (or (/= *gs-stage* (gfx-code shade-stage geometry)) (= *gs-harness* 1)) (gs-refuse 2 k) (gs-input x (grv-arg-of x 0))))
           ((= k (grv-kind "output")) (gs-output x))
+          ((= k (grv-kind "emit-vertex"))
+           (if (or (/= *gs-stage* (gfx-code shade-stage geometry)) (= *gs-harness* 1) (/= (grv-imm-of x) 0))
+               (gs-refuse 2 k) (progn (gs-flush-outputs) (isa.spirv:spv-gs-emit-vertex m 0 0))))
+          ((= k (grv-kind "end-primitive"))
+           (if (or (/= *gs-stage* (gfx-code shade-stage geometry)) (= *gs-harness* 1) (/= (grv-imm-of x) 0))
+               (gs-refuse 2 k) (isa.spirv:spv-gs-end-primitive m 0 0)))
           ((= k (grv-kind "cbank")) (gs-cbank x))
           ((= k (grv-kind "kill")) (gs-kill x))
           ((= k (grv-kind "sample")) (gs-sample x))
@@ -1760,10 +1799,10 @@
     (setq *gs-stage* stage *gs-cn* 0 *gs-c64n* 0 *gs-float* 0 *gs-int64* 0 *gs-float64* 0 *gs-approx* 0 *gs-phi-n* 0
           *gs-t-i32* 0 *gs-t-v2f32* 0 *gs-t-v3f32* 0 *gs-t-v4f32* 0 *gs-t-v2u32* 0 *gs-t-v3u32* 0 *gs-t-v4u32* 0 *gs-t-v4i32* 0
           *gs-t-pair* 0 *gs-t-u64* 0 *gs-t-f64* 0 *gs-p-sb-u32* 0 *gs-p-uni-u32* 0 *gs-p-uni-v4f32* 0 *gs-p-uni-f32* 0
-          *gs-p-in-v3u32* 0 *gs-p-in-v4f32* 0 *gs-p-in-v2f32* 0 *gs-p-in-bool* 0 *gs-p-in-u32* 0
-          *gs-p-out-v4f32* 0 *gs-p-out-f32* 0 *gs-p-img-u32* 0 *gs-params* 0 *gs-wgid* 0 *gs-lid* 0 *gs-gid* 0 *gs-sg-lid* 0 *gs-cap-shfl* 0 *gs-harness-sb* 0 *gs-p-harness-u32* 0 *gs-clip-var* 0
+          *gs-p-in-v3u32* 0 *gs-p-in-v4f32* 0 *gs-p-in-v2f32* 0 *gs-p-in-f32* 0 *gs-p-in-bool* 0 *gs-p-in-u32* 0
+          *gs-p-in-arr-v4f32* 0 *gs-p-in-arr-f32* 0 *gs-p-out-v4f32* 0 *gs-p-out-f32* 0 *gs-p-out-u32* 0 *gs-p-img-u32* 0 *gs-params* 0 *gs-wgid* 0 *gs-lid* 0 *gs-gid* 0 *gs-sg-lid* 0 *gs-cap-shfl* 0 *gs-harness-sb* 0 *gs-p-harness-u32* 0 *gs-clip-var* 0
           *gs-depth-out* 0 *gs-clip-cap* 0 *gs-demote* 0 *gs-cap-1d* 0 *gs-cap-cube-arr* 0 *gs-cap-query* 0 *gs-cap-ext-img* 0
-          *gs-cap-fma* 0 *gs-cap-subgroup* 0 *gs-cap-quad* 0 *gs-last-deriv* 0 *gs-color-in-var* 0 *gs-color-in-img* 0 *gs-lds-var* 0 *gs-p-wg-u32* 0
+          *gs-cap-fma* 0 *gs-cap-subgroup* 0 *gs-cap-quad* 0 *gs-cap-mv* 0 *gs-cap-streams* 0 *gs-cap-geom-psize* 0 *gs-last-deriv* 0 *gs-color-in-var* 0 *gs-color-in-img* 0 *gs-lds-var* 0 *gs-p-wg-u32* 0
           *gs-pool-var* 0 *gs-priv-var* 0 *gs-p-priv-u32* 0 *gs-rmem-img* 0 *gs-rmem-var* 0 *gs-rout-img* 0 *gs-rout-var* 0)
     (if (= *gs-use-iface* 0)
         (let ((f *gs-iface*))
@@ -1771,6 +1810,12 @@
           (cond ((= stage (gfx-code shade-stage vertex))
                  (dotimes (s 32)
                    (shade-iface-input f s (gfx-code shade-slot attribute) s 0)
+                   (shade-iface-output f s (if (= s 0) (gfx-code shade-slot position) (gfx-code shade-slot varying)) s)))
+                ((= stage (gfx-code shade-stage geometry))
+                 (setf (sif-gs-in-prim f) (gfx-code topology triangle-list) (sif-gs-out-prim f) (gfx-code topology triangle-strip)
+                       (sif-gs-max-verts f) 3 (sif-gs-invocations f) 1 (sif-gs-stream-mask f) 1)
+                 (dotimes (s 32)
+                   (shade-iface-input f s (if (= s 0) (gfx-code shade-slot position) (gfx-code shade-slot varying)) s 0)
                    (shade-iface-output f s (if (= s 0) (gfx-code shade-slot position) (gfx-code shade-slot varying)) s)))
                 ((= stage (gfx-code shade-stage fragment))
                  (dotimes (s 32)
@@ -1840,34 +1885,14 @@
   (declare (type u32 spec-wg spec-wg-id spec-wg-default))
   (let ((m *gs-m*)
         (is-compute (or (= *gs-stage* (gfx-code shade-stage compute)) (= *gs-harness* 1)))
-        (is-frag (and (= *gs-stage* (gfx-code shade-stage fragment)) (= *gs-harness* 0))))
+        (is-frag (and (= *gs-stage* (gfx-code shade-stage fragment)) (= *gs-harness* 0)))
+        (is-geom (and (= *gs-stage* (gfx-code shade-stage geometry)) (= *gs-harness* 0))))
     (gs-flush-outputs)
     (isa.spirv:spv-op m isa.spirv::OpReturn)
     (isa.spirv:spv-op m isa.spirv::OpFunctionEnd)
-    (let ((at (isa.spirv:spv-open m :entry isa.spirv::OpEntryPoint)))
-      (isa.spirv::spv-put m :entry (cond (is-compute (isa.spirv::spv-enum ExecutionModel GLCompute))
-                                         (is-frag (isa.spirv::spv-enum ExecutionModel Fragment))
-                                         (t (isa.spirv::spv-enum ExecutionModel Vertex))))
-      (isa.spirv::spv-put m :entry *gs-main*)
-      (isa.spirv::spv-put m :entry #x6E69616D)       ; "main"
-      (isa.spirv::spv-put m :entry 0)
-      (unless (= *gs-wgid* 0) (isa.spirv::spv-put m :entry *gs-wgid*))
-      (unless (= *gs-lid* 0) (isa.spirv::spv-put m :entry *gs-lid*))
-      (unless (= *gs-gid* 0) (isa.spirv::spv-put m :entry *gs-gid*))
-      (unless (= *gs-sg-lid* 0) (isa.spirv::spv-put m :entry *gs-sg-lid*))
-      (dotimes (i 32)
-        (let ((v (aref *gs-in-var* i)))
-          (declare (type u32 v))
-          (unless (= v 0) (isa.spirv::spv-put m :entry v))))
-      (let ((clip-done 0))
-        (declare (type u32 clip-done))
-        (dotimes (i 32)
-          (let ((v (aref *gs-out-var* i)))
-            (declare (type u32 v))
-            (when (and (/= v 0) (not (and (= v *gs-clip-var*) (= clip-done 1))))
-              (when (= v *gs-clip-var*) (setq clip-done 1))
-              (isa.spirv::spv-put m :entry v)))))
-      (isa.spirv:spv-close m :entry at))
+    (isa.spirv:spv-emit-entry-point m (isa.spirv:spv-stage-exec-model *gs-stage* *gs-harness*)
+                                    *gs-main* *gs-wgid* *gs-lid* *gs-gid* *gs-sg-lid*
+                                    *gs-in-var* *gs-out-var* *gs-clip-var*)
     (cond ((= *gs-harness* 1)
            (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::LocalSize 64 1 1))
           (is-compute
@@ -1886,45 +1911,13 @@
                                      (ash 1 *grv-group-log2*) 1 1))))
           (is-frag
            (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::OriginUpperLeft)
-           (when (= *gs-depth-out* 1)
-             (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::DepthReplacing))))
-    (macrolet ((cap (v c) `(when (= ,v 1) (isa.spirv:spv-op m isa.spirv::OpCapability ',c))))
-      (cap *gs-int64* isa.spirv::Int64) (cap *gs-float64* isa.spirv::Float64)
-      (cap *gs-cap-ext-img* isa.spirv::StorageImageExtendedFormats) (cap *gs-clip-cap* isa.spirv::ClipDistance)
-      (cap *gs-cap-1d* isa.spirv::Sampled1D) (cap *gs-cap-cube-arr* isa.spirv::SampledCubeArray)
-      (cap *gs-cap-query* isa.spirv::ImageQuery)
-      (cap *gs-cap-subgroup* isa.spirv::GroupNonUniform)
-      (cap *gs-cap-quad* isa.spirv::GroupNonUniformQuad)
-      (cap *gs-cap-shfl* isa.spirv::GroupNonUniformShuffle))
-    (when (= *gs-demote* 1)
-      (isa.spirv:spv-op m isa.spirv::OpCapability 'isa.spirv::DemoteToHelperInvocation)
-      (isa.spirv:spv-op m isa.spirv::OpExtension "SPV_EXT_demote_to_helper_invocation"))
-    (when (= *gs-cap-fma* 1)
-      (isa.spirv:spv-op m isa.spirv::OpCapability 'isa.spirv::FMAKHR)
-      (isa.spirv:spv-op m isa.spirv::OpExtension "SPV_KHR_fma"))
-    (when (= *gs-reconverge* 1)
-      (isa.spirv:spv-op m isa.spirv::OpExtension "SPV_KHR_maximal_reconvergence")
-      (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::MaximallyReconvergesKHR))
-    (if (= *gs-spvxl* 1)
-        (when (and (= *gs-float* 1) (or (= *gs-nan-preserve* 1) (/= *gs-denorm* 0)))
-          (when (= *gs-nan-preserve* 1)
-            (isa.spirv:spv-op m isa.spirv::OpCapability 'isa.spirv::SignedZeroInfNanPreserve)
-            (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::SignedZeroInfNanPreserve 32)
-            (when (= *gs-float64* 1)
-              (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::SignedZeroInfNanPreserve 64)))
-          (cond ((= *gs-denorm* 1)
-                 (isa.spirv:spv-op m isa.spirv::OpCapability 'isa.spirv::DenormPreserve)
-                 (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::DenormPreserve 32))
-                ((= *gs-denorm* 2)
-                 (isa.spirv:spv-op m isa.spirv::OpCapability 'isa.spirv::DenormFlushToZero)
-                 (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::DenormFlushToZero 32)))
-          (isa.spirv:spv-op m isa.spirv::OpExtension "SPV_KHR_float_controls"))
-        (when (and (= *gs-float* 1) (or (= *gs-denorm-preserve* 1) (= *gs-nan-preserve* 1)))
-          (when (= *gs-denorm-preserve* 1) (isa.spirv:spv-op m isa.spirv::OpCapability 'isa.spirv::DenormPreserve))
-          (when (= *gs-nan-preserve* 1) (isa.spirv:spv-op m isa.spirv::OpCapability 'isa.spirv::SignedZeroInfNanPreserve))
-          (isa.spirv:spv-op m isa.spirv::OpExtension "SPV_KHR_float_controls")
-          (when (= *gs-denorm-preserve* 1) (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::DenormPreserve 32))
-          (when (= *gs-nan-preserve* 1) (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::SignedZeroInfNanPreserve 32))))
+           (when (= *gs-depth-out* 1) (isa.spirv:spv-op m isa.spirv::OpExecutionMode *gs-main* 'isa.spirv::DepthReplacing)))
+          (is-geom (isa.spirv:spv-emit-gs-modes m *gs-main* *gs-iface*)))
+    (isa.spirv:spv-emit-stage-caps m *gs-main* *gs-int64* *gs-float64* *gs-cap-ext-img* *gs-clip-cap*
+                                   *gs-cap-1d* *gs-cap-cube-arr* *gs-cap-query* *gs-cap-subgroup* *gs-cap-quad*
+                                   *gs-cap-shfl* *gs-demote* *gs-cap-fma* *gs-reconverge* *gs-cap-mv* *gs-cap-streams* *gs-cap-geom-psize*)
+    (isa.spirv:spv-emit-float-controls m *gs-main* *gs-spvxl* *gs-float* *gs-float64*
+                                       *gs-nan-preserve* *gs-denorm* *gs-denorm-preserve*)
     (isa.spirv:spv-finish m *gs-words*
                           (if (and (= *gs-spvxl* 1) (= *gs-cap-subgroup* 0) (= *gs-cap-quad* 0) (= *gs-cap-shfl* 0))
                               #x00010000 #x00010300))))
@@ -1948,7 +1941,7 @@
     n))
 
 (defun grvspv-compile-stage (stage)
-  "lower the active grv graph for STAGE (vertex, fragment, or compute) -> words in *GS-WORDS*, or 0"
+  "lower the active grv graph for STAGE (vertex, geometry, fragment, or compute) -> words in *GS-WORDS*, or 0"
   (declare (type u32 stage))
   (grvspv-compile-stage-raw stage *gs-spec-wg* *gs-spec-wg-id* *gs-spec-wg-default*))
 
@@ -1966,6 +1959,7 @@
   (prog1 (grvspv-compile-stage-raw stage 0 0 0) (setq *gs-use-iface* 0)))
 
 (defun grvspv-compile-vs () (grvspv-compile-stage-raw (gfx-code shade-stage vertex) 0 0 0))
+(defun grvspv-compile-gs () (grvspv-compile-stage-raw (gfx-code shade-stage geometry) 0 0 0))
 (defun grvspv-compile-fs () (grvspv-compile-stage-raw (gfx-code shade-stage fragment) 0 0 0))
 
 (defmacro define-grvspv-spvxl ()
