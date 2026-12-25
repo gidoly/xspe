@@ -28,6 +28,11 @@ Proc proc_start(char *const argv[], const char *dir, int flags, int *out, int *e
 int proc_wait(Proc p);
 /* the first of the N children that ends, with its status in *ST; 0 on an error */
 Proc proc_wait_any(const Proc *ps, int n, int *st);
+/* the first of the N children that ends within TIMEOUT_MS (-1: no limit), with its status in *ST;
+   0 with *TIMED_OUT = 1 when the timeout expires, or 0 with *TIMED_OUT = 0 on an error */
+Proc proc_wait_any_timeout(const Proc *ps, int n, int timeout_ms, int *st, int *timed_out);
+/* monotonic clock in milliseconds, for build step elapsed time */
+uint64_t proc_monotonic_ms(void);
 /* the child stopped, with what it started (PROC_GROUP) */
 void proc_kill(Proc p);
 /* up to TIMEOUT ms (-1: no limit) for one of the N descriptors to have bytes or to end: their number, READY[i]

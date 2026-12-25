@@ -189,6 +189,7 @@
     (when (= 1 *builder-file*) (sync-start ui job-status))
     (loop while (and (= 0 (present:present-poll)) (= 1 (xmb-frame ui))) do
       (make-poll ui)
+      (make-heartbeat ui (run:host-real-usec))
       (run-poll ui)
       (sync-poll ui)
       (when (/= 0 (ui-launch-pending ui))

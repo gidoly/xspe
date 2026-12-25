@@ -9,16 +9,21 @@
 
 (define-numbers making-none making-setup making-steps making-done making-failed making-stopped)
 (defconstant make-slot 0 "the builder's place among the children (src/lib/hosts.lisp)")
+(defconstant make-heartbeat-usec 30000000 "silence before a heartbeat status line (30s)")
 
 (declaim (type u32 *making* *made* *made-mode* *made-step* *made-total* *child-open* *log-n* *log-at*
                 *log-file-n*)
-         (type s32 *log-file*))
+         (type s32 *log-file*)
+         (type u64 *make-step-start* *make-last-word* *make-hb-interval*))
 (defparameter *making* making-none)
 (defparameter *child-open* 0)           ; 1: the builder has its place, and more words may come
 (defparameter *made* 0)                 ; the machine that is made or was the last one
 (defparameter *made-mode* 0)
 (defparameter *made-step* 0)
 (defparameter *made-total* 0)
+(defparameter *make-step-start* 0)      ; usec when the current step (or setup) started; 0 = anchor on next tick
+(defparameter *make-last-word* 0)       ; usec of the last builder output or heartbeat; 0 = anchor on next tick
+(defparameter *make-hb-interval* make-heartbeat-usec)
 
 (defun making-now () (if (or (= *making* making-setup) (= *making* making-steps)) 1 0))
 
@@ -171,8 +176,10 @@
           (setq i (+ i 1) ok 0)
           (digits total)
           (when (and (> ok 0) (< i n) (= 93 (mem-read 8 (+ at i))) (= 1 (making-now)))
-            (setq *making* making-steps *made-step* step *made-total* total))))))
-  (when (> n 0) (copy-text (slot-address ui 7) at (min n (- slot-size 1))))
+            (setq *making* making-steps *made-step* step *made-total* total *make-step-start* 0))))))
+  (when (> n 0)
+    (copy-text (slot-address ui 7) at (min n (- slot-size 1)))
+    (setq *make-last-word* 0))
   (log-add at n)
   nil)
 
@@ -182,7 +189,8 @@
   (when (or (= 1 *child-open*) (= 0 *builder-here*) (= 1 (machine-refused m)) (= 1 (fetching))) (return-from make-start nil))
   (let ((out (slot-address ui 6)) (tree (slot-address ui 5)) (jobs (aref *set* set-jobs)) (driver (driver-chosen ui m)) (ok 1))
     (declare (type u32 out tree driver ok) (type s32 jobs))
-    (setq *made* m *made-mode* mode *made-step* 0 *made-total* 0 *making* making-setup)
+    (setq *made* m *made-mode* mode *made-step* 0 *made-total* 0 *making* making-setup
+          *make-step-start* 0 *make-last-word* 0)
     (mem-write 8 (slot-address ui 7) 0)
     (mem-write 8 (slot-address ui 8) 0)
     ;; <sources>/build-kit/<machine>.<mode>/gui/log.txt has the messages whole, as the C menu's
@@ -222,7 +230,7 @@
 (defun make-end (ui how)
   "the build is over, HOW says how"
   (declare (type xmb ui) (type u32 how))
-  (setq *making* how)
+  (setq *making* how *make-step-start* 0 *make-last-word* 0)
   (when (>= *log-file* 0) (host-file-close (wrap 32 *log-file*)) (setq *log-file* -1))
   (kits-find ui)
   (kit-name-keep ui)
@@ -262,6 +270,31 @@
   (lists-make ui)
   (setf (ui-changes ui) (wrap 32 (+ (ui-changes ui) 1)))
   nil)
+
+(defun make-heartbeat (ui now)
+  "emit a periodic status line while a build step is silent -> 1 when emitted, 0 otherwise"
+  (declare (type xmb ui) (type u64 now))
+  (when (or (= 0 *child-open*) (= 0 (making-now)) (= 0 *make-hb-interval*))
+    (return-from make-heartbeat 0))
+  (when (= 0 *make-step-start*)
+    (setq *make-step-start* now))
+  (when (= 0 *make-last-word*)
+    (setq *make-last-word* now)
+    (return-from make-heartbeat 0))
+  (when (or (< now *make-last-word*) (< (- now *make-last-word*) *make-hb-interval*))
+    (return-from make-heartbeat 0))
+  (let ((elapsed (if (>= now *make-step-start*)
+                     (wrap 32 (floor (- now *make-step-start*) 1000000))
+                     0)))
+    (declare (type u32 elapsed))
+    (if (and (= *making* making-steps) (> *made-total* 0))
+        (line-parts "still running [" (:number *made-step*) "/" (:number *made-total*) "] (" (:number elapsed) "s)...")
+        (line-parts "still running setup (" (:number elapsed) "s)..."))
+    (copy-text (slot-address ui 7) *line* *line-n*)
+    (log-add *line* *line-n*)
+    (setq *make-last-word* now)
+    (news-shown ui)
+    1))
 
 (defun make-poll (ui)
   "takes what the builder has said by now -> 1 when that is anything: then the lists are made new"

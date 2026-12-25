@@ -191,6 +191,8 @@ typedef struct Node {
 	Strs objs; /* N_LINK, N_GROUP: the objects */
 	Proc pid;
 	int ran;
+	size_t step_idx;
+	uint64_t start_ms;
 } Node;
 
 typedef struct {
@@ -896,10 +898,27 @@ static void node_start_next(Node *n)
 	n->pid = spawn(&n->cmds[n->next], n->dirs[n->next]);
 }
 
+static const char *node_label(const Node *n)
+{
+	if (n->kind == N_RULE && n->rule && n->rule->comment)
+		return n->rule->comment;
+	if (n->kind == N_CUSTOM && n->tg && n->tg->comment)
+		return n->tg->comment;
+	const char *s = n->out ? n->out
+		: n->src ? n->src
+		: (n->next < n->ncmds && n->cmds[n->next].n ? n->cmds[n->next].v[0] : "step");
+	size_t parent = 0, name = 0;
+	path_split(s, GUI_PATH_DOS, &parent, &name);
+	return s[name] ? s + name : s;
+}
+
+#define BUILD_HEARTBEAT_MS 30000
+
 static int run_graph(Graph *g, Node *root, int jobs)
 {
 	(void)root;
 	int running = 0, failed = 0;
+	int hb_ms = BUILD_HEARTBEAT_MS;
 	size_t total = 0, finished = 0;
 	for (size_t i = 0; i < g->nnodes; i++)
 		total += g->nodes[i]->kind != N_GROUP;
@@ -926,6 +945,8 @@ static int run_graph(Graph *g, Node *root, int jobs)
 				n->state = S_RUN;
 				n->next = 0;
 				n->ran = 1;
+				n->step_idx = finished + 1;
+				n->start_ms = proc_monotonic_ms();
 				printf("[%zu/%zu] ", finished + 1, total);
 				node_start_next(n);
 				if (n->pid < 0) {
@@ -937,14 +958,30 @@ static int run_graph(Graph *g, Node *root, int jobs)
 		}
 		if (!running)
 			break;
-		int st;
+		int st = 0, timed_out = 0;
 		Proc *ps = xmalloc((g->nnodes + 1) * sizeof *ps);
 		int nps = 0;
 		for (size_t i = 0; i < g->nnodes; i++)
 			if (g->nodes[i]->state == S_RUN)
 				ps[nps++] = g->nodes[i]->pid;
-		Proc pid = proc_wait_any(ps, nps, &st);
+		Proc pid = proc_wait_any_timeout(ps, nps, hb_ms > 0 ? hb_ms : -1, &st, &timed_out);
 		free(ps);
+		if (timed_out) {
+			uint64_t now = proc_monotonic_ms();
+			const Node *oldest = NULL;
+			for (size_t i = 0; i < g->nnodes; i++) {
+				const Node *n = g->nodes[i];
+				if (n->state == S_RUN && (!oldest || n->start_ms < oldest->start_ms))
+					oldest = n;
+			}
+			if (oldest) {
+				uint64_t elapsed = now >= oldest->start_ms ? (now - oldest->start_ms) / 1000u : 0;
+				printf("still running [%zu/%zu] %s (%llus)...\n", oldest->step_idx, total,
+				       node_label(oldest), (unsigned long long)elapsed);
+				fflush(stdout);
+			}
+			continue;
+		}
 		if (!pid)
 			break;
 		for (size_t i = 0; i < g->nnodes; i++) {

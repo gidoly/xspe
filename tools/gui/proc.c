@@ -46,6 +46,19 @@ Proc proc_wait_any(const Proc *ps, int n, int *st)
 	return 0;
 }
 
+Proc proc_wait_any_timeout(const Proc *ps, int n, int timeout_ms, int *st, int *timed_out)
+{
+	(void)ps, (void)n, (void)timeout_ms, (void)st;
+	if (timed_out)
+		*timed_out = 0;
+	return 0;
+}
+
+uint64_t proc_monotonic_ms(void)
+{
+	return 0;
+}
+
 void proc_kill(Proc p)
 {
 	(void)p;
@@ -105,6 +118,19 @@ Proc proc_wait_any(const Proc *ps, int n, int *st)
 	return 0;
 }
 
+Proc proc_wait_any_timeout(const Proc *ps, int n, int timeout_ms, int *st, int *timed_out)
+{
+	(void)ps, (void)n, (void)timeout_ms, (void)st;
+	if (timed_out)
+		*timed_out = 0;
+	return 0;
+}
+
+uint64_t proc_monotonic_ms(void)
+{
+	return 0;
+}
+
 void proc_kill(Proc p)
 {
 	(void)p;
@@ -138,6 +164,7 @@ int proc_exec(char *const argv[])
 #include <signal.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 Proc proc_start(char *const argv[], const char *dir, int flags, int *out, int *err, char *msg, size_t msgsize)
@@ -218,6 +245,14 @@ int proc_wait(Proc p)
 	return status_of(st);
 }
 
+uint64_t proc_monotonic_ms(void)
+{
+	struct timespec ts;
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
+		return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000);
+	return (uint64_t)time(NULL) * 1000u;
+}
+
 Proc proc_wait_any(const Proc *ps, int n, int *st)
 {
 	(void)ps, (void)n;
@@ -230,6 +265,40 @@ Proc proc_wait_any(const Proc *ps, int n, int *st)
 		}
 		if (errno != EINTR)
 			return 0;
+	}
+}
+
+Proc proc_wait_any_timeout(const Proc *ps, int n, int timeout_ms, int *st, int *timed_out)
+{
+	if (timed_out)
+		*timed_out = 0;
+	if (timeout_ms < 0)
+		return proc_wait_any(ps, n, st);
+	(void)ps, (void)n;
+	uint64_t deadline = proc_monotonic_ms() + (uint64_t)timeout_ms;
+	for (;;) {
+		int s;
+		pid_t pid = waitpid(-1, &s, WNOHANG);
+		if (pid > 0) {
+			*st = status_of(s);
+			return (Proc)pid;
+		}
+		if (pid < 0) {
+			if (errno == EINTR)
+				continue;
+			return 0;
+		}
+		uint64_t now = proc_monotonic_ms();
+		if (now >= deadline) {
+			if (timed_out)
+				*timed_out = 1;
+			return 0;
+		}
+		uint64_t rem = deadline - now;
+		struct timespec ts;
+		ts.tv_sec = 0;
+		ts.tv_nsec = (long)((rem < 50u ? rem : 50u) * 1000000u);
+		nanosleep(&ts, NULL);
 	}
 }
 
@@ -433,8 +502,19 @@ int proc_wait(Proc p)
 	return st;
 }
 
-Proc proc_wait_any(const Proc *ps, int n, int *st)
+uint64_t proc_monotonic_ms(void)
 {
+	LARGE_INTEGER freq, cnt;
+	if (QueryPerformanceFrequency(&freq) && freq.QuadPart > 0 && QueryPerformanceCounter(&cnt))
+		return (uint64_t)((cnt.QuadPart / freq.QuadPart) * 1000LL +
+				  ((cnt.QuadPart % freq.QuadPart) * 1000LL) / freq.QuadPart);
+	return (uint64_t)GetTickCount();
+}
+
+Proc proc_wait_any_timeout(const Proc *ps, int n, int timeout_ms, int *st, int *timed_out)
+{
+	if (timed_out)
+		*timed_out = 0;
 	HANDLE hs[MAXIMUM_WAIT_OBJECTS];
 	int k = 0;
 	for (int i = 0; i < n && k < MAXIMUM_WAIT_OBJECTS; i++)
@@ -442,13 +522,24 @@ Proc proc_wait_any(const Proc *ps, int n, int *st)
 			hs[k++] = (HANDLE)ps[i];
 	if (!k)
 		return 0;
-	DWORD r = WaitForMultipleObjects((DWORD)k, hs, FALSE, INFINITE);
+	DWORD wait = timeout_ms < 0 ? INFINITE : (DWORD)timeout_ms;
+	DWORD r = WaitForMultipleObjects((DWORD)k, hs, FALSE, wait);
+	if (r == WAIT_TIMEOUT) {
+		if (timed_out)
+			*timed_out = 1;
+		return 0;
+	}
 	if (r >= WAIT_OBJECT_0 + (DWORD)k)
 		return 0;
 	HANDLE h = hs[r - WAIT_OBJECT_0];
 	*st = status_of(h);
 	forget(h);
 	return (Proc)h;
+}
+
+Proc proc_wait_any(const Proc *ps, int n, int *st)
+{
+	return proc_wait_any_timeout(ps, n, -1, st, NULL);
 }
 
 void proc_kill(Proc p)
