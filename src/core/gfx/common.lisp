@@ -1499,22 +1499,26 @@
 ;;; ---- shared compute/shader storage-window & writeback coherence table ---------------------------
 
 (defconstant +gfx-win-cap+ 32)
+(defmacro +gfx-win-wb-cap+ () (build-value :gfx-wins 32))
 
-(declaim (type (simple-array u64 (32)) *gfx-win-addr* *gfx-win-size* *gfx-win-wb-addr*)
-         (type (simple-array u32 (32)) *gfx-win-wb-size* *gfx-win-wb-off*)
-         (type u32 *gfx-win-count* *gfx-win-wb-count*)
-         (type u64 *gfx-win-dispatches* *gfx-win-wb-dispatches* *gfx-win-wb-windows* *gfx-win-wb-bytes*))
-
-(defvar *gfx-win-addr* (make-array 32 :element-type 'u64 :initial-element 0))
-(defvar *gfx-win-size* (make-array 32 :element-type 'u64 :initial-element 0))
-(defparameter *gfx-win-count* 0)
-
-(defvar *gfx-win-wb-addr* (make-array 32 :element-type 'u64 :initial-element 0))
-(defvar *gfx-win-wb-size* (make-array 32 :element-type 'u32 :initial-element 0))
-(defvar *gfx-win-wb-off*  (make-array 32 :element-type 'u32 :initial-element 0))
-(defparameter *gfx-win-wb-count* 0)
-(defparameter *gfx-win-wb-next-word* 448)
-(declaim (type u32 *gfx-win-wb-next-word*))
+(defmacro define-gfx-win-tables ()
+  (let ((wcap (build-value :gfx-wins 32)))
+    `(progn
+       (declaim (type (simple-array u64 (32)) *gfx-win-addr* *gfx-win-size*)
+                (type (simple-array u64 (,wcap)) *gfx-win-wb-addr*)
+                (type (simple-array u32 (,wcap)) *gfx-win-wb-size* *gfx-win-wb-off*)
+                (type u32 *gfx-win-count* *gfx-win-wb-count*)
+                (type u64 *gfx-win-dispatches* *gfx-win-wb-dispatches* *gfx-win-wb-windows* *gfx-win-wb-bytes*))
+       (defvar *gfx-win-addr* (make-array 32 :element-type 'u64 :initial-element 0))
+       (defvar *gfx-win-size* (make-array 32 :element-type 'u64 :initial-element 0))
+       (defparameter *gfx-win-count* 0)
+       (defvar *gfx-win-wb-addr* (make-array ,wcap :element-type 'u64 :initial-element 0))
+       (defvar *gfx-win-wb-size* (make-array ,wcap :element-type 'u32 :initial-element 0))
+       (defvar *gfx-win-wb-off*  (make-array ,wcap :element-type 'u32 :initial-element 0))
+       (defparameter *gfx-win-wb-count* 0)
+       (defparameter *gfx-win-wb-next-word* 448)
+       (declaim (type u32 *gfx-win-wb-next-word*)))))
+(define-gfx-win-tables)
 
 (defparameter *gfx-win-dispatches* 0)
 (defparameter *gfx-win-wb-dispatches* 0)
@@ -1598,7 +1602,7 @@
         (when (> size (aref *gfx-win-wb-size* i))
           (setf (aref *gfx-win-wb-size* i) size))
         (return-from gfx-win-wb-record nil)))
-    (when (< *gfx-win-wb-count* +gfx-win-cap+)
+    (when (< *gfx-win-wb-count* (+gfx-win-wb-cap+))
       (let ((k *gfx-win-wb-count*))
         (declare (type u32 k))
         (setf (aref *gfx-win-wb-addr* k) addr
@@ -1706,31 +1710,38 @@
   "Return (values dispatches wb-dispatches wb-windows wb-bytes)."
   (values *gfx-win-dispatches* *gfx-win-wb-dispatches* *gfx-win-wb-windows* *gfx-win-wb-bytes*))
 
-(defmacro gfx-paged-wb-wmem (gva base-off bytes translate-fn unmapped-fn pa-bits wb-get-fn)
-  "Copy BYTES from backend writeback/staging buffer at BASE-OFF back into guest WMEM starting at GVA, page by page."
+(defmacro gfx-paged-wb-wmem (gva base-off bytes translate-fn unmapped-fn pa-bits wb-to-wmem-fn)
+  "Copy BYTES from backend writeback/staging buffer at BASE-OFF back into guest WMEM starting at GVA
+   via coalesced bulk WB-TO-WMEM-FN runs across contiguous physical pages."
   (let ((gv (gensym "GVA")) (bo (gensym "BOFF")) (nb (gensym "BYTES"))
         (pos (gensym "POS")) (cur (gensym "CUR")) (chunk (gensym "CHUNK"))
-        (tr (gensym "TR")) (pa (gensym "PA")) (k (gensym "K")) (w (gensym "W")))
-    `(let ((,gv ,gva) (,bo ,base-off) (,nb ,bytes) (,pos 0))
-       (declare (type u64 ,gv) (type u32 ,bo ,nb ,pos))
+        (tr (gensym "TR")) (pa (gensym "PA"))
+        (run-off (gensym "ROFF")) (run-pa (gensym "RPA")) (run-n (gensym "RN")))
+    `(let ((,gv ,gva) (,bo ,base-off) (,nb ,bytes) (,pos 0)
+           (,run-off 0) (,run-pa 0) (,run-n 0))
+       (declare (type u64 ,gv ,run-pa) (type u32 ,bo ,nb ,pos ,run-off ,run-n))
        (loop while (< ,pos ,nb) do
          (let* ((,cur (wrap 64 (+ ,gv ,pos)))
                 (,chunk (min (- ,nb ,pos) (- 4096 (logand ,cur #xFFF))))
                 (,tr (,translate-fn ,cur)))
            (declare (type u64 ,cur ,tr) (type u32 ,chunk))
            (if (= ,tr 0)
-               (,unmapped-fn ,cur)
-               (let ((,pa (ldb (byte ,pa-bits 0) ,tr))
-                     (,k 0))
-                 (declare (type u64 ,pa) (type u32 ,k))
-                 (loop while (<= (+ ,k 4) ,chunk) do
-                   (let ((,w (,wb-get-fn (wrap 32 (+ ,bo ,pos ,k)) 4)))
-                     (declare (type u32 ,w))
-                     (wmem-write 32 (wrap 64 (+ ,pa ,k)) ,w))
-                   (setq ,k (+ ,k 4)))
-                 (loop while (< ,k ,chunk) do
-                   (wmem-write 8 (wrap 64 (+ ,pa ,k))
-                               (ldb (byte 8 0) (,wb-get-fn (wrap 32 (+ ,bo ,pos ,k)) 1)))
-                   (setq ,k (+ ,k 1)))))
+               (progn
+                 (when (> ,run-n 0)
+                   (,wb-to-wmem-fn ,run-off ,run-pa ,run-n)
+                   (setq ,run-n 0))
+                 (,unmapped-fn ,cur))
+               (let ((,pa (ldb (byte ,pa-bits 0) ,tr)))
+                 (declare (type u64 ,pa))
+                 (if (and (> ,run-n 0) (= ,pa (wrap 64 (+ ,run-pa ,run-n))))
+                     (setq ,run-n (+ ,run-n ,chunk))
+                     (progn
+                       (when (> ,run-n 0)
+                         (,wb-to-wmem-fn ,run-off ,run-pa ,run-n))
+                       (setq ,run-off (wrap 32 (+ ,bo ,pos))
+                             ,run-pa ,pa
+                             ,run-n ,chunk)))))
            (setq ,pos (+ ,pos ,chunk))))
+       (when (> ,run-n 0)
+         (,wb-to-wmem-fn ,run-off ,run-pa ,run-n))
        nil)))

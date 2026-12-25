@@ -18,7 +18,7 @@
     #:present-writeback-sync-p #:present-writeback-slot #:present-writeback-display #:present-read-target-at
     #:present-clear-pass-rect #:present-reset-vertex-input #:present-reset-blend-default
     #:present-emit-rewritten-draw #:present-readback-compute-buffers #:present-compute-dispatch
-    #:+gfx-win-cap+ #:gfx-win-reset #:gfx-win-add #:gfx-win-count #:gfx-win-addr #:gfx-win-size
+    #:+gfx-win-cap+ #:+gfx-win-wb-cap+ #:gfx-win-reset #:gfx-win-add #:gfx-win-count #:gfx-win-addr #:gfx-win-size
     #:gfx-win-wb-reset #:gfx-win-wb-find #:gfx-win-wb-locate #:gfx-win-wb-next-word #:gfx-win-wb-set-next-word
     #:gfx-win-wb-record #:gfx-win-wb-count #:gfx-win-wb-addr #:gfx-win-wb-size #:gfx-win-wb-off
     #:gfx-win-wb-span #:gfx-win-wb-overlaps-p #:gfx-win-wb-stats-reset #:gfx-win-wb-note-dispatch #:gfx-win-wb-stats
@@ -88,7 +88,7 @@
     #:*present-cbufcache* #:pcb-valid #:pcb-hits #:pcb-misses #:pcb-dedups #:pcb-invalidated
     #:pcb-tcb-active #:pcb-tcb-used #:pcb-tcb-hits #:pcb-tcb-misses #:pcb-tcb-invalidated
     #:present-cbuf-invalidate #:present-cbuf-invalidate-range #:present-cbuf-signal
-    #:present-paged-put #:present-paged-put-wmem #:present-paged-get #:present-texpart-resolve
+    #:present-paged-put #:present-paged-put-wmem #:present-paged-get #:present-texpart-resolve #:host-vkp-wb-to-wmem
     #:*present-texpart* #:ptp-stage-entry #:ptp-stage-key #:ptp-stage-mask
     #:present-texpart-invalidate #:present-texpart-env-ok-p #:present-texpart-miss-why #:present-texpart-commit
     ;; generic Vulkan texture upload, RT alias/crop lookup & cache sync (texup.lisp)

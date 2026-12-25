@@ -78,9 +78,11 @@ set(XSPE_MACHINE_CPU a78c)
 set(XSPE_MACHINE_NET_SOCKETS 256)
 # the render-target cache capacity (src/core/gfx/state.lisp, src/core/gfx/rtcache.lisp): 512
 set(XSPE_MACHINE_RT_TARGETS 512)
-# presenter texture view/SRV and sampler cache capacities
+# presenter texture view/SRV, sampler, RT-snapshot, and compute storage-window capacities
 set(XSPE_MACHINE_PRESENT_VIEWS 1024)
 set(XSPE_MACHINE_PRESENT_SAMPLERS 256)
+set(XSPE_MACHINE_PRESENT_SNAPS 64)
+set(XSPE_MACHINE_GFX_WINS 128)
 # the system counter (CNTFRQ_EL0 and CNTPCT_EL0, src/isa/a64/sys.lisp): 31.25
 # MHz. The SDK's nn::os::GetSystemTickFrequency returns 31,250,000 as a
 # constant and never reads CNTFRQ_EL0 ([SCARLETNX] docs/platforms/nx/

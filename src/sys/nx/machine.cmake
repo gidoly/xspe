@@ -45,9 +45,11 @@ set(XSPE_MACHINE_CPU a57)
 set(XSPE_MACHINE_NET_SOCKETS 256)
 # the render-target cache capacity (src/core/gfx/state.lisp, src/core/gfx/rtcache.lisp): 512
 set(XSPE_MACHINE_RT_TARGETS 512)
-# presenter texture view/SRV and sampler cache capacities
+# presenter texture view/SRV, sampler, RT-snapshot, and compute storage-window capacities
 set(XSPE_MACHINE_PRESENT_VIEWS 1024)
 set(XSPE_MACHINE_PRESENT_SAMPLERS 256)
+set(XSPE_MACHINE_PRESENT_SNAPS 64)
+set(XSPE_MACHINE_GFX_WINS 128)
 # mle and hle: the kernel's threads and their synchronization, on the thread
 # machinery (src/os/horizon/kernel, with the SVC table only), IPC, the
 # services and the file system: the binary boots the program on them

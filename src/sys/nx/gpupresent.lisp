@@ -262,7 +262,7 @@
                   (rel (- (present:gfx-win-wb-off i) lo)))
               (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
               (present:gfx-paged-wb-wmem gva rel sz dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39
-                                         present:present-dx12gfx-wb-get)
+                                         present:host-dx12p-wb-to-wmem)
               (present:present-stage-invalidate-range gva sz)
               (present:present-cbuf-invalidate-range gva sz)
               (dev.gpu.nvgpu::mx-wrote gva sz)))))))

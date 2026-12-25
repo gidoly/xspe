@@ -384,7 +384,7 @@
                                  (sz (present:gfx-win-wb-size i))
                                  (rel (- (present:gfx-win-wb-off i) lo)))
                              (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
-                             (present:gfx-paged-wb-wmem gva rel sz gmmu-translate mx-unmapped 39 present:host-vkp-get)
+                             (present:gfx-paged-wb-wmem gva rel sz gmmu-translate mx-unmapped 39 present:host-vkp-wb-to-wmem)
                              (present:present-stage-invalidate-range gva sz)
                              (present:present-cbuf-invalidate-range gva sz)
                              (mx-wrote gva sz))))

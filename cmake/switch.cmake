@@ -2000,6 +2000,22 @@ endif()
 if(NOT XSPE_MACHINE_PRESENT_SAMPLERS)
     set(XSPE_MACHINE_PRESENT_SAMPLERS 64)
 endif()
+if(NOT XSPE_MACHINE_PRESENT_SNAPS)
+    set(XSPE_MACHINE_PRESENT_SNAPS 16)
+endif()
+if(NOT XSPE_MACHINE_PRESENT_SNAPS MATCHES "^[1-9][0-9]*$")
+    message(FATAL_ERROR "XSPE_MACHINE_PRESENT_SNAPS=${XSPE_MACHINE_PRESENT_SNAPS}: a count of snapshot slots")
+endif()
+math(EXPR xspe_ps_pow2 "${XSPE_MACHINE_PRESENT_SNAPS} & (${XSPE_MACHINE_PRESENT_SNAPS} - 1)")
+if(NOT xspe_ps_pow2 EQUAL 0 OR XSPE_MACHINE_PRESENT_SNAPS GREATER 64)
+    message(FATAL_ERROR "XSPE_MACHINE_PRESENT_SNAPS=${XSPE_MACHINE_PRESENT_SNAPS}: must be a power of 2 <= 64")
+endif()
+if(NOT XSPE_MACHINE_GFX_WINS)
+    set(XSPE_MACHINE_GFX_WINS 32)
+endif()
+if(NOT XSPE_MACHINE_GFX_WINS MATCHES "^[1-9][0-9]*$")
+    message(FATAL_ERROR "XSPE_MACHINE_GFX_WINS=${XSPE_MACHINE_GFX_WINS}: a count of storage windows")
+endif()
 if(NOT XSPE_MACHINE_PRESENT_SAMPLERS MATCHES "^[1-9][0-9]*$")
     message(FATAL_ERROR "XSPE_MACHINE_PRESENT_SAMPLERS=${XSPE_MACHINE_PRESENT_SAMPLERS}: a count of samplers")
 endif()
@@ -2301,7 +2317,7 @@ string(CONCAT xspe_build_text
     "  :rec (${xspe_rec_lisp}) :rec-host :${XSPE_HOST}${xspe_rec_also_lisp}\n"
     "  :host-map ${xspe_host_map_lisp} :mem-size ${xspe_mem_size} :mem-regions ${xspe_mem_regions_lisp}${xspe_host_space_lisp}${xspe_code_size_lisp}\n"
     "  :net-sockets ${XSPE_MACHINE_NET_SOCKETS} :rt-targets ${XSPE_MACHINE_RT_TARGETS} :display-fourcc ${xspe_display_fourcc}\n"
-    "  :present-views ${XSPE_MACHINE_PRESENT_VIEWS} :present-samplers ${XSPE_MACHINE_PRESENT_SAMPLERS}\n"
+    "  :present-views ${XSPE_MACHINE_PRESENT_VIEWS} :present-samplers ${XSPE_MACHINE_PRESENT_SAMPLERS} :present-snaps ${XSPE_MACHINE_PRESENT_SNAPS} :gfx-wins ${XSPE_MACHINE_GFX_WINS}\n"
     "  :abi ${xspe_abi_lisp} :stack-ram ${xspe_stack_ram_lisp}\n"
     "  :platform :${xspe_platform_lisp}${xspe_picture_pixels_lisp} :os :${xspe_os_lisp} :input-host :${XSPE_INPUT_HOST_IS} :hid-paths (${xspe_hid_paths_lisp})\n"
     "  :pt-forms (${xspe_pt_forms_lisp})${xspe_cntfrq_lisp}${xspe_pac_lisp}${xspe_space_lisp}\n"

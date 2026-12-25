@@ -6062,6 +6062,40 @@ void CTIL_N(host_vkp_get_span)(uint32_t offset, uint32_t *words, uint32_t from, 
 	memcpy(words + from, P.wb_ptr + offset, (size_t)bytes);
 }
 
+/* BYTES of the write-back buffer at WB_OFF into wide guest memory at EA in bulk */
+void CTIL_N(host_vkp_wb_to_wmem)(uint32_t wb_off, uint64_t ea, uint32_t bytes)
+{
+#ifdef CTIL_WMEM_SPAN_OK
+	const uint8_t *src;
+	uint8_t *dst;
+	uint32_t done = 0;
+	if (!P.wb_ptr || bytes == 0 || (uint64_t)wb_off + bytes > WRITEBACK_SIZE)
+		return;
+	src = (const uint8_t *)P.wb_ptr + wb_off;
+	dst = CTIL_N(wmem_span)(ea, bytes);
+	if (CTIL_WMEM_SPAN_OK(dst)) {
+		memcpy(dst, src, bytes);
+		return;
+	}
+	while (done < bytes) {
+		uint32_t n = 4096u - (uint32_t)((ea + done) & 4095u);
+		if (n > bytes - done)
+			n = bytes - done;
+		dst = CTIL_N(wmem_span)(ea + done, n);
+		if (CTIL_WMEM_SPAN_OK(dst)) {
+			memcpy(dst, src + done, n);
+		} else {
+			uint32_t i;
+			for (i = 0; i < n; i++)
+				CTIL_N(host_wmem_write8)(ea + done + i, src[done + i]);
+		}
+		done += n;
+	}
+#else
+	(void)wb_off; (void)ea; (void)bytes;
+#endif
+}
+
 /* the 64-bit FNV-1a of PIXELS RGBA8 pixels at P, each pixel's R G B taken as one word R << 16 | G << 8 | B (alpha
    left out): the PS2's picture hash, the CPU's (src/sys/ps2/present.lisp) */
 static uint64_t hash_rgb(const uint8_t *p, uint32_t pixels)

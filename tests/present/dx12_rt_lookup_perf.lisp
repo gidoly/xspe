@@ -157,9 +157,10 @@
               (check "multi-mip refreshes on mip dirty" mip3 mip1)
               (check "multi-mip dirty refresh copies 4 mips (total 8)" (trace-count "copy-image-mip") 8))
             (gfx-rt-mip-offs-set 4 #x154000)
-            (check "multi-mip with missing 5th level misses cleanly"
-                   (present-dx12gfx-rt-lookup p g #x40000000 512 512 1 1 5 nil nil rgba8 0 s) 0)
-            (incf hits 3)))
+            (let ((mip4 (present-dx12gfx-rt-lookup p g #x40000000 512 512 1 1 5 nil nil rgba8 0 s)))
+              (check "multi-mip with unrendered 5th tail level still hits GPU RT" (/= mip4 0) t)
+              (check "partial-mip copies 4 active mips (total 12)" (trace-count "copy-image-mip") 12))
+            (incf hits 4)))
 
         ;; 7. Multi-mip texture without mip-offs must miss cleanly
         (gfx-rt-mip-offs-reset)
@@ -184,7 +185,7 @@
                  (a2 (present-dx12gfx-rt-lookup p g abase 256 256 1 2 2 nil nil r16 astride s)))
             (check "2D-array 2x2 multi-mip RT hit" (/= a1 0) t)
             (check "2D-array 2x2 repeat reuses image" a2 a1)
-            (check "2D-array 2x2 memoized to +4 mip copies (total 12)" (trace-count "copy-image-mip") 12)
+            (check "2D-array 2x2 memoized to +4 mip copies (total 16)" (trace-count "copy-image-mip") 16)
             (incf hits 2)))
 
         ;; 9. Cubemap multi-mip RT chain (6 faces x 2 mips, is-cube=t)
@@ -205,7 +206,7 @@
                  (c2 (present-dx12gfx-rt-lookup p g cbase 64 64 1 6 2 nil t rgba8 cstride s)))
             (check "cubemap 6x2 multi-mip RT hit" (/= c1 0) t)
             (check "cubemap 6x2 repeat reuses image" c2 c1)
-            (check "cubemap 6x2 memoized to +12 mip copies (total 24)" (trace-count "copy-image-mip") 24)
+            (check "cubemap 6x2 memoized to +12 mip copies (total 28)" (trace-count "copy-image-mip") 28)
             (incf hits 2)))
 
         ;; Deterministic performance-counter budget assertions

@@ -352,6 +352,9 @@
 (defhost host-dx12p-put-wmem ((offset u32) (ea u64) (bytes u32)) nil
   (dx12p-trace "put-wmem" offset ea bytes)
   nil)
+(defhost host-dx12p-wb-to-wmem ((wb-off u32) (ea u64) (bytes u32)) nil
+  (dx12p-trace "wb-to-wmem" wb-off ea bytes)
+  nil)
 
 (defhost host-dx12p-zero ((offset u32) (bytes u32)) nil
   (let ((n (min bytes (if (< offset (length *present-dx12-upload*))

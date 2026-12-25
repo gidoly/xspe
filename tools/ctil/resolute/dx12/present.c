@@ -3383,6 +3383,41 @@ void CTIL_N(host_dx12p_put_wmem)(uint32_t offset, uint64_t ea, uint32_t bytes)
 #endif
 }
 
+void CTIL_N(host_dx12p_wb_to_wmem)(uint32_t wb_off, uint64_t ea, uint32_t bytes)
+{
+#ifdef CTIL_WMEM_SPAN_OK
+	const uint8_t *src;
+	uint8_t *dst;
+	uint32_t done = 0;
+	if (!P.wb_ptr || bytes == 0 || (uint64_t)wb_off + bytes > P.wb_staging_cap)
+		return;
+	src = (const uint8_t *)P.wb_ptr + wb_off;
+	dst = CTIL_N(wmem_span)(ea, bytes);
+	if (CTIL_WMEM_SPAN_OK(dst)) {
+		memcpy(dst, src, bytes);
+		return;
+	}
+	while (done < bytes) {
+		uint32_t n = 4096u - (uint32_t)((ea + done) & 4095u);
+		if (n > bytes - done)
+			n = bytes - done;
+		dst = CTIL_N(wmem_span)(ea + done, n);
+		if (CTIL_WMEM_SPAN_OK(dst)) {
+			memcpy(dst, src + done, n);
+		} else {
+			uint32_t i;
+			for (i = 0; i < n; i++)
+				CTIL_N(host_wmem_write8)(ea + done + i, src[done + i]);
+		}
+		done += n;
+	}
+#else
+	(void)wb_off;
+	(void)ea;
+	(void)bytes;
+#endif
+}
+
 void CTIL_N(host_dx12p_zero)(uint32_t offset, uint32_t bytes)
 {
 	uint8_t *dst = bytes ? upload_write_ptr(offset, bytes) : NULL;

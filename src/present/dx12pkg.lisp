@@ -104,7 +104,7 @@
     #:present-invalidate-targets #:present-dx12-tex-swizzle
     #:present-dx12-build-gfx-root-sig #:present-dx12-gpu-teardown #:present-dx12-dispatch-uav
     #:present-compute-dispatch #:present-dx12-flush-win-wb
-    #:+gfx-win-cap+ #:gfx-win-reset #:gfx-win-add #:gfx-win-count #:gfx-win-addr #:gfx-win-size
+    #:+gfx-win-cap+ #:+gfx-win-wb-cap+ #:gfx-win-reset #:gfx-win-add #:gfx-win-count #:gfx-win-addr #:gfx-win-size
     #:gfx-win-wb-reset #:gfx-win-wb-find #:gfx-win-wb-locate #:gfx-win-wb-next-word #:gfx-win-wb-set-next-word
     #:gfx-win-wb-record #:gfx-win-wb-count #:gfx-win-wb-addr #:gfx-win-wb-size #:gfx-win-wb-off
     #:gfx-win-wb-span #:gfx-win-wb-overlaps-p #:gfx-win-wb-stats-reset #:gfx-win-wb-note-dispatch #:gfx-win-wb-stats
@@ -113,7 +113,7 @@
     #:present-align #:present-skip #:present-mix #:present-copy-gfx #:present-register-shader #:present-retire-shader
     #:present-destroy-retired #:present-drain-retired #:present-upload-slice #:present-reserve-upload #:present-bind-cbv
     #:present-upload #:present-put8 #:present-put16 #:present-put32
-    #:present-put-wmem #:present-zero #:present-paged-put-wmem
+    #:present-put-wmem #:present-zero #:present-paged-put-wmem #:host-dx12p-wb-to-wmem
     #:present-upload-gpu-va #:present-shader-stage-arena
     #:present-pixel #:present-debug-errors
     ;; built-in DXIL shaders (dx12shader.lisp)

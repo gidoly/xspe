@@ -2330,7 +2330,7 @@
               (setq sim-next (+ sim-next stride-words))
               (when (/= win-written 0)
                 (setq new-wb (+ new-wb 1))
-                (when (> (+ (gfx-win-wb-count) new-wb) +gfx-win-cap+)
+                (when (> (+ (gfx-win-wb-count) new-wb) (+gfx-win-wb-cap+))
                   (return-from present-dx12-stage-ssbos 0)))
               (let ((aligned-wb (gfx-align-up-u32 wbytes 16)))
                 (declare (type u32 aligned-wb))

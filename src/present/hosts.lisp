@@ -294,6 +294,9 @@
 (defhost host-vkp-put-wmem ((offset u32) (ea u64) (bytes u32)) nil
   (present-ref-trace "put-wmem" offset ea bytes)
   nil)
+(defhost host-vkp-wb-to-wmem ((wb-off u32) (ea u64) (bytes u32)) nil
+  (present-ref-trace "wb-to-wmem" wb-off ea bytes)
+  nil)
 
 ;; zero BYTES of the upload buffer at OFFSET
 (defhost host-vkp-zero ((offset u32) (bytes u32)) nil
