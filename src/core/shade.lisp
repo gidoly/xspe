@@ -67,7 +67,11 @@
   point-coord                           ; fragment input: PointCoord (x, y, 0, 1)
   y-direction                           ; fragment input: window Y direction (+1.0 top-left, -1.0 bottom-left)
   local-id                              ; compute input: LocalInvocationId (x, y, z, packed)
-  group-id)                             ; compute input: WorkgroupId (x, y, z, 0)
+  group-id                              ; compute input: WorkgroupId (x, y, z, 0)
+  primitive-id                          ; geometry/fragment built-in: primitive index
+  layer                                 ; geometry/fragment built-in: render-target array layer
+  viewport-index                        ; geometry/fragment built-in: viewport index
+  invocation-id)                        ; geometry input: invocation index within instanced primitive
 
 (defgfxenum shade-interp smooth flat noperspective)
 
@@ -432,13 +436,22 @@
   ;; target 0 as input attachment 0: set 0 binding 20, src/isa/spirv/shade.lisp's sps-pixel-color)
   (kills 0 :type u1)
   (derivatives 0 :type u1)
-  (reads-color 0 :type u1))
+  (reads-color 0 :type u1)
+  ;; geometry stage header: input/output primitive topology (topology code), max output vertices,
+  ;; invocations per input primitive, and active output stream bitmask
+  (gs-in-prim 0 :type u8)
+  (gs-out-prim 0 :type u8)
+  (gs-max-verts 0 :type u16)
+  (gs-invocations 0 :type u8)
+  (gs-stream-mask 0 :type u8))
 
 (defun shade-iface-reset (f stage)
   "make F the empty interface of STAGE (a shade-stage code)"
   (declare (type shade-iface f) (type u8 stage))
   (setf (sif-stage f) stage (sif-in-used f) 0 (sif-out-used f) 0 (sif-sampler-used f) 0
-        (sif-kills f) 0 (sif-derivatives f) 0 (sif-reads-color f) 0)
+        (sif-kills f) 0 (sif-derivatives f) 0 (sif-reads-color f) 0
+        (sif-gs-in-prim f) 0 (sif-gs-out-prim f) 0 (sif-gs-max-verts f) 0
+        (sif-gs-invocations f) 0 (sif-gs-stream-mask f) 0)
   (dotimes (i 32)
     (setf (aref (sif-in-kind f) i) 0 (aref (sif-in-index f) i) 0 (aref (sif-in-interp f) i) 0
           (aref (sif-out-kind f) i) 0 (aref (sif-out-index f) i) 0))
@@ -453,7 +466,12 @@
         (sif-in-used dst) (sif-in-used src) (sif-out-used dst) (sif-out-used src)
         (sif-sampler-used dst) (sif-sampler-used src)
         (sif-kills dst) (sif-kills src) (sif-derivatives dst) (sif-derivatives src)
-        (sif-reads-color dst) (sif-reads-color src))
+        (sif-reads-color dst) (sif-reads-color src)
+        (sif-gs-in-prim dst) (sif-gs-in-prim src)
+        (sif-gs-out-prim dst) (sif-gs-out-prim src)
+        (sif-gs-max-verts dst) (sif-gs-max-verts src)
+        (sif-gs-invocations dst) (sif-gs-invocations src)
+        (sif-gs-stream-mask dst) (sif-gs-stream-mask src))
   (dotimes (i 32)
     (setf (aref (sif-in-kind dst) i) (aref (sif-in-kind src) i)
           (aref (sif-in-index dst) i) (aref (sif-in-index src) i)
@@ -694,6 +712,7 @@
   (export '(sif-stage sif-in-kind sif-in-index sif-in-interp sif-in-used sif-out-kind sif-out-index
             sif-out-used sif-bank-size sif-sampler-used sif-sampler-dim sif-sampler-flags sif-kills
             sif-derivatives sif-reads-color
+            sif-gs-in-prim sif-gs-out-prim sif-gs-max-verts sif-gs-invocations sif-gs-stream-mask
             sh-temp sh-in sh-out sh-const sh-cc sh-addr sh-ip sh-next sh-stack sh-sp sh-loop-count
             sh-loop-index sh-loop-step sh-loop-start sh-loop-end sh-loops sh-if-else sh-if-end sh-ifs sh-base
             sh-branch-bits sh-facing

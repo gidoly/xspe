@@ -264,4 +264,44 @@
 (want "ps4 input a[0x2c0]" (mx-sph4-input *ps4* #x2c0) 1)
 (want "ps4 output a[0x70] (none)" (mx-sph4-output *ps4* #x70) 0)
 
+;; a geometry program: type 1, version 3, shader-type 4 (geometry), stream-out-mask 1 (word 0 bits 28-31),
+;; threads-per-input-primitive 1 (word 2 bits 24-31), output-topology 7 (trianglestrip, word 3 bits 24-27),
+;; max-output-vertex-count 4 (word 4 bits 0-11); reads primitive-id (0x60: word 5 bit 24), position (0x70-0x7c:
+;; word 5 bits 28-31), generic 0 (0x80-0x8c: word 6 bits 0-3); writes primitive-id (0x60: word 13 bit 8),
+;; layer (0x64: word 13 bit 9), viewport-index (0x68: word 13 bit 10), position (0x70-0x7c: word 13 bits 12-15),
+;; and generic 0 (0x80-0x8c: word 13 bits 16-19)
+(defparameter *gs*
+  (sph 0 (logior #x20061 (ash 4 10) (ash 1 28))
+       2 (ash 1 24)
+       3 (ash 7 24)
+       4 4
+       5 #xF1000000
+       6 #xF
+       13 #x000FF700))
+(let ((f (make-shade-iface))
+      (im (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+      (is (make-array 256 :element-type '(unsigned-byte 16) :initial-element 0))
+      (ow (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0))
+      (og (make-array 128 :element-type '(unsigned-byte 16) :initial-element 0)))
+  (want "iface gs: taken" (mx-sph-iface *gs* (gfx-code shade-stage geometry) f im is ow og) 1)
+  (want "iface gs: out-prim (triangle-strip)" (sif-gs-out-prim f) (gfx-code topology triangle-strip))
+  (want "iface gs: max-verts" (sif-gs-max-verts f) 4)
+  (want "iface gs: invocations" (sif-gs-invocations f) 1)
+  (want "iface gs: stream-mask" (sif-gs-stream-mask f) 1)
+  (want "iface gs: in slot 0 primitive-id" (aref (sif-in-kind f) 0) (gfx-code shade-slot primitive-id))
+  (want "iface gs: in slot 1 position" (aref (sif-in-kind f) 1) (gfx-code shade-slot position))
+  (want "iface gs: in slot 2 varying" (aref (sif-in-kind f) 2) (gfx-code shade-slot varying))
+  (want "iface gs: in-map[0x60]" (aref im (ash #x60 -2)) 1)
+  (want "iface gs: in-map[0x70]" (aref im (ash #x70 -2)) 5)
+  (want "iface gs: in-map[0x80]" (aref im (ash #x80 -2)) 9)
+  (want "iface gs: out slot 0 primitive-id" (aref (sif-out-kind f) 0) (gfx-code shade-slot primitive-id))
+  (want "iface gs: out slot 1 layer" (aref (sif-out-kind f) 1) (gfx-code shade-slot layer))
+  (want "iface gs: out slot 2 viewport-index" (aref (sif-out-kind f) 2) (gfx-code shade-slot viewport-index))
+  (want "iface gs: out slot 3 position" (aref (sif-out-kind f) 3) (gfx-code shade-slot position))
+  (want "iface gs: out slot 4 varying" (aref (sif-out-kind f) 4) (gfx-code shade-slot varying))
+  (want "iface gs: ow[0] (0x60)" (aref ow 0) (+ 1 (ash #x60 -2)))
+  (want "iface gs: ow[4] (0x64)" (aref ow 4) (+ 1 (ash #x64 -2)))
+  (want "iface gs: ow[8] (0x68)" (aref ow 8) (+ 1 (ash #x68 -2))))
+(want "iface ps as a geometry program: the type" (iface *ps* (gfx-code shade-stage geometry)) #x4000)
+
 (format t "~:[FAIL~;PASS~]~%" (= *fails* 0))

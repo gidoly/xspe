@@ -118,5 +118,25 @@ ps4 input a[0x90]                        00000001
 ps4 input a[0x94]                        00000000
 ps4 input a[0x2c0]                       00000001
 ps4 output a[0x70] (none)                00000000
+iface gs: taken                          00000001
+iface gs: out-prim (triangle-strip)      00000004
+iface gs: max-verts                      00000004
+iface gs: invocations                    00000001
+iface gs: stream-mask                    00000001
+iface gs: in slot 0 primitive-id         00000010
+iface gs: in slot 1 position             00000003
+iface gs: in slot 2 varying              00000002
+iface gs: in-map[0x60]                   00000001
+iface gs: in-map[0x70]                   00000005
+iface gs: in-map[0x80]                   00000009
+iface gs: out slot 0 primitive-id        00000010
+iface gs: out slot 1 layer               00000011
+iface gs: out slot 2 viewport-index      00000012
+iface gs: out slot 3 position            00000003
+iface gs: out slot 4 varying             00000002
+iface gs: ow[0] (0x60)                   00000019
+iface gs: ow[4] (0x64)                   0000001A
+iface gs: ow[8] (0x68)                   0000001B
+iface ps as a geometry program: the type 00004000
 PASS
 [exit 0]

@@ -334,6 +334,10 @@
 (defgrv-kind "local-load" (s a) :u32 :fold nil 0)                               ; dword at A, a word's place in the invocation's own 16 KiB
 (defgrv-kind "local-store" (s a v) :state :effect t :fold nil 0)                ; V to that place A of the same
 (defgrv-kind "shfl" (val src) :u32 :uniform :never :fold nil :cse nil 0)        ; subgroup shuffle: val from lane (src & 31)
+;; geometry stage operations (declared last: earlier kind numbers stay fixed)
+(defgrv-kind "input-v" (v) :u32 :uniform :never :fold nil 0)                                     ; component IMM & 3 of input slot IMM >> 2 at vertex index V
+(defgrv-kind "emit-vertex" (s) :state :effect t :fold nil :cse nil :okinds (:state) 0)           ; emit current outputs to stream IMM
+(defgrv-kind "end-primitive" (s) :state :effect t :fold nil :cse nil :okinds (:state) 0)         ; cut primitive on stream IMM
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun grv-kind-prop (name key) (getf (rest (gethash name *grv-kinds-by-name*)) key))
