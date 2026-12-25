@@ -834,7 +834,7 @@
         (let ((eff-levels (if (<= (gs sampler u max-lod) 0.0) 1 levels)))
           (declare (type (unsigned-byte 32) eff-levels))
           (present:gfx-rt-mip-offs-reset)
-          (when (and (> eff-levels 1) (<= eff-levels 15) (= layers 1) (not d3) (not is-cube) (= d 1)
+          (when (and (> eff-levels 1) (<= eff-levels 15) (not d3) (= d 1)
                      (/= (present:rtcache-at gva) 0))
             (let ((moff 0))
               (declare (type (unsigned-byte 64) moff))

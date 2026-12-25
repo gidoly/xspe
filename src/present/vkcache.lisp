@@ -38,6 +38,7 @@
        (crop-h (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (32)))
        (crop-layers (make-array 32 :element-type '(unsigned-byte 32) :initial-element 1) :type (simple-array (unsigned-byte 32) (32)))
        (crop-levels (make-array 32 :element-type '(unsigned-byte 32) :initial-element 1) :type (simple-array (unsigned-byte 32) (32)))
+       (crop-flags (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (32)))
        (crop-vkf (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (32)))
        (crop-rt-gen (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0) :type (simple-array (unsigned-byte 64) (32)))
        (crop-image (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0) :type (simple-array (unsigned-byte 32) (32)))
@@ -358,30 +359,31 @@
             (vkc-crop-next c) (mod (+ slot 1) (+vkcache-crops+)))
       (values img slot))))
 
-(defun present-target-mipchain-get (p rt0-image w h levels vkf)
-  "Allocate or reuse a cached Vulkan multi-mip Texture2D (W x H, LEVELS mips, VKF) keyed by RT0-IMAGE -> (values image slot)."
-  (declare (type present p) (type (unsigned-byte 32) rt0-image w h levels vkf))
+(defun present-target-mipchain-get (p rt0-image w h layers levels vkf &optional (flags 0))
+  "Allocate or reuse a cached Vulkan multi-mip/array/cube Texture2D (W x H, LAYERS, LEVELS, VKF, FLAGS) keyed by RT0-IMAGE -> (values image slot)."
+  (declare (type present p) (type (unsigned-byte 32) rt0-image w h layers levels vkf flags))
   (let ((c *present-vkcache*))
     (dotimes (i (+vkcache-crops+))
       (let ((crop (aref (vkc-crop-image c) i)))
         (declare (type (unsigned-byte 32) crop))
         (when (and (/= crop 0) (= (aref (vkc-crop-rt c) i) rt0-image)
                    (= (aref (vkc-crop-w c) i) w) (= (aref (vkc-crop-h c) i) h)
-                   (= (aref (vkc-crop-layers c) i) 1)
+                   (= (aref (vkc-crop-layers c) i) layers)
                    (= (aref (vkc-crop-levels c) i) levels)
+                   (= (aref (vkc-crop-flags c) i) flags)
                    (= (aref (vkc-crop-vkf c) i) vkf))
           (return-from present-target-mipchain-get (values crop i)))))
     (let* ((slot (vkc-crop-next c))
            (old (aref (vkc-crop-image c) slot))
-           (img (host-vkp-texture w h 1 1 levels vkf (if (/= (vk-srgb-format vkf) 0) 4 0))))
+           (img (host-vkp-texture w h 1 layers levels vkf (logior flags (if (/= (vk-srgb-format vkf) 0) 4 0)))))
       (declare (type (unsigned-byte 32) slot old img))
       (when (= img 0) (return-from present-target-mipchain-get (values 0 0)))
       (unless (= old 0)
         (present-tex-views-drop p old)
         (host-vkp-image-free old))
       (setf (aref (vkc-crop-rt c) slot) rt0-image (aref (vkc-crop-w c) slot) w
-            (aref (vkc-crop-h c) slot) h (aref (vkc-crop-layers c) slot) 1
-            (aref (vkc-crop-levels c) slot) levels
+            (aref (vkc-crop-h c) slot) h (aref (vkc-crop-layers c) slot) layers
+            (aref (vkc-crop-levels c) slot) levels (aref (vkc-crop-flags c) slot) flags
             (aref (vkc-crop-vkf c) slot) vkf (aref (vkc-crop-rt-gen c) slot) 0
             (aref (vkc-crop-image c) slot) img
             (vkc-crop-next c) (mod (+ slot 1) (+vkcache-crops+)))

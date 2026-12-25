@@ -5791,20 +5791,22 @@ uint32_t CTIL_N(host_vkp_copy_image_mip)(uint32_t dst, uint32_t dst_level, uint3
 	struct target *s, *d;
 	VkImageCopy c;
 	VkImageAspectFlags aspect;
+	uint32_t lv = dst_level & 0xFFu;
+	uint32_t ly = dst_level >> 8u;
 	uint32_t dw, dh;
 	if (!P.open || !P.recording || src == 0 || src > P.nimg || !P.img[src - 1].image ||
 	    dst == 0 || dst > P.nimg || !P.img[dst - 1].image || src == dst || width == 0 || height == 0)
 		return 0;
 	s = &P.img[src - 1];
 	d = &P.img[dst - 1];
-	if (dst_level >= (d->levels ? d->levels : 1u) ||
+	if (lv >= (d->levels ? d->levels : 1u) || ly >= (d->layers ? d->layers : 1u) ||
 	    width > s->width || height > s->height ||
 	    s->depth != d->depth || s->format != d->format)
 		return 0;
-	dw = d->width >> dst_level;
+	dw = d->width >> lv;
 	if (!dw)
 		dw = 1u;
-	dh = d->height >> dst_level;
+	dh = d->height >> lv;
 	if (!dh)
 		dh = 1u;
 	if (width > dw || height > dh)
@@ -5824,8 +5826,8 @@ uint32_t CTIL_N(host_vkp_copy_image_mip)(uint32_t dst, uint32_t dst_level, uint3
 	c.srcSubresource.baseArrayLayer = 0;
 	c.srcSubresource.layerCount = 1;
 	c.dstSubresource.aspectMask = aspect;
-	c.dstSubresource.mipLevel = dst_level;
-	c.dstSubresource.baseArrayLayer = 0;
+	c.dstSubresource.mipLevel = lv;
+	c.dstSubresource.baseArrayLayer = ly;
 	c.dstSubresource.layerCount = 1;
 	c.extent.width = width;
 	c.extent.height = height;
