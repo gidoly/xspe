@@ -565,6 +565,12 @@
    :type (simple-array (unsigned-byte 64) (36)))
   (bank-size (make-array 36 :element-type '(unsigned-byte 32) :initial-element 0)
    :type (simple-array (unsigned-byte 32) (36)))
+  (win-used 0 :type (unsigned-byte 32))
+  (win-count 0 :type (unsigned-byte 32))
+  (win-addr (make-array 32 :element-type '(unsigned-byte 64) :initial-element 0)
+   :type (simple-array (unsigned-byte 64) (32)))
+  (win-size (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
+   :type (simple-array (unsigned-byte 32) (32)))
   ;; intra-draw deduplication scratch (at most 36 active banks across groups 0 and 4)
   (seen-addr (make-array 36 :element-type '(unsigned-byte 64) :initial-element 0)
    :type (simple-array (unsigned-byte 64) (36)))
@@ -627,7 +633,21 @@
             (when (and (< ba end) (< address be))
               (setf (pcb-valid cc) 0
                     (pcb-invalidated cc) (+ (pcb-invalidated cc) 1))
-              (return))))))
+              (return))))
+        (when (= (pcb-valid cc) 1)
+          (let ((wn (pcb-win-count cc)))
+            (declare (type u32 wn))
+            (dotimes (i wn)
+              (let* ((ba (aref (pcb-win-addr cc) i))
+                     (bs (aref (pcb-win-size cc) i))
+                     (be (if (> (the u64 bs) (- #xFFFFFFFFFFFFFFFF ba))
+                             #xFFFFFFFFFFFFFFFF
+                             (+ ba (the u64 bs)))))
+                (declare (type u64 ba be) (type u32 bs))
+                (when (and (< ba end) (< address be))
+                  (setf (pcb-valid cc) 0
+                        (pcb-invalidated cc) (+ (pcb-invalidated cc) 1))
+                  (return))))))))
     (when (and (> (pcb-tcb-active cc) 0)
                (/= (present-pbm-hit-p (pcb-tcb-pbm cc) (pcb-tcb-pbm-all cc) address bytes) 0))
       (dotimes (i 512)
@@ -647,11 +667,11 @@
         (present-pbm-clear (pcb-tcb-pbm cc)))))
   nil)
 
-(defun present-cbuf-match-p (cc p gfx va-limit max-cbuf-bytes mask0 mask1 fixed-data corner-mask ps-bits aref-bits)
-  "1 when *PRESENT-CBUFCACHE* matches the current command buffer, upload epoch, and active constant banks"
+(defun present-cbuf-match-p (cc p gfx va-limit max-cbuf-bytes mask0 mask1 fixed-data corner-mask ps-bits aref-bits win-used)
+  "1 when *PRESENT-CBUFCACHE* matches the current command buffer, upload epoch, active constant banks, and read-only SSBO windows"
   (declare (type present-cbufcache cc) (type present p) (type gfx gfx)
            (type u64 va-limit max-cbuf-bytes mask0 mask1)
-           (type u32 fixed-data corner-mask ps-bits aref-bits))
+           (type u32 fixed-data corner-mask ps-bits aref-bits win-used))
   (unless (and (= (pcb-valid cc) 1)
                (/= (pr-cb p) 0)
                (= (pcb-cb cc) (pr-cb p))
@@ -661,6 +681,7 @@
                (= (pcb-mask1 cc) mask1)
                (= (pcb-fixed-data cc) fixed-data)
                (= (pcb-corner-mask cc) corner-mask)
+               (= (pcb-win-used cc) win-used)
                (or (= fixed-data 0)
                    (and (= (pcb-ps-bits cc) ps-bits)
                         (= (pcb-aref-bits cc) aref-bits))))
@@ -692,7 +713,26 @@
                         (pcb-invalidated cc) (+ (pcb-invalidated cc) 1))
                   (return-from present-cbuf-match-p 0))
                 (setq idx (+ idx 1))))))))
-    (if (= idx n) 1 0)))
+    (unless (= idx n)
+      (return-from present-cbuf-match-p 0))
+    (when (/= win-used 0)
+      (let ((wcount (min *present-win-count* +present-win-cap+)))
+        (declare (type u32 wcount))
+        (unless (= wcount (pcb-win-count cc))
+          (return-from present-cbuf-match-p 0))
+        (dotimes (k wcount)
+          (let ((wa (aref *present-win-addr* k))
+                (ws (wrap 32 (min (aref *present-win-size* k) #xFFFFFFFF))))
+            (declare (type u64 wa) (type u32 ws))
+            (when (or (/= wa (aref (pcb-win-addr cc) k))
+                      (/= ws (aref (pcb-win-size cc) k)))
+              (return-from present-cbuf-match-p 0))
+            (when (and (= check-wpg 1) (> ws 0)
+                       (/= (present-wpg-written-since-p wa (the u64 ws) wseen) 0))
+              (setf (pcb-valid cc) 0
+                    (pcb-invalidated cc) (+ (pcb-invalidated cc) 1))
+              (return-from present-cbuf-match-p 0))))))
+    1))
 
 (declaim (type u8 *present-stage-record-wb*))
 (defparameter *present-stage-record-wb* 0)
@@ -712,9 +752,9 @@
          (ps-bits (if (/= fixed-data 0) (f32-bits (if (> ps 0.0) ps 1.0)) 0))
          (aref-bits (if (/= fixed-data 0) (f32-bits (gfx-ref gfx alpha-test reference)) 0)))
     (declare (type single-float ps) (type u32 ps-bits aref-bits))
-    (when (and (= win-used 0)
+    (when (and (= *present-stage-record-wb* 0)
                (= (present-cbuf-match-p cc p gfx va-limit max-cbuf-bytes mask0 mask1
-                                        fixed-data corner-mask ps-bits aref-bits)
+                                        fixed-data corner-mask ps-bits aref-bits win-used)
                   1))
       (let ((at (pcb-at cc)))
         (declare (type u32 at))
@@ -883,7 +923,7 @@
             (host-vkp-put32 (+ at (* 4 310)) written)
             (host-vkp-put32 (+ at (* 4 311)) 0)))
         (setf (pr-upload p) (+ at (* 4 next)))
-        (if (and (= win-used 0) (/= (pr-cb p) 0))
+        (if (and (= *present-stage-record-wb* 0) (/= (pr-cb p) 0))
             (progn
               (setf (pcb-valid cc) 1
                     (pcb-cb cc) (pr-cb p)
@@ -894,6 +934,8 @@
                     (pcb-mask1 cc) mask1
                     (pcb-fixed-data cc) fixed-data
                     (pcb-corner-mask cc) corner-mask
+                    (pcb-win-used cc) win-used
+                    (pcb-win-count cc) (if (/= win-used 0) wcount 0)
                     (pcb-ps-bits cc) ps-bits
                     (pcb-aref-bits cc) aref-bits
                     (pcb-wseen cc) stage-wseen
@@ -905,7 +947,16 @@
                                            (aref (pcb-bank-addr cc) bi)
                                            (aref (pcb-bank-size cc) bi))
                           0)
-                  (setf (pcb-bank-pbm-all cc) 1))))
+                  (setf (pcb-bank-pbm-all cc) 1)))
+              (when (/= win-used 0)
+                (dotimes (wi wcount)
+                  (let ((wa (aref *present-win-addr* wi))
+                        (ws (wrap 32 (min (aref *present-win-size* wi) #xFFFFFFFF))))
+                    (declare (type u64 wa) (type u32 ws))
+                    (setf (aref (pcb-win-addr cc) wi) wa
+                          (aref (pcb-win-size cc) wi) ws)
+                    (when (and (> ws 0) (/= (present-pbm-add (pcb-bank-pbm cc) wa ws) 0))
+                      (setf (pcb-bank-pbm-all cc) 1))))))
             (setf (pcb-valid cc) 0))
         (host-vkp-bind-gcn at)
         (values 1 at)))))
