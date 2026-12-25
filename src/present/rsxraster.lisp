@@ -2532,8 +2532,10 @@
                         cn (if (= tex-mode 3) 16 256)
                         clut-x (float cx 1.0)
                         clut-y (float cy 1.0)
-                        draw-cx0 cx draw-cy0 cy
-                        draw-cx1 (min 1024 (+ cx cn)) draw-cy1 (min 512 (+ cy 1))))
+                        draw-cx0 (if (> (+ cx cn) 1024) 0 cx)
+                        draw-cy0 cy
+                        draw-cx1 (if (> (+ cx cn) 1024) 1024 (+ cx cn))
+                        draw-cy1 (min 512 (+ cy 1))))
                 ;; Refuse CLUT self-overlap (PS1 snapshots CLUT before drawing, while RSX samples live color VRAM)
                 (when (= (rsxr-pr-rect-overlaps-p x0 y0 x1 y1 cx cy (+ cx cn) (+ cy 1)) 1)
                   (return-from present-raster-draw (rsxr-pr-refuse)))

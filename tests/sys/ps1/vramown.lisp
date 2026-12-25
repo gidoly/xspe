@@ -249,6 +249,26 @@
     (vown-chk "union-pixel-1" (= (vram-ref *gpu* 20 4) #x2222))
     (vown-chk "union-pixel-2" (= (vram-ref *gpu* 36 4) #x3333)))
 
+  ;; 14. Union-bbox readback with CPU-owned gap: two disjoint GPU rects separated by a CPU-owned gap
+  ;;     land both GPU rects in ONE present-raster-read call without clobbering CPU-owned gap pixels
+  (ps1-vram-own-reset)
+  (vown-gp0-area 0 0 15 15)
+  (setq present::*mock-draw-fill* #xAAAA)
+  (vown-gp0-rect 0 0 16 16 #x101010)
+  (vown-gp0-area 32 0 47 15)
+  (setq present::*mock-draw-fill* #xBBBB)
+  (vown-gp0-rect 32 0 16 16 #x303030)
+  (vram-set *gpu* 20 4 #xCAFE)
+  (setf (aref present::*mock-gpu-vram* (+ 20 (* 1024 4))) #xDEAD)
+  (vown-chk "gap-2-owners-active" (= (go-owners-active *gpuown*) 2))
+  (let ((r0 present::*mock-reads*))
+    (declare (type u32 r0))
+    (ps1-vram-readback 0 0 48 16)
+    (vown-chk "gap-single-readback-call" (= present::*mock-reads* (+ r0 1)))
+    (vown-chk "gap-left-gpu-landed" (= (vram-ref *gpu* 4 4) #xAAAA))
+    (vown-chk "gap-right-gpu-landed" (= (vram-ref *gpu* 36 4) #xBBBB))
+    (vown-chk "gap-cpu-pixels-preserved" (= (vram-ref *gpu* 20 4) #xCAFE)))
+
   (host-write-string "ps1_vramown: ok")
   (host-newline)
   nil)

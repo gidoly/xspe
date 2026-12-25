@@ -196,8 +196,8 @@ int lv2win_scale_local(uint32_t vram_off, uint32_t pitch, uint32_t src_x, uint32
 	uint32_t i, base, in_x;
 	if (!local_base || w == 0 || h == 0 || pitch == 0 ||
 	    (vram_off & 63u) != 0 || (pitch & 63u) != 0 ||
-	    (uint64_t)(src_x + w) * 4u > pitch ||
-	    (uint64_t)vram_off + (uint64_t)(src_y + h) * pitch > LOCAL_BYTES)
+	    ((uint64_t)src_x + w) * 4u > pitch ||
+	    (uint64_t)vram_off + ((uint64_t)src_y + h) * pitch > LOCAL_BYTES)
 		return -1;
 	/* Keep NV3089_IMAGE_IN_OFFSET strictly 64-byte aligned; feed 0..15 pixel remainder into NV3089_IMAGE_IN. */
 	in_x = src_x & 15u;

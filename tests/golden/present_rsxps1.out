@@ -38,6 +38,10 @@ ok   present-raster-show 24-bit -> 1
 ok   disjoint upload skips FIFO submit
 ok   overlapping write upload flushes FIFO
 ok   disjoint+overlapping upload ordering: diff=0 (step1=0)
-present: rsx-raster (reference): draws=53 batches=40 submits=22 fp=18 refused=5 uploads=22 reads=26 approx-lines=2
+ok   overlapping texpage upload flushes FIFO
+ok   tex-hit upload ordering: diff=0 (step1=0)
+ok   wrapped CLUT upload flushes FIFO
+ok   wrapped clut-hit upload ordering: diff=0 (step1=0)
+present: rsx-raster (reference): draws=55 batches=42 submits=24 fp=18 refused=5 uploads=26 reads=28 approx-lines=2
 present_rsxps1: all checks passed
 [exit 0]

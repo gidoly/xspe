@@ -312,7 +312,7 @@
   (check-cond "present-raster-show 24-bit -> 1" (= (present-raster-show 0 0 64 64 1) 1))
 
   ;; 19. Disjoint upload coalescing: upload outside pending draw/tex/CLUT does not flush FIFO,
-  ;;     while upload overlapping pending draw write bbox or sampled texpage flushes cleanly
+  ;;     while upload overlapping pending draw write bbox, sampled texpage, or wrapped CLUT flushes cleanly
   (gp0 #xE1000000 #xE3000000 (logior #xE4000000 511 (ash 255 10)))
   (gp0 #x60204080 (xy 260 208) (xy 16 16)) ; pending draw in (260,208)-(276,224)
   (let ((s0 *rsxr-pr-submits*))
@@ -323,6 +323,27 @@
     (upload-vram-halfwords 264 212 8 8 (lambda (i j) (declare (ignore i j)) (rgb15 31 0 0 0)))
     (check-cond "overlapping write upload flushes FIFO" (= *rsxr-pr-submits* (+ s0 1))))
   (compare-box "disjoint+overlapping upload ordering" 260 208 16 16)
+
+  ;; 20. Sampled-texpage upload hazard (tex-hit): upload overlapping queued draw's texpage flushes FIFO
+  (gp0 #xE1000105) ; 15-bit page at tbx=5 (320, 0)
+  (gp0 #x65808080 (xy 280 208) (logior 0 (ash 0 8)) (xy 16 16))
+  (let ((s1 *rsxr-pr-submits*))
+    (upload-vram-halfwords 320 0 8 8 (lambda (i j) (declare (ignore i j)) (rgb15 0 31 0 0)))
+    (check-cond "overlapping texpage upload flushes FIFO" (= *rsxr-pr-submits* (+ s1 1))))
+  (compare-box "tex-hit upload ordering" 280 208 16 16)
+
+  ;; 21. Wrapped 8-bit CLUT upload hazard (clut-hit): CLUT at cx=896 (cn=256 wraps into [0,128))
+  (upload-vram-halfwords 896 260 128 1
+    (lambda (i j) (declare (ignore j)) (rgb15 (mod i 32) 10 20 0)))
+  (upload-vram-halfwords 0 260 128 1
+    (lambda (i j) (declare (ignore j)) (rgb15 20 (mod i 32) 10 0)))
+  (gp0 #xE1000087) ; 8-bit CLUT page at tbx=7 (448, 0) with indices 128..255
+  (gp0 #x65808080 (xy 300 208) (uv-clut 0 0 896 260) (xy 8 8))
+  (let ((s2 *rsxr-pr-submits*))
+    ;; Upload into wrapped [0, 128) half of the CLUT row at y=260: must flush queued draw first
+    (upload-vram-halfwords 0 260 128 1 (lambda (i j) (declare (ignore i j)) (rgb15 0 0 31 0)))
+    (check-cond "wrapped CLUT upload flushes FIFO" (= *rsxr-pr-submits* (+ s2 1))))
+  (compare-box "wrapped clut-hit upload ordering" 300 208 8 8)
 
   (present-sw-raster-close)
   (when (/= *bad* 0)
