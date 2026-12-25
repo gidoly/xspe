@@ -93,6 +93,8 @@ uint32_t CTIL_N(host_d3dkmt_read_u32)(uint64_t cpu_va);
 void CTIL_N(host_d3dkmt_write_u32)(uint64_t cpu_va, uint32_t val);
 void CTIL_N(host_d3dkmt_read_mem)(uint32_t arg_off, uint64_t src_cpu_va, uint32_t bytes);
 void CTIL_N(host_d3dkmt_write_mem)(uint64_t dst_cpu_va, uint32_t arg_off, uint32_t bytes);
+void CTIL_N(host_d3dkmt_copy_from_guest)(uint64_t dst_cpu_va, uint32_t ea, uint32_t bytes);
+void CTIL_N(host_d3dkmt_copy_to_guest)(uint32_t ea, uint64_t src_cpu_va, uint32_t bytes);
 uint32_t CTIL_N(host_d3dkmt_current_pid)(void);
 int32_t CTIL_N(host_d3dkmt_submit_command)(uint64_t commands_va, uint32_t command_len, uint32_t flags,
 					     uint32_t h_context, uint32_t pdd_off, uint32_t pdd_size);

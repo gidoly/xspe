@@ -1240,6 +1240,36 @@ void CTIL_N(host_d3dkmt_write_mem)(uint64_t dst_cpu_va, uint32_t arg_off, uint32
 		memcpy((void *)(uintptr_t)dst_cpu_va, src, bytes);
 }
 
+void CTIL_N(host_d3dkmt_copy_from_guest)(uint64_t dst_cpu_va, uint32_t ea, uint32_t bytes)
+{
+	if (bytes == 0)
+		return;
+	if (!dst_cpu_va) {
+		CTIL_TRAP_HOST("a copy from guest memory into no mapping", "d3dkmt");
+		return;
+	}
+	if ((uint64_t)ea + bytes - 1 > (uint64_t)CTIL_MEM_TOP) {
+		CTIL_TRAP_HOST("a copy from guest memory past its top", "d3dkmt");
+		return;
+	}
+	memcpy((void *)(uintptr_t)dst_cpu_va, CTIL_MEM_PTR(ea), bytes);
+}
+
+void CTIL_N(host_d3dkmt_copy_to_guest)(uint32_t ea, uint64_t src_cpu_va, uint32_t bytes)
+{
+	if (bytes == 0)
+		return;
+	if (!src_cpu_va) {
+		CTIL_TRAP_HOST("a copy to guest memory from no mapping", "d3dkmt");
+		return;
+	}
+	if ((uint64_t)ea + bytes - 1 > (uint64_t)CTIL_MEM_TOP) {
+		CTIL_TRAP_HOST("a copy to guest memory past its top", "d3dkmt");
+		return;
+	}
+	memcpy(CTIL_MEM_PTR(ea), (const void *)(uintptr_t)src_cpu_va, bytes);
+}
+
 uint32_t CTIL_N(host_d3dkmt_current_pid)(void) { return (uint32_t)GetCurrentProcessId(); }
 
 int32_t CTIL_N(host_d3dkmt_submit_command)(uint64_t commands_va, uint32_t command_len, uint32_t flags,
@@ -1617,6 +1647,20 @@ void CTIL_N(host_d3dkmt_write_mem)(uint64_t dst_cpu_va, uint32_t arg_off, uint32
 {
 	(void)dst_cpu_va;
 	(void)CTIL_N(d3dkmt_arg_at)(arg_off, bytes);
+}
+void CTIL_N(host_d3dkmt_copy_from_guest)(uint64_t dst_cpu_va, uint32_t ea, uint32_t bytes)
+{
+	(void)dst_cpu_va;
+	(void)ea;
+	(void)bytes;
+	CTIL_TRAP_HOST("no mapping here", "d3dkmt");
+}
+void CTIL_N(host_d3dkmt_copy_to_guest)(uint32_t ea, uint64_t src_cpu_va, uint32_t bytes)
+{
+	(void)ea;
+	(void)src_cpu_va;
+	(void)bytes;
+	CTIL_TRAP_HOST("no mapping here", "d3dkmt");
 }
 uint32_t CTIL_N(host_d3dkmt_current_pid)(void) { return 0; }
 int32_t CTIL_N(host_d3dkmt_submit_command)(uint64_t commands_va, uint32_t command_len, uint32_t flags,

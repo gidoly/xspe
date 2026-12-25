@@ -46,6 +46,8 @@ uint64_t CTIL_N(host_nvrm_map_read64)(uint32_t map, uint64_t off);
 void CTIL_N(host_nvrm_map_write_arg)(uint32_t map, uint64_t dst_off, uint32_t arg_off, uint32_t bytes);
 void CTIL_N(host_nvrm_map_read_arg)(uint32_t map, uint64_t src_off, uint32_t arg_off, uint32_t bytes);
 void CTIL_N(host_nvrm_map_zero)(uint32_t map, uint64_t dst_off, uint32_t bytes);
+void CTIL_N(host_nvrm_map_from_guest)(uint32_t map, uint64_t dst_off, uint32_t ea, uint32_t bytes);
+void CTIL_N(host_nvrm_map_to_guest)(uint32_t map, uint64_t src_off, uint32_t ea, uint32_t bytes);
 /* full memory fence (flushes write-combining stores and orders writes before a doorbell write) */
 void CTIL_N(host_nvrm_fence)(void);
 /* the last failure's errno, and an errno's text printed (strerror) */

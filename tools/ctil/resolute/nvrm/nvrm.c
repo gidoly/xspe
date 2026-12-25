@@ -38,6 +38,7 @@ static unsigned char *arg_at(uint32_t off, uint32_t bytes)
     return arg + off;
 }
 
+#if defined(__linux__)
 static unsigned char *arg_range(uint32_t off, uint32_t bytes)
 {
     if (off > NVRM_ARG_BYTES || bytes > NVRM_ARG_BYTES - off) {
@@ -46,6 +47,7 @@ static unsigned char *arg_range(uint32_t off, uint32_t bytes)
     }
     return arg + off;
 }
+#endif
 
 void CTIL_N(host_nvrm_arg_clear)(void) { memset(arg, 0, NVRM_ARG_BYTES); }
 
@@ -267,6 +269,36 @@ void CTIL_N(host_nvrm_map_zero)(uint32_t map, uint64_t dst_off, uint32_t bytes)
         memset(dst, 0, bytes);
 }
 
+void CTIL_N(host_nvrm_map_from_guest)(uint32_t map, uint64_t dst_off, uint32_t ea, uint32_t bytes)
+{
+    unsigned char *dst;
+    if (bytes == 0)
+        return;
+    dst = map_range(map, dst_off, bytes);
+    if (!dst)
+        return;
+    if ((uint64_t)ea + bytes - 1 > (uint64_t)CTIL_MEM_TOP) {
+        CTIL_TRAP_HOST("a copy from guest memory past its top", "nvrm");
+        return;
+    }
+    memcpy(dst, CTIL_MEM_PTR(ea), bytes);
+}
+
+void CTIL_N(host_nvrm_map_to_guest)(uint32_t map, uint64_t src_off, uint32_t ea, uint32_t bytes)
+{
+    unsigned char *src;
+    if (bytes == 0)
+        return;
+    src = map_range(map, src_off, bytes);
+    if (!src)
+        return;
+    if ((uint64_t)ea + bytes - 1 > (uint64_t)CTIL_MEM_TOP) {
+        CTIL_TRAP_HOST("a copy to guest memory past its top", "nvrm");
+        return;
+    }
+    memcpy(CTIL_MEM_PTR(ea), src, bytes);
+}
+
 uint64_t CTIL_N(host_nvrm_now_ns)(void)
 {
     struct timespec ts;
@@ -358,6 +390,24 @@ void CTIL_N(host_nvrm_map_zero)(uint32_t map, uint64_t dst_off, uint32_t bytes)
 {
     (void)map;
     (void)dst_off;
+    (void)bytes;
+    CTIL_TRAP_HOST("no mapping here", "nvrm");
+}
+
+void CTIL_N(host_nvrm_map_from_guest)(uint32_t map, uint64_t dst_off, uint32_t ea, uint32_t bytes)
+{
+    (void)map;
+    (void)dst_off;
+    (void)ea;
+    (void)bytes;
+    CTIL_TRAP_HOST("no mapping here", "nvrm");
+}
+
+void CTIL_N(host_nvrm_map_to_guest)(uint32_t map, uint64_t src_off, uint32_t ea, uint32_t bytes)
+{
+    (void)map;
+    (void)src_off;
+    (void)ea;
     (void)bytes;
     CTIL_TRAP_HOST("no mapping here", "nvrm");
 }

@@ -156,6 +156,22 @@
     (dotimes (i count)
       (host-nvrm-map-write32 map (wrap 64 (+ offset (* i 4))) (aref words (+ first i)))))
   nil)
+(defun block-from-guest (c b offset ea bytes)
+  (declare (type card c) (type u32 b offset ea bytes))
+  (let ((map (block-map c b)))
+    (declare (type u32 map))
+    (when (or (= map 0) (> (+ (wrap 64 offset) (wrap 64 bytes)) (wrap 64 (block-bytes c b))))
+      (return-from block-from-guest 0))
+    (host-nvrm-map-from-guest map (wrap 64 offset) ea bytes)
+    1))
+(defun block-to-guest (c b offset ea bytes)
+  (declare (type card c) (type u32 b offset ea bytes))
+  (let ((map (block-map c b)))
+    (declare (type u32 map))
+    (when (or (= map 0) (> (+ (wrap 64 offset) (wrap 64 bytes)) (wrap 64 (block-bytes c b))))
+      (return-from block-to-guest 0))
+    (host-nvrm-map-to-guest map (wrap 64 offset) ea bytes)
+    1))
 
 (defun fence-next (c kind)
   "one queue takes every kind of work here, and counts them together"
@@ -183,5 +199,4 @@
 (defun wait-reason (c)
   (declare (type card c)) 0)
 
-(gpucard:lacks "NVIDIA on Linux" block-share block-take fence-share card-screen block-from-guest block-to-guest
-               block-of-guest)
+(gpucard:lacks "NVIDIA on Linux" block-share block-take fence-share card-screen block-of-guest)

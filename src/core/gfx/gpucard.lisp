@@ -63,8 +63,8 @@
 ;;;;                               ends here any more, and (wait-reason card) is the system's number for it. A way that is not
 ;;;;                               told so (NVIDIA on Linux) says +WAIT-LATE+ of a hung card
 ;;;;
-;;;; These have their place, and most ways have them not yet: each is refused by name (LACKS) and answers 0. AMD's has
-;;;; BLOCK-FROM-GUEST and BLOCK-TO-GUEST.
+;;;; These have their place, and most ways have them not yet: each is refused by name (LACKS) and answers 0. AMD's and
+;;;; NVIDIA's have BLOCK-FROM-GUEST and BLOCK-TO-GUEST.
 ;;;;   (block-share card b)        a number by which another card of this program takes the block
 ;;;;   (block-take card shared bytes)  that block here; 0: these two cannot share, and the caller copies it
 ;;;;   (fence-share card kind)     the same for the fence, so that the other card waits and not the processor

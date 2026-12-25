@@ -135,6 +135,22 @@
     (dotimes (i count)
       (host-d3dkmt-write-u32 (+ place (wrap 64 (* i 4))) (aref words (+ first i)))))
   nil)
+(defun block-from-guest (c b offset ea bytes)
+  (declare (type card c) (type u32 b offset ea bytes))
+  (let ((place (block-place c b)))
+    (declare (type u64 place))
+    (when (or (= place 0) (> (+ (wrap 64 offset) (wrap 64 bytes)) (wrap 64 (block-bytes c b))))
+      (return-from block-from-guest 0))
+    (host-d3dkmt-copy-from-guest (+ place (wrap 64 offset)) ea bytes)
+    1))
+(defun block-to-guest (c b offset ea bytes)
+  (declare (type card c) (type u32 b offset ea bytes))
+  (let ((place (block-place c b)))
+    (declare (type u64 place))
+    (when (or (= place 0) (> (+ (wrap 64 offset) (wrap 64 bytes)) (wrap 64 (block-bytes c b))))
+      (return-from block-to-guest 0))
+    (host-d3dkmt-copy-to-guest ea (+ place (wrap 64 offset)) bytes)
+    1))
 
 (defun fence-next (c kind)
   "one queue takes every kind of work here, and counts them together"
@@ -170,5 +186,4 @@
 (defun wait-reason (c)
   (declare (type card c)) (cd-status c))
 
-(gpucard:lacks "NVIDIA on Windows" block-share block-take fence-share card-screen block-from-guest block-to-guest
-               block-of-guest)
+(gpucard:lacks "NVIDIA on Windows" block-share block-take fence-share card-screen block-of-guest)

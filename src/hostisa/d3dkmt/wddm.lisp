@@ -596,6 +596,20 @@
         (dotimes (i bytes)
           (setf (aref vec (+ off i)) (aref *d3dkmt-ref-arg* (+ arg-off i)))))))
   nil)
+(defhost host-d3dkmt-copy-from-guest ((dst-cpu-va u64) (ea u32) (bytes u32)) nil
+  (let ((me (d3dkmt-ref-sysmem-entry dst-cpu-va bytes)))
+    (when me
+      (let ((off (- dst-cpu-va (second me))) (vec (third me)))
+        (dotimes (i bytes)
+          (setf (aref vec (+ off i)) (mem-read 8 (wrap 32 (+ ea i)) :le))))))
+  nil)
+(defhost host-d3dkmt-copy-to-guest ((ea u32) (src-cpu-va u64) (bytes u32)) nil
+  (let ((me (d3dkmt-ref-sysmem-entry src-cpu-va bytes)))
+    (when me
+      (let ((off (- src-cpu-va (second me))) (vec (third me)))
+        (dotimes (i bytes)
+          (mem-write 8 (wrap 32 (+ ea i)) (aref vec (+ off i)) :le)))))
+  nil)
 (defhost host-d3dkmt-current-pid () u32
   (if (not (eq *d3dkmt-ref-mode* :none)) 1234 0))
 (defhost host-d3dkmt-submit-command ((commands-va u64) (command-len u32) (flags u32) (hcontext u32)

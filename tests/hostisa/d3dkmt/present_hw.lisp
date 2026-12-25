@@ -239,6 +239,18 @@
                    (= (mem-read 32 (+ #x200000 (* (+ (* 159 128) 127) 4)) :le) #xFF224466)
                    (= *nv-gpu-draws* 3))
         (setq ok 0))
+      ;; 4b. Direct gpucard block-from-guest / block-to-guest round-trip + OOB check on RTX 4090
+      (mem-write 32 #x220000 #xCAFE1234 :le)
+      (mem-write 32 #x220004 #xBEEF5678 :le)
+      (mem-write 32 #x220100 0 :le)
+      (mem-write 32 #x220104 0 :le)
+      (unless (and (= (block-from-guest +nv-card+ (present-nv-buf) (present-nv-buf-off) #x220000 8) 1)
+                   (= (block-to-guest +nv-card+ (present-nv-buf) (present-nv-buf-off) #x220100 8) 1)
+                   (= (mem-read 32 #x220100 :le) #xCAFE1234)
+                   (= (mem-read 32 #x220104 :le) #xBEEF5678)
+                   (= (block-from-guest +nv-card+ (present-nv-buf) (block-bytes +nv-card+ (present-nv-buf)) #x220000 4) 0)
+                   (= (block-to-guest +nv-card+ (present-nv-buf) (block-bytes +nv-card+ (present-nv-buf)) #x220100 4) 0))
+        (setq ok 0))
       ;; 5. Video mode / frame sync / picture / show / close
       (present-video-mode 1280 720 16 9)
       (unless (and (= *nv-video-w* 1280) (= *nv-video-h* 720)

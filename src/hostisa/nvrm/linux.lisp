@@ -640,6 +640,14 @@
   (let ((b (cdr (assoc map *nvrm-ref-maps* :test #'=))))
     (when b (dotimes (i bytes) (setf (aref b (+ dst-off i)) 0))))
   nil)
+(defhost host-nvrm-map-from-guest ((map u32) (dst-off u64) (ea u32) (bytes u32)) nil
+  (let ((b (cdr (assoc map *nvrm-ref-maps* :test #'=))))
+    (when b (dotimes (i bytes) (setf (aref b (+ dst-off i)) (mem-read 8 (wrap 32 (+ ea i)) :le)))))
+  nil)
+(defhost host-nvrm-map-to-guest ((map u32) (src-off u64) (ea u32) (bytes u32)) nil
+  (let ((b (cdr (assoc map *nvrm-ref-maps* :test #'=))))
+    (when b (dotimes (i bytes) (mem-write 8 (wrap 32 (+ ea i)) (aref b (+ src-off i)) :le))))
+  nil)
 (defhost host-nvrm-fence () nil nil)
 (defhost host-nvrm-errno () s32 *nvrm-ref-errno*)
 (defhost host-nvrm-say-errno ((e s32)) nil

@@ -94,6 +94,7 @@
     #:host-nvrm-map-write32 #:host-nvrm-map-write64
     #:host-nvrm-map-read32 #:host-nvrm-map-read64
     #:host-nvrm-map-write-arg #:host-nvrm-map-read-arg #:host-nvrm-map-zero
+    #:host-nvrm-map-from-guest #:host-nvrm-map-to-guest
     #:host-nvrm-fence
     #:host-nvrm-errno #:host-nvrm-say-errno #:host-nvrm-now-ns
     ;; Linux /dev/nvidia* client state and operations
