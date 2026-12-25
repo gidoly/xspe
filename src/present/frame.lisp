@@ -561,9 +561,21 @@
            (,fn (logand ,reason 7)))
         nil)))
 
+(declaim (type u8 *present-vk-flushing-wb* *present-ssbo-staging*))
+(defparameter *present-vk-flushing-wb* 0)
+(defparameter *present-ssbo-staging* 0)
+
+(declaim (notinline present-before-flush))
+(defun present-before-flush (p)
+  "Optional machine hook called before PRESENT-FLUSH / PRESENT-FRAME-END submits and switches slots."
+  (declare (type present p) (ignorable p))
+  nil)
+
 (defun present-frame-end (p image)
   "end the frame and show IMAGE (0: black) in its place (PRESENT-PLACE); the window's close is noted"
   (declare (type present p) (type u32 image))
+  (when (and (= *present-vk-flushing-wb* 0) (> (gfx-win-wb-count) 0))
+    (present-before-flush p))
   (present-frame p)
   (present-materialize-clears p 0)
   (present-end-pass-raw p 0)
@@ -583,6 +595,8 @@
 (defun present-flush (p)
   "submit what the frame recorded without showing it; the next command begins a frame on the next slot"
   (declare (type present p))
+  (when (and (= *present-vk-flushing-wb* 0) (> (gfx-win-wb-count) 0))
+    (present-before-flush p))
   (unless (= (pr-cb p) 0)
     (present-materialize-clears p 0)
     (present-end-pass-raw p 0)

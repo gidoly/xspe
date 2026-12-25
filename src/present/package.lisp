@@ -24,6 +24,7 @@
     #:gfx-win-wb-span #:gfx-win-wb-span-range #:gfx-win-wb-extract-range
     #:gfx-win-sel-addr #:gfx-win-sel-size #:gfx-win-sel-off
     #:gfx-win-wb-overlaps-p #:gfx-win-wb-stats-reset #:gfx-win-wb-note-dispatch #:gfx-win-wb-stats
+    #:present-vk-flush-win-wb #:present-before-flush #:*present-ssbo-staging*
     #:gfx-win-wb-note-direct-bind #:gfx-win-wb-direct-stats #:gfx-paged-wb-wmem
     #:*gfx-rt-mip-offs* #:gfx-rt-mip-offs-reset #:gfx-rt-mip-offs-set #:gfx-rt-mip-offs-get #:gfx-rt-mip-offs-count
     #:define-present-skip #:present-valid-viewport-p #:present-set-sampler

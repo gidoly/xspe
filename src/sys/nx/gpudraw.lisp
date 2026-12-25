@@ -152,13 +152,44 @@
     key))
 
 ;; the upload space at AT := BYTES from GPU address GVA, coalesced across contiguous pages (zeroed where unmapped)
+(defun mx-vk-flush-comp-wb (p)
+  "Flush pending GPU-resident Vulkan compute storage windows back to guest WMEM in one coalesced readback."
+  (declare (type present:present p))
+  (let ((n (present:gfx-win-wb-count)))
+    (declare (type (unsigned-byte 32) n))
+    (when (and p (/= (present:pr-open p) 0) (> n 0))
+      (let ((lo (present:present-vk-flush-win-wb p)))
+        (declare (type (unsigned-byte 32) lo))
+        (present:gfx-win-wb-reset)
+        (unless (= lo #xFFFFFFFF)
+          (dotimes (i n)
+            (let ((gva (present:gfx-win-wb-addr i))
+                  (sz (present:gfx-win-wb-size i))
+                  (rel (- (present:gfx-win-wb-off i) lo)))
+              (declare (type (unsigned-byte 64) gva) (type (unsigned-byte 32) sz rel))
+              (present:gfx-paged-wb-wmem gva rel sz gmmu-translate mx-unmapped 39 present:host-vkp-wb-to-wmem)
+              (present:present-stage-invalidate-range gva sz)
+              (present:present-cbuf-invalidate-range gva sz)
+              (mx-wrote gva sz)))))))
+  nil)
+
+(defun present::present-before-flush (p)
+  (declare (type present:present p))
+  (mx-vk-flush-comp-wb p)
+  nil)
+
 (defun present::present-guest-put (at gva bytes)
   (declare (type (unsigned-byte 32) at bytes) (type (unsigned-byte 64) gva))
+  (when (and (= present:*present-ssbo-staging* 0)
+             present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
+    (mx-vk-flush-comp-wb present:*present*))
   (present:present-paged-put-wmem at gva bytes gmmu-translate mx-unmapped 39))
 
 ;; *PRESENT-IDX-SCRATCH* at 0 := BYTES from GPU address GVA, coalesced by physical page (zeroed where no page is)
 (defun present::present-guest-get (gva bytes)
   (declare (type (unsigned-byte 32) bytes) (type (unsigned-byte 64) gva))
+  (when (and present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
+    (mx-vk-flush-comp-wb present:*present*))
   (present:present-paged-get-wmem gva bytes gmmu-translate mx-unmapped 39))
 
 ;; the block linear layout's detile shader: (x y z) and the layout's words WB H BH BD
@@ -187,6 +218,8 @@
 (defun mx-wrote (gva bytes)
   "an engine's or CPU flush's write: invalidate textures, staged buffers, constant blocks, and any cached render target over [GVA, GVA + BYTES)"
   (declare (type (unsigned-byte 64) gva bytes))
+  (when (and present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
+    (mx-vk-flush-comp-wb present:*present*))
   (present:texcache-wrote gva bytes)
   (when (and (> (present::tcx-count present::*texcache*) 0) (= *mx-tex-bloom-n* 0))
     (mx-vk-tex-bloom-sync))
@@ -213,7 +246,7 @@
   (when (= remapped 1) (setq present::*texcache-all-due* 1))
   nil)
 
-(defun mx-before-read (gva bytes)
+(defun mx-vk-sync-rt-before-read (gva bytes)
   "flush any pending upload invalidation and any dirty render target overlapping [GVA, GVA + BYTES) back to guest memory"
   (declare (type (unsigned-byte 64) gva bytes))
   (mx-i2m-flush-all)
@@ -222,6 +255,14 @@
                (/= (present:rtcache-dirty-p) 0)
                (/= (mx-rt-bloom-hit-p gva bytes) 0))
       (mx-vk-sync-targets p gva bytes 1)))
+  nil)
+
+(defun mx-before-read (gva bytes)
+  "flush any overlapping GPU-resident compute writebacks, pending upload invalidations, and dirty render targets"
+  (declare (type (unsigned-byte 64) gva bytes))
+  (when (and present:*present* (> bytes 0) (= (present:gfx-win-wb-overlaps-p gva bytes) 1))
+    (mx-vk-flush-comp-wb present:*present*))
+  (mx-vk-sync-rt-before-read gva bytes)
   nil)
 
 (defun mx-flush-targets ()
@@ -235,8 +276,10 @@
   nil)
 
 (defun mx-flush-all-targets ()
-  "flush pending upload invalidation and all dirty render targets (including GPU-resident pools) back to guest memory"
+  "flush pending upload invalidation, GPU-resident compute writebacks, and all dirty render targets back to guest memory"
   (mx-i2m-flush-all)
+  (when present:*present*
+    (mx-vk-flush-comp-wb present:*present*))
   (present:texcache-signal)
   (present:present-rt-tmemo-invalidate)
   (let ((p present:*present*))

@@ -1353,10 +1353,28 @@
 (defvar *present-vk-cs-gfx* (make-gfx))
 (defvar *present-vk-cs-pc* (make-pair-cache))
 
+(defun present-vk-flush-win-wb (p)
+  "Coalesce and read back all pending GPU-resident Vulkan compute writeback windows into P.wb_buf -> base offset or #xFFFFFFFF."
+  (declare (type present p))
+  (when (= (gfx-win-wb-count) 0)
+    (return-from present-vk-flush-win-wb #xFFFFFFFF))
+  (multiple-value-bind (lo hi) (gfx-win-wb-span)
+    (declare (type u32 lo hi))
+    (when (<= hi lo)
+      (return-from present-vk-flush-win-wb #xFFFFFFFF))
+    (setq *present-vk-flushing-wb* 1)
+    (let ((rc (host-vkp-read-upload lo (- hi lo))))
+      (declare (type s32 rc))
+      (present-flush p)
+      (host-vkp-wait)
+      (setq *present-vk-flushing-wb* 0)
+      (if (= rc 0) lo #xFFFFFFFF))))
+
 (defun present-compute-dispatch (p cs-handle gx gy gz cb-mask cb-addrs cb-sizes va-limit has-ssbo has-tex
                                  &optional (win-written 0))
   "Dispatch cached SPIR-V compute module CS-HANDLE over (GX, GY, GZ) workgroups with CBs c[0..7] and SSBOs -> 1/0.
-   When HAS-SSBO /= 0 and WIN-WRITTEN /= 0, copies the written upload span to the writeback buffer and waits."
+   Written SSBO windows stay GPU-resident in the upload ring across dispatches and 3D draws, flushed lazily
+   via PRESENT-VK-FLUSH-WIN-WB on CPU read/write or before slot switch."
   (declare (type present p) (type u64 cs-handle va-limit) (type u32 gx gy gz cb-mask has-ssbo has-tex win-written)
            (type (simple-array (unsigned-byte 64) (8)) cb-addrs)
            (type (simple-array (unsigned-byte 32) (8)) cb-sizes))
@@ -1396,15 +1414,8 @@
           (setf (vgx-dispatches *vkgfx*) (+ (vgx-dispatches *vkgfx*) 1)))
         (maybe-prof-dispatch)
         (gfx-win-wb-note-dispatch (if (and (/= has-ssbo 0) (/= win-written 0)) 1 0))
-        (when (and (/= has-ssbo 0) (/= win-written 0) (> (gfx-win-wb-count) 0))
-          (multiple-value-bind (lo hi) (gfx-win-wb-span)
-            (declare (type u32 lo hi))
-            (when (> hi lo)
-              (if (= (host-vkp-read-upload lo (- hi lo)) 0)
-                  (progn (present-flush p) (host-vkp-wait))
-                  (progn (gfx-win-wb-reset)
-                         (present-flush p)
-                         (host-vkp-wait))))))
+        (when (and (/= has-ssbo 0) (/= win-written 0))
+          (present-cbuf-invalidate))
         1))))
 
 ;;; ---- packed-vec4 batch, CPU-decoded RGBA8 textures & 2-MRT copy pass (envgx & fixed-function) ---

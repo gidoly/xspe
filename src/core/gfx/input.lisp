@@ -54,8 +54,14 @@
 
 (defun present-stage (p address bytes)
   "BYTES at guest ADDRESS into the upload space -> its offset, or #xFFFFFFFF when not staged.
-   Reuses a previously staged upload offset in the same upload epoch when valid and not invalidated."
+   Directly binds GPU-resident compute writeback windows when covered; otherwise reuses a previously staged
+   upload offset in the same upload epoch when valid and not invalidated."
   (declare (type present p) (type u64 address) (type u32 bytes))
+  (let ((goff (gfx-win-wb-locate address bytes)))
+    (declare (type u32 goff))
+    (unless (= goff #xFFFFFFFF)
+      (gfx-win-wb-note-direct-bind bytes)
+      (return-from present-stage goff)))
   (multiple-value-bind (hit slot) (present-bufcache-lookup p address bytes)
     (declare (type u32 hit slot))
     (unless (= hit #xFFFFFFFF)
