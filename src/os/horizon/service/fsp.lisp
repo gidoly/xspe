@@ -388,7 +388,14 @@
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 201 "OpenDataStorageByProgramId"
   :args ((program-id "nn::ncm::ProgramId"))
   :out-objects ((storage "nn::fssrv::sf::IStorage"))
-  (if (/= program-id *npdm-title*) rc-fs-target-not-found (fsp-give-storage storage)))
+  (cond ((= program-id *npdm-title*) (fsp-give-storage storage))
+        ((< (fw-find program-id) +fw-max+)
+         (let ((s (fsp-give-sysdata program-id)))
+           (declare (type u32 s))
+           (cond ((= s 0) rc-out-of-handles)
+                 ((= s #xFFFFFFFF) rc-fs-target-not-found)
+                 (t (setq storage s) rc-ok))))
+        (t rc-fs-target-not-found)))
 
 (defipc-command "nn::fssrv::sf::IFileSystemProxy" 202 "OpenDataStorageByDataId"
   :args ((data-id "nn::ncm::DataId") (storage-id "nn::ncm::StorageId"))

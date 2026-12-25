@@ -33,6 +33,7 @@
 (defconstant +sd-miimodel+ 1)
 (defconstant +sd-empty+ 2)
 (defconstant +sd-ngword2+ 3)
+(defconstant +sd-fw-base+ 16) ; +sd-fw-base+ + idx -> firmware archive idx (loader/firmware.lisp)
 (defconstant +sd-files-max+ 64)
 (defconstant +ngword2-files+ 52)
 (defconstant +ngword2-ac-count+ 51)
@@ -202,9 +203,14 @@
           image))))
 
 (defun sysdata-open (data-id)
-  "the system data DATA-ID's image made if it is not yet -> +SD-MIIMODEL+, +SD-NGWORD2+, or +SD-EMPTY+, or +SD-NONE+
-   when the staging area has no room for it (said)"
+  "the system data DATA-ID's image made if it is not yet -> +SD-FW-BASE+ + idx when provided by --firmware,
+   else +SD-MIIMODEL+, +SD-NGWORD2+, or +SD-EMPTY+, or +SD-NONE+ when the staging area has no room for it (said)"
   (declare (type u64 data-id))
+  (let ((fw (fw-find data-id)))
+    (declare (type u32 fw))
+    (when (< fw +fw-max+)
+      (say 1 "fs: the system data " (hex data-id 16) " is from firmware (" (udec (fw-romfs-size fw)) " bytes)")
+      (return-from sysdata-open (+ +sd-fw-base+ fw))))
   (cond ((= data-id +sysdata-miimodel+)
          (when (= *sd-image* 0)
            (setq *sd-image* (sd-build +sd-miimodel+))
@@ -229,15 +235,18 @@
 
 (defun sysdata-size (which)
   (declare (type u32 which))
-  (cond ((= which +sd-miimodel+) *sd-size*)
+  (cond ((>= which +sd-fw-base+) (fw-romfs-size (- which +sd-fw-base+)))
+        ((= which +sd-miimodel+) *sd-size*)
         ((= which +sd-ngword2+) *sd-ngword2-size*)
         (t *sd-empty-size*)))
 
 (defun sysdata-read (which off dst size)
   "SIZE bytes at OFF of the image WHICH (inside it) to the wide space at DST"
   (declare (type u32 which) (type u64 off dst size))
-  (let ((base (cond ((= which +sd-miimodel+) *sd-image*)
-                    ((= which +sd-ngword2+) *sd-ngword2*)
-                    (t *sd-empty*))))
-    (declare (type u32 base))
-    (copy-to-wide (+ base (wrap 32 off)) dst size)))
+  (if (>= which +sd-fw-base+)
+      (fw-read-wide (- which +sd-fw-base+) off dst size)
+      (let ((base (cond ((= which +sd-miimodel+) *sd-image*)
+                        ((= which +sd-ngword2+) *sd-ngword2*)
+                        (t *sd-empty*))))
+        (declare (type u32 base))
+        (copy-to-wide (+ base (wrap 32 off)) dst size))))

@@ -160,7 +160,10 @@
 (defun set-firmware-version (a size)
   (declare (type (unsigned-byte 64) a size))
   (when (/= a 0)
-    (dotimes (i (min size 256)) (ww8 (+ a i) (set-firmware-byte i))))
+    (fw-scan)
+    (if (= *fw-version-loaded* 1)
+        (dotimes (i (min size 256)) (ww8 (+ a i) (aref *fw-version-bytes* i)))
+        (dotimes (i (min size 256)) (ww8 (+ a i) (set-firmware-byte i)))))
   nil)
 
 (defconstant +nickname+ #x65707378)   ; "xspe"

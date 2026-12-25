@@ -35,13 +35,14 @@
 
 (declaim (type u64 *opt-tv-resolution*))
 (defparameter *opt-tv-resolution* 0)          ; 0 1080, 1 2160
-(declaim (type u32 *opt-keys* *opt-title-keys* *opt-update* *opt-mod* *opt-mods-dir* *opt-save*))
+(declaim (type u32 *opt-keys* *opt-title-keys* *opt-update* *opt-mod* *opt-mods-dir* *opt-save* *opt-firmware*))
 (defparameter *opt-keys* arg-none)
 (defparameter *opt-title-keys* arg-none)
 (defparameter *opt-update* arg-none)
 (defparameter *opt-mod* arg-none)
 (defparameter *opt-mods-dir* arg-none)
 (defparameter *opt-save* arg-none)
+(defparameter *opt-firmware* arg-none)
 (declaim (type u64 *opt-ldn-addr*))
 (defparameter *opt-ldn-addr* 0)               ; 0 iface, 1 loop
 (declaim (type u64 *opt-hook-verify*))
@@ -54,6 +55,7 @@
   (:path "--mod" *opt-mod* "DIR" "a mod folder (exefs/, romfs/) laid over the game's ExeFS and extracted RomFS; repeatable, later wins")
   (:path "--mods-dir" *opt-mods-dir* "DIR" "a parent folder of mod subdirectories (ScarletNX mods/ layout), applied in sorted order")
   (:path "--save" *opt-save* "DIR" "save data root directory (default: /nx/save)")
+  (:path "--firmware" *opt-firmware* "DIR" "firmware directory (registered .nca archives, system/archives/<id>.romfs, or fonts/)")
   (:word "--tv-resolution" *opt-tv-resolution* "R" "the picture am tells the game the TV in the dock shows: 1080 (1920x1080) or 2160 (3840x2160) (default 1080)" ("1080" "2160"))
   (:flag "--hook-verify" *opt-hook-verify* "each call of a hook that says what it may touch, the C library's first, runs the program's own code too: the differences and how many calls agreed; the threads on the deterministic scheduler")
   (:word "--ldn-addr" *opt-ldn-addr* "WHERE" "the address of local play (ldn) on --net lan and host: iface, the host's interface's (127.0.0.N when it has none); loop, 127.0.0.N, the first N that no other console on this host has, for several consoles on one host (default iface)" ("iface" "loop")))
@@ -152,10 +154,12 @@
         fmt-e-io
         (let* ((u (stage-path-arg *opt-update*)) (un *path-arg-len*)
                (sv (stage-path-arg *opt-save*)) (svn *path-arg-len*)
+               (fw (stage-path-arg *opt-firmware*)) (fwn *path-arg-len*)
                (k (stage-path-arg *opt-keys*)) (kn *path-arg-len*)
                (tk (stage-path-arg *opt-title-keys*)) (tn *path-arg-len*))
-          (declare (type u32 u un sv svn k kn tk tn))
+          (declare (type u32 u un sv svn fw fwn k kn tk tn))
           (dump-options u un k kn tk tn)
+          (fw-set-dir fw fwn)
           (ounce-apply-mod-options)
           (when (> svn 0) (ounce-apply-save sv svn))
           (let ((r (program-load-image p n)))

@@ -24,7 +24,7 @@
     #:+romfs-built+ #:+romfs-dump+
     #:*romfs-dirs* #:*romfs-files* #:*romfs-meta-size* #:*romfs-data-off* #:*romfs-gen*
     ;; the system data by its id (sysdata.lisp)
-    #:sysdata-open #:sysdata-size #:sysdata-read #:sysdata-reset #:+sd-none+ #:+sd-miimodel+ #:+sd-empty+ #:+sd-ngword2+
+    #:sysdata-open #:sysdata-size #:sysdata-read #:sysdata-reset #:+sd-none+ #:+sd-miimodel+ #:+sd-empty+ #:+sd-ngword2+ #:+sd-fw-base+
     ;; the file systems of folders, their files and directories (files.lisp)
     #:fss-max #:file-max #:dir-max #:fs-none #:fss-open-save #:fss-open-save-ro #:fss-open-sd #:fss-close
     #:fss-commit #:fss-delete-save #:fss-delete-save-by-id #:fss-save-exists-p #:fss-save-size #:fs-set-save-root

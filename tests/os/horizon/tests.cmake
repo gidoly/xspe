@@ -471,6 +471,10 @@ xspe_eval_test(horizon_layeredfs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_a
 # empty archive for another id; lowered only (the MiiModel takes minutes evaluated)
 xspe_lower_run(lower_horizon_sysdata horizon_sysdata ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc}
     ${hz_kernel_ipc} ${hz_t}/sysdata.lisp NO_ECL)
+# user-supplied firmware archives (src/os/horizon/loader/firmware.lisp): registered .nca, system/archives/<id>.romfs,
+# fonts/*.{bfttf,ttf}, SystemVersion, library applets, and fallback behavior via fsp-srv, pl:u, and set:sys
+xspe_eval_test(horizon_firmware ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
+    ${hz_t}/ipcmsg.lisp ${hz_t}/svcmsg.lisp ${hz_t}/firmware.lisp)
 # a RomFS of more than 4096 files, its tables sized when the folder is read
 xspe_eval_test(horizon_fs_big ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${hz_t}/fsbig.lisp)

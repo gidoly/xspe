@@ -46,6 +46,14 @@
     ;; dump.lisp); *NCA-KEY* and *TIK-KEY* hold keys, which a save state leaves out
     #:host-nx-keys-path #:*ref-nx-keys-paths* #:*nca-key* #:*tik-key* #:dump-options #:dump-romfs-read
     #:*program-dump* #:*dump-romfs* #:*dump-romfs-size*
+    ;; firmware archives (loader/firmware.lisp)
+    #:+fw-max+ #:+fw-id-errormessage+ #:+fw-id-miimodel+ #:+fw-id-systemversion+ #:+fw-id-ngword+
+    #:+fw-id-timezone+ #:+fw-id-font-ext+ #:+fw-id-font-std+ #:+fw-id-font-kr+ #:+fw-id-font-tc+
+    #:+fw-id-font-sc+ #:+fw-id-font-ext-sc+ #:+fw-id-font-ext2+ #:+fw-id-ngword2+
+    #:*fw-dir-len* #:*fw-count* #:*fw-key* #:*fw-found-off* #:*fw-found-size*
+    #:*fw-version-loaded* #:*fw-version-bytes*
+    #:fw-reset #:fw-set-dir #:fw-scan #:fw-entry-count #:fw-find #:fw-romfs-size
+    #:fw-read-flat #:fw-read-wide #:fw-romfs-find-file #:fw-load-font
     #:*nro-romfs-off* #:*nro-romfs-size* #:*nro-path* #:*nro-path-len* #:nro-path-max
     #:*nro-sd-path* #:*nro-sd-path-len* #:nro-derive-sd-path
     ;; programs (loader/program.lisp)

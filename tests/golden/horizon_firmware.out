@@ -1,0 +1,79 @@
+
+---- Part 1: fallback without --firmware
+ConnectToNamedPort "sm:": 0, handle 8000
+sm GetServiceHandle fsp-srv: 0
+fs: provided synthesized NgWord2 system archive 0100000000000823 (5524 bytes)
+OpenDataStorageByDataId NgWord2 (fallback): 0 handles 18002
+NgWord2 GetSize (fallback): 0 00001594 00000000
+ok: NgWord2 fallback has synthesized RomFS
+fs: the system data 010000000000080E is none the kit has: an archive with no file
+OpenDataStorageByDataId TimeZoneBinary (fallback): 0 handles 20003
+TimeZoneBinary GetSize (fallback): 0 00000200 00000000
+ok: TimeZoneBinary fallback is empty RomFS (0x200 bytes)
+sm GetServiceHandle pl:u: 0
+pl:u GetSize 0 (fallback): 0 0000000A
+ok: FontStandard fallback size
+sm GetServiceHandle set:sys: 0
+set:sys GetFirmwareVersion (fallback): 0
+ok: FirmwareVersion fallback is 12.1.0
+
+---- Part 2: loaded firmware (/fw)
+ConnectToNamedPort "sm:": 0, handle 8000
+firmware: loaded SystemVersion (0100000000000809)
+firmware: indexed 6 archives
+ok: firmware scan indexed 6 archives (including encrypted NCA3)
+sm GetServiceHandle fsp-srv: 0
+fs: the system data 0100000000000801 is from firmware (528 bytes)
+OpenDataStorageByDataId ErrorMessage (encrypted NCA3): 0 handles 18002
+ErrorMessage GetSize (encrypted NCA3): 0 00000210 00000000
+ok: ErrorMessage size matches encrypted NCA3 RomFS
+IStorage::Read off=512 n=8: 0
+ok: ErrorMessage payload decrypted from encrypted NCA3
+fs: the system data 0100000000000802 is from firmware (528 bytes)
+OpenDataStorageByDataId MiiModel (firmware NCA): 0 handles 20003
+MiiModel GetSize (firmware): 0 00000210 00000000
+ok: MiiModel size matches firmware NCA RomFS
+IStorage::Read off=512 n=8: 0
+ok: MiiModel payload matches firmware NCA
+fs: the system data 010000000000080E is from firmware (528 bytes)
+OpenDataStorageByDataId TimeZoneBinary (system/archives): 0 handles 28004
+TimeZoneBinary GetSize (firmware): 0 00000210 00000000
+ok: TimeZoneBinary size matches extracted RomFS
+IStorage::Read off=512 n=8: 0
+ok: TimeZoneBinary payload matches extracted RomFS
+fs: provided synthesized NgWord2 system archive 0100000000000823 (5524 bytes)
+OpenDataStorageByDataId NgWord2 (fallback when absent): 0 handles 30005
+NgWord2 GetSize (fallback): 0 00001594 00000000
+ok: NgWord2 still falls back to synthesized RomFS
+fs: the system data 0100000000001008 is from firmware (528 bytes)
+OpenDataStorageByProgramId Applet (firmware NCA): 0 handles 38006
+Applet GetSize (firmware): 0 00000210 00000000
+ok: Applet size matches firmware Program NCA RomFS
+IStorage::Read off=512 n=8: 0
+ok: Applet payload matches firmware Program NCA
+sm GetServiceHandle pl:u: 0
+pl: shared font 0 loaded from firmware (12 bytes)
+pl: shared font 4 loaded from firmware (14 bytes)
+pl: shared font 5 loaded from firmware (15 bytes)
+pl:u GetSize 0 (firmware): 0 0000000C
+pl:u GetSharedMemoryAddressOffset 0 (firmware): 0 00000008
+pl:u GetSize 1 (firmware): 0 0000000B
+pl:u GetSharedMemoryAddressOffset 1 (firmware): 0 0000001C
+pl:u GetSize 2 (firmware): 0 0000000B
+pl:u GetSharedMemoryAddressOffset 2 (firmware): 0 0000001C
+pl:u GetSize 3 (firmware): 0 0000000D
+pl:u GetSharedMemoryAddressOffset 3 (firmware): 0 00000030
+pl:u GetSize 4 (firmware): 0 0000000E
+pl:u GetSharedMemoryAddressOffset 4 (firmware): 0 00000048
+pl:u GetSize 5 (firmware): 0 0000000F
+pl:u GetSharedMemoryAddressOffset 5 (firmware): 0 00000060
+ok: font sizes: 0=NCA(12) 1=fallback(11) 2=alias1(11) 3=fallback(13) 4=ttf(14) 5=bfttf(15)
+ok: FontStandard bytes decrypted from firmware NCA .bfttf
+ok: FontStandard header magic & padded size
+ok: FontKorean bytes loaded from /fw/fonts/FontKorean.ttf
+ok: FontNintendoExtended 15-byte non-4B-aligned .bfttf decrypted with tail XOR
+sm GetServiceHandle set:sys: 0
+set:sys GetFirmwareVersion (firmware 18.1.0): 0
+ok: FirmwareVersion loaded from 0100000000000809
+requests with no body here: 0, to undeclared commands: 0
+[exit 0]
