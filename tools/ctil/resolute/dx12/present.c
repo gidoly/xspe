@@ -754,11 +754,15 @@ static void dx12p_state_to_enhanced_texture(D3D12_RESOURCE_STATES s, D3D12_BARRI
 
 static void flush_pending_barriers(void)
 {
+	static uint32_t k_eb = 0u, k_bar = 0u;
 	if (!P.recording || !P.cl || P.pending_barrier_n == 0u)
 		return;
 	CTIL_N(dx12_cmd_end_render_pass_if_active)(P.cl);
-	if (CTIL_N(host_dx12_on)(dx12_cap_hash("enhanced-barriers")) &&
-	    CTIL_N(host_dx12_on)(dx12_cap_hash("ID3D12GraphicsCommandList7::Barrier"))) {
+	if (!k_eb) {
+		k_eb = dx12_cap_hash("enhanced-barriers");
+		k_bar = dx12_cap_hash("ID3D12GraphicsCommandList7::Barrier");
+	}
+	if (CTIL_N(host_dx12_on)(k_eb) && CTIL_N(host_dx12_on)(k_bar)) {
 		D3D12_GLOBAL_BARRIER globals[DX12P_BARRIER_BATCH_MAX];
 		D3D12_BUFFER_BARRIER buffers[DX12P_BARRIER_BATCH_MAX];
 		D3D12_TEXTURE_BARRIER textures[DX12P_BARRIER_BATCH_MAX];

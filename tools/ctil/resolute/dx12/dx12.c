@@ -104,6 +104,14 @@ static const GUID DX12_IID_ID3D12PipelineLibrary1 = {
 };
 
 static Dx12Features g_dx12_features;
+#define DX12_ON_CACHE_CAP 256u
+#define DX12_ON_CACHE_MASK (DX12_ON_CACHE_CAP - 1u)
+static uint32_t g_dx12_on_gen = 1u;
+static uint32_t g_dx12_on_built_gen = 0u;
+static uint8_t g_dx12_on_off_set = 0u;
+static char g_dx12_on_off_buf[256];
+static uint32_t g_dx12_on_key[DX12_ON_CACHE_CAP];
+static uint8_t g_dx12_on_val[DX12_ON_CACHE_CAP]; /* 0 = empty, 1 = off, 2 = on */
 
 const Dx12Features *CTIL_N(dx12_features)(void)
 {
@@ -121,6 +129,7 @@ void CTIL_N(dx12_features_set)(const Dx12Features *features)
 		g_is_uma = 0;
 		g_is_cc_uma = 0;
 	}
+	g_dx12_on_gen++;
 }
 
 void CTIL_N(dx12_reset_architecture)(void)
@@ -129,6 +138,7 @@ void CTIL_N(dx12_reset_architecture)(void)
 	g_is_cc_uma = 0;
 	g_dx12_features.uma = 0;
 	g_dx12_features.cc_uma = 0;
+	g_dx12_on_gen++;
 }
 
 void CTIL_N(dx12_query_architecture)(ID3D12Device *dev)
@@ -139,6 +149,7 @@ void CTIL_N(dx12_query_architecture)(ID3D12Device *dev)
 	g_is_cc_uma = 0;
 	g_dx12_features.uma = 0;
 	g_dx12_features.cc_uma = 0;
+	g_dx12_on_gen++;
 	if (!dev)
 		return;
 	memset(&arch1, 0, sizeof arch1);
@@ -215,6 +226,7 @@ void CTIL_N(dx12_reset_features)(void)
 {
 	memset(&g_dx12_features, 0, sizeof g_dx12_features);
 	CTIL_N(dx12_reset_architecture)();
+	g_dx12_on_gen++;
 }
 
 void CTIL_N(dx12_query_features)(ID3D12Device *dev)
@@ -242,6 +254,7 @@ void CTIL_N(dx12_query_features)(ID3D12Device *dev)
 	size_t i;
 
 	memset(&g_dx12_features, 0, sizeof g_dx12_features);
+	g_dx12_on_gen++;
 	if (!dev) {
 		CTIL_N(dx12_reset_architecture)();
 		return;
@@ -580,28 +593,65 @@ static int dx12_feature_lookup(uint32_t key, uint32_t *out_supported)
 uint32_t CTIL_N(host_dx12_on)(uint32_t key)
 {
 	const char *off = CTIL_N(setting)("DX12_OFF");
-	const char *p = off;
-	uint32_t supported = 1u;
-	while (p && *p) {
-		const char *sep = strchr(p, ',');
-		size_t len = sep ? (size_t)(sep - p) : strlen(p);
-		if (len > 0) {
-			if (len > 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
-				char buf[32];
-				size_t copy = len < sizeof buf - 1 ? len : sizeof buf - 1;
-				memcpy(buf, p, copy);
-				buf[copy] = '\0';
-				if ((uint32_t)strtoul(buf, NULL, 16) == key)
-					return 0;
-			} else if (dx12_key_hash(p, len) == key) {
-				return 0;
-			}
+	uint8_t off_now = (off && *off) ? 1u : 0u;
+	uint32_t slot, step, res = 1u;
+	if (g_dx12_on_built_gen != g_dx12_on_gen || off_now != g_dx12_on_off_set ||
+	    (off_now && strncmp(off, g_dx12_on_off_buf, sizeof g_dx12_on_off_buf - 1) != 0)) {
+		memset(g_dx12_on_val, 0, sizeof g_dx12_on_val);
+		g_dx12_on_built_gen = g_dx12_on_gen;
+		g_dx12_on_off_set = off_now;
+		if (off_now) {
+			size_t n = strlen(off);
+			if (n >= sizeof g_dx12_on_off_buf)
+				n = sizeof g_dx12_on_off_buf - 1;
+			memcpy(g_dx12_on_off_buf, off, n);
+			g_dx12_on_off_buf[n] = '\0';
+		} else {
+			g_dx12_on_off_buf[0] = '\0';
 		}
-		p = sep ? sep + 1 : NULL;
 	}
-	if (dx12_feature_lookup(key, &supported))
-		return supported;
-	return 1;
+	slot = (key ^ (key >> 8) ^ (key >> 16)) & DX12_ON_CACHE_MASK;
+	for (step = 0u; step < DX12_ON_CACHE_CAP; step++) {
+		uint32_t idx = (slot + step) & DX12_ON_CACHE_MASK;
+		uint8_t v = g_dx12_on_val[idx];
+		if (v == 0u) {
+			const char *p = off;
+			uint32_t supported = 1u;
+			while (p && *p) {
+				const char *sep = strchr(p, ',');
+				size_t len = sep ? (size_t)(sep - p) : strlen(p);
+				if (len > 0) {
+					if (len > 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+						char buf[32];
+						size_t copy = len < sizeof buf - 1 ? len : sizeof buf - 1;
+						memcpy(buf, p, copy);
+						buf[copy] = '\0';
+						if ((uint32_t)strtoul(buf, NULL, 16) == key) {
+							res = 0u;
+							break;
+						}
+					} else if (dx12_key_hash(p, len) == key) {
+						res = 0u;
+						break;
+					}
+				}
+				p = sep ? sep + 1 : NULL;
+			}
+			if (res != 0u && dx12_feature_lookup(key, &supported))
+				res = supported;
+			g_dx12_on_key[idx] = key;
+			g_dx12_on_val[idx] = res ? 2u : 1u;
+			return res;
+		}
+		if (g_dx12_on_key[idx] == key)
+			return (v == 2u) ? 1u : 0u;
+	}
+	{
+		uint32_t supported = 1u;
+		if (dx12_feature_lookup(key, &supported))
+			return supported;
+	}
+	return 1u;
 }
 
 /* ---- DXIL runtime in-place signing via dxil.dll IDxcValidator ------------------------------ */

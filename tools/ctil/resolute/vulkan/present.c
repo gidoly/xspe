@@ -411,6 +411,8 @@ static struct {
 	VkDescriptorPool tex_pool[FRAMES_IN_FLIGHT];
 	/* what the device takes (host_vk_on): the keys turned off, the extensions it was made with */
 	uint32_t off[64], noff, prefer[64], nprefer, ext_on[32], next_on;
+	uint32_t vk_on_key[128];
+	uint8_t vk_on_val[128]; /* 0 = empty, 1 = off, 2 = on */
 	uint32_t no_format;     /* render targets asked for with format 0 */
 	VkBuffer up_buf[UPLOAD_CHUNKS];
 	VkDeviceMemory up_mem[UPLOAD_CHUNKS];
@@ -1556,6 +1558,7 @@ static void vk_bans_apply(void)
 	}
 #endif
 	P.noff = 0;
+	memset(P.vk_on_val, 0, sizeof P.vk_on_val);
 	P.nprefer = 0;
 	for (i = 0; i < sizeof vk_bans / sizeof vk_bans[0]; i++) {
 		const struct vk_ban *b = &vk_bans[i];
@@ -1672,21 +1675,44 @@ uint32_t CTIL_N(host_vk_limit_f32)(uint32_t index, uint32_t element)
 
 uint32_t CTIL_N(host_vk_on)(uint32_t key)
 {
-	uint32_t i;
+	uint32_t slot, step;
 	if (!P.open)
 		return 0;
-	for (i = 0; i < P.noff; i++)
-		if (P.off[i] == key)
-			return 0;
-	for (i = 0; i < sizeof known_extensions / sizeof known_extensions[0]; i++)
-		if (key_hash(known_extensions[i]) == key) {
-			uint32_t k;
-			for (k = 0; k < P.next_on; k++)
-				if (P.ext_on[k] == key)
-					return 1;
-			return 0;
+	slot = (key ^ (key >> 8) ^ (key >> 16)) & 127u;
+	for (step = 0u; step < 128u; step++) {
+		uint32_t idx = (slot + step) & 127u;
+		uint8_t v = P.vk_on_val[idx];
+		if (v == 0u) {
+			uint32_t i, res = 1u;
+			for (i = 0; i < P.noff; i++) {
+				if (P.off[i] == key) {
+					res = 0u;
+					break;
+				}
+			}
+			if (res != 0u) {
+				for (i = 0; i < sizeof known_extensions / sizeof known_extensions[0]; i++) {
+					if (key_hash(known_extensions[i]) == key) {
+						uint32_t k;
+						res = 0u;
+						for (k = 0; k < P.next_on; k++) {
+							if (P.ext_on[k] == key) {
+								res = 1u;
+								break;
+							}
+						}
+						break;
+					}
+				}
+			}
+			P.vk_on_key[idx] = key;
+			P.vk_on_val[idx] = res ? 2u : 1u;
+			return res;
 		}
-	return 1;
+		if (P.vk_on_key[idx] == key)
+			return (v == 2u) ? 1u : 0u;
+	}
+	return 1u;
 }
 
 static uint64_t pipe_cache_fnv1a(uint64_t h, const uint8_t *data, size_t n)
@@ -1909,6 +1935,7 @@ static int make_device(void)
 	kit_vk_rt_bans(key_off);
 #endif
 	P.next_on = 0;
+	memset(P.vk_on_val, 0, sizeof P.vk_on_val);
 	/* Query actual physical-device support before enabling optional core/extension features so
 	   vkCreateDevice never fails with VK_ERROR_FEATURE_NOT_PRESENT on a conforming GPU lacking an optional bit. */
 	memset(&qf2, 0, sizeof qf2);
