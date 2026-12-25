@@ -164,6 +164,7 @@
     (ftz cc) (rd cc) (rd ftz cc) (rd ftz abs-a cc)
     (signed cc rd) (cc src-signed dst-signed) (rd cc src-signed dst-signed) (bop pred-s-not)
     (fp32 rd2) (mode sat) (idx sat) (idx mode) (idx mode sat) (output size) (dyn size)
+    (ra rc) (ra size) (rc size) (ra rc size) (ra rc output) (ra rc output size)
     (aoffi ms) (lod aoffi) (lod array) (aoffi dc) (lod aoffi dc) (array dc) (lod array dc) (lod array aoffi dc)
     (array aoffi) (array aoffi dc) (array ms) (lod ms) (lod array ms) (lod aoffi ms) (lod array aoffi ms)
     (inv-a inv-b) (inv-a rd) (inv-b rd) (inv-a inv-b rd) (bf signed)
@@ -198,6 +199,6 @@
       hfma2-r hfma2-cr hfma2-rc hfma2-i hfma2-32i
       hset2-r hset2-c hset2-i hsetp2-r hsetp2-c hsetp2-i
       vadd vmnmx vabsdiff vmad vset vsetp vshl vshr
-      ldc ldg stg ldl stl lds sts al2p ald ast ipa isberd pixld
+      ldc ldg stg ldl stl lds sts al2p ald ast ipa isberd pixld out-r out-c out-i
       texs tlds tld4s tex tld tld4 txq txd tmml tex-b tld-b tld4-b txq-b txd-b tmml-b suld sust)
     "Host-neutral SM53 instruction list lowered by runtime shader translators (shared by SPIR-V and DXIL)."))

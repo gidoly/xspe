@@ -22,6 +22,10 @@
 (defvar *test-surf* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
 (declaim (type (simple-array (unsigned-byte 32) (64)) *test-surf*))
 
+(defun core:shade-input-v (word vertex)
+  (declare (type (unsigned-byte 32) word vertex))
+  (logior (ash (logand vertex #xFFFF) 16) (logand word #xFFFF)))
+
 (defun core::shade-tex-gather (k handle dim flags comp x y z ref)
   (declare (type (unsigned-byte 8) k dim flags comp)
            (type (unsigned-byte 32) handle x y z ref)
@@ -221,7 +225,13 @@
     (run1 cpu 'ast :rd 20 :ra 255 :rc 255 :offset #x70 :size 1)
     (want "ast.64 a[0x70]: a[0x74]" (aref (sm53-aout cpu) #x1d) #x40000000)
     (run1 cpu 'ald :rd 24 :ra 255 :rc 255 :offset #x70 :output 1 :size 0) (want "ald.o a[0x70]" (r 24) #x3F800000)
-    (run1 cpu 'ald :rd 24 :ra 255 :rc 1 :offset #x80 :size 0) (want "ald of a vertex: refused" (sm53-exc cpu) 3)
+    (run1 cpu 'ald :rd 24 :ra 255 :rc 1 :offset #x80 :size 0) (want "ald of a vertex: ok" (sm53-exc cpu) 0)
+    ;; ALD with Rd == Rc: vertex index must be read once before R24 is overwritten
+    (setr 24 1)
+    (run1 cpu 'ald :rd 24 :ra 255 :rc 24 :offset #x80 :size 1)
+    (want "ald rd==rc vtx 1 word 0" (r 24) #x00010020)
+    (want "ald rd==rc vtx 1 word 1" (r 25) #x00010021)
+    (run1 cpu 'ald :rd 24 :ra 255 :rc 1 :offset #x80 :output 1 :size 0) (want "ald.o of a vertex: refused" (sm53-exc cpu) 3)
     (run1 cpu 'ald :rd 24 :ra 255 :rc 255 :offset #x3FC :size 1) (want "ald past 0x3fc: refused" (sm53-exc cpu) 3)
     ;; IPA.html: the space's word; multiply mode times Rb; .SAT; the IDX form at Ra + attr
     (run1 cpu 'ipa :rd 25 :ra 255 :rb 255 :attr #x88 :mode 2 :pred-d 7) (want "ipa.constant a[0x88]" (r 25) #x40400000)
@@ -232,7 +242,9 @@
     (run1 cpu 'ipa :rd 25 :ra 255 :rb 255 :attr #x88 :sample 2 :pred-d 7) (want "ipa.offset a[0x88]" (r 25) #x40400000)
     (run1 cpu 'ipa :rd 25 :ra 255 :rb 255 :attr #x88 :sample 3 :pred-d 7) (want "ipa.sample3: refused" (sm53-exc cpu) 3)
     (run1 cpu 'ipa :rd 25 :ra 255 :rb 255 :attr #x80 :mode 3 :pred-d 7) (want "ipa.sc: refused" (sm53-exc cpu) 3)
-    (run1 cpu 'out-r :rd 25 :ra 255 :rb 255 :emit 1) (want "out.emit: refused" (sm53-exc cpu) 3)
+    (setr 25 #x1234)
+    (run1 cpu 'out-r :rd 25 :ra 255 :rb 255 :emit 1) (want "out.emit: ok" (sm53-exc cpu) 0)
+    (want "out.emit: rd=0" (r 25) 0)
     ;; S2R.html: the lane's number and masks from the lane, the others from SV; PIXLD.html: PIX
     (let ((c5 (make-sm53 :lane 5)))
       (setf (aref (sm53-sv c5) #x21) 7 (aref (sm53-pix c5) 1) #xF (aref (sm53-ain c5) (ash #x3f4 -2)) 2)

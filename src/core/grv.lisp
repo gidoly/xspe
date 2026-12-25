@@ -1922,7 +1922,9 @@
         (declare (type u8 k idx))
         (cond ((or (= k (gfx-code shade-slot vertex-id))
                    (= k (gfx-code shade-slot instance-id))
-                   (= k (gfx-code shade-slot front-facing)))
+                   (= k (gfx-code shade-slot front-facing))
+                   (= k (gfx-code shade-slot primitive-id))
+                   (= k (gfx-code shade-slot invocation-id)))
                1)
               ((and (= stage (gfx-code shade-stage vertex))
                     (= k (gfx-code shade-slot attribute))
@@ -1930,6 +1932,17 @@
                     (/= (logand (ash in-attr-types (- (* 2 idx))) 3) 0))
                1)
               (t 0)))))
+
+(defun grvxl-out-slot-klim (kind)
+  "Component count (1 scalar or 4 vec4) for stage output shade-slot KIND."
+  (declare (type u8 kind))
+  (if (or (= kind (gfx-code shade-slot depth))
+          (= kind (gfx-code shade-slot clip-distance))
+          (= kind (gfx-code shade-slot point-size))
+          (= kind (gfx-code shade-slot layer))
+          (= kind (gfx-code shade-slot viewport-index))
+          (= kind (gfx-code shade-slot primitive-id)))
+      1 4))
 
 (defun grvxl-tex-invalid-p (what dim mode flags frag int-p full-p)
   "1 when texture operation (WHAT 0=sample,1=fetch,2=gather,3=query,4=grad,5=lod) violates rules."
@@ -2011,6 +2024,84 @@
                 (member (fourth expr) '(2 3 4 :rtz :rup :rdn)))
            (list `(fcvt ,(second expr) ,(third expr) :rne ,@(cddddr expr))))))
 
+  (defun grv-gpu-float-kind-sig (name type params)
+    "Result and operand tile kinds (:f32/:u32/:bool) for float core:grv kind NAME."
+    (cond ((member name '("i2f" "u2f" "h2f") :test #'string=) (values :f32 '(:u32)))
+          ((string= name "f2h") (values :u32 '(:u32))) ((member name '("f2i" "f2u") :test #'string=) (values :u32 '(:f32)))
+          ((eq type :bool) (values :bool (mapcar (constantly :f32) params)))
+          (t (values :f32 (mapcar (constantly :f32) params)))))
+
+  (defun grvxl-modes (fenv)
+    "Float modes a module under FENV declares."
+    (append (and (eq (getf fenv :nan) :preserve) '(:nan-preserve))
+            (case (getf fenv :denorm) (:preserve '(:denorm-preserve)) (:flush '(:denorm-flush)))))
+
+  (defun grvxl-array-banks (decl max-banks &optional spv-p)
+    (let ((n (or (getf (cdr decl) :banks) (if spv-p 64 max-banks))))
+      (and (integerp n) (<= 1 n (if spv-p 64 18)) n)))
+
+  (defun grvxl-array-cost (decl &optional spv-p)
+    (cond (spv-p (if (getf (cdr decl) :storage) 30 1000000))
+          ((grvxl-array-banks decl 4) 4)
+          (t 1000000)))
+
+  (defun grvxl-float-op-p (key)
+    "True when operation KEY computes with or produces a float."
+    (destructuring-bind (op kind nargs) key
+      (declare (ignore nargs))
+      (or (member kind '(:f32 :f64))
+          (member op '(:fabs :fneg :fabs64 :fneg64 :fceil64 :frsq64))
+          (member op '("pack64" "trunc64" "hi64" "select64") :test #'equal)
+          (and (consp op) (eq (car op) :tex) (not (eq (second op) :query)))
+          (and (stringp op) (grv-kind-prop op :float) t))))
+
+  (defun grvxl-f32-exact-op-p (op)
+    "True when f32 operation OP preserves non-subnormal invariants without explicit FTZ."
+    (or (member op '(:fabs :fneg))
+        (member op '("select" "i2f" "u2f" "h2f" "ftrunc" "ffloor" "fceil" "fround") :test #'equal)))
+
+  (defun grvxl-combine-for (isa e combine)
+    "Under :any-nan, also combine RND with float modifiers so directed rounding lowers cleanly."
+    (if (and (eq (fourth e) :any-nan) (listp combine))
+        (let* ((pkg (symbol-package isa))
+               (extra (loop for names in '(("RND" "FMZ") ("RND" "NEG-B") ("RND" "SAT") ("RND" "NEG-C")
+                                           ("RND" "FTZ") ("RND" "NEG-A") ("RND" "ABS-A") ("RND" "ABS-B")
+                                           ("RND" "SIGNED") ("RND" "INT-RND")
+                                           ("RND" "FMZ" "NEG-B") ("RND" "FMZ" "SAT")
+                                           ("RND" "NEG-B" "SAT") ("RND" "NEG-B" "NEG-C")
+                                           ("RND" "FTZ" "SAT"))
+                            for syms = (mapcar (lambda (s) (find-symbol s pkg)) names)
+                            when (every #'identity syms) collect syms)))
+          (append combine extra))
+        combine))
+
+  (defvar *grv-gpu-window-tiles* nil)
+  (defvar *grv-gpu-window64-tiles* nil)
+
+  (defun grv-gpu-window-tiles ()
+    "Host-neutral 32-bit word-aligned global and per-invocation local loads/stores, barriers, and GS emit/cut."
+    (or *grv-gpu-window-tiles*
+        (setq *grv-gpu-window-tiles*
+              (list (list :op '(:window :load) :rkind :u32 :params '(addr) :okinds '(:u32) :lanes 1 :body '(le-mem 32 (logand (wrap 32 addr) #xFFFFFFFC)))
+                    (list :op '(:window :store) :rkind :effect :params '(addr value) :okinds '(:u32 :u32) :lanes 1 :body '(le-store 32 (logand (wrap 32 addr) #xFFFFFFFC) (wrap 32 value)))
+                    (list :op '(:window :store8) :rkind :effect :params '(addr value) :okinds '(:u32 :u32) :lanes 1 :body '(le-store 8 (wrap 32 addr) (wrap 8 value)))
+                    (list :op '(:window :store16) :rkind :effect :params '(addr value) :okinds '(:u32 :u32) :lanes 1 :body '(le-store 16 (wrap 32 addr) (wrap 16 value)))
+                    (list :op '(:window :local-load) :rkind :u32 :params '(addr) :okinds '(:u32) :lanes 1 :body '(smem-read 32 (logand (wrap 32 addr) #xFFFFFFFC) 14))
+                    (list :op '(:window :local-store) :rkind :effect :params '(addr value) :okinds '(:u32 :u32) :lanes 1 :body '(smem-write 32 (logand (wrap 32 addr) #xFFFFFFFC) (wrap 32 value) 14))
+                    (list :op '(:window :lds-load) :rkind :u32 :params '(addr) :okinds '(:u32) :lanes 1 :body '(smem-read 32 (logand (wrap 32 addr) #xFFFFFFFC) 16))
+                    (list :op '(:window :lds-store) :rkind :effect :params '(addr value) :okinds '(:u32 :u32) :lanes 1 :body '(smem-write 32 (logand (wrap 32 addr) #xFFFFFFFC) (wrap 32 value) 16))
+                    (list :op '(:window :barrier) :rkind :effect :params '() :okinds '() :lanes 1 :body '(smem-write 32 0 0 1))
+                    (list :op '(:window :gs-out) :rkind :effect :params '(stream flags) :okinds '(:u32 :u32) :lanes 1 :body '(smem-write 32 stream flags 2))))))
+
+  (defun grv-gpu-window64-tiles ()
+    "Host-neutral 64-bit global loads/stores (split 32-bit lo/hi + signed offset; 8/16-bit stores atomic)."
+    (or *grv-gpu-window64-tiles*
+        (setq *grv-gpu-window64-tiles*
+              (list (list :op '(:window :load64) :rkind :u32 :params '(lo hi off) :okinds '(:u32 :u32 :u32) :lanes 1 :body '(le-mem 32 (logand (wrap 64 (+ (logior (wrap 32 lo) (ash (wrap 32 hi) 32)) (sext 32 off))) #xFFFFFFFFFFFFFFFC)))
+                    (list :op '(:window :store64) :rkind :effect :params '(lo hi off value) :okinds '(:u32 :u32 :u32 :u32) :lanes 1 :body '(le-store 32 (logand (wrap 64 (+ (logior (wrap 32 lo) (ash (wrap 32 hi) 32)) (sext 32 off))) #xFFFFFFFFFFFFFFFC) (wrap 32 value)))
+                    (list :op '(:window :store64-8) :rkind :effect :params '(lo hi off value) :okinds '(:u32 :u32 :u32 :u32) :lanes 1 :body '(le-store 8 (wrap 64 (+ (logior (wrap 32 lo) (ash (wrap 32 hi) 32)) (sext 32 off))) (wrap 8 value)))
+                    (list :op '(:window :store64-16) :rkind :effect :params '(lo hi off value) :okinds '(:u32 :u32 :u32 :u32) :lanes 1 :body '(le-store 16 (wrap 64 (+ (logior (wrap 32 lo) (ash (wrap 32 hi) 32)) (sext 32 off))) (wrap 16 value)))))))
+
   (let ((syms '(*grv-kinds* grv-kind-list grv-kind-number defgrv-kind +grv-u32+ +grv-bool+ +grv-state+ +grv-tuple+
                 +grv-u64+ grv-kind-prop grv-kind-table grv-kind grv-kind-wide-p grv-kw-type grv-type-number grv-type-of
                 *grv-rules* grv-rule-active-p grv-rule-list grv-active-rule-list defgrv-rule grv-wildcard-p
@@ -2037,9 +2128,12 @@
                 grvxl-storage-at grvxl-table-at grvxl-bank-header grvxl-storage-word *grv-bank-n* grvxl-subword-store grvxl-guarded-store grvxl-guarded-local-store grvxl-local-load grvxl-local-form
                 grvxl-guarded-lds-store grvxl-guarded-image-store4 grvxl-emit-barrier grvxl-compute-id
                 define-grv-tables grvxl-window-load64 grvxl-window-store64
-                grvxl-corner-coord grvxl-in-i32-p
+                grvxl-corner-coord grvxl-in-i32-p grvxl-out-slot-klim
                 grvxl-tex-invalid-p grvxl-array-at-cbank
-                grv-daz-flushed-p grv-gpu-cost grv-gpu-i2f-alternatives grv-gpu-any-nan-rnd-relax)))
+                grv-daz-flushed-p grv-gpu-cost grv-gpu-i2f-alternatives grv-gpu-any-nan-rnd-relax
+                grv-gpu-float-kind-sig grvxl-modes grvxl-array-banks grvxl-array-cost
+                grvxl-float-op-p grvxl-f32-exact-op-p grvxl-combine-for
+                grv-gpu-window-tiles grv-gpu-window64-tiles)))
     (export syms :core)
     (when (find-package :isel)
       (export syms :isel))))

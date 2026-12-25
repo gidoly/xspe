@@ -191,7 +191,7 @@
     #:defisa #:f32-round-half-up #:f32-bits #:f64-bits #:find-insn #:find-isa #:guest-page #:host-mem-read128
     #:host-mem-read16 #:host-mem-read32 #:host-mem-read64 #:host-mem-read8 #:host-mem-write128
     #:host-mem-hash #:host-mem-zero #:host-mem-move #:host-mem-write16 #:host-mem-write32 #:host-mem-write64 #:host-mem-write8 #:host-newline
-    #:*guest-wide-memory* #:*wmem-layout* #:guest-wide-page #:wmem-read #:wmem-write #:smem-read #:smem-write #:host-wmem-reserve
+    #:*guest-wide-memory* #:*wmem-layout* #:guest-wide-page #:wmem-read #:wmem-write #:smem-read #:smem-write #:le-mem #:le-store #:host-wmem-reserve
     #:+mem-wide-bits+ #:mem-wide-p
     #:host-wmem-read8 #:host-wmem-read16 #:host-wmem-read32 #:host-wmem-read64 #:host-wmem-read128
     #:host-wmem-write8 #:host-wmem-write16 #:host-wmem-write32 #:host-wmem-write64 #:host-wmem-write128
@@ -245,7 +245,7 @@
     #:shade-slots #:shade-samplers #:+shade-sample-project+ #:+shade-sample-shadow+ #:+shade-sample-array+ #:+shade-sample-texels+
     #:shade #:make-shade #:shade-reset #:shade-sample #:shade-tex-sample #:shade-tex-sample4 #:shade-tex-fetch #:shade-tex-gather
     #:shade-tex-query #:shade-tex-grad #:shade-tex-lod #:shade-surf-load #:shade-surf-store #:shade-derivative #:shade-temps #:shade-consts
-    #:*shade-lane* #:*shade-warp-lanes* #:*shade-warp-vals* #:shade-quad-swap #:shade-quad-bcast #:shade-warp-shfl
+    #:*shade-lane* #:*shade-warp-lanes* #:*shade-warp-vals* #:shade-quad-swap #:shade-quad-bcast #:shade-warp-shfl #:shade-input-v
     #:shade-stack #:shade-pack-unorm8 #:shade-pack-snorm8 #:shade-pack-unorm16 #:shade-pack-half
     #:shade-unpack-unorm8 #:shade-unpack-snorm8 #:shade-unpack-unorm16 #:shade-unpack-half
     #:shade-srgb-encode #:shade-srgb-decode

@@ -16,6 +16,7 @@
          (emits-slot (%sass128-sym isa-sym "-GS-EMITS"))
          (cuts-slot (%sass128-sym isa-sym "-GS-CUTS"))
          (stream-slot (%sass128-sym isa-sym "-GS-STREAM"))
+         (out-hook (%sass128-sym isa-sym "-GS-OUT-HOOK"))
          (isbe-var (%sass128-gvar isa-sym "-ISBE")))
     `(progn
        ;; ---- Shared attribute, OUT, ISBE, SV, and cbuf helpers ----------------
@@ -28,13 +29,18 @@
               (raise :not-described)
               (progn ,@body)))
 
+       (defun ,out-hook (cpu stream flags)
+         (declare (type ,isa-sym cpu) (type (unsigned-byte 32) stream flags))
+         (setf (,stream-slot cpu) stream)
+         (when (= (bit-at flags 0) 1)
+           (setf (,emits-slot cpu) (wrap 32 (+ (,emits-slot cpu) 1))))
+         (when (= (bit-at flags 1) 1)
+           (setf (,cuts-slot cpu) (wrap 32 (+ (,cuts-slot cpu) 1))))
+         nil)
+
        (defmacro out-body (stream-expr)
          `(progn
-            (setf (,',stream-slot cpu) ,stream-expr)
-            (when (= (bit-at kind 0) 1)
-              (setf (,',emits-slot cpu) (wrap 32 (+ (,',emits-slot cpu) 1))))
-            (when (= (bit-at kind 1) 1)
-              (setf (,',cuts-slot cpu) (wrap 32 (+ (,',cuts-slot cpu) 1))))
+            (smem-write nil 2 32 (wrap 32 ,stream-expr) (wrap 32 kind) :barrier ,',out-hook)
             (set-reg gpr rd (int-neg (reg gpr ra) a-neg))))
 
        (defmacro isbe-word-index (out byte-addr)
@@ -44,6 +50,7 @@
          `(let ((lane (,',lane-slot cpu)) (n ,n))
             (case n
               (#x00 lane)
+              ,@(unless ,is-sm89 `((#x11 (ain-word #x3f4))))
               (#x38 (ash 1 lane))
               (#x39 (- (ash 1 lane) 1))
               (#x3a (wrap 32 (- (ash 2 lane) 1)))
@@ -74,14 +81,16 @@
        (,def-mac ald (:doc "ALD: attribute words to registers")
          (let ((a (logandc2 (wrap 32 (+ (attr-base ra) addr)) 3))
                (n (+ size 1)))
-           (if (or (/= patch-phys 0) (/= vtx 255))
+           (if (or (/= patch-phys 0) (and (= output 1) (/= vtx 255)))
                (raise :not-described)
                (with-attr (a n)
-                 (dotimes (k n)
-                   (set-reg gpr (wrap 8 (+ rd k))
-                            (if (= output 1)
-                                (aout-word (+ a (* 4 k)))
-                                (ain-word (+ a (* 4 k))))))))))
+                 (let ((vi (if (/= vtx 255) (reg gpr vtx) 0)))
+                   (declare (type (unsigned-byte 32) vi))
+                   (dotimes (k n)
+                     (set-reg gpr (wrap 8 (+ rd k))
+                              (cond ((= output 1) (aout-word (+ a (* 4 k))))
+                                    ((/= vtx 255) (shade-input-v (ash (+ a (* 4 k)) -2) vi))
+                                    (t (ain-word (+ a (* 4 k))))))))))))
 
        (,def-mac ast (:doc "AST: registers to output attribute words")
          (let ((a (logandc2 (wrap 32 (+ (attr-base ra) addr)) 3))

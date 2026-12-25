@@ -633,6 +633,8 @@ IPA 38:1 idx
 OUT 39:1 emit
 OUT 40:1 cut
 +OUT 8:8 ra
++OUT_R 20:8 rb
++OUT_C 20:14 cbuf-offset
 PIXLD 31:3 mode
 +PIXLD 45:3 pred-d
 +PIXLD 8:8 ra

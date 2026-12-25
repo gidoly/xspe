@@ -100,7 +100,10 @@ ald.128 a[0x80]: R23             40800000
 ald a[R19 + 4]                   40000000
 ast.64 a[0x70]: a[0x74]          40000000
 ald.o a[0x70]                    3F800000
-ald of a vertex: refused         00000003
+ald of a vertex: ok              00000000
+ald rd==rc vtx 1 word 0          00010020
+ald rd==rc vtx 1 word 1          00010021
+ald.o of a vertex: refused       00000003
 ald past 0x3fc: refused          00000003
 ipa.constant a[0x88]             40400000
 ipa.multiply 4 x 2               41000000
@@ -109,7 +112,8 @@ ipa.idx a[R19 + 8]               40400000
 ipa.offset a[0x88]               40400000
 ipa.sample3: refused             00000003
 ipa.sc: refused                  00000003
-out.emit: refused                00000003
+out.emit: ok                     00000000
+out.emit: rd=0                   00000000
 s2r laneid                       00000005
 s2r ltmask                       0000001F
 s2r gtmask                       FFFFFFC0

@@ -22,7 +22,8 @@
     (b-abs b60 b73) (b-neg b60 b73) (b60 b72)
     (pred-s-not signed) (hi w) (dc scr) (e ue)
     (a-abs b-neg ftz) (a-abs a-neg ftz) (a-neg b-abs ftz) (a-abs ftz sat) (a-neg ftz sat)
-    (b-neg ftz sat) (b-abs ftz sat) (a-abs b-abs b80) (a-abs b80 b90) (b-abs b80 b90))
+    (b-neg ftz sat) (b-abs ftz sat) (a-abs b-abs b80) (a-abs b80 b90) (b-abs b80 b90)
+    (ra vtx) (ra size) (vtx size) (ra vtx size) (ra vtx output) (ra vtx output size))
   "Field modifier pairs planned together by GUEST-FRONT (:combine).")
 
 (defparameter *sm86-modifier-sets* *sass128-modifier-sets*
@@ -890,7 +891,7 @@
       ;; UNVERIFIED: F2I.U64.F32 & I2F.F32.U64 decomposed into 32-bit limbs/MSB; untested on retail hardware.
       f2i64-rr f2i64-ir f2i64-cr f2i64-ur i2f64-rr
       ;; constant buffers and stage I/O
-      ldc uldc uldc-idx ald ast ipa ipa-u isberd
+      ldc uldc uldc-idx ald ast ipa ipa-u isberd out-rr out-ir out-cr out-ur
       ;; barriers, warp shuffle, and memory
       bar membar shfl-ii shfl-ri shfl-ir shfl-rr ldg ldg-nou stg stg-nou lds sts sts-nou
       ;; textures (bound, bindless via sm86-track-handle, uniform queries and uniform handles)

@@ -345,7 +345,7 @@
 
 (defmacro smem-write (slot bits n ea value &optional (order :le) hook wanted &environment env)
   (when (eq order :barrier)
-    (return-from smem-write nil))
+    (return-from smem-write (if hook `(,hook cpu ,ea ,value) nil)))
   (when (eq order :word)
     (return-from smem-write
       `(progn (setf (aref ,slot (mod (ash (wrap 32 ,ea) -2) (length ,slot))) (wrap 32 ,value)) nil)))

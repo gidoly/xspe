@@ -94,16 +94,30 @@
 ;;; ---- ALD, AST ([SCARLETNX] execute_ALD, execute_AST) ---------------------------
 (defsm53 ald (:doc "ALD: attribute words to registers")
   (let ((a (logandc2 (wrap 32 (+ (attr-base ra) offset)) 3)) (n (+ size 1)))
-    (if (or (= patch 1) (/= rc 255))
+    (if (or (= patch 1) (and (= output 1) (/= rc 255)))
         (raise :not-described)
         (with-attr (a n)
-          (set-reg gpr rd (if (= output 1) (aout-word a) (ain-word a)))
-          (when (>= size 1)
-            (set-reg gpr (wrap 8 (+ rd 1)) (if (= output 1) (aout-word (+ a 4)) (ain-word (+ a 4)))))
-          (when (>= size 2)
-            (set-reg gpr (wrap 8 (+ rd 2)) (if (= output 1) (aout-word (+ a 8)) (ain-word (+ a 8)))))
-          (when (>= size 3)
-            (set-reg gpr (wrap 8 (+ rd 3)) (if (= output 1) (aout-word (+ a 12)) (ain-word (+ a 12)))))))))
+          (let ((v (if (/= rc 255) (reg gpr rc) 0)))
+            (declare (type (unsigned-byte 32) v))
+            (set-reg gpr rd
+                     (cond ((= output 1) (aout-word a))
+                           ((/= rc 255) (shade-input-v (ash a -2) v))
+                           (t (ain-word a))))
+            (when (>= size 1)
+              (set-reg gpr (wrap 8 (+ rd 1))
+                       (cond ((= output 1) (aout-word (+ a 4)))
+                             ((/= rc 255) (shade-input-v (ash (+ a 4) -2) v))
+                             (t (ain-word (+ a 4))))))
+            (when (>= size 2)
+              (set-reg gpr (wrap 8 (+ rd 2))
+                       (cond ((= output 1) (aout-word (+ a 8)))
+                             ((/= rc 255) (shade-input-v (ash (+ a 8) -2) v))
+                             (t (ain-word (+ a 8))))))
+            (when (>= size 3)
+              (set-reg gpr (wrap 8 (+ rd 3))
+                       (cond ((= output 1) (aout-word (+ a 12)))
+                             ((/= rc 255) (shade-input-v (ash (+ a 12) -2) v))
+                             (t (ain-word (+ a 12)))))))))))
 
 (defsm53 ast (:doc "AST: registers to output attribute words")
   (let ((a (logandc2 (wrap 32 (+ (attr-base ra) offset)) 3)) (n (+ size 1)))
@@ -124,10 +138,14 @@
           (let ((v (ain-word a)))
             (set-reg gpr rd (gpu-sat :f32 (if (= mode 1) (fmul :f32 :rne v (reg gpr rb)) v) sat)))))))
 
-;;; ---- OUT ([SCARLETNX] execute_OUT): a geometry program's, not described yet ----
-(defsm53 out-r (:doc "OUT: a geometry program's emit or cut") (raise :not-described))
-(defsm53 out-c (:doc "OUT: a geometry program's emit or cut") (raise :not-described))
-(defsm53 out-i (:doc "OUT: a geometry program's emit or cut") (raise :not-described))
+;;; ---- OUT ([SCARLETNX] execute_OUT, envytools gm107.c:1875,:1907): geometry stage vertex emit and primitive cut
+(defmacro sm53-out (stream)
+  `(progn
+     (smem-write nil 2 32 (wrap 32 ,stream) (wrap 32 (logior emit (ash cut 1))) :barrier)
+     (set-reg gpr rd 0)))
+(defsm53 out-r (:doc "OUT: a geometry program's emit or cut (register stream)") (sm53-out (reg gpr rb)))
+(defsm53 out-c (:doc "OUT: a geometry program's emit or cut (cbuf stream)") (sm53-out (b-cbuf)))
+(defsm53 out-i (:doc "OUT: a geometry program's emit or cut (immediate stream)") (sm53-out f20w2))
 
 ;;; ---- ISBERD ([SCARLETNX] execute_ISBERD) ---------------------------------------
 ;;; HYPOTHESIS: derived from [SCARLETNX] sm53_io.sail (unverified against GM20B hardware capture).
@@ -137,6 +155,7 @@
 ;; the lane's number and its masks from the lane; the others from SV
 (defsm53 s2r (:doc "S2R: a system register")
   (cond ((or (= sr #xff) (= sr #x13)) (set-reg gpr rd 0))
+        ((= sr #x11) (set-reg gpr rd (ain-word #x3f4)))
         ((= sr #x12) (set-reg gpr rd (ain-word #x3f8)))
         ((or (= sr #x1e) (= sr #x1f)) (set-reg gpr rd #x3f800000))
         (t (let ((lane (sm53-lane cpu)))

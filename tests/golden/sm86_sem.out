@@ -126,7 +126,10 @@ uldc c[2][UR11 - 4]                  8899AABB
 ald a[0x80] x4: R12                  00000001
 ald a[0x80] x4: R15                  00000004
 ald.o a[0x84]                        0000000C
-ald of a vertex: refused             00000002
+ald of a vertex: ok                  00000000
+ald rd==vtx vtx 1 word 0             00010020
+ald rd==vtx vtx 1 word 1             00010021
+ald.o of a vertex: refused           00000002
 ald past 0x3FC: refused              00000002
 ast a[0x90]                          00000111
 ast a[0x94]                          00000222

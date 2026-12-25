@@ -742,7 +742,7 @@
 (defvar *shade-warp-vals* (make-array 32 :element-type '(unsigned-byte 32) :initial-element 0)
   "per-lane 32-bit operand values for the current warp exchange")
 
-(declaim (notinline shade-quad-swap shade-quad-bcast shade-warp-shfl))
+(declaim (notinline shade-quad-swap shade-quad-bcast shade-warp-shfl shade-input-v))
 
 (defun shade-quad-swap (x dir)
   "32-bit value X exchanged with the 2x2 quad neighbour in direction DIR (0 horiz ^1, 1 vert ^2, 2 diag ^3)"
@@ -764,6 +764,11 @@
   (let ((s (logand src 31)))
     (declare (type (unsigned-byte 5) s))
     (if (= (bit-at *shade-warp-lanes* s) 1) (aref *shade-warp-vals* s) x)))
+
+(defun shade-input-v (word vertex)
+  "32-bit input attribute WORD (0..255) at input VERTEX index (geometry stage; 0 in single-lane interpreter)"
+  (declare (type u32 word vertex) (ignore word vertex))
+  0)
 
 ;; the accessors of the two structs are vocabulary too
 (eval-when (:compile-toplevel :load-toplevel :execute)

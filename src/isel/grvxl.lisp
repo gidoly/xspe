@@ -24,7 +24,7 @@
 
   ;; ---- build time: host-neutral core:grv GPU host views -------------------------------------------
 
-  (defvar *grv-gpu-int-tiles* nil) (defvar *grv-gpu-window-tiles* nil) (defvar *grv-gpu-window64-tiles* nil)
+  (defvar *grv-gpu-int-tiles* nil)
   (defvar *grv-gpu-mem-tiles* nil) (defvar *grv-gpu-mem64-tiles* nil) (defvar *grv-gpu-tex-tiles* nil)
   (defvar *grv-gpu-f64-tiles* nil) (defvar *grv-gpu-float-tiles* nil)
 
@@ -70,30 +70,9 @@
                      collect (list :op (list :quad :bcast idx) :rkind :u32 :params '(x) :okinds '(:u32) :lanes 1
                                    :body `(shade-quad-bcast x ,idx)))
                (list (list :op :shfl :rkind :u32 :params '(x src) :okinds '(:u32 :u32) :lanes 1
-                           :body '(shade-warp-shfl x src)))))))
-
-  (defun grv-gpu-window-tiles ()
-    "Host-neutral 32-bit word-aligned global and per-invocation local loads/stores and atomic sub-word (8/16-bit) global stores."
-    (or *grv-gpu-window-tiles*
-        (setq *grv-gpu-window-tiles*
-              (list (list :op '(:window :load) :rkind :u32 :params '(addr) :okinds '(:u32) :lanes 1 :body '(le-mem 32 (logand (wrap 32 addr) #xFFFFFFFC)))
-                    (list :op '(:window :store) :rkind :effect :params '(addr value) :okinds '(:u32 :u32) :lanes 1 :body '(le-store 32 (logand (wrap 32 addr) #xFFFFFFFC) (wrap 32 value)))
-                    (list :op '(:window :store8) :rkind :effect :params '(addr value) :okinds '(:u32 :u32) :lanes 1 :body '(le-store 8 (wrap 32 addr) (wrap 8 value)))
-                    (list :op '(:window :store16) :rkind :effect :params '(addr value) :okinds '(:u32 :u32) :lanes 1 :body '(le-store 16 (wrap 32 addr) (wrap 16 value)))
-                    (list :op '(:window :local-load) :rkind :u32 :params '(addr) :okinds '(:u32) :lanes 1 :body '(smem-read 32 (logand (wrap 32 addr) #xFFFFFFFC) 14))
-                    (list :op '(:window :local-store) :rkind :effect :params '(addr value) :okinds '(:u32 :u32) :lanes 1 :body '(smem-write 32 (logand (wrap 32 addr) #xFFFFFFFC) (wrap 32 value) 14))
-                    (list :op '(:window :lds-load) :rkind :u32 :params '(addr) :okinds '(:u32) :lanes 1 :body '(smem-read 32 (logand (wrap 32 addr) #xFFFFFFFC) 16))
-                    (list :op '(:window :lds-store) :rkind :effect :params '(addr value) :okinds '(:u32 :u32) :lanes 1 :body '(smem-write 32 (logand (wrap 32 addr) #xFFFFFFFC) (wrap 32 value) 16))
-                    (list :op '(:window :barrier) :rkind :effect :params '() :okinds '() :lanes 1 :body '(smem-write 32 0 0 1))))))
-
-  (defun grv-gpu-window64-tiles ()
-    "Host-neutral 64-bit global loads/stores (split 32-bit lo/hi + signed offset; 8/16-bit stores atomic)."
-    (or *grv-gpu-window64-tiles*
-        (setq *grv-gpu-window64-tiles*
-              (list (list :op '(:window :load64) :rkind :u32 :params '(lo hi off) :okinds '(:u32 :u32 :u32) :lanes 1 :body '(le-mem 32 (logand (wrap 64 (+ (logior (wrap 32 lo) (ash (wrap 32 hi) 32)) (sext 32 off))) #xFFFFFFFFFFFFFFFC)))
-                    (list :op '(:window :store64) :rkind :effect :params '(lo hi off value) :okinds '(:u32 :u32 :u32 :u32) :lanes 1 :body '(le-store 32 (logand (wrap 64 (+ (logior (wrap 32 lo) (ash (wrap 32 hi) 32)) (sext 32 off))) #xFFFFFFFFFFFFFFFC) (wrap 32 value)))
-                    (list :op '(:window :store64-8) :rkind :effect :params '(lo hi off value) :okinds '(:u32 :u32 :u32 :u32) :lanes 1 :body '(le-store 8 (wrap 64 (+ (logior (wrap 32 lo) (ash (wrap 32 hi) 32)) (sext 32 off))) (wrap 8 value)))
-                    (list :op '(:window :store64-16) :rkind :effect :params '(lo hi off value) :okinds '(:u32 :u32 :u32 :u32) :lanes 1 :body '(le-store 16 (wrap 64 (+ (logior (wrap 32 lo) (ash (wrap 32 hi) 32)) (sext 32 off))) (wrap 16 value)))))))
+                           :body '(shade-warp-shfl x src))
+                     (list :op :input-v :rkind :u32 :params '(word vert) :okinds '(:u32 :u32) :lanes 1
+                           :body '(shade-input-v word vert)))))))
 
   (defun grv-gpu-mem-tiles () (or *grv-gpu-mem-tiles* (setq *grv-gpu-mem-tiles* (append (grv-gpu-int-tiles) (grv-gpu-window-tiles)))))
   (defun grv-gpu-mem64-tiles () (or *grv-gpu-mem64-tiles* (setq *grv-gpu-mem64-tiles* (append (grv-gpu-mem-tiles) (grv-gpu-window64-tiles)))))
@@ -174,13 +153,6 @@
           (when subs (setq b (sublis subs b))))
         (when (eq rkind :f32) (setq b `(fftz :f32 ,b))))
       (canon (apply-gpu-float-rules (float-literals b)))))
-
-  (defun grv-gpu-float-kind-sig (name type params)
-    "Result and operand tile kinds (:f32/:u32/:bool) for float core:grv kind NAME."
-    (cond ((member name '("i2f" "u2f" "h2f") :test #'string=) (values :f32 '(:u32)))
-          ((string= name "f2h") (values :u32 '(:u32))) ((member name '("f2i" "f2u") :test #'string=) (values :u32 '(:f32)))
-          ((eq type :bool) (values :bool (mapcar (constantly :f32) params)))
-          (t (values :f32 (mapcar (constantly :f32) params)))))
 
   (defun grv-gpu-float-tiles (fenv &optional exact-p)
     "Host-neutral f32/f64 core:grv kinds under FENV plus fabs/fneg, f32 select, bitcast, and texture tiles."
@@ -467,11 +439,6 @@
       (:spv-float-any-fma :grv-gpu-float-any-fma) (:spv-float-flush-any-fma :grv-gpu-float-flush-any-fma)
       (otherwise h)))
 
-  (defun grvxl-modes (fenv)
-    "Float modes a module under FENV declares."
-    (append (and (eq (getf fenv :nan) :preserve) '(:nan-preserve))
-            (case (getf fenv :denorm) (:preserve '(:denorm-preserve)) (:flush '(:denorm-flush)))))
-
   (defun grvxl-entries (hosts &optional device-modes spv-p)
     "Resolve HOSTS into (name table fenv policy missing) tuples, filtering by DEVICE-MODES on :spv."
     (if (not spv-p)
@@ -491,46 +458,7 @@
                     collect (list h table fenv policy (if missing 1 0)))
             (list (list :grv-gpu-spv (isel-host :grv-gpu-spv) nil :exact 0)))))
 
-  (defun grvxl-combine-for (isa e combine)
-    "Under :any-nan, also combine RND with float modifiers so directed rounding lowers cleanly."
-    (if (and (eq (fourth e) :any-nan) (listp combine))
-        (let* ((pkg (symbol-package isa))
-               (extra (loop for names in '(("RND" "FMZ") ("RND" "NEG-B") ("RND" "SAT") ("RND" "NEG-C")
-                                           ("RND" "FTZ") ("RND" "NEG-A") ("RND" "ABS-A") ("RND" "ABS-B")
-                                           ("RND" "SIGNED") ("RND" "INT-RND")
-                                           ("RND" "FMZ" "NEG-B") ("RND" "FMZ" "SAT")
-                                           ("RND" "NEG-B" "SAT") ("RND" "NEG-B" "NEG-C")
-                                           ("RND" "FTZ" "SAT"))
-                            for syms = (mapcar (lambda (s) (find-symbol s pkg)) names)
-                            when (every #'identity syms) collect syms)))
-          (append combine extra))
-        combine))
-
-  (defun grvxl-array-banks (decl max-banks &optional spv-p)
-    (let ((n (or (getf (cdr decl) :banks) (if spv-p 64 max-banks))))
-      (and (integerp n) (<= 1 n (if spv-p 64 18)) n)))
-
-  (defun grvxl-array-cost (decl &optional spv-p)
-    (cond (spv-p (if (getf (cdr decl) :storage) 30 1000000))
-          ((grvxl-array-banks decl 4) 4)
-          (t 1000000)))
-
   ;; ---- build time: gpuxl emitter hooks onto core:grv ----------------------------------------------
-
-  (defun grvxl-float-op-p (key)
-    "True when operation KEY computes with or produces a float."
-    (destructuring-bind (op kind nargs) key
-      (declare (ignore nargs))
-      (or (member kind '(:f32 :f64))
-          (member op '(:fabs :fneg :fabs64 :fneg64 :fceil64 :frsq64))
-          (member op '("pack64" "trunc64" "hi64" "select64") :test #'equal)
-          (and (consp op) (eq (car op) :tex) (not (eq (second op) :query)))
-          (and (stringp op) (grv-kind-prop op :float) t))))
-
-  (defun grvxl-f32-exact-op-p (op)
-    "True when f32 operation OP preserves non-subnormal invariants without explicit FTZ."
-    (or (member op '(:fabs :fneg))
-        (member op '("select" "i2f" "u2f" "h2f" "ftrunc" "ffloor" "fceil" "fround") :test #'equal)))
 
   (defun grvxl-leaf-form (name x kind arrays)
     "Form emitting an encoded core:grv node (+ id 1, 0 = none) for gpuxl leaf X of KIND."
@@ -598,6 +526,7 @@
                    `(cond ((/= (,(s "GUARD-NODE") x) 0) (,(s "FAIL") x ,+gpuxl-why-guard+) 1)
                           ((= (,(s "DRY") x) 1) 1)
                           (t (+ 1 (grv "shfl" (- a 1) (- b 1))))))
+                  ((eq op :input-v) `(,(s "IN-LOAD-V") x a b))
                   ((and (consp op) (eq (car op) :window))
                    (case (second op)
                      (:load `(,(s "WINDOW-LOAD") x a)) (:load64 `(,(s "WINDOW-LOAD64") x a b c))
@@ -616,6 +545,7 @@
                                        (,(s "FAIL") x ,+gpuxl-why-flow+))
                                       ((= (,(s "DRY") x) 1) 1)
                                       (t (,(s "FLUSH-WIN-LDS") x) (setf (,(s "MEM") x) (grvxl-emit-barrier (,(s "MEM") x))) 1)))
+                     (:gs-out `(,(s "GS-OUT") x a b))
                      (otherwise `(,(s "FAIL") x ,+gpuxl-why-memory+))))
                   ((and (consp op) (eq (car op) :array))
                    (let ((k (position (second op) *gpuxl-arrays* :key #'car)))
@@ -796,11 +726,11 @@
                            (,(s "VGPRS") x) *grvrdna-vgprs*
                            (,(s "SGPRS") x) *grvrdna-sgprs*))))))
         (:dxil
-         (let ((cs (intern "+DXIL-STAGE-CS+" :isa.dxil))
-               (vs (intern "+DXIL-STAGE-VS+" :isa.dxil))
-               (ps (intern "+DXIL-STAGE-PS+" :isa.dxil)))
+         (let ((cs (intern "+DXIL-STAGE-CS+" :isa.dxil)) (vs (intern "+DXIL-STAGE-VS+" :isa.dxil))
+               (gs (intern "+DXIL-STAGE-GS+" :isa.dxil)) (ps (intern "+DXIL-STAGE-PS+" :isa.dxil)))
            `(let* ((dx-stage (cond ((= (,(s "HARNESS") x) 1) ,cs)
                                    ((= (,(s "STAGE") x) (gfx-code shade-stage vertex)) ,vs)
+                                   ((= (,(s "STAGE") x) (gfx-code shade-stage geometry)) ,gs)
                                    ((= (,(s "STAGE") x) (gfx-code shade-stage fragment)) ,ps)
                                    (t ,cs)))
                    (rel ,(if any-nan-envs `(if (or ,@(mapcar (lambda (e) `(= (,(s "ENV") x) ,e)) any-nan-envs)) 1 0) 0))
@@ -1120,6 +1050,77 @@
                                  (when (and (= is-i32 0) (/= k 0))
                                    (setq v (grv "fmul" v (grv "input" :imm (- (aref (,(s "IN-MAP") x) (- k 1)) 1)))))
                                  (+ 1 v))))))
+
+                   (defun ,(s "IN-LOAD-V") (x word-ref vert-ref)
+                     (declare (type ,(s "XL") x) (type u32 word-ref vert-ref))
+                     (cond ((or (= (,(s "HARNESS") x) 1) (/= (,(s "STAGE") x) (gfx-code shade-stage geometry)))
+                            (,(s "FAIL") x ,+gpuxl-why-interface+))
+                           ((= (,(s "DRY") x) 1) 1)
+                           ((or (= word-ref 0) (not (grv-const-p (- word-ref 1))))
+                            (,(s "FAIL") x ,+gpuxl-why-interface+))
+                           (t (let ((i (grv-imm-of (- word-ref 1))) (f (,(s "IFACE") x)))
+                                (declare (type u32 i) (type shade-iface f))
+                                (if (or (>= i ,(max in-count 1)) (= (aref (,(s "IN-MAP") x) i) 0))
+                                    (,(s "FAIL") x ,+gpuxl-why-interface+)
+                                    (let* ((e (- (aref (,(s "IN-MAP") x) i) 1)) (slot0 (ash e -2)))
+                                      (declare (type u32 e slot0))
+                                      (when (or (>= slot0 32) (= (aref (sif-in-kind f) slot0) (gfx-code shade-slot none)))
+                                        (return-from ,(s "IN-LOAD-V") (,(s "FAIL") x ,+gpuxl-why-interface+)))
+                                      (when (= (grvxl-in-i32-p f (,(s "STAGE") x) (,(s "IN-ATTR-TYPES") x) slot0) 0)
+                                        (setf (,(s "FLOATS") x) 1))
+                                      (+ 1 (grv "input-v" (- vert-ref 1) :imm e))))))))
+
+                   (defun ,(s "EMIT-OUTS") (x st)
+                     (declare (type ,(s "XL") x) (type u32 st))
+                     (let ((f ,(if spv-p `(,(intern "SPS-IFACE" :isa.spirv) (,(s "SH") x)) `(,(s "IFACE") x)))
+                           (c0 (grv "const" :imm 0)))
+                       (declare (type shade-iface f) (type u32 c0))
+                       (dotimes (slot 32 st)
+                         (let ((kind (aref (sif-out-kind f) slot)))
+                           (declare (type u8 kind))
+                           (unless (= kind (gfx-code shade-slot none))
+                             (dotimes (k (grvxl-out-slot-klim kind))
+                               (let ((w (aref (,(s "OUT-WORD") x) (+ (* 4 slot) k))) (r (aref (,(s "OUT-REG") x) (+ (* 4 slot) k)))
+                                     (val (if (and (= kind (gfx-code shade-slot position)) (= k 3)) (grv "const" :imm #x3F800000) c0)))
+                                 (declare (type u32 w r val))
+                                 (cond ((and (/= w 0) (<= w ,(max out-count 1)) (= (aref (,(s "OUT-WR") x) (- w 1)) 1)) (setq val (aref (,(s "OUTS") x) (- w 1))))
+                                       ((and (/= r 0) (< (- r 1) ,gcount) (= (aref (,(s "GPR-WR") x) (- r 1)) 1)) (setq val (aref (,(s "GPR") x) (- r 1)))))
+                                 (setq st (grv "output" st val :imm (+ (* 4 slot) k))))))))))
+
+                   (defun ,(s "GS-OUT") (x stream-ref flags-ref)
+                     (declare (type ,(s "XL") x) (type u32 stream-ref flags-ref))
+                     (cond ((or (= (,(s "HARNESS") x) 1) (/= (,(s "STAGE") x) (gfx-code shade-stage geometry)))
+                            (,(s "FAIL") x ,+gpuxl-why-flow+))
+                           ((= (,(s "DRY") x) 1) 1)
+                           ((or (= stream-ref 0) (= flags-ref 0)
+                                (not (grv-const-p (- stream-ref 1))) (not (grv-const-p (- flags-ref 1))))
+                            (,(s "FAIL") x ,+gpuxl-why-interface+))
+                           (t (let ((stream (grv-imm-of (- stream-ref 1))) (flags (grv-imm-of (- flags-ref 1))))
+                                (declare (type u32 stream flags))
+                                (when (/= stream 0) (return-from ,(s "GS-OUT") (,(s "FAIL") x ,+gpuxl-why-interface+)))
+                                (when (/= (logand flags 3) 0)
+                                  (,(s "FLUSH-WIN-LDS") x)
+                                  (let ((st (,(s "MEM") x)) (gn (,(s "GUARD-NODE") x)))
+                                    (declare (type u32 st gn))
+                                    (if (= gn 0)
+                                        (progn
+                                          (when (/= (logand flags 1) 0)
+                                            (setq st (grv "emit-vertex" (,(s "EMIT-OUTS") x st) :imm stream)))
+                                          (when (/= (logand flags 2) 0)
+                                            (setq st (grv "end-primitive" st :imm stream)))
+                                          (setf (,(s "MEM") x) st))
+                                        (let ((rt (grv-region-open)) (st1 st))
+                                          (declare (type u32 rt st1))
+                                          (when (/= (logand flags 1) 0)
+                                            (setq st1 (grv "emit-vertex" (,(s "EMIT-OUTS") x st1) :imm stream)))
+                                          (when (/= (logand flags 2) 0)
+                                            (setq st1 (grv "end-primitive" st1 :imm stream)))
+                                          (grv-stage 0 st1) (grv-region-close rt 1)
+                                          (let ((re (grv-region-open)))
+                                            (declare (type u32 re))
+                                            (grv-stage 0 st) (grv-region-close re 1)
+                                            (setf (,(s "MEM") x) (grv-out (grv-gamma (- gn 1) rt re) 0 +grv-state+)))))))
+                                1))))
 
                    (defun ,(s "ARRAY-LOAD") (x k index)
                      "Load static word INDEX from constant array K."
@@ -1600,22 +1601,8 @@
                                                             (otherwise (grv "fle" ref a)))))))
                                          (declare (type u32 a pass))
                                          (setq st (grv "kill" st (grv "bnot" pass))))))))
-                             (dotimes (slot 32)
-                               (let ((kind (aref (sif-out-kind f) slot)))
-                                 (declare (type u8 kind))
-                                 (unless (= kind (gfx-code shade-slot none))
-                                   (let ((klim (if (or (= kind (gfx-code shade-slot depth))
-                                                       (= kind (gfx-code shade-slot clip-distance))
-                                                       (= kind (gfx-code shade-slot point-size)))
-                                                   1 4)))
-                                     (declare (type u32 klim))
-                                     (dotimes (k klim)
-                                       (let ((w (aref (,(s "OUT-WORD") x) (+ (* 4 slot) k))) (r (aref (,(s "OUT-REG") x) (+ (* 4 slot) k)))
-                                             (val (if (and (= kind (gfx-code shade-slot position)) (= k 3)) (grv "const" :imm #x3F800000) c0)))
-                                         (declare (type u32 w r val))
-                                         (cond ((and (/= w 0) (<= w ,(max out-count 1)) (= (aref (,(s "OUT-WR") x) (- w 1)) 1)) (setq val (aref (,(s "OUTS") x) (- w 1))))
-                                               ((and (/= r 0) (< (- r 1) ,gcount) (= (aref (,(s "GPR-WR") x) (- r 1)) 1)) (setq val (aref (,(s "GPR") x) (- r 1)))))
-                                         (setq st (grv "output" st val :imm (+ (* 4 slot) k)))))))))
+                             (when (/= (,(s "STAGE") x) (gfx-code shade-stage geometry))
+                               (setq st (,(s "EMIT-OUTS") x st)))
                              ,@(when corner-storage
                                  `((when (and (/= (,(s "FIXED-POINT-SIZE") x) 0)
                                               (= (,(s "STAGE") x) (gfx-code shade-stage vertex)))

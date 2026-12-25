@@ -15,6 +15,10 @@
   (sm86-execute cpu (apply #'sm86-assemble name fields))
   cpu)
 
+(defun core:shade-input-v (word vertex)
+  (declare (type (unsigned-byte 32) word vertex))
+  (logior (ash (logand vertex #xFFFF) 16) (logand word #xFFFF)))
+
 (defun want (what got expected)
   (format t "~36A ~8,'0X~:[  WRONG, want ~8,'0X~;~]~%" what got (= got expected) expected)
   (unless (= got expected) (incf *fails*)))
@@ -197,7 +201,13 @@
     (run1 cpu 'ald :rd 12 :ra 255 :vtx 255 :addr #x80 :size 3)
     (want "ald a[0x80] x4: R12" (r 12) 1) (want "ald a[0x80] x4: R15" (r 15) 4)
     (run1 cpu 'ald :rd 12 :ra 255 :vtx 255 :addr #x84 :size 0 :output 1) (want "ald.o a[0x84]" (r 12) 12)
-    (run1 cpu 'ald :rd 12 :ra 255 :vtx 0 :addr #x80) (want "ald of a vertex: refused" (exc) +exc-refused+)
+    (run1 cpu 'ald :rd 12 :ra 255 :vtx 0 :addr #x80) (want "ald of a vertex: ok" (exc) +exc-none+)
+    ;; ALD with Rd == Vtx: vertex index must be read once before R12 is overwritten
+    (setr 12 1)
+    (run1 cpu 'ald :rd 12 :ra 255 :vtx 12 :addr #x80 :size 1)
+    (want "ald rd==vtx vtx 1 word 0" (r 12) #x00010020)
+    (want "ald rd==vtx vtx 1 word 1" (r 13) #x00010021)
+    (run1 cpu 'ald :rd 12 :ra 255 :vtx 0 :addr #x80 :output 1) (want "ald.o of a vertex: refused" (exc) +exc-refused+)
     (run1 cpu 'ald :rd 12 :ra 255 :vtx 255 :addr #x3FC :size 1) (want "ald past 0x3FC: refused" (exc) +exc-refused+)
     (setr 12 #x111) (setr 13 #x222)
     (run1 cpu 'ast :ra 255 :data 12 :vtx 255 :addr #x90 :size 1)

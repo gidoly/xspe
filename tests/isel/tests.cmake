@@ -1570,6 +1570,16 @@ add_test(NAME isel_sm53dxil_xl
         -P ${CMAKE_CURRENT_LIST_DIR}/sm53dxilval.cmake)
 xspe_ctil_opts(TESTS isel_sm53dxil_xl OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_sm53dxil_xl PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
+set(sm53_gs_in ${sm53spv_lisp} ${XSPE_DXIL} ${XSPE_ISEL_DXIL} ${grvspv_xl_lisp}
+    ${PROJECT_SOURCE_DIR}/src/isel/grvdxil.lisp ${grvdxil_plans_exact}
+    ${CMAKE_CURRENT_LIST_DIR}/sm53_gs.lisp)
+list(REMOVE_DUPLICATES sm53_gs_in)
+add_test(NAME isel_sm53_gs
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/isel_sm53dxil_xl.rsp
+        -DVAL=${XSPE_SPIRV_VAL} -DDXC=${XSPE_DXC} -DDXILVAL=${sm53dxil_dxilval_target} -DDXIL_DLL=${sm53dxil_dxil_dll}
+        "-DINPUT=${sm53_gs_in}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}/isel_sm53_gs
+        -P ${CMAKE_CURRENT_LIST_DIR}/sm53gs.cmake)
+set_tests_properties(isel_sm53_gs PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
 xspe_eval_test(isel_dxil_refusals ${sm53dxil_lisp} ${grvdxil_xl_lisp} ${CMAKE_CURRENT_LIST_DIR}/dxil_refusals.lisp)
 xspe_ctil_opts(TESTS isel_dxil_refusals OPTS --workers ${XSPE_CTIL_WORKERS})
 set_tests_properties(isel_dxil_refusals PROPERTIES PROCESSORS ${XSPE_CTIL_WORKERS})
