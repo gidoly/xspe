@@ -62,7 +62,7 @@ ffma-fused words 706 why 0 at 0 env 1 floats 1 relaxed 0 fallback 0 hash CC9DC55
 ffma-fused-ftz words 511 why 0 at 0 env 0 floats 1 relaxed 0 fallback 0 hash 19683A1F0B325E17
 ffma-fused-two words 766 why 0 at 0 env 1 floats 1 relaxed 0 fallback 0 hash 240802EF107D0A6A
 encoding words 0 why 1 at 1 env 0 floats 0 relaxed 0 fallback 0 hash CBF29CE484222325
-io-vertex words 765 why 0 at 0 env 1 floats 1 relaxed 0 fallback 0 hash 13F67BB7FBA2AF32
+io-vertex words 741 why 0 at 0 env 1 floats 1 relaxed 0 fallback 0 hash CB77B4BF6D5F6EA2
   banks 0000000000000003 storage loads 6 clamped 6 units 00000000 FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
 io-fragment words 250 why 0 at 0 env 1 floats 1 relaxed 0 fallback 0 hash E18B69F734C1025F
   banks 0000000000000000 storage loads 0 clamped 0 units 00000000 FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
@@ -76,7 +76,7 @@ io-tlds words 221 why 0 at 0 env 0 floats 1 relaxed 0 fallback 0 hash 1A8A33A9DB
   banks 0000000000000000 storage loads 0 clamped 0 units 00000001 00000000 FFFFFFFF FFFFFFFF FFFFFFFF
 io-tld4s words 325 why 0 at 0 env 0 floats 1 relaxed 0 fallback 0 hash 1E74399692CE57BA
   banks 0000000000000000 storage loads 0 clamped 0 units 00000001 00000000 FFFFFFFF FFFFFFFF FFFFFFFF
-io-ldc words 877 why 0 at 0 env 0 floats 1 relaxed 0 fallback 0 hash A14E5355DE2EC0F3
+io-ldc words 853 why 0 at 0 env 0 floats 1 relaxed 0 fallback 0 hash FA877BCC47DAC974
   banks 000000000003FFFF storage loads 6 clamped 6 units 00000000 FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF
 io-unmapped words 0 why 10 at 1 env 0 floats 0 relaxed 0 fallback 0 hash CBF29CE484222325
   banks 0000000000000000 storage loads 0 clamped 0 units 00000000 FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF

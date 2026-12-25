@@ -584,7 +584,10 @@
          (type (simple-array (unsigned-byte 32) (4096)) *grv-rg-owner* *grv-rg-first* *grv-rg-end* *grv-rg-res*
                *grv-rg-args*)
          (type (simple-array (unsigned-byte 32) (256)) *grv-stage*)
-         (type u32 *grv-n* *grv-nargs-used* *grv-nroots* *grv-full* *grv-cse* *grv-folded* *grv-nregions* *grv-cur*))
+         (type (simple-array (unsigned-byte 64) (64)) *grv-bank-key*)
+         (type (simple-array (unsigned-byte 32) (64)) *grv-bank-base* *grv-bank-size* *grv-bank-tbl*)
+         (type u32 *grv-n* *grv-nargs-used* *grv-nroots* *grv-full* *grv-cse* *grv-folded* *grv-nregions* *grv-cur*
+               *grv-bank-n* *grv-bank-last-base* *grv-bank-last-size* *grv-bank-last-tbl*))
 (defvar *grv-kind* (make-array 65536 :element-type '(unsigned-byte 16) :initial-element 0))
 (defvar *grv-region* (make-array 65536 :element-type '(unsigned-byte 16) :initial-element 0))
 (defvar *grv-type* (make-array 65536 :element-type '(unsigned-byte 8) :initial-element 0))
@@ -627,6 +630,15 @@
   "the operands of a node of many (GRV-STAGE), or a region's results")
 (defparameter *grv-nregions* 1)
 (defparameter *grv-cur* 0 "the region nodes are made in")
+(defconstant +grv-bank-cache+ 64 "per-shader cache slots for hoisted constant-bank headers")
+(defvar *grv-bank-key* (make-array 64 :element-type '(unsigned-byte 64) :initial-element 0))
+(defvar *grv-bank-base* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *grv-bank-size* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defvar *grv-bank-tbl* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *grv-bank-n* 0)
+(defparameter *grv-bank-last-base* 0)
+(defparameter *grv-bank-last-size* 0)
+(defparameter *grv-bank-last-tbl* 0)
 
 ;; the per-kind tables, written when the kit is built
 (defparameter *grv-uniform-rule*
@@ -788,7 +800,7 @@
   "an empty graph: the arena and the table cleared"
   (dotimes (k +grv-table+) (setf (aref *grv-table* k) 0))
   (setq *grv-n* 0 *grv-nargs-used* 0 *grv-nroots* 0 *grv-full* 0 *grv-cse* 0 *grv-folded* 0 *grv-ruled* 0
-        *grv-nregions* 1 *grv-cur* 0)
+        *grv-nregions* 1 *grv-cur* 0 *grv-bank-n* 0)
   (setf (aref *grv-rg-owner* 0) +grv-none+ (aref *grv-rg-first* 0) 0 (aref *grv-rg-nres* 0) 0)
   nil)
 
@@ -1492,19 +1504,66 @@
   (declare (type u32 idx))
   (grv "load" (grv "state0" :imm 4) (grv "shl" idx (grv "const" :imm 2)) :imm 4))
 
+(defun grvxl-bank-header (first size)
+  "Resolve (base-off, n, is-tbl) for bank entry (FIRST, SIZE) into *GRV-BANK-LAST-{BASE,SIZE,TBL}*.
+   Static (const, const) bank entries are hoisted to root region 0 and cached per shader (reset in GRV-RESET)."
+  (declare (type u32 first size))
+  (when (and (grv-const-p first) (grv-const-p size))
+    (let ((key (logior (grv-imm-of first) (ash (grv-imm-of size) 32))))
+      (declare (type u64 key))
+      (dotimes (i *grv-bank-n*)
+        (when (= (aref *grv-bank-key* i) key)
+          (setq *grv-bank-last-base* (aref *grv-bank-base* i)
+                *grv-bank-last-size* (aref *grv-bank-size* i)
+                *grv-bank-last-tbl* (aref *grv-bank-tbl* i))
+          (return-from grvxl-bank-header 1)))
+      (let ((saved-cur *grv-cur*))
+        (declare (type u32 saved-cur))
+        (setq *grv-cur* 0)
+        (let* ((base (grvxl-storage-at first))
+               (n (grvxl-storage-at size))
+               (mask (grv "const" :imm #x7FFFFFFF))
+               (base-off (grv "and" base mask))
+               (is-tbl (grv "ult" mask base)))
+          (declare (type u32 base n mask base-off is-tbl))
+          (setq *grv-cur* saved-cur)
+          (when (and (= *grv-full* 0) (< *grv-bank-n* +grv-bank-cache+))
+            (let ((slot *grv-bank-n*))
+              (declare (type u32 slot))
+              (setf (aref *grv-bank-key* slot) key
+                    (aref *grv-bank-base* slot) base-off
+                    (aref *grv-bank-size* slot) n
+                    (aref *grv-bank-tbl* slot) is-tbl)
+              (setq *grv-bank-n* (+ slot 1))))
+          (setq *grv-bank-last-base* base-off
+                *grv-bank-last-size* n
+                *grv-bank-last-tbl* is-tbl)
+          (return-from grvxl-bank-header 1)))))
+  (let* ((base (grvxl-storage-at first))
+         (n (grvxl-storage-at size))
+         (mask (grv "const" :imm #x7FFFFFFF))
+         (base-off (grv "and" base mask))
+         (is-tbl (grv "ult" mask base)))
+    (declare (type u32 base n mask base-off is-tbl))
+    (setq *grv-bank-last-base* base-off
+          *grv-bank-last-size* n
+          *grv-bank-last-tbl* is-tbl)
+    0))
+
 (defun grvxl-storage-word (first size w)
   "Load word W from a bank entry at (FIRST, SIZE): bit 31 of FIRST selects the frame-persistent table (binding 4),
    otherwise per-draw storage-table binding 1; returns 0 past SIZE."
   (declare (type u32 first size w))
+  (grvxl-bank-header first size)
   (let* ((c0 (grv "const" :imm 0))
-         (base (grvxl-storage-at first))
-         (n (grvxl-storage-at size))
+         (base-off *grv-bank-last-base*)
+         (n *grv-bank-last-size*)
+         (is-tbl *grv-bank-last-tbl*)
          (in (grv "ult" w n))
-         (is-tbl (grv "ne" (grv "and" base (grv "const" :imm #x80000000)) c0))
-         (off (grv "add" (grv "and" base (grv "const" :imm #x7FFFFFFF)) w))
+         (off (grv "add" base-off w))
          (rt (grv-region-open))
-         (vt (grvxl-table-at (grv "select" (grv "band" in is-tbl) off c0))))
-    (declare (type u32 c0 base n in is-tbl off rt vt))
+         (vt (grvxl-table-at (grv "select" in off c0))))
+    (declare (type u32 c0 base-off n is-tbl in off rt vt))
     (grv-stage 0 vt)
     (grv-region-close rt 1)
     (let* ((re (grv-region-open))
@@ -1889,7 +1948,7 @@
                 grv-live-results grv-dropped-p grv-output-drop grv-dead grv-u grv-set-u grv-uniform-range grv-uniform grv-uniform-p
                 grv-live-p grv-has-store-p grv-write-kind grv-write-node
                 grvxl-aligned-word64 grvxl-byte-addr64 grvxl-ubfe32 grvxl-ibfe32 grvxl-bfi grvxl-umulhi grvxl-smulhi grvxl-flush-f32
-                grvxl-storage-at grvxl-table-at grvxl-storage-word grvxl-subword-store grvxl-guarded-store grvxl-guarded-local-store grvxl-local-load grvxl-local-form
+                grvxl-storage-at grvxl-table-at grvxl-bank-header grvxl-storage-word *grv-bank-n* grvxl-subword-store grvxl-guarded-store grvxl-guarded-local-store grvxl-local-load grvxl-local-form
                 grvxl-guarded-lds-store grvxl-emit-barrier grvxl-compute-id
                 define-grv-tables grvxl-window-load64 grvxl-window-store64
                 grvxl-corner-coord grvxl-in-i32-p
