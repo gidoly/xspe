@@ -1,0 +1,189 @@
+== itanium
+c_api
+g_int
+g_cint
+g_ptr
+g_cptr
+_Z6f_voidv
+_Z8f_prims1cahwst
+_Z8f_prims2ijlmxfd
+_Z7f_charsDuDsDi
+_Z4overi
+_Z4overd
+_Z4overPKc
+_Z6f_refsPiPKiRiRS0_Oi
+_Z7f_fnptrPFiidE
+_Z5f_variz
+_ZN3Vec5countE
+_ZN3VecC1Eii
+_ZNK3Vec3dotERKS_
+_ZN3Vec4zeroEv
+_ZNK3VecixEi
+_ZNK3VecclEii
+_ZNK3VecplERKS_
+_ZNK3VeceqERKS_
+_ZN6Widget7priv_fnEi
+_ZNK6Widget7prot_fnEi
+_ZN6Widget5s_pubE
+_ZN6WidgetC1Ei
+_ZNK6Widget6pub_fnEi
+_Z8make_vecii
+_Z8use_enum5Color4Mode
+_Z7rep_ptrPKcS0_iS0_
+_Z7rep_udtP3VecR6WidgetS0_S2_
+_ZN5alpha4beta4g_nsE
+_ZN5alpha4beta7computeEii
+_ZNK5alpha4beta3Tag3getEv
+_ZN5alpha4beta8take_tagERKNS0_3TagES3_
+main
+_Z5t_addIiEiii
+_Z5t_addIdEddd
+[exit 0]
+== msvc
+c_api
+?g_int@@3HA
+?g_cint@@3HB
+?g_ptr@@3PEAHEA
+?g_cptr@@3PEBHEA
+?f_void@@YAXXZ
+?f_prims1@@YA_NDCE_WFG@Z
+?f_prims2@@YA_KHIJK_JMN@Z
+?f_chars@@YAX_Q_S_U@Z
+?over@@YAHH@Z
+?over@@YAHN@Z
+?over@@YAHPEBD@Z
+?f_refs@@YAXPEAHPEBHAEAHAEBH$$QEAH@Z
+?f_fnptr@@YAXP6AHHN@Z@Z
+?f_var@@YAXHZZ
+?count@Vec@@2HA
+??0Vec@@QEAA@HH@Z
+?dot@Vec@@QEBAHAEBU1@@Z
+?zero@Vec@@SAHXZ
+??AVec@@QEBAHH@Z
+??RVec@@QEBAHHH@Z
+??HVec@@QEBA?AU0@AEBU0@@Z
+??8Vec@@QEBA_NAEBU0@@Z
+?priv_fn@Widget@@AEAAXH@Z
+?prot_fn@Widget@@IEBAHH@Z
+?s_pub@Widget@@2HA
+??0Widget@@QEAA@H@Z
+?pub_fn@Widget@@QEBAHH@Z
+?make_vec@@YA?AUVec@@HH@Z
+?use_enum@@YAHW4Color@@W4Mode@@@Z
+?rep_ptr@@YAXPEBD0H0@Z
+?rep_udt@@YAXPEAUVec@@AEAVWidget@@01@Z
+?g_ns@beta@alpha@@3HA
+?compute@beta@alpha@@YAHHH@Z
+?get@Tag@beta@alpha@@QEBAHXZ
+?take_tag@beta@alpha@@YAHAEBUTag@12@0@Z
+main
+??$t_add@H@@YAHHH@Z
+??$t_add@N@@YANNN@Z
+[exit 0]
+== msvc32
+c_api
+?g_int@@3HA
+?g_cint@@3HB
+?g_ptr@@3PAHA
+?g_cptr@@3PBHA
+?f_void@@YAXXZ
+?f_prims1@@YA_NDCE_WFG@Z
+?f_prims2@@YA_KHIJK_JMN@Z
+?f_chars@@YAX_Q_S_U@Z
+?over@@YAHH@Z
+?over@@YAHN@Z
+?over@@YAHPBD@Z
+?f_refs@@YAXPAHPBHAAHABH$$QAH@Z
+?f_fnptr@@YAXP6AHHN@Z@Z
+?f_var@@YAXHZZ
+?count@Vec@@2HA
+??0Vec@@QAE@HH@Z
+?dot@Vec@@QBEHABU1@@Z
+?zero@Vec@@SAHXZ
+??AVec@@QBEHH@Z
+??RVec@@QBEHHH@Z
+??HVec@@QBE?AU0@ABU0@@Z
+??8Vec@@QBE_NABU0@@Z
+?priv_fn@Widget@@AAEXH@Z
+?prot_fn@Widget@@IBEHH@Z
+?s_pub@Widget@@2HA
+??0Widget@@QAE@H@Z
+?pub_fn@Widget@@QBEHH@Z
+?make_vec@@YA?AUVec@@HH@Z
+?use_enum@@YAHW4Color@@W4Mode@@@Z
+?rep_ptr@@YAXPBD0H0@Z
+?rep_udt@@YAXPAUVec@@AAVWidget@@01@Z
+?g_ns@beta@alpha@@3HA
+?compute@beta@alpha@@YAHHH@Z
+?get@Tag@beta@alpha@@QBEHXZ
+?take_tag@beta@alpha@@YAHABUTag@12@0@Z
+main
+??$t_add@H@@YAHHH@Z
+??$t_add@N@@YANNN@Z
+[exit 0]
+== borland
+c_api
+@g_int
+@g_cint
+@g_ptr
+@g_cptr
+@f_void$qv
+@f_prims1$qczcucbsus
+@f_prims2$qiuiluljfd
+@f_chars$qucusui
+@over$qi
+@over$qd
+@over$qpxc
+@f_refs$qpipxirirxirri
+@f_fnptr$qpqid$i
+@f_var$qie
+@Vec@count
+@Vec@$bctr$qii
+@Vec@dot$xqrx3Vec
+@Vec@zero$qv
+@Vec@$bsubs$xqi
+@Vec@$bcall$xqii
+@Vec@$badd$xqrx3Vec
+@Vec@$beql$xqrx3Vec
+@Widget@priv_fn$qi
+@Widget@prot_fn$xqi
+@Widget@s_pub
+@Widget@$bctr$qi
+@Widget@pub_fn$xqi
+@make_vec$qii
+@use_enum$q5Color4Mode
+@rep_ptr$qpxct1it1
+@rep_udt$qp3Vecr6Widgett1t2
+@alpha@beta@g_ns
+@alpha@beta@compute$qii
+@alpha@beta@Tag@get$xqv
+@alpha@beta@take_tag$qrx14alpha@beta@Tagt1
+main
+@%t_add$i%$qii
+@%t_add$d%$qdd
+[exit 0]
+== selftest
+itanium vol-fn: _Z3fooPViPVKi
+msvc64  vol-fn: ?foo@@YAXPECHPEDH@Z
+msvc32  vol-fn: ?foo@@YAXPCHPDH@Z
+borland vol-fn: @foo$qpwipwxi
+itanium dtor: _ZN3BoxD1Ev
+msvc64  dtor: ??1Box@@QEAA@XZ
+msvc32  dtor: ??1Box@@QAE@XZ
+borland dtor: @Box@$bdtr$qv
+itanium cv-mem: _ZNVK3Box3barEi
+msvc64  cv-mem: ?bar@Box@@QEDAHH@Z
+msvc32  cv-mem: ?bar@Box@@QDEHH@Z
+borland cv-mem: @Box@bar$wxqi
+msvc32  cdecl: ?bar@@YAHH@Z
+msvc32  stdcall: ?bar@@YGHH@Z
+msvc32  fastcall: ?bar@@YIHH@Z
+msvc32  thiscall: ?bar@@YEHH@Z
+msvc64  vectorcall: ?bar@@YQHH@Z
+borland cdecl: @bar$qi
+borland stdcall: @bar$qsi
+borland fastcall: @bar$qqi
+itanium vol-var: gvol
+msvc64  vol-var: ?gvol@@3HC
+borland vol-var: @gvol
+[exit 0]

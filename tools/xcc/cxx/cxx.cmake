@@ -13,7 +13,7 @@ foreach(f package lex tree names sema gram parse)
 endforeach()
 # the checker (cxxcheck), over the parser
 set(cxxck_lisp ${cxx_lisp})
-foreach(f sem types decl sir conv over expr declare init stmt class tmpl check ckmain)
+foreach(f sem types decl sir conv over expr declare init stmt class tmpl check mangle ckmain)
     list(APPEND cxxck_lisp ${PROJECT_SOURCE_DIR}/tools/xcc/cxx/${f}.lisp)
 endforeach()
 list(APPEND cxx_lisp ${PROJECT_SOURCE_DIR}/tools/xcc/cxx/main.lisp)

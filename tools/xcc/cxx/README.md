@@ -28,6 +28,7 @@ set it also reads raw strings, literal suffixes, `::`, `.*`, `->*` and `<=>`.
 | `expr.lisp`, `init.lisp`, `stmt.lisp` | Expressions, initializers, statements |
 | `declare.lisp`, `class.lisp` | Declarators and declarations; enumerations and classes |
 | `tmpl.lisp`, `check.lisp` | Function templates and their instances; the translation unit |
+| `mangle.lisp` | C++ symbol mangling: Itanium (`_Z...`), MSVC (`?name@@...`) and Embarcadero/Borland (`@name$q...`) ABIs |
 | `toir.lisp`, `../src/cxfront.lisp` | Checked C++ tree to the shared IR, linked beside C units |
 | `ckmain.lisp` | The program `cxxcheck` |
 
@@ -145,7 +146,9 @@ refused by name.
 `ctest -R '^xcc_cxx_'` (`tests/xcc/cxx/`): the parser's trees in
 `xcc_cxx_tree` and refusals in `xcc_cxx_refuse`; the checker's accepted units in
 `xcc_cxx_accept`, errors in `xcc_cxx_reject` and refusals in
-`xcc_cxx_unchecked`; `xcc_cxx_run` compiles and runs `.cpp` programs through
+`xcc_cxx_unchecked`; `xcc_cxx_mangle` checks Itanium, MSVC and Embarcadero/Borland
+symbol mangling (`cxxcheck --mangle=itanium|msvc|msvc32|borland` and
+`--mangle-selftest`); `xcc_cxx_run` compiles and runs `.cpp` programs through
 `xcc -o`, compares passing ones with the host C++ compiler (`-std=c++23`),
 and checks refusals. `ok.cpp`, `bad.cpp` and `unchk.cpp` hold one unit after
 each `//--` line.

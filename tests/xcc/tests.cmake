@@ -1092,6 +1092,11 @@ if(TARGET cxxcheck)
     xcc_cxxck_test(xcc_cxx_accept ok.cpp)
     xcc_cxxck_test(xcc_cxx_reject bad.cpp EXPECT_NONZERO)
     xcc_cxxck_test(xcc_cxx_unchecked unchk.cpp EXPECT_NONZERO)
+    add_test(NAME xcc_cxx_mangle
+        COMMAND ${CMAKE_COMMAND} -DCXXCHECK=$<TARGET_FILE:cxxcheck>
+            -DEXPECTED=${PROJECT_SOURCE_DIR}/tests/golden/xcc_cxx_mangle.out -DACCEPT=${XSPE_ACCEPT}
+            -P ${CMAKE_CURRENT_LIST_DIR}/cxx/mangle.cmake)
+    set_tests_properties(xcc_cxx_mangle PROPERTIES LABELS golden)
 endif()
 # .rs programs built by xcc -o and run (rust/toir.lisp): their output and status, and what is refused
 if(TARGET cbcaot AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
