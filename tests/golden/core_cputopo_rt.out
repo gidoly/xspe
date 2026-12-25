@@ -30,6 +30,7 @@ OK rt-cap-bound
 OK a64-hwcap-g4-mask
 OK a64-hwcap-g4-model-parity
 OK a64-hwcap-v80
+OK a64-hwcap-v80-crypto-crc
 OK a64-hwcap-v82-dp
 OK a64-hwcap-partial-fp16-pauth
 OK a64-hwcap2-individual
