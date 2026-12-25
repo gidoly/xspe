@@ -13,7 +13,8 @@
 #ifndef CTIL_WIN32_H
 #define CTIL_WIN32_H
 
-#ifdef CTIL_AUDIO_ASIO
+#if defined(CTIL_AUDIO_ASIO) || defined(CTIL_AUDIO_WASAPI_LOW) || defined(CTIL_AUDIO_WASAPI_EXCL) || \
+	defined(CTIL_AUDIO_KS_RAW) || defined(CTIL_AUDIO_WAVEOUT)
 #define CTIL_AUDIO_STORE 1
 #endif
 
@@ -32,6 +33,16 @@ static inline void CTIL_N(host_audio_begin)(uint32_t at, uint32_t frames)
 static inline void CTIL_N(host_audio_store)(uint32_t i, int32_t l, int32_t r)
 {
 	asio_ring_store(&CTIL_N(asio_ring), i, l, r);
+}
+#elif defined(CTIL_AUDIO_WASAPI_LOW) || defined(CTIL_AUDIO_WASAPI_EXCL) || defined(CTIL_AUDIO_KS_RAW) || \
+	defined(CTIL_AUDIO_WAVEOUT)
+#include "winaudput.h"
+/* active period buffer handed out directly by host_audio_begin (win32.c) */
+extern struct winaud_ring CTIL_N(winaud_ring);
+void CTIL_N(host_audio_begin)(uint32_t at, uint32_t frames);
+static inline void CTIL_N(host_audio_store)(uint32_t i, int32_t l, int32_t r)
+{
+	winaud_ring_store(&CTIL_N(winaud_ring), i, l, r);
 }
 #endif
 

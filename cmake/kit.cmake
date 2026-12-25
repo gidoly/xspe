@@ -1071,6 +1071,18 @@ elseif(XSPE_GPU STREQUAL "voodoo" OR XSPE_GPU STREQUAL "sgx" OR XSPE_GPU STREQUA
     elseif(XSPE_AUDIO_HOST_IS STREQUAL "wasapi")
         target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/win32/wasapi.c)
         target_link_libraries(${XSPE_PREFIX} PRIVATE ole32)
+    elseif(XSPE_AUDIO_HOST_IS STREQUAL "wasapi_low")
+        target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/win32/wasapi_low.c)
+        target_link_libraries(${XSPE_PREFIX} PRIVATE ole32 avrt)
+    elseif(XSPE_AUDIO_HOST_IS STREQUAL "wasapi_excl")
+        target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/win32/wasapi_excl.c)
+        target_link_libraries(${XSPE_PREFIX} PRIVATE ole32 avrt)
+    elseif(XSPE_AUDIO_HOST_IS STREQUAL "ks_raw")
+        target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/win32/ks_raw.c)
+        target_link_libraries(${XSPE_PREFIX} PRIVATE ksuser setupapi)
+    elseif(XSPE_AUDIO_HOST_IS STREQUAL "waveout")
+        target_sources(${XSPE_PREFIX} PRIVATE ${xspe_rt}/win32/waveout.c)
+        target_link_libraries(${XSPE_PREFIX} PRIVATE winmm)
     elseif(XSPE_AUDIO_HOST_IS STREQUAL "asio")
         # win32.c's ring functions the driver's, win32.h's HOST-AUDIO-STORE the mixer's write into its buffers;
         # COM (CoCreateInstance, CLSIDFromString), the registry, GetDesktopWindow

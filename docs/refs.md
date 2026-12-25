@@ -5781,6 +5781,38 @@ and 10 to 13 (1.0 to 1.3). Read for facts, nothing copied.
   ... technology ... from a sole proprietary license option to a dual
   licensing model", "Steinberg's decision to provide GPLv3 licensing for its
   ASIO technology", the occasion OBS Studio's sponsorship.
+- **[MS-WASAPI-LOWLAT]** Windows Core Audio SDK (`10.0.26100.0`, `audioclient.h`
+  and MinGW-w64 UCRT64 `audioclient.h`), *Low Latency Audio*: `IAudioClient3`
+  (`IID {7ed4ee07-8e67-4cd4-8c1a-2b7a5987ad42}`), `GetSharedModeEnginePeriod`,
+  `InitializeSharedAudioStream`, `AUDCLNT_STREAMFLAGS_EVENTCALLBACK`,
+  `IAudioRenderClient::GetBuffer`/`ReleaseBuffer`, `GetCurrentPadding`.
+  Shared-mode lowest-period engine streaming (`tools/ctil/resolute/win32/wasapi_low.c`,
+  `src/hostisa/audio/wasapi_low.lisp`).
+- **[MS-WASAPI-EXCL]** Windows Core Audio SDK (`10.0.26100.0`, `audioclient.h`,
+  `mmdeviceapi.h`), *Exclusive-Mode Streams*: `AUDCLNT_SHAREMODE_EXCLUSIVE`,
+  `IAudioClient::Initialize`, `AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED` (`0x88890019`)
+  re-alignment flow, `IAudioClient::IsFormatSupported`, `IAudioClock::GetPosition`.
+  Event-driven exclusive hardware DMA streaming bypassing the Windows Audio Engine
+  mixer (`tools/ctil/resolute/win32/wasapi_excl.c`, `src/hostisa/audio/wasapi_excl.lisp`).
+- **[MS-MMCSS]** Windows SDK (`10.0.26100.0`, `avrt.h` / `avrt.dll`),
+  *Multimedia Class Scheduler Service (MMCSS)*:
+  `AvSetMmThreadCharacteristicsW("Pro Audio")` and `AvRevertMmThreadCharacteristics`.
+  Real-time audio thread scheduling priority for `wasapi_low` and `wasapi_excl`.
+- **[MS-WDM-KS]** Windows Driver Kit / SDK (`10.0.26100.0`, `ks.h`, `ksmedia.h`,
+  `setupapi.h`, `ksuser.dll`), *WDM Audio Kernel Streaming*:
+  `KSCATEGORY_RENDER`, `KSPROPSETID_Pin` (`KSPROPERTY_PIN_CTYPES`,
+  `KSPROPERTY_PIN_DATAFLOW`, `KSPROPERTY_PIN_COMMUNICATION`),
+  `KSPROPSETID_Connection` (`KSPROPERTY_CONNECTION_STATE`),
+  `KSPROPSETID_Audio` (`KSPROPERTY_AUDIO_POSITION`, `KSAUDIO_POSITION`),
+  `IOCTL_KS_PROPERTY`, `IOCTL_KS_WRITE_STREAM`, `KsCreatePin`, `KSSTREAM_HEADER`.
+  Direct user-mode kernel audio filter pin streaming (`tools/ctil/resolute/win32/ks_raw.c`,
+  `src/hostisa/audio/ks_raw.lisp`).
+- **[MS-WAVEOUT]** Windows Multimedia SDK (`10.0.26100.0`, `mmsystem.h` / `winmm.dll`),
+  *Waveform Audio*: `waveOutOpen` (`CALLBACK_EVENT`), `waveOutPrepareHeader`,
+  `waveOutWrite`, `waveOutGetPosition` (`TIME_SAMPLES`), `waveOutReset`,
+  `waveOutUnprepareHeader`, `waveOutClose`. Minimal ring/double-buffer legacy floor
+  for `XSPE_PLATFORM=win32` and desktop Windows (`tools/ctil/resolute/win32/waveout.c`,
+  `src/hostisa/audio/waveout.lisp`).
 - **[WINE]** Wine 11.18 (wine-devel-11.18_1,1, FreeBSD's package), its
   `winegcc`/`wineg++` (clang 19.1.7 underneath) and its Windows headers and
   import libraries: the ASIO host's tests build and run their Windows

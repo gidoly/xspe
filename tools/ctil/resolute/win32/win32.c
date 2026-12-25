@@ -52,6 +52,7 @@
 #ifdef CTIL_AUDIO_WASAPI
 #include "wasapi.h"
 #endif
+#include "winaud.h"
 
 uint8_t *CTIL_N(mem);
 uint8_t *CTIL_N(wmem);
@@ -661,7 +662,7 @@ static FILE *setting_file(const char *setting, const char *path, const char *mod
 	return f;
 }
 
-#ifndef CTIL_AUDIO_WASAPI
+#if !defined(CTIL_AUDIO_WASAPI) && !defined(CTIL_AUDIO_WINAUD)
 /* V, the value of the setting NAME, when it is the one word WORD it takes: 1. Another word is said once, with what
  * the run does WITH it as it is */
 static int setting_word(const char *name, const char *v, const char *word, int *said, const char *with)
@@ -3678,7 +3679,40 @@ static float audio_mix[256][2];
 static FILE *audio_out;
 static int audio_sdl;
 static int audio_wasapi;
+static int audio_winaud;
 static int audio_opened;
+#ifdef CTIL_AUDIO_WINAUD
+struct winaud_ring CTIL_N(winaud_ring);
+static winaud_out aout_winaud;
+static uint64_t aout_winaud_shift;
+static int16_t aout_winaud_filebuf[8192 * 2];
+
+static uint32_t aout_winaud_num_opt(const char *name, uint32_t lo, uint32_t hi)
+{
+	const char *v = CTIL_N(setting)(name);
+	char *end;
+	unsigned long n;
+	if (!v || !*v)
+		return 0;
+	n = strtoul(v, &end, 10);
+	if (*end || n < lo || n > hi) {
+		fprintf(stderr, CTIL_NAME ": %s %s: a number of %u to %u is wanted: the device's own is taken\n",
+			CTIL_N(setting_said)(name), v, (unsigned)lo, (unsigned)hi);
+		return 0;
+	}
+	return (uint32_t)n;
+}
+
+static void aout_winaud_close(void)
+{
+	if (audio_winaud) {
+		if (aout_winaud.stalled)
+			fprintf(stderr, CTIL_NAME ": audio: " WINAUD_HOST " stopped: %s\n", aout_winaud.why);
+		WINAUD(close)(&aout_winaud);
+		audio_winaud = 0;
+	}
+}
+#endif
 #ifdef CTIL_AUDIO_WASAPI
 static struct wasapi_out aout_wasapi;
 static uint64_t aout_wasapi_shift;
@@ -3714,7 +3748,47 @@ static void audio_open(void)
 {
 	static int said;
 	const char *path = CTIL_N(setting)("AUDIO_OUT");
-#ifdef CTIL_AUDIO_WASAPI
+#ifdef CTIL_AUDIO_WINAUD
+	const char *host = CTIL_N(setting)("AUDIO");
+	int want_dev;
+	audio_opened = 1;
+	if (path && *path)
+		audio_out = setting_file("AUDIO_OUT", path, "wb", "the audio is neither written nor played");
+	if (host && !strcmp(host, "none")) {
+		want_dev = 0;
+	} else if (host && !strcmp(host, WINAUD_HOST)) {
+		want_dev = 1;
+	} else {
+		if (host && *host && !said) {
+			said = 1;
+			fprintf(stderr, CTIL_NAME ": %s %s: this build's audio host is " WINAUD_HOST
+				" (XSPE_AUDIO_HOST): none or " WINAUD_HOST " is wanted: the default is taken\n",
+				CTIL_N(setting_said)("AUDIO"), host);
+		}
+#ifdef CTIL_AUDIO_PACE_FREE
+		want_dev = 0;
+#else
+		want_dev = !(path && *path);
+#endif
+	}
+	if (want_dev) {
+		char line[256];
+		uint32_t rate = aout_winaud_num_opt("AUDIO_RATE", 8000u, 192000u);
+		uint32_t period = aout_winaud_num_opt("AUDIO_PERIOD", 16u, 8192u);
+		uint32_t periods = aout_winaud_num_opt("AUDIO_PERIODS", 2u, 16u);
+		const char *dev = CTIL_N(setting)("AUDIO_DEV");
+		if (WINAUD(open)(&aout_winaud, dev, rate, period, periods) != 0) {
+			fprintf(stderr, CTIL_NAME ": audio: " WINAUD_HOST ": %s: no audio\n", aout_winaud.why);
+		} else {
+			WINAUD(describe)(&aout_winaud, line, sizeof line);
+			fprintf(stderr, CTIL_NAME ": audio: " WINAUD_HOST " granted %s\n", line);
+			CTIL_N(winaud_ring).fmt = aout_winaud.fmt;
+			CTIL_N(winaud_ring).chans = aout_winaud.channels;
+			audio_winaud = 1;
+			atexit(aout_winaud_close);
+		}
+	}
+#elif defined(CTIL_AUDIO_WASAPI)
 	const char *host = CTIL_N(setting)("AUDIO");
 	int want_dev;
 	audio_opened = 1;
@@ -3789,7 +3863,7 @@ void CTIL_N(host_audio_block)(uint32_t port, uint32_t ea, uint32_t channels, uin
 	(void)port;
 	if (!audio_opened)
 		audio_open();
-	if (!audio_out && !audio_sdl && !audio_wasapi)
+	if (!audio_out && !audio_sdl && !audio_wasapi && !audio_winaud)
 		return;
 	memcpy(&lv, &level, sizeof lv);
 	for (i = 0; i < 256; i++) {
@@ -3815,7 +3889,7 @@ void CTIL_N(host_audio_period)(uint64_t counter)
 	unsigned char *outb = (unsigned char *)out;
 	int i, c;
 	(void)counter;
-	if (!audio_out && !audio_sdl && !audio_wasapi)
+	if (!audio_out && !audio_sdl && !audio_wasapi && !audio_winaud)
 		return;
 	for (i = 0; i < 256; i++)
 		for (c = 0; c < 2; c++) {
@@ -3837,9 +3911,13 @@ void CTIL_N(host_audio_period)(uint64_t counter)
 	if (audio_wasapi)
 		wasapi_write_48k_s16(&aout_wasapi, out, 256u, AUDIO_MAX_QUEUED_MS);
 #endif
+#ifdef CTIL_AUDIO_WINAUD
+	if (audio_winaud)
+		WINAUD(write_48k_s16)(&aout_winaud, out, 256u, AUDIO_MAX_QUEUED_MS);
+#endif
 }
 
-#ifndef CTIL_AUDIO_ASIO
+#if !defined(CTIL_AUDIO_ASIO) && !defined(CTIL_AUDIO_WINAUD)
 /* the audio state's output (src/lib/audout.lisp): a ring written to --audio-out's file, SDL 3, or
  * Windows WASAPI a period at a time (a copy through host_mem_read8: the resolute has no pointer into guest memory) */
 uint32_t CTIL_N(host_audio_info)(uint32_t what)
@@ -3936,6 +4014,97 @@ uint64_t CTIL_N(host_audio_wait)(uint64_t frames)
 		return wasapi_played(&aout_wasapi) + aout_wasapi_shift;
 #endif
 	return audio_played;
+}
+
+#elif defined(CTIL_AUDIO_WINAUD)
+
+static uint64_t aout_winaud_file_played;
+
+uint32_t CTIL_N(host_audio_info)(uint32_t what)
+{
+	if (!audio_opened)
+		audio_open();
+	switch (what) {
+	case 0: return audio_winaud ? aout_winaud.rate : 48000u;
+	case 1: return audio_winaud ? aout_winaud.ring_frames : 2048u;
+	case 2: return audio_winaud ? aout_winaud.period : 256u;
+	case 3: return 2u;
+	case 4: return 255u;
+#ifdef CTIL_AUDIO_PACE_FREE
+	case 6: return 0u;
+#else
+	case 6: return audio_winaud ? 1u : 0u;
+#endif
+	default: return 0u;
+	}
+}
+
+uint32_t CTIL_N(host_audio_open)(uint32_t ea, uint32_t rate)
+{
+	(void)rate;
+	if (!audio_opened)
+		audio_open();
+	return (audio_out || audio_winaud) ? ea : 0u;
+}
+
+void CTIL_N(host_audio_begin)(uint32_t at, uint32_t frames)
+{
+	(void)at;
+	if (audio_winaud) {
+		CTIL_N(winaud_ring).fmt = aout_winaud.fmt;
+		CTIL_N(winaud_ring).chans = aout_winaud.channels;
+		CTIL_N(winaud_ring).cur = WINAUD(begin)(&aout_winaud, frames);
+	} else if (audio_out && frames <= 8192u) {
+		CTIL_N(winaud_ring).fmt = WINAUD_FMT_S16;
+		CTIL_N(winaud_ring).chans = 2u;
+		CTIL_N(winaud_ring).cur = aout_winaud_filebuf;
+	} else {
+		CTIL_N(winaud_ring).cur = NULL;
+	}
+}
+
+uint64_t CTIL_N(host_audio_commit)(uint32_t ea, uint32_t frames, uint64_t end)
+{
+	(void)ea;
+	if (audio_winaud) {
+		if (CTIL_N(winaud_ring).cur)
+			WINAUD(commit)(&aout_winaud, frames);
+		else
+			aout_winaud.dropped += frames;
+		CTIL_N(winaud_ring).cur = NULL;
+		aout_winaud_shift = end - (aout_winaud.written + aout_winaud.dropped);
+		return WINAUD(played)(&aout_winaud) + aout_winaud_shift;
+	}
+	if (audio_out && CTIL_N(winaud_ring).cur == aout_winaud_filebuf && frames <= 8192u)
+		fwrite(aout_winaud_filebuf, 4, frames, audio_out);
+	CTIL_N(winaud_ring).cur = NULL;
+	aout_winaud_file_played += frames;
+	return aout_winaud_file_played;
+}
+
+uint64_t CTIL_N(host_audio_played)(void)
+{
+	if (audio_winaud)
+		return WINAUD(played)(&aout_winaud) + aout_winaud_shift;
+	return aout_winaud_file_played;
+}
+
+uint64_t CTIL_N(host_audio_wait)(uint64_t frames)
+{
+#ifndef CTIL_AUDIO_PACE_FREE
+	if (audio_winaud) {
+		uint64_t want = frames > aout_winaud_shift ? frames - aout_winaud_shift : 0;
+		uint32_t ms = (uint32_t)(4000.0 * aout_winaud.period / (aout_winaud.rate ? aout_winaud.rate : 48000u));
+		if (ms < 1000u)
+			ms = 1000u;
+		return WINAUD(wait)(&aout_winaud, want, ms) + aout_winaud_shift;
+	}
+#else
+	(void)frames;
+#endif
+	if (audio_winaud)
+		return WINAUD(played)(&aout_winaud) + aout_winaud_shift;
+	return aout_winaud_file_played;
 }
 
 #else /* CTIL_AUDIO_ASIO */

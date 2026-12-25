@@ -252,6 +252,10 @@ table says the platforms each value builds on.
 | `pulse` | Linux, the BSDs | a PulseAudio stream (`pulse.c`), the asynchronous API; the stream's buffer the ring, kept by the host |
 | `pipewire` | Linux, FreeBSD, DragonFly | a PipeWire stream (`pipewire.c`); its queued buffers the ring, kept by the host |
 | `wasapi` | Windows | Windows WASAPI shared-mode audio (the win32 resolute's `wasapi.c`), plays both the audio state's ring and `f32` blocks with no SDL 3 dependency |
+| `wasapi_low` | Windows | Windows WASAPI low-latency shared mode (`wasapi_low.c`): `IAudioClient3::InitializeSharedAudioStream` at the lowest engine period + `EVENTCALLBACK` + MMCSS `"Pro Audio"`, direct zero-copy store into `GetBuffer`, kept by the host ([MS-WASAPI-LOWLAT], [MS-MMCSS]) |
+| `wasapi_excl` | Windows | Windows WASAPI exclusive event-driven mode (`wasapi_excl.c`): `AUDCLNT_SHAREMODE_EXCLUSIVE` + `EVENTCALLBACK` + MMCSS `"Pro Audio"`, bypassing the Windows Audio Engine mixer/resampler, direct zero-copy store into hardware DMA half-buffers, kept by the host ([MS-WASAPI-EXCL], [MS-MMCSS]) |
+| `ks_raw` | Windows | Windows WDM Kernel Streaming raw audio filter pin (`ks_raw.c`): `SetupDi` `KSCATEGORY_RENDER` + `IOCTL_KS_PROPERTY` + `KsCreatePin` + overlapped `IOCTL_KS_WRITE_STREAM` ring, kept by the host ([MS-WDM-KS]) |
+| `waveout` | Windows, `win32` | Windows Multimedia `waveOut` ring/double buffers (`waveout.c`, `winmm` alone, `CALLBACK_EVENT`): minimal legacy floor for `XSPE_PLATFORM=win32` and desktop Windows, kept by the host ([MS-WAVEOUT]) |
 | `asio` | Windows | an ASIO driver (the win32 resolute's `asio.c`), its double buffers the ring, kept by the host ([ASIO](#asio)) |
 | `lv2_audio` | the PS3's GameOS | a stereo port of the firmware's `cellAudio` (the lv2 resolute's `audlv2.c`): 16 blocks of floats in the program's memory, which hold the ring of 8, kept by the host |
 | `sb`, `gus` | DOS | that card alone ([Synth hosts](#synth-hosts)) |
@@ -277,10 +281,26 @@ that is available so. At run time `--audio none` turns the sound off,
 `--audio-out` writes a file instead of playing, and `--audio` naming the
 build's host plays and writes the file both (a check); `--audio-dev`
 names the host's device. The switches `audio-sdl3`, `audio-oss`,
-`audio-alsa`, `audio-pulse`, `audio-pipewire`, `audio-wasapi`, `audio-asio` and `audio-none` tell the
+`audio-alsa`, `audio-pulse`, `audio-pipewire`, `audio-wasapi`,
+`audio-wasapi-low`, `audio-wasapi-excl`, `audio-ks-raw`, `audio-waveout`,
+`audio-asio` and `audio-none` tell the
 builds apart in `gen/build.lisp`; `audio-store` is on for the hosts that
-keep the ring (alsa, pulse, pipewire, asio, lv2_audio), and `audio-free` in a build
+keep the ring (alsa, pulse, pipewire, wasapi_low, wasapi_excl, ks_raw,
+waveout, asio, lv2_audio), and `audio-free` in a build
 with no wait ([Pacing](#pacing)).
+
+The four direct-buffer Windows hosts (`wasapi_low`, `wasapi_excl`,
+`ks_raw`, `waveout`) share the compile-time selector
+`tools/ctil/resolute/win32/winaud.h` (zero runtime dispatch, no SDL 3) and
+inline zero-copy sample store `tools/ctil/resolute/win32/winaudput.h`, with
+command ISA tables in `src/hostisa/audio/`. Measured on live Windows 11
+(AMD Ryzen 7 9800X3D, 48 kHz, `tests/audio/winaud.c`): `wasapi_excl` runs
+at a 144-frame (3.0 ms) exclusive hardware DMA period with 3.12 ms average
+delay (`begin` 5.9 us, `commit` 1.9 us); `wasapi_low` runs at 480 frames
+with 19.67 ms average delay (`begin` 0.6 us, `commit` 0.9 us, `poll` 0.2
+us); `waveout` runs at 4x256 frames with 13.10 ms average delay (`commit`
+62.2 us); `ks_raw` streams directly to `KSCATEGORY_RENDER` pin 0 at 4x256
+frames (`commit` 4.3 us, `poll` 3.5 us, average delay 34.02 ms).
 
 Every device host (OSS, ALSA, PulseAudio, PipeWire) paces the machine
 (`host-audio-info` 6 is 1, in a build with `XSPE_AUDIO_PACE=device`) and

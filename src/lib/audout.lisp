@@ -330,13 +330,13 @@
   :when (:not (:os :dos)))
 (define-host-setting "AUDIO_RATE" "HZ"
   "the audio state's output rate, 8000 to 192000 (docs/audio.md; default 48000)"
-  :when (:any (:os :unix) :audio-asio))
+  :when (:any (:os :unix) :audio-asio :audio-wasapi-low :audio-wasapi-excl :audio-ks-raw :audio-waveout))
 (define-host-setting "AUDIO_PERIOD" "FRAMES"
   "the audio state's ring period, 16 to 8192 frames (default 256)"
-  :when (:any (:os :unix) :audio-asio :audio-wasapi))
+  :when (:any (:os :unix) :audio-asio :audio-wasapi :audio-wasapi-low :audio-wasapi-excl :audio-ks-raw :audio-waveout))
 (define-host-setting "AUDIO_PERIODS" "N"
   "the periods in the audio state's ring, 2 to 64: the most the mixer runs ahead of the device (default 8)"
-  :when (:os :unix))
+  :when (:any (:os :unix) :audio-wasapi-low :audio-wasapi-excl :audio-ks-raw :audio-waveout))
 (define-host-setting "AUDIO_RESAMPLE" "RULE"
   "the audio state's resampling to the output rate: hold, nearest, linear, gauss-spu or sinc (default: the machine's own: hold, the N64's linear)"
   :when (:os :unix))
@@ -351,7 +351,7 @@
   :when (:not (:os :dos)))
 (define-host-setting "AUDIO_DEV" "NAME"
   "the device of the build's host: OSS's device (default /dev/dsp), an ALSA PCM (default: default), or the server's sink (default: the server's)"
-  :when (:any :audio-oss :audio-alsa :audio-pulse :audio-pipewire :audio-tinyalsa :audio-aaudio :audio-opensles))
+  :when (:any :audio-oss :audio-alsa :audio-pulse :audio-pipewire :audio-tinyalsa :audio-aaudio :audio-opensles :audio-wasapi-low :audio-wasapi-excl :audio-ks-raw :audio-waveout))
 (define-host-setting "ASIO_DRIVER" "NAME"
   "the ASIO driver, by its name under HKEY_LOCAL_MACHINE\\SOFTWARE\\ASIO (default: the first there); one not there is refused with the names there are"
   :when :audio-asio)
