@@ -1,0 +1,2 @@
+present-vk-cost-hook: ok host=vk-calibrated defer=1 barriers=1/2/3
+[exit 0]

@@ -49,15 +49,24 @@
 
 ;;; ---- passplan compile-time policies (src/core/passplan.lisp, src/isa/vk/cost.lisp) --------------
 
-(defconstant +vkp-defer-clear+ (passplan-defer-clear-p :vk))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *present-vk-pass-host* (isa.vk:vk-active-pass-host :vk-calibrated)))
+
+(defmacro present-vk-defer-clear-p ()
+  `(passplan-defer-clear-p ,*present-vk-pass-host*))
+
+(defmacro present-vk-barrier-bits (domains mapping)
+  `(passplan-barrier-bits ,*present-vk-pass-host* ,domains ,mapping))
+
+(defconstant +vkp-defer-clear+ (present-vk-defer-clear-p))
 (defconstant +vkp-barrier-color+
-  (passplan-barrier-bits :vk '(:color)
+  (present-vk-barrier-bits (:color)
     ((:vk-barrier-color . 1) (:vk-barrier-color-tex . 1) (:vk-barrier-all . 7))))
 (defconstant +vkp-barrier-depth+
-  (passplan-barrier-bits :vk '(:depth)
+  (present-vk-barrier-bits (:depth)
     ((:vk-barrier-depth . 2) (:vk-barrier-depth-tex . 2) (:vk-barrier-all . 7))))
 (defconstant +vkp-barrier-color-depth+
-  (passplan-barrier-bits :vk '(:color :depth)
+  (present-vk-barrier-bits (:color :depth)
     ((:vk-barrier-color . 1) (:vk-barrier-depth . 2) (:vk-barrier-all . 7))))
 
 ;;; ---- opening and closing -------------------------------------------------------------------------
@@ -680,7 +689,8 @@
 ;; Only vkCmdBeginRendering sets it (the vk planner's plan: a pass restart), so a rendering open without it
 ;; ends and begins again; one open with it serves every draw. Checked when the kit is built.
 (defmacro present-read-restarts ()
-  (let ((plan (isa.vk:vk-state-change-plan '((attachment read)))))
+  (let* ((isa.vk:*vk-cost-hook* (or isa.vk:*vk-cost-hook* (isa.vk:vk-cost-hook-from-model)))
+         (plan (isa.vk:vk-state-change-plan '((attachment read)))))
     (unless (eq (getf plan :pass) :restart)
       (error "present-pass: (attachment read) is no longer a pass restart: ~S" plan))
     1))

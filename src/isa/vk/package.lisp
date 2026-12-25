@@ -6,7 +6,7 @@
   (:export
     ;; the Vulkan ISA (defvk.lisp, cost.lisp)
     #:defvk #:vk-sem-body #:vk-writes #:vk-cost #:*vk-cost-hook* #:vk-cost-hook-from-model
-    #:vk-derive-pass-host-props #:vk-register-calibrated-pass-host
+    #:vk-derive-pass-host-props #:vk-register-calibrated-pass-host #:vk-active-pass-host
     #:vk-state-change-plan #:vk-op-commands #:vk-op-plan #:vk-format-op-plan
     ;; the registry and layouts (registry.lisp, layout.lisp)
     #:vk-value #:vk-sizeof #:vk-offsetof #:vk-find-type #:vk-find-command

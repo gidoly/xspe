@@ -70,6 +70,13 @@ xspe_eval_test(vk_cost_derive ${XSPE_CORE} ${XSPE_SPIRV}
     ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/amd/rdna2/raphael.lisp
     ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/nvidia/ada/ad102.lisp
     ${XSPE_VK} ${vk_dir}/cost_derive.lisp)
+xspe_eval_test(vk_cost_passplan ${XSPE_CORE} ${XSPE_SPIRV}
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/costk.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/x86/cost/znver4.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/nvidia/ada/ad102.lisp
+    ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/nvidia/ampere/ga104.lisp
+    ${XSPE_VK} ${vk_dir}/cost_passplan.lisp)
 # the sampling primitives' meaning: nearest and linear on a 2 x 2 texture
 xspe_eval_test(vk_sample ${XSPE_CORE} ${XSPE_VK} ${vk_dir}/sample.lisp)
 # ETC1/ETC2/EAC native host-sampling plans, optional-format pick, and decode fallback

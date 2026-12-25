@@ -89,6 +89,10 @@ xspe_eval_test(present_deferclear ${XSPE_CORE} ${present_t}/deferclearfmt.lisp $
     ${present_t}/deferclear.lisp)
 # PR 10 Vulkan hazard-driven barriers (:vk-pages bufplan-barrier, sx write classification, pre-pass barrier trace)
 xspe_eval_test(present_vk_barriers ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_barriers.lisp)
+# Calibrated *cost-gpu* pass-host & *vk-cost-hook* wiring in frame.lisp and vkgfx.lisp
+xspe_eval_test(present_vk_cost_hook ${XSPE_CORE} ${XSPE_SPIRV}
+    ${PROJECT_SOURCE_DIR}/src/isa/spirv/cost/nvidia/ada/ad102.lisp
+    ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_cost_hook.lisp)
 # Vk descriptor bind deduplication in vkcache.lisp
 xspe_eval_test(present_vk_desc_dedup ${XSPE_CORE} ${XSPE_SPIRV} ${XSPE_VK} ${XSPE_PRESENT} ${present_t}/vk_desc_dedup.lisp)
 # O(1) presenter pipeline HT, target MRU, and paircache view/texture HT lookup, eviction, and retirement parity

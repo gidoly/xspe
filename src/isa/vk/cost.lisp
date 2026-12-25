@@ -468,15 +468,33 @@
          (cpu-fp-ps (max 1 (round (* 80.0d0 cpu-fadd-u cyc-ps))))
          (cpu-mem-ps (max 1 (round (* 4.0d0 cpu-alu-u cyc-ps))))
          (cpu-base-ps (max 1 (round (* 20.0d0 cyc-ps))))
+         ;; Queue submit fixed + per-CB slope (ns -> ps) from DEFVKCOST
+         (submit-fixed-ns (and gm (costm-commands gm)
+                               (or (cost-command-price gm "vkQueueSubmit" :group "empty"
+                                                       :counts '(:command-buffers 0) :metric :cpu)
+                                   (cost-command-price gm "vkQueueSubmit" :group "fill64"
+                                                       :counts '(:command-buffers 0) :metric :cpu))))
+         (submit-one-ns (and gm (costm-commands gm)
+                             (or (cost-command-price gm "vkQueueSubmit" :group "empty"
+                                                     :counts '(:command-buffers 1) :metric :cpu)
+                                 (cost-command-price gm "vkQueueSubmit" :group "fill64"
+                                                     :counts '(:command-buffers 1) :metric :cpu))))
+         (submit-cb-ns (and (numberp submit-fixed-ns) (numberp submit-one-ns)
+                            (> submit-one-ns submit-fixed-ns)
+                            (- submit-one-ns submit-fixed-ns)))
+         (submit-fixed-ps (max 1 (round (* (or submit-fixed-ns (if shared-p 2500.0d0 8000.0d0)) 1000.0d0))))
+         (submit-cb-ps (max 1 (round (* (or submit-cb-ns 100.0d0) 1000.0d0))))
          ;; GPU launch & throughput timing (ps)
          (rt-ns (or (and gp-ok (integerp (getf gpu-probe :launch-fs)) (> (getf gpu-probe :launch-fs) 0)
                          (/ (getf gpu-probe :launch-fs) 1000000.0d0))
                     (and gm (costm-commands gm)
                          (cost-command-price gm "vkWaitForFences"
                                              :group "submit+wait round trip" :metric :cpu))
+                    submit-one-ns
+                    submit-fixed-ns
                     (if shared-p 20000.0d0 60000.0d0)))
-         (launch-ps (max 1 (round (* rt-ns 1000.0d0))))
-         (copy-launch-ps (max 1 (round (* rt-ns 600.0d0))))
+         (launch-ps (max 1 (round (* (max rt-ns (or submit-one-ns 0.0d0)) 1000.0d0))))
+         (copy-launch-ps (max 1 (round (* (or submit-one-ns (* rt-ns 0.6d0)) 1000.0d0))))
          (gpu-op-fs (or (and gp-ok (integerp (getf gpu-probe :op-fs)) (> (getf gpu-probe :op-fs) 0)
                              (getf gpu-probe :op-fs))
                         (and gprops (integerp (getf gprops :fadd-fs)) (> (getf gprops :fadd-fs) 0)
@@ -552,12 +570,48 @@
                            (vk-measured-command-ns gm "vkCmdPipelineBarrier"
                                                    :group "buffer 64MiB transfer->compute, sync1")))
          (bar-all-ns (and gm (costm-commands gm)
-                          (vk-measured-command-ns gm "vkCmdPipelineBarrier"
-                                                  :group "execution only all->all, sync1")))
+                          (or (vk-measured-command-ns gm "vkCmdPipelineBarrier"
+                                                      :group "memory all->all, sync1")
+                              (vk-measured-command-ns gm "vkCmdPipelineBarrier"
+                                                      :group "execution only all->all, sync1"))))
+         ;; Merged vs unmerged barrier saving from DEFVKCOST "pair barrier+barrier"
+         (bar-merge-save-ns
+          (and gm (costm-commands gm)
+               (or (let ((two (vk-measured-command-ns gm "pair barrier+barrier"
+                                                      :group "idle: barrier t->t; barrier color->fragment (two calls)"))
+                         (one (vk-measured-command-ns gm "pair barrier+barrier"
+                                                      :group "idle: one barrier with both (merged)")))
+                     (and two one (> two one) (- two one)))
+                   (let ((two (vk-measured-command-ns gm "pair barrier+barrier"
+                                                      :group "copy 64B; barrier t->t; barrier color->fragment (two calls)"))
+                         (one (vk-measured-command-ns gm "pair barrier+barrier"
+                                                      :group "copy 64B; one barrier with both (merged)")))
+                     (and two one (> two one) (- two one))))))
+         ;; Batched copy barrier saving from DEFVKCOST "reorder copies"
+         (copy-reorder-save-ns
+          (and gm (costm-commands gm)
+               (or (let ((sep (vk-measured-command-ns gm "reorder copies"
+                                                      :group "copy A 64B; barrier; copy B 64B; barrier"))
+                         (bat (vk-measured-command-ns gm "reorder copies"
+                                                      :group "copy A 64B; copy B 64B; barrier")))
+                     (and sep bat (> sep bat) (- sep bat)))
+                   (let ((sep (vk-measured-command-ns gm "reorder copies"
+                                                      :group "copy A 4KiB; barrier; copy B 4KiB; barrier"))
+                         (bat (vk-measured-command-ns gm "reorder copies"
+                                                      :group "copy A 4KiB; copy B 4KiB; barrier")))
+                     (and sep bat (> sep bat) (- sep bat))))))
          (bar-xfer-ps (max 1 (round (* (or bar-xfer-ns 1500.0d0) 1000.0d0))))
+         (copy-reorder-save-ps (if copy-reorder-save-ns
+                                   (max 1 (round (* copy-reorder-save-ns 1000.0d0)))
+                                   bar-xfer-ps))
          (bar-comp-ps (max bar-xfer-ps (round (* (or bar-comp-ns (or bar-xfer-ns 2000.0d0)) 1000.0d0))))
+         (bar-merge-save-ps (if bar-merge-save-ns
+                                (max 0 (round (* bar-merge-save-ns 1000.0d0)))
+                                (round bar-xfer-ps 2)))
+         (bar-merged-ps (max bar-comp-ps (- (+ bar-comp-ps bar-xfer-ps) bar-merge-save-ps)))
          (bar-all-ps (max (* bar-comp-ps 2) (round (* (or bar-all-ns (* (or bar-xfer-ns 2000.0d0) 4.0d0)) 1000.0d0)))))
     (list :architecture arch
+          :submit-cost (list :fixed submit-fixed-ps :per-cb submit-cb-ps)
           :engines (list
                     (list :cpu :memory :host :pass-capable nil
                           :ops '(:draw :clear :clear-masked :dispatch :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
@@ -569,20 +623,25 @@
                     (list :graphics :memory gpu-mem :pass-capable t
                           :ops '(:draw :draw-indirect :clear :clear-masked :copy :fill :resolve :write-back :flip :shade-vp :shade-fp)
                           :base-cost draw-base-ps :op-cost (list (cons :copy copy-base-ps) (cons :fill copy-base-ps))
-                          :launch-cost launch-ps :per-item-cost gpu-item-ps
+                          :launch-cost launch-ps :submit-fixed-cost submit-fixed-ps :submit-cb-cost submit-cb-ps
+                          :per-item-cost gpu-item-ps
                           :op-item-cost (list (cons :clear 0) (cons :fill 0)
                                               (cons :shade-vp gpu-item-ps) (cons :shade-fp gpu-item-ps))
                           :switch-cost switch-ps :async-with '(:cpu :copy))
                     (list :compute :memory gpu-mem :pass-capable nil
                           :ops '(:dispatch :dispatch-indirect :copy :fill :resolve :write-back :shade-vp :shade-fp)
                           :base-cost disp-base-ps :op-cost (list (cons :copy copy-base-ps) (cons :fill copy-base-ps))
-                          :launch-cost launch-ps :per-item-cost gpu-item-ps
+                          :launch-cost launch-ps :submit-fixed-cost submit-fixed-ps :submit-cb-cost submit-cb-ps
+                          :per-item-cost gpu-item-ps
                           :op-item-cost (list (cons :copy 0) (cons :fill 0)
                                               (cons :shade-vp gpu-item-ps) (cons :shade-fp gpu-item-ps))
                           :switch-cost switch-ps :async-with '(:cpu :copy))
                     (list :copy :memory gpu-mem :pass-capable nil
                           :ops '(:copy :fill :write-back)
-                          :base-cost copy-base-ps :launch-cost copy-launch-ps :per-item-cost 0
+                          :base-cost copy-base-ps :launch-cost copy-launch-ps
+                          :submit-fixed-cost submit-fixed-ps :submit-cb-cost submit-cb-ps
+                          :copy-reorder-save-cost copy-reorder-save-ps
+                          :per-item-cost 0
                           :switch-cost (max 1 (round switch-ps 2)) :async-with '(:cpu :graphics :compute)))
           :transfers transfers
           :pass-cost (list :begin rp-half-ps :end rp-half-ps
@@ -595,10 +654,10 @@
                           (list :vk-barrier-tex       :cost bar-xfer-ps :domains '(:texture))
                           (list :vk-barrier-shader    :cost bar-comp-ps :domains '(:shader))
                           (list :vk-barrier-vertex    :cost bar-xfer-ps :domains '(:vertex))
-                          (list :vk-barrier-transfer  :cost bar-xfer-ps :domains '(:copy))
+                          (list :vk-barrier-transfer  :cost copy-reorder-save-ps :domains '(:copy))
                           (list :vk-barrier-host      :cost (* bar-comp-ps 2) :domains '(:host))
-                          (list :vk-barrier-color-tex :cost (+ bar-comp-ps (round bar-xfer-ps 2)) :domains '(:color :texture))
-                          (list :vk-barrier-depth-tex :cost (+ bar-comp-ps (round bar-xfer-ps 2)) :domains '(:depth :texture))
+                          (list :vk-barrier-color-tex :cost bar-merged-ps :domains '(:color :texture))
+                          (list :vk-barrier-depth-tex :cost bar-merged-ps :domains '(:depth :texture))
                           (list :vk-barrier-all       :cost bar-all-ps :domains '(:all))))))
 
 (defun vk-register-calibrated-pass-host (host-name &rest args)
@@ -606,3 +665,11 @@
    from GPU/CPU cost models and/or live silicon probes (see VK-DERIVE-PASS-HOST-PROPS)."
   (core::register-pass-host host-name (apply #'vk-derive-pass-host-props args))
   host-name)
+
+(defun vk-active-pass-host (&optional (host-name :vk-calibrated) (gpu-model *cost-gpu*))
+  "Return HOST-NAME registered via VK-REGISTER-CALIBRATED-PASS-HOST when GPU-MODEL has
+   measured DEFVKCOST fits, or fall back to static :VK when GPU-MODEL has no fits."
+  (let ((gm (and gpu-model (find-cost-model gpu-model nil))))
+    (if (and gm (costm-commands gm))
+        (vk-register-calibrated-pass-host host-name :gpu-model gpu-model)
+        :vk)))

@@ -1145,6 +1145,7 @@
 (defmacro present-vkgfx-lower-writes (writes-expr arena cb dst-gfx pso-dirty-place)
   "Plan Vulkan emissions at compile time for a guest command's core:gfx WRITES-EXPR via vk-state-change-plan."
   (let* ((writes (present-vkgfx-vk-fields (eval writes-expr)))
+         (*vk-cost-hook* (or *vk-cost-hook* (vk-cost-hook-from-model)))
          (plan (vk-state-change-plan writes :dynamic *present-dynamic-states*))
          (forms (remove nil (mapcar (lambda (c) (present-vkgfx-emit-step-form c arena cb dst-gfx pso-dirty-place))
                                     (getf plan :commands)))))
