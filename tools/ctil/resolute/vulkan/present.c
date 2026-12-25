@@ -78,6 +78,7 @@
 #include <vulkan/vulkan.h>
 
 #include "vulkan.h"
+#include "../common/async_submit.h"
 #include "../common/setting.h" /* the settings the run was given: CTIL_N(setting)("VK_OFF") */
 #include "pipeline_record.h"
 #include "bans.h"
@@ -279,6 +280,9 @@ static struct {
 	VkFence fence[FRAMES_IN_FLIGHT];
 	VkFence one_shot_fence;
 	int recording, submitted[FRAMES_IN_FLIGHT];
+	uint64_t slot_submit_seq[FRAMES_IN_FLIGHT];
+	int slot_submit_ok[FRAMES_IN_FLIGHT];
+	struct async_submit submit_q;
 	VkImageMemoryBarrier pending_img_barriers[VKP_BARRIER_BATCH_MAX];
 	uint32_t pending_img_barrier_n;
 	VkCommandBuffer pending_barrier_cb;
@@ -1207,6 +1211,7 @@ static void one_shot_end(VkCommandBuffer cb)
 {
 	VkSubmitInfo si;
 	VkResult r;
+	async_submit_drain(&P.submit_q);
 	vkEndCommandBuffer(cb);
 	memset(&si, 0, sizeof si);
 	si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -1233,8 +1238,64 @@ static VkResult queue_submit(const VkSubmitInfo *si, VkFence fence)
 	return r;
 }
 
+static int vkp_submit_worker(void *ctx, const struct async_submit_job *job)
+{
+	uint32_t s = (uint32_t)job->u[0];
+	int notify_shower = (int)job->u[1];
+	uint64_t t_end = job->u[2];
+	VkSubmitInfo si;
+	VkResult r;
+	(void)ctx;
+	memset(&si, 0, sizeof si);
+	si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+	si.commandBufferCount = 1;
+	si.pCommandBuffers = &P.cb[s];
+	r = queue_submit(&si, P.fence[s]);
+	if (s < FRAMES_IN_FLIGHT)
+		P.slot_submit_ok[s] = (r == VK_SUCCESS) ? 1 : 0;
+	if (r != VK_SUCCESS) {
+		fail("vkQueueSubmit", r);
+		return -1;
+	}
+#ifdef PRESENT_WINDOW
+	if (notify_shower) {
+		__atomic_store_n(&P.t_end, t_end, __ATOMIC_RELEASE);
+		handover_put(&P.hand);
+	}
+#else
+	(void)notify_shower;
+	(void)t_end;
+#endif
+	return 0;
+}
+
+static int vkp_enqueue_slot(uint32_t s, int notify_shower, uint64_t t_end)
+{
+	struct async_submit_job job;
+	memset(&job, 0, sizeof job);
+	job.u[0] = s;
+	job.u[1] = (uint64_t)(notify_shower ? 1u : 0u);
+	job.u[2] = t_end;
+	P.slot_submit_ok[s] = 0;
+	P.slot_submit_seq[s] = async_submit_push(&P.submit_q, &job);
+	if (!P.submit_q.running)
+		return P.slot_submit_ok[s] ? 0 : -1;
+	return async_submit_err(&P.submit_q);
+}
+
+static int vkp_wait_slot_submit(uint32_t s)
+{
+	if (P.slot_submit_seq[s] > 0) {
+		async_submit_wait_seq(&P.submit_q, P.slot_submit_seq[s]);
+		P.slot_submit_seq[s] = 0;
+		return P.slot_submit_ok[s];
+	}
+	return 1;
+}
+
 static void device_wait_idle(void)
 {
+	async_submit_drain(&P.submit_q);
 	pthread_mutex_lock(&queue_lock);
 	vkDeviceWaitIdle(P.dev);
 	pthread_mutex_unlock(&queue_lock);
@@ -2672,6 +2733,8 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 		qi.queryCount = QUERY_POOL_CAP;
 		for (s = 0; s < FRAMES_IN_FLIGHT; s++) {
 			vkCreateFence(P.dev, &fi, NULL, &P.fence[s]);
+			P.slot_submit_seq[s] = 0;
+			P.slot_submit_ok[s] = 0;
 			if (vkCreateQueryPool(P.dev, &qi, NULL, &P.qpool[s]) == VK_SUCCESS)
 				P.q_dirty[s] = 1;
 		}
@@ -2732,6 +2795,7 @@ int32_t CTIL_N(host_vkp_open)(uint32_t width, uint32_t height, uint32_t mode)
 		P.out.layout = VK_IMAGE_LAYOUT_UNDEFINED;
 		P.frame_dump = CTIL_N(setting)("PRESENT_DUMP") != NULL ? 1u : 0u;
 	}
+	(void)async_submit_start(&P.submit_q, vkp_submit_worker, NULL);
 	P.open = 1;
 	CTIL_N(vk_retire_sampler_fn) = retire_or_destroy_sampler;
 	CTIL_N(vk_retire_image_view_fn) = retire_or_destroy_image_view;
@@ -2791,6 +2855,11 @@ void CTIL_N(host_vkp_close)(void)
 	if (P.no_format > 1)
 		fprintf(stderr, "present: %u render targets of format 0 asked for in all, none made\n",
 			(unsigned)P.no_format);
+	async_submit_stop(&P.submit_q);
+	for (i = 0; i < FRAMES_IN_FLIGHT; i++) {
+		P.slot_submit_seq[i] = 0;
+		P.slot_submit_ok[i] = 0;
+	}
 #if defined(PRESENT_WINDOW) && !PRESENT_DMABUF
 	show_stop();
 #endif
@@ -3560,11 +3629,16 @@ uint64_t CTIL_N(host_vkp_frame_begin)(void)
 		return 0;
 	if (P.recording)
 		return (uint64_t)(uintptr_t)P.cb[s];
-	if (P.submitted[s]) {
-		vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX);
-		vkResetFences(P.dev, 1, &P.fence[s]);
-		P.submitted[s] = 0;
-		slot_done(s);
+	{
+		int submit_ok = vkp_wait_slot_submit(s);
+		if (P.submitted[s]) {
+			if (submit_ok) {
+				vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX);
+				vkResetFences(P.dev, 1, &P.fence[s]);
+			}
+			P.submitted[s] = 0;
+			slot_done(s);
+		}
 	}
 	/* a picture copied in a frame whose submission failed: its hash 0, so the others keep their places */
 	if (P.hash_px[s]) {
@@ -4385,6 +4459,7 @@ static void show_remake(void)
 {
 	VkFenceCreateInfo fi;
 	uint32_t w;
+	async_submit_drain(&P.submit_q);
 	show_stop();
 	device_wait_idle();
 	memset(&fi, 0, sizeof fi);
@@ -4456,6 +4531,7 @@ static VkResult frame_present_direct(VkCommandBuffer cb, struct target *src, uin
 	si->pSignalSemaphores = sigs;
 	{
 		uint64_t t0 = hf_ns();
+		async_submit_drain(&P.submit_q);
 		r = queue_submit(si, P.fence[s]);
 		cs_add(CS_SUBMIT, t0);
 	}
@@ -4810,6 +4886,7 @@ static VkResult frame_present_dmabuf(VkCommandBuffer cb, struct target *src, uin
 	vkEndCommandBuffer(cb);
 	si->signalSemaphoreCount = nshow;
 	si->pSignalSemaphores = nshow ? sigs : NULL;
+	async_submit_drain(&P.submit_q);
 	r = queue_submit(si, P.fence[s]);
 	if (r != VK_SUCCESS)
 		return r;
@@ -4912,9 +4989,7 @@ static void materialize_headless_readback(void)
 
 int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 {
-	VkSubmitInfo si;
 	struct target *src = (image && image <= P.nimg && !P.img[image - 1].depth) ? &P.img[image - 1] : NULL;
-	VkResult r;
 	if (!P.open)
 		return -1;
 	CTIL_N(host_vkp_frame_begin)();
@@ -4926,13 +5001,15 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 			P.q_used[s]++;
 			P.q_active = 0;
 		}
-		memset(&si, 0, sizeof si);
-		si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-		si.commandBufferCount = 1;
-		si.pCommandBuffers = &cb;
 #ifdef PRESENT_WINDOW
 		if (P.window) {
+			VkSubmitInfo si;
+			VkResult r;
 			uint64_t t_end = P.timing ? CTIL_N(host_real_usec)() : 0;
+			memset(&si, 0, sizeof si);
+			si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+			si.commandBufferCount = 1;
+			si.pCommandBuffers = &cb;
 #if PRESENT_DMABUF
 			r = frame_present_dmabuf(cb, src, s, &si, t_end);
 #else
@@ -4968,14 +5045,17 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 				}
 				flush_img_barriers(cb);
 				vkEndCommandBuffer(cb);
-				r = queue_submit(&si, P.fence[s]);
-				if (r == VK_SUCCESS && P.shower_on) {
-					__atomic_store_n(&P.t_end, t_end, __ATOMIC_RELEASE);
-					handover_put(&P.hand);
-				} else if (r == VK_SUCCESS && P.sched) {
-					/* the frame's table: shown now if an image is free, else at the deadline wait's wakes */
-					P.pending = 1;
-					show_try();
+				if (P.shower_on) {
+					r = (vkp_enqueue_slot(s, 1, t_end) == 0) ? VK_SUCCESS
+										 : VK_ERROR_DEVICE_LOST;
+				} else {
+					async_submit_drain(&P.submit_q);
+					r = queue_submit(&si, P.fence[s]);
+					if (r == VK_SUCCESS && P.sched) {
+						/* the frame's table: shown now if an image is free, else at the deadline wait's wakes */
+						P.pending = 1;
+						show_try();
+					}
 				}
 			}
 #endif
@@ -5020,12 +5100,9 @@ int32_t CTIL_N(host_vkp_frame_end)(uint32_t image)
 			P.last_shown_img = image;
 			flush_img_barriers(cb);
 			vkEndCommandBuffer(cb);
-			r = queue_submit(&si, P.fence[s]);
 			P.recording = 0;
-			if (r != VK_SUCCESS) {
-				fail("vkQueueSubmit", r);
+			if (vkp_enqueue_slot(s, 0, 0) != 0)
 				return -1;
-			}
 			P.submitted[s] = 1;
 			P.last_submit_slot = s;
 			P.frames++;
@@ -5667,11 +5744,14 @@ void CTIL_N(host_vkp_wait)(void)
 	uint32_t i;
 	if (!P.open)
 		return;
+	async_submit_drain(&P.submit_q);
 	for (i = 0; i < FRAMES_IN_FLIGHT; i++) {
 		uint32_t s = (P.slot + i) % FRAMES_IN_FLIGHT;
 		if (P.submitted[s]) {
-			vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX);
-			vkResetFences(P.dev, 1, &P.fence[s]);
+			if (vkp_wait_slot_submit(s)) {
+				vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX);
+				vkResetFences(P.dev, 1, &P.fence[s]);
+			}
 			P.submitted[s] = 0;
 			slot_done(s);
 		}
@@ -5694,16 +5774,23 @@ void CTIL_N(host_vkp_wait_last)(void)
 		return;
 	other = (P.in_flight > 1u) ? (s ^ 1u) : s;
 	if (other != s && P.submitted[other] && P.hash_px[other] && P.hash_px[s]) {
-		vkWaitForFences(P.dev, 1, &P.fence[other], VK_TRUE, UINT64_MAX);
-		vkResetFences(P.dev, 1, &P.fence[other]);
+		if (vkp_wait_slot_submit(other)) {
+			vkWaitForFences(P.dev, 1, &P.fence[other], VK_TRUE, UINT64_MAX);
+			vkResetFences(P.dev, 1, &P.fence[other]);
+		}
 		P.submitted[other] = 0;
 		slot_done(other);
 	}
-	if (P.submitted[s]) {
-		vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX);
-		vkResetFences(P.dev, 1, &P.fence[s]);
-		P.submitted[s] = 0;
-		slot_done(s);
+	{
+		int submit_ok = vkp_wait_slot_submit(s);
+		if (P.submitted[s]) {
+			if (submit_ok) {
+				vkWaitForFences(P.dev, 1, &P.fence[s], VK_TRUE, UINT64_MAX);
+				vkResetFences(P.dev, 1, &P.fence[s]);
+			}
+			P.submitted[s] = 0;
+			slot_done(s);
+		}
 	}
 }
 
@@ -6623,7 +6710,6 @@ void CTIL_N(host_vkp_upload_to_guest)(uint32_t ea, uint32_t offset, uint32_t byt
 /* submit what the frame recorded without showing anything (host_vkp_wait waits for it) */
 void CTIL_N(host_vkp_flush)(void)
 {
-	VkSubmitInfo si;
 	uint32_t s = P.slot;
 	if (!P.open || !P.recording)
 		return;
@@ -6634,14 +6720,13 @@ void CTIL_N(host_vkp_flush)(void)
 	}
 	flush_img_barriers(P.cb[s]);
 	vkEndCommandBuffer(P.cb[s]);
-	memset(&si, 0, sizeof si);
-	si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-	si.commandBufferCount = 1;
-	si.pCommandBuffers = &P.cb[s];
 	P.recording = 0;
-	P.submitted[s] = (queue_submit(&si, P.fence[s]) == VK_SUCCESS);
-	if (P.submitted[s])
+	if (vkp_enqueue_slot(s, 0, 0) == 0) {
+		P.submitted[s] = 1;
 		P.last_submit_slot = s;
+	} else {
+		P.submitted[s] = 0;
+	}
 	if (P.in_flight > 1u)
 		P.slot ^= 1u;
 }

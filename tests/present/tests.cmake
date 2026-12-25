@@ -8,6 +8,11 @@ set(present_t ${CMAKE_CURRENT_LIST_DIR})
 add_test(NAME present_swapcopy
     COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t}
         -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present -P ${present_t}/swapcopy.cmake)
+# shared off-thread GPU submission worker (common/async_submit.h) FIFO, error, and fallback checks
+add_test(NAME present_async_submit
+    COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t}
+        -DOUT=${CMAKE_CURRENT_BINARY_DIR}/present -P ${present_t}/async_submit.cmake)
+set_property(TEST present_async_submit APPEND PROPERTY LABELS perf)
 # the driver table (tools/ctil/resolute/vulkan/bans.h) against stand-in devices (no device needed)
 add_test(NAME present_bans
     COMMAND ${CMAKE_COMMAND} ${XSPE_CC_ARG} -DRT=${PROJECT_SOURCE_DIR}/tools/ctil/resolute -DT=${present_t}

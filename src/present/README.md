@@ -527,10 +527,29 @@ A machine whose shading is fixed function builds the graph from its state (as `s
 graph, its kinds and the rest are shared with the CPU's lanes (`swlanes.lisp`) and the AMD GPU's kernels
 (`am3d.lisp`), so a pair's table of inputs (the PS3's `ps3sw-attr-varying`) serves every path.
 
+## Off-thread GPU submission (`common/async_submit.h`)
+
+The DX12 (`tools/ctil/resolute/dx12/present.c`) and Vulkan (`tools/ctil/resolute/vulkan/present.c`)
+device layers share a bounded SPSC submission worker (`tools/ctil/resolute/common/async_submit.h`)
+under the `present-frame-end` / `present-flush` / `present-wait` contract:
+
+- `frame-submit` / `frame-end` / `flush` close the active slot's command buffer (`cl_slot[slot]` on
+  DX12, `cb[slot]` on Vulkan) and enqueue submission onto the worker thread (`ExecuteCommandLists` +
+  `Signal` on DX12; `vkQueueSubmit` + display-thread handover on Vulkan), allowing guest CPU
+  execution and next-slot command recording to overlap with host queue submission. On DX12,
+  windowed `Present` drains the slot's submission and runs on the main thread so `win_dxgi_presented`
+  and `frame_shown` stay strictly ordered and race-free.
+- Slot reuse (`frame-begin`), `present-wait`, synchronous readbacks/one-shot transfers, swapchain
+  resizes, and `present-close` wait for the slot's sequence number or drain the worker before
+  touching fences, allocators, or swapchains, preserving strict FIFO command order.
+- If worker thread creation fails, `async_submit_push` falls back transparently to synchronous
+  execution on the caller thread.
+
 ## Tests (`tests/present`)
 
 | Test | What |
 |---|---|
+| `present_async_submit` | `async_submit.c` (labeled `perf`): bounded SPSC off-thread FIFO ordering, sequence/drain barriers, error propagation, and synchronous fallback for `tools/ctil/resolute/common/async_submit.h` |
 | `present_trace` | `frame.lisp` (a clear of colour and depth/stencil, a red triangle, a green quad, a flip) against the reference device and the reference Vulkan (the `defvk` model): every device call and Vulkan command with its structs (golden output) |
 | `present_gpu` | the same lowered with the unix and vulkan resolutes, run offscreen on the real device: the counts and six pixels of the shown frame against `gpu.out`; the frame is left in `build/tests/present/present.ppm`. Skipped without a device |
 | `present_swgpu` | `swscene.lisp`'s frame (depth, perspective, clipping, the top-left rule, blending, scissor, flat shading) on the software rasterizer: its output and frame hash against `tests/golden/present_swgpu.out`; then, with the ICD `XSPE_TEST_VK_ICD` names (lavapipe by default), the same frame on the Vulkan presenter, `ppmdiff.c` comparing them: no pixel more than 1 apart, the coverage the same |
