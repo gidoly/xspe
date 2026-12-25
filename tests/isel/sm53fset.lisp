@@ -32,7 +32,7 @@
     ;; 2. End-to-end fragment translator lowering of FSET.BF.GT.FTZ R6, |R1|, 1.0, PT and FSET.BF.GT.FTZ R7, |R1|, -R6, PT
     (define-spv-translator sm53fset :isa isa.nvsass::sm53
       :hosts (:spv-float-flush-fma :spv-float-fma)
-      :device-modes (:nan-preserve :denorm-preserve :denorm-flush :fma)
+      :device-modes (:nan-preserve :denorm-preserve :denorm-flush :fma :fma64)
       :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
       :combine isa.nvsass::*sm53-modifier-sets*
       :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)

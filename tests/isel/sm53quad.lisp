@@ -46,7 +46,7 @@
     ;; 2. SPIR-V 1.3 lowering of fragment shader with KIL + quad SHFL + FSWZADD (both b44=0 and b44=1)
     (define-spv-translator sm53q :isa isa.nvsass::sm53
       :hosts (:spv-float-flush-fma :spv-float-fma)
-      :device-modes (:nan-preserve :denorm-preserve :denorm-flush :fma)
+      :device-modes (:nan-preserve :denorm-preserve :denorm-flush :fma :fma64)
       :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
       :combine isa.nvsass::*sm53-modifier-sets*
       :io (:in isa.nvsass::ain :out isa.nvsass::aout :handles isa.nvsass::th)
