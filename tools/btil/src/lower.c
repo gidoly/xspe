@@ -1224,6 +1224,8 @@ typedef struct var {
 	int has_const; /* bound to a constant and never assigned */
 	const iv *cval; /* the constant when HAS_CONST */
 	uint8_t memo_arr; /* 1 when bound to a classified pure-function memo array */
+	uint8_t has_hi; /* 1 inside a constant-count DOTIMES body: 0 <= var < hi_val */
+	uint64_t hi_val; /* strict exclusive upper bound when HAS_HI */
 	const char *ep_name; /* epoch counter C name if bound to a global/store array */
 	L key; /* binding form, for the type store */
 	struct var *next;
@@ -1236,6 +1238,8 @@ typedef struct blk {
 	L key;
 	int want;
 	int mv; /* its value may be multiple values */
+	int defer; /* defer store_join into defer_t during speculative countf lowering */
+	lt *defer_t;
 	struct blk *next;
 } blk;
 
@@ -1922,7 +1926,7 @@ static int body_assigns_form(L x, L sym, L fenv, int depth)
 			       body_assigns_list(a, sym, fenv, depth + 1);
 		return body_assigns_list(x, sym, fenv, depth + 1);
 	}
-	if (op == S_QUOTE || op == S_DECLARE || sym_is(op, NV(GO)))
+	if (op == S_QUOTE || op == S_DECLARE || ((SYM_FLAGS(op) & SF_SPECOP) && sym_is(op, NV(GO))))
 		return 0;
 	if (op == S_FUNCTION) {
 		L f = car(a);
@@ -1930,65 +1934,70 @@ static int body_assigns_form(L x, L sym, L fenv, int depth)
 	}
 	if (op == S_LAMBDA)
 		return body_assigns_ll(car(a), cdr(a), sym, fenv, depth + 1);
-	if (sym_is(op, NV(SETQ))) {
-		for (p = a; CONSP(p); p = CONSP(CDR(p)) ? CDR(CDR(p)) : NIL) {
-			if (CAR(p) == sym)
-				return 1;
-			if (CONSP(CDR(p)) && body_assigns_form(CAR(CDR(p)), sym, fenv, depth + 1))
-				return 1;
+	if (SYM_FLAGS(op) & SF_SPECOP) {
+		if (sym_is(op, NV(SETQ))) {
+			for (p = a; CONSP(p); p = CONSP(CDR(p)) ? CDR(CDR(p)) : NIL) {
+				if (CAR(p) == sym)
+					return 1;
+				if (CONSP(CDR(p)) && body_assigns_form(CAR(CDR(p)), sym, fenv, depth + 1))
+					return 1;
+			}
+			return 0;
 		}
-		return 0;
-	}
-	if (sym_is(op, NV(PSETQ)) || sym_is(op, NV(SETF))) {
-		for (p = a; CONSP(p); p = CONSP(CDR(p)) ? CDR(CDR(p)) : NIL)
-			if (CAR(p) == sym)
-				return 1;
-	} else if (sym_is(op, NV(INCF)) || sym_is(op, NV(DECF))) {
-		if (CONSP(a) && CAR(a) == sym)
-			return 1;
-	} else if (sym_is(op, NV(MULTIPLE_VALUE_SETQ)) && CONSP(a)) {
-		for (p = CAR(a); CONSP(p); p = CDR(p))
-			if (CAR(p) == sym)
-				return 1;
-	}
-	if (sym_is(op, NV(LET)) || sym_is(op, NV(LET_star))) {
-		int seq = sym_is(op, NV(LET_star)), shadowed = 0;
-		for (p = car(a); CONSP(p); p = CDR(p)) {
-			L b = CAR(p);
-			L bvar = CONSP(b) ? CAR(b) : b;
-			L binit = (CONSP(b) && CONSP(CDR(b))) ? CAR(CDR(b)) : NIL;
-			if ((!seq || !shadowed) && body_assigns_form(binit, sym, fenv, depth + 1))
-				return 1;
-			if (bvar == sym)
-				shadowed = 1;
+		if (sym_is(op, NV(LET)) || sym_is(op, NV(LET_star))) {
+			int seq = sym_is(op, NV(LET_star)), shadowed = 0;
+			for (p = car(a); CONSP(p); p = CDR(p)) {
+				L b = CAR(p);
+				L bvar = CONSP(b) ? CAR(b) : b;
+				L binit = (CONSP(b) && CONSP(CDR(b))) ? CAR(CDR(b)) : NIL;
+				if ((!seq || !shadowed) && body_assigns_form(binit, sym, fenv, depth + 1))
+					return 1;
+				if (bvar == sym)
+					shadowed = 1;
+			}
+			return shadowed ? 0 : body_assigns_list(cdr(a), sym, fenv, depth + 1);
 		}
-		return shadowed ? 0 : body_assigns_list(cdr(a), sym, fenv, depth + 1);
-	}
-	if (sym_is(op, NV(MULTIPLE_VALUE_BIND))) {
-		if (body_assigns_form(car(cdr(a)), sym, fenv, depth + 1))
-			return 1;
-		for (p = car(a); CONSP(p); p = CDR(p))
-			if (CAR(p) == sym)
-				return 0;
-		return body_assigns_list(cdr(cdr(a)), sym, fenv, depth + 1);
-	}
-	if (sym_is(op, NV(MACROLET)))
-		return body_assigns_list(cdr(a), sym, fenv_add_macrolet(car(a), fenv), depth + 1);
-	if (sym_is(op, NV(FLET)) || sym_is(op, NV(LABELS))) {
-		int labels = sym_is(op, NV(LABELS));
-		L inner = fenv;
-		for (p = car(a); CONSP(p); p = CDR(p))
-			if (CONSP(CAR(p)))
-				inner = cons(cons(fn_name_sym(CAR(CAR(p))), T), inner);
-		for (p = car(a); CONSP(p); p = CDR(p))
-			if (CONSP(CAR(p)) && CONSP(CDR(CAR(p))) &&
-			    body_assigns_ll(CAR(CDR(CAR(p))), CDR(CDR(CAR(p))), sym, labels ? inner : fenv, depth + 1))
+		if (sym_is(op, NV(MULTIPLE_VALUE_BIND))) {
+			if (body_assigns_form(car(cdr(a)), sym, fenv, depth + 1))
 				return 1;
-		return body_assigns_list(cdr(a), sym, inner, depth + 1);
+			for (p = car(a); CONSP(p); p = CDR(p))
+				if (CAR(p) == sym)
+					return 0;
+			return body_assigns_list(cdr(cdr(a)), sym, fenv, depth + 1);
+		}
+		if (sym_is(op, NV(MACROLET)))
+			return body_assigns_list(cdr(a), sym, fenv_add_macrolet(car(a), fenv), depth + 1);
+		if (sym_is(op, NV(FLET)) || sym_is(op, NV(LABELS))) {
+			int labels = sym_is(op, NV(LABELS));
+			L inner = fenv;
+			for (p = car(a); CONSP(p); p = CDR(p))
+				if (CONSP(CAR(p)))
+					inner = cons(cons(fn_name_sym(CAR(CAR(p))), T), inner);
+			for (p = car(a); CONSP(p); p = CDR(p))
+				if (CONSP(CAR(p)) && CONSP(CDR(CAR(p))) &&
+				    body_assigns_ll(CAR(CDR(CAR(p))), CDR(CDR(CAR(p))), sym, labels ? inner : fenv, depth + 1))
+					return 1;
+			return body_assigns_list(cdr(a), sym, inner, depth + 1);
+		}
+		if (sym_is(op, NV(BLOCK)) || sym_is(op, NV(RETURN_FROM)) || sym_is(op, NV(THE)) || sym_is(op, NV(EVAL_WHEN)))
+			return body_assigns_list(cdr(a), sym, fenv, depth + 1);
+		return body_assigns_list(a, sym, fenv, depth + 1);
 	}
-	if (sym_is(op, NV(BLOCK)) || sym_is(op, NV(RETURN_FROM)) || sym_is(op, NV(THE)) || sym_is(op, NV(EVAL_WHEN)))
-		return body_assigns_list(cdr(a), sym, fenv, depth + 1);
-	if (!(SYM_FLAGS(op) & SF_SPECOP) && !fenv_local_fn(fenv, op)) {
+	if (SYM_HOME(op) == pkg_cl) {
+		if (sym_is(op, NV(PSETQ)) || sym_is(op, NV(SETF))) {
+			for (p = a; CONSP(p); p = CONSP(CDR(p)) ? CDR(CDR(p)) : NIL)
+				if (CAR(p) == sym)
+					return 1;
+		} else if (sym_is(op, NV(INCF)) || sym_is(op, NV(DECF))) {
+			if (CONSP(a) && CAR(a) == sym)
+				return 1;
+		} else if (sym_is(op, NV(MULTIPLE_VALUE_SETQ)) && CONSP(a)) {
+			for (p = CAR(a); CONSP(p); p = CDR(p))
+				if (CAR(p) == sym)
+					return 1;
+		}
+	}
+	if (!fenv_local_fn(fenv, op)) {
 		L m = mexpand1(x, fenv);
 		if (m != x)
 			return body_assigns_form(m, sym, fenv, depth + 1);
@@ -2345,7 +2354,12 @@ static cv arith2(fctx *c, int op, cv a, cv b, L form)
 		bits = (sbits(a.t) > sbits(b.t) ? sbits(a.t) : sbits(b.t)) + 1;
 	} else {
 		sgn = a.t->sgn || b.t->sgn;
-		bits = sgn ? sbits(a.t) + sbits(b.t) : a.t->bits + b.t->bits;
+		if (a.t->sgn != b.t->sgn && a.t->bits >= 1 && b.t->bits >= 1 && a.t->bits + b.t->bits <= 64)
+			/* signed(A) * unsigned(B) has range [-2^(A-1)*(2^B-1), (2^(A-1)-1)*(2^B-1)],
+			 * strictly inside signed(A+B) (<= int64_t) with both operands fitting in int64_t */
+			bits = a.t->bits + b.t->bits;
+		else
+			bits = sgn ? sbits(a.t) + sbits(b.t) : a.t->bits + b.t->bits;
 	}
 	/* results up to 128 bits are exact in <prefix>_u128 (two's complement),
 	 * and up to 256 (512) bits in <prefix>_u256 (<prefix>_u512) when an
@@ -3709,6 +3723,32 @@ static int indep_is_memo_arr(fctx *c, L af, L fenv)
 	return 0;
 }
 
+static var *find_var(fctx *c, L sym);
+
+/* Index expression for (aref a i) / (setf (aref a i) v): elide ctil_index when
+ * 0 <= idx < arr.t->n is statically proven (pure constant, narrow unsigned type,
+ * or unmutated constant-count DOTIMES induction variable). */
+static char *aref_index_expr(fctx *c, cv arr, cv idx, L idxf, L form, int cast_i64)
+{
+	if (!arr.t->ne && arr.t->n > 0) {
+		uint64_t n = (uint64_t)arr.t->n;
+		iv k;
+		if (pure_form(c, idxf, 0) && const_int(c, idxf, &k) && !iv_negp(k) && iv_fits_u64(k) && iv_lo(k) < n)
+			return fmt("%llu", (unsigned long long)iv_lo(k));
+		if (idx.t->k == LT_INT && idx.e) {
+			if (!idx.t->sgn && idx.t->bits < 64 && ((uint64_t)1 << idx.t->bits) <= n)
+				return fmt("((uint64_t)(%s))", idx.e);
+			if (SYMBOLP(idxf)) {
+				var *v = find_var(c, idxf);
+				if (v && v->has_hi && v->hi_val <= n)
+					return fmt("((uint64_t)(%s))", idx.e);
+			}
+		}
+	}
+	return cast_i64 ? fmt(PFX "index((int64_t)%s, %s, %s)", to_dom(idx, 1, form), arr_bound(arr.t), where(form))
+			: fmt(PFX "index(%s, %s, %s)", to_dom(idx, 1, form), arr_bound(arr.t), where(form));
+}
+
 static cv lw_aref(fctx *c, L form, int set)
 {
 	/* (aref a i) / (svref a i) / set: (%set-svref a i v) or (funcall #'(setf aref) v a i) */
@@ -3742,8 +3782,8 @@ static cv lw_aref(fctx *c, L form, int set)
 		idx = lw(c, idxf, 1);
 		if (arr.t->k != LT_ARRAY)
 			ctil_error(form, "AREF of %s", lt_str(arr.t));
-		need_int(idx, form);
-		lv = fmt("(%s)[" PFX "index((int64_t)%s, %s, %s)]", arr.e, to_dom(idx, 1, form), arr_bound(arr.t), where(form));
+		idx = need_int(idx, form);
+		lv = fmt("(%s)[%s]", arr.e, aref_index_expr(c, arr, idx, idxf, form, 1));
 		if (arr.t->elem->k == LT_STRUCT || arr.t->elem->k == LT_ARRAY)
 			ctil_error(form, "struct or array elements cannot be replaced at run time");
 		pf_mem(arr.t->elem, 1);
@@ -3763,16 +3803,8 @@ static cv lw_aref(fctx *c, L form, int set)
 	idx = lw(c, idxf, 1);
 	if (arr.t->k != LT_ARRAY)
 		ctil_error(form, "AREF of %s", lt_str(arr.t));
-	need_int(idx, form);
-	{
-		char *ie;
-		iv k;
-		if (!arr.t->ne && const_int(c, idxf, &k) && !iv_negp(k) && iv_fits_u64(k) && iv_lo(k) < (uint64_t)arr.t->n)
-			ie = fmt("%llu", (unsigned long long)iv_lo(k));
-		else
-			ie = fmt(PFX "index(%s, %s, %s)", to_dom(idx, 1, form), arr_bound(arr.t), where(form));
-		lv = fmt("(%s)[%s]", arr.e, ie);
-	}
+	idx = need_int(idx, form);
+	lv = fmt("(%s)[%s]", arr.e, aref_index_expr(c, arr, idx, idxf, form, 0));
 	pf_mem(arr.t->elem, set != 0);
 	if (!set) {
 		if (memo_atomic) {
@@ -4580,6 +4612,8 @@ static cv lw_block(fctx *c, L form, int want)
 	bl.key = form;
 	bl.want = want;
 	bl.mv = c->mv_here;
+	bl.defer = 0;
+	bl.defer_t = NULL;
 	bl.next = c->blks;
 	c->blks = &bl;
 	c->out = &inner;
@@ -4630,10 +4664,16 @@ static cv lw_return_from(fctx *c, L form)
 		v = lw(c, car(CDR(CDR(form))), b->want);
 		if (b->want) {
 			lt *st;
-			if (v.e && v.t->k != LT_NONE)
+			if (b->defer) {
+				lt *rt = (v.e && v.t->k != LT_NONE) ? lt_clamp(v.t)
+					 : (!v.t || v.t->k != LT_BOT) ? lt_k(LT_NONE) : NULL;
+				if (rt)
+					b->defer_t = b->defer_t ? lt_join(b->defer_t, rt) : rt;
+			} else if (v.e && v.t->k != LT_NONE) {
 				store_join(c, b->key, NIL, lt_clamp(v.t));
-			else if (!v.t || v.t->k != LT_BOT) /* a value not found yet says nothing of the block's type */
+			} else if (!v.t || v.t->k != LT_BOT) { /* a value not found yet says nothing of the block's type */
 				store_join(c, b->key, NIL, lt_k(LT_NONE));
+			}
 			st = store_get(c, b->key, NIL);
 			if (st && st->k != LT_NONE && st->k != LT_BOT && st->k != LT_NIL && v.e && v.t->k != LT_BOT)
 				emit(c, "%s = %s;", b->res, conv(c, v, st, form));
@@ -4643,7 +4683,7 @@ static cv lw_return_from(fctx *c, L form)
 	return CV("0", lt_k(LT_BOT));
 }
 
-static cv lw_tagbody(fctx *c, L form)
+static cv lw_tagbody_body(fctx *c, L forms)
 {
 	tag *saved = c->tags;
 	L p;
@@ -4651,7 +4691,7 @@ static cv lw_tagbody(fctx *c, L form)
 	int ntags = 0, save_depth = pf_depth;
 	uint32_t save_mult = pf_mult, konst = pf_const_next;
 	pf_const_next = 0;
-	for (p = CDR(form); CONSP(p); p = CDR(p))
+	for (p = forms; CONSP(p); p = CDR(p))
 		if (!CONSP(CAR(p)))
 			ntags++;
 	/* the facts: a TAGBODY with tags is a loop (a GO back to one), of DOTIMES's constant count or of none */
@@ -4662,7 +4702,7 @@ static cv lw_tagbody(fctx *c, L form)
 		else
 			pf_depth++;
 	}
-	for (p = CDR(form); CONSP(p); p = CDR(p))
+	for (p = forms; CONSP(p); p = CDR(p))
 		if (!CONSP(CAR(p))) {
 			tag *t = ctil_alloc(sizeof *t);
 			t->name = CAR(p);
@@ -4672,7 +4712,7 @@ static cv lw_tagbody(fctx *c, L form)
 		}
 	emit(c, "{");
 	c->ind++;
-	for (p = CDR(form); CONSP(p); p = CDR(p)) {
+	for (p = forms; CONSP(p); p = CDR(p)) {
 		if (CONSP(CAR(p))) {
 			cv r = lw(c, CAR(p), 0);
 			last_bot = r.t && r.t->k == LT_BOT;
@@ -4697,6 +4737,11 @@ static cv lw_tagbody(fctx *c, L form)
 	return CV("0", lt_k(LT_NIL));
 }
 
+static cv lw_tagbody(fctx *c, L form)
+{
+	return lw_tagbody_body(c, CDR(form));
+}
+
 static cv lw_go(fctx *c, L form)
 {
 	tag *t;
@@ -4707,6 +4752,176 @@ static cv lw_go(fctx *c, L form)
 		ctil_error(form, "GO to an unknown tag");
 	emit(c, "goto %s;", t->label);
 	return CV("0", lt_k(LT_BOT));
+}
+
+/* Direct trap-free lowering for (dotimes (var count [result]) decl* body*) when
+ * VAR is not mutated in BODY and COUNT is a non-wide integer strictly below
+ * UINT64_MAX (so var + 1 never overflows or wraps). Falls back to macroexpansion
+ * (returns 0) on any unsupported case. */
+static int lw_dotimes_direct(fctx *c, L form, int want, cv *out_cv)
+{
+	L spec = car(CDR(form)), lvar, countf, resf, decls = NIL, types = NIL, body;
+	sbuf c_buf = {0, 0, 0}, inner = {0, 0, 0}, *save_out = c->out;
+	cv cnt, r;
+	iv k;
+	int has_k = 0, k_nonneg = 0;
+	lt *vt, *st;
+	blk bl;
+	var *saved_vars, *lv;
+	char *nv;
+	int save_depth = pf_depth;
+	uint32_t save_mult = pf_mult;
+	pfacts saved_pf;
+
+	if (!CONSP(spec) || !CONSP(CDR(spec)))
+		return 0;
+	if (CDR(CDR(spec)) != NIL && (!CONSP(CDR(CDR(spec))) || CDR(CDR(CDR(spec))) != NIL))
+		return 0;
+	lvar = CAR(spec);
+	countf = CAR(CDR(spec));
+	resf = CONSP(CDR(CDR(spec))) ? CAR(CDR(CDR(spec))) : NIL;
+	if (!SYMBOLP(lvar) || lvar == NIL || (SYM_FLAGS(lvar) & SF_SPECIAL))
+		return 0;
+	body = parse_body(CDR(CDR(form)), &decls, NULL);
+	decl_types(decls, &types);
+	if (decl_type_of(types, lvar) != ABSENT)
+		return 0;
+	/* Conservative mutation/shadowing check capped at recursion depth 128 (2000 - 128 = 1872). */
+	if (body_assigns_list(body, lvar, c->fenv, 1872))
+		return 0;
+
+	has_k = const_int(c, countf, &k);
+	k_nonneg = has_k && !iv_negp(k) && iv_fits_u64(k);
+
+	/* Per CLHS DOTIMES, implicit (block nil ...) surrounds countf as well as body/result.
+	 * Defer store_join on bl while countf is lowered speculatively so bailout never leaks. */
+	bl.name = NIL;
+	bl.label = newtmp(c, "B");
+	bl.res = newtmp(c, "b");
+	bl.key = form;
+	bl.want = want;
+	bl.mv = c->mv_here;
+	bl.defer = 1;
+	bl.defer_t = NULL;
+	bl.next = c->blks;
+	c->blks = &bl;
+	if (pf_cur)
+		saved_pf = *pf_cur;
+
+	/* Lower count into a staging buffer so we can bail cleanly if count's type is ineligible. */
+	c->out = &c_buf;
+	c->ind++;
+	cnt = lw(c, countf, 1);
+	c->ind--;
+	c->out = save_out;
+	if (!cnt.t || cnt.t->k != LT_INT || is_wide(cnt) ||
+	    (!cnt.t->sgn && cnt.t->bits >= 64 && !(k_nonneg && iv_lo(k) < UINT64_MAX))) {
+		if (pf_cur)
+			*pf_cur = saved_pf;
+		c->blks = bl.next;
+		free(c_buf.p);
+		return 0;
+	}
+	bl.defer = 0;
+	if (bl.defer_t)
+		store_join(c, form, NIL, bl.defer_t);
+
+	if (k_nonneg)
+		vt = lt_int(0, iv_length(k) ? iv_length(k) : 1);
+	else if (has_k && iv_negp(k))
+		vt = lt_int(0, 1);
+	else if (cnt.t->sgn)
+		vt = lt_int(0, cnt.t->bits > 1 ? cnt.t->bits - 1 : 1);
+	else
+		vt = lt_int(0, cnt.t->bits);
+
+	c->out = &inner;
+
+	emit(c, "{");
+	c->ind++;
+	if (c_buf.p)
+		sb_add(c->out, c_buf.p);
+	free(c_buf.p);
+	nv = newtmp(c, "dn");
+	emit(c, "%s %s = (%s)(%s);", lt_ctype(cnt.t), nv, lt_ctype(cnt.t), cnt.e);
+	saved_vars = c->vars;
+	lv = bind_local(c, lvar, vt, 1, form);
+	emit(c, "%s %s = (%s)0u;", lt_ctype(vt), lv->c, lt_ctype(vt));
+	if (k_nonneg) {
+		lv->has_hi = 1;
+		lv->hi_val = iv_lo(k);
+	}
+	if (pf_cur) {
+		pf_add(PF_LOOP, 1);
+		if (k_nonneg && iv_lo(k))
+			pf_mult = pf_sat((uint64_t)pf_mult * pf_sat(iv_lo(k)));
+		else
+			pf_depth++;
+	}
+	if (cnt.t->sgn) {
+		emit(c, "if ((int64_t)%s > 0) {", nv);
+		c->ind++;
+	}
+	emit(c, "for (; (uint64_t)%s < (uint64_t)%s; %s = (%s)(%s + 1u)) {",
+	     lv->c, nv, lv->c, lt_ctype(vt), lv->c);
+	c->ind++;
+	(void)lw_tagbody_body(c, body);
+	c->ind--;
+	emit(c, "}");
+	if (cnt.t->sgn) {
+		c->ind--;
+		emit(c, "}");
+	}
+	pf_depth = save_depth;
+	pf_mult = save_mult;
+	/* CL evaluates result with var == max(count, 0), NOT < count: clear has_hi first. */
+	lv->has_hi = 0;
+	lv->hi_val = 0;
+	c->mv_ok = bl.mv;
+	r = lw(c, resf, want);
+	c->vars = saved_vars;
+
+	c->out = save_out;
+	c->blks = bl.next;
+	if (!want) {
+		sb_add(c->out, inner.p ? inner.p : "");
+		c->ind--;
+		emit(c, "}");
+		emit(c, "%s:;", bl.label);
+		free(inner.p);
+		*out_cv = CV(NULL, lt_k(LT_NONE));
+		return 1;
+	}
+	if (r.e && r.t->k != LT_NONE)
+		store_join(c, form, NIL, lt_clamp(r.t->k == LT_NIL ? lt_k(LT_NIL) : r.t));
+	else if (r.t && r.t->k != LT_BOT)
+		store_join(c, form, NIL, lt_k(LT_NONE));
+	st = store_get(c, form, NIL);
+	if (!st || st->k == LT_NONE || st->k == LT_BOT || st->k == LT_NIL) {
+		sb_add(c->out, inner.p ? inner.p : "");
+		c->ind--;
+		emit(c, "}");
+		emit(c, "%s:;", bl.label);
+		free(inner.p);
+		if (st && st->k == LT_NIL)
+			*out_cv = CV("0", st);
+		else
+			*out_cv = CV(NULL, st ? st : lt_k(LT_BOT));
+		return 1;
+	}
+	c->ind--;
+	emit(c, "%s %s;", lt_ctype(st), bl.res);
+	sb_add(c->out, inner.p ? inner.p : "");
+	if (r.e && r.t->k != LT_BOT) {
+		c->ind++;
+		emit(c, "%s = %s;", bl.res, conv(c, r, st, form));
+		c->ind--;
+	}
+	emit(c, "}");
+	emit(c, "%s:;", bl.label);
+	free(inner.p);
+	*out_cv = CV(bl.res, st);
+	return 1;
 }
 
 /* ---- calls ------------------------------------------------------------------------ */
@@ -13268,6 +13483,11 @@ static cv lw_prim(fctx *c, L form, int want, int *handled)
 			if (r != ABSENT) {
 				lowered_as(form, r);
 				return lw_tail(c, r, want);
+			}
+			{
+				cv dcv;
+				if (lw_dotimes_direct(c, form, want, &dcv))
+					return dcv;
 			}
 			if (pf_cur) {
 				/* the facts: its count, for the TAGBODY of its expansion (lw_tagbody) */
