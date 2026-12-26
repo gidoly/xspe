@@ -850,6 +850,12 @@ int64_t CTIL_N(host_file_read)(uint32_t h, uint64_t off, uint32_t ea, uint32_t n
 	return r < 0 ? -5 : r;
 }
 
+int64_t CTIL_N(host_file_read_wide)(uint32_t h, uint64_t off, uint64_t ea, uint32_t n)
+{
+	(void)h; (void)off; (void)ea; (void)n;
+	return -5;
+}
+
 int32_t CTIL_N(host_file_close)(uint32_t h)
 {
 	int32_t fd = host_file_fd(h);

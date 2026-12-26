@@ -47,6 +47,11 @@ uint32_t CTIL_N(host_code_run_mem)(uint32_t entry, uint32_t ea, uint32_t blocks,
 	(void)entry, (void)ea, (void)blocks, (void)rk, (void)iv;
 	return 0;
 }
+uint32_t CTIL_N(host_code_run_wmem)(uint32_t entry, uint64_t ea, uint32_t blocks, const uint8_t *rk, uint8_t *iv)
+{
+	(void)entry, (void)ea, (void)blocks, (void)rk, (void)iv;
+	return 0;
+}
 
 /* a fresh, empty directory for a setting: a console has no temporary directory that is emptied, so the run asks for
  * --fs-root */

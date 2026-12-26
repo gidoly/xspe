@@ -1,0 +1,12 @@
+aes-ctr-wide len1 (n=1): err=0 iv-err=0
+aes-ctr-wide len13 (n=13): err=0 iv-err=0
+aes-ctr-wide len16 (n=16): err=0 iv-err=0
+aes-ctr-wide len37 (n=37): err=0 iv-err=0
+aes-ctr-wide len256 (n=256): err=0 iv-err=0
+aes-ctr-wide len1000 (n=1000): err=0 iv-err=0
+file-read-wide aligned (off=0 n=4096): g1=4096 g2=4096 err=0
+file-read-wide unaligned-odd (off=13 n=1021): g1=1021 g2=1021 err=0
+file-read-wide short-eof (off=4500 n=1000): g1=500 g2=500 err=0
+host-file-to-wide: ok=0 eof=-1 z-err=0
+invalid-handle: rc=-4
+[exit 0]

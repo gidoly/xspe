@@ -2820,6 +2820,65 @@ int64_t CTIL_N(host_file_read)(uint32_t h, uint64_t off, uint32_t ea, uint32_t n
 	return (int64_t)done;
 }
 
+int64_t CTIL_N(host_file_read_wide)(uint32_t h, uint64_t off, uint64_t ea, uint32_t n)
+{
+	int fd = host_file_fd(h);
+	uint64_t done = 0;
+	if (fd < 0)
+		return -4;
+	if (n == 0)
+		return 0;
+#if !CTIL_WMEM_NATIVE
+	if (!CTIL_N(wmem) || ea >= wmem_size)
+		return -5;
+	if ((uint64_t)n > wmem_size - ea)
+		n = (uint32_t)(wmem_size - ea);
+#endif
+	{
+		uint8_t *pw = CTIL_N(wmem_span)(ea, n);
+		if (CTIL_WMEM_SPAN_OK(pw)) {
+			struct filerd_piece piece[1];
+			int64_t got;
+			piece[0].dst = pw;
+			piece[0].off = off;
+			piece[0].len = n;
+			got = filerd_batch(h, fd, piece, 1);
+			if (got < 0)
+				return -5;
+			return got;
+		}
+	}
+	while (done < n) {
+		struct filerd_piece piece[FILERD_BATCH];
+		unsigned count = 0;
+		uint64_t want = 0;
+		int64_t got;
+		while (count < FILERD_BATCH && done + want < n) {
+			uint64_t at = ea + done + want;
+			uint32_t step = (uint32_t)(n - done - want);
+			uint32_t page_rem = 4096u - (uint32_t)(at & 4095u);
+			if (step > page_rem)
+				step = page_rem;
+			piece[count].dst = CTIL_N(wmem_at)(at);
+			if (!piece[count].dst)
+				break;
+			piece[count].off = off + done + want;
+			piece[count].len = step;
+			want += step;
+			count++;
+		}
+		if (count == 0)
+			return done ? (int64_t)done : -5;
+		got = filerd_batch(h, fd, piece, count);
+		if (got < 0)
+			return -5;
+		if (got == 0)
+			break;
+		done += (uint64_t)got;
+	}
+	return (int64_t)done;
+}
+
 int32_t CTIL_N(host_file_close)(uint32_t h)
 {
 	int fd = host_file_fd(h);
@@ -6333,6 +6392,29 @@ uint32_t CTIL_N(host_code_run_mem)(uint32_t entry, uint32_t ea, uint32_t blocks,
 		return 0;
 	p = CTIL_N(mem_span)(ea, bytes);
 	if (!p)
+		return 0;
+	{
+		void (*fn)(uint8_t *, uint32_t, const uint8_t *, uint8_t *);
+		void *cp = code_base + entry;
+		memcpy(&fn, &cp, sizeof fn);
+		fn(p, blocks, rk, iv);
+	}
+	return 1;
+}
+
+uint32_t CTIL_N(host_code_run_wmem)(uint32_t entry, uint64_t ea, uint32_t blocks, const uint8_t *rk, uint8_t *iv)
+{
+	uint32_t bytes;
+	uint8_t *p;
+	if (!code_base || blocks == 0 || blocks > (UINT32_MAX >> 4))
+		return 0;
+	bytes = blocks << 4;
+#if !CTIL_WMEM_NATIVE
+	if (!CTIL_N(wmem) || ea >= wmem_size || (uint64_t)bytes > wmem_size - ea)
+		return 0;
+#endif
+	p = CTIL_N(wmem_span)(ea, bytes);
+	if (!CTIL_WMEM_SPAN_OK(p))
 		return 0;
 	{
 		void (*fn)(uint8_t *, uint32_t, const uint8_t *, uint8_t *);

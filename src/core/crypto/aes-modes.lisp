@@ -413,24 +413,22 @@
       (setq i (+ i 1))))
   0)
 
-(defun aes-mode-hw-run (mode ea blocks rk state16)
-  "Run compiled native AES kernel for MODE (0=CTR, 1=CBC-DEC, 2=XTS-ENC, 3=XTS-DEC)
-   and *aes-rounds* on BLOCKS 16-byte blocks at guest EA -> 1 if executed in hardware
-   (updating STATE16 in place), 0 to fall back to software.
-   Native/fixed-model builds (*aes-ctr-hw-static* = 1) dispatch with zero feature checks."
-  (declare (type u32 mode ea blocks))
-  (when (or (= *aes-ctr-hw-kind* 0) (= *aes-ctr-hw-tiers* 0) (= blocks 0) (>= mode 4))
-    (return-from aes-mode-hw-run 0))
+(defun aes-mode-hw-entry (mode)
+  "Resolve and commit native AES kernel entry for MODE (0=CTR, 1=CBC-DEC, 2=XTS-ENC, 3=XTS-DEC)
+   and *aes-rounds* -> entry offset, or #xFFFFFFFF if unavailable."
+  (declare (type u32 mode))
+  (when (or (= *aes-ctr-hw-kind* 0) (= *aes-ctr-hw-tiers* 0) (>= mode 4))
+    (return-from aes-mode-hw-entry #xFFFFFFFF))
   (when (= *aes-ctr-hw-static* 0)
     (when (= *aes-ctr-hw-checked* 0)
       (aes-ctr-hw-select))
     (when (or (= *aes-ctr-hw-ok* 0) (>= *aes-ctr-hw-active* *aes-ctr-hw-tiers*))
-      (return-from aes-mode-hw-run 0)))
+      (return-from aes-mode-hw-entry #xFFFFFFFF)))
   (when (= *aes-ctr-hw-ok* 0)
-    (return-from aes-mode-hw-run 0))
+    (return-from aes-mode-hw-entry #xFFFFFFFF))
   (let ((rslot (cond ((= *aes-rounds* 10) 0) ((= *aes-rounds* 12) 1) ((= *aes-rounds* 14) 2) (t 3))))
     (declare (type u32 rslot))
-    (when (= rslot 3) (return-from aes-mode-hw-run 0))
+    (when (= rslot 3) (return-from aes-mode-hw-entry #xFFFFFFFF))
     (let ((ep (host-code-epoch-kern)))
       (declare (type u32 ep))
       (when (/= ep *aes-ctr-hw-epoch*)
@@ -444,7 +442,7 @@
               (len (aref *aes-ctr-hw-tier-len* idx)))
           (declare (type u32 off len))
           (when (or (= len 0) (> len 4096) (> (+ off len) 81920))
-            (return-from aes-mode-hw-run 0))
+            (return-from aes-mode-hw-entry #xFFFFFFFF))
           (let ((wbase (ash off -3)) (i 0))
             (declare (type u32 wbase i))
             (loop while (< i len) do
@@ -455,14 +453,32 @@
                     (setf (aref *aes-ctr-hw-scratch* i) (logand (the u32 w) #xFF))
                     (setq w (ash w -8) i (+ i 1)))))))
           (setq entry (host-code-commit-kern *aes-ctr-hw-scratch* len))
-          (when (= entry #xFFFFFFFF) (return-from aes-mode-hw-run 0))
+          (when (= entry #xFFFFFFFF) (return-from aes-mode-hw-entry #xFFFFFFFF))
           (setf (aref *aes-ctr-hw-entry* idx) entry)))
-      (host-code-run-mem entry ea blocks rk state16))))
+      entry)))
+
+(defun aes-mode-hw-run (mode ea blocks rk state16)
+  "Run compiled native AES kernel for MODE (0=CTR, 1=CBC-DEC, 2=XTS-ENC, 3=XTS-DEC)
+   and *aes-rounds* on BLOCKS 16-byte blocks at guest EA -> 1 if executed in hardware
+   (updating STATE16 in place), 0 to fall back to software."
+  (declare (type u32 mode ea blocks))
+  (when (= blocks 0) (return-from aes-mode-hw-run 0))
+  (let ((entry (aes-mode-hw-entry mode)))
+    (declare (type u32 entry))
+    (if (= entry #xFFFFFFFF) 0 (host-code-run-mem entry ea blocks rk state16))))
 
 (defun aes-ctr-hw-run (ea blocks)
   "Run the compiled native AES-CTR kernel for *aes-rounds* on BLOCKS full 16-byte blocks."
   (declare (type u32 ea blocks))
   (aes-mode-hw-run 0 ea blocks *aes-rk* *aes-iv*))
+
+(defun aes-ctr-hw-run-wide (ea blocks)
+  "Run the compiled native AES-CTR kernel for *aes-rounds* on BLOCKS full 16-byte blocks in wide memory."
+  (declare (type u64 ea) (type u32 blocks))
+  (when (= blocks 0) (return-from aes-ctr-hw-run-wide 0))
+  (let ((entry (aes-mode-hw-entry 0)))
+    (declare (type u32 entry))
+    (if (= entry #xFFFFFFFF) 0 (host-code-run-wmem entry ea blocks *aes-rk* *aes-iv*))))
 
 (defun aes-cbc-decrypt (ea n)
   "Decrypt N bytes (whole 16-byte blocks) at EA in AES-CBC mode, updating *aes-iv* in place."
@@ -535,6 +551,63 @@
       (when (= done n) (return-from aes-ctr nil)))
     (when (< done n)
       (aes-ctr-sw (+ ea done) (- n done)))))
+
+(defun aes-ctr-sw-wide (ea n)
+  "Software T-table AES-CTR over N bytes at wide guest address EA; updates *aes-iv* in place."
+  (declare (type u64 ea) (type u32 n))
+  (let* ((done 0)
+         (iv0 (aes-pack-u32 *aes-iv* 0))
+         (iv1 (aes-pack-u32 *aes-iv* 4))
+         (iv2 (aes-pack-u32 *aes-iv* 8))
+         (iv3 (aes-pack-u32 *aes-iv* 12))
+         (be0 (bswap 32 iv0))
+         (be1 (bswap 32 iv1))
+         (be2 (bswap 32 iv2))
+         (be3 (bswap 32 iv3))
+         (o0 0) (o1 0) (o2 0) (o3 0))
+    (declare (type u32 done iv0 iv1 iv2 iv3 be0 be1 be2 be3 o0 o1 o2 o3))
+    (loop while (< done n) do
+      (aes-encrypt-4w iv0 iv1 iv2 iv3 o0 o1 o2 o3)
+      (setq be3 (wrap 32 (+ be3 1)) iv3 (bswap 32 be3))
+      (when (= be3 0)
+        (setq be2 (wrap 32 (+ be2 1)) iv2 (bswap 32 be2))
+        (when (= be2 0)
+          (setq be1 (wrap 32 (+ be1 1)) iv1 (bswap 32 be1))
+          (when (= be1 0)
+            (setq be0 (wrap 32 (+ be0 1)) iv0 (bswap 32 be0)))))
+      (let ((rem (- n done)))
+        (declare (type u32 rem))
+        (if (>= rem 16)
+            (let ((p (+ ea done))
+                  (w0 (logior (the u64 o0) (ash (the u64 o1) 32)))
+                  (w1 (logior (the u64 o2) (ash (the u64 o3) 32))))
+              (declare (type u64 p w0 w1))
+              (wmem-write 64 p (logxor (wmem-read 64 p :le) w0) :le)
+              (wmem-write 64 (+ p 8) (logxor (wmem-read 64 (+ p 8) :le) w1) :le)
+              (setq done (+ done 16)))
+            (progn
+              (aes-unpack-u32 *aes-state* 0 o0)
+              (aes-unpack-u32 *aes-state* 4 o1)
+              (aes-unpack-u32 *aes-state* 8 o2)
+              (aes-unpack-u32 *aes-state* 12 o3)
+              (dotimes (i rem)
+                (wmem-write 8 (+ ea done i) (logxor (wmem-read 8 (+ ea done i)) (aref *aes-state* i))))
+              (setq done n)))))
+    (aes-unpack-u32 *aes-iv* 0 iv0)
+    (aes-unpack-u32 *aes-iv* 4 iv1)
+    (aes-unpack-u32 *aes-iv* 8 iv2)
+    (aes-unpack-u32 *aes-iv* 12 iv3)))
+
+(defun aes-ctr-wide (ea n)
+  "XOR N bytes at wide guest address EA with the key stream of *aes-iv*; updates *aes-iv* in place."
+  (declare (type u64 ea) (type u32 n))
+  (let ((done 0) (blocks (ash n -4)))
+    (declare (type u32 done blocks))
+    (when (and (> blocks 0) (= (aes-ctr-hw-run-wide ea blocks) 1))
+      (setq done (ash blocks 4))
+      (when (= done n) (return-from aes-ctr-wide nil)))
+    (when (< done n)
+      (aes-ctr-sw-wide (+ ea done) (- n done)))))
 
 ;;; ---- XTS ([IEEE1619]) ---------------------------------------------------------------------
 ;;;

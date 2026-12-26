@@ -500,6 +500,8 @@ xspe_eval_test(horizon_codemem_alias ${XSPE_CORE} ${hz_t}/aliasbld.lisp ${XSPE_L
 # synthetic RomFS and save folder, through IStorage, IFileSystem, IFile and IDirectory
 xspe_eval_test(horizon_fs ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${hz_t}/ipcmsg.lisp ${hz_t}/fs.lisp)
+xspe_eval_test(horizon_romfs_direct_wide ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
+    ${hz_t}/romfs_direct_wide.lisp)
 # game folder and RomFS resolution from ExeFS paths with '/' and '\' (loader/program.lisp, fs/romfs.lisp)
 xspe_eval_test(horizon_gamedir ${XSPE_CORE} ${XSPE_LIB} ${XSPE_A64_EL0} ${hz_area_svc} ${hz_kernel_ipc}
     ${hz_t}/gamedir.lisp)

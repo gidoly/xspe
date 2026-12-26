@@ -466,6 +466,12 @@ int64_t CTIL_N(host_file_size)(uint32_t h)
 
 /* N bytes from OFF to guest memory at EA: the whole pages mapped (X_MAPFILE) when EA's host
  * address and OFF are both on page boundaries, the rest read */
+int64_t CTIL_N(host_file_read_wide)(uint32_t h, uint64_t off, uint64_t ea, uint32_t n)
+{
+	(void)h; (void)off; (void)ea; (void)n;
+	return -5;
+}
+
 int64_t CTIL_N(host_file_read)(uint32_t h, uint64_t off, uint32_t ea, uint32_t n)
 {
 	int32_t fd = host_file_fd(h);
@@ -2076,6 +2082,11 @@ uint32_t CTIL_N(host_code_run_vu)(uint32_t entry, void *cpu) { return CTIL_N(hos
 uint32_t CTIL_N(host_code_commit_kern)(const uint8_t *buf, uint32_t len) { (void)buf; (void)len; return CODE_FULL; }
 uint32_t CTIL_N(host_code_epoch_kern)(void) { return 0; }
 uint32_t CTIL_N(host_code_run_mem)(uint32_t entry, uint32_t ea, uint32_t blocks, const uint8_t *rk, uint8_t *iv)
+{
+	(void)entry; (void)ea; (void)blocks; (void)rk; (void)iv;
+	return 0;
+}
+uint32_t CTIL_N(host_code_run_wmem)(uint32_t entry, uint64_t ea, uint32_t blocks, const uint8_t *rk, uint8_t *iv)
 {
 	(void)entry; (void)ea; (void)blocks; (void)rk; (void)iv;
 	return 0;

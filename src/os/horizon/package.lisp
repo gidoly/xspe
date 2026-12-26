@@ -46,6 +46,7 @@
     ;; dumps: the keys (loader/keys.lisp), an NSP's or XCI's program and its RomFS (loader/pfs.lisp, nca.lisp,
     ;; dump.lisp); *NCA-KEY* and *TIK-KEY* hold keys, which a save state leaves out
     #:host-nx-keys-path #:*ref-nx-keys-paths* #:*nca-key* #:*tik-key* #:dump-options #:dump-romfs-read
+    #:dump-romfs-read-wide
     #:*program-dump* #:*dump-romfs* #:*dump-romfs-size*
     ;; firmware archives (loader/firmware.lisp)
     #:+fw-max+ #:+fw-id-errormessage+ #:+fw-id-miimodel+ #:+fw-id-systemversion+ #:+fw-id-ngword+

@@ -48,6 +48,7 @@ int32_t CTIL_N(host_file_open)(uint32_t path, uint32_t len);
 int32_t CTIL_N(host_asset_path)(uint32_t rel, uint32_t rlen, uint32_t ea, uint32_t max);
 int64_t CTIL_N(host_file_size)(uint32_t h);
 int64_t CTIL_N(host_file_read)(uint32_t h, uint64_t off, uint32_t ea, uint32_t n);
+int64_t CTIL_N(host_file_read_wide)(uint32_t h, uint64_t off, uint64_t ea, uint32_t n);
 int32_t CTIL_N(host_file_close)(uint32_t h);
 int32_t CTIL_N(host_file_create)(uint32_t path, uint32_t len);
 int64_t CTIL_N(host_file_write)(uint32_t h, uint64_t off, uint32_t ea, uint32_t n);
@@ -245,6 +246,7 @@ uint32_t CTIL_N(host_code_epoch_grv)(void);
 uint32_t CTIL_N(host_code_commit_kern)(const uint8_t *buf, uint32_t len);
 uint32_t CTIL_N(host_code_epoch_kern)(void);
 uint32_t CTIL_N(host_code_run_mem)(uint32_t entry, uint32_t ea, uint32_t blocks, const uint8_t *rk, uint8_t *iv);
+uint32_t CTIL_N(host_code_run_wmem)(uint32_t entry, uint64_t ea, uint32_t blocks, const uint8_t *rk, uint8_t *iv);
 uint32_t CTIL_N(host_code_run_spans)(uint32_t entry, uint32_t src_ea, uint32_t src_len,
                                      uint32_t dst_ea, uint32_t dst_len,
                                      uint32_t aux_ea, uint32_t aux_len,

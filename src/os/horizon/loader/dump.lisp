@@ -892,3 +892,12 @@
         ((= *dump-romfs-mode* 1) (bk-read (+ *dump-romfs-at* off) ea n))
         ((= *dump-romfs-mode* 2) (nca-read 1 *romfs-upd-sec* (+ *dump-romfs-at* off) ea n))
         (t (nca-read 0 *romfs-base-sec* (+ *dump-romfs-at* off) ea n))))
+
+(defun dump-romfs-read-wide (off dst n)
+  "Direct-to-wide fast path for N bytes at OFF of the program's RomFS into wide DST.
+   Returns 1 on complete success, or 0 to fall back to staged dump-romfs-read + copy-to-wide."
+  (declare (type u64 off dst) (type u32 n))
+  (cond ((/= *romfs-comp* 0) 0)
+        ((= *dump-romfs-mode* 1) 0)
+        ((= *dump-romfs-mode* 2) (nca-read-wide-direct 1 *romfs-upd-sec* (+ *dump-romfs-at* off) dst n))
+        (t (nca-read-wide-direct 0 *romfs-base-sec* (+ *dump-romfs-at* off) dst n))))

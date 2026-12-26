@@ -284,6 +284,12 @@ int64_t CTIL_N(host_file_read)(uint32_t h, uint64_t off, uint32_t ea, uint32_t n
 	return (int64_t)got;
 }
 
+int64_t CTIL_N(host_file_read_wide)(uint32_t h, uint64_t off, uint64_t ea, uint32_t n)
+{
+	(void)h; (void)off; (void)ea; (void)n;
+	return -1;
+}
+
 int64_t CTIL_N(host_file_write)(uint32_t h, uint64_t off, uint32_t ea, uint32_t n)
 {
 	size_t put;

@@ -105,7 +105,7 @@
     #:media-lisp-open #:media-lisp-open-config #:media-lisp-close #:media-lisp-put #:media-lisp-input
     #:media-lisp-decode #:media-lisp-flush #:media-lisp-channels #:media-lisp-sample
     #:media-lisp-width #:media-lisp-height #:media-lisp-components #:media-lisp-color #:media-lisp-image
-    #:host-file-open #:host-asset-path #:host-file-size #:host-file-read #:host-file-close #:host-file-create #:host-file-write #:host-file-mkdir #:host-file-open-rw #:host-file-remove #:host-file-confined-p #:host-file-time #:host-file-replace #:host-write-bytes #:host-cpuid-ok #:host-cpuid #:host-xgetbv0 #:host-auxv-ok #:host-auxv-hwcap #:host-a64-features-from-hwcap #:host-a64-features #:host-cputopo-probe #:host-cputopo-count #:host-cputopo-field #:host-code-commit-kern #:host-code-epoch-kern #:host-code-run-mem #:host-code-run-spans #:host-crypto-features-ok-p #:host-arg #:host-program #:host-self-dir #:host-user-dir #:user-home #:user-settings #:host-file-exec-p #:host-exec-run #:child-slots #:host-child-start #:host-child-read #:host-child-end #:host-child-stop #:host-file-chmod-exec #:host-strtod #:arg-file-load #:arg-path
+    #:host-file-open #:host-asset-path #:host-file-size #:host-file-read #:host-file-read-wide #:host-file-close #:host-file-create #:host-file-write #:host-file-mkdir #:host-file-open-rw #:host-file-remove #:host-file-confined-p #:host-file-time #:host-file-replace #:host-write-bytes #:host-cpuid-ok #:host-cpuid #:host-xgetbv0 #:host-auxv-ok #:host-auxv-hwcap #:host-a64-features-from-hwcap #:host-a64-features #:host-cputopo-probe #:host-cputopo-count #:host-cputopo-field #:host-code-commit-kern #:host-code-epoch-kern #:host-code-run-mem #:host-code-run-wmem #:host-code-run-spans #:host-crypto-features-ok-p #:host-arg #:host-program #:host-self-dir #:host-user-dir #:user-home #:user-settings #:host-file-exec-p #:host-exec-run #:child-slots #:host-child-start #:host-child-read #:host-child-end #:host-child-stop #:host-file-chmod-exec #:host-strtod #:arg-file-load #:arg-path
     ;; pads and the audio sink (hosts.lisp)
     #:host-pad-state #:pad-map #:audio-put #:host-pad-axes #:host-pointer #:host-key-event #:host-file-dirent #:host-file-dirent-size #:host-file-drives #:host-audio-block #:host-audio-period
     #:*ref-audio-blocks* #:*ref-audio-periods* #:*ref-audio-sum*
@@ -138,7 +138,7 @@
     ;; AES (core/crypto/aes-modes.lisp)
     #:*aes-iv* #:aes-set-key #:aes-set-key-table #:aes-set-iv #:aes-set-iv-table #:aes-set-iv-zero
     #:aes-set-iv-sector #:aes-ecb-encrypt #:aes-ecb-decrypt #:aes-cbc-encrypt #:aes-cbc-decrypt
-    #:aes-cbc-decrypt-sw #:aes-ctr #:aes-ctr-sw
+    #:aes-cbc-decrypt-sw #:aes-ctr #:aes-ctr-sw #:aes-ctr-wide #:aes-ctr-sw-wide
     #:*aes-ctr-hw-kind* #:*aes-ctr-hw-tiers* #:*aes-ctr-hw-static* #:*aes-ctr-hw-req*
     #:*aes-ctr-hw-width* #:*aes-ctr-hw-pad* #:*aes-ctr-hw-bpv* #:*aes-ctr-hw-active*
     #:*aes-ctr-hw-tier-req* #:*aes-ctr-hw-tier-bpv* #:*aes-ctr-hw-checked* #:*aes-ctr-hw-ok*

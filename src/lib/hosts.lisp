@@ -89,6 +89,16 @@
           (dotimes (i k) (mem-write 8 (+ ea i) (aref data (+ off i))))
           k))))
 
+;; read N bytes at byte offset OFF of file H directly into wide guest memory at EA
+;; -> the bytes read (fewer at EOF), or negative error (caller falls back to staged copy on guarded pages)
+(defhost host-file-read-wide ((h u32) (off u64) (ea u64) (n u32)) s64
+  (let ((data (ref-host-file h)))
+    (if (null data)
+        host-file-ebadf
+        (let ((k (max 0 (min n (- (length data) off)))))
+          (dotimes (i k) (wmem-write 8 (+ ea i) (aref data (+ off i))))
+          k))))
+
 (defhost host-file-close ((h u32)) s32
   (cond ((ref-host-file h) (setf (aref *ref-host-handles* h) nil (aref *ref-host-handle-paths* h) nil) 0)
         (t host-file-ebadf)))
@@ -313,6 +323,12 @@
 (defhost host-code-run-mem ((entry u32) (ea u32) (blocks u32)
                             (rk (simple-array u8 (240)))
                             (iv (simple-array u8 (16)))) u32
+  (progn entry ea blocks rk iv 0))
+
+;; run a committed native kernel on contiguous wide guest memory [EA, EA + 16*BLOCKS) -> 1 if ran, 0 to fall back
+(defhost host-code-run-wmem ((entry u32) (ea u64) (blocks u32)
+                             (rk (simple-array u8 (240)))
+                             (iv (simple-array u8 (16)))) u32
   (progn entry ea blocks rk iv 0))
 
 ;; run a committed native kernel on up to 3 contiguous guest-memory spans:
@@ -644,7 +660,7 @@
   (setq *ref-audio-periods* (+ *ref-audio-periods* 1))
   nil)
 
-(host-does :file host-file-open host-file-open-rw host-file-create host-file-read host-file-write
+(host-does :file host-file-open host-file-open-rw host-file-create host-file-read host-file-read-wide host-file-write
            host-file-replace host-file-remove host-file-mkdir host-file-dirent host-file-dirent-size
            host-file-time host-file-size host-file-close)
 (host-does :audio-wait host-audio-block host-audio-period)

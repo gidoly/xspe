@@ -357,20 +357,25 @@
   (declare (type u64 off dst size))
   (if (= size 0)
       0
-      (let ((top *stage-top*) (buf (stage-alloc (wrap 32 (min romfs-chunk size))))
-            (o off) (d dst) (left size) (r 0))
-        (declare (type u32 top buf) (type u64 o d left) (type (signed-byte 32) r))
-        (if (= buf 0)
-            (progn (zero-wide dst size) (setq r -1))
-            (loop while (> left 0) do
-              (let ((n (min romfs-chunk left)))
-                (declare (type u64 n))
-                (if (= (dump-romfs-read o buf (wrap 32 n)) 0)
-                    (copy-to-wide buf d n)
-                    (progn (zero-wide d n) (setq r -1)))
-                (setq o (+ o n) d (+ d n) left (- left n)))))
-        (setq *stage-top* top)
-        r)))
+      (progn
+        ;; Direct-to-wide zero-copy fast path (falls back cleanly to staged copy on guarded pages / BKTR / NCZ)
+        (when (<= size #x40000000)
+          (when (= (dump-romfs-read-wide off dst (wrap 32 size)) 1)
+            (return-from romfs-dump-to-wide 0)))
+        (let ((top *stage-top*) (buf (stage-alloc (wrap 32 (min romfs-chunk size))))
+              (o off) (d dst) (left size) (r 0))
+          (declare (type u32 top buf) (type u64 o d left) (type (signed-byte 32) r))
+          (if (= buf 0)
+              (progn (zero-wide dst size) (setq r -1))
+              (loop while (> left 0) do
+                (let ((n (min romfs-chunk left)))
+                  (declare (type u64 n))
+                  (if (= (dump-romfs-read o buf (wrap 32 n)) 0)
+                      (copy-to-wide buf d n)
+                      (progn (zero-wide d n) (setq r -1)))
+                  (setq o (+ o n) d (+ d n) left (- left n)))))
+          (setq *stage-top* top)
+          r))))
 
 (defun copy-to-wide (src dst n)
   "N bytes of the flat space at SRC to the wide space at DST"
@@ -386,27 +391,31 @@
   nil)
 
 (defun host-file-to-wide (h off dst n)
-  "N bytes of host file H at OFF into the wide space at DST, through the
-   staging area -> 0, or -1 when part of it could not be read (that part 0)"
+  "N bytes of host file H at OFF into the wide space at DST -> 0, or -1 when part of it could not be read (that part 0)."
   (declare (type u32 h) (type u64 off dst n))
   (if (= n 0)
       0
-      (let ((top *stage-top*) (buf (stage-alloc (wrap 32 (min romfs-chunk n)))) (done 0) (r 0))
-        (declare (type u32 top buf) (type u64 done) (type (signed-byte 32) r))
-        (if (= buf 0)
-            (progn (zero-wide dst n) (setq r -1))
-            (loop while (< done n) do
-              (let* ((k (min romfs-chunk (- n done)))
-                     (got (host-file-read h (+ off done) buf (wrap 32 k))))
-                (declare (type u64 k) (type (signed-byte 64) got))
-                (if (= got k)
-                    (copy-to-wide buf (+ dst done) k)
-                    (progn (when (> got 0) (copy-to-wide buf (+ dst done) (wrap 64 got)))
-                           (zero-wide (+ dst done (max got 0)) (- k (wrap 64 (max got 0))))
-                           (setq r -1)))
-                (setq done (+ done k)))))
-        (setq *stage-top* top)
-        r)))
+      (progn
+        ;; Direct-to-wide zero-copy fast path (falls back cleanly to staged copy on short/EOF/guarded page)
+        (when (<= n #x40000000)
+          (when (= (host-file-read-wide h off dst (wrap 32 n)) n)
+            (return-from host-file-to-wide 0)))
+        (let ((top *stage-top*) (buf (stage-alloc (wrap 32 (min romfs-chunk n)))) (done 0) (r 0))
+          (declare (type u32 top buf) (type u64 done) (type (signed-byte 32) r))
+          (if (= buf 0)
+              (progn (zero-wide dst n) (setq r -1))
+              (loop while (< done n) do
+                (let* ((k (min romfs-chunk (- n done)))
+                       (got (host-file-read h (+ off done) buf (wrap 32 k))))
+                  (declare (type u64 k) (type (signed-byte 64) got))
+                  (if (= got k)
+                      (copy-to-wide buf (+ dst done) k)
+                      (progn (when (> got 0) (copy-to-wide buf (+ dst done) (wrap 64 got)))
+                             (zero-wide (+ dst done (max got 0)) (- k (wrap 64 (max got 0))))
+                             (setq r -1)))
+                  (setq done (+ done k)))))
+          (setq *stage-top* top)
+          r))))
 
 ;;; ---- the folder counted, then listed ------------------------------------------------------
 
