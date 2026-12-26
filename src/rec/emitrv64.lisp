@@ -359,7 +359,13 @@
 (defun rec-emit-link-probe (hit)
   "call RV64 table probe stub; jump to HIT if entry in t0 (+rv64-ip0+) is nonzero"
   (declare (type u32 hit))
-  (rec-mov-imm +rv64-ip0+ *rec-probe-stub*)
+  (if (/= *rec-blk-key-hi* 0)
+      (progn
+        (rec-rv64-ctx (if (= *rec-pc-bytes* 8) 8 4) 1 29 (rec-pc-off))
+        (rec-mov-imm +rv64-ip0+ *rec-blk-key-hi*)
+        (rec-rv64 (rv64w or :rd 29 :rs1 29 :rs2 +rv64-ip0+))
+        (rec-mov-imm +rv64-ip0+ (+ *rec-probe-stub* *rec-probe-stub-keyed-off*)))
+      (rec-mov-imm +rv64-ip0+ *rec-probe-stub*))
   (rec-rv64 (rv64w jalr :rd +rv64-ra+ :rs1 +rv64-ip0+ :imm12 0))
   (rec-rv64 (rv64-branch bne +rv64-ip0+ +rv64-zr+ (wrap 64 (- hit *rec-pos*))))
   nil)

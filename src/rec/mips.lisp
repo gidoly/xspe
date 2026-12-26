@@ -619,29 +619,35 @@
               (fn "ACC-SRC" srcs 255)))))
 
   (defun mips-reg-jump-info (insn)
-    "for a jump taken always whose target is a GPR's low 32 bits as they are, (wrap 32 (:reg F)) (JR, JALR:
-     guest-mips.lisp, MIPS-JUMP-TARGET), and which writes nothing else but GPR links of static values: (:reg F
-     :links ((field-or-number . value) ...)); nil for any other instruction"
-    (let ((e (isel::mips-jump-target insn)))
-      (when (and (consp e) (eq (car e) 'wrap) (eql (second e) 32) (consp (third e)) (eq (car (third e)) :reg)
-                 (symbolp (second (third e))))
+    "for a jump taken always whose target is a GPR as it is, (wrap 32 (:reg F)) or (:reg F) on :pc64
+     (JR, JALR: guest-mips.lisp, MIPS-JUMP-TARGET), and which writes nothing else but GPR links of
+     static values: (:reg F :links ((field-or-number . value) ...)); nil for any other instruction"
+    (let* ((e (isel::mips-jump-target insn))
+           (reg (cond ((and (consp e) (eq (car e) 'wrap) (eql (second e) 32)
+                            (consp (third e)) (eq (car (third e)) :reg) (symbolp (second (third e))))
+                       (second (third e)))
+                      ((and (consp e) (eq (car e) :reg) (symbolp (second e)))
+                       (second e)))))
+      (when reg
         (let ((links nil) (ok t))
           (labels ((reads-reg-p (x) (cond ((atom x) nil) ((eq (car x) :reg) t) (t (some #'reads-reg-p x)))))
             (dolist (x (isel::mips-writes insn))
               (let ((k (car x)) (v (cdr x)))
                 (cond ((member (isel::mips-place-name k) (mips-control-names (insn-isa insn) '(:taken :nnpc)) :test #'equal))
                       ((and (consp k) (eq (car k) :effect)
-                            (member (symbol-name (second k)) (mips-control-names (insn-isa insn) '(:npc :pc)) :test #'string=)))
+                            (member (symbol-name (second k))
+                                    (cons "VR4300-PC-TARGET" (mips-control-names (insn-isa insn) '(:npc :pc)))
+                                    :test #'string=)))
                       ((and (consp k) (eq (car k) :reg) (not (reads-reg-p v))) (push (cons (second k) v) links))
                       (t (setq ok nil))))))
-          (and ok (list :reg (second (third e)) :links links))))))
+          (and ok (list :reg reg :links links))))))
 
   (defun branch-defs (isa prefix key mask)
     "the branches a block holds (guest-mips.lisp, MIPS-BRANCH-INFO) of the
      model whose ISA is ISA, PREFIX's: P-BRANCH-KIND (0 none, 1 a condition
      with a plan, 2 always; + 4 likely; + 8 the target a GPR's, a register
-     jump: MIPS-REG-JUMP-INFO, where the model's pc is 32 bits and its code
-     addresses do not wrap), P-BRANCH-COND (the condition's plan,
+     jump: MIPS-REG-JUMP-INFO, where the model's code addresses do not wrap,
+     and on 64-bit hosts for :pc64 models), P-BRANCH-COND (the condition's plan,
      into nnpc), P-BRANCH-TARGET (the target, from the branch's own address
      PC; cut to MASK where the model's code addresses wrap: the RSP's),
      P-BRANCH-REG (a register jump's GPR, 255 for none),
@@ -656,7 +662,7 @@
                (a (and r (mips-auto-branch-variants r)))
                (info (or (mips-branch-info i) (and a (mips-auto-branch-info r))))
                (k (insn-index i))
-               (rj (and (not pc64) (not mask) (mips-reg-jump-info i))))
+               (rj (and (not mask) (or (not pc64) (= (rec-word-bits) 64)) (mips-reg-jump-info i))))
           (when (and rj (not info))
             (push `(,k 10) kinds)
             (push `(,k ,(mips-static-code (getf rj :reg) i)) bregs)
@@ -1274,8 +1280,9 @@
                   ;; its condition's plan holds under the fields (a guard of every variant fails: no plan)
                   (or (= (logand (,kind insn) 3) 2) (,bcond insn nil))
                   ,(if pc64
-                       `(let ((v (,target insn (wrap 32 at))))
-                          (= v (wrap 64 (sext 32 v))))
+                       `(or (/= (logand (,kind insn) 8) 0)
+                            (let ((v (,target insn (wrap 32 at))))
+                              (= v (wrap 64 (sext 32 v)))))
                        t)))
 
            (defun ,(n "COUNT-ONE") (insn)
@@ -1294,7 +1301,13 @@
                    (rec-syscall-after)))
              (let ((native (cond ((/= (,kind insn) 0)
                                   (if (/= (logand (,kind insn) 8) 0) (rec-count (,breg insn)) (,bcond insn nil))
-                                  (rec-need-temps 1) t)
+                                  ,@(when pc64
+                                      `((when (/= (logand (,kind insn) 8) 0)
+                                          (let ((lg (,link-reg insn)))
+                                            (when (and (/= lg 255) (/= lg 0))
+                                              (rec-gpr-count lg)
+                                              (rec-gpr-write lg))))))
+                                  (rec-need-temps ,(if pc64 `(if (/= (logand (,kind insn) 8) 0) 2 1) 1)) t)
                                  ;; the value's plans counted too: the temporaries they hold decide the registers
                                  ;; the block saves
                                  ((,access-p insn) (,count-access insn) t)
@@ -1341,11 +1354,32 @@
                                          (t 2)))
                (cond ((= *rec-br-reg* 1)
                       ;; a register jump: its target, the GPR's low 32 bits as the branch reads them (before
-                      ;; its link and a value in flight land), in nnpc
+                      ;; its link and a value in flight land), in nnpc. On :pc64 (VR4300), a non-sign-extended
+                      ;; 64-bit target falls back to the interpreter (VR4300-PC-TARGET) before link or slot.
                       (rec-begin-insn)
-                      (setq *rec-br-capture* (rec-nnpc-off))
-                      (rec-state-out (rec-nnpc-off) 32 (rec-gpr-in (,breg insn)))
-                      (setq *rec-br-capture* #xFFFFFFFF))
+                      ,(if pc64
+                           `(let* ((r (rec-gpr-in (,breg insn)))
+                                   (tmp (rec-temp))
+                                   (bad (rec-emit-sext32-guard r tmp)))
+                              (declare (type u8 r tmp) (type u32 bad))
+                              (setq *rec-br-capture* (rec-nnpc-off))
+                              (rec-state-out (rec-nnpc-off) 32 r)
+                              (setq *rec-br-capture* #xFFFFFFFF)
+                              (let ((ok (rec-emit-skip)))
+                                (declare (type u32 ok))
+                                (rec-patch-rel32 bad)
+                                (let ((dirty *rec-dirty*) (vdirty *rec-vdirty*) (kept *rec-br-kept*))
+                                  (declare (type u64 dirty) (type u32 vdirty) (type u8 kept))
+                                  (rec-emit-fallback at i insn (,step-address insn))
+                                  (when (= *rec-chain* 1)
+                                    (rec-emit-chain-add-native *rec-native-before*))
+                                  (rec-exit-with (+ i 1))
+                                  (setq *rec-dirty* dirty *rec-vdirty* vdirty *rec-br-kept* kept))
+                                (rec-patch-rel32 ok)))
+                           `(progn
+                              (setq *rec-br-capture* (rec-nnpc-off))
+                              (rec-state-out (rec-nnpc-off) 32 (rec-gpr-in (,breg insn)))
+                              (setq *rec-br-capture* #xFFFFFFFF))))
                      ((= (logand kind 3) 2)
                       ;; an unconditional jump: its target is static (*rec-br-exit* 1), so no round-trip through
                       ;; [ctx + nnpc] is needed. A call with its plan (3): taken for the slot, so that the call

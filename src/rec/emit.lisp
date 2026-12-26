@@ -119,7 +119,7 @@
             *rec-two-ways*
             *rec-blk-n* *rec-blk-entry* *rec-blk-mask* *rec-blk-hook*
             *rec-comp-native* *rec-comp-fallback* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*
-            *rec-blk-known* *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1*)
+            *rec-blk-known* *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi*)
 
 (defparameter *rec-code* (make-array 131072 :element-type '(unsigned-byte 8) :initial-element 0)
   "the block being written (+CODE-BLOCK-MAX+ bytes)")
@@ -328,18 +328,20 @@
   "1: the guest's linked exits whose next pc a native branch wrote probe block.lisp's table when their cells name
    other blocks (DEFINE-REC-GUEST :probe; the table probe, hosts.lisp), on a host whose link writes one")
 (declaim (type u8 *rec-probe-room*)
+         (type u32 *rec-probe-stub-keyed-off*)
          (type u64 *rec-probe-stub* *rec-probe-stub-global* *rec-lcode-probe-stub* *rec-lcode-probe-stub-global*))
 (defparameter *rec-probe-room* 0
   "1: the block being written may end in an exit with the table probe (its first pass ended at a branch, in a guest
    that probes): REC-ROOM-P keeps room for the probe's call")
 (defparameter *rec-probe-stub* 0 "thread-local cache of the table probe's stub address, 0 before this thread fetched it")
 (defparameter *rec-probe-stub-global* 0 "shared table probe stub address, initialized once under rec-lock")
+(defparameter *rec-probe-stub-keyed-off* 0 "byte offset into *rec-probe-stub* past the initial PC load, for pre-keyed calls")
 (defparameter *rec-lcode-probe-stub* 0 "thread-local cache of the local-code probe's stub address, 0 before fetched")
 (defparameter *rec-lcode-probe-stub-global* 0 "shared local-code probe stub address, initialized once under rec-lock")
 
 ;; Thread-local outputs of lock-free block compilation, consumed by commit under rec-lock
 (declaim (type u32 *rec-blk-n* *rec-blk-entry* *rec-comp-native* *rec-comp-fallback*)
-         (type u64 *rec-blk-mask* *rec-blk-exit-t0* *rec-blk-exit-t1*)
+         (type u64 *rec-blk-mask* *rec-blk-exit-t0* *rec-blk-exit-t1* *rec-blk-key-hi*)
          (type u8 *rec-blk-hook* *rec-blk-need-cell* *rec-blk-devirt* *rec-blk-idiom*
                   *rec-blk-known* *rec-blk-exit-n*))
 (defparameter *rec-blk-n* 0 "guest instructions in the block compiled into *rec-code*")
@@ -355,6 +357,7 @@
 (defparameter *rec-blk-exit-n* 0 "static exit target count of the compiled block (0 dynamic, 1 direct, 2 conditional)")
 (defparameter *rec-blk-exit-t0* 0 "first statically known exit target PC of the compiled block")
 (defparameter *rec-blk-exit-t1* 0 "second statically known exit target PC of the compiled block")
+(defparameter *rec-blk-key-hi* 0 "upper 32-bit mode bits of the compiled block's table key (0 for bare-PC guests)")
 
 (declaim (notinline rec-probe-stub-ensure rec-probe-stub-ensure-locked rec-lcode-probe-stub-ensure))
 (defun rec-probe-stub-ensure-locked ()

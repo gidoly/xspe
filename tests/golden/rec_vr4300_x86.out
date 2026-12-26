@@ -79,12 +79,15 @@ prog 38 budget 1000: state BD5D8E68DC3BE6D1 same
 prog 38 budget 6: state BD5D8E68DC3BE6D1 same
 prog 39 budget 1000: state 810935152BE5B52D same
 prog 39 budget 7: state 810935152BE5B52D same
-blocks 1008, run 870 (went on through links 15)
-instructions native 11622
+blocks 1008, run 871 (went on through links 15)
+instructions native 11624
 instructions fallback 2681
-branches 664 (native slots 283)
+branches 665 (native slots 284)
 native loads: lb lbu lh lhu lw ld lwu
 bc1 branches: 4 native, 12/12 cases same
 branches to themselves: 5/5 cases same, instructions counted 784
+vr4300: an HLE build's pc is 32 bits: a jump, a branch, an ERET or a fall-through to an address that is not a sign-extended 32-bit one is refused
+vr4300: an HLE build's pc is 32 bits: a jump, a branch, an ERET or a fall-through to an address that is not a sign-extended 32-bit one is refused
+reg jumps: 8/8 cases same, 2 native, probe yes
 byte slots: ldv FFFFFFFF0107F008, r1-r4 A5A5A5A5 0000002F 12345678 9ABCDEF0 same
 linked block left at an interpreted instruction: ran 1, natives 3 same

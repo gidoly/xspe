@@ -759,6 +759,7 @@
                        loop found empty hooked unfit))
     ;; X11: guest PC
     (rec-a64-ctx (if (= *rec-pc-bytes* 8) 8 4) 1 11 (rec-pc-off))
+    (setq *rec-probe-stub-keyed-off* *rec-pos*)
     ;; Optional L1 direct-mapped IBTC fast path (preserves X9 cell, X11 pc, X15 chain, X30 lr)
     (when (/= ibtc 0)
       (when (> shift 0)
@@ -943,7 +944,13 @@
   "the table probe of a linked exit (above): its stub called, and on as a cell's hit (HIT, the entry in X10) where
    it found a block; falls through where none may follow"
   (declare (type u32 hit))
-  (rec-mov-imm +a64-ip0+ (if (= *rec-cell-per-inst* 1) *rec-lcode-probe-stub* *rec-probe-stub*))
+  (if (and (= *rec-cell-per-inst* 0) (/= *rec-blk-key-hi* 0))
+      (progn
+        (rec-a64-ctx (if (= *rec-pc-bytes* 8) 8 4) 1 11 (rec-pc-off))
+        (rec-mov-imm +a64-ip0+ *rec-blk-key-hi*)
+        (rec-a64 (a64w orr-log-shift-64 :rd 11 :rn 11 :rm +a64-ip0+ :shift 0 :imm6 0))
+        (rec-mov-imm +a64-ip0+ (+ *rec-probe-stub* *rec-probe-stub-keyed-off*)))
+      (rec-mov-imm +a64-ip0+ (if (= *rec-cell-per-inst* 1) *rec-lcode-probe-stub* *rec-probe-stub*)))
   (rec-a64 (a64w blr :rn +a64-ip0+))
   (rec-a64 (a64w cbnz-64 :rt 10 :imm19 (ash (wrap 21 (- hit *rec-pos*)) -2)))
   nil)

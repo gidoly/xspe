@@ -1268,6 +1268,7 @@
     (if (< *rec-link-ctx-off* 0)
         (rec-mov 8 6)
         (rec-x86-ctx (if (= *rec-pc-bytes* 8) (rec-glue :load 64) (rec-glue :load 32)) 8 (rec-pc-off)))
+    (setq *rec-probe-stub-keyed-off* *rec-pos*)
     ;; L1 direct-mapped IBTC fast path: reject unaligned pcs before shifting out low bits
     (unless (= (rec-slot-shift) 0)
       (rec-x86 (rec-form test.r/m32.imm32) 0 8 0 (- (ash 1 (rec-slot-shift)) 1))
@@ -1476,7 +1477,13 @@
   "the table probe of a linked exit (x86-64; above): its stub called, and on as a cell's hit (HIT, the entry in RAX)
    where it found a block; falls through where none may follow"
   (declare (type u32 hit))
-  (rec-x86 (rec-form mov.r64.imm64) 0 0 0 (if (= *rec-cell-per-inst* 1) *rec-lcode-probe-stub* *rec-probe-stub*))
+  (if (and (= *rec-cell-per-inst* 0) (/= *rec-blk-key-hi* 0))
+      (progn
+        (rec-x86-ctx (if (= *rec-pc-bytes* 8) (rec-glue :load 64) (rec-glue :load 32)) 8 (rec-pc-off))
+        (rec-x86 (rec-form mov.r64.imm64) 0 0 0 *rec-blk-key-hi*)
+        (rec-x86 (rec-form or.r/m64.r64) 0 8 0 0)
+        (rec-x86 (rec-form mov.r64.imm64) 0 0 0 (+ *rec-probe-stub* *rec-probe-stub-keyed-off*)))
+      (rec-x86 (rec-form mov.r64.imm64) 0 0 0 (if (= *rec-cell-per-inst* 1) *rec-lcode-probe-stub* *rec-probe-stub*)))
   (rec-bytes-address 8)
   (rec-x86 (rec-form call.r/m64) 0 0 0 0)
   (rec-x86 (rec-form test.r/m64.r64) 0 0 0 0)

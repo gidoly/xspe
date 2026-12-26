@@ -220,6 +220,9 @@
 ;; instructions (hosts.lisp)
 (defun rec-links-p () t)
 (defun rec-link-ways () 2)
+(defmacro define-n64-link-probe ()
+  `(defun rec-link-probe-p () ,(not (rec-i386-p))))
+(define-n64-link-probe)
 
 (define-rec-reference-links isa.mips::mips (isa.mips::mips-pc cpu) (rec-step cpu 0) (= *rec-unrun* 1))
 

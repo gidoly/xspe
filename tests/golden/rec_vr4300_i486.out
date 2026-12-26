@@ -86,5 +86,8 @@ branches 664 (native slots 215)
 native loads: lb lbu lh lhu lw ld lwu
 bc1 branches: 4 native, 12/12 cases same
 branches to themselves: 5/5 cases same, instructions counted 784
+vr4300: an HLE build's pc is 32 bits: a jump, a branch, an ERET or a fall-through to an address that is not a sign-extended 32-bit one is refused
+vr4300: an HLE build's pc is 32 bits: a jump, a branch, an ERET or a fall-through to an address that is not a sign-extended 32-bit one is refused
+reg jumps: 8/8 cases same, 0 native, probe no
 byte slots: ldv FFFFFFFF0107F008, r1-r4 A5A5A5A5 0000002F 12345678 9ABCDEF0 same
 linked block left at an interpreted instruction: ran 1, natives 3 same

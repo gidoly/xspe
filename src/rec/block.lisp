@@ -1062,6 +1062,7 @@
     (rec-block-begin key)
     (setq *rec-chain* (if (rec-links-p) 1 0) *rec-step-pos* (if (rec-step-pos-p) 1 0)
           *rec-chain-guard* -1 *rec-cell-per-inst* 0
+          *rec-blk-key-hi* (if (= key pc) 0 (logand key #xFFFFFFFF00000000))
           *rec-link-probe* (if (and (= *rec-chain* 1) (rec-link-probe-p)) 1 0)
           *rec-probe-room* (if (and (= *rec-link-probe* 1) end) 1 0)
           *rec-link-ways* (if (= *rec-chain* 1) (rec-link-ways-host) 1)
@@ -1114,7 +1115,7 @@
           (setq slot (rec-commit-block key n entry mask cell)))
         (when (and (/= slot +rec-no-room+) (= *rec-chain* 1) (rec-link-probe-p) (> *rec-blk-exit-n* 0))
           (rec-prelink-static cell *rec-blk-exit-n* *rec-blk-exit-t0* *rec-blk-exit-t1*
-                              (if (= *rec-blk-known* 1) 1 *rec-link-ways*) 1))
+                              (if (= *rec-blk-known* 1) 1 *rec-link-ways*) 1 *rec-blk-key-hi*))
         slot))))
 
 (defun rec-count-run (slot n)
@@ -1230,20 +1231,22 @@
       (host-code-link cell (aref *rec-entry* slot) target (aref *rec-len* slot)))
   nil)
 
-(defun rec-prelink-static (cell ntargets t0 t1 ways attach)
+(defun rec-prelink-static (cell ntargets t0 t1 ways attach &optional (key-hi 0))
   "pre-link static exit target(s) already present in block.lisp's table at commit time (under rec-lock).
+   KEY-HI carries any upper 32-bit mode key bits for the table lookup while binding bare PCs T0/T1 in the cell.
    For 2-target exits with WAYS = 2, if only one target is compiled yet, place it in Way 0 so Way 0 is
    never left empty while Way 1 holds a block"
-  (declare (type u32 cell) (type u8 ntargets ways attach) (type u64 t0 t1))
+  (declare (type u32 cell) (type u8 ntargets ways attach) (type u64 t0 t1 key-hi))
   (cond
     ((= ntargets 1)
-     (let ((s0 (rec-prelink-slot t0)))
-       (declare (type u32 s0))
-       (unless (= s0 +code-full+)
-         (rec-prelink-bind cell s0 t0 attach))))
+     (unless (= t0 0)
+       (let ((s0 (rec-prelink-slot (logior key-hi t0))))
+         (declare (type u32 s0))
+         (unless (= s0 +code-full+)
+           (rec-prelink-bind cell s0 t0 attach)))))
     ((= ntargets 2)
-     (let ((s0 (rec-prelink-slot t0))
-           (s1 (rec-prelink-slot t1)))
+     (let ((s0 (if (= t0 0) +code-full+ (rec-prelink-slot (logior key-hi t0))))
+           (s1 (if (= t1 0) +code-full+ (rec-prelink-slot (logior key-hi t1)))))
        (declare (type u32 s0 s1))
        (cond
          ((and (/= s0 +code-full+) (/= s1 +code-full+))
@@ -1414,8 +1417,8 @@
              (cond ((and (/= e 0) (= (aref *ref-link-pc* cell) p) (<= (aref *ref-link-len* cell) *ref-chain-left*))
                     (setq slot (rec-slot ,key)))
                    ;; the last way names another block: the table probe, where the exit has one
-                   ((and (/= e 0) (/= (aref *ref-link-pc* cell) p) (/= (rec-reference-probe base p) +code-full+))
-                    (setq slot (rec-slot p)))
+                   ((and (/= e 0) (/= (aref *ref-link-pc* cell) p) (/= (rec-reference-probe base ,key) +code-full+))
+                    (setq slot (rec-slot ,key)))
                    (t (setq *ref-chain-last* cell)
                       (return *ref-chain-total*)))))))))
 

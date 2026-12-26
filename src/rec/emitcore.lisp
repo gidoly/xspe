@@ -191,6 +191,7 @@
      (let ((loop 0) (found 0) (empty 0) (hooked 0) (unfit 0))
        (declare (type u32 loop found empty hooked unfit))
        (,ctx (if (= *rec-pc-bytes* 8) 8 4) 1 ,key (rec-pc-off))
+       (setq *rec-probe-stub-keyed-off* *rec-pos*)
        ,@(when ibtc-probe `((when (/= ibtc 0) ,ibtc-probe)))
        ,shr-key
        (rec-mov-imm ,tbl #x9E3779B97F4A7C15)

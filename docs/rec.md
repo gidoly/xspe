@@ -875,8 +875,12 @@ miss:   x10 = 0; ret
 It keeps X9 (the cell) and X15, and takes X10 to X14, X16, X17 and X30 (the
 block's frame holds X30, and the pops take it back).
 
-A hit is exactly the run loop's lookup: the same key (the pc: a guest with
-a mode in its key does not declare it), the same table, and so the same
+A hit is exactly the run loop's lookup: the same key (for bare-PC guests, the
+pc; for mode-keyed blocks whose upper 32-bit mode bits `*rec-blk-key-hi*` are
+constant across the block, the exit ORs `*rec-blk-key-hi*` into the key
+register and calls `*rec-probe-stub* + *rec-probe-stub-keyed-off*`, and
+`rec-prelink-static` probes `key-hi | target` while binding bare `target` in
+the cell), the same table, and so the same
 drops. A drop of one block leaves a tombstone, which the probe passes over
 as `rec-slot` does; a drop of every block (`rec-reset`, by the blocks held)
 empties the table under a stop of the other threads, so no probe finds a
@@ -904,7 +908,7 @@ The chain record counts its hits (u32 at
 | A64 (Switch, Switch 2), PPU (PS3) | yes | `define-rec-guest :probe t` |
 | R5900 (PS2), Allegrex (PSP) | yes | `rec-link-probe-p`: key the pc, budget in instructions |
 | R3000A (PS1) | no | a link needs the block's worst cycles (`rec-chain-cost`), which the table does not hold |
-| VR4300 (N64) | no | the run loop never enters a self-loop or a libultra thunk site, which the table may hold |
+| VR4300 (N64) | yes | `define-n64-link-probe` (64-bit hosts): self-loops and libultra thunk sites are intercepted in `cpu-steps` before translation so they never enter `*rec-tag*`; mode-keyed blocks carry upper key bits (`*rec-blk-key-hi*`) into the probe stub and static prelinks |
 | SPU, the local tables | no | a block is found by content, not by address |
 | M68000 (Mega Drive) | no | its blocks do not link yet |
 | an IA-32 host | no | its exits have one way and no probe |

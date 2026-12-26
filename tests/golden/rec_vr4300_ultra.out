@@ -1,4 +1,4 @@
 interpreted: sites 3, calls 12 (inline 0), call sites as their plan 0, at the end, no exception, bzero's bytes, bcopy's bytes, the loop's bytes, s0 0000000000001234
 recompiled: sites 3, calls 4 (inline 2), call sites as their plan 6, at the end, no exception, bzero's bytes, bcopy's bytes, the loop's bytes, s0 0000000000001234
-blocks entered 13, through links 1
+blocks entered 12, through links 1
 overlay at bzero: the guest's code ran (its BREAK), calls 0

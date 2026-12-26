@@ -736,7 +736,13 @@
 (defun rec-emit-link-probe (hit)
   "call PPC64 table probe stub; jump to HIT if entry in ip0 (+ppc-ip0+) is nonzero"
   (declare (type u32 hit))
-  (rec-mov-imm +ppc-ip0+ *rec-probe-stub*)
+  (if (/= *rec-blk-key-hi* 0)
+      (progn
+        (rec-ppc-ctx (if (= *rec-pc-bytes* 8) 8 4) 1 +ppc-t4+ (rec-pc-off))
+        (rec-mov-imm +ppc-ip0+ *rec-blk-key-hi*)
+        (rec-ppc (ppcw or :rs +ppc-t4+ :ra +ppc-t4+ :rb +ppc-ip0+))
+        (rec-mov-imm +ppc-ip0+ (+ *rec-probe-stub* *rec-probe-stub-keyed-off*)))
+      (rec-mov-imm +ppc-ip0+ *rec-probe-stub*))
   (rec-ppc (ppcw mtspr :rs +ppc-ip0+ :spr +ppc-spr-ctr+))
   (rec-ppc (ppcw bcctr :bo 20 :bi 0 :bh 0 :lk 1))
   (rec-ppc (ppcw cmpi :bf 0 :l 1 :ra +ppc-ip0+ :si 0))
