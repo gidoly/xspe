@@ -23,7 +23,7 @@
                           "missing object after #n=" "missing object after #.")))
         ((= code 25) (format nil "there is no package named ~A" (rdt-name arg)))
         ((= code 26) (format nil "symbol ~A is not external in package ~A" (rdt-name arg) (rdt-name arg2)))
-        ((= code 27) "#. needs the evaluator, which ctil in Lisp does not have yet")
+        ((= code 27) "#. with *read-eval* nil")
         ((= code 24) (format nil "a capacity of ctil in Lisp is full (~D, heap ~D)" arg (rd-heap-full)))
         (t (nth (- code 1)
                 '("unterminated #| comment" "unterminated |symbol|" "\\ at end of input"

@@ -28,6 +28,7 @@
 (defconstant +k-prim+ 6 "a primitive: the evaluator's own function")
 (defconstant +k-fn+ 7 "a closure")
 (defconstant +k-vec+ 8)
+(defconstant +k-struct+ 10 "compile-time defstruct instance")
 (defconstant +k-pkg+ 12)
 
 (defconstant +h-imm+ #x80000000 "the tag of an integer immediate")
@@ -59,6 +60,8 @@
 (defconstant +hp-chars+ 65536)
 (defconstant +hp-vectors+ 65536)
 (defconstant +hp-elems+ 4194304 "elements of all the vectors")
+(defconstant +hp-structs+ 65536)
+(defconstant +hp-sslots+ 1048576 "slots of all the structures")
 (defconstant +hp-packages+ 1024)
 (defconstant +hp-fns+ 262144 "closures")
 (defconstant +hp-prims+ 512)
@@ -79,6 +82,7 @@
 (defconstant +hp-cap-packages+ 9)
 (defconstant +hp-cap-names+ 10)
 (defconstant +hp-cap-name-bytes+ 11)
+(defconstant +hp-cap-structs+ 12)
 
 ;;; ---- the store ----------------------------------------------------------------------------------
 
@@ -103,6 +107,8 @@
   (nchr) (code +hp-chars+)
   ;; vectors: their elements in ELEMS
   (nvec) (vpos +hp-vectors+) (vlen +hp-vectors+) (nelems) (elems +hp-elems+)
+  ;; structures: TYPE symbol, slot slice [ST-POS, ST-POS + ST-LEN) in SSLOTS
+  (nstruct) (st-type +hp-structs+) (st-pos +hp-structs+) (st-len +hp-structs+) (nsslots) (sslots +hp-sslots+)
   ;; packages: NICKS a list of strings, USES a list of packages
   (npkg) (pname +hp-packages+) (nicks +hp-packages+) (uses +hp-packages+)
   ;; the names: each once, its bytes at NPOS in NAME-BYTES, found by its hash in NAME-SLOTS (number + 1)
@@ -158,6 +164,7 @@
 
 (defun h-consp (h) (declare (type u32 h)) (and (not (h-imm-p h)) (= (h-kind h) +k-cons+)))
 (defun h-symbolp (h) (declare (type u32 h)) (and (not (h-imm-p h)) (= (h-kind h) +k-sym+)))
+(defun h-structp (h) (declare (type u32 h)) (and (not (h-imm-p h)) (= (h-kind h) +k-struct+)))
 
 ;;; ---- conses -------------------------------------------------------------------------------------
 
@@ -448,6 +455,38 @@
              (setf (hps vpos i) at (hps vlen i) n (hps nvec) (+ i 1))
              (h-make +k-vec+ i)))))
 
+(defun hp-make-struct (type vals)
+  "a new structure of TYPE with slot values from list VALS"
+  (declare (type u32 type vals))
+  (let ((i (hps nstruct)) (at (hps nsslots)) (n 0) (p vals))
+    (declare (type u32 i at n p))
+    (loop while (h-consp p) do (setq n (+ n 1) p (hp-cdr p)))
+    (cond ((or (>= i +hp-structs+) (> (+ at n) +hp-sslots+))
+           (hp-fail +hp-cap-structs+) +nil+)
+          (t (setq p vals)
+             (dotimes (j n)
+               (setf (hps sslots (+ at j)) (hp-car p))
+               (setq p (hp-cdr p)))
+             (setf (hps nsslots) (+ at n)
+                   (hps st-type i) type (hps st-pos i) at (hps st-len i) n
+                   (hps nstruct) (+ i 1))
+             (h-make +k-struct+ i)))))
+
+(defun hp-copy-struct (o)
+  "a shallow copy of structure O"
+  (declare (type u32 o))
+  (let* ((oi (h-index o)) (n (hps st-len oi)) (opos (hps st-pos oi))
+         (i (hps nstruct)) (at (hps nsslots)))
+    (declare (type u32 oi n opos i at))
+    (cond ((or (>= i +hp-structs+) (> (+ at n) +hp-sslots+)) (hp-fail +hp-cap-structs+) +nil+)
+          (t (dotimes (j n) (setf (hps sslots (+ at j)) (hps sslots (+ opos j))))
+             (setf (hps nsslots) (+ at n)
+                   (hps st-type i) (hps st-type oi)
+                   (hps st-pos i) at
+                   (hps st-len i) n
+                   (hps nstruct) (+ i 1))
+             (h-make +k-struct+ i)))))
+
 ;;; ---- the start ----------------------------------------------------------------------------------
 
 (defmacro hp-cl-symbol (name)
@@ -460,8 +499,8 @@
    COMMON-LISP-USER, as ctil --read reads) and *FEATURES* (:CTIL, as btil's main adds it)"
   (setf (hps cur-file) 0 (hps cl-sealed) 0)
   (setf (hps full) 0 (hps ncons) 0 (hps nsym) 0 (hps nbig) 0 (hps nflt) 0 (hps nstr) 0 (hps nchars) 0
-        (hps nchr) 0 (hps nvec) 0 (hps nelems) 0 (hps npkg) 0 (hps nname) 0 (hps nbytes) 0 (hps nfn) 0
-        (hps nprim) 0)
+        (hps nchr) 0 (hps nvec) 0 (hps nelems) 0 (hps nstruct) 0 (hps nsslots) 0
+        (hps npkg) 0 (hps nname) 0 (hps nbytes) 0 (hps nfn) 0 (hps nprim) 0)
   (dotimes (i +hp-name-slots+) (setf (hps name-slots i) 0))
   (dotimes (i +hp-sym-slots+) (setf (hps sym-slots i) 0))
   ;; the empty name is number 0; ABSENT is symbol 1, named by it

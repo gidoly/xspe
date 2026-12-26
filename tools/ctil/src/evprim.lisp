@@ -83,6 +83,11 @@
   ("USE-PACKAGE" 1 2 +p-use-package+) ("PACKAGE-USE-LIST" 1 1 +p-package-use-list+)
   ("LIST-ALL-PACKAGES" 0 0 +p-list-all-packages+) ("PACKAGEP" 1 1 +p-packagep+)
   ("%DECLAIM-TYPES" 1 1 +p-declaim-types+)
+  ;; structures (btil's builtin.c)
+  ("%MAKE-STRUCT" 1 #xFFFF +p-make-struct+) ("%STRUCT-REF" 3 3 +p-struct-ref+)
+  ("%STRUCT-SET" 4 4 +p-struct-set+) ("%STRUCT-TYPEP" 2 2 +p-struct-typep+)
+  ("%STRUCT-TYPE" 1 1 +p-struct-type+) ("%COPY-STRUCT" 1 1 +p-copy-structure+)
+  ("%SLOT-OFFSET" 2 2 +p-slot-offset+)
   ;; the backquote's (EV-QQ)
   (nil 0 #xFFFF +p-qq-list+) (nil 0 #xFFFF +p-qq-append+) (nil 1 1 +p-qq-copy+) (nil 1 1 +p-qq-vector+))
 
@@ -680,6 +685,7 @@
         (evs s-var-site) (sym-set-flag (hp-new-symbol (nm-literal "VAR-SITE")) +sf-uninterned+)
         (evs s-type-site) (sym-set-flag (hp-new-symbol (nm-literal "TYPE-SITE")) +sf-uninterned+))
   (ev-register-prims)
+  (setf (rds eval-ok) 1)
   0)
 
 ;;; ---- the loop -----------------------------------------------------------------------------------
@@ -699,6 +705,11 @@
                    ((= m +m-apply+) (ev-apply-step))
                    (t (ev-unwind-step)))))
   (if (= (evs err) 1) 1 0))
+
+(defun ev-read-eval (form)
+  "read-time evaluation for #. (called from read.lisp)"
+  (declare (type u32 form))
+  (if (= (ev-run form) 0) (evs acc) +nil+))
 
 ;;; ---- the entries --------------------------------------------------------------------------------
 
@@ -755,7 +766,8 @@
              (cond ((or (/= (rds failed) 0) (>= (rds pos) (rds ntext))) (setq more 0))
                    (t (let ((k (read1)))
                         (declare (type u32 k))
-                        (cond ((= k 1)
+                        (cond ((/= (evs err) 0) (setq r 2 more 0))
+                              ((= k 1)
                                (setf (evs ltop) (rds out))
                                (when (= (ev-run (rds out)) 1) (setq r 2 more 0)))
                               ((= k 0) (setq more 0)))))))

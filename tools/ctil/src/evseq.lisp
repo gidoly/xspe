@@ -335,6 +335,40 @@
              (setq l (hp-cdr l)))
     (if (= (evs err) 1) +nil+ p)))
 
+;;; ---- structures ----------------------------------------------------------------------------------
+
+(defun ev-struct-isa (o type)
+  "1 when O is a structure of TYPE or of a type that includes TYPE"
+  (declare (type u32 o type))
+  (cond
+    ((not (h-structp o)) 0)
+    ((= (hps st-type (h-index o)) type) 1)
+    (t
+     (let ((st (hps st-type (h-index o)))
+           (incl (hp-cl-symbol "%STRUCT-INCLUDE"))
+           (found 0))
+       (declare (type u32 st incl found))
+       (loop while (and (h-symbolp st) (/= st +nil+) (= found 0))
+             do (cond ((= st type) (setq found 1))
+                      (t (let ((pl (hps plist (h-index st))) (next +nil+))
+                           (declare (type u32 pl next))
+                           (loop while (and (h-consp pl) (h-consp (hp-cdr pl)))
+                                 do (when (= (hp-car pl) incl) (setq next (hp-car (hp-cdr pl))))
+                                    (setq pl (hp-cdr (hp-cdr pl))))
+                           (setq st next)))))
+       found))))
+
+(defun ev-struct-check (o type form)
+  "O if it is a structure (and of TYPE when TYPE /= NIL), else error"
+  (declare (type u32 o type form))
+  (cond
+    ((not (h-structp o)) (ev-type-fail o "a structure" form))
+    ((and (/= type +nil+) (= (ev-struct-isa o type) 0))
+     (ev-error-start form) (pr-obj o) (pr-lit " is not a ")
+     (if (h-symbolp type) (pr-name (sym-name type)) (pr-obj type))
+     (ev-error-form form) +nil+)
+    (t o)))
+
 ;;; ---- the primitives -------------------------------------------------------------------------------
 
 (defun ev-prim-seq (k args form)
@@ -481,6 +515,7 @@
              ((ev-char-p a0) (pkg-intern (hps p-kw) (nm-literal "CHARACTER")))
              ((or (ev-fn-p a0) (ev-prim-p a0)) (pkg-intern (hps p-kw) (nm-literal "FUNCTION")))
              ((ev-vec-p a0) (pkg-intern (hps p-kw) (nm-literal "VECTOR")))
+             ((h-structp a0) (pkg-intern (hps p-kw) (nm-literal "STRUCT")))
              (t (pkg-intern (hps p-kw) (nm-literal "PACKAGE")))))
       ;; bytes: a byte specifier is (size . position)
       ((= k +p-byte+) (ev-cons a0 a1))
@@ -627,5 +662,40 @@
       ((= k +p-symbol-package+)
        (cond ((not (h-symbolp a0)) (ev-type-fail a0 "a symbol" form))
              (t (sym-home a0))))
+      ;; structures
+      ((= k +p-make-struct+)
+       (if (not (h-symbolp a0))
+           (ev-type-fail a0 "a symbol" form)
+           (hp-make-struct a0 (hp-cdr args))))
+      ((= k +p-struct-type+) (if (h-structp a0) (hps st-type (h-index a0)) +nil+))
+      ((= k +p-struct-typep+) (ev-bool (= (ev-struct-isa a0 a1) 1)))
+      ((= k +p-struct-ref+)
+       (let ((o (ev-struct-check a0 a1 form)))
+         (declare (type u32 o))
+         (if (= (evs err) 1)
+             +nil+
+             (let ((idx (ev-small-int a2 form)))
+               (declare (type s32 idx))
+               (cond ((= (evs err) 1) +nil+)
+                     ((or (< idx 0) (>= idx (hps st-len (h-index o))))
+                      (ev-index-fail idx form #xFFFFFFFF))
+                     (t (hps sslots (+ (hps st-pos (h-index o)) idx))))))))
+      ((= k +p-struct-set+)
+       (let ((o (ev-struct-check a0 a1 form))
+             (val (hp-car (hp-cdr (hp-cdr (hp-cdr args))))))
+         (declare (type u32 o val))
+         (if (= (evs err) 1)
+             +nil+
+             (let ((idx (ev-small-int a2 form)))
+               (declare (type s32 idx))
+               (cond ((= (evs err) 1) +nil+)
+                     ((or (< idx 0) (>= idx (hps st-len (h-index o))))
+                      (ev-index-fail idx form #xFFFFFFFF))
+                     (t (setf (hps sslots (+ (hps st-pos (h-index o)) idx)) val) val))))))
+      ((= k +p-copy-structure+)
+       (let ((o (ev-struct-check a0 +nil+ form)))
+         (declare (type u32 o))
+         (if (= (evs err) 1) +nil+ (hp-copy-struct o))))
+      ((= k +p-slot-offset+) (h-imm 0))
       (t (ev-fail form "internal: no such primitive" form)))))
 

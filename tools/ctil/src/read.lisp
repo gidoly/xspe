@@ -2,8 +2,8 @@
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
 ;;;;
 ;;;; btil's reader (tools/btil/src/reader.c), step for step, into the heap (heap.lisp): the same syntax,
-;;;; the same errors, the same lines, and each symbol interned as it is read, in *PACKAGE*. One thing waits
-;;;; for the evaluator: #. is refused (+rd-err-eval+), as btil refuses it under *READ-EVAL* nil. Every
+;;;; the same errors, the same lines, and each symbol interned as it is read, in *PACKAGE*. #. evaluates
+;;;; when the evaluator is active and *READ-EVAL* is non-nil, and is refused (+rd-err-eval+) otherwise. Every
 ;;;; function here is in the static subset. Bytes are ASCII codes: 10 newline, 40 (, 41 ), 59 ;, ...
 
 (in-package :ctil)
@@ -43,7 +43,7 @@
 (defconstant +rd-full+ 24 "a capacity is full: RD-FAIL-ARG is a +rd-cap-...+, or 0 and the heap's FULL")
 (defconstant +rd-err-no-package+ 25 "there is no package named RD-FAIL-ARG (a name)")
 (defconstant +rd-err-not-external+ 26 "symbol RD-FAIL-ARG is not external in package RD-FAIL-ARG2 (names)")
-(defconstant +rd-err-eval+ 27 "#.: ctil in Lisp has no evaluator yet")
+(defconstant +rd-err-eval+ 27 "#. with *read-eval* nil")
 
 ;; after what an object is missing (+rd-err-missing+)
 (defconstant +rd-after-dot+ 1)
@@ -70,7 +70,7 @@
 (defstore rds *rds*
   (failed) (fail-arg) (fail-arg2) (fail-line)
   ;; the text and where the reader is in it
-  (ntext) (pos) (line) (suppress)
+  (ntext) (pos) (line) (suppress) (eval-ok)
   (text +rd-text+ (unsigned-byte 8))
   ;; the top-level forms read, and the place in the text after each
   (ntop) (top +rd-tops+) (top-end +rd-tops+)
@@ -443,7 +443,16 @@
                           (t (setf (rds out) (rds label-obj i))))))))
         ((= u 46)                                               ; #.
          (rd-req +rd-after-eval+)
-         (if (= (rds suppress) 1) (setf (rds out) +nil+) (rd-fail +rd-err-eval+ 0)))
+         (when (= (rds failed) 0)
+           (cond ((= (rds suppress) 1) (setf (rds out) +nil+))
+                 ((= (rds eval-ok) 0) (rd-fail +rd-err-eval+ 0))
+                 (t (let ((re (pkg-find-symbol (hps p-cl) (nm-literal "*READ-EVAL*"))))
+                      (declare (type u32 re))
+                      (if (and (/= re +absent+)
+                               (/= (logand (sym-flags re) +sf-bound+) 0)
+                               (= (sym-value re) +nil+))
+                          (rd-fail +rd-err-eval+ 0)
+                          (setf (rds out) (ev-read-eval (rds out)))))))))
         (t (rd-fail +rd-err-dispatch+ 0))))
     r))
 
@@ -490,7 +499,7 @@
 (ctil-entry rd-reset "rd_reset" ()
   "an empty heap and no text"
   (setf (rds failed) 0 (rds fail-arg) 0 (rds fail-arg2) 0 (rds fail-line) 0 (rds ntext) 0 (rds pos) 0
-        (rds line) 1 (rds suppress) 0 (rds ntop) 0 (rds nlabel) 0 (rds out) 0 (rds ntok) 0)
+        (rds line) 1 (rds suppress) 0 (rds eval-ok) 0 (rds ntop) 0 (rds nlabel) 0 (rds out) 0 (rds ntok) 0)
   (hp-reset))
 
 (ctil-entry rd-text-byte "rd_text_byte" (byte)
