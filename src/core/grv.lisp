@@ -1373,6 +1373,27 @@
     (dotimes (x *grv-n*) (setq n (+ n (grv-u x))))
     n))
 
+(defun grv-lds-static-dwords ()
+  "Exact static dword bound of all live LDS ops in the current RVSDG: 0 if none, <= max dword end if all offsets are constant, or #xFFFFFFFF if any offset is dynamic or overflows."
+  (let ((max-dw 0))
+    (declare (type u32 max-dw))
+    (dotimes (x *grv-n* max-dw)
+      (when (grv-live-p x)
+        (let ((k (aref *grv-kind* x)))
+          (declare (type u32 k))
+          (when (or (= k (grv-kind "lds-load")) (= k (grv-kind "lds-store")))
+            (let ((addr (grv-arg-of x 1)))
+              (declare (type u32 addr))
+              (when (/= (aref *grv-kind* addr) (grv-kind "const"))
+                (return-from grv-lds-static-dwords #xFFFFFFFF))
+              (let ((off (grv-imm-of addr)))
+                (declare (type u32 off))
+                (when (>= off #x10000000)
+                  (return-from grv-lds-static-dwords #xFFFFFFFF))
+                (let ((end-dw (+ (ash off -2) (if (= (logand off 3) 0) 1 2))))
+                  (declare (type u32 end-dw))
+                  (when (> end-dw max-dw) (setq max-dw end-dw)))))))))))
+
 (defun grv-uniform-p (x) (declare (type u32 x)) (/= (logand (aref *grv-flags* x) +grv-uniform+) 0))
 
 (defun grv-node-uniform-p (x &optional (depth 0))
@@ -2309,7 +2330,7 @@
                 +grv-dropped+ grv-region-into grv-gamma grv-theta-open grv-arg grv-theta grv-out grv-image-store
                 grv-mesh-emit-prim grv-task-emit-mesh
                 grv-join grv-sample grv-sample-reads grv-barrier grv-bar-red grv-atomic-add grv-atomic-and grv-atomic-or grv-live-mark
-                grv-live-results grv-dropped-p grv-output-drop grv-dead grv-u grv-set-u grv-uniform-range grv-uniform grv-uniform-p grv-node-uniform-p
+                grv-live-results grv-dropped-p grv-output-drop grv-dead grv-u grv-set-u grv-uniform-range grv-uniform grv-uniform-p grv-node-uniform-p grv-lds-static-dwords
                 grv-live-p grv-has-store-p grv-write-kind grv-write-node
                 grvxl-aligned-word64 grvxl-byte-addr64 grvxl-ubfe32 grvxl-ibfe32 grvxl-bfi grvxl-umulhi grvxl-smulhi grvxl-flush-f32
                 grvxl-storage-at grvxl-table-at grvxl-bank-header grvxl-storage-word *grv-bank-n* grvxl-subword-store grvxl-guarded-store grvxl-guarded-local-store grvxl-local-load grvxl-local-form

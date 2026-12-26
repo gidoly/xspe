@@ -1245,4 +1245,40 @@
     (dxr-check "sm53-dxil-fs-bar-red-refused"
                (and (= (sm53dxr-translate x n 0 0) 0) (= (sm53dxr-why x) +gpuxl-why-flow+)))))
 
+;; 14. Gap #6: DX12 48 KiB QMD groupshared static-max clamping (unused/static <=32 KiB succeeds, dynamic >32 KiB refuses)
+(let ((f (make-shade-iface)))
+  (shade-iface-reset f (gfx-code shade-stage compute))
+  ;; 14a. 48 KiB declared, no LDS ops -> clamped to 0 dwords
+  (grv-reset)
+  (let* ((s (grv "state0" :imm 0))
+         (a (grv "load" s (grv "const" :imm 0) :imm 0)))
+    (grv-root (grv "store" s (grv "const" :imm 4) a :imm 0)))
+  (let ((*gd-lds-dwords* 12288))
+    (let ((n (grvdxil-compile-iface isa.dxil:+dxil-stage-cs+ f 0 0 0 0 65536 0 0)))
+      (dxr-check "grvdxil-cs-48k-lds-unused-clamped"
+                 (and (> n 0) (= *grvdxil-why* 0) (= (isa.dxil::dxm-lds-dwords *gd-m*) 0)
+                      (dxr-dxbc-p (isa.dxil:dxm-out *gd-m*) n)))))
+  ;; 14b. 48 KiB declared, static LDS at byte offset 128 -> clamped to 33 dwords
+  (grv-reset)
+  (let* ((s (grv "state0" :imm 0))
+         (a (grv "load" s (grv "const" :imm 0) :imm 0))
+         (s1 (grv "lds-store" s (grv "const" :imm 128) a))
+         (v (grv "lds-load" s1 (grv "const" :imm 128))))
+    (grv-root (grv "store" s1 (grv "const" :imm 4) v :imm 0)))
+  (let ((*gd-lds-dwords* 12288))
+    (let ((n (grvdxil-compile-iface isa.dxil:+dxil-stage-cs+ f 0 0 0 0 65536 0 0)))
+      (dxr-check "grvdxil-cs-48k-lds-static-clamped"
+                 (and (> n 0) (= *grvdxil-why* 0) (= (isa.dxil::dxm-lds-dwords *gd-m*) 33)
+                      (dxr-dxbc-p (isa.dxil:dxm-out *gd-m*) n)))))
+  ;; 14c. 48 KiB declared, dynamic LDS offset -> refused cleanly (why=2)
+  (grv-reset)
+  (let* ((s (grv "state0" :imm 0))
+         (lid (grv "local-id" :imm 0))
+         (s1 (grv "lds-store" s lid (grv "const" :imm 7))))
+    (grv-root s1))
+  (let ((*gd-lds-dwords* 12288))
+    (let ((n (grvdxil-compile-iface isa.dxil:+dxil-stage-cs+ f 0 0 0 0 65536 0 0)))
+      (dxr-check "grvdxil-cs-48k-lds-dynamic-refused"
+                 (and (= n 0) (= *grvdxil-why* 2))))))
+
 (format t "isel_dxil_refusals: ok~%")

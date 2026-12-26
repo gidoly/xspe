@@ -426,11 +426,11 @@
   nil)
 
 (defun mx-dx12-comp-limits-ok-p (tx ty tz lds-dw)
-  "Check D3D12 compute threadgroup and groupshared limits (1024x1024x64, <=1024 threads, <=32 KiB / 8192 dwords) -> 1/0."
+  "Check D3D12 compute threadgroup and Maxwell QMD groupshared admission limits (<=1024 threads, <=48 KiB / 12288 dwords; grvdxil clamps static/unused LDS to <=32 KiB) -> 1/0."
   (declare (type (unsigned-byte 32) tx ty tz lds-dw))
   (let ((n-thr (* tx ty tz)))
     (declare (type (unsigned-byte 32) n-thr))
-    (if (and (> n-thr 0) (<= n-thr 1024) (<= tx 1024) (<= ty 1024) (<= tz 64) (<= lds-dw 8192))
+    (if (and (> n-thr 0) (<= n-thr 1024) (<= tx 1024) (<= ty 1024) (<= tz 64) (<= lds-dw 12288))
         1 0)))
 
 (defun mx-dx12-sync-collected-ssbos ()
