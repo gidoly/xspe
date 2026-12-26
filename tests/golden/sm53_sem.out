@@ -267,6 +267,13 @@ vote.any !P0 mask                00000000
 vote.any !P0 P2                  00000000
 vote.eq !P0 P3                   00000001
 vote mode 3: refused             00000003
+warp vote.all mixed mask         00000009
+warp vote.all mixed P1           00000000
+warp vote.any mixed P2           00000001
+warp vote.eq mixed P3            00000000
+warp vote.all uniform mask       0000000B
+warp vote.all uniform P1         00000001
+warp vote.eq uniform P3          00000001
 shfl.idx imm: rd                 CAFE0001
 shfl.idx imm: P0                 00000001
 shfl.up reg oob: P1              00000000

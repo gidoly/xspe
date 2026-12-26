@@ -1065,17 +1065,13 @@
                                            (isa.dxil:dxil-const-i32 m 31))))
           ((= k (grv-kind "shfl"))
            ;; Wave64-safe 32-lane sub-warp index: (WaveGetLaneIndex() & ~31) | (src & 31).
-           ;; DXIL SM 6.0 dx.op.waveReadLaneAt requires a uniform lane index (relaxed in SM 6.5).
-           (let* ((base (isa.dxil:dxil-emit-binop m (gd-inst-code "and") isa.dxil:+ty-i32+
-                                                  (isa.dxil:dxil-emit-wave-get-lane-index m)
-                                                  (isa.dxil:dxil-const-i32 m #xFFFFFFE0)))
-                  (off (isa.dxil:dxil-emit-binop m (gd-inst-code "and") isa.dxil:+ty-i32+
-                                                 (gd-val (grv-arg-of x 1))
-                                                 (isa.dxil:dxil-const-i32 m 31)))
+           (let* ((base (isa.dxil:dxil-emit-binop m (gd-inst-code "and") isa.dxil:+ty-i32+ (isa.dxil:dxil-emit-wave-get-lane-index m) (isa.dxil:dxil-const-i32 m #xFFFFFFE0)))
+                  (off (isa.dxil:dxil-emit-binop m (gd-inst-code "and") isa.dxil:+ty-i32+ (gd-val (grv-arg-of x 1)) (isa.dxil:dxil-const-i32 m 31)))
                   (lane (isa.dxil:dxil-emit-binop m (gd-inst-code "or") isa.dxil:+ty-i32+ base off)))
              (declare (type u32 base off lane))
-             (setf (aref *gd-id* x)
-                   (isa.dxil:dxil-emit-wave-readlane m (gd-val (grv-arg-of x 0)) lane))))
+             (setf (aref *gd-id* x) (isa.dxil:dxil-emit-wave-readlane m (gd-val (grv-arg-of x 0)) lane))))
+          ((= k (grv-kind "ballot"))
+           (setf (aref *gd-id* x) (isa.dxil:dxil-emit-wave-ballot-word m (gd-val (grv-arg-of x 0)))))
           ((= k (grv-kind "quad-swap"))
            (if (and (/= *gd-stage* isa.dxil:+dxil-stage-ps+) (/= *gd-stage* isa.dxil:+dxil-stage-cs+))
                (gd-refuse 2 k)

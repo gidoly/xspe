@@ -1291,16 +1291,17 @@
   nil)
 
 (defun spv-emit-stage-caps (m main int64 float64 ext-img clip-cap cap-1d cap-cube-arr cap-query
-                            subgroup quad shfl demote fma reconverge cap-mv cap-streams cap-geom-psize)
+                            subgroup quad shfl ballot demote fma reconverge cap-mv cap-streams cap-geom-psize)
   "Emit optional OpCapability, OpExtension, and reconvergence OpExecutionMode declarations."
   (declare (type spv-module m)
            (type u32 main int64 float64 ext-img clip-cap cap-1d cap-cube-arr cap-query
-                 subgroup quad shfl demote fma reconverge cap-mv cap-streams cap-geom-psize))
+                 subgroup quad shfl ballot demote fma reconverge cap-mv cap-streams cap-geom-psize))
   (macrolet ((cap (v c) `(when (= ,v 1) (spv-op m OpCapability ',c))))
     (cap int64 Int64) (cap float64 Float64)
     (cap ext-img StorageImageExtendedFormats) (cap clip-cap ClipDistance)
     (cap cap-1d Sampled1D) (cap cap-cube-arr SampledCubeArray) (cap cap-query ImageQuery)
-    (cap subgroup GroupNonUniform) (cap quad GroupNonUniformQuad) (cap shfl GroupNonUniformShuffle)
+    (cap subgroup GroupNonUniform) (cap quad GroupNonUniformQuad)
+    (cap shfl GroupNonUniformShuffle) (cap ballot GroupNonUniformBallot)
     (cap cap-streams GeometryStreams) (cap cap-geom-psize GeometryPointSize))
   (when (logbitp 0 cap-mv) (spv-op m OpCapability 'MultiViewport))
   (when (logbitp 1 cap-mv)
@@ -1340,6 +1341,21 @@
         (when (= denorm-preserve 1) (spv-op m OpExecutionMode main 'DenormPreserve 32))
         (when (= nan-preserve 1) (spv-op m OpExecutionMode main 'SignedZeroInfNanPreserve 32))))
   nil)
+
+(defun spv-emit-ballot-word (m t-u32 t-v4u32 t-bool val lane c-0 c-1 c-2 c-3 c-5)
+  "Emit Wave64/Wave128-safe 32-lane sub-warp ballot of (VAL /= 0) via OpGroupNonUniformBallot."
+  (declare (type spv-module m) (type u32 t-u32 t-v4u32 t-bool val lane c-0 c-1 c-2 c-3 c-5))
+  (let* ((cond (spv-op m OpINotEqual t-bool :new val c-0))
+         (mask (spv-op m OpGroupNonUniformBallot t-v4u32 :new c-3 cond))
+         (word (spv-op m OpShiftRightLogical t-u32 :new lane c-5))
+         (r0 (spv-op m OpCompositeExtract t-u32 :new mask 0))
+         (r1 (spv-op m OpSelect t-u32 :new (spv-op m OpIEqual t-bool :new word c-1)
+                     (spv-op m OpCompositeExtract t-u32 :new mask 1) r0))
+         (r2 (spv-op m OpSelect t-u32 :new (spv-op m OpIEqual t-bool :new word c-2)
+                     (spv-op m OpCompositeExtract t-u32 :new mask 2) r1)))
+    (declare (type u32 cond mask word r0 r1 r2))
+    (spv-op m OpSelect t-u32 :new (spv-op m OpIEqual t-bool :new word c-3)
+            (spv-op m OpCompositeExtract t-u32 :new mask 3) r2)))
 
 (defun spv-gs-emit-vertex (m stream stream-id)
   "Emit OpEmitVertex (STREAM=0) or OpEmitStreamVertex STREAM-ID (STREAM>0)."

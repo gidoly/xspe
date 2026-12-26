@@ -81,10 +81,27 @@
   `(and (= (bit-at (sm53-warp-mask ,w) ,lane) 1)
         (= (sm53-done (aref (sm53-warp-lanes ,w) ,lane)) 0)))
 
-;; 1 when INSN is an SHFL
+;; 1 when INSN is an SHFL or VOTE
 (defmacro sm53-shfl-p (insn)
   (let ((i (find 'shfl (isa-insn-list 'sm53) :key #'insn-name)))
     `(if (= (logand ,insn ,(insn-mask i)) ,(insn-match i)) 1 0)))
+
+(defmacro sm53-vote-p (insn)
+  (let ((i (find 'vote (isa-insn-list 'sm53) :key #'insn-name)))
+    `(if (= (logand ,insn ,(insn-mask i)) ,(insn-match i)) 1 0)))
+
+;; the lanes of W that run the VOTE INSN at PC, with their source predicate before it
+(defun sm53-vote-view (w pc insn)
+  (declare (type sm53-warp w) (type (unsigned-byte 64) pc insn))
+  (setq *shade-warp-lanes* 0)
+  (dotimes (lane +warp+)
+    (let ((cpu (aref (sm53-warp-lanes w) lane)))
+      (when (and (sm53-live-p w lane) (= (sm53-pc cpu) pc) (= (with-isa (sm53) (sm53-guard insn)) 1))
+        (let ((v (with-isa (sm53) (pred-neg (bit-field insn 39 3) (bit-at insn 42)))))
+          (declare (type (unsigned-byte 32) v))
+          (setf (aref *shade-warp-vals* lane) v
+                *shade-warp-lanes* (logior *shade-warp-lanes* (ash 1 lane)))))))
+  nil)
 
 ;; the lanes of W that run the SHFL INSN at PC, with their Ra from before it
 (defun sm53-shfl-view (w pc insn)
@@ -117,6 +134,7 @@
           (declare (type (unsigned-byte 64) insn))
           (setf (sm53-warp-pc w) pc)
           (when (= (sm53-shfl-p insn) 1) (sm53-shfl-view w pc insn))
+          (when (= (sm53-vote-p insn) 1) (sm53-vote-view w pc insn))
           (dotimes (lane +warp+)
             (when (and (= (sm53-warp-exc w) 0) (sm53-live-p w lane))
               (let ((cpu (aref (sm53-warp-lanes w) lane)))
@@ -185,7 +203,7 @@
       imul-r imul-c imul-i imul32i imad-r imad-rc imad-cr imad-i imad32i xmad-r xmad-rc xmad-cr xmad-i
       lea-lr lea-lc lea-li lea-hr lea-hc
       icmp-r icmp-rc icmp-cr icmp-i i2i-r i2i-c i2i-i i2f-r i2f-c i2f-i pset psetp cset csetp
-      p2r-r p2r-c p2r-i r2p-r r2p-c r2p-i s2r cs2r shfl
+      p2r-r p2r-c p2r-i r2p-r r2p-c r2p-i s2r cs2r shfl vote
       bra brx jmp jmx ssy sync pbk brk cal jcal pret ret pcnt pexit cont kil
       bar membar cctl cctll bpt ide
       fadd-r fadd-c fadd-i fadd32i fmul-r fmul-c fmul-i fmul32i

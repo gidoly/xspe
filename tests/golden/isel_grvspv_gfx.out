@@ -16,3 +16,6 @@ vs_theta_arrlen: 261 words, hash E6B0E49D
 vs_shl2_highbit_no_elide: 210 words, hash 50A804DF
 fs_sample_id: 178 words, hash 6445F5C4
 refuse_sample_id_in_vs: refused why 2 (ok)
+cs_vote_ballot: 324 words, hash EE017AE3
+refuse_vote_ballot_disallowed: refused why 2 (ok)
+fs_vote_ballot: 282 words, hash 25AB551F

@@ -159,17 +159,21 @@
 
 ;;; ---- VOTE, SHFL, BAR, CS2R, MEMBAR ([SCARLETNX] sm53_thread.sail) ---------
 
-;; VOTE: single-lane ballot of the input predicate (39-41, inverted by 42) into
-;; Rd, and ALL (0), ANY (1) or EQ (2) into predicate f45w3; mode 3 is not
-;; described ([SCARLETNX] forms.c). HYPOTHESIS: single-lane ballot (only this
-;; lane active; multi-lane warp ballots require warp-level execution)
+;; VOTE: warp predicate vote ([SCARLETNX] sm53_thread.sail). Mode f48w2: 0=ALL,
+;; 1=ANY, 2=EQ, 3=refused; source predicate f39w3 negated by b42; writes 32-bit
+;; ballot mask to Rd and vote result predicate to f45w3. Expressed via the
+;; host-neutral 32-lane sub-warp ballot primitives so ALL/ANY/EQ stay exact on
+;; Wave64 hosts and in multi-lane warp execution (sm53-vote-view, sm53-exec.lisp).
 (defsm53 vote (:doc "VOTE: warp predicate vote")
   (if (= f48w2 3)
       (raise :not-described)
       (let* ((val (pred-neg f39w3 b42))
-             (own (ash 1 (sm53-lane cpu)))
-             (mask (if (= val 1) own 0))
-             (res (case f48w2 (0 val) (1 val) (t 1))))
+             (mask (shade-warp-ballot val))
+             (active (shade-warp-active))
+             (res (case f48w2
+                    (0 (if (= mask active) 1 0))
+                    (1 (if (/= mask 0) 1 0))
+                    (t (if (or (= mask 0) (= mask active)) 1 0)))))
         (set-pred f45w3 res)
         (set-reg gpr rd mask))))
 

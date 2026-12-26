@@ -9,5 +9,5 @@
     #:spv-state #:make-spv-state #:spvst-r #:spvst-p #:spvst-width #:spvst-pc #:spvst-npc #:spvst-exc
     #:spv-decode #:spv-glsl450-decode #:spv-encode-header
     #:spv-decorate-slot #:spv-stage-exec-model #:spv-gs-in-prim-verts #:spv-emit-gs-modes
-    #:spv-emit-entry-point #:spv-emit-stage-caps #:spv-emit-float-controls
+    #:spv-emit-entry-point #:spv-emit-stage-caps #:spv-emit-float-controls #:spv-emit-ballot-word
     #:spv-gs-emit-vertex #:spv-gs-end-primitive))

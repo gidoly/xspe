@@ -63,14 +63,11 @@
                       :body '(bit-field (* a b) 32 32))
                 (list :op :smulhi :rkind :u32 :params '(a b) :okinds '(:u32 :u32) :lanes 1
                       :body '(bit-field (* (sext 32 a) (sext 32 b)) 32 32)))
-               (loop for dir below 3
-                     collect (list :op (list :quad :swap dir) :rkind :u32 :params '(x) :okinds '(:u32) :lanes 1
-                                   :body `(shade-quad-swap x ,dir)))
-               (loop for idx below 4
-                     collect (list :op (list :quad :bcast idx) :rkind :u32 :params '(x) :okinds '(:u32) :lanes 1
-                                   :body `(shade-quad-bcast x ,idx)))
-               (list (list :op :shfl :rkind :u32 :params '(x src) :okinds '(:u32 :u32) :lanes 1
-                           :body '(shade-warp-shfl x src)))))))
+               (loop for dir below 3 collect (list :op (list :quad :swap dir) :rkind :u32 :params '(x) :okinds '(:u32) :lanes 1 :body `(shade-quad-swap x ,dir)))
+               (loop for idx below 4 collect (list :op (list :quad :bcast idx) :rkind :u32 :params '(x) :okinds '(:u32) :lanes 1 :body `(shade-quad-bcast x ,idx)))
+               (list (list :op :shfl :rkind :u32 :params '(x src) :okinds '(:u32 :u32) :lanes 1 :body '(shade-warp-shfl x src))
+                     (list :op :ballot :rkind :u32 :params '(p) :okinds '(:u32) :lanes 1 :body '(shade-warp-ballot p))
+                     (list :op :warp-active :rkind :u32 :params '() :okinds '() :lanes 1 :body '(shade-warp-active)))))))
 
   (defun grv-gpu-window-tiles ()
     "Host-neutral 32-bit word-aligned global and per-invocation local loads/stores and atomic sub-word (8/16-bit) global stores."
@@ -597,10 +594,11 @@
                   ((eq op :smulhi) (node '(grvxl-smulhi (- a 1) (- b 1))))
                   ((and (consp op) (eq (car op) :quad))
                    (node `(grv ,(if (eq (second op) :swap) "quad-swap" "quad-bcast") (- a 1) :imm ,(third op))))
-                  ((eq op :shfl)
-                   `(cond ((/= (,(s "GUARD-NODE") x) 0) (,(s "FAIL") x ,+gpuxl-why-guard+) 1)
-                          ((= (,(s "DRY") x) 1) 1)
-                          (t (+ 1 (grv "shfl" (- a 1) (- b 1))))))
+                  ((or (eq op :shfl) (eq op :ballot) (eq op :warp-active))
+                   `(cond ((/= (,(s "GUARD-NODE") x) 0) (,(s "FAIL") x ,+gpuxl-why-guard+) 1) ((= (,(s "DRY") x) 1) 1)
+                          (t (+ 1 ,(cond ((eq op :shfl) '(grv "shfl" (- a 1) (- b 1)))
+                                         ((eq op :ballot) '(grv "ballot" (- a 1)))
+                                         (t '(grv "ballot" (grv-const 1))))))))
                   ((and (consp op) (eq (car op) :window))
                    (case (second op)
                      (:load `(,(s "WINDOW-LOAD") x a)) (:load64 `(,(s "WINDOW-LOAD64") x a b c))

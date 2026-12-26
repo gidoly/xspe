@@ -246,6 +246,7 @@
     #:shade #:make-shade #:shade-reset #:shade-sample #:shade-tex-sample #:shade-tex-sample4 #:shade-tex-fetch #:shade-tex-gather
     #:shade-tex-query #:shade-tex-grad #:shade-tex-lod #:shade-surf-load #:shade-derivative #:shade-temps #:shade-consts
     #:*shade-lane* #:*shade-warp-lanes* #:*shade-warp-vals* #:shade-quad-swap #:shade-quad-bcast #:shade-warp-shfl
+    #:shade-warp-ballot #:shade-warp-active
     #:shade-stack #:shade-pack-unorm8 #:shade-pack-snorm8 #:shade-pack-unorm16 #:shade-pack-half
     #:shade-unpack-unorm8 #:shade-unpack-snorm8 #:shade-unpack-unorm16 #:shade-unpack-half
     #:shade-srgb-encode #:shade-srgb-decode

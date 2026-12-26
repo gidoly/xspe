@@ -146,7 +146,7 @@
   :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::fadd-r isa.nvsass::f2i-r
           isa.nvsass::ldg isa.nvsass::stg isa.nvsass::stl isa.nvsass::ldl isa.nvsass::suld isa.nvsass::tex isa.nvsass::txd isa.nvsass::ast
           isa.nvsass::s2r isa.nvsass::shr-i isa.nvsass::iadd3-r isa.nvsass::vmnmx isa.nvsass::tld4
-          isa.nvsass::shfl isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar isa.nvsass::texs isa.nvsass::ipa isa.nvsass::f2f-r isa.nvsass::pixld))
+          isa.nvsass::shfl isa.nvsass::vote isa.nvsass::fswzadd isa.nvsass::lds isa.nvsass::sts isa.nvsass::bar isa.nvsass::texs isa.nvsass::ipa isa.nvsass::f2f-r isa.nvsass::pixld))
 
 (let ((x (make-sm53dxr-xl)))
   (labels ((sm53-load (insns)
@@ -248,6 +248,31 @@
         (refused "sm53-dxil-ps-suld-2d-on-buffer" both +gpuxl-why-range+)
         (setf (sm53dxr-unit-base x) 0)
         (setf (sm53dxr-surf-formats x) 0)))
+    ;; VOTE: warp predicate vote (ALL/ANY/EQ, !Pa, Pa=PT, Pd=PT DCE, Rd=RZ, mode 3 refusal, @P0 guard refusal)
+    (flet ((vote-refused (label stage insns why)
+             (setf (sm53dxr-stage x) stage)
+             (let* ((n (sm53-load insns)) (nb (sm53dxr-translate x n 0 0)))
+               (unless (and (= nb 0) (= (sm53dxr-why x) why))
+                 (error "isel_dxil_refusals: FAILED ~A (nb=~D why=~D want=~D)" label nb (sm53dxr-why x) why)))))
+      (let ((vall '((vote :rd 1 :f48w2 0 :f45w3 1 :b42 0 :f39w3 0) (stg :rd 1 :ra 12 :offset 0 :size 4 :e 1) (exit)))
+            (vany '((vote :rd 1 :f48w2 1 :f45w3 2 :b42 1 :f39w3 0) (stg :rd 1 :ra 12 :offset 0 :size 4 :e 1) (exit)))
+            (veq  '((vote :rd 1 :f48w2 2 :f45w3 3 :b42 0 :f39w3 7) (stg :rd 1 :ra 12 :offset 0 :size 4 :e 1) (exit)))
+            (vpt  '((vote :rd 1 :f48w2 0 :f45w3 7 :b42 0 :f39w3 0) (stg :rd 1 :ra 12 :offset 0 :size 4 :e 1) (exit)))
+            (vrz  '((vote :rd 255 :f48w2 0 :f45w3 1 :b42 0 :f39w3 0) (exit)))
+            (vm3  '((vote :rd 1 :f48w2 3 :f45w3 7 :b42 0 :f39w3 0) (exit)))
+            (vgrd '((vote :rd 1 :f48w2 1 :f45w3 1 :b42 0 :f39w3 0 :pred 0 :pred-not 0) (exit))))
+        (run-sm53 "sm53-dxil-cs-vote-all" (gfx-code shade-stage compute) vall t)
+        (dxr-check "sm53-dxil-cs-vote-wave-flag" (/= (logand (dxr-features (sm53dxr-words x)) #x4000) 0))
+        (run-sm53 "sm53-dxil-cs-vote-any-neg" (gfx-code shade-stage compute) vany t)
+        (run-sm53 "sm53-dxil-cs-vote-eq-pt" (gfx-code shade-stage compute) veq t)
+        (run-sm53 "sm53-dxil-cs-vote-pd-pt-dce" (gfx-code shade-stage compute) vpt t)
+        (dxr-check "sm53-dxil-cs-vote-pd-pt-one-ballot"
+                   (= 1 (loop for i below core:*grv-n* count (and (core:grv-live-p i) (= (aref core:*grv-kind* i) (core:grv-kind "ballot"))))))
+        (run-sm53 "sm53-dxil-cs-vote-rd-rz" (gfx-code shade-stage compute) vrz nil)
+        (run-sm53 "sm53-dxil-ps-vote-all" (gfx-code shade-stage fragment) vall t)
+        (dxr-check "sm53-dxil-ps-vote-wave-flag" (/= (logand (dxr-features (sm53dxr-words x)) #x4000) 0))
+        (vote-refused "sm53-dxil-cs-vote-mode3" (gfx-code shade-stage compute) vm3 +gpuxl-why-plan+)
+        (vote-refused "sm53-dxil-cs-vote-guarded" (gfx-code shade-stage compute) vgrd +gpuxl-why-guard+)))
     (run-sm53 "sm53-dxil-ps-txd-2d" (gfx-code shade-stage fragment)
               '((txd :rd 4 :ra 0 :rb 2 :offset 1 :mask 15 :ttype 1 :array 0) (exit)) nil)
     (setf (aref (sm53dxr-code x) 0) #x5CB0038000071602
