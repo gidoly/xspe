@@ -3,7 +3,7 @@
 ;;;;
 ;;;; Verifies:
 ;;;;   1. LIB:DEFINE-SOUND-STREAM declares LIB:LIB-SOUND-OUT (:stream, :items 16, :batch 4, :arity 2,
-;;;;      :role :io-wait, :work-ns 35000, :switches 1, :writes (pcm), :syncs ((audio-period ...))).
+;;;;      :role :io-wait, :switches 1, :writes (pcm), :syncs ((audio-period ...)) with runtime self-timing).
 ;;;;   2. UNIT-CONC-TASKS / UNIT-CONC-SYNCS + CONCPLAN-SOLVE / CONCPLAN-VERIFY across desktop, 2-core,
 ;;;;      1-core, DOS, LV2 (Cell PPE 1c x 2-SMT), and --deterministic hosts.
 ;;;;   3. Multi-buffer 16 x 2048-byte staging pool over mocked host threads: 40 blocks (2.5x wrap-around)
@@ -26,6 +26,7 @@
 (ss-assert (= (unit-get 'lib:lib-sound-out :items) 16) "lib-sound-out items")
 (ss-assert (= (unit-get 'lib:lib-sound-out :batch) 4) "lib-sound-out batch")
 (ss-assert (= (unit-get 'lib:lib-sound-out :arity) 2) "lib-sound-out arity")
+(ss-assert (null (unit-get 'lib:lib-sound-out :work-ns)) "lib-sound-out omits hardcoded :work-ns")
 (ss-assert (= (sched:os-unit-role 0) +cc-role-io-wait+) "os-unit-role 0")
 
 ;; ---- 2. CONCPLAN-SOLVE & CONCPLAN-VERIFY across desktop / 2core / 1core / dos / lv2 / deterministic ----
@@ -153,6 +154,9 @@
 (ss-assert (= lib:*lib-sound-out-completed* 40) "completed after 40 blocks")
 (ss-assert (>= lib:*lib-sound-out-syncs* 3) "2 wrap-around syncs + 1 explicit sync")
 (ss-assert (= lib:*lib-sound-out-in-flight* 0) "in-flight cleared")
+(when (member :threads-host (core::build-features))
+  (ss-assert (> lib::*lib-sound-out-work-ns* 0) "lib-sound-out self-timed work-ns > 0")
+  (ss-assert (>= lib::*lib-sound-out-work-samples* 1) "lib-sound-out recorded timing samples"))
 (ss-verify-blocks 0 40 0)
 (format t "threaded-40: ok periods=~D syncs=~D~%" lib:*sound-periods* lib:*lib-sound-out-syncs*)
 

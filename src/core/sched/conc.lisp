@@ -713,17 +713,47 @@
       (setq *sched-conc-exec-packed* packed)
       packed)))
 
+(defun sched-conc-ema-work (prev sample)
+  "Fold one measured unit turn duration SAMPLE (ns) into EWMA PREV (ns, 0 = unmeasured).
+   First sample seeds directly; subsequent samples apply 7/8 old + 1/8 new overflow-safe integer EMA."
+  (declare (type (unsigned-byte 64) prev sample))
+  (let ((s (if (> sample 0) sample 500)))
+    (declare (type (unsigned-byte 64) s))
+    (if (= prev 0)
+        s
+        (+ (- prev (ash prev -3)) (ash s -3)))))
+
+(defun sched-conc-observe-work (prev t0 t1)
+  "Fold one measured unit turn [T0, T1] (monotonic microseconds from HOST-SCHED-USEC) into
+   EWMA PREV (ns, 0 = unmeasured). Sub-microsecond turns record 500 ns (distinguishable from
+   0 = unmeasured while remaining below host thread handoff cost); single-sample deltas cap at 1s."
+  (declare (type (unsigned-byte 64) prev t0 t1))
+  (let* ((dt-us (if (> t1 t0) (- t1 t0) 0))
+         (capped-us (if (> dt-us 1000000) 1000000 dt-us))
+         (sample (if (> capped-us 0) (* capped-us 1000) 500)))
+    (declare (type (unsigned-byte 64) dt-us capped-us sample))
+    (sched-conc-ema-work prev sample)))
+
 (defun sched-conc-unit-want-thread-p (ntasks work-ns switches deterministic-p)
   "1 when CORE:CONCPLAN selects a host worker thread (+CC-EXEC-THREAD+ or +CC-EXEC-HYBRID+) for a
    declared machine unit; 0 when cooperative inline/fiber execution wins (1-core, threadless,
-   deterministic, non-host mode, or micro-work where handoff exceeds parallelism gain)."
+   deterministic, non-host mode, or micro-work where handoff exceeds parallelism gain).
+   When WORK-NS is 0 (unmeasured before first runtime sample), derives a probe work value from the
+   host's own calibrated handoff latency so multi-core hosts can start and self-time the unit
+   while 1-core, threadless, and deterministic hosts stay inline."
   (declare (type (unsigned-byte 32) ntasks switches deterministic-p)
            (type (unsigned-byte 64) work-ns))
   (when (or (/= deterministic-p 0) (/= *sched-conc-deterministic* 0) (not (sched-host-mode-p)))
     (return-from sched-conc-unit-want-thread-p 0))
-  (let* ((packed (sched-conc-select-exec (max 2 ntasks) work-ns switches 0))
+  (sched-conc-ensure-init)
+  (let* ((eff-work (if (> work-ns 0)
+                       work-ns
+                       (cc-rt-sat-mul (max 1 (ccrt-handoff-ns *sched-conc-table*))
+                                      (cc-rt-sat-mul (max 1 switches) 8))))
+         (packed (sched-conc-select-exec (max 2 ntasks) eff-work switches 0))
          (mode (cc-rt-exec-mode packed)))
-    (declare (type (unsigned-byte 32) packed mode))
+    (declare (type (unsigned-byte 64) eff-work)
+             (type (unsigned-byte 32) packed mode))
     (if (= mode +cc-exec-fiber+) 0 1)))
 
 (defun sched-conc-host-threads ()

@@ -58,7 +58,7 @@
 ;;;;
 ;;;; Both :ISA and :STREAM units accept optional CORE:CONCPLAN / CORE:PASSPLAN solver metadata:
 ;;;;   :role (:compute | :latency | :io-wait)    ; thread placement class (default :compute)
-;;;;   :work-ns N :work-max-ns N :switches N     ; typical/max turn work (ns) and sync switches per turn
+;;;;   :work-ns N :work-max-ns N :switches N     ; optional turn work (ns) hint (omit to self-time at runtime) and switches per turn
 ;;;;   :reads (...) :writes (...)                ; declarative state read/write tags
 ;;;;   :syncs ((NAME :wait-ns N :wait-p99-ns N :waiters N :late-weight N :fd-mux-p BOOL) ...)
 ;;;;   :pass-op KEYWORD                          ; optional passplan execution-domain op
@@ -109,10 +109,13 @@
     "validate shared concplan/passplan solver metadata for a unit"
     (unless (member role '(:compute :latency :io-wait))
       (error "~A: :role ~S is not one of :compute, :latency, :io-wait" where role))
-    (unless (and (integerp work-ns) (> work-ns 0))
-      (error "~A: :work-ns ~S is not a positive integer" where work-ns))
-    (unless (and (integerp work-max-ns) (>= work-max-ns work-ns))
-      (error "~A: :work-max-ns ~S is not an integer >= :work-ns (~D)" where work-max-ns work-ns))
+    (when work-ns
+      (unless (and (integerp work-ns) (> work-ns 0))
+        (error "~A: :work-ns ~S is not a positive integer" where work-ns)))
+    (when work-max-ns
+      (unless (and (integerp work-max-ns) (> work-max-ns 0)
+                   (or (null work-ns) (>= work-max-ns work-ns)))
+        (error "~A: :work-max-ns ~S is not a positive integer >= :work-ns (~S)" where work-max-ns work-ns)))
     (unless (and (integerp switches) (>= switches 0))
       (error "~A: :switches ~S is not a non-negative integer" where switches))
     (dolist (s syncs)
@@ -134,7 +137,7 @@
     (let ((where (format nil "defunit ~A" name)))
       (if (and (getf options :body) (not (getf options :isa)))
           (destructuring-bind (&key body (items 64) batch (arity 2) (apart t) leaves
-                                    (role :compute) (work-ns 50000) (work-max-ns nil work-max-p) (switches 1)
+                                    (role :compute) (work-ns nil) (work-max-ns nil work-max-p) (switches 1)
                                     reads writes syncs pass-op) options
             (unless (and (symbolp body) (not (keywordp body)))
               (error "~A: :body ~S is not a function name" where body))
@@ -156,7 +159,7 @@
                                              :reads reads :writes writes :syncs syncs :pass-op pass-op))))
               name))
           (destructuring-bind (&key isa cpu step code memory registers ran pages lost clock window span (idle nil idle-given) (apart t) leaves
-                                    (role :compute) (work-ns 50000) (work-max-ns nil work-max-p) (switches 1)
+                                    (role :compute) (work-ns nil) (work-max-ns nil work-max-p) (switches 1)
                                     reads writes syncs pass-op) options
             (loop for (key value) in `((:isa ,isa) (:cpu ,cpu) (:step ,step) (:code ,code) (:memory ,memory) (:ran ,ran) (:pages ,pages) (:lost ,lost))
                   do (unless value (error "~A: ~S is needed" where key)))
@@ -220,10 +223,11 @@
                           :switches 1 :label "main")
           (loop for name in (units-scheduled)
                 for id from 1
+                for w = (or (unit-get name :work-ns) 50000)
                 collect (make-conc-task :id id
                                         :role (or (unit-get name :role) :compute)
-                                        :work-ns (or (unit-get name :work-ns) 50000)
-                                        :work-max-ns (or (unit-get name :work-max-ns) 200000)
+                                        :work-ns w
+                                        :work-max-ns (max w (or (unit-get name :work-max-ns) (* 4 w)))
                                         :switches (or (unit-get name :switches) 1)
                                         :label (string-downcase (symbol-name name))))))
 

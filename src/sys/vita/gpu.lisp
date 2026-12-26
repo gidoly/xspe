@@ -48,7 +48,7 @@
 (defunit vita-gxm
   :body vita-gxm-item :items 64 :batch 8 :arity 2
   :apart (= *vita-gxm-apart* 1)
-  :role :compute :work-ns 200000 :switches 1
+  :role :compute :switches 1
   :reads (ram) :writes (fb) :pass-op :gfx-raster
   :syncs ((gpu-fence :wait-ns 20000 :late-weight 3))
   :leaves ((vita-wb-refused-flush :once () (gpu-wb-refused-flush))))

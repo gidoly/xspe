@@ -86,7 +86,7 @@
            (let ((*package* (find-package :lib)))
              (funcall (find-symbol "UNIT-DECLARE" :core) 'lib-sound-out
                       '(:body sound-flush-block :items 16 :batch 4 :arity 2
-                        :role :io-wait :work-ns 35000 :switches 1
+                        :role :io-wait :switches 1
                         :writes (pcm)
                         :syncs ((audio-period :wait-ns 12000 :late-weight 3))))))
          (,def-stm lib-sound-out)

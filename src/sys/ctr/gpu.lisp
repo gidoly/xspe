@@ -101,7 +101,7 @@
 (defunit ctr-gx
   :body ctr-gx-item :items 64 :batch 8 :arity 1
   :apart (= *ctr-gx-apart* 1)
-  :role :compute :work-ns 150000 :switches 1
+  :role :compute :switches 1
   :reads (fcram vram) :writes (fb) :pass-op :gfx-raster
   :syncs ((gx-sync :wait-ns 15000 :late-weight 3))
   :leaves ((ctr-gx-log-flush :once () (ctr-gx-log-flush-now))))

@@ -28,7 +28,7 @@
 (defunit ps1-gpu
   :body ps1-gpu-step :items 4096 :batch 64 :arity 2
   :apart (= *ps1-gpu-apart* 1)
-  :role :compute :work-ns 120000 :switches 1
+  :role :compute :switches 1
   :reads (vram) :writes (vram) :pass-op :gfx-raster
   :syncs ((vram-read :wait-ns 15000 :late-weight 3)
           (vblank-show :wait-ns 20000 :late-weight 2)))
@@ -36,7 +36,7 @@
 (defunit ps1-spu
   :body ps1-spu-step :items 64 :batch 4 :arity 1
   :apart (= *ps1-spu-apart* 1)
-  :role :io-wait :work-ns 80000 :switches 1
+  :role :io-wait :switches 1
   :reads (spu-ram) :writes (pcm)
   :syncs ((spu-reg :wait-ns 10000 :late-weight 2)
           (spu-dma :wait-ns 12000 :late-weight 2)))

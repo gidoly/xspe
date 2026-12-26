@@ -66,6 +66,7 @@
     #:sched-conc-calibrate #:sched-conc-set-kind-hint #:sched-conc-set-cluster
     #:sched-conc-tier-add #:sched-conc-topology
     #:sched-conc-select-exec #:sched-conc-unit-want-thread-p #:sched-conc-unit-wait-kind
+    #:sched-conc-ema-work #:sched-conc-observe-work
     #:sched-conc-host-threads #:sched-conc-role-first #:sched-conc-role-end
     #:sched-conc-pin-masks #:sched-conc-pin-thread
     #:sched-conc-observe-wait #:sched-conc-pick-sync-way #:sched-conc-sync-spin-budget

@@ -15,7 +15,7 @@
 (defunit nds-gx
   :body nds-gx-item
   :items 16 :batch 4 :arity 1
-  :role :compute :work-ns 180000 :switches 1
+  :role :compute :switches 1
   :reads (vram pal) :writes (fb) :pass-op :gfx-raster
   :syncs ((gx-vblank :wait-ns 15000 :late-weight 3)))
 

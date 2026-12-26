@@ -106,7 +106,7 @@
 (defunit xbox-nv2a
   :body xbox-nv2a-item :items 64 :batch 8 :arity 1
   :apart (= *xbox-nv2a-apart* 1)
-  :role :compute :work-ns 160000 :switches 1
+  :role :compute :switches 1
   :reads (ram) :writes (fb) :pass-op :gfx-raster
   :syncs ((nv2a-sync :wait-ns 15000 :late-weight 3))
   :leaves ((xbox-gpu-irq :once () (when (= *xbox-nv2a-suppress-irq* 0) (hle-interrupt +gpu-irq-level+)))
