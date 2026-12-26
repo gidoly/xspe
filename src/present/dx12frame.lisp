@@ -2711,11 +2711,15 @@
     (return-from present-dx12-flush-win-wb-range #xFFFFFFFF))
   (present-dx12-flush-win-wb-marked p caller))
 
+(defparameter *present-cs-uav-imgs* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 0))
+(defparameter *present-cs-uav-dims* (make-array 8 :element-type '(unsigned-byte 32) :initial-element 3))
+(declaim (type (simple-array (unsigned-byte 32) (8)) *present-cs-uav-imgs* *present-cs-uav-dims*))
+
 (defun present-compute-dispatch (p cs-handle gx gy gz cb-mask cb-addrs cb-sizes va-limit has-ssbo has-tex
-                                 &optional (win-written 0))
-  "Dispatch cached DXIL compute shader CS-HANDLE over (GX, GY, GZ) workgroups with CBs b0..b7, u1 SSBOs, and sampled textures -> 1/0.
+                                 &optional (win-written 0) (sto-mask 0) (sto-written 0))
+  "Dispatch cached DXIL compute shader CS-HANDLE over (GX, GY, GZ) workgroups with CBs b0..b7, u1 SSBOs, sampled textures, and u8..u15 UAVs -> 1/0.
    Written u1 windows stay GPU-resident across dispatches (ordered by UAV barrier) and are flushed lazily via PRESENT-DX12-FLUSH-WIN-WB."
-  (declare (type present p) (type u64 cs-handle va-limit) (type u32 gx gy gz cb-mask has-ssbo has-tex win-written)
+  (declare (type present p) (type u64 cs-handle va-limit) (type u32 gx gy gz cb-mask has-ssbo has-tex win-written sto-mask sto-written)
            (type (simple-array (unsigned-byte 64) (8)) cb-addrs)
            (type (simple-array (unsigned-byte 32) (8)) cb-sizes))
   (when (or (= (pr-open p) 0) (= cs-handle 0) (= gx 0) (= gy 0) (= gz 0))
@@ -2786,11 +2790,25 @@
           (declare (type u64 va))
           (unless (= va 0)
             (host-dx12-cmd-set-compute-root-constant-buffer-view cmd b va))))
-      (let ((c *present-units*))
-        (host-dx12p-cs-bind-textures (if (= has-tex 0) 0 (pu-unit-mask c)) (pu-unit-srvs c) (pu-unit-smps c)))
+      (let ((c *present-units*) (sm (logand sto-mask #xFF))
+            (tm (if (= has-tex 0) 0 (pu-unit-mask *present-units*))))
+        (declare (type u32 sm tm))
+        ;; Refuse same-image SRV+UAV aliasing in the same dispatch.
+        (when (and (/= tm 0) (/= sm 0))
+          (dotimes (u +present-tex-units+)
+            (when (logbitp u tm)
+              (let ((sv (aref (pu-unit-srvs c) u)))
+                (declare (type u32 sv))
+                (dotimes (s 8)
+                  (when (and (logbitp s sm) (/= sv 0) (= sv (aref *present-cs-uav-imgs* s)))
+                    (return-from present-compute-dispatch 0)))))))
+        (host-dx12p-cs-bind-textures tm (pu-unit-srvs c) (pu-unit-smps c))
+        (when (and (/= sm 0) (= (host-dx12p-cs-bind-uavs sm *present-cs-uav-imgs* *present-cs-uav-dims*) 0))
+          (return-from present-compute-dispatch 0)))
       (host-dx12-cmd-dispatch cmd gx gy gz)
-      (when (and (/= has-ssbo 0) (/= (present-dx12-barrier-mask 0 0 1) 0))
+      (when (or (/= sto-mask 0) (/= sto-written 0) (and (/= has-ssbo 0) (/= (present-dx12-barrier-mask 0 0 1) 0)))
         (host-dx12p-cs-barrier))
+      (when (/= sto-mask 0) (present-rt-tmemo-invalidate))
       (setf (pr-pipeline p) 0)
       (maybe-prof-dispatch)
       (gfx-win-wb-note-dispatch (if (and (/= has-ssbo 0) (/= win-written 0)) 1 0))
@@ -2810,6 +2828,22 @@
   (let ((c *present-units*))
     (unless (= (pu-unit-mask c) 0)
       (host-dx12p-bind-textures (pu-unit-mask c) (pu-unit-srvs c) (pu-unit-smps c))))
+  nil)
+
+(defun present-dx12-storage-format (dxf)
+  "Storage-image format id (1..5, matching present-vk-storage-format) for DXGI_FORMAT DXF, or 0."
+  (declare (type u32 dxf))
+  (case dxf (2 1) (10 2) (41 3) ((28 29) 4) (31 5) (otherwise 0)))
+
+(defun present-uav-bind (slot img dim)
+  "Bind compute storage-image UAV slot (0..7 -> u8..u15) to host image IMG with SM53 DIM."
+  (declare (type u32 slot img dim))
+  (when (< slot 8)
+    (setf (aref *present-cs-uav-imgs* slot) img (aref *present-cs-uav-dims* slot) dim))
+  nil)
+
+(defun present-uavs-unbind ()
+  (dotimes (s 8) (setf (aref *present-cs-uav-imgs* s) 0))
   nil)
 
 (defun present-units-unbind ()

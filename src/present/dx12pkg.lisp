@@ -124,6 +124,7 @@
     #:present-invalidate-targets #:present-dx12-tex-swizzle
     #:present-dx12-build-gfx-root-sig #:present-dx12-gpu-teardown #:present-dx12-dispatch-uav
     #:present-compute-dispatch #:present-dx12-stage-ssbos #:present-dx12-flush-win-wb #:present-ssbo-staging-p
+    #:present-uav-bind #:present-uavs-unbind #:present-dx12-storage-format
     #:+gfx-win-cap+ #:+gfx-win-wb-cap+ #:gfx-win-reset #:gfx-win-add #:gfx-win-count #:gfx-win-addr #:gfx-win-size
     #:gfx-win-wb-reset #:gfx-win-wb-find #:gfx-win-wb-locate #:gfx-win-wb-next-word #:gfx-win-wb-set-next-word
     #:gfx-win-wb-record #:gfx-win-wb-count #:gfx-win-wb-addr #:gfx-win-wb-size #:gfx-win-wb-off

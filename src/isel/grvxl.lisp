@@ -1316,9 +1316,9 @@
                    (defun ,(s "SURF-LOAD") (x comp u a b)
                      "component COMP of the storage image on 1-based unit U at A B, or a refusal where SURF-FORMATS has none"
                      (declare (type ,(s "XL") x) (type u32 comp u a b))
-                     (let* ((slot (if (= u 0) 8 (- u 1))) (fmt (if (< slot 8) (logand (ash (,(s "SURF-FORMATS") x) (- (* 4 slot))) 15) 0)))
-                       (declare (type u32 slot fmt))
-                       (cond ((or (= fmt 0) (> fmt 5)) (,(s "FAIL") x ,+gpuxl-why-texture+)) ((= (,(s "DRY") x) 1) 1)
+                     (let* ((slot (if (= u 0) 8 (- u 1))) (fmt (if (< slot 8) (logand (ash (,(s "SURF-FORMATS") x) (- (* 4 slot))) 15) 0))) (declare (type u32 slot fmt))
+                       (when (< slot 8) (setf (,(s "SURF-USED") x) (logior (,(s "SURF-USED") x) (ash 1 slot))))
+                       (cond ((= (,(s "DRY") x) 1) 1) ((or (= fmt 0) (> fmt 5)) (,(s "FAIL") x ,+gpuxl-why-texture+))
                              (t (when (= (,(s "TEX-ID") x) 0) ; one read for an instruction's components
                                   (grv-stage 0 (,(s "MEM") x)) (grv-stage 1 (- a 1)) (grv-stage 2 (- b 1))
                                   (let ((ld (grv-make-n (grv-kind "image-load4") +grv-tuple+ (logior slot (ash fmt 8)) 3)))
@@ -1326,14 +1326,14 @@
                                 (+ 1 (grv-out (- (,(s "TEX-ID") x) 1) comp +grv-u32+))))))
                    (defun ,(s "SURF-STORE") (x u dref mref a b c c0 c1 c2 c3)
                      (declare (type ,(s "XL") x) (type u32 u dref mref a b c c0 c1 c2 c3))
-                     (let* ((slot (if (= u 0) 8 (- u 1))) (fmt (if (< slot 8) (logand (ash (,(s "SURF-FORMATS") x) (- (* 4 slot))) 15) 0)))
-                       (declare (type u32 slot fmt))
-                       (cond ((or (= fmt 0) (> fmt 5)) (,(s "FAIL") x ,+gpuxl-why-texture+)) ((= (,(s "DRY") x) 1) 1)
+                     (let* ((slot (if (= u 0) 8 (- u 1))) (fmt (if (< slot 8) (logand (ash (,(s "SURF-FORMATS") x) (- (* 4 slot))) 15) 0))) (declare (type u32 slot fmt))
+                       (when (< slot 8) (setf (,(s "SURF-USED") x) (logior (,(s "SURF-USED") x) (ash 1 slot)) (,(s "SURF-WRITTEN") x) (logior (,(s "SURF-WRITTEN") x) (ash 1 slot))))
+                       (cond ((= (,(s "DRY") x) 1) 1) ((or (= fmt 0) (> fmt 5)) (,(s "FAIL") x ,+gpuxl-why-texture+))
                              ((or (= dref 0) (= mref 0) (/= (aref *grv-kind* (- dref 1)) (grv-kind "const")) (/= (aref *grv-kind* (- mref 1)) (grv-kind "const"))) (,(s "FAIL") x ,+gpuxl-why-plan+))
                              (t (let ((dim (grv-imm-of (- dref 1))) (mask (logand (grv-imm-of (- mref 1)) 15)))
                                   (declare (type u32 dim mask))
                                   (cond ((and (/= dim 1) (/= dim 3) (/= dim 4) (/= dim 5)) (,(s "FAIL") x ,+gpuxl-why-plan+)) ((= mask 0) 1)
-                                        (t (,(s "FLUSH-WIN-LDS") x) (setf (,(s "MEM") x) (grvxl-guarded-image-store4 (,(s "MEM") x) (,(s "GUARD-NODE") x) (logior slot (ash fmt 8) (ash dim 16) (ash mask 20)) dim (- a 1) (- b 1) (- c 1) (- c0 1) (- c1 1) (- c2 1) (- c3 1))) 1)))))))
+                                        (t (,(s "FLUSH-WIN-LDS") x) (setf (,(s "SURF-DIMS") x) (logior (logand (,(s "SURF-DIMS") x) (lognot (ash 3 (* 2 slot)))) (ash (case dim (1 1) (4 2) (5 3) (t 0)) (* 2 slot))) (,(s "MEM") x) (grvxl-guarded-image-store4 (,(s "MEM") x) (,(s "GUARD-NODE") x) (logior slot (ash fmt 8) (ash dim 16) (ash mask 20)) dim (- a 1) (- b 1) (- c 1) (- c0 1) (- c1 1) (- c2 1) (- c3 1))) 1)))))))
 
                    (defun ,(s "TEX") (x what dim mode flags comp u a b c d e a6 a7 a8 a9)
                      "Emit or reuse component COMP of core:grv sample node WHAT on 1-based unit U -> encoded ref."
@@ -1740,7 +1740,7 @@
                            (,(s "COUNT") x) 0 (,(s "WHY") x) 0 (,(s "FAIL-PC") x) 0 (,(s "FAIL-OP") x) -1
                            (,(s "PC") x) 0 (,(s "OP") x) -1 (,(s "DYNAMIC") x) 0 (,(s "ANY-DYNAMIC") x) 0
                            (,(s "FLOATS") x) 0 (,(s "RELAXED") x) 0 (,(s "BANK-MASK") x) 0
-                           (,(s "TEX-USED") x) 0 (,(s "TEX-ID") x) 0 (,(s "WIN-USED") x) 0 (,(s "WIN-WRITTEN") x) 0
+                           (,(s "TEX-USED") x) 0 (,(s "TEX-ID") x) 0 (,(s "SURF-USED") x) 0 (,(s "SURF-WRITTEN") x) 0 (,(s "SURF-DIMS") x) 0 (,(s "WIN-USED") x) 0 (,(s "WIN-WRITTEN") x) 0
                            (,(s "DRY") x) 1 (,(s "GUARD-NODE") x) 0 (,(s "NVARS") x) 0 (,(s "DEPTH") x) 0
                            ,@(when spv-p
                                `((,(s "TEX-CORNER-MASK") x) 0 (,(s "TEX-CORNER-UNFIT") x) 0

@@ -184,7 +184,7 @@
    (0..NUNITS-1) plus storage images, dispatch compute PIPE at DATA over GX x GY x GZ, and restore storage
    image layouts -> 1 on dispatch, 0 if descriptor arena overflowed"
   (declare (type pair-cache c) (type present p) (type u64 pipe) (type u32 data mask nunits nsto gx gy gz)
-           (type (simple-array u32 (4)) sto-image sto-target) (type (simple-array u64 (4)) sto-view))
+           (type (simple-array u32 (8)) sto-image sto-target) (type (simple-array u64 (8)) sto-view))
   (let ((m mask))
     (declare (type u32 m))
     (dotimes (u nunits)
@@ -201,20 +201,23 @@
       (dotimes (k nsto)
         (host-vkp-image-use (aref sto-image k) 4)
         (when (= (aref sto-target k) 1) (setf (aref (pr-sampled p) (aref sto-image k)) 0)))
-      (host-vkp-compute-dispatch pipe data nw writes gx gy gz)
-      (present-vkcache-invalidate-binds)
-      (vka-reset *present-arena*)
-      (dotimes (k nsto)
-        (host-vkp-image-use (aref sto-image k) (if (= (aref sto-target k) 1) 0 1)))
-      1)))
+      (let ((ok (host-vkp-compute-dispatch pipe data nw writes gx gy gz)))
+        (declare (type s32 ok))
+        (present-vkcache-invalidate-binds)
+        (vka-reset *present-arena*)
+        (dotimes (k nsto)
+          (host-vkp-image-use (aref sto-image k) (if (= (aref sto-target k) 1) 0 1)))
+        (if (= ok 0) 0 1)))))
 
-(defun pair-storage-image-view (c p image vk)
-  "validate IMAGE/VK as a Vulkan storage image and return its 2D identity color VkImageView, or 0"
-  (declare (type pair-cache c) (type present p) (type u32 image vk))
-  (if (or (= image 0) (= (present-vk-storage-format vk) 0) (not (logbitp 5 (host-vkp-format-features vk))))
-      0
-      (pair-view-of c p image vk (vk-value VK_IMAGE_VIEW_TYPE_2D) #x06050403
-                    (vk-value VK_IMAGE_ASPECT_COLOR_BIT) 1 1)))
+(defun pair-storage-image-view (c p image vk &optional (vtype (vk-value VK_IMAGE_VIEW_TYPE_2D)) (layers 1))
+  "validate IMAGE/VK as a Vulkan storage image (aliasing sRGB to linear UNORM) and return its VkImageView, or 0"
+  (declare (type pair-cache c) (type present p) (type u32 image vk vtype layers))
+  (let ((lin (if (= vk (vk-value VK_FORMAT_R8G8B8A8_SRGB)) (vk-value VK_FORMAT_R8G8B8A8_UNORM) vk)))
+    (declare (type u32 lin))
+    (if (or (= image 0) (= (present-vk-storage-format lin) 0) (not (logbitp 5 (host-vkp-format-features lin))))
+        0
+        (pair-view-of c p image lin vtype #x06050403
+                      (vk-value VK_IMAGE_ASPECT_COLOR_BIT) 1 (max 1 layers)))))
 
 (defmacro pair-stage-compute-data (p nbuf buf-addr buf-bytes buf-slot table tn buf-off base-words)
   "Stage a compute stage's uniform/descriptor TABLE (TN words) and NBUF guest buffers into P's upload buffer

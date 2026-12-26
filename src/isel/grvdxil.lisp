@@ -214,7 +214,7 @@
                *gd-int64* *gd-cbv* *gd-cbv-used* *gd-slot-n* *gd-bytes*
                *gd-use-iface* *gd-in-attr-types* *gd-out-rt-types* *gd-relaxed* *gd-cbank-range*
                *gd-flip-y* *gd-origin-bottom* *gd-depth-neg-one* *gd-pos-slot* *gd-pos-z* *gd-pos-w* *gd-local-ptr*
-               *gd-local-x* *gd-local-y* *gd-local-z* *gd-lds-dwords*))
+               *gd-local-x* *gd-local-y* *gd-local-z* *gd-lds-dwords* *gd-uav-img-base*))
 (defvar *gd-m* (isa.dxil:make-dxil-module))
 (defvar *gd-iface* (make-shade-iface))
 (define-grv-tables u32 +gd-unset+ (*gd-id* 65536) (*gd-slot-base* 65536))
@@ -234,7 +234,7 @@
 (defparameter *gd-flip-y* 0) (defparameter *gd-origin-bottom* 0) (defparameter *gd-depth-neg-one* 0)
 (defparameter *gd-pos-slot* +gd-unset+) (defparameter *gd-pos-z* +gd-unset+) (defparameter *gd-pos-w* +gd-unset+)
 (defparameter *gd-local-ptr* 0)
-(defparameter *gd-local-x* 0) (defparameter *gd-local-y* 0) (defparameter *gd-local-z* 0) (defparameter *gd-lds-dwords* 0)
+(defparameter *gd-local-x* 0) (defparameter *gd-local-y* 0) (defparameter *gd-local-z* 0) (defparameter *gd-lds-dwords* 0) (defparameter *gd-uav-img-base* 0)
 
 (defun gd-refuse (why kind) (declare (type u32 why kind)) (when (= *grvdxil-why* 0) (setq *grvdxil-why* why *grvdxil-why-kind* kind)) nil)
 (defun gd-val (x) (declare (type u32 x)) (let ((id (aref *gd-id* x))) (declare (type u32 id)) (when (= id +gd-unset+) (gd-refuse 5 (aref *grv-kind* x))) id))
@@ -1088,12 +1088,12 @@
           ((= k (grv-kind "image-load4"))
            (isa.dxil:dxil-set-uses-tex-uav-load m)
            (setf (aref *gd-id* x)
-                 (isa.dxil:dxil-emit-texture-load m (gd-uav (logand (grv-imm-of x) #xFF)) (isa.dxil:dxil-const-undef m isa.dxil:+ty-i32+)
+                 (isa.dxil:dxil-emit-texture-load m (gd-uav (+ *gd-uav-img-base* (logand (grv-imm-of x) #xFF))) (isa.dxil:dxil-const-undef m isa.dxil:+ty-i32+)
                                                   (gd-val (grv-arg-of x 1)) (gd-val (grv-arg-of x 2)) (isa.dxil:dxil-const-i32 m 0))))
           ((= k (grv-kind "image-store4"))
            (let* ((imm (grv-imm-of x)) (dim (logand (ash imm -16) 7)) (m0 (logand (ash imm -20) 15)) (mask (if (= m0 0) 15 m0))
                   (hw (if (or (= dim 4) (= dim 5)) 1 0)) (ud (isa.dxil:dxil-const-undef m isa.dxil:+ty-i32+))
-                  (uav (gd-uav (logand imm #xFF))) (c0 (gd-val (grv-arg-of x 1)))
+                  (uav (gd-uav (+ *gd-uav-img-base* (logand imm #xFF)))) (c0 (gd-val (grv-arg-of x 1)))
                   (c1 (if (= dim 1) ud (gd-val (grv-arg-of x 2)))) (c2 (if (= hw 1) (gd-val (grv-arg-of x 3)) ud))
                   (old (if (= mask 15) 0 (progn (isa.dxil:dxil-set-uses-tex-uav-load m) (isa.dxil:dxil-emit-texture-load m uav ud c0 c1 c2))))
                   (v0 (if (logbitp 0 mask) (gd-bitcast isa.dxil:+ty-f32+ (gd-val (grv-arg-of x (+ 3 hw)))) (isa.dxil:dxil-emit-extractval m isa.dxil:+ty-f32+ old 0)))
@@ -1318,7 +1318,7 @@
                 ((or (= k (grv-kind "local-load")) (= k (grv-kind "local-store")))
                  (when (= *gd-local-ptr* 0) (setq *gd-local-ptr* (isa.dxil:dxil-emit-alloca-local m))))
                 ((or (= k (grv-kind "image-load4")) (= k (grv-kind "image-store4")))
-                 (let* ((imm (grv-imm-of x)) (b (logand imm #xFF)) (fmt (logand (ash imm -8) #xFF)) (nf (if (= fmt 0) 1 fmt)) (dim (logand (ash imm -16) 7))
+                 (let* ((imm (grv-imm-of x)) (b (+ *gd-uav-img-base* (logand imm #xFF))) (fmt (logand (ash imm -8) #xFF)) (nf (if (= fmt 0) 1 fmt)) (dim (logand (ash imm -16) 7))
                         (sh (case dim (1 isa.dxil:+dxil-shape-tex1d+) (4 isa.dxil:+dxil-shape-tex2darray+) (5 isa.dxil:+dxil-shape-tex3d+) (t isa.dxil:+dxil-shape-tex2d+))))
                    (declare (type u32 imm b fmt nf dim sh))
                    (if (or (>= b +gd-bindings+) (> fmt 5) (and (/= dim 0) (/= dim 1) (/= dim 3) (/= dim 4) (/= dim 5))
@@ -1449,7 +1449,7 @@
           *gd-relaxed* 0 *gd-cbank-range* 65536 *gd-flip-y* 0 *gd-origin-bottom* 0 *gd-depth-neg-one* 0 *gd-local-x* 0 *gd-local-y* 0 *gd-local-z* 0 *gd-lds-dwords* 0)
     n))
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (export '(grvdxil-compile-stage grvdxil-compile grvdxil-compile-vs grvdxil-compile-ps grvdxil-compile-gs
+  (export '(grvdxil-compile-stage grvdxil-compile grvdxil-compile-vs grvdxil-compile-ps grvdxil-compile-gs *gd-uav-img-base*
             grvdxil-compile-iface
             *gd-m* *gd-iface* *gd-bytes* *grvdxil-why* *grvdxil-why-kind* *gd-relaxed* *gd-flip-y* *gd-origin-bottom* *gd-depth-neg-one* *gd-local-x* *gd-local-y* *gd-local-z* *gd-lds-dwords*
             grv-reset grv grv-root)))

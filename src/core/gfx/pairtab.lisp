@@ -51,9 +51,9 @@
   (samplers (make-array 20 :element-type 'u64 :initial-element 0) :type (simple-array u64 (20)))
   (layouts (make-array 20 :element-type 'u32 :initial-element 0) :type (simple-array u32 (20)))
   ;; a compute dispatch's storage images and buffer upload offsets
-  (sto-image (make-array 4 :element-type 'u32 :initial-element 0) :type (simple-array u32 (4)))
-  (sto-target (make-array 4 :element-type 'u32 :initial-element 0) :type (simple-array u32 (4)))
-  (sto-view (make-array 4 :element-type 'u64 :initial-element 0) :type (simple-array u64 (4)))
+  (sto-image (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
+  (sto-target (make-array 8 :element-type 'u32 :initial-element 0) :type (simple-array u32 (8)))
+  (sto-view (make-array 8 :element-type 'u64 :initial-element 0) :type (simple-array u64 (8)))
   (cs-buf-off (make-array 32 :element-type 'u32 :initial-element 0) :type (simple-array u32 (32)))
   ;; a draw's vertex buffer offsets and 64-slot per-run vertex array upload reuse cache
   (vb-offsets (make-array 16 :element-type 'u32 :initial-element 0) :type (simple-array u32 (16)))

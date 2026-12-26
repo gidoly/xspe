@@ -136,16 +136,45 @@
         (vk-read a VkSampler out)
         0)))
 
+(defun vk-srgb-format-p (fmt)
+  "Non-nil when VkFormat FMT is an sRGB color format (which forbids VK_IMAGE_USAGE_STORAGE_BIT on views)."
+  (declare (type u32 fmt))
+  (or (= fmt (vk-value VK_FORMAT_R8_SRGB)) (= fmt (vk-value VK_FORMAT_R8G8_SRGB))
+      (= fmt (vk-value VK_FORMAT_R8G8B8_SRGB)) (= fmt (vk-value VK_FORMAT_B8G8R8_SRGB))
+      (= fmt (vk-value VK_FORMAT_R8G8B8A8_SRGB)) (= fmt (vk-value VK_FORMAT_B8G8R8A8_SRGB))
+      (= fmt (vk-value VK_FORMAT_A8B8G8R8_SRGB_PACK32))
+      (= fmt (vk-value VK_FORMAT_BC1_RGB_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_BC1_RGBA_SRGB_BLOCK))
+      (= fmt (vk-value VK_FORMAT_BC2_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_BC3_SRGB_BLOCK))
+      (= fmt (vk-value VK_FORMAT_BC7_SRGB_BLOCK))
+      (= fmt (vk-value VK_FORMAT_ETC2_R8G8B8_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK))
+      (= fmt (vk-value VK_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK))
+      (= fmt (vk-value VK_FORMAT_ASTC_4x4_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_ASTC_5x4_SRGB_BLOCK))
+      (= fmt (vk-value VK_FORMAT_ASTC_5x5_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_ASTC_6x5_SRGB_BLOCK))
+      (= fmt (vk-value VK_FORMAT_ASTC_6x6_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_ASTC_8x5_SRGB_BLOCK))
+      (= fmt (vk-value VK_FORMAT_ASTC_8x6_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_ASTC_8x8_SRGB_BLOCK))
+      (= fmt (vk-value VK_FORMAT_ASTC_10x5_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_ASTC_10x6_SRGB_BLOCK))
+      (= fmt (vk-value VK_FORMAT_ASTC_10x8_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_ASTC_10x10_SRGB_BLOCK))
+      (= fmt (vk-value VK_FORMAT_ASTC_12x10_SRGB_BLOCK)) (= fmt (vk-value VK_FORMAT_ASTC_12x12_SRGB_BLOCK))))
+
 (defun vk-emit-image-view (a device image format view-type swizzle aspect levels layers)
   "a VkImageView of IMAGE (a VkImage): FORMAT, VIEW-TYPE (a VkImageViewType), SWIZZLE four
    canonical component-swizzle codes for R G B A (R in the low byte), ASPECT (VkImageAspectFlags),
    every level and LAYERS layers -> its handle, 0 on failure"
   (declare (type vk-arena a) (type (unsigned-byte 64) device image) (type u32 format view-type swizzle aspect)
            (type u32 levels layers))
-  (let ((info (vk-alloc a VkImageViewCreateInfo)) (out (vk-alloc a VkImageView)))
+  (let ((info (vk-alloc a VkImageViewCreateInfo))
+        (vu (if (vk-srgb-format-p format) (vk-alloc a VkImageViewUsageCreateInfo) 0))
+        (out (vk-alloc a VkImageView)))
+    (declare (type (unsigned-byte 64) info vu out))
     (when (= (vka-overflow a) 1)
       (return-from vk-emit-image-view 0))
+    (unless (= vu 0)
+      (vk-set a VkImageViewUsageCreateInfo vu
+              :usage (logior (vk-value VK_IMAGE_USAGE_SAMPLED_BIT)
+                             (vk-value VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
+                             (vk-value VK_IMAGE_USAGE_TRANSFER_DST_BIT))))
     (vk-set a VkImageViewCreateInfo info
+            :p-next vu
             :image image :view-type view-type :format format
             :components.r (gfx->vk component-swizzle (ldb (byte 8 0) swizzle))
             :components.g (gfx->vk component-swizzle (ldb (byte 8 8) swizzle))
