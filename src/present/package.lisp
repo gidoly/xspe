@@ -52,7 +52,7 @@
     #:texcache-pitch-nbands #:texcache-pitch-hash #:texcache-set-pitch-hash
     #:texcache-wrote #:texcache-mark-dirty-range #:texcache-sync-gen
     #:texcache-needs-recheck-p #:texcache-note-clean #:texcache-reset-clean
-    #:texcache-signal #:texcache-look-gen #:texcache-look-epoch
+    #:texcache-signal #:texcache-look-gen #:texcache-look-epoch #:texcache-submit-epoch
     ;; generic render-target cache (rtcache.lisp)
     #:+rtcache-entries+ #:*rtcache* #:rtcache #:rtc-address #:rtc-width #:rtc-height #:rtc-host-fmt
     #:rtc-guest-fmt #:rtc-image #:rtc-layout #:rtc-pitch #:rtc-tile-mode #:rtc-span-bytes

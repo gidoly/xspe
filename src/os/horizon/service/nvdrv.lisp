@@ -352,18 +352,24 @@
 (defun nv-events-check ()
   "the armed slots whose value is reached: signaled and disarmed; in an mle build, the parked waits whose value
    is reached come again"
-  (dotimes (fd nv-fds)
-    (when (/= (aref *nvev-armed* fd) 0)
-      (dotimes (s nv-slots)
-        (when (and (logbitp s (aref *nvev-armed* fd))
-                   (maxwell-syncpt-reached-p (aref *nvev-id* (nvev fd s)) (aref *nvev-thresh* (nvev fd s))))
-          (setf (aref *nvev-armed* fd) (logand (aref *nvev-armed* fd) (lognot (ash 1 s))))
-          (event-signal (nvev-event fd s))))))
-  (build-case (:nv-short-wait nil)
-              (t (do-parked-requests (slot w)
-                   (when (and (= (ash w -56) +nv-park-tag+)
-                              (maxwell-syncpt-reached-p (ldb (byte 24 32) w) (ldb (byte 32 0) w)))
-                     (request-resume slot)))))
+  (let ((any 0))
+    (declare (type u8 any))
+    (dotimes (fd nv-fds)
+      (when (/= (aref *nvev-armed* fd) 0)
+        (dotimes (s nv-slots)
+          (when (and (logbitp s (aref *nvev-armed* fd))
+                     (maxwell-syncpt-reached-p (aref *nvev-id* (nvev fd s)) (aref *nvev-thresh* (nvev fd s))))
+            (setf (aref *nvev-armed* fd) (logand (aref *nvev-armed* fd) (lognot (ash 1 s))))
+            (event-signal (nvev-event fd s))
+            (setq any 1)))))
+    (build-case (:nv-short-wait nil)
+                (t (do-parked-requests (slot w)
+                     (when (and (= (ash w -56) +nv-park-tag+)
+                                (maxwell-syncpt-reached-p (ldb (byte 24 32) w) (ldb (byte 32 0) w)))
+                       (request-resume slot)
+                       (setq any 1)))))
+    (when (/= any 0)
+      (mx-tex-units-forget 0)))
   (when (/= *nv-sync-shim-cpu* 0)
     (dotimes (i 192) (ww32 (+ *nv-sync-shim-cpu* (* i 4)) (maxwell-syncpt-read i))))
   (nv-syncpt-hook)
@@ -698,7 +704,7 @@
                       (sd32 12 (logior (ash 1 28) (ash (logand id #xFFF) 16) slot))
                       nv-timeout))))
       (declare (type u32 r))
-      (when (= r nv-ok) (mx-flush-targets))
+      (when (= r nv-ok) (mx-flush-targets) (mx-tex-units-forget 0))
       r)))
 
 (defun ctrl-takes-syncpt-p (c)
@@ -713,14 +719,14 @@
         nv-bad-parameter
         (case c
           (#x14 (sd32 4 (maxwell-syncpt-read id)) nv-ok)                    ; SYNCPT_READ
-          (#x15 (when (maxwell-syncpt-incr id) (nv-events-check) (nv-gpu-kick)) nv-ok)    ; SYNCPT_INCR
+          (#x15 (when (maxwell-syncpt-incr id) (mx-tex-units-forget 0) (nv-events-check) (nv-gpu-kick)) nv-ok)    ; SYNCPT_INCR
           ((#x16 #x19)                                                      ; SYNCPT_WAIT, WAITEX
            (when (not (maxwell-syncpt-reached-p id (d32 4))) (nv-gpu-run))
            (let ((r (cond ((maxwell-syncpt-reached-p id (d32 4)) nv-ok)
                           ((= (d32 8) 0) nv-timeout)
                           (t (nv-blocking-wait id (d32 4) (d32 8))))))
              (declare (type u32 r))
-             (when (= r nv-ok) (mx-flush-targets))
+             (when (= r nv-ok) (mx-flush-targets) (mx-tex-units-forget 0))
              (when (>= n 16) (sd32 12 (maxwell-syncpt-read id)))
              r))
           ((#x17 #x18) nv-ok)                                               ; MODULE_MUTEX, MODULE_REGRDWR

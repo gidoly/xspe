@@ -163,7 +163,7 @@
     #:texcache-pitch-nbands #:texcache-pitch-hash #:texcache-set-pitch-hash
     #:texcache-mark-dirty-range #:texcache-sync-gen
     #:texcache-needs-recheck-p #:texcache-note-clean #:texcache-reset-clean
-    #:texcache-signal #:texcache-look-gen #:texcache-look-epoch
+    #:texcache-signal #:texcache-look-gen #:texcache-look-epoch #:texcache-submit-epoch
     #:tcx-count #:tcx-uploads #:tcx-hits #:tcx-written #:tcx-evicted #:tcx-bumped #:tcx-skipped
     #:+rtcache-entries+ #:*rtcache* #:rtcache #:rtc-address #:rtc-width #:rtc-height #:rtc-host-fmt
     #:rtc-guest-fmt #:rtc-image #:rtc-layout #:rtc-pitch #:rtc-tile-mode #:rtc-span-bytes

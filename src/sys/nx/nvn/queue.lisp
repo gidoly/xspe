@@ -846,6 +846,7 @@
   (nvn-sync-gpu-run)
   (nv-gpu-wait-idle)
   (mx-flush-targets)
+  (mx-tex-units-forget 0)
   nil)
 
 (lock-allow machine :gpu-wait nvn-queue-finish :issue 5169)

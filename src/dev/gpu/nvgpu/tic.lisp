@@ -596,3 +596,35 @@
                      (setq ,h (gfx-mix ,h (logior (aref ,tic-buf ,k) (ash (aref ,tsc-buf ,k) 32)))))
                    (setq ,nu (+ ,nu 1))))))
            (if (= ,nu 0) 1 (logior ,h 2)))))))
+
+(defun mx-pool-range-overlaps-p (gva bytes base max-idx)
+  "T when [GVA, GVA + BYTES) overlaps the 32-byte-entry descriptor pool at BASE with MAX-IDX."
+  (declare (type (unsigned-byte 64) gva bytes base) (type (unsigned-byte 32) max-idx))
+  (when (/= base 0)
+    (let ((span (* 32 (+ (the (unsigned-byte 64) max-idx) 1))))
+      (declare (type (unsigned-byte 64) span))
+      (if (>= gva base)
+          (< (- gva base) span)
+          (< (- base gva) bytes)))))
+
+(defun mx-tic-tsc-pool-overlaps-p (gva bytes)
+  "Return 1 when [GVA, GVA + BYTES) overlaps any active 3D or compute TIC/TSC descriptor pool, else 0."
+  (declare (type (unsigned-byte 64) gva bytes))
+  (when (= bytes 0) (return-from mx-tic-tsc-pool-overlaps-p 0))
+  (when (or (mx-pool-range-overlaps-p gva bytes *mx-launch-tex-pool* *mx-launch-tex-max*)
+            (mx-pool-range-overlaps-p gva bytes *mx-launch-smp-pool* *mx-launch-smp-max*))
+    (return-from mx-tic-tsc-pool-overlaps-p 1))
+  (dotimes (ch +channels+ 0)
+    (when (or (= ch 0) (/= (aref *sp-used* ch) 0))
+      (let ((tbase (mx-addr (reg-3d ch set-tex-header-pool-a) (reg-3d ch set-tex-header-pool-b)))
+            (sbase (mx-addr (reg-3d ch set-tex-sampler-pool-a) (reg-3d ch set-tex-sampler-pool-b))))
+        (declare (type (unsigned-byte 64) tbase sbase))
+        (when (or (and (/= tbase 0)
+                       (mx-pool-range-overlaps-p
+                        gva bytes tbase
+                        (mxf :3d set-tex-header-pool-c maximum-index (reg-3d ch set-tex-header-pool-c))))
+                  (and (/= sbase 0)
+                       (mx-pool-range-overlaps-p
+                        gva bytes sbase
+                        (mxf :3d set-tex-sampler-pool-c maximum-index (reg-3d ch set-tex-sampler-pool-c)))))
+          (return 1))))))

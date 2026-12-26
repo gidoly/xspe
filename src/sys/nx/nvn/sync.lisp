@@ -177,12 +177,14 @@
     (declare (type (unsigned-byte 32) sp val slot))
     (when (and (not (os.horizon.nn:hook-resumed))
                (or (= sp 0) (maxwell-syncpt-reached-p sp val)))
+      (mx-tex-units-forget 0)
       (return-from nvn-sync-wait +nvn-sync-already-signaled+))
     ;; On resume, return satisfaction or finite timeout expiration before advancing Maxwell (whose 2s
     ;; wait limit would otherwise force-unpark a still-blocked waiter at an exact 2s boundary).
     (when (os.horizon.nn:hook-resumed)
       (when (or (= sp 0) (maxwell-syncpt-reached-p sp val))
         (nvn-sync-wait-set-armed slot 0)
+        (mx-tex-units-forget 0)
         (return-from nvn-sync-wait +nvn-sync-condition-satisfied+))
       (when (and (= (aref *nvn-sync-wait-inf* slot) 0)
                  (>= (sched:clock-now) (aref *nvn-sync-wait-until* slot)))
@@ -191,6 +193,7 @@
     (nvn-sync-gpu-run)
     (when (or (= sp 0) (maxwell-syncpt-reached-p sp val))
       (nvn-sync-wait-set-armed slot 0)
+      (mx-tex-units-forget 0)
       (return-from nvn-sync-wait +nvn-sync-condition-satisfied+))
     (when (or (= timeout-ns 0)
               (/= (aref sched:*thr-state* slot) sched:thread-ready)
