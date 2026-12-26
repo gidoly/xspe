@@ -312,7 +312,28 @@
                   (rtcache-clear-slot *rtcache* 33)
                   ;; Hybrid->100%-RT->Hybrid: cleared nonrt-hash forces due recheck to bail cleanly.
                   (check "Hybrid->100%-RT->Hybrid bails on due recheck without stale hash"
-                         (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 99) 0))
+                         (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 99) 0)
+                  ;; Catch #2: Hybrid (clean >= 4) -> 100%-RT -> Hybrid on a NOT-DUE look-gen.
+                  ;; Advance clean streak to 4 at frame 10 -> check-serial pushed to frame 12.
+                  (texcache-reset-clean slot (ash 10 32))
+                  (dotimes (k 4) (texcache-note-clean slot (ash 10 32)))
+                  (check "Hybrid clean>=4 makes frame 11 not-due before 100%-RT"
+                         (texcache-needs-recheck-p slot (ash 11 32)) 0)
+                  (rtcache-record 32 hm-l1m0 1 (+ hbase hstride #x00000) 256 256 d16 #x13 0 512 0 #x20000 1)
+                  (rtcache-record 33 hm-l1m1 1 (+ hbase hstride #x20000) 128 128 d16 #x13 0 256 0 #x8000 1)
+                  (check "100%-RT overlay hits on not-due frame 11"
+                         (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride (ash 11 32)) htex)
+                  (check "100%-RT overlay resets check-serial to 0" (texcache-check-serial slot) 0)
+                  (check "100%-RT overlay resets clean streak to 0" (aref (tcx-clean *texcache*) slot) 0)
+                  (rtcache-clear-slot *rtcache* 32)
+                  (rtcache-clear-slot *rtcache* 33)
+                  (setq fake-nonrt-val #xDEADBEEF12345678)
+                  (check "Hybrid after 100%-RT immediately sees needs-recheck-p=1 on formerly not-due frame 11"
+                         (texcache-needs-recheck-p slot (ash 11 32)) 1)
+                  (check "Hybrid->100%-RT->Hybrid bails on formerly not-due frame 11 instead of re-seeding"
+                         (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride (ash 11 32)) 0)
+                  (check "Hybrid->100%-RT->Hybrid bail leaves nonrt-hash at 0" (texcache-nonrt-hash slot) 0)
+                  (setq fake-nonrt-val #x1122334455667788))
                 ;; Real-world lifecycle: full upload -> texcache-seed-nonrt-hash -> next frame (gen+1, DUE!) HITS!
                 (texcache-uploaded slot)
                 (texcache-clear-dirty slot)
@@ -324,6 +345,44 @@
                        (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 11) htex)
                 (check "hybrid RT overlay advances clean streak after upload-seeded DUE hit"
                        (aref (tcx-clean *texcache*) slot) 1)
+                ;; Catch #1 & #3: partial upload no-seed, clean-recheck seeding, and >4MiB skip-upload no-seed.
+                (let ((orig-up (symbol-function 'present-texture-upload)))
+                  (setf (symbol-function 'present-texture-upload)
+                        (lambda (pp ii ww hh dd ll lv fm dk st)
+                          (declare (ignore pp ww hh dd ll lv fm dk st))
+                          (texcache-uploaded ii)
+                          (values 1 0)))
+                  ;; Partial upload (existing image + tight dirty range) must NOT seed nonrt-hash.
+                  (texcache-wrote hbase #x1000)
+                  (texcache-mark-dirty slot hbase (+ hbase #x1000))
+                  (multiple-value-bind (pimg pmade)
+                      (present-dx12gfx-tex-cache-upload p hbase #x18167 256 256 1 2 2 0 1 512 hsize
+                                                        1 d16 0 0 #xCAFE nil identity s 20 hstride)
+                    (check "partial upload returns cached image and made=1" (list pimg pmade) (list htex 1))
+                    (check "partial upload leaves nonrt-hash at 0 (no seed)" (texcache-nonrt-hash slot) 0))
+                  ;; Regular clean recheck (texcache-recheck-hash match on <=4MiB) seeds unseeded nonrt-hash.
+                  (multiple-value-bind (rimg rmade)
+                      (present-dx12gfx-tex-cache-upload p hbase #x18167 256 256 1 2 2 0 1 512 hsize
+                                                        1 d16 0 0 #xCAFE nil identity s 21 hstride)
+                    (check "clean recheck hit returns cached image and made=0" (list rimg rmade) (list htex 0))
+                    (check "clean recheck match seeds unseeded nonrt-hash" (/= (texcache-nonrt-hash slot) 0) t))
+                  ;; > 4 MiB empty-dirty skip-upload must NOT seed nonrt-hash (unverified bytes).
+                  (let* ((big-base #x92000000)
+                         (big-stride #x280000)
+                         (big-size (* 2 big-stride))
+                         (big-slot (texcache-find big-base #x18167 256 256 1 1 0 1 512 big-size)))
+                    (texcache-set-image big-slot htex)
+                    (texcache-uploaded big-slot)
+                    (texcache-clear-dirty big-slot)
+                    (rtcache-record 34 hm0 1 big-base 256 256 d16 #x13 0 512 0 #x20000 1)
+                    (texcache-wrote big-base #x1000)
+                    (multiple-value-bind (bimg bmade)
+                        (present-dx12gfx-tex-cache-upload p big-base #x18167 256 256 1 2 1 0 1 512 big-size
+                                                          1 d16 0 0 #xBEEF nil identity s 22 big-stride)
+                      (check ">4MiB empty-dirty skip-upload returns cached image and made=0" (list bimg bmade) (list htex 0))
+                      (check ">4MiB empty-dirty skip-upload leaves nonrt-hash at 0" (texcache-nonrt-hash big-slot) 0))
+                    (rtcache-clear-slot *rtcache* 34))
+                  (setf (symbol-function 'present-texture-upload) orig-up))
                 (setf (symbol-function 'present-guest-bytes-hash)
                       (lambda (addr bytes) (declare (ignore addr bytes)) 0)))
               ;; texcache-wrote with empty dirty range must bail cleanly.

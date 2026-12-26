@@ -511,8 +511,10 @@
                   (setf (aref (tcx-used *texcache*) iv) 1)
                   (texcache-uploaded iv)
                   (texcache-set-nonrt-hash iv nh)
-                  (when (/= nc 0)
-                    (texcache-note-clean iv look-gen))
+                  (cond ((= nc 1) (texcache-note-clean iv look-gen))
+                        ((= nc 2)
+                         (setf (aref (tcx-clean *texcache*) iv) 0
+                               (aref (tcx-check-serial *texcache*) iv) 0)))
                   (texcache-set-rt-gen iv (if (/= any-attached 0) 0 gh))
                   (texcache-clear-dirty iv))
                 (setq *texcache-rt-ov-attached* any-attached)
@@ -681,7 +683,12 @@
                (texcache-mark-dirty i 0 #xFFFFFFFFFFFFFFFF)
                (texcache-invalidate i)
                (texcache-reset-clean i ,gen))
-             (texcache-note-clean i ,gen)))
+             (progn
+               (texcache-note-clean i ,gen)
+               (when (and (= (texcache-nonrt-hash i) 0)
+                          (= ,d 1) (> ,layers 1) (> ,layer-stride 0) (/= (rtcache-occupied-p) 0))
+                 (texcache-seed-nonrt-hash i ,gva ,host-vkf ,w ,h ,layers ,eff-levels ,layer-stride ,total-bytes
+                                           *gfx-rt-mip-offs* (gfx-rt-mip-offs-count))))))
        ;; Large pitch-linear textures (> 4 MiB): revalidate band-by-band so only modified bands upload
        (when (and pitch-banded-p (/= (texcache-image i) 0)
                   (or (= *texcache-fresh* 1) (/= (texcache-needs-recheck-p i ,gen) 0)))
@@ -756,7 +763,7 @@
                (progn
                  (texcache-uploaded i)
                  (texcache-note-clean i ,gen)
-                 (when (and (= ,d 1) (> ,layers 1) (> ,layer-stride 0) (/= (rtcache-occupied-p) 0))
+                 (when (and check-hash-p (= ,d 1) (> ,layers 1) (> ,layer-stride 0) (/= (rtcache-occupied-p) 0))
                    (texcache-seed-nonrt-hash i ,gva ,host-vkf ,w ,h ,layers ,eff-levels ,layer-stride ,total-bytes
                                              *gfx-rt-mip-offs* (gfx-rt-mip-offs-count))))
                (progn
@@ -922,7 +929,8 @@
                                                  (setq row0 (+ row0 brows) bidx (+ bidx 1)))))))))
                              (setq level-off (+ level-off lsize)))))))
                    (present-vk-tex-finish i image tex-hash ,gen)
-                   (when (and (= ,d 1) (> ,layers 1) (> ,layer-stride 0) (/= (rtcache-occupied-p) 0))
+                   (when (and (or (not partial-p) (and (= dlo 0) (= dhi #xFFFFFFFFFFFFFFFF)))
+                              (= ,d 1) (> ,layers 1) (> ,layer-stride 0) (/= (rtcache-occupied-p) 0))
                      (texcache-seed-nonrt-hash i ,gva ,host-vkf ,w ,h ,layers ,eff-levels ,layer-stride ,total-bytes
                                                *gfx-rt-mip-offs* (gfx-rt-mip-offs-count)))
                    ,on-made)))))

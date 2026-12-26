@@ -846,9 +846,10 @@
       (when (/= overlapping matched)
         (return-from texcache-rt-overlay-plan (values 0 0 0))))
     (if (= nonrt 0)
-        ;; 100%-RT: skip CPU recheck and clear nonrt-hash on commit so Hybrid->100%-RT->Hybrid never reuses stale hash.
+        ;; 100%-RT: skip CPU recheck; on commit clear nonrt-hash, clean streak, and check-serial
+        ;; so Hybrid->100%-RT->Hybrid is immediately due (needs-recheck-p == 1) and bails on prev == 0.
         (setq *texcache-rt-ov-nonrt-hash* 0
-              *texcache-rt-ov-note-clean* 0)
+              *texcache-rt-ov-note-clean* 2)
         (let ((prev (aref (tcx-nonrt-hash c) iv)))
           (declare (type (unsigned-byte 64) prev))
           (cond ((= look-gen 0)
@@ -872,7 +873,7 @@
     (when (= gh 0) (setq gh 1))
     (values matched gh any-attached)))
 
-(defmacro texcache-recheck-hash (slot size sync-gen hash-expr &optional (max-bytes (* 4 1024 1024)))
+(defmacro texcache-recheck-hash (slot size sync-gen hash-expr &optional (max-bytes (* 4 1024 1024)) on-clean)
   "When cached texture SLOT is up to MAX-BYTES and due for recheck at SYNC-GEN, compare HASH-EXPR with exponential backoff."
   `(when (and (= *texcache-fresh* 0) (<= ,size ,max-bytes)
               (/= (texcache-needs-recheck-p ,slot ,sync-gen) 0))
@@ -883,7 +884,9 @@
              (texcache-mark-dirty ,slot 0 #xFFFFFFFFFFFFFFFF)
              (texcache-invalidate ,slot)
              (texcache-reset-clean ,slot ,sync-gen))
-           (texcache-note-clean ,slot ,sync-gen)))))
+           (progn
+             (texcache-note-clean ,slot ,sync-gen)
+             ,@(when on-clean (list on-clean)))))))
 
 (defun texcache-sync-gen (uploads jobs now)
   "Non-zero generation key used to revalidate CPU-writable texture cache entries."

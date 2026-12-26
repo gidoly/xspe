@@ -302,8 +302,10 @@
                   (host-dx12p-image-use dst 1)
                   (texcache-uploaded iv)
                   (texcache-set-nonrt-hash iv nh)
-                  (when (/= nc 0)
-                    (texcache-note-clean iv look-gen))
+                  (cond ((= nc 1) (texcache-note-clean iv look-gen))
+                        ((= nc 2)
+                         (setf (aref (tcx-clean *texcache*) iv) 0
+                               (aref (tcx-check-serial *texcache*) iv) 0)))
                   (texcache-set-rt-gen iv (if (/= any-attached 0) 0 gh))
                   (texcache-clear-dirty iv))
                 (setq *texcache-rt-ov-attached* any-attached)
@@ -611,7 +613,8 @@
                                             upload-d host-dxf dim-kind has-st hash-form prep-form on-refuse
                                             &optional (s 'present:*dx12gfx*) (job-gen 0) (layer-stride 0))
   "Look up/evict/recheck texcache entry, upload on miss via PREP-FORM + present-texture-upload -> (values img made)."
-  (let ((iv (gensym "I")) (sg (gensym "SG")) (sz (gensym "SZ")) (ls (gensym "LS")))
+  (let ((iv (gensym "I")) (sg (gensym "SG")) (sz (gensym "SZ")) (ls (gensym "LS"))
+        (dlo (gensym "DLO")) (dhi (gensym "DHI")) (full (gensym "FULL")))
     `(let* ((,sz ,size)
             (,ls ,layer-stride)
             (,iv (present:texcache-find ,gva ,code ,w ,h ,d ,levels ,layout ,key ,pitch ,sz))
@@ -619,7 +622,11 @@
        (declare (type (unsigned-byte 32) ,iv) (type (unsigned-byte 64) ,sg ,sz ,ls))
        (unless (= present:*texcache-evicted* 0)
          (present:present-dx12-image-free present:*texcache-evicted*))
-       (present:texcache-recheck-hash ,iv ,sz ,sg ,hash-form)
+       (present:texcache-recheck-hash ,iv ,sz ,sg ,hash-form (* 4 1024 1024)
+         (when (and (= (present:texcache-nonrt-hash ,iv) 0)
+                    (= ,d 1) (> ,layers 1) (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
+           (present:texcache-seed-nonrt-hash ,iv ,gva ,host-dxf ,w ,h ,layers ,levels ,ls ,sz
+                                             present:*gfx-rt-mip-offs* (present:gfx-rt-mip-offs-count))))
        (when (and (= present:*texcache-fresh* 1)
                   (/= (present:texcache-image ,iv) 0)
                   (>= (present:texcache-dirty-lo ,iv) (present:texcache-dirty-hi ,iv)))
@@ -636,12 +643,15 @@
              (progn
                (present:texcache-uploaded ,iv)
                (present:texcache-note-clean ,iv ,sg)
-               (when (and (= ,d 1) (> ,layers 1) (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
-                 (present:texcache-seed-nonrt-hash ,iv ,gva ,host-dxf ,w ,h ,layers ,levels ,ls ,sz
-                                                   present:*gfx-rt-mip-offs* (present:gfx-rt-mip-offs-count)))
                (setq present:*texcache-fresh* 0))))
        (if (= present:*texcache-fresh* 1)
-           (progn
+           (let* ((,dlo (present:texcache-dirty-lo ,iv))
+                  (,dhi (present:texcache-dirty-hi ,iv))
+                  (,full (or (= (present:texcache-image ,iv) 0)
+                             (/= ,has-st 0)
+                             (>= ,dlo ,dhi)
+                             (and (= ,dlo 0) (= ,dhi #xFFFFFFFFFFFFFFFF)))))
+             (declare (type (unsigned-byte 64) ,dlo ,dhi))
              ,prep-form
              (multiple-value-bind (ok why)
                  (present:present-texture-upload ,p ,iv ,w ,h ,upload-d ,layers ,levels ,host-dxf ,dim-kind ,has-st)
@@ -651,7 +661,7 @@
                    (progn (present:texcache-clear-dirty ,iv)
                           (present:texcache-reset-clean ,iv ,sg)
                           (present:texcache-set-hash ,iv (if (<= ,sz (* 4 1024 1024)) ,hash-form 0))
-                          (when (and (= ,d 1) (> ,layers 1) (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
+                          (when (and ,full (= ,d 1) (> ,layers 1) (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
                             (present:texcache-seed-nonrt-hash ,iv ,gva ,host-dxf ,w ,h ,layers ,levels ,ls ,sz
                                                               present:*gfx-rt-mip-offs* (present:gfx-rt-mip-offs-count)))
                           (values (present:texcache-image ,iv) 1)))))
