@@ -348,6 +348,57 @@
             (gfx-ref g attachment 0 address) 0
             (gfx-ref g color-target 0 format) 0)
       (rtcache-clear-slot *rtcache* 82)
+      ;; Interior overlapping RT not at a (layer, level) boundary:
+      ;; clean unattached interior RT in non-RT Layer 1 is allowed; dirty, color-attached,
+      ;; depth-attached (active-depth-only = nil), or matched-RT-overlapping interior RTs must bail.
+      (let ((int-l1 (+ obase ostride #x1000))
+            (int-l0 (+ obase #x1000)))
+        (present-target-store p int-l1 32 32 fmt-rgba 806 1)
+        (rtcache-record 85 806 1 int-l1 32 32 fmt-rgba fmt-rgba 0 128 0 #x1000 0)
+        (multiple-value-bind (hic imgic)
+            (present-tex-rt-overlay p g obase fmt-rgba 128 128 1 2 2 0 1 512 osize fmt-rgba ostride 0)
+          (prt-check "vk hybrid RT overlay allows clean unattached interior RT in non-RT layer 1"
+                     (list hic imgic) (list 1 oimg)))
+        (rtcache-mark-dirty 806)
+        (multiple-value-bind (hid imgid)
+            (present-tex-rt-overlay p g obase fmt-rgba 128 128 1 2 2 0 1 512 osize fmt-rgba ostride 0)
+          (prt-check "vk hybrid RT overlay refuses dirty interior RT in layer 1" (list hid imgid) '(0 0)))
+        (rtcache-record 85 806 1 int-l1 32 32 fmt-rgba fmt-rgba 0 128 0 #x1000 0)
+        (setf (gfx-ref g color-target count) 1
+              (gfx-ref g attachment 0 address) int-l1
+              (gfx-ref g color-target 0 format) fmt-rgba)
+        (multiple-value-bind (hia imgia)
+            (present-tex-rt-overlay p g obase fmt-rgba 128 128 1 2 2 0 1 512 osize fmt-rgba ostride 0)
+          (prt-check "vk hybrid RT overlay refuses color-attached interior RT" (list hia imgia) '(0 0)))
+        (setf (gfx-ref g color-target count) 0
+              (gfx-ref g attachment 0 address) 0
+              (gfx-ref g color-target 0 format) 0
+              (gfx-ref g depth-attachment address) int-l1
+              (gfx-ref g depth-target format) fmt-rgba
+              (gfx-ref g depth test) 0
+              (gfx-ref g depth write) 0
+              (gfx-ref g stencil test) 0)
+        (multiple-value-bind (hidp imgidp)
+            (present-tex-rt-overlay p g obase fmt-rgba 128 128 1 2 2 0 1 512 osize fmt-rgba ostride 0)
+          (prt-check "vk hybrid RT overlay refuses depth-attached interior RT (inactive depth)"
+                     (list hidp imgidp) '(0 0)))
+        (setf (gfx-ref g depth-attachment address) 0
+              (gfx-ref g depth-target format) 0)
+        ;; Interior RT overlapping matched RT om0 must refuse even when clean (incl. after writeback),
+        ;; and must preserve tcx-dirty-lo/hi without clearing it.
+        (present-target-store p int-l0 32 32 fmt-rgba 807 1)
+        (rtcache-record 85 807 1 int-l0 32 32 fmt-rgba fmt-rgba 0 128 0 #x1000 0)
+        (rtcache-mark-dirty 807)
+        (rtcache-finish-writeback 85 int-l0 nil)
+        (texcache-mark-dirty slot int-l0 (+ int-l0 #x1000))
+        (multiple-value-bind (hio imgio)
+            (present-tex-rt-overlay p g obase fmt-rgba 128 128 1 2 2 0 1 512 osize fmt-rgba ostride 0)
+          (prt-check "vk hybrid RT overlay refuses interior RT overlapping matched RT om0" (list hio imgio) '(0 0)))
+        (prt-check "vk hybrid RT overlay refusal preserves tcx-dirty-lo/hi"
+                   (list (aref (tcx-dirty-lo *texcache*) slot) (aref (tcx-dirty-hi *texcache*) slot))
+                   (list int-l0 (+ int-l0 #x1000)))
+        (texcache-clear-dirty slot)
+        (rtcache-clear-slot *rtcache* 85))
       ;; Multi-layer Vulkan RT (layers > 1) must be refused cleanly.
       (present-target-store p (+ obase #x00000) 128 128 fmt-rgba om0 2)
       (multiple-value-bind (hm imgm)

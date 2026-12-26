@@ -418,11 +418,49 @@
                      (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 0) 0)
               (texcache-clear-dirty slot)
               (rtcache-record 28 hm1 1 (+ hbase #x20000) 128 128 d16 #x13 0 256 0 #x8000 1)
-              ;; 10c. Interior overlapping RT not at a (layer, level) boundary -> must refuse overlay.
-              (let ((hm-int (present-target 64 64 d16)))
-                (rtcache-record 30 hm-int 1 (+ hbase #x1000) 64 64 d16 #x13 0 128 0 #x4000 1)
-                (check "hybrid RT overlay refuses interior overlapping RT"
+              ;; 10c. Interior overlapping RT not at a (layer, level) boundary:
+              ;; clean unattached interior RT in non-RT Layer 1 is coherent with guest RAM (allowed),
+              ;; while dirty, color-attached, depth-attached (active-depth-only = nil), or
+              ;; matched-RT-overlapping interior RTs must all refuse overlay.
+              (let ((hm-int (present-target 64 64 d16))
+                    (int-l1 (+ hbase hstride #x1000))
+                    (int-l0 (+ hbase #x1000)))
+                (rtcache-record 30 hm-int 1 int-l1 64 64 d16 #x13 0 128 0 #x4000 1)
+                (check "hybrid RT overlay allows clean unattached interior RT in non-RT layer 1"
+                       (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 0) htex)
+                (rtcache-mark-dirty hm-int)
+                (check "hybrid RT overlay refuses dirty interior RT in layer 1"
                        (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 0) 0)
+                (rtcache-record 30 hm-int 1 int-l1 64 64 d16 #x13 0 128 0 #x4000 1)
+                (setf (gfx-ref g color-target count) 1
+                      (gfx-ref g attachment 0 address) int-l1
+                      (gfx-ref g color-target 0 format) #x13)
+                (check "hybrid RT overlay refuses color-attached interior RT"
+                       (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 0) 0)
+                (setf (gfx-ref g color-target count) 0
+                      (gfx-ref g attachment 0 address) 0
+                      (gfx-ref g color-target 0 format) 0
+                      (gfx-ref g depth-attachment address) int-l1
+                      (gfx-ref g depth-target format) #x13
+                      (gfx-ref g depth test) 0
+                      (gfx-ref g depth write) 0
+                      (gfx-ref g stencil test) 0)
+                (check "hybrid RT overlay refuses depth-attached interior RT (inactive depth)"
+                       (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 0) 0)
+                (setf (gfx-ref g depth-attachment address) 0
+                      (gfx-ref g depth-target format) 0)
+                ;; Interior RT overlapping matched RT hm0 must refuse even when clean (incl. after writeback),
+                ;; and must preserve tcx-dirty-lo/hi without clearing it.
+                (rtcache-record 30 hm-int 1 int-l0 64 64 d16 #x13 0 128 0 #x4000 1)
+                (rtcache-mark-dirty hm-int)
+                (rtcache-finish-writeback 30 int-l0 nil)
+                (texcache-mark-dirty slot int-l0 (+ int-l0 #x4000))
+                (check "hybrid RT overlay refuses interior RT overlapping matched RT hm0"
+                       (present-dx12gfx-rt-overlay-tex p g hbase #x18167 256 256 1 2 2 0 1 512 hsize d16 hstride 0) 0)
+                (check "hybrid RT overlay refusal preserves tcx-dirty-lo/hi"
+                       (list (aref (tcx-dirty-lo *texcache*) slot) (aref (tcx-dirty-hi *texcache*) slot))
+                       (list int-l0 (+ int-l0 #x4000)))
+                (texcache-clear-dirty slot)
                 (rtcache-clear-slot *rtcache* 30))
               ;; 10d. Attached non-layer-0 RT flags *texcache-rt-ov-attached* and keeps rt-gen 0.
               (let ((hm-l1 (present-target 256 256 d16)))

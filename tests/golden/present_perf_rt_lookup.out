@@ -59,7 +59,13 @@ ok vk hybrid RT overlay bails on texcache-wrote empty dirty ((0 0))
 ok vk hybrid RT overlay hits with attached layer 1 RT ((1 900))
 ok vk hybrid RT overlay flags attached non-layer-0 RT (1)
 ok vk hybrid RT overlay leaves rt-gen 0 when attached (0)
+ok vk hybrid RT overlay allows clean unattached interior RT in non-RT layer 1 ((1 900))
+ok vk hybrid RT overlay refuses dirty interior RT in layer 1 ((0 0))
+ok vk hybrid RT overlay refuses color-attached interior RT ((0 0))
+ok vk hybrid RT overlay refuses depth-attached interior RT (inactive depth) ((0 0))
+ok vk hybrid RT overlay refuses interior RT overlapping matched RT om0 ((0 0))
+ok vk hybrid RT overlay refusal preserves tcx-dirty-lo/hi ((1073745920 1073750016))
 ok vk hybrid RT overlay refuses multi-layer RT ((0 0))
-ok rtcache probe steps bounded (1878 <= 3000)
-perf: rt_lookup full_hits=1000 crop_refreshes=2/251 slice_copies=8/251 end_passes=2 probe_steps=1878
+ok rtcache probe steps bounded (1990 <= 3000)
+perf: rt_lookup full_hits=1000 crop_refreshes=2/251 slice_copies=8/251 end_passes=2 probe_steps=1990
 [exit 0]

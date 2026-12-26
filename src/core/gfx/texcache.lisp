@@ -669,7 +669,7 @@
                *texcache-rt-ov-img* *texcache-rt-ov-sub* *texcache-rt-ov-w* *texcache-rt-ov-h*
                *texcache-rt-nonrt-sub*)
          (type (simple-array (unsigned-byte 64) (128))
-               *texcache-rt-ov-addr* *texcache-rt-nonrt-addr* *texcache-rt-nonrt-len*)
+               *texcache-rt-ov-addr* *texcache-rt-ov-end* *texcache-rt-nonrt-addr* *texcache-rt-nonrt-len*)
          (type (unsigned-byte 64) *texcache-rt-ov-nonrt-hash*)
          (type (unsigned-byte 8) *texcache-rt-ov-attached* *texcache-rt-ov-note-clean*))
 (defvar *texcache-rt-ov-img* (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
@@ -677,6 +677,7 @@
 (defvar *texcache-rt-ov-w*   (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *texcache-rt-ov-h*   (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *texcache-rt-ov-addr* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
+(defvar *texcache-rt-ov-end*  (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
 (defvar *texcache-rt-nonrt-sub*  (make-array 128 :element-type '(unsigned-byte 32) :initial-element 0))
 (defvar *texcache-rt-nonrt-addr* (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
 (defvar *texcache-rt-nonrt-len*  (make-array 128 :element-type '(unsigned-byte 64) :initial-element 0))
@@ -757,8 +758,10 @@
   "Side-effect-free validator for hybrid GPU-to-GPU RT overlay onto texcache slot IV. Validates every
    (layer, level) subresource of [BASE, BASE + TOTAL-BYTES), records matched RT copies in *TEXCACHE-RT-OV-*,
    and outputs *TEXCACHE-RT-OV-NONRT-HASH* and *TEXCACHE-RT-OV-NOTE-CLEAN* for the caller to commit only
-   after all backend checks and copies succeed. Returns (values matched gh any-attached), or (values 0 0 0)
-   on any mismatch, dirty non-RT subresource, interior RT overlap, or failed/unseeded due CPU recheck."
+   after all backend checks and copies succeed. Clean, unattached non-matched interior RTs outside matched
+   RT subresources are allowed; returns (values matched gh any-attached), or (values 0 0 0) on any mismatch,
+   dirty non-RT subresource, dirty/attached/zero-span/matched-RT-overlapping interior RT, or failed/unseeded
+   due CPU recheck."
   (declare (type (unsigned-byte 32) iv host-fmt w h layers levels mip-count)
            (type core:gfx gfx)
            (type (unsigned-byte 64) base layer-stride total-bytes look-gen)
@@ -820,7 +823,8 @@
                               (aref *texcache-rt-ov-sub* matched) sub
                               (aref *texcache-rt-ov-w* matched) lw
                               (aref *texcache-rt-ov-h* matched) lh
-                              (aref *texcache-rt-ov-addr* matched) mbase)
+                              (aref *texcache-rt-ov-addr* matched) mbase
+                              (aref *texcache-rt-ov-end* matched) mstop)
                         (setq matched (+ matched 1))
                         (when (rtcache-attached-p gfx rtm nil)
                           (setq any-attached 1))
@@ -839,12 +843,29 @@
                       (setq nonrt (+ nonrt 1))))))))))
     (when (= matched 0)
       (return-from texcache-rt-overlay-plan (values 0 0 0)))
-    (let ((overlapping 0))
-      (declare (type (unsigned-byte 32) overlapping))
+    (let ((rc *rtcache*))
       (do-rtcache-overlapping (slot base total-bytes)
-        (setq overlapping (+ overlapping 1)))
-      (when (/= overlapping matched)
-        (return-from texcache-rt-overlay-plan (values 0 0 0))))
+        (let ((img (aref (rtc-image rc) slot))
+              (found 0))
+          (declare (type (unsigned-byte 32) img) (type (unsigned-byte 8) found))
+          (dotimes (k matched)
+            (when (= (aref *texcache-rt-ov-img* k) img)
+              (setq found 1)
+              (return)))
+          (when (= found 0)
+            (let* ((rlo (aref (rtc-address rc) slot))
+                   (rspan (aref (rtc-span-bytes rc) slot))
+                   (rhi (wrap 64 (+ rlo rspan))))
+              (declare (type (unsigned-byte 64) rlo rspan rhi))
+              (when (or (/= (aref (rtc-dirty rc) slot) 0)
+                        (rtcache-attached-p gfx img nil)
+                        (= rspan 0)
+                        (<= rhi rlo))
+                (return-from texcache-rt-overlay-plan (values 0 0 0)))
+              (dotimes (k matched)
+                (when (and (< rlo (aref *texcache-rt-ov-end* k))
+                           (< (aref *texcache-rt-ov-addr* k) rhi))
+                  (return-from texcache-rt-overlay-plan (values 0 0 0)))))))))
     (if (= nonrt 0)
         ;; 100%-RT: skip CPU recheck; on commit clear nonrt-hash, clean streak, and check-serial
         ;; so Hybrid->100%-RT->Hybrid is immediately due (needs-recheck-p == 1) and bails on prev == 0.
