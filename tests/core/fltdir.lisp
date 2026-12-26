@@ -176,7 +176,58 @@
 
 (defconstant +fd-sets+ 100000)
 
+(defmacro fd-corner-same (id got want)
+  `(let ((g ,got) (w ,want))
+     (unless (= g w) (fd-bad ,id g w))))
+
+(defmacro define-fd-corners ()
+  (let ((fd32 (float-desc :f32))
+        (fd64 (float-desc :f64)))
+    `(defun fd-corners ()
+       "Explicit deterministic corner-case checks (silent on pass) for dynamic-RM RNE fast path."
+       (let ((f32s (make-array 12 :element-type '(unsigned-byte 32) :initial-element 0))
+             (f64s (make-array 12 :element-type '(unsigned-byte 64) :initial-element 0)))
+         (setf (aref f32s 0) #x00000000 (aref f32s 1) #x80000000
+               (aref f32s 2) #x00000001 (aref f32s 3) #x807FFFFF
+               (aref f32s 4) #x00800000 (aref f32s 5) #x80800000
+               (aref f32s 6) #x7F7FFFFF (aref f32s 7) #xFF7FFFFF
+               (aref f32s 8) #x7F800000 (aref f32s 9) #xFF800000
+               (aref f32s 10) #x7FC00001 (aref f32s 11) #x7F800001)
+         (setf (aref f64s 0) #x0000000000000000 (aref f64s 1) #x8000000000000000
+               (aref f64s 2) #x0000000000000001 (aref f64s 3) #x800FFFFFFFFFFFFF
+               (aref f64s 4) #x0010000000000000 (aref f64s 5) #x8010000000000000
+               (aref f64s 6) #x7FEFFFFFFFFFFFFF (aref f64s 7) #xFFEFFFFFFFFFFFFF
+               (aref f64s 8) #x7FF0000000000000 (aref f64s 9) #xFFF0000000000000
+               (aref f64s 10) #x7FF8000000000001 (aref f64s 11) #x7FF0000000000001)
+         (dotimes (i 12)
+           (let ((a32 (aref f32s i)) (a64 (aref f64s i)))
+             (declare (type (unsigned-byte 32) a32) (type (unsigned-byte 64) a64))
+             (dotimes (rm 5)
+               (fd-corner-same 40 (fsqrt :f32 rm a32) (ieee-sqrt ,fd32 rm a32 0))
+               (fd-corner-same 41 (fsqrt :f64 rm a64) (ieee-sqrt ,fd64 rm a64 0))
+               (fd-corner-same 42 (fcvt :f32 :f64 rm a64) (ieee-cvt ,fd32 ,fd64 rm a64 0)))
+             (dotimes (j 12)
+               (let ((b32 (aref f32s j)) (b64 (aref f64s j)))
+                 (declare (type (unsigned-byte 32) b32) (type (unsigned-byte 64) b64))
+                 (dotimes (rm 5)
+                   (fd-corner-same 43 (fadd :f32 rm a32 b32) (ieee-add ,fd32 rm a32 b32 0))
+                   (fd-corner-same 44 (fsub :f32 rm a32 b32) (ieee-sub ,fd32 rm a32 b32 0))
+                   (fd-corner-same 45 (fmul :f32 rm a32 b32) (ieee-mul ,fd32 rm a32 b32 0))
+                   (fd-corner-same 46 (fdiv :f32 rm a32 b32) (ieee-div ,fd32 rm a32 b32 0))
+                   (fd-corner-same 47 (ffma :f32 rm a32 b32 (logxor a32 #x80000000))
+                                   (ieee-fma ,fd32 rm a32 b32 (logxor a32 #x80000000) 0))
+                   (fd-corner-same 48 (fadd :f64 rm a64 b64) (ieee-add ,fd64 rm a64 b64 0))
+                   (fd-corner-same 49 (fsub :f64 rm a64 b64) (ieee-sub ,fd64 rm a64 b64 0))
+                   (fd-corner-same 50 (fmul :f64 rm a64 b64) (ieee-mul ,fd64 rm a64 b64 0))
+                   (fd-corner-same 51 (fdiv :f64 rm a64 b64) (ieee-div ,fd64 rm a64 b64 0))
+                   (fd-corner-same 52 (ffma :f64 rm a64 b64 (logxor a64 #x8000000000000000))
+                                   (ieee-fma ,fd64 rm a64 b64 (logxor a64 #x8000000000000000) 0))))))))
+       nil)))
+
+(define-fd-corners)
+
 (define-entry main "main" ()
+  (fd-corners)
   (dotimes (i +fd-sets+)
     (fd-add32) (fd-sub32) (fd-mul32) (fd-fma32) (fd-div32) (fd-sqrt32)
     (fd-add64) (fd-sub64) (fd-mul64) (fd-fma64) (fd-div64) (fd-sqrt64)

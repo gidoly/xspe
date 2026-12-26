@@ -5673,23 +5673,36 @@ static L ieee_dir_form(fctx *c, L form, int flags)
 	return r;
 }
 
-/* (%IEEE-DIR op w out rm args... reference): the fdir helper, the reference
-   where it answers 0 */
+/* (%IEEE-DIR op w out rm args... reference): when out == 0 and rm == 0 (:RNE),
+   dispatch straight to the host's RNE primitive (zero ErrFma/Fast2Sum overhead
+   and zero fallback on subnormals/small products); otherwise the fdir helper,
+   falling back to the reference where it answers 0 */
 static cv lw_ieee_dir(fctx *c, L form)
 {
 	L a = CDR(form), x;
 	int k = (int)iv_to_i64(INT_IV(car(a))), w = (int)iv_to_i64(INT_IV(car(CDR(a))));
 	int out = (int)iv_to_i64(INT_IV(car(CDR(CDR(a))))), n = ieee_dir_ops[k].nargs, i;
-	sbuf b = {0, 0, 0}, ref = {0, 0, 0}, *save = c->out;
+	sbuf b = {0, 0, 0}, rne = {0, 0, 0}, ref = {0, 0, 0}, *save = c->out;
 	cv rm, v, fb;
-	char *res, *bits, *fl;
+	char *res, *bits, *fl, *rms;
 	lt *rt;
 	x = CDR(CDR(CDR(a)));
 	rm = lw(c, CAR(x), 1);
+	rms = conv(c, rm, lt_int(0, 64), form);
 	sb_printf(&b, PFX "fdir_%s%d(", ieee_dir_ops[k].cname, w);
+	if (!out) {
+		if (k == IEEE_DIR_CVT)
+			sb_printf(&rne, PFX "fcvt32_64(");
+		else
+			sb_printf(&rne, PFX "f%s%d(", ieee_dir_ops[k].cname, w);
+	}
 	for (i = 0, x = CDR(x); i < n; i++, x = CDR(x)) {
+		char *ae;
 		v = lw(c, CAR(x), 1);
-		sb_printf(&b, "%s, ", conv(c, v, lt_int(0, k == IEEE_DIR_CVT ? 64 : w), form));
+		ae = conv(c, v, lt_int(0, k == IEEE_DIR_CVT ? 64 : w), form);
+		sb_printf(&b, "%s, ", ae);
+		if (!out)
+			sb_printf(&rne, "%s%s", i ? ", " : "", ae);
 	}
 	c->out = &ref;
 	c->ind++;
@@ -5703,7 +5716,13 @@ static cv lw_ieee_dir(fctx *c, L form)
 	emit(c, "%s %s;", lt_ctype(rt), res);
 	emit(c, "uint%d_t %s;", w, bits);
 	emit(c, "uint8_t %s;", fl);
-	emit(c, "if (%s%s, &%s, &%s)) {", sb_take(&b), conv(c, rm, lt_int(0, 64), form), bits, fl);
+	if (!out) {
+		emit(c, "if (%s == 0) {", rms);
+		emit(c, "\t%s = %s);", res, sb_take(&rne));
+		emit(c, "} else if (%s%s, &%s, &%s)) {", sb_take(&b), rms, bits, fl);
+	} else {
+		emit(c, "if (%s%s, &%s, &%s)) {", sb_take(&b), rms, bits, fl);
+	}
 	emit(c, "\t%s = %s;", res, out ? fl : bits);
 	emit(c, "} else {");
 	if (ref.n)
