@@ -151,7 +151,8 @@
     #:texcache-reset #:texcache-wrote #:texcache-range-valid #:texcache-now #:texcache-range-now #:texcache-valid
     #:texcache-find #:texcache-uploaded #:texcache-image #:texcache-set-image #:texcache-say
     #:texcache-hash #:texcache-set-hash #:texcache-check-serial #:texcache-set-check-serial
-    #:texcache-rt-gen #:texcache-set-rt-gen #:texcache-probe #:texcache-rt-overlay-plan #:*texcache-rt-ov-attached*
+    #:texcache-rt-gen #:texcache-set-rt-gen #:texcache-nonrt-hash #:texcache-set-nonrt-hash #:texcache-seed-nonrt-hash
+    #:present-guest-bytes-hash #:texcache-probe #:texcache-rt-overlay-plan #:*texcache-rt-ov-attached*
     #:texcache-invalidate #:texcache-recheck-hash
     #:texcache-dirty-lo #:texcache-dirty-hi #:texcache-clear-dirty #:texcache-mark-dirty
     #:texcache-dirty-row-band

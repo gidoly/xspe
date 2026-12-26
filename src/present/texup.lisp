@@ -505,10 +505,16 @@
                       (texcache-set-rt-gen iv 0)
                       (return-from present-tex-rt-overlay (values 0 0))))
                   (host-vkp-image-use dst 1))
-                (setf (aref (tcx-used *texcache*) iv) 1)
-                (texcache-uploaded iv)
-                (texcache-set-rt-gen iv (if (/= any-attached 0) 0 gh))
-                (texcache-clear-dirty iv)
+                (let ((nh *texcache-rt-ov-nonrt-hash*)
+                      (nc *texcache-rt-ov-note-clean*))
+                  (declare (type u64 nh) (type u8 nc))
+                  (setf (aref (tcx-used *texcache*) iv) 1)
+                  (texcache-uploaded iv)
+                  (texcache-set-nonrt-hash iv nh)
+                  (when (/= nc 0)
+                    (texcache-note-clean iv look-gen))
+                  (texcache-set-rt-gen iv (if (/= any-attached 0) 0 gh))
+                  (texcache-clear-dirty iv))
                 (setq *texcache-rt-ov-attached* any-attached)
                 (return-from present-tex-rt-overlay (values 1 dst)))))))))
   (values 0 0))
@@ -749,7 +755,10 @@
            (if (= skip-upload-p 1)
                (progn
                  (texcache-uploaded i)
-                 (texcache-note-clean i ,gen))
+                 (texcache-note-clean i ,gen)
+                 (when (and (= ,d 1) (> ,layers 1) (> ,layer-stride 0) (/= (rtcache-occupied-p) 0))
+                   (texcache-seed-nonrt-hash i ,gva ,host-vkf ,w ,h ,layers ,eff-levels ,layer-stride ,total-bytes
+                                             *gfx-rt-mip-offs* (gfx-rt-mip-offs-count))))
                (progn
                  (present-end-pass ,p)
                  (when (and check-hash-p (= tex-hash 0))
@@ -913,6 +922,9 @@
                                                  (setq row0 (+ row0 brows) bidx (+ bidx 1)))))))))
                              (setq level-off (+ level-off lsize)))))))
                    (present-vk-tex-finish i image tex-hash ,gen)
+                   (when (and (= ,d 1) (> ,layers 1) (> ,layer-stride 0) (/= (rtcache-occupied-p) 0))
+                     (texcache-seed-nonrt-hash i ,gva ,host-vkf ,w ,h ,layers ,eff-levels ,layer-stride ,total-bytes
+                                               *gfx-rt-mip-offs* (gfx-rt-mip-offs-count)))
                    ,on-made)))))
        (texcache-image i))))
 

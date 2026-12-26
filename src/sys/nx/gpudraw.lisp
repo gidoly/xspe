@@ -264,6 +264,14 @@
   "true when ADDR is a non-zero 40-bit Maxwell GMMU virtual address"
   `(/= (isel:mxgfx-valid-va-p ,addr) 0))
 
+(defun present::present-guest-bytes-hash (gva bytes)
+  (declare (type (unsigned-byte 64) gva bytes))
+  (if (mx-vk-valid-va-p gva)
+      (let ((h (isel:mxgfx-bytes-hash gva bytes)))
+        (declare (type (unsigned-byte 64) h))
+        (if (= h 0) 1 h))
+      0))
+
 (defun mx-vk-tex-bloom-sync ()
   (let ((c present::*texcache*))
     (cond

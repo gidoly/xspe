@@ -1074,7 +1074,7 @@
                        (mxt-ds-repack x) (if ds-repack 1 0) (mxt-gbytes x) gbytes (mxt-st-off x) st-off
                        (mxt-dec-kind x) dec-kind (mxt-dec-bw x) dec-bw (mxt-dec-bh x) dec-bh
                        (mxt-dec-bbytes x) dec-bbytes (mxt-dec-srgb x) srgb-bit))
-               refuse present:*dx12gfx* dev.gpu.nvgpu:*mx-jobs*)
+               refuse present:*dx12gfx* dev.gpu.nvgpu:*mx-jobs* layer-stride)
             (declare (type (unsigned-byte 32) img made))
             (when (/= made 0)
               (setq *mx-dx12-tex-made* (+ *mx-dx12-tex-made* 1))
@@ -1199,6 +1199,13 @@
     (mx-dx12-flush-comp-wb-range present:*present* address bytes 16))
   (if (mx-dx12-valid-va-p address)
       (present:present-paged-get-wmem address bytes dev.gpu.nvgpu:gmmu-translate dev.gpu.nvgpu:mx-unmapped 39)
+      0))
+(defun present::present-guest-bytes-hash (address bytes)
+  (declare (type (unsigned-byte 64) address bytes))
+  (if (mx-dx12-valid-va-p address)
+      (let ((h (mxgfx-bytes-hash address bytes)))
+        (declare (type (unsigned-byte 64) h))
+        (if (= h 0) 1 h))
       0))
 (defun present::present-draw-bind (p g)
   (declare (type present:present p) (type gfx g))

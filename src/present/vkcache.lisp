@@ -1241,6 +1241,7 @@
   (dotimes (i (+texcache-entries+))
     (texcache-clear-dirty i)
     (texcache-set-rt-gen i 0)
+    (texcache-set-nonrt-hash i 0)
     (texcache-pitch-drop i))
   (present-texpart-invalidate)
   (present-stage-invalidate)

@@ -295,11 +295,17 @@
                                                (aref *texcache-rt-ov-img* k)
                                                (aref *texcache-rt-ov-w* k)
                                                (aref *texcache-rt-ov-h* k))))
-                (setf (aref (tcx-used *texcache*) iv) 1)
-                (host-dx12p-image-use dst 1)
-                (texcache-uploaded iv)
-                (texcache-set-rt-gen iv (if (/= any-attached 0) 0 gh))
-                (texcache-clear-dirty iv)
+                (let ((nh *texcache-rt-ov-nonrt-hash*)
+                      (nc *texcache-rt-ov-note-clean*))
+                  (declare (type u64 nh) (type u8 nc))
+                  (setf (aref (tcx-used *texcache*) iv) 1)
+                  (host-dx12p-image-use dst 1)
+                  (texcache-uploaded iv)
+                  (texcache-set-nonrt-hash iv nh)
+                  (when (/= nc 0)
+                    (texcache-note-clean iv look-gen))
+                  (texcache-set-rt-gen iv (if (/= any-attached 0) 0 gh))
+                  (texcache-clear-dirty iv))
                 (setq *texcache-rt-ov-attached* any-attached)
                 (return-from present-dx12gfx-rt-overlay-tex dst))))))))
   0)
@@ -603,13 +609,14 @@
 
 (defmacro present-dx12gfx-tex-cache-upload (p gva code w h d layers levels layout key pitch size
                                             upload-d host-dxf dim-kind has-st hash-form prep-form on-refuse
-                                            &optional (s 'present:*dx12gfx*) (job-gen 0))
+                                            &optional (s 'present:*dx12gfx*) (job-gen 0) (layer-stride 0))
   "Look up/evict/recheck texcache entry, upload on miss via PREP-FORM + present-texture-upload -> (values img made)."
-  (let ((iv (gensym "I")) (sg (gensym "SG")) (sz (gensym "SZ")))
+  (let ((iv (gensym "I")) (sg (gensym "SG")) (sz (gensym "SZ")) (ls (gensym "LS")))
     `(let* ((,sz ,size)
+            (,ls ,layer-stride)
             (,iv (present:texcache-find ,gva ,code ,w ,h ,d ,levels ,layout ,key ,pitch ,sz))
             (,sg (present:texcache-look-gen (core:wrap 32 (present:pr-frames ,p)) ,job-gen)))
-       (declare (type (unsigned-byte 32) ,iv) (type (unsigned-byte 64) ,sg ,sz))
+       (declare (type (unsigned-byte 32) ,iv) (type (unsigned-byte 64) ,sg ,sz ,ls))
        (unless (= present:*texcache-evicted* 0)
          (present:present-dx12-image-free present:*texcache-evicted*))
        (present:texcache-recheck-hash ,iv ,sz ,sg ,hash-form)
@@ -621,11 +628,17 @@
                  (progn
                    (present:texcache-uploaded ,iv)
                    (present:texcache-note-clean ,iv ,sg)
+                   (when (and (= ,d 1) (> ,layers 1) (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
+                     (present:texcache-seed-nonrt-hash ,iv ,gva ,host-dxf ,w ,h ,layers ,levels ,ls ,sz
+                                                       present:*gfx-rt-mip-offs* (present:gfx-rt-mip-offs-count)))
                    (setq present:*texcache-fresh* 0))
                  (present:texcache-mark-dirty ,iv 0 #xFFFFFFFFFFFFFFFF))
              (progn
                (present:texcache-uploaded ,iv)
                (present:texcache-note-clean ,iv ,sg)
+               (when (and (= ,d 1) (> ,layers 1) (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
+                 (present:texcache-seed-nonrt-hash ,iv ,gva ,host-dxf ,w ,h ,layers ,levels ,ls ,sz
+                                                   present:*gfx-rt-mip-offs* (present:gfx-rt-mip-offs-count)))
                (setq present:*texcache-fresh* 0))))
        (if (= present:*texcache-fresh* 1)
            (progn
@@ -638,6 +651,9 @@
                    (progn (present:texcache-clear-dirty ,iv)
                           (present:texcache-reset-clean ,iv ,sg)
                           (present:texcache-set-hash ,iv (if (<= ,sz (* 4 1024 1024)) ,hash-form 0))
+                          (when (and (= ,d 1) (> ,layers 1) (> ,ls 0) (/= (present:rtcache-occupied-p) 0))
+                            (present:texcache-seed-nonrt-hash ,iv ,gva ,host-dxf ,w ,h ,layers ,levels ,ls ,sz
+                                                              present:*gfx-rt-mip-offs* (present:gfx-rt-mip-offs-count)))
                           (values (present:texcache-image ,iv) 1)))))
            (values (present:texcache-image ,iv) 0)))))
 
