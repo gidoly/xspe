@@ -35,6 +35,20 @@
   (declare (type (unsigned-byte 32) max-val))
   (logior (ash 3 60) (logand max-val #xFFFFFFFF)))
 
+(defun dtree-pack-pbound (ra max-val pol)
+  "Pack predicate unsigned upper-bound descriptor (tag 4): RA in [0, MAX-VAL] when pred == POL (0/1)."
+  (declare (type (unsigned-byte 32) ra max-val pol))
+  (logior (ash 4 60) (logand ra #xFF) (ash (logand max-val #xFFFFFFFF) 8) (ash (logand pol 1) 40)))
+
+(defun dtree-pack-pwrite ()
+  "Pack unknown predicate write descriptor (tag 5): predicate was written, not a usable unsigned bound."
+  (ash 5 60))
+
+(defun dtree-pack-gpred (idx neg)
+  "Pack dynamic guard predicate descriptor: bit 16 valid, bits 8..15 NEG (fall-through value), bits 0..7 IDX."
+  (declare (type (unsigned-byte 32) idx neg))
+  (logior (ash 1 16) (ash (logand neg 1) 8) (logand idx #xFF)))
+
 (defun dtree-flow-tag (d) (declare (type (unsigned-byte 64) d)) (ldb (byte 4 60) d))
 (defun dtree-flow-ra (d) (declare (type (unsigned-byte 64) d)) (ldb (byte 8 0) d))
 (defun dtree-flow-bank (d) (declare (type (unsigned-byte 64) d)) (ldb (byte 8 8) d))
@@ -43,6 +57,12 @@
 (defun dtree-flow-sh (d) (declare (type (unsigned-byte 64) d)) (ldb (byte 8 8) d))
 (defun dtree-flow-add (d) (declare (type (unsigned-byte 64) d)) (ldb (byte 32 16) d))
 (defun dtree-flow-bound (d) (declare (type (unsigned-byte 64) d)) (ldb (byte 32 0) d))
+(defun dtree-pbound-ra (d) (declare (type (unsigned-byte 64) d)) (ldb (byte 8 0) d))
+(defun dtree-pbound-max (d) (declare (type (unsigned-byte 64) d)) (ldb (byte 32 8) d))
+(defun dtree-pbound-pol (d) (declare (type (unsigned-byte 64) d)) (ldb (byte 1 40) d))
+(defun dtree-gpred-ok (d) (declare (type (unsigned-byte 32) d)) (ldb (byte 1 16) d))
+(defun dtree-gpred-idx (d) (declare (type (unsigned-byte 32) d)) (ldb (byte 8 0) d))
+(defun dtree-gpred-neg (d) (declare (type (unsigned-byte 32) d)) (ldb (byte 1 8) d))
 
 ;;; ---- build-time decision-tree compiler & register-flow AST matcher --------------------------
 
@@ -353,3 +373,151 @@
                                           (dtree-pack-affine (wrap 32 ,lra) (wrap 32 s) (wrap 32 ,ladd))
                                           0)))
                                0))))))))))))
+
+  (defun dtree-reg-leaf (e fields)
+    "If E is an unsigned (:reg RA) with static RA (no sext), return RA, else nil."
+    (let ((u (dtree-unwrap32 e)))
+      (when (and (consp u) (eq (car u) :reg) (= (length u) 2) (dtree-static-expr-p (second u) fields))
+        (second u))))
+
+  (defun dtree-match-ucmp-bit (e fields)
+    "Match E as an unsigned comparison of (:reg RA) against static K -> (values ra k strict-p in-range-pol) or nil.
+     STRICT-P t means max = K - 1 (rejecting K = 0); nil means max = K. IN-RANGE-POL is 0 or 1."
+    (labels ((b2i-cmp (x)
+               (when (and (consp x) (eq (car x) 'b2i) (= (length x) 2) (consp (second x)) (= (length (second x)) 3))
+                 (second x)))
+             (unwrap (x pol)
+               (cond
+                 ((and (consp x) (eq (car x) '-) (= (length x) 3) (eql (second x) 1))
+                  (unwrap (third x) (- 1 pol)))
+                 ((and (consp x) (eq (car x) 'logxor) (= (length x) 3) (eql (third x) 1))
+                  (unwrap (second x) (- 1 pol)))
+                 ((and (consp x) (eq (car x) 'logxor) (= (length x) 3) (eql (second x) 1))
+                  (unwrap (third x) (- 1 pol)))
+                 ((and (consp x) (eq (car x) 'logand) (= (length x) 3) (eql (third x) 1))
+                  (unwrap (second x) pol))
+                 ((and (consp x) (eq (car x) 'logand) (= (length x) 3) (eql (second x) 1))
+                  (unwrap (third x) pol))
+                 ((and (consp x) (eq (car x) 'logior) (= (length x) 3) (eql (third x) 0))
+                  (unwrap (second x) pol))
+                 ((and (consp x) (eq (car x) 'logior) (= (length x) 3) (eql (second x) 0))
+                  (unwrap (third x) pol))
+                 ((and (consp x) (eq (car x) 'logxor) (= (length x) 3) (eql (third x) 0))
+                  (unwrap (second x) pol))
+                 ((and (consp x) (eq (car x) 'logxor) (= (length x) 3) (eql (second x) 0))
+                  (unwrap (third x) pol))
+                 (t (values x pol)))))
+      (multiple-value-bind (u pol) (unwrap e 1)
+        (let ((c (b2i-cmp u)))
+          (cond
+            (c
+             (let ((op (first c)) (lhs (second c)) (rhs (third c)))
+               (cond
+                 ;; (< ra k) => ra <= k-1 when pred=pol; (> ra k) => ra <= k when pred=1-pol
+                 ((and (eq op '<) (dtree-reg-leaf lhs fields) (dtree-static-expr-p rhs fields))
+                  (values (dtree-reg-leaf lhs fields) rhs t pol))
+                 ((and (eq op '>) (dtree-reg-leaf lhs fields) (dtree-static-expr-p rhs fields))
+                  (values (dtree-reg-leaf lhs fields) rhs nil (- 1 pol)))
+                 ((and (eq op '>) (dtree-static-expr-p lhs fields) (dtree-reg-leaf rhs fields))
+                  (values (dtree-reg-leaf rhs fields) lhs t pol))
+                 ((and (eq op '<) (dtree-static-expr-p lhs fields) (dtree-reg-leaf rhs fields))
+                  (values (dtree-reg-leaf rhs fields) lhs nil (- 1 pol))))))
+            ;; (logior (b2i (< ra k)) (b2i (= ra k))) => ra <= k when pred=pol
+            ;; (logior (b2i (> ra k)) (b2i (= ra k))) => ra <= k-1 when pred=1-pol
+            ((and (consp u) (eq (car u) 'logior) (= (length u) 3))
+             (let ((c1 (b2i-cmp (second u))) (c2 (b2i-cmp (third u))))
+               (when (and c1 c2)
+                 (when (eq (first c1) '=) (rotatef c1 c2))
+                 (when (and (eq (first c2) '=) (equal (second c1) (second c2)) (equal (third c1) (third c2)))
+                   (let ((op (first c1)) (lhs (second c1)) (rhs (third c1)))
+                     (cond
+                       ((and (eq op '<) (dtree-reg-leaf lhs fields) (dtree-static-expr-p rhs fields))
+                        (values (dtree-reg-leaf lhs fields) rhs nil pol))
+                       ((and (eq op '>) (dtree-reg-leaf lhs fields) (dtree-static-expr-p rhs fields))
+                        (values (dtree-reg-leaf lhs fields) rhs t (- 1 pol)))
+                       ((and (eq op '>) (dtree-static-expr-p lhs fields) (dtree-reg-leaf rhs fields))
+                        (values (dtree-reg-leaf rhs fields) lhs nil pol))
+                       ((and (eq op '<) (dtree-static-expr-p lhs fields) (dtree-reg-leaf rhs fields))
+                        (values (dtree-reg-leaf rhs fields) lhs t (- 1 pol))))))))))))))
+
+  (defun dtree-pred-bound-form (e dst-flag fields &optional (depth 0))
+    "Compile predicate write expression E for DST-FLAG into a Lisp form returning a 64-bit descriptor:
+     0 if no-op (writes back DST-FLAG), tag 4 (dtree-pack-pbound) for an unsigned upper bound, or tag 5 (dtree-pack-pwrite)."
+    (cond
+      ((equal e dst-flag) 0)
+      ((> depth 14) '(dtree-pack-pwrite))
+      ((and (consp e) (eq (car e) 'if) (<= 3 (length e) 4) (dtree-static-expr-p (second e) fields))
+       (let ((a (dtree-pred-bound-form (third e) dst-flag fields (+ depth 1)))
+             (b (dtree-pred-bound-form (fourth e) dst-flag fields (+ depth 1))))
+         (dtree-if-node (second e) a b)))
+      ((and (consp e) (member (car e) '(logand logior) :test #'eq) (= (length e) 3)
+            (or (dtree-static-expr-p (second e) fields) (dtree-static-expr-p (third e) fields)))
+       (let* ((s2 (dtree-static-expr-p (second e) fields))
+              (st (if s2 (second e) (third e)))
+              (dy (if s2 (third e) (second e)))
+              (want (if (eq (car e) 'logand) 1 0))
+              (sub (dtree-pred-bound-form dy dst-flag fields (+ depth 1))))
+         (if (equal sub '(dtree-pack-pwrite))
+             sub
+             (if (integerp st)
+                 (if (= (logand st 1) want) sub '(dtree-pack-pwrite))
+                 (dtree-if-node `(= (logand ,st 1) ,want) sub '(dtree-pack-pwrite))))))
+      (t
+       (let ((sc (and (dtree-nodes-within-p e 8192) (dtree-find-static-if e fields))))
+         (if sc
+             (let ((a (dtree-pred-bound-form (dtree-resolve-static-if e sc t) dst-flag fields (+ depth 1)))
+                   (b (dtree-pred-bound-form (dtree-resolve-static-if e sc nil) dst-flag fields (+ depth 1))))
+               (dtree-if-node sc a b))
+             (multiple-value-bind (ra k strict-p pol) (dtree-match-ucmp-bit e fields)
+               (if ra
+                   (if strict-p
+                       `(let ((kv (wrap 32 ,k)))
+                          (declare (type (unsigned-byte 32) kv))
+                          (if (= kv 0) (dtree-pack-pwrite) (dtree-pack-pbound (wrap 32 ,ra) (- kv 1) ,pol)))
+                       `(dtree-pack-pbound (wrap 32 ,ra) (wrap 32 ,k) ,pol))
+                   '(dtree-pack-pwrite))))))))
+
+  (defun dtree-guard-pred-form (e fields &optional (depth 0))
+    "Compile guard expression E into a Lisp form returning (dtree-pack-gpred idx neg) when dynamically guarded
+     by a single flag bit, or 0 when static/unknown."
+    (flet ((flag-idx (x)
+             (cond ((and (consp x) (eq (car x) :flag) (= (length x) 4) (dtree-static-expr-p (fourth x) fields))
+                    (fourth x))
+                   ((and (consp x) (eq (car x) 'bit-at) (= (length x) 3)
+                         (consp (second x)) (eq (car (second x)) :slot)
+                         (dtree-static-expr-p (third x) fields))
+                    (third x)))))
+      (cond
+        ((or (> depth 12) (dtree-static-expr-p e fields)) 0)
+        ((flag-idx e) `(dtree-pack-gpred (wrap 32 ,(flag-idx e)) 0))
+        ((and (consp e) (eq (car e) 'logxor) (= (length e) 3))
+         (cond
+           ((and (flag-idx (second e)) (dtree-static-expr-p (third e) fields))
+            `(dtree-pack-gpred (wrap 32 ,(flag-idx (second e))) (wrap 32 ,(third e))))
+           ((and (flag-idx (third e)) (dtree-static-expr-p (second e) fields))
+            `(dtree-pack-gpred (wrap 32 ,(flag-idx (third e))) (wrap 32 ,(second e))))
+           (t (let ((sc (dtree-find-static-if e fields)))
+                (if sc
+                    (dtree-if-node sc
+                                   (dtree-guard-pred-form (dtree-resolve-static-if e sc t) fields (+ depth 1))
+                                   (dtree-guard-pred-form (dtree-resolve-static-if e sc nil) fields (+ depth 1)))
+                    0)))))
+        ((and (consp e) (eq (car e) 'if) (<= 3 (length e) 4) (dtree-static-expr-p (second e) fields))
+         (dtree-if-node (second e)
+                        (dtree-guard-pred-form (third e) fields (+ depth 1))
+                        (dtree-guard-pred-form (fourth e) fields (+ depth 1))))
+        (t
+         (let ((sc (dtree-find-static-if e fields)))
+           (if sc
+               (dtree-if-node sc
+                              (dtree-guard-pred-form (dtree-resolve-static-if e sc t) fields (+ depth 1))
+                              (dtree-guard-pred-form (dtree-resolve-static-if e sc nil) fields (+ depth 1)))
+               0))))))
+
+  (defun dtree-guard-pred-slot (e)
+    "Return the predicate register-file/slot symbol referenced by guard expression E, or NIL."
+    (cond ((atom e) nil)
+          ((and (eq (car e) :flag) (= (length e) 4) (symbolp (second e))) (second e))
+          ((and (eq (car e) 'bit-at) (= (length e) 3) (consp (second e)) (eq (car (second e)) :slot) (symbolp (second (second e))))
+           (second (second e)))
+          (t (some #'dtree-guard-pred-slot (cdr e)))))

@@ -654,4 +654,93 @@
     (dxr-check "sm53-dxil-cs-pred-shfl-refused"
                (and (= (sm53dxr-translate x n 0 0) 0) (= (sm53dxr-why x) +gpuxl-why-guard+)))))
 
+;; 14. Symmetric DXIL BRX jump-table resolution (IMNMX, LOP.AND, ISETP+BRA, plus negative guards)
+(declaim (type (simple-array (unsigned-byte 32) (64)) *dxbrx-cb*))
+(defparameter *dxbrx-cb* (make-array 64 :element-type '(unsigned-byte 32) :initial-element 0))
+(defun dxbrx-const-word (stage bank word-off)
+  (declare (type (unsigned-byte 8) stage) (type (unsigned-byte 32) bank word-off) (ignore stage))
+  (if (and (= bank 1) (< word-off 64)) (aref *dxbrx-cb* word-off) #xFFFFFFFFFFFFFFFF))
+
+(define-dxil-translator sm53dxbrx :isa isa.nvsass::sm53
+  :hosts (:dxil-float-flush-any :dxil-float-any)
+  :decode isa.nvsass::sm53-decode :guard isa.nvsass::sm53-guard :skip isa.nvsass::sm53-sched-p
+  :combine isa.nvsass::*sm53-modifier-sets*
+  :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :banks 18))
+  :const-read isel::dxbrx-const-word
+  :names (isa.nvsass::exit isa.nvsass::mov32i isa.nvsass::mov-r isa.nvsass::iadd-r
+          isa.nvsass::imnmx-i isa.nvsass::lop-i isa.nvsass::shl-i isa.nvsass::isetp-i
+          isa.nvsass::ldc isa.nvsass::ssy isa.nvsass::sync isa.nvsass::bra isa.nvsass::brx))
+
+(let ((x (make-sm53dxbrx-xl)))
+  (flet ((run-dxbrx (label items fill-cb expect-ok)
+           (dotimes (k 64) (setf (aref *dxbrx-cb* k) 0))
+           (multiple-value-bind (words labels) (isa.nvsass:sm53-program items)
+             (funcall fill-cb labels)
+             (let ((n (length words)))
+               (dotimes (i n) (setf (aref (sm53dxbrx-code x) i) (aref words i)))
+               (setf (sm53dxbrx-stage x) (gfx-code shade-stage compute))
+               (let ((nb (sm53dxbrx-translate x n 0 0)))
+                 (dxr-check label
+                            (if expect-ok
+                                (and (> nb 0) (= (sm53dxbrx-why x) 0) (dxr-dxbc-p (sm53dxbrx-words x) nb))
+                                (and (= nb 0) (= (sm53dxbrx-why x) +gpuxl-why-brx+)))))))))
+    (run-dxbrx "sm53-dxil-brx-imnmx"
+               '(:base
+                 (imnmx-i :rd 12 :ra 0 :imm 1 :signed 0 :pred-s 7 :pred-s-not 0)
+                 (shl-i :rd 12 :ra 12 :imm 2)
+                 (ldc :rd 12 :ra 12 :bank 1 :offset #x40 :size 4 :dyn 0)
+                 (brx :ra 12 :target (:to :base))
+                 :c0 (mov32i :rd 1 :imm32 10) (bra :target (:to :done))
+                 :c1 (mov32i :rd 1 :imm32 20)
+                 :done (exit))
+               (lambda (labels)
+                 (let ((base (cdr (assoc :base labels))))
+                   (setf (aref *dxbrx-cb* 16) (- (cdr (assoc :c0 labels)) base)
+                         (aref *dxbrx-cb* 17) (- (cdr (assoc :c1 labels)) base))))
+               t)
+    (run-dxbrx "sm53-dxil-brx-lop-and"
+               '(:base
+                 (lop-i :rd 4 :ra 0 :imm 1 :op 0 :pred-d 7)
+                 (shl-i :rd 4 :ra 4 :imm 2)
+                 (ldc :rd 5 :ra 4 :bank 1 :offset #x40 :size 4 :dyn 0)
+                 (brx :ra 5 :target (:to :base))
+                 :c0 (mov32i :rd 1 :imm32 11) (bra :target (:to :done))
+                 :c1 (mov32i :rd 1 :imm32 22)
+                 :done (exit))
+               (lambda (labels)
+                 (let ((base (cdr (assoc :base labels))))
+                   (setf (aref *dxbrx-cb* 16) (- (cdr (assoc :c0 labels)) base)
+                         (aref *dxbrx-cb* 17) (- (cdr (assoc :c1 labels)) base))))
+               t)
+    (run-dxbrx "sm53-dxil-brx-isetp-gt"
+               '(:base
+                 (isetp-i :pred-d 0 :pred-dn 7 :ra 0 :imm 2 :cmp 4 :signed 0 :bop 0 :x 0 :pred-s 7 :pred-s-not 0)
+                 (bra :pred 0 :pred-not 0 :target (:to :done))
+                 (shl-i :rd 12 :ra 0 :imm 2)
+                 (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                 (brx :ra 12 :target (:to :base))
+                 :c0 (mov32i :rd 1 :imm32 10) (bra :target (:to :done))
+                 :c1 (mov32i :rd 1 :imm32 20) (bra :target (:to :done))
+                 :c2 (mov32i :rd 1 :imm32 30)
+                 :done (exit))
+               (lambda (labels)
+                 (let ((base (cdr (assoc :base labels))))
+                   (setf (aref *dxbrx-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                         (aref *dxbrx-cb* 49) (- (cdr (assoc :c1 labels)) base)
+                         (aref *dxbrx-cb* 50) (- (cdr (assoc :c2 labels)) base))))
+               t)
+    (run-dxbrx "sm53-dxil-brx-isetp-signed-refused"
+               '(:base
+                 (isetp-i :pred-d 0 :pred-dn 7 :ra 0 :imm 2 :cmp 4 :signed 1 :bop 0 :x 0 :pred-s 7 :pred-s-not 0)
+                 (bra :pred 0 :pred-not 0 :target (:to :done))
+                 (shl-i :rd 12 :ra 0 :imm 2)
+                 (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                 (brx :ra 12 :target (:to :base))
+                 :c0 (mov32i :rd 1 :imm32 10)
+                 :done (exit))
+               (lambda (labels)
+                 (let ((base (cdr (assoc :base labels))))
+                   (setf (aref *dxbrx-cb* 48) (- (cdr (assoc :c0 labels)) base))))
+               nil)))
+
 (format t "isel_dxil_refusals: ok~%")

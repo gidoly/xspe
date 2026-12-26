@@ -177,10 +177,12 @@
     #:gfp-poly-scale #:gfp-poly-mul #:gfp-poly-divmod #:gfp-poly-mod #:gfp-poly-ext-gcd
     #:gfpn-mul #:gfpn-inv #:gfpn-pow #:gfpn-frobenius
     ;; arch-neutral decision-tree compiler & register-flow AST classifier (dtree.lisp)
-    #:dtree-pack-cbuf #:dtree-pack-affine #:dtree-pack-bound
+    #:dtree-pack-cbuf #:dtree-pack-affine #:dtree-pack-bound #:dtree-pack-pbound #:dtree-pack-pwrite #:dtree-pack-gpred
     #:dtree-flow-tag #:dtree-flow-ra #:dtree-flow-bank #:dtree-flow-base #:dtree-flow-cshift
     #:dtree-flow-sh #:dtree-flow-add #:dtree-flow-bound
+    #:dtree-pbound-ra #:dtree-pbound-max #:dtree-pbound-pol #:dtree-gpred-ok #:dtree-gpred-idx #:dtree-gpred-neg
     #:dtree-flatten-and #:dtree-compile #:dtree-static-expr-p #:dtree-reg-flow-form
+    #:dtree-pred-bound-form #:dtree-guard-pred-form #:dtree-guard-pred-slot
     #:bit-field #:bits-f32 #:bits-f64 #:bswap #:carry-out #:clz #:copy-insn-info #:copy-isa-info
     #:cpu #:ctz #:decode-tree #:build-setting #:defhost #:defhost-32 #:defhost-64 #:defhost-abi #:define-host-word-bits #:host-lisp-type #:defos-call #:host-buf-addr
     #:host-peek8 #:host-peek16 #:host-peek32 #:host-peek64

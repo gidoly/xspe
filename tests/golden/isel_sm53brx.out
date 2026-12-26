@@ -2,4 +2,15 @@ imnmx-jump-table: ok=1 why=0 words>0=1
 lop-mask-jump-table: ok=1 why=0 words>0=1
 unbounded-refused: ok=0 why=14 words>0=0
 oob-target-refused: ok=0 why=14 words>0=0
+isetp-gt-jump-table: ok=1 why=0 words>0=1
+isetp-ge-jump-table: ok=1 why=0 words>0=1
+isetp-lt-neg-jump-table: ok=1 why=0 words>0=1
+isetp-le-neg-jump-table: ok=1 why=0 words>0=1
+isetp-signed-refused: ok=0 why=14 words>0=0
+isetp-clobber-refused: ok=0 why=14 words>0=0
+isetp-wrong-pol-refused: ok=0 why=14 words>0=0
+isetp-lt-zero-refused: ok=0 why=14 words>0=0
+isetp-ext-jump-refused: ok=0 why=14 words>0=0
+isetp-r2p-clobber-refused: ok=0 why=14 words>0=0
+isetp-csetp-clobber-refused: ok=0 why=14 words>0=0
 [exit 0]

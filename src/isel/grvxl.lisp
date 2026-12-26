@@ -661,12 +661,12 @@
         (depth 0 :type u32)
         ,(gpuxl-arr-slot 'dstack :u32 (+ 1 (* 2 (max size 1)))))))
 
-  (defun grvxl-flow-forms (name isa host tilings arrays skip decode bytes gzero &key allow-discard allow-dynamic const-read)
+  (defun grvxl-flow-forms (name isa host tilings arrays skip decode bytes gzero &key allow-discard allow-dynamic const-read guard)
     (let* ((stack (core::find-stack isa nil))
            (size (if (and allow-dynamic stack) (eval (getf stack :size)) 0))
            (disc (and allow-discard (gpuxl-discard-slot isa)))
            (disc-k (and disc (gpuxl-slot-index name disc))))
-      (multiple-value-bind (shared flow) (gpuxlf-forms name isa host tilings arrays skip decode bytes gzero :const-read const-read)
+      (multiple-value-bind (shared flow) (gpuxlf-forms name isa host tilings arrays skip decode bytes gzero :const-read const-read :guard guard)
         (values
          (append
           shared
@@ -921,7 +921,7 @@
             (*gpuxl-emitter* (grvxl-emitter)))
         (multiple-value-bind (flow-forms flow)
             (grvxl-flow-forms name isa host-tab (first all-tilings) arrays skip decode bytes gzero
-                              :allow-discard (not rdna-p) :allow-dynamic (not rdna-p) :const-read const-read)
+                              :allow-discard (not rdna-p) :allow-dynamic (not rdna-p) :const-read const-read :guard guard)
           (multiple-value-bind (fns cases)
               (gpuxl-multi-host-emitters name isa entries all-tilings flow end arrays width
                                          #'gpu-float-insn-p
@@ -1841,11 +1841,11 @@
      :combine ,combine :code-words ,code-words :max-dwords ,max-dwords :max-banks 2))
 
 (defmacro define-dxil-translator (name &key isa (host :grv-gpu-mem) hosts names decode guard skip arrays io
-                                            track-handle (code-words 4096) (uniform-range 8256) (combine 1))
+                                            track-handle const-read (code-words 4096) (uniform-range 8256) (combine 1))
   "Backward-compatible wrapper lowering guest ISA through core:grv (DEFINE-GRV-TRANSLATOR) onto grvdxil."
   `(define-grv-translator ,name :isa ,isa :host ,host :hosts ,hosts :backend :dxil
      :names ,names :decode ,decode :guard ,guard :skip ,skip :arrays ,arrays :io ,io
-     :track-handle ,track-handle :code-words ,code-words :uniform-range ,uniform-range :combine ,combine))
+     :track-handle ,track-handle :const-read ,const-read :code-words ,code-words :uniform-range ,uniform-range :combine ,combine))
 
 (defmacro define-spv-translator (name &key isa (host :spv-scalar) hosts
                                            (device-modes '(:nan-preserve :denorm-preserve :denorm-flush))

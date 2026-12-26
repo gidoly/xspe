@@ -23,8 +23,9 @@
   :arrays ((isa.nvsass::*sm53-cb* :bank-words 16384 :set 1 :storage 2 :banks 18))
   :const-read isel::brx-test-const-word
   :names (isa.nvsass::exit
-          isa.nvsass::mov32i isa.nvsass::mov-r isa.nvsass::iadd32i
-          isa.nvsass::imnmx-i isa.nvsass::lop-i isa.nvsass::shl-i
+          isa.nvsass::mov32i isa.nvsass::mov-r isa.nvsass::iadd32i isa.nvsass::iadd-r
+          isa.nvsass::imnmx-i isa.nvsass::lop-i isa.nvsass::shl-i isa.nvsass::isetp-i
+          isa.nvsass::r2p-i isa.nvsass::csetp
           isa.nvsass::ldc isa.nvsass::ssy isa.nvsass::sync
           isa.nvsass::bra isa.nvsass::brx))
 
@@ -94,4 +95,192 @@
               (lambda (labels)
                 (declare (ignore labels))
                 (setf (aref *brx-test-cb* 48) 0
-                      (aref *brx-test-cb* 49) #x10000)))))
+                      (aref *brx-test-cb* 49) #x10000)))
+
+    ;; 5. ISETP.GT.U32 P0, R0, #2 + @P0 BRA :done (fall-through proves R0 <= 2)
+    (run-case "isetp-gt-jump-table"
+              '(:base
+                (isetp-i :pred-d 0 :pred-dn 7 :ra 0 :imm 2 :cmp 4 :signed 0 :bop 0 :x 0 :pred-s 7 :pred-s-not 0)
+                (ssy :target (:to :done))
+                (bra :pred 0 :pred-not 0 :target (:to :done))
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10) (sync)
+                :c1 (mov32i :rd 1 :imm32 20) (sync)
+                :c2 (mov32i :rd 1 :imm32 30) (sync)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :c1 labels)) base)
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c2 labels)) base)))))
+
+    ;; 6. ISETP.GE.U32 P0, R0, #3 + @P0 BRA :done (fall-through proves R0 <= 2)
+    (run-case "isetp-ge-jump-table"
+              '(:base
+                (isetp-i :pred-d 0 :pred-dn 7 :ra 0 :imm 3 :cmp 6 :signed 0 :bop 0 :x 0 :pred-s 7 :pred-s-not 0)
+                (bra :pred 0 :pred-not 0 :target (:to :done))
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10) (bra :target (:to :done))
+                :c1 (mov32i :rd 1 :imm32 20) (bra :target (:to :done))
+                :c2 (mov32i :rd 1 :imm32 30)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :c1 labels)) base)
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c2 labels)) base)))))
+
+    ;; 7. ISETP.LT.U32 P0, R0, #3 + @!P0 BRA :done (fall-through proves R0 <= 2)
+    (run-case "isetp-lt-neg-jump-table"
+              '(:base
+                (isetp-i :pred-d 0 :pred-dn 7 :ra 0 :imm 3 :cmp 1 :signed 0 :bop 0 :x 0 :pred-s 7 :pred-s-not 0)
+                (bra :pred 0 :pred-not 1 :target (:to :done))
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10) (bra :target (:to :done))
+                :c1 (mov32i :rd 1 :imm32 20) (bra :target (:to :done))
+                :c2 (mov32i :rd 1 :imm32 30)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :c1 labels)) base)
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c2 labels)) base)))))
+
+    ;; 8. ISETP.LE.U32 P0, R0, #2 + @!P0 BRA :done (fall-through proves R0 <= 2)
+    (run-case "isetp-le-neg-jump-table"
+              '(:base
+                (isetp-i :pred-d 0 :pred-dn 7 :ra 0 :imm 2 :cmp 3 :signed 0 :bop 0 :x 0 :pred-s 7 :pred-s-not 0)
+                (bra :pred 0 :pred-not 1 :target (:to :done))
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10) (bra :target (:to :done))
+                :c1 (mov32i :rd 1 :imm32 20) (bra :target (:to :done))
+                :c2 (mov32i :rd 1 :imm32 30)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :c1 labels)) base)
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c2 labels)) base)))))
+
+    ;; 9. Signed ISETP.GT.S32 must NOT be treated as an unsigned upper bound -> reason 14
+    (run-case "isetp-signed-refused"
+              '(:base
+                (isetp-i :pred-d 0 :pred-dn 7 :ra 0 :imm 2 :cmp 4 :signed 1 :bop 0 :x 0 :pred-s 7 :pred-s-not 0)
+                (bra :pred 0 :pred-not 0 :target (:to :done))
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c0 labels)) base)))))
+
+    ;; 10. Clobber of index reg R0 between ISETP and BRA/LDC must refuse -> reason 14
+    (run-case "isetp-clobber-refused"
+              '(:base
+                (isetp-i :pred-d 0 :pred-dn 7 :ra 0 :imm 2 :cmp 4 :signed 0 :bop 0 :x 0 :pred-s 7 :pred-s-not 0)
+                (iadd-r :rd 0 :ra 5 :rb 6 :sat 0 :x 0 :cc 0 :neg-a 0 :neg-b 0)
+                (bra :pred 0 :pred-not 0 :target (:to :done))
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c0 labels)) base)))))
+
+    ;; 11. Wrong polarity (ISETP.GT.U32 + @!P0 BRA) leaves R0 > 2 on fall-through -> reason 14
+    (run-case "isetp-wrong-pol-refused"
+              '(:base
+                (isetp-i :pred-d 0 :pred-dn 7 :ra 0 :imm 2 :cmp 4 :signed 0 :bop 0 :x 0 :pred-s 7 :pred-s-not 0)
+                (bra :pred 0 :pred-not 1 :target (:to :done))
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c0 labels)) base)))))
+
+    ;; 12. ISETP.LT.U32 R0, #0 + @!P0 BRA (empty fall-through bound k == 0) must refuse -> reason 14
+    (run-case "isetp-lt-zero-refused"
+              '(:base
+                (isetp-i :pred-d 0 :pred-dn 7 :ra 0 :imm 0 :cmp 1 :signed 0 :bop 0 :x 0 :pred-s 7 :pred-s-not 0)
+                (bra :pred 0 :pred-not 1 :target (:to :done))
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)))))
+
+    ;; 13. External jump landing between guard and BRX bypasses bound -> reason 14
+    (run-case "isetp-ext-jump-refused"
+              '(:base
+                (bra :pred 1 :pred-not 0 :target (:to :mid))
+                (isetp-i :pred-d 0 :pred-dn 7 :ra 0 :imm 2 :cmp 4 :signed 0 :bop 0 :x 0 :pred-s 7 :pred-s-not 0)
+                (bra :pred 0 :pred-not 0 :target (:to :done))
+                :mid
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c0 labels)) base)))))
+
+    ;; 14. Whole-register predicate write (R2P) clobbering P0 between ISETP and BRA -> reason 14
+    (run-case "isetp-r2p-clobber-refused"
+              '(:base
+                (isetp-i :pred-d 0 :pred-dn 7 :ra 0 :imm 2 :cmp 4 :signed 0 :bop 0 :x 0 :pred-s 7 :pred-s-not 0)
+                (r2p-i :ra 5 :imm 1 :byte-sel 0 :flags 0)
+                (bra :pred 0 :pred-not 0 :target (:to :done))
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c0 labels)) base)))))
+
+    ;; 15. CSETP clobbering P0 between ISETP and BRA -> reason 14
+    (run-case "isetp-csetp-clobber-refused"
+              '(:base
+                (isetp-i :pred-d 0 :pred-dn 7 :ra 0 :imm 2 :cmp 4 :signed 0 :bop 0 :x 0 :pred-s 7 :pred-s-not 0)
+                (csetp :pred-d 0 :pred-dn 7 :cc-test 2 :bop 0 :pred-s 7 :pred-s-not 0)
+                (bra :pred 0 :pred-not 0 :target (:to :done))
+                (shl-i :rd 12 :ra 0 :imm 2)
+                (ldc :rd 12 :ra 12 :bank 1 :offset #xC0 :size 4 :dyn 0)
+                (brx :ra 12 :target (:to :base))
+                :c0 (mov32i :rd 1 :imm32 10)
+                :done (exit))
+              (lambda (labels)
+                (let ((base (cdr (assoc :base labels))))
+                  (setf (aref *brx-test-cb* 48) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 49) (- (cdr (assoc :c0 labels)) base)
+                        (aref *brx-test-cb* 50) (- (cdr (assoc :c0 labels)) base)))))))
