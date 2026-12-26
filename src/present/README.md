@@ -615,3 +615,20 @@ it reports nothing.
 To run a frame in a window by hand, compile like `gpu.cmake` with
 `-DCTIL_HAVE_SDL3 -I<SDL3 include> sdl3/sdl3.c -lSDL3` added and open
 with mode 1 (or 0 with `DISPLAY` set).
+
+## Synchronous Readback Staging & Direct-Submit Contract
+
+Host presenters (`vulkan/present.c`, `dx12/present.c`) share two
+synchronous readback invariants across backends:
+
+1. **Persistent readback mapping:** Readback staging buffers
+   (`P.wb_buf` on Vulkan, `P.wb_staging` on DX12) stay persistently
+   mapped across readbacks and are unmapped cleanly on resize and
+   presenter close; 1D contiguous SSBO readbacks are served directly
+   from the mapped buffer without an extra per-readback copy.
+2. **FIFO-preserving direct submit on synchronous readback:** When a
+   flush carries a pending synchronous readback (`P.wb_pending`), the
+   presenter drains any prior queued off-thread submits first to
+   preserve strict FIFO order and monotonic fence values, then submits
+   and signals directly on the calling thread, clearing fence tracking
+   on submit/signal failure so subsequent waits never hang.

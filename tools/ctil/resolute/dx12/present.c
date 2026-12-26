@@ -252,6 +252,8 @@ static struct {
 	/* Writeback staging + host mirror */
 	ID3D12Resource *wb_staging;
 	uint64_t wb_staging_cap;
+	uint8_t *wb_mapped;
+	int wb_direct_ssbo;
 	uint8_t *wb_ptr;
 	uint64_t wb_ptr_cap;
 	/* Compute/shader storage window UAV buffer (u1, 64 MiB raw RWByteAddressBuffer) */
@@ -586,6 +588,32 @@ static uint64_t dx12_enqueue_cl(ID3D12GraphicsCommandList *cl, uint64_t fence_va
 	return async_submit_push(&P.submit_q, &job);
 }
 
+static uint64_t dx12_submit_closed_cl(uint32_t s, int sync_direct)
+{
+	uint64_t val = ++P.next_fence_val;
+	P.slot_fence_val[s] = val;
+	if (P.wb_pending && P.wb_fence_val == 0)
+		P.wb_fence_val = val;
+	P.slot = (s + 1u) % DX12P_IN_FLIGHT;
+	if (sync_direct) {
+		ID3D12CommandList *lists[1];
+		P.slot_submit_seq[s] = 0;
+		if (async_submit_drain(&P.submit_q) == 0) {
+			lists[0] = (ID3D12CommandList *)P.cl;
+			ID3D12CommandQueue_ExecuteCommandLists(P.queue, 1, lists);
+			if (SUCCEEDED(ID3D12CommandQueue_Signal(P.queue, P.fence, val)))
+				return val;
+		}
+		P.slot_fence_val[s] = 0;
+		if (P.wb_fence_val == val)
+			P.wb_fence_val = 0;
+		CTIL_N(dx12_poll_debug_messages)("CommandQueue::Signal");
+		return 0;
+	}
+	P.slot_submit_seq[s] = dx12_enqueue_cl(P.cl, val);
+	return val;
+}
+
 static void wait_fence_value(uint64_t val)
 {
 	if (!P.fence || val == 0)
@@ -604,9 +632,6 @@ static void wait_fence_value(uint64_t val)
 
 static void finish_pending_wb(void)
 {
-	D3D12_RANGE rr;
-	D3D12_RANGE empty_wr;
-	void *mapped = NULL;
 	uint32_t i, y;
 	if (!P.wb_pending || !P.wb_staging || !P.wb_ptr || P.wb_count == 0 || P.wb_stage_used == 0) {
 		P.wb_pending = 0;
@@ -617,21 +642,30 @@ static void finish_pending_wb(void)
 	}
 	if (P.wb_fence_val > 0 && P.fence && ID3D12Fence_GetCompletedValue(P.fence) < P.wb_fence_val)
 		return;
-	rr.Begin = 0;
-	rr.End = (SIZE_T)P.wb_stage_used;
-	empty_wr.Begin = 0;
-	empty_wr.End = 0;
-	if (SUCCEEDED(ID3D12Resource_Map(P.wb_staging, 0, &rr, &mapped)) && mapped) {
-		for (i = 0; i < P.wb_count; i++) {
-			uint32_t row_bytes = P.wb_entries[i].w * P.wb_entries[i].texel_bytes;
-			const uint8_t *src = (const uint8_t *)mapped + P.wb_entries[i].fp_off;
-			uint8_t *dst = P.wb_ptr + P.wb_entries[i].off;
-			uint32_t pitch = P.wb_entries[i].pitch;
-			uint32_t copy_bytes = row_bytes <= pitch ? row_bytes : pitch;
-			for (y = 0; y < P.wb_entries[i].h; y++)
-				memcpy(dst + (size_t)y * row_bytes, src + (size_t)y * pitch, copy_bytes);
+	if (P.wb_mapped && P.wb_count == 1u && P.wb_entries[0].h == 1u &&
+	    P.wb_entries[0].fp_off == 0u && P.wb_entries[0].off == 0u) {
+		P.wb_direct_ssbo = 1;
+	} else {
+		const uint8_t *src_base = P.wb_mapped;
+		void *tmp_map = NULL;
+		D3D12_RANGE rr = { 0, (SIZE_T)P.wb_stage_used };
+		D3D12_RANGE empty_wr = { 0, 0 };
+		P.wb_direct_ssbo = 0;
+		if (!src_base && SUCCEEDED(ID3D12Resource_Map(P.wb_staging, 0, &rr, &tmp_map)) && tmp_map)
+			src_base = (const uint8_t *)tmp_map;
+		if (src_base) {
+			for (i = 0; i < P.wb_count; i++) {
+				uint32_t row_bytes = P.wb_entries[i].w * P.wb_entries[i].texel_bytes;
+				const uint8_t *src = src_base + P.wb_entries[i].fp_off;
+				uint8_t *dst = P.wb_ptr + P.wb_entries[i].off;
+				uint32_t pitch = P.wb_entries[i].pitch;
+				uint32_t copy_bytes = row_bytes <= pitch ? row_bytes : pitch;
+				for (y = 0; y < P.wb_entries[i].h; y++)
+					memcpy(dst + (size_t)y * row_bytes, src + (size_t)y * pitch, copy_bytes);
+			}
+			if (tmp_map)
+				ID3D12Resource_Unmap(P.wb_staging, 0, &empty_wr);
 		}
-		ID3D12Resource_Unmap(P.wb_staging, 0, &empty_wr);
 	}
 	P.wb_pending = 0;
 	P.wb_count = 0;
@@ -1014,6 +1048,12 @@ static int ensure_wb_staging(uint64_t bytes)
 		if (P.recording)
 			CTIL_N(host_dx12p_flush)();
 		CTIL_N(host_dx12p_wait)();
+		if (P.wb_mapped) {
+			D3D12_RANGE empty_wr = { 0, 0 };
+			ID3D12Resource_Unmap(P.wb_staging, 0, &empty_wr);
+			P.wb_mapped = NULL;
+		}
+		P.wb_direct_ssbo = 0;
 		ID3D12Resource_Release(P.wb_staging);
 		P.wb_staging = NULL;
 		P.wb_staging_cap = 0;
@@ -1021,6 +1061,11 @@ static int ensure_wb_staging(uint64_t bytes)
 	if (create_committed_buf(bytes, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, &P.wb_staging) != 0)
 		return -1;
 	P.wb_staging_cap = bytes;
+	{
+		void *mp = NULL;
+		if (SUCCEEDED(ID3D12Resource_Map(P.wb_staging, 0, NULL, &mp)) && mp)
+			P.wb_mapped = (uint8_t *)mp;
+	}
 	return 0;
 }
 
@@ -1945,8 +1990,15 @@ void CTIL_N(host_dx12p_close)(void)
 	P.read_host = NULL;
 	P.read_host_cap = 0;
 	if (P.wb_staging) {
+		if (P.wb_mapped) {
+			D3D12_RANGE empty_wr = { 0, 0 };
+			ID3D12Resource_Unmap(P.wb_staging, 0, &empty_wr);
+			P.wb_mapped = NULL;
+		}
+		P.wb_direct_ssbo = 0;
 		ID3D12Resource_Release(P.wb_staging);
 		P.wb_staging = NULL;
+		P.wb_staging_cap = 0;
 	}
 	if (P.ssbo_buf) {
 		ID3D12Resource_Release(P.ssbo_buf);
@@ -2768,14 +2820,10 @@ static void materialize_headless_readback(void)
 		return;
 	}
 	(void)lists;
-	val = ++P.next_fence_val;
-	P.slot_submit_seq[s] = dx12_enqueue_cl(P.cl, val);
-	P.slot_fence_val[s] = val;
-	if (P.wb_pending && P.wb_fence_val == 0)
-		P.wb_fence_val = val;
-	P.slot = (s + 1u) % DX12P_IN_FLIGHT;
+	val = dx12_submit_closed_cl(s, 1);
 	CTIL_N(dx12_cmd_unlock)();
-	wait_fence_value(val);
+	if (val > 0)
+		wait_fence_value(val);
 	CTIL_N(dx12_cmd_lock)();
 	P.slot_submit_seq[s] = 0;
 	P.slot_fence_val[s] = 0;
@@ -3857,6 +3905,7 @@ int32_t CTIL_N(host_dx12p_read_ssbo_at)(uint32_t src_off, uint32_t dst_off, uint
 		P.ssbo_state = D3D12_RESOURCE_STATE_COPY_SOURCE;
 	}
 	flush_pending_barriers();
+	P.wb_direct_ssbo = 0;
 	ID3D12GraphicsCommandList_CopyBufferRegion(P.cl, P.wb_staging, dst_off, P.ssbo_buf, src_off, bytes);
 	if (dst_off + bytes == total_bytes) {
 		queue_transition_barrier(P.ssbo_buf, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -3979,13 +4028,17 @@ void CTIL_N(host_dx12p_put32)(uint32_t offset, uint32_t value)
 uint32_t CTIL_N(host_dx12p_get)(uint32_t offset, uint32_t bytes)
 {
 	uint32_t v = 0;
+	const uint8_t *base;
+	uint64_t cap;
 	if (P.wb_pending && P.wb_fence_val > 0) {
 		wait_fence_value(P.wb_fence_val);
 		finish_pending_wb();
 	}
-	if (P.wb_ptr && (bytes == 1u || bytes == 2u || bytes == 4u) &&
-	    (uint64_t)offset + bytes <= P.wb_ptr_cap)
-		memcpy(&v, P.wb_ptr + offset, bytes);
+	base = (P.wb_direct_ssbo && P.wb_mapped) ? P.wb_mapped : P.wb_ptr;
+	cap = (P.wb_direct_ssbo && P.wb_mapped) ? P.wb_staging_cap : P.wb_ptr_cap;
+	if (base && (bytes == 1u || bytes == 2u || bytes == 4u) &&
+	    (uint64_t)offset + bytes <= cap)
+		memcpy(&v, base + offset, bytes);
 	return v;
 }
 
@@ -4071,12 +4124,14 @@ void CTIL_N(host_dx12p_get_wmem)(uint8_t *dst, uint32_t dst_off, uint64_t ea, ui
 void CTIL_N(host_dx12p_wb_to_wmem)(uint32_t wb_off, uint64_t ea, uint32_t bytes)
 {
 #ifdef CTIL_WMEM_SPAN_OK
+	const uint8_t *base = (P.wb_direct_ssbo && P.wb_mapped) ? P.wb_mapped : P.wb_ptr;
+	uint64_t cap = (P.wb_direct_ssbo && P.wb_mapped) ? P.wb_staging_cap : P.wb_ptr_cap;
 	const uint8_t *src;
 	uint8_t *dst;
 	uint32_t done = 0;
-	if (!P.wb_ptr || bytes == 0 || (uint64_t)wb_off + bytes > P.wb_ptr_cap)
+	if (!base || bytes == 0 || (uint64_t)wb_off + bytes > cap)
 		return;
-	src = (const uint8_t *)P.wb_ptr + wb_off;
+	src = base + wb_off;
 	dst = CTIL_N(wmem_span)(ea, bytes);
 	if (CTIL_WMEM_SPAN_OK(dst)) {
 		memcpy(dst, src, bytes);
@@ -4659,12 +4714,8 @@ void CTIL_N(host_dx12p_flush)(void)
 		return;
 	}
 	(void)lists;
-	val = ++P.next_fence_val;
-	P.slot_submit_seq[s] = dx12_enqueue_cl(P.cl, val);
-	P.slot_fence_val[s] = val;
-	if (P.wb_pending && P.wb_fence_val == 0)
-		P.wb_fence_val = val;
-	P.slot = (s + 1u) % DX12P_IN_FLIGHT;
+	(void)val;
+	(void)dx12_submit_closed_cl(s, P.wb_pending != 0);
 	CTIL_N(dx12_cmd_unlock)();
 }
 
@@ -4738,6 +4789,7 @@ int32_t CTIL_N(host_dx12p_read_image_rect)(uint32_t image, uint32_t x, uint32_t 
 	box.bottom = y + height;
 	box.back = 1;
 	flush_pending_barriers();
+	P.wb_direct_ssbo = 0;
 	ID3D12GraphicsCommandList_CopyTextureRegion(P.cl, &dst_loc, 0, 0, 0, &src_loc, &box);
 	transition_target(t, prev);
 
