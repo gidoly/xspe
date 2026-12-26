@@ -44,11 +44,12 @@ if(XSPE_MACHINE STREQUAL "vita")
     find_program(XSPE_PYTHON3 python3)
     # the machine's files without the recompiler's, whose plans are searched as they load
     set(vt_hookdecl_in ${XSPE_LISP})
-    list(FILTER vt_hookdecl_in EXCLUDE REGEX "/(src|gen)/rec/|/src/isel/(a32x86|recplans|guest-a32|x86vec|synth|stoke|search|egraph)")
+    list(FILTER vt_hookdecl_in EXCLUDE REGEX "/(src|gen)/rec/|/src/isel/(a32x86|recplans|guest-a32|x86vec|stoke|search|egraph)")
+    xspe_write_rsp("${CMAKE_CURRENT_BINARY_DIR}/vita_hookdecl.in.rsp" ${vt_hookdecl_in} ${PROJECT_SOURCE_DIR}/tests/os/orbis/hookdecl.lisp ${CMAKE_CURRENT_LIST_DIR}/hooklay.lisp)
     add_test(NAME vita_hookdecl
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/vita_hookdecl.rsp -DPYTHON=${XSPE_PYTHON3}
             -DIPCLIST=${PROJECT_SOURCE_DIR}/tools/ipclist/ipclist.py -DDIR=${PROJECT_SOURCE_DIR}/src/sys/vita/hle
-            "-DINPUT=${vt_hookdecl_in};${PROJECT_SOURCE_DIR}/tests/os/orbis/hookdecl.lisp;${CMAKE_CURRENT_LIST_DIR}/hooklay.lisp"
+            "-DINPUT=@${CMAKE_CURRENT_BINARY_DIR}/vita_hookdecl.in.rsp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR} -P ${PROJECT_SOURCE_DIR}/tests/os/orbis/hookdecl.cmake)
     set_tests_properties(vita_hookdecl PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)

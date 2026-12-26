@@ -12,11 +12,12 @@ if(XSPE_MACHINE STREQUAL "ps4" OR XSPE_MACHINE STREQUAL "ps5")
     endif()
     # the machine's files without the recompiler's, whose plans are searched as they load
     set(orbis_hookdecl_in ${XSPE_LISP})
-    list(FILTER orbis_hookdecl_in EXCLUDE REGEX "/src/rec/|/src/isel/(recplans|synth|stoke|search|egraph)")
+    list(FILTER orbis_hookdecl_in EXCLUDE REGEX "/src/rec/|/src/isel/(recplans|stoke|search|egraph)")
+    xspe_write_rsp("${CMAKE_CURRENT_BINARY_DIR}/orbis_hookdecl.in.rsp" ${orbis_hookdecl_in} ${CMAKE_CURRENT_LIST_DIR}/hookdecl.lisp)
     add_test(NAME orbis_hookdecl
         COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/orbis_hookdecl.rsp -DPYTHON=${XSPE_PYTHON3}
             -DIPCLIST=${PROJECT_SOURCE_DIR}/tools/ipclist/ipclist.py "-DDIR=${orbis_hle_dirs}"
-            "-DINPUT=${orbis_hookdecl_in};${CMAKE_CURRENT_LIST_DIR}/hookdecl.lisp"
+            "-DINPUT=@${CMAKE_CURRENT_BINARY_DIR}/orbis_hookdecl.in.rsp"
             -DOUT=${CMAKE_CURRENT_BINARY_DIR} -P ${CMAKE_CURRENT_LIST_DIR}/hookdecl.cmake)
     set_tests_properties(orbis_hookdecl PROPERTIES PASS_REGULAR_EXPRESSION "PASS")
     # the pad's solve onto the abstract HID state, its transform proved (hidpad.lisp)
