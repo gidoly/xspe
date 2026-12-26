@@ -423,7 +423,60 @@
                                      parts)))))
                        (funcall write (/ (second hw) 8) (first hw)
                                 (cond ((null parts) 0) ((null (cdr parts)) (car parts)) (t `(logior ,@parts))))))
-                   (texfmt-word-offsets host))))))
+                   (texfmt-word-offsets host)))))
+
+  (defun texfmt-byte-rd-form (buf off-var n o)
+    "little-endian N-byte (1, 2, 4, or 8) load from byte array BUF at (+ OFF-VAR O)"
+    (ecase n
+      (1 `(aref ,buf (+ ,off-var ,o)))
+      (2 `(logior (aref ,buf (+ ,off-var ,o)) (ash (aref ,buf (+ ,off-var ,(+ o 1))) 8)))
+      (4 `(logior (aref ,buf (+ ,off-var ,o)) (ash (aref ,buf (+ ,off-var ,(+ o 1))) 8)
+                  (ash (aref ,buf (+ ,off-var ,(+ o 2))) 16) (ash (aref ,buf (+ ,off-var ,(+ o 3))) 24)))
+      (8 `(logior (the u64 (logior (aref ,buf (+ ,off-var ,o)) (ash (aref ,buf (+ ,off-var ,(+ o 1))) 8)
+                                   (ash (aref ,buf (+ ,off-var ,(+ o 2))) 16) (ash (aref ,buf (+ ,off-var ,(+ o 3))) 24)))
+                  (ash (the u64 (logior (aref ,buf (+ ,off-var ,(+ o 4))) (ash (aref ,buf (+ ,off-var ,(+ o 5))) 8)
+                                        (ash (aref ,buf (+ ,off-var ,(+ o 6))) 16) (ash (aref ,buf (+ ,off-var ,(+ o 7))) 24))) 32)))))
+
+  (defun texfmt-byte-wr-form (buf off-var n o v)
+    "little-endian N-byte (1, 2, 4, or 8) store of V into byte array BUF at (+ OFF-VAR O)"
+    (ecase n
+      (1 `(setf (aref ,buf (+ ,off-var ,o)) (logand ,v #xFF)))
+      (2 (let ((v16 (gensym "V16")))
+           `(let ((,v16 ,v))
+              (declare (type u32 ,v16))
+              (setf (aref ,buf (+ ,off-var ,o)) (ldb (byte 8 0) ,v16)
+                    (aref ,buf (+ ,off-var ,(+ o 1))) (ldb (byte 8 8) ,v16)))))
+      (4 (let ((v32 (gensym "V32")))
+           `(let ((,v32 ,v))
+              (declare (type u32 ,v32))
+              (setf (aref ,buf (+ ,off-var ,o)) (ldb (byte 8 0) ,v32)
+                    (aref ,buf (+ ,off-var ,(+ o 1))) (ldb (byte 8 8) ,v32)
+                    (aref ,buf (+ ,off-var ,(+ o 2))) (ldb (byte 8 16) ,v32)
+                    (aref ,buf (+ ,off-var ,(+ o 3))) (ldb (byte 8 24) ,v32)))))
+      (8 (let ((v64 (gensym "V64")))
+           `(let ((,v64 ,v))
+              (declare (type u64 ,v64))
+              (setf (aref ,buf (+ ,off-var ,o)) (ldb (byte 8 0) ,v64)
+                    (aref ,buf (+ ,off-var ,(+ o 1))) (ldb (byte 8 8) ,v64)
+                    (aref ,buf (+ ,off-var ,(+ o 2))) (ldb (byte 8 16) ,v64)
+                    (aref ,buf (+ ,off-var ,(+ o 3))) (ldb (byte 8 24) ,v64)
+                    (aref ,buf (+ ,off-var ,(+ o 4))) (ldb (byte 8 32) ,v64)
+                    (aref ,buf (+ ,off-var ,(+ o 5))) (ldb (byte 8 40) ,v64)
+                    (aref ,buf (+ ,off-var ,(+ o 6))) (ldb (byte 8 48) ,v64)
+                    (aref ,buf (+ ,off-var ,(+ o 7))) (ldb (byte 8 56) ,v64)))))))
+
+  (defun texfmt-repack-span-form (guest plan count-var src-buf src-stride dst-buf dst-stride)
+    "emit a tight per-format loop repacking COUNT-VAR elements from SRC-BUF (stride SRC-STRIDE)
+     into DST-BUF (stride DST-STRIDE) with running byte offsets (zero per-element format switch)"
+    (let ((k (gensym "K")) (so (gensym "SO")) (do-v (gensym "DO")))
+      `(let ((,so 0) (,do-v 0))
+         (declare (type u32 ,so ,do-v))
+         (dotimes (,k ,count-var)
+           ,(texfmt-repack-form guest plan
+                                (lambda (n o) (texfmt-byte-rd-form src-buf so n o))
+                                (lambda (n o v) (texfmt-byte-wr-form dst-buf do-v n o v)))
+           (setq ,so (wrap 32 (+ ,so ,src-stride))
+                 ,do-v (wrap 32 (+ ,do-v ,dst-stride))))))))
 
 ;;; ---- the forms ------------------------------------------------------------------------------------
 

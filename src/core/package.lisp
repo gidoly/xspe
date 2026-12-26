@@ -225,7 +225,7 @@
     #:tf-block #:tf-channels #:tf-usage #:tf-host #:tf-props #:*texfmts* #:texfmt-register #:texfmt-find
     #:texfmt-fields #:texfmt-field #:texfmt-block-bytes #:texfmt-used-fields #:texfmt-plan #:texfmt-select
     #:texfmt-prefix-p #:texfmt-bridge-pairs #:define-texfmt-bridge #:define-texfmt-num-kind-fn #:define-texfmt-bytes-fn
-    #:texfmt-cost #:texfmt-swizzle #:texfmt-repack-form #:texfmt-widen #:texfmt-pack-rgb565 #:texfmt-pack-555-to-565
+    #:texfmt-cost #:texfmt-swizzle #:texfmt-repack-form #:texfmt-repack-span-form #:texfmt-widen #:texfmt-pack-rgb565 #:texfmt-pack-555-to-565
     #:texfmt-pack-rgba5551 #:texfmt-pack-abgr1555 #:texfmt-rgb565-to-rgba5551 #:texfmt-rgb565-to-abgr1555
     #:texfmt-pack-rgb888 #:texfmt-555-to-rgb24 #:texfmt-f16-f32-bits
     #:texfmt-rgba5551-to-rgba8 #:texfmt-rgba5551-to-rgba8-x2 #:texfmt-rgb565-to-rgba8 #:texfmt-rgb565-to-rgba8-x2

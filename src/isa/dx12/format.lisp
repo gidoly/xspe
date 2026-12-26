@@ -326,6 +326,19 @@
                           nil))
                    nil))
 
+(defmacro dx12-repack-span (code use count src-buf src-stride dst-buf dst-stride)
+  "repack COUNT elements of guest format CODE for USE from SRC-BUF to DST-BUF with format dispatch hoisted outside the loop"
+  (let ((c (gensym "N")) (sb (gensym "SB")) (ss (gensym "SS"))
+        (db (gensym "DB")) (ds (gensym "DS")))
+    `(let ((,c ,count) (,sb ,src-buf) (,ss ,src-stride) (,db ,dst-buf) (,ds ,dst-stride))
+       (declare (type u32 ,c ,ss ,ds))
+       (dx12-plan-case ,code ,use
+                       ,(lambda (g p)
+                          (if (eq (getf p :transform) :repack)
+                              (texfmt-repack-span-form g p c sb ss db ds)
+                              nil))
+                       nil))))
+
 (defmacro dx12-srgb-format (dxgiformat)
   "the sampled _SRGB sibling of DXGIFORMAT, 0 for none"
   `(case ,dxgiformat

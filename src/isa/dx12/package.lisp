@@ -17,7 +17,7 @@
     #:dx12-layout #:dx12-sizeof #:dx12-offsetof
     ;; DXGI formats as core texel formats (format.lisp)
     #:dx12-plan #:dx12-decode-plan #:dx12-guest-formats #:dx12-format-of #:dx12-format-transform
-    #:dx12-format-host-bytes #:dx12-texture-channel #:dx12-repack
+    #:dx12-format-host-bytes #:dx12-texture-channel #:dx12-repack #:dx12-repack-span
     #:dx12-decode-format-of #:dx12-decode-host-bytes #:dx12-decode-channel
     #:dx12-srgb-format #:dx12-depth-format-p #:dx12-vertex-format-align #:dx12-format-report
     ;; bump arena (arena.lisp)
