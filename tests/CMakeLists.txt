@@ -1894,6 +1894,14 @@ add_test(NAME lower_loopopts_c
         "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/loopopts.lisp"
         "-DMATCH=_host_mem_get\\(;_host_mem_put\\(;_be_word64\\(;_host_mem_read64\\("
         -P ${xspe_tests}/cmatch.cmake)
+# exact signed*unsigned multiply width, direct trap-free DOTIMES lowering, and static AREF bounds elision
+xspe_lower_test(range_bounds ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/range_bounds.lisp)
+add_test(NAME lower_range_bounds_c
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_range_bounds_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=range_bounds_c
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/range_bounds.lisp"
+        "-DMATCH=for \\(; \\(uint64_t\\)v_core__i_;_index\\("
+        "-DNOMATCH=_mul_s64x64\\("
+        -P ${xspe_tests}/cmatch.cmake)
 # independent loops (src/core/par.lisp): a tile loop on the resolute's workers, a leaf row loop in lanes, a leaf
 # loop alone, a loop of a count that is not a constant (split, or workers where the pool was not measured); the
 # sums as ECL's (lower_indep), and in the C the workers' calls and the lanes' pragma (lower_indep_c)
@@ -2321,7 +2329,7 @@ xspe_lower_test(rsx_hostdraw ${XSPE_CORE} ${XSPE_RSX} ${XSPE_RSX_HOST} ${CMAKE_C
 add_test(NAME lower_rsx_loopopts_c
     COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_rsx_loopopts_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=rsx_loopopts_c
         "-DINPUT=${XSPE_CORE};${XSPE_RSX};${CMAKE_CURRENT_SOURCE_DIR}/lower/rsx.lisp"
-        "-DMATCH=if \\(\\(\\(\\(uint64_t\\)\\(v_rsx__w_[0-9]+\\)\\) >> 0\\) & 1\\);uint32_t v_n_[0-9]+ = \\(\\(uint32_t\\)\\(v_n_[0-9]+\\)\\);"
+        "-DMATCH=if \\(\\(\\(\\(uint64_t\\)\\(v_rsx__w_[0-9]+\\)\\) >> 0\\) & 1\\);uint32_t dn[0-9]+ = \\(uint32_t\\)\\(v_n_[0-9]+\\);"
         -P ${xspe_tests}/cmatch.cmake)
 xspe_lower_test(texfmt ${XSPE_CORE} ${XSPE_RSX} ${XSPE_VK_PINNED} ${CMAKE_CURRENT_SOURCE_DIR}/lower/texfmt.lisp)
 # a 24-bit depth through a 32-bit float and back, every value (a D32 image for a D24 surface)
