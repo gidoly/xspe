@@ -1,36 +1,9 @@
 ;;;; handles.lisp - a GPU program's bindless texture handles traced back through its description.
 ;;;; SPDX-License-Identifier: GPL-3.0-or-later
-;;;;
-;;;; A texture instruction of a GPU program can name its texture by a handle in a register (a bindless
-;;;; handle: SM53's TEX.B, TLD.B, TXQ.B). The translator (spvxl.lisp, :track-handle) asks where that
-;;;; value came from, so that the presenter can read it at the draw: an immediate, a word of a constant
-;;;; bank, or the sum (or the OR) of two of these. DEFINE-HANDLE-TRACKER makes that function from the
-;;;; ISA's description, not from a decoder written again by hand: at build time, symexec (symexec.lisp)
-;;;; gives each instruction's writes of the general registers as expressions over its fields, the
-;;;; registers it reads, and the ISA's constant banks; each write's value is compiled into code over the
-;;;; tags below. At run time the tracker walks back from the texture instruction, as the hand-written
-;;;; trackers did (src/sys/nx/gpudraw.lisp before, src/isa/nvsass/sass128-host.lisp, src/sys/nx/gpupresent.lisp):
-;;;;
-;;;;   - in a block, from the last instruction before PC to the first: the first one whose description
-;;;;     writes the register gives the value; its guard must be 1 (an instruction that may not run
-;;;;     stops the walk), and a guard of 0 is an instruction that never runs, which writes nothing;
-;;;;   - at the start of a block, each predecessor (the structured CFG of gpuxlf.lisp) is walked, and
-;;;;     their tags must agree;
-;;;;   - an instruction whose writes the description does not say (a general register by an index that
-;;;;     is not a field expression, or a body symexec cannot follow) may write any register: the walk
-;;;;     stops with 0. So does a depth past 12, or a value the tags cannot hold.
-;;;;
-;;;; A value is compiled by its form: an expression of the fields (and of the word INSN) is a number;
-;;;; a read of a general register is the walk of that register from the instruction before; WRAP, +,
-;;;; LOGIOR, LOGAND, LOGXOR, LOGNOT, * and ASH of immediates are immediates (32 bits); + and LOGIOR of a
-;;;; constant word and an immediate or a second word are the combined tags (HTAG-COMBINE); a word of a
-;;;; constant bank array (:arrays, (AREF array (+ (* bank words) word))) is a bank tag; an IF on the
-;;;; fields chooses at run time. Any other form is 0: the handle is not resolved, and the translator
-;;;; refuses the texture, as it said before.
-;;;;
-;;;; The tags, one 64-bit word each (0: not resolved): bit 63 set; bits 62-60 the mode: 1 the word OFF1
-;;;; of bank BANK1, 2 two words combined by OP (bit 59: 0 OR, 1 ADD), 3 the 32-bit immediate IMM, 4 a
-;;;; word combined with IMM; bits 4-0 BANK1, 18-5 OFF1, 24-20 BANK2, 38-25 OFF2, or 51-20 IMM.
+;;;; DEFINE-HANDLE-TRACKER derives a bindless handle tracker from an ISA's symexec writes.
+;;;; Tags (u64, 0=unresolved): bit 63=1, bits 62..60 mode: 1 bank word, 2 two words (op bit 59, masks bits 58..57),
+;;;; 3 imm32, 4 word+imm (op bit 59, masks bits 58..57), 5 masked word (w & imm32),
+;;;; 6 three-word a|(b&c) (3*19 bits 0..56 + mask1 bit 57).
 
 (in-package :isel)
 
@@ -39,106 +12,7 @@
             htag-make htag-mode htag-op htag-bank1 htag-off1 htag-bank2 htag-off2 htag-imm htag-combine)
           :isel))
 
-;;; ---- the tags, at run time --------------------------------------------------------------------------
-
-(defun htag-make (mode op bank1 off1 bank2 off2 imm)
-  "the tag of MODE (1 a bank word, 2 two words by OP, 3 the immediate IMM, 4 a word and IMM by OP)"
-  (declare (type (unsigned-byte 8) mode op bank1 bank2)
-           (type (unsigned-byte 32) off1 off2 imm))
-  (logior (ash 1 63)
-          (ash (logand mode 7) 60)
-          (ash (logand op 1) 59)
-          (logand bank1 31)
-          (ash (logand off1 #x3FFF) 5)
-          (if (or (= mode 3) (= mode 4))
-              (ash (logand imm #xFFFFFFFF) 20)
-              (logior (ash (logand bank2 31) 20) (ash (logand off2 #x3FFF) 25)))))
-
-(defun htag-mode (tag) (declare (type (unsigned-byte 64) tag)) (ldb (byte 3 60) tag))
-(defun htag-op (tag) (declare (type (unsigned-byte 64) tag)) (ldb (byte 1 59) tag))
-(defun htag-bank1 (tag) (declare (type (unsigned-byte 64) tag)) (ldb (byte 5 0) tag))
-(defun htag-off1 (tag) (declare (type (unsigned-byte 64) tag)) (ldb (byte 14 5) tag))
-(defun htag-bank2 (tag) (declare (type (unsigned-byte 64) tag)) (ldb (byte 5 20) tag))
-(defun htag-off2 (tag) (declare (type (unsigned-byte 64) tag)) (ldb (byte 14 25) tag))
-(defun htag-imm (tag) (declare (type (unsigned-byte 64) tag)) (ldb (byte 32 20) tag))
-
-(defun htag-of (v)
-  "the immediate tag of the value V (its low 32 bits)"
-  (declare (type (unsigned-byte 64) v))
-  (htag-make 3 0 0 0 0 0 (logand v #xFFFFFFFF)))
-
-(defun htag-imm-p (tag)
-  "is TAG an immediate?"
-  (declare (type (unsigned-byte 64) tag))
-  (and (/= tag 0) (= (htag-mode tag) 3)))
-
-(defun htag-combine (op t1 t2)
-  "the tags T1 and T2 combined by OP (0 OR, 1 ADD), 0 when no tag holds the result"
-  (declare (type (unsigned-byte 8) op) (type (unsigned-byte 64) t1 t2))
-  (when (or (= t1 0) (= t2 0)) (return-from htag-combine 0))
-  (let ((m1 (htag-mode t1)) (m2 (htag-mode t2)))
-    (declare (type (unsigned-byte 8) m1 m2))
-    (when (and (= m1 3) (= m2 3))
-      (let* ((a (htag-imm t1)) (b (htag-imm t2))
-             (v (logand (if (= op 0) (logior a b) (+ a b)) #xFFFFFFFF)))
-        (declare (type (unsigned-byte 32) a b v))
-        (return-from htag-combine (htag-make 3 0 0 0 0 0 v))))
-    (when (and (= m2 3) (= (htag-imm t2) 0)) (return-from htag-combine t1))
-    (when (and (= m1 3) (= (htag-imm t1) 0)) (return-from htag-combine t2))
-    (when (and (= m1 3) (/= m2 3))
-      (let ((tmp t1)) (setq t1 t2 t2 tmp m1 m2 m2 3)))
-    (cond ((and (= m1 1) (= m2 1))
-           (htag-make 2 op (htag-bank1 t1) (htag-off1 t1) (htag-bank1 t2) (htag-off1 t2) 0))
-          ((and (= m1 1) (= m2 3))
-           (htag-make 4 op (htag-bank1 t1) (htag-off1 t1) 0 0 (htag-imm t2)))
-          ((and (= m1 4) (= m2 3) (= (htag-op t1) op))
-           (let* ((a (htag-imm t1)) (b (htag-imm t2))
-                  (v (logand (if (= op 0) (logior a b) (+ a b)) #xFFFFFFFF)))
-             (declare (type (unsigned-byte 32) a b v))
-             (htag-make 4 op (htag-bank1 t1) (htag-off1 t1) 0 0 v)))
-          (t 0))))
-
-(defun htag-imm-op (op t1 t2)
-  "the immediate of OP (0 AND, 1 XOR, 2 MUL) on the immediates T1 and T2, else 0"
-  (declare (type (unsigned-byte 8) op) (type (unsigned-byte 64) t1 t2))
-  (if (and (htag-imm-p t1) (htag-imm-p t2))
-      (let ((a (htag-imm t1)) (b (htag-imm t2)))
-        (declare (type (unsigned-byte 32) a b))
-        (htag-of (case op (0 (logand a b)) (1 (logxor a b)) (t (logand (* a b) #xFFFFFFFF)))))
-      0))
-
-(defun htag-shift (t1 n)
-  "the immediate T1 shifted by N bits (left where N > 0), else 0"
-  (declare (type (unsigned-byte 64) t1) (type (signed-byte 32) n))
-  (if (htag-imm-p t1)
-      (let ((a (htag-imm t1)))
-        (declare (type (unsigned-byte 32) a))
-        (cond ((>= n 32) (htag-of 0))
-              ((<= n -32) (htag-of 0))
-              ((>= n 0) (htag-of (logand (ash a n) #xFFFFFFFF)))
-              (t (htag-of (ash a n)))))
-      0))
-
-(defun htag-wrap (t1 n)
-  "the tag T1 cut to N bits: itself where N is 32 or more, an immediate's low N bits, else 0"
-  (declare (type (unsigned-byte 64) t1) (type (unsigned-byte 8) n))
-  (cond ((= t1 0) 0)
-        ((>= n 32) t1)
-        ((htag-imm-p t1) (htag-of (logand (htag-imm t1) (- (ash 1 n) 1))))
-        (t 0)))
-
-(defun htag-not (t1)
-  "the immediate T1's 32-bit complement, else 0"
-  (declare (type (unsigned-byte 64) t1))
-  (if (htag-imm-p t1) (htag-of (logand (lognot (htag-imm t1)) #xFFFFFFFF)) 0))
-
-(defun htag-word (ix words)
-  "the tag of word IX of a bank array of WORDS words a bank, 0 past bank 31 or past 14 bits"
-  (declare (type (unsigned-byte 64) ix) (type (unsigned-byte 32) words))
-  (let ((bank (floor ix words)) (off (mod ix words)))
-    (if (and (< bank 32) (< off 16384))
-        (htag-make 1 0 bank off 0 0 0)
-        0)))
+;;; ---- the tags live in src/core/gfx/gfx.lisp (re-exported above) ----------------------------------
 
 ;;; ---- the tracker, made at build time -------------------------------------------------------------
 
@@ -172,6 +46,22 @@
      that register's walk from the instruction before; ARRAYS: ((array words) ...), the constant banks"
     (labels ((c (y) (htrack-compile y fields arrays walk))
              (tag (y) (multiple-value-bind (f k) (c y) (and f (htrack-tag f k))))
+             (or2 (e) (and (consp e) (eq (car e) 'logior) (= (length e) 3)))
+             (mterm (e) (and (consp e) (eq (car e) 'logand) (= (length e) 3) (consp (second e)) (eq (car (second e)) 'wrap)
+                             (consp (third e)) (eq (car (third e)) 'logand) (consp (second (third e))) (eq (car (second (third e))) 'logand)))
+             (lut3-match (e)
+               (when (and (or2 e) (or2 (second e)) (or2 (third e))
+                          (or2 (second (second e))) (or2 (third (second e))) (or2 (second (third e))) (or2 (third (third e))))
+                 (let ((m0 (second (second (second e)))) (m7 (third (third (third e)))))
+                   (when (and (mterm m0) (mterm m7))
+                     (let* ((a (second (second (third m7)))) (b (third (second (third m7)))) (c (third (third m7)))
+                            (s7 (third (second m7))) (lut-ash (and (consp s7) (eq (car s7) '-) (consp (third s7)) (eq (car (third s7)) 'logand) (second (third s7)))))
+                       (when (and (consp lut-ash) (eq (car lut-ash) 'ash) (eql (third lut-ash) -7)
+                                  (htrack-static-p (second lut-ash) fields)
+                                  (equal (second (second (third m0))) `(wrap 32 (lognot ,a)))
+                                  (equal (third (second (third m0))) `(wrap 32 (lognot ,b)))
+                                  (equal (third (third m0)) `(wrap 32 (lognot ,c))))
+                         (values (second lut-ash) a b c)))))))
              (fold (op args)
                ;; + and LOGIOR, two at a time
                (let ((acc nil) (acc-kind nil))
@@ -192,45 +82,32 @@
         ((and (eq (car x) :reg) (= (length x) 2) (htrack-static-p (second x) fields))
          (values (funcall walk (second x)) :tag))
         ((and (eq (car x) 'wrap) (= (length x) 3) (integerp (second x)))
-         (let ((f (tag (third x))))
-           (cond ((null f) nil)
-                 ((eql f 0) (values 0 :tag))
-                 (t (values `(htag-wrap ,f ,(second x)) :tag)))))
+         (let ((f (tag (third x)))) (cond ((null f) nil) ((eql f 0) (values 0 :tag)) (t (values `(htag-wrap ,f ,(second x)) :tag)))))
         ((and (eq (car x) '+) (cdr x)) (fold 1 (cdr x)))
-        ((and (eq (car x) 'logior) (cdr x)) (fold 0 (cdr x)))
+        ((and (eq (car x) 'logior) (cdr x))
+         (multiple-value-bind (lut a b c) (lut3-match x)
+           (if lut
+               (let ((ta (tag a)) (tb (tag b)) (tc (tag c)))
+                 (if (and ta tb tc) (values `(htag-lut3 ,lut ,ta ,tb ,tc) :tag) nil))
+               (fold 0 (cdr x)))))
         ((and (member (car x) '(logand logxor *)) (= (length x) 3))
          (let ((a (tag (second x))) (b (tag (third x))))
-           (cond ((or (null a) (null b)) nil)
-                 ((or (eql a 0) (eql b 0)) (values 0 :tag))
+           (cond ((or (null a) (null b)) nil) ((or (eql a 0) (eql b 0)) (values 0 :tag))
                  (t (values `(htag-imm-op ,(case (car x) (logand 0) (logxor 1) (t 2)) ,a ,b) :tag)))))
         ((and (eq (car x) 'lognot) (= (length x) 2))
-         (let ((a (tag (second x))))
-           (cond ((null a) nil)
-                 ((eql a 0) (values 0 :tag))
-                 (t (values `(htag-not ,a) :tag)))))
+         (let ((a (tag (second x)))) (cond ((null a) nil) ((eql a 0) (values 0 :tag)) (t (values `(htag-not ,a) :tag)))))
         ((and (eq (car x) 'ash) (= (length x) 3) (htrack-static-p (third x) fields))
-         (let ((a (tag (second x))))
-           (cond ((null a) nil)
-                 ((eql a 0) (values 0 :tag))
-                 (t (values `(htag-shift ,a ,(third x)) :tag)))))
+         (let ((a (tag (second x)))) (cond ((null a) nil) ((eql a 0) (values 0 :tag)) (t (values `(htag-shift ,a ,(third x)) :tag)))))
         ((and (eq (car x) 'if) (<= 3 (length x) 4) (htrack-static-p (second x) fields))
          (multiple-value-bind (fa ka) (c (third x))
            (multiple-value-bind (fb kb) (c (fourth x))
              (cond ((and (null fa) (null fb)) nil)
-                   ((and (eq ka :int) (eq kb :int))
-                    (if (equal fa fb)
-                        (values fa :int)
-                        (values `(if ,(second x) ,fa ,fb) :int)))
-                   (t (let ((ta (if fa (htrack-tag fa ka) 0))
-                            (tb (if fb (htrack-tag fb kb) 0)))
-                        (if (equal ta tb)
-                            (values ta :tag)
-                            (values `(if ,(second x) ,ta ,tb) :tag))))))))
+                   ((and (eq ka :int) (eq kb :int)) (if (equal fa fb) (values fa :int) (values `(if ,(second x) ,fa ,fb) :int)))
+                   (t (let ((ta (if fa (htrack-tag fa ka) 0)) (tb (if fb (htrack-tag fb kb) 0)))
+                        (if (equal ta tb) (values ta :tag) (values `(if ,(second x) ,ta ,tb) :tag))))))))
         ((and (eq (car x) 'aref) (= (length x) 3) (assoc (second x) arrays))
          (let ((ix (tag (third x))) (words (second (assoc (second x) arrays))))
-           (and ix (values `(let ((tg ,ix))
-                              (if (htag-imm-p tg) (htag-word (htag-imm tg) ,words) 0))
-                           :tag))))
+           (and ix (values `(let ((tg ,ix)) (if (htag-imm-p tg) (htag-word (htag-imm tg) ,words) 0)) :tag))))
         (t nil))))
 
   (defun htrack-writes (insn)

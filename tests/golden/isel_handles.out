@@ -27,4 +27,13 @@ not written: not resolved: 0000000000000000
 RZ: not resolved: 0000000000000000
 two predecessors that agree: B000000000500000
 two predecessors that differ: not resolved: 0000000000000000
+lop32i and 0xfffff: mode 5 masked word: D00000FFFFF2B820
+lop3-c 0xf8: (c[0][0x15c1] & 0xfffff) | (c[1][0] & c[0][0x15c0]): E2AE0000000AB820
+lop3-r 0xea: c | (a & b) with immediate mask: A2000000082000A2
+lop3-r 0xec: b | (a & c) with masked word: A40000000A200082
+lop3-r 0xe4: bitwise mux with 0xfffff: A60000000A200082
+lop3-r 0xd8: bitwise mux with 0xfff00000: A60000000A200082
+lop3-r 0xca: bitwise mux with 0xfffff: A60000000A200082
+lop3-r 0xb8: bitwise mux with 0xfff00000: A60000000A200082
+lop3-r all immediates (lut 0x96 = a^b^c): B000000E2CB00000
 [exit 0]

@@ -231,6 +231,9 @@
 
 ;; Constant buffers: bind VS bank 1 at +cb-vs+ (256B) and FS bank 2 at +cb-fs+ (256B)
 (gput (+ +cb-vs+ 8) #x00300005)   ; word 2: tic=5, tsc=3
+(gput (+ +cb-vs+ 16) #xDEA00005)  ; word 4: w1 (top 12 bits dirty, low 20 bits = 5)
+(gput (+ +cb-vs+ 20) #x0030BEEF)  ; word 5: w2 (top 12 bits = 3, low 20 bits dirty)
+(gput (+ +cb-vs+ 24) #xFFF00000)  ; word 6: w3 (top-12-bit mask)
 (gput (+ +cb-fs+ 12) #x00100002)  ; word 3: tic=2, tsc=1
 (emit-reg (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-constant-buffer-selector-a) 256)
 (emit-reg (dev.gpu.nvgpu:mxr :3d dev.gpu.nvgpu::set-constant-buffer-selector-b) 0)
@@ -426,7 +429,18 @@
   (chk "cbuf-vs" (= (mxgfx-eval-bindless *g* (gfx-code shade-stage vertex) t-vs) #x00300005))
   (chk "cbuf-fs" (= (mxgfx-eval-bindless *g* (gfx-code shade-stage fragment) t-fs) #x00100002))
   (chk "btag-or" (= (mxgfx-eval-bindless *g* (gfx-code shade-stage vertex) t-or) #x00300015))
-  (chk "btag-add" (= (mxgfx-eval-bindless *g* (gfx-code shade-stage fragment) t-add) #x00100012)))
+  (chk "btag-add" (= (mxgfx-eval-bindless *g* (gfx-code shade-stage fragment) t-add) #x00100012))
+  ;; mode 5 (masked word), masked mode 2/4, and mode 6 (3-word a|(b&c))
+  (let* ((t-m5 (mxgfx-btag-make 5 0 1 2 0 0 #x000FFFFF))
+         (t-m2 (logior (ash 3 57) (mxgfx-btag-make 2 0 1 4 1 5 0)))
+         (t-m4 (logior (ash 2 57) (mxgfx-btag-make 4 0 1 2 0 0 #x00500000)))
+         (t-m6-m1 (core:htag-make3 1 1 4 1 5 1 6))
+         (t-m6-m0 (core:htag-make3 0 1 4 1 5 1 6)))
+    (chk "btag-mode5" (= (mxgfx-eval-bindless *g* (gfx-code shade-stage vertex) t-m5) #x00000005))
+    (chk "btag-mode2-masked" (= (mxgfx-eval-bindless *g* (gfx-code shade-stage vertex) t-m2) #x00300005))
+    (chk "btag-mode4-masked" (= (mxgfx-eval-bindless *g* (gfx-code shade-stage vertex) t-m4) #x00500005))
+    (chk "btag-mode6-m1" (= (mxgfx-eval-bindless *g* (gfx-code shade-stage vertex) t-m6-m1) #x00300005))
+    (chk "btag-mode6-m0" (= (mxgfx-eval-bindless *g* (gfx-code shade-stage vertex) t-m6-m0) #xDEB00005))))
 
 ;; Mip block-height/depth shrinking & target span
 (chk "mip-bh" (and (= (mxgfx-mip-bh 4 256 0) 4) (= (mxgfx-mip-bh 4 32 1) 2) (= (mxgfx-mip-bh 4 4 2) 0)))

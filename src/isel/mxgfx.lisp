@@ -831,15 +831,11 @@
 ;;; ---- bindless texture handle descriptors & constant-buffer evaluation ------------------------------
 
 (defun mxgfx-btag-make (mode op bank1 off1 bank2 off2 imm)
-  "Encode a bindless texture handle descriptor into u64: bit 63=1, 60..62 mode, 59 op, 0..18 bank1|off1, 20..51."
-  (declare (type (unsigned-byte 8) mode op bank1 bank2)
-           (type (unsigned-byte 32) off1 off2 imm))
-  (logior (ash 1 63)
-          (ash (logand mode 7) 60)
-          (ash (logand op 1) 59)
-          (logand bank1 31)
-          (ash (logand off1 #x3FFF) 5)
-          (if (or (= mode 3) (= mode 4))
+  "Encode a bindless handle descriptor into u64: bit 63=1, 60..62 mode, 59 op, 0..18 bank1|off1, 20..51."
+  (declare (type (unsigned-byte 8) mode op bank1 bank2) (type (unsigned-byte 32) off1 off2 imm))
+  (logior (ash 1 63) (ash (logand mode 7) 60) (ash (logand op 1) 59)
+          (logand bank1 31) (ash (logand off1 #x3FFF) 5)
+          (if (or (= mode 3) (= mode 4) (= mode 5))
               (ash (logand imm #xFFFFFFFF) 20)
               (logior (ash (logand bank2 31) 20) (ash (logand off2 #x3FFF) 25)))))
 
@@ -850,34 +846,14 @@
 (defun mxgfx-btag-bank2 (tag) (declare (type (unsigned-byte 64) tag)) (ldb (byte 5 20) tag))
 (defun mxgfx-btag-off2 (tag) (declare (type (unsigned-byte 64) tag)) (ldb (byte 14 25) tag))
 (defun mxgfx-btag-imm (tag) (declare (type (unsigned-byte 64) tag)) (ldb (byte 32 20) tag))
-
 (defun mxgfx-btag-apply (op a b)
-  "Apply bindless handle combine OP (0 OR, 1 ADD) over 32-bit operands A and B."
   (declare (type (unsigned-byte 8) op) (type (unsigned-byte 32) a b))
   (logand (if (= op 0) (logior a b) (+ a b)) #xFFFFFFFF))
 
 (defun mxgfx-combine-tags (op t1 t2)
   "Combine two bindless handle tags T1 and T2 by OP (0 OR, 1 ADD), returning 0 when unrepresentable."
   (declare (type (unsigned-byte 8) op) (type (unsigned-byte 64) t1 t2))
-  (when (or (= t1 0) (= t2 0)) (return-from mxgfx-combine-tags 0))
-  (let ((m1 (mxgfx-btag-mode t1)) (m2 (mxgfx-btag-mode t2)))
-    (declare (type (unsigned-byte 8) m1 m2))
-    (when (and (= m1 3) (= m2 3))
-      (return-from mxgfx-combine-tags
-        (mxgfx-btag-make 3 0 0 0 0 0 (mxgfx-btag-apply op (mxgfx-btag-imm t1) (mxgfx-btag-imm t2)))))
-    (when (and (= m2 3) (= (mxgfx-btag-imm t2) 0)) (return-from mxgfx-combine-tags t1))
-    (when (and (= m1 3) (= (mxgfx-btag-imm t1) 0)) (return-from mxgfx-combine-tags t2))
-    (when (and (= m1 3) (/= m2 3))
-      (let ((tmp t1)) (setq t1 t2 t2 tmp m1 m2 m2 3)))
-    (cond ((and (= m1 1) (= m2 1))
-           (mxgfx-btag-make 2 op (mxgfx-btag-bank1 t1) (mxgfx-btag-off1 t1)
-                            (mxgfx-btag-bank1 t2) (mxgfx-btag-off1 t2) 0))
-          ((and (= m1 1) (= m2 3))
-           (mxgfx-btag-make 4 op (mxgfx-btag-bank1 t1) (mxgfx-btag-off1 t1) 0 0 (mxgfx-btag-imm t2)))
-          ((and (= m1 4) (= m2 3) (= (mxgfx-btag-op t1) op))
-           (mxgfx-btag-make 4 op (mxgfx-btag-bank1 t1) (mxgfx-btag-off1 t1) 0 0
-                            (mxgfx-btag-apply op (mxgfx-btag-imm t1) (mxgfx-btag-imm t2))))
-          (t 0))))
+  (core:htag-combine op t1 t2))
 
 (defun mxgfx-stage-cbuf-group (stage)
   "Maxwell bind-group index (0..4) for canonical core:gfx shade-stage STAGE."
@@ -904,20 +880,29 @@
 (defun mxgfx-eval-bindless (gfx stage tag)
   "Evaluate bindless handle descriptor TAG against GFX's bound constant buffers -> u32 handle."
   (declare (type gfx gfx) (type (unsigned-byte 32) stage) (type (unsigned-byte 64) tag))
-  (let ((mode (mxgfx-btag-mode tag))
-        (op (mxgfx-btag-op tag)))
+  (let ((mode (mxgfx-btag-mode tag)) (op (mxgfx-btag-op tag)))
     (declare (type (unsigned-byte 8) mode op))
-    (cond ((= mode 1)
-           (mxgfx-cbuf-word gfx stage (mxgfx-btag-bank1 tag) (mxgfx-btag-off1 tag)))
-          ((or (= mode 2) (= mode 4))
-           (mxgfx-btag-apply
-            op
-            (mxgfx-cbuf-word gfx stage (mxgfx-btag-bank1 tag) (mxgfx-btag-off1 tag))
-            (if (= mode 2)
-                (mxgfx-cbuf-word gfx stage (mxgfx-btag-bank2 tag) (mxgfx-btag-off2 tag))
-                (mxgfx-btag-imm tag))))
-          ((= mode 3)
-           (mxgfx-btag-imm tag))
+    (cond ((= mode 1) (mxgfx-cbuf-word gfx stage (mxgfx-btag-bank1 tag) (mxgfx-btag-off1 tag)))
+          ((= mode 2)
+           (let ((w1 (mxgfx-cbuf-word gfx stage (mxgfx-btag-bank1 tag) (mxgfx-btag-off1 tag)))
+                 (w2 (mxgfx-cbuf-word gfx stage (mxgfx-btag-bank2 tag) (mxgfx-btag-off2 tag))))
+             (declare (type (unsigned-byte 32) w1 w2))
+             (mxgfx-btag-apply op (if (logbitp 58 tag) (logand w1 #xFFFFF) w1)
+                               (if (logbitp 57 tag) (logand w2 #xFFF00000) w2))))
+          ((= mode 3) (mxgfx-btag-imm tag))
+          ((= mode 4)
+           (let ((w1 (mxgfx-cbuf-word gfx stage (mxgfx-btag-bank1 tag) (mxgfx-btag-off1 tag))))
+             (declare (type (unsigned-byte 32) w1))
+             (mxgfx-btag-apply op (cond ((logbitp 58 tag) (logand w1 #xFFFFF))
+                                        ((logbitp 57 tag) (logand w1 #xFFF00000)) (t w1))
+                               (mxgfx-btag-imm tag))))
+          ((= mode 5) (logand (mxgfx-cbuf-word gfx stage (mxgfx-btag-bank1 tag) (mxgfx-btag-off1 tag)) (mxgfx-btag-imm tag)))
+          ((= mode 6)
+           (let ((w1 (mxgfx-cbuf-word gfx stage (ldb (byte 5 0) tag) (ldb (byte 14 5) tag)))
+                 (w2 (mxgfx-cbuf-word gfx stage (ldb (byte 5 19) tag) (ldb (byte 14 24) tag)))
+                 (w3 (mxgfx-cbuf-word gfx stage (ldb (byte 5 38) tag) (ldb (byte 14 43) tag))))
+             (declare (type (unsigned-byte 32) w1 w2 w3))
+             (logior (if (logbitp 57 tag) (logand w1 #xFFFFF) w1) (logand w2 w3))))
           (t 0))))
 
 ;;; ---- block-linear mip geometry & program hashing ---------------------------------------------------
