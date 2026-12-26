@@ -92,13 +92,36 @@ static struct {
 
 static uint64_t hf_now(void)
 {
-	static LARGE_INTEGER freq;
+	static int qpc_ready;
+	static uint64_t freq_cached, ns_mul;
+	uint64_t f, mul, ticks;
 	LARGE_INTEGER now;
-	if (freq.QuadPart == 0)
-		QueryPerformanceFrequency(&freq);
+	if (__builtin_expect(__atomic_load_n(&qpc_ready, __ATOMIC_ACQUIRE) != 2, 0)) {
+		int expected = 0;
+		if (__atomic_compare_exchange_n(&qpc_ready, &expected, 1, 0,
+		                                __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+			LARGE_INTEGER freq;
+			QueryPerformanceFrequency(&freq);
+			f = (uint64_t)freq.QuadPart;
+			mul = (f != 0 && (1000000000ull % f) == 0) ? (1000000000ull / f) : 0;
+			freq_cached = f;
+			ns_mul = mul;
+			__atomic_store_n(&qpc_ready, 2, __ATOMIC_RELEASE);
+		} else {
+			while (__atomic_load_n(&qpc_ready, __ATOMIC_ACQUIRE) != 2)
+				Sleep(0);
+		}
+	}
+	f = freq_cached;
+	mul = ns_mul;
+	if (__builtin_expect(f == 0, 0))
+		return 0;
 	QueryPerformanceCounter(&now);
-	return (uint64_t)(now.QuadPart / freq.QuadPart) * 1000000000ull +
-	       (uint64_t)(now.QuadPart % freq.QuadPart) * 1000000000ull / (uint64_t)freq.QuadPart;
+	ticks = (uint64_t)now.QuadPart;
+	if (__builtin_expect(mul != 0, 1))
+		return ticks * mul;
+	return (ticks / f) * 1000000000ull +
+	       (ticks % f) * 1000000000ull / f;
 }
 
 /* ---- the presenters' side ---- */

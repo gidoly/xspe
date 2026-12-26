@@ -263,13 +263,36 @@ static int crtc_refused;
 
 static uint64_t qpc_to_ns(LONGLONG qpc)
 {
-	static LARGE_INTEGER f;
+	static int qpc_ready;
+	static uint64_t freq_cached, ns_mul;
+	uint64_t f, mul, ticks;
 	if (qpc <= 0)
 		return 0;
-	if (!f.QuadPart)
-		QueryPerformanceFrequency(&f);
-	return (uint64_t)(qpc / f.QuadPart) * 1000000000ull +
-	       (uint64_t)(qpc % f.QuadPart) * 1000000000ull / (uint64_t)f.QuadPart;
+	if (__builtin_expect(__atomic_load_n(&qpc_ready, __ATOMIC_ACQUIRE) != 2, 0)) {
+		int expected = 0;
+		if (__atomic_compare_exchange_n(&qpc_ready, &expected, 1, 0,
+		                                __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+			LARGE_INTEGER freq;
+			QueryPerformanceFrequency(&freq);
+			f = (uint64_t)freq.QuadPart;
+			mul = (f != 0 && (1000000000ull % f) == 0) ? (1000000000ull / f) : 0;
+			freq_cached = f;
+			ns_mul = mul;
+			__atomic_store_n(&qpc_ready, 2, __ATOMIC_RELEASE);
+		} else {
+			while (__atomic_load_n(&qpc_ready, __ATOMIC_ACQUIRE) != 2)
+				Sleep(0);
+		}
+	}
+	f = freq_cached;
+	mul = ns_mul;
+	if (__builtin_expect(f == 0, 0))
+		return 0;
+	ticks = (uint64_t)qpc;
+	if (__builtin_expect(mul != 0, 1))
+		return ticks * mul;
+	return (ticks / f) * 1000000000ull +
+	       (ticks % f) * 1000000000ull / f;
 }
 
 uint64_t CTIL_N(win_now_ns)(void)

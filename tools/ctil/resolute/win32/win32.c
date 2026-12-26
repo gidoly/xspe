@@ -693,15 +693,139 @@ static int setting_word(const char *name, const char *v, const char *word, int *
 
 static int64_t guest_clock_shift_ns;
 
+static int qpc_ready; /* 0 = uninit, 1 = initing, 2 = ready */
+static uint64_t qpc_freq_cached;
+static uint64_t qpc_ns_mul;
+
+static uint64_t mono_ns_qpc(void)
+{
+	uint64_t f, mul, ticks;
+	LARGE_INTEGER now;
+	if (__builtin_expect(__atomic_load_n(&qpc_ready, __ATOMIC_ACQUIRE) != 2, 0)) {
+		int expected = 0;
+		if (__atomic_compare_exchange_n(&qpc_ready, &expected, 1, 0,
+		                                __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+			LARGE_INTEGER freq;
+			QueryPerformanceFrequency(&freq);
+			f = (uint64_t)freq.QuadPart;
+			mul = (f != 0 && (UINT64_C(1000000000) % f) == 0) ? (UINT64_C(1000000000) / f) : 0;
+			qpc_freq_cached = f;
+			qpc_ns_mul = mul;
+			__atomic_store_n(&qpc_ready, 2, __ATOMIC_RELEASE);
+		} else {
+			while (__atomic_load_n(&qpc_ready, __ATOMIC_ACQUIRE) != 2)
+				Sleep(0);
+		}
+	}
+	f = qpc_freq_cached;
+	mul = qpc_ns_mul;
+	if (__builtin_expect(f == 0, 0))
+		return 0;
+	QueryPerformanceCounter(&now);
+	ticks = (uint64_t)now.QuadPart;
+	if (__builtin_expect(mul != 0, 1))
+		return ticks * mul;
+	return (ticks / f) * UINT64_C(1000000000) +
+	       (ticks % f) * UINT64_C(1000000000) / f;
+}
+
+#if defined(__x86_64__) && defined(__SIZEOF_INT128__) && !defined(CTIL_WIN32_9X)
+static INIT_ONCE host_tsc_once = INIT_ONCE_STATIC_INIT;
+static int host_tsc_state; /* 0 = uninit, 1 = calibrated invariant TSC, 2 = QPC fallback */
+static uint64_t host_tsc_hz;
+static uint64_t host_tsc_base;
+static uint64_t host_qpc_base_ns;
+static uint64_t host_tsc_ns_mul; /* Q32: floor((10^9 << 32) / host_tsc_hz) */
+
+static void host_tsc_qpc_sample(uint64_t *tsc_out, uint64_t *ns_out)
+{
+	uint64_t best_span = UINT64_MAX;
+	uint64_t best_tsc = 0, best_ns = 0;
+	int i;
+	for (i = 0; i < 3; i++) {
+		uint64_t k_lo, k_hi, ns, span;
+		_mm_lfence();
+		k_lo = __rdtsc();
+		ns = mono_ns_qpc();
+		_mm_lfence();
+		k_hi = __rdtsc();
+		span = k_hi - k_lo;
+		if (span < best_span) {
+			best_span = span;
+			best_tsc = k_lo + (span >> 1);
+			best_ns = ns;
+		}
+	}
+	*tsc_out = best_tsc;
+	*ns_out = best_ns;
+}
+
+static BOOL CALLBACK host_tsc_calibrate_cb(PINIT_ONCE once, PVOID param, PVOID *ctx)
+{
+	unsigned a, b, c, d;
+	uint64_t hz = 0, k0 = 0, t0 = 0, k1 = 0, t1 = 0;
+	int anchored = 0;
+	(void)once; (void)param; (void)ctx;
+	if (!__get_cpuid(0x80000007u, &a, &b, &c, &d) || !(d & (1u << 8))) {
+		__atomic_store_n(&host_tsc_state, 2, __ATOMIC_RELEASE);
+		return TRUE;
+	}
+	if (__get_cpuid(0x15u, &a, &b, &c, &d) && a != 0 && b != 0 && c != 0) {
+		uint64_t cand = ((uint64_t)c * (uint64_t)b) / (uint64_t)a;
+		if (cand >= UINT64_C(100000000) && cand <= UINT64_C(20000000000))
+			hz = cand;
+	}
+	if (hz == 0) {
+		host_tsc_qpc_sample(&k0, &t0);
+		Sleep(10);
+		host_tsc_qpc_sample(&k1, &t1);
+		if (t1 > t0 && k1 > k0 && (t1 - t0) >= UINT64_C(1000000)) {
+			__extension__ unsigned __int128 num =
+				(unsigned __int128)(k1 - k0) * UINT64_C(1000000000);
+			uint64_t cand = (uint64_t)(num / (t1 - t0));
+			if (cand >= UINT64_C(100000000) && cand <= UINT64_C(20000000000)) {
+				hz = cand;
+				anchored = 1;
+			}
+		}
+	}
+	if (hz != 0) {
+		__extension__ uint64_t mul =
+			(uint64_t)(((unsigned __int128)UINT64_C(1000000000) << 32) / hz);
+		if (!anchored)
+			host_tsc_qpc_sample(&k1, &t1);
+		host_tsc_hz = hz;
+		host_tsc_base = k1;
+		host_qpc_base_ns = t1;
+		host_tsc_ns_mul = mul;
+		__atomic_store_n(&host_tsc_state, 1, __ATOMIC_RELEASE);
+	} else {
+		__atomic_store_n(&host_tsc_state, 2, __ATOMIC_RELEASE);
+	}
+	return TRUE;
+}
+#endif
+
 static uint64_t mono_ns(void)
 {
-	static LARGE_INTEGER freq;
-	LARGE_INTEGER now;
-	if (freq.QuadPart == 0)
-		QueryPerformanceFrequency(&freq);
-	QueryPerformanceCounter(&now);
-	return (uint64_t)(now.QuadPart / freq.QuadPart) * UINT64_C(1000000000) +
-	       (uint64_t)(now.QuadPart % freq.QuadPart) * UINT64_C(1000000000) / (uint64_t)freq.QuadPart;
+#if defined(__x86_64__) && defined(__SIZEOF_INT128__) && !defined(CTIL_WIN32_9X)
+	int st = __atomic_load_n(&host_tsc_state, __ATOMIC_ACQUIRE);
+	if (__builtin_expect(st == 0, 0)) {
+		InitOnceExecuteOnce(&host_tsc_once, host_tsc_calibrate_cb, NULL, NULL);
+		st = __atomic_load_n(&host_tsc_state, __ATOMIC_ACQUIRE);
+	}
+	if (__builtin_expect(st == 1, 1)) {
+		uint64_t tsc;
+		_mm_lfence();
+		tsc = __rdtsc();
+		if (__builtin_expect(tsc >= host_tsc_base, 1)) {
+			__extension__ uint64_t dt_ns =
+				(uint64_t)(((unsigned __int128)(tsc - host_tsc_base) * host_tsc_ns_mul) >> 32);
+			return host_qpc_base_ns + dt_ns;
+		}
+	}
+#endif
+	return mono_ns_qpc();
 }
 
 static uint64_t guest_clock_ns(void)
@@ -730,34 +854,9 @@ static uint64_t guest_clock_ticks(uint32_t hz)
 	return ns / UINT64_C(1000000000) * hz + ns % UINT64_C(1000000000) * hz / UINT64_C(1000000000);
 }
 
-#if defined(__x86_64__) && defined(__SIZEOF_INT128__)
-static INIT_ONCE host_tsc_once = INIT_ONCE_STATIC_INIT;
-static uint64_t host_tsc_hz;
-
-static BOOL CALLBACK host_tsc_calibrate_cb(PINIT_ONCE once, PVOID param, PVOID *ctx)
-{
-	unsigned a, b, c, d;
-	uint64_t t0, k0, t1, k1, dt;
-	(void)once; (void)param; (void)ctx;
-	if (!__get_cpuid(0x80000007u, &a, &b, &c, &d) || !(d & (1u << 8)))
-		return TRUE;
-	t0 = guest_clock_ns();
-	k0 = __rdtsc();
-	Sleep(5);
-	t1 = guest_clock_ns();
-	k1 = __rdtsc();
-	dt = t1 - t0;
-	if (dt >= UINT64_C(1000000) && k1 > k0) {
-		__extension__ unsigned __int128 num = (unsigned __int128)(k1 - k0) * UINT64_C(1000000000);
-		host_tsc_hz = (uint64_t)(num / dt);
-	}
-	return TRUE;
-}
-#endif
-
 uint64_t CTIL_N(host_tsc)(void)
 {
-#if defined(__x86_64__)
+#if defined(__x86_64__) && !defined(CTIL_WIN32_9X)
 	return __rdtsc();
 #else
 	return guest_clock_ns();
@@ -766,8 +865,9 @@ uint64_t CTIL_N(host_tsc)(void)
 
 uint64_t CTIL_N(host_tsc_scale)(uint32_t hz)
 {
-#if defined(__x86_64__) && defined(__SIZEOF_INT128__)
-	InitOnceExecuteOnce(&host_tsc_once, host_tsc_calibrate_cb, NULL, NULL);
+#if defined(__x86_64__) && defined(__SIZEOF_INT128__) && !defined(CTIL_WIN32_9X)
+	if (__atomic_load_n(&host_tsc_state, __ATOMIC_ACQUIRE) == 0)
+		InitOnceExecuteOnce(&host_tsc_once, host_tsc_calibrate_cb, NULL, NULL);
 	if (hz == 0 || host_tsc_hz <= (uint64_t)hz)
 		return 0;
 	__extension__ unsigned __int128 num = (unsigned __int128)hz << 64;
@@ -780,7 +880,7 @@ uint64_t CTIL_N(host_tsc_scale)(uint32_t hz)
 
 uint64_t CTIL_N(host_tsc_offset)(uint32_t hz)
 {
-#if defined(__x86_64__) && defined(__SIZEOF_INT128__)
+#if defined(__x86_64__) && defined(__SIZEOF_INT128__) && !defined(CTIL_WIN32_9X)
 	uint64_t scale = CTIL_N(host_tsc_scale)(hz);
 	uint64_t tb, tsc, scaled;
 	if (scale == 0)
