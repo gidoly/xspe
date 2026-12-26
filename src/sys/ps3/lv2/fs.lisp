@@ -84,7 +84,7 @@
         (me (host-sched-self)))
     (declare (type (unsigned-byte 32) saved-cur me))
     (loop while (/= *sched-world-stop* 0) do
-      (sched-lock-wait (if (< me thread-max) me thread-max) 0 +sched-lc-step+)
+      (sched-park-world-wait (if (< me thread-max) me thread-max) +sched-lc-step+)
       (setq *thr-current* saved-cur)))
   nil)
 

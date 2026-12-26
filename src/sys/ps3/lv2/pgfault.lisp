@@ -154,6 +154,8 @@
        (loop
          ;; ready to go on, unless the process ended: this host thread then has nothing to return to
          (unless (sched-host-yield-wait slot)
+           (setf (aref *thr-host* slot) 0)
+           (sched-lock-signal thread-max)
            (loop (host-sched-wait slot 0)))
          (let ((q (page-fault-queue ea)))
            (declare (type (unsigned-byte 32) q))

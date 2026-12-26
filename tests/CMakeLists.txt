@@ -1926,6 +1926,18 @@ xspe_lower_test(sched_lock_perf ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/h
     ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
     ${CMAKE_CURRENT_SOURCE_DIR}/lower/sched_lock_perf.lisp)
 set_tests_properties(lower_sched_lock_perf PROPERTIES LABELS perf)
+# Targeted stop/resume/world-stop wakeups (zero thundering-herd broadcast in sched-loop-host / sched-resume-world)
+xspe_lower_test(sched_targeted_wake ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/sched/hostntsync.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/sched/spinpriced.lisp ${XSPE_LIB}
+    ${PROJECT_SOURCE_DIR}/src/core/sched/package.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hosts.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/table.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/hooks.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/conc.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/wait.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/run.lisp
+    ${PROJECT_SOURCE_DIR}/src/core/sched/host.lisp
+    ${CMAKE_CURRENT_SOURCE_DIR}/sched/targeted_wake.lisp)
 # zero-allocation Data-Oriented command-stream multiplexing & syncpoint runtime (src/core/streamplan.lisp), lowered to C99
 xspe_lower_test(streamplan ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/streamplan.lisp)
 # zero-allocation Data-Oriented GFX command-stream execution bridge (src/core/gfx/streamexec.lisp), lowered to C99

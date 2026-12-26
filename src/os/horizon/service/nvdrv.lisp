@@ -507,7 +507,9 @@
           (sched-wmask-add *nv-gpu-wait-mask* me)
           (loop while (or (/= *nv-gpu-busy* 0)
                           (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me)))
-                do (sched-lock-wait me 0 +sched-lc-thread+))
+                do (if (= *sched-world-stop* 1)
+                       (sched-park-world-wait me +sched-lc-thread+)
+                       (sched-lock-wait me 0 +sched-lc-thread+)))
           (sched-wmask-del *nv-gpu-wait-mask* me)
           (setq *nv-gpu-waiters* (- *nv-gpu-waiters* 1)
                 *thr-current* saved-cur
@@ -545,7 +547,7 @@
                 (maxwell-run now))
               (sched-host-relock-step saved-cur)
               (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me))
-                    do (sched-lock-wait me 0 +sched-lc-step+))
+                    do (sched-park-world-wait me +sched-lc-step+))
               (setq *thr-current* saved-cur
                     *k-parked* kp *k-todo* kt *k-svc-switched* ks
                     *nv-gpu-busy* 0)

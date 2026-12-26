@@ -621,7 +621,9 @@
           (sched-wmask-add *vi-parcel-wait-mask* me)
           (loop while (or (/= *vi-parcel-busy* 0)
                           (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me)))
-                do (sched-lock-wait me 0 +sched-lc-thread+))
+                do (if (= *sched-world-stop* 1)
+                       (sched-park-world-wait me +sched-lc-thread+)
+                       (sched-lock-wait me 0 +sched-lc-thread+)))
           (sched-wmask-del *vi-parcel-wait-mask* me)
           (setq *vi-parcel-waiters* (- *vi-parcel-waiters* 1)
                 *thr-current* saved-cur

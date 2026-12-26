@@ -331,6 +331,22 @@
               (when (and (> r 0) (or (= best 0) (< r best)))
                 (setq best r))))))))
 
+(defun sched-park-stop-wait (who caller)
+  "Park WHO under sched_lock while *SCHED-STOP* /= SCHED-STOP-RUNNING, tracking WHO in *SCHED-STOP-PARKED-MASK*."
+  (declare (type (unsigned-byte 32) who caller))
+  (sched-wmask-add *sched-stop-parked-mask* who)
+  (sched-lock-wait who 0 caller)
+  (sched-wmask-del *sched-stop-parked-mask* who)
+  nil)
+
+(defun sched-park-world-wait (who caller)
+  "Park WHO under sched_lock while *SCHED-WORLD-STOP* /= 0, tracking WHO in *SCHED-WORLD-PARKED-MASK*."
+  (declare (type (unsigned-byte 32) who caller))
+  (sched-wmask-add *sched-world-parked-mask* who)
+  (sched-lock-wait who 0 caller)
+  (sched-wmask-del *sched-world-parked-mask* who)
+  nil)
+
 (defun sched-host-unit (w)
   "the life of host worker thread W: serves every unit U assigned to W (*UNIT-WORKER*[U] = W),
    fairly round-robin when multiple units share W, the lock let go during each turn"
@@ -343,10 +359,10 @@
       (cond
         ((/= *sched-stop* sched-stop-running)
          (setf (aref *unit-parked* w) 1)
-         (sched-lock-broadcast)
+         (sched-lock-signal thread-max)
          (sched-lock-wait (unit-who w) 0 +sched-lc-unit+)
          (setf (aref *unit-parked* w) 0))
-        ((= *sched-world-stop* 1) (sched-lock-wait (unit-who w) 0 +sched-lc-unit+))
+        ((= *sched-world-stop* 1) (sched-park-world-wait (unit-who w) +sched-lc-unit+))
         (t
          (let ((u (sched-worker-pick-unit w cursor)))
            (declare (type (unsigned-byte 32) u))
@@ -369,8 +385,8 @@
                      (setf (aref *unit-running* u) 0)
                      (setq *sched-ran* (wrap 64 (+ *sched-ran* n)))
                      (os-unit-end u n)
-                     ;; a stopping loop or sleeping guest caller waits for the units' turns to end
-                     (unless (= *sched-stop* sched-stop-running) (sched-lock-broadcast))))))))))))
+                     ;; a stopping loop waits for the units' turns to end (unit.lisp's wmask was already woken by os-unit-end)
+                     (unless (= *sched-stop* sched-stop-running) (sched-lock-signal thread-max))))))))))))
 
 (defun sched-host-relocked ()
   "a host thread back from its code holds the lock again (a safe point): one fewer runs unlocked, and
@@ -390,7 +406,7 @@
       (sched-lock-enter +sched-lc-world+)
       ;; at a safe point itself while it waits: counted out, so that another stop can finish
       (sched-host-relocked)
-      (loop (when (= *sched-world-stop* 0) (return)) (sched-lock-wait me 0 +sched-lc-world+))
+      (loop (when (= *sched-world-stop* 0) (return)) (sched-park-world-wait me +sched-lc-world+))
       (setq *sched-world-stop* 1 *sched-world-who* me)
       (when (> *sched-unlocked* 0) (sched-lock-broadcast))
       (loop (when (= *sched-unlocked* 0) (return)) (sched-lock-wait me 0 +sched-lc-world+))
@@ -402,7 +418,7 @@
   (when (sched-host-mode-p)
     (sched-lock-enter +sched-lc-world+)
     (setq *sched-world-stop* 0 *sched-unlocked* (+ *sched-unlocked* 1))
-    (sched-lock-broadcast)
+    (sched-wmask-wake-all *sched-world-parked-mask*)
     (sched-lock-leave))
   nil)
 
@@ -434,7 +450,7 @@
         (sched-lock-enter +sched-lc-strengthen+)
         (sched-host-relocked)
         ;; a stopped run: the call goes on in the next one
-        (loop (when (= *sched-stop* sched-stop-running) (return)) (sched-lock-wait me 0 +sched-lc-strengthen+))
+        (loop (when (= *sched-stop* sched-stop-running) (return)) (sched-park-stop-wait me +sched-lc-strengthen+))
         (setf (aref *thr-weak* me) 2)
         (setq *thr-current* me *sched-switch* 0))))
   nil)
@@ -807,7 +823,11 @@
          (sched-host-wait-own slot))
         ((and (= state thread-waiting) (= *sched-stop* sched-stop-running) (= *sched-world-stop* 0))
          (sched-host-wait-sync slot))
-        ((or (= state thread-waiting) (/= *sched-stop* sched-stop-running) (= *sched-world-stop* 1))
+        ((= *sched-world-stop* 1)
+         (sched-park-world-wait slot +sched-lc-step+))
+        ((/= *sched-stop* sched-stop-running)
+         (sched-park-stop-wait slot +sched-lc-step+))
+        ((= state thread-waiting)
          (sched-lock-wait slot 0 +sched-lc-step+))
         (t
          (let ((core (sched-host-core-take slot)))
@@ -836,7 +856,11 @@
          (sched-host-wait-own slot))
         ((and (= state thread-waiting) (= *sched-stop* sched-stop-running) (= *sched-world-stop* 0))
          (sched-host-wait-sync slot))
-        ((or (= state thread-waiting) (/= *sched-stop* sched-stop-running) (= *sched-world-stop* 1))
+        ((= *sched-world-stop* 1)
+         (sched-park-world-wait slot +sched-lc-thread+))
+        ((/= *sched-stop* sched-stop-running)
+         (sched-park-stop-wait slot +sched-lc-thread+))
+        ((= state thread-waiting)
          (sched-lock-wait slot 0 +sched-lc-thread+))
         (t
          (let ((core (sched-host-core-take slot)))
@@ -948,7 +972,22 @@
   (sched-lock-enter +sched-lc-loop+)
   (setq *sched-stop* sched-stop-running *sched-stop-slot* 0 *sched-ran* 0 *sched-idle* 0
         *sched-spawn-pending* 1 *thr-ready-dirty* 1)
-  (sched-lock-broadcast)                  ; the threads a previous stop put to sleep go on
+  ;; wake only parked units, threads parked on *SCHED-STOP*, and any THREAD-READY host threads
+  ;; (avoid waking unrelated THREAD-WAITING slots)
+  (dotimes (u unit-max)
+    (when (and (= (aref *unit-host* u) 1) (= (aref *unit-parked* u) 1))
+      (sched-lock-signal (unit-who u))))
+  (sched-wmask-wake-all *sched-stop-parked-mask*)
+  (sched-ready-bits-sync)
+  (dotimes (word (length *thr-ready-bits*))
+    (let ((bits (aref *thr-ready-bits* word)))
+      (declare (type (unsigned-byte 64) bits))
+      (loop while (/= bits 0) do
+        (let ((i (+ (* word 64) (ctz 64 bits))))
+          (declare (type (unsigned-byte 32) i))
+          (setq bits (logand bits (- bits 1)))
+          (when (and (= (aref *thr-state* i) thread-ready) (= (aref *thr-host* i) 1))
+            (sched-lock-signal i))))))
   (let* ((tick (os-host-tick))
          (slice-usec (os-slice-usec))
          (real-start (if (> slice-usec 0) (host-sched-usec) 0)))

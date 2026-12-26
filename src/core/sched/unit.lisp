@@ -143,7 +143,10 @@
              (when ,test
                (setq ,waiters (+ ,waiters 1))
                (sched-wmask-add ,wait-mask ,w-me)
-               (loop while ,test do (sched-lock-wait ,w-me 0 +sched-lc-unit-sync+))
+               (loop while ,test do
+                 (if (= *sched-world-stop* 1)
+                     (sched-park-world-wait ,w-me +sched-lc-unit-sync+)
+                     (sched-lock-wait ,w-me 0 +sched-lc-unit-sync+)))
                (sched-wmask-del ,wait-mask ,w-me)
                (setq ,waiters (- ,waiters 1)))
              (let* ((,w-t1 (host-sched-usec))
@@ -152,7 +155,7 @@
                (sched-conc-observe-wait ,w-kind (* ,w-dt 1000) 1))))
          ,@(unless always-locked
              `((when (= ,w-rel 1)
-                 (loop while (= *sched-world-stop* 1) do (sched-lock-wait ,w-me 0 +sched-lc-unit-sync+))
+                 (loop while (= *sched-world-stop* 1) do (sched-park-world-wait ,w-me +sched-lc-unit-sync+))
                  (when (= ,w-me thread-max)
                    (setq *sched-main-unlocked* (+ *sched-main-unlocked* 1)))
                  (setq *sched-unlocked* (+ *sched-unlocked* 1)))))
@@ -160,7 +163,7 @@
              `((when (and ,@(unless always-locked `((/= ,locked-expr 0)))
                           ,@(when taking `((/= ,taking (+ ,w-me 1)))))
                  (loop while (and (= *sched-world-stop* 1) (/= *sched-world-who* ,w-me)) do
-                   (sched-lock-wait ,w-me 0 +sched-lc-unit-sync+))))))))
+                   (sched-park-world-wait ,w-me +sched-lc-unit-sync+))))))))
 
   (defun unit-left-var (unit left stage &optional (what ""))
     "a variable of LEFT: at STAGE own the unit's in its window, done of the windows that ended, taken the main processor's copy"
@@ -866,7 +869,7 @@
                                                            (setq *sched-main-unlocked* (- *sched-main-unlocked* 1)))
                                                          (sched-host-relocked))
                                                        (loop while (and (= *sched-world-stop* 1) (/= *sched-world-who* tid)) do
-                                                         (sched-lock-wait tid 0 +sched-lc-unit-sync+))
+                                                         (sched-park-world-wait tid +sched-lc-unit-sync+))
                                                        (setq *thr-current* saved-cur))
                                                     `(progn
                                                        (setq ,taking me)
@@ -885,7 +888,7 @@
                                                    (setq ,flying 0))
                                                  ,@(if locked-p
                                                        `((loop while (and (= *sched-world-stop* 1) (/= *sched-world-who* tid)) do
-                                                           (sched-lock-wait tid 0 +sched-lc-unit-sync+))
+                                                           (sched-park-world-wait tid +sched-lc-unit-sync+))
                                                          (setq *thr-current* saved-cur))
                                                        `((sched-lock-leave)))))))))))
                            nil))
@@ -968,7 +971,7 @@
                                       (when (> ,waiters 0) (sched-wmask-wake-all ,wmask))
                                       ,@(when locked-p
                                           `((loop while (and (= *sched-world-stop* 1) (/= *sched-world-who* tid) (/= ,taking me)) do
-                                              (sched-lock-wait tid 0 +sched-lc-unit-sync+))
+                                              (sched-park-world-wait tid +sched-lc-unit-sync+))
                                             (setq *thr-current* saved-cur)))
                                       (return))))
                                  ((< ,count ,cap)
@@ -992,7 +995,7 @@
                                       (setq ,flying 0))
                                     ,@(when locked-p
                                         `((loop while (and (= *sched-world-stop* 1) (/= *sched-world-who* tid) (/= ,taking me)) do
-                                            (sched-lock-wait tid 0 +sched-lc-unit-sync+)))))
+                                            (sched-park-world-wait tid +sched-lc-unit-sync+)))))
                                   ,@(when locked-p
                                       `((setq *thr-current* saved-cur)))
                                   (return))))
@@ -1139,7 +1142,7 @@
                           ,busy 0)
                     (when (> ,waiters 0) (sched-wmask-wake-all ,wmask))
                     (loop while (and (= *sched-world-stop* 1) (/= *sched-world-who* tid) (/= ,taking me)) do
-                      (sched-lock-wait tid 0 +sched-lc-unit-sync+))
+                      (sched-park-world-wait tid +sched-lc-unit-sync+))
                     (setq *thr-current* saved-cur)))
                 nil)
               (defun ,(s "~A-THREAD-START") ()

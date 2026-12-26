@@ -285,7 +285,9 @@
           (sched-wmask-add *ar-dsp-wait-mask* me)
           (loop while (or (/= *ar-dsp-busy* 0)
                           (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me)))
-                do (sched-lock-wait me 0 +sched-lc-thread+))
+                do (if (= *sched-world-stop* 1)
+                       (sched-park-world-wait me +sched-lc-thread+)
+                       (sched-lock-wait me 0 +sched-lc-thread+)))
           (sched-wmask-del *ar-dsp-wait-mask* me)
           (setq *ar-dsp-waiters* (- *ar-dsp-waiters* 1)
                 *thr-current* saved-cur
@@ -779,7 +781,7 @@
                       (ard-host-add slot))))
                 (sched-host-relock-step saved-cur)
                 (loop while (and (= *sched-world-stop* 1) (/= sched::*sched-world-who* me))
-                      do (sched-lock-wait me 0 +sched-lc-step+))
+                      do (sched-park-world-wait me +sched-lc-step+))
                 (setq *thr-current* saved-cur
                       *k-parked* kp *k-todo* kt *k-svc-switched* ks)
                 (when (< me thread-max)

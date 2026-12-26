@@ -88,6 +88,7 @@
          (type (unsigned-byte 32) *sched-world-who* *sched-unlocked* *sched-main-unlocked* *sched-spawn-pending*)
          (type (unsigned-byte 64) *sched-core-busy* *sched-core-turn*)
          (type (simple-array (unsigned-byte 64) (4)) *thr-core-wait* *thr-waiting-bits* *thr-ready-bits* *thr-marked-bits*)
+         (type (simple-array (unsigned-byte 64) (6)) *sched-stop-parked-mask* *sched-world-parked-mask*)
          (type (simple-array (unsigned-byte 64) (256)) *thr-wait-buckets*)
          (type (simple-array (signed-byte 32) (256)) *thr-held-core*))
 (defparameter *sched-world-stop* 0 "1: one host thread runs alone; the others park at their safe points")
@@ -100,6 +101,10 @@
 (defparameter *sched-core-turn* 0 "monotonic turn counter for per-core host scheduling fairness")
 (defparameter *thr-core-wait* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
   "One bit per thread slot parked for a virtual core, protected by the host scheduler lock.")
+(defparameter *sched-stop-parked-mask* (make-array 6 :element-type '(unsigned-byte 64) :initial-element 0)
+  "6-word waiter bitmask (sched-wmask-*) of host slots parked on *SCHED-STOP* /= SCHED-STOP-RUNNING.")
+(defparameter *sched-world-parked-mask* (make-array 6 :element-type '(unsigned-byte 64) :initial-element 0)
+  "6-word waiter bitmask (sched-wmask-*) of host slots parked on *SCHED-WORLD-STOP* /= 0.")
 (defparameter *thr-waiting-bits* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
   "Conservative bitmask of thread slots in THREAD-WAITING (stale bits cleared on scan).")
 (defparameter *thr-ready-bits* (make-array 4 :element-type '(unsigned-byte 64) :initial-element 0)
@@ -228,6 +233,7 @@
                           *sched-host-threads*
                           *sched-world-stop* *sched-world-who* *sched-unlocked* *sched-main-unlocked* *sched-spawn-pending* *clock-host0*
                           *sched-core-busy* *sched-core-turn* *thr-core-wait* *thr-held-core*
+                          *sched-stop-parked-mask* *sched-world-parked-mask*
                           *sched-quantum* *sched-stop* *sched-ran* *sched-idle* *sched-dump* *sched-until*
                           *sched-conc-table* *sched-conc-state* *sched-conc-calibrated* *sched-conc-deterministic*
                           *sched-conc-exec-packed* *sched-conc-lock-mode* *sched-conc-weak-probe*
@@ -246,8 +252,8 @@
 
 ;;; ---- the reset ------------------------------------------------------------------------
 
-(defun sched-threads-reset ()
-  "every slot free, no thread running"
+(defun sched-threads-reset-body (host-p)
+  "Inner body of SCHED-THREADS-RESET (machine lock held when HOST-P is true)."
   (dotimes (i (length *thr-core-wait*))
     (setf (aref *thr-core-wait* i) 0
           (aref *thr-waiting-bits* i) 0
@@ -262,8 +268,47 @@
           (aref *thr-warg1* i) 0 (aref *thr-warg2* i) 0 (aref *thr-prio* i) 0
           (aref *thr-core* i) 0 (aref *thr-mask* i) 0 (aref *thr-held-core* i) -1
           (aref *thr-wait-start* i) 0 (aref *thr-weak-ok* i) 0 (aref *thr-conc-weak* i) 1))
+  (setq *sched-world-stop* 0)
+  (when host-p
+    ;; wake any threads or unit workers parked in either mask before zeroing them, plus any
+    ;; started unit workers and live guest host threads, then wait for guest host threads to exit
+    ;; before a new run (or calibration probe) reuses their slots
+    (dotimes (w 6)
+      (let ((bits (logior (aref *sched-stop-parked-mask* w)
+                          (aref *sched-world-parked-mask* w))))
+        (declare (type (unsigned-byte 64) bits))
+        (loop while (/= bits 0) do
+          (let ((who (+ (* w 64) (ctz 64 bits))))
+            (declare (type (unsigned-byte 32) who))
+            (setq bits (logand bits (- bits 1)))
+            (host-sched-signal who)))))
+    (dotimes (u unit-max)
+      (when (= (aref *unit-host* u) 1)
+        (host-sched-signal (+ thread-max 1 u))))
+    (dotimes (i thread-max)
+      (when (= (aref *thr-host* i) 1)
+        (host-sched-signal i)))
+    (loop
+      (unless (dotimes (i thread-max nil)
+                (when (= (aref *thr-host* i) 1) (return t)))
+        (return))
+      (host-sched-wait thread-max 1000)))
+  (dotimes (i 6)
+    (setf (aref *sched-stop-parked-mask* i) 0
+          (aref *sched-world-parked-mask* i) 0))
   (dotimes (u unit-max)
     (setf (aref *unit-worker* u) (ldb (byte 8 0) u)))
   (setq *unit-active* 0 *unit-shared-mask* 0
         *thr-current* 0 *sched-seq* 0 *sched-switch* 0 *sched-core-busy* 0 *sched-core-turn* 0
-        *sched-spawn-pending* 1 *thr-ready-dirty* 0))
+        *sched-spawn-pending* 1 *thr-ready-dirty* 0)
+  nil)
+
+(defun sched-threads-reset ()
+  "every slot free, no thread running"
+  (if (and (build-has :threads-host) (/= *sched-host* 0) (= (host-sched-held) 0))
+      (progn
+        (host-sched-lock)
+        (sched-threads-reset-body t)
+        (host-sched-unlock))
+      (sched-threads-reset-body (and (build-has :threads-host) (/= *sched-host* 0))))
+  nil)
