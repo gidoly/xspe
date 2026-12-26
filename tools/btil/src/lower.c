@@ -1249,6 +1249,46 @@ typedef struct tag {
 	struct tag *next;
 } tag;
 
+#define DRV_MAX_SITES 8
+#define DRV_MAX_ARRS  8
+#define DRV_MAX_NODES 96
+#define DRV_MAX_ENV   32
+
+typedef struct drv_arr {
+	L form;          /* canonical array expression */
+	char *c_init;    /* lowered C expression for the array */
+	char *c_ptr;     /* C local pointer name on the fast path */
+	lt *t;           /* LT_ARRAY type */
+	int restrict_ok; /* 1 when provably disjoint from all other arrays in body & no escape */
+	int used;        /* 1 when referenced by at least one kept guarded site */
+	L first_base;    /* ABSENT until set, then first base_form seen (NIL = plain i) */
+	int multi_base;  /* 1 if accessed with >1 distinct base_form (same-array multi-offset) */
+} drv_arr;
+
+typedef struct drv_site {
+	L match_form;    /* exact enclosing aref / %set-svref / (funcall #'(setf aref) ...) AST cell */
+	L arr_form;      /* canonical array expression */
+	L base_form;     /* NIL for plain lvar, else loop-invariant base expression */
+	char *base_init; /* lowered C expression for base_form */
+	char *base_c;    /* hoisted C local for base_form */
+	lt *base_t;      /* LT_INT type of base_form */
+	uint64_t arr_n;  /* static array length (> 0) */
+	int arr_idx;     /* index into drv_plan.arrs */
+} drv_site;
+
+typedef struct drv_plan {
+	drv_arr arrs[DRV_MAX_ARRS];
+	int narrs;
+	drv_site sites[DRV_MAX_SITES];
+	int nsites;
+	L all_arrs[DRV_MAX_ARRS * 2];
+	int nall_arrs;
+	L non_affine_arrs[DRV_MAX_ARRS * 2];
+	int nnon_affine;
+	int all_arrs_overflow;
+	int has_call;
+} drv_plan;
+
 typedef struct fctx {
 	sbuf *out;
 	int ind;
@@ -1261,6 +1301,10 @@ typedef struct fctx {
 	L fenv; /* macrolet environment for macroexpansion */
 	int mv_ok;   /* the next LW may give multiple values (its form's are wanted) */
 	int mv_here; /* the form being lowered may give multiple values: its tail forms may */
+	drv_site *drv_sites; /* guarded affine AREF sites for current versioned DOTIMES fast path */
+	int drv_nsites;
+	drv_arr *drv_arrs;   /* hoisted/restrict array bindings for current versioned DOTIMES fast path */
+	int drv_narrs;
 } fctx;
 
 typedef struct {
@@ -3725,9 +3769,19 @@ static int indep_is_memo_arr(fctx *c, L af, L fenv)
 
 static var *find_var(fctx *c, L sym);
 
+/* Match an active versioned-DOTIMES guarded AREF site by exact AST cell identity. */
+static int drv_match_site(fctx *c, L form)
+{
+	int i;
+	for (i = 0; i < c->drv_nsites; i++)
+		if (c->drv_sites[i].match_form == form)
+			return i;
+	return -1;
+}
+
 /* Index expression for (aref a i) / (setf (aref a i) v): elide ctil_index when
  * 0 <= idx < arr.t->n is statically proven (pure constant, narrow unsigned type,
- * or unmutated constant-count DOTIMES induction variable). */
+ * unmutated constant-count DOTIMES induction variable, or active pre-loop range guard). */
 static char *aref_index_expr(fctx *c, cv arr, cv idx, L idxf, L form, int cast_i64)
 {
 	if (!arr.t->ne && arr.t->n > 0) {
@@ -3735,7 +3789,7 @@ static char *aref_index_expr(fctx *c, cv arr, cv idx, L idxf, L form, int cast_i
 		iv k;
 		if (pure_form(c, idxf, 0) && const_int(c, idxf, &k) && !iv_negp(k) && iv_fits_u64(k) && iv_lo(k) < n)
 			return fmt("%llu", (unsigned long long)iv_lo(k));
-		if (idx.t->k == LT_INT && idx.e) {
+		if (idx.t->k == LT_INT && !is_wide(idx) && idx.e) {
 			if (!idx.t->sgn && idx.t->bits < 64 && ((uint64_t)1 << idx.t->bits) <= n)
 				return fmt("((uint64_t)(%s))", idx.e);
 			if (SYMBOLP(idxf)) {
@@ -3743,6 +3797,8 @@ static char *aref_index_expr(fctx *c, cv arr, cv idx, L idxf, L form, int cast_i
 				if (v && v->has_hi && v->hi_val <= n)
 					return fmt("((uint64_t)(%s))", idx.e);
 			}
+			if (c->drv_nsites > 0 && drv_match_site(c, form) >= 0)
+				return fmt("((uint64_t)(%s))", idx.e);
 		}
 	}
 	return cast_i64 ? fmt(PFX "index((int64_t)%s, %s, %s)", to_dom(idx, 1, form), arr_bound(arr.t), where(form))
@@ -3771,6 +3827,7 @@ static cv lw_aref(fctx *c, L form, int set)
 	}
 	if (set == 2) {
 		cv v;
+		int dsi;
 		a = CDR(a); /* skip the function designator of the FUNCALL */
 		vf = car(a);
 		af = car(CDR(a));
@@ -3778,7 +3835,11 @@ static cv lw_aref(fctx *c, L form, int set)
 		memo_atomic = indep_is_memo_arr(c, af, c->fenv);
 		v = lw(c, vf, 1);
 		v = materialise(c, v);
-		arr = lw(c, af, 1);
+		dsi = c->drv_nsites > 0 ? drv_match_site(c, form) : -1;
+		if (dsi >= 0 && c->drv_arrs[c->drv_sites[dsi].arr_idx].c_ptr)
+			arr = CV(c->drv_arrs[c->drv_sites[dsi].arr_idx].c_ptr, c->drv_arrs[c->drv_sites[dsi].arr_idx].t);
+		else
+			arr = lw(c, af, 1);
 		idx = lw(c, idxf, 1);
 		if (arr.t->k != LT_ARRAY)
 			ctil_error(form, "AREF of %s", lt_str(arr.t));
@@ -3799,7 +3860,13 @@ static cv lw_aref(fctx *c, L form, int set)
 		return v;
 	}
 	memo_atomic = indep_is_memo_arr(c, af, c->fenv);
-	arr = lw(c, af, 1);
+	{
+		int dsi = c->drv_nsites > 0 ? drv_match_site(c, form) : -1;
+		if (dsi >= 0 && c->drv_arrs[c->drv_sites[dsi].arr_idx].c_ptr)
+			arr = CV(c->drv_arrs[c->drv_sites[dsi].arr_idx].c_ptr, c->drv_arrs[c->drv_sites[dsi].arr_idx].t);
+		else
+			arr = lw(c, af, 1);
+	}
 	idx = lw(c, idxf, 1);
 	if (arr.t->k != LT_ARRAY)
 		ctil_error(form, "AREF of %s", lt_str(arr.t));
@@ -4754,6 +4821,8 @@ static cv lw_go(fctx *c, L form)
 	return CV("0", lt_k(LT_BOT));
 }
 
+static int drv_analyze_dotimes(fctx *c, L body, L lvar, lt *vt, int k_nonneg, uint64_t k_val, drv_plan *plan);
+
 /* Direct trap-free lowering for (dotimes (var count [result]) decl* body*) when
  * VAR is not mutated in BODY and COUNT is a non-wide integer strictly below
  * UINT64_MAX (so var + 1 never overflows or wraps). Falls back to macroexpansion
@@ -4764,7 +4833,7 @@ static int lw_dotimes_direct(fctx *c, L form, int want, cv *out_cv)
 	sbuf c_buf = {0, 0, 0}, inner = {0, 0, 0}, *save_out = c->out;
 	cv cnt, r;
 	iv k;
-	int has_k = 0, k_nonneg = 0;
+	int has_k = 0, k_nonneg = 0, use_ver = 0;
 	lt *vt, *st;
 	blk bl;
 	var *saved_vars, *lv;
@@ -4772,6 +4841,7 @@ static int lw_dotimes_direct(fctx *c, L form, int want, cv *out_cv)
 	int save_depth = pf_depth;
 	uint32_t save_mult = pf_mult;
 	pfacts saved_pf;
+	drv_plan plan;
 
 	if (!CONSP(spec) || !CONSP(CDR(spec)))
 		return 0;
@@ -4835,6 +4905,8 @@ static int lw_dotimes_direct(fctx *c, L form, int want, cv *out_cv)
 	else
 		vt = lt_int(0, cnt.t->bits);
 
+	use_ver = drv_analyze_dotimes(c, body, lvar, vt, k_nonneg, k_nonneg ? iv_lo(k) : 0, &plan);
+
 	c->out = &inner;
 
 	emit(c, "{");
@@ -4858,19 +4930,122 @@ static int lw_dotimes_direct(fctx *c, L form, int want, cv *out_cv)
 		else
 			pf_depth++;
 	}
-	if (cnt.t->sgn) {
-		emit(c, "if ((int64_t)%s > 0) {", nv);
+	if (use_ver) {
+		/* Zero-trip safe guard: hoist bases and test overflow-free subtraction bounds only when dn > 0. */
+		sbuf cond = {0, 0, 0};
+		int si, ai, first = 1;
+		drv_site *save_sites = c->drv_sites;
+		int save_nsites = c->drv_nsites;
+		drv_arr *save_arrs = c->drv_arrs;
+		int save_narrs = c->drv_narrs;
+		pfacts *save_pf = pf_cur;
+
+		if (cnt.t->sgn)
+			emit(c, "if ((int64_t)%s > 0) {", nv);
+		else
+			emit(c, "if ((uint64_t)%s > 0u) {", nv);
 		c->ind++;
-	}
-	emit(c, "for (; (uint64_t)%s < (uint64_t)%s; %s = (%s)(%s + 1u)) {",
-	     lv->c, nv, lv->c, lt_ctype(vt), lv->c);
-	c->ind++;
-	(void)lw_tagbody_body(c, body);
-	c->ind--;
-	emit(c, "}");
-	if (cnt.t->sgn) {
+		for (si = 0; si < plan.nsites; si++) {
+			drv_site *s = &plan.sites[si];
+			if (s->base_form != NIL) {
+				int j;
+				s->base_c = NULL;
+				for (j = 0; j < si; j++)
+					if (plan.sites[j].base_form != NIL && equal(plan.sites[j].base_form, s->base_form)) {
+						s->base_c = plan.sites[j].base_c;
+						break;
+					}
+				if (!s->base_c) {
+					s->base_c = newtmp(c, "db");
+					emit(c, "%s %s = (%s)(%s);", lt_ctype(s->base_t), s->base_c,
+					     lt_ctype(s->base_t), s->base_init);
+				}
+			}
+		}
+		for (si = 0; si < plan.nsites; si++) {
+			drv_site *s = &plan.sites[si];
+			int j, dup = 0;
+			for (j = 0; j < si; j++) {
+				drv_site *p = &plan.sites[j];
+				if (p->arr_n == s->arr_n &&
+				    ((p->base_form == NIL && s->base_form == NIL) ||
+				     (p->base_form != NIL && s->base_form != NIL && equal(p->base_form, s->base_form)))) {
+					dup = 1;
+					break;
+				}
+			}
+			if (dup)
+				continue;
+			if (!first)
+				sb_add(&cond, " && ");
+			first = 0;
+			if (s->base_form == NIL)
+				sb_printf(&cond, "((uint64_t)%s <= %lluULL)", nv, (unsigned long long)s->arr_n);
+			else if (s->base_t->sgn)
+				sb_printf(&cond, "((int64_t)%s >= 0 && (uint64_t)%s <= %lluULL && (uint64_t)%s <= %lluULL - (uint64_t)%s)",
+					  s->base_c, s->base_c, (unsigned long long)s->arr_n,
+					  nv, (unsigned long long)s->arr_n, s->base_c);
+			else
+				sb_printf(&cond, "((uint64_t)%s <= %lluULL && (uint64_t)%s <= %lluULL - (uint64_t)%s)",
+					  s->base_c, (unsigned long long)s->arr_n,
+					  nv, (unsigned long long)s->arr_n, s->base_c);
+		}
+		emit(c, "if (%s) {", cond.p ? cond.p : "1");
+		free(cond.p);
+		c->ind++;
+		for (ai = 0; ai < plan.narrs; ai++) {
+			drv_arr *a = &plan.arrs[ai];
+			if (a->restrict_ok) {
+				a->c_ptr = newtmp(c, "rp");
+				emit(c, "%s * restrict %s = (%s);", lt_ctype(a->t->elem), a->c_ptr, a->c_init);
+			} else {
+				a->c_ptr = NULL;
+			}
+		}
+		c->drv_sites = plan.sites;
+		c->drv_nsites = plan.nsites;
+		c->drv_arrs = plan.arrs;
+		c->drv_narrs = plan.narrs;
+		emit(c, "for (; (uint64_t)%s < (uint64_t)%s; %s = (%s)(%s + 1u)) {",
+		     lv->c, nv, lv->c, lt_ctype(vt), lv->c);
+		c->ind++;
+		(void)lw_tagbody_body(c, body);
 		c->ind--;
 		emit(c, "}");
+		c->drv_sites = save_sites;
+		c->drv_nsites = save_nsites;
+		c->drv_arrs = save_arrs;
+		c->drv_narrs = save_narrs;
+		c->ind--;
+		emit(c, "} else {");
+		c->ind++;
+		pf_cur = NULL; /* do not double-count cold fallback in pfacts */
+		emit(c, "for (; (uint64_t)%s < (uint64_t)%s; %s = (%s)(%s + 1u)) {",
+		     lv->c, nv, lv->c, lt_ctype(vt), lv->c);
+		c->ind++;
+		(void)lw_tagbody_body(c, body);
+		c->ind--;
+		emit(c, "}");
+		pf_cur = save_pf;
+		c->ind--;
+		emit(c, "}");
+		c->ind--;
+		emit(c, "}");
+	} else {
+		if (cnt.t->sgn) {
+			emit(c, "if ((int64_t)%s > 0) {", nv);
+			c->ind++;
+		}
+		emit(c, "for (; (uint64_t)%s < (uint64_t)%s; %s = (%s)(%s + 1u)) {",
+		     lv->c, nv, lv->c, lt_ctype(vt), lv->c);
+		c->ind++;
+		(void)lw_tagbody_body(c, body);
+		c->ind--;
+		emit(c, "}");
+		if (cnt.t->sgn) {
+			c->ind--;
+			emit(c, "}");
+		}
 	}
 	pf_depth = save_depth;
 	pf_mult = save_mult;
@@ -9168,6 +9343,567 @@ static L loop_scalar_promo_rewrite(fctx *c, L form)
 		lsp_memo_put(c, form, r);
 		return r;
 	}
+}
+
+/* ---- dynamic DOTIMES range-guarded loop versioning + disjoint restrict pointers ------
+ *
+ * Zero-cons fast pre-filter + stack-allocated binding map scan for small, tag-free
+ * inner DOTIMES bodies with dynamic affine AREF / (setf AREF) accesses over pure,
+ * trap-free, loop-invariant static arrays and bases. */
+
+typedef struct {
+	L sym;
+	L val;
+	int env_len;
+	L shadowed;
+} drv_env_ent;
+
+typedef struct {
+	fctx *c;
+	L lvar;
+	L shadowed;
+	L fenv;
+	lu_reads rd;
+	drv_plan *plan;
+	drv_env_ent env[DRV_MAX_ENV];
+	int nenv;
+	L seen_forms[DRV_MAX_SITES * 4];
+	int nseen_forms;
+	int nodes;
+	int abort;
+} drv_scan;
+
+/* Zero-cons read-only pre-filter: rejects large or nested-loop bodies before any consing. */
+static int drv_prefilter(L x, int *nodes, int *has_aref, int depth)
+{
+	if (!CONSP(x))
+		return 1;
+	if (++(*nodes) > 64 || depth > 32)
+		return 0;
+	if (SYMBOLP(CAR(x))) {
+		L op = CAR(x);
+		nview nv = SYM_NV(op);
+		if (NV_EQ(nv, NV(GO)) || NV_EQ(nv, NV(TAGBODY)) || NV_EQ(nv, NV(DOTIMES)) ||
+		    !strcmp(SYM_NAME(op), "LOOP") || NV_EQ(nv, NV(FLET)) || NV_EQ(nv, NV(LABELS)) ||
+		    NV_EQ(nv, NV(MACROLET)))
+			return 0;
+		if (NV_EQ(nv, NV(AREF)) || NV_EQ(nv, NV(SVREF)) || NV_EQ(nv, NV(pct_SET_SVREF)))
+			*has_aref = 1;
+		if (op == S_QUOTE || op == S_DECLARE)
+			return 1;
+	}
+	for (; CONSP(x); x = CDR(x))
+		if (!drv_prefilter(CAR(x), nodes, has_aref, depth + 1))
+			return 0;
+	return 1;
+}
+
+static L drv_resolve_at(const drv_scan *st, L x, int env_len, int *out_env_len, L *out_sh)
+{
+	int i;
+	if (!SYMBOLP(x))
+		return x;
+	for (i = env_len - 1; i >= 0; i--) {
+		if (st->env[i].sym == x) {
+			if (out_env_len)
+				*out_env_len = st->env[i].env_len;
+			if (out_sh)
+				*out_sh = st->env[i].shadowed;
+			return st->env[i].val; /* ABSENT if shadowed/mutated, else already-resolved init */
+		}
+	}
+	return x;
+}
+
+static L drv_resolve(const drv_scan *st, L x)
+{
+	return drv_resolve_at(st, x, st->nenv, NULL, NULL);
+}
+
+static int drv_is_volatile_global(L form)
+{
+	gvar *g;
+	if (!SYMBOLP(form))
+		return 0;
+	for (g = gvars; g; g = g->next)
+		if (g->sym == form)
+			return g->is_volatile;
+	return 0;
+}
+
+static int drv_base_ok(fctx *c, L form, L fenv, L shadowed, lu_reads *rd)
+{
+	L lhs, rhs;
+	if (lu_cond_ok(c, form, fenv, shadowed, NIL, rd, 0))
+		return 1;
+	if (binop(form, NV(plus), &lhs, &rhs) || binop(form, NV(minus), &lhs, &rhs) ||
+	    binop(form, NV(star), &lhs, &rhs))
+		return lu_cond_ok(c, lhs, fenv, shadowed, NIL, rd, 0) &&
+		       lu_cond_ok(c, rhs, fenv, shadowed, NIL, rd, 0);
+	return 0;
+}
+
+static void drv_record_all_arr(drv_plan *plan, L arr_form)
+{
+	int i;
+	if (arr_form == ABSENT) {
+		plan->all_arrs_overflow = 1;
+		return;
+	}
+	for (i = 0; i < plan->nall_arrs; i++)
+		if (equal(plan->all_arrs[i], arr_form))
+			return;
+	if (plan->nall_arrs < DRV_MAX_ARRS * 2)
+		plan->all_arrs[plan->nall_arrs++] = arr_form;
+	else
+		plan->all_arrs_overflow = 1;
+}
+
+static void drv_mark_non_affine(drv_plan *plan, L arr_form)
+{
+	int i;
+	if (arr_form == ABSENT) {
+		plan->all_arrs_overflow = 1;
+		return;
+	}
+	for (i = 0; i < plan->nnon_affine; i++)
+		if (equal(plan->non_affine_arrs[i], arr_form))
+			return;
+	if (plan->nnon_affine < DRV_MAX_ARRS * 2)
+		plan->non_affine_arrs[plan->nnon_affine++] = arr_form;
+	else
+		plan->all_arrs_overflow = 1;
+}
+
+static int drv_is_non_affine(const drv_plan *plan, L arr_form)
+{
+	int i;
+	for (i = 0; i < plan->nnon_affine; i++)
+		if (equal(plan->non_affine_arrs[i], arr_form))
+			return 1;
+	return 0;
+}
+
+static int drv_find_or_add_arr(drv_plan *plan, L arr_form)
+{
+	int i;
+	for (i = 0; i < plan->narrs; i++)
+		if (equal(plan->arrs[i].form, arr_form))
+			return i;
+	if (plan->narrs >= DRV_MAX_ARRS)
+		return -1;
+	i = plan->narrs++;
+	memset(&plan->arrs[i], 0, sizeof plan->arrs[i]);
+	plan->arrs[i].form = arr_form;
+	plan->arrs[i].first_base = ABSENT;
+	return i;
+}
+
+static void drv_note_aref(drv_scan *st, L match_form, L af, L idxf)
+{
+	int af_env = st->nenv, idx_env = st->nenv, i, ai;
+	L af_sh = st->shadowed, idx_sh = st->shadowed;
+	L af_res, idx_res, base = ABSENT, base_sh = st->shadowed, lhs, rhs;
+	/* Reject macro-duplicated cons cells so match_form pointer identity is strictly unique. */
+	for (i = 0; i < st->nseen_forms; i++) {
+		if (st->seen_forms[i] == match_form) {
+			st->abort = 1;
+			return;
+		}
+	}
+	if (st->nseen_forms >= DRV_MAX_SITES * 4) {
+		st->abort = 1;
+		return;
+	}
+	st->seen_forms[st->nseen_forms++] = match_form;
+
+	af_res = drv_resolve_at(st, af, st->nenv, &af_env, &af_sh);
+	idx_res = drv_resolve_at(st, idxf, st->nenv, &idx_env, &idx_sh);
+	drv_record_all_arr(st->plan, af_res);
+	if (af_res == ABSENT || idx_res == ABSENT) {
+		drv_mark_non_affine(st->plan, af_res);
+		return;
+	}
+	if (idx_res == st->lvar) {
+		base = NIL;
+	} else if (binop(idx_res, NV(plus), &lhs, &rhs)) {
+		int l_env = idx_env, r_env = idx_env;
+		L l_sh = idx_sh, r_sh = idx_sh;
+		lhs = drv_resolve_at(st, lhs, idx_env, &l_env, &l_sh);
+		rhs = drv_resolve_at(st, rhs, idx_env, &r_env, &r_sh);
+		if (lhs != ABSENT && rhs != ABSENT) {
+			if (lhs == st->lvar && !tree_has(rhs, st->lvar)) {
+				base = rhs;
+				base_sh = r_sh;
+			} else if (rhs == st->lvar && !tree_has(lhs, st->lvar)) {
+				base = lhs;
+				base_sh = l_sh;
+			}
+		}
+	}
+	if (base == ABSENT) {
+		drv_mark_non_affine(st->plan, af_res);
+		return;
+	}
+	if (tree_has(af_res, st->lvar) || !lu_cond_ok(st->c, af_res, st->fenv, af_sh, NIL, &st->rd, 0)) {
+		drv_mark_non_affine(st->plan, af_res);
+		return;
+	}
+	if (base != NIL && !drv_base_ok(st->c, base, st->fenv, base_sh, &st->rd)) {
+		drv_mark_non_affine(st->plan, af_res);
+		return;
+	}
+	if (st->plan->nsites >= DRV_MAX_SITES) {
+		st->abort = 1;
+		return;
+	}
+	ai = drv_find_or_add_arr(st->plan, af_res);
+	if (ai < 0) {
+		st->abort = 1;
+		return;
+	}
+	if (st->plan->arrs[ai].first_base == ABSENT)
+		st->plan->arrs[ai].first_base = base;
+	else if (!((st->plan->arrs[ai].first_base == NIL && base == NIL) ||
+		   (st->plan->arrs[ai].first_base != NIL && base != NIL &&
+		    equal(st->plan->arrs[ai].first_base, base))))
+		st->plan->arrs[ai].multi_base = 1;
+	{
+		drv_site *s = &st->plan->sites[st->plan->nsites++];
+		memset(s, 0, sizeof *s);
+		s->match_form = match_form;
+		s->arr_form = af_res;
+		s->base_form = base;
+		s->arr_idx = ai;
+	}
+}
+
+static void drv_scan_form(drv_scan *st, L x, int depth);
+
+static void drv_scan_list(drv_scan *st, L forms, int depth)
+{
+	for (; CONSP(forms) && !st->abort; forms = CDR(forms))
+		drv_scan_form(st, CAR(forms), depth);
+}
+
+static void drv_scan_form(drv_scan *st, L x, int depth)
+{
+	L op, a, m;
+	nview nv;
+	if (st->abort || !CONSP(x))
+		return;
+	if (++st->nodes > DRV_MAX_NODES || depth > 48) {
+		st->abort = 1;
+		return;
+	}
+	op = CAR(x);
+	a = CDR(x);
+	if (!SYMBOLP(op)) {
+		st->abort = 1;
+		return;
+	}
+	nv = SYM_NV(op);
+	if (op == S_QUOTE || op == S_DECLARE || op == S_FUNCTION)
+		return;
+	if (NV_EQ(nv, NV(GO)) || NV_EQ(nv, NV(TAGBODY)) || NV_EQ(nv, NV(DOTIMES)) || !strcmp(SYM_NAME(op), "LOOP") ||
+	    NV_EQ(nv, NV(FLET)) || NV_EQ(nv, NV(LABELS)) || NV_EQ(nv, NV(MACROLET))) {
+		st->abort = 1;
+		return;
+	}
+	if (SYM_FLAGS(op) & SF_SPECOP) {
+		if (NV_EQ(nv, NV(LET)) || NV_EQ(nv, NV(LET_star))) {
+			int seq = NV_EQ(nv, NV(LET_star)), save_n = st->nenv;
+			L save_sh = st->shadowed, nsh = st->shadowed;
+			L b, body = parse_body(cdr(a), NULL, NULL);
+			if (!seq) {
+				/* Pass 1: scan all parallel-LET init forms under outer (save_n, save_sh)
+				 * so nested LET/MVB inside a later init never clobbers earlier env slots. */
+				for (b = car(a); CONSP(b) && !st->abort; b = CDR(b)) {
+					L item = CAR(b);
+					L init = (CONSP(item) && CONSP(CDR(item))) ? CAR(CDR(item)) : NIL;
+					drv_scan_form(st, init, depth + 1);
+				}
+				/* Pass 2: resolve each binding against outer (save_n, save_sh) and append. */
+				for (b = car(a); CONSP(b) && !st->abort; b = CDR(b)) {
+					L item = CAR(b);
+					L sym = CONSP(item) ? CAR(item) : item;
+					L init = (CONSP(item) && CONSP(CDR(item))) ? CAR(CDR(item)) : NIL;
+					if (SYMBOLP(sym)) {
+						int val_env = save_n;
+						L val_sh = save_sh;
+						L val = (sym == st->lvar || body_assigns_list(body, sym, st->fenv, 1872))
+							    ? ABSENT
+							    : drv_resolve_at(st, init, save_n, &val_env, &val_sh);
+						if (st->nenv >= DRV_MAX_ENV) {
+							st->abort = 1;
+							break;
+						}
+						st->env[st->nenv].sym = sym;
+						st->env[st->nenv].val = val;
+						st->env[st->nenv].env_len = val_env;
+						st->env[st->nenv].shadowed = val_sh;
+						st->nenv++;
+						nsh = cons(sym, nsh);
+					}
+				}
+			} else {
+				for (b = car(a); CONSP(b) && !st->abort; b = CDR(b)) {
+					L item = CAR(b);
+					L sym = CONSP(item) ? CAR(item) : item;
+					L init = (CONSP(item) && CONSP(CDR(item))) ? CAR(CDR(item)) : NIL;
+					drv_scan_form(st, init, depth + 1);
+					if (SYMBOLP(sym)) {
+						int init_mut = 0, val_env = st->nenv;
+						L val_sh = st->shadowed, nb;
+						for (nb = CDR(b); CONSP(nb); nb = CDR(nb)) {
+							L ni = CAR(nb);
+							L nsym = CONSP(ni) ? CAR(ni) : ni;
+							L ninit = (CONSP(ni) && CONSP(CDR(ni))) ? CAR(CDR(ni)) : NIL;
+							if (body_assigns_form(ninit, sym, st->fenv, 1872)) {
+								init_mut = 1;
+								break;
+							}
+							if (nsym == sym)
+								break;
+						}
+						L val = (init_mut || sym == st->lvar ||
+							 body_assigns_list(body, sym, st->fenv, 1872))
+							    ? ABSENT
+							    : drv_resolve_at(st, init, val_env, &val_env, &val_sh);
+						if (st->nenv >= DRV_MAX_ENV) {
+							st->abort = 1;
+							break;
+						}
+						st->env[st->nenv].sym = sym;
+						st->env[st->nenv].val = val;
+						st->env[st->nenv].env_len = val_env;
+						st->env[st->nenv].shadowed = val_sh;
+						st->nenv++;
+						nsh = cons(sym, nsh);
+						st->shadowed = nsh;
+					}
+				}
+			}
+			st->shadowed = nsh;
+			drv_scan_list(st, body, depth + 1);
+			st->shadowed = save_sh;
+			st->nenv = save_n;
+			return;
+		}
+		if (NV_EQ(nv, NV(MULTIPLE_VALUE_BIND))) {
+			int save_n = st->nenv;
+			L save_sh = st->shadowed, p;
+			drv_scan_form(st, car(cdr(a)), depth + 1);
+			for (p = car(a); CONSP(p); p = CDR(p)) {
+				if (SYMBOLP(CAR(p))) {
+					if (st->nenv >= DRV_MAX_ENV) {
+						st->abort = 1;
+						st->shadowed = save_sh;
+						st->nenv = save_n;
+						return;
+					}
+					st->env[st->nenv].sym = CAR(p);
+					st->env[st->nenv].val = ABSENT;
+					st->env[st->nenv].env_len = save_n;
+					st->env[st->nenv].shadowed = save_sh;
+					st->nenv++;
+					st->shadowed = cons(CAR(p), st->shadowed);
+				}
+			}
+			drv_scan_list(st, parse_body(cdr(cdr(a)), NULL, NULL), depth + 1);
+			st->shadowed = save_sh;
+			st->nenv = save_n;
+			return;
+		}
+		if (NV_EQ(nv, NV(SETQ))) {
+			for (; CONSP(a) && CONSP(CDR(a)) && !st->abort; a = CDR(CDR(a)))
+				drv_scan_form(st, CAR(CDR(a)), depth + 1);
+			return;
+		}
+		if (NV_EQ(nv, NV(BLOCK)) || NV_EQ(nv, NV(RETURN_FROM)) || NV_EQ(nv, NV(THE)) || NV_EQ(nv, NV(EVAL_WHEN))) {
+			drv_scan_list(st, cdr(a), depth + 1);
+			return;
+		}
+		drv_scan_list(st, a, depth + 1);
+		return;
+	}
+	/* (funcall #'(setf aref/svref/elt/row-major-aref) v a i) or '(setf ...) */
+	if (NV_EQ(nv, NV(FUNCALL))) {
+		if (CONSP(a) && CONSP(CAR(a)) && (CAR(CAR(a)) == S_FUNCTION || CAR(CAR(a)) == S_QUOTE)) {
+			L fn = car(CDR(CAR(a)));
+			if (CONSP(fn) && sym_is(CAR(fn), NV(SETF))) {
+				L acc = car(CDR(fn));
+				if (sym_is(acc, NV(AREF))) {
+					L vf = car(CDR(a)), af = car(CDR(CDR(a))), idxf = car(CDR(CDR(CDR(a))));
+					drv_scan_form(st, vf, depth + 1);
+					drv_scan_form(st, af, depth + 1);
+					drv_scan_form(st, idxf, depth + 1);
+					drv_note_aref(st, x, af, idxf);
+					return;
+				}
+				if (SYMBOLP(acc) && (sym_is(acc, NV(SVREF)) || !strcmp(SYM_NAME(acc), "ELT") ||
+						     !strcmp(SYM_NAME(acc), "ROW-MAJOR-AREF"))) {
+					L vf = car(CDR(a)), af = car(CDR(CDR(a))), idxf = car(CDR(CDR(CDR(a))));
+					L af_res = drv_resolve(st, af);
+					drv_scan_form(st, vf, depth + 1);
+					drv_scan_form(st, af, depth + 1);
+					drv_scan_form(st, idxf, depth + 1);
+					drv_record_all_arr(st->plan, af_res);
+					drv_mark_non_affine(st->plan, af_res);
+					return;
+				}
+			}
+		}
+		st->plan->has_call = 1;
+		drv_scan_list(st, a, depth + 1);
+		return;
+	}
+	if ((NV_EQ(nv, NV(AREF)) || NV_EQ(nv, NV(SVREF))) && list_length(a) == 2) {
+		L af = car(a), idxf = car(CDR(a));
+		drv_scan_form(st, af, depth + 1);
+		drv_scan_form(st, idxf, depth + 1);
+		drv_note_aref(st, x, af, idxf);
+		return;
+	}
+	if ((!strcmp(SYM_NAME(op), "ELT") || !strcmp(SYM_NAME(op), "ROW-MAJOR-AREF")) && list_length(a) == 2) {
+		L af = car(a), idxf = car(CDR(a));
+		L af_res = drv_resolve(st, af);
+		drv_scan_form(st, af, depth + 1);
+		drv_scan_form(st, idxf, depth + 1);
+		drv_record_all_arr(st->plan, af_res);
+		drv_mark_non_affine(st->plan, af_res);
+		return;
+	}
+	if (NV_EQ(nv, NV(pct_SET_SVREF)) && list_length(a) == 3) {
+		L af = car(a), idxf = car(CDR(a)), vf = car(CDR(CDR(a)));
+		drv_scan_form(st, af, depth + 1);
+		drv_scan_form(st, idxf, depth + 1);
+		drv_scan_form(st, vf, depth + 1);
+		drv_note_aref(st, x, af, idxf);
+		return;
+	}
+	if (!fenv_local_fn(st->fenv, op)) {
+		m = mexpand1(x, st->fenv);
+		if (m != x) {
+			drv_scan_form(st, m, depth + 1);
+			return;
+		}
+	}
+	{
+		const char *nm = SYM_NAME(op);
+		if (host_entry(op) != ABSENT || ((SYM_FLAGS(op) & SF_FBOUND) && KIND(SYM_FN(op)) == K_FN) ||
+		    !strcmp(nm, "%CALL-REQUIRED") || !strncmp(nm, "HOST-", 5) ||
+		    !strncmp(nm, "%BE-", 4) || !strncmp(nm, "%MEM-", 5) ||
+		    !strncmp(nm, "MEM-READ", 8) || !strncmp(nm, "MEM-WRITE", 9))
+			st->plan->has_call = 1;
+	}
+	drv_scan_list(st, a, depth + 1);
+}
+
+static int drv_analyze_dotimes(fctx *c, L body, L lvar, lt *vt, int k_nonneg, uint64_t k_val, drv_plan *plan)
+{
+	drv_scan st;
+	L p;
+	int i, kept = 0, pre_nodes = 0, pre_aref = 0;
+	sbuf *save_out = c->out;
+	/* Fast zero-cons pre-filter: skip large bodies, tagbodies, nested loops, or aref-free loops */
+	for (p = body; CONSP(p); p = CDR(p))
+		if (!CONSP(CAR(p)) || !drv_prefilter(CAR(p), &pre_nodes, &pre_aref, 0))
+			return 0;
+	if (!pre_aref)
+		return 0;
+	memset(plan, 0, sizeof *plan);
+	memset(&st, 0, sizeof st);
+	st.c = c;
+	st.lvar = lvar;
+	st.shadowed = list1(lvar);
+	st.fenv = c->fenv;
+	st.plan = plan;
+	drv_scan_list(&st, body, 0);
+	if (st.abort || plan->nsites == 0 || plan->has_call)
+		return 0;
+	/* Guardrail 1: prove call-free body never mutates any var or struct slot read by A or base. */
+	if (!lu_body_safe_list(body, c->fenv, NIL, &st.rd, NIL, 0))
+		return 0;
+
+	/* Stage-lower every array and base expression with pf_cur nulled so speculative lw never pollutes pfacts. */
+	{
+		pfacts *save_pf = pf_cur;
+		pf_cur = NULL;
+		for (i = 0; i < plan->narrs; i++) {
+			sbuf tb = {0, 0, 0};
+			cv av;
+			c->out = &tb;
+			av = lw(c, plan->arrs[i].form, 1);
+			c->out = save_out;
+			if (tb.p || !av.t || av.t->k != LT_ARRAY || av.t->ne || av.t->n <= 0) {
+				free(tb.p);
+				pf_cur = save_pf;
+				return 0;
+			}
+			plan->arrs[i].c_init = av.e;
+			plan->arrs[i].t = av.t;
+		}
+		for (i = 0; i < plan->nsites; i++) {
+			drv_site *s = &plan->sites[i];
+			uint64_t arr_n = (uint64_t)plan->arrs[s->arr_idx].t->n;
+			s->arr_n = arr_n;
+			if (s->base_form == NIL) {
+				/* Skip sites already statically proven by Slice 1; mark array non-affine so restrict is not emitted for unrouted accesses. */
+				if ((k_nonneg && k_val <= arr_n) || (!vt->sgn && vt->bits < 64 && ((uint64_t)1 << vt->bits) <= arr_n)) {
+					drv_mark_non_affine(plan, s->arr_form);
+					continue;
+				}
+			} else {
+				sbuf tb = {0, 0, 0};
+				cv bv;
+				int sum_bits;
+				c->out = &tb;
+				bv = lw(c, s->base_form, 1);
+				c->out = save_out;
+				if (tb.p || !bv.t || bv.t->k != LT_INT || is_wide(bv)) {
+					free(tb.p);
+					pf_cur = save_pf;
+					return 0;
+				}
+				/* Reject base + i that would widen past 64 bits into kit_u128. */
+				sum_bits = bv.t->sgn
+					       ? (sbits(bv.t) > sbits(vt) ? sbits(bv.t) : sbits(vt)) + 1
+					       : (bv.t->bits > vt->bits ? bv.t->bits : vt->bits) + 1;
+				if (sum_bits > 64) {
+					drv_mark_non_affine(plan, s->arr_form);
+					continue;
+				}
+				s->base_init = bv.e;
+				s->base_t = bv.t;
+			}
+			plan->arrs[s->arr_idx].used = 1;
+			if (kept != i)
+				plan->sites[kept] = *s;
+			kept++;
+		}
+		pf_cur = save_pf;
+	}
+	plan->nsites = kept;
+	if (plan->nsites == 0)
+		return 0;
+
+	/* Guardrail 3: compute strict C99 restrict eligibility for each used hoisted array. */
+	for (i = 0; i < plan->narrs; i++) {
+		drv_arr *a = &plan->arrs[i];
+		int j, ok = a->used && !plan->has_call && !plan->all_arrs_overflow &&
+			    !drv_is_non_affine(plan, a->form) && !a->multi_base &&
+			    !drv_is_volatile_global(a->form) &&
+			    a->t->elem->k != LT_STRUCT && a->t->elem->k != LT_ARRAY;
+		for (j = 0; ok && j < plan->nall_arrs; j++) {
+			if (equal(a->form, plan->all_arrs[j]))
+				continue;
+			if (!arrays_disjoint(c, a->form, plan->all_arrs[j]))
+				ok = 0;
+		}
+		a->restrict_ok = ok;
+	}
+	return 1;
 }
 
 /* ---- weak sections (src/core/lock.lisp) --------------------------------------------

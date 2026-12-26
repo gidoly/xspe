@@ -1,0 +1,17 @@
+disjoint sum=668
+slots sum=352
+overlap end=106
+param alias=6
+signed neg=0
+signed zero=0
+signed pos=54
+mutated base=20
+shadowed ki=35
+wide base64=46
+nonaff before=115
+let capture=46
+letstar mut=46
+cap par=46
+cap nest=46
+cap lvar=46
+par let nest=16

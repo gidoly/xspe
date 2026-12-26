@@ -855,9 +855,22 @@ rewrites in `lower.c` so the description keeps its byte-wise form:
   loads (`%be-word64` / `be_word64` against `host-mem-read64`) plus a byte tail loop (folded away
   when the count is a constant multiple of 8), falling back to the byte loop when the count is
   below 8 or the array wraps.
+* **Direct counted loops, exact mixed-sign multiply, and static `AREF` bounds elision**
+  (`lw_dotimes_direct`, `arith2`, `aref_index_expr`): when a `DOTIMES` induction variable is not
+  mutated in the body and its count is a non-wide integer strictly below `UINT64_MAX`, ctil lowers
+  it directly to a C `for` loop without per-iteration `u2u` latch traps, records constant upper
+  bounds for `AREF` / `(setf AREF)` elision (cleared before evaluating the result form), and
+  tightens `signed(A) * unsigned(B)` with `A + B <= 64` to exact `int64_t` rather than `u128`.
+* **Dynamic `DOTIMES` range-guarded versioning and `restrict` pointers** (`drv_analyze_dotimes`):
+  for small, tag-free, call-free inner `DOTIMES` bodies accessing static-size arrays at affine
+  indices (`i` or `(+ base i)`) with pure, trap-free, loop-invariant arrays and bases, ctil emits
+  a zero-trip-safe, overflow-free subtraction guard (`dn <= N - base`) selecting an unchecked fast
+  loop with `T * restrict` pointers for provably disjoint, non-volatile, single-base arrays
+  (`arrays_disjoint`), and an exact checked fallback loop in the `else` branch.
 
 Tests: `lower_memcopy`, `lower_memcopy_c`, `lower_loopopts`, `lower_loopopts_c`,
-`lower_spu_loopopts_c`, `lower_rsx_loopopts_c`.
+`lower_spu_loopopts_c`, `lower_rsx_loopopts_c`, `lower_range_bounds`, `lower_range_bounds_c`,
+`lower_dotimes_range_ver`, `lower_dotimes_range_ver_c`.
 
 ### Independent loops
 

@@ -1910,6 +1910,13 @@ add_test(NAME lower_range_bounds_c
         "-DMATCH=for \\(; \\(uint64_t\\)v_core__i_;_index\\("
         "-DNOMATCH=_mul_s64x64\\("
         -P ${xspe_tests}/cmatch.cmake)
+# dynamic DOTIMES range-guarded versioning + disjoint restrict pointers
+xspe_lower_test(dotimes_range_ver ${XSPE_CORE} ${CMAKE_CURRENT_SOURCE_DIR}/lower/dotimes_range_ver.lisp)
+add_test(NAME lower_dotimes_range_ver_c
+    COMMAND ${CMAKE_COMMAND} -DCTIL=$<TARGET_FILE:ctil> ${xspe_test_caches} -DCTIL_OPTS=@${xspe_ctil_optdir}/lower_dotimes_range_ver_c.rsp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/lower -DNAME=dotimes_range_ver_c
+        "-DINPUT=${XSPE_CORE};${CMAKE_CURRENT_SOURCE_DIR}/lower/dotimes_range_ver.lisp"
+        "-DMATCH=uint32_t \\* restrict rp;<= 256ULL - \\(uint64_t\\)db;<= 256ULL\\)"
+        -P ${xspe_tests}/cmatch.cmake)
 # independent loops (src/core/par.lisp): a tile loop on the resolute's workers, a leaf row loop in lanes, a leaf
 # loop alone, a loop of a count that is not a constant (split, or workers where the pool was not measured); the
 # sums as ECL's (lower_indep), and in the C the workers' calls and the lanes' pragma (lower_indep_c)
