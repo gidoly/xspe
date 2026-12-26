@@ -5,3 +5,6 @@ nv-gpu-wait-idle / audren-wait-dsp waits: ok
 IPC globals preserved across unlock/wait: ok
 services-drain left DSP and GPU idle: ok
 sched-wmask add/del/clear and overflow: ok
+nv-gpu-wait-idle reentrancy (10 jobs + 1 staged): ok
+nv-gpu-wait-idle reentrancy (256 jobs + 1 staged): ok
+nv-gpu-due-p full-queue no-spin and syncpt drain: ok

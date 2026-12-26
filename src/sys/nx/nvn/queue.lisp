@@ -666,6 +666,9 @@
                    (= (os.horizon.service:nv-gpu-staged-count) prev-stage)
                    (= *mx-njobs* prev-mx-njobs)
                    (= *mx-words* prev-mx-words))
+          (when (nvn-refuse 70)
+            (say 0 "nvn: GPFIFO flush dropped " (udec n) " entries on channel " (udec ch)
+                 ": staging ring full (" (udec prev-stage) " staged, " (udec *mx-njobs*) " GPU jobs waiting)"))
           (return)))))
   0)
 

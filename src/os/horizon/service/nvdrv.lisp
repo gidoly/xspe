@@ -379,9 +379,10 @@
 
 (defun gpu-ticks () "the GPU's timestamp at the virtual clock" (gpu-ticks-of-ns (* (clock-now) 1000)))
 
-(declaim (type u8 *nv-gpu-busy*) (type u32 *nv-gpu-waiters*)
+(declaim (type u8 *nv-gpu-busy* *nv-gpu-wait-idle-busy*) (type u32 *nv-gpu-waiters*)
          (type (simple-array u64 (6)) *nv-gpu-wait-mask*))
 (defparameter *nv-gpu-busy* 0)          ; 1: a thread is running maxwell-run unlocked
+(defparameter *nv-gpu-wait-idle-busy* 0) ; 1: inside nv-gpu-wait-idle (reentrancy guard)
 (defparameter *nv-gpu-waiters* 0)       ; count of threads waiting for *nv-gpu-busy* == 0
 (defparameter *nv-gpu-wait-mask* (make-array 6 :element-type 'u64 :initial-element 0))
 
@@ -447,7 +448,8 @@
             (base (aref *nv-stage-base* done))
             (cnt (aref *nv-stage-cnt* done)))
         (declare (type u32 ch base cnt))
-        (if (= (maxwell-submit-begin ch cnt 0 +no-syncpt+ 0) 1)
+        (if (and (maxwell-submit-room-p cnt)
+                 (= (maxwell-submit-begin ch cnt 0 +no-syncpt+ 0) 1))
             (progn
               (dotimes (i cnt)
                 (maxwell-submit-entry (aref *nv-stage-ent* (+ base i))))
@@ -549,7 +551,9 @@
 
 (defun nv-gpu-wait-idle ()
   "Under sched_lock: wait until any in-flight unlocked maxwell-run completes AND drain all staged GPFIFO batches."
+  (when (= *nv-gpu-wait-idle-busy* 1) (return-from nv-gpu-wait-idle nil))
   (nv-gpu-wait-busy)
+  (setq *nv-gpu-wait-idle-busy* 1)
   (loop while (/= *nv-stage-njobs* 0) do
     (let ((prev-stage *nv-stage-njobs*)
           (prev-mx-njobs *mx-njobs*)
@@ -557,12 +561,13 @@
       (declare (type u32 prev-stage prev-mx-njobs) (type u64 prev-mx-words))
       (setq *maxwell-ticks* (gpu-ticks))
       (nv-gpu-run-unlocked (clock-now))
-      (nv-events-check)
       (nv-gpu-wait-busy)
       (when (and (= *nv-stage-njobs* prev-stage)
                  (= *mx-njobs* prev-mx-njobs)
                  (= *mx-words* prev-mx-words))
-        (return))))
+        (return))
+      (nv-events-check)))
+  (setq *nv-gpu-wait-idle-busy* 0)
   nil)
 
 (defun nv-gpu-run ()
@@ -589,12 +594,18 @@
               (t (nv-gpu-run)))
   nil)
 
+(defun nv-gpu-stage-drainable-p ()
+  "T when at least one staged batch can immediately enter the Maxwell queue."
+  (and (/= *nv-stage-njobs* 0)
+       (maxwell-submit-room-p (aref *nv-stage-cnt* 0))))
+
 (defun nv-gpu-due-p ()
-  "T when the GPU thread has a turn to take now: new work, staged jobs, or jobs still queued whose look is due"
+  "T when the GPU thread has a turn to take now: new work, drainable staged jobs, or queued/staged jobs whose look is due"
   (and (= *nv-gpu-busy* 0)
        (or (= *nv-gpu-kick* 1)
-           (/= *nv-stage-njobs* 0)
-           (and (/= *mx-njobs* 0) (>= (clock-now) *nv-gpu-look*)))))
+           (nv-gpu-stage-drainable-p)
+           (and (or (/= *mx-njobs* 0) (/= *nv-stage-njobs* 0))
+                (>= (clock-now) *nv-gpu-look*)))))
 
 (defun nv-gpu-turn ()
   "a turn of the GPU thread: the queue runs; with jobs still queued, the next look is +NV-GPU-POLL+ later"
@@ -614,7 +625,7 @@
   ;; the deterministic mode: the turn before each pick; with no thread ready, new work keeps the run going and
   ;; jobs still queued give a deadline
   (defun os-tick () (when (and (not (sched-host-mode-p)) (nv-gpu-due-p)) (nv-gpu-turn)) nil)
-  (defun os-busy-p () (or (= *nv-gpu-kick* 1) (/= *nv-stage-njobs* 0)))
+  (defun os-busy-p () (or (= *nv-gpu-kick* 1) (nv-gpu-stage-drainable-p)))
   (defun os-idle-run () (nv-gpu-turn) 1)
   (defun nv-gpu-next-deadline ()
     (if (and (= *nv-gpu-busy* 0) (= *mx-njobs* 0) (= *nv-stage-njobs* 0)) no-deadline *nv-gpu-look*)))
@@ -2827,7 +2838,7 @@
   (dotimes (i 4096) (setf (aref *nvf-h1x-sp* i) 0))
   (dotimes (i obj-max) (setf (aref *nv-sess-init* i) 0 (aref *nv-sess-aruid* i) 0))
   (setq *nv-said* 0 *nv-short-waits* 0 *nv-parked-waits* 0 *nv-late-waits* 0
-        *nv-gpu-kick* 0 *nv-gpu-look* 0 *nv-gpu-turns* 0 *nv-gpu-busy* 0 *nv-gpu-waiters* 0
+        *nv-gpu-kick* 0 *nv-gpu-look* 0 *nv-gpu-turns* 0 *nv-gpu-busy* 0 *nv-gpu-wait-idle-busy* 0 *nv-gpu-waiters* 0
         *nv-stage-njobs* 0 *nv-stage-nent* 0
         *h1x-vic-jobs* 0 *h1x-nvdec-jobs* 0 *h1x-nvjpg-jobs* 0)
   (maxwell-reset)

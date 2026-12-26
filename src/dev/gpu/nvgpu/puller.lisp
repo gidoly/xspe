@@ -705,6 +705,11 @@
 
 ;;; ---- the queue ---------------------------------------------------------------------------------------------------
 
+(defun maxwell-submit-room-p (n)
+  "T when the Maxwell queue has room for one job of N GPFIFO entries."
+  (declare (type (unsigned-byte 32) n))
+  (and (< *mx-njobs* +jobs+) (<= (+ *mx-nent* n) +job-entries+)))
+
 (defun maxwell-submit-begin (ch n incs wait-id wait-val)
   "a job of N entries on channel CH, INCS host increments of syncpoint CH at its end, a wait first for syncpoint
    WAIT-ID (+NO-SYNCPT+: none) to reach WAIT-VAL -> 1, or 0 when the queue has no room (said once)"
